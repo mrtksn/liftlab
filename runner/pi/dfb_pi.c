@@ -273,6 +273,7 @@ static uint8_t *read_file(const char *path, uint32_t *n) {
   *n = (uint32_t)fread(b, 1, sizeof bufs[0], f); fclose(f); return b;
 }
 #include "serial_tx.h"
+#include "lab_tap.h"   /* the FC lab (fc-lab.html): fast telemetry out, formula programs in */
 #include "mqtt_min.h"
 /* The link over MQTT (--link mqtt://HOST[:PORT][/PREFIX]): what comes on PREFIX/link/from-fc is gathered here each pass
  * (with where each message starts, so a frame cut short by a reconnect isn't joined to the next), and frames go out on
@@ -284,7 +285,11 @@ static void mq_bytes(void *c, const uint8_t *b, int n) { (void)c; if (mq_rx_n + 
 static void mq_say(void *c, const char *s) { (void)c; printf("%s\n", s); fflush(stdout); }
 static int mq_send(const uint8_t *fr, uint32_t n) { return mq_publish(&link_mq, mq_to, fr, n, now_s()); }
 /* A frame made here, straight out (the guided commands): over MQTT as one message, or to the UART. */
-static void link_raw(int fd, const uint8_t *fr, uint32_t len) { if (link_publish) link_publish(fr, len); else if (write(fd, fr, len) < 0 && errno != EAGAIN) perror("link"); }
+static void link_raw(int fd, const uint8_t *fr, uint32_t len) {
+  if (link_publish) link_publish(fr, len);
+  else if (tx_big || tx_len) tx_enqueue(fd, fr, len);   /* (behind a large frame or a frame's tail: never in the middle of one) */
+  else { if (tx_tap) tx_tap(fr, len); if (write(fd, fr, len) < 0 && errno != EAGAIN) perror("link"); }
+}
 
 /* One link's end here (radio_io.h), as set; dev: its port (a serial line, an ExpressLRS receiver). 0: it didn't
  * open (said why). said: what it is, for the start line. */
@@ -524,7 +529,7 @@ int main(int argc, char **argv) {
                                      .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
   const char *tuning_path = 0;
   const char *mqtt_id = "liftlab-pi";
-  const char *link_dev = "/dev/serial0", *gps_dev = 0, *cfg_path = 0, *af_path = 0, *pi_path = 0, *crsf_dev = 0, *range_spec = 0; int baud = 921600, gps_baud = 9600, port = 14560, no_learn = 0, no_super = 0, no_nav = 0;
+  const char *link_dev = "/dev/serial0", *gps_dev = 0, *cfg_path = 0, *af_path = 0, *pi_path = 0, *crsf_dev = 0, *range_spec = 0; int baud = 921600, gps_baud = 9600, port = 14560, lab_port = LAB_PORT, no_learn = 0, no_super = 0, no_nav = 0;
   rlink_cfg RL, RL2; rlink_default(&RL); rlink_default(&RL2); int two = 0; const char *dev2 = 0; const char *bind_phrase = 0, *nrf_spi = "/dev/spidev0.0"; int nrf_ce = 25; int radio_port = RLINK_UDP_PORT; const char *latch_spec = 0; int us_closed = 1000, us_open = 2000; float hook[3] = { 0, 0, -0.06f };
   double origin[2] = { 0, 0 }; int have_origin = 0;
   for (int i = 1; i < argc; i++) {
@@ -535,7 +540,7 @@ int main(int argc, char **argv) {
     if (i + 1 >= argc) break;
     if (!strcmp(argv[i], "--link")) link_dev = argv[++i]; else if (!strcmp(argv[i], "--mqtt-id")) mqtt_id = argv[++i]; else if (!strcmp(argv[i], "--baud")) baud = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--gps")) gps_dev = argv[++i]; else if (!strcmp(argv[i], "--gps-baud")) gps_baud = atoi(argv[++i]);
-    else if (!strcmp(argv[i], "--nav") || !strcmp(argv[i], "--config")) cfg_path = argv[++i]; else if (!strcmp(argv[i], "--port")) port = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--nav") || !strcmp(argv[i], "--config")) cfg_path = argv[++i]; else if (!strcmp(argv[i], "--port")) port = atoi(argv[++i]); else if (!strcmp(argv[i], "--lab-port")) lab_port = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--tuning"))
       tuning_path = argv[++i];
     else if (!strcmp(argv[i], "--airframe")) af_path = argv[++i]; else if (!strcmp(argv[i], "--pi")) pi_path = argv[++i];
@@ -551,7 +556,7 @@ int main(int argc, char **argv) {
   static tof250_pi RF;                   /* the downward rangefinder on this Pi's I²C (range_tof250.h), beside the flow camera */
   if (range_spec && tof250_parse(&RF, range_spec)) { fprintf(stderr, "%s\n", RF.why); return 2; }
   if (!cfg_path) { fprintf(stderr, "usage: dfb_pi --nav drone.dnc [--airframe drone.dfa --pi drone.dlc] [--no-learning] [--no-supervisor] [--no-navigation]\n"
-    "              [--link /dev/serial0 | --link mqtt://BROKER[:1883][/PREFIX] [--mqtt-id liftlab-pi]] [--baud 921600] [--gps /dev/ttyUSB0] [--port 14560]\n"
+    "              [--link /dev/serial0 | --link mqtt://BROKER[:1883][/PREFIX] [--mqtt-id liftlab-pi]] [--baud 921600] [--gps /dev/ttyUSB0] [--port 14560] [--lab-port 14562 (0: off)]\n"
     "              [--crsf /dev/ttyAMA1 --radio elrs,250,4 | --radio wifi,ap,CHANNEL|wifi,sta [--bind PHRASE] [--radio-port 14570]\n"
     "               | --radio serial,BAUD[,half] --radio-dev /dev/ttyAMA1 [--bind PHRASE]\n"
     "               | --radio nrf24,250|1000|2000 [--nrf-spi /dev/spidev0.0] [--nrf-ce 25] [--bind PHRASE]]\n"
@@ -672,6 +677,8 @@ int main(int argc, char **argv) {
   int udp = socket(AF_INET, SOCK_DGRAM, 0);
   struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
   if (udp >= 0 && bind(udp, (struct sockaddr *)&addr, sizeof addr)) { perror("udp"); close(udp); udp = -1; }
+  static lab_tap LAB; lab_open(&LAB, lab_port, (uint32_t)baud, !link_publish); lab_tapped = &LAB; tx_tap = lab_tx_tap;   /* the FC lab (lab_tap.h) */
+  if (LAB.fd >= 0) printf("FC lab: UDP port %d (fc-lab.html through wifi_bridge.py)\n", lab_port);
   fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
   printf("navigation: %s, link %s at %d, GPS %s, commands on stdin%s; learning %s, supervisor %s; radio %s; latches %d\n", N.why, link_dev, baud, gps_dev ? gps_dev : "none", udp >= 0 ? " and UDP" : "",
          have_learn ? "on" : "off", have_super ? "on" : "off", radio_said, CG.n);
@@ -725,6 +732,46 @@ int main(int argc, char **argv) {
         sendto(survey_fd, rp, sizeof rp, MSG_DONTWAIT, (struct sockaddr *)&ra, sizeof ra);
       } }
     flush_link(link);
+    lab_poll(&LAB, link, t);
+    {   /* the Pi's own sensors for the FC lab (lab_tap.h LAB_PI): the rangefinder, the flow camera, the navigation */
+      static double lab_pi_t;
+      if (lab_listening(&LAB, t) && t - lab_pi_t >= 0.02) {
+        lab_pi_t = t; const int nav_on = last_nav > 0 && t - last_nav < 0.3;
+        const float s[LAB_PI_N] = {
+          range_spec ? 1.0f : 0.0f, RF.range, RF.t > 0 ? (float)(t - RF.t) : -1.0f,
+          FI.n > 0 ? 1.0f : 0.0f, FI.last.f[0], FI.last.f[1], FI.last.q, FI.n ? (float)(t - FI.t_rx) : -1.0f,
+          FI.tex, FI.resid, FI.mean, FI.exp_ms, FI.gain,
+          (float)nav_on, o.p[0], o.p[1], o.p[2], o.v[0], o.v[1], o.v[2], (float)o.pos_ok, (float)N.seen,
+          nav_on && nav_v[13] > 0.5f ? nav_v[12] : NAN, o.target[0], o.target[1], o.target[2],
+          (float)sticks, (float)P.arm, (float)P.fly, (float)P.landing, t - txt_stick_t < TXT_STICK_S ? 1.0f : 0.0f, P.sp.heading };
+        lab_record(&LAB, LAB_PI, s, sizeof s, t, 0);
+      }
+      static double lab_model_t; static char lab_said[sizeof LS.msg];
+      if (lab_listening(&LAB, t) && t - lab_model_t >= 1.0) {   /* the airframe and the learning's models (lab_tap.h LAB_MODEL) */
+        lab_model_t = t;
+        const fc_airframe *A = &LS.FA.A; const int nm = have_learn ? A->n_motors : 0;
+        float m[LAB_MODEL_HEAD + LAB_MODEL_PER * FC_MAX_MOTORS]; int k = 0;
+        m[k++] = 1; m[k++] = (float)have_learn; m[k++] = (float)nm; m[k++] = A->m;
+        for (int i = 0; i < 9; i++) m[k++] = A->J[i];
+        for (int i = 0; i < 3; i++) m[k++] = A->axis[i];
+        for (int i = 0; i < 3; i++) m[k++] = A->imu_pos[i];
+        m[k++] = (float)LS.use_learned; m[k++] = (float)LS.prior_desc; m[k++] = (float)LS.cal; m[k++] = (float)LS.have_fit;
+        m[k++] = LS.fit_force; m[k++] = LS.fit_rot; m[k++] = LS.desc_force; m[k++] = LS.desc_rot;
+        m[k++] = (float)LS.adapt_updates; m[k++] = (float)LS.adapt_rollbacks; m[k++] = (float)LS.frames;
+        char names[FC_MAX_MOTORS * 17]; int nk = 0;
+        for (int i = 0; i < nm && i < FC_MAX_MOTORS; i++) {
+          const int c = LS.col0[i];
+          m[k++] = (float)LS.nb[i];
+          for (int r = 0; r < 6; r++) m[k++] = c >= 0 && c < LN_IN ? LS.prior[r][c] : 0;
+          for (int r = 0; r < 6; r++) m[k++] = c >= 0 && c < LN_IN ? LS.flyB[r][c] : 0;
+          m[k++] = A->mot[i].bend; m[k++] = LS.m_tau[i]; m[k++] = LS.m_curve[i]; m[k++] = (float)LS.m_meas[i]; m[k++] = LS.m_eff[i];
+          nk += snprintf(names + nk, sizeof names - (size_t)nk, "%s%.16s", i ? "\n" : "", A->mot[i].name);
+        }
+        lab_record(&LAB, LAB_MODEL, m, (uint32_t)k * 4, t, 0);
+        if (nm) lab_record(&LAB, LAB_NAMES, names, (uint32_t)nk, t, 0);
+        if (have_learn && LS.msg[0] && (strcmp(LS.msg, lab_said) || (long)t % 5 == 0)) { snprintf(lab_said, sizeof lab_said, "%s", LS.msg); lab_record(&LAB, LAB_LEARN, LS.msg, (uint32_t)strnlen(LS.msg, sizeof LS.msg), t, 0); }
+      }
+    }
     if (tx_failed) {
       fprintf(stderr, "flight UART stalled; stopping companion\n");
       return 1;
@@ -940,6 +987,7 @@ int main(int argc, char **argv) {
     for (ssize_t i = 0; i < n; i++) {
       while (si < mq_nstart && mq_starts[si] == (uint32_t)i) { if (L.state) rn_link_reset(&L); si++; }   /* (a message starts: no half frame before it) */
       int type = rn_link_feed(&L, rx[i]);
+      lab_from_esp(&LAB, type, L.buf, L.len, t);
       if ((type == RN_LINK_LTEL || type == RN_LINK_TUNE_LTEL) && L.len >= 17 * sizeof(float) && survey_fd >= 0) {
         uint8_t sample[sizeof(double) + 17 * sizeof(float)];
         double received = now_s();
@@ -1207,9 +1255,10 @@ int main(int argc, char **argv) {
       if (CG.nmsg != cg_said) { cg_said = CG.nmsg; printf("cargo: %s\n", CG.msg); }
     }
     loop_prof_at(&LP, LP_TLM);
-    if ((have_learn || have_super || radio_here || have_fleet) && t - last_want > 0.5) {
-      float w = (float)((have_learn || have_super ? 1 : 0) | (radio_here ? 2 : 0) | (have_fleet ? 4 : 0) |
-                        (have_learn && have_super && baud >= 460800 ? 8 : 0));
+    int lab_on = lab_listening(&LAB, t);
+    if ((have_learn || have_super || radio_here || have_fleet || lab_on) && t - last_want > 0.5) {
+      float w = (float)((have_learn || have_super || lab_on ? 1 : 0) | (radio_here ? 2 : 0) | (have_fleet ? 4 : 0) |
+                        ((have_learn && have_super) || lab_on ? (baud >= 460800 ? 8 : 0) : 0));
       send_frame(link, RN_LINK_WANT, &w, 4);
       last_want = t;
     } /* LTEL, the ESP32's telemetry for our radio, the peer table, please */

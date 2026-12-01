@@ -1,0 +1,207 @@
+/* The FC lab's tap: the flight controller's fast telemetry out, and formula programs in, for fc-lab.html.
+ *
+ * The page can't send UDP, so runner/ground/wifi_bridge.py relays it (its /lab path): each datagram here is one
+ * WebSocket message there, both ways. This listens on its own UDP port (14562, dfb_pi --lab-port N; 0: off), on every
+ * interface, like the command port (14560): the drone's network is trusted (docs/fc-lab.md).
+ *
+ * Datagrams, little-endian, the first byte says what each is:
+ *   to the Pi
+ *     'h' 0 0 0                        hello: send me the stream for the next LAB_HOLD seconds (say it every second).
+ *                                      The latest hello's sender gets it (one at a time). Answered with 'i'.
+ *     'p' 0 0 0 ID TOTAL OFF DATA      a piece of a program image (u32s; DATA: LAB_PIECE bytes at OFF, a multiple of it,
+ *                                      the last piece fewer). ID: the sender's for this image (a new ID or TOTAL starts a
+ *                                      new one; not its CRC: every image ends in its own CRC-32, so all of them have the
+ *                                      same, the residue 0x2144DF1C). No answer.
+ *     'g' 0 0 0 ID TOTAL               send it to the ESP32 if it's all here and its CRC-32 (rn_crc32) is right:
+ *                                      answered 'm' with the pieces here (send the missing ones and 'g' again), or
+ *                                      a text record saying it's going (or why not)
+ *     's' 0 0 0                        ask the ESP32 what it flies (RN_LINK_STATUS); its REPORTs come as records
+ *   from the Pi
+ *     'i' VER 0 0 PIECE CAP BAUD FLAGS (u32s) this tap: its piece size, the largest image, the link's speed; flags
+ *                                      1: programs can go (a UART; not MQTT)
+ *     'm' 0 0 0 ID TOTAL BITS          the pieces of that image here, bit k of byte k/8: piece k
+ *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
+ *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
+ *                                      they come (rn_link.h: LTEL, TUNE_LTEL, TELEM, NAV, POWER, RANGE, EVENT, REPORT),
+ *                                      the commands sent to it (CMD, BENCH_TEST), LAB_TEXT: this tap's own words, and
+ *                                      LAB_PI: the Pi's own sensors and who flies it, LAB_MODEL: the airframe and what
+ *                                      the learning makes of it, LAB_NAMES and LAB_LEARN: its motors' names and the
+ *                                      learning's words (below).
+ *                                      Batched, at most LAB_BATCH_S late.
+ * While a page listens, the ESP32 is asked for its LTEL (RN_LINK_WANT 1; 8 too at 460800 baud and faster: TUNE_LTEL,
+ * with the commanded angular acceleration).
+ *
+ * A program (up to the ESP32's 40 KB) goes out as one frame while the loop carries on (serial_tx.h tx_send_big): its
+ * bytes keep coming, so the ESP32 flies on its last command meanwhile (fc/esp32/main/flight.c), and then loads it as
+ * a program from the Pi would: checks, self-tests, a second in the background, the blend, the swap (README, Loading an
+ * edit in flight). Its EVENTs say how that went.
+ *
+ * Include after serial_tx.h (send_frame, tx_send_big, now_s).
+ */
+#ifndef PI_LAB_TAP_H
+#define PI_LAB_TAP_H
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include "rn_link.h"
+
+#define LAB_PORT 14562
+#define LAB_PIECE 1024                  /* [bytes] a program piece */
+#define LAB_IMG_MAX (40 * 1024)         /* [bytes] the largest program: the ESP32's (flight.c IMG_CAP) */
+#define LAB_DGRAM 1400                  /* [bytes] a datagram at most (one Wi-Fi frame) */
+#define LAB_HOLD 3.0                    /* [s] the stream goes on this long after a hello */
+#define LAB_BATCH_S 0.02                /* [s] records wait this long at most */
+#define LAB_TEXT 0                      /* a record of this tap's own words */
+/* LAB_PI: the Pi's own sensors and what its navigation makes of them, 50 times a second while a page listens
+ * (dfb_pi.c), LAB_PI_N little-endian floats:
+ *   0 a rangefinder is set (--range), 1 its latest [m] (> 0; −1 out of reach; 0 not answering), 2 that reading's age [s]
+ *   3 flow readings have come (dfb_flow), 4–5 the latest flow x, y [rad/s], 6 its quality 0–1, 7 its age [s],
+ *     8 texture, 9 fit residual, 10 mean brightness, 11 exposure [ms], 12 gain (as dfb_flow reports them)
+ *   13 the navigation steps (NAV frames come), 14–16 its position estimate [m from home], 17–19 its velocity [m/s],
+ *     20 it knows where it is across the ground, 21 references heard (1 barometer, 2 GPS, 4 flow/rangefinder),
+ *     22 the barometer's height as the navigation gets it [m], 23–25 its target [m]
+ *   26 the sticks fly it (1; 0: the navigation), 27 the pilot's arm, 28 fly (taken off), 29 landing, 30 text sticks or
+ *     a motor test from the command port are live (lab pages, fly.py), 31 the heading asked for [rad] */
+#define LAB_PI 0xA0
+#define LAB_PI_N 32
+/* LAB_MODEL: once a second while a page listens, the airframe the learning flies (dfb_pi --airframe; --pi too) and its
+ * models, as little-endian floats:
+ *   0 version (1), 1 the learning has an airframe, 2 motors n, 3 mass [kg], 4–12 inertia J (3×3, row by row) [kg m²],
+ *   13–15 the nominal thrust axis, 16–18 the IMU from the centre of mass [m]; 19 flying on the learned model, 20 the
+ *   prior is the description, 21 a calibration runs, 22 it has a fit, 23–26 the fit's force and rotation errors and the
+ *   description's (the calibration's last scores), 27 in-flight updates accepted, 28 rolled back, 29 LTEL frames seen;
+ *   then n motors × 18: its inputs (1 on the frame; more on servo joints), its column in the description (6: ax ay az
+ *   αx αy αz per full thrust, body axes), the same in the model it flies, the throttle curve's bend, the measured lag
+ *   [s], curve and whether it was measured, the supervisor's effectiveness (1: as described).
+ * Each motor's position and spin follow from its column: force F = m·a, torque τ = J·α; its position across the thrust
+ * is F×τ/|F|², and τ·F/|F|² is its drag torque per thrust (sign: spin direction). */
+#define LAB_MODEL 0xA1
+#define LAB_MODEL_HEAD 30
+#define LAB_MODEL_PER 18
+#define LAB_NAMES 0xA2                  /* text: the motors' names, a line each */
+#define LAB_LEARN 0xA3                  /* text: what the learning says (as it changes) */
+
+typedef struct {
+  int fd;                               /* the socket, or -1: off */
+  uint32_t baud; int uart;              /* the link to the ESP32: its speed; 1 a UART (programs can go), 0 MQTT */
+  struct sockaddr_in to; double to_t;   /* who listens, and its last hello */
+  uint8_t out[LAB_DGRAM]; int out_n, out_k; double out_t;   /* the batch being filled: bytes, records, its first's time */
+  uint32_t id, total;                   /* the image coming: the sender's ID for it, its size */
+  uint8_t got[LAB_IMG_MAX / LAB_PIECE + 1];
+  uint8_t img[LAB_IMG_MAX];
+  uint8_t frame[LAB_IMG_MAX + 16];      /* the frame going out (tx_big points here while it does) */
+  int sending; double sent_t;           /* it is going; when it started */
+  unsigned dropped_at;                  /* tx_dropped when it started */
+} lab_tap;
+
+static int lab_open(lab_tap *T, int port, uint32_t baud, int uart) {
+  memset(T, 0, sizeof *T); T->fd = -1; T->baud = baud; T->uart = uart; T->to_t = -1e9;
+  if (port <= 0) return 0;
+  int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
+  if (fd < 0 || bind(fd, (struct sockaddr *)&a, sizeof a)) { perror("lab port"); if (fd >= 0) close(fd); return -1; }
+  fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+  T->fd = fd; return 0;
+}
+static int lab_listening(const lab_tap *T, double t) { return T->fd >= 0 && t - T->to_t < LAB_HOLD; }
+
+static void lab_flush(lab_tap *T) {
+  if (T->out_k && T->fd >= 0) { T->out[1] = (uint8_t)T->out_k; sendto(T->fd, T->out, (size_t)T->out_n, MSG_DONTWAIT, (struct sockaddr *)&T->to, sizeof T->to); }
+  T->out_n = T->out_k = 0;
+}
+/* One record into the batch (sent when full, LAB_BATCH_S old, or now). */
+static void lab_record(lab_tap *T, int type, const void *p, uint32_t n, double t, int now) {
+  if (!lab_listening(T, t)) return;
+  uint32_t padded = (n + 3) & ~3u;
+  if (8 + padded + 4 > LAB_DGRAM) return;                    /* (never: the largest is TUNE_LTEL, under 1 KB) */
+  if (T->out_n + 8 + (int)padded > LAB_DGRAM || T->out_k == 255) lab_flush(T);
+  if (!T->out_n) { T->out[0] = 'b'; T->out[1] = T->out[2] = T->out[3] = 0; T->out_n = 4; T->out_t = t; }
+  uint8_t *r = T->out + T->out_n; uint32_t ms = (uint32_t)(long long)(t * 1000);
+  r[0] = (uint8_t)type; r[1] = 0; r[2] = (uint8_t)n; r[3] = (uint8_t)(n >> 8); memcpy(r + 4, &ms, 4);
+  memcpy(r + 8, p, n); memset(r + 8 + n, 0, padded - n);
+  T->out_n += 8 + (int)padded; T->out_k++;
+  if (now) lab_flush(T);
+}
+/* This tap's own words: to the page, and to the log. */
+static void lab_say(lab_tap *T, double t, const char *fmt, ...) {
+  char s[200]; va_list ap; va_start(ap, fmt); vsnprintf(s, sizeof s, fmt, ap); va_end(ap);
+  printf("lab: %s\n", s); fflush(stdout);
+  lab_record(T, LAB_TEXT, s, (uint32_t)strlen(s), t, 1);
+}
+/* A frame from the ESP32. */
+static void lab_from_esp(lab_tap *T, int type, const uint8_t *p, uint32_t n, double t) {
+  if (type <= 0 || !lab_listening(T, t)) return;
+  if (type == RN_LINK_LTEL || type == RN_LINK_TUNE_LTEL || type == RN_LINK_TELEM || type == RN_LINK_NAV || type == RN_LINK_POWER ||
+      type == RN_LINK_RANGE || type == RN_LINK_EVENT || type == RN_LINK_REPORT)
+    lab_record(T, type, p, n, t, type == RN_LINK_EVENT || type == RN_LINK_REPORT);
+}
+/* A frame on its way to the ESP32 (serial_tx.h tx_tap): the commands. */
+static lab_tap *lab_tapped;
+static void lab_tx_tap(const uint8_t *fr, uint32_t len) {
+  if (!lab_tapped || len < 11 || fr[0] != 'D' || fr[1] != 'F') return;
+  uint32_t n; memcpy(&n, fr + 3, 4);
+  if ((fr[2] == RN_LINK_CMD || fr[2] == RN_LINK_BENCH_TEST) && n + 11 <= len) lab_record(lab_tapped, fr[2], fr + 7, n, now_s(), 0);
+}
+
+static void lab_missing(lab_tap *T, const struct sockaddr_in *from) {
+  uint8_t m[12 + sizeof T->got] = { 'm' }; memcpy(m + 4, &T->id, 4); memcpy(m + 8, &T->total, 4);
+  uint32_t pieces = (T->total + LAB_PIECE - 1) / LAB_PIECE; memcpy(m + 12, T->got, (pieces + 7) / 8);
+  sendto(T->fd, m, 12 + (pieces + 7) / 8, MSG_DONTWAIT, (const struct sockaddr *)from, sizeof *from);
+}
+/* Each pass: what came, and the batch when it's due. */
+static void lab_poll(lab_tap *T, int link, double t) {
+  if (T->fd < 0) return;
+  if (T->sending && !tx_big) {
+    T->sending = 0;
+    unsigned d = tx_dropped - T->dropped_at;
+    if (tx_failed) lab_say(T, t, "program: the link to the ESP32 stalled while it went");
+    else lab_say(T, t, "program: all of it went in %.2f s%s; the ESP32 checks it now", t - T->sent_t, d ? " (frames dropped meanwhile: they come again)" : "");
+  }
+  for (int k = 0; k < 64; k++) {
+    static uint8_t d[LAB_DGRAM + 64]; struct sockaddr_in from; socklen_t fl = sizeof from;
+    ssize_t n = recvfrom(T->fd, d, sizeof d, 0, (struct sockaddr *)&from, &fl);
+    if (n < 4) { if (n < 0) break; continue; }
+    if (d[0] == 'h') {
+      int fresh = !lab_listening(T, t) || T->to.sin_addr.s_addr != from.sin_addr.s_addr || T->to.sin_port != from.sin_port;
+      if (fresh) lab_flush(T);
+      T->to = from; T->to_t = t;
+      uint8_t r[20] = { 'i', 1 }; uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, (uint32_t)(T->uart ? 1 : 0) }; memcpy(r + 4, v, sizeof v);
+      sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)&from, sizeof from);
+      if (fresh) lab_say(T, t, "%s:%d listens", inet_ntoa(from.sin_addr), ntohs(from.sin_port));
+    } else if ((d[0] == 'p' && n >= 16) || (d[0] == 'g' && n >= 12)) {
+      uint32_t id, total; memcpy(&id, d + 4, 4); memcpy(&total, d + 8, 4);
+      if (!total || total > LAB_IMG_MAX) { if (d[0] == 'g') { T->to = from; T->to_t = t; lab_say(T, t, "program: %u bytes is more than the ESP32 takes (%d)", (unsigned)total, LAB_IMG_MAX); } continue; }
+      if (total != T->total || id != T->id) { T->total = total; T->id = id; memset(T->got, 0, sizeof T->got); }
+      uint32_t pieces = (total + LAB_PIECE - 1) / LAB_PIECE;
+      if (d[0] == 'p') {
+        uint32_t off; memcpy(&off, d + 12, 4); uint32_t len = (uint32_t)n - 16, k2 = off / LAB_PIECE;
+        uint32_t want = off + LAB_PIECE <= total ? LAB_PIECE : total - off;
+        if (off % LAB_PIECE || off >= total || len != want) continue;   /* (not a piece of it) */
+        memcpy(T->img + off, d + 16, len); T->got[k2 / 8] |= (uint8_t)(1u << (k2 % 8));
+        continue;
+      }
+      int all = 1; for (uint32_t k2 = 0; k2 < pieces; k2++) if (!(T->got[k2 / 8] >> (k2 % 8) & 1)) all = 0;
+      if (!all) { lab_missing(T, &from); continue; }
+      T->to = from; T->to_t = t;
+      if (total < 8 || rn_crc32(T->img, total - 4) != (uint32_t)(T->img[total - 4] | T->img[total - 3] << 8 | T->img[total - 2] << 16 | (uint32_t)T->img[total - 1] << 24)) { memset(T->got, 0, sizeof T->got); lab_say(T, t, "program: its CRC isn't right; send it again"); continue; }
+      if (!T->uart) { lab_say(T, t, "program: the ESP32 takes programs by its UART, and this link is MQTT"); continue; }
+      if (T->sending || tx_big) { lab_say(T, t, "program: one is still going to the ESP32"); continue; }
+      uint32_t fl2 = rn_link_frame(T->frame, sizeof T->frame, RN_LINK_PROGRAM, T->img, total);
+      if (!fl2 || tx_send_big(link, T->frame, fl2)) { lab_say(T, t, "program: couldn't send it (the link to the ESP32 is down)"); continue; }
+      T->sending = 1; T->sent_t = t; T->dropped_at = tx_dropped;
+      lab_say(T, t, "program: %u bytes (CRC %02x%02x%02x%02x) to the ESP32, about %.1f s at %u baud", (unsigned)total,
+              T->img[total - 1], T->img[total - 2], T->img[total - 3], T->img[total - 4], fl2 * 10.0 / (T->baud ? T->baud : 921600), (unsigned)T->baud);
+      memset(T->got, 0, sizeof T->got); T->total = 0;      /* (the same image again is a new send) */
+    } else if (d[0] == 's') {
+      send_frame(link, RN_LINK_STATUS, "", 0);
+    }
+  }
+  if (T->out_k && t - T->out_t >= LAB_BATCH_S) lab_flush(T);
+}
+
+#endif

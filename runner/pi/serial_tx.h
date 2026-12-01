@@ -18,33 +18,82 @@ static uint8_t tx_queue[8192];
 static size_t tx_len;
 static double tx_since;
 static int tx_failed;
+/* One large frame at a time (a formula program from the FC lab, lab_tap.h: up to 40 KB, a third of a second at
+ * 921600 baud) goes out as the UART takes it while the loop carries on. The bytes queued before it go first, frames sent
+ * meanwhile wait behind it (and are dropped, counted, if the queue fills: the next command replaces them), and the
+ * UART counts as stalled only when it takes nothing for 0.2 s. The frame's buffer must stay put until tx_big is NULL. */
+static const uint8_t *tx_big;
+static size_t tx_big_len, tx_big_at, tx_big_after;   /* its length, how much is written, queued bytes that go before it */
+static double tx_big_moved;                          /* when the UART last took some of it */
+static unsigned tx_dropped;                          /* frames dropped while it went */
+/* Each whole frame as it is queued (the FC lab shows the commands sent): NULL for none. */
+static void (*tx_tap)(const uint8_t *frame, uint32_t n);
 static void flush_link(int fd) {
   if (link_publish)
     return;
   if (tx_failed)
     return;
-  if (tx_len && now_s() - tx_since > .04) {
-    tx_failed = 1;
-    return;
-  }
-  while (tx_len) {
-    ssize_t n = write(fd, tx_queue, tx_len);
-    if (n > 0) {
-      memmove(tx_queue, tx_queue + n, tx_len - (size_t)n);
-      tx_len -= (size_t)n;
-    } else if (n < 0 && errno == EINTR)
+  for (;;) {
+    const uint8_t *p = tx_queue;
+    size_t n = tx_big ? tx_big_after : tx_len;
+    if (tx_big && !tx_big_after) {
+      p = tx_big + tx_big_at;
+      n = tx_big_len - tx_big_at;
+      if (!n) {                                      /* the large frame is out: the queue goes on */
+        tx_big = NULL;
+        tx_since = tx_len ? now_s() : 0;
+        continue;
+      }
+    }
+    if (!n)
+      break;
+    ssize_t w = write(fd, p, n);
+    if (w > 0) {
+      if (tx_big)
+        tx_big_moved = now_s();
+      if (p == tx_queue) {
+        memmove(tx_queue, tx_queue + w, tx_len - (size_t)w);
+        tx_len -= (size_t)w;
+        if (tx_big)
+          tx_big_after -= (size_t)w;
+      } else
+        tx_big_at += (size_t)w;
+    } else if (w < 0 && errno == EINTR)
       continue;
-    else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+    else if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
       break;
     else {
       tx_failed = 1;
       break;
     }
   }
-  if (!tx_len)
+  if (tx_big) {
+    if (now_s() - tx_big_moved > .2)
+      tx_failed = 1;
+  } else if (!tx_len)
     tx_since = 0;
   else if (now_s() - tx_since > .04)
     tx_failed = 1;
+}
+/* A whole frame (rn_link_frame's) into the queue, after what is there. */
+static void tx_enqueue(int fd, const uint8_t *fr, uint32_t len) {
+  flush_link(fd);
+  if (!len || tx_failed)
+    return;
+  if (tx_tap)
+    tx_tap(fr, len);
+  if (tx_len + len > sizeof tx_queue) {
+    if (tx_big)
+      tx_dropped++;
+    else
+      tx_failed = 1;
+    return;
+  }
+  if (!tx_len)
+    tx_since = now_s();
+  memcpy(tx_queue + tx_len, fr, len);
+  tx_len += len;
+  flush_link(fd);
 }
 static void send_frame(int fd, uint8_t type, const void *p, uint32_t n) {
   uint8_t fr[FC_MODEL_MAX * 4 + 32];
@@ -54,18 +103,19 @@ static void send_frame(int fd, uint8_t type, const void *p, uint32_t n) {
       link_publish(fr, len);
     return;
   }
+  tx_enqueue(fd, fr, len);
+}
+/* Start sending a large frame (see tx_big): 0, or -1 when one is going already, the link is MQTT or the UART failed. */
+static int tx_send_big(int fd, const uint8_t *fr, size_t len) {
+  if (link_publish || tx_big || tx_failed || !len)
+    return -1;
+  tx_big = fr;
+  tx_big_len = len;
+  tx_big_at = 0;
+  tx_big_after = tx_len;
+  tx_big_moved = now_s();
   flush_link(fd);
-  if (!len || tx_failed)
-    return;
-  if (tx_len + len > sizeof tx_queue) {
-    tx_failed = 1;
-    return;
-  }
-  if (!tx_len)
-    tx_since = now_s();
-  memcpy(tx_queue + tx_len, fr, len);
-  tx_len += len;
-  flush_link(fd);
+  return 0;
 }
 
 #endif

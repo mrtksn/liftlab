@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FC lab · LiftLab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="css/tokens.css?v=8754a77cca">
+<link rel="stylesheet" href="css/base.css?v=4cf85ba9ee">
+<link rel="stylesheet" href="css/components.css?v=253b11cd28">
+<link rel="stylesheet" href="css/pages/fc-lab.css?v=0d0bd3726f">
+</head>
+<body>
+<!-- Always in sight: where the link stands, what the drone is doing, its battery, and the way to stop it. -->
+<header class="lab-top">
+  <div class="lab-brand"><a href="index.html" class="lab-home" title="Back to LiftLab">LiftLab</a><h1>FC lab</h1></div>
+  <form class="lab-conn" id="connForm">
+    <input id="wsUrl" type="text" spellcheck="false" autocomplete="off" value="ws://127.0.0.1:14571/lab" aria-label="Bridge address" title="wifi_bridge.py's FC lab address">
+    <button class="btn primary" id="connBtn" type="submit">Connect</button>
+  </form>
+  <div class="lab-chain" id="pills" aria-live="polite"></div>
+  <span class="lab-spacer"></span>
+  <div class="lab-flight" id="flightBadge" aria-live="polite"><span class="k">Flight core</span><span class="v">–</span></div>
+  <div class="lab-flight" id="battBadge"><span class="k">Battery</span><span class="v">–</span></div>
+  <button class="btn lab-kill" id="killBtn" type="button" title="Disarm now (Esc): the motors stop, in the air too. To come down gently, Land.">Disarm <kbd>Esc</kbd></button>
+</header>
+
+<main class="lab-main">
+  <!-- The drone as it is now: its shape and motors, its attitude and heights, its sensors -->
+  <section class="lab-col lab-drone-col" aria-label="The drone">
+    <section class="lab-card lab-drone-card">
+      <div class="lab-card-head"><h2>Airframe</h2>
+        <span class="lab-spacer"></span>
+        <div class="seg seg-xs" id="geoSeg" role="group" aria-label="What to show on the airframe">
+          <button type="button" data-k="learned" aria-pressed="true" title="Where the learned model puts each motor (dashed), from the real centre of mass">Learned</button><button type="button" data-k="cog" aria-pressed="true" title="The centre of mass: the model's, the learned model's, the hover's">CoG</button><button type="button" data-k="imu" aria-pressed="false" title="Where the IMU sits">IMU</button>
+        </div>
+      </div>
+      <canvas class="lab-drone" id="droneView" aria-label="The drone from above: its motors, their commands and spin, the centre of mass"></canvas>
+      <div class="lab-cog-legend" id="cogLegend"></div>
+      <dl class="lab-facts" id="geoFacts"></dl>
+      <details class="lab-more" id="motorDetails">
+        <summary>Motors: described and learned</summary>
+        <div class="lab-table-wrap"><table class="lab-motors" id="motorTable"></table></div>
+      </details>
+    </section>
+    <section class="lab-card">
+      <div class="lab-card-head"><h2>Attitude and height</h2></div>
+      <canvas class="lab-att" id="attView" aria-label="Attitude indicator and heights"></canvas>
+      <div class="lab-height-legend" id="heightLegend"></div>
+    </section>
+    <section class="lab-card">
+      <div class="lab-card-head"><h2>Sensors</h2>
+        <span class="lab-spacer"></span>
+        <button class="btn lab-mini" id="sensAsk" type="button" title="Ask the ESP32 which sensors it found (esp32 show)">Ask</button>
+        <button class="btn lab-mini" id="sensScan" type="button" title="List every address that answers on the ESP32's I²C bus (disarmed: it holds the bus for a moment)">Scan I²C</button>
+      </div>
+      <ul class="lab-sensors" id="sensors"></ul>
+    </section>
+  </section>
+
+  <!-- What happened: the traces over time, in groups -->
+  <section class="lab-col lab-scope" aria-label="Telemetry">
+    <div class="lab-strip" id="strip"></div>
+    <div class="lab-toolbar">
+      <div class="lab-tabs" id="groupTabs" role="tablist" aria-label="Chart groups"></div>
+      <span class="lab-spacer"></span>
+      <div class="seg seg-xs" id="winSeg" role="group" aria-label="Time window">
+        <button type="button" data-w="5">5 s</button><button type="button" data-w="10" aria-pressed="true">10 s</button><button type="button" data-w="30">30 s</button>
+      </div>
+      <button class="btn" id="pauseBtn" type="button" title="Freeze the charts (Space)">Pause</button>
+      <button class="btn" id="recBtn" type="button" title="Record every fast sample into a CSV">Record</button>
+      <span class="lab-muted lab-rec" id="recInfo"></span>
+    </div>
+    <div class="lab-empty" id="emptyNote">
+      <h2>Waiting for the drone</h2>
+      <ol>
+        <li>On the Pi, <code>dfb_pi</code> runs as usual (the lab port 14562 is on by default).</li>
+        <li>On this computer: <code>python3 runner/ground/wifi_bridge.py --drone 192.168.2.127</code></li>
+        <li>Press <b>Connect</b>. The charts fill from the ESP32's telemetry, relayed by the Pi.</li>
+      </ol>
+      <p class="lab-muted">No drone at hand? <code>runner/pi/test_lab --serve</code> runs a simulated one through the real <code>dfb_pi</code> (docs/fc-lab.md).</p>
+    </div>
+    <div class="lab-charts" id="charts"></div>
+    <p class="lab-muted lab-hint">Hover a chart to read every trace at that moment; click a legend entry to hide it.</p>
+  </section>
+
+  <!-- What to do: fly it, test it, change its formulas; and what it said -->
+  <aside class="lab-col lab-side" aria-label="Control and formulas">
+    <div class="lab-tabs lab-side-tabs" role="tablist" aria-label="Panels">
+      <button type="button" role="tab" id="tabControl" aria-controls="panelControl" aria-selected="true">Control</button>
+      <button type="button" role="tab" id="tabProgram" aria-controls="panelProgram" aria-selected="false">Formulas <span class="lab-badge" id="editedBadge" hidden></span></button>
+    </div>
+
+    <div class="lab-panel" id="panelControl" role="tabpanel" aria-labelledby="tabControl">
+      <div class="lab-who" id="whoLine"></div>
+      <div class="lab-tabs lab-mode-tabs" id="modeTabs" role="tablist" aria-label="How to command it">
+        <button type="button" role="tab" data-mode="nav" aria-selected="true">Navigation</button>
+        <button type="button" role="tab" data-mode="sticks" aria-selected="false">Sticks</button>
+        <button type="button" role="tab" data-mode="test" aria-selected="false">Motor test</button>
+        <button type="button" role="tab" data-mode="setup" aria-selected="false">Setup</button>
+      </div>
+
+      <section class="lab-mode" data-mode="nav">
+        <p class="lab-muted lab-small">The Pi's navigation flies it where it is told and holds it there. It needs a position reference (flow, GPS) to hold across the ground.</p>
+        <div class="lab-row lab-arm-row">
+          <button class="btn lab-arm" id="navArm" type="button">Arm</button>
+          <button class="btn" id="navDisarm" type="button">Disarm</button>
+        </div>
+        <div class="lab-row">
+          <label class="lab-field">Take-off height <input id="tkH" type="number" min="0.2" max="5" step="0.1" value="0.6"> m</label>
+          <span class="lab-spacer"></span>
+          <button class="btn primary" id="navTakeoff" type="button">Take off</button>
+        </div>
+        <div class="lab-row lab-grid3">
+          <button class="btn" id="navHold" type="button" title="Hold where it is">Hold</button>
+          <button class="btn" id="navHome" type="button" title="Fly back above home">Home</button>
+          <button class="btn" id="navLand" type="button">Land</button>
+        </div>
+        <h3 class="lab-sub">Move <span class="lab-muted">hold a button</span></h3>
+        <div class="lab-move">
+          <div class="lab-dpad" id="dpad">
+            <button type="button" data-v="1,0,0" class="up" title="Forward (+x)" aria-label="Forward">▲</button>
+            <button type="button" data-v="0,1,0" class="left" title="Left (+y)" aria-label="Left">◀</button>
+            <button type="button" data-v="0,-1,0" class="right" title="Right (−y)" aria-label="Right">▶</button>
+            <button type="button" data-v="-1,0,0" class="down" title="Back (−x)" aria-label="Back">▼</button>
+          </div>
+          <div class="lab-updown" id="updown">
+            <button type="button" data-v="0,0,1" title="Climb">Up</button>
+            <button type="button" data-v="0,0,-1" title="Sink">Down</button>
+          </div>
+          <label class="lab-field lab-stack">Speed
+            <select id="moveSpeed"><option value="0.2">0.2 m/s</option><option value="0.5" selected>0.5 m/s</option><option value="1">1 m/s</option></select>
+          </label>
+        </div>
+        <h3 class="lab-sub">Go to <span class="lab-muted">metres from home</span></h3>
+        <form class="lab-row lab-goto" id="gotoForm">
+          <label class="lab-field">x <input id="gx" type="number" step="0.1" value="0"></label>
+          <label class="lab-field">y <input id="gy" type="number" step="0.1" value="0"></label>
+          <label class="lab-field">z <input id="gz" type="number" step="0.1" value="0.6"></label>
+          <button class="btn" type="submit">Go</button>
+        </form>
+        <h3 class="lab-sub">Heading</h3>
+        <form class="lab-row" id="headForm">
+          <button class="btn" type="button" data-turn="-45">−45°</button>
+          <label class="lab-field"><input id="hd" type="number" step="5" value="0" aria-label="Heading in degrees"> °</label>
+          <button class="btn" type="submit">Turn</button>
+          <button class="btn" type="button" data-turn="45">+45°</button>
+        </form>
+      </section>
+
+      <section class="lab-mode" data-mode="sticks" hidden>
+        <p class="lab-muted lab-small">Angle mode: you are the pilot. The page sends the sticks 10 times a second while it holds them. If they stop (this tab hidden, the link lost), the ESP32's failsafe disarms it on the ground and lands it in the air.</p>
+        <div class="lab-row">
+          <button class="btn primary" id="takeSticks" type="button">Take the sticks</button>
+          <span class="lab-spacer"></span>
+          <label class="lab-field">Stick range
+            <select id="stickRange"><option value="0.25">25%</option><option value="0.5" selected>50%</option><option value="1">100%</option></select>
+          </label>
+        </div>
+        <div class="lab-sticks" id="sticksBox" aria-disabled="true">
+          <div class="lab-thr">
+            <input type="range" id="thr" min="0" max="1" step="0.01" value="0" aria-label="Throttle">
+            <div class="lab-small" id="thrVal">0%</div>
+          </div>
+          <div class="lab-pad-wrap">
+            <div class="lab-pad" id="rpPad" role="application" aria-label="Roll and pitch: drag; it springs back to the middle"><div class="cross"></div><div class="knob" id="rpKnob"></div><span class="t">forward</span><span class="b">back</span><span class="l">left</span><span class="r">right</span></div>
+            <input type="range" id="yaw" min="-1" max="1" step="0.01" value="0" aria-label="Yaw: drag; it springs back">
+            <div class="lab-small lab-muted" id="rpVal">roll 0 · pitch 0 · yaw 0</div>
+          </div>
+        </div>
+        <div class="lab-row lab-arm-row">
+          <button class="btn lab-arm" id="stickArm" type="button" disabled>Arm</button>
+          <span class="lab-small" id="stickState">Not holding the sticks.</span>
+        </div>
+      </section>
+
+      <section class="lab-mode" data-mode="test" hidden>
+        <p class="lab-muted lab-small">Disarmed only. Hold a motor's button and it spins at this throttle; let go and it stops. <b>Props off</b> unless the drone is tied down.</p>
+        <label class="lab-field lab-wide">Throttle <input type="range" id="testThr" min="0" max="1" step="0.01" value="0.1"><span id="testThrVal">10%</span></label>
+        <div class="lab-motor-btns" id="motorBtns"></div>
+        <p class="lab-muted lab-small">Clicking a motor on the airframe picks it here.</p>
+      </section>
+
+      <section class="lab-mode" data-mode="setup" hidden>
+        <h3 class="lab-sub">Flight controller</h3>
+        <div class="lab-row lab-wrap">
+          <button class="btn" type="button" data-cmd="level" title="Measure the IMU's mount while the drone stands still and level">Level here</button>
+          <button class="btn" type="button" data-cmd="safety" title="Whether the safety checks are on">Safety?</button>
+          <button class="btn" type="button" data-cmd="safety on">Safety on</button>
+          <button class="btn" type="button" data-cmd="safety off" data-confirm="Safety off: no level check when arming and no crash cut-off, until it is turned on again or the ESP32 restarts. Turn it off?">Safety off</button>
+        </div>
+        <h3 class="lab-sub">Learning</h3>
+        <div class="lab-learn" id="learnLine">–</div>
+        <div class="lab-row lab-wrap">
+          <button class="btn" type="button" data-cmd="calibrate" data-confirm="The calibration pulses each motor while it hovers. Start it now (hovering, with room around it)?">Calibrate (hovering)</button>
+          <button class="btn" type="button" data-cmd="stop">Stop</button>
+          <button class="btn" type="button" data-cmd="learned">Fly on learned</button>
+          <button class="btn" type="button" data-cmd="description">Fly on description</button>
+          <button class="btn" type="button" data-cmd="keep on">Keep learning</button>
+          <button class="btn" type="button" data-cmd="keep off">Stop learning in flight</button>
+        </div>
+        <h3 class="lab-sub">Ask</h3>
+        <div class="lab-row lab-wrap">
+          <button class="btn lab-mini" type="button" data-cmd="status">status</button>
+          <button class="btn lab-mini" type="button" data-cmd="health">health</button>
+          <button class="btn lab-mini" type="button" data-cmd="height">height</button>
+          <button class="btn lab-mini" type="button" data-cmd="learning">learning</button>
+          <button class="btn lab-mini" type="button" data-cmd="power">power</button>
+          <button class="btn lab-mini" type="button" data-cmd="esp32 show">esp32 show</button>
+          <button class="btn lab-mini" type="button" id="statusBtn" title="Ask the ESP32 which program flies">program slot</button>
+        </div>
+      </section>
+      <div class="lab-said" id="saidLine" aria-live="polite"></div>
+    </div>
+
+    <div class="lab-panel" id="panelProgram" role="tabpanel" aria-labelledby="tabProgram" hidden>
+      <section class="lab-card">
+        <div class="lab-card-head"><h2>Formula</h2></div>
+        <select id="fnSel" aria-label="Formula to edit"></select>
+        <p class="lab-doc" id="fnDoc"></p>
+        <p class="lab-sig" id="fnSig"></p>
+        <div class="lab-code-wrap">
+          <pre class="lab-gutter" id="gutter" aria-hidden="true"></pre>
+          <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Formula source"></textarea>
+        </div>
+        <div class="lab-row">
+          <button class="btn" id="resetFn" type="button">Reset to default</button>
+          <span class="lab-spacer"></span>
+          <button class="btn" id="checkBtn" type="button">Check</button>
+        </div>
+      </section>
+      <section class="lab-card">
+        <div class="lab-card-head"><h2>Attitude gains</h2><span class="lab-spacer"></span><button class="btn lab-mini" id="resetGains" type="button">Defaults</button></div>
+        <p class="lab-muted lab-small">Compiled into the program as <code>TUNE.att</code>, in angular-acceleration units (×&nbsp;inertia). An uploaded program flies with these; the Pi's saved autotune gains apply to the built-in program only.</p>
+        <table class="lab-gains" id="gains"></table>
+      </section>
+      <section class="lab-card">
+        <div class="lab-card-head"><h2>Send to the drone</h2></div>
+        <div class="lab-build" id="buildInfo">Not checked yet.</div>
+        <ol class="lab-steps" id="steps"></ol>
+        <div class="lab-row">
+          <button class="btn" id="sendDefaults" type="button" title="Compile the default formulas and gains and send them: back to the built-in behaviour without a reboot">Send defaults</button>
+          <span class="lab-spacer"></span>
+          <button class="btn primary" id="sendBtn" type="button">Send to drone</button>
+        </div>
+        <p class="lab-muted lab-small">It lasts until the ESP32 restarts. The ESP32 checks it, runs it in the background for 1 s, blends over 0.3 s and swaps; a program that traps in flight falls back to the previous one in the same step.</p>
+      </section>
+    </div>
+
+    <section class="lab-card lab-log-card">
+      <div class="lab-card-head"><h2>Drone log</h2><span class="lab-spacer"></span><button class="btn lab-mini" id="logClear" type="button">Clear</button></div>
+      <div class="lab-log" id="log" role="log" aria-live="polite"></div>
+      <form class="lab-cmd" id="cmdForm">
+        <input id="cmdIn" type="text" spellcheck="false" autocomplete="off" placeholder="Any dfb_pi command: status, power, esp32 show…" aria-label="Command to dfb_pi">
+        <button class="btn" type="submit">Send</button>
+      </form>
+    </section>
+  </aside>
+</main>
+
+<script src="js/math.js?v=daaa4c7227"></script>
+<script src="js/laws.js?v=861f609b5b"></script>
+<script src="js/rn-parse.js?v=cc79bcdaf9"></script>
+<script src="js/rn-ops.js?v=c53390b2b4"></script>
+<script src="js/rn-compile.js?v=1705549279"></script>
+<script src="js/rn-sigs.js?v=261232bc89"></script>
+<script src="js/rn-vm.js?v=265a8d0141"></script>
+<script src="js/fc-lab-build.js?v=a228a3c276"></script>
+<script src="js/fc-lab-views.js?v=0e3e544fc7"></script>
+<script src="js/fc-lab.js?v=75c5ea8375"></script>
+</body>
+</html>

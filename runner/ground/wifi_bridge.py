@@ -15,12 +15,21 @@ It listens on 127.0.0.1 only (--port, 14571 by default): pages on this computer,
 (https://mrtksn.github.io), from a local server (http://localhost or 127.0.0.1, any port) or from a file, and any
 --origin added. One page at a time: a second is refused while the first is connected. On connecting, the page gets
 one text message, {"drone": "HOST:PORT"}: where the packets go. Python 3 alone, no packages.
+
+The FC lab (fc-lab.html, docs/fc-lab.md) connects to ws://127.0.0.1:14571/lab, beside the pilot's page (one lab page at
+a time too). Its binary messages are the datagrams of dfb_pi's lab port (--lab-port, 14562; runner/pi/lab_tap.h), each
+way, as they are; its text messages are JSON: {"command": "status"} goes to dfb_pi's command port (--command-port,
+14560) as a line, and each answer comes back as {"reply": "..."}. It first gets {"lab": "HOST:PORT", "commands":
+"HOST:PORT"}.
 """
 import argparse, base64, hashlib, json, select, socket, struct, sys, threading, time
 
 DEFAULT_PORT = 14571
 DRONE_PORT = 14570                      # fc/radio_link.h RLINK_UDP_PORT
 MAX_PACKET = 1024                       # (plink's are 250 at most: PLINK_MTU)
+LAB_PORT = 14562                        # pi/lab_tap.h LAB_PORT
+COMMAND_PORT = 14560                    # dfb_pi --port
+MAX_LAB = 2048                          # (lab datagrams: 1400 at most from the Pi, a 1 KB program piece to it)
 ORIGINS = ('https://mrtksn.github.io',)
 WS_GUID = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
@@ -93,9 +102,10 @@ class FrameReader:
 
 
 class Bridge:
-    def __init__(self, drone, port=DEFAULT_PORT, extra_origins=(), bind='127.0.0.1', log=print):
+    def __init__(self, drone, port=DEFAULT_PORT, extra_origins=(), bind='127.0.0.1', log=print, lab_port=LAB_PORT, command_port=COMMAND_PORT):
         self.drone = drone; self.port = port; self.extra = tuple(o.rstrip('/') for o in extra_origins); self.bind = bind
-        self.log = log; self.busy = threading.Lock(); self.counts = {'up': 0, 'down': 0}
+        self.lab = (drone[0], lab_port); self.commands = (drone[0], command_port)
+        self.log = log; self.busy = threading.Lock(); self.lab_busy = threading.Lock(); self.counts = {'up': 0, 'down': 0, 'lab': 0}
         self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.srv.bind((bind, port)); self.srv.listen(4); self.port = self.srv.getsockname()[1]
@@ -129,22 +139,28 @@ class Bridge:
         if not origin_ok(origin, self.extra):
             self.log(f'refused a page from {origin}: not LiftLab (add it with --origin)')
             return self.refuse(c, '403 Forbidden', 'this page is not allowed\n')
-        if not self.busy.acquire(blocking=False):
-            self.log(f'refused a second page from {origin}: one at a time')
-            return self.refuse(c, '409 Conflict', 'another page is connected\n')
+        lab = path.split('?')[0].rstrip('/') == '/lab'
+        lock, what = (self.lab_busy, 'FC lab page') if lab else (self.busy, 'page')
+        if not lock.acquire(blocking=False):
+            self.log(f'refused a second {what} from {origin}: one at a time')
+            return self.refuse(c, '409 Conflict', f'another {what} is connected\n')
         try:
             c.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
                        f'Sec-WebSocket-Accept: {accept_key(h["sec-websocket-key"])}\r\n\r\n').encode())
             c.settimeout(None)
-            self.log(f'page connected ({origin}): packets to {self.drone[0]}:{self.drone[1]}')
-            self.relay(c)
+            if lab:
+                self.log(f'FC lab page connected ({origin}): lab {self.lab[0]}:{self.lab[1]}, commands {self.commands[0]}:{self.commands[1]}')
+                self.relay_lab(c)
+            else:
+                self.log(f'page connected ({origin}): packets to {self.drone[0]}:{self.drone[1]}')
+                self.relay(c)
         except OSError as e:
-            self.log(f'page connection: {e}')
+            self.log(f'{what} connection: {e}')
         finally:
-            self.busy.release()
+            lock.release()
             try: c.close()
             except OSError: pass
-            self.log('page disconnected')
+            self.log(f'{what} disconnected')
 
     def relay(self, c):
         u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -177,6 +193,44 @@ class Bridge:
             u.close()
 
 
+    def relay_lab(self, c):
+        """The FC lab: binary messages are lab datagrams both ways; text messages are commands and their replies."""
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); q = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            u.connect(self.lab); q.connect(self.commands)
+            c.sendall(frame(1, json.dumps({'lab': f'{self.lab[0]}:{self.lab[1]}', 'commands': f'{self.commands[0]}:{self.commands[1]}'}).encode()))
+            r = FrameReader(); warned = 0
+            while True:
+                ready, _, _ = select.select([c, u, q], [], [], 1.0)
+                if c in ready:
+                    data = c.recv(65536)
+                    if not data: return
+                    for op, body in r.feed(data):
+                        if op == 8: c.sendall(frame(8, body[:2])); return
+                        if op == 9: c.sendall(frame(10, body)); continue
+                        try:
+                            if op == 2 and 0 < len(body) <= MAX_LAB: u.send(body)
+                            elif op == 1:
+                                cmd = str(json.loads(body.decode('utf-8')).get('command', '')).strip()
+                                if cmd and len(cmd) < 500 and not any(ch in cmd for ch in '\r\n\0'): q.send((cmd + '\n').encode())
+                        except (OSError, ValueError, AttributeError) as e:   # (no route yet; a message that isn't a command)
+                            if time.monotonic() - warned > 5: warned = time.monotonic(); self.log(f'FC lab, to the drone: {e}')
+                if u in ready:
+                    try: d = u.recv(MAX_LAB)
+                    except OSError: d = b''                      # (dfb_pi isn't running there, or has no lab port)
+                    if d: c.sendall(frame(2, d)); self.counts['lab'] += 1
+                if q in ready:
+                    try: d = q.recv(4096)
+                    except OSError: d = b''
+                    if d: c.sendall(frame(1, json.dumps({'reply': d.decode('utf-8', 'replace').strip()}).encode()))
+        except ValueError as e:
+            self.log(f'FC lab page: {e}')
+            try: c.sendall(frame(8, struct.pack('!H', 1002)))
+            except OSError: pass
+        finally:
+            u.close(); q.close()
+
+
 def parse_drone(s):
     host, _, port = s.rpartition(':') if s.count(':') == 1 else (s, '', '')
     host = host or s
@@ -192,15 +246,18 @@ def main(argv=None):
     ap.add_argument('--drone', required=True, type=parse_drone, help="the drone's Pi on the Wi-Fi network: HOST[:PORT] (port 14570)")
     ap.add_argument('--port', type=int, default=DEFAULT_PORT, help=f'where the page connects, on 127.0.0.1 ({DEFAULT_PORT})')
     ap.add_argument('--origin', action='append', default=[], help='another page address allowed to connect (repeatable)')
+    ap.add_argument('--lab-port', type=int, default=LAB_PORT, help=f"dfb_pi's FC lab port, for fc-lab.html ({LAB_PORT})")
+    ap.add_argument('--command-port', type=int, default=COMMAND_PORT, help=f"dfb_pi's command port ({COMMAND_PORT})")
     a = ap.parse_args(argv)
-    try: b = Bridge(a.drone, a.port, a.origin)
+    try: b = Bridge(a.drone, a.port, a.origin, lab_port=a.lab_port, command_port=a.command_port)
     except OSError as e: sys.exit(f'wifi_bridge: port {a.port}: {e}')
-    print(f'LiftLab Wi-Fi bridge: pages connect to ws://127.0.0.1:{b.port}, packets go to {a.drone[0]}:{a.drone[1]}. Ctrl+C stops it.', flush=True)
+    print(f'LiftLab Wi-Fi bridge: pages connect to ws://127.0.0.1:{b.port}, packets go to {a.drone[0]}:{a.drone[1]}; '
+          f'the FC lab to ws://127.0.0.1:{b.port}/lab ({a.drone[0]}:{a.lab_port}). Ctrl+C stops it.', flush=True)
     def stats():
         last = dict(b.counts)
         while True:
             time.sleep(10)
-            if b.counts != last: print(f"packets: {b.counts['up']} up, {b.counts['down']} down", flush=True); last = dict(b.counts)
+            if b.counts != last: print(f"packets: {b.counts['up']} up, {b.counts['down']} down; FC lab {b.counts['lab']} down", flush=True); last = dict(b.counts)
     threading.Thread(target=stats, daemon=True).start()
     try: b.serve_forever()
     except KeyboardInterrupt: print()

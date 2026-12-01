@@ -22,12 +22,17 @@ def reference(match):
     else:content=target.read_bytes()
     version=hashlib.sha256(content).hexdigest()[:10]
     return match[1]+path+'?v='+version+match[3]
-text=re.sub(r'((?:src|href)=")((?:js|css)/[^"?]+)(?:\?[^\"]*)?(\")',reference,text)
+stamp=lambda t:re.sub(r'((?:src|href)=")((?:js|css)/[^"?]+)(?:\?[^\"]*)?(\")',reference,t)
+text=stamp(text)
+# The other pages (fc-lab.html: the FC lab), with the same references.
+pages={p:p.read_text() for p in [root/'fc-lab.html'] if p.exists()}
+stamped={p:stamp(t) for p,t in pages.items()}
 if args.check:
-    if css!=original_css or text!=original_index:
+    if css!=original_css or text!=original_index or any(stamped[p]!=pages[p] for p in pages):
         parser.exit(1,'UI asset fingerprints are stale. Run python3 tools/stamp_ui_assets.py\n')
     print('UI asset fingerprints match')
 else:
     style.write_text(css)
     index.write_text(text)
+    for p,t in stamped.items(): p.write_text(t)
     print('UI asset fingerprints updated')
