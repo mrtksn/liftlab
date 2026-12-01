@@ -123,6 +123,10 @@ static int steers(const fc_state *F, int j) { return F->A.jnt[j].steer && !F->ho
 static float j_rate(const fc_state *F, int j) { return F->j_rate[j] > 0 ? F->j_rate[j] : F->A.jnt[j].rate; }
 static float j_lag(const fc_state *F, int j) { return F->j_rate[j] > 0 ? F->j_lag[j] : F->A.jnt[j].lag; }
 static float m_bend(const fc_state *F, int i) { return F->m_bend[i] >= 0 ? F->m_bend[i] : F->A.mot[i].bend; }
+static float motor_thrust(const fc_state *F, int i, float duty) {
+  float k = m_bend(F, i);
+  return (1 - k) * duty + k * duty * duty;
+}
 
 /* ── the airframe ── */
 typedef struct { const uint8_t *p; uint32_t n, at; int bad; } rd;
@@ -374,12 +378,18 @@ static int allocate(fc_state *F, const float *wa, float *u) {
   const fc_airframe *A = &F->A; float out[64]; pk p;
   static float cols[FC_RN_IN * 6], lo[FC_RN_IN], hi[FC_RN_IN], inp[FC_RN_IN * 14];
   int nm = A->n_motors;
+  /* The columns describe thrust at vref. Full duty on a sagging pack reaches
+   * only this fraction of reference duty. Use the same ceiling in both solves. */
+  float max_duty = batt_ok(F) ? fminf(1, F->vbatt / F->vref) : 1;
+  float cap[FC_MAX_MOTORS];
+  for (int i = 0; i < nm; i++)
+    cap[i] = F->m_on[i] ? fminf(F->m_cap[i], motor_thrust(F, i, max_duty)) : 0;
   for (int stage = 0; stage < 2; stage++) {
     int ns = 0, sj[FC_MAX_JOINTS];
     if (stage == 0) { for (int j = 0; j < A->n_joints; j++) if (steers(F, j)) sj[ns++] = j; if (!ns) continue; }
     int n = 0; float amax = 1e-9f;
     for (int i = 0; i < nm; i++, n++) {
-      col_at(F, i, -1, cols + 6 * n); lo[n] = 0; hi[n] = F->m_on[i] ? F->m_cap[i] : 0;   /* the supervisor's: removed, or capped */
+      col_at(F, i, -1, cols + 6 * n); lo[n] = 0; hi[n] = cap[i];
       float *q = inp + 14 * n; memset(q, 0, 14 * sizeof(float));
       q[0] = 0; q[1] = F->v[i]; q[2] = 0; q[3] = hi[n]; q[6] = 1; q[7] = A->mot[i].power;   /* kind thrust, x, lo, hi, (authority), power */
     }
@@ -677,7 +687,7 @@ static int step(fc_state *F, const fc_imu *imu, float dt, float vbatt, fc_out *o
     want = clampf(want, FC_IDLE, 1);
     sent = want; float eq = want;      /* eq: what it amounts to at the reference voltage (less when the correction runs out) */
     if (vc) { p.n = 0; p_f(&p, want); p_f(&p, vbatt); p_f(&p, F->vref); if (call(F, F->f_vc, 0, &p, &sent)) return -1; eq = fminf(want, sent * vbatt / F->vref); }
-    float k = m_bend(F, i); v[i] = (1 - k) * eq + k * eq * eq;
+    v[i] = motor_thrust(F, i, eq);
     o->motor[i] = clampf(sent, 0, 1);
   }
   memcpy(F->v, v, sizeof(float) * (size_t)A->n_motors);

@@ -189,6 +189,11 @@ flow drone flies best where its camera reads the floor best. The flight recorder
 design's files, the last 30) has the flow as dfb_flow gave it (`flow_q_raw`, `flow_age`, `flow_tex`, `flow_resid`,
 `flow_mean`, `flow_exp_ms`, `flow_gain`), the ESP32's power monitor (`p1_v`, `p1_a`, … each channel) and its motor commands (`m1`…, in the airframe's order) beside what the
 navigation believed and asked for: where the flow gets poor (height, light, blur), and what the motors did about a lean.
+On links carrying fast tuning telemetry, each navigation row also records the latest controller sample.
+`cmd_alpha_x/y/z` are the requested body angular accelerations in rad/s². `mix_m1` onward are the motor
+duties averaged over that same sample. Compare these with the gyro rates `wx/wy/wz` in rad/s.
+`mix_fc_t_mod256` is the sample's flight-controller time in seconds, wrapping every 256 seconds.
+Repeated timestamps identify a reused sample. Empty fields indicate that a matching fresh sample was unavailable.
 
 Taking off, until it is 10 cm up, the navigation asks for no sideways acceleration (a drifting estimate would lean the
 drone on its feet, and it would lift off leaning and slide), keeps its height target no more than 15 cm above the drone

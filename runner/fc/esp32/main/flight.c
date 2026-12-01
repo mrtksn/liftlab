@@ -413,9 +413,11 @@ static void flight_task(void *arg) {
     static int nav_n = 0; nav_n += 100;
     int nav_due = nav_n >= HW.rate_hz; if (nav_due) nav_n -= HW.rate_hz;
     if (nav_due && m.have_gyro) {   /* 100 Hz: attitude, rates, specific force (body), height */
-      float nb[16]; const float *Ri = F.A.imu_R;
+      float nb[16];
       nb[0] = (float)F.t; nb[1] = (float)F.state; for (int k = 0; k < 4; k++) nb[2 + k] = F.q[k]; for (int k = 0; k < 3; k++) nb[6 + k] = F.w[k];
-      for (int k = 0; k < 3; k++) nb[9 + k] = F.have_airframe ? Ri[3 * k] * m.acc[0] + Ri[3 * k + 1] * m.acc[1] + Ri[3 * k + 2] * m.acc[2] : m.acc[k];
+      /* The estimator on the Pi expects acceleration at the hub, in the same
+       * level-trimmed body axes as the attitude and rates from this step. */
+      memcpy(nb + 9, F.have_imu && F.have_airframe ? F.fb : m.acc, 3 * sizeof(float));
       nb[12] = F.have_alt ? F.alt_e : 0; nb[13] = (float)F.have_alt; nb[14] = (float)F.att_ok; nb[15] = 0;
       portENTER_CRITICAL(&mux); memcpy(nav_box, nb, sizeof nb); nav_new = 1; portEXIT_CRITICAL(&mux);
     }

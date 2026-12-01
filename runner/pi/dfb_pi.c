@@ -688,6 +688,11 @@ int main(int argc, char **argv) {
   static float txt_stick[7]; double txt_stick_t = -1e9;
   static float txt_bench[FC_MAX_MOTORS]; int txt_bench_n = 0;   /* `motors`: several at once, sent instead of the sticks */
   static float tl[36]; double tl_t = -1e9;          /* the ESP32's last telemetry (RN_LINK_TELEM, flight.c) */
+  struct {
+    double received;
+    float stamp, state, alpha[3], motor[FC_MAX_MOTORS];
+    int motors;
+  } mix_sample = { .received = -1e9 };
   static float pw[12]; double pw_t = -1e9;          /* its power monitor's (RN_LINK_POWER) */
   static char esp_said[160]; double esp_said_t = -1e9;   /* what the ESP32 said last (an event or a report): status shows it */
   static char ro_buf[4096]; int ro_n = 0; double ro_until = -1;   /* readout: the ESP32's answer to show, gathered for esp32.txt */
@@ -972,6 +977,15 @@ int main(int argc, char **argv) {
         if (L.len % 4 || n < 19 || n > FC_LTEL_MAX || total > AT_LTEL_MAX)
           continue;
         memcpy(lt, L.buf, (size_t)total * 4);
+        if (type == RN_LINK_TUNE_LTEL && n_mot > 0 && n_mot <= FC_MAX_MOTORS &&
+            lt[17] == n_mot && n >= FC_LT_N + 2 * n_mot + 1 && lt[0] == lt[n]) {
+          mix_sample.received = t;
+          mix_sample.stamp = lt[0];
+          mix_sample.state = lt[1];
+          mix_sample.motors = n_mot;
+          memcpy(mix_sample.motor, lt + FC_LT_N, n_mot * sizeof(float));
+          memcpy(mix_sample.alpha, lt + n + 1, sizeof mix_sample.alpha);
+        }
         if (have_learn) {
           loop_prof_in(&LP, LP_LEARN);
           static char was[sizeof LS.msg]; memcpy(was, LS.msg, sizeof was);
@@ -1118,6 +1132,8 @@ int main(int argc, char **argv) {
           if (rec) { fprintf(rec, "t,fc_t,fc_state,roll_deg,pitch_deg,yaw_deg,wx,wy,wz,ax,ay,az,baro,have_flow,fx,fy,fq,range,px,py,pz,vx,vy,vz,tx,ty,tz,spx,spy,spz,accx,accy,accz,fly,pos_ok,sticks,guard,map_aligned,level_h,level_v,"
                                   "flow_q_raw,flow_age,flow_tex,flow_resid,flow_mean,flow_exp_ms,flow_gain,tel_age,p1_v,p1_a,p2_v,p2_a,p3_v,p3_a");
                      for (int i = 0; i < (n_mot ? n_mot : 4) && i < 20; i++) fprintf(rec, ",m%d", i + 1);   /* (the ESP32's motor commands, in the airframe's order) */
+                     fprintf(rec, ",mix_fc_t_mod256,cmd_alpha_x,cmd_alpha_y,cmd_alpha_z");
+                     for (int i = 0; i < (n_mot ? n_mot : 4); i++) fprintf(rec, ",mix_m%d", i + 1);
                      fprintf(rec, "\n"); printf("flight recorder: %s\n", name); }
           system("ls -1t flights/flight-*.csv 2>/dev/null | tail -n +31 | xargs -r rm -f");   /* (the last 30 flights) */
         }
@@ -1136,6 +1152,18 @@ int main(int argc, char **argv) {
           fprintf(rec, ",%.2f,%.3f,%.4f,%.3f,%.0f,%.1f,%.1f,%.2f", (double)FI.last.q, FI.n ? t - FI.t_rx : -1.0, (double)FI.tex, (double)FI.resid, (double)FI.mean, (double)FI.exp_ms, (double)FI.gain, t - tl_t < 1e8 ? t - tl_t : -1.0);
           for (int c = 0; c < 3; c++) { const int fresh = t - pw_t < 2 && pw[4 * c] > 0; fprintf(rec, fresh ? ",%.3f,%.3f" : ",,", (double)pw[4 * c + 1], (double)pw[4 * c + 2]); }   /* (the ESP32's power monitor: each channel's volts and amps, blank where none) */
           for (int i = 0; i < (n_mot ? n_mot : 4) && i < 20; i++) fprintf(rec, ",%.3f", (double)tl[16 + i]);
+          /* The fast controller sample has its own clock and averaged motor commands.
+           * Leave gaps explicit on boards or links that only provide slow telemetry. */
+          int fresh_mix = t - mix_sample.received < 0.05 && mix_sample.state == fc_state &&
+                          mix_sample.motors == n_mot && n_mot > 0 &&
+                          fabs(remainder((double)v[0] - mix_sample.stamp, FC_LTEL_WRAP)) < 0.05;
+          if (fresh_mix) {
+            fprintf(rec, ",%.5f,%.3f,%.3f,%.3f", (double)mix_sample.stamp, (double)mix_sample.alpha[0],
+                    (double)mix_sample.alpha[1], (double)mix_sample.alpha[2]);
+            for (int i = 0; i < n_mot; i++) fprintf(rec, ",%.3f", (double)mix_sample.motor[i]);
+          } else {
+            for (int i = 0; i < 4 + (n_mot ? n_mot : 4); i++) fputc(',', rec);
+          }
           fprintf(rec, "\n");
           static double flushed; if (t - flushed > 1) { fflush(rec); flushed = t; }
           if (t > rec_until) { fclose(rec); rec = NULL; }

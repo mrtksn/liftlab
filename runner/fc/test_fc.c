@@ -302,6 +302,30 @@ int main(int argc, char **argv) {
   CHECK(F.state == FC_DISARMED, "sense wire loose (1.3 V): %s", F.why);
   F.batt_wired = 0; C.arm = 0; fly(0.1); C.arm = 1; fly(0.2); C.throttle = 0.9f; fly(2); C.throttle = 0.5f; fly(4);
   CHECK(F.state == FC_ARMED && max_motor() < 0.8f && fabs(B.v[2]) < 0.2, "flying with 1.3 V read: no ×12 on the throttles (%.2f)", max_motor());
+  /* Compare the physical mix with the same mix given explicit reference-voltage
+   * thrust ceilings, as the simulator supplies. A simultaneous yaw demand
+   * leaves the mixer a choice of which diagonal to unload. */
+  {
+    float expected[4], worst = 0;
+    for (int explicit_cap = 1; explicit_cap >= 0; explicit_cap--) {
+      start(quad, lq); F.vref = 4; vbatt_in = 3.4f;
+      fly(1); C.arm = 1; fly(0.1);
+      for (int i = 0; i < 4; i++) {
+        float k = F.A.mot[i].bend;
+        float available = (1 - k) * 0.85f + k * 0.85f * 0.85f;
+        F.m_cap[i] = i == 0 ? 0.5f : 1;  /* also retain a tighter supervisor limit */
+        if (explicit_cap) F.m_cap[i] = fminf(F.m_cap[i], available);
+      }
+      C.guided = 1; C.throttle = 0.5f; C.acc[1] = 3; C.acc[2] = 4; C.heading = 1;
+      fc_command(&F, &C); fly(0.001);
+      CHECK(F.state == FC_ARMED && max_motor() > 0.99f, "sagged pack, motor at full duty (%.3f)", max_motor());
+      for (int i = 0; i < 4; i++) {
+        if (explicit_cap) expected[i] = O.motor[i];
+        else worst = fmaxf(worst, fabsf(O.motor[i] - expected[i]));
+      }
+    }
+    CHECK(worst < 1e-4f, "automatic and explicit available thrust give the same mix (max duty error %.4f)", worst);
+  }
   /* hours of uptime: the timeouts still work */
   start(quad, lq); F.t = 400000; fly(1); C.arm = 1; fly(0.2); C.throttle = 0.9f; fly(1.5); C.throttle = 0.5f; fly(1);
   link_up = 0; fly(0.6); CHECK(F.state == FC_FAILSAFE, "after 111 h: the command timeout still works (%s)", F.why);
