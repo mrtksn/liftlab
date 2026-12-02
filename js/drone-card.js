@@ -547,8 +547,10 @@ function motorTestStop() {
   if (motorTest.on != null) { motorTest.on = null; if (cardLive()) cardTextOut('motor off'); }
   document.querySelectorAll('.motor-test-btn').forEach(b => b.classList.remove('primary'));
 }
-window.addEventListener('blur', motorTestStop);
-document.addEventListener('visibilitychange', () => { if (document.hidden) motorTestStop(); });
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {   // (not in node: the tests load this file without a page)
+  window.addEventListener('blur', motorTestStop);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) motorTestStop(); });
+}
 function motorTestBox(c) {
   const motors = cfg.comps.filter(x => x.type === 'motor'), n = motors.indexOf(c) + 1;
   const say = el('p', { class: 'hint', role: 'status' });
