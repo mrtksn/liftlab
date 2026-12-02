@@ -17,7 +17,7 @@ int map_load(map_grid *M, const uint8_t *b, uint32_t len, float radius, char *wh
   if (rd32(b + 4) != MAP_VERSION) { say(why, wn, "a map file of another version"); return -1; }
   if (rn_crc32(b, len - 4) != rd32(b + len - 4)) { say(why, wn, "the map file is damaged (its CRC)"); return -1; }
   float res = rdf(b + 8), o[3] = { rdf(b + 12), rdf(b + 16), rdf(b + 20) }; uint32_t n[3] = { rd32(b + 24), rd32(b + 28), rd32(b + 32) };
-  if (!finite_pos(res) || !finite(o[0]) || !finite(o[1]) || !finite(o[2])) { say(why, wn, "the map's resolution or origin is bad"); return -1; }
+  if (!finite_pos(res) || !finite_f(o[0]) || !finite_f(o[1]) || !finite_f(o[2])) { say(why, wn, "the map's resolution or origin is bad"); return -1; }
   if (!n[0] || !n[1] || !n[2] || n[0] > MAP_MAX_CELLS || n[1] > MAP_MAX_CELLS || n[2] > MAP_MAX_CELLS || (uint64_t)n[0] * n[1] * n[2] > MAP_MAX_CELLS) { say(why, wn, "the map has too many cells (MAP_MAX_CELLS)"); return -1; }
   uint32_t total = n[0] * n[1] * n[2], at = 0, k = 36, end = len - 4, cnt[3] = { 0, 0, 0 };
   /* decode into grown first, then copy (a bad file leaves the loaded map as it was: its grown copy made again) */
