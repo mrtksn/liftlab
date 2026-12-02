@@ -32,18 +32,63 @@ let cur = store.get('file', 'tick'); if (!srcOf(cur) && srcOf(cur) !== '') cur =
 let bp = store.get('bp', {});
 function srcOf(key) { return SPECIAL[key] ? P0[SPECIAL[key]] : P0.files[key]; }
 function setSrc(key, v) { if (SPECIAL[key]) P0[SPECIAL[key]] = v; else P0.files[key] = v; }
-let saveT = 0;
-function saved() { clearTimeout(saveT); saveT = setTimeout(() => store.set('project', P0), 300); }
+// Saved on every change, at once; another copy of the IDE (the lab's overlay, a tab of its own) takes it up.
+function saved() { store.set('project', P0); }
+window.addEventListener('storage', e => {
+  if (e.key === 'fcide.project' && e.newValue) {
+    try { const p = JSON.parse(e.newValue); if (!p || !p.files || !p.files.tick) return; P0 = p; } catch { return; }
+    const ta = $('code'), at = ta.selectionStart, top = ta.scrollTop;
+    if (srcOf(cur) == null) cur = 'tick';
+    ta.value = srcOf(cur); ta.selectionStart = ta.selectionEnd = Math.min(at, ta.value.length); ta.scrollTop = top;
+    compile();
+  } else if (e.key === 'fcide.sent') loadSent();
+});
 const fileOf = name => name === 'panel' ? '#panel' : name === 'constants' ? '#constants' : name === 'bench' ? '#bench' : name;
 
 /* ── compiling ── */
 let build = null, problems = [], compileT = 0;
+/* ── changes: against what the drone was last sent, or what the bench last loaded ── */
+const projPart = (pr, withBench) => ({ files: pr.files, panel: pr.panel, constants: pr.constants, ...(withBench ? { bench: pr.bench } : {}) });
+const baseOf = () => target === 'drone' ? (sentSnap || null) : (benchSnap || null);
+let sentSnap = null, benchSnap = null;
+function srcIn(pr, key) { return !pr ? null : SPECIAL[key] ? pr[SPECIAL[key]] : pr.files[key]; }
+function changedFiles() {
+  const b = baseOf(), out = new Set(); if (!b) return out;
+  for (const k of [...Object.keys(P0.files), ...Object.keys(b.files)]) if (P0.files[k] !== b.files[k]) out.add(k);
+  for (const k of Object.keys(SPECIAL)) if (SPECIAL[k] !== 'bench' || target === 'bench') { if (srcIn(P0, k) !== srcIn(b, k)) out.add(k); }
+  return out;
+}
+function dirty() {
+  const b = baseOf();
+  if (!b) return true;
+  if (target === 'drone' && D.view && nowS() - D.telT < 1.5 && !(D.view.flags & 4)) return true;   // (nothing on the drone)
+  return changedFiles().size > 0;
+}
+// The lines of the file open now that differ from the base (a line diff: the longest common run of lines kept).
+function changedLines() {
+  const b = baseOf(); if (!b) return new Set();
+  const was = srcIn(b, cur); const now = $('code').value.split('\n');
+  if (was == null) return new Set(now.map((_, i) => i + 1));
+  const old = was.split('\n'); if (old.length * now.length > 250000) return new Set();
+  const n = old.length, m = now.length, L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = old[i] === now[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = new Set(); let i = 0, j = 0;
+  while (j < m) { if (i < n && old[i] === now[j]) { i++; j++; } else if (i < n && L[i + 1][j] >= L[i][j + 1]) i++; else { out.add(j + 1); j++; } }
+  return out;
+}
+function discard() {
+  const b = baseOf(); if (!b || !dirty()) return;
+  if (!confirm(`Discard the changes since ${target === 'drone' ? 'the last send to the drone' : 'the bench last loaded the program'}?\n\nThe files go back to that version. This can't be undone.`)) return;
+  P0 = { ...P0, files: { ...b.files }, panel: b.panel, constants: b.constants, ...(b.bench != null ? { bench: b.bench } : {}) };
+  if (srcOf(cur) == null) cur = 'tick';
+  saved(); open(cur); compile(); sys('changes discarded');
+}
 function compile() {
   problems = [];
   const C = rtCompile({ files: P0.files, panel: P0.panel, constants: P0.constants });
   for (const e of C.errors || []) problems.push({ file: fileOf(e.file), line: e.line, reason: e.reason });
   let cfg = null; try { cfg = benchConfig(P0.bench); } catch (e) { problems.push({ file: '#bench', line: null, reason: e.message.replace(/^bench: /, '') }); }
-  build = C.errors && C.errors.length ? null : { C, files: { ...P0.files }, cfg };
+  build = C.errors && C.errors.length ? null : { C, files: { ...P0.files }, panelSrc: P0.panel, constantsSrc: P0.constants, cfg };
   if (build) { try { const im = rtImage(C); build.img = im.img; build.bytes = im.bytes; if (im.tooBig) problems.push({ file: 'tick', line: null, reason: `${im.bytes} bytes: more than the ESP32 takes (${RT_IMG_MAX})` }); } catch (e) { problems.push({ file: 'tick', line: null, reason: 'image: ' + e.message }); } }
   showProblems(); fileList(); gutter();
   const B = $('buildInfo');
@@ -63,10 +108,10 @@ function lineOf(b, file, pos) {
 /* ── the file list ── */
 function fileList() {
   const L = $('fileList'); L.textContent = '';
-  const bad = new Set(problems.map(p => p.file));
+  const bad = new Set(problems.map(p => p.file)), chg = changedFiles();
   const row = (key, ico, label, del) => {
     const li = el('li', { role: 'option', 'aria-selected': String(key === cur), tabindex: '0', title: label },
-      el('span', { class: 'ico', text: ico }), el('span', { class: 'nm', text: label }), bad.has(key) ? el('span', { class: 'err', title: 'a problem here' }) : null);
+      el('span', { class: 'ico', text: ico }), el('span', { class: 'nm', text: label }), bad.has(key) ? el('span', { class: 'err', title: 'a problem here' }) : chg.has(key) ? el('span', { class: 'chg', title: target === 'drone' ? 'changed since the last send' : 'changed since the bench loaded it' }) : null);
     if (del) {
       li.append(el('button', { class: 'act', type: 'button', title: 'Rename', 'aria-label': 'Rename ' + label, text: '✎', onclick: e => { e.stopPropagation(); renameFn(key); } }),
                 el('button', { class: 'act', type: 'button', title: 'Delete', 'aria-label': 'Delete ' + label, text: '×', onclick: e => { e.stopPropagation(); deleteFn(key); } }));
@@ -132,9 +177,9 @@ function deleteFn(key) {
 function gutter() {
   const ta = $('code'), n = ta.value.split('\n').length, G = $('gutter'), here = bpFile();
   const errLines = new Set(problems.filter(p => p.file === cur && p.line).map(p => p.line));
-  const at = pausedAt && pausedAt.file === cur ? pausedAt.line : -1;
+  const at = pausedAt && pausedAt.file === cur ? pausedAt.line : -1, chg = changedLines();
   if (G.childElementCount !== n) { G.textContent = ''; for (let i = 1; i <= n; i++) G.append(el('div', { 'data-l': i, text: String(i) })); }
-  for (const d of G.children) { const l = +d.dataset.l; d.className = (bp[here + ':' + l] ? 'bp ' : '') + (errLines.has(l) ? 'err ' : '') + (l === at ? 'at' : ''); }
+  for (const d of G.children) { const l = +d.dataset.l; d.className = (bp[here + ':' + l] ? 'bp ' : '') + (errLines.has(l) ? 'err ' : '') + (chg.has(l) ? 'chg ' : '') + (l === at ? 'at' : ''); }
   G.scrollTop = ta.scrollTop;
 }
 const bpFile = () => SPECIAL[cur] ? null : cur;
@@ -148,6 +193,13 @@ function highlight() {
   H.hidden = false; H.className = 'ide-hl' + (at ? '' : ' err'); H.style.top = `${8 + (line - 1) * 20 - ta.scrollTop}px`;
 }
 function onCode() { setSrc(cur, $('code').value); saved(); gutter(); compileSoon(); }
+let chgKey = '';
+function changesShow() {   // the Send / Discard buttons and the file list's dots, when what's changed changes
+  const d = dirty(), key = [target, d, [...changedFiles()].join()].join('|');
+  $('goBtn').disabled = !d; $('discardBtn').disabled = !d || !baseOf();
+  $('discardBtn').hidden = !baseOf();
+  if (key !== chgKey) { chgKey = key; fileList(); gutter(); }
+}
 
 /* ── the console ── */
 const CON_MAX = 1500;
@@ -328,24 +380,50 @@ function showSensors(s) {
   kv($('sensView'), [['t', `${s[0].toFixed(3)} s`], ['gyro', f3(s, 1)], ['acc', f3(s, 4)], ['mag', s[8] ? f3(s, 9) : 'null'], ['baro', s[12] ? `${s[13].toFixed(2)} m` : 'null'],
     ['range', s[15] ? `${s[16].toFixed(2)} m` : 'null'], ['vbatt', `${s[17].toFixed(2)} V`], ['panic', String(s[18])], ['linkAge', `${s[19].toFixed(2)} s`], ['outputs', String(s[20])]]);
 }
+// The runtime's words, as the page says them: ready, running, halted, error (it says "panic" for every stop).
+function nice(w) {
+  if (!w) return w;
+  return w.replace(/^program started \(still panicked: clear to send its outputs\)$/, 'program started: Ready, motors stopped until you press Run')
+    .replace(/^started: no program yet$/, 'no program yet: Send changes to the drone')
+    .replace(/^cleared: the program's outputs go out$/, 'running: the program\'s outputs go to the motors')
+    .replace(/^panic: from the IDE$/, 'stopped from the page: Ready, motors at their stop pulse')
+    .replace(/^panic: the knobs stopped coming/, 'halted: the page went quiet')
+    .replace(/^panic: the program asked$/, 'halted: the program asked to stop (panic: 1)')
+    .replace(/^panic: tick is too slow/, 'halted: tick is too slow')
+    .replace(/^stopped: /, 'error: the program failed: ')
+    .replace(/still panicked: the knobs aren't coming/, 'not running: the page\'s knobs aren\'t reaching the drone')
+    .replace(/still panicked: no program to run/, 'not running: no program')
+    .replace(/still panicked: the program stopped \(restart it, or send another\)/, 'not running: the program failed (Run restarts it)')
+    .replace(/\(still panicked: clear to send its outputs\)/, '(Ready: Run sends its outputs)')
+    .replace(/restarted from a fresh memory \(still panicked: clear to send its outputs\)/, 'restarted from a fresh memory: Ready');
+}
+// The drone's state from the runtime's flags and its last words: [label, class, line, line is a warning]
+function stateOf(prog, stopped, panic, why) {
+  if (!prog) return ['No program', '', 'nothing on the drone yet: Send changes to the drone', false];
+  if (stopped) return ['Error', 'error', nice(why) || 'the program failed: Run restarts it', true];
+  if (!panic) return ['Running', 'run', 'running: the program\'s outputs go to the motors', false];
+  if (/^panic: (the knobs|the program asked|tick is too slow)/.test(why || '')) return ['Halted', 'halted', nice(why) + ' — Run starts it again', true];
+  return ['Ready', 'ready', 'Ready: the program runs, the motors stay at their stop pulse until you press Run', false];
+}
 function stateBadge(text, cls, why, whyBad) {
   const B = $('stateBadge'); setText(B.querySelector('.v'), text); B.className = 'lab-flight ide-state ' + (cls || '');
-  const W = $('whyLine'); if (why != null && W.dataset.why !== why) { W.dataset.why = why; W.textContent = why; W.className = 'ide-why' + (whyBad ? ' bad' : ''); }
+  const W = $('whyLine'); if (why != null && W.dataset.why !== why) { W.dataset.why = why; W.textContent = why; W.className = 'ide-why' + (whyBad ? ' warn' : ''); }
 }
 
 /* ── the bench ── */
 let B0 = null, benchRun = false, lastFrame = 0, pausedAt = null, benchWhy = '';
 function benchMake() {
-  if (!build) { compile(); if (!build) { sys('the project doesn\'t compile: see Problems', true); dock('problems'); return false; } }
+  if (!compile()) { sys('the project doesn\'t compile: see Problems', true); dock('problems'); return false; }
   if (!build.cfg) { sys('the bench file has a problem: see Problems', true); return false; }
   B0 = new FcBench(build.cfg); B0.load(build.C, build.files); B0.build = build; B0.setBreaks(bp);
+  benchSnap = JSON.parse(JSON.stringify(projPart(P0, true)));
   traces = []; trIdx = -1; scopeReset(); knobsFor(build.C.panel); pausedAt = null;
-  sys(`bench: the program loaded on the simulated drone (${build.cfg.motors.length} motors, ${build.cfg.mass} kg), panicked: Clear to send its outputs`);
+  sys(`bench: the program loaded on the simulated drone (${build.cfg.motors.length} motors, ${build.cfg.mass} kg): Ready, motors stopped until Run`);
   return true;
 }
 function benchPlay(on) {
   if (on && !B0 && !benchMake()) return;
-  benchRun = on; $('playBtn').setAttribute('aria-pressed', String(on)); $('playBtn').textContent = on ? 'Pause' : 'Run';
+  benchRun = on; $('playBtn').setAttribute('aria-pressed', String(on)); $('playBtn').textContent = on ? 'Pause' : 'Play';
   if (on) { pausedAt = null; if (B0.run) B0.run.P.brk = B0.breaks && B0.breaks.size ? B0.breaks : undefined; pausedShow(); lastFrame = performance.now(); clearTimeout(frameT); frameT = setTimeout(benchFrame, 10); }
 }
 function benchLoop(knobs) {
@@ -439,7 +517,11 @@ const linkOpen = () => HOST ? HOST.link.open() : !!(ws && ws.readyState === 1);
 const wsSend = b => HOST ? HOST.link.send(b) : (ws && ws.readyState === 1 ? (ws.send(b), true) : false);
 const D = { bridge: false, piT: -1, telT: -1, flightT: -1, tel: null, info: null, whyN: -1, lastStep: 0, lastT: 0 };
 let sentBuild = null;
-{ const sb = store.get('sent', null); if (sb && sb.files && sb.panel) { const C = rtCompile({ files: sb.files, panel: sb.panel, constants: sb.constants }); if (!C.errors.length) sentBuild = { C, files: sb.files, panel: C.panel }; } }
+function loadSent() {
+  const sb = store.get('sent', null);
+  if (sb && sb.files && sb.panel) { sentSnap = { files: sb.files, panel: sb.panel, constants: sb.constants }; const C = rtCompile(sentSnap); if (!C.errors.length) sentBuild = { C, files: sb.files, panel: C.panel }; }
+}
+loadSent();
 function connect() {
   if (HOST) { HOST.link.connect(); return; }
   if (ws) { ws.close(); return; }
@@ -470,6 +552,7 @@ function sendKnobs() {
   const b = new ArrayBuffer(4 + 4 * v.length), dv = new DataView(b); dv.setUint32(0, ++knobSeq >>> 0, true); v.forEach((x, i) => dv.setFloat32(4 + 4 * i, x, true));
   frame(LINK.RT_IN, new Uint8Array(b));
 }
+function askStatus() { const b = new Uint8Array([0x73, 0, 0, 0]); return wsSend(b); }   // (lab_tap.h 's': RN_LINK_STATUS; its REPORT comes back)
 function ctl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = new DataView(b); dv.setUint32(0, cmd, true); if (arg != null) dv.setUint32(4, arg >>> 0, true); return frame(LINK.RT_CTL, new Uint8Array(b)); }
 // A settings line for the ESP32: through dfb_pi's command port (`esp32 LINE`), which every dfb_pi has; its answer comes
 // back as the ESP32's REPORT, in the lab's records.
@@ -496,11 +579,13 @@ function onBinary(buf) {
 function onRecord(type, buf, off, len) {
   const text = () => new TextDecoder().decode(new Uint8Array(buf, off, len));
   if (type === LINK.TEXT) { const s = text(); uploadHears(type, s); sys('pi: ' + s); }
-  else if (type === LINK.EVENT || type === LINK.REPORT) { const s = text(); uploadHears(type, s); if (type === LINK.EVENT) D.why = s;
+  else if (type === LINK.EVENT || type === LINK.REPORT) { const s = text(); uploadHears(type, s); if (type === LINK.EVENT) { D.why = s; D.whyEvT = nowS(); }
+    // the runtime's status line ("runtime: PANIC; a program runs; WHY; step …"): its reason now, missed or not
+    { const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s); if (m) { D.why = m[1]; return; } }
     if (D.switchT && nowS() - D.switchT < 5) {
       if (/^unknown setting mode/.test(s)) { D.switchT = 0; D.noRuntime = true; sys('this ESP32\'s firmware has no runtime: flash the new firmware first (LiftLab\'s installer, over USB), then Switch to runtime', true); }
       else if (/^set mode=runtime/.test(s)) { D.switchT = 0; setting('save'); setTimeout(() => setting('reboot'), 600); sys('mode=runtime taken: saving and rebooting the ESP32 (it comes back running the runtime, panicked)'); }
-    } sys((type === LINK.EVENT ? 'esp32: ' : '') + s, /^(stopped|panic|rejected|the new program was rejected)/.test(s)); }
+    } sys((type === LINK.EVENT ? 'esp32: ' : '') + nice(s), /^(stopped|panic: (?!from the IDE)|rejected|the new program was rejected)/.test(s)); }
   else if (type === LINK.TELEM || type === LINK.LTEL) D.flightT = nowS();
   else if (type === LINK.RT_TEL && len >= 4 * T.S) onTel(new Float32Array(buf.slice(off, off + (len & ~3))));
   else if (type === LINK.RT_LOG) {
@@ -538,6 +623,8 @@ function droneTrace(parts) {
 }
 function onTel(f) {
   D.telT = nowS(); D.tel = f; D.lastStep = f[T.STEP]; D.lastT = f[T.TIME];
+  // its reason changed (a stop while the page was away, say): ask for the status line, which says it
+  const wn = f[T.WHY]; if (wn !== D.whyN) { const first = D.whyN == null; D.whyN = wn; if (first || nowS() - (D.whyEvT || 0) > 0.5) askStatus(); }
   const nOut = f[T.NOUT] | 0, nShow = f[T.NSHOW] | 0, s = Array.from(f.subarray(T.S, T.S + S_N));
   const out = Array.from(f.subarray(T.S + S_N, T.S + S_N + nOut)), show = Array.from(f.subarray(T.S + S_N + nOut, T.S + S_N + nOut + nShow));
   const t = f[T.TIME], names = sentBuild ? sentBuild.panel.show : show.map((_, i) => `show ${i + 1}`);
@@ -575,7 +662,7 @@ function uploadHears(type, s) {
   if (/^checked and self-tested/.test(s)) {
     // the ESP32 has it: its logs and traces are read with this build from now on
     sentBuild = { C: U.b.C, files: U.b.files, panel: U.b.C.panel };
-    store.set('sent', { files: U.b.files, panel: P0.panel, constants: P0.constants });
+    sentSnap = { files: U.b.files, panel: U.b.panelSrc, constants: U.b.constantsSrc }; store.set('sent', sentSnap);
     knobVal.drone = {}; knobsSafe('drone'); if (target === 'drone') knobsFor(sentBuild.panel);
   }
   if (/^(program started|swapped)/.test(s) || /^rejected/.test(s) || /was rejected/.test(s)) { U.done = true; clearInterval(U.timer); }
@@ -588,7 +675,9 @@ function setTarget(t) {
   for (const b of $('targetSeg').children) b.setAttribute('aria-pressed', String(b.dataset.t === t));
   $('connForm').hidden = t !== 'drone' || !!HOST; $('pills').hidden = t !== 'drone';
   $('benchCtl').hidden = t !== 'bench'; $('benchCard').hidden = t !== 'bench';
-  $('goBtn').textContent = t === 'bench' ? 'Run on bench' : 'Send to drone';
+  $('goBtn').textContent = t === 'bench' ? 'Load changes on the bench' : 'Send changes to the drone';
+  $('discardBtn').title = t === 'bench' ? 'Go back to what the bench last loaded' : 'Go back to what the drone was last sent';
+  $('stateBadge').querySelector('.k').textContent = t === 'bench' ? 'Bench drone' : 'Drone'; chgKey = '';
   $('traceAsk').hidden = t !== 'drone';
   if (t === 'drone' && benchRun) benchPlay(false);
   knobsFor(t === 'drone' ? (sentBuild ? sentBuild.panel : build && build.C.panel) : (B0 && B0.run ? B0.run.C.panel : build && build.C.panel));
@@ -599,11 +688,11 @@ function panicAll(fromHost) {
   if (B0) { B0.ctl('panic'); knobsSafe('bench'); any = true; }
   if (linkOpen()) { ctl(CTL.PANIC); knobsSafe('drone'); any = true; }
   if (HOST && HOST.disarmAll && fromHost !== true) { try { HOST.disarmAll(true); } catch {} }   // (and the flight firmware's disarm, if that's what runs)
-  sys(any ? 'PANIC: every output at its safe pulse; the switches off, the sliders down' : 'panic: nothing is running', !!any);
+  sys(any ? 'STOP: every motor at its stop pulse; the switches off, the sliders down' : 'stop: nothing is running', false);
 }
 function clearPanic() {
-  if (target === 'bench') { if (!B0 && !benchMake()) return; B0.ctl('clear'); sys('bench: ' + B0.why); }
-  else { if (!ctl(CTL.CLEAR)) sys('not connected', true); }
+  if (target === 'bench') { if (!B0) return; if (B0.run && B0.run.stopped) B0.ctl('restart'); B0.ctl('clear'); sys('bench: ' + nice(B0.why)); }
+  else { const st = D.view && (D.view.flags & 2); if (st) ctl(CTL.RESTART); if (!ctl(CTL.CLEAR)) sys('not connected', true); }
 }
 
 /* ── the refresh: the views, ten times a second ── */
@@ -611,13 +700,14 @@ function refresh() {
   conRender();
   if (target === 'bench') {
     if (B0) {
-      const st = B0.run && B0.run.stopped ? 'STOPPED' : B0.panic ? 'PANIC' : 'RUNNING';
-      stateBadge(benchRun ? st : `${st} · paused`, B0.panic ? 'panic' : 'run', 'bench: ' + B0.why, B0.panic);
+      const [lab, cls, line, warn] = stateOf(!!B0.run, B0.run && B0.run.stopped, B0.panic, B0.why);
+      stateBadge(benchRun ? lab : `${lab} · paused`, cls, 'bench: ' + line, warn);
+      runBtn(!!B0.run && (B0.panic || B0.run.stopped), B0.run && B0.run.stopped);
       showOutputs(B0.sent, B0.safe(), B0.panic);
       showVals(B0.run ? B0.run.C.panel.show : [], B0.show);
       showSensors(B0.traces.length ? B0.traces[B0.traces.length - 1].s : B0.drone.sensors(B0.panic, B0.cfg.motors.length));
       benchView();
-    } else stateBadge('–', '', 'bench: Run on bench loads the program on a simulated drone (the bench file); it starts panicked', false);
+    } else { stateBadge('–', '', 'bench: Load on the bench puts the program on a simulated drone (the bench file); then Play, and Run', false); runBtn(false); }
   } else {
     if (HOST) {   // the lab's connection: its state, and the drone's knobs off and down whenever it (re)connects
       const open = HOST.link.open(); if (open && !D.bridge) { knobVal.drone = {}; knobsSafe('drone'); }
@@ -626,12 +716,20 @@ function refresh() {
     const live = nowS() - D.telT < 1.5, v = D.view;
     if (live && v) {
       const panic = v.flags & 1, stopped = v.flags & 2, prog = v.flags & 4;
-      stateBadge(!prog ? 'NO PROGRAM' : stopped ? 'STOPPED' : panic ? 'PANIC' : 'RUNNING', panic ? 'panic' : 'run', 'drone: ' + (D.why || (panic ? 'panicked: Clear sends the program\'s outputs' : 'running')), !!panic);
+      const [lab, cls, line, warn] = stateOf(prog, stopped, panic, D.why);
+      stateBadge(lab, cls, 'drone: ' + line, warn);
+      runBtn(!!prog && (panic || stopped), stopped);
       showOutputs(v.out, null, panic); showVals(v.names, v.show); showSensors(v.s);
-    } else stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? (D.noRuntime ? 'the ESP32\'s firmware has no runtime: flash the new firmware (LiftLab\'s installer, over USB), then Switch to runtime' : 'the ESP32 runs the flight firmware (mode=flight): Switch to runtime') : D.bridge ? 'waiting for the runtime\'s telemetry' : HOST ? 'not connected: Close, then the lab\'s Connect' : 'not connected: Connect, with wifi_bridge.py running', false);
+    } else runBtn(false), stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? (D.noRuntime ? 'the ESP32\'s firmware has no runtime: flash the new firmware (LiftLab\'s installer, over USB), then Switch to runtime' : 'the ESP32 runs the flight firmware (mode=flight): Switch to runtime') : D.bridge ? 'waiting for the runtime\'s telemetry' : HOST ? 'not connected: Close, then the lab\'s Connect' : 'not connected: Connect, with wifi_bridge.py running', false);
     pills();
   }
+  changesShow();
   scopeDraw();
+}
+// Run: enabled when there is a program whose outputs are held (ready or halted), or that failed (it restarts it)
+function runBtn(on, restart) {
+  const b = $('clearBtn'); b.disabled = !on;
+  const t = restart ? 'Restart & run' : 'Run'; if (b.textContent !== t) b.textContent = t;
 }
 let pillsKey = '';
 function pills() {
@@ -705,10 +803,10 @@ $('gutter').addEventListener('click', e => {
   if (B0) B0.setBreaks(bp); gutter();
 });
 $('goBtn').addEventListener('click', () => {
-  compile();
   if (target === 'bench') { if (benchMake()) { benchPlay(true); dock('console'); } }
-  else send();
+  else { compile(); send(); }
 });
+$('discardBtn').addEventListener('click', discard);
 $('playBtn').addEventListener('click', () => { if (!benchRun && B0 && B0.run && B0.run.paused) { B0.run.P.brk = B0.breaks && B0.breaks.size ? B0.breaks : undefined; } benchPlay(!benchRun); });
 $('contBtn').addEventListener('click', () => benchPlay(true));
 $('stepLine').addEventListener('click', stepLine);

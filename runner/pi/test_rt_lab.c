@@ -117,6 +117,11 @@ int main(int argc, char **argv) {
       if (type == RN_LINK_PROGRAM) { char why[128]; rt_load(&R, L.buf, L.len, why, sizeof why); say(why); }
       else if (type == RN_LINK_RT_IN && L.len >= 4) { uint32_t sq; memcpy(&sq, L.buf, 4); rt_knobs(&R, sq, (const float *)(L.buf + 4), (int)(L.len - 4) / 4, R.t); }
       else if (type == RN_LINK_RT_CTL && L.len >= 4) { uint32_t c[2] = { 0, 0 }; memcpy(c, L.buf, L.len >= 8 ? 8 : 4); rt_ctl(&R, (int)c[0], (int)c[1]); }
+      else if (type == RN_LINK_STATUS) {   /* (as rt_esp.inc rt_status says it) */
+        char st[300]; snprintf(st, sizeof st, "runtime: %s; %s; %s; step %lu, tick %ld steps, loop 100 us (over time 0); outputs %d; free heap 0",
+                               R.panic ? "PANIC" : "running", R.act < 0 ? "no program" : R.stopped ? "the program stopped" : "a program runs", R.why, (unsigned long)R.step, (long)R.steps, R.n_out);
+        send_frame(mfd, RN_LINK_REPORT, st, (uint32_t)strlen(st));
+      }
       else if (type == RN_LINK_SETTING && L.len == 4 && !memcmp(L.buf, "show", 4)) { const char *s = "runtime: a fake ESP32 (test_rt_lab.c)"; send_frame(mfd, RN_LINK_REPORT, s, (uint32_t)strlen(s)); }
     }
     /* 10 ms of steps in real time, telemetry every 5 ms */
@@ -151,7 +156,8 @@ int main(int argc, char **argv) {
       } else if (el - phase_t > 3) phase = 9; break;
       case 5: { const char *s = "show"; lab_frame(RN_LINK_SETTING, s, 4); phase = 6; phase_t = el; } break;
       case 6: if (heard("a fake ESP32")) { ok_show = 1; knobs_on = 0; phase = 7; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
-      case 7: if ((int)tel[RT_T_FLAGS] & RT_F_PANIC && tel[RT_T_S + RT_S_N] == 1000) { ok_panic = 1; printf("    panicked %.2f s after the knobs stopped\n", el - phase_t); phase = 9; } else if (el - phase_t > 3) phase = 9; break;
+      case 7: if ((int)tel[RT_T_FLAGS] & RT_F_PANIC && tel[RT_T_S + RT_S_N] == 1000) { ok_panic = 1; printf("    panicked %.2f s after the knobs stopped\n", el - phase_t); lab_send("s\0\0\0", 4); phase = 8; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
+      case 8: if (heard("report: runtime: PANIC;") || el - phase_t > 3) phase = 9; break;
     }
   }
   CHECK(ok_prog, "the program goes up through the Pi and starts on the ESP32");
@@ -160,6 +166,7 @@ int main(int argc, char **argv) {
   CHECK(ok_trace, "a trace of ten steps comes, in pieces");
   CHECK(ok_show, "a setting goes to the ESP32 and its answer comes");
   CHECK(ok_panic, "the page goes quiet: the runtime panics, outputs at their safe pulse");
+  CHECK(heard("report: runtime: PANIC; a program runs; panic: the knobs stopped coming"), "status reports why the runtime halted");
   kill(pid, SIGTERM); waitpid(pid, 0, 0);
   printf(fails ? "%d FAILED\n" : "the runtime through the Pi: ok\n", fails);
   return fails ? 1 : 0;

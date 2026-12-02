@@ -6,6 +6,16 @@
 .ide-state.panic { border-color: var(--bad); }
 .ide-state.panic .v { color: var(--bad); }
 .ide-state.run .v { color: var(--good, var(--accent)); }
+.ide-discard { font-size: var(--text-sm); padding-inline: var(--space-8); }
+.ide-discard[disabled], #goBtn[disabled], #clearBtn[disabled] { opacity: .45; cursor: default; }
+.ide-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 var(--space-4); }
+.ide-state.ready .v { color: var(--ink); }
+.ide-state.halted { border-color: var(--warn); } .ide-state.halted .v { color: var(--warn); }
+.ide-state.error { border-color: var(--bad); } .ide-state.error .v { color: var(--bad); }
+.ide-state.run { border-color: var(--good, var(--accent)); }
+.ide-why.warn { color: var(--warn); }
+.ide-files li .chg { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.ide-gutter div.chg { box-shadow: inset 3px 0 0 var(--accent); }
 .ide-why { padding: var(--space-3) var(--space-16); font-size: var(--text-sm); color: var(--ink-2); border-bottom: 1px solid var(--line); background: var(--panel); min-height: 24px; }
 .ide-why.bad { color: var(--bad); }
 

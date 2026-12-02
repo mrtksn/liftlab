@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="css/base.css?v=4cf85ba9ee">
 <link rel="stylesheet" href="css/components.css?v=253b11cd28">
 <link rel="stylesheet" href="css/pages/fc-lab.css?v=75ecc0f84f">
-<link rel="stylesheet" href="css/pages/fc-ide.css?v=d480dd9d8b">
+<link rel="stylesheet" href="css/pages/fc-ide.css?v=c772f3403c">
 </head>
 <body>
 <!-- Always in sight: where the program runs, what the runtime is doing, and the way to stop it. -->
@@ -26,10 +26,13 @@
   </form>
   <div class="lab-chain" id="pills" aria-live="polite"></div>
   <span class="lab-spacer"></span>
-  <div class="lab-flight ide-state" id="stateBadge" aria-live="polite"><span class="k">Runtime</span><span class="v">–</span></div>
-  <button class="btn" id="clearBtn" type="button" title="End the panic: the program's outputs go out">Clear</button>
+  <button class="btn primary" id="goBtn" type="button" title="Compile the whole project and send it (⌘⇧↵)">Send changes to the drone</button>
+  <button class="btn ide-discard" id="discardBtn" type="button" title="Go back to what was last sent">Discard changes</button>
+  <span class="ide-sep" aria-hidden="true"></span>
+  <div class="lab-flight ide-state" id="stateBadge" aria-live="polite"><span class="k">Drone</span><span class="v">–</span></div>
+  <button class="btn" id="clearBtn" type="button" title="Send the program's outputs to the motors">Run</button>
   <button class="btn" id="closeIde" type="button" title="Back to the FC lab (the program, the bench and the knobs carry on)" hidden>Close</button>
-  <button class="btn lab-kill" id="panicBtn" type="button" title="Panic now (Esc): every output at its safe pulse, whatever the program says">Panic <kbd>Esc</kbd></button>
+  <button class="btn lab-kill" id="panicBtn" type="button" title="Stop now (Esc): every motor at its stop pulse, whatever the program says; the switches off, the sliders down">Stop <kbd>Esc</kbd></button>
 </header>
 <div class="ide-why" id="whyLine" aria-live="polite"></div>
 
@@ -61,9 +64,8 @@
         <button class="btn" id="resetBtn" type="button" title="The drone back on the ground, the program from a fresh memory">Reset</button>
         <button class="btn" id="stepTick" type="button" title="One loop (1 ms), then pause">Step loop</button>
         <button class="btn" id="stepLine" type="button" title="To the next line, then pause (F10)">Step line</button>
-        <button class="btn" id="playBtn" type="button" title="Run or pause the bench (F8)">Run</button>
+        <button class="btn" id="playBtn" type="button" title="Play or pause the simulation (F8)">Play</button>
       </div>
-      <button class="btn primary" id="goBtn" type="button" title="Compile, then run it on the bench or send it to the drone (⌘⇧↵)">Run on bench</button>
     </div>
     <div class="ide-editor">
       <div class="ide-gutter" id="gutter" aria-label="Line numbers: click one for a breakpoint (on the bench)"></div>
@@ -146,6 +148,6 @@
 <script src="js/rn-vm.js?v=49fe4062ac"></script>
 <script src="js/rt-program.js?v=ee6d0e5270"></script>
 <script src="js/fc-bench.js?v=fae354a843"></script>
-<script src="js/fc-ide.js?v=cd97454838"></script>
+<script src="js/fc-ide.js?v=34b177fe3e"></script>
 </body>
 </html>

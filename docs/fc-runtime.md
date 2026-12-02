@@ -113,6 +113,15 @@ checks every program against these (the starter uses 76 numbers and 142 words). 
 it is called, so calling a big one from many places costs steps. If the runtime can't get its memory at start, the
 ESP32 runs the flight firmware instead and says so to the Pi.
 
+## In the IDE
+
+The header always has **Send changes to the drone** (or **Load changes on the bench**): it compiles and sends the
+whole project, and is enabled only when something changed since the last send (a dot marks each changed file, a bar
+each changed line); **Discard changes** goes back to what was last sent. The drone's state reads **No program**,
+**Ready** (the program runs, the motors at their stop pulse), **Running** (its outputs go to the motors), **Halted**
+(something stopped it: the page went quiet, the program asked, ticks too slow) or **Error** (the program failed).
+**Run** sends the program's outputs (and restarts a program that failed); **Stop** (Esc) is the panic below.
+
 ## Panic
 
 Panic holds every output at its **safe pulse**: an ESC's stop pulse (`esc_us=MIN,MAX,STOP`, else MIN), a servo's
