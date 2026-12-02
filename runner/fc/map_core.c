@@ -10,7 +10,7 @@ static int get2(const uint8_t *a, uint32_t i) { return (a[i >> 2] >> ((i & 3) * 
 static void set2(uint8_t *a, uint32_t i, int v) { uint8_t s = (uint8_t)((i & 3) * 2); a[i >> 2] = (uint8_t)((a[i >> 2] & ~(3u << s)) | ((unsigned)v << s)); }
 static void say(char *why, int wn, const char *s) { int i = 0; if (!why || wn <= 0) return; for (; s[i] && i < wn - 1; i++) why[i] = s[i]; why[i] = 0; }
 static int finite_pos(float x) { return x == x && x > 0 && x < 1e6f; }
-static int finite(float x) { return x == x && x > -1e7f && x < 1e7f; }
+static int finite_f(float x) { return x == x && x > -1e7f && x < 1e7f; }
 
 int map_load(map_grid *M, const uint8_t *b, uint32_t len, float radius, char *why, int wn) {
   if (len < 40 || b[0] != 'D' || b[1] != 'F' || b[2] != 'M' || b[3] != 'P') { say(why, wn, "not a map file (DFMP)"); return -1; }

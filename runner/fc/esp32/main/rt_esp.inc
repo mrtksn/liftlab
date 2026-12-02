@@ -74,7 +74,7 @@ static void rt_send(uint8_t type, const void *p, uint32_t n) {
   if (link2) uart_write_bytes(LINK, rt_fr, k);
 }
 static void rt_status(void) {
-  char s[200];
+  char s[400];
   snprintf(s, sizeof s, "runtime: %s; %s; %s; step %lu, tick %ld steps, loop %lld us (over time %d); outputs %d; free heap %u",
            RT->panic ? "PANIC" : "running", RT->act < 0 ? "no program" : RT->stopped ? "the program stopped" : "a program runs", RT->why,
            (unsigned long)RT->step, (long)RT->steps, (long long)loop_us, loop_late, RT->n_out, (unsigned)esp_get_free_heap_size());
