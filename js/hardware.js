@@ -457,7 +457,7 @@ function hardwarePlan(C, comps, b) {
       if (c.kind === 'imu' && Number.isInteger(p.powerPin) && p.powerPin >= 0 && (!profile || !profile.pins.includes(p.powerPin))) errors.push(c.name+': power switch: choose an available output GPIO');
       if (c.kind === 'imu' && p.powerLevel != null && p.powerLevel !== 0 && p.powerLevel !== 1) errors.push(c.name+': power switch: the level that powers it is 1 or 0');
       if (c.kind === 'imu' && p.levelYaw != null && !(Number.isFinite(Number(p.levelYaw)) && Math.abs(Number(p.levelYaw)) <= 180)) errors.push(c.name+': level yaw: degrees, −180…180');
-      if (c.kind === 'imu' && p.cal != null && !sensorCalOk(p.cal)) errors.push(c.name+': calibration: numbers out of range (calibrate again in Tune → Sensor calibration, or clear it on its card)');
+      if (c.kind === 'imu' && p.cal != null && !sensorCalOk(p.cal)) errors.push(c.name+': calibration: numbers out of range (clear it on its card, and calibrate on the drone: the FC lab’s Calibrate IMU)');
     }
   }
   const addresses = new Set();

@@ -1530,3 +1530,7 @@ html.phone .part-import-panel,html.phone .world-panel.animation-panel{top:auto;m
 .rt-show dd { margin: 0; text-align: right; }
 .rt-log { font-size: 11px; max-height: 110px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-control); padding: var(--space-4) var(--space-6); white-space: pre-wrap; margin: 0; }
 .rt-log:empty { display: none; }
+/* The FC lab over the whole page (fc-lab-host.js): fc-ide.html on the design's program */
+.fclab-overlay{position:fixed;inset:0;z-index:1000;background:var(--bg)}
+.fclab-overlay iframe{display:block;width:100%;height:100%;border:0}
+body.fclab-open{overflow:hidden}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Compact Computers inventory, scoped native dialogs, assignments, hardware and formula workflows.
+// Compact Computers inventory, scoped native dialogs, assignments and hardware workflows (no formula editor: the FC lab).
 const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
 const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const root=path.resolve(__dirname,'..'),server=http.createServer((req,res)=>{
@@ -31,7 +31,8 @@ try{
  assert(await page.locator('#taskRows [data-task="cargo"]').evaluate(n=>n.classList.contains('empty')&&n.innerText.includes('not assigned')));
  assert(!await page.locator('#taskRows [data-task="core"]').evaluate(n=>n.classList.contains('empty')));
  assert.strictEqual(await page.locator('#paneForm > .sec').first().getAttribute('id'),'computerToolsSec');
- assert.strictEqual(await page.locator('#computerToolsSec svg').count(),3);   // formulas, apps, live data
+ assert.strictEqual(await page.locator('#computerToolsSec svg').count(),2);   // the FC lab, live data
+ assert.strictEqual(await page.locator('#fcLabOpen').innerText(),'FC lab');
  assert.strictEqual(await page.locator('#busOpen').innerText(),'Live data…');
  await page.locator('#computerRadio').scrollIntoViewIfNeeded();await page.waitForTimeout(100);
  const pinned=await page.locator('#computerToolsSec').boundingBox(),nav=await page.locator('#airframe .section-nav').boundingBox();assert(pinned.y>=nav.y+nav.height-1&&pinned.y<nav.y+nav.height+5,'Computers tools were not pinned below section navigation');
@@ -121,40 +122,20 @@ try{
  const expected=await page.evaluate(async id=>Array.from(new Uint8Array(await new Blob([instFile('nav',computers().boards.find(b=>b.id===id)).data]).arrayBuffer())),pi);
  const downloadEvent=page.waitForEvent('download');await page.locator('[data-export-file="nav"]').click();const download=await downloadEvent;assert.deepStrictEqual([...fs.readFileSync(await download.path())],expected);
  await page.locator('#installClose').click();await shut();
- // A dedicated editor shows one formula/code first; Apply, native keyboard shortcut, errors and drafts survive.
- await page.locator('#formulasOpen').click();await pick('#formulaSelect','positionControl');assert.strictEqual(await page.locator('#formulaActive .law').count(),1);assert(await page.locator('#code-positionControl').isVisible());assert(!await page.locator('#formulaActive .formula-reference').evaluate(n=>n.open));
- const source=await page.evaluate(()=>LAWS.positionControl.src),edited=source+'\n// applied in the editor';
- await page.locator('#code-positionControl').fill('function positionControl() { return null; }');await page.locator('#code-positionControl').press('Control+Enter');assert(await page.locator('#formulaActive .law-err').isVisible());assert.strictEqual(await page.evaluate(()=>LAWS.positionControl.src),source); await page.locator('#code-positionControl').fill(edited);await page.locator('#code-positionControl').press('Control+Enter');assert.strictEqual(await page.evaluate(()=>LAWS.positionControl.src),edited);
- await page.locator('#formulaDlgUndo').click();assert.strictEqual(await page.evaluate(()=>LAWS.positionControl.src),source);assert.strictEqual(await page.locator('#code-positionControl').inputValue(),source);await page.locator('#formulaDlgRedo').click();assert.strictEqual(await page.locator('#code-positionControl').inputValue(),edited);
- const formulaDraft=edited+'\n// unsaved draft';await page.locator('#code-positionControl').fill(formulaDraft);await pick('#formulaSelect','attitudeControl');await pick('#formulaSelect','positionControl');assert.strictEqual(await page.locator('#code-positionControl').inputValue(),formulaDraft);
- // Search checks titles first, then code/docs, including unapplied drafts; filtering never changes the active code.
- await page.locator('#formulaSearch').fill('control');const ranked=await page.locator('#formulaSelect optgroup').evaluateAll(gs=>gs.map(g=>({label:g.label,keys:[...g.children].map(o=>o.value)})));assert.strictEqual(ranked[0].label,'Title matches');assert(ranked[0].keys.includes('positionControl'));assert(ranked.find(g=>g.label==='Content matches')?.keys.length>0);
- await page.locator('#formulaSearch').fill('TUNE.pos.kp');assert(await page.locator('#formulaSelect option[value="positionControl"]').count());assert.strictEqual(await page.locator('#code-positionControl').inputValue(),formulaDraft);
- await page.locator('#formulaSearch').fill('unsaved draft');assert.strictEqual(await page.locator('#formulaSelect option:not([disabled])').count(),1);assert.strictEqual(await page.locator('#formulaSelect option:not([disabled])').getAttribute('value'),'positionControl');
- await page.locator('#formulaSearch').fill('no-result-7a88ff');assert(await page.locator('#formulaSelect').isDisabled());assert((await page.locator('#formulaSearchStatus').innerText()).startsWith('0 matches'));assert.strictEqual(await page.locator('#code-positionControl').inputValue(),formulaDraft);assert.strictEqual(await page.evaluate(()=>COMP.formula),'positionControl');
- await page.locator('#formulaSearch').fill('weight');await page.locator('#formulaSearch').press('Enter');assert.strictEqual(await page.locator('#formulaTitle').innerText(),'Weight');assert(await page.locator('#code-gravity').isVisible());
- await page.locator('#formulaSearch').fill('');await pick('#formulaSelect','positionControl');assert.strictEqual(await page.locator('#code-positionControl').inputValue(),formulaDraft);
- await page.locator('#rnBox > summary').click();assert((await page.locator('#rnStatus').innerText()).includes('formulas compiled'));assert.strictEqual(await page.locator('#rnMetrics dd').count(),3);assert(!await page.locator('#rnBox .program-help').evaluate(n=>n.open));assert(!await page.locator('#rnBox .program-activity').evaluate(n=>n.open));
- assert((await page.locator('#rnBox').innerText()).length<500,'Program status is needlessly verbose');
- const fullProgram=await page.evaluate(()=>Array.from(rnImage(RN.P,{tests:rnMakeTests(RN.P,Object.values(RN.samples).flat(),600)}))),programEvent=page.waitForEvent('download');await page.locator('#rnDownload').click();const fullDownload=await programEvent;assert.deepStrictEqual([...fs.readFileSync(await fullDownload.path())],fullProgram);
- if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-program.png'});
- // Build failure and individual compiler errors stay visible even when help/activity are folded.
- await page.evaluate(()=>{window._savedProgram=RN.P;RN.P=null;RN.buildErr='test compilation failure';renderRunner();});assert((await page.locator('#rnStatus').innerText()).includes('test compilation failure'));assert(await page.locator('#rnDownload').isDisabled());
- await page.evaluate(()=>{RN.P=window._savedProgram;delete window._savedProgram;RN.P.errors.positionControl='test formula diagnostic';renderRunner();});assert((await page.locator('#rnProblems').innerText()).includes('test formula diagnostic'));await page.evaluate(()=>{delete RN.P.errors.positionControl;RN.buildErr='';renderRunner();});
- assert(await page.evaluate(()=>!fleetSelect(null)),'Editor permitted drone deselection');await close();
+ // No formula editor (the FC lab, over the page, edits the design's program: test_sidebar_ui.cjs).
+ assert.strictEqual(await page.locator('#formulasOpen,#formulaDlg,#appsOpen').count(),0);
  // Board deletion disconnects explicit device routes, never silently assigns them to a reused ID.
  await device(motor).click();await pick('#hw-board-'+motor,extra);await shut();await board(extra).click();await page.locator('#bdel-'+extra).click();await page.locator('#boardDeleteConfirm').click();
  assert(await page.evaluate(id=>hardwareOwner(computers(),compById(id))===null,motor));assert(await page.evaluate(()=>!boardOf('tlm')));
  await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(id=>hardwareOwner(computers(),compById(id)).id,motor),extra);
  const owner=await page.evaluate(()=>fleet.selected.id);await page.evaluate(()=>fleetCreate('hex'));await page.evaluate(id=>fleetSelect(id),owner);
- await page.locator('#formulasOpen').click();await pick('#formulaSelect','positionControl');assert.strictEqual(await page.locator('#code-positionControl').inputValue(),formulaDraft);await close();
  for(const width of [1700,390])for(const theme of ['light','dark']){
    await page.setViewportSize({width,height:width===390?844:1100});await page.evaluate(t=>{document.documentElement.dataset.theme=t;UI_PANELS.editor.select('form');},theme);
    await board(core).click();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert(await page.locator('#paneForm').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'Horizontal sidebar overflow');
    if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-'+width+'-'+theme+'.png'});await shut();
    await row('[data-wiring]').click();assert(await page.locator('#paneForm').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'Horizontal wiring overflow');
    if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-wiring-'+width+'-'+theme+'.png'});await shut();
-   for(const view of ['formulas','install']){
+   for(const view of ['install']){
      if(view==='install'){await board(pi).click();await page.locator('#binst-'+pi).click();}else await page.locator('#formulasOpen').click();
      const selector=view==='formulas'?'#formulaDlg':'#installDlg',bounds=await page.locator(selector).boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=width+1&&bounds.y>=0&&bounds.y+bounds.height<=(width===390?844:1100)+1,'Modal exceeds viewport: '+JSON.stringify(bounds));
      assert(await page.locator(selector).evaluate(n=>n.scrollWidth<=n.clientWidth+1),'Horizontal dialog overflow');

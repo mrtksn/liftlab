@@ -9,7 +9,7 @@ code, `mode=flight`, is gone). The C on the ESP32 knows nothing about flying. It
 4. and has one safety surface of its own: **panic**, which holds every output at its safe pulse.
 
 Everything else, arming included, is a function you write. The program is written, run and debugged in the
-**FC IDE** (in the FC lab: **IDE** in its header, or Formulas → **Open the IDE**): files of functions, a console for `log()`, the call trace of any step, a panel of knobs
+**FC lab** (`fc-ide.html`; in LiftLab, Computers → **FC lab**): files of functions, a console for `log()`, the call trace of any step, a panel of knobs
 the program declares, and a bench that flies the program on a simulated drone in the browser before it goes to the
 real one.
 
@@ -256,11 +256,13 @@ program behind a fake ESP32: its frames reach the ESP32, ≥ 50 a second, its pa
 
 ## In LiftLab's simulator
 
-A design can fly the same program as the drone: **Computers → Flight software → Fly the IDE's project** takes
-the FC IDE's project as the design's software (`cfg.software`, saved with the design, in fleets and presets).
-The simulator then runs it through the same C (`rt_core.c`, built into `board.wasm` by `runner/fc/build_wasm.sh`)
-on the flight controller's board, at its core rate, instead of LiftLab's flight core. **Back to the flight core**
-undoes it; a design saved without `software` flies the flight core as before.
+A design flies the same program as the drone: **Computers → FC lab** opens the FC lab ([fc-lab.md](fc-lab.md)) over
+the page on the design's program, and **Save changes to the design** makes the project the design's software
+(`cfg.software`, saved with the design, in fleets and presets, with Undo). The simulator runs it through the same C
+(`rt_core.c`, built into `board.wasm` by `runner/fc/build_wasm.sh`) on the flight controller's board, at its core
+rate; the lab's **Simulator** target watches and drives it as it would the drone. **Remove the program** (Computers)
+takes it away again; a design without `software` still flies LiftLab's old flight core in the simulator, until the
+presets carry programs.
 
 - **What it gets** (`js/software.js`, `runtimeStep`): the IMU wired to the flight controller in its chip's axes, as
   the ESP32 reads it; the barometer and magnetometer when the design has them; the downward camera's flow as the
@@ -288,8 +290,10 @@ spins: wrong, the yaw runs away, as it would on the drone.
 3. **Done**: one firmware. The ESP32 runs the runtime alone (no `mode=flight`, no radio, no airframe), and the Pi's
    `dfb_pi` is runtime-only. The simulator still has the old C flight core (board.wasm) until presets ship programs
    (step 4); the ground firmware (the command module) is as it was.
-4. LiftLab's UI: the FC lab as a full-screen overlay from Computers, Tune inside it; the IDE as the only formula
-   editor (edit, save, delete); no Tune tab, formula cards or apps; presets ship programs.
+4. LiftLab's UI. **Done**: the FC lab (the IDE) as a full-screen overlay from Computers, on the design's program, with
+   LiftLab's simulator as a place it runs; no Tune tab (Battery and Flight physics are in Airframe), no formula editor,
+   no App manager. **Next**: presets ship programs, and the simulator's old flight core goes (with its steering and
+   tuning code, the formulas, and the apps).
 
 Not yet: a headless test of the simulator flying a program (the browser check above is by hand); the old flight
 core's overlays (levelling, the sim pilot, Formulas card) still show while a program flies.

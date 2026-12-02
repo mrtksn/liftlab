@@ -1,0 +1,82 @@
+'use strict';
+// The FC lab in LiftLab (docs/fc-runtime.md): fc-ide.html over the whole page, its project the design's program.
+// To the lab, LiftLab's simulator is one more remote, beside the drone: it hears the simulator's runtime as it would
+// the ESP32's (lab_tap.h's records: RT_TEL, RT_LOG, its words as EVENTs), and its knobs, Stop and Run go to the
+// simulator's runtime (software.js). Saving in the lab makes the project the design's software (setSoftware).
+
+const LAB = { box: null, frame: null, cb: null, timer: 0, R: null, whyN: -1, step: -1, ask: false };
+const labOpen = () => !!(LAB.box && !LAB.box.hidden);
+
+// lab_tap.h's batch: 'b', the count, then each record: its type, its length, 8 bytes in all, the payload padded to 4
+function labPack(recs) {
+  let n = 4; for (const [, p] of recs) n += 8 + ((p.length + 3) & ~3);
+  const b = new Uint8Array(n); b[0] = 0x62; b[1] = recs.length; let at = 4;
+  for (const [type, p] of recs) { b[at] = type; b[at + 2] = p.length & 255; b[at + 3] = p.length >> 8; b.set(p, at + 8); at += 8 + ((p.length + 3) & ~3); }
+  return b.buffer;
+}
+// Twenty times a second while it's open: what the simulator's runtime said since
+function labPump() {
+  const R = brt.rt; if (!LAB.cb || !R || !R.tel) return;
+  if (R !== LAB.R) { LAB.R = R; LAB.whyN = -1; LAB.step = -1; LAB.piWhy = null; }   // (a reset: a new runtime)
+  const recs = [], words = s => new TextEncoder().encode(s.slice(0, 200));
+  if (R.tel[0] !== LAB.step) { LAB.step = R.tel[0]; recs.push([0x8B, new Uint8Array(new Float32Array(R.tel).buffer)]); }
+  if (brt.tap && brt.tap.length) { for (const b of brt.tap.splice(0)) for (let at = 0; at < b.length; at += 60000) recs.push([0x8C, b.subarray(at, Math.min(b.length, at + 60000))]); }
+  if (R.whyN !== LAB.whyN || LAB.ask) { LAB.whyN = R.whyN; LAB.ask = false; if (R.why) recs.push([0x81, words(R.why)]); }
+  const P = R.pi;   // the Pi's program, as dfb_pi reports it: PI_TEL (the runtime's layout), PI_WHY, PI_LOG
+  if (P) {
+    const out = P.out || [], show = P.show || [], f = new Float32Array(11 + 21 + out.length + show.length);
+    f[0] = P.step; f[1] = R.t; f[2] = (P.panic ? 1 : 0) | (P.stopped ? 2 : 0) | 4; f[9] = out.length; f[10] = show.length;
+    f.set(out, 32); f.set(show, 32 + out.length);
+    recs.push([0xA4, new Uint8Array(f.buffer)]);
+    if (P.why !== LAB.piWhy) { LAB.piWhy = P.why; recs.push([0xA6, words(P.why)]); }
+    if (brt.piTap && brt.piTap.length) { const all = brt.piTap.splice(0), n = all.reduce((a, b) => a + b.length, 0), b = new Uint8Array(n); let at = 0; for (const x of all) { b.set(x, at); at += x.length; } recs.push([0xA5, b]); }
+  }
+  for (let k = 0; k < recs.length; k += 200) LAB.cb(labPack(recs.slice(k, k + 200)));
+}
+// What the lab sends the simulator: the knobs (RT_IN), Stop / Run / Restart (RT_CTL), a status question ('s')
+function labSend(b) {
+  if (!labOpen()) return false;
+  const R = brt.rt;
+  if (b[0] === 0x73) { LAB.ask = true; return true; }
+  if (b[0] !== 0x66 || !R) return true;
+  const dv = new DataView(b.buffer, b.byteOffset + 4, b.length - 4);
+  if (b[1] === 16) {   // the knobs, in the panel's order, after a sequence number
+    R.C.panel.knobs.forEach((k, i) => {
+      if (8 + 4 * i > dv.byteLength || k.kind === 'pi') return;
+      const v = dv.getFloat32(4 + 4 * i, true);
+      if (k.kind === 'button') { if (v > 0.5) R.pulses.add(k.name); } else R.knobs[k.name] = v;
+    });
+  } else if (b[1] === 17) {
+    const cmd = dv.getUint32(0, true), arg = dv.byteLength >= 8 ? dv.getUint32(4, true) : 0;
+    if (cmd === 1) runtimeCtl('stop');
+    else if (cmd === 2) runtimeCtl('run');
+    else if (cmd === 3) { if (arg === 2) { if (R.pi && R.pi.stopped) { R.pi.run.restart(); R.pi.stopped = 0; } } else R.w.rt_ctl(3, 0); }
+  }
+  return true;
+}
+function openFcLab() {
+  if (!LAB.box) {
+    LAB.frame = el('iframe', { title: 'FC lab: the design\'s program', src: 'fc-ide.html?liftlab' });
+    LAB.box = el('div', { class: 'fclab-overlay', id: 'fcLabOverlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'FC lab' }, LAB.frame);
+    document.body.append(LAB.box);
+  } else {
+    LAB.box.hidden = false;
+    try { LAB.frame.contentWindow.fcIde.design(liftlabLab.project()); } catch (e) {}   // (it may have changed meanwhile)
+  }
+  brt.tap = []; brt.piTap = []; LAB.R = null; document.body.classList.add('fclab-open');
+  clearInterval(LAB.timer); LAB.timer = setInterval(labPump, 50);
+  try { LAB.frame.focus(); } catch (e) {}
+}
+function closeFcLab() {
+  if (!LAB.box) return;
+  LAB.box.hidden = true; document.body.classList.remove('fclab-open'); clearInterval(LAB.timer); brt.tap = null; brt.piTap = null;
+  if (typeof renderComputers === 'function' && COMP.built) renderComputers(true);
+  document.getElementById('fcLabOpen')?.focus({ preventScroll: true });
+}
+window.liftlabLab = {
+  project() { const sw = softwareOf(); return sw ? sw.project : null; },
+  save(p) { setSoftware(p, 'software'); return !!softwareOf(); },
+  why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
+  close: closeFcLab,
+  link: { open: labOpen, send: labSend, on(fn) { LAB.cb = fn; } },
+};

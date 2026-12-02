@@ -111,7 +111,8 @@ function runtimeStep(dt, coreB) {
   // what it says, and its telemetry and log lines for the page
   const wn = w.rt_why_n(); if (wn !== R.whyN) { R.whyN = wn; R.why = cstr(w, w.rt_why_ptr(), 96); }
   R.tel = rtRead(w, w.rt_tel());
-  const lb = w.rt_logs(); if (lb) runtimeLogs(R, new Uint8Array(w.memory.buffer, w.rt_buf_ptr(), lb).slice());
+  const lb = w.rt_logs();
+  if (lb) { const raw = new Uint8Array(w.memory.buffer, w.rt_buf_ptr(), lb).slice(); runtimeLogs(R, raw); if (brt.tap) { brt.tap.push(raw); if (brt.tap.length > 200) brt.tap.splice(0, 100); } }   // (brt.tap: the FC lab's, while it's open)
   // the simulator's own readouts: the true attitude (the runtime keeps its own; it shows what it likes)
   est.q = S.q.slice(); est.R = qmat(est.q); est.w = S.w.slice();
   const flags = R.tel[2] | 0;
@@ -132,7 +133,14 @@ function piStep(R, kv, flow, F) {
   const show = R.C.panel.show.map((_, i) => tel && i < nShow ? tel[11 + 21 + nOut + i] : 0);
   const s = [R.t, 0, P.panic ? 1 : 0, ...fl, flow ? 1 : 0, flow ? flow[9] : 0, ...fc, ...show];
   const res = P.run.run(s, kv, dt);
-  for (const g of res.logs || []) piLog(R, P.step, g.site, g.floats);
+  for (const g of res.logs || []) {
+    piLog(R, P.step, g.site, g.floats);
+    if (brt.tap) {   // (for the FC lab: as dfb_pi sends it, PI_LOG: step, site, how many numbers, the numbers)
+      const f = Float32Array.from(g.floats), b = new Uint8Array(8 + 4 * f.length), dv = new DataView(b.buffer);
+      dv.setUint32(0, P.step, true); dv.setUint16(4, g.site, true); dv.setUint16(6, f.length, true); b.set(new Uint8Array(f.buffer), 8);
+      (brt.piTap = brt.piTap || []).push(b); if (brt.piTap.length > 200) brt.piTap.splice(0, 100);
+    }
+  }
   if (res.error) { P.stopped = 1; P.panic = true; P.why = 'stopped: ' + res.error; P.out = L.sets.map(x => x.safe); return; }
   P.show = res.show;
   if (res.panic && !P.panic) { P.panic = true; P.why = 'panic: the program asked'; R.w.rt_ctl(1, 1); }   // (the flight controller panics too: pi_rt.h)

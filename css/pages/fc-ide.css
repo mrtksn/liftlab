@@ -134,3 +134,9 @@
 .ide-benchview { width: 100%; height: 150px; display: block; }
 .ide-paused { border-color: var(--accent); }
 .ide-paused .ide-kv dd { white-space: normal; word-break: break-word; text-align: left; }
+/* the ESP32's settings card (the drone target) */
+.ide-esp { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-4); }
+.ide-esp-line { display: flex; gap: var(--space-4); margin-top: var(--space-6); }
+.ide-esp-line input { flex: 1; min-width: 0; font: inherit; font-family: var(--f-mono); font-size: var(--text-xs); }
+/* inside LiftLab's overlay: the page's own way back is the Close button */
+body.in-liftlab .lab-home { pointer-events: none; }

@@ -125,7 +125,7 @@ function refreshLaw(key) {
 function refreshLawCard(key) { const c = lawCards.get(key); if (c) { c.ta.value = LAWS[key].src; fitTa(c.ta); refreshLaw(key); } }
 function refreshFormulaStatus() {
   const ed = editedLaws(), bad = ed.filter(L => L.status === 'error').length;
-  const badge = $('#editedCount'); badge.textContent = ed.length ? String(ed.length) : ''; badge.hidden = !ed.length; badge.className = 'count' + (bad ? ' bad' : '');
+  const badge = $('#editedCount'); if (!badge || !$('#copyEdited')) return; badge.textContent = ed.length ? String(ed.length) : ''; badge.hidden = !ed.length; badge.className = 'count' + (bad ? ' bad' : '');
   $('#copyEdited').disabled = !ed.length; $('#revertAll').disabled = !ed.length;
 }
 lawListeners.add(key => {
@@ -186,7 +186,6 @@ function renderFormulaChoices(){
 }
 function buildComputers() {
   const pane=$('#paneForm');pane.textContent='';COMP.view=null;COMP.confirm=null;
-  for(const d of LAW_DEFS)if(!lawCards.has(d.key))lawCard(d.key);
   const section=(id,title,hint,...content)=>UI.section({class:'sec',id},el('h2',{},document.createTextNode(title+' '),el('small',{id:id+'Count'})),...(hint?[el('p',{class:'hint',text:hint})]:[]),...content);
   const list=id=>el('div',{class:'complist clist',id});
   const addMenu=menuButton({text:'+ Add',key:'compAdd',align:'left',title:'Add a board, a power source, a sensor or another electronic part',items:compAddItems,onPick:compAddPick});addMenu.node.id='compAddMenu';
@@ -194,7 +193,7 @@ function buildComputers() {
     UI.button({type:'button','data-comp-view':'parts','aria-pressed':'true',text:'Parts',title:'The electronics as parts: pick one to close in on it',onclick:()=>{if(COMP.focus&&COMP.focus.kind==='wiring')compFocus(null);else compFocus(COMP.focus);}}),
     UI.button({type:'button','data-comp-view':'wiring','aria-pressed':'false',text:'Wiring',title:'Every wire, from the pin it leaves to the part it reaches',onclick:()=>compFocus({kind:'wiring'})}));
   const inspect=UI.button({class:'btn sm',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching the flight',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
-  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools'},computerToolButton('formulasOpen','Formula editor…','<path d="M7 4L2 10l5 6m6-12 5 6-5 6M11 3l-2 14"/>',()=>openFormulaEditor()),computerToolButton('appsOpen','App manager…','<rect x="2.5" y="2.5" width="6" height="6" rx="1"/><rect x="11.5" y="2.5" width="6" height="6" rx="1"/><rect x="2.5" y="11.5" width="6" height="6" rx="1"/><path d="M14.5 11.5v6M11.5 14.5h6"/>',()=>openAppManager()),computerToolButton('busOpen','Live data…','<path d="M2 15h3l3-9 4 12 3-7h3"/>',()=>openComputerView({kind:'bus'}))),
+  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools'},computerToolButton('fcLabOpen','FC lab','<path d="M7 4L2 10l5 6m6-12 5 6-5 6M11 3l-2 14"/>',()=>openFcLab()),computerToolButton('busOpen','Live data…','<path d="M2 15h3l3-9 4 12 3-7h3"/>',()=>openComputerView({kind:'bus'}))),
       el('div',{class:'computer-tools comp-viewbar'},addMenu.node,viewSeg,inspect)),
     section('computerBoardsSec','Boards','',list('boardList')),
     section('computerPowerSec','Power','',list('computerPower')),
@@ -207,47 +206,7 @@ function buildComputers() {
   pane.append(el('div',{id:'hardwareRows',hidden:true}));
   const detail=computerDialog('computerDlg','Computer details');pane.append(detail.dialog);
   detail.dialog.addEventListener('close',()=>{COMP.view=null;COMP.confirm=null;if(COMP.returnFocus)document.querySelector(COMP.returnFocus)?.focus({preventScroll:true});});
-  buildAppManager(pane);
-  const editor=computerDialog('formulaDlg','Formula editor'),formulaDialog=editor.body;
-  editor.dialog.classList.add('formula-dialog');
-  const select=UI.select({id:'formulaSelect','aria-label':'Formula'});
-  const search=UI.input({type:'search',id:'formulaSearch',placeholder:'Title or code…',autocomplete:'off','aria-label':'Search formulas','aria-controls':'formulaSelect','aria-describedby':'formulaSearchStatus'});
-  search.addEventListener('input',()=>renderFormulaChoices());
-  search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const first=select.querySelector('option:not([disabled])');if(first){showFormula(first.value);select.focus();}}});
-  select.addEventListener('change',()=>{if(select.value)showFormula(select.value);});
-  formulaDialog.append(el('div',{class:'formula-finder'},hardwareField('Search formulas',search),hardwareField('Formula',select),UI.button({class:'btn',id:'progNew',text:'+ New program',title:'A program of your own: a formula on a board you choose, reading and writing topics on the data bus',onclick:()=>newProgram()})),UI.status({class:'hint formula-search-status',id:'formulaSearchStatus',role:'status'}),el('h3',{id:'formulaTitle'}),el('p',{class:'hint',id:'formulaOwner'}),el('div',{id:'formulaActive'}));
-  renderFormulaChoices();
-  const store=el('div',{id:'formulaStore',hidden:true},el('div',{id:'taskLaws'}));
-  store.append(lawSection('worldLaws','The world','Physics and sensor models used by the simulator.',LAW_DEFS.filter(d=>['plant','sensor'].includes(d.group)).map(d=>d.key),'simulator only'));pane.append(store);
-  formulaDialog.append(UI.details({class:'sec',id:'rnBox',title:'Program status & exports'},
-      UI.status( { class: 'rn-status', id: 'rnStatus', role: 'status' }),
-      el('dl',{class:'program-metrics',id:'rnMetrics'}),
-      UI.details({title:'Recent activity',class:'program-activity'},el('ol', { class: 'rn-log', id: 'rnLog', hidden: true })),
-      el('ul', { class: 'rn-problems', id: 'rnProblems' }),
-      el('div', { class: 'law-actions' }, UI.button( { class: 'btn', type: 'button', id: 'rnDownload', text: 'Full program (.rnp)', onclick: rnDownload })),el('p',{class:'hint',text:'Totals include all duties. Per-board files are in Install / export.'}),UI.details({class:'program-help',title:'How flight updates work'},el('p',{class:'hint',text:'Applied edits are compiled and checked before activation. During flight, the new program is tested beside the current one, then blended in. If it fails, the previous version resumes.'}))));
-  const copyBtn = UI.button( { class: 'btn', type: 'button', id: 'copyEdited', text: 'Copy edited formulas' });
-  const revertAll = UI.button( { class: 'btn', type: 'button', id: 'revertAll', text: 'Revert all' });
-  const copyOut = UI.textarea( { class: 'code', id: 'copyOut', readonly: 'readonly', 'aria-label': 'Edited formulas' }); copyOut.hidden = true;
-  const copyMsg = el('span', { class: 'kbd', role: 'status' });
-  copyBtn.addEventListener('click', () => {
-    const text = '// Edited formulas from LiftLab. Paste over the matching functions in js/laws.js.\n\n' + editedLaws().map(L => L.src.trim()).join('\n\n') + '\n';
-    const fallback = () => { copyOut.hidden = false; copyOut.value = text; fitTa(copyOut); copyOut.focus(); copyOut.select(); copyMsg.textContent = 'Select and copy the text below.'; };
-    try { navigator.clipboard.writeText(text).then(() => { copyOut.hidden = true; copyMsg.textContent = 'Copied.'; }, fallback); } catch (e) { fallback(); }
-  });
-  revertAll.addEventListener('click', () => {
-    if (revertAll.dataset.armed !== '1') { revertAll.dataset.armed = '1'; revertAll.textContent = 'Click again to revert all'; setTimeout(() => { revertAll.dataset.armed = ''; revertAll.textContent = 'Revert all'; }, 3000); return; }
-    revertAll.dataset.armed = ''; revertAll.textContent = 'Revert all';
-    for (const L of editedLaws()) { resetLaw(L.def.key); const c = lawCards.get(L.def.key); c.ta.value = LAWS[L.def.key].src; c.err.textContent = ''; c.err.className = 'ui-status law-err'; fitTa(c.ta); refreshLaw(L.def.key); }
-    save();
-  });
-  const tools = UI.section( { class: 'sec' }, el('h2', { text: 'Your edits' }),
-    el('p', { class: 'hint', text: 'Apply changes to the selected formula to use them in flight. The math reference describes its default form.' }),
-    el('div', { class: 'law-actions' }, copyBtn, revertAll, copyMsg), copyOut);
-  if (!evalAllowed) tools.append(el('p', { class: 'note', text: 'This viewer blocks running edited JavaScript. The flight formulas still take edits: they are compiled for the boards. The world\'s formulas can be read here; open index.html from the repo to edit them.' }));
-  formulaDialog.append(tools, UI.details({class:'sec formula-help',title:'Available inside formulas'},
-    el('p', { class: 'hint', html: 'Vectors are <code>[x, y, z]</code> arrays; 3×3 matrices are 9 numbers, row by row. Helpers: <code>add sub scl dot crs nrm unit clamp</code>, <code>m3v m3m m3T m3inv</code>, <code>qmat qmul qnorm matToQuat</code>, <code>randn</code> (standard normal, seeded so each reset replays the same noise), <code>bls(cols, lo, hi, w, W)</code>, and constants <code>G D2R R2D</code>. Anything in <code>Math</code> works too. A formula that throws or returns a wrong shape is switched off and the default takes over.' })));
-  pane.append(editor.dialog);
-  if(typeof softwareSection==='function')pane.prepend(softwareSection());   // (what the flight controller runs: software-ui.js)
+  if(typeof softwareSection==='function')$('#computerToolsSec').after(softwareSection());   // (what the flight controller runs: software-ui.js)
   COMP.built=true;applySrcTags(pane);renderComputers(true);for(const d of LAW_DEFS)refreshLaw(d.key);
 }
 
@@ -277,10 +236,6 @@ function renderComputers1(full) {
     try{
       renderComputerList(C);
       renderHardware();
-      const box=$('#taskLaws');box.textContent='';
-      for(const [t,T]of Object.entries(TASKS))box.append(lawSection('laws-'+t,T.label,T.what,T.formulas,boardOf(t)?.name||'unassigned'));
-      box.append(lawSection('laws-ground',GROUND.label,GROUND.what,GROUND.formulas,C.ground.name));
-      if($('#formulaDlg').open)showFormula(COMP.formula||$('#formulaSelect').value);
       renderComputerDetail();
     }finally{COMP.rendering=false;}
   }
@@ -562,7 +517,7 @@ function renderPowerSource(box,C,id){
     hardwareNumber('Most it gives (A)',+P.maxA.toFixed(1),v=>v>0&&v<=1000&&setSourceSpec(s,{maxA:v}),0.1,1000),hardwareNumber('Internal resistance (mΩ)',Math.round(P.rInt*1000),v=>v>0&&v<1000&&setSourceSpec(s,{rInt:v/1000}),1,999),
     hardwareNumber('Charge at start (%)',Math.round((P.startSoc??1)*100),v=>v>=5&&v<=100&&setSourceSpec(s,{startSoc:v/100}),5,100));
   else spec.append(hardwareNumber('Volts',P.volts,v=>v>0&&v<=60&&setSourceSpec(s,{volts:v}),0.5,60),hardwareNumber('Most it gives (A)',P.maxA,v=>v>0&&v<=100&&setSourceSpec(s,{maxA:v}),0.05,100));
-  put(box,dsec('Specs',spec,el('p',{class:'hint',text:bat?'Most it gives: its C rating × its capacity (20C × 1.8 Ah: 36 A). '+(P.main?'The main pack: the motors run on it, the flight controller reads it, and its specs are also Tune → Battery.':'Its mass follows the cells and capacity.'):'Off the drone, through a cable. A USB port shuts off when asked for well over its rating; a bench supply holds its current limit and the voltage sags.'})));
+  put(box,dsec('Specs',spec,el('p',{class:'hint',text:bat?'Most it gives: its C rating × its capacity (20C × 1.8 Ah: 36 A). '+(P.main?'The main pack: the motors run on it, the flight controller reads it, and its specs are also Airframe → Battery.':'Its mass follows the cells and capacity.'):'Off the drone, through a cable. A USB port shuts off when asked for well over its rating; a bench supply holds its current limit and the voltage sags.'})));
   put(box,dsec('Powers',list,el('p',{class:'hint',text:'Each source\'s − joins one common ground. A board\'s 5 V converter is set in the board\'s own settings.'}),dissues([],I.warnings)));
   if(bat){
     const sense=el('div',{});mountHardware(sense,'[data-hw-role="battery"],[data-hw-role="pmon"]');
@@ -620,7 +575,6 @@ function renderDetailInto(view,box,setTitle,close){
     put(box,dlead(T.what),dfacts(b&&runsFormulas(b)&&['Rate',boardTaskHz(b,t)+' Hz'],view.kind==='radio'&&['Link',(RADIO_LINKS[radioCfg.kind]?.label||radioCfg.kind)+(radioTwo()?' + '+(RADIO_LINKS[radioCfg2.kind]?.label||radioCfg2.kind):'')],T.formulas.length&&['Formulas',String(T.formulas.length)]),
       dsec('Runs on',choiceList(b,eligibleTaskBoards(t),id=>assignDuty(t,id))));
     if(view.kind==='radio'){const w=el('div',{class:'dsolo'});mountHardware(w,'[data-hw-role="radio"]');const P=b&&boardWiringPlan(b),rf=m=>/radio|receiver|crsf|nrf|link|elrs|espnow|esp-now|wi-?fi|bluetooth|ble/i.test(m);put(box,dsec('Wiring',P&&dissues(P.errors.filter(rf),P.warnings.filter(rf)),w));}
-    else if(T.formulas.length)put(box,dactions(UI.button({class:'btn sm',text:'Open its formulas…',onclick:()=>openFormulaEditor(T.formulas[0])})));
     return;
   }
   if(view.kind==='link'){
@@ -689,7 +643,8 @@ function renderDetailInto(view,box,setTitle,close){
   }})));
   put(box,danger);
 }
-function openFormulaEditor(key){const dlg=$('#formulaDlg');if(key)$('#formulaSearch').value='';renderUndo();if(!dlg.open)dlg.showModal();showFormula(key||COMP.formula||formulaGroups()[0].keys[0]);}
+function openFormulaEditor(key){const dlg=$('#formulaDlg');if(!dlg){openFcLab();return;}   // (no formula editor any more: the FC lab is where programs are edited)
+  if(key)$('#formulaSearch').value='';renderUndo();if(!dlg.open)dlg.showModal();showFormula(key||COMP.formula||formulaGroups()[0].keys[0]);}
 function showFormula(key){
   if(String(key).startsWith('prog:')){showProgram(key.slice(5));return;}
   const c=lawCards.get(key);if(!c)return;COMP.formula=key;renderFormulaChoices();setText($('#formulaTitle'),LAWS[key].def.title);
@@ -741,19 +696,7 @@ function boardRunsSection(b){
     else choice.replaceChildren(...Object.entries(RUNTIMES).map(([r,R])=>el('label',{class:'check'},Object.assign(UI.input({type:'checkbox',value:r,'data-runs':r}),{checked:runs.includes(r),onchange:e=>{const next=Object.keys(RUNTIMES).filter(k=>k===r?e.target.checked:runs.includes(k));if(!next.length){e.target.checked=true;return;}set(next);}}),el('span',{text:R.label+' · '+R.what}))));
   };
   renderRunsChoice();box.append(choice,msg);
-  const appRt=runs.filter(r=>r!=='formulas');
-  if(appRt.length){
-    const mine=appsOn(b),list=el('div',{class:'board-app-list'});
-    for(const a of mine)list.append(UI.card({class:'board-assignment','data-board-app':a.id},el('div',{},el('b',{text:a.name}),el('span',{class:'computer-meta',text:APP_KINDS[a.kind].label+' · writes '+a.writes.topic})),
-      el('div',{class:'law-actions'},UI.button({class:'btn sm',text:'Open',onclick:()=>{$('#computerDlg').close();openAppManager(a.id);}}),UI.button({class:'btn sm',text:'Take off','data-app-off':a.id,onclick:()=>boardApp(b,a.id,false)}))));
-    if(!mine.length)list.append(el('p',{class:'hint',text:'No apps on it yet.'}));
-    const fits=apps().filter(a=>appRt.includes(APP_KINDS[a.kind].runtime)&&!mine.includes(a));
-    const pick=UI.select({'aria-label':'An app to put on this board',id:'bapp-'+b.id},el('option',{value:'',text:fits.length?'Put an app on it…':'No other apps for it'}),...fits.map(a=>{const at=appBoard(a);return el('option',{value:a.id,text:a.name+' · '+APP_KINDS[a.kind].label+(at?' (now on '+at.name+')':'')});}));
-    pick.disabled=!fits.length;pick.addEventListener('change',()=>{if(pick.value)boardApp(b,pick.value,true);});
-    const kind=appRt.includes('wasm')?'wasm':'python';
-    box.append(el('h4',{text:'Apps on this board'}),list,el('div',{class:'law-actions'},pick,UI.button({class:'btn sm',text:'+ New app here','data-new-app':b.id,onclick:()=>{$('#computerDlg').close();newApp(kind,b.id);}})));
-    if(K.mcu)box.append(el('p',{class:'hint',text:'On the drone it needs the app-board firmware (the WebAssembly runtime); see Install / export. Until then its apps run in the simulator.'}));
-  }
+
   return box;
 }
 // Put an app on a board (off any other: an app runs on one board), or take it off.

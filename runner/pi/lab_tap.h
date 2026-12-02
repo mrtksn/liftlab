@@ -1,4 +1,4 @@
-/* The FC lab's tap: the flight controller's fast telemetry out, and formula programs in, for fc-lab.html.
+/* The FC lab's tap: the runtime's telemetry out, and programs in, for the FC lab (fc-ide.html).
  *
  * The page can't send UDP, so runner/ground/wifi_bridge.py relays it (its /lab path): each datagram here is one
  * WebSocket message there, both ways. This listens on its own UDP port (14562, dfb_pi --lab-port N; 0: off), on every

@@ -16,7 +16,7 @@ It listens on 127.0.0.1 only (--port, 14571 by default): pages on this computer,
 --origin added. One page at a time: a second is refused while the first is connected. On connecting, the page gets
 one text message, {"drone": "HOST:PORT"}: where the packets go. Python 3 alone, no packages.
 
-The FC lab (fc-lab.html, docs/fc-lab.md) connects to ws://127.0.0.1:14571/lab, beside the pilot's page (one lab page at
+The FC lab (fc-ide.html, docs/fc-lab.md) connects to ws://127.0.0.1:14571/lab, beside the pilot's page (one lab page at
 a time too). Its binary messages are the datagrams of dfb_pi's lab port (--lab-port, 14562; runner/pi/lab_tap.h), each
 way, as they are; its text messages are JSON: {"command": "status"} goes to dfb_pi's command port (--command-port,
 14560) as a line, and each answer comes back as {"reply": "..."}. It first gets {"lab": "HOST:PORT", "commands":
@@ -246,7 +246,7 @@ def main(argv=None):
     ap.add_argument('--drone', required=True, type=parse_drone, help="the drone's Pi on the Wi-Fi network: HOST[:PORT] (port 14570)")
     ap.add_argument('--port', type=int, default=DEFAULT_PORT, help=f'where the page connects, on 127.0.0.1 ({DEFAULT_PORT})')
     ap.add_argument('--origin', action='append', default=[], help='another page address allowed to connect (repeatable)')
-    ap.add_argument('--lab-port', type=int, default=LAB_PORT, help=f"dfb_pi's FC lab port, for fc-lab.html ({LAB_PORT})")
+    ap.add_argument('--lab-port', type=int, default=LAB_PORT, help=f"dfb_pi's FC lab port, for the FC lab, fc-ide.html ({LAB_PORT})")
     ap.add_argument('--command-port', type=int, default=COMMAND_PORT, help=f"dfb_pi's command port ({COMMAND_PORT})")
     a = ap.parse_args(argv)
     try: b = Bridge(a.drone, a.port, a.origin, lab_port=a.lab_port, command_port=a.command_port)

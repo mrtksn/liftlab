@@ -1223,6 +1223,7 @@ function boot() {
   setSensing(sensing); setLaunch(launchMode, false); for (const r of throwFieldRefs) r(); for (const r of allocFieldRefs) r(); buildMaterials(); applyTheme(); afterLoad(); refreshFormulaStatus();
   initDesigns(bootDesign); syncFlightUi(); buildFlightPhysicsUI();
   let tab = 'air'; try { tab = localStorage.getItem(LS + '-tab') || 'air'; } catch (e) {}
+  if (!EDITOR_TABS.some(t => t.key === tab)) tab = 'air';   // (a tab that's gone: Tune, now the FC lab's)
   UI_PANELS.editor.select(tab);
   UI_PANELS.readouts.restore();
   fleetInit();

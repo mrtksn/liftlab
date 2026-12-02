@@ -1,33 +1,19 @@
 'use strict';
 // The design's software in LiftLab's panels (software.js; docs/fc-runtime.md): in Computers, what the flight controller
-// runs (the FC IDE's project, or LiftLab's flight core); in the Flight readouts, the program's state, Run and Stop, its
-// knobs and the values it shows, as the FC IDE has them. (A first, small form: the FC lab overlay takes these over.)
+// runs and the way into the FC lab; in the Flight readouts, the program's state, Run and Stop, its knobs and the values
+// it shows, as the FC lab has them.
 
-const IDE_KEY = 'fcide.project';   // (the FC IDE keeps its project there: the same origin, the same storage)
-function ideProject() { try { const p = JSON.parse(localStorage.getItem(IDE_KEY)); return p && p.files && typeof p.files.tick === 'string' ? p : null; } catch { return null; } }
-
-// Computers: a section at the top
+// Computers: what the flight controller runs, under the tools (whose FC lab button opens fc-lab-host.js's overlay)
 function softwareSection() {
-  const box = UI.section({ class: 'sec', id: 'softwareSec' }, el('h2', { text: 'Flight software' }));
-  const sw = softwareOf(), n = sw ? Object.keys(sw.project.files).length : 0;
+  const box = UI.section({ class: 'sec', id: 'softwareSec' }, el('h2', {}, document.createTextNode('Flight software '), el('small', { id: 'softwareState' })));
+  const sw = softwareOf(), names = sw ? Object.keys(sw.project.files) : [];
   box.append(el('p', { class: 'hint', text: sw
-    ? `The flight controller runs your program: ${n} function${n === 1 ? '' : 's'} (tick${n > 1 ? ', ' + Object.keys(sw.project.files).filter(k => k !== 'tick').join(', ') : ''}). The simulator runs it through the same runtime as the drone's ESP32: the sensors as the ESP32 gives them, its pulses through the ESCs.`
-    : 'The flight controller runs LiftLab\'s flight core and the formulas below. Your own program (the FC IDE\'s project) can take its place: the simulator then flies exactly what the drone runs.' }));
-  const ide = ideProject();
-  const take = UI.button({ class: 'btn' + (sw ? '' : ' primary'), type: 'button', text: sw ? 'Take the IDE\'s project again' : 'Fly the IDE\'s project',
-    title: ide ? 'Its project as the FC IDE has it now' : 'Open the FC IDE and write or import a project first' });
-  take.disabled = !ide;
-  take.addEventListener('click', () => {
-    const p = ideProject(); if (!p) return;
-    setSoftware({ files: p.files, panel: p.panel, constants: p.constants }, 'software');
-    buildComputers();
-  });
-  const open = UI.button({ class: 'btn', type: 'button', text: 'Open the FC IDE' });
-  open.addEventListener('click', () => window.open('fc-ide.html', '_blank'));
-  const row = el('div', { class: 'design-actions' }, take, open);
+    ? `The flight controller runs the design's program: ${names.length} function${names.length === 1 ? '' : 's'} (${names.join(', ')}). The simulator runs it through the same runtime as the drone's ESP32: the sensors as the ESP32 gives them, its pulses through the ESCs. Edit it, try it on the bench, save it to the design or send it to the drone in the FC lab.`
+    : 'This design has no program of its own yet: LiftLab\'s flight core flies it in the simulator. Write one in the FC lab and save it to the design: the simulator then flies exactly what the drone runs.' }));
+  const row = el('div', { class: 'design-actions' }, UI.button({ class: 'btn' + (sw ? '' : ' primary'), type: 'button', text: sw ? 'Edit it in the FC lab' : 'Write one in the FC lab', title: 'The design\'s program: edit it, run it on the bench, in the simulator or on the drone (full screen)', onclick: () => openFcLab() }));
   if (sw) {
-    const back = UI.button({ class: 'btn', type: 'button', text: 'Back to the flight core' });
-    back.addEventListener('click', () => { if (confirm('Fly LiftLab\'s flight core again instead of your program?')) { setSoftware(null, 'software'); buildComputers(); } });
+    const back = UI.button({ class: 'btn', type: 'button', text: 'Remove the program', title: 'The design without a program of its own: LiftLab\'s flight core flies it again' });
+    back.addEventListener('click', () => { if (confirm('Remove the design\'s program? LiftLab\'s flight core flies it again (Undo brings the program back).')) { setSoftware(null, 'software'); buildComputers(); } });
     row.append(back);
   }
   box.append(row);

@@ -69,7 +69,6 @@ try{
   await page.locator('#compList .comp-head').first().click();assert.strictEqual(await page.locator('#compList .comp.open').count(),0);
   await page.evaluate(()=>{setEditMode(true);selectComp(cfg.comps[0].id);selectComp(cfg.comps[1].id);});assert.strictEqual(await page.locator('#compList .comp.open').count(),1);
   await page.evaluate(()=>setEditMode(false));
-  // Tune uses the same existing inputs; its edits and history retain controller data.
   // The frame is a card in Airframe's parts: its shape, size and mass, with history; the size reaches the physics.
   await page.locator('#frameHead').click();assert(await page.locator('#frameMass-n').isVisible()&&await page.locator('#frame-size-x-n').isVisible());
   const mass=await page.evaluate(()=>cfg.frame.mass);await page.locator('#frameMass-n').fill(String(mass+.25));await page.locator('#frameMass-n').dispatchEvent('input');
@@ -89,10 +88,12 @@ try{
     const out={size:[rt.width,rt.height],corner:q(2,2),middle:q(160,120),saved:JSON.parse(designSnap()).comps.find(x=>x.id===c.id).camera.lens};
     cfg.comps=cfg.comps.filter(x=>x!==c);structural();return out;});
   assert.deepStrictEqual(fish.size,[320,240]);assert.deepStrictEqual(fish.corner.slice(0,3),[0,0,0],'A 220° fisheye has no black past its lens');assert(fish.middle.slice(0,3).some(v=>v>40),'The fisheye picture is empty');assert.strictEqual(fish.saved,'equidistant');
-  await page.locator('#tabTune').click();assert(await page.locator('#bodySec').isVisible());assert(await page.locator('#tuneSec').isVisible());assert(!await page.locator('#partsSec').isVisible());
-  const tuning=await page.evaluate(()=>JSON.stringify(tuneOf()));await page.locator('#tune-rp-fold summary').click();
-  await page.evaluate(()=>{const input=$('#tune-rp-fold input[type="range"]');input.value=String(+input.value+.1);input.dispatchEvent(new Event('input',{bubbles:true}));});
-  assert.notStrictEqual(await page.evaluate(()=>JSON.stringify(tuneOf())),tuning);await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(()=>JSON.stringify(tuneOf())),tuning);
+  // No Tune tab: the battery is in Airframe; the program's knobs are the FC lab's (Computers → FC lab, over the page).
+  assert.strictEqual(await page.locator('#tabTune').count(),0,'The Tune tab is back');assert(await page.locator('#battSec').isVisible());
+  await page.evaluate(()=>UI_PANELS.editor.select('form'));await page.locator('#fcLabOpen').click();
+  await page.waitForFunction(()=>{const f=document.querySelector('#fcLabOverlay iframe');return f&&f.contentWindow.fcIde;});
+  assert(await page.evaluate(()=>{const d=document.querySelector('#fcLabOverlay iframe').contentWindow.document;return !d.querySelector('#targetSeg [data-t="sim"]').hidden&&/design/.test(d.getElementById('goBtn').textContent);}),'The FC lab has no Simulator target');
+  await page.evaluate(()=>liftlabLab.close());assert(await page.locator('#fcLabOverlay').isHidden());await page.evaluate(()=>UI_PANELS.editor.select('air'));
   // Delayed save captures the submitted snapshot, retains later dirty edits and owns its drone.
   assert(await page.evaluate(async()=>{
     const other=fleetCreate('hex');fleetSelect(fleet.drones[0].id);const before=designSnap(),store=storeDesign;let finish;
@@ -115,10 +116,10 @@ try{
     if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-picker-'+width+'-'+theme+'.png'});
     await page.keyboard.press('Escape');
   }
-  await page.evaluate(()=>{UI_PANELS.editor.select('tune');fleetSave();});await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
-  assert(await page.locator('#paneTune').isVisible(),'Tune tab not restored');assert.strictEqual(await page.evaluate(()=>fleet.selected.name),'Workshop quad');
+  await page.evaluate(()=>{UI_PANELS.editor.select('form');fleetSave();});await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
+  assert(await page.locator('#paneForm').isVisible(),'Computers tab not restored');assert.strictEqual(await page.evaluate(()=>fleet.selected.name),'Workshop quad');
   assert.deepStrictEqual(errors,[]);
   const base=process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port;await page.goto(base.replace(/\/$/,'')+'/tools/test_ui_components.html',{waitUntil:'networkidle'});await page.waitForFunction(()=>document.getElementById('testResults').textContent.includes('PASSED'));assert((await page.locator('#testResults').innerText()).includes('ALL 9 PASSED'));
-  console.log('Sidebar dialogs, copy/error/import/export/library, parts accordion/placement, Tune/PID/history, async ownership, desktop/mobile themes and reload passed.');
+  console.log('Sidebar dialogs, copy/error/import/export/library, parts accordion/placement, no Tune tab, the FC lab overlay, async ownership, desktop/mobile themes and reload passed.');
 }finally{if(browser)await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});
