@@ -1026,5 +1026,6 @@ $('ideOpen').addEventListener('click', openIde); $('ideOpen2').addEventListener(
 if (store.get('ide', false)) openIde();
 window.fcLab = { D, ch, check, send, HOV, disarmAll, openIde, closeIde,   // (the IDE in the overlay, tests and the console)
   link: { open: () => !!(ws && ws.readyState === 1), send: b => { if (ws && ws.readyState === 1) { ws.send(b); return true; } return false; },
-          on: f => linkSubs.add(f), off: f => linkSubs.delete(f), connect: () => { if (!ws) connect(); }, info: () => D.info } };
+          on: f => linkSubs.add(f), off: f => linkSubs.delete(f), connect: () => { if (!ws) connect(); }, info: () => D.info,
+          command: s => sendCommand(s, { quiet: true }) } };   // (dfb_pi's command port: `esp32 LINE` is a setting for the ESP32)
 })();

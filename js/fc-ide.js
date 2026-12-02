@@ -471,7 +471,13 @@ function sendKnobs() {
   frame(LINK.RT_IN, new Uint8Array(b));
 }
 function ctl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = new DataView(b); dv.setUint32(0, cmd, true); if (arg != null) dv.setUint32(4, arg >>> 0, true); return frame(LINK.RT_CTL, new Uint8Array(b)); }
-function setting(s) { return frame(LINK.SETTING, new TextEncoder().encode(s)); }
+// A settings line for the ESP32: through dfb_pi's command port (`esp32 LINE`), which every dfb_pi has; its answer comes
+// back as the ESP32's REPORT, in the lab's records.
+function setting(s) {
+  if (HOST) return HOST.link.command('esp32 ' + s);
+  if (!ws || ws.readyState !== 1) return false;
+  ws.send(JSON.stringify({ command: 'esp32 ' + s })); return true;
+}
 const trParts = new Map();
 function onBinary(buf) {
   const b = new Uint8Array(buf), dv = new DataView(buf);
