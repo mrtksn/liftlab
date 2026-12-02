@@ -147,7 +147,7 @@ int main(int argc, char **argv) {
         uint8_t g[12] = { 'g' }; uint32_t id = 7; memcpy(g + 4, &id, 4); memcpy(g + 8, &total, 4); lab_send(g, 12); sent = 1; phase = 1; phase_t = el;
       } break;
       case 1: if (R.act >= 0) { ok_prog = 1; uint32_t c = RT_CTL_CLEAR; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 2; phase_t = el; } else if (el - phase_t > 6) phase = 9; break;
-      case 2: if (n_tel && tel_n > RT_T_S + RT_S_N && !((int)tel[RT_T_FLAGS] & RT_F_PANIC) && fabsf(tel[RT_T_S + RT_S_N] - 1398.05f) < 0.5f) { ok_flying = 1; phase = 3; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
+      case 2: if (n_tel && tel_n > RT_T_S + RT_S_BASE && !((int)tel[RT_T_FLAGS] & RT_F_PANIC) && fabsf(tel[RT_T_S + RT_S_BASE] - 1398.05f) < 0.5f) { ok_flying = 1; phase = 3; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
       case 3: if (n_log_recs >= 10) { ok_logs = 1; uint32_t c[2] = { RT_CTL_TRACE, 10 }; lab_frame(RN_LINK_RT_CTL, c, 8); phase = 4; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
       case 4: if (traces_done) {
         int steps = 0; for (uint32_t at = 0; at + 8 <= trace_len;) { uint32_t b; memcpy(&b, trace + at + 4, 4); at += 8 + b; steps++; }
@@ -156,12 +156,12 @@ int main(int argc, char **argv) {
       } else if (el - phase_t > 3) phase = 9; break;
       case 5: { const char *s = "show"; lab_frame(RN_LINK_SETTING, s, 4); phase = 6; phase_t = el; } break;
       case 6: if (heard("a fake ESP32")) { ok_show = 1; knobs_on = 0; phase = 7; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
-      case 7: if ((int)tel[RT_T_FLAGS] & RT_F_PANIC && tel[RT_T_S + RT_S_N] == 1000) { ok_panic = 1; printf("    panicked %.2f s after the knobs stopped\n", el - phase_t); lab_send("s\0\0\0", 4); phase = 8; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
+      case 7: if ((int)tel[RT_T_FLAGS] & RT_F_PANIC && tel[RT_T_S + RT_S_BASE] == 1000) { ok_panic = 1; printf("    panicked %.2f s after the knobs stopped\n", el - phase_t); lab_send("s\0\0\0", 4); phase = 8; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
       case 8: if (heard("report: runtime: PANIC;") || el - phase_t > 3) phase = 9; break;
     }
   }
   CHECK(ok_prog, "the program goes up through the Pi and starts on the ESP32");
-  CHECK(ok_flying, "cleared from the page: its outputs come back as telemetry (%.2f µs on motor 1)", tel_n > RT_T_S + RT_S_N ? tel[RT_T_S + RT_S_N] : -1);
+  CHECK(ok_flying, "cleared from the page: its outputs come back as telemetry (%.2f µs on motor 1)", tel_n > RT_T_S + RT_S_BASE ? tel[RT_T_S + RT_S_BASE] : -1);
   CHECK(ok_logs, "its log() lines come (%d records)", n_log_recs);
   CHECK(ok_trace, "a trace of ten steps comes, in pieces");
   CHECK(ok_show, "a setting goes to the ESP32 and its answer comes");

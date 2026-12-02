@@ -47,7 +47,7 @@ int main(int argc, char **argv) {
   CHECK(fabsf(R.out[0] - want) < 0.1f && R.out[3] == R.out[0], "armed at half throttle: %.2f µs on each motor (%.2f)", R.out[0], want);
   CHECK(R.n_show == 2 && fabsf(R.show[0] - roll) < 1e-5f, "show: roll %.4f, u %.4f", R.show[0], R.show[1]);
   float tel[RT_TEL_MAX]; int nt = rt_tel(&R, tel);
-  CHECK(nt == RT_T_S + RT_S_N + 4 + 2 && tel[RT_T_S + RT_S_N] == R.out[0] && tel[RT_T_S + 5] == 0.5f, "telemetry: %d floats, s and the outputs in it", nt);
+  CHECK(nt == RT_T_S + RT_S_BASE + 4 + 2 && tel[RT_T_S + RT_S_BASE] == R.out[0] && tel[RT_T_S + 5] == 0.5f, "telemetry: %d floats, s and the outputs in it", nt);
 
   printf("logs\n");
   uint8_t buf[RT_LOG_CAP]; uint32_t got = rt_log_take(&R, buf, sizeof buf), recs = 0;

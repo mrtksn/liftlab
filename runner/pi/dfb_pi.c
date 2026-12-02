@@ -94,6 +94,7 @@
 #include "radio_udp.h"
 #include "rn_link.h"
 #include "flow_in.h"
+#include "rt_core.h"
 #include "loop_prof.h"
 #include "range_tof250.h"
 #include "spin_core.h"
@@ -988,6 +989,26 @@ int main(int argc, char **argv) {
       while (si < mq_nstart && mq_starts[si] == (uint32_t)i) { if (L.state) rn_link_reset(&L); si++; }   /* (a message starts: no half frame before it) */
       int type = rn_link_feed(&L, rx[i]);
       lab_from_esp(&LAB, type, L.buf, L.len, t);
+      /* Echo the FC clock. UART backlog therefore makes an observation older on arrival.
+       * A program upload can occupy the transmitter: skip observations while it drains. */
+      if (type == RN_LINK_RT_TEL && L.len >= (RT_T_S + RT_S_BASE) * sizeof(float) &&
+          !link_publish && !tx_big && !tx_len && (N.C.refs & 4) && N.C.flow_R[8] > 0.999f) {
+        float hdr[RT_T_S]; memcpy(hdr, L.buf, sizeof hdr);
+        static double sent_capture = -1;
+        const flow_reading *fr = &FI.last;
+        if (((int)hdr[RT_T_FLAGS] & RT_F_FLOW) && FI.n && fr->t > sent_capture &&
+            t >= fr->t && t - fr->t < RT_FLOW_MAX_AGE) {
+          float range = 0, range_age = 0;
+          tof250_latest(&RF, t, 0.3, &range, &range_age);
+          const float *m = N.C.flow_R;
+          rt_flow_frame f = { .stamp = hdr[RT_T_TIME] - (float)(t - fr->t), .duration = fr->dt,
+            .rate = {m[0]*fr->f[0] + m[1]*fr->f[1], m[3]*fr->f[0] + m[4]*fr->f[1]},
+            .quality = fr->q, .range = range, .range_stamp = hdr[RT_T_TIME] - range_age };
+          memcpy(f.offset, N.C.flow_pos, sizeof f.offset);
+          send_frame(link, RN_LINK_RT_FLOW, &f, sizeof f);
+          sent_capture = fr->t;
+        }
+      }
       if ((type == RN_LINK_LTEL || type == RN_LINK_TUNE_LTEL) && L.len >= 17 * sizeof(float) && survey_fd >= 0) {
         uint8_t sample[sizeof(double) + 17 * sizeof(float)];
         double received = now_s();

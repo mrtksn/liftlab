@@ -83,22 +83,24 @@ function rtPanel(panel) {
   return { knobs, show };
 }
 // tick's signature for a panel.
-function rtSig(panel) {
+function rtSig(panel, withFlow = false) {
   const { num, list, rec, state } = RT;
+  const sensors = Object.fromEntries(RT_S_FIELDS);
+  if (withFlow) sensors.flow = RT.opt(rec({ stamp: num, rate: RT.arr(num, 2), gyro: RT.arr(num, 3), offset: RT.arr(num, 3), range: num, quality: num }));
   const knobs = rec(Object.fromEntries(panel.knobs.map(k => [k.name, num])));
   const show = rec(Object.fromEntries(panel.show.map(n => [n, num])));
-  return { names: ['st', 's', 'knobs', 'dt'], args: [state(), rec(Object.fromEntries(RT_S_FIELDS)), knobs, num],
+  return { names: ['st', 's', 'knobs', 'dt'], args: [state(), rec(sensors), knobs, num],
            ret: rec({ out: list(num, RT_OUT_MAX), show, panic: num }) };
 }
 // The sizes the C runtime checks: floats of s, of the knobs, of the result (and where its parts are in it).
-function rtLayout(panel) {
-  const sig = rtSig(panel);
+function rtLayout(panel, withFlow = false) {
+  const sig = rtSig(panel, withFlow);
   return { s: tsize(sig.args[1]), knobs: tsize(sig.args[2]), ret: tsize(sig.ret), outAt: 0, showAt: 1 + RT_OUT_MAX, panicAt: 1 + RT_OUT_MAX + panel.show.length };
 }
 // A still drone on a bench, for the image's self-test.
 function rtSampleS() {
   return { t: 1, gyro: [0.001, -0.002, 0.0005], acc: [0.05, -0.03, 9.79], imuOk: 1, mag: null, baro: 12.5, baroNew: 0, range: null,
-           vbatt: 11.8, panic: 0, linkAge: 0.05, outputs: 4 };
+           vbatt: 11.8, panic: 0, linkAge: 0.05, outputs: 4, flow: null };
 }
 
 // Compile a project: { files: { tick: src, name: src, … }, panel, constants }. opts.debug (default true): log(),
@@ -119,7 +121,11 @@ function rtCompile(project, opts = {}) {
   if (errors.length) return { errors };
   const helpers = { ...files }; delete helpers.tick;
   const debug = opts.debug !== false;
-  const P = rnCompileAll({ tick: files.tick }, { tick: rtSig(panel) }, { files: helpers, consts: { C: constants || {} }, debug });
+  // Keep old images uploadable to old firmware. Retry with the extended ABI when a function reads flow.
+  const compile = withFlow => rnCompileAll({ tick: files.tick }, { tick: rtSig(panel, withFlow) }, { files: helpers, consts: { C: constants || {} }, debug });
+  let P = compile(false);
+  const withFlow = Object.values(P.errors).some(msg => msg.includes('No field "flow"'));
+  if (withFlow) P = compile(true);
   for (const [key, msg] of Object.entries(P.errors)) {
     const w = P.where[key] || {};
     errors.push({ file: w.file || key, line: w.line ?? null, reason: w.reason || msg });
@@ -128,7 +134,7 @@ function rtCompile(project, opts = {}) {
   try { rnVerify(P); } catch (e) { return { errors: [{ file: 'tick', line: null, reason: e.message }], panel }; }
   if (P.arenaSize > RT_ARENA_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program needs ${P.arenaSize} numbers of memory; the ESP32's runtime has room for ${RT_ARENA_MAX} (fewer or shorter lists)` }], panel };
   if (P.code.length > RT_CODE_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program is ${P.code.length} words of steps; the ESP32's runtime takes ${RT_CODE_MAX} (a function called in many places is copied into each)` }], panel };
-  return { P, panel, layout: rtLayout(panel), errors: [], sites: P.sites, debug };
+  return { P, panel, layout: rtLayout(panel, withFlow), errors: [], sites: P.sites, debug };
 }
 // The image for the ESP32: the program and a self-test of tick on a still drone (if tick runs on it).
 function rtImage(C, opts = {}) {

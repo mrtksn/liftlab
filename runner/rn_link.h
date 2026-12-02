@@ -75,7 +75,7 @@ enum { RN_LINK_POWER = 0x8A };
  *   RN_LINK_RT_LOG    from it: log() lines: records u32 step, u16 site, u16 n, n floats
  *   RN_LINK_RT_TRACE  from it: traced steps: u32 step, u32 bytes, then records u16 site, u8 kind, u8 0, u32 steps,
  *                     u16 n, u16 0, n floats */
-enum { RN_LINK_RT_IN = 16, RN_LINK_RT_CTL = 17, RN_LINK_RT_TEL = 0x8B, RN_LINK_RT_LOG = 0x8C, RN_LINK_RT_TRACE = 0x8D };
+enum { RN_LINK_RT_IN = 16, RN_LINK_RT_CTL = 17, RN_LINK_RT_FLOW = 18, /* rt_flow_frame, independent of the IDE heartbeat */ RN_LINK_RT_TEL = 0x8B, RN_LINK_RT_LOG = 0x8C, RN_LINK_RT_TRACE = 0x8D };
 
 typedef struct {
   uint8_t *buf; uint32_t cap;       /* where payloads are collected */

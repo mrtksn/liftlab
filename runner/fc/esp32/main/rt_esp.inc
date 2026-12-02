@@ -23,11 +23,18 @@ static float rt_knob_box[RT_KNOB_MAX]; static int rt_knob_n; static uint32_t rt_
 static int rt_ctl_q[8][2]; static volatile int rt_ctl_n;
 static float rt_tel_box[RT_TEL_MAX]; static volatile int rt_tel_n;
 static volatile int rt_out_failed;
+static rt_flow_frame rt_flow_box;
+static uint32_t rt_flow_seq;
+static rt_flow_history rt_gyro_history;
 
 static void rt_task(void *arg) {
   const float dt0 = 1.0f / HW.rate_hz;
   const int tel_hz = HW.link_baud >= 921600 ? 200 : HW.link_baud >= 460800 ? 100 : 50;
   int64_t last_us = esp_timer_get_time(), t_start = last_us; uint32_t last_seq = 0, why_n = RT->why_n; int tel_k = 0;
+  uint32_t last_flow_seq = 0;
+  rt_flow_sample flow = {0};
+  float range_stamp = 0;
+  int have_flow = 0;
   float alt = 0; int have_alt = 0;
   for (;;) {
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));      /* the sensor task wakes us with a fresh sample */
@@ -46,6 +53,20 @@ static void rt_task(void *arg) {
     S.have_baro = have_alt; S.baro = alt; S.baro_new = nb;
     if (HW.tof_addr && rng_us && t0 - rng_us < 300000 && rng != 0) { S.have_range = 1; S.range = rng; }
     S.vbatt = vbatt;
+    if (S.imu_ok) rt_flow_gyro(&rt_gyro_history, S.t, S.gyro);
+    rt_flow_frame frame;
+    portENTER_CRITICAL(&rt_mux);
+    uint32_t flow_seq = rt_flow_seq;
+    if (flow_seq != last_flow_seq) frame = rt_flow_box;
+    portEXIT_CRITICAL(&rt_mux);
+    if (flow_seq != last_flow_seq) {
+      last_flow_seq = flow_seq;
+      have_flow = rt_flow_sample_at(&rt_gyro_history, &frame, S.t, &flow);
+      range_stamp = frame.range_stamp;
+    }
+    if (have_flow && S.t - flow.stamp < RT_FLOW_MAX_AGE && S.t - range_stamp < 0.30f) {
+      S.have_flow = 1; S.flow = flow;
+    }
     /* the IDE's knobs and commands */
     if (rt_knob_new) {
       float k[RT_KNOB_MAX]; int n; uint32_t sq;
@@ -107,6 +128,7 @@ static void rt_setting(const char *line) {
 static uint32_t rt_frame_limit(uint8_t type) {
   switch (type) {
     case RN_LINK_PROGRAM: return RT_IMG_CAP; case RN_LINK_STATUS: return 0; case RN_LINK_SETTING: return 127;
+    case RN_LINK_RT_FLOW: return sizeof(rt_flow_frame);
     case RN_LINK_RT_IN: return 4 + 4 * RT_KNOB_MAX; case RN_LINK_RT_CTL: return 8;
     case RN_LINK_CMD: return 48; case RN_LINK_WANT: return 4;   /* (the Pi's flight frames: taken and dropped) */
   }
@@ -121,6 +143,8 @@ static void rt_frame(int type, const uint8_t *p, uint32_t len, int usb) {
   else if (type == RN_LINK_RT_IN && len >= 4 && len % 4 == 0) {
     uint32_t seq; memcpy(&seq, p, 4); const int n = (int)(len - 4) / 4;
     portENTER_CRITICAL(&rt_mux); memcpy(rt_knob_box, p + 4, (size_t)n * 4); rt_knob_n = n; rt_knob_seq = seq; rt_knob_new = 1; portEXIT_CRITICAL(&rt_mux);
+  } else if (!usb && type == RN_LINK_RT_FLOW && len == sizeof(rt_flow_frame)) {
+    portENTER_CRITICAL(&rt_mux); memcpy(&rt_flow_box, p, len); rt_flow_seq++; portEXIT_CRITICAL(&rt_mux);
   } else if (type == RN_LINK_RT_CTL && len >= 4) {
     uint32_t c[2] = { 0, 0 }; memcpy(c, p, len >= 8 ? 8 : 4);
     portENTER_CRITICAL(&rt_mux); if (rt_ctl_n < 8) { rt_ctl_q[rt_ctl_n][0] = (int)c[0]; rt_ctl_q[rt_ctl_n][1] = (int)c[1]; rt_ctl_n++; } portEXIT_CRITICAL(&rt_mux);

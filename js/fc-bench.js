@@ -63,6 +63,7 @@ class BenchDrone {
     this.p = [0, 0, 0]; this.v = [0, 0, 0]; this.q = [1, 0, 0, 0]; this.w = [0, 0, 0]; this.a = [0, 0, 0];
     this.T = new Array(n).fill(0); this.escArm = new Array(n).fill(0); this.us = new Array(n).fill(0);
     this.t = 0; this.baroT = 0; this.baro = null; this.baroNew = 0; this.ropeTaut = 0;
+    this.flowT = -1; this.flow = new Array(12).fill(0);
     benchSeed = 1;
   }
   // The outputs for this step (µs per channel; missing: no pulse), then dt of physics.
@@ -120,7 +121,16 @@ class BenchDrone {
     const body = m3tvb(R, [this.a[0], this.a[1], this.a[2] + 9.81]);
     const gyro = m3vb(c.imu, this.w.map((x, k) => x + c.gyroBias[k] + c.gyroNoise * gaussB()));
     const acc = m3vb(c.imu, body.map(x => x + c.accNoise * gaussB()));
-    return [this.t, ...gyro, ...acc, 1, 0, 0, 0, 0, this.baro != null ? 1 : 0, this.baro ?? 0, this.baroNew, 0, 0, c.vbatt, panic ? 1 : 0, 0, outputs];
+    // A downward-facing camera at the hub, sampled at 30 Hz. Its flow includes rotation.
+    if (this.t - this.flowT >= 1 / 30) {
+      this.flowT = this.t;
+      const range = this.p[2] / R[8];
+      const v = m3tvb(R, this.v);
+      this.flow = c.flow && range > 0 && range <= 2.5 && R[8] > 0
+        ? [1, this.t, this.w[1] - v[0] / range, -this.w[0] - v[1] / range, ...gyro, 0, 0, 0, range, c.flow.quality ?? 1]
+        : new Array(12).fill(0);
+    }
+    return [this.t, ...gyro, ...acc, 1, 0, 0, 0, 0, this.baro != null ? 1 : 0, this.baro ?? 0, this.baroNew, 0, 0, c.vbatt, panic ? 1 : 0, 0, outputs, ...this.flow];
   }
   attitude() { const R = bq.mat(this.q); return { roll: Math.atan2(R[7], R[8]), pitch: -Math.asin(Math.max(-1, Math.min(1, R[6]))), yaw: Math.atan2(R[3], R[0]) }; }
 }
@@ -159,7 +169,7 @@ class BenchRun {
   run(s, knobs, dt, rec) {
     const A = this.A, f = this.f;
     if (!this.paused) {
-      A.set(s, f.args[1].addr);
+      A.set(s.slice(0, tsize(f.args[1].t)), f.args[1].addr);
       for (let i = 0; i < this.nKnobs; i++) A[f.args[2].addr + i] = knobs[i] ?? 0;
       A[f.args[3].addr] = dt;
       this.rec = rec;

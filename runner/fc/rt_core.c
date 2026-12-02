@@ -27,7 +27,7 @@ static const char *check_tick(const rn_prog *P, int fi) {
   const rn_fn *f = &P->fn[fi];
   if (f->n_args != 4) return "tick takes st, s, knobs, dt";
   if (f->arg_addr[0] >= 0) return "tick's first input isn't its memory (st)";
-  if (f->arg_size[1] != RT_S_N) return "tick's s isn't what this runtime gives (another version?)";
+  if (f->arg_size[1] != RT_S_N && f->arg_size[1] != RT_S_BASE) return "tick's s isn't what this runtime gives (another version?)";
   if (f->arg_size[2] > RT_KNOB_MAX) return "more knobs than the runtime takes";
   if (f->arg_size[3] != 1) return "tick's dt isn't a number";
   if (f->ret_size < RT_RET_MIN || f->ret_size > RT_RET_MIN + RT_SHOW_MAX) return "tick doesn't return { out, show, panic } as this runtime reads it";
@@ -148,11 +148,20 @@ static void fill_s(rt_core *R, const rt_sensors *S) {
   s[k++] = (float)R->panic;
   const double age = R->t - R->knob_t; s[k++] = (float)(age < 1e3 ? age : 1e3);
   s[k++] = (float)R->n_out;
+  s[k++] = (float)!!S->have_flow;
+  if (S->have_flow) {
+    const rt_flow_sample *v = &S->flow;
+    s[k++] = v->stamp;
+    for (int i = 0; i < 2; i++) s[k++] = v->rate[i];
+    for (int i = 0; i < 3; i++) s[k++] = v->gyro[i];
+    for (int i = 0; i < 3; i++) s[k++] = v->offset[i];
+    s[k++] = v->range; s[k++] = v->quality;
+  } else memset(s + k, 0, (RT_S_N - k) * sizeof(float));
 }
 /* Run tick in slot k on this step's inputs. 0, or a reason it failed (a trap, a number that isn't one). */
 static const char *run(rt_core *R, int k, float dt, int debug, float *out, int *n_out, float *show, int *n_show, int *want_panic) {
   rn_prog *P = &R->P[k]; const rn_fn *f = &P->fn[R->fi[k]]; float *A = P->arena;
-  memcpy(A + f->arg_addr[1], R->s, sizeof R->s);
+  memcpy(A + f->arg_addr[1], R->s, (size_t)f->arg_size[1] * sizeof(float));
   for (int32_t i = 0; i < f->arg_size[2]; i++) A[f->arg_addr[2] + i] = i < R->n_knobs ? R->knobs[i] : 0;
   A[f->arg_addr[3]] = dt;
   P->dbg = debug ? dbg : 0; P->dbg_ctx = R;
@@ -241,11 +250,11 @@ void rt_took(rt_core *R, float took_s) {
 
 int rt_tel(const rt_core *R, float *o) {
   o[RT_T_STEP] = (float)R->step; o[RT_T_TIME] = (float)R->t;
-  o[RT_T_FLAGS] = (float)((R->panic ? RT_F_PANIC : 0) | (R->stopped ? RT_F_STOPPED : 0) | (R->act >= 0 ? RT_F_PROGRAM : 0) | (R->cand >= 0 ? RT_F_SHADOW : 0) | (R->tr_armed ? RT_F_TRIG : 0));
+  o[RT_T_FLAGS] = (float)(RT_F_FLOW | (R->panic ? RT_F_PANIC : 0) | (R->stopped ? RT_F_STOPPED : 0) | (R->act >= 0 ? RT_F_PROGRAM : 0) | (R->cand >= 0 ? RT_F_SHADOW : 0) | (R->tr_armed ? RT_F_TRIG : 0));
   o[RT_T_WHY] = (float)R->why_n; o[RT_T_LOOP_US] = R->took_us; o[RT_T_STEPS] = (float)R->steps; o[RT_T_LOG_DROP] = (float)R->log_drop;
   o[RT_T_KNOB_SEQ] = (float)R->knob_seq; o[RT_T_PROG] = (float)R->prog_id; o[RT_T_NOUT] = (float)R->n_out; o[RT_T_NSHOW] = (float)R->n_show;
   int k = RT_T_S;
-  for (int i = 0; i < RT_S_N; i++) o[k++] = R->s[i];
+  for (int i = 0; i < RT_S_BASE; i++) o[k++] = R->s[i];
   for (int i = 0; i < R->n_out; i++) o[k++] = R->out[i];
   for (int i = 0; i < R->n_show; i++) o[k++] = R->show[i];
   return k;

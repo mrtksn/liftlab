@@ -16,11 +16,13 @@
 #define RT_CORE_H
 #include <stdint.h>
 #include "rn.h"
+#include "rt_flow.h"
 
 #define RT_OUT_MAX 16           /* output channels (js/rt-program.js RT_OUT_MAX) */
 #define RT_KNOB_MAX 32
 #define RT_SHOW_MAX 32
-#define RT_S_N 21               /* floats of s (js/rt-program.js RT_S_FIELDS) */
+#define RT_S_BASE 21            /* original program ABI and telemetry sensor prefix */
+#define RT_S_N (RT_S_BASE + 12)               /* floats of s (js/rt-program.js RT_S_FIELDS) */
 #define RT_RET_MIN (1 + RT_OUT_MAX + 1)   /* out (a list), show (none), panic */
 #define RT_LOG_CAP 4096         /* [bytes] log lines waiting for the link */
 #define RT_TRACE_CAP 4096       /* [bytes] a traced step (or several) */
@@ -30,17 +32,18 @@
 
 enum { RT_CTL_PANIC = 1, RT_CTL_CLEAR = 2, RT_CTL_RESTART = 3, RT_CTL_TRACE = 4, RT_CTL_TRIG = 5, RT_CTL_STOP = 6 };
 /* telemetry flags */
-enum { RT_F_PANIC = 1, RT_F_STOPPED = 2, RT_F_PROGRAM = 4, RT_F_SHADOW = 8, RT_F_TRIG = 16 };
+enum { RT_F_PANIC = 1, RT_F_STOPPED = 2, RT_F_PROGRAM = 4, RT_F_SHADOW = 8, RT_F_TRIG = 16, RT_F_FLOW = 32 };
 /* RN_LINK_RT_TEL, little-endian floats: */
 enum { RT_T_STEP = 0, RT_T_TIME, RT_T_FLAGS, RT_T_WHY, RT_T_LOOP_US, RT_T_STEPS, RT_T_LOG_DROP, RT_T_KNOB_SEQ, RT_T_PROG, RT_T_NOUT, RT_T_NSHOW,
        RT_T_S /* RT_S_N floats of s, then n_out outputs as sent, then n_show values */ };
-#define RT_TEL_MAX (RT_T_S + RT_S_N + RT_OUT_MAX + RT_SHOW_MAX)
+#define RT_TEL_MAX (RT_T_S + RT_S_BASE + RT_OUT_MAX + RT_SHOW_MAX)
 
 typedef struct {
   float t, gyro[3], acc[3]; int imu_ok;
   int have_mag; float mag[3];
   int have_baro; float baro; int baro_new;
   int have_range; float range;
+  int have_flow; rt_flow_sample flow;
   float vbatt;
 } rt_sensors;
 
