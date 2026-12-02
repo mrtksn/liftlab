@@ -230,7 +230,7 @@ static int power_from_report(const char *r, char *out, size_t n) {
     if (sscanf(p, "channel %d (%39[^)]) %f V %f A %f mAh", &ch, what, &v, &a, &m) == 5)
       k += (size_t)snprintf(out + k, n - k, "%s channel %d %s %.2f V %.2f A %.0f mAh", any++ ? "," : "", ch, what, (double)v, (double)a, (double)m);
   }
-  if (!any) snprintf(out, n, "%s", r);   /* (no channel: the ESP32's own words, e.g. no power monitor) */
+  if (!any) { size_t i = 0; for (; r[i] && i + 1 < n; i++) out[i] = r[i]; out[i] = 0; }   /* (no channel: the ESP32's own words, e.g. no power monitor) */
   return 1;
 }
 
@@ -299,7 +299,7 @@ int main(int argc, char **argv) {
   static uint8_t rxbuf[9216]; rn_link L; rn_link_init(&L, rxbuf, sizeof rxbuf);   /* (the runtime's traces are up to 8 KB) */
   static char esp_said[160]; double esp_said_t = -1e9;   /* what the ESP32 said last (an event or a report): status shows it */
   static char ro_buf[4096]; int ro_n = 0; double ro_until = -1;   /* readout: the ESP32's answer, gathered for esp32.txt */
-  static char pw_said[400]; double pw_t = -1e9, pw_asked = -1e9, pw_next = 0;   /* the power monitor: its last answer, and who wants it */
+  static char pw_said[400]; double pw_t = -1e9, pw_asked = -1e9, pw_next = 0; int pw_tries = 0;   /* the power monitor: its last answer, who wants it, and asks unanswered (an older firmware never answers "power": 6 and it stops) */
   static flow_in FI; flow_in_init(&FI);   /* the downward camera's optical flow: dfb_flow's readings to the command port (flow_in.h) */
   int in_fd = 0;
   for (;;) {
@@ -349,7 +349,7 @@ int main(int argc, char **argv) {
         lab_record(&LAB, LAB_PI, s, sizeof s, t, 0);
       }
     }
-    if (t - pw_asked < 5 && t >= pw_next) { pw_next = t + 0.5; setting_send(link, "power"); }   /* (the ESP32's power monitor while someone asks) */
+    if (t - pw_asked < 5 && t >= pw_next && pw_tries < 6) { pw_next = t + 0.5; setting_send(link, "power"); if (pw_t < 0) pw_tries++; }   /* (the ESP32's power monitor while someone asks) */
 
     for (int k = 1; k < 3; k++) if (pf[k].fd >= 0 && (pf[k].revents & POLLIN)) {   /* standard input, UDP */
       static char in[512]; static int in_n; char dg[512]; struct sockaddr_in from; socklen_t fl = sizeof from; ssize_t n;
@@ -384,7 +384,7 @@ int main(int argc, char **argv) {
             if (t - esp_said_t < 60 && kk < (int)sizeof reply) snprintf(reply + kk, sizeof reply - (size_t)kk, "; the ESP32 said %.0f s ago: %s", t - esp_said_t, esp_said);
           } else if (!strcmp(s, "power")) {
             if (t - pw_t < 2) snprintf(reply, sizeof reply, "%s", pw_said);
-            else snprintf(reply, sizeof reply, "power: nothing from the ESP32's power monitor yet (pmon= set? ask again in a second)");
+            else snprintf(reply, sizeof reply, pw_tries >= 6 ? "power: the ESP32 doesn't answer \"power\" (its firmware is older than the runtime-only one)" : "power: nothing from the ESP32's power monitor yet (pmon= set? ask again in a second)");
             pw_asked = t;
           } else if (!strcmp(s, "height")) {
             tof250_said(&RF, t, reply, (int)sizeof reply);
