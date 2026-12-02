@@ -117,6 +117,7 @@ int main(int argc, char **argv) {
   uint8_t *bad = malloc(len); memcpy(bad, img, len); bad[len / 2] ^= 0x55;
   CHECK(rt_load(&R, bad, len, why, sizeof why) != 0, "a damaged program: %s", why);
 
+  free(bad); free(img); free(nan_img);
   printf(fails ? "%d FAILED\n" : "runtime: ok\n", fails);
   return fails ? 1 : 0;
 }
