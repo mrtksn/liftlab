@@ -6,16 +6,16 @@
 #   workdir      where it runs, from this folder (default: this folder)
 #   boot         yes: started when the computer starts
 #   restart      always (default), on-failure or no: started again if it stops
-#   probe        how to ask it how it is: "dfb_pi PORT" (dfb_pi's status over UDP: the ESP32, the pilot's link, the
-#                sticks) or "tcp PORT" (something answers there)
+#   probe        how to ask it how it is: "dfb_pi PORT" (dfb_pi's status over UDP: the ESP32's runtime, the Pi's
+#                program, the power monitor) or "tcp PORT" (something answers there)
 #   conflicts    programs that can't run beside it (one serial port): starting it stops them
 #   user         who it runs as (default: the owner of this folder, or [liftlab] user =)
 #
 # LiftLab's install guide (the Pi's Install / export…) gives the [flight] command for this design.
 
 [flight]
-description = dfb_pi: the drone's companion (radio, navigation or angle mode, learning, supervisor)
-command = bin/dfb_pi --nav drone.dnc --airframe drone.dfa --pi drone.dlc --radio wifi,sta --bind liftlab
+description = dfb_pi: the drone's companion beside the ESP32's runtime (the FC lab's port, the Pi's program, the flow camera)
+command = bin/dfb_pi --link /dev/serial0 --nav drone.dnc
 workdir = design
 boot = yes
 probe = dfb_pi 14560

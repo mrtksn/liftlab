@@ -2,7 +2,6 @@
  */
 #ifndef PI_SERIAL_TX_H
 #define PI_SERIAL_TX_H
-#include "fc_core.h"
 #include "rn_link.h"
 #include <errno.h>
 #include <string.h>
@@ -95,8 +94,11 @@ static void tx_enqueue(int fd, const uint8_t *fr, uint32_t len) {
   tx_len += len;
   flush_link(fd);
 }
+#ifndef TX_FRAME_CAP
+#define TX_FRAME_CAP 4096                 /* [bytes] the largest payload send_frame takes (a program goes by tx_send_big) */
+#endif
 static void send_frame(int fd, uint8_t type, const void *p, uint32_t n) {
-  uint8_t fr[FC_MODEL_MAX * 4 + 32];
+  uint8_t fr[TX_FRAME_CAP + 32];
   uint32_t len = rn_link_frame(fr, sizeof fr, type, (const uint8_t *)p, n);
   if (link_publish) {
     if (len)

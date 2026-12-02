@@ -24,16 +24,13 @@ boot = yes, started again if it stops (restart). Over SSH:
   liftlab build                                dfb_pi from src/ into bin/ (minutes on a Pi Zero; or tools/deploy_pi.sh from a computer)
   liftlab migrate                              from the earlier layout (~/dfb and dfb.service, ~/liftlab-bench)
   liftlab watch [--every 10]                   the health monitor: prints each change (the monitor service runs this)
-  liftlab send NAME TEXT...                    a text command to a dfb_pi program (status, health, autotune ..., and in
-                                               angle mode sticks ARM THROTTLE [ROLL PITCH YAW], motor N THROTTLE); its answer
+  liftlab send NAME TEXT...                    a text command to a dfb_pi program (status, power, height, flow, esp32 LINE,
+                                               readout ...); its answer
   liftlab power [NAME] [--every 0.2] [--csv FILE] [--seconds S]
                                                the ESP32's power monitor (pmon=: INA219/INA226/INA3221) through dfb_pi:
-                                               each pack's volts, amps and mAh used, with the motors' throttles, a line
-                                               per sample; --csv also writes them to FILE (for a bench run: thrust and
-                                               current against throttle)
-
-In the panel, c on a dfb_pi program is its control screen: the sticks from the keyboard, as a radio would send them
-(arm, throttle, roll, pitch, yaw; one motor at a time for a test), with the ESP32's state, attitude, height and motors.
+                                               each pack's volts, amps and mAh used, with the ESP32's outputs as its
+                                               program sends them, a line per sample; --csv also writes them to FILE
+                                               (for a bench run: thrust and current against the outputs)
 
 Health: the programs (running, restarts, a probe: dfb_pi's status over UDP, or a TCP port), and the computer: power
 (the Pi's under-voltage and throttling flags), temperature, memory, disk, Wi-Fi. Starting and stopping use sudo
@@ -325,28 +322,24 @@ def power_text(chs):
     return ' · '.join(f"{c['what']} {c['v']:.2f} V {c['a']:.2f} A {c['mah']:.0f} mAh" for c in chs)
 
 def dfb_status(txt):
-    """dfb_pi's status line, the parts that matter: the ESP32's state, the pilot's link, the sticks (angle mode), the power monitor."""
+    """dfb_pi's status line, the parts that matter: the ESP32's runtime, the Pi's program, the outputs, the power monitor."""
     d = {'ok': True, 'raw': txt}
     pw = parse_power(txt)
     if pw: d['power'] = pw
     m = re.search(r'the ESP32 ([\w ]+?)(?:;|$)', txt)
     if m: d['esp32'] = m.group(1).strip()
-    m = re.search(r'wifi with (\S+): packets sent.*?got (\d+) \(LQ (\d+)%\)', txt)
-    if m: d['peer'] = m.group(1); d['lq'] = int(m.group(3)); d['got'] = int(m.group(2))
-    if 'nobody yet' in txt: d['peer'] = None
-    m = re.search(r'sticks arm (on|off), throttle ([\d.]+)', txt)
-    if m: d['arm'] = m.group(1) == 'on'; d['throttle'] = float(m.group(2))
-    if 'no channels from the radio' in txt: d['channels'] = False
-    elif 'text sticks arm' in txt: d['channels'] = False; d['panel'] = True
-    elif 'sticks arm' in txt: d['channels'] = True
+    m = re.search(r"the Pi's program: ([^;]+)", txt)
+    if m: d['pi'] = m.group(1).strip()
+    m = re.search(r'; outputs((?: [-+\d.]+)*)', txt)
+    if m: d['outputs'] = [float(x) for x in m.group(1).split()]
+    m = re.search(r'the ESP32 said (\d+) s ago: (.*)$', txt)
+    if m: d['esp32_said'] = m.group(2).strip(); d['esp32_said_s'] = int(m.group(1))
     bits = []
     if 'esp32' in d: bits.append(f"ESP32 {d['esp32']}")
-    if d.get('peer'): bits.append(f"pilot {d['peer']} LQ {d.get('lq', '?')}%")
-    elif 'peer' in d: bits.append('no pilot connected')
-    if 'arm' in d: bits.append(f"{'panel ' if d.get('panel') else ''}sticks: arm {'on' if d['arm'] else 'off'}, throttle {d['throttle']:.2f}")
+    if d.get('pi') and d['pi'] != 'none': bits.append(f"Pi program: {d['pi']}")
     if pw: bits.append(power_text(pw))
     d['text'] = ' · '.join(bits) or txt[:80]
-    if d.get('esp32') in ('not heard yet', 'runtime telemetry stale'): d['ok'] = False
+    if d.get('esp32') in ('runtime not heard yet', 'runtime telemetry stale'): d['ok'] = False
     return d
 
 # ───────────────────────── talking to dfb_pi ─────────────────────────
@@ -358,7 +351,7 @@ def dfb_port(s):
     except ValueError: return None
 
 def dfb_send(port, text, timeout=1.0):
-    """One text command to dfb_pi (status, health, sticks, motor, autotune, arm ...: its own list) and its answer."""
+    """One text command to dfb_pi (status, power, height, flow, esp32 LINE, readout ...: its own list) and its answer."""
     u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.settimeout(timeout)
     try:
         u.sendto(text.encode(), ('127.0.0.1', port)); return u.recv(4096).decode('utf-8', 'replace').strip()
@@ -367,171 +360,7 @@ def dfb_send(port, text, timeout=1.0):
     finally:
         u.close()
 
-def ctl_status(txt):
-    """dfb_pi's status in angle mode, for the control screen: the ESP32's state, who gives the sticks, what it measures."""
-    d = dfb_status(txt or '')
-    num = r'([-+]?\d+(?:\.\d+)?)'
-    m = re.search(rf'attitude roll {num} pitch {num} yaw {num} deg, height {num} m, vz {num} m/s, flags (\d+)[^;]*; motors((?: [\d.]+)*)', txt or '')
-    if m:
-        d['roll'], d['pitch'], d['yaw'], d['height'], d['vz'] = (float(m.group(i)) for i in range(1, 6))
-        d['flags'] = int(m.group(6)); d['motors'] = [float(x) for x in m.group(7).split()]
-    d['angle_mode'] = (txt or '').startswith('angle mode')
-    d['safety_off'] = 'SAFETY OFF' in (txt or ''); d['levelled'] = ', levelled' in (txt or '')
-    m = re.search(r'the ESP32 said (\d+) s ago: (.*?)(?:; wifi with|$)', txt or '')
-    if m: d['esp32_said'] = m.group(2).strip(); d['esp32_said_s'] = int(m.group(1))
-    d['source'] = 'this panel' if d.get('panel') else 'the radio' if d.get('channels') else 'nobody'
-    return d
-
-class Control:
-    """The control screen's sticks: what it sends to dfb_pi (angle mode's `sticks` and `motor`), 20 times a second
-    from a thread of its own while the screen is open; dfb_pi passes them to the ESP32 for half a second each. Leaving
-    stops them, and the ESP32's failsafe does the rest: disarmed on the ground, a slow landing in the air.
-
-    Keys (Control.KEYS): arming needs the throttle at the bottom (the flight core's rule) and the key twice; a motor test
-    only disarmed. The sticks are levels: they stay where the keys put them (a terminal says when a key is pressed,
-    not when it's let go).
-
-    Motor tests (dfb_pi's `motors`: several at once, each at its own throttle): a motor's key starts it at the flight
-    core's idle for BRIEF_S seconds, then it stops by itself; Enter keeps it spinning, and so does changing its
-    throttle (t g, w s), until it's stopped (its key again, m, space or x). Another motor's key starts that one too,
-    and the throttle keys go to the last one started (or picked with its key)."""
-    STEP, THR_STEP, BRIEF_S = 0.1, 0.05, 3.0
-    KEYS = ('space arm (twice) / disarm · w s throttle ±0.05 (W S ±0.01) · 0 bottom · h middle (holds height) · '
-            '←→ roll ↑↓ pitch · a d yaw · c centre · 1-9 a motor test: at idle for 3 s, Enter keeps it, t g (w s) its '
-            'throttle, more motors at once, its key again or m stops · x all stop · '
-            '! safety off/on · L level: as it sits now is level · : a command · q leave')
-
-    def __init__(self, port, send=None, now=time.monotonic):
-        self.port, self.now = port, now
-        self.arm, self.thr, self.roll, self.pitch, self.yaw = False, 0.0, 0.0, 0.0, 0.0
-        self.tests, self.focus, self.idle, self.note, self.arm_ask = {}, None, None, '', -1e9; self.test_since = 0.0   # motor tests: {motor: {'thr': None (idle) or 0..1, 'until': stop time or None (kept)}}
-        self.status, self.said, self.n_sent, self.on = ctl_status(''), '', 0, False
-        self.safety_ask, self.queue = -1e9, []                    # (one-off commands: the sending thread sends them)
-        self._u = None; self._send = send
-
-    # what goes out
-    def line(self):
-        if self.tests:
-            n = max(self.tests)
-            return 'motors ' + ' '.join(('idle' if self.tests[i]['thr'] is None else f"{self.tests[i]['thr']:.2f}") if i in self.tests else '0' for i in range(1, n + 1))
-        return f'sticks {int(self.arm)} {self.thr:.2f} {self.roll:+.2f} {self.pitch:+.2f} {0.0 - self.yaw:+.2f}'   # (yaw: d turns right, the flight core's negative)
-
-    def armed(self): return self.status.get('esp32') in ('armed', 'failsafe')
-
-    @property
-    def motor(self):
-        """The motor the throttle keys change (the last one started or picked), or None with no test."""
-        return self.focus if self.focus in self.tests else None
-
-    def test_thr(self, n):
-        """A test's throttle now: its own, or the idle (as dfb_pi said it; None until it has)."""
-        t = self.tests.get(n)
-        return None if not t else t['thr'] if t['thr'] is not None else self.idle
-
-    def stop_tests(self, which=None):
-        for n in ([which] if which else list(self.tests)): self.tests.pop(n, None)
-        if self.focus not in self.tests: self.focus = max(self.tests) if self.tests else None
-
-    def expire(self):
-        """Short tests whose time is up stop (the sending thread and each key call it)."""
-        done = [n for n, t in self.tests.items() if t['until'] is not None and self.now() >= t['until']]
-        for n in done: self.stop_tests(n)
-        if done: self.note = f"motor {', '.join(map(str, done))} stopped after {self.BRIEF_S:.0f} s (Enter, or a throttle change, keeps a test spinning)"
-
-    def key(self, k):
-        """One key (a character, or 'left' 'right' 'up' 'down'); returns what to say, or None."""
-        cl = lambda v, lo, hi: round(min(hi, max(lo, v)), 2)
-        self.expire()
-        if self.tests:                                            # a motor test: the throttle keys are its, Enter keeps it
-            f = self.motor
-            if k in ('\n', '\r'):
-                brief = [n for n, t in self.tests.items() if t['until'] is not None]
-                for n in brief: self.tests[n]['until'] = None
-                return f"motor {', '.join(map(str, brief))} kept spinning: its key again, m or space stops it" if brief else 'already spinning until stopped (m or space stops them all)'
-            if k in ('t', 'g', 'w', 's', 'W', 'S', '0') and f is not None:
-                if k == '0': self.tests[f] = {'thr': None, 'until': None}; return f'motor {f} at idle, kept spinning'
-                base = self.test_thr(f) or 0.0
-                v = cl(base + {'t': self.THR_STEP, 'g': -self.THR_STEP, 'w': self.THR_STEP, 's': -self.THR_STEP, 'W': 0.01, 'S': -0.01}[k], 0, 1)
-                self.tests[f] = {'thr': v, 'until': None}; return f'motor {f} at {v:.2f}, kept spinning'
-            if k in (' ', 'm'): n = sorted(self.tests); self.stop_tests(); return f"motor test stopped: {', '.join(map(str, n))}"
-        if k == ' ':
-            if self.arm: self.arm = False; return 'disarm'
-            if self.thr > 0.05: return 'arming needs the throttle at the bottom: 0 first'
-            if self.now() - self.arm_ask > 2: self.arm_ask = self.now(); return 'space again to arm: the motors will spin'
-            self.arm = True; self.arm_ask = -1e9; return 'arm'
-        if k in ('w', 'W', 's', 'S'): self.thr = cl(self.thr + {'w': self.THR_STEP, 's': -self.THR_STEP, 'W': 0.01, 'S': -0.01}[k], 0, 1); return None
-        if k == '0': self.thr = 0.0; return None
-        if k == 'h': self.thr = 0.5; return 'throttle 0.50: holds the height'
-        if k in ('left', 'right'): self.roll = cl(self.roll + (self.STEP if k == 'right' else -self.STEP), -1, 1); return None
-        if k in ('up', 'down'): self.pitch = cl(self.pitch + (self.STEP if k == 'up' else -self.STEP), -1, 1); return None
-        if k in ('a', 'd'): self.yaw = cl(self.yaw + (self.STEP if k == 'd' else -self.STEP), -1, 1); return None
-        if k == 'c': self.roll = self.pitch = self.yaw = 0.0; return 'centred'
-        if k == '!':
-            if self.status.get('safety_off'): self.queue.append('safety on'); return 'safety on'
-            if self.arm or self.armed(): return 'safety off only disarmed'
-            if self.now() - self.safety_ask > 2: self.safety_ask = self.now(); return '! again: safety off (no level check when arming, no crash cut-off) until safety on or a reboot'
-            self.safety_ask = -1e9; self.queue.append('safety off'); return 'safety off'
-        if k == 'L':
-            if self.arm or self.armed(): return 'level: disarmed only'
-            self.queue.append('level'); return 'level: as it sits now is level (keep it still for half a second)'
-        if k == 'x': self.arm = False; self.stop_tests(); self.thr = self.roll = self.pitch = self.yaw = 0.0; return 'all stop: disarmed, no motor test, sticks centred, throttle 0'
-        if k == 'm': return 'no motor test on (1-9 starts one)'
-        if k in ('t', 'g', '\n', '\r'): return 'no motor test on: 1-9 starts one at idle'
-        if k.isdigit() and k != '0':
-            n = int(k); nm = len(self.status.get('motors') or [])
-            if self.arm or self.armed(): return 'a motor test only disarmed'
-            if nm and n > nm: return f'this airframe has {nm} motors'
-            if n in self.tests and self.focus != n: self.focus = n; return f'motor {n} picked: t g (w s) change its throttle; {n} again stops it'
-            if n in self.tests: self.stop_tests(n); return f'motor {n} stopped' + (f" ({', '.join(map(str, sorted(self.tests)))} still spinning)" if self.tests else '')
-            if not self.tests: self.test_since = self.now()
-            self.tests[n] = {'thr': None, 'until': self.now() + self.BRIEF_S}; self.focus = n; self.note = ''
-            return f'motor {n} at idle for {self.BRIEF_S:.0f} s: Enter keeps it spinning, t g (w s) its throttle, {n} again stops it'
-        return None
-
-    # the sending thread
-    def _io(self, text):
-        if self._send: return self._send(text)
-        if not self._u: self._u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self._u.settimeout(0.2)
-        self._u.sendto(text.encode(), ('127.0.0.1', self.port))
-        try: return self._u.recv(4096).decode('utf-8', 'replace').strip()
-        except OSError: return None
-
-    def tick(self, ask_status):
-        """One send: the sticks, and dfb_pi's answer (kept when it isn't the usual echo); with ask_status, its status."""
-        while self.queue:
-            q = self.queue.pop(0); r = self._io(q)
-            if r: self.said = r
-        self.expire()
-        r = self._io(self.line()); self.n_sent += 1
-        m = re.search(r'idle is ([\d.]+)', r or '')
-        if m: self.idle = float(m.group(1))
-        if r and not (r.startswith('sticks: arm') or r.startswith('motor test:')): self.said = r
-        elif r: self.said = self.said if self.said and not self.said.startswith(('sticks', 'motor')) else ''
-        if ask_status:
-            st = self._io('status')
-            if st is not None: self.status = ctl_status(st); self.status['t'] = self.now()
-
-    def run(self, stop):
-        self.on = True; i = 0
-        try:
-            while not stop.is_set():
-                try: self.tick(i % 5 == 0)
-                except OSError as e: self.said = f'sending: {e}'
-                i += 1; stop.wait(0.05)
-        finally:
-            self.leave()
-
-    def leave(self):
-        """Stop sending. Disarmed first if it's on the ground; in the air (throttle above the bottom), nothing more:
-        the ESP32's failsafe lands it."""
-        try:
-            if not (self.arm and self.thr > 0.05):
-                self.arm = False; self.stop_tests()
-                for _ in range(3): self._io('sticks 0 0')
-            self._io('sticks off')
-        except OSError:
-            pass
-        self.on = False
+# ───────────────────────── the health ─────────────────────────
 
 def rss_mb(pid):
     """A process's memory in use (VmRSS), where systemd doesn't account it (the Pi's kernel, by default)."""
@@ -673,7 +502,7 @@ def cmd_migrate(home=None, old_unit=None):
             argv = shlex.split(m.group(1))
             args = [a for a in argv[1:]]
             cp.add_section('flight')
-            cp['flight']['description'] = "dfb_pi: the drone's companion (radio, navigation or angle mode, learning, supervisor)"
+            cp['flight']['description'] = "dfb_pi: the drone's companion beside the ESP32's runtime (the FC lab's port, the Pi's program, the flow camera)"
             cp['flight']['command'] = ' '.join(shlex.quote(x) for x in ['bin/dfb_pi'] + args)
             cp['flight']['workdir'] = 'design'
             cp['flight']['boot'] = 'yes'
@@ -726,7 +555,7 @@ def dfb_service(name=None):
     raise RuntimeError(f"{name}: not dfb_pi (its probe isn't 'dfb_pi PORT')" if name else 'no dfb_pi program in liftlab.conf')
 
 def cmd_power(name=None, every=0.2, csv_path=None, seconds=None, send=dfb_send, now=time.monotonic, sleep=time.sleep, out=print):
-    """The power monitor, a line per sample (and a CSV row): each channel's volts, amps, mAh, and the motors' throttles."""
+    """The power monitor, a line per sample (and a CSV row): each channel's volts, amps, mAh, and the ESP32's outputs."""
     sv, port = dfb_service(name)
     f = open(csv_path, 'a', newline='') if csv_path else None
     import csv as _csv
@@ -734,17 +563,17 @@ def cmd_power(name=None, every=0.2, csv_path=None, seconds=None, send=dfb_send, 
     t0 = now(); header = None; n = 0
     try:
         while seconds is None or now() - t0 < seconds:
-            r = send(port, 'power'); st = ctl_status(send(port, 'status') or '')
+            r = send(port, 'power'); st = dfb_status(send(port, 'status') or '')
             chs = parse_power(r or '')
             if r is None: out(f'{sv.name}: no answer on UDP port {port} (is it running?)')
             elif not chs: out(r)
             else:
-                mot = st.get('motors') or []
-                out(f"{now() - t0:7.2f} s  {power_text(chs)}" + (f"  motors {' '.join(f'{m:.2f}' for m in mot)}" if mot else ''))
+                mot = st.get('outputs') or []
+                out(f"{now() - t0:7.2f} s  {power_text(chs)}" + (f"  outputs {' '.join(f'{m:g}' for m in mot)}" if mot else ''))
                 if w:
-                    cols = ['t_s'] + [f"ch{c['ch']}_{k}" for c in chs for k in ('volts', 'amps', 'mah')] + [f'motor{i + 1}' for i in range(len(mot))]
+                    cols = ['t_s'] + [f"ch{c['ch']}_{k}" for c in chs for k in ('volts', 'amps', 'mah')] + [f'out{i + 1}' for i in range(len(mot))]
                     if cols != header: w.writerow(cols); header = cols
-                    w.writerow([f'{now() - t0:.3f}'] + [f"{c[k]:.4g}" for c in chs for k in ('v', 'a', 'mah')] + [f'{m:.3f}' for m in mot]); f.flush()
+                    w.writerow([f'{now() - t0:.3f}'] + [f"{c[k]:.4g}" for c in chs for k in ('v', 'a', 'mah')] + [f'{m:g}' for m in mot]); f.flush()
                 n += 1
             sleep(every)
     except KeyboardInterrupt:
@@ -815,54 +644,6 @@ def panel():
     def svc_of(p):
         return next((s for s in services() if s.name == p['name']), None) if p else None
 
-    def draw_control(scr, put, name, ctl, msg, G, Y, R, C):
-        h, w = scr.getmaxyx(); st = ctl.status
-        def bar(v, lo, hi, n=20, mid=None):
-            f = int(round((min(hi, max(lo, v)) - lo) / (hi - lo) * n)); b = ['#' if i < f else '.' for i in range(n)]
-            if mid is not None: b[int((mid - lo) / (hi - lo) * n)] = '|'
-            return '[' + ''.join(b) + ']'
-        put(0, 0, f' {name} · control: the sticks from here, as a radio would (props off to test!) · q leaves '.ljust(w - 1), curses.A_REVERSE)
-        fresh = time.monotonic() - st.get('t', -1e9) < 1.5
-        es = st.get('esp32', 'no answer') if fresh else 'no answer from dfb_pi'
-        put(2, 0, 'ESP32', curses.A_BOLD); put(2, 12, es.upper(), (R if es in ('armed', 'failsafe', 'motor test') else G if es == 'disarmed' else Y) | curses.A_BOLD)
-        if fresh and st.get('safety_off'): put(2, 22, 'SAFETY OFF', R | curses.A_BOLD | curses.A_REVERSE)
-        put(2, 34, f"sticks from: {st.get('source', '?')}" + ('' if st.get('angle_mode', True) or not fresh else '  (not angle mode: start dfb_pi with --no-navigation)'), C)
-        y = 3
-        if 'roll' in st and fresh:
-            put(y, 0, 'attitude', curses.A_BOLD); put(y, 12, f"roll {st['roll']:+6.1f}°  pitch {st['pitch']:+6.1f}°  yaw {st['yaw']:5.0f}°" + ('   (levelled)' if st.get('levelled') else ''), Y if max(abs(st['roll']), abs(st['pitch'])) > 15 and not st.get('safety_off') else 0); y += 1
-            put(y, 0, 'height', curses.A_BOLD); put(y, 12, f"{st['height']:+.2f} m   vz {st['vz']:+.2f} m/s   (flags {st['flags']})"); y += 1
-            put(y, 0, 'motors', curses.A_BOLD)
-            for i, v in enumerate(st['motors']):
-                x = 12 + (i % 2) * 36; yy = y + i // 2
-                put(yy, x, f'{i + 1} {bar(v, 0, 1)} {v:.2f}', G if v > 0 else 0)
-            y += (len(st['motors']) + 1) // 2 or 1
-        else:
-            put(y, 12, 'no telemetry from the ESP32 yet', Y); y += 1
-        y += 1
-        put(y, 0, 'sending', curses.A_BOLD)
-        put(y, 12, 'ARM ON ' if ctl.arm else 'arm off', (R | curses.A_BOLD) if ctl.arm else G)
-        put(y, 21, f"throttle {bar(ctl.thr, 0, 1, 20, 0.5)} {ctl.thr:.2f}" + ('  holds height' if abs(ctl.thr - 0.5) < 0.01 else ''), 0); y += 1
-        put(y, 12, f"roll {ctl.roll:+.2f}  pitch {ctl.pitch:+.2f}  yaw {ctl.yaw:+.2f}   ({ctl.n_sent} sent)"); y += 1
-        put(y, 0, 'motor test', curses.A_BOLD)
-        if not ctl.tests:
-            put(y, 12, f'none: 1-9 spins one at idle for {ctl.BRIEF_S:.0f} s (Enter keeps it, t g its throttle; several at once)'); y += 1
-        for n in sorted(ctl.tests):
-            t = ctl.tests[n]; v = ctl.test_thr(n)
-            thr = ('idle' + (f' {v:.2f}' if v is not None else '')) if t['thr'] is None else f"{t['thr']:.2f}"
-            left = f"stops in {max(0.0, t['until'] - ctl.now()):.1f} s: Enter keeps it" if t['until'] is not None else 'kept spinning: its key again, m or space stops it'
-            put(y, 12, f"{'>' if n == ctl.motor else ' '} motor {n}  {bar(v or 0, 0, 1)} {thr:<9} {left}", (Y if t['until'] is not None else R) | (curses.A_BOLD if n == ctl.motor else 0)); y += 1
-        if ctl.tests and fresh and es != 'motor test' and ctl.now() - ctl.test_since > 1:
-            put(y, 12, f'the ESP32 says {es}, not testing: is its firmware new enough for motors at once? (dfb_pi below)', Y); y += 1
-        if ctl.note: put(y, 12, ctl.note[:max(0, w - 13)], 0); y += 1
-        y += 1
-        if fresh and st.get('power'): put(y, 0, 'power', curses.A_BOLD); put(y, 12, power_text(st['power'])[:max(0, w - 13)], 0); y += 1
-        if fresh and st.get('esp32_said'): put(y, 0, 'ESP32 said', curses.A_BOLD); put(y, 12, f"{st['esp32_said']}  ({st['esp32_said_s']} s ago)"[:max(0, w - 13)], R if 'won\'t' in st['esp32_said'] or 'refused' in st['esp32_said'] else 0); y += 1
-        if ctl.said: put(y, 0, 'dfb_pi', curses.A_BOLD); put(y, 12, ctl.said[:max(0, w - 13)], Y); y += 1
-        keys = Control.KEYS; lines_ = []
-        while keys: lines_.append(keys[:w - 2]); keys = keys[w - 2:]
-        for i, l in enumerate(lines_[-3:]): put(h - 1 - len(lines_[-3:]) + i, 0, l, curses.A_DIM)
-        put(h - 1, 0, msg[:w - 1])
-
     def main(scr):
         curses.curs_set(0); scr.timeout(100); scr.keypad(True)
         try: curses.set_escdelay(50)
@@ -874,8 +655,6 @@ def panel():
             pass
         G, Y, R, C = (curses.color_pair(i) for i in (1, 2, 3, 4))
         sel, logs_full, scroll, drawn = 0, False, 0, None
-        ctl = ctl_stop = ctl_thread = None; ctl_name = ''
-        arrows = {curses.KEY_LEFT: 'left', curses.KEY_RIGHT: 'right', curses.KEY_UP: 'up', curses.KEY_DOWN: 'down'}
         threading.Thread(target=gather, daemon=True).start()
         while True:
             snap = S['snap']; progs = snap['programs'] if snap else []
@@ -883,14 +662,13 @@ def panel():
             unit = progs[sel]['unit'] if progs else None
             if unit != S['unit'] or bool(logs_full) != bool(S['full']):  # (its log comes with the next look: within 2 s)
                 S['unit'] = unit; S['full'] = unit if logs_full else None
-            key = (S['v'], sel, logs_full, scroll, S['msg'], scr.getmaxyx(), ctl and (ctl.n_sent // 2, ctl.line(), ctl.said))
+            key = (S['v'], sel, logs_full, scroll, S['msg'], scr.getmaxyx())
             if key != drawn:                                        # (drawn again only when something changed)
                 drawn = key; scr.erase(); h, w = scr.getmaxyx()
                 def put(y, x, s, a=0):
                     if 0 <= y < h and x < w - 1: scr.addnstr(y, x, s, w - 1 - x, a)
                 msg = S['msg'] if not S['err'] else S['err']
-                if ctl: draw_control(scr, put, ctl_name, ctl, msg, G, Y, R, C)
-                elif not snap and not S['err']: put(0, 0, ' LiftLab · looking…'.ljust(w - 1), curses.A_REVERSE)
+                if not snap and not S['err']: put(0, 0, ' LiftLab · looking…'.ljust(w - 1), curses.A_REVERSE)
                 elif logs_full and progs:
                     p = progs[sel]; lines = S['logs'].get(unit, [])
                     top = max(0, len(lines) - (h - 2) - scroll)
@@ -922,23 +700,12 @@ def panel():
                         put(y, 0, f"{p['name']}: last log lines", curses.A_BOLD); y += 1
                         if room > 0:
                             for l in S['logs'].get(unit, [])[-room:]: put(y, 2, l); y += 1
-                    put(h - 2, 0, ' ↑↓ (j k) program · s start · x stop · r restart · b boot on/off · l log · c control · : command · a apply · R reboot · P power off · q quit'[:w - 1], curses.A_DIM)
+                    put(h - 2, 0, ' ↑↓ (j k) program · s start · x stop · r restart · b boot on/off · l log · : command · a apply · R reboot · P power off · q quit'[:w - 1], curses.A_DIM)
                     put(h - 1, 0, msg[:w - 1])
                 scr.refresh()
             c = scr.getch()
             if c == -1: continue
             h = scr.getmaxyx()[0]
-            if ctl:                                                 # the control screen
-                if c == ord('q'):                                   # (q alone: a stray Esc, half an arrow key, mustn't stop the sticks)
-                    ctl_stop.set(); ctl_thread.join(2); S['msg'] = f'{ctl_name}: control left, sticks stopped' + (' (it was armed above the bottom throttle: the ESP32\'s failsafe lands it)' if ctl.arm and ctl.thr > 0.05 else ''); ctl = None
-                elif c == ord(':'):
-                    t = prompt(scr, f'{ctl_name} (dfb_pi) > ')
-                    if t: r = dfb_send(ctl.port, t); S['msg'] = f'{t}: ' + (r if r is not None else 'no answer')
-                else:
-                    k = arrows.get(c) or ('\n' if c in (curses.KEY_ENTER, 10, 13) else chr(c) if 0 < c < 256 else '')
-                    m = ctl.key(k) if k else None
-                    if m: S['msg'] = m
-                continue
             if logs_full:
                 if c in (ord('l'), 27, ord('q')): logs_full = False; scroll = 0
                 elif c == curses.KEY_UP: scroll += 1
@@ -951,23 +718,19 @@ def panel():
             if c == ord('q'): stop.set(); kick.set(); return
             elif c in (curses.KEY_UP, ord('k')): sel -= 1
             elif c in (curses.KEY_DOWN, ord('j')): sel += 1
-            elif c == ord('?'): S['msg'] = 's start, x stop, r restart the program; b: start it at boot or not; l: its whole log; c: control the drone from here (dfb_pi); : a command to dfb_pi; a: write liftlab.conf to systemd; R reboots, P powers off this computer'
+            elif c == ord('?'): S['msg'] = 's start, x stop, r restart the program; b: start it at boot or not; l: its whole log; : a command to dfb_pi (status, power, esp32 LINE ...); a: write liftlab.conf to systemd; R reboots, P powers off this computer'
             elif p and c == ord('s'): act(f"starting {p['name']}", lambda u=p['unit'], n=p['name']: (systemctl('start', u), f'{n}: started')[1])
             elif p and c == ord('x'): act(f"stopping {p['name']}", lambda u=p['unit'], n=p['name']: (systemctl('stop', u), f'{n}: stopped')[1])
             elif p and c == ord('r'): act(f"restarting {p['name']}", lambda u=p['unit'], n=p['name']: (systemctl('restart', u), f'{n}: restarted')[1])
             elif p and c == ord('b'): act(f"boot setting of {p['name']}", lambda n=p['name'], b=p['boot']: (set_boot(n, not b), f"{n}: {'not ' if b else ''}started at boot from now on")[1])
             elif p and c == ord('l'): logs_full = True; scroll = 0
-            elif p and c in (ord('c'), ord(':')):
+            elif p and c == ord(':'):
                 sv = svc_of(p); port = dfb_port(sv) if sv else None
                 if port is None: S['msg'] = f"{p['name']}: not dfb_pi (its probe isn't 'dfb_pi PORT'): no commands to send it"
                 elif p['state'] != 'active': S['msg'] = f"{p['name']} isn't running: s starts it"
-                elif c == ord(':'):
+                else:
                     t = prompt(scr, f"{p['name']} (dfb_pi) > ")
                     if t: r = dfb_send(port, t); S['msg'] = f'{t}: ' + (r if r is not None else 'no answer')
-                else:
-                    ctl = Control(port); ctl_name = p['name']; ctl_stop = threading.Event()
-                    ctl_thread = threading.Thread(target=ctl.run, args=(ctl_stop,), daemon=True); ctl_thread.start()
-                    S['msg'] = 'control: sending the sticks, disarmed; space twice arms'
             elif c == ord('a'): act('applying liftlab.conf', lambda: '; '.join(apply(quiet=True)) or 'nothing to change')
             elif c == ord('R') and ask(scr, 'Reboot this computer? The drone loses its companion until it is back.'): act('rebooting', lambda: (systemctl('reboot'), 'rebooting')[1])
             elif c == ord('P') and ask(scr, 'Power this computer off? It comes back only when its power is cycled.'): act('powering off', lambda: (systemctl('poweroff'), 'powering off')[1])

@@ -1,7 +1,9 @@
 /* Files up the radio as text commands: see file_rx.h. No C library (the simulator's boards are freestanding). */
 #include "file_rx.h"
-#include "fc_core.h"     /* fc_fmt */
+#include <stdarg.h>
+#include <stdio.h>
 #include "../rn.h"       /* rn_crc32 */
+static void fc_fmt(char *o, int size, const char *fmt, ...) { va_list a; va_start(a, fmt); vsnprintf(o, (size_t)size, fmt, a); va_end(a); }
 
 static const char *after(const char *s, const char *p) {
   while (*p) {

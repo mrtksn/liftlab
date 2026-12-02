@@ -2,8 +2,8 @@
 # Builds the runner and runs every check: the data bus (fc/bus.c), the compiled formulas against the originals (JavaScript runner and C
 # runner as WebAssembly), the drone's loading steps (rn_host.c), the link framing (C and the Pi's Python) and the
 # flight code (fc/, flying airframes exported from the simulator), the navigation, the telemetry and radio (CRSF), and
-# the Pi program end to end behind pseudo-terminals, the cargo task's latches, and the command module (runner/ground)
-# alone and with the drone, over ExpressLRS and over Wi-Fi (UDP).
+# the Pi companion (dfb_pi) with the runtime end to end behind a pseudo-terminal, and the command module (runner/ground)
+# alone.
 # Needs node, a C compiler, and clang with the wasm32 target for the WebAssembly build.
 set -e
 cd "$(dirname "$0")"
@@ -70,12 +70,6 @@ cc -O2 -Wall -Wextra -I. -Ifc -o "$T/test_fleet" fc/test_fleet.c fc/fleet_core.c
 "$T/test_fleet"
 cc -O2 -Wall -Wextra -I. -Ifc -o "$T/test_esp_radio" esp_radio/test_esp_radio.c esp_radio/usb_split.c fc/crsf.c -lm
 "$T/test_esp_radio"
-(cd pi && sh build.sh && cc -O2 -I.. -I../fc -o "$T/test_dfb_pi" test_dfb_pi.c ../fc/nav_core.c ../fc/map_core.c ../fc/fc_core.c ../rn_host.c ../rn.c ../rn_link.c ../fc/tlm_core.c ../fc/rc_core.c ../fc/pickup_core.c ../rn_builtin.c -lm -lutil && "$T/test_dfb_pi")
-(cd pi && cc -O2 -I.. -I../fc -o "$T/test_rt_lab" test_rt_lab.c ../fc/rt_core.c ../rn.c ../rn_link.c -lm -lutil && "$T/test_rt_lab" "$T/rt_test.rnp")
-(cd pi && node ../../tools/fc_lab_image.js --out "$T/lab.rnp" --att '{"kR":[90,90,40]}' && cc -O2 -I.. -I../fc -o "$T/test_lab" test_lab.c ../fc/nav_core.c ../fc/map_core.c ../fc/fc_core.c ../rn_host.c ../rn.c ../rn_link.c ../rn_builtin.c -lm -lutil && "$T/test_lab" "$T/lab.rnp")
+(cd pi && sh build.sh && cc -O2 -I.. -I../fc -o "$T/test_rt_lab" test_rt_lab.c ../fc/rt_core.c ../rn.c ../rn_link.c -lm -lutil && "$T/test_rt_lab" "$T/rt_test.rnp")
 cc -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ifc -o "$T/test_ground" ground/test_ground.c ground/ground_core.c ground/rn_builtin_ground.c fc/tlm_core.c fc/tlm_crsf.c fc/radio_link.c fc/crsf.c fc/rc_core.c fc/pickup_core.c rn_host.c rn.c -lm
 "$T/test_ground"
-(cd ground && sh build.sh && cc -O2 -I.. -I../fc -o "$T/test_ground_e2e" test_ground_e2e.c ../fc/nav_core.c ../fc/map_core.c ../fc/fc_core.c ../fc/tlm_core.c ../fc/tlm_sources.c ../fc/learn_core.c ../fc/super_core.c ../fc/rc_core.c ../fc/pickup_core.c ../fc/crsf.c ../rn_host.c ../rn.c ../rn_link.c ../rn_builtin.c -lm -lutil && "$T/test_ground_e2e")
-(cd ground && cc -O2 -I.. -I../fc -o "$T/test_ground_wifi_e2e" test_ground_wifi_e2e.c ../fc/nav_core.c ../fc/map_core.c ../fc/fc_core.c ../fc/tlm_core.c ../fc/tlm_sources.c ../fc/learn_core.c ../fc/super_core.c ../fc/rc_core.c ../fc/pickup_core.c ../fc/crsf.c ../rn_host.c ../rn.c ../rn_link.c ../rn_builtin.c -lm -lutil && "$T/test_ground_wifi_e2e")
-(cd ground && cc -O2 -I.. -I../fc -o "$T/test_ground_serial_e2e" test_ground_serial_e2e.c ../fc/nav_core.c ../fc/map_core.c ../fc/fc_core.c ../fc/tlm_core.c ../fc/tlm_sources.c ../fc/learn_core.c ../fc/super_core.c ../fc/rc_core.c ../fc/pickup_core.c ../fc/crsf.c ../rn_host.c ../rn.c ../rn_link.c ../rn_builtin.c -lm -lutil && "$T/test_ground_serial_e2e")
-(cd ground && cc -O2 -I.. -I../fc -o "$T/test_ground_twolink_e2e" test_ground_twolink_e2e.c ../fc/nav_core.c ../fc/map_core.c ../fc/fc_core.c ../fc/tlm_core.c ../fc/tlm_sources.c ../fc/learn_core.c ../fc/super_core.c ../fc/rc_core.c ../fc/pickup_core.c ../fc/crsf.c ../rn_host.c ../rn.c ../rn_link.c ../rn_builtin.c -lm -lutil && "$T/test_ground_twolink_e2e")

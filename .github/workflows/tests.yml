@@ -100,10 +100,6 @@ jobs:
         run: |
           cc -Wall -Wextra -Werror -fsanitize=address,undefined -Irunner -Irunner/fc -Itools tools/test_mqtt_min.c runner/fc/mqtt_min.c runner/rn_link.c -o /tmp/test-mqtt
           /tmp/test-mqtt
-      - name: Pi companion over MQTT, end to end
-        run: |
-          cc -O2 -Irunner -Irunner/fc -Itools tools/test_pi_mqtt_link.c runner/fc/nav_core.c runner/fc/map_core.c runner/fc/fc_core.c runner/rn_host.c runner/rn.c runner/rn_link.c runner/rn_builtin.c runner/fc/mqtt_min.c -lm -o /tmp/test-pi-mqtt
-          /tmp/test-pi-mqtt runner/pi/dfb_pi
       - name: ESC signal sniffer analysis
         run: |
           cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner/escsniff/main tools/test_escsniff.c runner/escsniff/main/sniff_core.c -lm -o /tmp/test-escsniff
@@ -118,10 +114,3 @@ jobs:
             cc -Wall -Wextra -Werror -fsanitize=undefined -DCONFIG_IDF_TARGET_$chip=1 -Itools/pwm-stubs -Irunner -Irunner/fc tools/test_motor_outputs.c -lm -o /tmp/test-motors
             /tmp/test-motors
           done
-  e2e:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Ground and Pi radio integration tests (real time)
-        run: sh tools/test_radio_e2e.sh

@@ -108,20 +108,21 @@ def main():
     print('the cheap look: running from the cgroup, at boot from the link, systemd once a while and after actions')
 
     # dfb_pi's status
-    d = m.dfb_status('angle mode: sticks arm on, throttle 0.00, roll +0.00, pitch +0.00, yaw -0.00; the ESP32 armed; wifi with 192.168.2.191:60195: packets sent 10 (0 failed), got 20 (LQ 98%), bad 0')
-    assert d['ok'] and d['esp32'] == 'armed' and d['arm'] and d['throttle'] == 0 and d['lq'] == 98 and d['peer'] == '192.168.2.191:60195', d
-    d = m.dfb_status('angle mode: no channels from the radio (nothing sent to the ESP32); the ESP32 not heard yet; wifi with nobody yet: packets sent 0 (0 failed), got 0 (LQ 0%)')
-    assert not d['ok'] and d['channels'] is False and d['peer'] is None and 'no pilot' in d['text'], d
+    d = m.dfb_status("the ESP32 runtime program running; telemetry age 0.02 s; step 5720, loop 112 us; outputs 1000 1180 1000 1000; the Pi's program: running; flow camera reading; rangefinder: 0.42 m")
+    assert d['ok'] and d['esp32'] == 'runtime program running' and d['pi'] == 'running' and d['outputs'] == [1000, 1180, 1000, 1000], d
+    assert 'ESP32 runtime program running' in d['text'] and 'Pi program: running' in d['text'], d
+    d = m.dfb_status("the ESP32 runtime not heard yet; the Pi's program: none; flow camera not heard; rangefinder: none")
+    assert not d['ok'] and 'Pi program' not in d['text'] and 'outputs' not in d, d
     assert m.dfb_status('the ESP32 runtime outputs held; telemetry age 0.02 s')['ok']
     assert not m.dfb_status('the ESP32 runtime telemetry stale; telemetry age 1.20 s')['ok']
-    d = m.dfb_status('disarmed; at 0.00 0.00 0.00, speed 0.00 0.00 0.00; position not settled yet')
-    assert d['ok'] and 'esp32' not in d
-    print("dfb_pi's status: the ESP32, the pilot's link, the sticks; not heard is a problem")
+    d = m.dfb_status("the ESP32 runtime online without a program; telemetry age 0.01 s; outputs; the Pi's program: none; the ESP32 said 3 s ago: set rate: 1000")
+    assert d['ok'] and d['esp32_said'] == 'set rate: 1000' and d['esp32_said_s'] == 3 and d['outputs'] == [], d
+    print("dfb_pi's status: the ESP32's runtime, the Pi's program, the outputs; not heard is a problem")
 
     # the power monitor: in the status, and liftlab power's lines and CSV
     pw = "power: channel 1 second pack 3.91 V 0.62 A 40 mAh, channel 2 motors' pack 3.72 V 8.25 A 512 mAh"
-    st = m.ctl_status('angle mode: text sticks arm on, throttle 0.30, roll +0.00, pitch +0.00, yaw +0.00; the ESP32 armed; attitude roll +0.0 pitch +0.0 yaw 0 deg, height 0.00 m, vz +0.00 m/s, flags 31; motors 0.30 0.31 0.30 0.29; ' + pw + '; wifi with nobody yet: packets sent 0 (0 failed), got 0 (LQ 0%)')
-    assert [c['what'] for c in st['power']] == ['second pack', "motors' pack"] and st['power'][1]['a'] == 8.25 and st['power'][1]['mah'] == 512 and st['motors'] == [0.3, 0.31, 0.3, 0.29], st
+    st = m.dfb_status("the ESP32 runtime program running; telemetry age 0.01 s; step 10, loop 90 us; outputs 1300 1310 1300 1290; the Pi's program: none; " + pw)
+    assert [c['what'] for c in st['power']] == ['second pack', "motors' pack"] and st['power'][1]['a'] == 8.25 and st['power'][1]['mah'] == 512 and st['outputs'] == [1300, 1310, 1300, 1290], st
     assert "motors' pack 3.72 V 8.25 A 512 mAh" in st['text']
     with tempfile.TemporaryDirectory() as td:
         m.dfb_service = lambda name=None: (types.SimpleNamespace(name='flight'), 14560)
@@ -132,64 +133,11 @@ def main():
         def sleep(s): clock[0] += s
         n = m.cmd_power(None, 0.25, td + '/run.csv', 1.0, send=send, now=lambda: clock[0], sleep=sleep, out=lines.append)
         rows = Path(td + '/run.csv').read_text().splitlines()
-        assert n == 4 and len(lines) == 4 and "8.25 A" in lines[0] and 'motors 0.30 0.31 0.30 0.29' in lines[0], lines
-        assert rows[0] == 't_s,ch1_volts,ch1_amps,ch1_mah,ch2_volts,ch2_amps,ch2_mah,motor1,motor2,motor3,motor4' and rows[1].split(',')[5] == '8.25' and len(rows) == 5, rows
-        lines.clear(); m.cmd_power(None, 0.25, None, 0.5, send=lambda p, t: 'power: nothing from the ESP32\'s power monitor (pmon= set?)' if t == 'power' else '', now=lambda: clock[0], sleep=sleep, out=lines.append)
+        assert n == 4 and len(lines) == 4 and "8.25 A" in lines[0] and 'outputs 1300 1310 1300 1290' in lines[0], lines
+        assert rows[0] == 't_s,ch1_volts,ch1_amps,ch1_mah,ch2_volts,ch2_amps,ch2_mah,out1,out2,out3,out4' and rows[1].split(',')[5] == '8.25' and len(rows) == 5, rows
+        lines.clear(); m.cmd_power(None, 0.25, None, 0.5, send=lambda p, t: 'power: nothing from the ESP32\'s power monitor yet (pmon= set?)' if t == 'power' else '', now=lambda: clock[0], sleep=sleep, out=lines.append)
         assert lines and 'nothing from' in lines[0], lines
-    print("the power monitor: in dfb_pi's status and the control screen; liftlab power's lines and CSV (volts, amps, mAh, the throttles)")
-
-    # the control screen: what it sends, its keys, dfb_pi's answers
-    st = m.ctl_status('angle mode: text sticks arm on, throttle 0.00, roll +0.00, pitch +0.00, yaw +0.00; the ESP32 armed; attitude roll +1.5 pitch -2.5 yaw 90 deg, height 0.12 m, vz +0.00 m/s, flags 31; motors 0.06 0.06 0.06 0.06; wifi with nobody yet: packets sent 0 (0 failed), got 0 (LQ 0%)')
-    assert st['esp32'] == 'armed' and st['source'] == 'this panel' and st['roll'] == 1.5 and st['pitch'] == -2.5 and st['height'] == 0.12 and st['motors'] == [0.06] * 4 and st['angle_mode'], st
-    assert m.ctl_status('disarmed; at 0 0 0')['angle_mode'] is False
-    clock = [100.0]; sent = []
-    def fake(text):
-        sent.append(text)
-        if text == 'status': return 'angle mode: text sticks arm off, throttle 0.00, roll +0.00, pitch +0.00, yaw +0.00; the ESP32 disarmed; attitude roll +0.0 pitch +0.0 yaw 0 deg, height 0.00 m, vz +0.00 m/s, flags 31; motors 0.00 0.00 0.00 0.00'
-        if text.startswith('motors 0 0 0 0 '): return 'motors: this airframe has 4 motors'
-        return 'sticks: arm off' if text.startswith('sticks') else 'motor test: ' + text + ' (idle is 0.06)'
-    c = m.Control(14560, send=fake, now=lambda: clock[0])
-    assert c.line() == 'sticks 0 0.00 +0.00 +0.00 +0.00', c.line()
-    c.tick(True); assert c.status['esp32'] == 'disarmed' and sent == [c.line(), 'status']
-    c.key('w'); c.key('w'); assert c.thr == 0.1
-    assert 'bottom' in c.key(' ') and not c.arm, 'arming needs the bottom throttle'
-    c.key('0'); assert 'again' in c.key(' ') and not c.arm
-    clock[0] += 3; assert 'again' in c.key(' ') and not c.arm, 'the second press within 2 s'
-    clock[0] += 1; assert c.key(' ') == 'arm' and c.arm and c.line().startswith('sticks 1 0.00')
-    assert 'disarmed' in c.key('1') and not c.tests, 'no motor test armed'
-    c.key('right'); c.key('up'); c.key('up'); c.key('d'); c.key('h')
-    assert c.line() == 'sticks 1 0.50 +0.10 +0.20 -0.10', c.line()
-    c.key('c'); c.key('x'); assert not c.arm and c.line() == 'sticks 0 0.00 +0.00 +0.00 +0.00', c.line()
-    # motor tests: at idle for a moment, kept by Enter or a throttle change, several at once
-    assert 'idle for 3 s' in c.key('2') and c.line() == 'motors 0 idle' and c.motor == 2
-    c.tick(False); assert c.idle == 0.06 and c.test_thr(2) == 0.06, 'the idle as dfb_pi says it'
-    clock[0] += 2.9; c.tick(False); assert c.tests, 'still within its 3 s'
-    clock[0] += 0.2; c.tick(False); assert not c.tests and c.line().startswith('sticks 0') and 'stopped after 3 s' in c.note, 'a short test stops by itself'
-    c.key('2'); assert 'kept' in c.key('\n') and c.tests[2]['until'] is None
-    clock[0] += 60; c.tick(False); assert c.line() == 'motors 0 idle', 'kept: it spins until stopped'
-    c.key('4'); assert c.line() == 'motors 0 idle 0 idle' and c.motor == 4, 'another motor joins; the first keeps spinning'
-    assert c.key('t') == 'motor 4 at 0.11, kept spinning' and c.line() == 'motors 0 idle 0 0.11', 'the throttle keys: the last one started'
-    clock[0] += 60; c.tick(False); assert c.line() == 'motors 0 idle 0 0.11', 'a throttle change keeps it'
-    assert 'picked' in c.key('2') and c.key('w') == 'motor 2 at 0.11, kept spinning' and c.key('W') == 'motor 2 at 0.12, kept spinning'
-    assert c.key('0') == 'motor 2 at idle, kept spinning' and c.line() == 'motors 0 idle 0 0.11'
-    assert c.key('2').startswith('motor 2 stopped (4 still') and c.line() == 'motors 0 0 0 0.11' and c.motor == 4
-    assert 'disarm' not in c.key(' ') and not c.tests and c.line().startswith('sticks 0'), 'space stops the tests'
-    c.key('1'); c.key('3'); assert c.key('m') == 'motor test stopped: 1, 3' and not c.tests
-    c.key('7'); assert not c.tests, 'beyond the airframe\'s motors (from the status)'
-    c.tests = {5: {'thr': None, 'until': None}}; c.tick(False); assert 'has 4 motors' in c.said, 'a refusal shown'
-    c.key('x'); assert not c.tests
-    c.key('3'); c.arm = True; c.thr = 0.0; sent.clear(); c.leave(); assert sent == ['sticks 0 0'] * 3 + ['sticks off'] and not c.arm and not c.tests, 'leaving on the ground: disarmed, tests off, then stopped'
-    c.arm = True; c.thr = 0.5; sent.clear(); c.leave(); assert sent == ['sticks off'], 'leaving in the air: just stopped (the failsafe lands it)'
-    # safety and level: one-off commands, sent before the sticks; the ESP32's word in the status
-    st = m.ctl_status('angle mode: no channels from the radio (nothing sent to the ESP32); the ESP32 disarmed; attitude roll +4.0 pitch -19.8 yaw -5 deg, height -0.32 m, vz +0.18 m/s, flags 87, SAFETY OFF, levelled; motors 0.00 0.00 0.00 0.00; the ESP32 said 3 s ago: disarmed: won\'t arm: not level (or: safety off); wifi with 192.168.2.191:60569: packets sent 5 (0 failed), got 4 (LQ 19%)')
-    assert st['safety_off'] and st['levelled'] and st['pitch'] == -19.8 and st['esp32_said'].startswith("disarmed: won't arm") and st['esp32_said_s'] == 3, st
-    c = m.Control(14560, send=fake, now=lambda: clock[0]); c.status = m.ctl_status('angle mode: no channels; the ESP32 disarmed'); sent.clear()
-    assert 'again' in c.key('!') and not c.queue; assert c.key('!') == 'safety off' and c.queue == ['safety off']
-    c.tick(False); assert sent[:2] == ['safety off', c.line()] and not c.queue, sent
-    c.status['safety_off'] = True; assert c.key('!') == 'safety on' and c.queue == ['safety on']; c.queue.clear()
-    assert 'still' in c.key('L') and c.queue == ['level']; c.queue.clear()
-    c.status['esp32'] = 'armed'; assert 'disarmed only' in c.key('L') and not c.queue; c.status['safety_off'] = False; assert 'disarmed' in c.key('!')
-    print('control: safety off (twice) and on, level now; the ESP32\'s last word and the flags read')
+    print("the power monitor: in dfb_pi's status; liftlab power's lines and CSV (volts, amps, mAh, the ESP32's outputs)")
 
     # dfb_send over UDP, against a stand-in dfb_pi
     import socket, threading
@@ -200,7 +148,7 @@ def main():
     assert m.dfb_send(port, 'health') == 'you said health'
     assert m.dfb_send(port, 'health', timeout=0.2) is None, 'nobody answers: None'
     assert m.dfb_port(types.SimpleNamespace(probe='dfb_pi 14560')) == 14560 and m.dfb_port(types.SimpleNamespace(probe='tcp 8766')) is None
-    print('control: the sticks it sends, arming twice at the bottom, motor tests disarmed, short unless kept, several at once; leaving safely; send')
+    print('send: a command to dfb_pi over UDP and its answer; none is None')
 
     # health
     sy = {'power_raw': 0x50005, 'temp_c': 80, 'mem_avail_mb': 30, 'disk_pct': 95, 'wifi': ('wlan0', 20, -85)}
