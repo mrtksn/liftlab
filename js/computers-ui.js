@@ -247,6 +247,7 @@ function buildComputers() {
   formulaDialog.append(tools, UI.details({class:'sec formula-help',title:'Available inside formulas'},
     el('p', { class: 'hint', html: 'Vectors are <code>[x, y, z]</code> arrays; 3×3 matrices are 9 numbers, row by row. Helpers: <code>add sub scl dot crs nrm unit clamp</code>, <code>m3v m3m m3T m3inv</code>, <code>qmat qmul qnorm matToQuat</code>, <code>randn</code> (standard normal, seeded so each reset replays the same noise), <code>bls(cols, lo, hi, w, W)</code>, and constants <code>G D2R R2D</code>. Anything in <code>Math</code> works too. A formula that throws or returns a wrong shape is switched off and the default takes over.' })));
   pane.append(editor.dialog);
+  if(typeof softwareSection==='function')pane.prepend(softwareSection());   // (what the flight controller runs: software-ui.js)
   COMP.built=true;applySrcTags(pane);renderComputers(true);for(const d of LAW_DEFS)refreshLaw(d.key);
 }
 

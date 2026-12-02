@@ -1,11 +1,55 @@
 /* LiftLab runtime: see rt_core.h and docs/fc-runtime.md. */
 #include "rt_core.h"
-#include <stdio.h>
+#include <stdarg.h>
+#if defined(__wasm__)   /* (the simulator's build: no C library) */
+typedef __SIZE_TYPE__ size_t;
+void *memcpy(void *d, const void *s, size_t n); void *memset(void *d, int c, size_t n); int strncmp(const char *a, const char *b, size_t n);
+#define RT_FENCE() __asm__ volatile("" ::: "memory")
+#else
 #include <string.h>
+#define RT_FENCE() __sync_synchronize()
+#endif
+
+/* A small snprintf: %s %d %u %ld %lu %lld %.Nf (all this file says), so the same code builds with no C library. */
+static void rt_vfmt(char *o, int n, const char *f, va_list ap) {
+  int k = 0;
+#define PUT(c) do { if (k < n - 1) o[k++] = (c); } while (0)
+  for (; *f; f++) {
+    if (*f != '%') { PUT(*f); continue; }
+    f++; int prec = -1, lng = 0;
+    if (*f == '.') { prec = 0; f++; while (*f >= '0' && *f <= '9') prec = prec * 10 + (*f++ - '0'); }
+    while (*f == 'l') { lng++; f++; }
+    if (*f == 's') { const char *s = va_arg(ap, const char *); if (!s) s = ""; while (*s) PUT(*s++); continue; }
+    if (*f == '%') { PUT('%'); continue; }
+    if (*f == 'f') {
+      double x = va_arg(ap, double); if (prec < 0) prec = 6; if (prec > 6) prec = 6;
+      if (x != x) { PUT('n'); PUT('a'); PUT('n'); continue; }
+      if (x < 0) { PUT('-'); x = -x; }
+      double r = 0.5; for (int i = 0; i < prec; i++) r /= 10; x += r;
+      unsigned long long ip = (unsigned long long)x; double fr = x - (double)ip;
+      char b[24]; int m = 0; do { b[m++] = (char)('0' + ip % 10); ip /= 10; } while (ip && m < 24);
+      while (m) PUT(b[--m]);
+      if (prec > 0) { PUT('.'); for (int i = 0; i < prec; i++) { fr *= 10; int d = (int)fr; PUT((char)('0' + d)); fr -= d; } }
+      continue;
+    }
+    if (*f == 'd' || *f == 'u') {
+      long long v = *f == 'u' ? (long long)(lng >= 2 ? va_arg(ap, unsigned long long) : lng ? va_arg(ap, unsigned long) : va_arg(ap, unsigned))
+                              : (lng >= 2 ? va_arg(ap, long long) : lng ? va_arg(ap, long) : va_arg(ap, int));
+      unsigned long long u = v < 0 && *f == 'd' ? (unsigned long long)(-v) : (unsigned long long)v;
+      if (v < 0 && *f == 'd') PUT('-');
+      char b[24]; int m = 0; do { b[m++] = (char)('0' + u % 10); u /= 10; } while (u && m < 24);
+      while (m) PUT(b[--m]);
+      continue;
+    }
+  }
+#undef PUT
+  if (n > 0) o[k < n ? k : n - 1] = 0;
+}
+static void rt_fmt(char *o, int n, const char *f, ...) { va_list ap; va_start(ap, f); rt_vfmt(o, n, f, ap); va_end(ap); }
 
 static int fin(float x) { return (x - x) == 0; }   /* finite: false for NaN and ±inf */
 static void say(rt_core *R, const char *fmt, const char *a, double x) {
-  snprintf(R->why, sizeof R->why, fmt, a ? a : "", x);
+  rt_fmt(R->why, (int)sizeof R->why, fmt, a ? a : "", x);
   R->why_n++;
 }
 static void panic(rt_core *R, const char *fmt, const char *a, double x) {
@@ -35,19 +79,19 @@ static const char *check_tick(const rn_prog *P, int fi) {
 }
 
 int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn) {
-  if (R->pending || R->cand >= 0) { snprintf(why, (size_t)whyn, "busy: the last program is still starting"); return -1; }
+  if (R->pending || R->cand >= 0) { rt_fmt(why, whyn, "busy: the last program is still starting"); return -1; }
   const int s = R->act < 0 ? 0 : 1 - R->act;
   rn_prog *P = &R->P[s];
   int e = rn_load(P, img, len, R->arena[s], R->arena_cap, R->code[s], R->code_cap);
-  if (e) { snprintf(why, (size_t)whyn, "rejected: %s", rn_error_text(e)); return -1; }
+  if (e) { rt_fmt(why, whyn, "rejected: %s", rn_error_text(e)); return -1; }
   const int fi = rn_find(P, "tick"); const char *bad = check_tick(P, fi);
-  if (bad) { snprintf(why, (size_t)whyn, "rejected: %s", bad); return -1; }
+  if (bad) { rt_fmt(why, whyn, "rejected: %s", bad); return -1; }
   float worst = 0; e = rn_selftest(P, img, len, 1e-2f, &worst);
-  if (e) { snprintf(why, (size_t)whyn, "rejected: %s", rn_error_text(e)); return -1; }
+  if (e) { rt_fmt(why, whyn, "rejected: %s", rn_error_text(e)); return -1; }
   R->fi[s] = fi;
-  __sync_synchronize();
+  RT_FENCE();
   R->pending = s + 1;
-  snprintf(why, (size_t)whyn, "checked and self-tested: %ld steps at most a tick", (long)P->fn[fi].max_steps);
+  rt_fmt(why, whyn, "checked and self-tested: %ld steps at most a tick", (long)P->fn[fi].max_steps);
   return 0;
 }
 
@@ -111,13 +155,13 @@ static void dbg(void *ctx, const rn_prog *P, int kind, int32_t site, int32_t tbl
   RING_PUT(rec, 8);
   for (int32_t k = 0; k < n / 2; k++) if (rn_dbg_pair(P, tbl, k, &a, &sz)) RING_PUT(P->arena + a, (uint32_t)sz * 4);
 #undef RING_PUT
-  __sync_synchronize();
+  RT_FENCE();
   R->log_w = at;
 }
 
 uint32_t rt_log_take(rt_core *R, uint8_t *buf, uint32_t cap) {
   uint32_t r = R->log_r; const uint32_t w = R->log_w; uint32_t got = 0;
-  __sync_synchronize();
+  RT_FENCE();
   while (w - r >= 8) {
     uint8_t h[8]; for (int i = 0; i < 8; i++) h[i] = R->logb[(r + (uint32_t)i) % RT_LOG_CAP];
     uint16_t nf; memcpy(&nf, h + 6, 2);
@@ -126,12 +170,12 @@ uint32_t rt_log_take(rt_core *R, uint8_t *buf, uint32_t cap) {
     for (uint32_t i = 0; i < len; i++) buf[got + i] = R->logb[(r + i) % RT_LOG_CAP];
     got += len; r += len;
   }
-  __sync_synchronize();
+  RT_FENCE();
   R->log_r = r;
   return got;
 }
-uint32_t rt_trace_take(rt_core *R, const uint8_t **p) { if (!R->tr_ready) return 0; __sync_synchronize(); *p = R->trb; return R->tr_n; }
-void rt_trace_done(rt_core *R) { R->tr_n = 0; R->tr_over = 0; __sync_synchronize(); R->tr_ready = 0; }
+uint32_t rt_trace_take(rt_core *R, const uint8_t **p) { if (!R->tr_ready) return 0; RT_FENCE(); *p = R->trb; return R->tr_n; }
+void rt_trace_done(rt_core *R) { R->tr_n = 0; R->tr_over = 0; RT_FENCE(); R->tr_ready = 0; }
 
 /* ── one tick ── */
 static void fill_s(rt_core *R, const rt_sensors *S) {
@@ -187,7 +231,7 @@ void rt_step(rt_core *R, const rt_sensors *S, float dt) {
   /* a program the link loaded */
   const int pend = R->pending;
   if (pend) {
-    __sync_synchronize();
+    RT_FENCE();
     const int s = pend - 1; R->pending = 0;
     if (R->act < 0 || R->stopped) {
       R->act = s; R->cand = -1; R->stopped = 0; R->prog_id++;
@@ -221,7 +265,7 @@ void rt_step(rt_core *R, const rt_sensors *S, float dt) {
     else {
       if (R->tr_left > 0) R->tr_left--;
       if (R->tr_armed && R->tr_fired) R->tr_armed = 0;
-      if (R->tr_left == 0 || R->tr_over || R->tr_n + 512 > RT_TRACE_CAP) { __sync_synchronize(); R->tr_ready = 1; }
+      if (R->tr_left == 0 || R->tr_over || R->tr_n + 512 > RT_TRACE_CAP) { RT_FENCE(); R->tr_ready = 1; }
     }
     R->tr_cap = 0;
   }

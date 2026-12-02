@@ -1,0 +1,149 @@
+'use strict';
+// The design's software (docs/fc-runtime.md): what its flight controller runs, the same in the simulator as on the
+// drone. 'runtime': a program of your own (an FC IDE project: tick, its functions, the panel, the constants), run by
+// the runtime's own C (runner/fc/rt_core.c, built into board.wasm), on the sensors as the ESP32 gives them (the IMU in
+// its chip's axes, the camera's flow as the Pi relays it), its pulses through the ESCs as the wiring sets them up.
+// Without it (an older design) the flight controller runs LiftLab's flight core, as before.
+// Needs js/rt-program.js (and the rn-* compiler) loaded first; the simulator's boards (boards.js) call rtStartBoard
+// and runtimeStep.
+
+const softwareOf = () => cfg.software || null;
+const runtimeOn = () => !!(cfg.software && cfg.software.kind === 'runtime');
+function fixSoftware(s) {
+  if (!s || s.kind !== 'runtime' || !s.project || !s.project.files || typeof s.project.files.tick !== 'string') return null;
+  const p = s.project, txt = v => typeof v === 'string' ? v : JSON.stringify(v || {}, null, 2);
+  const files = {}; for (const [k, v] of Object.entries(p.files)) if (typeof v === 'string' && /^[A-Za-z_$][\w$]*$/.test(k)) files[k] = v;
+  return { kind: 'runtime', project: { files, panel: txt(p.panel), constants: txt(p.constants) } };
+}
+// The design takes this project as its software (from the IDE, a file, a preset); null: back to the flight core.
+function setSoftware(project, why) {
+  cfg.software = project ? fixSoftware({ kind: 'runtime', project }) : null;
+  if (typeof save === 'function') save();
+  if (typeof resetSim === 'function') resetSim(); else if (typeof boardsStart === 'function') boardsStart();
+}
+
+/* ── the runtime on the flight controller's board ── */
+const RT_SIM_ESC_ARM = 1.0;   // [s] an ESC runs once it has had low pulses this long (as the bench's, js/fc-bench.js)
+// The flight controller's outputs in the runtime's order (rt_esp.inc, outputs.c hw_outputs_raw): the motors wired to
+// it, then its servos; each with its safe value and limits as the firmware sets them up.
+function runtimeChannels(coreB) {
+  const C = computers(), bus = hardwareBus(C, coreB), period = 1e6 / (bus.escHz || 400), out = [];
+  for (const c of actuators()) {
+    if (wiredTo(c) !== coreB) continue;
+    const brushed = C.wiring?.parts?.[c.id]?.driver === 'brushed';
+    if (brushed) { const mx = (C.wiring.parts[c.id].maxDuty ?? 100) / 100; out.push({ c, kind: 'brushed', safe: 0, lo: 0, hi: mx }); }
+    else out.push({ c, kind: 'esc', safe: bus.escStop > 0 ? bus.escStop : bus.escMin, lo: 500, hi: Math.min(2500, period - 20), min: bus.escMin, max: bus.escMax });
+  }
+  for (const j of joints()) {
+    if (wiredTo(j) !== coreB) continue;
+    const p = C.wiring?.parts?.[j.id] || {};
+    out.push({ j, kind: 'servo', safe: p.centerUs ?? 1500, lo: 500, hi: 2500, center: p.centerUs ?? 1500, usPerRad: p.usPerRad ?? 636.6 });
+  }
+  return out.slice(0, RT_OUT_MAX);
+}
+// Set the board up and load the design's program. 0 if it runs; else brt.err says why.
+function rtStartBoard(w, coreB) {
+  const sw = softwareOf(), C = rtCompile(sw.project);
+  if (C.errors.length) { const e = C.errors[0]; brt.err = `Your program: ${e.file}${e.line ? ':' + e.line : ''} ${e.reason}`; brt.fcWhy = brt.err; brt.rt = null; return -1; }
+  const im = rtImage(C);
+  if (im.tooBig) { brt.err = `Your program: ${im.bytes} bytes, more than the ESP32 takes (${RT_IMG_MAX})`; brt.fcWhy = brt.err; brt.rt = null; return -1; }
+  const chans = runtimeChannels(coreB), hb = (hardwareBus(computers(), coreB).rtHb ?? 0.5);
+  frIn(w, chans.flatMap(ch => [ch.safe, ch.lo, ch.hi]));
+  w.rt_setup(chans.length, 0, 1 / boardTaskHz(coreB, 'core'));   // (no link watch here: the page is the link, and always there)
+  new Uint8Array(w.memory.buffer, w.img_ptr(), im.img.length).set(im.img);
+  const e = w.rt_load(im.img.length);
+  if (e) { brt.err = 'Your program: ' + cstr(w, w.txt_ptr(), 200); brt.fcWhy = brt.err; brt.rt = null; return -1; }
+  const knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
+  brt.rt = { C, w, coreB, chans, arm: chans.map(() => 0), t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, hb };
+  return 0;
+}
+const rtRead = (w, n) => Array.from(new Float32Array(w.memory.buffer, w.fr_ptr(), n));
+// One loop of the runtime, at the flight controller's rate: the sensors in, its pulses out to the motors.
+function runtimeStep(dt, coreB) {
+  const R = brt.rt, acts = actuators();
+  if (!R) { for (const c of acts) { const st = act.get(c.id); if (st) setThrottle(c, st, 0, 0); } return; }
+  R.elapsed += dt;
+  if (R.elapsed + 1e-9 < 1 / boardTaskHz(coreB, 'core')) return;   // (between loops the outputs hold)
+  const ldt = R.elapsed; R.elapsed = 0; R.t += ldt;
+  const w = R.w, io = new Float32Array(w.memory.buffer, w.rtio_ptr(), 40 + RT_OUT_MAX), drv = est.drv || {};
+  // the IMU wired to the flight controller, in its chip's axes
+  const imu = cfg.comps.find(c => c.type === 'sensor' && c.kind === 'imu' && wiredTo(c) === coreB), L = imu && sens.get(imu.id);
+  const fresh = !!(L && L.latest && L.ts !== R.imuTs); if (L) R.imuTs = L.ts;
+  const baro = drv.baro && drv.baroTs !== R.baroTs; if (baro) R.baroTs = drv.baroTs;
+  // the camera's flow, as the Pi relays it: turned to the drone's forward and left, its range, and when it was taken
+  const F = drv.flow; let flow = null;
+  if (F && F.range > 0 && F.q > 0 && S.t - F.ts < 0.1) {
+    const M = knownMount(F.c), rate = [M[0] * F.flow[0] + M[1] * F.flow[1], M[3] * F.flow[0] + M[4] * F.flow[1]];
+    flow = [R.t - (S.t - F.ts), ...rate, ...(L && L.latest ? L.latest.gyro : [0, 0, 0]), ...(F.c.pos || [0, 0, 0]), F.range, F.q];
+  }
+  io.set([R.t, ...(L && L.latest ? L.latest.gyro : [0, 0, 0]), ...(L && L.latest ? L.latest.accel : [0, 0, 0]), fresh ? 1 : 0,
+    drv.mag ? 1 : 0, ...(drv.mag || [0, 0, 0]), drv.baro ? 1 : 0, drv.baro ? drv.baro.alt : 0, baro ? 1 : 0, 0, 0,
+    hread && hread.b && hread.b.V > 1 ? hread.b.V : 0, ldt, flow ? 1 : 0, ...(flow || new Array(11).fill(0))], 0);
+  // the knobs, as the page sets them (a button is pressed for one loop)
+  const kv = R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
+  R.pulses.clear(); frIn(w, kv); w.rt_knobs(kv.length, R.t);
+  w.rt_tick();
+  // the pulses: through each ESC (it runs once armed by low pulses), a brushed motor's duty, a servo's angle
+  const unarmed = [];
+  R.chans.forEach((ch, i) => {
+    const v = io[40 + i];
+    if (ch.kind === 'servo') { const st = jst.get(ch.j.id); if (st) st.thCmd = (v - ch.center) / ch.usPerRad; return; }
+    const st = act.get(ch.c.id); if (!st) return;
+    let u;
+    if (ch.kind === 'brushed') u = Math.max(0, Math.min(ch.hi, v));
+    else {
+      if (!(v >= 500)) R.arm[i] = 0; else if (v <= ch.min + 25) R.arm[i] += ldt;
+      const armed = R.arm[i] >= RT_SIM_ESC_ARM;
+      if (!armed && v > ch.min + 25) unarmed.push(ch.c.name || 'M' + ch.c.id);
+      u = armed && v > ch.min ? Math.min(1, (v - ch.min) / (ch.max - ch.min)) : 0;
+    }
+    setThrottle(ch.c, st, S.crashed ? 0 : u, S.crashed ? 0 : u);
+  });
+  // an ESC that was sent a throttle before it armed stays still: say so (the drone's would, too)
+  const esc = R.chans.find(ch => ch.kind === 'esc');
+  R.escWhy = unarmed.length ? `${unarmed.join(', ')} still: an ESC starts only after ${RT_SIM_ESC_ARM} s of pulses at or below its minimum (${esc.min + 25} µs); the program sent more before that. Send the minimum for a second, then throttle up.` : '';
+  for (const c of acts) if (!R.chans.some(ch => ch.c === c)) { const st = act.get(c.id); if (st) setThrottle(c, st, 0, 0); }   // (motors not wired to it: still)
+  // what it says, and its telemetry and log lines for the page
+  const wn = w.rt_why_n(); if (wn !== R.whyN) { R.whyN = wn; R.why = cstr(w, w.rt_why_ptr(), 96); }
+  R.tel = rtRead(w, w.rt_tel());
+  const lb = w.rt_logs(); if (lb) runtimeLogs(R, new Uint8Array(w.memory.buffer, w.rt_buf_ptr(), lb).slice());
+  // the simulator's own readouts: the true attitude (the runtime keeps its own; it shows what it likes)
+  est.q = S.q.slice(); est.R = qmat(est.q); est.w = S.w.slice();
+  const flags = R.tel[2] | 0;
+  brt.fcState = flags & 1 ? 0 : 1; brt.fcWhy = runtimeState().join(': ');
+  brt.out = { attOk: true, alt: S.p[2], haveAlt: true, vz: S.v[2], tau: [0, 0, 0], sat: false };
+}
+function runtimeLogs(R, b) {
+  const dv = new DataView(b.buffer);
+  for (let q = 0; q + 8 <= b.length;) {
+    const step = dv.getUint32(q, true), site = dv.getUint16(q + 4, true), nf = dv.getUint16(q + 6, true);
+    const f = new Float32Array(b.buffer.slice(q + 8, q + 8 + nf * 4)), S0 = R.C.sites[site];
+    if (S0) {
+      let at = 0; const vals = []; for (const p of S0.parts) { if (p.label !== undefined || p.none) continue; const n = tsize(p.t); vals.push(f.subarray(at, at + n)); at += n; }
+      const parts = rtDecode(S0, k => vals[k]);
+      R.logs.push({ step, file: S0.file, text: parts.map(p => p.label !== undefined ? p.label : rtFmt(p.value)).join(' ') });
+      if (R.logs.length > 200) R.logs.splice(0, 50);
+    }
+    q += 8 + nf * 4;
+  }
+}
+// The page's controls: Run (the outputs go out; restarts a program that failed), Stop, a knob.
+function runtimeCtl(what) {
+  const R = brt.rt; if (!R) return;
+  const stopped = R.tel && (R.tel[2] & 2);
+  if (what === 'run') { if (stopped) R.w.rt_ctl(3, 0); R.w.rt_ctl(2, 0); }
+  else if (what === 'stop') R.w.rt_ctl(1, 0);
+}
+function runtimeKnob(name, v) { const R = brt.rt; if (!R) return; const k = R.C.panel.knobs.find(x => x.name === name); if (!k) return; if (k.kind === 'button') R.pulses.add(name); else R.knobs[name] = v; }
+// Its state as the IDE says it: [label, line]
+function runtimeState() {
+  const R = brt.rt; if (!R) return runtimeOn() ? ['Error', brt.err || 'not started'] : null;
+  const f = R.tel ? R.tel[2] | 0 : 1, prog = f & 4, stopped = f & 2, panic = f & 1;
+  if (!prog) return ['No program', R.why];
+  if (stopped) return ['Error', R.why];
+  if (!panic) return ['Running', R.escWhy || 'the program\'s outputs go to the motors'];
+  if (/^panic: (the knobs|the program asked|tick is too slow)/.test(R.why)) return ['Halted', R.why];
+  return ['Ready', 'the program runs; the motors stay at their stop pulse until Run'];
+}
+
+if (typeof module !== 'undefined') module.exports = { fixSoftware, runtimeChannels };

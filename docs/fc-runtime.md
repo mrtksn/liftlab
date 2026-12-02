@@ -204,3 +204,42 @@ New frames (`runner/rn_link.h`), beside the flight firmware's:
 | `RN_LINK_RT_TRACE` 0x8D | from | a traced step: its records |
 
 The Pi (`dfb_pi`) passes them between the ESP32 and the IDE (its lab port, `docs/fc-lab.md`).
+
+## In LiftLab's simulator
+
+A design can fly the same program as the drone: **Computers → Flight software → Fly the IDE's project** takes
+the FC IDE's project as the design's software (`cfg.software`, saved with the design, in fleets and presets).
+The simulator then runs it through the same C (`rt_core.c`, built into `board.wasm` by `runner/fc/build_wasm.sh`)
+on the flight controller's board, at its core rate, instead of LiftLab's flight core. **Back to the flight core**
+undoes it; a design saved without `software` flies the flight core as before.
+
+- **What it gets** (`js/software.js`, `runtimeStep`): the IMU wired to the flight controller in its chip's axes, as
+  the ESP32 reads it; the barometer and magnetometer when the design has them; the downward camera's flow as the
+  Pi relays it (turned to the drone's forward and left, its range, quality and the time it was taken); the battery.
+- **Its outputs** (`runtimeChannels`): the motors wired to the flight controller, then its servos, in that order, as
+  `hw_outputs_raw` lays them out on the drone. Their safe pulse is the ESC's stop pulse (its minimum if it has none).
+- **The ESCs behave as real ones**: each starts only after 1 s of pulses at or below its minimum +25 µs, and stops
+  again without pulses. A program that throttles up sooner leaves its motors still, and the Flight readouts say so.
+- **Its panel** is in the Flight readouts (`js/software-ui.js`): the state as the IDE says it (Ready, Running,
+  Halted, Error), Run, Stop, the knobs, `show` and the last log lines. Run needs the knobs, as on the drone: press it
+  once the program has run a moment.
+- **Failures say what happened**: a program that doesn't compile or is too big for the ESP32 (`Error`, file and line),
+  an output that isn't a number (`Error: stopped: …`, the motors stop), a crash as the simulator shows it.
+- The readouts show the true attitude; the program keeps its own and shows what it likes.
+
+Checked in the browser with a small stabiliser (tick, attitude, armDisarm): it arms, lifts to 1 m with a
+pilot on the throttle, holds level within 1.5° and its heading. Its yaw sign has to match the design's motor
+spins: wrong, the yaw runs away, as it would on the drone.
+
+### The plan from here (software-defined drones)
+
+1. **Done**: LiftLab's simulator runs runtime programs, the same C as the drone.
+2. The Pi becomes a runtime too, with messages between programs (the Pi or the ground sends instructions a program
+   receives).
+3. One firmware: remove `mode=flight` and the old C stack (fc_core, nav_core, learning, supervisor, …). (The old
+   `test_nav` landing check fails on main; a fix sits unmerged on `claude/festive-agnesi-4e1073`, moot once nav goes.)
+4. LiftLab's UI: the FC lab as a full-screen overlay from Computers, Tune inside it; the IDE as the only formula
+   editor (edit, save, delete); no Tune tab, formula cards or apps; presets ship programs.
+
+Not yet: a headless test of the simulator flying a program (the browser check above is by hand); the old flight
+core's overlays (levelling, the sim pilot, Formulas card) still show while a program flies.

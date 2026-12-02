@@ -280,6 +280,10 @@ function boardsStart() {
       const ls = latches().slice(0, 8); frIn(w, ls.map(l => l.travel ?? 0.15));
       w.cargo_setup(ls.length, ls.reduce((m, l, i) => m | (l.closed ? 1 << i : 0), 0)); brt.cargoN = w.cargo_nmsg();
     }
+    if (runtimeOn()) {                                              // the design's own program (software.js): on the flight controller, nothing else
+      if (b.tasks.includes('core')) { brt.rt = null; if (rtStartBoard(w, b)) return; }
+      continue;
+    }
     if (!needsProgram(b)) continue;                                 // (the radio and the latches need no flight program)
     let img; try { img = boardImage(b); } catch (e) { brt.err = `${b.name}: ${e.message}`; return; }
     brt.srcs.set(b.id, boardSrcKey(b.tasks, rnSources()) + '\u0002' + progKey(b));
@@ -656,6 +660,7 @@ function boardsControl(dt) {
     if (tw) radioTick(dt, tlmB, tw, coreB, navB, true);             // (the command module on the ground runs on, and hears nothing)
     return;
   }
+  if (runtimeOn()) { runtimeStep(dt, coreB); return; }             // the design's own program, alone (software.js)
   const W = brt.inst.get(coreB.id), nav = navB && brt.inst.get(navB.id), same = navB && navB.id === coreB.id;
   // Simulator-only known static cable load: no carried weight while slack or supported by the ground.
   if (pend.size || brt.hadCableLoad) {
