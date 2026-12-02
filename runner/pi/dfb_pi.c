@@ -1204,7 +1204,7 @@ int main(int argc, char **argv) {
                      fprintf(rec, ",mix_fc_t_mod256,cmd_alpha_x,cmd_alpha_y,cmd_alpha_z");
                      for (int i = 0; i < (n_mot ? n_mot : 4); i++) fprintf(rec, ",mix_m%d", i + 1);
                      fprintf(rec, "\n"); printf("flight recorder: %s\n", name); }
-          system("ls -1t flights/flight-*.csv 2>/dev/null | tail -n +31 | xargs -r rm -f");   /* (the last 30 flights) */
+          if (system("ls -1t flights/flight-*.csv 2>/dev/null | tail -n +31 | xargs -r rm -f")) { }   /* (the last 30 flights; a failure only leaves more) */
         }
         if (rec) {
           float R9[9]; { float w = in.q[0], x = in.q[1], y = in.q[2], z = in.q[3];

@@ -9,12 +9,12 @@
  *   RT_LOG, RT_TRACE and the events. */
 #include "rt_core.h"
 
-/* Sized for an ESP32-S3 whose heap is about 156 KB at start (its boot log says so): ~90 KB in all (the core 51 KB,
+/* Sized for an ESP32-S3 whose heap is about 156 KB at start (its boot log says so): ~100 KB in all (the core 49 KB,
  * two program slots, a program's image as it comes), the rest for the tasks and the UARTs. js/rt-program.js
  * RT_ARENA_MAX, RT_CODE_MAX and RT_IMG_MAX check a program against these. (The starter: 76 floats, 142 words.) */
 #define RT_ARENA_CAP 1024       /* [floats] a program's memory, inputs and working space */
-#define RT_CODE_CAP 2048        /* [words] a program's steps */
-#define RT_IMG_CAP (12 * 1024)  /* [bytes] the largest program image */
+#define RT_CODE_CAP 3072        /* [words] a program's steps (position hold on flow: ~2030) */
+#define RT_IMG_CAP (16 * 1024)  /* [bytes] the largest program image */
 #define RT_HEAP_SPARE 28000     /* [bytes] left for the three tasks' stacks and the rest, or it doesn't start */
 static char rt_fail[160];       /* why the runtime didn't start (then the flight firmware runs, and says so) */
 static rt_core *RT;

@@ -6,9 +6,9 @@
 const RT_OUT_MAX = 16;     // output channels (rt_core.h RT_OUT_MAX)
 const RT_KNOB_MAX = 32;    // knobs a panel may have (RT_KNOB_MAX)
 const RT_SHOW_MAX = 32;    // values tick may show (RT_SHOW_MAX)
-const RT_IMG_MAX = 12 * 1024;    // the ESP32's runtime (fc/esp32/main/rt_esp.inc RT_IMG_CAP, RT_ARENA_CAP, RT_CODE_CAP)
+const RT_IMG_MAX = 16 * 1024;    // the ESP32's runtime (fc/esp32/main/rt_esp.inc RT_IMG_CAP, RT_ARENA_CAP, RT_CODE_CAP)
 const RT_ARENA_MAX = 1024;       // [floats] a program's memory, inputs and working space
-const RT_CODE_MAX = 2048;        // [words] its steps
+const RT_CODE_MAX = 3072;        // [words] its steps
 // What tick gets as `s`, in this order (rt_core.h rt_sensors: the C fills these floats).
 const RT_S_FIELDS = (() => {
   const { num, arr, opt } = RT, V3 = arr(num, 3);
