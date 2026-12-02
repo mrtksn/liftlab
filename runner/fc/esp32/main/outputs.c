@@ -1,5 +1,6 @@
 /* Motor output adapters: ESC pulse PWM, active-high brushed MOSFET duty PWM, and servo PWM.
- * Each mode has dedicated timers; channels retain airframe order, including mixed motor drivers. */
+ * Each mode has dedicated timers; the channels keep the wiring's order (motors=, then servos=), mixed drivers too.
+ * The runtime's program sets them as raw values (hw_outputs_raw): pulses [µs] and duty 0–1. */
 #include "hw.h"
 #include "esp_board.h"
 #include "driver/ledc.h"
@@ -7,9 +8,10 @@
 #include <stdio.h>
 #include <string.h>
 
-static int8_t motor_ch[FC_MAX_MOTORS], motor_mode[FC_MAX_MOTORS], servo_ch[FC_MAX_JOINTS];
+static int8_t motor_ch[HW_MAX_MOTORS], motor_mode[HW_MAX_MOTORS], servo_ch[HW_MAX_SERVOS];
 static hw_config oc;
 static int outputs_up;
+/* A motor's duty at 0 (stopped) or 1 (full): what it starts with, and its stop. */
 static uint32_t motor_duty(int i,float t) {
   t=t>0?(t<1?t:1):0; /* NaN/negative -> off. */
   if(oc.motor_driver[i]) {
@@ -22,19 +24,19 @@ static uint32_t motor_duty(int i,float t) {
 static uint32_t servo_duty(float us) {return (uint32_t)(us*50*16384.0f/1e6f);}
 static void stop_outputs(void) {
   outputs_up=0;
-  for(int i=0;i<FC_MAX_MOTORS;i++)if(motor_ch[i]>=0)ledc_stop((ledc_mode_t)motor_mode[i],(ledc_channel_t)motor_ch[i],0);
-  for(int j=0;j<FC_MAX_JOINTS;j++)if(servo_ch[j]>=0)ledc_stop(LEDC_LOW_SPEED_MODE,(ledc_channel_t)servo_ch[j],0);
+  for(int i=0;i<HW_MAX_MOTORS;i++)if(motor_ch[i]>=0)ledc_stop((ledc_mode_t)motor_mode[i],(ledc_channel_t)motor_ch[i],0);
+  for(int j=0;j<HW_MAX_SERVOS;j++)if(servo_ch[j]>=0)ledc_stop(LEDC_LOW_SPEED_MODE,(ledc_channel_t)servo_ch[j],0);
 }
 int hw_outputs_init(const hw_config *c,char *log,int logn) {
   if(outputs_up)stop_outputs();
   outputs_up=0;oc=*c;
   memset(motor_ch,-1,sizeof motor_ch);memset(servo_ch,-1,sizeof servo_ch);
   /* A MOSFET must be low before routing PWM, even if a later timer/channel fails. */
-  for(int i=0;i<FC_MAX_MOTORS;i++)if(c->motor_pin[i]>=0 && c->motor_driver[i]) {
+  for(int i=0;i<HW_MAX_MOTORS;i++)if(c->motor_pin[i]>=0 && c->motor_driver[i]) {
     if(gpio_set_level(c->motor_pin[i],0)!=ESP_OK || gpio_set_pull_mode(c->motor_pin[i],GPIO_PULLDOWN_ONLY)!=ESP_OK || gpio_set_direction(c->motor_pin[i],GPIO_MODE_OUTPUT)!=ESP_OK)goto failed;
   }
   int nh=0,nl=0,ne=0,nb=0,ns=0,timers[2][4]={{0}};
-  for(int i=0;i<FC_MAX_MOTORS;i++) {
+  for(int i=0;i<HW_MAX_MOTORS;i++) {
     if(c->motor_pin[i]<0)continue;
     int hs=0;
     ledc_mode_t mode=LEDC_LOW_SPEED_MODE;
@@ -54,7 +56,7 @@ int hw_outputs_init(const hw_config *c,char *log,int logn) {
     motor_ch[i]=(int8_t)ch;motor_mode[i]=(int8_t)mode;
     if(hs)nh++;else nl++;if(brushed)nb++;else ne++;
   }
-  for(int j=0;j<FC_MAX_JOINTS;j++) {
+  for(int j=0;j<HW_MAX_SERVOS;j++) {
     if(c->servo_pin[j]<0)continue;
     if(nl>=SOC_LEDC_CHANNEL_NUM)goto failed;
     if(!timers[0][1]) {
@@ -71,28 +73,13 @@ int hw_outputs_init(const hw_config *c,char *log,int logn) {
 failed:
   stop_outputs();snprintf(log,logn,"PWM outputs refused: timer/channel/GPIO setup failed; outputs stopped");return -1;
 }
-int hw_outputs_ok(int nm,int ns,char *why,int n) {
-  if(!outputs_up){snprintf(why,n,"PWM outputs did not start or were stopped after an error");return 0;}
-  if(nm<0 || nm>FC_MAX_MOTORS || ns<0 || ns>FC_MAX_JOINTS)return 0;
-  for(int i=0;i<nm;i++)if(motor_ch[i]<0){snprintf(why,n,"motor %d has no output",i+1);return 0;}
-  for(int j=0;j<ns;j++)if(servo_ch[j]<0){snprintf(why,n,"servo %d has no output",j+1);return 0;}
-  return 1;
-}
 static int write_motor(int i,float t) {
   return ledc_set_duty((ledc_mode_t)motor_mode[i],(ledc_channel_t)motor_ch[i],motor_duty(i,t))==ESP_OK && ledc_update_duty((ledc_mode_t)motor_mode[i],(ledc_channel_t)motor_ch[i])==ESP_OK;
 }
-void hw_outputs_set(const fc_out *o,int nm,int ns) {
-  if(!outputs_up)return;
-  for(int i=0;i<FC_MAX_MOTORS;i++)if(motor_ch[i]>=0 && !write_motor(i,i<nm?o->motor[i]:0)){stop_outputs();return;}
-  for(int j=0;j<ns && j<FC_MAX_JOINTS;j++)if(servo_ch[j]>=0) {
-    float us=oc.servo_center_us[j]+o->servo[j]*oc.servo_us_per_rad[j];if(!(us==us))us=oc.servo_center_us[j];else us=us<500?500:us>2500?2500:us;
-    if(ledc_set_duty(LEDC_LOW_SPEED_MODE,(ledc_channel_t)servo_ch[j],servo_duty(us))!=ESP_OK || ledc_update_duty(LEDC_LOW_SPEED_MODE,(ledc_channel_t)servo_ch[j])!=ESP_OK){stop_outputs();return;}
-  }
-}
 /* the runtime's channels: the motors' outputs in order, then the servos' */
 static int raw_ch(int k,int *motor) {
-  for(int i=0;i<FC_MAX_MOTORS;i++)if(motor_ch[i]>=0){if(!k--){*motor=1;return i;}}
-  for(int j=0;j<FC_MAX_JOINTS;j++)if(servo_ch[j]>=0){if(!k--){*motor=0;return j;}}
+  for(int i=0;i<HW_MAX_MOTORS;i++)if(motor_ch[i]>=0){if(!k--){*motor=1;return i;}}
+  for(int j=0;j<HW_MAX_SERVOS;j++)if(servo_ch[j]>=0){if(!k--){*motor=0;return j;}}
   return -1;
 }
 int hw_outputs_raw_info(float *safe,float *lo,float *hi,int cap) {
@@ -122,5 +109,5 @@ int hw_outputs_raw(const float *v,int n) {
 }
 void hw_outputs_safe(void) {
   if(!outputs_up)return;
-  for(int i=0;i<FC_MAX_MOTORS;i++)if(motor_ch[i]>=0 && !write_motor(i,0)){stop_outputs();return;}
+  for(int i=0;i<HW_MAX_MOTORS;i++)if(motor_ch[i]>=0 && !write_motor(i,0)){stop_outputs();return;}
 }

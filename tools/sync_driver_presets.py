@@ -4,7 +4,7 @@ import json,pathlib,sys
 root=pathlib.Path(__file__).resolve().parent.parent
 header=(root/'runner/fc/esp32/main/custom_sensors.h').read_text()
 presets={'10dof':{'label':'10DOF: MPU6050 + BMP180 + HMC5883L','code':header}}
-sections=[('IMU',('custom_imu_init(int addr)','custom_imu_read(fc_imu *m)'),'m'),('BAROMETER',('custom_baro_init(int addr)','custom_baro_read(float *alt)'),'alt'),('COMPASS',('custom_mag_init(int addr)','custom_mag_read(float out[3])'),'out')]
+sections=[('IMU',('custom_imu_init(int addr)','custom_imu_read(hw_imu *m)'),'m'),('BAROMETER',('custom_baro_init(int addr)','custom_baro_read(float *alt)'),'alt'),('COMPASS',('custom_mag_init(int addr)','custom_mag_read(float out[3])'),'out')]
 for key,section,label in [('mpu6050','IMU','MPU6050'),('bmp180','BAROMETER','BMP180'),('hmc5883l','COMPASS','HMC5883L')]:
     code=header
     for other,names,arg in sections:

@@ -1,35 +1,48 @@
 /* The flight controller's hardware: the wiring (kept in flash, changed over the link), the sensors on the I2C
- * bus, the ESC and servo pulses, and the battery voltage. */
+ * bus, the ESC and servo pulses, and the battery voltage. Nothing about flying: the runtime's program does that
+ * (docs/fc-runtime.md). */
 #ifndef DFB_HW_H
 #define DFB_HW_H
 #include <stdint.h>
-#include "fc_core.h"
-#include "radio_link.h"
+
+#define HW_MAX_MOTORS 12
+#define HW_MAX_SERVOS 8
+/* One IMU sample: the sensor's axes, rad/s and m/s² (the accelerometer reads +g up when level); the barometer's
+ * height [m] from where it started and the compass, when there are new ones. */
+typedef struct {
+  float gyro[3], acc[3]; int have_gyro;
+  float baro_alt; int have_baro;
+  float mag[3]; int have_mag;
+} hw_imu;
+typedef hw_imu fc_imu;   /* (a custom_sensors.h written for the flight firmware: the same sample) */
 
 #define HW_VERSION 21
+/* The saved wiring (NVS "hw"). Its layout stays as it was saved: fields marked (retired) belonged to the flight
+ * firmware that's gone (its radio, level trim, pack voltage, telemetry rate, mode); they're kept so a saved blob
+ * still loads, and nothing reads them. */
 typedef struct {
   uint32_t version;
-  int8_t motor_pin[FC_MAX_MOTORS];   /* −1: not wired */
-  int8_t servo_pin[FC_MAX_JOINTS];
+  int8_t motor_pin[HW_MAX_MOTORS];   /* −1: not wired */
+  int8_t servo_pin[HW_MAX_SERVOS];
   int16_t esc_hz, esc_min_us, esc_max_us;          /* standard PWM ESCs: 50–490 Hz, 1000–2000 µs (stop pulse: esc_stop_us) */
-  int16_t servo_center_us[FC_MAX_JOINTS];
-  float servo_us_per_rad[FC_MAX_JOINTS];           /* negative: the servo turns the other way */
+  int16_t servo_center_us[HW_MAX_SERVOS];
+  float servo_us_per_rad[HW_MAX_SERVOS];           /* negative: the servo turns the other way */
   int8_t sda, scl;
   int8_t batt_pin; float batt_divider;             /* ADC pin (−1: none) and the divider's ratio (pack V / pin V) */
-  int16_t rate_hz, telem_hz;                       /* control loop, telemetry */
-  float vref;                                      /* the pack voltage the airframe's thrust is for (16: 4S) */
+  int16_t rate_hz, telem_hz;                       /* the runtime's loop [Hz]; telem_hz (retired) */
+  float vref;                                      /* (retired) */
   int32_t link_baud;                               /* the Pi's serial link (and the USB port): 921600 for the learning */
-  int8_t crsf_rx, crsf_tx;                         /* the radio receiver's UART (CRSF at 420000 baud): its TX to crsf_rx, −1: none */
-  int16_t elrs_rate, elrs_ratio;                   /* the ExpressLRS packet rate [Hz] and telemetry ratio (1:n) set on the radio */
+  int8_t crsf_rx, crsf_tx;                         /* (retired) */
+  int16_t elrs_rate, elrs_ratio;                   /* (retired) */
   int8_t imu_driver, baro_driver, mag_driver; /* -1 disabled, 0 auto, 1/2 named, 3 custom C */
   uint8_t imu_addr, baro_addr, mag_addr; /* 0 auto, otherwise 7-bit I2C address */
   float mag_matrix[9], mag_bias[3], mag_scale[3]; /* sensor axes -> body; bias in microtesla */
   /* Appended: v2–v5 blobs retain their layout and migrate to ESC defaults. */
-  uint8_t motor_driver[FC_MAX_MOTORS]; /* 0 ESC pulse PWM, 1 active-high brushed MOSFET duty PWM */
-  uint8_t motor_max_pct[FC_MAX_MOTORS]; /* brushed duty ceiling, 1–100%; ESC ignores it */
+  uint8_t motor_driver[HW_MAX_MOTORS]; /* 0 ESC pulse PWM, 1 active-high brushed MOSFET duty PWM */
+  uint8_t motor_max_pct[HW_MAX_MOTORS]; /* brushed duty ceiling, 1–100%; ESC ignores it */
   int32_t brushed_hz;                 /* one shared brushed timer frequency, 1000–30000 Hz */
-  /* Appended in v7 (v6 blobs migrate to ExpressLRS and the defaults): the pilot's radio link (radio_link.h) and the
-   * packet links' settings (esp_radio/radio_cfg.h). */
+  /* Appended in v7–v11, (retired): the flight firmware's radio links, binding phrase, Wi-Fi network and the other
+   * drones (radio=, radio2=, bind=, wifi=, nrf24=, peers=, fleet=). */
   int8_t radio_kind;                  /* RLINK_ELRS (its rate and ratio above), RLINK_ESPNOW, RLINK_WIFI, RLINK_SERIAL, RLINK_NRF24 */
   int8_t radio_channel;               /* ESP-NOW, Wi-Fi access point: the Wi-Fi channel, 1–13 */
   int8_t radio_opt;                   /* ESP-NOW: long range (1); Wi-Fi: joins a network (1) or makes one (0); serial: half (1) */
@@ -57,8 +70,7 @@ typedef struct {
    * (esc_us=MIN,MAX,STOP). At zero throttle the motors get STOP µs instead of MIN; 0: MIN, as standard ESCs want. */
   int16_t esc_stop_us;
   int16_t esc_pad;
-  /* Also v12: the companion link over MQTT beside the UART (link=mqtt,HOST[,PORT], link_topic=PREFIX; the network is
-   * wifi=SSID,PASSWORD): 0 the UART only. */
+  /* Also v12, (retired): the companion link over MQTT (link=mqtt, link_topic=). */
   int8_t link_mqtt;
   int8_t link_pad;
   uint16_t link_port;
@@ -68,10 +80,7 @@ typedef struct {
    * settings and airframes. −1: the link shares UART0 with the USB port (GPIO 1 and 3 on an ESP32 DevKit). */
   int8_t link_tx, link_rx;
   int8_t link_uart_pad[2];
-  /* Appended in v14 (v13 blobs migrate with boot): which way is level (level=): 0 boot, as it sits when it starts
-   * (the gyro's offset is measured then too: still, and level unless told otherwise); 1 off, the IMU mount as the
-   * airframe says; 2 a trim of level_deg (roll, pitch [deg]: what a level drone reads; the `level` command measures
-   * it), for a drone that starts on a slope. */
+  /* Appended in v14, (retired): the flight firmware's level trim (level=). */
   int8_t level_mode;
   int8_t level_pad[3];
   float level_deg[2];
@@ -81,8 +90,7 @@ typedef struct {
   int8_t batt2_pin;
   int8_t batt2_pad[3];
   float batt2_divider;
-  /* Appended in v16 (v15 blobs migrate with 0): the IMU board turned about straight up (level_yaw=DEG, −180…180,
-   * counter-clockwise seen from above), on top of level= (fc_core.h fc_level_yaw): gravity can't tell it, so it's set. */
+  /* Appended in v16, (retired): level_yaw=. */
   float level_yaw;
   uint8_t tof_addr;             /* TOF250 7-bit I2C address, 0 disabled */
   /* Appended in v18 (v17 blobs migrate with none): a power monitor on the sensors' I2C bus (pmon=CHIP,ADDR,USE,SHUNT…;
@@ -110,9 +118,8 @@ typedef struct {
    * acc_bias 0 and acc_scale 1 (the defaults): not calibrated, and the gain that reads 1 g lying still is measured
    * at power-up instead (flight.c). */
   float acc_bias[3], acc_scale[3], gyro_bias[3];
-  /* Appended in v21 (v20 blobs migrate to the flight firmware): what this board runs (mode=): 0 the flight firmware,
-   * 1 the runtime (docs/fc-runtime.md: the program's tick and nothing else); and the runtime's link watch (rt_hb=S):
-   * it panics when the IDE's knobs stop coming for this long [ms] (0: never). */
+  /* Appended in v21: rt_mode (retired: there is one firmware, the runtime); the runtime's link watch (rt_hb=S): it
+   * panics when the IDE's knobs stop coming for this long [ms] (0: never). */
   int8_t rt_mode;
   int8_t rt_pad;
   int16_t rt_hb_ms;
@@ -126,22 +133,13 @@ int hw_save(const hw_config *c);
  * Returns 0, or −1 with why in err (then nothing changed). */
 int hw_set(hw_config *c, const char *line, char *err, int errn);
 void hw_describe(const hw_config *c, char *out, int n);
-/* The pilot's radio link as set (radio_link.h). */
-void hw_radio(const hw_config *c, rlink_cfg *L);
-/* The second link (radio2=): 0 and L, or −1: none. */
-int hw_radio2(const hw_config *c, rlink_cfg *L);
-/* The other drones' channel (peers=), 0: off. */
-int hw_peers(const hw_config *c);
-/* Wi-Fi (radio=wifi/espnow, peers) and link_uart set together on a chip without the memory for both (LB_WIFI_BESIDE_LINK_UART 0) */
-int hw_wifi_crowded(const hw_config *c);
+/* 1 if line sets one of the flight firmware's retired settings (radio=, level=, vref=, …): the board says so and
+ * takes it as done, so an older page's wiring still installs. */
+int hw_retired(const char *line);
 /* How many motors and servos have a pin (0 on a fresh board: nothing is driven). */
 int hw_outputs_wired(const hw_config *c);
 /* What usually answers at a 7-bit I2C address (a guess from the address alone). */
 const char *hw_i2c_name(int addr);
-
-/* airframe blob in flash */
-int hw_airframe_load(uint8_t *buf, uint32_t cap, uint32_t *len);
-int hw_airframe_save(const uint8_t *buf, uint32_t len);
 
 /* sensors */
 typedef struct {
@@ -152,7 +150,7 @@ typedef struct {
 } hw_sensors;
 int hw_sensors_init(const hw_config *c, hw_sensors *s, char *log, int logn);
 /* One IMU sample in the sensor's axes (rad/s, m/s²). Returns 0 or an error. */
-int hw_imu_read(fc_imu *m);
+int hw_imu_read(hw_imu *m);
 /* Barometer: start/finish a reading; height [m] above where it was switched on. Returns 1 when a new one came. */
 int hw_baro_read(float *alt);
 /* Poll the TOF250 without waiting for its register to settle. Returns 1 for a completed attempt.
@@ -172,7 +170,7 @@ float hw_acc_gain(void);
 /* 1 when the wiring has the IMU's calibration (acc_bias, acc_scale: hw_config). */
 int hw_acc_calibrated(void);
 /* A reading from hw_imu_read back as the chip gave it (its axes, before calibration, gain and gyro offset). */
-void hw_imu_uncal(const fc_imu *m, float acc[3], float gyro[3]);
+void hw_imu_uncal(const hw_imu *m, float acc[3], float gyro[3]);
 /* The IMU stopped answering (or none was found at the start): resets the I2C bus (clocking out a chip that holds
  * SDA) and sets the IMU up again, its registers rewritten, else the chip reset (100 ms), else looked for again.
  * 0 when it answers again; msg says what was done or what's wrong. From the sensor task only. */
@@ -180,11 +178,10 @@ int hw_imu_recover(hw_sensors *s, char *msg, int n);
 /* Every address that answers on the sensors' I2C bus, with what usually sits there, as one line. Returns how many. */
 int hw_i2c_scan(char *out, int n);
 
-/* outputs: throttles 0–1; zero becomes ESC minimum pulse or MOSFET zero duty, servo angles in rad */
+/* outputs: every ESC at its stop pulse (its minimum without one), every MOSFET at zero duty, every servo centred from
+ * the start; then the runtime's values. */
 int hw_outputs_init(const hw_config *c, char *log, int logn);
-int hw_outputs_ok(int n_motors, int n_servos, char *why, int whyn);   /* 1 if each of them has a working output */
-void hw_outputs_set(const fc_out *o, int n_motors, int n_servos);
-void hw_outputs_safe(void);   /* ESC minimum pulses, MOSFETs at zero duty */
+void hw_outputs_safe(void);   /* ESC stop pulses, MOSFETs at zero duty */
 /* The runtime's outputs (docs/fc-runtime.md): the wired channels, motors then servos, each as the program gives it:
  * an ESC's or a servo's pulse [µs], a brushed motor's duty 0–1. hw_outputs_raw_info says how many there are and each
  * one's safe value and limits; hw_outputs_raw sends n of them (0 if they went out). */

@@ -6,6 +6,7 @@
 #include "../runner/fc/esp32/main/outputs.c"
 #include "../runner/fc/esp32/main/config.c"
 #include "../runner/fc/esp32/main/hw_migration.h"
+enum { RLINK_ELRS = 0, RLINK_ESPNOW, RLINK_WIFI, RLINK_SERIAL, RLINK_NRF24 };   /* (the saved blobs' retired radio fields, as radio_link.h numbered them: the migration still carries them) */
 static ledc_timer_config_t timer_cfg[2][4];
 static ledc_channel_config_t channels[2][8];
 static uint32_t duty[2][8];static int stopped[2][8],gpio_low[64],gpio_pulled[64],calls,fail_at;
@@ -22,22 +23,22 @@ static uint32_t motor_actual(int i){return duty[motor_mode[i]][motor_ch[i]];}
 static hw_config config(void){hw_config c={0};c.version=HW_VERSION;memset(c.motor_pin,-1,sizeof c.motor_pin);memset(c.servo_pin,-1,sizeof c.servo_pin);memset(c.motor_max_pct,100,sizeof c.motor_max_pct);c.brushed_hz=20000;c.esc_hz=400;c.esc_min_us=1000;c.esc_max_us=2000;c.servo_center_us[0]=1500;c.servo_us_per_rad[0]=636;return c;}
 int main(void){
   char log[160];hw_config c=config();c.motor_pin[0]=4;c.motor_pin[1]=5;c.motor_pin[2]=6;c.servo_pin[0]=10;c.motor_driver[0]=c.motor_driver[2]=1;c.motor_max_pct[0]=60;
-  assert(!hw_outputs_init(&c,log,sizeof log));assert(hw_outputs_ok(3,1,log,sizeof log));
-  assert(motor_actual(0)==0 && motor_actual(2)==0 && motor_actual(1)==6553);
+  assert(!hw_outputs_init(&c,log,sizeof log));
+  assert(motor_actual(0)==0 && motor_actual(2)==0 && motor_actual(1)==6553);   /* stopped: MOSFETs at zero, the ESC at its minimum */
   for(int i=0;i<3;i++){int m=motor_mode[i],ch=motor_ch[i];ledc_timer_config_t *tc=&timer_cfg[m][channels[m][ch].timer_sel];assert(tc->freq_hz==(c.motor_driver[i]?20000u:400u));assert(tc->duty_resolution==(c.motor_driver[i]?10:14));}
   assert(timer_cfg[0][1].freq_hz==50);
-  fc_out o={0};o.motor[0]=1;o.motor[1]=1;o.motor[2]=0.5f;hw_outputs_set(&o,3,1);
-  assert(motor_actual(0)==613 && motor_actual(1)==13107 && motor_actual(2)==511);
-  o.motor[0]=NAN;o.motor[1]=NAN;o.motor[2]=-1;hw_outputs_set(&o,3,1);assert(motor_actual(0)==0 && motor_actual(1)==6553 && motor_actual(2)==0);
-  o.motor[0]=2;o.motor[2]=2;hw_outputs_set(&o,3,1);assert(motor_actual(0)==613 && motor_actual(2)==1023);
-  hw_outputs_safe();assert(motor_actual(0)==0 && motor_actual(2)==0 && motor_actual(1)==6553);
-  hw_outputs_set(&o,1,0);assert(motor_actual(2)==0); /* no leftover duty on unused outputs */
-  fail_at=calls+1;hw_outputs_set(&o,3,1);assert(!hw_outputs_ok(3,1,log,sizeof log));for(int i=0;i<3;i++)assert(stopped[motor_mode[i]][motor_ch[i]]);
+  { float v[4]={1,2000,0.5f,1500};assert(!hw_outputs_raw(v,4));   /* a MOSFET's duty is capped at motor_max (60%) */
+    assert(motor_actual(0)==613 && motor_actual(1)==13107 && motor_actual(2)==511);
+    float w[4]={NAN,NAN,-1,1500};assert(!hw_outputs_raw(w,4));assert(motor_actual(0)==0 && motor_actual(1)==(uint32_t)(500*400*16384.0f/1e6f) && motor_actual(2)==0);
+    float x[4]={2,2000,2,1500};assert(!hw_outputs_raw(x,4));assert(motor_actual(0)==613 && motor_actual(2)==1023);
+    hw_outputs_safe();assert(motor_actual(0)==0 && motor_actual(2)==0 && motor_actual(1)==6553);
+    fail_at=calls+1;assert(hw_outputs_raw(x,4));for(int i=0;i<3;i++)assert(stopped[motor_mode[i]][motor_ch[i]]);
+    assert(hw_outputs_raw(x,4)==-1); }   /* stopped after an error: nothing more goes out */
   fail_at=0;calls=0;assert(!hw_outputs_init(&c,log,sizeof log));int setup_calls=calls;
-  for(int f=1;f<=setup_calls;f++){calls=0;fail_at=f;assert(hw_outputs_init(&c,log,sizeof log));assert(!hw_outputs_ok(3,1,log,sizeof log));}
+  for(int f=1;f<=setup_calls;f++){calls=0;fail_at=f;assert(hw_outputs_init(&c,log,sizeof log));{float sf[16],lo[16],hi[16];assert(!hw_outputs_raw_info(sf,lo,hi,16));}}
   fail_at=0;calls=0;
-  c=config();for(int i=0;i<FC_MAX_MOTORS && i<LB_PWM_OUTPUTS-1;i++){c.motor_pin[i]=i+1;c.motor_driver[i]=i%2;}c.servo_pin[0]=40;
-  assert(!hw_outputs_init(&c,log,sizeof log));assert(hw_outputs_ok(LB_PWM_OUTPUTS-1<FC_MAX_MOTORS?LB_PWM_OUTPUTS-1:FC_MAX_MOTORS,1,log,sizeof log));
+  c=config();for(int i=0;i<HW_MAX_MOTORS && i<LB_PWM_OUTPUTS-1;i++){c.motor_pin[i]=i+1;c.motor_driver[i]=i%2;}c.servo_pin[0]=40;
+  assert(!hw_outputs_init(&c,log,sizeof log));{float sf[16],lo[16],hi[16];const int nm=LB_PWM_OUTPUTS-1<HW_MAX_MOTORS?LB_PWM_OUTPUTS-1:HW_MAX_MOTORS;assert(hw_outputs_raw_info(sf,lo,hi,16)==nm+1);}
   hw_config old=config(),restored=config();old.version=5;old.motor_pin[0]=27;old.imu_driver=3;old.mag_scale[0]=1.5f;
   assert(lb_hw_restore(&restored,&old,offsetof(hw_config,motor_driver)));assert(restored.motor_pin[0]==27 && restored.imu_driver==3 && restored.mag_scale[0]==1.5f);assert(restored.motor_driver[0]==0 && restored.motor_max_pct[0]==100 && restored.brushed_hz==20000);
   old.version=4;restored=config();restored.imu_driver=0;assert(lb_hw_restore(&restored,&old,(offsetof(hw_config,imu_driver)+3u)&~3u));assert(restored.motor_pin[0]==27 && restored.imu_driver==0);
@@ -98,17 +99,18 @@ int main(void){
     assert(strstr(hw_i2c_name(0x40),"INA3221")&&strstr(hw_i2c_name(0x41),"INA"));
   }
   /* A fresh board drives nothing: no motor or servo pin until the wiring is sent. */
-  assert(!hw_outputs_wired(&settings));for(int i=0;i<FC_MAX_MOTORS;i++)assert(settings.motor_pin[i]==-1);for(int j=0;j<FC_MAX_JOINTS;j++)assert(settings.servo_pin[j]==-1);
-  assert(!hw_outputs_init(&settings,log,sizeof log)&&strstr(log,"0 ESCs")&&strstr(log,"0 MOSFETs")&&strstr(log,"0 servos"));assert(!hw_outputs_ok(1,0,log,sizeof log));
+  assert(!hw_outputs_wired(&settings));for(int i=0;i<HW_MAX_MOTORS;i++)assert(settings.motor_pin[i]==-1);for(int j=0;j<HW_MAX_SERVOS;j++)assert(settings.servo_pin[j]==-1);
+  assert(!hw_outputs_init(&settings,log,sizeof log)&&strstr(log,"0 ESCs")&&strstr(log,"0 MOSFETs")&&strstr(log,"0 servos"));{float sf[4],lo[4],hi[4];assert(!hw_outputs_raw_info(sf,lo,hi,4));}
   {hw_config w=settings;assert(!hw_set(&w,"motors=4",log,sizeof log)&&hw_outputs_wired(&w)==1);}
   assert(strstr(hw_i2c_name(0x0D),"QMC5883L")&&strstr(hw_i2c_name(0x1E),"HMC5883L")&&strstr(hw_i2c_name(0x68),"MPU")&&strstr(hw_i2c_name(0x77),"BMP180")&&!strcmp(hw_i2c_name(0x50),"unknown"));
   assert(!hw_check(&settings,log,sizeof log));assert(!hw_set(&settings,"motor_driver=1,0,1,0",log,sizeof log));assert(!hw_set(&settings,"motor_max=60,100,70,100",log,sizeof log));assert(!hw_set(&settings,"brushed_hz=30000",log,sizeof log));
-  {hw_config c=settings;char e[200];assert(!hw_set(&c,"level=off",e,sizeof e)&&c.level_mode==1);assert(!hw_set(&c,"level=2.5,-4",e,sizeof e)&&c.level_mode==2&&c.level_deg[0]==2.5f&&c.level_deg[1]==-4.0f);
-    char d[1200];hw_describe(&c,d,sizeof d);assert(strstr(d," level=2.5,-4.0"));
-    assert(!hw_set(&c,"level=-81,39",e,sizeof e)&&c.level_deg[0]==-81.0f);   /* (a board on its edge) */
-    assert(!hw_set(&c,"level_yaw=90",e,sizeof e)&&c.level_yaw==90.0f);hw_describe(&c,d,sizeof d);assert(strstr(d," level_yaw=90"));
-    const char *badl[]={"level=175,0","level=0,95","level=1","level=up","level=1,2,3","level_yaw=200","level_yaw=x","level_yaw="};for(unsigned i=0;i<8;i++){hw_config b=c;assert(hw_set(&c,badl[i],e,sizeof e));assert(!memcmp(&b,&c,sizeof c));}
-    assert(!hw_set(&c,"level=boot",e,sizeof e)&&c.level_mode==0);hw_describe(&c,d,sizeof d);assert(strstr(d," level=boot"));}
+  /* The flight firmware's settings are retired: hw_set doesn't take them, hw_retired says they're among them (the board
+   * answers them as done, so an older page's wiring still installs), and show leaves them out. */
+  {const char *gone[]={"radio=elrs,250,4","radio2=none","bind=x","fleet=x","peers=off","wifi=a,b","link=uart","link_topic=x","level=boot","level_yaw=0","mode=runtime","vref=16","crsf=-1","nrf24=-1","telemetry=20","elrs=250,4"};
+   for(unsigned i=0;i<sizeof gone/sizeof *gone;i++){hw_config b=settings;assert(hw_retired(gone[i]));assert(hw_set(&b,gone[i],log,sizeof log));assert(!memcmp(&b,&settings,sizeof b));}
+   const char *kept[]={"motors=4","rate=500","rt_hb=0.3","tof=82","levels=1","radios=1","mode"};for(unsigned i=0;i<sizeof kept/sizeof *kept;i++)assert(!hw_retired(kept[i]));
+   char d[1200];hw_describe(&settings,d,sizeof d);assert(!strstr(d,"radio")&&!strstr(d,"level")&&!strstr(d,"vref")&&!strstr(d,"mode=")&&!strstr(d,"bind")&&!strstr(d,"crsf")&&strstr(d,"rt_hb=0.50"));
+   hw_config r=settings;r.radio_kind=99;r.crsf_rx=r.crsf_tx=r.sda;r.peer_channel=40;strcpy(r.bind,"");assert(!hw_check(&r,log,sizeof log));}   /* (old radio values in a saved blob don't matter) */
   {hw_config c=settings;char e[200],d[1200];assert(c.batt2_pin==-1);hw_describe(&c,d,sizeof d);assert(strstr(d," battery2=-1"));   /* a second pack's voltage */
     int a1=-1,a2=-1;for(int p=0;p<SOC_GPIO_PIN_COUNT&&a2<0;p++)if(lb_adc_pin(p)&&p!=c.sda&&p!=c.scl){if(a1<0)a1=p;else a2=p;}
     char l[40];snprintf(l,sizeof l,"battery2=%d,2",a2);assert(!hw_set(&c,l,e,sizeof e)&&c.batt2_pin==a2&&c.batt2_divider==2.0f);hw_describe(&c,d,sizeof d);snprintf(l,sizeof l," battery2=%d,2.0",a2);assert(strstr(d,l));
@@ -119,18 +121,6 @@ int main(void){
   const char *bad[]={"motor_driver=2","motor_driver=0.5","motor_driver=NaN","motor_max=0","motor_max=101","motor_max=10.5","brushed_hz=999","brushed_hz=30001","brushed_hz=20000.5","motor_driver=1,0,1,0,1,0,1,0,1,0,1,0,1","brushed_hz=20000junk"};
   for(unsigned i=0;i<sizeof bad/sizeof *bad;i++){hw_config before=settings;assert(hw_set(&settings,bad[i],log,sizeof log));assert(!memcmp(&settings,&before,sizeof settings));}
   assert(!hw_set(&settings,"motor_driver=",log,sizeof log));assert(settings.motor_driver[0]==0 && settings.motor_driver[11]==0);assert(!hw_set(&settings,"motor_max=",log,sizeof log));assert(settings.motor_max_pct[0]==100);
-  assert(!hw_set(&settings,"radio2=espnow,6",log,sizeof log));{rlink_cfg L2;assert(!hw_radio2(&settings,&L2)&&L2.kind==RLINK_ESPNOW&&L2.channel==6);}
-  {const char *no2[]={"radio2=elrs,250,4","radio2=serial,115200,up","radio2=bogus"};for(unsigned i=0;i<3;i++){hw_config before=settings;assert(hw_set(&settings,no2[i],log,sizeof log));assert(!memcmp(&settings,&before,sizeof settings));}}
-  {hw_config before=settings;assert(hw_set(&settings,"radio=wifi,ap,6",log,sizeof log)&&strstr(log,"ESP-NOW and Wi-Fi"));assert(!memcmp(&settings,&before,sizeof settings));}
-  {char d[900];hw_describe(&settings,d,sizeof d);assert(strstr(d,"radio2=espnow,6"));}
-  assert(!hw_set(&settings,"radio2=none",log,sizeof log)&&settings.radio2_kind==-1);
-  assert(settings.peer_channel==0&&!hw_peers(&settings)&&!strcmp(settings.fleet,"liftlab"));
-  assert(!hw_set(&settings,"peers=6",log,sizeof log)&&hw_peers(&settings)==6&&!hw_set(&settings,"fleet=our fleet",log,sizeof log)&&!strcmp(settings.fleet,"our fleet"));
-  assert(!hw_set(&settings,"radio2=espnow,6",log,sizeof log));
-  {const char *nop[]={"radio2=espnow,7","peers=14","peers=x","fleet=","fleet=12345678901234567890123456789012","radio2=ble"};for(unsigned i=0;i<6;i++){hw_config before=settings;assert(hw_set(&settings,nop[i],log,sizeof log));assert(!memcmp(&settings,&before,sizeof settings));}}
-  {hw_config before=settings;assert(hw_set(&settings,"radio2=none",log,sizeof log)==0);assert(hw_set(&settings,"radio=wifi,ap,6",log,sizeof log)&&strstr(log,"Wi-Fi"));settings=before;}
-  {char d[1000];hw_describe(&settings,d,sizeof d);assert(strstr(d,"peers=6")&&strstr(d,"fleet=(set, 9 characters)")&&!strstr(d,"our fleet"));}
-  assert(!hw_set(&settings,"peers=off",log,sizeof log)&&!hw_peers(&settings)&&!hw_set(&settings,"radio2=none",log,sizeof log));
   char text[800];hw_describe(&settings,text,sizeof text);assert(strstr(text,"motor_driver=") && strstr(text,"motor_max=") && strstr(text,"brushed_hz=30000"));
   struct {char text[8];char canary[8];} small;memset(&small,42,sizeof small);hw_describe(&settings,small.text,sizeof small.text);assert(small.text[7]==0);for(int i=0;i<8;i++)assert(small.canary[i]==42);
   /* An ESC with a stop pulse under its running range: stopped gets the stop pulse, any throttle the range. */
@@ -138,44 +128,28 @@ int main(void){
    assert(!hw_set(&e,"esc_us=1070,1940,550",log,sizeof log)&&e.esc_stop_us==550);assert(!hw_set(&e,"esc_hz=490",log,sizeof log));assert(!hw_check(&e,log,sizeof log));
    {char d[1000];hw_describe(&e,d,sizeof d);assert(strstr(d,"esc_us=1070,1940,550"));}
    assert(!hw_outputs_init(&e,log,sizeof log));
-   uint32_t stop=(uint32_t)(550.0f*490*16384.0f/1e6f),idle=(uint32_t)((1070+0.06f*870)*490*16384.0f/1e6f),full=(uint32_t)(1940.0f*490*16384.0f/1e6f);
+   uint32_t stop=(uint32_t)(550.0f*490*16384.0f/1e6f),full=(uint32_t)(1940.0f*490*16384.0f/1e6f);
    assert(motor_actual(0)==stop&&motor_actual(1)==stop);   /* the first pulse is the stop pulse */
-   fc_out q={0};q.motor[0]=0.06f;q.motor[1]=1;hw_outputs_set(&q,2,0);assert(motor_actual(0)==idle&&motor_actual(1)==full);
-   q.motor[0]=NAN;q.motor[1]=-1;hw_outputs_set(&q,2,0);assert(motor_actual(0)==stop&&motor_actual(1)==stop);
-   q.motor[0]=1;q.motor[1]=1;hw_outputs_set(&q,2,0);hw_outputs_safe();assert(motor_actual(0)==stop&&motor_actual(1)==stop);
+   {float sf[4],lo[4],hi[4];assert(hw_outputs_raw_info(sf,lo,hi,4)==2&&sf[0]==550&&sf[1]==550);}   /* and the runtime's safe value */
+   float q[2]={1122,1940};assert(!hw_outputs_raw(q,2));assert(motor_actual(0)==(uint32_t)(1122.0f*490*16384.0f/1e6f)&&motor_actual(1)==full);
+   hw_outputs_safe();assert(motor_actual(0)==stop&&motor_actual(1)==stop);
    const char *nostop[]={"esc_us=1070,1940,1000","esc_us=1070,1940,200","esc_us=1070,1940,550.5","esc_us=1070,1940,550,1"};
    for(unsigned i=0;i<4;i++){hw_config before=e;assert(hw_set(&e,nostop[i],log,sizeof log));assert(!memcmp(&e,&before,sizeof e));}
    assert(!hw_set(&e,"esc_us=1070,1940",log,sizeof log)&&e.esc_stop_us==0);   /* two values clear it */
    assert(!hw_outputs_init(&e,log,sizeof log));assert(motor_actual(0)==(uint32_t)(1070.0f*490*16384.0f/1e6f));
    e.esc_stop_us=1000;assert(hw_check(&e,log,sizeof log));}
-  /* The companion link over MQTT: link=mqtt,HOST[,PORT], link_topic=PREFIX; it needs a network and the Wi-Fi to itself. */
-  {hw_config m;hw_defaults(&m);assert(!m.link_mqtt&&m.link_port==1883&&!strcmp(m.link_prefix,"liftlab"));
-   {hw_config before=m;assert(hw_set(&m,"link=mqtt,192.168.1.100",log,sizeof log)&&strstr(log,"wifi=SSID")&&!memcmp(&m,&before,sizeof m));}   /* no network yet: refused, said why */
-   assert(!hw_set(&m,"wifi=KL-CAM",log,sizeof log));                              /* (an open network: no password) */
-   assert(!hw_set(&m,"link=mqtt,192.168.1.100",log,sizeof log)&&m.link_mqtt&&m.link_port==1883&&!strcmp(m.link_host,"192.168.1.100")&&!hw_check(&m,log,sizeof log));
-   assert(!hw_set(&m,"link=mqtt,broker.local,1884",log,sizeof log)&&m.link_port==1884&&!strcmp(m.link_host,"broker.local"));
-   assert(!hw_set(&m,"link_topic=liftlab/a13",log,sizeof log)&&!strcmp(m.link_prefix,"liftlab/a13"));
-   {char d[1200];hw_describe(&m,d,sizeof d);assert(strstr(d,"link=mqtt,broker.local,1884 link_topic=liftlab/a13"));}
-   const char *nolink[]={"link=mqtt,","link=mqtt,bad host","link=mqtt,h,0","link=mqtt,h,70000","link=mqtt,h,12x","link=tcp,h","link_topic=","link_topic=/a","link_topic=a/","link_topic=a/#","link_topic=a b"};
-   for(unsigned i=0;i<sizeof nolink/sizeof *nolink;i++){hw_config before=m;assert(hw_set(&m,nolink[i],log,sizeof log));assert(!memcmp(&m,&before,sizeof m));}
-   {hw_config w=m;assert(hw_set(&w,"radio=wifi,ap,6",log,sizeof log)&&strstr(log,"link=mqtt"));w.radio_kind=RLINK_WIFI;assert(hw_check(&w,log,sizeof log)&&strstr(log,"link=mqtt"));}
-   {hw_config w=m;w.peer_channel=6;assert(hw_check(&w,log,sizeof log));}
-   assert(!hw_set(&m,"link=uart",log,sizeof log)&&!m.link_mqtt&&!hw_check(&m,log,sizeof log));}
   {hw_config u;hw_defaults(&u);assert(u.link_tx==-1&&u.link_rx==-1);   /* the companion link on pins of its own */
 #if CONFIG_IDF_TARGET_ESP32
    assert(!hw_set(&u,"link_uart=32,34",log,sizeof log)&&u.link_tx==32&&u.link_rx==34&&!hw_check(&u,log,sizeof log));   /* (34: input only, fine for RX) */
    assert(hw_set(&u,"link_uart=34,32",log,sizeof log));                        /* an input-only pin can't send */
    assert(hw_set(&u,"motors=32",log,sizeof log)&&strstr(log,"twice"));          /* a pin used twice */
    assert(hw_set(&u,"link_uart=32",log,sizeof log));
-   assert(hw_set(&u,"radio=wifi,ap,6",log,sizeof log)&&strstr(log,"no memory for both"));   /* Wi-Fi and the link's UART: not both here */
-   assert(hw_set(&u,"peers=6",log,sizeof log)&&strstr(log,"no memory for both"));
-   {hw_config w=u;w.link_tx=w.link_rx=-1;assert(!hw_set(&w,"radio=wifi,ap,6",log,sizeof log)&&hw_set(&w,"link_uart=32,34",log,sizeof log));}
 #elif CONFIG_IDF_TARGET_ESP32C3
    assert(hw_set(&u,"link_uart=4,5",log,sizeof log)&&strstr(log,"no spare UART"));
 #endif
    assert(!hw_set(&u,"link_uart=-1",log,sizeof log)&&u.link_tx==-1&&!hw_check(&u,log,sizeof log));
-   hw_config v12=u;v12.version=12;v12.link_mqtt=1;hw_config r;hw_defaults(&r);assert(lb_hw_restore(&r,&v12,offsetof(hw_config,link_tx))&&r.link_mqtt==1&&r.link_tx==-1&&r.version==HW_VERSION);}
-  /* the runtime (mode=runtime): its channels, raw pulses and duty, the settings and the v20 blobs */
+   hw_config v12=u;v12.version=12;v12.link_mqtt=1;hw_config r;hw_defaults(&r);assert(lb_hw_restore(&r,&v12,offsetof(hw_config,link_tx))&&r.link_mqtt==1&&r.link_tx==-1&&r.version==HW_VERSION&&!hw_check(&r,log,sizeof log));}
+  /* the runtime: its channels, raw pulses and duty, the settings and the v20 blobs */
   { hw_config r=config();r.motor_pin[0]=4;r.motor_pin[1]=5;r.servo_pin[0]=10;r.motor_driver[1]=1;r.motor_max_pct[1]=50;r.esc_stop_us=900;
     assert(!hw_outputs_init(&r,log,sizeof log));
     float sf[16],lo[16],hi[16];assert(hw_outputs_raw_info(sf,lo,hi,16)==3);
@@ -185,12 +159,11 @@ int main(void){
     float w[3]={NAN,0.9f,9000};assert(!hw_outputs_raw(w,3));
     assert(motor_actual(0)==(uint32_t)(500*400*16384.0f/1e6f) && motor_actual(1)==(uint32_t)(0.5f*1023) && duty[0][servo_ch[0]]==(uint32_t)(2500*50*16384.0f/1e6f));
     hw_defaults(&r);
-    assert(!hw_set(&r,"mode=runtime",log,sizeof log)&&r.rt_mode==1&&!hw_set(&r,"mode=flight",log,sizeof log)&&r.rt_mode==0&&hw_set(&r,"mode=fly",log,sizeof log));
     assert(!hw_set(&r,"rt_hb=0.3",log,sizeof log)&&r.rt_hb_ms==300&&!hw_set(&r,"rt_hb=0",log,sizeof log)&&r.rt_hb_ms==0&&hw_set(&r,"rt_hb=-1",log,sizeof log)&&hw_set(&r,"rt_hb=11",log,sizeof log));
-    { char t[1400]; r.rt_mode=1;r.rt_hb_ms=500; hw_describe(&r,t,sizeof t); assert(strstr(t,"mode=runtime rt_hb=0.50")); }
+    { char t[1400]; r.rt_hb_ms=500; hw_describe(&r,t,sizeof t); assert(strstr(t," rt_hb=0.50")); }
     hw_config old20=config();old20.version=20;old20.gyro_bias[1]=0.25f;hw_config got=config();got.rt_mode=0;got.rt_hb_ms=500;
     assert(lb_hw_restore(&got,&old20,offsetof(hw_config,rt_mode))&&got.gyro_bias[1]==0.25f&&got.rt_mode==0&&got.rt_hb_ms==500&&got.version==HW_VERSION);
-    hw_config d;hw_defaults(&d);assert(d.rt_mode==0&&d.rt_hb_ms==500);
+    hw_config d;hw_defaults(&d);assert(d.rt_hb_ms==500);
   }
-  puts("Motor output tests passed: the runtime's raw outputs and mode=, nothing driven by default, I2C address names, mixed timers, zero startup/stop, caps, invalid throttle, setup/write failures, channel limits, v2–v19 migration, the TOF250 address, the power monitor (pmon=), the level setting, the IMU's power switch (imu_power=), its calibration (acc_bias=, acc_scale=, gyro_bias=), a second pack's voltage (battery2=), ESC stop pulses, the MQTT link settings, the link on pins of its own, a second radio link, the other drones' settings.");
+  puts("Motor output tests passed: the runtime's raw outputs, the retired settings, nothing driven by default, I2C address names, mixed timers, zero startup/stop, caps, invalid throttle, setup/write failures, channel limits, v2–v19 migration, the TOF250 address, the power monitor (pmon=), the level setting, the IMU's power switch (imu_power=), its calibration (acc_bias=, acc_scale=, gyro_bias=), a second pack's voltage (battery2=), ESC stop pulses, the link on pins of its own.");
 }

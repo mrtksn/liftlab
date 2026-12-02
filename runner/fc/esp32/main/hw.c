@@ -31,11 +31,6 @@ int hw_load(hw_config *c) {
   if(nvs_get_blob(h,"hw",&t,&n)==ESP_OK)lb_hw_restore(c,&t,n);
   nvs_close(h);
   char why[96];
-  if (hw_wifi_crowded(c)) {   /* (saved by older firmware) the companion link and the motors first: the Wi-Fi radio goes */
-    hw_config d; hw_defaults(&d);
-    c->radio_kind = d.radio_kind; c->radio2_kind = -1; c->peer_channel = 0;
-    printf("saved radio dropped: the Wi-Fi radio and link_uart don't both fit in this chip's memory (the Pi can carry the radio)\n");
-  }
   if (hw_check(c, why, sizeof why)) { printf("saved wiring refused: %s; using chip defaults\n", why); hw_defaults(c); }
   return 0;
 }
@@ -44,17 +39,6 @@ int hw_save(const hw_config *c) {
   esp_err_t e = nvs_set_blob(h, "hw", c, sizeof *c); if (e == ESP_OK) e = nvs_commit(h);
   nvs_close(h); return e == ESP_OK ? 0 : -1;
 }
-int hw_airframe_load(uint8_t *buf, uint32_t cap, uint32_t *len) {
-  nvs_handle_t h; if (nvs_open("dfb", NVS_READONLY, &h) != ESP_OK) return -1;
-  size_t n = cap; esp_err_t e = nvs_get_blob(h, "airframe", buf, &n);
-  nvs_close(h); *len = (uint32_t)n; return e == ESP_OK ? 0 : -1;
-}
-int hw_airframe_save(const uint8_t *buf, uint32_t len) {
-  nvs_handle_t h; if (nvs_open("dfb", NVS_READWRITE, &h) != ESP_OK) return -1;
-  esp_err_t e = nvs_set_blob(h, "airframe", buf, len); if (e == ESP_OK) e = nvs_commit(h);
-  nvs_close(h); return e == ESP_OK ? 0 : -1;
-}
-
 /* ───────── sensors ───────── */
 #include "tof250.h"
 #include "ina.h"
@@ -321,22 +305,22 @@ int hw_pmon_poll(int64_t now, float volts[3], float amps[3]) {
 
 /* A reading as the chip gives it (its axes, SI units), then calibrated: the accelerometer by its calibration (acc_bias,
  * acc_scale) and the gain measured at power-up (acc_gain: 1 when calibrated), the gyro less its offset. */
-static int imu_read_raw(fc_imu *m);
-int hw_imu_read(fc_imu *m) {
+static int imu_read_raw(hw_imu *m);
+int hw_imu_read(hw_imu *m) {
   const int e = imu_read_raw(m);
   if (e) return e;
   for (int i = 0; i < 3; i++) m->acc[i] = (m->acc[i] - sensor_config.acc_bias[i]) * sensor_config.acc_scale[i] * acc_gain;
   if (m->have_gyro) for (int i = 0; i < 3; i++) m->gyro[i] -= gyro_bias[i];
   return 0;
 }
-void hw_imu_uncal(const fc_imu *m, float acc[3], float gyro[3]) {
+void hw_imu_uncal(const hw_imu *m, float acc[3], float gyro[3]) {
   for (int i = 0; i < 3; i++) { acc[i] = m->acc[i] / (sensor_config.acc_scale[i] * acc_gain) + sensor_config.acc_bias[i]; gyro[i] = m->gyro[i] + gyro_bias[i]; }
 }
 int hw_acc_calibrated(void) {
   for (int i = 0; i < 3; i++) if (sensor_config.acc_bias[i] != 0 || sensor_config.acc_scale[i] != 1) return 1;
   return 0;
 }
-static int imu_read_raw(fc_imu *m) {
+static int imu_read_raw(hw_imu *m) {
   uint8_t b[14];
   m->have_gyro = 0;
   if(custom_imu) return custom_imu_read(m);

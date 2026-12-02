@@ -21,7 +21,7 @@ static int custom_imu_init(int addr) {
   }
   return 0;
 }
-static int custom_imu_read(fc_imu *m) {
+static int custom_imu_read(hw_imu *m) {
   uint8_t b[14];m->have_gyro=0;if(custom_read(ci_addr,0x3B,b,14)) return -1;
   for(int i=0;i<3;i++) { m->acc[i]=(int16_t)(b[2*i]<<8|b[2*i+1])*(8*9.80665f/32768);m->gyro[i]=(int16_t)(b[8+2*i]<<8|b[9+2*i])*(2000*0.01745329252f/32768); }
   m->have_gyro=1;return 0;
