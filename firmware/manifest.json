@@ -1,7 +1,7 @@
 {
  "version": 2,
  "built": "2026-12-02",
- "commit": "f5779b6",
+ "commit": "affada3",
  "idf": "ESP-IDF v5.3.2",
  "targets": {
   "esp32": {
@@ -25,11 +25,11 @@
      "files": {
       "bootloader.bin": {
        "size": 26752,
-       "sha256": "68510c9e466096b1b17faf242686732a2222377ce4a8dffc3f5861db09ccf30a"
+       "sha256": "928804ff0f86a74be67c06ae9fa3bef7550f376e5e7fe2845d0099ee120a9661"
       },
       "dfb_flight.bin": {
-       "size": 1161968,
-       "sha256": "fed94227096fef9e210ee8a3a8a9ae07fe4449d1b7acb949abdac3f69d3a5cdf"
+       "size": 1162384,
+       "sha256": "d78100db3f6403f9bf80404359fa6e1f3280630cdcab4a5bb4fa1cff77fbcddd"
       },
       "partition-table.bin": {
        "size": 3072,
@@ -56,11 +56,11 @@
      "files": {
       "bootloader.bin": {
        "size": 26752,
-       "sha256": "862f33e1f1d5e6efec932bb52085dd5db491d00d3787c9e1642ab28e98a773a1"
+       "sha256": "928804ff0f86a74be67c06ae9fa3bef7550f376e5e7fe2845d0099ee120a9661"
       },
       "dfb_ground.bin": {
        "size": 913552,
-       "sha256": "20066330fc93492990b58ddfcb781c2c3dfbc84db2125c46a6f0f188486b073e"
+       "sha256": "405d5cf007f8458ea838e6321c95852191b4f5678531636f22a9fd16c557ec6d"
       },
       "partition-table.bin": {
        "size": 3072,
@@ -91,11 +91,11 @@
      "files": {
       "bootloader.bin": {
        "size": 21648,
-       "sha256": "3ab3b0b2e7306167c1c9a8b8da685c618c8f12a1fe9609c971a238c9b5800a25"
+       "sha256": "768f3ebfa4c703ab90221538a20219a17938835d0057bf5342e8079ed74100b3"
       },
       "dfb_flight.bin": {
-       "size": 1324160,
-       "sha256": "3684a22af7396e90ac5e4149001f52a0a49e39e0994e92987a24bb8f1f4fb02d"
+       "size": 1324592,
+       "sha256": "08369ff081fe87b9e1b57a350a79a57a72c2053802691a456691405930156ab6"
       },
       "partition-table.bin": {
        "size": 3072,
@@ -122,11 +122,11 @@
      "files": {
       "bootloader.bin": {
        "size": 21648,
-       "sha256": "27a403a012f6ec50bab17c47c49341ae576c058b1f22a6d446d2ac24aa5ab2b0"
+       "sha256": "fec5e770f379984a3e62288db770b0b24cc8b1aac37cd27bdc966dc4475b47b1"
       },
       "dfb_ground.bin": {
        "size": 1074368,
-       "sha256": "f11199a6c6d4a33b2875cfe6a7ce9ef643b455016ff3566c8b162113edd97caa"
+       "sha256": "1b9d30ffcf2c0ce393140959bbd3901052cc4e95056ab6d0fe41e5e78b86f3bb"
       },
       "partition-table.bin": {
        "size": 3072,
@@ -157,11 +157,11 @@
      "files": {
       "bootloader.bin": {
        "size": 21408,
-       "sha256": "93455ca6153bdf6f64ffb3f47394c8f7993dacc50b15647d0fc64e209f361635"
+       "sha256": "2ba9d897cf5784bae98a93aa5c5b14244356633c94241b23253d6ed9c6783c51"
       },
       "dfb_flight.bin": {
-       "size": 1447152,
-       "sha256": "40e8fd57877ec126f5d1de1c46a521dfadeabeed308f274e807fc51fa84009a9"
+       "size": 1447664,
+       "sha256": "6cbaf1e4d67b2c7f1e6e6b81db4336c3bc95773559d8ec592161f1bbc5c3595c"
       },
       "partition-table.bin": {
        "size": 3072,
@@ -188,11 +188,11 @@
      "files": {
       "bootloader.bin": {
        "size": 21408,
-       "sha256": "c64ca3495ae1b30788ec0558d4a3dca902666a64f6317aba20c6e081e35121bc"
+       "sha256": "fbc5c641feeff4821d93ccde8931d8c9afc0a34e778ebab8d4206d63c082365d"
       },
       "dfb_ground.bin": {
        "size": 1170880,
-       "sha256": "d721f91aa59c2441d729055be01ee31097e9983eb4a6760b99037e91eba8f117"
+       "sha256": "98cb974976a9823a2aa3d5d47e1ce6e8ab4ec7ce216de6514f296615a63d33e4"
       },
       "partition-table.bin": {
        "size": 3072,
