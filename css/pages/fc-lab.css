@@ -26,6 +26,7 @@ code, kbd { font-family: var(--f-mono); font-size: .92em; }
 .lab-brand h1 { font-family: var(--f-display); font-size: var(--text-title); font-weight: 600; margin: 0; letter-spacing: .01em; }
 .lab-home { font-family: var(--f-display); font-size: var(--text-lg); color: var(--muted); text-decoration: none; }
 .lab-home:hover { color: var(--accent); }
+.lab-other { font-size: var(--text-sm); margin-left: var(--space-4); }
 .lab-conn { display: flex; align-items: center; gap: var(--space-6); }
 .lab-conn input { width: 210px; border: 1px solid var(--line-strong); background: var(--bg); border-radius: var(--radius-control); padding: var(--space-5) var(--space-8); font-family: var(--f-mono); font-size: var(--text-xs); }
 /* the link's hops, in order: this computer's bridge → the Pi → the ESP32 */
