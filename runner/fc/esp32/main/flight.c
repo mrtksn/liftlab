@@ -826,7 +826,7 @@ void app_main(void) {
   if (SENS.imu == 2) printf("The LIS3DH has no gyro: this board can't fly (it won't arm). Motor tests and telemetry work. Add an MPU-6050 (GY-521) for flying.\n");
   if (se) printf("no IMU: it won't arm\n");
   if ((HW.batt_pin >= 0 || HW.batt2_pin >= 0) && hw_battery_init(&HW)) printf("battery: GPIO %d / %d isn't an ADC1 pin\n", HW.batt_pin, HW.batt2_pin);
-  if (HW.rt_mode) { rt_main(); return; }   /* mode=runtime: the IDE's programs and nothing else (rt_esp.inc) */
+  if (HW.rt_mode && !rt_main()) return;   /* mode=runtime: the IDE's programs and nothing else (rt_esp.inc); if it can't start, the flight firmware */
 
   /* The pilot's radio before the program slots: Wi-Fi takes its memory first (the slots fit in what's left; one
    * slot fewer for programs from the Pi, maybe, but the drone can still be flown). Its news comes after the link starts. */
@@ -872,4 +872,5 @@ void app_main(void) {
   if (xTaskCreatePinnedToCore(link_task, "link", 8192, NULL, 5, &link_h, 0) != pdPASS) printf("no memory for the link task\n");
   if (xTaskCreatePinnedToCore(radio_task, "radio", 6144, NULL, 4, &radio_h, 0) != pdPASS) printf("no memory for the radio task\n");
   printf("tasks started; free heap %u bytes\n", (unsigned)esp_get_free_heap_size());
+  if (rt_fail[0]) post(rt_fail);   /* (mode=runtime, but the runtime didn't start: the Pi hears why) */
 }

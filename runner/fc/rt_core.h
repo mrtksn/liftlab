@@ -22,8 +22,8 @@
 #define RT_SHOW_MAX 32
 #define RT_S_N 21               /* floats of s (js/rt-program.js RT_S_FIELDS) */
 #define RT_RET_MIN (1 + RT_OUT_MAX + 1)   /* out (a list), show (none), panic */
-#define RT_LOG_CAP 8192         /* [bytes] log lines waiting for the link */
-#define RT_TRACE_CAP 8192       /* [bytes] a traced step (or several) */
+#define RT_LOG_CAP 4096         /* [bytes] log lines waiting for the link */
+#define RT_TRACE_CAP 4096       /* [bytes] a traced step (or several) */
 #define RT_SITES 256            /* log lines rate-limited each on its own; the rest share the last bucket */
 #define RT_LOG_HZ 20.0f         /* a log line at most this often (bursts of RT_LOG_HZ) */
 #define RT_LATE_N 10            /* ticks late in a row that panic */

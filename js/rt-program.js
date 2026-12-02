@@ -6,7 +6,9 @@
 const RT_OUT_MAX = 16;     // output channels (rt_core.h RT_OUT_MAX)
 const RT_KNOB_MAX = 32;    // knobs a panel may have (RT_KNOB_MAX)
 const RT_SHOW_MAX = 32;    // values tick may show (RT_SHOW_MAX)
-const RT_IMG_MAX = 40 * 1024;
+const RT_IMG_MAX = 12 * 1024;    // the ESP32's runtime (fc/esp32/main/rt_esp.inc RT_IMG_CAP, RT_ARENA_CAP, RT_CODE_CAP)
+const RT_ARENA_MAX = 1024;       // [floats] a program's memory, inputs and working space
+const RT_CODE_MAX = 2048;        // [words] its steps
 // What tick gets as `s`, in this order (rt_core.h rt_sensors: the C fills these floats).
 const RT_S_FIELDS = (() => {
   const { num, arr, opt } = RT, V3 = arr(num, 3);
@@ -124,6 +126,8 @@ function rtCompile(project, opts = {}) {
   }
   if (errors.length) return { errors, panel };
   try { rnVerify(P); } catch (e) { return { errors: [{ file: 'tick', line: null, reason: e.message }], panel }; }
+  if (P.arenaSize > RT_ARENA_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program needs ${P.arenaSize} numbers of memory; the ESP32's runtime has room for ${RT_ARENA_MAX} (fewer or shorter lists)` }], panel };
+  if (P.code.length > RT_CODE_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program is ${P.code.length} words of steps; the ESP32's runtime takes ${RT_CODE_MAX} (a function called in many places is copied into each)` }], panel };
   return { P, panel, layout: rtLayout(panel), errors: [], sites: P.sites, debug };
 }
 // The image for the ESP32: the program and a self-test of tick on a still drone (if tick runs on it).
@@ -171,4 +175,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { RT_STARTER, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { RT_STARTER, RT_ARENA_MAX, RT_CODE_MAX, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

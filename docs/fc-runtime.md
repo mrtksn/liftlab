@@ -105,6 +105,14 @@ return { out: [1000, 1000, 1000, 1000], show: { roll: r, pitch: p }, panic: 0 };
 A knob's value goes up with every knob frame (20 times a second while the IDE is connected); a button is 1 for one
 frame.
 
+## How big a program can be
+
+The ESP32-S3's heap is about 156 KB when it starts, so the runtime keeps two program slots of 1024 numbers (the
+program's memory, inputs and working space) and 2048 words of steps each, and takes images of up to 12 KB. The IDE
+checks every program against these (the starter uses 76 numbers and 142 words). A function is copied into every place
+it is called, so calling a big one from many places costs steps. If the runtime can't get its memory at start, the
+ESP32 runs the flight firmware instead and says so to the Pi.
+
 ## Panic
 
 Panic holds every output at its **safe pulse**: an ESC's stop pulse (`esc_us=MIN,MAX,STOP`, else MIN), a servo's

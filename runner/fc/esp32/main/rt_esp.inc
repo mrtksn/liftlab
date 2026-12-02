@@ -9,8 +9,14 @@
  *   RT_LOG, RT_TRACE and the events. */
 #include "rt_core.h"
 
-#define RT_ARENA_CAP 4096
-#define RT_CODE_CAP 8192
+/* Sized for an ESP32-S3 whose heap is about 156 KB at start (its boot log says so): ~90 KB in all (the core 51 KB,
+ * two program slots, a program's image as it comes), the rest for the tasks and the UARTs. js/rt-program.js
+ * RT_ARENA_MAX, RT_CODE_MAX and RT_IMG_MAX check a program against these. (The starter: 76 floats, 142 words.) */
+#define RT_ARENA_CAP 1024       /* [floats] a program's memory, inputs and working space */
+#define RT_CODE_CAP 2048        /* [words] a program's steps */
+#define RT_IMG_CAP (12 * 1024)  /* [bytes] the largest program image */
+#define RT_HEAP_SPARE 28000     /* [bytes] left for the three tasks' stacks and the rest, or it doesn't start */
+static char rt_fail[160];       /* why the runtime didn't start (then the flight firmware runs, and says so) */
 static rt_core *RT;
 static portMUX_TYPE rt_mux = portMUX_INITIALIZER_UNLOCKED;
 static float rt_knob_box[RT_KNOB_MAX]; static int rt_knob_n; static uint32_t rt_knob_seq; static volatile int rt_knob_new;
@@ -100,7 +106,7 @@ static void rt_setting(const char *line) {
 }
 static uint32_t rt_frame_limit(uint8_t type) {
   switch (type) {
-    case RN_LINK_PROGRAM: return IMG_CAP; case RN_LINK_STATUS: return 0; case RN_LINK_SETTING: return 127;
+    case RN_LINK_PROGRAM: return RT_IMG_CAP; case RN_LINK_STATUS: return 0; case RN_LINK_SETTING: return 127;
     case RN_LINK_RT_IN: return 4 + 4 * RT_KNOB_MAX; case RN_LINK_RT_CTL: return 8;
     case RN_LINK_CMD: return 48; case RN_LINK_WANT: return 4;   /* (the Pi's flight frames: taken and dropped) */
   }
@@ -121,7 +127,7 @@ static void rt_frame(int type, const uint8_t *p, uint32_t len, int usb) {
   } else if (type < 0) say("dropped a damaged or oversized frame");
 }
 static void rt_link_task(void *arg) {
-  static rn_link L; rn_link_init(&L, img_buf, IMG_CAP); L.limit = rt_frame_limit;
+  static rn_link L; rn_link_init(&L, img_buf, RT_IMG_CAP); L.limit = rt_frame_limit;
   const uart_port_t MAIN = link2 ? (uart_port_t)LB_LINK_UART : LINK;
   static rn_link L3; uint8_t *l3buf = link2 ? malloc(512) : 0; if (l3buf) { rn_link_init(&L3, l3buf, 512); L3.limit = rt_frame_limit; }
   static uint8_t rx[256], rx3[128], logs[1024];
@@ -153,15 +159,23 @@ static void rt_link_task(void *arg) {
   }
 }
 
-/* app_main's runtime: no flight program, no airframe, no pilot's radio. */
-static void rt_main(void) {
+/* app_main's runtime: no flight program, no airframe, no pilot's radio. 0 if it started; else −1 with why in rt_fail,
+ * everything it took given back, and app_main goes on with the flight firmware (which posts rt_fail to the Pi). */
+static int rt_main(void) {
+  const unsigned heap0 = (unsigned)esp_get_free_heap_size(), big0 = (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
   RT = calloc(1, sizeof *RT);
   float *a0 = heap_caps_malloc(RT_ARENA_CAP * 4, MALLOC_CAP_8BIT), *a1 = heap_caps_malloc(RT_ARENA_CAP * 4, MALLOC_CAP_8BIT);
-  int32_t *c[2];
-  for (int k = 0; k < 2; k++) { c[k] = heap_caps_malloc(RT_CODE_CAP * 4, MALLOC_CAP_EXEC | MALLOC_CAP_32BIT); if (!c[k]) c[k] = heap_caps_malloc(RT_CODE_CAP * 4, MALLOC_CAP_8BIT); }
-  img_buf = heap_caps_malloc(IMG_CAP, MALLOC_CAP_8BIT);
+  int32_t *c[2] = { heap_caps_malloc(RT_CODE_CAP * 4, MALLOC_CAP_8BIT | MALLOC_CAP_32BIT), heap_caps_malloc(RT_CODE_CAP * 4, MALLOC_CAP_8BIT | MALLOC_CAP_32BIT) };
+  img_buf = heap_caps_malloc(RT_IMG_CAP, MALLOC_CAP_8BIT);
   rt_fr = heap_caps_malloc(RT_TRACE_CAP + 64, MALLOC_CAP_8BIT);
-  if (!RT || !a0 || !a1 || !c[0] || !c[1] || !img_buf || !rt_fr) { printf("THE RUNTIME HAS NO MEMORY: outputs stay at their safe pulses (free heap %u)\n", (unsigned)esp_get_free_heap_size()); return; }
+  const unsigned left = (unsigned)esp_get_free_heap_size();
+  if (!RT || !a0 || !a1 || !c[0] || !c[1] || !img_buf || !rt_fr || left < RT_HEAP_SPARE) {
+    snprintf(rt_fail, sizeof rt_fail, "the runtime (mode=runtime) didn't start: no memory (%u bytes free, %u in one piece, it needs about %u): the flight firmware runs instead",
+             heap0, big0, (unsigned)(sizeof *RT + 2 * (RT_ARENA_CAP + RT_CODE_CAP) * 4 + RT_IMG_CAP + RT_TRACE_CAP + RT_HEAP_SPARE));
+    printf("%s\n", rt_fail);
+    free(RT); free(a0); free(a1); free(c[0]); free(c[1]); free(img_buf); free(rt_fr); RT = 0; img_buf = 0; rt_fr = 0;
+    return -1;
+  }
   float *arenas[2] = { a0, a1 };
   rt_init(RT, arenas, RT_ARENA_CAP, c, RT_CODE_CAP);
   RT->n_out = hw_outputs_raw_info(RT->safe, RT->lo, RT->hi, RT_OUT_MAX);
@@ -170,8 +184,10 @@ static void rt_main(void) {
   printf("the runtime (mode=runtime): %d outputs at their safe pulses, panicked until the IDE clears it; loop %d Hz; link watch %.2f s; free heap %u bytes\n",
          RT->n_out, HW.rate_hz, (double)RT->hb_s, (unsigned)esp_get_free_heap_size());
   link_uart_setup();
-  if (xTaskCreatePinnedToCore(rt_task, "runtime", 8192, NULL, configMAX_PRIORITIES - 1, &flight_h, LB_FLIGHT_CPU) != pdPASS) { printf("NO MEMORY FOR THE RUNTIME'S LOOP: outputs stay safe\n"); return; }
-  if (xTaskCreatePinnedToCore(sensor_task, "sensors", 4096, NULL, configMAX_PRIORITIES - 2, &sensor_h, 0) != pdPASS) printf("no memory for the sensor task\n");
-  if (xTaskCreatePinnedToCore(rt_link_task, "link", 8192, NULL, 5, &link_h, 0) != pdPASS) printf("no memory for the link task\n");
-  printf("tasks started; free heap %u bytes\n", (unsigned)esp_get_free_heap_size());
+  /* the link first: whatever happens next, the Pi hears it */
+  if (xTaskCreatePinnedToCore(rt_link_task, "link", 6144, NULL, 5, &link_h, 0) != pdPASS) printf("no memory for the link task\n");
+  if (xTaskCreatePinnedToCore(rt_task, "runtime", 6144, NULL, configMAX_PRIORITIES - 1, &flight_h, LB_FLIGHT_CPU) != pdPASS) { post("the runtime has no memory for its loop: every output stays at its safe pulse"); return 0; }
+  if (xTaskCreatePinnedToCore(sensor_task, "sensors", 4096, NULL, configMAX_PRIORITIES - 2, &sensor_h, 0) != pdPASS) post("the runtime has no memory for the sensor task: no sensor readings");
+  { char s[120]; snprintf(s, sizeof s, "the runtime started: %d outputs, loop %d Hz, %u bytes free", RT->n_out, HW.rate_hz, (unsigned)esp_get_free_heap_size()); post(s); }
+  return 0;
 }
