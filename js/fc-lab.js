@@ -342,9 +342,10 @@ function buildCharts() {
   const box = $('charts'); box.textContent = ''; charts = [];
   for (const d of chartDefs().filter(d => group === 'all' || d.g === group)) {
     const legend = el('div', { class: 'lab-legend' }), canvas = el('canvas'), wrap = el('div', { class: 'lab-canvas' + (d.kind === 'map' ? ' map' : ''), 'data-empty': d.empty || 'No data yet' }, canvas);
-    const note = el('span', { class: 'note' });
-    const card = el('section', { class: 'lab-chart' + (d.wide ? ' wide' : ''), 'aria-label': d.title }, el('div', { class: 'lab-chart-head' }, el('h3', { text: d.title }), el('span', { class: 'unit', text: d.unit }), note), legend, wrap);
-    const c = { ...d, card, canvas, note, keys: [], series: d.series || [] };
+    const note = el('span', { class: 'note' }), tools = el('span', { class: 'lab-chart-tools' }, note);
+    const card = el('section', { class: 'lab-chart' + (d.wide ? ' wide' : ''), 'aria-label': d.title }, el('div', { class: 'lab-chart-head' }, el('h3', { text: d.title }), el('span', { class: 'unit', text: d.unit }), tools), legend, wrap);
+    const c = { ...d, card, canvas, note, keys: [], series: d.series || [], lock: null, range: null };
+    if (d.kind !== 'map') scaleControls(c, tools);
     if (d.kind === 'map') legend.append(...[['--s1', 'track (30 s)'], ['--s2', 'drone'], ['--s4', 'ground flow under it'], ['--ink', '× target'], ['--muted', '△ home']].map(([col, t]) => el('span', { class: 'lab-key', style: 'cursor:default' }, el('span', { class: 'sw', style: `background:var(${col})` }), t)));
     for (const s of c.series) {
       const on = hidden[d.id + '.' + s.k] != null ? !hidden[d.id + '.' + s.k] : !s.off;
@@ -361,6 +362,36 @@ function buildCharts() {
     box.append(card); charts.push(c);
   }
 }
+// each chart's vertical scale: auto (fits what is shown) or fixed (a range you set; what is beyond it is cut off)
+function scaleControls(c, tools) {
+  const locks = store.get('scale', {}); c.lock = Array.isArray(locks[c.id]) ? locks[c.id] : null;
+  const num = v => el('input', { type: 'number', step: 'any', class: 'lab-scale-in', value: v == null ? '' : String(v) });
+  const loIn = num(c.lock && c.lock[0]), hiIn = num(c.lock && c.lock[1]);
+  loIn.setAttribute('aria-label', c.title + ': bottom of the scale'); hiIn.setAttribute('aria-label', c.title + ': top of the scale');
+  const range = el('span', { class: 'lab-scale-range' }, loIn, el('span', { class: 'to', text: '…' }), hiIn);
+  const btn = el('button', { type: 'button', class: 'lab-scale', title: 'Auto: the scale fits what is shown. Off: a fixed range you set, and what is beyond it is cut off.' });
+  const save = () => { const L = store.get('scale', {}); if (c.lock) L[c.id] = c.lock; else delete L[c.id]; store.set('scale', L); };
+  const show = () => {
+    btn.setAttribute('aria-pressed', String(!c.lock)); btn.textContent = c.lock ? 'Fixed' : 'Auto';
+    range.hidden = !c.lock; if (c.lock) { loIn.value = fmtScale(c.lock[0]); hiIn.value = fmtScale(c.lock[1]); }
+  };
+  btn.addEventListener('click', () => {
+    if (c.lock) c.lock = null;
+    else {   // fixing it: from what it shows now, out to its grid lines
+      const [lo, hi] = c.range || c.fixed || [-1, 1], { step } = niceTicks(lo, hi);
+      c.lock = [Math.floor(lo / step + 1e-9) * step, Math.ceil(hi / step - 1e-9) * step].map(v => +v.toPrecision(6));
+    }
+    save(); show();
+  });
+  const edit = () => {
+    const lo = parseFloat(loIn.value), hi = parseFloat(hiIn.value);
+    if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) { c.lock = [lo, hi]; save(); loIn.classList.remove('bad'); hiIn.classList.remove('bad'); }
+    else { loIn.classList.add('bad'); hiIn.classList.add('bad'); }
+  };
+  for (const i of [loIn, hiIn]) { i.addEventListener('change', edit); i.addEventListener('keydown', e => { if (e.key === 'Enter') { edit(); i.blur(); } }); }
+  tools.append(range, btn); show();
+}
+const fmtScale = v => String(+v.toPrecision(4));
 const PAD = { l: 46, r: 8, t: 6, b: 18 };
 let tNowDrawn = 0;
 function tAtX(c, x) { const w = c.canvas.clientWidth - PAD.l - PAD.r; return tNowDrawn - win + Math.max(0, Math.min(1, (x - PAD.l) / w)) * win; }
@@ -383,10 +414,19 @@ function drawChart(c, t1) {
     if (seen) any = true;
   }
   c.card.classList.toggle('no-data', !any);
-  if (c.fixed) { lo = Math.min(c.fixed[0], lo); hi = Math.max(c.fixed[1], hi); }
-  if (!Number.isFinite(lo)) { lo = -1; hi = 1; }
-  if (hi - lo < 1e-3) { lo -= 0.5; hi += 0.5; }
-  const padY = c.fixed && lo >= c.fixed[0] && hi <= c.fixed[1] ? 0 : (hi - lo) * 0.08; lo -= padY; hi += padY;
+  if (c.lock) {   // a fixed scale: what is beyond it is cut off, and the head says which way
+    const over = any && hi > c.lock[1], under = any && lo < c.lock[0];
+    const say = over && under ? '▲▼ beyond the scale' : over ? '▲ above the scale' : under ? '▼ below the scale' : '';
+    if (c.note.textContent !== say) c.note.textContent = say;
+    [lo, hi] = c.lock;
+  } else {
+    if (c.note.textContent) c.note.textContent = '';
+    if (c.fixed) { lo = Math.min(c.fixed[0], lo); hi = Math.max(c.fixed[1], hi); }
+    if (!Number.isFinite(lo)) { lo = -1; hi = 1; }
+    if (hi - lo < 1e-3) { lo -= 0.5; hi += 0.5; }
+    const padY = c.fixed && lo >= c.fixed[0] && hi <= c.fixed[1] ? 0 : (hi - lo) * 0.08; lo -= padY; hi += padY;
+  }
+  c.range = [lo, hi];
   const { ticks, step } = niceTicks(lo, hi);
   const X = t => PAD.l + (t - t0) / win * pw, Y = v => PAD.t + (1 - (v - lo) / (hi - lo)) * ph;
   // grid and axes: recessive
@@ -421,7 +461,7 @@ function drawChart(c, t1) {
     const x = Math.round(X(hoverT)) + 0.5; g.strokeStyle = css('--ink-2'); g.lineWidth = 1; g.globalAlpha = 0.6;
     g.beginPath(); g.moveTo(x, PAD.t); g.lineTo(x, PAD.t + ph); g.stroke(); g.globalAlpha = 1;
     for (const s of c.series) {
-      const r = ch.get(s.k); if (!s.on || !r) continue; const v = r.at(hoverT); if (v == null) continue;
+      const r = ch.get(s.k); if (!s.on || !r) continue; const v = r.at(hoverT); if (v == null || v < lo || v > hi) continue;
       g.beginPath(); g.arc(x, Y(v), 4, 0, 2 * Math.PI); g.fillStyle = s.ref ? css('--trace-ref') : css(s.color); g.fill(); g.lineWidth = 2; g.strokeStyle = css('--panel'); g.stroke();
     }
     g.fillStyle = css('--ink-2'); g.textAlign = x > W - 70 ? 'right' : 'left'; g.font = `11px ${css('--f-mono') || 'monospace'}`;

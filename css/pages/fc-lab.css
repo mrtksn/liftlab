@@ -139,7 +139,18 @@ code, kbd { font-family: var(--f-mono); font-size: .92em; }
 .lab-chart-head { display: flex; align-items: baseline; gap: var(--space-8); }
 .lab-chart-head h3 { margin: 0; font-size: var(--text-label); font-weight: 600; }
 .lab-chart-head .unit { font-size: var(--text-xs); color: var(--muted); }
-.lab-chart-head .note { margin-left: auto; font-size: var(--text-xs); color: var(--muted); }
+.lab-chart-tools { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-6); align-self: center; }
+.lab-chart-head .note { font-size: var(--text-xs); color: var(--warn); }
+.lab-scale { border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink-2); border-radius: var(--radius-control); padding: 0 var(--space-6); font-size: 11px; line-height: 18px; cursor: pointer; min-width: 5.2ch; }
+.lab-scale:hover { color: var(--ink); border-color: var(--ink-2); }
+.lab-scale[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.lab-scale:focus-visible, .lab-scale-in:focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: 1px; }
+.lab-scale-range { display: inline-flex; align-items: center; gap: var(--space-2); }
+.lab-scale-range[hidden] { display: none; }
+.lab-scale-range .to { color: var(--muted); font-size: var(--text-xs); }
+.lab-scale-in { width: 6.5ch; border: 1px solid var(--line-strong); background: var(--bg); border-radius: var(--radius-control); padding: 0 var(--space-4); font-family: var(--f-mono); font-size: 11px; line-height: 18px; text-align: right; color: var(--ink); -moz-appearance: textfield; }
+.lab-scale-in::-webkit-inner-spin-button, .lab-scale-in::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.lab-scale-in.bad { border-color: var(--bad); }
 .lab-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-10); margin: var(--space-4) 0 var(--space-2); min-height: 20px; }
 .lab-key { display: inline-flex; align-items: center; gap: var(--space-5); border: 0; background: none; padding: 1px 2px; cursor: pointer; font-size: var(--text-sm); color: var(--ink); border-radius: 4px; }
 .lab-key:focus-visible { outline: var(--focus-width) solid var(--accent); }

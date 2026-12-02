@@ -78,7 +78,9 @@ it flies to one. The charts have the same over time.
 
 Hovering a chart puts a crosshair on every chart at that moment, and each legend shows the values there. Click a legend
 entry to hide that trace; the choice is kept. **Pause** (or Space) freezes them. The time axis is the Pi's clock when
-each frame arrived.
+each frame arrived. Each chart's **Auto** button (top right) fits its scale to what it shows; pressed off, it reads
+**Fixed** and holds the range it had, rounded out to its grid lines, with the bottom and top beside it to type over.
+A fixed scale cuts off what is beyond it, and the chart's head says so (▲ above, ▼ below). The choice is kept per chart.
 
 On the real drone the fast telemetry arrives at about 80–100 Hz, not 200: the ESP32's link task sends the newest
 sample each time it runs (flight.c), so samples in between are skipped, already in the ESP32's own timestamps. While the
