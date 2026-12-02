@@ -17,12 +17,16 @@
 //   disconnect   leave the real drone (shown only while connected)
 // confirm: the first press asks, a second within 3 s does it. In the simulator the switches take over from the
 // simulator's pilot (who arms and takes off by itself after a reset) until the next reset.
-// The card moves (drag its title) and folds; where it is and whether it's folded are this browser's.
+// The card moves (drag its title) and folds; where it is and whether it's folded are this browser's. Folded or not is
+// kept for each layout (ui.js phoneMode): Phone starts with the card folded to its title, so the view stays clear; Full
+// starts with it open.
 
 const card = { sent: null, ask: null, msg: '', msgTone: '', msgT: 0, pos: null, fold: false, edit: false, next: 0, hover: null };
 const cardButtons = () => computers().ground.buttons || CARD_BUTTONS_DEFAULT;
 const cardPref = (k, d) => { try { const v = localStorage.getItem('dfb.card.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const cardSavePref = (k, v) => { try { localStorage.setItem('dfb.card.' + k, JSON.stringify(v)); } catch (e) {} };
+const cardFoldKey = () => 'fold' + (typeof phoneMode === 'function' && phoneMode() ? '-phone' : '');
+const cardFoldLoad = () => !!cardPref(cardFoldKey(), cardFoldKey() !== 'fold');
 const cardLive = () => typeof liveOn === 'function' && liveOn();
 const cardClock = () => cardLive() ? live.t : brt.t;
 
@@ -394,11 +398,12 @@ function cardPlace() {
   const x = clamp(p.x, 0, Math.max(0, W - w)), y = clamp(p.y, 0, Math.max(0, H - h));   // (all of it inside the view, as far as it fits)
   bar.style.left = x + 'px'; bar.style.top = y + 'px'; bar.style.right = 'auto'; bar.style.bottom = 'auto';
 }
-function cardFoldSet(f) {
-  card.fold = !!f; cardSavePref('fold', card.fold);
+function cardFoldSet(f, keep = true) {   // (keep: a choice, this layout's; not when the layout sets it)
+  card.fold = !!f; if (keep) cardSavePref(cardFoldKey(), card.fold);
   const b = $('#cardFold'); b.setAttribute('aria-expanded', String(!card.fold)); b.title = card.fold ? 'Unfold the card' : 'Fold the card'; b.setAttribute('aria-label', b.title);
   $('#cardBody').hidden = card.fold; cardRender(true); cardPlace();
 }
+function cardLayout() { const f = cardFoldLoad(); if (f !== card.fold) cardFoldSet(f, false); }   // ui.js: the layout changed
 function cardDrag(e) {
   if (e.button !== 0 || e.target.closest('button')) return;
   const bar = $('#liveBar'), view = bar.parentElement, r0 = bar.getBoundingClientRect(), v0 = view.getBoundingClientRect();
@@ -508,7 +513,7 @@ function cardEditSet(on) {
 
 (function cardBind() {
   const bar = $('#liveBar'); if (!bar) return;
-  card.pos = cardPref('pos', null); card.fold = !!cardPref('fold', false);
+  card.pos = cardPref('pos', null); card.fold = cardFoldLoad();
   if (card.pos && !(isFinite(card.pos.x) && isFinite(card.pos.y))) card.pos = null;
   $('#cardHead').addEventListener('pointerdown', cardDrag);
   $('#cardHead').addEventListener('dblclick', e => { if (!e.target.closest('button')) { card.pos = null; cardSavePref('pos', null); cardPlace(); } });   // (back where it started)
@@ -520,7 +525,7 @@ function cardEditSet(on) {
   for (const x of bar.querySelectorAll('.card-head button')) x.addEventListener('mousedown', e => e.preventDefault());
   window.addEventListener('resize', cardPlace);
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => cardPlace()).observe(bar);   // (it grew: unfolded, the editor, an answer)
-  cardFoldSet(card.fold);
+  cardFoldSet(card.fold, false);
   setInterval(() => { if (!cardLive()) cardRender(); }, 200);         // (connected: live.js renders it with each frame)
 })();
 
