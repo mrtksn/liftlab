@@ -73,6 +73,27 @@ const waiting = show().holdState; run({}, 1.2);
 CHECK(waiting === 3 && show().holdState === 2, 'light again: it waits a second, then holds where it is now');
 
 
+// Keep real simulated camera frames arriving while changing only the range the Pi receives.
+const readSensors = B.drone.sensors;
+let reportedRange = 0;
+B.drone.sensors = function (...args) {
+  const sensors = readSensors.apply(this, args);
+  this.flow[10] = reportedRange;
+  return sensors;
+};
+run({}, 1.3);
+CHECK(show().flowQuality === 1 && show().flowRange === 0 && show().holdState === 3 && lean() < 5,
+  'bright floor, missing distance: releases hold and stays level');
+reportedRange = 0.1;
+run({}, 1.3);
+CHECK(show().holdState === 3 && Math.abs(show().flowRange - reportedRange) < 1e-5,
+  'bright floor at 10 cm: remains in tracking lost');
+B.drone.sensors = readSensors;
+run({}, 0.5);
+CHECK(show().holdState === 3, 'a usable range must persist before recapturing the hold point');
+run({}, 0.8);
+CHECK(show().holdState === 2, 'reacquires horizontal hold after range recovery');
+
 // the Pi's program fails: its values go back to the panel's (no lean), and the flight controller flies on level
 B.drone.v[0] += 0.3; run({}, 0.3);
 B.pi.stopped = 1; B.pi.panic = true; B.pi.out = C.pi.layout.sets.map(x => x.safe); run({}, 2);
