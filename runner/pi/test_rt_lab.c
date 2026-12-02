@@ -33,6 +33,7 @@ static int fails;
 static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 static int esp_fd = -1; static pid_t child;
 static float esp_k[8]; static int esp_nk; static uint32_t esp_frames;   /* the knobs the ESP32 last got */
+static int camera_pulses;
 static void stop(int sig) { if (child > 0) kill(child, SIGTERM); _exit(sig ? 1 : 0); }
 static void send_frame(int fd, uint8_t type, const void *p, uint32_t n) {
   static uint8_t fr[RT_TRACE_CAP + 64]; uint32_t len = rn_link_frame(fr, sizeof fr, type, (const uint8_t *)p, n);
@@ -111,7 +112,7 @@ int main(int argc, char **argv) {
   if (openpty(&mfd, &sfd, name, &tio, NULL)) { perror("openpty"); return 1; }
   esp_fd = mfd;
   {   /* dfb_pi wants a navigation config even with the navigation off (nav_core.h: 'DFNC', 1, 21 floats, CRC) */
-    static uint8_t b[8 + 21 * 4 + 4]; float c[21] = { 0.3f, 0, 0, 0, 0, 0, 0.05f, 0, 0, -0.02f, 1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 1 };
+    static uint8_t b[8 + 21 * 4 + 4]; float c[21] = { 0.3f, 0, 0, 0, 0, 0, 0.05f, 0, 0, -0.02f, 1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 5 };
     uint32_t magic = 0x434E4644u, ver = 1; memcpy(b, &magic, 4); memcpy(b + 4, &ver, 4); memcpy(b + 8, c, sizeof c);
     uint32_t crc = rn_crc32(b, 8 + sizeof c); memcpy(b + 8 + sizeof c, &crc, 4);
     FILE *o = fopen("/tmp/test_rt_lab.dnc", "wb"); if (!o) return 2; fwrite(b, 1, sizeof b, o); fclose(o);
@@ -131,6 +132,7 @@ int main(int argc, char **argv) {
   uint32_t why_n = R.why_n, seq = 0; int knobs_on = 1, sent = 0; char out[8192]; int on = 0;
   int ok_prog = 0, ok_flying = 0, ok_logs = 0, ok_trace = 0, ok_panic = 0, ok_show = 0;
   int ok_pi_load = 0, ok_pi_safe = 0, ok_pi_sets = 0, ok_pi_rate = 0, ok_pi_panic = 0, ok_pi_only = 0, ok_pi_gone = 0; float thr = 0.5f; uint32_t frames_at = 0; double rate = 0;
+  int camera_sent = 0;
   if (serve) printf("a fake ESP32 runtime behind dfb_pi: its lab port is 14594; relay it with\n  python3 runner/ground/wifi_bridge.py --drone 127.0.0.1 --lab-port 14594 --command-port 14595 --port 14581\nand open fc-ide.html (Drone, ws://127.0.0.1:14581/lab). Ctrl+C stops it.\n");
   while (serve || (now_s() - t0 < 35 && phase != 9)) {
     const double el = now_s() - t0;
@@ -143,7 +145,10 @@ int main(int argc, char **argv) {
       const int type = rn_link_feed(&L, rx[i]);
       if (type == RN_LINK_PROGRAM) { char why[128]; rt_load(&R, L.buf, L.len, why, sizeof why); say(why); }
       else if (type == RN_LINK_RT_IN && L.len >= 4) { uint32_t sq; memcpy(&sq, L.buf, 4); rt_knobs(&R, sq, (const float *)(L.buf + 4), (int)(L.len - 4) / 4, R.t);
-        esp_nk = (int)(L.len - 4) / 4; if (esp_nk > 8) esp_nk = 8; memcpy(esp_k, L.buf + 4, (size_t)esp_nk * 4); esp_frames++; }
+        float previous_lean = esp_k[2];
+        esp_nk = (int)(L.len - 4) / 4; if (esp_nk > 8) esp_nk = 8; memcpy(esp_k, L.buf + 4, (size_t)esp_nk * 4); esp_frames++;
+        if (phase == 14 && esp_nk >= 3 && previous_lean <= 0.6f && esp_k[2] > 0.6f) camera_pulses++;
+      }
       else if (type == RN_LINK_RT_CTL && L.len >= 4) { uint32_t c[2] = { 0, 0 }; memcpy(c, L.buf, L.len >= 8 ? 8 : 4); rt_ctl(&R, (int)c[0], (int)c[1]); }
       else if (type == RN_LINK_STATUS) {   /* (as rt_esp.inc rt_status says it) */
         char st[300]; snprintf(st, sizeof st, "runtime: %s; %s; %s; step %lu, tick %ld steps, loop 100 us (over time 0); outputs %d; free heap 0",
@@ -204,7 +209,15 @@ int main(int argc, char **argv) {
         printf("    after Run: the ESP32 gets lean %.3f, aux %.3f (its u %.3f + 1); the Pi's telemetry %d, log records %d\n", esp_k[2], esp_k[3], u, n_pitel, n_pilog);
         frames_at = esp_frames; phase = 14; phase_t = el;
       } else if (el - phase_t > 4) phase = 9; break;
-      case 14: if (el - phase_t >= 1) {
+      case 14:
+        /* Spaced farther apart than a program step; the intervening I/O polls must not consume fresh. */
+        if (camera_sent < 5 && el - phase_t >= 0.05 + 0.13 * camera_sent) {
+          struct sockaddr_in cmd = lab_to; cmd.sin_port = htons(14595);
+          char frame[128]; int bytes = snprintf(frame, sizeof frame, "flow %.6f 0.033 0.02 0 1", now_s());
+          sendto(lab, frame, (size_t)bytes, 0, (struct sockaddr *)&cmd, sizeof cmd);
+          camera_sent++;
+        }
+        if (el - phase_t >= 1) {
         rate = (esp_frames - frames_at) / (el - phase_t); ok_pi_rate = rate > 50;
         printf("    knob frames to the ESP32: %.0f a second (the page sends 20)\n", rate);
         thr = 0.97f; phase = 15; phase_t = el;
@@ -237,6 +250,7 @@ int main(int argc, char **argv) {
   CHECK(ok_pi_load, "the Pi's program goes up and loads on the Pi");
   CHECK(ok_pi_safe, "before Run, the knobs it sets reach the ESP32 at their panel values");
   CHECK(ok_pi_sets, "after Run, the ESP32 gets the values the Pi's program sets (from the ESP32's own telemetry)");
+  CHECK(camera_sent == 5 && camera_pulses == 5, "five camera readings each reach one Pi step as fresh (%d lean pulses)", camera_pulses);
   CHECK(ok_pi_rate, "the Pi sends the knobs at its program's rate, not just the page's (%.0f a second)", rate);
   CHECK(ok_pi_panic, "the Pi's program asks for panic: the ESP32 panics, and says the Pi asked");
   CHECK(ok_pi_only, "a stop for the Pi alone: its knobs go back to their values, the ESP32 flies on");

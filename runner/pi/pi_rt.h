@@ -100,11 +100,9 @@ static void pi_rt_fc(pi_rt *P, const uint8_t *p, uint32_t n, double t) {
   if (n < RT_T_S * 4 || n > sizeof P->fc) return;
   memcpy(P->fc, p, n); P->fc_n = (int)(n / 4); P->fc_t = t;
 }
-/* Each pass of the Pi's loop: a step when it's due (I: the camera's flow and the rangefinder, filled by the caller;
+/* One scheduled Pi program step (I: the camera's flow and the rangefinder, filled by the caller;
  * the rest is filled here), its frame to the ESP32, and its words to the page. */
-static void pi_rt_poll(pi_rt *P, int link, lab_tap *T, rt_pi_in *I, double t) {
-  if (!P->ready) return;
-  if (t < P->next) return;
+static void pi_rt_step(pi_rt *P, int link, lab_tap *T, rt_pi_in *I, double t) {
   const double dt = 1.0 / P->hz;
   P->next = P->next > 0 && t - P->next < dt ? P->next + dt : t + dt;
   /* what the flight controller says */

@@ -741,7 +741,8 @@ int main(int argc, char **argv) {
       } }
     flush_link(link);
     lab_poll(&LAB, link, t);
-    if (PIR.ready) {   /* the Pi's own program (pi_rt.h): the camera's flow in the body's axes (the navigation's calibration), the rangefinder */
+    /* Consume the camera stamp only on a program step; intervening I/O polls leave it fresh. */
+    if (PIR.ready && t >= PIR.next) {
       static rt_pi_in PI_IN; static double flow_seen = -1; rt_pi_in *I = &PI_IN;
       const flow_reading *fr = &FI.last;
       I->have_flow = FI.n > 0 && (N.C.refs & 4) && N.C.flow_R[8] > 0.999f && t >= fr->t && t - fr->t < 0.5;
@@ -753,7 +754,7 @@ int main(int argc, char **argv) {
       }
       float rg = 0, ra = 0; I->have_range = tof250_latest(&RF, t, 0.3, &rg, &ra) && rg > 0; I->range = I->have_range ? rg : 0;
       I->flow_range = I->have_range ? rg : 0;
-      pi_rt_poll(&PIR, link, &LAB, I, t);
+      pi_rt_step(&PIR, link, &LAB, I, t);
     }
     {   /* the Pi's own sensors for the FC lab (lab_tap.h LAB_PI): the rangefinder, the flow camera, the navigation */
       static double lab_pi_t;
