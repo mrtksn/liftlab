@@ -1,0 +1,240 @@
+'use strict';
+// The FC IDE's bench (docs/fc-runtime.md): the program on a simulated drone in the browser, before it goes to the
+// real one. The drone is the project's `bench` file (its mass, inertia, motors, ESCs, sensors' noise, a rope); the
+// program runs on the JavaScript step runner (js/rn-vm.js, the one the ESP32's C runner is checked against) with the
+// runtime's rules (fc/rt_core.c): it gets s, knobs and dt each loop, its outputs go out only while not panicked, a trap
+// or a number that isn't one stops it. Each step's log() lines and its calls (the trace) are kept; breakpoints on
+// lines stop it mid-step.
+// Needs js/rn-*.js and js/rt-program.js loaded first.
+
+// The real drone's figures as LiftLab has them (docs/fc-lab.md): edit the project's bench file for another.
+const BENCH_DEFAULT = {
+  mass: 0.297,                        // [kg]
+  inertia: [0.00087, 0.00159, 0.00223],   // [kg m²] about the body's x (forward), y (left), z (up)
+  motors: [                           // in the wiring's order: where [m] and which way the propeller turns seen from above
+    { name: 'front left', x: 0.085, y: 0.085, spin: 'cw' },
+    { name: 'rear left', x: -0.085, y: 0.085, spin: 'ccw' },
+    { name: 'rear right', x: -0.085, y: -0.085, spin: 'cw' },
+    { name: 'front right', x: 0.085, y: -0.085, spin: 'ccw' },
+  ],
+  thrustMax: 1.25,                    // [N] a motor's thrust at full throttle
+  bend: 0.3,                          // thrust = max × ((1 − bend)·u + bend·u²)
+  lag: 0.03,                          // [s] the motor's response
+  yawDrag: 0.016,                     // [m] a propeller's turning reaction per newton of thrust
+  esc: { min: 1000, max: 2000, armS: 1.0 },   // [µs]; an ESC runs only after armS seconds at its minimum pulse
+  imu: [1, 0, 0, 0, 1, 0, 0, 0, 1],   // the chip's axes from the body's (row by row): chip = M · body
+  gyroNoise: 0.003, accNoise: 0.05, gyroBias: [0.002, -0.001, 0.0005],   // [rad/s], [m/s²], [rad/s]
+  baroNoise: 0.05,                    // [m]
+  vbatt: 11.6,                        // [V]
+  rope: { on: true, length: 0.4, stiff: 80, damp: 4 },   // [m] from a point on the ground under it: it can't go further (a stretchy rope: N/m, N s/m)
+  rate: 1000,                         // [Hz] the loop
+};
+
+/* ── the drone ── */
+const bq = {
+  mul: (a, b) => [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2], a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]],
+  norm: q => { const m = Math.hypot(...q) || 1; return q.map(x => x / m); },
+  mat: q => { const [w, x, y, z] = q; return [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]; },
+  euler: (roll, pitch, yaw) => { const cr = Math.cos(roll / 2), sr = Math.sin(roll / 2), cp = Math.cos(pitch / 2), sp = Math.sin(pitch / 2), cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2); return [cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy]; },
+};
+const m3vb = (M, v) => [M[0] * v[0] + M[1] * v[1] + M[2] * v[2], M[3] * v[0] + M[4] * v[1] + M[5] * v[2], M[6] * v[0] + M[7] * v[1] + M[8] * v[2]];
+const m3tvb = (M, v) => [M[0] * v[0] + M[3] * v[1] + M[6] * v[2], M[1] * v[0] + M[4] * v[1] + M[7] * v[2], M[2] * v[0] + M[5] * v[1] + M[8] * v[2]];
+let benchSeed = 1;
+const benchRand = () => { benchSeed = (benchSeed * 1664525 + 1013904223) >>> 0; return benchSeed / 4294967296; };
+const gaussB = () => { let u = 0, v = 0; while (u === 0) u = benchRand(); v = benchRand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+
+function benchConfig(b) {
+  const c = JSON.parse(JSON.stringify(BENCH_DEFAULT));
+  const src = typeof b === 'string' ? JSON.parse(b || '{}') : (b || {});
+  for (const [k, v] of Object.entries(src)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && c[k] && typeof c[k] === 'object' && !Array.isArray(c[k])) Object.assign(c[k], v); else c[k] = v;
+  }
+  if (!(c.mass > 0) || !Array.isArray(c.inertia) || c.inertia.length !== 3 || !c.inertia.every(x => x > 0)) throw new Error('bench: mass and inertia [3] must be positive');
+  if (!Array.isArray(c.motors) || !c.motors.length || c.motors.length > 16) throw new Error('bench: motors: 1 to 16 of { x, y, spin }');
+  for (const m of c.motors) { if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) throw new Error('bench: each motor needs x and y [m]'); m.s = m.spin === 'ccw' ? -1 : 1; }
+  if (!Array.isArray(c.imu) || c.imu.length !== 9) throw new Error('bench: imu is a 3×3 matrix, row by row');
+  return c;
+}
+
+class BenchDrone {
+  constructor(cfg) { this.cfg = cfg; this.reset(); }
+  reset() {
+    const n = this.cfg.motors.length;
+    this.p = [0, 0, 0]; this.v = [0, 0, 0]; this.q = [1, 0, 0, 0]; this.w = [0, 0, 0]; this.a = [0, 0, 0];
+    this.T = new Array(n).fill(0); this.escArm = new Array(n).fill(0); this.us = new Array(n).fill(0);
+    this.t = 0; this.baroT = 0; this.baro = null; this.baroNew = 0; this.ropeTaut = 0;
+    benchSeed = 1;
+  }
+  // The outputs for this step (µs per channel; missing: no pulse), then dt of physics.
+  step(us, dt) {
+    const c = this.cfg, g = 9.81, n = c.motors.length;
+    let F = 0; const tau = [0, 0, 0];
+    for (let i = 0; i < n; i++) {
+      const u0 = us[i]; this.us[i] = u0 ?? 0;
+      // an ESC runs once it has had its minimum pulse for armS (and forgets that without pulses)
+      if (u0 == null || !(u0 >= 500)) this.escArm[i] = 0;
+      else if (u0 <= c.esc.min + 25) this.escArm[i] += dt;
+      const armed = this.escArm[i] >= c.esc.armS;
+      const u = armed ? Math.min(1, Math.max(0, (u0 - c.esc.min) / (c.esc.max - c.esc.min))) : 0;
+      const Tw = c.thrustMax * ((1 - c.bend) * u + c.bend * u * u);
+      this.T[i] += (Tw - this.T[i]) * Math.min(1, dt / c.lag);
+      const m = c.motors[i], T = this.T[i];
+      F += T; tau[0] += m.y * T; tau[1] -= m.x * T; tau[2] += m.s * c.yawDrag * T;
+    }
+    const J = c.inertia, w = this.w;
+    const Jw = [J[0] * w[0], J[1] * w[1], J[2] * w[2]];
+    const gyro = [w[1] * Jw[2] - w[2] * Jw[1], w[2] * Jw[0] - w[0] * Jw[2], w[0] * Jw[1] - w[1] * Jw[0]];
+    for (let k = 0; k < 3; k++) this.w[k] += (tau[k] - gyro[k] - 0.0004 * w[k]) / J[k] * dt;
+    this.q = bq.norm(this.q.map((x, i) => x + 0.5 * bq.mul(this.q, [0, ...this.w])[i] * dt));
+    const R = bq.mat(this.q), up = m3vb(R, [0, 0, F / c.mass]);
+    const acc = [up[0] - 0.1 * this.v[0] / c.mass, up[1] - 0.1 * this.v[1] / c.mass, up[2] - g - 0.1 * this.v[2] / c.mass];
+    // the rope: from the ground under where it started, no further than its length
+    this.ropeTaut = 0;
+    if (c.rope && c.rope.on) {
+      const d = Math.hypot(...this.p), L = c.rope.length;
+      if (d > L) {
+        const u = this.p.map(x => x / d), vr = this.v[0] * u[0] + this.v[1] * u[1] + this.v[2] * u[2];
+        const f = c.rope.stiff * (d - L) + c.rope.damp * vr;   // (it pulls, it never pushes)
+        if (f <= 0) { this.ropeTaut = 0; } else
+        { for (let k = 0; k < 3; k++) acc[k] -= f * u[k] / c.mass; this.ropeTaut = 1; }
+      }
+    }
+    const v0 = this.v.slice();
+    for (let k = 0; k < 3; k++) { this.v[k] += acc[k] * dt; this.p[k] += this.v[k] * dt; }
+    // the ground: it stands on it, level, until the thrust lifts it
+    if (this.p[2] <= 0) {
+      this.p[2] = 0; if (this.v[2] < 0) this.v[2] = 0;
+      if (F < c.mass * g) {
+        this.v[0] *= 1 - Math.min(1, 20 * dt); this.v[1] *= 1 - Math.min(1, 20 * dt);
+        const yaw = Math.atan2(R[3], R[0]); this.q = bq.euler(0, 0, yaw); this.w = [0, 0, 0];
+      }
+    }
+    this.a = this.v.map((x, k) => (x - v0[k]) / dt);
+    this.t += dt;
+    this.baroNew = 0;
+    if (this.t - this.baroT >= 0.04) { this.baroT = this.t; this.baro = 100 + this.p[2] + c.baroNoise * gaussB(); this.baroNew = 1; }
+  }
+  // s, as the runtime fills it (fc/rt_core.c fill_s): the chip's axes
+  sensors(panic, outputs) {
+    const c = this.cfg, R = bq.mat(this.q);
+    const body = m3tvb(R, [this.a[0], this.a[1], this.a[2] + 9.81]);
+    const gyro = m3vb(c.imu, this.w.map((x, k) => x + c.gyroBias[k] + c.gyroNoise * gaussB()));
+    const acc = m3vb(c.imu, body.map(x => x + c.accNoise * gaussB()));
+    return [this.t, ...gyro, ...acc, 1, 0, 0, 0, 0, this.baro != null ? 1 : 0, this.baro ?? 0, this.baroNew, 0, 0, c.vbatt, panic ? 1 : 0, 0, outputs];
+  }
+  attitude() { const R = bq.mat(this.q); return { roll: Math.atan2(R[7], R[8]), pitch: -Math.asin(Math.max(-1, Math.min(1, R[6]))), yaw: Math.atan2(R[3], R[0]) }; }
+}
+
+/* ── lines: which step each line of a file starts at ── */
+function benchLines(C, files) {
+  const P = C.P, f = P.fns.tick, lineAt = {};
+  for (const [name, src] of Object.entries(files)) { const nl = [0]; for (let i = 0; i < src.length; i++) if (src[i] === '\n') nl.push(i + 1); lineAt[name] = nl; }
+  const line = (file, pos) => { const nl = lineAt[file]; if (!nl || pos == null) return null; let lo = 0, hi = nl.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (nl[m] <= pos) lo = m; else hi = m - 1; } return lo + 1; };
+  const at = new Map(), starts = new Map();   // pc → { file, line }; "file:line" → [pcs where it starts]
+  let prev = '';
+  for (let pc = f.entry; pc < f.end; pc += 1 + RN_OPS[P.code[pc]][1].length) {
+    const file = P.fileAt.get(pc), l = line(file, P.posAt.get(pc));
+    if (l == null) continue;
+    at.set(pc, { file, line: l });
+    const k = file + ':' + l;
+    if (k !== prev) { if (!starts.has(k)) starts.set(k, []); starts.get(k).push(pc); }
+    prev = k;
+  }
+  return { at, starts, line };
+}
+
+/* ── the program, with the runtime's rules ── */
+class BenchRun {
+  constructor(C, files) {
+    this.C = C; this.P = C.P; this.f = this.P.fns.tick; this.A = rnArena(this.P); this.lines = benchLines(C, files);
+    this.nKnobs = tsize(this.f.args[2].t); this.nShow = C.panel.show.length;
+    this.stopped = 0; this.paused = null; this.rec = null;
+    this.P.dbg = (kind, site, A, tbl, n, steps) => {
+      const vals = []; for (let k = 0; k < n / 2; k++) { const a = A[tbl + 2 * k], m = A[tbl + 2 * k + 1]; vals.push(A.slice(a, a + m)); }
+      if (this.rec) this.rec.push({ kind: kind === 'log' ? 0 : kind === 'trace' ? 1 : 2, site, steps, vals });
+    };
+  }
+  restart() { this.A = rnArena(this.P); this.stopped = 0; this.paused = null; }
+  // Write the inputs, run (or go on from a breakpoint). Returns 'paused', or { out, show, panic } or { error }.
+  run(s, knobs, dt, rec) {
+    const A = this.A, f = this.f;
+    if (!this.paused) {
+      A.set(s, f.args[1].addr);
+      for (let i = 0; i < this.nKnobs; i++) A[f.args[2].addr + i] = knobs[i] ?? 0;
+      A[f.args[3].addr] = dt;
+      this.rec = rec;
+    }
+    let r;
+    try { r = rnRun(this.P, A, 'tick', null, this.paused ? this.paused : undefined); }
+    catch (e) { this.paused = null; return { error: e.message, pc: e.pc }; }
+    if (r < 0) { this.paused = this.P.paused; return 'paused'; }
+    this.paused = null; this.steps = r;
+    const ra = f.ret.addr, len = A[ra];
+    if (!(len >= 0) || len > RT_OUT_MAX) return { error: 'out has more values than outputs' };
+    const out = Array.from(A.subarray(ra + 1, ra + 1 + len));
+    if (out.some(x => !Number.isFinite(x))) return { error: 'an output that isn\'t a finite number' };
+    const show = Array.from(A.subarray(ra + 1 + RT_OUT_MAX, ra + 1 + RT_OUT_MAX + this.nShow)), panic = A[ra + 1 + RT_OUT_MAX + this.nShow];
+    if (!Number.isFinite(panic)) return { error: 'panic isn\'t a number' };
+    return { out, show, panic: panic !== 0 };
+  }
+  // tick's memory as the program has it: { name: value }
+  memory() {
+    const o = {};
+    for (const st of this.f.state) { if (!this.A[st.flag]) continue; o[st.name] = st.t ? rtValue(st.t, this.A, st.addr) : null; }
+    return o;
+  }
+}
+
+/* ── the bench: the drone and the program, step by step ── */
+class FcBench {
+  constructor(cfg) { this.cfg = cfg; this.drone = new BenchDrone(cfg); this.run = null; this.reset(); }
+  reset() {
+    this.drone.reset(); this.step = 0; this.panic = true; this.why = 'the bench starts panicked: clear to send the outputs';
+    this.out = []; this.sent = this.safe(); this.show = []; this.logs = []; this.traces = [];
+    this.cur = null; if (this.run) this.run.restart();
+  }
+  safe() { return this.cfg.motors.map(() => this.cfg.esc.min); }   // an ESC's minimum pulse
+  load(C, files) { this.run = new BenchRun(C, files); this.why = 'program loaded (fresh memory)'; }
+  ctl(cmd) {
+    if (cmd === 'panic') { if (!this.panic) { this.panic = true; this.why = 'panic: from the IDE'; } }
+    else if (cmd === 'clear') {
+      if (!this.run) this.why = 'still panicked: no program';
+      else if (this.run.stopped) this.why = 'still panicked: the program stopped (restart it)';
+      else { this.panic = false; this.why = 'cleared: the program\'s outputs go out'; }
+    } else if (cmd === 'restart') { if (this.run) { this.run.restart(); this.why = 'restarted from a fresh memory'; } }
+  }
+  // One loop (or the rest of one, from a breakpoint). Returns 'paused' if it stopped at a breakpoint.
+  tick(knobs) {
+    const c = this.cfg, dt = 1 / c.rate, R = this.run;
+    if (!this.cur) {
+      this.step++;
+      this.cur = { step: this.step, t: this.drone.t, recs: [], s: this.drone.sensors(this.panic, c.motors.length) };
+    }
+    let res = null;
+    if (R && !R.stopped) {
+      res = R.run(this.cur.s, knobs, dt, this.cur.recs);
+      if (res === 'paused') return 'paused';
+      if (res.error) { R.stopped = 1; this.panic = true; this.why = 'stopped: ' + res.error; this.stopAt = res.pc != null ? R.lines.at.get(res.pc) : null; }
+      else { this.show = res.show; this.out = res.out; if (res.panic && !this.panic) { this.panic = true; this.why = 'panic: the program asked'; } }
+    }
+    const safe = this.safe();
+    this.sent = safe.map((s, i) => (!this.panic && res && !res.error && i < res.out.length) ? Math.min(2480, Math.max(500, res.out[i])) : s);
+    const cur = this.cur; cur.out = this.sent.slice(); cur.show = this.show.slice(); cur.panic = this.panic; this.cur = null;
+    this.traces.push(cur); if (this.traces.length > 600) this.traces.shift();
+    for (const r of cur.recs) if (r.kind === 0) this.logs.push({ step: cur.step, t: cur.t, site: r.site, vals: r.vals });
+    if (cur.recs.some(r => r.kind === 2)) this.marked = cur.step;
+    this.drone.step(this.sent, dt);
+    return cur;
+  }
+  // Breakpoints: { 'file:line': true } → the steps they start at
+  setBreaks(lines) {
+    if (!this.run) return;
+    const S = new Set(); for (const k of Object.keys(lines)) for (const pc of this.run.lines.starts.get(k) || []) S.add(pc);
+    this.breaks = S; this.run.P.brk = S.size ? S : undefined;
+  }
+  // Every line start: for stepping a line at a time.
+  stepLines() { const S = new Set(); for (const pcs of this.run.lines.starts.values()) for (const pc of pcs) S.add(pc); return S; }
+  where() { const p = this.run && this.run.paused; return p ? this.run.lines.at.get(p.pc) : null; }
+}
+
+if (typeof module !== 'undefined') module.exports = { BENCH_DEFAULT, benchConfig, BenchDrone, BenchRun, FcBench, benchLines };

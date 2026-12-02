@@ -85,7 +85,13 @@ function tunify(a, b) {
   return null;
 }
 
-class RnCompileError extends Error { constructor(msg, node, src) { super(src && node && node.pos != null ? `${msg} (line ${src.slice(0, node.pos).split('\n').length})` : msg); } }
+class RnCompileError extends Error {
+  constructor(msg, node, src, file) {
+    const line = src && node && node.pos != null ? src.slice(0, node.pos).split('\n').length : null;
+    super(line != null ? `${msg} (${file ? file + ', ' : ''}line ${line})` : msg);
+    this.reason = msg; this.line = line; this.file = file || null;
+  }
+}
 
 /* ───────── slots, program ───────── */
 let RN_SLOT_ID = 0;
@@ -95,7 +101,10 @@ class Slot {
 }
 
 class RnProgram {
-  constructor() { this.consts = new Map(); this.constBlocks = []; this.fns = new Map(); this.fixed = []; }
+  constructor() { this.consts = new Map(); this.constBlocks = []; this.fns = new Map(); this.fixed = []; this.sites = []; }
+  // A table of (address, size) pairs for a debug step (LOGV, TRACE), filled in once the arena is laid out.
+  addrTable(refs) { const s = new Slot('const', 2 * refs.length, 'tbl'); s.init = new Array(2 * refs.length).fill(0); s.lazy = refs; this.constBlocks.push(s); return s; }
+  site(o) { this.sites.push(o); return this.sites.length - 1; }
   constSlot(v) {
     const f = Math.fround(v), key = Object.is(f, -0) ? '-0' : String(f);
     if (!this.consts.has(key)) { const s = new Slot('const', 1, 'c' + key); s.init = [f]; this.consts.set(key, s); }
@@ -111,13 +120,18 @@ class RnProgram {
 
 /* ───────── the compiler for one formula ───────── */
 class RnFn {
-  constructor(prog, key, src, sig, helpers, consts) {
+  constructor(prog, key, src, sig, helpers, consts, opts = {}) {
     this.prog = prog; this.key = key; this.src = src; this.sig = sig; this.helpers = helpers || RN_HELPERS; this.consts = consts || {};
+    // opts.files: { name: source } the program's own functions (their calls are traced, their errors and steps say
+    // which file); opts.debug: log() and trace() compile to their steps (else log() and trace() compile to nothing),
+    // and the entry's own call is traced too.
+    this.opts = opts; this.files = opts.files || {}; this.curFile = key; this.curPos = null;
+    if (opts.files) this.helpers = { ...this.helpers, ...opts.files };
     this.code = []; this.slots = []; this.scopes = []; this.loops = []; this.inlines = []; this.labelN = 0; this.depth = 0;
     this.weight = 1;                 // how many times an instruction emitted now can run per call (enclosing loops' bounds)
     this.stateSlots = [];
   }
-  err(msg, node) { throw new RnCompileError(msg, node, this.src); }
+  err(msg, node) { throw new RnCompileError(msg, node, this.curFile === this.key ? this.src : this.files[this.curFile], this.curFile); }
 
   // ── slots and emission ──
   slot(kind, size, name) { const s = new Slot(kind, size, name); this.slots.push(s); return s; }
@@ -129,7 +143,7 @@ class RnFn {
   emit(op, ...args) {
     if (!(op in RN_OP)) throw new Error('internal: unknown op ' + op);
     for (const a of args) if (a && a.s) this.touch(a.s);
-    this.code.push({ op, args, w: this.weight, pos: this.curPos });
+    this.code.push({ op, args, w: this.weight, pos: this.curPos, file: this.curFile });
   }
   cref(v) { return { s: this.prog.constSlot(v), off: 0 }; }
   // An address operand for a static value.
@@ -363,7 +377,7 @@ class RnFn {
     }
     if (node.type === 'Unary' && node.op === '!') return this.cond(node.arg, to, !when);
     const sf = this.stateFlag(node);
-    if (sf) return this.jumpOn(sf, to, when);
+    if (sf) return this.jumpOn(this.stateTruth(node, sf), to, when);
     if (node.type === 'Binary' && ['===', '==', '!==', '!='].includes(node.op)) {
       const nl = node.right.type === 'Null' ? node.left : node.left.type === 'Null' ? node.right : null;
       if (nl) { const pr = this.presence(nl); const eq = node.op === '===' || node.op === '=='; return this.jumpOn(pr, to, eq ? !when : when); }
@@ -379,6 +393,13 @@ class RnFn {
   stateFlag(node) {
     if (node.type === 'Member' && !node.computed) { const o = this.peekState(node.obj); if (o) return { s: this.stateField(o, node.prop, node).stField.flag, off: 0 }; }
     return null;
+  }
+  // `st.x` as a condition, as JavaScript has it: a number is there and not 0 (nor NaN); anything else, there.
+  stateTruth(node, flag) {
+    const f = this.stateField(this.peekState(node.obj), node.prop, node).stField;
+    if (!f.t || (f.t.k !== 'num' && f.t.k !== 'enum') || !f.s) return flag;
+    const t = this.reg(); this.emit('TRUTH', { s: t, off: 0 }, { s: f.s, off: 0 }); this.emit('MUL', { s: t, off: 0 }, { s: t, off: 0 }, flag);
+    return { s: t, off: 0 };
   }
   // Whether something is there (for `x == null`): an operand holding the flag, or true / false when known.
   presence(node) {
@@ -601,7 +622,7 @@ class RnFn {
   }
   unary(node) {
     if (node.op === '!') {
-      const sf = this.stateFlag(node.arg); if (sf) return this.boolOf(sf, true);
+      const sf = this.stateFlag(node.arg); if (sf) return this.boolOf(this.stateTruth(node.arg, sf), true);
       const v = this.expr(node.arg); return this.boolOf(this.truth(v, node), true);
     }
     const v = this.expr(node.arg);
@@ -808,6 +829,7 @@ class RnFn {
       const o = this.expr(cal.obj);
       return this.method(o, cal.prop, node);
     }
+    if (cal.type === 'Id' && (cal.name === 'log' || cal.name === 'trace') && !this.lookup(cal.name) && !this.helpers[cal.name]) return cal.name === 'log' ? this.logCall(node) : this.traceCall(node);
     const f = this.expr(cal);
     if (f.k === 'fn') return this.inline(f, node.args.map(a => a.type === 'Spread' ? this.err('... isn\'t supported in calls', a) : this.expr(a)), node, node.args);
     if (f.k === 'kernel') return this.kernel(f.name, node);
@@ -843,7 +865,14 @@ class RnFn {
   // Inline a function at its call: its parameters become names for the arguments.
   inline(f, args, node, argNodes) {
     if (this.inlines.length > 12) this.err('Functions nest too deeply (recursion isn\'t supported)', node);
+    if (f.user && (this.calling || []).includes(f.file)) this.err(`${f.file} calls itself (recursion isn't supported)`, node);
     const fn = f.node, saved = this.scopes; this.scopes = f.scopes.slice(); this.push();
+    let savedFile, savedPos;
+    if (f.user) {
+      if (this.opts.debug) this.dbgTrace('enter', f.file, fn.params.map((p, i) => ({ v: args[i], name: p.type === 'Id' ? p.name : p.name || 'arg' + (i + 1) })), node.pos);
+      savedFile = this.curFile; savedPos = this.curPos; this.curFile = f.file; this.curPos = fn.pos;
+      (this.calling = this.calling || []).push(f.file);
+    }
     const assigned = assignedNames(fn.body);
     fn.params.forEach((p, i) => {
       const a = args[i] !== undefined ? args[i] : { k: 'undef' };
@@ -859,8 +888,46 @@ class RnFn {
       this.place(fr.end);
       result = fr.out || { k: 'undef' };
     }
+    if (f.user) {
+      this.calling.pop(); this.curFile = savedFile; this.curPos = savedPos;
+      if (this.opts.debug) this.dbgTrace('exit', f.file, [{ v: result, name: 'return' }], node.pos);
+    }
     this.pop(); this.scopes = saved;
     return result;
+  }
+  // ── debugging: log(), trace() and the calls' marks (LOGV, TRACE, TRIG; docs/fc-runtime.md) ──
+  // The values as (address, size) pairs for the runner's debug hook, and what each is for the IDE.
+  dbgRefs(vals) {
+    const refs = [], parts = [];
+    for (const { v, name, label } of vals) {
+      if (label !== undefined) { parts.push({ label }); continue; }
+      if (!v || v.k || v.stateRoot || !v.t) { parts.push({ name, none: true }); continue; }
+      if (v.c !== undefined) { refs.push({ s: this.cref(v.c).s, off: 0, n: 1 }); parts.push({ name, t: v.t }); continue; }
+      const x = v.s ? v : this.stat(v);
+      refs.push({ s: x.s, off: x.off, n: tsize(x.t) }); parts.push({ name, t: x.t });
+    }
+    return { refs, parts };
+  }
+  dbgEmit(op, site, refs) {
+    const tbl = this.prog.addrTable(refs);
+    for (const r of refs) this.touch(r.s);
+    this.emit(op, site, { s: tbl, off: 0 }, 2 * refs.length);
+  }
+  dbgTrace(kind, fnName, vals, pos) {
+    const d = this.dbgRefs(vals);
+    this.dbgEmit('TRACE', this.prog.site({ kind, fn: fnName, file: this.curFile, pos: pos != null ? pos : this.curPos, parts: d.parts }), d.refs);
+  }
+  logCall(node) {
+    if (!this.opts.debug) return { k: 'undef' };
+    const vals = node.args.map(a => a.type === 'Str' ? { label: a.value } : { v: this.expr(a), name: rnExprText(a) });
+    const d = this.dbgRefs(vals);
+    this.dbgEmit('LOGV', this.prog.site({ kind: 'log', file: this.curFile, pos: node.pos, parts: d.parts }), d.refs);
+    return { k: 'undef' };
+  }
+  traceCall(node) {
+    if (node.args.length) this.err('trace() takes nothing: it traces this step', node);
+    if (this.opts.debug) this.emit('TRIG', this.prog.site({ kind: 'mark', file: this.curFile, pos: node.pos, parts: [] }));
+    return { k: 'undef' };
   }
   bindPattern(p, v, kind, node, param) {
     if (p.type === 'Id') return this.bindName(p.name, v, kind, p, param, node);
@@ -1068,7 +1135,12 @@ class RnFn {
   helperFn(name) {
     this.helperCache = this.helperCache || {};
     if (!this.helperCache[name]) {
-      const ast = rnParse(this.helpers[name]); this.helperCache[name] = { k: 'fn', node: ast, scopes: [] };
+      let ast;
+      const own = Object.prototype.hasOwnProperty.call(this.files, name);
+      try { ast = rnParse(this.helpers[name]); }
+      catch (e) { if (own) throw new RnCompileError(e.message.replace(/ \(line \d+(, column \d+)?\)$/, ''), { pos: e.pos }, this.files[name], name); throw e; }
+      if (own && ast.type === 'Function' && ast.name && ast.name !== name) throw new RnCompileError(`The function in ${name} is called ${ast.name}: name it ${name}`, ast, this.files[name], name);
+      this.helperCache[name] = { k: 'fn', node: ast, scopes: [], user: own, file: name };
       if (this.elemAssigned) { elementAssignedNames(ast, this.elemAssigned); assignedNames(ast, this.assignedLater); }   // what the helper writes counts too
     }
     return this.helperCache[name];
@@ -1413,6 +1485,8 @@ class RnFn {
     });
     const retS = this.slot('ret', tsize(sig.ret), 'ret'); this.retV = { t: sig.ret, s: retS, off: 0 };
     this.endLabel = this.label();
+    const traceEntry = this.opts.debug && !this.lenient;
+    if (traceEntry) this.dbgTrace('enter', this.key, this.args.map((a, i) => a.state ? { name: sig.names[i], v: null } : { name: sig.names[i], v: { t: a.t, s: a.s, off: 0 } }), fn.pos);
     const body = fn.body.type === 'Block' ? fn.body : null;
     if (body && this.lenient) {                          // discovery: skip what can't be typed yet
       this.push();
@@ -1420,12 +1494,22 @@ class RnFn {
       this.pop();
     } else if (body) this.block(body, true); else { this.into(fn.body, this.retV); }
     this.place(this.endLabel);
+    if (traceEntry) { this.curFile = this.key; this.dbgTrace('exit', this.key, [{ v: this.retV, name: 'return' }], fn.pos); }
     this.pop();
     return this;
   }
 }
 class RnNoFuse extends Error { }
 // Whether a piece of code mentions any of these names.
+// A short text of an expression, for a log line's label: s.gyro[0], err, st.roll.i
+function rnExprText(n) {
+  if (!n) return '…';
+  if (n.type === 'Id') return n.name;
+  if (n.type === 'Num') return String(n.value);
+  if (n.type === 'Member') return rnExprText(n.obj) + (n.computed ? `[${rnExprText(n.index)}]` : '.' + n.prop);
+  if (n.type === 'Call') return rnExprText(n.callee) + '(…)';
+  return '…';
+}
 function rnRefs(node, names) {
   if (!node || typeof node !== 'object') return false;
   if (Array.isArray(node)) return node.some(n => rnRefs(n, names));
@@ -1526,12 +1610,13 @@ function rnLink(prog, fns) {
     s.addr = s.rel === undefined ? poolBase : poolBase + (f.sig.ownPool ? poolSize : 0) + s.rel;
   }
   const arenaSize = poolBase + poolSize + ownSize;
+  for (const s of prog.constBlocks) if (s.lazy) constData.set(s.lazy.flatMap(r => [r.s.addr + r.off, r.n]), s.addr);
   // Code: word offsets, then operands.
-  const words = []; const fnTable = {}; const posAt = new Map();
+  const words = []; const fnTable = {}; const posAt = new Map(), fileAt = new Map();
   const opArity = RN_OPS.map(o => o[1].length);
   for (const f of fns) {
     const entry = words.length; const offs = []; let w = entry;
-    for (const ins of f.code) { offs.push(w); posAt.set(w, ins.pos); w += 1 + ins.args.length; }
+    for (const ins of f.code) { offs.push(w); posAt.set(w, ins.pos); fileAt.set(w, ins.file); w += 1 + ins.args.length; }
     const end = w;
     const labelAt = l => l.at === null ? (() => { throw new Error('internal: unplaced label'); })() : (l.at < offs.length ? offs[l.at] : end);
     let maxSteps = 0;
@@ -1551,7 +1636,7 @@ function rnLink(prog, fns) {
     const state = (f.stateSlots || []).map(fl => ({ name: fl.name, t: fl.t, addr: fl.s ? fl.s.addr : -1, flag: fl.flag.addr, ring: fl.t && fl.t.k === 'ring' }));
     fnTable[f.key] = { entry, end, maxSteps: Math.min(2e9, Math.ceil(maxSteps * 1.1) + 16), args: f.args.map((a, i) => ({ name: f.sig.names[i], t: a.t, addr: a.s ? a.s.addr : -1, state: !!a.state })), ret: { t: f.sig.ret, addr: f.retV.s.addr }, state, nInstr: f.code.length };
   }
-  return { posAt, code: Int32Array.from(words), constData, constEnd, arenaSize, fns: fnTable, poolBase, poolSize };
+  return { posAt, fileAt, sites: prog.sites, code: Int32Array.from(words), constData, constEnd, arenaSize, fns: fnTable, poolBase, poolSize };
 }
 
 // A readable listing of a formula's steps (the Formulas tab shows it).
@@ -1582,12 +1667,12 @@ function rnListing(prog, key) {
 
 // opts.consts: named constants the formulas may read ({ TUNE: { att: { kR: [...] } } }), filled in at compile time.
 function rnCompileAll(sources, sigs, opts = {}) {
-  const prog = new RnProgram(), fns = [], errors = {};
+  const prog = new RnProgram(), fns = [], errors = {}, P0 = {};
   for (const [key, src] of Object.entries(sources)) {
-    try { fns.push(new RnFn(prog, key, src, sigs[key], opts.helpers, opts.consts).compile()); }
-    catch (e) { if (opts.throw) throw e; errors[key] = e.message; }
+    try { fns.push(new RnFn(prog, key, src, sigs[key], opts.helpers, opts.consts, { files: opts.files, debug: opts.debug }).compile()); }
+    catch (e) { if (opts.throw) throw e; errors[key] = e.message; (P0.where = P0.where || {})[key] = { file: e.file || key, line: e.line, reason: e.reason || e.message }; }
   }
-  const P = rnLink(prog, fns); P.errors = errors; return P;
+  const P = rnLink(prog, fns); P.errors = errors; P.where = P0.where || {}; return P;
 }
 
 if (typeof module !== 'undefined') module.exports = { rnLink, rnListing, rnCompileAll, RT, tsize, tstr, teq, tunify, RnProgram, RnFn, RnCompileError, RN_KERNELS, RN_HELPERS, RN_GLOBALS, RN_LIST_CAP };

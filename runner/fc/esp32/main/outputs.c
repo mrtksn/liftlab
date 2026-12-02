@@ -89,6 +89,37 @@ void hw_outputs_set(const fc_out *o,int nm,int ns) {
     if(ledc_set_duty(LEDC_LOW_SPEED_MODE,(ledc_channel_t)servo_ch[j],servo_duty(us))!=ESP_OK || ledc_update_duty(LEDC_LOW_SPEED_MODE,(ledc_channel_t)servo_ch[j])!=ESP_OK){stop_outputs();return;}
   }
 }
+/* the runtime's channels: the motors' outputs in order, then the servos' */
+static int raw_ch(int k,int *motor) {
+  for(int i=0;i<FC_MAX_MOTORS;i++)if(motor_ch[i]>=0){if(!k--){*motor=1;return i;}}
+  for(int j=0;j<FC_MAX_JOINTS;j++)if(servo_ch[j]>=0){if(!k--){*motor=0;return j;}}
+  return -1;
+}
+int hw_outputs_raw_info(float *safe,float *lo,float *hi,int cap) {
+  if(!outputs_up)return 0;
+  int n=0,m;
+  for(int k=0;k<cap;k++) {
+    int i=raw_ch(k,&m);if(i<0)break;
+    if(m && oc.motor_driver[i]){safe[k]=0;lo[k]=0;hi[k]=oc.motor_max_pct[i]*0.01f;}
+    else if(m){const float period=1e6f/(float)oc.esc_hz;safe[k]=oc.esc_stop_us>0?oc.esc_stop_us:oc.esc_min_us;lo[k]=500;hi[k]=period-20<2500?period-20:2500;}
+    else{safe[k]=oc.servo_center_us[i];lo[k]=500;hi[k]=2500;}
+    n++;
+  }
+  return n;
+}
+int hw_outputs_raw(const float *v,int n) {
+  if(!outputs_up)return -1;
+  int m;
+  for(int k=0;k<n;k++) {
+    int i=raw_ch(k,&m);if(i<0)break;
+    uint32_t duty;ledc_mode_t mode=LEDC_LOW_SPEED_MODE;ledc_channel_t ch;
+    if(m && oc.motor_driver[i]){float t=v[k]>0?(v[k]<1?v[k]:1):0;const float mx=oc.motor_max_pct[i]*0.01f;if(t>mx)t=mx;duty=(uint32_t)(t*1023.0f);mode=(ledc_mode_t)motor_mode[i];ch=(ledc_channel_t)motor_ch[i];}
+    else if(m){float us=v[k];const float period=1e6f/(float)oc.esc_hz;if(!(us>=500))us=500;if(us>period-20)us=period-20;duty=(uint32_t)(us*oc.esc_hz*16384.0f/1e6f);mode=(ledc_mode_t)motor_mode[i];ch=(ledc_channel_t)motor_ch[i];}
+    else{float us=v[k];if(!(us>=500))us=500;if(us>2500)us=2500;duty=servo_duty(us);ch=(ledc_channel_t)servo_ch[i];}
+    if(ledc_set_duty(mode,ch,duty)!=ESP_OK || ledc_update_duty(mode,ch)!=ESP_OK){stop_outputs();return -1;}
+  }
+  return 0;
+}
 void hw_outputs_safe(void) {
   if(!outputs_up)return;
   for(int i=0;i<FC_MAX_MOTORS;i++)if(motor_ch[i]>=0 && !write_motor(i,0)){stop_outputs();return;}

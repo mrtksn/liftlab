@@ -684,7 +684,7 @@ int main(int argc, char **argv) {
          have_learn ? "on" : "off", have_super ? "on" : "off", radio_said, CG.n);
   if (no_nav) printf("angle mode (--no-navigation): %s\n", radio_here ? "the radio's sticks go to the ESP32 as they are; the throttle's middle holds the height" : "no radio here to take sticks from: the ESP32's own receiver flies it, or nothing does");
 
-  static uint8_t rxbuf[4096]; rn_link L; rn_link_init(&L, rxbuf, sizeof rxbuf);
+  static uint8_t rxbuf[9216]; rn_link L; rn_link_init(&L, rxbuf, sizeof rxbuf);   /* (the runtime's traces are up to 8 KB) */
   gps_t G; memset(&G, 0, sizeof G);
   if (have_origin) { G.lat0 = origin[0]; G.lon0 = origin[1]; G.have_origin = 2; }
   pilot_t P; memset(&P, 0, sizeof P);

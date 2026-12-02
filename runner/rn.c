@@ -516,6 +516,8 @@ RN_HOT int rn_run(rn_prog *P, int32_t fi) {
         }
         pc += 11; break;
       }
+      case RN_LOGV: case RN_TRACE: if (P->dbg) P->dbg(P->dbg_ctx, P, c[pc] == RN_LOGV ? 0 : 1, o[0], o[1], o[2], steps); pc += 4; break;
+      case RN_TRIG: if (P->dbg) P->dbg(P->dbg_ctx, P, 2, o[0], 0, 0, steps); pc += 2; break;
       default: TRAP(RN_T_BAD_OP);
     }
   }

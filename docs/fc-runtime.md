@@ -1,0 +1,188 @@
+# The runtime: the ESP32 runs your functions, and nothing else
+
+The flight firmware (`mode=flight`, the default) flies with LiftLab's own flight code: the attitude, the control,
+the mixing, the arming and the failsafes are in C, and ten formulas are called at fixed places in it. The runtime
+(`mode=runtime`) is the other way round. The C on the ESP32 knows nothing about flying. It:
+
+1. reads the sensors,
+2. runs your program, one call of `tick` per loop (1 kHz by default),
+3. sends the pulses `tick` returns to the output pins,
+4. and has one safety surface of its own: **panic**, which holds every output at its safe pulse.
+
+Everything else, arming included, is a function you write. The program is written, run and debugged in the
+**FC IDE** (`fc-ide.html`): files of functions, a console for `log()`, the call trace of any step, a panel of knobs
+the program declares, and a bench that flies the program on a simulated drone in the browser before it goes to the
+real one.
+
+## Getting started
+
+1. Open `fc-ide.html` (from a local server, as the FC lab). It starts with a small project: `tick`, `armDisarm`, a
+   panel with an arm switch and a throttle slider, and no control at all: armed, every motor gets the slider.
+2. **Bench** (the default): **Run on bench** loads it on the simulated drone. The bench starts panicked: **Clear**,
+   then the arm switch (with the throttle at the bottom), then the slider. Write the stabilizer here first.
+3. **Drone**: the ESP32 needs firmware with the runtime (this build, from CI) and `mode=runtime`. The IDE's
+   **Switch to runtime** button (shown while the ESP32 runs the flight firmware) sets it, saves and reboots. Run
+   `runner/ground/wifi_bridge.py --drone PI` as for the FC lab, **close the FC lab page** (the bridge takes one lab
+   page at a time), **Connect**, **Send to drone**, **Clear**.
+4. With the props on, tie it down first: the bench's rope is there to rehearse that.
+
+## Switching
+
+```
+mode=runtime      (over the link or the USB console) then: save, reboot
+mode=flight       back to the flight firmware: save, reboot
+```
+
+The runtime starts with no program: every output at its safe pulse. A program lasts until the ESP32 restarts. In the
+runtime the ESP32 takes settings (`show`, `scan` while panicked, any `key=value`, `save`, `reboot`, `mode=flight`)
+over the link as before; the airframe, the flight commands and the pilot's radio are the flight firmware's and aren't
+used.
+
+## The program
+
+A program is a project of files:
+
+| File | What it is |
+| --- | --- |
+| `tick` | the entry: `function tick(st, s, knobs, dt)`. The runtime calls it every loop. |
+| any number of others | your functions, one per file (`function pid(...) { ... }`). Any file may call any other; they are compiled into `tick` where they are called (no recursion). |
+| `panel` | JSON: the knobs the IDE shows (sliders, switches, buttons) and the values `tick` shows (charts). |
+| `constants` | JSON: numbers the functions read as `C.name` (masses, positions, gains). Compiled in; change one and send again. |
+
+The library (read only): `add sub scl dot crs nrm unit m3v m3T m3m qmul qmat qnorm matToQuat clamp`, `Math.*`, `G`,
+`D2R`, `R2D`.
+
+### What `tick` gets
+
+`st` is its memory between calls (every field starts absent: `if (st.armed == null) st.armed = 0`). A function of
+yours keeps memory by being given a part of it: `pid(st.roll, err, rate, dt)`.
+
+`s`, the sensors, in the chip's own axes, calibrated (biases and scales as the IMU calibration set them) but not
+turned to the drone's axes (that is the program's job, from its constants):
+
+| field | unit | |
+| --- | --- | --- |
+| `t` | s | time since the runtime started |
+| `gyro` | rad/s | 3 |
+| `acc` | m/s² | 3, specific force (reads +1 g up when still) |
+| `imuOk` | 0/1 | this sample is new |
+| `mag` | µT | 3, or null without a compass |
+| `baro` | m | pressure altitude, or null; `baroNew` 1 on the step a new reading came |
+| `range` | m | the rangefinder, or null (−1 out of reach) |
+| `vbatt` | V | the motors' pack, or 0 |
+| `panic` | 0/1 | the outputs are being held safe (what `tick` returns isn't sent) |
+| `linkAge` | s | since the IDE's last knob frame |
+| `outputs` | | the number of output channels wired |
+
+`knobs`: the panel's knobs by name (`knobs.throttle`, `knobs.arm`), as the IDE last sent them.
+
+`dt`: the time since the last call [s].
+
+### What `tick` returns
+
+```js
+return { out: [1000, 1000, 1000, 1000], show: { roll: r, pitch: p }, panic: 0 };
+```
+
+- `out`: one value per output channel, in the wiring's order (the motors' pins, then the servos'). A pulse in µs for an
+  ESC or a servo (held to 500–2500), a duty 0–1 for a brushed motor's MOSFET. Missing channels get their safe pulse.
+- `show`: the values the panel declares, charted live.
+- `panic`: 1 asks the runtime to panic (it latches like any other).
+
+### The panel
+
+```json
+{
+  "knobs": [
+    { "name": "arm", "kind": "switch" },
+    { "name": "throttle", "kind": "slider", "min": 0, "max": 1, "step": 0.01, "value": 0 }
+  ],
+  "show": ["roll", "pitch", "yaw", "m1", "m2", "m3", "m4"]
+}
+```
+
+A knob's value goes up with every knob frame (20 times a second while the IDE is connected); a button is 1 for one
+frame.
+
+## Panic
+
+Panic holds every output at its **safe pulse**: an ESC's stop pulse (`esc_us=MIN,MAX,STOP`, else MIN), a servo's
+centre, a brushed motor's 0. It latches. It is set by:
+
+- the IDE: **Panic** (or Esc), any time;
+- the link going quiet: no knob frame for `rt_hb` seconds (0.5 by default; `rt_hb=0` turns it off);
+- the program: a trap (a list overrun, a step limit), a result that isn't a finite number, `panic: 1`, or a `tick`
+  slower than two loop periods ten times in a row.
+
+While panicked the program goes on running (unless it trapped) with `s.panic = 1`, so the sensors, the console and
+the charts carry on; its outputs aren't sent. **Clear** in the IDE ends it, if a program is loaded and running. A
+program that trapped is stopped: **Restart** runs it again from a fresh memory, or send another.
+
+## Sending a program
+
+As in the flight firmware: the ESP32 checks every step of it (it can't touch anything outside its own memory), runs
+its self-tests, and then, if another program is running, runs it beside that one for a second on the same inputs (its
+answers unused; a trap rejects it). Then it swaps, keeping the memory fields of the same name. With no program
+running it starts at once.
+
+## Debugging
+
+`log(...)` prints to the IDE's console, with the step, the time and the line: `log('roll', r, 'rate', s.gyro[0])`.
+Strings are labels; the values are numbers, vectors or records. On the drone each `log` line sends at most 20 times a
+second (the console says how many it dropped); on the bench, every time.
+
+The **trace** of a step is every call in it: each function's arguments, what it returned and how many steps it took,
+as a tree. On the bench every step is traced; on the drone the IDE asks for the next step's (or the next N), or for
+the first step after a `trace()` in the program.
+
+The **bench** runs the program in the browser on a simulated drone made from the loaded airframe, tied to a rope if
+you like: Run, Pause, Step, and breakpoints on lines. It uses the same compiled program and the same step runner
+the ESP32's is checked against.
+
+## The IDE
+
+- **Project** (left): `tick`, your functions (**+ Function**; ✎ renames it and its calls, × deletes it), and the
+  settings files: `panel`, `constants`, `bench drone`. **Export** and **Import** save and open the project as JSON;
+  the page also keeps it.
+- **Editor**: errors show as you type (the line in red, the reason under the editor, all of them in **Problems**).
+  ⌘↵ checks, ⌘⇧↵ runs or sends, Tab indents. Click a line number for a breakpoint (on the bench).
+- **Console**: every `log()` with its loop, file and line (click it to go there). **Hold** stops it scrolling.
+- **Trace**: a loop's calls as a tree, each with its inputs, its result and its steps. On the bench every loop is
+  kept (the last 600: drag the slider back); on the drone **Trace 10 loops** asks for some, and **On trace()** keeps
+  the loop where the program calls `trace()` (and the bench pauses there).
+- **Scope**: the values `tick` shows, and the outputs (hidden at first: microseconds beside your 0–1 values), over
+  the last 10 s.
+- **Panel** (right): the knobs the panel file declares. Each target has its own: the bench's don't reach the drone.
+  They start at the panel's values on every load, and the drone's start off and down on every connect. **Panic** (or
+  Esc, anywhere on the page) panics the bench and the drone, and turns the switches off and the sliders down, so a
+  **Clear** doesn't send the motors straight back to where they were.
+- **Bench**: **Run** / **Pause** (F8), **Step line** (F10), **Step loop**, **Reset** (on the ground, fresh memory).
+  Paused, the card on the right shows where, the memory (`st`) and the knobs.
+
+The bench drone (the `bench drone` file) is LiftLab's figures for the real one: 297 g, its inertia, four motors
+8.5 cm out each way, 1.25 N each, ESCs at 1000–2000 µs that run only after a second at their minimum pulse, the
+sensors' noise and the gyro's bias, and a rope 40 cm long from the ground under it. Its IMU is in the body's axes
+(`imu`: the chip's axes from the body's, if yours sits turned). Being tied down is visible in the readings: a taut rope
+pulls, so the accelerometer no longer reads gravity alone (a stabilizer that trusts it there leans a little, as the
+real one will).
+
+The functions are the JavaScript of the simulator's formulas (rn-parse.js): numbers, fixed arrays, lists, records,
+`if`/`for`/`for … of`/`while`, functions inside functions, no recursion, no strings but labels. Memory fields are
+absent until set; `if (!st.x)` is JavaScript's (absent, 0 or NaN).
+
+No drone at hand, but the Pi's side to try: `runner/pi/test_rt_lab --serve` runs a fake ESP32 runtime behind the real
+`dfb_pi` (build it as `runner/test.sh` does), and says how to bridge it.
+
+## The link
+
+New frames (`runner/rn_link.h`), beside the flight firmware's:
+
+| frame | way | payload |
+| --- | --- | --- |
+| `RN_LINK_RT_IN` 16 | to the ESP32 | sequence (u32), then the knobs as floats: the heartbeat too |
+| `RN_LINK_RT_CTL` 17 | to the ESP32 | one u32 command: 1 panic, 2 clear, 3 restart, 4 trace the next N steps (u32 N) |
+| `RN_LINK_RT_TEL` 0x8B | from | the step, its time, the state, the sensors, the outputs sent and `show` (every 5th step at 1 kHz) |
+| `RN_LINK_RT_LOG` 0x8C | from | log records: step, site, values |
+| `RN_LINK_RT_TRACE` 0x8D | from | a traced step: its records |
+
+The Pi (`dfb_pi`) passes them between the ESP32 and the IDE (its lab port, `docs/fc-lab.md`).

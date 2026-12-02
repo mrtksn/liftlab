@@ -67,6 +67,15 @@ enum { RN_LINK_RANGE = 0x89 };
  * channels, four little-endian floats: what it watches (0 nothing, 1 the motors' pack, 2 a second pack, 3 another
  * source), volts, amps, the charge used since power-up [mAh]. Volts and amps are 0 while the chip doesn't answer. */
 enum { RN_LINK_POWER = 0x8A };
+/* The runtime (mode=runtime, fc/rt_core.h, docs/fc-runtime.md), between the IDE (through the Pi) and the ESP32:
+ *   RN_LINK_RT_IN     to it: u32 sequence, then the panel's knobs as floats (≤ 32); 20 a second: the link watch too
+ *   RN_LINK_RT_CTL    to it: u32 command (rt_core.h RT_CTL_: 1 panic, 2 clear, 3 restart, 4 trace the next u32 N
+ *                     steps, 5 trace the step trace() fires in (u32 1) or not (0), 6 stop the program)
+ *   RN_LINK_RT_TEL    from it: floats (rt_core.h RT_T_): the step, the state, s, the outputs as sent, show
+ *   RN_LINK_RT_LOG    from it: log() lines: records u32 step, u16 site, u16 n, n floats
+ *   RN_LINK_RT_TRACE  from it: traced steps: u32 step, u32 bytes, then records u16 site, u8 kind, u8 0, u32 steps,
+ *                     u16 n, u16 0, n floats */
+enum { RN_LINK_RT_IN = 16, RN_LINK_RT_CTL = 17, RN_LINK_RT_TEL = 0x8B, RN_LINK_RT_LOG = 0x8C, RN_LINK_RT_TRACE = 0x8D };
 
 typedef struct {
   uint8_t *buf; uint32_t cap;       /* where payloads are collected */

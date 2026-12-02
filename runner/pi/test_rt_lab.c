@@ -1,0 +1,166 @@
+/* End to end: the IDE's runtime through the Pi. A fake ESP32 (the real runtime, fc/rt_core.c, on a still drone)
+ * behind a pseudo-terminal, the real dfb_pi on it, and this as the page on dfb_pi's lab port (lab_tap.h): the program
+ * goes up in pieces, the knobs and commands go as 'f' datagrams, and the telemetry, the log lines and a trace (in
+ * pieces) come back.
+ *   node tools/test_rt_program.js DIR
+ *   cc -I.. -I../fc -o test_rt_lab test_rt_lab.c ../fc/rt_core.c ../rn.c ../rn_link.c -lm -lutil && ./test_rt_lab DIR/rt_test.rnp */
+#define _DEFAULT_SOURCE
+#include "rn_link.h"
+#include "rt_core.h"
+#ifdef __APPLE__
+#include <util.h>
+#else
+#include <pty.h>
+#endif
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <math.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <time.h>
+#include <unistd.h>
+
+static int fails;
+#define CHECK(ok, ...) do { int ok_ = (ok); printf("%s ", ok_ ? "  ok  " : "  FAIL"); printf(__VA_ARGS__); printf("\n"); fflush(stdout); if (!ok_) fails++; } while (0)
+static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
+static int esp_fd = -1; static pid_t child;
+static void stop(int sig) { if (child > 0) kill(child, SIGTERM); _exit(sig ? 1 : 0); }
+static void send_frame(int fd, uint8_t type, const void *p, uint32_t n) {
+  static uint8_t fr[RT_TRACE_CAP + 64]; uint32_t len = rn_link_frame(fr, sizeof fr, type, (const uint8_t *)p, n);
+  for (uint32_t at = 0, tries = 0; len && at < len && tries < 50;) { ssize_t w = write(fd, fr + at, len - at); if (w > 0) at += (uint32_t)w; else { usleep(200); tries++; } }   /* (nobody reading: give up) */
+}
+static void say(const char *s) { send_frame(esp_fd, RN_LINK_EVENT, s, (uint32_t)strlen(s)); }
+
+/* the page */
+static int lab = -1; static struct sockaddr_in lab_to;
+static void lab_send(const void *p, size_t n) { sendto(lab, p, n, 0, (struct sockaddr *)&lab_to, sizeof lab_to); }
+static void lab_frame(int type, const void *p, uint32_t n) { uint8_t d[256] = { 'f', (uint8_t)type }; memcpy(d + 4, p, n); lab_send(d, 4 + n); }
+static float tel[RT_TEL_MAX]; static int tel_n, n_tel, n_log_recs, said_n; static char said[64][200];
+static uint8_t trace[RT_TRACE_CAP]; static uint32_t trace_len, trace_id; static int trace_pieces_got, trace_pieces, traces_done;
+static void lab_read(void) {
+  uint8_t d[2048]; ssize_t n;
+  while ((n = recv(lab, d, sizeof d, MSG_DONTWAIT)) > 0) {
+    if (d[0] != 'b') continue;
+    size_t at = 4;
+    for (int r = 0; r < d[1] && at + 8 <= (size_t)n; r++) {
+      const int type = d[at]; const uint32_t len = d[at + 2] | (uint32_t)d[at + 3] << 8; const uint8_t *p = d + at + 8;
+      if (type == RN_LINK_RT_TEL) { tel_n = (int)(len / 4); memcpy(tel, p, len < sizeof tel ? len : sizeof tel); n_tel++; }
+      if (type == RN_LINK_RT_LOG) for (uint32_t q = 0; q + 8 <= len;) { uint16_t nf; memcpy(&nf, p + q + 6, 2); q += 8 + nf * 4u; n_log_recs++; }
+      if (type == RN_LINK_RT_TRACE && len >= 8) {
+        uint32_t id; uint16_t k, np; memcpy(&id, p, 4); memcpy(&k, p + 4, 2); memcpy(&np, p + 6, 2);
+        if (id != trace_id) { trace_id = id; trace_len = 0; trace_pieces_got = 0; }
+        memcpy(trace + k * 1200u, p + 8, len - 8); if (k * 1200u + len - 8 > trace_len) trace_len = k * 1200u + len - 8;
+        trace_pieces = np; if (++trace_pieces_got == np) traces_done++;
+      }
+      if ((type == 0 || type == RN_LINK_EVENT || type == RN_LINK_REPORT) && said_n < 64) {
+        snprintf(said[said_n], sizeof said[0], "%s%.*s", type == 0 ? "lab: " : type == RN_LINK_EVENT ? "esp32: " : "report: ", (int)len, (const char *)p);
+        printf("    page | %s\n", said[said_n]); said_n++;
+      }
+      at += 8 + ((len + 3) & ~3u);
+    }
+  }
+}
+static int heard(const char *s) { for (int i = 0; i < said_n; i++) if (strstr(said[i], s)) return 1; return 0; }
+
+int main(int argc, char **argv) {
+  /* --serve: no test, a fake ESP32 runtime behind dfb_pi until Ctrl+C, for fc-ide.html (through wifi_bridge.py) */
+  const int serve = argc > 1 && !strcmp(argv[1], "--serve");
+  if (argc < 2) { fprintf(stderr, "test_rt_lab PROGRAM.rnp [dfb_pi] | --serve [dfb_pi]\n"); return 2; }
+  const char *dfb = argc > 2 ? argv[2] : "./dfb_pi";
+  setvbuf(stdout, NULL, _IONBF, 0);
+  static uint8_t img[48 * 1024]; uint32_t total = 0;
+  if (!serve) { FILE *f = fopen(argv[1], "rb"); if (!f) { perror(argv[1]); return 2; } total = (uint32_t)fread(img, 1, sizeof img, f); fclose(f); }
+  /* the fake ESP32: the runtime, four ESCs */
+  static rt_core R; static float a0[8192], a1[8192]; static int32_t c0[16384], c1[16384];
+  float *arenas[2] = { a0, a1 }; int32_t *codes[2] = { c0, c1 };
+  rt_init(&R, arenas, 8192, codes, 16384); R.n_out = 4; for (int i = 0; i < 4; i++) { R.safe[i] = 1000; R.lo[i] = 500; R.hi[i] = 2480; }
+  rt_sensors S; memset(&S, 0, sizeof S); S.acc[1] = 0.5f; S.acc[2] = 9.8f; S.imu_ok = 1; S.vbatt = 11.7f;
+  int mfd, sfd; char name[64]; struct termios tio; memset(&tio, 0, sizeof tio); cfmakeraw(&tio);
+  if (openpty(&mfd, &sfd, name, &tio, NULL)) { perror("openpty"); return 1; }
+  esp_fd = mfd;
+  {   /* dfb_pi wants a navigation config even with the navigation off (nav_core.h: 'DFNC', 1, 21 floats, CRC) */
+    static uint8_t b[8 + 21 * 4 + 4]; float c[21] = { 0.3f, 0, 0, 0, 0, 0, 0.05f, 0, 0, -0.02f, 1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 1 };
+    uint32_t magic = 0x434E4644u, ver = 1; memcpy(b, &magic, 4); memcpy(b + 4, &ver, 4); memcpy(b + 8, c, sizeof c);
+    uint32_t crc = rn_crc32(b, 8 + sizeof c); memcpy(b + 8 + sizeof c, &crc, 4);
+    FILE *o = fopen("/tmp/test_rt_lab.dnc", "wb"); if (!o) return 2; fwrite(b, 1, sizeof b, o); fclose(o);
+  }
+  int outp[2]; if (pipe(outp)) return 1;
+  pid_t pid = fork();
+  if (!pid) {
+    dup2(outp[1], 1); dup2(outp[1], 2);
+    execl(dfb, "dfb_pi", "--nav", "/tmp/test_rt_lab.dnc", "--link", name, "--no-navigation", "--port", "14595", "--lab-port", "14594", "--baud", "115200", (char *)0);
+    _exit(1);
+  }
+  child = pid; signal(SIGINT, stop); signal(SIGTERM, stop);
+  fcntl(mfd, F_SETFL, O_NONBLOCK); fcntl(outp[0], F_SETFL, O_NONBLOCK);
+  lab = socket(AF_INET, SOCK_DGRAM, 0); lab_to.sin_family = AF_INET; lab_to.sin_port = htons(14594); lab_to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  static uint8_t buf[48 * 1024]; rn_link L; rn_link_init(&L, buf, sizeof buf);
+  const double t0 = now_s(); double next = t0, next_hello = 0, next_knobs = 0, next_tel = 0; int phase = 0; double phase_t = 0;
+  uint32_t why_n = R.why_n, seq = 0; int knobs_on = 1, sent = 0; char out[8192]; int on = 0;
+  int ok_prog = 0, ok_flying = 0, ok_logs = 0, ok_trace = 0, ok_panic = 0, ok_show = 0;
+  if (serve) printf("a fake ESP32 runtime behind dfb_pi: its lab port is 14594; relay it with\n  python3 runner/ground/wifi_bridge.py --drone 127.0.0.1 --lab-port 14594 --command-port 14595 --port 14581\nand open fc-ide.html (Drone, ws://127.0.0.1:14581/lab). Ctrl+C stops it.\n");
+  while (serve || (now_s() - t0 < 25 && phase < 9)) {
+    const double el = now_s() - t0;
+    ssize_t r = read(outp[0], out + on, sizeof out - 1 - on); if (r > 0) on += (int)r;
+    for (char *nl; (nl = memchr(out, '\n', (size_t)on)); ) { *nl = 0; if (strstr(out, "lab") || strstr(out, "rror") || strstr(out, "usage") || el < 2) printf("    pi | %s\n", out); int k = (int)(nl - out) + 1; memmove(out, nl + 1, (size_t)(on - k)); on -= k; }
+    if (on > 4000) on = 0;
+    /* the ESP32: frames in, as rt_esp.inc takes them */
+    uint8_t rx[4096]; ssize_t n = read(mfd, rx, sizeof rx);
+    for (ssize_t i = 0; i < n; i++) {
+      const int type = rn_link_feed(&L, rx[i]);
+      if (type == RN_LINK_PROGRAM) { char why[128]; rt_load(&R, L.buf, L.len, why, sizeof why); say(why); }
+      else if (type == RN_LINK_RT_IN && L.len >= 4) { uint32_t sq; memcpy(&sq, L.buf, 4); rt_knobs(&R, sq, (const float *)(L.buf + 4), (int)(L.len - 4) / 4, R.t); }
+      else if (type == RN_LINK_RT_CTL && L.len >= 4) { uint32_t c[2] = { 0, 0 }; memcpy(c, L.buf, L.len >= 8 ? 8 : 4); rt_ctl(&R, (int)c[0], (int)c[1]); }
+      else if (type == RN_LINK_SETTING && L.len == 4 && !memcmp(L.buf, "show", 4)) { const char *s = "runtime: a fake ESP32 (test_rt_lab.c)"; send_frame(mfd, RN_LINK_REPORT, s, (uint32_t)strlen(s)); }
+    }
+    /* 10 ms of steps in real time, telemetry every 5 ms */
+    while (now_s() < next) usleep(200);
+    next += 0.01; if (next < now_s() - 0.1) next = now_s();
+    for (int k = 0; k < 10; k++) {
+      S.t += 0.001f;
+      if (serve) { S.gyro[0] = 0.05f * sinf(S.t * 3); S.acc[1] = 0.5f + 0.3f * sinf(S.t * 0.7f); S.have_baro = 1; S.baro = 100 + 0.02f * sinf(S.t); S.baro_new = k == 0; }
+      rt_step(&R, &S, 0.001f); rt_took(&R, 0.0001f);
+    }
+    if (R.why_n != why_n) { why_n = R.why_n; say(R.why); }
+    if (el >= next_tel) { next_tel = el + 0.005; float t[RT_TEL_MAX]; int m = rt_tel(&R, t); send_frame(mfd, RN_LINK_RT_TEL, t, (uint32_t)m * 4); }
+    { static uint8_t lb[1024]; uint32_t m = rt_log_take(&R, lb, sizeof lb); if (m) send_frame(mfd, RN_LINK_RT_LOG, lb, m); }
+    { const uint8_t *tp; uint32_t m = rt_trace_take(&R, &tp); if (m) { send_frame(mfd, RN_LINK_RT_TRACE, tp, m); rt_trace_done(&R); } }
+    /* the page */
+    if (serve) continue;
+    if (el >= next_hello) { next_hello = el + 1; lab_send("h\0\0\0", 4); }
+    if (knobs_on && el >= next_knobs) { next_knobs = el + 0.05; uint8_t p[12]; float v[2] = { 1, 0.5f }; seq++; memcpy(p, &seq, 4); memcpy(p + 4, v, 8); lab_frame(RN_LINK_RT_IN, p, 12); }
+    lab_read();
+    switch (phase) {
+      case 0: if (el > 1.5 && !sent) {   /* the program, in pieces, then go */
+        for (uint32_t off = 0; off < total; off += 1024) { uint8_t d[16 + 1024] = { 'p' }; uint32_t id = 7, m2 = total - off < 1024 ? total - off : 1024; memcpy(d + 4, &id, 4); memcpy(d + 8, &total, 4); memcpy(d + 12, &off, 4); memcpy(d + 16, img + off, m2); lab_send(d, 16 + m2); }
+        uint8_t g[12] = { 'g' }; uint32_t id = 7; memcpy(g + 4, &id, 4); memcpy(g + 8, &total, 4); lab_send(g, 12); sent = 1; phase = 1; phase_t = el;
+      } break;
+      case 1: if (R.act >= 0) { ok_prog = 1; uint32_t c = RT_CTL_CLEAR; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 2; phase_t = el; } else if (el - phase_t > 6) phase = 9; break;
+      case 2: if (n_tel && tel_n > RT_T_S + RT_S_N && !((int)tel[RT_T_FLAGS] & RT_F_PANIC) && fabsf(tel[RT_T_S + RT_S_N] - 1398.05f) < 0.5f) { ok_flying = 1; phase = 3; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
+      case 3: if (n_log_recs >= 10) { ok_logs = 1; uint32_t c[2] = { RT_CTL_TRACE, 10 }; lab_frame(RN_LINK_RT_CTL, c, 8); phase = 4; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
+      case 4: if (traces_done) {
+        int steps = 0; for (uint32_t at = 0; at + 8 <= trace_len;) { uint32_t b; memcpy(&b, trace + at + 4, 4); at += 8 + b; steps++; }
+        ok_trace = steps == 10 && trace_pieces > 1; printf("    a trace of %d steps, %u bytes in %d pieces\n", steps, trace_len, trace_pieces);
+        phase = 5; phase_t = el;
+      } else if (el - phase_t > 3) phase = 9; break;
+      case 5: { const char *s = "show"; lab_frame(RN_LINK_SETTING, s, 4); phase = 6; phase_t = el; } break;
+      case 6: if (heard("a fake ESP32")) { ok_show = 1; knobs_on = 0; phase = 7; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
+      case 7: if ((int)tel[RT_T_FLAGS] & RT_F_PANIC && tel[RT_T_S + RT_S_N] == 1000) { ok_panic = 1; printf("    panicked %.2f s after the knobs stopped\n", el - phase_t); phase = 9; } else if (el - phase_t > 3) phase = 9; break;
+    }
+  }
+  CHECK(ok_prog, "the program goes up through the Pi and starts on the ESP32");
+  CHECK(ok_flying, "cleared from the page: its outputs come back as telemetry (%.2f µs on motor 1)", tel_n > RT_T_S + RT_S_N ? tel[RT_T_S + RT_S_N] : -1);
+  CHECK(ok_logs, "its log() lines come (%d records)", n_log_recs);
+  CHECK(ok_trace, "a trace of ten steps comes, in pieces");
+  CHECK(ok_show, "a setting goes to the ESP32 and its answer comes");
+  CHECK(ok_panic, "the page goes quiet: the runtime panics, outputs at their safe pulse");
+  kill(pid, SIGTERM); waitpid(pid, 0, 0);
+  printf(fails ? "%d FAILED\n" : "the runtime through the Pi: ok\n", fails);
+  return fails ? 1 : 0;
+}

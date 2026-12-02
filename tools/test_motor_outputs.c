@@ -175,5 +175,22 @@ int main(void){
 #endif
    assert(!hw_set(&u,"link_uart=-1",log,sizeof log)&&u.link_tx==-1&&!hw_check(&u,log,sizeof log));
    hw_config v12=u;v12.version=12;v12.link_mqtt=1;hw_config r;hw_defaults(&r);assert(lb_hw_restore(&r,&v12,offsetof(hw_config,link_tx))&&r.link_mqtt==1&&r.link_tx==-1&&r.version==HW_VERSION);}
-  puts("Motor output tests passed: nothing driven by default, I2C address names, mixed timers, zero startup/stop, caps, invalid throttle, setup/write failures, channel limits, v2–v19 migration, the TOF250 address, the power monitor (pmon=), the level setting, the IMU's power switch (imu_power=), its calibration (acc_bias=, acc_scale=, gyro_bias=), a second pack's voltage (battery2=), ESC stop pulses, the MQTT link settings, the link on pins of its own, a second radio link, the other drones' settings.");
+  /* the runtime (mode=runtime): its channels, raw pulses and duty, the settings and the v20 blobs */
+  { hw_config r=config();r.motor_pin[0]=4;r.motor_pin[1]=5;r.servo_pin[0]=10;r.motor_driver[1]=1;r.motor_max_pct[1]=50;r.esc_stop_us=900;
+    assert(!hw_outputs_init(&r,log,sizeof log));
+    float sf[16],lo[16],hi[16];assert(hw_outputs_raw_info(sf,lo,hi,16)==3);
+    assert(sf[0]==900 && lo[0]==500 && hi[0]==2480 && sf[1]==0 && hi[1]==0.5f && sf[2]==1500 && hi[2]==2500);
+    float v[3]={1500,0.4f,2000};assert(!hw_outputs_raw(v,3));
+    assert(motor_actual(0)==(uint32_t)(1500*400*16384.0f/1e6f) && motor_actual(1)==(uint32_t)(0.4f*1023) && duty[0][servo_ch[0]]==(uint32_t)(2000*50*16384.0f/1e6f));
+    float w[3]={NAN,0.9f,9000};assert(!hw_outputs_raw(w,3));
+    assert(motor_actual(0)==(uint32_t)(500*400*16384.0f/1e6f) && motor_actual(1)==(uint32_t)(0.5f*1023) && duty[0][servo_ch[0]]==(uint32_t)(2500*50*16384.0f/1e6f));
+    hw_defaults(&r);
+    assert(!hw_set(&r,"mode=runtime",log,sizeof log)&&r.rt_mode==1&&!hw_set(&r,"mode=flight",log,sizeof log)&&r.rt_mode==0&&hw_set(&r,"mode=fly",log,sizeof log));
+    assert(!hw_set(&r,"rt_hb=0.3",log,sizeof log)&&r.rt_hb_ms==300&&!hw_set(&r,"rt_hb=0",log,sizeof log)&&r.rt_hb_ms==0&&hw_set(&r,"rt_hb=-1",log,sizeof log)&&hw_set(&r,"rt_hb=11",log,sizeof log));
+    { char t[1400]; r.rt_mode=1;r.rt_hb_ms=500; hw_describe(&r,t,sizeof t); assert(strstr(t,"mode=runtime rt_hb=0.50")); }
+    hw_config old20=config();old20.version=20;old20.gyro_bias[1]=0.25f;hw_config got=config();got.rt_mode=0;got.rt_hb_ms=500;
+    assert(lb_hw_restore(&got,&old20,offsetof(hw_config,rt_mode))&&got.gyro_bias[1]==0.25f&&got.rt_mode==0&&got.rt_hb_ms==500&&got.version==HW_VERSION);
+    hw_config d;hw_defaults(&d);assert(d.rt_mode==0&&d.rt_hb_ms==500);
+  }
+  puts("Motor output tests passed: the runtime's raw outputs and mode=, nothing driven by default, I2C address names, mixed timers, zero startup/stop, caps, invalid throttle, setup/write failures, channel limits, v2–v19 migration, the TOF250 address, the power monitor (pmon=), the level setting, the IMU's power switch (imu_power=), its calibration (acc_bias=, acc_scale=, gyro_bias=), a second pack's voltage (battery2=), ESC stop pulses, the MQTT link settings, the link on pins of its own, a second radio link, the other drones' settings.");
 }

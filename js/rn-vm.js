@@ -51,13 +51,17 @@ function rnArena(P) { const A = new Float32Array(P.arenaSize); A.set(P.constData
 const rnTruthy = x => x !== 0 && x === x;
 const rnRound = x => Math.floor(x + 0.5);
 // Run one formula. Returns the number of steps taken; throws RnTrap on a run-time error.
-function rnRun(P, A, key, stats) {
+// from: { pc, steps } to go on from a breakpoint. P.brk (a Set of step offsets): stop before those (P.paused says
+// where, and it returns −1); the step it goes on from isn't stopped at again.
+function rnRun(P, A, key, stats, from) {
   const f = P.fns[key]; const code = P.code, ce = P.constEnd, n = A.length;
-  let pc = f.entry, steps = 0; const end = f.end, max = f.maxSteps;
+  let pc = from ? from.pc : f.entry, steps = from ? from.steps : 0; const end = f.end, max = f.maxSteps, brk = P.brk; let skip = from ? from.pc : -1;
   const trap = m => { throw new RnTrap(`${key}: ${m} (step ${pc - f.entry})`, pc); };
   const addr = v => { if (!(v >= 0 && v < n && Number.isInteger(v))) trap('address outside the arena'); return v; };
   const waddr = v => { if (!(v >= ce && v < n && Number.isInteger(v))) trap('write outside the arena'); return v; };
   while (pc < end) {
+    if (brk && pc !== skip && brk.has(pc)) { P.paused = { key, pc, steps }; return -1; }
+    skip = -1;
     if (++steps > max) trap('took more steps than its limit');
     if (stats) stats[pc] = (stats[pc] || 0) + 1;
     const op = code[pc];
@@ -165,6 +169,8 @@ function rnRun(P, A, key, stats) {
         let acc = 0; for (let k = 0; k < cnt; k++) acc = Math.fround(acc + Math.fround(A[x + k * xs] * A[y + k * ys]));
         A[o1] = acc; pc += 10; break;
       }
+      case 74: case 75: if (P.dbg) P.dbg(op === 74 ? 'log' : 'trace', o1, A, o2, o3, steps); pc += 4; break;   // LOGV, TRACE
+      case 76: if (P.dbg) P.dbg('trig', o1, A, 0, 0, steps); pc += 2; break;                                 // TRIG
       default: trap('unknown step ' + op);
     }
   }

@@ -24,8 +24,8 @@ def reference(match):
     return match[1]+path+'?v='+version+match[3]
 stamp=lambda t:re.sub(r'((?:src|href)=")((?:js|css)/[^"?]+)(?:\?[^\"]*)?(\")',reference,t)
 text=stamp(text)
-# The other pages (fc-lab.html: the FC lab), with the same references.
-pages={p:p.read_text() for p in [root/'fc-lab.html'] if p.exists()}
+# The other pages (fc-lab.html: the FC lab; fc-ide.html: the FC IDE), with the same references.
+pages={p:p.read_text() for p in [root/'fc-lab.html', root/'fc-ide.html'] if p.exists()}
 stamped={p:stamp(t) for p,t in pages.items()}
 if args.check:
     if css!=original_css or text!=original_index or any(stamped[p]!=pages[p] for p in pages):

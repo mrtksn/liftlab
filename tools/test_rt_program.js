@@ -1,0 +1,104 @@
+// The runtime's programs (js/rt-program.js): a project of functions compiles, runs on the step runner, and its
+// log(), trace() and calls come out of the debug hook as the IDE decodes them.
+//   node tools/test_rt_program.js
+'use strict';
+require('./lib.js');
+const fs = require('fs'), path = require('path'), vm = require('vm');
+vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'rt-program.js'), 'utf8'), { filename: 'rt-program.js' });
+
+let fails = 0;
+const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
+
+const project = {
+  panel: { knobs: [{ name: 'arm', kind: 'switch' }, { name: 'throttle', kind: 'slider', min: 0, max: 1, step: 0.01, value: 0 }], show: ['roll', 'u'] },
+  constants: { minUs: 1000, maxUs: 2000, k: [2, 0.1] },
+  files: {
+    tick: `function tick(st, s, knobs, dt) {
+  if (st.n == null) st.n = 0;
+  st.n += 1;
+  const r = Math.atan2(s.acc[1], s.acc[2]);
+  const u = knobs.arm > 0.5 ? clamp(knobs.throttle + pd(st, r, s.gyro[0]), 0, 1) : 0;
+  log('roll', r, 'u', u, s.gyro);
+  if (u > 0.9) trace();
+  const us = toUs(u);
+  return { out: [us, us, us, us], show: { roll: r, u: u }, panic: 0 };
+}`,
+    pd: `function pd(st, e, w) {
+  if (st.i == null) st.i = 0;
+  st.i += e;
+  return -C.k[0] * e - C.k[1] * w;
+}`,
+    toUs: `function toUs(u) { return C.minUs + u * (C.maxUs - C.minUs); }`,
+  },
+};
+
+const C = rtCompile(project);
+CHECK(C.errors.length === 0, 'the project compiles: ' + JSON.stringify(C.errors));
+if (C.errors.length) process.exit(1);
+const P = C.P;
+CHECK(C.sites.filter(s => s.kind === 'enter').map(s => s.fn).sort().join(',') === 'pd,tick,toUs', 'calls marked: tick, pd, toUs');
+CHECK(C.sites.some(s => s.kind === 'log' && s.parts.map(p => p.label || p.name).join(' ') === 'roll r u u s.gyro'), 'the log line: labels and what it prints');
+CHECK(C.layout.s === 21 && C.layout.knobs === 2 && C.layout.ret === 1 + 16 + 2 + 1, `layout: s ${C.layout.s}, knobs ${C.layout.knobs}, result ${C.layout.ret}`);
+
+// run it on the step runner with the hook
+const A = rnArena(P), f = P.fns.tick, events = [];
+P.dbg = (kind, site, Ar, tbl, n, steps) => {
+  const vals = rtDecode(C.sites[site], k => { const a = Ar[tbl + 2 * k], m = Ar[tbl + 2 * k + 1]; return Ar.subarray(a, a + m); });
+  events.push({ kind, site: C.sites[site], vals, steps });
+};
+const st = {};
+const run = (s, knobs) => {
+  events.length = 0;
+  rnStateIn(A, f, st, !st.__ran); st.__ran = 1;
+  rnWrite(A, f.args[1].addr, f.args[1].t, s); rnWrite(A, f.args[2].addr, f.args[2].t, knobs); rnWrite(A, f.args[3].addr, f.args[3].t, 0.001);
+  const steps = rnRun(P, A, 'tick');
+  rnStateOut(A, f, st);
+  return { ret: rnRead(A, f.ret.addr, f.ret.t), steps };
+};
+const s = rtSampleS();
+let r = run(s, { arm: 0, throttle: 0.5 });
+CHECK(r.ret.out.length === 4 && r.ret.out.every(v => v === 1000), 'disarmed: 1000 µs on 4 outputs ' + JSON.stringify(r.ret.out));
+r = run({ ...s, acc: [0, 0.5, 9.8] }, { arm: 1, throttle: 0.5 });
+const roll = Math.atan2(0.5, 9.8), u = 0.5 + (-2 * roll - 0.1 * s.gyro[0]);
+CHECK(Math.abs(r.ret.out[0] - (1000 + u * 1000)) < 0.05, `armed: ${r.ret.out[0].toFixed(2)} µs (expected ${(1000 + u * 1000).toFixed(2)})`);
+CHECK(Math.abs(r.ret.show.roll - roll) < 1e-6 && Math.abs(r.ret.show.u - u) < 1e-5, 'show: roll and u');
+const kinds = events.map(e => `${e.kind}:${e.site.kind}:${e.site.fn || ''}`).join(' ');
+CHECK(kinds === 'trace:enter:tick trace:enter:pd trace:exit:pd log:log: trace:enter:toUs trace:exit:toUs trace:exit:tick', 'the call tree in order: ' + kinds);
+const pdIn = events.find(e => e.site.fn === 'pd' && e.site.kind === 'enter'), pdOut = events.find(e => e.site.fn === 'pd' && e.site.kind === 'exit');
+CHECK(pdIn.vals[1].name === 'e' && Math.abs(pdIn.vals[1].value - roll) < 1e-6 && pdIn.vals[2].name === 'w', 'pd entered with e = roll, w');
+CHECK(Math.abs(pdOut.vals[0].value - (-2 * roll - 0.1 * s.gyro[0])) < 1e-6, 'pd returned its value');
+CHECK(pdOut.steps > pdIn.steps, `steps counted inside pd: ${pdOut.steps - pdIn.steps}`);
+const logE = events.find(e => e.kind === 'log');
+CHECK(rtFmt(logE.vals.map(v => v.label ?? v.value)).startsWith("['roll', 0.05"), 'the log line decodes: ' + rtFmt(logE.vals.map(v => v.label ?? v.value)));
+const tickOut = events[events.length - 1];
+CHECK(tickOut.vals[0].value.out.length === 4 && tickOut.vals[0].value.panic === 0, 'tick returned its record');
+CHECK(st.n === 2 && st.i !== undefined, 'memory kept between steps (st.n = 2), pd keeps st.i');
+r = run(s, { arm: 1, throttle: 0.95 });
+CHECK(events.some(e => e.kind === 'trig'), 'trace() fires its step');
+
+// errors say which file and line
+const bad = rtCompile({ ...project, files: { ...project.files, pd: 'function pd(st, e, w) {\n  return e + nope;\n}' } });
+CHECK(bad.errors.length === 1 && bad.errors[0].file === 'pd' && bad.errors[0].line === 2, 'an error in pd: ' + JSON.stringify(bad.errors));
+const rec = rtCompile({ ...project, files: { ...project.files, toUs: 'function toUs(u) { return toUs(u); }' } });
+CHECK(rec.errors.length && /itself/.test(rec.errors[0].reason), 'recursion is refused: ' + (rec.errors[0] || {}).reason);
+const named = rtCompile({ ...project, files: { ...project.files, toUs: 'function other(u) { return u; }' } });
+CHECK(named.errors.length && named.errors[0].file === 'toUs', 'a file whose function has another name: ' + (named.errors[0] || {}).reason);
+// without debug: no debug steps
+const quiet = rtCompile(project, { debug: false });
+const ops = Array.from(quiet.P.code); let has = false; for (let pc = quiet.P.fns.tick.entry; pc < quiet.P.fns.tick.end;) { const op = ops[pc]; if (op >= 74) has = true; pc += 1 + RN_OPS[op][1].length; }
+CHECK(!has && quiet.P.fns.tick.maxSteps < P.fns.tick.maxSteps, `without debug: no debug steps (${quiet.P.fns.tick.maxSteps} vs ${P.fns.tick.maxSteps} steps at most)`);
+// the image, with its self-test, through the C runner if it's built
+const im = rtImage(C);
+CHECK(im.bytes > 0 && !im.tooBig && im.tests === 1, `image: ${im.bytes} bytes, ${im.tests} self-test, ${im.steps} steps at most`);
+const outDir = process.argv[2] || process.env.TMPDIR || '/tmp';
+fs.writeFileSync(path.join(outDir, 'rt_test.rnp'), im.img);
+// for runner/fc/test_rt.c: a program that returns a number that isn't one when the throttle is past 0.9
+const nan = rtCompile({ ...project, files: { ...project.files, toUs: 'function toUs(u) { return u > 0.9 ? Math.sqrt(-1) : C.minUs + u * (C.maxUs - C.minUs); }' } });
+fs.writeFileSync(path.join(outDir, 'rt_nan.rnp'), rtImage(nan).img);
+fs.writeFileSync(path.join(outDir, 'rt_sites.json'), JSON.stringify(C.sites.map(s => ({ kind: s.kind, fn: s.fn || null }))));
+// an empty panel and the smallest tick
+const tiny = rtCompile({ panel: {}, constants: {}, files: { tick: 'function tick(st, s, knobs, dt) { return { out: [], show: {}, panic: 0 }; }' } });
+CHECK(tiny.errors.length === 0, 'the smallest tick compiles: ' + JSON.stringify(tiny.errors));
+
+console.log(fails ? `${fails} FAILED` : 'runtime programs: ok');
+process.exit(fails ? 1 : 0);

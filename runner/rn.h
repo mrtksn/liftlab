@@ -48,7 +48,7 @@ typedef struct {
   int32_t n_state; rn_field state[RN_STATE_MAX];
 } rn_fn;
 
-typedef struct {
+typedef struct rn_prog_s {
   float *arena; int32_t arena_size, const_end;
   int32_t *code; int32_t code_len;
   rn_fn fn[RN_FN_MAX]; int32_t n_fn;
@@ -56,7 +56,18 @@ typedef struct {
   /* after a call */
   int32_t steps, trap_pc, trap_code; float trap_value;
   uint32_t work;                          /* kernel arithmetic in the last call (multiply-adds), for the time budget */
+  /* Debugging (LOGV, TRACE, TRIG: js/rn-ops.js): called at each of those steps if set, else they're stepped over.
+   * kind 0 a log line, 1 a traced call or return, 2 trace(); tbl: the arena address of its (address, size) pairs,
+   * n: their floats (2 a pair); steps: the formula's steps so far. The hook checks the pairs itself (rn_dbg_pair). */
+  void (*dbg)(void *ctx, const struct rn_prog_s *P, int kind, int32_t site, int32_t tbl, int32_t n, int32_t steps);
+  void *dbg_ctx;
 } rn_prog;
+/* Pair k of a debug step's table: its values' address and size, or 0 if they don't lie in the arena. */
+static inline int rn_dbg_pair(const rn_prog *P, int32_t tbl, int32_t k, int32_t *addr, int32_t *size) {
+  const float a = P->arena[tbl + 2 * k], n = P->arena[tbl + 2 * k + 1];
+  if (!(a >= 0 && n >= 0 && a + n <= (float)P->arena_size)) return 0;
+  *addr = (int32_t)a; *size = (int32_t)n; return 1;
+}
 
 enum {
   RN_OK = 0,

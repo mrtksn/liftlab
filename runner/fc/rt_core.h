@@ -1,0 +1,89 @@
+/*
+ * LiftLab runtime: the ESP32 runs the program's tick, and nothing about flying (docs/fc-runtime.md).
+ *
+ * Portable C, no hardware: the firmware (fc/esp32/main/rt_esp.c) gives it the sensors each loop and sends the outputs
+ * it leaves in R->out; test_rt.c drives it on a computer. It:
+ *   - loads programs (one slot running, one for the next: checked, self-tested, run beside the running one for
+ *     shadow_s seconds, then swapped in with the memory fields of the same name);
+ *   - calls tick(st, s, knobs, dt) and checks what it returns;
+ *   - panics: holds every output at its safe value. Latched; set by the IDE, a quiet link (hb_s), and the program
+ *     (a trap, an output that isn't a finite number, panic: 1, or ticks late ten times in a row). Cleared by the IDE.
+ *   - keeps the program's log() lines (rate-limited per line) and traces of whole steps for the link to send.
+ * One thread calls rt_step, rt_knobs, rt_ctl and rt_took (the control loop); another may call rt_load (it loads into
+ * the free slot, and the loop picks it up) and take the logs and traces (rt_log_take, rt_trace_take).
+ */
+#ifndef RT_CORE_H
+#define RT_CORE_H
+#include <stdint.h>
+#include "rn.h"
+
+#define RT_OUT_MAX 16           /* output channels (js/rt-program.js RT_OUT_MAX) */
+#define RT_KNOB_MAX 32
+#define RT_SHOW_MAX 32
+#define RT_S_N 21               /* floats of s (js/rt-program.js RT_S_FIELDS) */
+#define RT_RET_MIN (1 + RT_OUT_MAX + 1)   /* out (a list), show (none), panic */
+#define RT_LOG_CAP 8192         /* [bytes] log lines waiting for the link */
+#define RT_TRACE_CAP 8192       /* [bytes] a traced step (or several) */
+#define RT_SITES 256            /* log lines rate-limited each on its own; the rest share the last bucket */
+#define RT_LOG_HZ 20.0f         /* a log line at most this often (bursts of RT_LOG_HZ) */
+#define RT_LATE_N 10            /* ticks late in a row that panic */
+
+enum { RT_CTL_PANIC = 1, RT_CTL_CLEAR = 2, RT_CTL_RESTART = 3, RT_CTL_TRACE = 4, RT_CTL_TRIG = 5, RT_CTL_STOP = 6 };
+/* telemetry flags */
+enum { RT_F_PANIC = 1, RT_F_STOPPED = 2, RT_F_PROGRAM = 4, RT_F_SHADOW = 8, RT_F_TRIG = 16 };
+/* RN_LINK_RT_TEL, little-endian floats: */
+enum { RT_T_STEP = 0, RT_T_TIME, RT_T_FLAGS, RT_T_WHY, RT_T_LOOP_US, RT_T_STEPS, RT_T_LOG_DROP, RT_T_KNOB_SEQ, RT_T_PROG, RT_T_NOUT, RT_T_NSHOW,
+       RT_T_S /* RT_S_N floats of s, then n_out outputs as sent, then n_show values */ };
+#define RT_TEL_MAX (RT_T_S + RT_S_N + RT_OUT_MAX + RT_SHOW_MAX)
+
+typedef struct {
+  float t, gyro[3], acc[3]; int imu_ok;
+  int have_mag; float mag[3];
+  int have_baro; float baro; int baro_new;
+  int have_range; float range;
+  float vbatt;
+} rt_sensors;
+
+typedef struct {
+  /* set by the firmware */
+  int n_out; float safe[RT_OUT_MAX], lo[RT_OUT_MAX], hi[RT_OUT_MAX];   /* each output: its safe value and limits */
+  float hb_s;                  /* panic when the knobs stop coming for this long (0: never) */
+  float period_s;              /* the loop's period: a tick slower than twice it is late */
+  float shadow_s;              /* a new program runs beside the old one this long first */
+  /* the programs */
+  rn_prog P[2]; float *arena[2]; int32_t *code[2]; uint32_t arena_cap, code_cap;
+  int fi[2];                   /* tick's index in each */
+  volatile int act, cand, pending;   /* slots (−1 none); pending: slot + 1 loaded and waiting for the loop */
+  float shadow_t; uint32_t prog_id;
+  /* what happens */
+  int panic, stopped; char why[96]; volatile uint32_t why_n;
+  float knobs[RT_KNOB_MAX]; int n_knobs; uint32_t knob_seq; double knob_t;
+  double t; uint32_t step; int32_t steps;   /* the last tick's steps */
+  float s[RT_S_N]; float out[RT_OUT_MAX]; float show[RT_SHOW_MAX]; int n_show;
+  int late_n; float took_us;
+  /* log() lines: records [u32 step][u16 site][u16 floats][floats] in a ring */
+  uint8_t logb[RT_LOG_CAP]; volatile uint32_t log_w, log_r; uint32_t log_drop;
+  float tok[RT_SITES]; double tok_t[RT_SITES];
+  /* traces: steps [u32 step][u32 bytes][records: u16 site, u8 kind (0 log, 1 call/return, 2 trace()), u8 0,
+   * u32 steps so far, u16 floats, u16 0, floats] */
+  uint8_t trb[RT_TRACE_CAP]; uint32_t tr_n, tr_step_at; volatile int tr_ready; int tr_left, tr_armed, tr_cap, tr_fired, tr_over;
+} rt_core;
+
+void rt_init(rt_core *R, float *arenas[2], uint32_t arena_cap, int32_t *codes[2], uint32_t code_cap);
+/* Load a program into the free slot (any thread): checked, self-tested; the loop starts it (or runs it beside the
+ * running one first) at its next step. 0, or −1 with why. */
+int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn);
+/* The knobs as the IDE sent them (seq: its count; now: the same clock as the sensors' t). */
+void rt_knobs(rt_core *R, uint32_t seq, const float *v, int n, double now);
+void rt_ctl(rt_core *R, int cmd, int arg);
+/* One loop: run tick (and a new program beside it), leave the outputs in R->out. */
+void rt_step(rt_core *R, const rt_sensors *S, float dt);
+/* How long the last step took [s]: ten in a row slower than two periods panic. */
+void rt_took(rt_core *R, float took_s);
+int rt_tel(const rt_core *R, float *o);
+/* The log lines waiting: copies whole records into buf (at most cap bytes), returns the bytes. */
+uint32_t rt_log_take(rt_core *R, uint8_t *buf, uint32_t cap);
+/* A finished trace: its bytes (0 if none); call rt_trace_done once sent. */
+uint32_t rt_trace_take(rt_core *R, const uint8_t **p);
+void rt_trace_done(rt_core *R);
+#endif

@@ -4,7 +4,7 @@
 
 #define RN_MAGIC 0x52464244u
 #define RN_VERSION 2
-#define RN_NOPS 74
+#define RN_NOPS 77
 
 enum rn_op {
   RN_NOP = 0,
@@ -81,11 +81,14 @@ enum rn_op {
   RN_VV = 71,
   RN_VS = 72,
   RN_VDOT = 73,
+  RN_LOGV = 74,
+  RN_TRACE = 75,
+  RN_TRIG = 76,
 };
 
-static const char *const rn_op_name[RN_NOPS] = {"NOP", "MOV", "ADD", "SUB", "MUL", "DIV", "MOD", "POW", "MIN", "MAX", "ATAN2", "LT", "LE", "EQ", "NE", "NEG", "ABS", "SQRT", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN", "EXP", "LOG", "FLOOR", "CEIL", "ROUND", "SIGN", "NOT", "TRUTH", "SEL", "CLAMP", "FMA", "JMP", "JZ", "JNZ", "TRAP", "CPY", "FILL", "LLEN", "LFILL", "CPYL", "PUSH", "RPUSH", "RSHIFT", "RCLR", "IDX", "IDXI", "RIDX", "LDI", "STI", "CPI", "CPO", "AR", "M3V", "M3M", "M3T", "CRS", "QMUL", "QMAT", "QNORM", "M2Q", "UNIT3", "NRM3", "DOT3", "ADD3", "SUB3", "SCL3", "BLS", "VV", "VS", "VDOT"};
+static const char *const rn_op_name[RN_NOPS] = {"NOP", "MOV", "ADD", "SUB", "MUL", "DIV", "MOD", "POW", "MIN", "MAX", "ATAN2", "LT", "LE", "EQ", "NE", "NEG", "ABS", "SQRT", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN", "EXP", "LOG", "FLOOR", "CEIL", "ROUND", "SIGN", "NOT", "TRUTH", "SEL", "CLAMP", "FMA", "JMP", "JZ", "JNZ", "TRAP", "CPY", "FILL", "LLEN", "LFILL", "CPYL", "PUSH", "RPUSH", "RSHIFT", "RCLR", "IDX", "IDXI", "RIDX", "LDI", "STI", "CPI", "CPO", "AR", "M3V", "M3M", "M3T", "CRS", "QMUL", "QMAT", "QNORM", "M2Q", "UNIT3", "NRM3", "DOT3", "ADD3", "SUB3", "SCL3", "BLS", "VV", "VS", "VDOT", "LOGV", "TRACE", "TRIG"};
 /* operand kinds: d scalar written, a scalar read, t jump target, i immediate, r register written, R register read, o read or -1, g register read or -1 */
-static const char *const rn_op_spec[RN_NOPS] = {"", "da", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "daaa", "daaa", "daaa", "t", "at", "at", "i", "iii", "iai", "iaii", "iaii", "iiii", "iiii", "iiii", "iii", "iii", "riaii", "rRiaai", "riaii", "dRi", "Ria", "iRii", "Riii", "ri", "iii", "iii", "ii", "iii", "iii", "ii", "ii", "ii", "ii", "di", "dii", "iii", "iii", "iia", "iiiiiiooaii", "igiigiigiiai", "igiigiiaai", "dgiigiiai"};
+static const char *const rn_op_spec[RN_NOPS] = {"", "da", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "daaa", "daaa", "daaa", "t", "at", "at", "i", "iii", "iai", "iaii", "iaii", "iiii", "iiii", "iiii", "iii", "iii", "riaii", "rRiaai", "riaii", "dRi", "Ria", "iRii", "Riii", "ri", "iii", "iii", "ii", "iii", "iii", "ii", "ii", "ii", "ii", "di", "dii", "iii", "iii", "iia", "iiiiiiooaii", "igiigiigiiai", "igiigiiaai", "dgiigiiai", "iii", "iii", "i"};
 
 /* blocks: operand, write?, kind (n: fixed size x, $: size in operand x, L: list 1 + cap(op y) * stride(op x), R: ring 2 + …, N: 1 + op x) */
 typedef struct { signed char op, operand, write, kind; signed char x, y; } rn_blk;
@@ -108,7 +111,7 @@ static const rn_view rn_op_view[RN_NVIEW] = {
   {RN_VDOT, 4, 5, 6, 0}
 };
 
-#define RN_NBLK 57
+#define RN_NBLK 59
 static const rn_blk rn_op_blk[RN_NBLK] = {
   {39, 0, 1, '$', 2, 0},
   {39, 1, 0, '$', 2, 0},
@@ -166,7 +169,9 @@ static const rn_blk rn_op_blk[RN_NBLK] = {
   {70, 4, 0, '$', 9, 0},
   {70, 5, 0, '$', 9, 0},
   {70, 6, 0, 'N', 10, 0},
-  {70, 7, 0, 'N', 10, 0}
+  {70, 7, 0, 'N', 10, 0},
+  {74, 1, 0, '$', 2, 0},
+  {75, 1, 0, '$', 2, 0}
 };
 
 #endif

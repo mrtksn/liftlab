@@ -6,7 +6,7 @@
 #include "fc_core.h"
 #include "radio_link.h"
 
-#define HW_VERSION 20
+#define HW_VERSION 21
 typedef struct {
   uint32_t version;
   int8_t motor_pin[FC_MAX_MOTORS];   /* −1: not wired */
@@ -110,6 +110,12 @@ typedef struct {
    * acc_bias 0 and acc_scale 1 (the defaults): not calibrated, and the gain that reads 1 g lying still is measured
    * at power-up instead (flight.c). */
   float acc_bias[3], acc_scale[3], gyro_bias[3];
+  /* Appended in v21 (v20 blobs migrate to the flight firmware): what this board runs (mode=): 0 the flight firmware,
+   * 1 the runtime (docs/fc-runtime.md: the program's tick and nothing else); and the runtime's link watch (rt_hb=S):
+   * it panics when the IDE's knobs stop coming for this long [ms] (0: never). */
+  int8_t rt_mode;
+  int8_t rt_pad;
+  int16_t rt_hb_ms;
 } hw_config;
 
 void hw_defaults(hw_config *c);
@@ -179,6 +185,11 @@ int hw_outputs_init(const hw_config *c, char *log, int logn);
 int hw_outputs_ok(int n_motors, int n_servos, char *why, int whyn);   /* 1 if each of them has a working output */
 void hw_outputs_set(const fc_out *o, int n_motors, int n_servos);
 void hw_outputs_safe(void);   /* ESC minimum pulses, MOSFETs at zero duty */
+/* The runtime's outputs (docs/fc-runtime.md): the wired channels, motors then servos, each as the program gives it:
+ * an ESC's or a servo's pulse [µs], a brushed motor's duty 0–1. hw_outputs_raw_info says how many there are and each
+ * one's safe value and limits; hw_outputs_raw sends n of them (0 if they went out). */
+int hw_outputs_raw_info(float *safe, float *lo, float *hi, int cap);
+int hw_outputs_raw(const float *v, int n);
 
 /* battery: pack volts, 0 if not wired */
 int hw_battery_init(const hw_config *c);

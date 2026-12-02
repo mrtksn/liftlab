@@ -1,0 +1,122 @@
+/* The runtime (rt_core.c) on a computer: a program from js/rt-program.js (tools/test_rt_program.js writes it) loads,
+ * runs, sends its outputs only once cleared, panics on a quiet link, a number that isn't one, slow ticks, and its
+ * logs and traces come out as the IDE reads them.
+ *   node tools/test_rt_program.js DIR && cc -I. -Ifc fc/test_rt.c fc/rt_core.c rn.c -lm && ./a.out DIR */
+#include "rt_core.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails;
+#define CHECK(ok, ...) do { int ok_ = (ok); printf("%s ", ok_ ? "  ok  " : "  FAIL"); printf(__VA_ARGS__); printf("\n"); if (!ok_) fails++; } while (0)
+
+static uint8_t *slurp(const char *dir, const char *name, uint32_t *len) {
+  char p[512]; snprintf(p, sizeof p, "%s/%s", dir, name);
+  FILE *f = fopen(p, "rb"); if (!f) { perror(p); exit(2); }
+  fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+  uint8_t *b = malloc((size_t)n); if (fread(b, 1, (size_t)n, f) != (size_t)n) exit(2); fclose(f); *len = (uint32_t)n; return b;
+}
+
+static rt_core R; static rt_sensors S; static double now;
+static void step(float dt) { now += dt; S.t = (float)now; rt_step(&R, &S, dt); rt_took(&R, 0.0002f); }
+static void knobs(float arm, float thr) { static uint32_t seq; float v[2] = { arm, thr }; rt_knobs(&R, ++seq, v, 2, now); }
+
+int main(int argc, char **argv) {
+  const char *dir = argc > 1 ? argv[1] : "/tmp";
+  uint32_t len, len2; uint8_t *img = slurp(dir, "rt_test.rnp", &len), *nan_img = slurp(dir, "rt_nan.rnp", &len2);
+  static float a0[8192], a1[8192]; static int32_t c0[16384], c1[16384];
+  float *arenas[2] = { a0, a1 }; int32_t *codes[2] = { c0, c1 };
+  rt_init(&R, arenas, 8192, codes, 16384);
+  R.n_out = 4; for (int i = 0; i < 4; i++) { R.safe[i] = 1000; R.lo[i] = 500; R.hi[i] = 2500; }
+  S.acc[2] = 9.8f; S.imu_ok = 1; S.vbatt = 11.8f;
+
+  printf("starting\n");
+  step(0.001f);
+  CHECK(R.panic && R.out[0] == 1000, "no program: panicked, outputs at their safe value (%s)", R.why);
+  char why[128];
+  CHECK(rt_load(&R, img, len, why, sizeof why) == 0, "the program loads: %s", why);
+  step(0.001f);
+  CHECK(R.act == 0 && R.panic && R.out[0] == 1000, "it starts, still panicked: %s", R.why);
+  rt_ctl(&R, RT_CTL_CLEAR, 0);
+  CHECK(R.panic, "clear without the knobs coming: refused (%s)", R.why);
+  knobs(1, 0.5f); rt_ctl(&R, RT_CTL_CLEAR, 0);
+  CHECK(!R.panic, "the knobs come: cleared (%s)", R.why);
+  S.acc[1] = 0.5f; step(0.001f);
+  const float roll = atan2f(0.5f, 9.8f), u = 0.5f - 2 * roll, want = 1000 + u * 1000;
+  CHECK(fabsf(R.out[0] - want) < 0.1f && R.out[3] == R.out[0], "armed at half throttle: %.2f µs on each motor (%.2f)", R.out[0], want);
+  CHECK(R.n_show == 2 && fabsf(R.show[0] - roll) < 1e-5f, "show: roll %.4f, u %.4f", R.show[0], R.show[1]);
+  float tel[RT_TEL_MAX]; int nt = rt_tel(&R, tel);
+  CHECK(nt == RT_T_S + RT_S_N + 4 + 2 && tel[RT_T_S + RT_S_N] == R.out[0] && tel[RT_T_S + 5] == 0.5f, "telemetry: %d floats, s and the outputs in it", nt);
+
+  printf("logs\n");
+  uint8_t buf[RT_LOG_CAP]; uint32_t got = rt_log_take(&R, buf, sizeof buf), recs = 0;
+  for (uint32_t at = 0; at + 8 <= got;) { uint16_t nf; memcpy(&nf, buf + at + 6, 2); at += 8 + nf * 4u; recs++; }
+  CHECK(recs == 2, "a log line a step since the program started: %u records", recs);
+  uint16_t nf0; memcpy(&nf0, buf + 6, 2); float lv[8]; memcpy(lv, buf + 8, sizeof(float) * (nf0 < 8 ? nf0 : 8));
+  CHECK(nf0 == 5, "its values: roll, u and the gyro (%u floats)", nf0);
+  for (int k = 0; k < 1000; k++) { if (k % 50 == 0) knobs(1, 0.5f); step(0.001f); }
+  got = rt_log_take(&R, buf, sizeof buf); recs = 0;
+  for (uint32_t at = 0; at + 8 <= got;) { uint16_t nf; memcpy(&nf, buf + at + 6, 2); at += 8 + nf * 4u; recs++; }
+  CHECK(recs <= 41 && recs >= 19 && R.log_drop > 900, "a second at 1 kHz: %u lines sent, %u dropped (20 a second)", recs, R.log_drop);
+
+  printf("traces\n");
+  rt_ctl(&R, RT_CTL_TRACE, 2); knobs(1, 0.5f); step(0.001f); step(0.001f);
+  const uint8_t *tp; uint32_t tn = rt_trace_take(&R, &tp);
+  CHECK(tn > 0, "two steps traced: %u bytes", tn);
+  int steps_in = 0, kinds[64], nk = 0;
+  for (uint32_t at = 0; at + 8 <= tn;) {
+    uint32_t bytes; memcpy(&bytes, tp + at + 4, 4); steps_in++;
+    for (uint32_t r = at + 8; r < at + 8 + bytes;) { uint16_t site, nf; memcpy(&site, tp + r, 2); memcpy(&nf, tp + r + 8, 2); if (steps_in == 1 && nk < 64) kinds[nk++] = tp[r + 2] * 1000 + site; r += 12 + nf * 4u; }
+    at += 8 + bytes;
+  }
+  CHECK(steps_in == 2 && nk == 7 && kinds[0] / 1000 == 1 && kinds[3] / 1000 == 0, "each step: tick, pd in and out, the log line, toUs in and out, tick out (%d records)", nk);
+  rt_trace_done(&R);
+  rt_ctl(&R, RT_CTL_TRIG, 1);
+  for (int k = 0; k < 5; k++) step(0.001f);
+  CHECK(rt_trace_take(&R, &tp) == 0, "armed for trace(): nothing while it isn't called");
+  S.acc[1] = 0; knobs(1, 0.95f); step(0.001f);
+  tn = rt_trace_take(&R, &tp); int has_mark = 0;
+  for (uint32_t r = 8; r < tn;) { uint16_t nf; memcpy(&nf, tp + r + 8, 2); if (tp[r + 2] == 2) has_mark = 1; r += 12 + nf * 4u; }
+  CHECK(tn > 0 && has_mark, "trace() called: that step comes, with its mark (%u bytes)", tn);
+  rt_trace_done(&R);
+  S.acc[1] = 0.5f; knobs(1, 0.5f);
+
+  printf("a new program while one runs\n");
+  CHECK(rt_load(&R, img, len, why, sizeof why) == 0, "loads beside: %s", why);
+  step(0.001f);
+  CHECK(R.cand == 1 && R.act == 0, "runs beside the old one (%s)", R.why);
+  for (int k = 0; k < 1010; k++) { if (k % 50 == 0) knobs(1, 0.5f); step(0.001f); }
+  CHECK(R.act == 1 && R.cand < 0 && !R.panic, "after a second it's swapped in, not panicked (%s)", R.why);
+  CHECK(fabsf(R.out[0] - want) < 0.1f, "and flies the same: %.2f µs", R.out[0]);
+
+  printf("panics\n");
+  for (int k = 0; k < 600; k++) step(0.001f);
+  CHECK(R.panic && R.out[0] == 1000, "the knobs stop for 0.5 s: panic, outputs safe (%s)", R.why);
+  knobs(1, 0.5f); rt_ctl(&R, RT_CTL_CLEAR, 0); step(0.001f);
+  CHECK(!R.panic && R.out[0] > 1300, "cleared: it flies again");
+  for (int k = 0; k < 12; k++) { now += 0.001; S.t = (float)now; rt_step(&R, &S, 0.001f); rt_took(&R, 0.0025f); }
+  CHECK(R.panic, "ticks late ten times: panic (%s)", R.why);
+  knobs(1, 0.5f); rt_ctl(&R, RT_CTL_CLEAR, 0); step(0.001f);
+  rt_ctl(&R, RT_CTL_PANIC, 0); step(0.001f);
+  CHECK(R.panic && R.out[0] == 1000, "panic from the IDE (%s)", R.why);
+  knobs(1, 0.5f); rt_ctl(&R, RT_CTL_CLEAR, 0); step(0.001f);
+  CHECK(!R.panic, "cleared again");
+
+  printf("a program that fails\n");
+  CHECK(rt_load(&R, nan_img, len2, why, sizeof why) == 0, "loads: %s", why);
+  for (int k = 0; k < 1010; k++) { if (k % 50 == 0) knobs(1, 0.5f); step(0.001f); }
+  CHECK(R.prog_id == 3 && !R.panic, "swapped in at half throttle (%s)", R.why);
+  S.acc[1] = 0; knobs(1, 0.95f); step(0.001f);
+  CHECK(R.panic && R.stopped && R.out[0] == 1000, "an output that isn't a number: stopped, panic, outputs safe (%s)", R.why);
+  knobs(1, 0.5f); rt_ctl(&R, RT_CTL_CLEAR, 0);
+  CHECK(R.panic, "clear: refused while stopped (%s)", R.why);
+  rt_ctl(&R, RT_CTL_RESTART, 0); rt_ctl(&R, RT_CTL_CLEAR, 0); step(0.001f);
+  CHECK(!R.panic && R.out[0] > 1300, "restarted and cleared: it runs (%.0f µs)", R.out[0]);
+  /* a damaged image */
+  uint8_t *bad = malloc(len); memcpy(bad, img, len); bad[len / 2] ^= 0x55;
+  CHECK(rt_load(&R, bad, len, why, sizeof why) != 0, "a damaged program: %s", why);
+
+  printf(fails ? "%d FAILED\n" : "runtime: ok\n", fails);
+  return fails ? 1 : 0;
+}

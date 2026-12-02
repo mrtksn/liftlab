@@ -1,0 +1,720 @@
+// FC IDE (fc-ide.html): write the flight program as a project of functions, run it on the bench (a simulated drone in
+// this page, js/fc-bench.js) or send it to the ESP32 in mode=runtime (through runner/ground/wifi_bridge.py's /lab and
+// dfb_pi's lab port: runner/pi/lab_tap.h), and see what it does: its log() lines, the calls of any loop with their
+// inputs and results, the values it shows, the outputs it sends, the sensors it gets. docs/fc-runtime.md.
+'use strict';
+(() => {
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v != null && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids) if (c != null) e.append(c);
+  return e;
+};
+const store = { get: (k, d) => { try { const v = localStorage.getItem('fcide.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+                set: (k, v) => { try { localStorage.setItem('fcide.' + k, JSON.stringify(v)); } catch {} } };
+const setText = (e, s) => { if (e.textContent !== s) e.textContent = s; };
+const nowS = () => performance.now() / 1000;
+const LINK = { TEXT: 0, SETTING: 5, EVENT: 0x81, REPORT: 0x82, TELEM: 0x83, LTEL: 0x85, RT_IN: 16, RT_CTL: 17, RT_TEL: 0x8B, RT_LOG: 0x8C, RT_TRACE: 0x8D };
+const CTL = { PANIC: 1, CLEAR: 2, RESTART: 3, TRACE: 4, TRIG: 5 };
+const T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, LOOP_US: 4, STEPS: 5, LOG_DROP: 6, KNOB_SEQ: 7, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 };   // rt_core.h RT_T_
+const S_N = 21;
+const SPECIAL = { '#panel': 'panel', '#constants': 'constants', '#bench': 'bench' };
+
+/* ── the project ── */
+let P0 = store.get('project', null);
+if (!P0 || !P0.files || !P0.files.tick) P0 = newProject();
+function newProject() { return { files: { ...RT_STARTER.files }, panel: RT_STARTER.panel, constants: RT_STARTER.constants, bench: JSON.stringify(BENCH_DEFAULT, null, 2) + '\n' }; }
+let cur = store.get('file', 'tick'); if (!srcOf(cur) && srcOf(cur) !== '') cur = 'tick';
+let bp = store.get('bp', {});
+function srcOf(key) { return SPECIAL[key] ? P0[SPECIAL[key]] : P0.files[key]; }
+function setSrc(key, v) { if (SPECIAL[key]) P0[SPECIAL[key]] = v; else P0.files[key] = v; }
+let saveT = 0;
+function saved() { clearTimeout(saveT); saveT = setTimeout(() => store.set('project', P0), 300); }
+const fileOf = name => name === 'panel' ? '#panel' : name === 'constants' ? '#constants' : name === 'bench' ? '#bench' : name;
+
+/* ── compiling ── */
+let build = null, problems = [], compileT = 0;
+function compile() {
+  problems = [];
+  const C = rtCompile({ files: P0.files, panel: P0.panel, constants: P0.constants });
+  for (const e of C.errors || []) problems.push({ file: fileOf(e.file), line: e.line, reason: e.reason });
+  let cfg = null; try { cfg = benchConfig(P0.bench); } catch (e) { problems.push({ file: '#bench', line: null, reason: e.message.replace(/^bench: /, '') }); }
+  build = C.errors && C.errors.length ? null : { C, files: { ...P0.files }, cfg };
+  if (build) { try { const im = rtImage(C); build.img = im.img; build.bytes = im.bytes; if (im.tooBig) problems.push({ file: 'tick', line: null, reason: `${im.bytes} bytes: more than the ESP32 takes (${RT_IMG_MAX})` }); } catch (e) { problems.push({ file: 'tick', line: null, reason: 'image: ' + e.message }); } }
+  showProblems(); fileList(); gutter();
+  const B = $('buildInfo');
+  if (build) { B.className = 'ide-build'; B.textContent = `${Object.keys(P0.files).length} functions · ${build.bytes.toLocaleString()} bytes · ${build.C.P.fns.tick.maxSteps.toLocaleString()} steps at most a loop`; }
+  else { B.className = 'ide-build bad'; B.textContent = `${problems.length} problem${problems.length === 1 ? '' : 's'}`; }
+  if (!benchRun && !(B0 && B0.run)) knobsFor(build ? build.C.panel : null);
+  return build;
+}
+function compileSoon() { clearTimeout(compileT); compileT = setTimeout(compile, 350); }
+// The line of a debug site in the build's sources.
+function lineOf(b, file, pos) {
+  const src = b && b.files[file]; if (src == null || pos == null) return null;
+  let n = 1; for (let i = 0; i < pos && i < src.length; i++) if (src.charCodeAt(i) === 10) n++;
+  return n;
+}
+
+/* ── the file list ── */
+function fileList() {
+  const L = $('fileList'); L.textContent = '';
+  const bad = new Set(problems.map(p => p.file));
+  const row = (key, ico, label, del) => {
+    const li = el('li', { role: 'option', 'aria-selected': String(key === cur), tabindex: '0', title: label },
+      el('span', { class: 'ico', text: ico }), el('span', { class: 'nm', text: label }), bad.has(key) ? el('span', { class: 'err', title: 'a problem here' }) : null);
+    if (del) {
+      li.append(el('button', { class: 'act', type: 'button', title: 'Rename', 'aria-label': 'Rename ' + label, text: '✎', onclick: e => { e.stopPropagation(); renameFn(key); } }),
+                el('button', { class: 'act', type: 'button', title: 'Delete', 'aria-label': 'Delete ' + label, text: '×', onclick: e => { e.stopPropagation(); deleteFn(key); } }));
+    }
+    li.addEventListener('click', () => open(key)); li.addEventListener('keydown', e => { if (e.key === 'Enter') open(key); });
+    L.append(li);
+  };
+  L.append(el('li', { class: 'sep', text: 'Entry' })); row('tick', '★', 'tick', false);
+  const fns = Object.keys(P0.files).filter(k => k !== 'tick').sort();
+  L.append(el('li', { class: 'sep', text: `Functions · ${fns.length}` }));
+  for (const k of fns) row(k, 'ƒ', k, true);
+  L.append(el('li', { class: 'sep', text: 'Settings' }));
+  row('#panel', '⚙', 'panel', false); row('#constants', '#', 'constants', false); row('#bench', '⌂', 'bench drone', false);
+}
+const HINTS = { tick: 'tick(st, s, knobs, dt) → { out, show, panic }: the runtime calls it every loop', '#panel': 'JSON: the knobs (slider, switch, button) and the values tick shows',
+  '#constants': 'JSON: numbers the functions read as C.name', '#bench': 'JSON: the simulated drone the bench flies (its mass, motors, ESCs, sensors, rope)' };
+function open(key) {
+  if (srcOf(key) == null) return;
+  cur = key; store.set('file', cur);
+  $('code').value = srcOf(key);
+  setText($('fileName'), SPECIAL[key] ? SPECIAL[key] : key);
+  setText($('fileHint'), HINTS[key] || 'a function: call it from tick or from another function');
+  fileList(); gutter(); highlight(); $('code').scrollTop = 0;
+}
+function goTo(key, line) {
+  if (key !== cur) open(key);
+  if (!line) return;
+  const ta = $('code'), lines = ta.value.split('\n'); let at = 0; for (let i = 0; i < line - 1 && i < lines.length; i++) at += lines[i].length + 1;
+  ta.focus(); ta.setSelectionRange(at, at + (lines[line - 1] || '').length);
+  ta.scrollTop = Math.max(0, (line - 4) * 20); gutter(); highlight();
+}
+function newFn() {
+  const name = (prompt('The new function\'s name (letters, digits and _, not starting with a digit):', '') || '').trim();
+  if (!name) return;
+  const why = nameProblem(name); if (why) return alert(why);
+  P0.files[name] = `function ${name}(x) {\n  // \n  return x;\n}\n`;
+  saved(); open(name); compileSoon();
+}
+function nameProblem(name) {
+  if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) return `${name}: letters, digits and _ only, not starting with a digit`;
+  if (P0.files[name] != null) return `there is a ${name} already`;
+  if (['tick', 'log', 'trace', 'C', 'G', 'D2R', 'R2D', 'Math', 'Array', 'st', 's', 'knobs', 'dt'].includes(name) || RN_KERNELS[name] || RN_HELPERS[name]) return `${name} is taken by the runtime or the library`;
+  return null;
+}
+function renameFn(key) {
+  const name = (prompt(`Rename ${key} to:`, key) || '').trim();
+  if (!name || name === key) return;
+  const why = nameProblem(name); if (why) return alert(why);
+  const re = new RegExp(`\\b${key}(\\s*\\()`, 'g');
+  for (const k of Object.keys(P0.files)) P0.files[k] = P0.files[k].replace(re, `${name}$1`);
+  P0.files[name] = P0.files[key]; delete P0.files[key];
+  if (cur === key) cur = name;
+  saved(); open(cur); compileSoon();
+}
+function deleteFn(key) {
+  const users = Object.keys(P0.files).filter(k => k !== key && new RegExp(`\\b${key}\\s*\\(`).test(P0.files[k]));
+  if (!confirm(`Delete ${key}?${users.length ? `\n\n${users.join(', ')} call${users.length === 1 ? 's' : ''} it: ${users.length === 1 ? 'it' : 'they'} won't compile until changed.` : ''}`)) return;
+  delete P0.files[key]; if (cur === key) cur = 'tick';
+  saved(); open(cur); compileSoon();
+}
+
+/* ── the editor ── */
+function gutter() {
+  const ta = $('code'), n = ta.value.split('\n').length, G = $('gutter'), here = bpFile();
+  const errLines = new Set(problems.filter(p => p.file === cur && p.line).map(p => p.line));
+  const at = pausedAt && pausedAt.file === cur ? pausedAt.line : -1;
+  if (G.childElementCount !== n) { G.textContent = ''; for (let i = 1; i <= n; i++) G.append(el('div', { 'data-l': i, text: String(i) })); }
+  for (const d of G.children) { const l = +d.dataset.l; d.className = (bp[here + ':' + l] ? 'bp ' : '') + (errLines.has(l) ? 'err ' : '') + (l === at ? 'at' : ''); }
+  G.scrollTop = ta.scrollTop;
+}
+const bpFile = () => SPECIAL[cur] ? null : cur;
+function highlight() {
+  const H = $('hlLine'), ta = $('code');
+  const err = problems.find(p => p.file === cur && p.line), at = pausedAt && pausedAt.file === cur ? pausedAt.line : null;
+  const E = $('errBar'), first = problems[0];
+  E.hidden = !first; if (first) { E.textContent = `${first.file.replace('#', '')}${first.line ? ':' + first.line : ''} — ${first.reason}`; E.onclick = () => goTo(first.file, first.line); }
+  const line = at || (err && err.line);
+  if (!line) { H.hidden = true; return; }
+  H.hidden = false; H.className = 'ide-hl' + (at ? '' : ' err'); H.style.top = `${8 + (line - 1) * 20 - ta.scrollTop}px`;
+}
+function onCode() { setSrc(cur, $('code').value); saved(); gutter(); compileSoon(); }
+
+/* ── the console ── */
+const CON_MAX = 1500;
+let conRows = [], conHold = false, conDirty = false, conFilter = '';
+function conAdd(e) { conRows.push(e); if (conRows.length > CON_MAX * 1.2) conRows = conRows.slice(-CON_MAX); conDirty = true; }
+function sys(text, bad) { conAdd({ sys: true, bad, text, t: null }); }
+function valText(parts) {
+  let s = '', prevLabel = false;
+  for (const p of parts) {
+    if (p.label !== undefined) { s += (s ? ' ' : '') + p.label; prevLabel = true; continue; }
+    const v = p.value === undefined ? '–' : rtFmt(p.value);
+    s += (s ? ' ' : '') + (prevLabel ? v : `${p.name} = ${v}`); prevLabel = false;
+  }
+  return s;
+}
+function conRender() {
+  if (!conDirty || conHold) return; conDirty = false;
+  const L = $('console'), stick = L.scrollTop + L.clientHeight >= L.scrollHeight - 12;
+  const f = conFilter.toLowerCase(), rows = (f ? conRows.filter(r => (r.text || '').toLowerCase().includes(f) || (r.where || '').toLowerCase().includes(f)) : conRows).slice(-400);
+  L.textContent = '';
+  for (const r of rows) {
+    const row = el('div', { class: 'row' + (r.sys ? ' sys' : '') + (r.bad ? ' bad' : '') });
+    row.append(el('span', { class: 'st', text: r.step != null ? `#${r.step}` : '' }));
+    if (r.where) row.append(el('span', { class: 'at', text: r.where, title: 'Go to the line', onclick: () => goTo(r.file, r.line) }));
+    row.append(el('span', { class: 'msg', text: r.text }));
+    L.append(row);
+  }
+  if (stick) L.scrollTop = L.scrollHeight;
+  setText($('nConsole'), conRows.length ? String(Math.min(conRows.length, 9999)) : '');
+}
+function logRecord(b, src, step, t, site, floats) {
+  const S = b && b.C.sites[site]; if (!S) return;
+  const vals = splitFloats(S, floats), parts = rtDecode(S, k => vals[k]), line = lineOf(b, S.file, S.pos);
+  conAdd({ step, t, file: S.file, line, where: `${S.file}:${line}`, text: valText(parts), src });
+}
+
+/* ── traces: a loop's calls, as a tree ── */
+let traces = [], trIdx = -1, trLive = true;
+function splitFloats(S, f) { const out = []; let at = 0; for (const p of S.parts) { if (p.label !== undefined || p.none) continue; const n = tsize(p.t); out.push(f.subarray(at, at + n)); at += n; } return out; }
+function traceAdd(t) { traces.push(t); if (traces.length > 600) traces.shift(); if (trLive) trIdx = traces.length - 1; traceShowSoon(); }
+let trT = 0; function traceShowSoon() { if (!trT) trT = setTimeout(() => { trT = 0; traceShow(); }, 150); }
+function traceShow() {
+  const R = $('trPick'); R.max = String(Math.max(0, traces.length - 1)); R.value = String(Math.max(0, trIdx));
+  const T0 = traces[trIdx], box = $('trace'); box.textContent = '';
+  if (!T0) { setText($('trAt'), '–'); box.append(el('div', { class: 'lab-muted', text: target === 'drone' ? 'Ask the drone for a trace (Trace 10 loops), or arm On trace().' : 'Run the bench: every loop is traced.' })); return; }
+  setText($('trAt'), `loop #${T0.step} · ${T0.t != null ? T0.t.toFixed(3) + ' s' : ''} · ${T0.src}${T0.marked ? ' · trace()' : ''}`);
+  const b = T0.build; if (!b) return;
+  const root = { kids: [] }, stack = [root];
+  for (const r of T0.recs) {
+    const S = b.C.sites[r.site]; if (!S) continue;
+    if (r.kind === 1 && S.kind === 'enter') { const n = { fn: S.fn, S, args: r.vals, steps0: r.steps, kids: [], at: { file: S.file, line: lineOf(b, S.file, S.pos) } }; stack[stack.length - 1].kids.push(n); stack.push(n); }
+    else if (r.kind === 1 && S.kind === 'exit') { const n = stack.length > 1 ? stack.pop() : null; if (n) { n.ret = r.vals; n.retS = S; n.steps1 = r.steps; } }
+    else if (r.kind === 0) stack[stack.length - 1].kids.push({ log: true, S, vals: r.vals, at: { file: S.file, line: lineOf(b, S.file, S.pos) } });
+    else if (r.kind === 2) stack[stack.length - 1].kids.push({ mark: true, at: { file: S.file, line: lineOf(b, S.file, S.pos) } });
+  }
+  const decode = (S, vals) => rtDecode(S, k => vals[k]);
+  const render = (n, d, into) => {
+    if (n.log) { into.append(el('div', { class: 'logl', style: `--d:${d}`, text: `${valText(decode(n.S, n.vals))}   ${n.at.file}:${n.at.line}`, onclick: () => goTo(n.at.file, n.at.line) })); return; }
+    if (n.mark) { into.append(el('div', { class: 'mark', style: `--d:${d}`, text: `trace()   ${n.at.file}:${n.at.line}` })); return; }
+    const args = decode(n.S, n.args), ret = n.ret ? decode(n.retS, n.ret)[0] : null;
+    const D = el('details', { class: 'call', style: `--d:${d}` }); if (d < 1) D.open = true;
+    const sum = el('summary', {}, el('span', { class: 'fn', text: n.fn }), `(${args.filter(a => a.label === undefined).map(a => a.name).join(', ')})`,
+      ret ? el('span', { class: 'ret', text: ` → ${rtFmt(ret.value)}` }) : null, n.steps1 != null ? el('span', { class: 'cost', text: `  ${n.steps1 - n.steps0} steps` }) : null);
+    sum.addEventListener('dblclick', () => goTo(n.at.file, n.at.line));
+    D.append(sum);
+    const A = el('div', { class: 'args' });
+    for (const a of args) if (a.label === undefined) A.append(el('div', {}, el('b', { text: a.name }), ' = ', a.value === undefined ? '(its memory)' : rtFmt(a.value)));
+    if (ret) A.append(el('div', {}, el('b', { text: 'return' }), ' = ', rtFmt(ret.value)));
+    D.append(A);
+    for (const k of n.kids) render(k, 0, D);
+    into.append(D);
+  };
+  for (const n of root.kids) render(n, 0, box);
+}
+
+/* ── the scope: show values and outputs over time ── */
+const scope = { series: new Map(), off: store.get('scopeOff', {}), win: 10 };
+function scopePut(name, t, v) {
+  let s = scope.series.get(name);
+  if (!s) { s = { t: [], v: [] }; scope.series.set(name, s); if (scope.off[name] === undefined && /^out /.test(name)) scope.off[name] = true; scopeLegend(); }   // (µs beside 0–1 values: the outputs start hidden)
+  s.t.push(t); s.v.push(v); if (s.t.length > 4000) { s.t.splice(0, 1000); s.v.splice(0, 1000); }
+}
+function scopeReset() { scope.series.clear(); scopeLegend(); }
+function scopeLegend() {
+  const L = $('scopeLegend'); L.textContent = ''; let i = 0;
+  for (const name of scope.series.keys()) {
+    const col = `--s${(i++ % 8) + 1}`, on = !scope.off[name];
+    const k = el('button', { class: 'lab-key', type: 'button', 'aria-pressed': String(on) }, el('span', { class: 'sw', style: `background:var(${col})` }), name);
+    k.addEventListener('click', () => { scope.off[name] = on; store.set('scopeOff', scope.off); scopeLegend(); });
+    L.append(k);
+  }
+}
+function scopeDraw() {
+  const cv = $('scope'); if (!cv.offsetParent) return;
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+  let t1 = -Infinity; for (const s of scope.series.values()) if (s.t.length) t1 = Math.max(t1, s.t[s.t.length - 1]);
+  if (!Number.isFinite(t1)) return;
+  const t0 = t1 - scope.win; let lo = Infinity, hi = -Infinity;
+  for (const [name, s] of scope.series) { if (scope.off[name]) continue; for (let i = 0; i < s.t.length; i++) if (s.t[i] >= t0) { lo = Math.min(lo, s.v[i]); hi = Math.max(hi, s.v[i]); } }
+  if (!Number.isFinite(lo)) return; if (hi - lo < 1e-6) { lo -= 1; hi += 1; } const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const L = 52, Rr = 8, Tt = 6, Bb = 18, X = t => L + (t - t0) / scope.win * (W - L - Rr), Y = v => Tt + (1 - (v - lo) / (hi - lo)) * (H - Tt - Bb);
+  g.font = `10px ${css('--f-mono') || 'monospace'}`; g.fillStyle = css('--muted'); g.strokeStyle = css('--grid'); g.lineWidth = 1; g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = Math.round(Y(v)) + 0.5; g.beginPath(); g.moveTo(L, y); g.lineTo(W - Rr, y); g.stroke(); g.fillText(rtFmt(+v.toPrecision(3)), L - 6, y); }
+  g.textAlign = 'center'; for (let s = 0; s <= scope.win; s += 2) g.fillText(s ? `−${s} s` : 'now', X(t1 - s), H - 6);
+  let i = 0; g.lineWidth = 1.6; g.lineJoin = 'round';
+  for (const [name, s] of scope.series) {
+    const col = css(`--s${(i++ % 8) + 1}`); if (scope.off[name]) continue;
+    g.strokeStyle = col; g.beginPath(); let first = true;
+    for (let k = 0; k < s.t.length; k++) { if (s.t[k] < t0) continue; const x = X(s.t[k]), y = Y(s.v[k]); if (first) { g.moveTo(x, y); first = false; } else g.lineTo(x, y); }
+    g.stroke();
+  }
+}
+
+/* ── the panel: knobs from the panel file ── */
+let knobPanel = null; const knobVal = { bench: {}, drone: {} }, pulses = { bench: new Set(), drone: new Set() };   // (never kept across reloads: the knobs start as the panel sets them)
+function knobsFor(panel) {
+  const box = $('knobs'); knobPanel = panel; box.textContent = '';
+  setText($('panelFrom'), target === 'drone' ? (sentBuild ? 'as sent' : 'not sent yet') : (B0 && B0.run ? 'as on the bench' : ''));
+  if (!panel) { box.append(el('p', { class: 'lab-muted lab-small', text: 'Compile the project to see its panel.' })); return; }
+  const V = knobVal[target];
+  for (const k of panel.knobs) {
+    if (V[k.name] == null) V[k.name] = k.value;
+    const val = el('span', { class: 'val' });
+    const show = () => setText(val, k.kind === 'slider' ? (+V[k.name]).toFixed(k.step < 0.01 ? 3 : 2) : V[k.name] ? 'on' : 'off');
+    let ctl;
+    if (k.kind === 'slider') {
+      ctl = el('input', { type: 'range', min: k.min, max: k.max, step: k.step, value: V[k.name], 'aria-label': k.label });
+      ctl.addEventListener('input', () => { V[k.name] = +ctl.value; show(); });
+    } else if (k.kind === 'switch') {
+      ctl = el('button', { class: 'btn sw', type: 'button', 'aria-pressed': String(!!V[k.name]), text: V[k.name] ? 'On' : 'Off' });
+      ctl.addEventListener('click', () => { V[k.name] = V[k.name] ? 0 : 1; ctl.setAttribute('aria-pressed', String(!!V[k.name])); ctl.textContent = V[k.name] ? 'On' : 'Off'; show(); });
+    } else {
+      ctl = el('button', { class: 'btn pb', type: 'button', text: 'Press' });
+      ctl.addEventListener('click', () => { pulses[target].add(k.name); ctl.classList.add('down'); setTimeout(() => ctl.classList.remove('down'), 150); });
+      setText(val, '');
+    }
+    if (k.kind !== 'button') show();
+    box.append(el('div', { class: 'ide-knob' }, el('span', { class: 'nm', text: k.label, title: k.name }), ctl, val));
+  }
+}
+function knobArray(panel, which) {
+  const V = knobVal[which], P = pulses[which];
+  const a = panel ? panel.knobs.map(k => k.kind === 'button' ? (P.has(k.name) ? 1 : 0) : +(V[k.name] ?? k.value)) : [];
+  P.clear(); return a;
+}
+// a switch an output stage depends on goes off when panicking from the page (so clearing doesn't send the motors straight to the slider)
+function knobsSafe(which) {
+  const panel = which === 'drone' ? (sentBuild && sentBuild.panel) : (B0 && B0.run && B0.run.C.panel);
+  if (!panel) return; const V = knobVal[which];
+  for (const k of panel.knobs) if (k.kind === 'switch') V[k.name] = 0; else if (k.kind === 'slider') V[k.name] = k.min;
+  if (which === target) knobsFor(knobPanel);
+}
+
+/* ── views shared by the bench and the drone ── */
+function showOutputs(sent, safe, panic) {
+  const box = $('outputs');
+  if (box.childElementCount !== sent.length) { box.textContent = ''; sent.forEach((_, i) => box.append(el('div', { class: 'ide-out' }, el('span', { text: `#${i + 1}` }), el('span', { class: 'bar' }, el('i')), el('span', { class: 'v' })))); }
+  sent.forEach((v, i) => {
+    const row = box.children[i], frac = Math.max(0, Math.min(1, (v - 1000) / 1000));
+    row.classList.toggle('safe', !!panic || (safe && v === safe[i]));
+    row.querySelector('i').style.width = `${(frac * 100).toFixed(1)}%`;
+    setText(row.querySelector('.v'), `${v.toFixed(0)} µs`);
+  });
+}
+function kv(box, pairs) {
+  if (box.childElementCount !== pairs.length * 2 || box.dataset.keys !== pairs.map(p => p[0]).join()) {
+    box.textContent = ''; box.dataset.keys = pairs.map(p => p[0]).join();
+    for (const [k] of pairs) box.append(el('dt', { text: k }), el('dd'));
+  }
+  pairs.forEach(([, v], i) => setText(box.children[2 * i + 1], v));
+}
+function showVals(names, vals) { kv($('showVals'), names.length ? names.map((n, i) => [n, rtFmt(vals[i])]) : [['(none)', 'list names in the panel\'s show']]); }
+function showSensors(s) {
+  const f3 = (a, k) => `${rtFmt(+a[k].toFixed(3))}, ${rtFmt(+a[k + 1].toFixed(3))}, ${rtFmt(+a[k + 2].toFixed(3))}`;
+  kv($('sensView'), [['t', `${s[0].toFixed(3)} s`], ['gyro', f3(s, 1)], ['acc', f3(s, 4)], ['mag', s[8] ? f3(s, 9) : 'null'], ['baro', s[12] ? `${s[13].toFixed(2)} m` : 'null'],
+    ['range', s[15] ? `${s[16].toFixed(2)} m` : 'null'], ['vbatt', `${s[17].toFixed(2)} V`], ['panic', String(s[18])], ['linkAge', `${s[19].toFixed(2)} s`], ['outputs', String(s[20])]]);
+}
+function stateBadge(text, cls, why, whyBad) {
+  const B = $('stateBadge'); setText(B.querySelector('.v'), text); B.className = 'lab-flight ide-state ' + (cls || '');
+  const W = $('whyLine'); if (why != null && W.dataset.why !== why) { W.dataset.why = why; W.textContent = why; W.className = 'ide-why' + (whyBad ? ' bad' : ''); }
+}
+
+/* ── the bench ── */
+let B0 = null, benchRun = false, lastFrame = 0, pausedAt = null, benchWhy = '';
+function benchMake() {
+  if (!build) { compile(); if (!build) { sys('the project doesn\'t compile: see Problems', true); dock('problems'); return false; } }
+  if (!build.cfg) { sys('the bench file has a problem: see Problems', true); return false; }
+  B0 = new FcBench(build.cfg); B0.load(build.C, build.files); B0.build = build; B0.setBreaks(bp);
+  traces = []; trIdx = -1; scopeReset(); knobsFor(build.C.panel); pausedAt = null;
+  sys(`bench: the program loaded on the simulated drone (${build.cfg.motors.length} motors, ${build.cfg.mass} kg), panicked: Clear to send its outputs`);
+  return true;
+}
+function benchPlay(on) {
+  if (on && !B0 && !benchMake()) return;
+  benchRun = on; $('playBtn').setAttribute('aria-pressed', String(on)); $('playBtn').textContent = on ? 'Pause' : 'Run';
+  if (on) { pausedAt = null; if (B0.run) B0.run.P.brk = B0.breaks && B0.breaks.size ? B0.breaks : undefined; pausedShow(); lastFrame = performance.now(); clearTimeout(frameT); frameT = setTimeout(benchFrame, 10); }
+}
+function benchLoop(knobs) {
+  const r = B0.tick(knobs);
+  if (r === 'paused') return r;
+  if (r.step % 10 === 0) {   // the scope at 100 Hz
+    const t = r.t; B0.run && B0.run.C.panel.show.forEach((n, i) => scopePut(n, t, r.show[i]));
+    r.out.forEach((v, i) => scopePut(`out ${i + 1}`, t, v));
+  }
+  const tr = { src: 'bench', step: r.step, t: r.t, recs: r.recs, build: B0.build, marked: r.recs.some(x => x.kind === 2) };
+  traceAdd(tr);
+  for (const L of B0.logs.splice(0)) logRecord(B0.build, 'bench', L.step, L.t, L.site, concatF(L.vals));
+  if (tr.marked && trArmed) { trArmed = false; $('traceArm').setAttribute('aria-pressed', 'false'); trLive = false; trIdx = traces.length - 1; dock('trace'); return 'marked'; }
+  return r;
+}
+const concatF = vs => { let n = 0; for (const v of vs) n += v.length; const o = new Float32Array(n); let at = 0; for (const v of vs) { o.set(v, at); at += v.length; } return o; };
+// in real time: every 10 ms, the loops since the last time (at most 0.1 s of them: a page held up doesn't race)
+let frameT = 0;
+function benchFrame() {
+  if (!benchRun || !B0) return;
+  const ts = performance.now(), dt = Math.min(0.1, (ts - lastFrame) / 1000); lastFrame = ts;
+  const n = Math.max(1, Math.round(dt * B0.cfg.rate)), panel = B0.run ? B0.run.C.panel : null;
+  for (let i = 0; i < n; i++) {
+    const r = benchLoop(knobArray(panel, 'bench'));
+    if (r === 'paused' || r === 'marked') { benchPlay(false); onPaused(r === 'marked'); return; }
+  }
+  frameT = setTimeout(benchFrame, 10);
+}
+function onPaused(marked) {
+  pausedAt = B0 && B0.where();
+  if (pausedAt) { goTo(pausedAt.file, pausedAt.line); sys(`paused at ${pausedAt.file}:${pausedAt.line} (loop #${B0.step})`); }
+  else if (marked) sys(`paused after the loop where trace() was called (#${B0.step}): its calls are in Trace`);
+  pausedShow(); gutter(); highlight();
+}
+function pausedShow() {
+  const C = $('pausedCard'), on = target === 'bench' && B0 && !benchRun && (pausedAt || B0.step > 0);
+  C.hidden = !on; if (!on) return;
+  setText($('pausedAt'), pausedAt ? `${pausedAt.file}:${pausedAt.line} · loop #${B0.step}` : `between loops · #${B0.step}`);
+  const mem = B0.run ? B0.run.memory() : {};
+  const pairs = Object.entries(mem).map(([k, v]) => [`st.${k}`, rtFmt(v)]);
+  if (B0.cur && B0.run) { const p = B0.run.C.panel; p.knobs.forEach((k, i) => pairs.push([`knobs.${k.name}`, rtFmt(B0.run.A[B0.run.f.args[2].addr + i])])); }
+  kv($('memView'), pairs.length ? pairs : [['st', '(empty)']]);
+}
+function stepLine() {
+  if (target !== 'bench') return;
+  if (!B0 && !benchMake()) return;
+  benchPlay(false);
+  const R = B0.run; if (!R) return;
+  R.P.brk = B0.stepLines();
+  const r = benchLoop(knobArray(R.C.panel, 'bench'));
+  R.P.brk = B0.breaks && B0.breaks.size ? B0.breaks : undefined;
+  if (r === 'paused' || r === 'marked') onPaused(r === 'marked'); else { pausedAt = null; pausedShow(); gutter(); highlight(); }
+}
+function stepLoop() {
+  if (target !== 'bench') return;
+  if (!B0 && !benchMake()) return;
+  benchPlay(false);
+  const R = B0.run, mid = R && R.paused; if (R && mid) R.P.brk = undefined;   // (from a breakpoint: the rest of this loop)
+  const r = benchLoop(knobArray(R ? R.C.panel : null, 'bench'));
+  if (R) R.P.brk = B0.breaks && B0.breaks.size ? B0.breaks : undefined;
+  if (r === 'paused') onPaused(false); else { pausedAt = null; pausedShow(); gutter(); highlight(); }
+}
+function benchView() {
+  const cv = $('benchView'); if (!B0 || !cv.offsetParent) return;
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const css = n => getComputedStyle(document.body).getPropertyValue(n).trim(), d = B0.drone, a = d.attitude(), cfg = B0.cfg;
+  const span = Math.max(...cfg.motors.map(m => Math.hypot(m.x, m.y))) * 1.2, scale = (H - 30) / Math.max(0.8, (cfg.rope && cfg.rope.on ? cfg.rope.length : 0.6) + 0.3);
+  const views = [{ title: 'from behind', h: d.p[1], ang: -a.roll, cx: W * 0.27 }, { title: 'from the side', h: d.p[0], ang: a.pitch, cx: W * 0.73 }];
+  g.font = `10px ${css('--f-mono') || 'monospace'}`;
+  for (const v of views) {
+    const gy = H - 16, x0 = v.cx;
+    g.strokeStyle = css('--line-strong'); g.lineWidth = 1; g.beginPath(); g.moveTo(x0 - W * 0.22, gy); g.lineTo(x0 + W * 0.22, gy); g.stroke();
+    const x = x0 - v.h * scale, y = gy - d.p[2] * scale;
+    if (cfg.rope && cfg.rope.on) { g.setLineDash(d.ropeTaut ? [] : [3, 3]); g.strokeStyle = css('--muted'); g.beginPath(); g.moveTo(x0, gy); g.lineTo(x, y); g.stroke(); g.setLineDash([]); }
+    g.save(); g.translate(x, y); g.rotate(v.ang);
+    const L = span * scale; g.strokeStyle = css('--ink'); g.lineWidth = 3; g.beginPath(); g.moveTo(-L, 0); g.lineTo(L, 0); g.stroke();
+    g.fillStyle = css('--accent'); for (const s of [-1, 1]) { g.fillRect(s * L - 5, -4, 10, 4); }
+    g.restore();
+    g.fillStyle = css('--muted'); g.textAlign = 'center'; g.fillText(v.title, x0, H - 3);
+  }
+  setText($('benchFacts'), `${(d.p[2] * 100).toFixed(0)} cm up · roll ${(a.roll * 180 / Math.PI).toFixed(1)}° · pitch ${(a.pitch * 180 / Math.PI).toFixed(1)}°`);
+}
+
+/* ── the drone: the bridge, the Pi, the ESP32's runtime ── */
+let ws = null, helloT = 0, knobT = 0, knobSeq = 0;
+const D = { bridge: false, piT: -1, telT: -1, flightT: -1, tel: null, info: null, whyN: -1, lastStep: 0, lastT: 0 };
+let sentBuild = null;
+{ const sb = store.get('sent', null); if (sb && sb.files && sb.panel) { const C = rtCompile({ files: sb.files, panel: sb.panel, constants: sb.constants }); if (!C.errors.length) sentBuild = { C, files: sb.files, panel: C.panel }; } }
+function connect() {
+  if (ws) { ws.close(); return; }
+  const url = $('wsUrl').value.trim(); store.set('url', url);
+  try { ws = new WebSocket(url); } catch (e) { sys(`can't open ${url}: ${e.message}`, true); return; }
+  ws.binaryType = 'arraybuffer'; $('connBtn').textContent = 'Connecting…';
+  knobVal.drone = {}; if (sentBuild) knobsSafe('drone');   // (the drone's knobs start off and down)
+  ws.onopen = () => {
+    D.bridge = true; $('connBtn').textContent = 'Disconnect'; $('connBtn').classList.remove('primary');
+    sys(`connected to the bridge at ${url}`);
+    const hello = () => { if (ws && ws.readyState === 1) ws.send(new Uint8Array([0x68, 0, 0, 0])); };
+    hello(); helloT = setInterval(hello, 1000);
+    knobT = setInterval(sendKnobs, 50);
+  };
+  ws.onmessage = ev => { if (typeof ev.data !== 'string') onBinary(ev.data); };
+  ws.onclose = () => {
+    sys(D.bridge ? 'the bridge connection closed: the runtime panics when its knobs stop (rt_hb)' : `couldn't reach the bridge at ${url} (is runner/ground/wifi_bridge.py running, and the FC lab page closed?)`, true);
+    clearInterval(helloT); clearInterval(knobT); ws = null; D.bridge = false;
+    $('connBtn').textContent = 'Connect'; $('connBtn').classList.add('primary');
+  };
+}
+function frame(type, payload) {
+  if (!ws || ws.readyState !== 1) return false;
+  const b = new Uint8Array(4 + payload.length); b[0] = 0x66; b[1] = type; b.set(payload, 4); ws.send(b); return true;
+}
+function sendKnobs() {
+  const panel = sentBuild ? sentBuild.panel : null, v = knobArray(panel, 'drone');
+  const b = new ArrayBuffer(4 + 4 * v.length), dv = new DataView(b); dv.setUint32(0, ++knobSeq >>> 0, true); v.forEach((x, i) => dv.setFloat32(4 + 4 * i, x, true));
+  frame(LINK.RT_IN, new Uint8Array(b));
+}
+function ctl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = new DataView(b); dv.setUint32(0, cmd, true); if (arg != null) dv.setUint32(4, arg >>> 0, true); return frame(LINK.RT_CTL, new Uint8Array(b)); }
+function setting(s) { return frame(LINK.SETTING, new TextEncoder().encode(s)); }
+const trParts = new Map();
+function onBinary(buf) {
+  const b = new Uint8Array(buf), dv = new DataView(buf);
+  if (b[0] === 0x69 && b.length >= 20) { D.info = { piece: dv.getUint32(4, true), cap: dv.getUint32(8, true), baud: dv.getUint32(12, true), uart: !!(dv.getUint32(16, true) & 1) }; D.piT = nowS(); return; }
+  if (b[0] === 0x6d && b.length >= 12) { uploadMissing(dv.getUint32(4, true), dv.getUint32(8, true), b.subarray(12)); return; }
+  if (b[0] !== 0x62) return;
+  D.piT = nowS();
+  let at = 4;
+  for (let r = 0; r < b[1] && at + 8 <= b.length; r++) {
+    const type = b[at], len = b[at + 2] | b[at + 3] << 8;
+    if (at + 8 + len > b.length) break;
+    onRecord(type, buf, at + 8, len);
+    at += 8 + ((len + 3) & ~3);
+  }
+}
+function onRecord(type, buf, off, len) {
+  const text = () => new TextDecoder().decode(new Uint8Array(buf, off, len));
+  if (type === LINK.TEXT) { const s = text(); uploadHears(type, s); sys('pi: ' + s); }
+  else if (type === LINK.EVENT || type === LINK.REPORT) { const s = text(); uploadHears(type, s); if (type === LINK.EVENT) D.why = s; sys((type === LINK.EVENT ? 'esp32: ' : '') + s, /^(stopped|panic|rejected|the new program was rejected)/.test(s)); }
+  else if (type === LINK.TELEM || type === LINK.LTEL) D.flightT = nowS();
+  else if (type === LINK.RT_TEL && len >= 4 * T.S) onTel(new Float32Array(buf.slice(off, off + (len & ~3))));
+  else if (type === LINK.RT_LOG) {
+    const dv = new DataView(buf, off, len), b = sentBuild;
+    for (let q = 0; q + 8 <= len;) {
+      const step = dv.getUint32(q, true), site = dv.getUint16(q + 4, true), nf = dv.getUint16(q + 6, true);
+      const f = new Float32Array(buf.slice(off + q + 8, off + q + 8 + nf * 4));
+      const S = b && b.C.sites[site];
+      if (S) logRecord(b, 'drone', step, D.lastT + (step - D.lastStep) / 1000, site, f);
+      q += 8 + nf * 4;
+    }
+  } else if (type === LINK.RT_TRACE && len >= 8) {
+    const dv = new DataView(buf, off, len), id = dv.getUint32(0, true), k = dv.getUint16(4, true), np = dv.getUint16(6, true);
+    let T0 = trParts.get(id); if (!T0) { T0 = { got: 0, parts: [] }; trParts.set(id, T0); }
+    T0.parts[k] = new Uint8Array(buf.slice(off + 8, off + len)); T0.got++;
+    if (T0.got === np) { trParts.delete(id); droneTrace(T0.parts); }
+  }
+}
+function droneTrace(parts) {
+  let n = 0; for (const p of parts) n += p.length;
+  const all = new Uint8Array(n); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; }
+  const dv = new DataView(all.buffer), b = sentBuild; if (!b) return;
+  for (let q = 0; q + 8 <= all.length;) {
+    const step = dv.getUint32(q, true), bytes = dv.getUint32(q + 4, true), recs = [];
+    for (let r = q + 8; r + 12 <= q + 8 + bytes;) {
+      const site = dv.getUint16(r, true), kind = all[r + 2], steps = dv.getUint32(r + 4, true), nf = dv.getUint16(r + 8, true);
+      const S = b.C.sites[site], f = new Float32Array(all.buffer.slice(r + 12, r + 12 + nf * 4));
+      recs.push({ kind, site, steps, vals: S ? splitFloats(S, f) : [] });
+      r += 12 + nf * 4;
+    }
+    traceAdd({ src: 'drone', step, t: D.lastT + (step - D.lastStep) / 1000, recs, build: b, marked: recs.some(x => x.kind === 2) });
+    q += 8 + bytes;
+  }
+  dock('trace');
+}
+function onTel(f) {
+  D.telT = nowS(); D.tel = f; D.lastStep = f[T.STEP]; D.lastT = f[T.TIME];
+  const nOut = f[T.NOUT] | 0, nShow = f[T.NSHOW] | 0, s = Array.from(f.subarray(T.S, T.S + S_N));
+  const out = Array.from(f.subarray(T.S + S_N, T.S + S_N + nOut)), show = Array.from(f.subarray(T.S + S_N + nOut, T.S + S_N + nOut + nShow));
+  const t = f[T.TIME], names = sentBuild ? sentBuild.panel.show : show.map((_, i) => `show ${i + 1}`);
+  D.scopeN = (D.scopeN || 0) + 1;
+  if (D.scopeN % 2 === 0) { names.forEach((n, i) => i < show.length && scopePut(n, t, show[i])); out.forEach((v, i) => scopePut(`out ${i + 1}`, t, v)); }
+  if (target === 'drone') { D.view = { s, out, show, names, flags: f[T.FLAGS] | 0 }; }
+}
+
+/* ── sending a program (lab_tap.h: pieces, 'g', the missing list, then the ESP32's words) ── */
+let U = null;
+function send() {
+  if (!build && !compile()) { sys('the project doesn\'t compile: see Problems', true); dock('problems'); return; }
+  if (!ws || ws.readyState !== 1) { sys('connect to the bridge first', true); return; }
+  if (U && !U.done) { sys('a program is still on its way', true); return; }
+  if (nowS() - D.telT > 2) { if (D.flightT > 0 && nowS() - D.flightT < 2) { sys('the ESP32 runs the flight firmware: switch it to the runtime first (the button above)', true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
+  const live = D.tel && !((D.tel[T.FLAGS] | 0) & 1);
+  if (live && !confirm('The runtime isn\'t panicked: the program running now sends its outputs.\nThe new one runs beside it for a second, then takes over with the memory fields of the same name.\n\nSend it now?')) return;
+  const b = build;
+  U = { id: (Math.random() * 0xffffffff) >>> 0, img: b.img, piece: (D.info && D.info.piece) || 1024, tries: 0, done: false, t: nowS(), b };
+  pieces(null); go();
+  sys(`sending ${b.bytes} bytes in ${Math.ceil(b.bytes / U.piece)} pieces`);
+  U.timer = setInterval(() => { if (U.done) return clearInterval(U.timer); if (nowS() - U.t > 15) { U.done = true; clearInterval(U.timer); sys('no word from the ESP32 about the program', true); } else if (!U.accepted && nowS() - U.t > 1.5 * (U.tries + 1)) { U.tries++; go(); } }, 300);
+}
+function header(kind, extra = 0) { const h = new Uint8Array(12 + extra), dv = new DataView(h.buffer); h[0] = kind; dv.setUint32(4, U.id, true); dv.setUint32(8, U.img.length, true); return { h, dv }; }
+function pieces(bits) {
+  const n = Math.ceil(U.img.length / U.piece);
+  for (let k = 0; k < n; k++) { if (bits && (bits[k >> 3] >> (k & 7)) & 1) continue; const off = k * U.piece, data = U.img.subarray(off, Math.min(U.img.length, off + U.piece)), { h, dv } = header(0x70, 4 + data.length); dv.setUint32(12, off, true); h.set(data, 16); ws.send(h); }
+}
+function go() { ws.send(header(0x67).h); }
+function uploadMissing(id, total, bits) { if (!U || U.done || id !== U.id || total !== U.img.length) return; if (++U.tries > 8) { U.done = true; sys('pieces keep getting lost on the way to the Pi', true); return; } pieces(bits); go(); }
+function uploadHears(type, s) {
+  if (!U || U.done) return;
+  if (type === LINK.TEXT && /^program:/.test(s)) { if (/to the ESP32/.test(s)) U.accepted = true; else if (!/all of it went/.test(s)) { U.done = true; } return; }
+  if (type !== LINK.EVENT) return;
+  if (/^checked and self-tested/.test(s)) {
+    // the ESP32 has it: its logs and traces are read with this build from now on
+    sentBuild = { C: U.b.C, files: U.b.files, panel: U.b.C.panel };
+    store.set('sent', { files: U.b.files, panel: P0.panel, constants: P0.constants });
+    knobVal.drone = {}; knobsSafe('drone'); if (target === 'drone') knobsFor(sentBuild.panel);
+  }
+  if (/^(program started|swapped)/.test(s) || /^rejected/.test(s) || /was rejected/.test(s)) { U.done = true; clearInterval(U.timer); }
+}
+
+/* ── where it runs ── */
+let target = store.get('target', 'bench'), trArmed = false;
+function setTarget(t) {
+  target = t; store.set('target', t);
+  for (const b of $('targetSeg').children) b.setAttribute('aria-pressed', String(b.dataset.t === t));
+  $('connForm').hidden = t !== 'drone'; $('pills').hidden = t !== 'drone';
+  $('benchCtl').hidden = t !== 'bench'; $('benchCard').hidden = t !== 'bench';
+  $('goBtn').textContent = t === 'bench' ? 'Run on bench' : 'Send to drone';
+  $('traceAsk').hidden = t !== 'drone';
+  if (t === 'drone' && benchRun) benchPlay(false);
+  knobsFor(t === 'drone' ? (sentBuild ? sentBuild.panel : build && build.C.panel) : (B0 && B0.run ? B0.run.C.panel : build && build.C.panel));
+  $('outputs').textContent = ''; pausedShow();
+}
+function panicAll() {
+  let any = false;
+  if (B0) { B0.ctl('panic'); knobsSafe('bench'); any = true; }
+  if (ws && ws.readyState === 1) { ctl(CTL.PANIC); knobsSafe('drone'); any = true; }
+  sys(any ? 'PANIC: every output at its safe pulse; the switches off, the sliders down' : 'panic: nothing is running', !!any);
+}
+function clearPanic() {
+  if (target === 'bench') { if (!B0 && !benchMake()) return; B0.ctl('clear'); sys('bench: ' + B0.why); }
+  else { if (!ctl(CTL.CLEAR)) sys('not connected', true); }
+}
+
+/* ── the refresh: the views, ten times a second ── */
+function refresh() {
+  conRender();
+  if (target === 'bench') {
+    if (B0) {
+      const st = B0.run && B0.run.stopped ? 'STOPPED' : B0.panic ? 'PANIC' : 'RUNNING';
+      stateBadge(benchRun ? st : `${st} · paused`, B0.panic ? 'panic' : 'run', 'bench: ' + B0.why, B0.panic);
+      showOutputs(B0.sent, B0.safe(), B0.panic);
+      showVals(B0.run ? B0.run.C.panel.show : [], B0.show);
+      showSensors(B0.traces.length ? B0.traces[B0.traces.length - 1].s : B0.drone.sensors(B0.panic, B0.cfg.motors.length));
+      benchView();
+    } else stateBadge('–', '', 'bench: Run on bench loads the program on a simulated drone (the bench file); it starts panicked', false);
+  } else {
+    const live = nowS() - D.telT < 1.5, v = D.view;
+    if (live && v) {
+      const panic = v.flags & 1, stopped = v.flags & 2, prog = v.flags & 4;
+      stateBadge(!prog ? 'NO PROGRAM' : stopped ? 'STOPPED' : panic ? 'PANIC' : 'RUNNING', panic ? 'panic' : 'run', 'drone: ' + (D.why || (panic ? 'panicked: Clear sends the program\'s outputs' : 'running')), !!panic);
+      showOutputs(v.out, null, panic); showVals(v.names, v.show); showSensors(v.s);
+    } else stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? 'the ESP32 runs the flight firmware (mode=flight)' : D.bridge ? 'waiting for the runtime\'s telemetry' : 'not connected: Connect, with wifi_bridge.py running and the FC lab page closed', false);
+    pills();
+  }
+  scopeDraw();
+}
+function pills() {
+  const P = $('pills'); P.textContent = '';
+  const pi = nowS() - D.piT < 3, rt = nowS() - D.telT < 1.5, fl = nowS() - D.flightT < 2;
+  const pill = (t, cls, title) => el('span', { class: 'lab-pill ' + cls, title: title || '', text: t });
+  P.append(pill('Bridge', D.bridge ? 'good' : 'bad'), el('span', { class: 'sep', text: '→' }), pill('Pi', pi ? 'good' : D.bridge ? 'bad' : ''), el('span', { class: 'sep', text: '→' }),
+    pill(rt ? 'ESP32 runtime' : fl ? 'ESP32: flight firmware' : 'ESP32', rt ? 'good' : fl ? 'warn' : pi ? 'bad' : '', rt ? '' : fl ? 'It runs the flight firmware: switch it to the runtime (mode=runtime)' : ''));
+  if (fl && !rt) P.append(el('button', { class: 'btn lab-mini', type: 'button', text: 'Switch to runtime', title: 'mode=runtime, save, reboot: the ESP32 comes back running nothing but this page\'s programs (mode=flight goes back)',
+    onclick: () => { if (confirm('Switch the ESP32 to the runtime?\n\nIt saves mode=runtime and reboots. It then runs only the programs this page sends, starting panicked with every output at its safe pulse. To go back: mode=flight (Settings), save, reboot.')) { setting('mode=runtime'); setTimeout(() => setting('save'), 300); setTimeout(() => setting('reboot'), 900); sys('asked the ESP32 to switch to the runtime and reboot'); } } }));
+}
+
+/* ── the dock ── */
+function dock(p) {
+  for (const b of $('dockTabs').querySelectorAll('[role="tab"]')) b.setAttribute('aria-selected', String(b.dataset.p === p));
+  for (const d of document.querySelectorAll('.ide-pane')) d.hidden = d.dataset.p !== p;
+  for (const t of document.querySelectorAll('.ide-dock-tools')) t.hidden = t.dataset.for !== p;
+  if (p === 'trace') traceShow();
+}
+function showProblems() {
+  const L = $('problems'); L.textContent = '';
+  if (!problems.length) L.append(el('li', { class: 'ok', text: 'No problems: it compiles.' }));
+  for (const p of problems) L.append(el('li', { onclick: () => goTo(p.file, p.line) }, el('b', { text: `${p.file.replace('#', '')}${p.line ? ':' + p.line : ''}` }), '  ', p.reason));
+  setText($('nProblems'), problems.length ? String(problems.length) : '');
+  highlight();
+}
+
+/* ── the library ── */
+const LIB = [
+  ['add(a, b) sub(a, b)', '3-vectors: a + b, a − b'], ['scl(v, k)', 'a 3-vector times a number'], ['dot(a, b) crs(a, b)', 'dot and cross products'],
+  ['nrm(v) unit(v)', 'length; the same direction at length 1'], ['m3v(M, v) m3T(M) m3m(A, B)', '3×3 matrices (9 numbers, row by row): M·v, Mᵀ, A·B'],
+  ['qmul(a, b) qnorm(q) qmat(q) matToQuat(M)', 'quaternions [w, x, y, z]'], ['clamp(x, lo, hi)', 'x held between lo and hi'],
+  ['Math.sin cos tan asin acos atan atan2 sqrt abs exp log pow min max floor ceil round sign', 'as in JavaScript'],
+  ['G D2R R2D', '9.81 m/s², degrees to radians and back'], ['C.name', 'a constant from the constants file'],
+  ['log(\'label\', x, …)', 'a line in the console: labels and values (numbers, vectors, records). On the drone each log line sends at most 20 a second'],
+  ['trace()', 'this loop\'s calls are kept (On trace() in the Trace tab; the bench pauses there)'],
+  ['st.x', 'memory between loops; absent at first: if (st.x == null) st.x = 0. Give a function a part of it: pid(st, …)'],
+  ['arrays', '[a, b, c], new Array(n).fill(0), .map, .reduce, .push (lists up to 48), for … of'],
+];
+
+/* ── wiring the page ── */
+$('wsUrl').value = store.get('url', $('wsUrl').value);
+$('connForm').addEventListener('submit', e => { e.preventDefault(); connect(); });
+for (const b of $('targetSeg').children) b.addEventListener('click', () => setTarget(b.dataset.t));
+$('newFn').addEventListener('click', newFn);
+$('exportBtn').addEventListener('click', () => { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(P0, null, 2)], { type: 'application/json' })), download: 'flight-program.json' }); a.click(); });
+$('importIn').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const p = JSON.parse(await f.text()); if (!p.files || !p.files.tick) throw new Error('no tick in it'); if (!confirm('Replace this project with ' + f.name + '?')) return; P0 = { ...newProject(), ...p }; saved(); open('tick'); compile(); sys(`opened ${f.name}`); }
+  catch (err) { sys(`${f.name}: ${err.message}`, true); }
+  e.target.value = '';
+});
+$('newProj').addEventListener('click', () => { if (!confirm('Start again from the starter project? This one is lost unless you exported it.')) return; P0 = newProject(); saved(); open('tick'); compile(); });
+const ta = $('code');
+ta.addEventListener('input', onCode);
+ta.addEventListener('scroll', () => { $('gutter').scrollTop = ta.scrollTop; highlight(); });
+ta.addEventListener('keydown', e => {
+  if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); document.execCommand('insertText', false, '  '); }
+  else if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {   // keep the indent
+    const v = ta.value, at = ta.selectionStart, ls = v.lastIndexOf('\n', at - 1) + 1, ind = /^[ \t]*/.exec(v.slice(ls))[0], open2 = /[{[(]\s*$/.test(v.slice(ls, at));
+    e.preventDefault(); document.execCommand('insertText', false, '\n' + ind + (open2 ? '  ' : ''));
+  }
+  else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.shiftKey) { e.preventDefault(); $('goBtn').click(); }
+  else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); compile(); dock(problems.length ? 'problems' : 'console'); sys(problems.length ? `${problems.length} problem(s)` : 'it compiles'); }
+});
+$('gutter').addEventListener('click', e => {
+  const d = e.target.closest('[data-l]'); const f = bpFile(); if (!d || !f) return;
+  const k = f + ':' + d.dataset.l; if (bp[k]) delete bp[k]; else bp[k] = true; store.set('bp', bp);
+  if (B0) B0.setBreaks(bp); gutter();
+});
+$('goBtn').addEventListener('click', () => {
+  compile();
+  if (target === 'bench') { if (benchMake()) { benchPlay(true); dock('console'); } }
+  else send();
+});
+$('playBtn').addEventListener('click', () => { if (!benchRun && B0 && B0.run && B0.run.paused) { B0.run.P.brk = B0.breaks && B0.breaks.size ? B0.breaks : undefined; } benchPlay(!benchRun); });
+$('contBtn').addEventListener('click', () => benchPlay(true));
+$('stepLine').addEventListener('click', stepLine);
+$('stepTick').addEventListener('click', stepLoop);
+$('resetBtn').addEventListener('click', () => { if (!B0) return; benchPlay(false); B0.reset(); B0.why = 'reset: on the ground, a fresh memory, panicked'; traces = []; trIdx = -1; scopeReset(); pausedAt = null; pausedShow(); gutter(); highlight(); knobsSafe('bench'); });
+$('panicBtn').addEventListener('click', panicAll);
+$('clearBtn').addEventListener('click', clearPanic);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); panicAll(); }
+  else if (e.key === 'F8') { e.preventDefault(); if (target === 'bench') $('playBtn').click(); }
+  else if (e.key === 'F10') { e.preventDefault(); stepLine(); }
+});
+for (const b of $('dockTabs').querySelectorAll('[role="tab"]')) b.addEventListener('click', () => dock(b.dataset.p));
+$('logFilter').addEventListener('input', () => { conFilter = $('logFilter').value; conDirty = true; });
+$('logPause').addEventListener('click', () => { conHold = !conHold; $('logPause').setAttribute('aria-pressed', String(conHold)); conDirty = true; });
+$('logClear').addEventListener('click', () => { conRows = []; conDirty = true; });
+$('trPick').addEventListener('input', () => { trIdx = +$('trPick').value; trLive = trIdx >= traces.length - 1; traceShow(); });
+$('trPrev').addEventListener('click', () => { trIdx = Math.max(0, trIdx - 1); trLive = false; traceShow(); });
+$('trNext').addEventListener('click', () => { trIdx = Math.min(traces.length - 1, trIdx + 1); trLive = trIdx >= traces.length - 1; traceShow(); });
+$('traceAsk').addEventListener('click', () => { if (ctl(CTL.TRACE, 10)) sys('asked the drone for a trace of its next 10 loops'); else sys('not connected', true); });
+$('traceArm').addEventListener('click', () => {
+  trArmed = !trArmed; $('traceArm').setAttribute('aria-pressed', String(trArmed));
+  if (ws && ws.readyState === 1) ctl(CTL.TRIG, trArmed ? 1 : 0);
+  sys(trArmed ? 'the next loop that calls trace() is kept' + (target === 'bench' ? ' (and the bench pauses there)' : '') : 'trace() no longer watched');
+});
+{ const L = $('libList'); for (const [k, d] of LIB) L.append(el('dt', { text: k }), el('dd', { text: d })); }
+
+setTarget(target); open(cur); compile(); dock('console'); setTarget(target);
+sys('the FC IDE: write tick and your functions, Run on bench to try them on a simulated drone, then Send to drone (mode=runtime). docs/fc-runtime.md');
+setInterval(refresh, 100);
+window.fcIde = { P0: () => P0, B: () => B0, compile, D, traces: () => traces, con: () => conRows };   // (for tests and the console)
+})();

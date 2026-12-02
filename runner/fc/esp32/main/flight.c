@@ -784,6 +784,32 @@ static radio_io *radio_start(void) {
   return R;
 }
 
+/* The link's UARTs: the USB port's, and the Pi's own (link_uart=). */
+static void link_uart_setup(void) {
+  printf("link: %ld baud from here on\n", (long)HW.link_baud); fflush(stdout); vTaskDelay(pdMS_TO_TICKS(20));
+  /* The UARTs' buffers come from the same ~50 KB of heap as the tasks below: the Pi's own UART (link_uart=) gets 2+2 KB
+   * (the link task reads it every 5 ms); the USB port's then only carries settings, airframes and the console. */
+#if LB_LINK_UART >= 0
+  const int own = HW.link_tx >= 0;
+#else
+  const int own = 0;
+#endif
+  uart_driver_install(LINK, own ? 512 : 8192, own ? 1024 : 8192, 0, NULL, 0);
+  uart_set_baudrate(LINK, (uint32_t)HW.link_baud);
+  uart_vfs_dev_use_driver(LINK);
+#if LB_LINK_UART >= 0
+  if (HW.link_tx >= 0) {   /* the Pi on pins of its own */
+    uart_config_t uc = { .baud_rate = HW.link_baud, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT };
+    esp_err_t e = uart_driver_install(LB_LINK_UART, 2048, 2048, 0, NULL, 0);   /* (read every 5 ms: 460 bytes at 921600 baud) */
+    if (e == ESP_OK) e = uart_param_config(LB_LINK_UART, &uc);
+    if (e == ESP_OK) e = uart_set_pin(LB_LINK_UART, HW.link_tx, HW.link_rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    if (e == ESP_OK) { link2 = 1; printf("link: the Pi on GPIO %d (TX), GPIO %d (RX); the USB port keeps the console\n", HW.link_tx, HW.link_rx); }
+    else printf("link_uart: %s; the Pi's link stays on the USB port's UART\n", esp_err_to_name(e));
+  }
+#endif
+}
+#include "rt_esp.inc"
+
 void app_main(void) {
   /* Outputs first: every ESC at its minimum pulse from the start. */
   if (nvs_flash_init() != ESP_OK) { nvs_flash_erase(); nvs_flash_init(); }
@@ -800,6 +826,7 @@ void app_main(void) {
   if (SENS.imu == 2) printf("The LIS3DH has no gyro: this board can't fly (it won't arm). Motor tests and telemetry work. Add an MPU-6050 (GY-521) for flying.\n");
   if (se) printf("no IMU: it won't arm\n");
   if ((HW.batt_pin >= 0 || HW.batt2_pin >= 0) && hw_battery_init(&HW)) printf("battery: GPIO %d / %d isn't an ADC1 pin\n", HW.batt_pin, HW.batt2_pin);
+  if (HW.rt_mode) { rt_main(); return; }   /* mode=runtime: the IDE's programs and nothing else (rt_esp.inc) */
 
   /* The pilot's radio before the program slots: Wi-Fi takes its memory first (the slots fit in what's left; one
    * slot fewer for programs from the Pi, maybe, but the drone can still be flown). Its news comes after the link starts. */
@@ -836,27 +863,7 @@ void app_main(void) {
   if (!img_buf) { printf("no memory for the link: this build can't run here\n"); return; }
   printf("control loop %d Hz on core %d; telemetry %d Hz; free heap %u bytes\n\n", HW.rate_hz, LB_FLIGHT_CPU, HW.telem_hz, (unsigned)esp_get_free_heap_size());
 
-  printf("link: %ld baud from here on\n", (long)HW.link_baud); fflush(stdout); vTaskDelay(pdMS_TO_TICKS(20));
-  /* The UARTs' buffers come from the same ~50 KB of heap as the tasks below: the Pi's own UART (link_uart=) gets 2+2 KB
-   * (the link task reads it every 5 ms); the USB port's then only carries settings, airframes and the console. */
-#if LB_LINK_UART >= 0
-  const int own = HW.link_tx >= 0;
-#else
-  const int own = 0;
-#endif
-  uart_driver_install(LINK, own ? 512 : 8192, own ? 1024 : 8192, 0, NULL, 0);
-  uart_set_baudrate(LINK, (uint32_t)HW.link_baud);
-  uart_vfs_dev_use_driver(LINK);
-#if LB_LINK_UART >= 0
-  if (HW.link_tx >= 0) {   /* the Pi on pins of its own */
-    uart_config_t uc = { .baud_rate = HW.link_baud, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT };
-    esp_err_t e = uart_driver_install(LB_LINK_UART, 2048, 2048, 0, NULL, 0);   /* (read every 5 ms: 460 bytes at 921600 baud) */
-    if (e == ESP_OK) e = uart_param_config(LB_LINK_UART, &uc);
-    if (e == ESP_OK) e = uart_set_pin(LB_LINK_UART, HW.link_tx, HW.link_rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    if (e == ESP_OK) { link2 = 1; printf("link: the Pi on GPIO %d (TX), GPIO %d (RX); the USB port keeps the console\n", HW.link_tx, HW.link_rx); }
-    else printf("link_uart: %s; the Pi's link stays on the USB port's UART\n", esp_err_to_name(e));
-  }
-#endif
+  link_uart_setup();
   /* (a task that can't start for want of memory says so, rather than leave the others to crash on its absence) */
   if (xTaskCreatePinnedToCore(flight_task, "flight", 12288, NULL, configMAX_PRIORITIES - 1, &flight_h, LB_FLIGHT_CPU) != pdPASS) {
     printf("NO MEMORY FOR THE CONTROL LOOP: motors stay off (free heap %u bytes)\n", (unsigned)esp_get_free_heap_size()); return;

@@ -67,6 +67,12 @@ const RN_OPS = [
   ['VV', 'igiigiigiiai'],                                        // VV kind dst… a… b… count cap: dst[k] = a[k] ∘ b[k]
   ['VS', 'igiigiiaai'],                                          // VS kind dst… a… s count cap: dst[k] = a[k] ∘ s (kinds rsub, rdiv: s ∘ a[k])
   ['VDOT', 'dgiigiiai'],                                         // VDOT d a… b… count cap: d = Σ a[k]·b[k]
+  // Debugging (the runtime, docs/fc-runtime.md): the runner hands these to its debug hook, if one is set, and
+  // otherwise steps over them. tbl is a table of n/2 (address, size) pairs in the constants: the values a log line
+  // prints, or a traced call's arguments or result. site: the compiler's (the IDE knows what each one is).
+  ['LOGV', 'iii', [[1, 'r', '$2']]],                             // LOGV site tbl n: a log() line
+  ['TRACE', 'iii', [[1, 'r', '$2']]],                            // TRACE site tbl n: a function's call (its arguments) or return
+  ['TRIG', 'i'],                                                 // TRIG site: trace() in the program: trace this step
 ];
 const RN_VKIND = { add: 0, sub: 1, mul: 2, div: 3, rsub: 4, rdiv: 5 };
 // Operand positions of each view: [register, offset, stride, write?].

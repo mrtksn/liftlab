@@ -24,6 +24,7 @@ void hw_defaults(hw_config *c) {
   c->imu_pwr_pin = -1; c->imu_pwr_on = 1;
   for (int i = 0; i < 3; i++) c->acc_scale[i] = 1;
   c->pmon_chip = 0; c->pmon_addr = 0x40; for (int i = 0; i < 3; i++) c->pmon_shunt[i] = 0.1f;
+  c->rt_mode = 0; c->rt_hb_ms = 500;
   c->rate_hz = LB_RATE; c->telem_hz = 20; c->vref = 16.0f; c->link_baud = 921600;
   c->mag_driver = -1; for (int i=0;i<3;i++) { c->mag_matrix[4*i]=1; c->mag_scale[i]=1; }
   c->crsf_rx = c->crsf_tx = -1; c->elrs_rate = 250; c->elrs_ratio = 4;
@@ -249,6 +250,17 @@ static int hw_set1(hw_config *c, const char *line, char *err, int errn) {
       snprintf(err, errn, "level=boot (as it sits at power-up), level=off (the IMU mount as set), or level=ROLL,PITCH (a trim: roll -180..180, pitch -90..90, at most %.0f degrees from straight up)", (double)FC_LEVEL_MAX); return -1; }
     c->level_mode = 2; c->level_deg[0] = r; c->level_deg[1] = p; return 0;
   }
+  if (!strcmp(key, "mode")) {                        /* mode=flight (the flight firmware) or mode=runtime (docs/fc-runtime.md) */
+    if (!strcmp(eq + 1, "flight")) { c->rt_mode = 0; return 0; }
+    if (!strcmp(eq + 1, "runtime")) { c->rt_mode = 1; return 0; }
+    snprintf(err, errn, "mode=flight (the flight firmware) or mode=runtime (the IDE's programs and nothing else)"); return -1;
+  }
+  if (!strcmp(key, "rt_hb")) {                       /* rt_hb=SECONDS: the runtime panics when the knobs stop this long */
+    char *end; float v = strtof(eq + 1, &end);
+    if (end == eq + 1 || *end || !isfinite(v) || v < 0 || v > 10) { snprintf(err, errn, "rt_hb=SECONDS: the runtime panics when the IDE's knobs stop coming this long, 0.05 to 10 (0: never)"); return -1; }
+    if (v > 0 && v < 0.05f) v = 0.05f;
+    c->rt_hb_ms = (int16_t)lroundf(v * 1000); return 0;
+  }
   if (!strcmp(key, "level_yaw")) {                   /* level_yaw=DEG: the IMU board turned about straight up */
     char *end; float y = strtof(eq + 1, &end);
     if (end == eq + 1 || *end || !isfinite(y) || fabsf(y) > 180) { snprintf(err, errn, "level_yaw=DEGREES: the IMU board turned about straight up, -180 to 180 (0: as the airframe says)"); return -1; }
@@ -378,6 +390,7 @@ void hw_describe(const hw_config *c, char *out, int n) {
   if (c->link_tx >= 0) APP(" link_uart=%d,%d", c->link_tx, c->link_rx); else APP(" link_uart=-1(the USB port's)");
   if (c->level_mode == 2) APP(" level=%.1f,%.1f", (double)c->level_deg[0], (double)c->level_deg[1]); else APP(" level=%s", c->level_mode ? "off" : "boot");
   APP(" level_yaw=%.0f", (double)c->level_yaw);
+  APP(" mode=%s rt_hb=%.2f", c->rt_mode ? "runtime" : "flight", c->rt_hb_ms / 1000.0);
   APP(" i2c=%d,%d battery=%d,%.1f vref=%.1f rate=%d telemetry=%d baud=%ld crsf=%d,%d radio=%s",
       c->sda,c->scl,c->batt_pin,(double)c->batt_divider,(double)c->vref,c->rate_hz,c->telem_hz,(long)c->link_baud,c->crsf_rx,c->crsf_tx,rl);
   APP(" tof=%d", c->tof_addr ? c->tof_addr : -1);

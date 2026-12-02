@@ -16,6 +16,8 @@
  *                                      answered 'm' with the pieces here (send the missing ones and 'g' again), or
  *                                      a text record saying it's going (or why not)
  *     's' 0 0 0                        ask the ESP32 what it flies (RN_LINK_STATUS); its REPORTs come as records
+ *     'f' TYPE 0 0 PAYLOAD             a frame to the ESP32 as it is: the runtime's RN_LINK_RT_IN (its knobs, 20 a second)
+ *                                      and RN_LINK_RT_CTL, and RN_LINK_SETTING (docs/fc-runtime.md); at most 200 bytes
  *   from the Pi
  *     'i' VER 0 0 PIECE CAP BAUD FLAGS (u32s) this tap: its piece size, the largest image, the link's speed; flags
  *                                      1: programs can go (a UART; not MQTT)
@@ -23,6 +25,8 @@
  *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
  *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
  *                                      they come (rn_link.h: LTEL, TUNE_LTEL, TELEM, NAV, POWER, RANGE, EVENT, REPORT),
+ *                                      the runtime's (RT_TEL, RT_LOG, and RT_TRACE in pieces: u32 trace, u16 piece, u16
+ *                                      pieces, then up to LAB_TRACE_PIECE of it),
  *                                      the commands sent to it (CMD, BENCH_TEST), LAB_TEXT: this tap's own words, and
  *                                      LAB_PI: the Pi's own sensors and who flies it, LAB_MODEL: the airframe and what
  *                                      the learning makes of it, LAB_NAMES and LAB_LEARN: its motors' names and the
@@ -57,6 +61,7 @@
 #define LAB_HOLD 3.0                    /* [s] the stream goes on this long after a hello */
 #define LAB_BATCH_S 0.02                /* [s] records wait this long at most */
 #define LAB_TEXT 0                      /* a record of this tap's own words */
+#define LAB_TRACE_PIECE 1200            /* [bytes] a runtime trace goes to the page in pieces of this */
 /* LAB_PI: the Pi's own sensors and what its navigation makes of them, 50 times a second while a page listens
  * (dfb_pi.c), LAB_PI_N little-endian floats:
  *   0 a rangefinder is set (--range), 1 its latest [m] (> 0; −1 out of reach; 0 not answering), 2 that reading's age [s]
@@ -137,8 +142,17 @@ static void lab_say(lab_tap *T, double t, const char *fmt, ...) {
 static void lab_from_esp(lab_tap *T, int type, const uint8_t *p, uint32_t n, double t) {
   if (type <= 0 || !lab_listening(T, t)) return;
   if (type == RN_LINK_LTEL || type == RN_LINK_TUNE_LTEL || type == RN_LINK_TELEM || type == RN_LINK_NAV || type == RN_LINK_POWER ||
-      type == RN_LINK_RANGE || type == RN_LINK_EVENT || type == RN_LINK_REPORT)
+      type == RN_LINK_RANGE || type == RN_LINK_EVENT || type == RN_LINK_REPORT || type == RN_LINK_RT_TEL || type == RN_LINK_RT_LOG)
     lab_record(T, type, p, n, t, type == RN_LINK_EVENT || type == RN_LINK_REPORT);
+  else if (type == RN_LINK_RT_TRACE) {                       /* (up to 8 KB: in pieces, each u32 trace, u16 piece, u16 pieces) */
+    static uint32_t seq; seq++;
+    const uint32_t pieces = (n + LAB_TRACE_PIECE - 1) / LAB_TRACE_PIECE;
+    for (uint32_t k = 0; k < pieces; k++) {
+      uint8_t r[8 + LAB_TRACE_PIECE]; const uint32_t at = k * LAB_TRACE_PIECE, len = n - at < LAB_TRACE_PIECE ? n - at : LAB_TRACE_PIECE;
+      uint16_t k16 = (uint16_t)k, n16 = (uint16_t)pieces; memcpy(r, &seq, 4); memcpy(r + 4, &k16, 2); memcpy(r + 6, &n16, 2); memcpy(r + 8, p + at, len);
+      lab_record(T, type, r, 8 + len, t, 1);
+    }
+  }
 }
 /* A frame on its way to the ESP32 (serial_tx.h tx_tap): the commands. */
 static lab_tap *lab_tapped;
@@ -199,6 +213,9 @@ static void lab_poll(lab_tap *T, int link, double t) {
       memset(T->got, 0, sizeof T->got); T->total = 0;      /* (the same image again is a new send) */
     } else if (d[0] == 's') {
       send_frame(link, RN_LINK_STATUS, "", 0);
+    } else if (d[0] == 'f' && (d[1] == RN_LINK_RT_IN || d[1] == RN_LINK_RT_CTL || d[1] == RN_LINK_SETTING) && n - 4 <= 200) {
+      send_frame(link, d[1], d + 4, (uint32_t)(n - 4));     /* the runtime's knobs and commands, and settings, as they come */
+      T->to = from; T->to_t = t;
     }
   }
   if (T->out_k && t - T->out_t >= LAB_BATCH_S) lab_flush(T);
