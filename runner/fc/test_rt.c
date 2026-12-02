@@ -117,6 +117,36 @@ int main(int argc, char **argv) {
   uint8_t *bad = malloc(len); memcpy(bad, img, len); bad[len / 2] ^= 0x55;
   CHECK(rt_load(&R, bad, len, why, sizeof why) != 0, "a damaged program: %s", why);
 
+
+  printf("the Pi's program (pi)\n");
+  { uint32_t pl; uint8_t *pimg = slurp(dir, "rt_pi.rnp", &pl);
+    static rt_core Q; static float b0[8192], b1[8192]; static int32_t d0[16384], d1[16384];
+    float *pa[2] = { b0, b1 }; int32_t *pc[2] = { d0, d1 };
+    rt_init(&Q, pa, 8192, pc, 16384); Q.pi = 1; Q.period_s = 0.02f;
+    Q.n_out = 2; Q.safe[0] = 0.25f; Q.lo[0] = -1; Q.hi[0] = 1; Q.safe[1] = 0; Q.lo[1] = -1e6f; Q.hi[1] = 1e6f;
+    CHECK(rt_load(&R, pimg, pl, why, sizeof why) != 0, "the flight controller's runtime won't take it: %s", why);
+    CHECK(rt_load(&Q, pimg, pl, why, sizeof why) == 0, "the Pi's runtime loads it: %s", why);
+    rt_pi_in I; memset(&I, 0, sizeof I); I.fc_running = 1; I.fc_nshow = 2; I.fc_show[1] = 0.3f;
+    I.have_flow = 1; I.flow_rate[0] = 0.02f; I.flow_range = 0.6f; I.flow_q = 1; I.flow_new = 1;
+    double pt = 0; uint32_t seq = 0; float kv[4] = { 1, 0.5f, 0, 0 };
+    for (int k = 0; k < 3; k++) { pt += 0.02; I.t = (float)pt; rt_knobs(&Q, ++seq, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f); rt_took(&Q, 0.0001f); }
+    CHECK(Q.panic && Q.out[0] == 0.25f && Q.out[1] == 0, "panicked until cleared: its knobs at their values (%.2f, %.2f; %s)", Q.out[0], Q.out[1], Q.why);
+    rt_ctl(&Q, RT_CTL_CLEAR, 0); pt += 0.02; I.t = (float)pt; rt_knobs(&Q, ++seq, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f);
+    CHECK(!Q.panic && fabsf(Q.out[0] - 0.7f) < 1e-5f && fabsf(Q.out[1] - 1.3f) < 1e-5f, "cleared: lean = flow 0.02 × 10 + throttle 0.5 = %.3f, aux = u 0.3 + running = %.3f", Q.out[0], Q.out[1]);
+    CHECK(Q.n_show == 1 && Q.show[0] == 4, "its show: n = %.0f (a step each, from the start)", Q.show[0]);
+    I.flow_new = 0; pt += 0.02; I.t = (float)pt; rt_knobs(&Q, ++seq, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f);
+    CHECK(fabsf(Q.out[0] - 0.5f) < 1e-5f, "no fresh flow: lean = throttle (%.3f)", Q.out[0]);
+    I.have_flow = 0; kv[1] = 0.9f; pt += 0.02; I.t = (float)pt; rt_knobs(&Q, ++seq, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f);
+    CHECK(fabsf(Q.out[0] - 0.9f) < 1e-5f, "no flow at all: lean = throttle (%.3f)", Q.out[0]);
+    uint8_t lb[RT_LOG_CAP]; uint32_t lg = rt_log_take(&Q, lb, sizeof lb);
+    CHECK(lg > 0, "its log lines come out as the flight controller's do (%u bytes)", lg);
+    const uint32_t asked = Q.asked; kv[1] = 0.97f; pt += 0.02; I.t = (float)pt; rt_knobs(&Q, ++seq, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f);
+    CHECK(Q.panic && Q.asked == asked + 1 && Q.out[0] == 0.25f, "it asks for panic: panicked, counted (for dfb_pi to tell the flight controller), values back (%s)", Q.why);
+    for (int k = 0; k < 30; k++) { pt += 0.02; I.t = (float)pt; rt_step_pi(&Q, &I, 0.02f); }
+    rt_ctl(&Q, RT_CTL_CLEAR, 0);
+    CHECK(Q.panic, "no knobs for half a second (the IDE gone): it won't clear (%s)", Q.why);
+    free(pimg); }
+
   free(bad); free(img); free(nan_img);
   printf(fails ? "%d FAILED\n" : "runtime: ok\n", fails);
   return fails ? 1 : 0;

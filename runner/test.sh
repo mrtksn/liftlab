@@ -20,6 +20,7 @@ fc/build_wasm.sh
 node ../tools/test_rt_program.js "$T"
 node ../tools/test_fc_bench.js
 node ../tools/test_position_hold.js
+node ../tools/test_position_hold_pi.js
 cc -O2 -Wall -Wextra -I. -Ifc -o "$T/test_rt_flow" fc/test_rt_flow.c -lm
 "$T/test_rt_flow"
 cc -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ifc -o "$T/test_rt" fc/test_rt.c fc/rt_core.c rn.c -lm

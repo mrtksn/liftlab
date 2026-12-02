@@ -205,6 +205,55 @@ New frames (`runner/rn_link.h`), beside the flight firmware's:
 
 The Pi (`dfb_pi`) passes them between the ESP32 and the IDE (its lab port, `docs/fc-lab.md`).
 
+## Two computers: the Pi's program
+
+A project can have a second program, `pi(st, s, knobs, dt)`, which the Pi runs (`runner/pi/pi_rt.h`, the same
+`rt_core.c` as the ESP32's, with `R.pi = 1`). It flies nothing itself: it sets knobs of the flight controller's
+program. **+ the Pi's program** in the IDE's file list adds one; deleting it takes it away.
+
+The panel says which knobs it sets and what it shows:
+
+```json
+{
+  "knobs": [
+    { "name": "throttle", "kind": "slider", "min": 0, "max": 1, "value": 0 },
+    { "name": "leanRoll", "from": "pi", "min": -0.3, "max": 0.3, "value": 0 },
+    { "name": "leanPitch", "from": "pi", "min": -0.3, "max": 0.3, "value": 0 }
+  ],
+  "show": ["armed", "roll", "pitch"],
+  "pi": { "show": ["holdState", "forwardM", "leftM"], "hz": 100 }
+}
+```
+
+- A knob `"from": "pi"` is a readout in the IDE, not a slider. `tick` reads it as any knob. Its `value` is what the
+  flight controller gets while the Pi's program isn't running (before Run, panicked, stopped, or none loaded).
+- `pi` returns `{ out, show, panic }`: `out` lists the values of the `from: "pi"` knobs in the panel's order (each
+  kept within its min and max); `show` names `pi.show`; `panic: 1` panics the Pi's program **and** the flight
+  controller ("panic: the Pi's program asked").
+- `pi.hz`: how often it runs (1 to 500, 100 if left out).
+- **Its `s`**: `t`, `linkAge` (the IDE's knobs), `panic` (its own); `flow` (optional: `rate[2]`, `range`,
+  `quality`, `offset[3]`, `age`, `fresh`), the camera's flow as `tick` gets it; `range` (optional), the
+  rangefinder; `fc`: `age` (of its telemetry), `panic`, `running`, `gyro[3]`, `acc[3]` and `show` (the flight
+  controller's `show` values by name). This is what lets it close a loop around `tick`: the example
+  `examples/fc-ide/position-hold-pi.json` holds position on the flow on the Pi and leans the drone through two knobs.
+- Limits: 8192 floats of memory, 16384 words of code, a 40 KB image (`RT_PI_*` in `js/rt-program.js`).
+
+**On the drone**, the IDE sends the Pi's program after the ESP32's has started: `'g'` with target 1 on the lab port
+(`lab_tap.h`), the image, then its layout (f32 hz, u32 the panel's knob count, u32 n, then n of u32 knob index, f32
+value while not running, f32 lo, f32 hi). `'g'` 1 with total 0 unloads it. `dfb_pi` then puts its values into every
+knob frame on its way to the ESP32 (`RN_LINK_RT_IN`): the IDE's as they come, and its own between them at its rate
+while the IDE's knobs are fresh (0.15 s): the IDE stays the link watch, and the ESP32 doesn't change. The IDE's Run,
+Stop, panic and restart apply to both programs; with the argument `PI_RT_ONLY` (2) a command is for the Pi's program
+alone. It reports as lab records `LAB_PI_TEL` 0xA4 (its `rt_tel`), `LAB_PI_LOG` 0xA5 (its `log` lines: "pi · …" in
+the console) and `LAB_PI_WHY` 0xA6 (its state, the IDE's "the Pi's program" line).
+
+**On the bench and in LiftLab's simulator** it runs beside `tick` the same way (`js/fc-bench.js`, `js/software.js`),
+before each step of the flight controller, with the simulated camera's flow.
+
+Tests: `tools/test_rt_program.js` (its layout and sizes), `runner/fc/test_rt.c` (the C runtime with `pi`),
+`tools/test_position_hold_pi.js` (the example on the bench), `runner/pi/test_rt_lab.c` (`dfb_pi` with the Pi's
+program behind a fake ESP32: its frames reach the ESP32, ≥ 50 a second, its panic, Pi-only commands, unload).
+
 ## In LiftLab's simulator
 
 A design can fly the same program as the drone: **Computers → Flight software → Fly the IDE's project** takes
@@ -234,8 +283,8 @@ spins: wrong, the yaw runs away, as it would on the drone.
 ### The plan from here (software-defined drones)
 
 1. **Done**: LiftLab's simulator runs runtime programs, the same C as the drone.
-2. The Pi becomes a runtime too, with messages between programs (the Pi or the ground sends instructions a program
-   receives).
+2. **Done**: the Pi runs a runtime program too (`pi`, "Two computers" above); its outputs are the flight
+   controller's knobs, and it hears the flight controller's telemetry. (Not yet: the ground as a third program.)
 3. One firmware: remove `mode=flight` and the old C stack (fc_core, nav_core, learning, supervisor, …). (The old
    `test_nav` landing check fails on main; a fix sits unmerged on `claude/festive-agnesi-4e1073`, moot once nav goes.)
 4. LiftLab's UI: the FC lab as a full-screen overlay from Computers, Tune inside it; the IDE as the only formula

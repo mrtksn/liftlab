@@ -46,12 +46,15 @@ function softwarePanel() {
     swPanelKey = key; sec.textContent = '';
     const run = UI.button({ class: 'btn', type: 'button', id: 'rtRun', text: 'Run' }), stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'rtStop', text: 'Stop' });
     run.addEventListener('click', () => runtimeCtl('run')); stop.addEventListener('click', () => runtimeCtl('stop'));
-    sec.append(el('h2', {}, document.createTextNode('Your program '), el('small', { id: 'rtState' })), el('p', { class: 'hint', id: 'rtWhy' }), el('div', { class: 'design-actions' }, run, stop));
+    sec.append(el('h2', {}, document.createTextNode('Your program '), el('small', { id: 'rtState' })), el('p', { class: 'hint', id: 'rtWhy' }));
+    if (R && R.pi) sec.append(el('p', { class: 'hint', id: 'rtPiWhy' }));
+    sec.append(el('div', { class: 'design-actions' }, run, stop));
     if (R) {
       const knobs = el('div', { class: 'rt-knobs' });
       for (const k of R.C.panel.knobs) {
         const val = el('span', { class: 'rt-v' });
         let ctl;
+        if (k.kind === 'pi') { ctl = el('span', { class: 'hint', text: 'the Pi sets it' }); val.dataset.pik = k.name; knobs.append(el('label', { class: 'rt-knob' }, el('span', { text: k.label }), ctl, val)); continue; }
         if (k.kind === 'slider') {
           ctl = el('input', { type: 'range', min: k.min, max: k.max, step: k.step, value: R.knobs[k.name] ?? k.value, 'aria-label': k.label });
           const show = () => { val.textContent = (+ctl.value).toFixed(2); };
@@ -69,7 +72,10 @@ function softwarePanel() {
   const st = runtimeState() || ['–', ''];
   const S0 = document.getElementById('rtState'); if (S0) S0.textContent = st[0];
   const W = document.getElementById('rtWhy'); if (W) W.textContent = st[1] || '';
-  const runB = document.getElementById('rtRun'); if (runB) runB.disabled = !R || !['Ready', 'Halted', 'Error'].includes(st[0]);
+  const ps = runtimePiState(), PW = document.getElementById('rtPiWhy');
+  if (PW && ps) { const t = `The Pi's program: ${ps[0]} · ${ps[1]}`; if (PW.textContent !== t) PW.textContent = t; }
+  if (R && R.pi) for (const v of sec.querySelectorAll('[data-pik]')) { const i = R.pi.L.sets.findIndex(x => x.name === v.dataset.pik), t = i >= 0 ? rtFmt(+(+R.pi.out[i]).toFixed(4)) : '–'; if (v.textContent !== t) v.textContent = t; }
+  const runB = document.getElementById('rtRun'); if (runB) runB.disabled = !R || !(['Ready', 'Halted', 'Error'].includes(st[0]) || (ps && ['Ready', 'Halted', 'Error'].includes(ps[0])));
   // the knobs as they are (something else may set them: a preset, a test, the page's pilot)
   if (R) for (const ctl of sec.querySelectorAll('[data-knob]')) {
     const v = R.knobs[ctl.dataset.knob];
@@ -79,9 +85,10 @@ function softwarePanel() {
   if (R && R.tel) {
     const f = R.tel, nOut = f[9] | 0, nShow = f[10] | 0, base = 11 + 21 + nOut, D = document.getElementById('rtShow');
     if (D) {
-      const names = R.C.panel.show;
+      const pn = R.pi ? R.C.panel.pi.show : [], names = R.C.panel.show.concat(pn.map(n => 'pi.' + n));
       if (D.childElementCount !== names.length * 2) { D.textContent = ''; for (const n of names) D.append(el('dt', { text: n }), el('dd')); }
-      names.forEach((n, i) => { const dd = D.children[2 * i + 1]; const t = i < nShow ? rtFmt(f[base + i]) : '–'; if (dd.textContent !== t) dd.textContent = t; });
+      const nf = R.C.panel.show.length;
+      names.forEach((n, i) => { const dd = D.children[2 * i + 1]; const t = i < nf ? (i < nShow ? rtFmt(f[base + i]) : '–') : (R.pi.show[i - nf] != null ? rtFmt(R.pi.show[i - nf]) : '–'); if (dd.textContent !== t) dd.textContent = t; });
     }
     const L = document.getElementById('rtLog');
     if (L) { const t = R.logs.slice(-6).map(l => `#${l.step} ${l.file}: ${l.text}`).join('\n'); if (L.textContent !== t) L.textContent = t; }

@@ -9,7 +9,10 @@ const RT_SHOW_MAX = 32;    // values tick may show (RT_SHOW_MAX)
 const RT_IMG_MAX = 16 * 1024;    // the ESP32's runtime (fc/esp32/main/rt_esp.inc RT_IMG_CAP, RT_ARENA_CAP, RT_CODE_CAP)
 const RT_ARENA_MAX = 1024;       // [floats] a program's memory, inputs and working space
 const RT_CODE_MAX = 3072;
-const RT_STATE_MAX = 16;         // memory fields the ESP32's loader keeps by name (rn.h RN_STATE_MAX): more go as one block        // [words] its steps
+const RT_STATE_MAX = 16;         // memory fields the ESP32's loader keeps by name (rn.h RN_STATE_MAX): more go as one block
+// The Pi's program (runner/pi/pi_rt.h): it has more room, and runs at the panel's pi.hz.
+const RT_PI_ARENA_MAX = 8192, RT_PI_CODE_MAX = 16384, RT_PI_IMG_MAX = 40 * 1024;
+const RT_PI_HZ = 100, RT_PI_HZ_MAX = 500;
 // What tick gets as `s`, in this order (rt_core.h rt_sensors: the C fills these floats).
 const RT_S_FIELDS = (() => {
   const { num, arr, opt } = RT, V3 = arr(num, 3);
@@ -67,6 +70,13 @@ function rtPanel(panel) {
     if (!k || !RT_NAME.test(k.name || '')) throw new Error(`panel: a knob's name must be a plain name (${JSON.stringify(k && k.name)})`);
     if (seen.has(k.name)) throw new Error(`panel: two knobs are called ${k.name}`);
     seen.add(k.name);
+    if (k.from != null && k.from !== 'pi' && k.from !== 'ide') throw new Error(`panel: knob ${k.name}: from is "ide" (a control on the panel) or "pi" (the Pi's program sets it)`);
+    if (k.from === 'pi') {   // set by the Pi's program (its out, in this order); its value until then, and when the Pi's program isn't running
+      const min = +(k.min ?? -1e6), max = +(k.max ?? 1e6);
+      if (!(max > min)) throw new Error(`panel: knob ${k.name}: max must be more than min`);
+      knobs.push({ name: k.name, kind: 'pi', from: 'pi', min, max, step: 0, value: Math.min(max, Math.max(min, +(k.value ?? 0))), label: k.label || k.name });
+      continue;
+    }
     const kind = k.kind || 'slider';
     if (!['slider', 'switch', 'button'].includes(kind)) throw new Error(`panel: knob ${k.name}: kind is slider, switch or button`);
     const min = kind === 'slider' ? +(k.min ?? 0) : 0, max = kind === 'slider' ? +(k.max ?? 1) : 1;
@@ -74,6 +84,17 @@ function rtPanel(panel) {
     const value = kind === 'button' ? 0 : Math.min(max, Math.max(min, +(k.value ?? min)));
     knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.label || k.name });
   }
+  const pi = { show: [], hz: RT_PI_HZ };
+  if (p.pi != null) {
+    if (typeof p.pi !== 'object' || Array.isArray(p.pi)) throw new Error('panel: pi is { "show": [names], "hz": its rate }');
+    for (const n of p.pi.show || []) {
+      if (!RT_NAME.test(n || '')) throw new Error(`panel: pi.show: ${JSON.stringify(n)} isn't a plain name`);
+      if (pi.show.includes(n)) throw new Error(`panel: pi.show lists ${n} twice`);
+      pi.show.push(n);
+    }
+    if (p.pi.hz != null) { pi.hz = +p.pi.hz; if (!(pi.hz >= 1 && pi.hz <= RT_PI_HZ_MAX)) throw new Error(`panel: pi.hz: 1 to ${RT_PI_HZ_MAX} a second`); }
+  }
+  if (pi.show.length > RT_SHOW_MAX) throw new Error(`panel: pi.show: ${pi.show.length} values, the runtime takes ${RT_SHOW_MAX}`);
   for (const n of p.show || []) {
     if (!RT_NAME.test(n || '')) throw new Error(`panel: show: ${JSON.stringify(n)} isn't a plain name`);
     if (show.includes(n)) throw new Error(`panel: show lists ${n} twice`);
@@ -81,7 +102,7 @@ function rtPanel(panel) {
   }
   if (knobs.length > RT_KNOB_MAX) throw new Error(`panel: ${knobs.length} knobs, the runtime takes ${RT_KNOB_MAX}`);
   if (show.length > RT_SHOW_MAX) throw new Error(`panel: ${show.length} values to show, the runtime takes ${RT_SHOW_MAX}`);
-  return { knobs, show };
+  return { knobs, show, pi, piKnobs: knobs.filter(k => k.from === 'pi') };
 }
 // tick's signature for a panel.
 function rtSig(panel, withFlow = false) {
@@ -92,6 +113,28 @@ function rtSig(panel, withFlow = false) {
   const show = rec(Object.fromEntries(panel.show.map(n => [n, num])));
   return { names: ['st', 's', 'knobs', 'dt'], args: [state(), rec(sensors), knobs, num],
            ret: rec({ out: list(num, RT_OUT_MAX), show, panic: num }) };
+}
+// pi's signature: pi(st, s, knobs, dt) → { out: the knobs it sets, in the panel's order; show; panic } (rt_core.h
+// RT_PI_S_BASE: s's floats in this order, then the flight controller's show values).
+function rtPiSig(panel) {
+  const { num, list, rec, state, arr, opt } = RT, V3 = arr(num, 3);
+  const flow = opt(rec({ rate: arr(num, 2), range: num, quality: num, offset: V3, age: num, fresh: num }));
+  const fc = rec({ age: num, panic: num, running: num, gyro: V3, acc: V3, show: rec(Object.fromEntries(panel.show.map(n => [n, num]))) });
+  const sensors = rec({ t: num, linkAge: num, panic: num, flow, range: opt(num), fc });
+  const knobs = rec(Object.fromEntries(panel.knobs.map(k => [k.name, num])));
+  const show = rec(Object.fromEntries(panel.pi.show.map(n => [n, num])));
+  return { names: ['st', 's', 'knobs', 'dt'], args: [state(), sensors, knobs, num], ret: rec({ out: list(num, RT_OUT_MAX), show, panic: num }) };
+}
+const RT_PI_S_BASE = 24;   // (rt_core.h)
+function rtPiSampleS(panel) {
+  return { t: 1, linkAge: 0.05, panic: 0, flow: { rate: [0.01, -0.02], range: 0.6, quality: 0.9, offset: [0, 0, -0.02], age: 0.01, fresh: 1 }, range: 0.6,
+           fc: { age: 0.01, panic: 0, running: 1, gyro: [0.001, -0.002, 0.0005], acc: [0.05, -0.03, 9.79], show: Object.fromEntries(panel.show.map(n => [n, 0])) } };
+}
+// What the Pi needs to run it (lab_tap.h 'g' to the Pi): its rate, and the knobs it sets: where each is among the
+// flight controller's knobs, its value while the Pi's program isn't running, its limits.
+function rtPiLayout(panel) {
+  return { hz: panel.pi.hz, nKnobs: panel.knobs.length,
+           sets: panel.knobs.map((k, i) => ({ k, i })).filter(x => x.k.from === 'pi').map(({ k, i }) => ({ name: k.name, index: i, safe: k.value, lo: k.min, hi: k.max })) };
 }
 // The sizes the C runtime checks: floats of s, of the knobs, of the result (and where its parts are in it).
 function rtLayout(panel, withFlow = false) {
@@ -115,12 +158,12 @@ function rtCompile(project, opts = {}) {
   const files = { ...project.files };
   if (!files.tick) return { errors: [{ file: 'tick', line: null, reason: 'there is no tick: the runtime calls tick(st, s, knobs, dt)' }] };
   for (const name of Object.keys(files)) {
-    if (name === 'tick') continue;
+    if (name === 'tick' || name === 'pi') continue;
     if (!RT_NAME.test(name)) errors.push({ file: name, line: null, reason: `${name} isn't a plain name` });
     else if (RT_RESERVED.has(name)) errors.push({ file: name, line: null, reason: `${name} is taken (the runtime or the library has it)` });
   }
   if (errors.length) return { errors };
-  const helpers = { ...files }; delete helpers.tick;
+  const helpers = { ...files }; delete helpers.tick; delete helpers.pi;
   const debug = opts.debug !== false;
   // Keep old images uploadable to old firmware. Retry with the extended ABI when a function reads flow.
   const compile = withFlow => rnCompileAll({ tick: files.tick }, { tick: rtSig(panel, withFlow) }, { files: helpers, consts: { C: constants || {} }, debug });
@@ -135,7 +178,25 @@ function rtCompile(project, opts = {}) {
   try { rnVerify(P); } catch (e) { return { errors: [{ file: 'tick', line: null, reason: e.message }], panel }; }
   if (P.arenaSize > RT_ARENA_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program needs ${P.arenaSize} numbers of memory; the ESP32's runtime has room for ${RT_ARENA_MAX} (fewer or shorter lists)` }], panel };
   if (P.code.length > RT_CODE_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program is ${P.code.length} words of steps; the ESP32's runtime takes ${RT_CODE_MAX} (a function called in many places is copied into each)` }], panel };
-  return { P, panel, layout: rtLayout(panel, withFlow), errors: [], sites: P.sites, debug };
+  const out = { P, panel, layout: rtLayout(panel, withFlow), errors: [], sites: P.sites, debug };
+  if (files.pi != null) {   // the Pi's program: the same functions, its own entry
+    const Q = rnCompileAll({ pi: files.pi }, { pi: rtPiSig(panel) }, { files: helpers, consts: { C: constants || {} }, debug });
+    for (const [key, msg] of Object.entries(Q.errors)) { const w = Q.where[key] || {}; errors.push({ file: w.file || key, line: w.line ?? null, reason: w.reason || msg }); }
+    if (errors.length) return { errors, panel };
+    try { rnVerify(Q); } catch (e) { return { errors: [{ file: 'pi', line: null, reason: e.message }], panel }; }
+    if (Q.arenaSize > RT_PI_ARENA_MAX) return { errors: [{ file: 'pi', line: null, reason: `the Pi's program needs ${Q.arenaSize} numbers of memory; the Pi's runtime has room for ${RT_PI_ARENA_MAX}` }], panel };
+    if (Q.code.length > RT_PI_CODE_MAX) return { errors: [{ file: 'pi', line: null, reason: `the Pi's program is ${Q.code.length} words of steps; the Pi's runtime takes ${RT_PI_CODE_MAX}` }], panel };
+    out.pi = { P: Q, sites: Q.sites, layout: rtPiLayout(panel) };
+  }
+  return out;
+}
+// The Pi's image: its program and a self-test of pi.
+function rtPiImage(C, opts = {}) {
+  const P = C.pi.P, knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
+  let tests = [];
+  try { tests = rnMakeTests(P, [{ key: 'pi', args: [{}, rtPiSampleS(C.panel), knobs, 1 / C.panel.pi.hz] }], opts.maxFloats || 600); } catch (e) { tests = []; }
+  const img = rnImage(P, { keys: ['pi'], tests, packState: RT_STATE_MAX });
+  return { img, bytes: img.length, tooBig: img.length > RT_PI_IMG_MAX, steps: P.fns.pi.maxSteps, tests: tests.length };
 }
 // The image for the ESP32: the program and a self-test of tick on a still drone (if tick runs on it).
 function rtImage(C, opts = {}) {
@@ -144,6 +205,31 @@ function rtImage(C, opts = {}) {
   try { tests = rnMakeTests(P, [{ key: 'tick', args: [{}, rtSampleS(), knobs, 0.001] }], opts.maxFloats || 600); } catch (e) { tests = []; }
   const img = rnImage(P, { keys: ['tick'], tests, packState: RT_STATE_MAX });
   return { img, bytes: img.length, tooBig: img.length > RT_IMG_MAX, steps: P.fns.tick.maxSteps, tests: tests.length };
+}
+
+// The Pi's program on the step runner (js/rn-vm.js), with the runtime's checks (rt_core.c run): LiftLab's simulator
+// runs it so (the IDE's bench has its own, with breakpoints: js/fc-bench.js BenchRun). run(s floats, knobs, dt) →
+// { out, show, panic, logs: [{ site, floats }] } or { error }.
+function rtPiRunner(C) {
+  const P = C.pi.P, f = P.fns.pi, nShow = C.panel.pi.show.length;
+  let A = rnArena(P), logs = [];
+  P.dbg = (kind, site, A2, tbl, n) => { if (kind !== 'log') return; const v = []; for (let k = 0; k < n / 2; k++) { const a = A2[tbl + 2 * k], m = A2[tbl + 2 * k + 1]; for (let j = 0; j < m; j++) v.push(A2[a + j]); } logs.push({ site, floats: Float32Array.from(v) }); };
+  return {
+    restart() { A = rnArena(P); },
+    run(s, knobs, dt) {
+      A.set(s.slice(0, tsize(f.args[1].t)), f.args[1].addr);
+      const nk = tsize(f.args[2].t); for (let i = 0; i < nk; i++) A[f.args[2].addr + i] = knobs[i] ?? 0;
+      A[f.args[3].addr] = dt; logs = [];
+      try { rnRun(P, A, 'pi'); } catch (e) { return { error: e.message, logs }; }
+      const ra = f.ret.addr, len = A[ra];
+      if (!(len >= 0) || len > RT_OUT_MAX) return { error: 'out has more values than outputs', logs };
+      const out = Array.from(A.subarray(ra + 1, ra + 1 + len));
+      if (out.some(x => !Number.isFinite(x))) return { error: 'an output that isn\'t a finite number', logs };
+      const show = Array.from(A.subarray(ra + 1 + RT_OUT_MAX, ra + 1 + RT_OUT_MAX + nShow)), panic = A[ra + 1 + RT_OUT_MAX + nShow];
+      if (!Number.isFinite(panic)) return { error: 'panic isn\'t a number', logs };
+      return { out, show, panic: panic !== 0, logs };
+    },
+  };
 }
 
 // The values of one debug record (LOGV, TRACE) as the IDE shows them: [{ label } | { name, value }].
@@ -182,4 +268,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

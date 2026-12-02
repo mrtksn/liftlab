@@ -96,6 +96,32 @@ fs.writeFileSync(path.join(outDir, 'rt_test.rnp'), im.img);
 const nan = rtCompile({ ...project, files: { ...project.files, toUs: 'function toUs(u) { return u > 0.9 ? Math.sqrt(-1) : C.minUs + u * (C.maxUs - C.minUs); }' } });
 fs.writeFileSync(path.join(outDir, 'rt_nan.rnp'), rtImage(nan).img);
 fs.writeFileSync(path.join(outDir, 'rt_sites.json'), JSON.stringify(C.sites.map(s => ({ kind: s.kind, fn: s.fn || null }))));
+// a Pi program beside it (runner/fc/test_rt.c runs it in the C runtime): it sets two knobs, lean and aux
+const piProject = {
+  ...project,
+  panel: { ...project.panel, knobs: [...project.panel.knobs, { name: 'lean', from: 'pi', min: -1, max: 1, value: 0.25 }, { name: 'aux', from: 'pi' }], pi: { show: ['n'], hz: 50 } },
+  files: { ...project.files, pi: `function pi(st, s, knobs, dt) {
+  if (st.n == null) st.n = 0;
+  st.n += 1;
+  let v = 0;
+  const f = s.flow;
+  if (f != null) v = f.rate[0] * 10 * f.fresh;
+  log('pi', v, s.fc.show.u);
+  return { out: [v + knobs.throttle, s.fc.show.u + s.fc.running], show: { n: st.n }, panic: knobs.throttle > 0.95 ? 1 : 0 };
+}` } };
+const PC = rtCompile(piProject);
+CHECK(!PC.errors.length && PC.pi, 'a project with a Pi program compiles: ' + JSON.stringify(PC.errors));
+CHECK(JSON.stringify(PC.pi.layout) === JSON.stringify({ hz: 50, nKnobs: 4, sets: [{ name: 'lean', index: 2, safe: 0.25, lo: -1, hi: 1 }, { name: 'aux', index: 3, safe: 0, lo: -1e6, hi: 1e6 }] }),
+  'its layout: 50 a second, lean (knob 2, 0.25 until it runs, −1…1) and aux (knob 3): ' + JSON.stringify(PC.pi.layout));
+CHECK(tsize(PC.pi.P.fns.pi.args[1].t) === RT_PI_S_BASE + 2, `pi's s: ${RT_PI_S_BASE} floats and the flight controller's 2 show values`);
+CHECK(tsize(PC.P.fns.tick.args[2].t) === 4, 'tick gets all four knobs, the Pi\'s among them');
+const pim = rtPiImage(PC);
+CHECK(pim.tests === 1 && !pim.tooBig, `the Pi's image: ${pim.bytes} bytes, ${pim.tests} self-test`);
+fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
+const badPi = rtCompile({ ...piProject, files: { ...piProject.files, pi: 'function pi(st, s, knobs, dt) { return { out: [s.nope], show: { n: 0 }, panic: 0 }; }' } });
+CHECK(badPi.errors.length && badPi.errors[0].file === "pi", "an error in pi says pi: " + JSON.stringify(badPi.errors[0]));
+let thrown = ''; try { rtPanel({ knobs: [{ name: 'x', from: 'ground' }] }); } catch (e) { thrown = e.message; }
+CHECK(/from is "ide"/.test(thrown), 'a knob from somewhere else: ' + thrown);
 // an empty panel and the smallest tick
 const tiny = rtCompile({ panel: {}, constants: {}, files: { tick: 'function tick(st, s, knobs, dt) { return { out: [], show: {}, panic: 0 }; }' } });
 CHECK(tiny.errors.length === 0, 'the smallest tick compiles: ' + JSON.stringify(tiny.errors));

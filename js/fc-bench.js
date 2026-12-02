@@ -136,8 +136,8 @@ class BenchDrone {
 }
 
 /* ── lines: which step each line of a file starts at ── */
-function benchLines(C, files) {
-  const P = C.P, f = P.fns.tick, lineAt = {};
+function benchLines(C, files, key = 'tick') {
+  const P = key === 'pi' ? C.pi.P : C.P, f = P.fns[key], lineAt = {};
   for (const [name, src] of Object.entries(files)) { const nl = [0]; for (let i = 0; i < src.length; i++) if (src[i] === '\n') nl.push(i + 1); lineAt[name] = nl; }
   const line = (file, pos) => { const nl = lineAt[file]; if (!nl || pos == null) return null; let lo = 0, hi = nl.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (nl[m] <= pos) lo = m; else hi = m - 1; } return lo + 1; };
   const at = new Map(), starts = new Map();   // pc → { file, line }; "file:line" → [pcs where it starts]
@@ -155,9 +155,10 @@ function benchLines(C, files) {
 
 /* ── the program, with the runtime's rules ── */
 class BenchRun {
-  constructor(C, files) {
-    this.C = C; this.P = C.P; this.f = this.P.fns.tick; this.A = rnArena(this.P); this.lines = benchLines(C, files);
-    this.nKnobs = tsize(this.f.args[2].t); this.nShow = C.panel.show.length;
+  // key: 'tick' (the flight controller's) or 'pi' (the Pi's)
+  constructor(C, files, key = 'tick') {
+    this.C = C; this.key = key; this.P = key === 'pi' ? C.pi.P : C.P; this.f = this.P.fns[key]; this.A = rnArena(this.P); this.lines = benchLines(C, files, key);
+    this.nKnobs = tsize(this.f.args[2].t); this.nShow = key === 'pi' ? C.panel.pi.show.length : C.panel.show.length;
     this.stopped = 0; this.paused = null; this.rec = null;
     this.P.dbg = (kind, site, A, tbl, n, steps) => {
       const vals = []; for (let k = 0; k < n / 2; k++) { const a = A[tbl + 2 * k], m = A[tbl + 2 * k + 1]; vals.push(A.slice(a, a + m)); }
@@ -175,7 +176,7 @@ class BenchRun {
       this.rec = rec;
     }
     let r;
-    try { r = rnRun(this.P, A, 'tick', null, this.paused ? this.paused : undefined); }
+    try { r = rnRun(this.P, A, this.key, null, this.paused ? this.paused : undefined); }
     catch (e) { this.paused = null; return { error: e.message, pc: e.pc }; }
     if (r < 0) { this.paused = this.P.paused; return 'paused'; }
     this.paused = null; this.steps = r;
@@ -202,16 +203,52 @@ class FcBench {
     this.drone.reset(); this.step = 0; this.panic = true; this.why = 'the bench starts panicked: clear to send the outputs';
     this.out = []; this.sent = this.safe(); this.show = []; this.logs = []; this.traces = [];
     this.cur = null; if (this.run) this.run.restart();
+    this.piReset();
+  }
+  // The Pi's program: its state, as the Pi's runtime keeps it (runner/pi/pi_rt.h)
+  piReset() {
+    const L = this.piRun ? this.piRun.C.pi.layout : null;
+    this.pi = { panic: true, why: this.piRun ? 'program loaded (panicked: clear to use its values)' : 'no program', next: 0, step: 0, flowT: -1,
+                out: L ? L.sets.map(x => x.safe) : [], show: [], stopped: 0 };
+    if (this.piRun) this.piRun.restart();
   }
   safe() { return this.cfg.motors.map(() => this.cfg.esc.min); }   // an ESC's minimum pulse
-  load(C, files) { this.run = new BenchRun(C, files); this.why = 'program loaded (fresh memory)'; }
+  load(C, files) {
+    this.run = new BenchRun(C, files); this.why = 'program loaded (fresh memory)';
+    this.piRun = C.pi ? new BenchRun(C, files, 'pi') : null; this.piReset();
+  }
   ctl(cmd) {
-    if (cmd === 'panic') { if (!this.panic) { this.panic = true; this.why = 'panic: from the IDE'; } }
+    const P = this.pi;
+    if (cmd === 'panic') { if (!this.panic) { this.panic = true; this.why = 'panic: from the IDE'; } if (!P.panic) { P.panic = true; P.why = 'panic: from the IDE'; } }
     else if (cmd === 'clear') {
       if (!this.run) this.why = 'still panicked: no program';
       else if (this.run.stopped) this.why = 'still panicked: the program stopped (restart it)';
       else { this.panic = false; this.why = 'cleared: the program\'s outputs go out'; }
-    } else if (cmd === 'restart') { if (this.run) { this.run.restart(); this.why = 'restarted from a fresh memory'; } }
+      if (this.piRun) { if (P.stopped) P.why = 'still panicked: the program stopped (restart it)'; else { P.panic = false; P.why = 'cleared: its values go to the flight controller'; } }
+    } else if (cmd === 'restart') {
+      if (this.run) { this.run.restart(); this.why = 'restarted from a fresh memory'; }
+      if (this.piRun) { this.piRun.restart(); P.stopped = 0; P.why = 'restarted from a fresh memory'; }
+    }
+  }
+  // One step of the Pi's program, when it's due: what it gets (rt_core.c fill_pi), what it sets.
+  piTick(knobs) {
+    const R = this.piRun, P = this.pi, L = R.C.pi.layout, d = this.drone;
+    if (d.t + 1e-9 < P.next) return;
+    const dt = 1 / L.hz; P.next = (P.next || d.t) + dt; P.step++;
+    if (P.stopped) return;
+    const f = d.flow, s0 = this.cur.s, fresh = f[0] && f[1] !== P.flowT;
+    if (f[0]) P.flowT = f[1];
+    const flow = f[0] ? [1, f[2], f[3], f[10], f[11], f[7], f[8], f[9], d.t - f[1], fresh ? 1 : 0] : new Array(10).fill(0);
+    const fcShow = R.C.panel.show.map((_, i) => this.show[i] ?? 0);
+    const s = [d.t, 0, P.panic ? 1 : 0, ...flow, f[0] ? 1 : 0, f[0] ? f[10] : 0,
+               0, this.panic ? 1 : 0, this.panic || !this.run || this.run.stopped ? 0 : 1, ...s0.slice(1, 4), ...s0.slice(4, 7), ...fcShow];
+    const recs = [], res = R.run(s, knobs, dt, recs);
+    if (res === 'paused') { R.paused = null; return; }   // (breakpoints stop the flight controller's program only)
+    for (const r of recs) if (r.kind === 0) this.logs.push({ step: P.step, t: d.t, site: r.site, vals: r.vals, pi: true });
+    if (res.error) { P.stopped = 1; P.panic = true; P.why = 'stopped: ' + res.error; P.out = L.sets.map(x => x.safe); return; }
+    P.show = res.show;
+    if (res.panic && !P.panic) { P.panic = true; P.why = 'panic: the program asked'; if (!this.panic) { this.panic = true; this.why = 'panic: the Pi\'s program asked'; } }
+    P.out = L.sets.map((x, i) => !P.panic && i < res.out.length ? Math.min(x.hi, Math.max(x.lo, res.out[i])) : x.safe);
   }
   // One loop (or the rest of one, from a breakpoint). Returns 'paused' if it stopped at a breakpoint.
   tick(knobs) {
@@ -221,6 +258,10 @@ class FcBench {
       this.cur = { step: this.step, t: this.drone.t, recs: [], s: this.drone.sensors(this.panic, c.motors.length) };
     }
     let res = null;
+    if (this.piRun && !this.cur.piDone) {   // the Pi first: what it sets goes into the knobs (dfb_pi puts them into the frames it relays)
+      this.piTick(knobs); this.cur.piDone = true;
+    }
+    if (this.piRun) { knobs = knobs.slice(); this.piRun.C.pi.layout.sets.forEach((x, i) => { knobs[x.index] = this.pi.out[i]; }); }
     if (R && !R.stopped) {
       res = R.run(this.cur.s, knobs, dt, this.cur.recs);
       if (res === 'paused') return 'paused';

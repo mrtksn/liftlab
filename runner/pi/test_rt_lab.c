@@ -1,7 +1,8 @@
 /* End to end: the IDE's runtime through the Pi. A fake ESP32 (the real runtime, fc/rt_core.c, on a still drone)
  * behind a pseudo-terminal, the real dfb_pi on it, and this as the page on dfb_pi's lab port (lab_tap.h): the program
  * goes up in pieces, the knobs and commands go as 'f' datagrams, and the telemetry, the log lines and a trace (in
- * pieces) come back.
+ * pieces) come back. Then the Pi's own program (pi_rt.h, rt_pi.rnp beside PROGRAM.rnp): it loads on the Pi, the
+ * knobs it sets reach the ESP32 in the frames the Pi sends, and its asking for panic panics the ESP32.
  *   node tools/test_rt_program.js DIR
  *   cc -I.. -I../fc -o test_rt_lab test_rt_lab.c ../fc/rt_core.c ../rn.c ../rn_link.c -lm -lutil && ./test_rt_lab DIR/rt_test.rnp */
 #define _DEFAULT_SOURCE
@@ -30,6 +31,7 @@ static int fails;
 #define CHECK(ok, ...) do { int ok_ = (ok); printf("%s ", ok_ ? "  ok  " : "  FAIL"); printf(__VA_ARGS__); printf("\n"); fflush(stdout); if (!ok_) fails++; } while (0)
 static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 static int esp_fd = -1; static pid_t child;
+static float esp_k[8]; static int esp_nk; static uint32_t esp_frames;   /* the knobs the ESP32 last got */
 static void stop(int sig) { if (child > 0) kill(child, SIGTERM); _exit(sig ? 1 : 0); }
 static void send_frame(int fd, uint8_t type, const void *p, uint32_t n) {
   static uint8_t fr[RT_TRACE_CAP + 64]; uint32_t len = rn_link_frame(fr, sizeof fr, type, (const uint8_t *)p, n);
@@ -42,6 +44,7 @@ static int lab = -1; static struct sockaddr_in lab_to;
 static void lab_send(const void *p, size_t n) { sendto(lab, p, n, 0, (struct sockaddr *)&lab_to, sizeof lab_to); }
 static void lab_frame(int type, const void *p, uint32_t n) { uint8_t d[256] = { 'f', (uint8_t)type }; memcpy(d + 4, p, n); lab_send(d, 4 + n); }
 static float tel[RT_TEL_MAX]; static int tel_n, n_tel, n_log_recs, said_n; static char said[64][200];
+static float pitel[RT_TEL_MAX]; static int n_pitel, n_pilog;
 static uint8_t trace[RT_TRACE_CAP]; static uint32_t trace_len, trace_id; static int trace_pieces_got, trace_pieces, traces_done;
 static void lab_read(void) {
   uint8_t d[2048]; ssize_t n;
@@ -51,6 +54,8 @@ static void lab_read(void) {
     for (int r = 0; r < d[1] && at + 8 <= (size_t)n; r++) {
       const int type = d[at]; const uint32_t len = d[at + 2] | (uint32_t)d[at + 3] << 8; const uint8_t *p = d + at + 8;
       if (type == RN_LINK_RT_TEL) { tel_n = (int)(len / 4); memcpy(tel, p, len < sizeof tel ? len : sizeof tel); n_tel++; }
+      if (type == 0xA4) { memcpy(pitel, p, len < sizeof pitel ? len : sizeof pitel); n_pitel++; }   /* (pi_rt.h LAB_PI_TEL, LAB_PI_LOG) */
+      if (type == 0xA5) n_pilog++;
       if (type == RN_LINK_RT_LOG) for (uint32_t q = 0; q + 8 <= len;) { uint16_t nf; memcpy(&nf, p + q + 6, 2); q += 8 + nf * 4u; n_log_recs++; }
       if (type == RN_LINK_RT_TRACE && len >= 8) {
         uint32_t id; uint16_t k, np; memcpy(&id, p, 4); memcpy(&k, p + 4, 2); memcpy(&np, p + 6, 2);
@@ -58,8 +63,8 @@ static void lab_read(void) {
         memcpy(trace + k * 1200u, p + 8, len - 8); if (k * 1200u + len - 8 > trace_len) trace_len = k * 1200u + len - 8;
         trace_pieces = np; if (++trace_pieces_got == np) traces_done++;
       }
-      if ((type == 0 || type == RN_LINK_EVENT || type == RN_LINK_REPORT) && said_n < 64) {
-        snprintf(said[said_n], sizeof said[0], "%s%.*s", type == 0 ? "lab: " : type == RN_LINK_EVENT ? "esp32: " : "report: ", (int)len, (const char *)p);
+      if ((type == 0 || type == RN_LINK_EVENT || type == RN_LINK_REPORT || type == 0xA6) && said_n < 64) {
+        snprintf(said[said_n], sizeof said[0], "%s%.*s", type == 0 ? "lab: " : type == RN_LINK_EVENT ? "esp32: " : type == 0xA6 ? "pi: " : "report: ", (int)len, (const char *)p);
         printf("    page | %s\n", said[said_n]); said_n++;
       }
       at += 8 + ((len + 3) & ~3u);
@@ -75,7 +80,12 @@ int main(int argc, char **argv) {
   const char *dfb = argc > 2 ? argv[2] : "./dfb_pi";
   setvbuf(stdout, NULL, _IONBF, 0);
   static uint8_t img[48 * 1024]; uint32_t total = 0;
-  if (!serve) { FILE *f = fopen(argv[1], "rb"); if (!f) { perror(argv[1]); return 2; } total = (uint32_t)fread(img, 1, sizeof img, f); fclose(f); }
+  static uint8_t pimg[48 * 1024]; uint32_t ptotal = 0;
+  if (!serve) {
+    FILE *f = fopen(argv[1], "rb"); if (!f) { perror(argv[1]); return 2; } total = (uint32_t)fread(img, 1, sizeof img, f); fclose(f);
+    char pp[600]; snprintf(pp, sizeof pp, "%s", argv[1]); char *sl = strrchr(pp, '/'); snprintf(sl ? sl + 1 : pp, sizeof pp - (size_t)(sl ? sl + 1 - pp : 0), "rt_pi.rnp");
+    f = fopen(pp, "rb"); if (!f) { perror(pp); return 2; } ptotal = (uint32_t)fread(pimg, 1, sizeof pimg, f); fclose(f);
+  }
   /* the fake ESP32: the runtime, four ESCs */
   static rt_core R; static float a0[8192], a1[8192]; static int32_t c0[16384], c1[16384];
   float *arenas[2] = { a0, a1 }; int32_t *codes[2] = { c0, c1 };
@@ -104,8 +114,9 @@ int main(int argc, char **argv) {
   const double t0 = now_s(); double next = t0, next_hello = 0, next_knobs = 0, next_tel = 0; int phase = 0; double phase_t = 0;
   uint32_t why_n = R.why_n, seq = 0; int knobs_on = 1, sent = 0; char out[8192]; int on = 0;
   int ok_prog = 0, ok_flying = 0, ok_logs = 0, ok_trace = 0, ok_panic = 0, ok_show = 0;
+  int ok_pi_load = 0, ok_pi_safe = 0, ok_pi_sets = 0, ok_pi_rate = 0, ok_pi_panic = 0, ok_pi_only = 0, ok_pi_gone = 0; float thr = 0.5f; uint32_t frames_at = 0; double rate = 0;
   if (serve) printf("a fake ESP32 runtime behind dfb_pi: its lab port is 14594; relay it with\n  python3 runner/ground/wifi_bridge.py --drone 127.0.0.1 --lab-port 14594 --command-port 14595 --port 14581\nand open fc-ide.html (Drone, ws://127.0.0.1:14581/lab). Ctrl+C stops it.\n");
-  while (serve || (now_s() - t0 < 25 && phase < 9)) {
+  while (serve || (now_s() - t0 < 35 && phase != 9)) {
     const double el = now_s() - t0;
     ssize_t r = read(outp[0], out + on, sizeof out - 1 - on); if (r > 0) on += (int)r;
     for (char *nl; (nl = memchr(out, '\n', (size_t)on)); ) { *nl = 0; if (strstr(out, "lab") || strstr(out, "rror") || strstr(out, "usage") || el < 2) printf("    pi | %s\n", out); int k = (int)(nl - out) + 1; memmove(out, nl + 1, (size_t)(on - k)); on -= k; }
@@ -115,7 +126,8 @@ int main(int argc, char **argv) {
     for (ssize_t i = 0; i < n; i++) {
       const int type = rn_link_feed(&L, rx[i]);
       if (type == RN_LINK_PROGRAM) { char why[128]; rt_load(&R, L.buf, L.len, why, sizeof why); say(why); }
-      else if (type == RN_LINK_RT_IN && L.len >= 4) { uint32_t sq; memcpy(&sq, L.buf, 4); rt_knobs(&R, sq, (const float *)(L.buf + 4), (int)(L.len - 4) / 4, R.t); }
+      else if (type == RN_LINK_RT_IN && L.len >= 4) { uint32_t sq; memcpy(&sq, L.buf, 4); rt_knobs(&R, sq, (const float *)(L.buf + 4), (int)(L.len - 4) / 4, R.t);
+        esp_nk = (int)(L.len - 4) / 4; if (esp_nk > 8) esp_nk = 8; memcpy(esp_k, L.buf + 4, (size_t)esp_nk * 4); esp_frames++; }
       else if (type == RN_LINK_RT_CTL && L.len >= 4) { uint32_t c[2] = { 0, 0 }; memcpy(c, L.buf, L.len >= 8 ? 8 : 4); rt_ctl(&R, (int)c[0], (int)c[1]); }
       else if (type == RN_LINK_STATUS) {   /* (as rt_esp.inc rt_status says it) */
         char st[300]; snprintf(st, sizeof st, "runtime: %s; %s; %s; step %lu, tick %ld steps, loop 100 us (over time 0); outputs %d; free heap 0",
@@ -139,7 +151,7 @@ int main(int argc, char **argv) {
     /* the page */
     if (serve) continue;
     if (el >= next_hello) { next_hello = el + 1; lab_send("h\0\0\0", 4); }
-    if (knobs_on && el >= next_knobs) { next_knobs = el + 0.05; uint8_t p[12]; float v[2] = { 1, 0.5f }; seq++; memcpy(p, &seq, 4); memcpy(p + 4, v, 8); lab_frame(RN_LINK_RT_IN, p, 12); }
+    if (knobs_on && el >= next_knobs) { next_knobs = el + 0.05; uint8_t p[20]; float v[4] = { 1, thr, 0, 0 }; seq++; memcpy(p, &seq, 4); memcpy(p + 4, v, 16); lab_frame(RN_LINK_RT_IN, p, 20); }   /* (the panel's four: arm, throttle, and lean and aux, which the Pi's program sets) */
     lab_read();
     switch (phase) {
       case 0: if (el > 1.5 && !sent) {   /* the program, in pieces, then go */
@@ -155,7 +167,46 @@ int main(int argc, char **argv) {
         phase = 5; phase_t = el;
       } else if (el - phase_t > 3) phase = 9; break;
       case 5: { const char *s = "show"; lab_frame(RN_LINK_SETTING, s, 4); phase = 6; phase_t = el; } break;
-      case 6: if (heard("a fake ESP32")) { ok_show = 1; knobs_on = 0; phase = 7; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
+      case 6: if (heard("a fake ESP32")) { ok_show = 1; phase = 10; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
+      /* the Pi's program: up in pieces, 'g' 1 with its layout (50 a second; lean: knob 2, 0.25 until it runs, −1…1; aux: knob 3) */
+      case 10: {
+        for (uint32_t off = 0; off < ptotal; off += 1024) { uint8_t d[16 + 1024] = { 'p' }; uint32_t id = 8, m2 = ptotal - off < 1024 ? ptotal - off : 1024; memcpy(d + 4, &id, 4); memcpy(d + 8, &ptotal, 4); memcpy(d + 12, &off, 4); memcpy(d + 16, pimg + off, m2); lab_send(d, 16 + m2); }
+        uint8_t g[12 + 12 + 32] = { 'g', 1 }; uint32_t id = 8, u[2] = { 4, 2 }; float hz = 50; memcpy(g + 4, &id, 4); memcpy(g + 8, &ptotal, 4); memcpy(g + 12, &hz, 4); memcpy(g + 16, u, 8);
+        uint32_t i2 = 2, i3 = 3; float e2[3] = { 0.25f, -1, 1 }, e3[3] = { 0, -1e6f, 1e6f };
+        memcpy(g + 24, &i2, 4); memcpy(g + 28, e2, 12); memcpy(g + 40, &i3, 4); memcpy(g + 44, e3, 12);
+        lab_send(g, sizeof g); phase = 11; phase_t = el;
+      } break;
+      case 11: if (heard("pi program: ") && heard("loaded")) { ok_pi_load = 1; phase = 12; phase_t = el; } else if (el - phase_t > 4) phase = 9; break;
+      case 12: if (el - phase_t > 0.5) {   /* not yet Run: its knobs at their values */
+        ok_pi_safe = esp_nk == 4 && fabsf(esp_k[2] - 0.25f) < 1e-6f && esp_k[3] == 0;
+        printf("    before Run: the ESP32 gets lean %.3f, aux %.3f\n", esp_k[2], esp_k[3]);
+        uint32_t c = RT_CTL_CLEAR; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 13; phase_t = el;
+      } break;
+      case 13: if (el - phase_t > 0.5 && n_pitel) {   /* Run: lean = throttle (no camera here), aux = the ESP32's u + running */
+        const float u = R.show[1];
+        ok_pi_sets = fabsf(esp_k[2] - 0.5f) < 1e-5f && fabsf(esp_k[3] - (u + 1)) < 0.05f && n_pilog > 0;
+        printf("    after Run: the ESP32 gets lean %.3f, aux %.3f (its u %.3f + 1); the Pi's telemetry %d, log records %d\n", esp_k[2], esp_k[3], u, n_pitel, n_pilog);
+        frames_at = esp_frames; phase = 14; phase_t = el;
+      } else if (el - phase_t > 4) phase = 9; break;
+      case 14: if (el - phase_t >= 1) {
+        rate = (esp_frames - frames_at) / (el - phase_t); ok_pi_rate = rate > 50;
+        printf("    knob frames to the ESP32: %.0f a second (the page sends 20)\n", rate);
+        thr = 0.97f; phase = 15; phase_t = el;
+      } break;
+      case 15: if (R.panic && strstr(R.why, "Pi's program asked")) { ok_pi_panic = 1; thr = 0.5f; phase = 16; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
+      case 16: if (el - phase_t > 0.3) { uint32_t c = RT_CTL_CLEAR; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 17; phase_t = el; } break;
+      case 17: if (!R.panic && el - phase_t > 0.3) {   /* Run again: both fly on. A stop for the Pi alone: */
+        uint32_t c[2] = { RT_CTL_STOP, 2 }; lab_frame(RN_LINK_RT_CTL, c, 8); phase = 18; phase_t = el;
+      } else if (el - phase_t > 3) phase = 9; break;
+      case 18: if (el - phase_t > 0.4) {
+        ok_pi_only = !R.panic && fabsf(esp_k[2] - 0.25f) < 1e-6f && heard("pi: stopped from the IDE");
+        printf("    the Pi's program stopped alone: the ESP32 %s, lean back to %.3f\n", R.panic ? "panicked" : "flies on", esp_k[2]);
+        uint8_t g[12] = { 'g', 1 }; lab_send(g, 12); phase = 19; phase_t = el;   /* then no Pi program at all */
+      } break;
+      case 19: if (el - phase_t > 0.4) {
+        ok_pi_gone = heard("pi program: none") && esp_k[2] == 0;   /* (the page's own value again) */
+        knobs_on = 0; phase = 7; phase_t = el;
+      } break;
       case 7: if ((int)tel[RT_T_FLAGS] & RT_F_PANIC && tel[RT_T_S + RT_S_BASE] == 1000) { ok_panic = 1; printf("    panicked %.2f s after the knobs stopped\n", el - phase_t); lab_send("s\0\0\0", 4); phase = 8; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
       case 8: if (heard("report: runtime: PANIC;") || el - phase_t > 3) phase = 9; break;
     }
@@ -167,6 +218,13 @@ int main(int argc, char **argv) {
   CHECK(ok_show, "a setting goes to the ESP32 and its answer comes");
   CHECK(ok_panic, "the page goes quiet: the runtime panics, outputs at their safe pulse");
   CHECK(heard("report: runtime: PANIC; a program runs; panic: the knobs stopped coming"), "status reports why the runtime halted");
+  CHECK(ok_pi_load, "the Pi's program goes up and loads on the Pi");
+  CHECK(ok_pi_safe, "before Run, the knobs it sets reach the ESP32 at their panel values");
+  CHECK(ok_pi_sets, "after Run, the ESP32 gets the values the Pi's program sets (from the ESP32's own telemetry)");
+  CHECK(ok_pi_rate, "the Pi sends the knobs at its program's rate, not just the page's (%.0f a second)", rate);
+  CHECK(ok_pi_panic, "the Pi's program asks for panic: the ESP32 panics, and says the Pi asked");
+  CHECK(ok_pi_only, "a stop for the Pi alone: its knobs go back to their values, the ESP32 flies on");
+  CHECK(ok_pi_gone, "no Pi program: the page's knobs go to the ESP32 as they are");
   kill(pid, SIGTERM); waitpid(pid, 0, 0);
   printf(fails ? "%d FAILED\n" : "the runtime through the Pi: ok\n", fails);
   return fails ? 1 : 0;

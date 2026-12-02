@@ -89,10 +89,13 @@ jobs:
           node tools/test_rt_program.js /tmp
           node tools/test_fc_bench.js
           node tools/test_position_hold.js
+          node tools/test_position_hold_pi.js
           cc -Wall -Wextra -Werror -fsanitize=address,undefined -Irunner -Irunner/fc runner/fc/test_rt_flow.c -lm -o /tmp/test-rt-flow
           /tmp/test-rt-flow
           cc -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined -Irunner -Irunner/fc runner/fc/test_rt.c runner/fc/rt_core.c runner/rn.c -lm -o /tmp/test-rt
           /tmp/test-rt /tmp
+          cc -O2 -Irunner -Irunner/fc runner/pi/test_rt_lab.c runner/fc/rt_core.c runner/rn.c runner/rn_link.c -lm -lutil -o /tmp/test-rt-lab
+          /tmp/test-rt-lab /tmp/rt_test.rnp runner/pi/dfb_pi
       - name: MQTT client (the board link over a broker)
         run: |
           cc -Wall -Wextra -Werror -fsanitize=address,undefined -Irunner -Irunner/fc -Itools tools/test_mqtt_min.c runner/fc/mqtt_min.c runner/rn_link.c -o /tmp/test-mqtt

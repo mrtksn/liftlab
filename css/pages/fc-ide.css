@@ -18,6 +18,9 @@
 .ide-gutter div.chg { box-shadow: inset 3px 0 0 var(--accent); }
 .ide-why { padding: var(--space-3) var(--space-16); font-size: var(--text-sm); color: var(--ink-2); border-bottom: 1px solid var(--line); background: var(--panel); min-height: 24px; }
 .ide-why.bad { color: var(--bad); }
+.ide-piwhy { padding-top: 0; border-top: 0; }
+.ide-pik { color: var(--muted); font-size: var(--text-xs); }
+.ide-files li.add { color: var(--muted); }
 
 .ide-main { display: grid; grid-template-columns: 250px minmax(0, 1fr) 330px; gap: var(--space-12); padding: var(--space-12) var(--space-16); align-items: start; }
 @media (max-width: 1180px) { .ide-main { grid-template-columns: 220px minmax(0, 1fr); } .ide-side { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); } }

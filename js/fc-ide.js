@@ -18,7 +18,19 @@ const store = { get: (k, d) => { try { const v = localStorage.getItem('fcide.' +
                 set: (k, v) => { try { localStorage.setItem('fcide.' + k, JSON.stringify(v)); } catch {} } };
 const setText = (e, s) => { if (e.textContent !== s) e.textContent = s; };
 const nowS = () => performance.now() / 1000;
-const LINK = { TEXT: 0, SETTING: 5, EVENT: 0x81, REPORT: 0x82, TELEM: 0x83, LTEL: 0x85, RT_IN: 16, RT_CTL: 17, RT_TEL: 0x8B, RT_LOG: 0x8C, RT_TRACE: 0x8D };
+const LINK = { TEXT: 0, SETTING: 5, EVENT: 0x81, REPORT: 0x82, TELEM: 0x83, LTEL: 0x85, RT_IN: 16, RT_CTL: 17, RT_TEL: 0x8B, RT_LOG: 0x8C, RT_TRACE: 0x8D,
+               PI_TEL: 0xA4, PI_LOG: 0xA5, PI_WHY: 0xA6 };   // (runner/pi/pi_rt.h: the Pi's own program)
+const PI_ONLY = 2;   // a command's argument: for the Pi's program alone (pi_rt.h PI_RT_ONLY)
+// The Pi's program, as a new project's: holds nothing yet; it shows what it gets.
+const PI_STARTER = `function pi(st, s, knobs, dt) {
+  // On the Pi, at the panel's pi.hz (100 a second if it doesn't say). s: the camera's flow (s.flow, or null), the
+  // rangefinder (s.range), the flight controller (s.fc: its state, gyro, acc and the values tick shows, s.fc.show).
+  // out: a value for each knob the panel marks "from": "pi", in its order; tick gets them as knobs.
+  if (st.n == null) st.n = 0;
+  st.n += 1;
+  return { out: [], show: {}, panic: 0 };
+}
+`;
 const CTL = { PANIC: 1, CLEAR: 2, RESTART: 3, TRACE: 4, TRIG: 5 };
 const T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, LOOP_US: 4, STEPS: 5, LOG_DROP: 6, KNOB_SEQ: 7, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 };   // rt_core.h RT_T_
 const S_N = 21;
@@ -90,9 +102,10 @@ function compile() {
   let cfg = null; try { cfg = benchConfig(P0.bench); } catch (e) { problems.push({ file: '#bench', line: null, reason: e.message.replace(/^bench: /, '') }); }
   build = C.errors && C.errors.length ? null : { C, files: { ...P0.files }, panelSrc: P0.panel, constantsSrc: P0.constants, cfg };
   if (build) { try { const im = rtImage(C); build.img = im.img; build.bytes = im.bytes; if (im.tooBig) problems.push({ file: 'tick', line: null, reason: `${im.bytes} bytes: more than the ESP32 takes (${RT_IMG_MAX})` }); } catch (e) { problems.push({ file: 'tick', line: null, reason: 'image: ' + e.message }); } }
+  if (build && C.pi) { try { const im = rtPiImage(C); build.piImg = im.img; build.piBytes = im.bytes; if (im.tooBig) problems.push({ file: 'pi', line: null, reason: `${im.bytes} bytes: more than the Pi takes (${RT_PI_IMG_MAX})` }); } catch (e) { problems.push({ file: 'pi', line: null, reason: 'image: ' + e.message }); } }
   showProblems(); fileList(); gutter();
   const B = $('buildInfo');
-  if (build) { B.className = 'ide-build'; B.textContent = `${Object.keys(P0.files).length} functions · ${build.bytes.toLocaleString()} bytes · ${build.C.P.fns.tick.maxSteps.toLocaleString()} steps at most a loop`; }
+  if (build) { B.className = 'ide-build'; B.textContent = `${Object.keys(P0.files).length} functions · ${build.bytes.toLocaleString()} bytes · ${build.C.P.fns.tick.maxSteps.toLocaleString()} steps at most a loop` + (build.piImg ? ` · the Pi: ${build.piBytes.toLocaleString()} bytes, ${build.C.panel.pi.hz} a second` : ''); }
   else { B.className = 'ide-build bad'; B.textContent = `${problems.length} problem${problems.length === 1 ? '' : 's'}`; }
   if (!benchRun && !(B0 && B0.run)) knobsFor(build ? build.C.panel : null);
   return build;
@@ -120,13 +133,17 @@ function fileList() {
     L.append(li);
   };
   L.append(el('li', { class: 'sep', text: 'Entry' })); row('tick', '★', 'tick', false);
-  const fns = Object.keys(P0.files).filter(k => k !== 'tick').sort();
+  if (P0.files.pi != null) row('pi', '◆', 'pi (the Pi)', true);
+  else { const li = el('li', { class: 'add', role: 'option', tabindex: '0', title: 'A program for the Pi, beside tick: it sets knobs of the flight controller\'s program (docs/fc-runtime.md, Two computers)' }, el('span', { class: 'ico', text: '+' }), el('span', { class: 'nm', text: 'the Pi\'s program' }));
+    const add = () => { P0.files.pi = PI_STARTER; saved(); open('pi'); compileSoon(); };
+    li.addEventListener('click', add); li.addEventListener('keydown', e => { if (e.key === 'Enter') add(); }); L.append(li); }
+  const fns = Object.keys(P0.files).filter(k => k !== 'tick' && k !== 'pi').sort();
   L.append(el('li', { class: 'sep', text: `Functions · ${fns.length}` }));
   for (const k of fns) row(k, 'ƒ', k, true);
   L.append(el('li', { class: 'sep', text: 'Settings' }));
   row('#panel', '⚙', 'panel', false); row('#constants', '#', 'constants', false); row('#bench', '⌂', 'bench drone', false);
 }
-const HINTS = { tick: 'tick(st, s, knobs, dt) → { out, show, panic }: the runtime calls it every loop', '#panel': 'JSON: the knobs (slider, switch, button) and the values tick shows',
+const HINTS = { tick: 'tick(st, s, knobs, dt) → { out, show, panic }: the runtime calls it every loop', pi: 'pi(st, s, knobs, dt) → { out, show, panic }: on the Pi, at the panel\'s pi.hz; out sets the knobs marked "from": "pi"', '#panel': 'JSON: the knobs (slider, switch, button) and the values tick shows',
   '#constants': 'JSON: numbers the functions read as C.name', '#bench': 'JSON: the simulated drone the bench flies (its mass, motors, ESCs, sensors, rope)' };
 function open(key) {
   if (srcOf(key) == null) return;
@@ -147,7 +164,7 @@ function newFn() {
   const name = (prompt('The new function\'s name (letters, digits and _, not starting with a digit):', '') || '').trim();
   if (!name) return;
   const why = nameProblem(name); if (why) return alert(why);
-  P0.files[name] = `function ${name}(x) {\n  // \n  return x;\n}\n`;
+  P0.files[name] = name === 'pi' ? PI_STARTER : `function ${name}(x) {\n  // \n  return x;\n}\n`;
   saved(); open(name); compileSoon();
 }
 function nameProblem(name) {
@@ -230,10 +247,10 @@ function conRender() {
   if (stick) L.scrollTop = L.scrollHeight;
   setText($('nConsole'), conRows.length ? String(Math.min(conRows.length, 9999)) : '');
 }
-function logRecord(b, src, step, t, site, floats) {
-  const S = b && b.C.sites[site]; if (!S) return;
+function logRecord(b, src, step, t, site, floats, pi) {
+  const S = b && (pi ? b.C.pi && b.C.pi.sites[site] : b.C.sites[site]); if (!S) return;
   const vals = splitFloats(S, floats), parts = rtDecode(S, k => vals[k]), line = lineOf(b, S.file, S.pos);
-  conAdd({ step, t, file: S.file, line, where: `${S.file}:${line}`, text: valText(parts), src });
+  conAdd({ step, t, file: S.file, line, where: `${pi ? 'pi · ' : ''}${S.file}:${line}`, text: valText(parts), src });
 }
 
 /* ── traces: a loop's calls, as a tree ── */
@@ -328,6 +345,10 @@ function knobsFor(panel) {
     const val = el('span', { class: 'val' });
     const show = () => setText(val, k.kind === 'slider' ? (+V[k.name]).toFixed(k.step < 0.01 ? 3 : 2) : V[k.name] ? 'on' : 'off');
     let ctl;
+    if (k.kind === 'pi') {   // set by the Pi's program: a readout
+      ctl = el('span', { class: 'ide-pik', text: 'the Pi sets it' }); val.dataset.pik = k.name;
+      box.append(el('div', { class: 'ide-knob' }, el('span', { class: 'nm', text: k.label, title: k.name }), ctl, val)); continue;
+    }
     if (k.kind === 'slider') {
       ctl = el('input', { type: 'range', min: k.min, max: k.max, step: k.step, value: V[k.name], 'aria-label': k.label });
       ctl.addEventListener('input', () => { V[k.name] = +ctl.value; show(); });
@@ -435,7 +456,7 @@ function benchLoop(knobs) {
   }
   const tr = { src: 'bench', step: r.step, t: r.t, recs: r.recs, build: B0.build, marked: r.recs.some(x => x.kind === 2) };
   traceAdd(tr);
-  for (const L of B0.logs.splice(0)) logRecord(B0.build, 'bench', L.step, L.t, L.site, concatF(L.vals));
+  for (const L of B0.logs.splice(0)) logRecord(B0.build, 'bench', L.step, L.t, L.site, concatF(L.vals), L.pi);
   if (tr.marked && trArmed) { trArmed = false; $('traceArm').setAttribute('aria-pressed', 'false'); trLive = false; trIdx = traces.length - 1; dock('trace'); return 'marked'; }
   return r;
 }
@@ -578,7 +599,7 @@ function onBinary(buf) {
 }
 function onRecord(type, buf, off, len) {
   const text = () => new TextDecoder().decode(new Uint8Array(buf, off, len));
-  if (type === LINK.TEXT) { const s = text(); uploadHears(type, s); sys('pi: ' + s); }
+  if (type === LINK.TEXT) { const s = text(); if (/^pi program:/.test(s) && UP) UP.done = true; uploadHears(type, s); sys('pi: ' + s, /^pi program: (?!none|\d+ bytes loaded)/.test(s)); }
   else if (type === LINK.EVENT || type === LINK.REPORT) { const s = text(); uploadHears(type, s); if (type === LINK.EVENT) { D.why = s; D.whyEvT = nowS(); }
     // the runtime's status line ("runtime: PANIC; a program runs; WHY; step …"): its reason now, missed or not
     { const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s); if (m) { D.why = m[1]; return; } }
@@ -587,6 +608,16 @@ function onRecord(type, buf, off, len) {
       else if (/^set mode=runtime/.test(s)) { D.switchT = 0; setting('save'); setTimeout(() => setting('reboot'), 600); sys('mode=runtime taken: saving and rebooting the ESP32 (it comes back running the runtime, panicked)'); }
     } sys((type === LINK.EVENT ? 'esp32: ' : '') + nice(s), /^(stopped|panic: (?!from the IDE)|rejected|the new program was rejected)/.test(s)); }
   else if (type === LINK.TELEM || type === LINK.LTEL) D.flightT = nowS();
+  else if (type === LINK.PI_TEL && len >= 4 * T.S) { D.piTel = new Float32Array(buf.slice(off, off + (len & ~3))); D.piTelT = nowS(); }
+  else if (type === LINK.PI_WHY) { const s = text(); D.piWhy = s; sys('the Pi\'s program: ' + nice(s), /^(stopped|panic: (?!from the IDE))/.test(s)); }
+  else if (type === LINK.PI_LOG) {
+    const dv = new DataView(buf, off, len), b = sentBuild;
+    for (let q = 0; q + 8 <= len;) {
+      const step = dv.getUint32(q, true), site = dv.getUint16(q + 4, true), nf = dv.getUint16(q + 6, true);
+      logRecord(b, 'drone', step, null, site, new Float32Array(buf.slice(off + q + 8, off + q + 8 + nf * 4)), true);
+      q += 8 + nf * 4;
+    }
+  }
   else if (type === LINK.RT_TEL && len >= 4 * T.S) onTel(new Float32Array(buf.slice(off, off + (len & ~3))));
   else if (type === LINK.RT_LOG) {
     const dv = new DataView(buf, off, len), b = sentBuild;
@@ -665,7 +696,24 @@ function uploadHears(type, s) {
     sentSnap = { files: U.b.files, panel: U.b.panelSrc, constants: U.b.constantsSrc }; store.set('sent', sentSnap);
     knobVal.drone = {}; knobsSafe('drone'); if (target === 'drone') knobsFor(sentBuild.panel);
   }
-  if (/^(program started|swapped)/.test(s) || /^rejected/.test(s) || /was rejected/.test(s)) { U.done = true; clearInterval(U.timer); }
+  if (/^(program started|swapped)/.test(s) || /^rejected/.test(s) || /was rejected/.test(s)) {
+    U.done = true; clearInterval(U.timer);
+    if (/^(program started|swapped)/.test(s)) setTimeout(() => sendPi(U.b), 100);   // then the Pi's program (or none)
+  }
+}
+// The Pi's program after the ESP32's: its image and layout ('g' 1, pi_rt.h), or 'g' 1 with nothing: none.
+let UP = null;
+function sendPi(b) {
+  if (!b.piImg) { const h = new Uint8Array(12); h[0] = 0x67; h[1] = 1; wsSend(h); return; }
+  const L = b.C.pi.layout, lay = new ArrayBuffer(12 + 16 * L.sets.length), dv = new DataView(lay);
+  dv.setFloat32(0, L.hz, true); dv.setUint32(4, L.nKnobs, true); dv.setUint32(8, L.sets.length, true);
+  L.sets.forEach((x, i) => { dv.setUint32(12 + 16 * i, x.index, true); dv.setFloat32(16 + 16 * i, x.safe, true); dv.setFloat32(20 + 16 * i, x.lo, true); dv.setFloat32(24 + 16 * i, x.hi, true); });
+  UP = { id: (Math.random() * 0xffffffff) >>> 0, img: b.piImg, piece: (D.info && D.info.piece) || 1024, lay: new Uint8Array(lay), tries: 0, done: false, t: nowS() };
+  const n = Math.ceil(UP.img.length / UP.piece);
+  for (let k = 0; k < n; k++) { const off = k * UP.piece, data = UP.img.subarray(off, Math.min(UP.img.length, off + UP.piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); wsSend(h); }
+  const go = () => { const h = new Uint8Array(12 + UP.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); h.set(UP.lay, 12); wsSend(h); };
+  go(); sys(`sending the Pi's program: ${UP.img.length} bytes`);
+  UP.timer = setInterval(() => { if (UP.done || ++UP.tries > 6) { clearInterval(UP.timer); if (!UP.done) sys('no word from the Pi about its program (an older dfb_pi? deploy the Pi)', true); return; } go(); }, 1500);
 }
 
 /* ── where it runs ── */
@@ -692,7 +740,11 @@ function panicAll(fromHost) {
 }
 function clearPanic() {
   if (target === 'bench') { if (!B0) return; if (B0.run && B0.run.stopped) B0.ctl('restart'); B0.ctl('clear'); sys('bench: ' + nice(B0.why)); }
-  else { const st = D.view && (D.view.flags & 2); if (st) ctl(CTL.RESTART); if (!ctl(CTL.CLEAR)) sys('not connected', true); }
+  else {
+    const st = D.view && (D.view.flags & 2); if (st) ctl(CTL.RESTART);
+    if (D.piTel && nowS() - D.piTelT < 1.5 && (D.piTel[T.FLAGS] & 2)) ctl(CTL.RESTART, PI_ONLY);   // (the Pi's program failed: it restarts alone)
+    if (!ctl(CTL.CLEAR)) sys('not connected', true);
+  }
 }
 
 /* ── the refresh: the views, ten times a second ── */
@@ -704,7 +756,9 @@ function refresh() {
       stateBadge(benchRun ? lab : `${lab} · paused`, cls, 'bench: ' + line, warn);
       runBtn(!!B0.run && (B0.panic || B0.run.stopped), B0.run && B0.run.stopped);
       showOutputs(B0.sent, B0.safe(), B0.panic);
-      showVals(B0.run ? B0.run.C.panel.show : [], B0.show);
+      const pp = B0.piRun ? B0.run.C.panel.pi.show : [];
+      showVals((B0.run ? B0.run.C.panel.show : []).concat(pp.map(n => 'pi.' + n)), B0.show.concat(pp.map((_, i) => B0.pi.show[i])));
+      piShow(B0.piRun ? stateOf(true, B0.pi.stopped, B0.pi.panic, B0.pi.why) : null, B0.piRun ? Object.fromEntries(B0.piRun.C.pi.layout.sets.map((x, i) => [x.name, B0.pi.out[i]])) : null);
       showSensors(B0.traces.length ? B0.traces[B0.traces.length - 1].s : B0.drone.sensors(B0.panic, B0.cfg.motors.length));
       benchView();
     } else { stateBadge('–', '', 'bench: Load on the bench puts the program on a simulated drone (the bench file); then Play, and Run', false); runBtn(false); }
@@ -719,12 +773,28 @@ function refresh() {
       const [lab, cls, line, warn] = stateOf(prog, stopped, panic, D.why);
       stateBadge(lab, cls, 'drone: ' + line, warn);
       runBtn(!!prog && (panic || stopped), stopped);
-      showOutputs(v.out, null, panic); showVals(v.names, v.show); showSensors(v.s);
-    } else runBtn(false), stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? (D.noRuntime ? 'the ESP32\'s firmware has no runtime: flash the new firmware (LiftLab\'s installer, over USB), then Switch to runtime' : 'the ESP32 runs the flight firmware (mode=flight): Switch to runtime') : D.bridge ? 'waiting for the runtime\'s telemetry' : HOST ? 'not connected: Close, then the lab\'s Connect' : 'not connected: Connect, with wifi_bridge.py running', false);
+      showOutputs(v.out, null, panic); showSensors(v.s);
+      const b = sentBuild, pt = D.piTel && nowS() - D.piTelT < 1.5 && b && b.C.pi ? D.piTel : null;
+      const pn = pt ? b.C.panel.pi.show : [], pno = pt ? pt[T.NOUT] | 0 : 0, pvals = pt ? Array.from(pt.subarray(T.S + S_N + pno, T.S + S_N + pno + (pt[T.NSHOW] | 0))) : [];
+      showVals(v.names.concat(pn.map(n => 'pi.' + n)), v.show.concat(pn.map((_, i) => pvals[i])));
+      piShow(pt ? stateOf(pt[T.FLAGS] & 4, pt[T.FLAGS] & 2, pt[T.FLAGS] & 1, D.piWhy) : b && b.C.pi ? ['–', '', 'not heard: is the Pi\'s dfb_pi new enough (deploy the Pi)?', true] : null,
+             pt ? Object.fromEntries(b.C.pi.layout.sets.map((x, i) => [x.name, pt[T.S + S_N + i]])) : null);
+    } else runBtn(false), piShow(null, null), stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? (D.noRuntime ? 'the ESP32\'s firmware has no runtime: flash the new firmware (LiftLab\'s installer, over USB), then Switch to runtime' : 'the ESP32 runs the flight firmware (mode=flight): Switch to runtime') : D.bridge ? 'waiting for the runtime\'s telemetry' : HOST ? 'not connected: Close, then the lab\'s Connect' : 'not connected: Connect, with wifi_bridge.py running', false);
     pills();
   }
   changesShow();
   scopeDraw();
+}
+// The Pi's program: its state on a line of its own, and the knobs it sets, in the panel.
+function piShow(st, vals) {
+  const L = $('piLine');
+  if (!st) { L.hidden = true; } else {
+    L.hidden = false;
+    const line = st[0] === 'Ready' ? 'it runs; the knobs it sets stay at their panel values until Run' : st[0] === 'Running' ? 'its values go to the flight controller\'s knobs' : (st[2] || '');
+    const t = `the Pi's program: ${st[0]} · ${line}`;
+    if (L.textContent !== t) L.textContent = t; L.className = 'ide-why ide-piwhy' + (st[3] ? ' warn' : '');
+  }
+  for (const v of document.querySelectorAll('[data-pik]')) setText(v, vals && vals[v.dataset.pik] != null ? rtFmt(+(+vals[v.dataset.pik]).toFixed(4)) : '–');
 }
 // Run: enabled when there is a program whose outputs are held (ready or halted), or that failed (it restarts it)
 function runBtn(on, restart) {

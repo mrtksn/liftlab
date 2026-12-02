@@ -275,6 +275,12 @@ static uint8_t *read_file(const char *path, uint32_t *n) {
 }
 #include "serial_tx.h"
 #include "lab_tap.h"   /* the FC lab (fc-lab.html): fast telemetry out, formula programs in */
+#include "pi_rt.h"    /* the project's pi(): the Pi's own program, beside the ESP32's tick */
+static pi_rt PIR;
+static int pir_load(const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_t ln, char *why, int wn) { return pi_rt_load(&PIR, img, n, lay, ln, why, wn); }
+static int pir_knobs(int link, const uint8_t *p, uint32_t n, double t) { return pi_rt_knobs(&PIR, link, p, n, t); }
+static int pir_ctl(const uint8_t *p, uint32_t n) { return pi_rt_ctl(&PIR, p, n); }
+static void pir_unload(void) { pi_rt_unload(&PIR); }
 #include "mqtt_min.h"
 /* The link over MQTT (--link mqtt://HOST[:PORT][/PREFIX]): what comes on PREFIX/link/from-fc is gathered here each pass
  * (with where each message starts, so a frame cut short by a reconnect isn't joined to the next), and frames go out on
@@ -679,6 +685,7 @@ int main(int argc, char **argv) {
   struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
   if (udp >= 0 && bind(udp, (struct sockaddr *)&addr, sizeof addr)) { perror("udp"); close(udp); udp = -1; }
   static lab_tap LAB; lab_open(&LAB, lab_port, (uint32_t)baud, !link_publish); lab_tapped = &LAB; tx_tap = lab_tx_tap;   /* the FC lab (lab_tap.h) */
+  lab_pi_load = pir_load; lab_pi_knobs = pir_knobs; lab_pi_ctl = pir_ctl; lab_pi_unload = pir_unload;   /* and the Pi's own program (pi_rt.h) */
   if (LAB.fd >= 0) printf("FC lab: UDP port %d (fc-lab.html through wifi_bridge.py)\n", lab_port);
   fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
   printf("navigation: %s, link %s at %d, GPS %s, commands on stdin%s; learning %s, supervisor %s; radio %s; latches %d\n", N.why, link_dev, baud, gps_dev ? gps_dev : "none", udp >= 0 ? " and UDP" : "",
@@ -734,6 +741,20 @@ int main(int argc, char **argv) {
       } }
     flush_link(link);
     lab_poll(&LAB, link, t);
+    if (PIR.ready) {   /* the Pi's own program (pi_rt.h): the camera's flow in the body's axes (the navigation's calibration), the rangefinder */
+      static rt_pi_in PI_IN; static double flow_seen = -1; rt_pi_in *I = &PI_IN;
+      const flow_reading *fr = &FI.last;
+      I->have_flow = FI.n > 0 && (N.C.refs & 4) && N.C.flow_R[8] > 0.999f && t >= fr->t && t - fr->t < 0.5;
+      if (I->have_flow) {
+        const float *m = N.C.flow_R;
+        I->flow_rate[0] = m[0] * fr->f[0] + m[1] * fr->f[1]; I->flow_rate[1] = m[3] * fr->f[0] + m[4] * fr->f[1];
+        I->flow_q = fr->q; I->flow_age = (float)(t - fr->t); I->flow_new = fr->t != flow_seen; flow_seen = fr->t;
+        memcpy(I->flow_off, N.C.flow_pos, sizeof I->flow_off);
+      }
+      float rg = 0, ra = 0; I->have_range = tof250_latest(&RF, t, 0.3, &rg, &ra) && rg > 0; I->range = I->have_range ? rg : 0;
+      I->flow_range = I->have_range ? rg : 0;
+      pi_rt_poll(&PIR, link, &LAB, I, t);
+    }
     {   /* the Pi's own sensors for the FC lab (lab_tap.h LAB_PI): the rangefinder, the flow camera, the navigation */
       static double lab_pi_t;
       if (lab_listening(&LAB, t) && t - lab_pi_t >= 0.02) {
@@ -989,6 +1010,7 @@ int main(int argc, char **argv) {
       while (si < mq_nstart && mq_starts[si] == (uint32_t)i) { if (L.state) rn_link_reset(&L); si++; }   /* (a message starts: no half frame before it) */
       int type = rn_link_feed(&L, rx[i]);
       lab_from_esp(&LAB, type, L.buf, L.len, t);
+      if (type == RN_LINK_RT_TEL) pi_rt_fc(&PIR, L.buf, L.len, t);   /* (what the Pi's program knows of the flight controller) */
       /* Echo the FC clock. UART backlog therefore makes an observation older on arrival.
        * A program upload can occupy the transmitter: skip observations while it drains. */
       if (type == RN_LINK_RT_TEL && L.len >= (RT_T_S + RT_S_BASE) * sizeof(float) &&

@@ -24,12 +24,19 @@
 #define RT_S_BASE 21            /* original program ABI and telemetry sensor prefix */
 #define RT_S_N (RT_S_BASE + 12)               /* floats of s (js/rt-program.js RT_S_FIELDS) */
 #define RT_RET_MIN (1 + RT_OUT_MAX + 1)   /* out (a list), show (none), panic */
+/* The Pi's program (docs/fc-runtime.md, "Two computers"): pi(st, s, knobs, dt) → { out, show, panic }, its outputs the
+ * knobs it sets on the flight controller. Its s (js/rt-program.js RT_PI_S_FIELDS): t, linkAge, panic, flow (opt: rate
+ * [2], range, quality, offset [3], age, fresh), range (opt), fc { age, panic, running, gyro [3], acc [3], show {…} }:
+ * RT_PI_S_BASE floats, then the flight controller's show values the program reads. */
+#define RT_PI_S_BASE 24
+#define RT_SIN_MAX 64           /* [floats] s, either kind */
 #define RT_LOG_CAP 2048         /* [bytes] log lines waiting for the link (sent every few ms) */
 #define RT_TRACE_CAP 4096       /* [bytes] a traced step (or several) */
 #define RT_SITES 256            /* log lines rate-limited each on its own; the rest share the last bucket */
 #define RT_LOG_HZ 20.0f         /* a log line at most this often (bursts of RT_LOG_HZ) */
 #define RT_LATE_N 10            /* ticks late in a row that panic */
 
+/* RT_CTL_PANIC's argument: 1 the Pi's program asked (pi_rt.h), else the IDE */
 enum { RT_CTL_PANIC = 1, RT_CTL_CLEAR = 2, RT_CTL_RESTART = 3, RT_CTL_TRACE = 4, RT_CTL_TRIG = 5, RT_CTL_STOP = 6 };
 /* telemetry flags */
 enum { RT_F_PANIC = 1, RT_F_STOPPED = 2, RT_F_PROGRAM = 4, RT_F_SHADOW = 8, RT_F_TRIG = 16, RT_F_FLOW = 32 };
@@ -47,7 +54,17 @@ typedef struct {
   float vbatt;
 } rt_sensors;
 
+/* What the Pi's program gets (rt_step_pi). */
 typedef struct {
+  float t;
+  int have_flow; float flow_rate[2], flow_range, flow_q, flow_off[3], flow_age; int flow_new;   /* the camera's, in the body's axes */
+  int have_range; float range;
+  float fc_age; int fc_panic, fc_running; float fc_gyro[3], fc_acc[3];   /* the flight controller's telemetry (its chip's axes) */
+  int fc_nshow; float fc_show[RT_SHOW_MAX];
+} rt_pi_in;
+
+typedef struct {
+  int pi;                      /* 0: the flight controller's tick; 1: the Pi's pi (set before loading) */
   /* set by the firmware */
   int n_out; float safe[RT_OUT_MAX], lo[RT_OUT_MAX], hi[RT_OUT_MAX];   /* each output: its safe value and limits */
   float hb_s;                  /* panic when the knobs stop coming for this long (0: never) */
@@ -62,7 +79,7 @@ typedef struct {
   int panic, stopped; char why[96]; volatile uint32_t why_n;
   float knobs[RT_KNOB_MAX]; int n_knobs; uint32_t knob_seq; double knob_t;
   double t; uint32_t step; int32_t steps;   /* the last tick's steps */
-  float s[RT_S_N]; float out[RT_OUT_MAX]; float show[RT_SHOW_MAX]; int n_show;
+  float s[RT_SIN_MAX]; float out[RT_OUT_MAX]; uint32_t asked;   /* asked: times the program returned panic: 1 */ float show[RT_SHOW_MAX]; int n_show;
   int late_n; float took_us;
   /* log() lines: records [u32 step][u16 site][u16 floats][floats] in a ring */
   uint8_t logb[RT_LOG_CAP]; volatile uint32_t log_w, log_r; uint32_t log_drop;
@@ -81,6 +98,8 @@ void rt_knobs(rt_core *R, uint32_t seq, const float *v, int n, double now);
 void rt_ctl(rt_core *R, int cmd, int arg);
 /* One loop: run tick (and a new program beside it), leave the outputs in R->out. */
 void rt_step(rt_core *R, const rt_sensors *S, float dt);
+/* The same, for the Pi's program. */
+void rt_step_pi(rt_core *R, const rt_pi_in *I, float dt);
 /* How long the last step took [s]: ten in a row slower than two periods panic. */
 void rt_took(rt_core *R, float took_s);
 int rt_tel(const rt_core *R, float *o);

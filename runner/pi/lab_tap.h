@@ -15,6 +15,8 @@
  *     'g' 0 0 0 ID TOTAL               send it to the ESP32 if it's all here and its CRC-32 (rn_crc32) is right:
  *                                      answered 'm' with the pieces here (send the missing ones and 'g' again), or
  *                                      a text record saying it's going (or why not)
+ *     'g' 1 0 0 ID TOTAL LAYOUT        the same, for this Pi's own program (pi_rt.h): it loads here; LAYOUT: its rate
+ *                                      and the knobs it sets (pi_rt.h PI_RT_LAYOUT). Answered by a text record.
  *     's' 0 0 0                        ask the ESP32 what it flies (RN_LINK_STATUS); its REPORTs come as records
  *     'f' TYPE 0 0 PAYLOAD             a frame to the ESP32 as it is: the runtime's RN_LINK_RT_IN (its knobs, 20 a second)
  *                                      and RN_LINK_RT_CTL, and RN_LINK_SETTING (docs/fc-runtime.md); at most 200 bytes
@@ -104,6 +106,12 @@ typedef struct {
   unsigned dropped_at;                  /* tx_dropped when it started */
 } lab_tap;
 
+/* The Pi's own program (pi_rt.h), when dfb_pi runs one: its image, the IDE's knobs (1: it sent them on itself), commands. */
+static int (*lab_pi_load)(const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_t ln, char *why, int wn);
+static int (*lab_pi_knobs)(int link, const uint8_t *p, uint32_t n, double t);
+static int (*lab_pi_ctl)(const uint8_t *p, uint32_t n);   /* 1: for the Pi alone */
+static void (*lab_pi_unload)(void);
+
 static int lab_open(lab_tap *T, int port, uint32_t baud, int uart) {
   memset(T, 0, sizeof *T); T->fd = -1; T->baud = baud; T->uart = uart; T->to_t = -1e9;
   if (port <= 0) return 0;
@@ -189,6 +197,12 @@ static void lab_poll(lab_tap *T, int link, double t) {
       if (fresh) lab_say(T, t, "%s:%d listens", inet_ntoa(from.sin_addr), ntohs(from.sin_port));
     } else if ((d[0] == 'p' && n >= 16) || (d[0] == 'g' && n >= 12)) {
       uint32_t id, total; memcpy(&id, d + 4, 4); memcpy(&total, d + 8, 4);
+      if (d[0] == 'g' && d[1] == 1 && !total) {                 /* no Pi program (a project without pi) */
+        T->to = from; T->to_t = t;
+        if (lab_pi_unload) lab_pi_unload();
+        lab_say(T, t, "pi program: none (the knobs go to the ESP32 as the page sends them)");
+        continue;
+      }
       if (!total || total > LAB_IMG_MAX) { if (d[0] == 'g') { T->to = from; T->to_t = t; lab_say(T, t, "program: %u bytes is more than the ESP32 takes (%d)", (unsigned)total, LAB_IMG_MAX); } continue; }
       if (total != T->total || id != T->id) { T->total = total; T->id = id; memset(T->got, 0, sizeof T->got); }
       uint32_t pieces = (total + LAB_PIECE - 1) / LAB_PIECE;
@@ -203,6 +217,14 @@ static void lab_poll(lab_tap *T, int link, double t) {
       if (!all) { lab_missing(T, &from); continue; }
       T->to = from; T->to_t = t;
       if (total < 8 || rn_crc32(T->img, total - 4) != (uint32_t)(T->img[total - 4] | T->img[total - 3] << 8 | T->img[total - 2] << 16 | (uint32_t)T->img[total - 1] << 24)) { memset(T->got, 0, sizeof T->got); lab_say(T, t, "program: its CRC isn't right; send it again"); continue; }
+      if (d[1] == 1) {                                          /* this Pi's own program */
+        char why[120];
+        if (!lab_pi_load) lab_say(T, t, "pi program: this dfb_pi doesn't run one (an older version?)");
+        else if (lab_pi_load(T->img, total, d + 12, (uint32_t)n - 12, why, sizeof why)) lab_say(T, t, "pi program: %s", why);
+        else lab_say(T, t, "pi program: %u bytes loaded: %s", (unsigned)total, why);
+        memset(T->got, 0, sizeof T->got); T->total = 0;
+        continue;
+      }
       if (!T->uart) { lab_say(T, t, "program: the ESP32 takes programs by its UART, and this link is MQTT"); continue; }
       if (T->sending || tx_big) { lab_say(T, t, "program: one is still going to the ESP32"); continue; }
       uint32_t fl2 = rn_link_frame(T->frame, sizeof T->frame, RN_LINK_PROGRAM, T->img, total);
@@ -214,8 +236,10 @@ static void lab_poll(lab_tap *T, int link, double t) {
     } else if (d[0] == 's') {
       send_frame(link, RN_LINK_STATUS, "", 0);
     } else if (d[0] == 'f' && (d[1] == RN_LINK_RT_IN || d[1] == RN_LINK_RT_CTL || d[1] == RN_LINK_SETTING) && n - 4 <= 200) {
-      send_frame(link, d[1], d + 4, (uint32_t)(n - 4));     /* the runtime's knobs and commands, and settings, as they come */
       T->to = from; T->to_t = t;
+      if (d[1] == RN_LINK_RT_IN && lab_pi_knobs && lab_pi_knobs(link, d + 4, (uint32_t)(n - 4), t)) continue;   /* (with the Pi's program's values in them) */
+      if (d[1] == RN_LINK_RT_CTL && lab_pi_ctl && lab_pi_ctl(d + 4, (uint32_t)(n - 4))) continue;
+      send_frame(link, d[1], d + 4, (uint32_t)(n - 4));     /* the runtime's knobs and commands, and settings, as they come */
     }
   }
   if (T->out_k && t - T->out_t >= LAB_BATCH_S) lab_flush(T);

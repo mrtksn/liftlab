@@ -4,6 +4,8 @@
 // the runtime's own C (runner/fc/rt_core.c, built into board.wasm), on the sensors as the ESP32 gives them (the IMU in
 // its chip's axes, the camera's flow as the Pi relays it), its pulses through the ESCs as the wiring sets them up.
 // Without it (an older design) the flight controller runs LiftLab's flight core, as before.
+// A project with a Pi program (pi: docs/fc-runtime.md, Two computers) runs it too, at its panel's pi.hz, as the Pi
+// would (runner/pi/pi_rt.h): the camera's flow, the flight controller's telemetry; its values go into the knobs.
 // Needs js/rt-program.js (and the rn-* compiler) loaded first; the simulator's boards (boards.js) call rtStartBoard
 // and runtimeStep.
 
@@ -55,6 +57,7 @@ function rtStartBoard(w, coreB) {
   if (e) { brt.err = 'Your program: ' + cstr(w, w.txt_ptr(), 200); brt.fcWhy = brt.err; brt.rt = null; return -1; }
   const knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
   brt.rt = { C, w, coreB, chans, arm: chans.map(() => 0), t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, hb };
+  if (C.pi) brt.rt.pi = { run: rtPiRunner(C), L: C.pi.layout, panic: true, stopped: 0, why: 'program started (Ready: Run uses its values)', out: C.pi.layout.sets.map(x => x.safe), show: [], next: 0, step: 0, flowT: null };
   return 0;
 }
 const rtRead = (w, n) => Array.from(new Float32Array(w.memory.buffer, w.fr_ptr(), n));
@@ -81,7 +84,9 @@ function runtimeStep(dt, coreB) {
     hread && hread.b && hread.b.V > 1 ? hread.b.V : 0, ldt, flow ? 1 : 0, ...(flow || new Array(11).fill(0))], 0);
   // the knobs, as the page sets them (a button is pressed for one loop)
   const kv = R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
-  R.pulses.clear(); frIn(w, kv); w.rt_knobs(kv.length, R.t);
+  R.pulses.clear();
+  if (R.pi) { piStep(R, kv, flow, F); R.pi.L.sets.forEach((x, i) => { kv[x.index] = R.pi.out[i]; }); }
+  frIn(w, kv); w.rt_knobs(kv.length, R.t);
   w.rt_tick();
   // the pulses: through each ESC (it runs once armed by low pulses), a brushed motor's duty, a servo's angle
   const unarmed = [];
@@ -113,6 +118,32 @@ function runtimeStep(dt, coreB) {
   brt.fcState = flags & 1 ? 0 : 1; brt.fcWhy = runtimeState().join(': ');
   brt.out = { attOk: true, alt: S.p[2], haveAlt: true, vz: S.v[2], tau: [0, 0, 0], sat: false };
 }
+// The Pi's program, when it's due (rt_core.c fill_pi): the flow as the Pi relays it, the flight controller's last
+// telemetry; what it sets, clamped, or the panel's values while it's panicked or stopped.
+function piStep(R, kv, flow, F) {
+  const P = R.pi, L = P.L;
+  if (R.t + 1e-9 < P.next) return;
+  const dt = 1 / L.hz; P.next = (P.next || R.t) + dt; P.step++;
+  if (P.stopped) return;
+  const fresh = flow && flow[0] !== P.flowT; if (flow) P.flowT = flow[0];
+  const fl = flow ? [1, flow[1], flow[2], flow[9], flow[10], flow[6], flow[7], flow[8], R.t - flow[0], fresh ? 1 : 0] : new Array(10).fill(0);
+  const tel = R.tel, fg = tel ? tel[2] | 0 : 0, nOut = tel ? tel[9] | 0 : 0, nShow = tel ? tel[10] | 0 : 0;
+  const fc = tel ? [0, fg & 1 ? 1 : 0, (fg & 4) && !(fg & 3) ? 1 : 0, ...Array.from(tel.slice(12, 18))] : [1e3, 0, 0, 0, 0, 0, 0, 0, 0];
+  const show = R.C.panel.show.map((_, i) => tel && i < nShow ? tel[11 + 21 + nOut + i] : 0);
+  const s = [R.t, 0, P.panic ? 1 : 0, ...fl, flow ? 1 : 0, flow ? flow[9] : 0, ...fc, ...show];
+  const res = P.run.run(s, kv, dt);
+  for (const g of res.logs || []) piLog(R, P.step, g.site, g.floats);
+  if (res.error) { P.stopped = 1; P.panic = true; P.why = 'stopped: ' + res.error; P.out = L.sets.map(x => x.safe); return; }
+  P.show = res.show;
+  if (res.panic && !P.panic) { P.panic = true; P.why = 'panic: the program asked'; R.w.rt_ctl(1, 1); }   // (the flight controller panics too: pi_rt.h)
+  P.out = L.sets.map((x, i) => !P.panic && i < res.out.length ? Math.min(x.hi, Math.max(x.lo, res.out[i])) : x.safe);
+}
+function piLog(R, step, site, f) {
+  const S0 = R.C.pi.sites[site]; if (!S0) return;
+  let at = 0; const vals = []; for (const p of S0.parts) { if (p.label !== undefined || p.none) continue; const n = tsize(p.t); vals.push(f.subarray(at, at + n)); at += n; }
+  R.logs.push({ step, file: 'pi · ' + S0.file, text: rtDecode(S0, k => vals[k]).map(p => p.label !== undefined ? p.label : rtFmt(p.value)).join(' ') });
+  if (R.logs.length > 200) R.logs.splice(0, 50);
+}
 function runtimeLogs(R, b) {
   const dv = new DataView(b.buffer);
   for (let q = 0; q + 8 <= b.length;) {
@@ -133,6 +164,17 @@ function runtimeCtl(what) {
   const stopped = R.tel && (R.tel[2] & 2);
   if (what === 'run') { if (stopped) R.w.rt_ctl(3, 0); R.w.rt_ctl(2, 0); }
   else if (what === 'stop') R.w.rt_ctl(1, 0);
+  const P = R.pi; if (!P) return;
+  if (what === 'run') { if (P.stopped) { P.run.restart(); P.stopped = 0; } P.panic = false; P.why = 'cleared: its values go to the flight controller'; }
+  else if (what === 'stop' && !P.panic) { P.panic = true; P.why = 'panic: from the IDE'; P.out = P.L.sets.map(x => x.safe); }
+}
+// The Pi's program as the IDE says it: [label, line], or null without one.
+function runtimePiState() {
+  const R = brt.rt, P = R && R.pi; if (!P) return null;
+  if (P.stopped) return ['Error', P.why];
+  if (!P.panic) return ['Running', 'its values go to the flight controller\'s knobs'];
+  if (/^panic: the program asked/.test(P.why)) return ['Halted', P.why];
+  return ['Ready', 'the knobs it sets stay at their panel values until Run'];
 }
 function runtimeKnob(name, v) { const R = brt.rt; if (!R) return; const k = R.C.panel.knobs.find(x => x.name === name); if (!k) return; if (k.kind === 'button') R.pulses.add(name); else R.knobs[name] = v; }
 // Its state as the IDE says it: [label, line]

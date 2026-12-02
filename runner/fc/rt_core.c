@@ -78,13 +78,25 @@ static const char *check_tick(const rn_prog *P, int fi) {
   return 0;
 }
 
+static const char *check_pi(const rn_prog *P, int fi) {
+  if (fi < 0) return "the program has no pi";
+  const rn_fn *f = &P->fn[fi];
+  if (f->n_args != 4) return "pi takes st, s, knobs, dt";
+  if (f->arg_addr[0] >= 0) return "pi's first input isn't its memory (st)";
+  if (f->arg_size[1] < RT_PI_S_BASE || f->arg_size[1] > RT_PI_S_BASE + RT_SHOW_MAX) return "pi's s isn't what this runtime gives (another version?)";
+  if (f->arg_size[2] > RT_KNOB_MAX) return "more knobs than the runtime takes";
+  if (f->arg_size[3] != 1) return "pi's dt isn't a number";
+  if (f->ret_size < RT_RET_MIN || f->ret_size > RT_RET_MIN + RT_SHOW_MAX) return "pi doesn't return { out, show, panic } as this runtime reads it";
+  return 0;
+}
+
 int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn) {
   if (R->pending || R->cand >= 0) { rt_fmt(why, whyn, "busy: the last program is still starting"); return -1; }
   const int s = R->act < 0 ? 0 : 1 - R->act;
   rn_prog *P = &R->P[s];
   int e = rn_load(P, img, len, R->arena[s], R->arena_cap, R->code[s], R->code_cap);
   if (e) { rt_fmt(why, whyn, "rejected: %s", rn_error_text(e)); return -1; }
-  const int fi = rn_find(P, "tick"); const char *bad = check_tick(P, fi);
+  const int fi = rn_find(P, R->pi ? "pi" : "tick"); const char *bad = R->pi ? check_pi(P, fi) : check_tick(P, fi);
   if (bad) { rt_fmt(why, whyn, "rejected: %s", bad); return -1; }
   float worst = 0; e = rn_selftest(P, img, len, 1e-2f, &worst);
   if (e) { rt_fmt(why, whyn, "rejected: %s", rn_error_text(e)); return -1; }
@@ -103,7 +115,7 @@ void rt_knobs(rt_core *R, uint32_t seq, const float *v, int n, double now) {
 
 void rt_ctl(rt_core *R, int cmd, int arg) {
   switch (cmd) {
-    case RT_CTL_PANIC: panic(R, "panic: from the IDE%s", 0, 0); break;
+    case RT_CTL_PANIC: panic(R, arg == 1 ? "panic: the Pi's program asked%s" : "panic: from the IDE%s", 0, 0); break;
     case RT_CTL_CLEAR:
       if (!R->panic) break;
       if (R->act < 0) { say(R, "still panicked: no program to run%s", 0, 0); break; }
@@ -202,6 +214,22 @@ static void fill_s(rt_core *R, const rt_sensors *S) {
     s[k++] = v->range; s[k++] = v->quality;
   } else memset(s + k, 0, (RT_S_N - k) * sizeof(float));
 }
+static void fill_pi(rt_core *R, const rt_pi_in *I) {
+  float *s = R->s; int k = 0;
+  s[k++] = I->t;
+  const double age = R->t - R->knob_t; s[k++] = (float)(age < 1e3 ? age : 1e3);
+  s[k++] = (float)R->panic;
+  s[k++] = (float)!!I->have_flow;
+  s[k++] = I->flow_rate[0]; s[k++] = I->flow_rate[1]; s[k++] = I->flow_range; s[k++] = I->flow_q;
+  for (int i = 0; i < 3; i++) s[k++] = I->flow_off[i];
+  s[k++] = I->flow_age; s[k++] = (float)!!I->flow_new;
+  if (!I->have_flow) for (int i = k - 9; i < k; i++) s[i] = 0;
+  s[k++] = (float)!!I->have_range; s[k++] = I->have_range ? I->range : 0;
+  s[k++] = I->fc_age < 1e3f ? I->fc_age : 1e3f; s[k++] = (float)!!I->fc_panic; s[k++] = (float)!!I->fc_running;
+  for (int i = 0; i < 3; i++) s[k++] = I->fc_gyro[i];
+  for (int i = 0; i < 3; i++) s[k++] = I->fc_acc[i];
+  for (int i = 0; i < RT_SHOW_MAX; i++) s[k++] = i < I->fc_nshow ? I->fc_show[i] : 0;
+}
 /* Run tick in slot k on this step's inputs. 0, or a reason it failed (a trap, a number that isn't one). */
 static const char *run(rt_core *R, int k, float dt, int debug, float *out, int *n_out, float *show, int *n_show, int *want_panic) {
   rn_prog *P = &R->P[k]; const rn_fn *f = &P->fn[R->fi[k]]; float *A = P->arena;
@@ -226,8 +254,8 @@ static const char *run(rt_core *R, int k, float dt, int debug, float *out, int *
   return 0;
 }
 
-void rt_step(rt_core *R, const rt_sensors *S, float dt) {
-  R->t = S->t; R->step++;
+static void step_begin(rt_core *R, double t) {
+  R->t = t; R->step++;
   /* a program the link loaded */
   const int pend = R->pending;
   if (pend) {
@@ -242,7 +270,11 @@ void rt_step(rt_core *R, const rt_sensors *S, float dt) {
     }
   }
   if (!R->panic && R->hb_s > 0 && R->t - R->knob_t > R->hb_s) panic(R, "panic%s: the knobs stopped coming (no link for %.1f s)", 0, R->t - R->knob_t);
-  fill_s(R, S);
+}
+static void step_body(rt_core *R, float dt);
+void rt_step(rt_core *R, const rt_sensors *S, float dt) { step_begin(R, S->t); fill_s(R, S); step_body(R, dt); }
+void rt_step_pi(rt_core *R, const rt_pi_in *I, float dt) { step_begin(R, I->t); fill_pi(R, I); step_body(R, dt); }
+static void step_body(rt_core *R, float dt) {
   /* a trace of this step? */
   R->tr_cap = !R->tr_ready && (R->tr_left > 0 || R->tr_armed); R->tr_fired = 0;
   if (R->tr_cap && R->tr_n + 8 > RT_TRACE_CAP) R->tr_cap = 0;
@@ -254,7 +286,7 @@ void rt_step(rt_core *R, const rt_sensors *S, float dt) {
     if (bad) { R->stopped = 1; R->panic = 0; panic(R, "stopped: %s", bad, 0); }
     else {
       ran = 1; R->n_show = ns; memcpy(R->show, show, (size_t)ns * sizeof(float));
-      if (wp) panic(R, "panic: the program asked%s", 0, 0);
+      if (wp) { if (!R->panic) R->asked++; panic(R, "panic: the program asked%s", 0, 0); }
     }
   }
   /* the step's trace: kept (for the link) if it was asked for, else let go */
