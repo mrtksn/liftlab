@@ -97,7 +97,7 @@ int main(void) {
     /* an answer of three pieces, as the radio cuts it into messages (tlm_core.c, at its spaces): a piece each */
     { static tlm_store TS; memset(&TS, 0, sizeof TS); file_tx_pieces(f, size, 0, 3, out, sizeof out); tlm_text(&TS, 6, out);
       CHECK(TS.qn == 3, "three messages: %d", TS.qn);
-      for (int i = 0; i < TS.qn && i < 3; i++) { char w1[80], d1[80]; b64(f + i * FILE_TX_PIECE, FILE_TX_PIECE, d1); snprintf(w1, sizeof w1, "fg:%d:%s", i * FILE_TX_PIECE, d1);
+      for (int i = 0; i < TS.qn && i < 3; i++) { char w1[96], d1[80]; b64(f + i * FILE_TX_PIECE, FILE_TX_PIECE, d1); snprintf(w1, sizeof w1, "fg:%d:%s", i * FILE_TX_PIECE, d1);
         CHECK(!strcmp(TS.q[(TS.qh + i) % TLM_QN].s, w1), "message %d is a whole piece: \"%s\"", i, TS.q[(TS.qh + i) % TLM_QN].s); } }
     CHECK(file_tx_pieces((const uint8_t *)"a", 1, 0, 3, out, sizeof out) == 1 && !strcmp(out, "fg:0:YQ=="), "one byte down: %s", out); }
 
