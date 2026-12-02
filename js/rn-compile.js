@@ -1588,7 +1588,11 @@ function rnLink(prog, fns) {
   const constData = new Float32Array(constEnd);
   for (const s of prog.consts.values()) constData[s.addr] = s.init[0];
   for (const s of prog.constBlocks) constData.set(s.init, s.addr);
-  for (const f of fns) for (const s of f.slots) if (s.kind === 'state' || s.kind === 'arg' || s.kind === 'ret') { s.addr = addr; addr += s.size; }
+  // (each formula's memory side by side, after its inputs and result: an image may describe it as one block, rnImage packState)
+  for (const f of fns) {
+    for (const s of f.slots) if (s.kind === 'arg' || s.kind === 'ret') { s.addr = addr; addr += s.size; }
+    for (const s of f.slots) if (s.kind === 'state') { s.addr = addr; addr += s.size; }
+  }
   // Two pools: formulas whose signature says `ownPool` (they run on another core, as the in-flight learning can)
   // get working space of their own after the shared one, so they can run at the same time as the rest.
   const poolBase = addr; let poolSize = 0, ownSize = 0;

@@ -8,7 +8,8 @@ const RT_KNOB_MAX = 32;    // knobs a panel may have (RT_KNOB_MAX)
 const RT_SHOW_MAX = 32;    // values tick may show (RT_SHOW_MAX)
 const RT_IMG_MAX = 16 * 1024;    // the ESP32's runtime (fc/esp32/main/rt_esp.inc RT_IMG_CAP, RT_ARENA_CAP, RT_CODE_CAP)
 const RT_ARENA_MAX = 1024;       // [floats] a program's memory, inputs and working space
-const RT_CODE_MAX = 3072;        // [words] its steps
+const RT_CODE_MAX = 3072;
+const RT_STATE_MAX = 16;         // memory fields the ESP32's loader keeps by name (rn.h RN_STATE_MAX): more go as one block        // [words] its steps
 // What tick gets as `s`, in this order (rt_core.h rt_sensors: the C fills these floats).
 const RT_S_FIELDS = (() => {
   const { num, arr, opt } = RT, V3 = arr(num, 3);
@@ -141,7 +142,7 @@ function rtImage(C, opts = {}) {
   const P = C.P, knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
   let tests = [];
   try { tests = rnMakeTests(P, [{ key: 'tick', args: [{}, rtSampleS(), knobs, 0.001] }], opts.maxFloats || 600); } catch (e) { tests = []; }
-  const img = rnImage(P, { keys: ['tick'], tests });
+  const img = rnImage(P, { keys: ['tick'], tests, packState: RT_STATE_MAX });
   return { img, bytes: img.length, tooBig: img.length > RT_IMG_MAX, steps: P.fns.tick.maxSteps, tests: tests.length };
 }
 
@@ -181,4 +182,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { RT_STARTER, RT_ARENA_MAX, RT_CODE_MAX, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

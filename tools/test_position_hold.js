@@ -20,6 +20,10 @@ const im = rtImage(C);
 CHECK(C.P.arenaSize <= RT_ARENA_MAX && C.P.code.length <= RT_CODE_MAX && !im.tooBig,
   `within the ESP32's runtime: ${C.P.arenaSize}/${RT_ARENA_MAX} numbers, ${C.P.code.length}/${RT_CODE_MAX} words, ${im.bytes}/${RT_IMG_MAX} bytes`);
 
+const nst = C.P.fns.tick.state.length, block = rnStateBlock(C.P.fns.tick);
+CHECK(nst <= RT_STATE_MAX || (Buffer.from(im.img).includes(Buffer.from(block.name)) && block.size >= nst),
+  `its memory (${nst} fields, the ESP32's loader keeps ${RT_STATE_MAX}) goes to the drone as one block of ${block.size} numbers (${block.name})`);
+
 const bench = JSON.parse(typeof proj.bench === 'string' ? proj.bench : JSON.stringify(proj.bench));
 bench.rope = { on: false };
 const B = new FcBench(benchConfig(bench)); B.load(C, proj.files); B.ctl('clear');

@@ -229,6 +229,17 @@ function rnStateOut(A, f, st) {
 // A self-test is (formula, input regions, output regions), a region being (address, length, floats…) and each
 // list ending with (0, 0): the drone loads the inputs, runs the formula and must get the outputs.
 const rnFieldSize = t => t ? tsize(t) : 0;
+function rnStateBlock(f) {
+  let lo = Infinity, hi = -Infinity, layout = '';
+  for (const st of f.state) {
+    lo = Math.min(lo, st.flag); hi = Math.max(hi, st.flag + 1);
+    if (st.t) { lo = Math.min(lo, st.addr); hi = Math.max(hi, st.addr + rnFieldSize(st.t)); }
+    layout += `${st.name}:${st.flag - 0}:${st.t ? st.addr : -1}:${rnFieldSize(st.t)};`;
+  }
+  let h = 0x811c9dc5; for (let i = 0; i < layout.length; i++) { h ^= layout.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  const first = f.state.reduce((a, b) => (a.flag < b.flag ? a : b));
+  return { flag: first.flag, addr: lo, size: hi - lo, name: 'st#' + h.toString(16).padStart(8, '0') };
+}
 function rnImage(P, opts = {}) {
   const keys = opts.keys || Object.keys(P.fns), tests = opts.tests || [];
   const w = [RN_MAGIC, RN_VERSION, P.arenaSize, P.constEnd, P.code.length, keys.length, tests.length];
@@ -243,7 +254,12 @@ function rnImage(P, opts = {}) {
     name(k, 32); push(f.entry); push(f.end); push(f.maxSteps);
     push(f.args.length); for (const a of f.args) { push(a.state ? -1 : a.addr); push(a.state ? 0 : tsize(a.t)); }
     push(f.ret.addr); push(tsize(f.ret.t));
-    push(f.state.length); for (const st of f.state) { push(st.flag); push(st.t ? st.addr : -1); push(rnFieldSize(st.t)); name(st.name, 16); }
+    // opts.packState: a formula with more memory fields than that (the runner's RN_STATE_MAX) gets one field instead,
+    // the whole block (flags and values, side by side: rnLink), named after its layout, so a program with the same
+    // layout takes it over whole and one with another starts afresh.
+    const pack = opts.packState && f.state.length > opts.packState ? rnStateBlock(f) : null;
+    if (pack) { push(1); push(pack.flag); push(pack.addr); push(pack.size); name(pack.name, 16); }
+    else { push(f.state.length); for (const st of f.state) { push(st.flag); push(st.t ? st.addr : -1); push(rnFieldSize(st.t)); name(st.name, 16); } }
   }
   for (const t of tests) {
     push(keys.indexOf(t.key));
@@ -343,4 +359,4 @@ class RnWasm {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { rnImage, rnMakeTests, rnTransfer, rnFieldSize, rnCrc32, RnWasm, rnRun, rnVerify, rnArena, rnWrite, rnRead, rnStateIn, rnStateOut, RnTrap };
+if (typeof module !== 'undefined') module.exports = { rnStateBlock, rnImage, rnMakeTests, rnTransfer, rnFieldSize, rnCrc32, RnWasm, rnRun, rnVerify, rnArena, rnWrite, rnRead, rnStateIn, rnStateOut, RnTrap };
