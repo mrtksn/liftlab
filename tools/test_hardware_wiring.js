@@ -41,13 +41,10 @@ const settings=A.hardwareSettings(p);assert.ok(settings.indexOf('esc_hz=50')<set
   W.wiring.parts[99] = { board: aux.id, address: 0x52 };
   assert.ok(A.hardwarePlan(W, withTof, aux).errors.some(e => /Raspberry Pi or the flight-core ESP32/.test(e)));
 }
-assert.ok(settings.includes('level=boot'));   // (the default: as it sits at power-up is level)
+assert.ok(!settings.some(l=>/^(level|level_yaw|vref|crsf|nrf24|radio|radio2|bind|peers|fleet|link|link_topic|wifi|mode|telemetry)=/.test(l)),'nothing about flying: the runtime\'s program has it');
 {const W=JSON.parse(JSON.stringify(C));
-  for(const [v,line] of [['off','level=off'],['2.5,-4','level=2.5,-4'],['boot','level=boot']]){W.wiring.parts[5].level=v;const q=A.hardwarePlan(W,parts,W.boards[0]);assert.equal(q.errors.length,0,q.errors.join());assert.ok(A.hardwareSettings(q).includes(line),line);}
+  for(const v of ['off','2.5,-4','boot','-81,39']){W.wiring.parts[5].level=v;const q=A.hardwarePlan(W,parts,W.boards[0]);assert.equal(q.errors.length,0,q.errors.join());assert.ok(!A.hardwareSettings(q).some(l=>l.startsWith('level')),v);}
   for(const v of ['175,0','0,95','1','up']){W.wiring.parts[5].level=v;assert.ok(A.hardwarePlan(W,parts,W.boards[0]).errors.some(e=>/level trim/.test(e)),v);}
-  W.wiring.parts[5].level='-81,39';{const q=A.hardwarePlan(W,parts,W.boards[0]);assert.equal(q.errors.length,0,q.errors.join());assert.ok(A.hardwareSettings(q).includes('level=-81,39'));assert.ok(!A.hardwareSettings(q).some(l=>l.startsWith('level_yaw')),'no yaw: no level_yaw= line (older firmware)');}
-  W.wiring.parts[5].levelYaw=90;{const q=A.hardwarePlan(W,parts,W.boards[0]);assert.ok(A.hardwareSettings(q).includes('level_yaw=90'));}
-  W.wiring.parts[5].levelYaw=0;assert.ok(A.hardwareSettings(A.hardwarePlan(W,parts,W.boards[0])).includes('level_yaw=0'),'set back to 0 (a calibration does): said, or the board keeps its old one');
   W.wiring.parts[5].levelYaw=200;assert.ok(A.hardwarePlan(W,parts,W.boards[0]).errors.some(e=>/level yaw/.test(e)));delete W.wiring.parts[5].levelYaw;W.wiring.parts[5].level='boot';}
 // the IMU's supply on a GPIO (imu_power=, wiring version 19): no line until set (older firmware), then the pin and its level
 {const W=JSON.parse(JSON.stringify(C));const plan=()=>A.hardwarePlan(W,parts,W.boards[0]);
@@ -98,7 +95,7 @@ const M=ctx.more;
 C.ground={kind:'s3',name:'Command module'};
 C.wiring.boards[1].batteryPin=1;C.wiring.boards[1].batteryDivider=11;C.wiring.boards[1].crsfRx=2;C.wiring.boards[1].crsfTx=21;
 p=A.hardwarePlan(C,parts,C.boards[0]);assert.equal(p.errors.length,0);
-assert.ok(A.hardwareSettings(p).includes('battery=1,11'));assert.ok(A.hardwareSettings(p).includes('crsf=2,21'));
+assert.ok(A.hardwareSettings(p).includes('battery=1,11'));assert.ok(!A.hardwareSettings(p).some(l=>l.startsWith('crsf')),'a receiver on the ESP32: the runtime\'s program has none');
 C.wiring.boards[1].crsfRx=1;assert.ok(A.hardwarePlan(C,parts,C.boards[0]).errors.some(e=>e.includes('Battery ADC')&&e.includes('Receiver RX')));C.wiring.boards[1].crsfRx=2;
 C.wiring.boards[1].batteryPin=17;assert.ok(A.hardwarePlan(C,parts,C.boards[0]).errors.some(e=>e.includes('ADC1')));C.wiring.boards[1].batteryPin=1;
 const latch={id:20,type:'latch',name:'Hook'};C.boards[1].tasks.push('cargo');
@@ -167,8 +164,7 @@ assert.deepEqual([...RL({kind:'wifi',sta:0,channel:6,bind:'x'})],['radio=wifi,ap
 assert.deepEqual([...RL({kind:'wifi',sta:1,channel:6,bind:'x'})],['radio=wifi,sta','bind=x']);
 assert.equal(RL(null).length,0);
 const plan1=A.hardwarePlan(overviewConfig,overviewParts,overviewConfig.boards[0]);assert.equal(plan1.radioBoard,true);
-assert.ok(A.hardwareSettings(plan1,{kind:'espnow',channel:3,lr:0,bind:'b'}).includes('radio=espnow,3'));assert.ok(A.hardwareSettings(plan1,{kind:'espnow',channel:3,lr:0,bind:'b'}).includes('bind=b'));
-assert.ok(!A.hardwareSettings(A.hardwarePlan(overviewConfig,overviewParts,overviewConfig.boards[1]),{kind:'wifi',sta:1,bind:'b'}).some(l=>/^radio=|^bind=/.test(l)));
+assert.ok(!A.hardwareSettings(plan1).some(l=>/^(radio|bind|peers|fleet)=/.test(l)),'the radio\'s board: no radio lines for the runtime firmware');
 assert.ok(ctx.radio.groundHardwareSettings(overviewConfig,{kind:'wifi',sta:0,channel:6,bind:'b'}).includes('set radio=wifi,ap,6\nset bind=b'));
 ctx.radioCfg={kind:'espnow',channel:6,lr:0,bind:'b'};overview=A.hardwareOverview(overviewConfig,overviewParts);
 assert.match(row(1,'ESP-NOW radio').connection,/no wiring/);assert.equal(row(1,'ExpressLRS receiver'),undefined);
@@ -176,12 +172,7 @@ ctx.radioCfg={kind:'wifi',sta:0,channel:6,bind:'b'};overview=A.hardwareOverview(
 assert.match(row(1,'Wi-Fi radio').note,/access point/);
 delete ctx.radioCfg;
 console.log('Wiring overview checks passed: saved pins, shared bus, mixed motor profiles, radio, ground inputs, disconnected devices and both UART/USB link ends.');
-{const H=A.hardwareSettings(plan1,{kind:'espnow',channel:3,lr:0,bind:'b',peers:1,peerCh:9,fleet:'our fleet'});
- assert.ok(H.indexOf('peers=off')<H.indexOf('radio=espnow,3')&&H.indexOf('radio=espnow,3')<H.indexOf('peers=3'),'peers: cleared before the link, then on its channel');assert.ok(H.includes('fleet=our fleet'));
- const E=A.hardwareSettings(plan1,{kind:'elrs',rate:250,ratio:4,peers:1,peerCh:9,fleet:'f'});assert.ok(E.includes('peers=9')&&E.includes('fleet=f'),'peers beside ExpressLRS: the Ground tab\'s channel');
- assert.ok(!A.hardwareSettings(plan1,{kind:'wifi',channel:1,bind:'b',peers:1}).some(l=>/^peers=\d/.test(l)),'not beside Wi-Fi');
- assert.ok(!A.hardwareSettings(plan1,{kind:'elrs',peers:0}).some(l=>/^peers=\d|^fleet=/.test(l)),'peers off');}
-console.log('Radio settings checks passed: radio=, bind=, peers= and fleet= lines per link, on the radio\'s board and the command module; the radio card per link.');
+console.log('Radio settings checks passed: radio= and bind= lines for the command module; none for the flight board; the radio card per link.');
 // The companion link over MQTT: the Pi's settings and network, the flight controller's Wi-Fi network, the lines it gets.
 {vm.runInContext('this.mq={boardLinks,hardwarePinClaims,linkMqtt,mqttLinkUrl}',ctx);const Q=ctx.mq;
  const M={boards:[{id:1,kind:'esp32',name:'FC',tasks:['core','tlm']},{id:2,kind:'pizero',name:'Pi',tasks:['nav','learn','super']}],wiring:{parts:{},boards:{}}};
@@ -191,18 +182,14 @@ console.log('Radio settings checks passed: radio=, bind=, peers= and fleet= line
  M.wiring.boards[2]={linkTransport:'mqtt'};
  assert.ok(!Q.hardwarePinClaims(M,parts,M.boards[1]).some(c=>c.key==='linkTx'),'MQTT: the Pi UART is free');
  assert.ok(errs(1).some(e=>e.includes('no network'))&&errs(1).some(e=>e.includes('broker\'s address')),'an original Pi Zero, no broker: refused');
- assert.ok(errs(0).some(e=>e.includes('Wi-Fi network FC joins')),'the flight controller needs its network');
+ assert.ok(errs(0).some(e=>e.includes('UART only')),'the runtime firmware: no MQTT link');
  Object.assign(M.wiring.boards[2],{net:true,mqttHost:'192.168.1.100',mqttPrefix:'liftlab/a13'});M.wiring.boards[1]={wifiSsid:'KL-CAM'};
- assert.equal(errs(1).length,0,errs(1).join());assert.equal(errs(0).length,0,errs(0).join());
- const plan=A.hardwarePlan(M,parts,M.boards[0]),S=A.hardwareSettings(plan,{kind:'elrs',rate:250,ratio:4});
- assert.ok(S.includes('link_topic=liftlab/a13')&&S.includes('link=mqtt,192.168.1.100,1883')&&S.indexOf('radio=elrs,250,4')<S.indexOf('link=mqtt,192.168.1.100,1883'),'link lines, after the radio');
- assert.ok(plan.warnings.some(w=>w.includes('wifi=SSID,PASSWORD')),'says to set the password in the console');
+ assert.equal(errs(1).length,0,errs(1).join());
  assert.equal(Q.mqttLinkUrl(M,M.boards[1]),'mqtt://192.168.1.100/liftlab/a13');M.wiring.boards[2].mqttPort=1884;assert.equal(Q.mqttLinkUrl(M,M.boards[1]),'mqtt://192.168.1.100:1884/liftlab/a13');
  const L=Q.boardLinks(M,parts)[0];assert.ok(L.transport==='mqtt'&&L.supported&&!L.wires.length&&L.ends[0].text.includes('KL-CAM'),'the link: no wires, its ends');
  for(const bad of [{mqttHost:'bad host'},{mqttPort:0},{mqttPrefix:'/x'},{mqttPrefix:'a/#'},{mqttBroker:'moon'}]){const keep={...M.wiring.boards[2]};Object.assign(M.wiring.boards[2],bad);assert.ok(errs(1).some(e=>e.startsWith('MQTT link')),JSON.stringify(bad));M.wiring.boards[2]=keep;}
- M.wiring.boards[1].wifiSsid='a,b';assert.ok(errs(0).some(e=>e.includes('Wi-Fi network')));M.wiring.boards[1].wifiSsid='KL-CAM';
  M.boards[1].kind='pizero2';delete M.wiring.boards[2].net;assert.ok(!errs(1).some(e=>e.includes('no network')),'a Zero 2 W has Wi-Fi');
- M.wiring.boards[2].linkTransport='serial';assert.ok(!A.hardwareSettings(A.hardwarePlan(M,parts,M.boards[0]),{kind:'elrs'}).some(l=>l.startsWith('link')),'serial: no link lines (older firmware)');}
+ M.wiring.boards[2].linkTransport='serial';assert.ok(!errs(0).length,errs(0).join());assert.ok(!A.hardwareSettings(A.hardwarePlan(M,parts,M.boards[0])).some(l=>l.startsWith('link')),'serial: no link lines');}
 {const W=JSON.parse(JSON.stringify(C));W.wiring.boards[1]={...W.wiring.boards[1]};const esp={...W,boards:[{...W.boards[0],kind:'esp32'},W.boards[1]]};vm.runInContext('this.fl={fcLinkPins,boardLinks}',ctx);const F=ctx.fl;
  esp.wiring.boards[1]={sda:21,scl:22};let pl=A.hardwarePlan(esp,parts,esp.boards[0]);assert.deepEqual({...F.fcLinkPins(esp,esp.boards[0])},{tx:1,rx:3,own:false,uart:'UART0 (shared with USB)'});assert.ok(!A.hardwareSettings(pl).some(l=>l.startsWith('link_uart')),'USB UART0: no link_uart line (older firmware)');
  esp.wiring.boards[1]={sda:21,scl:22,fcLinkTx:32,fcLinkRx:34};pl=A.hardwarePlan(esp,parts,esp.boards[0]);assert.equal(pl.errors.length,0,pl.errors.join());
@@ -216,4 +203,4 @@ console.log('Radio settings checks passed: radio=, bind=, peers= and fleet= line
  esp.wiring.boards[1]={sda:21,scl:22,fcLinkReset:true};assert.ok(A.hardwareSettings(A.hardwarePlan(esp,parts,esp.boards[0])).includes('link_uart=-1'),'back to USB: cleared once');
  const c3={...esp,boards:[{...esp.boards[0],kind:'c3'},esp.boards[1]]};c3.wiring={...esp.wiring,boards:{1:{sda:0,scl:1,fcLinkTx:4,fcLinkRx:5}}};assert.ok(A.hardwarePlan(c3,parts,c3.boards[0]).errors.some(e=>e.includes('no spare UART')));}
 console.log('Companion link pin checks passed: UART0 by default, pins of its own, link_uart lines, wires and overview, conflicts, the C3.');
-console.log('MQTT link wiring checks passed: the Pi UART freed, network and broker checks, the flight controller\'s Wi-Fi network, link= lines after the radio, URLs, the link card.');
+console.log('MQTT link wiring checks passed: the Pi UART freed, network and broker checks, refused by the runtime firmware, URLs, the link card.');

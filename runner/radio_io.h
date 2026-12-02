@@ -2,8 +2,8 @@
  * says which link it is and what room it has). Both directions carry CRSF frames, whatever the link: what the
  * receiver or transmitter module hands over, and what goes to it.
  *
- * Today: ExpressLRS, a receiver or a transmitter module on a UART (fc/esp32/main/radio_elrs.c on the drone's ESP32,
- * ground/esp32/main/radio_module.c on the command module's, pi/radio_serial.c on a Pi or a PC). A link that has no
+ * Today: ExpressLRS, a transmitter module on a UART (ground/esp32/main/radio_module.c on the command module's), or a
+ * receiver or module on a serial port of a Pi or a PC (pi/radio_serial.c). A link that has no
  * module of its own (ESP-NOW, UDP, an nRF24L01) makes the module's part here: it packs the frames into its packets,
  * and hands back link statistics frames of its own, as a receiver or transmitter module would. */
 #ifndef RADIO_IO_H

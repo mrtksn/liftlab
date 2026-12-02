@@ -913,16 +913,7 @@ function piText(tw, s) {
     return { say: [`wiring: ${n} settings lines to the ESP32, then save${kept.size ? ` (kept as they are: ${[...kept].join(', ')})` : ''}${bad ? ' (skipped lines that aren\'t KEY=VALUE)' : ''}; it uses them after esp32 reboot`,
       'esp32: saved; reboot to use them (the simulator\'s wiring is the design\'s)'], log: true };
   }
-  if ((a = /^airframe(?: (.*))?$/.exec(s))) {
-    const name = (a[1] || '').trim() || 'drone.dfa', f = simPiFiles.get(name);
-    if (simArmed()) return { say: ['airframe: disarm first'], log: true };
-    if (!f) return { say: [`airframe: no ${name} here (send it first)`], log: true };
-    if (f.length > 4096) return { say: [`airframe ${name}: not one the flight controller takes: over 4096 bytes`], log: true };
-    new Uint8Array(tw.memory.buffer, tw.blob_ptr(), f.length).set(f);
-    const k = tw.af_check(f.length);
-    if (k < 0) return { say: [`airframe ${name}: not one the flight controller takes: ${cstr(tw, tw.txt_ptr(), 120)}`], log: true };
-    return { say: [`airframe ${name}: ${k & 255} motors, ${k >> 8} servos, to the ESP32 (it says when it has it)`, 'esp32: airframe loaded and saved (the simulator flies the design\'s)'], log: true };
-  }
+  if (/^airframe( |$)/.test(s)) return { say: ['airframe: not any more: the ESP32 runs the project\'s program, which has its airframe in it'], log: true };   // (dfb_pi.c, the same)
   if (s === 'restart') return { say: [simArmed() ? 'restart: disarm first' : 'restart: the simulator\'s Pi runs the design\'s files already'], log: true };
   if (/^map(fix|guard|anchor)?( |$)/.test(s)) { const r = simMapText(s); return r == null ? null : { say: r ? [r] : [], log: !s.startsWith('mapfix') }; }   // (dfb_pi: the navigation's map commands)
   return null;

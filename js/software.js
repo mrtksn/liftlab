@@ -26,7 +26,7 @@ function setSoftware(project, why) {
 
 /* ── the runtime on the flight controller's board ── */
 const RT_SIM_ESC_ARM = 1.0;   // [s] an ESC runs once it has had low pulses this long (as the bench's, js/fc-bench.js)
-// The flight controller's outputs in the runtime's order (rt_esp.inc, outputs.c hw_outputs_raw): the motors wired to
+// The flight controller's outputs in the runtime's order (flight.c, outputs.c hw_outputs_raw): the motors wired to
 // it, then its servos; each with its safe value and limits as the firmware sets them up.
 function runtimeChannels(coreB) {
   const C = computers(), bus = hardwareBus(C, coreB), period = 1e6 / (bus.escHz || 400), out = [];

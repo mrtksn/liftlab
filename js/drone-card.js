@@ -10,7 +10,7 @@
 //                its text commands (level, level none, safety off, esp32 show …: docs/pi-suite.md), an ESP32 that is
 //                the radio as its settings lines; in the simulator the boards answer the same way (boards.js
 //                droneText). The answer comes back down as a message: the card shows it under the line.
-//   upload       Upload design: the design's files to the drone's Pi, its wiring and airframe on to the ESP32 (below:
+//   upload       Upload design: the design's files to the drone's Pi, its wiring on to the ESP32 (below:
 //                cardUpload), up the radio; shown when the radio is on a Pi. Pressed again while it runs, it stops
 //   compare      Compare with the drone: its settings and the Pi's files, read down the radio, beside the design's
 //                (drone-compare.js); shown when the radio is on a Pi
@@ -70,14 +70,14 @@ const CARD_CMDS = [
 const cardKind = b => CARD_ACT_KIND[b.act] || 'text';
 const cardCoreName = () => { const b = boardOf('core'); return b ? b.name : 'the flight controller'; };
 // Who takes a line of text: the radio's board, and on a Pi, the lines it passes on to the ESP32 (dfb_pi: esp32 …,
-// level, safety; wiring and airframe send its files there). { to, via, what }
+// settings; wiring sends its file there). { to, via, what }
 function cardTextRoute(line) {
   const r = boardOf('tlm'), w = String(line || '').trim(), word = w.split(/\s+/)[0] || '';
   if (!r) return { to: '', what: 'this design has no radio' };
   if (BOARD_KINDS[r.kind].mcu) return { to: r.name, what: 'a settings line' };
   const known = CARD_CMDS.find(c => c.cmd === w);
   if (/^(esp32|level|safety|imucal)$/.test(word)) return { to: cardCoreName(), via: r.name, what: known ? known.what : word === 'esp32' ? 'a settings line, passed on' : '' };
-  if (/^(wiring|airframe)$/.test(word)) return { to: cardCoreName(), via: r.name, what: `the Pi's ${word === 'wiring' ? 'wiring.txt' : 'drone.dfa'}, sent on` };
+  if (word === 'wiring') return { to: cardCoreName(), via: r.name, what: 'the Pi\'s wiring.txt, sent on' };
   return { to: r.name, what: known ? known.what : '' };
 }
 // A button's route: { kind, to (who takes it), via, what (in a few words) }
@@ -88,7 +88,7 @@ function cardRoute(b) {
   if (b.act === 'hold') return { kind, to: nav ? nav.name : '', what: 'hold where it is' };
   if (b.act === 'home') return { kind, to: nav ? nav.name : '', what: 'fly back to where it took off' };
   if (b.act === 'send') { const r = cardTextRoute(b.cmd); return { kind, ...r, what: `sends "${b.cmd || ''}"${r.what ? ': ' + r.what : ''}` }; }
-  if (b.act === 'upload') return { kind, to: pi ? `${pi.name}, then ${cardCoreName()}` : '', what: 'the design\'s files, wiring and airframe onto the drone' };
+  if (b.act === 'upload') return { kind, to: pi ? `${pi.name}, then ${cardCoreName()}` : '', what: 'the design\'s files and wiring onto the drone' };
   if (b.act === 'compare') return { kind, to: pi ? `${pi.name}, and ${cardCoreName()}` : '', what: 'reads the drone\'s settings and files, and shows what differs from the design' };
   return { kind, to: 'this page', what: 'leave the real drone (nothing is sent)' };
 }
@@ -153,12 +153,11 @@ function cardPress(i, el) {
 /* ───────── Upload design: the design onto the drone, through its Pi ───────── */
 // The design's files go up the radio as text commands (runner/fc/file_rx.h: file NAME SIZE CRC, fd OFF BASE64, file
 // end; the Pi lists the pieces that didn't come, and they go again) into the Pi's folder (dfb_pi's design/): wiring.txt
-// (the flight controller's settings lines, as Install gives them), drone.dfa (the airframe), drone.dnc (the navigation's
-// config) and, with the learning or the supervisor, drone.dlc. A file the Pi has already, the same, isn't sent. Then
-// `wiring` puts the settings on the ESP32 and saves them (the lines that carry the Pi's own link to it stay as they
-// are: a wrong one there would cut the drone off until USB), `esp32 reboot` starts it with them, and `airframe` gives
-// it the airframe, which it checks against its wiring and keeps in flash. The Pi's own files are used from dfb_pi's
-// next start (`restart`). Disarmed only. The simulator's Pi answers the same (boards.js piText).
+// (the flight controller's settings lines, as Install gives them) and drone.dnc (where the flow camera sits, for dfb_pi).
+// A file the Pi has already, the same, isn't sent. Then `wiring` puts the settings on the ESP32 and saves them (the
+// lines that carry the Pi's own link to it stay as they are: a wrong one there would cut the drone off until USB), and
+// `esp32 reboot` starts it with them. The program is the FC IDE's, not a file here. The Pi's own files are used from
+// dfb_pi's next start (`restart`). Disarmed only. The simulator's Pi answers the same (boards.js piText).
 const cardUp = { on: false, stop: false, said: '' };
 const cardRadioPi = () => { const b = boardOf('tlm'); return b && BOARD_KINDS[b.kind] && !BOARD_KINDS[b.kind].mcu ? b : null; };
 function cardUploadFiles() {
@@ -168,8 +167,7 @@ function cardUploadFiles() {
     if (plan.errors.length) throw new Error('the wiring has problems (Computers tab): ' + plan.errors.join('; '));
     files.push({ name: 'wiring.txt', data: new TextEncoder().encode(hardwareSettings(plan).join('\n') + '\n') });
   }
-  files.push({ name: 'drone.dfa', data: fcAirframeBlob() }, { name: 'drone.dnc', data: navConfigBlob() });
-  if (hasTask('learn') || hasTask('super')) files.push({ name: 'drone.dlc', data: piConfigBlob() });
+  files.push({ name: 'drone.dnc', data: navConfigBlob() });
   return files.map(f => ({ ...f, data: f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data) }));
 }
 function cardUploadStart() {
@@ -259,19 +257,9 @@ async function cardUpload(files) {
       cardUpSay('Upload design: restarting the ESP32 with it');
       await cardUpSend('esp32 reboot'); await cardUpSleep(sim ? 0.5 : 6);
     }
-    let a = '';
-    for (let k = 0; k < 3 && !/loaded/.test(a); k++) {
-      cardUpSay('Upload design: the airframe to the ESP32');
-      const n0 = gs.nmsg || 0; await cardUpSend('airframe drone.dfa');
-      const p = await cardUpWait(n0, /^airframe /, 8);
-      if (!/motors/.test(p)) throw new Error(p || 'no answer to airframe from the Pi');
-      a = await cardUpWait(n0, /^esp32: airframe/, 6);
-      if (!/loaded/.test(a) && k < 2) await cardUpSleep(3);            // (the ESP32 may still be starting)
-    }
-    if (!/loaded and saved/.test(a)) throw new Error(a ? a.replace(/^esp32: /, 'the ESP32: ') : 'the ESP32 didn\'t say it took the airframe');
-    const pi = files.filter(f => f.name !== 'wiring.txt' && f.name !== 'drone.dfa' && saved[f.name] === 'saved').map(f => f.name);
+    const pi = files.filter(f => f.name !== 'wiring.txt' && saved[f.name] === 'saved').map(f => f.name);
     const same = files.filter(f => saved[f.name] === 'same').length;
-    return { text: `Uploaded: the ESP32 has the wiring and the airframe${same ? ` (${same} of the files were on the Pi already)` : ''}${pi.length ? `. The Pi's ${pi.join(' and ')}: used from dfb_pi's next start (send restart)` : ''}`, tone: 'good' };
+    return { text: `Uploaded: the ESP32 has the wiring${same ? ` (${same} of the files were on the Pi already)` : ''}${pi.length ? `. The Pi's ${pi.join(' and ')}: used from dfb_pi's next start (send restart)` : ''}`, tone: 'good' };
   } catch (e) {
     return { text: `Upload design ${e.message === 'stopped' ? 'stopped' : 'failed: ' + e.message}`, tone: e.message === 'stopped' ? '' : 'bad' };
   }

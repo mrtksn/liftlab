@@ -47,9 +47,8 @@ the drone still on its scale (`simBenchHold`), runs the same flight-core motor t
 scale from the rotors' still-air thrust once the throttle has run half a simulated second. The ground tests can't
 see the props' extra inflow in flight, ground effect or the pack's sag under a full hover load.
 
-`node tools/test_thrust_test.js` checks the fit, the physical coefficient and the refusals;
-`test_ground_angle_e2e` (in `tools/test_radio_e2e.sh`) checks the motor test through dfb_pi with the radio's
-channels coming.
+`node tools/test_thrust_test.js` checks the fit, the physical coefficient and the refusals. On the drone the motor test
+is a runtime program now (the ESP32 runs nothing else).
 
 ## Gains from the motors
 

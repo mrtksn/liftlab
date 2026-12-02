@@ -18,13 +18,9 @@ The main pack is the first motor's: its specs are copied into the Battery settin
 
 **Board links** cards show how each board with duties talks to the flight-core board: a serial link at 921600 baud. For a Pi it lists both ends (ESP UART0 pins fixed by chip; the Pi's `/dev/serial0` on GPIO 14/15, or a USB serial adapter), the wires (TX → RX both ways, shared GND) and what the link carries for that board's tasks; the Pi's serial port is edited there. A link between two microcontrollers is simulated and has no wiring recipe yet. The Wiring overview lists the power first.
 
-**MQTT instead of the serial line.** A Pi's link card can set **Transport** to *MQTT broker over a network*. The same link frames then travel through an MQTT broker, one frame a message: the Pi publishes on `PREFIX/link/to-fc`, the flight controller on `PREFIX/link/from-fc`, so any MQTT tool can watch them. QoS 0 over TCP keeps each sender's frames in order; a lost message is a lost frame, which the frames' CRC and the flight core's failsafes already cover. Settings:
-- **Broker runs** on this Pi (mosquitto; the install guide's step 2 installs it and listens on the network without a login, for a closed drone network only) or elsewhere on the network. In simulation this is one Wi-Fi hop or two.
-- **Broker address** (as the flight controller reaches it: the Pi's own when it runs the broker), **port** (1883) and **topic prefix**.
-- **This Pi has a network**, for the original Pi Zero, which has no Wi-Fi: a Zero W, or a USB Wi-Fi or Ethernet adapter. The Zero 2 W and Pi 4 have Wi-Fi. Without it the link is an error.
-- **The flight controller's Wi-Fi network** (its name). Its password is set once in its console, `wifi=SSID,PASSWORD` (`wifi=SSID` for an open network, such as a toy camera board's): LiftLab doesn't keep Wi-Fi passwords.
-
-The flight controller gets `link_topic=PREFIX` and `link=mqtt,BROKER,PORT` (`link=uart` turns it off; a design with a serial link sends neither, so older firmware still installs). It joins the network as a station and keeps its UART: that is also the USB console the installer and `fly.py` use, and programs and airframes still come that way. It can't yet share its Wi-Fi with a Wi-Fi or ESP-NOW radio link or with the other drones' link. The Pi runs `dfb_pi --link mqtt://BROKER[:PORT]/PREFIX`. The simulator delays each frame by its Wi-Fi hops (about 1.5 ms each, with jitter and a 2% chance of a 10–40 ms burst of retries) plus the broker's turn, keeping each direction in order: about 3 ms typical and 30–45 ms at worst with the broker on the Pi. It needs flight firmware newer than build 038dec0 (wiring version 12).
+**The link is a serial line.** The ESP32 runs the runtime firmware, which talks to its companion by UART only; the
+MQTT transport the old flight firmware had is gone, and a design whose Pi link is set to MQTT is refused at install
+with that reason.
 
 ## Connections and profiles
 

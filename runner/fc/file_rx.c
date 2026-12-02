@@ -1,9 +1,21 @@
 /* Files up the radio as text commands: see file_rx.h. No C library (the simulator's boards are freestanding). */
 #include "file_rx.h"
 #include <stdarg.h>
-#include <stdio.h>
 #include "../rn.h"       /* rn_crc32 */
-static void fc_fmt(char *o, int size, const char *fmt, ...) { va_list a; va_start(a, fmt); vsnprintf(o, (size_t)size, fmt, a); va_end(a); }
+/* Its own %s and %d, so it needs neither the C library nor the flight core's fc_fmt. */
+static void fc_fmt(char *o, int size, const char *fmt, ...) {
+  va_list a; va_start(a, fmt); int n = 0;
+  for (; *fmt && n < size - 1; fmt++) {
+    if (*fmt != '%' || (fmt[1] != 's' && fmt[1] != 'd')) { o[n++] = *fmt; continue; }
+    if (*++fmt == 's') { const char *t = va_arg(a, const char *); while (t && *t && n < size - 1) o[n++] = *t++; continue; }
+    int v = va_arg(a, int); char d[12]; int k = 0; unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
+    do d[k++] = (char)('0' + u % 10); while ((u /= 10) && k < 11);
+    if (v < 0 && n < size - 1) o[n++] = '-';
+    while (k && n < size - 1) o[n++] = d[--k];
+  }
+  if (size > 0) o[n] = 0;
+  va_end(a);
+}
 
 static const char *after(const char *s, const char *p) {
   while (*p) {

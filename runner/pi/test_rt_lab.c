@@ -139,7 +139,7 @@ int main(int argc, char **argv) {
     ssize_t r = read(outp[0], out + on, sizeof out - 1 - on); if (r > 0) on += (int)r;
     for (char *nl; (nl = memchr(out, '\n', (size_t)on)); ) { *nl = 0; if (strstr(out, "lab") || strstr(out, "rror") || strstr(out, "usage") || el < 2) printf("    pi | %s\n", out); int k = (int)(nl - out) + 1; memmove(out, nl + 1, (size_t)(on - k)); on -= k; }
     if (on > 4000) on = 0;
-    /* the ESP32: frames in, as rt_esp.inc takes them */
+    /* the ESP32: frames in, as fc/esp32/main/flight.c takes them */
     uint8_t rx[4096]; ssize_t n = read(mfd, rx, sizeof rx);
     for (ssize_t i = 0; i < n; i++) {
       const int type = rn_link_feed(&L, rx[i]);
@@ -150,7 +150,7 @@ int main(int argc, char **argv) {
         if (phase == 14 && esp_nk >= 3 && previous_lean <= 0.6f && esp_k[2] > 0.6f) camera_pulses++;
       }
       else if (type == RN_LINK_RT_CTL && L.len >= 4) { uint32_t c[2] = { 0, 0 }; memcpy(c, L.buf, L.len >= 8 ? 8 : 4); rt_ctl(&R, (int)c[0], (int)c[1]); }
-      else if (type == RN_LINK_STATUS) {   /* (as rt_esp.inc rt_status says it) */
+      else if (type == RN_LINK_STATUS) {   /* (as flight.c rt_status says it) */
         char st[300]; snprintf(st, sizeof st, "runtime: %s; %s; %s; step %lu, tick %ld steps, loop 100 us (over time 0); outputs %d; free heap 0",
                                R.panic ? "PANIC" : "running", R.act < 0 ? "no program" : R.stopped ? "the program stopped" : "a program runs", R.why, (unsigned long)R.step, (long)R.steps, R.n_out);
         send_frame(mfd, RN_LINK_REPORT, st, (uint32_t)strlen(st));

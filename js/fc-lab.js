@@ -1014,7 +1014,7 @@ fillSelect(); showFormula(); buildGains(); updateStatus();
 setInterval(updateStatus, 250);
 requestAnimationFrame(frame);
 if (new URLSearchParams(location.search).has('connect')) connect();
-// ── the IDE: your own program for the runtime (mode=runtime), in an overlay over this page ──
+// ── the IDE: your own program for the ESP32's runtime, in an overlay over this page ──
 function openIde() {
   const O = $('ideOverlay'), F = $('ideFrame');
   if (!F.getAttribute('src')) F.setAttribute('src', 'fc-ide.html?embedded');

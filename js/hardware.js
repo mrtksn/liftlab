@@ -511,24 +511,16 @@ function hardwarePlan(C, comps, b) {
   }
   const ports=new Map();
   if(!profile && bus.linkTransport==='mqtt' && b.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t))) errors.push(...mqttLinkErrors(C,b));
-  if(profile && b.tasks.includes('core')) {   // the flight controller's end of the MQTT links
-    const mq=C.boards.filter(x=>x!==b && linkMqtt(C,x) && x.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t)));
-    if(mq.length){
-      if(!bus.wifiSsid || bus.wifiSsid.length>32 || /[,\x00-\x1f]/.test(bus.wifiSsid)) errors.push('MQTT link: the Wi-Fi network '+b.name+' joins (its name; up to 32 characters, no commas)');
-      if(radioHas('wifi') || radioHas('espnow') || peerSettingLines(hardwareRadio()||{}).after.length) errors.push('MQTT link: '+b.name+'\'s Wi-Fi is the pilot\'s radio or the other drones\' link here; not yet both (use ExpressLRS, nRF24L01, a serial line or Bluetooth LE for the radio)');
-      if(new Set(mq.map(x=>hardwareBus(C,x).mqttPrefix)).size>1) errors.push('MQTT link: '+b.name+' takes one topic prefix: give the companions the same one');
-      warnings.push(b.name+': set its network once in its console, wifi=SSID,PASSWORD (or just wifi=SSID for an open one): LiftLab doesn\'t keep Wi-Fi passwords.');
-    }
-  }
+  if(profile && b.tasks.includes('core') && C.boards.some(x=>x!==b && linkMqtt(C,x) && x.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t))))
+    errors.push('MQTT link: '+b.name+' runs the runtime firmware, which talks to its companion by UART only: set the companion\'s link to Serial');
   if(!profile && bus.linkTransport!=='mqtt' && b.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t)))ports.set(bus.linkPort||'/dev/serial0','Flight-controller link');
   if(!profile && b.tasks.includes('tlm')){const port=bus.receiverPort||'/dev/ttyUSB1';if(ports.has(port))errors.push('Receiver: '+port+' is already used by '+ports.get(port));ports.set(port,'Receiver');}
   for(const c of comps.filter(c=>c.type==='sensor'&&c.kind==='fix')){const p=hardwarePart(C,c,comps);if(p.board===b.id){const port=p.port||'/dev/ttyUSB0';if(ports.has(port))errors.push(c.name+': '+port+' is already used by '+ports.get(port));ports.set(port,c.name);}}
   for(const c of comps.filter(c=>c.type==='sensor'&&c.kind==='fix')){const p=hardwarePart(C,c,comps);if(p.board===b.id && p.port && !/^\/[A-Za-z0-9_./-]+$/.test(p.port))errors.push(c.name+': use a serial device path such as /dev/ttyUSB0');}
   if(bus.receiverPort && !/^\/[A-Za-z0-9_./-]+$/.test(bus.receiverPort))errors.push('Receiver: use a serial device path such as /dev/ttyUSB1');
   if(bus.linkPort && !/^\/[A-Za-z0-9_./-]+$/.test(bus.linkPort))errors.push('Flight-controller link: use a serial device path such as /dev/serial0');
-  const mqttCompanion=profile && b.tasks.includes('core') ? C.boards.find(x=>x!==b && linkMqtt(C,x) && x.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t))) : null;
   const pmonLine = profile && b.tasks.includes('core') ? pmonSetting(C, comps) : null;
-  return {bus,motors,motorConfigs,servos,servoConfigs,sensors,pmonLine,errors:[...new Set(errors)],warnings:[...new Set(warnings)],radioBoard:b.tasks.includes('tlm'),mqtt:mqttCompanion?hardwareBus(C,mqttCompanion):null};
+  return {bus,motors,motorConfigs,servos,servoConfigs,sensors,pmonLine,errors:[...new Set(errors)],warnings:[...new Set(warnings)],radioBoard:b.tasks.includes('tlm')};
 }
 // The pilot's radio link as settings lines (runner/fc/radio_link.h rlink_parse; the packet links' binding phrase):
 // radio=elrs,RATE,RATIO | espnow,CHANNEL[,lr] | wifi,ap,CHANNEL | wifi,sta | serial,BAUD[,half] | nrf24,KBPS, then bind=PHRASE
@@ -578,35 +570,28 @@ function radioWiringRow(b,bus,esp,r) {
 // the firmware takes (config.c acc_bias, acc_scale, gyro_bias).
 const sensorCalOk = k => !!k && [['accBias', x => Math.abs(x) <= 4], ['accScale', x => x > 0.7 && x < 1.4], ['gyroBias', x => Math.abs(x) <= 0.35]]
   .every(([f, ok]) => Array.isArray(k[f]) && k[f].length === 3 && k[f].every(x => Number.isFinite(x) && ok(x)));
-function hardwareSettings(plan, radio=hardwareRadio()) {
+// The flight board's settings lines (runner/fc/esp32/main/config.c hw_set): what is wired where. The ESP32 runs the
+// runtime alone (docs/fc-runtime.md), so nothing here says how to fly: no radio, level, mode or pack voltage (the
+// project's program has those); the firmware answers those keys "not used any more".
+function hardwareSettings(plan) {
   const csv=values=>values.map(v=>Number(Number(v).toFixed(6))).join(',');
   const {bus,motors,servos,sensors,motorConfigs}=plan;
-  const lines=['tof=-1','servos=','motors=','battery=-1','crsf=-1','nrf24=-1',...(bus.fcLinkTx>=0||bus.fcLinkReset?['link_uart=-1']:[]),'imu=-1,0','baro=-1,0','mag=-1,0','i2c='+bus.sda+','+bus.scl,'motors='+motors.join(','),'servos='+servos.join(','),'esc_hz=50','esc_us='+bus.escMin+','+bus.escMax+(bus.escStop>0?','+bus.escStop:''),'esc_hz='+bus.escHz];
-  if(typeof designVref==='function')lines.push('vref='+designVref());   // the pack voltage the exported airframe's tables are for
+  const lines=['tof=-1','servos=','motors=','battery=-1',...(bus.fcLinkTx>=0||bus.fcLinkReset?['link_uart=-1']:[]),'imu=-1,0','baro=-1,0','mag=-1,0','i2c='+bus.sda+','+bus.scl,'motors='+motors.join(','),'servos='+servos.join(','),'esc_hz=50','esc_us='+bus.escMin+','+bus.escMax+(bus.escStop>0?','+bus.escStop:''),'esc_hz='+bus.escHz];
   lines.push('motor_driver='+motorConfigs.map(m=>m.driver==='brushed'?1:0).join(','),'motor_max='+motorConfigs.map(m=>m.maxDuty).join(','),'brushed_hz='+bus.brushedHz);
   if(bus.batteryPin>=0)lines.push('battery='+bus.batteryPin+','+bus.batteryDivider);
   // a second pack's voltage (flight firmware with wiring version 15): only once set, so a design without one still installs on older firmware
   if(bus.batteryPin2>=0)lines.push('battery2='+bus.batteryPin2+','+bus.batteryDivider2);else if(bus.batteryPin2===-1)lines.push('battery2=-1');
   // the power monitor (flight firmware with wiring version 18): only once set, as battery2=
   if(plan.pmonLine)lines.push(plan.pmonLine);
-  if(bus.crsfRx>=0 && bus.crsfTx>=0)lines.push('crsf='+bus.crsfRx+','+bus.crsfTx);
   if(bus.fcLinkTx>=0 && bus.fcLinkRx>=0)lines.push('link_uart='+bus.fcLinkTx+','+bus.fcLinkRx);
-  if(plan.radioBoard && radio && radio.kind==='nrf24' && bus.nrfPins && bus.nrfPins.every(p=>p>=0))lines.push('nrf24='+bus.nrfPins.join(','));
   for (const kind of ['imu','baro','mag']) { const s=sensors[kind], def=s && DEVICE_PROFILES[kind][s.driver]; lines.push(kind+'='+(def ? def.id : -1)+','+(s ? s.address : 0)); }
   if (sensors.tof) lines.push('tof=' + sensors.tof.address);
   if(plan.servoConfigs.length) lines.push('servo_center='+csv(plan.servoConfigs.map(s=>s.center)),'servo_us_per_rad='+csv(plan.servoConfigs.map(s=>s.scale)));
-  // which way is level (runner/fc/esp32/main/hw.h level_mode): as it sits at power-up (the default), the mount as set, or a trim
-  if(sensors.imu) lines.push('level='+(sensors.imu.level==null||sensors.imu.level==='boot'?'boot':sensors.imu.level==='off'?'off':String(sensors.imu.level).split(',').map(n=>Number(Number(n).toFixed(2))).join(',')));
-  // the IMU board turned about straight up (wiring version 16): only once set, so a design without one still installs on older firmware
   // the IMU's supply on a GPIO (wiring version 19): only once set, so a design without one still installs on older firmware
   if(sensors.imu && Number.isInteger(sensors.imu.powerPin)) lines.push(sensors.imu.powerPin>=0?'imu_power='+sensors.imu.powerPin+(sensors.imu.powerLevel===0?',0':''):'imu_power=-1');
-  // (written once the design has it, 0 too: a board keeps the level_yaw it was last given, and calibration sets it to 0)
-  if(sensors.imu && sensors.imu.levelYaw!=null && Number.isFinite(Number(sensors.imu.levelYaw))) lines.push('level_yaw='+Number(Number(sensors.imu.levelYaw).toFixed(1)));
   // the IMU's calibration (wiring version 20; Tune → Sensor calibration): only once measured, so a design without one still installs on older firmware
   if(sensors.imu && sensorCalOk(sensors.imu.cal)) lines.push('acc_bias='+csv(sensors.imu.cal.accBias),'acc_scale='+csv(sensors.imu.cal.accScale),'gyro_bias='+csv(sensors.imu.cal.gyroBias));
   const mag=sensors.mag;if(mag) lines.push('mag_matrix='+csv(mag.matrix),'mag_bias='+csv(String(mag.bias||'0,0,0').split(',')),'mag_scale='+csv(String(mag.scale||'1,1,1').split(',')));
-  if(plan.radioBoard) { const P=peerSettingLines(radio); lines.push(...P.before, ...radioSettingLines(radio), ...P.after); }
-  if(plan.mqtt) lines.push('link_topic='+plan.mqtt.mqttPrefix,'link=mqtt,'+plan.mqtt.mqttHost+','+plan.mqtt.mqttPort);   // (after the radio: it may not be Wi-Fi with it)
   return lines;
 }
 // The same duty ceiling applies to simulated physical actuation and the native MOSFET adapter.

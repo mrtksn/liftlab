@@ -6,7 +6,7 @@
 const RT_OUT_MAX = 16;     // output channels (rt_core.h RT_OUT_MAX)
 const RT_KNOB_MAX = 32;    // knobs a panel may have (RT_KNOB_MAX)
 const RT_SHOW_MAX = 32;    // values tick may show (RT_SHOW_MAX)
-const RT_IMG_MAX = 16 * 1024;    // the ESP32's runtime (fc/esp32/main/rt_esp.inc RT_IMG_CAP, RT_ARENA_CAP, RT_CODE_CAP)
+const RT_IMG_MAX = 16 * 1024;    // the ESP32's runtime (fc/esp32/main/flight.c RT_IMG_CAP, RT_ARENA_CAP, RT_CODE_CAP)
 const RT_ARENA_MAX = 1024;       // [floats] a program's memory, inputs and working space
 const RT_CODE_MAX = 3072;
 const RT_STATE_MAX = 16;         // memory fields the ESP32's loader keeps by name (rn.h RN_STATE_MAX): more go as one block

@@ -1,9 +1,9 @@
 'use strict';
 // Install: putting a board's part of the design on a real board (Computers tab → a board → Install).
 // An ESP32 is flashed from the page over USB (Web Serial and esptool-js, js/vendor/esptool.js, loaded when first
-// needed) with the firmware in firmware/ (tools/build_firmware.sh), then sent the design over the same cable: the
-// airframe, the wiring, edited formulas, as fly.py sends them (the link's frames, rn_link.h). A Raspberry Pi gets a
-// step-by-step guide with the commands to paste into its terminal (over SSH): the design's files travel inside them.
+// needed) with the firmware in firmware/ (tools/build_firmware.sh), then sent its wiring over the same cable (settings
+// frames, rn_link.h); the program comes from the FC IDE. A Raspberry Pi gets a step-by-step guide with the commands to
+// paste into its terminal (over SSH): the design's files travel inside them.
 
 const FW_DIR = 'firmware/';
 const LK = { PROGRAM: 1, STATUS: 2, AIRFRAME: 4, SETTING: 5, EVENT: 0x81, REPORT: 0x82, TELEM: 0x83, RANGE: 0x89 };
@@ -183,7 +183,7 @@ function openInstall(target) {
   setText($('#installSub'), `${K.label} · runs ${instTasks(target).map(t => t === 'ground' ? 'the command module' : TASKS[t].label).join(', ') || 'nothing yet'}`);
   const body = $('#installBody'); body.textContent = '';
   const exports=el('div',{class:'computer-export-files'}),message=UI.status({role:'status'}),tasks=instTasks(target);
-  const files=[...(target==='ground'?['program']:[]),...(target!=='ground'&&needsProgram(target)?['program']:[]),...(tasks.includes('core')||tasks.includes('learn')||tasks.includes('super')?['airframe']:[]),...(tasks.includes('nav')?['nav']:[]),...(tasks.includes('learn')||tasks.includes('super')?['pi']:[])];
+  const files=[...(target==='ground'?['program']:[]),...(target!=='ground'&&!tasks.includes('core')&&needsProgram(target)?['program']:[]),...(tasks.includes('nav')?['nav']:[])];   // (the flight board runs the FC IDE's program: no airframe or formula files)
   const names={program:'Program (.rnp)',airframe:'Airframe (.dfa)',nav:'Navigation (.dnc)',pi:'Pi configuration (.dlc)'};
   for(const file of files)exports.append(UI.button({class:'btn sm','data-export-file':file,text:names[file],onclick:()=>instDownload(file,target,message)}));
   body.append(UI.details({class:'computer-export',title:'Export files',open:true},exports,message));
@@ -215,11 +215,10 @@ function espGuide(t) {
   const out = [], tasks = instTasks(t), edited = editedFor(tasks);
   const notes = [];
   if (!ground && !tasks.includes('core')) notes.push('The firmware is the flight controller\'s: on a board that doesn\'t run the flight core, it would fly nothing. Give this board the flight core, or use it for the command module.');
-  if (!ground && tasks.includes('nav')) notes.push('The firmware doesn\'t run the navigation on the ESP32 yet: on the real drone, put the navigation on a Raspberry Pi (until then it flies in angle mode).');
-  if (!ground && tasks.includes('cargo')) notes.push('The firmware has no latch outputs yet: on the real drone, the latches are driven from a Pi (dfb_pi --latch).');
   if (ground && edited.length) notes.push(`Your edits to ${edited.join(', ')} aren't loaded by the ESP32 command module yet: it runs its built-in formulas.`);
   out.push(el('p', { class: 'inst-note', text: `${profile.label}: ${profile.outputs} total motor/servo PWM outputs; flight loop defaults to ${profile.rate} Hz. The running firmware communicates on UART0; use a USB-to-UART connector or adapter. Native USB can flash the chip, but does not carry this firmware’s design/console link. Check the module schematic before wiring.` }));
-  out.push(instPara(`What goes on it: the ${ground ? 'command module' : 'flight controller'} firmware (the same C the simulator runs for this board), then ${ground ? 'its wiring, typed in below' : 'this design: the airframe, which board pins the motors and servos are on, and any formulas you edited'}.`));
+  out.push(instPara(ground ? 'What goes on it: the command module firmware (the same C the simulator runs for this board), then its wiring, typed in below.'
+    : 'What goes on it: the flight controller firmware, the runtime (the same C the simulator runs): it reads the sensors, runs the project\'s program and drives the outputs, and knows nothing about flying. Then which board pins the motors, servos and sensors are on. The program itself comes from the FC IDE (Computers → FC lab), through the Pi.'));
   for (const n of notes) out.push(el('p', { class: 'inst-note', text: n }));
   out.push(el('div', { class: 'inst-safety' }, el('b', { text: 'Before you plug it in' }), el('ul', {},
     el('li', { text: 'Props off. A freshly flashed board drives no motor or servo pin until the wiring is sent, but a wrong pin in the wiring can still spin a motor.' }),
@@ -228,7 +227,7 @@ function espGuide(t) {
   const serialOk = 'serial' in navigator;
   // 1: firmware
   const prog = el('progress', { max: 1, value: 0, hidden: '' }), msg = UI.status( { class: 'hint inst-msg', id: 'installBusy', role: 'status' });
-  const erase = el('label', { class: 'check' }, UI.input( { type: 'checkbox', id: 'instErase' }), 'Erase the whole board first (forgets the wiring and airframe it saved)');
+  const erase = el('label', { class: 'check' }, UI.input( { type: 'checkbox', id: 'instErase' }), 'Erase the whole board first (forgets the wiring it saved)');
   const go = UI.button( { class: 'btn primary', type: 'button', id: 'instFlash', text: 'Install now over USB' });
   const pick = UI.input( { type: 'file', multiple: '', accept: '.bin', hidden: '', id: 'instFiles' });
   const pickBtn = UI.button( { class: 'btn', type: 'button', text: 'Use firmware files from this computer…', title: `The three .bin files from firmware/${profile.chip}-${fwName}/` });
@@ -281,28 +280,20 @@ function espDesign(t, edited) {
     js.forEach((j, i) => map.append(el('li', {}, el('b', { text: j.name }), ` (servo) → GPIO ${s[i] ?? '?'}`, s[i] == null ? el('span', { class: 'bad', text: ' (no pin: it won\'t arm)' }) : null)));
   };
   mp.addEventListener('input', redraw); sp.addEventListener('input', redraw); redraw();
-  const sendAf = UI.button( { class: 'btn primary', type: 'button', id: 'instSendAf', text: 'Send the airframe' });
-  const sendWire = UI.button( { class: 'btn', type: 'button', id: 'instSendWire', text: 'Send hardware settings (it restarts)' });
-  sendAf.addEventListener('click', () => espSendAirframe(msg));
+  const sendWire = UI.button( { class: 'btn primary', type: 'button', id: 'instSendWire', text: 'Send hardware settings (it restarts)' });
   sendWire.addEventListener('click', () => espSendWiring(mp.value, sp.value, msg));
   const kids = [
     ...(wiring.motorConfigs.some(m=>m.driver==='brushed')?[el('p',{class:'inst-note',text:'For MOSFET motors, keep motor power disconnected until these saved driver settings have been sent and the board has restarted. A fresh board drives no motor pin, but a board that still has older saved wiring keeps sending ESC pulses on its pins, which are not a stopped MOSFET signal.'})]:[]),
-    instPara('Once the firmware is on, send the wiring first and let it restart, then send the airframe. Use the UART0 USB-to-serial connection. Both are kept on the board: send them again when the design or wiring changes.'),
+    instPara('Once the firmware is on, send the wiring and let it restart. Use the UART0 USB-to-serial connection. The board keeps it: send it again when the wiring changes. Its outputs stay at their safe values until the FC IDE sends a program and clears it.'),
     instPara(`Battery ADC: ${wiring.bus.batteryPin<0?'not connected':'GPIO '+wiring.bus.batteryPin+' · divider '+wiring.bus.batteryDivider}. ${!wiring.radioBoard?'':radioCfg.kind==='elrs'||radioCfg.kind==='serial'?`${radioCfg.kind==='serial'?'Serial line':'Receiver'} UART: ${wiring.bus.crsfRx<0?'not connected':'board RX GPIO '+wiring.bus.crsfRx+' / TX GPIO '+wiring.bus.crsfTx}. `:''}${wiring.radioBoard&&radioCfg.kind==='nrf24'?`nRF24L01 SPI: ${(wiring.bus.nrfPins||[]).every(p=>p>=0)?'GPIO '+wiring.bus.nrfPins.join(', '):'not connected'} (SCK, MOSI, MISO, CSN, CE). `:''}${wiring.radioBoard?`Radio: <code>${radioSettingLines(radioCfg).join(' ')}</code> (the link and binding phrase from the Ground tab, sent with the hardware settings)${radioCfg.kind==='elrs'||radioCfg.kind==='serial'?'':'; built in, nothing to wire'}.`:''}`),
     instPara(`<b>Wiring:</b> which GPIO each ESC signal and servo is on, in the airframe's order. I²C is GPIO ${wiring.bus.sda}, ${wiring.bus.scl}. Change these assignments in the board and device cards in <b>Computers</b>. The defaults avoid the pins that upset booting; the ones it can drive are ${profile.pins.join(', ')}.`),
     el('div', { class: 'inst-pins' }, el('label', {}, el('span', { text: 'Motors' }), mp), js.length ? el('label', {}, el('span', { text: 'Servos' }), sp) : null), map,
     el('div', { class: 'inst-row' }, sendWire),
-    el('div', { class: 'inst-row' }, sendAf),
   ];
-  if (edited.length) {
-    const sendP = UI.button( { class: 'btn', type: 'button', id: 'instSendProg', text: 'Send the edited formulas' });
-    sendP.addEventListener('click', () => espSendProgram(msg));
-    kids.push(instPara(`You edited ${edited.join(', ')}. The board checks the new formulas, runs them beside its own for a second, then swaps; they last until it restarts (it always starts on its built-in ones), so send them after each power-up, or before a flight.`), el('div', { class: 'inst-row' }, sendP));
-  }
   if(Object.values(wiring.sensors).some(s=>s.driver==='custom')) { const ack=UI.input({type:'checkbox',id:'instCustomBuilt'});ack.addEventListener('change',()=>{INST.customFirmware=ack.checked;});kids.push(el('label',{class:'check'},ack,'This board already runs firmware rebuilt with this design’s custom C driver')); }
   for(const text of [...wiring.errors,...wiring.warnings]) kids.push(el('p',{class:'inst-note',text}));
   kids.push(msg);
-  return instStep(2, 'Send this design', ...kids);
+  return instStep(2, 'Send its wiring', ...kids);
 }
 function espGroundWiring(profile) {
   const errors=groundHardwareErrors(computers());
@@ -316,8 +307,8 @@ function espManual(t, ground, fwName, edited) {
   const dir = FW_DIR + profile.chip + '-' + fwName + '/', app = ground ? 'dfb_ground.bin' : 'dfb_flight.bin', src = ground ? 'runner/ground/esp32' : 'runner/fc/esp32';
   const files = el('table', { class: 'inst-files' }, el('tbody', {},
     ...[['bootloader.bin', '0x' + profile.boot.toString(16), 'Espressif\'s second-stage bootloader: starts the firmware.'],
-      ['partition-table.bin', '0x8000', 'How the flash is divided: settings storage (nvs, at 0x9000, where the wiring and airframe are kept), and the app.'],
-      [app, '0x10000', ground ? 'The command module itself: ground_core.c with the buttons, sticks and CRSF.' : 'The flight controller itself: fc_core.c, the step runner and its built-in formulas, the sensors, ESCs, servos and the link.']]
+      ['partition-table.bin', '0x8000', 'How the flash is divided: settings storage (nvs, at 0x9000, where the wiring is kept), and the app.'],
+      [app, '0x10000', ground ? 'The command module itself: ground_core.c with the buttons, sticks and CRSF.' : 'The flight controller itself: the runtime (rt_core.c), the sensors, ESCs, servos and the link.']]
       .map(([f, at, what]) => el('tr', {}, el('td', {}, el('a', { href: dir + f, download: f, text: f })), el('td', { class: 'mono', text: at }), el('td', { text: what })))));
   const kids = [instPara(`The firmware is three files, each written at its own place in the board's flash (<code>firmware/${profile.chip}-${fwName}/</code>):`), files];
   const port = 'PORT';
@@ -326,12 +317,9 @@ function espManual(t, ground, fwName, edited) {
     instPara('That keeps what the board saved. For a clean start, first <code>esptool.py -p PORT erase_flash</code>. To build it yourself instead (ESP-IDF 5.x):', 'hint'),
     cmdBox(`cd ${src}\nidf.py set-target ${profile.chip}\nidf.py -p ${port} build flash monitor`, 'the build command'));
   if (!ground) {
-    const msg = UI.status( { class: 'hint inst-msg', role: 'status' });
-    const dl = (what, text) => UI.button( { class: 'btn', type: 'button', text, onclick: () => instDownload(what, t, msg) });
-    kids.push(instPara('The design, sent with <code>runner/pi/fly.py</code> (<code>pip install pyserial</code>) from a computer or the Pi:'),
-      el('div', { class: 'inst-row' }, dl('airframe', `${designBase()}.dfa: the airframe`), ...(edited.length ? [dl('program', `${designBase()}.rnp: the edited formulas`)] : [])), msg,
-      cmdBox(`${hardwareSettings(boardWiringPlan(t)).map(line=>'python3 runner/pi/fly.py '+port+' set '+line).join('\n')}\npython3 runner/pi/fly.py ${port} save\npython3 runner/pi/fly.py ${port} reboot\npython3 runner/pi/fly.py ${port} airframe ${designBase()}.dfa${edited.length ? `\npython3 runner/pi/fly.py ${port} program ${designBase()}.rnp` : ''}\npython3 runner/pi/fly.py ${port} status`, 'the fly.py commands'),
-      instPara('<code>.dfa</code>: the airframe the flight core flies on (each motor\'s force and torque, the servos, the mass and inertia, where the IMU sits), checked by the board and kept in its flash. <code>.rnp</code>: a program, the formulas compiled into the steps the board runs, with self-tests; it lasts until a restart. <code>fly.py PORT test 1 0.1</code> spins motor 1 at 10% for 2 s, props off.', 'hint'));
+    kids.push(instPara('The wiring by hand, from the drone\'s Pi (its <code>flight</code> program, dfb_pi, passes each line on to the ESP32 and logs its answer: <code>liftlab logs flight</code>):'),
+      cmdBox(`${hardwareSettings(boardWiringPlan(t)).map(line => 'liftlab send flight esp32 ' + line).join('\n')}\nliftlab send flight esp32 save\nliftlab send flight esp32 reboot`, 'the liftlab commands'),
+      instPara('Or put them in <code>~/liftlab/design/wiring.txt</code> (one per line) and <code>liftlab send flight wiring</code>: dfb_pi sends them all, then save. Then the program: the FC IDE, connected to the drone.', 'hint'));
   } else kids.push(instPara('Its settings can also be typed in any serial terminal at 115200 baud (<code>screen PORT 115200</code>, the Arduino serial monitor).', 'hint'));
   return UI.details({ class: 'inst-manual', title: 'What the files are, and doing it by hand' }, ...kids);
 }
@@ -447,19 +435,13 @@ async function espSend(bytes, until, ms, msg, what) {
   catch (e) { instMsg(msg, 'Couldn\'t send it: ' + e.message, 'bad'); return null; }
   finally { INST.busy = false; renderUndo(); }
 }
-async function espSendAirframe(msg) {
-  let blob; try { blob = fcAirframeBlob(); } catch (e) { instMsg(msg, 'This design can\'t be flown by the firmware: ' + e.message, 'bad'); return; }
-  const r = await espSend(dfFrame(LK.AIRFRAME, blob), s => /^airframe/.test(s), 4000, msg, `Sending the airframe (${blob.length} bytes)`);
-  if (r === null) { if (!/Couldn|Not conn/.test(msg.textContent)) instMsg(msg, 'No answer from the board. Is the firmware on it, and the speed right (921600, or 115200 for a board set up before firmware v3)?', 'bad'); return; }
-  instMsg(msg, r === 'airframe loaded and saved' ? 'The board took the airframe and saved it.' : 'The board says: ' + r, r === 'airframe loaded and saved' ? 'good' : 'bad');
-}
 async function espSendWiring(motors, servos, msg) {
   const plan=boardWiringPlan(INST.target);
   if(plan.errors.length) { instMsg(msg,plan.errors.join('; '),'bad');return; }
   const custom=Object.values(plan.sensors).some(s=>s.driver==='custom');
   if(custom && !INST.customFirmware) { instMsg(msg,'Custom C drivers require rebuilt firmware. Flash your custom .bin files first, then send these settings.','bad');return; }
   const lines=hardwareSettings(plan);
-  const answer = s => /^set |can't|expected|not a list|at most|unknown|disarm first|GPIO|reserved|invalid|I2C|compass|sensor|servo_|esc_|radio|bind|phrase|firmware|no memory|tof=/.test(s);   // (radio=, bind=: the board's answer, or why it can't)
+  const answer = s => /^set |can't|expected|not a list|at most|unknown|GPIO|reserved|invalid|I2C|compass|sensor|servo_|esc_|firmware|no memory|tof=/.test(s);   // (the board's answer, or why it can't)
   for (const [i, l] of lines.entries()) {
     let r = await espSend(dfFrame(LK.SETTING, l), answer, 2000, msg, 'Sending ' + l);
     if (r === null && i === 0 && !/Couldn|Not conn/.test(msg.textContent)) r = await espSend(dfFrame(LK.SETTING, l), answer, 3000, msg, 'Sending ' + l + ' (again: it may still have been starting)');   // (just flashed or connected: it restarts)
@@ -470,19 +452,13 @@ async function espSendWiring(motors, servos, msg) {
     }
     if (!/^set /.test(r)) { instMsg(msg, 'The board refused ' + l + ': ' + r, 'bad'); return; }
   }
-  const sv = await espSend(dfFrame(LK.SETTING, 'save'), s => /saved|couldn't save|disarm first/.test(s), 2000, msg, 'Saving');
+  const sv = await espSend(dfFrame(LK.SETTING, 'save'), s => /saved|couldn't save/.test(s), 2000, msg, 'Saving');
   if (!sv || !/saved/.test(sv)) { instMsg(msg, 'It didn\'t save: ' + (sv || 'no answer'), 'bad'); return; }
-  const reboot = await espSend(dfFrame(LK.SETTING, 'reboot'), s => /rebooting|disarm first/.test(s), 2000, msg, 'Restarting it');
+  const reboot = await espSend(dfFrame(LK.SETTING, 'reboot'), s => /rebooting/.test(s), 2000, msg, 'Restarting it');
   if (reboot !== 'rebooting') { instMsg(msg, 'Wiring saved, but restart was not confirmed: ' + (reboot || 'no answer'), 'bad'); return; }
   instMsg(msg, 'Saved: it restarted on the new wiring. Check it with show (below).', 'good');
   INST.board = null; const c = INST.conn; setTimeout(() => instAskVersion(c), 1500);
 }
-async function espSendProgram(msg) {
-  let img; try { img = boardImage(INST.target); } catch (e) { instMsg(msg, 'The formulas don\'t compile: ' + e.message, 'bad'); return; }
-  const r = await espSend(dfFrame(LK.PROGRAM, img), s => /^program (swapped|rejected)|didn't|rejected|too big/.test(s), 15000 + img.length / 5, msg, `Sending the formulas (${(img.length / 1024).toFixed(1)} KB)`);
-  instMsg(msg, r === null ? 'No answer from the board.' : 'The board says: ' + r, r && /swapped/.test(r) ? 'good' : 'bad');
-}
-
 /* ───────── flashing ───────── */
 function loadEsptool() {
   if (window.esptool) return Promise.resolve(window.esptool);
@@ -552,7 +528,7 @@ async function espFlashPrepared(name, profile, prog, msg) {
     prog.value = 1;
     INST.customFirmware = !!(INST.files && INST.files.length);
     await loader.after('hard_reset');
-    say('Installed and checked: the board restarted on the new firmware.' + (name === 'flight' ? ' Now send it this design (step 2). Its motor and servo pins stay off until the wiring is sent.' : ' Now connect and set up its wiring (step 2).'));
+    say('Installed and checked: the board restarted on the new firmware.' + (name === 'flight' ? ' Now send it its wiring (step 2). Its motor and servo pins stay off until then.' : ' Now connect and set up its wiring (step 2).'));
     INST.board = null; instFwRender();
     msg.className = 'ui-status hint inst-msg good';
   } catch (e) {
@@ -588,42 +564,30 @@ async function pastePack(files, after, dir = '~/dfb') {
 function piGuide(t, K) {
   const plan=boardWiringPlan(t);
   if(plan.errors.length)return [instStep(1,'Fix hardware connections',instPara('Change the connections in the Computers board and device details before installing.'),...plan.errors.map(text=>el('p',{class:'bad',text})))];
-  const tasks = t.tasks, learnOrSuper = tasks.includes('learn') || tasks.includes('super');
-  const gpsSensor=sensorsOf('fix').find(c=>wiredTo(c)===t);
-  const fix = sensorsOf('fix').some(c => wiredTo(c) === t) && tasks.includes('nav'), nL = latches().length, cargo = tasks.includes('cargo') && nL > 0, radio = tasks.includes('tlm');
+  const tasks = t.tasks;
+  const nL = latches().length, cargo = tasks.includes('cargo') && nL > 0, radio = tasks.includes('tlm');
   const core = boardOf('core'), fl = core && fcLinkPins(computers(), core), linkPins = fl ? [fl.tx, fl.rx] : [1,3], bt = t.kind !== 'pizero';
   // the downward camera's flow (dfb_flow) and a rangefinder on this Pi's I²C (dfb_pi --range): the navigation's flow reference
   const flowCam = tasks.includes('nav') && sensorsOf('flow').find(c => wiredTo(c) === t && hardwarePart(computers(), c, cfg.comps).driver === 'picam');
   const tofPi = tasks.includes('nav') && sensorsOf('tof').find(c => wiredTo(c) === t), tofAddr = tofPi ? hardwarePart(computers(), tofPi, cfg.comps).address || 0x52 : 0;
   const flowArgs = flowCam ? (w => `--send 127.0.0.1:14560 --fps ${w.fps ?? 30} --rad-px ${w.radPx ?? 0.004}${w.mirror ? ' --mirror' : ''} --frames 14682`)(hardwarePart(computers(), flowCam, cfg.comps)) : '';
   const fields = [['host', 'Pi (user@address)', 'pi@raspberrypi.local', 'What you type after ssh']];
-  if (fix) fields.push(['gps', 'GPS port', gpsSensor && partWiring(gpsSensor).port || '/dev/ttyUSB0', 'Change this saved connection in the Computers board and device details',true]);
   const mqttLink = linkMqtt(computers(), t), mqttBus = hardwareBus(computers(), t);
   fields.push(['link', 'Link to the ESP32', mqttLink ? mqttLinkUrl(computers(), t) : mqttBus.linkPort||'/dev/serial0', mqttLink ? 'The MQTT broker and topics, from the Computers link details' : 'Change the serial connection in the Computers board and device details',true]);
-  if (cargo) fields.push(['latch', 'Latch outputs', piLatchSettings(computers(),cfg.comps,t), 'Saved GPIO/PWM connections from Computers wiring',true]);
-  const rk = radioCfg.kind, rlines = radioSettingLines(radioCfg);   // the link (Ground tab): a receiver on a serial port, or the Pi's own Wi-Fi
-  if (radio && (rk === 'elrs' || rk === 'serial')) fields.push(['crsf', rk === 'serial' ? 'Serial line port' : 'Receiver port', hardwareBus(computers(),t).receiverPort || '/dev/ttyUSB1', 'Change this saved connection in the Computers board and device details',true]);
-  const need = ['nav', ...(learnOrSuper ? ['airframe', 'pi'] : [])];
+  const need = flowCam ? ['nav'] : [];   // (drone.dnc: the flow camera's mount; the program itself comes from the FC IDE)
   const cmds = {};
   const out = [];
   const notes = [];
-  if (!tasks.includes('nav')) notes.push(radio ? 'No navigation on this board: angle mode (dfb_pi --no-navigation). The pilot\'s sticks go to the flight controller as they are: they lean it and turn it, and the throttle\'s middle holds the height on the barometer. No position sensor needed (indoors, no GPS); it doesn\'t hold its place by itself.'
-    : 'No navigation on this board: dfb_pi runs with --no-navigation and doesn\'t command the flight controller (the radio isn\'t here: it flies on its own receiver\'s sticks).');
-  else if (flowCam || fix) notes.push(`One flight program, two ways: while the fly switch is on and the navigation knows where it is (${fix ? 'the GPS' : 'the camera sees the floor'}), it holds its position and the sticks move it; otherwise (the fly switch off, or the position lost${flowCam ? ': too dark, a plain floor' : ''}) the sticks fly it as in angle mode: they lean it, the throttle\'s middle holds the height. It hands over by itself and says so.${flowCam && !tofPi ? ' No rangefinder on this Pi: the flow has no height to be scaled by until one is added (a TOF250 on its I²C, beside the camera).' : ''}`);
-  if (!fix && !sensorsOf('flow').some(c => wiredTo(c) === t) && tasks.includes('nav')) notes.push('This board navigates, but no position sensor (a GPS or optical flow) is wired to it: its position never settles, so it won\'t take off. To fly without one (indoors), take the Navigation task off this board (Computers tab): angle mode, the sticks fly it and the barometer holds the height.');
-  if (editedFor(tasks).length) notes.push(`Your edits to ${editedFor(tasks).join(', ')} aren't loaded by dfb_pi yet: it runs its built-in formulas.`);
-  if (tasks.includes('cargo') && !nL) notes.push('This design has no latches, so the cargo task has nothing to drive.');
-  if (radio && rk === 'ble') notes.push('Bluetooth LE needs an ESP32-S3 or C3 on the drone: a Pi can\'t be its drone end here (dfb_pi refuses it). Put the Telemetry & radio task on the S3 or C3.');
-  if (radio && rk === 'espnow') notes.push('ESP-NOW needs an ESP32: a Pi can\'t be its drone end (dfb_pi refuses it). Put the Telemetry & radio task on the ESP32, or pick Wi-Fi in the Ground tab: the Pi\'s own Wi-Fi works.');
-  if (radio && rk === 'wifi') notes.push(radioCfg.sta ? 'Wi-Fi, the Pi joining a network: set its network up as usual (nmcli device wifi connect …); the command module joins the same one and talks to this Pi\'s address.' : `Wi-Fi, the Pi making the network: set up a hotspot on channel ${radioCfg.channel} (hostapd, or NetworkManager: nmcli device wifi hotspot ssid liftlab password … channel ${radioCfg.channel} band bg); the command module joins it.`);
-  out.push(instPara(`The Pi runs <code>dfb_pi</code>: ${tasks.map(x => TASKS[x].label.toLowerCase()).join(', ') || 'the navigation'}, the same C as this simulator's ${t.name}. Everything for the drone lives in one folder on it, <code>~/liftlab</code> (the program, this design's files, the source), with a control panel: <code>liftlab</code>. You need Raspberry Pi OS (Lite is fine) with its network and SSH working: everything below is typed into <code>ssh ${'<span class="inst-host"></span>'}</code>, except where it says your computer.`));
+  if (radio) notes.push('The pilot\'s radio isn\'t on the Pi any more: the ESP32 runs the project\'s program, which the FC IDE sends and steers (its knobs) through the Pi.');
+  if (cargo) notes.push('The latches aren\'t driven from the Pi any more: a latch is an output of the project\'s program on the ESP32 (wire it as a servo).');
+  out.push(instPara(`The Pi runs <code>dfb_pi</code>, the companion beside the ESP32's runtime: the link the FC IDE loads and steers the program through (its lab port, 14562), the project's own <code>pi()</code> program${flowCam ? ', and the downward camera\'s flow' : ''}${tofPi ? ' and the rangefinder' : ''}. Nothing about flying is in it: that is the project's program. Everything for the drone lives in one folder on it, <code>~/liftlab</code> (the program, this design's files, the source), with a control panel: <code>liftlab</code>. You need Raspberry Pi OS (Lite is fine) with its network and SSH working: everything below is typed into <code>ssh ${'<span class="inst-host"></span>'}</code>, except where it says your computer.`));
   for (const n of notes) out.push(el('p', { class: 'inst-note', text: n }));
   const inputs = piInputs(fields, () => refresh());
   out.push(el('div', { class: 'inst-safety' }, el('b', { text: 'Your Pi' }), inputs));
   const v = k => {const f=fields.find(f=>f[0]===k)||[];return f[4]?f[2]:instPref(k,f[2]||'');};
   // The saved connection determines the wiring and which Pi interfaces need enabling.
-  const gpioLink=v('link')==='/dev/serial0',gpioSerial=gpioLink || (fix && v('gps')==='/dev/serial0') || (radio && v('crsf')==='/dev/serial0');
-  const pwmCargo=cargo && /pwm/.test(v('latch'));
+  const gpioLink=v('link')==='/dev/serial0',gpioSerial=gpioLink;
+  const pwmCargo=false;   // (no latches on the Pi: they are the program's outputs on the ESP32)
   if (mqttLink) out.push(instStep(1, 'Connect it to the flight controller over the network',
     instPara(`No wires between them: the flight controller joins the Wi-Fi network <b>${hardwareBus(computers(), core || t).wifiSsid || '(set its name in the link details)'}</b> and talks to the MQTT broker at <code>${mqttBus.mqttHost}:${mqttBus.mqttPort}</code>${mqttBus.mqttBroker === 'here' ? ', which runs on this Pi (step 2 installs it)' : ''}. Give the flight controller its network once, in its console: <code>wifi=SSID,PASSWORD</code> (<code>wifi=SSID</code> for an open one), then install its settings. This Pi needs that network too: ${t.kind === 'pizero' ? 'an original Pi Zero has no Wi-Fi, so a Zero W or a USB Wi-Fi or Ethernet adapter' : 'its Wi-Fi'}, set up as usual (nmcli device wifi connect …).`)));
   else out.push(instStep(1, 'Wire it to the flight controller',
@@ -646,22 +610,17 @@ function piGuide(t, K) {
   cmds.files = cmdBox('', 'the design files block');
   const dmsg = UI.status( { class: 'hint inst-msg', role: 'status' });
   const dl = el('div', { class: 'inst-row' }, ...need.map(w => UI.button( { class: 'btn', type: 'button', text: `${designBase()}${w === 'nav' ? '.dnc' : w === 'airframe' ? '.dfa' : '.dlc'}`, title: 'Download it', onclick: () => instDownload(w, t, dmsg) })));
-  out.push(instStep(5, 'Put this design on it', instPara(`One block with the files inside it: paste it into the Pi's terminal. It writes them to <code>~/liftlab/design</code> and checks each arrived whole (<code>OK</code>). ${need.length > 1 ? '<code>drone.dnc</code>: where its sensors sit, for the navigation; <code>drone.dfa</code>: the airframe, as the flight controller has it, for the learning and the supervisor to start from; <code>drone.dlc</code>: where the IMU sits, each motor\'s heat model and the battery.' : '<code>drone.dnc</code>: the mass and where its sensors sit, for the navigation.'}`), cmds.files,
-    instPara('Do this again whenever the design changes. Or download them and copy them across with <code>scp</code>, renamed to <code>drone.dnc</code>…:', 'hint'), dl, dmsg));
+  out.push(instStep(5, 'Put this design on it', instPara(need.length ? 'One block with the file inside it: paste it into the Pi\'s terminal. It writes it to <code>~/liftlab/design</code> and checks it arrived whole (<code>OK</code>). <code>drone.dnc</code>: where the flow camera sits and which way it looks.' : 'Nothing to copy for this design: the program comes from the FC IDE, through dfb_pi, each time you load it.'), ...(need.length ? [cmds.files] : []),
+    ...(need.length ? [instPara('Do this again whenever the camera moves. Or download it and copy it across with <code>scp</code>, renamed to <code>drone.dnc</code>:', 'hint'), dl, dmsg] : [])));
   cmds.run = cmdBox('', 'the run command');
-  out.push(instStep(6, 'Try it', instPara('With the flight controller on (props off). It says what it found (the link, the GPS) and takes commands as you type: <code>status</code>, <code>health</code>, <code>learning</code>. Ctrl+C stops it. (If it already runs as a service, step 7, it\'s stopped first: one program on the port at a time.)'), cmds.run));
+  out.push(instStep(6, 'Try it', instPara('With the flight controller on (props off). It says what it found and takes commands as you type: <code>status</code> (the ESP32\'s runtime, the Pi\'s program), <code>power</code>, <code>height</code>, <code>esp32 show</code>. Ctrl+C stops it. (If it already runs as a service, step 7, it\'s stopped first: one program on the port at a time.)'), cmds.run));
   cmds.svc = cmdBox('', 'the service command');
   out.push(instStep(7, 'Start it at power-up', instPara('One command: dfb_pi becomes the <b>flight</b> program of the Pi\'s LiftLab folder, started when the Pi boots and again if it ever stops, with a health monitor beside it. Its commands then come over UDP (port 14560) instead of the keyboard.'), cmds.svc,
-    instPara('The control panel, from your computer: <code>ssh -t <span class="inst-host"></span> liftlab</code>. It shows each program (running, restarts, memory, what dfb_pi says: the flight controller, the pilot\'s link), the Pi itself (power: under-voltage, temperature, Wi-Fi, memory, disk) and the logs; its keys start, stop and restart them, and set which start at boot. The same as commands: <code>liftlab status</code>, <code>liftlab restart flight</code>, <code>liftlab logs flight -f</code>, <code>liftlab check</code>. After a new design (step 5) or new code (steps 3 and 4): <code>liftlab restart flight</code>.', 'hint')));
-  if (tasks.includes('learn') && tasks.includes('super')) out.push(instStep(8, 'Calibrate and tune in flight',
-    instPara('Update the ESP32 flight firmware too: older builds cannot acknowledge PID tuning. First establish a stable guided hover with the normal pilot controls, release the controls, then send each command when the previous step finishes. These tests move the aircraft; physical-flight validation is still pending.'),
-    cmdBox('cd ~/liftlab/src\npython3 runner/pi/control.py 127.0.0.1 calibrate\n# Wait for accepted calibration (query learning), then:\npython3 runner/pi/control.py 127.0.0.1 autotune attitude\npython3 runner/pi/control.py 127.0.0.1 autotune status', 'calibration and attitude measurement'),
-    instPara('Wait for <code>review</code>, inspect the proposed gains with <code>autotune status</code>, then send <code>autotune apply</code> to repeat the tests. After <code>done</code>, repeat with <code>autotune position</code> and <code>autotune apply</code>. <code>autotune stop</code> cancels a test; pilot takeover also cancels it. After landing, <code>autotune save</code> writes verified gains to <code>drone.dft</code> for this design.'),
-    instPara('<code>keep on</code>/<code>keep off</code> separately enable/disable passive actuator-model learning; they do not tune PID. Autotune suspends this preference during tests. The browser Tune buttons still control the simulator. Use the bundled standard controller, fixed motors, tilt mode and no hanging load. Full instructions: <a href="docs/hardware-tuning.md" target="_blank" rel="noopener">hardware tuning guide</a>.', 'hint')));
+    instPara('The control panel, from your computer: <code>ssh -t <span class="inst-host"></span> liftlab</code>. It shows each program (running, restarts, memory, what dfb_pi says: the ESP32\'s runtime, the Pi\'s program), the Pi itself (power: under-voltage, temperature, Wi-Fi, memory, disk) and the logs; its keys start, stop and restart them, and set which start at boot. The same as commands: <code>liftlab status</code>, <code>liftlab restart flight</code>, <code>liftlab logs flight -f</code>, <code>liftlab check</code>. After a new design (step 5) or new code (steps 3 and 4): <code>liftlab restart flight</code>.', 'hint')));
   out.push(UI.details({ class: 'inst-manual', title: 'Good to know' },
-    instPara('<b>Power.</b> Cutting the drone\'s battery cuts the Pi without warning, which can damage what it was writing on the SD card. Design files are read during startup; <code>autotune save</code> explicitly writes the tuning file. Save after landing and shut down cleanly. A read-only overlay (<code>sudo raspi-config</code> → Performance → Overlay file system) prevents saving; turn it off to change the design or save gains.'),
-    instPara('<b>Boot time.</b> A Pi Zero takes 20–30 s to start. The ESP32 flies without it meanwhile (angle mode), and the navigation, learning and supervisor join in when it\'s up.'),
-    instPara('<b>Where things are.</b> <code>~/liftlab</code>: <code>liftlab</code> (the panel), <code>liftlab.conf</code> (its programs: what each runs, at boot or not, how to ask it how it is), <code>bin/dfb_pi</code>, <code>design/drone.*</code> (this design; <code>autotune save</code> writes <code>drone.dft</code> there), <code>src/runner</code> (the source). Each program is a systemd service, <code>liftlab-NAME</code>, written from <code>liftlab.conf</code> by <code>liftlab apply</code>. <code>src/runner/pi/fly.py</code> talks to the ESP32 from the Pi too (<code>liftlab stop flight</code> first: one program on the port at a time).')));
+    instPara('<b>Power.</b> Cutting the drone\'s battery cuts the Pi without warning, which can damage what it was writing on the SD card. dfb_pi writes only when told to (a file from LiftLab, <code>readout</code>); shut down cleanly after landing. A read-only overlay (<code>sudo raspi-config</code> → Performance → Overlay file system) protects the card; turn it off to change the design.'),
+    instPara('<b>Boot time.</b> A Pi Zero takes 20–30 s to start. Until the FC IDE connects through it and clears the ESP32\'s runtime, the outputs stay at their safe values.'),
+    instPara('<b>Where things are.</b> <code>~/liftlab</code>: <code>liftlab</code> (the panel), <code>liftlab.conf</code> (its programs: what each runs, at boot or not, how to ask it how it is), <code>bin/dfb_pi</code>, <code>design/</code> (this design\'s files), <code>src/runner</code> (the source). Each program is a systemd service, <code>liftlab-NAME</code>, written from <code>liftlab.conf</code> by <code>liftlab apply</code>. <code>liftlab send flight esp32 show</code> asks the ESP32 for its settings through dfb_pi.')));
   const refresh = async () => {
     const host = v('host') || 'pi@raspberrypi.local';
     out[0].querySelectorAll('.inst-host').forEach(n => { n.textContent = host; });
@@ -684,9 +643,7 @@ function piGuide(t, K) {
     cmds.build.code.textContent = 'sudo apt update && sudo apt install -y build-essential python3\nsh ~/liftlab/src/runner/pi/suite/install.sh\nliftlab build';
     let files = []; try { files = need.map(w => instFile(w, t)); } catch (e) { cmds.files.code.textContent = '# This design can\'t be exported: ' + e.message; }
     if (files.length) cmds.files.code.textContent = await pastePack(files, 'liftlab restart flight 2>/dev/null; true', '~/liftlab/design');
-    const args = ['--nav drone.dnc', ...(tasks.includes('nav') ? [] : ['--no-navigation']), ...(learnOrSuper ? ['--airframe drone.dfa --pi drone.dlc'] : []), ...(tasks.includes('learn') && tasks.includes('super') ? ['--tuning drone.dft'] : []), ...(v('link') && v('link') !== '/dev/serial0' ? ['--link ' + v('link')] : []),
-      ...(!tasks.includes('learn') && learnOrSuper ? ['--no-learning'] : []), ...(!tasks.includes('super') && learnOrSuper ? ['--no-supervisor'] : []),
-      ...(fix ? ['--gps ' + v('gps')] : []), ...(tofPi ? ['--range tof250:/dev/i2c-1:0x' + tofAddr.toString(16)] : []), ...(cargo ? ['--latch ' + v('latch')] : []), ...(radio && rk === 'elrs' ? ['--crsf ' + v('crsf') + ' --radio ' + rlines[0].slice(6)] : []), ...(radio && rk === 'wifi' ? [`--radio ${rlines[0].slice(6)} --bind ${shq(radioCfg.bind)}`] : []), ...(radio && rk === 'serial' ? [`--radio ${rlines[0].slice(6)} --radio-dev ${v('crsf')} --bind ${shq(radioCfg.bind)}`] : []), ...(radio && rk === 'nrf24' ? [`--radio ${rlines[0].slice(6)} --nrf-spi ${hardwareBus(computers(),t).nrfSpi || '/dev/spidev0.0'} --nrf-ce ${hardwareBus(computers(),t).nrfCe ?? 25} --bind ${shq(radioCfg.bind)}`] : []), ...(radio && radioTwo() ? [`--radio2 ${radioSpec(radioCfg2)}${['serial', 'elrs'].includes(radioCfg2.kind) ? ' --radio2-dev /dev/ttyUSB2' : ''}${radioCfg2.kind === 'nrf24' && rk !== 'nrf24' ? ` --nrf-spi ${hardwareBus(computers(),t).nrfSpi || '/dev/spidev0.0'} --nrf-ce ${hardwareBus(computers(),t).nrfCe ?? 25}` : ''}${rk === 'elrs' && radioCfg2.kind !== 'elrs' ? ` --bind ${shq(radioCfg.bind)}` : ''}`] : [])].join(' ');
+    const args = [...(v('link') && v('link') !== '/dev/serial0' ? ['--link ' + v('link')] : []), ...(flowCam ? ['--nav drone.dnc'] : []), ...(tofPi ? ['--range tof250:/dev/i2c-1:0x' + tofAddr.toString(16)] : [])].join(' ');
     cmds.run.code.textContent = `liftlab stop flight 2>/dev/null; cd ~/liftlab/design && ../bin/dfb_pi ${args}`;
     cmds.svc.code.textContent = `liftlab add flight --workdir design --boot yes --probe "dfb_pi 14560" --command ${shq('bin/dfb_pi ' + args)}`
       + (flowCam ? `\nliftlab add flow --boot yes --command ${shq('nice -n 10 bin/dfb_flow ' + flowArgs)}    # the camera's flow, to dfb_pi` : '');

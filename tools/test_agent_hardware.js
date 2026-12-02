@@ -52,7 +52,7 @@ async function main(){
   result=run('set_hardware',{parts:[{id:1,fields:{pin:5,driver:'brushed',maxDuty:65}},{id:'M2',fields:{pin:4}}],boards:[{id:7,fields:{brushedHz:12000,batteryPin:1,batteryDivider:10,crsfRx:2,crsfTx:21}}]});
   assert.equal(result.ready_to_install,true);assert.equal(ctx.cfg.computers.wiring.parts[1].pin,5);assert.equal(ctx.cfg.computers.wiring.parts[2].pin,4);
   const install=run('get_install_settings',{board:'FC'});
-  for(const line of ['set motors=5,4,6,7','set motor_driver=1,0,0,0','set motor_max=65,100,100,100','set brushed_hz=12000','set battery=1,10','set crsf=2,21','save','reboot'])assert.ok(install.settings.includes(line),line);
+  for(const line of ['set motors=5,4,6,7','set motor_driver=1,0,0,0','set motor_max=65,100,100,100','set brushed_hz=12000','set battery=1,10','save','reboot'])assert.ok(install.settings.includes(line),line);assert.ok(!install.settings.some(l=>/^set (crsf|radio|level|vref)=/.test(l)),'nothing about flying');
   assert.match(run('get_wiring_overview',{board:7}).groups[0].rows.find(r=>r.device==='M1').connection,/GPIO 5.*MOSFET/);
   unchanged(()=>run('set_hardware',{parts:[{id:1,fields:{driver:'hbridge'}}],draft:true}),/unsupported driver/);
   unchanged(()=>run('set_hardware',{parts:[{id:1,fields:{maxDuty:0}}]}),/duty limit/);
@@ -134,10 +134,8 @@ async function main(){
   run('set_hardware',{boards:[{id:7,fields:{esc_preset:'standard',escHz:300}}]});fc=run('get_hardware',{board:7});assert.equal(fc.esc.preset,'custom');assert.equal(fc.settings.escStop,0);assert.equal(fc.settings.escHz,300);
   unchanged(()=>run('set_hardware',{boards:[{id:7,fields:{esc_preset:'nope'}}]}),/esc_preset/);
   unchanged(()=>run('set_hardware',{boards:[{id:7,fields:{escStop:1200}}]}),/stop pulse/);
-  unchanged(()=>run('set_hardware',{boards:[{id:12,fields:{linkTransport:'mqtt',mqttHost:'10.0.0.2'}}]}),/no network|Wi-Fi network/);
-  run('set_hardware',{boards:[{id:12,fields:{linkTransport:'mqtt',mqttHost:'10.0.0.2',mqttPrefix:'liftlab/a13',net:true}},{id:7,fields:{wifiSsid:'drone-net'}}]});
-  const piHw=run('get_hardware',{board:12});assert.equal(piHw.link.url,'mqtt://10.0.0.2/liftlab/a13');assert.ok(!piHw.claims.some(c=>c.key==='linkTx'));
-  assert.ok(run('get_install_settings',{board:7}).settings.some(l=>l==='set link=mqtt,10.0.0.2,1883'));assert.equal(run('get_install_settings',{board:12}).link,'mqtt://10.0.0.2/liftlab/a13');
+  unchanged(()=>run('set_hardware',{boards:[{id:12,fields:{linkTransport:'mqtt',mqttHost:'10.0.0.2'}}]}),/no network|UART only/);
+  unchanged(()=>run('set_hardware',{boards:[{id:12,fields:{linkTransport:'mqtt',mqttHost:'10.0.0.2',mqttPrefix:'liftlab/a13',net:true}},{id:7,fields:{wifiSsid:'drone-net'}}]}),/UART only/);   // (the runtime firmware: UART only)
   unchanged(()=>run('set_hardware',{boards:[{id:7,fields:{linkTransport:'mqtt'}}]}),/unknown field/);   // (a Pi's field, not the flight board's)
   const agentPrompt=fs.readFileSync('js/agent.js','utf8');assert.ok(agentPrompt.includes('MQTT')&&agentPrompt.includes('stop pulse')&&agentPrompt.includes('camera'));
   console.log('Agent hardware support checks passed. No physical-board APIs are called by these tools.');

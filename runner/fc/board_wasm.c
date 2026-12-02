@@ -75,8 +75,8 @@ static rc_who WHO;                               /* who flies it, with the radio
 static int who_core_armed;                       /* the flight core armed (or in its failsafe), as its telemetry says: who_core */
 
 #define EXPORT(n) __attribute__((export_name(n)))
-/* ── The runtime (mode=runtime, rt_core.c, docs/fc-runtime.md): this board runs the design's program as the ESP32 does,
- * the same C and the same limits (rt_esp.inc's RT_ARENA_CAP, RT_CODE_CAP). Each loop the page writes the sensors in
+/* ── The runtime (rt_core.c, docs/fc-runtime.md): this board runs the design's program as the ESP32 does,
+ * the same C and the same limits (fc/esp32/main/flight.c's RT_ARENA_CAP, RT_CODE_CAP). Each loop the page writes the sensors in
  * rtio and calls rt_tick: rtio in t gyro[3] acc[3] imu_ok | have_mag mag[3] | have_baro baro baro_new | have_range
  * range | vbatt dt | have_flow stamp rate[2] gyro[3] offset[3] range quality, out (from RTIO_OUT) the outputs as sent
  * [µs, or duty]. The program's image goes in img (rt_load; its words in txt); knobs in fr (rt_knobs); the telemetry,

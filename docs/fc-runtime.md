@@ -1,8 +1,7 @@
 # The runtime: the ESP32 runs your functions, and nothing else
 
-The flight firmware (`mode=flight`, the default) flies with LiftLab's own flight code: the attitude, the control,
-the mixing, the arming and the failsafes are in C, and ten formulas are called at fixed places in it. The runtime
-(`mode=runtime`) is the other way round. The C on the ESP32 knows nothing about flying. It:
+The ESP32's firmware is the runtime, and only that: there is one firmware (the flight firmware with its C flight
+code, `mode=flight`, is gone). The C on the ESP32 knows nothing about flying. It:
 
 1. reads the sensors,
 2. runs your program, one call of `tick` per loop (1 kHz by default),
@@ -21,23 +20,24 @@ real one.
    panel with an arm switch and a throttle slider, and no control at all: armed, every motor gets the slider.
 2. **Bench** (the default): **Run on bench** loads it on the simulated drone. The bench starts panicked: **Clear**,
    then the arm switch (with the throttle at the bottom), then the slider. Write the stabilizer here first.
-3. **Drone**: the ESP32 needs firmware with the runtime (this build, from CI) and `mode=runtime`. The IDE's
-   **Switch to runtime** button (shown while the ESP32 runs the flight firmware) sets it, saves and reboots. Run
-   `runner/ground/wifi_bridge.py --drone PI` as for the FC lab and **Connect** in the lab: the IDE uses the lab's
-   connection. Then **Send to drone**, **Clear**. The lab's **Disarm** and Esc panic the runtime too.
+3. **Drone**: the ESP32 needs this firmware (LiftLab's installer, Computers → Install, over USB: then its wiring),
+   and the Pi `dfb_pi` (`tools/deploy_pi.sh`). An ESP32 still on the old flight firmware shows as "old firmware" in
+   the IDE. Run `runner/ground/wifi_bridge.py --drone PI` as for the FC lab and **Connect** in the lab: the IDE uses
+   the lab's connection. Then **Send to drone**, **Clear**. The lab's **Disarm** and Esc panic the runtime too.
 4. With the props on, tie it down first: the bench's rope is there to rehearse that.
 
-## Switching
+## Settings
 
-```
-mode=runtime      (over the link or the USB console) then: save, reboot
-mode=flight       back to the flight firmware: save, reboot
-```
+The runtime starts with no program: every output at its safe pulse. A program lasts until the ESP32 restarts. The
+ESP32 takes settings over the link (`show`, `version`, `power`, `scan` while panicked, any `key=value` of its wiring,
+`save`, `reboot`, `defaults`); through the Pi, `liftlab send flight esp32 LINE`. The old firmware's own settings
+(`radio=`, `bind=`, `level=`, `vref=`, `mode=`, `crsf=`, …) are answered "not used any more" and taken as done, so an
+older page's wiring still installs. Its saved settings keep their layout (hw_config v21), the retired fields unread.
 
-The runtime starts with no program: every output at its safe pulse. A program lasts until the ESP32 restarts. In the
-runtime the ESP32 takes settings (`show`, `scan` while panicked, any `key=value`, `save`, `reboot`, `mode=flight`)
-over the link as before; the airframe, the flight commands and the pilot's radio are the flight firmware's and aren't
-used.
+The Pi's `dfb_pi` is the plumbing beside it (runner/pi/dfb_pi.c): the serial link, the lab port the IDE talks through,
+the Pi's own program (`pi`), the flow camera's readings and a rangefinder, the design's files (`wiring`, `readout`),
+and `status`, `power`, `height`, `flow` on its command port. The navigation, learning, supervisor, autotune, the
+pilot's radio and the text sticks that used to run there are gone; their commands answer "not any more".
 
 ## The program
 
@@ -285,8 +285,9 @@ spins: wrong, the yaw runs away, as it would on the drone.
 1. **Done**: LiftLab's simulator runs runtime programs, the same C as the drone.
 2. **Done**: the Pi runs a runtime program too (`pi`, "Two computers" above); its outputs are the flight
    controller's knobs, and it hears the flight controller's telemetry. (Not yet: the ground as a third program.)
-3. One firmware: remove `mode=flight` and the old C stack (fc_core, nav_core, learning, supervisor, …). (The old
-   `test_nav` landing check fails on main; a fix sits unmerged on `claude/festive-agnesi-4e1073`, moot once nav goes.)
+3. **Done**: one firmware. The ESP32 runs the runtime alone (no `mode=flight`, no radio, no airframe), and the Pi's
+   `dfb_pi` is runtime-only. The simulator still has the old C flight core (board.wasm) until presets ship programs
+   (step 4); the ground firmware (the command module) is as it was.
 4. LiftLab's UI: the FC lab as a full-screen overlay from Computers, Tune inside it; the IDE as the only formula
    editor (edit, save, delete); no Tune tab, formula cards or apps; presets ship programs.
 

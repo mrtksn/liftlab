@@ -1,5 +1,10 @@
 # FC lab: the flight controller live, and its formulas edited in flight
 
+> **Being rebuilt.** The ESP32 now runs only the runtime's program (no built-in flight core, no LTEL, no arming or
+> sticks in C; see [fc-runtime.md](fc-runtime.md)). Parts of this page below describe the old flight stack: the
+> control panel's commands and the formula workbench answer "not any more" on the new firmware. The live view of the
+> runtime and its program is in `fc-ide.html` for now; LiftLab's FC lab is being remade around it.
+
 `fc-lab.html` is a page for working on the ESP32 flight controller itself. It shows what the flight core measures and
 commands as it happens: attitude, gyro rates, the accelerometer, each motor's command, the commanded angular
 acceleration, the pilot's command, battery and power. It also edits the flight core's formulas (the attitude control
@@ -161,21 +166,14 @@ The drone log shows what the Pi and the ESP32 say. The box under the log sends a
 
 ## Without a drone
 
-`runner/pi/test_lab --serve` runs a simulated drone through the real `dfb_pi`. It is a fake ESP32 behind a
-pseudo-terminal, running the real flight core and program host on a rigid-body plant, with the test quad's airframe
-(so the learning runs and the airframe shows). It stands on the ground until the page's control panel flies it (the
-Sticks tab: its `dfb_pi` runs without the navigation); `--stir` flies a gentle stir by itself instead. Then:
+`runner/pi/test_rt_lab.c` runs the real `dfb_pi` against a simulated ESP32 runtime (the same `rt_core.c`) behind a
+pseudo-terminal, and checks a program's upload, its telemetry through the lab port, and the Pi's program:
 
 ```sh
-cd runner/pi && sh build.sh
-cc -O2 -I.. -I../fc -o test_lab test_lab.c ../fc/nav_core.c ../fc/map_core.c ../fc/fc_core.c ../rn_host.c ../rn.c ../rn_link.c ../rn_builtin.c -lm -lutil
-./test_lab --serve [--stir]                          # its dfb_pi's lab port is 14592, commands 14593
-python3 runner/ground/wifi_bridge.py --drone 127.0.0.1 --lab-port 14592 --command-port 14593
+node tools/test_rt_program.js /tmp/rt
+cc -O2 -Irunner -Irunner/fc runner/pi/test_rt_lab.c runner/fc/rt_core.c runner/rn.c runner/rn_link.c -lm -o /tmp/test_rt_lab
+(cd runner/pi && sh build.sh) && /tmp/test_rt_lab /tmp/rt/rt_test.rnp runner/pi/dfb_pi
 ```
-
-On macOS `dfb_pi` needs a stub for `latch_hw.c` and `-DSOCK_NONBLOCK=0`, and the pseudo-terminal runs at 115200
-(`test_lab` passes `--baud 115200` there). At that speed the ESP32 sends plain LTEL, so the commanded-acceleration
-chart stays empty.
 
 ## The protocol
 
@@ -192,10 +190,7 @@ it programs. Keep the drone on a network you trust, or start `dfb_pi` with `--la
 
 ## Checks
 
-- `runner/pi/test_lab.c` (in `runner/test.sh`): the stream (fast telemetry, TELEM, commands, the Pi's own sensors with
-  flow readings sent as `dfb_flow` sends them, the airframe and the learning's model), a damaged image refused on
-  the Pi, a held-back piece listed missing, the program through `dfb_pi` to the ESP32's real loader and swapped in
-  flight with the drone flying on, commands paused only while the program's bytes are on the line, and STATUS's report.
-  Its program comes from `tools/fc_lab_image.js`, the page's own builder.
+- `runner/pi/test_rt_lab.c` (in `runner/test.sh`): the runtime's program through `dfb_pi` to a simulated ESP32 runtime, its
+  telemetry on the lab port, and the Pi's `pi()`.
 - `tools/test_wifi_bridge.py`: the `/lab` path beside the pilot's page, both directions, commands as JSON, one lab page
   at a time.

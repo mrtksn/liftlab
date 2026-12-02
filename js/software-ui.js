@@ -11,7 +11,7 @@ function softwareSection() {
   const box = UI.section({ class: 'sec', id: 'softwareSec' }, el('h2', { text: 'Flight software' }));
   const sw = softwareOf(), n = sw ? Object.keys(sw.project.files).length : 0;
   box.append(el('p', { class: 'hint', text: sw
-    ? `The flight controller runs your program: ${n} function${n === 1 ? '' : 's'} (tick${n > 1 ? ', ' + Object.keys(sw.project.files).filter(k => k !== 'tick').join(', ') : ''}). The simulator runs it through the same runtime as the drone (mode=runtime): the sensors as the ESP32 gives them, its pulses through the ESCs.`
+    ? `The flight controller runs your program: ${n} function${n === 1 ? '' : 's'} (tick${n > 1 ? ', ' + Object.keys(sw.project.files).filter(k => k !== 'tick').join(', ') : ''}). The simulator runs it through the same runtime as the drone's ESP32: the sensors as the ESP32 gives them, its pulses through the ESCs.`
     : 'The flight controller runs LiftLab\'s flight core and the formulas below. Your own program (the FC IDE\'s project) can take its place: the simulator then flies exactly what the drone runs.' }));
   const ide = ideProject();
   const take = UI.button({ class: 'btn' + (sw ? '' : ' primary'), type: 'button', text: sw ? 'Take the IDE\'s project again' : 'Fly the IDE\'s project',

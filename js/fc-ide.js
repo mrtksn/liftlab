@@ -1,5 +1,5 @@
 // FC IDE (fc-ide.html): write the flight program as a project of functions, run it on the bench (a simulated drone in
-// this page, js/fc-bench.js) or send it to the ESP32 in mode=runtime (through runner/ground/wifi_bridge.py's /lab and
+// this page, js/fc-bench.js) or send it to the ESP32's runtime (through runner/ground/wifi_bridge.py's /lab and
 // dfb_pi's lab port: runner/pi/lab_tap.h), and see what it does: its log() lines, the calls of any loop with their
 // inputs and results, the values it shows, the outputs it sends, the sensors it gets. docs/fc-runtime.md.
 'use strict';
@@ -603,10 +603,7 @@ function onRecord(type, buf, off, len) {
   else if (type === LINK.EVENT || type === LINK.REPORT) { const s = text(); uploadHears(type, s); if (type === LINK.EVENT) { D.why = s; D.whyEvT = nowS(); }
     // the runtime's status line ("runtime: PANIC; a program runs; WHY; step …"): its reason now, missed or not
     { const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s); if (m) { D.why = m[1]; return; } }
-    if (D.switchT && nowS() - D.switchT < 5) {
-      if (/^unknown setting mode/.test(s)) { D.switchT = 0; D.noRuntime = true; sys('this ESP32\'s firmware has no runtime: flash the new firmware first (LiftLab\'s installer, over USB), then Switch to runtime', true); }
-      else if (/^set mode=runtime/.test(s)) { D.switchT = 0; setting('save'); setTimeout(() => setting('reboot'), 600); sys('mode=runtime taken: saving and rebooting the ESP32 (it comes back running the runtime, panicked)'); }
-    } sys((type === LINK.EVENT ? 'esp32: ' : '') + nice(s), /^(stopped|panic: (?!from the IDE)|rejected|the new program was rejected)/.test(s)); }
+    sys((type === LINK.EVENT ? 'esp32: ' : '') + nice(s), /^(stopped|panic: (?!from the IDE)|rejected|the new program was rejected)/.test(s)); }
   else if (type === LINK.TELEM || type === LINK.LTEL) D.flightT = nowS();
   else if (type === LINK.PI_TEL && len >= 4 * T.S) { D.piTel = new Float32Array(buf.slice(off, off + (len & ~3))); D.piTelT = nowS(); }
   else if (type === LINK.PI_WHY) { const s = text(); D.piWhy = s; sys('the Pi\'s program: ' + nice(s), /^(stopped|panic: (?!from the IDE))/.test(s)); }
@@ -670,7 +667,7 @@ function send() {
   if (!build && !compile()) { sys('the project doesn\'t compile: see Problems', true); dock('problems'); return; }
   if (!linkOpen()) { sys(HOST ? 'connect in the FC lab first (Close, then its Connect)' : 'connect to the bridge first', true); return; }
   if (U && !U.done) { sys('a program is still on its way', true); return; }
-  if (nowS() - D.telT > 2) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = D.noRuntime ? 'the ESP32\'s firmware has no runtime: flash the new firmware first (LiftLab\'s installer, over USB)' : 'the ESP32 runs the flight firmware: Switch to runtime first (beside the connection, top)'; sys(m, true); stateBadge('FLIGHT FW', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
+  if (nowS() - D.telT > 2) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32 runs an old firmware (the flight firmware, before the runtime): flash the new one first (LiftLab\'s installer, over USB)'; sys(m, true); stateBadge('FLIGHT FW', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
   const live = D.tel && !((D.tel[T.FLAGS] | 0) & 1);
   if (live && !confirm('The runtime isn\'t panicked: the program running now sends its outputs.\nThe new one runs beside it for a second, then takes over with the memory fields of the same name.\n\nSend it now?')) return;
   const b = build;
@@ -779,7 +776,7 @@ function refresh() {
       showVals(v.names.concat(pn.map(n => 'pi.' + n)), v.show.concat(pn.map((_, i) => pvals[i])));
       piShow(pt ? stateOf(pt[T.FLAGS] & 4, pt[T.FLAGS] & 2, pt[T.FLAGS] & 1, D.piWhy) : b && b.C.pi ? ['–', '', 'not heard: is the Pi\'s dfb_pi new enough (deploy the Pi)?', true] : null,
              pt ? Object.fromEntries(b.C.pi.layout.sets.map((x, i) => [x.name, pt[T.S + S_N + i]])) : null);
-    } else runBtn(false), piShow(null, null), stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? (D.noRuntime ? 'the ESP32\'s firmware has no runtime: flash the new firmware (LiftLab\'s installer, over USB), then Switch to runtime' : 'the ESP32 runs the flight firmware (mode=flight): Switch to runtime') : D.bridge ? 'waiting for the runtime\'s telemetry' : HOST ? 'not connected: Close, then the lab\'s Connect' : 'not connected: Connect, with wifi_bridge.py running', false);
+    } else runBtn(false), piShow(null, null), stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? 'the ESP32 runs an old firmware (the flight firmware, before the runtime): flash the new one first (LiftLab\'s installer, over USB)' : D.bridge ? 'waiting for the runtime\'s telemetry' : HOST ? 'not connected: Close, then the lab\'s Connect' : 'not connected: Connect, with wifi_bridge.py running', false);
     pills();
   }
   changesShow();
@@ -809,9 +806,7 @@ function pills() {
   if (key === pillsKey) return; pillsKey = key; P.textContent = '';
   const pill = (t, cls, title) => el('span', { class: 'lab-pill ' + cls, title: title || '', text: t });
   P.append(pill('Bridge', D.bridge ? 'good' : 'bad'), el('span', { class: 'sep', text: '→' }), pill('Pi', pi ? 'good' : D.bridge ? 'bad' : ''), el('span', { class: 'sep', text: '→' }),
-    pill(rt ? 'ESP32 runtime' : fl ? 'ESP32: flight firmware' : 'ESP32', rt ? 'good' : fl ? 'warn' : pi ? 'bad' : '', rt ? '' : fl ? 'It runs the flight firmware: switch it to the runtime (mode=runtime)' : ''));
-  if (fl && !rt) P.append(el('button', { class: 'btn lab-mini', type: 'button', text: 'Switch to runtime', title: 'mode=runtime, save, reboot: the ESP32 comes back running nothing but this page\'s programs (mode=flight goes back)',
-    onclick: () => { if (confirm('Switch the ESP32 to the runtime?\n\nIt saves mode=runtime and reboots. It then runs only the programs this page sends, starting panicked with every output at its safe pulse. To go back: mode=flight (Settings), save, reboot.')) { D.switchT = nowS(); if (setting('mode=runtime')) sys('asked the ESP32 for mode=runtime'); else sys('not connected', true); } } }));
+    pill(rt ? 'ESP32 runtime' : fl ? 'ESP32: old firmware' : 'ESP32', rt ? 'good' : fl ? 'warn' : pi ? 'bad' : '', rt ? '' : fl ? 'It runs the flight firmware from before the runtime: flash the new firmware (LiftLab\'s installer, over USB)' : ''));
 }
 
 /* ── the dock ── */
@@ -910,7 +905,7 @@ if (HOST) {   // in the lab: its connection, its Close
   document.querySelector('.lab-home').addEventListener('click', e => { e.preventDefault(); HOST.closeIde(); });
 }
 setTarget(target); open(cur); compile(); dock('console'); setTarget(target);
-sys('the FC IDE: write tick and your functions, Run on bench to try them on a simulated drone, then Send to drone (mode=runtime). docs/fc-runtime.md');
+sys('the FC IDE: write tick and your functions, Run on bench to try them on a simulated drone, then Send to drone (the ESP32\'s runtime, through the Pi). docs/fc-runtime.md');
 setInterval(refresh, 100);
 window.fcIde = { panic: panicAll, P0: () => P0, B: () => B0, compile, D, traces: () => traces, con: () => conRows };   // (for tests and the console)
 })();

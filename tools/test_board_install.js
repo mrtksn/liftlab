@@ -88,7 +88,6 @@ vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { fir
   ctx.cardUpSend = async line => {
     sent.push(line);
     if (line === 'wiring wiring.txt') report('wiring: 2 settings lines to the ESP32, then save', ...wiringReplies);
-    if (line === 'airframe drone.dfa') report('airframe drone.dfa: 4 motors', 'esp32: airframe loaded and saved');
   };
   const unknownTof = 'esp32: unknown setting tof', saved = 'esp32: saved; reboot to use them';
   for (const [settings, replies, failure] of [
@@ -102,11 +101,11 @@ vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { fir
     wiringReplies = replies;
     const result = await ctx.cardUpload([
       { name: 'wiring.txt', data: new TextEncoder().encode(settings) },
-      { name: 'drone.dfa', data: new Uint8Array() },
+      { name: 'drone.dnc', data: new Uint8Array() },
     ]);
     assert.equal(result.tone, failure ? 'bad' : 'good', result.text);
     if (failure) assert.match(result.text, failure);
-    assert.deepEqual(sent, failure ? ['wiring wiring.txt'] : ['wiring wiring.txt', 'esp32 reboot', 'airframe drone.dfa']);
+    assert.deepEqual(sent, failure ? ['wiring wiring.txt'] : ['wiring wiring.txt', 'esp32 reboot']);   // (no airframe: the program is the FC IDE's)
   }
   console.log('All board installation checks passed (firmware files, USB wiring, firmware version answers, radio upload compatibility).');
 })().catch(e => { console.error(e); process.exitCode=1; });
