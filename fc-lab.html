@@ -10,17 +10,18 @@
 <link rel="stylesheet" href="css/tokens.css?v=8754a77cca">
 <link rel="stylesheet" href="css/base.css?v=4cf85ba9ee">
 <link rel="stylesheet" href="css/components.css?v=253b11cd28">
-<link rel="stylesheet" href="css/pages/fc-lab.css?v=4f6b1c2a33">
+<link rel="stylesheet" href="css/pages/fc-lab.css?v=75ecc0f84f">
 </head>
 <body>
 <!-- Always in sight: where the link stands, what the drone is doing, its battery, and the way to stop it. -->
 <header class="lab-top">
-  <div class="lab-brand"><a href="index.html" class="lab-home" title="Back to LiftLab">LiftLab</a><h1>FC lab</h1><a href="fc-ide.html" class="lab-home lab-other" title="Write your own flight program (mode=runtime) and try it on a simulated drone">FC IDE →</a></div>
+  <div class="lab-brand"><a href="index.html" class="lab-home" title="Back to LiftLab">LiftLab</a><h1>FC lab</h1></div>
   <form class="lab-conn" id="connForm">
     <input id="wsUrl" type="text" spellcheck="false" autocomplete="off" value="ws://127.0.0.1:14571/lab" aria-label="Bridge address" title="wifi_bridge.py's FC lab address">
     <button class="btn primary" id="connBtn" type="submit">Connect</button>
   </form>
   <div class="lab-chain" id="pills" aria-live="polite"></div>
+  <button class="btn" id="ideOpen2" type="button" title="Your own flight program (mode=runtime): the IDE">IDE</button>
   <span class="lab-spacer"></span>
   <div class="lab-flight" id="flightBadge" aria-live="polite"><span class="k">Flight core</span><span class="v">–</span></div>
   <div class="lab-flight" id="battBadge"><span class="k">Battery</span><span class="v">–</span></div>
@@ -216,6 +217,11 @@
     </div>
 
     <div class="lab-panel" id="panelProgram" role="tabpanel" aria-labelledby="tabProgram" hidden>
+      <section class="lab-card lab-ide-card">
+        <div class="lab-card-head"><h2>Your own program</h2></div>
+        <p class="lab-muted lab-small">Write the flight code from scratch as functions: arming, control, everything. Try it on a simulated drone, then send it to the ESP32 in <code>mode=runtime</code>, where it runs alone.</p>
+        <button class="btn primary" id="ideOpen" type="button">Open the IDE</button>
+      </section>
       <section class="lab-card">
         <div class="lab-card-head"><h2>Formula</h2></div>
         <select id="fnSel" aria-label="Formula to edit"></select>
@@ -260,6 +266,8 @@
   </aside>
 </main>
 
+<!-- The IDE (fc-ide.html), over the page; it uses this page's connection -->
+<div class="lab-ide" id="ideOverlay" hidden><iframe id="ideFrame" title="FC IDE: your own program"></iframe></div>
 <script src="js/math.js?v=daaa4c7227"></script>
 <script src="js/laws.js?v=861f609b5b"></script>
 <script src="js/rn-parse.js?v=cc79bcdaf9"></script>
@@ -269,6 +277,6 @@
 <script src="js/rn-vm.js?v=49fe4062ac"></script>
 <script src="js/fc-lab-build.js?v=a228a3c276"></script>
 <script src="js/fc-lab-views.js?v=0e3e544fc7"></script>
-<script src="js/fc-lab.js?v=ba0b209b5b"></script>
+<script src="js/fc-lab.js?v=101bd73a0c"></script>
 </body>
 </html>

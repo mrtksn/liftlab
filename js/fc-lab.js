@@ -156,7 +156,10 @@ function onRecord(type, t, buf, off, len) {
     uploadHears(type, s);
   }
 }
+// The IDE (fc-ide.html, in the overlay) listens on this page's link and sends through it: one connection to the bridge.
+const linkSubs = new Set();
 function onBinary(buf) {
+  for (const f of linkSubs) { try { f(buf); } catch (e) { console.error(e); } }
   const b = new Uint8Array(buf), dv = new DataView(buf);
   if (!b.length) return;
   if (b[0] === 0x62 /* b */) {
@@ -733,7 +736,9 @@ function releaseAll(why) { for (const end of holds.concat(motorHolds)) end(); mo
 // Held sticks keep going for a second with the arm switch off and the throttle down, so the ESP32 hears it and
 // disarms (the motors stop); only then are they let go. (Letting go at once would leave it to the failsafe, which
 // lands it in the air rather than stopping the motors.)
-function disarmAll() {
+function disarmAll(fromIde) {
+  // the runtime too (the IDE's panic), if the IDE is loaded: Esc and Disarm stop whatever the ESP32 runs
+  if (!fromIde) { try { const W = $('ideFrame').contentWindow; if (W && W.fcIde) W.fcIde.panic(true); } catch {} }
   for (const end of holds.concat(motorHolds)) end(); moveStop(); testStop();
   sendCommand('disarm');
   if (ST.held) {
@@ -975,7 +980,7 @@ $('yaw').addEventListener('pointerup', yawBack); $('yaw').addEventListener('poin
 }
 $('testThr').addEventListener('input', () => { setText($('testThrVal'), `${Math.round(+$('testThr').value * 100)}%`); });
 // stopping: the header's button and Esc disarm; a hidden tab or a lost window lets go of everything held
-$('killBtn').addEventListener('click', disarmAll);
+$('killBtn').addEventListener('click', () => disarmAll());
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); disarmAll(); return; }
   if (e.code === 'Space' && !e.target.closest('input,textarea,select,button,[role="application"]')) { e.preventDefault(); togglePause(); }
@@ -1009,5 +1014,17 @@ fillSelect(); showFormula(); buildGains(); updateStatus();
 setInterval(updateStatus, 250);
 requestAnimationFrame(frame);
 if (new URLSearchParams(location.search).has('connect')) connect();
-window.fcLab = { D, ch, check, send, HOV };   // (for tests and the console)
+// ── the IDE: your own program for the runtime (mode=runtime), in an overlay over this page ──
+function openIde() {
+  const O = $('ideOverlay'), F = $('ideFrame');
+  if (!F.getAttribute('src')) F.setAttribute('src', 'fc-ide.html?embedded');
+  O.hidden = false; document.body.classList.add('lab-ide-open'); store.set('ide', true);
+  try { F.contentWindow.focus(); } catch {}
+}
+function closeIde() { $('ideOverlay').hidden = true; document.body.classList.remove('lab-ide-open'); store.set('ide', false); }
+$('ideOpen').addEventListener('click', openIde); $('ideOpen2').addEventListener('click', openIde);
+if (store.get('ide', false)) openIde();
+window.fcLab = { D, ch, check, send, HOV, disarmAll, openIde, closeIde,   // (the IDE in the overlay, tests and the console)
+  link: { open: () => !!(ws && ws.readyState === 1), send: b => { if (ws && ws.readyState === 1) { ws.send(b); return true; } return false; },
+          on: f => linkSubs.add(f), off: f => linkSubs.delete(f), connect: () => { if (!ws) connect(); }, info: () => D.info } };
 })();

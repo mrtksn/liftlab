@@ -10,20 +10,21 @@ the mixing, the arming and the failsafes are in C, and ten formulas are called a
 4. and has one safety surface of its own: **panic**, which holds every output at its safe pulse.
 
 Everything else, arming included, is a function you write. The program is written, run and debugged in the
-**FC IDE** (`fc-ide.html`): files of functions, a console for `log()`, the call trace of any step, a panel of knobs
+**FC IDE** (in the FC lab: **IDE** in its header, or Formulas → **Open the IDE**): files of functions, a console for `log()`, the call trace of any step, a panel of knobs
 the program declares, and a bench that flies the program on a simulated drone in the browser before it goes to the
 real one.
 
 ## Getting started
 
-1. Open `fc-ide.html` (from a local server, as the FC lab). It starts with a small project: `tick`, `armDisarm`, a
+1. Open the FC lab (`fc-lab.html`) and its **IDE** (the header's button, or Formulas → **Open the IDE**): it opens
+   over the lab, and **Close** goes back with everything carrying on. It starts with a small project: `tick`, `armDisarm`, a
    panel with an arm switch and a throttle slider, and no control at all: armed, every motor gets the slider.
 2. **Bench** (the default): **Run on bench** loads it on the simulated drone. The bench starts panicked: **Clear**,
    then the arm switch (with the throttle at the bottom), then the slider. Write the stabilizer here first.
 3. **Drone**: the ESP32 needs firmware with the runtime (this build, from CI) and `mode=runtime`. The IDE's
    **Switch to runtime** button (shown while the ESP32 runs the flight firmware) sets it, saves and reboots. Run
-   `runner/ground/wifi_bridge.py --drone PI` as for the FC lab, **close the FC lab page** (the bridge takes one lab
-   page at a time), **Connect**, **Send to drone**, **Clear**.
+   `runner/ground/wifi_bridge.py --drone PI` as for the FC lab and **Connect** in the lab: the IDE uses the lab's
+   connection. Then **Send to drone**, **Clear**. The lab's **Disarm** and Esc panic the runtime too.
 4. With the props on, tie it down first: the bench's rope is there to rehearse that.
 
 ## Switching

@@ -433,10 +433,15 @@ function benchView() {
 
 /* ── the drone: the bridge, the Pi, the ESP32's runtime ── */
 let ws = null, helloT = 0, knobT = 0, knobSeq = 0;
+// Inside the FC lab (its overlay): the lab's connection, not one of our own (the bridge takes one lab page).
+const HOST = (() => { try { const p = window.parent; return p !== window && p.fcLab && p.fcLab.link ? p.fcLab : null; } catch { return null; } })();
+const linkOpen = () => HOST ? HOST.link.open() : !!(ws && ws.readyState === 1);
+const wsSend = b => HOST ? HOST.link.send(b) : (ws && ws.readyState === 1 ? (ws.send(b), true) : false);
 const D = { bridge: false, piT: -1, telT: -1, flightT: -1, tel: null, info: null, whyN: -1, lastStep: 0, lastT: 0 };
 let sentBuild = null;
 { const sb = store.get('sent', null); if (sb && sb.files && sb.panel) { const C = rtCompile({ files: sb.files, panel: sb.panel, constants: sb.constants }); if (!C.errors.length) sentBuild = { C, files: sb.files, panel: C.panel }; } }
 function connect() {
+  if (HOST) { HOST.link.connect(); return; }
   if (ws) { ws.close(); return; }
   const url = $('wsUrl').value.trim(); store.set('url', url);
   try { ws = new WebSocket(url); } catch (e) { sys(`can't open ${url}: ${e.message}`, true); return; }
@@ -457,8 +462,8 @@ function connect() {
   };
 }
 function frame(type, payload) {
-  if (!ws || ws.readyState !== 1) return false;
-  const b = new Uint8Array(4 + payload.length); b[0] = 0x66; b[1] = type; b.set(payload, 4); ws.send(b); return true;
+  if (!linkOpen()) return false;
+  const b = new Uint8Array(4 + payload.length); b[0] = 0x66; b[1] = type; b.set(payload, 4); return wsSend(b);
 }
 function sendKnobs() {
   const panel = sentBuild ? sentBuild.panel : null, v = knobArray(panel, 'drone');
@@ -535,7 +540,7 @@ function onTel(f) {
 let U = null;
 function send() {
   if (!build && !compile()) { sys('the project doesn\'t compile: see Problems', true); dock('problems'); return; }
-  if (!ws || ws.readyState !== 1) { sys('connect to the bridge first', true); return; }
+  if (!linkOpen()) { sys(HOST ? 'connect in the FC lab first (Close, then its Connect)' : 'connect to the bridge first', true); return; }
   if (U && !U.done) { sys('a program is still on its way', true); return; }
   if (nowS() - D.telT > 2) { if (D.flightT > 0 && nowS() - D.flightT < 2) { sys('the ESP32 runs the flight firmware: switch it to the runtime first (the button above)', true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
   const live = D.tel && !((D.tel[T.FLAGS] | 0) & 1);
@@ -549,9 +554,9 @@ function send() {
 function header(kind, extra = 0) { const h = new Uint8Array(12 + extra), dv = new DataView(h.buffer); h[0] = kind; dv.setUint32(4, U.id, true); dv.setUint32(8, U.img.length, true); return { h, dv }; }
 function pieces(bits) {
   const n = Math.ceil(U.img.length / U.piece);
-  for (let k = 0; k < n; k++) { if (bits && (bits[k >> 3] >> (k & 7)) & 1) continue; const off = k * U.piece, data = U.img.subarray(off, Math.min(U.img.length, off + U.piece)), { h, dv } = header(0x70, 4 + data.length); dv.setUint32(12, off, true); h.set(data, 16); ws.send(h); }
+  for (let k = 0; k < n; k++) { if (bits && (bits[k >> 3] >> (k & 7)) & 1) continue; const off = k * U.piece, data = U.img.subarray(off, Math.min(U.img.length, off + U.piece)), { h, dv } = header(0x70, 4 + data.length); dv.setUint32(12, off, true); h.set(data, 16); wsSend(h); }
 }
-function go() { ws.send(header(0x67).h); }
+function go() { wsSend(header(0x67).h); }
 function uploadMissing(id, total, bits) { if (!U || U.done || id !== U.id || total !== U.img.length) return; if (++U.tries > 8) { U.done = true; sys('pieces keep getting lost on the way to the Pi', true); return; } pieces(bits); go(); }
 function uploadHears(type, s) {
   if (!U || U.done) return;
@@ -571,7 +576,7 @@ let target = store.get('target', 'bench'), trArmed = false;
 function setTarget(t) {
   target = t; store.set('target', t);
   for (const b of $('targetSeg').children) b.setAttribute('aria-pressed', String(b.dataset.t === t));
-  $('connForm').hidden = t !== 'drone'; $('pills').hidden = t !== 'drone';
+  $('connForm').hidden = t !== 'drone' || !!HOST; $('pills').hidden = t !== 'drone';
   $('benchCtl').hidden = t !== 'bench'; $('benchCard').hidden = t !== 'bench';
   $('goBtn').textContent = t === 'bench' ? 'Run on bench' : 'Send to drone';
   $('traceAsk').hidden = t !== 'drone';
@@ -579,10 +584,11 @@ function setTarget(t) {
   knobsFor(t === 'drone' ? (sentBuild ? sentBuild.panel : build && build.C.panel) : (B0 && B0.run ? B0.run.C.panel : build && build.C.panel));
   $('outputs').textContent = ''; pausedShow();
 }
-function panicAll() {
+function panicAll(fromHost) {
   let any = false;
   if (B0) { B0.ctl('panic'); knobsSafe('bench'); any = true; }
-  if (ws && ws.readyState === 1) { ctl(CTL.PANIC); knobsSafe('drone'); any = true; }
+  if (linkOpen()) { ctl(CTL.PANIC); knobsSafe('drone'); any = true; }
+  if (HOST && HOST.disarmAll && fromHost !== true) { try { HOST.disarmAll(true); } catch {} }   // (and the flight firmware's disarm, if that's what runs)
   sys(any ? 'PANIC: every output at its safe pulse; the switches off, the sliders down' : 'panic: nothing is running', !!any);
 }
 function clearPanic() {
@@ -603,12 +609,16 @@ function refresh() {
       benchView();
     } else stateBadge('–', '', 'bench: Run on bench loads the program on a simulated drone (the bench file); it starts panicked', false);
   } else {
+    if (HOST) {   // the lab's connection: its state, and the drone's knobs off and down whenever it (re)connects
+      const open = HOST.link.open(); if (open && !D.bridge) { knobVal.drone = {}; knobsSafe('drone'); }
+      D.bridge = open; if (HOST.link.info() && !D.info) D.info = HOST.link.info();
+    }
     const live = nowS() - D.telT < 1.5, v = D.view;
     if (live && v) {
       const panic = v.flags & 1, stopped = v.flags & 2, prog = v.flags & 4;
       stateBadge(!prog ? 'NO PROGRAM' : stopped ? 'STOPPED' : panic ? 'PANIC' : 'RUNNING', panic ? 'panic' : 'run', 'drone: ' + (D.why || (panic ? 'panicked: Clear sends the program\'s outputs' : 'running')), !!panic);
       showOutputs(v.out, null, panic); showVals(v.names, v.show); showSensors(v.s);
-    } else stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? 'the ESP32 runs the flight firmware (mode=flight)' : D.bridge ? 'waiting for the runtime\'s telemetry' : 'not connected: Connect, with wifi_bridge.py running and the FC lab page closed', false);
+    } else stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? 'the ESP32 runs the flight firmware (mode=flight)' : D.bridge ? 'waiting for the runtime\'s telemetry' : HOST ? 'not connected: Close, then the lab\'s Connect' : 'not connected: Connect, with wifi_bridge.py running', false);
     pills();
   }
   scopeDraw();
@@ -691,7 +701,7 @@ $('contBtn').addEventListener('click', () => benchPlay(true));
 $('stepLine').addEventListener('click', stepLine);
 $('stepTick').addEventListener('click', stepLoop);
 $('resetBtn').addEventListener('click', () => { if (!B0) return; benchPlay(false); B0.reset(); B0.why = 'reset: on the ground, a fresh memory, panicked'; traces = []; trIdx = -1; scopeReset(); pausedAt = null; pausedShow(); gutter(); highlight(); knobsSafe('bench'); });
-$('panicBtn').addEventListener('click', panicAll);
+$('panicBtn').addEventListener('click', () => panicAll());
 $('clearBtn').addEventListener('click', clearPanic);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); panicAll(); }
@@ -708,13 +718,18 @@ $('trNext').addEventListener('click', () => { trIdx = Math.min(traces.length - 1
 $('traceAsk').addEventListener('click', () => { if (ctl(CTL.TRACE, 10)) sys('asked the drone for a trace of its next 10 loops'); else sys('not connected', true); });
 $('traceArm').addEventListener('click', () => {
   trArmed = !trArmed; $('traceArm').setAttribute('aria-pressed', String(trArmed));
-  if (ws && ws.readyState === 1) ctl(CTL.TRIG, trArmed ? 1 : 0);
+  if (linkOpen()) ctl(CTL.TRIG, trArmed ? 1 : 0);
   sys(trArmed ? 'the next loop that calls trace() is kept' + (target === 'bench' ? ' (and the bench pauses there)' : '') : 'trace() no longer watched');
 });
 { const L = $('libList'); for (const [k, d] of LIB) L.append(el('dt', { text: k }), el('dd', { text: d })); }
 
+if (HOST) {   // in the lab: its connection, its Close
+  HOST.link.on(onBinary); knobT = setInterval(sendKnobs, 50);
+  $('closeIde').hidden = false; $('closeIde').addEventListener('click', () => HOST.closeIde());
+  document.querySelector('.lab-home').addEventListener('click', e => { e.preventDefault(); HOST.closeIde(); });
+}
 setTarget(target); open(cur); compile(); dock('console'); setTarget(target);
 sys('the FC IDE: write tick and your functions, Run on bench to try them on a simulated drone, then Send to drone (mode=runtime). docs/fc-runtime.md');
 setInterval(refresh, 100);
-window.fcIde = { P0: () => P0, B: () => B0, compile, D, traces: () => traces, con: () => conRows };   // (for tests and the console)
+window.fcIde = { panic: panicAll, P0: () => P0, B: () => B0, compile, D, traces: () => traces, con: () => conRows };   // (for tests and the console)
 })();
