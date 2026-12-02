@@ -1055,6 +1055,7 @@ function showLoad() {   // this layout's layers: as you left them, or its preset
 function applyUiMode() {
   document.documentElement.classList.toggle('phone', phoneMode());
   showLoad(); showApply();
+  if (typeof cardLayout === 'function') cardLayout();   // (the drone card: folded or not, as this layout had it)
   for (const b of document.querySelectorAll('[data-uimode]')) b.setAttribute('aria-pressed', String(b.dataset.uimode === uiPref));
   const n = document.getElementById('uiNow'); if (n) n.textContent = uiPref === 'auto' ? `now: ${phoneMode() ? 'phone' : 'full'}` : '';
 }

@@ -39,7 +39,9 @@ const server=http.createServer((req,res)=>{
    Object.assign(setpoint,{z:3});gsSet.x=null;
    let first=null;await drive(10,()=>{if(st.Tn>0){first={p:S.p.slice(),L:nrm(sub(st.p,add(S.p,m3v(qmat(S.q),posNow(c))))),load:knownCableLoad()};return true;}return false;});
    check(first&&first.L>=c.length-.005,'Cable failed to engage at full separation');
-   await drive(.5);check(st.Tn>0&&knownCableLoad()[2]<0,'Taut supported cable missing weight compensation');
+   // The supervisor answers a bag this heavy by coming home (mode 2), so the cable bounces taut/slack while the craft
+   // lets it down: check the compensation at a taut moment after the first jerk, not at a fixed instant.
+   await drive(.1);await drive(.5,()=>st.Tn>0);check(st.Tn>0&&knownCableLoad()[2]<0,'Taut supported cable missing weight compensation');
    check(/Unload the cable/.test(atAvailable()),'Loaded autotune admitted');
    check(AGENT_TOOLS.get_learning.run({}).paused_for_cable&&!learn.view.cal,'Learning load guard missing');
    const loadedStatus=AGENT_TOOLS.get_envelope.run({});check(loadedStatus.mass.known_cable_load[2]<0,'Agent cannot see supported load');
@@ -48,7 +50,9 @@ const server=http.createServer((req,res)=>{
    c.known=false;check(knownCableLoad().every(x=>x===0),'Unknown load leaks into controller feedforward');c.known=true;
    cargo.off.add(c.id);check(knownCableLoad().every(x=>x===0),'Detached cable keeps controller load');cargo.off.delete(c.id);
    // A lighter bag should be picked up and remain airborne with the supported-load path.
-   c.mass=.25;doReset();running=false;while(!brt.ready)await new Promise(r=>setTimeout(r,20));Object.assign(setpoint,{z:2.5});gsSet.x=null;
+   c.mass=.25;doReset();running=false;while(!brt.ready)await new Promise(r=>setTimeout(r,20));
+   // (a go-to sent before takeoff is dropped for the takeoff's own target: send it once flying, as for the heavy bag)
+   await drive(8,()=>brt.navOut?.fly&&S.p[2]>.5);Object.assign(setpoint,{z:2.5});gsSet.x=null;
    await drive(15);st=pend.get(c.id);
    check(!S.crashed&&S.p[2]>2&&st.p[2]>payloadR(c)+.1&&st.Tn>0&&brt.superView.mode===0,'Normal bag pickup failed: '+JSON.stringify(agentState()));
    // Geometry, not just hub altitude: a sideways displacement can tighten the rope below its vertical length.
