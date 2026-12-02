@@ -106,7 +106,7 @@ static void send_frame(int fd, uint8_t type, const void *p, uint32_t n) {
   tx_enqueue(fd, fr, len);
 }
 /* Start sending a large frame (see tx_big): 0, or -1 when one is going already, the link is MQTT or the UART failed. */
-static int tx_send_big(int fd, const uint8_t *fr, size_t len) {
+static inline int tx_send_big(int fd, const uint8_t *fr, size_t len) {
   if (link_publish || tx_big || tx_failed || !len)
     return -1;
   tx_big = fr;
