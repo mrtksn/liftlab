@@ -112,6 +112,8 @@ def main():
     assert d['ok'] and d['esp32'] == 'armed' and d['arm'] and d['throttle'] == 0 and d['lq'] == 98 and d['peer'] == '192.168.2.191:60195', d
     d = m.dfb_status('angle mode: no channels from the radio (nothing sent to the ESP32); the ESP32 not heard yet; wifi with nobody yet: packets sent 0 (0 failed), got 0 (LQ 0%)')
     assert not d['ok'] and d['channels'] is False and d['peer'] is None and 'no pilot' in d['text'], d
+    assert m.dfb_status('the ESP32 runtime outputs held; telemetry age 0.02 s')['ok']
+    assert not m.dfb_status('the ESP32 runtime telemetry stale; telemetry age 1.20 s')['ok']
     d = m.dfb_status('disarmed; at 0.00 0.00 0.00, speed 0.00 0.00 0.00; position not settled yet')
     assert d['ok'] and 'esp32' not in d
     print("dfb_pi's status: the ESP32, the pilot's link, the sticks; not heard is a problem")

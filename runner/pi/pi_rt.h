@@ -94,7 +94,7 @@ static int pi_rt_ctl(pi_rt *P, const uint8_t *p, uint32_t n) {
   return mine && arg == PI_RT_ONLY;
 }
 /* No Pi program any more. */
-static void pi_rt_unload(pi_rt *P) { P->ready = 0; P->n_ide = 0; P->fc_n = 0; }
+static void pi_rt_unload(pi_rt *P) { P->ready = 0; P->n_ide = 0; }
 /* The flight controller's telemetry, as it comes. */
 static void pi_rt_fc(pi_rt *P, const uint8_t *p, uint32_t n, double t) {
   if (n < RT_T_S * 4 || n > sizeof P->fc) return;

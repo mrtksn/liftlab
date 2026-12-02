@@ -346,7 +346,7 @@ def dfb_status(txt):
     if 'arm' in d: bits.append(f"{'panel ' if d.get('panel') else ''}sticks: arm {'on' if d['arm'] else 'off'}, throttle {d['throttle']:.2f}")
     if pw: bits.append(power_text(pw))
     d['text'] = ' · '.join(bits) or txt[:80]
-    if d.get('esp32') == 'not heard yet': d['ok'] = False
+    if d.get('esp32') in ('not heard yet', 'runtime telemetry stale'): d['ok'] = False
     return d
 
 # ───────────────────────── talking to dfb_pi ─────────────────────────

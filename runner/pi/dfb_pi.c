@@ -847,6 +847,18 @@ int main(int argc, char **argv) {
         if (*s) {
           char reply[1000]; float px, py, pz; int pl = 1;
           int design = design_line(s, link, fc_state_t > 0 && t - fc_state_t < 1 && (fc_state == FC_ARMED || fc_state == FC_FAILSAFE), af_path, &n_mot, mot_name, t, reply, sizeof reply);
+          const int runtime_status = !strcmp(s, "status") && PIR.fc_n && PIR.fc_t >= fc_state_t;
+          if (runtime_status) {
+            const unsigned flags = (unsigned)PIR.fc[RT_T_FLAGS];
+            const char *state = t - PIR.fc_t >= 1 ? "telemetry stale" : !(flags & RT_F_PROGRAM) ? "online without a program" :
+                                flags & RT_F_STOPPED ? "program stopped" : flags & RT_F_PANIC ? "outputs held" : "program running";
+            snprintf(reply, sizeof reply, "the ESP32 runtime %s; telemetry age %.2f s", state, t - PIR.fc_t);
+            if (t - esp_said_t < 60) {
+              size_t end = strlen(reply);
+              snprintf(reply + end, sizeof reply - end, "; the ESP32 said %.0f s ago: %s", t - esp_said_t, esp_said);
+            }
+            design = 1;
+          }
           if (!design) design = flow_in_command(&FI, s, t, reply, (int)sizeof reply);   /* flow, flowcal: the camera's (no pilot's command) */
           if (!design) design = nav_map_command(&N, s, t, reply, (int)sizeof reply);   /* mapfix, mapanchor, mapguard, map: the navigation's map (a fix's time on this computer's clock: its pictures' and its range readings') */
           if (!design && (!strcmp(s, "cpu") || !strcmp(s, "cpu off"))) { loop_prof_said(&LP, s + 3 + (s[3] == ' '), LP_CMD, reply, sizeof reply); design = 1; }   /* where the processor time goes (loop_prof.h) */
@@ -959,7 +971,7 @@ int main(int argc, char **argv) {
             if (strncmp(s, "status", 6))
               fleet_engage(&FL, 0, &N, &o, "another command");
           }
-          if (!strncmp(s, "status", 6) && sticks) {           /* angle mode: what the pilot's sticks say, and the ESP32's state (not the navigation's pilot) */
+          if (!runtime_status && !strncmp(s, "status", 6) && sticks) {           /* angle mode: what the pilot's sticks say, and the ESP32's state (not the navigation's pilot) */
             fc_cmd sc; int have = radio_here && !rc_stick_cmd(&RCI, t, &sc);
             if (have) snprintf(reply, sizeof reply, "angle mode: sticks arm %s, throttle %.2f, roll %+.2f, pitch %+.2f, yaw %+.2f; the ESP32 %s",
                                sc.arm ? "on" : "off", (double)sc.throttle, (double)sc.roll, (double)sc.pitch, (double)sc.yaw, fc_state_t > 0 ? fc_state_name((int)fc_state) : "not heard yet");

@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -70,6 +71,21 @@ static void lab_read(void) {
       at += 8 + ((len + 3) & ~3u);
     }
   }
+}
+/* Query the same command port the installed monitor uses, independently of the lab peer. */
+static int status_contains(const char *state) {
+  int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  if (fd < 0) return 0;
+  struct timeval timeout = {1, 0};
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+  struct sockaddr_in addr = lab_to; addr.sin_port = htons(14595);
+  char reply[1024];
+  sendto(fd, "status", 6, 0, (struct sockaddr *)&addr, sizeof addr);
+  ssize_t n = recv(fd, reply, sizeof reply - 1, 0);
+  close(fd);
+  if (n <= 0) return 0;
+  reply[n] = 0;
+  return strstr(reply, state) != NULL;
 }
 static int heard(const char *s) { for (int i = 0; i < said_n; i++) if (strstr(said[i], s)) return 1; return 0; }
 
@@ -225,6 +241,9 @@ int main(int argc, char **argv) {
   CHECK(ok_pi_panic, "the Pi's program asks for panic: the ESP32 panics, and says the Pi asked");
   CHECK(ok_pi_only, "a stop for the Pi alone: its knobs go back to their values, the ESP32 flies on");
   CHECK(ok_pi_gone, "no Pi program: the page's knobs go to the ESP32 as they are");
+  CHECK(status_contains("the ESP32 runtime outputs held;"), "monitor hears runtime telemetry with the Pi program unloaded");
+  usleep(1100000);
+  CHECK(status_contains("the ESP32 runtime telemetry stale;"), "monitor detects interrupted runtime telemetry");
   kill(pid, SIGTERM); waitpid(pid, 0, 0);
   printf(fails ? "%d FAILED\n" : "the runtime through the Pi: ok\n", fails);
   return fails ? 1 : 0;
