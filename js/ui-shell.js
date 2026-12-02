@@ -79,7 +79,6 @@ const UI_PANELS = {
     root: document.getElementById('readoutTabs'), label: 'Readouts',
     items: READOUT_TABS, initial: 'flight', storageKey: 'drone-force-bench-v1-rtab',
     onChange(key) {
-      if (key === 'flight') requestAnimationFrame(drawChart);
       if (key === 'health') renderHealth(true);
     },
   }),

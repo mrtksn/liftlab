@@ -97,6 +97,23 @@ function pilotStep(dt) {
   if (y) { let a = setpoint.yaw + y * L.yaw * dt; a = ((a + 180) % 360 + 360) % 360 - 180; setpoint.yaw = a; }
   ctl.vRef = pilot.vref.slice();
 }
+// A program's sticks (its panel sliders with a "stick": rt-program.js RT_STICKS): the keys and pads move them as a
+// handset's would. The throttle stays where it's left (Climb and Descend move it); roll, pitch and yaw spring back
+// to the middle, and go as far as the flying level lets them (Gentle, Normal, Sport). A slider moved on the panel
+// keeps its value until a key moves it again.
+const STICK_REACH = { gentle: 0.35, normal: 0.65, sport: 1 }, STICK_THROTTLE_RATE = 0.5;   // [of the range a second]
+function pilotSticks(R, dt) {
+  if (!R.sticks) R.sticks = R.C.panel.knobs.filter(k => k.stick).map(k => ({ k, was: null }));
+  if (!R.sticks.length) return;
+  const h = c => isHeld(c) ? 1 : 0, reach = STICK_REACH[pilot.level] || STICK_REACH.normal;
+  const want = { roll: h('right') - h('left'), pitch: h('fwd') - h('back'), yaw: h('yawR') - h('yawL') }, climb = h('up') - h('down');
+  for (const x of R.sticks) {
+    const k = x.k, span = k.max - k.min;
+    if (k.stick === 'throttle') { if (climb) R.knobs[k.name] = clamp((R.knobs[k.name] ?? k.value) + climb * STICK_THROTTLE_RATE * span * dt, k.min, k.max); continue; }
+    const v = (k.min + k.max) / 2 + want[k.stick] * reach * span / 2;
+    if (v !== x.was) { R.knobs[k.name] = v; x.was = v; }
+  }
+}
 function pilotHold() {   // hold where the flight software believes it is
   if (typeof liveOn === 'function' && liveOn()) { radioHold(); flashCtl('hold'); return; }   // the real drone's hold switch
   if (!est.havePos) return;   // no position estimate (no navigation): nothing to hold

@@ -817,4 +817,5 @@ function pushHist() {
   const E = m3m(m3T(R), est.R); hist.est.push(Math.acos(clamp((E[0] + E[4] + E[8] - 1) / 2, -1, 1)) * R2D);
   if (hist.t.length > HMAX) { for (const k in hist) hist[k].shift(); }
   if (S.steps % 200 === 0) { trail.push(hub); if (trail.length > 600) trail.shift(); }
+  if (typeof fvSample === 'function') fvSample();   // (the Flight readouts' charts: flight-views.js)
 }

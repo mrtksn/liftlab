@@ -1,0 +1,361 @@
+'use strict';
+// The FC lab's pictures in LiftLab (they were fc-lab.html's, before the lab became the IDE):
+// - the charts (Flight readouts → Sensors & motors): grouped, one group at a time, each with its legend keys (click to
+//   hide), its scale (Auto or Fixed), a crosshair on every chart at the moment hovered, over the last 5, 10 or 30 s;
+// - the motor test (Flight readouts): hold a motor's button and it spins at the test throttle, disarmed only. A design
+//   with a program runs it through the program's own knobs (a panel slider marked "test": "motor" and one "test":
+//   "throttle", as the starter has them), the way it would on the drone; one without (the old flight core) straight
+//   to its ESC (simBenchSet);
+// - the airframe from above (Ground → Telemetry): the motors where they sit, which way they spin, each filled by its
+//   command, the centre of mass, the IMU, a scale; its mass, span and what a hover needs.
+// The simulated drone feeds them (fvSample, from pushHist: 50 times a simulated second, the selected drone only).
+
+const FV = { rings: new Map(), owner: null, lastT: -Infinity, charts: [], builtKey: '', hoverT: null, tNow: 0, paused: false,
+  group: 'att', win: 10, test: null, testTimer: 0, sel: -1, hits: [] };
+const fvStore = {
+  get(k, d) { try { const v = localStorage.getItem('liftlab.fv.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('liftlab.fv.' + k, JSON.stringify(v)); } catch (e) {} },
+};
+FV.group = fvStore.get('group', 'att'); FV.win = fvStore.get('win', 10);
+const fvCss = (n, fb = '#888') => (getComputedStyle(document.body).getPropertyValue(n) || '').trim() || fb;
+const fvColor = i => `--s${Math.min(i + 1, 8)}`;   // a motor's colour, the same on the airframe, the charts and the test
+
+/* ── the samples: a ring per channel, on the simulator's clock [s] ── */
+const FV_RING = 1 << 12;   // 80 s at 50 a second
+class FvRing {
+  constructor() { this.t = new Float64Array(FV_RING); this.v = new Float32Array(FV_RING); this.n = 0; this.i = 0; }
+  push(t, v) { this.t[this.i] = t; this.v[this.i] = v; this.i = (this.i + 1) & (FV_RING - 1); if (this.n < FV_RING) this.n++; }
+  lastT() { return this.n ? this.t[(this.i - 1) & (FV_RING - 1)] : -Infinity; }
+  back(t0, fn) { for (let k = 1; k <= this.n; k++) { const j = (this.i - k) & (FV_RING - 1); fn(this.t[j], this.v[j]); if (this.t[j] < t0) break; } }
+  at(t) { for (let k = 1; k <= this.n; k++) { const j = (this.i - k) & (FV_RING - 1); if (this.t[j] <= t) return this.v[j]; } return null; }
+}
+const fvPut = (k, t, v) => { if (!Number.isFinite(v)) return; let r = FV.rings.get(k); if (!r) FV.rings.set(k, r = new FvRing()); r.push(t, v); };
+function fvClear() { FV.rings.clear(); FV.lastT = -Infinity; }
+const fvImu = () => cfg.comps.find(c => c.type === 'sensor' && c.kind === 'imu');
+// What tick shows (the runtime's telemetry: rt_core.h's layout)
+function fvShow() {
+  const R = typeof brt !== 'undefined' && brt.rt; if (!R || !R.tel) return [];
+  const f = R.tel, nOut = f[9] | 0, nShow = f[10] | 0, base = 11 + 21 + nOut;
+  return R.C.panel.show.slice(0, nShow).map((n, i) => [n, f[base + i]]);
+}
+function fvSample() {
+  if (typeof fleet !== 'undefined' && fleet.ready && fleet.active !== fleet.selected) return;   // (the drone shown only)
+  const owner = typeof fleet !== 'undefined' ? fleet.selected : null, t = S.t;
+  if (owner !== FV.owner || t < FV.lastT) { fvClear(); FV.owner = owner; }
+  FV.lastT = t;
+  const R = qmat(S.q);
+  fvPut('roll', t, Math.atan2(R[7], R[8]) * R2D); fvPut('pitch', t, Math.asin(clamp(-R[6], -1, 1)) * R2D); fvPut('yaw', t, Math.atan2(R[3], R[0]) * R2D);
+  const imu = fvImu(), L = imu && sens.get(imu.id);
+  if (L && L.latest) { const g = L.latest.gyro, a = L.latest.accel; ['gx', 'gy', 'gz'].forEach((k, i) => fvPut(k, t, g[i] * R2D)); ['ax', 'ay', 'az'].forEach((k, i) => fvPut(k, t, a[i])); }
+  actuators().forEach((c, i) => { const st = act.get(c.id); if (st) fvPut('m' + i, t, st.u); });
+  const rt = brt.rt, thr = rt && rt.C.panel.knobs.find(k => k.stick === 'throttle');
+  if (thr) fvPut('thr', t, (rt.knobs[thr.name] - thr.min) / (thr.max - thr.min));
+  if (hread && hread.b && hread.b.V > 0) fvPut('vbatt', t, hread.b.V);
+  fvPut('h', t, S.p[2]);
+  const drv = est.drv || {}; if (drv.baro) fvPut('baro', t, drv.baro.alt);
+  for (const [n, v] of fvShow()) fvPut('show.' + n, t, v);
+}
+
+/* ── the charts ── */
+const FV_GROUPS = [{ id: 'att', name: 'Attitude & IMU' }, { id: 'mot', name: 'Motors & power' }, { id: 'hgt', name: 'Height' }, { id: 'prog', name: 'Your program' }, { id: 'all', name: 'All' }];
+function fvChartDefs() {
+  const xyz = (keys, names) => keys.map((k, i) => ({ k, label: names[i], color: fvColor(i) }));
+  const motors = actuators().map((c, i) => ({ k: 'm' + i, label: c.name || 'M' + (i + 1), color: fvColor(i) }));
+  const rt = brt.rt, thr = rt && rt.C.panel.knobs.some(k => k.stick === 'throttle'), show = rt ? rt.C.panel.show : [];
+  const defs = [
+    { g: 'att', id: 'att', title: 'Attitude', unit: '°', series: [...xyz(['roll', 'pitch'], ['roll', 'pitch']), { k: 'yaw', label: 'yaw', color: fvColor(2), off: true }],
+      empty: 'The simulated drone\'s true attitude' },
+    { g: 'att', id: 'gyro', title: 'Gyro (the IMU\'s own axes)', unit: '°/s', series: xyz(['gx', 'gy', 'gz'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
+    { g: 'att', id: 'acc', title: 'Accelerometer (specific force, the IMU\'s axes)', unit: 'm/s²', series: xyz(['ax', 'ay', 'az'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
+    { g: 'mot', id: 'mot', title: 'Motor commands', unit: '0–1', fixed: [0, 1], series: [...motors, ...(thr ? [{ k: 'thr', label: 'throttle stick', ref: true }] : [])] },
+    { g: 'mot', id: 'batt', title: 'Battery', unit: 'V', series: [{ k: 'vbatt', label: 'pack', color: fvColor(0) }] },
+    { g: 'hgt', id: 'h', title: 'Height', unit: 'm', series: [{ k: 'h', label: 'true', color: fvColor(0) }, { k: 'baro', label: 'barometer', color: fvColor(1) }] },
+  ];
+  if (show.length) defs.push({ g: 'prog', id: 'show', title: 'What tick shows', unit: '', series: show.map((n, i) => ({ k: 'show.' + n, label: n, color: fvColor(i) })) });
+  return defs;
+}
+const fvKey = () => { const rt = brt.rt; return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', rt ? 1 : 0, FV.group].join('|'); };
+function fvBuildCharts() {
+  const sec = document.getElementById('fvChartsSec'); if (!sec) return;
+  FV.builtKey = fvKey();
+  const defs = fvChartDefs(), groups = FV_GROUPS.filter(g => g.id === 'all' || defs.some(d => d.g === g.id));
+  if (!groups.some(g => g.id === FV.group)) FV.group = 'att';
+  const tabs = sec.querySelector('.fv-tabs'); tabs.textContent = '';
+  for (const g of groups) {
+    const n = g.id === 'all' ? defs.length : defs.filter(d => d.g === g.id).length;
+    tabs.append(el('button', { type: 'button', role: 'tab', 'aria-selected': String(g.id === FV.group), onclick: () => { FV.group = g.id; fvStore.set('group', g.id); fvBuildCharts(); } }, g.name, el('span', { class: 'n', text: String(n) })));
+  }
+  const box = sec.querySelector('.fv-charts'); box.textContent = ''; FV.charts = [];
+  const hidden = fvStore.get('hidden', {});
+  for (const d of defs.filter(d => FV.group === 'all' || d.g === FV.group)) {
+    const legend = el('div', { class: 'lab-legend' }), canvas = el('canvas'), wrap = el('div', { class: 'lab-canvas', 'data-empty': d.empty || 'No data yet' }, canvas);
+    const note = el('span', { class: 'fv-note' }), tools = el('span', { class: 'lab-chart-tools' }, note);
+    const card = el('section', { class: 'lab-chart', 'aria-label': d.title }, el('div', { class: 'lab-chart-head' }, el('h3', { text: d.title }), el('span', { class: 'unit', text: d.unit }), tools), legend, wrap);
+    const c = { ...d, card, canvas, note, lock: null, range: null };
+    fvScaleControls(c, tools);
+    for (const s of c.series) {
+      const hk = d.id + '.' + s.k, on = hidden[hk] != null ? !hidden[hk] : !s.off, val = el('span', { class: 'val', text: '–' });
+      const key = el('button', { class: 'lab-key', type: 'button', 'aria-pressed': String(on), title: 'Show or hide ' + s.label },
+        el('span', { class: 'sw' + (s.ref ? ' dash' : ''), style: s.ref ? '' : `background:var(${s.color})` }), s.label, val);
+      key.addEventListener('click', () => { s.on = !s.on; key.setAttribute('aria-pressed', String(s.on)); const h = fvStore.get('hidden', {}); h[hk] = !s.on; fvStore.set('hidden', h); });
+      s.on = on; s.val = val; legend.append(key);
+    }
+    canvas.addEventListener('pointermove', ev => { const r = canvas.getBoundingClientRect(); FV.hoverT = fvTAtX(c, ev.clientX - r.left); });
+    canvas.addEventListener('pointerleave', () => { FV.hoverT = null; });
+    box.append(card); FV.charts.push(c);
+  }
+}
+// each chart's vertical scale: Auto (fits what is shown) or Fixed (a range you set; what is beyond it is cut off)
+function fvScaleControls(c, tools) {
+  const locks = fvStore.get('scale', {}); c.lock = Array.isArray(locks[c.id]) ? locks[c.id] : null;
+  const num = v => el('input', { type: 'number', step: 'any', class: 'lab-scale-in', value: v == null ? '' : String(v) });
+  const loIn = num(c.lock && c.lock[0]), hiIn = num(c.lock && c.lock[1]);
+  loIn.setAttribute('aria-label', c.title + ': bottom of the scale'); hiIn.setAttribute('aria-label', c.title + ': top of the scale');
+  const range = el('span', { class: 'lab-scale-range' }, loIn, el('span', { class: 'to', text: '…' }), hiIn);
+  const btn = el('button', { type: 'button', class: 'lab-scale', title: 'Auto: the scale fits what is shown. Fixed: a range you set, and what is beyond it is cut off.' });
+  const save = () => { const L = fvStore.get('scale', {}); if (c.lock) L[c.id] = c.lock; else delete L[c.id]; fvStore.set('scale', L); };
+  const show = () => { btn.setAttribute('aria-pressed', String(!c.lock)); btn.textContent = c.lock ? 'Fixed' : 'Auto'; range.hidden = !c.lock; if (c.lock) { loIn.value = String(+c.lock[0].toPrecision(4)); hiIn.value = String(+c.lock[1].toPrecision(4)); } };
+  btn.addEventListener('click', () => {
+    if (c.lock) c.lock = null;
+    else { const [lo, hi] = c.range || c.fixed || [-1, 1], { step } = fvTicks(lo, hi); c.lock = [Math.floor(lo / step + 1e-9) * step, Math.ceil(hi / step - 1e-9) * step].map(v => +v.toPrecision(6)); }
+    save(); show();
+  });
+  const edit = () => {
+    const lo = parseFloat(loIn.value), hi = parseFloat(hiIn.value), ok = Number.isFinite(lo) && Number.isFinite(hi) && hi > lo;
+    if (ok) { c.lock = [lo, hi]; save(); } loIn.classList.toggle('bad', !ok); hiIn.classList.toggle('bad', !ok);
+  };
+  for (const i of [loIn, hiIn]) { i.addEventListener('change', edit); i.addEventListener('keydown', e => { if (e.key === 'Enter') { edit(); i.blur(); } }); }
+  tools.append(range, btn); show();
+}
+const FV_PAD = { l: 42, r: 8, t: 6, b: 18 };
+function fvTAtX(c, x) { const w = c.canvas.clientWidth - FV_PAD.l - FV_PAD.r; return FV.tNow - FV.win + Math.max(0, Math.min(1, (x - FV_PAD.l) / w)) * FV.win; }
+function fvTicks(lo, hi, n = 4) {
+  const span = hi - lo || 1, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), st = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n + 0.5) || raw;
+  const out = []; for (let v = Math.ceil(lo / st) * st; v <= hi + st * 1e-6; v += st) out.push(Math.abs(v) < st * 1e-9 ? 0 : v);
+  return { ticks: out, step: st };
+}
+function fvDrawChart(c, t1) {
+  const cv = c.canvas, dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight, win = FV.win;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const t0 = t1 - win, pw = W - FV_PAD.l - FV_PAD.r, ph = H - FV_PAD.t - FV_PAD.b;
+  let lo = Infinity, hi = -Infinity, any = false;
+  for (const s of c.series) {
+    const r = FV.rings.get(s.k); if (!r || !r.n) continue;
+    r.back(t0, (t, v) => { if (t >= t0 && t <= t1) { any = true; if (s.on) { if (v < lo) lo = v; if (v > hi) hi = v; } } });
+  }
+  c.card.classList.toggle('no-data', !any);
+  if (c.lock) {
+    const over = any && hi > c.lock[1], under = any && lo < c.lock[0];
+    setText(c.note, over && under ? '▲▼ beyond the scale' : over ? '▲ above the scale' : under ? '▼ below the scale' : '');
+    [lo, hi] = c.lock;
+  } else {
+    setText(c.note, '');
+    if (c.fixed) { lo = Math.min(c.fixed[0], lo); hi = Math.max(c.fixed[1], hi); }
+    if (!Number.isFinite(lo)) { lo = -1; hi = 1; }
+    if (hi - lo < 1e-3) { lo -= 0.5; hi += 0.5; }
+    const pad = c.fixed && lo >= c.fixed[0] && hi <= c.fixed[1] ? 0 : (hi - lo) * 0.08; lo -= pad; hi += pad;
+  }
+  c.range = [lo, hi];
+  const { ticks, step } = fvTicks(lo, hi), X = t => FV_PAD.l + (t - t0) / win * pw, Y = v => FV_PAD.t + (1 - (v - lo) / (hi - lo)) * ph;
+  const muted = fvCss('--muted'), grid = fvCss('--grid'), gridS = fvCss('--grid-strong');
+  g.font = `10px ${fvCss('--f-mono', 'monospace')}`; g.textBaseline = 'middle'; g.textAlign = 'right';
+  for (const v of ticks) {
+    const y = Math.round(Y(v)) + 0.5; g.strokeStyle = v === 0 ? gridS : grid; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(FV_PAD.l, y); g.lineTo(W - FV_PAD.r, y); g.stroke();
+    g.fillStyle = muted; g.fillText(step < 0.1 ? v.toFixed(2) : step < 1 ? v.toFixed(1) : v.toFixed(0), FV_PAD.l - 6, y);
+  }
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const xs = win <= 5 ? 1 : win <= 10 ? 2 : 5;
+  for (let s = 0; s <= win; s += xs) { const x = X(t1 - s); g.fillStyle = muted; g.fillText(s ? `−${s} s` : 'now', Math.min(Math.max(x, FV_PAD.l + 12), W - FV_PAD.r - 12), H - 4); }
+  if (!any) return;
+  g.save(); g.beginPath(); g.rect(FV_PAD.l, FV_PAD.t - 2, pw, ph + 4); g.clip(); g.lineJoin = 'round'; g.lineCap = 'round';
+  for (const s of c.series) {
+    const r = FV.rings.get(s.k); if (!s.on || !r || !r.n) continue;
+    g.strokeStyle = s.ref ? fvCss('--trace-ref') : fvCss(s.color); g.lineWidth = s.ref ? 1.5 : 1.75; g.setLineDash(s.ref ? [5, 4] : []);
+    g.beginPath(); let first = true, lastT = null;
+    r.back(t0, (t, v) => { if (t > t1) return; if (lastT != null && lastT - t > 0.5) first = true; const x = X(t), y = Y(v); if (first) { g.moveTo(x, y); first = false; } else g.lineTo(x, y); lastT = t; });
+    g.stroke();
+  }
+  g.setLineDash([]); g.restore();
+  if (FV.hoverT != null && FV.hoverT >= t0 && FV.hoverT <= t1) {   // the crosshair: every chart, each trace's value there
+    const x = Math.round(X(FV.hoverT)) + 0.5; g.strokeStyle = fvCss('--ink-2'); g.lineWidth = 1; g.globalAlpha = 0.6;
+    g.beginPath(); g.moveTo(x, FV_PAD.t); g.lineTo(x, FV_PAD.t + ph); g.stroke(); g.globalAlpha = 1;
+    for (const s of c.series) {
+      const r = FV.rings.get(s.k); if (!s.on || !r) continue; const v = r.at(FV.hoverT); if (v == null || v < lo || v > hi) continue;
+      g.beginPath(); g.arc(x, Y(v), 4, 0, 2 * Math.PI); g.fillStyle = s.ref ? fvCss('--trace-ref') : fvCss(s.color); g.fill(); g.lineWidth = 2; g.strokeStyle = fvCss('--panel'); g.stroke();
+    }
+    g.fillStyle = fvCss('--ink-2'); g.textAlign = x > W - 70 ? 'right' : 'left'; g.font = `11px ${fvCss('--f-mono', 'monospace')}`;
+    g.fillText(`${(FV.hoverT - t1).toFixed(2)} s`, x + (x > W - 70 ? -6 : 6), FV_PAD.t + 10);
+  }
+}
+function fvLegendValues(c, t1) {
+  for (const s of c.series) {
+    const r = FV.rings.get(s.k), v = r && r.n ? (FV.hoverT != null ? r.at(FV.hoverT) : r.lastT() > t1 - 1 ? r.at(t1 + 1) : null) : null;
+    setText(s.val, v == null ? '–' : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
+  }
+}
+function fvChartsSection() {
+  const sec = document.getElementById('fvChartsSec'); if (!sec || sec.dataset.built) return;
+  sec.dataset.built = '1';
+  const winSeg = el('div', { class: 'seg seg-xs', role: 'group', 'aria-label': 'How far back' });
+  for (const w of [5, 10, 30]) winSeg.append(el('button', { type: 'button', 'aria-pressed': String(w === FV.win), text: w + ' s', onclick: e => { FV.win = w; fvStore.set('win', w); for (const b of winSeg.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } }));
+  const pause = el('button', { class: 'btn sm', type: 'button', 'aria-pressed': 'false', text: 'Hold', title: 'Hold the charts where they are (the simulation runs on)' });
+  pause.addEventListener('click', () => { FV.paused = !FV.paused; pause.setAttribute('aria-pressed', String(FV.paused)); pause.textContent = FV.paused ? 'Go on' : 'Hold'; });
+  sec.append(el('div', { class: 'fv-bar' }, el('div', { class: 'lab-tabs fv-tabs', role: 'tablist', 'aria-label': 'Which charts' }), el('span', { class: 'fv-spacer' }), winSeg, pause),
+    el('div', { class: 'fv-charts' }), el('p', { class: 'hint', text: 'Hover a chart to read every trace at that moment; click a legend entry to hide it.' }));
+  fvBuildCharts();
+}
+
+/* ── the motor test ── */
+function fvTestKnobs() {
+  const R = brt.rt; if (!R) return null;
+  const m = R.C.panel.knobs.find(k => k.test === 'motor'), t = R.C.panel.knobs.find(k => k.test === 'throttle');
+  return m && t ? { R, m, t } : null;
+}
+const fvArmed = () => { const R = brt.rt; return R ? !!R.C.panel.knobs.find(k => k.kind === 'switch' && /arm/i.test(k.name) && R.knobs[k.name] > 0.5) : brt.fcState === 1 || brt.fcState === 2; };
+function fvTestPush() {
+  const i = FV.test; if (i == null) return;
+  const u = +document.getElementById('fvTestThr').value, n = actuators().length, say = t => setText(document.getElementById('fvTestWhy'), t);
+  if (runtimeOn()) {
+    const K = fvTestKnobs();
+    if (!K) { say('The program has no motor test: give its panel a slider with "test": "motor" (1 the first motor, one past the last all of them) and one with "test": "throttle", and have tick spin them (the starter does).'); return; }
+    K.R.knobs[K.m.name] = i === 'all' ? n + 1 : i + 1; K.R.knobs[K.t.name] = clamp(u, K.t.min, K.t.max);
+    const st = runtimeState(); say(st && st[0] !== 'Running' ? `The program is ${st[0]}: Run it (Your program, above) and the motors follow.` : fvArmed() ? 'Armed: the program flies, not the test. Turn Arm off.' : '');
+  } else {
+    const why = simBenchSet(i === 'all' ? 0 : i, u);
+    if (!why && i === 'all' && brt.bench) { brt.bench.vals = actuators().map(() => u); delete brt.bench.i; }
+    say(why ? 'Not now: ' + why : '');
+  }
+}
+function fvTestStart(i) { FV.test = i; FV.sel = i === 'all' ? -1 : i; fvTestPush(); clearInterval(FV.testTimer); FV.testTimer = setInterval(fvTestPush, 100); }
+function fvTestStop() {
+  if (FV.test == null) return; FV.test = null; clearInterval(FV.testTimer);
+  if (runtimeOn()) { const K = fvTestKnobs(); if (K) K.R.knobs[K.m.name] = 0; } else simBenchSet(-1, 0);
+}
+function fvTestSection() {
+  const sec = document.getElementById('fvTestSec'); if (!sec) return;
+  const names = actuators().map(c => c.name || ''), key = names.join('|');
+  if (sec.dataset.k === key) return;
+  fvTestStop(); sec.dataset.k = key; sec.textContent = '';
+  const thr = el('input', { type: 'range', id: 'fvTestThr', min: 0, max: 1, step: 0.01, value: fvStore.get('testThr', 0.1), 'aria-label': 'Motor test throttle' }), val = el('span', { class: 'rt-v' });
+  const showThr = () => { val.textContent = Math.round(+thr.value * 100) + '%'; fvStore.set('testThr', +thr.value); }; thr.addEventListener('input', showThr); showThr();
+  const btns = el('div', { class: 'lab-motor-btns' });
+  const hold = (b, i) => {
+    const up = () => { b.classList.remove('held'); fvTestStop(); };
+    b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} b.classList.add('held'); fvTestStart(i); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
+    b.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); b.classList.add('held'); fvTestStart(i); } });
+    b.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); up(); } });
+    b.addEventListener('blur', up);
+  };
+  names.forEach((n, i) => { const b = el('button', { type: 'button', title: `Hold to spin ${n || 'M' + (i + 1)}` }, el('i', { style: `background:var(${fvColor(i)})` }), n || 'M' + (i + 1), el('small', { text: `motor ${i + 1}` })); hold(b, i); btns.append(b); });
+  if (names.length > 1) { const b = el('button', { type: 'button', title: 'Hold to spin all of them' }, 'All', el('small', { text: `${names.length} motors` })); hold(b, 'all'); btns.append(b); }
+  sec.append(el('h2', { 'data-src': 'you' }, 'Motor test'),
+    el('p', { class: 'hint', text: 'Disarmed only. Hold a motor\'s button and it spins at this throttle; let go and it stops. With a program, through its own motor test knobs, as on the drone.' }),
+    el('label', { class: 'rt-knob' }, el('span', { text: 'Throttle' }), thr, val), btns, el('p', { class: 'hint', id: 'fvTestWhy', 'aria-live': 'polite' }));
+  if (!names.length) btns.append(el('p', { class: 'hint', text: 'No motors on the design.' }));
+}
+
+/* ── the airframe from above (Ground → Telemetry) ── */
+// The design's geometry: each motor where it sits from the design's centre of mass, its full thrust, which way it spins.
+function fvGeometry() {
+  const ms = actuators(); if (!ms.length || !model) return null;
+  const c0 = model.c, motors = ms.map((c, i) => {
+    const P = rotorNow(c, restAngle), r = sub(P.p, c0);
+    return { i, name: c.name || 'M' + (i + 1), r, F: c.tmax * Math.max(0, P.d[2]), cw: spinOf(c) * P.d[2] < 0 };
+  });
+  const imu = fvImu(), reach = Math.max(0.02, ...motors.map(m => Math.hypot(m.r[0], m.r[1]))), up = motors.reduce((a, m) => a + m.F, 0);
+  return { motors, reach, m: model.m, imu: imu ? sub(imu.pos, c0) : null, hover: up > 0 ? model.m * G / up : null };
+}
+function fvNiceLen(m) { return [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10].find(x => x >= m) || 20; }
+function fvCog(g, x, y, r, color, ring) {
+  g.save(); g.lineWidth = 2; g.strokeStyle = ring; g.beginPath(); g.arc(x, y, r + 1.5, 0, 2 * Math.PI); g.stroke();
+  g.fillStyle = ring; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill(); g.fillStyle = color;
+  for (const a of [0, Math.PI]) { g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, a - Math.PI / 2, a); g.closePath(); g.fill(); }
+  g.lineWidth = 1.5; g.strokeStyle = color; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.stroke(); g.restore();
+}
+function fvDrawAirframe(cv, geo, u) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return [];
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const ink = fvCss('--ink'), muted = fvCss('--muted'), line = fvCss('--line-strong'), panel = fvCss('--panel'), panel2 = fvCss('--panel-2');
+  if (!geo) { g.fillStyle = muted; g.font = `12px ${fvCss('--f-body', 'sans-serif')}`; g.textAlign = 'center'; g.fillText('No motors on the design yet', W / 2, H / 2); return []; }
+  const n = geo.motors.length, cx = W / 2, cy = H / 2 + 6;
+  let dmin = Infinity;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const a = geo.motors[i].r, b = geo.motors[j].r; dmin = Math.min(dmin, Math.hypot(a[0] - b[0], a[1] - b[1])); }
+  if (!Number.isFinite(dmin) || dmin < 1e-3) dmin = geo.reach;
+  const fit = Math.min(W, H - 34) / 2 - 6, s0 = fit / (geo.reach + 0.42 * dmin), rDisc = Math.max(12, Math.min(34, 0.36 * dmin * s0)), s = (fit - rDisc) / geo.reach;
+  const P = r => [cx - r[1] * s, cy - r[0] * s];   // x forward is up, y left is left
+  g.strokeStyle = muted; g.fillStyle = muted; g.lineWidth = 1.5;
+  const ay0 = cy - geo.reach * s * 0.35, ay1 = cy - geo.reach * s * 0.62;
+  g.beginPath(); g.moveTo(cx, ay0); g.lineTo(cx, ay1); g.stroke();
+  g.beginPath(); g.moveTo(cx, ay1); g.lineTo(cx - 4.5, ay1 + 7); g.lineTo(cx + 4.5, ay1 + 7); g.closePath(); g.fill();
+  g.font = `10px ${fvCss('--f-mono', 'monospace')}`; g.textAlign = 'center'; g.fillText('front', cx, 12);
+  g.strokeStyle = line; g.lineWidth = 3; g.lineCap = 'round';
+  for (const m of geo.motors) { const [x, y] = P(m.r); g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); }
+  g.fillStyle = panel2; g.strokeStyle = line; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, Math.max(8, rDisc * 0.45), 0, 2 * Math.PI); g.fill(); g.stroke();
+  const hits = [];
+  geo.motors.forEach((m, i) => {
+    const [x, y] = P(m.r), col = fvCss(fvColor(i)), v = u ? clamp(u[i] || 0, 0, 1) : 0, sel = i === FV.sel || FV.test === 'all';
+    g.fillStyle = panel; g.strokeStyle = sel ? ink : line; g.lineWidth = sel ? 2.5 : 1.5;
+    g.beginPath(); g.arc(x, y, rDisc, 0, 2 * Math.PI); g.fill(); g.stroke();
+    g.globalAlpha = 0.16 + 0.5 * v; g.fillStyle = col; g.beginPath(); g.arc(x, y, rDisc - 5, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1;
+    g.strokeStyle = col; g.lineWidth = 4; g.lineCap = 'butt';
+    if (v > 0) { g.beginPath(); g.arc(x, y, rDisc - 2.5, -Math.PI / 2, -Math.PI / 2 + v * 2 * Math.PI); g.stroke(); }
+    // its spin: an arc outside the disc, its arrow the way the prop turns seen from above
+    const a0 = -Math.PI * 0.95, a1 = -Math.PI * 0.55, rr = rDisc + 5, ae = m.cw ? a1 : a0, ex = x + rr * Math.cos(ae), ey = y + rr * Math.sin(ae), td = m.cw ? ae + Math.PI / 2 : ae - Math.PI / 2;
+    g.strokeStyle = muted; g.fillStyle = muted; g.lineWidth = 1.25; g.lineCap = 'round';
+    g.beginPath(); g.arc(x, y, rr, a0, a1); g.stroke();
+    g.beginPath(); g.moveTo(ex + 5 * Math.cos(td), ey + 5 * Math.sin(td)); g.lineTo(ex + 4 * Math.cos(td + 2.2), ey + 4 * Math.sin(td + 2.2)); g.lineTo(ex + 4 * Math.cos(td - 2.2), ey + 4 * Math.sin(td - 2.2)); g.closePath(); g.fill();
+    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `600 ${rDisc > 22 ? 12 : 10}px ${fvCss('--f-body', 'sans-serif')}`; g.fillText(m.name.length > 6 ? `M${i + 1}` : m.name, x, y - (rDisc > 18 ? 6 : 0));
+    if (rDisc > 18) { g.font = `11px ${fvCss('--f-mono', 'monospace')}`; g.fillStyle = muted; g.fillText(u ? `${Math.round(v * 100)}%` : '–', x, y + 8); }
+    g.textBaseline = 'alphabetic';
+    hits.push({ i, x, y, r: rDisc });
+  });
+  if (geo.imu) { const [x, y] = P(geo.imu); g.strokeStyle = muted; g.lineWidth = 1.25; g.strokeRect(x - 4, y - 4, 8, 8); }
+  fvCog(g, cx, cy, 6, fvCss('--ink-2', ink), panel);
+  const len = fvNiceLen(geo.reach * 0.5), px = len * s;
+  g.strokeStyle = muted; g.fillStyle = muted; g.lineWidth = 1.25; g.lineCap = 'butt';
+  g.beginPath(); g.moveTo(10, H - 10); g.lineTo(10 + px, H - 10); g.moveTo(10, H - 14); g.lineTo(10, H - 6); g.moveTo(10 + px, H - 14); g.lineTo(10 + px, H - 6); g.stroke();
+  g.font = `10px ${fvCss('--f-mono', 'monospace')}`; g.textAlign = 'left'; g.fillText(len < 1 ? `${Math.round(len * 100)} cm` : `${len} m`, 14 + px, H - 7);
+  return hits;
+}
+// Ground → Telemetry's Airframe instrument (gs-ui.js puts it first among the instruments)
+function fvAirframeNode() {
+  const cv = el('canvas', { class: 'fv-airframe', id: 'fvAirframe', role: 'img', 'aria-label': 'The airframe from above: each motor where it sits, which way it spins, filled by its command' });
+  cv.addEventListener('click', e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, h = FV.hits.find(q => Math.hypot(q.x - x, q.y - y) <= q.r); FV.sel = h ? (FV.sel === h.i ? -1 : h.i) : -1; });
+  return el('section', { class: 'gs-instrument fv-airframe-box' }, el('h3', { text: 'Airframe' }), cv,
+    el('div', { class: 'lab-cog-legend' }, el('span', {}, el('i', { style: '--c:var(--ink-2)' }), 'centre of mass (the design\'s)'), el('span', {}, el('s'), 'IMU')),
+    el('dl', { class: 'lab-facts', id: 'fvFacts' }));
+}
+let fvGeoKey = '', fvGeo = null;
+function fvAirframeFrame() {
+  const cv = document.getElementById('fvAirframe'); if (!cv || !cv.offsetParent) return;
+  const key = JSON.stringify([actuators().map(c => [c.pos, c.tmax, c.spin, c.tilt, c.az, c.push, c.name]), model && model.c, model && model.m]);
+  if (key !== fvGeoKey) { fvGeoKey = key; fvGeo = fvGeometry(); }
+  const u = actuators().map(c => { const st = act.get(c.id); return st ? st.u : 0; });
+  FV.hits = fvDrawAirframe(cv, fvGeo, u);
+  const dl = document.getElementById('fvFacts'), G0 = fvGeo;
+  if (dl) syncKv(dl, G0 ? [['Mass', `${(G0.m * 1000).toFixed(0)} g`], ['Span', `${(G0.reach * 200).toFixed(1)} cm`], ['Hover needs', G0.hover ? `${(G0.hover * 100).toFixed(0)}% of full thrust` : '–'],
+    ['Spin', G0.motors.map(m => `${m.name.length > 6 ? 'M' + (m.i + 1) : m.name} ${m.cw ? 'CW' : 'CCW'}`).join(' · ')]] : []);
+}
+
+/* ── each frame ── */
+function fvFrame() {
+  try {
+    const flight = document.getElementById('rpane-flight'), sec = document.getElementById('fvChartsSec');
+    if (flight && !flight.hidden && sec) {
+      fvChartsSection(); fvTestSection();
+      if (fvKey() !== FV.builtKey) fvBuildCharts();
+      if (!FV.paused) FV.tNow = S.t;
+      for (const c of FV.charts) { fvDrawChart(c, FV.tNow); fvLegendValues(c, FV.tNow); }
+    }
+    fvAirframeFrame();
+  } catch (e) { console.error(e); }
+  requestAnimationFrame(fvFrame);
+}
+requestAnimationFrame(fvFrame);
+window.addEventListener('blur', fvTestStop);

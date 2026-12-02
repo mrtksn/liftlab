@@ -261,8 +261,36 @@ the page on the design's program, and **Save changes to the design** makes the p
 (`cfg.software`, saved with the design, in fleets and presets, with Undo). The simulator runs it through the same C
 (`rt_core.c`, built into `board.wasm` by `runner/fc/build_wasm.sh`) on the flight controller's board, at its core
 rate; the lab's **Simulator** target watches and drives it as it would the drone. **Remove the program** (Computers)
-takes it away again; a design without `software` still flies LiftLab's old flight core in the simulator, until the
-presets carry programs.
+takes it away again; a design without `software` (one saved before the presets shipped programs) still flies
+LiftLab's old flight core in the simulator.
+
+**Every preset ships a starter** (`designStarter` in `js/software.js`, from `rtStarterFor` in `js/rt-program.js`):
+`tick` and `armDisarm`, an Arm switch and four sliders (throttle, roll, pitch, yaw), and a mixer in the constants
+worked out from the design: for each motor, in the order the outputs are wired, its share of the throttle (`lift`:
+how far it points up) and of roll right, pitch forward and yaw right (the torque it gives about each axis from where
+it sits and which way it pushes, for yaw also its drag by its spin; each column scaled so the biggest is 1), its stop
+output (the ESC's stop pulse, else its minimum), its run (`outLo`, `outHi`), and the servos' centre. Nothing in it
+holds the drone level: it lifts, and tips over. That is the person's to write. A brushed motor's outputs are its
+duty, a servo is held straight. `tools/test_starter_program.js` checks it for a quad, a hexacopter, a tricopter, a
+brushed quad, a toy quad with a stop pulse and a helicopter.
+
+**The pilot's sticks**: a panel slider with `"stick": "throttle" | "roll" | "pitch" | "yaw"` is moved by LiftLab's
+flight keys and pads (`pilotSticks` in `js/pilot.js`): Climb and Descend move the throttle (half its range a
+second, and it stays), the others spring back to the middle and reach as far as the flying level lets them
+(Gentle 35 %, Normal 65 %, Sport all). A slider moved by hand keeps its value until a key moves it.
+
+**What LiftLab shows of it** (`js/flight-views.js`, the old FC lab page's pictures):
+
+- **Flight readouts → Motor test**: hold a motor's button (or All) and it spins at the test throttle, disarmed only.
+  With a program it goes through the program's own knobs, as it would on the drone: a slider marked
+  `"test": "motor"` (1 the first motor, one past the last all of them) and one marked `"test": "throttle"`. The
+  starter has them and spins only while disarmed. A design without a program uses the old core's motor test.
+- **Flight readouts → Sensors & motors**: the FC lab's charts in groups (Attitude & IMU: the true attitude, the
+  gyro and accelerometer in the IMU's own axes, as `tick` gets them; Motors & power: each motor's command and the
+  throttle stick, the pack's voltage; Height; Your program: what `tick` shows), over 5, 10 or 30 s, with a crosshair
+  on every chart, legend keys to hide a trace, and each chart's scale Auto or Fixed. They replace the old Traces.
+- **Ground → Telemetry → Airframe**: the design from above, each motor where it sits from the centre of mass, which
+  way it spins, filled by its command; the IMU, a scale, the mass, span and the share of full thrust a hover needs.
 
 - **What it gets** (`js/software.js`, `runtimeStep`): the IMU wired to the flight controller in its chip's axes, as
   the ESP32 reads it; the barometer and magnetometer when the design has them; the downward camera's flow as the
@@ -292,8 +320,10 @@ spins: wrong, the yaw runs away, as it would on the drone.
    (step 4); the ground firmware (the command module) is as it was.
 4. LiftLab's UI. **Done**: the FC lab (the IDE) as a full-screen overlay from Computers, on the design's program, with
    LiftLab's simulator as a place it runs; no Tune tab (Battery and Flight physics are in Airframe), no formula editor,
-   no App manager. **Next**: presets ship programs, and the simulator's old flight core goes (with its steering and
-   tuning code, the formulas, and the apps).
+   no App manager. **Done**: the presets ship a starter program (above), and its sticks are the flight keys.
+   **Next**: the simulator's old flight core goes (with its steering and tuning code, the formulas, and the apps),
+   and with it what is built on it: the navigation, the learning, the supervisor, the radio and the ground station,
+   cargo pickups and fleets, the AI agent's flying. Each comes back, if wanted, as part of a program.
 
 Not yet: a headless test of the simulator flying a program (the browser check above is by hand); the old flight
 core's overlays (levelling, the sim pilot, Formulas card) still show while a program flies.

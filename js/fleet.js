@@ -66,7 +66,7 @@ function fleetRefresh() {
   $('#designName').value = designs.name; renderUndo(); renderDesigns(); refreshEnvelope(); renderMass(); refreshFormulaStatus();
   for (const [k,src] of fleet.selected.formulaDrafts) { const card = lawCards.get(k); if (card) card.ta.value = src; }
   agent.rec = fleet.selected.agentMemory.rec; agent.recNext = fleet.selected.agentMemory.recNext; agent.recLast = fleet.selected.agentMemory.recLast;
-  agent.cur = fleet.selected.chat; aiUi.draft = null; agentRender(); updateLive(); drawChart(); renderHealth(); cargoBarSync(); cargoSecSync();
+  agent.cur = fleet.selected.chat; aiUi.draft = null; agentRender(); updateLive(); renderHealth(); cargoBarSync(); cargoSecSync();
   $('#crash').hidden = !S.crashed; if (S.crashed) $('#crashWhy').textContent = S.crashed;
   Object.assign(edit,{sel:null,hover:null,drag:null,down:null,focusId:null,refocus:false}); updateEditMsg();
   // Switch the audible scope without replaying alerts or restarting matching voices.
@@ -138,7 +138,7 @@ function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
   } else {
     const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery(); cfg.tuning = tuneDefaults(); cfg.programs = []; cfg.apps = []; cfg.software = null;
     const C = PRESETS[key].computers ? PRESETS[key].computers() : defaultComputers(); if (PRESETS[key].cargoTask) C.boards.find(b=>b.tasks.includes('core')).tasks.push('cargo');
-    cfg.computers = fixComputers(C); mode = p.mode; designLoaded(null,''); designs.preset = key;
+    cfg.computers = fixComputers(C); cfg.software = designStarter(); mode = p.mode; designLoaded(null,''); designs.preset = key;
   }
   rnLoadWasm(); rnRebuild(); afterLoad(); undo.stack = [designSnap()]; undo.i = 0;
   captureDroneState(d.state); captureDroneGraphics(d.graphics); fleetRefresh();
@@ -163,7 +163,7 @@ function fleetResetAll() {
   for (const d of fleet.drones) withDrone(d,()=>{releaseAll();pilot.vref=[0,0,0];resetSim();d.contacts=0;});
   sndSelectScope(); GS_UI.next=0; launchUi.key='';
   $('#crash').hidden=true;$('#liftoff').hidden=true;updateLive();
-  if (fleet.selected) {drawChart();renderHealth();cargoBarSync();cargoSecSync();}
+  if (fleet.selected) {renderHealth();cargoBarSync();cargoSecSync();}
   fleetSave(); return true;
 }
 $('#fleetReset').addEventListener('click',()=>userWorldReset());

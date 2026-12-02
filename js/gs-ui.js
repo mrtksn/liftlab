@@ -192,6 +192,7 @@ function buildGsContent() {
   for (const [section, title] of [[m, 'Map'], [f, 'Flight'], [b, 'Battery'], [t, 'Motors & tasks']]) {
     section.className = 'gs-instrument'; section.querySelector('h2').replaceWith(el('h3', { text: title })); instruments.append(section);
   }
+  if (typeof fvAirframeNode === 'function') instruments.prepend(fvAirframeNode());   // the airframe from above, its motors' commands (flight-views.js)
   al.className = 'gs-alerts'; al.querySelector('h2').remove();
   const cmdHelp = UI.details({ title: 'Command module details', class: 'gs-command-help' }); cmdHelp.append($('#gsCmdNote')); al.append(cmdHelp);
   telemetry.append(al, instruments);

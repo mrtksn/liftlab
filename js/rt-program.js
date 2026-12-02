@@ -19,6 +19,7 @@ const RT_S_FIELDS = (() => {
   return [['t', num], ['gyro', V3], ['acc', V3], ['imuOk', num], ['mag', opt(V3)], ['baro', opt(num)], ['baroNew', num],
           ['range', opt(num)], ['vbatt', num], ['panic', num], ['linkAge', num], ['outputs', num]];
 })();
+const RT_STICKS = ['throttle', 'roll', 'pitch', 'yaw'];   // a panel slider the pilot's keys and pads move (pilot.js pilotSticks)
 const RT_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const RT_RESERVED = new Set(['tick', 'log', 'trace', 'Math', 'Array', 'C', 'G', 'D2R', 'R2D', 'st', 's', 'knobs', 'dt',
   ...Object.keys(typeof RN_KERNELS !== 'undefined' ? RN_KERNELS : {}), ...Object.keys(typeof RN_HELPERS !== 'undefined' ? RN_HELPERS : {})]);
@@ -62,7 +63,74 @@ const RT_STARTER = {
 `,
 };
 
-// The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value }], show: [names] }.
+// A design's starter (software.js designStarter; every preset ships one): the sticks straight to the motors through a
+// mixer worked out from the design, and nothing else. outs: the flight controller's outputs in the runtime's order
+// (runtimeChannels): a motor { kind: 'esc' | 'brushed', name, pos, dir (its thrust, body axes: x forward, y left,
+// z up), spin (+1 counter-clockwise about its thrust), stop (its output stopped), lo, hi (its run from zero to full) }, a servo { kind: 'servo',
+// name, center }. The constants lift, roll, pitch and yaw have each motor's share of the throttle (how far it points up), then of roll right,
+// pitch forward (nose down) and yaw right, each the torque it gives about that axis (its lever arm; for yaw also
+// its drag), scaled so the biggest is 1. Holding the drone level is left to the person: it tips once it lifts.
+const RT_STARTER_STICK = 0.15;   // how much of a motor's range a full stick moves it
+function rtStarterFor(outs) {
+  const ms = outs.filter(o => o.kind !== 'servo'), sv = outs.filter(o => o.kind === 'servo');
+  if (!ms.length) return null;
+  const c = [0, 1, 2].map(k => ms.reduce((a, m) => a + m.pos[k], 0) / ms.length);   // (about the motors' middle)
+  const rows = ms.map(m => {
+    const r = [m.pos[0] - c[0], m.pos[1] - c[1], m.pos[2] - c[2]], d = m.dir;
+    const tau = [r[1] * d[2] - r[2] * d[1], r[2] * d[0] - r[0] * d[2], r[0] * d[1] - r[1] * d[0]];
+    return [Math.max(0, d[2]), tau[0], tau[1], m.spin * d[2] * 0.02 - tau[2]];   // (yaw right: −z; a prop's drag torque ≈ 0.02 m × its thrust)
+  });
+  for (const k of [1, 2, 3]) { const mx = Math.max(...rows.map(x => Math.abs(x[k]))); for (const x of rows) x[k] = mx > 1e-6 ? x[k] / mx : 0; }
+  const r3 = v => Math.round(v * 1000) / 1000 || 0, list = a => '[' + a.join(', ') + ']';
+  const constants = '{\n' + [
+    ...['lift', 'roll', 'pitch', 'yaw'].map((n, k) => `  "${n}": ${list(rows.map(x => r3(x[k])))}`),
+    `  "outStop": ${list(ms.map(m => r3(m.stop ?? m.lo)))}`,
+    `  "outLo": ${list(ms.map(m => r3(m.lo)))}`,
+    `  "outHi": ${list(ms.map(m => r3(m.hi)))}`,
+    `  "stick": ${RT_STARTER_STICK}`,
+    ...(sv.length ? [`  "servoCenter": ${list(sv.map(x => r3(x.center)))}`] : []),
+  ].join(',\n') + '\n}\n';
+  const tick = `function tick(st, s, knobs, dt) {
+  // Every loop (1000 times a second). s: the sensors (the IMU in its chip's own axes), knobs: the panel,
+  // st: memory between calls. Returns a pulse for each output, in this order: ${outs.map(o => o.name).join(', ')}.
+  //
+  // This is a starting point: the sticks go straight to the motors through the mixer in the constants: each
+  // motor's share of the throttle (C.lift), roll right, pitch forward and yaw right, from where it sits and which
+  // way it spins. Nothing here holds the drone
+  // level, so it tips over as soon as it lifts. Holding it is yours to write: s.gyro and s.acc say how it turns
+  // and leans; add a correction to roll, pitch and yaw below.
+  const armed = armDisarm(st, knobs.arm, knobs.throttle);
+  // The motor test (LiftLab's Flight tab holds these knobs): disarmed only, one motor or all (${ms.length + 1}) at its throttle.
+  const test = armed ? 0 : Math.round(knobs.testMotor);
+  const roll = knobs.roll;
+  const pitch = knobs.pitch;
+  const yaw = knobs.yaw;
+  const out = [];
+  for (let i = 0; i < ${ms.length}; i++) {
+    let u = clamp(knobs.throttle * C.lift[i] + C.stick * (roll * C.roll[i] + pitch * C.pitch[i] + yaw * C.yaw[i]), 0, 1);
+    if (!armed) u = test === i + 1 || test === ${ms.length + 1} ? clamp(knobs.testThrottle, 0, 1) : 0;
+    out.push(u > 0 ? C.outLo[i] + u * (C.outHi[i] - C.outLo[i]) : C.outStop[i]);
+  }
+${sv.length ? `  for (let i = 0; i < ${sv.length}; i++) out.push(C.servoCenter[i]);   // (the servos held straight)\n` : ''}  return { out: out, show: { armed: armed, throttle: knobs.throttle }, panic: 0 };
+}
+`;
+  const panel = `{
+  "knobs": [
+    { "name": "arm", "kind": "switch", "label": "Arm" },
+    { "name": "throttle", "kind": "slider", "min": 0, "max": 1, "step": 0.01, "value": 0, "stick": "throttle" },
+    { "name": "roll", "kind": "slider", "min": -1, "max": 1, "step": 0.01, "value": 0, "stick": "roll" },
+    { "name": "pitch", "kind": "slider", "min": -1, "max": 1, "step": 0.01, "value": 0, "stick": "pitch" },
+    { "name": "yaw", "kind": "slider", "min": -1, "max": 1, "step": 0.01, "value": 0, "stick": "yaw" },
+    { "name": "testMotor", "label": "Motor test: which (${ms.length + 1}: all)", "kind": "slider", "min": 0, "max": ${ms.length + 1}, "step": 1, "value": 0, "test": "motor" },
+    { "name": "testThrottle", "label": "Motor test: throttle", "kind": "slider", "min": 0, "max": 1, "step": 0.01, "value": 0.1, "test": "throttle" }
+  ],
+  "show": ["armed", "throttle"]
+}
+`;
+  return { files: { tick, armDisarm: RT_STARTER.files.armDisarm }, panel, constants };
+}
+
+// The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value, stick, test }], show: [names] }.
 function rtPanel(panel) {
   const p = typeof panel === 'string' ? JSON.parse(panel || '{}') : (panel || {});
   const knobs = [], show = [], seen = new Set();
@@ -82,7 +150,9 @@ function rtPanel(panel) {
     const min = kind === 'slider' ? +(k.min ?? 0) : 0, max = kind === 'slider' ? +(k.max ?? 1) : 1;
     if (!(max > min)) throw new Error(`panel: knob ${k.name}: max must be more than min`);
     const value = kind === 'button' ? 0 : Math.min(max, Math.max(min, +(k.value ?? min)));
-    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.label || k.name });
+    if (k.stick != null && (kind !== 'slider' || !RT_STICKS.includes(k.stick))) throw new Error(`panel: knob ${k.name}: stick is one of ${RT_STICKS.join(', ')}, on a slider (the pilot's keys and pads move it)`);
+    if (k.test != null && (kind !== 'slider' || !['motor', 'throttle'].includes(k.test))) throw new Error(`panel: knob ${k.name}: test is "motor" (which: 1 the first, one past the last all of them) or "throttle", on a slider (LiftLab's motor test holds it)`);
+    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}) });
   }
   const pi = { show: [], hz: RT_PI_HZ };
   if (p.pi != null) {
@@ -268,4 +338,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtStarterFor, RT_STICKS, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

@@ -803,42 +803,6 @@ function renderLearn(force) {
   renderResponses();
 }
 
-/* ───────── traces ───────── */
-const cv = $('#chart'), cx = cv.getContext('2d'); let hoverX = null;
-cv.addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(); hoverX = e.clientX - r.left; }); cv.addEventListener('pointerleave', () => hoverX = null);
-function drawChart() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2); const W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
-  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-  cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, W, H);
-  const acc = tok('--accent'), muted = tok('--muted'), ink = tok('--ink'), line = tok('--line'), lineS = tok('--line-strong');
-  const t1 = S.t, t0 = t1 - 10; const xOf = t => (t - t0) / 10 * W;
-  const bands = [{ k: 'tilt', lab: 'Tilt', u: '°', min: 10, dp: 1, src: 'sim' }, { k: 'err', lab: 'Position error (from the target)', u: 'cm', min: 10, dp: 1, src: 'sim' },
-    { k: 'est', lab: 'Attitude estimate error', u: '°', min: 2, dp: 2, src: 'cmp' }, { k: 'util', lab: 'Peak motor command', u: '%', min: 100, dp: 0, fix: true, src: 'board' }];
-  const gap = 10, bh = (H - gap * (bands.length - 1)) / bands.length; let hi = -1;
-  if (hoverX != null && hist.t.length) { const th = t0 + hoverX / W * 10; let best = 1e9; hist.t.forEach((t, i) => { const d = Math.abs(t - th); if (d < best) { best = d; hi = i; } }); }
-  bands.forEach((b, bi) => {
-    const y0 = bi * (bh + gap), top = y0 + 14, bot = y0 + bh; const data = hist[b.k];
-    const mx = b.fix ? 100 : Math.max(b.min, ...data) * 1.1; const yOf = v => bot - (clamp(v, 0, mx) / mx) * (bot - top);
-    cx.strokeStyle = line; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(0, bot + .5); cx.lineTo(W, bot + .5); cx.moveTo(0, Math.round((top + bot) / 2) + .5); cx.lineTo(W, Math.round((top + bot) / 2) + .5); cx.stroke();
-    cx.beginPath(); cx.arc(3.5, y0 + 6, 3.5, 0, Math.PI * 2); cx.fillStyle = tok('--src-' + b.src); cx.fill();   // where it comes from (sources.js)
-    cx.font = '600 11px "Barlow Condensed", "Arial Narrow", sans-serif'; cx.fillStyle = muted; cx.textBaseline = 'top'; cx.fillText(b.lab.toUpperCase(), 11, y0);
-    cx.font = '10px "JetBrains Mono", monospace'; cx.textAlign = 'right'; cx.fillText(`max ${mx.toFixed(0)} ${b.u}`, W, y0); cx.textAlign = 'left';
-    if (data.length > 1) {
-      cx.beginPath(); data.forEach((v, i) => { const x = xOf(hist.t[i]), y = yOf(v); i ? cx.lineTo(x, y) : cx.moveTo(x, y); });
-      cx.lineTo(xOf(hist.t[data.length - 1]), bot); cx.lineTo(xOf(hist.t[0]), bot); cx.closePath(); cx.globalAlpha = 0.12; cx.fillStyle = acc; cx.fill(); cx.globalAlpha = 1;
-      cx.beginPath(); data.forEach((v, i) => { const x = xOf(hist.t[i]), y = yOf(v); i ? cx.lineTo(x, y) : cx.moveTo(x, y); }); cx.strokeStyle = acc; cx.lineWidth = 2; cx.lineJoin = 'round'; cx.stroke();
-      const li = data.length - 1; cx.beginPath(); cx.arc(xOf(hist.t[li]), yOf(data[li]), 3.5, 0, Math.PI * 2); cx.fillStyle = acc; cx.fill();
-      cx.font = '500 11px "JetBrains Mono", monospace'; cx.fillStyle = ink; cx.textAlign = 'right'; if (hi < 0) cx.fillText(`${data[li].toFixed(b.dp)} ${b.u}`, W - 4, top + 2); cx.textAlign = 'left';
-    }
-    if (hi >= 0) {
-      const x = xOf(hist.t[hi]); cx.strokeStyle = lineS; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(x + .5, top); cx.lineTo(x + .5, bot); cx.stroke();
-      cx.beginPath(); cx.arc(x, yOf(data[hi]), 4, 0, Math.PI * 2); cx.fillStyle = acc; cx.fill();
-      const txt = `${data[hi].toFixed(b.dp)} ${b.u} @ ${(hist.t[hi] - t1).toFixed(1)} s`; cx.font = '500 11px "JetBrains Mono", monospace'; cx.fillStyle = ink;
-      const tw = cx.measureText(txt).width; cx.fillText(txt, clamp(x + 6, 0, W - tw), top + 2);
-    }
-  });
-}
-
 /* ───────── target & environment ───────── */
 const spRefs = [];
 function spSlider(key, label, min, max, step, u, obj, ends) {
@@ -881,7 +845,7 @@ function loadPreset(key) { const p = PRESETS[key].build(); cfg.frame.mass = p.fr
     if (PRESETS[key].cargoTask) C.boards.find(b => b.tasks.includes('core')).tasks.push('cargo');
     cfg.computers = fixComputers(C); brt.sig = null; syncFlightUi();
   }
-  setLaws({}); cfg.tuning = tuneDefaults(); cfg.programs = []; cfg.apps = []; cfg.software = null; delete cfg.motorTiming;   // (and the formulas and gains as they come, no programs, apps or measured motor timing)
+  setLaws({}); cfg.tuning = tuneDefaults(); cfg.programs = []; cfg.apps = []; cfg.software = designStarter(); delete cfg.motorTiming;   // (its starter program; no measured motor timing)
   designLoaded(null, ''); designs.preset = key; afterLoad();
   if (PRESETS[key].blank && typeof setEditMode === 'function') setEditMode(true);   // a bare frame: straight to building
 }
@@ -1246,7 +1210,7 @@ function boot() {
     const physicsMs = performance.now() - cpuStart;
     envT += dt; if (fleet.selected && envT > 1) { envT = 0; refreshEnvelope(); renderMass(); if (!$('#paneForm').hidden) renderComputers(); }
     if (fleet.selected) renderGs();
-    uiT += dt; if (uiT > 0.1) { uiT = 0; updateLive(); if (fleet.selected) { drawChart(); if (typeof renderHealth === 'function') renderHealth(); cargoBarSync(); cargoSecSync(); syncRtabAlerts(); syncFolds(); } }
+    uiT += dt; if (uiT > 0.1) { uiT = 0; updateLive(); if (fleet.selected) { if (typeof renderHealth === 'function') renderHealth(); cargoBarSync(); cargoSecSync(); syncRtabAlerts(); syncFolds(); } }
     if (fleet.selected) renderLaunch();
     replayUi();
     worldMotionFrame(dt);fleetScene(); renderer.render(scene, camera); onboardCamRender();

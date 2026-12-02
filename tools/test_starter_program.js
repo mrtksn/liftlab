@@ -1,0 +1,73 @@
+// The starter program a design ships with (js/rt-program.js rtStarterFor; software.js designStarter): for a quad X,
+// a hexacopter, a tricopter (a servo), a brushed quad and a helicopter it compiles within the ESP32 runtime's limits,
+// sends every motor its stop output until it's armed (the switch on with the throttle down), then the throttle, and
+// its sticks move the motors the way the design turns: roll right lifts the left side, pitch forward the rear, yaw
+// right the props turning counter-clockwise. Its panel's sliders carry the pilot's sticks.
+//   node tools/test_starter_program.js
+'use strict';
+require('./lib.js');
+const fs = require('fs'), path = require('path'), vm = require('vm');
+for (const f of ['rt-program.js', 'fc-bench.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
+
+let fails = 0;
+const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
+const cosd = a => Math.cos(a * Math.PI / 180), sind = a => Math.sin(a * Math.PI / 180), UP = [0, 0, 1];
+const esc = (name, x, y, spin, o = {}) => ({ kind: 'esc', name, pos: [x, y, 0.02], dir: UP, spin, lo: 1000, hi: 2000, ...o });
+const ring = (n, r, o) => Array.from({ length: n }, (_, i) => { const a = n === 4 ? 45 + 90 * i : 360 / n * i; return esc('M' + (i + 1), r * cosd(a), r * sind(a), i % 2 ? -1 : 1, o); });
+
+const designs = {
+  'quad X': ring(4, 0.2),
+  hexacopter: ring(6, 0.25),
+  tricopter: [esc('Left', 0.11, 0.19, 1), esc('Right', 0.11, -0.19, -1), esc('Tail', -0.22, 0, 1), { kind: 'servo', name: 'Tail servo', center: 1500 }],
+  'brushed quad': ring(4, 0.06, { kind: 'brushed', stop: 0, lo: 0, hi: 0.9 }),
+  'toy quad (a stop pulse)': ring(4, 0.12, { stop: 550, lo: 1070, hi: 1940 }),
+  helicopter: [esc('Main rotor', 0, 0, 1), { kind: 'esc', name: 'Tail rotor', pos: [-0.48, 0, 0.04], dir: [0, -1, 0], spin: 1, lo: 1000, hi: 2000 },
+    { kind: 'servo', name: 'Head pitch', center: 1500 }, { kind: 'servo', name: 'Head roll', center: 1500 }],
+};
+
+CHECK(rtStarterFor([{ kind: 'servo', name: 'S', center: 1500 }]) === null, 'no motors: no starter');
+for (const [what, outs] of Object.entries(designs)) {
+  const proj = rtStarterFor(outs), C = rtCompile(proj);
+  CHECK(!C.errors.length, `${what}: it compiles ${JSON.stringify(C.errors)}`);
+  if (C.errors.length) continue;
+  const im = rtImage(C);
+  CHECK(!im.tooBig && C.P.arenaSize <= RT_ARENA_MAX && C.P.code.length <= RT_CODE_MAX, `${what}: within the ESP32's runtime (${im.bytes} bytes)`);
+  CHECK(['throttle', 'roll', 'pitch', 'yaw'].every(n => C.panel.knobs.find(k => k.name === n).stick === n), `${what}: its sliders are the pilot's sticks`);
+  const R = new BenchRun(C, proj.files), S = new Array(64).fill(0);
+  const names = C.panel.knobs.map(k => k.name);
+  const run = k => { const r = R.run(S, names.map(n => k[n] ?? 0), 0.001); if (r.error) throw Error(r.error); return r.out; };
+  const ms = outs.filter(o => o.kind !== 'servo'), lo = ms.map(m => m.stop ?? m.lo), frac = (o, i) => (o[i] - ms[i].lo) / (ms[i].hi - ms[i].lo);
+  let o = run({ arm: 1, throttle: 0.5 });
+  CHECK(o.length === outs.length && ms.every((m, i) => o[i] === lo[i]), `${what}: not armed (the switch was on at the start): every motor at its stop output`);
+  run({ arm: 0 }); o = run({ arm: 1, throttle: 0 });
+  CHECK(ms.every((m, i) => o[i] === lo[i]), `${what}: armed at zero throttle: still stopped`);
+  o = run({ arm: 1, throttle: 0.5 });
+  CHECK(ms.every((m, i) => Math.abs(frac(o, i) - 0.5 * Math.max(0, m.dir[2])) < 1e-3), `${what}: the throttle to every motor that lifts`);
+  CHECK(outs.every((x, i) => x.kind !== 'servo' || o[i] === x.center), `${what}: the servos held straight`);
+  const base = o.slice(), d = k => { const v = run({ arm: 1, throttle: 0.5, ...k }); return ms.map((m, i) => frac(v, i) - frac(base, i)); };
+  if (what === 'helicopter') {
+    const y = d({ yaw: -1 });
+    CHECK(y[1] > 0 && Math.abs(y[0]) < 0.05, 'helicopter: yaw left speeds the tail rotor (it pushes the nose left)');
+  } else {
+    const r = d({ roll: 1 }), p = d({ pitch: 1 }), y = d({ yaw: 1 });
+    CHECK(ms.every((m, i) => Math.sign(r[i]) === Math.sign(m.pos[1]) || Math.abs(m.pos[1]) < 1e-6), `${what}: roll right lifts the left side`);
+    CHECK(ms.every((m, i) => Math.abs(m.pos[0] - ms.reduce((a, q) => a + q.pos[0], 0) / ms.length) < 1e-6 || Math.sign(p[i]) === -Math.sign(m.pos[0] - ms.reduce((a, q) => a + q.pos[0], 0) / ms.length)), `${what}: pitch forward lifts the rear`);
+    CHECK(ms.every((m, i) => Math.sign(y[i]) === m.spin), `${what}: yaw right speeds the props turning counter-clockwise`);
+    CHECK(Math.max(...r.map(Math.abs)) <= RT_STARTER_STICK + 1e-6, `${what}: a full stick moves a motor ${RT_STARTER_STICK} of its range`);
+  }
+  const n = ms.length;
+  o = run({ arm: 1, throttle: 0.5, testMotor: 1, testThrottle: 0.3 });
+  CHECK(o.every((v, i) => v === base[i]), `${what}: armed, the motor test does nothing`);
+  run({ arm: 0 });
+  o = run({ arm: 0, testMotor: 1, testThrottle: 0.3 });
+  CHECK(Math.abs(frac(o, 0) - 0.3) < 1e-3 && ms.every((m, i) => !i || o[i] === lo[i]), `${what}: disarmed, the motor test spins motor 1 alone`);
+  o = run({ arm: 0, testMotor: n + 1, testThrottle: 0.2 });
+  CHECK(ms.every((m, i) => Math.abs(frac(o, i) - 0.2) < 1e-3), `${what}: and all ${n} of them`);
+  CHECK(C.panel.knobs.find(k => k.name === 'testMotor').test === 'motor' && C.panel.knobs.find(k => k.name === 'testThrottle').test === 'throttle', `${what}: its motor test knobs are marked for LiftLab`);
+  run({ arm: 0, throttle: 0.5 }); o = run({ arm: 0, throttle: 0.5 });
+  CHECK(ms.every((m, i) => o[i] === lo[i]), `${what}: the switch off stops it`);
+}
+let bad = null; try { rtPanel({ knobs: [{ name: 'a', kind: 'switch', stick: 'roll' }] }); } catch (e) { bad = e.message; }
+CHECK(bad && /stick/.test(bad), 'a stick on a switch is refused');
+console.log(fails ? `${fails} FAILED` : 'Starter program tests passed');
+process.exit(fails ? 1 : 0);

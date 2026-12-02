@@ -19,7 +19,8 @@ try{
  const pick=async(selector,value)=>{await page.locator(selector).dispatchEvent('pointerdown');await page.locator(selector).selectOption(String(value));};
  const close=async()=>{await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('dialog[open]'));};
  assert.deepStrictEqual(await page.locator('#paneGs > .sec > h2').evaluateAll(nodes=>nodes.map(n=>{const c=n.cloneNode(true);c.querySelectorAll('.srcs,.src-tag').forEach(e=>e.remove());return c.textContent;})),['Real drone','Telemetryreceived from the drone','Radio link','Other dronesthe drone\'s own link to them','Cargothe latches','Link loginside the simulated radio','Telemetry messages']);
- assert.strictEqual(await page.locator('#gsTelemetrySec canvas').count(),3);
+ assert.strictEqual(await page.locator('#gsTelemetrySec canvas').count(),4);
+ assert.strictEqual(await page.locator('#gsTelemetrySec .gs-instruments > .gs-instrument:first-child #fvAirframe').count(),1,'the airframe is the first instrument');
  const attitude = await page.evaluate(() => {
   const gauge = GS_UI.w.horizon, cv = gauge.el.querySelector('canvas');
   const ctx = cv.getContext('2d'), scale = cv.width / cv.clientWidth;

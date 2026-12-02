@@ -3,7 +3,8 @@
 // drone. 'runtime': a program of your own (an FC IDE project: tick, its functions, the panel, the constants), run by
 // the runtime's own C (runner/fc/rt_core.c, built into board.wasm), on the sensors as the ESP32 gives them (the IMU in
 // its chip's axes, the camera's flow as the Pi relays it), its pulses through the ESCs as the wiring sets them up.
-// Without it (an older design) the flight controller runs LiftLab's flight core, as before.
+// Every preset ships a starter (designStarter); a design saved before that, without one, still flies LiftLab's old
+// flight core.
 // A project with a Pi program (pi: docs/fc-runtime.md, Two computers) runs it too, at its panel's pi.hz, as the Pi
 // would (runner/pi/pi_rt.h): the camera's flow, the flight controller's telemetry; its values go into the knobs.
 // Needs js/rt-program.js (and the rn-* compiler) loaded first; the simulator's boards (boards.js) call rtStartBoard
@@ -22,6 +23,21 @@ function setSoftware(project, why) {
   cfg.software = project ? fixSoftware({ kind: 'runtime', project }) : null;
   if (typeof save === 'function') save();
   if (typeof resetSim === 'function') resetSim(); else if (typeof boardsStart === 'function') boardsStart();
+}
+
+// The design's starter (rt-program.js rtStarterFor): the sticks to its motors through a mixer from where they sit,
+// which way they push and spin (their rest pose), their outputs as wired. null: nothing to fly (no motor on the
+// flight controller). Every preset ships it; the person writes the rest in the FC lab.
+function designStarter() {
+  const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return null;
+  const outs = runtimeChannels(coreB).map(ch => {
+    if (ch.kind === 'servo') return { kind: 'servo', name: ch.j.name || 'Servo ' + ch.j.id, center: ch.center };
+    const P = rotorNow(ch.c, restAngle);
+    return { kind: ch.kind, name: ch.c.name || 'M' + ch.c.id, pos: P.p, dir: P.d, spin: spinOf(ch.c), stop: ch.safe,
+      lo: ch.kind === 'esc' ? ch.min : 0, hi: ch.kind === 'esc' ? ch.max : ch.hi };
+  });
+  const p = rtStarterFor(outs);
+  return p ? fixSoftware({ kind: 'runtime', project: p }) : null;
 }
 
 /* ── the runtime on the flight controller's board ── */
@@ -83,6 +99,7 @@ function runtimeStep(dt, coreB) {
     drv.mag ? 1 : 0, ...(drv.mag || [0, 0, 0]), drv.baro ? 1 : 0, drv.baro ? drv.baro.alt : 0, baro ? 1 : 0, 0, 0,
     hread && hread.b && hread.b.V > 1 ? hread.b.V : 0, ldt, flow ? 1 : 0, ...(flow || new Array(11).fill(0))], 0);
   // the knobs, as the page sets them (a button is pressed for one loop)
+  if (typeof pilotSticks === 'function' && !S.crashed) pilotSticks(R, ldt);   // (the pilot's keys and pads on its stick sliders)
   const kv = R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
   R.pulses.clear();
   if (R.pi) { piStep(R, kv, flow, F); R.pi.L.sets.forEach((x, i) => { kv[x.index] = R.pi.out[i]; }); }
