@@ -1,13 +1,16 @@
 /* Simulator-specific layouts and states; use design tokens for visual values */
 .app{height:100%;display:flex;flex-direction:column;gap:var(--space-10);padding-inline:var(--space-16);padding-block:var(--space-12)}
 /* header */
-.bar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--space-10) 0}
+/* The toolbar, left to right as it is used: the simulation, the drone, the world; the console at the end. Groups
+   line up on their controls (labels above), each after a quiet rule. */
+.bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--space-10) 0}
 .hgroup{display:flex;flex-direction:column;gap:var(--space-3);padding-inline:var(--space-14);border-left:1px solid var(--line)}
 .hgroup .lbl{font-size:var(--text-xs);line-height:1}
 .hrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-6)}
 #runBtn .i-play,#runBtn.paused .i-pause{display:none}
 #runBtn.paused .i-play{display:block}
-.brand{display:flex;flex-direction:column;margin-right:auto;min-width:0;padding-right:var(--space-14);align-self:center}
+.brand{display:flex;flex-direction:column;min-width:0;padding-right:var(--space-14);align-self:center}
+.hdr-end{margin-left:auto}
 .brand-title{display:flex;align-items:baseline;gap:var(--space-8)}
 .brand h1{margin:0;font-family:var(--f-display);font-weight:700;font-size:var(--text-title);letter-spacing:.01em;line-height:1.05;text-wrap:balance}
 .brand span{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted)}
@@ -869,7 +872,7 @@ button.tile:focus-visible{outline:var(--focus-width) solid var(--accent);outline
 html.phone .bar:not(.open){flex-wrap:nowrap;align-items:center;gap:var(--space-6)}
 html.phone .bar:not(.open) .brand,html.phone .bar:not(.open) .hgroup > .lbl,html.phone .bar:not(.open) .mode-desc{display:none}
 html.phone .bar:not(.open) .hgroup,html.phone .bar:not(.open) .hrow{display:contents}
-html.phone .bar:not(.open) #resetBtn,html.phone .bar:not(.open) #launchSeg,html.phone .bar:not(.open) #speedSeg,html.phone .bar:not(.open) #terrainSel,html.phone .bar:not(.open) #terrainNew,html.phone .bar:not(.open) .map-label{display:none}
+html.phone .bar:not(.open) #resetBtn,html.phone .bar:not(.open) #launchSeg,html.phone .bar:not(.open) #speedSeg,html.phone .bar:not(.open) #terrainSel,html.phone .bar:not(.open) #terrainNew,html.phone .bar:not(.open) #worldView,html.phone .bar:not(.open) #fleetReset{display:none}
 html.phone .bar:not(.open) #runBtn{order:-1}
 html.phone .bar:not(.open) #presetSlot{flex:1;min-width:0;display:flex}
 html.phone .bar:not(.open) #presetSlot .mb-btn{width:100%;justify-content:space-between}

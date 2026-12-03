@@ -21,10 +21,12 @@
   .pilot-acts kbd{display:none}
   .legend{display:none}
 }
-@media (max-width:1560px){ .brand span{display:none} }
-@media (max-width:1330px){
-  .brand{flex:1 0 100%}
-  .brand + .hgroup{border-left:0;padding-left:0}
+@media (max-width:1760px){ .brand span{display:none} }
+/* Too narrow for one row: LiftLab and the console on top, the three groups under them */
+@media (max-width:1500px){
+  .brand{flex:1 0 calc(100% - 120px);order:-2}
+  .hdr-end{order:-1;align-self:center}
+  #topBar > .hgroup[aria-labelledby=grpSim]{border-left:0;padding-left:0}
 }
 @media (max-width:760px){
   .brand{flex:1 0 100%}
