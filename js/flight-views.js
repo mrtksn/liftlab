@@ -34,11 +34,12 @@ function fvClear() { FV.rings.clear(); FV.lastT = -Infinity; }
 const fvImu = () => cfg.comps.find(c => c.type === 'sensor' && c.kind === 'imu');
 // What tick shows (the runtime's telemetry: rt_core.h's layout)
 function fvShow() {
-  const R = typeof brt !== 'undefined' && brt.rt; if (!R || !R.tel) return [];
+  const R = rtNow(); if (!R || !R.tel) return [];
   const f = R.tel, nOut = f[9] | 0, nShow = f[10] | 0, base = 11 + 21 + nOut;
   return R.C.panel.show.slice(0, nShow).map((n, i) => [n, f[base + i]]);
 }
 function fvSample() {
+  if (typeof droneOn === 'function' && droneOn()) return;   // (the drone's telemetry feeds them: drone-link.js dlSample)
   if (typeof fleet !== 'undefined' && fleet.ready && fleet.active !== fleet.selected) return;   // (the drone shown only)
   const owner = typeof fleet !== 'undefined' ? fleet.selected : null, t = S.t;
   if (owner !== FV.owner || t < FV.lastT) { fvClear(); FV.owner = owner; }
@@ -48,7 +49,7 @@ function fvSample() {
   const imu = fvImu(), L = imu && sens.get(imu.id);
   if (L && L.latest) { const g = L.latest.gyro, a = L.latest.accel; ['gx', 'gy', 'gz'].forEach((k, i) => fvPut(k, t, g[i] * R2D)); ['ax', 'ay', 'az'].forEach((k, i) => fvPut(k, t, a[i])); }
   actuators().forEach((c, i) => { const st = act.get(c.id); if (st) fvPut('m' + i, t, st.u); });
-  const rt = brt.rt, thr = rt && rt.C.panel.knobs.find(k => k.stick === 'throttle');
+  const rt = brt.rt, thr = rt && rt.C.panel.knobs.find(k => k.stick === 'throttle');   // (the simulator's: drone-link.js dlSample samples the drone's)
   if (thr) fvPut('thr', t, (rt.knobs[thr.name] - thr.min) / (thr.max - thr.min));
   if (hread && hread.b && hread.b.V > 0) fvPut('vbatt', t, hread.b.V);
   fvPut('h', t, S.p[2]);
@@ -61,20 +62,20 @@ const FV_GROUPS = [{ id: 'att', name: 'Attitude & IMU' }, { id: 'mot', name: 'Mo
 function fvChartDefs() {
   const xyz = (keys, names) => keys.map((k, i) => ({ k, label: names[i], color: fvColor(i) }));
   const motors = actuators().map((c, i) => ({ k: 'm' + i, label: c.name || 'M' + (i + 1), color: fvColor(i) }));
-  const rt = brt.rt, thr = rt && rt.C.panel.knobs.some(k => k.stick === 'throttle'), show = rt ? rt.C.panel.show : [];
+  const rt = rtNow(), thr = rt && rt.C.panel.knobs.some(k => k.stick === 'throttle'), show = rt ? rt.C.panel.show : [], real = !!(rt && rt.drone);
   const defs = [
     { g: 'att', id: 'att', title: 'Attitude', unit: '°', series: [...xyz(['roll', 'pitch'], ['roll', 'pitch']), { k: 'yaw', label: 'yaw', color: fvColor(2), off: true }],
-      empty: 'The simulated drone\'s true attitude' },
+      empty: real ? 'The drone doesn\'t send its attitude: work it out in tick and show it (What tick shows)' : 'The simulated drone\'s true attitude' },
     { g: 'att', id: 'gyro', title: 'Gyro (the IMU\'s own axes)', unit: '°/s', series: xyz(['gx', 'gy', 'gz'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
     { g: 'att', id: 'acc', title: 'Accelerometer (specific force, the IMU\'s axes)', unit: 'm/s²', series: xyz(['ax', 'ay', 'az'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
     { g: 'mot', id: 'mot', title: 'Motor commands', unit: '0–1', fixed: [0, 1], series: [...motors, ...(thr ? [{ k: 'thr', label: 'throttle stick', ref: true }] : [])] },
     { g: 'mot', id: 'batt', title: 'Battery', unit: 'V', series: [{ k: 'vbatt', label: 'pack', color: fvColor(0) }] },
-    { g: 'hgt', id: 'h', title: 'Height', unit: 'm', series: [{ k: 'h', label: 'true', color: fvColor(0) }, { k: 'baro', label: 'barometer', color: fvColor(1) }] },
+    { g: 'hgt', id: 'h', title: 'Height', unit: 'm', series: [...(real ? [] : [{ k: 'h', label: 'true', color: fvColor(0) }]), { k: 'baro', label: 'barometer', color: fvColor(1) }, ...(real ? [{ k: 'range', label: 'rangefinder', color: fvColor(2) }] : [])] },
   ];
   if (show.length) defs.push({ g: 'prog', id: 'show', title: 'What tick shows', unit: '', series: show.map((n, i) => ({ k: 'show.' + n, label: n, color: fvColor(i) })) });
   return defs;
 }
-const fvKey = () => { const rt = brt.rt; return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', rt ? 1 : 0, FV.group].join('|'); };
+const fvKey = () => { const rt = rtNow(); return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', rt ? 1 : 0, rt && rt.drone ? 'drone' : '', FV.group].join('|'); };
 function fvBuildCharts() {
   const sec = document.getElementById('fvChartsSec'); if (!sec) return;
   FV.builtKey = fvKey();
@@ -210,11 +211,11 @@ function fvChartsSection() {
 
 /* ── the motor test ── */
 function fvTestKnobs() {
-  const R = brt.rt; if (!R) return null;
+  const R = rtNow(); if (!R) return null;
   const m = R.C.panel.knobs.find(k => k.test === 'motor'), t = R.C.panel.knobs.find(k => k.test === 'throttle');
   return m && t ? { R, m, t } : null;
 }
-const fvArmed = () => { const R = brt.rt; return R ? !!R.C.panel.knobs.find(k => k.kind === 'switch' && /arm/i.test(k.name) && R.knobs[k.name] > 0.5) : brt.fcState === 1 || brt.fcState === 2; };
+const fvArmed = () => { const R = rtNow(); return R ? !!R.C.panel.knobs.find(k => k.kind === 'switch' && /arm/i.test(k.name) && R.knobs[k.name] > 0.5) : brt.fcState === 1 || brt.fcState === 2; };
 function fvTestPush() {
   const i = FV.test; if (i == null) return;
   const u = +document.getElementById('fvTestThr').value, n = actuators().length, say = t => setText(document.getElementById('fvTestWhy'), t);
@@ -336,7 +337,7 @@ function fvAirframeFrame() {
   const cv = document.getElementById('fvAirframe'); if (!cv || !cv.offsetParent) return;
   const key = JSON.stringify([actuators().map(c => [c.pos, c.tmax, c.spin, c.tilt, c.az, c.push, c.name]), model && model.c, model && model.m]);
   if (key !== fvGeoKey) { fvGeoKey = key; fvGeo = fvGeometry(); }
-  const u = actuators().map(c => { const st = act.get(c.id); return st ? st.u : 0; });
+  const u = typeof droneOn === 'function' && droneOn() ? dlMotorU() : actuators().map(c => { const st = act.get(c.id); return st ? st.u : 0; });
   FV.hits = fvDrawAirframe(cv, fvGeo, u);
   const dl = document.getElementById('fvFacts'), G0 = fvGeo;
   if (dl) syncKv(dl, G0 ? [['Mass', `${(G0.m * 1000).toFixed(0)} g`], ['Span', `${(G0.reach * 200).toFixed(1)} cm`], ['Hover needs', G0.hover ? `${(G0.hover * 100).toFixed(0)}% of full thrust` : '–'],
@@ -350,7 +351,7 @@ function fvFrame() {
     if (flight && !flight.hidden && sec) {
       fvChartsSection(); fvTestSection();
       if (fvKey() !== FV.builtKey) fvBuildCharts();
-      if (!FV.paused) FV.tNow = S.t;
+      if (!FV.paused) FV.tNow = typeof droneOn === 'function' && droneOn() ? dlTime() : S.t;
       for (const c of FV.charts) { fvDrawChart(c, FV.tNow); fvLegendValues(c, FV.tNow); }
     }
     fvAirframeFrame();

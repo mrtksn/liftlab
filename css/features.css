@@ -1595,3 +1595,9 @@ body.fclab-open{overflow:hidden}
 #fvTestSec .lab-motor-btns { margin-bottom: var(--space-4); }
 .fv-airframe { display: block; width: 100%; height: 240px; cursor: pointer; }
 .lab-cog-legend s { width: 8px; height: 8px; border: 1.25px solid var(--muted); display: inline-block; text-decoration: none; }
+
+/* The real drone's link (drone-link.js): Ground → Real drone */
+.dl-status .dl-chain { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 10px 0 6px; font-size: 13px; }
+.dl-status .dl-chain dt { color: var(--muted); }
+.dl-status .dl-chain dd { margin: 0; font-family: var(--f-mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.dl-status #dlSay[data-tone="bad"] { color: var(--bad, #c0392b); }

@@ -61,7 +61,7 @@ function openFcLab() {
     document.body.append(LAB.box);
   } else {
     LAB.box.hidden = false;
-    try { LAB.frame.contentWindow.fcIde.design(liftlabLab.project()); } catch (e) {}   // (it may have changed meanwhile)
+    try { LAB.frame.contentWindow.fcIde.design(liftlabLab.project()); LAB.frame.contentWindow.fcIde.droneIs(); } catch (e) {}   // (they may have changed meanwhile)
   }
   brt.tap = []; brt.piTap = []; LAB.R = null; document.body.classList.add('fclab-open');
   clearInterval(LAB.timer); LAB.timer = setInterval(labPump, 50);
@@ -79,4 +79,6 @@ window.liftlabLab = {
   why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
   close: closeFcLab,
   link: { open: labOpen, send: labSend, on(fn) { LAB.cb = fn; } },
+  // the real drone, through LiftLab's one link (drone-link.js): what the lab sends goes through it, what it hears comes here
+  drone: { open: () => droneOn(), send: b => dlFromIde(b), on(fn) { DL.ide = fn; }, knobs: () => (DL.rt ? { ...DL.rt.knobs } : {}), sent: snap => dlSent(snap) },
 };

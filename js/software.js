@@ -183,8 +183,11 @@ function runtimeLogs(R, b) {
     q += 8 + nf * 4;
   }
 }
+// The runtime the page shows: the real drone's while connected (drone-link.js), else the simulator's
+const rtNow = () => typeof rtShown === 'function' ? rtShown() : brt.rt;
 // The page's controls: Run (the outputs go out; restarts a program that failed), Stop, a knob.
 function runtimeCtl(what) {
+  if (typeof droneOn === 'function' && droneOn()) { if (what === 'run') dlRun(); else if (what === 'stop') dlStop(); return; }   // (the real drone: drone-link.js)
   const R = brt.rt; if (!R) return;
   const stopped = R.tel && (R.tel[2] & 2);
   if (what === 'run') { if (stopped) R.w.rt_ctl(3, 0); R.w.rt_ctl(2, 0); }
@@ -195,16 +198,17 @@ function runtimeCtl(what) {
 }
 // The Pi's program as the IDE says it: [label, line], or null without one.
 function runtimePiState() {
-  const R = brt.rt, P = R && R.pi; if (!P) return null;
+  const R = rtNow(), P = R && R.pi; if (!P) return null;
   if (P.stopped) return ['Error', P.why];
   if (!P.panic) return ['Running', 'its values go to the flight controller\'s knobs'];
   if (/^panic: the program asked/.test(P.why)) return ['Halted', P.why];
   return ['Ready', 'the knobs it sets stay at their panel values until Run'];
 }
-function runtimeKnob(name, v) { const R = brt.rt; if (!R) return; const k = R.C.panel.knobs.find(x => x.name === name); if (!k) return; if (k.kind === 'button') R.pulses.add(name); else R.knobs[name] = v; }
+function runtimeKnob(name, v) { const R = rtNow(); if (!R) return; const k = R.C.panel.knobs.find(x => x.name === name); if (!k) return; if (k.kind === 'button') R.pulses.add(name); else R.knobs[name] = v; }
 // Its state as the IDE says it: [label, line]
 function runtimeState() {
-  const R = brt.rt; if (!R) return runtimeOn() ? ['Error', brt.err || 'not started'] : null;
+  if (typeof droneOn === 'function' && droneOn()) { const d = dlState(); if (d) return d; }
+  const R = rtNow(); if (!R) return runtimeOn() ? ['Error', brt.err || 'not started'] : null;
   const f = R.tel ? R.tel[2] | 0 : 1, prog = f & 4, stopped = f & 2, panic = f & 1;
   if (!prog) return ['No program', R.why];
   if (stopped) return ['Error', R.why];

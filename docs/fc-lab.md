@@ -50,7 +50,9 @@ fc-ide.html ──WebSocket──▶ wifi_bridge.py (this computer) ──UDP, W
 1. Deploy `dfb_pi` (`sh tools/deploy_pi.sh pi@HOST`). The lab port is on by default (`--lab-port 14562`; `0` turns it
    off).
 2. On this computer: `python3 runner/ground/wifi_bridge.py --drone HOST`.
-3. In the lab, **Drone**, then **Connect** (`ws://127.0.0.1:14571/lab`). One lab page at a time.
+3. In LiftLab, **Ground → Connect to drone**: the lab's **Drone** target uses that connection (LiftLab's one link,
+   `js/drone-link.js`; see fc-runtime.md, The drone from LiftLab). The standalone `fc-ide.html` connects by itself
+   (**Drone**, then **Connect**, `ws://127.0.0.1:14571/lab`). One lab page at a time on the bridge.
 
 `runner/pi/lab_tap.h` documents the protocol: hello and stream, program pieces with an upload ID, the missing-pieces
 answer, and batched records (RT_TEL, RT_LOG, RT_TRACE, the ESP32's words, the Pi's program's PI_TEL, PI_LOG,

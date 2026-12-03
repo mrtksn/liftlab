@@ -1,0 +1,312 @@
+'use strict';
+// The real drone, from LiftLab: one link (docs/fc-runtime.md, The drone from LiftLab). Ground → Connect to drone opens
+// it: a WebSocket to runner/ground/wifi_bridge.py's /lab on this computer, which relays dfb_pi's lab port on the drone's
+// Pi (runner/pi/lab_tap.h), which talks to the ESP32's runtime. Everything that shows or drives the program then
+// shows and drives the drone's: Flight → Your program (state, Run, Stop, the knobs, what tick shows, its log lines),
+// the motor test, the Sensors & motors charts, Ground → Airframe, the keys on the stick sliders, Esc to stop; and the
+// FC lab's Drone target, which goes through this link too (liftlabLab.drone). The simulation pauses meanwhile.
+//
+// The knobs go from here alone, twenty times a second (the runtime's heartbeat: it panics when they stop for rt_hb,
+// as when this tab is hidden and its timers slow to once a second). The FC lab's knobs come in here and go with them.
+// Which program the drone runs isn't in its telemetry (only a counter): this page remembers what it, or the FC lab,
+// last sent (the FC lab's 'sent', one for both), and Send the design's program puts the design's on it.
+
+const DL_URL = 'ws://127.0.0.1:14571/lab';
+const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, NOUT: 9, NSHOW: 10, S: 11 }, DL_SN = 21;   // (rt_core.h's telemetry)
+const DL = { ws: null, up: false, url: '', to: '', rt: null, prog: null, ide: null, info: null, piT: -1, telT: -1, flightT: -1,
+  seq: 0, timers: [], U: null, UP: null, wasRunning: false, whyEvT: 0, say: '', sayBad: false };
+const droneOn = () => !!(DL.ws && DL.up);
+// The runtime shown in LiftLab's panels: the drone's while connected, else the simulator's (software.js)
+const rtShown = () => droneOn() ? DL.rt : (typeof brt !== 'undefined' ? brt.rt : null);
+const dlNow = () => performance.now() / 1000;
+const dlUrl = () => String(instPref('labBridge', DL_URL)).trim() || DL_URL;
+const dlHost = () => String(instPref('drone', 'liftlab-drone.local')).trim();
+const dlKey = p => p ? JSON.stringify({ files: p.files, panel: p.panel, constants: p.constants }) : '';
+const DL_NOPANEL = { panel: { knobs: [], show: [], pi: null }, sites: [], pi: null };
+
+/* ── the program on the drone, as far as this page knows ── */
+function dlProgFrom(snap) {
+  if (!snap || !snap.files) return null;
+  try { const C = rtCompile(snap); return C.errors.length ? null : { snap, C, key: dlKey(snap) }; } catch (e) { return null; }
+}
+function dlLoadSent() { let s = null; try { s = JSON.parse(localStorage.getItem('fcide.sent') || 'null'); } catch (e) {} return dlProgFrom(s); }
+// Its knobs as the drone should start with them: switches off, the throttle and the tests down, the sticks centred
+function dlSafeKnobs(C) {
+  const k = {}; for (const x of C.panel.knobs) k[x.name] = x.kind === 'switch' ? 0 : x.kind === 'slider' ? (x.stick && x.stick !== 'throttle' ? x.value : x.min) : x.value; return k;
+}
+function dlUse(prog) {
+  DL.prog = prog; const R = DL.rt; if (!R) return;
+  R.C = prog ? prog.C : DL_NOPANEL; R.knobs = dlSafeKnobs(R.C); R.pulses.clear(); R.sticks = null; R.logs = [];
+}
+// The drone now runs snap (sent from here or from the FC lab): remembered for next time, and for the FC lab
+function dlSent(snap) {
+  try { localStorage.setItem('fcide.sent', JSON.stringify(snap)); } catch (e) {}
+  dlUse(dlProgFrom(snap));
+}
+// Which program: [the design's? (true/false/null: none known), a line]
+function dlProgLine() {
+  const R = DL.rt, f = R && R.tel, flags = f ? f[DL_T.FLAGS] | 0 : 0, sw = softwareOf();
+  if (!f) return [null, 'waiting for the runtime\'s telemetry'];
+  if (!(flags & 4)) return [false, 'The ESP32 has no program: send it the design\'s.'];
+  if (!DL.prog) return [false, 'It runs a program this computer didn\'t send (or doesn\'t remember): send it the design\'s to drive it from here.'];
+  if ((f[DL_T.NSHOW] | 0) !== DL.prog.C.panel.show.length) return [false, 'It runs another program than the one last sent from here (it shows other values): send it the design\'s.'];
+  const same = !!sw && DL.prog.key === dlKey(sw.project);
+  return [same, same ? 'It runs the design\'s program.' : 'It runs the program last sent from the FC lab, not the design\'s as it is now.'];
+}
+
+/* ── connecting ── */
+function dlConnect(url) {
+  if (DL.ws) return;
+  DL.url = url; DL.say = 'connecting to the bridge…'; DL.sayBad = false;
+  let ws; try { ws = new WebSocket(url); } catch (e) { DL.say = `can't open ${url}: ${e.message}`; DL.sayBad = true; dlRender(); return; }
+  ws.binaryType = 'arraybuffer'; DL.ws = ws; DL.up = false;
+  ws.onopen = () => {
+    DL.up = true; DL.info = null; DL.piT = DL.telT = DL.flightT = -1; DL.say = 'connected to the bridge'; DL.sayBad = false;
+    DL.rt = { drone: true, C: DL_NOPANEL, knobs: {}, pulses: new Set(), logs: [], why: '', whyN: null, tel: null, pi: null, escWhy: '' };
+    dlUse(dlLoadSent());
+    const hello = () => dlRaw(new Uint8Array([0x68, 0, 0, 0]));
+    hello(); DL.timers = [setInterval(hello, 1000), setInterval(dlKnobs, 50), setInterval(dlRender, 250)];
+    if (typeof running !== 'undefined') { DL.wasRunning = running; running = false; if (typeof renderRun === 'function') renderRun(); }   // (the simulation waits)
+    document.body.classList.add('drone-on'); const p = $('#livePaused'); if (p) { p.hidden = false; p.textContent = 'The simulation is paused while you\'re connected to the real drone. Flight → Your program, the motor test, the charts and Ground → Airframe show the drone; the 3D view and the tiles are the simulator\'s.'; }
+    dlRender();
+  };
+  ws.onmessage = ev => {
+    if (typeof ev.data === 'string') { try { const m = JSON.parse(ev.data); if (m.lab) DL.to = m.lab; } catch (e) {} return; }
+    dlFrom(ev.data);
+    if (DL.ide) try { DL.ide(ev.data); } catch (e) { console.error(e); }
+  };
+  ws.onclose = () => {
+    const was = DL.up; DL.timers.forEach(clearInterval); DL.timers = []; DL.ws = null; DL.up = false;
+    if (DL.U && !DL.U.done) { DL.U.done = true; clearInterval(DL.U.timer); }
+    DL.say = was ? 'disconnected: the drone\'s runtime panics when its knobs stop (rt_hb)' : `couldn't reach the bridge at ${url}: is runner/ground/wifi_bridge.py running, and no other FC lab page connected?`;
+    DL.sayBad = !was;
+    document.body.classList.remove('drone-on'); const p = $('#livePaused'); if (p) p.hidden = true;
+    if (was && DL.wasRunning && typeof running !== 'undefined') { running = true; if (typeof renderRun === 'function') renderRun(); }
+    if (typeof fvClear === 'function') fvClear();
+    dlRender();
+  };
+  dlRender();
+}
+function dlDisconnect() {
+  if (!DL.ws) return;
+  const f = DL.rt && DL.rt.tel, live = f && !((f[DL_T.FLAGS] | 0) & 1);
+  if (live && !confirm('The drone\'s program is running (its outputs go to the motors).\nDisconnecting stops its knobs: the runtime panics within half a second and the motors stop.\n\nDisconnect?')) return;
+  DL.ws.close();
+}
+const dlRaw = b => { if (!droneOn()) return false; DL.ws.send(b); return true; };
+function dlFrame(type, payload) { const b = new Uint8Array(4 + payload.length); b[0] = 0x66; b[1] = type; b.set(payload, 4); return dlRaw(b); }
+function dlCtl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = new DataView(b); dv.setUint32(0, cmd, true); if (arg != null) dv.setUint32(4, arg >>> 0, true); return dlFrame(17, new Uint8Array(b)); }
+// Twenty times a second: the pilot's keys on the stick sliders, then every knob in the panel's order (RT_IN)
+function dlKnobs() {
+  const R = DL.rt; if (!R) return;
+  if (DL.prog && typeof pilotSticks === 'function') pilotSticks(R, 0.05);
+  const v = R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
+  R.pulses.clear();
+  const b = new ArrayBuffer(4 + 4 * v.length), dv = new DataView(b); dv.setUint32(0, ++DL.seq >>> 0, true); v.forEach((x, i) => dv.setFloat32(4 + 4 * i, x, true));
+  dlFrame(16, new Uint8Array(b));
+}
+// Stop: every motor at its stop pulse (the runtime's panic); the switches off, the throttle down
+function dlStop() { if (!droneOn()) return; dlCtl(1); if (DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C); dlRender(); }
+function dlRun() { const f = DL.rt && DL.rt.tel; if (f && ((f[DL_T.FLAGS] | 0) & 2)) dlCtl(3); dlCtl(2); }
+
+/* ── what it says (lab_tap.h's batches) ── */
+function dlFrom(buf) {
+  const b = new Uint8Array(buf), dv = new DataView(buf);
+  if (b[0] === 0x69 && b.length >= 20) { DL.info = { piece: dv.getUint32(4, true) }; DL.piT = dlNow(); return; }
+  if (b[0] === 0x6d && b.length >= 12) { dlMissing(dv.getUint32(4, true), dv.getUint32(8, true), b.subarray(12)); return; }
+  if (b[0] !== 0x62) return;
+  DL.piT = dlNow();
+  let at = 4;
+  for (let r = 0; r < b[1] && at + 8 <= b.length; r++) {
+    const type = b[at], len = b[at + 2] | b[at + 3] << 8; if (at + 8 + len > b.length) break;
+    dlRecord(type, buf, at + 8, len); at += 8 + ((len + 3) & ~3);
+  }
+}
+function dlRecord(type, buf, off, len) {
+  const R = DL.rt; if (!R) return;
+  const text = () => new TextDecoder().decode(new Uint8Array(buf, off, len));
+  if (type === 0x8B && len >= 4 * DL_T.S) {
+    const f = new Float32Array(buf.slice(off, off + (len & ~3))); R.tel = f; DL.telT = dlNow();
+    const wn = f[DL_T.WHY]; if (wn !== R.whyN) { const first = R.whyN == null; R.whyN = wn; if (first || dlNow() - DL.whyEvT > 0.5) dlRaw(new Uint8Array([0x73, 0, 0, 0])); }
+    dlSample(f);
+  } else if (type === 0x8C) { if (DL.prog) runtimeLogs(R, new Uint8Array(buf.slice(off, off + len))); }
+  else if (type === 0x81 || type === 0x82) {
+    const s = text(); dlUploadHears(type, s);
+    const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s);
+    if (m) R.why = m[1]; else if (type === 0x81) { R.why = s; DL.whyEvT = dlNow(); }
+    if (type === 0x82 && !m) { R.logs.push({ step: R.tel ? R.tel[0] : 0, file: 'esp32', text: s }); if (R.logs.length > 200) R.logs.splice(0, 50); }
+  } else if (type === 0) { const s = text(); dlUploadHears(0, s); if (/^pi program:/.test(s) && DL.UP) DL.UP.done = true; }
+  else if (type === 0x83 || type === 0x85) DL.flightT = dlNow();
+}
+
+/* ── the charts and the airframe from its telemetry (flight-views.js) ── */
+// Each motor's command 0–1 from its output as sent (µs through its ESC's range; a brushed motor's duty), in
+// actuators() order
+function dlMotorU(f) {
+  f = f || (DL.rt && DL.rt.tel); const acts = actuators(); if (!f) return acts.map(() => 0);
+  const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return acts.map(() => 0);
+  const nOut = f[DL_T.NOUT] | 0, base = DL_T.S + DL_SN, by = new Map();
+  runtimeChannels(coreB).forEach((ch, i) => {
+    if (i >= nOut || !ch.c) return; const v = f[base + i];
+    by.set(ch.c.id, ch.kind === 'esc' ? clamp((v - ch.min) / (ch.max - ch.min), 0, 1) : clamp(v, 0, 1));
+  });
+  return acts.map(c => by.get(c.id) || 0);
+}
+function dlSample(f) {
+  if (typeof fvPut !== 'function') return;
+  const t = f[DL_T.TIME];
+  if (FV.owner !== 'drone' || t < FV.lastT) { fvClear(); FV.owner = 'drone'; }
+  if (t - FV.lastT < 0.018) return;   // (50 a second, as the simulator's)
+  FV.lastT = t;
+  const s = f.subarray(DL_T.S, DL_T.S + DL_SN), R2 = 180 / Math.PI;
+  ['gx', 'gy', 'gz'].forEach((k, i) => fvPut(k, t, s[1 + i] * R2)); ['ax', 'ay', 'az'].forEach((k, i) => fvPut(k, t, s[4 + i]));
+  dlMotorU(f).forEach((u, i) => fvPut('m' + i, t, u));
+  const R = DL.rt, thr = R.C.panel.knobs.find(k => k.stick === 'throttle');
+  if (thr) fvPut('thr', t, (R.knobs[thr.name] - thr.min) / (thr.max - thr.min));
+  if (s[17] > 0) fvPut('vbatt', t, s[17]);
+  if (s[12]) fvPut('baro', t, s[13]);
+  if (s[15]) fvPut('range', t, s[16]);
+  const nOut = f[DL_T.NOUT] | 0, nShow = f[DL_T.NSHOW] | 0, base = DL_T.S + DL_SN + nOut;
+  R.C.panel.show.slice(0, nShow).forEach((n, i) => fvPut('show.' + n, t, f[base + i]));
+}
+const dlTime = () => DL.rt && DL.rt.tel ? DL.rt.tel[DL_T.TIME] : 0;
+
+/* ── the runtime's state, for software.js runtimeState ── */
+function dlState() {
+  const R = DL.rt; if (!R) return ['–', 'not connected'];
+  if (DL.flightT > 0 && dlNow() - DL.flightT < 2) return ['Old firmware', 'the ESP32 runs the flight firmware from before the runtime: flash the new one (Computers → Install, over USB)'];
+  if (!R.tel || dlNow() - DL.telT > 1.5) return ['–', DL.piT > 0 && dlNow() - DL.piT < 3 ? 'the Pi answers, the ESP32\'s runtime doesn\'t (is it powered, wired to the Pi, running the runtime firmware?)' : 'waiting for the Pi (is dfb_pi running on it, and the bridge pointed at it?)'];
+  return null;   // (then as the simulator's: from its flags and its words)
+}
+
+/* ── sending the design's program (lab_tap.h: pieces, 'g', the missing list, then the ESP32's words) ── */
+function dlSendDesign() {
+  const sw = softwareOf(); if (!sw) { DL.say = 'the design has no program'; DL.sayBad = true; return dlRender(); }
+  if (!droneOn()) return;
+  if (DL.U && !DL.U.done) { DL.say = 'a program is still on its way'; return dlRender(); }
+  const C = rtCompile(sw.project);
+  if (C.errors.length) { const e = C.errors[0]; DL.say = `the design's program doesn't compile: ${e.file}${e.line ? ':' + e.line : ''} ${e.reason} (fix it in the FC lab)`; DL.sayBad = true; return dlRender(); }
+  const im = rtImage(C); if (im.tooBig) { DL.say = `the program is ${im.bytes} bytes, more than the ESP32 takes`; DL.sayBad = true; return dlRender(); }
+  let pi = null; if (C.pi) { const p = rtPiImage(C); if (p.tooBig) { DL.say = 'the Pi\'s program is too big'; DL.sayBad = true; return dlRender(); } pi = p.img; }
+  const f = DL.rt && DL.rt.tel;
+  if (!f) { if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
+  else if (!((f[DL_T.FLAGS] | 0) & 1) && !confirm('The drone\'s program is running (its outputs go to the motors).\nThe new one runs beside it for a second, then takes over.\n\nSend it now?')) return;
+  DL.U = { id: (Math.random() * 0xffffffff) >>> 0, img: im.img, pi, C, snap: { files: { ...sw.project.files }, panel: sw.project.panel, constants: sw.project.constants },
+    piece: (DL.info && DL.info.piece) || 1024, tries: 0, done: false, t: dlNow() };
+  dlPieces(null); dlGo();
+  DL.say = `sending the design's program: ${im.bytes} bytes`; DL.sayBad = false; dlRender();
+  DL.U.timer = setInterval(() => {
+    const U = DL.U; if (U.done) return clearInterval(U.timer);
+    if (dlNow() - U.t > 15) { U.done = true; clearInterval(U.timer); DL.say = 'no word from the ESP32 about the program'; DL.sayBad = true; dlRender(); }
+    else if (!U.accepted && dlNow() - U.t > 1.5 * (U.tries + 1)) { U.tries++; dlGo(); }
+  }, 300);
+}
+function dlHeader(kind, extra = 0) { const U = DL.U, h = new Uint8Array(12 + extra), dv = new DataView(h.buffer); h[0] = kind; dv.setUint32(4, U.id, true); dv.setUint32(8, U.img.length, true); return { h, dv }; }
+function dlPieces(bits) {
+  const U = DL.U, n = Math.ceil(U.img.length / U.piece);
+  for (let k = 0; k < n; k++) { if (bits && (bits[k >> 3] >> (k & 7)) & 1) continue; const off = k * U.piece, data = U.img.subarray(off, Math.min(U.img.length, off + U.piece)), { h, dv } = dlHeader(0x70, 4 + data.length); dv.setUint32(12, off, true); h.set(data, 16); dlRaw(h); }
+}
+const dlGo = () => dlRaw(dlHeader(0x67).h);
+function dlMissing(id, total, bits) { const U = DL.U; if (!U || U.done || id !== U.id || total !== U.img.length) return; if (++U.tries > 8) { U.done = true; DL.say = 'pieces keep getting lost on the way to the Pi'; DL.sayBad = true; return; } dlPieces(bits); dlGo(); }
+function dlUploadHears(type, s) {
+  const U = DL.U; if (!U || U.done) return;
+  if (type === 0 && /^program:/.test(s)) { if (/to the ESP32/.test(s)) U.accepted = true; else if (!/all of it went/.test(s)) { U.done = true; DL.say = s; DL.sayBad = true; } return; }
+  if (type !== 0x81) return;
+  if (/^checked and self-tested/.test(s)) dlSent(U.snap);
+  if (/^(program started|swapped)/.test(s)) { U.done = true; clearInterval(U.timer); DL.say = 'the drone has the design\'s program: Run when ready'; DL.sayBad = false; setTimeout(() => dlSendPi(U), 100); }
+  else if (/^rejected/.test(s) || /was rejected/.test(s)) { U.done = true; clearInterval(U.timer); DL.say = 'the ESP32 rejected it: ' + s; DL.sayBad = true; }
+  dlRender();
+}
+// Then the Pi's program: its image and layout ('g' 1, pi_rt.h), or 'g' 1 with nothing: none
+function dlSendPi(U) {
+  if (!U.pi) { const h = new Uint8Array(12); h[0] = 0x67; h[1] = 1; dlRaw(h); return; }
+  const L = U.C.pi.layout, lay = new ArrayBuffer(12 + 16 * L.sets.length), dv = new DataView(lay);
+  dv.setFloat32(0, L.hz, true); dv.setUint32(4, L.nKnobs, true); dv.setUint32(8, L.sets.length, true);
+  L.sets.forEach((x, i) => { dv.setUint32(12 + 16 * i, x.index, true); dv.setFloat32(16 + 16 * i, x.safe, true); dv.setFloat32(20 + 16 * i, x.lo, true); dv.setFloat32(24 + 16 * i, x.hi, true); });
+  const P = DL.UP = { id: (Math.random() * 0xffffffff) >>> 0, img: U.pi, lay: new Uint8Array(lay), tries: 0, done: false }, piece = (DL.info && DL.info.piece) || 1024;
+  for (let off = 0; off < P.img.length; off += piece) { const data = P.img.subarray(off, Math.min(P.img.length, off + piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, P.id, true); hv.setUint32(8, P.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); dlRaw(h); }
+  const go = () => { const h = new Uint8Array(12 + P.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, P.id, true); hv.setUint32(8, P.img.length, true); h.set(P.lay, 12); dlRaw(h); };
+  go(); P.timer = setInterval(() => { if (P.done || ++P.tries > 6) { clearInterval(P.timer); return; } go(); }, 1500);
+}
+
+/* ── the FC lab's Drone target (fc-ide.js, inside LiftLab): through this link ── */
+// Its knobs (RT_IN) become this page's, which go out from here; the rest goes to the drone as it is.
+function dlFromIde(b) {
+  if (!droneOn()) return false;
+  if (typeof b === 'string') { DL.ws.send(b); return true; }
+  if (b[0] === 0x66 && b[1] === 16) {
+    if (typeof labOpen === 'function' && !labOpen()) return true;   // (the lab closed: LiftLab's panel has the knobs)
+    const R = DL.rt, n = (b.length - 8) >> 2, ks = R.C.panel.knobs;
+    if (n === ks.length) {
+      const dv = new DataView(b.buffer, b.byteOffset, b.length);
+      ks.forEach((k, i) => { if (k.kind === 'pi') return; const v = dv.getFloat32(8 + 4 * i, true); if (k.kind === 'button') { if (v > 0.5) R.pulses.add(k.name); } else R.knobs[k.name] = v; });
+    }
+    return true;
+  }
+  if (b[0] === 0x66 && b[1] === 17 && b.length >= 8 && new DataView(b.buffer, b.byteOffset + 4, 4).getUint32(0, true) === 1 && DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C);
+  return dlRaw(b);
+}
+
+/* ── the Ground tab: Connect to drone, and what the link is doing ── */
+let dlDlg = null;
+function dlOpen() {
+  if (DL.ws) { dlDisconnect(); return; }
+  if (!dlDlg) {
+    const host = el('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', value: dlHost(), 'aria-label': 'The drone\'s address' });
+    const url = el('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', value: dlUrl(), 'aria-label': 'The bridge\'s address' });
+    const cmd = el('code'), msg = el('p', { class: 'hint', role: 'status' });
+    const showCmd = () => { const m = /:(\d+)\//.exec(url.value), port = m ? +m[1] : 14571; cmd.textContent = `python3 runner/ground/wifi_bridge.py --drone ${host.value.trim() || 'THE-PI-ADDRESS'}${port !== 14571 ? ' --port ' + port : ''}`; };
+    host.addEventListener('input', () => { instSave('drone', host.value.trim()); showCmd(); });
+    url.addEventListener('input', () => { instSave('labBridge', url.value.trim()); showCmd(); });
+    const go = UI.button({ class: 'btn primary', type: 'button', text: 'Connect' }), cancel = UI.button({ class: 'btn', type: 'button', text: 'Cancel' });
+    go.addEventListener('click', () => {
+      const u = url.value.trim(); if (!/^wss?:\/\/[^/\s]+/.test(u)) { msg.textContent = 'The bridge address is a ws:// address, like ' + DL_URL + '.'; return; }
+      dlDlg.close(); dlConnect(u);
+    });
+    cancel.addEventListener('click', () => dlDlg.close());
+    dlDlg = el('dialog', { class: 'ask live-dlg', id: 'droneDlg', 'aria-labelledby': 'droneDlgT' },
+      el('h2', { id: 'droneDlgT', text: 'Connect to the drone' }),
+      el('p', { text: 'One link for everything: the design\'s program on the drone, Run and Stop, its knobs and the keys on its sticks, the motor test, the charts, the airframe, and the FC lab\'s Drone target. The simulation pauses while you\'re connected.' }),
+      el('div', { class: 'live-wifi' },
+        el('label', {}, 'The drone\'s Pi ', host), el('label', {}, 'The bridge ', url),
+        el('p', { class: 'hint', text: 'A browser can\'t send UDP: the link goes through a small relay on this computer. In this repository\'s folder, in a terminal (Python 3, nothing to install):' }),
+        el('pre', { class: 'live-cmd' }, cmd)),
+      el('ul', { class: 'live-list' },
+        el('li', { text: 'The Pi runs dfb_pi, the ESP32 the runtime firmware (Computers → Install).' }),
+        el('li', { text: 'Props off the first time. Esc stops the motors, from anywhere on the page.' }),
+        el('li', { text: 'Keep this tab in front: a hidden tab sends its knobs once a second, and the runtime stops the motors after half a second without them.' })),
+      msg, el('div', { class: 'ask-btns' }, cancel, go));
+    document.body.append(dlDlg); showCmd();
+  }
+  dlDlg.showModal();
+}
+function dlRenderBtn() {
+  const b = $('#liveBtn'); if (!b) return;
+  const on = !!DL.ws; b.classList.toggle('on', droneOn()); b.setAttribute('aria-pressed', String(on));
+  setText(b.querySelector('.live-lbl'), droneOn() ? 'Disconnect' : on ? 'Connecting…' : 'Connect to drone');
+  b.title = on ? 'Disconnect from the drone (its runtime stops the motors when the knobs stop)' : 'The real drone: its program, knobs, charts and the FC lab, through the bridge on this computer';
+}
+function dlRender() {
+  dlRenderBtn();
+  const sec = $('#liveConnectSec'); if (!sec) return;
+  let box = $('#dlStatus');
+  if (!box) {
+    const send = UI.button({ class: 'btn', type: 'button', id: 'dlSend', text: 'Send the design\'s program' }); send.addEventListener('click', dlSendDesign);
+    const stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'dlStop', text: 'Stop (Esc)' }); stop.addEventListener('click', dlStop);
+    const run = UI.button({ class: 'btn', type: 'button', id: 'dlRun', text: 'Run' }); run.addEventListener('click', dlRun);
+    box = el('div', { id: 'dlStatus', class: 'dl-status' }, el('dl', { class: 'dl-chain', id: 'dlChain' }), el('p', { class: 'hint', id: 'dlProg' }),
+      el('div', { class: 'design-actions', id: 'dlBtns' }, send, run, stop), el('p', { class: 'hint', id: 'dlSay', role: 'status' }));
+    sec.append(box);
+  }
+  const on = droneOn(), now = dlNow(), R = DL.rt;
+  $('#dlBtns').hidden = !on; $('#dlProg').hidden = !on;
+  const st = on ? runtimeState() : null, pr = on ? dlProgLine() : [null, ''];
+  const rows = on ? [['Bridge', DL.url], ['Pi', DL.piT > 0 && now - DL.piT < 3 ? `heard${DL.to ? ' (' + DL.to + ')' : ''}` : 'not heard'], ['ESP32', R && R.tel && now - DL.telT < 1.5 ? (st ? st[0] : '–') : 'not heard']] : [];
+  if (typeof syncKv === 'function') syncKv($('#dlChain'), rows);
+  setText($('#dlProg'), on ? (st && st[1] ? st[1] + '. ' : '') + pr[1] : '');
+  const sendB = $('#dlSend'); sendB.classList.toggle('primary', on && pr[0] === false && !!softwareOf()); sendB.disabled = !on || !softwareOf() || !!(DL.U && !DL.U.done);
+  $('#dlRun').disabled = !on || !st || !['Ready', 'Halted', 'Error'].includes(st[0]);
+  const say = $('#dlSay'); setText(say, DL.say); say.dataset.tone = DL.sayBad ? 'bad' : '';
+}
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && droneOn()) dlStop(); }, true);
+if (document.readyState !== 'loading') setTimeout(dlRender); else document.addEventListener('DOMContentLoaded', () => dlRender());

@@ -27,12 +27,13 @@ function softwarePanel() {
   let sec = document.getElementById('rtPanelSec');
   if (!runtimeOn()) { if (sec) sec.remove(); swPanelKey = ''; return; }
   if (!sec) { sec = UI.section({ class: 'sec', id: 'rtPanelSec' }); host.prepend(sec); swPanelKey = ''; }
-  const R = brt.rt, key = R ? R.C.panel.knobs.map(k => k.name + k.kind).join() + '|' + R.C.panel.show.join() : 'none';
+  const R = rtNow(), key = R ? R.C.panel.knobs.map(k => k.name + k.kind).join() + '|' + R.C.panel.show.join() + (R.drone ? '|drone' : '') : 'none';
   if (key !== swPanelKey) {
     swPanelKey = key; sec.textContent = '';
     const run = UI.button({ class: 'btn', type: 'button', id: 'rtRun', text: 'Run' }), stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'rtStop', text: 'Stop' });
     run.addEventListener('click', () => runtimeCtl('run')); stop.addEventListener('click', () => runtimeCtl('stop'));
-    sec.append(el('h2', {}, document.createTextNode('Your program '), el('small', { id: 'rtState' })), el('p', { class: 'hint', id: 'rtWhy' }));
+    sec.append(el('h2', {}, document.createTextNode(R && R.drone ? 'Your program · on the drone ' : 'Your program '), el('small', { id: 'rtState' })), el('p', { class: 'hint', id: 'rtWhy' }));
+    if (R && R.drone) { const send = UI.button({ class: 'btn', type: 'button', id: 'rtSendDrone', text: 'Send the design\'s program' }); send.addEventListener('click', dlSendDesign); sec.append(el('p', { class: 'hint', id: 'rtDroneProg' }), el('div', { class: 'design-actions' }, send)); }
     if (R && R.pi) sec.append(el('p', { class: 'hint', id: 'rtPiWhy' }));
     sec.append(el('div', { class: 'design-actions' }, run, stop));
     if (R) {
@@ -61,6 +62,8 @@ function softwarePanel() {
   const ps = runtimePiState(), PW = document.getElementById('rtPiWhy');
   if (PW && ps) { const t = `The Pi's program: ${ps[0]} · ${ps[1]}`; if (PW.textContent !== t) PW.textContent = t; }
   if (R && R.pi) for (const v of sec.querySelectorAll('[data-pik]')) { const i = R.pi.L.sets.findIndex(x => x.name === v.dataset.pik), t = i >= 0 ? rtFmt(+(+R.pi.out[i]).toFixed(4)) : '–'; if (v.textContent !== t) v.textContent = t; }
+  const dp = document.getElementById('rtDroneProg');
+  if (dp && R && R.drone) { const pr = dlProgLine(); setText(dp, pr[1]); const b = document.getElementById('rtSendDrone'); b.classList.toggle('primary', pr[0] === false); b.disabled = !!(DL.U && !DL.U.done); }
   const runB = document.getElementById('rtRun'); if (runB) runB.disabled = !R || !(['Ready', 'Halted', 'Error'].includes(st[0]) || (ps && ['Ready', 'Halted', 'Error'].includes(ps[0])));
   // the knobs as they are (something else may set them: a preset, a test, the page's pilot)
   if (R) for (const ctl of sec.querySelectorAll('[data-knob]')) {

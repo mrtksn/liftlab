@@ -22,8 +22,9 @@ real one.
    then the arm switch (with the throttle at the bottom), then the slider. Write the stabilizer here first.
 3. **Drone**: the ESP32 needs this firmware (LiftLab's installer, Computers → Install, over USB: then its wiring),
    and the Pi `dfb_pi` (`tools/deploy_pi.sh`). An ESP32 still on the old flight firmware shows as "old firmware" in
-   the IDE. Run `runner/ground/wifi_bridge.py --drone PI` as for the FC lab and **Connect** in the lab: the IDE uses
-   the lab's connection. Then **Send to drone**, **Clear**. The lab's **Disarm** and Esc panic the runtime too.
+   the IDE. Run `runner/ground/wifi_bridge.py --drone PI`, then in LiftLab **Ground → Connect to drone** (the FC lab
+   inside LiftLab uses that connection; the standalone `fc-ide.html` has its own Connect). Then **Send the design's
+   program** (or the lab's **Send changes to the drone**) and **Run**. Esc panics the runtime.
 4. With the props on, tie it down first: the bench's rope is there to rehearse that.
 
 ## Settings
@@ -309,6 +310,31 @@ second, and it stays), the others spring back to the middle and reach as far as 
 Checked in the browser with a small stabiliser (tick, attitude, armDisarm): it arms, lifts to 1 m with a
 pilot on the throttle, holds level within 1.5° and its heading. Its yaw sign has to match the design's motor
 spins: wrong, the yaw runs away, as it would on the drone.
+
+### The drone from LiftLab: one link
+
+**Ground → Real drone → Connect to drone** (`js/drone-link.js`) is the one connection to the real drone: a
+WebSocket to `wifi_bridge.py`'s `/lab` on this computer (`python3 runner/ground/wifi_bridge.py --drone PI`; the
+dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to the ESP32's runtime. While it's up:
+
+- the simulation pauses, and **Flight → Your program** is the drone's ("on the drone"): its state, Run, Stop, the
+  knobs, what `tick` shows, its log lines, and **Send the design's program** (its upload: the ESP32's program, then
+  the Pi's or none);
+- the flight keys and pads move the stick sliders, the **motor test** spins the drone's motors through the program's
+  test knobs, the **Sensors & motors** charts and **Ground → Airframe** draw its telemetry (the gyro and
+  accelerometer, the barometer and rangefinder, the pack, each motor's command from its output through the ESC's
+  range, what `tick` shows; it sends no attitude);
+- **Esc**, anywhere on the page, stops it (the runtime's panic; the switches off, the throttle down);
+- the **FC lab**'s Drone target goes through the same link (`liftlabLab.drone`): no Connect of its own there. Its
+  knobs come into LiftLab's and go out with them, so there is one heartbeat; its uploads, Stop, Run, traces and
+  settings lines go to the drone as they are, and what the drone says reaches both.
+
+The knobs go from this page twenty times a second; they are the runtime's heartbeat, so a hidden tab (its timers
+slowed to once a second) or a closed link panics it within `rt_hb`. The runtime's telemetry doesn't say which
+program it runs, so the page remembers the one last sent from here or from the FC lab (`fcide.sent` in the browser)
+and says whether it is the design's. Checked against `runner/pi/test_rt_lab --serve` (a fake ESP32 runtime behind
+dfb_pi) through `wifi_bridge.py`: connect, send the design's starter, Run, arm, the throttle and roll keys, Esc, the
+motor test (one motor, all), the charts and airframe, the FC lab's arm, stop and its own upload.
 
 ### The plan from here (software-defined drones)
 

@@ -301,6 +301,7 @@ function liveView() {
 }
 const liveRenderBar = force => { if (typeof cardRender === 'function') cardRender(force); };
 function liveRenderBtn() {
+  if (typeof dlRenderBtn === 'function') return dlRenderBtn();   // (the button is drone-link.js's: the runtime's one link)
   const b = $('#liveBtn'); if (!b) return;
   b.classList.toggle('on', live.on); b.setAttribute('aria-pressed', String(live.on));
   setText(b.querySelector('.live-lbl'), live.on ? 'Live' : 'Connect to drone');
@@ -349,7 +350,7 @@ function liveBridgeCmd() {
 }
 (function liveBind() {
   const b = $('#liveBtn'); if (!b) return;
-  b.addEventListener('click', liveOpen);
+  b.addEventListener('click', () => typeof dlOpen === 'function' ? dlOpen() : liveOpen());   // (the ESP32 runs the runtime alone: drone-link.js)
   $('#liveDrone').addEventListener('input', e => { instSave('drone', e.target.value.trim()); liveBridgeCmd(); });
   $('#liveBridge').addEventListener('input', e => { instSave('liveBridge', e.target.value.trim()); liveBridgeCmd(); });
   $('#liveFind').addEventListener('click', liveFind);
