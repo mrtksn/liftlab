@@ -60,7 +60,7 @@ function fvSample() {
 }
 function fvReadSample(sample) {
   if (!sample) { fvClear(); return; }
-  const { time: t, attitude, gyro, accel, motors, throttle, battery, battery2, height, baro, range, show } = sample;
+  const { time: t, attitude, gyro, accel, motors, throttle, battery, battery2, height, baro, range, flow, show } = sample;
   if (t - FV.lastT < 0.018) return;
   FV.lastT = t;
   for (const k of ['roll', 'pitch', 'yaw']) fvPut(k, t, attitude?.[k]);
@@ -75,12 +75,13 @@ function fvReadSample(sample) {
   fvPut('h', t, height);
   fvPut('baro', t, baro);
   fvPut('range', t, range);
+  fvPut('fx', t, flow?.x); fvPut('fy', t, flow?.y); fvPut('fq', t, flow?.quality);
   for (const [n, value] of show || []) fvPut('show.' + n, t, value);
 }
 TELEMETRY.listeners.add(fvReadSample);
 
 /* ── the charts ── */
-const FV_GROUPS = [{ id: 'att', name: 'Attitude & IMU' }, { id: 'mot', name: 'Motors & power' }, { id: 'hgt', name: 'Height' }, { id: 'prog', name: 'Your program' }, { id: 'all', name: 'All' }];
+const FV_GROUPS = [{ id: 'att', name: 'Attitude & IMU' }, { id: 'mot', name: 'Motors & power' }, { id: 'hgt', name: 'Height & flow' }, { id: 'prog', name: 'Your program' }, { id: 'all', name: 'All' }];
 function fvPowerSeries(keys) {
   const labels = ["Motors' pack", 'Second pack'];
   return keys.flatMap((k, i) => i === 0 || FV.rings.has(k) ? [{ k, label: labels[i], color: fvColor(i) }] : []);
@@ -100,6 +101,11 @@ function fvChartDefs() {
       { g: 'mot', id: 'amps', title: 'Battery current', unit: 'A', series: fvPowerSeries(['amps', 'amps2']) },
     ] : []),
     { g: 'hgt', id: 'h', title: 'Height', unit: 'm', series: [...(real ? [] : [{ k: 'h', label: 'true', color: fvColor(0) }]), { k: 'baro', label: 'barometer', color: fvColor(1) }, ...(real ? [{ k: 'range', label: 'rangefinder', color: fvColor(2) }] : [])] },
+    // the downward camera's optical flow (the Pi's dfb_flow), as it reads it: whether or not it sees anything useful
+    ...(real || FV.rings.has('fx') ? [
+      { g: 'hgt', id: 'flow', title: 'Optical flow (the camera\'s axes)', unit: 'rad/s', series: xyz(['fx', 'fy'], ['x', 'y']), empty: 'No flow camera readings' },
+      { g: 'hgt', id: 'flowq', title: 'Flow quality', unit: '0–1', fixed: [0, 1], series: [{ k: 'fq', label: 'quality', color: fvColor(0) }], empty: 'No flow camera readings' },
+    ] : []),
   ];
   if (show.length) defs.push({ g: 'prog', id: 'show', title: 'What tick shows', unit: '', series: show.map((n, i) => ({ k: 'show.' + n, label: n, color: fvColor(i) })) });
   return defs;
@@ -107,7 +113,7 @@ function fvChartDefs() {
 const fvKey = () => {
   const rt = rtNow();
   return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', TELEMETRY.source.label,
-    FV.group, ...['vbatt2', 'amps', 'amps2'].map(k => FV.rings.has(k))].join('|');
+    FV.group, ...['vbatt2', 'amps', 'amps2', 'fx'].map(k => FV.rings.has(k))].join('|');
 };
 function fvBuildCharts() {
   const sec = document.getElementById('fvChartsSec'); if (!sec) return;

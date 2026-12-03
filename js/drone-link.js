@@ -242,6 +242,11 @@ function dlRecord(type, buf, off, len, relayMs) {
     }
     R.power = { packs, received: dlNow() };
   }
+  else if (type === 0xA0 && len >= 13 * 4) {   // the Pi's own sensors (lab_tap.h LAB_PI): its rangefinder and the flow camera
+    const v = new Float32Array(buf.slice(off, off + 13 * 4));
+    R.piSense = { at: dlNow(), range: v[1] > 0 && v[2] >= 0 && v[2] < 0.3 ? v[1] : undefined,
+      flow: v[3] && v[7] >= 0 && v[7] < 0.5 ? { x: v[4], y: v[5], quality: v[6] } : undefined };
+  }
   else if (type === 0x83 || type === 0x85) DL.flightT = dlNow();
 }
 
@@ -275,6 +280,7 @@ function dlSample(f) {
   const nOut = f[DL_T.NOUT] | 0, nShow = f[DL_T.NSHOW] | 0, base = DL_T.S + DL_SN + nOut;
   const show = R.C.panel.show.slice(0, nShow).map((name, i) => [name, f[base + i]]);
   const power = R.power && dlNow() - R.power.received < 3 ? R.power.packs : {};
+  const pi = R.piSense && dlNow() - R.piSense.at < 0.5 ? R.piSense : {};   // (the Pi's rangefinder, else the ESP32's own)
   telemetryPublish(DL_TELEMETRY, {
     time: f[DL_T.TIME],
     attitude: (f[DL_T.FLAGS] & 4) && nShow === R.C.panel.show.length ? rtShownAttitude(show, R.C.panel.attitude) : undefined,
@@ -283,7 +289,7 @@ function dlSample(f) {
     throttle: thr ? (R.knobs[thr.name] - thr.min) / (thr.max - thr.min) : undefined,
     battery: power.battery || (s[17] > 0 ? { volts: s[17] } : undefined),
     battery2: power.battery2,
-    baro: s[12] ? s[13] : undefined, range: s[15] ? s[16] : undefined,
+    baro: s[12] ? s[13] : undefined, range: pi.range ?? (s[15] ? s[16] : undefined), flow: pi.flow,
     state: runtimeState()?.[0], show,
   });
 }
