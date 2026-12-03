@@ -8,6 +8,19 @@ const SUP_MODE = ['normal', 'careful', 'returning home', 'landing'];
 // paused: the log as it was when paused. items: the link log's lines on screen, by entry id ({ li, btn, raw }), kept
 // as they are while new ones come (so a line keeps its focus, its open bytes and a press in progress).
 const GS_UI = { built: false, w: {}, next: 0, logShow: {}, logN: -1, logKey: '', items: new Map(), open: new Set(), paused: null, clearId: 0 };
+// Pinned instruments (by title) sit in a strip at the top of the Ground tab that stays put while the rest scrolls.
+const gsPins = {
+  get() { try { return new Set(JSON.parse(localStorage.getItem('liftlab.gs.pins') || '[]')); } catch (e) { return new Set(); } },
+  toggle(key) { const p = this.get(); if (!p.delete(key)) p.add(key); try { localStorage.setItem('liftlab.gs.pins', JSON.stringify([...p])); } catch (e) {} GS_UI.built = false; renderGs(true); },
+};
+// An instrument's pin: a toggle in its heading
+function gsPinButton(key) {
+  const on = gsPins.get().has(key);
+  const b = UI.button({ type: 'button', class: 'gs-pin', 'aria-pressed': String(on), title: on ? `Unpin ${key}: back in its place` : `Pin ${key} to the top: it stays in sight while the tab scrolls`, 'aria-label': `${on ? 'Unpin' : 'Pin'} ${key}` });
+  b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.5h4l-.6 4.2 2.6 2.3v1H8.6V14L8 15l-.6-1V9H4V8l2.6-2.3z"/></svg>';
+  b.addEventListener('click', () => gsPins.toggle(key));
+  return b;
+}
 
 // Dialog instances survive radio resets; rebuilding their body preserves native focus/ownership.
 // Radio/peer settings are world data, outside design undo; these dialogs intentionally offer Close only.
@@ -150,17 +163,13 @@ function buildGsContent() {
 
   // flight
   const f = sec('Flight', 'from the drone');
-  W.mode = GSW.badge(); W.horizon = GSW.horizon();
-  W.alt = GSW.value('Height', { unit: 'm', dp: 1 }); W.vz = GSW.value('Climb', { unit: 'm/s', dp: 1 });
+  // the attitude round and the height on a tape beside it: pictures, not a list of changing numbers (the Flight
+  // tab's charts have the gyro and accelerometer)
+  W.mode = GSW.badge(); W.horizon = GSW.horizon(); W.tape = GSW.tape();
   W.speed = GSW.value('Speed', { unit: 'm/s', dp: 1 }); W.home = GSW.value('From home', { unit: 'm', dp: 1 });
   W.sats = GSW.value('Satellites', { dp: 0 }); W.gps = GSW.value('Position', { fmt: v => v, text: true });
-  W.range = GSW.value('Range', { unit: 'm', dp: 2 });
-  const vector = v => v.map(x => x.toFixed(2)).join(' / ');
-  W.gyro = GSW.value('Gyro X/Y/Z', { unit: '°/s', fmt: vector, text: true });
-  W.accel = GSW.value('Accel X/Y/Z', { unit: 'm/s²', fmt: vector, text: true });
-  f.append(el('div', { class: 'gs-moderow' }, W.mode.el), W.horizon.el);
-  if (directDrone) f.append(grid(W.alt.el, W.range.el), W.gyro.el, W.accel.el);
-  else f.append(grid(W.alt.el, W.vz.el, W.speed.el, W.home.el, W.sats.el), W.gps.el);
+  f.append(el('div', { class: 'gs-moderow' }, W.mode.el), el('div', { class: 'w-flight' }, W.horizon.el, W.tape.el));
+  if (!directDrone) f.append(grid(W.speed.el, W.home.el, W.sats.el), W.gps.el);
 
   // map
   const m = sec('Map', 'from home, north up');
@@ -186,12 +195,18 @@ function buildGsContent() {
   telemetry.querySelector('h2').removeAttribute('data-src');
   telemetry.append(el('p', { class: 'hint', id: 'gsTelemetrySource' }));
   const controls = gsTelemetryControls(source); if (controls) telemetry.append(controls);
-  const instruments = el('div', { class: 'gs-instruments' });
+  const instruments = el('div', { class: 'gs-instruments' }), pins = gsPins.get(), pinned = el('div', { class: 'gs-pinned', id: 'gsPinned' });
+  const place = (section, title) => {   // its heading with its pin, then where it goes: the top strip or the list
+    section.dataset.pin = title;
+    const h = section.querySelector('h3'); h.classList.add('gs-instrument-head'); h.append(gsPinButton(title));
+    (pins.has(title) ? pinned : instruments).append(section);
+  };
+  if (typeof fvAirframeNode === 'function') place(fvAirframeNode(), 'Airframe');
   for (const [section, title] of [[m, 'Map'], [f, 'Flight'], [t, 'Flight tasks']]) {
     if (directDrone && section !== f) { section.remove(); continue; }
-    section.className = 'gs-instrument'; section.querySelector('h2').replaceWith(el('h3', { text: title })); instruments.append(section);
+    section.className = 'gs-instrument'; section.querySelector('h2').replaceWith(el('h3', { text: title })); place(section, title);
   }
-  if (typeof fvAirframeNode === 'function') instruments.prepend(fvAirframeNode());
+  pinned.hidden = !pinned.childElementCount; pane.prepend(pinned);
   al.className = 'gs-alerts'; al.querySelector('h2').remove();
   al.hidden = directDrone;
   const cmdHelp = UI.details({ title: 'Command module details', class: 'gs-command-help' }); cmdHelp.append($('#gsCmdNote')); al.append(cmdHelp);
@@ -384,7 +399,7 @@ function renderGs(force) {
   const v = directDrone ? {} : gs.v, at = directDrone ? {} : gs.at;
   if (!sample?.state && v.mode) W.mode.set(v.mode.mode, at.mode, /FS|CRASH|LOST/.test(v.mode.mode) ? 'bad' : /RTH|LAND|\*/.test(v.mode.mode) ? 'warn' : v.mode.mode === 'DISARMED' ? '' : 'good');
   if (!sample?.attitude && v.attitude) W.horizon.set(v.attitude, at.attitude);
-  if (!Number.isFinite(sample?.baro ?? sample?.height) && v.baro) { W.alt.set(v.baro.alt, at.baro); if (v.baro.vz != null) W.vz.set(v.baro.vz, at.baro); }
+  if (!Number.isFinite(sample?.baro ?? sample?.height) && v.baro) { W.tape.height(v.baro.alt, at.baro); if (v.baro.vz != null) W.tape.climb(v.baro.vz, at.baro); }
   if (v.gps) { W.speed.set(v.gps.speed, at.gps); W.sats.set(v.gps.sats, at.gps); W.gps.set(`${v.gps.lat.toFixed(6)}°, ${v.gps.lon.toFixed(6)}°, ${v.gps.alt.toFixed(0)} m`, at.gps); }
   if (v.pos) { W.home.set(Math.hypot(v.pos.x, v.pos.y, v.pos.z), at.pos); if (!v.gps) W.speed.set(Math.hypot(v.pos.vx, v.pos.vy), at.pos); }
   if (v.pos || v.nav) W.map.set({ track: gs.trackXY || [], pos: v.pos ? [v.pos.x, v.pos.y] : null, target: v.nav ? [v.nav.tx, v.nav.ty] : null, heading: v.attitude ? v.attitude.yaw : 0 }, at.pos ?? at.nav);
@@ -415,11 +430,9 @@ function renderGs(force) {
       const { roll, pitch, yaw } = sample.attitude;
       W.horizon.set({ roll: roll * D2R, pitch: pitch * D2R, yaw: yaw * D2R }, seen('attitude'));
     }
-    if (Number.isFinite(sample.baro ?? sample.height)) W.alt.set(sample.baro ?? sample.height, seen('baro'));
-    if (Number.isFinite(sample.range)) W.range.set(sample.range, seen('range'));
-    if (sample.gyro?.every(Number.isFinite)) W.gyro.set(sample.gyro, seen('gyro'));
-    if (sample.accel?.every(Number.isFinite)) W.accel.set(sample.accel, seen('accel'));
-    if (Number.isFinite(sample.climb)) W.vz.set(sample.climb, seen('baro'));
+    if (Number.isFinite(sample.baro ?? sample.height)) W.tape.height(sample.baro ?? sample.height, seen('baro'));
+    if (Number.isFinite(sample.range)) W.tape.range(sample.range, seen('range'));
+    if (Number.isFinite(sample.climb)) W.tape.climb(sample.climb, seen('baro'));
     if (Number.isFinite(sample.speed)) W.speed.set(sample.speed, seen('speed'));
 
   }

@@ -429,8 +429,10 @@ button.chip{background:transparent;cursor:pointer}
 .w-badge[data-tone="good"]{border-color:var(--good);background:var(--good-soft);color:var(--good)}
 .w-badge[data-tone="warn"]{border-color:var(--warn);background:var(--warn-soft);color:var(--warn)}
 .w-badge[data-tone="bad"]{border-color:var(--bad);background:var(--bad-soft);color:var(--bad)}
-.w-horizon{height:150px;border-radius:var(--radius-card);overflow:hidden;border:1px solid var(--line-strong);margin-bottom:var(--space-6)}
-.w-horizon canvas,.w-map canvas{width:100%;height:100%;display:block}
+.w-flight{display:flex;align-items:center;justify-content:center;gap:var(--space-6);margin-bottom:var(--space-6)}
+.w-horizon{width:200px;height:200px;flex:none}
+.w-tape{width:78px;height:200px;flex:none}
+.w-horizon canvas,.w-tape canvas,.w-map canvas{width:100%;height:100%;display:block}
 .w-map{height:220px;border-radius:var(--radius-card);border:1px solid var(--line-strong);background:var(--viewport);overflow:hidden}
 .w-cols{margin-block:var(--space-6)}
 .w-colrow{display:flex;gap:var(--space-6);align-items:flex-end;margin-top:var(--space-4)}
@@ -1249,6 +1251,15 @@ html.phone .work.world-view .view{height:calc(100dvh - var(--world-header-height
 .gs-instruments{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:var(--space-14)}
 .gs-instrument{min-width:0;padding:var(--space-10);border:1px solid var(--line);border-radius:var(--radius-card)}
 .gs-instrument h3{margin:0 0 var(--space-8);font-family:var(--f-display);font-size:var(--text-label);color:var(--ink-2)}
+.gs-instrument-head{display:flex;align-items:center;gap:var(--space-6)}
+.gs-pin{margin-left:auto;width:26px;height:26px;padding:4px;border:1px solid transparent;border-radius:var(--radius-control);background:none;color:var(--muted);cursor:pointer;flex:none}
+.gs-pin svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:round;transform:rotate(30deg);transition:transform .15s}
+.gs-pin:hover{color:var(--ink);border-color:var(--line)}
+.gs-pin[aria-pressed="true"]{color:var(--accent)}
+.gs-pin[aria-pressed="true"] svg{fill:currentColor;transform:none}
+/* The pinned instruments: a strip at the top of the Ground tab that stays in sight while the tab scrolls */
+.gs-pinned{position:sticky;top:calc(var(--section-tabs-height,48px) + var(--section-nav-height,32px));z-index:5;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:var(--space-8);padding:var(--space-8) 0;margin-bottom:var(--space-8);background:var(--panel-2,var(--bg));border-bottom:1px solid var(--line-strong);box-shadow:0 6px 10px -8px rgb(0 0 0 / .25)}
+.gs-pinned .gs-instrument{background:var(--panel)}
 .gs-alerts{margin-bottom:var(--space-12)}
 .gs-alerts .gs-moderow{margin-bottom:var(--space-4)}
 .gs-command-help{font-size:var(--text-sm);color:var(--muted)}

@@ -41,41 +41,104 @@ const GSW = (() => {
     const el = mk('span', 'w-badge', '—'); let t = null;
     return { el, set(text, at, tone) { t = at; txt(el, text); el.dataset.tone = tone || ''; }, age(now) { if (staleness(el, t, now) > 5) txt(el, 'NO DATA'); } };
   }
-  // An artificial horizon: roll and pitch move the horizon, the heading in the corner.
+  // The attitude, round as on a panel: the ball (sky and ground) turns and slides with roll and pitch behind the
+  // fixed aircraft symbol; the rim carries the bank scale, the ball's pointer reads it. No words on it: its
+  // aria-label says it (bank, nose, heading).
   function horizon() {
     const el = mk('div', 'w-horizon'), cv = mk('canvas');
     cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'No attitude'); el.append(cv);
     let a = null, t = null, stale = false;
     const draw = () => {
       const { c, W, H } = fit(cv); if (!W) return;
-      const cx = W / 2, cy = H / 2, R = Math.hypot(W, H);
-      const sky = stale ? tok('--panel-2') : tok('--accent-soft'), ground = stale ? tok('--line') : tok('--warn-soft'), ink = tok('--ink'), muted = tok('--muted');
-      const roll = a ? a.roll : 0, pitch = a ? a.pitch : 0, ppr = H / 1.2;   // pixels per radian of pitch
-      // In the flight core's X-forward, Y-left, Z-up axes, positive roll banks right and positive pitch lowers the nose.
-      // The horizon moves in the opposite direction from the aircraft, whose reference symbol stays fixed.
-      c.save(); c.translate(cx, cy); c.rotate(-roll); c.translate(0, -pitch * ppr);
-      c.fillStyle = sky; c.fillRect(-R, -R, 2 * R, R); c.fillStyle = ground; c.fillRect(-R, 0, 2 * R, R);
-      c.strokeStyle = ink; c.lineWidth = 1.5; c.beginPath(); c.moveTo(-R, 0); c.lineTo(R, 0); c.stroke();
-      c.lineWidth = 1; c.fillStyle = muted; c.font = '10px ' + tok('--f-mono'); c.textAlign = 'left'; c.textBaseline = 'middle';
-      for (let d = -30; d <= 30; d += 10) if (d) { const y = -d * D2R * ppr, w = d % 20 ? 14 : 24; c.beginPath(); c.moveTo(-w, y); c.lineTo(w, y); c.stroke(); c.fillText(String(d), w + 4, y); }
+      const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 1, r = R - 13;   // the rim, the ball inside it
+      const sky = stale ? tok('--panel-2') : tok('--accent-soft'), ground = stale ? tok('--line') : tok('--warn-soft');
+      const ink = tok('--ink'), muted = tok('--muted'), mark = tok('--bad'), rim = tok('--panel'), edge = tok('--line-strong');
+      const roll = a && !stale ? a.roll : 0, pitch = a && !stale ? a.pitch : 0, ppr = r / 0.7;   // pixels per radian of pitch (±40° fills the ball)
+      // the rim and its bank scale (0, 10, 20, 30, 45, 60° each way), fixed
+      c.fillStyle = rim; c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.fill();
+      c.strokeStyle = edge; c.lineWidth = 1; c.stroke();
+      c.strokeStyle = muted; c.lineCap = 'round';
+      for (const d of [-60, -45, -30, -20, -10, 10, 20, 30, 45, 60]) {
+        const q = -Math.PI / 2 + d * D2R, long = d % 30 === 0, r0 = r + 2, r1 = r + (long ? 11 : 7);
+        c.lineWidth = long ? 2 : 1.25; c.beginPath(); c.moveTo(cx + r0 * Math.cos(q), cy + r0 * Math.sin(q)); c.lineTo(cx + r1 * Math.cos(q), cy + r1 * Math.sin(q)); c.stroke();
+      }
+      c.fillStyle = ink; c.beginPath(); c.moveTo(cx, cy - r - 2); c.lineTo(cx - 5, cy - R + 1); c.lineTo(cx + 5, cy - R + 1); c.closePath(); c.fill();   // (wings level: here)
+      // the ball. In the flight core's X-forward, Y-left, Z-up axes, positive roll banks right and positive pitch
+      // lowers the nose; the horizon moves the other way from the aircraft, whose symbol stays put.
+      c.save(); c.beginPath(); c.arc(cx, cy, r, 0, 2 * Math.PI); c.clip();
+      c.translate(cx, cy); c.rotate(-roll);
+      c.save(); c.translate(0, -pitch * ppr);
+      c.fillStyle = sky; c.fillRect(-2 * R, -4 * R, 4 * R, 4 * R); c.fillStyle = ground; c.fillRect(-2 * R, 0, 4 * R, 4 * R);
+      c.strokeStyle = ink; c.lineWidth = 1.5; c.beginPath(); c.moveTo(-2 * R, 0); c.lineTo(2 * R, 0); c.stroke();
+      c.strokeStyle = muted; c.lineWidth = 1;
+      for (let d = -40; d <= 40; d += 10) if (d) { const y = -d * D2R * ppr, w = d % 20 ? r * 0.12 : r * 0.24; c.beginPath(); c.moveTo(-w, y); c.lineTo(w, y); c.stroke(); }
       c.restore();
-      c.strokeStyle = tok('--bad'); c.lineWidth = 2.5; c.beginPath(); c.moveTo(cx - 40, cy); c.lineTo(cx - 12, cy); c.lineTo(cx - 6, cy + 6); c.moveTo(cx + 40, cy); c.lineTo(cx + 12, cy); c.lineTo(cx + 6, cy + 6); c.stroke();
-      c.fillStyle = tok('--bad'); c.beginPath(); c.arc(cx, cy, 2.5, 0, 7); c.fill();
-      c.fillStyle = ink; c.font = '600 12px ' + tok('--f-mono'); c.textAlign = 'right'; c.textBaseline = 'top';
+      c.fillStyle = ink; c.beginPath(); c.moveTo(0, -r + 1); c.lineTo(-5, -r + 10); c.lineTo(5, -r + 10); c.closePath(); c.fill();   // the bank pointer, with the ball
+      c.restore();
+      c.strokeStyle = edge; c.lineWidth = 1; c.beginPath(); c.arc(cx, cy, r, 0, 2 * Math.PI); c.stroke();
+      // the aircraft, fixed
+      const w = r * 0.42;
+      c.strokeStyle = mark; c.lineWidth = 3; c.lineCap = 'round'; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(cx - w, cy); c.lineTo(cx - w * 0.3, cy); c.lineTo(cx - w * 0.15, cy + 6); c.moveTo(cx + w, cy); c.lineTo(cx + w * 0.3, cy); c.lineTo(cx + w * 0.15, cy + 6); c.stroke();
+      c.fillStyle = mark; c.beginPath(); c.arc(cx, cy, 3, 0, 2 * Math.PI); c.fill();
       let label = 'No attitude';
       if (a && !stale) {
-        const bankDeg = Math.round(Math.abs(roll) * R2D), noseDeg = Math.round(Math.abs(pitch) * R2D);
-        const bank = bankDeg ? `Bank ${roll < 0 ? 'left' : 'right'} ${bankDeg}°` : 'Wings level';
-        const nose = noseDeg ? `Nose ${pitch < 0 ? 'up' : 'down'} ${noseDeg}°` : 'Nose level';
+        const bankDeg = Math.round(Math.abs(a.roll) * R2D), noseDeg = Math.round(Math.abs(a.pitch) * R2D);
+        const bank = bankDeg ? `Bank ${a.roll < 0 ? 'left' : 'right'} ${bankDeg}°` : 'Wings level';
+        const nose = noseDeg ? `Nose ${a.pitch < 0 ? 'up' : 'down'} ${noseDeg}°` : 'Nose level';
         const heading = Number.isFinite(a.yaw) ? `${String((Math.round(-a.yaw * R2D) % 360 + 360) % 360).padStart(3, '0')}°` : '';   // yaw increases toward west
-        c.fillText(heading || '---', W - 6, 6);
-        c.textAlign = 'left'; c.fillText(bank, 6, 6); c.fillText(nose, 6, 21);
         label = `${bank}. ${nose}${heading ? '. Heading ' + heading : ''}`;
-      } else c.fillText('---', W - 6, 6);
+      }
       if (cv.getAttribute('aria-label') !== label) cv.setAttribute('aria-label', label);
-      if (stale) { c.fillStyle = muted; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('NO ATTITUDE', cx, cy + 22); }
     };
     return { el, set(att, at) { a = att; t = at; draw(); }, age(now) { const s = staleness(el, t, now) > 5; if (s !== stale) { stale = s; draw(); } }, draw };
+  }
+  // Height on a tape: the scale slides behind a fixed pointer that carries the one number; an arrow from it is
+  // the climb (where it will be in 2 s), and the ground below shows when a rangefinder sees it.
+  function tape() {
+    const el = mk('div', 'w-tape'), cv = mk('canvas');
+    cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'No height'); el.append(cv);
+    let h = null, th = null, vz = null, tv = null, rg = null, tr = null, now = 0;
+    const fresh = at => at != null && now - at <= 5;
+    const draw = () => {
+      const { c, W, H } = fit(cv); if (!W) return false;
+      const ok = h != null && fresh(th), ink = tok('--ink'), muted = tok('--muted'), edge = tok('--line-strong');
+      const span = 4, k = (H - 8) / span, mid = H / 2, x0 = 30, hv = ok ? h : 0, Y = v => mid - (v - hv) * k;   // 4 m tall
+      c.fillStyle = tok('--panel'); c.strokeStyle = edge; c.lineWidth = 1;
+      c.beginPath(); c.roundRect(x0, 0.5, W - x0 - 0.5, H - 1, 6); c.fill(); c.stroke();
+      if (ok && rg != null && fresh(tr)) {   // the ground under it, from the rangefinder
+        const yg = Y(hv - rg); if (yg < H) { c.fillStyle = tok('--warn-soft'); c.fillRect(x0 + 1, Math.max(1, yg), W - x0 - 2, H - 1 - Math.max(1, yg)); c.strokeStyle = tok('--warn'); c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0 + 1, yg); c.lineTo(W - 1, yg); c.stroke(); }
+      }
+      c.save(); c.beginPath(); c.rect(x0, 1, W - x0, H - 2); c.clip();
+      c.strokeStyle = muted; c.fillStyle = muted; c.font = '10px ' + tok('--f-mono'); c.textAlign = 'right'; c.textBaseline = 'middle';
+      for (let v = Math.ceil((hv - span) * 2) / 2; v <= hv + span; v += 0.5) {
+        const y = Y(v), whole = Math.abs(v - Math.round(v)) < 1e-6; c.lineWidth = 1;
+        c.beginPath(); c.moveTo(W - 1, y); c.lineTo(W - (whole ? 12 : 7), y); c.stroke();
+        if (whole) c.fillText(String(Math.round(v)), W - 15, y);
+      }
+      c.restore();
+      if (ok && vz != null && fresh(tv) && Math.abs(vz) > 0.05) {   // the climb: where it'll be in 2 s
+        const y1 = clamp(Y(hv + 2 * vz), 4, H - 4), col = tok('--accent'), dir = Math.sign(mid - y1);
+        c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 3; c.beginPath(); c.moveTo(x0 + 6, mid); c.lineTo(x0 + 6, y1 + 5 * dir); c.stroke();
+        c.beginPath(); c.moveTo(x0 + 6, y1); c.lineTo(x0 + 1, y1 + 7 * dir); c.lineTo(x0 + 11, y1 + 7 * dir); c.closePath(); c.fill();
+      }
+      // the pointer, with the height
+      c.fillStyle = ok ? ink : muted; c.beginPath(); c.moveTo(0.5, mid - 11); c.lineTo(x0 + 8, mid - 11); c.lineTo(x0 + 16, mid); c.lineTo(x0 + 8, mid + 11); c.lineTo(0.5, mid + 11); c.closePath(); c.fill();
+      c.fillStyle = tok('--panel'); c.font = '600 12px ' + tok('--f-mono'); c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(ok ? (Math.abs(h) < 10 ? h.toFixed(1) : String(Math.round(h))) : '—', (x0 + 8) / 2, mid + 0.5);
+      const label = ok ? `Height ${h.toFixed(1)} m${vz != null && fresh(tv) ? `, climbing ${vz.toFixed(1)} m/s` : ''}${rg != null && fresh(tr) ? `, ${rg.toFixed(2)} m above the ground` : ''}` : 'No height';
+      if (cv.getAttribute('aria-label') !== label) cv.setAttribute('aria-label', label);
+      return true;
+    };
+    let drawn = '';
+    return {
+      el,
+      height(v, at) { h = v; th = at; },
+      climb(v, at) { vz = v; tv = at; },
+      range(v, at) { rg = v; tr = at; },
+      age(t) { now = t; staleness(el, th, t); const key = [h, vz, rg, fresh(th), fresh(tv), fresh(tr)].join(); if (key !== drawn && draw()) drawn = key; },
+      draw,
+    };
   }
   // A map seen from above: the track, home, the target and the drone, scaled to fit.
   function map() {
@@ -148,5 +211,5 @@ const GSW = (() => {
       age(now) { if (staleness(el, t, now) > 5) txt(num, '—'); },
     };
   }
-  return { value, bar, badge, horizon, map, columns, log, sparkline };
+  return { value, bar, badge, horizon, tape, map, columns, log, sparkline };
 })();

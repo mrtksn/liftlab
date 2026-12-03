@@ -19,7 +19,7 @@ try{
  const pick=async(selector,value)=>{await page.locator(selector).dispatchEvent('pointerdown');await page.locator(selector).selectOption(String(value));};
  const close=async()=>{await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('dialog[open]'));};
  assert.deepStrictEqual(await page.locator('#paneGs > .sec > h2').evaluateAll(nodes=>nodes.map(n=>{const c=n.cloneNode(true);c.querySelectorAll('.srcs,.src-tag').forEach(e=>e.remove());return c.textContent;})),['Real drone','Telemetry','Radio link','Other dronesthe drone\'s own link to them','Cargothe latches','Link loginside the simulated radio','Telemetry messages']);
- assert.strictEqual(await page.locator('#gsTelemetrySec canvas').count(),3);
+ assert.strictEqual(await page.locator('#gsTelemetrySec canvas').count(),4);   // (the airframe, the attitude, the height tape, the map)
  assert(!(await page.locator('#gsTelemetrySec h3').allTextContents()).some(name=>name==='Battery'||name.startsWith('Motors')));
  assert.strictEqual(await page.locator('#gsTelemetrySec .gs-instruments > .gs-instrument:first-child #fvAirframe').count(),1,'the airframe is the first instrument');
  const attitude = await page.evaluate(() => {
@@ -32,15 +32,15 @@ try{
   };
   const label = () => cv.getAttribute('aria-label');
   set(0, 0);
-  const sky = colour(80, -40), ground = colour(80, 40), level = label();
+  const sky = colour(50, -25), ground = colour(50, 25), level = label();   // (inside the round ball: 50 px out)
   set(-13, -3, -3);
-  const left = label(), leftHorizon = colour(-80, 0) === ground && colour(80, 0) === sky;
+  const left = label(), leftHorizon = colour(-50, 0) === ground && colour(50, 0) === sky;
   set(13, 3, 3);
-  const right = label(), rightHorizon = colour(-80, 0) === sky && colour(80, 0) === ground;
+  const right = label(), rightHorizon = colour(-50, 0) === sky && colour(50, 0) === ground;
   set(0, -10);
-  const noseUp = colour(80, 0) === sky;
+  const noseUp = colour(50, 0) === sky;
   set(0, 10);
-  const noseDown = colour(80, 0) === ground;
+  const noseDown = colour(50, 0) === ground;
   gauge.age(7);
   const stale = label();
   gauge.set(null, null); renderGs(true);
