@@ -42,11 +42,20 @@ const press = (name, o = {}) => { run({ ...o, [name]: 1 }, 0.05); run(o, 0.05); 
 const lean = () => { const a = B.drone.attitude(); return Math.max(Math.abs(a.roll), Math.abs(a.pitch)) * D; };
 const xy = () => [B.drone.p[0], B.drone.p[1]], dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
+// every refusal says why in the console
+const said = () => B.logs.map(l => C.sites[l.site].parts[0].label);
+const refused = (what, label) => { const n = B.logs.length; what(); CHECK(said().slice(n).some(x => x.startsWith(label)), `${label}…`); };
+run({}, 0.3);
+refused(() => press('startHover', { throttle: 0.1 }), 'start refused: not calibrated');
+refused(() => press('setNose'), 'setNose refused: press Set level first');
+refused(() => press('setLevel', { throttle: 0.1 }), 'setLevel refused');
+
 // calibrate: level on the ground, then the nose lifted 60° (the bench keeps it flat on the ground: its IMU tilts instead)
-run({}, 0.3); press('setLevel');
+press('setLevel');
 const c = 0.5, s = Math.sqrt(3) / 2; B.cfg.imu = [c, 0, s, 0, 1, 0, -s, 0, c]; run({}, 0.2); press('setNose');
 B.cfg.imu = [1, 0, 0, 0, 1, 0, 0, 0, 1]; run({}, 0.3);
 CHECK(show().calibration === 2, 'calibrated: level, then nose up');
+refused(() => press('startHover'), 'start refused: throttle at 0');
 press('startHover', { throttle: 0.05 }); run({ throttle: 0.05 }, 1.2);
 CHECK(show().armed === 1, 'Start hover arms it');
 run({ throttle: 0.72 }, 1.0); pilot = true; run({}, 2);
@@ -68,6 +77,40 @@ CHECK(show().holdState === 3 && Math.abs(m.posRoll) < 0.02 && Math.abs(m.posPitc
 B.cfg.flow.quality = 1; run({}, 0.5);
 const waiting = show().holdState; run({}, 1.2);
 CHECK(waiting === 3 && show().holdState === 2, 'light again: it waits a second, then holds where it is now');
+
+// Yaw. Real motors never quite match: a steady twist (here 4 mN·m, about a fifth of one motor's yaw at full
+// thrust) turned the drone round and round when nothing held the heading. It holds it now.
+const step0 = B.drone.step, J = B.cfg.inertia;
+let twist = 0;
+B.drone.step = function (us, dt) { step0.call(this, us, dt); this.w[2] += twist / J[2] * dt; };
+const yawDeg = () => B.drone.attitude().yaw * D;
+const yawDiff = (a, b) => ((a - b + 540) % 360) - 180;
+press('holdPosition'); run({}, 0.5);
+let y0 = yawDeg(); twist = 0.004; let worst = 0;
+for (let i = 0; i < 50; i++) { run({}, 0.1); worst = Math.max(worst, Math.abs(yawDiff(yawDeg(), y0))); }
+CHECK(worst < 10 && Math.abs(yawDiff(yawDeg(), y0)) < 2 && lean() < 3,
+  `a steady twist: turned at most ${worst.toFixed(1)}°, back within ${Math.abs(yawDiff(yawDeg(), y0)).toFixed(1)}° in 5 s, level within ${lean().toFixed(1)}°`);
+CHECK(Math.abs(show().yawRate) < 3 && Math.abs(show().twist) > 0.01, `the heading's I holds the twist (${show().twist.toFixed(3)})`);
+
+// A compass (the bench has none: the field turned into the chip's axes) keeps the heading when the gyro drifts.
+const field = [20, 0, -40];   // µT: north, and down
+const sensors0 = B.drone.sensors;
+let drift = 0;
+B.drone.sensors = function (...args) {
+  const r = sensors0.apply(this, args), R = bq.mat(this.q);
+  const body = [0, 1, 2].map(i => R[i] * field[0] + R[3 + i] * field[1] + R[6 + i] * field[2]);
+  const chip = [0, 1, 2].map(i => B.cfg.imu[3 * i] * body[0] + B.cfg.imu[3 * i + 1] * body[1] + B.cfg.imu[3 * i + 2] * body[2]);
+  r[3] += drift; r[8] = 1; r[9] = chip[0]; r[10] = chip[1]; r[11] = chip[2];
+  return r;
+};
+run({}, 1);
+CHECK(show().compassOk === 1 && Math.abs(yawDiff(show().compass, yawDeg())) < 2,
+  `the compass reads the true heading: ${show().compass.toFixed(1)}° (true ${yawDeg().toFixed(1)}°)`);
+y0 = yawDeg(); drift = 0.01;   // the gyro now reads 0.6°/s of turning that isn't there
+run({}, 20);
+const withCompass = Math.abs(yawDiff(yawDeg(), y0));
+CHECK(withCompass < 4, `gyro drifting 0.6°/s for 20 s (11° without a compass): the heading held within ${withCompass.toFixed(1)}°`);
+B.drone.sensors = sensors0; drift = 0; twist = 0;
 
 console.log(fails ? `${fails} FAILED` : 'position hold: ok');
 process.exit(fails ? 1 : 0);
