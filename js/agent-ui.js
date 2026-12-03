@@ -8,7 +8,7 @@ const aiUi = { built: false, view: 'list', editConn: false, draft: null, msg: ''
 const kfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
 const ago = ms => { const s = (Date.now() - ms) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
 const epLabel = () => (AGENT_ENDPOINTS[agent.cfg.endpoint] || {}).label || 'Custom';
-// Where the chat is drawn: LiftLab's AI tab, or the FC lab's AI dock tab (an element in the lab's page, fc-ide.js), which
+// Where the chat is drawn: LiftLab's AI tab, or the FC lab's floating chat (an element in the lab's page, fc-ide.js), which
 // takes it while it's shown. One chat, drawn in one place at a time.
 const AI_HOST = { el: null };
 const aiRoot = () => AI_HOST.el && AI_HOST.el.isConnected ? AI_HOST.el : $('#paneAi');
@@ -138,7 +138,7 @@ function chatView(th) {
     box.append(d);
   }
   box.append(el('div', { class: 'ai-feed', id: 'aiFeed', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation with the AI agent' }));
-  const input = UI.textarea( { id: 'aiInput', class: 'ai-input', rows: '2', placeholder: T ? 'Ask about what it found, or tell it what to do next…' : 'Ask it to fly, build, tune or test…', 'aria-label': 'Message to the AI agent' });
+  const input = UI.textarea( { id: 'aiInput', class: 'ai-input', rows: '2', placeholder: T ? 'Ask about what it found, or tell it what to do next…' : AI_HOST.el ? 'Ask about this program, or what to change…' : 'Ask it to fly, build, tune or test…', 'aria-label': 'Message to the AI agent' });
   const send = UI.button( { class: 'btn primary', type: 'button', id: 'aiSend', text: 'Send' });
   const stop = UI.button( { class: 'btn', type: 'button', id: 'aiStop', text: 'Stop', onclick: agentStop });
   const go = () => { const t = input.value.trim(); if (!t || agent.busy) return; input.value = ''; agentAsk(t, { thread: th }); };

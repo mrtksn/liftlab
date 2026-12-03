@@ -1,4 +1,4 @@
-/* The AI agent's chat (agent-ui.js): LiftLab's AI tab, and the FC lab's AI dock tab (it loads this file too). */
+/* The AI agent's chat (agent-ui.js): LiftLab's AI tab, and the FC lab's floating chat (it loads this file too). */
 @keyframes aiPulse{50%{opacity:.25}}
 .pane.ai{flex:1 1 auto;min-height:0}
 .pane.ai[hidden]{display:none}

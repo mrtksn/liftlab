@@ -297,6 +297,11 @@ flight keys and pads (`pilotSticks` in `js/pilot.js`): Climb and Descend move th
 second, and it stays), the others spring back to the middle and reach as far as the flying level lets them
 (Gentle 35 %, Normal 65 %, Sport all). A slider moved by hand keeps its value until a key moves it.
 
+**Stop and panic** (`rtSafeKnobs` in `js/rt-program.js`, on the drone and in the FC lab): the switches go off, the
+throttle stick and the motor test's knobs go down, the other sticks to the middle; the other sliders (gains,
+settings) stay where the person put them. A switch that is a setting, not a way to arm or drive the motors, says
+`"keep": true` and Stop leaves it too. A new program or a new connection starts every knob from the panel's `value`.
+
 **What LiftLab shows of it** (`js/flight-views.js`, the old FC lab page's pictures):
 
 - **Flight readouts → Motor test**: hold a motor's button (or All) and it spins at the test throttle, disarmed only.

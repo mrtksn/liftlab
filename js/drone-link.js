@@ -58,11 +58,8 @@ function dlAdopt(id) {
   const D = dlDesign(); if (D && D.id === id) dlSent(D.snap);
 }
 function dlLoadSent() { let s = null; try { s = JSON.parse(localStorage.getItem('fcide.sent') || 'null'); } catch (e) {} return dlProgFrom(s); }
-// Its knobs as the drone should start with them: switches off, the throttle and the tests down; the rest (the sticks,
-// the gains) as the panel starts them
-function dlSafeKnobs(C) {
-  const k = {}; for (const x of C.panel.knobs) k[x.name] = x.kind === 'switch' ? 0 : x.kind === 'slider' && (x.stick === 'throttle' || x.test) ? x.min : x.value; return k;
-}
+// Its knobs made safe (rtSafeKnobs): fresh for a new program, else what the person set stays
+function dlSafeKnobs(C, cur) { return rtSafeKnobs(C.panel, cur); }
 function dlUse(prog) {
   DL.prog = prog; const R = DL.rt; if (!R) return;
   R.C = prog ? prog.C : DL_NOPANEL; R.files = prog?.snap.files; R.knobs = dlSafeKnobs(R.C); R.pulses.clear(); R.sticks = null; R.logs = [];
@@ -157,7 +154,7 @@ function dlKnobs() {
   dlFrame(16, new Uint8Array(b));
 }
 // Stop: every motor at its stop pulse (the runtime's panic); the switches off, the throttle down
-function dlStop() { if (!droneOn()) return; rtExpect('Ready'); dlCtl(1); if (DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C); dlRender(); }
+function dlStop() { if (!droneOn()) return; rtExpect('Ready'); dlCtl(1); if (DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C, DL.rt.knobs); dlRender(); }
 function dlRun() { rtExpect('Running'); const f = DL.rt && DL.rt.tel; if (f && ((f[DL_T.FLAGS] | 0) & 2)) dlCtl(3); dlCtl(2); }
 
 /* ── what it says (lab_tap.h's batches) ── */
@@ -389,7 +386,7 @@ function dlFromIde(b) {
     }
     return true;
   }
-  if (b[0] === 0x66 && b[1] === 17 && b.length >= 8 && new DataView(b.buffer, b.byteOffset + 4, 4).getUint32(0, true) === 1 && DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C);
+  if (b[0] === 0x66 && b[1] === 17 && b.length >= 8 && new DataView(b.buffer, b.byteOffset + 4, 4).getUint32(0, true) === 1 && DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C, DL.rt.knobs);
   return dlRaw(b);
 }
 

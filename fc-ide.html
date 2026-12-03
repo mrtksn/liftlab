@@ -11,15 +11,15 @@
 <link rel="stylesheet" href="css/base.css?v=4cf85ba9ee">
 <link rel="stylesheet" href="css/components.css?v=c79662cf41">
 <link rel="stylesheet" href="css/pages/fc-lab.css?v=75ecc0f84f">
-<link rel="stylesheet" href="css/pages/fc-ide.css?v=3b40d6e810">
-<link rel="stylesheet" href="css/ai-chat.css?v=cb30d085fe">
+<link rel="stylesheet" href="css/pages/fc-ide.css?v=4a4bf14021">
+<link rel="stylesheet" href="css/ai-chat.css?v=b9a5220869">
 <link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
 <script src="js/app-console.js?v=fc38d57ab9"></script>
 </head>
 <body>
 <!-- Always in sight: where the program runs, what the runtime is doing, and the way to stop it. -->
 <header class="lab-top ide-top">
-  <div class="lab-brand"><a href="index.html" class="lab-home" title="Back to LiftLab">LiftLab</a><h1>FC lab</h1><small class="app-build" data-liftlab-build>Build af802a553b</small></div>
+  <div class="lab-brand"><a href="index.html" class="lab-home" title="Back to LiftLab">LiftLab</a><h1>FC lab</h1><small class="app-build" data-liftlab-build>Build 5a947c23db</small></div>
   <div class="ide-grp" role="group" aria-labelledby="grpRuns"><span class="ide-grp-k" id="grpRuns">Runs on</span>
     <div class="ide-grp-row">
       <div class="seg ide-target" id="targetSeg" role="group" aria-label="Where the program runs">
@@ -111,7 +111,6 @@
         <button type="button" role="tab" data-p="trace" aria-selected="false">Trace</button>
         <button type="button" role="tab" data-p="scope" aria-selected="false">Scope</button>
         <button type="button" role="tab" data-p="problems" aria-selected="false">Problems <span class="n" id="nProblems"></span></button>
-        <button type="button" role="tab" data-p="ai" aria-selected="false" id="aiTab" hidden title="LiftLab's AI agent: it can read and change this program, compile it and try it in the simulator">AI</button>
         <span class="lab-spacer"></span>
         <span class="ide-dock-tools" data-for="console">
           <select data-console-level aria-label="Message type"><option value="">All messages</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select>
@@ -139,7 +138,6 @@
         <div class="lab-canvas ide-scope"><canvas id="scope"></canvas></div>
       </div>
       <div class="ide-pane" data-p="problems" hidden><ul class="ide-problems" id="problems"></ul></div>
-      <div class="ide-pane ide-ai pane ai" data-p="ai" id="aiHost" hidden></div>
     </section>
   </section>
 
@@ -187,14 +185,30 @@
   </aside>
 </main>
 
+<!-- LiftLab's AI agent over the code, as in Botwire: a composer that opens into the whole chat -->
+<section class="ide-chat" id="aiFloat" aria-label="AI agent" hidden>
+  <div class="ide-chat-head" id="aiHead" title="Drag to move it; double-click to put it back">
+    <span class="ide-chat-k"><span aria-hidden="true">✦</span> AI agent</span><span class="lab-spacer"></span>
+    <button class="ai-icon" id="aiFold" type="button" aria-label="Collapse the chat" title="Collapse (⌘J)">⌄</button>
+  </div>
+  <div class="ide-chat-body pane ai" id="aiHost"></div>
+  <div class="ide-chat-grip" id="aiGrip" title="Drag to move it; double-click to put it back" aria-hidden="true"><i></i></div>
+  <button class="ide-chat-status" id="aiStatus" type="button" hidden title="Open the chat">Thinking…</button>
+  <form class="ide-chat-bar" id="aiBar">
+    <input id="aiLine" type="text" autocomplete="off" spellcheck="true" placeholder="Ask the AI about this program… (⌘J)" aria-label="Message to the AI agent">
+    <button class="ai-icon" id="aiOpen" type="button" aria-label="Open the chat" title="Open the chat (⌘J)">⤢</button>
+    <button class="btn primary lab-mini" id="aiGo" type="submit">Send</button>
+  </form>
+</section>
+
 <script src="js/math.js?v=daaa4c7227"></script>
 <script src="js/rn-parse.js?v=cc79bcdaf9"></script>
 <script src="js/rn-ops.js?v=4d94d80b2f"></script>
 <script src="js/rn-compile.js?v=2db63b9dfd"></script>
 <script src="js/rn-sigs.js?v=261232bc89"></script>
 <script src="js/rn-vm.js?v=f5c9e07ce4"></script>
-<script src="js/rt-program.js?v=192772c34f"></script>
+<script src="js/rt-program.js?v=ff7d5675a4"></script>
 <script src="js/fc-bench.js?v=a93782b067"></script>
-<script src="js/fc-ide.js?v=77d1ee27ba"></script>
+<script src="js/fc-ide.js?v=218db947bd"></script>
 </body>
 </html>

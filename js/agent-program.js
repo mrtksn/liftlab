@@ -63,7 +63,7 @@ Object.assign(AGENT_TOOLS, {
       return { where, ...(L ? { lab: L.status() } : {}),
         functions: Object.keys(files).map(k => ({ name: k, params: rtFnSig(k, files[k]), about: rtFnAbout(files[k]) || undefined, lines: files[k].split('\n').length,
           called_by: k === 'tick' ? 'the runtime, every loop' : k === 'pi' ? 'the Pi\'s runtime' : Object.keys(files).filter(x => x !== k && rtCallsIn(files[x], [k]).length) })),
-        panel: panel ? { knobs: panel.knobs.map(k => ({ name: k.name, kind: k.kind, label: k.label !== k.name ? k.label : undefined, ...(k.kind === 'slider' || k.kind === 'pi' ? { min: k.min, max: k.max, start: k.value } : {}), stick: k.stick, test: k.test, from: k.from })), show: panel.show, pi: project.files.pi != null ? panel.pi : undefined, attitude: panel.attitude } : 'the panel doesn\'t parse',
+        panel: panel ? { knobs: panel.knobs.map(k => ({ name: k.name, kind: k.kind, label: k.label !== k.name ? k.label : undefined, ...(k.kind === 'slider' || k.kind === 'pi' ? { min: k.min, max: k.max, start: k.value } : {}), stick: k.stick, test: k.test, keep: k.keep, from: k.from })), show: panel.show, pi: project.files.pi != null ? panel.pi : undefined, attitude: panel.attitude } : 'the panel doesn\'t parse',
         constants: (() => { try { return Object.keys(JSON.parse(project.constants || '{}')); } catch (e) { return 'the constants don\'t parse: ' + e.message; } })(),
         build: agentBuild(project) };
     } },

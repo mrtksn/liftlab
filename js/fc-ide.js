@@ -384,7 +384,7 @@ function knobArray(panel, which) {
 function knobsSafe(which) {
   const panel = which !== 'bench' ? (REM[which].build && REM[which].build.panel) : (B0 && B0.run && B0.run.C.panel);
   if (!panel) return; const V = knobVal[which];
-  for (const k of panel.knobs) if (k.kind === 'switch') V[k.name] = 0; else if (k.kind === 'slider') V[k.name] = k.stick && k.stick !== 'throttle' ? k.value : k.min;   // (a stick back to the middle)
+  Object.assign(V, rtSafeKnobs(panel, V));   // (the settings stay as they are)
   if (which === target) knobsFor(knobPanel);
 }
 
@@ -870,7 +870,6 @@ function dock(p) {
   for (const d of document.querySelectorAll('.ide-pane')) d.hidden = d.dataset.p !== p;
   for (const t of document.querySelectorAll('.ide-dock-tools')) t.hidden = t.dataset.for !== p;
   if (p === 'trace') traceShow();
-  if (LL && LL.ai) { if (p === 'ai') LL.ai.show($('aiHost')); else LL.ai.hide(); }
 }
 function showProblems() {
   const L = $('problems'); L.textContent = '';
@@ -943,7 +942,7 @@ function ctxShow() {
   const key = JSON.stringify([cur, q, P0.panel, P0.constants, Object.keys(P0.files), isLib(cur) || SPECIAL[cur] ? '' : rtFnSig(cur, srcOf(cur))]);
   if (key === ctxKey) return; ctxKey = key; box.textContent = '';
   setText($('ctxWhere'), SPECIAL[cur] ? '' : `in ${isLib(cur) ? cur.slice(4) : cur}`);
-  if (SPECIAL[cur]) { box.append(el('p', { class: 'ide-build', text: cur === '#panel' ? 'knobs: [{ name, kind: "slider" | "switch" | "button", label, min, max, step, value, stick, test, from }], show: [names], pi: { show, hz }, attitude: { roll, pitch, units }' : cur === '#constants' ? 'JSON: each name is C.name in the functions' : 'JSON: the bench drone\'s mass, motors, ESCs, sensors and rope' })); return; }
+  if (SPECIAL[cur]) { box.append(el('p', { class: 'ide-build', text: cur === '#panel' ? 'knobs: [{ name, kind: "slider" | "switch" | "button", label, min, max, step, value, stick, test, keep, from }], show: [names], pi: { show, hz }, attitude: { roll, pitch, units }' : cur === '#constants' ? 'JSON: each name is C.name in the functions' : 'JSON: the bench drone\'s mass, motors, ESCs, sensors and rope' })); return; }
   const name = isLib(cur) ? cur.slice(4) : cur, files = isLib(cur) ? { ...P0.files, [name]: srcOf(cur) } : P0.files;
   const groups = rtContext({ files, panel: build ? build.C.panel : P0.panel, constants: P0.constants }, name, { library: isLib(cur) });
   const match = r => !q || (r[0] + ' ' + r[1]).toLowerCase().includes(q);
@@ -1040,7 +1039,7 @@ if (LL) {   // in LiftLab: the simulator as a remote, the design's program, the 
   if (LL.drone) { LL.drone.on(b => onFrom('drone', b)); droneIs(); }
   designIs(LL.project()); if (!store.get('target', null)) target = 'sim';
   knobT = setInterval(sendKnobs, 50);
-  $('closeIde').hidden = false; if (LL.ai) $('aiTab').hidden = false; $('closeIde').addEventListener('click', () => LL.close());
+  $('closeIde').hidden = false; $('closeIde').addEventListener('click', () => LL.close());
   document.querySelector('.lab-home').addEventListener('click', e => { e.preventDefault(); LL.close(); });
 }
 for (const b of $('espBtns').children) b.addEventListener('click', () => {
@@ -1076,7 +1075,55 @@ function agentEdit(files, del) {
   for (const k of del || []) { delete P0.files[k]; if (cur === k) cur = 'tick'; }
   saved(); open(srcOf(cur) != null ? cur : 'tick'); compile(); return problems.slice();
 }
-function aiAgain() { const t = $('dockTabs').querySelector('[aria-selected="true"]'); if (t && t.dataset.p === 'ai' && LL && LL.ai) LL.ai.show($('aiHost')); }
+function aiAgain() { if (LL && LL.ai) LL.ai.show($('aiHost')); }
+
+/* LiftLab's AI agent over the code, as in Botwire: folded it's a composer (and what the agent is doing), open it's the
+   whole chat; its head (or the grip) moves it, a double-click puts it back, a click elsewhere in the lab folds it.
+   Esc stays Stop. */
+const chat = { open: false, at: [0, 0] };
+function chatPlace() {
+  const F = $('aiFloat'); if (F.hidden) return;
+  F.style.transform = ''; const r = F.getBoundingClientRect(), m = 8;
+  const x = Math.min(innerWidth - m - r.right, Math.max(m - r.left, chat.at[0])), y = Math.min(innerHeight - m - r.bottom, Math.max(m - r.top, chat.at[1]));
+  chat.at = [x, y]; F.style.transform = x || y ? `translate(${x}px, ${y}px)` : '';
+}
+function chatOpen(on, focus) {
+  chat.open = on; store.set('aiOpen', on);
+  $('aiFloat').classList.toggle('open', on); chatPlace(); chatTick();
+  if (on) { const f = $('aiHost').querySelector('#aiFeed'); if (f) f.scrollTop = f.scrollHeight; }
+  if (focus) setTimeout(() => { const i = on ? $('aiHost').querySelector('#aiInput') : $('aiLine'); if (i) i.focus(); });
+}
+function chatTick() {
+  const s = LL.ai.state ? LL.ai.state() : null, st = $('aiStatus');
+  st.hidden = chat.open || !s || !s.busy; if (!st.hidden) setText(st, s.what || 'Thinking…');
+  $('aiLine').placeholder = s && !s.connected ? 'Connect an AI model to ask about this program (⌘J)' : 'Ask the AI about this program… (⌘J)';
+}
+function chatDrag(handle) {
+  handle.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    const x0 = e.clientX - chat.at[0], y0 = e.clientY - chat.at[1]; handle.setPointerCapture(e.pointerId); e.preventDefault();
+    const move = ev => { chat.at = [ev.clientX - x0, ev.clientY - y0]; chatPlace(); };
+    const up = () => { handle.removeEventListener('pointermove', move); store.set('aiAt', chat.at); };
+    handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up, { once: true }); handle.addEventListener('pointercancel', up, { once: true });
+  });
+  handle.addEventListener('dblclick', e => { if (e.target.closest('button')) return; chat.at = [0, 0]; store.set('aiAt', chat.at); chatPlace(); });
+}
+function chatStart() {
+  const F = $('aiFloat'); F.hidden = false; chat.at = store.get('aiAt', [0, 0]);
+  LL.ai.show($('aiHost')); chatOpen(store.get('aiOpen', false));
+  chatDrag($('aiHead')); chatDrag($('aiGrip'));
+  $('aiFold').addEventListener('click', () => chatOpen(false, true));
+  $('aiOpen').addEventListener('click', () => chatOpen(true, true));
+  $('aiStatus').addEventListener('click', () => chatOpen(true));
+  $('aiBar').addEventListener('submit', e => {
+    e.preventDefault(); const t = $('aiLine').value.trim();
+    if (t && LL.ai.ask && LL.ai.ask(t)) { $('aiLine').value = ''; chatOpen(true); } else chatOpen(true, true);   // (not connected: the chat shows how)
+  });
+  document.addEventListener('pointerdown', e => { if (chat.open && !F.contains(e.target)) chatOpen(false); }, true);
+  document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j') { e.preventDefault(); chatOpen(!chat.open, true); } });
+  addEventListener('resize', chatPlace); setInterval(chatTick, 400);
+}
+if (LL && LL.ai) chatStart();
 window.fcIde = { droneIs, panic: panicAll, P0: () => P0, B: () => B0, compile, D: () => D, traces: () => traces, con: liftlabConsole.rows, goTo, design, setTarget,
   agentEdit, aiAgain, saveDesign: () => { const b = compile(); if (!b) return false; saveToDesign(); return true; },
   status: () => ({ file: cur, unsaved: designKey(projPart(P0)) !== designKey(LL ? LL.project() : null), target, problems: problems.slice() }) };

@@ -130,7 +130,21 @@ ${sv.length ? `  for (let i = 0; i < ${sv.length}; i++) out.push(C.servoCenter[i
   return { files: { tick, armDisarm: RT_STARTER.files.armDisarm }, panel, constants };
 }
 
-// The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value, stick, test }], show: [names] }.
+// The knobs made safe (Stop, panic, a new program): the switches off but those marked keep, the throttle stick and
+// the motor test down, the other sticks to the middle; the other sliders (gains, settings) stay as they are (cur), or
+// as the panel starts them when there's nothing yet.
+function rtSafeKnobs(panel, cur) {
+  const k = {};
+  for (const x of panel.knobs) {
+    if (x.kind === 'button') continue;
+    const was = cur && cur[x.name] != null ? +cur[x.name] : null;
+    k[x.name] = x.kind === 'switch' ? (x.keep ? was ?? x.value : 0)
+      : x.stick === 'throttle' || x.test ? x.min : x.stick ? x.value : was ?? x.value;
+  }
+  return k;
+}
+
+// The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value, stick, test, keep }], show: [names] }.
 function rtPanel(panel) {
   const p = typeof panel === 'string' ? JSON.parse(panel || '{}') : (panel || {});
   const knobs = [], show = [], seen = new Set();
@@ -152,7 +166,8 @@ function rtPanel(panel) {
     const value = kind === 'button' ? 0 : Math.min(max, Math.max(min, +(k.value ?? min)));
     if (k.stick != null && (kind !== 'slider' || !RT_STICKS.includes(k.stick))) throw new Error(`panel: knob ${k.name}: stick is one of ${RT_STICKS.join(', ')}, on a slider (the pilot's keys and pads move it)`);
     if (k.test != null && (kind !== 'slider' || !['motor', 'throttle'].includes(k.test))) throw new Error(`panel: knob ${k.name}: test is "motor" (which: 1 the first, one past the last all of them) or "throttle", on a slider (LiftLab's motor test holds it)`);
-    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}) });
+    if (k.keep != null && (kind !== 'switch' || typeof k.keep !== 'boolean')) throw new Error(`panel: knob ${k.name}: keep is true or false, on a switch (a setting that Stop leaves as it is)`);
+    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(k.keep ? { keep: true } : {}) });
   }
   const pi = { show: [], hz: RT_PI_HZ };
   if (p.pi != null) {

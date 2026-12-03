@@ -66,7 +66,7 @@ function openFcLab(at) {
     LAB.box.hidden = false;
     try { LAB.frame.contentWindow.fcIde.design(liftlabLab.project()); LAB.frame.contentWindow.fcIde.droneIs(); } catch (e) {}   // (they may have changed meanwhile)
     go();
-    try { LAB.frame.contentWindow.fcIde.aiAgain(); } catch (e) {}   // (its AI tab takes the chat back, if it's the one shown)
+    try { LAB.frame.contentWindow.fcIde.aiAgain(); } catch (e) {}   // (its floating chat takes the chat back)
   }
   brt.tap = []; brt.piTap = []; LAB.R = null; document.body.classList.add('fclab-open');
   clearInterval(LAB.timer); LAB.timer = setInterval(labPump, 50);
@@ -75,7 +75,8 @@ function openFcLab(at) {
 function closeFcLab() {
   if (!LAB.box) return;
   LAB.box.hidden = true; document.body.classList.remove('fclab-open');
-  if (typeof agentShowIn === 'function') agentShowIn(null);   // (the chat back in LiftLab's AI tab) clearInterval(LAB.timer); brt.tap = null; brt.piTap = null;
+  if (typeof agentShowIn === 'function') agentShowIn(null);   // (the chat back in LiftLab's AI tab)
+  clearInterval(LAB.timer); brt.tap = null; brt.piTap = null;
   if (typeof renderSoftwareTab === 'function') renderSoftwareTab(true);
   document.getElementById('swOpenLab')?.focus({ preventScroll: true });
 }
@@ -84,8 +85,17 @@ window.liftlabLab = {
   save(p) { setSoftware(p, 'software'); return !!softwareOf(); },
   why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
   close: closeFcLab,
-  // the AI agent's chat (agent-ui.js), drawn in the lab's AI dock tab while it's shown
-  ai: { show: host => { if (typeof agentShowIn === 'function') agentShowIn(host); }, hide: () => { if (typeof agentShowIn === 'function') agentShowIn(null); } },
+  // the AI agent's chat (agent-ui.js), drawn in the lab's floating chat while the lab is open; ask: a message from its
+  // folded composer, to the chat on screen (else a new one); false when there's no model connected
+  ai: {
+    show: host => { if (typeof agentShowIn === 'function') agentShowIn(host); }, hide: () => { if (typeof agentShowIn === 'function') agentShowIn(null); },
+    state: () => typeof agent === 'undefined' ? null : { connected: !!agent.cfg.connected, busy: !!agent.busy, what: agent.busy && agent.queue.length ? `Thinking… (${agent.queue.length} waiting)` : '' },
+    ask(text) {
+      if (typeof agentAsk !== 'function' || !agent.cfg.connected || aiUi.editConn) return false;
+      let th = aiUi.view === 'chat' ? threadOf(agent.cur) : null; if (!th) th = threadNew();
+      agent.cur = th.id; aiUi.view = 'chat'; agentRender(); agentAsk(text, { thread: th }); return true;
+    },
+  },
   link: { open: labOpen, send: labSend, on(fn) { LAB.cb = fn; } },
   // the real drone, through LiftLab's one link (drone-link.js): what the lab sends goes through it, what it hears comes here
   drone: { open: () => droneOn(), send: b => dlFromIde(b), on(fn) { DL.ide = fn; }, knobs: () => (DL.rt ? { ...DL.rt.knobs } : {}), sent: snap => dlSent(snap) },
