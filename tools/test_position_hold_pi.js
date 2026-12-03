@@ -24,8 +24,10 @@ CHECK(C.P.arenaSize <= RT_ARENA_MAX && C.P.code.length <= RT_CODE_MAX && !im.too
 CHECK(!!C.pi, 'it has a Pi program');
 const pim = rtPiImage(C);
 CHECK(!pim.tooBig && pim.tests > 0, `the Pi's image: ${pim.bytes} bytes, self-tested (${pim.tests} tests), ${C.pi.P.code.length} words`);
-CHECK(JSON.stringify(C.pi.layout.sets.map(x => [x.name, x.index])) === JSON.stringify([['leanRoll', 8], ['leanPitch', 9]]) && C.pi.layout.hz === 100,
-  'it sets leanRoll and leanPitch (knobs 8 and 9), 100 times a second');
+const sets = C.pi.layout.sets.map(x => x.name);
+CHECK(JSON.stringify(sets) === JSON.stringify(['leanRoll', 'leanPitch', 'tuneOn', 'tunePushR', 'tunePushP', 'tuneBand', 'useTuned',
+  'rollP', 'rollI', 'rollD', 'pitchP', 'pitchI', 'pitchD']) && C.pi.layout.hz === 100,
+  `it sets leanRoll and leanPitch, and auto-tune's knobs (tools/test_autotune.js), 100 times a second: ${sets.join(' ')}`);
 
 const bench = JSON.parse(typeof proj.bench === 'string' ? proj.bench : JSON.stringify(proj.bench));
 bench.rope = { on: false };
