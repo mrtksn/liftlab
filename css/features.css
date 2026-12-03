@@ -27,7 +27,7 @@
 @keyframes jitter{0%,100%{transform:translateX(0)}25%{transform:translateX(-1px)}75%{transform:translateX(1px)}}
 @keyframes fired{from{box-shadow:0 0 0 5px color-mix(in srgb,var(--warn) 45%,transparent)}to{box-shadow:0 0 0 0 transparent}}
 /* work area */
-.work{flex:1;min-height:0;display:grid;grid-template-columns:320px minmax(0,1fr) 340px;gap:var(--space-10)}
+.work{flex:1;min-height:0;display:grid;grid-template-columns:clamp(320px,calc(100vw - 920px),520px) minmax(0,1fr) 320px;gap:var(--space-10)}
 .addrow{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-6)}
 .addrow + .lbl{margin-top:var(--space-2)}
 .addrow .wide{grid-column:1/-1}
@@ -54,7 +54,6 @@
 .count{font-family:var(--f-mono);font-size:var(--text-xs);letter-spacing:0;min-width:18px;height:18px;padding:0 var(--space-5);border-radius:9px;background:var(--accent);color:var(--accent-ink);display:inline-flex;align-items:center;justify-content:center}
 .count.bad{background:var(--bad)}
 .pane{display:flex;flex-direction:column}
-.work.wide{grid-template-columns:clamp(320px,calc(100vw - 920px),520px) minmax(0,1fr) 320px}
 /* formulas */
 .math{font-family:"STIX Two Text","Cambria Math","Cambria","Times New Roman",serif;font-size:var(--text-lg);line-height:1.55;color:var(--ink);background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius-control);padding:var(--space-8) var(--space-12);overflow-x:auto;display:flex;flex-direction:column;gap:var(--space-3);white-space:nowrap}
 .math i{font-style:italic}
@@ -1627,3 +1626,29 @@ body.fclab-open{overflow:hidden}
 .dl-status .dl-chain dt { color: var(--muted); }
 .dl-status .dl-chain dd { margin: 0; font-family: var(--f-mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
 .dl-status #dlSay[data-tone="bad"] { color: var(--bad, #c0392b); }
+
+/* The FC lab tab (software-ui.js renderSoftwareTab) */
+.sw-meters{display:grid;gap:var(--space-8);margin:var(--space-8) 0}
+.sw-meter{display:grid;grid-template-columns:auto 1fr;gap:var(--space-2) var(--space-8);align-items:baseline}
+.sw-meter-name{font-size:var(--text-sm)}
+.sw-meter-val{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted);text-align:right}
+.sw-meter-bar{grid-column:1/-1;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.sw-meter-bar i{display:block;height:100%;border-radius:2px;background:var(--good)}
+.sw-meter[data-tone="warn"] .sw-meter-bar i{background:var(--warn)}
+.sw-meter[data-tone="bad"] .sw-meter-bar i{background:var(--bad)}
+.sw-meter[data-tone="bad"] .sw-meter-val{color:var(--bad)}
+.sw-fns{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-4)}
+.sw-fn{display:grid;gap:var(--space-2);width:100%;text-align:left;padding:var(--space-6) var(--space-8);border:1px solid var(--line);border-radius:var(--radius-control);background:none;color:inherit;font:inherit;cursor:pointer}
+.sw-fn:hover{border-color:var(--muted)}
+.sw-fn-sig{font-family:var(--f-mono);font-size:var(--text-sm);font-weight:600;overflow-wrap:anywhere}
+.sw-fn-meta{font-size:var(--text-xs);color:var(--muted)}
+.sw-fn-meta[data-unused="true"]{color:var(--warn)}
+.sw-fn-about{font-size:var(--text-sm);color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sw-knobs{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
+.sw-knobs th{text-align:left;font-weight:500;color:var(--muted);font-size:var(--text-xs);padding:var(--space-2) var(--space-4)}
+.sw-knobs td{padding:var(--space-4);border-top:1px solid var(--line);vertical-align:top}
+.sw-knobs td:nth-child(2){font-family:var(--f-mono);font-size:var(--text-xs)}
+.sw-shown{display:flex;flex-wrap:wrap;gap:var(--space-4)}
+.sw-shown code{font-size:var(--text-xs);padding:var(--space-2) var(--space-6);border:1px solid var(--line);border-radius:var(--radius-control)}
+.sw-errors{margin:var(--space-6) 0;padding-left:var(--space-16);font-size:var(--text-sm);color:var(--bad)}
+.sw-errat{background:none;border:0;padding:0;font:inherit;font-family:var(--f-mono);color:inherit;text-decoration:underline;cursor:pointer}

@@ -54,14 +54,18 @@ function labSend(b) {
   }
   return true;
 }
-function openFcLab() {
+// at: { file, line } to open the lab on (a function of the program, an error's place)
+function openFcLab(at) {
+  const go = () => { if (at && at.file) try { LAB.frame.contentWindow.fcIde.goTo(at.file, at.line || 0); } catch (e) {} };
   if (!LAB.box) {
     LAB.frame = el('iframe', { title: 'FC lab: the design\'s program', src: 'fc-ide.html?liftlab' });
+    LAB.frame.addEventListener('load', go, { once: true });
     LAB.box = el('div', { class: 'fclab-overlay', id: 'fcLabOverlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'FC lab' }, LAB.frame);
     document.body.append(LAB.box);
   } else {
     LAB.box.hidden = false;
     try { LAB.frame.contentWindow.fcIde.design(liftlabLab.project()); LAB.frame.contentWindow.fcIde.droneIs(); } catch (e) {}   // (they may have changed meanwhile)
+    go();
   }
   brt.tap = []; brt.piTap = []; LAB.R = null; document.body.classList.add('fclab-open');
   clearInterval(LAB.timer); LAB.timer = setInterval(labPump, 50);
@@ -70,8 +74,8 @@ function openFcLab() {
 function closeFcLab() {
   if (!LAB.box) return;
   LAB.box.hidden = true; document.body.classList.remove('fclab-open'); clearInterval(LAB.timer); brt.tap = null; brt.piTap = null;
-  if (typeof renderComputers === 'function' && COMP.built) renderComputers(true);
-  document.getElementById('fcLabOpen')?.focus({ preventScroll: true });
+  if (typeof renderSoftwareTab === 'function') renderSoftwareTab(true);
+  document.getElementById('swOpenLab')?.focus({ preventScroll: true });
 }
 window.liftlabLab = {
   project() { const sw = softwareOf(); return sw ? sw.project : null; },

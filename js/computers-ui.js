@@ -155,9 +155,6 @@ function computerDialog(id, title) {
   const dialog=el('dialog',{class:'ask computer-dialog',id,'aria-labelledby':id+'Title'},el('div',{class:'dialog-toolbar'},el('h2',{id:id+'Title',text:title}),el('div',{class:'dialog-actions'},UI.button({class:'btn sm',id:id+'Undo',text:'↶ Undo','data-design-history':'undo'}),UI.button({class:'btn sm',id:id+'Redo',text:'↷ Redo','data-design-history':'redo'}),close)),body);
   return {dialog,body};
 }
-function computerToolButton(id,text,svg,onclick){
-  return UI.button({class:'btn computer-tool',id,onclick,'aria-haspopup':'dialog'},el('span',{'aria-hidden':'true',html:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+svg+'</svg>'}),el('span',{text}));
-}
 function formulaGroups(){
   return [...Object.entries(TASKS).map(([,T])=>({label:T.label,keys:T.formulas})),{label:GROUND.label,keys:GROUND.formulas},{label:'World & sensor models',keys:LAW_DEFS.filter(d=>['plant','sensor'].includes(d.group)).map(d=>d.key)}];
 }
@@ -193,8 +190,7 @@ function buildComputers() {
     UI.button({type:'button','data-comp-view':'parts','aria-pressed':'true',text:'Parts',title:'The electronics as parts: pick one to close in on it',onclick:()=>{if(COMP.focus&&COMP.focus.kind==='wiring')compFocus(null);else compFocus(COMP.focus);}}),
     UI.button({type:'button','data-comp-view':'wiring','aria-pressed':'false',text:'Wiring',title:'Every wire, from the pin it leaves to the part it reaches',onclick:()=>compFocus({kind:'wiring'})}));
   const inspect=UI.button({class:'btn sm',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching the flight',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
-  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools'},computerToolButton('fcLabOpen','FC lab','<path d="M7 4L2 10l5 6m6-12 5 6-5 6M11 3l-2 14"/>',()=>openFcLab())),
-      el('div',{class:'computer-tools comp-viewbar'},addMenu.node,viewSeg,inspect)),
+  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},addMenu.node,viewSeg,inspect)),
     section('computerBoardsSec','Boards','',list('boardList')),
     section('computerPowerSec','Power','',list('computerPower')),
     section('computerSensorsSec','Sensors','',list('computerSensors')),
@@ -206,7 +202,6 @@ function buildComputers() {
   pane.append(el('div',{id:'hardwareRows',hidden:true}));
   const detail=computerDialog('computerDlg','Computer details');pane.append(detail.dialog);
   detail.dialog.addEventListener('close',()=>{COMP.view=null;COMP.confirm=null;if(COMP.returnFocus)document.querySelector(COMP.returnFocus)?.focus({preventScroll:true});});
-  if(typeof softwareSection==='function')$('#computerToolsSec').after(softwareSection());   // (what the flight controller runs: software-ui.js)
   COMP.built=true;applySrcTags(pane);renderComputers(true);for(const d of LAW_DEFS)refreshLaw(d.key);
 }
 

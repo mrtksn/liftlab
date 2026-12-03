@@ -88,9 +88,9 @@ try{
     const out={size:[rt.width,rt.height],corner:q(2,2),middle:q(160,120),saved:JSON.parse(designSnap()).comps.find(x=>x.id===c.id).camera.lens};
     cfg.comps=cfg.comps.filter(x=>x!==c);structural();return out;});
   assert.deepStrictEqual(fish.size,[320,240]);assert.deepStrictEqual(fish.corner.slice(0,3),[0,0,0],'A 220° fisheye has no black past its lens');assert(fish.middle.slice(0,3).some(v=>v>40),'The fisheye picture is empty');assert.strictEqual(fish.saved,'equidistant');
-  // No Tune tab: the battery is in Airframe; the program's knobs are the FC lab's (Computers → FC lab, over the page).
+  // No Tune tab: the battery is in Airframe; the program's knobs are the FC lab's (its own tab → Open the FC lab, over the page).
   assert.strictEqual(await page.locator('#tabTune').count(),0,'The Tune tab is back');assert(await page.locator('#battSec').isVisible());
-  await page.evaluate(()=>UI_PANELS.editor.select('form'));await page.locator('#fcLabOpen').click();
+  await page.evaluate(()=>UI_PANELS.editor.select('sw'));await page.locator('#swOpenLab').click();
   await page.waitForFunction(()=>{const f=document.querySelector('#fcLabOverlay iframe');return f&&f.contentWindow.fcIde;});
   assert(await page.evaluate(()=>{const d=document.querySelector('#fcLabOverlay iframe').contentWindow.document;return !d.querySelector('#targetSeg [data-t="sim"]').hidden&&/design/.test(d.getElementById('goBtn').textContent);}),'The FC lab has no Simulator target');
   await page.evaluate(()=>liftlabLab.close());assert(await page.locator('#fcLabOverlay').isHidden());await page.evaluate(()=>UI_PANELS.editor.select('air'));

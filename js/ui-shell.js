@@ -17,6 +17,14 @@ const EDITOR_TABS = [
     badge: {"id": "editedCount"},
   },
   {
+    key: "sw",
+    id: "tabSw",
+    panel: "paneSw",
+    label: "FC lab",
+    icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L2 10l5 6m6-12 5 6-5 6M11 3l-2 14"/></svg>`,
+    title: "The flight controller's program: its functions, what it uses, the way into the FC lab",
+  },
+  {
     key: "gs",
     id: "tabGs",
     panel: "paneGs",
@@ -67,10 +75,10 @@ const UI_PANELS = {
     root: document.getElementById('editorTabs'), label: 'Left panel',
     items: EDITOR_TABS, initial: 'air',
     onChange(key) {
-      $('.work').classList.toggle('wide', ['form', 'gs', 'ai'].includes(key));
       document.getElementById('sidebarHistory').hidden = !['air', 'form'].includes(key);
       if (typeof closePlace === 'function') closePlace();
       if (key === 'gs') renderGs(true);
+      if (key === 'sw' && typeof renderSoftwareTab === 'function') renderSoftwareTab(true);
       if (typeof benchSync === 'function') benchSync();
       try { localStorage.setItem(LS + '-tab', key); } catch (e) {}
     },
