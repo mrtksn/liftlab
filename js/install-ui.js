@@ -437,6 +437,8 @@ async function espSend(bytes, until, ms, msg, what) {
 }
 // ESP-IDF's log lines ("I (274) heap_init: …", coloured or not): the board starting, never an answer
 const INST_BOOT_LINE = /^(?:\x1b?\[[\d;]*m)?[IWEDV] \(\d+\) /;
+// Its answer to version (asked as the port opens: instAskVersion), which can come while a setting waits for its own
+const INST_VERSION_LINE = /^firmware \S+ \S+ (?:flight|ground)$/;
 async function espSendWiring(motors, servos, msg) {
   const plan=boardWiringPlan(INST.target);
   if(plan.errors.length) { instMsg(msg,plan.errors.join('; '),'bad');return; }
@@ -444,7 +446,7 @@ async function espSendWiring(motors, servos, msg) {
   if(custom && !INST.customFirmware) { instMsg(msg,'Custom C drivers require rebuilt firmware. Flash your custom .bin files first, then send these settings.','bad');return; }
   const lines=hardwareSettings(plan);
   // (the board's answer, or why it can't; not its boot log, which a port opening restarts it into: "I (91) boot: 3 prog unknown …")
-  const answer = s => !INST_BOOT_LINE.test(s) && /^set |can't|expected|not a list|at most|unknown|GPIO|reserved|invalid|I2C|compass|sensor|servo_|esc_|firmware|no memory|tof=/.test(s);
+  const answer = s => !INST_BOOT_LINE.test(s) && !INST_VERSION_LINE.test(s) && /^set |can't|expected|not a list|at most|unknown|GPIO|reserved|invalid|I2C|compass|sensor|servo_|esc_|firmware|no memory|tof=/.test(s);
   for (const [i, l] of lines.entries()) {
     let r = await espSend(dfFrame(LK.SETTING, l), answer, 2000, msg, 'Sending ' + l);
     if (r === null && i === 0 && !/Couldn|Not conn/.test(msg.textContent)) r = await espSend(dfFrame(LK.SETTING, l), answer, 3000, msg, 'Sending ' + l + ' (again: it may still have been starting)');   // (just flashed or connected: it restarts)
