@@ -1,7 +1,7 @@
 {
  "version": 2,
- "built": "2026-12-02",
- "commit": "bc7a087",
+ "built": "2026-12-03",
+ "commit": "72f8f8e",
  "idf": "ESP-IDF v5.3.2",
  "targets": {
   "esp32": {
@@ -25,15 +25,15 @@
      "files": {
       "bootloader.bin": {
        "size": 26752,
-       "sha256": "94bc8dd4a23bf5bd368055fac5fd3c5f0355c5f3315a544eac739e0f7b680b1c"
+       "sha256": "df76ab3ffa6cc64fbf87ba3a83fa56e698837eeddfe92c98ba44ad4b6b3d0d7c"
       },
       "dfb_flight.bin": {
-       "size": 334736,
-       "sha256": "0934229c3f6cb1e15cce299229349776708792c21b62d6eec3042cc7d41920bd"
+       "size": 336240,
+       "sha256": "a282632b287b0c2842bc0a15911d0017766d1bc3fe9b3f0a4e7358b752b8f985"
       },
       "partition-table.bin": {
        "size": 3072,
-       "sha256": "5295e8c42d6fb5f95e4e8a185932c6191d27cfc5078322475347e40e71af815a"
+       "sha256": "42c73d67dbe71474a41b65af6e357440cf1aaf5fd9db5cc1c81e2cae543e32fe"
       }
      }
     },
@@ -56,11 +56,11 @@
      "files": {
       "bootloader.bin": {
        "size": 26752,
-       "sha256": "39fda9f909d2d16856775209e4abcde2f7bab9a32c39cc800663028b7b1faa25"
+       "sha256": "ed68bf2382f617e5d3570fb33cac5d0b80ea816a3a7198c04acfd6e88736d344"
       },
       "dfb_ground.bin": {
        "size": 913552,
-       "sha256": "b8defa6b7d2aa530d448540532ddc294543903d09aae1edadc918dd727996864"
+       "sha256": "b93f755f2b6d5fd132b506b0148c26ff85e9e6b6b8e0c18eb43cb4a60d94f5be"
       },
       "partition-table.bin": {
        "size": 3072,
@@ -91,15 +91,15 @@
      "files": {
       "bootloader.bin": {
        "size": 21648,
-       "sha256": "f767cfd437601b0b792d2727a54191010bb0adbb156c25fd32bc38cf90ded8ab"
+       "sha256": "5b83c25890d03282fa07b6332c5d1fc85e367b3917eea1fd0b924f28edd87486"
       },
       "dfb_flight.bin": {
-       "size": 363632,
-       "sha256": "995e0c40da4fd3f5b6bb499fb90233b2d380c9ad28280bf48f033346b580cb44"
+       "size": 365152,
+       "sha256": "275385356a6e502cece51466a139b6f82ed87d963633a3798c2306e0fd370fb6"
       },
       "partition-table.bin": {
        "size": 3072,
-       "sha256": "5295e8c42d6fb5f95e4e8a185932c6191d27cfc5078322475347e40e71af815a"
+       "sha256": "42c73d67dbe71474a41b65af6e357440cf1aaf5fd9db5cc1c81e2cae543e32fe"
       }
      }
     },
@@ -122,11 +122,11 @@
      "files": {
       "bootloader.bin": {
        "size": 21648,
-       "sha256": "f767cfd437601b0b792d2727a54191010bb0adbb156c25fd32bc38cf90ded8ab"
+       "sha256": "5fb56adcf83afd9b49c8d13a15219f1ebd2eb9eb8f218292262d8bc298040f07"
       },
       "dfb_ground.bin": {
        "size": 1074368,
-       "sha256": "fddbf2c157b15e96b996359e97e6107b27fa972d74922a3b946a7bd0f9444871"
+       "sha256": "793361c07848ddb0ce4363c24daea50df4072853cd90e97fee80f6cba4da0df1"
       },
       "partition-table.bin": {
        "size": 3072,
@@ -157,15 +157,15 @@
      "files": {
       "bootloader.bin": {
        "size": 21408,
-       "sha256": "b4db9d7039f18982624470860ae0956e4b3530016c988d453f2648b099f28617"
+       "sha256": "3cb39c0124f290381c3173fadf984e61d13e2c2d71e401bf30ecb022226b556b"
       },
       "dfb_flight.bin": {
-       "size": 356496,
-       "sha256": "466807d2c6156ebc7810c500d290989c6220371b17e7c6b7ede0e3c4720736c0"
+       "size": 358128,
+       "sha256": "25ee20813d47452235a9eeb5899737dd1edc3ab8342997f4442e105da4e07dc9"
       },
       "partition-table.bin": {
        "size": 3072,
-       "sha256": "5295e8c42d6fb5f95e4e8a185932c6191d27cfc5078322475347e40e71af815a"
+       "sha256": "42c73d67dbe71474a41b65af6e357440cf1aaf5fd9db5cc1c81e2cae543e32fe"
       }
      }
     },
@@ -188,11 +188,11 @@
      "files": {
       "bootloader.bin": {
        "size": 21408,
-       "sha256": "16b2ce43613e69ea8c4998893b7c08f8b8a9a60c9998d40f0dee4264121c59e5"
+       "sha256": "a1a5ca83f53b032a94a1958d7ea9854a6dbdb47dd08d8216b150796ad5574729"
       },
       "dfb_ground.bin": {
        "size": 1170880,
-       "sha256": "ee41ab3469e30a6643583229cbcc3caa407cdace7d5bd643856f37021062c866"
+       "sha256": "c0d70555e25fffce54bf29a95cc02a065fa72c2905ec00c6c0c51785de359447"
       },
       "partition-table.bin": {
        "size": 3072,
