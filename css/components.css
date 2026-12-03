@@ -18,6 +18,10 @@ select{border:1px solid var(--line-strong);background:var(--panel);border-radius
 .sec h2{margin:0;font-family:var(--f-display);font-weight:600;font-size:var(--text-label);letter-spacing:.09em;text-transform:uppercase;color:var(--ink-2);display:flex;align-items:baseline;gap:var(--space-8)}
 .sec h2 small{font-family:var(--f-mono);font-size:var(--text-xs);letter-spacing:0;text-transform:none;color:var(--muted);font-weight:400;margin-left:auto}
 .hint{margin:0;color:var(--muted);font-size:var(--text-sm);max-width:65ch}
+/* A line whose words change while you watch (a state, a reason, a note that comes and goes): it keeps its room, so
+   nothing under it moves. Two lines by default (--steady-lines); longer text is cut, its whole in the title. */
+.steady{--steady-lines:2;min-height:calc(var(--steady-lines) * 1lh);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--steady-lines);line-clamp:var(--steady-lines);overflow:hidden}
+.steady.one{--steady-lines:1}
 .icon-btn{border:0;background:transparent;cursor:pointer;color:var(--muted);padding:0 var(--space-10);font-size:var(--text-xl);border-radius:var(--radius-control)}
 .icon-btn:hover{color:var(--bad)}
 .field{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:var(--space-8);row-gap:var(--space-2)}

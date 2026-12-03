@@ -41,7 +41,7 @@ function gsTelemetryControls(source) {
   rate.addEventListener('change', apply);
   log.addEventListener('change', apply);
   return el('div', { class: 'gs-row' }, el('label', {}, 'Maximum rate ', rate),
-    el('label', {}, log, ' Program logs'), el('span', { class: 'hint', id: 'gsTelemetryApplied' }));
+    el('label', {}, log, ' Program logs'), el('span', { class: 'hint steady', id: 'gsTelemetryApplied' }));
 }
 function buildGsContent() {
   const pane = $('#paneGs');

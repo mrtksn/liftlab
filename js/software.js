@@ -133,7 +133,6 @@ function runtimeStep(dt, coreB) {
   const whyChanged = wn !== R.whyN;
   if (whyChanged) { R.whyN = wn; R.why = cstr(w, w.rt_why_ptr(), 96); }
   R.tel = rtRead(w, w.rt_tel());
-  if (whyChanged && R.why) globalThis.liftlabConsole?.runtime('Simulator', R.why, { step: R.tel[0] });
   const lb = w.rt_logs();
   if (lb) { const raw = new Uint8Array(w.memory.buffer, w.rt_buf_ptr(), lb).slice(); runtimeLogs(R, raw); if (brt.tap) { brt.tap.push(raw); if (brt.tap.length > 200) brt.tap.splice(0, 100); } }   // (brt.tap: the FC lab's, while it's open)
   // the simulator's own readouts: the true attitude (the runtime keeps its own; it shows what it likes)
@@ -204,8 +203,25 @@ function rtLogMessage(R, site, step, text, source) {
 }
 // The runtime the page shows: the real drone's while connected (drone-link.js), else the simulator's
 const rtNow = () => typeof rtShown === 'function' ? rtShown() : brt.rt;
+// The console's line for the program: one when its state changes (from the runtime's flags, with the runtime's own
+// reason), after it has held for a moment (its reason comes a little after its flags). A change the page asked for
+// (Run, Stop, Esc, the motor test: rtExpect) says nothing; neither do the moments the drone isn't heard.
+const RT_NOTE = { last: '', cand: '', since: 0, expect: '', until: 0 };
+const rtExpect = label => { RT_NOTE.expect = label; RT_NOTE.until = performance.now() + 2000; };
+function rtNoteState() {
+  const st = runtimeOn() ? runtimeState() : null;
+  if (!st || !['No program', 'Ready', 'Running', 'Halted', 'Error'].includes(st[0])) return;
+  const now = performance.now(), key = st[0] === 'Halted' || st[0] === 'Error' ? st.join('|') : st[0];
+  if (key !== RT_NOTE.cand) { RT_NOTE.cand = key; RT_NOTE.since = now; return; }
+  if (key === RT_NOTE.last || now - RT_NOTE.since < 400) return;
+  const first = !RT_NOTE.last; RT_NOTE.last = key;
+  if (first || (st[0] === RT_NOTE.expect && now < RT_NOTE.until)) return;
+  const level = st[0] === 'Error' ? 'error' : st[0] === 'Halted' ? 'warning' : 'info';
+  globalThis.liftlabConsole?.write(level, typeof droneOn === 'function' && droneOn() ? 'ESP32' : 'Simulator', st[0] === 'Halted' || st[0] === 'Error' ? `${st[0]}: ${st[1]}` : st[0]);
+}
 // The page's controls: Run (the outputs go out; restarts a program that failed), Stop, a knob.
 function runtimeCtl(what) {
+  if (what === 'run' || what === 'stop') rtExpect(what === 'run' ? 'Running' : 'Ready');
   if (typeof droneOn === 'function' && droneOn()) { if (what === 'run') dlRun(); else if (what === 'stop') dlStop(); return; }   // (the real drone: drone-link.js)
   const R = brt.rt; if (!R) return;
   const stopped = R.tel && (R.tel[2] & 2);

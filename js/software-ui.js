@@ -32,9 +32,9 @@ function softwarePanel() {
     swPanelKey = key; sec.textContent = '';
     const run = UI.button({ class: 'btn', type: 'button', id: 'rtRun', text: 'Run' }), stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'rtStop', text: 'Stop' });
     run.addEventListener('click', () => runtimeCtl('run')); stop.addEventListener('click', () => runtimeCtl('stop'));
-    sec.append(el('h2', {}, document.createTextNode(R && R.drone ? 'Your program · on the drone ' : 'Your program '), el('small', { id: 'rtState' })), el('p', { class: 'hint', id: 'rtWhy' }));
-    if (R && R.drone) { const send = UI.button({ class: 'btn', type: 'button', id: 'rtSendDrone', text: 'Send the design\'s program' }); send.addEventListener('click', dlSendDesign); sec.append(el('p', { class: 'hint', id: 'rtDroneProg' }), el('div', { class: 'design-actions' }, send)); }
-    if (R && R.pi) sec.append(el('p', { class: 'hint', id: 'rtPiWhy' }));
+    sec.append(el('h2', {}, document.createTextNode(R && R.drone ? 'Your program · on the drone ' : 'Your program '), el('small', { id: 'rtState' })), el('p', { class: 'hint steady', id: 'rtWhy' }));
+    if (R && R.drone) { const send = UI.button({ class: 'btn', type: 'button', id: 'rtSendDrone', text: 'Send the design\'s program' }); send.addEventListener('click', dlSendDesign); sec.append(el('p', { class: 'hint steady', id: 'rtDroneProg' }), el('div', { class: 'design-actions' }, send)); }
+    if (R && R.pi) sec.append(el('p', { class: 'hint steady', id: 'rtPiWhy' }));
     sec.append(el('div', { class: 'design-actions' }, run, stop));
     if (R) {
       const knobs = el('div', { class: 'rt-knobs' });
@@ -57,8 +57,8 @@ function softwarePanel() {
     }
   }
   const st = runtimeState() || ['–', ''];
-  const S0 = document.getElementById('rtState'); if (S0) S0.textContent = st[0];
-  const W = document.getElementById('rtWhy'); if (W) W.textContent = st[1] || '';
+  const S0 = document.getElementById('rtState'); if (S0) setText(S0, st[0]);
+  const W = document.getElementById('rtWhy'); if (W) setText(W, st[1] || '');
   const ps = runtimePiState(), PW = document.getElementById('rtPiWhy');
   if (PW && ps) { const t = `The Pi's program: ${ps[0]} · ${ps[1]}`; if (PW.textContent !== t) PW.textContent = t; }
   if (R && R.pi) for (const v of sec.querySelectorAll('[data-pik]')) { const i = R.pi.L.sets.findIndex(x => x.name === v.dataset.pik), t = i >= 0 ? rtFmt(+(+R.pi.out[i]).toFixed(4)) : '–'; if (v.textContent !== t) v.textContent = t; }

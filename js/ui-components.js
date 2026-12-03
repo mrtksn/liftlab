@@ -17,6 +17,7 @@ function setText(n, t) {
   if (!n || n.textContent === t) return;
   const s = getSelection(); if (s && s.rangeCount && !s.isCollapsed && s.containsNode(n, true)) return;   // being selected: hold still until let go
   n.textContent = t;
+  if (n.classList.contains('steady')) n.title = t;   // (a steady line may cut it short: the whole on hover)
 }
 function syncKv(dl, rows) {   // a <dl> of [name, value] rows, built once, values updated in place
   const sig = rows.map(r => r[0]).join('|');

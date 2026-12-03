@@ -132,8 +132,8 @@ function dlKnobs() {
   dlFrame(16, new Uint8Array(b));
 }
 // Stop: every motor at its stop pulse (the runtime's panic); the switches off, the throttle down
-function dlStop() { if (!droneOn()) return; dlCtl(1); if (DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C); dlRender(); }
-function dlRun() { const f = DL.rt && DL.rt.tel; if (f && ((f[DL_T.FLAGS] | 0) & 2)) dlCtl(3); dlCtl(2); }
+function dlStop() { if (!droneOn()) return; rtExpect('Ready'); dlCtl(1); if (DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C); dlRender(); }
+function dlRun() { rtExpect('Running'); const f = DL.rt && DL.rt.tel; if (f && ((f[DL_T.FLAGS] | 0) & 2)) dlCtl(3); dlCtl(2); }
 
 /* ── what it says (lab_tap.h's batches) ── */
 function dlFrom(buf) {
@@ -177,7 +177,7 @@ function dlRecord(type, buf, off, len, relayMs) {
     }
     R.relayMs = relayMs;
     R.tel = f; DL.telT = dlNow();
-    const wn = f[DL_T.WHY]; if (wn !== R.whyN) { const first = R.whyN == null; R.whyN = wn; if (first || dlNow() - DL.whyEvT > 0.5) dlRaw(new Uint8Array([0x73, 0, 0, 0])); }
+    const wn = f[DL_T.WHY]; if (wn !== R.whyN) { const first = R.whyN == null; R.whyN = wn; if (first || dlNow() - DL.whyEvT > 0.5) { DL.askT = dlNow(); dlRaw(new Uint8Array([0x73, 0, 0, 0])); } }
     dlSample(f);
   } else if (type === 0x8C) { if (DL.prog) runtimeLogs(R, new Uint8Array(buf.slice(off, off + len))); }
   else if (type === 0x81 || type === 0x82) {
@@ -188,13 +188,16 @@ function dlRecord(type, buf, off, len, relayMs) {
       R.powerReportUntil = 0;
     }
     const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s);
-    if (!m) globalThis.liftlabConsole?.runtime('ESP32', s, { step: R.tel?.[0] });
+    // (the console: its events are its reasons, which the state line carries (rtNoteState); a report this page
+    // asked for itself (its status, a second after the reason changed) is for the page; any other report is news)
+    if (type === 0x82 && !(dlNow() - (DL.askT || -9) < 1)) globalThis.liftlabConsole?.runtime('ESP32', s, { step: R.tel?.[0] });
     if (m) R.why = m[1]; else if (type === 0x81) { R.why = s; DL.whyEvT = dlNow(); }
     if (type === 0x82 && !m) { R.logs.push({ step: R.tel ? R.tel[0] : 0, file: 'esp32', text: s }); if (R.logs.length > 200) R.logs.splice(0, 50); }
   } else if (type === 0) {
     const s = text(); dlUploadHears(0, s);
     if (/^pi program:/.test(s) && DL.UP) DL.UP.done = true;
-    globalThis.liftlabConsole?.write(/^pi program: (?!none|\d+ bytes loaded)/.test(s) ? 'error' : 'info', 'Pi', s);
+    const sending = (DL.U && !DL.U.done) || (DL.UP && !DL.UP.done);   // (an upload's steps: its own line, Drone link, says them)
+    if (!sending) globalThis.liftlabConsole?.write(/^pi program: (?!none|\d+ bytes loaded)/.test(s) ? 'error' : 'info', 'Pi', s);
   } else if (type === 0xA5) {
     const dv = new DataView(buf, off, len);
     for (let q = 0; q + 8 <= len;) {
@@ -392,8 +395,8 @@ function dlRender() {
     const send = UI.button({ class: 'btn', type: 'button', id: 'dlSend', text: 'Send the design\'s program' }); send.addEventListener('click', dlSendDesign);
     const stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'dlStop', text: 'Stop (Esc)' }); stop.addEventListener('click', dlStop);
     const run = UI.button({ class: 'btn', type: 'button', id: 'dlRun', text: 'Run' }); run.addEventListener('click', dlRun);
-    box = el('div', { id: 'dlStatus', class: 'dl-status' }, el('dl', { class: 'dl-chain', id: 'dlChain' }), el('p', { class: 'hint', id: 'dlProg' }),
-      el('div', { class: 'design-actions', id: 'dlBtns' }, send, run, stop), el('p', { class: 'hint', id: 'dlSay', role: 'status' }));
+    box = el('div', { id: 'dlStatus', class: 'dl-status' }, el('dl', { class: 'dl-chain', id: 'dlChain' }), el('p', { class: 'hint steady', id: 'dlProg' }),
+      el('div', { class: 'design-actions', id: 'dlBtns' }, send, run, stop), el('p', { class: 'hint steady one', id: 'dlSay', role: 'status' }));
     sec.append(box);
   }
   const on = droneOn(), now = dlNow(), R = DL.rt;

@@ -267,7 +267,7 @@ function fvTestPush() {
   const u = +document.getElementById('fvTestThr').value, n = actuators().length;
   const say = (text, level = 'warning') => {
     const note = document.getElementById('fvTestWhy');
-    if (text && text !== FV.testWhy) {
+    if (text && text !== FV.testWhy && level === 'error') {   // (the console: only what stops the test; the rest stays here)
       const target = typeof droneOn === 'function' && droneOn() ? 'Drone' : 'Simulator';
       const selection = i === 'all' ? 'All motors' : `Motor ${i + 1}`;
       globalThis.liftlabConsole?.write(level, 'Motor test', text, { detail: `${target} · ${selection} · ${Math.round(u * 100)}% test throttle` });
@@ -298,7 +298,7 @@ function fvTestPush() {
 function fvTestStart(i) {
   FV.testWhy = ''; FV.test = i; FV.sel = i === 'all' ? -1 : i; FV.testRan = 0;
   if (runtimeOn() && fvTestKnobs() && !fvArmed() && ['Ready', 'Halted'].includes(runtimeState()?.[0])) {
-    fvTestPush(); runtimeCtl('run'); FV.testRan = performance.now();
+    FV.testRan = performance.now(); runtimeCtl('run');
   }
   fvTestPush(); clearInterval(FV.testTimer); FV.testTimer = setInterval(fvTestPush, 100);
 }
@@ -327,7 +327,7 @@ function fvTestSection() {
   if (names.length > 1) { const b = el('button', { type: 'button', title: 'Hold to spin all of them' }, 'All', el('small', { text: `${names.length} motors` })); hold(b, 'all'); btns.append(b); }
   sec.append(el('h2', { 'data-src': 'you' }, 'Motor test'),
     el('p', { class: 'hint', text: 'Disarmed only. Hold a motor\'s button and it spins at this throttle; let go and it stops. With a program, through its own motor test knobs, as on the drone.' }),
-    el('label', { class: 'rt-knob' }, el('span', { text: 'Throttle' }), thr, val), btns, el('p', { class: 'hint', id: 'fvTestWhy', 'aria-live': 'polite' }));
+    el('label', { class: 'rt-knob' }, el('span', { text: 'Throttle' }), thr, val), btns, el('p', { class: 'hint steady', id: 'fvTestWhy', 'aria-live': 'polite' }));
   if (!names.length) btns.append(el('p', { class: 'hint', text: 'No motors on the design.' }));
 }
 
@@ -349,7 +349,7 @@ function fvCog(g, x, y, r, color, ring) {
   for (const a of [0, Math.PI]) { g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, a - Math.PI / 2, a); g.closePath(); g.fill(); }
   g.lineWidth = 1.5; g.strokeStyle = color; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.stroke(); g.restore();
 }
-function fvDrawAirframe(cv, geo) {
+function fvDrawAirframe(cv, geo, u) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return [];
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
@@ -371,18 +371,21 @@ function fvDrawAirframe(cv, geo) {
   g.fillStyle = panel2; g.strokeStyle = line; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, Math.max(8, rDisc * 0.45), 0, 2 * Math.PI); g.fill(); g.stroke();
   const hits = [];
   geo.motors.forEach((m, i) => {
-    const [x, y] = P(m.r), col = fvCss(fvColor(i)), sel = i === FV.sel;
+    const [x, y] = P(m.r), col = fvCss(fvColor(i)), known = u && Number.isFinite(u[i]), v = known ? clamp(u[i], 0, 1) : 0, sel = i === FV.sel || FV.test === 'all';
     g.fillStyle = panel; g.strokeStyle = sel ? ink : line; g.lineWidth = sel ? 2.5 : 1.5;
     g.beginPath(); g.arc(x, y, rDisc, 0, 2 * Math.PI); g.fill(); g.stroke();
-    g.globalAlpha = 0.16; g.fillStyle = col; g.beginPath(); g.arc(x, y, rDisc - 5, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1;
-    g.lineCap = 'butt';
+    g.globalAlpha = 0.16 + 0.5 * v; g.fillStyle = col; g.beginPath(); g.arc(x, y, rDisc - 5, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1;
+    // its command: a ring from the top, clockwise, as far as the command goes (half way round at 50%)
+    g.strokeStyle = col; g.lineWidth = 4; g.lineCap = 'butt';
+    if (v > 0) { g.beginPath(); g.arc(x, y, rDisc - 2.5, -Math.PI / 2, -Math.PI / 2 + v * 2 * Math.PI); g.stroke(); }
     // its spin: an arc outside the disc, its arrow the way the prop turns seen from above
     const a0 = -Math.PI * 0.95, a1 = -Math.PI * 0.55, rr = rDisc + 5, ae = m.cw ? a1 : a0, ex = x + rr * Math.cos(ae), ey = y + rr * Math.sin(ae), td = m.cw ? ae + Math.PI / 2 : ae - Math.PI / 2;
     g.strokeStyle = muted; g.fillStyle = muted; g.lineWidth = 1.25; g.lineCap = 'round';
     g.beginPath(); g.arc(x, y, rr, a0, a1); g.stroke();
     g.beginPath(); g.moveTo(ex + 5 * Math.cos(td), ey + 5 * Math.sin(td)); g.lineTo(ex + 4 * Math.cos(td + 2.2), ey + 4 * Math.sin(td + 2.2)); g.lineTo(ex + 4 * Math.cos(td - 2.2), ey + 4 * Math.sin(td - 2.2)); g.closePath(); g.fill();
     g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `600 ${rDisc > 22 ? 12 : 10}px ${fvCss('--f-body', 'sans-serif')}`; g.fillText(m.name.length > 6 ? `M${i + 1}` : m.name, x, y);
+    g.font = `600 ${rDisc > 22 ? 12 : 10}px ${fvCss('--f-body', 'sans-serif')}`; g.fillText(m.name.length > 6 ? `M${i + 1}` : m.name, x, y - (rDisc > 18 ? 6 : 0));
+    if (rDisc > 18) { g.font = `11px ${fvCss('--f-mono', 'monospace')}`; g.fillStyle = muted; g.fillText(known ? `${Math.round(v * 100)}%` : '–', x, y + 8); }
     g.textBaseline = 'alphabetic';
     hits.push({ i, x, y, r: rDisc });
   });
@@ -407,7 +410,9 @@ function fvAirframeFrame() {
   const cv = document.getElementById('fvAirframe'); if (!cv || !cv.offsetParent) return;
   const key = JSON.stringify([actuators().map(c => [c.pos, c.tmax, c.spin, c.tilt, c.az, c.push, c.name]), model && model.c, model && model.m]);
   if (key !== fvGeoKey) { fvGeoKey = key; fvGeo = fvGeometry(); }
-  FV.hits = fvDrawAirframe(cv, fvGeo);
+  // the motors' commands (0–1) from whichever source shows: the simulator's or the drone's telemetry
+  const smp = TELEMETRY.sample, u = smp && (!TELEMETRY.source.live || telemetryAge() < 1) ? smp.motors : null;   // (a real drone's go stale; a paused simulation's stay)
+  FV.hits = fvDrawAirframe(cv, fvGeo, u);
   const dl = document.getElementById('fvFacts'), G0 = fvGeo;
   if (dl) syncKv(dl, G0 ? [['Mass', `${(G0.m * 1000).toFixed(0)} g`], ['Span', `${(G0.reach * 200).toFixed(1)} cm`], ['Hover needs', G0.hover ? `${(G0.hover * 100).toFixed(0)}% of full thrust` : '–'],
     ['Spin', G0.motors.map(m => `${m.name.length > 6 ? 'M' + (m.i + 1) : m.name} ${m.cw ? 'CW' : 'CCW'}`).join(' · ')]] : []);
