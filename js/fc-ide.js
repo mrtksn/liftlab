@@ -38,6 +38,19 @@ const CTL = { PANIC: 1, CLEAR: 2, RESTART: 3, TRACE: 4, TRIG: 5 };
 const T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, LOOP_US: 4, STEPS: 5, LOG_DROP: 6, KNOB_SEQ: 7, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 };   // rt_core.h RT_T_
 const S_N = 21;
 const SPECIAL = { '#panel': 'panel', '#constants': 'constants', '#bench': 'bench' };
+// The library: functions of the person's own, kept on this computer (not in a project), opened in the editor as 'lib:name'
+const isLib = key => typeof key === 'string' && key.startsWith('lib:');
+const LIB_SEED = {
+  lowpass: 'function lowpass(prev, x, tau, dt) {\n  // A first-order low-pass: prev moves toward x with time constant tau [s].\n  return prev + (x - prev) * clamp(dt / (tau + dt), 0, 1);\n}\n',
+  deadband: 'function deadband(x, w) {\n  // 0 within ±w of 0, then x less w: a stick that rests near the middle reads 0.\n  if (Math.abs(x) <= w) return 0;\n  return x > 0 ? x - w : x + w;\n}\n',
+  slew: 'function slew(prev, x, rate, dt) {\n  // prev toward x, at most rate per second.\n  return prev + clamp(x - prev, -rate * dt, rate * dt);\n}\n',
+};
+const LIBR = {
+  all() { const v = store.get('lib', null); return v && typeof v === 'object' ? v : { ...LIB_SEED }; },
+  get(name) { return this.all()[name]; },
+  set(name, src) { const a = this.all(); a[name] = src; store.set('lib', a); },
+  drop(name) { const a = this.all(); delete a[name]; store.set('lib', a); },
+};
 
 /* ── the project ── */
 let P0 = store.get('project', null);
@@ -49,10 +62,10 @@ if (LL) {
   const dp = LL.project();
   if (store.get('base', null) !== designKey(dp)) { P0 = dp ? { ...newProject(), files: { ...dp.files }, panel: dp.panel, constants: dp.constants } : newProject(); store.set('base', designKey(dp)); store.set('project', P0); }
 }
-let cur = store.get('file', 'tick'); if (!srcOf(cur) && srcOf(cur) !== '') cur = 'tick';
+let cur = store.get('file', 'tick'); if (srcOf(cur) == null) cur = 'tick';
 let bp = store.get('bp', {});
-function srcOf(key) { return SPECIAL[key] ? P0[SPECIAL[key]] : P0.files[key]; }
-function setSrc(key, v) { if (SPECIAL[key]) P0[SPECIAL[key]] = v; else P0.files[key] = v; }
+function srcOf(key) { return isLib(key) ? LIBR.get(key.slice(4)) : SPECIAL[key] ? P0[SPECIAL[key]] : P0.files[key]; }
+function setSrc(key, v) { if (isLib(key)) LIBR.set(key.slice(4), v); else if (SPECIAL[key]) P0[SPECIAL[key]] = v; else P0.files[key] = v; }
 // Saved on every change, at once; another copy of the IDE (the lab's overlay, a tab of its own) takes it up.
 function saved() { store.set('project', P0); }
 window.addEventListener('storage', e => {
@@ -116,7 +129,7 @@ function compile() {
   for (const { file, line, reason } of problems) {
     if (!previous.has(JSON.stringify({ file, line, reason }))) liftlabConsole.write('error', 'FC lab compiler', reason, { file, line });
   }
-  showProblems(); fileList(); gutter();
+  showProblems(); fileList(); ctxShow(); gutter();
   const B = $('buildInfo');
   if (build) { B.className = 'ide-build'; B.textContent = `${Object.keys(P0.files).length} functions · ${build.bytes.toLocaleString()} bytes · ${build.C.P.fns.tick.maxSteps.toLocaleString()} steps at most a loop` + (build.piImg ? ` · the Pi: ${build.piBytes.toLocaleString()} bytes, ${build.C.panel.pi.hz} a second` : ''); }
   else { B.className = 'ide-build bad'; B.textContent = `${problems.length} problem${problems.length === 1 ? '' : 's'}`; }
@@ -162,9 +175,9 @@ function open(key) {
   if (srcOf(key) == null) return;
   cur = key; store.set('file', cur);
   $('code').value = srcOf(key);
-  setText($('fileName'), SPECIAL[key] ? SPECIAL[key] : key);
-  setText($('fileHint'), HINTS[key] || 'a function: call it from tick or from another function');
-  fileList(); gutter(); highlight(); $('code').scrollTop = 0;
+  setText($('fileName'), SPECIAL[key] ? SPECIAL[key] : isLib(key) ? 'library · ' + key.slice(4) : key);
+  setText($('fileHint'), HINTS[key] || (isLib(key) ? 'kept on this computer, in no project: + in the Library puts it in this one' : 'a function: call it from tick or from another function'));
+  fileList(); libList(); ctxShow(); gutter(); highlight(); $('code').scrollTop = 0;
 }
 function goTo(key, line) {
   if (key !== cur) open(key);
@@ -180,9 +193,10 @@ function newFn() {
   P0.files[name] = name === 'pi' ? PI_STARTER : `function ${name}(x) {\n  // \n  return x;\n}\n`;
   saved(); open(name); compileSoon();
 }
-function nameProblem(name) {
+function nameProblem(name, inLib) {
   if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) return `${name}: letters, digits and _ only, not starting with a digit`;
-  if (P0.files[name] != null) return `there is a ${name} already`;
+  if (inLib ? LIBR.get(name) != null : P0.files[name] != null) return `there is a ${name} already${inLib ? ' in the library' : ''}`;
+  if (inLib && name === 'pi') return 'pi is the Pi\'s program, not a library function';
   if (['tick', 'log', 'trace', 'C', 'G', 'D2R', 'R2D', 'Math', 'Array', 'st', 's', 'knobs', 'dt'].includes(name) || RN_KERNELS[name] || RN_HELPERS[name]) return `${name} is taken by the runtime or the library`;
   return null;
 }
@@ -424,7 +438,7 @@ function stateOf(prog, stopped, panic, why) {
   return ['Ready', 'ready', 'Ready: the program runs, the motors stay at their stop pulse until you press Run', false];
 }
 function stateBadge(text, cls, why, whyBad) {
-  const B = $('stateBadge'); setText(B.querySelector('.v'), text); B.className = 'lab-flight ide-state ' + (cls || '');
+  const B = $('stateBadge'); setText(B.querySelector('.v'), text); B.className = 'ide-grp ide-state ' + (cls || '');
   const W = $('whyLine'); if (why != null && W.dataset.why !== why) { W.dataset.why = why; W.textContent = why; W.className = 'ide-why' + (whyBad ? ' warn' : ''); }
 }
 
@@ -866,17 +880,141 @@ function showProblems() {
 }
 
 /* ── the library ── */
-const LIB = [
-  ['add(a, b) sub(a, b)', '3-vectors: a + b, a − b'], ['scl(v, k)', 'a 3-vector times a number'], ['dot(a, b) crs(a, b)', 'dot and cross products'],
-  ['nrm(v) unit(v)', 'length; the same direction at length 1'], ['m3v(M, v) m3T(M) m3m(A, B)', '3×3 matrices (9 numbers, row by row): M·v, Mᵀ, A·B'],
-  ['qmul(a, b) qnorm(q) qmat(q) matToQuat(M)', 'quaternions [w, x, y, z]'], ['clamp(x, lo, hi)', 'x held between lo and hi'],
-  ['Math.sin cos tan asin acos atan atan2 sqrt abs exp log pow min max floor ceil round sign', 'as in JavaScript'],
-  ['G D2R R2D', '9.81 m/s², degrees to radians and back'], ['C.name', 'a constant from the constants file'],
-  ['log(\'label\', x, …)', 'a line in the console: labels and values (numbers, vectors, records). On the drone each log line sends at most 20 a second'],
-  ['trace()', 'this loop\'s calls are kept (On trace() in the Trace tab; the bench pauses there)'],
-  ['st.x', 'memory between loops; absent at first: if (st.x == null) st.x = 0. Give a function a part of it: pid(st, …)'],
-  ['arrays', '[a, b, c], new Array(n).fill(0), .map, .reduce, .push (lists up to 48), for … of'],
+
+/* ── the library: functions of your own, for any project ── */
+const fnSig = (name, src) => { const m = (src || '').match(new RegExp(`function\\s+${name}\\s*\\(([^)]*)\\)`)); return m ? m[1].split(',').map(x => x.trim()).filter(Boolean) : null; };
+const fnAbout = src => { const L = (src || '').split('\n'), i = L.findIndex(l => /^\s*\/\//.test(l)); if (i < 0) return ''; const out = []; for (let j = i; j < L.length && /^\s*\/\//.test(L[j]); j++) out.push(L[j].replace(/^\s*\/\/\s?/, '')); return out.join(' ').trim(); };
+const callsIn = (src, names) => names.filter(n => new RegExp(`\\b${n}\\s*\\(`).test((src || '').replace(/\/\/.*$/gm, '')));
+function libList() {
+  const L = $('libList'); if (!L) return; L.textContent = '';
+  const all = LIBR.all(), names = Object.keys(all).sort();
+  if (!names.length) L.append(el('li', { class: 'sep', text: 'Nothing yet' }));
+  for (const n of names) {
+    const key = 'lib:' + n, inProj = P0.files[n] != null, same = inProj && P0.files[n] === all[n];
+    const li = el('li', { role: 'option', 'aria-selected': String(cur === key), tabindex: '0', title: fnAbout(all[n]) || n },
+      el('span', { class: 'ico', text: 'ƒ' }), el('span', { class: 'nm', text: n }),
+      inProj ? el('span', { class: 'ide-lib-in', text: same ? 'in project' : 'differs', title: same ? 'The project has this function as it is here' : 'The project has its own ' + n + ': + replaces it with this one' }) : null,
+      el('button', { class: 'act', type: 'button', title: inProj ? (same ? 'In the project already' : 'Put this one in the project, in place of its ' + n) : 'Put it in the project', 'aria-label': 'Add ' + n + ' to the project', text: '+', onclick: e => { e.stopPropagation(); libUse(n); } }),
+      el('button', { class: 'act', type: 'button', title: 'Rename', 'aria-label': 'Rename ' + n, text: '✎', onclick: e => { e.stopPropagation(); libRename(n); } }),
+      el('button', { class: 'act', type: 'button', title: 'Remove from the library', 'aria-label': 'Remove ' + n + ' from the library', text: '×', onclick: e => { e.stopPropagation(); libDrop(n); } }));
+    li.addEventListener('click', () => open(key)); li.addEventListener('keydown', e => { if (e.key === 'Enter') open(key); });
+    L.append(li);
+  }
+  const keep = $('libKeep'), fn = !SPECIAL[cur] && !isLib(cur) && cur !== 'tick' && cur !== 'pi';
+  keep.disabled = !fn; keep.title = fn ? `Keep ${cur} in the library, for any project` : 'Open one of the project\'s functions to keep it in the library';
+}
+// Into the project: the function, and the library's functions it calls that the project hasn't got
+function libUse(name) {
+  const all = LIBR.all(), add = [], seen = new Set();
+  const walk = n => { if (seen.has(n)) return; seen.add(n); add.push(n); for (const m of callsIn(all[n], Object.keys(all))) if (m !== n && P0.files[m] == null) walk(m); };
+  walk(name);
+  if (P0.files[name] != null && P0.files[name] !== all[name] && !confirm(`The project has its own ${name}. Put the library's in its place?`)) return;
+  for (const n of add) P0.files[n] = all[n];
+  saved(); fileList(); libList(); compileSoon();
+  sys(`in the project: ${add.join(', ')}`);
+}
+function libKeep() {
+  const n = cur; if (SPECIAL[n] || isLib(n) || n === 'tick' || n === 'pi') return;
+  if (LIBR.get(n) != null && LIBR.get(n) !== P0.files[n] && !confirm(`The library has a ${n} already. Keep this one in its place?`)) return;
+  LIBR.set(n, P0.files[n]); libList(); sys(`${n} kept in the library`);
+}
+function libNew() {
+  const name = (prompt('The library function\'s name (letters, digits and _, not starting with a digit):', '') || '').trim();
+  if (!name) return; const why = nameProblem(name, true); if (why) return alert(why);
+  LIBR.set(name, `function ${name}(x) {\n  // What it does, in a line: the Library and the reference show it.\n  return x;\n}\n`); open('lib:' + name);
+}
+function libRename(n) {
+  const name = (prompt(`Rename the library's ${n} to:`, n) || '').trim();
+  if (!name || name === n) return; const why = nameProblem(name, true); if (why) return alert(why);
+  const all = LIBR.all(), re = new RegExp(`\\b${n}(\\s*\\()`, 'g');
+  for (const k of Object.keys(all)) all[k] = all[k].replace(re, `${name}$1`);
+  all[name] = all[n]; delete all[n]; store.set('lib', all);
+  if (cur === 'lib:' + n) cur = 'lib:' + name;
+  open(cur);
+}
+function libDrop(n) {
+  if (!confirm(`Remove ${n} from the library? Projects that have it keep their copy.`)) return;
+  LIBR.drop(n); if (cur === 'lib:' + n) cur = 'tick'; open(cur);
+}
+
+/* ── what the open function can use: its inputs, the constants, the functions, the built-ins ── */
+const S_DOC = {
+  t: 's since the runtime started', gyro: 'rad/s, in the IMU chip\'s axes', acc: 'm/s², specific force in the chip\'s axes (+1 g up when still)',
+  imuOk: '1: this IMU sample is new', mag: 'µT, or null without a compass', baro: 'm, pressure altitude, or null', baroNew: '1 on the step a new reading came',
+  range: 'm, the rangefinder, or null (−1 out of reach)', vbatt: 'V, the motors\' pack, or 0', panic: '1: the outputs are held safe (what it returns isn\'t sent)',
+  linkAge: 's since the last knob frame', outputs: 'the output channels wired',
+  flow: 'the camera\'s flow from the Pi, or null', 'flow.stamp': 's, the camera interval on the runtime\'s clock', 'flow.rate': 'rad/s, forward and left',
+  'flow.gyro': 'rad/s, the chip\'s gyro over the same interval', 'flow.offset': 'm, the camera from the IMU', 'flow.range': 'm, the height it measured with',
+  'flow.quality': '0–1', 'flow.age': 's since this reading', 'flow.fresh': '1: a new reading',
+  fc: 'the flight controller, from its telemetry', 'fc.age': 's since its telemetry', 'fc.panic': '1: its outputs held safe', 'fc.running': '1: its program runs',
+  'fc.gyro': 'rad/s', 'fc.acc': 'm/s²', 'fc.show': 'the values tick shows, by name',
+};
+const BUILTINS = [
+  ['add(a, b)', '3-vectors: a + b'], ['sub(a, b)', '3-vectors: a − b'], ['scl(v, k)', 'a 3-vector times a number'], ['dot(a, b)', 'dot product'], ['crs(a, b)', 'cross product'],
+  ['nrm(v)', 'a 3-vector\'s length'], ['unit(v)', 'the same direction at length 1'], ['m3v(M, v)', '3×3 matrix (9 numbers, row by row) times a vector'], ['m3T(M)', 'Mᵀ'], ['m3m(A, B)', 'A·B'],
+  ['qmul(a, b)', 'quaternions [w, x, y, z]: a·b'], ['qnorm(q)', 'q at length 1'], ['qmat(q)', 'the rotation matrix of q'], ['matToQuat(M)', 'the quaternion of a rotation matrix'],
+  ['clamp(x, lo, hi)', 'x held between lo and hi'], ['log(\'label\', x, …)', 'a line in the console: labels and values. On the drone each log line sends at most 20 a second'],
+  ['trace()', 'this loop\'s calls are kept (Trace tab; the bench pauses there)'],
+  ['G', '9.81 m/s²'], ['D2R', 'degrees to radians'], ['R2D', 'radians to degrees'],
+  ...['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sqrt', 'abs', 'exp', 'log', 'pow', 'min', 'max', 'floor', 'ceil', 'round', 'sign', 'PI'].map(f => [`Math.${f}${f === 'PI' ? '' : '()'}`, 'as in JavaScript']),
+  ['new Array(n).fill(0)', 'a list (up to 48); .map, .reduce, .push, for … of'],
 ];
+function ctxPanel() { try { return build ? build.C.panel : rtPanel(P0.panel); } catch (e) { return null; } }
+// The fields of a signature's type, flattened: [path, type string]
+function ctxFields(prefix, t, out, depth = 0) {
+  const tt = t.k === 'opt' ? t.t : t;
+  out.push([prefix, tstr(t)]);
+  if (tt.k === 'rec' && depth < 2) for (const [k, f] of Object.entries(tt.f)) ctxFields(prefix + '.' + k, f, out, depth + 1);
+  return out;
+}
+let ctxKey = '';
+function ctxShow() {
+  const box = $('ctxList'); if (!box) return;
+  const panel = ctxPanel(), q = $('ctxFind').value.trim().toLowerCase();
+  let consts = {}; try { consts = JSON.parse(P0.constants || '{}'); } catch (e) {}
+  const key = JSON.stringify([cur, q, P0.panel, P0.constants, Object.keys(P0.files), isLib(cur) || SPECIAL[cur] ? '' : fnSig(cur, srcOf(cur))]);
+  if (key === ctxKey) return; ctxKey = key; box.textContent = '';
+  const groups = [], grp = (name, rows) => { if (rows.length) groups.push([name, rows]); };
+  const entry = cur === 'tick' || cur === 'pi';
+  setText($('ctxWhere'), SPECIAL[cur] ? '' : `in ${isLib(cur) ? cur.slice(4) : cur}`);
+  if (SPECIAL[cur]) { box.append(el('p', { class: 'ide-build', text: cur === '#panel' ? 'knobs: [{ name, kind: "slider" | "switch" | "button", label, min, max, step, value, stick, test, from }], show: [names], pi: { show, hz }, attitude: { roll, pitch, units }' : cur === '#constants' ? 'JSON: each name is C.name in the functions' : 'JSON: the bench drone\'s mass, motors, ESCs, sensors and rope' })); return; }
+  if (entry && panel) {
+    const sig = cur === 'pi' ? rtPiSig(panel) : rtSig(panel, true), rows = [];
+    rows.push(['st', 'memory between loops: if (st.x == null) st.x = 0', 'st.']);
+    for (const [path, ts] of ctxFields('s', sig.args[1], [])) if (path !== 's') rows.push([path, (S_DOC[path.slice(2)] ? S_DOC[path.slice(2)] + ' · ' : '') + ts]);
+    for (const k of panel.knobs) rows.push(['knobs.' + k.name, `${k.label !== k.name ? k.label + ' · ' : ''}${k.kind === 'slider' || k.kind === 'pi' ? `${rtFmt(k.min)} to ${rtFmt(k.max)}` : k.kind === 'switch' ? '0 or 1' : '1 while pressed'}${k.from === 'pi' ? ', the Pi sets it' : ''}`]);
+    rows.push(['dt', 's since the last call']);
+    grp('Its inputs', rows);
+    const show = cur === 'pi' ? panel.pi.show : panel.show;
+    grp('It returns', [['out: [ … ]', cur === 'pi' ? 'the "from": "pi" knobs\' values, in the panel\'s order' : `a pulse (µs) or duty for each output, in the wiring's order (up to ${RT_OUT_MAX})`],
+      ...show.map(n => ['show.' + n, 'listed in the panel\'s show']), ['panic', '1 stops the motors (it latches)']]);
+  } else {
+    const args = fnSig(isLib(cur) ? cur.slice(4) : cur, srcOf(cur)) || [];
+    const users = Object.keys(P0.files).filter(k => k !== cur && callsIn(P0.files[k], [cur]).length);
+    grp('Its inputs', args.map(a => [a, 'a parameter' + (a === 'st' ? ': memory, as its caller gives it' : '')]).concat(isLib(cur) ? [] : [['', users.length ? 'called by ' + users.join(', ') : 'nothing calls it yet']]).filter(r => r[0] || r[1]));
+  }
+  grp('Constants', Object.entries(consts).map(([k, v]) => ['C.' + k, Array.isArray(v) ? `[${v.length}] ${v.slice(0, 4).map(rtFmt).join(', ')}${v.length > 4 ? ', …' : ''}` : typeof v === 'number' ? rtFmt(v) : typeof v === 'object' ? 'a record' : String(v)]));
+  grp('Project functions', Object.keys(P0.files).filter(k => k !== 'tick' && k !== 'pi' && k !== cur).sort().map(k => [`${k}(${(fnSig(k, P0.files[k]) || ['…']).join(', ')})`, fnAbout(P0.files[k])]));
+  grp('Built in', BUILTINS);
+  const match = r => !q || (r[0] + ' ' + r[1]).toLowerCase().includes(q);
+  for (const [name, rows] of groups) {
+    const shown = rows.filter(match); if (!shown.length) continue;
+    const dl = el('dl');
+    for (const [code, about, ins] of shown) {
+      const dt = el('dt', {}, code ? el('button', { type: 'button', class: 'ide-ctx-ins', title: 'Put it in the code at the cursor', text: code, onclick: () => ctxInsert(ins || code) }) : null);
+      dl.append(dt, el('dd', { text: about }));
+    }
+    box.append(el('h3', { text: name }), dl);
+  }
+  if (!box.childElementCount) box.append(el('p', { class: 'ide-build', text: 'Nothing matches.' }));
+}
+// At the cursor: a name as it's written (a call opens its parentheses, its arguments selected)
+function ctxInsert(code) {
+  const ta = $('code'); ta.focus();
+  const m = code.match(/^([\w.$]+)\((.*)\)$/), text = m ? `${m[1]}(${m[2] === '…' ? '' : m[2]})` : code.replace(/: \[ … \]$/, ': []');
+  const at = ta.selectionStart; document.execCommand('insertText', false, text);
+  if (m && m[2] && m[2] !== '…') { const a = at + m[1].length + 1; ta.setSelectionRange(a, a + m[2].length); }
+}
 
 /* ── wiring the page ── */
 $('wsUrl').value = store.get('url', $('wsUrl').value);
@@ -935,7 +1073,9 @@ $('traceArm').addEventListener('click', () => {
   if (linkOpen()) ctl(CTL.TRIG, trArmed ? 1 : 0);
   sys(trArmed ? 'the next loop that calls trace() is kept' + (target === 'bench' ? ' (and the bench pauses there)' : '') : 'trace() no longer watched');
 });
-{ const L = $('libList'); for (const [k, d] of LIB) L.append(el('dt', { text: k }), el('dd', { text: d })); }
+$('libNew').addEventListener('click', libNew);
+$('libKeep').addEventListener('click', libKeep);
+$('ctxFind').addEventListener('input', () => ctxShow());
 
 if (LL) {   // in LiftLab: the simulator as a remote, the design's program, the way back
   document.body.classList.add('in-liftlab');
