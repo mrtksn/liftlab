@@ -275,6 +275,25 @@ function dlMotorU(f) {
   });
   return acts.map(c => by.get(c.id));
 }
+// The drone's attitude as LiftLab reckons it from its IMU, for the gauges: the design's mounting turns the chip's axes
+// to the drone's (X forward, Y left, Z up), the gyro carries the up direction and the heading, the accelerometer pulls
+// up back while it reads about 1 g. (A program's own, when its panel names it: panel.attitude.)
+function dlTilt(R, f, s) {
+  const imu = typeof fvImu === 'function' ? fvImu() : null, M = imu && typeof knownMount === 'function' ? knownMount(imu) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const w = m3v(M, Array.from(s.subarray(1, 4))), a = m3v(M, Array.from(s.subarray(4, 7))), n = Math.hypot(a[0], a[1], a[2]), t = f[DL_T.TIME];
+  let A = R.tilt;
+  if (!A || !(t > A.t) || t - A.t > 0.5) { if (!(n > 1)) return undefined; A = R.tilt = { t, up: a.map(x => x / n), yaw: 0 }; }
+  else {
+    const dt = t - A.t; A.t = t;
+    let up = sub(A.up, scl(crs(w, A.up), dt));   // (a direction fixed in the world, seen from the turning drone)
+    const k = Math.abs(n - 9.81) < 2 ? Math.min(1, dt / 0.5) : 0;
+    if (k) up = add(scl(up, 1 - k), scl(a, k / n));
+    const m = Math.hypot(up[0], up[1], up[2]); A.up = up.map(x => x / m);
+    A.yaw += dot(w, A.up) * dt;
+  }
+  const u = A.up, R2D_ = 180 / Math.PI;
+  return { roll: Math.atan2(u[1], u[2]) * R2D_, pitch: Math.asin(clamp(-u[0], -1, 1)) * R2D_, yaw: Math.atan2(Math.sin(A.yaw), Math.cos(A.yaw)) * R2D_ };
+}
 function dlSample(f) {
   const s = f.subarray(DL_T.S, DL_T.S + DL_SN), R2 = 180 / Math.PI;
   const R = DL.rt, thr = R.C.panel.knobs.find(k => k.stick === 'throttle');
@@ -284,7 +303,7 @@ function dlSample(f) {
   const pi = R.piSense && dlNow() - R.piSense.at < 0.5 ? R.piSense : {};   // (the Pi's rangefinder, else the ESP32's own)
   telemetryPublish(DL_TELEMETRY, {
     time: f[DL_T.TIME],
-    attitude: (f[DL_T.FLAGS] & 4) && nShow === R.C.panel.show.length ? rtShownAttitude(show, R.C.panel.attitude) : undefined,
+    attitude: R.C.panel.attitude ? ((f[DL_T.FLAGS] & 4) && nShow === R.C.panel.show.length ? rtShownAttitude(show, R.C.panel.attitude) : undefined) : dlTilt(R, f, s),
     gyro: Array.from(s.subarray(1, 4), x => x * R2), accel: Array.from(s.subarray(4, 7)),
     motors: dlMotorU(f),
     throttle: thr ? (R.knobs[thr.name] - thr.min) / (thr.max - thr.min) : undefined,

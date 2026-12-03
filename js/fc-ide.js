@@ -1076,6 +1076,15 @@ $('traceArm').addEventListener('click', () => {
 $('libNew').addEventListener('click', libNew);
 $('libKeep').addEventListener('click', libKeep);
 $('ctxFind').addEventListener('input', () => ctxShow());
+// The reference beside the code: open or folded to a rail, remembered; ⌘I / Ctrl+I opens it at its Find (or folds it)
+function ctxOpen(on, focus) {
+  $('ctxCard').classList.toggle('open', on); $('ctxRail').setAttribute('aria-expanded', String(on)); store.set('ctxOpen', on);
+  if (on) { ctxKey = ''; ctxShow(); if (focus) $('ctxFind').focus(); } else if (focus) $('code').focus();
+}
+$('ctxRail').addEventListener('click', () => ctxOpen(true, true));
+$('ctxFold').addEventListener('click', () => ctxOpen(false, true));
+document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'i') { e.preventDefault(); const on = $('ctxCard').classList.contains('open'); ctxOpen(!on || document.activeElement !== $('ctxFind'), true); } });
+ctxOpen(store.get('ctxOpen', true), false);
 
 if (LL) {   // in LiftLab: the simulator as a remote, the design's program, the way back
   document.body.classList.add('in-liftlab');

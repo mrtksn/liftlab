@@ -428,7 +428,7 @@ function renderGs(force) {
     }
     if (sample.attitude) {
       const { roll, pitch, yaw } = sample.attitude;
-      W.horizon.set({ roll: roll * D2R, pitch: pitch * D2R, yaw: yaw * D2R }, seen('attitude'));
+      W.horizon.set({ roll: roll * D2R, pitch: pitch * D2R, yaw: Number.isFinite(yaw) ? yaw * D2R : 0 }, seen('attitude'));
     }
     if (Number.isFinite(sample.baro ?? sample.height)) W.tape.height(sample.baro ?? sample.height, seen('baro'));
     if (Number.isFinite(sample.range)) W.tape.range(sample.range, seen('range'));
