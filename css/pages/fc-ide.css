@@ -156,3 +156,6 @@ body.in-liftlab .lab-home { pointer-events: none; }
 .ide-ref-x:hover { color: var(--ink); }
 .ide-ref .ide-ctx { flex: 1; min-height: 0; overflow: auto; margin-top: var(--space-2); }
 @media (max-width: 900px) { .ide-ref-body { width: 220px; } }
+/* the AI agent's chat, in the dock (agent-ui.js draws it here) */
+.ide-pane.ide-ai { display: flex; flex-direction: column; height: 46vh; min-height: 260px; margin-top: var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-card); overflow: hidden; background: var(--bg); }
+.ide-pane.ide-ai[hidden] { display: none; }

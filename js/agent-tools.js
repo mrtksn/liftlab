@@ -149,14 +149,14 @@ const AGENT_TOOLS = {
       if (agent.cfg.askFormulas && !(await agentConfirm(item, `Apply this change to ${L.def.title}?`))) return { error: 'the person declined this change' };
       const prev = L.src;
       applyLaw(a.key, a.code); save(); if (typeof refreshLawCard === 'function') refreshLawCard(a.key);
-      item.undo = { label: 'Undo', run: () => { applyLaw(a.key, prev); save(); if (typeof refreshLawCard === 'function') refreshLawCard(a.key); return `${L.def.title}: back to the code before this change`; } };
+      item.undo = { label: 'Undo this formula change', run: () => { applyLaw(a.key, prev); save(); if (typeof refreshLawCard === 'function') refreshLawCard(a.key); return `${L.def.title}: back to the code before this change`; } };
       return { applied: a.key, status: LAWS[a.key].status, compiled_for_boards: !LAWS[a.key].rnErr, ...(LAWS[a.key].rnErr ? { board_note: LAWS[a.key].rnErr } : {}) };
     } },
   reset_formula: { desc: 'Put a formula back to its default code.', params: obj({ key: { type: 'string' } }, ['key']),
     run: (a, item) => {
       const L = LAWS[a.key]; if (!L) throw new Error('no such formula'); const prev = L.src;
       resetLaw(a.key); save(); if (typeof refreshLawCard === 'function') refreshLawCard(a.key);
-      if (prev !== L.defSrc) item.undo = { label: 'Undo', run: () => { applyLaw(a.key, prev); save(); if (typeof refreshLawCard === 'function') refreshLawCard(a.key); return `${L.def.title}: the edited code is back`; } };
+      if (prev !== L.defSrc) item.undo = { label: 'Undo this formula change', run: () => { applyLaw(a.key, prev); save(); if (typeof refreshLawCard === 'function') refreshLawCard(a.key); return `${L.def.title}: the edited code is back`; } };
       return { reset: a.key };
     } },
 

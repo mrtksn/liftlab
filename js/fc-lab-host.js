@@ -66,6 +66,7 @@ function openFcLab(at) {
     LAB.box.hidden = false;
     try { LAB.frame.contentWindow.fcIde.design(liftlabLab.project()); LAB.frame.contentWindow.fcIde.droneIs(); } catch (e) {}   // (they may have changed meanwhile)
     go();
+    try { LAB.frame.contentWindow.fcIde.aiAgain(); } catch (e) {}   // (its AI tab takes the chat back, if it's the one shown)
   }
   brt.tap = []; brt.piTap = []; LAB.R = null; document.body.classList.add('fclab-open');
   clearInterval(LAB.timer); LAB.timer = setInterval(labPump, 50);
@@ -73,7 +74,8 @@ function openFcLab(at) {
 }
 function closeFcLab() {
   if (!LAB.box) return;
-  LAB.box.hidden = true; document.body.classList.remove('fclab-open'); clearInterval(LAB.timer); brt.tap = null; brt.piTap = null;
+  LAB.box.hidden = true; document.body.classList.remove('fclab-open');
+  if (typeof agentShowIn === 'function') agentShowIn(null);   // (the chat back in LiftLab's AI tab) clearInterval(LAB.timer); brt.tap = null; brt.piTap = null;
   if (typeof renderSoftwareTab === 'function') renderSoftwareTab(true);
   document.getElementById('swOpenLab')?.focus({ preventScroll: true });
 }
@@ -82,6 +84,8 @@ window.liftlabLab = {
   save(p) { setSoftware(p, 'software'); return !!softwareOf(); },
   why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
   close: closeFcLab,
+  // the AI agent's chat (agent-ui.js), drawn in the lab's AI dock tab while it's shown
+  ai: { show: host => { if (typeof agentShowIn === 'function') agentShowIn(host); }, hide: () => { if (typeof agentShowIn === 'function') agentShowIn(null); } },
   link: { open: labOpen, send: labSend, on(fn) { LAB.cb = fn; } },
   // the real drone, through LiftLab's one link (drone-link.js): what the lab sends goes through it, what it hears comes here
   drone: { open: () => droneOn(), send: b => dlFromIde(b), on(fn) { DL.ide = fn; }, knobs: () => (DL.rt ? { ...DL.rt.knobs } : {}), sent: snap => dlSent(snap) },

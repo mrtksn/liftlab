@@ -331,6 +331,66 @@ function rtPiRunner(C) {
   };
 }
 
+/* ── what a function of a project can use (the FC lab's reference, the AI agent's get_program_context) ── */
+// A function file's parameters (null: no function by that name in it), its first comment, the functions that call it
+const rtFnSig = (name, src) => { const m = (src || '').match(new RegExp(`function\\s+${name}\\s*\\(([^)]*)\\)`)); return m ? m[1].split(',').map(x => x.trim()).filter(Boolean) : null; };
+const rtFnAbout = src => { const L = (src || '').split('\n'), i = L.findIndex(l => /^\s*\/\//.test(l)); if (i < 0) return ''; const out = []; for (let j = i; j < L.length && /^\s*\/\//.test(L[j]); j++) out.push(L[j].replace(/^\s*\/\/\s?/, '')); return out.join(' ').trim(); };
+const rtCallsIn = (src, names) => names.filter(n => new RegExp(`\\b${n}\\s*\\(`).test((src || '').replace(/\/\/.*$/gm, '')));
+const RT_S_DOC = {
+  t: 's since the runtime started', gyro: 'rad/s, in the IMU chip\'s axes', acc: 'm/s², specific force in the chip\'s axes (+1 g up when still)',
+  imuOk: '1: this IMU sample is new', mag: 'µT, or null without a compass', baro: 'm, pressure altitude, or null', baroNew: '1 on the step a new reading came',
+  range: 'm, the rangefinder, or null (−1 out of reach)', vbatt: 'V, the motors\' pack, or 0', panic: '1: the outputs are held safe (what it returns isn\'t sent)',
+  linkAge: 's since the last knob frame', outputs: 'the output channels wired',
+  flow: 'the camera\'s flow from the Pi, or null', 'flow.stamp': 's, the camera interval on the runtime\'s clock', 'flow.rate': 'rad/s, forward and left',
+  'flow.gyro': 'rad/s, the chip\'s gyro over the same interval', 'flow.offset': 'm, the camera from the IMU', 'flow.range': 'm, the height it measured with',
+  'flow.quality': '0–1', 'flow.age': 's since this reading', 'flow.fresh': '1: a new reading',
+  fc: 'the flight controller, from its telemetry', 'fc.age': 's since its telemetry', 'fc.panic': '1: its outputs held safe', 'fc.running': '1: its program runs',
+  'fc.gyro': 'rad/s', 'fc.acc': 'm/s²', 'fc.show': 'the values tick shows, by name',
+};
+const RT_BUILTINS = [
+  ['add(a, b)', '3-vectors: a + b'], ['sub(a, b)', '3-vectors: a − b'], ['scl(v, k)', 'a 3-vector times a number'], ['dot(a, b)', 'dot product'], ['crs(a, b)', 'cross product'],
+  ['nrm(v)', 'a 3-vector\'s length'], ['unit(v)', 'the same direction at length 1'], ['m3v(M, v)', '3×3 matrix (9 numbers, row by row) times a vector'], ['m3T(M)', 'Mᵀ'], ['m3m(A, B)', 'A·B'],
+  ['qmul(a, b)', 'quaternions [w, x, y, z]: a·b'], ['qnorm(q)', 'q at length 1'], ['qmat(q)', 'the rotation matrix of q'], ['matToQuat(M)', 'the quaternion of a rotation matrix'],
+  ['clamp(x, lo, hi)', 'x held between lo and hi'], ['log(\'label\', x, …)', 'a line in the console: labels and values. On the drone each log line sends at most 20 a second'],
+  ['trace()', 'this loop\'s calls are kept (Trace tab; the bench pauses there)'],
+  ['G', '9.81 m/s²'], ['D2R', 'degrees to radians'], ['R2D', 'radians to degrees'],
+  ...['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sqrt', 'abs', 'exp', 'log', 'pow', 'min', 'max', 'floor', 'ceil', 'round', 'sign', 'PI'].map(f => [`Math.${f}${f === 'PI' ? '' : '()'}`, 'as in JavaScript']),
+  ['new Array(n).fill(0)', 'a list (up to 48); .map, .reduce, .push, for … of'],
+];
+// The fields of a signature's type, flattened: [path, type string]
+function rtCtxFields(prefix, t, out, depth = 0) {
+  const tt = t.k === 'opt' ? t.t : t;
+  out.push([prefix, tstr(t)]);
+  if (tt.k === 'rec' && depth < 2) for (const [k, f] of Object.entries(tt.f)) rtCtxFields(prefix + '.' + k, f, out, depth + 1);
+  return out;
+}
+// What `file` (a function of the project, or of the library when opts.library) can use, in groups: [[title, [[code,
+// about, what to insert]…]]…]. The entry functions get their inputs and what they return from the signature the
+// compiler checks; every function gets the constants, the project's other functions and the built-ins.
+function rtContext(project, file, opts = {}) {
+  let panel = null; try { panel = typeof project.panel === 'object' && project.panel && project.panel.knobs && project.panel.show ? project.panel : rtPanel(project.panel); } catch (e) {}
+  let consts = {}; try { consts = typeof project.constants === 'string' ? JSON.parse(project.constants || '{}') : project.constants || {}; } catch (e) {}
+  const files = project.files || {}, groups = [], grp = (name, rows) => { if (rows.length) groups.push([name, rows]); };
+  if ((file === 'tick' || file === 'pi') && panel) {
+    const sig = file === 'pi' ? rtPiSig(panel) : rtSig(panel, true), rows = [['st', 'memory between loops: if (st.x == null) st.x = 0', 'st.']];
+    for (const [path, ts] of rtCtxFields('s', sig.args[1], [])) if (path !== 's') rows.push([path, (RT_S_DOC[path.slice(2)] ? RT_S_DOC[path.slice(2)] + ' · ' : '') + ts]);
+    for (const k of panel.knobs) rows.push(['knobs.' + k.name, `${k.label !== k.name ? k.label + ' · ' : ''}${k.kind === 'slider' || k.kind === 'pi' ? `${rtFmt(k.min)} to ${rtFmt(k.max)}` : k.kind === 'switch' ? '0 or 1' : '1 while pressed'}${k.from === 'pi' ? ', the Pi sets it' : ''}`]);
+    rows.push(['dt', 's since the last call']);
+    grp('Its inputs', rows);
+    const show = file === 'pi' ? panel.pi.show : panel.show;
+    grp('It returns', [['out: [ … ]', file === 'pi' ? 'the "from": "pi" knobs\' values, in the panel\'s order' : `a pulse (µs) or duty for each output, in the wiring's order (up to ${RT_OUT_MAX})`],
+      ...show.map(n => ['show.' + n, 'listed in the panel\'s show']), ['panic', '1 stops the motors (it latches)']]);
+  } else {
+    const args = rtFnSig(file, files[file]) || [];
+    const users = Object.keys(files).filter(k => k !== file && rtCallsIn(files[k], [file]).length);
+    grp('Its inputs', args.map(a => [a, 'a parameter' + (a === 'st' ? ': memory, as its caller gives it' : '')]).concat(opts.library ? [] : [['', users.length ? 'called by ' + users.join(', ') : 'nothing calls it yet']]).filter(r => r[0] || r[1]));
+  }
+  grp('Constants', Object.entries(consts).map(([k, v]) => ['C.' + k, Array.isArray(v) ? `[${v.length}] ${v.slice(0, 4).map(rtFmt).join(', ')}${v.length > 4 ? ', …' : ''}` : typeof v === 'number' ? rtFmt(v) : typeof v === 'object' ? 'a record' : String(v)]));
+  grp('Project functions', Object.keys(files).filter(k => k !== 'tick' && k !== 'pi' && k !== file).sort().map(k => [`${k}(${(rtFnSig(k, files[k]) || ['…']).join(', ')})`, rtFnAbout(files[k])]));
+  grp('Built in', RT_BUILTINS);
+  return groups;
+}
+
 // The values of one debug record (LOGV, TRACE) as the IDE shows them: [{ label } | { name, value }].
 // at(k) → the floats of pair k (a Float32Array or array).
 function rtDecode(site, floatsOf) {

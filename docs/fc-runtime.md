@@ -183,6 +183,14 @@ the ESP32's is checked against.
   **Clear** doesn't send the motors straight back to where they were.
 - **Bench**: **Run** / **Pause** (F8), **Step line** (F10), **Step loop**, **Reset** (on the ground, fresh memory).
   Paused, the card on the right shows where, the memory (`st`) and the knobs.
+- **Library** (left): functions of your own, kept on this computer for any project: open one to edit it, **+** puts
+  it (and the library functions it calls) in the project.
+- **Available here** (beside the code, ⌘I): what the open function can use: its inputs (`s` with units, the knobs,
+  `st`, `dt`), what it returns, the constants, the other functions and the built-ins. A click puts one at the cursor.
+- **AI** (in LiftLab, the dock's last tab): LiftLab's AI agent. It reads the program and what each function can use
+  (`js/agent-program.js`), changes files only when the whole project still compiles (into this editor, unsaved, with an
+  Undo in the chat), saves it to the design, and runs it in the simulator (Run, Stop, knobs, what it shows and logs).
+  It never drives the real drone.
 
 The bench drone (the `bench drone` file) is LiftLab's figures for the real one: 297 g, its inertia, four motors
 8.5 cm out each way, 1.25 N each, ESCs at 1000–2000 µs that run only after a second at their minimum pulse, the
