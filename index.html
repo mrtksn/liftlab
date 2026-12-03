@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="css/style.css?v=88a8f7a638">
+<link rel="stylesheet" href="css/style.css?v=425cc11c22">
 <link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
 <script src="js/app-console.js?v=fc38d57ab9"></script>
 </head>
@@ -15,7 +15,7 @@
 <div class="app">
   <header class="bar" id="topBar">
     <div class="brand">
-      <h1>LiftLab</h1>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 187f9054d5</small></div>
       <span>multibody physics · control allocation · flight envelope</span>
     </div>
     <button class="btn icon hdr-more" id="hdrMore" type="button" aria-expanded="false" aria-controls="topBar" aria-label="More controls" title="More: the world, reset, the start and the speed"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg></button>
@@ -80,6 +80,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
+      <small class="app-build" data-liftlab-build>Build 187f9054d5</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">

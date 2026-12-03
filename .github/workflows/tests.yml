@@ -3,7 +3,7 @@ name: Tests
 # real-time radio end-to-end flights run by hand (Actions → Tests → Run workflow).
 on:
   push:
-    paths: ['runner/**', 'js/**', 'tools/**', 'firmware/manifest.json', '.github/workflows/tests.yml']
+    paths: ['runner/**', 'js/**', 'css/**', 'index.html', 'fc-ide.html', 'fc-lab.html', 'tools/**', 'firmware/manifest.json', '.github/workflows/tests.yml']
   workflow_dispatch:
 concurrency:
   group: tests-${{ github.ref }}
@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 tools/stamp_ui_assets.py --check
       - run: sh runner/ground/build.sh
       - run: sh runner/pi/build.sh
       - uses: actions/setup-node@v4

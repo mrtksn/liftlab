@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fingerprint static CSS/JS references after editing UI assets; no bundler required."""
+"""Fingerprint static CSS/JS references and stamp the browser build ID."""
 import argparse
 import hashlib,re
 from pathlib import Path
@@ -12,8 +12,6 @@ style=root/'css/style.css'
 original_css=style.read_text()
 css=original_css
 css=re.sub(r'url\("([^"?]+\.css)(?:\?[^"]*)?"\)',lambda m:'url("'+m[1]+'?v='+hashlib.sha256((style.parent/m[1]).read_bytes()).hexdigest()[:10]+'")',css)
-original_index=index.read_text()
-text=original_index
 def reference(match):
     path=match[2]
     target=root/path
@@ -23,16 +21,26 @@ def reference(match):
     version=hashlib.sha256(content).hexdigest()[:10]
     return match[1]+path+'?v='+version+match[3]
 stamp=lambda t:re.sub(r'((?:src|href)=")((?:js|css)/[^"?]+)(?:\?[^\"]*)?(\")',reference,t)
-text=stamp(text)
-# The other pages (fc-lab.html: the FC lab; fc-ide.html: the FC IDE), with the same references.
-pages={p:p.read_text() for p in [root/'fc-lab.html', root/'fc-ide.html'] if p.exists()}
+pages={p:p.read_text() for p in [index, root/'fc-lab.html', root/'fc-ide.html'] if p.exists()}
 stamped={p:stamp(t) for p,t in pages.items()}
+
+# Include the HTML and its versioned assets. Use a fixed placeholder where the ID itself is displayed
+# so stamping the same build again yields the same ID.
+build_label = re.compile(r'(<small\b[^>]*\bdata-liftlab-build>)[^<]*(</small>)')
+digest = hashlib.sha256()
+for page, content in stamped.items():
+    digest.update(page.name.encode('utf-8') + b'\0')
+    digest.update(build_label.sub(r'\g<1>Build\g<2>', content).encode('utf-8') + b'\0')
+build_id = digest.hexdigest()[:10]
+stamped = {
+    page: build_label.sub(rf'\g<1>Build {build_id}\g<2>', content)
+    for page, content in stamped.items()
+}
 if args.check:
-    if css!=original_css or text!=original_index or any(stamped[p]!=pages[p] for p in pages):
-        parser.exit(1,'UI asset fingerprints are stale. Run python3 tools/stamp_ui_assets.py\n')
-    print('UI asset fingerprints match')
+    if css!=original_css or any(stamped[p]!=pages[p] for p in pages):
+        parser.exit(1,'UI asset fingerprints or build ID are stale. Run python3 tools/stamp_ui_assets.py\n')
+    print(f'UI asset fingerprints match build {build_id}')
 else:
     style.write_text(css)
-    index.write_text(text)
     for p,t in stamped.items(): p.write_text(t)
-    print('UI asset fingerprints updated')
+    print(f'UI asset fingerprints updated to build {build_id}')

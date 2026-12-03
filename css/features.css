@@ -8,6 +8,7 @@
 #runBtn .i-play,#runBtn.paused .i-pause{display:none}
 #runBtn.paused .i-play{display:block}
 .brand{display:flex;flex-direction:column;margin-right:auto;min-width:0;padding-right:var(--space-14);align-self:center}
+.brand-title{display:flex;align-items:baseline;gap:var(--space-8)}
 .brand h1{margin:0;font-family:var(--f-display);font-weight:700;font-size:var(--text-title);letter-spacing:.01em;line-height:1.05;text-wrap:balance}
 .brand span{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted)}
 .group{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-6)}

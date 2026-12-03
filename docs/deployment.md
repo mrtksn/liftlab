@@ -4,7 +4,7 @@ LiftLab is a static site at https://mrtksn.github.io/liftlab/. Pages is configur
 
 ## Publishing site changes
 
-After editing JavaScript or CSS, run `python3 tools/stamp_ui_assets.py` before committing. `python3 tools/stamp_ui_assets.py --check` checks that HTML asset references and CSS imports match the current files. The shared UI needs no framework build step; see [ui-design-system.md](ui-design-system.md).
+After editing the LiftLab HTML, JavaScript or CSS, run `python3 tools/stamp_ui_assets.py` before committing. It updates the versioned assets and the build ID shown in the LiftLab header, the Console and the FC lab. The ID is a short hash of the pages and their versioned assets. CI checks it with `python3 tools/stamp_ui_assets.py --check`. The shared UI needs no framework build step. [UI design guide](ui-design-system.md)
 
 1. Review `git status` and `git diff`. Stage the intended files explicitly; leave unrelated work and firmware exports out.
 2. Commit and push the reviewed changes to `origin main`.

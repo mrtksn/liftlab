@@ -160,3 +160,8 @@ select.pending{border-color:var(--warn);border-style:dashed}
 .ui-tab:focus-visible{outline:var(--focus-width) solid var(--accent);outline-offset:calc(-1 * var(--focus-width))}
 .ui-tab.alert::after,.ui-tab.busy::after{content:"";position:absolute;width:7px;height:7px;border-radius:50%;margin:-2px 0 0 var(--space-18);background:var(--bad)}
 .ui-tab.busy::after{background:var(--accent);animation:aiPulse 1s ease-in-out infinite}
+.app-build {
+  color: var(--muted);
+  font: var(--text-xs)/1.4 var(--f-mono);
+  white-space: nowrap;
+}
