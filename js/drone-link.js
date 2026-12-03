@@ -149,17 +149,33 @@ function dlFrom(buf) {
   let at = 4;
   for (let r = 0; r < b[1] && at + 8 <= b.length; r++) {
     const type = b[at], len = b[at + 2] | b[at + 3] << 8; if (at + 8 + len > b.length) break;
-    dlRecord(type, buf, at + 8, len); at += 8 + ((len + 3) & ~3);
+    dlRecord(type, buf, at + 8, len, dv.getUint32(at + 4, true)); at += 8 + ((len + 3) & ~3);
   }
 }
-function dlRecord(type, buf, off, len) {
+function dlRecord(type, buf, off, len, relayMs) {
   const R = DL.rt; if (!R) return;
   const text = () => new TextDecoder().decode(new Uint8Array(buf, off, len));
   if (type === 0x8B && len >= 4 * (DL_T.S + DL_SN) && len % 4 === 0) {
     const f = new Float32Array(buf.slice(off, off + len));
     const nOut = f[DL_T.NOUT], nShow = f[DL_T.NSHOW];
     if (!Number.isInteger(nOut) || nOut < 0 || !Number.isInteger(nShow) || nShow < 0 ||
-        DL_T.S + DL_SN + nOut + nShow > f.length || !Number.isFinite(f[DL_T.TIME])) return;
+        DL_T.S + DL_SN + nOut + nShow > f.length ||
+        !Number.isFinite(f[DL_T.TIME]) || !Number.isFinite(f[DL_T.STEP])) return;
+    if (R.tel) {
+      // Wi-Fi now and then delivers a batch after the next one: its records are older than what's shown, and
+      // are dropped (not a new stream). The Pi stamps each record (its clock, ms, 32-bit wrap); a jump back of
+      // more than 5 s is the Pi started again, whose records go on.
+      const relayDelta = (relayMs - R.relayMs) | 0, piAgain = relayDelta < -5000;
+      if (relayDelta < 0 && !piAgain) return;
+      if (f[DL_T.TIME] < R.tel[DL_T.TIME]) {
+        // A backward ESP32 clock counts as a restart only on a newer relay record with a lower step.
+        if (!piAgain && (relayDelta === 0 || f[DL_T.STEP] >= R.tel[DL_T.STEP])) return;
+        telemetrySelect(DL_TELEMETRY);
+        R.whyN = null;
+        R.power = null;
+      }
+    }
+    R.relayMs = relayMs;
     R.tel = f; DL.telT = dlNow();
     const wn = f[DL_T.WHY]; if (wn !== R.whyN) { const first = R.whyN == null; R.whyN = wn; if (first || dlNow() - DL.whyEvT > 0.5) dlRaw(new Uint8Array([0x73, 0, 0, 0])); }
     dlSample(f);

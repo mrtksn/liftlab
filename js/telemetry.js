@@ -12,7 +12,7 @@ function telemetrySelect(source) {
 }
 function telemetryPublish(source, sample) {
   if (source !== TELEMETRY.source || !Number.isFinite(sample.time)) return;
-  if (TELEMETRY.sample && sample.time < TELEMETRY.sample.time) telemetrySelect(source);
+  if (TELEMETRY.sample && sample.time < TELEMETRY.sample.time) return;
   TELEMETRY.sample = { ...sample, received: performance.now() / 1000 };
   for (const receive of TELEMETRY.listeners) receive(TELEMETRY.sample);
 }

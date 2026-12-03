@@ -61,7 +61,6 @@ function fvSample() {
 function fvReadSample(sample) {
   if (!sample) { fvClear(); return; }
   const { time: t, attitude, gyro, accel, motors, throttle, battery, battery2, height, baro, range, show } = sample;
-  if (t < FV.lastT) fvClear();
   if (t - FV.lastT < 0.018) return;
   FV.lastT = t;
   for (const k of ['roll', 'pitch', 'yaw']) fvPut(k, t, attitude?.[k]);
@@ -285,17 +284,28 @@ function fvTestPush() {
       return;
     }
     K.R.knobs[K.m.name] = i === 'all' ? n + 1 : i + 1; K.R.knobs[K.t.name] = clamp(u, K.t.min, K.t.max);
-    say(st && st[0] !== 'Running' ? `The program is ${st[0]}. ${st[1]}` : fvArmed() ? 'Turn Arm off to test the motors.' : '');
+    const starting = FV.testRan && performance.now() - FV.testRan < 800;   // (Run went a moment ago: its state follows)
+    say(st && st[0] !== 'Running' && !starting ? `The program is ${st[0]}. ${st[1]}` : fvArmed() ? 'Turn Arm off to test the motors.' : '');
   } else {
     const why = simBenchSet(i === 'all' ? 0 : i, u);
     if (!why && i === 'all' && brt.bench) { brt.bench.vals = actuators().map(() => u); delete brt.bench.i; }
     say(why ? 'Not now: ' + why : '');
   }
 }
-function fvTestStart(i) { FV.testWhy = ''; FV.test = i; FV.sel = i === 'all' ? -1 : i; fvTestPush(); clearInterval(FV.testTimer); FV.testTimer = setInterval(fvTestPush, 100); }
+// A program stopped by its panic (Stop, Esc, a link gap) sends nothing to the motors: holding a test button runs it
+// for as long as the button is held, then stops it again. A program you ran yourself keeps running; one in error
+// (stopped: fix it first) and an armed drone are left alone.
+function fvTestStart(i) {
+  FV.testWhy = ''; FV.test = i; FV.sel = i === 'all' ? -1 : i; FV.testRan = 0;
+  if (runtimeOn() && fvTestKnobs() && !fvArmed() && ['Ready', 'Halted'].includes(runtimeState()?.[0])) {
+    fvTestPush(); runtimeCtl('run'); FV.testRan = performance.now();
+  }
+  fvTestPush(); clearInterval(FV.testTimer); FV.testTimer = setInterval(fvTestPush, 100);
+}
 function fvTestStop() {
   if (FV.test == null) return; FV.test = null; clearInterval(FV.testTimer);
-  if (runtimeOn()) { const K = fvTestKnobs(); if (K) K.R.knobs[K.m.name] = 0; } else simBenchSet(-1, 0);
+  if (runtimeOn()) { const K = fvTestKnobs(); if (K) K.R.knobs[K.m.name] = 0; if (FV.testRan) runtimeCtl('stop'); } else simBenchSet(-1, 0);
+  FV.testRan = 0;
 }
 function fvTestSection() {
   const sec = document.getElementById('fvTestSec'); if (!sec) return;
