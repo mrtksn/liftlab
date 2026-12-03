@@ -1252,11 +1252,16 @@ html.phone .work.world-view .view{height:calc(100dvh - var(--world-header-height
 .gs-instrument{min-width:0;padding:var(--space-10);border:1px solid var(--line);border-radius:var(--radius-card)}
 .gs-instrument h3{margin:0 0 var(--space-8);font-family:var(--f-display);font-size:var(--text-label);color:var(--ink-2)}
 .gs-instrument-head{display:flex;align-items:center;gap:var(--space-6)}
-.gs-pin{margin-left:auto;width:26px;height:26px;padding:4px;border:1px solid transparent;border-radius:var(--radius-control);background:none;color:var(--muted);cursor:pointer;flex:none}
-.gs-pin svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:round;transform:rotate(30deg);transition:transform .15s}
-.gs-pin:hover{color:var(--ink);border-color:var(--line)}
-.gs-pin[aria-pressed="true"]{color:var(--accent)}
-.gs-pin[aria-pressed="true"] svg{fill:currentColor;transform:none}
+/* A pin (a card's, an instrument's): faint until the heading is pointed at, coloured and upright when pinned */
+.gs-pin,.card-pin{margin-left:auto;width:26px;height:26px;padding:4px;border:1px solid transparent;border-radius:var(--radius-control);background:none;color:var(--muted);cursor:pointer;flex:none;align-self:center}
+.card-pin{width:24px;height:24px;margin-left:var(--space-6);opacity:.35;transition:opacity .15s}
+h2:hover>.card-pin,.card-pin:focus-visible,.card-pin[aria-pressed="true"]{opacity:1}
+.gs-pin svg,.card-pin svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:round;transform:rotate(30deg);transition:transform .15s}
+.gs-pin:hover,.card-pin:hover{color:var(--ink);border-color:var(--line)}
+.gs-pin[aria-pressed="true"],.card-pin[aria-pressed="true"]{color:var(--accent)}
+.gs-pin[aria-pressed="true"] svg,.card-pin[aria-pressed="true"] svg{fill:currentColor;transform:none}
+/* A pinned card: it sticks under the panel's bars (card-pins.js sets how far down) and scrolls inside itself if tall */
+.card-pinned{position:sticky;z-index:4;background:var(--panel);box-shadow:0 6px 10px -8px rgb(0 0 0 / .3);max-height:45vh;overflow:auto;overscroll-behavior:contain}
 /* The pinned instruments: a strip at the top of the Ground tab that stays in sight while the tab scrolls */
 .gs-pinned{position:sticky;top:calc(var(--section-tabs-height,48px) + var(--section-nav-height,32px));z-index:5;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:var(--space-8);padding:var(--space-8) 0;margin-bottom:var(--space-8);background:var(--panel-2,var(--bg));border-bottom:1px solid var(--line-strong);box-shadow:0 6px 10px -8px rgb(0 0 0 / .25)}
 .gs-pinned .gs-instrument{background:var(--panel)}
