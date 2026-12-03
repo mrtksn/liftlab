@@ -61,8 +61,4 @@ Object.assign(AGENT_TOOLS, {
         programs:programs().map(({src,...p})=>({...p,status:ps.get(p.id)||null,error:brt.progErr?.get(p.id)||programProblem(p)||null})),
         apps:apps().map(({src,bin,binOf,...p})=>({...p,status:as.get(p.id)||null,board:appBoard(p)?.id??null,simulated:p.kind==='wasm',error:brt.appErr?.get(p.id)||appProblem(p)||null,log:(brt.appLog?.get(p.id)||[]).slice(-4)}))};
     } },
-  get_bus: { desc: 'Selected drone topic catalog and live per-board values, freshness, mirror status and rejected writes. Filter by board id and/or topic to inspect a sensor, program or app without truncating the full bus.',
-    params: obj({board:{type:'integer'},topic:{type:'string'}}),
-    run: a => ({catalog:busCatalog().filter(t=>(a.board==null||t.board.id===a.board)&&(!a.topic||t.name===a.topic)).map(t=>({name:t.name,layout:t.layout,board:t.board.id,from:t.from})),
-      boards:busSnapshot().filter(x=>a.board==null||x.b.id===a.board).map(x=>({id:x.b.id,name:x.b.name,topics:x.topics.filter(t=>!a.topic||t.name===a.topic)}))}) },
 });

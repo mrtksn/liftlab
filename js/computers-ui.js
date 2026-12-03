@@ -193,7 +193,7 @@ function buildComputers() {
     UI.button({type:'button','data-comp-view':'parts','aria-pressed':'true',text:'Parts',title:'The electronics as parts: pick one to close in on it',onclick:()=>{if(COMP.focus&&COMP.focus.kind==='wiring')compFocus(null);else compFocus(COMP.focus);}}),
     UI.button({type:'button','data-comp-view':'wiring','aria-pressed':'false',text:'Wiring',title:'Every wire, from the pin it leaves to the part it reaches',onclick:()=>compFocus({kind:'wiring'})}));
   const inspect=UI.button({class:'btn sm',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching the flight',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
-  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools'},computerToolButton('fcLabOpen','FC lab','<path d="M7 4L2 10l5 6m6-12 5 6-5 6M11 3l-2 14"/>',()=>openFcLab()),computerToolButton('busOpen','Live data…','<path d="M2 15h3l3-9 4 12 3-7h3"/>',()=>openComputerView({kind:'bus'}))),
+  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools'},computerToolButton('fcLabOpen','FC lab','<path d="M7 4L2 10l5 6m6-12 5 6-5 6M11 3l-2 14"/>',()=>openFcLab())),
       el('div',{class:'computer-tools comp-viewbar'},addMenu.node,viewSeg,inspect)),
     section('computerBoardsSec','Boards','',list('boardList')),
     section('computerPowerSec','Power','',list('computerPower')),
@@ -304,7 +304,7 @@ function renderComputerList(C){
 }
 // Open a row (null: close it). The 3D view follows; a click on a part in the view comes here too.
 function compFocus(view,opt={}){
-  if(view&&['bus','addpower'].includes(view.kind)){openComputerView(view);return;}
+  if(view&&view.kind==='addpower'){openComputerView(view);return;}
   const dlg=$('#computerDlg');if(dlg&&dlg.open&&COMP.view&&COMP.view.kind==='addpower')dlg.close();
   const same=sameView(COMP.focus,view);COMP.focus=view||null;COMP.confirm=null;
   if(view&&$('#paneForm').hidden)UI_PANELS.editor.select('form');
@@ -528,7 +528,7 @@ function renderPowerSource(box,C,id){
   put(box,ddanger(bat?removePart(s.part,'battery'):UI.button({class:'btn sm danger',text:'Remove this source',onclick:()=>removeSource(s)})));
 }
 function openComputerView(view){
-  if(!['bus','addpower'].includes(view.kind)){compFocus(view);return;}   // (everything else opens in the list, with the 3D view on it)
+  if(view.kind!=='addpower'){compFocus(view);return;}   // (everything else opens in the list, with the 3D view on it)
   const dlg=$('#computerDlg');
   if(!dlg.open){
     const active=document.activeElement,card=active.closest('[data-board],[data-task],[data-device],[data-radio],[data-power],[data-link]');
@@ -557,7 +557,6 @@ const pinShort=(C,b,g)=>{const s=boardGpioShort(C,b,g);return /^\d+$/.test(s)?'G
 function renderDetailInto(view,box,setTitle,close){
   if(!view||!box)return;COMP.det={title:setTitle,close};box.textContent='';box.className='computer-detail';const C=computers();
   renderUndo();
-  if(view.kind==='bus'){renderBusView(box);return;}
   if(view.kind==='addpower'){renderAddPower(box);return;}
   if(view.kind==='power'){renderPowerSource(box,C,view.id);return;}
   if(view.kind==='part'){renderPartDetail(box,C,view.id);return;}

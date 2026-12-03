@@ -26,7 +26,7 @@ function softwarePanel() {
   const host = document.getElementById('rpane-flight'); if (!host) return;
   let sec = document.getElementById('rtPanelSec');
   if (!runtimeOn()) { if (sec) sec.remove(); swPanelKey = ''; return; }
-  if (!sec) { sec = UI.section({ class: 'sec', id: 'rtPanelSec' }); host.prepend(sec); swPanelKey = ''; }
+  if (!sec) { sec = UI.section({ class: 'sec', id: 'rtPanelSec' }); const st = document.getElementById('statusSec'); if (st?.parentElement === host) st.after(sec); else host.prepend(sec); swPanelKey = ''; }
   const R = rtNow(), key = R ? R.C.panel.knobs.map(k => k.name + k.kind).join() + '|' + R.C.panel.show.join() + (R.drone ? '|drone' : '') : 'none';
   if (key !== swPanelKey) {
     swPanelKey = key; sec.textContent = '';

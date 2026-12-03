@@ -686,7 +686,7 @@ button.chip{background:transparent;cursor:pointer}
 #steerSec .seg button{flex:1}
 .rpane{display:flex;flex-direction:column}
 /* the status strip on top of the readouts: fixed tiles, one line of warnings (ui.js updateLive) */
-.status{padding:var(--space-10) var(--space-12) var(--space-10);border-bottom:1px solid var(--line);gap:var(--space-8);flex:none}
+.status{flex:none}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-6)}
 .tile{display:grid;grid-template-columns:22px minmax(0,1fr);grid-template-rows:auto auto auto;column-gap:var(--space-8);align-items:center;padding:var(--space-7) var(--space-9) var(--space-7) var(--space-8);border:1px solid var(--line);border-left:3px solid var(--line-strong);border-radius:var(--radius-card);background:var(--panel);text-align:left;font:inherit;color:inherit;min-width:0;height:64px;box-sizing:border-box}
 button.tile{cursor:pointer}
@@ -713,6 +713,7 @@ button.tile:focus-visible{outline:var(--focus-width) solid var(--accent);outline
 .src-legend summary{padding:var(--space-6) var(--space-12);color:var(--muted)}
 .src-legend summary::before{content:"ⓘ";margin-right:var(--space-4)}
 .pane > .src-legend{border-bottom:1px solid var(--line);flex:none}
+#telemetry > .src-legend{flex:none;margin:0;border-top:1px solid var(--line)}
 /* the Health tab, calmer (health-ui.js) */
 .h-top .h-count{font-size:var(--text-sm);color:var(--good)}
 .h-top .h-count.bad{color:var(--bad);font-weight:600}
@@ -1261,6 +1262,10 @@ h2:hover>.card-pin,.card-pin:focus-visible,.card-pin[aria-pressed="true"]{opacit
 .gs-pin[aria-pressed="true"],.card-pin[aria-pressed="true"]{color:var(--accent)}
 .gs-pin[aria-pressed="true"] svg,.card-pin[aria-pressed="true"] svg{fill:currentColor;transform:none}
 /* A pinned card: it sticks under the panel's bars (card-pins.js sets how far down) and scrolls inside itself if tall */
+/* A pinned card moves up to the top of its tab (after the tab's own fixed bars), so it is in sight at once */
+:is(.pane,.rpane) > *{order:2}
+:is(.pane,.rpane) > :is(#computerToolsSec,.gs-pinned,.live-paused){order:0}
+:is(.pane,.rpane) > .card-pinned{order:1}
 .card-pinned{position:sticky;z-index:4;background:var(--panel);box-shadow:0 6px 10px -8px rgb(0 0 0 / .3);max-height:45vh;overflow:auto;overscroll-behavior:contain}
 /* The pinned instruments: a strip at the top of the Ground tab that stays in sight while the tab scrolls */
 .gs-pinned{position:sticky;top:calc(var(--section-tabs-height,48px) + var(--section-nav-height,32px));z-index:5;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:var(--space-8);padding:var(--space-8) 0;margin-bottom:var(--space-8);background:var(--panel-2,var(--bg));border-bottom:1px solid var(--line-strong);box-shadow:0 6px 10px -8px rgb(0 0 0 / .25)}

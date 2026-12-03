@@ -7,11 +7,13 @@ function initSectionNavigation(rootId){
   let sections=[],activePane=null,activeIndex=0,frame=0,nextId=0,refreshNeeded=true;
   const headingSelector='.sec > h2, .hw-group > h3, .ai-view h2, .ai-view h3';
   const title=h=>{const copy=h.cloneNode(true);copy.querySelectorAll('small,button,.srcs,.src-tag').forEach(n=>n.remove());return copy.textContent.trim();};
+  // What stays in sight under the bar in a pane: its tools and its pinned cards (always on top, so not listed)
+  const stuck=pane=>[...(pane?.querySelectorAll(':scope > :is(#computerToolsSec,.gs-pinned,.card-pinned)')||[])].reduce((h,n)=>h+(n.offsetParent?n.offsetHeight:0),0);
   const schedule=(refresh=false)=>{refreshNeeded||=refresh;if(!frame)frame=requestAnimationFrame(update);};
   const pageScrolling=()=>getComputedStyle(root).overflowY==='visible';
   const jump=s=>{
     if(!s)return;menu.open=false;
-    const page=pageScrolling(),top=(page?0:root.getBoundingClientRect().top+root.clientTop)+tabs.offsetHeight+nav.offsetHeight+(activePane?.querySelector('#computerToolsSec')?.offsetHeight||0);
+    const page=pageScrolling(),top=(page?0:root.getBoundingClientRect().top+root.clientTop)+tabs.offsetHeight+nav.offsetHeight+stuck(activePane);
     (page?window:root).scrollTo({top:(page?window.scrollY:root.scrollTop)+s.heading.getBoundingClientRect().top-top-10,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
     s.heading.tabIndex=-1;s.heading.focus({preventScroll:true});schedule();
   };
@@ -21,7 +23,7 @@ function initSectionNavigation(rootId){
     frame=0;const pane=panes.find(p=>!p.hidden);if(!pane)return;
     if(refreshNeeded||pane!==activePane){
       refreshNeeded=false;activePane=pane;
-      const heads=[...pane.querySelectorAll(headingSelector)].filter(h=>h.getClientRects().length);
+      const heads=[...pane.querySelectorAll(headingSelector)].filter(h=>h.getClientRects().length&&!h.closest('.card-pinned'));
       const changed=heads.length!==sections.length||heads.some((h,i)=>h!==sections[i]?.heading||title(h)!==sections[i]?.name);
       if(changed){
         sections=heads.map(h=>{if(!h.id)h.id=rootId+'-section-anchor-'+nextId++;return {heading:h,name:title(h)};});links.textContent='';
@@ -32,7 +34,7 @@ function initSectionNavigation(rootId){
     }
     nav.hidden=sections.length<2;if(nav.hidden)return;
     root.style.setProperty('--section-tabs-height',tabs.offsetHeight+'px');root.style.setProperty('--section-nav-height',nav.offsetHeight+'px');
-    const top=nav.getBoundingClientRect().bottom+(pane.querySelector('#computerToolsSec')?.offsetHeight||0)+16;let index=0;
+    const top=nav.getBoundingClientRect().bottom+stuck(pane)+16;let index=0;
     sections.forEach((s,i)=>{if(s.heading.getBoundingClientRect().top<=top)index=i;});
     if(pageScrolling()?root.getBoundingClientRect().top<0&&root.getBoundingClientRect().bottom<=window.innerHeight+3:root.scrollTop>0&&root.scrollHeight-root.scrollTop-root.clientHeight<3)index=sections.length-1;
     activeIndex=index;current.textContent=sections[index].name;
@@ -56,6 +58,7 @@ function initSectionNavigation(rootId){
       if(r.type==='childList'&&(r.target.matches(headingSelector)||[...r.addedNodes,...r.removedNodes].some(hasHeading))){schedule(true);break;}
     }
   });panes.forEach(p=>observer.observe(p,{subtree:true,childList:true,attributes:true,attributeOldValue:true,attributeFilter:['hidden','open']}));
+  document.addEventListener('cardpins',()=>schedule(true));
   schedule(true);
 }
 initSectionNavigation('airframe');

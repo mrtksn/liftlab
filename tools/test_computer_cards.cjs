@@ -31,9 +31,8 @@ try{
  assert(await page.locator('#taskRows [data-task="cargo"]').evaluate(n=>n.classList.contains('empty')&&n.innerText.includes('not assigned')));
  assert(!await page.locator('#taskRows [data-task="core"]').evaluate(n=>n.classList.contains('empty')));
  assert.strictEqual(await page.locator('#paneForm > .sec').first().getAttribute('id'),'computerToolsSec');
- assert.strictEqual(await page.locator('#computerToolsSec svg').count(),2);   // the FC lab, live data
+ assert.strictEqual(await page.locator('#computerToolsSec svg:not(.card-pin svg)').count(),1);   // the FC lab
  assert.strictEqual(await page.locator('#fcLabOpen').innerText(),'FC lab');
- assert.strictEqual(await page.locator('#busOpen').innerText(),'Live data…');
  await page.locator('#computerRadio').scrollIntoViewIfNeeded();await page.waitForTimeout(100);
  const pinned=await page.locator('#computerToolsSec').boundingBox(),nav=await page.locator('#airframe .section-nav').boundingBox();assert(pinned.y>=nav.y+nav.height-1&&pinned.y<nav.y+nav.height+5,'Computers tools were not pinned below section navigation');
  await page.locator('#airframe .section-jump > summary').click();await page.locator('#airframe .section-links a').filter({hasText:'Duties'}).click();await page.waitForTimeout(100);const assignmentHeading=await page.locator('#computerAssignmentsSec h2').boundingBox(),toolsBottom=await page.locator('#computerToolsSec').boundingBox();assert(assignmentHeading.y>=toolsBottom.y+toolsBottom.height,'Section jump hid its heading below pinned tools');

@@ -106,7 +106,7 @@ board follows `fc.state` and `cmd.pilot` on change, `fc.attitude` every 20 ms an
 controller follows `nav.estimate` and `nav.command` every 50 ms), and every program's reads.
 
 **In the simulator** each simulated board has its own bus and copies topics with the same frames and the link's
-delay. **Computers → Live data…** shows every board's topics live: a card per board; each topic with where it comes
+delay. (The Live data view that showed them live is gone: only the simulator's old flight software publishes topics; the runtime's values show in Flight → Your program.) It showed a card per board; each topic with where it comes
 from, its age, how many updates a second arrive *on that board*, and its values (named from its layout on hover).
 
 The receiving board sets the mirror's time to *now − age*: its own clock, less how old the value was when it left.

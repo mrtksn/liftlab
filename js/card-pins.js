@@ -1,8 +1,8 @@
 'use strict';
 // Pinning cards. Every card (a section with a heading, straight in a tab's pane, in either side panel) gets a pin in
 // its heading. A pinned card stays in sight under the panel's own sticky bars while the rest of the pane scrolls;
-// several stack in page order. Nothing moves in the page (each card stays where its code put it): pinning only
-// makes it sticky and sets how far down it sticks. Remembered on this computer, by tab and heading.
+// several stack in page order. A pinned card shows at the top of its tab at once (CSS order, features.css; it stays
+// where its code put it in the page), sticky under the tab's own bars. Remembered on this computer, by tab and heading.
 // (The Ground tab's instruments, cards inside a card, have their own strip, gs-ui.js; it stacks with these.)
 const CARD_PINS = {
   key: 'liftlab.pins',
@@ -45,7 +45,7 @@ function cardPinsDecorate() {
     else if (b.getAttribute('aria-pressed') !== String(on)) cardPinShow(b, key, on);
     if (sec.classList.contains('card-pinned') !== on) { sec.classList.toggle('card-pinned', on); changed = true; if (!on) sec.style.removeProperty('top'); }
   }
-  if (changed) cardPinsLayout();
+  if (changed) { cardPinsLayout(); document.dispatchEvent(new Event('cardpins')); }
 }
 // How far down each pinned card sticks: under the panel's own sticky bars, then under the pinned cards before it
 const cardPinsRO = typeof ResizeObserver === 'function' ? new ResizeObserver(() => cardPinsLayout()) : null;

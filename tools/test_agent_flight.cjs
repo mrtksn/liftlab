@@ -39,7 +39,6 @@ const server=http.createServer((req,res)=>{
    tool('autotune',{action:'measure_attitude'});await drive(.1);tool('set_learning',{keep_learning:true});check(!atBusy()&&learnPrefs.keep,'Learning edit failed to cancel');
    tool('autotune',{action:'measure_attitude'});await drive(.1);tool('simulation',{action:'calibrate'});check(!atBusy(),'Calibration failed to cancel');tool('simulation',{action:'stop_calibration'});
    const runtime=tool('get_runtime');check(runtime.boards[0].runs.includes('formulas'),'Runtimes missing');
-   const bus=tool('get_bus',{topic:'fc.attitude'});check(bus.catalog.length===1&&bus.boards.some(b=>b.topics.some(t=>t.name==='fc.attitude'&&t.vals.length===7)),'Live bus missing');
    const savedPrograms=cfg.programs,savedApps=cfg.apps;
    cfg.programs=[{id:'probe',name:'probe',board:boardOf('core').id,every:.1,on:'',reads:[],writes:{topic:'user.probe',layout:'v'},src:PROG_TEMPLATE('probe')}];
    cfg.apps=[{id:'pyprobe',kind:'python',name:'pyprobe',every:.1,on:'',reads:[],writes:{topic:'user.pyprobe',layout:'v'},src:APP_TEMPLATE.python('pyprobe')}];

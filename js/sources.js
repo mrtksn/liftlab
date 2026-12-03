@@ -50,6 +50,6 @@ function srcLegend(keys) {
   return d;
 }
 
-// The static panels: their tags, and the key at the top of the simulator's readouts.
+// The static panels: their tags, and the key at the foot of the simulator's readouts (as in the Ground tab).
 applySrcTags();
-{ const p = document.getElementById('telemetry'); if (p) p.prepend(srcLegend(['sim', 'sensor', 'board', 'cmp', 'calc', 'you'])); }
+{ const p = document.getElementById('telemetry'); if (p) p.append(srcLegend(['sim', 'sensor', 'board', 'cmp', 'calc', 'you'])); }
