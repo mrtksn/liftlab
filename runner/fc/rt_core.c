@@ -90,6 +90,13 @@ static const char *check_pi(const rn_prog *P, int fi) {
   return 0;
 }
 
+uint32_t rt_image_id(const uint8_t *img, uint32_t len) {
+  uint32_t h = 2166136261u;
+  for (uint32_t i = 0; i < len; i++) { h ^= img[i]; h *= 16777619u; }
+  h = (h >> 24) ^ (h & 0xffffffu);
+  return h ? h : 1;
+}
+
 int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn) {
   if (R->pending || R->cand >= 0) { rt_fmt(why, whyn, "busy: the last program is still starting"); return -1; }
   const int s = R->act < 0 ? 0 : 1 - R->act;
@@ -100,7 +107,7 @@ int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn) {
   if (bad) { rt_fmt(why, whyn, "rejected: %s", bad); return -1; }
   float worst = 0; e = rn_selftest(P, img, len, 1e-2f, &worst);
   if (e) { rt_fmt(why, whyn, "rejected: %s", rn_error_text(e)); return -1; }
-  R->fi[s] = fi;
+  R->fi[s] = fi; R->img_id[s] = rt_image_id(img, len);
   RT_FENCE();
   R->pending = s + 1;
   rt_fmt(why, whyn, "checked and self-tested: %ld steps at most a tick", (long)P->fn[fi].max_steps);
@@ -262,7 +269,7 @@ static void step_begin(rt_core *R, double t) {
     RT_FENCE();
     const int s = pend - 1; R->pending = 0;
     if (R->act < 0 || R->stopped) {
-      R->act = s; R->cand = -1; R->stopped = 0; R->prog_id++;
+      R->act = s; R->cand = -1; R->stopped = 0; R->prog_id = R->img_id[s];
       say(R, R->panic ? "program started (still panicked: clear to send its outputs)%s" : "program started%s", 0, 0);
     } else {
       rn_transfer(&R->P[s], &R->P[R->act]); R->cand = s; R->shadow_t = 0;
@@ -307,7 +314,7 @@ static void step_body(rt_core *R, float dt) {
     const char *bad = run(R, R->cand, dt, 0, o2, &n2, s2, &ns2, &wp2);
     if (bad) { say(R, "the new program was rejected: %s (the old one runs on)", bad, 0); R->cand = -1; }
     else if ((R->shadow_t += dt) >= R->shadow_s) {
-      R->act = R->cand; R->cand = -1; R->prog_id++; say(R, "swapped: the new program runs%s", 0, 0);
+      R->act = R->cand; R->cand = -1; R->prog_id = R->img_id[R->act]; say(R, "swapped: the new program runs%s", 0, 0);
     }
   }
   /* the outputs */
@@ -326,7 +333,7 @@ void rt_took(rt_core *R, float took_s) {
 
 int rt_tel(const rt_core *R, float *o) {
   o[RT_T_STEP] = (float)R->step; o[RT_T_TIME] = (float)R->t;
-  o[RT_T_FLAGS] = (float)(RT_F_FLOW | (R->panic ? RT_F_PANIC : 0) | (R->stopped ? RT_F_STOPPED : 0) | (R->act >= 0 ? RT_F_PROGRAM : 0) | (R->cand >= 0 ? RT_F_SHADOW : 0) | (R->tr_armed ? RT_F_TRIG : 0));
+  o[RT_T_FLAGS] = (float)(RT_F_FLOW | (R->panic ? RT_F_PANIC : 0) | (R->stopped ? RT_F_STOPPED : 0) | (R->act >= 0 ? RT_F_PROGRAM : 0) | (R->cand >= 0 ? RT_F_SHADOW : 0) | (R->tr_armed ? RT_F_TRIG : 0) | (R->prog_id && R->kept_id == R->prog_id ? RT_F_KEPT : 0));
   o[RT_T_WHY] = (float)R->why_n; o[RT_T_LOOP_US] = R->took_us; o[RT_T_STEPS] = (float)R->steps; o[RT_T_LOG_DROP] = (float)R->log_drop;
   o[RT_T_KNOB_SEQ] = (float)R->knob_seq; o[RT_T_PROG] = (float)R->prog_id; o[RT_T_NOUT] = (float)R->n_out; o[RT_T_NSHOW] = (float)R->n_show;
   int k = RT_T_S;

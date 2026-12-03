@@ -6,5 +6,7 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 # The runtime's loop keeps core 1 busy: don't treat that as a hang.
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
 # The 1.5 MB app partition, as the firmware has always had (the same offsets: the bootloader, the partition table at
-# 0x8000, the settings at 0x9000 and the app at 0x10000; fits a 2 MB flash), so the saved settings stay where they are.
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# 0x8000, the settings at 0x9000 and the app at 0x10000; fits a 2 MB flash), so the saved settings stay where they are,
+# then 64 KB for the program the runtime keeps (partitions.csv).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

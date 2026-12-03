@@ -12,7 +12,7 @@
 // last sent (the FC lab's 'sent', one for both), and Send the design's program puts the design's on it.
 
 const DL_URL = 'ws://127.0.0.1:14571/lab';
-const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, NOUT: 9, NSHOW: 10, S: 11 }, DL_SN = 21;   // (rt_core.h's telemetry)
+const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 }, DL_SN = 21, DL_KEPT = 64;   // (rt_core.h's telemetry)
 const DL = { ws: null, up: false, url: '', to: '', rt: null, prog: null, ide: null, info: null, piT: -1, telT: -1, flightT: -1,
   seq: 0, timers: [], U: null, UP: null, wasRunning: false, whyEvT: 0, say: '', sayBad: false };
 const DL_TELEMETRY = {
@@ -40,7 +40,22 @@ const DL_NOPANEL = { panel: { knobs: [], show: [], pi: null }, sites: [], pi: nu
 /* ── the program on the drone, as far as this page knows ── */
 function dlProgFrom(snap) {
   if (!snap || !snap.files) return null;
-  try { const C = rtCompile(snap); return C.errors.length ? null : { snap, C, key: dlKey(snap) }; } catch (e) { return null; }
+  try {
+    const C = rtCompile(snap); if (C.errors.length) return null;
+    const im = rtImage(C); return { snap, C, key: dlKey(snap), id: im.tooBig ? 0 : rtImageId(im.img) };
+  } catch (e) { return null; }
+}
+// The design's program as it is now (compiled once for each version of it), or null
+let dlDesignMemo = { key: null, prog: null };
+function dlDesign() {
+  const sw = softwareOf(), key = sw ? dlKey(sw.project) : '';
+  if (key !== dlDesignMemo.key) dlDesignMemo = { key, prog: sw ? dlProgFrom({ files: { ...sw.project.files }, panel: sw.project.panel, constants: sw.project.constants }) : null };
+  return dlDesignMemo.prog;
+}
+// The drone came up running the design's program (the one it keeps, after a restart): drive it from here
+function dlAdopt(id) {
+  if (!id || (DL.prog && DL.prog.id === id)) return;
+  const D = dlDesign(); if (D && D.id === id) dlSent(D.snap);
 }
 function dlLoadSent() { let s = null; try { s = JSON.parse(localStorage.getItem('fcide.sent') || 'null'); } catch (e) {} return dlProgFrom(s); }
 // Its knobs as the drone should start with them: switches off, the throttle and the tests down, the sticks centred
@@ -58,9 +73,18 @@ function dlSent(snap) {
 }
 // Which program: [the design's? (true/false/null: none known), a line]
 function dlProgLine() {
-  const R = DL.rt, f = R && R.tel, flags = f ? f[DL_T.FLAGS] | 0 : 0, sw = softwareOf();
+  const R = DL.rt, f = R && R.tel, flags = f ? f[DL_T.FLAGS] | 0 : 0, id = f ? f[DL_T.PROG] | 0 : 0;
   if (!f) return [null, 'waiting for the runtime\'s telemetry'];
   if (!(flags & 4)) return [false, 'The ESP32 has no program: send it the design\'s.'];
+  if (id < 1000) return dlProgLineCounted(f);
+  const D = dlDesign(), kept = flags & DL_KEPT ? '' : ' Not kept for its next start yet.';
+  if (D && D.id === id) return [true, 'It runs the design\'s program.' + kept];
+  if (DL.prog && DL.prog.id === id) return [false, 'It runs the program last sent from the FC lab, not the design\'s as it is now.' + kept];
+  return [false, 'It runs another program than the design\'s: send it the design\'s to drive it from here.'];
+}
+// (Firmware from before program ids counted its programs: then only what this computer sent can say.)
+function dlProgLineCounted(f) {
+  const sw = softwareOf();
   if (!DL.prog) return [false, 'It runs a program this computer didn\'t send (or doesn\'t remember): send it the design\'s to drive it from here.'];
   if ((f[DL_T.NSHOW] | 0) !== DL.prog.C.panel.show.length) return [false, 'It runs another program than the one last sent from here (it shows other values): send it the design\'s.'];
   const same = !!sw && DL.prog.key === dlKey(sw.project);
@@ -176,7 +200,7 @@ function dlRecord(type, buf, off, len, relayMs) {
       }
     }
     R.relayMs = relayMs;
-    R.tel = f; DL.telT = dlNow();
+    R.tel = f; DL.telT = dlNow(); if ((f[DL_T.PROG] | 0) !== R.progId) { R.progId = f[DL_T.PROG] | 0; if (R.progId >= 1000) dlAdopt(R.progId); }
     const wn = f[DL_T.WHY]; if (wn !== R.whyN) { const first = R.whyN == null; R.whyN = wn; if (first || dlNow() - DL.whyEvT > 0.5) { DL.askT = dlNow(); dlRaw(new Uint8Array([0x73, 0, 0, 0])); } }
     dlSample(f);
   } else if (type === 0x8C) { if (DL.prog) runtimeLogs(R, new Uint8Array(buf.slice(off, off + len))); }

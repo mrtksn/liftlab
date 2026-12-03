@@ -39,7 +39,9 @@
 /* RT_CTL_PANIC's argument: 1 the Pi's program asked (pi_rt.h), else the IDE */
 enum { RT_CTL_PANIC = 1, RT_CTL_CLEAR = 2, RT_CTL_RESTART = 3, RT_CTL_TRACE = 4, RT_CTL_TRIG = 5, RT_CTL_STOP = 6 };
 /* telemetry flags */
-enum { RT_F_PANIC = 1, RT_F_STOPPED = 2, RT_F_PROGRAM = 4, RT_F_SHADOW = 8, RT_F_TRIG = 16, RT_F_FLOW = 32 };
+enum { RT_F_PANIC = 1, RT_F_STOPPED = 2, RT_F_PROGRAM = 4, RT_F_SHADOW = 8, RT_F_TRIG = 16, RT_F_FLOW = 32, RT_F_KEPT = 64 };
+/* RT_T_PROG: the running program's id, rt_image_id of its image (0: none); RT_F_KEPT: it is the one the board keeps
+ * for its next start (kept_id, set by the firmware) */
 /* RN_LINK_RT_TEL, little-endian floats: */
 enum { RT_T_STEP = 0, RT_T_TIME, RT_T_FLAGS, RT_T_WHY, RT_T_LOOP_US, RT_T_STEPS, RT_T_LOG_DROP, RT_T_KNOB_SEQ, RT_T_PROG, RT_T_NOUT, RT_T_NSHOW,
        RT_T_S /* RT_S_N floats of s, then n_out outputs as sent, then n_show values */ };
@@ -74,7 +76,9 @@ typedef struct {
   rn_prog P[2]; float *arena[2]; int32_t *code[2]; uint32_t arena_cap, code_cap;
   int fi[2];                   /* tick's index in each */
   volatile int act, cand, pending;   /* slots (−1 none); pending: slot + 1 loaded and waiting for the loop */
-  float shadow_t; uint32_t prog_id;
+  float shadow_t; uint32_t prog_id;  /* the running program's image id (0: none) */
+  uint32_t img_id[2];          /* each slot's */
+  volatile uint32_t kept_id;   /* set by the firmware: the program it keeps for its next start (0: none) */
   /* what happens */
   int panic, stopped; char why[96]; volatile uint32_t why_n;
   float knobs[RT_KNOB_MAX]; int n_knobs; uint32_t knob_seq; double knob_t;
@@ -90,6 +94,9 @@ typedef struct {
 } rt_core;
 
 void rt_init(rt_core *R, float *arenas[2], uint32_t arena_cap, int32_t *codes[2], uint32_t code_cap);
+/* A program's id: its image's FNV-1a hash folded to 24 bits (exact in the telemetry's float), never 0. The pages
+ * reckon it the same way (js/rt-program.js rtImageId). */
+uint32_t rt_image_id(const uint8_t *img, uint32_t len);
 /* Load a program into the free slot (any thread): checked, self-tested; the loop starts it (or runs it beside the
  * running one first) at its next step. 0, or −1 with why. */
 int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn);

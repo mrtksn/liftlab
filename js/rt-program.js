@@ -289,6 +289,14 @@ function rtPiImage(C, opts = {}) {
   const img = rnImage(P, { keys: ['pi'], tests, packState: RT_STATE_MAX });
   return { img, bytes: img.length, tooBig: img.length > RT_PI_IMG_MAX, steps: P.fns.pi.maxSteps, tests: tests.length };
 }
+// A program's id, as the runtime reckons it from the image it loads (rt_core.c rt_image_id): its FNV-1a hash folded to
+// 24 bits, never 0. The ESP32 reports its program's (telemetry PROG), so a page can tell whether it is the design's.
+function rtImageId(img) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < img.length; i++) h = Math.imul(h ^ img[i], 16777619) >>> 0;
+  h = ((h >>> 24) ^ (h & 0xffffff)) >>> 0;
+  return h || 1;
+}
 // The image for the ESP32: the program and a self-test of tick on a still drone (if tick runs on it).
 function rtImage(C, opts = {}) {
   const P = C.P, knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));

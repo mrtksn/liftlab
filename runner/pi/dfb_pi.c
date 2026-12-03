@@ -28,7 +28,7 @@
  *
  * Build:  sh runner/pi/build.sh
  * Run:    ./dfb_pi --link /dev/serial0 --baud 921600 [--nav drone.dnc] [--range tof250:/dev/i2c-1:0x52]
- *              [--port 14560] [--lab-port 14562 (0: off)]
+ *              [--port 14560] [--lab-port 14562 (0: off)] [--keep-pi pi-program.bin (-: off)]
  */
 #define _DEFAULT_SOURCE
 #include "file_rx.h"
@@ -102,10 +102,37 @@ static int flow_mount_load(flow_mount *M, const char *path, char *why, int wn) {
 #include "lab_tap.h"   /* the FC lab (fc-ide.html): the runtime's telemetry out, programs, knobs and commands in */
 #include "pi_rt.h"     /* the project's pi(): the Pi's own program, beside the ESP32's tick */
 static pi_rt PIR;
-static int pir_load(const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_t ln, char *why, int wn) { return pi_rt_load(&PIR, img, n, lay, ln, why, wn); }
+/* The Pi's program kept for its next start, as the ESP32 keeps its own: pi-program.bin in this folder (the suite's
+ * design/; --keep-pi FILE elsewhere, - not at all): 'DFPP', u32 image bytes, u32 layout bytes, the image, the layout,
+ * its CRC-32. Written when one loads, gone when the page takes it away; loaded at start, panicked until Run. */
+static const char *pi_keep = "pi-program.bin";
+static void pir_keep(const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_t ln) {
+  if (!strcmp(pi_keep, "-")) return;
+  const uint32_t h[3] = { 0x50504644u, n, ln }; uint8_t *b = malloc(12 + n + ln + 4); if (!b) return;
+  memcpy(b, h, 12); memcpy(b + 12, img, n); memcpy(b + 12 + n, lay, ln);
+  const uint32_t crc = rn_crc32(b, 12 + n + ln); memcpy(b + 12 + n + ln, &crc, 4);
+  char tmp[512]; snprintf(tmp, sizeof tmp, "%s.part", pi_keep);
+  FILE *f = fopen(tmp, "wb"); int ok = f && fwrite(b, 1, 16 + n + ln, f) == 16 + n + ln; ok = f && !fflush(f) && !fsync(fileno(f)) && ok;
+  if (f) fclose(f);
+  if (!ok || rename(tmp, pi_keep)) { remove(tmp); printf("couldn't keep the Pi's program in %s\n", pi_keep); }
+  free(b);
+}
+static void pir_keep_load(void) {
+  if (!strcmp(pi_keep, "-")) return;
+  FILE *f = fopen(pi_keep, "rb"); if (!f) return;
+  static uint8_t b[12 + LAB_IMG_MAX + 4096 + 4]; const size_t k = fread(b, 1, sizeof b, f); fclose(f);
+  uint32_t h[3], crc; char why[120]; if (k < 16) return;
+  memcpy(h, b, 12); memcpy(&crc, b + k - 4, 4);
+  if (h[0] != 0x50504644u || (size_t)h[1] + h[2] + 16 != k || rn_crc32(b, k - 4) != crc) { printf("%s isn't a Pi program this reads: not loaded\n", pi_keep); return; }
+  if (pi_rt_load(&PIR, b + 12, h[1], b + 12 + h[1], h[2], why, sizeof why)) printf("the kept Pi program no longer loads (%s): send it again\n", why);
+  else printf("the kept Pi program: loaded (%u bytes), panicked until Run\n", (unsigned)h[1]);
+}
+static int pir_load(const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_t ln, char *why, int wn) {
+  const int e = pi_rt_load(&PIR, img, n, lay, ln, why, wn); if (!e) pir_keep(img, n, lay, ln); return e;
+}
 static int pir_knobs(int link, const uint8_t *p, uint32_t n, double t) { return pi_rt_knobs(&PIR, link, p, n, t); }
 static int pir_ctl(const uint8_t *p, uint32_t n) { return pi_rt_ctl(&PIR, p, n); }
-static void pir_unload(void) { pi_rt_unload(&PIR); }
+static void pir_unload(void) { pi_rt_unload(&PIR); if (strcmp(pi_keep, "-")) remove(pi_keep); }
 
 /* A frame made here, straight out: behind a large frame or a frame's tail, never in the middle of one. */
 static void link_raw(int fd, const uint8_t *fr, uint32_t len) {
@@ -270,10 +297,11 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--nav") || !strcmp(argv[i], "--config")) nav_path = argv[++i];
     else if (!strcmp(argv[i], "--port")) port = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--lab-port")) lab_port = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--keep-pi")) pi_keep = argv[++i];
     else if (!strcmp(argv[i], "--range")) range_spec = argv[++i];
     else {
       fprintf(stderr, "usage: dfb_pi [--link /dev/serial0] [--baud 921600] [--nav drone.dnc (the flow camera's mount)] [--range tof250:/dev/i2c-1:0x52]\n"
-                      "              [--port 14560] [--lab-port 14562 (0: off)]\n"); return 2;
+                      "              [--port 14560] [--lab-port 14562 (0: off)] [--keep-pi pi-program.bin (-: off)]\n"); return 2;
     }
   }
   if (*unused) fprintf(stderr, "not used any more (the runtime's program does what they did):%s\n", unused);
@@ -290,6 +318,7 @@ int main(int argc, char **argv) {
   if (udp >= 0 && bind(udp, (struct sockaddr *)&addr, sizeof addr)) { perror("udp"); close(udp); udp = -1; }
   static lab_tap LAB; lab_open(&LAB, lab_port, (uint32_t)baud, 1); lab_tapped = &LAB; tx_tap = lab_tx_tap;
   lab_pi_load = pir_load; lab_pi_knobs = pir_knobs; lab_pi_ctl = pir_ctl; lab_pi_unload = pir_unload;
+  pir_keep_load();
   fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
   printf("dfb_pi: the ESP32's runtime on %s at %d baud; commands on stdin%s; FC lab %s; flow camera %s; rangefinder %s\n",
          link_dev, baud, udp >= 0 ? " and UDP" : "", LAB.fd >= 0 ? "on its UDP port" : "off",

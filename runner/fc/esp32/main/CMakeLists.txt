@@ -2,6 +2,6 @@
 # simulator and the Pi run (fc/rt_core.c on the step runner, rn.c), and the link's framing (rn_link.c), built here.
 idf_component_register(SRCS "flight.c" "hw.c" "config.c" "outputs.c" "../../rt_core.c" "../../../rn.c" "../../../rn_link.c"
                        INCLUDE_DIRS "." "../.." "../../.."
-                       REQUIRES nvs_flash esp_driver_uart esp_driver_i2c esp_driver_ledc esp_driver_gpio esp_adc esp_timer esp_system esp_app_format heap vfs)
+                       REQUIRES nvs_flash esp_partition esp_driver_uart esp_driver_i2c esp_driver_ledc esp_driver_gpio esp_adc esp_timer esp_system esp_app_format heap vfs)
 # The step loop is a switch over the opcodes: let it be a jump table (ESP-IDF turns them off by default).
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -Wno-unused-parameter -fjump-tables -ftree-switch-conversion)

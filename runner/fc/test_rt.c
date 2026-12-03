@@ -106,7 +106,7 @@ int main(int argc, char **argv) {
   printf("a program that fails\n");
   CHECK(rt_load(&R, nan_img, len2, why, sizeof why) == 0, "loads: %s", why);
   for (int k = 0; k < 1010; k++) { if (k % 50 == 0) knobs(1, 0.5f); step(0.001f); }
-  CHECK(R.prog_id == 3 && !R.panic, "swapped in at half throttle (%s)", R.why);
+  CHECK(R.prog_id == rt_image_id(nan_img, len2) && !R.panic, "swapped in at half throttle (%s)", R.why);
   S.acc[1] = 0; knobs(1, 0.95f); step(0.001f);
   CHECK(R.panic && R.stopped && R.out[0] == 1000, "an output that isn't a number: stopped, panic, outputs safe (%s)", R.why);
   knobs(1, 0.5f); rt_ctl(&R, RT_CTL_CLEAR, 0);

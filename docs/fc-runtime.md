@@ -29,7 +29,13 @@ real one.
 
 ## Settings
 
-The runtime starts with no program: every output at its safe pulse. A program lasts until the ESP32 restarts. The
+The runtime starts with the program it keeps (or none), panicked: every output at its safe pulse until Run. A program
+that takes over is kept in flash (the `prog` partition after the app, runner/fc/esp32/partitions.csv) once the outputs
+are held: at once when it was sent on the ground, at the next halt when it was sent in flight (writing flash stalls
+both cores). `forget` (while panicked) clears it. The telemetry's PROG is the running program's id (rt_image_id: the
+image's FNV-1a hash folded to 24 bits) and its flags' 64 says it is the kept one, so LiftLab tells whether the drone
+runs the design's program, and drives it after a restart without sending it again. Firmware older than the partition
+needs a full install once (the installer writes the partition table); until then programs run but aren't kept. The
 ESP32 takes settings over the link (`show`, `version`, `power`, `scan` while panicked, any `key=value` of its wiring,
 `save`, `reboot`, `defaults`); through the Pi, `liftlab send flight esp32 LINE`. The old firmware's own settings
 (`radio=`, `bind=`, `level=`, `vref=`, `mode=`, `crsf=`, …) are answered "not used any more" and taken as done, so an
@@ -200,7 +206,7 @@ New frames (`runner/rn_link.h`), beside the flight firmware's:
 | --- | --- | --- |
 | `RN_LINK_RT_IN` 16 | to the ESP32 | sequence (u32), then the knobs as floats: the heartbeat too |
 | `RN_LINK_RT_CTL` 17 | to the ESP32 | one u32 command: 1 panic, 2 clear, 3 restart, 4 trace the next N steps (u32 N) |
-| `RN_LINK_RT_TEL` 0x8B | from | the step, its time, the state, the sensors, the outputs sent and `show` (every 5th step at 1 kHz) |
+| `RN_LINK_RT_TEL` 0x8B | from | the step, its time, the state (flags: 1 panic, 2 stopped, 4 a program, 8 a new one beside, 16 a trigger armed, 32 wants flow, 64 kept), the program's id, the sensors, the outputs sent and `show` (every 5th step at 1 kHz) |
 | `RN_LINK_RT_LOG` 0x8C | from | log records: step, site, values |
 | `RN_LINK_RT_TRACE` 0x8D | from | a traced step: its records |
 
@@ -211,6 +217,9 @@ The Pi (`dfb_pi`) passes them between the ESP32 and the IDE (its lab port, `docs
 A project can have a second program, `pi(st, s, knobs, dt)`, which the Pi runs (`runner/pi/pi_rt.h`, the same
 `rt_core.c` as the ESP32's, with `R.pi = 1`). It flies nothing itself: it sets knobs of the flight controller's
 program. **+ the Pi's program** in the IDE's file list adds one; deleting it takes it away.
+The Pi keeps it as the ESP32 keeps its own: `pi-program.bin` in dfb_pi's folder (the suite's `design/`; `--keep-pi
+FILE` elsewhere, `-` not at all), written when one loads, removed when a project without `pi` is sent, loaded at
+start, panicked until Run.
 
 The panel says which knobs it sets and what it shows:
 

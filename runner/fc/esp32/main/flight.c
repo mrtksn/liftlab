@@ -38,6 +38,7 @@
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "nvs_flash.h"
+#include "esp_partition.h"
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
 #include "rn_link.h"
@@ -59,6 +60,7 @@ static hw_config HW, HW_next;            /* the wiring in use, and as it will be
 static hw_sensors SENS;
 static TaskHandle_t rt_h, sensor_h, link_h;
 static rt_core *RT;
+static void keep_later(const uint8_t *img, uint32_t len); static void keep_forget(void);   /* (the kept program: below) */
 
 /* ── events: from either core to the link task ── */
 #define NEV 16
@@ -354,6 +356,7 @@ static void setting(const char *line) {
   if (!strcmp(line, "scan")) { if (!RT->panic) { report("scan holds the I2C bus: panic first"); return; } hw_i2c_scan(s, sizeof s); report(s); return; }
   if (!strcmp(line, "save")) { report(hw_save(&HW_next) ? "couldn't save the settings" : "saved; reboot to use them"); return; }
   if (!strcmp(line, "reboot")) { report("rebooting"); vTaskDelay(pdMS_TO_TICKS(100)); hw_outputs_safe(); esp_restart(); }
+  if (!strcmp(line, "forget")) { if (!RT->panic) { report("forget writes flash: panic first"); return; } keep_forget(); report("forgot the kept program: the next start has none"); return; }
   if (!strcmp(line, "defaults")) { hw_defaults(&HW_next); report("the defaults: no motors or servos wired; save and reboot to use them"); return; }
   if (hw_retired(line)) { snprintf(s, sizeof s, "set %s: not used any more (the flight firmware's: the runtime's program does what it did)", line); report(s); return; }
   char err[96];
@@ -372,7 +375,7 @@ static uint32_t frame_limit(uint8_t type) {
 static void on_frame(int type, const uint8_t *p, uint32_t len, int usb) {
   if (type == RN_LINK_PROGRAM) {
     if (usb) { say("programs come by the Pi's UART (link_uart), not the USB port"); return; }
-    char why[128]; rt_load(RT, p, len, why, sizeof why); say(why);
+    char why[128]; if (!rt_load(RT, p, len, why, sizeof why)) keep_later(p, len); say(why);
   } else if (type == RN_LINK_STATUS) rt_status();
   else if (type == RN_LINK_SETTING) { char line[128]; uint32_t k = len < sizeof line - 1 ? len : sizeof line - 1; memcpy(line, p, k); line[k] = 0; setting(line); }
   else if (type == RN_LINK_RT_IN && len >= 4 && len % 4 == 0) {
@@ -384,6 +387,51 @@ static void on_frame(int type, const uint8_t *p, uint32_t len, int usb) {
     uint32_t c[2] = { 0, 0 }; memcpy(c, p, len >= 8 ? 8 : 4);
     portENTER_CRITICAL(&rt_mux); if (rt_ctl_n < 8) { rt_ctl_q[rt_ctl_n][0] = (int)c[0]; rt_ctl_q[rt_ctl_n][1] = (int)c[1]; rt_ctl_n++; } portEXIT_CRITICAL(&rt_mux);
   } else if (type < 0) say("dropped a damaged or oversized frame");
+}
+/* ── the program kept for the next start (the "prog" partition, partitions.csv) ──
+ * [u32 KEEP_MAGIC][u32 bytes][u32 id: rt_image_id][the image]. A program that takes over is written there once the
+ * outputs are held (panic: on the ground, as it starts after a send there): writing flash stalls both cores, which a
+ * flying loop can't have. At power-on it loads like a sent one: panicked (Ready) until the IDE clears it. */
+#define KEEP_MAGIC 0x504b4644u   /* "DFKP" */
+static const esp_partition_t *keep_part(void) { return esp_partition_find_first((esp_partition_type_t)0x40, (esp_partition_subtype_t)0x00, "prog"); }
+static uint8_t *keep_buf; static uint32_t keep_len, keep_id;   /* a loaded program waiting to be written (link task) */
+static void keep_later(const uint8_t *img, uint32_t len) {
+  free(keep_buf); keep_buf = malloc(len); keep_len = len; keep_id = rt_image_id(img, len);
+  if (keep_buf) memcpy(keep_buf, img, len); else say("no memory to keep the program for the next start");
+}
+static int keep_write(const uint8_t *img, uint32_t len, uint32_t id) {
+  const esp_partition_t *p = keep_part(); if (!p || 12 + len > p->size) return -1;
+  const uint32_t h[3] = { KEEP_MAGIC, len, id };
+  if (esp_partition_erase_range(p, 0, (12 + len + 4095) & ~4095u) != ESP_OK) return -1;
+  if (esp_partition_write(p, 12, img, len) != ESP_OK) return -1;
+  return esp_partition_write(p, 0, h, sizeof h) == ESP_OK ? 0 : -1;   /* (the header last: half a write isn't taken) */
+}
+/* each pass of the link task: write the waiting program once it runs and the outputs are held */
+static void keep_poll(void) {
+  if (!keep_buf || RT->pending || RT->cand >= 0) return;
+  if (RT->prog_id != keep_id) { free(keep_buf); keep_buf = 0; return; }   /* (it didn't take over) */
+  if (!RT->panic) return;
+  if (RT->kept_id != keep_id) {
+    if (keep_write(keep_buf, keep_len, keep_id)) say(keep_part() ? "couldn't keep the program in flash" : "can't keep the program: install the firmware again (its flash layout changed)");
+    else RT->kept_id = keep_id;
+  }
+  free(keep_buf); keep_buf = 0;
+}
+static void keep_forget(void) {
+  const esp_partition_t *p = keep_part(); free(keep_buf); keep_buf = 0;
+  if (p) esp_partition_erase_range(p, 0, 4096);
+  RT->kept_id = 0;
+}
+/* at power-on, before the tasks: the kept program into a slot (its words come once the link runs) */
+static void keep_load(void) {
+  const esp_partition_t *p = keep_part(); uint32_t h[3];
+  if (!p) { printf("no flash for a kept program (the partition table is older than this firmware): install it again\n"); return; }
+  if (esp_partition_read(p, 0, h, sizeof h) != ESP_OK || h[0] != KEEP_MAGIC) { printf("no kept program\n"); return; }
+  char why[128];
+  if (h[1] > RT_IMG_CAP || esp_partition_read(p, 12, img_buf, h[1]) != ESP_OK || rt_image_id(img_buf, h[1]) != h[2]) { printf("the kept program is damaged: not loaded\n"); return; }
+  if (rt_load(RT, img_buf, h[1], why, sizeof why)) { printf("the kept program %s\n", why); post("the kept program no longer loads (a firmware update?): send it again"); return; }
+  RT->kept_id = h[2];
+  printf("the kept program: loaded (%lu bytes), panicked until the IDE clears it\n", (unsigned long)h[1]);
 }
 static void link_task(void *arg) {
   static rn_link L; rn_link_init(&L, img_buf, RT_IMG_CAP); L.limit = frame_limit;
@@ -416,6 +464,7 @@ static void link_task(void *arg) {
     if (lb) rt_send(RN_LINK_RT_LOG, logs, lb);
     const uint8_t *tp; const uint32_t tb = rt_trace_take(RT, &tp);
     if (tb) { rt_send(RN_LINK_RT_TRACE, tp, tb); rt_trace_done(RT); }
+    keep_poll();
   }
 }
 
@@ -475,6 +524,7 @@ void app_main(void) {
   hw_outputs_raw(RT->safe, RT->n_out);
   printf("the runtime: %d outputs at their safe values, panicked until the IDE clears it; loop %d Hz; link watch %.2f s; free heap %u bytes\n",
          RT->n_out, HW.rate_hz, (double)RT->hb_s, (unsigned)esp_get_free_heap_size());
+  keep_load();
   link_uart_setup();
   /* the link first: whatever happens next, the Pi hears it */
   if (xTaskCreatePinnedToCore(link_task, "link", 6144, NULL, 5, &link_h, 0) != pdPASS) printf("no memory for the link task\n");

@@ -1,0 +1,7 @@
+# The flight firmware's flash: ESP-IDF's "single app, large" layout at the same offsets (the settings stay where they
+# are; fits a 2 MB flash), and after the app the program the runtime keeps for its next start (flight.c, keep_*).
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  1500K,
+prog,     0x40, 0x00,    0x190000, 64K,

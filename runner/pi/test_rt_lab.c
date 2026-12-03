@@ -123,7 +123,7 @@ int main(int argc, char **argv) {
   pid_t pid = fork();
   if (!pid) {
     dup2(outp[1], 1); dup2(outp[1], 2);
-    execl(dfb, "dfb_pi", "--nav", "/tmp/test_rt_lab.dnc", "--link", name, "--no-navigation", "--port", "14595", "--lab-port", "14594", "--baud", "115200", (char *)0);
+    execl(dfb, "dfb_pi", "--nav", "/tmp/test_rt_lab.dnc", "--link", name, "--no-navigation", "--port", "14595", "--lab-port", "14594", "--baud", "115200", "--keep-pi", "-", (char *)0);
     _exit(1);
   }
   child = pid; signal(SIGINT, stop); signal(SIGTERM, stop);
@@ -173,6 +173,7 @@ int main(int argc, char **argv) {
       rt_step(&R, &S, 0.001f); rt_took(&R, 0.0001f);
     }
     if (R.why_n != why_n) { why_n = R.why_n; say(R.why); }
+    if (serve && R.panic && R.act >= 0 && R.cand < 0 && !R.pending) R.kept_id = R.prog_id;   /* (as the firmware keeps it, flight.c keep_poll: here in memory) */
     if (el >= next_tel) { next_tel = el + 0.005; float t[RT_TEL_MAX]; int m = rt_tel(&R, t); send_frame(mfd, RN_LINK_RT_TEL, t, (uint32_t)m * 4); }
     { static uint8_t lb[1024]; uint32_t m = rt_log_take(&R, lb, sizeof lb); if (m) send_frame(mfd, RN_LINK_RT_LOG, lb, m); }
     { const uint8_t *tp; uint32_t m = rt_trace_take(&R, &tp); if (m) { send_frame(mfd, RN_LINK_RT_TRACE, tp, m); rt_trace_done(&R); } }
