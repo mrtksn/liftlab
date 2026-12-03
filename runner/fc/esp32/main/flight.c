@@ -10,6 +10,7 @@
  *   the camera's flow from the Pi (RN_LINK_RT_FLOW), settings and status; out: RT_TEL, RT_LOG, RT_TRACE and the events.
  *   The Pi is on the USB port's UART (921600 baud by default: baud=), or on pins of its own (link_uart=TX,RX, a second
  *   UART, LB_LINK_UART): then programs come that way, and the USB port stays the console.
+ *   On the S3 and C3 the chip's own USB port (USB Serial/JTAG) takes settings too, as the USB port's UART does.
  *
  * Safety as the firmware sees it:
  *   - from power-on every output is at its safe value: an ESC at its stop pulse (esc_us's third value, else its
@@ -41,6 +42,10 @@
 #include "esp_partition.h"
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
+#include "soc/soc_caps.h"
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+#include "driver/usb_serial_jtag.h"
+#endif
 #include "rn_link.h"
 #include "rt_core.h"
 #include "hw.h"
@@ -267,9 +272,15 @@ static void rt_task(void *arg) {
 
 /* ── the link ── */
 static uint8_t *img_buf, *rt_fr;                       /* a program as it comes; a frame being sent (the largest: a trace) */
+/* The chip's own USB port (the S3's and C3's USB Serial/JTAG, the port a board is flashed by): the same as the USB
+ * port's UART, for LiftLab's installer (settings, show, status; not programs). Written only while a computer listens. */
+static int usbj;
 static void link_out(const uint8_t *fr, uint32_t k) {
   uart_write_bytes(link2 ? (uart_port_t)LB_LINK_UART : LINK, fr, k);
   if (link2) uart_write_bytes(LINK, fr, k);
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+  if (usbj && usb_serial_jtag_is_connected()) usb_serial_jtag_write_bytes(fr, k, 0);
+#endif
 }
 static void rt_send(uint8_t type, const void *p, uint32_t n) {
   const uint32_t k = rn_link_frame(rt_fr, RT_TRACE_CAP + 64, type, p, n);
@@ -437,6 +448,7 @@ static void link_task(void *arg) {
   static rn_link L; rn_link_init(&L, img_buf, RT_IMG_CAP); L.limit = frame_limit;
   const uart_port_t MAIN = link2 ? (uart_port_t)LB_LINK_UART : LINK;
   static rn_link L3; uint8_t *l3buf = link2 ? malloc(512) : 0; if (l3buf) { rn_link_init(&L3, l3buf, 512); L3.limit = frame_limit; }   /* the USB port's own parser */
+  static rn_link LJ; uint8_t *ljbuf = usbj ? malloc(512) : 0; if (ljbuf) { rn_link_init(&LJ, ljbuf, 512); LJ.limit = frame_limit; }   /* the chip's own USB port's */
   static uint8_t rx[256], rx3[128], logs[1024];
   int64_t last_rx = 0, last_rx3 = 0, next_b = 0;
   for (;;) {
@@ -453,6 +465,14 @@ static void link_task(void *arg) {
       if (L3.state != 0 && now - last_rx3 > 50000) rn_link_reset(&L3);
       for (int i = 0; i < n3; i++) { const int type = rn_link_feed(&L3, rx3[i]); if (type) on_frame(type, L3.buf, L3.len, 1); }
     }
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+    if (ljbuf) {
+      static int64_t last_rxj; const int nj = usb_serial_jtag_read_bytes(rx3, sizeof rx3, 0);
+      if (nj > 0) last_rxj = now;
+      if (LJ.state != 0 && now - last_rxj > 50000) rn_link_reset(&LJ);
+      for (int i = 0; i < nj; i++) { const int type = rn_link_feed(&LJ, rx3[i]); if (type) on_frame(type, LJ.buf, LJ.len, 1); }
+    }
+#endif
     now = esp_timer_get_time();
     if (now >= next_b) { next_b = now + 50000; vbatt = HW.batt_pin >= 0 ? hw_battery_read() : pmon_volts(); }
     if (rt_tel_n) {
@@ -475,6 +495,10 @@ static void link_uart_setup(void) {
   const int own = HW.link_tx >= 0;
 #else
   const int own = 0;
+#endif
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+  { usb_serial_jtag_driver_config_t uj = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT(); uj.rx_buffer_size = 512; uj.tx_buffer_size = 4096;
+    usbj = usb_serial_jtag_driver_install(&uj) == ESP_OK; }
 #endif
   uart_driver_install(LINK, own ? 512 : 8192, own ? 1024 : 8192, 0, NULL, 0);
   uart_set_baudrate(LINK, (uint32_t)HW.link_baud);

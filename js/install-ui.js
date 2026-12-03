@@ -435,13 +435,16 @@ async function espSend(bytes, until, ms, msg, what) {
   catch (e) { instMsg(msg, 'Couldn\'t send it: ' + e.message, 'bad'); return null; }
   finally { INST.busy = false; renderUndo(); }
 }
+// ESP-IDF's log lines ("I (274) heap_init: …", coloured or not): the board starting, never an answer
+const INST_BOOT_LINE = /^(?:\x1b?\[[\d;]*m)?[IWEDV] \(\d+\) /;
 async function espSendWiring(motors, servos, msg) {
   const plan=boardWiringPlan(INST.target);
   if(plan.errors.length) { instMsg(msg,plan.errors.join('; '),'bad');return; }
   const custom=Object.values(plan.sensors).some(s=>s.driver==='custom');
   if(custom && !INST.customFirmware) { instMsg(msg,'Custom C drivers require rebuilt firmware. Flash your custom .bin files first, then send these settings.','bad');return; }
   const lines=hardwareSettings(plan);
-  const answer = s => /^set |can't|expected|not a list|at most|unknown|GPIO|reserved|invalid|I2C|compass|sensor|servo_|esc_|firmware|no memory|tof=/.test(s);   // (the board's answer, or why it can't)
+  // (the board's answer, or why it can't; not its boot log, which a port opening restarts it into: "I (91) boot: 3 prog unknown …")
+  const answer = s => !INST_BOOT_LINE.test(s) && /^set |can't|expected|not a list|at most|unknown|GPIO|reserved|invalid|I2C|compass|sensor|servo_|esc_|firmware|no memory|tof=/.test(s);
   for (const [i, l] of lines.entries()) {
     let r = await espSend(dfFrame(LK.SETTING, l), answer, 2000, msg, 'Sending ' + l);
     if (r === null && i === 0 && !/Couldn|Not conn/.test(msg.textContent)) r = await espSend(dfFrame(LK.SETTING, l), answer, 3000, msg, 'Sending ' + l + ' (again: it may still have been starting)');   // (just flashed or connected: it restarts)
