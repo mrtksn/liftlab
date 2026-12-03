@@ -285,7 +285,11 @@ function boardsStart() {
       continue;
     }
     if (!needsProgram(b)) continue;                                 // (the radio and the latches need no flight program)
-    let img; try { img = boardImage(b); } catch (e) { brt.err = `${b.name}: ${e.message}`; return; }
+    let img; try { img = boardImage(b); } catch (e) {
+      brt.err = `${b.name}: ${e.message}`;
+      globalThis.liftlabConsole?.write('error', 'Simulated board', brt.err);
+      return;
+    }
     brt.srcs.set(b.id, boardSrcKey(b.tasks, rnSources()) + '\u0002' + progKey(b));
     if (img.length > w.img_cap()) { brt.err = `${b.name}: the flight program is too big for the board`; return; }
     new Uint8Array(w.memory.buffer, w.img_ptr(), img.length).set(img);

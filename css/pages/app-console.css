@@ -1,0 +1,36 @@
+.app-console-open { align-self: center; margin-inline-end: var(--space-10); }
+html.phone .app-console-open { order: 8; margin-inline-end: 0; }
+.app-console-badge:not([hidden]) {
+  display: inline-block; padding: 1px var(--space-5); min-width: 1.5em;
+  margin-inline-start: var(--space-3); border-radius: 1em;
+  background: var(--bad-soft); color: var(--bad); border: 1px solid currentColor;
+  font: 600 var(--text-xs)/1.35 var(--f-mono); text-align: center;
+}
+.app-console-dialog {
+  width: min(840px, calc(100% - 24px)); max-width: none; box-sizing: border-box;
+  padding: var(--space-16); border: 1px solid var(--line); border-radius: var(--radius-dialog);
+  color: var(--ink); background: var(--panel);
+}
+.app-console-dialog::backdrop { background: rgb(0 0 0 / 42%); }
+.app-console-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-bottom: var(--space-8);
+}
+.app-console-tools h2 { margin: 0 auto 0 0; }
+.app-console-tools input { flex: 1 1 10ch; min-width: 0; }
+.app-console-list {
+  height: 230px; overflow: auto; font: var(--text-xs)/1.55 var(--f-mono);
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-control);
+}
+.app-console-dialog .app-console-list { height: min(55dvh, 500px); }
+.ide-pane .app-console-list { resize: vertical; }
+.app-console-row { padding: var(--space-5) var(--space-8); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; white-space: pre-wrap; }
+.app-console-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-8); color: var(--muted); }
+.app-console-row[data-level="warning"] .app-console-level { color: var(--warn); }
+.app-console-row[data-level="error"] .app-console-level { color: var(--bad); }
+.app-console-location { color: var(--muted); }
+button.app-console-location {
+  border: 0; background: none; padding: 0; color: var(--accent);
+  font: inherit; text-decoration: underline; cursor: pointer;
+}
+.app-console-row pre { white-space: pre-wrap; margin: 0; }
+.app-console-empty { color: var(--muted); margin: var(--space-8); }

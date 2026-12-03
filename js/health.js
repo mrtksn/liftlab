@@ -184,7 +184,11 @@ function sampleHealth(dt) {
 let fc = { vComp: true, jAng: new Map() };
 // The simulator's own events (a part breaking, a restart), shown with the supervisor's in the Health panel.
 let sup = { log: [] };
-function healthEvent(msg, tone = 'info') { sup.log.unshift({ t: S.t, msg, tone }); if (sup.log.length > 12) sup.log.pop(); }
+function healthEvent(msg, tone = 'info') {
+  sup.log.unshift({ t: S.t, msg, tone });
+  if (sup.log.length > 12) sup.log.pop();
+  globalThis.liftlabConsole?.write(tone === 'bad' ? 'error' : tone === 'warn' ? 'warning' : 'info', 'Simulator health', msg);
+}
 function healthStep(dt) { sampleHealth(dt); }
 // The health readings as the supervisor's board gets them (super_core.h super_health).
 function healthReadings() {

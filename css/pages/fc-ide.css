@@ -82,15 +82,7 @@
 .ide-dock-tools .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .ide-pane { margin-top: var(--space-8); }
 .ide-pane[hidden] { display: none; }
-.ide-console, .ide-trace, .ide-problems { height: 230px; overflow: auto; font-family: var(--f-mono); font-size: 11.5px; line-height: 1.55; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-control); padding: var(--space-4) var(--space-8); resize: vertical; margin: 0; }
-.ide-console .row { display: flex; gap: var(--space-8); white-space: pre-wrap; word-break: break-word; }
-.ide-console .row .st { color: var(--muted); min-width: 9ch; text-align: right; }
-.ide-console .row .at { color: var(--accent); cursor: pointer; min-width: 9ch; }
-.ide-console .row .at:hover { text-decoration: underline; }
-.ide-console .row.sys .msg { color: var(--ink-2); font-style: italic; }
-.ide-console .row.bad .msg { color: var(--bad); }
-.ide-console .lb { color: var(--ink-2); }
-.ide-console .vv { color: var(--ink); }
+.ide-trace, .ide-problems { height: 230px; overflow: auto; font-family: var(--f-mono); font-size: 11.5px; line-height: 1.55; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-control); padding: var(--space-4) var(--space-8); resize: vertical; margin: 0; }
 .ide-trace-bar { display: flex; align-items: center; gap: var(--space-6); margin-bottom: var(--space-6); }
 .ide-trace-bar input[type="range"] { flex: 1; }
 .ide-trace-at { font-family: var(--f-mono); font-size: var(--text-xs); color: var(--ink-2); min-width: 22ch; text-align: right; }

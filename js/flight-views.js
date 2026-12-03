@@ -218,19 +218,34 @@ function fvTestKnobs() {
 const fvArmed = () => { const R = rtNow(); return R ? !!R.C.panel.knobs.find(k => k.kind === 'switch' && /arm/i.test(k.name) && R.knobs[k.name] > 0.5) : brt.fcState === 1 || brt.fcState === 2; };
 function fvTestPush() {
   const i = FV.test; if (i == null) return;
-  const u = +document.getElementById('fvTestThr').value, n = actuators().length, say = t => setText(document.getElementById('fvTestWhy'), t);
+  const u = +document.getElementById('fvTestThr').value, n = actuators().length;
+  const say = (text, level = 'warning') => {
+    const note = document.getElementById('fvTestWhy');
+    if (text && text !== FV.testWhy) {
+      const target = typeof droneOn === 'function' && droneOn() ? 'Drone' : 'Simulator';
+      const selection = i === 'all' ? 'All motors' : `Motor ${i + 1}`;
+      globalThis.liftlabConsole?.write(level, 'Motor test', text, { detail: `${target} · ${selection} · ${Math.round(u * 100)}% test throttle` });
+    }
+    FV.testWhy = text;
+    setText(note, text);
+  };
   if (runtimeOn()) {
+    const st = runtimeState();
     const K = fvTestKnobs();
-    if (!K) { say('The program has no motor test: give its panel a slider with "test": "motor" (1 the first motor, one past the last all of them) and one with "test": "throttle", and have tick spin them (the starter does).'); return; }
+    if (!K) {
+      say(!rtNow() ? `No runtime available for the motor test. ${st?.[1] || 'Load the program first.'}`
+        : 'The program has no motor test. Add panel sliders marked "test": "motor" and "test": "throttle", then handle them in tick.', 'error');
+      return;
+    }
     K.R.knobs[K.m.name] = i === 'all' ? n + 1 : i + 1; K.R.knobs[K.t.name] = clamp(u, K.t.min, K.t.max);
-    const st = runtimeState(); say(st && st[0] !== 'Running' ? `The program is ${st[0]}: Run it (Your program, above) and the motors follow.` : fvArmed() ? 'Armed: the program flies, not the test. Turn Arm off.' : '');
+    say(st && st[0] !== 'Running' ? `The program is ${st[0]}. ${st[1]}` : fvArmed() ? 'Turn Arm off to test the motors.' : '');
   } else {
     const why = simBenchSet(i === 'all' ? 0 : i, u);
     if (!why && i === 'all' && brt.bench) { brt.bench.vals = actuators().map(() => u); delete brt.bench.i; }
     say(why ? 'Not now: ' + why : '');
   }
 }
-function fvTestStart(i) { FV.test = i; FV.sel = i === 'all' ? -1 : i; fvTestPush(); clearInterval(FV.testTimer); FV.testTimer = setInterval(fvTestPush, 100); }
+function fvTestStart(i) { FV.testWhy = ''; FV.test = i; FV.sel = i === 'all' ? -1 : i; fvTestPush(); clearInterval(FV.testTimer); FV.testTimer = setInterval(fvTestPush, 100); }
 function fvTestStop() {
   if (FV.test == null) return; FV.test = null; clearInterval(FV.testTimer);
   if (runtimeOn()) { const K = fvTestKnobs(); if (K) K.R.knobs[K.m.name] = 0; } else simBenchSet(-1, 0);

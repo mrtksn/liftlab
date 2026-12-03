@@ -79,6 +79,12 @@ CHECK(events.some(e => e.kind === 'trig'), 'trace() fires its step');
 // errors say which file and line
 const bad = rtCompile({ ...project, files: { ...project.files, pd: 'function pd(st, e, w) {\n  return e + nope;\n}' } });
 CHECK(bad.errors.length === 1 && bad.errors[0].file === 'pd' && bad.errors[0].line === 2, 'an error in pd: ' + JSON.stringify(bad.errors));
+for (const name of ['missingHelper', 'toString']) {
+  const missing = rtCompile({ ...project, files: { ...project.files, pd: `function pd(st, e, w) {\n  return ${name}(e);\n}` } });
+  const error = missing.errors[0];
+  CHECK(error?.file === 'pd' && error.line === 2 && error.reason === `Unknown function "${name}"`,
+    'a missing function identifies the call site: ' + JSON.stringify(missing.errors));
+}
 const rec = rtCompile({ ...project, files: { ...project.files, toUs: 'function toUs(u) { return toUs(u); }' } });
 CHECK(rec.errors.length && /itself/.test(rec.errors[0].reason), 'recursion is refused: ' + (rec.errors[0] || {}).reason);
 const named = rtCompile({ ...project, files: { ...project.files, toUs: 'function other(u) { return u; }' } });

@@ -36,7 +36,7 @@ function dlSafeKnobs(C) {
 }
 function dlUse(prog) {
   DL.prog = prog; const R = DL.rt; if (!R) return;
-  R.C = prog ? prog.C : DL_NOPANEL; R.knobs = dlSafeKnobs(R.C); R.pulses.clear(); R.sticks = null; R.logs = [];
+  R.C = prog ? prog.C : DL_NOPANEL; R.files = prog?.snap.files; R.knobs = dlSafeKnobs(R.C); R.pulses.clear(); R.sticks = null; R.logs = [];
 }
 // The drone now runs snap (sent from here or from the FC lab): remembered for next time, and for the FC lab
 function dlSent(snap) {
@@ -133,9 +133,23 @@ function dlRecord(type, buf, off, len) {
   else if (type === 0x81 || type === 0x82) {
     const s = text(); dlUploadHears(type, s);
     const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s);
+    if (!m) globalThis.liftlabConsole?.runtime('ESP32', s, { step: R.tel?.[0] });
     if (m) R.why = m[1]; else if (type === 0x81) { R.why = s; DL.whyEvT = dlNow(); }
     if (type === 0x82 && !m) { R.logs.push({ step: R.tel ? R.tel[0] : 0, file: 'esp32', text: s }); if (R.logs.length > 200) R.logs.splice(0, 50); }
-  } else if (type === 0) { const s = text(); dlUploadHears(0, s); if (/^pi program:/.test(s) && DL.UP) DL.UP.done = true; }
+  } else if (type === 0) {
+    const s = text(); dlUploadHears(0, s);
+    if (/^pi program:/.test(s) && DL.UP) DL.UP.done = true;
+    globalThis.liftlabConsole?.write(/^pi program: (?!none|\d+ bytes loaded)/.test(s) ? 'error' : 'info', 'Pi', s);
+  } else if (type === 0xA5) {
+    const dv = new DataView(buf, off, len);
+    for (let q = 0; q + 8 <= len;) {
+      const step = dv.getUint32(q, true), site = dv.getUint16(q + 4, true), count = dv.getUint16(q + 6, true);
+      const end = q + 8 + count * 4;
+      if (end > len) break;
+      piLog(R, step, site, new Float32Array(buf.slice(off + q + 8, off + end)));
+      q = end;
+    }
+  } else if (type === 0xA6) globalThis.liftlabConsole?.runtime('Pi program', text());
   else if (type === 0x83 || type === 0x85) DL.flightT = dlNow();
 }
 
@@ -286,7 +300,12 @@ function dlRenderBtn() {
   setText(b.querySelector('.live-lbl'), droneOn() ? 'Disconnect' : on ? 'Connecting…' : 'Connect to drone');
   b.title = on ? 'Disconnect from the drone (its runtime stops the motors when the knobs stop)' : 'The real drone: its program, knobs, charts and the FC lab, through the bridge on this computer';
 }
+let dlLastMessage = '';
 function dlRender() {
+  if (DL.say !== dlLastMessage) {
+    dlLastMessage = DL.say;
+    globalThis.liftlabConsole?.write(DL.sayBad ? 'error' : 'info', 'Drone link', DL.say);
+  }
   dlRenderBtn();
   const sec = $('#liveConnectSec'); if (!sec) return;
   let box = $('#dlStatus');

@@ -105,6 +105,7 @@ function discard() {
   saved(); open(cur); compile(); sys('changes discarded');
 }
 function compile() {
+  const previous = new Set(problems.map(p => JSON.stringify(p)));
   problems = [];
   const C = rtCompile({ files: P0.files, panel: P0.panel, constants: P0.constants });
   for (const e of C.errors || []) problems.push({ file: fileOf(e.file), line: e.line, reason: e.reason });
@@ -112,6 +113,9 @@ function compile() {
   build = C.errors && C.errors.length ? null : { C, files: { ...P0.files }, panelSrc: P0.panel, constantsSrc: P0.constants, cfg };
   if (build) { try { const im = rtImage(C); build.img = im.img; build.bytes = im.bytes; if (im.tooBig) problems.push({ file: 'tick', line: null, reason: `${im.bytes} bytes: more than the ESP32 takes (${RT_IMG_MAX})` }); } catch (e) { problems.push({ file: 'tick', line: null, reason: 'image: ' + e.message }); } }
   if (build && C.pi) { try { const im = rtPiImage(C); build.piImg = im.img; build.piBytes = im.bytes; if (im.tooBig) problems.push({ file: 'pi', line: null, reason: `${im.bytes} bytes: more than the Pi takes (${RT_PI_IMG_MAX})` }); } catch (e) { problems.push({ file: 'pi', line: null, reason: 'image: ' + e.message }); } }
+  for (const { file, line, reason } of problems) {
+    if (!previous.has(JSON.stringify({ file, line, reason }))) liftlabConsole.write('error', 'FC lab compiler', reason, { file, line });
+  }
   showProblems(); fileList(); gutter();
   const B = $('buildInfo');
   if (build) { B.className = 'ide-build'; B.textContent = `${Object.keys(P0.files).length} functions · ${build.bytes.toLocaleString()} bytes · ${build.C.P.fns.tick.maxSteps.toLocaleString()} steps at most a loop` + (build.piImg ? ` · the Pi: ${build.piBytes.toLocaleString()} bytes, ${build.C.panel.pi.hz} a second` : ''); }
@@ -228,10 +232,7 @@ function changesShow() {   // the Send / Discard buttons and the file list's dot
 }
 
 /* ── the console ── */
-const CON_MAX = 1500;
-let conRows = [], conHold = false, conDirty = false, conFilter = '';
-function conAdd(e) { conRows.push(e); if (conRows.length > CON_MAX * 1.2) conRows = conRows.slice(-CON_MAX); conDirty = true; }
-function sys(text, bad) { conAdd({ sys: true, bad, text, t: null }); }
+function sys(text, bad) { liftlabConsole.write(bad ? 'error' : 'info', 'FC lab', text); }
 function valText(parts) {
   let s = '', prevLabel = false;
   for (const p of parts) {
@@ -241,25 +242,12 @@ function valText(parts) {
   }
   return s;
 }
-function conRender() {
-  if (!conDirty || conHold) return; conDirty = false;
-  const L = $('console'), stick = L.scrollTop + L.clientHeight >= L.scrollHeight - 12;
-  const f = conFilter.toLowerCase(), rows = (f ? conRows.filter(r => (r.text || '').toLowerCase().includes(f) || (r.where || '').toLowerCase().includes(f)) : conRows).slice(-400);
-  L.textContent = '';
-  for (const r of rows) {
-    const row = el('div', { class: 'row' + (r.sys ? ' sys' : '') + (r.bad ? ' bad' : '') });
-    row.append(el('span', { class: 'st', text: r.step != null ? `#${r.step}` : '' }));
-    if (r.where) row.append(el('span', { class: 'at', text: r.where, title: 'Go to the line', onclick: () => goTo(r.file, r.line) }));
-    row.append(el('span', { class: 'msg', text: r.text }));
-    L.append(row);
-  }
-  if (stick) L.scrollTop = L.scrollHeight;
-  setText($('nConsole'), conRows.length ? String(Math.min(conRows.length, 9999)) : '');
-}
 function logRecord(b, src, step, t, site, floats, pi) {
+  if (LL && src !== 'bench') return;   // already logged by LiftLab
   const S = b && (pi ? b.C.pi && b.C.pi.sites[site] : b.C.sites[site]); if (!S) return;
   const vals = splitFloats(S, floats), parts = rtDecode(S, k => vals[k]), line = lineOf(b, S.file, S.pos);
-  conAdd({ step, t, file: S.file, line, where: `${pi ? 'pi · ' : ''}${S.file}:${line}`, text: valText(parts), src });
+  liftlabConsole.write('info', src === 'bench' ? 'Bench program' : pi ? 'Pi program' : 'Drone program',
+    valText(parts), { step, file: S.file, line });
 }
 
 /* ── traces: a loop's calls, as a tree ── */
@@ -457,7 +445,14 @@ function benchPlay(on) {
   if (on) { pausedAt = null; if (B0.run) B0.run.P.brk = B0.breaks && B0.breaks.size ? B0.breaks : undefined; pausedShow(); lastFrame = performance.now(); clearTimeout(frameT); frameT = setTimeout(benchFrame, 10); }
 }
 function benchLoop(knobs) {
+  const why = B0.why, piWhy = B0.pi?.why;
   const r = B0.tick(knobs);
+  if (B0.why !== why && /^stopped:/.test(B0.why)) {
+    liftlabConsole.write('error', 'Bench program', B0.why, { step: B0.step, file: B0.stopAt?.file, line: B0.stopAt?.line });
+  }
+  if (B0.pi?.why !== piWhy && /^stopped:/.test(B0.pi?.why)) {
+    liftlabConsole.write('error', 'Bench Pi program', B0.pi.why, { step: B0.step });
+  }
   if (r === 'paused') return r;
   if (r.step % 10 === 0) {   // the scope at 100 Hz
     const t = r.t; B0.run && B0.run.C.panel.show.forEach((n, i) => scopePut(n, t, r.show[i]));
@@ -631,14 +626,17 @@ function onBinary(buf) {
 }
 function onRecord(type, buf, off, len) {
   const text = () => new TextDecoder().decode(new Uint8Array(buf, off, len));
-  if (type === LINK.TEXT) { const s = text(); if (/^pi program:/.test(s) && UP) UP.done = true; uploadHears(type, s); sys('pi: ' + s, /^pi program: (?!none|\d+ bytes loaded)/.test(s)); }
+  if (type === LINK.TEXT) {
+    const s = text(); if (/^pi program:/.test(s) && UP) UP.done = true; uploadHears(type, s);
+    if (!LL) liftlabConsole.write(/^pi program: (?!none|\d+ bytes loaded)/.test(s) ? 'error' : 'info', 'Pi', s);
+  }
   else if (type === LINK.EVENT || type === LINK.REPORT) { const s = text(); uploadHears(type, s); if (type === LINK.EVENT) { D.why = s; D.whyEvT = nowS(); }
     // the runtime's status line ("runtime: PANIC; a program runs; WHY; step …"): its reason now, missed or not
     { const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s); if (m) { D.why = m[1]; return; } }
-    sys((type === LINK.EVENT ? (REC === 'sim' ? 'simulator: ' : 'esp32: ') : '') + nice(s), /^(stopped|panic: (?!from the IDE)|rejected|the new program was rejected)/.test(s)); }
+    if (!LL) liftlabConsole.runtime('ESP32', s); }
   else if (type === LINK.TELEM || type === LINK.LTEL) D.flightT = nowS();
   else if (type === LINK.PI_TEL && len >= 4 * T.S) { D.piTel = new Float32Array(buf.slice(off, off + (len & ~3))); D.piTelT = nowS(); }
-  else if (type === LINK.PI_WHY) { const s = text(); D.piWhy = s; sys('the Pi\'s program: ' + nice(s), /^(stopped|panic: (?!from the IDE))/.test(s)); }
+  else if (type === LINK.PI_WHY) { const s = text(); D.piWhy = s; if (!LL) liftlabConsole.runtime('Pi program', s); }
   else if (type === LINK.PI_LOG) {
     const dv = new DataView(buf, off, len), b = sentBuild;
     for (let q = 0; q + 8 <= len;) {
@@ -793,7 +791,6 @@ function clearPanic() {
 
 /* ── the refresh: the views, ten times a second ── */
 function refresh() {
-  conRender();
   if (target === 'bench') {
     if (B0) {
       const [lab, cls, line, warn] = stateOf(!!B0.run, B0.run && B0.run.stopped, B0.panic, B0.why);
@@ -929,9 +926,6 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'F10') { e.preventDefault(); stepLine(); }
 });
 for (const b of $('dockTabs').querySelectorAll('[role="tab"]')) b.addEventListener('click', () => dock(b.dataset.p));
-$('logFilter').addEventListener('input', () => { conFilter = $('logFilter').value; conDirty = true; });
-$('logPause').addEventListener('click', () => { conHold = !conHold; $('logPause').setAttribute('aria-pressed', String(conHold)); conDirty = true; });
-$('logClear').addEventListener('click', () => { conRows = []; conDirty = true; });
 $('trPick').addEventListener('input', () => { trIdx = +$('trPick').value; trLive = trIdx >= traces.length - 1; traceShow(); });
 $('trPrev').addEventListener('click', () => { trIdx = Math.max(0, trIdx - 1); trLive = false; traceShow(); });
 $('trNext').addEventListener('click', () => { trIdx = Math.min(traces.length - 1, trIdx + 1); trLive = trIdx >= traces.length - 1; traceShow(); });
@@ -979,5 +973,5 @@ function droneIs() {
   loadSent(); knobVal.drone = LL.drone.knobs();
   if (target === 'drone') knobsFor(sentBuild ? sentBuild.panel : build && build.C.panel);
 }
-window.fcIde = { droneIs, panic: panicAll, P0: () => P0, B: () => B0, compile, D: () => D, traces: () => traces, con: () => conRows, design, setTarget };   // (for LiftLab, tests and the console)   // (for tests and the console)
+window.fcIde = { droneIs, panic: panicAll, P0: () => P0, B: () => B0, compile, D: () => D, traces: () => traces, con: liftlabConsole.rows, goTo, design, setTarget };
 })();

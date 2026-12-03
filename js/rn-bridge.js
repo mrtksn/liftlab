@@ -75,7 +75,11 @@ function rnCompile(srcs, tune = rnTuneKey()) {
   RN.compileMs = performance.now() - t0;
   return P;
 }
-function rnEvent(msg, tone) { RN.log.unshift({ t: typeof S !== 'undefined' ? S.t : 0, msg, tone: tone || '' }); RN.log.length = Math.min(RN.log.length, 12); }
+function rnEvent(msg, tone) {
+  RN.log.unshift({ t: typeof S !== 'undefined' ? S.t : 0, msg, tone: tone || '' });
+  RN.log.length = Math.min(RN.log.length, 12);
+  globalThis.liftlabConsole?.write(tone === 'bad' ? 'error' : 'info', 'Flight formulas', msg);
+}
 
 // Load a program straight away (at start, or when the runner is switched on): nothing is flying on it yet.
 function rnRebuild() {

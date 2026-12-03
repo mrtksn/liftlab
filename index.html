@@ -8,6 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,700;1,400&display=swap">
 <link rel="stylesheet" href="css/style.css?v=88a8f7a638">
+<link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
+<script src="js/app-console.js?v=fc38d57ab9"></script>
 </head>
 <body>
 <div class="app">
@@ -17,6 +19,7 @@
       <span>multibody physics · control allocation · flight envelope</span>
     </div>
     <button class="btn icon hdr-more" id="hdrMore" type="button" aria-expanded="false" aria-controls="topBar" aria-label="More controls" title="More: the world, reset, the start and the speed"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg></button>
+    <button class="btn app-console-open" type="button" data-console-open aria-haspopup="dialog" aria-controls="appConsole">Console <span class="app-console-badge" data-console-badge hidden></span></button>
     <div class="hgroup" role="group" aria-labelledby="grpDrone">
       <span class="lbl" id="grpDrone">Selected drone</span>
       <div class="hrow">
@@ -74,6 +77,19 @@
       </div>
     </div>
   </header>
+  <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
+    <header class="app-console-tools">
+      <h2 id="appConsoleTitle">Console</h2>
+      <form method="dialog"><button class="btn" type="submit">Close</button></form>
+    </header>
+    <div class="app-console-tools">
+      <select data-console-level aria-label="Message type"><option value="">All messages</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select>
+      <input data-console-filter type="search" placeholder="Filter" aria-label="Filter the console">
+      <button class="btn" data-console-hold type="button" aria-pressed="false">Hold</button>
+      <button class="btn" data-console-clear type="button">Clear</button>
+    </div>
+    <div class="app-console-list" data-console-list tabindex="0" aria-label="Console messages"></div>
+  </dialog>
 
   <main class="work">
     <aside class="panel" id="airframe" aria-label="Airframe and flight computers">
@@ -674,13 +690,13 @@
 <script src="js/budget.js?v=00771e400d"></script>
 <script src="js/rn-parse.js?v=cc79bcdaf9"></script>
 <script src="js/rn-ops.js?v=4d94d80b2f"></script>
-<script src="js/rn-compile.js?v=deaf3669c2"></script>
+<script src="js/rn-compile.js?v=2db63b9dfd"></script>
 <script src="js/rn-sigs.js?v=261232bc89"></script>
 <script src="js/rn-vm.js?v=f5c9e07ce4"></script>
 <script src="js/rt-program.js?v=74ccfa2f66"></script>
-<script src="js/software.js?v=be33275e80"></script>
+<script src="js/software.js?v=4027f5b7b5"></script>
 <script src="js/rn-wasm.js?v=5ab1ba0bc6"></script>
-<script src="js/rn-bridge.js?v=e89e4956ec"></script>
+<script src="js/rn-bridge.js?v=8b75e059d4"></script>
 <script src="js/flight-physics.js?v=48d2728312"></script>
 <script src="js/sim.js?v=7fe02ab63b"></script>
 <script src="js/tuning.js?v=2a223090a5"></script>
@@ -690,7 +706,7 @@
 <script src="js/multibody.js?v=39780e2134"></script>
 <script src="js/cargo.js?v=91ee5346bf"></script>
 <script src="js/sensors.js?v=fe837baa28"></script>
-<script src="js/health.js?v=cbf60f2e4c"></script>
+<script src="js/health.js?v=b0c34f49a8"></script>
 <script src="js/design-stats.js?v=900c9535f9"></script>
 <script src="js/learn.js?v=4467cad222"></script>
 <script src="js/view3d.js?v=3a3096fdae"></script>
@@ -698,9 +714,9 @@
 <script src="js/pilot.js?v=8e167954e9"></script>
 <script src="js/computers-ui.js?v=e5c9df7e02"></script>
 <script src="js/software-ui.js?v=112781c8e6"></script>
-<script src="js/flight-views.js?v=1ec464865e"></script>
+<script src="js/flight-views.js?v=3ea22d10a9"></script>
 <script src="js/fc-lab-host.js?v=94d712ac46"></script>
-<script src="js/drone-link.js?v=9f6cb1d213"></script>
+<script src="js/drone-link.js?v=a8c1d935d5"></script>
 <script src="js/ui.js?v=5302c0f6f0"></script>
 <script src="js/place-ui.js?v=0ad9ce0b1f"></script>
 <script src="js/cargo-ui.js?v=5679bc1b99"></script>
@@ -735,7 +751,7 @@
 <script src="js/link-nrf24.js?v=963a738f55"></script>
 <script src="js/link-serial.js?v=43560834db"></script>
 <script src="js/peer-air.js?v=82475d500b"></script>
-<script src="js/boards.js?v=5c949f52ef"></script>
+<script src="js/boards.js?v=96f0238012"></script>
 <script src="js/programs.js?v=66a0fde1e7"></script>
 <script src="js/wasm-meter.js?v=3e6eded09b"></script>
 <script src="js/apps.js?v=93c0cbb01e"></script>

@@ -62,17 +62,20 @@ function runtimeChannels(coreB) {
 // Set the board up and load the design's program. 0 if it runs; else brt.err says why.
 function rtStartBoard(w, coreB) {
   const sw = softwareOf(), C = rtCompile(sw.project);
-  if (C.errors.length) { const e = C.errors[0]; brt.err = `Your program: ${e.file}${e.line ? ':' + e.line : ''} ${e.reason}`; brt.fcWhy = brt.err; brt.rt = null; return -1; }
+  if (C.errors.length) {
+    for (const { file, line, reason } of C.errors) globalThis.liftlabConsole?.write('error', 'Simulator compiler', reason, { file, line });
+    const e = C.errors[0]; brt.err = `Your program: ${e.file}${e.line ? ':' + e.line : ''} ${e.reason}`; brt.fcWhy = brt.err; brt.rt = null; return -1;
+  }
   const im = rtImage(C);
-  if (im.tooBig) { brt.err = `Your program: ${im.bytes} bytes, more than the ESP32 takes (${RT_IMG_MAX})`; brt.fcWhy = brt.err; brt.rt = null; return -1; }
+  if (im.tooBig) { brt.err = `Your program: ${im.bytes} bytes, more than the ESP32 takes (${RT_IMG_MAX})`; globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.fcWhy = brt.err; brt.rt = null; return -1; }
   const chans = runtimeChannels(coreB), hb = (hardwareBus(computers(), coreB).rtHb ?? 0.5);
   frIn(w, chans.flatMap(ch => [ch.safe, ch.lo, ch.hi]));
   w.rt_setup(chans.length, 0, 1 / boardTaskHz(coreB, 'core'));   // (no link watch here: the page is the link, and always there)
   new Uint8Array(w.memory.buffer, w.img_ptr(), im.img.length).set(im.img);
   const e = w.rt_load(im.img.length);
-  if (e) { brt.err = 'Your program: ' + cstr(w, w.txt_ptr(), 200); brt.fcWhy = brt.err; brt.rt = null; return -1; }
+  if (e) { brt.err = 'Your program: ' + cstr(w, w.txt_ptr(), 200); globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.fcWhy = brt.err; brt.rt = null; return -1; }
   const knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
-  brt.rt = { C, w, coreB, chans, arm: chans.map(() => 0), t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, hb };
+  brt.rt = { C, w, coreB, chans, files: sw.project.files, arm: chans.map(() => 0), t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, hb };
   if (C.pi) brt.rt.pi = { run: rtPiRunner(C), L: C.pi.layout, panic: true, stopped: 0, why: 'program started (Ready: Run uses its values)', out: C.pi.layout.sets.map(x => x.safe), show: [], next: 0, step: 0, flowT: null };
   return 0;
 }
@@ -126,8 +129,11 @@ function runtimeStep(dt, coreB) {
   R.escWhy = unarmed.length ? `${unarmed.join(', ')} still: an ESC starts only after ${RT_SIM_ESC_ARM} s of pulses at or below its minimum (${esc.min + 25} µs); the program sent more before that. Send the minimum for a second, then throttle up.` : '';
   for (const c of acts) if (!R.chans.some(ch => ch.c === c)) { const st = act.get(c.id); if (st) setThrottle(c, st, 0, 0); }   // (motors not wired to it: still)
   // what it says, and its telemetry and log lines for the page
-  const wn = w.rt_why_n(); if (wn !== R.whyN) { R.whyN = wn; R.why = cstr(w, w.rt_why_ptr(), 96); }
+  const wn = w.rt_why_n();
+  const whyChanged = wn !== R.whyN;
+  if (whyChanged) { R.whyN = wn; R.why = cstr(w, w.rt_why_ptr(), 96); }
   R.tel = rtRead(w, w.rt_tel());
+  if (whyChanged && R.why) globalThis.liftlabConsole?.runtime('Simulator', R.why, { step: R.tel[0] });
   const lb = w.rt_logs();
   if (lb) { const raw = new Uint8Array(w.memory.buffer, w.rt_buf_ptr(), lb).slice(); runtimeLogs(R, raw); if (brt.tap) { brt.tap.push(raw); if (brt.tap.length > 200) brt.tap.splice(0, 100); } }   // (brt.tap: the FC lab's, while it's open)
   // the simulator's own readouts: the true attitude (the runtime keeps its own; it shows what it likes)
@@ -158,15 +164,21 @@ function piStep(R, kv, flow, F) {
       (brt.piTap = brt.piTap || []).push(b); if (brt.piTap.length > 200) brt.piTap.splice(0, 100);
     }
   }
-  if (res.error) { P.stopped = 1; P.panic = true; P.why = 'stopped: ' + res.error; P.out = L.sets.map(x => x.safe); return; }
+  if (res.error) {
+    P.stopped = 1; P.panic = true; P.why = 'stopped: ' + res.error; P.out = L.sets.map(x => x.safe);
+    globalThis.liftlabConsole?.runtime('Simulated Pi', P.why, { step: P.step });
+    return;
+  }
   P.show = res.show;
   if (res.panic && !P.panic) { P.panic = true; P.why = 'panic: the program asked'; R.w.rt_ctl(1, 1); }   // (the flight controller panics too: pi_rt.h)
   P.out = L.sets.map((x, i) => !P.panic && i < res.out.length ? Math.min(x.hi, Math.max(x.lo, res.out[i])) : x.safe);
 }
 function piLog(R, step, site, f) {
-  const S0 = R.C.pi.sites[site]; if (!S0) return;
+  const S0 = R.C.pi?.sites[site]; if (!S0) return;
   let at = 0; const vals = []; for (const p of S0.parts) { if (p.label !== undefined || p.none) continue; const n = tsize(p.t); vals.push(f.subarray(at, at + n)); at += n; }
-  R.logs.push({ step, file: 'pi · ' + S0.file, text: rtDecode(S0, k => vals[k]).map(p => p.label !== undefined ? p.label : rtFmt(p.value)).join(' ') });
+  const text = rtDecode(S0, k => vals[k]).map(p => p.label !== undefined ? p.label : rtFmt(p.value)).join(' ');
+  R.logs.push({ step, file: 'pi · ' + S0.file, text });
+  rtLogMessage(R, S0, step, text, R.drone ? 'Pi program' : 'Simulated Pi program');
   if (R.logs.length > 200) R.logs.splice(0, 50);
 }
 function runtimeLogs(R, b) {
@@ -177,11 +189,18 @@ function runtimeLogs(R, b) {
     if (S0) {
       let at = 0; const vals = []; for (const p of S0.parts) { if (p.label !== undefined || p.none) continue; const n = tsize(p.t); vals.push(f.subarray(at, at + n)); at += n; }
       const parts = rtDecode(S0, k => vals[k]);
-      R.logs.push({ step, file: S0.file, text: parts.map(p => p.label !== undefined ? p.label : rtFmt(p.value)).join(' ') });
+      const text = parts.map(p => p.label !== undefined ? p.label : rtFmt(p.value)).join(' ');
+      R.logs.push({ step, file: S0.file, text });
+      rtLogMessage(R, S0, step, text, R.drone ? 'Drone program' : 'Simulator program');
       if (R.logs.length > 200) R.logs.splice(0, 50);
     }
     q += 8 + nf * 4;
   }
+}
+function rtLogMessage(R, site, step, text, source) {
+  const src = R.files?.[site.file];
+  const line = src && site.pos != null ? src.slice(0, site.pos).split('\n').length : null;
+  globalThis.liftlabConsole?.write('info', source, text, { step, file: site.file, line });
 }
 // The runtime the page shows: the real drone's while connected (drone-link.js), else the simulator's
 const rtNow = () => typeof rtShown === 'function' ? rtShown() : brt.rt;

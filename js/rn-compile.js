@@ -461,17 +461,17 @@ class RnFn {
     }
     this.err(`${node.type} isn't supported in flight code`, node);
   }
-  ident(node) {
+  ident(node, call = false) {
     const b = this.lookup(node.name);
     if (b) {
       if (b.v) { if (b.v.pending && !b.v.t) this.err(`"${node.name}" is used before it's given a value`, node); return b.v; }
       return b;
     }
-    const g = RN_GLOBALS[node.name]; if (g !== undefined) return { t: RT.num, c: g, lb: g, ub: g };
+    if (Object.hasOwn(RN_GLOBALS, node.name)) { const g = RN_GLOBALS[node.name]; return { t: RT.num, c: g, lb: g, ub: g }; }
     if (Object.prototype.hasOwnProperty.call(this.consts, node.name)) return this.constVal(this.consts[node.name], node.name, node);
-    if (this.helpers[node.name] || RN_KERNELS[node.name]) return { k: 'kernel', name: node.name };
+    if (Object.hasOwn(this.helpers, node.name) || Object.hasOwn(RN_KERNELS, node.name)) return { k: 'kernel', name: node.name };
     if (node.name === 'Math' || node.name === 'Array') return { k: 'ns', name: node.name };
-    this.err(`Unknown name "${node.name}"`, node);
+    this.err(`Unknown ${call ? 'function' : 'name'} "${node.name}"`, node);
   }
   // A named constant given to the compiler (opts.consts, such as the design's gains in TUNE): a number, an array of
   // numbers (a read-only block, as a literal array of constants) or a record of those, read with dots.
@@ -830,7 +830,7 @@ class RnFn {
       return this.method(o, cal.prop, node);
     }
     if (cal.type === 'Id' && (cal.name === 'log' || cal.name === 'trace') && !this.lookup(cal.name) && !this.helpers[cal.name]) return cal.name === 'log' ? this.logCall(node) : this.traceCall(node);
-    const f = this.expr(cal);
+    const f = cal.type === 'Id' ? this.ident(cal, true) : this.expr(cal);
     if (f.k === 'fn') return this.inline(f, node.args.map(a => a.type === 'Spread' ? this.err('... isn\'t supported in calls', a) : this.expr(a)), node, node.args);
     if (f.k === 'kernel') return this.kernel(f.name, node);
     this.err('This isn\'t a function', node);
