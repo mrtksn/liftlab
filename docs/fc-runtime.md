@@ -309,7 +309,8 @@ second, and it stays), the others spring back to the middle and reach as far as 
   `hw_outputs_raw` lays them out on the drone. Their safe pulse is the ESC's stop pulse (its minimum if it has none).
 - **The ESCs behave as real ones**: each starts only after 1 s of pulses at or below its minimum +25 µs, and stops
   again without pulses. A program that throttles up sooner leaves its motors still, and the Flight readouts say so.
-- **Its panel** is in the Flight readouts (`js/software-ui.js`): the state as the IDE says it (Ready, Running,
+- **Its panel** is in the **FC lab** tab (`js/software-ui.js`), under the program's card and above what it uses of the
+  ESP32 and its functions (a click opens the lab on one): the state as the IDE says it (Ready, Running,
   Halted, Error), Run, Stop, the knobs, `show` and the last log lines. Run needs the knobs, as on the drone: press it
   once the program has run a moment.
 - **Failures say what happened**: a program that doesn't compile or is too big for the ESP32 (`Error`, file and line),
@@ -326,9 +327,10 @@ spins: wrong, the yaw runs away, as it would on the drone.
 WebSocket to `wifi_bridge.py`'s `/lab` on this computer (`python3 runner/ground/wifi_bridge.py --drone PI`; the
 dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to the ESP32's runtime. While it's up:
 
-- the simulation pauses, and **Flight → Your program** is the drone's ("on the drone"): its state, Run, Stop, the
+- the simulation pauses, and the **FC lab** tab's run card is the drone's ("On the drone"): its state, Run, Stop, the
   knobs, what `tick` shows, its log lines, and **Send the design's program** (its upload: the ESP32's program, then
-  the Pi's or none);
+  the Pi's or none). It starts the knobs safe: the switches off, the throttle and the motor test down, the rest (the
+  gains) at the panel's start values;
 - the flight keys and pads move the stick sliders, the **motor test** spins the drone's motors through the program's
   test knobs, the **Sensors & motors** charts show the drone's measurements, and **Ground → Telemetry** contains the
   artificial horizon. Click the live battery tile to open the **Motors & power** charts.

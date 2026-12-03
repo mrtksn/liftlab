@@ -2,7 +2,7 @@
 // The real drone, from LiftLab: one link (docs/fc-runtime.md, The drone from LiftLab). Ground → Connect to drone opens
 // it: a WebSocket to runner/ground/wifi_bridge.py's /lab on this computer, which relays dfb_pi's lab port on the drone's
 // Pi (runner/pi/lab_tap.h), which talks to the ESP32's runtime. Everything that shows or drives the program then
-// shows and drives the drone's: Flight → Your program (state, Run, Stop, the knobs, what tick shows, its log lines),
+// shows and drives the drone's: the FC lab tab's run card (state, Send, Run, Stop, the knobs, what tick shows, its log lines),
 // the motor test, the Sensors & motors charts, Ground → Airframe, the keys on the stick sliders, Esc to stop; and the
 // FC lab's Drone target, which goes through this link too (liftlabLab.drone). The simulation pauses meanwhile.
 //
@@ -58,9 +58,10 @@ function dlAdopt(id) {
   const D = dlDesign(); if (D && D.id === id) dlSent(D.snap);
 }
 function dlLoadSent() { let s = null; try { s = JSON.parse(localStorage.getItem('fcide.sent') || 'null'); } catch (e) {} return dlProgFrom(s); }
-// Its knobs as the drone should start with them: switches off, the throttle and the tests down, the sticks centred
+// Its knobs as the drone should start with them: switches off, the throttle and the tests down; the rest (the sticks,
+// the gains) as the panel starts them
 function dlSafeKnobs(C) {
-  const k = {}; for (const x of C.panel.knobs) k[x.name] = x.kind === 'switch' ? 0 : x.kind === 'slider' ? (x.stick && x.stick !== 'throttle' ? x.value : x.min) : x.value; return k;
+  const k = {}; for (const x of C.panel.knobs) k[x.name] = x.kind === 'switch' ? 0 : x.kind === 'slider' && (x.stick === 'throttle' || x.test) ? x.min : x.value; return k;
 }
 function dlUse(prog) {
   DL.prog = prog; const R = DL.rt; if (!R) return;
@@ -422,11 +423,10 @@ function dlRender() {
   const sec = $('#liveConnectSec'); if (!sec) return;
   let box = $('#dlStatus');
   if (!box) {
-    const send = UI.button({ class: 'btn', type: 'button', id: 'dlSend', text: 'Send the design\'s program' }); send.addEventListener('click', dlSendDesign);
     const stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'dlStop', text: 'Stop (Esc)' }); stop.addEventListener('click', dlStop);
     const run = UI.button({ class: 'btn', type: 'button', id: 'dlRun', text: 'Run' }); run.addEventListener('click', dlRun);
     box = el('div', { id: 'dlStatus', class: 'dl-status' }, el('dl', { class: 'dl-chain', id: 'dlChain' }), el('p', { class: 'hint steady', id: 'dlProg' }),
-      el('div', { class: 'design-actions', id: 'dlBtns' }, send, run, stop), el('p', { class: 'hint steady one', id: 'dlSay', role: 'status' }));
+      el('div', { class: 'design-actions', id: 'dlBtns' }, run, stop), el('p', { class: 'hint steady one', id: 'dlSay', role: 'status' }));
     sec.append(box);
   }
   const on = droneOn(), now = dlNow(), R = DL.rt;
@@ -435,7 +435,6 @@ function dlRender() {
   const rows = on ? [['Bridge', DL.url], ['Pi', DL.piT > 0 && now - DL.piT < 3 ? `heard${DL.to ? ' (' + DL.to + ')' : ''}` : 'not heard'], ['ESP32', R && R.tel && now - DL.telT < 1.5 ? (st ? st[0] : '–') : 'not heard']] : [];
   if (typeof syncKv === 'function') syncKv($('#dlChain'), rows);
   setText($('#dlProg'), on ? (st && st[1] ? st[1] + '. ' : '') + pr[1] : '');
-  const sendB = $('#dlSend'); sendB.classList.toggle('primary', on && pr[0] === false && !!softwareOf()); sendB.disabled = !on || !softwareOf() || !!(DL.U && !DL.U.done);
   $('#dlRun').disabled = !on || !st || !['Ready', 'Halted', 'Error'].includes(st[0]);
   const say = $('#dlSay'); setText(say, DL.say); say.dataset.tone = DL.sayBad ? 'bad' : '';
 }

@@ -1,11 +1,10 @@
 'use strict';
-// The design's software in LiftLab's panels (software.js; docs/fc-runtime.md): in its own tab, the program at a glance
-// and the way into the FC lab; in the Flight readouts, the program's state, Run and Stop, its knobs and the values
-// it shows, as the FC lab has them.
+// The design's software in LiftLab's panels (software.js; docs/fc-runtime.md): in its own tab, the program at a glance,
+// the way into the FC lab and the program as it runs: its state, Send, Run and Stop, its knobs and the values it shows.
 
 // The FC lab tab: the design's program at a glance (its functions, what it takes of the ESP32, its panel) and the
 // way into the full lab (fc-lab-host.js's overlay)
-const SW_TAB = { of: undefined, drone: '' };
+const SW_TAB = { of: undefined };
 // A function file's head: its parameters, its first comment, its length, where it ends up called from
 function swFnInfo(name, src, files) {
   const sig = (src.match(new RegExp(`function\\s+${name}\\s*\\(([^)]*)\\)`)) || [])[1];
@@ -25,7 +24,7 @@ function renderSoftwareTab(force) {
   const pane = document.getElementById('paneSw'); if (!pane || (pane.hidden && !force)) return;
   const sw = softwareOf();
   if (!force && sw === SW_TAB.of) return;
-  SW_TAB.of = sw; SW_TAB.drone = ''; pane.textContent = '';
+  SW_TAB.of = sw; pane.textContent = '';
   const open = UI.button({ class: 'btn primary', type: 'button', id: 'swOpenLab', text: sw ? 'Open the FC lab' : 'Write one in the FC lab', title: 'Edit the program, run it on the bench, in the simulator or on the drone (full screen)', onclick: () => openFcLab() });
   const row = el('div', { class: 'design-actions' }, open);
   if (sw) {
@@ -36,7 +35,7 @@ function renderSoftwareTab(force) {
   const head = UI.section({ class: 'sec', id: 'swProgSec' }, el('h2', {}, document.createTextNode('Program '), el('small', { id: 'swProgState' })));
   head.append(el('p', { class: 'hint', text: sw
     ? 'What the flight controller runs, the same in the simulator as on the drone\'s ESP32.'
-    : 'This design has no program of its own: LiftLab\'s flight core flies it in the simulator.' }), row, el('p', { class: 'hint steady', id: 'swDrone', hidden: true }));
+    : 'This design has no program of its own: LiftLab\'s flight core flies it in the simulator.' }), row);
   pane.append(head);
   if (!sw) return;
   const files = sw.project.files, C = rtCompile(sw.project);
@@ -79,49 +78,31 @@ function renderSoftwareTab(force) {
         ...(f.about ? [el('span', { class: 'sw-fn-about', text: f.about })] : []))));
   }
   fns.append(list); pane.append(fns);
-  // The panel: the knobs it takes, the values it shows
-  if (C.panel) {
-    const pan = UI.section({ class: 'sec', id: 'swPanelSec' }, el('h2', {}, document.createTextNode('Panel')));
-    const range = k => k.kind === 'slider' || k.kind === 'pi' ? `${rtFmt(k.min)} … ${rtFmt(k.max)}, ${rtFmt(k.value)}` : k.kind;
-    const kt = el('table', { class: 'sw-knobs' }, el('thead', {}, el('tr', {}, el('th', { text: 'Knob' }), el('th', { text: 'Range, start' }), el('th', { text: 'Held by' }))));
-    const tb = el('tbody'); kt.append(tb);
-    for (const k of C.panel.knobs) tb.append(el('tr', {}, el('td', {}, el('code', { text: k.name }), ...(k.label !== k.name ? [document.createTextNode(' ' + k.label)] : [])), el('td', { text: range(k) }),
-      el('td', { text: k.kind === 'pi' ? 'the Pi' : k.stick ? 'stick: ' + k.stick : k.test ? 'motor test' : 'the panel' })));
-    if (C.panel.knobs.length) pan.append(kt); else pan.append(el('p', { class: 'hint', text: 'No knobs.' }));
-    const shown = C.panel.show.concat((C.panel.pi?.show || []).map(n => 'pi.' + n));
-    pan.append(el('h3', { text: 'Shown' }), shown.length ? el('p', { class: 'sw-shown' }, ...shown.map(n => el('code', { text: n }))) : el('p', { class: 'hint', text: 'Nothing.' }));
-    pane.append(pan);
-  }
 }
-// What the drone runs, when one is linked (cheap: the tab's one line)
-function swDroneLine() {
-  const p = document.getElementById('swDrone'); if (!p || document.getElementById('paneSw').hidden) return;
-  const t = typeof droneOn === 'function' && droneOn() && softwareOf() ? 'The drone: ' + dlProgLine()[1] : '';
-  if (t !== SW_TAB.drone) { SW_TAB.drone = t; p.textContent = t; p.hidden = !t; }
-}
-
-// The Flight readouts: the program's panel
+// The FC lab tab's run card: the program as it runs (in the simulator or on the drone): its state, Send, Run and Stop,
+// its knobs, the values it shows, its log lines
 let swPanelKey = '';
 function softwarePanel() {
-  const host = document.getElementById('rpane-flight'); if (!host) return;
+  const host = document.getElementById('paneSw'); if (!host) return;
   let sec = document.getElementById('rtPanelSec');
   if (!runtimeOn()) { if (sec) sec.remove(); swPanelKey = ''; return; }
-  if (!sec) { sec = UI.section({ class: 'sec', id: 'rtPanelSec' }); const st = document.getElementById('statusSec'); if (st?.parentElement === host) st.after(sec); else host.prepend(sec); swPanelKey = ''; }
+  if (!sec) { sec = UI.section({ class: 'sec', id: 'rtPanelSec' }); const at = document.getElementById('swProgSec'); if (!at) return; at.after(sec); swPanelKey = ''; }
   const R = rtNow(), key = R ? R.C.panel.knobs.map(k => k.name + k.kind).join() + '|' + R.C.panel.show.join() + (R.drone ? '|drone' : '') : 'none';
   if (key !== swPanelKey) {
     swPanelKey = key; sec.textContent = '';
     const run = UI.button({ class: 'btn', type: 'button', id: 'rtRun', text: 'Run' }), stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'rtStop', text: 'Stop' });
     run.addEventListener('click', () => runtimeCtl('run')); stop.addEventListener('click', () => runtimeCtl('stop'));
-    sec.append(el('h2', {}, document.createTextNode(R && R.drone ? 'Your program · on the drone ' : 'Your program '), el('small', { id: 'rtState' })), el('p', { class: 'hint steady', id: 'rtWhy' }));
+    sec.append(el('h2', {}, document.createTextNode(R && R.drone ? 'On the drone ' : 'In the simulator '), el('small', { id: 'rtState' })), el('p', { class: 'hint steady', id: 'rtWhy' }));
     if (R && R.drone) { const send = UI.button({ class: 'btn', type: 'button', id: 'rtSendDrone', text: 'Send the design\'s program' }); send.addEventListener('click', dlSendDesign); sec.append(el('p', { class: 'hint steady', id: 'rtDroneProg' }), el('div', { class: 'design-actions' }, send)); }
     if (R && R.pi) sec.append(el('p', { class: 'hint steady', id: 'rtPiWhy' }));
     sec.append(el('div', { class: 'design-actions' }, run, stop));
     if (R) {
       const knobs = el('div', { class: 'rt-knobs' });
       for (const k of R.C.panel.knobs) {
-        const val = el('span', { class: 'rt-v' });
+        const val = el('span', { class: 'rt-v' }), held = k.kind === 'pi' ? 'the Pi' : k.stick ? 'the ' + k.stick + ' stick' : k.test ? 'the motor test' : 'this panel';
+        const about = `${k.name}: ${k.kind === 'slider' || k.kind === 'pi' ? `${rtFmt(k.min)} to ${rtFmt(k.max)}, starts at ${rtFmt(k.value)}` : k.kind}; set by ${held}`;
         let ctl;
-        if (k.kind === 'pi') { ctl = el('span', { class: 'hint', text: 'the Pi sets it' }); val.dataset.pik = k.name; knobs.append(el('label', { class: 'rt-knob' }, el('span', { text: k.label }), ctl, val)); continue; }
+        if (k.kind === 'pi') { ctl = el('span', { class: 'hint', text: 'the Pi sets it' }); val.dataset.pik = k.name; knobs.append(el('label', { class: 'rt-knob', title: about }, el('span', { text: k.label }), ctl, val)); continue; }
         if (k.kind === 'slider') {
           ctl = el('input', { type: 'range', min: k.min, max: k.max, step: k.step, value: R.knobs[k.name] ?? k.value, 'aria-label': k.label });
           const show = () => { val.textContent = (+ctl.value).toFixed(2); };
@@ -131,7 +112,7 @@ function softwarePanel() {
           ctl.addEventListener('click', () => { const on = R.knobs[k.name] ? 0 : 1; runtimeKnob(k.name, on); ctl.textContent = on ? 'On' : 'Off'; ctl.setAttribute('aria-pressed', String(!!on)); });
         } else { ctl = UI.button({ class: 'btn sm', type: 'button', text: 'Press' }); ctl.addEventListener('click', () => runtimeKnob(k.name, 1)); }
         ctl.dataset.knob = k.name; ctl.dataset.kind = k.kind;
-        knobs.append(el('label', { class: 'rt-knob' }, el('span', { text: k.label }), ctl, val));
+        knobs.append(el('label', { class: 'rt-knob', title: about }, el('span', { text: k.label }), ctl, val));
       }
       sec.append(knobs, el('dl', { class: 'rt-show', id: 'rtShow' }), el('pre', { class: 'rt-log', id: 'rtLog' }));
     }
@@ -163,4 +144,4 @@ function softwarePanel() {
     if (L) { const t = R.logs.slice(-6).map(l => `#${l.step} ${l.file}: ${l.text}`).join('\n'); if (L.textContent !== t) L.textContent = t; }
   }
 }
-setInterval(() => { try { softwarePanel(); renderSoftwareTab(); swDroneLine(); } catch (e) { console.error(e); } }, 200);
+setInterval(() => { try { renderSoftwareTab(); softwarePanel(); } catch (e) { console.error(e); } }, 200);
