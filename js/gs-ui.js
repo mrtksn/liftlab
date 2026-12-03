@@ -1,7 +1,6 @@
 'use strict';
-// The Ground station tab: what came down the radio (link.js decodes it into gs), shown with the data displays of
-// gs-widgets.js, and the radio's settings. Nothing here reads the simulator's truth or the boards directly: if the
-// link can't carry it, it isn't here.
+// The Ground station shows the same telemetry snapshots as Flight. Radio instruments also expose data specific
+// to the command module and radio (link.js).
 
 const SUP_WHY = ['', 'a motor is running hot', 'the battery is hot', 'lift margin low', 'a motor has failed', 'lift margin very low', 'a battery cell has failed',
   'battery below 20%', 'battery voltage low', 'roll and pitch can no longer be held', 'not enough lift to stay up', 'battery nearly empty', 'battery overheating'];
@@ -31,11 +30,24 @@ function keepGroundFocus(fn) {
   if (replacement && replacement !== active) { replacement.value = draft.value; replacement.setSelectionRange(draft.start, draft.end); }
 }
 function buildGs() { keepGroundFocus(buildGsContent); }
+function gsTelemetryControls(source) {
+  if (!source.configure) return null;
+  const { hz, logs } = source.preferences();
+  const rate = el('select', { 'aria-label': 'Maximum telemetry rate', id: 'gsTelemetryRate' });
+  for (const n of [0, 10, 25, 50, 100]) rate.append(el('option', { value: n, text: n ? `${n} Hz` : 'Source rate' }));
+  rate.value = String(hz);
+  const log = el('input', { type: 'checkbox', id: 'gsTelemetryLogs' }); log.checked = logs;
+  const apply = () => source.configure({ hz: +rate.value, logs: log.checked });
+  rate.addEventListener('change', apply);
+  log.addEventListener('change', apply);
+  return el('div', { class: 'gs-row' }, el('label', {}, 'Maximum rate ', rate),
+    el('label', {}, log, ' Program logs'), el('span', { class: 'hint', id: 'gsTelemetryApplied' }));
+}
 function buildGsContent() {
   const pane = $('#paneGs');
   // The real-drone action keeps its bound handlers and focus across telemetry rebuilds.
   for (const child of [...pane.children]) if (child.id !== 'liveConnectSec') child.remove();
-  const W = GS_UI.w = {};
+  const W = GS_UI.w = {}, source = TELEMETRY.source, directDrone = source.live && !source.radio;
   const sec = (title, small, src) => { const s = UI.section( { class: 'sec gs-sec' }); s.append(el('h2', { 'data-src': src || 'tlm' }, title, small ? el('small', { text: small }) : '')); pane.append(s); return s; };
   pane.append(srcLegend(['tlm', 'gnd', 'sim', 'you']));
   const grid = (...kids) => el('div', { class: 'gs-grid' }, ...kids);
@@ -142,7 +154,13 @@ function buildGsContent() {
   W.alt = GSW.value('Height', { unit: 'm', dp: 1 }); W.vz = GSW.value('Climb', { unit: 'm/s', dp: 1 });
   W.speed = GSW.value('Speed', { unit: 'm/s', dp: 1 }); W.home = GSW.value('From home', { unit: 'm', dp: 1 });
   W.sats = GSW.value('Satellites', { dp: 0 }); W.gps = GSW.value('Position', { fmt: v => v, text: true });
-  f.append(el('div', { class: 'gs-moderow' }, W.mode.el), W.horizon.el, grid(W.alt.el, W.vz.el, W.speed.el, W.home.el, W.sats.el), W.gps.el);
+  W.range = GSW.value('Range', { unit: 'm', dp: 2 });
+  const vector = v => v.map(x => x.toFixed(2)).join(' / ');
+  W.gyro = GSW.value('Gyro X/Y/Z', { unit: '°/s', fmt: vector, text: true });
+  W.accel = GSW.value('Accel X/Y/Z', { unit: 'm/s²', fmt: vector, text: true });
+  f.append(el('div', { class: 'gs-moderow' }, W.mode.el), W.horizon.el);
+  if (directDrone) f.append(grid(W.alt.el, W.range.el), W.gyro.el, W.accel.el);
+  else f.append(grid(W.alt.el, W.vz.el, W.speed.el, W.home.el, W.sats.el), W.gps.el);
 
   // battery
   const b = sec('Battery');
@@ -151,7 +169,8 @@ function buildGsContent() {
   const cells = () => (gs.v.super && gs.v.super.cells) || battCfg().cells;   // (the pack the pilot put in)
   GS_UI.vN = -1;
   W.vSpark = GSW.sparkline('Voltage, last minute (empty to full)', { dp: 1, n: 120, min: () => 3.2 * cells(), max: () => 4.2 * cells() });
-  b.append(W.batPct.el, grid(W.volts.el, W.amps.el, W.mah.el), W.vSpark.el);
+  if (directDrone) b.append(grid(W.volts.el), W.vSpark.el);
+  else b.append(W.batPct.el, grid(W.volts.el, W.amps.el, W.mah.el), W.vSpark.el);
   {   // a second pack (one for the boards): its voltage, when the flight controller reads it (battery2=)
     const C = computers(), P2 = typeof sensedPack2 === 'function' ? sensedPack2(C, cfg.comps) : null;
     if (P2) { const n = packSpec(C, P2, cfg.comps).cells; W.volts2 = GSW.value(P2.name + ' voltage', { unit: 'V', dp: 2, tone: v => v < 3.3 * n ? 'bad' : v < 3.6 * n ? 'warn' : '' }); b.append(grid(W.volts2.el)); }
@@ -172,10 +191,11 @@ function buildGsContent() {
 
   // motors and the tasks
   const t = sec('Motors and the Pi\'s tasks');
-  W.motors = GSW.columns('Throttle (marked: the supervisor scaled or removed it)');
+  W.motors = GSW.columns(directDrone ? 'Motor commands' : 'Throttle (marked: the supervisor scaled or removed it)');
   W.sup = GSW.value('Supervisor', { fmt: v => v, text: true }); W.margin = GSW.value('Lift margin', { unit: '×', dp: 2, tone: v => v < 1.35 ? 'bad' : v < 1.6 ? 'warn' : '' });
   W.learn = GSW.value('Learning', { fmt: v => v, text: true }); W.cal = GSW.bar('Calibration', { min: 0, max: 100, unit: '%' });
-  t.append(W.motors.el, grid(W.sup.el, W.margin.el), W.learn.el, W.cal.el);
+  t.append(W.motors.el);
+  if (!directDrone) t.append(grid(W.sup.el, W.margin.el), W.learn.el, W.cal.el);
 
   // the latches: what the drone's cargo item says, and commands up
   const cg = GS_UI.cargoSec = sec('Cargo', 'the latches', 'tlm you');
@@ -187,13 +207,18 @@ function buildGsContent() {
   const l = sec('Telemetry messages'); l.id = 'gsMessagesSec';
   W.log = GSW.log(40); l.append(W.log.el);
   // Keep the received instruments together, before connection controls and both logs.
-  const telemetry = sec('Telemetry', 'received from the drone'); telemetry.id = 'gsTelemetrySec';
+  const telemetry = sec('Telemetry'); telemetry.id = 'gsTelemetrySec';
+  telemetry.querySelector('h2').removeAttribute('data-src');
+  telemetry.append(el('p', { class: 'hint', id: 'gsTelemetrySource' }));
+  const controls = gsTelemetryControls(source); if (controls) telemetry.append(controls);
   const instruments = el('div', { class: 'gs-instruments' });
   for (const [section, title] of [[m, 'Map'], [f, 'Flight'], [b, 'Battery'], [t, 'Motors & tasks']]) {
-    section.className = 'gs-instrument'; section.querySelector('h2').replaceWith(el('h3', { text: title })); instruments.append(section);
+    if (directDrone && section === m) { section.remove(); continue; }
+    section.className = 'gs-instrument'; section.querySelector('h2').replaceWith(el('h3', { text: directDrone && section === t ? 'Motors' : title })); instruments.append(section);
   }
   if (typeof fvAirframeNode === 'function') instruments.prepend(fvAirframeNode());   // the airframe from above, its motors' commands (flight-views.js)
   al.className = 'gs-alerts'; al.querySelector('h2').remove();
+  al.hidden = directDrone;
   const cmdHelp = UI.details({ title: 'Command module details', class: 'gs-command-help' }); cmdHelp.append($('#gsCmdNote')); al.append(cmdHelp);
   telemetry.append(al, instruments);
   pane.append(telemetry, r, pe, cg, lg, l);
@@ -336,12 +361,22 @@ function renderLinkLog(has) {
 function renderGs(force) {
   if ($('#paneGs').hidden) return;
   const now = performance.now(); if (!force && now < GS_UI.next) return; GS_UI.next = now + 200;
+  const { source, sample } = TELEMETRY, directDrone = source.live && !source.radio;
+  if (GS_UI.telemetryGeneration !== TELEMETRY.generation) { GS_UI.telemetryGeneration = TELEMETRY.generation; GS_UI.built = false; }
   { const P2 = typeof sensedPack2 === 'function' ? sensedPack2(computers(), cfg.comps) : null, k = P2 ? P2.id + P2.name : ''; if (GS_UI.pack2 !== k) { GS_UI.pack2 = k; GS_UI.built = false; } }   // (a second pack added or gone: its readout)
   { const M = typeof powerMonitor === 'function' ? powerMonitor(computers(), cfg.comps) : null, k = M ? M.channels.map(ch => ch.src ? ch.src.id + ch.src.name : '').join('|') : ''; if (GS_UI.pmonKey !== k) { GS_UI.pmonKey = k; GS_UI.built = false; } }   // (the power monitor's channels changed: their readouts)
   if (!GS_UI.built) buildGs();
-  const W = GS_UI.w, t = brt.t, has = hasTask('tlm');
+  const W = GS_UI.w, t = brt.t, has = !directDrone && hasTask('tlm');
+  setText($('#gsTelemetrySource'), telemetryTitle());
+  if (source.configure) {
+    const applied = source.applied, rate = $('#gsTelemetryRate'), log = $('#gsTelemetryLogs');
+    rate.disabled = log.disabled = !applied;
+    const wanted = source.preferences();
+    setText($('#gsTelemetryApplied'), applied === false ? 'This connection uses its default stream.'
+      : !applied || applied.hz !== wanted.hz || applied.logs !== wanted.logs ? 'Waiting for confirmation…' : 'Applied at source');
+  }
   const gk = computers().ground, gname = `${gk.name === 'Command module' ? '' : gk.name + ', '}${BOARD_KINDS[gk.kind].label}`;
-  setText($('#gsRadioNote'), has ? `The receiver is on ${boardOf('tlm').name}. Its channels fly the drone${hasTask('nav') ? ' (the sticks move its target; arm, take off, hold and home are switches)' : ' (angle mode)'}; everything below came down the link.`
+  setText($('#gsRadioNote'), directDrone ? 'The current drone connection uses runtime telemetry.' : has ? `The receiver is on ${boardOf('tlm').name}. Its channels fly the drone${hasTask('nav') ? ' (the sticks move its target; arm, take off, hold and home are switches)' : ' (angle mode)'}; everything below came down the link.`
     : 'No board runs the Telemetry & radio task (Computers tab): the drone has no radio, so nothing comes down and the simulator\'s pilot reaches the boards directly.');
   setText($('#gsCmdNote'), typeof liveOn === 'function' && liveOn() ? `The real drone: this page is the command module (its program here, over ${live.via === 'wifi' ? 'Wi-Fi through the bridge to ' + (live.target || live.name) : 'Bluetooth LE to ' + live.name}). Your keys, the pads, a gamepad and the bar's switches are its buttons; everything below came from the drone.` : !has ? '' : !brt.gnd ? (brt.err ? `Not running: ${brt.err}` : 'Starting…') : brt.gndErr ? brt.gndErr : `Your keys and the simulator's pilot are the buttons of the command module (${gname}): it shapes them (stickInput${gs.shaped === false ? ', not answering: the raw sticks go up' : ''}), sends the channels and commands to the transmitter module, decodes what comes back and warns (groundAlerts).`);
   if (has && gs.alert) {
@@ -359,7 +394,7 @@ function renderGs(force) {
   setText($('#gsEquiv'), LM.signalNote(radioCfg));
   const real = typeof liveOn === 'function' && liveOn();
   setText(GS_UI.radioSmall, LM.label + (radioTwo() ? ' + ' + RADIO_LINKS[radioCfg2.kind].label : ''));
-  setText(GS_UI.radioMeta, !has ? 'No radio assigned · open to inspect settings' : `${gs.lastAge < 0 ? 'Waiting for telemetry' : gs.lastAge > 5 ? 'Telemetry stale' : 'Receiving telemetry'} · ${real ? 'real drone' : radioCfg.extra + ' dB extra loss'}`);
+  setText(GS_UI.radioMeta, directDrone ? 'Radio diagnostics unavailable on this connection' : !has ? 'No radio assigned · open to inspect settings' : `${gs.lastAge < 0 ? 'Waiting for telemetry' : gs.lastAge > 5 ? 'Telemetry stale' : 'Receiving telemetry'} · ${real ? 'real drone' : radioCfg.extra + ' dB extra loss'}`);
   GS_UI.extraField.refresh();
   $('#gsExtra').disabled = real; $('#gsExtra-n').disabled = real;
   const L = gs.link;
@@ -371,21 +406,22 @@ function renderGs(force) {
   if (has) W.age.set(gs.lastAge >= 0 ? gs.lastAge : null, gs.lastAge >= 0 ? t : null);   // (the command module's own count: −1 until a frame comes)
   if (has && gs.sent) W.chans.set(gs.sent.slice(0, 9).map(v => (v + 1) / 2), t, ['Ail', 'Ele', 'Thr', 'Rud', 'Arm', 'Spd', 'Fly', 'Hold', 'Home']);
 
-  const v = gs.v, at = gs.at;
-  if (v.mode) W.mode.set(v.mode.mode, at.mode, /FS|CRASH|LOST/.test(v.mode.mode) ? 'bad' : /RTH|LAND|\*/.test(v.mode.mode) ? 'warn' : v.mode.mode === 'DISARMED' ? '' : 'good');
-  if (v.attitude) W.horizon.set(v.attitude, at.attitude);
-  if (v.baro) { W.alt.set(v.baro.alt, at.baro); if (v.baro.vz != null) W.vz.set(v.baro.vz, at.baro); }
+  const v = directDrone ? {} : gs.v, at = directDrone ? {} : gs.at;
+  if (!sample?.state && v.mode) W.mode.set(v.mode.mode, at.mode, /FS|CRASH|LOST/.test(v.mode.mode) ? 'bad' : /RTH|LAND|\*/.test(v.mode.mode) ? 'warn' : v.mode.mode === 'DISARMED' ? '' : 'good');
+  if (!sample?.attitude && v.attitude) W.horizon.set(v.attitude, at.attitude);
+  if (!Number.isFinite(sample?.baro ?? sample?.height) && v.baro) { W.alt.set(v.baro.alt, at.baro); if (v.baro.vz != null) W.vz.set(v.baro.vz, at.baro); }
   if (v.gps) { W.speed.set(v.gps.speed, at.gps); W.sats.set(v.gps.sats, at.gps); W.gps.set(`${v.gps.lat.toFixed(6)}°, ${v.gps.lon.toFixed(6)}°, ${v.gps.alt.toFixed(0)} m`, at.gps); }
   if (v.pos) { W.home.set(Math.hypot(v.pos.x, v.pos.y, v.pos.z), at.pos); if (!v.gps) W.speed.set(Math.hypot(v.pos.vx, v.pos.vy), at.pos); }
   if (v.battery) {
-    W.volts.set(v.battery.volts, at.battery); W.amps.set(v.battery.amps, at.battery); W.mah.set(v.battery.mah, at.battery);
+    if (!sample?.battery) W.volts.set(v.battery.volts, at.battery);
+    W.amps.set(v.battery.amps, at.battery); W.mah.set(v.battery.mah, at.battery);
     if (v.super && v.super.soc >= 0) W.batPct.set(v.battery.pct, at.battery);
     if (gs.vN !== GS_UI.vN) { GS_UI.vN = gs.vN; W.vSpark.set(gs.vHist, at.battery); }   // (one point per battery frame, kept by gsRead)
   }
   if (v.packs && W.volts2) W.volts2.set(v.packs.volts2, at.packs);
   if (v.power && GS_UI.pmon) for (const w of GS_UI.pmon) { const i = w.k + 1; if (v.power['use' + i] > 0) { w.v.set(v.power['v' + i], at.power); w.a.set(v.power['a' + i], at.power); w.m.set(v.power['mah' + i], at.power); } }
   if (v.pos || v.nav) W.map.set({ track: gs.trackXY || [], pos: v.pos ? [v.pos.x, v.pos.y] : null, target: v.nav ? [v.nav.tx, v.nav.ty] : null, heading: v.attitude ? v.attitude.yaw : 0 }, at.pos ?? at.nav);
-  if (v.motors) W.motors.set(v.motors.values, at.motors, actuators().map(c => c.name), v.parts ? v.parts.values : null);
+  if (!sample?.motors && v.motors) W.motors.set(v.motors.values, at.motors, actuators().map(c => c.name), v.parts ? v.parts.values : null);
   if (v.super) { W.sup.set((SUP_MODE[v.super.mode] || `mode ${v.super.mode}`) + (v.super.why ? ': ' + (SUP_WHY[v.super.why] || `reason ${v.super.why}`) : ''), at.super); W.margin.set(v.super.margin, at.super); }
   if (v.learn) {
     const lv = v.learn;
@@ -403,7 +439,30 @@ function renderGs(force) {
     GS_UI.cargoBtns.querySelectorAll('button').forEach(x => { x.disabled = !has || !brt.gnd; });
     if (v.cargo) W.cargo.set(v.cargo.values.map((bits, i) => `${(ls[i] || {}).name || 'latch ' + (i + 1)} ${bits & 1 ? 'closed' : 'open'}${bits & 4 ? ' (moving)' : ''}${bits & 8 ? (bits & 2 ? ', loaded' : ', empty') : ''}`).join(' · ') || 'none', at.cargo);
   }
-  W.log.set(gs.log);
+  if (sample) {
+    const seen = field => sample.at?.[field] ?? (directDrone ? sample.received : t);
+    if (sample.state) {
+      const tone = /Error|Halted|Crashed|CRASH|FS|LOST/.test(sample.state) ? 'bad' : /RTH|LAND|\*/.test(sample.state) ? 'warn' : '';
+      W.mode.set(sample.state, seen('state'), tone);
+    }
+    if (sample.attitude) {
+      const { roll, pitch, yaw } = sample.attitude;
+      W.horizon.set({ roll: roll * D2R, pitch: pitch * D2R, yaw: yaw * D2R }, seen('attitude'));
+    }
+    if (Number.isFinite(sample.baro ?? sample.height)) W.alt.set(sample.baro ?? sample.height, seen('baro'));
+    if (Number.isFinite(sample.range)) W.range.set(sample.range, seen('range'));
+    if (sample.gyro?.every(Number.isFinite)) W.gyro.set(sample.gyro, seen('gyro'));
+    if (sample.accel?.every(Number.isFinite)) W.accel.set(sample.accel, seen('accel'));
+    if (Number.isFinite(sample.climb)) W.vz.set(sample.climb, seen('baro'));
+    if (Number.isFinite(sample.speed)) W.speed.set(sample.speed, seen('speed'));
+    if (sample.battery) {
+      W.volts.set(sample.battery.volts, seen('battery'));
+      if (Number.isFinite(sample.battery.amps)) W.amps.set(sample.battery.amps, seen('battery'));
+      if (!source.radio) W.vSpark.set(TELEMETRY.batteryHistory, seen('battery'));
+    }
+    if (sample.motors?.some(Number.isFinite)) W.motors.set(sample.motors, seen('motors'), actuators().map(c => c.name), v.parts?.values);
+  }
+  W.log.set(directDrone ? [] : gs.log);
   if (has) {                                                         // the link's numbers, last 5 s
     const S = linkStats(t), ms = L => L ? `${Math.round(L.avg)} / ${Math.round(L.max)} ms` : '—', ps = x => x < 10 ? x.toFixed(1) : Math.round(x);
     const rows = [null,
@@ -416,7 +475,7 @@ function renderGs(force) {
   if (GS_UI.paused) GS_UI.setPause();                                  // (its count of what came since)
   const key = [radioLogAll, ...['stick', 'cmd', 'msg', 'link'].map(k => GS_UI.logShow[k] !== false), GS_UI.clearId, GS_UI.paused ? GS_UI.paused.n : -1, has].join();
   if (key !== GS_UI.logKey || (radio.logN !== GS_UI.logN && !GS_UI.paused && !GS_UI.press)) { GS_UI.logKey = key; GS_UI.logN = radio.logN; renderLinkLog(has); }   // the link log: when something new came, or what it shows changed
-  for (const w of Object.values(W)) w.age(t);
+  for (const w of Object.values(W)) w.age(directDrone ? now / 1000 : t);
 }
 // A frame's bytes: hex with offsets, then each field.
 function rawView(b) {

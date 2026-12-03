@@ -15,6 +15,19 @@ const DL_URL = 'ws://127.0.0.1:14571/lab';
 const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, NOUT: 9, NSHOW: 10, S: 11 }, DL_SN = 21;   // (rt_core.h's telemetry)
 const DL = { ws: null, up: false, url: '', to: '', rt: null, prog: null, ide: null, info: null, piT: -1, telT: -1, flightT: -1,
   seq: 0, timers: [], U: null, UP: null, wasRunning: false, whyEvT: 0, say: '', sayBad: false };
+const DL_TELEMETRY = {
+  label: 'Drone · Wi-Fi', live: true,
+  preferences() {
+    const hz = Number(instPref('telemetryHz', 0));
+    return { hz: [10, 25, 50, 100].includes(hz) ? hz : 0, logs: instPref('telemetryLogs', 'on') === 'on' };
+  },
+  configure({ hz, logs }) {
+    instSave('telemetryHz', hz);
+    instSave('telemetryLogs', logs ? 'on' : 'off');
+    dlHello();
+  },
+  applied: null,
+};
 const droneOn = () => !!(DL.ws && DL.up);
 // The runtime shown in LiftLab's panels: the drone's while connected, else the simulator's (software.js)
 const rtShown = () => droneOn() ? DL.rt : (typeof brt !== 'undefined' ? brt.rt : null);
@@ -62,10 +75,10 @@ function dlConnect(url) {
   ws.binaryType = 'arraybuffer'; DL.ws = ws; DL.up = false;
   ws.onopen = () => {
     DL.up = true; DL.info = null; DL.piT = DL.telT = DL.flightT = -1; DL.say = 'connected to the bridge'; DL.sayBad = false;
+    DL_TELEMETRY.applied = null; telemetrySelect(DL_TELEMETRY);
     DL.rt = { drone: true, C: DL_NOPANEL, knobs: {}, pulses: new Set(), logs: [], why: '', whyN: null, tel: null, pi: null, escWhy: '' };
     dlUse(dlLoadSent());
-    const hello = () => dlRaw(new Uint8Array([0x68, 0, 0, 0]));
-    hello(); DL.timers = [setInterval(hello, 1000), setInterval(dlKnobs, 50), setInterval(dlRender, 250)];
+    dlHello(); DL.timers = [setInterval(dlHello, 1000), setInterval(dlKnobs, 50), setInterval(dlRender, 250)];
     if (typeof running !== 'undefined') { DL.wasRunning = running; running = false; if (typeof renderRun === 'function') renderRun(); }   // (the simulation waits)
     document.body.classList.add('drone-on'); const p = $('#livePaused'); if (p) { p.hidden = false; p.textContent = 'The simulation is paused while you\'re connected to the real drone. Flight → Your program, the motor test, the charts and Ground → Airframe show the drone; the 3D view and the tiles are the simulator\'s.'; }
     dlRender();
@@ -82,7 +95,7 @@ function dlConnect(url) {
     DL.sayBad = !was;
     document.body.classList.remove('drone-on'); const p = $('#livePaused'); if (p) p.hidden = true;
     if (was && DL.wasRunning && typeof running !== 'undefined') { running = true; if (typeof renderRun === 'function') renderRun(); }
-    if (typeof fvClear === 'function') fvClear();
+    if (was) { telemetrySelect(TELEMETRY_SIM); fvSample(); }
     dlRender();
   };
   dlRender();
@@ -94,6 +107,10 @@ function dlDisconnect() {
   DL.ws.close();
 }
 const dlRaw = b => { if (!droneOn()) return false; DL.ws.send(b); return true; };
+function dlHello() {
+  const { hz, logs } = DL_TELEMETRY.preferences();
+  dlRaw(Uint8Array.of(0x68, 1, hz, logs ? 0 : 1));
+}
 function dlFrame(type, payload) { const b = new Uint8Array(4 + payload.length); b[0] = 0x66; b[1] = type; b.set(payload, 4); return dlRaw(b); }
 function dlCtl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = new DataView(b); dv.setUint32(0, cmd, true); if (arg != null) dv.setUint32(4, arg >>> 0, true); return dlFrame(17, new Uint8Array(b)); }
 // Twenty times a second: the pilot's keys on the stick sliders, then every knob in the panel's order (RT_IN)
@@ -112,7 +129,11 @@ function dlRun() { const f = DL.rt && DL.rt.tel; if (f && ((f[DL_T.FLAGS] | 0) &
 /* ── what it says (lab_tap.h's batches) ── */
 function dlFrom(buf) {
   const b = new Uint8Array(buf), dv = new DataView(buf);
-  if (b[0] === 0x69 && b.length >= 20) { DL.info = { piece: dv.getUint32(4, true) }; DL.piT = dlNow(); return; }
+  if (b[0] === 0x69 && b.length >= 20) {
+    DL.info = { piece: dv.getUint32(4, true) };
+    DL_TELEMETRY.applied = dv.getUint32(16, true) & 2 ? { hz: b[2], logs: !(b[3] & 1) } : false;
+    DL.piT = dlNow(); return;
+  }
   if (b[0] === 0x6d && b.length >= 12) { dlMissing(dv.getUint32(4, true), dv.getUint32(8, true), b.subarray(12)); return; }
   if (b[0] !== 0x62) return;
   DL.piT = dlNow();
@@ -125,8 +146,12 @@ function dlFrom(buf) {
 function dlRecord(type, buf, off, len) {
   const R = DL.rt; if (!R) return;
   const text = () => new TextDecoder().decode(new Uint8Array(buf, off, len));
-  if (type === 0x8B && len >= 4 * DL_T.S) {
-    const f = new Float32Array(buf.slice(off, off + (len & ~3))); R.tel = f; DL.telT = dlNow();
+  if (type === 0x8B && len >= 4 * (DL_T.S + DL_SN) && len % 4 === 0) {
+    const f = new Float32Array(buf.slice(off, off + len));
+    const nOut = f[DL_T.NOUT], nShow = f[DL_T.NSHOW];
+    if (!Number.isInteger(nOut) || nOut < 0 || !Number.isInteger(nShow) || nShow < 0 ||
+        DL_T.S + DL_SN + nOut + nShow > f.length || !Number.isFinite(f[DL_T.TIME])) return;
+    R.tel = f; DL.telT = dlNow();
     const wn = f[DL_T.WHY]; if (wn !== R.whyN) { const first = R.whyN == null; R.whyN = wn; if (first || dlNow() - DL.whyEvT > 0.5) dlRaw(new Uint8Array([0x73, 0, 0, 0])); }
     dlSample(f);
   } else if (type === 0x8C) { if (DL.prog) runtimeLogs(R, new Uint8Array(buf.slice(off, off + len))); }
@@ -157,33 +182,29 @@ function dlRecord(type, buf, off, len) {
 // Each motor's command 0–1 from its output as sent (µs through its ESC's range; a brushed motor's duty), in
 // actuators() order
 function dlMotorU(f) {
-  f = f || (DL.rt && DL.rt.tel); const acts = actuators(); if (!f) return acts.map(() => 0);
-  const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return acts.map(() => 0);
+  const acts = actuators();
+  const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return [];
   const nOut = f[DL_T.NOUT] | 0, base = DL_T.S + DL_SN, by = new Map();
   runtimeChannels(coreB).forEach((ch, i) => {
     if (i >= nOut || !ch.c) return; const v = f[base + i];
     by.set(ch.c.id, ch.kind === 'esc' ? clamp((v - ch.min) / (ch.max - ch.min), 0, 1) : clamp(v, 0, 1));
   });
-  return acts.map(c => by.get(c.id) || 0);
+  return acts.map(c => by.get(c.id));
 }
 function dlSample(f) {
-  if (typeof fvPut !== 'function') return;
-  const t = f[DL_T.TIME];
-  if (FV.owner !== 'drone' || t < FV.lastT) { fvClear(); FV.owner = 'drone'; }
-  if (t - FV.lastT < 0.018) return;   // (50 a second, as the simulator's)
-  FV.lastT = t;
   const s = f.subarray(DL_T.S, DL_T.S + DL_SN), R2 = 180 / Math.PI;
-  ['gx', 'gy', 'gz'].forEach((k, i) => fvPut(k, t, s[1 + i] * R2)); ['ax', 'ay', 'az'].forEach((k, i) => fvPut(k, t, s[4 + i]));
-  dlMotorU(f).forEach((u, i) => fvPut('m' + i, t, u));
   const R = DL.rt, thr = R.C.panel.knobs.find(k => k.stick === 'throttle');
-  if (thr) fvPut('thr', t, (R.knobs[thr.name] - thr.min) / (thr.max - thr.min));
-  if (s[17] > 0) fvPut('vbatt', t, s[17]);
-  if (s[12]) fvPut('baro', t, s[13]);
-  if (s[15]) fvPut('range', t, s[16]);
   const nOut = f[DL_T.NOUT] | 0, nShow = f[DL_T.NSHOW] | 0, base = DL_T.S + DL_SN + nOut;
-  R.C.panel.show.slice(0, nShow).forEach((n, i) => fvPut('show.' + n, t, f[base + i]));
+  telemetryPublish(DL_TELEMETRY, {
+    time: f[DL_T.TIME],
+    gyro: Array.from(s.subarray(1, 4), x => x * R2), accel: Array.from(s.subarray(4, 7)),
+    motors: dlMotorU(f),
+    throttle: thr ? (R.knobs[thr.name] - thr.min) / (thr.max - thr.min) : undefined,
+    battery: s[17] > 0 ? { volts: s[17] } : undefined,
+    baro: s[12] ? s[13] : undefined, range: s[15] ? s[16] : undefined,
+    state: runtimeState()?.[0], show: R.C.panel.show.slice(0, nShow).map((name, i) => [name, f[base + i]]),
+  });
 }
-const dlTime = () => DL.rt && DL.rt.tel ? DL.rt.tel[DL_T.TIME] : 0;
 
 /* ── the runtime's state, for software.js runtimeState ── */
 function dlState() {

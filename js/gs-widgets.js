@@ -110,7 +110,7 @@ const GSW = (() => {
       set(vals, at, names, marks) {
         t = at;
         if (cells.length !== vals.length) { row.textContent = ''; cells = vals.map((v, i) => { const w = mk('span', 'w-colwrap'), c = mk('span', 'w-col'), f = mk('i'), n = mk('em', null, names ? names[i] : String(i + 1)); c.append(f); w.append(c, n); row.append(w); return { f, c }; }); }
-        vals.forEach((v, i) => { cells[i].f.style.height = (clamp(v, 0, 1) * 100).toFixed(0) + '%'; cells[i].c.title = `${names ? names[i] : 'motor ' + (i + 1)}: ${Math.round(v * 100)}%`;
+        vals.forEach((v, i) => { const known = Number.isFinite(v); cells[i].f.style.height = known ? (clamp(v, 0, 1) * 100).toFixed(0) + '%' : '0%'; cells[i].c.title = `${names ? names[i] : 'motor ' + (i + 1)}: ${known ? Math.round(v * 100) + '%' : '—'}`;
           const mk2 = marks && marks[i]; cells[i].c.dataset.tone = mk2 == null ? '' : mk2 < 0 ? 'bad' : mk2 < 0.97 ? 'warn' : ''; });
       },
       age(now) { staleness(el, t, now); },

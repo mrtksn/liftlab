@@ -8,6 +8,8 @@
  *   to the Pi
  *     'h' 0 0 0                        hello: send me the stream for the next LAB_HOLD seconds (say it every second).
  *                                      The latest hello's sender gets it (one at a time). Answered with 'i'.
+ *     'h' 1 HZ QUIET                   hello with telemetry preferences: cap runtime snapshots at HZ (0 = native rate),
+ *                                      QUIET bit 0 omits program log records. Events, commands and traces bypass this.
  *     'p' 0 0 0 ID TOTAL OFF DATA      a piece of a program image (u32s; DATA: LAB_PIECE bytes at OFF, a multiple of it,
  *                                      the last piece fewer). ID: the sender's for this image (a new ID or TOTAL starts a
  *                                      new one; not its CRC: every image ends in its own CRC-32, so all of them have the
@@ -22,7 +24,8 @@
  *                                      and RN_LINK_RT_CTL, and RN_LINK_SETTING (docs/fc-runtime.md); at most 200 bytes
  *   from the Pi
  *     'i' VER 0 0 PIECE CAP BAUD FLAGS (u32s) this tap: its piece size, the largest image, the link's speed; flags
- *                                      1: programs can go (a UART; not MQTT)
+ *                                      1: programs can go (UART). 2: telemetry preferences supported, with HZ and
+ *                                      QUIET in bytes 2 and 3 of the reply.
  *     'm' 0 0 0 ID TOTAL BITS          the pieces of that image here, bit k of byte k/8: piece k
  *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
  *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
@@ -63,6 +66,8 @@
 #define LAB_HOLD 3.0                    /* [s] the stream goes on this long after a hello */
 #define LAB_BATCH_S 0.02                /* [s] records wait this long at most */
 #define LAB_TEXT 0                      /* a record of this tap's own words */
+#define LAB_PI_TEL 0xA4
+#define LAB_PI_LOG 0xA5
 #define LAB_TRACE_PIECE 1200            /* [bytes] a runtime trace goes to the page in pieces of this */
 /* LAB_PI: the Pi's own sensors and what its navigation makes of them, 50 times a second while a page listens
  * (dfb_pi.c), LAB_PI_N little-endian floats:
@@ -97,6 +102,8 @@ typedef struct {
   int fd;                               /* the socket, or -1: off */
   uint32_t baud; int uart;              /* the link to the ESP32: its speed; 1 a UART (programs can go), 0 MQTT */
   struct sockaddr_in to; double to_t;   /* who listens, and its last hello */
+  unsigned telemetry_hz, quiet_logs;
+  double fc_tel_next, pi_tel_next;
   uint8_t out[LAB_DGRAM]; int out_n, out_k; double out_t;   /* the batch being filled: bytes, records, its first's time */
   uint32_t id, total;                   /* the image coming: the sender's ID for it, its size */
   uint8_t got[LAB_IMG_MAX / LAB_PIECE + 1];
@@ -130,6 +137,12 @@ static void lab_flush(lab_tap *T) {
 /* One record into the batch (sent when full, LAB_BATCH_S old, or now). */
 static void lab_record(lab_tap *T, int type, const void *p, uint32_t n, double t, int now) {
   if (!lab_listening(T, t)) return;
+  if (T->quiet_logs && (type == RN_LINK_RT_LOG || type == LAB_PI_LOG)) return;
+  if (T->telemetry_hz && (type == RN_LINK_RT_TEL || type == LAB_PI_TEL)) {
+    double *next = type == RN_LINK_RT_TEL ? &T->fc_tel_next : &T->pi_tel_next;
+    if (t + 1e-6 < *next) return;
+    *next = t + 1.0 / T->telemetry_hz;
+  }
   uint32_t padded = (n + 3) & ~3u;
   if (8 + padded + 4 > LAB_DGRAM) return;                    /* (never: the largest is TUNE_LTEL, under 1 KB) */
   if (T->out_n + 8 + (int)padded > LAB_DGRAM || T->out_k == 255) lab_flush(T);
@@ -190,9 +203,17 @@ static void lab_poll(lab_tap *T, int link, double t) {
     if (n < 4) { if (n < 0) break; continue; }
     if (d[0] == 'h') {
       int fresh = !lab_listening(T, t) || T->to.sin_addr.s_addr != from.sin_addr.s_addr || T->to.sin_port != from.sin_port;
-      if (fresh) lab_flush(T);
+      unsigned hz = d[1] == 1 && (!d[2] || (d[2] >= 5 && d[2] <= 200)) ? d[2] : 0;
+      unsigned quiet = d[1] == 1 ? d[3] & 1u : 0;
+      if (fresh || hz != T->telemetry_hz || quiet != T->quiet_logs) {
+        lab_flush(T);
+        T->telemetry_hz = hz; T->quiet_logs = quiet;
+        T->fc_tel_next = T->pi_tel_next = 0;
+      }
       T->to = from; T->to_t = t;
-      uint8_t r[20] = { 'i', 1 }; uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, (uint32_t)(T->uart ? 1 : 0) }; memcpy(r + 4, v, sizeof v);
+      uint8_t r[20] = { 'i', 1, (uint8_t)hz, (uint8_t)quiet };
+      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | (T->uart ? 1u : 0u) };
+      memcpy(r + 4, v, sizeof v);
       sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)&from, sizeof from);
       if (fresh) lab_say(T, t, "%s:%d listens", inet_ntoa(from.sin_addr), ntohs(from.sin_port));
     } else if ((d[0] == 'p' && n >= 16) || (d[0] == 'g' && n >= 12)) {

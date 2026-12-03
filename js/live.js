@@ -106,6 +106,8 @@ function liveStart(dev, G, url) {
   running = false; renderRun();
   radioReset();
   const wifi = !dev;
+  live.telemetry = { label: wifi ? 'Drone · Wi-Fi radio bridge' : 'Drone · Bluetooth', live: true, radio: true };
+  telemetrySelect(live.telemetry);
   Object.assign(live, { on: true, state: 'connecting', via: wifi ? 'wifi' : 'ble', dev, ws: null, url: url || '', target: wifi ? liveDroneHost() : '',
     g: G.g, name: wifi ? 'the drone (Wi-Fi)' : dev.name || 'the drone', t0: performance.now() / 1000 - 1, rx: [], writing: false, pend: null,
     arm: false, fly: false, landing: 0, stillT: 0, lastRx: -1, sent: 0, got: 0, bad: 0, wErr: 0, mtu: 0, tries: 0, stopAsk: 0, slow: 0 });
@@ -183,6 +185,7 @@ function liveDropped() {
 function liveStop() {
   if (!live.on) return;
   live.on = false; live.state = 'off';
+  if (TELEMETRY.source === live.telemetry) telemetrySelect(TELEMETRY_SIM);
   clearInterval(live.timer); clearTimeout(live.retry);
   const d = live.dev, ws = live.ws; live.dev = null; live.up = null; live.ws = null;
   if (ws) { try { ws.close(); } catch (e) {} }

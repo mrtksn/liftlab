@@ -395,4 +395,16 @@ function gsRead() {
     gs.log.unshift(m); if (gs.log.length > 60) gs.log.length = 60; gs.nmsg++;
   }
   gs.nIn = nm;
+  if (typeof liveOn === 'function' && liveOn() && gs.lastAge >= 0) {
+    const time = at(gs.lastAge);
+    if (TELEMETRY.sample?.time === time) return;
+    const recent = key => t - gs.at[key] <= 5 ? gs.v[key] : undefined;
+    const a = recent('attitude');
+    telemetryPublish(live.telemetry, {
+      time, attitude: a && { roll: a.roll * R2D, pitch: a.pitch * R2D, yaw: a.yaw * R2D },
+      battery: recent('battery'), baro: recent('baro')?.alt, climb: recent('baro')?.vz,
+      motors: recent('motors')?.values, state: recent('mode')?.mode,
+      at: { attitude: gs.at.attitude, battery: gs.at.battery, baro: gs.at.baro, motors: gs.at.motors, state: gs.at.mode },
+    });
+  }
 }

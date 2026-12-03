@@ -336,6 +336,19 @@ and says whether it is the design's. Checked against `runner/pi/test_rt_lab --se
 dfb_pi) through `wifi_bridge.py`: connect, send the design's starter, Run, arm, the throttle and roll keys, Esc, the
 motor test (one motor, all), the charts and airframe, the FC lab's arm, stop and its own upload.
 
+### Telemetry and bandwidth
+
+Ground and Flight read the same telemetry snapshots. The simulator, Wi-Fi runtime link, and legacy radio
+decoder publish the fields they have through `js/telemetry.js`. The current source and the age of its last
+sample appear in both views. The runtime sends the IMU readings, battery voltage, barometer and range when
+available, motor outputs, and the program's `show` values. Attitude and GPS depend on the source.
+
+On the Wi-Fi runtime link, **Ground → Telemetry** can cap the rate of ESP32 and Pi snapshots and omit
+program logs. The Pi applies the preferences before sending packets over Wi-Fi. Commands, heartbeat,
+events and requested traces keep their existing paths. The cap applies to each of the two snapshot
+streams. Older Pi builds use the default stream. The WebSocket bridge forwards the preferences as it
+forwards the other lab datagrams.
+
 ### The plan from here (software-defined drones)
 
 1. **Done**: LiftLab's simulator runs runtime programs, the same C as the drone.

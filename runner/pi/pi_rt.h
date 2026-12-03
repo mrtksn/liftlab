@@ -25,8 +25,6 @@
 #define PI_RT_FRESH 0.15        /* [s] the IDE's knobs are fresh this long (it sends 20 a second): the Pi sends its own frames only meanwhile */
 #define PI_RT_TEL_HZ 50.0       /* its telemetry to the page */
 #define PI_RT_ONLY 2            /* RT_CTL's argument: this command is for the Pi's program, not the ESP32's */
-#define LAB_PI_TEL 0xA4
-#define LAB_PI_LOG 0xA5
 #define LAB_PI_WHY 0xA6
 /* The layout after 'g' 1 0 0 ID TOTAL, little-endian: f32 hz, u32 knobs (the flight controller's), u32 n (the knobs
  * this program sets, ≤ RT_OUT_MAX), then n of: u32 index among the knobs, f32 its value while the program isn't
