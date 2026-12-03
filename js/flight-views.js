@@ -6,8 +6,7 @@
 //   with a program runs it through the program's own knobs (a panel slider marked "test": "motor" and one "test":
 //   "throttle", as the starter has them), the way it would on the drone; one without (the old flight core) straight
 //   to its ESC (simBenchSet);
-// - the airframe from above (Ground → Telemetry): the motors where they sit, which way they spin, each filled by its
-//   command, the centre of mass, the IMU, a scale; its mass, span and what a hover needs.
+// - the airframe from above (Ground → Telemetry): the motor layout, spin directions, centre of mass, IMU and scale.
 // The simulated drone feeds them (fvSample, from pushHist: 50 times a simulated second, the selected drone only).
 
 const FV = { rings: new Map(), lastT: -Infinity, charts: [], builtKey: '', hoverT: null, tNow: 0, paused: false,
@@ -46,7 +45,7 @@ function fvSample() {
   const R = qmat(S.q);
   const imu = fvImu(), L = imu && sens.get(imu.id);
   const rt = brt.rt, thr = rt?.C.panel.knobs.find(k => k.stick === 'throttle');
-  const b = hread?.b;
+  const b = hread?.b, pack2 = sensedPack2(computers(), cfg.comps), other = pack2 && S.packs?.get(pack2.id);
   telemetryPublish(TELEMETRY_SIM, {
     time: t, owner,
     attitude: { roll: Math.atan2(R[7], R[8]) * R2D, pitch: Math.asin(clamp(-R[6], -1, 1)) * R2D, yaw: Math.atan2(R[3], R[0]) * R2D },
@@ -54,13 +53,14 @@ function fvSample() {
     motors: actuators().map(c => act.get(c.id)?.u),
     throttle: thr ? (rt.knobs[thr.name] - thr.min) / (thr.max - thr.min) : undefined,
     battery: b?.V > 0 ? { volts: b.V, amps: b.I } : undefined,
+    battery2: other ? { volts: other.V, amps: other.I } : undefined,
     height: S.p[2], climb: S.v[2], speed: Math.hypot(S.v[0], S.v[1]), baro: est.drv?.baro?.alt,
     state: S.crashed ? 'Crashed' : rt ? runtimeState()?.[0] : undefined, show: fvShow(),
   });
 }
 function fvReadSample(sample) {
   if (!sample) { fvClear(); return; }
-  const { time: t, attitude, gyro, accel, motors, throttle, battery, height, baro, range, show } = sample;
+  const { time: t, attitude, gyro, accel, motors, throttle, battery, battery2, height, baro, range, show } = sample;
   if (t < FV.lastT) fvClear();
   if (t - FV.lastT < 0.018) return;
   FV.lastT = t;
@@ -70,6 +70,9 @@ function fvReadSample(sample) {
   motors?.forEach((u, i) => fvPut('m' + i, t, u));
   fvPut('thr', t, throttle);
   fvPut('vbatt', t, battery?.volts);
+  fvPut('vbatt2', t, battery2?.volts);
+  fvPut('amps', t, battery?.amps);
+  fvPut('amps2', t, battery2?.amps);
   fvPut('h', t, height);
   fvPut('baro', t, baro);
   fvPut('range', t, range);
@@ -79,6 +82,10 @@ TELEMETRY.listeners.add(fvReadSample);
 
 /* ── the charts ── */
 const FV_GROUPS = [{ id: 'att', name: 'Attitude & IMU' }, { id: 'mot', name: 'Motors & power' }, { id: 'hgt', name: 'Height' }, { id: 'prog', name: 'Your program' }, { id: 'all', name: 'All' }];
+function fvPowerSeries(keys) {
+  const labels = ["Motors' pack", 'Second pack'];
+  return keys.flatMap((k, i) => i === 0 || FV.rings.has(k) ? [{ k, label: labels[i], color: fvColor(i) }] : []);
+}
 function fvChartDefs() {
   const xyz = (keys, names) => keys.map((k, i) => ({ k, label: names[i], color: fvColor(i) }));
   const motors = actuators().map((c, i) => ({ k: 'm' + i, label: c.name || 'M' + (i + 1), color: fvColor(i) }));
@@ -89,13 +96,20 @@ function fvChartDefs() {
     { g: 'att', id: 'gyro', title: 'Gyro (the IMU\'s own axes)', unit: '°/s', series: xyz(['gx', 'gy', 'gz'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
     { g: 'att', id: 'acc', title: 'Accelerometer (specific force, the IMU\'s axes)', unit: 'm/s²', series: xyz(['ax', 'ay', 'az'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
     { g: 'mot', id: 'mot', title: 'Motor commands', unit: '0–1', fixed: [0, 1], series: [...motors, ...(thr ? [{ k: 'thr', label: 'throttle stick', ref: true }] : [])] },
-    { g: 'mot', id: 'batt', title: 'Battery', unit: 'V', series: [{ k: 'vbatt', label: 'pack', color: fvColor(0) }] },
+    { g: 'mot', id: 'batt', title: 'Battery voltage', unit: 'V', series: fvPowerSeries(['vbatt', 'vbatt2']) },
+    ...(FV.rings.has('amps') || FV.rings.has('amps2') ? [
+      { g: 'mot', id: 'amps', title: 'Battery current', unit: 'A', series: fvPowerSeries(['amps', 'amps2']) },
+    ] : []),
     { g: 'hgt', id: 'h', title: 'Height', unit: 'm', series: [...(real ? [] : [{ k: 'h', label: 'true', color: fvColor(0) }]), { k: 'baro', label: 'barometer', color: fvColor(1) }, ...(real ? [{ k: 'range', label: 'rangefinder', color: fvColor(2) }] : [])] },
   ];
   if (show.length) defs.push({ g: 'prog', id: 'show', title: 'What tick shows', unit: '', series: show.map((n, i) => ({ k: 'show.' + n, label: n, color: fvColor(i) })) });
   return defs;
 }
-const fvKey = () => { const rt = rtNow(); return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', TELEMETRY.source.label, FV.group].join('|'); };
+const fvKey = () => {
+  const rt = rtNow();
+  return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', TELEMETRY.source.label,
+    FV.group, ...['vbatt2', 'amps', 'amps2'].map(k => FV.rings.has(k))].join('|');
+};
 function fvBuildCharts() {
   const sec = document.getElementById('fvChartsSec'); if (!sec) return;
   FV.builtKey = fvKey();
@@ -104,7 +118,7 @@ function fvBuildCharts() {
   const tabs = sec.querySelector('.fv-tabs'); tabs.textContent = '';
   for (const g of groups) {
     const n = g.id === 'all' ? defs.length : defs.filter(d => d.g === g.id).length;
-    tabs.append(el('button', { type: 'button', role: 'tab', 'aria-selected': String(g.id === FV.group), onclick: () => { FV.group = g.id; fvStore.set('group', g.id); fvBuildCharts(); } }, g.name, el('span', { class: 'n', text: String(n) })));
+    tabs.append(el('button', { type: 'button', role: 'tab', 'data-chart-group': g.id, 'aria-selected': String(g.id === FV.group), onclick: () => fvSelectGroup(g.id) }, g.name, el('span', { class: 'n', text: String(n) })));
   }
   const box = sec.querySelector('.fv-charts'); box.textContent = ''; FV.charts = [];
   const hidden = fvStore.get('hidden', {});
@@ -125,6 +139,19 @@ function fvBuildCharts() {
     canvas.addEventListener('pointerleave', () => { FV.hoverT = null; });
     box.append(card); FV.charts.push(c);
   }
+}
+function fvSelectGroup(group) {
+  FV.group = group;
+  fvStore.set('group', group);
+  fvBuildCharts();
+}
+function fvOpenPower() {
+  UI_PANELS.readouts.select('flight');
+  fvChartsSection();
+  fvSelectGroup('mot');
+  const section = document.getElementById('fvChartsSec');
+  section.querySelector('[data-chart-group="mot"]').focus({ preventScroll: true });
+  section.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
 // each chart's vertical scale: Auto (fits what is shown) or Fixed (a range you set; what is beyond it is cut off)
 function fvScaleControls(c, tools) {
@@ -312,7 +339,7 @@ function fvCog(g, x, y, r, color, ring) {
   for (const a of [0, Math.PI]) { g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, a - Math.PI / 2, a); g.closePath(); g.fill(); }
   g.lineWidth = 1.5; g.strokeStyle = color; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.stroke(); g.restore();
 }
-function fvDrawAirframe(cv, geo, u) {
+function fvDrawAirframe(cv, geo) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return [];
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
@@ -334,20 +361,18 @@ function fvDrawAirframe(cv, geo, u) {
   g.fillStyle = panel2; g.strokeStyle = line; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, Math.max(8, rDisc * 0.45), 0, 2 * Math.PI); g.fill(); g.stroke();
   const hits = [];
   geo.motors.forEach((m, i) => {
-    const [x, y] = P(m.r), col = fvCss(fvColor(i)), known = Number.isFinite(u?.[i]), v = known ? clamp(u[i], 0, 1) : 0, sel = i === FV.sel || FV.test === 'all';
+    const [x, y] = P(m.r), col = fvCss(fvColor(i)), sel = i === FV.sel;
     g.fillStyle = panel; g.strokeStyle = sel ? ink : line; g.lineWidth = sel ? 2.5 : 1.5;
     g.beginPath(); g.arc(x, y, rDisc, 0, 2 * Math.PI); g.fill(); g.stroke();
-    g.globalAlpha = 0.16 + 0.5 * v; g.fillStyle = col; g.beginPath(); g.arc(x, y, rDisc - 5, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1;
-    g.strokeStyle = col; g.lineWidth = 4; g.lineCap = 'butt';
-    if (v > 0) { g.beginPath(); g.arc(x, y, rDisc - 2.5, -Math.PI / 2, -Math.PI / 2 + v * 2 * Math.PI); g.stroke(); }
+    g.globalAlpha = 0.16; g.fillStyle = col; g.beginPath(); g.arc(x, y, rDisc - 5, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1;
+    g.lineCap = 'butt';
     // its spin: an arc outside the disc, its arrow the way the prop turns seen from above
     const a0 = -Math.PI * 0.95, a1 = -Math.PI * 0.55, rr = rDisc + 5, ae = m.cw ? a1 : a0, ex = x + rr * Math.cos(ae), ey = y + rr * Math.sin(ae), td = m.cw ? ae + Math.PI / 2 : ae - Math.PI / 2;
     g.strokeStyle = muted; g.fillStyle = muted; g.lineWidth = 1.25; g.lineCap = 'round';
     g.beginPath(); g.arc(x, y, rr, a0, a1); g.stroke();
     g.beginPath(); g.moveTo(ex + 5 * Math.cos(td), ey + 5 * Math.sin(td)); g.lineTo(ex + 4 * Math.cos(td + 2.2), ey + 4 * Math.sin(td + 2.2)); g.lineTo(ex + 4 * Math.cos(td - 2.2), ey + 4 * Math.sin(td - 2.2)); g.closePath(); g.fill();
     g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `600 ${rDisc > 22 ? 12 : 10}px ${fvCss('--f-body', 'sans-serif')}`; g.fillText(m.name.length > 6 ? `M${i + 1}` : m.name, x, y - (rDisc > 18 ? 6 : 0));
-    if (rDisc > 18) { g.font = `11px ${fvCss('--f-mono', 'monospace')}`; g.fillStyle = muted; g.fillText(known ? `${Math.round(v * 100)}%` : '–', x, y + 8); }
+    g.font = `600 ${rDisc > 22 ? 12 : 10}px ${fvCss('--f-body', 'sans-serif')}`; g.fillText(m.name.length > 6 ? `M${i + 1}` : m.name, x, y);
     g.textBaseline = 'alphabetic';
     hits.push({ i, x, y, r: rDisc });
   });
@@ -361,7 +386,7 @@ function fvDrawAirframe(cv, geo, u) {
 }
 // Ground → Telemetry's Airframe instrument (gs-ui.js puts it first among the instruments)
 function fvAirframeNode() {
-  const cv = el('canvas', { class: 'fv-airframe', id: 'fvAirframe', role: 'img', 'aria-label': 'The airframe from above: each motor where it sits, which way it spins, filled by its command' });
+  const cv = el('canvas', { class: 'fv-airframe', id: 'fvAirframe', role: 'img', 'aria-label': 'Airframe and motor spin directions viewed from above' });
   cv.addEventListener('click', e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, h = FV.hits.find(q => Math.hypot(q.x - x, q.y - y) <= q.r); FV.sel = h ? (FV.sel === h.i ? -1 : h.i) : -1; });
   return el('section', { class: 'gs-instrument fv-airframe-box' }, el('h3', { text: 'Airframe' }), cv,
     el('div', { class: 'lab-cog-legend' }, el('span', {}, el('i', { style: '--c:var(--ink-2)' }), 'centre of mass (the design\'s)'), el('span', {}, el('s'), 'IMU')),
@@ -372,8 +397,7 @@ function fvAirframeFrame() {
   const cv = document.getElementById('fvAirframe'); if (!cv || !cv.offsetParent) return;
   const key = JSON.stringify([actuators().map(c => [c.pos, c.tmax, c.spin, c.tilt, c.az, c.push, c.name]), model && model.c, model && model.m]);
   if (key !== fvGeoKey) { fvGeoKey = key; fvGeo = fvGeometry(); }
-  const u = telemetryAge() <= 5 || !TELEMETRY.source.live ? TELEMETRY.sample?.motors : null;
-  FV.hits = fvDrawAirframe(cv, fvGeo, u);
+  FV.hits = fvDrawAirframe(cv, fvGeo);
   const dl = document.getElementById('fvFacts'), G0 = fvGeo;
   if (dl) syncKv(dl, G0 ? [['Mass', `${(G0.m * 1000).toFixed(0)} g`], ['Span', `${(G0.reach * 200).toFixed(1)} cm`], ['Hover needs', G0.hover ? `${(G0.hover * 100).toFixed(0)}% of full thrust` : '–'],
     ['Spin', G0.motors.map(m => `${m.name.length > 6 ? 'M' + (m.i + 1) : m.name} ${m.cw ? 'CW' : 'CCW'}`).join(' · ')]] : []);

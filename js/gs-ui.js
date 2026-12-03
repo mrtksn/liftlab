@@ -162,40 +162,15 @@ function buildGsContent() {
   if (directDrone) f.append(grid(W.alt.el, W.range.el), W.gyro.el, W.accel.el);
   else f.append(grid(W.alt.el, W.vz.el, W.speed.el, W.home.el, W.sats.el), W.gps.el);
 
-  // battery
-  const b = sec('Battery');
-  W.batPct = GSW.bar('Charge', { min: 0, max: 100, unit: '%', tone: v => v < 20 ? 'bad' : v < 35 ? 'warn' : '' });
-  W.volts = GSW.value('Voltage', { unit: 'V', dp: 1 }); W.amps = GSW.value('Current', { unit: 'A', dp: 1 }); W.mah = GSW.value('Used', { unit: 'mAh', dp: 0 });
-  const cells = () => (gs.v.super && gs.v.super.cells) || battCfg().cells;   // (the pack the pilot put in)
-  GS_UI.vN = -1;
-  W.vSpark = GSW.sparkline('Voltage, last minute (empty to full)', { dp: 1, n: 120, min: () => 3.2 * cells(), max: () => 4.2 * cells() });
-  if (directDrone) b.append(grid(W.volts.el), W.vSpark.el);
-  else b.append(W.batPct.el, grid(W.volts.el, W.amps.el, W.mah.el), W.vSpark.el);
-  {   // a second pack (one for the boards): its voltage, when the flight controller reads it (battery2=)
-    const C = computers(), P2 = typeof sensedPack2 === 'function' ? sensedPack2(C, cfg.comps) : null;
-    if (P2) { const n = packSpec(C, P2, cfg.comps).cells; W.volts2 = GSW.value(P2.name + ' voltage', { unit: 'V', dp: 2, tone: v => v < 3.3 * n ? 'bad' : v < 3.6 * n ? 'warn' : '' }); b.append(grid(W.volts2.el)); }
-  }
-  {   // the power monitor (pmon=): each watched source's voltage, current and charge used, measured
-    const C = computers(), M = typeof powerMonitor === 'function' ? powerMonitor(C, cfg.comps) : null; GS_UI.pmon = [];   // (each channel's three widgets, also in W as pmonV/A/M + channel)
-    if (M) for (const ch of M.channels) if (ch.src) {
-      const n = ch.src.kind === 'battery' ? packSpec(C, ch.src.part, cfg.comps).cells : 0;
-      const w = { k: ch.k, v: GSW.value(ch.src.name, { unit: 'V', dp: 2, tone: v => n && (v < 3.3 * n ? 'bad' : v < 3.6 * n ? 'warn' : '') }), a: GSW.value('Current', { unit: 'A', dp: 2 }), m: GSW.value('Used', { unit: 'mAh', dp: 0 }) };
-      W['pmonV' + ch.k] = w.v; W['pmonA' + ch.k] = w.a; W['pmonM' + ch.k] = w.m; GS_UI.pmon.push(w); b.append(grid(w.v.el, w.a.el, w.m.el));
-    }
-    if (GS_UI.pmon.length) b.append(el('p', { class: 'hint', text: 'Measured by the power monitor (' + M.def.label.replace(/ \(.*/, '') + '): each source\'s voltage on its load side, its current, and the charge used since the flight controller started.' }));
-  }
-
   // map
   const m = sec('Map', 'from home, north up');
   W.map = GSW.map(); m.append(W.map.el);
 
-  // motors and the tasks
-  const t = sec('Motors and the Pi\'s tasks');
-  W.motors = GSW.columns(directDrone ? 'Motor commands' : 'Throttle (marked: the supervisor scaled or removed it)');
+  // Legacy flight tasks
+  const t = sec('Flight tasks');
   W.sup = GSW.value('Supervisor', { fmt: v => v, text: true }); W.margin = GSW.value('Lift margin', { unit: '×', dp: 2, tone: v => v < 1.35 ? 'bad' : v < 1.6 ? 'warn' : '' });
   W.learn = GSW.value('Learning', { fmt: v => v, text: true }); W.cal = GSW.bar('Calibration', { min: 0, max: 100, unit: '%' });
-  t.append(W.motors.el);
-  if (!directDrone) t.append(grid(W.sup.el, W.margin.el), W.learn.el, W.cal.el);
+  t.append(grid(W.sup.el, W.margin.el), W.learn.el, W.cal.el);
 
   // the latches: what the drone's cargo item says, and commands up
   const cg = GS_UI.cargoSec = sec('Cargo', 'the latches', 'tlm you');
@@ -212,11 +187,11 @@ function buildGsContent() {
   telemetry.append(el('p', { class: 'hint', id: 'gsTelemetrySource' }));
   const controls = gsTelemetryControls(source); if (controls) telemetry.append(controls);
   const instruments = el('div', { class: 'gs-instruments' });
-  for (const [section, title] of [[m, 'Map'], [f, 'Flight'], [b, 'Battery'], [t, 'Motors & tasks']]) {
-    if (directDrone && section === m) { section.remove(); continue; }
-    section.className = 'gs-instrument'; section.querySelector('h2').replaceWith(el('h3', { text: directDrone && section === t ? 'Motors' : title })); instruments.append(section);
+  for (const [section, title] of [[m, 'Map'], [f, 'Flight'], [t, 'Flight tasks']]) {
+    if (directDrone && section !== f) { section.remove(); continue; }
+    section.className = 'gs-instrument'; section.querySelector('h2').replaceWith(el('h3', { text: title })); instruments.append(section);
   }
-  if (typeof fvAirframeNode === 'function') instruments.prepend(fvAirframeNode());   // the airframe from above, its motors' commands (flight-views.js)
+  if (typeof fvAirframeNode === 'function') instruments.prepend(fvAirframeNode());
   al.className = 'gs-alerts'; al.querySelector('h2').remove();
   al.hidden = directDrone;
   const cmdHelp = UI.details({ title: 'Command module details', class: 'gs-command-help' }); cmdHelp.append($('#gsCmdNote')); al.append(cmdHelp);
@@ -412,16 +387,7 @@ function renderGs(force) {
   if (!Number.isFinite(sample?.baro ?? sample?.height) && v.baro) { W.alt.set(v.baro.alt, at.baro); if (v.baro.vz != null) W.vz.set(v.baro.vz, at.baro); }
   if (v.gps) { W.speed.set(v.gps.speed, at.gps); W.sats.set(v.gps.sats, at.gps); W.gps.set(`${v.gps.lat.toFixed(6)}°, ${v.gps.lon.toFixed(6)}°, ${v.gps.alt.toFixed(0)} m`, at.gps); }
   if (v.pos) { W.home.set(Math.hypot(v.pos.x, v.pos.y, v.pos.z), at.pos); if (!v.gps) W.speed.set(Math.hypot(v.pos.vx, v.pos.vy), at.pos); }
-  if (v.battery) {
-    if (!sample?.battery) W.volts.set(v.battery.volts, at.battery);
-    W.amps.set(v.battery.amps, at.battery); W.mah.set(v.battery.mah, at.battery);
-    if (v.super && v.super.soc >= 0) W.batPct.set(v.battery.pct, at.battery);
-    if (gs.vN !== GS_UI.vN) { GS_UI.vN = gs.vN; W.vSpark.set(gs.vHist, at.battery); }   // (one point per battery frame, kept by gsRead)
-  }
-  if (v.packs && W.volts2) W.volts2.set(v.packs.volts2, at.packs);
-  if (v.power && GS_UI.pmon) for (const w of GS_UI.pmon) { const i = w.k + 1; if (v.power['use' + i] > 0) { w.v.set(v.power['v' + i], at.power); w.a.set(v.power['a' + i], at.power); w.m.set(v.power['mah' + i], at.power); } }
   if (v.pos || v.nav) W.map.set({ track: gs.trackXY || [], pos: v.pos ? [v.pos.x, v.pos.y] : null, target: v.nav ? [v.nav.tx, v.nav.ty] : null, heading: v.attitude ? v.attitude.yaw : 0 }, at.pos ?? at.nav);
-  if (!sample?.motors && v.motors) W.motors.set(v.motors.values, at.motors, actuators().map(c => c.name), v.parts ? v.parts.values : null);
   if (v.super) { W.sup.set((SUP_MODE[v.super.mode] || `mode ${v.super.mode}`) + (v.super.why ? ': ' + (SUP_WHY[v.super.why] || `reason ${v.super.why}`) : ''), at.super); W.margin.set(v.super.margin, at.super); }
   if (v.learn) {
     const lv = v.learn;
@@ -455,12 +421,7 @@ function renderGs(force) {
     if (sample.accel?.every(Number.isFinite)) W.accel.set(sample.accel, seen('accel'));
     if (Number.isFinite(sample.climb)) W.vz.set(sample.climb, seen('baro'));
     if (Number.isFinite(sample.speed)) W.speed.set(sample.speed, seen('speed'));
-    if (sample.battery) {
-      W.volts.set(sample.battery.volts, seen('battery'));
-      if (Number.isFinite(sample.battery.amps)) W.amps.set(sample.battery.amps, seen('battery'));
-      if (!source.radio) W.vSpark.set(TELEMETRY.batteryHistory, seen('battery'));
-    }
-    if (sample.motors?.some(Number.isFinite)) W.motors.set(sample.motors, seen('motors'), actuators().map(c => c.name), v.parts?.values);
+
   }
   W.log.set(directDrone ? [] : gs.log);
   if (has) {                                                         // the link's numbers, last 5 s

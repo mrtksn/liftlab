@@ -159,6 +159,10 @@ int main(int argc, char **argv) {
         send_frame(mfd, RN_LINK_REPORT, st, (uint32_t)strlen(st));
       }
       else if (type == RN_LINK_SETTING && L.len == 4 && !memcmp(L.buf, "show", 4)) { const char *s = "runtime: a fake ESP32 (test_rt_lab.c)"; send_frame(mfd, RN_LINK_REPORT, s, (uint32_t)strlen(s)); }
+      else if (type == RN_LINK_SETTING && L.len == 5 && !memcmp(L.buf, "power", 5)) {
+        const char *s = "power: INA3221 at 0x40; channel 1 (second pack) 4.02 V 0.280 A 14 mAh; channel 2 (motors' pack) 3.91 V 0.150 A 10 mAh";
+        send_frame(mfd, RN_LINK_REPORT, s, (uint32_t)strlen(s));
+      }
     }
     /* 10 ms of steps in real time, telemetry every 5 ms */
     while (now_s() < next) usleep(200);

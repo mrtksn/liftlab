@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="css/style.css?v=425cc11c22">
+<link rel="stylesheet" href="css/style.css?v=b4bc7a85a4">
 <link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
 <script src="js/app-console.js?v=fc38d57ab9"></script>
 </head>
@@ -15,7 +15,7 @@
 <div class="app">
   <header class="bar" id="topBar">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 187f9054d5</small></div>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build eb9f8ab3c6</small></div>
       <span>multibody physics · control allocation · flight envelope</span>
     </div>
     <button class="btn icon hdr-more" id="hdrMore" type="button" aria-expanded="false" aria-controls="topBar" aria-label="More controls" title="More: the world, reset, the start and the speed"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg></button>
@@ -80,7 +80,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build 187f9054d5</small>
+      <small class="app-build" data-liftlab-build>Build eb9f8ab3c6</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -594,7 +594,7 @@
         <div class="tiles">
           <div class="tile" id="tileAir" role="status"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 4 4.5v5c0 4 2.6 6.6 6 8 3.4-1.4 6-4 6-8v-5z"/><path d="m7.2 10 2 2 3.8-4"/></svg><span class="tk">Airframe</span><b class="tv" id="airT">…</b><span class="ts" id="envSpace"></span></div>
           <div class="tile" id="tileFly" role="status"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="5" r="2.6"/><circle cx="15" cy="5" r="2.6"/><circle cx="5" cy="15" r="2.6"/><circle cx="15" cy="15" r="2.6"/><path d="M7 7l2 2m4-2-2 2m-4 4 2-2m4 2-2-2"/><rect x="8.6" y="8.6" width="2.8" height="2.8" rx=".6"/></svg><span class="tk">Flight</span><b class="tv" id="flyT">…</b><span class="ts" id="flySub"></span></div>
-          <div class="tile" id="tileBatt" role="status"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5.5" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="16.4" y="8.3" width="1.8" height="3.4" rx=".6" fill="currentColor"/><rect id="battFill" x="3.6" y="7.1" width="10.8" height="5.8" rx="1" fill="currentColor" opacity=".55"/></svg><span class="tk">Battery</span><b class="tv" id="battT">…</b><span class="ts" id="battSub"></span></div>
+          <button type="button" class="tile" id="tileBatt" aria-controls="fvChartsSec" title="Open Motors &amp; power"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5.5" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="16.4" y="8.3" width="1.8" height="3.4" rx=".6" fill="currentColor"/><rect id="battFill" x="3.6" y="7.1" width="10.8" height="5.8" rx="1" fill="currentColor" opacity=".55"/></svg><span class="tk">Battery</span><b class="tv" id="battT">…</b><span class="ts" id="battSub"></span></button>
           <button class="tile" id="tileCode" type="button" title="The formulas the boards fly: open the Computers tab"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7 6-4 4 4 4m6-8 4 4-4 4m-1.8-10-2.4 12"/></svg><span class="tk">Formulas</span><b class="tv" id="codeT">…</b><span class="ts" id="codeSub"></span></button>
         </div>
         <p class="alerts" id="liveAlerts" role="status"></p>
@@ -694,8 +694,8 @@
 <script src="js/rn-compile.js?v=2db63b9dfd"></script>
 <script src="js/rn-sigs.js?v=261232bc89"></script>
 <script src="js/rn-vm.js?v=f5c9e07ce4"></script>
-<script src="js/rt-program.js?v=74ccfa2f66"></script>
-<script src="js/telemetry.js?v=74d90bbe73"></script>
+<script src="js/rt-program.js?v=634111dcdd"></script>
+<script src="js/telemetry.js?v=21786fa769"></script>
 <script src="js/software.js?v=4027f5b7b5"></script>
 <script src="js/rn-wasm.js?v=5ab1ba0bc6"></script>
 <script src="js/rn-bridge.js?v=8b75e059d4"></script>
@@ -716,10 +716,10 @@
 <script src="js/pilot.js?v=8e167954e9"></script>
 <script src="js/computers-ui.js?v=e5c9df7e02"></script>
 <script src="js/software-ui.js?v=112781c8e6"></script>
-<script src="js/flight-views.js?v=f5bcabf045"></script>
+<script src="js/flight-views.js?v=4ee58beffa"></script>
 <script src="js/fc-lab-host.js?v=94d712ac46"></script>
-<script src="js/drone-link.js?v=c64aa4b304"></script>
-<script src="js/ui.js?v=5302c0f6f0"></script>
+<script src="js/drone-link.js?v=150b4aa1d1"></script>
+<script src="js/ui.js?v=689a922b7e"></script>
 <script src="js/place-ui.js?v=0ad9ce0b1f"></script>
 <script src="js/cargo-ui.js?v=5679bc1b99"></script>
 <script src="js/flight-physics-ui.js?v=55ccb1fc6b"></script>
@@ -747,7 +747,7 @@
 <script src="js/fc-export.js?v=f9cb82cf6c"></script>
 <script src="js/board-wasm.js?v=98ceec69fa"></script>
 <script src="js/crsf.js?v=004ad7fe81"></script>
-<script src="js/link.js?v=f4ac7e2335"></script>
+<script src="js/link.js?v=2bb515cab0"></script>
 <script src="js/link-elrs.js?v=33789af5df"></script>
 <script src="js/link-packet.js?v=e182da6569"></script>
 <script src="js/link-nrf24.js?v=963a738f55"></script>
@@ -758,12 +758,12 @@
 <script src="js/wasm-meter.js?v=3e6eded09b"></script>
 <script src="js/apps.js?v=93c0cbb01e"></script>
 <script src="js/bus-ui.js?v=da1a33f914"></script>
-<script src="js/gs-widgets.js?v=8a3b580307"></script>
+<script src="js/gs-widgets.js?v=571bf173db"></script>
 <script src="js/live.js?v=a2066e5c18"></script>
 <script src="js/drone-card.js?v=359f88a79b"></script>
 <script src="js/drone-compare.js?v=e22717341d"></script>
 <script src="js/usb-view.js?v=676b6e4056"></script>
-<script src="js/gs-ui.js?v=764721143f"></script>
+<script src="js/gs-ui.js?v=9153c4e845"></script>
 <script src="js/agent.js?v=df7f044dda"></script>
 <script src="js/agent-tools.js?v=3735280b8a"></script>
 <script src="js/agent-tools-more.js?v=1ce0701df8"></script>

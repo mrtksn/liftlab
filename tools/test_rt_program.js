@@ -77,6 +77,12 @@ r = run(s, { arm: 1, throttle: 0.95 });
 CHECK(events.some(e => e.kind === 'trig'), 'trace() fires its step');
 
 // errors say which file and line
+const angles = [['roll', 12], ['pitch', -7]];
+const attitude = rtShownAttitude(angles);
+CHECK(attitude?.roll === 12 && attitude.pitch === -7 && !('yaw' in attitude), 'default attitude fields use degrees and preserve missing yaw');
+const customAttitude = rtPanel({ show: ['bank', 'nose'], attitude: { roll: 'bank', pitch: 'nose', units: 'rad' } }).attitude;
+CHECK(Math.abs(rtShownAttitude([['bank', Math.PI / 6], ['nose', 0]], customAttitude).roll - 30) < 1e-8, 'custom attitude fields convert radians to degrees');
+CHECK(rtShownAttitude([['roll', 12]]) === undefined, 'a missing pitch leaves the horizon unavailable');
 const bad = rtCompile({ ...project, files: { ...project.files, pd: 'function pd(st, e, w) {\n  return e + nope;\n}' } });
 CHECK(bad.errors.length === 1 && bad.errors[0].file === 'pd' && bad.errors[0].line === 2, 'an error in pd: ' + JSON.stringify(bad.errors));
 for (const name of ['missingHelper', 'toString']) {

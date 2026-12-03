@@ -973,6 +973,7 @@ html.phone .install-dlg{width:100vw;max-width:100vw;max-height:100dvh;height:100
 #airframe > .pane:not(.ai){flex-shrink:0}
 #telemetry > .rpane{flex-shrink:0}
 .section-nav{position:sticky;top:var(--section-tabs-height,48px);z-index:6;flex:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);align-items:center;gap:var(--space-8);padding:var(--space-7) var(--space-10);background:var(--panel);border-bottom:1px solid var(--line);box-shadow:0 3px 8px #00000008;font-size:var(--text-xs)}
+#fvChartsSec{scroll-margin-top:calc(var(--section-tabs-height,48px) + var(--section-nav-height,32px) + 8px)}
 .section-neighbor{color:var(--muted);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .section-neighbor:hover{color:var(--accent)}
 .section-next{text-align:right}

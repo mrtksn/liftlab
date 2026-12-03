@@ -353,11 +353,10 @@ function linkChannels(ch, t, fr, lat) {
 /* ───────── the ground station: what the command module decoded ───────── */
 // gs is the Ground station tab's copy of the command module's view (ground_core.c gnd_view_pack), read a few times a
 // second: values by kind with when each came (gs.at, simulator time), the messages, the alert, the channels it sent.
-// The battery voltage of each battery frame (vHist, vN of them so far) and the track of each position frame are kept
-// here, on the data path, whether the tab is open or not.
-let gs = { v: {}, at: {}, log: [], frames: 0, bytes: 0, trackXY: [], link: null, alert: null, sent: null, rate: [], vHist: [], vN: 0 };
+// The position track is kept here on the data path, even while the Ground tab is closed.
+let gs = { v: {}, at: {}, log: [], frames: 0, bytes: 0, trackXY: [], link: null, alert: null, sent: null, rate: [] };
 function gsReset() {
-  Object.assign(gs, { v: {}, at: {}, log: [], frames: 0, bytes: 0, lastAge: -1, trackXY: [], link: null, rate: [], alert: null, sent: null, nmsg: 0, nIn: 0, fg: [], vHist: [], vN: 0 });
+  Object.assign(gs, { v: {}, at: {}, log: [], frames: 0, bytes: 0, lastAge: -1, trackXY: [], link: null, rate: [], alert: null, sent: null, nmsg: 0, nIn: 0, fg: [] });
   if (typeof GS_UI !== 'undefined') Object.assign(GS_UI, { built: false, paused: null, clearId: 0, logN: -1 });   // (the widgets hold the old run's values: built again; the log starts again)
   if (typeof GS_UI !== 'undefined') GS_UI.open.clear();
 }
@@ -367,7 +366,7 @@ function gsRead() {
   // would come out a little different at each read; frames arrive on whole 1 ms steps)
   const t = brt.t, n = g.gnd_view(t), o = new Float32Array(g.memory.buffer, g.fr_ptr(), n), at = a => a >= 0 ? Math.round((t - a) * 1000) / 1000 : null;
   const put = (kind, age, v) => { const a = at(age); if (a == null) return; gs.v[kind] = v; gs.at[kind] = a; };
-  const battAt = gs.at.battery, posAt = gs.at.pos;
+  const posAt = gs.at.pos;
   gs.alert = { level: o[0], why: o[1], text: cstr(g, g.gnd_why_text(o[1]), 80) };
   if (gs.alert.level && !gs.alert.text) gs.alert.text = `alert ${o[1]}`;   // (a reason this build has no words for)
   gs.bytes = o[3]; gs.frames = o[4]; gs.lastAge = o[7];
@@ -385,7 +384,6 @@ function gsRead() {
     else { const v = {}; d.fields.forEach((f, i) => { v[f] = vals[i]; }); put(d.key, age, v); }
   }
   if (gs.v.pos && gs.at.pos !== posAt) { gs.trackXY.push([gs.v.pos.x, gs.v.pos.y]); if (gs.trackXY.length > 400) gs.trackXY.shift(); }   // a new position frame: a point
-  if (gs.v.battery && gs.at.battery !== battAt) { gs.vHist.push(gs.v.battery.volts); if (gs.vHist.length > 120) gs.vHist.shift(); gs.vN++; }   // a new battery frame
   const nm = o[6];
   // (a file's pieces coming down, fg:OFF:DATA (file_rx.h), go to gs.fg for Compare with the drone, not the log:
   // gs.nmsg counts the log's messages, gs.nIn the ground's)
@@ -400,9 +398,20 @@ function gsRead() {
     if (TELEMETRY.sample?.time === time) return;
     const recent = key => t - gs.at[key] <= 5 ? gs.v[key] : undefined;
     const a = recent('attitude');
+    let battery = recent('battery');
+    const secondVolts = recent('packs')?.volts2;
+    let battery2 = secondVolts > 0 ? { volts: secondVolts } : undefined;
+    const power = recent('power');
+    if (power) for (let i = 1; i <= 3; i++) {
+      const role = power['use' + i], volts = power['v' + i];
+      if (!(volts > 0)) continue;
+      const pack = { volts, amps: power['a' + i], mah: power['mah' + i] };
+      if (role === 1) battery = pack;
+      if (role === 2) battery2 = pack;
+    }
     telemetryPublish(live.telemetry, {
       time, attitude: a && { roll: a.roll * R2D, pitch: a.pitch * R2D, yaw: a.yaw * R2D },
-      battery: recent('battery'), baro: recent('baro')?.alt, climb: recent('baro')?.vz,
+      battery, battery2, baro: recent('baro')?.alt, climb: recent('baro')?.vz,
       motors: recent('motors')?.values, state: recent('mode')?.mode,
       at: { attitude: gs.at.attitude, battery: gs.at.battery, baro: gs.at.baro, motors: gs.at.motors, state: gs.at.mode },
     });

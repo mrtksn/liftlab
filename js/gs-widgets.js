@@ -67,10 +67,10 @@ const GSW = (() => {
         const bankDeg = Math.round(Math.abs(roll) * R2D), noseDeg = Math.round(Math.abs(pitch) * R2D);
         const bank = bankDeg ? `Bank ${roll < 0 ? 'left' : 'right'} ${bankDeg}°` : 'Wings level';
         const nose = noseDeg ? `Nose ${pitch < 0 ? 'up' : 'down'} ${noseDeg}°` : 'Nose level';
-        const heading = `${String((Math.round(-a.yaw * R2D) % 360 + 360) % 360).padStart(3, '0')}°`;   // yaw increases toward west
-        c.fillText(heading, W - 6, 6);
+        const heading = Number.isFinite(a.yaw) ? `${String((Math.round(-a.yaw * R2D) % 360 + 360) % 360).padStart(3, '0')}°` : '';   // yaw increases toward west
+        c.fillText(heading || '---', W - 6, 6);
         c.textAlign = 'left'; c.fillText(bank, 6, 6); c.fillText(nose, 6, 21);
-        label = `${bank}. ${nose}. Heading ${heading}`;
+        label = `${bank}. ${nose}${heading ? '. Heading ' + heading : ''}`;
       } else c.fillText('---', W - 6, 6);
       if (cv.getAttribute('aria-label') !== label) cv.setAttribute('aria-label', label);
       if (stale) { c.fillStyle = muted; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('NO ATTITUDE', cx, cy + 22); }

@@ -288,10 +288,10 @@ second, and it stays), the others spring back to the middle and reach as far as 
   starter has them and spins only while disarmed. A design without a program uses the old core's motor test.
 - **Flight readouts → Sensors & motors**: the FC lab's charts in groups (Attitude & IMU: the true attitude, the
   gyro and accelerometer in the IMU's own axes, as `tick` gets them; Motors & power: each motor's command and the
-  throttle stick, the pack's voltage; Height; Your program: what `tick` shows), over 5, 10 or 30 s, with a crosshair
+  throttle stick, voltage and available current readings for both packs; Height; Your program: what `tick` shows), over 5, 10 or 30 s, with a crosshair
   on every chart, legend keys to hide a trace, and each chart's scale Auto or Fixed. They replace the old Traces.
 - **Ground → Telemetry → Airframe**: the design from above, each motor where it sits from the centre of mass, which
-  way it spins, filled by its command; the IMU, a scale, the mass, span and the share of full thrust a hover needs.
+  way it spins, the IMU, a scale, the mass, span and the share of full thrust a hover needs.
 
 - **What it gets** (`js/software.js`, `runtimeStep`): the IMU wired to the flight controller in its chip's axes, as
   the ESP32 reads it; the barometer and magnetometer when the design has them; the downward camera's flow as the
@@ -321,9 +321,8 @@ dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to
   knobs, what `tick` shows, its log lines, and **Send the design's program** (its upload: the ESP32's program, then
   the Pi's or none);
 - the flight keys and pads move the stick sliders, the **motor test** spins the drone's motors through the program's
-  test knobs, the **Sensors & motors** charts and **Ground → Airframe** draw its telemetry (the gyro and
-  accelerometer, the barometer and rangefinder, the pack, each motor's command from its output through the ESC's
-  range, what `tick` shows; it sends no attitude);
+  test knobs, the **Sensors & motors** charts show the drone's measurements, and **Ground → Telemetry** contains the
+  artificial horizon. Click the live battery tile to open the **Motors & power** charts.
 - **Esc**, anywhere on the page, stops it (the runtime's panic; the switches off, the throttle down);
 - the **FC lab**'s Drone target goes through the same link (`liftlabLab.drone`): no Connect of its own there. Its
   knobs come into LiftLab's and go out with them, so there is one heartbeat; its uploads, Stop, Run, traces and
@@ -341,7 +340,11 @@ motor test (one motor, all), the charts and airframe, the FC lab's arm, stop and
 Ground and Flight read the same telemetry snapshots. The simulator, Wi-Fi runtime link, and legacy radio
 decoder publish the fields they have through `js/telemetry.js`. The current source and the age of its last
 sample appear in both views. The runtime sends the IMU readings, battery voltage, barometer and range when
-available, motor outputs, and the program's `show` values. Attitude and GPS depend on the source.
+available, motor outputs, and the program's `show` values. Ground's horizon and Flight's attitude chart use `show`
+fields `roll` and `pitch` in degrees, plus `yaw` when the program supplies it. With different field names or units,
+add `"attitude": {"roll":"bank", "pitch":"nose", "yaw":"heading", "units":"rad"}` to the panel and list those
+fields in `show`. Yaw is optional. For Wi-Fi power measurements LiftLab reads the Pi's `power` reply, which labels
+each monitored battery by its configured role.
 
 On the Wi-Fi runtime link, **Ground → Telemetry** can cap the rate of ESP32 and Pi snapshots and omit
 program logs. The Pi applies the preferences before sending packets over Wi-Fi. Commands, heartbeat,

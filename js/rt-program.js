@@ -172,7 +172,28 @@ function rtPanel(panel) {
   }
   if (knobs.length > RT_KNOB_MAX) throw new Error(`panel: ${knobs.length} knobs, the runtime takes ${RT_KNOB_MAX}`);
   if (show.length > RT_SHOW_MAX) throw new Error(`panel: ${show.length} values to show, the runtime takes ${RT_SHOW_MAX}`);
-  return { knobs, show, pi, piKnobs: knobs.filter(k => k.from === 'pi') };
+  const attitude = p.attitude;
+  if (attitude != null) {
+    if (typeof attitude !== 'object' || Array.isArray(attitude) || !['deg', 'rad'].includes(attitude.units ?? 'deg')) {
+      throw new Error('panel: attitude needs roll and pitch field names and units of "deg" or "rad"');
+    }
+    if (!show.includes(attitude.roll) || !show.includes(attitude.pitch) ||
+        (attitude.yaw != null && !show.includes(attitude.yaw))) {
+      throw new Error('panel: attitude fields must be listed in show');
+    }
+  }
+  return { knobs, show, pi, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}) };
+}
+
+// The existing hover projects show roll and pitch in degrees. Custom panels can name other fields or use radians.
+function rtShownAttitude(show, mapping = null) {
+  const fields = Object.fromEntries(show);
+  const { roll = 'roll', pitch = 'pitch', yaw = 'yaw', units = 'deg' } = mapping || {};
+  const scale = units === 'rad' ? 180 / Math.PI : 1;
+  if (!Number.isFinite(fields[roll]) || !Number.isFinite(fields[pitch])) return undefined;
+  const result = { roll: fields[roll] * scale, pitch: fields[pitch] * scale };
+  if ((!mapping || mapping.yaw != null) && Number.isFinite(fields[yaw])) result.yaw = fields[yaw] * scale;
+  return result;
 }
 // tick's signature for a panel.
 function rtSig(panel, withFlow = false) {

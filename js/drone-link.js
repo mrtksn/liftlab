@@ -80,11 +80,18 @@ function dlConnect(url) {
     dlUse(dlLoadSent());
     dlHello(); DL.timers = [setInterval(dlHello, 1000), setInterval(dlKnobs, 50), setInterval(dlRender, 250)];
     if (typeof running !== 'undefined') { DL.wasRunning = running; running = false; if (typeof renderRun === 'function') renderRun(); }   // (the simulation waits)
-    document.body.classList.add('drone-on'); const p = $('#livePaused'); if (p) { p.hidden = false; p.textContent = 'The simulation is paused while you\'re connected to the real drone. Flight → Your program, the motor test, the charts and Ground → Airframe show the drone; the 3D view and the tiles are the simulator\'s.'; }
+    document.body.classList.add('drone-on'); const p = $('#livePaused'); if (p) { p.hidden = false; p.textContent = 'The simulation is paused while connected. The battery tile, Flight charts and Ground telemetry use the drone’s readings. The 3D view shows the simulator.'; }
     dlRender();
   };
   ws.onmessage = ev => {
-    if (typeof ev.data === 'string') { try { const m = JSON.parse(ev.data); if (m.lab) DL.to = m.lab; } catch (e) {} return; }
+    if (typeof ev.data === 'string') {
+      try {
+        const m = JSON.parse(ev.data);
+        if (m.lab) DL.to = m.lab;
+        if (typeof m.reply === 'string') dlPowerReport(m.reply);
+      } catch (e) {}
+      return;
+    }
     dlFrom(ev.data);
     if (DL.ide) try { DL.ide(ev.data); } catch (e) { console.error(e); }
   };
@@ -110,6 +117,8 @@ const dlRaw = b => { if (!droneOn()) return false; DL.ws.send(b); return true; }
 function dlHello() {
   const { hz, logs } = DL_TELEMETRY.preferences();
   dlRaw(Uint8Array.of(0x68, 1, hz, logs ? 0 : 1));
+  // The existing Pi command reports all monitored packs. Leave program upload and control on their own path.
+  if (DL.rt?.tel && (!DL.U || DL.U.done) && (!DL.UP || DL.UP.done)) dlRaw(JSON.stringify({ command: 'power' }));
 }
 function dlFrame(type, payload) { const b = new Uint8Array(4 + payload.length); b[0] = 0x66; b[1] = type; b.set(payload, 4); return dlRaw(b); }
 function dlCtl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = new DataView(b); dv.setUint32(0, cmd, true); if (arg != null) dv.setUint32(4, arg >>> 0, true); return dlFrame(17, new Uint8Array(b)); }
@@ -157,6 +166,11 @@ function dlRecord(type, buf, off, len) {
   } else if (type === 0x8C) { if (DL.prog) runtimeLogs(R, new Uint8Array(buf.slice(off, off + len))); }
   else if (type === 0x81 || type === 0x82) {
     const s = text(); dlUploadHears(type, s);
+    if (type === 0x82 && s.startsWith('power:')) {
+      dlPowerReport(s);
+      if (!(R.powerReportUntil > dlNow())) return;
+      R.powerReportUntil = 0;
+    }
     const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s);
     if (!m) globalThis.liftlabConsole?.runtime('ESP32', s, { step: R.tel?.[0] });
     if (m) R.why = m[1]; else if (type === 0x81) { R.why = s; DL.whyEvT = dlNow(); }
@@ -175,7 +189,28 @@ function dlRecord(type, buf, off, len) {
       q = end;
     }
   } else if (type === 0xA6) globalThis.liftlabConsole?.runtime('Pi program', text());
+  else if (type === 0x8A && len === 48) {
+    const data = new DataView(buf, off, len), packs = {};
+    for (let i = 0; i < len; i += 16) {
+      const role = ['','battery','battery2'][data.getFloat32(i, true)], volts = data.getFloat32(i + 4, true);
+      if (role && Number.isFinite(volts) && volts > 0) packs[role] = {
+        volts, amps: data.getFloat32(i + 8, true), mah: data.getFloat32(i + 12, true),
+      };
+    }
+    R.power = { packs, received: dlNow() };
+  }
   else if (type === 0x83 || type === 0x85) DL.flightT = dlNow();
+}
+
+// The Pi returns "channel 1 second pack …". The ESP32 report puts the pack name in parentheses.
+function dlPowerReport(text) {
+  if (!DL.rt || !text.startsWith('power:')) return;
+  const packs = {};
+  for (const [, name, rawVolts, rawAmps, rawMah] of text.matchAll(/\bchannel [1-3] \(?(motors' pack|second pack)\)? ([\d.]+) V (-?[\d.]+) A (-?[\d.]+) mAh/g)) {
+    const volts = Number(rawVolts), amps = Number(rawAmps), mah = Number(rawMah);
+    if (Number.isFinite(volts) && volts > 0) packs[name === 'second pack' ? 'battery2' : 'battery'] = { volts, amps, mah };
+  }
+  if (Object.keys(packs).length) DL.rt.power = { packs, received: dlNow() };
 }
 
 /* ── the charts and the airframe from its telemetry (flight-views.js) ── */
@@ -195,14 +230,18 @@ function dlSample(f) {
   const s = f.subarray(DL_T.S, DL_T.S + DL_SN), R2 = 180 / Math.PI;
   const R = DL.rt, thr = R.C.panel.knobs.find(k => k.stick === 'throttle');
   const nOut = f[DL_T.NOUT] | 0, nShow = f[DL_T.NSHOW] | 0, base = DL_T.S + DL_SN + nOut;
+  const show = R.C.panel.show.slice(0, nShow).map((name, i) => [name, f[base + i]]);
+  const power = R.power && dlNow() - R.power.received < 3 ? R.power.packs : {};
   telemetryPublish(DL_TELEMETRY, {
     time: f[DL_T.TIME],
+    attitude: (f[DL_T.FLAGS] & 4) && nShow === R.C.panel.show.length ? rtShownAttitude(show, R.C.panel.attitude) : undefined,
     gyro: Array.from(s.subarray(1, 4), x => x * R2), accel: Array.from(s.subarray(4, 7)),
     motors: dlMotorU(f),
     throttle: thr ? (R.knobs[thr.name] - thr.min) / (thr.max - thr.min) : undefined,
-    battery: s[17] > 0 ? { volts: s[17] } : undefined,
+    battery: power.battery || (s[17] > 0 ? { volts: s[17] } : undefined),
+    battery2: power.battery2,
     baro: s[12] ? s[13] : undefined, range: s[15] ? s[16] : undefined,
-    state: runtimeState()?.[0], show: R.C.panel.show.slice(0, nShow).map((name, i) => [name, f[base + i]]),
+    state: runtimeState()?.[0], show,
   });
 }
 
@@ -268,7 +307,10 @@ function dlSendPi(U) {
 // Its knobs (RT_IN) become this page's, which go out from here; the rest goes to the drone as it is.
 function dlFromIde(b) {
   if (!droneOn()) return false;
-  if (typeof b === 'string') { DL.ws.send(b); return true; }
+  if (typeof b === 'string') {
+    try { if (/^esp32\s+power\s*$/.test(JSON.parse(b).command)) DL.rt.powerReportUntil = dlNow() + 2; } catch {}
+    DL.ws.send(b); return true;
+  }
   if (b[0] === 0x66 && b[1] === 16) {
     if (typeof labOpen === 'function' && !labOpen()) return true;   // (the lab closed: LiftLab's panel has the knobs)
     const R = DL.rt, n = (b.length - 8) >> 2, ks = R.C.panel.knobs;

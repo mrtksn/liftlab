@@ -543,6 +543,7 @@ const goForm = () => UI_PANELS.editor.select('form');
 // Phones: the header is one line (play/pause, the airframe, share) until ⋯ opens the rest.
 $('#hdrMore').addEventListener('click', () => { const o = $('#topBar').classList.toggle('open'); $('#hdrMore').setAttribute('aria-expanded', String(o)); });
 $('#tileCode').addEventListener('click', goForm);
+$('#tileBatt').addEventListener('click', fvOpenPower);
 // The launch banner: from a reset to flying, what the drone is doing and waiting for (as a game shows it), and why
 // it's stuck when it is (a refusal to arm, a position that won't settle). It fades once it flies.
 const launchUi = { key: '', flyT: null };
@@ -606,12 +607,19 @@ function updateLive() {
       setTile('tileFly', P.charAt(0).toUpperCase() + P.slice(1), sub, brt.fcState === 3 ? 'bad' : flying ? (hasTask('nav') && last >= 60 ? 'warn' : 'good') : '', `${P}${sub ? ': ' + sub : ''}`);   // (GPS alone is good to a few tens of cm)
     }
   }
-  {   // battery
+  if (TELEMETRY.source.live) {
+    const sample = telemetryAge() <= 5 ? TELEMETRY.sample : null;
+    const volts = pack => Number.isFinite(pack?.volts) && pack.volts > 0 ? `${pack.volts.toFixed(2)} V` : '';
+    const main = volts(sample?.battery), second = volts(sample?.battery2);
+    setTile('tileBatt', main || '—', second ? `Pack 2 · ${second}` : main ? 'Motors’ pack' : 'Waiting for power data', '',
+      `Open Motors & power · Motors’ pack ${main || '—'}${second ? ' · Second pack ' + second : ''}`);
+    $('#battFill').setAttribute('width', '0');
+  } else {   // simulated battery
     const soc = Math.max(0, S.batt.soc ?? 1), b = battCfg();
     let other = null;   // the emptiest of the other packs, if there are any
     if (cargo.pmap) for (const [id, e] of cargo.pmap.srcs) { const st = S.packs && S.packs.get(id); if (id !== cargo.pmap.main && e.src.kind === 'battery' && st && (!other || st.soc < other.soc)) other = { name: e.src.name, soc: Math.max(0, st.soc) }; }
     const low = Math.min(soc, other ? other.soc : 1);
-    setTile('tileBatt', `${Math.round(soc * 100)}%`, `${(S.battV || 0).toFixed(1)} V · ${b.cells}S` + (other ? ` · ${other.name} ${Math.round(other.soc * 100)}%` : ''), !cargo.power ? 'bad' : low < 0.25 ? 'bad' : low < 0.5 ? 'warn' : 'good', !cargo.power ? 'No power: ' + powerWhy() : null);
+    setTile('tileBatt', `${Math.round(soc * 100)}%`, `${(S.battV || 0).toFixed(1)} V · ${b.cells}S` + (other ? ` · ${other.name} ${Math.round(other.soc * 100)}%` : ''), !cargo.power ? 'bad' : low < 0.25 ? 'bad' : low < 0.5 ? 'warn' : 'good', !cargo.power ? 'No power: ' + powerWhy() : 'Open Motors & power');
     const f = $('#battFill'); if (f) f.setAttribute('width', (10.8 * clamp(cargo.power ? soc : 0, 0, 1)).toFixed(2));
   }
   {   // formulas
