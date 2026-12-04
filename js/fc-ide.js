@@ -584,13 +584,13 @@ function connect() {
     REM.drone.D.bridge = true; $('connBtn').textContent = 'Disconnect'; $('connBtn').classList.remove('primary');
     sys(`connected to the bridge at ${url}`);
     const hello = () => { if (ws && ws.readyState === 1) ws.send(new Uint8Array([0x68, 0, 0, 0])); };
-    hello(); helloT = setInterval(hello, 1000);
-    knobT = setInterval(sendKnobs, 50);
+    hello(); helloT = bgTimer.every(hello, 1000);   // (bg-timer.js: on pace in a hidden tab)
+    knobT = bgTimer.every(sendKnobs, 50);
   };
   ws.onmessage = ev => { if (typeof ev.data !== 'string') onFrom('drone', ev.data); };
   ws.onclose = () => {
     sys(REM.drone.D.bridge ? 'the bridge connection closed: the runtime panics when its knobs stop (rt_hb)' : `couldn't reach the bridge at ${url} (is runner/ground/wifi_bridge.py running, and the FC lab page closed?)`, true);
-    clearInterval(helloT); clearInterval(knobT); ws = null; REM.drone.D.bridge = false;
+    bgTimer.clear(helloT); bgTimer.clear(knobT); ws = null; REM.drone.D.bridge = false;
     $('connBtn').textContent = 'Connect'; $('connBtn').classList.add('primary');
   };
 }
@@ -1038,7 +1038,7 @@ if (LL) {   // in LiftLab: the simulator as a remote, the design's program, the 
   LL.link.on(b => onFrom('sim', b));
   if (LL.drone) { LL.drone.on(b => onFrom('drone', b)); droneIs(); }
   designIs(LL.project()); if (!store.get('target', null)) target = 'sim';
-  knobT = setInterval(sendKnobs, 50);
+  knobT = bgTimer.every(sendKnobs, 50);
   $('closeIde').hidden = false; $('closeIde').addEventListener('click', () => LL.close());
   document.querySelector('.lab-home').addEventListener('click', e => { e.preventDefault(); LL.close(); });
 }

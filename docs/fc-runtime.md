@@ -355,8 +355,9 @@ dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to
   knobs come into LiftLab's and go out with them, so there is one heartbeat; its uploads, Stop, Run, traces and
   settings lines go to the drone as they are, and what the drone says reaches both.
 
-The knobs go from this page twenty times a second; they are the runtime's heartbeat, so a hidden tab (its timers
-slowed to once a second) or a closed link panics it within `rt_hb`. The runtime's telemetry doesn't say which
+The knobs go from this page twenty times a second; they are the runtime's heartbeat, so a closed page or link panics
+it within `rt_hb`. A worker keeps their time (`js/bg-timer.js`), and the hello's, so a hidden tab or another app in
+front doesn't: the browser slows only the page's own timers. The runtime's telemetry doesn't say which
 program it runs, so the page remembers the one last sent from here or from the FC lab (`fcide.sent` in the browser)
 and says whether it is the design's. Checked against `runner/pi/test_rt_lab --serve` (a fake ESP32 runtime behind
 dfb_pi) through `wifi_bridge.py`: connect, send the design's starter, Run, arm, the throttle and roll keys, Esc, the

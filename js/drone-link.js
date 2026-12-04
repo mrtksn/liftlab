@@ -6,8 +6,9 @@
 // the motor test, the Sensors & motors charts, Ground → Airframe, the keys on the stick sliders, Esc to stop; and the
 // FC lab's Drone target, which goes through this link too (liftlabLab.drone). The simulation pauses meanwhile.
 //
-// The knobs go from here alone, twenty times a second (the runtime's heartbeat: it panics when they stop for rt_hb,
-// as when this tab is hidden and its timers slow to once a second). The FC lab's knobs come in here and go with them.
+// The knobs go from here alone, twenty times a second (the runtime's heartbeat: it panics when they stop for rt_hb).
+// A worker keeps their time (bg-timer.js), so they go on when this tab is hidden or another app is in front; only
+// closing the page, or the link, stops them. The FC lab's knobs come in here and go with them.
 // Which program the drone runs isn't in its telemetry (only a counter): this page remembers what it, or the FC lab,
 // last sent (the FC lab's 'sent', one for both), and Send the design's program puts the design's on it.
 
@@ -100,7 +101,7 @@ function dlConnect(url) {
     DL_TELEMETRY.applied = null; telemetrySelect(DL_TELEMETRY);
     DL.rt = { drone: true, C: DL_NOPANEL, knobs: {}, pulses: new Set(), logs: [], why: '', whyN: null, tel: null, pi: null, escWhy: '' };
     dlUse(dlLoadSent());
-    dlHello(); DL.timers = [setInterval(dlHello, 1000), setInterval(dlKnobs, 50), setInterval(dlRender, 250)];
+    dlHello(); DL.timers = [bgTimer.every(dlHello, 1000), bgTimer.every(dlKnobs, 50)]; DL.renderT = setInterval(dlRender, 250);   // (bg-timer.js: on pace in a hidden tab)
     if (typeof running !== 'undefined') { DL.wasRunning = running; running = false; if (typeof renderRun === 'function') renderRun(); }   // (the simulation waits)
     document.body.classList.add('drone-on'); const p = $('#livePaused'); if (p) { p.hidden = false; p.textContent = 'The simulation is paused while connected. The battery tile, Flight charts and Ground telemetry use the drone’s readings. The 3D view shows the simulator.'; }
     dlRender();
@@ -118,7 +119,7 @@ function dlConnect(url) {
     if (DL.ide) try { DL.ide(ev.data); } catch (e) { console.error(e); }
   };
   ws.onclose = () => {
-    const was = DL.up; DL.timers.forEach(clearInterval); DL.timers = []; DL.ws = null; DL.up = false;
+    const was = DL.up; DL.timers.forEach(bgTimer.clear); DL.timers = []; clearInterval(DL.renderT); DL.ws = null; DL.up = false;
     if (DL.U && !DL.U.done) { DL.U.done = true; clearInterval(DL.U.timer); }
     DL.say = was ? 'disconnected: the drone\'s runtime panics when its knobs stop (rt_hb)' : `couldn't reach the bridge at ${url}: is runner/ground/wifi_bridge.py running, and no other FC lab page connected?`;
     DL.sayBad = !was;
