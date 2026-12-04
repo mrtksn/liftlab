@@ -28,7 +28,19 @@ const cardSavePref = (k, v) => { try { localStorage.setItem('dfb.card.' + k, JSO
 const cardFoldKey = () => 'fold' + (typeof phoneMode === 'function' && phoneMode() ? '-phone' : '');
 const cardFoldLoad = () => !!cardPref(cardFoldKey(), cardFoldKey() !== 'fold');
 const cardLive = () => typeof liveOn === 'function' && liveOn();
-const cardClock = () => cardLive() ? live.t : brt.t;
+// Connected to the real drone through the drone link (drone-link.js: Ground → Connect to drone, the bridge's /lab):
+// the card's commands and Upload design go to the drone's Pi over it, as lines to dfb_pi's command port. Its switches
+// stay the simulator's (the drone's program flies by its own knobs).
+const cardDrone = () => !cardLive() && typeof droneOn === 'function' && droneOn();
+const cardClock = () => cardLive() ? live.t : cardDrone() ? performance.now() / 1000 : brt.t;
+// What the drone has said: a count (the n0 a wait starts from), and the texts since one, oldest first (at most k, the
+// newest): the drone link's (DL.said) or the radio's messages (gs.log, newest first).
+const cardMsgN = () => cardDrone() ? DL.saidN : gs.nmsg || 0;
+function cardMsgs(n0, k = Infinity) {
+  const n = Math.min(k, cardMsgN() - n0); if (!(n > 0)) return [];
+  if (cardDrone()) return DL.said.slice(-Math.min(n, DL.said.length));
+  return gs.log.slice(0, Math.min(n, gs.log.length)).reverse().map(m => m.text);
+}
 
 /* ───────── what the buttons do ───────── */
 function cardSwitchOn(act) {
@@ -121,6 +133,7 @@ function cardSimFly() {
 }
 // A line for the drone: up through this page's command module (the simulator's, or live.js's own). '' when it went.
 function cardTextOut(line) {
+  if (cardDrone()) return line.length > 400 || /[^\x20-\x7e]/.test(line) ? 'a command is up to 400 plain characters' : dlCommand(line) ? '' : 'not connected to the drone';
   const g = cardLive() ? live.g : brt.gnd;
   if (!g) return hasTask('tlm') ? 'the command module isn\'t running (see the Ground tab)' : 'this design has no radio: give a board the Telemetry & radio task (Computers tab)';
   if (line.length > CARD_TEXT_MAX || /[^\x20-\x7e]/.test(line)) return `a command is up to ${CARD_TEXT_MAX} plain characters`;
@@ -131,7 +144,7 @@ function cardTextOut(line) {
 function cardSend(line) {
   line = String(line || '').trim(); if (!line) return 'type a command first';
   const why = cardTextOut(line); if (why) return why;
-  card.sent = { text: line, t: cardClock(), n: gs.nmsg || 0, to: cardRouteTo(cardTextRoute(line)) };
+  card.sent = { text: line, t: cardClock(), n: cardMsgN(), drone: cardDrone(), to: cardRouteTo(cardTextRoute(line)) };
   linkLog('↑', 'cmd', `text: ${line}`, 'the drone card', '');
   return '';
 }
@@ -162,7 +175,9 @@ function cardPress(i, el) {
 // lines that carry the Pi's own link to it stay as they are: a wrong one there would cut the drone off until USB), and
 // `esp32 reboot` starts it with them. The program is the FC IDE's, not a file here. The Pi's own files are used from
 // dfb_pi's next start (`restart`). Disarmed only. The simulator's Pi answers the same (boards.js piText).
-const cardUp = { on: false, stop: false, said: '' };
+const cardUp = { on: false, stop: false, drone: false, said: '' };
+// The drone link's ESP32 runs its program (its outputs live: dfb_pi refuses wiring and restart then)
+const cardDroneRunning = () => { const f = DL.rt && DL.rt.tel, fl = f ? f[DL_T.FLAGS] | 0 : 0; return !!f && !!(fl & 4) && !(fl & 1); };
 const cardRadioPi = () => { const b = boardOf('tlm'); return b && BOARD_KINDS[b.kind] && !BOARD_KINDS[b.kind].mcu ? b : null; };
 function cardUploadFiles() {
   const core = boardOf('core'), files = [];
@@ -176,10 +191,11 @@ function cardUploadFiles() {
 }
 function cardUploadStart() {
   if (!cardRadioPi()) return 'Upload design goes through the drone\'s Pi, and this design\'s radio isn\'t on one (with no Pi: Computers → Install, by USB)';
-  if (cardLive() ? live.state !== 'up' : !brt.ready) return cardLive() ? 'not connected to the drone yet' : 'the simulator isn\'t running yet';
-  if (cardLive() ? live.arm : simArmed()) return 'disarm first';
+  if (cardDrone()) { if (cardDroneRunning()) return 'the drone\'s program is running: Stop it first'; }
+  else if (cardLive() ? live.state !== 'up' : !brt.ready) return cardLive() ? 'not connected to the drone yet' : 'the simulator isn\'t running yet';
+  else if (cardLive() ? live.arm : simArmed()) return 'disarm first';
   let files; try { files = cardUploadFiles(); } catch (e) { return 'can\'t make the files: ' + e.message; }
-  Object.assign(cardUp, { on: true, stop: false, said: 'Upload design: starting' });
+  Object.assign(cardUp, { on: true, stop: false, drone: cardDrone(), said: 'Upload design: starting' });
   linkLog('↑', 'cmd', 'upload design', files.map(f => `${f.name} ${f.data.length} B`).join(', '), '');
   cardUpload(files).then(r => { cardUp.on = false; cardNote(r.text, r.tone); linkLog('↓', 'cmd', 'upload design', r.text, r.tone === 'bad' ? 'bad' : ''); cardRender(true); });
   return '';
@@ -193,8 +209,9 @@ async function cardUpSend(line) {
   for (;;) {
     if (cardUp.stop) throw new Error('stopped');
     if (cardLive() && live.state !== 'up') throw new Error('the link to the drone is gone');
+    if (cardUp.drone && !cardDrone()) throw new Error('the link to the drone is gone');
     const why = cardTextOut(line);
-    if (!why) return;
+    if (!why) { if (cardUp.drone) await new Promise(r => setTimeout(r, 15)); return; }   // (dfb_pi takes a datagram a loop: a little apart)
     if (!/too many commands/.test(why) || cardClock() - t0 > 15) throw new Error(why);
     await cardUpTick();
   }
@@ -203,8 +220,8 @@ async function cardUpSend(line) {
 async function cardUpWait(n0, re, s) {
   const t0 = cardClock();
   for (;;) {
-    const k = Math.min(gs.log.length, (gs.nmsg || 0) - n0), got = gs.log.slice(0, Math.max(0, k)).reverse().find(m => re.test(m.text));
-    if (got) return got.text;
+    const got = cardMsgs(n0).find(m => re.test(m));
+    if (got) return got;
     if (cardClock() - t0 > s) return '';
     if (cardUp.stop) throw new Error('stopped');
     await cardUpTick();
@@ -215,7 +232,7 @@ const cardUpEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 async function cardUpFile(f) {
   const PIECE = 36, all = [], crc = crc32(f.data).toString(16), name = cardUpEsc(f.name);
   for (let o = 0; o < f.data.length; o += PIECE) all.push(o);
-  let n0 = gs.nmsg || 0; await cardUpSend(`file ${f.name} ${f.data.length} ${crc}`);
+  let n0 = cardMsgN(); await cardUpSend(`file ${f.name} ${f.data.length} ${crc}`);
   const first = await cardUpWait(n0, new RegExp(`^file ${name}: |^file: `), 8);
   if (!first) throw new Error(`no answer from the Pi about ${f.name}: is its dfb_pi new enough (it takes files since this LiftLab)?`);
   if (/the same is here/.test(first)) return 'same';
@@ -226,7 +243,7 @@ async function cardUpFile(f) {
       cardUpSay(`Upload design: ${f.name}, ${round > 1 ? 'again, ' : ''}${i + 1} of ${todo.length} pieces`);
       await cardUpSend(`fd ${todo[i]} ${cardUpB64(f.data.subarray(todo[i], todo[i] + PIECE))}`);
     }
-    n0 = gs.nmsg || 0; await cardUpSend('file end');
+    n0 = cardMsgN(); await cardUpSend('file end');
     const r = await cardUpWait(n0, new RegExp(`^file ${name}: (saved|missing|damaged|couldn't|done)|^file end: `), 10);
     if (/: saved/.test(r)) return 'saved';
     if (/: missing/.test(r)) { todo = (r.split(':').pop().match(/\d+/g) || []).map(Number).filter(o => all.includes(o)); if (!todo.length) todo = all; continue; }
@@ -236,13 +253,13 @@ async function cardUpFile(f) {
   throw new Error(`${f.name}: pieces kept going missing; is the link weak?`);
 }
 async function cardUpload(files) {
-  const sim = !cardLive(), saved = {};
+  const sim = !cardLive() && !cardDrone(), saved = {};
   try {
     for (const f of files) saved[f.name] = await cardUpFile(f);
     const wiring = files.find(f => f.name === 'wiring.txt');
     if (wiring) {
       cardUpSay('Upload design: the wiring to the ESP32');
-      const n0 = gs.nmsg || 0; await cardUpSend('wiring wiring.txt');
+      const n0 = cardMsgN(); await cardUpSend('wiring wiring.txt');
       const w = await cardUpWait(n0, /^wiring: /, 8);
       if (!/settings lines/.test(w)) throw new Error(w || 'no answer to wiring from the Pi');
       const e = await cardUpWait(n0, /^esp32: (saved|couldn't save)/, 10);
@@ -251,19 +268,18 @@ async function cardUpload(files) {
       const needsTof = tofSettings.some(line => line !== 'tof=-1');
       const optionalTofReset = !needsTof && tofSettings.includes('tof=-1');
       const unknownTof = 'esp32: unknown setting tof';
-      const k = Math.min(gs.log.length, (gs.nmsg || 0) - n0);
       // Older firmware has no ToF setting to clear. Keep checking the rest of its replies for failures.
-      const bad = gs.log.slice(0, Math.max(0, k)).reverse().map(m => m.text).find(text =>
+      const bad = cardMsgs(n0).find(text =>
         /^esp32: /.test(text) && !/^esp32: (saved|set )/.test(text) && !(optionalTofReset && text === unknownTof));
       if (bad === unknownTof && needsTof) throw new Error('TOF250 needs updated flight firmware. The ESP32 saved the other wiring settings. Update it via Computers → Install over USB, then retry.');
       if (bad) throw new Error(`the ESP32 refused a wiring line (it saved the rest; nothing restarted): ${bad.replace(/^esp32: /, '')}`);
-      if (cardLive() ? live.arm : simArmed()) throw new Error('it was armed: the ESP32 wasn\'t restarted (its new wiring is saved for its next start)');
+      if (cardDrone() ? cardDroneRunning() : cardLive() ? live.arm : simArmed()) throw new Error('it was armed: the ESP32 wasn\'t restarted (its new wiring is saved for its next start)');
       cardUpSay('Upload design: restarting the ESP32 with it');
       await cardUpSend('esp32 reboot'); await cardUpSleep(sim ? 0.5 : 6);
     }
     const pi = files.filter(f => f.name !== 'wiring.txt' && saved[f.name] === 'saved').map(f => f.name);
     const same = files.filter(f => saved[f.name] === 'same').length;
-    return { text: `Uploaded: the ESP32 has the wiring${same ? ` (${same} of the files were on the Pi already)` : ''}${pi.length ? `. The Pi's ${pi.join(' and ')}: used from dfb_pi's next start (send restart)` : ''}`, tone: 'good' };
+    return { text: `Uploaded${wiring ? ': the ESP32 has the wiring' : ''}${same ? ` (${same} of the files were on the Pi already)` : ''}${pi.length ? `. The Pi's ${pi.join(' and ')}: used from dfb_pi's next start (send restart)` : ''}`, tone: 'good' };
   } catch (e) {
     return { text: `Upload design ${e.message === 'stopped' ? 'stopped' : 'failed: ' + e.message}`, tone: e.message === 'stopped' ? '' : 'bad' };
   }
@@ -279,10 +295,12 @@ function cardRender(force) {
   bar.hidden = usb; if (usb) return;
   const L = cardLive(), v = gs.v || {}, lk = gs.link, a = gs.alert;
   bar.classList.toggle('is-live', L); bar.classList.toggle('is-folded', card.fold);
-  setText($('#cardKind'), L ? 'Live' : 'Sim');
-  setText($('#liveName'), L ? live.name : 'the simulated drone');
+  const D = cardDrone();
+  setText($('#cardKind'), L ? 'Live' : D ? 'Drone' : 'Sim');
+  setText($('#liveName'), L ? live.name : D ? `the drone${DL.to ? ` (${DL.to.replace(/:\d+$/, '')})` : ''}: commands and Upload design` : 'the simulated drone');
   const st = $('#liveState');
-  if (L) {
+  if (D) { const r = cardDroneRunning(); setText(st, r ? 'program running' : 'connected'); st.dataset.tone = r ? 'warn' : 'good'; }
+  else if (L) {
     const conn = LIVE_MODEL.connected();
     setText(st, live.state === 'up' ? (conn ? 'connected' : 'connected, nothing coming') : live.state === 'lost' ? 'reconnecting…' : 'connecting…');
     st.dataset.tone = live.state === 'up' && conn ? 'good' : live.state === 'up' ? 'warn' : 'bad';
@@ -375,10 +393,10 @@ function cardRenderCmdTo() {
 // What the drone said since the last command: the messages that came after it (the newest last).
 function cardRenderSaid() {
   const box = $('#cardSaid'), s = card.sent;
-  if (s && (gs.nmsg || 0) < s.n) card.sent = null;                    // (the ground station started again)
+  if (s && (s.drone !== cardDrone() || cardMsgN() < s.n)) card.sent = null;   // (the ground station started again, or the link changed)
   const items = [];
   if (card.sent) {
-    const k = Math.min(4, (gs.nmsg || 0) - s.n), got = gs.log.slice(0, Math.max(0, k)).reverse();
+    const got = s.drone ? cardMsgs(s.n, 4).map(text => ({ text, sev: /^esp32: (couldn't|unknown)|: not |couldn't|refus/.test(text) ? 3 : 6 })) : gs.log.slice(0, Math.max(0, Math.min(4, (gs.nmsg || 0) - s.n))).reverse();
     items.push({ text: `› ${s.text}${s.to ? `   ${s.to}` : ''}`, cls: 'card-sent' });
     for (const m of got) items.push({ text: m.text, cls: m.sev <= 3 ? 'is-bad' : m.sev === 4 ? 'is-warn' : '' });
     if (!got.length) items.push({ text: cardClock() - s.t > 5 ? 'no answer yet: is the link up, and the drone\'s software new enough to take text commands?' : 'sent; waiting for the answer…', cls: 'card-wait' });

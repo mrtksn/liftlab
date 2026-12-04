@@ -15,7 +15,7 @@
 const DL_URL = 'ws://127.0.0.1:14571/lab';
 const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 }, DL_SN = 21, DL_KEPT = 64;   // (rt_core.h's telemetry)
 const DL = { ws: null, up: false, url: '', to: '', rt: null, prog: null, ide: null, info: null, piT: -1, telT: -1, flightT: -1,
-  seq: 0, timers: [], U: null, UP: null, wasRunning: false, whyEvT: 0, say: '', sayBad: false };
+  seq: 0, timers: [], U: null, UP: null, wasRunning: false, whyEvT: 0, say: '', sayBad: false, said: [], saidN: 0 };
 const DL_TELEMETRY = {
   label: 'Drone · Wi-Fi', live: true,
   preferences() {
@@ -111,7 +111,7 @@ function dlConnect(url) {
       try {
         const m = JSON.parse(ev.data);
         if (m.lab) DL.to = m.lab;
-        if (typeof m.reply === 'string') dlPowerReport(m.reply);
+        if (typeof m.reply === 'string') { dlPowerReport(m.reply); if (!m.reply.startsWith('power:')) dlSaid(m.reply); }   // (power: this page's own, each second)
       } catch (e) {}
       return;
     }
@@ -137,6 +137,11 @@ function dlDisconnect() {
   DL.ws.close();
 }
 const dlRaw = b => { if (!droneOn()) return false; DL.ws.send(b); return true; };
+// A line to dfb_pi's command port (through the bridge); its answer comes back as a reply, into DL.said
+const dlCommand = line => dlRaw(JSON.stringify({ command: line }));
+// What the drone said, for the drone card (its commands and Upload design read it as they read the radio's messages):
+// dfb_pi's replies, the Pi's own lines, and the ESP32's reports as "esp32: …". Oldest first; saidN counts them all.
+function dlSaid(text) { DL.said.push(text); DL.saidN++; if (DL.said.length > 200) DL.said.splice(0, 100); }
 function dlHello() {
   const { hz, logs } = DL_TELEMETRY.preferences();
   dlRaw(Uint8Array.of(0x68, 1, hz, logs ? 0 : 1));
@@ -205,6 +210,7 @@ function dlRecord(type, buf, off, len, relayMs) {
   } else if (type === 0x8C) { if (DL.prog) runtimeLogs(R, new Uint8Array(buf.slice(off, off + len))); }
   else if (type === 0x81 || type === 0x82) {
     const s = text(); dlUploadHears(type, s);
+    if (type === 0x82 && !/^(power|runtime):/.test(s)) dlSaid('esp32: ' + s);   // (settings answers: saved, set …, unknown setting …)
     if (type === 0x82 && s.startsWith('power:')) {
       dlPowerReport(s);
       if (!(R.powerReportUntil > dlNow())) return;
@@ -218,7 +224,7 @@ function dlRecord(type, buf, off, len, relayMs) {
     if (m) R.why = m[1]; else if (type === 0x81) { R.why = s; DL.whyEvT = dlNow(); }
     if (type === 0x82 && !m) { R.logs.push({ step: R.tel ? R.tel[0] : 0, file: 'esp32', text: s }); if (R.logs.length > 200) R.logs.splice(0, 50); }
   } else if (type === 0) {
-    const s = text(); dlUploadHears(0, s);
+    const s = text(); dlUploadHears(0, s); dlSaid(s);
     if (/^pi program:/.test(s) && DL.UP) DL.UP.done = true;
     const sending = (DL.U && !DL.U.done) || (DL.UP && !DL.UP.done);   // (an upload's steps: its own line, Drone link, says them)
     if (!sending) globalThis.liftlabConsole?.write(/^pi program: (?!none|\d+ bytes loaded)/.test(s) ? 'error' : 'info', 'Pi', s);
