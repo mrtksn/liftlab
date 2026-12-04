@@ -1061,6 +1061,12 @@ if (LL) {   // in LiftLab: the simulator as a remote, the design's program, the 
   designIs(LL.project()); if (!store.get('target', null)) target = 'sim';
   knobT = bgTimer.every(sendKnobs, 50);
   $('closeIde').hidden = false; $('closeIde').addEventListener('click', () => LL.close());
+  // LiftLab's bar, in this one: its title, its View tabs (Simulator goes back) and its console with the unread count
+  document.querySelector('.ll-brand').hidden = false; $('llConsole').hidden = false;
+  $('llViewSim').addEventListener('click', () => LL.close());
+  $('llConsole').addEventListener('click', () => LL.console && LL.console());
+  const llBadge = () => { const n = globalThis.liftlabConsole?.unread || 0; $('llBadge').hidden = !n; $('llBadge').textContent = n > 99 ? '99+' : n || ''; };
+  globalThis.liftlabConsole?.changes?.addEventListener('change', llBadge); llBadge();
   document.querySelector('.lab-home').addEventListener('click', e => { e.preventDefault(); LL.close(); });
 }
 for (const b of $('espBtns').children) b.addEventListener('click', () => {

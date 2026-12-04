@@ -21,8 +21,8 @@
   .legend{display:none}
 }
 @media (max-width:1760px){ .brand span{display:none} }
-/* Too narrow for one row: LiftLab and the console on top, the three groups under them */
-@media (max-width:1500px){
+/* Too narrow for one row (the groups and the console need about 1650px): LiftLab and the console on top, the tools under them (the FC lab's toolbar wraps the same way: fc-ide.css) */
+@media (max-width:1700px){
   .brand{flex:1 0 calc(100% - 120px);order:-2}
   .hdr-end{order:-1;align-self:center}
   #topBar > .hgroup[aria-labelledby=grpSim]{border-left:0;padding-left:0}

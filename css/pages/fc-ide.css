@@ -181,3 +181,28 @@ body.in-liftlab .lab-home { pointer-events: none; }
 
 /* inside LiftLab, its View tabs are the way back: no brand or Close of its own */
 body.in-liftlab .lab-brand,body.in-liftlab #closeIde{display:none}
+/* LiftLab's bar as this toolbar: the same place, size and look as on the Simulator tab (features.css .app, .bar, .brand),
+   so switching tabs changes the tools and nothing else moves */
+body.in-liftlab .ide-top{padding:var(--space-12) var(--space-16) var(--space-10);background:var(--bg);border-bottom:0;gap:var(--space-10) 0;align-items:flex-end}
+body.in-liftlab .ide-top > .ide-grp{padding-inline:var(--space-14);border-left:1px solid var(--line)}
+body.in-liftlab .ide-top > .lab-spacer + .ide-grp{border-left:0}
+body.in-liftlab .ide-grp-k{font-size:var(--text-xs);line-height:1;letter-spacing:.08em}
+body.in-liftlab .ide-grp{gap:var(--space-3)}
+.ll-brand{display:flex;flex-direction:column;min-width:0;align-self:center;padding-right:var(--space-14)}
+.ll-brand-title{display:flex;align-items:baseline;gap:var(--space-8)}
+.ll-brand > span{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted)}
+@media (max-width:1760px){ .ll-brand > span{display:none} }
+/* where LiftLab's bar wraps (layout.css), this one wraps the same way: the title and the console on top, the tools under */
+@media (max-width:1700px){
+  body.in-liftlab .ll-brand{flex:1 0 calc(100% - 120px);order:-2}
+  body.in-liftlab .ll-console{order:-1;margin-left:auto}
+  body.in-liftlab .lab-brand + .ide-grp{border-left:0;padding-left:0}
+}
+@media (max-width:760px){
+  body.in-liftlab .ll-brand{flex:1 0 100%}
+  body.in-liftlab .ide-top > .ide-grp{border-left:0;padding-inline:0}
+}
+.ll-brand h1{margin:0;font-family:var(--f-display);font-weight:700;font-size:var(--text-title);letter-spacing:.01em;line-height:1.05}
+.ll-brand .view-tabs{align-self:center;margin-left:var(--space-6)}
+.ll-brand .view-tabs button{font-weight:600}
+.ll-console{align-self:center;margin-left:var(--space-14)}

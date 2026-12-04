@@ -90,11 +90,13 @@ try{
   assert.deepStrictEqual(fish.size,[320,240]);assert.deepStrictEqual(fish.corner.slice(0,3),[0,0,0],'A 220° fisheye has no black past its lens');assert(fish.middle.slice(0,3).some(v=>v>40),'The fisheye picture is empty');assert.strictEqual(fish.saved,'equidistant');
   // No Tune tab: the battery is in Airframe; the program's knobs are the FC lab's (the View tabs at the top → FC lab, under the bar).
   assert.strictEqual(await page.locator('#tabTune').count(),0,'The Tune tab is back');assert(await page.locator('#battSec').isVisible());
-  await page.evaluate(()=>UI_PANELS.editor.select('sw'));await page.locator('#viewLab').click();assert.strictEqual(await page.locator('#viewLab').getAttribute('aria-pressed'),'true');
+  await page.evaluate(()=>UI_PANELS.editor.select('sw'));const barAt=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];};return [r(document.querySelector('.brand h1')),r(document.querySelector('#topBar .view-tabs')),r(document.querySelector('#topBar [data-console-open]'))];});
+  await page.locator('#viewLab').click();assert.strictEqual(await page.locator('#viewLab').getAttribute('aria-pressed'),'true');
   await page.waitForFunction(()=>{const f=document.querySelector('#fcLabOverlay iframe');return f&&f.contentWindow.fcIde;});
   assert(await page.evaluate(()=>{const d=document.querySelector('#fcLabOverlay iframe').contentWindow.document;return !d.querySelector('#targetSeg [data-t="sim"]').hidden&&/design/.test(d.getElementById('goBtn').textContent);}),'The FC lab has no Simulator target');
-  assert(await page.evaluate(()=>document.getElementById('fcLabOverlay').getBoundingClientRect().top>=document.getElementById('topBar').getBoundingClientRect().bottom-1),'The FC lab covers the top bar');
-  await page.locator('#viewSim').click();assert(await page.locator('#fcLabOverlay').isHidden());assert.strictEqual(await page.locator('#viewSim').getAttribute('aria-pressed'),'true');await page.evaluate(()=>UI_PANELS.editor.select('air'));
+  // One toolbar at a time: the FC lab's toolbar takes the bar's place, with LiftLab's title, the View tabs and the console where they were
+  assert.deepStrictEqual(await page.evaluate(()=>{const d=document.querySelector('#fcLabOverlay iframe').contentDocument,r=e=>{const b=e.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];};return document.getElementById('topBar').getClientRects().length||d.querySelector('.ll-brand').hidden?'two bars':[r(d.querySelector('.ll-brand h1')),r(d.querySelector('.ll-brand .view-tabs')),r(d.getElementById('llConsole'))];}),barAt,'The FC lab\'s toolbar isn\'t in the bar\'s place: '+JSON.stringify(barAt));
+  await page.frameLocator('#fcLabOverlay iframe').locator('#llViewSim').click();assert(await page.locator('#fcLabOverlay').isHidden());assert.strictEqual(await page.locator('#viewSim').getAttribute('aria-pressed'),'true');await page.evaluate(()=>UI_PANELS.editor.select('air'));
   // Delayed save captures the submitted snapshot, retains later dirty edits and owns its drone.
   assert(await page.evaluate(async()=>{
     const other=fleetCreate('hex');fleetSelect(fleet.drones[0].id);const before=designSnap(),store=storeDesign;let finish;
