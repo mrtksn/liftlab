@@ -203,4 +203,8 @@ console.log('Radio settings checks passed: radio= and bind= lines for the comman
  esp.wiring.boards[1]={sda:21,scl:22,fcLinkReset:true};assert.ok(A.hardwareSettings(A.hardwarePlan(esp,parts,esp.boards[0])).includes('link_uart=-1'),'back to USB: cleared once');
  const c3={...esp,boards:[{...esp.boards[0],kind:'c3'},esp.boards[1]]};c3.wiring={...esp.wiring,boards:{1:{sda:0,scl:1,fcLinkTx:4,fcLinkRx:5}}};assert.ok(A.hardwarePlan(c3,parts,c3.boards[0]).errors.some(e=>e.includes('no spare UART')));}
 console.log('Companion link pin checks passed: UART0 by default, pins of its own, link_uart lines, wires and overview, conflicts, the C3.');
+// An onboard camera's settings keep its lens kind (a word): a design with a fisheye camera loads
+vm.runInContext("validatePartGeometry({camera:{fov:160,w:640,h:360,fps:25,tilt:-90,pan:0,lens:'equidistant'}})",ctx);
+assert.throws(()=>vm.runInContext("validatePartGeometry({camera:{fov:'wide'}})",ctx),/Invalid camera settings/);
+console.log('Camera settings checks passed: a lens kind loads, a word for a number doesn\'t.');
 console.log('MQTT link wiring checks passed: the Pi UART freed, network and broker checks, refused by the runtime firmware, URLs, the link card.');
