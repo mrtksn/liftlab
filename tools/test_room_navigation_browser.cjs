@@ -29,7 +29,13 @@ try{
   });
   await page.setInputFiles('#routeFile',{name:'wall.dmp',mimeType:'application/octet-stream',buffer:Buffer.from(map)});
   await page.waitForFunction(()=>routeSource.textContent.includes('wall.dmp'));
-  await page.click("#tabNavigation"); await page.locator("#routeCanvas").scrollIntoViewIfNeeded();
+  await page.click("#tabNavigation");
+  await page.selectOption('#floorHost','pi');
+  assert(await page.locator('#floorConnect').isHidden());
+  assert(await page.evaluate(()=>fleetSnapshot().drones[0].navigationHost==='pi'));
+  await page.selectOption('#floorHost','mac');
+  assert(await page.locator('#floorConnect').isVisible());
+  await page.click("#navSim"); await page.locator("#routeCanvas").scrollIntoViewIfNeeded();
   const box=await page.locator('#routeCanvas').boundingBox();
   for(const x of [.22,.78])await page.locator('#routeCanvas').click({position:{x:x*box.width,y:.55*box.height},timeout:5000});
   console.log(await page.locator('#routeStatus').textContent(),errors);

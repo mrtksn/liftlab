@@ -10,7 +10,6 @@ from collections import OrderedDict
 import cv2
 import numpy as np
 
-from drone_fixes import Attitudes
 from node_params import pairing_ns, sensor_settings, tof_metres
 
 SIZE, PPM = 1600, 100
@@ -231,6 +230,7 @@ class Walk:
         self.sensors=sensor_settings(run)
         with (run/'timestamps.csv').open() as f:
             self.rows=list(csv.DictReader(f))
+        from drone_fixes import Attitudes
         self.att=Attitudes(keep=10**9)
         self.ranges=[]
         if (run/'range.csv').is_file():

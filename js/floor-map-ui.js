@@ -3,9 +3,23 @@ const floorMappingUI = (() => {
   const get = id => document.getElementById('floor'+id);
   const newSession=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16)).join('-');
   let state;
+  function view(sim) {
+    for (const [id,on] of [['navCamera',!sim],['navSim',sim]]) {
+      document.getElementById(id).setAttribute('aria-pressed',String(on));
+      document.getElementById(id+'Pane').hidden=!on;
+    }
+  }
+  document.getElementById('navCamera').onclick=()=>view(false);
+  document.getElementById('navSim').onclick=()=>view(true);
   function render() {
     const s=state;
     if (!s) return;
+    const pi=s.host==='pi';
+    get('Host').value=s.host;
+    get('Host').disabled=!!(s.running || s.pending || s.busy);
+    get('Connect').hidden=pi;
+    document.getElementById('setupMac').hidden=pi;
+    document.getElementById('setupPi').hidden=!pi;
     get('Status').textContent=s.status;
     get('Stats').textContent=s.stats || '';
     const img=get('Image');
@@ -33,23 +47,33 @@ const floorMappingUI = (() => {
   }
   function select(d) {
     if (state?.running) { pause(state); state.status='Paused when selection changed.'; }
-    state=d ? (d.floorUI ||= {session:newSession(),walks:[],maps:[],status:'Connect the drone camera in Room Survey or refresh sources to replay a walk.'}) : null;
-    if (state) { sources();render(); }
+    state=null;
+    if (!d) return;
+    const host=d.navigationHost==='pi'?'pi':'mac';
+    d.visualSessions ||= {};
+    state=d.visualSessions[host] ||= {host,session:newSession(),walks:[],maps:[],status:'Refresh sources to check this computer.'};
+    sources();render();
   }
+  get('Host').onchange=e=>{
+    fleet.selected.navigationHost=e.target.value;
+    select(fleet.selected);
+    fleetSave();
+  };
   async function request(s,op,extra={}) {
-    const base=op==='list'||op==='start'?window.surveyCompanionOrigin():s.base;
+    const base=op==='list'||op==='start'?(s.host==='pi'?'http://127.0.0.1:8780':window.surveyCompanionOrigin()):s.base;
     if (!base) throw Error('Set the local server address in Room Survey.');
     if (op==='start') s.base=base;
     const r=await fetch(base+'/floor-map',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({op,session:s.session,...extra}),signal:AbortSignal.timeout(15000)});
     const data=await r.json();
     if (!r.ok || data.error) throw Error(data.error || 'Room Survey request failed.');
+    if ((data.host==='pi')!==(s.host==='pi')) throw Error('Wrong navigation service. Check Setup.');
     return data;
   }
   function failed(s,e) {
     pause(s);
     s.status=e instanceof TypeError || e instanceof SyntaxError ?
-      'Start or restart the updated Room Survey server and check its address in Room Survey.' : e.message;
+      (s.host==='pi'?'Check the Pi service and SSH tunnel in Setup.':'Start the updated Room Survey server and check its address.') : e.message;
   }
   async function step(s) {
     if (!s.running || s.pending) return;
@@ -85,12 +109,12 @@ const floorMappingUI = (() => {
         if (s.running) step(s);
       } else if (op==='list') {
         Object.assign(s,await request(s,op));
-        s.status='Sources refreshed.';
+        s.status=(s.host==='pi'?'Pi':'Ground station')+' connected.';
         if (s===state) sources();
       } else {
         const r=await request(s,op);
         s.saved=true;
-        s.status='Saved in Room Survey → floor-maps → '+r.name;
+        s.status='Saved in '+(s.host==='pi'?'~/liftlab-navigation/':'Room Survey / ')+'floor-maps/'+r.name;
         s.maps.unshift(r.name);
         if (s===state) sources();
       }

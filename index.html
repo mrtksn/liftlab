@@ -15,7 +15,7 @@
 <div class="app">
   <header class="bar" id="topBar">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 522d9a340f</small></div>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build d6204edc3f</small></div>
       <span>multibody physics · control allocation · flight envelope</span>
     </div>
     <button class="btn icon hdr-more" id="hdrMore" type="button" aria-expanded="false" aria-controls="topBar" aria-label="More controls" title="More: the world, reset, the start and the speed"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg></button>
@@ -74,7 +74,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build 522d9a340f</small>
+      <small class="app-build" data-liftlab-build>Build d6204edc3f</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -178,7 +178,44 @@
       <div class="pane" id="paneForm" role="tabpanel" aria-labelledby="tabForm" hidden></div>
       <div class="pane" id="paneSw" role="tabpanel" aria-labelledby="tabSw" hidden></div>
       <div class="pane" id="paneNavigation" role="tabpanel" aria-labelledby="tabNavigation" hidden>
-          <section class="sec"><h2>Route planner <small id="routeDrone"></small></h2>
+        <section class="sec"><h2>Navigation <small id="routeDrone"></small></h2>
+          <div class="seg"><button id="navCamera" aria-pressed="true">Camera localization</button><button id="navSim" aria-pressed="false">Simulator</button></div>
+        </section>
+        <div id="navCameraPane">
+          <section class="sec"><h2>Run visual navigation on</h2>
+            <select id="floorHost" aria-label="Visual navigation computer"><option value="mac">Ground station · this Mac</option><option value="pi">Onboard · Raspberry Pi</option></select>
+            <p class="hint">This computer builds the floor map and estimates position. Flight control stays onboard. Estimates are displayed only.</p>
+            <details class="fold"><summary>Setup and installation</summary>
+              <p id="setupMac">Open survey/Room Survey.command in your updated LiftLab checkout. Connect the downward camera in Room Survey, then refresh sources here.</p>
+              <div id="setupPi" hidden><p>Disconnect Room Survey from the camera first. In the LiftLab checkout on the Mac, replace the SSH destination below with yours.</p>
+              <pre style="white-space:pre-wrap;overflow-wrap:anywhere">sh survey/install-navigation.sh pi@raspberrypi.local
+ssh -L 8780:127.0.0.1:8780 pi@raspberrypi.local</pre>
+              <p>In that Pi shell, run these commands. Keep it open. The flow camera must stream frames on 14682 and the companion must supply range on 14683.</p>
+              <pre style="white-space:pre-wrap;overflow-wrap:anywhere">sudo apt install python3-opencv python3-numpy
+cd ~/liftlab-navigation
+nice -n 10 python3 pi_navigation.py</pre></div>
+            </details>
+          </section>
+          <section class="sec" id="floorMapping">
+            <h2>Floor map</h2>
+            <p class="hint">Map a flat, textured floor. Hold the camera at a steady height to begin. Corrections apply to this map only.</p>
+            <div class="hrow"><button class="btn btn-sm" id="floorConnect">Room Survey…</button>
+              <button class="btn btn-sm" id="floorRefresh">Refresh sources</button></div>
+            <label>Pictures <select id="floorWalk"><option value="">Live downward camera</option></select></label>
+            <label>Landmarks <select id="floorMap"><option value="">Build a new map</option></select></label>
+            <label><input type="checkbox" id="floorLevel" checked> Assume a level camera when attitude is missing</label>
+            <p class="hint">The current Pi companion supplies range without attitude. Keep the camera level in this mode. Image matches estimate turns.</p>
+            <div class="hrow"><button class="btn btn-sm primary" id="floorStart">Start mapping</button>
+              <button class="btn btn-sm" id="floorPause" disabled>Pause</button>
+              <button class="btn btn-sm" id="floorSave" disabled>Save map</button></div>
+            <p class="hint" id="floorStatus" role="status">Open Room Survey to connect the drone camera, or refresh sources to replay a walk.</p>
+            <img id="floorImage" hidden alt="Floor mosaic with the camera track in amber and last matched position in white" style="width:100%">
+            <p class="hint" id="floorStats"></p>
+            <p class="hint">The white dot is the last matched position. The amber line traces accepted pictures. The white bar spans 50 cm. A photographed area does not establish flight clearance.</p>
+          </section>
+        </div>
+        <div id="navSimPane" hidden>
+          <section class="sec"><h2>Route planner</h2>
             <p class="hint">Plan on a snapshot. World uses collision geometry only. For a recorded walk, open the Navigation map output from Room Survey. Imported files use survey coordinates and support preview and export.</p>
             <div class="hrow"><button class="btn btn-sm" id="routeWorld">Use World</button>
               <button class="btn btn-sm" id="routeSeen">Use camera grid</button>
@@ -198,24 +235,8 @@
               <button class="btn btn-sm" id="routeStop" disabled>Stop route</button></div>
             <p class="hint" id="routeFlight" role="status"></p>
           </section>
-          <section class="sec" id="floorMapping">
-            <h2>Downward camera map</h2>
-            <p class="hint">Map a flat, textured floor from the Room Survey camera or a recorded walk. Hold the camera at a steady height to begin. Corrections apply to this map only.</p>
-            <div class="hrow"><button class="btn btn-sm" id="floorConnect">Room Survey…</button>
-              <button class="btn btn-sm" id="floorRefresh">Refresh sources</button></div>
-            <label>Pictures <select id="floorWalk"><option value="">Live downward camera</option></select></label>
-            <label>Landmarks <select id="floorMap"><option value="">Build a new map</option></select></label>
-            <label><input type="checkbox" id="floorLevel" checked> Assume a level camera when attitude is missing</label>
-            <p class="hint">The current Pi companion supplies range without attitude. Keep the camera level in this mode. Image matches estimate turns.</p>
-            <div class="hrow"><button class="btn btn-sm primary" id="floorStart">Start mapping</button>
-              <button class="btn btn-sm" id="floorPause" disabled>Pause</button>
-              <button class="btn btn-sm" id="floorSave" disabled>Save map</button></div>
-            <p class="hint" id="floorStatus" role="status">Open Room Survey to connect the drone camera, or refresh sources to replay a walk.</p>
-            <img id="floorImage" hidden alt="Floor mosaic with the camera track in amber and last matched position in white" style="width:100%">
-            <p class="hint" id="floorStats"></p>
-            <p class="hint">The white dot is the last matched position. The amber line traces accepted pictures. The white bar spans 50 cm. A photographed area does not establish flight clearance.</p>
-          </section>
           <section class="sec"><h2>Simulated mapper</h2><div id="mapperBody"></div></section>
+        </div>
       </div>
       <div class="pane gs" id="paneGs" role="tabpanel" aria-labelledby="tabGs" hidden>
         <section class="sec gs-sec" id="liveConnectSec">
@@ -749,7 +770,7 @@
 <script src="js/view3d.js?v=3a3096fdae"></script>
 <script src="js/onboard-cam.js?v=b6a3400574"></script>
 <script src="js/pilot.js?v=49f05af02e"></script>
-<script src="js/computers-ui.js?v=31ed7f7133"></script>
+<script src="js/computers-ui.js?v=b105af4d07"></script>
 <script src="js/software-ui.js?v=2ae2ead6a8"></script>
 <script src="js/flight-views.js?v=5282d8a8bd"></script>
 <script src="js/fc-lab-host.js?v=f8c619548d"></script>
@@ -812,12 +833,12 @@
 <script src="js/agent-ui.js?v=b6ba679f35"></script>
 <script src="js/audio.js?v=5bb422df87"></script>
 <script src="js/drone-context.js?v=b7075d943b"></script>
-<script src="js/fleet.js?v=a276c180cf"></script>
+<script src="js/fleet.js?v=4c42675f99"></script>
 <script src="js/fleet-collisions.js?v=0f07b736ea"></script>
 <script src="js/room-survey.js?v=d4be0b031c"></script>
 <script src="js/room-route.js?v=c8109de89d"></script>
 <script src="js/route-flight.js?v=e58149d9e8"></script>
-<script src="js/floor-map-ui.js?v=927a6d2d3f"></script>
+<script src="js/floor-map-ui.js?v=45cda68103"></script>
 <script src="js/room-route-ui.js?v=4836722eba"></script>
 <script src="js/sim-mapper.js?v=07aa493cb1"></script>
 <script src="js/world-objects.js?v=8c5231a7ff"></script>

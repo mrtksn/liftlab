@@ -142,7 +142,7 @@ Checked in the simulator (open World; fixes 5 a second, 3 cm noise, 0.2 s delay)
 
 ## Downward camera floor map
 
-Select a drone and open **Navigation → Downward camera map**. Start the local Room Survey server
+Select a drone and open **Navigation → Camera localization → Floor map**. Start the local Room Survey server
 (`survey/Room Survey.command`). Restart it if it was running before this feature was installed.
 
 1. For live pictures, open **Room Survey**, select the drone's downward camera in Device and recording,
@@ -173,3 +173,44 @@ The map spans 16 × 16 m at 1 cm per pixel, centered on the initial camera posit
 centimetre accuracy. Furniture, repeated patterns, tilt, rapid motion and missing range can distort the map
 or interrupt tracking. This is a photographic layer. It supplies neither obstacle clearance nor control
 commands. Corrections affect only the displayed and saved camera track.
+
+## Install visual navigation
+
+In **Navigation → Camera localization**, choose the computer for the selected drone.
+**Refresh sources** checks the service. **Simulator** contains the route planner and synthetic mapper.
+The Computers duty still assigns the original onboard control loop. Neither visual service runs that loop,
+executes routes on hardware or sends corrections to the flight controller. Processing advances while the
+browser requests pictures. Keep the page open. Only one service should consume the Pi camera and range port.
+
+### Ground station on macOS
+
+From the updated checkout run `open "survey/Room Survey.command"`. Restart an older server first.
+Connect the downward camera in Room Survey, or replay a walk. Choose Ground station and refresh sources.
+This is the preferred host for a Pi Zero because image matching competes with the onboard programs.
+
+### Raspberry Pi OS
+
+Disconnect the Room Survey camera and leave the existing flow and range programs running.
+The flow program must provide DFF1 pictures on local TCP 14682 and the companion must send range
+to local UDP 14683. From the Mac checkout substitute your SSH destination in both commands.
+
+```sh
+sh survey/install-navigation.sh pi@raspberrypi.local
+ssh -L 8780:127.0.0.1:8780 pi@raspberrypi.local
+```
+
+In the Pi shell install the dependencies and start the service.
+
+```sh
+sudo apt install python3-opencv python3-numpy
+cd ~/liftlab-navigation
+python3 -c 'import cv2; cv2.SIFT_create()'
+nice -n 10 python3 pi_navigation.py --turn 90
+```
+
+Use the actual camera mount angle in degrees. Optionally copy the matching Room Survey camera calibration
+to `~/liftlab-navigation/calibration.json` and sensor settings to `~/liftlab-navigation/sensors.json`.
+Keep SSH open. Choose Pi, refresh sources and start mapping. The Pi uses live frames and assumes the
+camera is level. Saved maps stay under `~/liftlab-navigation/floor-maps`. Copy a complete saved map
+directory between the two hosts' floor-maps folders to reuse landmarks. Ctrl-C stops the service.
+Check CPU, memory and camera frame timing on the bench. Pi Zero throughput has not been measured.

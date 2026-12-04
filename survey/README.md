@@ -38,7 +38,7 @@ drone's programs run. Give it a lens calibration file of its own (its pictures a
 
 ## Live photographic floor map
 
-LiftLab's **Navigation → Downward camera map** uses this server for live stitching, recorded walk replay
+LiftLab's **Navigation → Camera localization → Floor map** uses this server for live stitching, recorded walk replay
 and matching against saved landmarks. See [setup and limitations](../docs/map-navigation.md#downward-camera-floor-map).
 The programmable Pi companion supplies range but no legacy attitude stream. The optional level-camera mode
 works without that stream. The photographic map is separate from the 3D clearance grid below.

@@ -567,7 +567,12 @@ function renderDetailInto(view,box,setTitle,close){
     const t=view.kind==='radio'?'tlm':view.id,T=TASKS[t],b=boardOf(t);
     detTitle(view.kind==='radio'?'Radio':T.label);
     put(box,dlead(T.what),dfacts(b&&runsFormulas(b)&&['Rate',boardTaskHz(b,t)+' Hz'],view.kind==='radio'&&['Link',(RADIO_LINKS[radioCfg.kind]?.label||radioCfg.kind)+(radioTwo()?' + '+(RADIO_LINKS[radioCfg2.kind]?.label||radioCfg2.kind):'')],T.formulas.length&&['Formulas',String(T.formulas.length)]),
-      dsec('Runs on',choiceList(b,eligibleTaskBoards(t),id=>assignDuty(t,id))));
+      dsec(t==='nav'?'Original flight loop runs on':'Runs on',choiceList(b,eligibleTaskBoards(t),id=>assignDuty(t,id))));
+    if(t==='nav') put(box,dsec('Camera localization',el('button',{class:'btn',text:'Choose Mac or Pi in Navigation',onclick:()=>{
+      box.closest('dialog')?.close();
+      UI_PANELS.editor.select('navigation');
+      document.getElementById('navCamera').click();
+    }})));
     if(view.kind==='radio'){const w=el('div',{class:'dsolo'});mountHardware(w,'[data-hw-role="radio"]');const P=b&&boardWiringPlan(b),rf=m=>/radio|receiver|crsf|nrf|link|elrs|espnow|esp-now|wi-?fi|bluetooth|ble/i.test(m);put(box,dsec('Wiring',P&&dissues(P.errors.filter(rf),P.warnings.filter(rf)),w));}
     return;
   }

@@ -126,6 +126,7 @@ function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
   state.agentTriggers = saved?.triggers || []; state.agentChat = saved?.chat || null;
   state.setpoint = saved?.setpoint ? {...saved.setpoint} : fleetSpawn();
   const number = fleet.nextId++, d = {id:saved?.id || 'drone-'+number,name:saved?.name || (PRESETS[key]?.label.replace(/\s*\(.*\)\s*$/,'') || 'Drone')+' '+number,state,graphics:null,formulaDrafts:new Map(),agentMemory:{rec:[],recNext:0,recLast:0},chat:null};
+  d.navigationHost = saved?.navigationHost;
   d.mapperSettings = saved?.mapperSettings;
   fleet.drones.push(d); droneSwitch(d); fleet.selected = d;
   d.agentMemory = state.agentMemory; d.chat = state.agentChat;
@@ -209,7 +210,7 @@ function fleetSnapshot() {
   if (fleet.active) captureDroneState(fleet.active.state);
   return {v:1,selected:fleet.selected?.id || null,nextId:fleet.nextId,mapId:maps.current,terrain:{kind:terrain.kind,seed:terrain.seed},objects:worldObjectsSnapshot(),seeds:{...worldSeeds},environment:{...envr},drones:fleet.drones.map(d=>{
     const s=d.state;
-    return {id:d.id,name:d.name,mapperSettings:d.mapper?.cfg || d.mapperSettings,setpoint:{...s.setpoint},design:{frame:s.cfg.frame.mass,frameShape:{...s.cfg.frame},comps:s.cfg.comps,mode:s.mode,battery:s.cfg.battery,computers:s.cfg.computers,tuning:s.cfg.tuning,programs:s.cfg.programs||[],apps:s.cfg.apps||[],software:s.cfg.software||null,laws:Object.fromEntries(Object.entries(s.LAWS).filter(([,L])=>L.src!==L.defSrc).map(([k,L])=>[k,L.src]))},radio:{...s.radioCfg},radio2:{...s.radioCfg2},allocPrefs:{...s.allocPrefs},throwCfg:{...s.throwCfg},learnPrefs:{...s.learnPrefs},launch:s.launchMode,mixShare:s.steerMix.share,designId:s.designs.cur,designName:s.designs.name,preset:s.designs.preset,triggers:s.agentTriggers.map(({fired,last,was,...t})=>t),chat:s.agentChat};
+    return {id:d.id,name:d.name,navigationHost:d.navigationHost,mapperSettings:d.mapper?.cfg || d.mapperSettings,setpoint:{...s.setpoint},design:{frame:s.cfg.frame.mass,frameShape:{...s.cfg.frame},comps:s.cfg.comps,mode:s.mode,battery:s.cfg.battery,computers:s.cfg.computers,tuning:s.cfg.tuning,programs:s.cfg.programs||[],apps:s.cfg.apps||[],software:s.cfg.software||null,laws:Object.fromEntries(Object.entries(s.LAWS).filter(([,L])=>L.src!==L.defSrc).map(([k,L])=>[k,L.src]))},radio:{...s.radioCfg},radio2:{...s.radioCfg2},allocPrefs:{...s.allocPrefs},throwCfg:{...s.throwCfg},learnPrefs:{...s.learnPrefs},launch:s.launchMode,mixShare:s.steerMix.share,designId:s.designs.cur,designName:s.designs.name,preset:s.designs.preset,triggers:s.agentTriggers.map(({fired,last,was,...t})=>t),chat:s.agentChat};
   })};
 }
 function fleetSave() {
