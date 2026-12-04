@@ -76,13 +76,14 @@ static int who_core_armed;                       /* the flight core armed (or in
 
 #define EXPORT(n) __attribute__((export_name(n)))
 /* ── The runtime (rt_core.c, docs/fc-runtime.md): this board runs the design's program as the ESP32 does,
- * the same C and the same limits (fc/esp32/main/flight.c's RT_ARENA_CAP, RT_CODE_CAP). Each loop the page writes the sensors in
+ * the same C, with the largest size an ESP32 takes (fc/esp32/main/flight.c's RT_SIZES[0]; js/rt-program.js checks a
+ * program against the drone's own when it's sent). Each loop the page writes the sensors in
  * rtio and calls rt_tick: rtio in t gyro[3] acc[3] imu_ok | have_mag mag[3] | have_baro baro baro_new | have_range
  * range | vbatt dt | have_flow stamp rate[2] gyro[3] offset[3] range quality, out (from RTIO_OUT) the outputs as sent
  * [µs, or duty]. The program's image goes in img (rt_load; its words in txt); knobs in fr (rt_knobs); the telemetry,
  * the log lines and traces as the ESP32 sends them (rt_tel into fr, rt_logs into rt_buf, rt_trace into rt_buf). */
-#define RT_SIM_ARENA 1024
-#define RT_SIM_CODE 3072
+#define RT_SIM_ARENA 2048
+#define RT_SIM_CODE 7168
 #define RTIO_OUT 40
 static rt_core RTC; static float rt_ar[2][RT_SIM_ARENA]; static int32_t rt_co[2][RT_SIM_CODE];
 static float rtio[RTIO_OUT + RT_OUT_MAX]; static uint8_t rt_buf[RT_TRACE_CAP]; static uint32_t rt_seq;

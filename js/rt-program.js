@@ -6,9 +6,15 @@
 const RT_OUT_MAX = 16;     // output channels (rt_core.h RT_OUT_MAX)
 const RT_KNOB_MAX = 32;    // knobs a panel may have (RT_KNOB_MAX)
 const RT_SHOW_MAX = 32;    // values tick may show (RT_SHOW_MAX)
-const RT_IMG_MAX = 16 * 1024;    // the ESP32's runtime (fc/esp32/main/flight.c RT_IMG_CAP, RT_ARENA_CAP, RT_CODE_CAP)
-const RT_ARENA_MAX = 1024;       // [floats] a program's memory, inputs and working space
-const RT_CODE_MAX = 3072;
+// How big a program the ESP32's runtime takes (fc/esp32/main/flight.c RT_SIZES): at start it takes the largest its
+// memory allows and says which in its status ("runtime size: …", rtSizeFrom). An ESP32-S3 takes the first; a firmware
+// from before the sizes took the last, and says nothing (RT_SIZE_OLD). code [words of steps], arena [floats: a
+// program's memory, inputs and working space], img [bytes].
+const RT_SIZES = [{ code: 7168, arena: 2048, img: 40 * 1024 }, { code: 5120, arena: 1536, img: 28 * 1024 }, { code: 3072, arena: 1024, img: 16 * 1024 }];
+const RT_SIZE_OLD = RT_SIZES[RT_SIZES.length - 1];
+// The most any ESP32 takes (and the bench runs: fc/board_wasm.c): a program is checked against these as it compiles,
+// and against the drone's own size as it's sent (rtTooBig).
+const RT_IMG_MAX = RT_SIZES[0].img, RT_ARENA_MAX = RT_SIZES[0].arena, RT_CODE_MAX = RT_SIZES[0].code;
 const RT_STATE_MAX = 16;         // memory fields the ESP32's loader keeps by name (rn.h RN_STATE_MAX): more go as one block
 // The Pi's program (runner/pi/pi_rt.h): it has more room, and runs at the panel's pi.hz.
 const RT_PI_ARENA_MAX = 8192, RT_PI_CODE_MAX = 16384, RT_PI_IMG_MAX = 40 * 1024;
@@ -282,8 +288,8 @@ function rtCompile(project, opts = {}) {
   }
   if (errors.length) return { errors, panel };
   try { rnVerify(P); } catch (e) { return { errors: [{ file: 'tick', line: null, reason: e.message }], panel }; }
-  if (P.arenaSize > RT_ARENA_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program needs ${P.arenaSize} numbers of memory; the ESP32's runtime has room for ${RT_ARENA_MAX} (fewer or shorter lists)` }], panel };
-  if (P.code.length > RT_CODE_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program is ${P.code.length} words of steps; the ESP32's runtime takes ${RT_CODE_MAX} (a function called in many places is copied into each)` }], panel };
+  if (P.arenaSize > RT_ARENA_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program needs ${P.arenaSize} numbers of memory; an ESP32's runtime has room for ${RT_ARENA_MAX} at most (fewer or shorter lists)` }], panel };
+  if (P.code.length > RT_CODE_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program is ${P.code.length} words of steps; an ESP32's runtime takes ${RT_CODE_MAX} at most (a function called in many places is copied into each)` }], panel };
   const out = { P, panel, layout: rtLayout(panel, withFlow), errors: [], sites: P.sites, debug };
   if (files.pi != null) {   // the Pi's program: the same functions, its own entry
     const Q = rnCompileAll({ pi: files.pi }, { pi: rtPiSig(panel) }, { files: helpers, consts: { C: constants || {} }, debug });
@@ -311,6 +317,23 @@ function rtImageId(img) {
   for (let i = 0; i < img.length; i++) h = Math.imul(h ^ img[i], 16777619) >>> 0;
   h = ((h >>> 24) ^ (h & 0xffffff)) >>> 0;
   return h || 1;
+}
+// The size a board's status line says it takes ("runtime size: 7168 words of steps, 2048 numbers of memory,
+// 40960-byte images; …"), or null if s isn't that line.
+function rtSizeFrom(s) {
+  const m = /^runtime size: (\d+) words of steps, (\d+) numbers of memory, (\d+)-byte images/.exec(s);
+  return m ? { code: +m[1], arena: +m[2], img: +m[3] } : null;
+}
+// Why a compiled program (C, its image im) is too big for a board that takes size (rtSizeFrom; null: it hasn't said,
+// as a firmware from before the sizes didn't: RT_SIZE_OLD), or '' if it fits.
+function rtTooBig(C, im, size) {
+  const z = size || RT_SIZE_OLD, P = C.P, over = [];
+  if (P.code.length > z.code) over.push(`${P.code.length} words of steps (it takes ${z.code})`);
+  if (P.arenaSize > z.arena) over.push(`${P.arenaSize} numbers of memory (it takes ${z.arena})`);
+  if (im.bytes > z.img) over.push(`a ${im.bytes}-byte image (it takes ${z.img})`);
+  if (!over.length) return '';
+  return `the program is too big for this ESP32: ${over.join(', ')}` + (size ? '' :
+    `. It hasn't said how big a program it takes: its firmware is older (programs up to ${RT_SIZE_OLD.code} words) or hasn't answered yet; flash the new firmware for up to ${RT_SIZES[0].code} words on an ESP32-S3`);
 }
 // The image for the ESP32: the program and a self-test of tick on a still drone (if tick runs on it).
 function rtImage(C, opts = {}) {
@@ -442,4 +465,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtStarterFor, RT_STICKS, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtStarterFor, RT_STICKS, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

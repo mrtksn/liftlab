@@ -200,7 +200,7 @@ function dlRecord(type, buf, off, len, relayMs) {
     }
     R.relayMs = relayMs;
     R.tel = f; DL.telT = dlNow(); if ((f[DL_T.PROG] | 0) !== R.progId) { R.progId = f[DL_T.PROG] | 0; if (R.progId >= 1000) dlAdopt(R.progId); }
-    const wn = f[DL_T.WHY]; if (wn !== R.whyN) { const first = R.whyN == null; R.whyN = wn; if (first || dlNow() - DL.whyEvT > 0.5) { DL.askT = dlNow(); dlRaw(new Uint8Array([0x73, 0, 0, 0])); } }
+    const wn = f[DL_T.WHY]; if (wn !== R.whyN) { const first = R.whyN == null; if (first) DL.size = null; R.whyN = wn; if (first || dlNow() - DL.whyEvT > 0.5) { DL.askT = dlNow(); dlRaw(new Uint8Array([0x73, 0, 0, 0])); } }
     dlSample(f);
   } else if (type === 0x8C) { if (DL.prog) runtimeLogs(R, new Uint8Array(buf.slice(off, off + len))); }
   else if (type === 0x81 || type === 0x82) {
@@ -210,6 +210,7 @@ function dlRecord(type, buf, off, len, relayMs) {
       if (!(R.powerReportUntil > dlNow())) return;
       R.powerReportUntil = 0;
     }
+    { const z = rtSizeFrom(s); if (z) DL.size = z; }   // how big a program it takes (checked as one is sent)
     const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s);
     // (the console: its events are its reasons, which the state line carries (rtNoteState); a report this page
     // asked for itself (its status, a second after the reason changed) is for the page; any other report is news)
@@ -327,7 +328,8 @@ function dlSendDesign() {
   if (DL.U && !DL.U.done) { DL.say = 'a program is still on its way'; return dlRender(); }
   const C = rtCompile(sw.project);
   if (C.errors.length) { const e = C.errors[0]; DL.say = `the design's program doesn't compile: ${e.file}${e.line ? ':' + e.line : ''} ${e.reason} (fix it in the FC lab)`; DL.sayBad = true; return dlRender(); }
-  const im = rtImage(C); if (im.tooBig) { DL.say = `the program is ${im.bytes} bytes, more than the ESP32 takes`; DL.sayBad = true; return dlRender(); }
+  const im = rtImage(C), big = rtTooBig(C, im, DL.size);
+  if (big) { if (!DL.size) { DL.askT = dlNow(); dlRaw(new Uint8Array([0x73, 0, 0, 0])); } DL.say = big; DL.sayBad = true; return dlRender(); }
   let pi = null; if (C.pi) { const p = rtPiImage(C); if (p.tooBig) { DL.say = 'the Pi\'s program is too big'; DL.sayBad = true; return dlRender(); } pi = p.img; }
   const f = DL.rt && DL.rt.tel;
   if (!f) { if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }

@@ -52,12 +52,22 @@
 #include "esp_board.h"
 #include "accel_readout.h"
 
-/* Sized for an ESP32-S3 whose heap is about 156 KB at start (its boot log says so): ~100 KB in all (two program slots,
- * a program's image as it comes, a trace), the rest for the tasks and the UARTs. js/rt-program.js RT_ARENA_MAX,
- * RT_CODE_MAX and RT_IMG_MAX check a program against these. (The starter: 76 floats, 142 words.) */
-#define RT_ARENA_CAP 1024       /* [floats] a program's memory, inputs and working space */
-#define RT_CODE_CAP 3072        /* [words] a program's steps (position hold on flow: ~2030) */
-#define RT_IMG_CAP (16 * 1024)  /* [bytes] the largest program image */
+/* How big a program the runtime takes (docs/fc-runtime.md, "How big a program can be"): at start it takes the largest
+ * of these its heap allows with RT_SPARE left over (and room for a copy of an image, kept for the next start), and says
+ * which ("runtime size: …", rt_status), so the pages check a program against this board (js/rt-program.js RT_SIZES,
+ * rtTooBig). The running program (its steps and memory, both slots) is in internal RAM, where every loop reads it in
+ * the same few cycles; an image as it comes, its copy for the flash and a trace frame are read only by the link task,
+ * and go to PSRAM if the build has it on and the module has some (cold_alloc). Without Wi-Fi or Bluetooth an S3 has
+ * ~300–350 KB free at start (its boot log's "memory:" line), a classic ESP32 less and in pieces: the first size takes
+ * ~165 KB, the last ~100 KB.
+ * An image is ~5 bytes a word of steps (the constants and the self-test with it); 40 KB is what the Pi passes on
+ * (runner/pi/lab_tap.h LAB_IMG_MAX). */
+typedef struct { uint32_t arena, code, img; } rt_size;   /* [floats] memory, [words] steps, [bytes] the largest image */
+static const rt_size RT_SIZES[] = { { 2048, 7168, 40 * 1024 }, { 1536, 5120, 28 * 1024 }, { 1024, 3072, 16 * 1024 } };
+#define RT_NSIZES (int)(sizeof RT_SIZES / sizeof RT_SIZES[0])
+#define RT_SPARE (64 * 1024)    /* [bytes] internal heap left for what starts later: the UARTs' buffers, the tasks' stacks */
+static rt_size LIM;              /* the size this board took */
+static int psram;                /* PSRAM in the heap (the build has it on and the module has some) */
 #define LINK UART_NUM_0
 static int link2;          /* the Pi on its own UART (link_uart=): LB_LINK_UART */
 
@@ -265,13 +275,19 @@ static void rt_task(void *arg) {
       portENTER_CRITICAL(&rt_mux); memcpy(rt_tel_box, t, (size_t)n * 4); rt_tel_n = n; portEXIT_CRITICAL(&rt_mux);
     }
     const int64_t took = esp_timer_get_time() - t0;
-    loop_us = took; if (took > loop_max) loop_max = took; if (took > 1000000 / HW.rate_hz) loop_late++;
+    loop_us = took; if (took > loop_max) loop_max = took; if (took > 1000000 / HW.rate_hz) loop_late++;   /* (loop_max: since the last status) */
     rt_took(RT, (float)took * 1e-6f);
   }
 }
 
 /* ── the link ── */
 static uint8_t *img_buf, *rt_fr;                       /* a program as it comes; a frame being sent (the largest: a trace) */
+/* What only the link task reads (an image as it comes, its copy for the flash, a frame being sent): PSRAM if there is
+ * some, else internal RAM. Never the running program's: PSRAM is behind the cache, slower and uneven. */
+static void *cold_alloc(size_t n) {
+  void *p = psram ? heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : NULL;
+  return p ? p : heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
 /* The chip's own USB port (the S3's and C3's USB Serial/JTAG, the port a board is flashed by): the same as the USB
  * port's UART, for LiftLab's installer (settings, show, status; not programs). Written only while a computer listens. */
 static int usbj;
@@ -298,13 +314,19 @@ static void fw_version(char *s, int n) { snprintf(s, (size_t)n, "firmware %s %s 
 #define LB_STR(...) LB_STR_(__VA_ARGS__)
 static void rt_status(void) {
   char s[400];
-  snprintf(s, sizeof s, "runtime: %s; %s; %s; step %lu, tick %ld steps, loop %lld us (over time %d); outputs %d; free heap %u",
+  const int64_t worst = loop_max; loop_max = 0;
+  snprintf(s, sizeof s, "runtime: %s; %s; %s; step %lu, tick %ld steps, loop %lld us, worst %lld us since the last status (over time %d); outputs %d; free heap %u",
            RT->panic ? "PANIC" : "running", RT->act < 0 ? "no program" : RT->stopped ? "the program stopped" : "a program runs", RT->why,
-           (unsigned long)RT->step, (long)RT->steps, (long long)loop_us, loop_late, RT->n_out, (unsigned)esp_get_free_heap_size());
+           (unsigned long)RT->step, (long)RT->steps, (long long)loop_us, (long long)worst, loop_late, RT->n_out, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+  report(s);
+  /* (the pages read this line: js/rt-program.js rtSizeFrom) */
+  snprintf(s, sizeof s, "runtime size: %lu words of steps, %lu numbers of memory, %lu-byte images; %s, PSRAM %u KB",
+           (unsigned long)LIM.code, (unsigned long)LIM.arena, (unsigned long)LIM.img, CONFIG_IDF_TARGET,
+           (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024));
   report(s);
   #define HWM(h) ((h) ? (int)uxTaskGetStackHighWaterMark(h) : -1)
   snprintf(s, sizeof s, "stack never used (bytes): runtime %d of 6144, sensors %d of 4096, link %d of 6144; largest free block %u",
-           HWM(rt_h), HWM(sensor_h), HWM(link_h), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+           HWM(rt_h), HWM(sensor_h), HWM(link_h), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   report(s);
 }
 /* Average still IMU readings for n × 5 ms: the acceleration and the gyro as read, or as the chip gives them (uncal).
@@ -377,7 +399,7 @@ static void setting(const char *line) {
 /* The longest payload each frame type may have: a damaged header can't swallow the frames after it. */
 static uint32_t frame_limit(uint8_t type) {
   switch (type) {
-    case RN_LINK_PROGRAM: return RT_IMG_CAP; case RN_LINK_STATUS: return 0; case RN_LINK_SETTING: return 127;
+    case RN_LINK_PROGRAM: return LIM.img; case RN_LINK_STATUS: return 0; case RN_LINK_SETTING: return 127;
     case RN_LINK_RT_FLOW: return sizeof(rt_flow_frame);
     case RN_LINK_RT_IN: return 4 + 4 * RT_KNOB_MAX; case RN_LINK_RT_CTL: return 8;
   }
@@ -407,7 +429,7 @@ static void on_frame(int type, const uint8_t *p, uint32_t len, int usb) {
 static const esp_partition_t *keep_part(void) { return esp_partition_find_first((esp_partition_type_t)0x40, (esp_partition_subtype_t)0x00, "prog"); }
 static uint8_t *keep_buf; static uint32_t keep_len, keep_id;   /* a loaded program waiting to be written (link task) */
 static void keep_later(const uint8_t *img, uint32_t len) {
-  free(keep_buf); keep_buf = malloc(len); keep_len = len; keep_id = rt_image_id(img, len);
+  free(keep_buf); keep_buf = cold_alloc(len); keep_len = len; keep_id = rt_image_id(img, len);
   if (keep_buf) memcpy(keep_buf, img, len); else say("no memory to keep the program for the next start");
 }
 static int keep_write(const uint8_t *img, uint32_t len, uint32_t id) {
@@ -439,13 +461,14 @@ static void keep_load(void) {
   if (!p) { printf("no flash for a kept program (the partition table is older than this firmware): install it again\n"); return; }
   if (esp_partition_read(p, 0, h, sizeof h) != ESP_OK || h[0] != KEEP_MAGIC) { printf("no kept program\n"); return; }
   char why[128];
-  if (h[1] > RT_IMG_CAP || esp_partition_read(p, 12, img_buf, h[1]) != ESP_OK || rt_image_id(img_buf, h[1]) != h[2]) { printf("the kept program is damaged: not loaded\n"); return; }
+  if (h[1] > LIM.img) { printf("the kept program (%lu bytes) is bigger than this board takes now (%lu): not loaded\n", (unsigned long)h[1], (unsigned long)LIM.img); return; }
+  if (esp_partition_read(p, 12, img_buf, h[1]) != ESP_OK || rt_image_id(img_buf, h[1]) != h[2]) { printf("the kept program is damaged: not loaded\n"); return; }
   if (rt_load(RT, img_buf, h[1], why, sizeof why)) { printf("the kept program %s\n", why); post("the kept program no longer loads (a firmware update?): send it again"); return; }
   RT->kept_id = h[2];
   printf("the kept program: loaded (%lu bytes), panicked until the IDE clears it\n", (unsigned long)h[1]);
 }
 static void link_task(void *arg) {
-  static rn_link L; rn_link_init(&L, img_buf, RT_IMG_CAP); L.limit = frame_limit;
+  static rn_link L; rn_link_init(&L, img_buf, LIM.img); L.limit = frame_limit;
   const uart_port_t MAIN = link2 ? (uart_port_t)LB_LINK_UART : LINK;
   static rn_link L3; uint8_t *l3buf = link2 ? malloc(512) : 0; if (l3buf) { rn_link_init(&L3, l3buf, 512); L3.limit = frame_limit; }   /* the USB port's own parser */
   static rn_link LJ; uint8_t *ljbuf = usbj ? malloc(512) : 0; if (ljbuf) { rn_link_init(&LJ, ljbuf, 512); LJ.limit = frame_limit; }   /* the chip's own USB port's */
@@ -532,27 +555,43 @@ void app_main(void) {
   if (se) printf("no IMU: the program gets no IMU readings\n");
   if ((HW.batt_pin >= 0 || HW.batt2_pin >= 0) && hw_battery_init(&HW)) printf("battery: GPIO %d / %d isn't an ADC1 pin\n", HW.batt_pin, HW.batt2_pin);
 
-  /* the runtime: two program slots, a program's image as it comes, a frame to send */
-  RT = calloc(1, sizeof *RT);
-  float *a0 = heap_caps_malloc(RT_ARENA_CAP * 4, MALLOC_CAP_8BIT), *a1 = heap_caps_malloc(RT_ARENA_CAP * 4, MALLOC_CAP_8BIT);
-  int32_t *c[2] = { heap_caps_malloc(RT_CODE_CAP * 4, MALLOC_CAP_8BIT | MALLOC_CAP_32BIT), heap_caps_malloc(RT_CODE_CAP * 4, MALLOC_CAP_8BIT | MALLOC_CAP_32BIT) };
-  img_buf = heap_caps_malloc(RT_IMG_CAP, MALLOC_CAP_8BIT);
-  rt_fr = heap_caps_malloc(RT_TRACE_CAP + 64, MALLOC_CAP_8BIT);
-  if (!RT || !a0 || !a1 || !c[0] || !c[1] || !img_buf || !rt_fr) {
-    printf("THE RUNTIME HAS NO MEMORY (%u bytes free): every output stays at its safe value\n", (unsigned)esp_get_free_heap_size()); return;
+  /* the runtime: two program slots, a program's image as it comes, a frame to send; the largest size that leaves
+   * RT_SPARE (and, without PSRAM, room for a kept copy of an image) */
+  psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+  const unsigned heap0 = (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT), big0 = (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  printf("memory: %u bytes of internal RAM free (largest block %u), PSRAM %u KB%s\n", heap0, big0, (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024),
+         psram ? " (the images and traces there)" : "");
+  const uint32_t INRAM = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  RT = heap_caps_calloc(1, sizeof *RT, INRAM);
+  rt_fr = cold_alloc(RT_TRACE_CAP + 64);
+  float *a0 = NULL, *a1 = NULL; int32_t *c[2] = { NULL, NULL };
+  for (int k = 0; k < RT_NSIZES && RT && rt_fr; k++) {
+    LIM = RT_SIZES[k];
+    a0 = heap_caps_malloc(LIM.arena * 4, INRAM); a1 = heap_caps_malloc(LIM.arena * 4, INRAM);
+    c[0] = heap_caps_malloc(LIM.code * 4, INRAM | MALLOC_CAP_32BIT); c[1] = heap_caps_malloc(LIM.code * 4, INRAM | MALLOC_CAP_32BIT);
+    img_buf = cold_alloc(LIM.img);
+    const int got = a0 && a1 && c[0] && c[1] && img_buf;
+    const size_t left = heap_caps_get_free_size(INRAM), copy = psram ? 0 : LIM.img;   /* (the kept copy: keep_later) */
+    if (got && (k == RT_NSIZES - 1 || (left >= RT_SPARE + copy && heap_caps_get_largest_free_block(INRAM) >= copy))) break;
+    free(a0); free(a1); free(c[0]); free(c[1]); free(img_buf); a0 = a1 = NULL; c[0] = c[1] = NULL; img_buf = NULL;
   }
+  if (!RT || !a0 || !a1 || !c[0] || !c[1] || !img_buf || !rt_fr) {
+    printf("THE RUNTIME HAS NO MEMORY (%u bytes free): every output stays at its safe value\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL)); return;
+  }
+  printf("the runtime takes programs of up to %lu words of steps, %lu numbers of memory, %lu-byte images\n",
+         (unsigned long)LIM.code, (unsigned long)LIM.arena, (unsigned long)LIM.img);
   float *arenas[2] = { a0, a1 };
-  rt_init(RT, arenas, RT_ARENA_CAP, c, RT_CODE_CAP);
+  rt_init(RT, arenas, LIM.arena, c, LIM.code);
   RT->n_out = hw_outputs_raw_info(RT->safe, RT->lo, RT->hi, RT_OUT_MAX);
   RT->hb_s = HW.rt_hb_ms / 1000.0f; RT->period_s = 1.0f / HW.rate_hz;
   hw_outputs_raw(RT->safe, RT->n_out);
   printf("the runtime: %d outputs at their safe values, panicked until the IDE clears it; loop %d Hz; link watch %.2f s; free heap %u bytes\n",
-         RT->n_out, HW.rate_hz, (double)RT->hb_s, (unsigned)esp_get_free_heap_size());
+         RT->n_out, HW.rate_hz, (double)RT->hb_s, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
   keep_load();
   link_uart_setup();
   /* the link first: whatever happens next, the Pi hears it */
   if (xTaskCreatePinnedToCore(link_task, "link", 6144, NULL, 5, &link_h, 0) != pdPASS) printf("no memory for the link task\n");
   if (xTaskCreatePinnedToCore(rt_task, "runtime", 6144, NULL, configMAX_PRIORITIES - 1, &rt_h, LB_FLIGHT_CPU) != pdPASS) { post("the runtime has no memory for its loop: every output stays at its safe value"); return; }
   if (xTaskCreatePinnedToCore(sensor_task, "sensors", 4096, NULL, configMAX_PRIORITIES - 2, &sensor_h, 0) != pdPASS) post("the runtime has no memory for the sensor task: no sensor readings");
-  { char s[120]; snprintf(s, sizeof s, "the runtime started: %d outputs, loop %d Hz, %u bytes free", RT->n_out, HW.rate_hz, (unsigned)esp_get_free_heap_size()); post(s); }
+  { char s[120]; snprintf(s, sizeof s, "the runtime started: %d outputs, loop %d Hz, %u bytes free", RT->n_out, HW.rate_hz, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL)); post(s); }
 }

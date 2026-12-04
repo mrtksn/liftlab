@@ -22,7 +22,7 @@ CHECK(!C0.errors.length, 'it compiles: ' + JSON.stringify(C0.errors || []));
 if (C0.errors.length) process.exit(1);
 const im = rtImage(C0), pim = rtPiImage(C0);
 CHECK(C0.P.code.length <= RT_CODE_MAX && C0.P.arenaSize <= RT_ARENA_MAX && !im.tooBig,
-  `the flight controller's side within the ESP32's runtime: ${C0.P.code.length}/${RT_CODE_MAX} words, ${C0.P.arenaSize}/${RT_ARENA_MAX} numbers, ${im.bytes} bytes`);
+  `the flight controller's side within an ESP32-S3's runtime: ${C0.P.code.length}/${RT_CODE_MAX} words, ${C0.P.arenaSize}/${RT_ARENA_MAX} numbers, ${im.bytes} bytes`);
 CHECK(!pim.tooBig && C0.pi.P.code.length <= RT_PI_CODE_MAX && C0.pi.P.arenaSize <= RT_PI_ARENA_MAX,
   `the Pi's side within its runtime: ${C0.pi.P.code.length}/${RT_PI_CODE_MAX} words, ${C0.pi.P.arenaSize}/${RT_PI_ARENA_MAX} numbers, ${pim.bytes}/${RT_PI_IMG_MAX} bytes`);
 

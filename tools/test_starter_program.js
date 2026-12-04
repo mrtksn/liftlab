@@ -31,7 +31,7 @@ for (const [what, outs] of Object.entries(designs)) {
   CHECK(!C.errors.length, `${what}: it compiles ${JSON.stringify(C.errors)}`);
   if (C.errors.length) continue;
   const im = rtImage(C);
-  CHECK(!im.tooBig && C.P.arenaSize <= RT_ARENA_MAX && C.P.code.length <= RT_CODE_MAX, `${what}: within the ESP32's runtime (${im.bytes} bytes)`);
+  CHECK(rtTooBig(C, im, RT_SIZE_OLD) === '', `${what}: within every ESP32's runtime, the smallest size too (${im.bytes} bytes)`);
   CHECK(['throttle', 'roll', 'pitch', 'yaw'].every(n => C.panel.knobs.find(k => k.name === n).stick === n), `${what}: its sliders are the pilot's sticks`);
   const R = new BenchRun(C, proj.files), S = new Array(64).fill(0);
   const names = C.panel.knobs.map(k => k.name);

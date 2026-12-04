@@ -5,9 +5,9 @@ hovers. For about 6–10 s it rocks the drone gently on both axes, a degree or s
 drone answers, then designs P, I and D for each axis. The new gains fly at once. The sliders take over again if you
 move a P, I or D slider, press the button during a tune, or the drone tips past 15° in the 10 s after a tune.
 
-It lives in the Pi variant. The ESP32 only adds a relay and a gyro filter to `hover` (2723 of 3072 words); the
-analysis and the design run in `pi()` (about 7650 of 16384 words). The ESP32-only `position-hold.json` has about
-70 words to spare, which isn't enough.
+It lives in the Pi variant. The ESP32 only adds a relay and a gyro filter to `hover` (2723 words: an ESP32-S3 takes 7168, an older firmware
+3072); the analysis and the design run in `pi()` (about 7650 of 16384 words). The ESP32-only `position-hold.json`
+is 2998 words, so it would fit on an S3 with the new firmware (docs/fc-runtime.md, "How big a program can be").
 
 ## Why the sliders' gains wobble
 

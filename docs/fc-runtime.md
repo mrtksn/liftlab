@@ -114,11 +114,58 @@ frame.
 
 ## How big a program can be
 
-The ESP32-S3's heap is about 156 KB when it starts, so the runtime keeps two program slots of 1024 numbers (the
-program's memory, inputs and working space) and 3072 words of steps each, and takes images of up to 16 KB (about 20 KB of the heap is left spare while it runs). The IDE
-checks every program against these (the starter uses 76 numbers and 142 words). A function is copied into every place
-it is called, so calling a big one from many places costs steps. If the runtime can't get its memory at start, the
-ESP32 runs the flight firmware instead and says so to the Pi.
+The runtime keeps two program slots (the running program and the next one), each with its steps and its memory (the
+program's memory, inputs and working space), and a buffer for an image as it comes. At start it takes the largest of
+these sizes that its RAM allows with 64 KB left over for the rest of the firmware:
+
+| Size | Steps [words] | Memory [numbers] | Image | Needs | Which board |
+| --- | --- | --- | --- | --- | --- |
+| large | 7168 | 2048 | 40 KB | ~165 KB, +40 KB for the copy kept in flash | an ESP32-S3 (and likely the C3) |
+| middle | 5120 | 1536 | 28 KB | ~130 KB, +28 KB | a classic ESP32 if the large doesn't fit |
+| small | 3072 | 1024 | 16 KB | ~100 KB | the last resort, and every firmware before the sizes |
+
+The boot log says what it found and took (`memory: … bytes of internal RAM free`, `the runtime takes programs of up
+to …`), and so does the status line `runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images;
+esp32s3, PSRAM 0 KB`. The IDE and LiftLab's drone link read that line and check a program against the drone's own size
+when they send it. A board that hasn't said its size runs an older firmware, so it gets the small size. As a program
+compiles it is checked against the large size, and the IDE's bench runs it with that size too. An image is about 5
+bytes for each word of steps (the constants and the self-test come with it). 40 KB is also the most the Pi passes on
+(`runner/pi/lab_tap.h`). A function is copied into every place it is called, so calling a big one from many places costs
+steps. The starters use 76 numbers and 142 words; both position holds are under 3072 words.
+
+**Where the S3's 512 KB goes.** The 156 KB once quoted here was measured on the old flight firmware, with Wi-Fi,
+Bluetooth and the flight core built in. Without them, the CI build (ESP-IDF 5.3.2) has about 69 KB of code in IRAM and
+11 KB of static data. The instruction and data caches take 16 KB and 32 KB, and the ROM keeps about 26 KB. The heap
+starts at roughly 300–350 KB, before the tasks and the UARTs' buffers. These numbers come from the app image's segments,
+not from a board: the boot log's `memory:` line has the real figure.
+
+**PSRAM.** The running program stays in internal RAM. Each tick reads its steps and memory there in a cycle or two;
+PSRAM sits behind the cache, so it is slower and its timing is uneven. The next program's slot stays internal too,
+because it runs beside the running one for a second and then takes over. The link task is the only reader of the
+cold buffers: an image as it comes, its copy for the flash, and a trace frame. The firmware puts these in PSRAM when
+the heap has some, and in internal RAM otherwise. The builds don't turn PSRAM on, since the sizes above don't need
+it. Turning it on needs the module's PSRAM mode: octal for an N16R8 or N8R8, quad for an N8R2. Add
+`CONFIG_SPIRAM=y`, `CONFIG_SPIRAM_MODE_OCT=y` (or `_QUAD`), `CONFIG_SPIRAM_IGNORE_NOTFOUND=y` and
+`CONFIG_SPIRAM_USE_CAPS_ALLOC=y` to `runner/fc/esp32/sdkconfig.defaults.esp32s3`. With `USE_CAPS_ALLOC`, only the
+buffers that ask for PSRAM get it. On an octal module this also takes GPIO 35–37.
+
+**Time.** A tick costs about 0.12–0.15 µs a step on an S3 at 240 MHz (an estimate: the step loop is in IRAM, the
+steps and memory in internal RAM, and a simple step is ~30 cycles). A function like `sin` or `atan2` costs about a
+microsecond. The worst path through a program is about a third of its words in steps: the IDE shows it as "steps at
+most a loop". So a 6000-word program's worst tick is about 2000 steps, roughly 250–350 µs with the firmware's own work,
+and a 7168-word one about 400 µs. For the first second after a program is sent to a running drone, both programs run
+each tick, which doubles that. Both fit in the 1 kHz loop's 1000 µs. The status line gives the real figures: `tick N
+steps`, `loop N us`, and `worst N us since the last status`. To time a program, send `show` twice while it runs: the second answer ends with the worst tick in between.
+
+**Flashing.** These sizes come with the firmware, so the drone needs the new build once: from CI (docs/deployment.md),
+then over USB with LiftLab's installer (Computers → Install), or with esptool from the bundle's folder:
+
+```bash
+cd firmware/esp32s3-flight && esptool.py --chip esp32s3 -p /dev/cu.usbmodem1101 write_flash @flash_args
+```
+
+The flash layout is the same, so the settings and the program kept in flash stay. The Pi needs no update. If the
+runtime can't get even the small size at start, every output stays at its safe value and the boot log says so.
 
 ## In the IDE
 

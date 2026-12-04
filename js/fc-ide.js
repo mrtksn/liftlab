@@ -124,7 +124,7 @@ function compile() {
   for (const e of C.errors || []) problems.push({ file: fileOf(e.file), line: e.line, reason: e.reason });
   let cfg = null; try { cfg = benchConfig(P0.bench); } catch (e) { problems.push({ file: '#bench', line: null, reason: e.message.replace(/^bench: /, '') }); }
   build = C.errors && C.errors.length ? null : { C, files: { ...P0.files }, panelSrc: P0.panel, constantsSrc: P0.constants, cfg };
-  if (build) { try { const im = rtImage(C); build.img = im.img; build.bytes = im.bytes; if (im.tooBig) problems.push({ file: 'tick', line: null, reason: `${im.bytes} bytes: more than the ESP32 takes (${RT_IMG_MAX})` }); } catch (e) { problems.push({ file: 'tick', line: null, reason: 'image: ' + e.message }); } }
+  if (build) { try { const im = rtImage(C); build.img = im.img; build.bytes = im.bytes; if (im.tooBig) problems.push({ file: 'tick', line: null, reason: `${im.bytes} bytes: more than an ESP32 takes (${RT_IMG_MAX})` }); } catch (e) { problems.push({ file: 'tick', line: null, reason: 'image: ' + e.message }); } }
   if (build && C.pi) { try { const im = rtPiImage(C); build.piImg = im.img; build.piBytes = im.bytes; if (im.tooBig) problems.push({ file: 'pi', line: null, reason: `${im.bytes} bytes: more than the Pi takes (${RT_PI_IMG_MAX})` }); } catch (e) { problems.push({ file: 'pi', line: null, reason: 'image: ' + e.message }); } }
   for (const { file, line, reason } of problems) {
     if (!previous.has(JSON.stringify({ file, line, reason }))) liftlabConsole.write('error', 'FC lab compiler', reason, { file, line });
@@ -645,6 +645,8 @@ function onRecord(type, buf, off, len) {
     if (!LL) liftlabConsole.write(/^pi program: (?!none|\d+ bytes loaded)/.test(s) ? 'error' : 'info', 'Pi', s);
   }
   else if (type === LINK.EVENT || type === LINK.REPORT) { const s = text(); uploadHears(type, s); if (type === LINK.EVENT) { D.why = s; D.whyEvT = nowS(); }
+    // how big a program it takes (its status: "runtime size: …"), checked as a program is sent
+    { const z = rtSizeFrom(s); if (z) D.size = z; }
     // the runtime's status line ("runtime: PANIC; a program runs; WHY; step …"): its reason now, missed or not
     { const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s); if (m) { D.why = m[1]; return; } }
     if (!LL) liftlabConsole.runtime('ESP32', s); }
@@ -696,7 +698,7 @@ function droneTrace(parts) {
 function onTel(f) {
   D.telT = nowS(); D.tel = f; D.lastStep = f[T.STEP]; D.lastT = f[T.TIME];
   // its reason changed (a stop while the page was away, say): ask for the status line, which says it
-  const wn = f[T.WHY]; if (wn !== D.whyN) { const first = D.whyN == null; D.whyN = wn; if (first || nowS() - (D.whyEvT || 0) > 0.5) askStatus(); }
+  const wn = f[T.WHY]; if (wn !== D.whyN) { const first = D.whyN == null; if (first) D.size = null; D.whyN = wn; if (first || nowS() - (D.whyEvT || 0) > 0.5) askStatus(); }
   const nOut = f[T.NOUT] | 0, nShow = f[T.NSHOW] | 0, s = Array.from(f.subarray(T.S, T.S + S_N));
   const out = Array.from(f.subarray(T.S + S_N, T.S + S_N + nOut)), show = Array.from(f.subarray(T.S + S_N + nOut, T.S + S_N + nOut + nShow));
   const t = f[T.TIME], names = sentBuild ? sentBuild.panel.show : show.map((_, i) => `show ${i + 1}`);
@@ -717,6 +719,7 @@ function send() {
   if (!linkOpen()) { sys('connect to the bridge first', true); return; }
   if (U && !U.done) { sys('a program is still on its way', true); return; }
   if (nowS() - D.telT > 2) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32 runs an old firmware (the flight firmware, before the runtime): flash the new one first (LiftLab\'s installer, over USB)'; sys(m, true); stateBadge('FLIGHT FW', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
+  { const why = rtTooBig(build.C, build, D.size); if (why) { if (!D.size) askStatus(); sys(why, true); return; } }
   const live = D.tel && !((D.tel[T.FLAGS] | 0) & 1);
   if (live && !confirm('The runtime isn\'t panicked: the program running now sends its outputs.\nThe new one runs beside it for a second, then takes over with the memory fields of the same name.\n\nSend it now?')) return;
   const b = build;

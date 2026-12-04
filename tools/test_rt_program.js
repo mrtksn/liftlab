@@ -134,6 +134,33 @@ const badPi = rtCompile({ ...piProject, files: { ...piProject.files, pi: 'functi
 CHECK(badPi.errors.length && badPi.errors[0].file === "pi", "an error in pi says pi: " + JSON.stringify(badPi.errors[0]));
 let thrown = ''; try { rtPanel({ knobs: [{ name: 'x', from: 'ground' }] }); } catch (e) { thrown = e.message; }
 CHECK(/from is "ide"/.test(thrown), 'a knob from somewhere else: ' + thrown);
+// How big a program can be (docs/fc-runtime.md): a ~6000-word tick fits an S3's runtime (the largest size) but not an
+// older firmware's; the size each board says in its status line (flight.c rt_status) is read back; rt_big.rnp is for
+// runner/fc/test_rt.c, which loads it into a runtime of each size.
+const bigTick = n => {
+  const lines = []; for (let i = 0; i < n; i++) lines.push(`  ${'abcd'[i % 4]} = ${'abcd'[i % 4]} * ${(0.9 + (i % 7) * 0.01).toFixed(2)} + s.gyro[${i % 3}] * ${(0.01 * (1 + i % 5)).toFixed(2)};`);
+  return { panel: { knobs: [{ name: 'arm', kind: 'switch' }], show: ['a'] }, constants: {},
+    files: { tick: `function tick(st, s, knobs, dt) {\n  let a = 0, b = 0, c = 0, d = 0;\n${lines.join('\n')}\n  const u = 1000 + a + b + c + d;\n  return { out: [u, u, u, u], show: { a: a }, panic: 0 };\n}` } };
+};
+const BIG = rtCompile(bigTick(400));
+CHECK(!BIG.errors.length, 'a 400-line tick compiles: ' + JSON.stringify(BIG.errors[0] || ''));
+const bim = rtImage(BIG), bw = BIG.P.code.length;
+CHECK(bw >= 6000 && bw <= RT_CODE_MAX && !bim.tooBig, `it is ${bw} words of steps (an S3 takes ${RT_CODE_MAX}), a ${bim.bytes}-byte image (${RT_IMG_MAX}), ${bim.steps} steps at most a tick`);
+CHECK(rtTooBig(BIG, bim, RT_SIZES[0]) === '', 'it fits the largest size (an ESP32-S3\'s)');
+CHECK(/6\d{3} words of steps \(it takes 5120\)/.test(rtTooBig(BIG, bim, RT_SIZES[1])), 'too big for the middle size: ' + rtTooBig(BIG, bim, RT_SIZES[1]));
+const old = rtTooBig(BIG, bim, null);
+CHECK(/it takes 3072/.test(old) && /firmware is older/.test(old) && /a \d+-byte image \(it takes 16384\)/.test(old), 'a board that hasn\'t said its size is taken as an older firmware: ' + old);
+CHECK(rtTooBig(C, im, null) === '', 'the small program fits an older firmware too');
+fs.writeFileSync(path.join(outDir, 'rt_big.rnp'), bim.img);
+// at each size's word limit, its image fits that size's (an image is ~4-5 bytes a word)
+for (const z of RT_SIZES) {
+  const n = Math.floor((z.code - 70) / 15), Z = rtCompile(bigTick(n)), zi = rtImage(Z);
+  CHECK(!Z.errors.length && Z.P.code.length <= z.code && Z.P.code.length > z.code - 30 && zi.bytes <= z.img,
+    `a program at ${z.code} words: ${Z.P.code.length} words, a ${zi.bytes}-byte image (it takes ${z.img})`);
+}
+const said = 'runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images; esp32s3, PSRAM 0 KB';
+CHECK(JSON.stringify(rtSizeFrom(said)) === JSON.stringify(RT_SIZES[0]), 'the size from the status line: ' + JSON.stringify(rtSizeFrom(said)));
+CHECK(rtSizeFrom('runtime: PANIC; a program runs; why; step 1, tick 3 steps, loop 9 us') === null, 'any other line: none');
 // an empty panel and the smallest tick
 const tiny = rtCompile({ panel: {}, constants: {}, files: { tick: 'function tick(st, s, knobs, dt) { return { out: [], show: {}, panic: 0 }; }' } });
 CHECK(tiny.errors.length === 0, 'the smallest tick compiles: ' + JSON.stringify(tiny.errors));
