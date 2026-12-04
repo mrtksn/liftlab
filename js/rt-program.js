@@ -306,7 +306,8 @@ function rtCompile(project, opts = {}) {
 function rtPiImage(C, opts = {}) {
   const P = C.pi.P, knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
   let tests = [];
-  try { tests = rnMakeTests(P, [{ key: 'pi', args: [{}, rtPiSampleS(C.panel), knobs, 1 / C.panel.pi.hz] }], opts.maxFloats || 600); } catch (e) { tests = []; }
+  // (its self-test may be bigger than the ESP32's: the Pi's image has room for it)
+  try { tests = rnMakeTests(P, [{ key: 'pi', args: [{}, rtPiSampleS(C.panel), knobs, 1 / C.panel.pi.hz] }], opts.maxFloats || 1200); } catch (e) { tests = []; }
   const img = rnImage(P, { keys: ['pi'], tests, packState: RT_STATE_MAX });
   return { img, bytes: img.length, tooBig: img.length > RT_PI_IMG_MAX, steps: P.fns.pi.maxSteps, tests: tests.length };
 }
