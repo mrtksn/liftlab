@@ -35,7 +35,7 @@ function flight() {
     }
   };
   F.press = (name, sliders = {}) => { Object.assign(F.sliders, sliders); F.down = { [name]: 1 }; F.run(0.05); F.down = null; F.run(0.05); };
-  F.said = label => B.logs.slice(F.logs).some(l => (l.pi ? C.pi.sites : C.sites)[l.site].parts[0].label.startsWith(label));
+  F.said = label => B.logs.slice(F.logs).some(l => ((l.pi ? C.pi.sites : C.sites)[l.site].parts[0].label || '').startsWith(label));
   F.mark = () => { F.logs = B.logs.length; };
   F.yaw = () => B.drone.attitude().yaw * D;                       // + left, as the drone's own heading
   F.xy = () => [B.drone.p[0], B.drone.p[1]];
@@ -51,12 +51,25 @@ const hold = F => { F.press('holdPosition'); F.run(1.5); };
 const turned = (a, b) => ((b - a + 540) % 360) - 180;
 const along = (p0, p1, yaw) => { const dx = p1[0] - p0[0], dy = p1[1] - p0[1], c = Math.cos(yaw / D), s = Math.sin(yaw / D); return [dx * c + dy * s, dx * s - dy * c]; };
 
-// 1. Not flying: refused, and says why. Hovering but not holding position: a turn goes, a move is refused.
+// 1. Not flying: refused, and says why. Hovering without Hold position: a move turns position hold on, and starts
+// once it holds (a second of good flow). Over a floor the camera can't see: after C.moveWait s it says why.
 {
   const F = flight(); F.mark(); F.press('turn'); F.run(0.2);
   CHECK(F.said('command refused: hover first'), 'on the ground: a command is refused (hover first)');
-  takeOff(F); F.mark(); F.press('forward'); F.run(0.5);
-  CHECK(F.said('move refused: hold position first') && F.show().moveFwd === 0, 'hovering without Hold position: a move is refused');
+  takeOff(F); F.mark();
+  const y = F.yaw(), p0 = F.xy();
+  F.press('forward', { fwdSpeed: 0.4, moveTime: 2 });
+  const asked = F.show().holdState; F.run(8);
+  const d = along(p0, F.xy(), y);
+  CHECK(asked === 1 && F.said('  position hold first') && F.show().holdState === 2 && Math.abs(d[0] - 0.4 * cons.moveSpeed * 2) < 0.06,
+    `hovering without Hold position: Forward turns it on (state ${asked}), and moves once it holds: ${(d[0] * 100).toFixed(0)} cm`);
+  F.press('holdPosition'); F.run(0.5);
+  F.B.cfg.flow.quality = 0.05; F.mark(); const p1 = F.xy();
+  F.press('sideways', { sideSpeed: 0.4, moveTime: 2 }); F.run(cons.moveWait + 1);
+  const said = F.B.logs.slice(F.logs).find(l => l.pi && (C.pi.sites[l.site].parts[0].label || '').startsWith('move refused: no position hold'));
+  CHECK(!!said && F.show().moveRight === 0 && F.show().holdState !== 2,
+    'a dark floor: no hold, and after ' + cons.moveWait + ' s it says why (' + (said ? Array.from(said.vals).map(v => +(+v).toFixed(2)).join(' ') : 'nothing') +
+    `: the wait, flow quality and what it needs, range and what it needs); the move never starts (drifted ${(Math.hypot(F.xy()[0] - p1[0], F.xy()[1] - p1[1]) * 100).toFixed(0)} cm, unheld)`);
 }
 
 // 2. Turn 90° right at 0.5 (30°/s): about 45° after 1.5 s, there after 3 s, and it holds there; it stays put meanwhile.

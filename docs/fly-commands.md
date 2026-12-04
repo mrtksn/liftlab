@@ -21,9 +21,11 @@ How the channels combine:
 
 1. Start hover, then throttle up to a hover.
 2. Turning works from there; it needs only the gyro.
-3. Moving needs **Hold position**, holding (`holdState` 2). Until then a move is refused with "move refused: hold
-   position first". If the camera loses the floor mid-move, the move ends ("move ended: position hold lost") and it
-   doesn't resume when tracking comes back.
+3. Moving needs position hold, holding (`holdState` 2). If it isn't holding, a move turns it on and starts once it
+   holds, after a second of good flow. If it can't hold within `moveWait` (3 s), the console says why, for example
+   "move refused: no position hold after 3 s. Flow quality 0.05 (needs 0.2), range 0.62 m (needs 0.25; 0: no
+   rangefinder), -1: no camera". If the camera loses the floor mid-move, the move ends ("move ended: position hold
+   lost") and it doesn't resume when tracking comes back.
 
 The Pi's panel shows:
 - `heading`: degrees, + right, since Start hover;
@@ -54,6 +56,7 @@ The Pi's panel shows:
 | `yawLead` | 0.5 rad | how far the heading goal may run ahead of the drone while turning |
 | `moveSpeed` | 0.5 m/s | the move at speed 1 |
 | `moveAccel` | 0.5 m/s² | how fast a move's speed changes |
+| `moveWait` | 3 s | how long a move waits for position hold to start |
 | `headingP`, `maxYawRate`, `yawP`, `yawI`, `maxYaw` | 2, 1.5 rad/s, 0.3, 0.5, 0.15 | the ESP32's heading and yaw-rate loop |
 
 ## Bench results (`tools/test_fly_commands.js`)
