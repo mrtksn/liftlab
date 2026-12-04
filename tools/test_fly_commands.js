@@ -174,5 +174,30 @@ const along = (p0, p1, yaw) => { const dx = p1[0] - p0[0], dy = p1[1] - p0[1], c
   CHECK(F.show().holdState === 2 && F.show().moveFwd === 0, 'light again: it holds where it is, not moving on');
 }
 
+// Follow a two-leg level route through the actual position-hold Pi program.
+// The bench pilot maintains altitude as in the movement tests above.
+{
+  const F=flight(); takeOff(F); hold(F);
+  const B=F.B, d={}, rt={C,pi:B.pi,knobs:Object.fromEntries(C.panel.knobs.map(k=>[k.name,k.value]))};
+  const ctx=vm.createContext({fleet:{active:d,selected:d},live:{state:'off'},terrain:{ver:1},worldObjects:{ver:0},
+    S:B.drone,brt:{ready:true,rt},runtimeOn:()=>true,mapperRadius:()=>.1,
+    pilot:{held:new Map()},clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),
+    qmat:()=>{const y=B.drone.attitude().yaw;return [Math.cos(y),0,0,Math.sin(y)];}});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/route-flight.js'),'utf8'),ctx);
+  const grid={n:[41,41,13],res:.1,origin:[-2.05,-2.05,B.drone.p[2]-.65],cells:new Uint8Array(41*41*13).fill(1)};
+  const planner=require('../js/room-route.js').roomPlanner(grid,.1);
+  const a=ctx.routeCell(grid,B.drone.p), route=planner.plan(a,a+5+41*4);
+  CHECK(!ctx.startRoomFlight(grid,planner,route,ctx.roomWorldVersion(),.1),'start simulated Pi route');
+  const tick=B.piTick.bind(B);
+  B.piTick=kv=>{
+    if (B.drone.t+1e-9>=B.pi.next) ctx.applyRoomCommand(rt,kv);
+    tick(kv);
+  };
+  for(let i=0;i<500 && d.routeRun;i++){ctx.stepRoomFlight(.05);F.run(.05);}
+  const goal=route.waypoints.at(-1);
+  CHECK(d.routeMessage?.startsWith('Route complete') && Math.hypot(...F.xy().map((v,k)=>v-goal[k]))<.1,
+    'Pi route through two legs: '+d.routeMessage+' at '+F.xy().map(v=>v.toFixed(2)));
+}
+
 console.log(fails ? `${fails} FAILED` : 'flying by commands: ok');
 process.exit(fails ? 1 : 0);

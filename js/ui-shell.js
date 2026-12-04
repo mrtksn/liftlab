@@ -25,6 +25,13 @@ const EDITOR_TABS = [
     title: "The flight controller's program: its functions, what it uses, the way into the FC lab",
   },
   {
+    key: "navigation",
+    id: "tabNavigation",
+    panel: "paneNavigation",
+    label: "Navigation",
+    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><circle cx="10" cy="10" r="8.4"/><path d="m14 5-2.4 6.6L5 14l2.4-6.6z"/></svg>',
+  },
+  {
     key: "gs",
     id: "tabGs",
     panel: "paneGs",

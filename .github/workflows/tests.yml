@@ -21,6 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - run: node tools/test_room_route.js
       - run: node tools/test_board_install.js
       - run: node tools/test_hardware_wiring.js
       - run: node tools/test_sensor_cal.js

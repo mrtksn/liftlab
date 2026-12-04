@@ -73,6 +73,10 @@ function releaseAll() {   // (a replay's own keys stay: the replay lets go of th
 }
 
 function pilotStep(dt) {
+  if (typeof stepRoomFlight === 'function' && fleet.active) {
+    if (runtimeOn()) runtimeMapperStep();
+    stepRoomFlight(dt);
+  }
   if (S.crashed || dt <= 0) { pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; return; }
   if (radioActive()) { pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; return; }   // the keys are the handset's sticks: the drone moves its own target
   const sv = brt.superView;   // the supervisor bringing it home or down: the navigation flies that by itself
@@ -114,7 +118,8 @@ function pilotSticks(R, dt) {
     if (v !== x.was) { R.knobs[k.name] = v; x.was = v; }
   }
 }
-function pilotHold() {   // hold where the flight software believes it is
+function pilotHold() {
+  if (typeof endRoomFlight === "function") endRoomFlight("Pilot selected Hold.",false);   // hold where the flight software believes it is
   if (typeof liveOn === 'function' && liveOn()) { radioHold(); flashCtl('hold'); return; }   // the real drone's hold switch
   if (!est.havePos) return;   // no position estimate (no navigation): nothing to hold
   if (radioActive()) { radioHold(); flashCtl('hold'); return; }   // the hold switch on the handset
@@ -124,7 +129,7 @@ function pilotHold() {   // hold where the flight software believes it is
   pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0];
   flashCtl('hold');
 }
-function pilotHome() { if (!hasTask("nav")) return; if (typeof liveOn === 'function' && liveOn()) { radioHome(); flashCtl('home'); return; } if (radioActive()) { radioHome(); flashCtl('home'); return; } const h = brt.home || spawnAt; setpoint.x = h[0]; setpoint.y = h[1]; setpoint.z = h[2] + 1.5; pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; flashCtl('home'); }
+function pilotHome() { if (typeof endRoomFlight === "function") endRoomFlight("Pilot selected Home.",false); if (!hasTask("nav")) return; if (typeof liveOn === 'function' && liveOn()) { radioHome(); flashCtl('home'); return; } if (radioActive()) { radioHome(); flashCtl('home'); return; } const h = brt.home || spawnAt; setpoint.x = h[0]; setpoint.y = h[1]; setpoint.z = h[2] + 1.5; pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; flashCtl('home'); }
 function setPilotLevel(k) {
   pilot.level = k;
   if (typeof droneUiActive === 'function' && !droneUiActive()) return;

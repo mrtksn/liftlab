@@ -154,6 +154,7 @@ function piStep(R, kv, flow, F) {
   const fc = tel ? [0, fg & 1 ? 1 : 0, (fg & 4) && !(fg & 3) ? 1 : 0, ...Array.from(tel.slice(12, 18))] : [1e3, 0, 0, 0, 0, 0, 0, 0, 0];
   const show = R.C.panel.show.map((_, i) => tel && i < nShow ? tel[11 + 21 + nOut + i] : 0);
   const s = [R.t, 0, P.panic ? 1 : 0, ...fl, flow ? 1 : 0, flow ? flow[9] : 0, ...fc, ...show];
+  if (R.routeCommand) applyRoomCommand(R,kv);
   const res = P.run.run(s, kv, dt);
   for (const g of res.logs || []) {
     piLog(R, P.step, g.site, g.floats);

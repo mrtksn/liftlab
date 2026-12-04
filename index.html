@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="css/style.css?v=6d7f3c22b2">
+<link rel="stylesheet" href="css/style.css?v=08a0004146">
 <link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
 <script src="js/app-console.js?v=fc38d57ab9"></script>
 </head>
@@ -15,7 +15,7 @@
 <div class="app">
   <header class="bar" id="topBar">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 96c48771b3</small></div>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 9cfac3b9b5</small></div>
       <span>multibody physics · control allocation · flight envelope</span>
     </div>
     <button class="btn icon hdr-more" id="hdrMore" type="button" aria-expanded="false" aria-controls="topBar" aria-label="More controls" title="More: the world, reset, the start and the speed"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg></button>
@@ -74,7 +74,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build 96c48771b3</small>
+      <small class="app-build" data-liftlab-build>Build 9cfac3b9b5</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -177,6 +177,29 @@
       </div>
       <div class="pane" id="paneForm" role="tabpanel" aria-labelledby="tabForm" hidden></div>
       <div class="pane" id="paneSw" role="tabpanel" aria-labelledby="tabSw" hidden></div>
+      <div class="pane" id="paneNavigation" role="tabpanel" aria-labelledby="tabNavigation" hidden>
+          <section class="sec"><h2>Route planner <small id="routeDrone"></small></h2>
+            <p class="hint">Plan on a snapshot. World uses collision geometry only. For a recorded walk, open the Navigation map output from Room Survey. Imported files use survey coordinates and support preview and export.</p>
+            <div class="hrow"><button class="btn btn-sm" id="routeWorld">Use World</button>
+              <button class="btn btn-sm" id="routeSeen">Use camera grid</button>
+              <button class="btn btn-sm" id="routeOpen">Open map.dmp…</button>
+              <input hidden type="file" id="routeFile" accept=".dmp"></div>
+            <p class="hint" id="routeSource"></p>
+            <div id="routePanel" hidden>
+              <label>Height <output id="routeHeight"></output><input type="range" min="0" step="1" id="routeSlice" style="width:100%"></label>
+              <canvas id="routeCanvas" width="480" height="480" style="width:100%;cursor:crosshair" aria-label="Room slice, positive Y up. Select start and destination."></canvas>
+              <p class="hint">The amber ring marks the simulated drone on World maps. Light cells are clear. Grey lacks clearance, red is occupied and dark is unknown. Pick A, then B. Change height between picks to climb or descend. Dashed lines lie on another level.</p>
+              <button class="btn btn-sm" id="routeHere">Start at drone</button>
+              <button class="btn btn-sm" id="routeClear">Clear points</button>
+              <button class="btn btn-sm" id="routeSave" disabled>Save route JSON</button>
+            </div>
+            <p class="hint" role="status" id="routeStatus"></p>
+            <div class="hrow"><button class="btn btn-sm primary" id="routeFly" disabled>Follow in simulator</button>
+              <button class="btn btn-sm" id="routeStop" disabled>Stop route</button></div>
+            <p class="hint" id="routeFlight" role="status"></p>
+          </section>
+          <section class="sec"><h2>Simulated mapper</h2><div id="mapperBody"></div></section>
+      </div>
       <div class="pane gs" id="paneGs" role="tabpanel" aria-labelledby="tabGs" hidden>
         <section class="sec gs-sec" id="liveConnectSec">
           <h2>Real drone</h2>
@@ -222,7 +245,6 @@
               <input type="file" id="surveyFile" accept=".json" hidden></div>
             <p class="hint" id="surveyStatus" role="status">Record walks and process them with the survey server on this computer, then Send to World from its viewer. A saved survey map (the survey page's map download) comes in the same way: its landmarks and camera path as a World object.</p>
           </section>
-          <section class="sec"><h2>The navigation's map</h2><div id="mapperBody"></div></section>
           <section class="sec world-objs" id="worldObjSec"><h2>Objects <small id="worldObjCount"></small></h2><div class="world-obj-body" id="worldObjBody"></div></section>
           <section class="sec"><h2>Environment</h2><div class="sp" id="spFields"></div></section>
           <section class="sec seeds">
@@ -678,7 +700,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="js/ui-components.js?v=c254a9cf7a"></script>
-<script src="js/ui-shell.js?v=dbb189474a"></script>
+<script src="js/ui-shell.js?v=44c91f1fb8"></script>
 <script src="js/math.js?v=daaa4c7227"></script>
 <script src="js/sources.js?v=160cdd430c"></script>
 <script src="js/terrain.js?v=9a7a6e8f3d"></script>
@@ -692,11 +714,11 @@
 <script src="js/rn-vm.js?v=f5c9e07ce4"></script>
 <script src="js/rt-program.js?v=41e1b0dd5e"></script>
 <script src="js/telemetry.js?v=11059a6798"></script>
-<script src="js/software.js?v=3c883232cc"></script>
+<script src="js/software.js?v=5b620d6f5a"></script>
 <script src="js/rn-wasm.js?v=5ab1ba0bc6"></script>
 <script src="js/rn-bridge.js?v=8b75e059d4"></script>
 <script src="js/flight-physics.js?v=48d2728312"></script>
-<script src="js/sim.js?v=7fe02ab63b"></script>
+<script src="js/sim.js?v=0d51f44f28"></script>
 <script src="js/tuning.js?v=2a223090a5"></script>
 <script src="js/flight-model.js?v=a5c119c991"></script>
 <script src="js/joints.js?v=8479511f02"></script>
@@ -709,7 +731,7 @@
 <script src="js/learn.js?v=4467cad222"></script>
 <script src="js/view3d.js?v=3a3096fdae"></script>
 <script src="js/onboard-cam.js?v=b6a3400574"></script>
-<script src="js/pilot.js?v=8e167954e9"></script>
+<script src="js/pilot.js?v=49f05af02e"></script>
 <script src="js/computers-ui.js?v=31ed7f7133"></script>
 <script src="js/software-ui.js?v=2ae2ead6a8"></script>
 <script src="js/flight-views.js?v=5282d8a8bd"></script>
@@ -755,7 +777,7 @@
 <script src="js/wasm-meter.js?v=3e6eded09b"></script>
 <script src="js/apps.js?v=93c0cbb01e"></script>
 <script src="js/gs-widgets.js?v=0a516ebf51"></script>
-<script src="js/live.js?v=a2066e5c18"></script>
+<script src="js/live.js?v=9841dac0c4"></script>
 <script src="js/drone-card.js?v=359f88a79b"></script>
 <script src="js/drone-compare.js?v=e22717341d"></script>
 <script src="js/usb-view.js?v=676b6e4056"></script>
@@ -773,10 +795,13 @@
 <script src="js/agent-ui.js?v=b6ba679f35"></script>
 <script src="js/audio.js?v=5bb422df87"></script>
 <script src="js/drone-context.js?v=b7075d943b"></script>
-<script src="js/fleet.js?v=2555f3d3da"></script>
+<script src="js/fleet.js?v=a276c180cf"></script>
 <script src="js/fleet-collisions.js?v=0f07b736ea"></script>
 <script src="js/room-survey.js?v=abfc62fc3f"></script>
-<script src="js/sim-mapper.js?v=c12fcf152c"></script>
+<script src="js/room-route.js?v=c8109de89d"></script>
+<script src="js/route-flight.js?v=e58149d9e8"></script>
+<script src="js/room-route-ui.js?v=b664a93450"></script>
+<script src="js/sim-mapper.js?v=07aa493cb1"></script>
 <script src="js/world-objects.js?v=8c5231a7ff"></script>
 <script src="js/world-animation.js?v=fd5b55b7bc"></script>
 <script src="js/world-animation-audio.js?v=6f68161671"></script>

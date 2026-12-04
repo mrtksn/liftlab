@@ -1,5 +1,50 @@
 # Map navigation
 
+## Plan a room route
+
+Select a drone and open **Navigation → Route planner** in the left sidebar. Choose **Use World** for collision geometry around the simulated
+drone, **Use camera grid** for a snapshot of the running camera mapper, or **Open map.dmp** for Room Survey's
+**Walk clearance → Navigation map** output. A visual point cloud alone does not establish clearance. Prefer the
+survey grid when the imported World object lacks collision geometry.
+
+Pick a height and click a light cell for A. Pick B on the same or another level. The preview projects the route
+onto the slice, with dashed segments on other levels and rings for vertical moves. Save route JSON exports
+turns in metres in the source map's XYZ frame, Z up. Refresh the snapshot by selecting its source again after
+changing the room, drone, margin or camera observations.
+
+The browser runs 3D A* on six face neighbours, minimizing grid distance. It requires known free cells throughout
+a cube around the hub using the simulator's prop radius estimate plus the mapper margin. This can reject tight
+diagonal passages. Clearance is only as reliable as the source cells, which may miss thin surfaces or merge
+unknown space. World and camera routes reserve another 22 cm for tracking error during planning. The stop check uses
+the full prop radius estimate plus the configured margin. This fixed allowance is experimental. There is no
+dynamic replanning.
+
+## Follow a simulated route
+
+Each drone has its own mapper settings, saved with the fleet. Snapshots, height selection and routes stay with
+the drone while switching in this session. Reloading the page clears them. Room Survey capture and adding
+geometry to the shared scene remain in World settings.
+
+With the drone hovering, choose **Use World** or **Use camera grid**, then **Start at drone**, pick B and press
+**Follow in simulator**. The orange ring tracks the drone. **Stop route** cancels following. Switching drones,
+resetting, losing required position hold or leaving clear cells also stops the route. Stopping does not guarantee
+that the drone can hold its position. Keep watching the flight.
+
+The follower uses simulator position and velocity. The original navigation controller receives local position
+targets. The programmable Pi position-hold example receives brief forward and sideways commands while holding.
+It supports level routes and the pilot maintains altitude. Generic starter programs lack these commands.
+A standalone survey file has no known transform to the World and remains available for preview and export only.
+No route commands are sent to hardware.
+
+A person or future vision model can supply a goal in map coordinates. The planner checks the grid independently.
+Physical flight still needs reliable map alignment, live localization and handling of stale observations.
+
+## Earlier navigation stack
+
+The simulator's original navigation and the historical Pi implementation are described below. The current
+programmable Pi companion rejects the old map commands. Room Survey's send and live fix nodes therefore need
+a new receiver before they can guide that runtime.
+
 The drone flies on what it measures itself (the flight core's attitude, the downward camera's flow, the rangefinder,
 the barometer) and on what a **mapper** tells it: a **map** of the space around it and **position fixes** in that
 map. The mapper is whatever can afford the heavy work: a computer on the ground running Room Survey, or the
@@ -48,7 +93,7 @@ map.
 
 ## Mappers
 
-- **The simulator** (World settings → The navigation's map), from one of two sources:
+- **The simulator** (Navigation → Simulated mapper), from one of two sources:
   - *the World as it is*: the World's boxes (the city, imported objects, a survey brought in as a model) around where
     the drone starts, every cell free or occupied at once;
   - *what the drone's cameras see*: the map starts unknown; a few times a second each camera on the frame (camera parts
@@ -75,12 +120,12 @@ reads it. The drone's side doesn't know or care.
 | The guard in the navigation | built |
 | Fixes anchor the map and correct the position estimate | built |
 | `dfb_pi`: `map.dmp` and the map commands | built |
-| Simulator: map from the World, sent up the radio or to the board, fixes with noise, delay and dropouts (World settings → The navigation's map) | built |
+| Simulator: map from the World, sent up the radio or to the board, fixes with noise, delay and dropouts (Navigation → Simulated mapper) | built |
 | Simulator: map from what the cameras see (unknown until seen) | built |
 | Room Survey: map file, sent with an anchor | built |
 | Room Survey: live fixes from the camera's frames | built (checked on a walk's own frames: the heading turn steady within ±2.5° over 560° of turns) |
 | `mapanchor` (placed by hand), the margin growing with distance since a fix | built |
-| Routes around obstacles | later |
+| Routes around obstacles | Browser planning, export and simulator following implemented. |
 
 Checked in the simulator (open World; fixes 5 a second, 3 cm noise, 0.2 s delay):
 - A wall 3 m ahead, told to go 6 m: the toy drone on its flow camera comes to 2.65 m and settles at 2.51 m (its

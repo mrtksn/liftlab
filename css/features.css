@@ -1540,3 +1540,9 @@ body.fclab-open{overflow:hidden}
 .sw-shown code{font-size:var(--text-xs);padding:var(--space-2) var(--space-6);border:1px solid var(--line);border-radius:var(--radius-control)}
 .sw-errors{margin:var(--space-6) 0;padding-left:var(--space-16);font-size:var(--text-sm);color:var(--bad)}
 .sw-errat{background:none;border:0;padding:0;font:inherit;font-family:var(--f-mono);color:inherit;text-decoration:underline;cursor:pointer}
+
+/* Keep all six editor labels readable in a narrow sidebar. */
+#editorTabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+#paneNavigation .hrow {flex-wrap:wrap}
+#paneNavigation select {max-width:100%}
+#routeCanvas {display:block;margin:var(--space-8) 0;border-radius:var(--radius-card)}

@@ -12,7 +12,7 @@
 // cameras see: the map starts unknown, and each camera on the frame (a camera part, the downward flow camera) casts
 // rays across its view a few times a second, marking cells free up to what each ray meets (within the camera's
 // reach) and that cell occupied, as a reconstruction from the pictures would; where the drone has been is free too.
-// That map goes up again as it grows. Its settings are this page's, not the design's: the mapper isn't part of the drone.
+// That map goes up again as it grows. Each simulated drone owns its settings and map.
 
 const MAPPER_LS = 'dfb.mapper';
 const MAPPER_DEFAULTS = Object.freeze({ on: false, source: 'world', route: 'link', extent: 6, height: 4, margin: 0.15, rate: 5, noise: 0.05, latency: 0.2, drop: 0, reach: 6, every: 2 });
@@ -29,9 +29,25 @@ const MAPPER_FIELDS = [
 ];
 const MAPPER_SOURCES = { world: 'The World as it is', cameras: 'What the drone\'s cameras see' };
 const MAPPER_ROUTES = { link: 'Its own link to the navigation\'s computer (fast; lost with the radio)', radio: 'The radio\'s text commands (slow: a few lines a second)' };
-const mapper = { cfg: { ...MAPPER_DEFAULTS }, st: null, el: null };
-try { const s = JSON.parse(localStorage.getItem(MAPPER_LS) || 'null'); if (s && typeof s === 'object') for (const k of Object.keys(MAPPER_DEFAULTS)) if (typeof s[k] === typeof MAPPER_DEFAULTS[k]) mapper.cfg[k] = s[k]; } catch (e) {}
-function mapperSave() { try { localStorage.setItem(MAPPER_LS, JSON.stringify(mapper.cfg)); } catch (e) {} }
+// Resolve against the synchronously bound drone, including background fleet steps.
+function droneMapper() {
+  const d = fleet.active;
+  if (!d.mapper) {
+    let saved = d.mapperSettings;
+    if (!saved) try { saved = JSON.parse(localStorage.getItem(MAPPER_LS)); } catch (_) {}
+    const cfg = {...MAPPER_DEFAULTS};
+    for (const k of Object.keys(cfg)) if (typeof saved?.[k] === typeof cfg[k]) cfg[k] = saved[k];
+    d.mapper = {cfg, st:null};
+  }
+  return d.mapper;
+}
+const mapper = {
+  get cfg() { return droneMapper().cfg; },
+  get st() { return droneMapper().st; },
+  set st(value) { droneMapper().st = value; },
+  el: null
+};
+function mapperSave() { fleetSave(); }
 
 /* ───────── the map file (map_core.h): the same bytes map_encode writes ───────── */
 function mapFileEncode(res, origin, n, cells) {
@@ -173,9 +189,9 @@ function mapperStep() {
   const C = mapper.cfg;
   if (!C.on || !brt.ready || !boardOf('nav') || (typeof liveOn === 'function' && liveOn())) { mapper.st = null; return; }
   let st = mapper.st;
-  if (!st || brt.t < st.t0 || st.ver !== terrain.ver) {               // (started, a reset, or the World changed: the map again)
+  if (!st || st.preview || brt.t < st.t0 || st.ver !== terrain.ver || (st.objects!==worldObjects.ver && brt.t-st.t0>=1)) {               // (started, a reset, or the World changed: the map again)
     const seen = C.source === 'cameras';
-    st = mapper.st = { t0: brt.t, ver: terrain.ver, seen, map: mapperBuild(S.p, seen), sent: false, nextFix: brt.t + 0.5, nextLook: brt.t, q: [], n: 0, rng: 12345 + (terrain.ver | 0), say: '', dirty: 0, sends: 0 };
+    st = mapper.st = { t0: brt.t, ver: terrain.ver, objects:worldObjects.ver, seen, map: mapperBuild(S.p, seen), sent: false, nextFix: brt.t + 0.5, nextLook: brt.t, q: [], n: 0, rng: 12345 + (terrain.ver | 0), say: '', dirty: 0, sends: 0 };
     if (!st.map) { st.say = 'the World is too big for one map file: make the reach smaller'; return; }
     if (seen) { mapperObserve(st.map, C.reach, mapperRadius()); st.map.bytes = mapFileEncode(st.map.res, st.map.origin, st.map.n, st.map.cells); }
     st.say = 'map made'; mapperSendMap(st);
@@ -205,8 +221,9 @@ function mapperStep() {
   if (!st.sent) st.q = st.q.filter(f => f.at > brt.t - 1);          // (fixes wait for the map; old ones aren't worth sending)
 }
 
-/* ───────── the panel: World settings → The navigation's map ───────── */
+/* ───────── the panel: Navigation → Simulated mapper ───────── */
 function mapperRender() {
+  if (!fleet.selected || fleet.active !== fleet.selected) return;
   const box = document.getElementById('mapperBody'); if (!box) return;
   if (!mapper.el) {
     box.textContent = '';
@@ -234,8 +251,23 @@ function mapperRender() {
   const say = document.getElementById('mapperSay'); if (!say) return;
   const st = mapper.st, o = brt.navOut;
   if (!mapper.cfg.on) say.textContent = 'Off. On: the mapper (a ground computer with Room Survey, played by the simulator) sends the drone a map of the World around its start and where it is in it. The navigation then stops short of what\'s mapped. Over the radio when the design has one.';
+  else if (runtimeOn()) say.textContent = mapper.cfg.source === 'cameras' ? 'Collecting simulated camera observations for the planner. The running program does not receive legacy map commands.' : 'Use World in the planner. The running program does not receive legacy map commands.';
   else if (!boardOf('nav')) say.textContent = 'This design has no navigation: give a board the Navigation task (Computers tab).';
   else if (!st) say.textContent = 'Waiting for the simulation to start.';
   else say.textContent = `${st.say}${st.map ? ` · ${st.map.n.join(' × ')} cells at ${st.map.res.toFixed(2)} m, ${st.seen ? `${(100 * st.map.cells.reduce((a, c) => a + (c !== 0), 0) / st.map.cells.length).toFixed(0)}% seen, sent ${st.sends + 1} times` : `${st.map.occ} occupied`}` : ''} · ${st.n} fixes sent${mapperRadio() ? ' over the radio' : ' over its own link'}${mapperLinkDown() ? ' · the link is down' : ''}${o && o.guard ? ` · guard: ${o.guard & 2 ? 'stopping short' : 'slowing'}` : ''}`;
 }
 setInterval(() => { try { mapperRender(); } catch (e) {} }, 500);
+
+// Programmable designs skip the legacy navigation board. Keep camera mapping
+// available to the planner without sending legacy map commands to the program.
+function runtimeMapperStep() {
+  if (!mapper.cfg.on || mapper.cfg.source !== 'cameras' || liveOn()) { mapper.st=null; return; }
+  let st=mapper.st;
+  if (!st?.preview || st.ver!==terrain.ver || (st.objects!==worldObjects.ver && S.t-st.built>=1) || st.last>S.t) {
+    st=mapper.st={preview:true,seen:true,built:S.t,ver:terrain.ver,objects:worldObjects.ver,last:-1,map:mapperBuild(S.p,true)};
+  }
+  if (st.map && S.t-st.last>=0.25) {
+    mapperObserve(st.map,mapper.cfg.reach,mapperRadius());
+    st.last=S.t;
+  }
+}
