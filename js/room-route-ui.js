@@ -10,6 +10,7 @@ const roomNavigation = (() => {
     const d=fleet.selected;
     get('Drone').textContent=d?fleetName(d):'';
     if (owner===d) return;
+    floorMappingUI.select(d);
     request++;
     if (owner) {
       if (owner.routeRun) withDrone(owner,()=>endRoomFlight('Route stopped when selection changed.'));

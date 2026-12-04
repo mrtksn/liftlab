@@ -34,6 +34,7 @@ import numpy as np
 import pycolmap as sfm
 from localize import Locator
 import drone_fixes
+import floor_map
 from calibration import corners, solve
 from reconstruct import atomic_json, build, recover_gaps
 import node_params
@@ -133,6 +134,8 @@ class Survey:
         self.version = 0
         self.next_build = self.device["live_first_build"]
         self.live_sensors = default_sensor_settings(root)
+        self.floor_maps = floor_map.Sessions()
+        self.floor_ranges = deque(maxlen=256)
         self.operator_jobs = {}
         self.presets = HERE / "presets"
 
@@ -221,6 +224,7 @@ class Survey:
                     self.latest, self.stamp, self.arrival = data, stamp, time.monotonic()
                     self.tof = tof
                     if ranging:
+                        self.floor_ranges.extend((end, raw) for _, end, raw in ranging)
                         self.range_stats.extend((end, tof_metres(raw, self.live_sensors) is not None)
                                                 for _, end, raw in ranging)
                         cutoff = ranging[-1][1] - 2_000_000_000
@@ -647,6 +651,8 @@ class Survey:
                     image=base64.b64encode(jpeg).decode())
 
     def action(self, action, body):
+        if action == "floor-map":
+            return self.floor_maps.handle(self, body)
         if action == "locate":
             return self.locate(body)
         if action == "range":

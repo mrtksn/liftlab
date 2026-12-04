@@ -172,6 +172,7 @@ function surveyScale(s) {
     } catch { return ''; }
   };
   const saved = () => { try { return localStorage.getItem(KEY) || DEFAULT; } catch { return DEFAULT; } };
+  window.surveyCompanionOrigin = () => companionOrigin(saved());
   function problem(text) {
     frame.hidden = true; tab.hidden = true; help.hidden = false;
     why.textContent = text; link.textContent = 'Not connected';

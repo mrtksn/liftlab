@@ -15,7 +15,7 @@
 <div class="app">
   <header class="bar" id="topBar">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 9cfac3b9b5</small></div>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 522d9a340f</small></div>
       <span>multibody physics · control allocation · flight envelope</span>
     </div>
     <button class="btn icon hdr-more" id="hdrMore" type="button" aria-expanded="false" aria-controls="topBar" aria-label="More controls" title="More: the world, reset, the start and the speed"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg></button>
@@ -74,7 +74,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build 9cfac3b9b5</small>
+      <small class="app-build" data-liftlab-build>Build 522d9a340f</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -197,6 +197,23 @@
             <div class="hrow"><button class="btn btn-sm primary" id="routeFly" disabled>Follow in simulator</button>
               <button class="btn btn-sm" id="routeStop" disabled>Stop route</button></div>
             <p class="hint" id="routeFlight" role="status"></p>
+          </section>
+          <section class="sec" id="floorMapping">
+            <h2>Downward camera map</h2>
+            <p class="hint">Map a flat, textured floor from the Room Survey camera or a recorded walk. Hold the camera at a steady height to begin. Corrections apply to this map only.</p>
+            <div class="hrow"><button class="btn btn-sm" id="floorConnect">Room Survey…</button>
+              <button class="btn btn-sm" id="floorRefresh">Refresh sources</button></div>
+            <label>Pictures <select id="floorWalk"><option value="">Live downward camera</option></select></label>
+            <label>Landmarks <select id="floorMap"><option value="">Build a new map</option></select></label>
+            <label><input type="checkbox" id="floorLevel" checked> Assume a level camera when attitude is missing</label>
+            <p class="hint">The current Pi companion supplies range without attitude. Keep the camera level in this mode. Image matches estimate turns.</p>
+            <div class="hrow"><button class="btn btn-sm primary" id="floorStart">Start mapping</button>
+              <button class="btn btn-sm" id="floorPause" disabled>Pause</button>
+              <button class="btn btn-sm" id="floorSave" disabled>Save map</button></div>
+            <p class="hint" id="floorStatus" role="status">Open Room Survey to connect the drone camera, or refresh sources to replay a walk.</p>
+            <img id="floorImage" hidden alt="Floor mosaic with the camera track in amber and last matched position in white" style="width:100%">
+            <p class="hint" id="floorStats"></p>
+            <p class="hint">The white dot is the last matched position. The amber line traces accepted pictures. The white bar spans 50 cm. A photographed area does not establish flight clearance.</p>
           </section>
           <section class="sec"><h2>Simulated mapper</h2><div id="mapperBody"></div></section>
       </div>
@@ -797,10 +814,11 @@
 <script src="js/drone-context.js?v=b7075d943b"></script>
 <script src="js/fleet.js?v=a276c180cf"></script>
 <script src="js/fleet-collisions.js?v=0f07b736ea"></script>
-<script src="js/room-survey.js?v=abfc62fc3f"></script>
+<script src="js/room-survey.js?v=d4be0b031c"></script>
 <script src="js/room-route.js?v=c8109de89d"></script>
 <script src="js/route-flight.js?v=e58149d9e8"></script>
-<script src="js/room-route-ui.js?v=b664a93450"></script>
+<script src="js/floor-map-ui.js?v=927a6d2d3f"></script>
+<script src="js/room-route-ui.js?v=4836722eba"></script>
 <script src="js/sim-mapper.js?v=07aa493cb1"></script>
 <script src="js/world-objects.js?v=8c5231a7ff"></script>
 <script src="js/world-animation.js?v=fd5b55b7bc"></script>

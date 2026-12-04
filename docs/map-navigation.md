@@ -139,3 +139,37 @@ Checked in the simulator (open World; fixes 5 a second, 3 cm noise, 0.2 s delay)
   into the unknown.
 - The link cut while hovering: the fixes stop reaching it, it flies home and lands (the guard stands down after 10 s
   without a fix).
+
+## Downward camera floor map
+
+Select a drone and open **Navigation → Downward camera map**. Start the local Room Survey server
+(`survey/Room Survey.command`). Restart it if it was running before this feature was installed.
+
+1. For live pictures, open **Room Survey**, select the drone's downward camera in Device and recording,
+   connect it, then close the dialog. The Pi flow program must already stream frames and the Pi companion
+   must supply ToF readings. The server has one camera source shared across tabs.
+2. For replay, choose **Refresh sources** and select a recorded downward walk instead.
+3. Choose a new map or a saved set of landmarks. Start mapping with the camera steady above a textured,
+   approximately flat floor. The first five usable ranges must agree within 16%. Move slowly with overlapping views.
+4. Pause to inspect the track. **Save map** writes a new folder under the survey output's `floor-maps/`.
+   It contains a transparent PNG, an annotated preview, the latest session's accepted XY track and reusable landmark descriptors.
+   Select that map on a later run and show the camera an area it recognizes. Switching drones pauses capture.
+   Unsaved maps live in the local server, which keeps up to six sessions.
+
+The Mac pairs range and attitude with the camera timestamp. The current programmable Pi companion no longer
+sends the old attitude feed. With **Assume a level camera** enabled, missing attitude uses a vertical projection
+and image matches supply relative rotation. Disable it to require measured attitude. The display identifies
+the assumption and whether a matching lens calibration was available. Without calibration the focal length
+is estimated at 200 pixels for a 320-pixel image. Check scale against a known distance.
+
+The mapper projects onto one horizontal surface, matches SIFT features and falls back to short optical-flow
+tracks between pictures. It estimates planar translation and rotation and rejects inconsistent scale, weak
+matches and competing locations. Matching a stored view anchors the current position again. The adjustment
+is the difference from the sequential estimate when both are available. Earlier pixels and poses are not
+globally optimized. After tracking loss the dot stays at the last match. The line joins accepted samples and
+may span gaps. Return to mapped texture to recover.
+
+The map spans 16 × 16 m at 1 cm per pixel, centered on the initial camera position. Resolution does not imply
+centimetre accuracy. Furniture, repeated patterns, tilt, rapid motion and missing range can distort the map
+or interrupt tracking. This is a photographic layer. It supplies neither obstacle clearance nor control
+commands. Corrections affect only the displayed and saved camera track.

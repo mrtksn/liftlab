@@ -36,6 +36,13 @@ drone's programs run. Give it a lens calibration file of its own (its pictures a
 
 **Device and recording** (beside Survey leveling) holds how this Mac drives the hardware, saved as `device.json` in the survey folder: Pi SSH destination, image size, frame rate, JPEG bitrate, 180° rotation, lens calibration file, ToF I²C address and poll rate, telemetry UDP port, live-map view spacing and limits, and the calibration checkerboard size (the printable target follows it). `--pi` on the command line still overrides the destination. Camera and sensor changes apply on the next Connect camera.
 
+## Live photographic floor map
+
+LiftLab's **Navigation → Downward camera map** uses this server for live stitching, recorded walk replay
+and matching against saved landmarks. See [setup and limitations](../docs/map-navigation.md#downward-camera-floor-map).
+The programmable Pi companion supplies range but no legacy attitude stream. The optional level-camera mode
+works without that stream. The photographic map is separate from the 3D clearance grid below.
+
 ## A map for the drone
 
 Two pipeline nodes (group **Drone**) take a walk's free and occupied space to the drone's navigation
