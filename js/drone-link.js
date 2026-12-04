@@ -10,9 +10,9 @@
 // A worker keeps their time (bg-timer.js), so they go on when this tab is hidden or another app is in front; only
 // closing the page, or the link, stops them. The FC lab's knobs come in here and go with them.
 // Which program the drone runs isn't in its telemetry (only a counter): this page remembers what it, or the FC lab,
-// last sent (the FC lab's 'sent', one for both), and Send the design's program puts the design's on it.
+// last sent (the FC lab's 'sent', one for both); the FC lab's Send changes to the drone puts the design's on it.
 
-const DL_URL = 'ws://127.0.0.1:14571/lab';
+const DL_URL = 'ws://127.0.0.1:14571/lab', DL_PRESS_FRAMES = 3;
 const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 }, DL_SN = 21, DL_KEPT = 64;   // (rt_core.h's telemetry)
 const DL = { ws: null, up: false, url: '', to: '', rt: null, prog: null, ide: null, info: null, piT: -1, telT: -1, flightT: -1,
   seq: 0, timers: [], U: null, UP: null, wasRunning: false, whyEvT: 0, say: '', sayBad: false, said: [], saidN: 0 };
@@ -154,8 +154,11 @@ function dlCtl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = 
 function dlKnobs() {
   const R = DL.rt; if (!R) return;
   if (DL.prog && typeof pilotSticks === 'function') pilotSticks(R, 0.05);
-  const v = R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
-  R.pulses.clear();
+  // A press is 1 in three frames in a row (150 ms), not one: Wi-Fi loses a datagram now and then, and a press lost
+  // with it would do nothing. Programs take a button's rise (0 to 1), so they see one press either way.
+  const P = R.pressN ||= {}; for (const n of R.pulses) P[n] = DL_PRESS_FRAMES; R.pulses.clear();
+  const v = R.C.panel.knobs.map(k => k.kind === 'button' ? (P[k.name] > 0 ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
+  for (const n in P) if (--P[n] <= 0) delete P[n];
   const b = new ArrayBuffer(4 + 4 * v.length), dv = new DataView(b); dv.setUint32(0, ++DL.seq >>> 0, true); v.forEach((x, i) => dv.setFloat32(4 + 4 * i, x, true));
   dlFrame(16, new Uint8Array(b));
 }
@@ -328,28 +331,6 @@ function dlState() {
 }
 
 /* ── sending the design's program (lab_tap.h: pieces, 'g', the missing list, then the ESP32's words) ── */
-function dlSendDesign() {
-  const sw = softwareOf(); if (!sw) { DL.say = 'the design has no program'; DL.sayBad = true; return dlRender(); }
-  if (!droneOn()) return;
-  if (DL.U && !DL.U.done) { DL.say = 'a program is still on its way'; return dlRender(); }
-  const C = rtCompile(sw.project);
-  if (C.errors.length) { const e = C.errors[0]; DL.say = `the design's program doesn't compile: ${e.file}${e.line ? ':' + e.line : ''} ${e.reason} (fix it in the FC lab)`; DL.sayBad = true; return dlRender(); }
-  const im = rtImage(C), big = rtTooBig(C, im, DL.size);
-  if (big) { if (!DL.size) { DL.askT = dlNow(); dlRaw(new Uint8Array([0x73, 0, 0, 0])); } DL.say = big; DL.sayBad = true; return dlRender(); }
-  let pi = null; if (C.pi) { const p = rtPiImage(C); if (p.tooBig) { DL.say = 'the Pi\'s program is too big'; DL.sayBad = true; return dlRender(); } pi = p.img; }
-  const f = DL.rt && DL.rt.tel;
-  if (!f) { if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
-  else if (!((f[DL_T.FLAGS] | 0) & 1) && !confirm('The drone\'s program is running (its outputs go to the motors).\nThe new one runs beside it for a second, then takes over.\n\nSend it now?')) return;
-  DL.U = { id: (Math.random() * 0xffffffff) >>> 0, img: im.img, pi, C, snap: { files: { ...sw.project.files }, panel: sw.project.panel, constants: sw.project.constants },
-    piece: (DL.info && DL.info.piece) || 1024, tries: 0, done: false, t: dlNow() };
-  dlPieces(null); dlGo();
-  DL.say = `sending the design's program: ${im.bytes} bytes`; DL.sayBad = false; dlRender();
-  DL.U.timer = setInterval(() => {
-    const U = DL.U; if (U.done) return clearInterval(U.timer);
-    if (dlNow() - U.t > 15) { U.done = true; clearInterval(U.timer); DL.say = 'no word from the ESP32 about the program'; DL.sayBad = true; dlRender(); }
-    else if (!U.accepted && dlNow() - U.t > 1.5 * (U.tries + 1)) { U.tries++; dlGo(); }
-  }, 300);
-}
 function dlHeader(kind, extra = 0) { const U = DL.U, h = new Uint8Array(12 + extra), dv = new DataView(h.buffer); h[0] = kind; dv.setUint32(4, U.id, true); dv.setUint32(8, U.img.length, true); return { h, dv }; }
 function dlPieces(bits) {
   const U = DL.U, n = Math.ceil(U.img.length / U.piece);

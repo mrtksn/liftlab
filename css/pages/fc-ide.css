@@ -110,9 +110,6 @@
 .ide-knob .nm { font-family: var(--f-mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
 .ide-knob .val { font-family: var(--f-mono); text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .ide-knob input[type="range"] { width: 100%; }
-.ide-knob .sw { justify-self: start; min-width: 64px; }
-.ide-knob .sw[aria-pressed="true"] { background: var(--bad); border-color: var(--bad); color: #fff; }
-.ide-knob .pb:active, .ide-knob .pb.down { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .ide-outs { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-4); }
 .ide-out { display: grid; grid-template-columns: 22px 1fr 64px; gap: var(--space-6); align-items: center; font-family: var(--f-mono); font-size: var(--text-xs); }
 .ide-out .bar { height: 10px; border-radius: 5px; background: var(--panel-2); position: relative; overflow: hidden; }
@@ -181,3 +178,6 @@ body.in-liftlab .lab-home { pointer-events: none; }
 .ide-chat-bar .ai-icon { width: 28px; height: 28px; font-size: var(--text-base); }
 @media (max-width: 1180px) { .ide-chat { right: var(--space-16); } }
 @media (prefers-reduced-motion: no-preference) { .ide-chat-status::before { animation: aiPulse 1s ease-in-out infinite; } }
+
+/* inside LiftLab, its View tabs are the way back: no brand or Close of its own */
+body.in-liftlab .lab-brand,body.in-liftlab #closeIde{display:none}

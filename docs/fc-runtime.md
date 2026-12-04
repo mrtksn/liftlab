@@ -109,8 +109,10 @@ return { out: [1000, 1000, 1000, 1000], show: { roll: r, pitch: p }, panic: 0 };
 }
 ```
 
-A knob's value goes up with every knob frame (20 times a second while the IDE is connected); a button is 1 for one
-frame.
+A knob's value goes up with every knob frame (20 times a second while the IDE is connected); a press of a button is 1
+in three frames in a row (150 ms), so a datagram lost on Wi-Fi doesn't lose the press. Read a button by its rise (0 to
+1: `knobs.go > 0.5 && st.goHeld === 0`), and it's one press however many frames carry it. In the panels a button is a
+key (Press, then Sent), a switch a toggle that stays lit while on, and each press is in the console.
 
 ## How big a program can be
 
@@ -398,8 +400,8 @@ WebSocket to `wifi_bridge.py`'s `/lab` on this computer (`python3 runner/ground/
 dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to the ESP32's runtime. While it's up:
 
 - the simulation pauses, and the **FC lab** tab's run card is the drone's ("On the drone"): its state, Run, Stop, the
-  knobs, what `tick` shows, its log lines, and **Send the design's program** (its upload: the ESP32's program, then
-  the Pi's or none). It starts the knobs safe: the switches off, the throttle and the motor test down, the rest (the
+  knobs, what `tick` shows, its log lines. The program goes to the drone from the FC lab (the **FC lab** view tab at
+  the top, then **Send changes to the drone**: the ESP32's program, then the Pi's or none). It starts the knobs safe: the switches off, the throttle and the motor test down, the rest (the
   gains) at the panel's start values;
 - the flight keys and pads move the stick sliders, the **motor test** spins the drone's motors through the program's
   test knobs, the **Sensors & motors** charts show the drone's measurements, and **Ground → Telemetry** contains the

@@ -169,3 +169,21 @@ select.pending{border-color:var(--warn);border-style:dashed}
   font: var(--text-xs)/1.4 var(--f-mono);
   white-space: nowrap;
 }
+
+/* The program's knob buttons (the FC lab tab's run card, the FC lab's panel): a button is a key you press, one
+   command a press: it stands up, goes down while pressed, then says it went; a switch is a toggle with a track that
+   stays lit while it's on. The column after says which (once / switch). */
+.rt-press{position:relative;display:flex;align-items:center;justify-content:center;min-height:34px;width:100%;padding:var(--space-5) var(--space-11);border:1px solid var(--line-strong);border-radius:var(--radius-control);background:var(--panel);color:var(--ink);font:inherit;font-weight:600;cursor:pointer;box-shadow:0 3px 0 var(--line-strong);transform:translateY(0);transition:transform 80ms ease,box-shadow 80ms ease,background-color 200ms ease,border-color 200ms ease,color 200ms ease;margin-bottom:3px}
+.rt-press:hover{border-color:var(--accent)}
+.rt-press:active,.rt-press.is-down{transform:translateY(3px);box-shadow:0 0 0 var(--line-strong)}
+.rt-press.is-sent{background:var(--good-soft);border-color:var(--good);color:var(--good);box-shadow:0 3px 0 var(--good)}
+.rt-press.is-sent.is-down{box-shadow:0 0 0 var(--good)}
+.rt-switch{display:inline-flex;align-items:center;gap:var(--space-8);justify-self:start;padding:var(--space-4) var(--space-10) var(--space-4) var(--space-5);border:1px solid var(--line-strong);border-radius:999px;background:var(--panel);color:var(--muted);font:inherit;font-weight:600;cursor:pointer;transition:border-color 150ms ease,color 150ms ease,background-color 150ms ease}
+.rt-switch-track{position:relative;width:34px;height:20px;border-radius:999px;background:var(--line-strong);transition:background-color 150ms ease}
+.rt-switch-track i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--bg);box-shadow:0 1px 2px rgb(0 0 0 / .3);transition:transform 150ms ease}
+.rt-switch[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.rt-switch[aria-pressed="true"] .rt-switch-track{background:var(--accent)}
+.rt-switch[aria-pressed="true"] .rt-switch-track i{transform:translateX(14px)}
+.rt-switch:active .rt-switch-track i{width:20px}
+.rt-kind{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+@media (prefers-reduced-motion:reduce){.rt-press,.rt-switch,.rt-switch-track,.rt-switch-track i{transition:none}}

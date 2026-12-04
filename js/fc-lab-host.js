@@ -1,5 +1,6 @@
 'use strict';
-// The FC lab in LiftLab (docs/fc-runtime.md): fc-ide.html over the whole page, its project the design's program.
+// The FC lab in LiftLab (docs/fc-runtime.md): fc-ide.html as a view of its own under LiftLab's top bar (the View tabs:
+// Simulator, FC lab), its project the design's program. The simulator carries on behind it.
 // To the lab, LiftLab's simulator is one more remote, beside the drone: it hears the simulator's runtime as it would
 // the ESP32's (lab_tap.h's records: RT_TEL, RT_LOG, its words as EVENTs), and its knobs, Stop and Run go to the
 // simulator's runtime (software.js). Saving in the lab makes the project the design's software (setSoftware).
@@ -60,15 +61,18 @@ function openFcLab(at) {
   if (!LAB.box) {
     LAB.frame = el('iframe', { title: 'FC lab: the design\'s program', src: 'fc-ide.html?liftlab' });
     LAB.frame.addEventListener('load', go, { once: true });
-    LAB.box = el('div', { class: 'fclab-overlay', id: 'fcLabOverlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'FC lab' }, LAB.frame);
+    LAB.box = el('div', { class: 'fclab-overlay', id: 'fcLabOverlay', role: 'region', 'aria-label': 'FC lab' }, LAB.frame);
     document.body.append(LAB.box);
+    const bar = document.getElementById('topBar');
+    if (bar && typeof ResizeObserver === 'function') new ResizeObserver(labPlace).observe(bar);
+    window.addEventListener('resize', labPlace);
   } else {
     LAB.box.hidden = false;
     try { LAB.frame.contentWindow.fcIde.design(liftlabLab.project()); LAB.frame.contentWindow.fcIde.droneIs(); } catch (e) {}   // (they may have changed meanwhile)
     go();
     try { LAB.frame.contentWindow.fcIde.aiAgain(); } catch (e) {}   // (its floating chat takes the chat back)
   }
-  brt.tap = []; brt.piTap = []; LAB.R = null; document.body.classList.add('fclab-open');
+  brt.tap = []; brt.piTap = []; LAB.R = null; document.body.classList.add('fclab-open'); labPlace(); labTabs();
   clearInterval(LAB.timer); LAB.timer = setInterval(labPump, 50);
   try { LAB.frame.focus(); } catch (e) {}
 }
@@ -78,8 +82,19 @@ function closeFcLab() {
   if (typeof agentShowIn === 'function') agentShowIn(null);   // (the chat back in LiftLab's AI tab)
   clearInterval(LAB.timer); brt.tap = null; brt.piTap = null;
   if (typeof renderSoftwareTab === 'function') renderSoftwareTab(true);
-  document.getElementById('swOpenLab')?.focus({ preventScroll: true });
+  labTabs();
 }
+// Under the top bar, however tall it is now (it wraps on narrow windows)
+function labPlace() { const bar = document.getElementById('topBar'); if (LAB.box && bar) LAB.box.style.setProperty('--fclab-top', Math.round(bar.getBoundingClientRect().bottom) + 'px'); }
+// The View tabs: which is shown; this browser opens on the one it was left on
+function labTabs() {
+  const on = labOpen(), sim = document.getElementById('viewSim'), lab = document.getElementById('viewLab');
+  sim?.setAttribute('aria-pressed', String(!on)); lab?.setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem('dfb.view', on ? 'lab' : 'sim'); } catch (e) {}
+}
+document.getElementById('viewSim')?.addEventListener('click', () => { if (labOpen()) closeFcLab(); });
+document.getElementById('viewLab')?.addEventListener('click', () => { if (!labOpen()) openFcLab(); });
+try { if (localStorage.getItem('dfb.view') === 'lab') window.addEventListener('load', () => { if (!labOpen()) openFcLab(); }, { once: true }); } catch (e) {}
 window.liftlabLab = {
   project() { const sw = softwareOf(); return sw ? sw.project : null; },
   save(p) { setSoftware(p, 'software'); return !!softwareOf(); },

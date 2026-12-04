@@ -364,22 +364,39 @@ function knobsFor(panel) {
       ctl = el('input', { type: 'range', min: k.min, max: k.max, step: k.step, value: V[k.name], 'aria-label': k.label });
       ctl.addEventListener('input', () => { V[k.name] = +ctl.value; show(); });
     } else if (k.kind === 'switch') {
-      ctl = el('button', { class: 'btn sw', type: 'button', 'aria-pressed': String(!!V[k.name]), text: V[k.name] ? 'On' : 'Off' });
-      ctl.addEventListener('click', () => { V[k.name] = V[k.name] ? 0 : 1; ctl.setAttribute('aria-pressed', String(!!V[k.name])); ctl.textContent = V[k.name] ? 'On' : 'Off'; show(); });
+      // a switch: stays as set; a lit track and On, or Off
+      const lbl = el('span', { class: 'rt-switch-lbl', text: V[k.name] ? 'On' : 'Off' });
+      ctl = el('button', { class: 'rt-switch', type: 'button', 'aria-pressed': String(!!V[k.name]), title: `${k.label}: a switch, on until you switch it off` }, el('span', { class: 'rt-switch-track', 'aria-hidden': 'true' }, el('i')), lbl);
+      ctl.addEventListener('click', () => { V[k.name] = V[k.name] ? 0 : 1; ctl.setAttribute('aria-pressed', String(!!V[k.name])); lbl.textContent = V[k.name] ? 'On' : 'Off'; knobLog(`${k.label}: switched ${V[k.name] ? 'on' : 'off'}`); });
+      setText(val, 'switch'); val.classList.add('rt-kind');
     } else {
-      ctl = el('button', { class: 'btn pb', type: 'button', text: 'Press' });
-      ctl.addEventListener('click', () => { pulses[target].add(k.name); ctl.classList.add('down'); setTimeout(() => ctl.classList.remove('down'), 150); });
-      setText(val, '');
+      // a button: one command a press; it goes down, then says it went
+      const lbl = el('span', { class: 'rt-press-lbl', text: 'Press' });
+      ctl = el('button', { class: 'rt-press', type: 'button', title: `${k.label}: a button, one command a press` }, lbl);
+      ctl.addEventListener('click', () => {
+        pulses[target].add(k.name); knobLog(`${k.label}: pressed`);
+        clearTimeout(ctl._t); clearTimeout(ctl._t2); ctl.classList.add('is-down', 'is-sent'); lbl.textContent = target === 'drone' ? 'Sent to the drone' : 'Sent';
+        ctl._t = setTimeout(() => ctl.classList.remove('is-down'), 160); ctl._t2 = setTimeout(() => { ctl.classList.remove('is-sent'); lbl.textContent = 'Press'; }, 1100);
+      });
+      setText(val, 'once'); val.classList.add('rt-kind');
     }
-    if (k.kind !== 'button') show();
+    if (k.kind === 'slider') show();
     box.append(el('div', { class: 'ide-knob' }, el('span', { class: 'nm', text: k.label, title: k.name }), ctl, val));
   }
 }
+// A press is 1 in three knob frames in a row (150 ms): one lost datagram doesn't lose it, and programs take a
+// button's rise, so it's one press to them.
+const pressN = { bench: {}, drone: {}, sim: {} };
 function knobArray(panel, which) {
-  const V = knobVal[which], P = pulses[which];
-  const a = panel ? panel.knobs.map(k => k.kind === 'button' ? (P.has(k.name) ? 1 : 0) : +(V[k.name] ?? k.value)) : [];
-  P.clear(); return a;
+  const V = knobVal[which], N = pressN[which];
+  for (const n of pulses[which]) N[n] = 3; pulses[which].clear();
+  const a = panel ? panel.knobs.map(k => k.kind === 'button' ? (N[k.name] > 0 ? 1 : 0) : +(V[k.name] ?? k.value)) : [];
+  for (const n in N) if (--N[n] <= 0) delete N[n];
+  return a;
 }
+// Each press, in the console: what, and where it went
+const knobWhere = () => ({ sim: 'the simulator', bench: 'the bench', drone: 'the drone' })[target] || target;
+const knobLog = what => globalThis.liftlabConsole?.write('info', 'FC lab knobs', `${what} (to ${knobWhere()})`);
 // a switch an output stage depends on goes off when panicking from the page (so clearing doesn't send the motors straight to the slider)
 function knobsSafe(which) {
   const panel = which !== 'bench' ? (REM[which].build && REM[which].build.panel) : (B0 && B0.run && B0.run.C.panel);
@@ -996,6 +1013,7 @@ $('gutter').addEventListener('click', e => {
   if (B0) B0.setBreaks(bp); gutter();
 });
 $('goBtn').addEventListener('click', () => {
+  knobLog(target === 'bench' ? 'Load on the bench' : 'Send changes');
   if (target === 'bench') { if (benchMake()) { benchPlay(true); dock('console'); } }
   else { compile(); send(); }
 });
@@ -1005,8 +1023,8 @@ $('contBtn').addEventListener('click', () => benchPlay(true));
 $('stepLine').addEventListener('click', stepLine);
 $('stepTick').addEventListener('click', stepLoop);
 $('resetBtn').addEventListener('click', () => { if (!B0) return; benchPlay(false); B0.reset(); B0.why = 'reset: on the ground, a fresh memory, panicked'; traces = []; trIdx = -1; scopeReset(); pausedAt = null; pausedShow(); gutter(); highlight(); knobsSafe('bench'); });
-$('panicBtn').addEventListener('click', () => panicAll());
-$('clearBtn').addEventListener('click', clearPanic);
+$('panicBtn').addEventListener('click', () => { knobLog('Stop'); panicAll(); });
+$('clearBtn').addEventListener('click', () => { knobLog('Run'); clearPanic(); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); panicAll(); }
   else if (e.key === 'F8') { e.preventDefault(); if (target === 'bench') $('playBtn').click(); }

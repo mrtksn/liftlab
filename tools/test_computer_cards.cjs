@@ -34,7 +34,8 @@ try{
  assert.strictEqual(await page.locator('#fcLabOpen').count(),0);   // (the FC lab has its own tab)
  await page.evaluate(()=>UI_PANELS.editor.select('sw'));
  const hasProg=await page.evaluate(()=>!!softwareOf());
- assert.strictEqual(await page.locator('#swOpenLab').innerText(),hasProg?'Open the FC lab':'Write one in the FC lab');
+ assert.strictEqual(await page.locator('#swOpenLab').count(),0);   // (the FC lab opens from the View tabs at the top)
+ assert.strictEqual(await page.locator('#viewLab').innerText(),'FC lab');
  assert.strictEqual(await page.locator('#paneSw .sw-meter').count(),hasProg?3:0);
  if(hasProg)assert(await page.locator('#paneSw .sw-fn').first().innerText().then(t=>t.startsWith('tick(st, s, knobs, dt)')));
  assert.strictEqual(await page.locator('#airframe').evaluate(n=>n.offsetWidth),await page.evaluate(()=>{UI_PANELS.editor.select('air');return document.getElementById('airframe').offsetWidth;}),'The tabs are not one width');

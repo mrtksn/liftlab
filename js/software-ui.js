@@ -25,8 +25,7 @@ function renderSoftwareTab(force) {
   const sw = softwareOf();
   if (!force && sw === SW_TAB.of) return;
   SW_TAB.of = sw; pane.textContent = '';
-  const open = UI.button({ class: 'btn primary', type: 'button', id: 'swOpenLab', text: sw ? 'Open the FC lab' : 'Write one in the FC lab', title: 'Edit the program, run it on the bench, in the simulator or on the drone (full screen)', onclick: () => openFcLab() });
-  const row = el('div', { class: 'design-actions' }, open);
+  const row = el('div', { class: 'design-actions' });   // (the FC lab itself: the View tabs at the top, FC lab)
   if (sw) {
     const back = UI.button({ class: 'btn', type: 'button', text: 'Remove the program', title: 'The design without a program of its own: LiftLab\'s flight core flies it again' });
     back.addEventListener('click', () => { if (confirm('Remove the design\'s program? LiftLab\'s flight core flies it again (Undo brings the program back).')) setSoftware(null, 'software'); });
@@ -34,8 +33,8 @@ function renderSoftwareTab(force) {
   }
   const head = UI.section({ class: 'sec', id: 'swProgSec' }, el('h2', {}, document.createTextNode('Program '), el('small', { id: 'swProgState' })));
   head.append(el('p', { class: 'hint', text: sw
-    ? 'What the flight controller runs, the same in the simulator as on the drone\'s ESP32.'
-    : 'This design has no program of its own: LiftLab\'s flight core flies it in the simulator.' }), row);
+    ? 'What the flight controller runs, the same in the simulator as on the drone\'s ESP32. Edit it, and send it to the drone, in the FC lab (the tab at the top).'
+    : 'This design has no program of its own: LiftLab\'s flight core flies it in the simulator. Write one in the FC lab (the tab at the top).' }), ...(row.childElementCount ? [row] : []));
   pane.append(head);
   if (!sw) return;
   const files = sw.project.files, C = rtCompile(sw.project);
@@ -79,6 +78,22 @@ function renderSoftwareTab(force) {
   }
   fns.append(list); pane.append(fns);
 }
+// A press, shown: down for a moment, then "Sent" (to the drone or the simulator) for a second
+function swPressShow(b) {
+  const L = b.querySelector('.rt-press-lbl'); clearTimeout(b._t); clearTimeout(b._t2);
+  b.classList.add('is-down', 'is-sent'); L.textContent = typeof droneOn === 'function' && droneOn() ? 'Sent to the drone' : 'Sent';
+  b._t = setTimeout(() => b.classList.remove('is-down'), 160);
+  b._t2 = setTimeout(() => { b.classList.remove('is-sent'); L.textContent = 'Press'; }, 1100);
+}
+function swSwitchShow(b, on) {
+  on = !!on; if (b.getAttribute('aria-pressed') === String(on)) return;
+  b.setAttribute('aria-pressed', String(on)); b.querySelector('.rt-switch-lbl').textContent = on ? 'On' : 'Off';
+}
+// Each press, in the console: what, and where it went
+function swKnobLog(what) {
+  const where = typeof droneOn === 'function' && droneOn() ? 'the drone' : 'the simulator';
+  globalThis.liftlabConsole?.write('info', 'FC lab panel', `${what} (to ${where})`);
+}
 // The FC lab tab's run card: the program as it runs (in the simulator or on the drone): its state, Send, Run and Stop,
 // its knobs, the values it shows, its log lines
 let swPanelKey = '';
@@ -91,9 +106,9 @@ function softwarePanel() {
   if (key !== swPanelKey) {
     swPanelKey = key; sec.textContent = '';
     const run = UI.button({ class: 'btn', type: 'button', id: 'rtRun', text: 'Run' }), stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'rtStop', text: 'Stop' });
-    run.addEventListener('click', () => runtimeCtl('run')); stop.addEventListener('click', () => runtimeCtl('stop'));
+    run.addEventListener('click', () => { swKnobLog('Run'); runtimeCtl('run'); }); stop.addEventListener('click', () => { swKnobLog('Stop'); runtimeCtl('stop'); });
     sec.append(el('h2', {}, document.createTextNode(R && R.drone ? 'On the drone ' : 'In the simulator '), el('small', { id: 'rtState' })), el('p', { class: 'hint steady', id: 'rtWhy' }));
-    if (R && R.drone) { const send = UI.button({ class: 'btn', type: 'button', id: 'rtSendDrone', text: 'Send the design\'s program' }); send.addEventListener('click', dlSendDesign); sec.append(el('p', { class: 'hint steady', id: 'rtDroneProg' }), el('div', { class: 'design-actions' }, send)); }
+    if (R && R.drone) sec.append(el('p', { class: 'hint steady', id: 'rtDroneProg' }));   // (the program goes to the drone from the FC lab: Send changes to the drone)
     if (R && R.pi) sec.append(el('p', { class: 'hint steady', id: 'rtPiWhy' }));
     sec.append(el('div', { class: 'design-actions' }, run, stop));
     if (R) {
@@ -102,17 +117,25 @@ function softwarePanel() {
         const val = el('span', { class: 'rt-v' }), held = k.kind === 'pi' ? 'the Pi' : k.stick ? 'the ' + k.stick + ' stick' : k.test ? 'the motor test' : 'this panel';
         const about = `${k.name}: ${k.kind === 'slider' || k.kind === 'pi' ? `${rtFmt(k.min)} to ${rtFmt(k.max)}, starts at ${rtFmt(k.value)}` : k.kind}; set by ${held}`;
         let ctl;
-        if (k.kind === 'pi') { ctl = el('span', { class: 'hint', text: 'the Pi sets it' }); val.dataset.pik = k.name; knobs.append(el('label', { class: 'rt-knob', title: about }, el('span', { text: k.label }), ctl, val)); continue; }
+        if (k.kind === 'pi') { ctl = el('span', { class: 'hint', text: 'the Pi sets it' }); val.dataset.pik = k.name; knobs.append(el('div', { class: 'rt-knob', title: about }, el('span', { text: k.label }), ctl, val)); continue; }
         if (k.kind === 'slider') {
           ctl = el('input', { type: 'range', min: k.min, max: k.max, step: k.step, value: R.knobs[k.name] ?? k.value, 'aria-label': k.label });
           const show = () => { val.textContent = (+ctl.value).toFixed(2); };
           ctl.addEventListener('input', () => { runtimeKnob(k.name, +ctl.value); show(); }); show();
         } else if (k.kind === 'switch') {
-          ctl = UI.button({ class: 'btn sm', type: 'button', text: R.knobs[k.name] ? 'On' : 'Off' });
-          ctl.addEventListener('click', () => { const on = R.knobs[k.name] ? 0 : 1; runtimeKnob(k.name, on); ctl.textContent = on ? 'On' : 'Off'; ctl.setAttribute('aria-pressed', String(!!on)); });
-        } else { ctl = UI.button({ class: 'btn sm', type: 'button', text: 'Press' }); ctl.addEventListener('click', () => runtimeKnob(k.name, 1)); }
-        ctl.dataset.knob = k.name; ctl.dataset.kind = k.kind;
-        knobs.append(el('label', { class: 'rt-knob', title: about }, el('span', { text: k.label }), ctl, val));
+          // a switch: stays as set; its look says which (a lit track and On, or Off)
+          ctl = UI.button({ class: 'rt-switch', type: 'button', 'aria-pressed': String(!!R.knobs[k.name]), title: `${k.label}: a switch, on until you switch it off` },
+            el('span', { class: 'rt-switch-track', 'aria-hidden': 'true' }, el('i')), el('span', { class: 'rt-switch-lbl', text: R.knobs[k.name] ? 'On' : 'Off' }));
+          ctl.addEventListener('click', () => { const on = R.knobs[k.name] ? 0 : 1; runtimeKnob(k.name, on); swSwitchShow(ctl, on); swKnobLog(`${k.label}: switched ${on ? 'on' : 'off'}`); });
+          val.textContent = 'switch';
+        } else {
+          // a button: one command a press; it goes down, then says it went
+          ctl = UI.button({ class: 'rt-press', type: 'button', title: `${k.label}: a button, one command a press` }, el('span', { class: 'rt-press-lbl', text: 'Press' }));
+          ctl.addEventListener('click', () => { runtimeKnob(k.name, 1); swPressShow(ctl); swKnobLog(`${k.label}: pressed`); });
+          val.textContent = 'once';
+        }
+        ctl.dataset.knob = k.name; ctl.dataset.kind = k.kind; if (k.kind !== 'slider') val.classList.add('rt-kind');
+        knobs.append(el('div', { class: 'rt-knob', title: about }, el('span', { text: k.label }), ctl, val));
       }
       sec.append(knobs, el('dl', { class: 'rt-show', id: 'rtShow' }), el('pre', { class: 'rt-log', id: 'rtLog' }));
     }
@@ -124,12 +147,12 @@ function softwarePanel() {
   if (PW && ps) { const t = `The Pi's program: ${ps[0]} · ${ps[1]}`; if (PW.textContent !== t) PW.textContent = t; }
   if (R && R.pi) for (const v of sec.querySelectorAll('[data-pik]')) { const i = R.pi.L.sets.findIndex(x => x.name === v.dataset.pik), t = i >= 0 ? rtFmt(+(+R.pi.out[i]).toFixed(4)) : '–'; if (v.textContent !== t) v.textContent = t; }
   const dp = document.getElementById('rtDroneProg');
-  if (dp && R && R.drone) { const pr = dlProgLine(); setText(dp, pr[1]); const b = document.getElementById('rtSendDrone'); b.classList.toggle('primary', pr[0] === false); b.disabled = !!(DL.U && !DL.U.done); }
+  if (dp && R && R.drone) { const pr = dlProgLine(); setText(dp, pr[0] === false ? pr[1] + ' Send it from the FC lab (Send changes to the drone).' : pr[1]); dp.dataset.tone = pr[0] === false ? 'warn' : ''; }
   const runB = document.getElementById('rtRun'); if (runB) runB.disabled = !R || !(['Ready', 'Halted', 'Error'].includes(st[0]) || (ps && ['Ready', 'Halted', 'Error'].includes(ps[0])));
   // the knobs as they are (something else may set them: a preset, a test, the page's pilot)
   if (R) for (const ctl of sec.querySelectorAll('[data-knob]')) {
     const v = R.knobs[ctl.dataset.knob];
-    if (ctl.dataset.kind === 'switch') { const t = v ? 'On' : 'Off'; if (ctl.textContent !== t) { ctl.textContent = t; ctl.setAttribute('aria-pressed', String(!!v)); } }
+    if (ctl.dataset.kind === 'switch') swSwitchShow(ctl, v);
     else if (ctl.dataset.kind === 'slider' && document.activeElement !== ctl && v !== undefined && +ctl.value !== +v) { ctl.value = v; ctl.nextElementSibling.textContent = (+v).toFixed(2); }
   }
   if (R && R.tel) {
