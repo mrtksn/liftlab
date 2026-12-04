@@ -163,6 +163,18 @@ int main(int argc, char **argv) {
     CHECK(rt_load(&O, bimg, bl, why, sizeof why) != 0, "the smallest size refuses it: %s", why);
     free(bimg); }
 
+  /* 60 knobs (RT_KNOB_MAX 64): rt_knobs60.rnp shows its last one, as the knob frame carries it. */
+  { uint32_t kl; uint8_t *kimg = slurp(dir, "rt_knobs60.rnp", &kl);
+    static rt_core K; static float k0[2048], k1[2048]; static int32_t c0[7168], c1[7168];
+    float *ka[2] = { k0, k1 }; int32_t *kc[2] = { c0, c1 };
+    rt_init(&K, ka, 2048, kc, 7168); K.n_out = 4; for (int i = 0; i < 4; i++) { K.safe[i] = 1000; K.lo[i] = 500; K.hi[i] = 2500; }
+    CHECK(rt_load(&K, kimg, kl, why, sizeof why) == 0, "a program with 60 knobs loads: %s", why);
+    float kv[60]; for (int i = 0; i < 60; i++) kv[i] = (float)i;
+    rt_sensors KS; memset(&KS, 0, sizeof KS); KS.acc[2] = 9.8f; KS.imu_ok = 1;
+    for (int k = 0; k < 3; k++) { KS.t = 0.001f * (k + 1); rt_knobs(&K, (uint32_t)k + 1, kv, 60, KS.t); rt_step(&K, &KS, 0.001f); }
+    CHECK(K.act == 0 && K.n_show == 1 && K.show[0] == 59.0f, "its 60th knob comes through: %.1f (%s)", K.show[0], K.why);
+    free(kimg); }
+
   free(bad); free(img); free(nan_img);
   printf(fails ? "%d FAILED\n" : "runtime: ok\n", fails);
   return fails ? 1 : 0;

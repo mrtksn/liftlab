@@ -126,11 +126,17 @@ these sizes that its RAM allows with 64 KB left over for the rest of the firmwar
 
 The boot log says what it found and took (`memory: … bytes of internal RAM free`, `the runtime takes programs of up
 to …`), and so does the status line `runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images;
-esp32s3, PSRAM 0 KB`. The IDE and LiftLab's drone link read that line and check a program against the drone's own size
+64 knobs; esp32s3, PSRAM 0 KB`. The IDE and LiftLab's drone link read that line and check a program against the drone's own size
 when they send it. A board that hasn't said its size runs an older firmware, so it gets the small size. As a program
 compiles it is checked against the large size, and the IDE's bench runs it with that size too. An image is about 5
-bytes for each word of steps (the constants and the self-test come with it). 40 KB is also the most the Pi passes on
-(`runner/pi/lab_tap.h`). A function is copied into every place it is called, so calling a big one from many places costs
+bytes for each word of steps (the constants and the self-test come with it). The Pi passes on programs up to 64 KB
+(`runner/pi/lab_tap.h`): its own program may be that big, an ESP32's is checked against its own size.
+
+**Knobs and shown values.** A panel may have up to 64 knobs (`RT_KNOB_MAX` in `runner/fc/rt_core.h`). A firmware whose
+status line doesn't say its knob count takes 32, and the IDE and LiftLab check a program against that. Knobs come in
+from the Pi, 100 frames a second, each with as many knobs as the panel has: 64 is about 26 KB/s of the 921600-baud
+link's ~92 KB/s. `tick` may show 32 values (`RT_SHOW_MAX`): they go out in its telemetry, 200 frames a second, and that
+direction already carries about 55 KB/s. A function is copied into every place it is called, so calling a big one from many places costs
 steps. The starters use 76 numbers and 142 words; both position holds are under 3072 words.
 
 **Where the S3's 512 KB goes.** The 156 KB once quoted here was measured on the old flight firmware, with Wi-Fi,
@@ -304,7 +310,8 @@ The panel says which knobs it sets and what it shows:
   It also holds its heading on the gyro alone (no compass: `yaw` shows how far it has turned since Start hover)
   and tunes its own roll and pitch gains in flight (**Auto-tune**): see [autotune.md](autotune.md). It flies by
   commands too (turn, forward/back, sideways, each replaceable on its own): see [fly-commands.md](fly-commands.md).
-- Limits: 8192 floats of memory, 16384 words of code, a 40 KB image (`RT_PI_*` in `js/rt-program.js`).
+- Limits: 8192 floats of memory, 16384 words of code, a 64 KB image (`RT_PI_*` in `js/rt-program.js`; a `dfb_pi` from
+  before 2026-12-05 takes 40 KB).
 
 **On the drone**, the IDE sends the Pi's program after the ESP32's has started: `'g'` with target 1 on the lab port
 (`lab_tap.h`), the image, then its layout (f32 hz, u32 the panel's knob count, u32 n, then n of u32 knob index, f32

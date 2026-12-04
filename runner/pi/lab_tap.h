@@ -61,7 +61,8 @@
 
 #define LAB_PORT 14562
 #define LAB_PIECE 1024                  /* [bytes] a program piece */
-#define LAB_IMG_MAX (40 * 1024)         /* [bytes] the largest program: an ESP32-S3 runtime's (flight.c RT_SIZES) */
+#define LAB_IMG_MAX (64 * 1024)         /* [bytes] the largest program: the Pi's (js/rt-program.js RT_PI_IMG_MAX); an
+                                         * ESP32 checks its own against what it takes (flight.c RT_SIZES: 40 KB on an S3) */
 #define LAB_DGRAM 1400                  /* [bytes] a datagram at most (one Wi-Fi frame) */
 #define LAB_HOLD 3.0                    /* [s] the stream goes on this long after a hello */
 #define LAB_BATCH_S 0.02                /* [s] records wait this long at most */
@@ -224,7 +225,7 @@ static void lab_poll(lab_tap *T, int link, double t) {
         lab_say(T, t, "pi program: none (the knobs go to the ESP32 as the page sends them)");
         continue;
       }
-      if (!total || total > LAB_IMG_MAX) { if (d[0] == 'g') { T->to = from; T->to_t = t; lab_say(T, t, "program: %u bytes is more than the ESP32 takes (%d)", (unsigned)total, LAB_IMG_MAX); } continue; }
+      if (!total || total > LAB_IMG_MAX) { if (d[0] == 'g') { T->to = from; T->to_t = t; lab_say(T, t, "program: %u bytes is more than this Pi takes (%d)", (unsigned)total, LAB_IMG_MAX); } continue; }
       if (total != T->total || id != T->id) { T->total = total; T->id = id; memset(T->got, 0, sizeof T->got); }
       uint32_t pieces = (total + LAB_PIECE - 1) / LAB_PIECE;
       if (d[0] == 'p') {

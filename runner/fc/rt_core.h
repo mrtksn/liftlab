@@ -19,8 +19,10 @@
 #include "rt_flow.h"
 
 #define RT_OUT_MAX 16           /* output channels (js/rt-program.js RT_OUT_MAX) */
-#define RT_KNOB_MAX 32
-#define RT_SHOW_MAX 32
+#define RT_KNOB_MAX 64           /* knobs a panel may have (js/rt-program.js RT_KNOB_MAX; 32 before the knob count was
+                                  * in the status line). They come in, 100 a second from the Pi: plenty of room. */
+#define RT_SHOW_MAX 32           /* values tick may show: they go out in its telemetry, 200 a second at 921600 baud, and
+                                  * that direction is the busy one */
 #define RT_S_BASE 21            /* original program ABI and telemetry sensor prefix */
 #define RT_S_N (RT_S_BASE + 12)               /* floats of s (js/rt-program.js RT_S_FIELDS) */
 #define RT_RET_MIN (1 + RT_OUT_MAX + 1)   /* out (a list), show (none), panic */

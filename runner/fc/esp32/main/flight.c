@@ -320,8 +320,8 @@ static void rt_status(void) {
            (unsigned long)RT->step, (long)RT->steps, (long long)loop_us, (long long)worst, loop_late, RT->n_out, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
   report(s);
   /* (the pages read this line: js/rt-program.js rtSizeFrom) */
-  snprintf(s, sizeof s, "runtime size: %lu words of steps, %lu numbers of memory, %lu-byte images; %s, PSRAM %u KB",
-           (unsigned long)LIM.code, (unsigned long)LIM.arena, (unsigned long)LIM.img, CONFIG_IDF_TARGET,
+  snprintf(s, sizeof s, "runtime size: %lu words of steps, %lu numbers of memory, %lu-byte images; %d knobs; %s, PSRAM %u KB",
+           (unsigned long)LIM.code, (unsigned long)LIM.arena, (unsigned long)LIM.img, RT_KNOB_MAX, CONFIG_IDF_TARGET,
            (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024));
   report(s);
   #define HWM(h) ((h) ? (int)uxTaskGetStackHighWaterMark(h) : -1)

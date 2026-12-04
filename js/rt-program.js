@@ -4,20 +4,21 @@
 // Needs js/rn-*.js (and js/math.js for the step runner) loaded first.
 
 const RT_OUT_MAX = 16;     // output channels (rt_core.h RT_OUT_MAX)
-const RT_KNOB_MAX = 32;    // knobs a panel may have (RT_KNOB_MAX)
+const RT_KNOB_MAX = 64;    // knobs a panel may have (rt_core.h RT_KNOB_MAX; a firmware that doesn't say its count takes 32)
 const RT_SHOW_MAX = 32;    // values tick may show (RT_SHOW_MAX)
 // How big a program the ESP32's runtime takes (fc/esp32/main/flight.c RT_SIZES): at start it takes the largest its
 // memory allows and says which in its status ("runtime size: …", rtSizeFrom). An ESP32-S3 takes the first; a firmware
 // from before the sizes took the last, and says nothing (RT_SIZE_OLD). code [words of steps], arena [floats: a
 // program's memory, inputs and working space], img [bytes].
-const RT_SIZES = [{ code: 7168, arena: 2048, img: 40 * 1024 }, { code: 5120, arena: 1536, img: 28 * 1024 }, { code: 3072, arena: 1024, img: 16 * 1024 }];
-const RT_SIZE_OLD = RT_SIZES[RT_SIZES.length - 1];
+const RT_SIZES = [{ code: 7168, arena: 2048, img: 40 * 1024, knobs: 64 }, { code: 5120, arena: 1536, img: 28 * 1024, knobs: 64 },
+                  { code: 3072, arena: 1024, img: 16 * 1024, knobs: 64 }];
+const RT_SIZE_OLD = { ...RT_SIZES[RT_SIZES.length - 1], knobs: 32 };
 // The most any ESP32 takes (and the bench runs: fc/board_wasm.c): a program is checked against these as it compiles,
 // and against the drone's own size as it's sent (rtTooBig).
 const RT_IMG_MAX = RT_SIZES[0].img, RT_ARENA_MAX = RT_SIZES[0].arena, RT_CODE_MAX = RT_SIZES[0].code;
 const RT_STATE_MAX = 16;         // memory fields the ESP32's loader keeps by name (rn.h RN_STATE_MAX): more go as one block
 // The Pi's program (runner/pi/pi_rt.h): it has more room, and runs at the panel's pi.hz.
-const RT_PI_ARENA_MAX = 8192, RT_PI_CODE_MAX = 16384, RT_PI_IMG_MAX = 40 * 1024;
+const RT_PI_ARENA_MAX = 8192, RT_PI_CODE_MAX = 16384, RT_PI_IMG_MAX = 64 * 1024;   // (the image: lab_tap.h LAB_IMG_MAX; a dfb_pi from before took 40 KB)
 const RT_PI_HZ = 100, RT_PI_HZ_MAX = 500;
 // What tick gets as `s`, in this order (rt_core.h rt_sensors: the C fills these floats).
 const RT_S_FIELDS = (() => {
@@ -320,10 +321,10 @@ function rtImageId(img) {
   return h || 1;
 }
 // The size a board's status line says it takes ("runtime size: 7168 words of steps, 2048 numbers of memory,
-// 40960-byte images; …"), or null if s isn't that line.
+// 40960-byte images; 64 knobs; …"; a firmware from before the knob count took 32), or null if s isn't that line.
 function rtSizeFrom(s) {
-  const m = /^runtime size: (\d+) words of steps, (\d+) numbers of memory, (\d+)-byte images/.exec(s);
-  return m ? { code: +m[1], arena: +m[2], img: +m[3] } : null;
+  const m = /^runtime size: (\d+) words of steps, (\d+) numbers of memory, (\d+)-byte images(?:; (\d+) knobs)?/.exec(s);
+  return m ? { code: +m[1], arena: +m[2], img: +m[3], knobs: m[4] ? +m[4] : 32 } : null;
 }
 // Why a compiled program (C, its image im) is too big for a board that takes size (rtSizeFrom; null: it hasn't said,
 // as a firmware from before the sizes didn't: RT_SIZE_OLD), or '' if it fits.
@@ -332,9 +333,10 @@ function rtTooBig(C, im, size) {
   if (P.code.length > z.code) over.push(`${P.code.length} words of steps (it takes ${z.code})`);
   if (P.arenaSize > z.arena) over.push(`${P.arenaSize} numbers of memory (it takes ${z.arena})`);
   if (im.bytes > z.img) over.push(`a ${im.bytes}-byte image (it takes ${z.img})`);
+  if (C.panel && C.panel.knobs.length > (z.knobs || 32)) over.push(`${C.panel.knobs.length} knobs (it takes ${z.knobs || 32})`);
   if (!over.length) return '';
-  return `the program is too big for this ESP32: ${over.join(', ')}` + (size ? '' :
-    `. It hasn't said how big a program it takes: its firmware is older (programs up to ${RT_SIZE_OLD.code} words) or hasn't answered yet; flash the new firmware for up to ${RT_SIZES[0].code} words on an ESP32-S3`);
+  return `the program is too big for this ESP32: ${over.join(', ')}` + (size ? (size.knobs < RT_KNOB_MAX && C.panel && C.panel.knobs.length > size.knobs ? `. Flash the new firmware for up to ${RT_KNOB_MAX} knobs` : '') :
+    `. It hasn't said how big a program it takes: its firmware is older (programs up to ${RT_SIZE_OLD.code} words, ${RT_SIZE_OLD.knobs} knobs) or hasn't answered yet; flash the new firmware for up to ${RT_SIZES[0].code} words and ${RT_KNOB_MAX} knobs on an ESP32-S3`);
 }
 // The image for the ESP32: the program and a self-test of tick on a still drone (if tick runs on it).
 function rtImage(C, opts = {}) {

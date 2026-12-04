@@ -158,8 +158,23 @@ for (const z of RT_SIZES) {
   CHECK(!Z.errors.length && Z.P.code.length <= z.code && Z.P.code.length > z.code - 30 && zi.bytes <= z.img,
     `a program at ${z.code} words: ${Z.P.code.length} words, a ${zi.bytes}-byte image (it takes ${z.img})`);
 }
-const said = 'runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images; esp32s3, PSRAM 0 KB';
+const said = 'runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images; 64 knobs; esp32s3, PSRAM 0 KB';
 CHECK(JSON.stringify(rtSizeFrom(said)) === JSON.stringify(RT_SIZES[0]), 'the size from the status line: ' + JSON.stringify(rtSizeFrom(said)));
+const said0 = 'runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images; esp32s3, PSRAM 0 KB';
+CHECK(rtSizeFrom(said0).knobs === 32, 'a firmware that doesn\'t say its knobs: 32');
+// Knobs: up to 64 (rt_core.h RT_KNOB_MAX); a firmware that doesn't say its count takes 32. rt_knobs60.rnp: tick shows
+// its last knob (runner/fc/test_rt.c sends it 60).
+const many = n => ({ panel: { knobs: Array.from({ length: n }, (_, i) => ({ name: 'k' + i, kind: 'slider', min: -100, max: 100 })), show: ['last'] },
+  constants: {}, files: { tick: `function tick(st, s, knobs, dt) {\n  return { out: [1000, 1000, 1000, 1000], show: { last: knobs.k${n - 1} }, panic: 0 };\n}` } });
+const K60 = rtCompile(many(60)), k60 = rtImage(K60);
+CHECK(!K60.errors.length && rtTooBig(K60, k60, RT_SIZES[0]) === '', '60 knobs: they compile, and a board that says 64 takes them');
+const k60old = rtTooBig(K60, k60, rtSizeFrom(said0)), k60none = rtTooBig(K60, k60, null);
+CHECK(/60 knobs \(it takes 32\)/.test(k60old) && /new firmware for up to 64 knobs/.test(k60old) && /60 knobs \(it takes 32\)/.test(k60none),
+  'one that says 32, or nothing: refused, and it says to flash the new firmware: ' + k60old);
+let over = ''; try { rtCompile(many(65)); } catch (e) { over = e.message; }
+const K65 = over ? null : rtCompile(many(65));
+CHECK(over || (K65.errors[0] && /65 knobs/.test(K65.errors[0].reason)), '65 knobs: refused ' + (over || JSON.stringify(K65.errors[0])));
+fs.writeFileSync(path.join(outDir, 'rt_knobs60.rnp'), k60.img);
 CHECK(rtSizeFrom('runtime: PANIC; a program runs; why; step 1, tick 3 steps, loop 9 us') === null, 'any other line: none');
 // an empty panel and the smallest tick
 const tiny = rtCompile({ panel: {}, constants: {}, files: { tick: 'function tick(st, s, knobs, dt) { return { out: [], show: {}, panic: 0 }; }' } });

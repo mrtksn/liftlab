@@ -71,8 +71,8 @@ The Pi's panel shows:
 
 ## Limits
 
-- **Knobs.** The panel has 32 knobs, the runtime's most. A new command needs a knob freed first, or a different way
-  in, such as a single command mailbox.
+- **Knobs.** The panel has 32 knobs. A firmware from 2026-12-05 on takes 64 (docs/fc-runtime.md, "Knobs and shown
+  values"); an older one takes 32, so this panel still fits it.
 - **ESP32 size.** The ESP32's side is 3065 words, so it still fits an older firmware's 3072.
 - **No height.** There are no height commands: the throttle is still the pilot's.
 - **Moves need flow.** Moves need the camera's flow, which works at about 0.5–0.7 m up in the room it was tried in.
