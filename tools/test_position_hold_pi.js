@@ -20,7 +20,7 @@ CHECK(!C.errors.length, 'it compiles: ' + JSON.stringify(C.errors || []));
 if (C.errors.length) process.exit(1);
 const im = rtImage(C);
 CHECK(C.P.arenaSize <= RT_ARENA_MAX && C.P.code.length <= RT_CODE_MAX && !im.tooBig,
-  `within the ESP32's runtime: ${C.P.arenaSize}/${RT_ARENA_MAX} numbers, ${C.P.code.length}/${RT_CODE_MAX} words, ${im.bytes}/${RT_IMG_MAX} bytes`);
+  `within an ESP32-S3's runtime: ${C.P.arenaSize}/${RT_ARENA_MAX} numbers, ${C.P.code.length}/${RT_CODE_MAX} words, ${im.bytes}/${RT_IMG_MAX} bytes`);
 
 CHECK(!!C.pi, 'it has a Pi program');
 const pim = rtPiImage(C);

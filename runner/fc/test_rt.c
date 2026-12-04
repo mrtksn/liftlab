@@ -147,6 +147,22 @@ int main(int argc, char **argv) {
     CHECK(Q.panic, "no knobs for half a second (the IDE gone): it won't clear (%s)", Q.why);
     free(pimg); }
 
+  /* How big a program can be: rt_big.rnp (~6000 words) loads into a runtime of the S3's size (fc/esp32/main/flight.c
+   * RT_SIZES[0]: 7168 words, 2048 floats) and runs; one of the smallest size (an older firmware's: 3072, 1024) refuses it. */
+  { uint32_t bl; uint8_t *bimg = slurp(dir, "rt_big.rnp", &bl);
+    static rt_core B; static float b0[2048], b1[2048]; static int32_t d0[7168], d1[7168];
+    float *ba[2] = { b0, b1 }; int32_t *bc[2] = { d0, d1 };
+    rt_init(&B, ba, 2048, bc, 7168); B.n_out = 4; for (int i = 0; i < 4; i++) { B.safe[i] = 1000; B.lo[i] = 500; B.hi[i] = 2500; }
+    CHECK(rt_load(&B, bimg, bl, why, sizeof why) == 0, "a %u-byte program at the S3's size loads: %s", bl, why);
+    rt_sensors BS; memset(&BS, 0, sizeof BS); BS.acc[2] = 9.8f; BS.imu_ok = 1; BS.gyro[0] = 0.1f;
+    for (int k = 0; k < 3; k++) { BS.t = 0.001f * (k + 1); rt_step(&B, &BS, 0.001f); }
+    CHECK(B.act == 0 && B.steps > 1500 && isfinite(B.out[0]), "it runs: %ld steps a tick, out %.3f (%s)", (long)B.steps, B.out[0], B.why);
+    static rt_core O; static float o0[1024], o1[1024]; static int32_t e0[3072], e1[3072];
+    float *oa[2] = { o0, o1 }; int32_t *oc[2] = { e0, e1 };
+    rt_init(&O, oa, 1024, oc, 3072);
+    CHECK(rt_load(&O, bimg, bl, why, sizeof why) != 0, "the smallest size refuses it: %s", why);
+    free(bimg); }
+
   free(bad); free(img); free(nan_img);
   printf(fails ? "%d FAILED\n" : "runtime: ok\n", fails);
   return fails ? 1 : 0;

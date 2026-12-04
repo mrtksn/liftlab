@@ -61,7 +61,7 @@
 
 #define LAB_PORT 14562
 #define LAB_PIECE 1024                  /* [bytes] a program piece */
-#define LAB_IMG_MAX (40 * 1024)         /* [bytes] the largest program: the ESP32's (flight.c IMG_CAP) */
+#define LAB_IMG_MAX (40 * 1024)         /* [bytes] the largest program: an ESP32-S3 runtime's (flight.c RT_SIZES) */
 #define LAB_DGRAM 1400                  /* [bytes] a datagram at most (one Wi-Fi frame) */
 #define LAB_HOLD 3.0                    /* [s] the stream goes on this long after a hello */
 #define LAB_BATCH_S 0.02                /* [s] records wait this long at most */
