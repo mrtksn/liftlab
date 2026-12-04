@@ -5,9 +5,9 @@ hovers. For about 6–10 s it rocks the drone gently on both axes, a degree or s
 drone answers, then designs P, I and D for each axis. The new gains fly at once. The sliders take over again if you
 move a P, I or D slider, press the button during a tune, or the drone tips past 15° in the 10 s after a tune.
 
-It lives in the Pi variant. The ESP32 only adds a relay and a gyro filter to `hover` (2723 of 3072 words); the
-analysis and the design run in `pi()` (about 7650 of 16384 words). The ESP32-only `position-hold.json` has about
-70 words to spare, which isn't enough.
+It lives in the Pi variant. The ESP32 only adds a relay and a gyro filter to `hover`; the analysis and the design
+run in `pi()` (about 7650 of 16384 words). The ESP32's side, with the heading hold, is 3071 of its 3072 words: full.
+The ESP32-only `position-hold.json` has no room for it.
 
 ## Why the sliders' gains wobble
 
@@ -24,7 +24,8 @@ tune measures the drone it is flying.
    starts with the biggest push.
 2. **Swing** (`relayAxis` on the ESP32, both axes at once). This is an Åström–Hägglund relay with hysteresis on
    x = `tuneLevel`·angle error − turn rate. It pushes one way until x crosses the band, then the other. The angle
-   term keeps the drone near level while it swings. The integrator holds its hover value. For each whole cycle the
+   term keeps the drone near level while it swings. The integrator holds its hover value, and so does the yaw
+   correction: yaw answering the swings made the roll model 15 % off. For each whole cycle the
    ESP32 sums Fourier terms of x and of the push at the swing frequency ω and at 3ω. It accepts the cycle only if
    its period is within 15 % of the last one. The Pi (`tuneAxis`) adjusts the push until the swing is near
    `tuneRate` (0.4 rad/s) and averages `tuneCycles` (6) good cycles.

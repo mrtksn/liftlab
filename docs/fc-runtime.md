@@ -254,7 +254,8 @@ The panel says which knobs it sets and what it shows:
   rangefinder; `fc`: `age` (of its telemetry), `panic`, `running`, `gyro[3]`, `acc[3]` and `show` (the flight
   controller's `show` values by name). This is what lets it close a loop around `tick`: the example
   `examples/fc-ide/position-hold-pi.json` holds position on the flow on the Pi and leans the drone through two knobs.
-  It also tunes its own roll and pitch gains in flight (**Auto-tune**): see [autotune.md](autotune.md).
+  It also holds its heading on the gyro alone (no compass: `yaw` shows how far it has turned since Start hover)
+  and tunes its own roll and pitch gains in flight (**Auto-tune**): see [autotune.md](autotune.md).
 - Limits: 8192 floats of memory, 16384 words of code, a 40 KB image (`RT_PI_*` in `js/rt-program.js`).
 
 **On the drone**, the IDE sends the Pi's program after the ESP32's has started: `'g'` with target 1 on the lab port

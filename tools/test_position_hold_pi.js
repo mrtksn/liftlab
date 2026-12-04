@@ -1,6 +1,7 @@
 // The position hold on two computers (examples/fc-ide/position-hold-pi.json) on the bench (js/fc-bench.js): the
 // flight controller levels and leans as the knobs leanRoll and leanPitch say; the Pi's program (pi) sets them, holding
-// the drone's place on the camera's flow. It compiles within both runtimes' limits, calibrates, hovers, holds against
+// the drone's place on the camera's flow. It compiles within both runtimes' limits, calibrates, hovers, holds its
+// heading against a steady twist (the gyro alone, no compass), holds against
 // a push, lets go to level when tracking is lost, takes hold up again; and with the Pi's program stopped the drone
 // flies level on (the knobs go back to their values).
 //   node tools/test_position_hold_pi.js
@@ -56,6 +57,20 @@ press('startHover', { throttle: 0.05 }); run({ throttle: 0.05 }, 1.2);
 CHECK(show().armed === 1, 'Start hover arms it');
 run({ throttle: 0.72 }, 1.0); pilot = true; run({}, 2);
 CHECK(B.drone.p[2] > 0.4 && lean() < 3, `hovering: ${B.drone.p[2].toFixed(2)} m up, level within ${lean().toFixed(1)}°`);
+
+// Yaw, without a compass: real motors never quite match. A steady twist (4 mN·m, about a fifth of one motor's yaw at
+// full thrust) would turn it round and round; the gyro's heading and its I hold it where it started.
+{
+  const step0 = B.drone.step, J = B.cfg.inertia;
+  let twist = 0.004, worst = 0;
+  B.drone.step = function (us, dt) { step0.call(this, us, dt); this.w[2] += twist / J[2] * dt; };
+  const yawDeg = () => B.drone.attitude().yaw * D, y0 = yawDeg(), turned = () => Math.abs(((yawDeg() - y0 + 540) % 360) - 180);
+  for (let i = 0; i < 50; i++) { run({}, 0.1); worst = Math.max(worst, turned()); }
+  CHECK(worst < 10 && turned() < 2 && lean() < 3 && Math.abs(show().yaw) < 2 && Math.abs(show().twist) > 0.01,
+    `a steady twist: turned at most ${worst.toFixed(1)}°, back within ${turned().toFixed(1)}° in 5 s (it reads ${show().yaw.toFixed(1)}°), ` +
+    `level within ${lean().toFixed(1)}°, the twist held by the heading's I (${show().twist.toFixed(3)})`);
+  twist = 0; B.drone.step = step0; run({}, 1);
+}
 
 press('holdPosition'); run({}, 1.5);
 CHECK(show().holdState === 2 && show().flowQuality > 0.5, `Hold position: holding a second after tracking is good (state ${show().holdState}, range ${show().flowRange.toFixed(2)} m)`);
