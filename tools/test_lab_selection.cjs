@@ -17,6 +17,9 @@ try{
   await page.goto(process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   const ready=()=>page.waitForFunction(()=>LAB.frame?.contentWindow?.fcIde);
+  await page.click('#tabGs');
+  assert(await page.locator('#liveConnectSec').isHidden());
+  assert(!await page.locator('#airframe .section-links').getByText('Hardware connection').count());
   const first=await page.evaluate(()=>fleet.selected.id);
   const second=await page.evaluate(()=>fleetCreate('hex').id);
   await page.selectOption('#droneSelect',first);
@@ -29,6 +32,7 @@ try{
   assert(await page.locator('.lab-empty').isVisible());
   await page.selectOption('#droneSelect',first);await ready();
   assert(await page.evaluate(()=>!!LAB.frame.contentWindow.fcIde.P0().files.draftProbe));
+  assert(await page.evaluate(()=>$('#liveConnectSec').hidden));
   // Stub only the transport. No physical connection or upload.
   await page.evaluate(()=>{
     const original=window.WebSocket;
@@ -38,11 +42,13 @@ try{
   assert.strictEqual(await page.evaluate(()=>LAB.frame.contentWindow.fcIde.status().target),'drone');
   assert(await page.locator('#droneSelect').isDisabled());
   assert.match(await page.textContent('#droneSource'),/awaiting/);
+  assert(await page.evaluate(()=>!$('#liveConnectSec').hidden));
   await page.evaluate(()=>{DL.telT=dlNow();dlRenderBtn();});
   assert.match(await page.textContent('#droneSource'),/Hardware · live/);
   await page.evaluate(()=>{DL.ws.close();});
   assert.strictEqual(await page.evaluate(()=>LAB.frame.contentWindow.fcIde.status().target),'sim');
   assert(await page.locator('#droneSelect').isEnabled());
+  assert(await page.evaluate(()=>$('#liveConnectSec').hidden));
   await page.click('#liveBtn');await page.waitForSelector('dialog[open]');await page.keyboard.press('Escape');
   if(process.env.LAB_SHOT)await page.screenshot({path:process.env.LAB_SHOT});
   await page.setViewportSize({width:390,height:844});

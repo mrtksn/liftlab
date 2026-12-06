@@ -93,8 +93,7 @@ try{
  assert(!o.dragging&&o.pos[0]>x0+0.3&&Math.abs(o.pos[0]-x0-arrow.k)<0.2&&o.pos[1]===0&&o.pos[2]===0,'X arrow drag wrong: '+JSON.stringify(o)+' from '+x0+' expected +'+arrow.k);
  assert(Math.abs(o.ray-7)<0.1,'Solid shape did not move with the object');
  console.log(`Drag: X arrow moved it ${(o.pos[0]-x0).toFixed(2)} m, its solid shape with it`);
- await page.locator('[data-tool=rotate]').click();
- assert(await page.evaluate(()=>{fleetScene();return !solidVis&&gizmo.children.filter(c=>c.userData.group==='move').every(c=>!c.visible);}));
+ assert(await page.evaluate(()=>{fleetScene();return !solidVis&&gizmo.children.filter(c=>c.userData.group==='move').every(c=>c.visible)&&gizmo.children.filter(c=>c.userData.group==='rot').every(c=>c.visible);}));
  if(process.env.WORLD_UI_SHOT)await page.screenshot({path:process.env.WORLD_UI_SHOT});
  await page.locator('#worldObjYaw').fill('45');await page.locator('#worldObjYaw').press('Enter');
  o=await page.evaluate(()=>{const o=worldObjects.list[0],b=worldObjBounds(o);return {yaw:o.yaw,w:b.hi[0]-b.lo[0],gizmoRing:gizmo.children.filter(c=>c.userData.group==='rot'&&c.visible).map(c=>c.userData.axis)};});
@@ -241,7 +240,19 @@ try{
    worldObjRemove(o);return terrain.city.length===n;
  },cityClick.n),'City clicks must replace the original collider and restore it on reset');
  await page.evaluate(()=>worldEditSelect(null));
- await page.locator('[aria-label="Select city block"]').selectOption('0');
+ const picker=page.locator('#worldObjectPicker');
+ const cityKey=await page.evaluate(()=>{
+   const options=$('#worldObjectPicker').options;
+   if(options.length!==worldObjects.list.length+terrain.city.length+1)throw Error('Incomplete world picker');
+   return 'city:'+terrain.city[0].cityKey;
+ });
+ await picker.selectOption(await page.evaluate(()=>worldObjects.list[0].id));
+ assert(await page.evaluate(()=>wedit.sel===worldObjects.list[0].id));
+ await page.getByRole('button',{name:'Filter',exact:true}).click();
+ await page.getByLabel('Filter world objects').fill('tower');
+ assert(await picker.locator('option').count()<await page.evaluate(()=>terrain.city.length));
+ await page.getByLabel('Filter world objects').fill('');
+ await picker.selectOption(cityKey);
  assert(await page.evaluate(()=>!!worldObj(wedit.sel).cityKey));
  await page.locator('#boxDimension2').fill('2.5');await page.locator('#boxDimension2').press('Enter');
  assert(await page.evaluate(()=>Math.abs(worldObj(wedit.sel).size[2]-2.5)<1e-6));

@@ -1015,11 +1015,6 @@ html.phone .survey-dlg{width:100vw;height:100dvh;margin:0;border-radius:0}
 .world-objs .world-obj-body{display:flex;flex-direction:column;gap:var(--space-8)}
 .world-obj-say{margin:0;font-size:var(--text-sm);color:var(--ink-2)}
 .world-obj-say:empty{display:none}
-.world-obj-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-2);max-height:180px;overflow:auto}
-.world-obj-item{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-8);width:100%;text-align:left;border:1px solid var(--line);border-radius:var(--radius-control);background:transparent;color:var(--ink);padding:var(--space-4) var(--space-8);font:inherit;font-size:var(--text-sm);cursor:pointer}
-.world-obj-item span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.world-obj-item small{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted);flex-shrink:0}
-.world-obj-item[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .world-obj-fields{display:flex;flex-direction:column;gap:var(--space-6);border-top:1px solid var(--line);padding-top:var(--space-8)}
 .world-obj-row{display:grid;grid-template-columns:78px minmax(0,1fr);align-items:center;gap:var(--space-8)}
 .world-obj-lab{font-size:var(--text-sm);color:var(--ink-2)}
@@ -1570,10 +1565,6 @@ body.fclab-open{overflow:hidden}
 .editing-objects #worldSettingsBody>.sec{flex:none}
 .editing-objects .world-maps{order:2;border-top:1px solid var(--line)}
 .editing-objects .world-maps>.hint{display:none}
-.editing-objects .world-obj-list{max-height:124px}
-.editing-objects .world-obj-item{padding:6px 8px}
-.editing-objects .world-obj-item:not([aria-pressed=true]){border-color:transparent}
-.editing-objects .world-obj-item:hover{background:color-mix(in srgb,var(--accent) 9%,transparent)}
 .editing-objects .world-obj-fields{gap:10px;padding-top:12px}
 .we-transform{display:grid;gap:7px}
 .we-transform[hidden]{display:none}
@@ -1617,3 +1608,10 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
   .shared-drone label{display:none}
   #topBar .shared-drone #droneSelect{max-width:none;flex-basis:85px}
 }
+
+.we-picker{display:grid;gap:6px;min-width:0}
+.we-picker input{width:100%;min-width:0}
+.we-picker select{width:0;text-overflow:ellipsis}
+.we-tools [data-tool=move]{flex:1.6}
+.editing-objects .we-add #createWorldBox{order:-1}
+.editing-objects .world-obj-acts #worldObjRemove{margin-left:auto}

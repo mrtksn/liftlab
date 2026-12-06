@@ -146,7 +146,7 @@ async function objectWorldUse(asset) {
   if(!wedit.on||wedit.busy||maps.busy||partImport.active)return;wedit.busy=true;fleet.pendingEdits++;worldEditSay('Preparing object copy…');worldEditRender();mapUiSync();
   try{const rec=worldObjects.files.get(asset.fileId)||await worldFileGet(asset.fileId);if(!rec)throw new Error('Original model file unavailable');
     const {base,size}=standModel(await parseModel(rec),asset.up);if(!wedit.on){disposeGroup(base);throw new Error('World editing ended before placement');}const o={id:newObjId('o'),fileId:asset.fileId,name:asset.name,pos:[cam.target.x,cam.target.y,0],yaw:0,scale:asset.scale,units:asset.units,up:asset.up,detail:'medium',collision:asset.worldCollision==='mesh'?'mesh':'boxes',size,boxes:[]};
-    objGroup(o);showModel(o,base);try{worldObjSolidify(o);}catch(e){disposeObj(o);throw e;}worldObjects.list.push(o);worldObjectsChanged();worldEditChanged();wedit.busy=false;worldEditSay('Placed an independent fixed copy. Edit its placement, size and collision geometry below.');worldEditSelect(o.id);worldEditLookAt(o);
+    objGroup(o);showModel(o,base);try{worldObjSolidify(o);}catch(e){disposeObj(o);throw e;}worldObjects.list.push(o);worldObjectsChanged();worldEditChanged();wedit.busy=false;worldEditSay('');worldEditSelect(o.id);worldEditLookAt(o);
   }catch(e){worldEditSay('Could not place object: '+e.message);}finally{wedit.busy=false;fleet.pendingEdits--;worldEditRender();mapUiSync();}
 }
 function objectRoleFields(c,changed) {

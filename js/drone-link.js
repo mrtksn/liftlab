@@ -428,6 +428,7 @@ function dlRender() {
   }
   dlRenderBtn();
   const sec = $('#liveConnectSec'); if (!sec) return;
+  sec.hidden=!DL.ws&&!DL.sayBad;
   let box = $('#dlStatus');
   if (!box) {
     const stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'dlStop', text: 'Stop (Esc)' }); stop.addEventListener('click', dlStop);

@@ -14,6 +14,7 @@ function worldEditSet(on) {
   if (on && (typeof fleet === 'undefined' || !fleet.ready || fleet.selected || (typeof liveOn === 'function' && liveOn()))) return;
   worldMotionClose();
   wedit.on = on;
+  if(on)wedit.tool='move';
   if(!on&&gizmo)gizmo.children.forEach(ch=>{if(["move","plane"].includes(ch.userData.group))ch.visible=true;});
   if (on) { wedit.wasRunning = running; running = false; wedit.changed = false; releaseAll();worldMotionReset(); }
   else {
@@ -35,6 +36,7 @@ function worldEditClearDrones() {
 function worldEditSelect(id) {
   if(id!==wedit.sel){wedit.page="Transform";wedit.showSolid=false;worldMotionClose();wedit.boxIndex=undefined;}
   wedit.hover=null;wedit.sel = id;
+  if(!worldObj(id)?.base)wedit.tool='move';
   worldObjShowSolid(wedit.showSolid ? worldObj(id) : null);
   worldEditRender(); worldEditMsg();
 }
@@ -43,7 +45,7 @@ function worldEditMsg(text) {
   const m = $('#worldEditMsg'); if (!m) return;
   const o = worldObj(wedit.sel);
   if(worldMotionEditor.id&&o){m.textContent=`${o.name}: preview the motion with the timeline; its solid shape follows. Esc closes the animation editor.`;return;}
-  const hints={move:'Drag an arrow or plane to move.',rotate:'Drag a ring to rotate.',scale:'Drag any axis to resize uniformly.'};
+  const hints={move:'Drag arrows to move or rings to rotate.',scale:'Drag any axis to resize uniformly.'};
   m.textContent=text||(!o?'Select an object in the scene or add one below.':hints[wedit.tool]+' Shift for fine control.');
 }
 function worldTool(tool){
@@ -55,7 +57,7 @@ for(const button of document.querySelectorAll('#worldEditBar [data-tool]'))butto
 $('#worldFrame').onclick=()=>{const o=worldObj(wedit.sel);if(o)worldEditLookAt(o);};
 window.addEventListener('keydown',e=>{
   if(!wedit.on||worldMotionEditor.id||partImport.active||typingIn(e.target)||e.metaKey||e.ctrlKey||e.altKey||document.querySelector('dialog[open]'))return;
-  const tool={KeyW:'move',KeyE:'rotate',KeyR:'scale',KeyF:'frame'}[e.code];
+  const tool={KeyW:'move',KeyE:'move',KeyR:'scale',KeyF:'frame'}[e.code];
   if(!tool)return;
   e.preventDefault();e.stopImmediatePropagation();
   if(!e.repeat){if(tool==='frame')$('#worldFrame').click();else worldTool(tool);}
@@ -63,10 +65,52 @@ window.addEventListener('keydown',e=>{
 const moveStep = fine => (bigWorld() ? 0.5 : 0.05) / (fine ? 10 : 1);
 
 /* ───────── the panel: World settings → Objects ───────── */
+// Generated scenery becomes a saved object only when selected. Keep one
+// picker and one selection regardless of how the geometry was created.
+function worldObjectPicker(){
+  const entries=[
+    ...worldObjects.list.map(o=>({id:o.id,name:o.name,position:o.pos})),
+    ...terrain.city.map(b=>({id:'city:'+b.cityKey,name:b.what||'Block',position:b.lo.map((v,i)=>(v+b.hi[i])/2),block:b}))
+  ];
+  const counts=new Map();
+  for(const e of entries)counts.set(e.name,(counts.get(e.name)||0)+1);
+  const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+  for(const e of entries){
+    const xyz=e.position.map(v=>+v.toFixed(2)).join(', ');
+    e.label=counts.get(e.name)>1?e.name+' · '+xyz+' m':e.name;
+    e.search=(e.name+' '+xyz).toLowerCase();
+  }
+  entries.sort((a,b)=>collator.compare(a.label,b.label));
+  const select=UI.select({id:'worldObjectPicker','aria-label':'World object',disabled:!entries.length||undefined});
+  const search=UI.input({type:'search',placeholder:'Filter by name or position','aria-label':'Filter world objects',hidden:true});
+  const filter=UI.button({class:'btn btn-sm','aria-expanded':'false',onclick:()=>{
+    search.hidden=!search.hidden;
+    filter.setAttribute('aria-expanded',String(!search.hidden));
+    search.value='';populate();
+    if(!search.hidden)search.focus();
+  }},'Filter');
+  function populate(){
+    const q=search.value.trim().toLowerCase();
+    const matches=entries.filter(e=>e.search.includes(q));
+    select.replaceChildren(el('option',{value:'',text:!entries.length?'Empty world':q?matches.length+' matches':wedit.sel?'Clear selection':'Select an object…'}),
+      ...matches.map(e=>el('option',{value:e.id,text:e.label})));
+    select.value=matches.some(e=>e.id===wedit.sel)?wedit.sel:'';
+    select.title=select.selectedOptions[0]?.textContent||'';
+  }
+  search.oninput=populate;
+  select.onchange=()=>{
+    const entry=entries.find(e=>e.id===select.value);
+    const id=entry?.block?editCityBlock(entry.block):entry?.id||null;
+    worldEditSelect(id);
+    if(id)worldEditLookAt(worldObj(id));
+  };
+  populate();
+  return el('div',{class:'we-picker'},el('div',{class:'hrow'},select,entries.length>10?filter:null),search);
+}
 function worldEditRender() {
   if(typeof worldSoundCapture==='function')worldSoundCapture();
   const box = $('#worldObjBody'); if (!box) return;
-  const n = worldObjects.list.length;
+  const n = worldObjects.list.length+terrain.city.length;
   const selected=worldObj(wedit.sel);
   $('#worldFrame').disabled=!selected;
   for(const button of document.querySelectorAll('#worldEditBar [data-tool]')){
@@ -77,7 +121,7 @@ function worldEditRender() {
   $('#worldObjCount').textContent = n ? String(n) : '';
   if (!wedit.on) {
     box.replaceChildren(
-      el('p', { class: 'hint', text: n ? `${n} object${n > 1 ? 's' : ''} from 3D models, available to move, rotate, resize and edit collision shapes.` : 'Bring in 3D models from Blender or any 3D tool; they are made available to move, rotate, resize and edit collision shapes.' }),
+      el('p',{class:'hint',text:n?'Select, move or resize objects in the world editor.':'Add a box, import a model or choose an object from the library.'}),
       UI.button({ class: 'btn', id: 'worldObjEdit', title: 'Pause and edit the objects: import models, move and turn them', onclick: () => worldEditSet(true) }, 'World editor'));
     return;
   }
@@ -96,22 +140,10 @@ function worldEditRender() {
       file),
     el('p', { class: 'world-obj-say', id: 'worldObjSay', role: 'status', text: wedit.say }),
   ];
-  if(terrain.city.length){
-    const blocks=UI.select({'aria-label':'Select city block'},el('option',{value:'',text:'Select a city block…'}),
-      ...terrain.city.map((b,i)=>el('option',{value:String(i),text:blockLabel(b)})));
-    blocks.onchange=()=>{
-      if(blocks.value==='')return;
-      const id=editCityBlock(terrain.city[+blocks.value]);
-      worldEditSelect(id);worldEditLookAt(worldObj(id));
-    };
-    blocks.style.maxWidth='100%';kids.push(blocks);
-  }
-  if (n) kids.push(el('ul', { class: 'world-obj-list', 'aria-label': 'Objects' }, ...worldObjects.list.map(o => el('li', {},
-    UI.button({ class: 'world-obj-item', 'aria-pressed': String(o.id === wedit.sel), title:o.name,onclick:()=>worldEditSelect(o.id),ondblclick:()=>worldEditLookAt(o) },
-      el('span', { text: o.name }), el('small', { text: o.loading ? 'reading…' : o.primitiveBox?'Box':o.boxes.length?'Model':'Scan' }))))));
+  kids.unshift(worldObjectPicker());
   const o = worldObj(wedit.sel);
   if(o)kids.push(worldObjFields(o));
-  else kids.push(el('p',{class:'hint',text:'Click an object to inspect it. Frame centres the view on your selection.'}));
+
   box.replaceChildren(...kids);
   if (keep && document.getElementById(keep)) document.getElementById(keep).focus();
 }
@@ -271,7 +303,7 @@ function worldObjFields(o) {
     wedit.page==='Animation'?worldMotionFields(o):null,
     ...notes.map(t => el('p', { class: 'hint world-obj-note', text: t })),
     el('div', { class: 'hrow world-obj-acts' },
-      UI.button({ class: 'btn btn-sm', title: 'Stand it on the ground', onclick: () => { o.pos[2] = -Math.min(0, ...o.boxes.map(b => b.lo[2])); worldEditMoved(o); worldEditChanged(); worldEditRender(); } }, 'Put on the ground'),
+      UI.button({ class: 'btn btn-sm', title: 'Place the object on the ground', onclick: () => { o.pos[2] -= editorBounds(o).lo[2]; worldEditMoved(o); worldEditChanged(); worldEditRender(); } }, 'Place on ground'),
       UI.button({ class: 'btn btn-sm', title: 'Another one beside it', onclick: () => { const c = worldObjDuplicate(o); worldEditChanged(); worldEditSelect(c.id); } }, 'Duplicate'),
       UI.button({ class: 'btn btn-sm', id: 'worldObjRemove', title: 'Take it out of the world', onclick: () => { if (!confirm(o.cityKey?`Restore the original city block and discard edits to ${o.name}?`:`Remove ${o.name} from the world?`)) return; worldObjRemove(o); worldEditChanged(); worldEditSelect(null); } }, o.cityKey?'Restore city block':'Remove')));
 }
@@ -403,6 +435,18 @@ function worldStartDrag(h, e) {
   edit.drag = d; vpEl.setPointerCapture(e.pointerId); vpEl.style.cursor = 'grabbing';
   highlightHandle(h); return true;
 }
+// Update in place during a drag so the inspector keeps its scroll position.
+function worldDragFields(o){
+  const put=(id,value)=>{const input=document.getElementById(id);if(input)input.value=+value.toFixed(4);};
+  o.pos.forEach((v,i)=>put('worldObjPos'+i,v));
+  put('worldObjroll',o.roll||0);put('worldObjpitch',o.pitch||0);put('worldObjYaw',o.yaw);
+  if(edit.drag?.scaleTool){
+    const dims=o.size.map(v=>v*o.scale);
+    put('worldObjSizeNumber',Math.max(...dims));
+    dims.forEach((v,i)=>put('boxDimension'+i,v));
+    $('#worldCopyDims').textContent=dims.map(v=>v.toFixed(2)).join(' × ')+' m (width × depth × height)';
+  }
+}
 function worldDragTo(e) {
   const d = edit.drag, o = d.o, fine = e.shiftKey, ray = rayFrom(e), a = new THREE.Vector3(...AXES[d.h.axis]), step = moveStep(fine);
   if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<3)return;
@@ -413,6 +457,7 @@ function worldDragTo(e) {
       const size=clamp(d.initialSize*Math.exp((t-d.t0)/d.handleLength*(fine?.15:1)),.005,1000);
       o.scale=size/Math.max(...o.size);rotateAroundCentre(o,d.P0);
       if(solidVis)solidVis.visible=false;
+      worldDragFields(o);
       worldEditMsg('Longest side '+size.toFixed(3)+' m');
       return;
     }
@@ -428,10 +473,12 @@ function worldDragTo(e) {
     const r=new THREE.Euler().setFromQuaternion(q,'ZYX');
     o.roll=r.x*R2D;o.pitch=r.y*R2D;o.yaw=r.z*R2D;d.turned=true;
     rotateAroundCentre(o,d.P0);
+    worldDragFields(o);
     worldEditMsg(`${o.name}: rotated ${ang}°. Its solid shape follows when you let go.`);
     return;
   }
   worldEditMoved(o);
+  worldDragFields(o);
   worldEditMsg(`${o.name}: at (${o.pos.map(x => x.toFixed(2)).join(', ')}) m`);
 }
 function worldEndDrag() {
@@ -459,9 +506,9 @@ function worldEditView() {
     const tool=o.base?wedit.tool:'move';
     gizmo.children.forEach(ch=>{
       const group=ch.userData.group;
-      if(group==='rot')ch.visible=tool==='rotate';
+      if(group==='rot')ch.visible=!!o.base&&tool==='move';
       if(group==='move'){
-        ch.visible=tool!=='rotate';
+        ch.visible=true;
         ch.getObjectByName('moveTip').visible=tool!=='scale';
         ch.getObjectByName('scaleTip').visible=tool==='scale';
       }
