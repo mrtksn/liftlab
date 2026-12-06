@@ -84,7 +84,10 @@ function mountLab(at){
     LAB.box.replaceChildren(el('p',{class:'lab-empty',text:'Select a drone in the header to open its FC lab.'}));
     return;
   }
-  const frame=LAB.frame=el('iframe',{title:'FC lab',src:'fc-ide.html?liftlab'});
+  // (the page's build in the address: fc-ide.html itself isn't fingerprinted, and a browser may keep the previous
+  // one for a while after a deploy, an FC lab older than the page around it)
+  const build=(document.querySelector('[data-liftlab-build]')?.textContent.match(/[0-9a-f]{10}/)||[''])[0];
+  const frame=LAB.frame=el('iframe',{title:'FC lab',src:'fc-ide.html?liftlab'+(build?'&build='+build:'')});
   frame.addEventListener('load',()=>{
     if(frame!==LAB.frame)return;
     const ide=frame.contentWindow.fcIde;
