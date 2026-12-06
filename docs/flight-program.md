@@ -1,0 +1,140 @@
+# The flight program
+
+`examples/fc-ide/flight-pi.json` flies the drone from LiftLab's controls. Its ESP32 side (`tick`) does these:
+- arms the motors one by one
+- lifts off to a set height, on the accelerometer until the ToF can read
+- holds that height
+- lands
+
+Its Pi side (`pi`) does these:
+- holds the drone's place on the camera's flow
+- moves it by the sticks and by commands ([fly-commands.md](fly-commands.md))
+- tunes its gains ([autotune.md](autotune.md))
+- watches for oscillation and turns the gains down while it lasts
+
+It grew from `position-hold-pi.json`, and keeps its attitude loop, position hold, commands and auto-tune.
+
+Load it in the FC lab (**Open**, or paste it), then **Save changes to the design**. On the real drone, **Send** it,
+then **Run**.
+
+## The controls
+
+The drone card and the flight keys reach the program. These panel knobs carry a `pilot` role or a `stick`
+([fc-runtime.md](fc-runtime.md)):
+
+| LiftLab | the program's knob | what it does |
+|---|---|---|
+| drone card **Arm** | `arm` (switch) | arms: the motors start one by one, then idle. Off stops them at once, in any phase |
+| drone card **Take off / Land** | `fly` (switch) | on: lifts off to `liftHeight`. Off: lands, then idles |
+| **Hold** (Space), the card's Hold | `stop` (button) | ends any command and holds where it is |
+| W / S (Climb, Descend) | `climb` (stick) | a climb rate, up to `climbMax` (0.5 m/s) at full stick; the height stays where it's let go |
+| the move keys and pad | `roll`, `pitch` (sticks) | while the Pi holds its place: move the hold point at up to `stickSpeed` (0.5 m/s). Otherwise they lean it, up to `stickLean` |
+| the turn keys and pad | `yaw` (stick) | turns it, up to `stickYawRate` (1.5 rad/s), then holds the new heading |
+
+Gentle, Normal and Sport scale how far the keys move the sticks (35 %, 65 %, all).
+
+The panel also has these sliders:
+- **lift-off height** `liftHeight`: 0.6 to 2 m, 0.8 by default
+- **lift-off throttle rate** `liftRate`: how fast the throttle rises while it waits to leave the ground, from 0.05 to 1 a second, 0.3 by default
+- **P, I, D**
+- **Oscillation guard**: a switch, on by default. Stop leaves it as it is
+- **Manual throttle** with its slider: for tests on a rope. From idle, the slider is the collective and the level is held
+
+Calibration works as in position-hold-pi. Disarmed and still, press **Set level** on level ground. Then lift the
+nose 30 to 70° and press **Set nose up**. The console prints `levelZ` and `levelX`. Put them into the constants to
+keep them; until then each restart asks for the calibration again (`phase` −2 or −1).
+
+## The phases
+
+`phase` shows where it is:
+
+| phase | | |
+|---|---|---|
+| 0 | disarmed | motors stopped |
+| 1 | arming | a second at the ESCs' minimum (`escArm`). Then each motor starts `armStagger` (0.2 s) after the last, ramping to `armSpin` (20 %) over `armRamp`. `armKick` (1 s) after the last one starts, all drop to `idle` (10 %) |
+| 2 | idle | on the ground at `idle`, waiting for Take off. Disarms itself after `idleDisarm` (30 s; 0: never) |
+| 3 | lifting off | see below |
+| 4 | climbing | to `liftHeight`, at up to `liftSpeed` (0.5 m/s) |
+| 5 | flying | holds its height. The sticks fly it; with none, the Pi holds its place |
+| 6 | landing | down at `landSpeed` (0.35 m/s). Below `landSlowH`, or with no ToF reading, at `landSlow` (0.2 m/s). Back to 2 once it stands |
+| 7 | manual | the Manual throttle switch, from 2 |
+
+Arming is refused, with the reason in the console, in these cases:
+- not calibrated
+- tilted more than `armTilt` (20°)
+- moving
+- Take off already on
+- Manual on with the throttle up
+
+## Lift-off
+
+The ToF reads nothing under `rangeMin` (0.5 m). The camera's flow is poor close to the floor. So the first half
+metre is flown on the IMU alone:
+
+1. **Spool.** The throttle jumps to just under the hover: `spoolThr` (30 %) the first time, `spoolFrac` (75 %) of
+   the hover learned last time after that. Then it rises at `liftRate` a second. Level is held, with no I terms
+   yet, so a tilted floor doesn't wind them up.
+2. **Off the ground.** It has risen once the height on the accelerometer passes `liftH` (4 cm) and the climb rate
+   passes `liftV` (0.12 m/s). The hover throttle is learned from that moment. The throttle that lifted it, less what
+   was added during the rise (`liftLag`), corrected for the upward acceleration, is the hover. With no rise by
+   `thrMax` (95 %) after `liftGiveUp` (1.5 s), it says "no lift-off" and goes back to idle.
+3. **Climb.** The climb runs on the hover just learned: height → climb rate → acceleration → throttle. Its height
+   comes from the accelerometer along up, integrated from the ground. While standing it learned the accelerometer's
+   offset, at idle, so the motors' shaking is in it. It can't sink below where it stood. The barometer bounds the
+   drift, gently.
+4. **The ToF takes over.** The first good reading (over 0.5 m, tilt-corrected, delay-compensated) snaps the height
+   to it. For `rangeFast` (0.5 s) after that it is pulled hard (`hWFast`), then normally (`hW`). A reading far from
+   the estimate (`rangeGate`) is doubted until a few agree. The camera's flow needs a range too: the Pi's position
+   hold starts `holdAfter` (1 s) after the flow is good, at `minHeight` and up (`autoHold`).
+
+The sticks work all the way up. A drift seen during lift-off can be flown out with the move keys: until the Pi holds,
+they lean the drone directly. If the ToF never reads, or stops reading in flight, it says so after `blindLand` (4 s)
+without a height reading and lands on the accelerometer. Tilting past `tiltAbort` (29°) before it is off the ground
+(a leg caught, a motor not spinning) stops the motors. In flight the limit is `crashTilt` (57°) held for `crashTime`.
+
+On the bench with the default settings, it leaves the ground about 1.5 s after Take off and reaches 0.8 m without
+overshoot (0.79 m, climbing at most 0.45 m/s). The second lift-off is quicker (about 1.1 s).
+
+## The oscillation guard
+
+The ESP32 measures how much each axis (roll, pitch) swings: its turn rate with the slow part (the flying) taken out.
+It shows the swing's size (`oscR`, `oscP`, rad/s) and frequency (`oscHzR`, `oscHzP`). The Pi watches these.
+
+A swing over `oscWarn` (0.6 rad/s) for `oscHold` (0.4 s) is an oscillation. On each one the Pi does this:
+- it cuts that axis's P, I and D together by `oscCut` (×0.8). Most oscillation on a small drone comes from the loop's
+  delay, and only less gain all round cures that.
+- it cuts the part that swings again: D for a fast swing (`oscFastHz`, 9 Hz and up), P and I for a slow wobble
+  (under `oscSlowHz`, 2 Hz)
+
+It cuts at most once every `oscGap` (0.5 s) and never below `oscMin` (30 %) of the gain. After `oscCalm` (3 s) of
+calm, the gains creep back at `oscBack` a second. They return only to just under where it swung (`oscCeil`, 90 %), a
+ceiling that itself lifts very slowly (`oscRelax`). A gust is forgotten; a real oscillation isn't flown into again
+straight away.
+
+It leaves an axis alone while a stick moves it (and half a second after), during auto-tune, and on the ground. The
+Pi shows each axis's P scale (`guardR`, `guardP`) and the number of cuts (`guardCuts`), and logs each cut with the
+swing and the new scales. The gains go to the ESP32 as auto-tune's do (`useTuned`, `rollP` … `pitchD`). Switch the
+guard off to fly the sliders' gains as they are.
+
+On the bench, a drone 15 ms slower in its loop than the default gains suit oscillates at 4.7 Hz, ±15°. With the
+guard on, two cuts (to 60 %) make it level. D turned up to 0.3 buzzes fast: the guard takes D down most, and it calms.
+
+## Testing it
+
+`node tools/test_flight_pi.js` flies it on the bench (`tools/flight_pi_bench.js`, with a ToF that reads only from
+0.5 m). It checks:
+- the sizes
+- calibration and arming refusals
+- the arming order and levels
+- lift-off, hold and the four sticks
+- landing and a second lift-off
+- Arm off in flight
+- a drift corrected during lift-off
+- a drone too heavy to lift
+- no ToF at all
+- the oscillation guard, both ways
+
+`node tools/flight_pi_bench.js` flies it once and prints what it said.
+
+On the drone hanging on a rope, Manual throttle tests the level loop without the height loop. Arm, then Manual on,
+then raise the throttle slowly. It barely moves under 30 %.

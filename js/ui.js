@@ -719,13 +719,19 @@ function setLaunch(m, go = true) {
   if (go) { if (!running) { running = true; renderRun(); } doReset(); renderLearn(true); save(); }
 }
 $('#launchHover').addEventListener('click', () => userAction('launch', 'hover')); $('#launchThrow').addEventListener('click', () => userAction('launch', 'throw'));
+// Hold and Home: shown with navigation, or when the program flying (the simulator's, or the drone's while connected)
+// has its own (its panel's pilot "hold" and "home" knobs). Again when a program starts or the drone link changes.
+function syncPilotButtons() {
+  const nav = hasTask('nav'), prog = r => typeof rtPilotKnob === 'function' && !!rtPilotKnob(r);
+  for (const a of ['hold', 'home']) { const b = document.querySelector(`[data-act="${a}"]`); if (b) b.hidden = !(nav || prog(a)); }
+}
 // What's on screen follows the flight computers: learning and the throw start need a learning task, Hold and Home
-// need navigation, the supervisor's parts of the Health panel need a supervisor task.
+// need navigation (or the program's own), the supervisor's parts of the Health panel need a supervisor task.
 function syncFlightUi() {
   const nav = hasTask('nav'), learnT = hasTask('learn');
   $('#learnSec').hidden = !learnT;
   $('#launchSeg').hidden = !learnT; if (!learnT && launchMode !== 'hover') setLaunch('hover', false);
-  document.querySelectorAll('[data-act="hold"],[data-act="home"]').forEach(b => { b.hidden = !nav; });
+  syncPilotButtons();
   if (typeof renderHealth === 'function') renderHealth(true);
   if (typeof renderComputers === 'function') renderComputers();
 }

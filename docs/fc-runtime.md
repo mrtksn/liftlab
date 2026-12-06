@@ -325,7 +325,9 @@ alone. It reports as lab records `LAB_PI_TEL` 0xA4 (its `rt_tel`), `LAB_PI_LOG` 
 the console) and `LAB_PI_WHY` 0xA6 (its state, the IDE's "the Pi's program" line).
 
 **On the bench and in LiftLab's simulator** it runs beside `tick` the same way (`js/fc-bench.js`, `js/software.js`),
-before each step of the flight controller, with the simulated camera's flow.
+before each step of the flight controller, with the simulated camera's flow. A button pressed in the simulator stays
+down until the Pi's program has run once, for both programs, so a Pi running at 100 Hz doesn't miss it. On the drone,
+a press lasts 150 ms of knob frames.
 
 Tests: `tools/test_rt_program.js` (its layout and sizes), `runner/fc/test_rt.c` (the C runtime with `pi`),
 `tools/test_position_hold_pi.js` (the example on the bench), `runner/pi/test_rt_lab.c` (`dfb_pi` with the Pi's
@@ -351,10 +353,18 @@ holds the drone level: it lifts, and tips over. That is the person's to write. A
 duty, a servo is held straight. `tools/test_starter_program.js` checks it for a quad, a hexacopter, a tricopter, a
 brushed quad, a toy quad with a stop pulse and a helicopter.
 
-**The pilot's sticks**: a panel slider with `"stick": "throttle" | "roll" | "pitch" | "yaw"` is moved by LiftLab's
-flight keys and pads (`pilotSticks` in `js/pilot.js`): Climb and Descend move the throttle (half its range a
-second, and it stays), the others spring back to the middle and reach as far as the flying level lets them
-(Gentle 35 %, Normal 65 %, Sport all). A slider moved by hand keeps its value until a key moves it.
+**The pilot's sticks**: a panel slider with `"stick": "throttle" | "roll" | "pitch" | "yaw" | "climb"` is moved by
+LiftLab's flight keys and pads (`pilotSticks` in `js/pilot.js`). Climb and Descend move the throttle (half its range
+a second, and it stays). The others spring back to the middle and reach as far as the flying level lets them
+(Gentle 35 %, Normal 65 %, Sport all). `climb` is a climb rate: Climb and Descend too, but springing back, for a
+program that holds its own height. A slider moved by hand keeps its value until a key moves it.
+
+**The pilot's switches and buttons**: a knob with `"pilot": "arm" | "fly"` (a switch) or `"hold" | "home"` (a
+button) is what the drone card's Arm and Take off, and LiftLab's Hold (Space) and Home (H), do. This holds in the
+simulator and on the drone over the drone link (`rtPilotKnob` in `js/software.js`). Without one, they keep driving
+the old flight core. With a program's own Hold or Home, those buttons show even without a navigation task. A role
+is on one knob at most. `examples/fc-ide/flight-pi.json` uses all of them but Home: see
+[flight-program.md](flight-program.md).
 
 **Stop and panic** (`rtSafeKnobs` in `js/rt-program.js`, on the drone and in the FC lab): the switches go off, the
 throttle stick and the motor test's knobs go down, the other sticks to the middle; the other sliders (gains,

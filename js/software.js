@@ -76,7 +76,8 @@ function rtStartBoard(w, coreB) {
   if (e) { brt.err = 'Your program: ' + cstr(w, w.txt_ptr(), 200); globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.fcWhy = brt.err; brt.rt = null; return -1; }
   const knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
   brt.rt = { C, w, coreB, chans, files: sw.project.files, arm: chans.map(() => 0), t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, hb };
-  if (C.pi) brt.rt.pi = { run: rtPiRunner(C), L: C.pi.layout, panic: true, stopped: 0, why: 'program started (Ready: Run uses its values)', out: C.pi.layout.sets.map(x => x.safe), show: [], next: 0, step: 0, flowT: null };
+  if (C.pi) brt.rt.pi = { run: rtPiRunner(C), L: C.pi.layout, panic: true, stopped: 0, why: 'program started (Ready: Run uses its values)', out: C.pi.layout.sets.map(x => x.safe), show: [], next: 0, step: 0, flowT: null, press: new Set() };
+  if (typeof syncPilotButtons === 'function') syncPilotButtons();   // (its own Hold and Home: ui.js)
   return 0;
 }
 const rtRead = (w, n) => Array.from(new Float32Array(w.memory.buffer, w.fr_ptr(), n));
@@ -104,8 +105,15 @@ function runtimeStep(dt, coreB) {
   // the knobs, as the page sets them (a button is pressed for one loop)
   if (typeof pilotSticks === 'function' && !S.crashed) pilotSticks(R, ldt);   // (the pilot's keys and pads on its stick sliders)
   const kv = R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
+  if (R.pi) {
+    // The Pi's program runs at its own rate, not every loop: a press stays down until its next step, for both
+    // programs (they take a button's rise; on the drone a press is 150 ms of the IDE's knob frames: drone-link.js)
+    const P = R.pi; for (const n of R.pulses) P.press.add(n);
+    if (P.press.size) R.C.panel.knobs.forEach((k, i) => { if (k.kind === 'button' && P.press.has(k.name)) kv[i] = 1; });
+    if (piStep(R, kv, flow, F)) P.press.clear();
+    P.L.sets.forEach((x, i) => { kv[x.index] = P.out[i]; });
+  }
   R.pulses.clear();
-  if (R.pi) { piStep(R, kv, flow, F); R.pi.L.sets.forEach((x, i) => { kv[x.index] = R.pi.out[i]; }); }
   frIn(w, kv); w.rt_knobs(kv.length, R.t);
   w.rt_tick();
   // the pulses: through each ESC (it runs once armed by low pulses), a brushed motor's duty, a servo's angle
@@ -143,11 +151,12 @@ function runtimeStep(dt, coreB) {
 }
 // The Pi's program, when it's due (rt_core.c fill_pi): the flow as the Pi relays it, the flight controller's last
 // telemetry; what it sets, clamped, or the panel's values while it's panicked or stopped.
+// One step of the Pi's program, when its turn has come: true when it came (its knobs' presses are taken)
 function piStep(R, kv, flow, F) {
   const P = R.pi, L = P.L;
-  if (R.t + 1e-9 < P.next) return;
+  if (R.t + 1e-9 < P.next) return false;
   const dt = 1 / L.hz; P.next = (P.next || R.t) + dt; P.step++;
-  if (P.stopped) return;
+  if (P.stopped) return true;
   const fresh = flow && flow[0] !== P.flowT; if (flow) P.flowT = flow[0];
   const fl = flow ? [1, flow[1], flow[2], flow[9], flow[10], flow[6], flow[7], flow[8], R.t - flow[0], fresh ? 1 : 0] : new Array(10).fill(0);
   const tel = R.tel, fg = tel ? tel[2] | 0 : 0, nOut = tel ? tel[9] | 0 : 0, nShow = tel ? tel[10] | 0 : 0;
@@ -167,11 +176,12 @@ function piStep(R, kv, flow, F) {
   if (res.error) {
     P.stopped = 1; P.panic = true; P.why = 'stopped: ' + res.error; P.out = L.sets.map(x => x.safe);
     globalThis.liftlabConsole?.runtime('Simulated Pi', P.why, { step: P.step });
-    return;
+    return true;
   }
   P.show = res.show;
   if (res.panic && !P.panic) { P.panic = true; P.why = 'panic: the program asked'; R.w.rt_ctl(1, 1); }   // (the flight controller panics too: pi_rt.h)
   P.out = L.sets.map((x, i) => !P.panic && i < res.out.length ? Math.min(x.hi, Math.max(x.lo, res.out[i])) : x.safe);
+  return true;
 }
 function piLog(R, step, site, f) {
   const S0 = R.C.pi?.sites[site]; if (!S0) return;
@@ -240,6 +250,20 @@ function runtimePiState() {
   if (/^panic: the program asked/.test(P.why)) return ['Halted', P.why];
   return ['Ready', 'the knobs it sets stay at their panel values until Run'];
 }
+// The program's control for one of the pilot's (its panel knob with that "pilot" role, rt-program.js RT_PILOT: the
+// drone card's Arm and Take off switches, Hold and Home), in the runtime the page shows; null when it has none.
+function rtPilotKnob(role) {
+  if (!runtimeOn() && !(typeof droneOn === 'function' && droneOn())) return null;
+  const R = rtNow(), k = R && R.C && R.C.panel.knobs.find(x => x.pilot === role);
+  return k ? { R, k } : null;
+}
+// Press it (a button) or flip it (a switch: on, or off when on). Returns the switch's new state; true for a press.
+function rtPilotDo(role) {
+  const p = rtPilotKnob(role); if (!p) return null;
+  if (p.k.kind === 'button') { p.R.pulses.add(p.k.name); return true; }
+  const on = !(+(p.R.knobs[p.k.name] ?? p.k.value) > 0.5); p.R.knobs[p.k.name] = on ? p.k.max : p.k.min; return on;
+}
+const rtPilotOn = role => { const p = rtPilotKnob(role); return !!p && +(p.R.knobs[p.k.name] ?? p.k.value) > 0.5; };
 function runtimeKnob(name, v) { const R = rtNow(); if (!R) return; const k = R.C.panel.knobs.find(x => x.name === name); if (!k) return; if (k.kind === 'button') R.pulses.add(name); else R.knobs[name] = v; }
 // Its state as the IDE says it: [label, line]
 function runtimeState() {

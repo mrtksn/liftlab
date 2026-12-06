@@ -121,12 +121,14 @@ class BenchDrone {
     const body = m3tvb(R, [this.a[0], this.a[1], this.a[2] + 9.81]);
     const gyro = m3vb(c.imu, this.w.map((x, k) => x + c.gyroBias[k] + c.gyroNoise * gaussB()));
     const acc = m3vb(c.imu, body.map(x => x + c.accNoise * gaussB()));
-    // A downward-facing camera at the hub, sampled at 30 Hz. Its flow includes rotation.
+    // A downward-facing camera at the hub, sampled at 30 Hz. Its flow includes rotation. It needs the rangefinder's
+    // distance, which reads from flow.minRange (0.05 m unless the bench says; the real drone's ToF from about 0.5 m)
+    // to 2.5 m.
     if (this.t - this.flowT >= 1 / 30) {
       this.flowT = this.t;
       const range = this.p[2] / R[8];
       const v = m3tvb(R, this.v);
-      this.flow = c.flow && range > 0 && range <= 2.5 && R[8] > 0
+      this.flow = c.flow && range >= (c.flow.minRange ?? 0.05) && range <= 2.5 && R[8] > 0
         ? [1, this.t, this.w[1] - v[0] / range, -this.w[0] - v[1] / range, ...gyro, 0, 0, 0, range, c.flow.quality ?? 1]
         : new Array(12).fill(0);
     }

@@ -102,7 +102,8 @@ function pilotStep(dt) {
   ctl.vRef = pilot.vref.slice();
 }
 // A program's sticks (its panel sliders with a "stick": rt-program.js RT_STICKS): the keys and pads move them as a
-// handset's would. The throttle stays where it's left (Climb and Descend move it); roll, pitch and yaw spring back
+// handset's would. The throttle stays where it's left (Climb and Descend move it); roll, pitch, yaw and climb (a
+// climb rate, Climb and Descend too) spring back
 // to the middle, and go as far as the flying level lets them (Gentle, Normal, Sport). A slider moved on the panel
 // keeps its value until a key moves it again.
 const STICK_REACH = { gentle: 0.35, normal: 0.65, sport: 1 }, STICK_THROTTLE_RATE = 0.5;   // [of the range a second]
@@ -110,7 +111,7 @@ function pilotSticks(R, dt) {
   if (!R.sticks) R.sticks = R.C.panel.knobs.filter(k => k.stick).map(k => ({ k, was: null }));
   if (!R.sticks.length) return;
   const h = c => isHeld(c) ? 1 : 0, reach = STICK_REACH[pilot.level] || STICK_REACH.normal;
-  const want = { roll: h('right') - h('left'), pitch: h('fwd') - h('back'), yaw: h('yawR') - h('yawL') }, climb = h('up') - h('down');
+  const climb = h('up') - h('down'), want = { roll: h('right') - h('left'), pitch: h('fwd') - h('back'), yaw: h('yawR') - h('yawL'), climb };
   for (const x of R.sticks) {
     const k = x.k, span = k.max - k.min;
     if (k.stick === 'throttle') { if (climb) R.knobs[k.name] = clamp((R.knobs[k.name] ?? k.value) + climb * STICK_THROTTLE_RATE * span * dt, k.min, k.max); continue; }
@@ -120,6 +121,7 @@ function pilotSticks(R, dt) {
 }
 function pilotHold() {
   if (typeof endRoomFlight === "function") endRoomFlight("Pilot selected Hold.",false);   // hold where the flight software believes it is
+  if (typeof rtPilotDo === 'function' && rtPilotDo('hold')) { flashCtl('hold'); return; }   // the program's own Hold (its pilot "hold" button)
   if (typeof liveOn === 'function' && liveOn()) { radioHold(); flashCtl('hold'); return; }   // the real drone's hold switch
   if (!est.havePos) return;   // no position estimate (no navigation): nothing to hold
   if (radioActive()) { radioHold(); flashCtl('hold'); return; }   // the hold switch on the handset
@@ -129,7 +131,7 @@ function pilotHold() {
   pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0];
   flashCtl('hold');
 }
-function pilotHome() { if (typeof endRoomFlight === "function") endRoomFlight("Pilot selected Home.",false); if (!hasTask("nav")) return; if (typeof liveOn === 'function' && liveOn()) { radioHome(); flashCtl('home'); return; } if (radioActive()) { radioHome(); flashCtl('home'); return; } const h = brt.home || spawnAt; setpoint.x = h[0]; setpoint.y = h[1]; setpoint.z = h[2] + 1.5; pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; flashCtl('home'); }
+function pilotHome() { if (typeof endRoomFlight === "function") endRoomFlight("Pilot selected Home.",false); if (typeof rtPilotDo === 'function' && rtPilotDo('home')) { flashCtl('home'); return; } if (!hasTask("nav")) return; if (typeof liveOn === 'function' && liveOn()) { radioHome(); flashCtl('home'); return; } if (radioActive()) { radioHome(); flashCtl('home'); return; } const h = brt.home || spawnAt; setpoint.x = h[0]; setpoint.y = h[1]; setpoint.z = h[2] + 1.5; pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; flashCtl('home'); }
 function setPilotLevel(k) {
   pilot.level = k;
   if (typeof droneUiActive === 'function' && !droneUiActive()) return;

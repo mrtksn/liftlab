@@ -43,13 +43,17 @@ function cardMsgs(n0, k = Infinity) {
 }
 
 /* ───────── what the buttons do ───────── */
+// The program flying (the simulator's, or the real drone's over the drone link) may have its own Arm, Take off, Hold
+// and Home (its panel knobs with that "pilot" role: rt-program.js RT_PILOT): the card's buttons are those then.
+const cardProg = act => !cardLive() && typeof rtPilotKnob === 'function' ? rtPilotKnob(act) : null;
 function cardSwitchOn(act) {
   if (cardLive()) return act === 'arm' ? live.arm : live.fly;
+  if (cardProg(act)) return rtPilotOn(act);
   const P = brt.pilot; return act === 'arm' ? !!P.arm : !!P.fly || P.phase === 'takeoff' || P.phase === 'flying' || P.phase === 'hand';
 }
 function cardShown(b) {
   const nav = hasTask('nav');
-  if (b.act === 'home') return nav;
+  if (b.act === 'home') return nav || !!cardProg('home');
   if (b.act === 'disconnect') return cardLive();
   if (b.act === 'upload' || b.act === 'compare') return !!cardRadioPi();
   if (b.act === 'fly') return !(cardLive() && !nav && live.gp);       // (angle mode with a gamepad: its throttle stick takes off)
@@ -98,7 +102,8 @@ function cardTextRoute(line) {
 }
 // A button's route: { kind, to (who takes it), via, what (in a few words) }
 function cardRoute(b) {
-  const kind = cardKind(b), nav = boardOf('nav'), pi = cardRadioPi();
+  const kind = cardKind(b), nav = boardOf('nav'), pi = cardRadioPi(), prog = cardProg(b.act);
+  if (prog) return { kind, to: cardDrone() ? 'the drone\'s program' : 'your program', what: `its ${prog.k.label || prog.k.name} ${prog.k.kind}` };
   if (b.act === 'arm') return { kind, to: cardCoreName(), what: 'armed while it\'s on' };
   if (b.act === 'fly') return nav ? { kind, to: nav.name, what: 'the navigation takes off while it\'s on, lands when off' } : { kind, to: cardCoreName(), what: 'the throttle up while it\'s on (angle mode), down when off' };
   if (b.act === 'hold') return { kind, to: nav ? nav.name : '', what: 'hold where it is' };
@@ -118,6 +123,14 @@ function cardHiddenWhy(b) {
 function cardExplain(b) {
   const r = cardRoute(b), k = CARD_KINDS[r.kind];
   return `${b.label}: ${k.one}, ${k.how} ${cardRouteTo(r)}. ${r.what.charAt(0).toUpperCase() + r.what.slice(1)}.${b.confirm ? ' Press twice.' : ''}`;
+}
+// The program's own: its switch flipped, its button pressed (it says what it did, or why not, in its log). Take off
+// waits for Arm, as the simulator's.
+function cardProgPress(act) {
+  if (act === 'fly' && !cardSwitchOn('fly') && cardProg('arm') && !rtPilotOn('arm')) return 'arm first';
+  const k = cardProg(act).k, on = rtPilotDo(act);
+  linkLog('↑', k.kind, `${act.toUpperCase()}${k.kind === 'switch' ? (on ? ' on' : ' off') : ''}`, `the drone card: ${cardDrone() ? 'the drone\'s' : 'your'} program's ${k.name}`, act === 'arm' && on ? 'warn' : '');
+  return '';
 }
 // The simulator's switches: the card has them from now until the next reset.
 function cardSimArm() {
@@ -155,7 +168,8 @@ function cardPress(i, el) {
   card.ask = null;
   let why = '';
   const L = cardLive();
-  if (b.act === 'arm') why = L ? liveArmToggle() : cardSimArm();
+  if (cardProg(b.act)) why = cardProgPress(b.act);
+  else if (b.act === 'arm') why = L ? liveArmToggle() : cardSimArm();
   else if (b.act === 'fly') why = L ? liveFlyToggle() : cardSimFly();
   else if (b.act === 'hold') radioHold();
   else if (b.act === 'home') radioHome();

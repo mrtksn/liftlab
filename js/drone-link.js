@@ -64,6 +64,7 @@ function dlSafeKnobs(C, cur) { return rtSafeKnobs(C.panel, cur); }
 function dlUse(prog) {
   DL.prog = prog; const R = DL.rt; if (!R) return;
   R.C = prog ? prog.C : DL_NOPANEL; R.files = prog?.snap.files; R.knobs = dlSafeKnobs(R.C); R.pulses.clear(); R.sticks = null; R.logs = [];
+  if (typeof syncPilotButtons === 'function') syncPilotButtons();   // (its own Hold and Home: ui.js)
 }
 // The drone now runs snap (sent from here or from the FC lab): remembered for next time, and for the FC lab
 function dlSent(snap) {
@@ -99,6 +100,7 @@ function dlConnect(url) {
   ws.onopen = () => {
     DL.up = true; DL.info = null; DL.piT = DL.telT = DL.flightT = -1; DL.say = 'connected to the bridge'; DL.sayBad = false;
     DL_TELEMETRY.applied = null; telemetrySelect(DL_TELEMETRY);
+    if (typeof syncPilotButtons === 'function') syncPilotButtons();
     DL.rt = { drone: true, C: DL_NOPANEL, knobs: {}, pulses: new Set(), logs: [], why: '', whyN: null, tel: null, pi: null, escWhy: '' };
     dlUse(dlLoadSent());
     dlHello(); DL.timers = [bgTimer.every(dlHello, 1000), bgTimer.every(dlKnobs, 50)]; DL.renderT = setInterval(dlRender, 250);   // (bg-timer.js: on pace in a hidden tab)
@@ -120,6 +122,7 @@ function dlConnect(url) {
   };
   ws.onclose = () => {
     const was = DL.up; DL.timers.forEach(bgTimer.clear); DL.timers = []; clearInterval(DL.renderT); DL.ws = null; DL.up = false;
+    if (typeof syncPilotButtons === 'function') syncPilotButtons();
     if (DL.U && !DL.U.done) { DL.U.done = true; clearInterval(DL.U.timer); }
     DL.say = was ? 'disconnected: the drone\'s runtime panics when its knobs stop (rt_hb)' : `couldn't reach the bridge at ${url}: is runner/ground/wifi_bridge.py running, and no other FC lab page connected?`;
     DL.sayBad = !was;
