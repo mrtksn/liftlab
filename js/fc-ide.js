@@ -729,6 +729,7 @@ function droneTrace(parts) {
 }
 function onTel(f) {
   D.telT = nowS(); D.tel = f; D.lastStep = f[T.STEP]; D.lastT = f[T.TIME];
+  uploadSeen(f);
   // its reason changed (a stop while the page was away, say): ask for the status line, which says it
   const wn = f[T.WHY]; if (wn !== D.whyN) { const first = D.whyN == null; if (first) D.size = null; D.whyN = wn; if (first || nowS() - (D.whyEvT || 0) > 0.5) askStatus(); }
   const nOut = f[T.NOUT] | 0, nShow = f[T.NSHOW] | 0, s = Array.from(f.subarray(T.S, T.S + S_N));
@@ -755,7 +756,8 @@ function send() {
   const live = D.tel && !((D.tel[T.FLAGS] | 0) & 1);
   if (live && !confirm('The runtime isn\'t panicked: the program running now sends its outputs.\nThe new one runs beside it for a second, then takes over with the memory fields of the same name.\n\nSend it now?')) return;
   const b = build;
-  U = { id: (Math.random() * 0xffffffff) >>> 0, img: b.img, piece: (D.info && D.info.piece) || 1024, tries: 0, done: false, t: nowS(), b };
+  U = { id: (Math.random() * 0xffffffff) >>> 0, img: b.img, piece: (D.info && D.info.piece) || 1024, tries: 0, done: false, t: nowS(), b,
+        prog: rtImageId(b.img), prog0: D.tel ? D.tel[T.PROG] | 0 : 0 };   // (the program's id, as the ESP32's telemetry gives it; the one it ran)
   pieces(null); go();
   sys(`sending ${b.bytes} bytes in ${Math.ceil(b.bytes / U.piece)} pieces`);
   U.timer = setInterval(() => { if (U.done) return clearInterval(U.timer); if (nowS() - U.t > 15) { U.done = true; clearInterval(U.timer); sys('no word from the ESP32 about the program', true); } else if (!U.accepted && nowS() - U.t > 1.5 * (U.tries + 1)) { U.tries++; go(); } }, 300);
@@ -777,20 +779,34 @@ function go() { wsSend(header(0x67).h); }
 function uploadMissing(id, total, bits) { if (!U || U.done || id !== U.id || total !== U.img.length) return; if (++U.tries > 8) { U.done = true; sys('pieces keep getting lost on the way to the Pi', true); return; } pieces(bits); go(); }
 function uploadHears(type, s) {
   if (!U || U.done) return;
-  if (type === LINK.TEXT && /^program:/.test(s)) { if (/to the ESP32/.test(s)) U.accepted = true; else if (!/all of it went/.test(s)) { U.done = true; } return; }
+  if (type === LINK.TEXT && /^program:/.test(s)) { if (/to the ESP32/.test(s)) U.accepted = true; else if (/all of it went/.test(s)) U.wentT = nowS(); else U.done = true; return; }
   if (type !== LINK.EVENT) return;
-  if (/^checked and self-tested/.test(s)) {
-    // the ESP32 has it: its logs and traces are read with this build from now on
-    REM.drone.build = { C: U.b.C, files: U.b.files, panel: U.b.C.panel };
-    REM.drone.snap = { files: U.b.files, panel: U.b.panelSrc, constants: U.b.constantsSrc }; store.set('sent', REM.drone.snap);
-    if (LL && LL.drone) LL.drone.sent(REM.drone.snap);   // (LiftLab's panels drive this program now)
-    if (remote() === 'drone') { sentBuild = REM.drone.build; sentSnap = REM.drone.snap; }
-    knobVal.drone = {}; knobsSafe('drone'); if (target === 'drone') knobsFor(REM.drone.build.panel);
-  }
-  if (/^(program started|swapped)/.test(s) || /^rejected/.test(s) || /was rejected/.test(s)) {
-    U.done = true; clearInterval(U.timer);
-    if (/^(program started|swapped)/.test(s)) { const upload=U;setTimeout(()=>{if(U===upload)sendPi(upload.b);},100); };   // then the Pi's program (or none)
-  }
+  if (/^checked and self-tested/.test(s)) uploadTook();
+  if (/^(program started|swapped)/.test(s)) uploadRuns();
+  else if (/^rejected/.test(s) || /was rejected/.test(s)) { U.done = true; clearInterval(U.timer); }
+}
+// The ESP32 has it: its logs and traces are read with this build from now on, and LiftLab's panels drive it
+function uploadTook() {
+  if (U.took) return; U.took = true;
+  REM.drone.build = { C: U.b.C, files: U.b.files, panel: U.b.C.panel };
+  REM.drone.snap = { files: U.b.files, panel: U.b.panelSrc, constants: U.b.constantsSrc }; store.set('sent', REM.drone.snap);
+  if (LL && LL.drone) LL.drone.sent(REM.drone.snap);
+  if (remote() === 'drone') { sentBuild = REM.drone.build; sentSnap = REM.drone.snap; }
+  knobVal.drone = {}; knobsSafe('drone'); if (target === 'drone') knobsFor(REM.drone.build.panel);
+}
+// It runs it: then the Pi's program (or none)
+function uploadRuns() {
+  uploadTook(); U.done = true; clearInterval(U.timer);
+  const upload = U; setTimeout(() => { if (U === upload) sendPi(upload.b); }, 100);
+}
+// Its telemetry names the program it runs. Its word that it took the new one is an event, one datagram over Wi-Fi,
+// and can be lost: the telemetry saying the new program's id says the same (a program the same as the one it ran:
+// once it has all of it and had time to check it).
+function uploadSeen(f) {
+  if (!U || U.done || (f[T.PROG] | 0) !== U.prog) return;
+  if (U.prog0 === U.prog && !(U.wentT && nowS() - U.wentT > 2)) return;
+  sys('the ESP32 runs the new program (its telemetry says so; its own word got lost on the way)');
+  uploadRuns();
 }
 // The Pi's program after the ESP32's: its image and layout ('g' 1, pi_rt.h), or 'g' 1 with nothing: none.
 let UP = null;
