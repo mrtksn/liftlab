@@ -27,7 +27,7 @@ function worldMotionShapes(o,pose=o.motionPose||worldMotionPose(o,0),prev=o.moti
 }
 function worldMotionDraw(o){
   if(!o.animation||!o.g)return;const p=o.motionPose||worldMotionPose(o,0),q=qmul(p.q,[Math.cos(o.yaw*D2R/2),0,0,Math.sin(o.yaw*D2R/2)]);
-  o.g.position.set(...p.origin);o.g.quaternion.set(q[1],q[2],q[3],q[0]);o.g.updateMatrixWorld(true);
+  o.g.position.set(...p.origin);o.g.quaternion.set(q[1],q[2],q[3],q[0]);if(o.roll||o.pitch)o.g.quaternion.multiply(new THREE.Quaternion().setFromEuler(objectAngles({...o,yaw:0})));o.g.updateMatrixWorld(true);
   if(typeof solidVis!=='undefined'&&solidVis&&wedit.sel===o.id){solidVis.position.set(...p.origin);solidVis.quaternion.set(p.q[1],p.q[2],p.q[3],p.q[0]);}
 }
 function worldMotionApply(o,t,dt=0){const st=worldMotionState(o),prev=o.motionPose||worldMotionPose(o,st.t);o.motionPrevious=prev;o.motionPose=worldMotionPose(o,t,st.t,dt);st.t=t;worldMotionDraw(o);}

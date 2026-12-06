@@ -148,6 +148,7 @@ function placedTriangles(o) {
 function worldObjSolidify(o) {
   if (!o.base) return;
   placeGroup(o);
+  if(o.boxRefs){o.boxes=transformedBoxes(o);worldObjectsChanged();return;}
   const tri = placedTriangles(o), keys = Object.keys(WORLD_OBJ_DETAIL);
   let k = Math.max(0, keys.indexOf(o.detail)), r;
   for (; ; k--) { r = voxelBoxes(tri, WORLD_OBJ_DETAIL[keys[k]].cells); if (r.boxes.length <= WORLD_OBJ_MAX_BOXES || k === 0) break; }
@@ -182,7 +183,30 @@ function worldObjectsChanged(structural = true) {
   terrainSetObjectBoxes(out); worldObjects.ver++;
   if (structural && typeof replayWorldChanged === 'function') replayWorldChanged();   // a recording or a replay was of the world before
 }
-function placeGroup(o) { o.g.position.set(...o.pos); o.g.rotation.set(0, 0, o.yaw * D2R); o.g.scale.setScalar(o.scale); o.g.updateMatrixWorld(true); }
+function objectAngles(o) {
+  return new THREE.Euler((o.roll||0)*D2R,(o.pitch||0)*D2R,o.yaw*D2R,'ZYX');
+}
+// Keep each edited box in the pose where it was authored. Repeated turns
+// must never expand a box by transforming an already expanded envelope.
+function boxReference(o,b) {
+  return [...b.lo,...b.hi,o.roll||0,o.pitch||0,o.yaw,o.scale];
+}
+function checkBoxRefs(o) {
+  if(o.boxRefs===undefined)return;
+  if(o.collision!=='boxes'||!Array.isArray(o.boxRefs)||o.boxRefs.length*6!==o.boxes.length||
+    !o.boxRefs.every(r=>Array.isArray(r)&&r.length===10&&r.every(Number.isFinite)&&r[9]>0&&
+      r.slice(0,3).every((v,i)=>v<=r[i+3])))throw Error('Invalid edited collision boxes');
+}
+function transformedBoxes(o) {
+  const rot=new THREE.Matrix4().makeRotationFromEuler(objectAngles(o));
+  return o.boxRefs.map(r=>{
+    const inv=new THREE.Matrix4().makeRotationFromEuler(objectAngles({roll:r[6],pitch:r[7],yaw:r[8]})).transpose();
+    const m=rot.clone().multiply(inv).scale(new THREE.Vector3().setScalar(o.scale/r[9]));
+    const b=new THREE.Box3(new THREE.Vector3(...r.slice(0,3)),new THREE.Vector3(...r.slice(3,6))).applyMatrix4(m);
+    return {lo:b.min.toArray(),hi:b.max.toArray()};
+  });
+}
+function placeGroup(o) { o.g.position.set(...o.pos); o.g.rotation.copy(objectAngles(o)); o.g.scale.setScalar(o.scale); o.g.updateMatrixWorld(true); }
 function objGroup(o) {
   const g = new THREE.Group(); g.userData.worldObjId = o.id; worldObjG.add(g); o.g = g; placeGroup(o); return g;
 }
@@ -203,7 +227,7 @@ function showModel(o, base) {
   if (base) { base.traverse(m => { if (m.isMesh) { m.userData.mat0 = m.material; m.castShadow = false; } }); o.g.add(base); return; }
   const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), worldObjMats.plain, Math.max(1, o.boxes.length));
   boxes.count = o.boxes.length; boxes.userData.mat0 = worldObjMats.plain;
-  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), inv = 1 / o.scale, rz = new THREE.Matrix4().makeRotationZ(-o.yaw * D2R);
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), inv = 1 / o.scale, rz = new THREE.Matrix4().makeRotationFromEuler(objectAngles(o)).transpose();
   o.boxes.forEach((b, i) => {   // (the group turns and scales; the boxes are already turned and scaled)
     const c = new THREE.Vector3((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2).applyMatrix4(rz).multiplyScalar(inv);
     q.setFromRotationMatrix(rz); M.compose(c, q, new THREE.Vector3(b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]).multiplyScalar(inv)); boxes.setMatrixAt(i, M);
@@ -276,9 +300,14 @@ function collisionVisual(mode,triangles,boxes) {
   const mesh=new THREE.Mesh(geo,worldObjMats.solid);mesh.renderOrder=18;mesh.userData.noPick=true;const wire=new THREE.LineSegments(new THREE.WireframeGeometry(geo),worldObjMats.solidWire);wire.renderOrder=19;wire.userData.noPick=true;mesh.add(wire);return mesh;
 }
 function worldObjShowSolid(o) {
-  if (solidVis) { scene.remove(solidVis); disposeGroup(solidVis); solidVis = null; }
+  if (solidVis) { scene.remove(solidVis); solidVis.children.forEach(c=>{if(c.isBox3Helper)c.material.dispose();}); disposeGroup(solidVis); solidVis = null; }
   if (!o || !o.boxes.length) return;
   solidVis = collisionVisual(o.collision, o.triangles, o.boxes);
+  if(o.collision!=='mesh' && o.boxes[wedit.boxIndex??0]){
+    const b=o.boxes[wedit.boxIndex??0];
+    const outline=new THREE.Box3Helper(new THREE.Box3(new THREE.Vector3(...b.lo),new THREE.Vector3(...b.hi)),0xff8800);
+    outline.material.depthTest=false;outline.renderOrder=21;solidVis.add(outline);
+  }
   solidVis.position.set(...o.pos);   // (moving the object moves this along)
   scene.add(solidVis);
   if(o.animation)worldMotionDraw(o);
@@ -286,7 +315,7 @@ function worldObjShowSolid(o) {
 
 /* ───────── saving ───────── */
 function worldObjectsSnapshot(objects = worldObjects.list) {
-  return objects.map(o => ({ id: o.id, name: o.name, fileId: o.fileId, pos: o.pos.map(x => +x.toFixed(4)), yaw: o.yaw, scale: o.scale, units: o.units, up: o.up, detail: o.detail, size: o.size.map(x => +x.toFixed(5)), h: +(o.h || 0).toFixed(5), collision:o.collision || "boxes", ...(o.collision === "mesh" ? {triangles:o.triangles} : {}),
+  return objects.map(o => ({ id: o.id, name: o.name, fileId: o.fileId, pos: o.pos.map(x => +x.toFixed(4)), yaw: o.yaw, roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), scale: o.scale, units: o.units, up: o.up, detail: o.detail, size: o.size.map(x => +x.toFixed(5)), h: +(o.h || 0).toFixed(5), collision:o.collision || "boxes", ...(o.collision === "mesh" ? {triangles:o.triangles} : {}),
     ...(o.animation?{animation:worldMotionValidate(o.animation)}:{}), boxes: o.boxes.flatMap(b => [...b.lo, ...b.hi]).map(x => +x.toFixed(4)) }));
 }
 // Objects from a saved world: solid at once, drawn when their files have been read.
@@ -295,9 +324,9 @@ function worldObjectsRestore(list) {
   worldObjects.list = [];
   for (const s of Array.isArray(list) ? list : []) {
     if (!s || typeof s.id !== 'string' || !Array.isArray(s.pos) || s.pos.length !== 3 || !s.pos.every(Number.isFinite) || !Array.isArray(s.boxes) || s.boxes.length % 6) continue;
-    try { validateCollisionGeometry(s.collision,s.triangles);worldMotionValidate(s.animation); } catch (_) { continue; }
+    try { checkBoxRefs(s);validateCollisionGeometry(s.collision,s.triangles);worldMotionValidate(s.animation); } catch (_) { continue; }
     const boxes = []; for (let i = 0; i < s.boxes.length; i += 6) boxes.push({ lo: s.boxes.slice(i, i + 3).map(Number), hi: s.boxes.slice(i + 3, i + 6).map(Number) });
-    const o = { id: s.id, name: String(s.name || 'Object').slice(0, 60), fileId: String(s.fileId || ''), pos: s.pos.map(Number), yaw: +s.yaw || 0, scale: +s.scale > 0 ? +s.scale : 1,
+    const o = { id: s.id, name: String(s.name || 'Object').slice(0, 60), fileId: String(s.fileId || ''), pos: s.pos.map(Number), roll:+s.roll||0,pitch:+s.pitch||0,boxRefs:s.boxRefs?.map(r=>r.slice()),yaw: +s.yaw || 0, scale: +s.scale > 0 ? +s.scale : 1,
       units: WORLD_OBJ_UNITS[s.units] ? s.units : 'custom', up: s.up === 'z' ? 'z' : 'y', detail: WORLD_OBJ_DETAIL[s.detail] ? s.detail : 'medium', size: Array.isArray(s.size) && s.size.length === 3 ? s.size.map(Number) : [1, 1, 1], h: +s.h || 0, boxes, collision:s.collision || "boxes", triangles:s.triangles?.slice(), animation:worldMotionValidate(s.animation) };
     objGroup(o); showModel(o, null); o.missing = false; o.loading = true; worldObjects.list.push(o);
     readModel(o).then(base => { if (worldObj(o.id) !== o) return; o.loading = false; if (base) showModel(o, base); else o.missing = true;if(o.animation)worldMotionDraw(o); o.faded = false; if (typeof worldEditRender === 'function') worldEditRender(); })

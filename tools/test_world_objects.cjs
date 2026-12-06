@@ -97,7 +97,7 @@ try{
  o=await page.evaluate(()=>{const o=worldObjects.list[0],b=worldObjBounds(o);return {yaw:o.yaw,w:b.hi[0]-b.lo[0],gizmoRing:gizmo.children.filter(c=>c.userData.group==='rot'&&c.visible).map(c=>c.userData.axis)};});
  assert(o.yaw===45&&o.w>1.35&&o.w<1.55,'Turning did not make it solid again: '+JSON.stringify(o));
  await page.evaluate(()=>{fleetScene();});
- assert.deepStrictEqual(await page.evaluate(()=>gizmo.children.filter(c=>c.userData.group==='rot'&&c.visible).map(c=>c.userData.axis)),[2],'Only the vertical ring should show');
+ assert.deepStrictEqual(await page.evaluate(()=>gizmo.children.filter(c=>c.userData.group==='rot'&&c.visible).map(c=>c.userData.axis)),[0,1,2],'All three rotation rings should show');
  console.log(`Turn: 45° makes it ${o.w.toFixed(2)} m across`);
 
  // Dropped on a drone: Done starts that drone again, and the simulation runs on.

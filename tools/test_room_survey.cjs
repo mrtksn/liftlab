@@ -108,6 +108,23 @@ try{
   r=await page.evaluate(()=>{const o=worldObjects.list[0];let pts=0;o.base.traverse(m=>{if(m.isPoints)pts+=m.geometry.attributes.position.count;});return {boxes:o.boxes.length,pts};});
   assert(r.boxes===0&&r.pts===3,'points-only copy '+JSON.stringify(r));
   await page.evaluate(()=>worldEditSet(false));
+  await page.locator('#openWorldEditor').click();
+  await page.getByText('Add box',{exact:true}).click();
+  const setNumber=async(selector,value)=>{
+    const field=page.locator(selector);
+    await field.fill(String(value));await field.press('Enter');
+  };
+  await setNumber('[aria-label="Box Size Z"]',3);
+  await setNumber('[aria-label="Box Centre X"]',2);
+  await setNumber('#worldObjroll',90);
+  assert(await page.evaluate(()=>Math.abs(worldObjects.list[0].boxes[0].lo[1]+2)<1e-6&&!!solidVis));
+  await setNumber('#worldObjroll',0);
+  await page.evaluate(()=>worldObjectsRestore(worldObjectsSnapshot()));
+  await page.waitForFunction(()=>worldObjects.list[0].base);
+  assert(await page.evaluate(()=>{const o=worldObjects.list[0];return o.boxRefs.length===1&&o.boxes[0].lo[0]===1.5&&o.boxes[0].hi[2]===2;}));
+  await page.getByText('Remove box',{exact:true}).click();
+  assert(await page.evaluate(()=>!worldObjects.list[0].boxes.length));
+  await page.evaluate(()=>worldEditSet(false));
   reply=await send({...room,id:'t6',polygons:[],points:[],paths:[]});
   assert(!reply.ok&&/nothing to send/.test(reply.text),reply.text);
 

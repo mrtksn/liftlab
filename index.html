@@ -15,7 +15,7 @@
 <div class="app">
   <header class="bar" id="topBar">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 7bc519de34</small>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 701c310658</small>
         <div class="seg view-tabs" role="group" aria-label="View">
           <button type="button" id="viewSim" aria-pressed="true" title="The simulator: the 3D view, the drone and its panels">Simulator</button><button type="button" id="viewLab" aria-pressed="false" title="The FC lab: the design's program, to edit, send and run (the simulator carries on behind it)">FC lab</button>
         </div>
@@ -68,6 +68,7 @@
         <button class="btn icon" id="terrainNew" type="button" aria-label="Build another city" title="Build another city">
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5.4" cy="5.4" r="1.2"/><circle cx="10.6" cy="10.6" r="1.2"/><circle cx="8" cy="8" r="1.2"/></svg>
         </button>
+        <button class="btn" id="openWorldEditor" type="button">Edit world</button>
         <button class="btn" id="worldView" type="button" title="Deselect the drone and open world settings">Settings</button>
         <button class="btn icon" id="fleetReset" type="button" aria-label="Reset all drones" title="Reset all drones (hold R)">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 6.3A5 5 0 1 1 3 9.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M2.2 2.6v4.2h4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -79,7 +80,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build 7bc519de34</small>
+      <small class="app-build" data-liftlab-build>Build 701c310658</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -857,12 +858,12 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/floor-map-ui.js?v=45cda68103"></script>
 <script src="js/room-route-ui.js?v=4836722eba"></script>
 <script src="js/sim-mapper.js?v=07aa493cb1"></script>
-<script src="js/world-objects.js?v=86c2509911"></script>
-<script src="js/world-animation.js?v=fd5b55b7bc"></script>
+<script src="js/world-objects.js?v=062c8ae6e0"></script>
+<script src="js/world-animation.js?v=fd452da7f4"></script>
 <script src="js/world-animation-audio.js?v=6f68161671"></script>
-<script src="js/world-edit.js?v=18e5618ad6"></script>
+<script src="js/world-edit.js?v=62dac60df4"></script>
 <script src="js/replay.js?v=d52f007fcb"></script>
-<script src="js/maps.js?v=e53956212f"></script>
+<script src="js/maps.js?v=8b0f28e158"></script>
 <script src="js/part-import.js?v=e88e0e60ea"></script>
 <script src="js/object-library.js?v=96ee0391bb"></script>
 <script src="js/part-edit-ui.js?v=3bf10977ce"></script>
