@@ -1446,9 +1446,6 @@ html.phone .part-import-panel,html.phone .world-panel.animation-panel{top:auto;m
 /* The FC lab over the whole page (fc-lab-host.js): fc-ide.html on the design's program */
 /* the FC lab: a view of its own under LiftLab's top bar (its View tabs switch to it and back) */
 .fclab-overlay{position:fixed;left:0;right:0;bottom:0;top:var(--fclab-top,0px);z-index:1000;background:var(--bg)}
-/* one toolbar at a time: on the FC lab tab its toolbar takes the place of this one, with LiftLab's title, the View tabs
-   and the console where this bar has them */
-body.fclab-open #topBar{display:none}
 .view-tabs{align-self:center;margin-left:var(--space-6)}
 .view-tabs button{font-weight:600}
 .fclab-overlay iframe{display:block;width:100%;height:100%;border:0}
@@ -1552,3 +1549,71 @@ body.fclab-open{overflow:hidden}
 #paneNavigation .hrow {flex-wrap:wrap}
 #paneNavigation select {max-width:100%}
 #routeCanvas {display:block;margin:var(--space-8) 0;border-radius:var(--radius-card)}
+
+/* World workspace. Keep tools reachable while the scene and inspector scroll. */
+.view:has(.editing-objects) :is(.hud-tl,#liveBar),
+.editing-objects #worldSettingsToggle{display:none!important}
+.world-panel.editing-objects{
+  left:12px;right:auto;top:12px;bottom:12px;max-height:none;
+  width:min(342px,34%);border-color:var(--line);overflow:hidden
+}
+#worldEditBar{padding:12px;border-bottom:1px solid var(--line);flex:none}
+.we-heading,.we-tools,.we-add,.we-tabs{display:flex;align-items:center;gap:5px}
+.we-heading{justify-content:space-between;font-size:17px;margin-bottom:10px}
+.we-tools button,.we-add .btn,.we-tabs button{flex:1;min-width:0}
+.we-tools button{font:inherit;font-size:13px;padding:7px 2px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:5px;cursor:pointer}
+.we-tools button:disabled{opacity:.48;cursor:default}
+.we-tools button[aria-pressed=true]{background:var(--accent);color:white;border-color:var(--accent)}
+.we-tools kbd{font-size:10px;opacity:.75}
+#worldEditMsg{display:block;margin-top:7px;color:var(--muted);font-size:12px;line-height:1.35}
+.editing-objects #worldSettingsBody{display:flex;flex-direction:column}
+.editing-objects #worldSettingsBody>.sec{flex:none}
+.editing-objects .world-maps{order:2;border-top:1px solid var(--line)}
+.editing-objects .world-maps>.hint{display:none}
+.editing-objects .world-obj-list{max-height:124px}
+.editing-objects .world-obj-item{padding:6px 8px}
+.editing-objects .world-obj-item:not([aria-pressed=true]){border-color:transparent}
+.editing-objects .world-obj-item:hover{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.editing-objects .world-obj-fields{gap:10px;padding-top:12px}
+.we-transform{display:grid;gap:7px}
+.we-transform[hidden]{display:none}
+.we-transform .world-obj-ctl{flex-wrap:nowrap}
+.we-transform .world-obj-ctl .num{min-width:0;flex:1;width:0;text-align:right}
+.we-transform .unit{width:13px}
+.we-axes{display:grid;grid-template-columns:repeat(3,1fr);margin:0 17px -4px 86px;text-align:center;font:12px var(--f-mono)}
+.we-axes b:nth-child(1){color:var(--ax-x)}
+.we-axes b:nth-child(2){color:var(--ax-y)}
+.we-axes b:nth-child(3){color:var(--ax-z)}
+.editing-objects .world-obj-acts{border-top:1px solid var(--line);padding-top:9px}
+.editing-objects .we-add .btn{padding:6px 3px;font-size:13px}
+@media(max-width:1000px){.we-tools kbd{display:none}.world-panel.editing-objects{width:min(310px,40%)}}
+@media(max-width:740px){
+  .world-panel.editing-objects{top:auto;left:6px;bottom:6px;width:calc(100% - 12px);max-height:46%}
+  #worldEditBar{padding:6px 9px}
+  .we-heading{margin-bottom:4px}
+  #worldEditMsg{display:none}
+}
+
+/* Shared selection stays above both workspaces. */
+#topBar .shared-header{display:flex;align-items:center;gap:8px 18px;flex:1 0 100%;min-width:0;flex-wrap:wrap}
+#topBar .shared-header .brand{display:flex;flex:0 1 auto;order:0;padding:0}
+#topBar .shared-header .brand>span{display:none}
+#topBar .shared-header .brand-title{flex-wrap:wrap}
+.shared-drone{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.shared-drone label,#droneSource{font-size:var(--text-sm)}
+#topBar .shared-drone #droneSelect{width:auto;max-width:220px;flex:1 1 130px}
+#droneSource{padding:4px 8px;border-radius:5px;background:var(--bg);color:var(--ink-2)}
+#droneSource[data-source=live]{background:var(--good-soft);color:var(--good);border:1px solid currentColor}
+#droneSource[data-source=waiting]{color:var(--warn)}
+#topBar .shared-header .hdr-end{order:0;margin-left:auto}
+html.phone #topBar.bar:not(.open){flex-wrap:wrap}
+body.fclab-open #topBar{display:flex}
+body.fclab-open #topBar>:not(.shared-header){display:none!important}
+.lab-empty{padding:2rem;text-align:center;color:var(--muted)}
+@media(max-width:760px){
+  #topBar .shared-header{gap:6px}
+  .shared-header .app-build{display:none}
+  .shared-drone{order:1;width:100%}
+  .shared-drone label{display:none}
+  #topBar .shared-drone #droneSelect{max-width:none;flex-basis:85px}
+}

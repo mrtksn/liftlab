@@ -415,6 +415,7 @@ function dlOpen() {
 }
 function dlRenderBtn() {
   const b = $('#liveBtn'); if (!b) return;
+  if(typeof labSourceChanged==='function')labSourceChanged();
   const on = !!DL.ws; b.classList.toggle('on', droneOn()); b.setAttribute('aria-pressed', String(on));
   setText(b.querySelector('.live-lbl'), droneOn() ? 'Disconnect' : on ? 'Connecting…' : 'Connect to drone');
   b.title = on ? 'Disconnect from the drone (its runtime stops the motors when the knobs stop)' : 'The real drone: its program, knobs, charts and the FC lab, through the bridge on this computer';

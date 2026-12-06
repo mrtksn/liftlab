@@ -93,10 +93,10 @@ try{
   await page.evaluate(()=>UI_PANELS.editor.select('sw'));const barAt=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];};return [r(document.querySelector('.brand h1')),r(document.querySelector('#topBar .view-tabs')),r(document.querySelector('#topBar [data-console-open]'))];});
   await page.locator('#viewLab').click();assert.strictEqual(await page.locator('#viewLab').getAttribute('aria-pressed'),'true');
   await page.waitForFunction(()=>{const f=document.querySelector('#fcLabOverlay iframe');return f&&f.contentWindow.fcIde;});
-  assert(await page.evaluate(()=>{const d=document.querySelector('#fcLabOverlay iframe').contentWindow.document;return !d.querySelector('#targetSeg [data-t="sim"]').hidden&&/design/.test(d.getElementById('goBtn').textContent);}),'The FC lab has no Simulator target');
-  // One toolbar at a time: the FC lab's toolbar takes the bar's place, with LiftLab's title, the View tabs and the console where they were
-  assert.deepStrictEqual(await page.evaluate(()=>{const d=document.querySelector('#fcLabOverlay iframe').contentDocument,r=e=>{const b=e.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];};return document.getElementById('topBar').getClientRects().length||d.querySelector('.ll-brand').hidden?'two bars':[r(d.querySelector('.ll-brand h1')),r(d.querySelector('.ll-brand .view-tabs')),r(d.getElementById('llConsole'))];}),barAt,'The FC lab\'s toolbar isn\'t in the bar\'s place: '+JSON.stringify(barAt));
-  await page.frameLocator('#fcLabOverlay iframe').locator('#llViewSim').click();assert(await page.locator('#fcLabOverlay').isHidden());assert.strictEqual(await page.locator('#viewSim').getAttribute('aria-pressed'),'true');await page.evaluate(()=>UI_PANELS.editor.select('air'));
+  assert(await page.evaluate(()=>LAB.frame.contentWindow.fcIde.status().target==='sim'&&LAB.frame.contentDocument.querySelector('#targetSeg').hidden));
+  assert.deepStrictEqual(await page.evaluate(()=>['.brand h1','#topBar .view-tabs','#topBar [data-console-open]'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];})),barAt);
+  assert(await page.locator('#liveBtn').isVisible()&&await page.locator('#droneSelect').isVisible());
+  await page.locator('#viewSim').click();assert(await page.locator('#fcLabOverlay').isHidden());assert.strictEqual(await page.locator('#viewSim').getAttribute('aria-pressed'),'true');await page.evaluate(()=>UI_PANELS.editor.select('air'));
   // Delayed save captures the submitted snapshot, retains later dirty edits and owns its drone.
   assert(await page.evaluate(async()=>{
     const other=fleetCreate('hex');fleetSelect(fleet.drones[0].id);const before=designSnap(),store=storeDesign;let finish;

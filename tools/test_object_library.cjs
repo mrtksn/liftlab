@@ -68,6 +68,7 @@ try{
  assert(await page.evaluate(()=>partImport.draft.battery&&partImport.draft.mass===.31&&partImport.draft.model.collision==='mesh'&&Math.abs(Math.max(...partImport.draft.size)-.4)<1e-8));
  await page.locator('#objectRole').selectOption('wing');assert(await page.evaluate(()=>isWing(partImport.draft)&&!isBattery(partImport.draft)));await page.locator('#partImportCancel').click();
  await page.selectOption('#droneSelect','');await page.locator('#worldObjEdit').click();await page.locator('#worldObjectLibrary').click();await page.locator('[data-object-use="'+assetId+'"]').click();await page.waitForFunction(()=>worldObjects.list.length===1&&!wedit.busy);
+ await page.locator('[data-page=Collision]').click();
  await page.locator('#worldObjBody [data-collision=mesh]').click();assert(await page.evaluate(()=>{const o=worldObjects.list[0];return o.fileId===objectLibrary.list[0].fileId&&o.collision==='mesh'&&terrainNear([0,0,.05],2).some(b=>b.mesh)&&solidVis.geometry.attributes.position.count===o.triangles.length/3;}));
  assert(await page.evaluate(()=>{const d=fleet.drones[0],c=d.state.cfg.comps.find(c=>c.model);return c.mass===.31&&c.battery&&c.model.collision==='mesh'&&objectLibrary.list[0].scale===.1;}),'World use changed drone or shared import settings');
  // Real collision/ray tests: a tetrahedron leaves its bounding-box corner empty and has an oblique normal.

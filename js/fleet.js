@@ -48,7 +48,7 @@ function fleetNotice(text) { designNote(text); }
 function fleetCanSelect(ownedEdit = false) {
   if (agent.busy) { fleetNotice('Stop the current AI task before changing drones.'); return false; }
   if (fleet.pendingEdits && !(ownedEdit && fleet.pendingEdits === 1)) { fleetNotice('Finish the current design operation before changing drones.'); return false; }
-  if (live.state !== 'off' || INST.busy || INST.conn) { fleetNotice('Disconnect the real drone before changing simulated drones.'); return false; }
+  if (DL.ws || live.state !== 'off' || INST.busy || INST.conn) { fleetNotice('Disconnect the real drone before changing simulated drones.'); return false; }
   if (document.querySelector('dialog[open]') || edit.drag) return false;
   return true;
 }
@@ -103,6 +103,7 @@ function fleetRenderSelector() {
   select.value = fleet.selected?.id || ''; $('#droneRemove').disabled = !fleet.selected || fleet.drones.length < 2;
   if (fleet.selected) $('#droneName').value = fleetName(fleet.selected);
   fleetSelectionUi();
+  labSelectionChanged(fleet.selected?.id||null);
   if (typeof roomNavigation !== "undefined") roomNavigation.select();
 }
 function fleetSpawn() {

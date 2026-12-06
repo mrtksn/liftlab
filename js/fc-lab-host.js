@@ -17,6 +17,7 @@ function labPack(recs) {
 }
 // Twenty times a second while it's open: what the simulator's runtime said since
 function labPump() {
+  if(!LAB.id||droneOn())return;
   const R = brt.rt; if (!LAB.cb || !R || !R.tel) return;
   if (R !== LAB.R) { LAB.R = R; LAB.whyN = -1; LAB.step = -1; LAB.piWhy = null; }   // (a reset: a new runtime)
   const recs = [], words = s => new TextEncoder().encode(s.slice(0, 200));
@@ -36,7 +37,7 @@ function labPump() {
 }
 // What the lab sends the simulator: the knobs (RT_IN), Stop / Run / Restart (RT_CTL), a status question ('s')
 function labSend(b) {
-  if (!labOpen()) return false;
+  if (!labOpen()||!LAB.id||droneOn()) return false;
   const R = brt.rt;
   if (b[0] === 0x73) { LAB.ask = true; return true; }
   if (b[0] !== 0x66 || !R) return true;
@@ -55,26 +56,62 @@ function labSend(b) {
   }
   return true;
 }
-// at: { file, line } to open the lab on (a function of the program, an error's place)
-function openFcLab(at) {
-  const go = () => { if (at && at.file) try { LAB.frame.contentWindow.fcIde.goTo(at.file, at.line || 0); } catch (e) {} };
-  if (!LAB.box) {
-    LAB.frame = el('iframe', { title: 'FC lab: the design\'s program', src: 'fc-ide.html?liftlab' });
-    LAB.frame.addEventListener('load', go, { once: true });
-    LAB.box = el('div', { class: 'fclab-overlay', id: 'fcLabOverlay', role: 'region', 'aria-label': 'FC lab' }, LAB.frame);
-    document.body.append(LAB.box);
-    const bar = document.getElementById('topBar');
-    if (bar && typeof ResizeObserver === 'function') new ResizeObserver(labPlace).observe(bar);
-    window.addEventListener('resize', labPlace);
-  } else {
-    LAB.box.hidden = false;
-    try { LAB.frame.contentWindow.fcIde.design(liftlabLab.project()); LAB.frame.contentWindow.fcIde.droneIs(); } catch (e) {}   // (they may have changed meanwhile)
-    go();
-    try { LAB.frame.contentWindow.fcIde.aiAgain(); } catch (e) {}   // (its floating chat takes the chat back)
+// A bridge can be reachable without a flight controller reporting through it.
+function labSourceChanged(){
+  const badge=$('#droneSource');
+  if(!badge)return;
+  const connected=droneOn(),last=Math.max(DL.telT,DL.flightT),fresh=connected&&last>0&&dlNow()-last<1.5;
+  const text=!LAB.id?'No drone':fresh?'Hardware · live':connected?'Hardware · awaiting telemetry':DL.ws?'Connecting…':'Simulated';
+  if(badge.textContent!==text)badge.textContent=text;
+  badge.dataset.source=fresh?'live':DL.ws?'waiting':'sim';
+  $('#droneSelect').disabled=!!DL.ws;
+  if(LAB.hardware!==connected){
+    LAB.hardware=connected;
+    LAB.frame?.contentWindow?.fcIde?.syncTarget();
   }
-  brt.tap = []; brt.piTap = []; LAB.R = null; document.body.classList.add('fclab-open'); labPlace(); labTabs();
-  clearInterval(LAB.timer); LAB.timer = setInterval(labPump, 50);
-  try { LAB.frame.focus(); } catch (e) {}
+}
+function labSelectionChanged(id){
+  const changed=id!==LAB.id;
+  LAB.id=id;labSourceChanged();
+  if(!changed||!LAB.box)return;
+  if(typeof agentShowIn==='function')agentShowIn(null);
+  LAB.cb=null;DL.ide=null;LAB.R=null;LAB.frame=null;
+  LAB.box.replaceChildren();
+  if(labOpen())mountLab();
+}
+function mountLab(at){
+  if(!LAB.id){
+    LAB.box.replaceChildren(el('p',{class:'lab-empty',text:'Select a drone in the header to open its FC lab.'}));
+    return;
+  }
+  const frame=LAB.frame=el('iframe',{title:'FC lab',src:'fc-ide.html?liftlab'});
+  frame.addEventListener('load',()=>{
+    if(frame!==LAB.frame)return;
+    const ide=frame.contentWindow.fcIde;
+    ide?.syncTarget();
+    if(at?.file)ide?.goTo(at.file,at.line||0);
+  },{once:true});
+  LAB.box.replaceChildren(frame);
+}
+function openFcLab(at) {
+  if (!LAB.box) {
+    LAB.box=el('div',{class:'fclab-overlay',id:'fcLabOverlay',role:'region','aria-label':'FC lab'});
+    document.body.append(LAB.box);
+    if(typeof ResizeObserver==='function')new ResizeObserver(labPlace).observe($('#topBar'));
+    window.addEventListener('resize',labPlace);
+  }
+  LAB.box.hidden=false;
+  if(!LAB.frame)mountLab(at);
+  else {
+    const ide=LAB.frame.contentWindow.fcIde;
+    ide?.design(liftlabLab.project());ide?.droneIs();ide?.syncTarget();
+    if(at?.file)ide?.goTo(at.file,at.line||0);
+    ide?.aiAgain();
+  }
+  brt.tap=[];brt.piTap=[];LAB.R=null;
+  document.body.classList.add('fclab-open');labPlace();labTabs();
+  clearInterval(LAB.timer);LAB.timer=setInterval(labPump,50);
+  LAB.frame?.focus();
 }
 function closeFcLab() {
   if (!LAB.box) return;
@@ -96,8 +133,9 @@ document.getElementById('viewSim')?.addEventListener('click', () => { if (labOpe
 document.getElementById('viewLab')?.addEventListener('click', () => { if (!labOpen()) openFcLab(); });
 try { if (localStorage.getItem('dfb.view') === 'lab') window.addEventListener('load', () => { if (!labOpen()) openFcLab(); }, { once: true }); } catch (e) {}
 window.liftlabLab = {
+  selectedId:()=>LAB.id,
   project() { const sw = softwareOf(); return sw ? sw.project : null; },
-  save(p) { setSoftware(p, 'software'); return !!softwareOf(); },
+  save(p) { if(!LAB.id||droneOn())return false;setSoftware(p, 'software'); return !!softwareOf(); },
   why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
   close: closeFcLab,
   console: () => document.querySelector('#topBar [data-console-open]')?.click(),   // (LiftLab's console, over both)
@@ -112,7 +150,7 @@ window.liftlabLab = {
       agent.cur = th.id; aiUi.view = 'chat'; agentRender(); agentAsk(text, { thread: th }); return true;
     },
   },
-  link: { open: labOpen, send: labSend, on(fn) { LAB.cb = fn; } },
+  link: { open: ()=>labOpen()&&!!LAB.id&&!droneOn(), send: labSend, on(fn) { LAB.cb = fn; } },
   // the real drone, through LiftLab's one link (drone-link.js): what the lab sends goes through it, what it hears comes here
   drone: { open: () => droneOn(), send: b => dlFromIde(b), on(fn) { DL.ide = fn; }, knobs: () => (DL.rt ? { ...DL.rt.knobs } : {}), sent: snap => dlSent(snap) },
 };

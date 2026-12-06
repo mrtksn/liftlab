@@ -16,7 +16,10 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 // Inside LiftLab (its FC lab overlay): the design's program is the project, and LiftLab's simulator a place it runs.
 const LL = (() => { try { const p = window.parent; return p !== window && p.liftlabLab ? p.liftlabLab : null; } catch { return null; } })();
-const SK = k => (LL && ['project', 'file', 'bp', 'target', 'base'].includes(k) ? 'fcide.ll.' : 'fcide.') + k;   // (the drone's last program, 'sent', is one for both)
+// Keep the draft and editor position with the drone, even across a page reload.
+const owner=LL?.selectedId?.();
+const draftScope=owner?'fcide.ll.'+owner+'.':'fcide.ll.';
+const SK = k => (LL && ['project', 'file', 'bp', 'target', 'base'].includes(k) ? draftScope : 'fcide.') + k;   // (the drone's last program, 'sent', is one for both)
 const store = { get: (k, d) => { try { const v = localStorage.getItem(SK(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set: (k, v) => { try { localStorage.setItem(SK(k), JSON.stringify(v)); } catch {} } };
 const setText = (e, s) => { if (e.textContent !== s) e.textContent = s; };
@@ -60,6 +63,18 @@ function newProject() { return { files: { ...RT_STARTER.files }, panel: RT_START
 const designKey = pr => pr ? JSON.stringify({ files: pr.files, panel: pr.panel, constants: pr.constants }) : '';
 if (LL) {
   const dp = LL.project();
+  // Adopt the old shared draft once, only on the matching design.
+  try {
+    if(owner&&!localStorage.getItem('fcide.ll.migrated')&&!localStorage.getItem(SK('project'))&&
+       localStorage.getItem('fcide.ll.base')===JSON.stringify(designKey(dp))){
+      for(const key of ['base','project','file','bp']){
+        const value=localStorage.getItem('fcide.ll.'+key);
+        if(value!==null)localStorage.setItem(SK(key),value);
+      }
+      localStorage.setItem('fcide.ll.migrated',owner);
+      P0=store.get('project',P0);
+    }
+  }catch{}
   if (store.get('base', null) !== designKey(dp)) { P0 = dp ? { ...newProject(), files: { ...dp.files }, panel: dp.panel, constants: dp.constants } : newProject(); store.set('base', designKey(dp)); store.set('project', P0); }
 }
 let cur = store.get('file', 'tick'); if (srcOf(cur) == null) cur = 'tick';
@@ -167,7 +182,7 @@ function fileList() {
   L.append(el('li', { class: 'sep', text: `Functions · ${fns.length}` }));
   for (const k of fns) row(k, 'ƒ', k, true);
   L.append(el('li', { class: 'sep', text: 'Settings' }));
-  row('#panel', '⚙', 'panel', false); row('#constants', '#', 'constants', false); row('#bench', '⌂', 'bench drone', false);
+  row('#panel', '⚙', 'panel', false); row('#constants', '#', 'constants', false); if(!LL)row('#bench', '⌂', 'bench drone', false);
 }
 const HINTS = { tick: 'tick(st, s, knobs, dt) → { out, show, panic }: the runtime calls it every loop', pi: 'pi(st, s, knobs, dt) → { out, show, panic }: on the Pi, at the panel\'s pi.hz; out sets the knobs marked "from": "pi"', '#panel': 'JSON: the knobs (slider, switch, button) and the values tick shows',
   '#constants': 'JSON: numbers the functions read as C.name', '#bench': 'JSON: the simulated drone the bench flies (its mass, motors, ESCs, sensors, rope)' };
@@ -569,9 +584,9 @@ function benchView() {
 let ws = null, helloT = 0, knobT = 0, knobSeq = 0;
 // Two remotes, each with its link, what it heard and the program it was last given: the drone (the bridge's /lab:
 // the Pi, the ESP32's runtime) and, inside LiftLab, its simulator (the same runtime, on the design's program).
-let target = store.get('target', 'bench'), trArmed = false;   // (where the program runs: the bench, the drone, LiftLab's simulator)
+let target = LL ? (LL.drone?.open()?'drone':'sim') : store.get('target', 'bench'), trArmed = false;   // (where the program runs: the bench, the drone, LiftLab's simulator)
 if (target === 'sim' && !LL) target = 'bench';
-// (inside LiftLab the drone is LiftLab's one link, drone-link.js: Ground → Connect to drone; its knobs go from there)
+// (inside LiftLab the drone is LiftLab's one link, drone-link.js: header → Connect to drone; its knobs go from there)
 const LINKS = { drone: LL && LL.drone ? LL.drone : { open: () => !!(ws && ws.readyState === 1), send: b => ws && ws.readyState === 1 ? (ws.send(b), true) : false }, sim: LL ? LL.link : null };
 const remote = () => target === 'sim' ? 'sim' : 'drone';
 const linkOpen = (w = remote()) => !!(LINKS[w] && LINKS[w].open());
@@ -618,7 +633,7 @@ function frame(type, payload, w = remote()) {
 // every 50 ms to each remote that's there, whatever is on screen: the knobs are also the runtime's heartbeat (rt_hb)
 function sendKnobs() {
   for (const w of ['drone', 'sim']) {
-    if (!linkOpen(w)) continue;
+    if ((LL&&w!==target)||!linkOpen(w)) continue;
     const pb = REM[w].build, v = knobArray(pb ? pb.panel : null, w);
     const b = new ArrayBuffer(4 + 4 * v.length), dv = new DataView(b); dv.setUint32(0, ++knobSeq >>> 0, true); v.forEach((x, i) => dv.setFloat32(4 + 4 * i, x, true));
     frame(LINK.RT_IN, new Uint8Array(b), w);
@@ -774,7 +789,7 @@ function uploadHears(type, s) {
   }
   if (/^(program started|swapped)/.test(s) || /^rejected/.test(s) || /was rejected/.test(s)) {
     U.done = true; clearInterval(U.timer);
-    if (/^(program started|swapped)/.test(s)) setTimeout(() => sendPi(U.b), 100);   // then the Pi's program (or none)
+    if (/^(program started|swapped)/.test(s)) { const upload=U;setTimeout(()=>{if(U===upload)sendPi(upload.b);},100); };   // then the Pi's program (or none)
   }
 }
 // The Pi's program after the ESP32's: its image and layout ('g' 1, pi_rt.h), or 'g' 1 with nothing: none.
@@ -793,8 +808,20 @@ function sendPi(b) {
 }
 
 /* ── where it runs ── */
+function syncTarget(){
+  if(!LL)return;
+  const next=LL.drone?.open()?'drone':'sim';
+  if(next===target)return;
+  // Never carry pending transfers or stale telemetry across a connection change.
+  for(const upload of [U,UP])if(upload){upload.done=true;clearInterval(upload.timer);}
+  U=UP=null;
+  REM.drone.D=newD();
+  if(next==='drone')droneIs();
+  setTarget(next);
+}
 function setTarget(t) {
-  target = t; store.set('target', t);
+  if(LL)t=LL.drone?.open()?'drone':'sim';
+  target = t; if(!LL)store.set('target',t);
   for (const b of $('targetSeg').children) b.setAttribute('aria-pressed', String(b.dataset.t === t));
   if (t !== 'bench') { const R = REM[remote()]; D = R.D; sentSnap = R.snap; sentBuild = R.build; }
   $('connForm').hidden = t !== 'drone' || !!(LL && LL.drone); $('pills').hidden = t !== 'drone'; $('espCard').hidden = t !== 'drone';
@@ -1055,18 +1082,12 @@ ctxOpen(store.get('ctxOpen', true), false);
 
 if (LL) {   // in LiftLab: the simulator as a remote, the design's program, the way back
   document.body.classList.add('in-liftlab');
-  $('targetSeg').querySelector('[data-t="sim"]').hidden = false;
+  $('targetSeg').hidden=true;$('grpRuns').hidden=true;
   LL.link.on(b => onFrom('sim', b));
   if (LL.drone) { LL.drone.on(b => onFrom('drone', b)); droneIs(); }
-  designIs(LL.project()); if (!store.get('target', null)) target = 'sim';
+  designIs(LL.project());
   knobT = bgTimer.every(sendKnobs, 50);
   $('closeIde').hidden = false; $('closeIde').addEventListener('click', () => LL.close());
-  // LiftLab's bar, in this one: its title, its View tabs (Simulator goes back) and its console with the unread count
-  document.querySelector('.ll-brand').hidden = false; $('llConsole').hidden = false;
-  $('llViewSim').addEventListener('click', () => LL.close());
-  $('llConsole').addEventListener('click', () => LL.console && LL.console());
-  const llBadge = () => { const n = globalThis.liftlabConsole?.unread || 0; $('llBadge').hidden = !n; $('llBadge').textContent = n > 99 ? '99+' : n || ''; };
-  globalThis.liftlabConsole?.changes?.addEventListener('change', llBadge); llBadge();
   document.querySelector('.lab-home').addEventListener('click', e => { e.preventDefault(); LL.close(); });
 }
 for (const b of $('espBtns').children) b.addEventListener('click', () => {
@@ -1076,7 +1097,7 @@ for (const b of $('espBtns').children) b.addEventListener('click', () => {
 });
 $('espForm').addEventListener('submit', e => { e.preventDefault(); const v = $('espLine').value.trim(); if (!v) return; if (setting(v)) { sys(`to the ESP32: ${v}`); $('espLine').value = ''; } else sys('connect to the bridge first', true); });
 setTarget(target); open(cur); compile(); dock('console'); setTarget(target);
-sys(LL ? 'the FC lab, on the design\'s program: edit it, Save changes to the design (the simulator flies it), try it on the bench (a drone on a rope), or Send it to the drone. docs/fc-runtime.md'
+sys(LL ? 'FC lab follows the drone selected in LiftLab. The header shows whether it is simulated or connected to hardware.'
   : 'the FC lab: write tick and your functions, Run on bench to try them on a simulated drone, then Send to drone (the ESP32\'s runtime, through the Pi). docs/fc-runtime.md');
 setInterval(refresh, 100);
 // LiftLab, on opening the lab again: the design's program now. Edits made here from the program it had carry on;
@@ -1151,7 +1172,7 @@ function chatStart() {
   addEventListener('resize', chatPlace); setInterval(chatTick, 400);
 }
 if (LL && LL.ai) chatStart();
-window.fcIde = { droneIs, panic: panicAll, P0: () => P0, B: () => B0, compile, D: () => D, traces: () => traces, con: liftlabConsole.rows, goTo, design, setTarget,
+window.fcIde = { syncTarget, droneIs, panic: panicAll, P0: () => P0, B: () => B0, compile, D: () => D, traces: () => traces, con: liftlabConsole.rows, goTo, design, setTarget,
   agentEdit, aiAgain, saveDesign: () => { const b = compile(); if (!b) return false; saveToDesign(); return true; },
   status: () => ({ file: cur, unsaved: designKey(projPart(P0)) !== designKey(LL ? LL.project() : null), target, problems: problems.slice() }) };
 })();

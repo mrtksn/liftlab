@@ -93,6 +93,9 @@ try{
  assert(!o.dragging&&o.pos[0]>x0+0.3&&Math.abs(o.pos[0]-x0-arrow.k)<0.2&&o.pos[1]===0&&o.pos[2]===0,'X arrow drag wrong: '+JSON.stringify(o)+' from '+x0+' expected +'+arrow.k);
  assert(Math.abs(o.ray-7)<0.1,'Solid shape did not move with the object');
  console.log(`Drag: X arrow moved it ${(o.pos[0]-x0).toFixed(2)} m, its solid shape with it`);
+ await page.locator('[data-tool=rotate]').click();
+ assert(await page.evaluate(()=>{fleetScene();return !solidVis&&gizmo.children.filter(c=>c.userData.group==='move').every(c=>!c.visible);}));
+ if(process.env.WORLD_UI_SHOT)await page.screenshot({path:process.env.WORLD_UI_SHOT});
  await page.locator('#worldObjYaw').fill('45');await page.locator('#worldObjYaw').press('Enter');
  o=await page.evaluate(()=>{const o=worldObjects.list[0],b=worldObjBounds(o);return {yaw:o.yaw,w:b.hi[0]-b.lo[0],gizmoRing:gizmo.children.filter(c=>c.userData.group==='rot'&&c.visible).map(c=>c.userData.axis)};});
  assert(o.yaw===45&&o.w>1.35&&o.w<1.55,'Turning did not make it solid again: '+JSON.stringify(o));
@@ -104,6 +107,7 @@ try{
  await page.locator('#worldObjpitch').fill('90');await page.locator('#worldObjpitch').press('Enter');
  assert(await page.evaluate(p=>{fleetScene();return gizmo.position.distanceTo(new THREE.Vector3(...p))<1e-6&&new THREE.Box3().setFromObject(worldObj(wedit.sel).g).getCenter(new THREE.Vector3()).distanceTo(gizmo.position)<1e-5;},pivot),'Model and handles must rotate around a fixed centre');
  await page.locator('#worldObjpitch').fill('0');await page.locator('#worldObjpitch').press('Enter');
+ await page.locator('[data-page=Collision]').click();
  await page.getByText('Generate boxes',{exact:true}).click();
  assert(await page.evaluate(()=>worldObj(wedit.sel).boxes.length>0&&!!solidVis));
  // Dropped on a drone: Done starts that drone again, and the simulation runs on.
@@ -250,6 +254,21 @@ try{
  });
  await page.waitForFunction(id=>worldObj(id)?.base,boxId);
  assert(await page.evaluate(id=>worldObj(id).primitiveBox&&worldObj(id).size[0]===3,boxId));
+ // Scale by dragging a cube handle. The camera and pivot stay fixed.
+ await page.locator('#worldFrame').click();
+ await page.keyboard.press('r');
+ const drag=await page.evaluate(()=>{
+   fleetScene();renderer.render(scene,camera);
+   const r=vpEl.getBoundingClientRect(),p=gizmo.position.clone(),k=gizmo.scale.x;
+   const screen=t=>{const v=p.clone().add(new THREE.Vector3(k*t,0,0)).project(camera);return [r.left+(v.x+1)*r.width/2,r.top+(1-v.y)*r.height/2];};
+   return {tool:wedit.tool,p:p.toArray(),a:screen(.77),b:screen(1.02)};
+ });
+ assert.strictEqual(drag.tool,'scale');
+ await page.mouse.move(...drag.a);await page.mouse.down();await page.mouse.move(...drag.b,{steps:6});await page.mouse.up();
+ assert(await page.evaluate(p=>{
+   const o=worldObj(wedit.sel),b=worldObjBounds(o);
+   return o.scale>1&&editorPivot(o).distanceTo(new THREE.Vector3(...p))<1e-6&&Math.abs(b.hi[0]-b.lo[0]-3*o.scale)<.001;
+ },drag.p),'Scale must resize the model and collision around the same pivot');
  // Picking a drone ends the edit.
  await page.selectOption('#droneSelect',await page.evaluate(()=>fleet.drones[0].id));
  assert(await page.evaluate(()=>!wedit.on&&fleet.selected),'Selecting a drone should end editing objects');

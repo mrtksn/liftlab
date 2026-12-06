@@ -630,12 +630,13 @@ function updateScene(selected = true) {
 // Shared preview framing for import properties and the world animation editor.
 function viewOverlayFrame(node) {
   const view=vpEl.getBoundingClientRect(),panel=node.getBoundingClientRect(),w=view.width,h=view.height,bottom=panel.width>w*.7;
-  const x=12,y=Math.min(130,h*.2),width=Math.max(100,bottom?w-24:panel.left-view.left-24),height=Math.max(100,(bottom?panel.top-view.top:h-12)-y);
+  const left=!bottom&&panel.left-view.left<w/2;
+  const x=left?panel.right-view.left+12:12,y=Math.min(130,h*.2),width=Math.max(100,bottom?w-24:left?w-x-12:panel.left-view.left-24),height=Math.max(100,(bottom?panel.top-view.top:h-12)-y);
   return {w,h,dx:w/2-(x+width/2),dy:h/2-(y+height/2),scale:Math.max(1,h/Math.min(width,height))};
 }
 function updateCamera() {
   stepCamAnim();
-  const importFrame = (typeof partImportFrame === 'function' ? partImportFrame() : null)||(typeof worldMotionEditor!=='undefined'&&worldMotionEditor.id?viewOverlayFrame($('#worldPanel')):null), dist = cam.dist * (importFrame?.scale || 1);
+  const importFrame = (typeof partImportFrame === 'function' ? partImportFrame() : null)||(typeof worldEditOn==='function'&&worldEditOn()?viewOverlayFrame($('#worldPanel')):null), dist = cam.dist * (importFrame?.scale || 1);
   const ce = Math.cos(cam.el);
   if (camera.isOrthographicCamera) {   // frame what the perspective camera shows at the orbit's centre
     const h = dist * Math.tan(perspCam.fov * D2R / 2), w = h * perspCam.aspect;

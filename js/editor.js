@@ -28,8 +28,10 @@ function buildGizmo() {
     const g = new THREE.Group(); g.userData = { kind: 'move', axis: i, group: 'move' };
     const shaft = vis(new THREE.CylinderGeometry(0.012, 0.012, 0.72, 10).translate(0, 0.36, 0), cols[i]);
     const head = vis(new THREE.ConeGeometry(0.045, 0.16, 16).translate(0, 0.8, 0), cols[i]);
-    g.add(shaft, head, hit(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 8).translate(0, 0.45, 0), { kind: 'move', axis: i }));
-    toAxis(g, i); gizmo.add(g); handleVis.push({ kind: 'move', axis: i, meshes: [shaft, head], base: 1 });
+    const cube=vis(new THREE.BoxGeometry(.105,.105,.105).translate(0,.77,0),cols[i]);
+    cube.visible=false;cube.name='scaleTip';head.name='moveTip';
+    g.add(shaft, head, cube, hit(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 8).translate(0, 0.45, 0), { kind: 'move', axis: i }));
+    toAxis(g, i); gizmo.add(g); handleVis.push({ kind: 'move', axis: i, meshes: [shaft, head, cube], base: 1 });
   }
   const planes = [[0, 1, 2], [1, 2, 0], [0, 2, 1]];   // [u, v, normal]
   for (const [u, v, n] of planes) {
@@ -355,6 +357,10 @@ function updateEditView() {
     gizmo.scale.setScalar(viewDist(gizmo.position) * 0.16);
     const rots = rotAxesFor(c);
     gizmo.children.forEach(ch => {
+      if(ch.userData.group==='move'){
+        ch.getObjectByName('moveTip').visible=true;
+        ch.getObjectByName('scaleTip').visible=false;
+      }
       if (ch.userData.group === 'rot') ch.visible = rots.includes(ch.userData.axis);
     });
   }
