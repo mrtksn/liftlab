@@ -91,8 +91,8 @@ async function partImportDetail(detail) {
 }
 function partImportPanel() {
   const c = partImport.draft;
-  const panel = partImport.panel = el('aside', { class: 'view-overlay part-import-panel', 'aria-label': partImport.phase==='import'?'Import object model':'Object copy properties' });
-  panel.append(el('div', { class: 'dialog-toolbar' }, el('h2', { text: partImport.phase === 'import' ? 'Import to object library' : partImport.editId ? 'Edit object copy' : 'Use object on drone' }), UI.button({ class: 'btn btn-sm', id: 'partImportCancel', onclick: partImportCancel }, 'Cancel')));
+  const panel = partImport.panel = el('aside', { class: 'view-overlay part-import-panel', 'aria-label': partImport.hints?.newWorld?'Create survey world':partImport.phase==='import'?'Import object model':'Object copy properties' });
+  panel.append(el('div', { class: 'dialog-toolbar' }, el('h2', { text: partImport.hints?.newWorld ? 'New survey world' : partImport.phase === 'import' ? 'Import to object library' : partImport.editId ? 'Edit object copy' : 'Use object on drone' }), UI.button({ class: 'btn btn-sm', id: 'partImportCancel', onclick: partImportCancel }, 'Cancel')));
   if (!c) { panel.append(el('p', { class: 'hint', text: 'Reading and making the model solid…' })); $('.view').append(panel); return; }
   if(partImport.phase === 'import'){objectImportFields(panel,c);$('.view').append(panel);return;}
   const name = UI.input({ type: 'text', id: 'partImportName', value: c.name, maxlength: 60 }); name.addEventListener('input', () => { c.name = name.value.trim() || 'Object'; });

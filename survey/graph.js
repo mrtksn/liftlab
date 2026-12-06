@@ -949,7 +949,7 @@ function renderShown(){
   }
 }
 
-// Send to World ---------------------------------------------------------------------------------
+// Create world ---------------------------------------------------------------------------------
 // Inside LiftLab (its Room Survey dialog, which shares this page's origin), the viewer's button sends what the viewer
 // shows to LiftLab's World editor as one model: surfaces (meshes, polygons, triangles), points (landmarks, depth
 // points, splat centres, with their colours) and paths (camera paths). It goes as the view shows it: the map's
@@ -985,7 +985,7 @@ function updateSendWorld(){
   const button=$('sendWorld'),host=liftlabWindow();
   button.hidden=!host;
   button.disabled=!scene.layers.some(l=>l.mesh?.patches?.length||l.solid||l.points?.length||l.splats||l.line?.length||l.poses?.length);
-  button.title=button.disabled?'Connect something spatial to the viewer: surfaces, points, splats or a path.':'Send what the viewer shows to LiftLab’s World editor';
+  button.title=button.disabled?'Connect something spatial to the viewer: surfaces, points, splats or a path.':'Create a separate LiftLab world from the visible layers';
 }
 $('sendWorld').onclick=()=>{
   const host=liftlabWindow(),say=$('sendWorldSay'),button=$('sendWorld');

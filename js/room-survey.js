@@ -6,7 +6,7 @@
 // tells the page where that server is. Only this computer's addresses: the page shows and runs what the server sends.
 //
 // Survey data reaches the World one way, as a model in the World editor's object import (js/object-library.js):
-// from the survey viewer's Send to World (a 'liftlab-survey-scene' message from the frame), or from a saved survey
+// from the survey viewer's Create world (a 'liftlab-survey-scene' message from the frame), or from a saved survey
 // map file (survey.json, format liftlab-room-survey-v1). surveyModel() turns either into one Z-up OBJ.
 
 // Turn survey data into a World object import. data: {name, units ('m' | 'relative'), levelled, scale (an output's
@@ -15,6 +15,8 @@
 async function surveyToWorld(data) {
   try {
     const room = surveyModel(data);
+    $("#surveyDlg").close();
+    $("#newWorldDlg").close();
     if (fleet.selected && !fleetSelect(null)) throw Error('Finish what the selected drone is doing, then send it again.');
     worldEditSet(true);
     if (!worldEditOn()) throw Error('The World editor can\'t open now (a live drone or another edit is active).');
@@ -23,7 +25,7 @@ async function surveyToWorld(data) {
     const parts = [[room.triangles, 'triangle'], [room.points, 'point'], [room.paths, 'path']].filter(([n]) => n)
       .map(([n, what]) => n.toLocaleString() + ' ' + what + (n === 1 ? '' : 's'));
     const said = wedit.say, started = await objectImportStart([file], 'world', {
-      up: 'z', units: room.metres ? 'm' : 'custom', scale: room.scale?.k, worldCollision: room.triangles ? 'mesh' : 'boxes',
+      newWorld: true, up: 'z', units: room.metres ? 'm' : 'custom', scale: room.scale?.k, worldCollision: room.triangles ? 'mesh' : 'boxes',
       say: parts.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' from the survey' +
         (room.triangles ? '' : ' (no surfaces, so nothing to collide with)') + '. ' +
         (room.metres ? 'Measured in metres from the range sensor.' : room.scale ? room.scale.text
@@ -32,7 +34,7 @@ async function surveyToWorld(data) {
     });
     // It says why it failed in the World editor's message; without a new message, it couldn't start.
     if (!started) throw Error(wedit.say !== said && wedit.say ? wedit.say : 'Another import or edit is open in LiftLab.');
-    return { ok: true, text: 'In LiftLab’s World editor: check its size, then Save to object library and Place in world.' };
+    return { ok: true, text: 'Check the size and name in LiftLab, then choose Create world.' };
   } catch (err) { return { ok: false, text: err.message }; }
 }
 
@@ -202,6 +204,7 @@ function surveyScale(s) {
     link.textContent = 'Connected to ' + base;
   }
   byId('surveyWorkspace').onclick = () => {
+    byId('newWorldDlg').close();
     if (!addr.value) addr.value = saved();
     if (!dlg.open) dlg.showModal();
     connect();
@@ -211,7 +214,7 @@ function surveyScale(s) {
   byId('surveyRetry').onclick = connect;
   byId('surveyClose').onclick = () => dlg.close();
 
-  // Send to World from the survey viewer: only from this page's own frame.
+  // Create world from the survey viewer: only from this page's own frame.
   addEventListener('message', async e => {
     if (e.origin !== location.origin || e.source !== frame.contentWindow || e.data?.type !== 'liftlab-survey-scene') return;
     const { ok, text } = await surveyToWorld(e.data);

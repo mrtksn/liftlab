@@ -23,7 +23,7 @@ dynamic replanning.
 
 Each drone has its own mapper settings, saved with the fleet. Snapshots, height selection and routes stay with
 the drone while switching in this session. Reloading the page clears them. Room Survey capture and adding
-geometry to the shared scene remain in World settings.
+geometry to the shared scene are available from World → New.
 
 With the drone hovering, choose **Use World** or **Use camera grid**, then **Start at drone**, pick B and press
 **Follow in simulator**. The orange ring tracks the drone. **Stop route** cancels following. Switching drones,

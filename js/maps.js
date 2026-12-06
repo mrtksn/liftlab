@@ -37,6 +37,7 @@ function mapUiSync() {
   }
   sel.value = current ? current.id : terrain.kind;
   const busy = maps.busy || wedit.busy || worldSounds.uploads>0;
+  $('#newWorld').disabled = busy || !maps.ready;
   sel.disabled = busy || !maps.ready;
   $('#terrainNew').disabled = busy || terrain.kind === 'open';
   for (const id of ['mapSave', 'mapExport', 'mapImport', 'mapDelete']) $('#' + id).disabled = busy || !maps.ready || (id === 'mapDelete' && !current);
@@ -194,3 +195,71 @@ $('#mapDelete').addEventListener('click', () => mapTask(async () => {
   await mapDbDo('readwrite', s => s.delete(m.id)); maps.list = maps.list.filter(x => x.id !== m.id); maps.current = null;
   fleetSave(); mapSay(`Deleted saved map “${m.name}”.`);
 }));
+
+function unusedWorldName(label) {
+  const base = label.trim().slice(0,60) || 'Untitled world';
+  const names = new Set([...maps.list.map(m=>m.name), ...Object.values(TERRAINS).map(t=>t.label)]);
+  let name=base;
+  for(let i=2;names.has(name);i++){
+    const suffix=' ('+i+')';
+    name=base.slice(0,60-suffix.length)+suffix;
+  }
+  return name;
+}
+
+// Stage both records before switching. Keep an edited layout as a separate
+// snapshot so creating a world never overwrites a previously saved version.
+async function createWorld(label,objects=[],files=[]) {
+  const ok=await mapTask(async()=>{
+    if(!fleetCanSelect()) throw Error('Finish the current edit first.');
+    const previous=maps.list.find(m=>m.id===maps.current), snapshot=mapSnapshot();
+    if(previous ? JSON.stringify(previous.world)!==JSON.stringify(snapshot) : snapshot.objects.length || wedit.changed){
+      const backup={...await mapCollect(unusedWorldName((previous?.name || TERRAINS[terrain.kind].label)+' edits')),id:newObjId('map-'),at:Date.now()};
+      await mapDbDo('readwrite',s=>s.put(backup));
+      maps.list.unshift(backup);
+    }
+    const m={id:newObjId('map-'),name:unusedWorldName(label),at:Date.now(),files,sounds:[],
+      world:{...snapshot,map:{kind:'open',seed:1},objects}};
+    await mapDbDo('readwrite',s=>s.put(m));
+    maps.list.unshift(m);
+    if(fleet.selected && !fleetSelect(null)) throw Error('World saved. Select it when the current edit ends.');
+    await mapApply(m,m.id);
+    if(objects.length){
+      const room=worldObj(objects[0].id);
+      worldEditSelect(room.id);
+      worldEditLookAt(room);
+    }
+  });
+  if(!ok) throw Error($('#mapSay').textContent || 'Finish the current edit before creating a world.');
+}
+
+async function createSurveyWorld(c,generation){
+  const asset=objectAsset(c), rec=worldObjects.files.get(asset.fileId);
+  const {base,size}=standModel(await parseModel(rec),asset.up);
+  if(generation!==partImport.generation){disposeGroup(base);return;}
+  const room={id:newObjId('o'),fileId:asset.fileId,name:asset.name,pos:[0,0,0],yaw:0,
+    scale:asset.scale,units:asset.units,up:asset.up,detail:'medium',collision:partImport.hints.worldCollision,size,boxes:[]};
+  let objects;
+  objGroup(room);
+  try {
+    showModel(room,base);
+    worldObjSolidify(room);
+    objects=worldObjectsSnapshot([room]);
+  } finally { disposeObj(room); }
+  partImportEnd();
+  try { await createWorld(room.name,objects,[rec]); }
+  catch(e){worldEditSay(e.message);mapSay(e.message);}
+}
+
+$('#newWorld').onclick=()=>{
+  $('#surveyStatus').textContent='';
+  $('#newWorldName').value=unusedWorldName('Untitled world');
+  $('#newWorldDlg').showModal();
+  $('#newWorldName').select();
+};
+$('#blankWorld').onsubmit=async e=>{
+  e.preventDefault();
+  $('#newWorldDlg').close();
+  try { await createWorld($('#newWorldName').value); }
+  catch(err){$('#surveyStatus').textContent=err.message;$('#newWorldDlg').showModal();}
+};

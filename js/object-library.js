@@ -110,14 +110,15 @@ function objectImportFields(panel,c) {
   const up=UI.select({id:'objectImportUp'},el('option',{value:'y',text:'Y up'}),el('option',{value:'z',text:'Z up'}));up.value=c.model.up;
   up.addEventListener('change',async()=>{if(partImport.busy)return;const generation=partImport.generation;partImport.busy=true;
     try{c.model.up=up.value;const base=await partModelBase(c);if(generation!==partImport.generation)return;const bounds=new THREE.Box3().setFromObject(base),v=new THREE.Vector3();bounds.getSize(v);c.model.rawSize=v.toArray();partSolidifyDraft(c,base);partDraftRefresh();objectPreviewFrame(c);size.refresh();}catch(e){$('#objectImportSay').textContent=e.message;}finally{if(generation===partImport.generation)partImport.busy=false;}});
-  panel.append(el('p',{class:'hint',text:'Set the model name, file units, orientation and default size. Physical properties and collision geometry belong to each copy when you use it.'}),
-    UI.field({label:'Name'},name),UI.field({label:'File units'},units),UI.field({label:'Up in file'},up),size.node,el('p',{id:'partImportDims',class:'hint'}),
-    el('p',{id:'objectImportSay',role:'status',class:'hint'}),UI.button({class:'btn primary',id:'objectImportSave',onclick:objectImportSave},'Save to object library'));
+  panel.append(el('p',{class:'hint',text:partImport.hints?.newWorld?'Check the world name, orientation and size. This scan will be centered in its own world.':'Set the model name, file units, orientation and default size. Physical properties and collision geometry belong to each copy when you use it.'}),
+    UI.field({label:partImport.hints?.newWorld?'World name':'Name'},name),UI.field({label:'File units'},units),UI.field({label:'Up in file'},up),size.node,el('p',{id:'partImportDims',class:'hint'}),
+    el('p',{id:'objectImportSay',role:'status',class:'hint'}),UI.button({class:'btn primary',id:'objectImportSave',onclick:objectImportSave},partImport.hints?.newWorld?'Create world':'Save to object library'));
 }
 async function objectImportSave() {
   if(partImport.busy||!partImport.draft)return;const c=partImport.draft,generation=partImport.generation,context=partImport.context;
   partImport.busy=true;$('#objectImportSave').disabled=true;
-  try {const old=partImport.asset,asset={...old,...objectAsset(c)};if(partImport.hints?.worldCollision)asset.worldCollision=partImport.hints.worldCollision;await objectLibraryKeep(asset,worldObjects.files.get(c.model.fileId));if(generation!==partImport.generation)return;
+  try {if(partImport.hints?.newWorld){await createSurveyWorld(c,generation);return;}
+    const old=partImport.asset,asset={...old,...objectAsset(c)};if(partImport.hints?.worldCollision)asset.worldCollision=partImport.hints.worldCollision;await objectLibraryKeep(asset,worldObjects.files.get(c.model.fileId));if(generation!==partImport.generation)return;
     // Library changes do not alter copies already placed in the world or on drones.
     const wasEditing=partImport.wasEditing,wasRunning=partImport.wasRunning;partImportEnd();if(context==='drone'&&!wasEditing)setEditMode(false);if(context==='world')running=wasRunning;
     objectLibraryOpen(context);

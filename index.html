@@ -15,7 +15,7 @@
 <div class="app">
   <header class="bar" id="topBar">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 838a6c900d</small>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 7bc519de34</small>
         <div class="seg view-tabs" role="group" aria-label="View">
           <button type="button" id="viewSim" aria-pressed="true" title="The simulator: the 3D view, the drone and its panels">Simulator</button><button type="button" id="viewLab" aria-pressed="false" title="The FC lab: the design's program, to edit, send and run (the simulator carries on behind it)">FC lab</button>
         </div>
@@ -64,6 +64,7 @@
           <option value="parkour">Parkour city</option>
           <option value="city">Full-scale city</option>
         </select>
+        <button class="btn" id="newWorld" type="button">New</button>
         <button class="btn icon" id="terrainNew" type="button" aria-label="Build another city" title="Build another city">
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5.4" cy="5.4" r="1.2"/><circle cx="10.6" cy="10.6" r="1.2"/><circle cx="8" cy="8" r="1.2"/></svg>
         </button>
@@ -78,7 +79,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build 838a6c900d</small>
+      <small class="app-build" data-liftlab-build>Build 7bc519de34</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -280,12 +281,6 @@ nice -n 10 python3 pi_navigation.py</pre></div>
             </div>
             <p class="hint">Map files include available 3D models and textures. Drone designs stay in the simulation.</p>
             <p class="map-say" id="mapSay" role="status"></p>
-          </section>
-          <section class="sec"><h2>Room survey</h2>
-            <div class="hrow"><button class="btn btn-sm primary" id="surveyWorkspace" type="button">Room Survey…</button>
-              <button class="btn btn-sm" id="surveyOpen" type="button">Open survey map…</button>
-              <input type="file" id="surveyFile" accept=".json" hidden></div>
-            <p class="hint" id="surveyStatus" role="status">Record walks and process them with the survey server on this computer, then Send to World from its viewer. A saved survey map (the survey page's map download) comes in the same way: its landmarks and camera path as a World object.</p>
           </section>
           <section class="sec world-objs" id="worldObjSec"><h2>Objects <small id="worldObjCount"></small></h2><div class="world-obj-body" id="worldObjBody"></div></section>
           <section class="sec"><h2>Environment</h2><div class="sp" id="spFields"></div></section>
@@ -534,6 +529,23 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <p class="hint" id="liveNoBt" hidden>This browser has no Web Bluetooth here. Use Chrome or Edge on a computer or Android (not Safari, Firefox or iOS), with the page served over https or from localhost.</p>
         <p class="hint" id="liveDlgMsg" role="status"></p>
         <div class="ask-btns"><button class="btn" type="button" id="liveClose">Cancel</button><button class="btn primary" type="button" id="liveFind">Find the drone</button></div>
+      </dialog>
+      <dialog class="ask" id="newWorldDlg" aria-labelledby="newWorldTitle">
+        <h2 id="newWorldTitle">New world</h2>
+        <form id="blankWorld">
+          <h3>Start from scratch</h3>
+          <p class="hint">Create an empty world with a flat ground plane.</p>
+          <input id="newWorldName" aria-label="World name" maxlength="60" placeholder="World name">
+          <button class="btn primary">Create empty world</button>
+        </form>
+        <h3>Start from a survey</h3>
+        <p class="hint">Record or reopen a scan in Room Survey and choose Create world in the viewer. You can also load a downloaded survey file.</p>
+        <button class="btn" id="surveyWorkspace">Room Survey…</button>
+        <button class="btn" id="surveyOpen">Open survey file…</button>
+        <input type="file" id="surveyFile" accept=".json" hidden>
+        <p class="hint">Each new world is saved separately in this browser. Switching worlds restarts flights.</p>
+        <p id="surveyStatus" role="status"></p>
+        <form method="dialog"><button class="btn">Cancel</button></form>
       </dialog>
       <dialog class="ask survey-dlg" id="surveyDlg" aria-labelledby="surveyTitle">
         <div class="survey-head">
@@ -839,20 +851,20 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/drone-context.js?v=b7075d943b"></script>
 <script src="js/fleet.js?v=4c42675f99"></script>
 <script src="js/fleet-collisions.js?v=0f07b736ea"></script>
-<script src="js/room-survey.js?v=d4be0b031c"></script>
+<script src="js/room-survey.js?v=ff5813da7e"></script>
 <script src="js/room-route.js?v=c8109de89d"></script>
 <script src="js/route-flight.js?v=e58149d9e8"></script>
 <script src="js/floor-map-ui.js?v=45cda68103"></script>
 <script src="js/room-route-ui.js?v=4836722eba"></script>
 <script src="js/sim-mapper.js?v=07aa493cb1"></script>
-<script src="js/world-objects.js?v=8c5231a7ff"></script>
+<script src="js/world-objects.js?v=86c2509911"></script>
 <script src="js/world-animation.js?v=fd5b55b7bc"></script>
 <script src="js/world-animation-audio.js?v=6f68161671"></script>
 <script src="js/world-edit.js?v=18e5618ad6"></script>
 <script src="js/replay.js?v=d52f007fcb"></script>
-<script src="js/maps.js?v=af04a6fb74"></script>
-<script src="js/part-import.js?v=a96fdccf37"></script>
-<script src="js/object-library.js?v=1f4a81e8fd"></script>
+<script src="js/maps.js?v=e53956212f"></script>
+<script src="js/part-import.js?v=e88e0e60ea"></script>
+<script src="js/object-library.js?v=96ee0391bb"></script>
 <script src="js/part-edit-ui.js?v=3bf10977ce"></script>
 <script>boot();</script>
 <script src="js/section-nav.js?v=786c511371"></script>

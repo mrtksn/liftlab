@@ -36,6 +36,16 @@ try{
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&objectLibrary.ready);
 
+  await page.click('#newWorld');
+  await page.setInputFiles('#surveyFile',{name:'survey.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+    format:'liftlab-room-survey-v1',run:'file test',units:'m',points:room.points,poses:room.viewpoints.map(xyz=>({xyz}))
+  }))});
+  await page.waitForSelector('#objectImportSave');
+  assert.strictEqual(await page.textContent('#objectImportSave'),'Create world');
+  await page.click('#partImportCancel');
+  assert(await page.evaluate(()=>!maps.current&&worldObjects.list.length===0));
+  await page.evaluate(()=>worldEditSet(false));
+
   // The frame posts, as the survey page does (survey/graph.js sendToWorld); replies come back to it.
   const send=data=>page.evaluate(data=>new Promise(resolve=>{
     const w=document.getElementById('surveyFrame').contentWindow;
@@ -82,12 +92,10 @@ try{
   const busy=await send({...room,id:'t1b'});
   assert(!busy.ok&&/Another import or edit is open/.test(busy.text),JSON.stringify(busy));
 
-  // Save to the library, place it: the copy collides with its triangles.
-  await page.locator('#objectImportSave').click();
-  await page.locator('#objectLibraryDlg [data-object-use]').first().click();
-  await page.waitForFunction(()=>worldObjects.list.length===1&&!wedit.busy);
-  r=await page.evaluate(()=>({collision:worldObjects.list[0].collision,asset:objectLibrary.list[0].worldCollision}));
-  assert.strictEqual(r.collision,'mesh');assert.strictEqual(r.asset,'mesh');
+  await page.click('#objectImportSave');
+  await page.waitForFunction(()=>maps.current&&!maps.busy&&worldObjects.list[0]?.collision==='mesh');
+  const first=await page.evaluate(()=>maps.current);
+  assert(await page.evaluate(()=>terrain.kind==='open'&&worldObjects.list.length===1));
 
   // Only points and a path: drawn, nothing to collide with.
   await page.evaluate(()=>worldEditSet(false));
@@ -96,9 +104,8 @@ try{
   r=await page.evaluate(()=>({say:$('#objectImportSay').textContent,hint:partImport.hints.worldCollision}));
   assert(/^3 points and 1 path from the survey \(no surfaces/.test(r.say)&&r.hint==='boxes',JSON.stringify(r));
   await page.locator('#objectImportSave').click();
-  await page.locator('#objectLibraryDlg [data-object-use]').first().click();
-  await page.waitForFunction(()=>worldObjects.list.length===2&&!wedit.busy);
-  r=await page.evaluate(()=>{const o=worldObjects.list[1];let pts=0;o.base.traverse(m=>{if(m.isPoints)pts+=m.geometry.attributes.position.count;});return {boxes:o.boxes.length,pts};});
+  await page.waitForFunction(id=>maps.current!==id&&!maps.busy&&worldObjects.list.length===1&&worldObjects.list[0].base,first);
+  r=await page.evaluate(()=>{const o=worldObjects.list[0];let pts=0;o.base.traverse(m=>{if(m.isPoints)pts+=m.geometry.attributes.position.count;});return {boxes:o.boxes.length,pts};});
   assert(r.boxes===0&&r.pts===3,'points-only copy '+JSON.stringify(r));
   await page.evaluate(()=>worldEditSet(false));
   reply=await send({...room,id:'t6',polygons:[],points:[],paths:[]});
@@ -126,6 +133,15 @@ try{
   reply=await send(many);
   assert(!reply.ok&&/100,000/.test(reply.text),reply.text);
 
+  assert(await page.evaluate(first=>maps.current!==first && maps.list.find(m=>m.id===first).name!==maps.list.find(m=>m.id===maps.current).name,first));
+  await page.click('#newWorld');
+  await page.fill('#newWorldName','Empty test');
+  await page.click('#blankWorld button');
+  await page.waitForFunction(()=>!maps.busy&&worldObjects.list.length===0&&terrain.kind==='open');
+  await page.reload();
+  await page.waitForFunction(()=>maps.ready);
+  await page.selectOption('#terrainSel',first);
+  await page.waitForFunction(()=>!maps.busy&&worldObjects.list[0]?.collision==='mesh');
   assert.deepStrictEqual(errors,[]);
   console.log('Room survey to World: surfaces, points and paths, orientation, doorway, mesh collision, ToF size and refusals passed');
 }catch(e){console.error(e);process.exitCode=1;}finally{await browser?.close();server.close();}})();
