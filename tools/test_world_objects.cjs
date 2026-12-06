@@ -236,6 +236,20 @@ try{
    if(!o?.cityKey||terrain.city.length!==n-1||!terrain.boxes.some(b=>b.obj===o.id)||!worldObjectsSnapshot().some(x=>x.cityKey===o.cityKey))return false;
    worldObjRemove(o);return terrain.city.length===n;
  },cityClick.n),'City clicks must replace the original collider and restore it on reset');
+ await page.evaluate(()=>worldEditSelect(null));
+ await page.locator('[aria-label="Select city block"]').selectOption('0');
+ assert(await page.evaluate(()=>!!worldObj(wedit.sel).cityKey));
+ await page.locator('#boxDimension2').fill('2.5');await page.locator('#boxDimension2').press('Enter');
+ assert(await page.evaluate(()=>Math.abs(worldObj(wedit.sel).size[2]-2.5)<1e-6));
+ await page.locator('#createWorldBox').click();
+ await page.locator('#boxDimension0').fill('3');await page.locator('#boxDimension0').press('Enter');
+ const boxId=await page.evaluate(()=>{
+   const o=worldObj(wedit.sel);
+   if(o.cityKey||o.size[0]!==3||o.size[1]!==1||!terrain.boxes.some(b=>b.obj===o.id&&Math.abs(b.hi[0]-b.lo[0]-3)<1e-5))throw Error('Box dimensions or collision mismatch');
+   worldObjectsRestore(worldObjectsSnapshot());return o.id;
+ });
+ await page.waitForFunction(id=>worldObj(id)?.base,boxId);
+ assert(await page.evaluate(id=>worldObj(id).primitiveBox&&worldObj(id).size[0]===3,boxId));
  // Picking a drone ends the edit.
  await page.selectOption('#droneSelect',await page.evaluate(()=>fleet.drones[0].id));
  assert(await page.evaluate(()=>!wedit.on&&fleet.selected),'Selecting a drone should end editing objects');

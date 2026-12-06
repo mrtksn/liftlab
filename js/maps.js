@@ -145,7 +145,7 @@ function mapDecode(doc) {
     for (let i = 0; i < o.boxes.length; i += 6) for (let k = 0; k < 3; k++) if (o.boxes[i + k] > o.boxes[i + k + 3]) bad('solid shape bounds');
     checkBoxRefs(o);
     if(![o.roll??0,o.pitch??0].every(v=>Number.isFinite(v)&&Math.abs(v)<=360))bad('object rotation');
-    return {cityKey:typeof o.cityKey==="string"?o.cityKey:undefined,roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), id: o.id, fileId: o.fileId, name: String(o.name || 'Object').slice(0, 60), pos: o.pos.slice(), size: o.size.slice(), yaw: o.yaw, scale: o.scale, h: o.h, up: o.up, units: Object.hasOwn(WORLD_OBJ_UNITS, o.units) ? o.units : 'custom', detail: o.detail, collision:o.collision || "boxes", ...(o.collision === "mesh" ? {triangles:o.triangles.slice()} : {}), boxes: o.boxes.slice(), ...(o.animation?{animation:worldMotionValidate(o.animation)}:{}) };
+    return {primitiveBox:o.primitiveBox===true,cityKey:typeof o.cityKey==="string"?o.cityKey:undefined,roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), id: o.id, fileId: o.fileId, name: String(o.name || 'Object').slice(0, 60), pos: o.pos.slice(), size: o.size.slice(), yaw: o.yaw, scale: o.scale, h: o.h, up: o.up, units: Object.hasOwn(WORLD_OBJ_UNITS, o.units) ? o.units : 'custom', detail: o.detail, collision:o.collision || "boxes", ...(o.collision === "mesh" ? {triangles:o.triangles.slice()} : {}), boxes: o.boxes.slice(), ...(o.animation?{animation:worldMotionValidate(o.animation)}:{}) };
   });
   if (!Array.isArray(doc.files) || doc.files.length > objects.length) bad('model files');
   const fileIds = new Set(); let bytes = 0;
