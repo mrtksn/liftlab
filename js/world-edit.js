@@ -97,8 +97,9 @@ function worldObjCollisionFields(o) {
   const button=(label,onclick)=>UI.button({class:'btn btn-sm',onclick},label);
   const hint=text=>el('p',{class:'hint',text});
   const refresh=()=>{worldEditSolidShown(o);worldEditChanged();worldEditRender();};
-  const rebuild=()=>{
+  const rebuild=(mode=o.collision,detail=o.detail)=>{
     if(o.boxRefs&&!confirm('Replace all edited boxes with shapes generated from the model?'))return;
+    o.collision=mode;o.detail=detail;wedit.showSolid=true;
     delete o.boxRefs;wedit.boxIndex=undefined;worldObjSolidify(o);refresh();
   };
   const panel=el('div',{class:'solid-shape-controls'},el('strong',{text:'Collision geometry'}));
@@ -108,22 +109,34 @@ function worldObjCollisionFields(o) {
   panel.append(el('label',{class:'world-obj-chk'},show,' Show collision shapes'));
   if(!o.base)return panel;
   // Saved box-mode maps omit triangles. Inspect the source before offering mesh mode.
-  let mesh=false;
-  o.base.traverse(m=>{if(m.isMesh&&m.geometry.attributes.position?.count>=3)mesh=true;});
-  if(o.boxRefs){
-    panel.append(hint('Custom boxes stay aligned with the world axes. Turning the object fits each box around its rotated corners.'),button('Reset to generated shapes',rebuild));
-  }else if(mesh){
+  let mesh=false,points=false;
+  o.base.traverse(m=>{if(m.isMesh&&m.geometry.attributes.position?.count>=3)mesh=true;if(m.isPoints)points=true;});
+  if(mesh){
     panel.append(el('div',{class:'seg',role:'group','aria-label':'Collision geometry'},
       ...[['mesh','Follows model'],['boxes','Filled boxes']].map(([key,label])=>UI.button({
         'data-collision':key,'aria-pressed':String((o.collision||'boxes')===key),
-        onclick:()=>{o.collision=key;rebuild();}
+        onclick:()=>{if(key!==o.collision)rebuild(key);}
       },label))));
-    if(o.collision==='mesh'){
-      panel.append(hint(o.triangles.length/9+' triangles. Choose Filled boxes to edit individual shapes.'));
-      return panel;
-    }
-    panel.append(UI.field({label:'Box detail'},solidDetailControl(o.detail,key=>{o.detail=key;rebuild();})));
   }
+  if(mesh||points){
+    let detail=o.detail;
+    const levels=solidDetailControl(detail,key=>{
+      detail=key;
+      for(const node of levels.children)node.setAttribute('aria-pressed',String(node.dataset.solidDetail===key));
+      if(mesh&&!o.boxRefs&&o.collision!=='mesh')rebuild('boxes',key);
+    });
+    panel.append(UI.field({label:'Box detail'},levels),button('Generate boxes',()=>{
+      if(mesh)return rebuild('boxes',detail);
+      if(o.boxes.length&&!confirm('Replace existing boxes with boxes around scan points?'))return;
+      generatePointBoxes(o,detail);wedit.showSolid=true;wedit.boxIndex=0;refresh();
+    }));
+    if(!mesh)panel.append(hint('Boxes follow occupied scan cells. Sparse scans can leave gaps. The camera path is excluded.'));
+  }
+  if(o.collision==='mesh'){
+    panel.append(hint(o.triangles.length/9+' triangles. Generate boxes to edit individual shapes.'));
+    return panel;
+  }
+  if(o.boxRefs)panel.append(hint('Custom boxes stay aligned with world axes. Generating again replaces manual edits.'));
   const i=Math.min(wedit.boxIndex??0,o.boxes.length-1), b=o.boxes[i];
   function change(boxes,index,changed){
     const refs=o.boxRefs?.slice()||o.boxes.map(x=>boxReference(o,x));
@@ -176,7 +189,7 @@ function worldObjFields(o) {
   const name = UI.input({ type: 'text', id: 'worldObjName', maxlength: 60, value: o.name, 'aria-label': 'Name' });
   name.addEventListener('change', () => { o.name = name.value.trim().slice(0, 60) || 'Object'; worldObjectsChanged(); worldEditChanged(); worldEditRender(); worldEditMsg(); });
   const at = [0, 1, 2].map(i => num('worldObjPos' + i, 'XYZ'[i] + ' position in metres', f2(o.pos[i]), moveStep(false), v => { o.pos[i] = clamp(v, -5000, 5000); worldEditMoved(o); }));
-  const turn = num('worldObjYaw', 'Turn in degrees', Math.round(o.yaw * 10) / 10, 5, v => { o.yaw = ((v % 360) + 540) % 360 - 180; worldObjSolidify(o); worldEditSolidShown(o); }, { disabled: !can || undefined });
+  const turn = num('worldObjYaw', 'Turn in degrees', Math.round(o.yaw * 10) / 10, 5, v => { const centre=editorPivot(o);o.yaw = ((v % 360) + 540) % 360 - 180; rotateAroundCentre(o,centre);worldObjSolidify(o); worldEditSolidShown(o); }, { disabled: !can || undefined });
   const scale=objectScaleField({id:'worldObjSize',numberId:'worldObjSizeNumber',disabled:!can,get:()=>Math.max(...o.size)*o.scale,set:n=>{
     const ratio=n/(Math.max(...o.size)*o.scale);o.scale*=ratio;o.units='custom';o.h*=ratio;
     o.boxes=o.boxes.map(b=>({lo:b.lo.map(v=>v*ratio),hi:b.hi.map(v=>v*ratio)}));
@@ -196,7 +209,7 @@ function worldObjFields(o) {
     row('Name', name),
     row('Position', ...at, el('span', { class: 'unit', text: 'm' })),
     row('Rotate XYZ', ...['roll','pitch'].map((key,i)=>num('worldObj'+key,'XYZ'[i]+' rotation in degrees',+(o[key]||0).toFixed(2),5,v=>{
-      o[key]=v%360;worldObjSolidify(o);worldEditSolidShown(o);
+      const centre=editorPivot(o);o[key]=v%360;rotateAroundCentre(o,centre);worldObjSolidify(o);worldEditSolidShown(o);
     },{disabled:!can||undefined})), turn, el('span', { class: 'unit', text: '°' })),
     scale.node,
     el('p', { class: 'hint world-obj-dims', id:'worldCopyDims', text: `${dims.map(f2).join(' × ')} m (width × depth × height)` }),
@@ -206,12 +219,21 @@ function worldObjFields(o) {
     el('div', { class: 'hrow world-obj-acts' },
       UI.button({ class: 'btn btn-sm', title: 'Stand it on the ground', onclick: () => { o.pos[2] = -Math.min(0, ...o.boxes.map(b => b.lo[2])); worldEditMoved(o); worldEditChanged(); worldEditRender(); } }, 'Put on the ground'),
       UI.button({ class: 'btn btn-sm', title: 'Another one beside it', onclick: () => { const c = worldObjDuplicate(o); worldEditChanged(); worldEditSelect(c.id); } }, 'Duplicate'),
-      UI.button({ class: 'btn btn-sm', id: 'worldObjRemove', title: 'Take it out of the world', onclick: () => { if (!confirm(`Remove ${o.name} from the world?`)) return; worldObjRemove(o); worldEditChanged(); worldEditSelect(null); } }, 'Remove')));
+      UI.button({ class: 'btn btn-sm', id: 'worldObjRemove', title: 'Take it out of the world', onclick: () => { if (!confirm(o.cityKey?`Restore the original city block and discard edits to ${o.name}?`:`Remove ${o.name} from the world?`)) return; worldObjRemove(o); worldEditChanged(); worldEditSelect(null); } }, o.cityKey?'Restore city block':'Remove')));
 }
 function worldEditMoved(o) { if(o.animation){worldMotionApply(o,0);worldMotionGuides();}else placeGroup(o); worldObjectsChanged(); if (solidVis) solidVis.position.set(...o.pos); }
 function worldEditSolidShown(o) { worldObjShowSolid(wedit.showSolid && wedit.sel === o.id ? o : null); }
 function worldEditSay(t) { wedit.say = t; const n = $('#worldObjSay'); if (n) n.textContent = t; }
-// Centre the view on an object, far enough back to see it whole.
+// standModel centres X/Y and places the bottom at Z=0. Keep that
+// stored origin for old maps, but rotate around the same point as the handles.
+function editorPivot(o){
+  return new THREE.Vector3(0,0,o.size[2]*o.scale/2).applyEuler(objectAngles(o)).add(new THREE.Vector3(...o.pos));
+}
+function rotateAroundCentre(o,centre){
+  const shift=centre.clone().sub(editorPivot(o));
+  o.pos=o.pos.map((x,i)=>Number((x+shift.getComponent(i)).toFixed(12))||0);
+  placeGroup(o);
+}
 function editorBounds(o){
   if(!o.base)return worldObjBounds(o);
   o.g.updateMatrixWorld(true);
@@ -225,10 +247,34 @@ function worldEditLookAt(o) {
 async function worldEditImport(files) { return objectImportStart(files,'world'); }
 
 /* ───────── picking and dragging, through the drone editor's handles (editor.js) ───────── */
-function pickWorldObj(e) {
+// Promote only the clicked procedural block. Its source key suppresses the
+// original in both rendering and physics. The OBJ travels with exported maps.
+function editCityBlock(b){
+  const existing=worldObjects.list.find(o=>o.cityKey===b.cityKey);
+  if(existing)return existing.id;
+  const size=sub(b.hi,b.lo),pos=[b.lo[0]+size[0]/2,b.lo[1]+size[1]/2,b.lo[2]];
+  const geo=new THREE.BoxGeometry(...size).translate(0,0,size[2]/2);
+  const lines=[],a=geo.attributes.position;
+  for(let i=0;i<a.count;i++)lines.push('v '+[a.getX(i),a.getY(i),a.getZ(i)].join(' '));
+  for(let i=0;i<geo.index.count;i+=3)lines.push('f '+[0,1,2].map(j=>geo.index.getX(i+j)+1).join(' '));
+  const rec={id:newObjId('f'),name:'City block',files:[{name:'block.obj',data:new TextEncoder().encode(lines.join('\n')+'\n').buffer}]};
+  const o={id:newObjId('o'),cityKey:b.cityKey,name:b.what||'City block',fileId:rec.id,pos,size,yaw:0,scale:1,units:'m',up:'z',detail:'medium',collision:'boxes',boxes:[]};
+  worldObjects.files.set(rec.id,rec);worldFilePut(rec).then(ok=>{o.unsaved=!ok;});
+  objGroup(o);showModel(o,new THREE.Mesh(geo,worldObjMats.plain));
+  worldObjects.list.push(o);worldObjSolidify(o);worldEditChanged();
+  return o.id;
+}
+function pickWorldObj(e,select=false,boxDistance=Infinity) {
   rayFrom(e);
-  for (const h of raycaster.intersectObject(worldObjG, true)) {
+  const params=raycaster.params, pt=params.Points.threshold, line=params.Line.threshold;
+  params.Points.threshold=params.Line.threshold=Math.max(.002,cam.dist*8/vpEl.clientHeight);
+  const hits=raycaster.intersectObject(worldObjG,true);
+  raycaster.intersectObjects(bldg.map(b=>b.m),false,hits);
+  params.Points.threshold=pt;params.Line.threshold=line;
+  for (const h of hits) {
     if (!h.object.isMesh&&!h.object.isPoints&&!h.object.isLine) continue;
+    const block=h.object.userData.cityBlock;
+    if(block)return h.distance>boxDistance?null:select?editCityBlock(block):block;
     let g = h.object; while (g && g.userData.worldObjId == null) g = g.parent;
     if (g) return g.userData.worldObjId;
   }
@@ -237,7 +283,6 @@ function pickWorldObj(e) {
 function worldPointerDown(e) {
   if(partImport.active)return false;
   if(worldMotionPick(e))return true;
-  if(worldMotionEditor.id)return false;
   if (e.button !== 0) return false;
   const h = pickHandle(e);
   if (h && worldStartDrag(h, e)) return true;
@@ -250,7 +295,9 @@ function worldPointerMove(e, orbiting) {
   const tip = $('#pickTip');
   if (orbiting) { wedit.hover = null; tip.hidden = true; return false; }
   if (pickHandle(e)) { vpEl.style.cursor = 'grab'; wedit.hover = null; tip.hidden = true; return false; }
-  const id = pickWorldObj(e), o = worldObj(id); wedit.hover = id;
+  const picked=pickWorldObj(e),block=picked?.cityKey?picked:null;
+  const id=block?null:picked,o=worldObj(id);wedit.hover=id;
+  if(block){vpEl.style.cursor='pointer';tip.hidden=true;return false;}
   vpEl.style.cursor = o ? 'pointer' : '';
   tip.hidden = !o;
   if (o) { const r = $('.view').getBoundingClientRect(); tip.textContent = `${o.name} · ${o.boxes.length} boxes`; tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top + 12) + 'px'; }
@@ -258,19 +305,26 @@ function worldPointerMove(e, orbiting) {
 }
 function worldPointerUp(e) {
   if(partImport.active)return true;
-  if (edit.drag) { if (e.pointerId === edit.drag.pointerId) worldEndDrag(); return true; }
+  if (edit.drag) {
+    if(e.pointerId!==edit.drag.pointerId)return true;
+    const click=!edit.drag.moved;
+    worldEndDrag();
+    if(!click)return true;
+    edit.down={x:e.clientX,y:e.clientY};
+  }
   if (edit.down && Math.hypot(e.clientX - edit.down.x, e.clientY - edit.down.y) < 5) {
     rayFrom(e);
     const hit=solidVis?.isInstancedMesh&&raycaster.intersectObject(solidVis,false)[0];
-    if(hit){wedit.boxIndex=hit.instanceId;worldEditSelect(wedit.sel);}
-    else worldEditSelect(pickWorldObj(e));
+    const id=pickWorldObj(e,true,hit?.distance);
+    if(hit&&(!id||id===wedit.sel)){wedit.boxIndex=hit.instanceId;worldEditSelect(wedit.sel);}
+    else worldEditSelect(id);
   }
   edit.down = null; return false;
 }
 function worldStartDrag(h, e) {
   const o = worldObj(wedit.sel); if (!o || h.kind === 'travel') return false;
   const P0 = gizmo.position.clone(), ray = rayFrom(e), a = new THREE.Vector3(...AXES[h.axis]);
-  const d = { world: true, h, o, P0, pointerId: e.pointerId, pos0: o.pos.slice(), yaw0: o.yaw, startRotation:o.g.quaternion.clone() };
+  const d = { world: true, h, o, P0, pointerId: e.pointerId, pos0: o.pos.slice(), x:e.clientX,y:e.clientY, startRotation:o.g.quaternion.clone() };
   if (h.kind === 'move') { d.t0 = closestOnAxis(ray, P0, a); if (d.t0 == null) return false; }
   else { d.p0 = onPlane(ray, P0, a); if (!d.p0) return false; }
   if (h.kind === 'rot' && solidVis) solidVis.visible = false;   // (made solid again when it's let go)
@@ -279,6 +333,8 @@ function worldStartDrag(h, e) {
 }
 function worldDragTo(e) {
   const d = edit.drag, o = d.o, fine = e.shiftKey, ray = rayFrom(e), a = new THREE.Vector3(...AXES[d.h.axis]), step = moveStep(fine);
+  if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<3)return;
+  d.moved=true;
   if (d.h.kind === 'move') {
     const t = closestOnAxis(ray, d.P0, a); if (t == null) return;
     o.pos[d.h.axis] = +clamp(snapTo(d.pos0[d.h.axis] + t - d.t0, step), -5000, 5000).toFixed(4);
@@ -292,7 +348,7 @@ function worldDragTo(e) {
     const q=new THREE.Quaternion().setFromAxisAngle(a,ang*D2R).multiply(d.startRotation);
     const r=new THREE.Euler().setFromQuaternion(q,'ZYX');
     o.roll=r.x*R2D;o.pitch=r.y*R2D;o.yaw=r.z*R2D;d.turned=true;
-    placeGroup(o);
+    rotateAroundCentre(o,d.P0);
     worldEditMsg(`${o.name}: rotated ${ang}°. Its solid shape follows when you let go.`);
     return;
   }
@@ -318,8 +374,7 @@ function worldEditView() {
   outline(selBox, o); outline(hoverBox, hv);
   gizmo.visible = !!o;
   if (o) {
-    const b = editorBounds(o);
-    gizmo.position.set(...b.lo.map((x,i)=>(x+b.hi[i])/2));
+    gizmo.position.copy(editorPivot(o));
     gizmo.scale.setScalar(viewDist(gizmo.position) * 0.16);
     gizmo.children.forEach(ch => { if (ch.userData.group === 'rot') ch.visible = !!o.base; });
   }

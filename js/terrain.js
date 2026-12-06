@@ -30,12 +30,21 @@ function mulberry32(a) {
 function setTerrain(kind, seed) {
   if (!TERRAINS[kind]) kind = 'parkour';
   terrain.kind = kind; terrain.seed = (seed >>> 0) || 1; terrain.scale = TERRAINS[kind].scale;
-  terrain.city = kind === 'open' ? [] : genCity(terrain.seed, terrain.scale);
+  terrain.generated = kind === 'open' ? [] : genCity(terrain.seed, terrain.scale);
+  terrain.generated.forEach((b,i)=>{b.cityKey=kind+'/'+terrain.seed+'/'+i;});
+  terrain.city=terrain.generated.filter(b=>!terrain.edited?.has(b.cityKey));
   terrain.ver++;
   terrainCompose();
 }
 // The objects' boxes changed (or the city did): put them together again.
-function terrainSetObjectBoxes(boxes) { terrain.objBoxes = boxes; terrainCompose(); }
+function terrainSetObjectBoxes(boxes,edited=new Set()) {
+  if(!terrain.edited||edited.size!==terrain.edited.size||[...edited].some(k=>!terrain.edited.has(k))){
+    terrain.edited=edited;
+    terrain.city=(terrain.generated||[]).filter(b=>!edited.has(b.cityKey));
+    terrain.ver++;
+  }
+  terrain.objBoxes=boxes;terrainCompose();
+}
 function terrainCompose() {
   terrain.boxes = terrain.objBoxes.length ? terrain.city.concat(terrain.objBoxes) : terrain.city;
   terrain.extent = terrain.boxes.reduce((m, b) => Math.max(m, Math.abs(b.lo[0]), Math.abs(b.hi[0]), Math.abs(b.lo[1]), Math.abs(b.hi[1])), 0);

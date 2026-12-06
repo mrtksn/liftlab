@@ -100,6 +100,12 @@ try{
  assert.deepStrictEqual(await page.evaluate(()=>gizmo.children.filter(c=>c.userData.group==='rot'&&c.visible).map(c=>c.userData.axis)),[0,1,2],'All three rotation rings should show');
  console.log(`Turn: 45° makes it ${o.w.toFixed(2)} m across`);
 
+ const pivot=await page.evaluate(()=>editorPivot(worldObj(wedit.sel)).toArray());
+ await page.locator('#worldObjpitch').fill('90');await page.locator('#worldObjpitch').press('Enter');
+ assert(await page.evaluate(p=>{fleetScene();return gizmo.position.distanceTo(new THREE.Vector3(...p))<1e-6&&new THREE.Box3().setFromObject(worldObj(wedit.sel).g).getCenter(new THREE.Vector3()).distanceTo(gizmo.position)<1e-5;},pivot),'Model and handles must rotate around a fixed centre');
+ await page.locator('#worldObjpitch').fill('0');await page.locator('#worldObjpitch').press('Enter');
+ await page.getByText('Generate boxes',{exact:true}).click();
+ assert(await page.evaluate(()=>worldObj(wedit.sel).boxes.length>0&&!!solidVis));
  // Dropped on a drone: Done starts that drone again, and the simulation runs on.
  await page.evaluate(()=>{const d=fleet.drones[0];withDrone(d,()=>{S.t=5;});const p=d.state.S.p,o=worldObjects.list[1];o.pos=[+p[0].toFixed(2)+0,+p[1].toFixed(2)+0,0];worldEditMoved(o);worldEditChanged();});
  await page.locator('#worldEditDone').click();
@@ -216,6 +222,20 @@ try{
  assert(await page.evaluate(()=>worldObjects.list.length===4&&wedit.sel===worldObjects.list[3].id),'Duplicate failed');
  await page.locator('#worldObjRemove').click();
  assert(await page.evaluate(()=>worldObjects.list.length===3&&!wedit.sel),'Remove failed');
+ const cityClick=await page.evaluate(()=>{
+   setTerrain('parkour',1);fleetScene();renderer.render(scene,camera);
+   const block=terrain.city[0],c=block.lo.map((v,k)=>(v+block.hi[k])/2);
+   cam.target.set(...c);cam.pan.set(0,0,0);cam.dist=4;cam.anim=null;
+   fleetScene();renderer.render(scene,camera);
+   const p=new THREE.Vector3(...c).project(camera),r=vpEl.getBoundingClientRect();
+   return {x:r.left+(p.x+1)*r.width/2,y:r.top+(1-p.y)*r.height/2,n:terrain.city.length};
+ });
+ await page.mouse.click(cityClick.x,cityClick.y);
+ assert(await page.evaluate(n=>{
+   const o=worldObj(wedit.sel);
+   if(!o?.cityKey||terrain.city.length!==n-1||!terrain.boxes.some(b=>b.obj===o.id)||!worldObjectsSnapshot().some(x=>x.cityKey===o.cityKey))return false;
+   worldObjRemove(o);return terrain.city.length===n;
+ },cityClick.n),'City clicks must replace the original collider and restore it on reset');
  // Picking a drone ends the edit.
  await page.selectOption('#droneSelect',await page.evaluate(()=>fleet.drones[0].id));
  assert(await page.evaluate(()=>!wedit.on&&fleet.selected),'Selecting a drone should end editing objects');

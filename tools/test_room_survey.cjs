@@ -124,6 +124,8 @@ try{
   assert(await page.evaluate(()=>{const o=worldObjects.list[0];return o.boxRefs.length===1&&o.boxes[0].lo[0]===1.5&&o.boxes[0].hi[2]===2;}));
   await page.getByText('Remove box',{exact:true}).click();
   assert(await page.evaluate(()=>!worldObjects.list[0].boxes.length));
+  await page.getByText('Generate boxes',{exact:true}).click();
+  assert(await page.evaluate(()=>worldObjects.list[0].boxes.length===3&&!!solidVis),'Generate from scan points only');
   await page.evaluate(()=>worldEditSet(false));
   reply=await send({...room,id:'t6',polygons:[],points:[],paths:[]});
   assert(!reply.ok&&/nothing to send/.test(reply.text),reply.text);

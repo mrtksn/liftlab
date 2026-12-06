@@ -140,7 +140,7 @@ function buildCity() {
     const geo = new THREE.BoxGeometry(b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]);
     const m = new THREE.Mesh(geo, mats.bldg); m.position.set((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2);
     const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), mats.bldgEdge); m.add(e);
-    city.add(m); bldg.push({ m, e, b, faded: false });
+    m.userData.cityBlock=b;city.add(m); bldg.push({ m, e, b, faded: false });
   }
   if (typeof worldObjectsTheme === 'function') worldObjectsTheme();   // (the objects' own colours follow the theme)
   shadowMesh = new THREE.Mesh(new THREE.CircleGeometry(1, 36), mats.shadow); shadowMesh.renderOrder = 1; city.add(shadowMesh);

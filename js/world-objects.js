@@ -83,7 +83,7 @@ function guessUnits(ext, size) {   // CAD (and so STL) is mostly millimetres; an
 /* ───────── making it solid ───────── */
 // Triangles (9 numbers each) → boxes covering every voxel the surface passes through and every voxel it closes in.
 // cells: voxels along the longest side. Returns { boxes: [{ lo, hi }], h: the voxel size }.
-function voxelBoxes(tri, cells) {
+function voxelBoxes(tri, cells, pointsOnly=false) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < tri.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], tri[i + k]); hi[k] = Math.max(hi[k], tri[i + k]); }
   if (!(hi[0] >= lo[0])) return { boxes: [], h: 0 };
@@ -101,8 +101,9 @@ function voxelBoxes(tri, cells) {
   const at = (x, y, z) => x + N0 * y + N01 * z;
   const cell = (v, k) => Math.min(m[k], Math.max(1, Math.floor((v - o[k]) / hs[k])));
   const mark = (x, y, z) => { solid[at(cell(x, 0), cell(y, 1), cell(z, 2))] = 1; };
+  if(pointsOnly)for(let i=0;i<tri.length;i+=3)mark(tri[i],tri[i+1],tri[i+2]);
   // The surface: points over each triangle no more than a third of a voxel apart.
-  for (let i = 0; i < tri.length; i += 9) {
+  if(!pointsOnly)for (let i = 0; i < tri.length; i += 9) {
     const ax = tri[i], ay = tri[i + 1], az = tri[i + 2], ux = tri[i + 3] - ax, uy = tri[i + 4] - ay, uz = tri[i + 5] - az, vx = tri[i + 6] - ax, vy = tri[i + 7] - ay, vz = tri[i + 8] - az;
     const L = Math.sqrt(Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz, (ux - vx) ** 2 + (uy - vy) ** 2 + (uz - vz) ** 2));
     const q = Math.min(4000, Math.max(1, Math.ceil(L / (Math.min(...hs) / 3))));
@@ -133,7 +134,24 @@ function voxelBoxes(tri, cells) {
   }
   return { boxes, h };
 }
-// The model's triangles as it's placed (turned and scaled), around its base point.
+// Use scan landmarks only. Replay paths are lines and must remain passable.
+function generatePointBoxes(o,detail){
+  placeGroup(o);o.g.updateMatrixWorld(true);
+  const points=[],v=new THREE.Vector3();
+  o.base.traverse(m=>{
+    if(!m.isPoints)return;
+    const a=m.geometry.attributes.position;
+    for(let i=0;i<a.count;i++){
+      v.fromBufferAttribute(a,i).applyMatrix4(m.matrixWorld).sub(o.g.position);
+      points.push(v.x,v.y,v.z);
+    }
+  });
+  let cells=WORLD_OBJ_DETAIL[detail].cells,r;
+  do {r=voxelBoxes(points,cells,true);cells=Math.max(1,Math.floor(cells/2));}
+  while(r.boxes.length>WORLD_OBJ_MAX_BOXES);
+  o.detail=detail;o.collision='boxes';o.boxes=r.boxes;o.h=r.h;
+  o.boxRefs=o.boxes.map(b=>boxReference(o,b));worldObjectsChanged();
+}
 function placedTriangles(o) {
   const out = [], v = new THREE.Vector3(), P = o.g.position;
   o.g.updateMatrixWorld(true);
@@ -180,7 +198,7 @@ function worldObjectsChanged(structural = true) {
     else for (const b of o.boxes) out.push({ lo: add(o.pos, b.lo), hi: add(o.pos, b.hi), what, obj: o.id });
     o.wb = null;   // (the fade's cached world boxes)
   }
-  terrainSetObjectBoxes(out); worldObjects.ver++;
+  terrainSetObjectBoxes(out,new Set(worldObjects.list.map(o=>o.cityKey).filter(Boolean))); worldObjects.ver++;
   if (structural && typeof replayWorldChanged === 'function') replayWorldChanged();   // a recording or a replay was of the world before
 }
 function objectAngles(o) {
@@ -241,7 +259,7 @@ async function readModel(o) {
   return standModel(await parseModel(rec), o.up).base;
 }
 function worldObjDuplicate(src) {
-  const o = { ...src, id: newObjId('o'), name: (src.name + ' copy').slice(0, 60), pos: add(src.pos, [Math.max(0.5, (src.size[0] * src.scale) * 1.2), 0, 0]), boxes: src.boxes.map(b => ({ lo: b.lo.slice(), hi: b.hi.slice() })), g: null, base: null, wb: null, animation:src.animation?worldMotionValidate(src.animation):undefined, motionState:null, motionPose:null, motionPrevious:null };
+  const o = { ...src, cityKey:undefined, id: newObjId('o'), name: (src.name + ' copy').slice(0, 60), pos: add(src.pos, [Math.max(0.5, (src.size[0] * src.scale) * 1.2), 0, 0]), boxes: src.boxes.map(b => ({ lo: b.lo.slice(), hi: b.hi.slice() })), g: null, base: null, wb: null, animation:src.animation?worldMotionValidate(src.animation):undefined, motionState:null, motionPose:null, motionPrevious:null };
   objGroup(o); worldObjects.list.push(o);
   if (src.base) showModel(o, src.base.clone(true)); else showModel(o, null);
   worldObjectsChanged();
@@ -315,7 +333,7 @@ function worldObjShowSolid(o) {
 
 /* ───────── saving ───────── */
 function worldObjectsSnapshot(objects = worldObjects.list) {
-  return objects.map(o => ({ id: o.id, name: o.name, fileId: o.fileId, pos: o.pos.map(x => +x.toFixed(4)), yaw: o.yaw, roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), scale: o.scale, units: o.units, up: o.up, detail: o.detail, size: o.size.map(x => +x.toFixed(5)), h: +(o.h || 0).toFixed(5), collision:o.collision || "boxes", ...(o.collision === "mesh" ? {triangles:o.triangles} : {}),
+  return objects.map(o => ({ id: o.id, cityKey:o.cityKey, name: o.name, fileId: o.fileId, pos: o.pos.map(x => +x.toFixed(4)), yaw: o.yaw, roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), scale: o.scale, units: o.units, up: o.up, detail: o.detail, size: o.size.map(x => +x.toFixed(5)), h: +(o.h || 0).toFixed(5), collision:o.collision || "boxes", ...(o.collision === "mesh" ? {triangles:o.triangles} : {}),
     ...(o.animation?{animation:worldMotionValidate(o.animation)}:{}), boxes: o.boxes.flatMap(b => [...b.lo, ...b.hi]).map(x => +x.toFixed(4)) }));
 }
 // Objects from a saved world: solid at once, drawn when their files have been read.
@@ -326,7 +344,7 @@ function worldObjectsRestore(list) {
     if (!s || typeof s.id !== 'string' || !Array.isArray(s.pos) || s.pos.length !== 3 || !s.pos.every(Number.isFinite) || !Array.isArray(s.boxes) || s.boxes.length % 6) continue;
     try { checkBoxRefs(s);validateCollisionGeometry(s.collision,s.triangles);worldMotionValidate(s.animation); } catch (_) { continue; }
     const boxes = []; for (let i = 0; i < s.boxes.length; i += 6) boxes.push({ lo: s.boxes.slice(i, i + 3).map(Number), hi: s.boxes.slice(i + 3, i + 6).map(Number) });
-    const o = { id: s.id, name: String(s.name || 'Object').slice(0, 60), fileId: String(s.fileId || ''), pos: s.pos.map(Number), roll:+s.roll||0,pitch:+s.pitch||0,boxRefs:s.boxRefs?.map(r=>r.slice()),yaw: +s.yaw || 0, scale: +s.scale > 0 ? +s.scale : 1,
+    const o = { id: s.id, cityKey:s.cityKey, name: String(s.name || 'Object').slice(0, 60), fileId: String(s.fileId || ''), pos: s.pos.map(Number), roll:+s.roll||0,pitch:+s.pitch||0,boxRefs:s.boxRefs?.map(r=>r.slice()),yaw: +s.yaw || 0, scale: +s.scale > 0 ? +s.scale : 1,
       units: WORLD_OBJ_UNITS[s.units] ? s.units : 'custom', up: s.up === 'z' ? 'z' : 'y', detail: WORLD_OBJ_DETAIL[s.detail] ? s.detail : 'medium', size: Array.isArray(s.size) && s.size.length === 3 ? s.size.map(Number) : [1, 1, 1], h: +s.h || 0, boxes, collision:s.collision || "boxes", triangles:s.triangles?.slice(), animation:worldMotionValidate(s.animation) };
     objGroup(o); showModel(o, null); o.missing = false; o.loading = true; worldObjects.list.push(o);
     readModel(o).then(base => { if (worldObj(o.id) !== o) return; o.loading = false; if (base) showModel(o, base); else o.missing = true;if(o.animation)worldMotionDraw(o); o.faded = false; if (typeof worldEditRender === 'function') worldEditRender(); })
