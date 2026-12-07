@@ -214,7 +214,10 @@ class FcBench {
                 out: L ? L.sets.map(x => x.safe) : [], show: [], stopped: 0 };
     if (this.piRun) this.piRun.restart();
   }
-  safe() { return this.cfg.motors.map(() => this.cfg.esc.min); }   // an ESC's minimum pulse
+  safe() {
+    const esc = this.cfg.esc;
+    return this.cfg.motors.map(() => esc.stop > 0 ? esc.stop : esc.min);
+  }
   load(C, files) {
     this.run = new BenchRun(C, files); this.why = 'program loaded (fresh memory)';
     this.piRun = C.pi ? new BenchRun(C, files, 'pi') : null; this.piReset();

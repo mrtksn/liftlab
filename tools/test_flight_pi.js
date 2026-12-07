@@ -1,6 +1,6 @@
 // The flight program (examples/fc-ide/flight-pi.json, docs/flight-program.md) on the bench (js/fc-bench.js), with a
 // rangefinder that reads only from 0.5 m, as the real drone's: it fits both runtimes; calibrates; refuses to arm when
-// it shouldn't; arms the motors one by one (0.2 s apart, up to 20 %, then 10 %); lifts off on the accelerometer, the
+// it shouldn't; arms the motors individually or together; lifts off on the accelerometer, the
 // ToF taking over at 0.5 m, to the lift-off height without overshooting; holds it and its place (the Pi); the sticks
 // climb, move and turn it, and a stick during lift-off corrects a drift; lands and idles; lifts off quicker the second
 // time (the hover learnt); a drone too heavy to lift goes back to idle; with no ToF at all it lands; Arm off stops
@@ -28,6 +28,34 @@ const f2 = x => x.toFixed(2);
     `the simulator's controls reach it: Arm, Take off and Hold (${JSON.stringify(pilot)}), the sticks (${Object.keys(sticks).join(', ')})`);
 }
 
+// Exercise the same selectors the Motor Test panel sends, including All and release.
+{
+  const B = flightBench({ calibrated: false });
+  const knob = role => B.C.panel.knobs.find(k => k.test === role).name;
+  const motor = knob('motor'), throttle = knob('throttle');
+  // Normalized throttle hides the difference between a stop pulse and the start of the running range.
+  const stopped = () => B.B.sent.every(us => us === B.consts.escStop);
+  B.run(0.1);
+  for (let n = 1; n <= 5; n++) {
+    B.set({ [motor]: n, [throttle]: 0.15 });
+    B.run(0.02);
+    CHECK(B.B.sent.every((us, i) => n === 5 || n === i + 1 || us === B.consts.escStop),
+      'every unselected output stays at the stop pulse');
+    CHECK(B.motors().every((u, i) => Math.abs(u - (n === 5 || n === i + 1 ? 0.15 : 0)) < 0.002),
+      `disarmed motor test selection ${n}`);
+    B.set({ [motor]: 0 });
+    B.run(0.01);
+    CHECK(stopped(), 'release stops all outputs');
+  }
+  CHECK(B.saidAny(/motor test start command/) && B.saidAny(/motor test stop command/), 'test transitions reach the console');
+  B.set({ [motor]: 1, arm: 1 });
+  B.run(0.02);
+  CHECK(stopped() && B.saidAny(/release Motor Test first/), 'Arm and Motor Test exclude each other');
+  B.set({ arm: 0 });
+  B.run(0.02);
+  CHECK(stopped(), 'a held test cannot restart on disarm');
+}
+
 // calibration, then arming refused while it shouldn't
 {
   const F = flightBench({ calibrated: false });
@@ -48,17 +76,112 @@ const f2 = x => x.toFixed(2);
   CHECK(F.phase() === 1, 'then it arms');
 }
 
-// arming: a second at the ESCs' minimum, then each motor in a 1 s slot of its own: straight to 12 % (1.2 x idle: no
+// Exercise the exact tick of each idle transition. A single stop pulse can disappear between telemetry frames.
+{
+  const B = flightBench();
+  const idle = B.consts.escMin + B.consts.idle * (B.consts.escMax - B.consts.escMin);
+  const atIdle = () => B.phase() === 2 && B.B.sent.every(us => Math.abs(us - idle) < 0.01);
+  const tick = () => B.run(1 / B.B.cfg.rate);
+  B.run(0.5);
+  B.set({ arm: 1, sequential: 0 });
+  B.run(1.2);
+  B.set({ fly: 1 });
+  B.run(1);
+  CHECK(atIdle(), 'Take off during startup cannot queue lift-off');
+  B.set({ fly: 0 });
+  tick();
+  B.set({ fly: 1 });
+  B.run(0.03);
+  CHECK(B.phase() === 3, 'a fresh Take off after idle starts lift-off');
+  B.set({ fly: 0 });
+  tick();
+  CHECK(atIdle(), 'cancelling lift-off commands idle on the same tick');
+  B.set({ arm: 0 });
+  B.run(0.5);
+  B.set({ arm: 1 });
+  B.run(1.2);
+  B.set({ manual: 1, throttle: 0.65 });
+  B.run(1);
+  CHECK(atIdle(), 'Manual during startup cannot queue high throttle');
+  B.set({ manual: 0 });
+  tick();
+  B.set({ manual: 1 });
+  tick();
+  CHECK(atIdle() && B.saidAny(/manual refused/), 'Manual checks throttle again on entry');
+  B.set({ throttle: 0 });
+  tick();
+  CHECK(atIdle(), 'lowering throttle alone cannot activate a refused Manual request');
+  B.set({ manual: 0 });
+  tick();
+  B.set({ manual: 1 });
+  B.run(0.01);
+  CHECK(B.phase() === 7, 'fresh Manual at low throttle works');
+  B.set({ manual: 0 });
+  tick();
+  CHECK(atIdle(), 'leaving Manual commands idle on the same tick');
+}
+{
+  const B = flightBench();
+  B.run(0.5);
+  const sensors = B.B.drone.sensors.bind(B.B.drone);
+  B.B.drone.sensors = (...args) => {
+    const sample = sensors(...args);
+    sample[7] = 0; // imuOk
+    return sample;
+  };
+  B.run(0.1);
+  B.set({ arm: 1 });
+  B.run(1 / B.B.cfg.rate);
+  CHECK(B.phase() === 0 && B.saidAny(/stale IMU/) && B.B.sent.every(us => us === B.consts.escStop),
+    'stale IMU refuses Arm on the first tick');
+}
+
+// Longer ramps must extend the sequence. Changing the switch takes effect on the next arm.
+{
+  const B = flightBench({ constants: { armUp: 0.7, armDown: 0.5, armWait: 0.4 } });
+  B.run(0.5);
+  B.set({ arm: 1 });
+  B.run(1.4);
+  B.set({ sequential: 0 });
+  B.run(1.1);
+  CHECK(Math.abs(B.motors()[0] - 0.1) < 0.005 && B.motors().slice(1).every(u => u < 0.005),
+    'motor one waits at idle through the extended cycle');
+  B.run(0.2);
+  CHECK(B.motors()[1] > 0.12, 'motor two starts after the wait');
+  B.set({ arm: 0 });
+  B.run(0.1);
+  CHECK(B.phase() === 0 && B.motors().every(u => u <= 0), 'disarming interrupts startup');
+  CHECK(B.saidAny(/FC received Sequential arming .*Arm 0/) && B.saidAny(/arming: Sequential ON/) &&
+    B.saidAny(/disarmed: Arm switched off/) && B.saidAny(/stop command for motors 1-4, previous phase 1/),
+    'the console confirms the switch change and explains the interrupted startup');
+  B.mark();
+  B.set({ arm: 1 });
+  B.run(1.35);
+  CHECK(B.motors().every(u => Math.abs(u - 0.135) < 0.003), 'all four ramp up together on rearm');
+  B.run(0.6);
+  CHECK(B.motors().every(u => Math.abs(u - 0.125) < 0.003), 'all four ramp down together');
+  B.run(0.55);
+  CHECK(B.phase() === 1 && B.motors().every(u => Math.abs(u - 0.1) < 0.003), 'all four wait at idle');
+  B.run(0.2);
+  CHECK(B.phase() === 2, 'simultaneous startup finishes after one cycle');
+  const events = B.said().filter(line => /^motor [1-4] /.test(line));
+  CHECK(B.saidAny(/arming: Sequential OFF/) && events.length === 12 && [1, 2, 3, 4].every(i =>
+    ['start', 'ramp down', 'idle'].every(stage => events.some(line => line.startsWith(`motor ${i} ${stage} command, us `)))),
+    'each motor reports its three pulse commands once in simultaneous mode');
+}
+
+// arming: a second at the ESC stop pulse, then each motor in a 1 s slot of its own: straight to 12 % (1.2 x idle: no
 // trickle an ESC can't start a motor on), up to 15 % (1.5 x idle), back to 10 %, idling while the next one starts
 const F = flightBench();
 F.run(0.5); F.set({ arm: 1 });
 {
   const t0 = F.B.drone.t, starts = [null, null, null, null], first = [0, 0, 0, 0], peak = [0, 0, 0, 0], peakT = [0, 0, 0, 0];
-  let early = 0, overlap = 0, armedT = -1;
+  let early = 0, overlap = 0, armedT = -1, waitingStopped = true;
   F.run(5.5, () => {
     const t = F.B.drone.t - t0, m = F.motors();
     m.forEach((u, i) => {
       if (u > 0.005 && starts[i] == null) { starts[i] = t; first[i] = u; }
+      if (starts[i] == null && F.B.sent[i] !== F.consts.escStop) waitingStopped = false;
       if (u > peak[i]) { peak[i] = u; peakT[i] = t; }
     });
     if (t < 0.99) early = Math.max(early, ...m);
@@ -67,8 +190,12 @@ F.run(0.5); F.set({ arm: 1 });
     if (armedT < 0 && F.phase() === 2) armedT = t;
   });
   const gaps = starts.slice(1).map((x, i) => x - starts[i]);
+  CHECK(waitingStopped, 'ESC hold and motors waiting their turn use the exact stop pulse');
+  const events = F.said().filter(line => /^motor [1-4] /.test(line));
+  CHECK(events.length === 12 && events.every((line, i) => line.startsWith(`motor ${1 + Math.floor(i / 3)} ${['start', 'ramp down', 'idle'][i % 3]} command`)),
+    'sequential logs finish each motor before reporting the next start');
   CHECK(early < 0.005 && Math.abs(starts[0] - 1) < 0.02 && gaps.every(g => Math.abs(g - 1) < 0.01) && overlap <= 1,
-    `arming: a second at the ESCs' minimum, then the motors start at ${starts.map(x => x.toFixed(2)).join(', ')} s, 1 s apart, one at a time`);
+    `arming: a second at the ESC stop pulse, then the motors start at ${starts.map(x => x.toFixed(2)).join(', ')} s, 1 s apart, one at a time`);
   CHECK(first.every(u => u > 0.115 && u < 0.125) && peak.every(u => Math.abs(u - 0.15) < 0.003) && peakT.every((x, i) => Math.abs(x - starts[i] - 0.3) < 0.02),
     `each starts straight at ${first.map(u => (u * 100).toFixed(1)).join(' ')} %, peaks at ${peak.map(u => (u * 100).toFixed(1)).join(' ')} % 0.3 s in`);
   CHECK(Math.abs(armedT - 5) < 0.02 && F.phase() === 2 && F.motors().every(u => Math.abs(u - 0.1) < 0.005) && F.z() === 0,
@@ -139,7 +266,7 @@ let hover1, liftT1;
   CHECK(tUp > 0 && tUp < liftT1 - 0.4 && F.show().phase === 5 && top < 0.88,
     `the second lift-off: off the ground in ${f2(tUp)} s (the first ${f2(liftT1)} s), to ${f2(F.z())} m (highest ${f2(top)})`);
   F.set({ arm: 0 }); F.run(0.02);
-  CHECK(F.phase() === 0 && F.B.sent.every(us => us === F.B.cfg.esc.min), 'Arm off in flight: the motors stop at once');
+  CHECK(F.phase() === 0 && F.B.sent.every(us => us === F.consts.escStop), 'Arm off in flight: the motors stop at once');
 }
 
 // a drift during lift-off (a breeze from the right as it leaves the ground), corrected with the stick on the way up

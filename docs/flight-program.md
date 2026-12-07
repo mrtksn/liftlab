@@ -1,7 +1,7 @@
 # The flight program
 
 `examples/fc-ide/flight-pi.json` flies the drone from LiftLab's controls. Its ESP32 side (`tick`) does these:
-- arms the motors one by one
+- starts the motors individually or together
 - lifts off to a set height, on the accelerometer until the ToF can read
 - holds that height
 - lands
@@ -24,7 +24,8 @@ The drone card and the flight keys reach the program. These panel knobs carry a 
 
 | LiftLab | the program's knob | what it does |
 |---|---|---|
-| drone card **Arm** | `arm` (switch) | arms: the motors start one by one, then idle. Off stops them at once, in any phase |
+| drone card **Arm** | `arm` (switch) | starts the selected sequence. Off stops all motors immediately in any phase |
+| **Sequential arming** | `sequential` (switch, defaults on) | On starts outputs 1 through 4 in order. Off starts all four together. Arm samples this setting once per attempt |
 | drone card **Take off / Land** | `fly` (switch) | on: lifts off to `liftHeight`. Off: lands, then idles |
 | **Hold** (Space), the card's Hold | `stop` (button) | ends any command and holds where it is |
 | W / S (Climb, Descend) | `climb` (stick) | a climb rate, up to `climbMax` (0.5 m/s) at full stick; the height stays where it's let go |
@@ -58,14 +59,20 @@ program refuses to arm, the card shows why and turns the switch back off.
 
 | phase | | |
 |---|---|---|
-| 0 | disarmed | motors stopped |
-| 1 | arming | a second at the ESCs' minimum (`escArm`). Then each motor gets a slot of its own, `armEach` (1 s) long, one after the other: straight to `armStart` × idle (1.2), up to `armPeak` × idle (1.5) over `armUp` (0.3 s), back down to `idle` over `armDown` (0.3 s), then idling while the next starts. Armed after the last slot, 5 s after Arm |
+| 0 | disarmed | motors stopped except during Motor Test |
+| 1 | arming | Hold the ESC stop pulse for `escArm` (1 s). Start at `armStart` × idle (1.2), rise to `armPeak` × idle (1.5) over `armUp` (0.3 s), return to idle over `armDown` (0.3 s), then hold idle for `armWait` (0.4 s). Completed motors stay at idle. The final wait ends arming. With these defaults that takes 5 s sequentially or 2 s together. Timing follows commanded throttle without RPM feedback. |
 | 2 | idle | on the ground at `idle`, waiting for Take off. Disarms itself after `idleDisarm` (30 s; 0: never) |
 | 3 | lifting off | see below |
 | 4 | climbing | to `liftHeight`, at up to `liftSpeed` (0.5 m/s) |
 | 5 | flying | holds its height. The sticks fly it; with none, the Pi holds its place |
 | 6 | landing | down at `landSpeed` (0.35 m/s). Below `landSlowH`, or with no ToF reading, at `landSlow` (0.2 m/s). Back to 2 once it stands |
 | 7 | manual | the Manual throttle switch, from 2 |
+
+This example uses the toy ESC profile. Match `escStop` (550 µs), `escMin` (1070 µs) and `escMax` (1940 µs) to the board settings and the bench ESC configuration. Zero throttle sends the stop pulse, including during the initial hold and on unselected motors. Positive throttle uses the running range. The normalized motor graph displays both stop and the bottom of the running range as zero. Check the raw output pulses when diagnosing unexpected rotation.
+
+With Arm off, the Flight tab’s **Motor Test** panel drives one selected motor or **All** at the test slider setting while held. Release the button to stop. The panel sends `testMotor` (0 released, 1–4 individual, 5 all) and `testThrottle`. Release the test before arming. Gyro bias learning and calibration pause during a test.
+
+The console echoes changes to **Sequential arming** as received by the controller. The ON or OFF message at Arm shows which mode the sequence uses. Each motor reports its requested pulse width in microseconds at start, ramp-down and idle. A disarm reports the reason and the previous phase. These messages describe commands. A stalled motor can still have a normal idle command because the program has no RPM feedback.
 
 Each motor starts straight at a throttle above idle, not on a ramp from zero. A sensorless ESC can't reliably start a
 motor on a trickle of throttle: the motor twitches and stops, a different one each time. One motor at a time also
@@ -76,7 +83,13 @@ Arming is refused, with the reason in the console and on the drone card, in thes
 - tilted more than `armTilt` (20°)
 - moving
 - Take off already on
-- Manual on with the throttle up
+- Manual already on
+- Motor Test selected, panic active, or an output count other than four
+- latest IMU sample older than 50 ms
+
+Wait for armed idle before switching on **Take off** or **Manual**. If you switched either on during startup, turn it off and select it again after idle. Keep the other switch off. Manual checks the throttle when you select it. If the slider is above idle, lower it and switch Manual off and on again.
+
+Returning to armed idle commands idle on all four outputs on that same controller tick, including cancelled lift-off, touchdown and leaving Manual.
 
 ## Lift-off
 

@@ -29,7 +29,7 @@ function flightBench(opt = {}) {
   F.phase = () => F.show().phase;
   F.z = () => B.drone.p[2];
   F.lean = () => { const a = B.drone.attitude(); return Math.max(Math.abs(a.roll), Math.abs(a.pitch)) * D; };
-  F.motors = () => B.sent.map(us => (us - consts.escMin) / (consts.escMax - consts.escMin));
+  F.motors = () => B.sent.map(us => Math.max(0, (us - consts.escMin) / (consts.escMax - consts.escMin)));
   F.text = l => { const site = (l.pi ? C.pi.sites : C.sites)[l.site]; let k = 0; return (l.pi ? 'pi: ' : '') + site.parts.map(p => p.label != null ? p.label : fmtV(l.vals[k++])).join(' '); };
   F.said = () => B.logs.slice(F.logs).map(F.text);
   F.mark = () => { F.logs = B.logs.length; };
