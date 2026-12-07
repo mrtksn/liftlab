@@ -48,22 +48,31 @@ const f2 = x => x.toFixed(2);
   CHECK(F.phase() === 1, 'then it arms');
 }
 
-// arming: one by one, 0.2 s apart, up to 20 %, a second later all at 10 %
+// arming: a second at the ESCs' minimum, then each motor in a 1 s slot of its own: straight to 12 % (1.2 x idle: no
+// trickle an ESC can't start a motor on), up to 15 % (1.5 x idle), back to 10 %, idling while the next one starts
 const F = flightBench();
 F.run(0.5); F.set({ arm: 1 });
 {
-  const t0 = F.B.drone.t, starts = [null, null, null, null]; let peak = 0, early = 0;
-  F.run(4.5, () => {
+  const t0 = F.B.drone.t, starts = [null, null, null, null], first = [0, 0, 0, 0], peak = [0, 0, 0, 0], peakT = [0, 0, 0, 0];
+  let early = 0, overlap = 0, armedT = -1;
+  F.run(5.5, () => {
     const t = F.B.drone.t - t0, m = F.motors();
-    m.forEach((u, i) => { if (u > 0.005 && starts[i] == null) starts[i] = t; });
+    m.forEach((u, i) => {
+      if (u > 0.005 && starts[i] == null) { starts[i] = t; first[i] = u; }
+      if (u > peak[i]) { peak[i] = u; peakT[i] = t; }
+    });
     if (t < 0.99) early = Math.max(early, ...m);
-    peak = Math.max(peak, ...m);
+    // another motor off idle while one is starting: their starts overlap
+    overlap = Math.max(overlap, m.filter(u => u > 0.1 + 0.005).length);
+    if (armedT < 0 && F.phase() === 2) armedT = t;
   });
   const gaps = starts.slice(1).map((x, i) => x - starts[i]);
-  CHECK(early < 0.005 && Math.abs(starts[0] - 1) < 0.02 && gaps.every(g => Math.abs(g - 0.2) < 0.01),
-    `arming: a second at the ESCs' minimum, then the motors start ${starts.map(x => x.toFixed(2)).join(', ')} s (0.2 s apart)`);
-  CHECK(Math.abs(peak - 0.2) < 0.005 && F.phase() === 2 && F.motors().every(u => Math.abs(u - 0.1) < 0.005) && F.z() === 0,
-    `up to ${(peak * 100).toFixed(0)} %, then all at ${F.motors().map(u => (u * 100).toFixed(0)).join(' ')} %: armed, idling on the ground`);
+  CHECK(early < 0.005 && Math.abs(starts[0] - 1) < 0.02 && gaps.every(g => Math.abs(g - 1) < 0.01) && overlap <= 1,
+    `arming: a second at the ESCs' minimum, then the motors start at ${starts.map(x => x.toFixed(2)).join(', ')} s, 1 s apart, one at a time`);
+  CHECK(first.every(u => u > 0.115 && u < 0.125) && peak.every(u => Math.abs(u - 0.15) < 0.003) && peakT.every((x, i) => Math.abs(x - starts[i] - 0.3) < 0.02),
+    `each starts straight at ${first.map(u => (u * 100).toFixed(1)).join(' ')} %, peaks at ${peak.map(u => (u * 100).toFixed(1)).join(' ')} % 0.3 s in`);
+  CHECK(Math.abs(armedT - 5) < 0.02 && F.phase() === 2 && F.motors().every(u => Math.abs(u - 0.1) < 0.005) && F.z() === 0,
+    `armed ${armedT.toFixed(2)} s after Arm, all at ${F.motors().map(u => (u * 100).toFixed(0)).join(' ')} %, idling on the ground`);
 }
 
 // take off: on the accelerometer up to 0.5 m, the ToF from there, to 0.8 m without overshooting
@@ -136,7 +145,7 @@ let hover1, liftT1;
 // a drift during lift-off (a breeze from the right as it leaves the ground), corrected with the stick on the way up
 {
   const climbOut = stick => {
-    const G = flightBench(); G.run(0.5); G.set({ arm: 1 }); G.run(4.5); G.set({ fly: 1 });
+    const G = flightBench(); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 });
     const step0 = G.B.drone.step;
     G.B.drone.step = function (us, dt) { step0.call(this, us, dt); if (this.p[2] > 0 && this.p[2] < 0.7) this.v[1] += 0.4 * dt; };
     G.until(() => G.z() > 0.15, 4); const y0 = G.B.drone.p[1];
@@ -151,14 +160,14 @@ let hover1, liftT1;
 // too heavy to lift: gives up and idles
 {
   const G = flightBench({ bench: { mass: 0.7 } });
-  G.run(0.5); G.set({ arm: 1 }); G.run(4.5); G.set({ fly: 1 }); G.run(6);
+  G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(6);
   CHECK(G.phase() === 2 && G.z() === 0 && G.saidAny(/no lift-off at throttle/), 'too heavy (0.7 kg): full throttle for 1.5 s, no lift-off, back to idle');
 }
 
 // no rangefinder at all: climbs on the accelerometer and the barometer, then lands
 {
   const G = flightBench({ bench: { flow: { quality: 1, minRange: 9 } } });
-  G.run(0.5); G.set({ arm: 1 }); G.run(4.5); G.set({ fly: 1 }); let top = 0;
+  G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); let top = 0;
   G.run(16, () => { top = Math.max(top, G.z()); });
   CHECK(top < 1.3 && G.saidAny(/no height reading for/) && G.phase() === 2 && G.z() === 0,
     `no ToF and no camera: it climbed to ${f2(top)} m on the accelerometer and barometer, said so, and landed`);
@@ -169,7 +178,7 @@ let hover1, liftT1;
   const run = guard => {
     const G = flightBench(), q = [], step0 = G.B.drone.step;
     G.B.drone.step = function (us, dt) { q.push(us.slice()); step0.call(this, q.length > 15 ? q.shift() : us.map(() => 1070), dt); };
-    G.set({ oscGuard: guard }); G.run(0.5); G.set({ arm: 1 }); G.run(4.5); G.set({ fly: 1 }); G.run(6);
+    G.set({ oscGuard: guard }); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(6);
     let lean = 0; G.run(4, () => { lean = Math.max(lean, G.lean()); });
     return { G, lean, s: G.show() };
   };
@@ -179,7 +188,7 @@ let hover1, liftT1;
     `the guard on: it turned roll's gains to ${f2(on.s.guardR)} and flies level (${on.lean.toFixed(1)}°, ${on.s.oscR.toFixed(2)} rad/s)`);
   const H = flightBench(), q = [], step0 = H.B.drone.step;
   H.B.drone.step = function (us, dt) { q.push(us.slice()); step0.call(this, q.length > 5 ? q.shift() : us.map(() => 1070), dt); };
-  H.run(0.5); H.set({ arm: 1 }); H.run(4.5); H.set({ fly: 1 }); H.run(6); H.mark(); H.set({ kd: 0.3 }); let late = 0;
+  H.run(0.5); H.set({ arm: 1 }); H.run(5.5); H.set({ fly: 1 }); H.run(6); H.mark(); H.set({ kd: 0.3 }); let late = 0;
   H.run(6, () => { if (H.B.drone.t > 0) late = H.show().oscR; });
   CHECK(H.saidAny(/oscillation guard: roll swings .* at (9|1\d)\./) && late < 0.3 && H.show().guardR < 1,
     `D turned up too far (0.3): a fast buzz, the guard takes D down most (D x${f2(H.show().guardR)}), ${late.toFixed(2)} rad/s after`);

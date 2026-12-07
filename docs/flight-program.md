@@ -59,7 +59,7 @@ program refuses to arm, the card shows why and turns the switch back off.
 | phase | | |
 |---|---|---|
 | 0 | disarmed | motors stopped |
-| 1 | arming | a second at the ESCs' minimum (`escArm`). Then each motor starts `armStagger` (0.2 s) after the last, ramping to `armSpin` (20 %) over `armRamp`. `armKick` (1 s) after the last one starts, all drop to `idle` (10 %) |
+| 1 | arming | a second at the ESCs' minimum (`escArm`). Then each motor gets a slot of its own, `armEach` (1 s) long, one after the other: straight to `armStart` × idle (1.2), up to `armPeak` × idle (1.5) over `armUp` (0.3 s), back down to `idle` over `armDown` (0.3 s), then idling while the next starts. Armed after the last slot, 5 s after Arm |
 | 2 | idle | on the ground at `idle`, waiting for Take off. Disarms itself after `idleDisarm` (30 s; 0: never) |
 | 3 | lifting off | see below |
 | 4 | climbing | to `liftHeight`, at up to `liftSpeed` (0.5 m/s) |
@@ -67,7 +67,11 @@ program refuses to arm, the card shows why and turns the switch back off.
 | 6 | landing | down at `landSpeed` (0.35 m/s). Below `landSlowH`, or with no ToF reading, at `landSlow` (0.2 m/s). Back to 2 once it stands |
 | 7 | manual | the Manual throttle switch, from 2 |
 
-Arming is refused, with the reason in the console, in these cases:
+Each motor starts straight at a throttle above idle, not on a ramp from zero. A sensorless ESC can't reliably start a
+motor on a trickle of throttle: the motor twitches and stops, a different one each time. One motor at a time also
+keeps the starts from overlapping.
+
+Arming is refused, with the reason in the console and on the drone card, in these cases:
 - not calibrated
 - tilted more than `armTilt` (20°)
 - moving

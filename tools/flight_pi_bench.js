@@ -43,7 +43,7 @@ if (typeof module !== 'undefined') module.exports = { flightBench, D };
 if (require.main === module) {
   const F = flightBench();
   F.run(0.5);
-  F.set({ arm: 1 }); F.run(4.5);
+  F.set({ arm: 1 }); F.run(5.5);
   console.log('after arming: phase', F.phase(), 'motors', F.motors().map(x => x.toFixed(2)).join(' '));
   F.set({ fly: 1 });
   let top = 0;
