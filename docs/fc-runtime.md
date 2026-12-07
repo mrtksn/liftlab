@@ -369,8 +369,13 @@ uses all of them but Home: see [flight-program.md](flight-program.md).
 
 **Values to keep**: a program's `log` line with a label ending "put these into the constants: NAME", then a value,
 then more "NAME" labels and values, asks LiftLab to keep those values (`rtKeepConstants` in `js/software.js`). They go
-into the drone's FC lab project as an edit to its constants. Send changes (or Save changes to the design) keeps them
-across restarts. The flight programs use this for their calibration (`levelZ`, `levelX`).
+into the drone's FC lab project's constants. On the real drone, LiftLab also sends the program the drone runs back to
+it at once with them (`dlSendProgram` in `js/drone-link.js`, the Pi's part after it). The ESP32 keeps it in flash,
+so they last through restarts. In the simulator, Save changes to the design keeps them. The flight program uses this
+for its calibration (`levelZ`, `levelX`).
+
+A send is done when the ESP32 says it swapped, or when its telemetry names the new program (the words are single
+Wi-Fi datagrams and can be lost). This holds for the FC lab's Send as well.
 
 **Stop and panic** (`rtSafeKnobs` in `js/rt-program.js`, on the drone and in the FC lab): the switches go off, the
 throttle stick and the motor test's knobs go down, the other sticks to the middle; the other sliders (gains,

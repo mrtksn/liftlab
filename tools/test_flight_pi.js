@@ -36,7 +36,12 @@ const f2 = x => x.toFixed(2);
   F.set({ arm: 0 }); F.run(0.1); F.press('setLevel');
   const c = 0.5, s = Math.sqrt(3) / 2; F.B.cfg.imu = [c, 0, s, 0, 1, 0, -s, 0, c]; F.run(0.2); F.press('setNose');
   F.B.cfg.imu = [1, 0, 0, 0, 1, 0, 0, 0, 1]; F.run(1);
-  CHECK(F.phase() === 0 && F.saidAny(/calibrated\. To keep it/), 'Set level, then Set nose up: calibrated, and it says what to keep in the constants');
+  CHECK(F.phase() === 0 && F.saidAny(/calibrated .*put these into the constants: levelZ/), 'Set level, then Set nose up: calibrated, and it says what to keep in the constants');
+  // a Set level on its own (a slip, or a new calibration begun) leaves the calibration it has flying
+  F.mark(); F.press('setLevel'); F.run(0.2);
+  CHECK(F.phase() === 0 && F.saidAny(/the calibration it has flies until then/), 'Set level again: still calibrated until Set nose up completes the new one');
+  F.mark(); F.press('setNose'); F.run(0.2);
+  CHECK(F.saidAny(/lift the nose 30 to 70/) && F.phase() === 0, 'Set nose up while level: refused, the old calibration still on');
   F.mark(); F.set({ fly: 1 }); F.run(0.1); F.set({ arm: 1 }); F.run(0.2);
   CHECK(F.phase() === 0 && F.saidAny(/Take off is on/), 'Take off on while arming: refused');
   F.set({ arm: 0, fly: 0 }); F.run(0.1); F.mark(); F.set({ arm: 1 }); F.run(0.2);

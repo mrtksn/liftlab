@@ -193,8 +193,9 @@ function piLog(R, step, site, f) {
 }
 // A program can ask for values to be kept in its constants (what it learnt that a restart would lose: the
 // calibration, say): a log line with a label "… put these into the constants: NAME", then a value, then "NAME" and a
-// value, and so on. They go into the drone's FC lab project (its constants, as an edit: Send changes, or Save changes
-// to the design, keeps them), and the console says so.
+// value, and so on. They go into the drone's FC lab project (its constants), and on the real drone the program it
+// runs goes back onto it at once with them (dlSendProgram): the ESP32 keeps it in flash, so they last through a
+// restart. In the simulator, Save changes to the design keeps them.
 function rtKeepConstants(R, parts) {
   const at = parts.findIndex(p => p.label !== undefined && /put (these|this|it) into the constants:/i.test(p.label));
   if (at < 0) return;
@@ -217,11 +218,22 @@ function rtKeepConstants(R, parts) {
       localStorage.setItem(`fcide.ll.${id}.base`, JSON.stringify(dp ? JSON.stringify({ files: dp.files, panel: dp.panel, constants: dp.constants }) : ''));
     }
     const c = JSON.parse(pr.constants || '{}');
-    if (names.every(n => JSON.stringify(c[n]) === JSON.stringify(keep[n]))) return;
-    Object.assign(c, keep); pr.constants = JSON.stringify(c, null, 2) + '\n';
-    localStorage.setItem(key, JSON.stringify(pr));   // (the lab, if open, takes it up: its storage event)
+    if (!names.every(n => JSON.stringify(c[n]) === JSON.stringify(keep[n]))) {
+      Object.assign(c, keep); pr.constants = JSON.stringify(c, null, 2) + '\n';
+      localStorage.setItem(key, JSON.stringify(pr));   // (the lab, if open, takes it up: its storage event)
+    }
   } catch (e) { return; }
-  globalThis.liftlabConsole?.write('info', 'FC lab', `kept in the program's constants: ${said}. ${R.drone ? 'Send changes to the drone' : 'Save changes to the design'} (FC lab) to keep it after a restart.`);
+  // On the drone: the program it runs, with these, goes back onto it at once (it keeps it in flash: through a restart)
+  if (R.drone && typeof dlSendProgram === 'function' && DL.prog) {
+    const snap = DL.prog.snap, c = JSON.parse(snap.constants || '{}');
+    if (!names.every(n => JSON.stringify(c[n]) === JSON.stringify(keep[n]))) {
+      Object.assign(c, keep);
+      const why = dlSendProgram({ ...snap, files: { ...snap.files }, constants: JSON.stringify(c, null, 2) + '\n' }, `keeping ${names.join(' and ')} on the drone`);
+      globalThis.liftlabConsole?.write(why ? 'warning' : 'info', 'Drone link', why ? `couldn't keep ${said} on the drone (${why}): Send changes in the FC lab keeps it` : `keeping ${said} on the drone: sending the program with them`);
+    }
+    return;
+  }
+  globalThis.liftlabConsole?.write('info', 'FC lab', `kept in the program's constants: ${said}. Save changes to the design (FC lab) to keep it after a restart.`);
 }
 function runtimeLogs(R, b) {
   const dv = new DataView(b.buffer);

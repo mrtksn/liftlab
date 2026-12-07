@@ -40,10 +40,14 @@ The panel also has these sliders:
 - **Oscillation guard**: a switch, on by default. Stop leaves it as it is
 - **Manual throttle** with its slider: for tests on a rope. From idle, the slider is the collective and the level is held
 
-Calibration works as in position-hold-pi. Disarmed and still, press **Set level** on level ground. Then lift the
-nose 30 to 70° and press **Set nose up**. The program prints `levelZ` and `levelX`, and LiftLab puts them into the
-FC lab project's constants for you. **Send changes to the drone** keeps them. Until then, a restart (Run after a stop,
-or the ESP32 rebooting) loses the calibration, and arming is refused with "calibrate first" (`phase` −2 or −1).
+Calibrate once. Disarmed and still, press **Set level** on level ground, then lift the nose 30 to 70° and press
+**Set nose up**. The program logs `levelZ` and `levelX`, and LiftLab sends the program the drone runs straight back
+to it with them in its constants (the console says "keeping levelZ … on the drone"). The ESP32 keeps that program in
+flash, so the calibration lasts through restarts and reboots. The FC lab project gets the same constants.
+
+It changes only when you calibrate again. **Set level** on its own changes nothing yet: the calibration it has
+flies on until **Set nose up** completes the new one. A drone that was never calibrated refuses to arm with
+"calibrate first" (`phase` −2 or −1).
 
 The drone card's **Arm** runs the program if it is loaded but not running (Ready, or held after a panic). When the
 program refuses to arm, the card shows why and turns the switch back off.

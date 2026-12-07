@@ -63,7 +63,8 @@ function dlLoadSent() { let s = null; try { s = JSON.parse(localStorage.getItem(
 function dlSafeKnobs(C, cur) { return rtSafeKnobs(C.panel, cur); }
 function dlUse(prog) {
   DL.prog = prog; const R = DL.rt; if (!R) return;
-  R.C = prog ? prog.C : DL_NOPANEL; R.files = prog?.snap.files; R.knobs = dlSafeKnobs(R.C); R.pulses.clear(); R.sticks = null; R.logs = [];
+  const same = prog && R.C && R.C.panel && JSON.stringify(R.C.panel.knobs) === JSON.stringify(prog.C.panel.knobs);   // (the same knobs: what the person set stays)
+  R.C = prog ? prog.C : DL_NOPANEL; R.files = prog?.snap.files; R.knobs = dlSafeKnobs(R.C, same ? R.knobs : undefined); R.pulses.clear(); R.sticks = null; R.logs = [];
   if (typeof syncPilotButtons === 'function') syncPilotButtons();   // (its own Hold and Home: ui.js)
 }
 // The drone now runs snap (sent from here or from the FC lab): remembered for next time, and for the FC lab
@@ -210,7 +211,10 @@ function dlRecord(type, buf, off, len, relayMs) {
       }
     }
     R.relayMs = relayMs;
-    R.tel = f; DL.telT = dlNow(); if ((f[DL_T.PROG] | 0) !== R.progId) { R.progId = f[DL_T.PROG] | 0; if (R.progId >= 1000) dlAdopt(R.progId); }
+    R.tel = f; DL.telT = dlNow();
+    // (a send's word that it swapped can be lost on Wi-Fi: the telemetry naming the new program says the same)
+    { const U = DL.U, id = f[DL_T.PROG] | 0; if (U && !U.done && id === U.prog && (U.prog0 !== U.prog || (U.wentT && dlNow() - U.wentT > 2))) dlUploadRuns(U); }
+    if ((f[DL_T.PROG] | 0) !== R.progId) { R.progId = f[DL_T.PROG] | 0; if (R.progId >= 1000) dlAdopt(R.progId); }
     const wn = f[DL_T.WHY]; if (wn !== R.whyN) { const first = R.whyN == null; if (first) DL.size = null; R.whyN = wn; if (first || dlNow() - DL.whyEvT > 0.5) { DL.askT = dlNow(); dlRaw(new Uint8Array([0x73, 0, 0, 0])); } }
     dlSample(f);
   } else if (type === 0x8C) { if (DL.prog) runtimeLogs(R, new Uint8Array(buf.slice(off, off + len))); }
@@ -341,12 +345,38 @@ function dlPieces(bits) {
 }
 const dlGo = () => dlRaw(dlHeader(0x67).h);
 function dlMissing(id, total, bits) { const U = DL.U; if (!U || U.done || id !== U.id || total !== U.img.length) return; if (++U.tries > 8) { U.done = true; DL.say = 'pieces keep getting lost on the way to the Pi'; DL.sayBad = true; return; } dlPieces(bits); dlGo(); }
+// A program onto the drone from this page (the FC lab sends its own): snap, the project to send; why, what the
+// console says it was for. '' when it started, else why not. The ESP32 keeps it in flash (and the Pi its part).
+function dlSendProgram(snap, why) {
+  if (!droneOn()) return 'not connected to the drone';
+  if (DL.U && !DL.U.done) return 'a program is still on its way';
+  const prog = dlProgFrom(snap); if (!prog || !prog.id) return 'it doesn\'t compile, or is too big';
+  let pi = null; if (prog.C.pi) { const pm = rtPiImage(prog.C); if (pm.tooBig) return 'its Pi program is too big'; pi = pm.img; }
+  const f = DL.rt && DL.rt.tel;
+  DL.U = { id: (Math.random() * 0xffffffff) >>> 0, img: rtImage(prog.C).img, piece: (DL.info && DL.info.piece) || 1024, tries: 0, done: false, t: dlNow(),
+           snap, C: prog.C, pi, prog: prog.id, prog0: f ? f[DL_T.PROG] | 0 : 0, why };
+  dlPieces(null); dlGo();
+  const U = DL.U;
+  U.timer = setInterval(() => {
+    if (U.done) return clearInterval(U.timer);
+    if (dlNow() - U.t > 15) { U.done = true; clearInterval(U.timer); globalThis.liftlabConsole?.write('error', 'Drone link', `${why}: no word from the ESP32 about the program`); }
+    else if (!U.accepted && dlNow() - U.t > 1.5 * (U.tries + 1)) { U.tries++; dlGo(); }
+  }, 300);
+  return '';
+}
+// It runs the program sent: LiftLab drives it, and the Pi's part follows
+function dlUploadRuns(U) {
+  if (!U.took) { U.took = true; dlSent(U.snap); }
+  U.done = true; clearInterval(U.timer); DL.say = 'the drone has the program: Run when ready'; DL.sayBad = false;
+  if (U.why) globalThis.liftlabConsole?.write('info', 'Drone link', `${U.why}: the drone has it, kept through a restart`);
+  setTimeout(() => dlSendPi(U), 100);
+}
 function dlUploadHears(type, s) {
   const U = DL.U; if (!U || U.done) return;
-  if (type === 0 && /^program:/.test(s)) { if (/to the ESP32/.test(s)) U.accepted = true; else if (!/all of it went/.test(s)) { U.done = true; DL.say = s; DL.sayBad = true; } return; }
+  if (type === 0 && /^program:/.test(s)) { if (/to the ESP32/.test(s)) U.accepted = true; else if (/all of it went/.test(s)) U.wentT = dlNow(); else { U.done = true; DL.say = s; DL.sayBad = true; } return; }
   if (type !== 0x81) return;
-  if (/^checked and self-tested/.test(s)) dlSent(U.snap);
-  if (/^(program started|swapped)/.test(s)) { U.done = true; clearInterval(U.timer); DL.say = 'the drone has the design\'s program: Run when ready'; DL.sayBad = false; setTimeout(() => dlSendPi(U), 100); }
+  if (/^checked and self-tested/.test(s) && !U.took) { U.took = true; dlSent(U.snap); }
+  if (/^(program started|swapped)/.test(s)) dlUploadRuns(U);
   else if (/^rejected/.test(s) || /was rejected/.test(s)) { U.done = true; clearInterval(U.timer); DL.say = 'the ESP32 rejected it: ' + s; DL.sayBad = true; }
   dlRender();
 }
