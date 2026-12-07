@@ -124,11 +124,27 @@ function cardExplain(b) {
   const r = cardRoute(b), k = CARD_KINDS[r.kind];
   return `${b.label}: ${k.one}, ${k.how} ${cardRouteTo(r)}. ${r.what.charAt(0).toUpperCase() + r.what.slice(1)}.${b.confirm ? ' Press twice.' : ''}`;
 }
+const CARD_SAYS_MS = 700;   // (time for the program's answer to come back down the link)
 // The program's own: its switch flipped, its button pressed (it says what it did, or why not, in its log). Take off
 // waits for Arm, as the simulator's.
 function cardProgPress(act) {
   if (act === 'fly' && !cardSwitchOn('fly') && cardProg('arm') && !rtPilotOn('arm')) return 'arm first';
-  const k = cardProg(act).k, on = rtPilotDo(act);
+  const P = cardProg(act), k = P.k, st = typeof runtimeState === 'function' ? runtimeState() : null;
+  // Arming means the motors: a program loaded but not running (Ready, or held after a panic) runs now. One that
+  // stopped (it trapped) can't: say why.
+  if (act === 'arm' && !rtPilotOn('arm') && st) {
+    if (st[0] === 'Error' || st[0] === 'No program') return `the program can't run: ${st[1]}`;
+    if (st[0] !== 'Running') runtimeCtl('run');
+  }
+  const logs = P.R.logs || [], last = logs[logs.length - 1], on = rtPilotDo(act);
+  // what the program says to it (an arming refused: calibrate first, not level …) comes onto the card
+  setTimeout(() => {
+    const L = P.R.logs || [], since = L.slice(L.indexOf(last) + 1);   // (the lines since the press; last: none before it, -1: all)
+    const said = since.map(l => l.text).find(t => /refused|can't|cannot|first/i.test(t));
+    if (!said) return;
+    if (act === 'arm' && rtPilotOn('arm')) rtPilotDo('arm');   // (refused: the switch back off, as it is)
+    cardNote(said, 'bad'); cardRender(true);
+  }, CARD_SAYS_MS);
   linkLog('↑', k.kind, `${act.toUpperCase()}${k.kind === 'switch' ? (on ? ' on' : ' off') : ''}`, `the drone card: ${cardDrone() ? 'the drone\'s' : 'your'} program's ${k.name}`, act === 'arm' && on ? 'warn' : '');
   return '';
 }

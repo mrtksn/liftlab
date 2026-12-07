@@ -363,8 +363,14 @@ program that holds its own height. A slider moved by hand keeps its value until 
 button) is what the drone card's Arm and Take off, and LiftLab's Hold (Space) and Home (H), do. This holds in the
 simulator and on the drone over the drone link (`rtPilotKnob` in `js/software.js`). Without one, they keep driving
 the old flight core. With a program's own Hold or Home, those buttons show even without a navigation task. A role
-is on one knob at most. `examples/fc-ide/flight-pi.json` uses all of them but Home: see
-[flight-program.md](flight-program.md).
+is on one knob at most. The card's Arm runs a program that is loaded but not running. A line the program logs
+within 0.7 s of a press that says it refused (or "can't", or "first") shows on the card. `examples/fc-ide/flight-pi.json`
+uses all of them but Home: see [flight-program.md](flight-program.md).
+
+**Values to keep**: a program's `log` line with a label ending "put these into the constants: NAME", then a value,
+then more "NAME" labels and values, asks LiftLab to keep those values (`rtKeepConstants` in `js/software.js`). They go
+into the drone's FC lab project as an edit to its constants. Send changes (or Save changes to the design) keeps them
+across restarts. The flight programs use this for their calibration (`levelZ`, `levelX`).
 
 **Stop and panic** (`rtSafeKnobs` in `js/rt-program.js`, on the drone and in the FC lab): the switches go off, the
 throttle stick and the motor test's knobs go down, the other sticks to the middle; the other sliders (gains,

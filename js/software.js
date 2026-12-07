@@ -191,6 +191,38 @@ function piLog(R, step, site, f) {
   rtLogMessage(R, S0, step, text, R.drone ? 'Pi program' : 'Simulated Pi program');
   if (R.logs.length > 200) R.logs.splice(0, 50);
 }
+// A program can ask for values to be kept in its constants (what it learnt that a restart would lose: the
+// calibration, say): a log line with a label "… put these into the constants: NAME", then a value, then "NAME" and a
+// value, and so on. They go into the drone's FC lab project (its constants, as an edit: Send changes, or Save changes
+// to the design, keeps them), and the console says so.
+function rtKeepConstants(R, parts) {
+  const at = parts.findIndex(p => p.label !== undefined && /put (these|this|it) into the constants:/i.test(p.label));
+  if (at < 0) return;
+  const keep = {};
+  for (let i = at; i + 1 < parts.length; i++) {
+    const p = parts[i], v = parts[i + 1]; if (p.label === undefined || v.label !== undefined) continue;
+    const name = (p.label.match(/([A-Za-z_]\w*)\s*$/) || [])[1]; if (!name) continue;
+    const val = v.value, num = x => Math.round(x * 1e5) / 1e5;
+    keep[name] = ArrayBuffer.isView(val) || Array.isArray(val) ? (val.length === 1 ? num(val[0]) : Array.from(val, num)) : typeof val === 'number' ? num(val) : val;
+  }
+  const names = Object.keys(keep); if (!names.length) return;
+  const id = typeof liftlabLab !== 'undefined' ? liftlabLab.selectedId() : null; if (!id) return;
+  const key = `fcide.ll.${id}.project`, said = names.map(n => `${n} ${JSON.stringify(keep[n])}`).join(', ');
+  try {
+    let pr = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!pr || !pr.files || !pr.files.tick) {   // (no edits in the lab yet: start them from the program that runs)
+      const from = R.drone && typeof DL !== 'undefined' && DL.prog ? DL.prog.snap : softwareOf()?.project; if (!from) return;
+      pr = { files: { ...from.files }, panel: from.panel, constants: from.constants, ...(softwareOf()?.project?.bench != null ? { bench: softwareOf().project.bench } : {}) };
+      const dp = softwareOf()?.project;
+      localStorage.setItem(`fcide.ll.${id}.base`, JSON.stringify(dp ? JSON.stringify({ files: dp.files, panel: dp.panel, constants: dp.constants }) : ''));
+    }
+    const c = JSON.parse(pr.constants || '{}');
+    if (names.every(n => JSON.stringify(c[n]) === JSON.stringify(keep[n]))) return;
+    Object.assign(c, keep); pr.constants = JSON.stringify(c, null, 2) + '\n';
+    localStorage.setItem(key, JSON.stringify(pr));   // (the lab, if open, takes it up: its storage event)
+  } catch (e) { return; }
+  globalThis.liftlabConsole?.write('info', 'FC lab', `kept in the program's constants: ${said}. ${R.drone ? 'Send changes to the drone' : 'Save changes to the design'} (FC lab) to keep it after a restart.`);
+}
 function runtimeLogs(R, b) {
   const dv = new DataView(b.buffer);
   for (let q = 0; q + 8 <= b.length;) {
@@ -202,6 +234,7 @@ function runtimeLogs(R, b) {
       const text = parts.map(p => p.label !== undefined ? p.label : rtFmt(p.value)).join(' ');
       R.logs.push({ step, file: S0.file, text });
       rtLogMessage(R, S0, step, text, R.drone ? 'Drone program' : 'Simulator program');
+      rtKeepConstants(R, parts);
       if (R.logs.length > 200) R.logs.splice(0, 50);
     }
     q += 8 + nf * 4;
