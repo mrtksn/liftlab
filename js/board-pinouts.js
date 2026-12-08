@@ -164,7 +164,10 @@ function boardPinoutSvg(C, comps, b, opt = {}) {
     if (p.fn !== 'gpio' && supplyPin[key] !== p) list = [];
     const on = list.length > 0, inner = header ? (c ? bx + bw - 28 : bx + 28) : x - side * 10;
     const tip = '<title>' + pdEsc(p.label + (p.num ? ' · header pin ' + p.num : '') + (p.num === 1 ? ' (the square pad)' : '') + (p.gpio !== null ? ' · GPIO ' + p.gpio : '')) + '</title>', r = on ? 5 : 3.6;
-    out.push('<g'+(p.gpio != null ? ' data-gpio="'+p.gpio+'"' : '')+'><rect fill="transparent" x="'+(bx+c*bw/2)+'" y="'+(y-PD.pitch/2)+'" width="'+bw/2+'" height="'+PD.pitch+'"/>');
+    // One continuous target from the silk number through the gap to the label.
+    const reach = on ? PD.labelW + 16 : opt.edit && opt.edit.field.pins.includes(p.gpio) ? 94 : 0;
+    const hitX = c ? bx + bw / 2 : bx - reach;
+    out.push('<g'+(p.gpio != null ? ' data-gpio="'+p.gpio+'"' : '')+'><rect fill="transparent" x="'+hitX+'" y="'+(y-PD.pitch/2)+'" width="'+(bw/2+reach)+'" height="'+PD.pitch+'"/>');
     out.push(p.num === 1 ? '<rect class="pd-pin pd-pin1' + (on ? ' on' : '') + '" x="' + (x - r - 0.5) + '" y="' + (y - r - 0.5) + '" width="' + (2 * r + 1) + '" height="' + (2 * r + 1) + '">' + tip + '</rect>'
       : '<circle class="pd-pin pd-' + p.fn + (on ? ' on' : '') + '" cx="' + x + '" cy="' + y + '" r="' + r + '">' + tip + '</circle>');
     const silk = header ? String(p.num) : p.label;
