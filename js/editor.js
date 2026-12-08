@@ -202,7 +202,16 @@ function pickComp(e) {
   return null;
 }
 // The box round a part: just its visible solid shapes (not its hidden wake or arrow).
-const boxOf = (g, box) => { box.makeEmpty(); g.updateWorldMatrix(true, true); g.traverse(o => { if (solidVisible(o)) box.expandByObject(o); }); return box; };
+function boxOf(g, box, include=solidVisible) {
+  box.makeEmpty(); g.updateWorldMatrix(true,true);
+  g.traverse(o=>{
+    if (!o.isMesh || o.userData.mountAxis || !include(o)) return;
+    // expandByObject recursively includes hidden helpers beneath a mesh.
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+  });
+  return box;
+}
 
 /* ───────── dragging ───────── */
 function closestOnAxis(ray, P0, a) {  // parameter t of the point on line P0 + t·a closest to the ray

@@ -371,14 +371,58 @@ function benchLayout() {
 /* ───────── every frame ───────── */
 const benchEase = u => u * u * (3 - 2 * u);
 const benchTmp = new THREE.Vector3();
-function benchWorldPin(it, pin, toward) {
-  if (pin != null && it.pins) {
-    const P = it.pins.get(typeof pin === 'number' ? 'g' + pin : pin);
-    if (P) return it.pcb.g.localToWorld(P.at.clone());
+// Only the motor housing is an electrical endpoint. Its prop disc, wake
+// and arrows can be many times larger. Ignore hidden helpers on other parts too.
+function benchBodies(it) {
+  if (it.comp?.type==='motor') return [parts.get(it.comp.id).body];
+  const meshes=[];
+  it.obj.traverseVisible(o=>{
+    if (o.isMesh && !o.userData.mountAxis && !o.userData.benchHidden && o.material?.opacity!==0) meshes.push(o);
+  });
+  return meshes;
+}
+function benchWorldPin(it,pin) {
+  const p=it.pins?.get(typeof pin==='number'?'g'+pin:pin);
+  return p ? it.pcb.g.localToWorld(p.at.clone()) : null;
+}
+const benchTerminalGeometry=new THREE.SphereGeometry(1,10,8);
+function benchSurface(it,toward) {
+  const bodies=benchBodies(it), center=it.obj.getWorldPosition(new THREE.Vector3());
+  // Approach from the cable arch. Intersect the actual rotated surface,
+  // including thin batteries whose length says nothing about their thickness.
+  const outward=toward.clone().sub(center).setZ(0).normalize().multiplyScalar(.8);
+  outward.z=1; outward.normalize();
+  const ray=new THREE.Raycaster(center.clone().addScaledVector(outward,10),outward.negate());
+  const hit=ray.intersectObjects(bodies,false)[0];
+  if (hit) return hit.point;
+  // An offset or hollow imported model may have no surface through its origin.
+  // Aim at an actual triangle instead of leaving the wire in empty space.
+  for (const body of bodies) {
+    const positions=body.geometry.attributes.position;
+    if (!positions?.count) continue;
+    const point=new THREE.Vector3().fromBufferAttribute(positions,0);
+    if (body.isInstancedMesh && body.count) {
+      const matrix=new THREE.Matrix4(); body.getMatrixAt(0,matrix); point.applyMatrix4(matrix);
+    }
+    return point.applyMatrix4(body.matrixWorld);
   }
-  const c = new THREE.Vector3(); it.obj.getWorldPosition(c);
-  if (toward) { const d = toward.clone().sub(c); const L = d.length(); if (L > 1e-6) c.addScaledVector(d, Math.min(0.45 * Math.max(...it.size.slice(0, 2)), L * 0.3) / L); }
-  return c;
+  return center;
+}
+// Joint previews and asynchronously loaded models can move an endpoint even
+// after the exploded animation stops. Compare in drone space, ignoring flight.
+function benchAttachmentsMoved() {
+  drone.updateWorldMatrix(true,true);
+  const inv=new THREE.Matrix4().copy(drone.matrixWorld).invert();
+  let changed=false;
+  for (const it of bench.items.values()) {
+    const body=it.comp?.type==='motor'?parts.get(it.comp.id).body:it.obj;
+    const local=new THREE.Matrix4().multiplyMatrices(inv,body.matrixWorld);
+    const model=it.comp?.model ? body.children[0] : null;
+    if (it.lastModel!==model || !it.lastPose || local.elements.some((n,i)=>Math.abs(n-it.lastPose.elements[i])>1e-7)) {
+      it.lastPose=local; it.lastModel=model; changed=true;
+    }
+  }
+  return changed;
 }
 function benchFrame(hub) {
   if (!bench.on || !bench.group) return null;
@@ -402,11 +446,17 @@ function benchFrame(hub) {
     g.o.material = show ? g.orig : g.ghost;
   }
   for (const p of parts.values()) { if (p.arrow) p.arrow.visible = false; if (p.spin) p.spin.visible = false; if (p.wake) p.wake.visible = false; if (p.beam) p.beam.visible = false; }
+  const hovered=bench.items.get(bench.hoverKey);
+  if (hovered) {
+    const bodies=new Set(benchBodies(hovered));
+    boxOf(hovered.obj,bench.hoverBox.box,o=>bodies.has(o));
+  }
+  bench.hoverBox.visible=!!hovered && !bench.hoverBox.box.isEmpty();
   for (const rv of rangeVis.values()) rv.g.visible = false;
   if (cogDot) cogDot.visible = false; if (modelRing) modelRing.visible = false;
   // wires
   if (bench.dirty) benchBarSync();
-  if (moving || bench.dirty || bench.wiresDirty) benchDrawWires(hiWires, wiring);
+  if (moving || bench.dirty || bench.wiresDirty || (v && benchAttachmentsMoved())) benchDrawWires(hiWires, wiring);
   bench.dirty = false; bench.wiresDirty = false;
   // labels
   benchLabels(focus, related);
@@ -428,9 +478,9 @@ function benchDrawWires(hi, wiring) {
   for (const w of bench.wires) {
     const on = hi.has(w.id); if (!wiring && !on) continue;
     const A = bench.items.get(w.a.key), B = bench.items.get(w.b.key);
-    let pa = A.pins && w.a.pin != null ? benchWorldPin(A, w.a.padKey || w.a.pin) : null, pb = B.pins && w.b.pin != null ? benchWorldPin(B, w.b.padKey || w.b.pin) : null;
-    if (!pa) pa = benchWorldPin(A, null, pb || B.obj.getWorldPosition(new THREE.Vector3()));
-    if (!pb) pb = benchWorldPin(B, null, pa);
+    let pa=benchWorldPin(A,w.a.padKey || w.a.pin), pb=benchWorldPin(B,w.b.padKey || w.b.pin);
+    if (!pa) pa=benchSurface(A,pb || B.obj.getWorldPosition(new THREE.Vector3()));
+    if (!pb) pb=benchSurface(B,pa);
     pa.applyMatrix4(inv); pb.applyMatrix4(inv);
     const d = pa.distanceTo(pb), h = Math.min(0.06, 0.18 * d + 0.008), up = new THREE.Vector3(0, 0, 1);
     const ua = A.pins && w.a.pin != null ? up : pb.clone().sub(pa).setZ(0).normalize().multiplyScalar(0.5).add(up).normalize();
@@ -445,7 +495,13 @@ function benchDrawWires(hi, wiring) {
     const thick = w.kind === 'power' ? 0.0011 : w.kind === 'radio' ? 0.0005 : 0.0006, strong = on && (!bench.hiWire || bench.hiWire === w.id);
     const mat = new THREE.MeshBasicMaterial({ color: benchColor(w.kind), transparent: true, opacity: strong ? (w.dashed ? 0.55 : 0.95) : 0.16, depthWrite: strong });
     w.mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, thick * (bench.hiWire === w.id ? 1.8 : 1), 6, false), mat);
-    w.mesh.userData.wire = w.id; bench.group.add(w.mesh);
+    w.mesh.userData.wire = w.id;
+    if (!w.dashed) for (const point of [pa,pb]) {
+      const cap=new THREE.Mesh(benchTerminalGeometry,mat);
+      cap.position.copy(point); cap.scale.setScalar(thick*(bench.hiWire===w.id?2.6:1.45));
+      cap.userData.wire=w.id; w.mesh.add(cap);
+    }
+    bench.group.add(w.mesh);
   }
 }
 
@@ -597,7 +653,8 @@ function benchBoardView(selected) {
 }
 
 function benchClearLabels() {
-  bench.layer?.replaceChildren(); bench.labels = []; bench.wirePointer = null; bench.hiWire = null;
+  if (bench.hoverBox) bench.hoverBox.visible=false;
+  bench.hoverKey=null; bench.layer?.replaceChildren(); bench.labels = []; bench.wirePointer = null; bench.hiWire = null;
 }
 function benchLabels(focus, related) {
   if (!bench.layer) { bench.layer = el('div', {class:'bench-layer'}); $('.view').append(bench.layer); }
@@ -668,9 +725,8 @@ function benchPointerMove(e, orbiting) {
   return false;
 }
 function benchHover(h) {
-  const key = h && h.key || null, it = key && bench.items.get(key);
-  bench.hoverKey = key;
-  if (bench.hoverBox) { bench.hoverBox.visible = !!it; if (it) bench.hoverBox.box.setFromObject(it.obj); }
+  bench.hoverKey = h?.key || null;
+  if (!bench.hoverKey) $('#pickTip').hidden=true;
   const wire = h && h.wire || null;
   benchHiWire(wire);
 }

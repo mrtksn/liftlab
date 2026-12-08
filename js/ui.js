@@ -1228,7 +1228,7 @@ function boot() {
     uiT += dt; if (uiT > 0.1) { uiT = 0; updateLive(); if (typeof rtNoteState === 'function') rtNoteState(); if (fleet.selected) { if (typeof renderHealth === 'function') renderHealth(); cargoBarSync(); cargoSecSync(); syncRtabAlerts(); syncFolds(); } }
     if (fleet.selected) renderLaunch();
     replayUi();
-    worldMotionFrame(dt);fleetScene(); renderer.render(scene, camera);
+    worldMotionFrame(dt);fleetScene(); updateOpticsPreview(); renderer.render(scene, camera);
     // Project the leader with the same camera and world matrices as the rendered cable.
     if (typeof bench !== 'undefined' && bench.on) benchLeader();
     onboardCamRender();

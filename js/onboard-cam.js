@@ -101,6 +101,7 @@ function onboardHideAids(hide) {
   if (!hide) { for (const o of onboard.hidden) o.visible = true; onboard.hidden.length = 0; return; }
   const off = o => { if (o && o.visible) { o.visible = false; onboard.hidden.push(o); } };
   off(worldFx); off(cogDot); off(modelRing);
+  if (typeof opticsPreview !== 'undefined') off(opticsPreview.group);
   drone.traverse(o => { if (o !== drone && (o.type === 'ArrowHelper' || o.isLine || o.userData.noPick)) off(o); });
 }
 
