@@ -108,12 +108,27 @@ try{
  await cable.click();
  const diagram=page.locator('.trace-dialog');
  assert.strictEqual(await diagram.locator('[data-terminal]').count(),2);
- assert.match(await diagram.locator('[aria-pressed=true]').textContent(),/Pin 10 · GPIO 15 · RX/);
+ assert.match(await diagram.locator('nav [aria-pressed=true]').textContent(),/Pin 10 · GPIO 15 · RX/);
  await diagram.getByRole('button',{name:/GPIO 14 · TX/}).click();
- assert.match(await diagram.locator('[aria-pressed=true]').textContent(),/Pin 8 · GPIO 14 · TX/);
+ assert.match(await diagram.locator('nav [aria-pressed=true]').textContent(),/Pin 8 · GPIO 14 · TX/);
  await diagram.getByRole('button',{name:/shared ground/}).click();
- assert.match(await diagram.locator('[aria-live]').innerText(),/GND ↔ .*GND/);
- assert.match(await diagram.locator('[aria-pressed=true]').textContent(),/Pin 9 · GND/);
+ assert.match(await diagram.locator('p[aria-live]').innerText(),/GND ↔ .*GND/);
+ assert.match(await diagram.locator('nav [aria-pressed=true]').textContent(),/Pin 9 · GND/);
+ // Transform one board at a time. The SVG endpoint and its trace move together.
+ const pads=()=>diagram.locator('[data-terminal]').evaluateAll(nodes=>nodes.map(n=>[n.getAttribute('cx'),n.getAttribute('cy')]));
+ const startPads=await pads();
+ const piPose=await page.evaluate(()=>bench.items.get('board:'+boardOf('nav').id).obj.quaternion.toArray());
+ await diagram.getByRole('button',{name:'Rotate Pi Zero',exact:true}).click();
+ const rotatedPads=await pads();
+ assert.deepStrictEqual(rotatedPads[0],startPads[0]);
+ assert.notDeepStrictEqual(rotatedPads[1],startPads[1]);
+ await diagram.getByRole('button',{name:'Flip Pi Zero',exact:true}).click();
+ const flippedPads=await pads();
+ assert(await diagram.locator('.trace-scroll').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'Rotated board clipped on desktop');
+ assert.notDeepStrictEqual(flippedPads[1],rotatedPads[1]);
+ assert(await diagram.locator('svg path').evaluateAll((paths,pt)=>paths.some(p=>p.getAttribute('d').startsWith('M'+pt.join(' '))),flippedPads[1]));
+ assert.deepStrictEqual(await page.evaluate(()=>bench.items.get('board:'+boardOf('nav').id).obj.quaternion.toArray()),piPose);
+ if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-rotated.png'});
  await close();await page.mouse.move(2,2);await leader.waitFor({state:'hidden'});
  await page.waitForFunction(()=>!bench.zoom&&!cam.anim&&bench.ex===1);
  const point=await page.evaluate(()=>{
@@ -124,7 +139,7 @@ try{
  await page.mouse.move(...point);await leader.waitFor({state:'visible',timeout:5000});
  assert(await cable.evaluate(n=>n.classList.contains('hi')));
  await page.mouse.click(...point);await diagram.waitFor({timeout:5000});
- assert.match(await diagram.locator('[aria-pressed=true]').textContent(),/Pin 10 · GPIO 15 · RX/);await close();
+ assert.match(await diagram.locator('nav [aria-pressed=true]').textContent(),/Pin 10 · GPIO 15 · RX/);await close();
  await page.locator('#compDetail .wire-row').filter({hasText:/ESC signal.*PWM/s}).first().click();
  assert.match(await diagram.innerText(),/Schematic endpoint/);await close();
  await page.locator('#compDetail .wire-row').first().hover();assert(await page.evaluate(()=>!!bench.hiWire));
@@ -181,6 +196,15 @@ try{
    }
  }
  await page.evaluate(()=>fleetSave());await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>fleet.ready&&brt.ready);
+ await page.evaluate(()=>compFocus({kind:'wiring'}));
+ await page.waitForFunction(()=>bench.wires.some(w=>w.view.kind==='link'&&w.mesh));
+ await page.locator('#compDetail .wire-row').first().click();
+ assert.strictEqual(await diagram.getByRole('button',{name:'Flip Pi Zero',exact:true}).getAttribute('aria-pressed'),'true');
+ await diagram.getByRole('button',{name:/shared ground/}).click();
+ assert.deepStrictEqual(await pads(),flippedPads);
+ await diagram.getByRole('button',{name:'Reset Pi Zero orientation'}).click();
+ assert.deepStrictEqual(await pads(),startPads);
+ await close();
  assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).board,motor),extra);assert.strictEqual(await page.evaluate(()=>groundHardware(computers()).arm[0]),+arm);
  assert.deepStrictEqual(errors,[]);console.log('Electronics list with the 3D bench (focus, wires, clicks, board parts), command-first wiring, install history/locks and actual exports, title/content/draft search, concise compiler status/errors, assignments, dialog history, ownership/reload and desktop/phone themes passed.');
 }finally{if(browser)await browser.close();server.close();}
