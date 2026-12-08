@@ -319,6 +319,9 @@ vpEl.addEventListener('lostpointercapture',e=>{if(fleetPointer?.id===e.pointerId
 vpEl.addEventListener('pointerup',e=>{
   const p=fleetPointer; fleetPointer=null;
   if(!p || p.id!==e.pointerId || p.dragged || Math.hypot(e.clientX-p.x,e.clientY-p.y)>=5 || edit.drag || ptrs.size>1)return;
+  // The bench can pick thin cables and virtual parts that the fleet's solid
+  // mesh test treats as empty space. Let the editor handle those clicks.
+  if (editMode && typeof bench !== 'undefined' && bench.on && benchPick(e)) return;
   // Editor handles have precedence over world picking.
   if((editMode && pickHandle(e)) || worldEditOn())return;   // (editing the world, a click picks an object)
   const hit=fleetHit(e);

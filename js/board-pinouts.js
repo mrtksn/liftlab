@@ -132,14 +132,23 @@ function boardLinkView(C, L) {
 // One board drawn with its headers, each pin in use labelled on its own line beside it (no wires to cross).
 const PD = { pitch: 21, labelW: 310, sidesW: 118, headerW: 96, top: 52, chars: 44 };
 const pdEsc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Choose one representative supply pad near the signals in this diagram.
+function boardSupplyPads(M, uses) {
+  const pins = modelPins(M), used = pins.filter(p => p.fn === 'gpio' && uses.has(p.gpio));
+  const mid = used.length ? used.reduce((a,p) => a+p.row,0)/used.length : 0;
+  const pads = {};
+  for (const k of ['3v3','5v','gnd']) {
+    const candidates = pins.filter(p => p.fn === k);
+    if (candidates.length) pads[k] = candidates.reduce((a,b) => Math.abs(a.row-mid) < Math.abs(b.row-mid) ? a : b);
+  }
+  return pads;
+}
 function boardPinoutSvg(C, comps, b, opt = {}) {
   const M = boardModel(C, b); if (!M) return '';
   const uses = opt.uses || boardPinUses(C, comps, b), header = M.layout === 'header', bw = header ? PD.headerW : PD.sidesW;
   const rows = Math.max(M.cols[0].length, M.cols[1].length), bx = PD.labelW + 20, H = PD.top + rows * PD.pitch + 44, W = bx + bw + PD.labelW + 20;
   const out = [];
-  // a supply is labelled once, at its pin nearest the signals in use (the GND beside the link's TX and RX, say)
-  const used = modelPins(M).filter(p => p.fn === 'gpio' && uses.has(p.gpio)), mid = used.length ? used.reduce((a, p) => a + p.row, 0) / used.length : 0;
-  const supplyPin = {}; for (const k of ['3v3', '5v', 'gnd']) { const c = modelPins(M).filter(p => p.fn === k); if (c.length) supplyPin[k] = c.reduce((a, p) => Math.abs(p.row - mid) < Math.abs(a.row - mid) ? p : a); }
+  const supplyPin = boardSupplyPads(M, uses);
   out.push('<rect class="pd-board" x="' + bx + '" y="' + (PD.top - 14) + '" width="' + bw + '" height="' + (rows * PD.pitch + 16) + '" rx="8"/>');
   out.push('<rect class="pd-tab" x="' + (bx + bw * 0.25) + '" y="' + (PD.top - 20) + '" width="' + (bw * 0.5) + '" height="10" rx="2"><title>' + pdEsc(M.top || 'top') + '</title></rect>');   // (the end that's up: its connector)
   out.push('<text class="pd-title" x="' + (bx + bw / 2) + '" y="16" text-anchor="middle">' + pdEsc(b.name + ' · ' + M.label) + '</text>');
