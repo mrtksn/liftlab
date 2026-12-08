@@ -69,8 +69,16 @@ try{
  await device(motor).click();assert.strictEqual(await page.locator('#compDetail [data-assign-board]').count(),0,'A device offers its board twice');
  await pick('#hw-board-'+motor,'off');await shut();assert(await page.locator('#computerOutputs [data-device="'+motor+'"]').evaluate(n=>n.classList.contains('empty')));
  await device(motor).click();await pick('#hw-board-'+motor,core);
- const pin=await page.locator('#hw-pin-'+motor+' option:not([disabled])').evaluateAll(nodes=>nodes.map(n=>n.value).find(v=>v!=='-1'&&v!==nodes[0].parentNode.value));
- await pick('#hw-pin-'+motor,pin);assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).pin,motor),+pin);
+ const movePin=async selector=>{
+   await page.locator(selector).click();
+   const picker=page.locator('.gpio-picker[open]');
+   assert(await picker.locator('[data-state=taken][data-gpio]').count());
+   assert.strictEqual(await picker.locator('[data-state=taken][role=button]').count(),0);
+   const free=picker.locator('[data-state=available][role=button]').first(),n=await free.getAttribute('data-gpio');
+   await free.click();return n;
+ };
+ const pin=await movePin('#hw-pin-'+motor);
+ assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).pin,motor),+pin);
  assert(await page.evaluate(()=>{const ids=[...document.querySelectorAll('[id]')].map(n=>n.id);return ids.length===new Set(ids).size;}),'Duplicate DOM IDs after mounting wiring');
  await page.waitForFunction(id=>bench.wires.some(w=>w.b.key==='part:'+id&&w.kind==='pwm'),motor,{timeout:3000});await shut();
  // Deleting the core board leaves its duties empty; undo restores its devices and duty.
@@ -88,8 +96,8 @@ try{
  assert(await page.locator('#hw-code-'+core).isVisible());const draft='// owner-specific driver draft';await page.locator('#hw-code-'+core).fill(draft);
  await shut();await board(core).click();assert.strictEqual(await page.locator('#hw-code-'+core).inputValue(),draft);assert(!await page.locator('#compDetail #hw-pin-'+motor).count(),'A device\'s wiring repeated in its board');
  assert(await page.locator('#compDetail .dsub summary').filter({hasText:/^Its wires \(\d+\)$/}).count(),'The board does not list its wires');await shut();await device(imu).click();
- const sda=await page.locator('#hw-sda-'+imu+' option:not([disabled])').evaluateAll(nodes=>nodes.map(n=>n.value).find(v=>v!==nodes[0].parentNode.value));await pick('#hw-sda-'+imu,sda);
- assert.strictEqual(await page.locator('#hw-sda-'+mag).inputValue(),sda);await shut();
+ const sda=await movePin('#hw-sda-'+imu);
+ assert.strictEqual(await page.locator('#hw-sda-'+mag).getAttribute('value'),sda);await shut();
  // Radio and its second link share the telemetry duty; settings and the row's summary follow edits.
  await row('[data-radio="primary"]').click();await pick('#hw-link-'+core,'wifi');await pick('#hw-link2-'+core,'serial');await shut();assert((await page.locator('#computerRadio [data-radio="primary"]').innerText()).includes('and '));
  await row('[data-radio="primary"]').click();await page.locator('[data-assign-board="'+extra+'"]').click();assert.strictEqual(await page.evaluate(()=>boardOf('tlm').id),extra);assert(await page.locator('#hw-link-'+extra).isVisible());await shut();
@@ -161,10 +169,21 @@ try{
  await page.mouse.click(...point);await diagram.waitFor({timeout:5000});
  assert.match(await diagram.locator('nav [aria-pressed=true]').textContent(),/Pin 10 · GPIO 15 · RX/);await close();
  await page.locator('#compDetail .wire-row').filter({hasText:/ESC signal.*PWM/s}).first().click();
- assert.match(await diagram.innerText(),/Schematic endpoint/);await close();
+ assert.match(await diagram.innerText(),/Schematic endpoint/);
+ const activePad=diagram.locator('[data-gpio][role=button]').filter({hasText:/ESC signal/}).first();
+ const original=await activePad.getAttribute('data-gpio');
+ await activePad.click();
+ const target=diagram.locator('[data-gpio][data-state=available]').first(),dest=await target.getAttribute('data-gpio');
+ await target.click();
+ await page.waitForFunction(n=>document.querySelector('.trace-dialog[open] p[aria-live]')?.textContent.includes('GPIO '+n),dest);
+ await close();await page.locator('#undoBtn').click();
+ assert(await page.evaluate(n=>benchWires().some(w=>w.kind==='pwm'&&w.a.pin===+n),original));
  await page.locator('#compDetail .wire-row').first().hover();assert(await page.evaluate(()=>!!bench.hiWire));
- assert.strictEqual((await page.locator('#compDetailBody > [data-hw-role="ground"] h3').innerText()).toLowerCase(),'command-module wiring');await page.locator('#compDetail .dfold').filter({hasText:'Board diagrams'}).locator('summary').first().click();await page.locator('#wiringOverview [data-view="list"]').click();assert((await page.locator('#wiringOverview').innerText()).includes('Command module'));assert((await page.locator('#wiringOverview').innerText()).includes('Arm button'));
- await page.locator('[data-hw-role="ground"] summary').click();const arm=await page.locator('#hw-ground-arm-0 option:not([disabled])').evaluateAll(nodes=>nodes.map(n=>n.value).find(v=>v!=='-1'&&v!==nodes[0].parentNode.value));await pick('#hw-ground-arm-0',arm);
+ assert.strictEqual((await page.locator('#compDetailBody > [data-hw-role="ground"] h3').innerText()).toLowerCase(),'command-module wiring');await page.locator('#compDetail .dfold').filter({hasText:'Board diagrams'}).locator('summary').first().click();await page.locator('#wiringOverview [role=button] .pd-tag').first().click();
+ assert(await page.locator('.gpio-picker [data-gpio][data-state=current]').count());
+ await page.keyboard.press('Escape');
+ await page.locator('#wiringOverview [data-view="list"]').click();assert((await page.locator('#wiringOverview').innerText()).includes('Command module'));assert((await page.locator('#wiringOverview').innerText()).includes('Arm button'));
+ await page.locator('[data-hw-role="ground"] summary').click();const arm=await movePin('#hw-ground-arm-0');
  assert.strictEqual(await page.evaluate(()=>groundHardware(computers()).arm[0]),+arm);assert((await page.locator('#wiringOverview').innerText()).includes('GPIO '+arm));await shut();
  await board('ground').click();assert(await page.locator('[data-hw-role="ground"]').isVisible());assert(!await page.locator('#gdel').count()&&(await page.locator('#compDetail .ddanger').innerText()).includes('stays'));await shut();
  // A click on a part in the view opens its row.

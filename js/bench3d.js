@@ -776,7 +776,25 @@ function benchBoardView(selected) {
   const drawing=el('div',{}), controls=el('nav',{'aria-label':'Connections between these parts'});
   const head=el('header',{class:'trace-head'}), notes=el('details',{},el('summary',{text:'How to orient the boards'}));
   const sheet=el('section',{class:'trace-sheet'},head,plane);
-  let selectedWire=selected;
+  let selectedWire=selected, editing=null;
+  const guide=el('div',{class:'gpio-board-guide'});
+  function movePin(n){
+    const field=gpioFields.get(editing.board+'/'+editing.key);
+    if(!field||field.value!==editing.value||gpioMap({id:field.board},field).get(n)?.state!=='available')return;
+    field.change(n);
+    refreshPair(field,n);
+  }
+  function refreshPair(field,n){
+    const old=selectedWire,scroll=dialog.scrollTop;
+    dialog.close();
+    // Rebuild the same pair with fresh endpoints, labels and supply pads.
+    rebuildDrone();
+    const samePair=w=>w.a.key===old.a.key&&w.b.key===old.b.key;
+    const moved=end=>end.key==='board:'+field.board&&end.pin===n;
+    const next=bench.wires.find(w=>samePair(w)&&(moved(w.a)||moved(w.b))) ||
+      bench.wires.find(w=>samePair(w)&&w.kind===old.kind);
+    if(next)benchBoardView(next).scrollTop=scroll;
+  }
   const iconButton=(name,icon,orientation,action)=>el('button',{type:'button',class:'btn sm icon',
     title:name,'aria-label':name,onclick:()=>{action(); orientation.save(); select(selectedWire);}},
     icon);
@@ -832,7 +850,11 @@ function benchBoardView(selected) {
     return {w,ends,button,color,y,endLabels,titleNode,arrow,directed,direction};
   });
   function select(w) {
+    if(selectedWire!==w)editing=null;
     selectedWire=w;
+    guide.replaceChildren();
+    if(editing)guide.append(gpioGuide(editing),el('button',{type:'button',class:'btn sm',text:'Cancel move',onclick:()=>{editing=null;select(w);}}));
+    else guide.textContent='Select a wired GPIO to move its connection.';
     const vertical=plate.turns%2===1;
     let reversed=plate.swapped;
     if (plate.turns>=2) reversed=!reversed;
@@ -901,9 +923,10 @@ function benchBoardView(selected) {
           const match=connections.find(c=>c.ends[index].pad===p), on=p===pad;
           const tip=pdEsc((p.num?'Pin '+p.num+' · ':'')+p.label+(p.gpio!=null?' · GPIO '+p.gpio:''));
           const attrs='fill="'+(on?color:match?match.color:'#d6b968')+'" stroke="'+(match?'white':'#997d38')+'" stroke-width="'+(match?2:1)+'"';
-          shapes.push('<g><title>'+tip+'</title>'+(p.num===1?'<rect x="'+(padX-5)+'" y="'+(padY-5)+'" width="10" height="10" '+attrs+'/>':'<circle cx="'+padX+'" cy="'+padY+'" r="'+(match?5:4)+'" '+attrs+'/>')+'</g>');
+          shapes.push('<g'+(p.gpio!=null?' data-board-index="'+index+'" data-gpio="'+p.gpio+'"':'')+'><rect fill="transparent" x="'+(Math.min(padX,textX)-10)+'" y="'+(Math.min(padY,textY)-10)+'" width="'+(Math.abs(padX-textX)+20)+'" height="'+(Math.abs(padY-textY)+20)+'"/><title>'+tip+'</title>'+(p.num===1?'<rect x="'+(padX-5)+'" y="'+(padY-5)+'" width="10" height="10" '+attrs+'/>':'<circle cx="'+padX+'" cy="'+padY+'" r="'+(match?5:4)+'" '+attrs+'/>'));
           label(textX,textY+5,model.layout==='header'?p.num:p.label,
             'font-size="15" fill="'+(match?'white':'#d4e5da')+'" font-weight="'+(match?800:400)+'"');
+          shapes.push('</g>');
           if (on) {
             px=padX; py=padY;
             // Horizontal boards route out past the top or bottom edge.
@@ -936,15 +959,25 @@ function benchBoardView(selected) {
         traces.push('<path d="'+path+'" fill="none" stroke="'+stroke+'" stroke-width="'+width+'" stroke-linejoin="round" '+(w.dashed?'stroke-dasharray="6 4"':'')+'/>');
       terminals.push('<circle data-terminal="" cx="'+px+'" cy="'+py+'" r="7" fill="'+color+'" stroke="white" stroke-width="3"/>');
     });
-    drawing.innerHTML='<svg role="img" aria-label="'+pdEsc(w.text)+'" viewBox="0 0 '+width+' '+H+'" fill="var(--ink)">'+shapes.concat(traces,terminals).join('')+'</svg>';
+    drawing.innerHTML='<svg role="img" aria-label="'+pdEsc(w.text)+'" viewBox="0 0 '+width+' '+H+'" fill="var(--ink)">'+shapes.concat('<g pointer-events="none">',traces,terminals,'</g>').join('')+'</svg>';
+    boards.forEach(({it,model},index)=>{
+      if(!model)return;
+      if(editing && editing.board!==it.board.id)return;
+      bindGpioDiagram(drawing,it.board,editing?{field:editing,move:movePin}:null,index,field=>{
+        editing=field;
+        const match=connections.find(c=>c.ends[index].pin===field.value);
+        if(match)selectedWire=match.w;
+        select(selectedWire);
+      },new Set(connections.map(c=>c.ends[index].pin)),refreshPair);
+    });
   }
   plane.append(drawing,controls);
   dialog.append(el('header',{},el('strong',{text:'Board view'}),el('button',{type:'button',class:'btn',onclick:()=>dialog.close(),text:'Close'})),
-    plateControls,summary,el('section',{class:'trace-scroll'},sheet));
+    plateControls,summary,guide,el('section',{class:'trace-scroll'},sheet));
   if (notes.children.length>1) dialog.append(notes);
   dialog.addEventListener('close',()=>{dialog.remove();benchHiWire(null);},{once:true});
   $('#pickTip').hidden=true; benchHiWire(null);
-  document.body.append(dialog); select(selected); dialog.showModal();
+  document.body.append(dialog); select(selected); dialog.showModal();return dialog;
 }
 
 function benchClearLabels() {

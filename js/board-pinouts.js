@@ -87,6 +87,8 @@ function boardPinUses(C, comps, b) {
   for (const cl of hardwarePinClaims(C, comps, b)) {
     const k = cl.key, part = /^part(\d+)$/.exec(k), gps = /^gps(Tx|Rx)(\d+)$/.exec(k), nrf = /^nrf(\d)$/.exec(k);
     if (k === 'sda' || k === 'scl') { add(cl.pin, k.toUpperCase() + ' → ' + (sensors.join(', ') || 'I²C'), k); sensors.forEach(n => { supply['3v3'].add(n); supply.gnd.add(n); }); }
+    else if (k === 'battery2') add(cl.pin, cl.name, 'signal');
+    else if (k.startsWith('imupow')) add(cl.pin, cl.name, 'signal');
     else if (k === 'battery') { add(cl.pin, 'Battery divider midpoint', 'signal'); supply.gnd.add('battery divider'); }
     else if (k === 'rx' || k === 'tx') { const name = radioWiringRow(b, bus, esp, typeof hardwareRadio === 'function' ? hardwareRadio() : null).device; add(cl.pin, k === 'rx' ? 'RX ← ' + name + ' TX' : 'TX → ' + name + ' RX', k === 'rx' ? 'rx' : 'tx'); supply['5v'].add(name); supply.gnd.add(name); }
     else if (nrf) { add(cl.pin, 'nRF24L01 ' + ['SCK', 'MOSI', 'MISO', 'CSN', 'CE'][nrf[1]], 'signal'); supply['3v3'].add('nRF24L01'); supply.gnd.add('nRF24L01'); }
@@ -162,16 +164,21 @@ function boardPinoutSvg(C, comps, b, opt = {}) {
     if (p.fn !== 'gpio' && supplyPin[key] !== p) list = [];
     const on = list.length > 0, inner = header ? (c ? bx + bw - 28 : bx + 28) : x - side * 10;
     const tip = '<title>' + pdEsc(p.label + (p.num ? ' · header pin ' + p.num : '') + (p.num === 1 ? ' (the square pad)' : '') + (p.gpio !== null ? ' · GPIO ' + p.gpio : '')) + '</title>', r = on ? 5 : 3.6;
+    out.push('<g'+(p.gpio != null ? ' data-gpio="'+p.gpio+'"' : '')+'><rect fill="transparent" x="'+(bx+c*bw/2)+'" y="'+(y-PD.pitch/2)+'" width="'+bw/2+'" height="'+PD.pitch+'"/>');
     out.push(p.num === 1 ? '<rect class="pd-pin pd-pin1' + (on ? ' on' : '') + '" x="' + (x - r - 0.5) + '" y="' + (y - r - 0.5) + '" width="' + (2 * r + 1) + '" height="' + (2 * r + 1) + '">' + tip + '</rect>'
       : '<circle class="pd-pin pd-' + p.fn + (on ? ' on' : '') + '" cx="' + x + '" cy="' + y + '" r="' + r + '">' + tip + '</circle>');
     const silk = header ? String(p.num) : p.label;
     out.push('<text class="pd-silk' + (on ? ' on' : '') + '" x="' + inner + '" y="' + (y + 4) + '" text-anchor="' + (c ? 'end' : 'start') + '">' + pdEsc(silk) + '</text>');
+    if (opt.edit && !on && p.gpio != null && opt.edit.field.pins.includes(p.gpio)) {
+      out.push('<text class="pd-free" x="'+(c?bx+bw+16:bx-16)+'" y="'+(y+4)+'" text-anchor="'+(c?'start':'end')+'">+ GPIO '+p.gpio+'</text>');
+    }
     if (on) {
       const kind = list[0].kind, text = (p.gpio !== null && String(p.gpio) !== p.label ? 'GPIO ' + p.gpio + ': ' : '') + list.map(u => u.text).join('; ');
       const lx = c ? bx + bw + 16 : bx - 16, short = text.length > PD.chars ? text.slice(0, PD.chars - 1) + '…' : text;
       out.push('<line class="pd-lead pd-' + kind + '" x1="' + x + '" y1="' + y + '" x2="' + lx + '" y2="' + y + '"/>');
       out.push('<g class="pd-tag pd-' + kind + '"><title>' + pdEsc(text) + '</title><rect x="' + (c ? lx : lx - PD.labelW + 4) + '" y="' + (y - 9) + '" width="' + (PD.labelW - 4) + '" height="18" rx="4"/><text x="' + (c ? lx + 7 : lx - 7) + '" y="' + (y + 4) + '" text-anchor="' + (c ? 'start' : 'end') + '">' + pdEsc(short) + '</text></g>');
     }
+    out.push('</g>');
   }));
   return '<svg class="pinout-diagram" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="' + pdEsc(b.name + ' pinout and wiring') + '">' + out.join('') + '</svg>';
 }
@@ -179,6 +186,7 @@ const PD_LEGEND = { sda: 'I²C SDA', scl: 'I²C SCL', pwm: 'PWM (ESC, servo)', t
 function pinoutLegend() { return el('div', { class: 'pd-legend' }, ...Object.entries(PD_LEGEND).map(([k, t]) => el('span', {}, el('i', { class: 'pd-swatch pd-' + k }), t))); }
 function boardPinoutView(C, b, opt = {}) {
   const M = boardModel(C, b), box = el('div', { class: 'pd-scroll' }); box.innerHTML = boardPinoutSvg(C, cfg.comps, b, opt) || '';
+  if (M && typeof bindGpioDiagram === 'function') bindGpioDiagram(box,b,opt.edit);
   if (M) box.append(el('p', { class: 'pd-hold', text: 'Hold it: ' + (M.hold || M.top + ' at the top, components facing you.') + (M.layout === 'header' ? ' Pin 1 is drawn square.' : '') }));
   return box;
 }

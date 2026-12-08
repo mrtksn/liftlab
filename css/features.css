@@ -1642,3 +1642,27 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .pd-csi{--pd-c:#dc9123}
 .trace-plate{justify-content:flex-start;align-items:center;margin-top:6px}
 .trace-plate>span{margin-inline-end:4px;font-size:var(--text-xs);color:var(--muted)}
+
+/* The same pin states appear on the header drawing and on rotated boards. */
+.gpio-edit.btn{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;font-weight:500}
+.gpio-edit span:last-child{color:var(--accent);font-weight:600}
+.gpio-guide{display:grid;gap:5px;font-size:14px;text-align:center}
+.gpio-board-guide{text-align:center;font-size:13px;margin:10px 0;color:var(--ink-2)}
+.gpio-key{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 16px;margin:5px 0}
+.gpio-key span::before{content:'';display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:50%;background:var(--pad);border:1px solid #506070}
+[data-gpio][data-state=current],.gpio-key [data-state=current]{--pad:#5ca7ff}
+[data-gpio][data-state=available],.gpio-key [data-state=available]{--pad:#53efaf}
+[data-gpio][data-state=taken],.gpio-key [data-state=taken]{--pad:#ffb652}
+[data-gpio][data-state=unavailable],.gpio-key [data-state=unavailable]{--pad:#83968d}
+[data-gpio][data-state] .gpio-pad{fill:var(--pad);stroke:white;stroke-width:1.4}
+[data-gpio][data-state=unavailable]{opacity:.52}
+[data-gpio][data-state=available] circle.gpio-pad{r:6px}
+[data-gpio][role=button]{cursor:pointer}
+[data-gpio][role=button]:is(:hover,:focus-visible) .gpio-pad{stroke:white;stroke-width:3;filter:drop-shadow(0 0 3px #58adff)}
+.gpio-picker .pd-scroll{max-height:60dvh;overflow:auto}
+.gpio-picker .pinout-diagram{margin:auto}
+.gpio-picker .btn.sm{margin:4px}
+.gpio-picker .gpio-guide{margin-top:12px}
+.gpio-status{display:block;font:13px/1.4 var(--f-mono);min-height:1.4em}
+.pinout-diagram .pd-free{fill:var(--ink-2)}
+[data-gpio][role=button]:hover .pd-free{fill:var(--accent);font-weight:700}

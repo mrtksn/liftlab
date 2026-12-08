@@ -36,7 +36,7 @@ function renderWiringOverview(C){
   const data=hardwareOverview(C,cfg.comps),section=el('div',{class:'hw-group hw-overview',id:'wiringOverview'});
   const bs=typeof boardPinoutView==='function'?C.boards.filter(b=>boardModel(C,b)):[];
   const drawings=el('div',{class:'hw-overview-view'}),list=el('div',{class:'hw-overview-view'});
-  if(bs.length){drawings.append(el('p',{class:'hint',text:'Each board as you hold it, every pin in use labelled with what it goes to. A board\'s model and pinout are set (and editable) in its settings: Computers → the board → Board & pinout. The 3D view draws the same pins on each board.'}));for(const b of bs)drawings.append(boardPinoutView(C,b));drawings.append(pinoutLegend());}
+  if(bs.length){drawings.append(el('p',{class:'hint',text:'Select a wired GPIO or its label to move the connection. Power, ground and fixed ports stay in place. A board\'s model and pinout are set (and editable) in its settings: Computers → the board → Board & pinout. The 3D view draws the same pins on each board.'}));for(const b of bs)drawings.append(boardPinoutView(C,b));drawings.append(pinoutLegend());}
   list.append(el('p',{class:'hint',text:'Your connection list, grouped by board. GPIO numbers use the chip’s GPIO names'+(bs.length?'; the drawings show where they are on the headers':'')+'.'}));
   for(const g of [...data.groups.filter(g=>g.id==='ground'),...data.groups.filter(g=>g.id!=='ground'),...(data.unassigned.length?[{name:'Unassigned devices',kind:'',rows:data.unassigned}]:[])]){
     const card=UI.card({class:'hw-device'},el('div',{class:'hw-device-title'},el('b',{text:g.name}),el('span',{class:'hw-kind',text:BOARD_KINDS[g.kind]?.label||g.kind}))),dl=el('dl',{class:'hw-wire-list'});
@@ -57,14 +57,15 @@ function renderHardware() {
   const C=computers(),parts=cfg.comps.filter(c=>['motor','joint','sensor','latch'].includes(c.type));
   // The complete overview is opened on demand from Computers.
   const pinsFor=b=>ESP_PROFILES[b.kind]?ESP_PROFILES[b.kind].pins:PI_GPIO_PINS;
-  const pinPicker=(b,label,id,value,key,pins,change)=>{
-    const claims=hardwarePinClaims(C,cfg.comps,b).filter(x=>x.key!==key),used=new Map(claims.map(x=>[x.pin,x.name]));
-    const M=typeof boardModel==='function'?boardModel(C,b):null,silk=p=>{if(!M)return '';const q=modelPins(M).find(q=>q.gpio===p);return !q?' · not on '+M.label:M.layout==='header'?' · pin '+q.num:String(q.label)!==String(p)?' · '+q.label:'';};
-    const options=[...(['sda','scl'].includes(key)?[]:[[-1,'Not connected']]),...pins.map(p=>[p,'GPIO '+p+silk(p)+(used.has(p)?' · '+used.get(p):''),used.has(p)])];
-    if(value>=0&&!pins.includes(value))options.push([value,'GPIO '+value+' · unavailable',true]);
-    return hardwareField(label,hardwareSelect(label,id,options,value,change));
-  };
+  gpioFields.clear();
   const editBoard=(b,patch,key)=>editWiring(w=>{w.boards[b.id]={...hardwareBus(computers(),b),...patch};},b.id+key);
+  // The ESP bus is reserved even before a sensor card exists.
+  for(const b of C.boards.filter(b=>ESP_PROFILES[b.kind])){
+    for(const key of ['sda','scl'])gpioFields.set(b.id+'/'+key,{
+      board:b.id,key,label:'I²C '+key.toUpperCase(),value:hardwareBus(C,b)[key],pins:pinsFor(b),
+      change:v=>editBoard(b,{[key]:v},key)
+    });
+  }
   const sensorBusFields=(b,c)=>{
     const bus=hardwareBus(C,b);
     return el('div',{class:'hw-fields'},...['sda','scl'].map(key=>pinPicker(b,c.name+' '+key.toUpperCase()+' GPIO','hw-'+key+'-'+c.id,bus[key],key,pinsFor(b),v=>editBoard(b,{[key]:Number(v)},key))));
@@ -271,10 +272,7 @@ function renderGroundHardware(box,C){
   for(const [key,values] of Object.entries(g))for(let i=0;i<values.length;i++){
     const title=key==='nrf24'?'nRF24L01 '+['SCK','MOSI','MISO','CSN','CE'][i]:key==='tx'?(i?'Module TX → board RX':'Module RX ← board TX'):({arm:'Arm button',fly:'Fly button',roll:'Roll stick ADC',pitch:'Pitch stick ADC',throttle:'Throttle stick ADC',yaw:'Yaw stick ADC',buzzer:'Buzzer output',led:'LED output'}[key]||key);
     const pins=groundPinList(C,key,i);
-    const occupied=new Set(Object.entries(g).filter(([k])=>k!==key).flatMap(([,v])=>v).filter(v=>v>=0));
-    const options=[...((key==='tx')?[]:[[-1,'Not connected']]),...pins.map(pin=>[pin,'GPIO '+pin+(occupied.has(pin)?' · in use':''),occupied.has(pin)])];
-    if(values[i]>=0&&!pins.includes(values[i]))options.push([values[i],'GPIO '+values[i]+' · unavailable',true]);
-    fields.append(hardwareField(title,hardwareSelect('Command module '+title,'hw-ground-'+key+'-'+i,options,values[i],v=>save(key,i,v))));
+    fields.append(pinPicker({...C.ground,id:'ground'},title,'hw-ground-'+key+'-'+i,values[i],key+i,pins,v=>save(key,i,v),key!=='tx'));
   }
   box.dataset.hwRole='ground';box.querySelector('h3').textContent='Command-module wiring';
   box.append(hardwareDetails('ground',C.ground.name+' · buttons, sticks & transmitter',el('p',{class:'hint',text:'Buttons: GPIO to GND. Sticks: analog ADC. Buzzer/LED: digital output. Transmitter: CRSF UART. Install uses these assignments; arm/fly buttons toggle on each press.'}),fields));
@@ -291,4 +289,121 @@ function customDriverEditor(C,b){
   const d=hardwareDetails('driver'+b.id,b.name+' · custom sensor drivers (C)',el('p',{class:'hint',text:'Built-in drivers need no compilation. Custom C uses the same I²C pins shown on the device cards. Select Custom C driver on those cards to enable these callbacks.'}),hardwareField('Start from a preset',preset),load,code,el('div',{class:'hw-fields'},apply,download),msg,
     hardwareDetails('build'+b.id,'Build & install instructions',el('p',{class:'hint',text:'Browser compilation is possible, but LiftLab does not yet bundle a C compiler or emulate sensor registers. Export source and compile for your ESP chip with ESP-IDF. The simulator currently uses the sensor models in Airframe.'}),el('pre',{class:'inst-code',text:'cp /path/to/custom_sensors.h runner/fc/esp32/main/custom_sensors.h\nsh tools/build_firmware.sh\n# Install → Use firmware files from this computer\n# Select firmware/'+ESP_PROFILES[b.kind].chip+'-flight/*.bin'}),el('p',{class:'hint',text:'init: 0 success. IMU read: 0 success, gyro rad/s, acceleration m/s². Barometer/compass read: 1 new sample, 0 waiting, metres / µT. custom_read/custom_write access I²C registers. Keep reads nonblocking; native driver code affects flight timing.'})));
   d.id='hw-editor-'+b.id;return d;
+}
+
+// All diagrams reuse the same allowed pins and design edits as the Parts fields.
+// Shared buses have one entry per board, even when several cards expose them.
+const gpioFields=new Map();
+function pinPicker(b,label,id,value,key,pins,change,optional=true){
+  const field={board:b.id,label,key,value,pins,change,optional};
+  gpioFields.set(b.id+'/'+key,field);
+  const name=value<0?'Not connected':'GPIO '+value;
+  const pad=modelPins(boardModel(computers(),b)).find(p=>p.gpio===value);
+  const display=name+(pad?.num?' · pin '+pad.num:pad&&pad.label!==String(value)?' · '+pad.label:'');
+  return hardwareField(label,el('button',{class:'btn gpio-edit',type:'button',id,value,'aria-haspopup':'dialog',
+    'aria-label':'Edit '+label+' · '+display,onclick:()=>openGpioPicker(field)},
+    el('span',{text:display}),el('span',{text:'Edit'})));
+}
+
+function gpioBoard(C,id){
+  return id==='ground'?{...C.ground,id}:C.boards.find(x=>x.id===id);
+}
+function groundGpioClaims(){
+  return [...gpioFields.values()].filter(f=>f.board==='ground'&&f.value>=0)
+    .map(f=>({pin:f.value,key:f.key,name:f.label}));
+}
+function gpioMap(b,field){
+  const C=computers(), board=gpioBoard(C,b.id);
+  if(!board)return new Map();
+  const ground=b.id==='ground';
+  const claims=ground?groundGpioClaims():hardwarePinClaims(C,cfg.comps,board);
+  const uses=ground?new Map():boardPinUses(C,cfg.comps,board);
+  const result=new Map();
+  for(const n of new Set([...modelPins(boardModel(C,board)).map(p=>p.gpio),...(field?.pins||[])])){
+    if(n==null)continue;
+    const owners=claims.filter(x=>x.pin===n), names=uses.get(n)?.map(x=>x.text)||owners.map(x=>x.name);
+    const fields=owners.map(x=>gpioFields.get(b.id+'/'+x.key)).filter(Boolean);
+    const state=field?.value===n?'current':names.length?'taken':field?.pins.includes(n)?'available':'unavailable';
+    result.set(n,{state,fields,title:['GPIO '+n,...names,field?state:fields.length?'Edit connection':''].filter(Boolean).join(' · ')});
+  }
+  return result;
+}
+function bindGpioDiagram(box,b,edit,index,start,visiblePins,afterMove){
+  const pins=gpioMap(b,edit?.field);
+  box.querySelector('svg')?.setAttribute('role','group');
+  for(const g of box.querySelectorAll(index==null?'[data-gpio]':'[data-board-index="'+index+'"]')){
+    g.querySelector('circle,rect.pd-pin')?.classList.add('gpio-pad');
+    const n=Number(g.dataset.gpio), info=pins.get(n);
+    if(!info)continue;
+    const {state,fields,title}=info;
+    if(edit)g.dataset.state=state;
+    const tip=document.createElementNS(g.namespaceURI,'title');
+    tip.textContent=title;g.prepend(tip);
+    if(edit){
+      const describe=()=>{
+        const status=box.closest('dialog')?.querySelector('.gpio-status');
+        if(status)status.textContent=title;
+      };
+      g.addEventListener('pointerenter',describe);
+      g.addEventListener('focus',describe);
+    }
+    const enabled=edit?state==='available':fields.length>0&&(!visiblePins||visiblePins.has(n));
+    if(!enabled)continue;
+    const choose=()=>{
+      if(edit)return edit.move(n);
+      if(start&&fields.length===1)return start(fields[0]);
+      openGpioPicker(fields[0],fields,afterMove);
+    };
+    g.setAttribute('role','button');g.setAttribute('tabindex','0');g.setAttribute('aria-label',title);
+    g.addEventListener('click',e=>{e.stopPropagation();choose();});
+    g.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();choose();}});
+  }
+}
+function gpioGuide(field){
+  const shared=['sda','scl'].includes(field.key);
+  const C=computers(),b=gpioBoard(C,field.board);
+  const signal=shared?boardPinUses(C,cfg.comps,b).get(field.value)?.map(u=>u.text).join(', '):null;
+  return el('div',{class:'gpio-guide'},
+    el('strong',{text:(signal||field.label)+' · '+(field.value<0?'Not connected':'GPIO '+field.value)}),
+    el('span',{text:shared?'Moving this line updates every device on this I²C bus.':'Choose a free GPIO to move this connection in the design.'}),
+    el('div',{class:'gpio-key'},...['Current','Available','Taken','Unavailable'].map(text=>el('span',{'data-state':text.toLowerCase(),text}))),
+    el('output',{class:'gpio-status',text:'Select a green pin to save the move in this design.'}));
+}
+function openGpioPicker(field,fields=[field],afterMove){
+  const C=computers(),b=gpioBoard(C,field.board);
+  if(!b)return;
+  const dialog=el('dialog',{class:'trace-dialog gpio-picker','aria-label':'Edit wiring'});
+  const move=n=>{
+    const live=gpioFields.get(b.id+'/'+field.key);
+    if(!live||live.value!==field.value||n>=0&&gpioMap(b,live).get(n)?.state!=='available')return;
+    dialog.close();live.change(n);afterMove?.(field,n);
+  };
+  const cancel=el('button',{type:'button',class:'btn',text:'Cancel',onclick:()=>dialog.close()});
+  dialog.append(el('header',{},el('strong',{text:'Edit wiring'}),cancel));
+  if(fields.length>1)dialog.append(el('div',{},'Several connections use this pin. Choose one to move. ',
+    ...fields.map(f=>el('button',{class:'btn sm',type:'button',text:f.label,'aria-pressed':String(field===f),onclick:()=>{dialog.close();openGpioPicker(f,fields,afterMove);}}))));
+  dialog.append(gpioGuide(field));
+  const model=boardModel(C,b),shown=new Set(modelPins(model).map(p=>p.gpio));
+  if(model){
+    let uses;
+    if(b.id==='ground'){
+      uses=new Map();
+      for(const {pin,name} of groundGpioClaims())uses.set(pin,[...(uses.get(pin)||[]),{kind:'signal',text:name}]);
+    }
+    dialog.append(boardPinoutView(C,b,{uses,edit:{field,move}}));
+  }
+  const extra=field.pins.filter(n=>!shown.has(n));
+  if(extra.length){
+    const map=gpioMap(b,field),list=el('details',{open:model?null:''},el('summary',{text:model?'Other chip GPIOs outside this pinout':b.name+' GPIOs'}));
+    for(const n of extra){
+      const {state,title}=map.get(n);
+      list.append(el('button',{type:'button',class:'btn sm',title,text:'GPIO '+n,disabled:state==='available'?null:'',onclick:()=>move(n)}));
+    }
+    dialog.append(list);
+  }
+  if(field.optional&&field.value>=0&&!['sda','scl'].includes(field.key))dialog.append(el('button',{class:'btn sm',type:'button',text:'Disconnect',onclick:()=>move(-1)}));
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();
+  const scroll=dialog.querySelector('.pd-scroll');
+  if(scroll)scroll.scrollLeft=(scroll.scrollWidth-scroll.clientWidth)/2;
 }
