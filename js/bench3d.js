@@ -741,20 +741,21 @@ function benchRibbonView(w) {
   benchHiWire(null); document.body.append(dialog); dialog.showModal();
 }
 // Diagram preferences are separate from the saved design and simulator pose.
-function boardDiagramOrientation(item, model) {
-  const key='liftlab.boardOrientation:'+JSON.stringify([fleet.selected?.id,item.board.id,model.id]);
-  let turns=0, flipped=false;
-  try {
-    const saved=JSON.parse(localStorage.getItem(key));
-    if (Number.isInteger(saved?.turns) && saved.turns>=0 && saved.turns<4) turns=saved.turns;
-    flipped=saved?.flipped===true;
-  } catch {}
+function diagramOrientation(key) {
+  let saved;
+  try { saved=JSON.parse(localStorage.getItem(key)); } catch {}
   return {
-    turns, flipped,
+    turns:[0,1,2,3].includes(saved?.turns) ? saved.turns : 0,
+    flipped:saved?.flipped===true,
+    swapped:saved?.swapped===true,
     save() {
-      try { localStorage.setItem(key,JSON.stringify({turns:this.turns,flipped:this.flipped})); } catch {}
+      const {turns,flipped,swapped}=this;
+      try { localStorage.setItem(key,JSON.stringify({turns,flipped,swapped})); } catch {}
     }
   };
+}
+function diagramRotate(orientation) {
+  orientation.turns=(orientation.turns+(orientation.flipped?3:1))%4;
 }
 // Switching direction keeps the physical headers in the same place.
 function benchBoardView(selected) {
@@ -762,11 +763,13 @@ function benchBoardView(selected) {
   const C=computers(), pair=new Set([selected.a.key,selected.b.key]);
   const wires=bench.wires.filter(w=>pair.has(w.a.key)&&pair.has(w.b.key));
   const first=wires.find(w=>w.view.kind==='link'&&w.kind==='tx') || wires[0];
-  const boards=[first.a,first.b].map((end,i)=>{
+  const plate=diagramOrientation('liftlab.plateOrientation:'+JSON.stringify([fleet.selected?.id,...[...pair].sort()]));
+  const boards=[first.a,first.b].map(end=>{
     const it=bench.items.get(end.key), model=it.board && boardModel(C,it.board);
     const pins=modelPins(model);
     const height=pins.length ? Math.max(...pins.map(p=>p.row+1))*23+18 : 136;
-    return {it,model,pins,height,side:i?-1:1,orientation:model && boardDiagramOrientation(it,model)};
+    const key='liftlab.boardOrientation:'+JSON.stringify([fleet.selected?.id,it.board?.id,model?.id]);
+    return {it,model,pins,height,orientation:model && diagramOrientation(key)};
   });
   const dialog=el('dialog',{class:'trace-dialog','aria-label':'Board view'});
   const summary=el('p',{'aria-live':'polite'}), plane=el('div',{class:'trace-plane'});
@@ -774,21 +777,31 @@ function benchBoardView(selected) {
   const head=el('header',{class:'trace-head'}), notes=el('details',{},el('summary',{text:'How to orient the boards'}));
   const sheet=el('section',{class:'trace-sheet'},head,plane);
   let selectedWire=selected;
+  const iconButton=(name,icon,orientation,action)=>el('button',{type:'button',class:'btn sm icon',
+    title:name,'aria-label':name,onclick:()=>{action(); orientation.save(); select(selectedWire);}},
+    icon);
+  const orientationGlyph=text=>el('span',{'aria-hidden':'true',text});
+  const mirrorGlyph=()=>el('span',{'aria-hidden':'true',html:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M8 1v14M6 4v8H1zM10 4v8h5z"/></svg>'});
+  const flipPlate=iconButton('Flip plate',mirrorGlyph(),plate,()=>{plate.flipped=!plate.flipped;});
+  const swapBoards=iconButton('Swap board positions',orientationGlyph('⇄'),plate,()=>{plate.swapped=!plate.swapped;});
+  const plateControls=el('div',{class:'trace-orientation trace-plate',role:'group','aria-label':'Whole plate orientation'},
+    el('span',{text:'Plate'}),
+    iconButton('Rotate plate',orientationGlyph('↻'),plate,()=>diagramRotate(plate)),
+    flipPlate,swapBoards,
+    iconButton('Reset plate layout',orientationGlyph('⟲'),plate,()=>{plate.turns=0;plate.flipped=false;plate.swapped=false;}));
   for (const board of boards) {
     const {it,model,orientation}=board;
     const heading=el('div',{},el('strong',{text:it.name}),el('span',{text:model?.label || it.comp?.type || it.kind}));
+    board.heading=heading;
     head.append(heading);
     if (!model) { heading.append(el('small',{text:'Schematic endpoint'})); continue; }
     board.orientationLabel=el('small',{'aria-live':'polite'});
-    const iconButton=(name,icon,action)=>el('button',{type:'button',class:'btn sm icon',
-      title:name,'aria-label':name,onclick:()=>{action(); orientation.save(); select(selectedWire);}},
-      el('span',{'aria-hidden':'true',text:icon}));
-    board.flipButton=iconButton('Flip '+it.name,'⇋',()=>{orientation.flipped=!orientation.flipped;});
+    board.flipButton=iconButton('Flip '+it.name,mirrorGlyph(),orientation,()=>{orientation.flipped=!orientation.flipped;});
     heading.append(board.orientationLabel,
       el('div',{class:'trace-orientation',role:'group','aria-label':it.name+' diagram orientation'},
-        iconButton('Rotate '+it.name,'↻',()=>{orientation.turns=(orientation.turns+1)%4;}),
+        iconButton('Rotate '+it.name,orientationGlyph('↻'),orientation,()=>diagramRotate(orientation)),
         board.flipButton,
-        iconButton('Reset '+it.name+' orientation','⟲',()=>{orientation.turns=0; orientation.flipped=false;})));
+        iconButton('Reset '+it.name+' orientation',orientationGlyph('⟲'),orientation,()=>{orientation.turns=0; orientation.flipped=false;})));
     notes.append(el('p',{text:it.name+' · '+(model.hold || model.top)}));
   }
   const connections=wires.map((w,index)=>{
@@ -803,7 +816,7 @@ function benchBoardView(selected) {
       return {pad,pin,name,role};
     });
     const direction=w.text.includes('←') ? !forward : forward;
-    const arrow=w.kind==='gnd' ? '—' : uart || /[→←]/.test(w.text) ? (direction?'→':'←') : '↔';
+    const directed=uart || /[→←]/.test(w.text);
     const title=uart?'UART':benchWireTitle(w), color=benchColor(w.kind);
     const y=64+index*82;
     const endpoint=({name,role,pad})=>{
@@ -811,53 +824,81 @@ function benchBoardView(selected) {
       const split=pad?.num ? text.indexOf(' · ') : -1;
       return split<0 ? el('span',{text}) : el('span',{},text.slice(0,split),' · ',el('span',{class:'trace-pin-function',text:text.slice(split+3)}));
     };
-    const button=el('button',{type:'button',title:w.text,onclick:()=>select(w)},
-      el('small',{text:title}),endpoint(ends[0]),el('b',{text:arrow}),endpoint(ends[1]));
+    const titleNode=el('small',{text:title}), arrow=el('b',{});
+    const endLabels=ends.map(endpoint);
+    const button=el('button',{type:'button',title:w.text,onclick:()=>select(w)},titleNode,...endLabels);
     button.style.setProperty('--cable',color);
     controls.append(button);
-    return {w,ends,button,color,y};
+    return {w,ends,button,color,y,endLabels,titleNode,arrow,directed,direction};
   });
   function select(w) {
     selectedWire=w;
-    const widths=boards.map(b=>Math.max(220,(b.orientation?.turns%2 ? b.height : 150)+70));
-    const width=widths[0]+380+widths[1];
-    const H=Math.max(292,...boards.map(b=>(b.orientation?.turns%2 ? 150 : b.height)+62),100+wires.length*82);
+    const vertical=plate.turns%2===1;
+    let reversed=plate.swapped;
+    if (plate.turns>=2) reversed=!reversed;
+    if (plate.flipped && !vertical) reversed=!reversed;
+    const order=reversed ? [1,0] : [0,1];
+    const layout=order.map(index=>{
+      const {height,orientation}=boards[index];
+      // Apply the plate transform outside the individual board transform.
+      const turns=((orientation?.turns ?? 0)+(orientation?.flipped?-plate.turns:plate.turns)+4)%4;
+      const flipped=(orientation?.flipped ?? false)!==plate.flipped;
+      return {index,turns,flipped,width:turns%2?height:150,height:turns%2?150:height};
+    });
+    const widths=layout.map(b=>b.width+70);
+    const cardWidth=312;
+    const width=vertical ? Math.max(600,...widths) : widths[0]+380+widths[1];
+    const cardLeft=vertical ? (width-cardWidth)/2 : widths[0]+34;
+    const cardOffset=vertical ? layout[0].height+56 : 0;
+    const H=vertical ? cardOffset+48+wires.length*82+layout[1].height+44 :
+      Math.max(292,...layout.map(b=>b.height+62),100+wires.length*82);
     const minWidth=width*700/820;
     sheet.style.minWidth=minWidth+'px';
-    dialog.style.width='min('+Math.max(940,Math.ceil(minWidth)+40)+'px, 95vw)';
-    head.style.gridTemplateColumns=widths[0]+'fr 380fr '+widths[1]+'fr';
-    plane.style.setProperty('--trace-card-left',100*(widths[0]+34)/width+'%');
-    plane.style.setProperty('--trace-card-width',100*312/width+'%');
-    const active=connections.find(c=>c.w.id===w.id), {color,y}=active;
+    dialog.style.width='min('+Math.max(vertical?700:940,Math.ceil(minWidth)+40)+'px, 95vw)';
+    head.style.gridTemplateColumns=vertical?'1fr 1fr':widths[0]+'fr 380fr '+widths[1]+'fr';
+    plane.style.setProperty('--trace-card-left',100*cardLeft/width+'%');
+    plane.style.setProperty('--trace-card-width',100*cardWidth/width+'%');
+    flipPlate.setAttribute('aria-pressed',String(plate.flipped));
+    swapBoards.setAttribute('aria-pressed',String(plate.swapped));
+    const active=connections.find(c=>c.w.id===w.id);
+    const {color}=active, y=active.y+cardOffset;
     summary.textContent=w.text;
     for (const c of connections) {
+      const forward=c.direction!==reversed;
+      c.arrow.textContent=c.w.kind==='gnd' ? '—' : c.directed ?
+        (vertical ? (forward?'↓':'↑') : (forward?'→':'←')) : (vertical?'↕':'↔');
+      c.button.replaceChildren(c.titleNode,c.endLabels[order[0]],c.arrow,c.endLabels[order[1]]);
       c.button.setAttribute('aria-pressed',String(c===active));
-      c.button.style.top=(100*c.y/H)+'%';
+      c.button.style.top=(100*(c.y+cardOffset)/H)+'%';
     }
     const shapes=[], traces=[], terminals=[];
     const label=(x,y,t,attrs='')=>shapes.push('<text x="'+x+'" y="'+y+'" text-anchor="middle" '+attrs+'>'+pdEsc(t)+'</text>');
-    boards.forEach((board,i)=>{
-      const {it,model,pins,side,height,orientation}=board;
-      const x=i ? width-widths[i]/2 : widths[i]/2, {pad,pin}=active.ends[i];
-      const turns=orientation?.turns ?? 0, flipped=orientation?.flipped ?? false;
-      const sideways=turns%2, halfWidth=(sideways?height:150)/2;
-      let px=x+side*75, py=H/2, exitY=py;
+    layout.forEach(({index,turns,flipped,width:boardWidth,height:boardHeight},slot)=>{
+      const board=boards[index], {it,model,pins,height,orientation}=board;
+      board.heading.style.gridColumn=slot ? (vertical?'2':'3') : '1';
+      board.heading.style.gridRow='1';
+      const side=slot?-1:1, halfWidth=boardWidth/2, halfHeight=boardHeight/2;
+      const x=vertical ? width/2 : slot ? width-widths[slot]/2 : widths[slot]/2;
+      const cy=vertical ? (slot ? H-22-halfHeight : 34+halfHeight) : (model ? 15+halfHeight : H/2);
+      const {pad,pin}=active.ends[index], sideways=turns%2;
+      let px=x+side*halfWidth, py=cy, exitY=py;
+      if (vertical) label(x,cy-halfHeight-15,it.name,'font-size="16" font-weight="700"');
       if (model && pins.length) {
         const angle=turns*Math.PI/2, cos=Math.round(Math.cos(angle)), sin=Math.round(Math.sin(angle));
-        const mirror=flipped ? -1 : 1, cy=15+(sideways?150:height)/2;
+        const mirror=flipped ? -1 : 1;
         const point=(u,v)=>[x+mirror*(cos*u-sin*v),cy+sin*u+cos*v];
         const transform='translate('+x+' '+cy+') scale('+mirror+' 1) rotate('+(90*turns)+')';
         const arrows=flipped?['↑','←','↓','→']:['↑','→','↓','←'];
         const top=(model.top || 'Top')+(flipped?' · reverse side':'');
         board.orientationLabel.textContent=arrows[turns]+' '+top;
-        board.flipButton.setAttribute('aria-pressed',String(flipped));
+        board.flipButton.setAttribute('aria-pressed',String(orientation.flipped));
         shapes.push('<g transform="'+transform+'"><rect x="-75" y="'+(-height/2)+'" width="150" height="'+height+'" rx="11" fill="#205b40" stroke="#103e2b" stroke-width="2"/>',
           '<rect x="-33" y="'+(-height/2-7)+'" width="66" height="13" rx="3" fill="#c0c9cf" stroke="#66747e"/></g>');
         for (const p of pins) {
           const sign=p.col?1:-1, row=21+p.row*23-height/2;
           const [padX,padY]=point(sign*59,row);
           const [textX,textY]=point(sign*32,row);
-          const match=connections.find(c=>c.ends[i].pad===p), on=p===pad;
+          const match=connections.find(c=>c.ends[index].pad===p), on=p===pad;
           const tip=pdEsc((p.num?'Pin '+p.num+' · ':'')+p.label+(p.gpio!=null?' · GPIO '+p.gpio:''));
           const attrs='fill="'+(on?color:match?match.color:'#d6b968')+'" stroke="'+(match?'white':'#997d38')+'" stroke-width="'+(match?2:1)+'"';
           shapes.push('<g><title>'+tip+'</title>'+(p.num===1?'<rect x="'+(padX-5)+'" y="'+(padY-5)+'" width="10" height="10" '+attrs+'/>':'<circle cx="'+padX+'" cy="'+padY+'" r="'+(match?5:4)+'" '+attrs+'/>')+'</g>');
@@ -881,8 +922,16 @@ function benchBoardView(selected) {
         if (motor) shapes.push('<circle cx="'+x+'" cy="'+py+'" r="45" fill="#344454" stroke="#8999a8" stroke-width="5"/><circle cx="'+x+'" cy="'+py+'" r="14" fill="#bcc7ce"/>');
         else shapes.push('<rect x="'+(x-46)+'" y="'+(py-40)+'" width="92" height="80" rx="6" fill="#246345"/><rect x="'+(x-22)+'" y="'+(py-22)+'" width="44" height="44" fill="#18232d"/>');
       }
-      const edge=widths[0]+(i?380:0), socket=edge+side*34;
-      const path='M'+px+' '+py+' V'+exitY+' H'+(x+side*(halfWidth+12))+' C'+edge+' '+exitY+' '+edge+' '+y+' '+socket+' '+y;
+      const outside=x+side*(halfWidth+12);
+      let path='M'+px+' '+py+' V'+exitY+' H'+outside;
+      if (vertical) {
+        const gutter=slot ? cardLeft-20 : cardLeft+cardWidth+20;
+        const socket=slot ? cardLeft : cardLeft+cardWidth;
+        path+=' H'+gutter+' V'+y+' H'+socket;
+      } else {
+        const edge=widths[0]+(slot?380:0), socket=edge+side*34;
+        path+=' C'+edge+' '+exitY+' '+edge+' '+y+' '+socket+' '+y;
+      }
       for (const [stroke,width] of [['var(--panel)',5],[color,3]])
         traces.push('<path d="'+path+'" fill="none" stroke="'+stroke+'" stroke-width="'+width+'" stroke-linejoin="round" '+(w.dashed?'stroke-dasharray="6 4"':'')+'/>');
       terminals.push('<circle data-terminal="" cx="'+px+'" cy="'+py+'" r="7" fill="'+color+'" stroke="white" stroke-width="3"/>');
@@ -891,7 +940,7 @@ function benchBoardView(selected) {
   }
   plane.append(drawing,controls);
   dialog.append(el('header',{},el('strong',{text:'Board view'}),el('button',{type:'button',class:'btn',onclick:()=>dialog.close(),text:'Close'})),
-    summary,el('section',{class:'trace-scroll'},sheet));
+    plateControls,summary,el('section',{class:'trace-scroll'},sheet));
   if (notes.children.length>1) dialog.append(notes);
   dialog.addEventListener('close',()=>{dialog.remove();benchHiWire(null);},{once:true});
   $('#pickTip').hidden=true; benchHiWire(null);
