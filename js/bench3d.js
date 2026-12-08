@@ -79,6 +79,15 @@ function csiOwner(C,c,comps=cfg.comps) {
   return C.boards.find(b=>b.kind.startsWith('pi') &&
     (c.csiBoardId!=null ? b.id===c.csiBoardId : boardBodyOf(b,comps)===c)) || null;
 }
+// A Pi camera configured for flow can also have a camera part for video
+// and mapping. The single CSI port connects both roles to the same module.
+function sharedFlowCamera(C,c,comps=cfg.comps) {
+  if (c.type!=='sensor' || c.kind!=='flow') return null;
+  const owner=csiOwner(C,c,comps);
+  if (!owner) return null;
+  const modules=comps.filter(part=>part.type==='mass' && csiOwner(C,part,comps)===owner);
+  return modules.length===1 ? modules[0] : null;
+}
 function combinedPiCamera(C,b,comps=cfg.comps) {
   if (!b.kind?.startsWith('pi')) return null;
   const c=boardBodyOf(b,comps);
@@ -228,7 +237,7 @@ function benchWires(C = computers(), comps = cfg.comps) {
   }
   for (const c of comps) {
     const b=csiOwner(C,c,comps);
-    if (b) put({key:bk(b),pin:null},{key:pk(c),pin:null},'csi',
+    if (b && !sharedFlowCamera(C,c,comps)) put({key:bk(b),pin:null},{key:pk(c),pin:null},'csi',
       b.name+' CSI ↔ '+cameraModuleName(C,c)+' · flat ribbon',{kind:c.type==='sensor'?'device':'part',id:c.id});
   }
   const tlm = C.boards.find(b => b.tasks.includes('tlm'));
@@ -323,7 +332,7 @@ function benchMessage() {
 }
 // The bench follows what the Computers list has open.
 function benchFocus(view) {
-  if (bench.phys != null && !(view && benchFocusKeys(view).includes('part:' + bench.phys) || view && view.kind === 'board' && boardBodyOf(computers().boards.find(b => b.id === view.id)) === compById(bench.phys))) benchPhysEnd();
+  if (bench.phys != null && !(view && (view.id===bench.phys && ['device','part'].includes(view.kind)) || view && view.kind === 'board' && boardBodyOf(computers().boards.find(b => b.id === view.id)) === compById(bench.phys))) benchPhysEnd();
   bench.view = view || null; bench.hiWire = null; bench.dirty = true;
   if (view) bench.want = true;
   benchSync();
@@ -346,7 +355,10 @@ function benchFocusKeys(v) {
   const C = computers();
   if (v.kind === 'board') return ['board:' + v.id];
   if (v.kind === 'power') return [bench.items.has('part:' + v.id) ? 'part:' + v.id : 'source:' + v.id];
-  if (v.kind === 'device' || v.kind === 'part') return ['part:' + v.id];
+  if (v.kind === 'device' || v.kind === 'part') {
+    const camera=bench.sharedFlow?.get(v.id);
+    return ['part:'+(camera?.id ?? v.id)];
+  }
   if (v.kind === 'link') { const L = boardLinks(C).find(L => L.b.id === v.id); return L ? ['board:' + L.a.id, 'board:' + L.b.id] : []; }
   if (v.kind === 'task') { const b = boardOf(v.id); return b ? ['board:' + b.id] : []; }
   if (v.kind === 'radio') { const b = boardOf('tlm'); return [...(b ? ['board:' + b.id] : []), 'radio']; }
@@ -368,6 +380,11 @@ function benchRebuild() {
   if (!bench.on || !editMode) return;
   const C = computers(), comps = cfg.comps;
   bench.items = new Map(); bench.ghosts = []; bench.dirty = true;
+  bench.sharedFlow=new Map();
+  for (const c of comps) {
+    const camera=sharedFlowCamera(C,c,comps);
+    if (camera) bench.sharedFlow.set(c.id,camera);
+  }
   const owner = o => { let p = o; while (p && p !== drone && p.userData.compId == null) p = p.parent; return p && p !== drone ? p.userData.compId : null; };
   const inside = (o, g) => { for (let p = o; p; p = p.parent) if (p === g) return true; return false; };
   const elec = new Set(comps.filter(c=>partIsElec(c)||csiOwner(C,c,comps)).map(c => c.id));
@@ -430,6 +447,7 @@ function benchRebuild() {
   // the rest of the electronics, and the parts a board drives (they stay where they are)
   for (const c of comps) {
     const pg = pickGroups.get(c.id); if (!pg) continue;
+    if (bench.sharedFlow.has(c.id)) { pg.visible=false; continue; }
     if (cameras.has('part:'+c.id)) {
       const socket=benchCameraModule(c,pg);
       add('part:'+c.id,{kind:'camera',comp:c,obj:pg,socket,base:pg.position.clone(),p:c.pos.slice(),
@@ -563,6 +581,12 @@ function benchFrame(hub) {
   const related = new Set(focus), hiWires = new Set();
   for (const w of bench.wires) if (wiring ? (!bench.hiWire || bench.hiWire === w.id) : focus.has(w.a.key) || focus.has(w.b.key)) { hiWires.add(w.id); if (!wiring || bench.hiWire) { related.add(w.a.key); related.add(w.b.key); } }
   if (wiring && !bench.hiWire) for (const w of bench.wires) { related.add(w.a.key); related.add(w.b.key); }
+  // The flow origin is editable in the assembled view. During wiring
+  // inspection its sidebar entry points to the shared camera module.
+  for (const id of bench.sharedFlow.keys()) {
+    const group=pickGroups.get(id);
+    if (group) group.visible=bench.phys===id;
+  }
   // places and fading
   for (const it of bench.items.values()) {
     if (it.explode) it.obj.position.copy(it.base).addScaledVector(it.off, bench.ex);

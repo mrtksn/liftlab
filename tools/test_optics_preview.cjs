@@ -132,6 +132,23 @@ try{
  await page.waitForFunction(()=>!bench.wires.some(w=>w.kind==='csi'));
  await socket.dispatchEvent('pointerdown');await socket.selectOption(String(pi));
  await page.waitForFunction(()=>bench.wires.some(w=>w.kind==='csi'&&w.mesh));
+ // Flow and video configured for the same Pi share a physical CSI module.
+ await page.evaluate(([flow,pi])=>{
+   const C=computers(); C.wiring??={}; C.wiring.parts??={};
+   C.wiring.parts[flow]={...C.wiring.parts[flow],board:pi,driver:'picam'};
+   structural();renderComputers(true);
+ },[ids[1],pi]);
+ await page.waitForFunction(([flow,module])=>{
+   const ribbon=bench.wires.filter(w=>w.kind==='csi');
+   return ribbon.length===1 && ribbon[0].b.key==='part:'+module &&
+     !bench.items.has('part:'+flow) && !pickGroups.get(flow).visible;
+ },[ids[1],ids[2]]);
+ await select('device',ids[1]);
+ await page.waitForFunction(()=>opticsPreview.key?.startsWith('equidistant'));
+ assert(await page.locator('#compDetail').getByText(/Optical flow shares the CSI ribbon/).isVisible());
+ await page.locator('#compDetail .wire-row').filter({hasText:'CSI'}).click();
+ assert(await page.locator('.trace-dialog').getByText('Camera port',{exact:true}).isVisible());
+ await page.keyboard.press('Escape');
  await page.evaluate(id=>{UI_PANELS.editor.select('air');setEditMode(true);selectComp(id);},ids[2]);
  await page.waitForFunction(()=>!bench.on&&opticsPreview.group&&edit.sel!=null);
  assert(await page.evaluate(()=>{

@@ -607,6 +607,10 @@ function renderDetailInto(view,box,setTitle,close){
     const b=hardwareOwner(C,c),p=hardwarePart(C,c,cfg.comps),out=['motor','joint','latch'].includes(c.type),i2c=c.type==='sensor'&&I2C_SENSOR_KINDS.includes(c.kind),bus=b&&hardwareBus(C,b);
     const drv=c.type==='sensor'&&DEVICE_PROFILES[c.kind]&&DEVICE_PROFILES[c.kind][p.driver];
     const conn=el('div',{});mountHardware(conn,'[data-hw-part="'+c.id+'"]');
+    const camera=sharedFlowCamera(C,c);
+    if (camera) conn.append(el('p',{class:'hint',text:'Optical flow shares the CSI ribbon with '+cameraModuleName(C,camera)+'.'}),
+      ...wireRows(benchWires(C).filter(w=>w.kind==='csi'&&w.b.key==='part:'+camera.id)));
+
     const errs=[...(out&&b&&c.type!=='latch'&&b.id!==boardOf('core')?.id?['Only the board running the flight core drives motors and servos: move the flight core to '+b.name+', or choose that board here.']:[])];
     const own=m=>m.includes(c.name),P=b&&boardWiringPlan(b);
     put(box,dissues([...errs,...(P?P.errors.filter(own):[])],P?P.warnings.filter(own):[]),
