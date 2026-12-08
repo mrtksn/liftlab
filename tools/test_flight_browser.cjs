@@ -17,6 +17,32 @@ try{
   await page.route(/fonts\.google|goatcounter|gc\.zgo/,route=>route.abort());
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof brt!=='undefined' && brt.ready && typeof flightPerf!=='undefined');
+  await page.evaluate(()=>{
+    running=false;
+    const savedSoftware=cfg.software, savedRuntime=brt.rt;
+    cfg.software={kind:'runtime'};
+    brt.rt={tel:[0,0,5],why:'',knobs:{arm:0,fly:0},C:{panel:{knobs:[
+      {name:'arm',pilot:'arm',kind:'switch',value:0},
+      {name:'fly',pilot:'fly',kind:'switch',value:0}
+    ]}}};
+    const check=title=>{
+      renderLaunch();
+      const actual=$('#liftoff').hidden?'':$('#liftoffTitle').textContent;
+      if (actual!==title) throw new Error('Expected '+title+', got '+actual);
+    };
+    try {
+      check('Waiting for Run');
+      brt.rt.tel[2]=4; check('Waiting for Arm');
+      brt.rt.knobs.arm=1; check('Take off is off');
+      brt.rt.knobs.fly=1; check('');
+      brt.rt.escWhy='ESC arming pulses missing'; check('Waiting for ESCs');
+    } finally { cfg.software=savedSoftware; brt.rt=savedRuntime; }
+  });
+  if (process.env.FLIGHT_BANNER_ONLY) {
+    assert.deepStrictEqual(errors,[]);
+    console.log('Custom program launch banner passed');
+    return;
+  }
   const result=await page.evaluate(async()=>{
     running=false;const passed=[];
     const assert=(ok,message)=>{if(!ok)throw new Error(message);};

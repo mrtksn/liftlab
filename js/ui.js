@@ -557,6 +557,31 @@ function renderLaunch() {
   if (editMode || S.crashed || liveOn()) title = '';
   else if (!cargo.power) { const why = powerWhy(); title = 'No power'; sub = why === 'the battery is off the drone' ? 'The battery is off the drone. Reset (R) to start again.' : why === 'no battery on the drone' ? 'No battery on the drone: add one (Airframe → Add a part → Battery).' : 'The battery isn\'t connected: connect it in Computers → Power.'; tone = 'bad'; }
   else if (!brt.ready) { k = 0; title = starting ? 'Starting up' : 'Can\'t start'; sub = starting ? 'Loading the flight program onto each board' : brt.err; tone = starting ? '' : 'bad'; }
+  else if (runtimeOn()) {
+    // Custom programs own the flight sequence. Their runtime flags and
+    // declared pilot controls describe the wait, independently of autoPilot.
+    if (!droneOn()) {
+      const [state, reason] = runtimeState();
+      if (state === 'Ready') {
+        title = 'Waiting for Run';
+        sub = 'Press Run in FC Lab to enable simulated motor outputs';
+      } else if (state !== 'Running') {
+        title = state === 'Error' ? 'Flight program error' : state;
+        sub = reason;
+        tone = 'bad';
+      } else if (brt.rt?.escWhy) {
+        title = 'Waiting for ESCs';
+        sub = brt.rt.escWhy;
+        tone = 'warn';
+      } else if (rtPilotKnob('arm')?.k.kind === 'switch' && !rtPilotOn('arm')) {
+        title = 'Waiting for Arm';
+        sub = 'Turn on Arm in the program controls';
+      } else if (rtPilotKnob('fly')?.k.kind === 'switch' && !rtPilotOn('fly')) {
+        title = 'Take off is off';
+        sub = 'Turn on Take off in the program controls when ready';
+      }
+    }
+  }
   else if (P.phase === 'ground') { k = 1; title = 'Levelling'; sub = 'The flight core\'s attitude settles while it stands still'; }
   else if (P.phase === 'arming') {
     k = 2; title = 'Arming';
