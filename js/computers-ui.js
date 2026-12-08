@@ -223,7 +223,7 @@ function nameBox(value, label, id, onName) {
 function renderComputers(full) { keepFocus(() => renderComputers1(full)); }
 function renderComputers1(full) {
   if(!COMP.built)return;
-  const C=computers(),sig=JSON.stringify(C)+'|'+cfg.comps.map(c=>[c.id,c.type,c.kind,c.name,c.battery,c.pack?JSON.stringify(c.pack):'',c.deviceW||0,c.elec,c.boardId,c.type==='mass'?Math.round(c.mass*1000):0]).join(';')+'|'+JSON.stringify([COMP.focus,bench.on])+'|'+JSON.stringify([radioCfg,radioCfg2,battCfg(),typeof programs==='function'?programs():[],typeof apps==='function'?apps().map(a=>[a.id,a.name,a.kind]):[]]);
+  const C=computers(),sig=JSON.stringify(C)+'|'+cfg.comps.map(c=>[c.id,c.type,c.kind,c.name,c.battery,c.pack?JSON.stringify(c.pack):'',c.deviceW||0,c.elec,c.boardId,!!c.camera,c.csiBoardId,c.type==='mass'?Math.round(c.mass*1000):0]).join(';')+'|'+JSON.stringify([COMP.focus,bench.on])+'|'+JSON.stringify([radioCfg,radioCfg2,battCfg(),typeof programs==='function'?programs():[],typeof apps==='function'?apps().map(a=>[a.id,a.name,a.kind]):[]]);
   const wsig=sig.slice(0,sig.lastIndexOf('|'));
   if(wsig!==COMP.wsig){COMP.wsig=wsig;if(typeof bench!=='undefined'&&bench.on)droneShown='';}   // (the bench redraws its wires when the wiring changes)
   if(full||COMP.sig!==sig){
@@ -275,8 +275,10 @@ function renderComputerList(C){
     return crow({kind:'device',id:c.id},{'data-device':c.id},SHORT[c.kind]||tagOf(c),'tag-sensor',c.name,[b?b.name:'no board',how].filter(Boolean).join(' · '),b?'':'empty');}));
   $('#computerSensorsSec').hidden=!sens.length;count('computerSensorsSec',sens.length);
   // other electronics
-  const bodies=new Set(C.boards.map(b=>boardBodyOf(b)).filter(Boolean)),other=comps.filter(c=>c.type==='mass'&&partIsElec(c)&&!c.battery&&!bodies.has(c));
-  $('#computerElec').replaceChildren(...other.map(c=>crow({kind:'part',id:c.id},{'data-part':c.id},c.camera?'Cam':'Part','tag-mass',c.name,[gramsOf(c),c.deviceW>0?'draws '+c.deviceW+' W':'',c.camera?'camera':''].filter(Boolean).join(' · '))),
+  const bodies=new Set(C.boards.map(b=>boardBodyOf(b)).filter(Boolean));
+  const combined=new Set(C.boards.map(b=>combinedPiCamera(C,b,comps)).filter(Boolean));
+  const other=comps.filter(c=>c.type==='mass'&&!c.battery&&(combined.has(c)||(!bodies.has(c)&&(partIsElec(c)||csiOwner(C,c,comps)))));
+  $('#computerElec').replaceChildren(...other.map(c=>crow({kind:'part',id:c.id},{'data-part':c.id},c.camera?'Cam':'Part','tag-mass',cameraModuleName(C,c),[bodies.has(c)?'shared mass':gramsOf(c),c.deviceW>0?'draws '+c.deviceW+' W':'',csiOwner(C,c)?'CSI ribbon':c.camera?'camera':''].filter(Boolean).join(' · '))),
     ...(other.length?[]:[el('p',{class:'hint',text:'Converters, cables, a camera board: add one with + Add, or mark a rigid mass in Airframe as electronics.'})]));
   count('computerElecSec',other.length);
   // wiring
@@ -390,16 +392,28 @@ function removePart(c,what='part'){
   return UI.button({class:'btn sm danger','data-remove-part':c.id,text:'Remove '+what,onclick:()=>{for(const x of cfg.comps)if(x.parent===c.id)x.parent=c.parent??null;cfg.comps=cfg.comps.filter(x=>x!==c);openSet.delete(c.id);benchPhysEnd();COMP.focus=null;undoKey='remove'+c.id;structural();compFocus(null);}});
 }
 function renderPartDetail(box,C,id){
-  const c=compById(id);if(!c){detClose();return;}detTitle(c.name);
-  const b=boardOfBody(c,C);
+  const c=compById(id);if(!c){detClose();return;}detTitle(cameraModuleName(C,c));
+  const b=boardOfBody(c,C), pi=csiOwner(C,c);
+  if (c.camera) {
+    const pick=hardwareSelect('Camera ribbon','camera-csi-'+c.id,
+      [['','No CSI ribbon'],...C.boards.filter(x=>x.kind.startsWith('pi')).map(x=>[x.id,x.name+' · CSI'])],
+      pi?.id??'',v=>{c.csiBoardId=v===''?-1:Number(v);edited(c,'csiBoardId');renderComputers(true);});
+    const wires=pi?benchWires(C,cfg.comps).filter(w=>w.kind==='csi'&&w.b.key==='part:'+c.id):[];
+    put(box,dsec('Camera connection',hardwareField('Flat ribbon cable',pick),...wireRows(wires),
+      b&&combinedPiCamera(C,b)===c?el('p',{class:'hint',text:'The camera and Pi share one saved mass. The lens stays at its saved mount. The dashed Pi is shown separately for wiring.'}):null));
+  }
   put(box,dfacts(['Mass',gramsOf(c)],c.deviceW>0&&['Draws',c.deviceW+' W'],['Board',b?b.name:'none']),
-    dsec('Part',partSettings(c),hardwareField('This part is the board',hardwareSelect('Board this part is','part-board-'+c.id,[['','No board'],...C.boards.map(x=>[x.id,x.name+' · '+BOARD_KINDS[x.kind].label])],b?b.id:'',v=>{if(v==='')linkBoardBody(b||{id:-2},'');else linkBoardBody(C.boards.find(x=>x.id===Number(v)),c.id);}))),
+    dsec('Part',partSettings(c),b&&combinedPiCamera(C,b)===c ? UI.button({class:'btn sm',text:'Open '+b.name+' board placement',onclick:()=>compFocus({kind:'board',id:b.id})}) : hardwareField('This part is the board',hardwareSelect('Board this part is','part-board-'+c.id,[['','No board'],...C.boards.map(x=>[x.id,x.name+' · '+BOARD_KINDS[x.kind].label])],b?b.id:'',v=>{if(v==='')linkBoardBody(b||{id:-2},'');else linkBoardBody(C.boards.find(x=>x.id===Number(v)),c.id);}))),
     physSection(c),ddanger(removePart(c)));
 }
 // A board's body: the part that is it on the airframe, or Put it on the airframe.
 function boardBodySection(b){
   const body=boardBodyOf(b),B=benchBody(b.kind),masses=cfg.comps.filter(c=>c.type==='mass'&&!c.battery&&!isWing(c));
   const pick=hardwareField('Its part',hardwareSelect(b.name+' part','bbody-'+b.id,[['','None: not on the airframe'],...masses.map(c=>[c.id,c.name+' · '+gramsOf(c)])],body?body.id:'',v=>linkBoardBody(b,v)));
+  if(combinedPiCamera(computers(),b)) return dsec('On the airframe',
+    el('p',{class:'hint',text:'The Pi and its ribbon camera share one saved mass. The camera uses the saved mount. The dashed Pi position is illustrative. Assign an existing Pi body below or add a separate one if its weight is missing.'}),
+    pick,dactions(UI.button({class:'btn sm',onclick:()=>compFocus({kind:'part',id:body.id}),text:'Open camera'}),
+      UI.button({class:'btn sm',onclick:()=>{placeBoardBody(b);renderComputers(true);},text:'Add separate Pi body (+'+gramsOf({mass:B.mass})+')'})));
   if(body){const s=physSection(body);s.insertBefore(pick,s.children[1]);return s;}
   return dsec('On the airframe',el('p',{class:'hint',text:'Not on the airframe: the simulation flies without its '+gramsOf({mass:B.mass})+', and the view shows it above the hub, dashed.'}),
     dactions(UI.button({class:'btn sm','data-place-board':b.id,text:'Put it on the airframe',onclick:()=>{placeBoardBody(b);renderComputers(true);}})),pick);

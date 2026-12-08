@@ -109,5 +109,5 @@ function updateOpticsPreview() {
     detail=spec.fov+'° horizontal · '+spec.w+'×'+spec.h+' · '+CAMERA_LENSES[spec.lens];
   } else detail=updateRangeGuide(g,c,scale);
   state.label.hidden=false;
-  setText(state.label,c.name+' · '+(spec?'Field of view':'Range preview')+' · '+detail);
+  setText(state.label,(bench.on ? bench.items.get('part:'+c.id)?.name || c.name : c.name)+' · '+(spec?'Field of view':'Range preview')+' · '+detail);
 }

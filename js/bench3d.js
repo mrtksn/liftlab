@@ -44,12 +44,18 @@ function boardBodyOf(b, comps = cfg.comps) {
   return comps.find(c => c.type === 'mass' && c.boardId == null && !c.battery && !taken.has(c) && names.includes(norm(c.name))) || null;
 }
 const boardOfBody = (c, C = computers()) => c && c.type === 'mass' ? C.boards.find(b => boardBodyOf(b) === c) || null : null;
+function keepCameraConnection(b) {
+  const previous=combinedPiCamera(computers(),b);
+  if (previous) { previous.csiBoardId ??= b.id; previous.boardId=-1; }
+}
 // Put a board on the airframe: a part the size and weight of the board, on the frame above the hub.
 function placeBoardBody(b) {
+  keepCameraConnection(b);
   const B = benchBody(b.kind), n = computers().boards.indexOf(b), c = mkMass(b.name, 0, 0, frameDims()[2] / 2 + B.size[2] / 2 + 0.004 + 0.014 * Math.max(0, n), { mass: B.mass, size: B.size.slice() });
   c.boardId = b.id; c.elec = true; c.known = true; cfg.comps.push(c); undoKey = 'boardbody' + b.id; structural(); return c;
 }
 function linkBoardBody(b, id) {   // this part is that board ('' : no part)
+  keepCameraConnection(b);
   for (const c of cfg.comps) if (c.type === 'mass' && c.boardId === b.id) c.boardId = -1;
   const c = compById(Number(id)); if (c) { c.boardId = b.id; c.elec = true; }
   undoKey = 'boardbody' + b.id; structural(); if (typeof renderComputers === 'function') renderComputers(true);
@@ -61,8 +67,101 @@ const benchSizeOf = c => {
   return [0.04, 0.03, 0.03];
 };
 
+// A board assignment identifies a mass, while CSI identifies a cable. Older
+// designs sometimes used the same mass for the Pi and the camera viewpoint.
+// Keep that viewpoint and the single mass. Separate the drawings on the bench.
+function csiOwner(C,c,comps=cfg.comps) {
+  if (c.type==='sensor' && c.kind==='flow' && hardwarePart(C,c,comps).driver==='picam') {
+    const b=hardwareOwner(C,c);
+    return b?.kind.startsWith('pi') ? b : null;
+  }
+  if (c.type!=='mass' || !c.camera) return null;
+  return C.boards.find(b=>b.kind.startsWith('pi') &&
+    (c.csiBoardId!=null ? b.id===c.csiBoardId : boardBodyOf(b,comps)===c)) || null;
+}
+function combinedPiCamera(C,b,comps=cfg.comps) {
+  if (!b.kind?.startsWith('pi')) return null;
+  const c=boardBodyOf(b,comps);
+  return c?.camera ? c : null;
+}
+function cameraModuleName(C,c) {
+  if (!c.camera) return c.name;
+  const b=csiOwner(C,c) || boardOfBody(c,C);
+  return b && (boardBodyOf(b)===c || b.name===c.name) ? b.name+' camera' : c.name;
+}
+function benchBox(parent,size,at,color) {
+  const m=new THREE.Mesh(new THREE.BoxGeometry(...size),new THREE.MeshLambertMaterial({color}));
+  m.position.set(...at); parent.add(m); return m;
+}
+function piConnector(g,L,W,zero) {
+  const x=zero ? -L/2+.002 : -.008;
+  benchBox(g,[.004,.016,.0024],[x,0,.002],'#eee7d9');
+  benchBox(g,[.0016,.016,.001],[x+.001,0,.0034],'#35383b');
+  if (zero) {
+    // The two micro USB ports and HDMI sit opposite the GPIO header.
+    for (const [dx,width] of [[-.018,.008],[-.005,.008],[.016,.012]])
+      benchBox(g,[width,.006,.003],[dx,W/2-.002,.0023],'#c2c9ce');
+  }
+  return {g,at:new THREE.Vector3(x-.002,0,.002),width:zero ? .011 : .016};
+}
+function benchCameraModule(c,pg) {
+  // The optical centre stays at the saved viewpoint. Put the PCB behind
+  // the lens, with its normal following the same pan/tilt as onboard video.
+  const g=new THREE.Group(), spec=cameraSpec(c);
+  if (spec) g.setRotationFromMatrix(m4of(eulerR(0,-spec.tilt,spec.pan)));
+  else g.rotation.y=Math.PI/2; // optical flow looks along local -Z
+  pg.add(g);
+  if (pg.isMesh) {
+    pg.userData.benchHidden=true;
+    pg.material=new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false});
+  }
+  else for (const child of pg.children) if (child!==g) child.visible=false;
+  benchBox(g,[.0016,.025,.024],[-.006,0,0],'#237847');
+  benchBox(g,[.003,.010,.010],[-.004,0,0],'#24282e');
+  for (const [r,h,x,color] of [[.0046,.004,-.0025,0x111820],[.0031,.0006,-.0003,0x396e93]]) {
+    const lens=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,24).rotateZ(Math.PI/2),new THREE.MeshPhongMaterial({color}));
+    lens.position.x=x; g.add(lens);
+  }
+  for (const y of [-.010,.010]) for (const z of [-.009,.009]) {
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(.0012,.00035,6,16).rotateY(Math.PI/2),new THREE.MeshBasicMaterial({color:0xe2c573}));
+    ring.position.set(-.005,y,z);g.add(ring);
+  }
+  benchBox(g,[.002,.018,.004],[-.007,0,-.010],'#ebe5d9');
+  return {g,at:new THREE.Vector3(-.007,0,-.012),width:.016};
+}
+
+// Sweep a flat, striped flex cable between the two sockets. Transport the
+// width vector along the bend and gradually match the camera socket's roll.
+function csiRibbon(curve,A,B,inv) {
+  const widthAxis=port=>new THREE.Vector3(0,1,0).transformDirection(port.g.matrixWorld).transformDirection(inv);
+  const steps=40, frames=curve.computeFrenetFrames(steps,false);
+  const roll=(axis,i)=>Math.atan2(axis.dot(frames.binormals[i]),axis.dot(frames.normals[i]));
+  const start=roll(widthAxis(A),0);
+  let twist=roll(widthAxis(B),steps)-start;
+  twist-=Math.round(twist/Math.PI)*Math.PI;
+  const positions=[],colors=[],indices=[],bands=23;
+  for (let i=0;i<=steps;i++) {
+    const t=i/steps, p=curve.getPointAt(t), angle=start+twist*t;
+    const axis=frames.normals[i].clone().multiplyScalar(Math.cos(angle)).addScaledVector(frames.binormals[i],Math.sin(angle));
+    const width=A.width+(B.width-A.width)*t;
+    for (let j=0;j<bands;j++) {
+      const k=positions.length/3, shade=j%2 ? .65 : 1;
+      for (const u of [j,j+1]) {
+        positions.push(...p.clone().addScaledVector(axis,width*(u/bands-.5)).toArray());
+        colors.push(1,shade,shade*.6);
+      }
+      if (i) { const prev=k-2*bands; indices.push(prev,prev+1,k,k,prev+1,k+1); }
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geo.setIndex(indices); geo.parameters={path:curve};
+  return geo;
+}
+
 /* ───────── wires: what connects to what, from the saved wiring ───────── */
-const WIRE_KINDS = { sda: 'I²C SDA', scl: 'I²C SCL', pwm: 'PWM signal', tx: 'UART TX', rx: 'UART RX', signal: 'Signal', v33: '3.3 V', v5: '5 V', power: 'Power', gnd: 'GND', radio: 'Radio link' };
+const WIRE_KINDS = { csi:'CSI ribbon', sda: 'I²C SDA', scl: 'I²C SCL', pwm: 'PWM signal', tx: 'UART TX', rx: 'UART RX', signal: 'Signal', v33: '3.3 V', v5: '5 V', power: 'Power', gnd: 'GND', radio: 'Radio link' };
 const benchColors = {};
 function benchColor(kind) {
   if (benchColors[kind]) return benchColors[kind];
@@ -127,6 +226,11 @@ function benchWires(C = computers(), comps = cfg.comps) {
     } else if (k.kind === 'motor') put({ key: srcKey(s), pin: null }, { key: pk(k.part), pin: null }, 'power', s.name + ' → ' + k.name, { kind: 'power', id: s.id });
     else if (k.kind === 'part') put({ key: srcKey(s), pin: null }, { key: pk(k.part), pin: null }, 'power', s.name + ' → ' + k.name, { kind: 'power', id: s.id });
   }
+  for (const c of comps) {
+    const b=csiOwner(C,c,comps);
+    if (b) put({key:bk(b),pin:null},{key:pk(c),pin:null},'csi',
+      b.name+' CSI ↔ '+cameraModuleName(C,c)+' · flat ribbon',{kind:c.type==='sensor'?'device':'part',id:c.id});
+  }
   const tlm = C.boards.find(b => b.tasks.includes('tlm'));
   if (tlm && C.ground) put({ key: 'board:ground', pin: null }, { key: out.some(w => w.b.key === 'radio') ? 'radio' : bk(tlm), pin: null }, 'radio', C.ground.name + ' ⇢ ' + (typeof RADIO_LINKS !== 'undefined' && RADIO_LINKS[radioCfg.kind] ? RADIO_LINKS[radioCfg.kind].label : 'radio') + ' ⇢ ' + tlm.name, { kind: 'radio' }, { dashed: true });
   return out;
@@ -144,7 +248,7 @@ function benchPcb(C, b, dims) {
   const top = T / 2, pi = !BOARD_KINDS[b.kind] || !BOARD_KINDS[b.kind].mcu;
   if (pi) {   // a Pi: the SoC in the middle, the SD card at one end
     const soc = new THREE.Mesh(new THREE.BoxGeometry(Math.min(0.012, L * 0.2), Math.min(0.012, W * 0.45), 0.0012), mat('#30343a')); soc.position.set(-L * 0.08, 0, top + 0.0006); g.add(soc);
-    const sd = new THREE.Mesh(new THREE.BoxGeometry(0.011, Math.min(0.012, W * 0.4), 0.0012), mat('#b9bec5')); sd.position.set(-L / 2 + 0.0055, 0, top + 0.0006); g.add(sd);
+    const sd = new THREE.Mesh(new THREE.BoxGeometry(0.011, Math.min(0.012, W * 0.4), 0.0012), mat('#b9bec5')); sd.position.set(L / 2 - 0.0055, 0, top + 0.0006); g.add(sd);
   } else {     // an ESP32: its module (the metal can and the antenna) at one end, the USB socket at the other
     const mw = Math.min(0.018, W * 0.7), ml = Math.min(0.025, L * 0.42);
     const can = new THREE.Mesh(new THREE.BoxGeometry(ml * 0.7, mw, 0.0028), mat('#aeb4bb')); can.position.set(L / 2 - ml * 0.65, 0, top + 0.0014); g.add(can);
@@ -172,7 +276,8 @@ function benchPcb(C, b, dims) {
   }
   for (const [k, fn] of [['3v3', '3v3'], ['5v', '5v'], ['gnd', 'gnd']]) if (!pins.has(k)) pins.set(k, { at: new THREE.Vector3(-L / 2 + 0.004, 0, top + 0.002), col: 0, label: fn.toUpperCase() });
   g.userData.pinTargets = pins; g.userData.size = [L, W]; g.userData.alongX = alongX;
-  return { g, pins };
+  const socket=b.kind.startsWith('pi') ? piConnector(g,L,W,b.kind.startsWith('pizero')) : null;
+  return { g, pins, socket };
 }
 
 /* ───────── entering and leaving ───────── */
@@ -223,13 +328,18 @@ function benchFocus(view) {
   if (view) bench.want = true;
   benchSync();
   if (!bench.on) return;
-  const keys = benchFocusKeys(bench.view), its = keys.map(k => bench.items.get(k)).filter(Boolean);
+  const focusKeys=benchFocusKeys(bench.view), keys = benchFramingKeys(focusKeys), its = keys.map(k => bench.items.get(k)).filter(Boolean);
   const wiring = bench.view && bench.view.kind === 'wiring';
   const r = its.length ? Math.max(...its.map(i => Math.max(i.size[0], i.size[1]))) : 0, board = its.length === 1 && its[0].kind === 'board';
-  bench.zoom = { fit: wiring || !its.length, to: wiring || !its.length ? 0.9 : its.length > 1 ? 0.55 : board ? Math.max(0.15, r * 3.4) : Math.min(0.6, Math.max(0.17, r * 4.5)), t0: performance.now() };
+  bench.zoom = { fit: wiring || !its.length || keys.length>focusKeys.length, to: wiring || !its.length ? 0.9 : its.length > 1 ? 0.55 : board ? Math.max(0.15, r * 3.4) : Math.min(0.6, Math.max(0.17, r * 4.5)), t0: performance.now() };
   const el1 = board ? 1.0 : its.length ? 0.75 : 0.6;   // a board from above, so its pin rows show
   if (Math.abs(cam.el - el1) > 0.05) cam.anim = { az0: cam.az, el0: cam.el, daz: 0, el1, t0: performance.now(), dur: 450 };
   benchBarSync();
+}
+// Frame both ends of a camera ribbon without selecting the other end.
+function benchFramingKeys(keys) {
+  const pair=bench.wires.find(w=>w.kind==='csi' && (keys.includes(w.a.key)||keys.includes(w.b.key)));
+  return pair ? [...new Set([...keys,pair.a.key,pair.b.key])] : keys;
 }
 function benchFocusKeys(v) {
   if (!v) return [];
@@ -260,7 +370,7 @@ function benchRebuild() {
   bench.items = new Map(); bench.ghosts = []; bench.dirty = true;
   const owner = o => { let p = o; while (p && p !== drone && p.userData.compId == null) p = p.parent; return p && p !== drone ? p.userData.compId : null; };
   const inside = (o, g) => { for (let p = o; p; p = p.parent) if (p === g) return true; return false; };
-  const elec = new Set(comps.filter(partIsElec).map(c => c.id));
+  const elec = new Set(comps.filter(c=>partIsElec(c)||csiOwner(C,c,comps)).map(c => c.id));
   const wired = new Set(comps.filter(c => ['motor', 'joint', 'latch'].includes(c.type)).map(c => c.id));
   const meshes = []; drone.traverse(o => { if (o.isMesh || o.isLine) meshes.push(o); });
   for (const o of meshes) {
@@ -278,8 +388,9 @@ function benchRebuild() {
   const fz = frameDims()[2] / 2;
   let dock = 0;
   for (const b of C.boards) {
-    const body = boardBodyOf(b, comps), pg = body && pickGroups.get(body.id), boxy = body && !body.model && body.shape === 'box';
-    const dims = boxy ? body.size : benchBody(b.kind).size, pcb = benchPcb(C, b, dims);
+    const combined=combinedPiCamera(C,b,comps);
+    const body = combined ? null : boardBodyOf(b, comps), pg = body && pickGroups.get(body.id), boxy = body && !body.model && body.shape === 'box';
+    const dims = boxy && !b.kind.startsWith('pizero') ? body.size : benchBody(b.kind).size, pcb = benchPcb(C, b, dims);
     let obj;
     if (pg) {
       obj = pg;
@@ -291,7 +402,7 @@ function benchRebuild() {
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(dims[0] + 0.006, dims[1] + 0.006, 0.01)), new THREE.LineDashedMaterial({ color: colorOf('--muted'), dashSize: 0.004, gapSize: 0.003 }));
       edges.computeLineDistances(); obj.add(edges);
     }
-    add('board:' + b.id, { kind: 'board', board: b, comp: body || null, obj, pcb, pins: pcb.pins, base: obj.position.clone(), p: body ? body.pos.slice() : obj.position.toArray(), size: dims.slice(), virtual: !body, explode: true, name: b.name });
+    add('board:' + b.id, { kind: 'board', board: b, comp: body || null, obj, pcb, socket:pcb.socket, pins: pcb.pins, base: obj.position.clone(), p: body ? body.pos.slice() : obj.position.toArray(), size: dims.slice(), virtual: !body, explode: true, name: b.name });
   }
   {   // the command module, off the drone
     const g = C.ground, dims = benchBody(g.kind).size.map(v => v * 0.6), pcb = benchPcb(C, { ...g, id: 'ground' }, benchBody(g.kind).size), obj = new THREE.Group();
@@ -306,6 +417,8 @@ function benchRebuild() {
   }
   // the radio module, when the telemetry board wires one
   const wires = benchWires(C, comps);
+  const cameras=new Set(wires.filter(w=>w.kind==='csi').map(w=>w.b.key));
+  for (const b of C.boards) { const c=combinedPiCamera(C,b,comps); if (c) cameras.add('part:'+c.id); }
   if (wires.some(w => w.b.key === 'radio' || w.a.key === 'radio')) {
     const tb = boardOf('tlm'), at = tb && bench.items.get('board:' + tb.id), obj = new THREE.Group();
     obj.add(new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.012, 0.004), new THREE.MeshLambertMaterial({ color: '#2b3442', transparent: true })));
@@ -317,6 +430,12 @@ function benchRebuild() {
   // the rest of the electronics, and the parts a board drives (they stay where they are)
   for (const c of comps) {
     const pg = pickGroups.get(c.id); if (!pg) continue;
+    if (cameras.has('part:'+c.id)) {
+      const socket=benchCameraModule(c,pg);
+      add('part:'+c.id,{kind:'camera',comp:c,obj:pg,socket,base:pg.position.clone(),p:c.pos.slice(),
+        size:[.008,.025,.024],explode:true,name:cameraModuleName(C,c)});
+      continue;
+    }
     if (elec.has(c.id)) { if ([...bench.items.values()].some(i => i.comp === c)) continue; add('part:' + c.id, { kind: c.battery ? 'battery' : c.type === 'sensor' ? 'sensor' : 'part', comp: c, obj: pg, base: pg.position.clone(), p: c.pos.slice(), size: benchSizeOf(c), explode: true, name: c.name }); }
     else if (wired.has(c.id)) add('part:' + c.id, { kind: 'output', comp: c, obj: pg, base: pg.position.clone(), p: c.pos.slice(), size: benchSizeOf(c), explode: false, name: c.name });
   }
@@ -328,6 +447,15 @@ function benchRebuild() {
   // Match the sidebar link drawing when a header exposes several grounds.
   for (const w of bench.wires) {
     w.mesh = null;
+    if (w.kind==='csi') {
+      // A schematic Pi has no saved orientation. Face its socket toward
+      // the module so the ribbon does not double back through the PCB.
+      const pi=bench.items.get(w.a.key), module=bench.items.get(w.b.key);
+      if (pi.virtual) {
+        const delta=module.base.clone().add(module.off).sub(pi.base).sub(pi.off);
+        pi.obj.rotation.z=Math.atan2(-delta.y,-delta.x);
+      }
+    }
     if (w.view.kind !== 'link' || w.kind !== 'gnd') continue;
     const link = boardLinks(C,comps).find(l=>l.b.id===w.view.id);
     if (!link) continue;
@@ -456,13 +584,13 @@ function benchFrame(hub) {
   if (cogDot) cogDot.visible = false; if (modelRing) modelRing.visible = false;
   // wires
   if (bench.dirty) benchBarSync();
-  if (moving || bench.dirty || bench.wiresDirty || (v && benchAttachmentsMoved())) benchDrawWires(hiWires, wiring);
+  if (moving || bench.dirty || bench.wiresDirty || ((v || bench.wires.some(w=>w.kind==='csi')) && benchAttachmentsMoved())) benchDrawWires(hiWires, wiring);
   bench.dirty = false; bench.wiresDirty = false;
   // labels
   benchLabels(focus, related);
   // camera: closes in on what's open (once, as it opens: after that the wheel is yours)
   if (bench.zoom) { cam.dist += (bench.zoom.to - cam.dist) * (1 - Math.exp(-dt * 9)); if (Math.abs(bench.zoom.to - cam.dist) < 0.004 || now - bench.zoom.t0 > 3000) bench.zoom = null; }
-  const keys = focus.size ? [...focus] : wiring ? bench.wires.flatMap(w => [w.a.key, w.b.key]) : [...bench.items.values()].filter(i => i.explode || !v).map(i => i.key);
+  const keys = focus.size ? benchFramingKeys([...focus]) : wiring ? bench.wires.flatMap(w => [w.a.key, w.b.key]) : [...bench.items.values()].filter(i => i.explode || !v).map(i => i.key);
   const box = new THREE.Box3();
   for (const k of keys) { const it = bench.items.get(k); if (it && (!it.offboard || focus.has(k))) box.expandByPoint(it.obj.getWorldPosition(benchTmp)); }
   if (box.isEmpty()) return null;
@@ -471,20 +599,28 @@ function benchFrame(hub) {
 }
 function benchDrawWires(hi, wiring) {
   for (const w of bench.wires) { if (w.mesh) { bench.group.remove(w.mesh); w.mesh.geometry.dispose(); w.mesh.material.dispose(); w.mesh = null; } }
-  const show = wiring || bench.view;
-  if (!show) return;
+
   drone.updateWorldMatrix(true, true);
   const inv = new THREE.Matrix4().copy(drone.matrixWorld).invert();
   for (const w of bench.wires) {
-    const on = hi.has(w.id); if (!wiring && !on) continue;
+    const ribbon=w.kind==='csi', on=hi.has(w.id) || (ribbon && !bench.view);
+    if (!wiring && !on) continue;
     const A = bench.items.get(w.a.key), B = bench.items.get(w.b.key);
     let pa=benchWorldPin(A,w.a.padKey || w.a.pin), pb=benchWorldPin(B,w.b.padKey || w.b.pin);
+    if (ribbon) {
+      pa=A.socket.g.localToWorld(A.socket.at.clone());
+      pb=B.socket.g.localToWorld(B.socket.at.clone());
+    }
     if (!pa) pa=benchSurface(A,pb || B.obj.getWorldPosition(new THREE.Vector3()));
     if (!pb) pb=benchSurface(B,pa);
     pa.applyMatrix4(inv); pb.applyMatrix4(inv);
     const d = pa.distanceTo(pb), h = Math.min(0.06, 0.18 * d + 0.008), up = new THREE.Vector3(0, 0, 1);
     const ua = A.pins && w.a.pin != null ? up : pb.clone().sub(pa).setZ(0).normalize().multiplyScalar(0.5).add(up).normalize();
     const ub = B.pins && w.b.pin != null ? up : pa.clone().sub(pb).setZ(0).normalize().multiplyScalar(0.5).add(up).normalize();
+    if (ribbon) {
+      ua.set(-1,0,0).transformDirection(A.socket.g.matrixWorld).transformDirection(inv);
+      ub.set(0,0,-1).transformDirection(B.socket.g.matrixWorld).transformDirection(inv);
+    }
     if (w.view.kind === 'link' && !w.dashed) {
       // Fan the two data lines to opposite sides of the shared return.
       const offset = w.kind === 'tx' ? 0.023 : w.kind === 'rx' ? -0.023 : 0;
@@ -494,9 +630,12 @@ function benchDrawWires(hi, wiring) {
     const curve = new THREE.CubicBezierCurve3(pa, pa.clone().addScaledVector(ua, h), pb.clone().addScaledVector(ub, h), pb);
     const thick = w.kind === 'power' ? 0.0011 : w.kind === 'radio' ? 0.0005 : 0.0006, strong = on && (!bench.hiWire || bench.hiWire === w.id);
     const mat = new THREE.MeshBasicMaterial({ color: benchColor(w.kind), transparent: true, opacity: strong ? (w.dashed ? 0.55 : 0.95) : 0.16, depthWrite: strong });
-    w.mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, thick * (bench.hiWire === w.id ? 1.8 : 1), 6, false), mat);
+    if (ribbon) { mat.side=THREE.DoubleSide; mat.vertexColors=true; }
+    const geometry=ribbon ? csiRibbon(curve,A.socket,B.socket,inv) :
+      new THREE.TubeGeometry(curve,28,thick*(bench.hiWire===w.id?1.8:1),6,false);
+    w.mesh=new THREE.Mesh(geometry,mat);
     w.mesh.userData.wire = w.id;
-    if (!w.dashed) for (const point of [pa,pb]) {
+    if (!w.dashed && !ribbon) for (const point of [pa,pb]) {
       const cap=new THREE.Mesh(benchTerminalGeometry,mat);
       cap.position.copy(point); cap.scale.setScalar(thick*(bench.hiWire===w.id?2.6:1.45));
       cap.userData.wire=w.id; w.mesh.add(cap);
@@ -554,9 +693,32 @@ function benchLeader() {
   svg.lastChild.setAttribute('cx',x); svg.lastChild.setAttribute('cy',y);
 }
 
-// Lay out the pair once. The centre column is both a wiring key and a
-// selector. Switching direction keeps the physical headers in the same place.
+function benchRibbonView(w) {
+  const a=bench.items.get(w.a.key), b=bench.items.get(w.b.key);
+  const dialog=el('dialog',{class:'trace-dialog','aria-label':'Board view'});
+  const drawing=el('div',{html:`<svg viewBox="0 0 720 220" role="img" aria-label="Camera ports joined by a flat ribbon">
+    <rect x="24" y="44" width="288" height="132" rx="13" fill="#246342"/>
+    <rect x="41" y="57" width="247" height="17" rx="4" fill="#17232c"/>
+    ${Array.from({length:20},(_,i)=>'<circle cx="'+(51+i*12)+'" cy="62" r="2.5" fill="#e2bd68"/><circle cx="'+(51+i*12)+'" cy="69" r="2.5" fill="#e2bd68"/>').join('')}
+    <rect x="24" y="93" width="48" height="39" fill="#bcc6cf"/>
+    <rect x="132" y="88" width="52" height="48" rx="3" fill="#18232c"/>
+    <path d="M65 150h46v30H65z M167 158h31v22h-31z M228 158h31v22h-31z" fill="#b4c0ca"/>
+    <rect x="554" y="43" width="138" height="134" rx="10" fill="#246342"/>
+    <circle cx="629" cy="110" r="36" fill="#15202a"/><circle cx="629" cy="110" r="22" fill="#39638b"/><circle cx="636" cy="102" r="7" fill="#acceeb"/>
+    <path d="M305 90H560V130H305Z" fill="#efaf39"/>
+    ${Array.from({length:9},(_,i)=>'<path d="M305 '+(94+i*4)+'h255" stroke="#a86719"/>').join('')}
+    <path d="M292 81h19v58h-19z M554 81h19v58h-19z" fill="#dddcd5" stroke="#4c5760"/>
+    <g fill="var(--ink)" text-anchor="middle" font-size="16"><text x="428" y="72">CSI ribbon</text><text x="301" y="204">Camera port</text><text x="564" y="204">Module connector</text></g>
+  </svg>`});
+  dialog.append(el('header',{},el('strong',{text:'Board view'}),el('button',{type:'button',class:'btn',text:'Close',onclick:()=>dialog.close()})),
+    el('p',{text:a.name+' ↔ '+b.name}),drawing,
+    el('p',{text:'The ribbon carries camera data and power through the CSI port. It uses no GPIO header pins. Connector positions are schematic.'}));
+  dialog.addEventListener('close',()=>{dialog.remove();benchHiWire(null);},{once:true});
+  benchHiWire(null); document.body.append(dialog); dialog.showModal();
+}
+// Switching direction keeps the physical headers in the same place.
 function benchBoardView(selected) {
+  if (selected.kind==='csi') return benchRibbonView(selected);
   const C=computers(), pair=new Set([selected.a.key,selected.b.key]);
   const wires=bench.wires.filter(w=>pair.has(w.a.key)&&pair.has(w.b.key));
   const first=wires.find(w=>w.view.kind==='link'&&w.kind==='tx') || wires[0];
@@ -658,7 +820,7 @@ function benchClearLabels() {
 }
 function benchLabels(focus, related) {
   if (!bench.layer) { bench.layer = el('div', {class:'bench-layer'}); $('.view').append(bench.layer); }
-  const visible = bench.wires.some(w=>w.mesh);
+  const visible = bench.view && bench.wires.some(w=>w.mesh);
   // Keep names in the parts overview. Cable rows identify both ends in connected views.
   const items = visible ? [] : [...bench.items.values()].filter(it=>bench.view ? related.has(it.key) : it.explode || it.offboard);
   if (items.length!==bench.labels.length || items.some((it,i)=>bench.labels[i].it!==it)) {
@@ -689,7 +851,10 @@ function benchPick(e) {
   const targets = [...bench.items.values()].filter(i => i.kind !== 'output' || (bench.view && bench.view.kind === 'wiring')).map(i => i.obj);
   const wires = bench.wires.filter(w => w.mesh).map(w => w.mesh);
   for (const h of benchRay.intersectObjects([...targets, ...wires], true)) {
-    if (h.object.isLine || h.object.visible === false) continue;
+    if (h.object.isLine || !h.object.visible || h.object.userData.benchHidden) continue;
+    let parent=h.object.parent;
+    while (parent && parent.visible) parent=parent.parent;
+    if (parent) continue;
     if (h.object.userData.wire) return {wire:h.object.userData.wire,d:h.distance};
     for (const it of bench.items.values()) { let o = h.object; while (o && o !== it.obj) o = o.parent; if (o) return { key: it.key, d: h.distance }; }
   }

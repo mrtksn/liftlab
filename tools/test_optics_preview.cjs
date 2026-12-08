@@ -84,6 +84,54 @@ try{
  assert.strictEqual(attached.length,4);
  assert(attached.flat().every(d=>d<1e-6),'Floating cable ends '+JSON.stringify(attached));
  if(process.env.OPTICS_SHOTS){await page.waitForTimeout(900);await page.screenshot({path:'/tmp/optics-power.png'});}
+ // Legacy Pi and camera sharing one saved mass. Only the camera owns the view.
+ const before=await page.evaluate(id=>{
+   const c=compById(id),pi=boardOf('nav');
+   c.boardId=pi.id;c.name=pi.name;structural();renderComputers(true);compFocus(null);
+   return [cfg.comps.length,c.mass,...c.pos];
+ },ids[2]);
+ await page.waitForFunction(()=>bench.wires.some(w=>w.kind==='csi'&&w.mesh)&&bench.ex===1);
+ assert(await page.evaluate(id=>{
+   const pi=bench.items.get('board:'+boardOf('nav').id),module=bench.items.get('part:'+id);
+   const w=bench.wires.find(w=>w.kind==='csi'),path=w.mesh.geometry.parameters.path;
+   return pi.obj!==module.obj && !pi.comp && pi.size[0]===.065 && module.kind==='camera' &&
+     w.mesh.material.vertexColors && [pi,module].every((it,i)=>
+       it.socket.g.localToWorld(it.socket.at.clone()).distanceTo(w.mesh.localToWorld(path.getPoint(i)))<1e-6);
+ },ids[2]));
+ const pi=await page.evaluate(()=>boardOf('nav').id);
+ await select('board',pi);
+ if(process.env.OPTICS_SHOTS){await page.waitForTimeout(1800);await page.screenshot({path:'/tmp/optics-pi.png'});}
+ await page.waitForFunction(()=>!opticsPreview.group);
+ await page.waitForFunction(()=>!bench.zoom&&!cam.anim);
+ const ribbonPoint=await page.evaluate(()=>{
+   const mesh=bench.wires.find(w=>w.kind==='csi').mesh,r=renderer.domElement.getBoundingClientRect();
+   for(const t of [.5,.4,.6,.3,.7]){
+     const q=mesh.localToWorld(mesh.geometry.parameters.path.getPoint(t)).project(camera);
+     const clientX=r.left+(q.x+1)*r.width/2,clientY=r.top+(1-q.y)*r.height/2;
+     if(benchPick({clientX,clientY})?.wire===mesh.userData.wire)return [clientX,clientY];
+   }
+ });
+ assert(ribbonPoint,'No pickable ribbon segment');
+ await page.mouse.click(...ribbonPoint);
+ await page.locator('.trace-dialog').waitFor({timeout:5000});
+ if(process.env.OPTICS_SHOTS)await page.screenshot({path:'/tmp/optics-ribbon.png'});
+ await page.keyboard.press('Escape');await page.mouse.move(2,2);
+ await select('part',ids[2]);
+ await page.waitForFunction(()=>opticsPreview.key?.startsWith('equidistant'));
+ await page.locator('#compDetail .wire-row').filter({hasText:'CSI'}).click();
+ assert(await page.locator('.trace-dialog').getByText('Camera port',{exact:true}).isVisible());
+ await page.keyboard.press('Escape');
+ assert.deepStrictEqual(await page.evaluate(id=>{const c=compById(id);return [cfg.comps.length,c.mass,...c.pos];},ids[2]),before);
+ await select('wiring',null);
+ if(process.env.OPTICS_SHOTS){await page.waitForTimeout(1600);await page.screenshot({path:'/tmp/optics-csi.png'});}
+ await page.evaluate(()=>placeBoardBody(boardOf('nav')));
+ await page.waitForFunction(()=>bench.wires.some(w=>w.kind==='csi'&&w.mesh)&&!bench.items.get('board:'+boardOf('nav').id).virtual);
+ await select('part',ids[2]);
+ const socket=page.locator('#camera-csi-'+ids[2]);
+ await socket.dispatchEvent('pointerdown');await socket.selectOption('');
+ await page.waitForFunction(()=>!bench.wires.some(w=>w.kind==='csi'));
+ await socket.dispatchEvent('pointerdown');await socket.selectOption(String(pi));
+ await page.waitForFunction(()=>bench.wires.some(w=>w.kind==='csi'&&w.mesh));
  await page.evaluate(id=>{UI_PANELS.editor.select('air');setEditMode(true);selectComp(id);},ids[2]);
  await page.waitForFunction(()=>!bench.on&&opticsPreview.group&&edit.sel!=null);
  assert(await page.evaluate(()=>{
@@ -95,6 +143,6 @@ try{
  assert(await page.evaluate(()=>selBox.box.getSize(new THREE.Vector3()).length()<.026));
  await page.evaluate(()=>{selectComp(null);setHover(null);});
  await page.waitForFunction(()=>!opticsPreview.group&&opticsPreview.label.hidden);
- assert.deepStrictEqual(errors,[]);console.log('Sensor bounds, hover, range hit/miss, camera optics, cable surfaces, selection and guide cleanup passed.');
+ assert.deepStrictEqual(errors,[]);console.log('Sensor bounds, hover, range hit/miss, camera optics, CSI ribbon and board assignment, cable surfaces, selection and guide cleanup passed.');
 }finally{if(browser)await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});
