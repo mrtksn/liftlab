@@ -353,19 +353,20 @@ function choiceList(current,boards,apply,none='Not assigned'){
   list.append(UI.button({class:'choice','aria-pressed':String(!current),'data-remove-assignment':'',onclick:()=>{if(current)apply(null);}},el('b',{text:none}),el('span',{text:'nothing runs it'})));
   return boards.length?list:el('div',{},list,el('p',{class:'hint',text:'No board can run it yet: add one with + Add.'}));
 }
-// Wires as rows: a colour for what it carries, where it goes; hover picks it out in the view, a click opens its end.
+// Wires as rows: a colour for what it carries, where it goes; hover picks it out in the view, a click opens Board view.
 function wireRows(wires){
   return wires.map(w=>{
     const row=UI.button({class:'wire-row','data-wire':w.id,type:'button',title:WIRE_KINDS[w.kind]||w.kind},el('i',{class:'pd-swatch pd-'+(w.kind==='power'?'v5':w.kind==='radio'?'signal':w.kind)}),el('span',{text:w.text}),el('small',{text:WIRE_KINDS[w.kind]||''}));
-    row.addEventListener('mouseenter',()=>benchHiWire(w.id));row.addEventListener('mouseleave',()=>benchHiWire(null));
+    // Match the overlay's pointer events so a late mouseleave cannot clear its new highlight.
+    row.addEventListener('pointerenter',()=>benchHiWire(w.id));row.addEventListener('pointerleave',()=>benchHiWire(null));
     row.addEventListener('focus',()=>benchHiWire(w.id));row.addEventListener('blur',()=>benchHiWire(null));
-    row.addEventListener('click',()=>{if(!sameView(w.view,COMP.focus))compFocus(w.view);});
+    row.addEventListener('click',()=>{if(bench.on && bench.items.has(w.a.key) && bench.items.has(w.b.key))benchBoardView(w);else compFocus(w.view);});
     return row;
   });
 }
 function wireList(C){
   const wires=benchWires(C,cfg.comps),groups=new Map();
-  for(const w of wires){const k=w.kind==='power'?'Power':w.kind==='radio'?'Radio':(w.a.key.startsWith('board:')?(C.boards.find(b=>'board:'+b.id===w.a.key)||C.ground).name:'Other');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(w);}
+  for(const w of [...wires].sort((a,b)=>Number(b.view.kind==='link')-Number(a.view.kind==='link'))){const k=w.view.kind==='link'&&w.kind!=='radio'?'UART':w.kind==='power'?'Power':w.kind==='radio'?'Radio':(w.a.key.startsWith('board:')?(C.boards.find(b=>'board:'+b.id===w.a.key)||C.ground).name:'Other');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(w);}
   const box=el('div',{class:'wire-list'});
   for(const [k,list]of groups)box.append(el('h4',{text:k}),...wireRows(list));
   if(!wires.length)box.append(el('p',{class:'hint',text:'No wires yet: give the motors and sensors a board.'}));
@@ -559,7 +560,7 @@ function renderDetailInto(view,box,setTitle,close){
     detTitle('Wiring');const wires=benchWires(C,cfg.comps),bad=C.boards.reduce((n,b)=>n+boardWiringPlan(b).errors.length,0)+powerIssues(C,cfg.comps).errors.length;
     put(box,dfacts(['Wires',String(wires.length)],['Boards',String(C.boards.length+1)],['Errors',bad?String(bad):'none',bad?'bad':'']));
     mountHardware(box,'#hardwareReport');   // (the checks first: problems lead, as everywhere)
-    put(box,dsec('Every wire',el('p',{class:'hint',text:'What the install guide asks for. Hover a wire to pick it out in the view; click it to open what it goes to.'}),wireList(C)));
+    put(box,dsec('Every wire',el('p',{class:'hint',text:'Hover to trace a connection. Select it to see both ends in Board view.'}),wireList(C)));
     mountHardware(box,'[data-hw-role="ground"]');
     put(box,dfold('overview','Board diagrams & the full connection list',renderWiringOverview(C)));return;
   }

@@ -96,6 +96,35 @@ try{
  // Wiring: every wire listed (and drawn), then the command module's inputs and the board diagrams.
  await row('[data-wiring]').click();assert.strictEqual(await page.evaluate(()=>bench.view&&bench.view.kind),'wiring');
  const wires=await page.locator('#compDetail .wire-row').count();assert(wires>5&&wires===await page.evaluate(()=>benchWires().length),'Wire list does not match the wiring');
+ // Both UART directions and the return are individually traceable from either surface.
+ const cable=page.locator('.cable-list button').first(),leader=page.locator('.cable-rails>svg');
+ await cable.waitFor({state:'visible',timeout:5000});
+ await page.waitForFunction(()=>!bench.zoom&&!cam.anim&&bench.ex===1);
+ await page.locator('#compDetail .wire-row').nth(1).hover();
+ assert.strictEqual(await page.locator('.cable-list button').count(),wires);
+ assert.match(await cable.innerText(),/UART.*TX.*RX/s);
+ await cable.hover();await leader.waitFor({state:'visible'});
+ await cable.click();
+ const diagram=page.locator('.trace-dialog');
+ assert.strictEqual(await diagram.locator('[data-terminal]').count(),2);
+ assert.match(await diagram.innerText(),/Pin 10 · GPIO 15 · RX/);
+ await diagram.getByRole('button',{name:'Pi Zero TX'}).click();
+ assert.match(await diagram.innerText(),/Pin 8 · GPIO 14 · TX/);
+ await diagram.getByRole('button',{name:/shared ground/}).click();
+ assert.match(await diagram.locator('p').innerText(),/GND ↔ .*GND/);
+ await close();await page.mouse.move(2,2);await leader.waitFor({state:'hidden'});
+ await page.waitForFunction(()=>!bench.zoom&&!cam.anim&&bench.ex===1);
+ const point=await page.evaluate(()=>{
+   const w=bench.wires.find(w=>w.view.kind==='link'&&w.kind==='tx'),r=renderer.domElement.getBoundingClientRect();
+   const q=w.mesh.localToWorld(w.mesh.geometry.parameters.path.getPoint(.5)).project(camera);
+   return [r.left+(1+q.x)*r.width/2,r.top+(1-q.y)*r.height/2];
+ });
+ await page.mouse.move(...point);await leader.waitFor({state:'visible',timeout:5000});
+ assert(await cable.evaluate(n=>n.classList.contains('hi')));
+ await page.mouse.click(...point);await diagram.waitFor({timeout:5000});
+ assert.match(await diagram.innerText(),/Pin 10 · GPIO 15 · RX/);await close();
+ await page.locator('.cable-list button').filter({hasText:'ESC signal',has:page.locator('strong',{hasText:'PWM'})}).first().click();
+ assert.match(await diagram.innerText(),/Schematic endpoint/);await close();
  await page.locator('#compDetail .wire-row').first().hover();assert(await page.evaluate(()=>!!bench.hiWire));
  assert.strictEqual((await page.locator('#compDetailBody > [data-hw-role="ground"] h3').innerText()).toLowerCase(),'command-module wiring');await page.locator('#compDetail .dfold').filter({hasText:'Board diagrams'}).locator('summary').first().click();await page.locator('#wiringOverview [data-view="list"]').click();assert((await page.locator('#wiringOverview').innerText()).includes('Command module'));assert((await page.locator('#wiringOverview').innerText()).includes('Arm button'));
  await page.locator('[data-hw-role="ground"] summary').click();const arm=await page.locator('#hw-ground-arm-0 option:not([disabled])').evaluateAll(nodes=>nodes.map(n=>n.value).find(v=>v!=='-1'&&v!==nodes[0].parentNode.value));await pick('#hw-ground-arm-0',arm);

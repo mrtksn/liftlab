@@ -80,13 +80,24 @@ function benchWires(C = computers(), comps = cfg.comps) {
   for (const b of C.boards) {
     const claims = typeof hardwarePinClaims === 'function' ? hardwarePinClaims(C, comps, b) : [];
     const i2c = comps.filter(c => c.type === 'sensor' && I2C_SENSOR_KINDS.includes(c.kind) && hardwareOwner(C, c) === b);
+    // Keep the supply and return connections that the board pinout used to
+    // label over the model. A switched IMU already has its own power wire.
+    const rail = (c,pin,kind,name) => put({key:bk(b),pin},{key:pk(c),pin:null},kind,
+      b.name+' '+name+' → '+c.name,{kind:'device',id:c.id});
+    if (claims.some(cl=>cl.key==='sda'||cl.key==='scl')) for (const c of i2c) {
+      if (!claims.some(cl=>cl.key==='imupow'+c.id)) rail(c,'3v3','v33','3V3');
+      rail(c,'gnd','gnd','GND');
+    }
     for (const cl of claims) {
       const k = cl.key, part = /^part(\d+)$/.exec(k), gps = /^gps(Tx|Rx)(\d+)$/.exec(k), pow = /^imupow(\d+)$/.exec(k);
       if (k === 'sda' || k === 'scl') for (const c of i2c) put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, k, pinName(b, cl.pin) + ' → ' + c.name + ' ' + k.toUpperCase(), { kind: 'device', id: c.id });
       else if (k === 'battery' || k === 'battery2') { const P = k === 'battery' ? mainPack(C, comps) : sensedPack2(C, comps); if (P) put({ key: bk(b), pin: cl.pin }, { key: pk(P), pin: null }, 'signal', pinName(b, cl.pin) + ' ← ' + P.name + ' voltage divider', { kind: 'power', id: P.id }); }
       else if (k === 'rx' || k === 'tx' || /^nrf\d$/.test(k)) put({ key: bk(b), pin: cl.pin }, { key: 'radio', pin: null }, k === 'rx' ? 'rx' : k === 'tx' ? 'tx' : 'signal', pinName(b, cl.pin) + ' · ' + cl.name, { kind: 'radio' });
       else if (k === 'rxTx' || k === 'rxRx') put({ key: bk(b), pin: cl.pin }, { key: 'radio', pin: null }, k === 'rxTx' ? 'tx' : 'rx', pinName(b, cl.pin) + ' · ' + cl.name, { kind: 'radio' });
-      else if (part) { const c = comps.find(x => x.id === +part[1]); if (c) { const p = hardwarePart(C, c, comps); put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, 'pwm', pinName(b, cl.pin) + ' → ' + c.name + ' ' + (c.type === 'motor' ? (p.driver === 'brushed' ? 'MOSFET gate' : 'ESC signal') : c.type === 'joint' ? 'servo signal' : 'latch'), { kind: 'device', id: c.id }); } }
+      else if (part) { const c = comps.find(x => x.id === +part[1]); if (c) {
+        rail(c,'gnd','gnd',c.type==='motor'?'ESC signal ground':'GND');
+        if (c.type!=='motor') rail(c,'5v','v5','5 V');
+        const p = hardwarePart(C, c, comps); put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, 'pwm', pinName(b, cl.pin) + ' → ' + c.name + ' ' + (c.type === 'motor' ? (p.driver === 'brushed' ? 'MOSFET gate' : 'ESC signal') : c.type === 'joint' ? 'servo signal' : 'latch'), { kind: 'device', id: c.id }); } }
       else if (gps) { const c = comps.find(x => x.id === +gps[2]); if (c) put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, gps[1] === 'Tx' ? 'tx' : 'rx', pinName(b, cl.pin) + ' · ' + cl.name, { kind: 'device', id: c.id }); }
       else if (pow) { const c = comps.find(x => x.id === +pow[1]); if (c) put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, 'v33', pinName(b, cl.pin) + ' → ' + c.name + ' power switch', { kind: 'device', id: c.id }); }
     }
@@ -199,7 +210,7 @@ function benchMessage() {
   const v = bench.view;
   if (!v) return 'Exploded view · click a part or pick one in the list to close in on it.' + (running ? ' The drone flies on: Fly shows it.' : '');
   if (bench.phys != null) { const c = compById(bench.phys); return (c ? c.name : 'The part') + ': drag the arrows or squares to move it, the rings to turn it. Shift for fine steps; Esc or Done when it sits right.'; }
-  if (v.kind === 'wiring') return 'Every wire, from the pin it leaves to the part it reaches. Hover a wire to name it.';
+  if (v.kind === 'wiring') return 'Hover to trace a wire. Select a wire or label for Board view.';
   const it = benchFocusKeys(v).map(k => bench.items.get(k)).filter(Boolean)[0];
   return (it ? it.name : 'Selected') + ' · its wires are drawn; Esc or click empty space to step back.';
 }
@@ -385,14 +396,14 @@ function benchFrame(hub) {
   if (moving || bench.dirty || bench.wiresDirty) benchDrawWires(hiWires, wiring);
   bench.dirty = false; bench.wiresDirty = false;
   // labels
-  benchLabels(focus, related, hiWires, wiring);
+  benchLabels(focus, related);
   // camera: closes in on what's open (once, as it opens: after that the wheel is yours)
   if (bench.zoom) { cam.dist += (bench.zoom.to - cam.dist) * (1 - Math.exp(-dt * 9)); if (Math.abs(bench.zoom.to - cam.dist) < 0.004 || now - bench.zoom.t0 > 3000) bench.zoom = null; }
   const keys = focus.size ? [...focus] : wiring ? bench.wires.flatMap(w => [w.a.key, w.b.key]) : [...bench.items.values()].filter(i => i.explode || !v).map(i => i.key);
   const box = new THREE.Box3();
   for (const k of keys) { const it = bench.items.get(k); if (it && (!it.offboard || focus.has(k))) box.expandByPoint(it.obj.getWorldPosition(benchTmp)); }
   if (box.isEmpty()) return null;
-  if (bench.zoom && bench.zoom.fit) { const s = box.getSize(new THREE.Vector3()); bench.zoom.to = Math.min(1.4, Math.max(0.35, Math.hypot(s.x, s.y, s.z) * 1.35)); }
+  if (bench.zoom && bench.zoom.fit) { const s = box.getSize(new THREE.Vector3()); bench.zoom.to = Math.min(1.4, Math.max(0.35, Math.hypot(s.x, s.y, s.z) * (wiring ? 1.85 : 1.35))); }
   return box.getCenter(new THREE.Vector3());
 }
 function benchDrawWires(hi, wiring) {
@@ -411,8 +422,14 @@ function benchDrawWires(hi, wiring) {
     const d = pa.distanceTo(pb), h = Math.min(0.06, 0.18 * d + 0.008), up = new THREE.Vector3(0, 0, 1);
     const ua = A.pins && w.a.pin != null ? up : pb.clone().sub(pa).setZ(0).normalize().multiplyScalar(0.5).add(up).normalize();
     const ub = B.pins && w.b.pin != null ? up : pa.clone().sub(pb).setZ(0).normalize().multiplyScalar(0.5).add(up).normalize();
+    if (w.view.kind === 'link' && !w.dashed) {
+      // Fan the two data lines to opposite sides of the shared return.
+      const offset = w.kind === 'tx' ? 0.023 : w.kind === 'rx' ? -0.023 : 0;
+      const spread = new THREE.Vector3(offset, 0, Math.abs(offset)*0.35).divideScalar(h);
+      ua.add(spread); ub.add(spread);
+    }
     const curve = new THREE.CubicBezierCurve3(pa, pa.clone().addScaledVector(ua, h), pb.clone().addScaledVector(ub, h), pb);
-    const thick = w.kind === 'power' ? 0.0011 : w.kind === 'radio' ? 0.0005 : 0.0006, strong = on && (!wiring || bench.hiWire === w.id || !bench.hiWire);
+    const thick = w.kind === 'power' ? 0.0011 : w.kind === 'radio' ? 0.0005 : 0.0006, strong = on && (!bench.hiWire || bench.hiWire === w.id);
     const mat = new THREE.MeshBasicMaterial({ color: benchColor(w.kind), transparent: true, opacity: strong ? (w.dashed ? 0.55 : 0.95) : 0.16, depthWrite: strong });
     w.mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, thick * (bench.hiWire === w.id ? 1.8 : 1), 6, false), mat);
     w.mesh.userData.wire = w.id; bench.group.add(w.mesh);
@@ -420,84 +437,153 @@ function benchDrawWires(hi, wiring) {
 }
 
 /* ───────── labels over the view ───────── */
-function benchClearLabels() { if (bench.layer) bench.layer.textContent = ''; bench.labels = []; bench.labelSig = ''; }
-function benchLabels(focus, related, hiWires, wiring) {
-  if (!bench.layer) { bench.layer = el('div', { class: 'bench-layer', 'aria-hidden': 'true' }); $('.view').append(bench.layer); }
-  const C = computers(), want = [];
-  for (const it of bench.items.values()) {
-    const f = focus.has(it.key), on = f || (bench.view ? related.has(it.key) : it.explode || it.offboard);
-    if (!on || (it.kind === 'output' && !related.has(it.key))) continue;
-    want.push({ id: 'n' + it.key, it, text: it.name, cls: f ? 'bench-tag focus' : 'bench-tag' + (it.virtual && !it.offboard && it.kind === 'board' ? ' virtual' : '') });
-    if (f) for (const line of benchInfo(it, C)) want.push({ id: 'i' + it.key + line, it, text: line, cls: 'bench-info', info: true });
-  }
-  // pins in use: on the open board, or on every board in the wiring view
-  for (const it of bench.items.values()) {
-    if (it.kind !== 'board' || !it.pins || !(focus.has(it.key) || wiring)) continue;
-    const uses = typeof boardPinUses === 'function' && typeof it.board.id === 'number' ? boardPinUses(C, cfg.comps, it.board) : new Map();
-    for (const [k, list] of uses) {
-      const P = it.pins.get(typeof k === 'number' ? 'g' + k : k); if (!P) continue;
-      let short = typeof k === 'number' ? (typeof boardGpioShort === 'function' ? boardGpioShort(C, it.board, k) : 'GPIO ' + k) : P.label; if (/^\d+$/.test(short)) short = 'GPIO ' + short;
-      const text = focus.has(it.key) ? short + ' · ' + list.map(u => u.text).join('; ') : short;
-      if (wiring && !focus.has(it.key) && typeof k !== 'number') continue;
-      want.push({ id: 'p' + it.key + ':' + k, it, pin: P, text, cls: 'bench-pin pd-' + list[0].kind });
-    }
-  }
-  if (bench.hiWire) { const w = bench.wires.find(w => w.id === bench.hiWire); if (w) want.push({ id: 'w' + w.id, wire: w, text: w.text, cls: 'bench-wire pd-' + (w.kind === 'power' ? 'v5' : w.kind === 'radio' ? 'signal' : w.kind) }); }
-  const sig = want.map(w => w.id + w.text).join('|');
-  if (sig !== bench.labelSig) {
-    bench.labelSig = sig; bench.layer.textContent = '';
-    bench.labels = want.map(w => { const n = el('div', { class: w.cls, text: w.text }); bench.layer.append(n); return { ...w, n }; });
-  }
-  const r = vpEl.getBoundingClientRect(), vr = $('.view').getBoundingClientRect(), ox = r.left - vr.left, oy = r.top - vr.top, W = r.width, H = r.height;
-  const proj = p => { const q = p.clone().project(camera); return { x: ox + (q.x + 1) / 2 * W, y: oy + (1 - q.y) / 2 * H, ok: q.z < 1 && q.z > -1 }; };
-  const count = new Map(), stack = new Map(), placed = [];
-  for (const L of bench.labels) if (!L.pin && !L.wire) count.set(L.it.key, (count.get(L.it.key) || 0) + 1);
-  for (const L of bench.labels) {
-    let p, cls = '';
-    if (L.wire) { const m = L.wire.mesh; if (!m) { L.n.hidden = true; continue; } const g = m.geometry.parameters.path.getPoint(0.5); p = proj(drone.localToWorld(g.clone())); }
-    else if (L.pin) { const w = L.it.pcb.g.localToWorld(L.pin.at.clone()), c = L.it.obj.getWorldPosition(new THREE.Vector3()); p = proj(w); const pc = proj(c); cls = p.x < pc.x ? 'left' : 'right'; }
-    else {
-      const c = L.it.obj.getWorldPosition(new THREE.Vector3()); c.z += Math.max(0.008, L.it.size[2] / 2 + 0.006); p = proj(c);
-      const k = L.it.key, n = stack.get(k) || 0; stack.set(k, n + 1); p.y -= 6 + (count.get(k) - 1 - n) * 17;   // the name, its facts under it, all above the part
-    }
-    L.p = p; L.side = cls;
-  }
-  // Nothing on top of anything: the most important first (the wire under the pointer, the open part, its pins), each
-  // later one moved up or down until it's clear, or left out (a far part's name).
-  const rank = L => L.wire ? 0 : L.it && focus.has(L.it.key) ? (L.pin ? 2 : 1) : L.pin ? 3 : 4;
-  for (const L of [...bench.labels].sort((a, b) => rank(a) - rank(b))) {
-    const p = L.p; if (!p || !p.ok || p.x < -40 || p.y < -20 || p.x > vr.width + 40 || p.y > vr.height + 20) { L.n.hidden = true; continue; }
-    if (L.pin) { L.n.classList.toggle('left', L.side === 'left'); L.n.classList.toggle('right', L.side !== 'left'); }
-    if (!L.w) { L.n.hidden = false; L.w = L.n.offsetWidth; L.h = L.n.offsetHeight; }
-    const w = L.w + 2, h = L.h + 1;
-    const x0 = L.pin ? (L.side === 'left' ? p.x - 6 - w : p.x + 6) : p.x - w / 2, y0 = L.pin ? p.y - h / 2 : L.wire ? p.y - 1.3 * h : p.y - h;
-    const tries = L.pin ? [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5] : L.info || rank(L) <= 1 ? [0, -1, 1, -2, 2] : [0, -1, -2, 1];
-    let dy = null;
-    for (const t of tries) { const y = y0 + t * h; if (!placed.some(r => x0 < r.x + r.w && x0 + w > r.x && y < r.y + r.h && y + h > r.y)) { dy = t * h; break; } }
-    if (dy === null && rank(L) >= 3) { L.n.hidden = true; continue; }
-    dy = dy || 0; placed.push({ x: x0, y: y0 + dy, w, h });
-    L.n.hidden = false; L.n.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y + dy) + 'px)';
-  }
+// One row per visible cable. Keep the DOM stable while the camera and exploded parts move.
+function benchWireTitle(w) {
+  if (w.view.kind === 'link' && w.kind !== 'radio')
+    return w.kind === 'gnd' ? 'UART · shared ground' : w.dashed ? 'UART · USB adapter' : 'UART · TX → RX';
+  return WIRE_KINDS[w.kind] || w.kind;
 }
-// The open item's few facts, drawn beside it.
-function benchInfo(it, C) {
-  const out = [], g = x => Math.round(x * 1000) + ' g';
-  if (it.kind === 'board') {
-    const K = BOARD_KINDS[it.board.kind]; out.push(K.label + (it.offboard ? ' · on the ground' : it.virtual ? ' · not on the airframe yet' : it.comp ? ' · ' + g(it.comp.mass) : ''));
-    if (typeof it.board.id === 'number') { const t = it.board.tasks.map(t => TASKS[t].label).join(', '); if (t) out.push(t); }
-    const M = typeof boardModel === 'function' ? boardModel(C, it.board) : null; if (M) out.push(M.label);
-  } else if (it.kind === 'source') out.push(sourceLabel(C, it.source, cfg.comps), 'off the drone');
-  else if (it.kind === 'radio') out.push('wired to ' + (boardOf('tlm') || {}).name);
-  else if (it.comp) {
-    const c = it.comp;
-    if (c.type === 'mass' && c.battery) { const s = powerSources(C, cfg.comps).find(s => s.id === c.id); if (s) out.push(sourceLabel(C, s, cfg.comps)); }
-    else if (c.type === 'sensor') { const b = hardwareOwner(C, c); out.push(SENSOR_KINDS[c.kind] + (b ? ' → ' + b.name : ' · no board')); }
-    else if (['motor', 'joint', 'latch'].includes(c.type)) { const b = hardwareOwner(C, c), p = hardwarePart(C, c, cfg.comps); out.push(b ? b.name + ' · ' + (p.pin >= 0 ? (typeof boardGpioShort === 'function' ? boardGpioShort(C, b, p.pin) : 'GPIO ' + p.pin) : 'no pin') : 'no board'); }
-    if (c.mass != null) out.push(g(c.mass) + (c.type === 'mass' && c.size && c.shape === 'box' ? ' · ' + c.size.map(v => Math.round(v * 1000)).join('×') + ' mm' : ''));
+function benchRails(wires) {
+  if (bench.railWires === bench.wires && bench.railView === bench.view) return;
+  bench.railWires = bench.wires; bench.railView = bench.view;
+  bench.rails?.remove(); bench.rows = new Map();
+  if (!wires.length) return;
+  const rails = bench.rails = el('section', { class:'cable-rails', 'aria-label':'Connections' });
+  const sides = ['left','right'].map(side => el('section', { class:'cable-list ' + side, 'aria-label':side + ' connections' }));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.innerHTML = '<line stroke="var(--panel)" stroke-width="5"/><line stroke="currentColor" stroke-width="2"/><circle r="5" fill="currentColor" stroke="var(--panel)" stroke-width="2"/>';
+  svg.setAttribute('aria-hidden','true'); svg.style.display = 'none';
+  bench.leader = svg;
+  const priority = w => w.view.kind === 'link' ? 0 : ['gnd','v33','v5','power'].includes(w.kind) ? 2 : 1;
+  const ordered = [...wires].sort((a,b) => priority(a)-priority(b));
+  ordered.forEach((w,i) => {
+    const row = el('button', { type:'button', 'data-wire':w.id, 'aria-haspopup':'dialog',
+      onpointerenter:()=>benchHiWire(w.id), onpointerleave:()=>benchHiWire(null),
+      onfocus:()=>benchHiWire(w.id), onblur:()=>benchHiWire(null), onclick:()=>benchBoardView(w) },
+      el('strong',{text:benchWireTitle(w)}), el('span',{text:w.text}));
+    row.style.setProperty('--cable',benchColor(w.kind));
+    sides[Number(i >= Math.ceil(ordered.length/2))].append(row);
+    bench.rows.set(w.id,row);
+  });
+  rails.append(svg,...sides); bench.layer.append(rails);
+}
+function benchLeader() {
+  const svg = bench.leader;
+  if (!svg || !svg.isConnected) return;
+  const row = bench.rows.get(bench.hiWire), mesh = row && bench.wires.find(w=>w.id===bench.hiWire)?.mesh;
+  svg.style.display = 'none';
+  if (!mesh) return;
+  const q = mesh.localToWorld(mesh.geometry.parameters.path.getPoint(.5)).project(camera);
+  const r = renderer.domElement.getBoundingClientRect(), box = bench.layer.getBoundingClientRect();
+  const b = row.getBoundingClientRect(), list = row.parentElement.getBoundingClientRect();
+  const x = r.left-box.left+(q.x+1)*r.width/2, y = r.top-box.top+(1-q.y)*r.height/2;
+  const start = (row.parentElement.classList.contains('left') ? b.right : b.left)-box.left;
+  const mid = (b.top+b.bottom)/2;
+  if (mid<list.top || mid>list.bottom || Math.abs(q.z)>1 || Math.abs(q.x)>1 || Math.abs(q.y)>1) return;
+  svg.style.color = row.style.getPropertyValue('--cable');
+  for (const line of svg.querySelectorAll('line')) {
+    for (const [k,v] of Object.entries({x1:start,y1:mid-box.top,x2:x,y2:y})) line.setAttribute(k,v);
   }
-  return out;
+  svg.lastChild.setAttribute('cx',x); svg.lastChild.setAttribute('cy',y);
+  svg.style.display = 'block';
 }
 
+// Use the same first matching supply pad as the 3D PCB. Parts without a header
+// model get a functional terminal, never an inferred physical pin number.
+function benchDiagram(w) {
+  const C = computers(), color = benchColor(w.kind);
+  // Keep the boards in place when switching UART direction.
+  const reverse = w.view.kind==='link' && w.kind==='rx';
+  const ends = (reverse ? [w.b,w.a] : [w.a,w.b]).map(end=>{
+    const it = bench.items.get(end.key), model = it.board && boardModel(C,it.board);
+    const pins = modelPins(model), pad = pins.find(p=>end.pin!=null && (typeof end.pin==='number' ? p.gpio===end.pin : p.fn===end.pin));
+    return {it,model,pins,pad,pin:end.pin};
+  });
+  const rows = Math.max(9,...ends.flatMap(e=>e.pins.map(p=>p.row+1)));
+  const H = 96+rows*20, parts = [], points = [];
+  const label = (x,y,t,attrs='')=>parts.push('<text x="'+x+'" y="'+y+'" text-anchor="middle" '+attrs+'>'+pdEsc(String(t))+'</text>');
+  ends.forEach(({it,model,pins,pad,pin},i)=>{
+    const x = i ? 536 : 144, sign = i ? -1 : 1;
+    if (!model || pin==null) {
+      const y=H/2, motor=it.comp?.type==='motor';
+      parts.push('<rect x="'+(x-94)+'" y="'+(y-68)+'" width="188" height="136" rx="14" fill="var(--panel)" stroke="var(--line)"/>');
+      if (motor) parts.push('<circle cx="'+x+'" cy="'+(y-20)+'" r="30" fill="#344454"/><circle cx="'+x+'" cy="'+(y-20)+'" r="10" fill="#bcc7ce"/>');
+      else parts.push('<rect x="'+(x-35)+'" y="'+(y-45)+'" width="70" height="50" rx="6" fill="#246345"/><rect x="'+(x-15)+'" y="'+(y-35)+'" width="30" height="30" fill="#18232d"/>');
+      label(x,y+37,pin!=null ? (typeof pin==='number'?'GPIO '+pin:pin.toUpperCase()) : motor && w.kind==='pwm' ? (/MOSFET/.test(w.text)?'MOSFET gate':'ESC signal') : WIRE_KINDS[w.kind]);
+      points.push([x+sign*94,y]); return;
+    }
+    const header=model.layout==='header', height=Math.max(...model.cols.map(c=>c.length))*20+16;
+    parts.push('<rect x="'+(x-104)+'" y="44" width="208" height="'+height+'" rx="10" fill="#195337"/>');
+    label(x,26,header?'↑ Pin 1 end':'↑ Top','font-size="14"');
+    for (const p of pins) {
+      const side=p.col?1:-1, px=x+side*(header?16:86), py=62+p.row*20;
+      const active=p===pad, tx=x+side*(header?64:47);
+      parts.push('<circle cx="'+px+'" cy="'+py+'" r="4" fill="#cfb469"/>');
+      label(tx,py+5,(header?p.num+' ':'')+p.label,'fill="'+(active?'#fff':'#c1d8cc')+'" font-size="13" font-weight="'+(active?800:400)+'"');
+      if (active) points.push([px,py]);
+    }
+    if (!pad) { label(x,70+height,'Pin unmapped'); points.push([x+sign*104,44+height/2]); }
+  });
+  const [[a,b],[c,d]]=points;
+  // Leave each pad between rows so the trace never covers the printed pin names.
+  const path='M'+a+' '+b+' v9 H310 Q340 '+(b+9)+' 340 '+((b+d)/2+9)+' T370 '+(d+9)+' H'+c+' v-9';
+  for (const [stroke,width] of [['var(--panel)',6],[color,3]]) parts.push('<path d="'+path+'" fill="none" stroke="'+stroke+'" stroke-width="'+width+'" stroke-linejoin="round" '+(w.dashed?'stroke-dasharray="7 5"':'')+'/>');
+  for (const [x,y] of points) parts.push('<circle data-terminal="" cx="'+x+'" cy="'+y+'" r="7" fill="'+color+'" stroke="white" stroke-width="3"/>');
+  const captions=ends.map(({it,model,pad,pin},i)=>el('div',{},el('strong',{text:it.name}),
+    el('div',{text:model?.label || it.comp?.type || it.kind}),
+    el('b',{text:pad ? (pad.num?'Pin '+pad.num+' · ':'')+(typeof pin==='number'?'GPIO '+pin:pad.label)+(w.view.kind==='link' && ['tx','rx'].includes(w.kind)?((i===0)===reverse?' · RX':' · TX'):'') : ''}),
+    el('small',{text:model && pin!=null ? model.hold || model.top : 'Schematic endpoint'})));
+  return el('section',{class:'trace-plane'},el('header',{},...captions),
+    el('div',{html:'<svg role="img" aria-label="'+pdEsc(w.text)+'" viewBox="0 0 680 '+H+'" fill="var(--ink)">'+parts.join('')+'</svg>'}));
+}
+function benchBoardView(w) {
+  const dialog=el('dialog',{class:'trace-dialog','aria-label':'Board view'});
+  const detail=el('section',{'aria-live':'polite'}), tabs=el('nav',{'aria-label':'Connections between these parts'});
+  const pair=new Set([w.a.key,w.b.key]);
+  const select=wire=>{
+    detail.replaceChildren(el('p',{text:wire.text}),benchDiagram(wire));
+    for (const b of tabs.children) b.setAttribute('aria-pressed',String(b.dataset.id===wire.id));
+  };
+  for (const wire of bench.wires.filter(v=>pair.has(v.a.key)&&pair.has(v.b.key))) {
+    const name=wire.view.kind==='link' && ['tx','rx'].includes(wire.kind) ? bench.items.get(wire.a.key).name+' TX' : benchWireTitle(wire);
+    const title=wire.text;
+    tabs.append(el('button',{type:'button',class:'btn','data-id':wire.id,title,onclick:()=>select(wire),text:name}));
+  }
+  tabs.hidden=tabs.children.length<2;
+  dialog.append(el('header',{},el('strong',{text:'Board view'}),el('button',{type:'button',class:'btn',onclick:()=>dialog.close(),text:'Close'})),tabs,detail);
+  dialog.addEventListener('close',()=>{dialog.remove();benchHiWire(null);},{once:true});
+  $('#pickTip').hidden=true; benchHiWire(null);
+  document.body.append(dialog); select(w); dialog.showModal();
+}
+
+function benchClearLabels() {
+  bench.layer?.replaceChildren(); bench.labels = []; bench.railWires = null; bench.hiWire = null;
+}
+function benchLabels(focus, related) {
+  if (!bench.layer) { bench.layer = el('div', {class:'bench-layer'}); $('.view').append(bench.layer); }
+  const visible = bench.wires.filter(w=>w.mesh);
+  benchRails(visible);
+  // Keep names in the parts overview. Cable rows identify both ends in connected views.
+  const items = visible.length ? [] : [...bench.items.values()].filter(it=>bench.view ? related.has(it.key) : it.explode || it.offboard);
+  if (items.length!==bench.labels.length || items.some((it,i)=>bench.labels[i].it!==it)) {
+    for (const l of bench.labels) l.n.remove();
+    bench.labels=items.map(it=>{
+      const n=el('div',{class:'bench-tag'+(focus.has(it.key)?' focus':''),text:it.name});
+      bench.layer.append(n); return {it,n};
+    });
+  }
+  if (!items.length) return;
+  const r=vpEl.getBoundingClientRect(), vr=bench.layer.getBoundingClientRect(), placed=[];
+  for (const {it,n} of bench.labels) {
+    const q=it.obj.getWorldPosition(new THREE.Vector3()); q.z+=Math.max(.008,it.size[2]/2+.006); q.project(camera);
+    const x=r.left-vr.left+(1+q.x)*r.width/2, y=r.top-vr.top+(1-q.y)*r.height/2-6;
+    n.hidden=false;
+    const w=n.offsetWidth,h=n.offsetHeight;
+    const dy=[0,-1,-2,1].find(t=>!placed.some(p=>Math.abs(p.x-x)<(p.w+w)/2+2 && Math.abs(p.y-y-t*(h+2))<h+1));
+    n.hidden=dy==null || Math.abs(q.z)>1;
+    if (!n.hidden) { const top=y+dy*(h+2); placed.push({x,y:top,w}); n.style.transform='translate('+x+'px,'+top+'px)'; }
+  }
+}
 /* ───────── pointing at things ───────── */
 const benchRay = new THREE.Raycaster();
 function benchPick(e) {
@@ -506,11 +592,26 @@ function benchPick(e) {
   benchRay.params.Line.threshold = 0.002;
   const targets = [...bench.items.values()].filter(i => i.kind !== 'output' || (bench.view && bench.view.kind === 'wiring')).map(i => i.obj);
   const wires = bench.wires.filter(w => w.mesh).map(w => w.mesh);
-  let best = null;
   for (const h of benchRay.intersectObjects([...targets, ...wires], true)) {
     if (h.object.isLine || h.object.visible === false) continue;
-    if (h.object.userData.wire) { best = best || { wire: h.object.userData.wire, d: h.distance }; continue; }
-    for (const it of bench.items.values()) { let o = h.object; while (o && o !== it.obj) o = o.parent; if (o) { if (!best || best.wire || h.distance < best.d) return { key: it.key, d: h.distance }; } }
+    if (h.object.userData.wire) return {wire:h.object.userData.wire,d:h.distance};
+    for (const it of bench.items.values()) { let o = h.object; while (o && o !== it.obj) o = o.parent; if (o) return { key: it.key, d: h.distance }; }
+  }
+  // A thin cable can be less than a pixel wide. Pick the nearest projected
+  // segment within six CSS pixels when the ray missed all solid objects.
+  let best = null, distance = 36;
+  for (const mesh of wires) {
+    let prev;
+    for (const point of mesh.geometry.parameters.path.getPoints(28)) {
+      const q=mesh.localToWorld(point).project(camera);
+      const p=new THREE.Vector2(r.left+(q.x+1)*r.width/2-e.clientX,r.top+(1-q.y)*r.height/2-e.clientY);
+      if (prev && Math.abs(q.z)<1) {
+        const v=p.clone().sub(prev), t=Math.max(0,Math.min(1,-prev.dot(v)/(v.lengthSq()||1)));
+        const d=prev.addScaledVector(v,t).lengthSq();
+        if (d<distance) { distance=d; best={wire:mesh.userData.wire}; }
+      }
+      prev=p;
+    }
   }
   return best;
 }
@@ -518,9 +619,9 @@ function benchPointerMove(e, orbiting) {
   if (orbiting) { benchHover(null); return false; }
   const h = benchPick(e); benchHover(h);
   const tip = $('#pickTip');
-  if (h) {
-    const r = $('.view').getBoundingClientRect(), it = h.key && bench.items.get(h.key), w = h.wire && bench.wires.find(x => x.id === h.wire);
-    tip.textContent = it ? it.name + ' · click to open' : w ? w.text : ''; tip.hidden = !tip.textContent;
+  if (h && !h.wire) {
+    const r = $('.view').getBoundingClientRect(), it = bench.items.get(h.key);
+    tip.textContent = it.name + (it.board ? ' · '+BOARD_KINDS[it.board.kind].label : '') + ' · click to open'; tip.hidden = !tip.textContent;
     tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top + 12) + 'px';
   } else tip.hidden = true;
   vpEl.style.cursor = h ? 'pointer' : '';
@@ -531,16 +632,23 @@ function benchHover(h) {
   bench.hoverKey = key;
   if (bench.hoverBox) { bench.hoverBox.visible = !!it; if (it) bench.hoverBox.box.setFromObject(it.obj); }
   const wire = h && h.wire || null;
-  if (bench.view && bench.view.kind === 'wiring' && wire !== bench.hoverWire) { bench.hoverWire = wire; benchHiWire(wire); }
+  benchHiWire(wire);
 }
-function benchHiWire(id) { if (bench.hiWire === id) return; bench.hiWire = id; bench.wiresDirty = true; document.querySelectorAll('[data-wire]').forEach(n => n.classList.toggle('hi', n.dataset.wire === id)); }
+function benchHiWire(id) { if (bench.hiWire === id) return; bench.hiWire = id;
+  const row=bench.rows?.get(id);
+  if (row) {
+    const list=row.parentElement, b=row.getBoundingClientRect(), r=list.getBoundingClientRect();
+    if (b.top<r.top || b.bottom>r.bottom) list.scrollTop+=(b.top+b.bottom-r.top-r.bottom)/2;
+  }
+  bench.wiresDirty = true; document.querySelectorAll('[data-wire]').forEach(n => n.classList.toggle('hi', n.dataset.wire === id)); }
 function benchClick(e) {
   const h = benchPick(e);
   let view = null;
   if (h && h.key) view = benchViewOf(h.key);
-  else if (h && h.wire) { const w = bench.wires.find(x => x.id === h.wire); if (bench.view && bench.view.kind === 'wiring') { benchHiWire(h.wire); const row = document.querySelector('[data-wire="' + CSS.escape(h.wire) + '"]'); if (row) row.scrollIntoView({ block: 'nearest' }); return; } view = w && w.view; }
+  else if (h && h.wire) return benchBoardView(bench.wires.find(w=>w.id===h.wire));
   if (typeof compFocus === 'function') compFocus(view, { from3d: true });
 }
+if (typeof vpEl !== 'undefined') vpEl.addEventListener('pointerleave',()=>{if(bench.on) benchHover(null);});
 if (typeof vpEl !== 'undefined') for (const t of ['wheel', 'pointerdown', 'touchstart']) vpEl.addEventListener(t, () => { bench.zoom = null; }, { passive: true });   // (your own zoom wins)
 window.addEventListener('keydown', e => {
   if (!bench.on || e.defaultPrevented || typingIn(e.target)) return;
