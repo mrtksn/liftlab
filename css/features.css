@@ -1716,3 +1716,11 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .trace-plane [data-ground] circle{fill:#48c69a;stroke:white;stroke-width:1.5;r:6px}
 .trace-plane [data-ground]:is(:hover,:focus-visible) circle{stroke:var(--accent);stroke-width:3}
 .gpio-count{font-size:13px;color:var(--muted)}
+
+/* Keep the board under the pointer when the selected wire's guidance changes. */
+.trace-dialog{overflow-anchor:none;scrollbar-gutter:stable both-edges}
+.trace-info{height:8rem;overflow:auto;text-align:center}
+.trace-info>p{margin:8px 0;font:600 14px/1.4 var(--f-mono);overflow-wrap:anywhere}
+.trace-scroll [data-gpio][data-state] .gpio-pad{fill:var(--wire-fill,var(--pad))}
+.trace-info .gpio-key [data-state=current]::before{background:transparent;border:2px solid currentColor}
+.trace-info .gpio-key [data-state=taken]::before{background:conic-gradient(#3081ef 0 33%,#e6b767 33% 66%,#a050ef 66%)}

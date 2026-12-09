@@ -485,6 +485,8 @@ function openGpioPicker(field,fields=[field],afterMove){
   dialog.append(el('header',{},el('strong',{text:'Edit wiring'}),draft.actions),body);
   function draw(){
     const {field,value,move}=draft;
+    const previous=body.querySelector('.pd-scroll');
+    const left=previous?.scrollLeft,y=previous?.getBoundingClientRect().top;
     body.replaceChildren();
     if(fields.length>1)body.append(el('div',{},'Choose the connection to move. ',
       ...fields.map(f=>el('button',{class:'btn sm',type:'button',text:f.label,'aria-pressed':String(field===f),
@@ -511,12 +513,13 @@ function openGpioPicker(field,fields=[field],afterMove){
     const scroll=body.querySelector('.pd-scroll'),active=scroll?.querySelector('[data-state=current]');
     if(scroll){
       fitGpioLabels(scroll);
-      scroll.scrollLeft=(scroll.scrollWidth-scroll.clientWidth)/2;
+      scroll.scrollLeft=left??(scroll.scrollWidth-scroll.clientWidth)/2;
+      if(previous)dialog.scrollTop+=scroll.getBoundingClientRect().top-y;
     }
     if(active){
       active.setAttribute('tabindex','-1');
       active.focus({preventScroll:true});
-      active.scrollIntoView({block:'nearest',inline:'nearest'});
+      if(!previous)active.scrollIntoView({block:'nearest',inline:'nearest'});
     }
   }
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});

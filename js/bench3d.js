@@ -872,6 +872,7 @@ function benchBoardView(selected) {
     draft.begin(field);select(w);
   }
   function select(w) {
+    const viewport=sheet.parentElement, top=dialog.scrollTop, left=viewport.scrollLeft;
     selectedWire=w;
     const editing=draft.field;
     guide.replaceChildren();
@@ -981,7 +982,7 @@ function benchBoardView(selected) {
           const attrs='fill="'+(on?color:match?match.color:'#d6b968')+'" stroke="'+(match?'white':'#997d38')+'" stroke-width="'+(match?2:1)+'"';
           const ground=editing?.ground&&editing.choices[index].includes(p);
           const padAttrs=ground?' data-ground="'+physicalPadKey(p)+'" data-side="'+index+'" data-state="'+(on?'current':'available')+'" role="button" tabindex="0" aria-pressed="'+on+'" aria-label="'+pdEsc(it.name)+' GND '+(p.num?'pin '+p.num:'column '+(p.col+1)+' row '+(p.row+1))+'"':'';
-          shapes.push('<g'+padAttrs+(p.gpio!=null?' data-board-index="'+index+'" data-gpio="'+p.gpio+'"':'')+'><rect fill="transparent" x="'+(Math.min(padX,textX)-10)+'" y="'+(Math.min(padY,textY)-10)+'" width="'+(Math.abs(padX-textX)+20)+'" height="'+(Math.abs(padY-textY)+20)+'"/><title>'+tip+'</title>'+(p.num===1?'<rect x="'+(padX-5)+'" y="'+(padY-5)+'" width="10" height="10" '+attrs+'/>':'<circle cx="'+padX+'" cy="'+padY+'" r="'+(match?5:4)+'" '+attrs+'/>'));
+          shapes.push('<g'+(match?' style="--wire-fill:'+match.color+'"':'')+padAttrs+(p.gpio!=null?' data-board-index="'+index+'" data-gpio="'+p.gpio+'"':'')+'><rect fill="transparent" x="'+(Math.min(padX,textX)-10)+'" y="'+(Math.min(padY,textY)-10)+'" width="'+(Math.abs(padX-textX)+20)+'" height="'+(Math.abs(padY-textY)+20)+'"/><title>'+tip+'</title>'+(p.num===1?'<rect x="'+(padX-5)+'" y="'+(padY-5)+'" width="10" height="10" '+attrs+'/>':'<circle cx="'+padX+'" cy="'+padY+'" r="'+(match?5:4)+'" '+attrs+'/>'));
           label(textX,textY+5,model.layout==='header'?p.num:p.label,
             'font-size="15" fill="'+(match?'white':'#d4e5da')+'" font-weight="'+(match?800:400)+'"');
           shapes.push('</g>');
@@ -1038,10 +1039,12 @@ function benchBoardView(selected) {
         if(match)chooseWire(match.w,field);
       },new Set(connections.map(c=>c.preview[index].pin)),refreshPair,draft);
     });
+    dialog.scrollTop=top;
+    viewport.scrollLeft=left;
   }
   plane.append(drawing,controls);
   dialog.append(el('header',{},el('strong',{text:'Board view'}),draft.actions),
-    plateControls,summary,guide,el('section',{class:'trace-scroll'},sheet));
+    plateControls,el('div',{class:'trace-info'},summary,guide),el('section',{class:'trace-scroll'},sheet));
   if (notes.children.length>1) dialog.append(notes);
   dialog.addEventListener('close',()=>{dialog.remove();benchHiWire(null);},{once:true});
   $('#pickTip').hidden=true; benchHiWire(null);

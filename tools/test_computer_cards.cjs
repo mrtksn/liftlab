@@ -218,7 +218,15 @@ try{
  await target.click();
  await page.waitForFunction(n=>document.querySelector('.trace-dialog[open] p[aria-live]')?.textContent.includes('GPIO '+n),dest);
  assert.notDeepStrictEqual(await pads(),oldPads);
- await diagram.locator('nav button[aria-pressed=false]').first().click();
+ // Changing selection must preserve the signal colour and scrolled board position.
+ await diagram.evaluate(d=>{d.style.maxHeight='480px';d.scrollTop=160;});
+ const snapshotPin=()=>diagram.locator('[data-gpio="'+dest+'"] .gpio-pad').evaluate(pin=>({
+   y:pin.closest(".trace-sheet").getBoundingClientRect().top,fill:getComputedStyle(pin).fill
+ }));
+ const beforeSwitch=await snapshotPin();
+ await diagram.locator('nav button[aria-pressed=false]').first().evaluate(b=>b.click());
+ assert.deepStrictEqual(await snapshotPin(),beforeSwitch);
+ await diagram.evaluate(d=>{d.style.maxHeight='';});
  assert.strictEqual(await page.locator('.gpio-confirm').count(),0);
  await diagram.locator('[data-ground][data-state=available]').first().click();
  assert.strictEqual(await diagram.locator('.gpio-count').innerText(),'2 pending');
