@@ -75,12 +75,19 @@ try{
    assert(await picker.locator('[data-state=taken][data-gpio]').count());
    assert.strictEqual(await picker.locator('[data-state=taken][role=button]').count(),0);
    const free=picker.locator('[data-state=available][role=button]').first(),n=await free.getAttribute('data-gpio');
+   const rails=()=>picker.locator('.pd-lead:is(.pd-gnd,.pd-v33,.pd-v5)').evaluateAll(ns=>ns.map(n=>n.outerHTML));
+   const previousRails=await rails();
    const before=await page.evaluate(()=>designSnap());
    await free.click();
+   assert.deepStrictEqual(await rails(),previousRails);
+   if(process.env.TEST_SCREENSHOTS)await picker.screenshot({path:process.env.TEST_SCREENSHOTS+selector.slice(1)+'.png'});
    assert.strictEqual(await page.evaluate(()=>designSnap()),before);
    assert.strictEqual(await picker.locator('[data-state=current][data-gpio] .pd-tag').count(),1);
    assert.strictEqual(await picker.locator('[data-state=current][data-gpio]').getAttribute('data-gpio'),n);
    if(selector.startsWith('#hw-sda-')){
+     const impact=await picker.locator('.gpio-impact').innerText();
+     assert(impact.includes('share SDA')&&impact.includes('SCL stays on GPIO'));
+     for(const id of [imu,mag])assert(impact.includes(await page.evaluate(id=>compById(id).name,id)));
      await page.keyboard.press('Escape');
      await page.locator('.gpio-confirm').getByText('Save',{exact:true}).click();
    }else await picker.getByRole('button',{name:'Save',exact:true}).click();
@@ -97,8 +104,20 @@ try{
  assert(await page.locator('#f-'+imu+'-rateImu-n').isVisible()&&await page.locator('#f-'+imu+'-gyroNoise-n').isVisible(),'The sensor\'s own settings are hidden');
  assert(!await page.locator('#f-'+imu+'-x-n').isVisible()&&!await page.locator('#f-'+imu+'-smass-n').isVisible()&&!await page.locator('#physics-'+imu+'-fold').isVisible(),'Physical fields shown before asked for');
  await page.locator('#compDetail [data-phys="'+imu+'"]').click();assert(await page.locator('#f-'+imu+'-x-n').isVisible()&&await page.locator('#f-'+imu+'-smass-n').isVisible()&&await page.locator('#f-'+imu+'-rateImu-n').isVisible());
- await page.waitForFunction(()=>bench.ex<0.02&&gizmo.visible,null,{timeout:4000});   // put back together, Airframe's handles on the part
- const imuX=await page.evaluate(id=>compById(id).pos[0],imu),drag=await page.evaluate(()=>{const p=gizmo.position.clone(),a=gizmo.localToWorld(new THREE.Vector3(0.42,0,0)),r=vpEl.getBoundingClientRect(),s=v=>{const q=v.clone().project(camera);return {x:r.left+(q.x+1)/2*r.width,y:r.top+(1-q.y)/2*r.height};};return {a:s(a),b:s(p)};});
+ await page.waitForFunction(()=>bench.ex<0.02&&gizmo.visible&&!bench.zoom&&!cam.anim,null,{timeout:6000});   // put back together, Airframe's handles on the part
+ // A rotation ring can cross the shaft in perspective. Drag an exposed
+ // point on the X arrow and still verify the actual part movement and undo.
+ const imuX=await page.evaluate(id=>compById(id).pos[0],imu),drag=await page.evaluate(()=>{
+   const r=vpEl.getBoundingClientRect(),project=t=>{
+     const q=gizmo.localToWorld(new THREE.Vector3(t,0,0)).project(camera);
+     return {x:Math.round(r.left+(q.x+1)/2*r.width),y:Math.round(r.top+(1-q.y)/2*r.height)};
+   };
+   const a=[.79,.69,.59,.49,.39].map(project).find(({x,y})=>{
+     const h=pickHandle({clientX:x,clientY:y});return h?.kind==='move'&&h.axis===0;
+   });
+   if(!a)throw Error('No exposed X arrow');
+   return {a,b:project(0)};
+ });
  await page.mouse.move(drag.a.x,drag.a.y);await page.mouse.down();const k=40/Math.hypot(drag.a.x-drag.b.x,drag.a.y-drag.b.y);await page.mouse.move(drag.a.x+(drag.a.x-drag.b.x)*k,drag.a.y+(drag.a.y-drag.b.y)*k,{steps:6});await page.mouse.up();
  assert.notStrictEqual(await page.evaluate(id=>compById(id).pos[0],imu),imuX,'The X arrow did not move the part');await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(id=>compById(id).pos[0],imu),imuX);
  await page.locator('#compDetail [data-phys="'+imu+'"]').click();await page.waitForFunction(()=>bench.phys==null&&!gizmo.visible);await page.locator('#compDetail [data-phys="'+imu+'"]').click();await pick('#hw-driver-'+imu,'custom');await page.locator('#compDetail button').filter({hasText:'Edit C driver'}).click();

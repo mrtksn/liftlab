@@ -134,14 +134,14 @@ function boardLinkView(C, L) {
 // One board drawn with its headers, each pin in use labelled on its own line beside it (no wires to cross).
 const PD = { pitch: 21, labelW: 310, sidesW: 118, headerW: 96, top: 52, chars: 44 };
 const pdEsc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// Choose one representative supply pad near the signals in this diagram.
-function boardSupplyPads(M, uses) {
-  const pins = modelPins(M), used = pins.filter(p => p.fn === 'gpio' && uses.has(p.gpio));
-  const mid = used.length ? used.reduce((a,p) => a+p.row,0)/used.length : 0;
+// Supply nets have no saved physical pad. Use a stable representative across
+// the picker, Board view and 3D, including the Pi UART diagram's pin 9 return.
+function boardSupplyPads(M) {
+  const pins = modelPins(M).sort((a,b)=>a.row-b.row || a.col-b.col);
   const pads = {};
   for (const k of ['3v3','5v','gnd']) {
     const candidates = pins.filter(p => p.fn === k);
-    if (candidates.length) pads[k] = candidates.reduce((a,b) => Math.abs(a.row-mid) < Math.abs(b.row-mid) ? a : b);
+    if (candidates.length) pads[k] = candidates.find(p=>k==='gnd' && p.num===9) || candidates[0];
   }
   return pads;
 }
@@ -150,7 +150,7 @@ function boardPinoutSvg(C, comps, b, opt = {}) {
   const uses = opt.uses || boardPinUses(C, comps, b), header = M.layout === 'header', bw = header ? PD.headerW : PD.sidesW;
   const rows = Math.max(M.cols[0].length, M.cols[1].length), bx = PD.labelW + 20, H = PD.top + rows * PD.pitch + 44, W = bx + bw + PD.labelW + 20;
   const out = [];
-  const supplyPin = boardSupplyPads(M, uses);
+  const supplyPin = boardSupplyPads(M);
   out.push('<rect class="pd-board" x="' + bx + '" y="' + (PD.top - 14) + '" width="' + bw + '" height="' + (rows * PD.pitch + 16) + '" rx="8"/>');
   out.push('<rect class="pd-tab" x="' + (bx + bw * 0.25) + '" y="' + (PD.top - 20) + '" width="' + (bw * 0.5) + '" height="10" rx="2"><title>' + pdEsc(M.top || 'top') + '</title></rect>');   // (the end that's up: its connector)
   out.push('<text class="pd-title" x="' + (bx + bw / 2) + '" y="16" text-anchor="middle">' + pdEsc(b.name + ' · ' + M.label) + '</text>');
@@ -165,7 +165,10 @@ function boardPinoutSvg(C, comps, b, opt = {}) {
     const on = list.length > 0, inner = header ? (c ? bx + bw - 28 : bx + 28) : x - side * 10;
     const tip = '<title>' + pdEsc(p.label + (p.num ? ' · header pin ' + p.num : '') + (p.num === 1 ? ' (the square pad)' : '') + (p.gpio !== null ? ' · GPIO ' + p.gpio : '')) + '</title>', r = on ? 5 : 3.6;
     // One continuous target from the silk number through the gap to the label.
-    const reach = on ? PD.labelW + 16 : opt.edit && opt.edit.field.pins.includes(p.gpio) ? 94 : 0;
+    const text = (p.gpio !== null && String(p.gpio) !== p.label ? 'GPIO ' + p.gpio + ' · ' : '') + list.map(u => u.text).join('; ');
+    const short = text.length > PD.chars ? text.slice(0, PD.chars - 1) + '…' : text;
+    const labelWidth = Math.min(PD.labelW-4, 18+short.length*6.8);
+    const reach = on ? labelWidth + 16 : opt.edit && opt.edit.field.pins.includes(p.gpio) ? 94 : 0;
     const hitX = c ? bx + bw / 2 : bx - reach;
     out.push('<g'+(p.gpio != null ? ' data-gpio="'+p.gpio+'"' : '')+'><rect fill="transparent" x="'+hitX+'" y="'+(y-PD.pitch/2)+'" width="'+(bw/2+reach)+'" height="'+PD.pitch+'"/>');
     out.push(p.num === 1 ? '<rect class="pd-pin pd-pin1' + (on ? ' on' : '') + '" x="' + (x - r - 0.5) + '" y="' + (y - r - 0.5) + '" width="' + (2 * r + 1) + '" height="' + (2 * r + 1) + '">' + tip + '</rect>'
@@ -173,13 +176,12 @@ function boardPinoutSvg(C, comps, b, opt = {}) {
     const silk = header ? String(p.num) : p.label;
     out.push('<text class="pd-silk' + (on ? ' on' : '') + '" x="' + inner + '" y="' + (y + 4) + '" text-anchor="' + (c ? 'end' : 'start') + '">' + pdEsc(silk) + '</text>');
     if (opt.edit && !on && p.gpio != null && opt.edit.field.pins.includes(p.gpio)) {
-      out.push('<text class="pd-free" x="'+(c?bx+bw+16:bx-16)+'" y="'+(y+4)+'" text-anchor="'+(c?'start':'end')+'">+ GPIO '+p.gpio+'</text>');
+      out.push('<text class="pd-free" x="'+(c?bx+bw+16:bx-16)+'" y="'+(y+4)+'" text-anchor="'+(c?'start':'end')+'">GPIO '+p.gpio+'</text>');
     }
     if (on) {
-      const kind = list[0].kind, text = (p.gpio !== null && String(p.gpio) !== p.label ? 'GPIO ' + p.gpio + ': ' : '') + list.map(u => u.text).join('; ');
-      const lx = c ? bx + bw + 16 : bx - 16, short = text.length > PD.chars ? text.slice(0, PD.chars - 1) + '…' : text;
+      const kind = list[0].kind, lx = c ? bx + bw + 16 : bx - 16;
       out.push('<line class="pd-lead pd-' + kind + '" x1="' + x + '" y1="' + y + '" x2="' + lx + '" y2="' + y + '"/>');
-      out.push('<g class="pd-tag pd-' + kind + '"><title>' + pdEsc(text) + '</title><rect x="' + (c ? lx : lx - PD.labelW + 4) + '" y="' + (y - 9) + '" width="' + (PD.labelW - 4) + '" height="18" rx="4"/><text x="' + (c ? lx + 7 : lx - 7) + '" y="' + (y + 4) + '" text-anchor="' + (c ? 'start' : 'end') + '">' + pdEsc(short) + '</text></g>');
+      out.push('<g class="pd-tag pd-' + kind + '"><title>' + pdEsc(text) + '</title><rect x="' + (c ? lx : lx - labelWidth) + '" y="' + (y - 9) + '" width="' + labelWidth + '" height="18" rx="4"/><text x="' + (c ? lx + 7 : lx - 7) + '" y="' + (y + 4) + '" text-anchor="' + (c ? 'start' : 'end') + '">' + pdEsc(short) + '</text></g>');
     }
     out.push('</g>');
   }));
@@ -190,7 +192,7 @@ function pinoutLegend() { return el('div', { class: 'pd-legend' }, ...Object.ent
 function boardPinoutView(C, b, opt = {}) {
   const M = boardModel(C, b), box = el('div', { class: 'pd-scroll' }); box.innerHTML = boardPinoutSvg(C, cfg.comps, b, opt) || '';
   if (M && typeof bindGpioDiagram === 'function') bindGpioDiagram(box,b,opt.edit);
-  if (M) box.append(el('p', { class: 'pd-hold', text: 'Hold it: ' + (M.hold || M.top + ' at the top, components facing you.') + (M.layout === 'header' ? ' Pin 1 is drawn square.' : '') }));
+  if (M && !opt.edit) box.append(el('p', { class: 'pd-hold', text: 'Hold it: ' + (M.hold || M.top + ' at the top, components facing you.') + (M.layout === 'header' ? ' Pin 1 is drawn square.' : '') }));
   return box;
 }
 

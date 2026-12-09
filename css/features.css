@@ -1646,33 +1646,63 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 /* The same pin states appear on the header drawing and on rotated boards. */
 .gpio-edit.btn{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;font-weight:500}
 .gpio-edit span:last-child{color:var(--accent);font-weight:600}
-.gpio-guide{display:grid;gap:5px;font-size:14px;text-align:center}
+.gpio-guide{display:grid;gap:10px;font-size:14px;text-align:left;color:var(--ink)}
+.gpio-summary,.gpio-route,.gpio-number{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.gpio-summary{justify-content:space-between}
+.gpio-summary strong{font-size:16px}
+.gpio-route{font:600 14px var(--f-mono)}
+.gpio-number small{font:400 13px var(--font-sans,system-ui);color:var(--muted)}
+.gpio-number:last-of-type{color:var(--accent)}
+.gpio-unsaved{padding:3px 8px;border-radius:12px;background:var(--panel-2);color:var(--ink-2);font:500 12px var(--font-sans,system-ui)}
+.gpio-impact{margin:0;line-height:1.45;padding:8px 12px;border-left:3px solid var(--accent);background:var(--panel-2)}
+.gpio-status:empty{display:none}
+.gpio-board-guide .gpio-summary{justify-content:center}
+.gpio-board-guide .gpio-impact{text-align:center}
+.gpio-picker.trace-dialog{width:min(820px,95vw);padding:0 20px 16px}
+.trace-dialog.gpio-picker>header:has(.gpio-actions){top:0;padding:16px 0;border-bottom:1px solid var(--line);font-size:19px}
+.gpio-picker .gpio-actions .btn{font-size:14px;padding:6px 15px}
+.gpio-picker .gpio-guide{margin:16px 0 8px}
+.gpio-picker .gpio-key{justify-content:flex-start}
+.gpio-picker .gpio-orientation{margin:10px 0 0;color:var(--muted);font-size:13px}
+.gpio-picker .gpio-orientation p{margin:6px 0}
+.gpio-picker .pd-scroll{background:color-mix(in srgb,var(--panel-2) 48%,var(--panel));border-color:var(--line)}
+.gpio-picker .pinout-diagram{width:100%;min-width:660px;height:auto}
+.gpio-picker .pd-title{font-size:12px}
+.gpio-picker .pd-tag rect{fill:var(--panel);stroke:var(--line);stroke-width:1}
+.gpio-picker .pd-lead{stroke-width:1.8}
+.gpio-picker .pd-free{font-size:11px;fill:var(--muted)}
+.gpio-picker .pd-tag text{font:12px var(--font-sans,system-ui,sans-serif)}
+.gpio-picker .pd-silk{font-size:11px}
+.gpio-picker .pd-top,.gpio-picker .pd-rows{font:11px var(--font-sans,system-ui,sans-serif)}
+.gpio-picker [data-state=current]:focus{outline:none;box-shadow:none}
+.gpio-picker [role=button]:focus-visible{outline:1px dashed var(--accent);outline-offset:-1px}
+.gpio-picker [role=button]:hover .pd-free{fill:var(--accent);font-weight:700}
 .gpio-board-guide{text-align:center;font-size:13px;margin:10px 0;color:var(--ink-2)}
-.gpio-key{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 16px;margin:5px 0}
-.gpio-key span::before{content:'';display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:50%;background:var(--pad);border:1px solid #506070}
+.gpio-key{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 16px;margin:3px 0;color:var(--muted);font-size:12px}
+.gpio-key span::before{content:'';display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--pad)}
 [data-gpio][data-state=current],.gpio-key [data-state=current]{--pad:#5ca7ff}
-[data-gpio][data-state=available],.gpio-key [data-state=available]{--pad:#53efaf}
-[data-gpio][data-state=taken],.gpio-key [data-state=taken]{--pad:#ffb652}
+[data-gpio][data-state=available],.gpio-key [data-state=available]{--pad:#48c69a}
+[data-gpio][data-state=taken],.gpio-key [data-state=taken]{--pad:#e6b767}
 [data-gpio][data-state=unavailable],.gpio-key [data-state=unavailable]{--pad:#83968d}
 [data-gpio][data-state] .gpio-pad{fill:var(--pad);stroke:white;stroke-width:1.4}
 [data-gpio][data-state=unavailable]{opacity:.52}
-[data-gpio][data-state=available] circle.gpio-pad{r:6px}
+[data-gpio][data-state=available] circle.gpio-pad{r:4.3px;stroke-width:.85}
 [data-gpio][role=button]{cursor:pointer}
 [data-gpio][role=button]:is(:hover,:focus-visible) .gpio-pad{stroke:white;stroke-width:3;filter:drop-shadow(0 0 3px #58adff)}
 .gpio-picker .pd-scroll{max-height:60dvh;overflow:auto}
 .gpio-picker .pinout-diagram{margin:auto}
 .gpio-picker .btn.sm{margin:4px}
-.gpio-picker .gpio-guide{margin-top:12px}
+
 .gpio-status{display:block;font:13px/1.4 var(--f-mono);min-height:1.4em}
 .pinout-diagram .pd-free{fill:var(--ink-2)}
 [data-gpio][role=button]:hover .pd-free{fill:var(--accent);font-weight:700}
 
 /* Highlight the whole connection, including the label and its leader. */
-.pinout-diagram [data-state=current] .pd-tag rect{fill:#144ebe;stroke:#82b6ff;stroke-width:2}
-.pinout-diagram [data-state=current] .pd-tag text{fill:white;font-weight:800}
-.pinout-diagram [data-state=current] .pd-lead{stroke:#519bff;stroke-width:4}
+.pinout-diagram [data-state=current] .pd-tag rect{fill:color-mix(in srgb,var(--accent) 12%,var(--panel));stroke:var(--accent);stroke-width:1.25}
+.pinout-diagram [data-state=current] .pd-tag text{fill:var(--accent);font-weight:700}
+.pinout-diagram [data-state=current] .pd-lead{stroke:var(--accent);stroke-width:2.5}
 .pinout-diagram [data-state=current] .pd-silk{fill:white;font-size:13px;font-weight:900}
-[data-gpio][data-state=current] circle.gpio-pad{r:7px;stroke:white;stroke-width:2.5}
+[data-gpio][data-state=current] circle.gpio-pad{r:5.7px;stroke:white;stroke-width:1.8}
 .pinout-diagram [role=button]:hover .pd-tag rect{stroke:var(--accent);stroke-width:2.5}
 .gpio-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .gpio-actions .gpio-save:not(:disabled){background:var(--accent);border-color:var(--accent);color:white}

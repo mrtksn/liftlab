@@ -354,14 +354,6 @@ function bindGpioDiagram(box,b,edit,index,start,visiblePins,afterMove){
     if(edit)g.dataset.state=state;
     const tip=document.createElementNS(g.namespaceURI,'title');
     tip.textContent=title;g.prepend(tip);
-    if(edit){
-      const describe=()=>{
-        const status=box.closest('dialog')?.querySelector('.gpio-status');
-        if(status)status.textContent=title;
-      };
-      g.addEventListener('pointerenter',describe);
-      g.addEventListener('focus',describe);
-    }
     const switchWire=start&&visiblePins?.has(n)&&fields.length&&state==='taken'&&n!==edit?.field.value;
     const enabled=edit?state==='available'||switchWire:fields.length>0&&(!visiblePins||visiblePins.has(n));
     if(!enabled)continue;
@@ -377,15 +369,27 @@ function bindGpioDiagram(box,b,edit,index,start,visiblePins,afterMove){
 }
 const gpioName=n=>n<0?'Disconnected':'GPIO '+n;
 function gpioGuide(field,value){
-  const shared=['sda','scl'].includes(field.key);
-  const C=computers(),b=gpioBoard(C,field.board);
-  const signal=shared?boardPinUses(C,cfg.comps,b).get(field.value)?.map(u=>u.text).join(', '):null;
-  const change=field.value===value?gpioName(value):gpioName(field.value)+' → '+gpioName(value)+' · Unsaved';
+  const C=computers(),b=gpioBoard(C,field.board),model=boardModel(C,b);
+  const shared=['sda','scl'].includes(field.key),changed=value!==field.value;
+  const devices=shared?cfg.comps.filter(c=>c.type==='sensor'&&I2C_SENSOR_KINDS.includes(c.kind)&&hardwareOwner(C,c)===b).map(c=>c.name):[];
+  if(shared&&b.tasks.includes('core')){
+    const monitor=powerMonitor(C,cfg.comps);
+    if(monitor)devices.push(monitor.def.label);
+  }
+  const signal=shared?'I²C '+field.key.toUpperCase()+(devices.length===1?' · '+devices[0]:''):field.label.replace(/ GPIO$/,'');
+  const pin=n=>{
+    const pad=modelPins(model).find(p=>p.gpio===n);
+    return el('span',{class:'gpio-number'},gpioName(n),pad?.num?el('small',{text:'Pin '+pad.num}):null);
+  };
+  const other=field.key==='sda'?'scl':'sda';
+  const impact=devices.length>1?devices.join(', ')+' share '+field.key.toUpperCase()+' on '+b.name+'. Moving it updates all '+devices.length+' devices. '+other.toUpperCase()+' stays on '+gpioName(hardwareBus(C,b)[other])+'.':'';
   return el('div',{class:'gpio-guide'},
-    el('strong',{text:(signal||field.label)+' · '+change}),
-    el('span',{text:shared?'This moves the line for every device on the I²C bus.':'Select a green pin to preview the connection.'}),
-    el('div',{class:'gpio-key'},...['Current','Available','Taken','Unavailable'].map(text=>el('span',{'data-state':text.toLowerCase(),text}))),
-    el('output',{class:'gpio-status',text:gpioName(value)}));
+    el('div',{class:'gpio-summary'},el('strong',{text:signal}),
+      el('div',{class:'gpio-route'},pin(field.value),changed?'→':null,changed?pin(value):null,
+        changed?el('small',{class:'gpio-unsaved',text:'Unsaved'}):null)),
+    impact?el('p',{class:'gpio-impact',text:impact}):null,
+    el('div',{class:'gpio-key'},...['Current','Available','Taken','Unavailable'].map(text=>el('span',{'data-state':text.toLowerCase(),text:text==='Current'&&changed?'Preview':text}))),
+    el('output',{class:'gpio-status',role:'alert'}));
 }
 
 // Only Save calls the existing design mutation. Previews never touch the simulator,
@@ -435,10 +439,31 @@ function previewPinUses(C,b,field,value){
   if(value===field.value)return uses;
   const old=uses.get(field.value)||[],owners=claims.filter(c=>c.pin===field.value);
   const index=Math.max(0,owners.findIndex(c=>c.key===field.key));
-  const moved=old.splice(index,1)[0]||{kind:'signal',text:field.label};
+  const moved=old.splice(index,1)[0]||{kind:'signal',text:field.label.replace(/ GPIO$/,'')};
   if(!old.length)uses.delete(field.value);
   if(value>=0)uses.set(value,[moved]);
   return uses;
+}
+// Fit labels to the rendered face, keeping the full endpoint in the tooltip.
+function fitGpioLabels(scroll){
+  for(const tag of scroll.querySelectorAll('.pd-tag')){
+    const text=tag.querySelector('text'),rect=tag.querySelector('rect');
+    const full=tag.querySelector('title').textContent;
+    text.textContent=full;
+    const limit=PD.labelW-20;
+    if(text.getComputedTextLength()>limit){
+      let lo=0,hi=full.length;
+      while(lo+1<hi){
+        const mid=(lo+hi)>>1;
+        text.textContent=full.slice(0,mid)+'…';
+        if(text.getComputedTextLength()<=limit)lo=mid;else hi=mid;
+      }
+      text.textContent=full.slice(0,lo).trimEnd()+'…';
+    }
+    const bounds=text.getBBox();
+    rect.setAttribute('x',bounds.x-7);
+    rect.setAttribute('width',bounds.width+14);
+  }
 }
 function openGpioPicker(field,fields=[field],afterMove){
   const C=computers(),b=gpioBoard(C,field.board);
@@ -454,7 +479,12 @@ function openGpioPicker(field,fields=[field],afterMove){
       ...fields.map(f=>el('button',{class:'btn sm',type:'button',text:f.label,'aria-pressed':String(field===f),
         onclick:()=>{if(f!==field)draft.leave(()=>{draft.begin(f);draw();});}}))));
     body.append(gpioGuide(field,value));
-    if(model)body.append(boardPinoutView(C,b,{uses:previewPinUses(C,b,field,value),edit:draft}));
+    if(model){
+      body.append(boardPinoutView(C,b,{uses:previewPinUses(C,b,field,value),edit:draft}),
+        el('details',{class:'gpio-orientation'},el('summary',{text:'Board orientation and power pins'}),
+          el('p',{text:model.hold||model.top}),
+          el('p',{text:'When several pads share a supply or ground, LiftLab shows one fixed example. Moving a signal leaves those connections unchanged.'})));
+    }
     const extra=field.pins.filter(n=>!shown.has(n));
     if(extra.length){
       const map=gpioMap(b,field,value),list=el('details',{open:model&&!extra.includes(value)?null:''},el('summary',{text:model?'Other chip GPIOs outside this pinout':b.name+' GPIOs'}));
@@ -466,7 +496,10 @@ function openGpioPicker(field,fields=[field],afterMove){
     }
     if(field.optional&&value>=0&&!['sda','scl'].includes(field.key))body.append(el('button',{class:'btn sm',type:'button',text:'Disconnect',onclick:()=>move(-1)}));
     const scroll=body.querySelector('.pd-scroll'),active=scroll?.querySelector('[data-state=current]');
-    if(scroll)scroll.scrollLeft=(scroll.scrollWidth-scroll.clientWidth)/2;
+    if(scroll){
+      fitGpioLabels(scroll);
+      scroll.scrollLeft=(scroll.scrollWidth-scroll.clientWidth)/2;
+    }
     if(active){
       active.setAttribute('tabindex','-1');
       active.focus({preventScroll:true});

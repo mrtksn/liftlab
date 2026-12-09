@@ -24,6 +24,17 @@ assert.ok(U.get('3v3')[0].text.includes('IMU')&&U.get('gnd')[0].text.includes('P
 U=A.boardPinUses(C,parts,C.boards[1]);assert.equal(U.get(14)[0].text,'TX → FC RX0 (GPIO 3)');assert.equal(U.get(14)[0].kind,'tx');
 assert.ok(A.boardLinks(C,parts)[0].wires[0].includes('pin 10 (GPIO 15)'),'the link\'s wires name the header pin');
 const svg=A.boardPinoutSvg(C,parts,C.boards[0]);assert.ok(svg.startsWith('<svg')&&(svg.match(/pd-tag/g)||[]).length===4+2+2+2,'a tag per pin in use, one per supply');
+// Moving Pi SDA across the header must leave every other connection on its pad.
+const pi=C.boards[1],tof={id:6,name:'ToF',type:'sensor',kind:'tof'};
+function piRows(sda){
+  const design={...C,wiring:{boards:{...C.wiring.boards,2:{sda,scl:3}},parts:{...C.wiring.parts,6:{board:2}}}};
+  const svg=A.boardPinoutSvg(design,[...parts,tof],pi);
+  return [...svg.matchAll(/<line class="pd-lead pd-(\w+)" x1="([^"]+)" y1="([^"]+)"/g)].map(m=>m.slice(1));
+}
+const before=piRows(2),after=piRows(22);
+assert.ok(before.some(([k])=>k==='v33')&&before.some(([k])=>k==='gnd'));
+assert.notDeepEqual(before.find(([k])=>k==='sda'),after.find(([k])=>k==='sda'));
+assert.deepEqual(before.filter(([k])=>k!=='sda'),after.filter(([k])=>k!=='sda'));
 // a design's own model: the board uses it, pins it lacks are flagged
 C.wiring.models={'custom-x':{label:'Tiny board',kinds:['esp32'],layout:'sides',top:'USB',cols:[['3V3','GND','D21=21','D22=22'],['25=25','26=26','27=27','1=1','3=3']]}};C.wiring.boards[1].model='custom-x';
 assert.equal(A.boardModel(C,C.boards[0]).label,'Tiny board');

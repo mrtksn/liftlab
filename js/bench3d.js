@@ -462,7 +462,7 @@ function benchRebuild() {
   }
   benchLayout();
   bench.wires = wires.filter(w => bench.items.has(w.a.key) && bench.items.has(w.b.key));
-  // Match the sidebar link drawing when a header exposes several grounds.
+  // Resolve repeated supply pads exactly as the pinout drawing does.
   for (const w of bench.wires) {
     w.mesh = null;
     if (w.kind==='csi') {
@@ -474,12 +474,10 @@ function benchRebuild() {
         pi.obj.rotation.z=Math.atan2(-delta.y,-delta.x);
       }
     }
-    if (w.view.kind !== 'link' || w.kind !== 'gnd') continue;
-    const link = boardLinks(C,comps).find(l=>l.b.id===w.view.id);
-    if (!link) continue;
     for (const end of [w.a,w.b]) {
+      if (!['3v3','5v','gnd'].includes(end.pin)) continue;
       const b=bench.items.get(end.key).board;
-      const pad=boardSupplyPads(boardModel(C,b),linkOnlyUses(C,link,b)).gnd;
+      const pad=b && boardSupplyPads(boardModel(C,b))[end.pin];
       if (pad) end.padKey='pad:'+pad.col+':'+pad.row;
     }
   }
