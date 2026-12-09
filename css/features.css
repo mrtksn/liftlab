@@ -27,7 +27,14 @@
 @keyframes jitter{0%,100%{transform:translateX(0)}25%{transform:translateX(-1px)}75%{transform:translateX(1px)}}
 @keyframes fired{from{box-shadow:0 0 0 5px color-mix(in srgb,var(--warn) 45%,transparent)}to{box-shadow:0 0 0 0 transparent}}
 /* work area */
-.work{flex:1;min-height:0;display:grid;grid-template-columns:clamp(320px,calc(100vw - 920px),520px) minmax(0,1fr) 320px;gap:var(--space-10)}
+.work{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:var(--left-w,clamp(320px,calc(100vw - 920px),520px)) minmax(0,1fr) var(--right-w,320px);gap:var(--space-10)}
+/* the side panels' grips (side-resize.js): in the gap beside each panel, drag to make it wider or narrower */
+.side-grip{position:absolute;top:0;bottom:0;width:var(--space-10);z-index:30;cursor:col-resize;touch-action:none;display:flex;justify-content:center}
+.side-grip::before{content:"";width:2px;height:100%;border-radius:2px;background:transparent;transition:background .12s}
+.side-grip:hover::before,.side-grip:focus-visible::before,.side-grip.is-dragging::before{background:var(--accent)}
+.side-grip:focus-visible{outline:none}
+.side-grip[hidden]{display:none}
+html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:none!important}
 .addrow{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-6)}
 .addrow + .lbl{margin-top:var(--space-2)}
 .addrow .wide{grid-column:1/-1}
