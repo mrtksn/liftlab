@@ -81,27 +81,28 @@ function boardGpioShort(C, b, gpio) {
 // What each pin of a board is wired to: Map key (a GPIO number, or '3v3' / '5v' / 'gnd') → [{text, kind}].
 function boardPinUses(C, comps, b) {
   const uses = new Map(), add = (k, text, kind) => { if (!uses.has(k)) uses.set(k, []); uses.get(k).push({ text, kind }); };
-  const supply = { '3v3': new Set(), '5v': new Set(), gnd: new Set() };
-  const sensors = comps.filter(c => c.type === 'sensor' && I2C_SENSOR_KINDS.includes(c.kind) && hardwareOwner(C, c) === b).map(c => c.name);
+  const supply = { '3v3': new Set(), '5v': new Set(), gnd: new Map() };
+  const sensors = comps.filter(c => c.type === 'sensor' && I2C_SENSOR_KINDS.includes(c.kind) && hardwareOwner(C, c) === b);
   const bus = hardwareBus(C, b), esp = !!ESP_PROFILES[b.kind];
   for (const cl of hardwarePinClaims(C, comps, b)) {
     const k = cl.key, part = /^part(\d+)$/.exec(k), gps = /^gps(Tx|Rx)(\d+)$/.exec(k), nrf = /^nrf(\d)$/.exec(k);
-    if (k === 'sda' || k === 'scl') { add(cl.pin, k.toUpperCase() + ' → ' + (sensors.join(', ') || 'I²C'), k); sensors.forEach(n => { supply['3v3'].add(n); supply.gnd.add(n); }); }
+    if (k === 'sda' || k === 'scl') { add(cl.pin, k.toUpperCase() + ' → ' + (sensors.map(c=>c.name).join(', ') || 'I²C'), k); sensors.forEach(c => { supply['3v3'].add(c.name); supply.gnd.set('part:'+c.id,c.name); }); }
     else if (k === 'battery2') add(cl.pin, cl.name, 'signal');
     else if (k.startsWith('imupow')) add(cl.pin, cl.name, 'signal');
-    else if (k === 'battery') { add(cl.pin, 'Battery divider midpoint', 'signal'); supply.gnd.add('battery divider'); }
-    else if (k === 'rx' || k === 'tx') { const name = radioWiringRow(b, bus, esp, typeof hardwareRadio === 'function' ? hardwareRadio() : null).device; add(cl.pin, k === 'rx' ? 'RX ← ' + name + ' TX' : 'TX → ' + name + ' RX', k === 'rx' ? 'rx' : 'tx'); supply['5v'].add(name); supply.gnd.add(name); }
-    else if (nrf) { add(cl.pin, 'nRF24L01 ' + ['SCK', 'MOSI', 'MISO', 'CSN', 'CE'][nrf[1]], 'signal'); supply['3v3'].add('nRF24L01'); supply.gnd.add('nRF24L01'); }
+    else if (k === 'battery') { add(cl.pin, 'Battery divider midpoint', 'signal'); supply.gnd.set('divider','battery divider'); }
+    else if (k === 'rx' || k === 'tx') { const name = radioWiringRow(b, bus, esp, typeof hardwareRadio === 'function' ? hardwareRadio() : null).device; add(cl.pin, k === 'rx' ? 'RX ← ' + name + ' TX' : 'TX → ' + name + ' RX', k === 'rx' ? 'rx' : 'tx'); supply['5v'].add(name); supply.gnd.set('radio',name); }
+    else if (nrf) { add(cl.pin, 'nRF24L01 ' + ['SCK', 'MOSI', 'MISO', 'CSN', 'CE'][nrf[1]], 'signal'); supply['3v3'].add('nRF24L01'); supply.gnd.set('nrf','nRF24L01'); }
     else if (part) {
       const c = comps.find(c => c.id === +part[1]); if (!c) continue; const p = hardwarePart(C, c, comps);
       add(cl.pin, (c.type === 'motor' ? (p.driver === 'brushed' ? 'MOSFET gate' : 'ESC signal') : c.type === 'joint' ? 'Servo signal' : 'Latch') + ' → ' + c.name, 'pwm');
-      supply.gnd.add(c.type === 'motor' ? 'ESC signal ground' : c.name); if (c.type !== 'motor') supply['5v'].add(c.name);
+      supply.gnd.set('part:'+c.id,c.name); if (c.type !== 'motor') supply['5v'].add(c.name);
     }
-    else if (gps) { const c = comps.find(c => c.id === +gps[2]); add(cl.pin, gps[1] === 'Tx' ? 'TX → ' + c.name + ' RX' : 'RX ← ' + c.name + ' TX', gps[1] === 'Tx' ? 'tx' : 'rx'); supply['3v3'].add(c.name); supply.gnd.add(c.name); }
-    else if (k === 'rxTx' || k === 'rxRx') { add(cl.pin, k === 'rxTx' ? 'TX → receiver RX' : 'RX ← receiver TX', k === 'rxTx' ? 'tx' : 'rx'); supply.gnd.add('receiver'); }
+    else if (gps) { const c = comps.find(c => c.id === +gps[2]); add(cl.pin, gps[1] === 'Tx' ? 'TX → ' + c.name + ' RX' : 'RX ← ' + c.name + ' TX', gps[1] === 'Tx' ? 'tx' : 'rx'); supply['3v3'].add(c.name); supply.gnd.set('part:'+c.id,c.name); }
+    else if (k === 'rxTx' || k === 'rxRx') { add(cl.pin, k === 'rxTx' ? 'TX → receiver RX' : 'RX ← receiver TX', k === 'rxTx' ? 'tx' : 'rx'); supply.gnd.set('receiver','receiver'); }
   }
   for (const L of boardLinks(C, comps)) linkPinUses(C, L, b, add, supply);   // the companion's serial link, from either end
-  for (const [k, set] of Object.entries(supply)) if (set.size) add(k, (k === 'gnd' ? 'GND → ' : k === '5v' ? '5 V → ' : '3.3 V → ') + [...set].join(', '), k === 'gnd' ? 'gnd' : k === '5v' ? 'v5' : 'v33');
+  for (const [k, set] of Object.entries(supply)) if (set.size) add(k, (k === 'gnd' ? 'GND → ' : k === '5v' ? '5 V → ' : '3.3 V → ') + [...set.values()].join(', '), k === 'gnd' ? 'gnd' : k === '5v' ? 'v5' : 'v33');
+  if(uses.has('gnd'))uses.get('gnd')[0].peers=supply.gnd;
   return uses;
 }
 
@@ -111,14 +112,15 @@ function linkPinUses(C, L, b, add, supply) {
   if (L.transport !== 'serial' || !L.pi) return;
   const fl = fcLinkPins(C, L.a); if (!fl) return;
   const gpio = L.port === '/dev/serial0', far = gpio ? L.b.name + ' ' : 'USB adapter ';
-  if (b === L.a) { add(fl.tx, 'TX → ' + far + (gpio ? boardGpioShort(C, L.b, 15) : 'RX'), 'tx'); add(fl.rx, 'RX ← ' + far + (gpio ? boardGpioShort(C, L.b, 14) : 'TX'), 'rx'); supply.gnd.add(gpio ? L.b.name : 'USB adapter'); }
-  if (b === L.b && gpio) { add(15, 'RX ← ' + L.a.name + ' ' + boardGpioShort(C, L.a, fl.tx), 'rx'); add(14, 'TX → ' + L.a.name + ' ' + boardGpioShort(C, L.a, fl.rx), 'tx'); supply.gnd.add(L.a.name); }
+  if (b === L.a) { add(fl.tx, 'TX → ' + far + (gpio ? boardGpioShort(C, L.b, 15) : 'RX'), 'tx'); add(fl.rx, 'RX ← ' + far + (gpio ? boardGpioShort(C, L.b, 14) : 'TX'), 'rx'); supply.gnd.set('board:'+L.b.id,gpio ? L.b.name : 'USB adapter'); }
+  if (b === L.b && gpio) { add(15, 'RX ← ' + L.a.name + ' ' + boardGpioShort(C, L.a, fl.tx), 'rx'); add(14, 'TX → ' + L.a.name + ' ' + boardGpioShort(C, L.a, fl.rx), 'tx'); supply.gnd.set('board:'+L.a.id,L.a.name); }
 }
 // Only the link's pins, for its own drawing.
 function linkOnlyUses(C, L, b) {
-  const uses = new Map(), add = (k, text, kind) => { if (!uses.has(k)) uses.set(k, []); uses.get(k).push({ text, kind }); }, supply = { gnd: new Set() };
+  const uses = new Map(), add = (k, text, kind) => { if (!uses.has(k)) uses.set(k, []); uses.get(k).push({ text, kind }); }, supply = { gnd: new Map() };
   linkPinUses(C, L, b, add, supply);
-  if (supply.gnd.size) add('gnd', 'GND → ' + [...supply.gnd].join(', '), 'gnd');
+  if (supply.gnd.size) add('gnd', 'GND → ' + [...supply.gnd.values()].join(', '), 'gnd');
+  if(uses.has('gnd'))uses.get('gnd')[0].peers=supply.gnd;
   return uses;
 }
 // The link drawn: each end's board with just the link's pins labelled ('' when there are no wires: MQTT).
@@ -136,6 +138,11 @@ const PD = { pitch: 21, labelW: 310, sidesW: 118, headerW: 96, top: 52, chars: 4
 const pdEsc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Supply nets have no saved physical pad. Use a stable representative across
 // the picker, Board view and 3D, including the Pi UART diagram's pin 9 return.
+const physicalPadKey=p=>'pad:'+p.col+':'+p.row;
+function groundPad(C,M,board,peer){
+  const saved=C.wiring?.grounds?.[board+'>'+peer];
+  return modelPins(M).find(p=>p.fn==='gnd'&&physicalPadKey(p)===saved)||boardSupplyPads(M).gnd;
+}
 function boardSupplyPads(M) {
   const pins = modelPins(M).sort((a,b)=>a.row-b.row || a.col-b.col);
   const pads = {};
@@ -150,7 +157,11 @@ function boardPinoutSvg(C, comps, b, opt = {}) {
   const uses = opt.uses || boardPinUses(C, comps, b), header = M.layout === 'header', bw = header ? PD.headerW : PD.sidesW;
   const rows = Math.max(M.cols[0].length, M.cols[1].length), bx = PD.labelW + 20, H = PD.top + rows * PD.pitch + 44, W = bx + bw + PD.labelW + 20;
   const out = [];
-  const supplyPin = boardSupplyPads(M);
+  const supplyPin = boardSupplyPads(M), grounds=new Map();
+  for(const [peer,name] of uses.get('gnd')?.[0]?.peers || []){
+    const pad=groundPad(C,M,'board:'+b.id,peer);
+    if(pad){const key=physicalPadKey(pad);grounds.set(key,[...(grounds.get(key)||[]),name]);}
+  }
   out.push('<rect class="pd-board" x="' + bx + '" y="' + (PD.top - 14) + '" width="' + bw + '" height="' + (rows * PD.pitch + 16) + '" rx="8"/>');
   out.push('<rect class="pd-tab" x="' + (bx + bw * 0.25) + '" y="' + (PD.top - 20) + '" width="' + (bw * 0.5) + '" height="10" rx="2"><title>' + pdEsc(M.top || 'top') + '</title></rect>');   // (the end that's up: its connector)
   out.push('<text class="pd-title" x="' + (bx + bw / 2) + '" y="16" text-anchor="middle">' + pdEsc(b.name + ' · ' + M.label) + '</text>');
@@ -162,6 +173,10 @@ function boardPinoutSvg(C, comps, b, opt = {}) {
     const key = p.fn === 'gpio' ? p.gpio : p.fn;
     let list = uses.get(key) || [];
     if (p.fn !== 'gpio' && supplyPin[key] !== p) list = [];
+    if(key==='gnd'&&grounds.size){
+      const names=grounds.get(physicalPadKey(p));
+      list=names?[{kind:'gnd',text:'GND → '+names.join(', ')}]:[];
+    }
     const on = list.length > 0, inner = header ? (c ? bx + bw - 28 : bx + 28) : x - side * 10;
     const tip = '<title>' + pdEsc(p.label + (p.num ? ' · header pin ' + p.num : '') + (p.num === 1 ? ' (the square pad)' : '') + (p.gpio !== null ? ' · GPIO ' + p.gpio : '')) + '</title>', r = on ? 5 : 3.6;
     // One continuous target from the silk number through the gap to the label.

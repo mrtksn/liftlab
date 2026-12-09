@@ -404,6 +404,11 @@ function gpioDraft(dialog,redraw,onSave){
   function begin(f){field=f;value=f?.value;sync();}
   function move(n){value=n;sync();redraw();}
   function commit(closing,next){
+    if(field.ground){
+      dialog.close();field.change(value);
+      if(!closing)onSave?.(field,value,next);
+      return;
+    }
     const live=gpioFields.get(field.board+'/'+field.key);
     if(!live||live.value!==field.value||value>=0&&gpioMap({id:field.board},live).get(value)?.state!=='available'){
       dialog.querySelector('.gpio-status').textContent='The wiring changed. Reopen this connection to check the available pins.';
@@ -417,7 +422,7 @@ function gpioDraft(dialog,redraw,onSave){
     if(!dirty())return discard();
     const prompt=el('dialog',{class:'gpio-confirm','aria-label':'Unsaved wiring changes'},
       el('strong',{text:'Save wiring changes?'}),
-      el('p',{text:field.label+' · '+gpioName(field.value)+' → '+gpioName(value)}));
+      el('p',{text:field.ground?'Save the selected ground pads for this wire?':field.label+' · '+gpioName(field.value)+' → '+gpioName(value)}));
     const action=(text,fn,cls='')=>el('button',{type:'button',class:'btn '+cls,text,onclick:()=>{prompt.close();fn();}});
     prompt.append(el('div',{class:'gpio-actions'},action('Keep editing',()=>{}),action('Discard',discard),action('Save',()=>commit(closing,next),'gpio-save')));
     prompt.addEventListener('close',()=>prompt.remove(),{once:true});
@@ -483,7 +488,7 @@ function openGpioPicker(field,fields=[field],afterMove){
       body.append(boardPinoutView(C,b,{uses:previewPinUses(C,b,field,value),edit:draft}),
         el('details',{class:'gpio-orientation'},el('summary',{text:'Board orientation and power pins'}),
           el('p',{text:model.hold||model.top}),
-          el('p',{text:'When several pads share a supply or ground, LiftLab shows one fixed example. Moving a signal leaves those connections unchanged.'})));
+          el('p',{text:'Select a ground wire in Board view to choose its physical pads. Moving a signal leaves power and ground unchanged.'})));
     }
     const extra=field.pins.filter(n=>!shown.has(n));
     if(extra.length){

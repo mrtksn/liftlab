@@ -477,7 +477,8 @@ function benchRebuild() {
     for (const end of [w.a,w.b]) {
       if (!['3v3','5v','gnd'].includes(end.pin)) continue;
       const b=bench.items.get(end.key).board;
-      const pad=b && boardSupplyPads(boardModel(C,b))[end.pin];
+      const peer=end===w.a?w.b:w.a;
+      const pad=b && (end.pin==='gnd'?groundPad(C,boardModel(C,b),end.key,peer.key):boardSupplyPads(boardModel(C,b))[end.pin]);
       if (pad) end.padKey='pad:'+pad.col+':'+pad.row;
     }
   }
@@ -843,7 +844,22 @@ function benchBoardView(selected) {
     controls.append(button);
     return {w,ends,button,color,y,endLabels,titleNode,arrow,directed,direction,endpoint};
   });
+  // Store both ends in one undoable design edit. Ground has no firmware GPIO.
+  const groundFields=new Map();
+  for(const c of connections){
+    if(c.w.kind!=='gnd')continue;
+    const choices=boards.map((b,i)=>c.ends[i].pin==='gnd'?b.pins.filter(p=>p.fn==='gnd'):[]);
+    if(!choices.some(ps=>ps.length>1))continue;
+    const value=JSON.stringify(c.ends.map(e=>e.pad?physicalPadKey(e.pad):null));
+    groundFields.set(c.w.id,{ground:true,choices,value,change:next=>editWiring(w=>{
+      w.grounds??={};
+      JSON.parse(next).forEach((pad,i)=>{
+        if(pad)w.grounds[boards[i].it.key+'>'+boards[1-i].it.key]=pad;
+      });
+    },'ground:'+c.w.id)});
+  }
   function chooseWire(w,field){
+    field??=groundFields.get(w.id);
     if(!field){
       const c=connections.find(c=>c.w.id===w.id);
       for(const [i,{it,model}] of boards.entries()){
@@ -859,8 +875,23 @@ function benchBoardView(selected) {
     selectedWire=w;
     const editing=draft.field;
     guide.replaceChildren();
-    if(editing)guide.append(gpioGuide(editing,draft.value));
+    if(editing?.ground){
+      const shared=[];
+      boards.forEach(({it},i)=>{
+        const key=JSON.parse(draft.value)[i];
+        if(!key)return;
+        const others=bench.wires.filter(other=>other.id!==w.id&&other.kind==='gnd'&&
+          [other.a,other.b].some(end=>end.key===it.key&&end.padKey===key))
+          .map(other=>bench.items.get(other.a.key===it.key?other.b.key:other.a.key)?.name).filter(Boolean);
+        if(others.length)shared.push(it.name+' shares this pad with '+others.join(', ')+'.');
+      });
+      guide.textContent='Common ground · Choose any highlighted GND pad, including one already in use. This moves only this wire and reserves no GPIO.'+(draft.value!==editing.value?' · Unsaved':'');
+      if(shared.length)guide.append(el('p',{class:'gpio-impact',text:shared.join(' ')}));
+    }else if(editing)guide.append(gpioGuide(editing,draft.value));
     else guide.textContent='Select a signal connection or a wired GPIO to edit it.';
+    if(w.view.kind==='link'&&['tx','rx'].includes(w.kind)&&boards.some(b=>b.it.board?.kind.startsWith('pi'))){
+      guide.append(el('p',{class:'gpio-impact',text:'Pi UART is fixed for /dev/serial0 in LiftLab. TX uses GPIO 14 (pin 8) and RX uses GPIO 15 (pin 10).'}));
+    }
     const vertical=plate.turns%2===1;
     let reversed=plate.swapped;
     if (plate.turns>=2) reversed=!reversed;
@@ -893,11 +924,15 @@ function benchBoardView(selected) {
     // Project the draft onto this diagram only. Keep the original endpoints for
     // finding the wire again when switching cards or saving a rotated layout.
     const ends=active.ends.map((end,i)=>{
+      if(editing?.ground&&editing.choices[i].length){
+        const pad=editing.choices[i].find(p=>physicalPadKey(p)===JSON.parse(draft.value)[i]);
+        return {...end,pad,name:pad.num?'Pin '+pad.num+' · GND':'GND'};
+      }
       if(!editing||boards[i].it.board?.id!==editing.board||draft.value===end.pin)return end;
       const pad=boards[i].pins.find(p=>p.gpio===draft.value);
       return {...end,pin:draft.value,pad,name:(pad?.num?'Pin '+pad.num+' · ':'')+gpioName(draft.value)};
     });
-    summary.textContent=editing&&draft.value!==editing.value ?
+    summary.textContent=editing&&!editing.ground&&draft.value!==editing.value ?
       ends.map((e,i)=>boards[i].it.name+' '+e.name+(e.role?' '+e.role:'')).join(active.direction?' → ':' ← ') : w.text;
     for (const c of connections) {
       const forward=c.direction!==reversed;
@@ -939,7 +974,9 @@ function benchBoardView(selected) {
           const match=connections.find(c=>(c===active?ends:c.ends)[index].pad===p), on=p===pad;
           const tip=pdEsc((p.num?'Pin '+p.num+' · ':'')+p.label+(p.gpio!=null?' · GPIO '+p.gpio:''));
           const attrs='fill="'+(on?color:match?match.color:'#d6b968')+'" stroke="'+(match?'white':'#997d38')+'" stroke-width="'+(match?2:1)+'"';
-          shapes.push('<g'+(p.gpio!=null?' data-board-index="'+index+'" data-gpio="'+p.gpio+'"':'')+'><rect fill="transparent" x="'+(Math.min(padX,textX)-10)+'" y="'+(Math.min(padY,textY)-10)+'" width="'+(Math.abs(padX-textX)+20)+'" height="'+(Math.abs(padY-textY)+20)+'"/><title>'+tip+'</title>'+(p.num===1?'<rect x="'+(padX-5)+'" y="'+(padY-5)+'" width="10" height="10" '+attrs+'/>':'<circle cx="'+padX+'" cy="'+padY+'" r="'+(match?5:4)+'" '+attrs+'/>'));
+          const ground=editing?.ground&&editing.choices[index].includes(p);
+          const padAttrs=ground?' data-ground="'+physicalPadKey(p)+'" data-side="'+index+'" data-state="'+(on?'current':'available')+'" role="button" tabindex="0" aria-pressed="'+on+'" aria-label="'+pdEsc(it.name)+' GND '+(p.num?'pin '+p.num:'column '+(p.col+1)+' row '+(p.row+1))+'"':'';
+          shapes.push('<g'+padAttrs+(p.gpio!=null?' data-board-index="'+index+'" data-gpio="'+p.gpio+'"':'')+'><rect fill="transparent" x="'+(Math.min(padX,textX)-10)+'" y="'+(Math.min(padY,textY)-10)+'" width="'+(Math.abs(padX-textX)+20)+'" height="'+(Math.abs(padY-textY)+20)+'"/><title>'+tip+'</title>'+(p.num===1?'<rect x="'+(padX-5)+'" y="'+(padY-5)+'" width="10" height="10" '+attrs+'/>':'<circle cx="'+padX+'" cy="'+padY+'" r="'+(match?5:4)+'" '+attrs+'/>'));
           label(textX,textY+5,model.layout==='header'?p.num:p.label,
             'font-size="15" fill="'+(match?'white':'#d4e5da')+'" font-weight="'+(match?800:400)+'"');
           shapes.push('</g>');
@@ -976,10 +1013,22 @@ function benchBoardView(selected) {
       terminals.push('<circle data-terminal="" cx="'+px+'" cy="'+py+'" r="7" fill="'+color+'" stroke="white" stroke-width="3"/>');
     });
     drawing.innerHTML='<svg role="img" aria-label="'+pdEsc(summary.textContent)+'" viewBox="0 0 '+width+' '+H+'" fill="var(--ink)">'+shapes.concat('<g pointer-events="none">',traces,terminals,'</g>').join('')+'</svg>';
+    if(editing?.ground){
+      for(const g of drawing.querySelectorAll('[data-ground]')){
+        const pick=()=>{
+          const pads=JSON.parse(draft.value);
+          pads[Number(g.dataset.side)]=g.dataset.ground;
+          draft.move(JSON.stringify(pads));
+        };
+        g.addEventListener('click',pick);
+        g.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();pick();}});
+      }
+    }
     boards.forEach(({it,model},index)=>{
       if(!model)return;
-      if(editing && editing.board!==it.board.id)return;
-      bindGpioDiagram(drawing,it.board,editing?draft:null,index,field=>{
+      const signal=editing&&!editing.ground;
+      if(signal && editing.board!==it.board.id)return;
+      bindGpioDiagram(drawing,it.board,signal?draft:null,index,field=>{
         const match=connections.find(c=>c.ends[index].pin===field.value);
         if(match)chooseWire(match.w,field);
       },new Set(connections.map(c=>c.ends[index].pin)),refreshPair);

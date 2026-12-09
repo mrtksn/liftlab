@@ -1712,3 +1712,6 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .gpio-confirm::backdrop{background:#09152588}
 .gpio-confirm strong{font-size:19px}
 .gpio-list-edits{display:flex;flex-wrap:wrap;gap:6px}
+.trace-plane [data-ground]{cursor:pointer}
+.trace-plane [data-ground] circle{fill:#48c69a;stroke:white;stroke-width:1.5;r:6px}
+.trace-plane [data-ground]:is(:hover,:focus-visible) circle{stroke:var(--accent);stroke-width:3}

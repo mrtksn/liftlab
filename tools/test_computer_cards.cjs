@@ -143,6 +143,7 @@ try{
  assert.match(await leader.innerText(),/UART.*TX.*RX/s);
  await cable.click();
  const diagram=page.locator('.trace-dialog');
+ assert.match(await diagram.innerText(),/Pi UART is fixed/);
  assert.strictEqual(await diagram.locator('[data-terminal]').count(),2);
  assert.match(await diagram.locator('nav [aria-pressed=true]').textContent(),/Pin 10 · GPIO 15 · RX/);
  await diagram.getByRole('button',{name:/GPIO 14 · TX/}).click();
@@ -296,6 +297,13 @@ try{
  assert.deepStrictEqual(await pads(),flippedPads);
  await diagram.getByRole('button',{name:'Reset Pi Zero orientation'}).click();
  assert.deepStrictEqual(await pads(),startPads);
+ const groundBefore=await page.evaluate(()=>designSnap());
+ await diagram.getByRole('button',{name:'Pi Zero GND pin 6',exact:true}).click();
+ assert.strictEqual(await page.evaluate(()=>designSnap()),groundBefore);
+ assert.notDeepStrictEqual(await pads(),startPads);
+ await diagram.getByRole('button',{name:'Save',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('.trace-dialog[open] nav [aria-pressed=true]')?.textContent.includes('Pin 6 · GND'));
+ assert(await page.evaluate(()=>Object.values(computers().wiring.grounds).includes('pad:1:2')));
  await close();
  assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).board,motor),extra);assert.strictEqual(await page.evaluate(()=>groundHardware(computers()).arm[0]),+arm);
  assert.deepStrictEqual(errors,[]);console.log('Electronics list with the 3D bench (focus, wires, clicks, board parts), command-first wiring, install history/locks and actual exports, title/content/draft search, concise compiler status/errors, assignments, dialog history, ownership/reload and desktop/phone themes passed.');

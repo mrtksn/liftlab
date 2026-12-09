@@ -35,6 +35,12 @@ const before=piRows(2),after=piRows(22);
 assert.ok(before.some(([k])=>k==='v33')&&before.some(([k])=>k==='gnd'));
 assert.notDeepEqual(before.find(([k])=>k==='sda'),after.find(([k])=>k==='sda'));
 assert.deepEqual(before.filter(([k])=>k!=='sda'),after.filter(([k])=>k!=='sda'));
+// The S3 has four equivalent grounds. Move only the IMU return to bottom left.
+const s3={...C.boards[0],kind:'s3'},split={...C,boards:[s3,C.boards[1]],wiring:{...C.wiring,grounds:{'board:1>part:5':'pad:0:21'}}};
+assert.equal(A.boardModel(split,s3).cols.flat().filter(p=>p.fn==='gnd').length,4);
+const returns=A.boardPinoutSvg(split,parts,s3);
+assert.match(returns,/pd-lead pd-gnd" x1="340" y1="493"[^]*?GND → IMU/);
+assert.match(returns,/pd-lead pd-gnd" x1="438" y1="52"[^]*?Pi/);
 // a design's own model: the board uses it, pins it lacks are flagged
 C.wiring.models={'custom-x':{label:'Tiny board',kinds:['esp32'],layout:'sides',top:'USB',cols:[['3V3','GND','D21=21','D22=22'],['25=25','26=26','27=27','1=1','3=3']]}};C.wiring.boards[1].model='custom-x';
 assert.equal(A.boardModel(C,C.boards[0]).label,'Tiny board');
