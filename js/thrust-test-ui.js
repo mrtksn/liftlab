@@ -6,7 +6,7 @@
 // simulator straight to its flight core (simBenchSet), with its scale read for you (simScaleGrams).
 // Apply keeps it in the design: each motor's record on its card (thrustTest: the readings, its full thrust and curve
 // bend), the prop thrust coefficient that makes the simulated motor match (a generic motor: its max thrust), so the
-// flight controller's model (its thrust and curve, Upload design for the drone) and the simulator both become these
+// flight controller's model (its thrust and curve, Upload settings for the drone) and the simulator both become these
 // motors.
 
 const tt = { zero: null, top: 1, runs: {}, cur: null, msg: '', tone: '', applied: false };
@@ -113,7 +113,7 @@ function ttApply() {
   buildActRows(); save();
   if (typeof flightRerenderParts === 'function') flightRerenderParts();
   tt.applied = true;
-  ttNote(`Saved in the design. ${out.join('; ')}.` + (ttWhere() === 'live' ? ' Upload design puts the new model on the drone.' : ' The simulator flies on it now; on the real drone, Upload design (connected) puts it there.'), 'ok');
+  ttNote(`Saved in the design. ${out.join('; ')}.` + (ttWhere() === 'live' ? ' Upload settings puts the new model on the drone.' : ' The simulator flies on it now; on the real drone, Upload settings (connected) puts it there.'), 'ok');
 }
 const ttUploading = () => typeof cardUp !== 'undefined' && cardUp.on;
 async function ttUpload() {
@@ -122,7 +122,7 @@ async function ttUpload() {
   if (why) { ttNote(why, 'bad'); return; }
   while (ttUploading()) { tt.msg = cardUp.said || 'Uploading the design…'; tt.tone = ''; renderThrustTest(); await new Promise(r => setTimeout(r, 300)); }
   const ok = card.msgTone !== 'bad' && card.msgTone !== 'warn';
-  ttNote(card.msg ? (ok ? '✓ ' : '') + card.msg : 'Upload design finished.', ok ? 'ok' : 'bad');
+  ttNote(card.msg ? (ok ? '✓ ' : '') + card.msg : 'Upload settings finished.', ok ? 'ok' : 'bad');
 }
 
 const ttG = n => `${(n / G * 1000).toFixed(0)} g`;
@@ -197,7 +197,7 @@ function renderThrustTest() {
   const tools = el('div', { class: 'design-tools' },
     UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'tt-apply', disabled: !!c || !done || tt.applied || undefined, text: 'Apply', title: 'Keep the measured thrust in the design: the motor cards, the controller\'s model and the simulator', onclick: ttApply }),
     UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'tt-clear', disabled: !!c || (!done && tt.zero == null) || undefined, text: 'Start over', onclick: () => { tt.runs = {}; tt.zero = null; tt.applied = false; if (ttWhere() === 'sim') simBenchHold(false); ttNote(''); } }));
-  if (tt.applied && where === 'live' && typeof cardRadioPi === 'function' && cardRadioPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'tt-upload', disabled: ttUploading() || undefined, text: ttUploading() ? 'Uploading…' : 'Upload design', onclick: ttUpload }));
+  if (tt.applied && where === 'live' && typeof cardRadioPi === 'function' && cardRadioPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'tt-upload', disabled: ttUploading() || undefined, text: ttUploading() ? 'Uploading…' : 'Upload settings', onclick: ttUpload }));
   box.append(tools);
   if (focus) { const f = box.querySelector(`[data-focus-key="${focus}"]`); if (f && !f.disabled) f.focus(); }
 }

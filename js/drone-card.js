@@ -10,7 +10,7 @@
 //                its text commands (level, level none, safety off, esp32 show …: docs/pi-suite.md), an ESP32 that is
 //                the radio as its settings lines; in the simulator the boards answer the same way (boards.js
 //                droneText). The answer comes back down as a message: the card shows it under the line.
-//   upload       Upload design: the design's files to the drone's Pi, its wiring on to the ESP32 (below:
+//   upload       Upload settings: the design's files to the drone's Pi, its wiring on to the ESP32 (below:
 //                cardUpload), up the radio; shown when the radio is on a Pi. Pressed again while it runs, it stops
 //   compare      Compare with the drone: its settings and the Pi's files, read down the radio, beside the design's
 //                (drone-compare.js); shown when the radio is on a Pi
@@ -29,7 +29,7 @@ const cardFoldKey = () => 'fold' + (typeof phoneMode === 'function' && phoneMode
 const cardFoldLoad = () => !!cardPref(cardFoldKey(), cardFoldKey() !== 'fold');
 const cardLive = () => typeof liveOn === 'function' && liveOn();
 // Connected to the real drone through the drone link (drone-link.js: Ground → Connect to drone, the bridge's /lab):
-// the card's commands and Upload design go to the drone's Pi over it, as lines to dfb_pi's command port. Its switches
+// the card's commands and Upload settings go to the drone's Pi over it, as lines to dfb_pi's command port. Its switches
 // stay the simulator's (the drone's program flies by its own knobs).
 const cardDrone = () => !cardLive() && typeof droneOn === 'function' && droneOn();
 const cardClock = () => cardLive() ? live.t : cardDrone() ? performance.now() / 1000 : brt.t;
@@ -66,12 +66,12 @@ function cardShown(b) {
 //              and if the link drops the drone stops hearing it (the failsafe). Arm, take off.
 //   momentary  a radio channel switched on for a moment: hold, fly home (the navigation's).
 //   command    a line of text up the radio, once (sent again until it arrives), answered under the command line.
-//   page       done by this page: Upload design (a script of commands, below), Disconnect (nothing sent).
+//   page       done by this page: Upload settings (a script of commands, below), Disconnect (nothing sent).
 const CARD_KINDS = {
   switch: { name: 'Switches', one: 'switch', how: 'held on the radio', hint: 'A radio channel in every frame (about 250 a second): it stays as you set it, and if the link drops the drone lets go of it (its failsafe).' },
   pulse: { name: 'Momentary', one: 'momentary switch', how: 'on the radio for a moment', hint: 'A radio channel switched on for a moment: the drone acts on it once.' },
   text: { name: 'Commands', one: 'command', how: 'one-off text', hint: 'A line of text up the radio, sent once (again until it arrives); the answer shows under the command line.' },
-  page: { name: 'Actions', one: 'page action', how: 'run by this page', hint: 'This page does it: Upload design and Compare run a series of commands; Disconnect sends nothing.' },
+  page: { name: 'Actions', one: 'page action', how: 'run by this page', hint: 'This page does it: Upload settings and Compare run a series of commands; Disconnect sends nothing.' },
 };
 const CARD_KIND_ORDER = ['switch', 'pulse', 'text', 'page'];
 const CARD_ACT_KIND = { arm: 'switch', fly: 'switch', hold: 'pulse', home: 'pulse', send: 'text', upload: 'page', compare: 'page', disconnect: 'page' };
@@ -109,7 +109,7 @@ function cardRoute(b) {
   if (b.act === 'hold') return { kind, to: nav ? nav.name : '', what: 'hold where it is' };
   if (b.act === 'home') return { kind, to: nav ? nav.name : '', what: 'fly back to where it took off' };
   if (b.act === 'send') { const r = cardTextRoute(b.cmd); return { kind, ...r, what: `sends "${b.cmd || ''}"${r.what ? ': ' + r.what : ''}` }; }
-  if (b.act === 'upload') return { kind, to: pi ? `${pi.name}, then ${cardCoreName()}` : '', what: 'the design\'s files and wiring onto the drone' };
+  if (b.act === 'upload') return { kind, to: pi ? `${pi.name}, then ${cardCoreName()}` : '', what: 'the design\'s settings onto the drone: its wiring, IMU calibration, motor model and airframe (wiring.txt, drone.dnc). Not the program: the FC lab sends that (Send changes to the drone)' };
   if (b.act === 'compare') return { kind, to: pi ? `${pi.name}, and ${cardCoreName()}` : '', what: 'reads the drone\'s settings and files, and shows what differs from the design' };
   return { kind, to: 'this page', what: 'leave the real drone (nothing is sent)' };
 }
@@ -197,7 +197,7 @@ function cardPress(i, el) {
   if (why && el) flashEl(el);
   cardRender(true);
 }
-/* ───────── Upload design: the design onto the drone, through its Pi ───────── */
+/* ───────── Upload settings: the design onto the drone, through its Pi ───────── */
 // The design's files go up the radio as text commands (runner/fc/file_rx.h: file NAME SIZE CRC, fd OFF BASE64, file
 // end; the Pi lists the pieces that didn't come, and they go again) into the Pi's folder (dfb_pi's design/): wiring.txt
 // (the flight controller's settings lines, as Install gives them) and drone.dnc (where the flow camera sits, for dfb_pi).
@@ -220,14 +220,14 @@ function cardUploadFiles() {
   return files.map(f => ({ ...f, data: f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data) }));
 }
 function cardUploadStart() {
-  if (!cardRadioPi()) return 'Upload design goes through the drone\'s Pi, and this design\'s radio isn\'t on one (with no Pi: Computers → Install, by USB)';
+  if (!cardRadioPi()) return 'Upload settings goes through the drone\'s Pi, and this design\'s radio isn\'t on one (with no Pi: Computers → Install, by USB)';
   if (cardDrone()) { if (cardDroneRunning()) return 'the drone\'s program is running: Stop it first'; }
   else if (cardLive() ? live.state !== 'up' : !brt.ready) return cardLive() ? 'not connected to the drone yet' : 'the simulator isn\'t running yet';
   else if (cardLive() ? live.arm : simArmed()) return 'disarm first';
   let files; try { files = cardUploadFiles(); } catch (e) { return 'can\'t make the files: ' + e.message; }
-  Object.assign(cardUp, { on: true, stop: false, drone: cardDrone(), said: 'Upload design: starting' });
-  linkLog('↑', 'cmd', 'upload design', files.map(f => `${f.name} ${f.data.length} B`).join(', '), '');
-  cardUpload(files).then(r => { cardUp.on = false; cardNote(r.text, r.tone); linkLog('↓', 'cmd', 'upload design', r.text, r.tone === 'bad' ? 'bad' : ''); cardRender(true); });
+  Object.assign(cardUp, { on: true, stop: false, drone: cardDrone(), said: 'Upload settings: starting' });
+  linkLog('↑', 'cmd', 'upload settings', files.map(f => `${f.name} ${f.data.length} B`).join(', '), '');
+  cardUpload(files).then(r => { cardUp.on = false; cardNote(r.text, r.tone); linkLog('↓', 'cmd', 'upload settings', r.text, r.tone === 'bad' ? 'bad' : ''); cardRender(true); });
   return '';
 }
 // (time as the drone's clock goes: the simulator's stops with the page, and so do the waits)
@@ -270,7 +270,7 @@ async function cardUpFile(f) {
   let todo = all;
   for (let round = 1; round <= 8; round++) {
     for (let i = 0; i < todo.length; i++) {
-      cardUpSay(`Upload design: ${f.name}, ${round > 1 ? 'again, ' : ''}${i + 1} of ${todo.length} pieces`);
+      cardUpSay(`Upload settings: ${f.name}, ${round > 1 ? 'again, ' : ''}${i + 1} of ${todo.length} pieces`);
       await cardUpSend(`fd ${todo[i]} ${cardUpB64(f.data.subarray(todo[i], todo[i] + PIECE))}`);
     }
     n0 = cardMsgN(); await cardUpSend('file end');
@@ -288,7 +288,7 @@ async function cardUpload(files) {
     for (const f of files) saved[f.name] = await cardUpFile(f);
     const wiring = files.find(f => f.name === 'wiring.txt');
     if (wiring) {
-      cardUpSay('Upload design: the wiring to the ESP32');
+      cardUpSay('Upload settings: the wiring to the ESP32');
       const n0 = cardMsgN(); await cardUpSend('wiring wiring.txt');
       const w = await cardUpWait(n0, /^wiring: /, 8);
       if (!/settings lines/.test(w)) throw new Error(w || 'no answer to wiring from the Pi');
@@ -304,14 +304,14 @@ async function cardUpload(files) {
       if (bad === unknownTof && needsTof) throw new Error('TOF250 needs updated flight firmware. The ESP32 saved the other wiring settings. Update it via Computers → Install over USB, then retry.');
       if (bad) throw new Error(`the ESP32 refused a wiring line (it saved the rest; nothing restarted): ${bad.replace(/^esp32: /, '')}`);
       if (cardDrone() ? cardDroneRunning() : cardLive() ? live.arm : simArmed()) throw new Error('it was armed: the ESP32 wasn\'t restarted (its new wiring is saved for its next start)');
-      cardUpSay('Upload design: restarting the ESP32 with it');
+      cardUpSay('Upload settings: restarting the ESP32 with it');
       await cardUpSend('esp32 reboot'); await cardUpSleep(sim ? 0.5 : 6);
     }
     const pi = files.filter(f => f.name !== 'wiring.txt' && saved[f.name] === 'saved').map(f => f.name);
     const same = files.filter(f => saved[f.name] === 'same').length;
     return { text: `Uploaded${wiring ? ': the ESP32 has the wiring' : ''}${same ? ` (${same} of the files were on the Pi already)` : ''}${pi.length ? `. The Pi's ${pi.join(' and ')}: used from dfb_pi's next start (send restart)` : ''}`, tone: 'good' };
   } catch (e) {
-    return { text: `Upload design ${e.message === 'stopped' ? 'stopped' : 'failed: ' + e.message}`, tone: e.message === 'stopped' ? '' : 'bad' };
+    return { text: `Upload settings ${e.message === 'stopped' ? 'stopped' : 'failed: ' + e.message}`, tone: e.message === 'stopped' ? '' : 'bad' };
   }
 }
 function cardNote(s, tone) { card.msg = s; card.msgTone = tone || ''; card.msgT = performance.now(); }
@@ -327,7 +327,7 @@ function cardRender(force) {
   bar.classList.toggle('is-live', L); bar.classList.toggle('is-folded', card.fold);
   const D = cardDrone();
   setText($('#cardKind'), L ? 'Live' : D ? 'Drone' : 'Sim');
-  setText($('#liveName'), L ? live.name : D ? `the drone${DL.to ? ` (${DL.to.replace(/:\d+$/, '')})` : ''}: commands and Upload design` : 'the simulated drone');
+  setText($('#liveName'), L ? live.name : D ? `the drone${DL.to ? ` (${DL.to.replace(/:\d+$/, '')})` : ''}: commands and Upload settings` : 'the simulated drone');
   const st = $('#liveState');
   if (D) { const r = cardDroneRunning(); setText(st, r ? 'program running' : 'connected'); st.dataset.tone = r ? 'warn' : 'good'; }
   else if (L) {
@@ -467,9 +467,9 @@ function cardDrag(e) {
 // In the same groups as the card, each row saying what it does and who takes it; a button moves within its group (a
 // change of what it does moves it to that one's group). Add a button from a menu: the switches, the Pi's commands, your
 // own command, the page's actions (the ones your buttons haven't, marked).
-const CARD_ACT_LABEL = { arm: 'Arm switch', fly: 'Take-off switch', hold: 'Hold', home: 'Fly home', send: 'Command (text)', upload: 'Upload design', compare: 'Compare with the drone', disconnect: 'Disconnect' };
+const CARD_ACT_LABEL = { arm: 'Arm switch', fly: 'Take-off switch', hold: 'Hold', home: 'Fly home', send: 'Command (text)', upload: 'Upload settings', compare: 'Compare with the drone', disconnect: 'Disconnect' };
 const CARD_ACT_NEW = { arm: { label: 'Arm', on: 'Armed', act: 'arm' }, fly: { label: 'Take off', on: 'Land', act: 'fly' }, hold: { label: 'Hold', act: 'hold' }, home: { label: 'Home', act: 'home' },
-  upload: { label: 'Upload design', act: 'upload', confirm: true }, compare: { label: 'Compare', act: 'compare' }, disconnect: { label: 'Disconnect', act: 'disconnect' } };
+  upload: { label: 'Upload settings', act: 'upload', confirm: true }, compare: { label: 'Compare', act: 'compare' }, disconnect: { label: 'Disconnect', act: 'disconnect' } };
 function cardSetButtons(list) {
   const C = computers(); C.ground.buttons = fixCardButtons(list);
   undoKey = 'cardButtons'; save(); $('#cardEditor').dataset.sig = JSON.stringify(cardButtons()); cardRender(true);

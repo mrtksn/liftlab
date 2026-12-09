@@ -37,7 +37,7 @@ brushed motor gets the prop thrust coefficient (`propPhysics.ct`) that makes `Fl
 readings; a generic motor gets `tmax`. A motor with a measured prop table keeps its table. While the card still
 holds what was fitted (`motorMeasured`), `curveHat` tells the flight controller the measured bend and the simulator
 drops that motor's hidden thrust spread. Editing the card's coefficient, thrust or table, or the pack's cell count,
-retires the record. The drone needs Upload design for the new airframe.
+retires the record. The drone needs Upload settings for the new airframe.
 
 On the drone the page sends `motors 0 0.5 0 0` every 0.25 s; dfb_pi turns it into RN_LINK_BENCH_TEST frames for
 0.5 s after each, renewals of the same line say nothing back. The test also goes while the radio's channels come,

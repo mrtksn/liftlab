@@ -11,7 +11,7 @@
 //   - the Pi's files (wiring.txt, drone.dfa, drone.dnc, drone.dlc): the same or not, by the CRC-32 each ends with
 //     (the .dfa, .dnc, .dlc) or of the whole (wiring.txt). A different airframe is read: its mass, inertia, IMU mount
 //     and each motor's effect against the design's. It isn't taken: an airframe holds totals, not the parts that
-//     make them, so the design is what to change (or Upload design, to give the drone the design's).
+//     make them, so the design is what to change (or Upload settings, to give the drone the design's).
 // Disarmed or not, it only reads: nothing on the drone changes but esp32.txt in the Pi's folder.
 
 const DC = { on: false, stop: false, said: '', res: null, err: '', at: 0 };
@@ -331,7 +331,7 @@ function dcRender() {
     if (f.diff) for (const d of f.diff.length ? f.diff : ['the same values, written differently']) ft.append(el('tr', { class: 'dc-note' }, el('td', { colspan: 4, text: '· ' + d })));
   }
   body.append(ft);
-  if (R.files.some(f => f.state !== 'same' && f.state !== 'none')) body.append(el('p', { class: 'hint', text: 'Files that differ were put there by an older upload, or by hand. The airframe holds totals, not the parts: change the design until it matches (or Upload design to give the drone the design\'s).' }));
+  if (R.files.some(f => f.state !== 'same' && f.state !== 'none')) body.append(el('p', { class: 'hint', text: 'Files that differ were put there by an older upload, or by hand. The airframe holds totals, not the parts: change the design until it matches (or Upload settings to give the drone the design\'s).' }));
   if (R.filesWhy) body.append(el('p', { class: 'hint warn', text: 'The design\'s own files couldn\'t be made: ' + R.filesWhy }));
   if (R.show && R.show.info.length) body.append(UI.details({ class: 'dc-more', title: 'What else the ESP32 said' }, ...R.show.info.map(l => el('p', { class: 'hint', text: l }))));
 }

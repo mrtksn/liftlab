@@ -143,7 +143,7 @@ function dlDisconnect() {
 const dlRaw = b => { if (!droneOn()) return false; DL.ws.send(b); return true; };
 // A line to dfb_pi's command port (through the bridge); its answer comes back as a reply, into DL.said
 const dlCommand = line => dlRaw(JSON.stringify({ command: line }));
-// What the drone said, for the drone card (its commands and Upload design read it as they read the radio's messages):
+// What the drone said, for the drone card (its commands and Upload settings read it as they read the radio's messages):
 // dfb_pi's replies, the Pi's own lines, and the ESP32's reports as "esp32: …". Oldest first; saidN counts them all.
 function dlSaid(text) { DL.said.push(text); DL.saidN++; if (DL.said.length > 200) DL.said.splice(0, 100); }
 function dlHello() {

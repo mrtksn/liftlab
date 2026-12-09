@@ -20,11 +20,37 @@ function swMeter(label, used, max, unit, why) {
     el('span', { class: 'sw-meter-val', text: `${used.toLocaleString()} / ${max.toLocaleString()} ${unit}` }),
     el('span', { class: 'sw-meter-bar', 'aria-hidden': 'true' }, el('i', { style: `width:${Math.min(100, f * 100).toFixed(1)}%` })));
 }
+// The program on the drone, while connected and its telemetry says which: the one last sent from here (DL.prog) when
+// it runs that, else null (it runs the design's, or one this page doesn't know)
+function swDroneProg() {
+  if (typeof droneOn !== 'function' || !droneOn() || typeof DL === 'undefined' || !DL.prog || !DL.rt || !DL.rt.tel) return null;
+  const id = DL.rt.tel[DL_T.PROG] | 0;
+  return id && id === DL.prog.id ? DL.prog : null;
+}
+// What a compiled program takes of the ESP32 and of the Pi: the meters and the numbers
+function swUsage(C) {
+  const im = rtImage(C), P = C.P, out = [];
+  out.push(el('div', { class: 'sw-meters' },
+    swMeter('Image', im.bytes, RT_IMG_MAX, 'bytes', 'What goes to the ESP32: the steps, the constants and the self-test'),
+    swMeter('Steps', P.code.length, RT_CODE_MAX, 'words', 'The program\'s code (a function called in many places is copied into each)'),
+    swMeter('Memory', P.arenaSize, RT_ARENA_MAX, 'numbers', 'Its memory: st, the inputs, the lists and working space')),
+    el('dl', { class: 'program-metrics' },
+      el('dt', { text: 'Longest tick' }), el('dd', { text: `${P.fns.tick.maxSteps} steps`, title: 'The most steps one call of tick can take' }),
+      el('dt', { text: 'Self-tests' }), el('dd', { text: String(im.tests) }),
+      el('dt', { text: 'Debug marks' }), el('dd', { text: String((C.sites || []).length), title: 'log() and trace() calls: the drone sends what they say' })));
+  if (C.pi) {
+    const pm = rtPiImage(C), Q = C.pi.P;
+    out.push(el('h3', { text: 'The Pi\'s program' }), el('div', { class: 'sw-meters' },
+      swMeter('Image', pm.bytes, RT_PI_IMG_MAX, 'bytes'), swMeter('Steps', Q.code.length, RT_PI_CODE_MAX, 'words'), swMeter('Memory', Q.arenaSize, RT_PI_ARENA_MAX, 'numbers')));
+  }
+  return { els: out, bytes: im.bytes };
+}
 function renderSoftwareTab(force) {
   const pane = document.getElementById('paneSw'); if (!pane || (pane.hidden && !force)) return;
-  const sw = softwareOf();
-  if (!force && sw === SW_TAB.of) return;
-  SW_TAB.of = sw; pane.textContent = '';
+  const sw = softwareOf(), dp = swDroneProg(), onDrone = !!dp || (typeof droneOn === 'function' && droneOn() && dlProgLine()[0] === true);
+  const dk = dp ? dp.key : onDrone ? 'design' : '';
+  if (!force && sw === SW_TAB.of && dk === SW_TAB.dk) return;
+  SW_TAB.of = sw; SW_TAB.dk = dk; pane.textContent = '';
   const row = el('div', { class: 'design-actions' });   // (the FC lab itself: the View tabs at the top, FC lab)
   if (sw) {
     const back = UI.button({ class: 'btn', type: 'button', text: 'Remove the program', title: 'The design without a program of its own: LiftLab\'s flight core flies it again' });
@@ -46,20 +72,17 @@ function renderSoftwareTab(force) {
     for (const e of C.errors) ul.append(el('li', {}, UI.button({ class: 'sw-errat', type: 'button', text: `${e.file}${e.line ? ':' + e.line : ''}`, onclick: () => openFcLab({ file: e.file, line: e.line }) }), document.createTextNode(' ' + e.reason)));
     use.append(ul);
   } else {
-    const im = rtImage(C), P = C.P;
-    setText(head.querySelector('#swProgState'), `${Object.keys(files).length} function${Object.keys(files).length === 1 ? '' : 's'} · ${(im.bytes / 1024).toFixed(1)} KB`);
-    use.append(el('div', { class: 'sw-meters' },
-      swMeter('Image', im.bytes, RT_IMG_MAX, 'bytes', 'What goes to the ESP32: the steps, the constants and the self-test'),
-      swMeter('Steps', P.code.length, RT_CODE_MAX, 'words', 'The program\'s code (a function called in many places is copied into each)'),
-      swMeter('Memory', P.arenaSize, RT_ARENA_MAX, 'numbers', 'Its memory: st, the inputs, the lists and working space')),
-      el('dl', { class: 'program-metrics' },
-        el('dt', { text: 'Longest tick' }), el('dd', { text: `${P.fns.tick.maxSteps} steps`, title: 'The most steps one call of tick can take' }),
-        el('dt', { text: 'Self-tests' }), el('dd', { text: String(im.tests) }),
-        el('dt', { text: 'Debug marks' }), el('dd', { text: String((C.sites || []).length), title: 'log() and trace() calls: the drone sends what they say' })));
-    if (C.pi) {
-      const pm = rtPiImage(C), Q = C.pi.P;
-      use.append(el('h3', { text: 'The Pi\'s program' }), el('div', { class: 'sw-meters' },
-        swMeter('Image', pm.bytes, RT_PI_IMG_MAX, 'bytes'), swMeter('Steps', Q.code.length, RT_PI_CODE_MAX, 'words'), swMeter('Memory', Q.arenaSize, RT_PI_ARENA_MAX, 'numbers')));
+    // Whose program: the design's; while connected and the drone runs another (sent from the FC lab, not saved to
+    // the design), that one first
+    const U = swUsage(C), n = Object.keys(files).length, other = dp && dp.key !== dlKey(sw.project) ? dp : null;
+    setText(head.querySelector('#swProgState'), `${n} function${n === 1 ? '' : 's'} · ${(U.bytes / 1024).toFixed(1)} KB`);
+    if (other) {
+      use.querySelector('h2').append(el('small', { text: ' the program on the drone' }));
+      use.append(el('p', { class: 'hint', text: 'The drone runs a program sent from the FC lab that isn\'t the design\'s. To keep it as the design\'s, press Save changes to the design in the FC lab.' }),
+        ...swUsage(other.C).els, el('h3', { class: 'sw-use-design', text: 'The design\'s program (not on the drone)' }), ...U.els);
+    } else {
+      use.querySelector('h2').append(el('small', { text: onDrone ? ' the design\'s program, on the drone' : ' the design\'s program' }));
+      use.append(...U.els);
     }
   }
   pane.append(use);

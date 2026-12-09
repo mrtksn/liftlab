@@ -92,13 +92,16 @@ const CARD_TEXT_MAX = 57;                                            // (rc_core
 const CARD_BUTTONS_DEFAULT = [
   { label: 'Arm', on: 'Armed', act: 'arm' }, { label: 'Take off', on: 'Land', act: 'fly' }, { label: 'Hold', act: 'hold' }, { label: 'Home', act: 'home' },
   { label: 'Level here', act: 'send', cmd: 'level', confirm: true }, { label: 'Safety off', act: 'send', cmd: 'safety off', confirm: true },
-  { label: 'Safety on', act: 'send', cmd: 'safety on' }, { label: 'Upload design', act: 'upload', confirm: true }, { label: 'Compare', act: 'compare' }, { label: 'Disconnect', act: 'disconnect' },
+  { label: 'Safety on', act: 'send', cmd: 'safety on' }, { label: 'Upload settings', act: 'upload', confirm: true }, { label: 'Compare', act: 'compare' }, { label: 'Disconnect', act: 'disconnect' },
 ];
 function fixCardButtons(list) {
   if (!Array.isArray(list)) return null;
   const txt = (s, n) => String(s ?? '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, n);
   return list.filter(b => b && CARD_ACTS.includes(b.act)).slice(0, 24).map(b => {
-    const o = { label: txt(b.label, 24) || b.act, act: b.act };
+    // (Upload settings was Upload design; a button with no label of its own says what it does)
+    let label = txt(b.label, 24);
+    if (b.act === 'upload' && (!label || /^upload( design)?$/i.test(label))) label = 'Upload settings';
+    const o = { label: label || b.act, act: b.act };
     if ((b.act === 'arm' || b.act === 'fly') && txt(b.on, 24)) o.on = txt(b.on, 24);
     if (b.act === 'send') o.cmd = txt(b.cmd, CARD_TEXT_MAX);
     if (b.confirm) o.confirm = true;
@@ -853,7 +856,7 @@ function simMapText(s) {
   txtIn(nav, s); return nav.nav_map_text(brt.t) ? cstr(nav, nav.txt_ptr(), 200) : null;
 }
 // The simulated ESP32's settings (KEY → VALUE, as `show` gives them): what it was last given, as the real one keeps
-// its flash. Both start, once a page, as the design is then (installed with it); Upload design changes them; later
+// its flash. Both start, once a page, as the design is then (installed with it); Upload settings changes them; later
 // edits to the design don't, so Compare with the drone shows them until the next upload.
 let simEspSettings = null;
 function simDroneSeed() {

@@ -198,7 +198,7 @@ function rltApply() {
   }
   rltRefresh('rope-lift');
   rlt.applied = true;
-  rlt.msg = `Saved in the design: every motor's card now holds the drone at ${Math.round(a.hoverU * 100)}% (they lift ${a.ratio.toFixed(2)}× what they did)${out.length ? ' (' + out.join('; ') + ')' : ''}. Forget puts the old cards back. ${sptWhere() === 'live' ? 'Upload design puts the corrected model on the drone.' : 'On the real drone, Upload design puts it there.'}`;
+  rlt.msg = `Saved in the design: every motor's card now holds the drone at ${Math.round(a.hoverU * 100)}% (they lift ${a.ratio.toFixed(2)}× what they did)${out.length ? ' (' + out.join('; ') + ')' : ''}. Forget puts the old cards back. ${sptWhere() === 'live' ? 'Upload settings puts the corrected model on the drone.' : 'On the real drone, Upload settings puts it there.'}`;
   rlt.tone = 'ok'; renderRopeLift();
 }
 // Forget: every card fitted on the rope back to what it was before.

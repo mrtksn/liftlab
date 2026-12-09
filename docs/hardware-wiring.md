@@ -104,7 +104,7 @@ armed. Without all six side poses, only the mount and one gain for all three axe
   The gyro's offset is still measured at power-up when it's still; the saved one is for a start while moving.
 - **Level** set to the mount (`level=off`) and `level_yaw` to 0, so how it sits at power-up no longer matters.
 
-**Upload design** (or Install) puts it on the drone. The IMU card shows the calibration and can clear it. Needs flight
+**Upload settings** (or Install) puts it on the drone. The IMU card shows the calibration and can clear it. Needs flight
 firmware with wiring version 20.
 
 ### When the IMU stops answering
@@ -152,7 +152,7 @@ Real outputs and onboard IMU, barometer, compass and ToF drivers currently live 
 
 Add **ToF rangefinder** in Airframe. The default is the flight-core ESP32's shared I²C bus at 7-bit address `0x52`. To record a Pi connection, open the rangefinder under **Computers → Sensors** and assign it to the Pi. Computers shows the bus pins and lets you select another address for a reconfigured module. Connect SDA, SCL and GND, and supply the module within its 3.3–5 V rating. Use a bidirectional level shifter if the module side has 5 V I²C pull-ups. Leave the module's UART leads disconnected for I²C. [HCJ TOF250 datasheet](https://mechaimage.godohosting.com/mecha_datasheets/584095/TOF250%20datasheet.pdf)
 
-**Raspberry Pi.** The default header bus uses GPIO 2 (physical pin 3) for SDA and GPIO 3 (physical pin 5) for SCL. `dfb_pi --range tof250:/dev/i2c-1:0x52` reads it at 10 Hz and gives it to the navigation as the downward flow camera's rangefinder: the height above the ground near it, from which the barometer's offset is learned for higher up (see [the Pi suite](pi-suite.md)); `liftlab send flight height` shows the rangefinder, the barometer and the fused height side by side. Upload design sends the ESP32 `tof=-1` to clear any previous ESP32 rangefinder assignment. Older firmware can ignore this reset when the design has no ESP32 rangefinder.
+**Raspberry Pi.** The default header bus uses GPIO 2 (physical pin 3) for SDA and GPIO 3 (physical pin 5) for SCL. `dfb_pi --range tof250:/dev/i2c-1:0x52` reads it at 10 Hz and gives it to the navigation as the downward flow camera's rangefinder: the height above the ground near it, from which the barometer's offset is learned for higher up (see [the Pi suite](pi-suite.md)); `liftlab send flight height` shows the rangefinder, the barometer and the fused height side by side. Upload settings sends the ESP32 `tof=-1` to clear any previous ESP32 rangefinder assignment. Older firmware can ignore this reset when the design has no ESP32 rangefinder.
 
 **ESP32.** Install the updated flight firmware and send the wiring settings. The console setting is `tof=82` at the factory address or `tof=-1` to disable it. Open **Install / export → Its messages** to see the reading over USB. The firmware polls at 10 Hz and reports metres, out of range, or unavailable. The module may cap a return at 2.50 m. Check the reading against a wall at a measured distance. [HCJ I²C example](https://blog.csdn.net/HCJ_Application/article/details/124678978)
 
