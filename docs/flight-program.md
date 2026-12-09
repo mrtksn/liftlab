@@ -1,16 +1,22 @@
 # The flight program
 
-`examples/fc-ide/flight-pi.json` flies the drone from LiftLab's controls. Its ESP32 side (`tick`) does these:
-- starts the motors individually or together
-- lifts off to a set height, on the accelerometer until the ToF can read
-- holds that height
-- lands
+`examples/fc-ide/flight-pi.json` flies the drone from LiftLab's controls. The Pi flies the flight; the ESP32 keeps
+the drone level and safe.
 
-Its Pi side (`pi`) does these:
+Its Pi side (`pi`, at 100 Hz) does these:
+- arms the motors, one after another or together, and runs the motor test (`flightPi`)
+- lifts off to a set height, on the accelerometer until the ToF can read, holds that height, and lands (`climb`)
 - holds the drone's place on the camera's flow
 - moves it by the sticks and by commands ([fly-commands.md](fly-commands.md))
 - tunes its gains ([autotune.md](autotune.md))
 - watches for oscillation and turns the gains down while it lasts
+
+Its ESP32 side (`tick`, at 1 kHz) does these:
+- the attitude, the calibration, and the height estimate (accelerometer, ToF, barometer)
+- the level loop and the heading, at the collective the Pi asks for
+- auto-tune's relays: they push the drone and measure its swings at 1 kHz. The Pi sees the gyro only 100 times a
+  second, too few to time the pushes or see a swing's third harmonic, which the model needs.
+- safety: it stops the motors on its own (below), and lands by itself if the Pi goes quiet in flight
 
 It grew from `position-hold-pi.json`, and keeps its attitude loop, position hold, commands and auto-tune.
 
@@ -24,7 +30,7 @@ The drone card and the flight keys reach the program. These panel knobs carry a 
 
 | LiftLab | the program's knob | what it does |
 |---|---|---|
-| drone card **Arm** | `arm` (switch) | starts the selected sequence. Off stops all motors immediately in any phase |
+| drone card **Arm** | `arm` (switch) | starts the selected sequence. Off stops all motors immediately in any phase (the ESP32 does that itself) |
 | **Sequential arming** | `sequential` (switch, defaults on) | On starts outputs 1 through 4 in order. Off starts all four together. Arm samples this setting once per attempt |
 | drone card **Take off / Land** | `fly` (switch) | on: lifts off to `liftHeight`. Off: lands, then idles |
 | **Hold** (Space), the card's Hold | `stop` (button) | ends any command and holds where it is |
@@ -50,12 +56,13 @@ It changes only when you calibrate again. **Set level** on its own changes nothi
 flies on until **Set nose up** completes the new one. A drone that was never calibrated refuses to arm with
 "calibrate first" (`phase` −2 or −1).
 
-The drone card's **Arm** runs the program if it is loaded but not running (Ready, or held after a panic). When the
-program refuses to arm, the card shows why and turns the switch back off.
+The drone card's **Arm** runs the program if it is loaded but not running (Ready, or held after a panic). The Pi
+waits up to `fcWait` (0.5 s) for the ESP32's telemetry to say it runs before it judges the Arm. When the program
+refuses to arm, the card shows why and turns the switch back off.
 
 ## The phases
 
-`phase` shows where it is:
+`phase` (the Pi's) shows where it is:
 
 | phase | | |
 |---|---|---|
@@ -67,12 +74,13 @@ program refuses to arm, the card shows why and turns the switch back off.
 | 5 | flying | holds its height. The sticks fly it; with none, the Pi holds its place |
 | 6 | landing | down at `landSpeed` (0.35 m/s). Below `landSlowH`, or with no ToF reading, at `landSlow` (0.2 m/s). Back to 2 once it stands |
 | 7 | manual | the Manual throttle switch, from 2 |
+| 8 | the ESP32 lands it | the Pi lost sight of the ESP32 in flight (no telemetry for `fcStale`, 0.1 s), or the ESP32 lost the Pi. Back to 0 once it is down |
 
 This example uses the toy ESC profile. Match `escStop` (550 µs), `escMin` (1070 µs) and `escMax` (1940 µs) to the board settings and the bench ESC configuration. Zero throttle sends the stop pulse, including during the initial hold and on unselected motors. Positive throttle uses the running range. The normalized motor graph displays both stop and the bottom of the running range as zero. Check the raw output pulses when diagnosing unexpected rotation.
 
 With Arm off, the Flight tab’s **Motor Test** panel drives one selected motor or **All** at the test slider setting while held. Release the button to stop. The panel sends `testMotor` (0 released, 1–4 individual, 5 all) and `testThrottle`. Release the test before arming. Gyro bias learning and calibration pause during a test.
 
-The console echoes changes to **Sequential arming** as received by the controller. The ON or OFF message at Arm shows which mode the sequence uses. Each motor reports its requested pulse width in microseconds at start, ramp-down and idle. A disarm reports the reason and the previous phase. These messages describe commands. A stalled motor can still have a normal idle command because the program has no RPM feedback.
+The console echoes changes to **Sequential arming** as received by the Pi. The ON or OFF message at Arm shows which mode the sequence uses. Each motor reports its requested pulse width in microseconds at start, ramp-down and idle. A disarm reports the reason and the previous phase. These messages describe commands. A stalled motor can still have a normal idle command because the program has no RPM feedback.
 
 Each motor starts straight at a throttle above idle, not on a ramp from zero. A sensorless ESC can't reliably start a
 motor on a trickle of throttle: the motor twitches and stops, a different one each time. One motor at a time also
@@ -84,12 +92,45 @@ Arming is refused, with the reason in the console and on the drone card, in thes
 - moving
 - Take off already on
 - Manual already on
-- Motor Test selected, panic active, or an output count other than four
-- latest IMU sample older than 50 ms
+- Motor Test selected
+- the ESP32 not running its program, or no telemetry from it
+
+Panic, an output count other than four, or an IMU sample older than 50 ms: the ESP32 never starts a motor and says
+why ("motors stopped: …"), and the Pi disarms ("the flight controller stopped the motors").
 
 Wait for armed idle before switching on **Take off** or **Manual**. If you switched either on during startup, turn it off and select it again after idle. Keep the other switch off. Manual checks the throttle when you select it. If the slider is above idle, lower it and switch Manual off and on again.
 
-Returning to armed idle commands idle on all four outputs on that same controller tick, including cancelled lift-off, touchdown and leaving Manual.
+Returning to armed idle commands idle on all four outputs in the same step of the Pi (one knob frame), including cancelled lift-off, touchdown and leaving Manual. It never goes through a stop pulse on the way.
+
+## The Pi and the ESP32
+
+The Pi tells the ESP32 what to do with the motors through two knobs:
+- `cmd`:
+  - 0 stopped
+  - 2 lifting off (level held, no I terms)
+  - 3 flying (level held, at the collective `col`)
+  - 4 plus a base-3 digit for each motor (motor 1 the lowest digit): 0 stop pulse, 1 `idle`, 2 `col`. This is
+    arming, idling and the motor test. 4 is all stopped, 44 all at `col`.
+  - −1: no Pi. The value it falls back to when the Pi's program isn't running.
+- `col`: the collective, 0 to 1
+
+The Pi sets 16 knobs in all, the most the runtime takes. Its gains go as `rollP` … `pitchD`; 0 means the sliders fly.
+Auto-tune's pushes are `tunePushR` and `tunePushP`; over 0, the relays swing.
+
+The ESP32 stops the motors at once, whatever the Pi asks, on any of these:
+- the Arm switch off. A held Motor Test is the exception, and its throttle is capped at the test slider's.
+- a panic, or not 4 outputs
+- the IMU quiet
+- tipping over: past `tiltAbort` for 0.1 s on the ground, past `crashTilt` for `crashTime` in flight
+
+Stopped like that, it stays stopped until the Pi has seen it and asked for 0.
+
+In flight it lands by itself if the knobs stop coming for `linkLost` (0.5 s: the Pi, or the link through it, gone) or
+the Pi's program stops. It holds level, comes down at `landSlow` on its own height estimate and the throttle it
+hovered on (`colTau`), and stops the motors once it is down. On the ground the same loss just stops the motors. Arm
+off still stops them at once while it lands itself.
+
+`mode` (the ESP32's) shows its side: 0 stopped, 2 motors on the ground, 3 lifting off, 4 flying, 6 landing by itself.
 
 ## Lift-off
 
@@ -138,7 +179,7 @@ straight away.
 
 It leaves an axis alone while a stick moves it (and half a second after), during auto-tune, and on the ground. The
 Pi shows each axis's P scale (`guardR`, `guardP`) and the number of cuts (`guardCuts`), and logs each cut with the
-swing and the new scales. The gains go to the ESP32 as auto-tune's do (`useTuned`, `rollP` … `pitchD`). Switch the
+swing and the new scales. The gains go to the ESP32 as auto-tune's do (`rollP` … `pitchD`). Switch the
 guard off to fly the sliders' gains as they are.
 
 On the bench, a drone 15 ms slower in its loop than the default gains suit oscillates at 4.7 Hz, ±15°. With the
@@ -148,8 +189,11 @@ guard on, two cuts (to 60 %) make it level. D turned up to 0.3 buzzes fast: the 
 
 `node tools/test_flight_pi.js` flies it on the bench (`tools/flight_pi_bench.js`, with a ToF that reads only from
 0.5 m). It checks:
-- the sizes
-- calibration and arming refusals
+- the sizes, and that the Pi sets at most 16 knobs
+- the motor test
+- calibration and arming refusals, and an Arm that comes with Run
+- each idle transition within one step of the Pi, never through a stop pulse
+- a stale IMU (the ESP32 never starts a motor)
 - the arming order and levels
 - lift-off, hold and the four sticks
 - landing and a second lift-off
@@ -157,6 +201,9 @@ guard on, two cuts (to 60 %) make it level. D turned up to 0.3 buzzes fast: the 
 - a drift corrected during lift-off
 - a drone too heavy to lift
 - no ToF at all
+- the Pi's program stopping, and the knobs stopping, in flight: the ESP32 lands by itself
+- a 15 ms delay each way between the Pi and the ESP32 (`flightBench({ piLag })`)
+- auto-tune, with and without that delay
 - the oscillation guard, both ways
 
 `node tools/flight_pi_bench.js` flies it once and prints what it said.

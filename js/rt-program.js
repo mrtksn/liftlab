@@ -314,7 +314,9 @@ function rtPiImage(C, opts = {}) {
   let tests = [];
   // (its self-test may be bigger than the ESP32's: the Pi's image has room for it)
   try { tests = rnMakeTests(P, [{ key: 'pi', args: [{}, rtPiSampleS(C.panel), knobs, 1 / C.panel.pi.hz] }], opts.maxFloats || 1200); } catch (e) { tests = []; }
-  const img = rnImage(P, { keys: ['pi'], tests, packState: RT_STATE_MAX });
+  let img = rnImage(P, { keys: ['pi'], tests, packState: RT_STATE_MAX });
+  // (a program that fits without its self-test goes without it)
+  if (img.length > RT_PI_IMG_MAX && tests.length) { tests = []; img = rnImage(P, { keys: ['pi'], tests, packState: RT_STATE_MAX }); }
   return { img, bytes: img.length, tooBig: img.length > RT_PI_IMG_MAX, steps: P.fns.pi.maxSteps, tests: tests.length };
 }
 // A program's id, as the runtime reckons it from the image it loads (rt_core.c rt_image_id): its FNV-1a hash folded to

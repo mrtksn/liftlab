@@ -1,10 +1,13 @@
 // The flight program (examples/fc-ide/flight-pi.json, docs/flight-program.md) on the bench (js/fc-bench.js), with a
-// rangefinder that reads only from 0.5 m, as the real drone's: it fits both runtimes; calibrates; refuses to arm when
-// it shouldn't; arms the motors individually or together; lifts off on the accelerometer, the
-// ToF taking over at 0.5 m, to the lift-off height without overshooting; holds it and its place (the Pi); the sticks
+// rangefinder that reads only from 0.5 m, as the real drone's. The Pi flies the flight (arming, the motor test,
+// lift-off, the height, landing, auto-tune); the ESP32 keeps it level and safe. It fits both runtimes; calibrates;
+// refuses to arm when it shouldn't; arms the motors individually or together; lifts off on the accelerometer, the
+// ToF taking over at 0.5 m, to the lift-off height without overshooting; holds it and its place; the sticks
 // climb, move and turn it, and a stick during lift-off corrects a drift; lands and idles; lifts off quicker the second
 // time (the hover learnt); a drone too heavy to lift goes back to idle; with no ToF at all it lands; Arm off stops
-// the motors at once; the oscillation guard calms a drone that oscillates and leaves a good one alone.
+// the motors at once; the ESP32 lands by itself when the Pi's program stops or the knobs stop coming; it all works
+// with a delay on the link between the Pi and the ESP32; auto-tune finds its gains; the oscillation guard calms a
+// drone that oscillates and leaves a good one alone.
 //   node tools/test_flight_pi.js
 'use strict';
 const { flightBench, D } = require('./flight_pi_bench.js');
@@ -21,7 +24,9 @@ const f2 = x => x.toFixed(2);
     `the flight controller's side within an ESP32-S3's runtime: ${C.P.code.length}/${RT_CODE_MAX} words, ${C.P.arenaSize}/${RT_ARENA_MAX} numbers, ${im.bytes} bytes`);
   CHECK(!pim.tooBig && C.pi.P.code.length <= RT_PI_CODE_MAX && C.pi.P.arenaSize <= RT_PI_ARENA_MAX,
     `the Pi's side within its runtime: ${C.pi.P.code.length}/${RT_PI_CODE_MAX} words, ${pim.bytes}/${RT_PI_IMG_MAX} bytes`);
-  CHECK(C.panel.knobs.length <= RT_KNOB_MAX && C.panel.show.length <= RT_SHOW_MAX, `${C.panel.knobs.length} knobs, ${C.panel.show.length} values shown`);
+  CHECK(C.panel.knobs.length <= RT_KNOB_MAX && C.panel.show.length <= RT_SHOW_MAX && C.pi.layout.sets.length <= RT_OUT_MAX,
+    `${C.panel.knobs.length} knobs, ${C.panel.show.length} values shown, the Pi sets ${C.pi.layout.sets.length}`);
+  CHECK(C.P.code.length < RT_CODE_MAX - 1000, `the ESP32 has room to spare: ${RT_CODE_MAX - C.P.code.length} words free`);
   const pilot = Object.fromEntries(C.panel.knobs.filter(k => k.pilot).map(k => [k.pilot, k.name]));
   const sticks = Object.fromEntries(C.panel.knobs.filter(k => k.stick).map(k => [k.stick, k.name]));
   CHECK(pilot.arm === 'arm' && pilot.fly === 'fly' && pilot.hold === 'stop' && ['climb', 'roll', 'pitch', 'yaw'].every(k => sticks[k] === k),
@@ -74,14 +79,22 @@ const f2 = x => x.toFixed(2);
   CHECK(F.phase() === 0 && F.saidAny(/Take off is on/), 'Take off on while arming: refused');
   F.set({ arm: 0, fly: 0 }); F.run(0.1); F.mark(); F.set({ arm: 1 }); F.run(0.2);
   CHECK(F.phase() === 1, 'then it arms');
+  // Arm with Run (the drone card does both): the Pi waits for the flight controller's telemetry to say it runs
+  F.set({ arm: 0 }); F.run(0.1); F.B.ctl('panic'); F.run(0.1); F.mark();
+  F.set({ arm: 1 }); F.run(0.02); F.B.ctl('clear'); F.run(0.2);
+  CHECK(F.phase() === 1 && !F.saidAny(/arm refused/), 'Arm together with Run: it waits for the flight controller to run, then arms');
+  F.set({ arm: 0 }); F.run(0.1); F.B.ctl('panic'); F.mark(); F.set({ arm: 1 }); F.run(0.7);
+  CHECK(F.phase() === 0 && F.saidAny(/arm refused: the flight controller is not running/), 'Arm while it stays panicked: refused after half a second, and says why');
 }
 
-// Exercise the exact tick of each idle transition. A single stop pulse can disappear between telemetry frames.
+// Each idle transition takes effect within one step of the Pi (10 ms) and goes straight to idle on all four, never
+// through a stop pulse (a single one can disappear between telemetry frames).
 {
   const B = flightBench();
-  const idle = B.consts.escMin + B.consts.idle * (B.consts.escMax - B.consts.escMin);
-  const atIdle = () => B.phase() === 2 && B.B.sent.every(us => Math.abs(us - idle) < 0.01);
-  const tick = () => B.run(1 / B.B.cfg.rate);
+  const idleUs = B.consts.escMin + B.consts.idle * (B.consts.escMax - B.consts.escMin);
+  const atIdle = () => B.phase() === 2 && B.B.sent.every(us => Math.abs(us - idleUs) < 0.01);
+  // one step of the Pi; whether an output stopped on the way
+  const step = () => { let stopped = false; B.run(0.01, () => { if (B.B.sent.some(us => us === B.consts.escStop)) stopped = true; }); return stopped; };
   B.run(0.5);
   B.set({ arm: 1, sequential: 0 });
   B.run(1.2);
@@ -89,13 +102,13 @@ const f2 = x => x.toFixed(2);
   B.run(1);
   CHECK(atIdle(), 'Take off during startup cannot queue lift-off');
   B.set({ fly: 0 });
-  tick();
+  step();
   B.set({ fly: 1 });
   B.run(0.03);
   CHECK(B.phase() === 3, 'a fresh Take off after idle starts lift-off');
   B.set({ fly: 0 });
-  tick();
-  CHECK(atIdle(), 'cancelling lift-off commands idle on the same tick');
+  const s1 = step();
+  CHECK(atIdle() && !s1, 'cancelling lift-off commands idle within a step, never a stop pulse');
   B.set({ arm: 0 });
   B.run(0.5);
   B.set({ arm: 1 });
@@ -104,21 +117,21 @@ const f2 = x => x.toFixed(2);
   B.run(1);
   CHECK(atIdle(), 'Manual during startup cannot queue high throttle');
   B.set({ manual: 0 });
-  tick();
+  step();
   B.set({ manual: 1 });
-  tick();
+  step();
   CHECK(atIdle() && B.saidAny(/manual refused/), 'Manual checks throttle again on entry');
   B.set({ throttle: 0 });
-  tick();
+  step();
   CHECK(atIdle(), 'lowering throttle alone cannot activate a refused Manual request');
   B.set({ manual: 0 });
-  tick();
+  step();
   B.set({ manual: 1 });
-  B.run(0.01);
+  step();
   CHECK(B.phase() === 7, 'fresh Manual at low throttle works');
   B.set({ manual: 0 });
-  tick();
-  CHECK(atIdle(), 'leaving Manual commands idle on the same tick');
+  const s2 = step();
+  CHECK(atIdle() && !s2, 'leaving Manual commands idle within a step, never a stop pulse');
 }
 {
   const B = flightBench();
@@ -131,9 +144,10 @@ const f2 = x => x.toFixed(2);
   };
   B.run(0.1);
   B.set({ arm: 1 });
-  B.run(1 / B.B.cfg.rate);
-  CHECK(B.phase() === 0 && B.saidAny(/stale IMU/) && B.B.sent.every(us => us === B.consts.escStop),
-    'stale IMU refuses Arm on the first tick');
+  let spun = false;
+  B.run(0.3, () => { if (B.B.sent.some(us => us !== B.consts.escStop)) spun = true; });
+  CHECK(!spun && B.phase() === 0 && B.saidAny(/motors stopped: stale IMU/) && B.saidAny(/the flight controller stopped the motors/),
+    'a stale IMU: the ESP32 never starts a motor and says why, and the Pi disarms');
 }
 
 // Longer ramps must extend the sequence. Changing the switch takes effect on the next arm.
@@ -151,7 +165,7 @@ const f2 = x => x.toFixed(2);
   B.set({ arm: 0 });
   B.run(0.1);
   CHECK(B.phase() === 0 && B.motors().every(u => u <= 0), 'disarming interrupts startup');
-  CHECK(B.saidAny(/FC received Sequential arming .*Arm 0/) && B.saidAny(/arming: Sequential ON/) &&
+  CHECK(B.saidAny(/received Sequential arming .*Arm 0/) && B.saidAny(/arming: Sequential ON/) &&
     B.saidAny(/disarmed: Arm switched off/) && B.saidAny(/stop command for motors 1-4, previous phase 1/),
     'the console confirms the switch change and explains the interrupted startup');
   B.mark();
@@ -164,9 +178,9 @@ const f2 = x => x.toFixed(2);
   CHECK(B.phase() === 1 && B.motors().every(u => Math.abs(u - 0.1) < 0.003), 'all four wait at idle');
   B.run(0.2);
   CHECK(B.phase() === 2, 'simultaneous startup finishes after one cycle');
-  const events = B.said().filter(line => /^motor [1-4] /.test(line));
+  const events = B.said().filter(line => /^pi: motor [1-4] /.test(line));
   CHECK(B.saidAny(/arming: Sequential OFF/) && events.length === 12 && [1, 2, 3, 4].every(i =>
-    ['start', 'ramp down', 'idle'].every(stage => events.some(line => line.startsWith(`motor ${i} ${stage} command, us `)))),
+    ['start', 'ramp down', 'idle'].every(stage => events.some(line => line.startsWith(`pi: motor ${i} ${stage} command, us `)))),
     'each motor reports its three pulse commands once in simultaneous mode');
 }
 
@@ -191,8 +205,8 @@ F.run(0.5); F.set({ arm: 1 });
   });
   const gaps = starts.slice(1).map((x, i) => x - starts[i]);
   CHECK(waitingStopped, 'ESC hold and motors waiting their turn use the exact stop pulse');
-  const events = F.said().filter(line => /^motor [1-4] /.test(line));
-  CHECK(events.length === 12 && events.every((line, i) => line.startsWith(`motor ${1 + Math.floor(i / 3)} ${['start', 'ramp down', 'idle'][i % 3]} command`)),
+  const events = F.said().filter(line => /^pi: motor [1-4] /.test(line));
+  CHECK(events.length === 12 && events.every((line, i) => line.startsWith(`pi: motor ${1 + Math.floor(i / 3)} ${['start', 'ramp down', 'idle'][i % 3]} command`)),
     'sequential logs finish each motor before reporting the next start');
   CHECK(early < 0.005 && Math.abs(starts[0] - 1) < 0.02 && gaps.every(g => Math.abs(g - 1) < 0.01) && overlap <= 1,
     `arming: a second at the ESC stop pulse, then the motors start at ${starts.map(x => x.toFixed(2)).join(', ')} s, 1 s apart, one at a time`);
@@ -298,6 +312,66 @@ let hover1, liftT1;
   G.run(16, () => { top = Math.max(top, G.z()); });
   CHECK(top < 1.3 && G.saidAny(/no height reading for/) && G.phase() === 2 && G.z() === 0,
     `no ToF and no camera: it climbed to ${f2(top)} m on the accelerometer and barometer, said so, and landed`);
+}
+
+// the Pi gone in flight: its program stops (its knobs go back to their values for no Pi), or the knobs stop coming
+// altogether (the link): the ESP32 lands by itself, level, slowly, and stops the motors once down
+{
+  const lost = how => {
+    const G = flightBench(); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(7); G.mark();
+    if (how === 'program') { const P = G.B.pi; P.stopped = 1; P.panic = true; P.out = G.B.piRun.C.pi.layout.sets.map(x => x.safe); }
+    else { const sensors = G.B.drone.sensors.bind(G.B.drone); G.B.drone.sensors = (...a) => { const x = sensors(...a); x[19] = 1; return x; }; }
+    let lean = 0, vDown = 0, vTouch = 0, prevZ = G.z(), tDown = -1; const t0 = G.B.drone.t, z0 = G.z();
+    G.run(12, () => {
+      const z = G.z(); lean = Math.max(lean, G.lean());
+      if (z > 0.1) vDown = Math.max(vDown, -G.B.drone.v[2]);
+      if (z > 0) vTouch = -G.B.drone.v[2];
+      if (tDown < 0 && z <= 0 && prevZ > 0) tDown = G.B.drone.t - t0; prevZ = z;
+    });
+    return { G, lean, vDown, vTouch, tDown, z0 };
+  };
+  for (const how of ['program', 'link']) {
+    const r = lost(how);
+    CHECK(r.G.saidAny(/no word from the Pi in flight/) && r.G.saidAny(/landed by itself/) && r.G.z() === 0 && r.G.B.sent.every(us => us === r.G.consts.escStop),
+      `the Pi's ${how === 'program' ? 'program stops' : 'knobs stop coming'} at ${f2(r.z0)} m: the ESP32 lands by itself (down ${f2(r.tDown)} s later) and stops the motors`);
+    CHECK(r.lean < 3 && r.vDown < 0.3 && r.vTouch < 0.3, `  level (${r.lean.toFixed(1)}°), down at ${f2(r.vDown)} m/s at most, touching down at ${f2(r.vTouch)} m/s`);
+  }
+  // on the ground the Pi gone just stops them; and Arm off stops them while it lands by itself
+  const G = flightBench(); G.run(0.5); G.set({ arm: 1 }); G.run(5.5);
+  const P = G.B.pi; P.stopped = 1; P.panic = true; P.out = G.B.piRun.C.pi.layout.sets.map(x => x.safe); G.run(0.01);
+  CHECK(G.B.sent.every(us => us === G.consts.escStop), 'idling and the Pi\'s program stops: the motors stop');
+  const H = flightBench(); H.run(0.5); H.set({ arm: 1 }); H.run(5.5); H.set({ fly: 1 }); H.run(7);
+  const sensors = H.B.drone.sensors.bind(H.B.drone); H.B.drone.sensors = (...a) => { const x = sensors(...a); x[19] = 1; return x; };
+  H.run(0.8); H.set({ arm: 0 }); H.run(0.002);
+  CHECK(H.show().mode === 0 && H.B.sent.every(us => us === H.consts.escStop), 'Arm off while it lands by itself: the motors stop at once');
+}
+
+// a 15 ms delay each way between the Pi and the ESP32 (the bench has none; the real link has a few ms): it still
+// arms, lifts off to its height, holds and lands as well
+{
+  const G = flightBench({ piLag: 0.015 });
+  G.run(0.5); G.set({ arm: 1 }); G.run(5.6);
+  const armed = G.phase() === 2 && G.motors().every(u => Math.abs(u - 0.1) < 0.005);
+  G.set({ fly: 1 }); let top = 0; G.run(8, () => { top = Math.max(top, G.z()); });
+  const held = G.phase() === 5 && Math.abs(G.z() - 0.8) < 0.04 && top < 0.9;
+  const z1 = G.z(), x0 = [G.B.drone.p[0], G.B.drone.p[1]]; G.run(3);
+  const still = Math.hypot(G.B.drone.p[0] - x0[0], G.B.drone.p[1] - x0[1]) < 0.06;
+  G.set({ fly: 0 }); let vTouch = 0; G.run(8, () => { if (G.z() > 0) vTouch = -G.B.drone.v[2]; });
+  CHECK(armed && held && still && G.phase() === 2 && G.z() === 0 && vTouch < 0.35,
+    `15 ms each way: armed, up to ${f2(z1)} m (highest ${f2(top)}), held, landed at ${f2(vTouch)} m/s`);
+}
+
+// auto-tune, run by the Pi on the ESP32's relays: it finds the gains, flies on them, and the swings stay small;
+// with the link's delay too
+for (const lag of [0, 0.015]) {
+  const G = flightBench(lag ? { piLag: lag } : {});
+  G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); G.mark(); G.press('autotune');
+  let lean = 0; const t0 = G.B.drone.t;
+  const end = G.until(() => G.saidAny(/autotune (done|failed)/), 40, () => { lean = Math.max(lean, G.lean()); });
+  G.run(5, () => { lean = Math.max(lean, G.lean()); });
+  const s = G.show();
+  CHECK(G.saidAny(/autotune done/) && s.rollP > 0.25 && s.rollP < 0.6 && s.pitchP > 0.5 && s.pitchP < 1.1 && lean < 3 && G.phase() === 5,
+    `auto-tune${lag ? ' (15 ms each way)' : ''}: done in ${f2(end - t0)} s, roll P ${f2(s.rollP)} pitch P ${f2(s.pitchP)}, at most ${lean.toFixed(1)}°`);
 }
 
 // the oscillation guard: a drone whose loop is 15 ms slower (the default gains oscillate on it)

@@ -18,6 +18,7 @@ function flightBench(opt = {}) {
   if (C.errors.length) throw new Error('compile: ' + JSON.stringify(C.errors));
   const bench = { ...JSON.parse(proj.bench), rope: { on: false }, ...(opt.bench || {}) };
   const B = new FcBench(benchConfig(bench)); B.load(C, proj.files); B.ctl('clear');
+  if (opt.piLag) piLag(B, opt.piLag);
   const names = C.panel.knobs.map(k => k.name), def = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
   const F = { B, C, proj, consts, k: {}, logs: 0, each: null };
   F.show = () => ({ ...Object.fromEntries(C.panel.show.map((n, i) => [n, +B.show[i]])), ...Object.fromEntries(C.panel.pi.show.map((n, i) => [n, +(B.pi.show[i] ?? 0)])) });
@@ -35,6 +36,24 @@ function flightBench(opt = {}) {
   F.mark = () => { F.logs = B.logs.length; };
   F.saidAny = re => F.said().some(x => re.test(x));
   return F;
+}
+// The link between the Pi and the flight controller, lag s each way (the bench has none): the Pi sees the flight
+// controller's show as it was lag ago, and what it sets reaches the flight controller lag later.
+function piLag(B, lag) {
+  const seen = [], due = [], piTick = B.piTick.bind(B);
+  let now = B.pi.out.slice();
+  B.piTick = function (knobs) {
+    const t = this.drone.t, show = this.show;
+    seen.push({ t, show: show.slice() });
+    while (seen.length > 1 && seen[1].t <= t - lag) seen.shift();
+    this.show = seen[0].show;
+    const before = this.pi.out;
+    piTick(knobs);
+    this.show = show;
+    if (this.pi.out !== before) due.push({ t: t + lag, out: this.pi.out.slice() });
+    while (due.length && due[0].t <= t + 1e-9) now = due.shift().out;
+    this.pi.out = now;
+  };
 }
 const fmtV = v => ArrayBuffer.isView(v) || (v && typeof v === 'object' && !Array.isArray(v)) ? (v.length === 1 || Object.keys(v).length === 1 ? fmtV(v[0]) : fmtV(Array.from(Object.values(v)))) : Array.isArray(v) ? '[' + v.map(fmtV).join(', ') + ']' : typeof v === 'number' ? (Math.abs(v) >= 100 || Number.isInteger(v) ? String(Math.round(v * 100) / 100) : v.toFixed(3)) : JSON.stringify(v);
 
