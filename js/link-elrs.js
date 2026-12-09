@@ -77,6 +77,7 @@ function elrsStep(dt, t) {
   if (radio.rfAt < 0 || t - radio.rfAt > 0.02) { const r = elrsRf(); radio.rf = r; radio.rfAt = t; }
   const r = radio.rf, on = cargo.power, pUp = on ? elrsP(r.margin) : 0, pDown = on ? elrsP(r.margin - 1) : 0;   // (the receiver's antenna is a little worse; with no power on the drone, nothing at all)
   const period = 1 / radioCfg.rate, air = ELRS_AIR[radioCfg.rate] || 0.003;
+  if (elrs.nextPkt < t - 1) elrs.nextPkt = t;                        // (behind by more than a second: a clock reset or a stall. From now, not every packet missed, one at a time)
   while (elrs.nextPkt <= t + 1e-9) {
     const tp = elrs.nextPkt;                                         // this packet goes now and arrives `air` later
     elrs.nextPkt += period; elrs.k++;

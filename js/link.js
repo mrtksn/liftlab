@@ -70,7 +70,7 @@ function radioOn2(fn, quiet) {
 }
 function radio2Reset() {
   Object.assign(radio2, { pk: {}, elrs: {}, parts: { rf: null, rfAt: -1, lqUp: 0, lqDown: 0, dropRun: null, toBoard: [], toGround: [] } });
-  if (radioTwo()) radioOn2(() => radioModel().reset());
+  if (radioTwo()) radioOn2(() => { const M = radioModel(); M.reset(); if (M.resume) M.resume(radio.t || 0); });   // (from now: a clock left at 0 would replay every packet since)
 }
 // The second link's settings changed (the Ground tab, the agent): both ends set up again with it.
 function boardsRadioCfg2() {
