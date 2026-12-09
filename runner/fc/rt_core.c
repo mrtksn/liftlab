@@ -60,12 +60,13 @@ void rt_init(rt_core *R, float *arenas[2], uint32_t arena_cap, int32_t *codes[2]
   memset(R, 0, sizeof *R);
   for (int k = 0; k < 2; k++) { R->arena[k] = arenas[k]; R->code[k] = codes[k]; R->fi[k] = -1; }
   R->arena_cap = arena_cap; R->code_cap = code_cap;
-  R->act = R->cand = -1; R->hb_s = 0.5f; R->period_s = 0.001f; R->shadow_s = 1.0f; R->knob_t = -1e9;
+  R->act = R->cand = -1; R->out_list = RT_OUT_MAX; R->hb_s = 0.5f; R->period_s = 0.001f; R->shadow_s = 1.0f; R->knob_t = -1e9;
   R->panic = 1; say(R, "started: no program yet%s", 0, 0);
   for (int k = 0; k < RT_SITES; k++) R->tok[k] = RT_LOG_HZ;
 }
 
-/* tick as the runtime calls it: tick(st, s, knobs, dt) → { out: list of RT_OUT_MAX, show: n numbers, panic } */
+/* tick as the runtime calls it: tick(st, s, knobs, dt) → { out: list of RT_OUT_MAX, show: n numbers, panic } (pi's
+ * out: a list of R->list[slot]) */
 static const char *check_tick(const rn_prog *P, int fi) {
   if (fi < 0) return "the program has no tick";
   const rn_fn *f = &P->fn[fi];
@@ -78,15 +79,16 @@ static const char *check_tick(const rn_prog *P, int fi) {
   return 0;
 }
 
-static const char *check_pi(const rn_prog *P, int fi) {
+static const char *check_pi(const rn_prog *P, int fi, int list) {
   if (fi < 0) return "the program has no pi";
+  if (list > RT_OUT_CAP) return "it sets more knobs than this Pi's runtime takes (build it with RT_OUT_CAP=32)";
   const rn_fn *f = &P->fn[fi];
   if (f->n_args != 4) return "pi takes st, s, knobs, dt";
   if (f->arg_addr[0] >= 0) return "pi's first input isn't its memory (st)";
   if (f->arg_size[1] < RT_PI_S_BASE || f->arg_size[1] > RT_PI_S_BASE + RT_SHOW_MAX) return "pi's s isn't what this runtime gives (another version?)";
   if (f->arg_size[2] > RT_KNOB_MAX) return "more knobs than the runtime takes";
   if (f->arg_size[3] != 1) return "pi's dt isn't a number";
-  if (f->ret_size < RT_RET_MIN || f->ret_size > RT_RET_MIN + RT_SHOW_MAX) return "pi doesn't return { out, show, panic } as this runtime reads it";
+  if (f->ret_size < 2 + list || f->ret_size > 2 + list + RT_SHOW_MAX) return "pi doesn't return { out, show, panic } as this runtime reads it";
   return 0;
 }
 
@@ -103,11 +105,11 @@ int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn) {
   rn_prog *P = &R->P[s];
   int e = rn_load(P, img, len, R->arena[s], R->arena_cap, R->code[s], R->code_cap);
   if (e) { rt_fmt(why, whyn, "rejected: %s", rn_error_text(e)); return -1; }
-  const int fi = rn_find(P, R->pi ? "pi" : "tick"); const char *bad = R->pi ? check_pi(P, fi) : check_tick(P, fi);
+  const int fi = rn_find(P, R->pi ? "pi" : "tick"); const char *bad = R->pi ? check_pi(P, fi, R->out_list) : check_tick(P, fi);
   if (bad) { rt_fmt(why, whyn, "rejected: %s", bad); return -1; }
   float worst = 0; e = rn_selftest(P, img, len, 1e-2f, &worst);
   if (e) { rt_fmt(why, whyn, "rejected: %s", rn_error_text(e)); return -1; }
-  R->fi[s] = fi; R->img_id[s] = rt_image_id(img, len);
+  R->fi[s] = fi; R->img_id[s] = rt_image_id(img, len); R->list[s] = R->out_list;
   RT_FENCE();
   R->pending = s + 1;
   rt_fmt(why, whyn, "checked and self-tested: %ld steps at most a tick", (long)P->fn[fi].max_steps);
@@ -249,12 +251,12 @@ static const char *run(rt_core *R, int k, float dt, int debug, float *out, int *
   if (k == R->act) R->steps = P->steps;
   if (e) return rn_error_text(e);
   const float *ret = A + f->ret_addr;
-  int n = (int)ret[0]; if (!(ret[0] >= 0) || n > RT_OUT_MAX) return "out has more values than outputs";
+  int n = (int)ret[0]; if (!(ret[0] >= 0) || n > R->list[k]) return "out has more values than outputs";
   if (n > R->n_out) n = R->n_out;
   for (int i = 0; i < n; i++) { if (!fin(ret[1 + i])) return "an output that isn't a finite number"; out[i] = ret[1 + i]; }
   *n_out = n;
-  *n_show = f->ret_size - RT_RET_MIN;
-  for (int i = 0; i < *n_show; i++) show[i] = ret[1 + RT_OUT_MAX + i];
+  *n_show = f->ret_size - 2 - R->list[k];
+  for (int i = 0; i < *n_show; i++) show[i] = ret[1 + R->list[k] + i];
   const float pn = ret[f->ret_size - 1];
   if (!fin(pn)) return "panic isn't a number";
   *want_panic = pn != 0;
@@ -287,7 +289,7 @@ static void step_body(rt_core *R, float dt) {
   if (R->tr_cap && R->tr_n + 8 > RT_TRACE_CAP) R->tr_cap = 0;
   if (R->tr_cap) { R->tr_step_at = R->tr_n; put(R->trb, R->tr_n, &R->step, 4); R->tr_n += 8; }
   /* the program */
-  float out[RT_OUT_MAX], show[RT_SHOW_MAX]; int n = 0, ns = 0, wp = 0, ran = 0;
+  float out[RT_OUT_CAP], show[RT_SHOW_MAX]; int n = 0, ns = 0, wp = 0, ran = 0;
   if (R->act >= 0 && !R->stopped) {
     const char *bad = run(R, R->act, dt, 1, out, &n, show, &ns, &wp);
     if (bad) { R->stopped = 1; R->panic = 0; panic(R, "stopped: %s", bad, 0); }
@@ -310,7 +312,7 @@ static void step_body(rt_core *R, float dt) {
   }
   /* a new program, beside: its answers aren't used */
   if (R->cand >= 0) {
-    float o2[RT_OUT_MAX], s2[RT_SHOW_MAX]; int n2, ns2, wp2;
+    float o2[RT_OUT_CAP], s2[RT_SHOW_MAX]; int n2, ns2, wp2;
     const char *bad = run(R, R->cand, dt, 0, o2, &n2, s2, &ns2, &wp2);
     if (bad) { say(R, "the new program was rejected: %s (the old one runs on)", bad, 0); R->cand = -1; }
     else if ((R->shadow_t += dt) >= R->shadow_s) {

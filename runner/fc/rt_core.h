@@ -19,6 +19,11 @@
 #include "rt_flow.h"
 
 #define RT_OUT_MAX 16           /* output channels (js/rt-program.js RT_OUT_MAX) */
+#define RT_PI_OUT_MAX 32        /* knobs the Pi's program may set (js/rt-program.js RT_PI_OUT_MAX): its out holds this many
+                                   when it sets more than RT_OUT_MAX (else RT_OUT_MAX, as tick's) */
+#ifndef RT_OUT_CAP
+#define RT_OUT_CAP RT_OUT_MAX   /* the arrays' room for outputs: the Pi's build raises it to RT_PI_OUT_MAX (-DRT_OUT_CAP=32) */
+#endif
 #define RT_KNOB_MAX 64           /* knobs a panel may have (js/rt-program.js RT_KNOB_MAX; 32 before the knob count was
                                   * in the status line). They come in, 100 a second from the Pi: plenty of room. */
 #define RT_SHOW_MAX 32           /* values tick may show: they go out in its telemetry, 200 a second at 921600 baud, and
@@ -47,7 +52,7 @@ enum { RT_F_PANIC = 1, RT_F_STOPPED = 2, RT_F_PROGRAM = 4, RT_F_SHADOW = 8, RT_F
 /* RN_LINK_RT_TEL, little-endian floats: */
 enum { RT_T_STEP = 0, RT_T_TIME, RT_T_FLAGS, RT_T_WHY, RT_T_LOOP_US, RT_T_STEPS, RT_T_LOG_DROP, RT_T_KNOB_SEQ, RT_T_PROG, RT_T_NOUT, RT_T_NSHOW,
        RT_T_S /* RT_S_N floats of s, then n_out outputs as sent, then n_show values */ };
-#define RT_TEL_MAX (RT_T_S + RT_S_BASE + RT_OUT_MAX + RT_SHOW_MAX)
+#define RT_TEL_MAX (RT_T_S + RT_S_BASE + RT_OUT_CAP + RT_SHOW_MAX)
 
 typedef struct {
   float t, gyro[3], acc[3]; int imu_ok;
@@ -70,7 +75,8 @@ typedef struct {
 typedef struct {
   int pi;                      /* 0: the flight controller's tick; 1: the Pi's pi (set before loading) */
   /* set by the firmware */
-  int n_out; float safe[RT_OUT_MAX], lo[RT_OUT_MAX], hi[RT_OUT_MAX];   /* each output: its safe value and limits */
+  int n_out; float safe[RT_OUT_CAP], lo[RT_OUT_CAP], hi[RT_OUT_CAP];   /* each output: its safe value and limits */
+  int out_list;                /* the size of the out list in what the program returns (RT_OUT_MAX; the Pi's: set before loading) */
   float hb_s;                  /* panic when the knobs stop coming for this long (0: never) */
   float period_s;              /* the loop's period: a tick slower than twice it is late */
   float shadow_s;              /* a new program runs beside the old one this long first */
@@ -80,12 +86,13 @@ typedef struct {
   volatile int act, cand, pending;   /* slots (−1 none); pending: slot + 1 loaded and waiting for the loop */
   float shadow_t; uint32_t prog_id;  /* the running program's image id (0: none) */
   uint32_t img_id[2];          /* each slot's */
+  int list[2];                 /* each slot's out list size (out_list when it loaded) */
   volatile uint32_t kept_id;   /* set by the firmware: the program it keeps for its next start (0: none) */
   /* what happens */
   int panic, stopped; char why[96]; volatile uint32_t why_n;
   float knobs[RT_KNOB_MAX]; int n_knobs; uint32_t knob_seq; double knob_t;
   double t; uint32_t step; int32_t steps;   /* the last tick's steps */
-  float s[RT_SIN_MAX]; float out[RT_OUT_MAX]; uint32_t asked;   /* asked: times the program returned panic: 1 */ float show[RT_SHOW_MAX]; int n_show;
+  float s[RT_SIN_MAX]; float out[RT_OUT_CAP]; uint32_t asked;   /* asked: times the program returned panic: 1 */ float show[RT_SHOW_MAX]; int n_show;
   int late_n; float took_us;
   /* log() lines: records [u32 step][u16 site][u16 floats][floats] in a ring */
   uint8_t logb[RT_LOG_CAP]; volatile uint32_t log_w, log_r; uint32_t log_drop;

@@ -25,6 +25,9 @@ cc -O2 -Wall -Wextra -I. -Ifc -o "$T/test_rt_flow" fc/test_rt_flow.c -lm
 "$T/test_rt_flow"
 cc -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ifc -o "$T/test_rt" fc/test_rt.c fc/rt_core.c rn.c -lm
 "$T/test_rt" "$T"
+# as the Pi builds it (pi/build.sh): room for the Pi's 32 knobs
+cc -O2 -Wall -Wextra -Wno-unused-parameter -DRT_OUT_CAP=32 -I. -Ifc -o "$T/test_rt_pi" fc/test_rt.c fc/rt_core.c rn.c -lm
+"$T/test_rt_pi" "$T"
 cc -O2 -Wall -Wextra -I. -o "$T/test_bus" fc/test_bus.c fc/bus.c
 "$T/test_bus"
 node ../tools/prog_test_data.js "$T"
@@ -70,6 +73,6 @@ cc -O2 -Wall -Wextra -I. -Ifc -o "$T/test_fleet" fc/test_fleet.c fc/fleet_core.c
 "$T/test_fleet"
 cc -O2 -Wall -Wextra -I. -Ifc -o "$T/test_esp_radio" esp_radio/test_esp_radio.c esp_radio/usb_split.c fc/crsf.c -lm
 "$T/test_esp_radio"
-(cd pi && sh build.sh && cc -O2 -I.. -I../fc -o "$T/test_rt_lab" test_rt_lab.c ../fc/rt_core.c ../rn.c ../rn_link.c -lm -lutil && "$T/test_rt_lab" "$T/rt_test.rnp")
+(cd pi && sh build.sh && cc -O2 -DRT_OUT_CAP=32 -I.. -I../fc -o "$T/test_rt_lab" test_rt_lab.c ../fc/rt_core.c ../rn.c ../rn_link.c -lm -lutil && "$T/test_rt_lab" "$T/rt_test.rnp")
 cc -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ifc -o "$T/test_ground" ground/test_ground.c ground/ground_core.c ground/rn_builtin_ground.c fc/tlm_core.c fc/tlm_crsf.c fc/radio_link.c fc/crsf.c fc/rc_core.c fc/pickup_core.c rn_host.c rn.c -lm
 "$T/test_ground"

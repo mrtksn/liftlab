@@ -27,13 +27,13 @@
 #define PI_RT_ONLY 2            /* RT_CTL's argument: this command is for the Pi's program, not the ESP32's */
 #define LAB_PI_WHY 0xA6
 /* The layout after 'g' 1 0 0 ID TOTAL, little-endian: f32 hz, u32 knobs (the flight controller's), u32 n (the knobs
- * this program sets, ≤ RT_OUT_MAX), then n of: u32 index among the knobs, f32 its value while the program isn't
+ * this program sets, ≤ RT_PI_OUT_MAX; over RT_OUT_MAX, its out list holds RT_PI_OUT_MAX), then n of: u32 index among the knobs, f32 its value while the program isn't
  * running, f32 lo, f32 hi. */
 #define PI_RT_LAYOUT(n) (12 + 16 * (n))
 
 typedef struct {
   rt_core R; int ready;                                  /* a program has loaded (rt_init done) */
-  float hz; int n_knobs, n_set, idx[RT_OUT_MAX];
+  float hz; int n_knobs, n_set, idx[RT_OUT_CAP];
   float ide[RT_KNOB_MAX]; int n_ide; uint32_t ide_seq; double ide_t;   /* the IDE's latest knobs */
   double next, tel_t; uint32_t asked, why_n;
   float fc[RT_TEL_MAX]; int fc_n; double fc_t;           /* the flight controller's latest RT_TEL */
@@ -49,12 +49,14 @@ static float pi_rt_f32(const uint8_t *p) { float v; memcpy(&v, p, 4); return v; 
 static int pi_rt_load(pi_rt *P, const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_t ln, char *why, int wn) {
   if (ln < 12) { snprintf(why, (size_t)wn, "no layout came with it"); return -1; }
   const float hz = pi_rt_f32(lay); const uint32_t nk = pi_rt_u32(lay + 4), ns = pi_rt_u32(lay + 8);
-  if (!(hz >= 1 && hz <= 500) || nk > RT_KNOB_MAX || ns > RT_OUT_MAX || ns > nk || ln < PI_RT_LAYOUT(ns)) { snprintf(why, (size_t)wn, "its layout isn't one this Pi reads"); return -1; }
+  if (!(hz >= 1 && hz <= 500) || nk > RT_KNOB_MAX || ns > RT_PI_OUT_MAX || ns > nk || ln < PI_RT_LAYOUT(ns)) { snprintf(why, (size_t)wn, "its layout isn't one this Pi reads"); return -1; }
   for (uint32_t i = 0; i < ns; i++) if (pi_rt_u32(lay + 12 + 16 * i) >= nk) { snprintf(why, (size_t)wn, "its layout names a knob past the panel's"); return -1; }
+  if (ns > RT_OUT_CAP) { snprintf(why, (size_t)wn, "it sets %u knobs; this Pi's runtime takes %d (build it with RT_OUT_CAP=%d)", (unsigned)ns, RT_OUT_CAP, RT_PI_OUT_MAX); return -1; }
   if (!P->ready) {
     float *a[2] = { pi_rt_arena[0], pi_rt_arena[1] }; int32_t *c[2] = { pi_rt_code[0], pi_rt_code[1] };
     rt_init(&P->R, a, PI_RT_ARENA, c, PI_RT_CODE); P->R.pi = 1; P->R.hb_s = 0.5f; P->R.shadow_s = 0;
   }
+  P->R.out_list = ns > RT_OUT_MAX ? RT_PI_OUT_MAX : RT_OUT_MAX;
   if (rt_load(&P->R, img, n, why, wn)) return -1;
   P->ready = 1; P->hz = hz; P->n_knobs = (int)nk; P->n_set = (int)ns; P->R.n_out = (int)ns; P->R.period_s = 1.0f / hz;
   for (uint32_t i = 0; i < ns; i++) {

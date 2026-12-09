@@ -161,6 +161,7 @@ class BenchRun {
   constructor(C, files, key = 'tick') {
     this.C = C; this.key = key; this.P = key === 'pi' ? C.pi.P : C.P; this.f = this.P.fns[key]; this.A = rnArena(this.P); this.lines = benchLines(C, files, key);
     this.nKnobs = tsize(this.f.args[2].t); this.nShow = key === 'pi' ? C.panel.pi.show.length : C.panel.show.length;
+    this.list = key === 'pi' ? rtPiOutList(C.panel) : RT_OUT_MAX;   // (the size of its out list)
     this.stopped = 0; this.paused = null; this.rec = null;
     this.P.dbg = (kind, site, A, tbl, n, steps) => {
       const vals = []; for (let k = 0; k < n / 2; k++) { const a = A[tbl + 2 * k], m = A[tbl + 2 * k + 1]; vals.push(A.slice(a, a + m)); }
@@ -183,10 +184,10 @@ class BenchRun {
     if (r < 0) { this.paused = this.P.paused; return 'paused'; }
     this.paused = null; this.steps = r;
     const ra = f.ret.addr, len = A[ra];
-    if (!(len >= 0) || len > RT_OUT_MAX) return { error: 'out has more values than outputs' };
+    if (!(len >= 0) || len > this.list) return { error: 'out has more values than outputs' };
     const out = Array.from(A.subarray(ra + 1, ra + 1 + len));
     if (out.some(x => !Number.isFinite(x))) return { error: 'an output that isn\'t a finite number' };
-    const show = Array.from(A.subarray(ra + 1 + RT_OUT_MAX, ra + 1 + RT_OUT_MAX + this.nShow)), panic = A[ra + 1 + RT_OUT_MAX + this.nShow];
+    const show = Array.from(A.subarray(ra + 1 + this.list, ra + 1 + this.list + this.nShow)), panic = A[ra + 1 + this.list + this.nShow];
     if (!Number.isFinite(panic)) return { error: 'panic isn\'t a number' };
     return { out, show, panic: panic !== 0 };
   }

@@ -99,7 +99,9 @@ jobs:
           /tmp/test-rt-flow
           cc -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined -Irunner -Irunner/fc runner/fc/test_rt.c runner/fc/rt_core.c runner/rn.c -lm -o /tmp/test-rt
           /tmp/test-rt /tmp
-          cc -O2 -Irunner -Irunner/fc runner/pi/test_rt_lab.c runner/fc/rt_core.c runner/rn.c runner/rn_link.c -lm -lutil -o /tmp/test-rt-lab
+          cc -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined -DRT_OUT_CAP=32 -Irunner -Irunner/fc runner/fc/test_rt.c runner/fc/rt_core.c runner/rn.c -lm -o /tmp/test-rt-pi
+          /tmp/test-rt-pi /tmp
+          cc -O2 -DRT_OUT_CAP=32 -Irunner -Irunner/fc runner/pi/test_rt_lab.c runner/fc/rt_core.c runner/rn.c runner/rn_link.c -lm -lutil -o /tmp/test-rt-lab
           /tmp/test-rt-lab /tmp/rt_test.rnp runner/pi/dfb_pi
       - name: MQTT client (the board link over a broker)
         run: |

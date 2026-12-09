@@ -147,6 +147,26 @@ int main(int argc, char **argv) {
     CHECK(Q.panic, "no knobs for half a second (the IDE gone): it won't clear (%s)", Q.why);
     free(pimg); }
 
+  /* A Pi program that sets 20 knobs: its out list is RT_PI_OUT_MAX long. A Pi built with RT_OUT_CAP=32 (pi/build.sh)
+   * runs it; one built with the ESP32's room refuses it. */
+  { uint32_t pl; uint8_t *pimg = slurp(dir, "rt_pi_wide.rnp", &pl);
+    static rt_core Q; static float b0[8192], b1[8192]; static int32_t d0[16384], d1[16384];
+    float *pa[2] = { b0, b1 }; int32_t *pc[2] = { d0, d1 };
+    rt_init(&Q, pa, 8192, pc, 16384); Q.pi = 1; Q.period_s = 0.02f; Q.out_list = RT_PI_OUT_MAX;
+#if RT_OUT_CAP >= RT_PI_OUT_MAX
+    Q.n_out = 20; for (int i = 0; i < 20; i++) { Q.safe[i] = -1; Q.lo[i] = -100; Q.hi[i] = 100; }
+    CHECK(rt_load(&Q, pimg, pl, why, sizeof why) == 0, "the Pi's runtime (RT_OUT_CAP %d) loads a program setting 20 knobs: %s", RT_OUT_CAP, why);
+    rt_pi_in I; memset(&I, 0, sizeof I); I.fc_running = 1; I.fc_nshow = 2;
+    float kv[4] = { 0, 0.5f, 0, 0 }; double pt = 0.02; I.t = (float)pt;
+    rt_knobs(&Q, 1, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f);
+    rt_ctl(&Q, RT_CTL_CLEAR, 0); pt += 0.02; I.t = (float)pt; rt_knobs(&Q, 2, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f);
+    CHECK(!Q.panic && Q.out[0] == 0.5f && Q.out[19] == 19.5f && Q.n_show == 1 && Q.show[0] == 7,
+      "its 20 values (%.1f … %.1f) and its show (%.0f) read past a list of 32 (%s)", Q.out[0], Q.out[19], Q.show[0], Q.why);
+#else
+    CHECK(rt_load(&Q, pimg, pl, why, sizeof why) != 0 && strstr(why, "RT_OUT_CAP"), "built with room for %d outputs, it refuses a program setting 20 knobs: %s", RT_OUT_CAP, why);
+#endif
+    free(pimg); }
+
   /* How big a program can be: rt_big.rnp (~6000 words) loads into a runtime of the S3's size (fc/esp32/main/flight.c
    * RT_SIZES[0]: 7168 words, 2048 floats) and runs; one of the smallest size (an older firmware's: 3072, 1024) refuses it. */
   { uint32_t bl; uint8_t *bimg = slurp(dir, "rt_big.rnp", &bl);

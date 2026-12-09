@@ -4,6 +4,9 @@
 // Needs js/rn-*.js (and js/math.js for the step runner) loaded first.
 
 const RT_OUT_MAX = 16;     // output channels (rt_core.h RT_OUT_MAX)
+const RT_PI_OUT_MAX = 32;  // knobs the Pi's program may set (rt_core.h RT_PI_OUT_MAX; a dfb_pi from before 2026-12-09 takes 16)
+// The size of pi's out list: RT_OUT_MAX, as a Pi of any age reads it, unless it sets more knobs than that
+const rtPiOutList = panel => panel.knobs.filter(k => k.from === 'pi').length > RT_OUT_MAX ? RT_PI_OUT_MAX : RT_OUT_MAX;
 const RT_KNOB_MAX = 64;    // knobs a panel may have (rt_core.h RT_KNOB_MAX; a firmware that doesn't say its count takes 32)
 const RT_SHOW_MAX = 32;    // values tick may show (RT_SHOW_MAX)
 // How big a program the ESP32's runtime takes (fc/esp32/main/flight.c RT_SIZES): at start it takes the largest its
@@ -209,6 +212,8 @@ function rtPanel(panel) {
       throw new Error('panel: attitude fields must be listed in show');
     }
   }
+  const piSets = knobs.filter(k => k.from === 'pi').length;
+  if (piSets > RT_PI_OUT_MAX) throw new Error(`panel: ${piSets} knobs "from": "pi"; the Pi's program sets at most ${RT_PI_OUT_MAX}`);
   return { knobs, show, pi, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}) };
 }
 
@@ -241,7 +246,7 @@ function rtPiSig(panel) {
   const sensors = rec({ t: num, linkAge: num, panic: num, flow, range: opt(num), fc });
   const knobs = rec(Object.fromEntries(panel.knobs.map(k => [k.name, num])));
   const show = rec(Object.fromEntries(panel.pi.show.map(n => [n, num])));
-  return { names: ['st', 's', 'knobs', 'dt'], args: [state(), sensors, knobs, num], ret: rec({ out: list(num, RT_OUT_MAX), show, panic: num }) };
+  return { names: ['st', 's', 'knobs', 'dt'], args: [state(), sensors, knobs, num], ret: rec({ out: list(num, rtPiOutList(panel)), show, panic: num }) };
 }
 const RT_PI_S_BASE = 24;   // (rt_core.h)
 function rtPiSampleS(panel) {
@@ -358,7 +363,7 @@ function rtImage(C, opts = {}) {
 // runs it so (the IDE's bench has its own, with breakpoints: js/fc-bench.js BenchRun). run(s floats, knobs, dt) →
 // { out, show, panic, logs: [{ site, floats }] } or { error }.
 function rtPiRunner(C) {
-  const P = C.pi.P, f = P.fns.pi, nShow = C.panel.pi.show.length;
+  const P = C.pi.P, f = P.fns.pi, nShow = C.panel.pi.show.length, L = rtPiOutList(C.panel);
   let A = rnArena(P), logs = [];
   P.dbg = (kind, site, A2, tbl, n) => { if (kind !== 'log') return; const v = []; for (let k = 0; k < n / 2; k++) { const a = A2[tbl + 2 * k], m = A2[tbl + 2 * k + 1]; for (let j = 0; j < m; j++) v.push(A2[a + j]); } logs.push({ site, floats: Float32Array.from(v) }); };
   return {
@@ -369,10 +374,10 @@ function rtPiRunner(C) {
       A[f.args[3].addr] = dt; logs = [];
       try { rnRun(P, A, 'pi'); } catch (e) { return { error: e.message, logs }; }
       const ra = f.ret.addr, len = A[ra];
-      if (!(len >= 0) || len > RT_OUT_MAX) return { error: 'out has more values than outputs', logs };
+      if (!(len >= 0) || len > L) return { error: 'out has more values than outputs', logs };
       const out = Array.from(A.subarray(ra + 1, ra + 1 + len));
       if (out.some(x => !Number.isFinite(x))) return { error: 'an output that isn\'t a finite number', logs };
-      const show = Array.from(A.subarray(ra + 1 + RT_OUT_MAX, ra + 1 + RT_OUT_MAX + nShow)), panic = A[ra + 1 + RT_OUT_MAX + nShow];
+      const show = Array.from(A.subarray(ra + 1 + L, ra + 1 + L + nShow)), panic = A[ra + 1 + L + nShow];
       if (!Number.isFinite(panic)) return { error: 'panic isn\'t a number', logs };
       return { out, show, panic: panic !== 0, logs };
     },
@@ -475,4 +480,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

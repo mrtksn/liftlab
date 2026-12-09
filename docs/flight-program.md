@@ -114,7 +114,7 @@ The Pi tells the ESP32 what to do with the motors through two knobs:
   - −1: no Pi. The value it falls back to when the Pi's program isn't running.
 - `col`: the collective, 0 to 1
 
-The Pi sets 16 knobs in all, the most the runtime takes. Its gains go as `rollP` … `pitchD`; 0 means the sliders fly.
+The Pi sets 16 knobs, so any `dfb_pi` runs it (a newer one takes up to 32: [fc-runtime.md](fc-runtime.md)). Its gains go as `rollP` … `pitchD`; 0 means the sliders fly.
 Auto-tune's pushes are `tunePushR` and `tunePushP`; over 0, the relays swing.
 
 The ESP32 stops the motors at once, whatever the Pi asks, on any of these:

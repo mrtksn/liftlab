@@ -130,6 +130,24 @@ CHECK(tsize(PC.P.fns.tick.args[2].t) === 4, 'tick gets all four knobs, the Pi\'s
 const pim = rtPiImage(PC);
 CHECK(pim.tests === 1 && !pim.tooBig, `the Pi's image: ${pim.bytes} bytes, ${pim.tests} self-test`);
 fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
+// a Pi program that sets 20 knobs (more than RT_OUT_MAX): its out list is RT_PI_OUT_MAX long (runner/fc/test_rt.c)
+const wide = Array.from({ length: 20 }, (_, i) => ({ name: 'w' + i, from: 'pi', min: -100, max: 100 }));
+const wideProject = { ...piProject, panel: { ...piProject.panel, knobs: [...project.panel.knobs, ...wide] },
+  files: { ...piProject.files, pi: `function pi(st, s, knobs, dt) {
+  const out = [];
+  for (let i = 0; i < 20; i++) out.push(i + knobs.throttle);
+  return { out: out, show: { n: 7 }, panic: 0 };
+}` } };
+const WC = rtCompile(wideProject);
+CHECK(!WC.errors.length && WC.pi.layout.sets.length === 20 && rtPiOutList(WC.panel) === RT_PI_OUT_MAX,
+  `a Pi program setting 20 knobs compiles, its out list ${rtPiOutList(WC.panel)} long: ` + JSON.stringify(WC.errors));
+CHECK(rtPiOutList(PC.panel) === RT_OUT_MAX, 'one setting 16 or fewer keeps a list of 16, as a Pi of any age reads it');
+{ const r = rtPiRunner(WC).run(new Array(RT_PI_S_BASE + 2).fill(0), [1, 0.5, ...new Array(20).fill(0)], 0.02);
+  CHECK(!r.error && r.out.length === 20 && r.out[19] === 19.5 && r.show[0] === 7 && r.panic === false,
+    `the simulator's runner reads its 20 values and its show: ${JSON.stringify(r.error || [r.out[0], r.out[19], r.show[0]])}`); }
+fs.writeFileSync(path.join(outDir, 'rt_pi_wide.rnp'), rtPiImage(WC).img);
+let tooMany = ''; try { rtPanel({ knobs: Array.from({ length: 33 }, (_, i) => ({ name: 'x' + i, from: 'pi' })) }); } catch (e) { tooMany = e.message; }
+CHECK(/at most 32/.test(tooMany), 'a panel with 33 knobs from the Pi is refused: ' + tooMany);
 const badPi = rtCompile({ ...piProject, files: { ...piProject.files, pi: 'function pi(st, s, knobs, dt) { return { out: [s.nope], show: { n: 0 }, panic: 0 }; }' } });
 CHECK(badPi.errors.length && badPi.errors[0].file === "pi", "an error in pi says pi: " + JSON.stringify(badPi.errors[0]));
 let thrown = ''; try { rtPanel({ knobs: [{ name: 'x', from: 'ground' }] }); } catch (e) { thrown = e.message; }

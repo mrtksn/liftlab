@@ -313,7 +313,10 @@ The panel says which knobs it sets and what it shows:
   and tunes its own roll and pitch gains in flight (**Auto-tune**): see [autotune.md](autotune.md). It flies by
   commands too (turn, forward/back, sideways, each replaceable on its own): see [fly-commands.md](fly-commands.md).
 - Limits: 8192 floats of memory, 16384 words of code, a 64 KB image (`RT_PI_*` in `js/rt-program.js`; a `dfb_pi` from
-  before 2026-12-05 takes 40 KB).
+  before 2026-12-05 takes 40 KB). It sets up to 32 knobs (`RT_PI_OUT_MAX`). Up to 16, its `out` is a list of 16, as
+  `tick`'s, and any `dfb_pi` runs it. Over 16, its `out` is a list of 32. Only a `dfb_pi` built with room for it
+  (`runner/pi/build.sh`, `-DRT_OUT_CAP=32`, from 2026-12-09) takes that; an older one refuses it ("its layout isn't
+  one this Pi reads"). The ESP32's runtime keeps room for 16 outputs.
 
 **On the drone**, the IDE sends the Pi's program after the ESP32's has started: `'g'` with target 1 on the lab port
 (`lab_tap.h`), the image, then its layout (f32 hz, u32 the panel's knob count, u32 n, then n of u32 knob index, f32
