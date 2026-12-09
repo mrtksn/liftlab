@@ -21,7 +21,12 @@ const RT_SIZE_OLD = { ...RT_SIZES[RT_SIZES.length - 1], knobs: 32 };
 const RT_IMG_MAX = RT_SIZES[0].img, RT_ARENA_MAX = RT_SIZES[0].arena, RT_CODE_MAX = RT_SIZES[0].code;
 const RT_STATE_MAX = 16;         // memory fields the ESP32's loader keeps by name (rn.h RN_STATE_MAX): more go as one block
 // The Pi's program (runner/pi/pi_rt.h): it has more room, and runs at the panel's pi.hz.
-const RT_PI_ARENA_MAX = 8192, RT_PI_CODE_MAX = 16384, RT_PI_IMG_MAX = 64 * 1024;   // (the image: lab_tap.h LAB_IMG_MAX; a dfb_pi from before took 40 KB)
+// The image: lab_tap.h LAB_IMG_MAX, room for the most code (~4.5 bytes a word) and its self-test. A dfb_pi from before
+// 2026-12-10 takes 64 KB, from before 2026-12-05 40 KB: it says which in its hello reply, and the pages send nothing
+// bigger (rtPiCapWhy).
+const RT_PI_ARENA_MAX = 8192, RT_PI_CODE_MAX = 16384, RT_PI_IMG_MAX = 128 * 1024;
+// Why a Pi image of bytes can't go to a Pi whose dfb_pi takes cap bytes (its hello reply; 0: not heard yet), or ''
+const rtPiCapWhy = (bytes, cap) => cap && bytes > cap ? `the Pi's program is ${bytes.toLocaleString()} bytes, and this Pi's dfb_pi takes ${cap.toLocaleString()}: an older one. Deploy the Pi (tools/deploy_pi.sh) and send again` : '';
 const RT_PI_HZ = 100, RT_PI_HZ_MAX = 500;
 // What tick gets as `s`, in this order (rt_core.h rt_sensors: the C fills these floats).
 const RT_S_FIELDS = (() => {
@@ -480,4 +485,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtPiCapWhy, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

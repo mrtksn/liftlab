@@ -175,7 +175,7 @@ function dlRun() { rtExpect('Running'); const f = DL.rt && DL.rt.tel; if (f && (
 function dlFrom(buf) {
   const b = new Uint8Array(buf), dv = new DataView(buf);
   if (b[0] === 0x69 && b.length >= 20) {
-    DL.info = { piece: dv.getUint32(4, true) };
+    DL.info = { piece: dv.getUint32(4, true), cap: dv.getUint32(8, true) };   // (cap: the largest program this Pi's dfb_pi takes)
     DL_TELEMETRY.applied = dv.getUint32(16, true) & 2 ? { hz: b[2], logs: !(b[3] & 1) } : false;
     DL.piT = dlNow(); return;
   }
@@ -352,7 +352,7 @@ function dlSendProgram(snap, why) {
   if (!droneOn()) return 'not connected to the drone';
   if (DL.U && !DL.U.done) return 'a program is still on its way';
   const prog = dlProgFrom(snap); if (!prog || !prog.id) return 'it doesn\'t compile, or is too big';
-  let pi = null; if (prog.C.pi) { const pm = rtPiImage(prog.C); if (pm.tooBig) return 'its Pi program is too big'; pi = pm.img; }
+  let pi = null; if (prog.C.pi) { const pm = rtPiImage(prog.C); if (pm.tooBig) return 'its Pi program is too big'; const why = rtPiCapWhy(pm.bytes, DL.info && DL.info.cap); if (why) return why; pi = pm.img; }
   const f = DL.rt && DL.rt.tel;
   DL.U = { id: (Math.random() * 0xffffffff) >>> 0, img: rtImage(prog.C).img, piece: (DL.info && DL.info.piece) || 1024, tries: 0, done: false, t: dlNow(),
            snap, C: prog.C, pi, prog: prog.id, prog0: f ? f[DL_T.PROG] | 0 : 0, why };

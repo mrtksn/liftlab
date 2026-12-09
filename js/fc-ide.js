@@ -753,6 +753,7 @@ function send() {
   if (U && !U.done) { sys('a program is still on its way', true); return; }
   if (nowS() - D.telT > 2) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32 runs an old firmware (the flight firmware, before the runtime): flash the new one first (LiftLab\'s installer, over USB)'; sys(m, true); stateBadge('FLIGHT FW', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
   { const why = rtTooBig(build.C, build, D.size); if (why) { if (!D.size) askStatus(); sys(why, true); return; } }
+  { const why = build.piImg ? rtPiCapWhy(build.piBytes, D.info && D.info.cap) : ''; if (why) { sys(why, true); return; } }   // (before the ESP32's half goes)
   const live = D.tel && !((D.tel[T.FLAGS] | 0) & 1);
   if (live && !confirm('The runtime isn\'t panicked: the program running now sends its outputs.\nThe new one runs beside it for a second, then takes over with the memory fields of the same name.\n\nSend it now?')) return;
   const b = build;

@@ -131,7 +131,7 @@ to …`), and so does the status line `runtime size: 7168 words of steps, 2048 n
 64 knobs; esp32s3, PSRAM 0 KB`. The IDE and LiftLab's drone link read that line and check a program against the drone's own size
 when they send it. A board that hasn't said its size runs an older firmware, so it gets the small size. As a program
 compiles it is checked against the large size, and the IDE's bench runs it with that size too. An image is about 5
-bytes for each word of steps (the constants and the self-test come with it). The Pi passes on programs up to 64 KB
+bytes for each word of steps (the constants and the self-test come with it). The Pi passes on programs up to 128 KB
 (`runner/pi/lab_tap.h`): its own program may be that big, an ESP32's is checked against its own size.
 
 **Knobs and shown values.** A panel may have up to 64 knobs (`RT_KNOB_MAX` in `runner/fc/rt_core.h`). A firmware whose
@@ -312,8 +312,10 @@ The panel says which knobs it sets and what it shows:
   It also holds its heading on the gyro alone (no compass: `yaw` shows how far it has turned since Start hover)
   and tunes its own roll and pitch gains in flight (**Auto-tune**): see [autotune.md](autotune.md). It flies by
   commands too (turn, forward/back, sideways, each replaceable on its own): see [fly-commands.md](fly-commands.md).
-- Limits: 8192 floats of memory, 16384 words of code, a 64 KB image (`RT_PI_*` in `js/rt-program.js`; a `dfb_pi` from
-  before 2026-12-05 takes 40 KB). It sets up to 32 knobs (`RT_PI_OUT_MAX`). Up to 16, its `out` is a list of 16, as
+- Limits: 8192 floats of memory, 16384 words of code, a 128 KB image (`RT_PI_*` in `js/rt-program.js`, `LAB_IMG_MAX` in
+  `runner/pi/lab_tap.h`: room for the most code, ~4.5 bytes a word, with its self-test). A `dfb_pi` from before
+  2026-12-10 takes 64 KB, from before 2026-12-05 40 KB; it says which in its hello reply, and the FC lab and LiftLab
+  send nothing bigger (deploy the Pi). It sets up to 32 knobs (`RT_PI_OUT_MAX`). Up to 16, its `out` is a list of 16, as
   `tick`'s, and any `dfb_pi` runs it. Over 16, its `out` is a list of 32. Only a `dfb_pi` built with room for it
   (`runner/pi/build.sh`, `-DRT_OUT_CAP=32`, from 2026-12-09) takes that; an older one refuses it ("its layout isn't
   one this Pi reads"). The ESP32's runtime keeps room for 16 outputs.

@@ -45,7 +45,7 @@ static void say(const char *s) { send_frame(esp_fd, RN_LINK_EVENT, s, (uint32_t)
 static int lab = -1; static struct sockaddr_in lab_to;
 static void lab_send(const void *p, size_t n) { sendto(lab, p, n, 0, (struct sockaddr *)&lab_to, sizeof lab_to); }
 static void lab_frame(int type, const void *p, uint32_t n) { uint8_t d[256] = { 'f', (uint8_t)type }; memcpy(d + 4, p, n); lab_send(d, 4 + n); }
-static float tel[RT_TEL_MAX]; static int tel_n, n_tel, n_log_recs, said_n; static char said[64][200];
+static float tel[RT_TEL_MAX]; static int tel_n, n_tel, n_log_recs, said_n; static char said[256][200];
 static float pitel[RT_TEL_MAX]; static int n_pitel, n_pilog;
 static int telemetry_ack;
 static uint8_t trace[RT_TRACE_CAP]; static uint32_t trace_len, trace_id; static int trace_pieces_got, trace_pieces, traces_done;
@@ -67,7 +67,7 @@ static void lab_read(void) {
         memcpy(trace + k * 1200u, p + 8, len - 8); if (k * 1200u + len - 8 > trace_len) trace_len = k * 1200u + len - 8;
         trace_pieces = np; if (++trace_pieces_got == np) traces_done++;
       }
-      if ((type == 0 || type == RN_LINK_EVENT || type == RN_LINK_REPORT || type == 0xA6) && said_n < 64) {
+      if ((type == 0 || type == RN_LINK_EVENT || type == RN_LINK_REPORT || type == 0xA6) && said_n < 256) {
         snprintf(said[said_n], sizeof said[0], "%s%.*s", type == 0 ? "lab: " : type == RN_LINK_EVENT ? "esp32: " : type == 0xA6 ? "pi: " : "report: ", (int)len, (const char *)p);
         printf("    page | %s\n", said[said_n]); said_n++;
       }
@@ -91,6 +91,7 @@ static int status_contains(const char *state) {
   return strstr(reply, state) != NULL;
 }
 static int heard(const char *s) { for (int i = 0; i < said_n; i++) if (strstr(said[i], s)) return 1; return 0; }
+static int heard_since(int i0, const char *s) { for (int i = i0; i < said_n; i++) if (strstr(said[i], s)) return 1; return 0; }
 
 int main(int argc, char **argv) {
   /* --serve: no test, a fake ESP32 runtime behind dfb_pi until Ctrl+C, for fc-ide.html (through wifi_bridge.py) */
@@ -100,10 +101,13 @@ int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
   static uint8_t img[48 * 1024]; uint32_t total = 0;
   static uint8_t pimg[48 * 1024]; uint32_t ptotal = 0;
+  static uint8_t bimg[128 * 1024]; uint32_t btotal = 0;   /* rt_pi_big.rnp: a Pi program over 64 KB (what a dfb_pi took before 2026-12-10) */
   if (!serve) {
     FILE *f = fopen(argv[1], "rb"); if (!f) { perror(argv[1]); return 2; } total = (uint32_t)fread(img, 1, sizeof img, f); fclose(f);
     char pp[600]; snprintf(pp, sizeof pp, "%s", argv[1]); char *sl = strrchr(pp, '/'); snprintf(sl ? sl + 1 : pp, sizeof pp - (size_t)(sl ? sl + 1 - pp : 0), "rt_pi.rnp");
     f = fopen(pp, "rb"); if (!f) { perror(pp); return 2; } ptotal = (uint32_t)fread(pimg, 1, sizeof pimg, f); fclose(f);
+    sl = strrchr(pp, '/'); snprintf(sl ? sl + 1 : pp, sizeof pp - (size_t)(sl ? sl + 1 - pp : 0), "rt_pi_big.rnp");
+    f = fopen(pp, "rb"); if (!f) { perror(pp); return 2; } btotal = (uint32_t)fread(bimg, 1, sizeof bimg, f); fclose(f);
   }
   /* the fake ESP32: the runtime, four ESCs */
   static rt_core R; static float a0[8192], a1[8192]; static int32_t c0[16384], c1[16384];
@@ -133,7 +137,7 @@ int main(int argc, char **argv) {
   const double t0 = now_s(); double next = t0, next_hello = 0, next_knobs = 0, next_tel = 0; int phase = 0; double phase_t = 0;
   uint32_t why_n = R.why_n, seq = 0; int knobs_on = 1, sent = 0; char out[8192]; int on = 0;
   int ok_prog = 0, ok_flying = 0, ok_logs = 0, ok_trace = 0, ok_panic = 0, ok_show = 0;
-  int ok_pi_load = 0, ok_pi_safe = 0, ok_pi_sets = 0, ok_pi_rate = 0, ok_pi_panic = 0, ok_pi_only = 0, ok_pi_gone = 0; float thr = 0.5f; uint32_t frames_at = 0; double rate = 0;
+  int ok_pi_load = 0, ok_pi_safe = 0, ok_pi_sets = 0, ok_pi_rate = 0, ok_pi_panic = 0, ok_pi_only = 0, ok_pi_gone = 0, ok_pi_big = 0, ok_pi_cap = 0, big_tries = 0, big_said = 0, ok_no_ask = 0; float thr = 0.5f; uint32_t frames_at = 0; double rate = 0;
   int camera_sent = 0, cap_fc = 0, cap_pi = 0, cap_fc_log = 0, cap_pi_log = 0, cap_traces = 0, cap_ok = 0;
   const uint8_t reduced[4] = { 'h', 1, 10, 1 };
   if (serve) printf("a fake ESP32 runtime behind dfb_pi: its lab port is 14594; relay it with\n  python3 runner/ground/wifi_bridge.py --drone 127.0.0.1 --lab-port 14594 --command-port 14595 --port 14581\nand open fc-ide.html (Drone, ws://127.0.0.1:14581/lab). Ctrl+C stops it.\n");
@@ -252,6 +256,27 @@ int main(int argc, char **argv) {
       } break;
       case 19: if (el - phase_t > 0.4) {
         ok_pi_gone = heard("pi program: none") && esp_k[2] == 0;   /* (the page's own value again) */
+        phase = 20; phase_t = el;
+      } break;
+      /* a Pi program over 64 KB (near its most code): up in pieces (a little apart: the socket's buffer), the same layout */
+      case 20: {
+        if (!big_tries) big_said = said_n;   /* (from here: what it says as this one loads) */
+        for (uint32_t off = 0; off < btotal; off += 1024) { uint8_t d[16 + 1024] = { 'p' }; uint32_t id = 9, m2 = btotal - off < 1024 ? btotal - off : 1024; memcpy(d + 4, &id, 4); memcpy(d + 8, &btotal, 4); memcpy(d + 12, &off, 4); memcpy(d + 16, bimg + off, m2); lab_send(d, 16 + m2); usleep(300); }
+        uint8_t g[12 + 12 + 32] = { 'g', 1 }; uint32_t id = 9, u[2] = { 4, 2 }; float hz = 50; memcpy(g + 4, &id, 4); memcpy(g + 8, &btotal, 4); memcpy(g + 12, &hz, 4); memcpy(g + 16, u, 8);
+        uint32_t i2 = 2, i3 = 3; float e2[3] = { 0.25f, -1, 1 }, e3[3] = { 0, -1e6f, 1e6f };
+        memcpy(g + 24, &i2, 4); memcpy(g + 28, e2, 12); memcpy(g + 40, &i3, 4); memcpy(g + 44, e3, 12);
+        lab_send(g, sizeof g); big_tries++; phase = 21; phase_t = el;
+      } break;
+      case 21: { char want[64]; snprintf(want, sizeof want, "pi program: %u bytes loaded", (unsigned)btotal);
+        if (heard(want)) { ok_pi_big = 1; phase = 22; phase_t = el; }
+        else if (el - phase_t > 2) phase = big_tries < 2 ? 20 : 22;   /* (once more, if a piece got lost) */
+      } break;
+      /* one bigger than it takes: refused, saying how much it takes */
+      case 22: { uint8_t g[12] = { 'g', 1 }; uint32_t id = 10, over = 128 * 1024 + 1; memcpy(g + 4, &id, 4); memcpy(g + 8, &over, 4); lab_send(g, 12); phase = 23; phase_t = el; } break;
+      case 23: if (heard("is more than this Pi takes (131072)") || el - phase_t > 2) {
+        ok_pi_cap = heard("131073 bytes is more than this Pi takes (131072)");
+        ok_no_ask = ok_pi_big && !heard_since(big_said, "asked for panic");   /* (after an unload, a fresh runtime: no old panic ask carried over) */
+        uint8_t g[12] = { 'g', 1 }; lab_send(g, 12);   /* (no Pi program again) */
         knobs_on = 0; phase = 7; phase_t = el;
       } break;
       case 7: if ((int)tel[RT_T_FLAGS] & RT_F_PANIC && tel[RT_T_S + RT_S_BASE] == 1000) { ok_panic = 1; printf("    panicked %.2f s after the knobs stopped\n", el - phase_t); lab_send("s\0\0\0", 4); phase = 8; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
@@ -273,6 +298,9 @@ int main(int argc, char **argv) {
   CHECK(cap_ok, "the Pi acknowledges the reduced stream, caps both rates, omits logs and still forwards a requested trace");
   CHECK(ok_pi_panic, "the Pi's program asks for panic: the ESP32 panics, and says the Pi asked");
   CHECK(ok_pi_only, "a stop for the Pi alone: its knobs go back to their values, the ESP32 flies on");
+  CHECK(ok_pi_big, "a Pi program of %u bytes (over the 64 KB a dfb_pi took before) goes up and loads", (unsigned)btotal);
+  CHECK(ok_pi_cap, "one bigger than 128 KB is refused, saying how much this Pi takes");
+  CHECK(ok_no_ask, "a Pi program loaded after one that asked for panic was taken away doesn't seem to ask too");
   CHECK(ok_pi_gone, "no Pi program: the page's knobs go to the ESP32 as they are");
   CHECK(status_contains("the ESP32 runtime outputs held;"), "monitor hears runtime telemetry with the Pi program unloaded");
   usleep(1100000);

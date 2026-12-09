@@ -55,6 +55,9 @@ static int pi_rt_load(pi_rt *P, const uint8_t *img, uint32_t n, const uint8_t *l
   if (!P->ready) {
     float *a[2] = { pi_rt_arena[0], pi_rt_arena[1] }; int32_t *c[2] = { pi_rt_code[0], pi_rt_code[1] };
     rt_init(&P->R, a, PI_RT_ARENA, c, PI_RT_CODE); P->R.pi = 1; P->R.hb_s = 0.5f; P->R.shadow_s = 0;
+    /* (a fresh runtime counts from 0: so does this, or a program that asked for panic before an unload would seem to
+     * ask again as the next one loads, and panic the flight controller; and its state line is said again) */
+    P->asked = P->R.asked; P->why_n = (uint32_t)-1;
   }
   P->R.out_list = ns > RT_OUT_MAX ? RT_PI_OUT_MAX : RT_OUT_MAX;
   if (rt_load(&P->R, img, n, why, wn)) return -1;
