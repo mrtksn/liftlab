@@ -138,7 +138,8 @@ try { if (localStorage.getItem('dfb.view') === 'lab') window.addEventListener('l
 window.liftlabLab = {
   selectedId:()=>LAB.id,
   project() { const sw = softwareOf(); return sw ? sw.project : null; },
-  save(p) { if(!LAB.id||droneOn())return false;setSoftware(p, 'software'); return !!softwareOf(); },
+  // (connected: what was sent to the drone becomes the design's, and the simulator, waiting behind the drone, takes it at the disconnect)
+  save(p) { if(!LAB.id)return false;setSoftware(p, 'software', droneOn()); return !!softwareOf(); },
   why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
   close: closeFcLab,
   console: () => document.querySelector('#topBar [data-console-open]')?.click(),   // (LiftLab's console, over both)

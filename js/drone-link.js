@@ -130,6 +130,7 @@ function dlConnect(url) {
     document.body.classList.remove('drone-on'); const p = $('#livePaused'); if (p) p.hidden = true;
     if (was && DL.wasRunning && typeof running !== 'undefined') { running = true; if (typeof renderRun === 'function') renderRun(); }
     if (was) { telemetrySelect(TELEMETRY_SIM); fvSample(); }
+    if (typeof swResetNow === 'function') swResetNow();             // (a program saved to the design while connected: the simulator takes it now)
     dlRender();
   };
   dlRender();
@@ -364,9 +365,19 @@ function dlSendProgram(snap, why) {
   }, 300);
   return '';
 }
+// What the drone took from here is the design's program too (as the FC lab's Send saves): the simulator takes it at
+// the disconnect. The lab's edits started from the design: from this one now (fc-ide.js design() would ask otherwise).
+function dlKeepInDesign(snap) {
+  const sw = softwareOf(); if (sw && dlKey(sw.project) === dlKey(snap)) return;
+  if (typeof liftlabLab === 'undefined' || !liftlabLab.save({ files: { ...snap.files }, panel: snap.panel, constants: snap.constants })) return;
+  const id = liftlabLab.selectedId();
+  try { if (localStorage.getItem(`fcide.ll.${id}.base`) !== null) localStorage.setItem(`fcide.ll.${id}.base`, JSON.stringify(dlKey(snap))); } catch (e) {}
+  globalThis.liftlabConsole?.write('info', 'Drone link', 'saved to the design too: the simulator flies it after you disconnect');
+}
+function dlTook(U) { if (U.took) return; U.took = true; dlSent(U.snap); dlKeepInDesign(U.snap); }
 // It runs the program sent: LiftLab drives it, and the Pi's part follows
 function dlUploadRuns(U) {
-  if (!U.took) { U.took = true; dlSent(U.snap); }
+  dlTook(U);
   U.done = true; clearInterval(U.timer); DL.say = 'the drone has the program: Run when ready'; DL.sayBad = false;
   if (U.why) globalThis.liftlabConsole?.write('info', 'Drone link', `${U.why}: the drone has it, kept through a restart`);
   setTimeout(() => dlSendPi(U), 100);
@@ -375,7 +386,7 @@ function dlUploadHears(type, s) {
   const U = DL.U; if (!U || U.done) return;
   if (type === 0 && /^program:/.test(s)) { if (/to the ESP32/.test(s)) U.accepted = true; else if (/all of it went/.test(s)) U.wentT = dlNow(); else { U.done = true; DL.say = s; DL.sayBad = true; } return; }
   if (type !== 0x81) return;
-  if (/^checked and self-tested/.test(s) && !U.took) { U.took = true; dlSent(U.snap); }
+  if (/^checked and self-tested/.test(s)) dlTook(U);
   if (/^(program started|swapped)/.test(s)) dlUploadRuns(U);
   else if (/^rejected/.test(s) || /was rejected/.test(s)) { U.done = true; clearInterval(U.timer); DL.say = 'the ESP32 rejected it: ' + s; DL.sayBad = true; }
   dlRender();

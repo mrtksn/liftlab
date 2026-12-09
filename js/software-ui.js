@@ -78,7 +78,7 @@ function renderSoftwareTab(force) {
     setText(head.querySelector('#swProgState'), `${n} function${n === 1 ? '' : 's'} · ${(U.bytes / 1024).toFixed(1)} KB`);
     if (other) {
       use.querySelector('h2').append(el('small', { text: ' the program on the drone' }));
-      use.append(el('p', { class: 'hint', text: 'The drone runs a program sent from the FC lab that isn\'t the design\'s. To keep it as the design\'s, press Save changes to the design in the FC lab.' }),
+      use.append(el('p', { class: 'hint', text: 'The drone runs a program sent from the FC lab that isn\'t the design\'s (sent before Send saved to the design too). Send it again from the FC lab to make it the design\'s.' }),
         ...swUsage(other.C).els, el('h3', { class: 'sw-use-design', text: 'The design\'s program (not on the drone)' }), ...U.els);
     } else {
       use.querySelector('h2').append(el('small', { text: onDrone ? ' the design\'s program, on the drone' : ' the design\'s program' }));

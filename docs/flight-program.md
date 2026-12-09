@@ -20,8 +20,8 @@ Its ESP32 side (`tick`, at 1 kHz) does these:
 
 It grew from `position-hold-pi.json`, and keeps its attitude loop, position hold, commands and auto-tune.
 
-Load it in the FC lab (**Open**, or paste it), then **Save changes to the design**. On the real drone, **Send** it,
-then **Run**.
+Load it in the FC lab (**Open**, or paste it), then **Save changes to the design**. On the real drone, **Send** it
+(that saves it to the design too), then **Run**.
 
 ## The controls
 

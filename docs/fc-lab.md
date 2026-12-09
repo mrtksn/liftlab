@@ -15,7 +15,10 @@ The switch at the top picks it:
 - **Bench**: a drone on a rope in the page itself (`js/fc-bench.js`, from the project's bench file), with Play, Step
   loop, Step line, breakpoints and traces.
 - **Drone**: the ESP32's runtime, through the Pi. **Send changes to the drone** sends the compiled image; the ESP32
-  checks it, runs it a second beside the old one, and swaps it in.
+  checks it, runs it a second beside the old one, and swaps it in. Once the drone has it, it is the design's program
+  too (saved as **Save changes to the design** would): the design and the drone don't drift apart. The simulator,
+  waiting behind the connection, starts again with it when you disconnect. LiftLab's own sends (a program's kept
+  constants going back onto the drone) save the same way.
 
 Each place keeps what it was last given, so the Save/Send button and **Discard changes** compare with that, and the
 editor marks the lines that differ.

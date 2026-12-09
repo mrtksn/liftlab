@@ -19,11 +19,17 @@ function fixSoftware(s) {
   return { kind: 'runtime', project: { files, panel: txt(p.panel), constants: txt(p.constants) } };
 }
 // The design takes this project as its software (from the IDE, a file, a preset); null: back to the flight core.
-function setSoftware(project, why) {
+// later: connected to the real drone (the simulator waits behind it), so it starts again with the program at the
+// disconnect (swResetLater, drone-link.js), not now.
+let swResetLater = false;
+function setSoftware(project, why, later) {
   cfg.software = project ? fixSoftware({ kind: 'runtime', project }) : null;
   if (typeof save === 'function') save();
+  if (later) { swResetLater = true; return; }
+  swResetLater = false;
   if (typeof resetSim === 'function') resetSim(); else if (typeof boardsStart === 'function') boardsStart();
 }
+function swResetNow() { if (!swResetLater) return; swResetLater = false; if (typeof resetSim === 'function') resetSim(); else if (typeof boardsStart === 'function') boardsStart(); }
 
 // The design's starter (rt-program.js rtStarterFor): the sticks to its motors through a mixer from where they sit,
 // which way they push and spin (their rest pose), their outputs as wired. null: nothing to fly (no motor on the
@@ -195,7 +201,7 @@ function piLog(R, step, site, f) {
 // calibration, say): a log line with a label "… put these into the constants: NAME", then a value, then "NAME" and a
 // value, and so on. They go into the drone's FC lab project (its constants), and on the real drone the program it
 // runs goes back onto it at once with them (dlSendProgram): the ESP32 keeps it in flash, so they last through a
-// restart. In the simulator, Save changes to the design keeps them.
+// restart, and in the design (what the drone takes is saved to it). In the simulator, Save changes to the design keeps them.
 function rtKeepConstants(R, parts) {
   const at = parts.findIndex(p => p.label !== undefined && /put (these|this|it) into the constants:/i.test(p.label));
   if (at < 0) return;

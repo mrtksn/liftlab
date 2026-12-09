@@ -792,6 +792,15 @@ function uploadTook() {
   REM.drone.snap = { files: U.b.files, panel: U.b.panelSrc, constants: U.b.constantsSrc }; store.set('sent', REM.drone.snap);
   if (LL && LL.drone) LL.drone.sent(REM.drone.snap);
   if (remote() === 'drone') { sentBuild = REM.drone.build; sentSnap = REM.drone.snap; }
+  // What the drone runs is the design's too (Send saves): the simulator, the Usage panel and the next opening of the lab
+  // have it, not the version saved before
+  if (LL) {
+    const snap = REM.drone.snap;
+    if (designKey(snap) !== designKey(LL.project())) {
+      if (LL.save(snap)) { store.set('base', designKey(snap)); designIs(snap); sys('saved to the design too: the simulator flies it after you disconnect'); }
+      else sys('the drone has it, but LiftLab didn\'t save it to the design (no drone selected?)', true);
+    }
+  }
   knobVal.drone = {}; knobsSafe('drone'); if (target === 'drone') knobsFor(REM.drone.build.panel);
 }
 // It runs it: then the Pi's program (or none)
