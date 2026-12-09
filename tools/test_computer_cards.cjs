@@ -73,7 +73,7 @@ try{
    await page.locator(selector).click();
    const picker=page.locator('.gpio-picker[open]');
    assert(await picker.locator('[data-state=taken][data-gpio]').count());
-   assert.strictEqual(await picker.locator('[data-state=taken][role=button]').count(),0);
+   assert.strictEqual(await picker.locator('[data-state=taken][aria-label*=available]').count(),0);
    const free=picker.locator('[data-state=available][role=button]').first(),n=await free.getAttribute('data-gpio');
    const rails=()=>picker.locator('.pd-lead:is(.pd-gnd,.pd-v33,.pd-v5)').evaluateAll(ns=>ns.map(n=>n.outerHTML));
    const previousRails=await rails();
@@ -86,7 +86,7 @@ try{
    assert.strictEqual(await picker.locator('[data-state=current][data-gpio]').getAttribute('data-gpio'),n);
    if(selector.startsWith('#hw-sda-')){
      const impact=await picker.locator('.gpio-impact').innerText();
-     assert(impact.includes('share SDA')&&impact.includes('SCL stays on GPIO'));
+     assert(impact.includes('share SDA')&&impact.includes('SCL uses GPIO'));
      for(const id of [imu,mag])assert(impact.includes(await page.evaluate(id=>compById(id).name,id)));
      await page.keyboard.press('Escape');
      await page.locator('.gpio-confirm').getByText('Save',{exact:true}).click();
@@ -124,6 +124,18 @@ try{
  assert(await page.locator('#hw-code-'+core).isVisible());const draft='// owner-specific driver draft';await page.locator('#hw-code-'+core).fill(draft);
  await shut();await board(core).click();assert.strictEqual(await page.locator('#hw-code-'+core).inputValue(),draft);assert(!await page.locator('#compDetail #hw-pin-'+motor).count(),'A device\'s wiring repeated in its board');
  assert(await page.locator('#compDetail .dsub summary').filter({hasText:/^Its wires \(\d+\)$/}).count(),'The board does not list its wires');await shut();await device(imu).click();
+ // Swap both bus lines through a spare pad without touching the saved design.
+ await page.locator('#hw-sda-'+imu).click();
+ const busPicker=page.locator('.gpio-picker[open]'),busBefore=await page.evaluate(()=>designSnap());
+ const [dataPin,clockPin]=await page.evaluate(()=>{const b=hardwareBus(computers(),boardOf('core'));return [b.sda,b.scl];});
+ const padButton=n=>busPicker.locator('[data-gpio="'+n+'"][role=button]');
+ const spare=busPicker.locator('[data-gpio][data-state=available]').first(),temporary=await spare.getAttribute('data-gpio');
+ await spare.click();await padButton(clockPin).click();await padButton(dataPin).click();
+ await padButton(temporary).click();await padButton(clockPin).click();
+ assert.strictEqual(await busPicker.locator('.gpio-count').innerText(),'2 pending');
+ assert.strictEqual(await page.evaluate(()=>designSnap()),busBefore);
+ await page.keyboard.press('Escape');await page.locator('.gpio-confirm').getByText('Discard').click();
+ assert.strictEqual(await page.evaluate(()=>designSnap()),busBefore);
  const sda=await movePin('#hw-sda-'+imu);
  assert.strictEqual(await page.locator('#hw-sda-'+mag).getAttribute('value'),sda);await shut();
  // Radio and its second link share the telemetry duty; settings and the row's summary follow edits.
@@ -207,7 +219,10 @@ try{
  await page.waitForFunction(n=>document.querySelector('.trace-dialog[open] p[aria-live]')?.textContent.includes('GPIO '+n),dest);
  assert.notDeepStrictEqual(await pads(),oldPads);
  await diagram.locator('nav button[aria-pressed=false]').first().click();
- await page.locator('.gpio-confirm').getByText('Keep editing').click();
+ assert.strictEqual(await page.locator('.gpio-confirm').count(),0);
+ await diagram.locator('[data-ground][data-state=available]').first().click();
+ assert.strictEqual(await diagram.locator('.gpio-count').innerText(),'2 pending');
+ await diagram.locator('nav button[aria-pressed=false]').first().click();
  assert.strictEqual(await activePad.getAttribute('data-gpio'),dest);
  assert.strictEqual(await page.evaluate(()=>designSnap()),beforeMove);
  await diagram.getByRole('button',{name:'Close',exact:true}).click();

@@ -74,13 +74,12 @@ function renderHardware() {
   // The ESP bus is reserved even before a sensor card exists.
   for(const b of C.boards.filter(b=>ESP_PROFILES[b.kind])){
     for(const key of ['sda','scl'])gpioFields.set(b.id+'/'+key,{
-      board:b.id,key,label:'I²C '+key.toUpperCase(),value:hardwareBus(C,b)[key],pins:pinsFor(b),
-      change:v=>editBoard(b,{[key]:v},key)
+      board:b.id,key,label:'I²C '+key.toUpperCase(),value:hardwareBus(C,b)[key],pins:pinsFor(b)
     });
   }
   const sensorBusFields=(b,c)=>{
     const bus=hardwareBus(C,b);
-    return el('div',{class:'hw-fields'},...['sda','scl'].map(key=>pinPicker(b,c.name+' '+key.toUpperCase()+' GPIO','hw-'+key+'-'+c.id,bus[key],key,pinsFor(b),v=>editBoard(b,{[key]:Number(v)},key))));
+    return el('div',{class:'hw-fields'},...['sda','scl'].map(key=>pinPicker(b,c.name+' '+key.toUpperCase()+' GPIO','hw-'+key+'-'+c.id,bus[key],key,pinsFor(b))));
   };
   const group=(title,description)=>{const node=el('div',{class:'hw-group'},el('h3',{text:title}),el('p',{class:'hint',text:description}));box.append(node);return node;};
   const outputs=group('Motors & servos','Choose the board, motor driver and signal GPIO. Motor power comes through an ESC or MOSFET stage; servos use a PWM signal.');
@@ -105,7 +104,7 @@ function renderHardware() {
       const brushed=c.type==='motor'&&p.driver==='brushed';
       const bus=owner&&hardwareBus(C,owner),card=hardwareCard(c.name,c.type==='motor'?'Motor':'Servo',c.type==='motor'?(brushed?'Duty PWM · active-high MOSFET':'PWM ESC signal'):'PWM servo · 50 Hz',board);
       if(c.type==='motor')card.append(hardwareField('Motor driver',hardwareSelect(c.name+' motor driver','hw-motor-driver-'+c.id,[['pwm','PWM ESC'],['brushed','Brushed motor · MOSFET']],p.driver,v=>update({driver:v}))));
-      if(owner)card.append(pinPicker(owner,c.name+(brushed?' gate GPIO':' signal GPIO'),'hw-pin-'+c.id,p.pin,'part'+c.id,pinsFor(owner),v=>update({pin:Number(v)})));
+      if(owner)card.append(pinPicker(owner,c.name+(brushed?' gate GPIO':' signal GPIO'),'hw-pin-'+c.id,p.pin,'part'+c.id,pinsFor(owner)));
       if(brushed&&bus)card.append(hardwareNumber(c.name+' PWM frequency (Hz)',bus.brushedHz,v=>editBoard(owner,{brushedHz:v},'brushedHz'),1000,30000),hardwareNumber(c.name+' maximum duty (%)',p.maxDuty??100,v=>update({maxDuty:v}),1,100),el('p',{class:'hint',text:'Frequency is shared by MOSFET motors on this board. Active-high, one direction; zero duty when stopped. Use an external gate pulldown and a suitable MOSFET power stage with flyback protection. Set the motor’s thrust/response in Airframe.'}));
       if(c.type==='motor'&&!brushed&&bus){const k=escPresetOf(bus);card.append(el('p',{class:'hint',text:(k==='custom'?'Custom ESC':ESC_PRESETS[k].label.split(' · ')[0])+' · '+escSummary(bus)+' · set in '+owner.name+' · ESC configuration'}));}
       if(c.type==='joint')card.append(hardwareDetails('servo'+c.id,'Pulse calibration',hardwareNumber(c.name+' centre µs',saved.center??1500,v=>update({center:v}),800,2200),hardwareNumber(c.name+' µs/radian',saved.usPerRad??(500/(Math.PI/4)),v=>update({usPerRad:v}),-2000,2000)));
@@ -115,7 +114,7 @@ function renderHardware() {
       cargo||=group('Cargo latches','A Pi can drive a servo latch with PWM or a switched latch with a digital GPIO. Set the cargo task to that Pi.');
       const card=hardwareCard(c.name,'Latch',p.driver==='pwm'?'PWM servo · 50 Hz':'Digital on/off · high = closed',board,
         hardwareField('Driver',hardwareSelect(c.name+' latch driver','hw-driver-'+c.id,[['pwm','PWM servo'],['gpio','Digital on/off']],p.driver,v=>update({driver:v,pin:v==='pwm'?18:-1}))));
-      if(owner)card.append(pinPicker(owner,c.name+' signal GPIO','hw-pin-'+c.id,p.pin,'part'+c.id,p.driver==='pwm'?[18,19]:pinsFor(owner),v=>update({pin:Number(v)})));
+      if(owner)card.append(pinPicker(owner,c.name+' signal GPIO','hw-pin-'+c.id,p.pin,'part'+c.id,p.driver==='pwm'?[18,19]:pinsFor(owner)));
       card.append(el('p',{class:'hint',text:owner?.kind.startsWith('pi')?'PWM GPIO 18/19 uses Pi hardware PWM. Digital outputs control an external latch driver.':'Real latch drivers currently run on a Pi.'}));card.dataset.hwPart=c.id;cargo.append(card);continue;
     }
     const defs=DEVICE_PROFILES[c.kind],def=defs[p.driver],i2c=I2C_SENSOR_KINDS.includes(c.kind),custom=p.driver==='custom';
@@ -148,7 +147,7 @@ function renderHardware() {
       card.append(cbox);
       // the IMU's supply on a GPIO (imu_power=): a chip latched up by a spike answers nothing until its power goes
       const pw=Number.isInteger(saved.powerPin)?saved.powerPin:-1;
-      const pbox=hardwareDetails('imupow'+c.id,'Power switch',pinPicker(owner,c.name+' power GPIO','hw-imupow-'+c.id,pw,'imupow'+c.id,pinsFor(owner),v=>update({powerPin:Number(v)})));
+      const pbox=hardwareDetails('imupow'+c.id,'Power switch',pinPicker(owner,c.name+' power GPIO','hw-imupow-'+c.id,pw,'imupow'+c.id,pinsFor(owner)));
       if(pw>=0)pbox.append(hardwareField('What the pin drives',hardwareSelect(c.name+' power switch','hw-imupowlvl-'+c.id,[[1,'The module’s VCC, straight from the pin (on while high)'],[0,'A P-MOSFET’s gate (on while low)']],saved.powerLevel===0?0:1,v=>update({powerLevel:Number(v)}))));
       pbox.append(el('p',{class:'hint',text:'Optional. An IMU knocked out by a voltage spike (motors starting) can stop answering until its power is taken away. With its power on a GPIO, the flight controller switches it off and on when nothing else brings it back, and at every start. A GY-521/GY-87 draws a few mA: its VCC can come straight from the pin. Sensors sharing the module’s supply restart with it.'}));
       card.append(pbox);
@@ -161,13 +160,13 @@ function renderHardware() {
   if(core&&ESP_PROFILES[core.kind]){
     const bus=hardwareBus(C,core),battery=motorPack(C,cfg.comps)||cfg.comps.find(c=>c.battery);
     auxiliary.append(hardwareBoardCard(core,battery?.name?battery.name+' voltage':'Battery voltage','Voltage sensor','Analog ADC · resistor divider',el('p',{class:'hw-owner',text:'Board: '+core.name}),
-      pinPicker(core,'Battery ADC GPIO','hw-battery-'+core.id,bus.batteryPin,'battery',ESP_PROFILES[core.kind].adc,v=>editBoard(core,{batteryPin:Number(v)},'battery')),
+      pinPicker(core,'Battery ADC GPIO','hw-battery-'+core.id,bus.batteryPin,'battery',ESP_PROFILES[core.kind].adc),
       hardwareDetails('battery'+core.id,'Voltage divider',hardwareNumber('Battery divider ratio',bus.batteryDivider,v=>editBoard(core,{batteryDivider:v},'divider'),1,30),el('p',{class:'hint',text:'Ratio = battery voltage / voltage at the ADC pin. Connect the pack through a suitable resistor divider, never directly to a GPIO.'}))));
     auxiliary.lastChild.dataset.hwRole='battery';
     const P2=sensedPack2(C,cfg.comps);
     if(P2||bus.batteryPin2>=0){   // a second pack (one for the boards): its voltage on an ADC pin of its own, reported only
       auxiliary.append(hardwareBoardCard(core,(P2?P2.name:'Second pack')+' voltage','Voltage sensor','Analog ADC · resistor divider',el('p',{class:'hw-owner',text:'Board: '+core.name}),
-        pinPicker(core,'Second pack ADC GPIO','hw-battery2-'+core.id,bus.batteryPin2??-1,'battery2',ESP_PROFILES[core.kind].adc,v=>editBoard(core,{batteryPin2:Number(v)},'battery2')),
+        pinPicker(core,'Second pack ADC GPIO','hw-battery2-'+core.id,bus.batteryPin2??-1,'battery2',ESP_PROFILES[core.kind].adc),
         hardwareDetails('battery2'+core.id,'Voltage divider',hardwareNumber('Second pack divider ratio',bus.batteryDivider2,v=>editBoard(core,{batteryDivider2:v},'divider2'),1,30),el('p',{class:'hint',text:'Ratio = pack voltage / voltage at the ADC pin: 2 (two equal resistors) suits a 1S pack. The flight controller reports this pack\'s voltage in the telemetry (battery2=, flight firmware with wiring version 15); its sag correction and arming check stay on the motors\' pack.'}))));
       auxiliary.lastChild.dataset.hwRole='battery';
     }
@@ -204,8 +203,8 @@ function renderHardware() {
         const pick=()=>{const tx=cp.pins.find(p=>!used.has(p)),ins=hardwareInputPins(coreB.kind),rx=[...ins.filter(p=>!cp.pins.includes(p)),...ins].find(p=>!used.has(p)&&p!==tx);return {fcLinkTx:tx??-1,fcLinkRx:rx??-1};};
         if(cp.linkUart){
           kids.push(hardwareField(coreB.name+'’s end',hardwareSelect(coreB.name+' link UART','hw-fclink-'+coreB.id,[['usb','UART0, shared with the USB port · GPIO '+cp.link[0]+' (TX), '+cp.link[1]+' (RX)'],['own','Pins of its own (UART1) · USB stays free']],fl.own?'own':'usb',v=>editBoard(coreB,v==='own'?{...pick(),fcLinkReset:false}:{fcLinkTx:-1,fcLinkRx:-1,fcLinkReset:true},'fcLink'))));
-          if(fl.own)kids.push(pinPicker(coreB,coreB.name+' TX GPIO (→ '+b.name+' GPIO 15, RX)','hw-fclink-tx-'+coreB.id,fl.tx,'fcLinkTx',cp.pins,v=>editBoard(coreB,{fcLinkTx:Number(v)},'fcLinkTx')),
-            pinPicker(coreB,coreB.name+' RX GPIO (← '+b.name+' GPIO 14, TX)','hw-fclink-rx-'+coreB.id,fl.rx,'fcLinkRx',hardwareInputPins(coreB.kind),v=>editBoard(coreB,{fcLinkRx:Number(v)},'fcLinkRx')));
+          if(fl.own)kids.push(pinPicker(coreB,coreB.name+' TX GPIO (→ '+b.name+' GPIO 15, RX)','hw-fclink-tx-'+coreB.id,fl.tx,'fcLinkTx',cp.pins),
+            pinPicker(coreB,coreB.name+' RX GPIO (← '+b.name+' GPIO 14, TX)','hw-fclink-rx-'+coreB.id,fl.rx,'fcLinkRx',hardwareInputPins(coreB.kind)));
           kids.push(el('p',{class:'hint',text:fl.own?'Pick the GPIOs nearest the Pi\'s pins 8 and 10 to keep the wires short. Any free output works for TX; RX can also be an input-only pin ('+(coreB.kind==='esp32'?'34–39':'none on this chip')+'). Programs come this way; USB keeps the console, settings and the airframe. Needs flight firmware with link_uart (newer than 0df6c14).':'UART0 is also the USB port: unplug USB while the Pi talks to it, or give the link pins of its own.'}));
         }else kids.push(el('p',{class:'hint',text:cp.label+' has no spare UART: the link uses UART0, GPIO '+cp.link[0]+' (TX) and '+cp.link[1]+' (RX), shared with USB.'}));
       }
@@ -240,15 +239,15 @@ function renderHardware() {
     }else if(rk==='nrf24'){                                           // an nRF24L01 module on SPI
       const card=hardwareCard('nRF24L01 module',(second?'Second link':'Radio'),'SPI · '+(r.kbps||1000)+' kbit/s',owner,hardwareField('Link',pick));
       if(esp){const pins=Array.isArray(bus.nrfPins)?bus.nrfPins.slice():[-1,-1,-1,-1,-1];
-        ['SCK','MOSI','MISO','CSN','CE'].forEach((n,i)=>card.append(pinPicker(radio,'Module '+n+' GPIO','hw-nrf'+i+'-'+radio.id,pins[i],'nrf'+i,i===2?hardwareInputPins(radio.kind):pinsFor(radio),v=>{const p2=(Array.isArray(hardwareBus(computers(),radio).nrfPins)?hardwareBus(computers(),radio).nrfPins:[-1,-1,-1,-1,-1]).slice();p2[i]=Number(v);editBoard(radio,{nrfPins:p2},'nrf'+i);})));
+        ['SCK','MOSI','MISO','CSN','CE'].forEach((n,i)=>card.append(pinPicker(radio,'Module '+n+' GPIO','hw-nrf'+i+'-'+radio.id,pins[i],'nrf'+i,i===2?hardwareInputPins(radio.kind):pinsFor(radio))));
         if(pins.some(p=>p<0))card.append(el('p',{class:'bad',text:'Pick all five pins: the board needs them before it takes radio=nrf24.'}));}
       else card.append(hardwareText('SPI device',bus.nrfSpi||'/dev/spidev0.0',v=>editBoard(radio,{nrfSpi:v},'nrfspi')),hardwareNumber('CE GPIO',bus.nrfCe??25,v=>editBoard(radio,{nrfCe:v},'nrfce'),0,27));
       card.append(el('p',{class:'hint',text:'VCC to 3.3 V, never 5 V, with a 10 µF capacitor (or more) across VCC and GND right at the module: its current comes in bursts, and without one most of these modules drop packets. IRQ isn\'t used. The command module needs one too, on the same data rate and binding phrase; the address and the 8 channels it hops over come from the phrase.'+(esp?'':' On a Pi: SCK pin 23, MOSI 19, MISO 21, CSN pin 24 (CE0, /dev/spidev0.0); SPI on in raspi-config.')}),lines);
       auxiliary.append(card);
     }else{                                                            // ExpressLRS's receiver, or a serial line, on a UART
       const ser=rk==='serial',card=hardwareCard(ser?'Serial line':'ExpressLRS receiver',(second?'Second link':'Radio'),ser?'UART · '+(r.baud||115200)+' baud'+(['',', one way at a time',', up only',', down only'][+r.half]||''):'UART · CRSF',owner,hardwareField('Link',pick));
-      if(esp)card.append(pinPicker(radio,ser?'Line output → board RX GPIO':'Receiver TX → board RX GPIO','hw-rx-'+radio.id,bus.crsfRx,'rx',hardwareInputPins(radio.kind),v=>editBoard(radio,{crsfRx:Number(v)},'rx')),
-        pinPicker(radio,ser?'Line input ← board TX GPIO':'Receiver RX ← board TX GPIO','hw-tx-'+radio.id,bus.crsfTx,'tx',pinsFor(radio),v=>editBoard(radio,{crsfTx:Number(v)},'tx')));
+      if(esp)card.append(pinPicker(radio,ser?'Line output → board RX GPIO':'Receiver TX → board RX GPIO','hw-rx-'+radio.id,bus.crsfRx,'rx',hardwareInputPins(radio.kind)),
+        pinPicker(radio,ser?'Line input ← board TX GPIO':'Receiver RX ← board TX GPIO','hw-tx-'+radio.id,bus.crsfTx,'tx',pinsFor(radio)));
       else card.append(hardwareText(ser?'Serial line port':'Receiver serial port',bus.receiverPort||'/dev/ttyUSB1',v=>editBoard(radio,{receiverPort:v},'port')));
       if(ser){
         card.append(el('p',{class:'hint',text:'Whatever carries a UART\'s bytes to the command module: a laser diode or LED on TX and a photodiode on RX (each way), fibre transceivers, an infrared pair, a radio modem in transparent mode (HC-12, SiK, LoRa serial), or a wire. Both ends at the same speed; share GND with the transceivers. Radio modems go one way at a time: set that on the Ground tab.'}),lines);
@@ -280,11 +279,10 @@ function renderGroundHardware(box,C){
   const g=groundHardware(C);if(!g)return;
   const p=ESP_PROFILES[C.ground.kind];
   const fields=el('div',{class:'hw-fields'});
-  const save=(key,index,value)=>{const next={...groundHardware(computers()),[key]:g[key].map((v,i)=>i===index?Number(value):v)};const D=JSON.parse(JSON.stringify(computers()));D.ground.wiring=next;setComputers(D,'ground-wiring');};
   for(const [key,values] of Object.entries(g))for(let i=0;i<values.length;i++){
     const title=key==='nrf24'?'nRF24L01 '+['SCK','MOSI','MISO','CSN','CE'][i]:key==='tx'?(i?'Module TX → board RX':'Module RX ← board TX'):({arm:'Arm button',fly:'Fly button',roll:'Roll stick ADC',pitch:'Pitch stick ADC',throttle:'Throttle stick ADC',yaw:'Yaw stick ADC',buzzer:'Buzzer output',led:'LED output'}[key]||key);
     const pins=groundPinList(C,key,i);
-    fields.append(pinPicker({...C.ground,id:'ground'},title,'hw-ground-'+key+'-'+i,values[i],key+i,pins,v=>save(key,i,v),key!=='tx'));
+    fields.append(pinPicker({...C.ground,id:'ground'},title,'hw-ground-'+key+'-'+i,values[i],key+i,pins,key!=='tx'));
   }
   box.dataset.hwRole='ground';box.querySelector('h3').textContent='Command-module wiring';
   box.append(hardwareDetails('ground',C.ground.name+' · buttons, sticks & transmitter',el('p',{class:'hint',text:'Buttons: GPIO to GND. Sticks: analog ADC. Buzzer/LED: digital output. Transmitter: CRSF UART. Install uses these assignments; arm/fly buttons toggle on each press.'}),fields));
@@ -306,8 +304,8 @@ function customDriverEditor(C,b){
 // All diagrams reuse the same allowed pins and design edits as the Parts fields.
 // Shared buses have one entry per board, even when several cards expose them.
 const gpioFields=new Map();
-function pinPicker(b,label,id,value,key,pins,change,optional=true){
-  const field={board:b.id,label,key,value,pins,change,optional};
+function pinPicker(b,label,id,value,key,pins,optional=true){
+  const field={board:b.id,label,key,value,pins,optional};
   gpioFields.set(b.id+'/'+key,field);
   const name=value<0?'Not connected':'GPIO '+value;
   const pad=modelPins(boardModel(computers(),b)).find(p=>p.gpio===value);
@@ -320,31 +318,45 @@ function pinPicker(b,label,id,value,key,pins,change,optional=true){
 function gpioBoard(C,id){
   return id==='ground'?{...C.ground,id}:C.boards.find(x=>x.id===id);
 }
-function groundGpioClaims(){
-  return [...gpioFields.values()].filter(f=>f.board==='ground'&&f.value>=0)
-    .map(f=>({pin:f.value,key:f.key,name:f.label}));
+// Apply all assignments to one design copy, including swaps through a spare pin.
+function applyPinChanges(C,changes){
+  const w=C.wiring??={};w.parts??={};w.boards??={};
+  for(const {field:f,value:n} of changes.values()){
+    if(f.ground){f.apply(w,n);continue;}
+    const k=f.key;
+    if(f.board==='ground'){
+      C.ground.wiring??=structuredClone(groundHardware(C));
+      C.ground.wiring[k.slice(0,-1)][Number(k.slice(-1))]=n;
+      continue;
+    }
+    const part=/^(part|imupow)(\d+)$/.exec(k);
+    if(part){(w.parts[part[2]]??={})[part[1]==='part'?'pin':'powerPin']=n;continue;}
+    const bus=w.boards[f.board]??={};
+    if(/^nrf\d$/.test(k))(bus.nrfPins??=Array(5).fill(-1))[Number(k.slice(-1))]=n;
+    else bus[({battery:'batteryPin',battery2:'batteryPin2',rx:'crsfRx',tx:'crsfTx'})[k]||k]=n;
+  }
 }
-function gpioMap(b,field,value=field?.value){
-  const C=computers(), board=gpioBoard(C,b.id);
+function projectedClaims(C,b,edit){
+  return b.id==='ground'?[...gpioFields.values()].filter(f=>f.board==='ground')
+    .map(f=>({key:f.key,name:f.label,pin:edit?edit.get(f):f.value})).filter(c=>c.pin>=0):hardwarePinClaims(C,cfg.comps,b);
+}
+function gpioMap(b,field,value=field?.value,edit){
+  const C=edit?.design||computers(),board=gpioBoard(C,b.id);
   if(!board)return new Map();
-  const ground=b.id==='ground';
-  const claims=ground?groundGpioClaims():hardwarePinClaims(C,cfg.comps,board);
-  const uses=ground?new Map():boardPinUses(C,cfg.comps,board);
+  const claims=projectedClaims(C,board,edit);
+  const uses=b.id==='ground'?new Map():boardPinUses(C,cfg.comps,board);
   const result=new Map();
   for(const n of new Set([...modelPins(boardModel(C,board)).map(p=>p.gpio),...(field?.pins||[])])){
     if(n==null)continue;
     const owners=claims.filter(x=>x.pin===n), names=uses.get(n)?.map(x=>x.text)||owners.map(x=>x.name);
     const fields=owners.map(x=>gpioFields.get(b.id+'/'+x.key)).filter(Boolean);
-    const released=n===field?.value && owners.length===1 && owners[0].key===field.key;
-    if(released&&value!==n)names.length=0;
-    if(field&&value===n&&value!==field.value)names.push(field.label);
     const state=value===n?'current':names.length?'taken':field?.pins.includes(n)?'available':'unavailable';
     result.set(n,{state,fields,title:['GPIO '+n,...names,field?state:fields.length?'Edit connection':''].filter(Boolean).join(' · ')});
   }
   return result;
 }
-function bindGpioDiagram(box,b,edit,index,start,visiblePins,afterMove){
-  const pins=gpioMap(b,edit?.field,edit?.value);
+function bindGpioDiagram(box,b,edit,index,start,visiblePins,afterMove,preview=edit){
+  const pins=gpioMap(b,edit?.field,edit?.value,preview);
   box.querySelector('svg')?.setAttribute('role','group');
   for(const g of box.querySelectorAll(index==null?'[data-gpio]':'[data-board-index="'+index+'"]')){
     g.querySelector('circle,rect.pd-pin')?.classList.add('gpio-pad');
@@ -354,11 +366,12 @@ function bindGpioDiagram(box,b,edit,index,start,visiblePins,afterMove){
     if(edit)g.dataset.state=state;
     const tip=document.createElementNS(g.namespaceURI,'title');
     tip.textContent=title;g.prepend(tip);
-    const switchWire=start&&visiblePins?.has(n)&&fields.length&&state==='taken'&&n!==edit?.field.value;
+    const switchWire=fields.length&&state==='taken'&&(start?visiblePins.has(n):edit?.switchField);
     const enabled=edit?state==='available'||switchWire:fields.length>0&&(!visiblePins||visiblePins.has(n));
     if(!enabled)continue;
     const choose=()=>{
       if(edit&&!switchWire)return edit.move(n);
+      if(edit?.switchField)return edit.switchField(fields[0]);
       if(start&&fields.length===1)return start(fields[0]);
       openGpioPicker(fields[0],fields,afterMove);
     };
@@ -368,8 +381,8 @@ function bindGpioDiagram(box,b,edit,index,start,visiblePins,afterMove){
   }
 }
 const gpioName=n=>n<0?'Disconnected':'GPIO '+n;
-function gpioGuide(field,value){
-  const C=computers(),b=gpioBoard(C,field.board),model=boardModel(C,b);
+function gpioGuide(field,value,C=computers()){
+  const b=gpioBoard(C,field.board),model=boardModel(C,b);
   const shared=['sda','scl'].includes(field.key),changed=value!==field.value;
   const devices=shared?cfg.comps.filter(c=>c.type==='sensor'&&I2C_SENSOR_KINDS.includes(c.kind)&&hardwareOwner(C,c)===b).map(c=>c.name):[];
   if(shared&&b.tasks.includes('core')){
@@ -382,7 +395,7 @@ function gpioGuide(field,value){
     return el('span',{class:'gpio-number'},gpioName(n),pad?.num?el('small',{text:'Pin '+pad.num}):null);
   };
   const other=field.key==='sda'?'scl':'sda';
-  const impact=devices.length>1?devices.join(', ')+' share '+field.key.toUpperCase()+' on '+b.name+'. Moving it updates all '+devices.length+' devices. '+other.toUpperCase()+' stays on '+gpioName(hardwareBus(C,b)[other])+'.':'';
+  const impact=devices.length>1?devices.join(', ')+' share '+field.key.toUpperCase()+' on '+b.name+'. Moving it updates all '+devices.length+' devices. '+other.toUpperCase()+' uses '+gpioName(hardwareBus(C,b)[other])+'.':'';
   return el('div',{class:'gpio-guide'},
     el('div',{class:'gpio-summary'},el('strong',{text:signal}),
       el('div',{class:'gpio-route'},pin(field.value),changed?'→':null,changed?pin(value):null,
@@ -395,36 +408,40 @@ function gpioGuide(field,value){
 // Only Save calls the existing design mutation. Previews never touch the simulator,
 // the undo stack or the saved wiring. Both dialogs guard every way out of a draft.
 function gpioDraft(dialog,redraw,onSave){
-  let field=null,value=null;
-  const dirty=()=>field&&field.value!==value;
+  let field=null,design=computers();
+  const changes=new Map(),original=JSON.stringify(design);
+  const id=f=>f.ground?f:f.board+'/'+f.key;
+  const get=f=>f?(changes.get(id(f))?.value??f.value):undefined;
   const save=el('button',{type:'button',class:'btn gpio-save',text:'Save',onclick:()=>commit(false)});
-  const close=el('button',{type:'button',class:'btn',text:'Close',onclick:()=>leave(()=>dialog.close(),true)});
-  const actions=el('div',{class:'gpio-actions'},save,close);
-  function sync(){save.disabled=!dirty();save.hidden=!field;}
-  function begin(f){field=f;value=f?.value;sync();}
-  function move(n){value=n;sync();redraw();}
-  function commit(closing,next){
-    if(field.ground){
-      dialog.close();field.change(value);
-      if(!closing)onSave?.(field,value,next);
-      return;
-    }
-    const live=gpioFields.get(field.board+'/'+field.key);
-    if(!live||live.value!==field.value||value>=0&&gpioMap({id:field.board},live).get(value)?.state!=='available'){
-      dialog.querySelector('.gpio-status').textContent='The wiring changed. Reopen this connection to check the available pins.';
-      return;
+  const close=el('button',{type:'button',class:'btn',text:'Close',onclick:leave});
+  const count=el('small',{'aria-live':'polite',class:'gpio-count'});
+  const actions=el('div',{class:'gpio-actions'},count,save,close);
+  function sync(){
+    save.disabled=!changes.size;save.hidden=!field&&!changes.size;
+    count.textContent=changes.size?changes.size+' pending':'';
+  }
+  function begin(f){field=f;sync();}
+  function move(n){
+    if(n===field.value)changes.delete(id(field));else changes.set(id(field),{field,value:n});
+    design=structuredClone(computers());applyPinChanges(design,changes);
+    sync();redraw();
+  }
+  function commit(closing){
+    if(JSON.stringify(computers())!==original){
+      count.textContent='Design changed. Reopen wiring to review.';return;
     }
     dialog.close();
-    live.change(value);
-    if(!closing)onSave?.(field,value,next);
+    if([...changes.values()].some(c=>c.field.board==='ground'))setComputers(design,'ground-wiring');
+    else editWiring(w=>Object.assign(w,design.wiring),'pin-batch-'+performance.now());
+    if(!closing)onSave?.(field,get(field));
   }
-  function leave(discard,closing=false,next){
-    if(!dirty())return discard();
+  function leave(){
+    if(!changes.size)return dialog.close();
     const prompt=el('dialog',{class:'gpio-confirm','aria-label':'Unsaved wiring changes'},
       el('strong',{text:'Save wiring changes?'}),
-      el('p',{text:field.ground?'Save the selected ground pads for this wire?':field.label+' · '+gpioName(field.value)+' → '+gpioName(value)}));
+      ...[...changes.values()].map(({field:f,value:n})=>el('p',{text:f.ground?'Ground pads · '+f.label:f.label+' · '+gpioName(f.value)+' → '+gpioName(n)})));
     const action=(text,fn,cls='')=>el('button',{type:'button',class:'btn '+cls,text,onclick:()=>{prompt.close();fn();}});
-    prompt.append(el('div',{class:'gpio-actions'},action('Keep editing',()=>{}),action('Discard',discard),action('Save',()=>commit(closing,next),'gpio-save')));
+    prompt.append(el('div',{class:'gpio-actions'},action('Keep editing',()=>{}),action('Discard',()=>dialog.close()),action('Save',()=>commit(true),'gpio-save')));
     prompt.addEventListener('close',()=>prompt.remove(),{once:true});
     document.body.append(prompt);prompt.showModal();
   }
@@ -435,19 +452,7 @@ function gpioDraft(dialog,redraw,onSave){
     if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close.click();
   });
   sync();
-  return {actions,begin,move,leave,get field(){return field;},get value(){return value;}};
-}
-function previewPinUses(C,b,field,value){
-  const ground=b.id==='ground',uses=ground?new Map():boardPinUses(C,cfg.comps,b);
-  const claims=ground?groundGpioClaims():hardwarePinClaims(C,cfg.comps,b);
-  if(ground)for(const {pin,name} of claims)uses.set(pin,[...(uses.get(pin)||[]),{kind:'signal',text:name}]);
-  if(value===field.value)return uses;
-  const old=uses.get(field.value)||[],owners=claims.filter(c=>c.pin===field.value);
-  const index=Math.max(0,owners.findIndex(c=>c.key===field.key));
-  const moved=old.splice(index,1)[0]||{kind:'signal',text:field.label.replace(/ GPIO$/,'')};
-  if(!old.length)uses.delete(field.value);
-  if(value>=0)uses.set(value,[moved]);
-  return uses;
+  return {actions,begin,move,get,get design(){return design;},get field(){return field;},get value(){return get(field);}};
 }
 // Fit labels to the rendered face, keeping the full endpoint in the tooltip.
 function fitGpioLabels(scroll){
@@ -475,6 +480,7 @@ function openGpioPicker(field,fields=[field],afterMove){
   if(!b)return;
   const dialog=el('dialog',{class:'trace-dialog gpio-picker','aria-label':'Edit wiring'});
   const draft=gpioDraft(dialog,draw,afterMove),body=el('section',{});
+  draft.switchField=f=>{draft.begin(f);draw();};
   const model=boardModel(C,b),shown=new Set(modelPins(model).map(p=>p.gpio));
   dialog.append(el('header',{},el('strong',{text:'Edit wiring'}),draft.actions),body);
   function draw(){
@@ -482,17 +488,19 @@ function openGpioPicker(field,fields=[field],afterMove){
     body.replaceChildren();
     if(fields.length>1)body.append(el('div',{},'Choose the connection to move. ',
       ...fields.map(f=>el('button',{class:'btn sm',type:'button',text:f.label,'aria-pressed':String(field===f),
-        onclick:()=>{if(f!==field)draft.leave(()=>{draft.begin(f);draw();});}}))));
-    body.append(gpioGuide(field,value));
+        onclick:()=>{if(f!==field)draft.switchField(f);}}))));
+    body.append(gpioGuide(field,value,draft.design));
     if(model){
-      body.append(boardPinoutView(C,b,{uses:previewPinUses(C,b,field,value),edit:draft}),
+      const D=draft.design,board=gpioBoard(D,b.id),uses=b.id==='ground'?new Map():boardPinUses(D,cfg.comps,board);
+      if(b.id==='ground')for(const {pin,name} of projectedClaims(D,board,draft))uses.set(pin,[...(uses.get(pin)||[]),{kind:'signal',text:name}]);
+      body.append(boardPinoutView(D,board,{uses,edit:draft}),
         el('details',{class:'gpio-orientation'},el('summary',{text:'Board orientation and power pins'}),
           el('p',{text:model.hold||model.top}),
           el('p',{text:'Select a ground wire in Board view to choose its physical pads. Moving a signal leaves power and ground unchanged.'})));
     }
     const extra=field.pins.filter(n=>!shown.has(n));
     if(extra.length){
-      const map=gpioMap(b,field,value),list=el('details',{open:model&&!extra.includes(value)?null:''},el('summary',{text:model?'Other chip GPIOs outside this pinout':b.name+' GPIOs'}));
+      const map=gpioMap(b,field,value,draft),list=el('details',{open:model&&!extra.includes(value)?null:''},el('summary',{text:model?'Other chip GPIOs outside this pinout':b.name+' GPIOs'}));
       for(const n of extra){
         const {state,title}=map.get(n);
         list.append(el('button',{type:'button',class:'btn sm',title,text:gpioName(n),'aria-pressed':String(n===value),disabled:state==='available'?null:'',onclick:()=>move(n)}));

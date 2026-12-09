@@ -784,7 +784,7 @@ function benchBoardView(selected) {
     // Rebuild the same pair with fresh endpoints, labels and supply pads.
     rebuildDrone();
     const samePair=w=>w.a.key===old.a.key&&w.b.key===old.b.key;
-    const moved=end=>end.key==='board:'+field.board&&end.pin===n;
+    const moved=end=>field&&end.key==='board:'+field.board&&end.pin===n;
     const next=bench.wires.find(w=>w.id===nextWire?.id) ||
       bench.wires.find(w=>samePair(w)&&(moved(w.a)||moved(w.b))) ||
       bench.wires.find(w=>samePair(w)&&w.kind===old.kind);
@@ -851,12 +851,12 @@ function benchBoardView(selected) {
     const choices=boards.map((b,i)=>c.ends[i].pin==='gnd'?b.pins.filter(p=>p.fn==='gnd'):[]);
     if(!choices.some(ps=>ps.length>1))continue;
     const value=JSON.stringify(c.ends.map(e=>e.pad?physicalPadKey(e.pad):null));
-    groundFields.set(c.w.id,{ground:true,choices,value,change:next=>editWiring(w=>{
+    groundFields.set(c.w.id,{ground:true,choices,value,label:c.w.text,apply:(w,next)=>{
       w.grounds??={};
       JSON.parse(next).forEach((pad,i)=>{
         if(pad)w.grounds[boards[i].it.key+'>'+boards[1-i].it.key]=pad;
       });
-    },'ground:'+c.w.id)});
+    }});
   }
   function chooseWire(w,field){
     field??=groundFields.get(w.id);
@@ -869,7 +869,7 @@ function benchBoardView(selected) {
       }
     }
     if(dialog.open&&w.id===selectedWire.id&&field===draft.field)return;
-    draft.leave(()=>{draft.begin(field);select(w);},false,w);
+    draft.begin(field);select(w);
   }
   function select(w) {
     selectedWire=w;
@@ -887,7 +887,7 @@ function benchBoardView(selected) {
       });
       guide.textContent='Common ground · Choose any highlighted GND pad, including one already in use. This moves only this wire and reserves no GPIO.'+(draft.value!==editing.value?' · Unsaved':'');
       if(shared.length)guide.append(el('p',{class:'gpio-impact',text:shared.join(' ')}));
-    }else if(editing)guide.append(gpioGuide(editing,draft.value));
+    }else if(editing)guide.append(gpioGuide(editing,draft.value,draft.design));
     else guide.textContent='Select a signal connection or a wired GPIO to edit it.';
     if(w.view.kind==='link'&&['tx','rx'].includes(w.kind)&&boards.some(b=>b.it.board?.kind.startsWith('pi'))){
       guide.append(el('p',{class:'gpio-impact',text:'Pi UART is fixed for /dev/serial0 in LiftLab. TX uses GPIO 14 (pin 8) and RX uses GPIO 15 (pin 10).'}));
@@ -923,22 +923,27 @@ function benchBoardView(selected) {
     const {color}=active, y=active.y+cardOffset;
     // Project the draft onto this diagram only. Keep the original endpoints for
     // finding the wire again when switching cards or saving a rotated layout.
-    const ends=active.ends.map((end,i)=>{
-      if(editing?.ground&&editing.choices[i].length){
-        const pad=editing.choices[i].find(p=>physicalPadKey(p)===JSON.parse(draft.value)[i]);
+    for(const c of connections)c.preview=c.ends.map((end,i)=>{
+      const ground=groundFields.get(c.w.id);
+      if(ground?.choices[i].length){
+        const pad=ground.choices[i].find(p=>physicalPadKey(p)===JSON.parse(draft.get(ground))[i]);
         return {...end,pad,name:pad.num?'Pin '+pad.num+' · GND':'GND'};
       }
-      if(!editing||boards[i].it.board?.id!==editing.board||draft.value===end.pin)return end;
-      const pad=boards[i].pins.find(p=>p.gpio===draft.value);
-      return {...end,pin:draft.value,pad,name:(pad?.num?'Pin '+pad.num+' · ':'')+gpioName(draft.value)};
+      if(typeof end.pin!=='number'||!boards[i].model)return end;
+      const f=gpioMap(boards[i].it.board).get(end.pin)?.fields[0];
+      const n=draft.get(f);
+      if(n==null||n===end.pin)return end;
+      const pad=boards[i].pins.find(p=>p.gpio===n);
+      return {...end,pin:n,pad,name:(pad?.num?'Pin '+pad.num+' · ':'')+gpioName(n)};
     });
+    const ends=active.preview;
     summary.textContent=editing&&!editing.ground&&draft.value!==editing.value ?
       ends.map((e,i)=>boards[i].it.name+' '+e.name+(e.role?' '+e.role:'')).join(active.direction?' → ':' ← ') : w.text;
     for (const c of connections) {
       const forward=c.direction!==reversed;
       c.arrow.textContent=c.w.kind==='gnd' ? '—' : c.directed ?
         (vertical ? (forward?'↓':'↑') : (forward?'→':'←')) : (vertical?'↕':'↔');
-      const labels=c===active?ends.map(c.endpoint):c.endLabels;
+      const labels=c.preview.map(c.endpoint);
       c.button.title=c===active?summary.textContent:c.w.text;
       c.button.replaceChildren(c.titleNode,labels[order[0]],c.arrow,labels[order[1]]);
       c.button.setAttribute('aria-pressed',String(c===active));
@@ -971,7 +976,7 @@ function benchBoardView(selected) {
           const sign=p.col?1:-1, row=21+p.row*23-height/2;
           const [padX,padY]=point(sign*59,row);
           const [textX,textY]=point(sign*32,row);
-          const match=connections.find(c=>(c===active?ends:c.ends)[index].pad===p), on=p===pad;
+          const match=connections.find(c=>c.preview[index].pad===p), on=p===pad;
           const tip=pdEsc((p.num?'Pin '+p.num+' · ':'')+p.label+(p.gpio!=null?' · GPIO '+p.gpio:''));
           const attrs='fill="'+(on?color:match?match.color:'#d6b968')+'" stroke="'+(match?'white':'#997d38')+'" stroke-width="'+(match?2:1)+'"';
           const ground=editing?.ground&&editing.choices[index].includes(p);
@@ -1031,7 +1036,7 @@ function benchBoardView(selected) {
       bindGpioDiagram(drawing,it.board,signal?draft:null,index,field=>{
         const match=connections.find(c=>c.ends[index].pin===field.value);
         if(match)chooseWire(match.w,field);
-      },new Set(connections.map(c=>c.ends[index].pin)),refreshPair);
+      },new Set(connections.map(c=>c.preview[index].pin)),refreshPair,draft);
     });
   }
   plane.append(drawing,controls);
