@@ -1666,3 +1666,19 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .gpio-status{display:block;font:13px/1.4 var(--f-mono);min-height:1.4em}
 .pinout-diagram .pd-free{fill:var(--ink-2)}
 [data-gpio][role=button]:hover .pd-free{fill:var(--accent);font-weight:700}
+
+/* Highlight the whole connection, including the label and its leader. */
+.pinout-diagram [data-state=current] .pd-tag rect{fill:#144ebe;stroke:#82b6ff;stroke-width:2}
+.pinout-diagram [data-state=current] .pd-tag text{fill:white;font-weight:800}
+.pinout-diagram [data-state=current] .pd-lead{stroke:#519bff;stroke-width:4}
+.pinout-diagram [data-state=current] .pd-silk{fill:white;font-size:13px;font-weight:900}
+[data-gpio][data-state=current] circle.gpio-pad{r:7px;stroke:white;stroke-width:2.5}
+.pinout-diagram [role=button]:hover .pd-tag rect{stroke:var(--accent);stroke-width:2.5}
+.gpio-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.gpio-actions .gpio-save:not(:disabled){background:var(--accent);border-color:var(--accent);color:white}
+.gpio-actions .gpio-save[hidden]{display:none}
+.trace-dialog>header:has(.gpio-actions){position:sticky;top:-18px;z-index:3;background:var(--panel);padding:10px 0}
+.gpio-confirm{max-width:min(430px,92vw);padding:22px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink)}
+.gpio-confirm::backdrop{background:#09152588}
+.gpio-confirm strong{font-size:19px}
+.gpio-list-edits{display:flex;flex-wrap:wrap;gap:6px}

@@ -574,7 +574,7 @@ function renderDetailInto(view,box,setTitle,close){
     detTitle('Wiring');const wires=benchWires(C,cfg.comps),bad=C.boards.reduce((n,b)=>n+boardWiringPlan(b).errors.length,0)+powerIssues(C,cfg.comps).errors.length;
     put(box,dfacts(['Wires',String(wires.length)],['Boards',String(C.boards.length+1)],['Errors',bad?String(bad):'none',bad?'bad':'']));
     mountHardware(box,'#hardwareReport');   // (the checks first: problems lead, as everywhere)
-    put(box,dsec('Every wire',el('p',{class:'hint',text:'Hover to trace a connection. Select it to see both ends in Board view.'}),wireList(C)));
+    put(box,dsec('Every wire',el('p',{class:'hint',text:'Select a wire to see both ends and edit its GPIO. Green pins are available.'}),wireList(C)));
     mountHardware(box,'[data-hw-role="ground"]');
     put(box,dfold('overview','Board diagrams & the full connection list',renderWiringOverview(C)));return;
   }

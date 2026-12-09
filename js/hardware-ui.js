@@ -40,7 +40,19 @@ function renderWiringOverview(C){
   list.append(el('p',{class:'hint',text:'Your connection list, grouped by board. GPIO numbers use the chip’s GPIO names'+(bs.length?'; the drawings show where they are on the headers':'')+'.'}));
   for(const g of [...data.groups.filter(g=>g.id==='ground'),...data.groups.filter(g=>g.id!=='ground'),...(data.unassigned.length?[{name:'Unassigned devices',kind:'',rows:data.unassigned}]:[])]){
     const card=UI.card({class:'hw-device'},el('div',{class:'hw-device-title'},el('b',{text:g.name}),el('span',{class:'hw-kind',text:BOARD_KINDS[g.kind]?.label||g.kind}))),dl=el('dl',{class:'hw-wire-list'});
-    for(const r of g.rows)dl.append(el('dt',{text:r.device}),el('dd',{},el('span',{text:r.connection}),el('small',{text:r.note})));
+    for(const r of g.rows){
+      const detail=el('dd',{},el('span',{text:r.connection}),el('small',{text:r.note}));
+      const edits=el('div',{class:'gpio-list-edits'});
+      for(const key of r.pinKeys||[]){
+        const field=gpioFields.get((r.pinBoard??g.id)+'/'+key);
+        if(!field)continue;
+        const signal=({sda:'SDA',scl:'SCL',fcLinkTx:'TX',fcLinkRx:'RX'})[key];
+        edits.append(el('button',{type:'button',class:'btn sm',text:'Edit '+(signal||gpioName(field.value)),
+          title:field.label,'aria-haspopup':'dialog',onclick:()=>openGpioPicker(field)}));
+      }
+      if(edits.childElementCount)detail.append(edits);
+      dl.append(el('dt',{text:r.device}),detail);
+    }
     card.append(g.rows.length?dl:el('p',{class:'hint',text:'No device connections assigned.'}));list.append(card);
   }
   const head=el('div',{class:'hw-overview-head'},el('h3',{text:'Wiring overview'}));
@@ -312,7 +324,7 @@ function groundGpioClaims(){
   return [...gpioFields.values()].filter(f=>f.board==='ground'&&f.value>=0)
     .map(f=>({pin:f.value,key:f.key,name:f.label}));
 }
-function gpioMap(b,field){
+function gpioMap(b,field,value=field?.value){
   const C=computers(), board=gpioBoard(C,b.id);
   if(!board)return new Map();
   const ground=b.id==='ground';
@@ -323,13 +335,16 @@ function gpioMap(b,field){
     if(n==null)continue;
     const owners=claims.filter(x=>x.pin===n), names=uses.get(n)?.map(x=>x.text)||owners.map(x=>x.name);
     const fields=owners.map(x=>gpioFields.get(b.id+'/'+x.key)).filter(Boolean);
-    const state=field?.value===n?'current':names.length?'taken':field?.pins.includes(n)?'available':'unavailable';
+    const released=n===field?.value && owners.length===1 && owners[0].key===field.key;
+    if(released&&value!==n)names.length=0;
+    if(field&&value===n&&value!==field.value)names.push(field.label);
+    const state=value===n?'current':names.length?'taken':field?.pins.includes(n)?'available':'unavailable';
     result.set(n,{state,fields,title:['GPIO '+n,...names,field?state:fields.length?'Edit connection':''].filter(Boolean).join(' · ')});
   }
   return result;
 }
 function bindGpioDiagram(box,b,edit,index,start,visiblePins,afterMove){
-  const pins=gpioMap(b,edit?.field);
+  const pins=gpioMap(b,edit?.field,edit?.value);
   box.querySelector('svg')?.setAttribute('role','group');
   for(const g of box.querySelectorAll(index==null?'[data-gpio]':'[data-board-index="'+index+'"]')){
     g.querySelector('circle,rect.pd-pin')?.classList.add('gpio-pad');
@@ -347,10 +362,11 @@ function bindGpioDiagram(box,b,edit,index,start,visiblePins,afterMove){
       g.addEventListener('pointerenter',describe);
       g.addEventListener('focus',describe);
     }
-    const enabled=edit?state==='available':fields.length>0&&(!visiblePins||visiblePins.has(n));
+    const switchWire=start&&visiblePins?.has(n)&&fields.length&&state==='taken'&&n!==edit?.field.value;
+    const enabled=edit?state==='available'||switchWire:fields.length>0&&(!visiblePins||visiblePins.has(n));
     if(!enabled)continue;
     const choose=()=>{
-      if(edit)return edit.move(n);
+      if(edit&&!switchWire)return edit.move(n);
       if(start&&fields.length===1)return start(fields[0]);
       openGpioPicker(fields[0],fields,afterMove);
     };
@@ -359,51 +375,104 @@ function bindGpioDiagram(box,b,edit,index,start,visiblePins,afterMove){
     g.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();choose();}});
   }
 }
-function gpioGuide(field){
+const gpioName=n=>n<0?'Disconnected':'GPIO '+n;
+function gpioGuide(field,value){
   const shared=['sda','scl'].includes(field.key);
   const C=computers(),b=gpioBoard(C,field.board);
   const signal=shared?boardPinUses(C,cfg.comps,b).get(field.value)?.map(u=>u.text).join(', '):null;
+  const change=field.value===value?gpioName(value):gpioName(field.value)+' → '+gpioName(value)+' · Unsaved';
   return el('div',{class:'gpio-guide'},
-    el('strong',{text:(signal||field.label)+' · '+(field.value<0?'Not connected':'GPIO '+field.value)}),
-    el('span',{text:shared?'Moving this line updates every device on this I²C bus.':'Choose a free GPIO to move this connection in the design.'}),
+    el('strong',{text:(signal||field.label)+' · '+change}),
+    el('span',{text:shared?'This moves the line for every device on the I²C bus.':'Select a green pin to preview the connection.'}),
     el('div',{class:'gpio-key'},...['Current','Available','Taken','Unavailable'].map(text=>el('span',{'data-state':text.toLowerCase(),text}))),
-    el('output',{class:'gpio-status',text:'Select a green pin to save the move in this design.'}));
+    el('output',{class:'gpio-status',text:gpioName(value)}));
+}
+
+// Only Save calls the existing design mutation. Previews never touch the simulator,
+// the undo stack or the saved wiring. Both dialogs guard every way out of a draft.
+function gpioDraft(dialog,redraw,onSave){
+  let field=null,value=null;
+  const dirty=()=>field&&field.value!==value;
+  const save=el('button',{type:'button',class:'btn gpio-save',text:'Save',onclick:()=>commit(false)});
+  const close=el('button',{type:'button',class:'btn',text:'Close',onclick:()=>leave(()=>dialog.close(),true)});
+  const actions=el('div',{class:'gpio-actions'},save,close);
+  function sync(){save.disabled=!dirty();save.hidden=!field;}
+  function begin(f){field=f;value=f?.value;sync();}
+  function move(n){value=n;sync();redraw();}
+  function commit(closing,next){
+    const live=gpioFields.get(field.board+'/'+field.key);
+    if(!live||live.value!==field.value||value>=0&&gpioMap({id:field.board},live).get(value)?.state!=='available'){
+      dialog.querySelector('.gpio-status').textContent='The wiring changed. Reopen this connection to check the available pins.';
+      return;
+    }
+    dialog.close();
+    live.change(value);
+    if(!closing)onSave?.(field,value,next);
+  }
+  function leave(discard,closing=false,next){
+    if(!dirty())return discard();
+    const prompt=el('dialog',{class:'gpio-confirm','aria-label':'Unsaved wiring changes'},
+      el('strong',{text:'Save wiring changes?'}),
+      el('p',{text:field.label+' · '+gpioName(field.value)+' → '+gpioName(value)}));
+    const action=(text,fn,cls='')=>el('button',{type:'button',class:'btn '+cls,text,onclick:()=>{prompt.close();fn();}});
+    prompt.append(el('div',{class:'gpio-actions'},action('Keep editing',()=>{}),action('Discard',discard),action('Save',()=>commit(closing,next),'gpio-save')));
+    prompt.addEventListener('close',()=>prompt.remove(),{once:true});
+    document.body.append(prompt);prompt.showModal();
+  }
+  dialog.addEventListener('cancel',e=>{e.preventDefault();close.click();});
+  dialog.addEventListener('click',e=>{
+    if(e.target!==dialog)return;
+    const r=dialog.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close.click();
+  });
+  sync();
+  return {actions,begin,move,leave,get field(){return field;},get value(){return value;}};
+}
+function previewPinUses(C,b,field,value){
+  const ground=b.id==='ground',uses=ground?new Map():boardPinUses(C,cfg.comps,b);
+  const claims=ground?groundGpioClaims():hardwarePinClaims(C,cfg.comps,b);
+  if(ground)for(const {pin,name} of claims)uses.set(pin,[...(uses.get(pin)||[]),{kind:'signal',text:name}]);
+  if(value===field.value)return uses;
+  const old=uses.get(field.value)||[],owners=claims.filter(c=>c.pin===field.value);
+  const index=Math.max(0,owners.findIndex(c=>c.key===field.key));
+  const moved=old.splice(index,1)[0]||{kind:'signal',text:field.label};
+  if(!old.length)uses.delete(field.value);
+  if(value>=0)uses.set(value,[moved]);
+  return uses;
 }
 function openGpioPicker(field,fields=[field],afterMove){
   const C=computers(),b=gpioBoard(C,field.board);
   if(!b)return;
   const dialog=el('dialog',{class:'trace-dialog gpio-picker','aria-label':'Edit wiring'});
-  const move=n=>{
-    const live=gpioFields.get(b.id+'/'+field.key);
-    if(!live||live.value!==field.value||n>=0&&gpioMap(b,live).get(n)?.state!=='available')return;
-    dialog.close();live.change(n);afterMove?.(field,n);
-  };
-  const cancel=el('button',{type:'button',class:'btn',text:'Cancel',onclick:()=>dialog.close()});
-  dialog.append(el('header',{},el('strong',{text:'Edit wiring'}),cancel));
-  if(fields.length>1)dialog.append(el('div',{},'Several connections use this pin. Choose one to move. ',
-    ...fields.map(f=>el('button',{class:'btn sm',type:'button',text:f.label,'aria-pressed':String(field===f),onclick:()=>{dialog.close();openGpioPicker(f,fields,afterMove);}}))));
-  dialog.append(gpioGuide(field));
+  const draft=gpioDraft(dialog,draw,afterMove),body=el('section',{});
   const model=boardModel(C,b),shown=new Set(modelPins(model).map(p=>p.gpio));
-  if(model){
-    let uses;
-    if(b.id==='ground'){
-      uses=new Map();
-      for(const {pin,name} of groundGpioClaims())uses.set(pin,[...(uses.get(pin)||[]),{kind:'signal',text:name}]);
+  dialog.append(el('header',{},el('strong',{text:'Edit wiring'}),draft.actions),body);
+  function draw(){
+    const {field,value,move}=draft;
+    body.replaceChildren();
+    if(fields.length>1)body.append(el('div',{},'Choose the connection to move. ',
+      ...fields.map(f=>el('button',{class:'btn sm',type:'button',text:f.label,'aria-pressed':String(field===f),
+        onclick:()=>{if(f!==field)draft.leave(()=>{draft.begin(f);draw();});}}))));
+    body.append(gpioGuide(field,value));
+    if(model)body.append(boardPinoutView(C,b,{uses:previewPinUses(C,b,field,value),edit:draft}));
+    const extra=field.pins.filter(n=>!shown.has(n));
+    if(extra.length){
+      const map=gpioMap(b,field,value),list=el('details',{open:model&&!extra.includes(value)?null:''},el('summary',{text:model?'Other chip GPIOs outside this pinout':b.name+' GPIOs'}));
+      for(const n of extra){
+        const {state,title}=map.get(n);
+        list.append(el('button',{type:'button',class:'btn sm',title,text:gpioName(n),'aria-pressed':String(n===value),disabled:state==='available'?null:'',onclick:()=>move(n)}));
+      }
+      body.append(list);
     }
-    dialog.append(boardPinoutView(C,b,{uses,edit:{field,move}}));
-  }
-  const extra=field.pins.filter(n=>!shown.has(n));
-  if(extra.length){
-    const map=gpioMap(b,field),list=el('details',{open:model?null:''},el('summary',{text:model?'Other chip GPIOs outside this pinout':b.name+' GPIOs'}));
-    for(const n of extra){
-      const {state,title}=map.get(n);
-      list.append(el('button',{type:'button',class:'btn sm',title,text:'GPIO '+n,disabled:state==='available'?null:'',onclick:()=>move(n)}));
+    if(field.optional&&value>=0&&!['sda','scl'].includes(field.key))body.append(el('button',{class:'btn sm',type:'button',text:'Disconnect',onclick:()=>move(-1)}));
+    const scroll=body.querySelector('.pd-scroll'),active=scroll?.querySelector('[data-state=current]');
+    if(scroll)scroll.scrollLeft=(scroll.scrollWidth-scroll.clientWidth)/2;
+    if(active){
+      active.setAttribute('tabindex','-1');
+      active.focus({preventScroll:true});
+      active.scrollIntoView({block:'nearest',inline:'nearest'});
     }
-    dialog.append(list);
   }
-  if(field.optional&&field.value>=0&&!['sda','scl'].includes(field.key))dialog.append(el('button',{class:'btn sm',type:'button',text:'Disconnect',onclick:()=>move(-1)}));
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-  document.body.append(dialog);dialog.showModal();
-  const scroll=dialog.querySelector('.pd-scroll');
-  if(scroll)scroll.scrollLeft=(scroll.scrollWidth-scroll.clientWidth)/2;
+  draft.begin(field);document.body.append(dialog);dialog.showModal();draw();
 }
