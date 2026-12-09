@@ -142,9 +142,13 @@ function renderHardware() {
       card.append(box);
       // the IMU's calibration (acc_bias=, acc_scale=, gyro_bias=): Tune → Sensor calibration measures it
       const k=saved.cal, ok=sensorCalOk(k), f3=(a,m,d)=>a.map(x=>(x*m).toFixed(d)).join(', ');
-      const cbox=hardwareDetails('imucal'+c.id,'Calibration'+(ok?' · measured':''),el('p',{class:'hint',text:ok?`Measured ${k.at?new Date(k.at).toLocaleString():''}${k.fitted?'':' (one gain for all three axes)'}. Offsets ${f3(k.accBias,1000/G,0)} mg, gains ${f3(k.accScale,1,4)}, gyro offset ${f3(k.gyroBias,R2D,2)} °/s, in the board’s own axes.`:'Not calibrated: at power-up the flight controller measures the gyro’s offset and a gain that makes the accelerometer read 1 g lying still. On the drone, the FC lab’s Calibrate IMU (the ESP32’s imucal: the drone still and level) measures it again and keeps it in the ESP32.'}));
+      const cbox=hardwareDetails('imucal'+c.id,'Calibration'+(ok?' · measured':''),el('p',{class:'hint',text:ok?`Measured ${k.at?new Date(k.at).toLocaleString():''}${k.fitted?'':' (one gain for all three axes)'}. Offsets ${f3(k.accBias,1000/G,0)} mg, gains ${f3(k.accScale,1,4)}, gyro offset ${f3(k.gyroBias,R2D,2)} °/s, in the board’s own axes.`:'Not calibrated: at power-up the flight controller measures the gyro’s offset and a gain that makes the accelerometer read 1 g lying still. Sensor calibration below measures the offsets and gains, and which way the board sits.'}));
       if(saved.cal)cbox.append(UI.button({class:'btn sm',type:'button',text:'Clear calibration',title:'Forget the measured offsets and gains (the mount in Airframe stays)',onclick:()=>update({cal:undefined})}));
       card.append(cbox);
+      // Sensor calibration (sensor-cal-ui.js): the mount and the offsets and gains from still poses, kept in the design
+      const sfold=UI.details({class:'hw-advanced',id:'sensorCalFold',title:[el('span',{text:'Sensor calibration'}),el('small',{id:'sensorCalSum'})],open:HW_UI.open.has('scal'),
+        onToggle:open=>{if(open)HW_UI.open.add('scal');else HW_UI.open.delete('scal');}},el('div',{id:'sensorCal'}));
+      card.append(sfold);
       // the IMU's supply on a GPIO (imu_power=): a chip latched up by a spike answers nothing until its power goes
       const pw=Number.isInteger(saved.powerPin)?saved.powerPin:-1;
       const pbox=hardwareDetails('imupow'+c.id,'Power switch',pinPicker(owner,c.name+' power GPIO','hw-imupow-'+c.id,pw,'imupow'+c.id,pinsFor(owner)));
@@ -274,6 +278,7 @@ function renderHardware() {
   for(const msg of errors)report.append(el('p',{class:'bad',text:msg}));for(const msg of warnings)report.append(el('p',{class:'hint',text:msg}));
   if(!errors.size&&!warnings.size)report.append(el('p',{class:'hint',text:'Wiring checks passed. Install uses these saved connections.'}));
   report.append(el('p',{class:'hint',text:'Flight outputs and I²C sensor drivers run on the flight-core ESP. Distributed outputs, Pi I²C sensor drivers and physical optical-flow drivers remain unsupported.'}));box.append(report);
+  if(typeof renderSensorCal==='function')renderSensorCal();   // (the IMU card's Sensor calibration, built again with it)
 }
 function renderGroundHardware(box,C){
   const g=groundHardware(C);if(!g)return;

@@ -1,21 +1,24 @@
 'use strict';
-// Tune → Sensor calibration: the IMU's mount and its accelerometer's offsets and gains, from still poses (the maths:
-// sensor-cal.js). Each Measure sends "imucal" up the radio, as the drone card's typed commands go (cardTextOut): the
-// drone's flight controller (the ESP32's flight.c, the simulator's board_wasm.c) averages a second of its IMU as the
-// chip reads it and answers down the radio. Apply keeps the result in the design: the mount on the IMU part (Airframe:
+// The IMU's Sensor calibration (its card in Computers): the IMU's mount and its accelerometer's offsets and gains, from
+// still poses (the maths: sensor-cal.js). Each Measure asks the flight controller for "imucal": on the real drone over
+// the drone link as "esp32 imucal" (dfb_pi passes it on; the ESP32's runtime answers as a report, "esp32: imucal …"),
+// in the simulator as the drone card's typed commands go (cardTextOut). It averages a second of its IMU as the chip
+// reads it and answers. Apply keeps the result in the design: the mount on the IMU part (Airframe:
 // the airframe's imu_R), the offsets and gains with its wiring (acc_bias=, acc_scale=, gyro_bias=), and Level set to
 // the mount (level=off), so whichever way the drone sits at power-up (on a rope, on a slope) it knows which way is up.
 // On the real drone, Upload design puts it there.
 
 const scal = { poses: {}, busy: '', msg: '', tone: '', applied: false };
 const scalImu = () => sensorsOf('imu').find(c => c.known) || sensorsOf('imu')[0] || null;
-const scalWhere = () => typeof liveOn === 'function' && liveOn() ? (live.state === 'up' ? 'live' : 'down') : 'sim';
+const scalWhere = () => typeof droneOn === 'function' && droneOn() ? 'live'
+  : typeof liveOn === 'function' && liveOn() ? (live.state === 'up' ? 'live' : 'down') : 'sim';
 const scalResult = () => scal.poses.flat && scal.poses.nose ? SensorCal.solve(scal.poses) : null;
 const scalNote = (msg, tone = '') => { scal.msg = msg; scal.tone = tone; renderSensorCal(); };
 
 // Ask the drone for one pose: send imucal, wait for its answer (wall time: a paused simulator answers nothing).
 // The pose, { error } (the drone's refusal), { why } (not sent), or null (no answer).
 async function scalAsk() {
+  if (typeof droneOn === 'function' && droneOn()) return scalAskDrone();
   const why = cardTextOut('imucal'); if (why) return { why };
   const n0 = gs.nmsg || 0, t0 = performance.now();
   while (performance.now() - t0 < 8000) {
@@ -25,11 +28,24 @@ async function scalAsk() {
   }
   return null;
 }
+// The real drone through the drone link: the Pi takes ESP32 lines as "esp32 LINE" (a bare imucal is the old flight
+// stack's, which it refuses), and the ESP32's answer comes back among what the drone said as "esp32: imucal …".
+async function scalAskDrone() {
+  const n0 = DL.saidN;
+  if (!dlCommand('esp32 imucal')) return { why: 'not connected to the drone' };
+  const t0 = performance.now();
+  while (performance.now() - t0 < 8000) {
+    await new Promise(r => setTimeout(r, 80));
+    const k = Math.min(DL.said.length, DL.saidN - n0);
+    for (const m of DL.said.slice(DL.said.length - k)) { const a = SensorCal.parseAnswer(m.replace(/^esp32:\s*/, '')); if (a) return a; }
+  }
+  return null;
+}
 async function scalMeasure(id) {
   if (scal.busy) return;
   scal.busy = id; scal.applied = false; scalNote('Measuring: keep it still…');
   const a = await scalAsk(); scal.busy = '';
-  if (!a) { scalNote(scalWhere() === 'sim' ? 'No answer: is the simulation running (not paused)?' : 'No answer from the drone: is the link up, and its firmware new enough for imucal?', 'bad'); return; }
+  if (!a) { scalNote(scalWhere() === 'sim' ? 'No answer: is the simulation running (not paused)?' : 'No answer from the drone: is the link up (Ground → Connect to drone), and its firmware new enough for imucal?', 'bad'); return; }
   if (a.why) { scalNote(a.why, 'bad'); return; }
   if (a.error) { scalNote(`${SensorCal.POSES.find(p => p.id === id).label}: ${a.error}`, 'bad'); return; }
   scal.poses[id] = a;
@@ -73,7 +89,7 @@ function renderSensorCal() {
   box.textContent = '';
   box.append(el('p', { class: 'hint', text: 'Measures which way the IMU board really sits (its mount, the heading too) and its accelerometer\'s offset and gain on every axis, from a few still poses. Props off. Hold each pose still for a second while it measures.' }));
   if (!c) { box.append(el('p', { class: 'hint warn', text: 'This design has no IMU (add one in Airframe).' })); return; }
-  box.append(el('p', { class: 'hint' + (where === 'down' ? ' warn' : ''), text: where === 'live' ? 'Connected to the real drone: the poses are its IMU\'s.' : where === 'down' ? 'Not connected to the drone yet (Ground tab).' : 'In the simulator the drone sits level on the ground, so only the level poses can be measured here. Connect to the real drone (Ground tab) to calibrate it.' }));
+  box.append(el('p', { class: 'hint' + (where === 'down' ? ' warn' : ''), text: where === 'live' ? 'Connected to the real drone: the poses are its IMU\'s.' : where === 'down' ? 'Not connected to the drone yet (Ground tab).' : 'In the simulator the drone sits level on the ground, so only the level poses can be measured here. Connect to the real drone (Ground → Connect to drone) to calibrate it.' }));
   const guiding = typeof scalG !== 'undefined' && scalG.on;
   box.append(el('div', { class: 'design-tools' }, guiding
     ? UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-guide', text: 'Stop the guide', onclick: scalGStop })

@@ -1,7 +1,9 @@
 'use strict';
 // The FC lab's pictures in LiftLab (they were fc-lab.html's, before the lab became the IDE):
 // - the charts (Flight readouts → Sensors & motors): grouped, one group at a time, each with its legend keys (click to
-//   hide), its scale (Auto or Fixed), a crosshair on every chart at the moment hovered, over the last 5, 10 or 30 s;
+//   hide), its scale (Auto or Fixed), a crosshair on every chart at the moment hovered, over the last 5 s, 30 s or
+//   5 min. Hovering a chart holds them all still; leaving, they replay quickly up to the present. A click on a chart is
+//   the Hold / Go on button;
 // - the motor test (Flight readouts): hold a motor's button and it spins at the test throttle, disarmed only. A design
 //   with a program runs it through the program's own knobs (a panel slider marked "test": "motor" and one "test":
 //   "throttle", as the starter has them), the way it would on the drone; one without (the old flight core) straight
@@ -9,18 +11,22 @@
 // - the airframe from above (Ground → Telemetry): the motor layout, spin directions, centre of mass, IMU and scale.
 // The simulated drone feeds them (fvSample, from pushHist: 50 times a simulated second, the selected drone only).
 
-const FV = { rings: new Map(), lastT: -Infinity, charts: [], builtKey: '', hoverT: null, tNow: 0, paused: false,
-  group: 'att', win: 10, test: null, testTimer: 0, sel: -1, hits: [] };
+// tNow: the moment at the charts' right edge; held: Hold (the button or a click); hovering: a pointer on a chart (it
+// holds them too, unless a click said Go on while it was there: hoverGo, until it leaves); seen/wall: the latest sample's
+// time and the page's clock at the last frame, for the replay back up to the present.
+const FV_WINS = [5, 30, 300];
+const FV = { rings: new Map(), lastT: -Infinity, charts: [], builtKey: '', hoverT: null, tNow: 0, held: false, hovering: false, hoverGo: false,
+  seen: null, wall: 0, holdBtn: null, group: 'att', win: 30, test: null, testTimer: 0, sel: -1, hits: [] };
 const fvStore = {
   get(k, d) { try { const v = localStorage.getItem('liftlab.fv.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('liftlab.fv.' + k, JSON.stringify(v)); } catch (e) {} },
 };
-FV.group = fvStore.get('group', 'att'); FV.win = fvStore.get('win', 10);
+FV.group = fvStore.get('group', 'att'); FV.win = FV_WINS.includes(fvStore.get('win', 30)) ? fvStore.get('win', 30) : 30;
 const fvCss = (n, fb = '#888') => (getComputedStyle(document.body).getPropertyValue(n) || '').trim() || fb;
 const fvColor = i => `--s${Math.min(i + 1, 8)}`;   // a motor's colour, the same on the airframe, the charts and the test
 
 /* ── the samples: a ring per channel, on the simulator's clock [s] ── */
-const FV_RING = 1 << 12;   // 80 s at 50 a second
+const FV_RING = 1 << 14;   // 5 min and a bit at 50 a second (the longest window)
 class FvRing {
   constructor() { this.t = new Float64Array(FV_RING); this.v = new Float32Array(FV_RING); this.n = 0; this.i = 0; }
   push(t, v) { this.t[this.i] = t; this.v[this.i] = v; this.i = (this.i + 1) & (FV_RING - 1); if (this.n < FV_RING) this.n++; }
@@ -61,7 +67,7 @@ function fvSample() {
 function fvReadSample(sample) {
   if (!sample) { fvClear(); return; }
   const { time: t, attitude, gyro, accel, motors, throttle, battery, battery2, height, baro, range, flow, show } = sample;
-  if (t - FV.lastT < 0.018) return;
+  if (t - FV.lastT < 0.019) return;   // (at most ~50 a second: the ring holds the 5 min window)
   FV.lastT = t;
   for (const k of ['roll', 'pitch', 'yaw']) fvPut(k, t, attitude?.[k]);
   ['gx', 'gy', 'gz'].forEach((k, i) => fvPut(k, t, gyro?.[i]));
@@ -140,8 +146,9 @@ function fvBuildCharts() {
       key.addEventListener('click', () => { s.on = !s.on; key.setAttribute('aria-pressed', String(s.on)); const h = fvStore.get('hidden', {}); h[hk] = !s.on; fvStore.set('hidden', h); });
       s.on = on; s.val = val; legend.append(key);
     }
-    canvas.addEventListener('pointermove', ev => { const r = canvas.getBoundingClientRect(); FV.hoverT = fvTAtX(c, ev.clientX - r.left); });
-    canvas.addEventListener('pointerleave', () => { FV.hoverT = null; });
+    canvas.addEventListener('pointermove', ev => { const r = canvas.getBoundingClientRect(); FV.hovering = true; FV.hoverT = fvTAtX(c, ev.clientX - r.left); });
+    canvas.addEventListener('pointerleave', () => { FV.hoverT = null; FV.hovering = false; FV.hoverGo = false; });
+    canvas.addEventListener('click', () => fvHold(!(FV.held || (FV.hovering && !FV.hoverGo))));
     box.append(card); FV.charts.push(c);
   }
 }
@@ -220,16 +227,27 @@ function fvDrawChart(c, t1) {
     g.fillStyle = muted; g.fillText(step < 0.1 ? v.toFixed(2) : step < 1 ? v.toFixed(1) : v.toFixed(0), FV_PAD.l - 6, y);
   }
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  const xs = win <= 5 ? 1 : win <= 10 ? 2 : 5;
-  for (let s = 0; s <= win; s += xs) { const x = X(t1 - s); g.fillStyle = muted; g.fillText(s ? `−${s} s` : 'now', Math.min(Math.max(x, FV_PAD.l + 12), W - FV_PAD.r - 12), H - 4); }
+  const xs = win <= 5 ? 1 : win <= 30 ? 5 : 60, lag = FV.seen != null ? FV.seen - t1 : 0;
+  for (let s = 0; s <= win; s += xs) { const x = X(t1 - s); g.fillStyle = muted; g.fillText(s ? (s >= 60 ? `−${s / 60} min` : `−${s} s`) : lag > 0.05 ? `−${fvAgo(lag)}` : 'now', Math.min(Math.max(x, FV_PAD.l + 14), W - FV_PAD.r - 14), H - 4); }
   if (!any) return;
   g.save(); g.beginPath(); g.rect(FV_PAD.l, FV_PAD.t - 2, pw, ph + 4); g.clip(); g.lineJoin = 'round'; g.lineCap = 'round';
   for (const s of c.series) {
     const r = FV.rings.get(s.k); if (!s.on || !r || !r.n) continue;
     g.strokeStyle = s.ref ? fvCss('--trace-ref') : fvCss(s.color); g.lineWidth = s.ref ? 1.5 : 1.75; g.setLineDash(s.ref ? [5, 4] : []);
-    g.beginPath(); let first = true, lastT = null;
-    r.back(t0, (t, v) => { if (t > t1) return; if (lastT != null && lastT - t > 0.5) first = true; const x = X(t), y = Y(v); if (first) { g.moveTo(x, y); first = false; } else g.lineTo(x, y); lastT = t; });
-    g.stroke();
+    // Newest first; a gap over half a second (or a 30th of the window) breaks the line. Where many samples share a
+    // pixel column (the long windows), the column's lowest and highest are drawn, not every sample.
+    g.beginPath(); let first = true, lastT = null, col = null, cMin = 0, cMax = 0, cIn = 0, cOut = 0;
+    const gap = Math.max(0.5, win / 30);
+    const flush = () => { if (col == null) return; if (first) { g.moveTo(col, Y(cIn)); first = false; } else g.lineTo(col, Y(cIn)); if (cMax !== cMin) { g.lineTo(col, Y(cMax)); g.lineTo(col, Y(cMin)); } g.lineTo(col, Y(cOut)); col = null; };
+    r.back(t0, (t, v) => {
+      if (t > t1) return;
+      if (lastT != null && lastT - t > gap) { flush(); first = true; }
+      const x = Math.round(X(t) * 2) / 2;
+      if (x !== col) { flush(); col = x; cMin = cMax = cIn = v; }
+      else { if (v < cMin) cMin = v; if (v > cMax) cMax = v; }
+      cOut = v; lastT = t;
+    });
+    flush(); g.stroke();
   }
   g.setLineDash([]); g.restore();
   if (FV.hoverT != null && FV.hoverT >= t0 && FV.hoverT <= t1) {   // the crosshair: every chart, each trace's value there
@@ -240,12 +258,33 @@ function fvDrawChart(c, t1) {
       g.beginPath(); g.arc(x, Y(v), 4, 0, 2 * Math.PI); g.fillStyle = s.ref ? fvCss('--trace-ref') : fvCss(s.color); g.fill(); g.lineWidth = 2; g.strokeStyle = fvCss('--panel'); g.stroke();
     }
     g.fillStyle = fvCss('--ink-2'); g.textAlign = x > W - 70 ? 'right' : 'left'; g.font = `11px ${fvCss('--f-mono', 'monospace')}`;
-    g.fillText(`${(FV.hoverT - t1).toFixed(2)} s`, x + (x > W - 70 ? -6 : 6), FV_PAD.t + 10);
+    const ago = FV.hoverT - (FV.seen ?? t1);
+    g.fillText(ago > -60 ? `${ago.toFixed(2)} s` : `−${fvAgo(-ago)}`, x + (x > W - 70 ? -6 : 6), FV_PAD.t + 10);
   }
+}
+// How long ago: 4.2 s, 2:05 min
+const fvAgo = s => s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')} min`;
+// Hold (the button, or a click on a chart) or Go on. Go on while the pointer is on a chart: they go on even so, until
+// it leaves and comes back.
+function fvHold(on) {
+  FV.held = !!on; FV.hoverGo = !on && FV.hovering;
+  const b = FV.holdBtn; if (b) { b.setAttribute('aria-pressed', String(FV.held)); b.textContent = FV.held ? 'Go on' : 'Hold'; }
+}
+const fvStill = () => FV.held || (FV.hovering && !FV.hoverGo);
+// The charts' moment this frame: still while held or hovered; otherwise the present, reached by a quick replay when
+// they were behind (the gap closes about four times over each second, so any lag takes about a second).
+function fvAdvance() {
+  const now = performance.now(), away = now - (FV.wall || 0) > 500, dt = Math.min(0.1, (now - (FV.wall || now)) / 1000), live = TELEMETRY.sample?.time ?? 0, was = FV.seen;
+  FV.wall = now; FV.seen = live;
+  if (fvStill()) return;
+  // a new source, a reset, or the charts out of sight a while (no frames drawn): straight to the present
+  if (was == null || away || live < was || FV.tNow > live) { FV.tNow = live; return; }
+  const behind = (was - FV.tNow) + (live - was);   // (it carries on with the samples, and closes the gap besides)
+  FV.tNow = behind < 0.02 ? live : Math.min(live, FV.tNow + (live - was) + Math.max(behind * Math.min(1, dt * 4), dt * 2));
 }
 function fvLegendValues(c, t1) {
   for (const s of c.series) {
-    const r = FV.rings.get(s.k), v = r && r.n ? (FV.hoverT != null ? r.at(FV.hoverT) : r.lastT() > t1 - 1 ? r.at(t1 + 1) : null) : null;
+    const r = FV.rings.get(s.k), v = r && r.n ? (FV.hoverT != null ? r.at(FV.hoverT) : r.lastT() > t1 - 1 ? r.at(t1) : null) : null;
     setText(s.val, v == null ? '–' : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
   }
 }
@@ -253,11 +292,11 @@ function fvChartsSection() {
   const sec = document.getElementById('fvChartsSec'); if (!sec || sec.dataset.built) return;
   sec.dataset.built = '1';
   const winSeg = el('div', { class: 'seg seg-xs', role: 'group', 'aria-label': 'How far back' });
-  for (const w of [5, 10, 30]) winSeg.append(el('button', { type: 'button', 'aria-pressed': String(w === FV.win), text: w + ' s', onclick: e => { FV.win = w; fvStore.set('win', w); for (const b of winSeg.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } }));
-  const pause = el('button', { class: 'btn sm', type: 'button', 'aria-pressed': 'false', text: 'Hold', title: 'Hold the charts where they are (the simulation runs on)' });
-  pause.addEventListener('click', () => { FV.paused = !FV.paused; pause.setAttribute('aria-pressed', String(FV.paused)); pause.textContent = FV.paused ? 'Go on' : 'Hold'; });
+  for (const w of FV_WINS) winSeg.append(el('button', { type: 'button', 'aria-pressed': String(w === FV.win), text: w >= 60 ? w / 60 + ' min' : w + ' s', onclick: e => { FV.win = w; fvStore.set('win', w); for (const b of winSeg.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } }));
+  const pause = FV.holdBtn = el('button', { class: 'btn sm', type: 'button', 'aria-pressed': 'false', text: 'Hold', title: 'Hold the charts where they are (the flight runs on); Go on replays quickly up to now. A click on a chart does the same.' });
+  pause.addEventListener('click', () => fvHold(!FV.held));
   sec.append(el('div', { class: 'fv-bar' }, el('div', { class: 'lab-tabs fv-tabs', role: 'tablist', 'aria-label': 'Which charts' }), el('span', { class: 'fv-spacer' }), winSeg, pause),
-    el('div', { class: 'fv-charts' }), el('p', { class: 'hint', text: 'Hover a chart to read every trace at that moment; click a legend entry to hide it.' }));
+    el('div', { class: 'fv-charts' }), el('p', { class: 'hint', text: 'Hover a chart to hold them all and read every trace at that moment; move off and they replay quickly to now. Click a chart to Hold or Go on; click a legend entry to hide it.' }));
   fvBuildCharts();
 }
 
@@ -432,7 +471,7 @@ function fvFrame() {
       fvChartsSection(); fvTestSection();
       if (fvKey() !== FV.builtKey) fvBuildCharts();
       setText(document.getElementById('fvTelemetrySource'), telemetryTitle());
-      if (!FV.paused) FV.tNow = TELEMETRY.sample?.time ?? 0;
+      fvAdvance();
       for (const c of FV.charts) { fvDrawChart(c, FV.tNow); fvLegendValues(c, FV.tNow); }
     }
     fvAirframeFrame();

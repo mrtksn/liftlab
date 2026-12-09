@@ -1,5 +1,5 @@
 'use strict';
-// Tune → Sensor calibration, guided: the 3D view shows each pose. The drone is held where it was (the simulation and
+// The IMU's Sensor calibration, guided: the 3D view shows each pose. The drone is held where it was (the simulation and
 // the real drone carry on underneath; only the picture stops), the camera comes close and turns to see the move
 // best, and the drone acts it out, again and again, with an arrow for the way it goes. Meanwhile the guide asks the
 // drone (imucal, as Measure does) about once a second: a reading that is still and points the pose's way
@@ -134,7 +134,7 @@ function scalGFinish() {
   scalGCameraBack();
   scalG.on = false; scalG.done = true; scalG.run++; scal.busy = '';
   const r = scalResult();
-  scalG.msg = !r ? 'Not enough poses.' : r.error ? r.error : r.ok ? 'All poses measured. Check the numbers, then Apply.' : `${r.worst.label} reads ${(r.worst.err * 100).toFixed(1)}% off 1 g: measure it again (Tune).`;
+  scalG.msg = !r ? 'Not enough poses.' : r.error ? r.error : r.ok ? 'All poses measured. Check the numbers, then Apply.' : `${r.worst.label} reads ${(r.worst.err * 100).toFixed(1)}% off 1 g: measure it again (the IMU's Sensor calibration).`;
   scalG.tone = r && !r.error && r.ok ? 'ok' : 'warn';
   scalGRender(); renderSensorCal();
 }
