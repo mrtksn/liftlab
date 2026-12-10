@@ -314,8 +314,8 @@ let hover1, liftT1;
     `no ToF and no camera: it climbed to ${f2(top)} m on the accelerometer and barometer, said so, and landed`);
 }
 
-// the page quiet in flight (Wi-Fi gone, a busy computer). The Pi covers (the panel's pi.cover): a gap shorter than
-// linkLand (3 s) is held through; a longer one lands it; on the ground half a second stops it, as before
+// the page quiet in flight (the tab closed, Wi-Fi gone). The Pi covers (the panel's pi.cover): it hovers where it is for
+// as long as that lasts, and lands only on a low pack (or after awayLand, when set); on the ground half a second stops it
 {
   const up = () => { const G = flightBench(); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); G.mark(); return G; };
   for (const gap of [0.6, 2.5]) {
@@ -326,19 +326,47 @@ let hover1, liftT1;
     CHECK(!G.B.panic && !G.B.pi.panic && G.phase() === 5 && low > 0.7 && far < 1 && Math.abs(G.z() - 0.8) < 0.05,
       `no page for ${gap} s while moving: the stick let go (${f2(far)} m on), it holds (lowest ${f2(low)} m) and flies on when the page is back`);
   }
-  const G = up(); let v = 0, lean = 0, tDown = -1; const t0 = G.B.drone.t;
-  G.page = false; G.run(12, () => { lean = Math.max(lean, G.lean()); if (G.z() > 0) v = -G.B.drone.v[2]; else if (tDown < 0) tDown = G.B.drone.t - t0; });
-  CHECK(G.saidAny(/no word from the page for/) && tDown > 3 && v < 0.35 && lean < 3 && G.z() === 0 && G.B.panic && G.B.sent.every(us => us === G.consts.escStop),
-    `the page gone for good: it lands (down after ${f2(tDown)} s, at ${f2(v)} m/s, ${lean.toFixed(1)}° at most) and the motors stop`);
-  const H = up(); H.page = false; H.run(4); H.page = true; H.run(0.2); H.set({ fly: 0 }); H.run(0.1); H.set({ fly: 1 }); H.run(3);
-  CHECK(H.phase() === 5 && H.z() > 0.5, 'back while it lands: Take off off and on calls the landing off');
-  // the page gone while it climbs out, at every moment of it: it ends on the ground with the motors stopped, gently
-  let worst = 0, bad = 0;
-  for (const at of [0.3, 0.6, 0.9, 1.2, 1.5, 2, 2.5]) {
-    const K = flightBench(); K.run(0.5); K.set({ arm: 1 }); K.run(5.5); K.set({ fly: 1 }); K.run(at); K.page = false; let vt = 0;
-    K.run(14, () => { if (K.z() > 0) vt = -K.B.drone.v[2]; }); worst = Math.max(worst, vt); if (K.z() !== 0 || !K.B.panic) bad++;
+  // how it comes down: { at: s after the page went, v: its speed there, lean } (at -1: it doesn't)
+  const down = (G, sec) => { let v = 0, lean = 0, at = -1; const t0 = G.B.drone.t; G.run(sec, () => { lean = Math.max(lean, G.lean()); if (G.z() > 0) v = -G.B.drone.v[2]; else if (at < 0) at = G.B.drone.t - t0; }); return { at, v, lean }; };
+  const stopped = G => G.z() === 0 && G.B.panic && G.B.sent.every(us => us === G.consts.escStop);
+  {
+    const G = up(), p0 = G.B.drone.p.slice(); let far = 0, dz = 0;
+    G.page = false; G.run(200, () => { far = Math.max(far, Math.hypot(G.B.drone.p[0] - p0[0], G.B.drone.p[1] - p0[1])); dz = Math.max(dz, Math.abs(G.z() - p0[2])); });
+    CHECK(!G.B.panic && !G.B.pi.panic && G.phase() === 5 && G.show().holdState === 2 && far < 0.5 && dz < 0.06 && G.saidAny(/hovering here until it is back/),
+      `the page gone for 200 s: it hovers on (the camera's flow alone holds its place, so it wanders a little: within ${f2(far)} m, ${f2(dz)} m up or down)`);
+    G.page = true; G.run(0.3); G.set({ fly: 0 }); G.run(10);
+    CHECK(G.saidAny(/the page is back/) && G.phase() === 2 && G.z() === 0, 'and it lands when the page, back, says so');
   }
-  CHECK(bad === 0 && worst < 0.8, `gone at any moment of the lift-off: down and stopped every time, at ${f2(worst)} m/s at most`);
+  {
+    const G = up(); G.press('holdPosition'); G.run(0.5); const off = G.show().holdState; G.page = false; G.run(3);
+    CHECK(off === 0 && G.show().holdState === 2, 'position hold switched off before: on again while no page holds the sticks');
+  }
+  {
+    const G = up(); G.page = false; G.run(20); G.B.cfg.vbatt = 3.2; G.run(1.5); G.B.cfg.vbatt = 3.6; G.run(5); const dip = G.phase();
+    G.B.cfg.vbatt = 3.2; const d = down(G, 14);
+    CHECK(dip === 5 && G.saidAny(/pack is down to/) && d.at > 3 && d.v < 0.35 && d.lean < 3 && stopped(G),
+      `no page and a low pack (3.2 V for 3 s, not a dip): it lands (down after ${f2(d.at)} s, at ${f2(d.v)} m/s) and the motors stop`);
+    const H = up(); H.B.cfg.vbatt = 3.2; H.run(8); CHECK(H.phase() === 5, 'a low pack with a page there: the person decides');
+    const N = up(); N.B.cfg.vbatt = 0; N.page = false; N.run(20); CHECK(N.phase() === 5, 'nothing measures the pack: it hovers on');
+  }
+  {
+    const set = { constants: { awayLand: 3 } }, upL = () => { const G = flightBench(set); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); G.mark(); return G; };
+    const G = upL(); G.page = false; const d = down(G, 12);
+    CHECK(G.saidAny(/no word from the page for/) && d.at > 3 && d.v < 0.35 && d.lean < 3 && stopped(G), `awayLand 3: it lands after 3 s without the page (down after ${f2(d.at)} s, at ${f2(d.v)} m/s)`);
+    const H = upL(); H.page = false; H.run(4); H.page = true; H.run(0.2); H.set({ fly: 0 }); H.run(0.1); H.set({ fly: 1 }); H.run(3);
+    CHECK(H.phase() === 5 && H.z() > 0.5, 'back while it lands: Take off off and on calls the landing off');
+  }
+  // the page gone while it lifts off, at every moment of it: not risen yet, it idles and stops; risen, it climbs out and hovers
+  let bad = 0; const went = [];
+  for (const at of [0.3, 0.6, 0.9, 1.2, 1.5, 2, 2.5]) {
+    const K = flightBench(); K.run(0.5); K.set({ arm: 1 }); K.run(5.5); K.set({ fly: 1 }); K.run(at); K.page = false; let hit = 0, was = 0;
+    K.run(14, () => { if (K.z() > 0) was = -K.B.drone.v[2]; else { hit = Math.max(hit, was); was = 0; } });
+    const hover = K.phase() === 5 && Math.abs(K.z() - 0.8) < 0.06 && !K.B.panic; went.push(hover ? 'hovers' : 'stopped'); if (!(hover || (stopped(K) && hit < 0.8))) bad++;
+  }
+  CHECK(bad === 0 && went[0] === 'stopped' && went[6] === 'hovers', 'gone at any moment of the lift-off: ' + went.join(', '));
+  {
+    const K = up(); K.page = false; K.run(1); K.page = true; K.set({ arm: 0 }); K.run(0.3); CHECK(K.phase() === 0 && K.B.sent.every(us => us === K.consts.escStop), 'the same page back with Arm off: that is the person, the motors stop');
+  }
   const I = flightBench(); I.run(0.5); I.set({ arm: 1 }); I.run(5.5); I.page = false; I.run(0.7);
   CHECK(I.B.panic && I.B.sent.every(us => us === I.consts.escStop), 'idling on the ground: no page for half a second, the motors stop');
   const M = flightBench(); M.run(0.5); M.set({ arm: 1 }); M.run(5.5); M.set({ manual: 1 }); M.run(0.1); M.set({ throttle: 0.4 }); M.run(1); M.page = false; M.run(0.7);

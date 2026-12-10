@@ -15,11 +15,11 @@ try{
   page.on('pageerror',e=>errors.push(e.stack));page.on('dialog',d=>{asked.push(d.message());d.accept();});await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   await page.evaluate(async()=>{const p=await (await fetch('/examples/fc-ide/flight-pi.json')).json(),C=JSON.parse(p.constants),P=JSON.parse(p.panel);
-    delete C.linkLand;delete C.padSpeed;delete C.padLean;C.stickSpeed=.5;C.idle=.2;C.armPeak=1.3;C.levelZ=[.01,.02,.99];C.levelX=[1,0,0];delete P.pi.cover;
+    delete C.awayLand;delete C.padSpeed;delete C.padLean;C.stickSpeed=.5;C.idle=.2;C.armPeak=1.3;C.levelZ=[.01,.02,.99];C.levelX=[1,0,0];delete P.pi.cover;
     setSoftware({files:{...p.files,climb:'function climb(st, knobs, dt) {\n  return st.hover + C.stickSpeed * 0;\n}\n'},panel:JSON.stringify(P),constants:JSON.stringify(C)},'test');});
   await page.click('#viewLab');await page.waitForFunction(()=>LAB.frame?.contentWindow?.fcIde);
   const lab=page.frames().find(f=>/fc-ide/.test(f.url()));
-  await lab.click('#updProj');await lab.waitForFunction(()=>JSON.parse(fcIde.P0().constants).linkLand===3);
+  await lab.click('#updProj');await lab.waitForFunction(()=>JSON.parse(fcIde.P0().constants).awayLand===0);
   const r=await lab.evaluate(()=>({C:JSON.parse(fcIde.P0().constants),P:JSON.parse(fcIde.P0().panel),climb:fcIde.P0().files.climb,errors:rtCompile(fcIde.P0()).errors}));
   assert(asked.length===1&&/climb/.test(asked[0])&&/padSpeed/.test(asked[0])&&/stickSpeed/.test(asked[0]),'it lists what changes: '+asked.join('|'));
   assert.deepStrictEqual([r.C.idle,r.C.armPeak,r.C.levelZ[0],r.C.padSpeed,'stickSpeed' in r.C],[.2,1.3,.01,1,false]);

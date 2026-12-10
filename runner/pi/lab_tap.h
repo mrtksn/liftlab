@@ -26,7 +26,8 @@
  *     'i' VER 0 0 PIECE CAP BAUD FLAGS (u32s) this tap: its piece size, the largest image, the link's speed; flags
  *                                      1: programs can go (UART). 2: telemetry preferences supported, with HZ and
  *                                      QUIET in bytes 2 and 3 of the reply. 4: a Pi program can fly on without
- *                                      the page (pi_rt.h, the layout's cover).
+ *                                      the page (pi_rt.h, the layout's cover). 8: with no limit to it, and a page that
+ *                                      connects meanwhile hears the knobs it flies with (LAB_PI_KNOBS).
  *     'm' 0 0 0 ID TOTAL BITS          the pieces of that image here, bit k of byte k/8: piece k
  *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
  *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
@@ -119,7 +120,7 @@ typedef struct {
 
 /* The Pi's own program (pi_rt.h), when dfb_pi runs one: its image, the IDE's knobs (1: it sent them on itself), commands. */
 static int (*lab_pi_load)(const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_t ln, char *why, int wn);
-static int (*lab_pi_knobs)(int link, const uint8_t *p, uint32_t n, double t);
+static int (*lab_pi_knobs)(int link, const uint8_t *p, uint32_t n, uint64_t src, double t);   /* src: whose they are (the sender's address and port: another for every connection of a page) */
 static int (*lab_pi_ctl)(const uint8_t *p, uint32_t n);   /* 1: for the Pi alone */
 static void (*lab_pi_unload)(void);
 
@@ -216,7 +217,7 @@ static void lab_poll(lab_tap *T, int link, double t) {
       }
       T->to = from; T->to_t = t;
       uint8_t r[20] = { 'i', 1, (uint8_t)hz, (uint8_t)quiet };
-      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | (T->uart ? 1u : 0u) };
+      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | (T->uart ? 1u : 0u) };
       memcpy(r + 4, v, sizeof v);
       sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)&from, sizeof from);
       if (fresh) lab_say(T, t, "%s:%d listens", inet_ntoa(from.sin_addr), ntohs(from.sin_port));
@@ -262,7 +263,7 @@ static void lab_poll(lab_tap *T, int link, double t) {
       send_frame(link, RN_LINK_STATUS, "", 0);
     } else if (d[0] == 'f' && (d[1] == RN_LINK_RT_IN || d[1] == RN_LINK_RT_CTL || d[1] == RN_LINK_SETTING) && n - 4 <= 200) {
       T->to = from; T->to_t = t;
-      if (d[1] == RN_LINK_RT_IN && lab_pi_knobs && lab_pi_knobs(link, d + 4, (uint32_t)(n - 4), t)) continue;   /* (with the Pi's program's values in them) */
+      if (d[1] == RN_LINK_RT_IN && lab_pi_knobs && lab_pi_knobs(link, d + 4, (uint32_t)(n - 4), (uint64_t)from.sin_addr.s_addr << 16 | from.sin_port, t)) continue;   /* (with the Pi's program's values in them) */
       if (d[1] == RN_LINK_RT_CTL && lab_pi_ctl && lab_pi_ctl(d + 4, (uint32_t)(n - 4))) continue;
       send_frame(link, d[1], d + 4, (uint32_t)(n - 4));     /* the runtime's knobs and commands, and settings, as they come */
     }

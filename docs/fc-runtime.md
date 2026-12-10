@@ -323,19 +323,24 @@ The panel says which knobs it sets and what it shows:
 
 **On the drone**, the IDE sends the Pi's program after the ESP32's has started: `'g'` with target 1 on the lab port
 (`lab_tap.h`), the image, then its layout (f32 hz, u32 the panel's knob count, u32 n, then n of u32 knob index, f32
-value while not running, f32 lo, f32 hi; with a cover then f32 seconds, u32 which show value, u32 its values as bits,
+value while not running, f32 lo, f32 hi; with a cover then f32 seconds (0: no limit), u32 which show value, u32 its values as bits,
 u32 m, then m of u32 knob index, f32 its value let go). `'g'` 1 with total 0 unloads it. `dfb_pi` then puts its values into every
 knob frame on its way to the ESP32 (`RN_LINK_RT_IN`): the IDE's as they come, and its own between them at its rate
 while the IDE's knobs are fresh (0.15 s): the IDE stays the link watch, and the ESP32 doesn't change.
 
-**Flying on without the page.** Half a second of quiet Wi-Fi shouldn't drop a flying drone. A program that can look
+**Flying on without the page.** Quiet Wi-Fi or a closed tab shouldn't drop a flying drone. A program that can look
 after itself says when it flies, in the panel:
-`"pi": { "show": ["phase", …], "cover": { "show": "phase", "is": [4, 5, 6], "seconds": 30 } }`. While that value is one
-of `is`, the Pi goes on sending frames when the IDE's stop, for `seconds` at most (120 the most it takes). After
-0.3 s it lets go what was in the person's hand: the sticks that spring back go to their middle, the buttons up, the
-motor test off; switches, settings and the throttle stay. The program sees `s.linkAge` grow, and should hold, then
-land. When it no longer flies, both link watches are back, and everything stops. Without a `cover`, or on a `dfb_pi`
-from before 2026-12-10 (the page warns at Send), a quiet link panics both, as before.
+`"pi": { "show": ["phase", …], "cover": { "show": "phase", "is": [4, 5, 6] } }`. While that value is one
+of `is`, the Pi goes on sending frames when the IDE's stop, for as long as that lasts, or for `"seconds"` at most (up to
+120). After 0.3 s it lets go what was in the person's hand: the sticks that spring back go to their middle, the buttons up,
+the motor test off; switches, settings and the throttle stay. The program sees `s.linkAge` grow, and should hold. When it
+no longer flies, both link watches are back, and everything stops. Without a `cover` a quiet link panics both. A
+`dfb_pi` from before 2026-12-10 doesn't know it: the page warns at Send.
+
+A page that connects while it flies (another sender: each connection has its own port) doesn't change a knob by
+connecting. The Pi keeps each as the drone has it until the page sends that same value, or another than it sent first
+(the person moved it). Meanwhile it sends `LAB_PI_KNOBS` 0xA7 (every knob, floats) five times a second, and the page
+takes them over. LiftLab sends no knobs before the telemetry has told it which program runs.
 
 The IDE's Run,
 Stop, panic and restart apply to both programs; with the argument `PI_RT_ONLY` (2) a command is for the Pi's program

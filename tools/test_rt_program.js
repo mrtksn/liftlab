@@ -134,13 +134,15 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
 // quiet 1.5 s, and passes on what it sees (lean: the Arm knob, a button here, so let go; aux: the link's age). Its
 // layout as the page sends it goes beside it.
 {
-  const cover = { show: 'phase', is: [4, 5], seconds: 20 }, panel = pi => ({ ...piProject.panel, knobs: [{ name: 'arm', kind: 'button' }, ...piProject.panel.knobs.slice(1)], pi: { show: ['n', 'phase'], hz: 50, ...pi } });
+  const cover = { show: 'phase', is: [4, 5] }, panel = pi => ({ ...piProject.panel, knobs: [{ name: 'arm', kind: 'button' }, ...piProject.panel.knobs.slice(1)], pi: { show: ['n', 'phase'], hz: 50, ...pi } });
   const KC = rtCompile({ ...piProject, panel: panel({ cover }), files: { ...piProject.files, pi: `function pi(st, s, knobs, dt) {
   return { out: [knobs.arm, s.linkAge], show: { n: 1, phase: s.linkAge < 1.5 ? 5 : 0 }, panic: 0 };
 }` } });
   const L = KC.pi?.layout, b = L && rtPiLayoutBytes(L), dv = b && new DataView(b.buffer);
-  CHECK(!KC.errors.length && b.length === 12 + 32 + 16 + 8 && dv.getFloat32(44, true) === 20 && dv.getUint32(48, true) === 1 && dv.getUint32(52, true) === 0x30 && dv.getUint32(56, true) === 1 && dv.getUint32(60, true) === 0,
-    'pi.cover goes after the layout: 20 s while show value 1 is 4 or 5, the button let go: ' + JSON.stringify(L && L.cover));
+  CHECK(!KC.errors.length && b.length === 12 + 32 + 16 + 8 && dv.getFloat32(44, true) === 0 && dv.getUint32(48, true) === 1 && dv.getUint32(52, true) === 0x30 && dv.getUint32(56, true) === 1 && dv.getUint32(60, true) === 0,
+    'pi.cover goes after the layout: no limit, while show value 1 is 4 or 5, the button let go: ' + JSON.stringify(L && L.cover));
+  CHECK(rtPanel(panel({ cover: { ...cover, seconds: 20 } })).pi.cover.seconds === 20, 'or a limit, in seconds');
+  { const ks = { throttle: 0.1 }, KP = KC.panel; CHECK(rtAdoptKnobs(KP, ks, new Float32Array([1, 0.5, 0.25, 0])) && ks.throttle === 0.5 && !('arm' in ks) && !rtAdoptKnobs(KP, ks, [1, 2]), 'a flying drone\'s knobs taken over by name, the buttons not, another panel\'s refused'); }
   CHECK(rtPiLayoutBytes(PC.pi.layout).length === 12 + 32, 'without it, the layout is as it was');
   fs.writeFileSync(path.join(outDir, 'rt_pi_cover.rnp'), rtPiImage(KC).img); fs.writeFileSync(path.join(outDir, 'rt_pi_cover.lay'), b);
   for (const [c, why] of [[{ ...cover, show: 'nope' }, /show is one of pi.show/], [{ ...cover, is: [40] }, /whole numbers/], [{ ...cover, is: [] }, /whole numbers/], [{ ...cover, seconds: 500 }, /seconds/], [3, /pi.cover is/]]) {
@@ -152,13 +154,13 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
 {
   const ex = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json'), 'utf8')), mine = JSON.parse(JSON.stringify(ex));
   const C0 = JSON.parse(ex.constants), P0 = JSON.parse(ex.panel);
-  delete C0.linkLand; delete C0.padSpeed; Object.assign(C0, { stickSpeed: 0.5, levelZ: [0.01, 0.02, 0.99], levelX: [1, 0, 0], idle: 0.2, armPeak: 1.3, mineOnly: 7 });
+  delete C0.awayLand; C0.linkLand = 3; delete C0.padSpeed; Object.assign(C0, { stickSpeed: 0.5, levelZ: [0.01, 0.02, 0.99], levelX: [1, 0, 0], idle: 0.2, armPeak: 1.3, mineOnly: 7 });
   delete P0.pi.cover; P0.knobs.find(k => k.name === 'kp').value = 1.1; P0.knobs.push({ name: 'lamp', kind: 'switch' });
   mine.constants = JSON.stringify(C0); mine.panel = JSON.stringify(P0); mine.files.climb = 'function climb(st, knobs, dt) { return 0; }'; mine.files.own = 'function own(knobs) { return C.mineOnly * knobs.lamp; }';
   const u = rtUpdateProject(mine, ex), C1 = JSON.parse(u.project.constants), p = JSON.parse(u.project.panel), kp = p.knobs.find(k => k.name === 'kp');
   CHECK(rtLikeness(mine, ex) > 0.9 && u.functions.join() === 'climb' && u.project.files.climb === ex.files.climb && !!u.project.files.own, 'Update: the changed function is taken, one of your own stays');
-  CHECK(C1.idle === 0.2 && C1.armPeak === 1.3 && C1.levelZ[0] === 0.01 && C1.mineOnly === 7 && C1.linkLand === 3 && C1.padSpeed === 1 && !('stickSpeed' in C1) && u.dropped.join() === 'stickSpeed', 'the constants keep their values (calibration, arming); new ones come, unused ones go');
-  CHECK(kp.value === 1.1 && p.pi.cover.seconds === 30 && p.knobs.some(k => k.name === 'lamp') && !rtCompile(u.project).errors.length, 'the panel: its starting values and own knob stay, the cover comes; it compiles');
+  CHECK(C1.idle === 0.2 && C1.armPeak === 1.3 && C1.levelZ[0] === 0.01 && C1.mineOnly === 7 && C1.awayLand === 0 && C1.awayVolts === 3.3 && !('linkLand' in C1) && C1.padSpeed === 1 && !('stickSpeed' in C1) && u.dropped.sort().join() === 'linkLand,stickSpeed', 'the constants keep their values (calibration, arming); new ones come, unused ones go');
+  CHECK(kp.value === 1.1 && p.pi.cover.show === 'phase' && !('seconds' in p.pi.cover) && p.knobs.some(k => k.name === 'lamp') && !rtCompile(u.project).errors.length, 'the panel: its starting values and own knob stay, the cover comes; it compiles');
   const again = rtUpdateProject(u.project, ex); CHECK(!again.functions.length && !again.added.length && !again.dropped.length && !again.panel, 'updated once: nothing more to update');
   CHECK(rtLikeness({ files: { tick: '' }, panel: '{}' }, ex) < 0.6, 'a project of your own isn\'t taken for one of the examples');
 }

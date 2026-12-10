@@ -25,7 +25,7 @@ const store = { get: (k, d) => { try { const v = localStorage.getItem(SK(k)); re
 const setText = (e, s) => { if (e.textContent !== s) e.textContent = s; };
 const nowS = () => performance.now() / 1000;
 const LINK = { TEXT: 0, SETTING: 5, EVENT: 0x81, REPORT: 0x82, TELEM: 0x83, LTEL: 0x85, RT_IN: 16, RT_CTL: 17, RT_TEL: 0x8B, RT_LOG: 0x8C, RT_TRACE: 0x8D,
-               PI_TEL: 0xA4, PI_LOG: 0xA5, PI_WHY: 0xA6 };   // (runner/pi/pi_rt.h: the Pi's own program)
+               PI_TEL: 0xA4, PI_LOG: 0xA5, PI_WHY: 0xA6, PI_KNOBS: 0xA7 };   // (runner/pi/pi_rt.h: the Pi's own program)
 const PI_ONLY = 2;   // a command's argument: for the Pi's program alone (pi_rt.h PI_RT_ONLY)
 // The Pi's program, as a new project's: holds nothing yet; it shows what it gets.
 const PI_STARTER = `function pi(st, s, knobs, dt) {
@@ -613,7 +613,7 @@ function connect() {
   ws.binaryType = 'arraybuffer'; $('connBtn').textContent = 'Connecting…';
   knobVal.drone = {}; if (sentBuild) knobsSafe('drone');   // (the drone's knobs start off and down)
   ws.onopen = () => {
-    REM.drone.D.bridge = true; $('connBtn').textContent = 'Disconnect'; $('connBtn').classList.remove('primary');
+    REM.drone.D.bridge = true; REM.drone.D.tookOver = false; $('connBtn').textContent = 'Disconnect'; $('connBtn').classList.remove('primary');
     sys(`connected to the bridge at ${url}`);
     const hello = () => { if (ws && ws.readyState === 1) ws.send(new Uint8Array([0x68, 0, 0, 0])); };
     hello(); helloT = bgTimer.every(hello, 1000);   // (bg-timer.js: on pace in a hidden tab)
@@ -621,7 +621,7 @@ function connect() {
   };
   ws.onmessage = ev => { if (typeof ev.data !== 'string') onFrom('drone', ev.data); };
   ws.onclose = () => {
-    sys(REM.drone.D.bridge ? 'the bridge connection closed: the runtime panics when its knobs stop (rt_hb)' : `couldn't reach the bridge at ${url} (is runner/ground/wifi_bridge.py running, and the FC lab page closed?)`, true);
+    sys(REM.drone.D.bridge ? `the bridge connection closed: ${rtQuiet(REM.drone.build?.panel)}` : `couldn't reach the bridge at ${url} (is runner/ground/wifi_bridge.py running, and the FC lab page closed?)`, true);
     bgTimer.clear(helloT); bgTimer.clear(knobT); ws = null; REM.drone.D.bridge = false;
     $('connBtn').textContent = 'Connect'; $('connBtn').classList.add('primary');
   };
@@ -684,6 +684,11 @@ function onRecord(type, buf, off, len) {
     if (!LL) liftlabConsole.runtime('ESP32', s); }
   else if (type === LINK.TELEM || type === LINK.LTEL) D.flightT = nowS();
   else if (type === LINK.PI_TEL && len >= 4 * T.S) { D.piTel = new Float32Array(buf.slice(off, off + (len & ~3))); D.piTelT = nowS(); }
+  else if (type === LINK.PI_KNOBS && !LL) {   // it flies, and no page had its knobs: taken over as they are (in LiftLab: dlTakeOver)
+    if (D.tookOver) return; D.tookOver = true;
+    if (sentBuild && rtAdoptKnobs(sentBuild.panel, knobVal.drone, new Float32Array(buf.slice(off, off + (len & ~3))))) { if (target === 'drone') knobsFor(knobPanel); sys('the drone was flying without a page: its switches and sliders are shown here as it has them'); }
+    else sys('the drone is flying a program this page doesn\'t have: its switches stay as they are on the drone until you move one here', true);
+  }
   else if (type === LINK.PI_WHY) { const s = text(); D.piWhy = s; if (!LL) liftlabConsole.runtime('Pi program', s); }
   else if (type === LINK.PI_LOG) {
     const dv = new DataView(buf, off, len), b = sentBuild;

@@ -48,6 +48,7 @@ static void lab_frame(int type, const void *p, uint32_t n) { uint8_t d[256] = { 
 static float tel[RT_TEL_MAX]; static int tel_n, n_tel, n_log_recs, said_n; static char said[256][200];
 static float pitel[RT_TEL_MAX]; static int n_pitel, n_pilog;
 static int telemetry_ack;
+static float kept[8]; static int n_kept, kept_recs;   /* pi_rt.h LAB_PI_KNOBS: the knobs it flies with */
 static uint8_t trace[RT_TRACE_CAP]; static uint32_t trace_len, trace_id; static int trace_pieces_got, trace_pieces, traces_done;
 static void lab_read(void) {
   uint8_t d[2048]; ssize_t n;
@@ -60,6 +61,7 @@ static void lab_read(void) {
       if (type == RN_LINK_RT_TEL) { tel_n = (int)(len / 4); memcpy(tel, p, len < sizeof tel ? len : sizeof tel); n_tel++; }
       if (type == 0xA4) { memcpy(pitel, p, len < sizeof pitel ? len : sizeof pitel); n_pitel++; }   /* (pi_rt.h LAB_PI_TEL, LAB_PI_LOG) */
       if (type == 0xA5) n_pilog++;
+      if (type == 0xA7) { n_kept = (int)(len / 4); memcpy(kept, p, len < sizeof kept ? len : sizeof kept); kept_recs++; }
       if (type == RN_LINK_RT_LOG) for (uint32_t q = 0; q + 8 <= len;) { uint16_t nf; memcpy(&nf, p + q + 6, 2); q += 8 + nf * 4u; n_log_recs++; }
       if (type == RN_LINK_RT_TRACE && len >= 8) {
         uint32_t id; uint16_t k, np; memcpy(&id, p, 4); memcpy(&k, p + 4, 2); memcpy(&np, p + 6, 2);
@@ -114,7 +116,7 @@ int main(int argc, char **argv) {
     char pp[600]; snprintf(pp, sizeof pp, "%s", argv[1]); char *sl = strrchr(pp, '/'); snprintf(sl ? sl + 1 : pp, sizeof pp - (size_t)(sl ? sl + 1 - pp : 0), k ? "rt_pi_cover.lay" : "rt_pi_cover.rnp");
     FILE *f = fopen(pp, "rb"); if (!f) { perror(pp); return 2; } if (k) clen = (uint32_t)fread(clay, 1, sizeof clay, f); else ctotal = (uint32_t)fread(cimg, 1, sizeof cimg, f); fclose(f);
   }
-  int ok_cov_load = 0, ok_cov_on = 0, ok_cov_back = 0, ok_cov_end = 0, cov_gap_ok = 1; double cov_end = 0; float cov_age = 0;
+  int ok_take = 0, ok_taken = 0; float page_thr = -1; int ok_cov_load = 0, ok_cov_on = 0, ok_cov_back = 0, ok_cov_end = 0, cov_gap_ok = 1; double cov_end = 0; float cov_age = 0;
   /* the fake ESP32: the runtime, four ESCs */
   static rt_core R; static float a0[8192], a1[8192]; static int32_t c0[16384], c1[16384];
   float *arenas[2] = { a0, a1 }; int32_t *codes[2] = { c0, c1 };
@@ -190,7 +192,7 @@ int main(int argc, char **argv) {
     /* the page */
     if (serve) continue;
     if (el >= next_hello) { next_hello = el + 1; lab_send(phase == 14 ? reduced : (const uint8_t *)"h\0\0\0", 4); }
-    if (knobs_on && el >= next_knobs) { next_knobs = el + 0.05; uint8_t p[20]; float v[4] = { 1, thr, 0, 0 }; seq++; memcpy(p, &seq, 4); memcpy(p + 4, v, 16); lab_frame(RN_LINK_RT_IN, p, 20); }   /* (the panel's four: arm, throttle, and lean and aux, which the Pi's program sets) */
+    if (knobs_on && el >= next_knobs) { next_knobs = el + 0.05; uint8_t p[20]; float v[4] = { 1, page_thr >= 0 ? page_thr : thr, 0, 0 }; seq++; memcpy(p, &seq, 4); memcpy(p + 4, v, 16); lab_frame(RN_LINK_RT_IN, p, 20); }   /* (the panel's four: arm, throttle, and lean and aux, which the Pi's program sets) */
     lab_read();
     switch (phase) {
       case 0: if (el > 1.5 && !sent) {   /* the program, in pieces, then go */
@@ -299,7 +301,16 @@ int main(int argc, char **argv) {
           printf("    the page quiet for %.2f s: the ESP32 %s, its button %.0f, throttle %.2f, the link's age as the Pi's program sees it %.2f s\n", el - phase_t, R.panic ? "panicked" : "flies on", esp_k[0], esp_k[1], cov_age);
           knobs_on = 1; phase = 28; phase_t = el;
         } break;
-      case 28: if (R.panic) cov_gap_ok = 0; if (el - phase_t > 0.5) { ok_cov_back = cov_gap_ok && esp_k[0] == 1 && esp_k[2] == 1 && esp_k[3] < 0.2f && heard("pi: the page is back"); knobs_on = 0; phase = 29; phase_t = el; } break;
+      case 28: if (R.panic) cov_gap_ok = 0; if (el - phase_t > 0.5) { ok_cov_back = cov_gap_ok && esp_k[0] == 1 && esp_k[2] == 1 && esp_k[3] < 0.2f && heard("pi: the page is back");
+        /* another page (a tab opened again): another socket, its throttle at 0.1, not the 0.5 it flies with */
+        close(lab); lab = socket(AF_INET, SOCK_DGRAM, 0); page_thr = 0.1f; kept_recs = 0; next_hello = 0; phase = 32; phase_t = el; } break;
+      case 32: if (R.panic) cov_gap_ok = 0; if (el - phase_t > 0.7) {
+        ok_take = cov_gap_ok && esp_k[1] == thr && kept_recs >= 2 && n_kept == 4 && kept[1] == thr && kept[0] == 0;
+        printf("    another page, its throttle at %.2f: the ESP32 gets %.2f; told its knobs %d times\n", page_thr, esp_k[1], kept_recs);
+        page_thr = 0.2f; phase = 33; phase_t = el; } break;   /* (the person moves it) */
+      case 33: if (el - phase_t > 0.3 && !kept_recs) ok_taken = cov_gap_ok && esp_k[1] == 0.2f;
+        if (el - phase_t > 0.3 && kept_recs) kept_recs = 0;
+        if (el - phase_t > 0.8) { knobs_on = 0; phase = 29; phase_t = el; } break;
       case 29: if (R.panic || el - phase_t > 5) {
         cov_end = el - phase_t; ok_cov_end = R.panic && cov_end > 1.5 && cov_end < 2.6; knobs_on = 1; phase = 30; phase_t = el;
         uint8_t g[12] = { 'g', 1 }; lab_send(g, 12);
@@ -331,6 +342,8 @@ int main(int argc, char **argv) {
   CHECK(ok_cov_load, "a Pi program with a cover loads, with the layout the page sends");
   CHECK(ok_cov_on, "the page quiet in flight: the ESP32 flies on, the button let go, the throttle as it was (the Pi's program sees %.2f s)", cov_age);
   CHECK(ok_cov_back, "the page back: its knobs again, nothing stopped");
+  CHECK(ok_take, "another page while it flies: the throttle stays as the drone has it, and the page is told");
+  CHECK(ok_taken, "the person moves it there: it is theirs, and the telling ends");
   CHECK(ok_cov_end, "quiet for good: once the program no longer flies, the link watch stops everything (%.2f s after the page)", cov_end);
   CHECK(ok_pi_gone, "no Pi program: the page's knobs go to the ESP32 as they are");
   CHECK(status_contains("the ESP32 runtime outputs held;"), "monitor hears runtime telemetry with the Pi program unloaded");

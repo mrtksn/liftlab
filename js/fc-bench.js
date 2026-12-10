@@ -267,7 +267,7 @@ class FcBench {
   // Whether the Pi's program flies on without the page now (pi_rt.h pi_rt_cover)
   covering() {
     const P = this.pi, c = this.piRun && this.piRun.C.pi.layout.cover;
-    return !!c && !P.panic && !P.stopped && this.drone.t - this.pageT <= c.seconds && c.is.includes(P.show[c.at]);
+    return !!c && !P.panic && !P.stopped && (!c.seconds || this.drone.t - this.pageT <= c.seconds) && c.is.includes(P.show[c.at]);
   }
   // One loop (or the rest of one, from a breakpoint). knobs: the page's, or null: nothing from the page (the link gone). Returns 'paused' if it stopped at a breakpoint.
   tick(knobs) {

@@ -224,16 +224,25 @@ function rtPanel(panel) {
 }
 
 // pi.cover: while one of the Pi program's own values (show) is one of these (is), the program is flying, and it flies on
-// without the page: the Pi keeps its frames going to the flight controller, for that many seconds at most, with what
-// was in the person's hand let go (rtPiLayout rest). The program sees the link's age (s.linkAge) and brings it down.
+// without the page: the Pi keeps its frames going to the flight controller, with what was in the person's hand let go
+// (rtPiLayout rest), for as long as it flies, or seconds at most when given. The program sees the link's age (s.linkAge).
+// A page that connects meanwhile takes over its knobs as they are there (rtAdoptKnobs).
 // Without it, or at any other time, a quiet link stops the motors after half a second, as ever.
 const RT_COVER_MAX = 120;   // [s]
 function rtCover(c, show) {
-  if (typeof c !== 'object' || Array.isArray(c)) throw new Error('panel: pi.cover is { "show": a name of pi.show, "is": [its values while it flies], "seconds": how long at most }');
+  if (typeof c !== 'object' || Array.isArray(c)) throw new Error('panel: pi.cover is { "show": a name of pi.show, "is": [its values while it flies], "seconds": how long at most (left out: as long as it flies) }');
   if (!show.includes(c.show)) throw new Error(`panel: pi.cover: show is one of pi.show (${JSON.stringify(c.show)} isn't)`);
   if (!Array.isArray(c.is) || !c.is.length || !c.is.every(v => Number.isInteger(v) && v >= 0 && v < 32)) throw new Error('panel: pi.cover: is lists whole numbers from 0 to 31');
-  if (!(+c.seconds > 0 && +c.seconds <= RT_COVER_MAX)) throw new Error(`panel: pi.cover: seconds: over 0, to ${RT_COVER_MAX}`);
-  return { show: c.show, is: c.is.slice(), seconds: +c.seconds };
+  if (c.seconds != null && !(+c.seconds > 0 && +c.seconds <= RT_COVER_MAX)) throw new Error(`panel: pi.cover: seconds: over 0, to ${RT_COVER_MAX}, or left out: as long as it flies`);
+  return { show: c.show, is: c.is.slice(), seconds: c.seconds == null ? 0 : +c.seconds };   // (0: no limit)
+}
+// The knobs a drone flies with that no page has held for a while (pi_rt.h LAB_PI_KNOBS), taken over into this page's
+// (knobs, by name): its switches and sliders are the drone's, so nothing changes as it takes them. False if they
+// aren't this panel's.
+function rtAdoptKnobs(panel, knobs, values) {
+  if (!panel || values.length !== panel.knobs.length) return false;
+  panel.knobs.forEach((k, i) => { if (k.kind !== 'button') knobs[k.name] = values[i]; });
+  return true;
 }
 /* ── a project made from one of the examples, brought up to the example as it is now ── */
 const RT_EXAMPLES = ['flight-pi', 'position-hold-pi', 'position-hold'];   // (examples/fc-ide/NAME.json)
@@ -261,8 +270,8 @@ function rtUpdateProject(mine, ex) {
            panel: !rtSame(JSON.parse(panel), P0) };
 }
 // What the drone does when this page goes quiet, for the page's words; and why a Pi too old for cover doesn't do it
-const rtQuiet = panel => panel?.pi?.cover ? 'flying, it holds its place and then lands by itself; on the ground, or on the manual throttle, its motors stop within a second' : 'the runtime panics within half a second and the motors stop';
-const rtCoverWhy = (panel, flags) => panel?.pi?.cover && !(flags & 4) ? 'this Pi\'s dfb_pi is from before a program could fly on without the page: if the link goes quiet for half a second in flight, the motors stop. Update the Pi (tools/deploy_pi.sh)' : '';
+const rtQuiet = panel => panel?.pi?.cover ? 'flying, it hovers where it is until a page connects again; on the ground, or on the manual throttle, its motors stop within a second' : 'the runtime panics within half a second and the motors stop';
+const rtCoverWhy = (panel, flags) => panel?.pi?.cover && !(flags & (panel.pi.cover.seconds ? 4 : 8)) ? 'this Pi\'s dfb_pi is from before a program could fly on without the page: if the link goes quiet for half a second in flight, the motors stop. Update the Pi (tools/deploy_pi.sh)' : '';
 // The existing hover projects show roll and pitch in degrees. Custom panels can name other fields or use radians.
 function rtShownAttitude(show, mapping = null) {
   const fields = Object.fromEntries(show);
@@ -544,4 +553,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

@@ -131,7 +131,7 @@ static void pir_keep_load(void) {
 static int pir_load(const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_t ln, char *why, int wn) {
   const int e = pi_rt_load(&PIR, img, n, lay, ln, why, wn); if (!e) pir_keep(img, n, lay, ln); return e;
 }
-static int pir_knobs(int link, const uint8_t *p, uint32_t n, double t) { return pi_rt_knobs(&PIR, link, p, n, t); }
+static int pir_knobs(int link, const uint8_t *p, uint32_t n, uint64_t src, double t) { return pi_rt_knobs(&PIR, link, p, n, src, t); }
 static int pir_ctl(const uint8_t *p, uint32_t n) { return pi_rt_ctl(&PIR, p, n); }
 static void pir_unload(void) { pi_rt_unload(&PIR); if (strcmp(pi_keep, "-")) remove(pi_keep); }
 

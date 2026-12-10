@@ -9,7 +9,7 @@
 // The knobs go from here alone, twenty times a second (the runtime's heartbeat: it panics when they stop for rt_hb).
 // A worker keeps their time (bg-timer.js), so they go on when this tab is hidden or another app is in front; only
 // closing the page, or the link, stops them. Then the drone's motors stop, unless its program says it copes alone
-// while it flies (the panel's pi.cover: the Pi keeps it flying, it holds and lands). The FC lab's knobs come in here and go with them.
+// while it flies (the panel's pi.cover: the Pi keeps it flying, it hovers on; a page that connects then takes over its knobs as they are, dlTakeOver). The FC lab's knobs come in here and go with them.
 // Which program the drone runs isn't in its telemetry (only a counter): this page remembers what it, or the FC lab,
 // last sent (the FC lab's 'sent', one for both); the FC lab's Send changes to the drone puts the design's on it.
 
@@ -58,6 +58,18 @@ function dlDesign() {
 function dlAdopt(id) {
   if (!id || (DL.prog && DL.prog.id === id)) return;
   const D = dlDesign(); if (D && D.id === id) dlSent(D.snap);
+}
+// The drone flies already, and no page had its knobs (this one was closed, or connects again): its switches and sliders
+// as the drone has them, here and in the FC lab. Until then the Pi keeps its own, whatever this page sends (pi_rt.h).
+function dlTakeOver(R, values) {
+  if (R.tookOver || !R.tel) return;
+  R.tookOver = true;
+  if (DL.prog && DL.prog.id === (R.tel[DL_T.PROG] | 0) && rtAdoptKnobs(DL.prog.C.panel, R.knobs, values)) {
+    R.sticks = null;
+    if (typeof LAB !== 'undefined') LAB.frame?.contentWindow?.fcIde?.droneIs?.();
+    if (typeof syncPilotButtons === 'function') syncPilotButtons();
+    globalThis.liftlabConsole?.write('info', 'Drone link', 'the drone was flying without a page: its switches and sliders are shown here as it has them, and nothing changed');
+  } else globalThis.liftlabConsole?.write('warning', 'Drone link', 'the drone is flying a program this page does not have: its switches here are not the drone\'s. They stay as they are on the drone until you move one; Stop stops the motors');
 }
 function dlLoadSent() { let s = null; try { s = JSON.parse(localStorage.getItem('fcide.sent') || 'null'); } catch (e) {} return dlProgFrom(s); }
 // Its knobs made safe (rtSafeKnobs): fresh for a new program, else what the person set stays
@@ -158,7 +170,7 @@ function dlFrame(type, payload) { const b = new Uint8Array(4 + payload.length); 
 function dlCtl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = new DataView(b); dv.setUint32(0, cmd, true); if (arg != null) dv.setUint32(4, arg >>> 0, true); return dlFrame(17, new Uint8Array(b)); }
 // Twenty times a second: the pilot's keys on the stick sliders, then every knob in the panel's order (RT_IN)
 function dlKnobs() {
-  const R = DL.rt; if (!R) return;
+  const R = DL.rt; if (!R || !R.tel) return;   // (not before it's known which program the drone runs: see dlTakeOver)
   if (DL.prog && typeof pilotSticks === 'function') pilotSticks(R, 0.05);
   // A press is 1 in three frames in a row (150 ms), not one: Wi-Fi loses a datagram now and then, and a press lost
   // with it would do nothing. Programs take a button's rise (0 to 1), so they see one press either way.
@@ -251,7 +263,8 @@ function dlRecord(type, buf, off, len, relayMs) {
       piLog(R, step, site, new Float32Array(buf.slice(off + q + 8, off + end)));
       q = end;
     }
-  } else if (type === 0xA6) globalThis.liftlabConsole?.runtime('Pi program', text());
+  } else if (type === 0xA7) dlTakeOver(R, new Float32Array(buf.slice(off, off + (len & ~3))));
+  else if (type === 0xA6) globalThis.liftlabConsole?.runtime('Pi program', text());
   else if (type === 0x8A && len === 48) {
     const data = new DataView(buf, off, len), packs = {};
     for (let i = 0; i < len; i += 16) {

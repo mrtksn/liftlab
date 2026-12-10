@@ -138,18 +138,29 @@ off still stops them at once while it lands itself.
 
 ## When the page goes quiet
 
-The knobs come from the page over Wi-Fi, and a half-second gap happens. In flight that doesn't stop the motors: the
-panel's `pi.cover` ([fc-runtime.md](fc-runtime.md#two-computers-the-pis-program)) has the Pi fly on while `phase` is 3 to 6 or 8, for 30 s at most.
+The knobs come from the page over Wi-Fi. When they stop (a gap, the tab closed, the computer asleep) a flying drone
+hovers where it is, for as long as it takes: the panel's `pi.cover`
+([fc-runtime.md](fc-runtime.md#two-computers-the-pis-program)) has the Pi fly on while `phase` is 3 to 6 or 8.
 
-- After 0.3 s the sticks are let go. After `linkLost` (0.5 s) a move or a turn under way ends, and it holds its place.
-- Back within `linkLand` (3 s), nothing else happens: the page's knobs fly it again.
-- After `linkLand` it lands, and the motors stop once it is down. Back while it lands, it lands on; Take off off and
-  on calls the landing off.
-- During lift-off, before it has risen, it goes back to idle and stops.
-- On the ground, and on the Manual throttle, a quiet page stops the motors after about half a second, as before.
+- After 0.3 s the sticks are let go. After `linkLost` (0.5 s) a move, a turn or an auto-tune under way ends, position
+  hold comes on if it was off, and it holds its place and height. Still climbing out, it climbs to the lift-off height first.
+- The page back: its knobs fly it again.
+- **A tab opened again** starts with Arm off. That doesn't reach the motors: the Pi keeps every knob as it flies with it,
+  tells the page, and the page shows Arm, Take off and the sliders as they are. From then on they are the page's. On a
+  page without that program they stay as they are until you move one; Stop works either way.
+- It lands by itself when the motors' pack stays under `awayVolts` (3.3 V, the whole pack with the motors running: set it
+  for your pack, 0 never) for `awayLowFor` (3 s), so that it comes down before the pack gives out. That needs something that
+  measures the pack (`volts` shows it, 0: nothing does); without it, it hovers until the pack is empty and falls.
+- `awayLand` (0: never) lands it after that many seconds without the page.
+- During lift-off, before it has risen, it goes back to idle and stops. On the ground, and on the Manual throttle, a quiet
+  page stops the motors after about half a second.
 
-So closing the page or pulling the Wi-Fi no longer stops a flying drone at once. Stop, Esc and Arm off do, while the
-page reaches the Pi.
+It holds its place on the downward camera's flow, which can't see where it started: it wanders slowly (about 0.3 m in
+200 s in the simulator). Where the camera can't see the floor well it only holds level and height, and drifts. With no height
+reading for `blindLand` s it lands, as ever.
+
+So closing the page or pulling the Wi-Fi doesn't stop a flying drone. Take off (off), Stop, Esc and Arm off do, while a page
+reaches the Pi.
 
 ## On a rope
 
