@@ -27,6 +27,13 @@ static void stop_outputs(void) {
   for(int i=0;i<HW_MAX_MOTORS;i++)if(motor_ch[i]>=0)ledc_stop((ledc_mode_t)motor_mode[i],(ledc_channel_t)motor_ch[i],0);
   for(int j=0;j<HW_MAX_SERVOS;j++)if(servo_ch[j]>=0)ledc_stop(LEDC_LOW_SPEED_MODE,(ledc_channel_t)servo_ch[j],0);
 }
+/* Light sleep (flight.c nap): PWM stands still while the chip sleeps, so every line is held low first: an ESC hears no
+ * pulses (its motor can't turn), a MOSFET is off, a servo goes limp. The next hw_outputs_raw starts them again. */
+void hw_outputs_hush(void) {
+  if(!outputs_up)return;
+  for(int i=0;i<HW_MAX_MOTORS;i++)if(motor_ch[i]>=0)ledc_stop((ledc_mode_t)motor_mode[i],(ledc_channel_t)motor_ch[i],0);
+  for(int j=0;j<HW_MAX_SERVOS;j++)if(servo_ch[j]>=0)ledc_stop(LEDC_LOW_SPEED_MODE,(ledc_channel_t)servo_ch[j],0);
+}
 int hw_outputs_init(const hw_config *c,char *log,int logn) {
   if(outputs_up)stop_outputs();
   outputs_up=0;oc=*c;

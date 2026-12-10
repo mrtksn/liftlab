@@ -59,6 +59,7 @@ The panel no longer flies the drone: the ESP32 runs the runtime's program, and t
 ```sh
 liftlab send flight status
 liftlab send flight power          # the power monitor's channels, now
+liftlab send flight autosleep 30   # the ESP32 sleeps after 30 s without a program (off; also: sleep now, wake)
 liftlab send flight esp32 show     # any settings line to the ESP32: show, power, imucal, accel, scan, save, reboot
 ```
 

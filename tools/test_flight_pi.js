@@ -8,16 +8,18 @@
 // the motors at once; the ESP32 lands by itself when the Pi's program stops or the knobs stop coming; it all works
 // with a delay on the link between the Pi and the ESP32; auto-tune finds its gains; the oscillation guard calms a
 // drone that oscillates and leaves a good one alone.
-//   node tools/test_flight_pi.js
+//   node tools/test_flight_pi.js [2/4: the second quarter of it, to run side by side (tools/test.py)]
 'use strict';
 const { rangeFault, roughAir, flightBench, D } = require('./flight_pi_bench.js');
 
 let fails = 0;
 const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
 const f2 = x => x.toFixed(2);
+const [NTH, OF] = (process.argv[2] || '1/1').split('/').map(Number); let nPart = 0;
+const part = f => { if (nPart++ % OF === NTH - 1) { const t = Date.now(); f(); if (process.env.TEST_TIMES) console.log(`     part ${nPart}: ${Date.now() - t} ms`); } };
 
 // fits both runtimes
-{
+part(() => {
   const F = flightBench();
   const C = F.C, im = rtImage(C), pim = rtPiImage(C);
   CHECK(C.P.code.length <= RT_CODE_MAX && C.P.arenaSize <= RT_ARENA_MAX && !im.tooBig,
@@ -31,10 +33,10 @@ const f2 = x => x.toFixed(2);
   const sticks = Object.fromEntries(C.panel.knobs.filter(k => k.stick).map(k => [k.stick, k.name]));
   CHECK(pilot.arm === 'arm' && pilot.fly === 'fly' && pilot.hold === 'stop' && ['climb', 'roll', 'pitch', 'yaw'].every(k => sticks[k] === k),
     `the simulator's controls reach it: Arm, Take off and Hold (${JSON.stringify(pilot)}), the sticks (${Object.keys(sticks).join(', ')})`);
-}
+});
 
 // Exercise the same selectors the Motor Test panel sends, including All and release.
-{
+part(() => {
   const B = flightBench({ calibrated: false });
   const knob = role => B.C.panel.knobs.find(k => k.test === role).name;
   const motor = knob('motor'), throttle = knob('throttle');
@@ -59,10 +61,10 @@ const f2 = x => x.toFixed(2);
   B.set({ arm: 0 });
   B.run(0.02);
   CHECK(stopped(), 'a held test cannot restart on disarm');
-}
+});
 
 // calibration, then arming refused while it shouldn't
-{
+part(() => {
   const F = flightBench({ calibrated: false });
   F.run(0.3); F.set({ arm: 1 }); F.run(0.2);
   CHECK(F.phase() === -2 && F.saidAny(/arm refused: calibrate first/), 'not calibrated: arming refused, phase -2 (Set level next)');
@@ -85,11 +87,11 @@ const f2 = x => x.toFixed(2);
   CHECK(F.phase() === 1 && !F.saidAny(/arm refused/), 'Arm together with Run: it waits for the flight controller to run, then arms');
   F.set({ arm: 0 }); F.run(0.1); F.B.ctl('panic'); F.mark(); F.set({ arm: 1 }); F.run(0.7);
   CHECK(F.phase() === 0 && F.saidAny(/arm refused: the flight controller is not running/), 'Arm while it stays panicked: refused after half a second, and says why');
-}
+});
 
 // Each idle transition takes effect within one step of the Pi (10 ms) and goes straight to idle on all four, never
 // through a stop pulse (a single one can disappear between telemetry frames).
-{
+part(() => {
   const B = flightBench();
   const idleUs = B.consts.escMin + B.consts.idle * (B.consts.escMax - B.consts.escMin);
   const atIdle = () => B.phase() === 2 && B.B.sent.every(us => Math.abs(us - idleUs) < 0.01);
@@ -132,8 +134,8 @@ const f2 = x => x.toFixed(2);
   B.set({ manual: 0 });
   const s2 = step();
   CHECK(atIdle() && !s2, 'leaving Manual commands idle within a step, never a stop pulse');
-}
-{
+});
+part(() => {
   const B = flightBench();
   B.run(0.5);
   const sensors = B.B.drone.sensors.bind(B.B.drone);
@@ -148,10 +150,10 @@ const f2 = x => x.toFixed(2);
   B.run(0.3, () => { if (B.B.sent.some(us => us !== B.consts.escStop)) spun = true; });
   CHECK(!spun && B.phase() === 0 && B.saidAny(/motors stopped: stale IMU/) && B.saidAny(/the flight controller stopped the motors/),
     'a stale IMU: the ESP32 never starts a motor and says why, and the Pi disarms');
-}
+});
 
 // Longer ramps must extend the sequence. Changing the switch takes effect on the next arm.
-{
+part(() => {
   const B = flightBench({ constants: { armUp: 0.7, armDown: 0.5, armWait: 0.4 } });
   B.run(0.5);
   B.set({ arm: 1 });
@@ -182,10 +184,11 @@ const f2 = x => x.toFixed(2);
   CHECK(B.saidAny(/arming: Sequential OFF/) && events.length === 12 && [1, 2, 3, 4].every(i =>
     ['start', 'ramp down', 'idle'].every(stage => events.some(line => line.startsWith(`pi: motor ${i} ${stage} command, us `)))),
     'each motor reports its three pulse commands once in simultaneous mode');
-}
+});
 
 // arming: a second at the ESC stop pulse, then each motor in a 1 s slot of its own: straight to 12 % (1.2 x idle: no
 // trickle an ESC can't start a motor on), up to 15 % (1.5 x idle), back to 10 %, idling while the next one starts
+part(() => {   // (one flight: these follow one another)
 const F = flightBench();
 F.run(0.5); F.set({ arm: 1 });
 {
@@ -282,9 +285,10 @@ let hover1, liftT1;
   F.set({ arm: 0 }); F.run(0.02);
   CHECK(F.phase() === 0 && F.B.sent.every(us => us === F.consts.escStop), 'Arm off in flight: the motors stop at once');
 }
+});
 
 // a drift during lift-off (a breeze from the right as it leaves the ground), corrected with the stick on the way up
-{
+part(() => {
   const climbOut = stick => {
     const G = flightBench(); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 });
     const step0 = G.B.drone.step;
@@ -296,27 +300,27 @@ let hover1, liftT1;
   const no = climbOut(false), yes = climbOut(true);
   CHECK(yes.y < no.y - 0.1 && yes.ph === 5,
     `a breeze pushing it left on the way up: ${f2(no.y)} m left by the time it's up; with the stick right during the climb ${f2(yes.y)} m`);
-}
+});
 
 // too heavy to lift: gives up and idles
-{
+part(() => {
   const G = flightBench({ bench: { mass: 0.7 } });
   G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(6);
   CHECK(G.phase() === 2 && G.z() === 0 && G.saidAny(/no lift-off at throttle/), 'too heavy (0.7 kg): full throttle for 1.5 s, no lift-off, back to idle');
-}
+});
 
 // no rangefinder at all: climbs on the accelerometer and the barometer, then lands
-{
+part(() => {
   const G = flightBench({ bench: { flow: { quality: 1, minRange: 9 } } });
   G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); let top = 0;
   G.run(16, () => { top = Math.max(top, G.z()); });
   CHECK(top < 1.3 && G.saidAny(/no height reading for/) && G.phase() === 2 && G.z() === 0,
     `no ToF and no camera: it climbed to ${f2(top)} m on the accelerometer and barometer, said so, and landed`);
-}
+});
 
 // the rangefinder wrong for a moment, gone for a moment, or over something else than the floor: it keeps its height and
 // its throttle (it took a jump for a climb, cut the throttle to 60 % of the hover and fell, or shot up)
-{
+part(() => {
   const cases = [['0.6 m too far for 0.1 s', (r, t) => t < 0.1 ? r + 0.6 : r], ['0.6 m too far for 0.5 s', (r, t) => t < 0.5 ? r + 0.6 : r], ['0.6 m too far for a second', (r, t) => t < 1 ? r + 0.6 : r],
     ['1.4 m too far for a second', (r, t) => t < 1 ? r + 1.4 : r], ['0.4 m too near for a second', (r, t) => t < 1 ? r - 0.4 : r], ['a box of 0.35 m under it for 2 s', (r, t) => t < 2 ? r - 0.35 : r], ['a box of 0.22 m', (r, t) => t < 2 ? r - 0.22 : r], ['a box of 0.15 m', (r, t) => t < 2 ? r - 0.15 : r],
     ['past a table\'s edge, the floor 0.5 m lower', r => r + 0.5], ['nothing for 0.6 s', (r, t) => t < 0.6 ? 0 : r], ['nothing for 2 s, then 0.25 m off for 0.5 s', (r, t) => t < 2 ? 0 : t < 2.5 ? r + 0.25 : r], ['each third reading 0.5 m off', (r, t) => Math.round(t * 10) % 3 === 0 ? r + 0.5 : r], ['0 and right by turns', (r, t) => t < 3 && Math.floor(t / 0.2) % 2 ? 0 : r]];
@@ -333,11 +337,11 @@ let hover1, liftT1;
   D.step = function (us, dt) { step.call(this, us, dt); if (n++ < 200) { this.v[2] += 5 * dt; this.a[2] += 5; } };
   K.run(7, () => { lo = Math.min(lo, K.show().collective); top = Math.max(top, K.z()); });
   CHECK(lo > 0.6 * hover && Math.abs(K.z() - 1.2) < 0.05, `pushed up at 5 m/s² for 0.2 s: the throttle goes down to ${f2(lo)} (hover ${f2(hover)}), up to ${f2(top)} m, and back at ${f2(K.z())} m`);
-}
+});
 
 // the hold itself, as in a room: the camera's frames late and noisy, the link slow, the level 1.2° off, a draught. It
 // stays on its spot (it stood 27 cm off it and wandered 26 cm before it had an I and its own speed estimate)
-{
+part(() => {
   const L = 0.021, level = { levelZ: [-Math.sin(L), 0, Math.cos(L)], levelX: [Math.cos(L), 0, Math.sin(L)] };
   const hold = (k, bench, seed, lag = 0.03) => {
     const G = flightBench({ constants: level, piLag: lag, bench }), D = G.B.drone, air = roughAir(G.B, { seed }); G.run(0.5); G.set({ arm: 1, liftHeight: 1, ...k }); G.run(5.5); G.set({ fly: 1 }); G.run(8); air.on = true; G.run(8);
@@ -360,10 +364,10 @@ let hover1, liftT1;
   }
   const soft = hold({ holdP: 1.5, holdI: 0, holdD: 2 }, { lag: 0.05 }, 77), firm = hold({}, { lag: 0.05 }, 77);
   CHECK(firm.rms < 0.8 * soft.rms && firm.off < 0.5 * soft.off, `its sliders do it: wandering ${(100 * soft.rms).toFixed(0)} cm with hold P 1.5, I 0, D 2; ${(100 * firm.rms).toFixed(0)} cm as they start`);
-}
+});
 
 // the sticks' strength: the sliders stickSpeed, stickTilt, stickClimb and stickTurn, moved while it flies
-{
+part(() => {
   const up = (k = {}) => { const G = flightBench(); G.set(k); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); G.mark(); return G; };
   const spd = G => Math.hypot(G.B.drone.v[0], G.B.drone.v[1]);
   {
@@ -391,11 +395,11 @@ let hover1, liftT1;
     const W = flightBench({ bench: { thrustMax: 1.0 } }); W.set(most); W.run(0.5); W.set({ arm: 1 }); W.run(5.5); W.set({ fly: 1 }); W.run(8); let m = 0, lo = 9; W.set({ climb: 1, pitch: 1 }); W.run(2, () => { m = Math.max(m, W.lean()); lo = Math.min(lo, W.z()); }); W.set({ climb: 0, pitch: 0 }); W.run(4, () => { lo = Math.min(lo, W.z()); });
     CHECK(W.phase() === 5 && m < 45 && lo > 0.6, `the same on a drone with little thrust to spare: it keeps level control (${f2(m)} deg at most, lowest ${f2(lo)} m)`);
   }
-}
+});
 
 // the page quiet in flight (the tab closed, Wi-Fi gone). The Pi covers (the panel's pi.cover): it hovers where it is for
 // as long as that lasts, and lands only on a low pack (or after awayLand, when set); on the ground half a second stops it
-{
+part(() => {
   const up = () => { const G = flightBench(); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); G.mark(); return G; };
   for (const gap of [0.6, 2.5]) {
     const G = up(); G.set({ pitch: 0.65 }); G.run(1);   // (moving, the stick held)
@@ -450,11 +454,11 @@ let hover1, liftT1;
   CHECK(I.B.panic && I.B.sent.every(us => us === I.consts.escStop), 'idling on the ground: no page for half a second, the motors stop');
   const M = flightBench(); M.run(0.5); M.set({ arm: 1 }); M.run(5.5); M.set({ manual: 1 }); M.run(0.1); M.set({ throttle: 0.4 }); M.run(1); M.page = false; M.run(0.7);
   CHECK(M.B.panic, 'the manual throttle: no page for half a second, the motors stop (nobody holds it)');
-}
+});
 
 // the climb stick from a start in the air (hanging on a rope, or a table's edge: the rangefinder already reads): down
 // to 0.6 m above the floor, not 0.6 m above where it started; and it says when it is as low, or as high, as it goes
-{
+part(() => {
   const G = flightBench(), up = 0.55, step0 = G.B.drone.step;
   G.B.drone.step = function (us, dt) { step0.call(this, us, dt); if (this.flow.raised && this.t - this.flow[1] < 1 / 30) return;
     const f = this.flow = new Array(12).fill(0), a = this.attitude(); f.raised = 1; f[0] = 1; f[1] = this.t; f[10] = (this.p[2] + up) / Math.max(0.5, Math.cos(a.roll) * Math.cos(a.pitch)); f[11] = 1;
@@ -464,20 +468,20 @@ let hover1, liftT1;
   CHECK(h0 > 1.2 && Math.abs(G.show().height - 0.6) < 0.06 && G.saidAny(/as low as it flies/), `started ${up} m up: Descend takes it from ${f2(h0)} to ${f2(G.show().height)} m above the floor, and says that's the lowest`);
   G.set({ climb: 0.65 }); G.run(6); G.set({ climb: 0 }); G.run(1);
   CHECK(Math.abs(G.show().height - 2) < 0.06 && G.saidAny(/as high as it goes/), `Climb: up to ${f2(G.show().height)} m, and says that's the highest`);
-}
+});
 
 // on a rope that lets it up to 0.75 m: it doesn't keep pulling, and the climb stick works below the rope's end
-{
+part(() => {
   const G = flightBench({ bench: { rope: { on: true, length: 0.75, stiff: 80, damp: 4 } } });
   G.run(0.5); G.set({ arm: 1, liftHeight: 1.2 }); G.run(5.5); G.set({ fly: 1 }); G.run(10); const s = G.show(), hover = 0.65;
   CHECK(s.phase === 5 && G.saidAny(/it does not climb, held at/) && s.collective < hover + 0.06 && s.heightGoal < 0.8, `lift-off to 1.2 m on a 0.75 m rope: it stops pulling and holds ${f2(G.z())} m (throttle ${f2(s.collective)}, the hover ${hover})`);
   G.set({ climb: 0.65 }); G.run(3); const z1 = G.z(); G.set({ climb: -0.65 }); G.run(1); const z2 = G.z(); G.set({ climb: 0 }); G.run(1);
   CHECK(z1 - z2 > 0.04, `Climb held against the rope 3 s, then Descend: ${f2(z1 - z2)} m down in a second (${f2(G.consts.hMin)} m is the lowest)`);
-}
+});
 
 // the Pi gone in flight: its program stops (its knobs go back to their values for no Pi), or the knobs stop coming
 // altogether (the link): the ESP32 lands by itself, level, slowly, and stops the motors once down
-{
+part(() => {
   const lost = how => {
     const G = flightBench(); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(7); G.mark();
     if (how === 'program') { const P = G.B.pi; P.stopped = 1; P.panic = true; P.out = G.B.piRun.C.pi.layout.sets.map(x => x.safe); }
@@ -505,11 +509,11 @@ let hover1, liftT1;
   const sensors = H.B.drone.sensors.bind(H.B.drone); H.B.drone.sensors = (...a) => { const x = sensors(...a); x[19] = 1; return x; };
   H.run(0.8); H.set({ arm: 0 }); H.run(0.002);
   CHECK(H.show().mode === 0 && H.B.sent.every(us => us === H.consts.escStop), 'Arm off while it lands by itself: the motors stop at once');
-}
+});
 
 // a 15 ms delay each way between the Pi and the ESP32 (the bench has none; the real link has a few ms): it still
 // arms, lifts off to its height, holds and lands as well
-{
+part(() => {
   const G = flightBench({ piLag: 0.015 });
   G.run(0.5); G.set({ arm: 1 }); G.run(5.6);
   const armed = G.phase() === 2 && G.motors().every(u => Math.abs(u - 0.1) < 0.005);
@@ -520,11 +524,11 @@ let hover1, liftT1;
   G.set({ fly: 0 }); let vTouch = 0; G.run(8, () => { if (G.z() > 0) vTouch = -G.B.drone.v[2]; });
   CHECK(armed && held && still && G.phase() === 2 && G.z() === 0 && vTouch < 0.35,
     `15 ms each way: armed, up to ${f2(z1)} m (highest ${f2(top)}), held, landed at ${f2(vTouch)} m/s`);
-}
+});
 
 // auto-tune, run by the Pi on the ESP32's relays: it finds the gains, flies on them, and the swings stay small;
 // with the link's delay too
-for (const lag of [0, 0.015]) {
+for (const lag of [0, 0.015]) part(() => {
   const G = flightBench(lag ? { piLag: lag } : {});
   G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); G.mark(); G.press('autotune');
   let lean = 0; const t0 = G.B.drone.t;
@@ -533,10 +537,10 @@ for (const lag of [0, 0.015]) {
   const s = G.show();
   CHECK(G.saidAny(/autotune done/) && s.rollP > 0.25 && s.rollP < 0.6 && s.pitchP > 0.5 && s.pitchP < 1.1 && lean < 3 && G.phase() === 5,
     `auto-tune${lag ? ' (15 ms each way)' : ''}: done in ${f2(end - t0)} s, roll P ${f2(s.rollP)} pitch P ${f2(s.pitchP)}, at most ${lean.toFixed(1)}°`);
-}
+});
 
 // the oscillation guard: a drone whose loop is 15 ms slower (the default gains oscillate on it)
-{
+part(() => {
   const run = guard => {
     const G = flightBench(), q = [], step0 = G.B.drone.step;
     G.B.drone.step = function (us, dt) { q.push(us.slice()); step0.call(this, q.length > 15 ? q.shift() : us.map(() => 1070), dt); };
@@ -554,7 +558,7 @@ for (const lag of [0, 0.015]) {
   H.run(6, () => { if (H.B.drone.t > 0) late = H.show().oscR; });
   CHECK(H.saidAny(/oscillation guard: roll swings .* at (9|1\d)\./) && late < 0.3 && H.show().guardR < 1,
     `D turned up too far (0.3): a fast buzz, the guard takes D down most (D x${f2(H.show().guardR)}), ${late.toFixed(2)} rad/s after`);
-}
+});
 
 console.log(fails ? `${fails} FAILED` : 'the flight program: ok');
 process.exit(fails ? 1 : 0);

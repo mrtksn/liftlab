@@ -682,6 +682,7 @@ function onFrom(w, buf) {
 function onBinary(buf) {
   const b = new Uint8Array(buf), dv = new DataView(buf);
   if (b[0] === 0x69 && b.length >= 20) { D.info = { piece: dv.getUint32(4, true), cap: dv.getUint32(8, true), baud: dv.getUint32(12, true), uart: !!(dv.getUint32(16, true) & 1), flags: dv.getUint32(16, true) }; D.piT = nowS(); return; }
+  if (b[0] === 0x5A) { D.sleep = rtSleepFrom(b) || D.sleep; D.piT = nowS(); return; }
   if (b[0] === 0x6d && b.length >= 12) { uploadMissing(dv.getUint32(4, true), dv.getUint32(8, true), b.subarray(12)); return; }
   if (b[0] !== 0x62) return;
   D.piT = nowS();
@@ -779,7 +780,7 @@ function send() {
   if (target === 'sim') return saveToDesign();
   if (!linkOpen()) { sys('connect to the bridge first', true); return; }
   if (U && !U.done) { sys('a program is still on its way', true); return; }
-  if (nowS() - D.telT > 2) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32 runs an old firmware (the flight firmware, before the runtime): flash the new one first (LiftLab\'s installer, over USB)'; sys(m, true); stateBadge('FLIGHT FW', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
+  if (nowS() - D.telT > 2 && !asleep()) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32 runs an old firmware (the flight firmware, before the runtime): flash the new one first (LiftLab\'s installer, over USB)'; sys(m, true); stateBadge('FLIGHT FW', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
   { const why = rtTooBig(build.C, build, D.size); if (why) { if (!D.size) askStatus(); sys(why, true); return; } }
   { const why = build.piImg ? rtPiCapWhy(build.piBytes, D.info && D.info.cap) : ''; if (why) { sys(why, true); return; } }   // (before the ESP32's half goes)
   { const why = rtKnobCapWhy(build.C.panel, D.info); if (why) { sys(why, true); return; } }
@@ -877,7 +878,7 @@ function setTarget(t) {
   target = t; if(!LL)store.set('target',t);
   for (const b of $('targetSeg').children) b.setAttribute('aria-pressed', String(b.dataset.t === t));
   if (t !== 'bench') { const R = REM[remote()]; D = R.D; sentSnap = R.snap; sentBuild = R.build; }
-  $('connForm').hidden = t !== 'drone' || !!(LL && LL.drone); $('pills').hidden = t !== 'drone'; $('espCard').hidden = t !== 'drone';
+  $('connForm').hidden = t !== 'drone' || !!(LL && LL.drone); $('pills').hidden = t !== 'drone'; $('espCard').hidden = $('sleepCard').hidden = t !== 'drone';
   $('benchCtl').hidden = t !== 'bench'; $('benchCard').hidden = t !== 'bench';
   $('goBtn').textContent = t === 'bench' ? 'Load changes on the bench' : t === 'sim' ? 'Save changes to the design' : 'Send changes to the drone';
   $('goBtn').title = t === 'sim' ? 'Compile the whole project and make it the design\'s program: the simulator flies it (⌘⇧↵)' : 'Compile the whole project and send it (⌘⇧↵)';
@@ -919,7 +920,7 @@ function refresh() {
     } else { stateBadge('–', '', 'bench: Load on the bench puts the program on a simulated drone (the bench file); then Play, and Run', false); runBtn(false); }
   } else {
     if (LL && LL.drone) REM.drone.D.bridge = LL.drone.open();
-    const live = nowS() - D.telT < 1.5, v = D.view;
+    const live = nowS() - D.telT < 1.5 && !asleep(), v = D.view;
     if (live && v) {
       const panic = v.flags & 1, stopped = v.flags & 2, prog = v.flags & 4;
       const [lab, cls, line, warn] = stateOf(prog, stopped, panic, D.why);
@@ -931,8 +932,11 @@ function refresh() {
       showVals(v.names.concat(pn.map(n => 'pi.' + n)), v.show.concat(pn.map((_, i) => pvals[i])));
       piShow(pt ? stateOf(pt[T.FLAGS] & 4, pt[T.FLAGS] & 2, pt[T.FLAGS] & 1, D.piWhy) : b && b.C.pi ? ['–', '', 'not heard: is the Pi\'s dfb_pi new enough (deploy the Pi)?', true] : null,
              pt ? Object.fromEntries(b.C.pi.layout.sets.map((x, i) => [x.name, pt[T.S + S_N + i]])) : null);
+    } else if (asleep()) {
+      stateBadge('Sleeping', '', 'drone: the ESP32 sleeps while no program runs: Run or Send wakes it', false); piShow(null, null);
+      runBtn(!v || !!(v.flags & 4), !!v && !!(v.flags & 2));
     } else runBtn(false), piShow(null, null), stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? 'the ESP32 runs an old firmware (the flight firmware, before the runtime): flash the new one first (LiftLab\'s installer, over USB)' : target === 'sim' ? (LL.why() || 'the simulator isn\'t running the program yet') : D.bridge ? 'waiting for the runtime\'s telemetry' : LL && LL.drone ? 'not connected: LiftLab\'s Ground tab → Connect to drone' : 'not connected: Connect, with wifi_bridge.py running', false);
-    pills();
+    pills(); sleepShow();
   }
   changesShow();
   scopeDraw();
@@ -953,15 +957,23 @@ function runBtn(on, restart) {
   const b = $('clearBtn'); b.disabled = !on;
   const t = restart ? 'Restart & run' : 'Run'; if (b.textContent !== t) b.textContent = t;
 }
+// The ESP32's light sleep, as the Pi keeps it (runner/pi/esp_sleep.h)
+const asleep = () => target === 'drone' && !!(D.sleep && D.sleep.sleeping && nowS() - D.piT < 3);
+const sleepUi = sleepRow(wsSend, { el, setText }); $('sleepCard').append(sleepUi.node);
+function sleepShow() {
+  if (target !== 'drone') return;
+  const heard = linkOpen() && nowS() - D.piT < 3;
+  sleepUi.show(heard ? D.sleep : null, heard ? D.info : null, !!D.view && !(D.view.flags & 3) && !!(D.view.flags & 4));
+}
 let pillsKey = '';
 function pills() {
   const P = $('pills');
   const pi = nowS() - D.piT < 3, rt = nowS() - D.telT < 1.5, fl = nowS() - D.flightT < 2;
-  const key = [D.bridge, pi, rt, fl].join();   // (rebuilt only when it changes: a button rebuilt under the mouse never gets its click)
+  const nap = asleep(), key = [D.bridge, pi, rt, fl, nap].join();   // (rebuilt only when it changes: a button rebuilt under the mouse never gets its click)
   if (key === pillsKey) return; pillsKey = key; P.textContent = '';
   const pill = (t, cls, title) => el('span', { class: 'lab-pill ' + cls, title: title || '', text: t });
   P.append(pill('Bridge', D.bridge ? 'good' : 'bad'), el('span', { class: 'sep', text: '→' }), pill('Pi', pi ? 'good' : D.bridge ? 'bad' : ''), el('span', { class: 'sep', text: '→' }),
-    pill(rt ? 'ESP32 runtime' : fl ? 'ESP32: old firmware' : 'ESP32', rt ? 'good' : fl ? 'warn' : pi ? 'bad' : '', rt ? '' : fl ? 'It runs the flight firmware from before the runtime: flash the new firmware (LiftLab\'s installer, over USB)' : ''));
+    pill(nap ? 'ESP32 asleep' : rt ? 'ESP32 runtime' : fl ? 'ESP32: old firmware' : 'ESP32', nap ? '' : rt ? 'good' : fl ? 'warn' : pi ? 'bad' : '', rt ? '' : fl ? 'It runs the flight firmware from before the runtime: flash the new firmware (LiftLab\'s installer, over USB)' : ''));
 }
 
 /* ── the dock ── */

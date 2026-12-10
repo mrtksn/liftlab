@@ -17,18 +17,19 @@ function flightBench(opt = {}) {
   const C = rtCompile(proj);
   if (C.errors.length) throw new Error('compile: ' + JSON.stringify(C.errors));
   const bench = { ...JSON.parse(proj.bench), rope: { on: false }, ...(opt.bench || {}) };
-  const B = new FcBench(benchConfig(bench)); B.load(C, proj.files); B.ctl('clear');
+  const B = new FcBench(benchConfig(bench)); B.load(C, proj.files); B.run.traces = B.piRun.traces = false; B.ctl('clear');
   if (opt.piLag) piLag(B, opt.piLag);
   const names = C.panel.knobs.map(k => k.name), def = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
   const F = { B, C, proj, consts, k: {}, logs: 0, each: null };
-  F.show = () => ({ ...Object.fromEntries(C.panel.show.map((n, i) => [n, +B.show[i]])), ...Object.fromEntries(C.panel.pi.show.map((n, i) => [n, +(B.pi.show[i] ?? 0)])) });
+  const fcShow = C.panel.show, piShow = C.panel.pi.show, phaseAt = piShow.indexOf('phase');
+  F.show = () => { const o = {}; for (let i = 0; i < fcShow.length; i++) o[fcShow[i]] = +B.show[i]; for (let i = 0; i < piShow.length; i++) o[piShow[i]] = +(B.pi.show[i] ?? 0); return o; };
   F.page = true;   // false: the page went quiet
   F.knobs = () => F.page ? names.map(n => F.k[n] ?? def[n]) : null;
   F.run = (sec, each) => { const n = Math.round(sec * B.cfg.rate); for (let i = 0; i < n; i++) { B.tick(F.knobs()); if (each) each(); if (F.each) F.each(); } };
   F.set = o => Object.assign(F.k, o);
   F.press = name => { F.k[name] = 1; F.run(0.05); F.k[name] = 0; F.run(0.05); };
   F.until = (cond, max, each) => { const n = Math.round(max * B.cfg.rate); for (let i = 0; i < n; i++) { B.tick(F.knobs()); if (each) each(); if (F.each) F.each(); if (cond()) return B.drone.t; } return -1; };
-  F.phase = () => F.show().phase;
+  F.phase = () => +(B.pi.show[phaseAt] ?? 0);
   F.z = () => B.drone.p[2];
   F.lean = () => { const a = B.drone.attitude(); return Math.max(Math.abs(a.roll), Math.abs(a.pitch)) * D; };
   F.motors = () => B.sent.map(us => Math.max(0, (us - consts.escMin) / (consts.escMax - consts.escMin)));

@@ -40,3 +40,4 @@ captures/room-surveys/
 /survey/target/
 /PDB-XT60_Manual_EN.pdf
 /docs/This video shows how to downgrade*.pdf
+.test-cache.json

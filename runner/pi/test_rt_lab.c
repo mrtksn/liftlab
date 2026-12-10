@@ -49,12 +49,14 @@ static void lab_frame(int type, const void *p, uint32_t n) { uint8_t d[8 + 4 * R
 static float tel[RT_TEL_MAX]; static int tel_n, n_tel, n_log_recs, said_n; static char said[256][200];
 static float pitel[RT_TEL_MAX]; static int n_pitel, n_pilog;
 static int telemetry_ack;
+static int slp_state = -1, slp_auto = -1;   /* the last 'Z' (esp_sleep.h) */
 static float kept[8]; static int n_kept, kept_recs;   /* pi_rt.h LAB_PI_KNOBS: the knobs it flies with */
 static uint8_t trace[RT_TRACE_CAP]; static uint32_t trace_len, trace_id; static int trace_pieces_got, trace_pieces, traces_done;
 static void lab_read(void) {
   uint8_t d[2048]; ssize_t n;
   while ((n = recv(lab, d, sizeof d, MSG_DONTWAIT)) > 0) {
     if (n >= 20 && d[0] == 'i' && (d[16] & 2) && d[2] == 10 && d[3] == 1) telemetry_ack = 1;
+    if (n >= 16 && d[0] == 'Z') { slp_state = d[2]; slp_auto = d[3]; }
     if (d[0] != 'b') continue;
     size_t at = 4;
     for (int r = 0; r < d[1] && at + 8 <= (size_t)n; r++) {
@@ -163,19 +165,26 @@ int main(int argc, char **argv) {
   lab = socket(AF_INET, SOCK_DGRAM, 0); lab_to.sin_family = AF_INET; lab_to.sin_port = htons(14594); lab_to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   static uint8_t buf[48 * 1024]; rn_link L; rn_link_init(&L, buf, sizeof buf);
   const double t0 = now_s(); double next = t0, next_hello = 0, next_knobs = 0, next_tel = 0; int phase = 0; double phase_t = 0;
+  int napping = 0, naps = 0, nap_lost = 0, ok_nap = 0, ok_nap_stay = 0, ok_nap_run = 0, ok_nap_up = 0, ok_nap_said = 0; double nap_wake = 0;
   uint32_t why_n = R.why_n, seq = 0; int knobs_on = 1, sent = 0; char out[8192]; int on = 0;
   int ok_prog = 0, ok_flying = 0, ok_logs = 0, ok_trace = 0, ok_panic = 0, ok_show = 0;
   int ok_pi_load = 0, ok_pi_safe = 0, ok_pi_sets = 0, ok_pi_rate = 0, ok_pi_panic = 0, ok_pi_only = 0, ok_pi_gone = 0, ok_pi_big = 0, ok_pi_cap = 0, big_tries = 0, big_said = 0, ok_no_ask = 0; float thr = 0.5f; uint32_t frames_at = 0; double rate = 0;
   int camera_sent = 0, cap_fc = 0, cap_pi = 0, cap_fc_log = 0, cap_pi_log = 0, cap_traces = 0, cap_ok = 0;
   const uint8_t reduced[4] = { 'h', 1, 10, 1 };
   if (serve) printf("a fake ESP32 runtime behind dfb_pi: its lab port is 14594; relay it with\n  python3 runner/ground/wifi_bridge.py --drone 127.0.0.1 --lab-port 14594 --command-port 14595 --port 14581\nand open fc-ide.html (Drone, ws://127.0.0.1:14581/lab). Ctrl+C stops it.\n");
-  while (serve || (now_s() - t0 < 50 && phase != 9)) {
+  while (serve || (now_s() - t0 < 60 && phase != 9)) {
     const double el = now_s() - t0;
     ssize_t r = read(outp[0], out + on, sizeof out - 1 - on); if (r > 0) on += (int)r;
     for (char *nl; (nl = memchr(out, '\n', (size_t)on)); ) { *nl = 0; if (strstr(out, "lab") || strstr(out, "rror") || strstr(out, "usage") || el < 2) printf("    pi | %s\n", out); int k = (int)(nl - out) + 1; memmove(out, nl + 1, (size_t)(on - k)); on -= k; }
     if (on > 4000) on = 0;
     /* the ESP32: frames in, as fc/esp32/main/flight.c takes them */
     uint8_t rx[4096]; ssize_t n = read(mfd, rx, sizeof rx);
+    if (napping) {   /* asleep (flight.c nap): the first bytes wake it, and are lost; whatever isn't a zero would have been missed */
+      for (ssize_t i = 0; i < n; i++) if (rx[i]) nap_lost++;
+      if (n > 0 && !nap_wake) nap_wake = now_s() + 0.02;
+      if (nap_wake && now_s() >= nap_wake) { napping = 0; nap_wake = 0; naps++; next = now_s(); say("awake: slept 1.0 s, woken by the link"); }
+      n = 0;
+    }
     for (ssize_t i = 0; i < n; i++) {
       const int type = rn_link_feed(&L, rx[i]);
       if (type == RN_LINK_PROGRAM) { char why[128]; rt_load(&R, L.buf, L.len, why, sizeof why); say(why); }
@@ -194,6 +203,7 @@ int main(int argc, char **argv) {
                                R.panic ? "PANIC" : "running", R.act < 0 ? "no program" : R.stopped ? "the program stopped" : "a program runs", R.why, (unsigned long)R.step, (long)R.steps, R.n_out);
         send_frame(mfd, RN_LINK_REPORT, st, (uint32_t)strlen(st));
       }
+      else if (type == RN_LINK_SETTING && L.len == 5 && !memcmp(L.buf, "sleep", 5)) { if (R.panic && !R.pending && R.cand < 0) { say("asleep"); napping = 1; } else say("not sleeping: its program runs"); }
       else if (type == RN_LINK_SETTING && L.len == 4 && !memcmp(L.buf, "show", 4)) { const char *s = "runtime: a fake ESP32 (test_rt_lab.c)"; send_frame(mfd, RN_LINK_REPORT, s, (uint32_t)strlen(s)); }
       else if (type == RN_LINK_SETTING && L.len == 5 && !memcmp(L.buf, "power", 5)) {
         const char *s = "power: INA3221 at 0x40; channel 1 (second pack) 4.02 V 0.280 A 14 mAh; channel 2 (motors' pack) 3.91 V 0.150 A 10 mAh";
@@ -203,6 +213,7 @@ int main(int argc, char **argv) {
     /* 10 ms of steps in real time, telemetry every 5 ms */
     while (now_s() < next) usleep(200);
     next += 0.01; if (next < now_s() - 0.1) next = now_s();
+    if (!napping) {
     for (int k = 0; k < 10; k++) {
       S.t += 0.001f;
       if (serve) { S.gyro[0] = 0.05f * sinf(S.t * 3); S.acc[1] = 0.5f + 0.3f * sinf(S.t * 0.7f); S.have_baro = 1; S.baro = 100 + 0.02f * sinf(S.t); S.baro_new = k == 0; }
@@ -213,6 +224,7 @@ int main(int argc, char **argv) {
     if (el >= next_tel) { next_tel = el + 0.005; float t[RT_TEL_MAX]; int m = rt_tel(&R, t); send_frame(mfd, RN_LINK_RT_TEL, t, (uint32_t)m * 4); }
     { static uint8_t lb[1024]; uint32_t m = rt_log_take(&R, lb, sizeof lb); if (m) send_frame(mfd, RN_LINK_RT_LOG, lb, m); }
     { const uint8_t *tp; uint32_t m = rt_trace_take(&R, &tp); if (m) { send_frame(mfd, RN_LINK_RT_TRACE, tp, m); rt_trace_done(&R); } }
+    }
     /* the page */
     if (serve) continue;
     if (el >= next_hello) { next_hello = el + 1; lab_send(phase == 14 ? reduced : (const uint8_t *)"h\0\0\0", 4); }
@@ -346,7 +358,21 @@ int main(int argc, char **argv) {
       case 30: if (el - phase_t > 0.4) { uint32_t c = RT_CTL_CLEAR; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 31; phase_t = el; } break;
       case 31: if (el - phase_t > 0.4) { knobs_on = 0; phase = 7; phase_t = el; } break;
       case 7: if ((int)tel[RT_T_FLAGS] & RT_F_PANIC && tel[RT_T_S + RT_S_BASE] == 1000) { ok_panic = 1; printf("    panicked %.2f s after the knobs stopped\n", el - phase_t); lab_send("s\0\0\0", 4); phase = 8; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
-      case 8: if (heard("report: runtime: PANIC;") || el - phase_t > 3) phase = 9; break;
+      case 8: if (heard("report: runtime: PANIC;") || el - phase_t > 3) { const uint8_t z[4] = { 'z', 3 }; lab_send(z, 4); knobs_on = 1; phase = 40; phase_t = el; } break;
+      /* the ESP32's light sleep: asked for, kept through the knobs' heartbeat, over before a Run and before a program */
+      case 40: if ((napping && slp_state == 3) || el - phase_t > 2) { ok_nap = napping && slp_state == 3 && slp_auto == 1; phase = 41; phase_t = el; } break;
+      case 41: if (el - phase_t > 0.6) {
+        ok_nap_stay = napping && !nap_lost; ok_nap_said = status_contains("the ESP32 runtime asleep;");
+        uint32_t c = RT_CTL_CLEAR; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 42; phase_t = el; } break;
+      case 42: if (!R.panic || el - phase_t > 2) {
+        ok_nap_run = !R.panic && naps == 1; printf("    asleep, then Run: its outputs go %.2f s later\n", el - phase_t);
+        uint32_t c = RT_CTL_PANIC; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 43; phase_t = el; } break;
+      case 43: if (el - phase_t > 0.5) { const uint8_t z[4] = { 'z', 3 }; lab_send(z, 4); phase = 44; phase_t = el; } break;
+      case 44: if (napping || el - phase_t > 2) {
+        big_said = said_n;
+        for (uint32_t off = 0; off < total; off += 1024) { uint8_t d[16 + 1024] = { 'p' }; uint32_t id = 12, m2 = total - off < 1024 ? total - off : 1024; memcpy(d + 4, &id, 4); memcpy(d + 8, &total, 4); memcpy(d + 12, &off, 4); memcpy(d + 16, img + off, m2); lab_send(d, 16 + m2); }
+        uint8_t g[12] = { 'g' }; uint32_t id = 12; memcpy(g + 4, &id, 4); memcpy(g + 8, &total, 4); lab_send(g, 12); phase = 45; phase_t = el; } break;
+      case 45: if (heard_since(big_said, "esp32: program started") || heard_since(big_said, "esp32: swapped") || el - phase_t > 5) { ok_nap_up = el - phase_t <= 5 && naps == 2; phase = 9; } break;
     }
   }
   CHECK(ok_prog, "the program goes up through the Pi and starts on the ESP32");
@@ -376,6 +402,11 @@ int main(int argc, char **argv) {
   CHECK(ok_taken, "the person moves it there: it is theirs, and the telling ends");
   CHECK(ok_cov_end, "quiet for good: once the program no longer flies, the link watch stops everything (%.2f s after the page)", cov_end);
   CHECK(ok_pi_gone, "no Pi program: the page's knobs go to the ESP32 as they are");
+  CHECK(ok_nap, "put to sleep: the ESP32 sleeps, and the page is told");
+  CHECK(ok_nap_stay && ok_nap_said, "it sleeps on through the knobs' heartbeat, nothing sent to it meanwhile; status says so");
+  CHECK(ok_nap_run, "Run wakes it first, then runs");
+  CHECK(ok_nap_up, "a program sent to it wakes it first, and gets there whole");
+  CHECK(!nap_lost && !heard("asleep") && !heard("awake:"), "nothing was said to it while it slept (%d bytes), and its sleep isn't in the program's words", nap_lost);
   CHECK(status_contains("the ESP32 runtime outputs held;"), "monitor hears runtime telemetry with the Pi program unloaded");
   {
     int n = 0; static int seen[256]; char file[600]; snprintf(file, sizeof file, "%s", argv[1]); char *sl = strrchr(file, '/'); snprintf(sl ? sl + 1 : file, sizeof file - (size_t)(sl ? sl + 1 - file : 0), "flight_log.bin");

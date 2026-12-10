@@ -61,7 +61,7 @@ function labSourceChanged(){
   const badge=$('#droneSource');
   if(!badge)return;
   const connected=droneOn(),last=Math.max(DL.telT,DL.flightT),fresh=connected&&last>0&&dlNow()-last<1.5;
-  const text=!LAB.id?'No drone':fresh?'Hardware · live':connected?'Hardware · awaiting telemetry':DL.ws?'Connecting…':'Simulated';
+  const text=!LAB.id?'No drone':fresh?'Hardware · live':connected&&dlAsleep()?'Hardware · asleep':connected?'Hardware · awaiting telemetry':DL.ws?'Connecting…':'Simulated';
   if(badge.textContent!==text)badge.textContent=text;
   badge.dataset.source=fresh?'live':DL.ws?'waiting':'sim';
   $('#droneSelect').disabled=!!DL.ws;

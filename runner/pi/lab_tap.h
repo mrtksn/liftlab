@@ -10,6 +10,7 @@
  *                                      The latest hello's sender gets it (one at a time). Answered with 'i'.
  *     'h' 1 HZ QUIET                   hello with telemetry preferences: cap runtime snapshots at HZ (0 = native rate),
  *                                      QUIET bit 0 omits program log records. Events, commands and traces bypass this.
+ *                                      Bit 1: the page needs the sensors: the ESP32 doesn't sleep meanwhile.
  *     'p' 0 0 0 ID TOTAL OFF DATA      a piece of a program image (u32s; DATA: LAB_PIECE bytes at OFF, a multiple of it,
  *                                      the last piece fewer). ID: the sender's for this image (a new ID or TOTAL starts a
  *                                      new one; not its CRC: every image ends in its own CRC-32, so all of them have the
@@ -23,6 +24,7 @@
  *     's' 0 0 0                        ask the ESP32 what it flies (RN_LINK_STATUS); its REPORTs come as records
  *     'f' TYPE 0 0 PAYLOAD             a frame to the ESP32 as it is: the runtime's RN_LINK_RT_IN (its knobs, 20 a second)
  *                                      and RN_LINK_RT_CTL, and RN_LINK_SETTING (docs/fc-runtime.md); at most LAB_FRAME_MAX bytes
+ *     'z' OP 0 0 V                     the ESP32's light sleep (esp_sleep.h): ask, set, sleep, wake; answered with 'Z'
  *   from the Pi
  *     'i' VER 0 0 PIECE CAP BAUD FLAGS (u32s) this tap: its piece size, the largest image, the link's speed; flags
  *                                      1: programs can go (UART). 2: telemetry preferences supported, with HZ and
@@ -30,7 +32,9 @@
  *                                      the page (pi_rt.h, the layout's cover). 8: with no limit to it, and a page that
  *                                      connects meanwhile hears the knobs it flies with (LAB_PI_KNOBS). 16: a knob
  *                                      frame of all 64 knobs goes through (49 before: 200 bytes). 32: it keeps flight
- *                                      logs (flight_log.h: the datagrams 'l' and 'L').
+ *                                      logs (flight_log.h: the datagrams 'l' and 'L'). 64: it puts the ESP32 to sleep
+ *                                      while no program runs ('z'; its state comes as 'Z', with each 'i' and as it
+ *                                      changes).
  *     'm' 0 0 0 ID TOTAL BITS          the pieces of that image here, bit k of byte k/8: piece k
  *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
  *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
@@ -73,6 +77,7 @@
 #define LAB_FRAME_MAX 260               /* [bytes] an 'f' payload at most: u32 and the 64 knobs a panel may have (rt_core.h RT_KNOB_MAX) */
 #define LAB_DGRAM 1400                  /* [bytes] a datagram at most (one Wi-Fi frame) */
 #define LAB_HOLD 3.0                    /* [s] the stream goes on this long after a hello */
+#define LAB_WAIT 16                     /* datagrams that wait for the ESP32 to wake (esp_sleep.h): a Run, a 'g', a setting or two */
 #define LAB_BATCH_S 0.02                /* [s] records wait this long at most */
 #define LAB_TEXT 0                      /* a record of this tap's own words */
 #define LAB_PI_TEL 0xA4
@@ -121,6 +126,7 @@ typedef struct {
   uint8_t frame[LAB_IMG_MAX + 16];      /* the frame going out (tx_big points here while it does) */
   int sending; double sent_t;           /* it is going; when it started */
   unsigned dropped_at;                  /* tx_dropped when it started */
+  struct { uint8_t d[LAB_DGRAM + 64]; ssize_t n; struct sockaddr_in from; } wait[LAB_WAIT]; int wait_n;   /* for the ESP32 to wake */
 } lab_tap;
 
 /* The Pi's own program (pi_rt.h), when dfb_pi runs one: its image, the IDE's knobs (1: it sent them on itself), commands. */
@@ -131,6 +137,14 @@ static void (*lab_pi_unload)(void);
 /* The flight log (flight_log.h), when dfb_pi keeps one: each record made here (whether or not a page listens), and its datagrams. */
 static void (*lab_log)(int type, const void *p, uint32_t n, double t);
 static void (*lab_log_msg)(int fd, const struct sockaddr_in *from, const uint8_t *d, int n, double t);
+
+/* The ESP32's light sleep (esp_sleep.h), when dfb_pi switches it: whether a datagram has to wait for it to wake (d, fresh:
+ * from a page that wasn't there before), whether it sleeps now, a 'z', its state as a 'Z' and how often that changed. */
+static int (*lab_waits)(const uint8_t *d, uint32_t n, int fresh, double t);
+static int (*lab_asleep)(void);
+static void (*lab_sleep_ask)(const uint8_t *d, uint32_t n, double t);
+static uint32_t (*lab_sleep_state)(uint8_t *d, double t);
+static unsigned (*lab_sleep_changes)(void);
 
 static int lab_open(lab_tap *T, int port, uint32_t baud, int uart) {
   memset(T, 0, sizeof *T); T->fd = -1; T->baud = baud; T->uart = uart; T->to_t = -1e9;
@@ -202,6 +216,85 @@ static void lab_missing(lab_tap *T, const struct sockaddr_in *from) {
   uint32_t pieces = (T->total + LAB_PIECE - 1) / LAB_PIECE; memcpy(m + 12, T->got, (pieces + 7) / 8);
   sendto(T->fd, m, 12 + (pieces + 7) / 8, MSG_DONTWAIT, (const struct sockaddr *)from, sizeof *from);
 }
+static void lab_sleep_tell(lab_tap *T, const struct sockaddr_in *to, double t) {
+  uint8_t d[256]; const uint32_t n = lab_sleep_state(d, t);
+  sendto(T->fd, d, n, MSG_DONTWAIT, (const struct sockaddr *)to, sizeof *to);
+}
+/* One datagram from a page. */
+static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, const struct sockaddr_in *from, double t) {
+  if (d[0] == 'h') {
+    int fresh = !lab_listening(T, t) || T->to.sin_addr.s_addr != from->sin_addr.s_addr || T->to.sin_port != from->sin_port;
+    unsigned hz = d[1] == 1 && (!d[2] || (d[2] >= 5 && d[2] <= 200)) ? d[2] : 0;
+    unsigned quiet = d[1] == 1 ? d[3] & 1u : 0;
+    if (fresh || hz != T->telemetry_hz || quiet != T->quiet_logs) {
+      lab_flush(T);
+      T->telemetry_hz = hz; T->quiet_logs = quiet;
+      T->fc_tel_next = T->pi_tel_next = 0;
+    }
+    T->to = *from; T->to_t = t;
+    uint8_t r[20] = { 'i', 1, (uint8_t)hz, (uint8_t)quiet };
+    uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | (lab_log_msg ? 32u : 0u) | (lab_sleep_state ? 64u : 0u) | (T->uart ? 1u : 0u) };
+    memcpy(r + 4, v, sizeof v);
+    sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)from, sizeof *from);
+    if (lab_sleep_state) lab_sleep_tell(T, from, t);
+    if (fresh) lab_say(T, t, "%s:%d listens", inet_ntoa(from->sin_addr), ntohs(from->sin_port));
+  } else if ((d[0] == 'p' && n >= 16) || (d[0] == 'g' && n >= 12)) {
+    uint32_t id, total; memcpy(&id, d + 4, 4); memcpy(&total, d + 8, 4);
+    if (d[0] == 'g' && d[1] == 1 && !total) {                 /* no Pi program (a project without pi) */
+      T->to = *from; T->to_t = t;
+      if (lab_pi_unload) lab_pi_unload();
+      T->pi_total = 0;
+      lab_say(T, t, "pi program: none (the knobs go to the ESP32 as the page sends them)");
+      return;
+    }
+    if (!total || total > LAB_IMG_MAX) { if (d[0] == 'g') { T->to = *from; T->to_t = t; lab_say(T, t, "program: %u bytes is more than this Pi takes (%d)", (unsigned)total, LAB_IMG_MAX); } return; }
+    if (d[0] == 'g' && d[1] == 1 && T->pi_total == total && T->pi_id == id) {   /* asked again: it didn't hear */
+      T->to = *from; T->to_t = t; lab_say(T, t, "%s", T->pi_said); return;
+    }
+    if (total != T->total || id != T->id) { T->total = total; T->id = id; memset(T->got, 0, sizeof T->got); }
+    uint32_t pieces = (total + LAB_PIECE - 1) / LAB_PIECE;
+    if (d[0] == 'p') {
+      uint32_t off; memcpy(&off, d + 12, 4); uint32_t len = (uint32_t)n - 16, k2 = off / LAB_PIECE;
+      uint32_t want = off + LAB_PIECE <= total ? LAB_PIECE : total - off;
+      if (off % LAB_PIECE || off >= total || len != want) return;   /* (not a piece of it) */
+      memcpy(T->img + off, d + 16, len); T->got[k2 / 8] |= (uint8_t)(1u << (k2 % 8));
+      return;
+    }
+    int all = 1; for (uint32_t k2 = 0; k2 < pieces; k2++) if (!(T->got[k2 / 8] >> (k2 % 8) & 1)) all = 0;
+    if (!all) { lab_missing(T, from); return; }
+    T->to = *from; T->to_t = t;
+    if (total < 8 || rn_crc32(T->img, total - 4) != (uint32_t)(T->img[total - 4] | T->img[total - 3] << 8 | T->img[total - 2] << 16 | (uint32_t)T->img[total - 1] << 24)) { memset(T->got, 0, sizeof T->got); lab_say(T, t, "program: its CRC isn't right; send it again"); return; }
+    if (d[1] == 1) {                                          /* this Pi's own program */
+      char why[120];
+      if (!lab_pi_load) snprintf(T->pi_said, sizeof T->pi_said, "pi program: this dfb_pi doesn't run one (an older version?)");
+      else if (lab_pi_load(T->img, total, d + 12, (uint32_t)n - 12, why, sizeof why)) snprintf(T->pi_said, sizeof T->pi_said, "pi program: %s", why);
+      else snprintf(T->pi_said, sizeof T->pi_said, "pi program: %u bytes loaded: %s", (unsigned)total, why);
+      T->pi_id = id; T->pi_total = total;
+      lab_say(T, t, "%s", T->pi_said);
+      memset(T->got, 0, sizeof T->got); T->total = 0;
+      return;
+    }
+    if (!T->uart) { lab_say(T, t, "program: the ESP32 takes programs by its UART, and this link is MQTT"); return; }
+    if (T->sending || tx_big) { lab_say(T, t, "program: one is still going to the ESP32"); return; }
+    uint32_t fl2 = rn_link_frame(T->frame, sizeof T->frame, RN_LINK_PROGRAM, T->img, total);
+    if (!fl2 || tx_send_big(link, T->frame, fl2)) { lab_say(T, t, "program: couldn't send it (the link to the ESP32 is down)"); return; }
+    T->sending = 1; T->sent_t = t; T->dropped_at = tx_dropped;
+    lab_say(T, t, "program: %u bytes (CRC %02x%02x%02x%02x) to the ESP32, about %.1f s at %u baud", (unsigned)total,
+            T->img[total - 1], T->img[total - 2], T->img[total - 3], T->img[total - 4], fl2 * 10.0 / (T->baud ? T->baud : 921600), (unsigned)T->baud);
+    memset(T->got, 0, sizeof T->got); T->total = 0;      /* (the same image again is a new send) */
+  } else if (d[0] == 'l') {
+    if (lab_log_msg) lab_log_msg(T->fd, from, d, (int)n, t);
+  } else if (d[0] == 'z') {
+    if (lab_sleep_ask) { lab_sleep_ask(d, (uint32_t)n, t); lab_sleep_tell(T, from, t); }
+  } else if (d[0] == 's') {
+    send_frame(link, RN_LINK_STATUS, "", 0);
+  } else if (d[0] == 'f' && (d[1] == RN_LINK_RT_IN || d[1] == RN_LINK_RT_CTL || d[1] == RN_LINK_SETTING) && n - 4 <= LAB_FRAME_MAX) {
+    T->to = *from; T->to_t = t;
+    if (d[1] == RN_LINK_RT_IN && lab_pi_knobs && lab_pi_knobs(link, d + 4, (uint32_t)(n - 4), (uint64_t)from->sin_addr.s_addr << 16 | from->sin_port, t)) return;   /* (with the Pi's program's values in them) */
+    if (d[1] == RN_LINK_RT_CTL && lab_pi_ctl && lab_pi_ctl(d + 4, (uint32_t)(n - 4))) return;
+    send_frame(link, d[1], d + 4, (uint32_t)(n - 4));     /* the runtime's knobs and commands, and settings, as they come */
+  }
+}
 /* Each pass: what came, and the batch when it's due. */
 static void lab_poll(lab_tap *T, int link, double t) {
   if (T->fd < 0) return;
@@ -211,79 +304,23 @@ static void lab_poll(lab_tap *T, int link, double t) {
     if (tx_failed) lab_say(T, t, "program: the link to the ESP32 stalled while it went");
     else lab_say(T, t, "program: all of it went in %.2f s%s; the ESP32 checks it now", t - T->sent_t, d ? " (frames dropped meanwhile: they come again)" : "");
   }
+  if (!lab_waits || !lab_asleep()) {                          /* what waited for the ESP32 to wake, in its order */
+    for (int i = 0; i < T->wait_n; i++) lab_datagram(T, link, T->wait[i].d, T->wait[i].n, &T->wait[i].from, t);
+    T->wait_n = 0;
+  }
   for (int k = 0; k < 64; k++) {
     static uint8_t d[LAB_DGRAM + 64]; struct sockaddr_in from; socklen_t fl = sizeof from;
     ssize_t n = recvfrom(T->fd, d, sizeof d, 0, (struct sockaddr *)&from, &fl);
     if (n < 4) { if (n < 0) break; continue; }
-    if (d[0] == 'h') {
-      int fresh = !lab_listening(T, t) || T->to.sin_addr.s_addr != from.sin_addr.s_addr || T->to.sin_port != from.sin_port;
-      unsigned hz = d[1] == 1 && (!d[2] || (d[2] >= 5 && d[2] <= 200)) ? d[2] : 0;
-      unsigned quiet = d[1] == 1 ? d[3] & 1u : 0;
-      if (fresh || hz != T->telemetry_hz || quiet != T->quiet_logs) {
-        lab_flush(T);
-        T->telemetry_hz = hz; T->quiet_logs = quiet;
-        T->fc_tel_next = T->pi_tel_next = 0;
-      }
-      T->to = from; T->to_t = t;
-      uint8_t r[20] = { 'i', 1, (uint8_t)hz, (uint8_t)quiet };
-      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | (lab_log_msg ? 32u : 0u) | (T->uart ? 1u : 0u) };
-      memcpy(r + 4, v, sizeof v);
-      sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)&from, sizeof from);
-      if (fresh) lab_say(T, t, "%s:%d listens", inet_ntoa(from.sin_addr), ntohs(from.sin_port));
-    } else if ((d[0] == 'p' && n >= 16) || (d[0] == 'g' && n >= 12)) {
-      uint32_t id, total; memcpy(&id, d + 4, 4); memcpy(&total, d + 8, 4);
-      if (d[0] == 'g' && d[1] == 1 && !total) {                 /* no Pi program (a project without pi) */
-        T->to = from; T->to_t = t;
-        if (lab_pi_unload) lab_pi_unload();
-        T->pi_total = 0;
-        lab_say(T, t, "pi program: none (the knobs go to the ESP32 as the page sends them)");
-        continue;
-      }
-      if (!total || total > LAB_IMG_MAX) { if (d[0] == 'g') { T->to = from; T->to_t = t; lab_say(T, t, "program: %u bytes is more than this Pi takes (%d)", (unsigned)total, LAB_IMG_MAX); } continue; }
-      if (d[0] == 'g' && d[1] == 1 && T->pi_total == total && T->pi_id == id) {   /* asked again: it didn't hear */
-        T->to = from; T->to_t = t; lab_say(T, t, "%s", T->pi_said); continue;
-      }
-      if (total != T->total || id != T->id) { T->total = total; T->id = id; memset(T->got, 0, sizeof T->got); }
-      uint32_t pieces = (total + LAB_PIECE - 1) / LAB_PIECE;
-      if (d[0] == 'p') {
-        uint32_t off; memcpy(&off, d + 12, 4); uint32_t len = (uint32_t)n - 16, k2 = off / LAB_PIECE;
-        uint32_t want = off + LAB_PIECE <= total ? LAB_PIECE : total - off;
-        if (off % LAB_PIECE || off >= total || len != want) continue;   /* (not a piece of it) */
-        memcpy(T->img + off, d + 16, len); T->got[k2 / 8] |= (uint8_t)(1u << (k2 % 8));
-        continue;
-      }
-      int all = 1; for (uint32_t k2 = 0; k2 < pieces; k2++) if (!(T->got[k2 / 8] >> (k2 % 8) & 1)) all = 0;
-      if (!all) { lab_missing(T, &from); continue; }
-      T->to = from; T->to_t = t;
-      if (total < 8 || rn_crc32(T->img, total - 4) != (uint32_t)(T->img[total - 4] | T->img[total - 3] << 8 | T->img[total - 2] << 16 | (uint32_t)T->img[total - 1] << 24)) { memset(T->got, 0, sizeof T->got); lab_say(T, t, "program: its CRC isn't right; send it again"); continue; }
-      if (d[1] == 1) {                                          /* this Pi's own program */
-        char why[120];
-        if (!lab_pi_load) snprintf(T->pi_said, sizeof T->pi_said, "pi program: this dfb_pi doesn't run one (an older version?)");
-        else if (lab_pi_load(T->img, total, d + 12, (uint32_t)n - 12, why, sizeof why)) snprintf(T->pi_said, sizeof T->pi_said, "pi program: %s", why);
-        else snprintf(T->pi_said, sizeof T->pi_said, "pi program: %u bytes loaded: %s", (unsigned)total, why);
-        T->pi_id = id; T->pi_total = total;
-        lab_say(T, t, "%s", T->pi_said);
-        memset(T->got, 0, sizeof T->got); T->total = 0;
-        continue;
-      }
-      if (!T->uart) { lab_say(T, t, "program: the ESP32 takes programs by its UART, and this link is MQTT"); continue; }
-      if (T->sending || tx_big) { lab_say(T, t, "program: one is still going to the ESP32"); continue; }
-      uint32_t fl2 = rn_link_frame(T->frame, sizeof T->frame, RN_LINK_PROGRAM, T->img, total);
-      if (!fl2 || tx_send_big(link, T->frame, fl2)) { lab_say(T, t, "program: couldn't send it (the link to the ESP32 is down)"); continue; }
-      T->sending = 1; T->sent_t = t; T->dropped_at = tx_dropped;
-      lab_say(T, t, "program: %u bytes (CRC %02x%02x%02x%02x) to the ESP32, about %.1f s at %u baud", (unsigned)total,
-              T->img[total - 1], T->img[total - 2], T->img[total - 3], T->img[total - 4], fl2 * 10.0 / (T->baud ? T->baud : 921600), (unsigned)T->baud);
-      memset(T->got, 0, sizeof T->got); T->total = 0;      /* (the same image again is a new send) */
-    } else if (d[0] == 'l') {
-      if (lab_log_msg) lab_log_msg(T->fd, &from, d, (int)n, t);
-    } else if (d[0] == 's') {
-      send_frame(link, RN_LINK_STATUS, "", 0);
-    } else if (d[0] == 'f' && (d[1] == RN_LINK_RT_IN || d[1] == RN_LINK_RT_CTL || d[1] == RN_LINK_SETTING) && n - 4 <= LAB_FRAME_MAX) {
-      T->to = from; T->to_t = t;
-      if (d[1] == RN_LINK_RT_IN && lab_pi_knobs && lab_pi_knobs(link, d + 4, (uint32_t)(n - 4), (uint64_t)from.sin_addr.s_addr << 16 | from.sin_port, t)) continue;   /* (with the Pi's program's values in them) */
-      if (d[1] == RN_LINK_RT_CTL && lab_pi_ctl && lab_pi_ctl(d + 4, (uint32_t)(n - 4))) continue;
-      send_frame(link, d[1], d + 4, (uint32_t)(n - 4));     /* the runtime's knobs and commands, and settings, as they come */
+    if (lab_waits && lab_waits(d, (uint32_t)n, !lab_listening(T, t), t)) {
+      if (T->wait_n < LAB_WAIT) { memcpy(T->wait[T->wait_n].d, d, (size_t)n); T->wait[T->wait_n].n = n; T->wait[T->wait_n++].from = from; }
+      continue;
     }
+    lab_datagram(T, link, d, n, &from, t);
+  }
+  if (lab_sleep_state && lab_listening(T, t)) {               /* the ESP32 sleeps or wakes: said at once */
+    static unsigned seen; const unsigned c = lab_sleep_changes();
+    if (c != seen) { seen = c; lab_sleep_tell(T, &T->to, t); }
   }
   if (T->out_k && t - T->out_t >= LAB_BATCH_S) lab_flush(T);
 }

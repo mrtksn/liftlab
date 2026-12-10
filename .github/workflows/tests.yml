@@ -1,9 +1,9 @@
 name: Tests
-# What every change needs: the host programs build and the unit tests pass (Linux, a few minutes at most). The
-# real-time radio end-to-end flights run by hand (Actions → Tests → Run workflow).
+# What every change needs: the host programs build and the unit tests pass, side by side (tools/test.py has the list;
+# run without --all, it runs only what a change touched).
 on:
   push:
-    paths: ['runner/**', 'js/**', 'css/**', 'index.html', 'fc-ide.html', 'fc-lab.html', 'tools/**', 'firmware/manifest.json', '.github/workflows/tests.yml']
+    paths: ['examples/**', 'runner/**', 'js/**', 'css/**', 'index.html', 'fc-ide.html', 'fc-lab.html', 'tools/**', 'firmware/manifest.json', '.github/workflows/tests.yml']
   workflow_dispatch:
 concurrency:
   group: tests-${{ github.ref }}
@@ -15,123 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/stamp_ui_assets.py --check
-      - run: sh runner/ground/build.sh
-      - run: sh runner/pi/build.sh
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: node tools/test_room_route.js
-      - run: node tools/test_board_install.js
-      - run: node tools/test_hardware_wiring.js
-      - run: node tools/test_sensor_cal.js
-      - run: node tools/test_flow_cal.js
-      - run: node tools/test_calibration.js
-      - run: node tools/test_drone_attitude.js
-      - run: node tools/test_thrust_test.js
-      - run: node tools/test_tune_suggest.js
-      - run: node tools/test_board_pinouts.js
-      - run: node tools/test_power_packs.js
-      - run: node tools/test_agent_hardware.js
-      - run: node tools/test_driver_presets.js
-      - run: node tools/test_flight_physics.js
-      - run: node tools/test_learning.js
-      - name: Learning model validation and bounded test commands
-        run: |
-          cc -O1 -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=undefined -Irunner -Irunner/fc tools/test_learning_native.c runner/fc/fc_core.c runner/fc/nav_core.c runner/fc/map_core.c runner/rn_host.c runner/rn.c runner/pi/rn_builtin_pi.c -lm -o /tmp/test-learning
-          /tmp/test-learning
-      - name: Hardware measured tuning, transactions and Pi command client
-        run: sh tools/test_hardware_tuning.sh
-      - run: node tools/test_wasm_meter.js
-      - run: python3 tools/sync_driver_presets.py --check
-      - name: Optical flow from the downward camera, its calibration, and who flies it (navigation or sticks)
-        run: |
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner/fc runner/fc/test_flow.c runner/fc/flow_core.c -lm -o /tmp/test-flow
-          /tmp/test-flow
-          cc -Wall -Wextra -Werror -fsanitize=undefined runner/pi/test_flow_in.c runner/pi/flow_in.c -lm -o /tmp/test-flow-in
-          /tmp/test-flow-in
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_who.c runner/fc/rc_core.c runner/fc/pickup_core.c -lm -o /tmp/test-who
-          /tmp/test-who
-          cc -Wall -Wextra -Werror -fsanitize=address,undefined -Irunner -Irunner/fc runner/fc/test_map.c runner/fc/map_core.c runner/rn.c -lm -o /tmp/test-map
-          /tmp/test-map
-          cc -Wall -Wextra -Werror -fsanitize=address,undefined runner/pi/test_frame_out.c runner/pi/frame_out.c -lm -o /tmp/test-frame-out
-          /tmp/test-frame-out
-      - name: Sensor driver register tests
-        run: |
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner/fc tools/test_gyro_zero.c -lm -o /tmp/test-gyro-zero
-          /tmp/test-gyro-zero
-          cc -Wall -Wextra -Werror -fsanitize=address,undefined -Irunner/fc runner/pi/test_range_tof250.c -lm -o /tmp/test-range
-          /tmp/test-range
-          cc -Wall -Wextra -Werror -fsanitize=address,undefined -Irunner runner/pi/test_serial_tx.c runner/rn_link.c -lm -o /tmp/test-serial-tx
-          /tmp/test-serial-tx
-          cc -Wall -Wextra -Werror -fsanitize=undefined tools/test_accel_readout.c -lm -o /tmp/test-accel-readout
-          /tmp/test-accel-readout
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner/fc -Irunner tools/test_sensor_drivers.c -lm -o /tmp/test-sensors
-          /tmp/test-sensors
-      - name: Packet radio and USB bridge tests
-        run: |
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_plink.c runner/fc/plink.c runner/fc/radio_link.c runner/fc/crsf.c runner/fc/tlm_crsf.c runner/fc/tlm_core.c runner/fc/rc_core.c runner/fc/pickup_core.c -lm -o /tmp/test-plink
-          /tmp/test-plink
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_pserial.c runner/fc/pframe.c runner/fc/plink.c runner/fc/radio_link.c runner/fc/crsf.c runner/fc/tlm_crsf.c runner/fc/tlm_core.c runner/fc/rc_core.c runner/fc/pickup_core.c -lm -o /tmp/test-pserial
-          /tmp/test-pserial
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_clink.c runner/fc/clink.c runner/fc/plink.c runner/fc/radio_link.c runner/fc/crsf.c runner/fc/tlm_crsf.c runner/fc/tlm_core.c runner/fc/rc_core.c runner/fc/pickup_core.c -lm -o /tmp/test-clink
-          /tmp/test-clink
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_nrf24.c runner/fc/nrf24.c runner/fc/clink.c runner/fc/plink.c runner/fc/radio_link.c runner/fc/crsf.c runner/fc/tlm_crsf.c runner/fc/tlm_core.c runner/fc/rc_core.c runner/fc/pickup_core.c -lm -o /tmp/test-nrf24
-          /tmp/test-nrf24
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_lmux.c runner/fc/lmux.c runner/fc/plink.c runner/fc/radio_link.c runner/fc/crsf.c runner/fc/tlm_crsf.c runner/fc/tlm_core.c runner/fc/rc_core.c runner/fc/pickup_core.c -lm -o /tmp/test-lmux
-          /tmp/test-lmux
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_peer.c runner/fc/peer.c runner/fc/plink.c runner/fc/radio_link.c runner/fc/crsf.c runner/fc/tlm_crsf.c runner/fc/tlm_core.c runner/fc/rc_core.c runner/fc/pickup_core.c -lm -o /tmp/test-peer
-          /tmp/test-peer
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_fleet.c runner/fc/fleet_core.c runner/fc/fleet_link.c runner/fc/peer.c runner/fc/plink.c runner/fc/rc_core.c runner/fc/pickup_core.c runner/fc/nav_core.c runner/fc/map_core.c runner/fc/radio_link.c runner/fc/crsf.c runner/fc/tlm_crsf.c runner/fc/tlm_core.c runner/fc/fc_core.c runner/rn_host.c runner/rn.c runner/rn_builtin.c -lm -o /tmp/test-fleet
-          /tmp/test-fleet
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/esp_radio/test_esp_radio.c runner/esp_radio/usb_split.c runner/fc/crsf.c -lm -o /tmp/test-esp-radio
-          /tmp/test-esp-radio
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_bus.c runner/fc/bus.c -o /tmp/test-bus
-          /tmp/test-bus
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_file_rx.c runner/fc/file_rx.c runner/fc/tlm_core.c runner/fc/fc_core.c runner/rn_host.c runner/rn.c runner/rn_builtin.c -lm -o /tmp/test-file-rx
-          /tmp/test-file-rx
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner -Irunner/fc runner/fc/test_spin.c runner/fc/spin_core.c runner/fc/fc_core.c runner/rn_host.c runner/rn.c runner/rn_builtin.c -lm -o /tmp/test-spin
-          /tmp/test-spin
-          node tools/prog_test_data.js /tmp/prog
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner runner/fc/test_prog.c runner/fc/prog_core.c runner/fc/bus.c runner/rn_host.c runner/rn.c -lm -o /tmp/test-prog
-          /tmp/test-prog /tmp/prog/prog.rnp
-      - name: The runtime and its programs
-        run: |
-          node tools/test_rt_program.js /tmp
-          node tools/test_fc_bench.js
-          node tools/test_position_hold.js
-          node tools/test_position_hold_pi.js
-          node tools/test_autotune.js
-          node tools/test_fly_commands.js
-          node tools/test_flight_pi.js
-          node tools/test_gyro_spectrum.js
-          node tools/test_starter_program.js
-          cc -Wall -Wextra -Werror -fsanitize=address,undefined -Irunner -Irunner/fc runner/fc/test_rt_flow.c -lm -o /tmp/test-rt-flow
-          /tmp/test-rt-flow
-          cc -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined -Irunner -Irunner/fc runner/fc/test_rt.c runner/fc/rt_core.c runner/rn.c -lm -o /tmp/test-rt
-          /tmp/test-rt /tmp
-          cc -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined -DRT_OUT_CAP=32 -Irunner -Irunner/fc runner/fc/test_rt.c runner/fc/rt_core.c runner/rn.c -lm -o /tmp/test-rt-pi
-          /tmp/test-rt-pi /tmp
-          cc -O2 -DRT_OUT_CAP=32 -Irunner -Irunner/fc runner/pi/test_rt_lab.c runner/fc/rt_core.c runner/rn.c runner/rn_link.c -lm -lutil -o /tmp/test-rt-lab
-          /tmp/test-rt-lab /tmp/rt_test.rnp runner/pi/dfb_pi
-          node tools/test_flight_log.js /tmp
-          cc -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined -Irunner -Irunner/fc runner/pi/test_flight_log.c -lm -o /tmp/test-flight-log
-          /tmp/test-flight-log
-      - name: MQTT client (the board link over a broker)
-        run: |
-          cc -Wall -Wextra -Werror -fsanitize=address,undefined -Irunner -Irunner/fc -Itools tools/test_mqtt_min.c runner/fc/mqtt_min.c runner/rn_link.c -o /tmp/test-mqtt
-          /tmp/test-mqtt
-      - name: ESC signal sniffer analysis
-        run: |
-          cc -Wall -Wextra -Werror -fsanitize=undefined -Irunner/escsniff/main tools/test_escsniff.c runner/escsniff/main/sniff_core.c -lm -o /tmp/test-escsniff
-          /tmp/test-escsniff
-      - name: Wi-Fi bridge (LiftLab's page to a Pi's UDP link)
-        run: python3 tools/test_wifi_bridge.py
-      - name: The Pi's LiftLab folder and control panel (runner/pi/suite)
-        run: python3 tools/test_pi_suite.py
-      - name: Motor output and legacy wiring tests
-        run: |
-          for chip in ESP32 ESP32S3 ESP32C3; do
-            cc -Wall -Wextra -Werror -fsanitize=undefined -DCONFIG_IDF_TARGET_$chip=1 -Itools/pwm-stubs -Irunner -Irunner/fc tools/test_motor_outputs.c -lm -o /tmp/test-motors
-            /tmp/test-motors
-          done
+      - run: python3 tools/test.py --all

@@ -389,7 +389,7 @@ function fvTestStart(i, keep = false) {
   if (keep && fvArmed()) { setText(document.getElementById('fvTestWhy'), 'Turn Arm off to test the motors.'); return; }
   if (FV.test == null) FV.testRan = FV.testUp = 0;   // (from one motor straight to another: the program this test ran stays the test's to stop)
   FV.testWhy = ''; FV.test = i; FV.sel = i === 'all' ? -1 : i; FV.testKept = keep; FV.testR = rtNow(); FV.testSet = FV.testIdle = 0;
-  if (runtimeOn() && fvTestKnobs() && !fvArmed() && ['Ready', 'Halted'].includes(runtimeState()?.[0])) {
+  if (runtimeOn() && fvTestKnobs() && !fvArmed() && ['Ready', 'Halted', 'Sleeping'].includes(runtimeState()?.[0])) {
     FV.testRan = performance.now(); runtimeCtl('run');
   }
   bgTimer.clear(FV.testTimer); FV.testTimer = bgTimer.every(fvTestPush, 100);   // (on pace in a hidden tab: a motor may be kept running)

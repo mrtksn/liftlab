@@ -538,6 +538,15 @@ function rtSizeFrom(s) {
   const m = /^runtime size: (\d+) words of steps, (\d+) numbers of memory, (\d+)-byte images(?:; (\d+) knobs)?/.exec(s);
   return m ? { code: +m[1], arena: +m[2], img: +m[3], knobs: m[4] ? +m[4] : 32 } : null;
 }
+// The ESP32's light sleep as the Pi says it (runner/pi/esp_sleep.h 'Z'; b: the message): its state, for how long [s],
+// the setting; null if b isn't one. sleeping: it isn't heard, and wakes by itself for whatever is sent.
+const RT_SLEEP = ['not heard', 'awake', 'falling asleep', 'asleep', 'waking'];
+function rtSleepFrom(b) {
+  if (b[0] !== 0x5A || b[1] !== 1 || b.length < 16) return null;
+  const dv = new DataView(b.buffer, b.byteOffset, b.length), fl = dv.getUint32(12, true);
+  return { state: RT_SLEEP[b[2]] || RT_SLEEP[0], sleeping: b[2] >= 2 && b[2] <= 4, auto: !!b[3], after: dv.getUint32(4, true), for: dv.getFloat32(8, true), old: !!(fl & 1), why: new TextDecoder().decode(b.subarray(16)) };
+}
+const rtSleepMsg = (op, v = 0) => { const b = new Uint8Array(8); b[0] = 0x7A; b[1] = op; new DataView(b.buffer).setUint32(4, v, true); return b; };   // ('z': 1 auto-sleep, 2 after v s, 3 sleep, 4 wake)
 // Why a compiled program (C, its image im) is too big for a board that takes size (rtSizeFrom; null: it hasn't said,
 // as a firmware from before the sizes didn't: RT_SIZE_OLD), or '' if it fits.
 function rtTooBig(C, im, size) {
@@ -681,4 +690,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtTagged, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtSleepFrom, rtSleepMsg, rtTagged, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

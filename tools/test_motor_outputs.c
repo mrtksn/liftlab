@@ -17,7 +17,7 @@ int gpio_set_direction(int pin,int mode){assert(mode==GPIO_MODE_OUTPUT && gpio_l
 int ledc_timer_config(const ledc_timer_config_t *c){if(fail())return -1;timer_cfg[c->speed_mode][c->timer_num]=*c;return 0;}
 int ledc_channel_config(const ledc_channel_config_t *c){if(fail())return -1;channels[c->speed_mode][c->channel]=*c;duty[c->speed_mode][c->channel]=c->duty;stopped[c->speed_mode][c->channel]=0;return 0;}
 int ledc_set_duty(int m,int ch,uint32_t d){if(fail())return -1;duty[m][ch]=d;return 0;}
-int ledc_update_duty(int m,int ch){(void)m;(void)ch;return fail()?-1:0;}
+int ledc_update_duty(int m,int ch){if(fail())return -1;stopped[m][ch]=0;return 0;}
 int ledc_stop(int m,int ch,uint32_t idle){assert(!idle);stopped[m][ch]=1;duty[m][ch]=0;return 0;}
 static uint32_t motor_actual(int i){return duty[motor_mode[i]][motor_ch[i]];}
 static hw_config config(void){hw_config c={0};c.version=HW_VERSION;memset(c.motor_pin,-1,sizeof c.motor_pin);memset(c.servo_pin,-1,sizeof c.servo_pin);memset(c.motor_max_pct,100,sizeof c.motor_max_pct);c.brushed_hz=20000;c.esc_hz=400;c.esc_min_us=1000;c.esc_max_us=2000;c.servo_center_us[0]=1500;c.servo_us_per_rad[0]=636;return c;}
@@ -32,6 +32,10 @@ int main(void){
     float w[4]={NAN,NAN,-1,1500};assert(!hw_outputs_raw(w,4));assert(motor_actual(0)==0 && motor_actual(1)==(uint32_t)(500*400*16384.0f/1e6f) && motor_actual(2)==0);
     float x[4]={2,2000,2,1500};assert(!hw_outputs_raw(x,4));assert(motor_actual(0)==613 && motor_actual(2)==1023);
     hw_outputs_safe();assert(motor_actual(0)==0 && motor_actual(2)==0 && motor_actual(1)==6553);
+    /* light sleep: every line low, then the same channels again */
+    hw_outputs_hush();for(int i=0;i<3;i++)assert(stopped[motor_mode[i]][motor_ch[i]]&&motor_actual(i)==0);assert(stopped[0][servo_ch[0]]);
+    {float sf[4],lo[4],hi[4];assert(hw_outputs_raw_info(sf,lo,hi,4)==4&&!hw_outputs_raw(sf,4));}
+    for(int i=0;i<3;i++)assert(!stopped[motor_mode[i]][motor_ch[i]]);assert(!stopped[0][servo_ch[0]]&&motor_actual(0)==0&&motor_actual(1)==6553&&duty[0][servo_ch[0]]==(uint32_t)(1500*50*16384.0f/1e6f));
     fail_at=calls+1;assert(hw_outputs_raw(x,4));for(int i=0;i<3;i++)assert(stopped[motor_mode[i]][motor_ch[i]]);
     assert(hw_outputs_raw(x,4)==-1); }   /* stopped after an error: nothing more goes out */
   fail_at=0;calls=0;assert(!hw_outputs_init(&c,log,sizeof log));int setup_calls=calls;

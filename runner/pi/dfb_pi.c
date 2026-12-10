@@ -13,6 +13,7 @@
  *     on standard input:
  *       status                the ESP32's runtime, the Pi's program, the camera and the rangefinder, the power monitor
  *       power                 the ESP32's power monitor (pmon=): each channel's volts, amps, mAh
+ *       sleep, sleep now, wake, autosleep on|off|SECONDS   the ESP32's light sleep while no program runs (esp_sleep.h)
  *       height                the rangefinder
  *       flow, flowcal ...     the camera's flow and its calibration against the gyro (flow_in.h)
  *       esp32 LINE            a settings line to the ESP32 (esp32 show, esp32 rate=1000, esp32 save, esp32 reboot):
@@ -43,6 +44,7 @@
 #include <math.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -102,6 +104,7 @@ static int flow_mount_load(flow_mount *M, const char *path, char *why, int wn) {
 #include "serial_tx.h"
 #include "lab_tap.h"   /* the FC lab (fc-ide.html): the runtime's telemetry out, programs, knobs and commands in */
 #include "pi_rt.h"     /* the project's pi(): the Pi's own program, beside the ESP32's tick */
+#include "esp_sleep.h"  /* the ESP32's light sleep while no program runs */
 #include "flight_log.h" /* the flight log: what crosses here, in this computer's memory, for LiftLab to take down */
 static pi_rt PIR;
 /* The Pi's program kept for its next start, as the ESP32 keeps its own: pi-program.bin in this folder (the suite's
@@ -136,8 +139,62 @@ static int pir_knobs(int link, const uint8_t *p, uint32_t n, uint64_t src, doubl
 static int pir_ctl(const uint8_t *p, uint32_t n) { return pi_rt_ctl(&PIR, p, n); }
 static void pir_unload(void) { pi_rt_unload(&PIR); if (strcmp(pi_keep, "-")) remove(pi_keep); }
 
+/* The ESP32's light sleep (esp_sleep.h): its hooks in the link (serial_tx.h) and the lab port (lab_tap.h). */
+static esp_sleep ESL; static int esl_fd;
+static int slp_gate(const uint8_t *fr, uint32_t n) { return esl_gate(&ESL, fr, n, now_s()); }
+static void slp_out(const uint8_t *fr, uint32_t n) { tx_gate = 0; tx_enqueue(esl_fd, fr, n); tx_gate = slp_gate; }
+static int slp_asleep(void) { return !esl_up(&ESL); }
+static uint32_t slp_state(uint8_t *d, double t) { return esl_reply(&ESL, d, t); }
+static unsigned slp_changes(void) { return ESL.changes; }
+static void slp_ask(const uint8_t *d, uint32_t n, double t) { uint32_t v = 0; if (n >= 8) memcpy(&v, d + 4, 4); esl_ask(&ESL, d[1], v, t); }
+/* A page's datagram: does it need the ESP32 (then it stays awake, or wakes), and has it to wait for it? */
+static int slp_waits(const uint8_t *d, uint32_t n, int fresh, double t) {
+  if (d[0] == 'h') { if (fresh || (d[1] == 1 && (d[3] & 2))) esl_need(&ESL, t); return 0; }   /* (a page that connects wants to see it; one that measures wants its sensors) */
+  if (d[0] == 'f' && d[1] == RN_LINK_RT_IN) {        /* 20 a second: only a control that moved counts */
+    static uint8_t last[4 * RT_KNOB_MAX]; static uint32_t last_n; const uint32_t k = n < 8 ? 0 : n - 8 < sizeof last ? n - 8 : (uint32_t)sizeof last;
+    if (k != last_n || memcmp(last, d + 8, k)) { if (last_n) esl_need(&ESL, t); memcpy(last, d + 8, k); last_n = k; }
+    return 0;
+  }
+  if (d[0] == 'p') { esl_need(&ESL, t); return 0; }
+  if (d[0] != 'g' && d[0] != 's' && d[0] != 'f') return 0;
+  esl_need(&ESL, t); return !esl_up(&ESL);
+}
+/* Each pass: to sleep, or waking. */
+static void slp_poll(int fd, int busy, double t) {
+  static int was = -1, was_up = 1; int zeros = 0;
+  const int r = esl_poll(&ESL, busy, t, &zeros);
+  if (r == 1) { uint8_t fr[32]; slp_out(fr, rn_link_frame(fr, sizeof fr, RN_LINK_SETTING, (const uint8_t *)"sleep", 5)); }
+  if (r == 2) { static const uint8_t z[128]; if (!tx_len && !tx_big && write(fd, z, (size_t)zeros) < 0 && errno != EAGAIN) perror("link"); }
+  if (!was_up && esl_up(&ESL)) esl_release(&ESL, slp_out, t);   /* (before anything new: the knobs ahead of a Run) */
+  was_up = esl_up(&ESL);
+  if (ESL.state != was) {
+    if (ESL.state == ESL_ASLEEP) printf("sleep: the ESP32 sleeps\n");
+    else if (was == ESL_GOING && ESL.state == ESL_AWAKE) printf("sleep: the ESP32 stays awake: %s\n", ESL.why);
+    else if (was == ESL_WAKING && ESL.state == ESL_AWAKE) printf("sleep: the ESP32 is awake\n");
+    was = ESL.state;
+  }
+}
+/* Its commands (the command port, standard input): 1 (reply filled), or 0. */
+static int slp_line(const char *s, double t, char *reply, int rn) {
+  int v;
+  if (!strcmp(s, "wake")) esl_ask(&ESL, 4, 0, t);
+  else if (!strcmp(s, "sleep now")) esl_ask(&ESL, 3, 0, t);
+  else if (!strcmp(s, "autosleep on") || !strcmp(s, "autosleep off")) esl_ask(&ESL, 1, s[11] == 'n', t);
+  else if (sscanf(s, "autosleep %d", &v) == 1) {
+    if (v < 0 || esl_ask(&ESL, 2, (uint32_t)v, t)) { snprintf(reply, (size_t)rn, "autosleep on | off | SECONDS (%d to %d)", ESL_AFTER_MIN, ESL_AFTER_MAX); return 1; }
+    esl_ask(&ESL, 1, 1, t);
+  } else if (strcmp(s, "sleep")) return 0;
+  snprintf(reply, (size_t)rn, "sleep: the ESP32 is %s, for %.0f s; auto-sleep %s, after %d s without a program%s%s", esl_name(&ESL), t - ESL.since,
+           ESL.autosleep ? "on" : "off", ESL.after_s, ESL.why[0] ? "; it stayed awake: " : "", ESL.why);
+  return 1;
+}
+
+static volatile sig_atomic_t quit_asked;
+static void on_quit(int s) { (void)s; quit_asked = 1; }
+
 /* A frame made here, straight out: behind a large frame or a frame's tail, never in the middle of one. */
 static void link_raw(int fd, const uint8_t *fr, uint32_t len) {
+  if (tx_gate && tx_gate(fr, len)) return;
   if (tx_big || tx_len) tx_enqueue(fd, fr, len);
   else { if (tx_tap) tx_tap(fr, len); if (write(fd, fr, len) < 0 && errno != EAGAIN) perror("link"); }
 }
@@ -344,6 +401,9 @@ int main(int argc, char **argv) {
   flog_init(&FLOG, log_mb); lab_log = log_record; lab_log_msg = log_msg;
   lab_pi_load = pir_load; lab_pi_knobs = pir_knobs; lab_pi_ctl = pir_ctl; lab_pi_unload = pir_unload;
   pir_keep_load();
+  esl_init(&ESL, strcmp(pi_keep, "-") ? "esp-sleep.txt" : 0, baud, now_s()); esl_fd = link; tx_gate = slp_gate;
+  lab_waits = slp_waits; lab_asleep = slp_asleep; lab_sleep_ask = slp_ask; lab_sleep_state = slp_state; lab_sleep_changes = slp_changes;
+  signal(SIGTERM, on_quit); signal(SIGINT, on_quit);
   fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
   printf("dfb_pi: the ESP32's runtime on %s at %d baud; commands on stdin%s; FC lab %s; flow camera %s; rangefinder %s\n",
          link_dev, baud, udp >= 0 ? " and UDP" : "", LAB.fd >= 0 ? "on its UDP port" : "off",
@@ -378,7 +438,12 @@ int main(int argc, char **argv) {
       } }
     flush_link(link);
     if (tx_failed) { fprintf(stderr, "link: the UART takes nothing; stopping (the service starts it again)\n"); return 1; }
+    slp_poll(link, tx_big || LAB.sending || wq_at < wq_n || ro_until >= 0, t);
     lab_poll(&LAB, link, t);
+    if (quit_asked) {                                      /* stopping: the ESP32 awake first (nobody else would wake it) */
+      static double q_t = -1; if (q_t < 0) q_t = t;
+      esl_need(&ESL, t); if (esl_up(&ESL) || t - q_t > 2.5) { flush_link(link); return 0; }
+    }
     if (PIR.ready && t >= PIR.next) {   /* the Pi's program, at its rate; the camera's stamp is used only here */
       static rt_pi_in PI_IN; static double flow_seen = -1; rt_pi_in *I = &PI_IN;
       const flow_reading *fr = &FI.last;
@@ -416,7 +481,7 @@ int main(int argc, char **argv) {
       if (FLOG.on) pw_asked = t;
       if (FLOG.on && FLOG.pic_w && cam_from.sin_port && t - cam_t >= 1) { char ask[32]; const int k = snprintf(ask, sizeof ask, "pic %d %d", FLOG.pic_w, FLOG.pic_hz); cam_t = t; sendto(udp, ask, (size_t)k, MSG_DONTWAIT, (struct sockaddr *)&cam_from, sizeof cam_from); }
     }
-    if (t - pw_asked < 5 && t >= pw_next && pw_tries < 6) { pw_next = t + 0.5; setting_send(link, "power"); if (pw_t < 0) pw_tries++; }   /* (the ESP32's power monitor while someone asks) */
+    if (esl_up(&ESL) && t - pw_asked < 5 && t >= pw_next && pw_tries < 6) { pw_next = t + 0.5; setting_send(link, "power"); if (pw_t < 0) pw_tries++; }   /* (the ESP32's power monitor while someone asks) */
 
     for (int k = 1; k < 3; k++) if (pf[k].fd >= 0 && (pf[k].revents & POLLIN)) {   /* standard input, UDP */
       static char in[512], dg[32 + 320 * 240 + 2]; static int in_n; struct sockaddr_in from; socklen_t fl = sizeof from; ssize_t n;
@@ -449,9 +514,10 @@ int main(int argc, char **argv) {
           char reply[1000]; reply[0] = 0;
           const unsigned flags = PIR.fc_n ? (unsigned)PIR.fc[RT_T_FLAGS] : 0;
           const int fresh = PIR.fc_n && t - PIR.fc_t < 1, running = fresh && (flags & RT_F_PROGRAM) && !(flags & (RT_F_PANIC | RT_F_STOPPED));
-          if (design_line(s, running, t, reply, (int)sizeof reply) || flow_in_command(&FI, s, t, reply, (int)sizeof reply)) {
+          if (!strncmp(s, "file ", 5) || !strncmp(s, "flowcal", 7)) esl_need(&ESL, t);   /* (an upload; the camera's calibration reads its gyro) */
+          if (slp_line(s, t, reply, (int)sizeof reply) || design_line(s, running, t, reply, (int)sizeof reply) || flow_in_command(&FI, s, t, reply, (int)sizeof reply)) {
           } else if (!strcmp(s, "status")) {
-            int kk = snprintf(reply, sizeof reply, "the ESP32 runtime %s", !PIR.fc_n ? "not heard yet" : !fresh ? "telemetry stale" : !(flags & RT_F_PROGRAM) ? "online without a program" :
+            int kk = snprintf(reply, sizeof reply, "the ESP32 runtime %s", ESL.state == ESL_ASLEEP || ESL.state == ESL_GOING ? "asleep" : ESL.state == ESL_WAKING && PIR.fc_n ? "waking" : !PIR.fc_n ? "not heard yet" : !fresh ? "telemetry stale" : !(flags & RT_F_PROGRAM) ? "online without a program" :
                               flags & RT_F_STOPPED ? "program stopped" : flags & RT_F_PANIC ? "outputs held" : "program running");
             if (PIR.fc_n) {
               const int nout = (int)PIR.fc[RT_T_NOUT];
@@ -465,6 +531,7 @@ int main(int argc, char **argv) {
             if (t - esp_said_t < 60 && kk < (int)sizeof reply) snprintf(reply + kk, sizeof reply - (size_t)kk, "; the ESP32 said %.0f s ago: %s", t - esp_said_t, esp_said);
           } else if (!strcmp(s, "power")) {
             if (t - pw_t < 2) snprintf(reply, sizeof reply, "%s", pw_said);
+            else if (slp_asleep()) snprintf(reply, sizeof reply, "power: the ESP32 is asleep (wake)");
             else snprintf(reply, sizeof reply, pw_tries >= 6 ? "power: the ESP32 doesn't answer \"power\" (its firmware is older than the runtime-only one)" : "power: nothing from the ESP32's power monitor yet (pmon= set? ask again in a second)");
             pw_asked = t;
           } else if (!strcmp(s, "height")) {
@@ -477,7 +544,7 @@ int main(int argc, char **argv) {
             else if (!strcmp(line, "reboot") && running) snprintf(reply, sizeof reply, "esp32 reboot: not while its program runs (Stop it in the IDE first)");
             else { setting_send(link, line); snprintf(reply, sizeof reply, "to the ESP32: %s (its answer: status, or the log)", line); }
           } else if (!retired_cmd(s, reply, (int)sizeof reply))
-            snprintf(reply, sizeof reply, "? status | power | height | flow | flowcal | esp32 LINE | readout | wiring | restart | fget NAME");
+            snprintf(reply, sizeof reply, "? status | power | sleep | wake | autosleep on/off/SECONDS | height | flow | flowcal | esp32 LINE | readout | wiring | restart | fget NAME");
           if (k == 1) printf("%s\n", reply);
           else if (*reply) sendto(udp, reply, strlen(reply), 0, (struct sockaddr *)&from, fl);
         }
@@ -485,11 +552,12 @@ int main(int argc, char **argv) {
       }
       if (k == 1) { in_n = (int)(buf + have - s); if (in_n >= (int)sizeof in - 1) in_n = 0; memmove(in, s, (size_t)in_n); }
     }
-    if (wq_at < wq_n && t >= wq_next) {                    /* the wiring's settings lines to the ESP32, one each 20 ms (its UART's buffer) */
+    if (wq_at < wq_n && t >= wq_next && esl_up(&ESL)) {                    /* the wiring's settings lines to the ESP32, one each 20 ms (its UART's buffer) */
       setting_send(link, wq[wq_at]);
       if (++wq_at == wq_n) printf("wiring: %d lines sent to the ESP32\n", wq_n);
       wq_next = t + 0.02;
     }
+    if (ro_until >= 0 && !esl_up(&ESL)) ro_until = t + 1.5;   /* (it wakes first) */
     if (ro_until >= 0 && t >= ro_until) {                  /* readout: what the ESP32 said, kept */
       char e[200], why[96]; ro_until = -1;
       if (!ro_n) snprintf(e, sizeof e, "readout: no answer from the ESP32 (is it connected to the Pi?)");
@@ -497,12 +565,18 @@ int main(int argc, char **argv) {
       else snprintf(e, sizeof e, "readout: esp32.txt %d %08x", ro_n, (unsigned)rn_crc32((const uint8_t *)ro_buf, (uint32_t)ro_n));
       printf("%s\n", e);
     }
-    if (restart_t >= 0 && t - restart_t > 1) { printf("restart: asked for; stopping (the service starts it again)\n"); fflush(stdout); exit(75); }   /* (75: a failure to systemd, so restart = on-failure starts it too) */
+    if (restart_t >= 0) esl_need(&ESL, t);
+    if (restart_t >= 0 && t - restart_t > 1 && (esl_up(&ESL) || t - restart_t > 4)) { printf("restart: asked for; stopping (the service starts it again)\n"); fflush(stdout); exit(75); }   /* (75: a failure to systemd, so restart = on-failure starts it too) */
 
     uint8_t rx[512]; ssize_t n = (pf[0].revents & POLLIN) ? read(link, rx, sizeof rx) : 0;
     for (ssize_t i = 0; i < n; i++) {
       int type = rn_link_feed(&L, rx[i]);
       if (!type) continue;
+      if (type == RN_LINK_EVENT || type == RN_LINK_REPORT) {   /* its sleep: not the page's to read as the program's words ('Z' says it) */
+        char w[160]; const int k = (int)L.len < (int)sizeof w - 1 ? (int)L.len : (int)sizeof w - 1; memcpy(w, L.buf, (size_t)k); w[k] = 0;
+        if (esl_said(&ESL, w, t)) { if (!strncmp(w, "awake:", 6)) printf("esp32: %s\n", w); continue; }
+      }
+      if (type == RN_LINK_RT_TEL && L.len >= RT_T_S * sizeof(float)) { float h[RT_T_S]; memcpy(h, L.buf, sizeof h); esl_heard(&ESL, (unsigned)h[RT_T_FLAGS], h[RT_T_STEP], t); }
       lab_from_esp(&LAB, type, L.buf, L.len, t); log_from_esp(type, L.buf, L.len, t);
       if (type == RN_LINK_RT_TEL) {
         pi_rt_fc(&PIR, L.buf, L.len, t);                   /* (what the Pi's program knows of the flight controller) */

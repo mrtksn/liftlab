@@ -24,7 +24,8 @@
  * flight, as firmware/manifest.json records it); "show" the settings and the sensors; "scan" every address on the
  * sensors' I2C bus (while panicked); "accel" a fresh acceleration sample in sensor axes; "imucal" one still pose for the
  * IMU's calibration (a second's average as the chip reads it: LiftLab's Tune does the rest); "power" what the power
- * monitor (pmon=) reads on each channel; "key=value" a setting, then "save" and "reboot"; "defaults".
+ * monitor (pmon=) reads on each channel; "sleep" a light sleep until something comes on the link (below: nap);
+ * "key=value" a setting, then "save" and "reboot"; "defaults".
  * The flight firmware's own settings (radio=, level=, vref=, mode=, …) are gone with it: the board says so and takes
  * them as done (hw_retired), so an older page's wiring still installs.
  */
@@ -42,6 +43,9 @@
 #include "esp_partition.h"
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
+#include "driver/gpio.h"
+#include "esp_sleep.h"
+#include "soc/uart_pins.h"
 #include "soc/soc_caps.h"
 #if SOC_USB_SERIAL_JTAG_SUPPORTED
 #include "driver/usb_serial_jtag.h"
@@ -155,6 +159,9 @@ static void gyro_offset_saved(void) {
   hw_gyro_calibrate(HW.gyro_bias); post("gyro offset: the calibrated one (gyro_bias=)");
 }
 static volatile int imu_recoveries;   /* times the IMU came back (the status line says) */
+/* Light sleep (nap, in the link task): the other two tasks stop where nothing is half done, and go on after it. */
+static volatile int nap_on, nap_sensor, nap_rt;
+static volatile int pm_gap;      /* the power monitor's next set comes after a sleep: its charge counts over the gap */
 static void sensor_task(void *arg) {
   int period = 1000 / HW.rate_hz; if (period < 1) period = 1;
   if ((SENS.imu == 1 || SENS.imu == 3) && !gyro_offset()) gyro_offset_saved();
@@ -165,6 +172,10 @@ static void sensor_task(void *arg) {
   TickType_t last = xTaskGetTickCount(); int tb = 0, tm = 0; float mag[3] = { 0 }; int64_t mag_us = -1000000;
   for (;;) {
     vTaskDelayUntil(&last, period);
+    if (nap_on) {
+      nap_sensor = 1; while (nap_on) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      nap_sensor = 0; last = xTaskGetTickCount(); continue;
+    }
     hw_imu m; memset(&m, 0, sizeof m);
     int64_t us = esp_timer_get_time();
     int ok = hw_imu_read(&m) == 0;
@@ -203,10 +214,11 @@ static void sensor_task(void *arg) {
         portENTER_CRITICAL(&imu_mux);
         const int64_t dt = pm_us ? t - pm_us : 0;      /* the charge: amps over the time since the last set (not over a gap) */
         for (int k = 0; k < 3; k++) {
-          if (dt > 0 && dt < 1000000) pm_mah[k] += pa[k] * (float)dt / 3.6e6f;
+          if (dt > 0 && pm_gap) pm_mah[k] += 0.5f * (pm_a[k] + pa[k]) * (float)dt / 3.6e6f;   /* (asleep meanwhile: what it was before and is after) */
+          else if (dt > 0 && dt < 1000000) pm_mah[k] += pa[k] * (float)dt / 3.6e6f;
           pm_v[k] = pv[k]; pm_a[k] = pa[k];
         }
-        pm_us = t;
+        pm_us = t; pm_gap = 0;
         portEXIT_CRITICAL(&imu_mux);
       } else if (r < 0) { portENTER_CRITICAL(&imu_mux); pm_us = 0; portEXIT_CRITICAL(&imu_mux); }
     }
@@ -235,6 +247,11 @@ static void rt_task(void *arg) {
   float alt = 0; int have_alt = 0;
   for (;;) {
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));      /* the sensor task wakes us with a fresh sample */
+    if (nap_on) {                                    /* asleep: every line low; then the safe values again, at once */
+      hw_outputs_hush(); nap_rt = 1;
+      while (nap_on) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      nap_rt = 0; hw_outputs_raw(RT->safe, RT->n_out); last_us = esp_timer_get_time(); continue;
+    }
     const int64_t t0 = esp_timer_get_time();
     hw_imu m; int64_t us, rng_us; uint32_t seq; int nb, ok; float a, rng;
     portENTER_CRITICAL(&imu_mux); m = imu_now; us = imu_us; seq = imu_seq; ok = imu_ok; nb = baro_new; baro_new = 0; a = baro_alt; rng = tof_range; rng_us = tof_us; portEXIT_CRITICAL(&imu_mux);
@@ -357,6 +374,7 @@ static int imu_average(int n, int uncal, double sa[3], double sg[3], double *va,
   *va = qa / k2; *vg = qg / k2; for (int i = 0; i < 3; i++) { sa[i] /= k2; sg[i] /= k2; *va -= sa[i] * sa[i]; *vg -= sg[i] * sg[i]; }
   return k2;
 }
+static int nap_asked;   /* (the link task, once the frame in hand is done) */
 static void setting(const char *line) {
   char s[800];
   if (!strcmp(line, "version")) { fw_version(s, sizeof s); report(s); return; }
@@ -396,6 +414,7 @@ static void setting(const char *line) {
     accel_readout_format(s, sizeof s, SENS.imu != 0, &sample, esp_timer_get_time());
     report(s); return;
   }
+  if (!strcmp(line, "sleep")) { nap_asked = 1; return; }
   if (!strcmp(line, "scan")) { if (!RT->panic) { report("scan holds the I2C bus: panic first"); return; } hw_i2c_scan(s, sizeof s); report(s); return; }
   if (!strcmp(line, "save")) { report(hw_save(&HW_next) ? "couldn't save the settings" : "saved; reboot to use them"); return; }
   if (!strcmp(line, "reboot")) { report("rebooting"); vTaskDelay(pdMS_TO_TICKS(100)); hw_outputs_safe(); esp_restart(); }
@@ -477,6 +496,57 @@ static void keep_load(void) {
   RT->kept_id = h[2];
   printf("the kept program: loaded (%lu bytes), panicked until the IDE clears it\n", (unsigned long)h[1]);
 }
+/* ── light sleep ──
+ * The Pi asks for it ("sleep") while no program runs, and wakes it before it needs it (runner/pi/esp_sleep.h). Both
+ * cores and the clocks stop (under 1 mA; memory, the program and its state stay); the sensors aren't read and nothing
+ * is sent. The answer is an event: "asleep", the last thing sent; or "not sleeping: WHY".
+ *   Waking: a low level on the link's RX pin (any byte: zeros are nearly all low). What came meanwhile is lost, so the
+ * Pi sends zeros until it hears the telemetry again, and only then what it has to say. The USB port's UART wakes it too.
+ * Every NAP_LOOK_US it also looks up for NAP_LISTEN_MS by itself, should a wake by the pin ever be missed.
+ *   The outputs: every line low while it sleeps (hw_outputs_hush), the safe values again as it wakes. An ESC that arms
+ * on its stop pulse arms again then. The runtime is panicked before and after. */
+#define NAP_LOOK_US 2000000
+#define NAP_LISTEN_MS 8
+static void nap_resume(void) { nap_on = 0; if (sensor_h) xTaskNotifyGive(sensor_h); if (rt_h) xTaskNotifyGive(rt_h); }
+static void nap(uart_port_t main_uart) {
+  const int rx[2] = { link2 ? HW.link_rx : U0RXD_GPIO_NUM, link2 ? U0RXD_GPIO_NUM : -1 };
+  const char *why = NULL;
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+  if (usbj && usb_serial_jtag_is_connected()) why = "a computer is on its USB port";   /* (that port goes with the clocks) */
+#endif
+  if (!RT->panic) why = "its program runs";
+  else if (RT->pending || RT->cand >= 0 || keep_buf || rt_ctl_n) why = "a program is being taken";
+  else if (!gpio_get_level(rx[0])) why = "the line from the Pi is low";
+  if (!why) {
+    nap_on = 1;
+    for (int k = 0; k < 500 && !((nap_sensor || !sensor_h) && (nap_rt || !rt_h)); k++) vTaskDelay(1);
+    if ((sensor_h && !nap_sensor) || (rt_h && !nap_rt)) why = "the sensors are busy";
+    else if (!RT->panic) why = "its program runs";
+  }
+  char s[120];
+  if (why) { nap_resume(); snprintf(s, sizeof s, "not sleeping: %s", why); say(s); return; }
+  say("asleep");
+  uart_wait_tx_done(main_uart, pdMS_TO_TICKS(200)); if (link2) uart_wait_tx_done(LINK, pdMS_TO_TICKS(200));
+  hw_sleep_pins(&HW); gpio_sleep_sel_dis(U0RXD_GPIO_NUM); gpio_sleep_sel_dis(U0TXD_GPIO_NUM);
+  for (int k = 0; k < 2; k++) if (rx[k] >= 0 && gpio_get_level(rx[k])) gpio_wakeup_enable(rx[k], GPIO_INTR_LOW_LEVEL);   /* (a USB port's line that hangs low would keep it up) */
+  esp_sleep_enable_gpio_wakeup(); esp_sleep_enable_timer_wakeup(NAP_LOOK_US);
+  const int64_t t0 = esp_timer_get_time(); const char *by = "the link";
+  for (;;) {
+    uart_flush_input(main_uart); if (link2) uart_flush_input(LINK);
+    if (esp_light_sleep_start() != ESP_OK) break;                       /* (refused: a line is low already) */
+    if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) break;
+    vTaskDelay(pdMS_TO_TICKS(NAP_LISTEN_MS));
+    size_t a = 0, b = 0; uart_get_buffered_data_len(main_uart, &a); if (link2) uart_get_buffered_data_len(LINK, &b);
+    if (a || b) { by = "the link, as it looked up"; break; }
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+    if (usbj && usb_serial_jtag_is_connected()) { by = "its USB port"; break; }
+#endif
+  }
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO); esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+  for (int k = 0; k < 2; k++) if (rx[k] >= 0) gpio_wakeup_disable(rx[k]);
+  pm_gap = 1; nap_resume();
+  snprintf(s, sizeof s, "awake: slept %.1f s, woken by %s", (double)(esp_timer_get_time() - t0) * 1e-6, by); say(s);
+}
 static void link_task(void *arg) {
   static rn_link L; rn_link_init(&L, img_buf, LIM.img); L.limit = frame_limit;
   const uart_port_t MAIN = link2 ? (uart_port_t)LB_LINK_UART : LINK;
@@ -518,6 +588,10 @@ static void link_task(void *arg) {
     const uint8_t *tp; const uint32_t tb = rt_trace_take(RT, &tp);
     if (tb) { rt_send(RN_LINK_RT_TRACE, tp, tb); rt_trace_done(RT); }
     keep_poll();
+    if (nap_asked) {
+      nap_asked = 0; rt_tel_n = 0; nap(MAIN);
+      rn_link_reset(&L); if (l3buf) rn_link_reset(&L3); last_rx = last_rx3 = esp_timer_get_time(); next_b = 0;
+    }
   }
 }
 

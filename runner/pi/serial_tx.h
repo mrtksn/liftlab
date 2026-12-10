@@ -29,6 +29,8 @@ static double tx_big_moved;                          /* when the UART last took 
 static unsigned tx_dropped;                          /* frames dropped while it went */
 /* Each whole frame as it is queued (the FC lab shows the commands sent): NULL for none. */
 static void (*tx_tap)(const uint8_t *frame, uint32_t n);
+/* Each whole frame before it is queued: 1 when it was taken (the ESP32 sleeps: esp_sleep.h holds it), 0 to send it. */
+static int (*tx_gate)(const uint8_t *frame, uint32_t n);
 static void flush_link(int fd) {
   if (link_publish)
     return;
@@ -85,6 +87,8 @@ static void flush_link(int fd) {
 static void tx_enqueue(int fd, const uint8_t *fr, uint32_t len) {
   flush_link(fd);
   if (!len || tx_failed)
+    return;
+  if (tx_gate && tx_gate(fr, len))
     return;
   if (tx_tap)
     tx_tap(fr, len);

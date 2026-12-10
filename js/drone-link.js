@@ -114,7 +114,7 @@ function dlConnect(url) {
   let ws; try { ws = new WebSocket(url); } catch (e) { DL.say = `can't open ${url}: ${e.message}`; DL.sayBad = true; dlRender(); return; }
   ws.binaryType = 'arraybuffer'; DL.ws = ws; DL.up = false;
   ws.onopen = () => {
-    DL.up = true; DL.info = null; DL.piT = DL.telT = DL.flightT = -1; DL.say = 'connected to the bridge'; DL.sayBad = false;
+    DL.up = true; DL.info = DL.sleep = null; DL.piT = DL.telT = DL.flightT = -1; DL.say = 'connected to the bridge'; DL.sayBad = false;
     DL_TELEMETRY.applied = null; telemetrySelect(DL_TELEMETRY);
     if (typeof syncPilotButtons === 'function') syncPilotButtons();
     DL.rt = { drone: true, C: DL_NOPANEL, knobs: {}, pulses: new Set(), logs: [], why: '', whyN: null, tel: null, pi: null, escWhy: '' };
@@ -162,9 +162,12 @@ const dlCommand = line => dlRaw(JSON.stringify({ command: line }));
 // What the drone said, for the drone card (its commands and Upload settings read it as they read the radio's messages):
 // dfb_pi's replies, the Pi's own lines, and the ESP32's reports as "esp32: …". Oldest first; saidN counts them all.
 function dlSaid(text) { DL.said.push(text); DL.saidN++; if (DL.said.length > 200) DL.said.splice(0, 100); }
+// Something here reads the sensors with no program running (a calibration): the ESP32 stays awake for it
+const dlWantsSensors = () => !!DL.watch || !!document.getElementById('flowCal')?.offsetParent;
+const dlAsleep = () => !!(DL.sleep && DL.sleep.sleeping && dlNow() - DL.piT < 3);
 function dlHello() {
   const { hz, logs } = DL_TELEMETRY.preferences();
-  dlRaw(Uint8Array.of(0x68, 1, hz, logs ? 0 : 1));
+  dlRaw(Uint8Array.of(0x68, 1, hz, (logs ? 0 : 1) | (dlWantsSensors() ? 2 : 0)));
   // The existing Pi command reports all monitored packs. Leave program upload and control on their own path.
   if (DL.rt?.tel && (!DL.U || DL.U.done) && (!DL.UP || DL.UP.done)) dlRaw(JSON.stringify({ command: 'power' }));
 }
@@ -194,6 +197,7 @@ function dlFrom(buf) {
     DL_TELEMETRY.applied = dv.getUint32(16, true) & 2 ? { hz: b[2], logs: !(b[3] & 1) } : false;
     DL.piT = dlNow(); return;
   }
+  if (b[0] === 0x5A) { DL.sleep = rtSleepFrom(b) || DL.sleep; DL.piT = dlNow(); return; }
   if (b[0] === 0x6d && b.length >= 12) { dlMissing(dv.getUint32(4, true), dv.getUint32(8, true), b.subarray(12)); return; }
   if (b[0] === 0x6C || b[0] === 0x4C) { if (typeof flogFrom === 'function') flogFrom(b, buf); DL.piT = dlNow(); return; }   // (the flight logs: flight-log-ui.js)
   if (b[0] !== 0x62) return;
@@ -376,6 +380,7 @@ function dlSample(f) {
 function dlState() {
   const R = DL.rt; if (!R) return ['–', 'not connected'];
   if (DL.flightT > 0 && dlNow() - DL.flightT < 2) return ['Old firmware', 'the ESP32 runs the flight firmware from before the runtime: flash the new one (Computers → Install, over USB)'];
+  if (dlAsleep()) return ['Sleeping', 'the ESP32 sleeps while no program runs: Run wakes it'];
   if (!R.tel || dlNow() - DL.telT > 1.5) return ['–', DL.piT > 0 && dlNow() - DL.piT < 3 ? 'the Pi answers, the ESP32\'s runtime doesn\'t (is it powered, wired to the Pi, running the runtime firmware?)' : 'waiting for the Pi (is dfb_pi running on it, and the bridge pointed at it?)'];
   return null;   // (then as the simulator's: from its flags and its words)
 }
@@ -525,10 +530,10 @@ function dlRender() {
   const on = droneOn(), now = dlNow(), R = DL.rt;
   $('#dlBtns').hidden = !on; $('#dlProg').hidden = !on;
   const st = on ? runtimeState() : null, pr = on ? dlProgLine() : [null, ''];
-  const rows = on ? [['Bridge', DL.url], ['Pi', DL.piT > 0 && now - DL.piT < 3 ? `heard${DL.to ? ' (' + DL.to + ')' : ''}` : 'not heard'], ['ESP32', R && R.tel && now - DL.telT < 1.5 ? (st ? st[0] : '–') : 'not heard']] : [];
+  const rows = on ? [['Bridge', DL.url], ['Pi', DL.piT > 0 && now - DL.piT < 3 ? `heard${DL.to ? ' (' + DL.to + ')' : ''}` : 'not heard'], ['ESP32', dlAsleep() ? 'Sleeping' : R && R.tel && now - DL.telT < 1.5 ? (st ? st[0] : '–') : 'not heard']] : [];
   if (typeof syncKv === 'function') syncKv($('#dlChain'), rows);
   setText($('#dlProg'), on ? (st && st[1] ? st[1] + '. ' : '') + pr[1] : '');
-  $('#dlRun').disabled = !on || !st || !['Ready', 'Halted', 'Error'].includes(st[0]);
+  $('#dlRun').disabled = !on || !st || !['Ready', 'Halted', 'Error', 'Sleeping'].includes(st[0]);
   const say = $('#dlSay'); setText(say, DL.say); say.dataset.tone = DL.sayBad ? 'bad' : '';
 }
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && droneOn()) dlStop(); }, true);

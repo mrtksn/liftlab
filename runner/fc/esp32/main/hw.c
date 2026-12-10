@@ -488,3 +488,12 @@ static float batt_read(batt_in *b) {
 }
 float hw_battery_read(void) { return batt_read(&B1); }
 float hw_battery2_read(void) { return batt_read(&B2); }
+
+/* ── light sleep ── */
+void hw_sleep_pins(const hw_config *c) {
+  #define KEEP(p) do { if ((p) >= 0) gpio_sleep_sel_dis((gpio_num_t)(p)); } while (0)
+  for (int i = 0; i < HW_MAX_MOTORS; i++) KEEP(c->motor_pin[i]);
+  for (int i = 0; i < HW_MAX_SERVOS; i++) KEEP(c->servo_pin[i]);
+  KEEP(c->sda); KEEP(c->scl); KEEP(c->imu_pwr_pin); KEEP(c->link_tx); KEEP(c->link_rx);
+  #undef KEEP
+}

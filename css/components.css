@@ -187,3 +187,14 @@ select.pending{border-color:var(--warn);border-style:dashed}
 .rt-switch:active .rt-switch-track i{width:20px}
 .rt-kind{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 @media (prefers-reduced-motion:reduce){.rt-press,.rt-switch,.rt-switch-track,.rt-switch-track i{transition:none}}
+
+/* the ESP32's light sleep (js/sleep-ui.js): the FC lab and the Control tab */
+.sleep-row { display: flex; flex-direction: column; gap: var(--space-6); margin-top: var(--space-6); font-size: var(--text-sm); }
+.sleep-row > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); }
+.sleep-row label { display: inline-flex; align-items: center; gap: var(--space-4); margin: 0; }
+.sleep-row input[type="checkbox"] { width: auto; margin: 0; }
+.sleep-row input[type="number"] { width: 5em; }
+.sleep-row .btn { width: auto; flex: none; padding: var(--space-2) var(--space-8); font-size: var(--text-xs); }
+.sleep-state::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--space-5); border-radius: 50%; background: var(--muted); }
+.sleep-state[data-state="awake"]::before { background: var(--good); }
+.sleep-why { margin: 0; color: var(--muted); font-size: var(--text-xs); }

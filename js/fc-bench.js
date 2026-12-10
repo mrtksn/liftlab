@@ -156,6 +156,7 @@ function benchLines(C, files, key = 'tick') {
 }
 
 /* ── the program, with the runtime's rules ── */
+const benchNumbers = (A, at, n) => { const o = new Array(n); for (let i = 0; i < n; i++) o[i] = A[at + i]; return o; };
 class BenchRun {
   // key: 'tick' (the flight controller's) or 'pi' (the Pi's)
   constructor(C, files, key = 'tick') {
@@ -163,7 +164,9 @@ class BenchRun {
     this.nKnobs = tsize(this.f.args[2].t); this.nShow = key === 'pi' ? C.panel.pi.show.length : C.panel.show.length;
     this.list = key === 'pi' ? rtPiOutList(C.panel) : RT_OUT_MAX;   // (the size of its out list)
     this.stopped = 0; this.paused = null; this.rec = null;
+    this.traces = true;   // (false: log and mark only, for the tests: a step's traces are most of its work)
     this.P.dbg = (kind, site, A, tbl, n, steps) => {
+      if (kind === 'trace' && !this.traces) return;
       const vals = []; for (let k = 0; k < n / 2; k++) { const a = A[tbl + 2 * k], m = A[tbl + 2 * k + 1]; vals.push(A.slice(a, a + m)); }
       if (this.rec) this.rec.push({ kind: kind === 'log' ? 0 : kind === 'trace' ? 1 : 2, site, steps, vals });
     };
@@ -185,9 +188,9 @@ class BenchRun {
     this.paused = null; this.steps = r;
     const ra = f.ret.addr, len = A[ra];
     if (!(len >= 0) || len > this.list) return { error: 'out has more values than outputs' };
-    const out = Array.from(A.subarray(ra + 1, ra + 1 + len));
+    const out = benchNumbers(A, ra + 1, len);
     if (out.some(x => !Number.isFinite(x))) return { error: 'an output that isn\'t a finite number' };
-    const show = Array.from(A.subarray(ra + 1 + this.list, ra + 1 + this.list + this.nShow)), panic = A[ra + 1 + this.list + this.nShow];
+    const show = benchNumbers(A, ra + 1 + this.list, this.nShow), panic = A[ra + 1 + this.list + this.nShow];
     if (!Number.isFinite(panic)) return { error: 'panic isn\'t a number' };
     return { out, show, panic: panic !== 0 };
   }

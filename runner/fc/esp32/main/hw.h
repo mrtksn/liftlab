@@ -189,6 +189,11 @@ void hw_outputs_safe(void);   /* ESC stop pulses, MOSFETs at zero duty */
  * one's safe value and limits; hw_outputs_raw sends n of them (0 if they went out). */
 int hw_outputs_raw_info(float *safe, float *lo, float *hi, int cap);
 int hw_outputs_raw(const float *v, int n);
+/* Before a light sleep: every output's line low, its channel kept (the next hw_outputs_raw starts it again). */
+void hw_outputs_hush(void);
+/* The pins of the wiring keep doing in light sleep what they do awake (an output stays driven, the link's RX is
+ * heard): by itself the chip lets go of every pin as it sleeps. */
+void hw_sleep_pins(const hw_config *c);
 
 /* battery: pack volts, 0 if not wired */
 int hw_battery_init(const hw_config *c);

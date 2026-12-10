@@ -304,6 +304,23 @@ New frames (`runner/rn_link.h`), beside the flight firmware's:
 
 The Pi (`dfb_pi`) passes them between the ESP32 and the IDE (its lab port, `docs/fc-lab.md`).
 
+## Light sleep
+
+While no program runs, the Pi puts the ESP32 into a light sleep to save the battery (`runner/pi/esp_sleep.h`; on by
+default, after 30 s; set in the FC lab's **Sleep** card or the **Control** tab, kept on the Pi). Its program and its
+memory stay. The Pi wakes it first for whatever needs it: Run, a program or a setting sent, a page that connects, a
+calibration. Then it sends what waited, the knobs first. A running program is never put to sleep.
+
+- **The ESCs hear no pulses while it sleeps** (every output line is held low), and arm again as it wakes: they may beep.
+- No sensor or power readings meanwhile. The charge (mAh) is filled in from the amps before and after.
+- **USB**: the ESP32-S3's own port goes away while it sleeps. To install firmware, press **Wake** and turn Auto-sleep
+  off first. With a computer connected to that port it doesn't fall asleep.
+- On the link: the setting line `sleep`, answered by the event `asleep` or `not sleeping: WHY`; a low level on the
+  ESP32's RX wakes it (the Pi sends zeros until telemetry comes back). It also looks up by itself every 2 s.
+- The Pi's command port takes `sleep`, `sleep now`, `wake` and `autosleep on|off|SECONDS`.
+
+Both the Pi's `dfb_pi` and the ESP32's firmware have to be new enough; the Sleep card says which isn't.
+
 ## Two computers: the Pi's program
 
 A project can have a second program, `pi(st, s, knobs, dt)`, which the Pi runs (`runner/pi/pi_rt.h`, the same

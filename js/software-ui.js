@@ -84,7 +84,8 @@ function softwarePanel() {
   if (PW && ps) setText(PW, `The Pi's program: ${ps[0]} · ${ps[1]}`);
   const dp = document.getElementById('rtDroneProg');
   if (dp && R && R.drone) { const pr = dlProgLine(); setText(dp, pr[0] === false ? pr[1] + ' Send it from the FC lab (Send changes to the drone).' : pr[1]); dp.dataset.tone = pr[0] === false ? 'warn' : ''; }
-  const runB = document.getElementById('rtRun'); if (runB) runB.disabled = !R || !!R.log || !(['Ready', 'Halted', 'Error'].includes(st[0]) || (ps && ['Ready', 'Halted', 'Error'].includes(ps[0])));
+  if (SW_PANEL.sleep) { const heard = dlNow() - DL.piT < 3; SW_PANEL.sleep.show(heard ? DL.sleep : null, heard ? DL.info : null, st[0] === 'Running'); }
+  const runB = document.getElementById('rtRun'); if (runB) runB.disabled = !R || !!R.log || !(['Ready', 'Halted', 'Error', 'Sleeping'].includes(st[0]) || (ps && ['Ready', 'Halted', 'Error'].includes(ps[0])));
   if (!R) return;
   swKnobsSync(host, R);
   if (!document.getElementById('rtSays') || document.querySelector('#rtSays > .sw-group-body').hidden) return;
@@ -104,6 +105,7 @@ function swPanelBuild(host, R) {
   if (R && R.drone) sec.append(el('p', { class: 'hint steady', id: 'rtDroneProg' }));   // (the program goes to the drone from the FC lab: Send changes to the drone)
   if (R && R.pi) sec.append(el('p', { class: 'hint steady', id: 'rtPiWhy' }));
   sec.append(el('div', { class: 'design-actions' }, run, stop));
+  SW_PANEL.sleep = R && R.drone ? sleepRow(dlRaw, { el, setText }) : null; if (SW_PANEL.sleep) sec.append(SW_PANEL.sleep.node);
   host.append(sec); if (!R) return;
   for (const g of rtTagged(R.C.panel, {})) {
     if (g.tab !== 'control') continue;

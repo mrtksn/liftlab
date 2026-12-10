@@ -564,7 +564,9 @@ def cmd_power(name=None, every=0.2, csv_path=None, seconds=None, send=dfb_send, 
     t0 = now(); header = None; n = 0
     try:
         while seconds is None or now() - t0 < seconds:
-            r = send(port, 'power'); st = dfb_status(send(port, 'status') or '')
+            r = send(port, 'power')
+            if r and 'is asleep' in r: send(port, 'wake')   # (it sleeps while no program runs: awake for this)
+            st = dfb_status(send(port, 'status') or '')
             chs = parse_power(r or '')
             if r is None: out(f'{sv.name}: no answer on UDP port {port} (is it running?)')
             elif not chs: out(r)
