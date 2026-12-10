@@ -37,7 +37,7 @@ const dlNow = () => performance.now() / 1000;
 const dlUrl = () => String(instPref('labBridge', DL_URL)).trim() || DL_URL;
 const dlHost = () => String(instPref('drone', 'liftlab-drone.local')).trim();
 const dlKey = p => p ? JSON.stringify({ files: p.files, panel: p.panel, constants: p.constants }) : '';
-const DL_NOPANEL = { panel: { knobs: [], show: [], pi: null }, sites: [], pi: null };
+const DL_NOPANEL = { panel: { tags: [], knobs: [], show: [], pi: null }, sites: [], pi: null };
 
 /* ── the program on the drone, as far as this page knows ── */
 function dlProgFrom(snap) {

@@ -15,9 +15,10 @@ function tuningTab() {
   const pane = document.getElementById('paneTuning'); if (!pane || pane.hidden) return;
   const on = runtimeOn() || (typeof droneOn === 'function' && droneOn()), R = on ? rtNow() : null, pr = tuneProject();
   const src = pr ? pr.panel + '\n' + pr.constants : '';
-  if (TUNE_UI.at === null || src !== TUNE_UI.src || (R && R.C) !== TUNE_UI.C || !!(R && R.drone) !== TUNE_UI.drone || on !== TUNE_UI.on) {
+  if (TUNE_UI.at === null || src !== TUNE_UI.src || (R && R.C) !== TUNE_UI.C || !!(R && R.drone) !== TUNE_UI.drone || on !== TUNE_UI.on || TUNE_UI.known !== RT_KNOWN.n) {
     const key = JSON.stringify([src, swPanelOf(R), on]);
-    Object.assign(TUNE_UI, { src, C: R ? R.C : null, drone: !!(R && R.drone), on });
+    Object.assign(TUNE_UI, { src, C: R ? R.C : null, drone: !!(R && R.drone), on, known: RT_KNOWN.n });
+    if (R && R.C && !R.C.panel.tags.length) rtTagsLoad();
     if (key !== TUNE_UI.at) { TUNE_UI.at = key; tuningBuild(pane, R, pr); }
   }
   if (!R || !pr) return;
@@ -37,7 +38,12 @@ function tuningBuild(pane, R, pr) {
   const find = UI.input({ type: 'search', id: 'tuneFind', placeholder: 'Find a setting', 'aria-label': 'Find a setting', value: SW_FIND.q });
   find.addEventListener('input', () => { SW_FIND.q = find.value.trim().toLowerCase(); tuningFind(pane); });
   head.append(el('p', { class: 'hint', text: 'Sliders work at once, in flight too. Constants are part of the program: they take effect when you save them, on the ground.' }), find);
-  if (!panel.tags.length) head.append(el('p', { class: 'tune-note', id: 'tuneUntagged', text: 'This program\'s knobs have no tags, so they are all in the Control tab on the right. The flight program as LiftLab ships it has them: FC lab, Update. In a program of your own, add "tags" to its panel.' }));
+  // (an older flight program, or one written by hand: grouped by the tags LiftLab's own give the same names)
+  if (!panel.knobs.some(k => k.filter)) {
+    const newer = R.drone && (() => { try { return rtPanel(softwareOf().project.panel).knobs.some(k => k.filter); } catch (e) { return false; } })();
+    head.append(el('p', { class: 'tune-note', id: 'tuneOlder', text: newer ? 'The drone flies an older program than the design: the filter sliders and the vibration recording come with the design\'s. In the FC lab: Send changes to the drone.' : 'This program has no filter sliders and no vibration recording. If it is LiftLab\'s flight program, the newest has them: in the FC lab press Update (your constants stay)' + (R.drone ? ', then Send.' : ', then Save.') }),
+      UI.button({ class: 'btn', type: 'button', id: 'tuneLab', text: 'Open the FC lab', onclick: () => openFcLab() }));
+  }
   // (the groups with sliders first, then those that are only constants)
   const groups = rtTagged(R.C.panel, TUNE_UI.consts), live = g => g.tab === 'tuning' && g.knobs.length > 0;
   for (const g of [...groups.filter(live), ...groups.filter(g => !live(g))]) {
@@ -85,9 +91,8 @@ function tuningFind(pane) {
 // The sliders and kept switches of this tab that stand elsewhere than where the program starts them: { name: value }
 function tuningMoved(R) {
   const out = {};
-  const tabs = new Map((R.C.panel.tags || []).map(t => [t.name, t.tab]));
-  for (const k of R.C.panel.knobs) {
-    if (tabs.get(k.tag) !== 'tuning' || k.stick || k.test || !(k.kind === 'slider' || k.keep)) continue;
+  for (const k of rtTagged(R.C.panel, {}).filter(g => g.tab === 'tuning').flatMap(g => g.knobs)) {
+    if (k.stick || k.test || !(k.kind === 'slider' || k.keep)) continue;
     const was = TUNE_UI.start?.[k.name], v = R.knobs[k.name]; if (was === undefined || v === undefined) continue;
     if (k.kind === 'switch' ? !!was !== !!v : Math.abs(was - v) > Math.max(1e-6, k.step / 4)) out[k.name] = k.kind === 'switch' ? (v ? 1 : 0) : tuneNum(v, swDigits(k));
   }

@@ -387,8 +387,9 @@ function knobsFor(panel) {
   const box = $('knobs'); knobPanel = panel; box.textContent = '';
   setText($('panelFrom'), target === 'sim' ? (sentBuild ? 'as the design has it' : 'the design has no program') : target === 'drone' ? (sentBuild ? 'as sent' : 'not sent yet') : (B0 && B0.run ? 'as on the bench' : ''));
   if (!panel) { box.append(el('p', { class: 'lab-muted lab-small', text: 'Compile the project to see its panel.' })); return; }
+  if (!panel.tags.length && !RT_KNOWN.n) rtTagsLoad().then(() => { if (RT_KNOWN.n && knobPanel === panel) knobsFor(panel); });   // (a program without tags: LiftLab's)
   const V = knobVal[target];
-  for (const G of rtTagged(panel, {})) { if (panel.tags.length) box.append(el('h3', { class: 'ide-tag', text: G.name })); for (const k of G.knobs) {
+  for (const G of rtTagged(panel, {})) { if (panel.tags.length || RT_KNOWN.n) box.append(el('h3', { class: 'ide-tag', text: G.name })); for (const k of G.knobs) {
     if (V[k.name] == null) V[k.name] = k.value;
     const val = el('span', { class: 'val' });
     const show = () => setText(val, k.kind === 'slider' ? (+V[k.name]).toFixed(k.step < 0.01 ? 3 : 2) : V[k.name] ? 'on' : 'off');

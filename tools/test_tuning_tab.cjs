@@ -72,9 +72,12 @@ try{
  // the FC lab: the meters, and its panel by tag
  await page.locator('#viewLab').click();const lab=page.frameLocator('#fcLabOverlay iframe');await lab.locator('#usage .sw-meter').first().waitFor();assert.strictEqual(await lab.locator('#usage .sw-meter').count(),6);
  await page.waitForFunction(()=>LAB.frame.contentDocument.querySelectorAll('#knobs .ide-tag').length>8);assert(await lab.locator('#usageCard').evaluate(n=>{const b=n.getBoundingClientRect();return b.top>=0&&b.bottom<innerHeight;}),'Usage is not in sight');await shot('lab');await page.locator('#viewSim').click();
- // a program without tags: its controls as they were
- await page.evaluate(()=>{const p=softwareOf().project,q=JSON.parse(p.panel);delete q.tags;for(const k of q.knobs)delete k.tag;setSoftware({...p,panel:JSON.stringify(q)},'test');});
- await page.waitForFunction(()=>document.querySelectorAll('#progControls [data-knob]').length===42&&document.getElementById('tuneUntagged')?.offsetHeight>0);
+ // a program without tags (the flight program as it was before them, or one of one's own): grouped by LiftLab's tags for the same names
+ const tabs=()=>page.evaluate(()=>['#paneTuning','#progControls'].map(s=>Object.fromEntries([...document.querySelectorAll(s+' .sw-group')].map(g=>[g.dataset.tag,[...g.querySelectorAll('[data-knob]')].map(n=>n.dataset.knob).join()]))));
+ const tagged=await tabs();
+ await page.evaluate(()=>{const p=softwareOf().project,q=JSON.parse(p.panel);delete q.tags;for(const k of q.knobs){delete k.tag;delete k.filter;}setSoftware({...p,panel:JSON.stringify(q)},'test');});
+ await page.waitForFunction(()=>rtNow()?.C.panel.tags.length===0&&document.getElementById('tuneOlder')?.offsetHeight>0&&document.querySelector('#paneTuning [data-tag="Level"]')&&document.querySelector('#progControls [data-tag="Flight"]'));
+ assert.deepStrictEqual(await tabs(),tagged);
  // no program at all
  await page.evaluate(()=>setSoftware(null,'test'));await page.waitForTimeout(500);await page.waitForFunction(()=>/no flight program/.test(document.getElementById('paneTuning').innerText)&&!document.querySelector('#progControls [data-knob]'));
  assert(await page.locator('#targetSec').isVisible());

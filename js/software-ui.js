@@ -62,7 +62,7 @@ function swKnobLog(what) {
   globalThis.liftlabConsole?.write('info', 'Controls', `${what} (to ${where})`);
 }
 // What the panel is made of: again when it changes (another program, the drone instead of the simulator)
-const swPanelOf = R => R ? JSON.stringify([R.C.panel.tags, R.C.panel.knobs, R.C.panel.show, R.C.panel.pi?.show, !!R.drone, !!R.pi]) : 'none';
+const swPanelOf = R => R ? JSON.stringify([RT_KNOWN.n, R.C.panel.tags, R.C.panel.knobs, R.C.panel.show, R.C.panel.pi?.show, !!R.drone, !!R.pi]) : 'none';
 // The Control tab's first part: the program as it runs, its controls, the values it shows, its log lines
 const SW_PANEL = { C: null, drone: null, at: null };
 function softwarePanel() {
@@ -72,7 +72,8 @@ function softwarePanel() {
   if (!on) { if (host.childElementCount) host.textContent = ''; SW_PANEL.at = null; return; }
   if (document.getElementById('rpane-control').hidden) return;
   const R = rtNow(), C = R ? R.C : null;
-  if (SW_PANEL.at === null || C !== SW_PANEL.C || !!(R && R.drone) !== SW_PANEL.drone) {
+  if (SW_PANEL.at === null || C !== SW_PANEL.C || SW_PANEL.known !== RT_KNOWN.n || !!(R && R.drone) !== SW_PANEL.drone) {
+    SW_PANEL.known = RT_KNOWN.n; if (C && !C.panel.tags.length) rtTagsLoad();   // (a program without tags: LiftLab's)
     SW_PANEL.C = C; SW_PANEL.drone = !!(R && R.drone);
     const key = swPanelOf(R); if (key !== SW_PANEL.at) { SW_PANEL.at = key; swPanelBuild(host, R); }
   }

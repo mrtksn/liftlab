@@ -128,6 +128,7 @@ what its constants are:
 
 - `tab`: `control` is the Control tab on the right (what you fly with), `tuning` the Tuning tab on the left, `lab` only
   the FC lab (knobs the Pi sets). Every constant is in the Tuning tab, whatever its tag's tab.
+- A program without `tags` is grouped by the ones LiftLab's own programs give the same names.
 - A knob without a tag is in the Control tab. A constant no tag names is listed under its own heading.
 
 **Filters**: a knob's `filter` says which filter it sets, so the Tuning tab can draw what the filters leave: `lowpass` (once)

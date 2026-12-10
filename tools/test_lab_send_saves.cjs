@@ -37,6 +37,9 @@ try{
     __drone([{type:0x8B,data:new Uint8Array(tel.buffer)}]);
   });
   assert.strictEqual(await lab(()=>LAB.frame.contentWindow.fcIde.status().target),'drone');
+  // A drone whose program this page doesn't have: both tabs still draw
+  await page.click('#viewSim');await lab(()=>{UI_PANELS.editor.select('tuning');UI_PANELS.readouts.select('control');});await page.waitForTimeout(500);
+  assert(await page.locator('#rtRun').isVisible()&&await page.locator('#tuneHeadSec').isVisible());assert.deepStrictEqual(errors,[]);await page.click('#viewLab');
   // An edit in the lab, then Send
   await lab(()=>LAB.frame.contentWindow.fcIde.agentEdit({sendProbe:'function sendProbe(){return 1;}'},[]));
   assert(await lab(()=>!softwareOf().project.files.sendProbe),'not in the design before Send');

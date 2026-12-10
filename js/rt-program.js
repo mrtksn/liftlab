@@ -191,11 +191,53 @@ function rtTags(list) {
   }
   return out;
 }
+// A program without tags (written before there were any, or by hand) is grouped all the same: its knobs and constants
+// that LiftLab's own programs have too go under the tags those give them. Those programs are examples/fc-ide/NAME.json,
+// so a page loads them once (rtTagsLoad); and the names older versions of them had:
+const RT_TAGS_OLD = {
+  'Height sensing': { rangeGate: 'a range reading further off than this is doubted [m]', rangeTrust: 'doubted for this long, it counts after all [s]' },
+  'Level': { maxTilt: 'the most it leans [rad]' },
+  'Stick strength': { stickYawRate: 'turning at full stick [rad/s]', stickSpeed: 'speed at full stick [m/s]', padSpeed: 'speed at full stick [m/s]', padLean: 'the most the sticks lean it while it holds its place [rad]' },
+  'Safety': { linkLand: 'lands this long after the page went quiet [s]' },
+  'Motors and arming': { armEach: 'each motor\'s own time to start [s]', armStagger: 'between one motor\'s start and the next [s]', armRamp: 'a motor\'s rise to armSpin [s]', armSpin: 'the throttle the motors start at', armKick: 'held there after the last one started [s]', armDrop: 'and down to idle in [s]' },
+  'Set by the Pi': { tuneOn: '', useTuned: '' },
+};
+const RT_KNOWN = { tags: [], knobs: new Map(), n: 0 };   // (n goes up when they are loaded: draw the groups again)
+function rtTagsKnow(panels) {
+  const tags = [], knobs = new Map(), had = new Set();
+  for (const text of panels) {
+    let p; try { p = rtPanel(text); } catch (e) { continue; }
+    for (const t of p.tags) {
+      let to = tags.find(x => x.name === t.name); if (!to) tags.push(to = { ...t, constants: {} });
+      for (const [n, a] of Object.entries(t.constants)) if (!had.has(n)) { had.add(n); to.constants[n] = a; }
+    }
+    for (const k of p.knobs) if (k.tag && !knobs.has(k.name)) knobs.set(k.name, { tag: k.tag, label: k.label });
+  }
+  for (const [name, own] of Object.entries(RT_TAGS_OLD)) {
+    const to = tags.find(t => t.name === name); if (!to) continue;
+    for (const n in own) { if (!had.has(n)) { had.add(n); to.constants[n] = own[n]; } if (!knobs.has(n)) knobs.set(n, { tag: name, label: n }); }
+  }
+  Object.assign(RT_KNOWN, { tags, knobs, n: RT_KNOWN.n + 1 });
+}
+let rtTagsComing = null;
+const rtTagsLoad = () => rtTagsComing ||= Promise.all(RT_EXAMPLES.map(n => fetch(`examples/fc-ide/${n}.json`, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null)))
+  .then(all => { const got = all.filter(Boolean); if (got.length) rtTagsKnow(got.map(p => p.panel)); else rtTagsComing = null; });   // (none came: ask again the next time)
+// The panel with LiftLab's tags, if it has none of its own and they are known; else as it is
+function rtTagsFor(panel, C = {}) {
+  if ((panel.tags || []).length || !RT_KNOWN.tags.length) return panel;
+  const names = Object.keys(C), where = new Map(RT_KNOWN.tags.flatMap(t => Object.keys(t.constants).map(n => [n, t.name])));
+  // (what a constant is, only when the program looks like one of LiftLab's: elsewhere the same name may mean something else)
+  const ours = names.filter(n => where.has(n)).length * 2 >= names.length;
+  // (a constant that is a slider by now has the slider's tag)
+  const tags = RT_KNOWN.tags.map(t => ({ ...t, constants: Object.fromEntries([...Object.entries(t.constants), ...names.filter(n => !where.has(n) && RT_KNOWN.knobs.get(n)?.tag === t.name).map(n => [n, RT_KNOWN.knobs.get(n).label])].map(([n, a]) => [n, ours ? a : ''])) }));
+  return { ...panel, tags, borrowed: true, knobs: panel.knobs.map(k => ({ ...k, tag: k.tag || (k.from === 'pi' ? 'Set by the Pi' : RT_KNOWN.knobs.get(k.name)?.tag) })) };
+}
 // A panel's knobs and the program's constants (text or object) by tag, in the tags' order, then what has none:
 // [{ name, tab, about, knobs, constants: [{ name, value, about }] }], the empty ones left out.
 function rtTagged(panel, constants) {
   let C = constants; try { if (typeof C === 'string') C = JSON.parse(C || '{}'); } catch (e) { C = {}; }
   C = C && typeof C === 'object' ? C : {};
+  panel = rtTagsFor(panel, C);
   const groups = (panel.tags || []).map(t => ({ name: t.name, tab: t.tab, about: t.about, knobs: panel.knobs.filter(k => k.tag === t.name),
     constants: Object.keys(t.constants).filter(n => Object.hasOwn(C, n)).map(n => ({ name: n, value: C[n], about: t.constants[n] })) }));
   const inTag = new Set((panel.tags || []).flatMap(t => Object.keys(t.constants))), loose = panel.knobs.filter(k => !k.tag), rest = Object.keys(C).filter(n => !inTag.has(n));
@@ -639,4 +681,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtTagged, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtTagged, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

@@ -283,6 +283,15 @@ for (const name of ['position-hold-pi', 'position-hold', 'flight-pi']) {   // (t
 }
 let badTag = ''; try { rtPanel({ knobs: [{ name: 'a', kind: 'slider', filter: 'nope' }] }); } catch (e) { badTag = e.message; } CHECK(/filter/.test(badTag), 'a filter role that isn\'t one: refused ' + badTag);
 CHECK(rtTagged(rtPanel({ knobs: [{ name: 'a', kind: 'slider' }] }), { b: 1 }).map(g => [g.tab, g.knobs.length, g.constants.length]).flat().filter(x => x === 1).length === 2, 'without tags: the knob and the constant are still shown');
+// A program without tags is grouped by LiftLab's for the same names: each knob and constant once, under the same tag; names of one's own stay loose
+rtTagsKnow(['flight-pi', 'position-hold-pi', 'position-hold'].map(n => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', n + '.json'), 'utf8')).panel));
+{
+  const P = JSON.parse(flightPr.panel), K = { ...JSON.parse(flightPr.constants), rangeGate: 0.3, stickSpeed: 0.5, mine: 1 }, shape = G => JSON.stringify(G.map(g => [g.name, g.tab, g.knobs.map(k => k.name)]));
+  const with0 = rtTagged(rtPanel(flightPr.panel), JSON.parse(flightPr.constants)); delete P.tags; for (const k of P.knobs) delete k.tag; P.knobs.push({ name: 'own', kind: 'slider' });
+  const G = rtTagged(rtPanel(P), K), of = n => G.find(g => g.constants.some(c => c.name === n))?.name;
+  CHECK(shape(G.filter(g => !['Other controls', 'Not tagged'].includes(g.name))) === shape(with0), 'without tags: the flight program is grouped as with them');
+  CHECK(of('rangeGate') === 'Height sensing' && of('stickSpeed') === 'Stick strength' && of('mine') === 'Not tagged' && G.find(g => g.name === 'Other controls').knobs[0].name === 'own', 'an older version\'s names too; one\'s own stay apart');
+}
 // A recording is log lines with a name, a rate, the first sample's number and the samples
 const smp = rtSamples([{ label: 'samples gyro' }, { value: 999.99994 }, { value: 50 }, { value: [1, 2, 3] }]);
 CHECK(smp.name === 'gyro' && smp.rate === 1000 && smp.first === 50 && smp.values.length === 3 && rtSamples([{ label: 'roll' }, { value: 1 }]) === null, 'a recording\'s line, and one that isn\'t');
