@@ -618,7 +618,7 @@ function setTile(id, value, sub, tone, title) {
 }
 function updateLive() {
   if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected) {
-    setText($('#hudTime'), `t ${fleet.time.toFixed(1)} s · ${running ? 'running' : 'paused'} · ${fleet.drones.length} drones`);
+    setText($('#hudTime'), `t ${fleet.time.toFixed(1)} s · ${running ? 'running' : simPausedWord()} · ${fleet.drones.length} drones`);
     syncSp(); return;
   }
   renderDesignHud();
@@ -669,7 +669,7 @@ function updateLive() {
   }
   const R = qmat(S.q); const { hub } = hubState(R);
   if (!editMode) {
-    setText($('#hudTime'), `t ${S.t.toFixed(1)} s · ${running ? 'running' : 'paused'}`);
+    setText($('#hudTime'), `t ${S.t.toFixed(1)} s · ${running ? 'running' : simPausedWord()}`);
     setText($('#hudPos'), `hub (${hub.map(x => x.toFixed(2)).join(', ')}) m`);
     const vh = hubState(R).vh, gs = Math.hypot(vh[0], vh[1]);
     setText($('#hudCmd'), `speed ${gs.toFixed(1)} m/s · climb ${fmtSign(vh[2])} m/s · heading ${Math.round(setpoint.yaw)}°`);
@@ -938,6 +938,8 @@ function setMode(m, recalc = true) {
 // A choice made here is a change to the design the flight controller loads at start (fc-export.js): fly it from the start.
 const pickMode = m => { if (m === mode) return; setMode(m); doReset(); syncAllocFields(); };
 $('#modeTilt').addEventListener('click', () => pickMode('tilt')); $('#modeMixed').addEventListener('click', () => pickMode('mixed')); $('#modeLevel').addEventListener('click', () => pickMode('level'));
+// Why the 3D view stands still: with the real drone connected the simulator is paused, and it looked like a frozen page
+function simPausedWord() { return typeof droneOn === 'function' && droneOn() ? 'paused: the real drone is connected' : 'paused'; }
 function renderRun() {   // one button: shows pause while running, play while paused
   const b = $('#runBtn'); b.classList.toggle('paused', !running);
   b.setAttribute('aria-label', running ? 'Pause' : 'Run'); b.title = running ? 'Pause (K)' : 'Run (K)';

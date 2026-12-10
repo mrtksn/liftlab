@@ -42,6 +42,9 @@ try{
   assert.strictEqual(await send(),'');await runs();ok('a program sent while it sleeps gets there');
   await lab.locator('#sleepCard input[type=checkbox]').uncheck();await page.waitForFunction(()=>!DL.sleep.auto);await page.waitForTimeout(6500);await state('awake');ok('Auto-sleep off: it stays awake');
   await go(()=>dlCommand('sleep now'));await state('asleep');await go(()=>{DL.watch=()=>{};});await state('awake');await go(()=>{DL.watch=null;});await go(()=>dlCommand('sleep now'));await state('asleep');await go(()=>{fcal.on=true;});await state('awake');await go(()=>{fcal.on=false;});ok('a calibration that reads its sensors wakes it');
+  // The drone card speaks of the drone, not of the paused simulator (whose pilot is armed)
+  const read=async()=>go(()=>{cardRender(true);return [document.getElementById('liveRead').textContent,document.getElementById('liveNote').textContent,document.getElementById('hudTime').textContent,brt.fcState];});
+  {const [r,n]=await read();assert(!/armed/.test(r)&&/^(Ready|Halted|Sleeping)/.test(r),'the card: '+r);assert(/paused while the drone is connected/.test(n),'its note: '+n);ok('the drone card: '+r);}
   // The same row in LiftLab's Control tab; nothing of it in Computers
   await go(()=>LAB.frame.contentWindow.document.getElementById('closeIde').click());await go(()=>UI_PANELS.readouts.select('control'));const row=page.locator('#rtPanelSec .sleep-row');await row.waitFor();
   assert.strictEqual(await page.locator('.sleep-row').count(),1);assert(!(await row.locator('input[type=checkbox]').isChecked()),'the setting, as the FC lab left it');await page.waitForTimeout(400);

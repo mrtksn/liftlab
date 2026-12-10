@@ -342,9 +342,11 @@ function cardRender(force) {
   if (v.pos) bits.push(`height ${v.pos.z.toFixed(1)} m`); else if (v.baro) bits.push(`height ${v.baro.alt.toFixed(1)} m`);
   if (v.attitude) bits.push(`R ${cardDeg(v.attitude.roll)} P ${cardDeg(v.attitude.pitch)}`);
   if (v.mode) bits.push(v.mode.mode);
-  if (!L && !gs.link && brt.ready) bits.push(fcStateWord());           // (no radio in the design: the flight core's own)
+  if (!L && !D && !gs.link && brt.ready) bits.push(fcStateWord());     // (no radio in the design: the flight core's own)
+  // (the drone's own state, not the paused simulator's: that one's "armed" stood here over a drone that wasn't)
+  if (D) { const r = runtimeState(), arm = cardProg('arm'); bits.unshift([r ? r[0] : 'no word from it yet', arm ? `Arm ${rtPilotOn('arm') ? 'on' : 'off'}` : ''].filter(Boolean).join(' · ')); }
   setText($('#liveRead'), bits.join(' · ') || (L ? 'no telemetry yet' : 'no telemetry: the design has no radio'));
-  const al = $('#liveAlert'), why = !L && brt.fcState !== 1 && /won't arm|not level|refus/i.test(brt.fcWhy || '') ? brt.fcWhy : '';
+  const al = $('#liveAlert'), why = !L && !D && brt.fcState !== 1 && /won't arm|not level|refus/i.test(brt.fcWhy || '') ? brt.fcWhy : '';
   const showA = a && a.level > 0 && !(L && live.state === 'connecting');
   al.hidden = !showA && !why;
   if (showA) { setText(al, a.text.charAt(0).toUpperCase() + a.text.slice(1)); al.dataset.tone = a.level >= 2 ? 'bad' : 'warn'; }
@@ -360,6 +362,7 @@ function cardRender(force) {
   if (hb) note = cardExplain(hb);                                     // (the button under the pointer, or in focus: what it is)
   if (!note) note = L ? (!nav && !pad ? `Angle mode: ${live.landing ? 'landing (it sinks until the height stops changing).' : live.fly ? 'W/S climb and sink (let go: it holds the height), A/D turn, the arrows lean.' : 'Arm, then Take off: the keys and pads fly it, W/S climb.'}`
     : `${pad ? `Gamepad: ${live.gp.replace(/\s*\(.*$/, '')}. ` : ''}${nav ? 'The keys and pads move it; Space holds, H flies home.' : ''}`) + slow
+    : D ? 'The simulator is paused while the drone is connected. The switches here are the drone\'s.'
     : brt.pilot.manual ? 'The card\'s switches fly it until the next reset.' : 'The simulator\'s pilot arms and takes off by itself; the switches here take over.';
   const n = $('#liveNote'); setText(n, note); n.dataset.tone = card.msg && now - card.msgT < 6000 ? card.msgTone : '';
   if (card.pos) cardPlace();                                           // (its height changes with what it shows)
