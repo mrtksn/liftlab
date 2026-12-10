@@ -22,6 +22,7 @@ static int m_read(int fd, void *b, size_t n) {
 #define ioctl(fd, q, a) m_ioctl(fd, (unsigned long)(q), (long)(a))
 #define write m_write
 #define read m_read
+#undef _DEFAULT_SOURCE   /* (it defines it itself; glibc has by now) */
 #include "range_tof250.c"
 static int fails; static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); fails += !ok; }
 static tof250_pi T; static double now; static int wrong; static double blind;
