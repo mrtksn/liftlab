@@ -6,7 +6,7 @@ require('./lib.js');
 const fs = require('fs'), path = require('path'), vm = require('vm');
 for (const f of ['rt-program.js', 'fc-bench.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const D = 180 / Math.PI;
-const PROJ = path.join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json');
+const PROJ = process.env.FLIGHT_PROJECT || path.join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json');
 
 // A flight on the bench. opt: constants { name: value } to change, bench { field: value } to change (the bench file's,
 // rope off unless given), calibrated (default true: the level kept in the constants).
@@ -38,6 +38,30 @@ function flightBench(opt = {}) {
   F.saidAny = re => F.said().some(x => re.test(x));
   return F;
 }
+// The rangefinder reading wrongly from now on: fn(the true range, s since now) → what it says (0: nothing), 10 times a
+// second as the real one; between, its last reading stays.
+function rangeFault(B, fn) {
+  const t0 = B.drone.t; let flow = B.drone.flow, said = flow[10], at = -1;
+  Object.defineProperty(B.drone, 'flow', { configurable: true, get: () => flow, set(v) {
+    if (this.t - at >= 0.1) { at = this.t; said = fn(v[10], this.t - t0); }
+    flow = v.slice(); flow[10] = said;
+  } });
+}
+// The air and the camera as they are: frames late s old and noisy (rad/s), a draught that wanders (wind, m/s² RMS).
+// Returns { on } to start and stop the draught. The same seed blows the same wind.
+function roughAir(B, { late = 0.045, noise = 0.06, wind = 0.35, seed = 1 } = {}) {
+  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
+  const D = B.drone, frames = [D.flow], step = D.step, a = [0, 0], air = { on: false };
+  Object.defineProperty(D, 'flow', { configurable: true,
+    get() { while (frames.length > 1 && frames[1][1] <= this.t - late) frames.shift(); return frames[0]; },
+    set(v) { v = v.slice(); if (v[0]) { v[2] += noise * gauss(); v[3] += noise * gauss(); } else v[1] = this.t; frames.push(v); } });
+  D.step = function (us, dt) {
+    step.call(this, us, dt); if (!air.on) return;
+    for (let k = 0; k < 2; k++) { a[k] += -a[k] * dt / 1.5 + wind * Math.sqrt(2 * dt / 1.5) * gauss(); this.v[k] += a[k] * dt; this.a[k] += a[k]; }
+  };
+  return air;
+}
 // The link between the Pi and the flight controller, lag s each way (the bench has none): the Pi sees the flight
 // controller's show as it was lag ago, and what it sets reaches the flight controller lag later.
 function piLag(B, lag) {
@@ -58,7 +82,7 @@ function piLag(B, lag) {
 }
 const fmtV = v => ArrayBuffer.isView(v) || (v && typeof v === 'object' && !Array.isArray(v)) ? (v.length === 1 || Object.keys(v).length === 1 ? fmtV(v[0]) : fmtV(Array.from(Object.values(v)))) : Array.isArray(v) ? '[' + v.map(fmtV).join(', ') + ']' : typeof v === 'number' ? (Math.abs(v) >= 100 || Number.isInteger(v) ? String(Math.round(v * 100) / 100) : v.toFixed(3)) : JSON.stringify(v);
 
-if (typeof module !== 'undefined') module.exports = { flightBench, D };
+if (typeof module !== 'undefined') module.exports = { rangeFault, roughAir, flightBench, D };
 
 if (require.main === module) {
   const F = flightBench();

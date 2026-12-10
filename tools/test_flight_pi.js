@@ -10,7 +10,7 @@
 // drone that oscillates and leaves a good one alone.
 //   node tools/test_flight_pi.js
 'use strict';
-const { flightBench, D } = require('./flight_pi_bench.js');
+const { rangeFault, roughAir, flightBench, D } = require('./flight_pi_bench.js');
 
 let fails = 0;
 const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
@@ -312,6 +312,54 @@ let hover1, liftT1;
   G.run(16, () => { top = Math.max(top, G.z()); });
   CHECK(top < 1.3 && G.saidAny(/no height reading for/) && G.phase() === 2 && G.z() === 0,
     `no ToF and no camera: it climbed to ${f2(top)} m on the accelerometer and barometer, said so, and landed`);
+}
+
+// the rangefinder wrong for a moment, gone for a moment, or over something else than the floor: it keeps its height and
+// its throttle (it took a jump for a climb, cut the throttle to 60 % of the hover and fell, or shot up)
+{
+  const cases = [['0.6 m too far for 0.1 s', (r, t) => t < 0.1 ? r + 0.6 : r], ['0.6 m too far for 0.5 s', (r, t) => t < 0.5 ? r + 0.6 : r], ['0.6 m too far for a second', (r, t) => t < 1 ? r + 0.6 : r],
+    ['1.4 m too far for a second', (r, t) => t < 1 ? r + 1.4 : r], ['0.4 m too near for a second', (r, t) => t < 1 ? r - 0.4 : r], ['a box of 0.35 m under it for 2 s', (r, t) => t < 2 ? r - 0.35 : r], ['a box of 0.22 m', (r, t) => t < 2 ? r - 0.22 : r], ['a box of 0.15 m', (r, t) => t < 2 ? r - 0.15 : r],
+    ['past a table\'s edge, the floor 0.5 m lower', r => r + 0.5], ['nothing for 0.6 s', (r, t) => t < 0.6 ? 0 : r], ['nothing for 2 s, then 0.25 m off for 0.5 s', (r, t) => t < 2 ? 0 : t < 2.5 ? r + 0.25 : r], ['each third reading 0.5 m off', (r, t) => Math.round(t * 10) % 3 === 0 ? r + 0.5 : r], ['0 and right by turns', (r, t) => t < 3 && Math.floor(t / 0.2) % 2 ? 0 : r]];
+  for (const [what, fn] of cases) {
+    const G = flightBench(); G.run(0.5); G.set({ arm: 1, liftHeight: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(9);
+    const z = G.z(), hover = G.show().collective; let lo = 1, hi = 0, dz = 0, v = 0; rangeFault(G.B, fn);
+    G.run(6, () => { const s = G.show(); lo = Math.min(lo, s.collective); hi = Math.max(hi, s.collective); dz = Math.max(dz, Math.abs(G.z() - z)); v = Math.max(v, Math.abs(G.B.drone.v[2])); });
+    CHECK(G.phase() === 5 && lo > 0.78 * hover && hi < 1.25 * hover && dz < (/1.4 m/.test(what) ? 0.45 : 0.3) && v < 0.55, `the rangefinder: ${what}: within ${f2(dz)} m, at most ${f2(v)} m/s, the throttle ${f2(lo)} to ${f2(hi)} (hover ${f2(hover)})`);
+  }
+  // and whatever it takes its climb rate for, it doesn't drop: the throttle down at most by C.aDown (here it is
+  // pushed up for real, which the accelerometer feels)
+  const K = flightBench(); K.run(0.5); K.set({ arm: 1, liftHeight: 1.2 }); K.run(5.5); K.set({ fly: 1 }); K.run(9);
+  const hover = K.show().collective, D = K.B.drone, step = D.step; let lo = 1, top = 0, n = 0;
+  D.step = function (us, dt) { step.call(this, us, dt); if (n++ < 200) { this.v[2] += 5 * dt; this.a[2] += 5; } };
+  K.run(7, () => { lo = Math.min(lo, K.show().collective); top = Math.max(top, K.z()); });
+  CHECK(lo > 0.6 * hover && Math.abs(K.z() - 1.2) < 0.05, `pushed up at 5 m/s² for 0.2 s: the throttle goes down to ${f2(lo)} (hover ${f2(hover)}), up to ${f2(top)} m, and back at ${f2(K.z())} m`);
+}
+
+// the hold itself, as in a room: the camera's frames late and noisy, the link slow, the level 1.2° off, a draught. It
+// stays on its spot (it stood 27 cm off it and wandered 26 cm before it had an I and its own speed estimate)
+{
+  const L = 0.021, level = { levelZ: [-Math.sin(L), 0, Math.cos(L)], levelX: [Math.cos(L), 0, Math.sin(L)] };
+  const hold = (k, bench, seed, lag = 0.03) => {
+    const G = flightBench({ constants: level, piLag: lag, bench }), D = G.B.drone, air = roughAir(G.B, { seed }); G.run(0.5); G.set({ arm: 1, liftHeight: 1, ...k }); G.run(5.5); G.set({ fly: 1 }); G.run(8); air.on = true; G.run(8);
+    let n = 0, off = [0, 0], d2 = 0; const at = [];
+    G.run(15, () => { const s = G.show(); n++; off[0] += s.forwardM; off[1] += s.leftM; at.push([D.p[0], D.p[1]]); });
+    const m = [0, 1].map(i => at.reduce((a, p) => a + p[i], 0) / n); for (const p of at) d2 += (p[0] - m[0]) ** 2 + (p[1] - m[1]) ** 2;
+    air.on = false; G.run(6); const x0 = D.p[0], t0 = D.t; let past = 0, back = 0; D.v[0] += 0.6;
+    G.run(6, () => { const x = D.p[0] - x0; past = Math.min(past, x); if (Math.abs(x) > 0.06) back = D.t - t0; });
+    return { off: Math.hypot(...off) / n, rms: Math.sqrt(d2 / n), past: -past, back, phase: G.phase() };
+  };
+  for (const [what, bench, lag] of [['', { lag: 0.05 }, 0.03], [', slow motors', { lag: 0.08 }, 0.03], [', a slow link', { lag: 0.05 }, 0.04]]) {
+    const R = [77, 154].map(seed => hold({}, bench, seed, lag)), w = k => Math.max(...R.map(r => r[k]));
+    CHECK(R.every(r => r.phase === 5) && w('off') < 0.08 && w('rms') < 0.22 && w('past') < 0.12 && w('back') < 4.5, `position hold in a draught${what}: ${(100 * w('off')).toFixed(0)} cm off its spot, wandering ${(100 * w('rms')).toFixed(0)} cm; shoved at 0.6 m/s: back in ${f2(w('back'))} s, ${(100 * w('past')).toFixed(0)} cm past`);
+  }
+  // on auto-tuned gains the level loop answers slower: the hold softens itself (it swung up at 2 Hz by itself), says so
+  {
+    const G = flightBench({ piLag: 0.015, constants: { rollP: 0.389, rollI: 3.9, rollD: 0.065, pitchP: 0.75, pitchI: 7.26, pitchD: 0.148 } }), air = roughAir(G.B, { seed: 77 });
+    G.run(0.5); G.set({ arm: 1, liftHeight: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); air.on = true; G.run(5); let lean = 0; G.run(15, () => { lean = Math.max(lean, G.lean()); }); air.on = false; G.run(8); let still = 0; G.run(3, () => { still = Math.max(still, G.lean()); });
+    CHECK(G.phase() === 5 && lean < 14 && still < 3 && G.saidAny(/softer than its sliders/), `on auto-tuned gains: it leans ${lean.toFixed(1)}° at most in the draught, ${still.toFixed(1)}° once it's gone, and says it holds softer`);
+  }
+  const soft = hold({ holdP: 1.5, holdI: 0, holdD: 2 }, { lag: 0.05 }, 77), firm = hold({}, { lag: 0.05 }, 77);
+  CHECK(firm.rms < 0.8 * soft.rms && firm.off < 0.5 * soft.off, `its sliders do it: wandering ${(100 * soft.rms).toFixed(0)} cm with hold P 1.5, I 0, D 2; ${(100 * firm.rms).toFixed(0)} cm as they start`);
 }
 
 // the sticks' strength: the sliders stickSpeed, stickTilt, stickClimb and stickTurn, moved while it flies

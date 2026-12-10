@@ -18,7 +18,7 @@ Its ESP32 side (`tick`, at 1 kHz) does these:
   second, too few to time the pushes or see a swing's third harmonic, which the model needs.
 - safety: it stops the motors on its own (below), and lands by itself if the Pi goes quiet in flight
 
-It grew from `position-hold-pi.json`, and keeps its attitude loop, position hold, commands and auto-tune.
+It grew from `position-hold-pi.json`, and keeps its attitude loop, commands and auto-tune.
 
 Load it in the FC lab (**Open**, or paste it), then **Save changes to the design**. On the real drone, **Send** it
 (that saves it to the design too), then **Run**.
@@ -62,7 +62,8 @@ On the Manual throttle the climb keys do nothing: the throttle slider flies it.
 The panel also has these sliders:
 - **lift-off height** `liftHeight`: 0.6 to 2 m, 0.8 by default
 - **lift-off throttle rate** `liftRate`: how fast the throttle rises while it waits to leave the ground, from 0.05 to 1 a second, 0.3 by default
-- **P, I, D**
+- **P, I, D**: the level
+- **hold P, hold I, hold D**: the place ([below](#holding-its-place))
 - **Oscillation guard**: a switch, on by default. Stop leaves it as it is
 - **Manual throttle** with its slider: for tests on a rope. From idle, the slider is the collective and the level is held
 
@@ -98,7 +99,7 @@ refuses to arm, the card shows why and turns the switch back off.
 
 This example uses the toy ESC profile. Match `escStop` (550 µs), `escMin` (1070 µs) and `escMax` (1940 µs) to the board settings and the bench ESC configuration. Zero throttle sends the stop pulse, including during the initial hold and on unselected motors. Positive throttle uses the running range. The normalized motor graph displays both stop and the bottom of the running range as zero. Check the raw output pulses when diagnosing unexpected rotation.
 
-With Arm off, the Flight tab’s **Motor Test** panel drives one selected motor or **All** at the test slider setting while held. Release the button to stop. The panel sends `testMotor` (0 released, 1–4 individual, 5 all) and `testThrottle`. Release the test before arming. Gyro bias learning and calibration pause during a test.
+With Arm off, the Flight tab’s **Motor Test** panel drives one selected motor or **All** at the test slider setting while held. Release the button to stop. With **Keep running** on, a press starts the motor and another stops it. The panel sends `testMotor` (0 released, 1–4 individual, 5 all) and `testThrottle`. Release the test before arming. Gyro bias learning and calibration pause during a test.
 
 The console echoes changes to **Sequential arming** as received by the Pi. The ON or OFF message at Arm shows which mode the sequence uses. Each motor reports its requested pulse width in microseconds at start, ramp-down and idle. A disarm reports the reason and the previous phase. These messages describe commands. A stalled motor can still have a normal idle command because the program has no RPM feedback.
 
@@ -179,6 +180,20 @@ reading for `blindLand` s it lands, as ever.
 So closing the page or pulling the Wi-Fi doesn't stop a flying drone. Take off (off), Stop, Esc and Arm off do, while a page
 reaches the Pi.
 
+## When the rangefinder is wrong
+
+The ToF can read wrongly for a moment, stop for a moment, or look at a chair instead of the floor. The height comes from it,
+the climb rate from the accelerometer:
+
+- A reading more than `rangeJump` (0.2 m) from where the accelerometer says the drone is doesn't count, until they have
+  said so for `rangeSure` (0.8 s). Then it is another floor: the height is from there on above that one, and the height it holds
+  moves along, so the drone stays where it is. The console says "the rangefinder reads another floor (or wrongly)".
+- No reading moves the climb rate by more than `rangePull` (0.06 m) off would.
+- The height control takes the throttle down by at most what `aDown` (2.5 m/s²) needs, about a quarter of the hover.
+
+Until 2026-12-10 half a second of readings 0.6 m too far was taken for a fast climb: the throttle went to 60 % of the hover,
+and the drone fell or, correcting, shot up.
+
 ## On a rope
 
 Asked to climb and not moving for `heldAfter` (1.5 s), it takes itself for held: it says so, stops pulling, and holds
@@ -204,7 +219,7 @@ metre is flown on the IMU alone:
    drift, gently.
 4. **The ToF takes over.** The first good reading (over 0.5 m, tilt-corrected, delay-compensated) snaps the height
    to it. For `rangeFast` (0.5 s) after that it is pulled hard (`hWFast`), then normally (`hW`). A reading far from
-   the estimate (`rangeGate`) is doubted until a few agree. The camera's flow needs a range too: the Pi's position
+   the estimate (`rangeJump`) is doubted until a few agree. The camera's flow needs a range too: the Pi's position
    hold starts `holdAfter` (1 s) after the flow is good, at `minHeight` and up (`autoHold`).
 
 The sticks work all the way up. A drift seen during lift-off can be flown out with the move keys: until the Pi holds,
@@ -214,6 +229,30 @@ without a height reading and lands on the accelerometer. Tilting past `tiltAbort
 
 On the bench with the default settings, it leaves the ground about 1.5 s after Take off and reaches 0.8 m without
 overshoot (0.79 m, climbing at most 0.45 m/s). The second lift-off is quicker (about 1.1 s).
+
+## Holding its place
+
+The Pi holds the drone over one spot on the downward camera's picture (`pi`). Its own P, I and D are sliders, read all the
+time, so tune them in the hover:
+
+| slider | from to | by default | |
+|---|---|---|---|
+| **hold P** `holdP` | 0 to 8 | 4 | m/s² for each metre off the spot: how hard it goes back |
+| **hold I** `holdI` | 0 to 4 | 1.5 | m/s² a second for each metre: leans it against a draught, or a level a little off (at most `holdIMax`, 1.2 m/s²) |
+| **hold D** `holdD` | 0 to 6 | 3.5 | m/s² for each m/s: the brake. Swings slowly past the spot: raise it, or lower P. Trembles: lower it |
+
+The most it leans for that is `holdLean` (0.26, 15°).
+
+The camera's speed is some 50 ms old, 30 times a second, and noisy; held on that alone a firm hold swings. So between the
+frames the speed runs on with the lean (`flowSpeed`), and each frame corrects it by what it was when the frame was taken
+(`flowCorrect`, as fast as `flowW` says).
+
+The hold can be only as firm as the level loop under it can follow. Where the level's P over its D is low (auto-tuned
+gains often), the hold's D flies at no more than `holdLevel` (0.42) of that, with P and I down along; the console then says
+"position hold: softer than its sliders". While auto-tune swings the drone, the hold is at most `tuneHoldP` and `tuneHoldD`.
+
+On the bench, with late and noisy frames, a level 1.2° off and a draught, it wanders 16 cm and stands 3 cm off its spot, and
+a shove of 0.6 m/s is gone in 1.6 s. Before 2026-12-10 (P 1.5, D 2, no I) that was 26 cm, 27 cm and 5.1 s.
 
 ## The oscillation guard
 
@@ -258,6 +297,8 @@ guard on, two cuts (to 60 %) make it level. D turned up to 0.3 buzzes fast: the 
 - a drone too heavy to lift
 - no ToF at all
 - the Pi's program stopping, and the knobs stopping, in flight: the ESP32 lands by itself
+- the rangefinder wrong, gone, or over a box or a table's edge (`rangeFault`)
+- position hold with late, noisy frames and a draught (`roughAir`), also with slow motors, a slow link and auto-tuned gains
 - a 15 ms delay each way between the Pi and the ESP32 (`flightBench({ piLag })`)
 - auto-tune, with and without that delay
 - the oscillation guard, both ways

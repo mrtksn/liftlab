@@ -409,6 +409,9 @@ settings) stay where the person put them. A switch that is a setting, not a way 
 **What LiftLab shows of it** (`js/flight-views.js`, the old FC lab page's pictures):
 
 - **Flight readouts → Motor test**: hold a motor's button (or All) and it spins at the test throttle, disarmed only.
+  With **Keep running** on, a press starts it and the next press stops it; one motor or All at a time, the throttle
+  slider works meanwhile. It stops by itself on Esc, Stop, Arm, a new program, a program that stops or refuses it, and
+  (the Pi's doing, after half a second) when the link to the page goes.
   With a program it goes through the program's own knobs, as it would on the drone: a slider marked
   `"test": "motor"` (1 the first motor, one past the last all of them) and one marked `"test": "throttle"`. The
   starter has them and spins only while disarmed. A design without a program uses the old core's motor test.

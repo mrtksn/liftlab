@@ -105,7 +105,7 @@ function mcalDrawing(list) {
   return g;
 }
 function renderMotorCal() {
-  const box = $('#motorCal'); if (!box || FV.test != null) return;   // (a motor is held: its button stays as it is)
+  const box = $('#motorCal'); if (!box || (FV.test != null && !FV.testKept)) return;   // (a motor is held: its button stays as it is)
   const M = CAL.mot, list = mcalList(), n = list.length, focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
   box.textContent = '';
   box.append(el('p', { class: 'hint', text: 'Finds which output drives which motor, and which way each turns. Put the drone in front of you the way it flies, its front away from you. Spin an output, then tap where you saw it turn.' }));

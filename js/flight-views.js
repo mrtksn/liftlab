@@ -4,7 +4,8 @@
 //   hide), its scale (Auto or Fixed), a crosshair on every chart at the moment hovered, over the last 5 s, 30 s or
 //   5 min. Hovering a chart holds them all still; leaving, they replay quickly up to the present. A click on a chart is
 //   the Hold / Go on button;
-// - the motor test (Flight readouts): hold a motor's button and it spins at the test throttle, disarmed only. A design
+// - the motor test (Flight readouts): hold a motor's button and it spins at the test throttle, disarmed only; with Keep
+//   running on, a press starts it and another stops it. A design
 //   with a program runs it through the program's own knobs (a panel slider marked "test": "motor" and one "test":
 //   "throttle", as the starter has them), the way it would on the drone; one without (the old flight core) straight
 //   to its ESC (simBenchSet);
@@ -16,7 +17,7 @@
 // time and the page's clock at the last frame, for the replay back up to the present.
 const FV_WINS = [5, 30, 300];
 const FV = { rings: new Map(), lastT: -Infinity, charts: [], builtKey: '', hoverT: null, tNow: 0, held: false, hovering: false, hoverGo: false,
-  seen: null, wall: 0, holdBtn: null, group: 'att', win: 30, test: null, testTimer: 0, sel: -1, hits: [] };
+  seen: null, wall: 0, holdBtn: null, group: 'att', win: 30, test: null, testKept: false, testTimer: 0, testR: null, testSet: 0, testIdle: 0, sel: -1, hits: [] };
 const fvStore = {
   get(k, d) { try { const v = localStorage.getItem('liftlab.fv.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('liftlab.fv.' + k, JSON.stringify(v)); } catch (e) {} },
@@ -328,8 +329,27 @@ function fvTestKnobs() {
   return m && t ? { R, m, t } : null;
 }
 const fvArmed = () => { const R = rtNow(); return R ? !!R.C.panel.knobs.find(k => k.kind === 'switch' && /arm/i.test(k.name) && R.knobs[k.name] > 0.5) : brt.fcState === 1 || brt.fcState === 2; };
+const fvTestName = i => i === 'all' ? 'All motors' : actuators()[i]?.name || `Motor ${i + 1}`;
+// Why a motor kept running (no finger on its button) has to stop by itself, or '': the program changed or went to the
+// drone or the simulator, someone let go of its knob (Stop, Esc, a new program), Arm, the program stopped, or it takes
+// the test but turns nothing (it refused it, or stopped the motors: its own reason is in the console).
+function fvTestOver() {
+  if (!FV.testKept) return '';
+  if (rtNow() !== FV.testR) return 'the program it ran on changed';
+  if (fvArmed()) return 'Arm is on';
+  if (!runtimeOn()) return '';
+  const K = fvTestKnobs(), now = performance.now(), st = runtimeState(); if (!K) return 'the program has no motor test';
+  if (FV.testSet && Math.round(K.R.knobs[K.m.name]) !== FV.testSet) return 'it was let go of (Stop, Esc or a new program)';
+  if (st && st[0] !== 'Running' && !(FV.testRan && now - FV.testRan < 1500)) return st[0] === 'Ready' ? 'the program was stopped' : `the program is ${st[0]}${st[1] ? ': ' + st[1] : ''}`;
+  const u = TELEMETRY.sample?.motors, live = !TELEMETRY.source.live || telemetryAge() < 1, asked = FV.testSet && +document.getElementById('fvTestThr').value >= 0.02;
+  const still = live && u && asked && (FV.test === 'all' ? u.every(x => x < 0.01) : u[FV.test] < 0.01);
+  if (!still || (typeof droneOn !== 'function' || !droneOn()) && typeof running !== 'undefined' && !running) FV.testIdle = 0;   // (a paused simulation turns nothing)
+  else if (now - (FV.testIdle ||= now) > 1500) return 'the program doesn\'t spin it: the console says why';
+  return '';
+}
 function fvTestPush() {
   const i = FV.test; if (i == null) return;
+  const over = fvTestOver(); if (over) { fvTestStop(`${fvTestName(i)} stopped: ${over}.`); return; }
   const u = +document.getElementById('fvTestThr').value, n = actuators().length;
   const say = (text, level = 'warning') => {
     const note = document.getElementById('fvTestWhy');
@@ -352,29 +372,52 @@ function fvTestPush() {
     // Run went with this press: the motor is asked for once the program has run a moment. One asked for already as it
     // starts is refused (a held test doesn't come back with a restart: flight-pi.json testBlocked).
     const now = performance.now(), up = !FV.testRan || (st?.[0] === 'Running' && now - (FV.testUp ||= now) >= 300);
-    K.R.knobs[K.m.name] = !up ? 0 : i === 'all' ? n + 1 : i + 1; K.R.knobs[K.t.name] = clamp(u, K.t.min, K.t.max);
+    K.R.knobs[K.m.name] = FV.testSet = !up ? 0 : i === 'all' ? n + 1 : i + 1; K.R.knobs[K.t.name] = clamp(u, K.t.min, K.t.max);
     const starting = FV.testRan && performance.now() - FV.testRan < 800;   // (Run went a moment ago: its state follows)
-    say(st && st[0] !== 'Running' && !starting ? `The program is ${st[0]}. ${st[1]}` : fvArmed() ? 'Turn Arm off to test the motors.' : '');
+    say(st && st[0] !== 'Running' && !starting ? `The program is ${st[0]}. ${st[1]}` : fvArmed() ? 'Turn Arm off to test the motors.' : fvTestRuns());
   } else {
     const why = simBenchSet(i === 'all' ? 0 : i, u);
     if (!why && i === 'all' && brt.bench) { brt.bench.vals = actuators().map(() => u); delete brt.bench.i; }
-    say(why ? 'Not now: ' + why : '');
+    say(why ? 'Not now: ' + why : fvTestRuns());
   }
 }
+const fvTestRuns = () => FV.testKept ? `${fvTestName(FV.test)} ${FV.test === 'all' ? 'keep' : 'keeps'} running until you press again, or Esc.` : '';
 // A program stopped by its panic (Stop, Esc, a link gap) sends nothing to the motors: holding a test button runs it
 // for as long as the button is held, then stops it again. A program you ran yourself keeps running; one in error
-// (stopped: fix it first) and an armed drone are left alone.
-function fvTestStart(i) {
-  FV.testWhy = ''; FV.test = i; FV.sel = i === 'all' ? -1 : i; FV.testRan = FV.testUp = 0;
+// (stopped: fix it first) and an armed drone are left alone. keep: it runs on after the press, until fvTestStop.
+function fvTestStart(i, keep = false) {
+  if (keep && fvArmed()) { setText(document.getElementById('fvTestWhy'), 'Turn Arm off to test the motors.'); return; }
+  if (FV.test == null) FV.testRan = FV.testUp = 0;   // (from one motor straight to another: the program this test ran stays the test's to stop)
+  FV.testWhy = ''; FV.test = i; FV.sel = i === 'all' ? -1 : i; FV.testKept = keep; FV.testR = rtNow(); FV.testSet = FV.testIdle = 0;
   if (runtimeOn() && fvTestKnobs() && !fvArmed() && ['Ready', 'Halted'].includes(runtimeState()?.[0])) {
     FV.testRan = performance.now(); runtimeCtl('run');
   }
-  fvTestPush(); clearInterval(FV.testTimer); FV.testTimer = setInterval(fvTestPush, 100);
+  bgTimer.clear(FV.testTimer); FV.testTimer = bgTimer.every(fvTestPush, 100);   // (on pace in a hidden tab: a motor may be kept running)
+  fvTestPush(); fvTestShow();
 }
-function fvTestStop() {
-  if (FV.test == null) return; FV.test = null; clearInterval(FV.testTimer);
-  if (runtimeOn()) { const K = fvTestKnobs(); if (K) K.R.knobs[K.m.name] = 0; if (FV.testRan) runtimeCtl('stop'); } else simBenchSet(-1, 0);
-  FV.testRan = 0;
+function fvTestStop(said = '') {
+  if (FV.test == null) return;
+  const kept = FV.testKept, R = FV.testR, ran = FV.testRan;
+  FV.test = null; FV.testKept = false; FV.testR = null; FV.testRan = 0; bgTimer.clear(FV.testTimer);
+  const m = R?.C.panel.knobs.find(k => k.test === 'motor'); if (m) R.knobs[m.name] = 0;   // (on the program it ran on, though another may show by now)
+  if (runtimeOn()) { if (ran && rtNow() === R) runtimeCtl('stop'); } else simBenchSet(-1, 0);
+  if (kept) setText(document.getElementById('fvTestWhy'), said);
+  fvTestShow();
+}
+// The buttons as the test is: the one spinning lit (and pressed, with Keep running on), what a press does in its title.
+function fvTestShow() {
+  const sec = document.getElementById('fvTestSec'); if (!sec) return;
+  const keep = !!fvStore.get('testKeep', false), sw = document.getElementById('fvTestKeep');
+  if (sw) swSwitchShow(sw, keep);
+  for (const b of sec.querySelectorAll('[data-test]')) {
+    const on = FV.test != null && String(FV.test) === b.dataset.test, name = b.dataset.name;
+    b.classList.toggle('held', on);
+    if (keep) b.setAttribute('aria-pressed', String(on)); else b.removeAttribute('aria-pressed');
+    b.title = !keep ? `Hold to spin ${name}` : on ? `Stop ${name}` : `Spin ${name} until you press again`;
+  }
+  setText(document.getElementById('fvTestHow'), keep
+    ? 'Disarmed only. Press a motor\'s button to run it at this throttle, again to stop it; another button moves on to that one. Esc, Stop and Arm stop it too.'
+    : 'Disarmed only. Hold a motor\'s button and it spins at this throttle; let go and it stops. With a program, through its own motor test knobs, as on the drone.');
 }
 function fvTestSection() {
   const sec = document.getElementById('fvTestSec'); if (!sec) return;
@@ -383,21 +426,28 @@ function fvTestSection() {
   fvTestStop(); sec.dataset.k = key; sec.textContent = '';
   const thr = el('input', { type: 'range', id: 'fvTestThr', min: 0, max: 1, step: 0.01, value: fvStore.get('testThr', 0.1), 'aria-label': 'Motor test throttle' }), val = el('span', { class: 'rt-v' });
   const showThr = () => { val.textContent = Math.round(+thr.value * 100) + '%'; fvStore.set('testThr', +thr.value); }; thr.addEventListener('input', showThr); showThr();
+  const keepSw = UI.button({ class: 'rt-switch', type: 'button', id: 'fvTestKeep', 'aria-label': 'Keep running' },
+    el('span', { class: 'rt-switch-track', 'aria-hidden': 'true' }, el('i')), el('span', { class: 'rt-switch-lbl' }));
+  keepSw.addEventListener('click', () => { const on = !fvStore.get('testKeep', false); if (FV.test != null) fvTestStop(`${fvTestName(FV.test)} stopped.`); fvStore.set('testKeep', on); fvTestShow(); });
   const btns = el('div', { class: 'lab-motor-btns' });
   const hold = (b, i) => {
-    const up = () => { b.classList.remove('held'); fvTestStop(); };
-    b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} b.classList.add('held'); fvTestStart(i); });
+    const keep = () => !!fvStore.get('testKeep', false); let down = false;
+    const go = () => { down = true; fvTestStart(i); }, up = () => { if (down) { down = false; fvTestStop(); } };
+    b.addEventListener('click', () => { if (keep()) { if (FV.test === i) fvTestStop(`${fvTestName(i)} stopped.`); else fvTestStart(i, true); } });
+    b.addEventListener('pointerdown', e => { if (keep()) return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} go(); });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
-    b.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); b.classList.add('held'); fvTestStart(i); } });
-    b.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); up(); } });
+    b.addEventListener('keydown', e => { if (!keep() && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) go(); } });
+    b.addEventListener('keyup', e => { if (!keep() && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); up(); } });
     b.addEventListener('blur', up);
   };
-  names.forEach((n, i) => { const b = el('button', { type: 'button', title: `Hold to spin ${n || 'M' + (i + 1)}` }, el('i', { style: `background:var(${fvColor(i)})` }), n || 'M' + (i + 1), el('small', { text: `motor ${i + 1}` })); hold(b, i); btns.append(b); });
-  if (names.length > 1) { const b = el('button', { type: 'button', title: 'Hold to spin all of them' }, 'All', el('small', { text: `${names.length} motors` })); hold(b, 'all'); btns.append(b); }
+  names.forEach((n, i) => { const b = el('button', { type: 'button', 'data-test': i, 'data-name': n || 'M' + (i + 1) }, el('i', { style: `background:var(${fvColor(i)})` }), n || 'M' + (i + 1), el('small', { text: `motor ${i + 1}` })); hold(b, i); btns.append(b); });
+  if (names.length > 1) { const b = el('button', { type: 'button', 'data-test': 'all', 'data-name': 'all of them' }, 'All', el('small', { text: `${names.length} motors` })); hold(b, 'all'); btns.append(b); }
   sec.append(el('h2', { 'data-src': 'you' }, 'Motor test'),
-    el('p', { class: 'hint', text: 'Disarmed only. Hold a motor\'s button and it spins at this throttle; let go and it stops. With a program, through its own motor test knobs, as on the drone.' }),
-    el('label', { class: 'rt-knob' }, el('span', { text: 'Throttle' }), thr, val), btns, el('p', { class: 'hint steady', id: 'fvTestWhy', 'aria-live': 'polite' }));
+    el('p', { class: 'hint', id: 'fvTestHow' }),
+    el('label', { class: 'rt-knob' }, el('span', { text: 'Throttle' }), thr, val),
+    el('div', { class: 'rt-knob fv-keep' }, el('span', { text: 'Keep running' }), keepSw), btns, el('p', { class: 'hint steady', id: 'fvTestWhy', 'aria-live': 'polite' }));
   if (!names.length) btns.append(el('p', { class: 'hint', text: 'No motors on the design.' }));
+  fvTestShow();
 }
 
 /* ── the airframe from above (Ground → Telemetry) ── */
@@ -524,4 +574,6 @@ function fvFrame() {
   requestAnimationFrame(fvFrame);
 }
 requestAnimationFrame(fvFrame);
-window.addEventListener('blur', fvTestStop);
+// A held button lets go when the window loses the keyboard; a motor kept running goes on, and Esc stops either.
+window.addEventListener('blur', () => { if (!FV.testKept) fvTestStop(); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && FV.test != null) fvTestStop(`${fvTestName(FV.test)} stopped (Esc).`); }, true);
