@@ -29,4 +29,14 @@ const drone = off => ({ R: {}, t: 1000, off, last: null,
   B.run(3); B.off = 3; const y2 = B.last.yaw; B.run(20); CHECK(Math.abs(B.last.yaw - y2) < 3, `the offset drifts by 3°/s on the ground: learnt again (${(B.last.yaw - y2).toFixed(1)}° off)`);
   B.t = 5; CHECK(B.say(0, true).yaw === 0, 'the ESP32 started again: from 0');
 }
+{
+  // Flying level but for a small wobble, the motors shaking the accelerometer, the telemetry losing up to 0.8 s now and then
+  const S = {}; let t = 100, gap = 0, worst = 0, sum = 0, n = 0; const A = 1.5 * D, w = 10 * Math.PI;
+  for (let i = 0; i < 50 * 300; i++) {
+    t += 0.02; if (gap > 0) { gap -= 0.02; continue; } if (rnd() > 0.49) { gap = (rnd() + 0.5) * 0.8; continue; }
+    const r = A * Math.sin(w * t), s = new Float32Array(21); s.set([0, A * w * Math.cos(w * t) + rnd() * 0.1, rnd() * 0.1, rnd() * 0.04, rnd() * 8, 9.81 * Math.sin(r) + rnd() * 8, 9.81 + rnd() * 8]);
+    const e = Math.abs(dlTilt(S, [0, t], s, false).roll - r / D); worst = Math.max(worst, e); sum += e * e; n++;
+  }
+  CHECK(worst < 20 && Math.sqrt(sum / n) < 5, `hovering level, shaken, with gaps: the bank shown is ${Math.sqrt(sum / n).toFixed(1)}° off, ${worst.toFixed(0)}° at the worst`);
+}
 console.log(fails ? `${fails} FAILED` : 'the drone\'s attitude as shown: ok'); process.exit(fails ? 1 : 0);

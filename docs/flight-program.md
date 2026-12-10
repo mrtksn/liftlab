@@ -34,11 +34,28 @@ The drone card and the flight keys reach the program. These panel knobs carry a 
 | **Sequential arming** | `sequential` (switch, defaults on) | On starts outputs 1 through 4 in order. Off starts all four together. Arm samples this setting once per attempt |
 | drone card **Take off / Land** | `fly` (switch) | on: lifts off to `liftHeight`. Off: lands, then idles |
 | **Hold** (Space), the card's Hold | `stop` (button) | ends any command and holds where it is |
-| W / S (Climb, Descend) | `climb` (stick) | a climb rate, up to `climbMax` (0.5 m/s) at full stick; the height stays where it's let go. From `hMin` (0.6 m) above the floor to `hMax` (2 m); it says when it is at either |
-| the move keys and pad | `roll`, `pitch` (sticks) | while the Pi holds its place: move the hold point at up to `padSpeed` (1 m/s), leaning up to `padLean` (15°). Otherwise they lean it, up to `stickLean` |
-| the turn keys and pad | `yaw` (stick) | turns it, up to `stickYawRate` (1.5 rad/s), then holds the new heading |
+| W / S (Climb, Descend) | `climb` (stick) | a climb rate, up to the slider `stickClimb` (1 m/s) at full stick; the height stays where it comes to rest. From `hMin` (0.6 m) above the floor to `hMax` (2 m), slowing near either; it says when it is at one |
+| the move keys and pad | `roll`, `pitch` (sticks) | while the Pi holds its place: move the hold point at up to the slider `stickSpeed` (2 m/s), leaning up to the slider `stickTilt` (18°); let go, it brakes and holds there. Otherwise they lean it, up to `stickLean` (14°) and `stickTilt` |
+| the turn keys and pad | `yaw` (stick) | turns it, up to the slider `stickTurn` (90°/s), then holds the new heading |
 
-Gentle, Normal and Sport scale how far the keys move the sticks (35 %, 65 %, all): 0.35, 0.65 and 1 m/s.
+Gentle, Normal and Sport scale how far the keys move the sticks (35 %, 65 %, all).
+
+**How strong the sticks are** is four sliders in the FC lab, read all the time: move one in flight, even with a key held, and
+it applies at once.
+
+| slider | from to | by default | at Normal |
+|---|---|---|---|
+| **stick speed** `stickSpeed` | 0.2 to 3 m/s | 2 | 1.3 m/s |
+| **stick lean limit** `stickTilt` | 5 to 25° | 18 | 18° (a limit, not scaled): how hard it speeds up and brakes |
+| **stick climb** `stickClimb` | 0.2 to 1.5 m/s | 1 | 0.65 m/s |
+| **stick turn** `stickTurn` | 20 to 180°/s | 90 | 58°/s |
+
+They start from the panel's `value` each time the page opens. For others to start from, change those in the panel.
+Anything else that flies it (a handset with real sticks) sets the same knobs: `roll`, `pitch`, `yaw` and `climb`, from −1
+to 1, as far as the stick is pushed, and these four.
+
+The faster it moves, the harder the floor is for the camera to follow: raise `stickSpeed` a step at a time. With tracking
+lost (`holdState` 3) the sticks lean it, nothing limits its speed, and let go it levels but coasts until the camera has the floor again.
 
 On the Manual throttle the climb keys do nothing: the throttle slider flies it.
 

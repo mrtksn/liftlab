@@ -451,7 +451,8 @@ dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to
   test knobs, the **Sensors & motors** charts show the drone's measurements, and **Ground → Telemetry** contains the
   artificial horizon: LiftLab's own attitude from the drone's IMU (the design's IMU mounting turns the chip's axes to
   the drone's; the gyro carries it, the accelerometer levels it), or the program's own when its panel names it
-  (`attitude: { roll, pitch, units }`). Without that, LiftLab reckons it from the IMU
+  (`attitude: { roll, pitch, units }`). The program's own is the better one: the drone flies on it, from a
+  thousand samples a second, where LiftLab gets a few, with gaps. Without it, LiftLab reckons it from the IMU
   itself: the heading is the gyro summed from when it connected, and while the drone stands still with its motors
   stopped it learns the gyro's offset, so the heading stays. The Gyro chart shows the readings as they come, offset
   and all. Click the live battery tile to open the **Motors & power** charts.
@@ -476,7 +477,8 @@ sample appear in both views. The runtime sends the IMU readings, battery voltage
 available, motor outputs, and the program's `show` values. Ground's horizon and Flight's attitude chart use `show`
 fields `roll` and `pitch` in degrees, plus `yaw` when the program supplies it. With different field names or units,
 add `"attitude": {"roll":"bank", "pitch":"nose", "yaw":"heading", "units":"rad"}` to the panel and list those
-fields in `show`. Yaw is optional. For Wi-Fi power measurements LiftLab reads the Pi's `power` reply, which labels
+fields in `show`. Yaw is optional (`null`: the heading is LiftLab's own). `"when": {"show":"cal", "is":2}` uses them only
+while that value is so (the program is calibrated, say), and LiftLab's own otherwise. For Wi-Fi power measurements LiftLab reads the Pi's `power` reply, which labels
 each monitored battery by its configured role.
 
 On the Wi-Fi runtime link, **Ground → Telemetry** can cap the rate of ESP32 and Pi snapshots and omit

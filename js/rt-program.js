@@ -217,6 +217,8 @@ function rtPanel(panel) {
         (attitude.yaw != null && !show.includes(attitude.yaw))) {
       throw new Error('panel: attitude fields must be listed in show');
     }
+    const w = attitude.when;   // (the program knows its attitude only while this value is that: calibrated, say)
+    if (w != null && (typeof w !== 'object' || !show.includes(w.show) || !Number.isFinite(w.is))) throw new Error('panel: attitude: when is { "show": a value in show, "is": a number }');
   }
   const piSets = knobs.filter(k => k.from === 'pi').length;
   if (piSets > RT_PI_OUT_MAX) throw new Error(`panel: ${piSets} knobs "from": "pi"; the Pi's program sets at most ${RT_PI_OUT_MAX}`);
@@ -275,6 +277,7 @@ const rtCoverWhy = (panel, flags) => panel?.pi?.cover && !(flags & (panel.pi.cov
 // The existing hover projects show roll and pitch in degrees. Custom panels can name other fields or use radians.
 function rtShownAttitude(show, mapping = null) {
   const fields = Object.fromEntries(show);
+  if (mapping?.when && fields[mapping.when.show] !== mapping.when.is) return undefined;
   const { roll = 'roll', pitch = 'pitch', yaw = 'yaw', units = 'deg' } = mapping || {};
   const scale = units === 'rad' ? 180 / Math.PI : 1;
   if (!Number.isFinite(fields[roll]) || !Number.isFinite(fields[pitch])) return undefined;

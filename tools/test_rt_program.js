@@ -80,6 +80,11 @@ CHECK(events.some(e => e.kind === 'trig'), 'trace() fires its step');
 const angles = [['roll', 12], ['pitch', -7]];
 const attitude = rtShownAttitude(angles);
 CHECK(attitude?.roll === 12 && attitude.pitch === -7 && !('yaw' in attitude), 'default attitude fields use degrees and preserve missing yaw');
+{
+  const A = rtPanel({ show: ['roll', 'pitch', 'cal'], attitude: { roll: 'roll', pitch: 'pitch', yaw: null, when: { show: 'cal', is: 2 } } }).attitude, at = cal => rtShownAttitude([['roll', 5], ['pitch', 1], ['cal', cal]], A);
+  CHECK(at(2).roll === 5 && !('yaw' in at(2)) && at(0) === undefined, 'attitude.when: only while the program knows its attitude');
+  let bad = ''; try { rtPanel({ show: ['roll', 'pitch'], attitude: { roll: 'roll', pitch: 'pitch', when: { show: 'cal', is: 2 } } }); } catch (e) { bad = e.message; } CHECK(/when/.test(bad), 'attitude.when of a value not shown is refused');
+}
 const customAttitude = rtPanel({ show: ['bank', 'nose'], attitude: { roll: 'bank', pitch: 'nose', units: 'rad' } }).attitude;
 CHECK(Math.abs(rtShownAttitude([['bank', Math.PI / 6], ['nose', 0]], customAttitude).roll - 30) < 1e-8, 'custom attitude fields convert radians to degrees');
 CHECK(rtShownAttitude([['roll', 12]]) === undefined, 'a missing pitch leaves the horizon unavailable');
@@ -154,13 +159,13 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
 {
   const ex = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json'), 'utf8')), mine = JSON.parse(JSON.stringify(ex));
   const C0 = JSON.parse(ex.constants), P0 = JSON.parse(ex.panel);
-  delete C0.awayLand; C0.linkLand = 3; delete C0.padSpeed; Object.assign(C0, { stickSpeed: 0.5, levelZ: [0.01, 0.02, 0.99], levelX: [1, 0, 0], idle: 0.2, armPeak: 1.3, mineOnly: 7 });
-  delete P0.pi.cover; P0.knobs.find(k => k.name === 'kp').value = 1.1; P0.knobs.push({ name: 'lamp', kind: 'switch' });
+  delete C0.awayLand; C0.linkLand = 3; delete C0.stickLeash; Object.assign(C0, { padSpeed: 0.5, levelZ: [0.01, 0.02, 0.99], levelX: [1, 0, 0], idle: 0.2, armPeak: 1.3, mineOnly: 7 });
+  delete P0.pi.cover; delete P0.attitude; P0.knobs = P0.knobs.filter(k => !/^stick[A-Z]/.test(k.name)); P0.knobs.find(k => k.name === 'kp').value = 1.1; P0.knobs.push({ name: 'lamp', kind: 'switch' });
   mine.constants = JSON.stringify(C0); mine.panel = JSON.stringify(P0); mine.files.climb = 'function climb(st, knobs, dt) { return 0; }'; mine.files.own = 'function own(knobs) { return C.mineOnly * knobs.lamp; }';
   const u = rtUpdateProject(mine, ex), C1 = JSON.parse(u.project.constants), p = JSON.parse(u.project.panel), kp = p.knobs.find(k => k.name === 'kp');
   CHECK(rtLikeness(mine, ex) > 0.9 && u.functions.join() === 'climb' && u.project.files.climb === ex.files.climb && !!u.project.files.own, 'Update: the changed function is taken, one of your own stays');
-  CHECK(C1.idle === 0.2 && C1.armPeak === 1.3 && C1.levelZ[0] === 0.01 && C1.mineOnly === 7 && C1.awayLand === 0 && C1.awayVolts === 3.3 && !('linkLand' in C1) && C1.padSpeed === 1 && !('stickSpeed' in C1) && u.dropped.sort().join() === 'linkLand,stickSpeed', 'the constants keep their values (calibration, arming); new ones come, unused ones go');
-  CHECK(kp.value === 1.1 && p.pi.cover.show === 'phase' && !('seconds' in p.pi.cover) && p.knobs.some(k => k.name === 'lamp') && !rtCompile(u.project).errors.length, 'the panel: its starting values and own knob stay, the cover comes; it compiles');
+  CHECK(C1.idle === 0.2 && C1.armPeak === 1.3 && C1.levelZ[0] === 0.01 && C1.mineOnly === 7 && C1.awayLand === 0 && C1.awayVolts === 3.3 && !('linkLand' in C1) && C1.stickLeash === 0.2 && !('padSpeed' in C1) && u.dropped.sort().join() === 'linkLand,padSpeed', 'the constants keep their values (calibration, arming); new ones come, unused ones go');
+  CHECK(kp.value === 1.1 && p.pi.cover.show === 'phase' && !('seconds' in p.pi.cover) && p.attitude.roll === 'roll' && p.knobs.find(k => k.name === 'stickClimb').value === 1 && p.knobs.some(k => k.name === 'lamp') && !rtCompile(u.project).errors.length, 'the panel: its starting values and own knob stay, the cover comes; it compiles');
   const again = rtUpdateProject(u.project, ex); CHECK(!again.functions.length && !again.added.length && !again.dropped.length && !again.panel, 'updated once: nothing more to update');
   CHECK(rtLikeness({ files: { tick: '' }, panel: '{}' }, ex) < 0.6, 'a project of your own isn\'t taken for one of the examples');
 }

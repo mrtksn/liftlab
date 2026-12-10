@@ -33,6 +33,13 @@ try{
       const after=sent.slice(n0+1),ide=LAB.frame?.contentWindow?.document,sw=ide&&[...ide.querySelectorAll('#knobs .ide-knob')].find(x=>/^Arm$/.test(x.querySelector('.nm').textContent));
       const out={early,n:names.length,before,after,arm:at('arm'),fly:at('fly'),kp:at('kp'),lh:at('liftHeight'),shown:sw?.querySelector('button').getAttribute('aria-pressed'),flown:flown.map(Math.fround)};
       DL.rt.knobs.arm=0;if(LAB.frame)sw?.querySelector('button').click();await wait(200);out.off=sent.at(-1)[at('arm')];
+      // a slider moved in flight in the FC lab, Climb held: in the next frames, and the gauge shows the program's own attitude
+      if(known&&LAB.frame){
+        const row=[...ide.querySelectorAll('#knobs .ide-knob')].find(x=>x.querySelector('.nm').title==='stickClimb'),inp=row.querySelector('input');
+        out.was=sent.at(-1)[at('stickClimb')];inp.value='1.4';inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));await wait(200);out.climb=sent.at(-1)[at('stickClimb')];
+      }
+      const S=D.C.panel.show,say=(cal,roll)=>{const f=new Float32Array(32+4+S.length);f[0]=(tel.n+=5);f[1]=f[0]/1000;f[2]=4;f[8]=known?D.id:12345;f[9]=4;f[10]=S.length;f[16]=5;f[17]=8;f[36+S.indexOf('cal')]=cal;f[36+S.indexOf('roll')]=roll;batch(0x8B,new Uint8Array(f.buffer));return TELEMETRY.sample.attitude;};
+      out.level=say(2,3);out.before=out.before;out.uncal=say(0,3);
       return out;
     },known);
     const what=`${lab?'the FC lab open':'LiftLab'}, ${known?'the design\'s program':'another program'}`;
@@ -42,6 +49,8 @@ try{
       assert(r.after.length>3&&r.after.every(v=>v[r.arm]===1&&v[r.fly]===1&&v[r.kp]===Math.fround(1.2)&&v[r.lh]===Math.fround(1.1)),what+': then every frame has the drone\'s own switches and sliders');
       assert.deepStrictEqual(r.after.at(-1),r.flown,what+': all of them, so the Pi lets go of them');
       if(lab)assert.strictEqual(r.shown,'true',what+': the FC lab shows Arm on');
+      if(lab)assert.deepStrictEqual([r.was,r.climb],[1,Math.fround(1.4)],what+': stick climb moved in flight reaches the drone');
+      assert(r.level.roll===3&&Number.isFinite(r.level.yaw)&&r.uncal.roll!==3,what+': the gauge shows the attitude the drone flies on, once calibrated: '+JSON.stringify([r.level,r.uncal]));
       assert.strictEqual(r.off,0,what+': Arm off there is the person\'s');
     }else assert(r.after.every(v=>!(v[r.arm]>0)),what+': its own switches left as they were');
     assert.deepStrictEqual(errors,[]);await page.close();
