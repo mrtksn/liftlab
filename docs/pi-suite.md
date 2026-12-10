@@ -117,11 +117,17 @@ The **flow** program (`dfb_flow`, not at boot; commented out in `liftlab.conf.ex
 optical flow. It reads the camera raw (V4L2, no ISP or libcamera: a Pi Zero can't spare the CPU), 30 frames a second,
 a 256 px patch from the middle binned to 64 px, and sends one `flow ...` reading a frame to `dfb_pi`'s command port,
 which keeps them (`liftlab send flight flow`: how many, how good, the latest). Run it niced (`nice -n 10`) so the
-flight program comes first. Before the readings mean anything, calibrate the lens against the gyro: motors off,
-`liftlab send flight flowcal start`, rock the drone by hand (roll and pitch, the camera over one spot of a textured
-floor, in good light) for about 40 s, then `liftlab send flight flowcal`: it gives `dfb_flow`'s `--rad-px`, whether
-the picture is mirrored (`--mirror`), how the camera is turned against the body, and the camera's delay against the
-gyro.
+flight program comes first. Before the readings mean anything, calibrate the flow against the gyro, from LiftLab:
+Computers → **Calibration**, step 3 ([hardware-wiring.md](hardware-wiring.md#motors-and-optical-flow)). It puts the readings
+right in `dfb_pi`, so `dfb_flow`'s `--rad-px` and `--mirror` can stay as they are.
+
+By hand, the same fit: motors off, `liftlab send flight flowcal start R0 R1 ... R8`, rock the drone (roll and pitch,
+the camera over one spot of a textured floor, in good light) for about 40 s, then `liftlab send flight flowcal`: it
+gives `dfb_flow`'s `--rad-px`, whether the picture is mirrored (`--mirror`), how the camera is turned against the body,
+and the camera's delay against the gyro. The nine numbers are the IMU's mount (board to body, row by row): the ESP32
+sends its gyro in the board's own axes. Without them those are taken for the drone's, which is right only for a board
+fitted square and the right way up: an upside-down one makes the picture look mirrored. `flowcal data` gives the fit
+as numbers (`runner/pi/flow_in.h`).
 
 With `--frames 14682` it also serves every tenth frame (`--frames-every`) as a small balanced colour picture, 320 × 240,
 to a reader on the Pi's own port 14682 (`runner/pi/frame_out.h`); `dfb_pi` sends each ToF reading to port 14683 (the IMU

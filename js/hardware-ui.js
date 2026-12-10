@@ -9,6 +9,8 @@ function hardwareNumber(label,value,change,min,max) {
   inp.addEventListener('change',()=>{const v=Number(inp.value);if(Number.isFinite(v))change(v);});return hardwareField(label,inp);
 }
 function hardwareText(label,value,change){const inp=UI.input({type:'text','aria-label':label,value});inp.addEventListener('change',()=>change(inp.value.trim()));return hardwareField(label,inp);}
+// Another flow sensor, or its own program set otherwise: what Calibration measured of it no longer holds
+const FLOW_UNMEASURED={flowScale:undefined,flowMirror:undefined,turnAt:undefined};
 function hardwareDetails(key,title,...children){const d=UI.details({title,class:'hw-advanced',open:HW_UI.open.has(key),onToggle:open=>{if(open)HW_UI.open.add(key);else HW_UI.open.delete(key);}},...children);const board=/^(?:timing|driver)(\d+)$/.exec(key);if(board)d.dataset.hwBoard=board[1];return d;}
 function hardwareCard(name,kind,connection,board,...children){return UI.card({class:'hw-device'},el('div',{class:'hw-device-title'},el('b',{text:name}),el('span',{class:'hw-kind',text:kind})),board,hardwareField('Connection',el('span',{class:'hw-connection',text:connection})),...children);}
 // The flight board's ESC configuration: what its PWM ESC outputs send. A preset fills the fields; editing one makes
@@ -119,7 +121,7 @@ function renderHardware() {
     }
     const defs=DEVICE_PROFILES[c.kind],def=defs[p.driver],i2c=I2C_SENSOR_KINDS.includes(c.kind),custom=p.driver==='custom';
     const card=hardwareCard(c.name,SENSOR_KINDS[c.kind],i2c?'I²C · SDA + SCL':c.kind==='fix'?(p.port==='/dev/serial0'?'UART NMEA · Pi GPIO 14/15':'Serial NMEA · USB adapter'):c.kind==='flow'&&p.driver==='picam'?'Pi camera (CSI) · dfb_flow':'Simulation only',board,
-      hardwareField('Device / driver',hardwareSelect(c.name+' device','hw-driver-'+c.id,Object.entries(defs).map(([k,d])=>[k,d.label]),p.driver,v=>update({driver:v,address:v==='custom'?(p.address||({imu:0x68,baro:0x77,mag:0x1e}[c.kind])):defs[v].addresses[0]||0}))));
+      hardwareField('Device / driver',hardwareSelect(c.name+' device','hw-driver-'+c.id,Object.entries(defs).map(([k,d])=>[k,d.label]),p.driver,v=>update({...(c.kind==='flow'?FLOW_UNMEASURED:{}),driver:v,address:v==='custom'?(p.address||({imu:0x68,baro:0x77,mag:0x1e}[c.kind])):defs[v].addresses[0]||0}))));
     if(i2c&&owner){
       card.append(sensorBusFields(owner,c),el('p',{class:'hint',text:'Shared with all I²C sensors on '+owner.name+'. Changing either pin updates the whole bus.'}));
       if(def.addresses.length)card.append(hardwareField('I²C address',hardwareSelect(c.name+' I2C address','hw-address-'+c.id,def.addresses.map(a=>[a,a?'0x'+a.toString(16):'Auto address']),p.address,v=>update({address:Number(v)}))));
@@ -129,10 +131,11 @@ function renderHardware() {
     if(c.kind==='fix')card.append(hardwareText(c.name+' serial port',saved.port||'/dev/ttyUSB0',v=>update({port:v})),el('p',{class:'hint',text:saved.port==='/dev/serial0'?'GPS TX → Pi GPIO 15 (RX), GPS RX ← GPIO 14 (TX), share GND. The flight link must use another port.':'GPS TX → USB adapter RX; GPS RX ← adapter TX (if needed); share GND. A USB adapter uses no Pi GPIO. Use /dev/serial0 for the fixed GPIO 14/15 UART.'}));
     if(c.kind==='flow'&&p.driver!=='picam')card.append(el('p',{class:'hint',text:'Simulated only. A Raspberry Pi camera looking down (CSI) is the real one: choose Pi camera.'}));
     if(c.kind==='flow'&&p.driver==='picam')card.append(hardwareDetails('flowcam'+c.id,'Camera and lens',
-      hardwareNumber(c.name+' radians per pixel',saved.radPx??0.004,v=>update({radPx:v}),0.0002,0.05),
-      hardwareField('Picture mirrored',hardwareSelect(c.name+' mirrored','hw-mirror-'+c.id,[['0','No'],['1','Yes (left–right)']],String(saved.mirror?1:0),v=>update({mirror:v==='1'}))),
+      hardwareNumber(c.name+' radians per pixel',saved.radPx??0.004,v=>update({radPx:v,...FLOW_UNMEASURED}),0.0002,0.05),
+      hardwareField('Picture mirrored',hardwareSelect(c.name+' mirrored','hw-mirror-'+c.id,[['0','No'],['1','Yes (left–right)']],String(saved.mirror?1:0),v=>update({mirror:v==='1',...FLOW_UNMEASURED}))),
       hardwareNumber(c.name+' frames a second',saved.fps??30,v=>update({fps:v}),5,90),
-      el('p',{class:'hint',text:'dfb_flow reads the camera raw (V4L2) and sends dfb_pi one reading a frame. Measure the lens on the drone: motors off, liftlab send flight flowcal start, rock it by hand over a textured floor, then flowcal: it gives radians per pixel, mirroring, and how the camera is turned (set that as its mount in Airframe). A downward rangefinder (TOF250) on this Pi gives the height.'})));
+      el('p',{class:'hint',text:'dfb_flow reads the camera raw (V4L2) and sends dfb_pi one reading a frame. Calibration measures how it is turned and puts its readings right, so these can stay as they are; changing one means measuring again. A downward rangefinder (TOF250) on this Pi gives the height.'})));
+    if(c.kind==='flow'&&def.id>0)card.append(UI.button({class:'btn sm',type:'button',text:'Measure it: Calibration',title:'Computers → Calibration: how the sensor is turned, whether it reads mirrored or to another scale',onclick:()=>calOpen('flowCalFold')}));
     if(c.kind==='imu'&&owner&&ESP_PROFILES[owner.kind]){
       const lv=saved.level==null||saved.level==='boot'?'boot':saved.level==='off'?'off':'trim';
       const box=hardwareDetails('level'+c.id,'Level',hardwareField('Which way is level',hardwareSelect(c.name+' level','hw-level-'+c.id,[['boot','As it sits at power-up (keep it level and still then)'],['off','The mount as set in Airframe'],['trim','A fixed trim (to start on a slope)']],lv,v=>update({level:v==='trim'?(lv==='trim'?saved.level:'0,0'):v}))));
@@ -140,15 +143,12 @@ function renderHardware() {
       box.append(el('p',{class:'hint',text:lv==='boot'?'At power-up the flight controller measures the gyro’s offset and takes the way it sits as level: a sensor fitted tilted, even on its edge, is trimmed out. Start it on a level surface.':lv==='off'?'Level is what the IMU mount in Airframe says; a sensor fitted tilted shows as a tilt.':'What a level drone reads, in degrees: the flight controller reports it after `level` (the drone card’s Level here, the Pi panel’s L key), to keep for a start on a slope.'}));
       box.append(hardwareNumber('Board turned about straight up (°)',saved.levelYaw??0,v=>update({levelYaw:v}),-180,180),el('p',{class:'hint',text:'Gravity says which way is up, not which way the board faces: tilt the drone by hand with LiftLab connected: the 3D view should tilt the same way. If roll and pitch swap, set 90 or −90 here (level_yaw=); if both turn the wrong way, 180. 0: as the airframe’s IMU mount says.'}));
       card.append(box);
-      // the IMU's calibration (acc_bias=, acc_scale=, gyro_bias=): Tune → Sensor calibration measures it
+      // the IMU's calibration (acc_bias=, acc_scale=, gyro_bias=): Computers → Calibration measures it
       const k=saved.cal, ok=sensorCalOk(k), f3=(a,m,d)=>a.map(x=>(x*m).toFixed(d)).join(', ');
-      const cbox=hardwareDetails('imucal'+c.id,'Calibration'+(ok?' · measured':''),el('p',{class:'hint',text:ok?`Measured ${k.at?new Date(k.at).toLocaleString():''}${k.fitted?'':' (one gain for all three axes)'}. Offsets ${f3(k.accBias,1000/G,0)} mg, gains ${f3(k.accScale,1,4)}, gyro offset ${f3(k.gyroBias,R2D,2)} °/s, in the board’s own axes.`:'Not calibrated: at power-up the flight controller measures the gyro’s offset and a gain that makes the accelerometer read 1 g lying still. Sensor calibration below measures the offsets and gains, and which way the board sits.'}));
+      const cbox=hardwareDetails('imucal'+c.id,'Calibration'+(ok?' · measured':''),el('p',{class:'hint',text:ok?`Measured ${k.at?new Date(k.at).toLocaleString():''}${k.fitted?'':' (one gain for all three axes)'}. Offsets ${f3(k.accBias,1000/G,0)} mg, gains ${f3(k.accScale,1,4)}, gyro offset ${f3(k.gyroBias,R2D,2)} °/s, in the board’s own axes.`:'Not calibrated: at power-up the flight controller measures the gyro’s offset and a gain that makes the accelerometer read 1 g lying still. Calibration (in this tab) measures the offsets and gains, and which way the board sits.'}));
       if(saved.cal)cbox.append(UI.button({class:'btn sm',type:'button',text:'Clear calibration',title:'Forget the measured offsets and gains (the mount in Airframe stays)',onclick:()=>update({cal:undefined})}));
       card.append(cbox);
-      // Sensor calibration (sensor-cal-ui.js): the mount and the offsets and gains from still poses, kept in the design
-      const sfold=UI.details({class:'hw-advanced',id:'sensorCalFold',title:[el('span',{text:'Sensor calibration'}),el('small',{id:'sensorCalSum'})],open:HW_UI.open.has('scal'),
-        onToggle:open=>{if(open)HW_UI.open.add('scal');else HW_UI.open.delete('scal');}},el('div',{id:'sensorCal'}));
-      card.append(sfold);
+      card.append(UI.button({class:'btn sm',type:'button',text:'Measure it: Calibration',title:'Computers → Calibration: which way the board sits, its offsets and gains',onclick:()=>calOpen('sensorCalFold')}));
       // the IMU's supply on a GPIO (imu_power=): a chip latched up by a spike answers nothing until its power goes
       const pw=Number.isInteger(saved.powerPin)?saved.powerPin:-1;
       const pbox=hardwareDetails('imupow'+c.id,'Power switch',pinPicker(owner,c.name+' power GPIO','hw-imupow-'+c.id,pw,'imupow'+c.id,pinsFor(owner)));
@@ -278,7 +278,7 @@ function renderHardware() {
   for(const msg of errors)report.append(el('p',{class:'bad',text:msg}));for(const msg of warnings)report.append(el('p',{class:'hint',text:msg}));
   if(!errors.size&&!warnings.size)report.append(el('p',{class:'hint',text:'Wiring checks passed. Install uses these saved connections.'}));
   report.append(el('p',{class:'hint',text:'Flight outputs and I²C sensor drivers run on the flight-core ESP. Distributed outputs, Pi I²C sensor drivers and physical optical-flow drivers remain unsupported.'}));box.append(report);
-  if(typeof renderSensorCal==='function')renderSensorCal();   // (the IMU card's Sensor calibration, built again with it)
+  if(typeof calRender==='function')calRender();   // (the Calibration section follows the parts)
 }
 function renderGroundHardware(box,C){
   const g=groundHardware(C);if(!g)return;

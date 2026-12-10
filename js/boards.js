@@ -234,14 +234,17 @@ function boardImage(b, srcs) {
   if (extra) for (const [k, sig] of Object.entries(extra.sigs)) samples.push({ key: k, args: [{}, zeroOf(sig.args[1]), 0.01] });   // (a program: its inputs at zero)
   return rnImage(P, { tests: rnMakeTests(P, samples, 600) });
 }
-// The navigation's config (nav_core.h): mass, where the barometer, GPS antenna and flow camera sit, which it has.
-function navConfigBlob() {
+// The navigation's config (nav_core.h): mass, where the barometer, GPS antenna and flow sensor sit, which it has. For the
+// drone (drone.dnc, dfb_pi) the flow sensor's mount also puts its readings right: its scale and mirroring as measured
+// (flow-cal.js matrix). The simulator's (sim) reads true, so there it's the mount alone.
+function navConfigBlob(sim) {
   const nav = boardOf('nav');
   const baro = sensorsOf('baro')[0], fix = sensorsOf('fix').find(c => wiredTo(c) === nav), flow = sensorsOf('flow').find(c => wiredTo(c) === nav);
   const pos = c => c && c.known ? poseOf(c, restAngle).p : [0, 0, 0];
   const flowR = flow && flow.known ? m3m(poseOf(flow, restAngle).R, eulerR(flow.mount[0], flow.mount[1], flow.mount[2])) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
   const refs = (baro ? 1 : 0) | (fix ? 2 : 0) | (flow ? 4 : 0);
-  return f32Blob(0x434E4644, [ctlModel().m, ...pos(baro), ...pos(fix), ...pos(flow), ...flowR, PILOT_LEVELS.sport.h, refs]);
+  const fw = flow && !sim ? computers().wiring?.parts?.[flow.id] : null, flowM = fw ? FlowCal.matrix(flowR, fw.flowScale || 1, !!fw.flowMirror) : flowR;
+  return f32Blob(0x434E4644, [ctlModel().m, ...pos(baro), ...pos(fix), ...pos(flow), ...flowM, PILOT_LEVELS.sport.h, refs]);
 }
 // The Pi's config (learn_core.h learn_config): the IMU's position, the throw's hand height, each motor's heat
 // model, the battery.
@@ -303,7 +306,7 @@ function boardsStart() {
     if (b.tasks.includes('core') && w.fc_setup(af.length)) { brt.err = 'Flight core: ' + cstr(w, w.why_ptr()); brt.fcWhy = brt.err; return; }
     if (b.tasks.includes('core') && w.fc_vref) w.fc_vref(designVref());   // (the tables are for the design's pack)
     if (b.tasks.includes('nav')) {
-      const cb = navConfigBlob(); new Uint8Array(w.memory.buffer, w.ncfg_ptr(), cb.length).set(cb);
+      const cb = navConfigBlob(true); new Uint8Array(w.memory.buffer, w.ncfg_ptr(), cb.length).set(cb);
       if (w.nav_setup(cb.length)) { brt.err = 'Navigation: ' + cstr(w, w.nav_why_ptr()); return; }
     }
     if (b.tasks.includes('learn') || b.tasks.includes('super')) {

@@ -229,6 +229,7 @@ function rtKeepConstants(R, parts) {
       localStorage.setItem(key, JSON.stringify(pr));   // (the lab, if open, takes it up: its storage event)
     }
   } catch (e) { return; }
+  if (R.drone && keep.levelZ && keep.levelX && typeof calFromProgram === 'function') calFromProgram(keep);   // (the design's IMU sits that way: the gauge, the simulated drone)
   // On the drone: the program it runs, with these, goes back onto it at once (it keeps it in flash: through a restart)
   if (R.drone && typeof dlSendProgram === 'function' && DL.prog) {
     const snap = DL.prog.snap, c = JSON.parse(snap.constants || '{}');

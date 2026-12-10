@@ -81,8 +81,9 @@ static int open_serial(const char *dev, int baud) {
   return fd;
 }
 
-/* The flow camera's mount from the design's navigation file (nav_core.h: 'DFNC', 1, then 21 floats: mass, the
- * barometer's and the fix's places, the camera's place (3) and its mount (9, camera → body), top speed, references;
+/* The flow sensor's mount from the design's navigation file (nav_core.h: 'DFNC', 1, then 21 floats: mass, the
+ * barometer's and the fix's places, the flow sensor's place (3) and its mount (9, sensor → body; its scale and
+ * mirroring undone in it too, so not always a rotation: js/flow-cal.js matrix), top speed, references;
  * its CRC-32). 0, or −1 with why. */
 typedef struct { int have; float pos[3], R[9]; } flow_mount;
 static int flow_mount_load(flow_mount *M, const char *path, char *why, int wn) {
@@ -94,7 +95,7 @@ static int flow_mount_load(flow_mount *M, const char *path, char *why, int wn) {
   float v[21]; memcpy(v, b + 8, sizeof v);
   const int refs = (int)(v[20] + 0.5f) & 7;
   memcpy(M->pos, v + 7, sizeof M->pos); memcpy(M->R, v + 10, sizeof M->R);
-  M->have = (refs & 4) && M->R[8] > 0.999f;   /* (a camera that looks straight down, as the flow's two rates assume) */
+  M->have = (refs & 4) && M->R[8] > 0.999f;   /* (a sensor that looks straight down, as the flow's two rates assume) */
   return 0;
 }
 

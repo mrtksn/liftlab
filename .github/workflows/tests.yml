@@ -25,6 +25,8 @@ jobs:
       - run: node tools/test_board_install.js
       - run: node tools/test_hardware_wiring.js
       - run: node tools/test_sensor_cal.js
+      - run: node tools/test_flow_cal.js
+      - run: node tools/test_calibration.js
       - run: node tools/test_thrust_test.js
       - run: node tools/test_tune_suggest.js
       - run: node tools/test_board_pinouts.js

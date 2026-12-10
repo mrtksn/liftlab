@@ -1,11 +1,10 @@
 'use strict';
-// The IMU's Sensor calibration (its card in Computers): the IMU's mount and its accelerometer's offsets and gains, from
+// The IMU's Sensor calibration (Computers → Calibration, step 1): the IMU's mount and its accelerometer's offsets and gains, from
 // still poses (the maths: sensor-cal.js). Each Measure asks the flight controller for "imucal": on the real drone over
 // the drone link as "esp32 imucal" (dfb_pi passes it on; the ESP32's runtime answers as a report, "esp32: imucal …"),
 // in the simulator as the drone card's typed commands go (cardTextOut). It averages a second of its IMU as the chip
-// reads it and answers. Apply keeps the result in the design: the mount on the IMU part (Airframe:
-// the airframe's imu_R), the offsets and gains with its wiring (acc_bias=, acc_scale=, gyro_bias=), and Level set to
-// the mount (level=off), so whichever way the drone sits at power-up (on a rope, on a slope) it knows which way is up.
+// reads it and answers. Apply keeps the result in the design: the mount on the IMU part, the offsets and gains with its
+// wiring (acc_bias=, acc_scale=, gyro_bias=), and in the flight program's own level (calibration-ui.js calSetMount).
 // On the real drone, Upload settings puts it there.
 
 const scal = { poses: {}, busy: '', msg: '', tone: '', applied: false };
@@ -55,27 +54,18 @@ async function scalMeasure(id) {
 function scalApply() {
   const r = scalResult(), c = scalImu();
   if (!r || r.error || !c) return;
-  // the part's mount, so that its pose on the drone times the mount is the measured turn (sensor → body)
-  const P = poseOf(c, restAngle).R;
-  c.mount = eulerFromR(m3m(m3T(P), r.mount)).map(x => +x.toFixed(2)); c.known = true;
-  edited(c, 'mount');
   const k = { accBias: r.bias.map(x => +x.toFixed(5)), accScale: r.scale.map(x => +x.toFixed(5)), gyroBias: r.gyro.map(x => +x.toFixed(6)), fitted: r.fitted, at: Date.now() };
-  editWiring(w => { w.parts[c.id] = { ...w.parts[c.id], cal: k, level: 'off', levelYaw: 0 }; }, c.id);
+  const said = calSetMount(r.mount, k);           // (the design, its flight program, the drone's: calibration-ui.js)
   scal.applied = true;
-  scalNote(scalWhere() === 'live'
-    ? 'Saved in the design: the IMU\'s mount (Airframe), its offsets and gains, and Level as the mount. Upload settings puts it on the drone (its ESP32 restarts).'
-    : 'Saved in the design: the IMU\'s mount (Airframe), its offsets and gains, and Level as the mount. The simulator flies it now; on the real drone, Upload settings (connected) or Install puts it there.', 'ok');
+  scalNote(`Saved in the design${said ? ', ' + said : ''}: which way the IMU sits, its offsets and gains. The simulated drone has it now${scalWhere() === 'live' ? '; Upload settings puts it on the drone (its ESP32 restarts)' : '; connected, Upload settings puts it on the drone'}.`, 'ok');
 }
 // Upload settings (the drone card's: cardUploadStart), with how it goes here too: the card's progress line while it
 // runs, then how it ended. One at a time: the buttons wait while it runs.
-const scalUploading = () => typeof cardUp !== 'undefined' && cardUp.on;
+const scalUploading = () => CAL.busy || (typeof cardUp !== 'undefined' && cardUp.on);
 async function scalUpload() {
   if (scalUploading()) return;
-  const why = typeof cardUploadStart === 'function' ? cardUploadStart() : 'no drone card';
-  if (why) { scalNote(why, 'bad'); scalGSync(); return; }
-  while (scalUploading()) { scal.msg = cardUp.said || 'Uploading the design…'; scal.tone = ''; renderSensorCal(); scalGSync(); await new Promise(r => setTimeout(r, 300)); }
-  const ok = card.msgTone !== 'bad' && card.msgTone !== 'warn';
-  scalNote(card.msg ? (ok ? '✓ ' : '') + card.msg : 'Upload settings finished.', ok ? 'ok' : 'bad'); scalGSync();
+  const r = await calUpload(t => { scalNote(t); scalGSync(); });
+  scalNote((r.ok ? '✓ ' : '') + r.text, r.ok ? 'ok' : 'bad'); scalGSync();
 }
 // The guide's card shows the section's message while it's done (after Apply, during and after the upload).
 function scalGSync() { if (typeof scalG !== 'undefined' && scalG.done) { scalG.msg = scal.msg; scalG.tone = scal.tone; scalGRender(); } }
@@ -84,7 +74,7 @@ function renderSensorCal() {
   const box = $('#sensorCal'); if (!box) return;
   const c = scalImu(), where = scalWhere(), r = scalResult();
   const n = SensorCal.POSES.filter(p => scal.poses[p.id]).length;
-  setText($('#sensorCalSum'), !c ? 'no IMU' : scal.applied ? 'applied' : n ? `${n} of ${SensorCal.POSES.length} poses` : computers().wiring?.parts?.[c.id]?.cal ? 'calibrated' : '');
+  if (n && !scal.applied) setText($('#sensorCalSum'), `${n} of ${SensorCal.POSES.length} poses`);
   const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
   box.textContent = '';
   box.append(el('p', { class: 'hint', text: 'Measures which way the IMU board really sits (its mount, the heading too) and its accelerometer\'s offset and gain on every axis, from a few still poses. Props off. Hold each pose still for a second while it measures.' }));

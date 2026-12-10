@@ -192,6 +192,7 @@ function buildComputers() {
   const inspect=UI.button({class:'btn sm',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching the flight',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
   pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},addMenu.node,viewSeg,inspect)),
     section('computerBoardsSec','Boards','',list('boardList')),
+    section('computerCalSec','Calibration','',...(typeof calSection==='function'?calSection():[])),
     section('computerPowerSec','Power','',list('computerPower')),
     section('computerSensorsSec','Sensors','',list('computerSensors')),
     section('computerElecSec','Other electronics','',list('computerElec')),

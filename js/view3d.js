@@ -539,7 +539,7 @@ function updateScene(selected = true) {
   drone.position.set(...hub);
   if (editMode) drone.quaternion.set(0, 0, 0, 1);            // edit in body axes: level, nose along +X
   else drone.quaternion.set(S.q[1], S.q[2], S.q[3], S.q[0]);
-  // Tune → Sensor calibration's guide (sensor-cal-guide.js): the drone held where it was, showing the pose to take
+  // Computers → Calibration's guide (sensor-cal-guide.js): the drone held where it was, showing the pose to take
   const guide = selected && !editMode && typeof scalGuideView === 'function' ? scalGuideView() : null;
   if (guide) { drone.position.set(...guide.at); drone.quaternion.set(guide.q[1], guide.q[2], guide.q[3], guide.q[0]); }
   const live = !editMode;

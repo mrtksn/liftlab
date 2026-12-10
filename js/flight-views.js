@@ -328,7 +328,10 @@ function fvTestPush() {
         : 'The program has no motor test. Add panel sliders marked "test": "motor" and "test": "throttle", then handle them in tick.', 'error');
       return;
     }
-    K.R.knobs[K.m.name] = i === 'all' ? n + 1 : i + 1; K.R.knobs[K.t.name] = clamp(u, K.t.min, K.t.max);
+    // Run went with this press: the motor is asked for once the program has run a moment. One asked for already as it
+    // starts is refused (a held test doesn't come back with a restart: flight-pi.json testBlocked).
+    const now = performance.now(), up = !FV.testRan || (st?.[0] === 'Running' && now - (FV.testUp ||= now) >= 300);
+    K.R.knobs[K.m.name] = !up ? 0 : i === 'all' ? n + 1 : i + 1; K.R.knobs[K.t.name] = clamp(u, K.t.min, K.t.max);
     const starting = FV.testRan && performance.now() - FV.testRan < 800;   // (Run went a moment ago: its state follows)
     say(st && st[0] !== 'Running' && !starting ? `The program is ${st[0]}. ${st[1]}` : fvArmed() ? 'Turn Arm off to test the motors.' : '');
   } else {
@@ -341,7 +344,7 @@ function fvTestPush() {
 // for as long as the button is held, then stops it again. A program you ran yourself keeps running; one in error
 // (stopped: fix it first) and an armed drone are left alone.
 function fvTestStart(i) {
-  FV.testWhy = ''; FV.test = i; FV.sel = i === 'all' ? -1 : i; FV.testRan = 0;
+  FV.testWhy = ''; FV.test = i; FV.sel = i === 'all' ? -1 : i; FV.testRan = FV.testUp = 0;
   if (runtimeOn() && fvTestKnobs() && !fvArmed() && ['Ready', 'Halted'].includes(runtimeState()?.[0])) {
     FV.testRan = performance.now(); runtimeCtl('run');
   }

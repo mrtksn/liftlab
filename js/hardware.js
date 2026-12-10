@@ -5,7 +5,7 @@ const DEVICE_PROFILES = {
   baro: { auto: { label: 'Auto-detect BMP180 / BMP280 / BME280', id: 0, addresses: [0,0x77,0x76] }, bmp280: { label: 'BMP280 / BME280', id: 1, addresses: [0x76,0x77] }, bmp180: { label: 'BMP180 / BMP085', id: 2, addresses: [0x77] } },
   mag: { none: { label: 'No hardware driver', id: -1, addresses: [0] }, hmc: { label: 'HMC5883L', id: 1, addresses: [0x1e] } },
   fix: { nmea: { label: 'NMEA GPS → Pi serial port', id: 0, addresses: [] } },
-  flow: { sim: { label: 'Simulation only (no hardware driver)', id: -1, addresses: [] }, picam: { label: 'Pi camera looking down (dfb_flow)', id: 1, addresses: [] } },
+  flow: { sim: { label: 'Simulation only (no hardware driver)', id: -1, addresses: [] }, picam: { label: 'Pi camera looking down (dfb_flow)', id: 1, addresses: [], check: 'Is its program running (liftlab start flow), and the camera found (liftlab logs flow)?' } },
   tof: { tof250: { label: 'TOF250', id: 1, addresses: [0x52, ...Array.from({length:112},(_,i)=>i+8).filter(a=>a!==0x52)] } },
 };
 const I2C_SENSOR_KINDS = ['imu', 'baro', 'mag', 'tof'];
@@ -430,6 +430,7 @@ function hardwarePlan(C, comps, b) {
   const core = C.boards.find(x => x.tasks.includes('core'));
   for (const c of comps.filter(x => ['motor','joint','sensor'].includes(x.type))) {
     const p = hardwarePart(C,c,comps);
+    if (c.type === 'sensor' && c.kind === 'flow' && p.flowScale != null && !(p.flowScale > 0.05 && p.flowScale < 20)) errors.push(c.name + ': flow scale: 0.05 to 20 (Calibration measures it)');
     if (c.type === 'motor' || c.type === 'joint') {
       if (!core || p.board !== core.id) errors.push(c.name + ': motor/servo output must be on the flight-core board; distributed outputs are not implemented');
       (c.type === 'motor' ? motors : servos).push(p.pin);
@@ -447,7 +448,7 @@ function hardwarePlan(C, comps, b) {
       if (c.kind === 'flow' && p.driver === 'picam') {
         if (!b.kind.startsWith('pi') || !b.tasks.includes('nav')) errors.push(c.name + ': the Pi camera\'s flow (dfb_flow) runs on the Pi with the navigation');
         const r = Number(p.radPx ?? 0.004), f = Number(p.fps ?? 30);
-        if (!(r > 0.0002 && r < 0.05)) errors.push(c.name + ': lens: radians per pixel 0.0002 to 0.05 (flowcal measures it)');
+        if (!(r > 0.0002 && r < 0.05)) errors.push(c.name + ': lens: radians per pixel 0.0002 to 0.05 (0.004 is a start; Calibration puts the readings right)');
         if (!(f >= 5 && f <= 90)) errors.push(c.name + ': frames a second: 5 to 90');
       }
       if (c.kind === 'mag' && p.driver === 'none') warnings.push(c.name + ': simulated compass only; choose HMC5883L for hardware');
@@ -566,7 +567,7 @@ function radioWiringRow(b,bus,esp,r) {
   if(kind==='serial')return {device:'Serial line',connection:esp?(bus.crsfRx>=0?'GPIO '+bus.crsfRx:'Not connected')+' (RX) ← the line\'s output; '+(bus.crsfTx>=0?'GPIO '+bus.crsfTx:'Not connected')+' (TX) → its input':(bus.receiverPort||'/dev/ttyUSB1')+' · a serial port',note:(r.baud||115200)+' baud'+(['',', one way at a time',', up only',', down only'][+r.half]||'')+' · laser, fibre, infrared, a radio modem or a wire · share GND'};
   return {device:'ExpressLRS receiver',connection:esp?(bus.crsfRx>=0?'GPIO '+bus.crsfRx:'Not connected')+' (RX) ← receiver TX; '+(bus.crsfTx>=0?'GPIO '+bus.crsfTx:'Not connected')+' (TX) → receiver RX':(bus.receiverPort||'/dev/ttyUSB1')+' · USB serial adapter',note:'CRSF UART · share GND'};
 }
-// An IMU calibration as Tune → Sensor calibration saves it (wiring.parts[imu].cal): three numbers each, in the ranges
+// An IMU calibration as Computers → Calibration saves it (wiring.parts[imu].cal): three numbers each, in the ranges
 // the firmware takes (config.c acc_bias, acc_scale, gyro_bias).
 const sensorCalOk = k => !!k && [['accBias', x => Math.abs(x) <= 4], ['accScale', x => x > 0.7 && x < 1.4], ['gyroBias', x => Math.abs(x) <= 0.35]]
   .every(([f, ok]) => Array.isArray(k[f]) && k[f].length === 3 && k[f].every(x => Number.isFinite(x) && ok(x)));
@@ -589,7 +590,7 @@ function hardwareSettings(plan) {
   if(plan.servoConfigs.length) lines.push('servo_center='+csv(plan.servoConfigs.map(s=>s.center)),'servo_us_per_rad='+csv(plan.servoConfigs.map(s=>s.scale)));
   // the IMU's supply on a GPIO (wiring version 19): only once set, so a design without one still installs on older firmware
   if(sensors.imu && Number.isInteger(sensors.imu.powerPin)) lines.push(sensors.imu.powerPin>=0?'imu_power='+sensors.imu.powerPin+(sensors.imu.powerLevel===0?',0':''):'imu_power=-1');
-  // the IMU's calibration (wiring version 20; Tune → Sensor calibration): only once measured, so a design without one still installs on older firmware
+  // the IMU's calibration (wiring version 20; Computers → Calibration): only once measured, so a design without one still installs on older firmware
   if(sensors.imu && sensorCalOk(sensors.imu.cal)) lines.push('acc_bias='+csv(sensors.imu.cal.accBias),'acc_scale='+csv(sensors.imu.cal.accScale),'gyro_bias='+csv(sensors.imu.cal.gyroBias));
   const mag=sensors.mag;if(mag) lines.push('mag_matrix='+csv(mag.matrix),'mag_bias='+csv(String(mag.bias||'0,0,0').split(',')),'mag_scale='+csv(String(mag.scale||'1,1,1').split(',')));
   return lines;

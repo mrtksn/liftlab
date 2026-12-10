@@ -73,7 +73,7 @@ over 45° (14 for the rest).
 ### Sensor calibration
 
 Everything above is measured again at each power-up from however the drone happens to sit, and none of it is kept:
-start it on a rope or a slope and it doesn't know which way is up. **Tune → Sensor calibration** measures the IMU
+start it on a rope or a slope and it doesn't know which way is up. **Computers → Calibration**, step 1, measures the IMU
 once and keeps it, from still poses, props off, connected to the drone:
 
 1. **Level, right way up** and **Nose up** (30° or more): the board's whole mount, from which way gravity points in
@@ -102,10 +102,41 @@ armed. Without all six side poses, only the mount and one gain for all three axe
 - the mount on the IMU part, so the airframe's `imu_R` and the 3D view have the board as it really sits;
 - `acc_bias=X,Y,Z` (m/s²), `acc_scale=X,Y,Z` and `gyro_bias=X,Y,Z` (rad/s) on the IMU card, in the board's axes.
   The gyro's offset is still measured at power-up when it's still; the saved one is for a start while moving.
-- **Level** set to the mount (`level=off`) and `level_yaw` to 0, so how it sits at power-up no longer matters.
+- the flight program's own level (`levelZ`, `levelX`), if it has one: no Set level and Set nose up needed after it.
 
 **Upload settings** (or Install) puts it on the drone. The IMU card shows the calibration and can clear it. Needs flight
 firmware with wiring version 20.
+
+### Motors and optical flow
+
+**Computers → Calibration** has three steps, in order. The front is the side lifted in step 1, for all of them.
+
+1. **Which way is up and forward**: the sensor calibration above.
+2. **Which motor is where**: props off, spin one output at a time, tap where it turned and which way. Apply gives each
+   motor in the design the GPIO that spins it, and its direction (and `yawSign`, in a flight program that has it). On a
+   quad it refuses directions that can't hold a heading (motors diagonally across must turn the same way).
+3. **How the optical flow sensor sits**: connected, the program stopped, props off. Tilt the drone by hand over a
+   patterned floor in good light, half a metre up or more: nose up and down, then side to side. It ends by itself once
+   the angle holds still within 1°. It works on the readings, whatever sensor sends them: a camera through `dfb_flow`,
+   or another program that sends `dfb_pi` its `flow T DT FX FY Q` lines (rad/s; `runner/pi/flow_in.h`).
+
+**Put it on the drone** uploads the settings and restarts `dfb_pi` if its `drone.dnc` changed.
+
+Each result goes everywhere it's used at once (`js/calibration.js`): the design, so the gauge and the simulated drone
+have the board and the flow sensor as they really sit; a flight program's own level (`levelZ`, `levelX`), in the
+design, in the FC lab's edits and on the drone; and the bench. The program's own **Set level** and **Set nose up**, on
+the drone, set the IMU in the design the same way. If the two still differ by more than 5°, step 3 says so first.
+
+How the flow is fitted: turning alone moves the floor past the sensor by exactly the angle turned, so the Pi fits the
+readings against the gyro (`flowcal`, `runner/pi/flow_in.c`). That gives the sensor's turn, whether it reads mirrored,
+and how many times the real rate it reads. `drone.dnc` carries all three as one matrix, and `dfb_pi` puts every reading
+right with it, so the sensor's own program needs no change. A slide or a swing on a rope also moves the sensor, and
+what that does to the reading depends on the height. The little a hand adds leaves the angle right but can put the
+scale off by 10–20%, so the scale only changes when it is more than 25% off. Another sensor, or its program set
+otherwise, means measuring again. It needs a `dfb_pi` that takes the IMU's mount (`tools/deploy_pi.sh`).
+
+Distances (the motors' spacing, where the sensors sit) and the weight aren't measured: turning the drone by hand
+shows them no better than the hand's own sway. They stay in Airframe, from a ruler and a scale.
 
 ### When the IMU stops answering
 

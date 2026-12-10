@@ -47,7 +47,8 @@ The panel also has these sliders:
 - **Oscillation guard**: a switch, on by default. Stop leaves it as it is
 - **Manual throttle** with its slider: for tests on a rope. From idle, the slider is the collective and the level is held
 
-Calibrate once. Disarmed and still, press **Set level** on level ground, then lift the nose 30 to 70° and press
+Calibrate once. LiftLab's **Computers → Calibration** does it (and puts it in the simulated drone too), or the program
+by itself: disarmed and still, press **Set level** on level ground, then lift the nose 30 to 70° and press
 **Set nose up**. The program logs `levelZ` and `levelX`, and LiftLab sends the program the drone runs straight back
 to it with them in its constants (the console says "keeping levelZ … on the drone"). The ESP32 keeps that program in
 flash, so the calibration lasts through restarts and reboots. The FC lab project gets the same constants.
