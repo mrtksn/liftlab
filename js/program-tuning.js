@@ -39,9 +39,11 @@ function tuningBuild(pane, R, pr) {
   find.addEventListener('input', () => { SW_FIND.q = find.value.trim().toLowerCase(); tuningFind(pane); });
   head.append(el('p', { class: 'hint', text: 'Sliders work at once, in flight too. Constants are part of the program: they take effect when you save them, on the ground.' }), find);
   // (an older flight program, or one written by hand: grouped by the tags LiftLab's own give the same names)
-  if (!panel.knobs.some(k => k.filter)) {
-    const newer = R.drone && (() => { try { return rtPanel(softwareOf().project.panel).knobs.some(k => k.filter); } catch (e) { return false; } })();
-    head.append(el('p', { class: 'tune-note', id: 'tuneOlder', text: newer ? 'The drone flies an older program than the design: the filter sliders and the vibration recording come with the design\'s. In the FC lab: Send changes to the drone.' : 'This program has no filter sliders and no vibration recording. If it is LiftLab\'s flight program, the newest has them: in the FC lab press Update (your constants stay)' + (R.drone ? ', then Send.' : ', then Save.') }),
+  const roles = kn => kn.filter(k => k.filter).map(k => k.filter), has = roles(panel.knobs);
+  if (!has.includes('follow')) {
+    const what = has.length ? 'a notch that follows the motors' : 'filter sliders, a notch that follows the motors, and the vibration recording';
+    const newer = R.drone && (() => { try { return roles(rtPanel(softwareOf().project.panel).knobs).includes('follow'); } catch (e) { return false; } })();
+    head.append(el('p', { class: 'tune-note', id: 'tuneOlder', text: newer ? `The drone flies an older program than the design, without ${what}. In the FC lab: Send changes to the drone.` : `This program is without ${what}. If it is LiftLab's flight program, the newest has ${has.length ? 'it' : 'them'}: in the FC lab press Update (your constants stay)` + (R.drone ? ', then Send.' : ', then Save.') }),
       UI.button({ class: 'btn', type: 'button', id: 'tuneLab', text: 'Open the FC lab', onclick: () => openFcLab() }));
   }
   // (the groups with sliders first, then those that are only constants)
@@ -108,7 +110,7 @@ function tuningBar(R) {
   const key = JSON.stringify([m, e, why, TUNE_UI.msg]); if (bar.dataset.key === key) return; bar.dataset.key = key;
   bar.textContent = ''; bar.hidden = !m.length && !e.length && !TUNE_UI.msg;
   if (TUNE_UI.msg) bar.append(el('p', { class: 'hint', role: 'status', 'data-tone': TUNE_UI.tone, text: TUNE_UI.msg }));
-  if (m.length) bar.append(el('div', { class: 'tune-bar-row' }, el('span', { text: `${tuningMany(m.length, 'slider')} moved`, title: m.join(', ') }),
+  if (m.length) bar.append(el('div', { class: 'tune-bar-row' }, el('span', { text: `${tuningMany(m.length, 'setting')} changed`, title: m.join(', ') }),
     UI.button({ class: 'btn', type: 'button', id: 'tuneBack', text: 'Put back', title: 'Back to where the program starts them', onclick: () => { for (const n of m) runtimeKnob(n, TUNE_UI.start[n]); TUNE_UI.msg = ''; swKnobLog(`${m.join(', ')}: put back`); } }),
     UI.button({ class: 'btn primary', type: 'button', id: 'tuneKeep', text: 'Keep', title: 'The program starts with them where they are now, here and in the design. Fine in flight: nothing changes for the drone', onclick: tuningKeep })));
   if (e.length) bar.append(el('div', { class: 'tune-bar-row' }, el('span', { text: `${tuningMany(e.length, 'constant')} changed`, title: e.join(', ') }),
@@ -136,11 +138,19 @@ function tuningSave() {
 /* ── the vibration, and what the filters leave of it ── */
 // A recording's line from the program (software.js runtimeLogs)
 function tuningSamples(R, line) {
+  // (where the notch that follows the motors is, 4 times a second; over a recording, where it was then)
+  if (line.name === 'notch') { const t = performance.now() / 1000; TUNE_UI.follow = { hz: line.values[0], t }; if (TUNE_UI.rec && t - TUNE_UI.rec.t < 0.5) TUNE_UI.rec.follow = line.values[0]; return; }
   if (line.name !== 'gyro') return;
   TUNE_UI.rec = GyroSpectrum.add(TUNE_UI.rec, line, performance.now() / 1000);
   TUNE_UI.spec = GyroSpectrum.spectrum(TUNE_UI.rec); TUNE_UI.recFrom = R.drone ? 'the drone' : 'the simulator';
 }
-const tuningFilters = R => { const F = {}; for (const k of R.C.panel.knobs) if (k.filter && k.filter !== 'record') F[k.filter] = +(R.knobs[k.name] ?? k.value); return F; };
+// (a notch that follows the motors: where it is now; for a recording, where it was then, or where it would go)
+const tuningFollow = () => TUNE_UI.follow && performance.now() / 1000 - TUNE_UI.follow.t < 1.5 ? TUNE_UI.follow.hz : null;
+function tuningFilters(R) {
+  const F = {}; for (const k of R.C.panel.knobs) if (k.filter && k.filter !== 'record') F[k.filter] = +(R.knobs[k.name] ?? k.value);
+  if (F.follow > 0.5) F.notch = Math.round(TUNE_UI.rec?.follow ?? (TUNE_UI.spec && GyroSpectrum.peak(TUNE_UI.spec)?.hz) ?? tuningFollow() ?? 0);
+  return F;
+}
 function tuningFigureBuild() {
   const cv = el('canvas', { id: 'tuneVib', role: 'img', tabindex: '0', 'aria-label': 'The gyro\'s shaking by frequency' });
   const at = e => { const b = cv.getBoundingClientRect(); TUNE_UI.hover = Math.max(0, Math.min(1, (e.clientX - b.left - 30) / (b.width - 38))) * 500; tuningFigure(rtNow(), true); };
@@ -155,7 +165,9 @@ function tuningFigure(R, now) {
   const cv = document.getElementById('tuneVib'); if (!cv || !R || !cv.clientWidth) return;
   const S = TUNE_UI.spec, F = tuningFilters(R), rate = TUNE_UI.rec?.rate || 1000, W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1, css = fvCss;
   const recording = !!TUNE_UI.rec && TUNE_UI.rec.n < 2000 && performance.now() / 1000 - TUNE_UI.rec.t < 1.5;
-  const key = JSON.stringify([F, TUNE_UI.rec?.n, TUNE_UI.rec?.t, recording, W, H, dpr, css('--panel'), TUNE_UI.hover]); if (key === TUNE_UI.drawn) return; TUNE_UI.drawn = key;
+  const follows = F.follow > 0.5, live = follows ? tuningFollow() : null, nk = R.C.panel.knobs.find(k => k.filter === 'notch'), wk = R.C.panel.knobs.find(k => k.filter === 'width'), fk = R.C.panel.knobs.find(k => k.filter === 'follow');
+  if (nk) document.querySelector(`#paneTuning [data-knob="${nk.name}"]`)?.closest('.rt-knob').classList.toggle('is-idle', follows);
+  const key = JSON.stringify([F, live && Math.round(live), TUNE_UI.rec?.n, TUNE_UI.rec?.t, recording, W, H, dpr, css('--panel'), TUNE_UI.hover]); if (key === TUNE_UI.drawn) return; TUNE_UI.drawn = key;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const P = { l: 30, r: 8, t: 8, b: 18 }, pw = W - P.l - P.r, ph = H - P.t - P.b, X = f => P.l + f / 500 * pw, D = F.dterm != null && F.dterm < 160;
@@ -171,7 +183,7 @@ function tuningFigure(R, now) {
   const line = (of, color, dash) => { g.strokeStyle = css(color); g.lineWidth = 1.75; g.setLineDash(dash || []); g.lineJoin = 'round'; g.beginPath(); ids.forEach((i, n) => { const y = Y(S.size[i] * of(S.hz[i])); if (n) g.lineTo(X(S.hz[i]), y); else g.moveTo(X(S.hz[i]), y); }); g.stroke(); g.setLineDash([]); };
   document.getElementById('tuneVibD').hidden = !D;
   const say = document.getElementById('tuneVibSay'), at = document.getElementById('tuneVibAt'), todo = document.getElementById('tuneVibDo');
-  const late = GyroSpectrum.delay(F, rate), lateD = GyroSpectrum.delay(F, rate, true), cost = `The filters make the answer ${late.toFixed(1)} ms late${D ? `, D ${lateD.toFixed(1)} ms` : ''}.`;
+  const late = GyroSpectrum.delay(F, rate), lateD = GyroSpectrum.delay(F, rate, true), cost = (follows ? live ? `The notch follows the motors: it is at ${live.toFixed(0)} Hz now. ` : 'The notch follows the motors while the program runs. ' : '') + `The filters make the answer ${late.toFixed(1)} ms late${D ? `, D ${lateD.toFixed(1)} ms` : ''}.`;
   if (!S) { setText(at, ''); setText(say, (recording ? 'Recording… ' : TUNE_UI.rec ? 'Too much of the recording was lost on the link: record again. ' : 'Press Record vibration in a steady hover, or with a motor test running: two seconds, and nothing changes in the flight. ') + cost); todo.textContent = ''; todo.dataset.key = ''; return; }
   line(() => 1, '--muted'); line(f => GyroSpectrum.left(F, f, rate), '--accent'); if (D) line(f => GyroSpectrum.left(F, f, rate, true), '--ink', [4, 3]);
   const p = GyroSpectrum.peak(S), near = f => ids.reduce((a, i) => Math.abs(S.hz[i] - f) < Math.abs(S.hz[a] - f) ? i : a, ids[0]), says = i => { const f = S.hz[i], v = S.size[i]; return `${f.toFixed(0)} Hz: ${v.toFixed(1)} °/s, ${(v * GyroSpectrum.left(F, f, rate)).toFixed(1)} after the filters${D ? `, ${(v * GyroSpectrum.left(F, f, rate, true)).toFixed(1)} for D` : ''}`; };
@@ -182,11 +194,12 @@ function tuningFigure(R, now) {
   }
   setText(at, i != null ? says(i) : p ? says(near(p.hz)) : `°/s, recorded on ${TUNE_UI.recFrom}`);
   const left = p ? p.size * GyroSpectrum.left(F, p.hz, rate) : 0, gone = p && left < p.size * 0.15;
-  setText(say, (recording ? 'Recording… ' : '') + (!p ? `Nothing shakes it enough to need a notch. ${cost}` : gone ? `The motors shake it at ${p.hz} Hz, and the filters take it out. ${cost}` : `The motors shake it at about ${p.hz} Hz. A notch there takes it out for very little delay. ${cost}`));
+  setText(say, (recording ? 'Recording… ' : '') + (!p ? `Nothing shakes it enough to need a notch. ${cost}` : gone ? `The motors shake it at ${p.hz} Hz, and the filters take it out. ${cost}` : `The motors shake it at about ${p.hz} Hz. ${follows ? 'The notch was not on it. Is it wide enough? Motors at different speeds need a wider one.' : 'A notch there takes it out for very little delay' + (fk ? '; one that follows the motors stays on it as they speed up and slow down.' : '.')} ${cost}`));
   // one press to put the notch there (the panel's own knobs, within their ends)
-  const nk = R.C.panel.knobs.find(k => k.filter === 'notch'), wk = R.C.panel.knobs.find(k => k.filter === 'width'), key2 = p && nk && !recording && !gone && p.hz <= nk.max ? `${p.hz}|${p.wide}` : '';
+  const key2 = p && nk && !follows && !recording && !gone && p.hz <= nk.max ? `${p.hz}|${p.wide}` : '';
   if (todo.dataset.key !== key2) {
     todo.dataset.key = key2; todo.textContent = '';
-    if (key2) todo.append(UI.button({ class: 'btn primary', type: 'button', id: 'tuneNotch', text: `Set the notch to ${p.hz} Hz`, title: 'Moves the notch sliders there, at once', onclick: () => { runtimeKnob(nk.name, p.hz); if (wk) runtimeKnob(wk.name, Math.min(wk.max, p.wide)); swKnobLog(`${nk.label}: set to ${p.hz}, from the recording`); } }));
+    if (key2 && fk) todo.append(UI.button({ class: 'btn primary', type: 'button', id: 'tuneFollow', text: 'Follow the motors', title: 'Turns the notch that follows them on, at once', onclick: () => { runtimeKnob(fk.name, 1); if (wk) runtimeKnob(wk.name, Math.min(wk.max, Math.max(50, p.wide))); swKnobLog(`${fk.label}: on, from the recording`); } }));
+    if (key2) todo.append(UI.button({ class: fk ? 'btn' : 'btn primary', type: 'button', id: 'tuneNotch', text: `Set the notch to ${p.hz} Hz`, title: 'Moves the notch sliders there, at once', onclick: () => { runtimeKnob(nk.name, p.hz); if (wk) runtimeKnob(wk.name, Math.min(wk.max, p.wide)); swKnobLog(`${nk.label}: set to ${p.hz}, from the recording`); } }));
   }
 }

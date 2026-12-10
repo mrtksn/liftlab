@@ -78,14 +78,22 @@ filter also makes the answer later, and a late answer wobbles. So filter as litt
 |---|---|---|---|
 | **gyro low-pass** `gyroHz` | 40 to 160 Hz (160: off) | 80 | softens everything faster than this, twice in a row |
 | **D low-pass** `dHz` | 30 to 160 Hz (160: off) | 160 | once more, for D only: D feels the shaking most |
-| **notch** `notchHz` | 50 to 400 Hz (0: off) | 0 | takes out one frequency, for far less delay than a low-pass |
+| **notch follows the motors** `notchFollow` | off, on | off | a notch that stays on the motors' shaking by itself, as they speed up and slow down |
+| **notch, not following** `notchHz` | 50 to 400 Hz (0: off) | 0 | a notch that stays at one frequency. Not used while the other follows |
 | **notch width** `notchWide` | 10 to 100 Hz | 50 | how much around it. Wider follows a motor whose speed changes, and is later |
 
 To set them, see what shakes it first. In a steady hover press **Record vibration**: the ESP32 sends 2 seconds of the raw
 gyro, all 1000 samples a second, and nothing changes in the flight. The chart under the button shows how hard it shakes at
 each frequency, and what the filters leave of it as you move them. When one frequency stands out (over 2 °/s), **Set the
-notch to … Hz** puts the notch there. With the notch on the peak, try the gyro low-pass higher: the answer comes sooner, and
+notch to … Hz** puts the notch there, and **Follow the motors** turns on the one that stays on them. With the notch on the peak, try the gyro low-pass higher: the answer comes sooner, and
 P and D can often go up. Record again after changing the propellers, the motors or the weight.
+
+**The notch that follows** does what Betaflight's dynamic notch does. Betaflight looks for the peaks in a spectrum, for each axis, and puts
+several notches on them. This is one notch for all three axes: `followShake` tracks the strongest shaking between `notchLow` (80 Hz)
+and `notchHigh` (400 Hz), at 1 kHz, and is on it within about 0.1 s. With nothing shaking it stays where it was. The Tuning tab
+says where it is. Motors that spin at different speeds need a wider notch, or the low-pass takes the rest. Betaflight's other one, the RPM
+filter, needs ESCs that report their speed (bidirectional DShot), which these don't. In simulation, with each motor shaking at its own
+speed, the motors' jitter in climbs and moves went from 3.2 % of the throttle a loop to 0.3 with it (0.9 with a fixed notch).
 
 The recording is 40 log lines. On a bad link some are lost; the chart uses the stretches that came whole, and says to press
 again when there are too few.

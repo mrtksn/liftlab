@@ -41,7 +41,7 @@ const RT_PILOT = { arm: 'switch', fly: 'switch', hold: 'button', home: 'button' 
 // What a slider does to the gyro (its knob's "filter"), so that LiftLab can draw it over the vibration recorded
 // (gyro-spectrum.js): two low-passes in a row, one more for the D, a notch's frequency and its width; and the button
 // that records (the program then logs "samples gyro", see rtSamples).
-const RT_FILTERS = { lowpass: 'slider', lowpass2: 'slider', dterm: 'slider', notch: 'slider', width: 'slider', record: 'button' };
+const RT_FILTERS = { lowpass: 'slider', lowpass2: 'slider', dterm: 'slider', notch: 'slider', width: 'slider', follow: 'switch', record: 'button' };
 const RT_TABS = ['control', 'tuning', 'lab'];   // where a tag's knobs are in LiftLab: the Control tab, the Tuning tab, only the FC lab
 const RT_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const RT_RESERVED = new Set(['tick', 'log', 'trace', 'Math', 'Array', 'C', 'G', 'D2R', 'R2D', 'st', 's', 'knobs', 'dt',

@@ -38,7 +38,7 @@ try{
  await page.locator('#rtRun').click();await flip('arm');await page.waitForFunction(()=>{const R=rtNow();return R.pi.show[0]===2;},null,{timeout:60000});
  await flip('fly');await page.waitForFunction(()=>rtNow().pi.show[0]===5,null,{timeout:60000});
  // a slider in flight: at once; Keep: the program starts there, and the flight goes on
- await slide('kp',1.05);assert(Math.abs(await knob('kp')-1.05)<1e-6);await page.locator('#tuneKeep').waitFor();assert.match(await page.locator('#tuneBar').innerText(),/1 slider moved/);
+ await slide('kp',1.05);assert(Math.abs(await knob('kp')-1.05)<1e-6);await page.locator('#tuneKeep').waitFor();assert.match(await page.locator('#tuneBar').innerText(),/1 setting changed/);
  const step=await page.evaluate(()=>rtNow().tel[0]);await page.locator('#tuneKeep').click();
  await page.waitForFunction(()=>/Kept/.test(document.getElementById('tuneBar')?.innerText||''));
  assert.strictEqual(await page.evaluate(()=>JSON.parse(softwareOf().project.panel).knobs.find(k=>k.name==='kp').value),1.05);
@@ -49,6 +49,11 @@ try{
   const R=rtNow();for(let first=0;first<2000;first+=50){const v=[];for(let i=0;i<50;i++){const t=(first+i)/1000;for(let k=0;k<3;k++)v.push((k+1)*0.12*Math.sin(2*Math.PI*183*t+k)+0.08*Math.sin(2*Math.PI*3*t)+0.01*Math.sin(2*Math.PI*(87+31*k)*t));}tuningSamples(R,{name:'gyro',rate:1000,first,values:v});}
   return true;});
  await page.locator('#tuneNotch').waitFor();assert.match(await page.locator('#tuneNotch').innerText(),/183 Hz/);await page.locator('#tuneVib').scrollIntoViewIfNeeded();await page.waitForTimeout(250);await shot('found');
+ // (the notch that follows: on in flight from the recording, says where it is, the fixed one's slider rests; off again)
+ await page.locator('#tuneFollow').click();await page.waitForFunction(()=>/The notch follows the motors: it is at \d+ Hz now/.test(document.getElementById('tuneVibSay').textContent)&&!document.getElementById('tuneFollow')&&!document.getElementById('tuneNotch'));
+ assert.strictEqual(await knob('notchFollow'),1);assert(await page.locator('.rt-knob.is-idle [data-knob="notchHz"]').count()===1&&await phase()===5);await page.waitForTimeout(250);await shot('follow');
+ assert.strictEqual(await page.evaluate(()=>rtNow().logs.filter(l=>/samples/.test(l.text)).length),0);
+ await page.locator('[data-knob="notchFollow"]').click();await page.locator('#tuneNotch').waitFor();
  await page.locator('#tuneNotch').click();await page.waitForFunction(()=>/take it out/.test(document.getElementById('tuneVibSay').textContent));
  assert.strictEqual(await knob('notchHz'),183);assert.strictEqual(await page.locator('#tuneNotch').count(),0);
  const box=await page.locator('#tuneVib').boundingBox();await page.mouse.move(box.x+30+(box.width-38)*183/500,box.y+60);assert.match(await page.locator('#tuneVibAt').innerText(),/18\d Hz: \d+\.\d °\/s, \d+\.\d after the filters/);await page.waitForTimeout(250);await shot('notch');

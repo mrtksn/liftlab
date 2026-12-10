@@ -132,7 +132,8 @@ what its constants are:
 - A knob without a tag is in the Control tab. A constant no tag names is listed under its own heading.
 
 **Filters**: a knob's `filter` says which filter it sets, so the Tuning tab can draw what the filters leave: `lowpass` (once)
-or `lowpass2` (twice in a row), `dterm` (once more, for D), `notch` (its frequency) and `width` (the notch's), all in Hz;
+or `lowpass2` (twice in a row), `dterm` (once more, for D), `notch` (its frequency) and `width` (the notch's), all in Hz; `follow` is a switch: the notch finds its
+frequency itself, and the program says where it is with `log('samples notch', 4, number, [hz])`, 4 times a second;
 `record` is the button that records. From 160 up a low-pass counts as off, under 50 a notch does.
 
 **A recording** goes out as log lines: `log('samples gyro', rate, first, values)`, with the samples a second, the number of the

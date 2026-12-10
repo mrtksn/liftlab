@@ -1470,6 +1470,7 @@ html.phone .part-import-panel,html.phone .world-panel.animation-panel{top:auto;m
 .rt-knob .rt-press { width: 92px; }
 .rt-knob.is-changed .rt-v { color: var(--accent); font-weight: 600; }
 .rt-knob.is-changed .rt-v::before { content: '• '; }
+.rt-knob.is-idle { opacity: .5; }
 .tune-consts { display: flex; flex-direction: column; gap: var(--space-8); }
 .tune-more > summary { font-size: var(--text-sm); color: var(--ink-2); padding: var(--space-4) 0; }
 .tune-const { display: grid; grid-template-columns: minmax(0, 1fr) 92px; align-items: center; gap: var(--space-10); }

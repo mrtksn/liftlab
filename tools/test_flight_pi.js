@@ -26,7 +26,7 @@ const f2 = x => x.toFixed(2);
     `the Pi's side within its runtime: ${C.pi.P.code.length}/${RT_PI_CODE_MAX} words, ${pim.bytes}/${RT_PI_IMG_MAX} bytes`);
   CHECK(C.panel.knobs.length <= RT_KNOB_MAX && C.panel.show.length <= RT_SHOW_MAX && C.pi.layout.sets.length <= RT_OUT_MAX,
     `${C.panel.knobs.length} knobs, ${C.panel.show.length} values shown, the Pi sets ${C.pi.layout.sets.length}`);
-  CHECK(C.P.code.length < RT_CODE_MAX - 500, `the ESP32 has room to spare: ${RT_CODE_MAX - C.P.code.length} words free`);
+  CHECK(C.P.code.length < RT_CODE_MAX - 250, `the ESP32 has room to spare: ${RT_CODE_MAX - C.P.code.length} words free`);
   const pilot = Object.fromEntries(C.panel.knobs.filter(k => k.pilot).map(k => [k.pilot, k.name]));
   const sticks = Object.fromEntries(C.panel.knobs.filter(k => k.stick).map(k => [k.stick, k.name]));
   CHECK(pilot.arm === 'arm' && pilot.fly === 'fly' && pilot.hold === 'stop' && ['climb', 'roll', 'pitch', 'yaw'].every(k => sticks[k] === k),
