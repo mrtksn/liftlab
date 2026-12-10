@@ -33,7 +33,8 @@ int tof250_parse(tof250_pi *T, const char *spec) {
 static uint64_t mono_ns(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec; }
 
 static void fail(tof250_pi *T, double t, const char *what) {
-  T->fails++; T->range = 0; T->t = t; T->phase = 0; T->next = t + 1.0;   /* not answering: try again in a second */
+  T->fails++; T->range = 0; T->t = t; T->phase = 0; T->settle = 1;
+  T->next = t + (++T->missed > 5 ? 1.0 : 0.1);   /* a knock on the wire: again at once; not there: once a second */
   snprintf(T->why, sizeof T->why, "%s: %s", what, strerror(errno));
   if (!T->said) { T->said = 1; printf("rangefinder (TOF250 at 0x%02x on %s): %s\n", T->addr, T->dev, T->why); fflush(stdout); }
 }
@@ -58,7 +59,13 @@ void tof250_poll(tof250_pi *T, double t) {
   if (t < T->read_at) return;
   unsigned char d[2];
   if (read(T->fd, d, 2) != 2) { fail(T, t, "no answer"); return; }
-  T->phase = 0; T->range = lb_tof250_metres(d); T->t = t; T->n++; T->raw = d[0] << 8 | d[1]; T->read_ns = mono_ns();
+  T->phase = 0; T->missed = 0;
+  if (T->settle) {                                                  /* (it just came back: see the header) */
+    const int echo = d[0] == 0 && d[1] >> 1 == T->addr;
+    if (T->settle == 1 || (echo && T->settle <= 10)) { T->settle++; return; }
+    T->settle = 0;
+  }
+  T->range = lb_tof250_metres(d); T->t = t; T->n++; T->raw = d[0] << 8 | d[1]; T->read_ns = mono_ns();
   if (T->range < 0) T->n_far++;
   if (T->said) { T->said = 0; printf("rangefinder: answering again (%.2f m)\n", (double)T->range); fflush(stdout); }
 }
