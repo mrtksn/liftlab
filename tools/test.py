@@ -95,7 +95,7 @@ c('rt', 'runner/fc/test_rt.c ' + RT, f'{NOUNUSED} {ASAN} {FC}', '$T', after=['rt
 c('rt_pi', 'runner/fc/test_rt.c ' + RT, f'{NOUNUSED} {ASAN} -DRT_OUT_CAP=32 {FC}', '$T', after=['rt_program'], cost=2)
 add('rt_lab', '${CC:-cc} -O2 -DRT_OUT_CAP=32 ' + FC + f' runner/pi/test_rt_lab.c {RT} runner/rn_link.c -lm -lutil -o $T/rt_lab.bin && $T/rt_lab.bin $T/rt_test.rnp runner/pi/dfb_pi',
     after=['rt_program', 'build_pi'], cost=30)
-node('test_flight_log', '$T')
+node('test_flight_log', '$T', after=['rt_lab'])   # (reads the log rt_lab got from a real dfb_pi)
 c('flight_log_pi', 'runner/pi/test_flight_log.c', f'{NOUNUSED} {ASAN} {FC}')
 
 add('wifi_bridge', 'python3 tools/test_wifi_bridge.py', ['tools/test_wifi_bridge.py', 'runner/ground/*.py'], cost=2)

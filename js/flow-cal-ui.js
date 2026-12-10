@@ -40,6 +40,7 @@ function fcalWhyNot() {
   if (cardDroneRunning()) return 'The drone\'s program is running: Stop it first, props off.';
   const imu = scalImu(); if (!imu) return 'This design has no IMU.';
   if (fcalApart()) return '';                         // (said with its button)
+  if (dlAsleep()) return '';                          // (Start wakes it, and looks again)
   const f = DL.rt && DL.rt.tel; if (!f || f.length < DL_T.S + 7) return 'Waiting for the drone\'s gyro.';
   const t = Calibration.tilt(knownMount(imu), Array.from(f.subarray(DL_T.S + 4, DL_T.S + 7)));
   if (t == null) return 'The IMU isn\'t reading.';
@@ -55,6 +56,8 @@ function fcalUseProgramMount() {
 
 async function fcalStart() {
   if (fcal.on || CAL.busy) return;
+  if (droneOn() && !await dlAwake()) { fcalNote('The ESP32 doesn\'t wake: is it powered?', 'bad'); return; }
+  if (fcal.on) return;   // (pressed twice while it woke)
   const why = fcalWhyNot(); if (why || fcalApart()) { fcalNote(why, 'bad'); return; }
   const run = ++fcal.run; Object.assign(fcal, { on: true, polls: [], res: null, applied: false }); fcalNote('Starting…');
   const live = () => fcal.on && fcal.run === run;

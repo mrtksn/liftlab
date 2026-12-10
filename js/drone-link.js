@@ -162,9 +162,16 @@ const dlCommand = line => dlRaw(JSON.stringify({ command: line }));
 // What the drone said, for the drone card (its commands and Upload settings read it as they read the radio's messages):
 // dfb_pi's replies, the Pi's own lines, and the ESP32's reports as "esp32: …". Oldest first; saidN counts them all.
 function dlSaid(text) { DL.said.push(text); DL.saidN++; if (DL.said.length > 200) DL.said.splice(0, 100); }
-// Something here reads the sensors with no program running (a calibration): the ESP32 stays awake for it
-const dlWantsSensors = () => !!DL.watch || !!document.getElementById('flowCal')?.offsetParent;
+// A calibration measures now, with no program running: the ESP32 stays awake for it (one that is only open on the page doesn't need it)
+const dlWantsSensors = () => !!DL.watch || (typeof fcal !== 'undefined' && fcal.on);
 const dlAsleep = () => !!(DL.sleep && DL.sleep.sleeping && dlNow() - DL.piT < 3);
+// Awake, with its readings coming: at once, or once it has woken (false: it didn't, within 5 s)
+async function dlAwake() {
+  if (!dlAsleep()) return true;
+  const t = dlNow(); dlCommand('wake');
+  while (dlNow() - t < 5) { await new Promise(r => setTimeout(r, 50)); if (!dlAsleep() && DL.telT > t) return true; }
+  return false;
+}
 function dlHello() {
   const { hz, logs } = DL_TELEMETRY.preferences();
   dlRaw(Uint8Array.of(0x68, 1, hz, (logs ? 0 : 1) | (dlWantsSensors() ? 2 : 0)));
