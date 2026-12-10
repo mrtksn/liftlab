@@ -35,7 +35,8 @@ int main(void){
     /* light sleep: every line low, then the same channels again */
     hw_outputs_hush();for(int i=0;i<3;i++)assert(stopped[motor_mode[i]][motor_ch[i]]&&motor_actual(i)==0);assert(stopped[0][servo_ch[0]]);
     {float sf[4],lo[4],hi[4];assert(hw_outputs_raw_info(sf,lo,hi,4)==4&&!hw_outputs_raw(sf,4));}
-    for(int i=0;i<3;i++)assert(!stopped[motor_mode[i]][motor_ch[i]]);assert(!stopped[0][servo_ch[0]]&&motor_actual(0)==0&&motor_actual(1)==6553&&duty[0][servo_ch[0]]==(uint32_t)(1500*50*16384.0f/1e6f));
+    for(int i=0;i<3;i++)assert(!stopped[motor_mode[i]][motor_ch[i]]);
+    assert(!stopped[0][servo_ch[0]]&&motor_actual(0)==0&&motor_actual(1)==6553&&duty[0][servo_ch[0]]==(uint32_t)(1500*50*16384.0f/1e6f));
     fail_at=calls+1;assert(hw_outputs_raw(x,4));for(int i=0;i<3;i++)assert(stopped[motor_mode[i]][motor_ch[i]]);
     assert(hw_outputs_raw(x,4)==-1); }   /* stopped after an error: nothing more goes out */
   fail_at=0;calls=0;assert(!hw_outputs_init(&c,log,sizeof log));int setup_calls=calls;
