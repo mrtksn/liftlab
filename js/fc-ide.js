@@ -95,7 +95,7 @@ window.addEventListener('storage', e => {
 const fileOf = name => name === 'panel' ? '#panel' : name === 'constants' ? '#constants' : name === 'bench' ? '#bench' : name;
 
 /* ── compiling ── */
-let build = null, problems = [], compileT = 0;
+let build = null, problems = [], compileT = 0, deadWhy = '';
 /* ── changes: against what the drone was last sent, or what the bench last loaded ── */
 const projPart = (pr, withBench) => ({ files: pr.files, panel: pr.panel, constants: pr.constants, ...(withBench ? { bench: pr.bench } : {}) });
 const baseOf = () => target !== 'bench' ? (sentSnap || null) : (benchSnap || null);
@@ -144,6 +144,7 @@ function compile() {
   for (const { file, line, reason } of problems) {
     if (!previous.has(JSON.stringify({ file, line, reason }))) liftlabConsole.write('error', 'FC lab compiler', reason, { file, line });
   }
+  { const why = build ? rtDeadWhy(P0.files, build.C.panel) : deadWhy; if (why && why !== deadWhy) sys(why, true); deadWhy = why; }
   showProblems(); fileList(); ctxShow(); gutter();
   const B = $('buildInfo');
   if (build) { B.className = 'ide-build'; B.textContent = `${Object.keys(P0.files).length} functions · ${build.bytes.toLocaleString()} bytes · ${build.C.P.fns.tick.maxSteps.toLocaleString()} steps at most a loop` + (build.piImg ? ` · the Pi: ${build.piBytes.toLocaleString()} bytes, ${build.C.panel.pi.hz} a second` : ''); }
@@ -985,7 +986,7 @@ function dock(p) {
 }
 function showProblems() {
   const L = $('problems'); L.textContent = '';
-  if (!problems.length) L.append(el('li', { class: 'ok', text: 'No problems: it compiles.' }));
+  if (!problems.length) L.append(el('li', { class: deadWhy ? '' : 'ok', text: deadWhy ? `It compiles, but ${deadWhy}.` : 'No problems: it compiles.' }));
   for (const p of problems) L.append(el('li', { onclick: () => goTo(p.file, p.line) }, el('b', { text: `${p.file.replace('#', '')}${p.line ? ':' + p.line : ''}` }), '  ', p.reason));
   setText($('nProblems'), problems.length ? String(problems.length) : '');
   highlight();
@@ -1092,16 +1093,15 @@ $('importIn').addEventListener('change', async e => {
 });
 // Update: the program this project came from, as LiftLab ships it now; the constants' values stay (rtUpdateProject)
 async function updateProject() {
-  let best = null;
-  for (const name of RT_EXAMPLES) {
-    try { const r = await fetch(`examples/fc-ide/${name}.json`, { cache: 'no-cache' }); if (!r.ok) continue; const ex = await r.json(), like = rtLikeness(P0, ex); if (!best || like > best.like) best = { name, ex, like }; }
-    catch (e) { /* (the next one) */ }
-  }
-  if (!best) return sys('Update: couldn\'t load LiftLab\'s programs', true);
-  if (best.like < 0.6) return sys('Update: this project isn\'t made from one of LiftLab\'s programs: nothing to bring it up to');
-  let u; try { u = rtUpdateProject(P0, best.ex); } catch (e) { return sys(`Update: the panel or the constants don't read: ${e.message}`, true); }
+  const all = [];
+  for (const name of RT_EXAMPLES) { try { const r = await fetch(`examples/fc-ide/${name}.json`, { cache: 'no-cache' }); if (r.ok) all.push({ name, ex: await r.json() }); } catch (e) { /* (counted below) */ } }
+  // (all of them, or it could take the project for the wrong one)
+  if (all.length < RT_EXAMPLES.length) return sys('Update: couldn\'t load LiftLab\'s programs', true);
+  const best = rtMadeFrom(P0, all);
+  if (!best) return sys('Update: this project isn\'t made from one of LiftLab\'s programs: nothing to bring it up to');
+  let u; try { u = rtUpdateProject(P0, best.ex, all.filter(e => e !== best).map(e => e.ex)); } catch (e) { return sys(`Update: the panel or the constants don't read: ${e.message}`, true); }
   if (!u.functions.length && !u.added.length && !u.dropped.length && !u.panel) return sys(`it is LiftLab's newest ${best.name} already`);
-  const list = [u.functions.length ? `Functions replaced: ${u.functions.join(', ')} (your own edits in these are lost).` : '', u.panel ? 'The panel gets its new settings.' : '',
+  const list = [u.functions.length ? `Functions replaced: ${u.functions.join(', ')} (your own edits in these are lost).` : '', u.gone.length ? `Functions removed: ${u.gone.join(', ')} (another program's).` : '', u.panel ? 'The panel gets its new settings.' : '',
     u.added.length ? `New constants: ${u.added.join(', ')}.` : '', u.dropped.length ? `Constants no longer used: ${u.dropped.join(', ')}.` : '', 'Your constants\' values and the knobs\' starting values stay.'].filter(Boolean);
   if (!confirm(`Update to LiftLab's newest ${best.name}?\n\n${list.join('\n')}`)) return;
   P0 = u.project; saved(); open(P0.files[cur] != null ? cur : 'tick'); compile();

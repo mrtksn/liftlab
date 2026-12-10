@@ -363,11 +363,38 @@ function rtLikeness(mine, ex) {
   const share = (a, b) => b.length ? b.filter(n => a.includes(n)).length / b.length : 1, knobs = p => { try { return (JSON.parse(rtText(p.panel)).knobs || []).map(k => k.name); } catch (e) { return []; } };
   return Math.min(share(Object.keys(mine.files), Object.keys(ex.files)), share(knobs(mine), knobs(ex)));
 }
+// Which of the examples ([{ name, ex }]) a project was made from, or null: of those it has most of, the one with the
+// least between them both ways. (What the project has and the example lacks counts too: the flight program holds nearly
+// all of position-hold-pi, and an older one was updated to that on 2026-12-10: its Arm then did nothing.)
+function rtMadeFrom(mine, examples) {
+  const names = p => { let k = []; try { k = JSON.parse(rtText(p.panel)).knobs || []; } catch (e) { /* (no knobs) */ } return [...Object.keys(p.files).map(n => 'f ' + n), ...k.map(x => 'k ' + x.name)]; };
+  const a = names(mine), both = ex => { const b = names(ex); return 2 * b.filter(n => a.includes(n)).length / (a.length + b.length || 1); };
+  let best = null; for (const e of examples) if (rtLikeness(mine, e.ex) >= 0.6) { const like = both(e.ex); if (!best || like > best.like) best = { ...e, like }; }
+  return best;
+}
+// A function's code without its comments and what is in quotes; the functions tick and pi get to, by name.
+const rtBare = src => String(src).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, ' ');
+function rtReached(files) {
+  const at = ['tick', 'pi'].filter(n => files[n] != null), seen = new Set(at);
+  while (at.length) for (const w of rtBare(files[at.pop()]).match(/(?<![.\w$])[A-Za-z_$][\w$]*(?=\s*\()/g) || []) if (!seen.has(w) && Object.hasOwn(files, w)) { seen.add(w); at.push(w); }
+  return seen;
+}
+// The pilot's controls on the panel (RT_PILOT: Arm, Take off ...) that the program never reads: they'd do nothing and
+// nothing would say so. In words, or ''.
+function rtDeadWhy(files, panel) {
+  const code = [...rtReached(files)].map(n => rtBare(files[n])).join('\n'), dead = (panel?.knobs || []).filter(k => k.pilot && !new RegExp(`\\b${k.name}\\b`).test(code)).map(k => k.label || k.name);
+  return dead.length ? `${dead.join(' and ')} ${dead.length > 1 ? 'do' : 'does'} nothing: this program never reads ${dead.length > 1 ? 'them' : 'it'}. Press Update in the FC lab, then send it` : '';
+}
 // The example's functions, with what is this drone's own kept: the constants' values (its calibration, its ESCs, its
 // arming), the knobs' starting values, and any function, constant and knob the example doesn't have but the program
-// still uses. Returns { project, functions: the ones that change, added, dropped: constants }.
-function rtUpdateProject(mine, ex) {
-  const files = { ...mine.files, ...ex.files }, code = Object.values(files).join('\n'), uses = (of, n) => new RegExp(`\\b${of}\\.${n}\\b`).test(code);
+// still uses. others: LiftLab's other programs; a function of theirs that nothing calls any more goes (a project that
+// was updated to the wrong one). Returns { project, functions: the ones that change, gone: those that go, added,
+// dropped: constants }.
+function rtUpdateProject(mine, ex, others = []) {
+  const files = { ...mine.files, ...ex.files }, before = rtReached(mine.files), after = rtReached(files);
+  const gone = Object.keys(files).filter(n => !(n in ex.files) && before.has(n) && !after.has(n) && others.some(o => o.files[n] === files[n]));
+  for (const n of gone) delete files[n];
+  const code = Object.values(files).join('\n'), uses = (of, n) => new RegExp(`\\b${of}\\.${n}\\b`).test(code);
   const C0 = JSON.parse(rtText(mine.constants) || '{}'), C1 = JSON.parse(rtText(ex.constants) || '{}'), C = {};
   for (const k in C1) C[k] = k in C0 ? C0[k] : C1[k];
   for (const k in C0) if (!(k in C1) && uses('C', k)) C[k] = C0[k];
@@ -386,7 +413,7 @@ function rtUpdateProject(mine, ex) {
   }
   const panel = rtSame(knobs, P1.knobs) && rtSame(tags, P1.tags || []) ? rtText(ex.panel) : JSON.stringify({ ...P1, ...(tags.length ? { tags } : {}), knobs }, null, 2) + '\n';
   return { project: { ...mine, files, panel, constants: rtSame(C, C0) ? rtText(mine.constants) : JSON.stringify(C, null, 2) + '\n' },
-           functions: Object.keys(ex.files).filter(n => mine.files[n] !== ex.files[n]), added: Object.keys(C).filter(k => !(k in C0)), dropped: Object.keys(C0).filter(k => !(k in C)),
+           functions: Object.keys(ex.files).filter(n => mine.files[n] !== ex.files[n]), gone, added: Object.keys(C).filter(k => !(k in C0)), dropped: Object.keys(C0).filter(k => !(k in C)),
            panel: !rtSame(JSON.parse(panel), P0) };
 }
 // Why a panel's knobs don't get through this Pi's dfb_pi (lab_tap.h 'i' flag 16; before 2026-12-10 it dropped a knob frame
@@ -690,4 +717,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtSleepFrom, rtSleepMsg, rtTagged, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtSleepFrom, rtSleepMsg, rtTagged, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

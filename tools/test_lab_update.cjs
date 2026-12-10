@@ -25,8 +25,16 @@ try{
   assert.deepStrictEqual([r.C.idle,r.C.armPeak,r.C.levelZ[0],r.C.stickLeash,'padSpeed' in r.C],[.2,1.3,.01,.2,false]);
   assert(/heldAfter/.test(r.climb)&&r.P.pi.cover&&!r.errors.length,'the new functions and panel, and it compiles: '+JSON.stringify(r.errors));
   await lab.click('#updProj');await page.waitForTimeout(600);assert.strictEqual(asked.length,1,'updated once: nothing to ask again');
+  await lab.evaluate(()=>fcIde.saveDesign());await lab.evaluate(()=>document.getElementById('closeIde').click());
+  // a flight program once updated to position-hold-pi (2026-12-10): the Control tab says that Arm does nothing, and Update mends it
+  await page.evaluate(async()=>{const get=async n=>await (await fetch('/examples/fc-ide/'+n+'.json')).json(),p=await get('flight-pi'),C=JSON.parse(p.constants);C.levelZ=[.01,.02,.99];C.levelX=[1,0,0];C.idle=.2;
+    setSoftware(rtUpdateProject({files:p.files,panel:p.panel,constants:JSON.stringify(C)},await get('position-hold-pi')).project,'test');UI_PANELS.readouts.select('control');if(!running)running=true;});
+  await page.waitForFunction(()=>{const w=document.getElementById('rtDead');return w&&!w.hidden&&/Arm.*nothing/.test(w.textContent);});
+  await page.click('#viewLab');await lab.waitForFunction(()=>!!fcIde.P0().files.hover);await lab.click('#updProj');await lab.waitForFunction(()=>!fcIde.P0().files.hover);
+  const m=await lab.evaluate(()=>({C:JSON.parse(fcIde.P0().constants),tick:fcIde.P0().files.tick,errors:rtCompile(fcIde.P0()).errors}));
+  assert(asked.length===2&&/newest flight-pi/.test(asked[1])&&/removed: hover/.test(asked[1]),asked[1]);assert(/flight\(/.test(m.tick)&&m.C.idle===.2&&m.C.levelZ[0]===.01&&!m.errors.length);
   if(process.env.SHOT)await page.screenshot({path:process.env.SHOT});
   assert.deepStrictEqual(errors,[]);
-  console.log('ok   Update: the newest flight program, the drone\'s own constants kept');
+  console.log('ok   Update: the newest flight program, the drone\'s own constants kept; a mix of two programs mended');
 }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

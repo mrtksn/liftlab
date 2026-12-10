@@ -178,6 +178,21 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
   const again = rtUpdateProject(u.project, ex); CHECK(!again.functions.length && !again.added.length && !again.dropped.length && !again.panel, 'updated once: nothing more to update');
   CHECK(rtLikeness({ files: { tick: '' }, panel: '{}' }, ex) < 0.6, 'a project of your own isn\'t taken for one of the examples');
 }
+// Update takes a flight program from before for the flight program, not for position-hold-pi, whose functions it nearly all
+// has (2026-12-10: the drone then flew a program that never reads Arm, and said nothing); and it mends such a mix
+{
+  const all = RT_EXAMPLES.map(name => ({ name, ex: JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', name + '.json'), 'utf8')) })), by = n => all.find(e => e.name === n).ex, flight = by('flight-pi'), hold = by('position-hold-pi');
+  for (const e of all) CHECK(rtMadeFrom(e.ex, all).name === e.name && !rtDeadWhy(e.ex.files, rtPanel(e.ex.panel)), `${e.name}: Update knows it, and it reads each of the pilot's controls`);
+  const old = JSON.parse(JSON.stringify(flight)), P = JSON.parse(old.panel), C = { ...JSON.parse(old.constants), levelZ: [0.01, 0.02, 0.99], levelX: [1, 0, 0], idle: 0.2, armPeak: 1.3 };
+  for (const n of ['flowCorrect', 'flowSpeed', 'flowSpeedNew', 'followShake', 'gyroFilter', 'gyroRecord', 'notch']) delete old.files[n];   // (as it was that morning)
+  P.knobs = P.knobs.filter(k => !/^(hold[PID]|gyroHz|dHz|notch|recordGyro|stickSpeed)/.test(k.name)); old.panel = JSON.stringify(P); old.constants = JSON.stringify(C);
+  CHECK(rtLikeness(old, hold) > rtLikeness(old, flight) && rtMadeFrom(old, all).name === 'flight-pi', 'an older flight program is brought up to the flight program');
+  const mix = rtUpdateProject(old, hold).project; CHECK(!rtCompile(mix).errors.length && /Arm and .*nothing/.test(rtDeadWhy(mix.files, rtPanel(mix.panel))), 'the mix: it compiles, and LiftLab says that its Arm does nothing: ' + rtDeadWhy(mix.files, rtPanel(mix.panel)));
+  const u = rtUpdateProject(mix, flight, [hold, by('position-hold')]), K = JSON.parse(u.project.constants), errs = rtCompile(u.project).errors;
+  CHECK(rtMadeFrom(mix, all).name === 'flight-pi' && u.gone.join() === 'hover' && Object.keys(u.project.files).sort().join() === Object.keys(flight.files).sort().join() && Object.keys(flight.files).every(n => u.project.files[n] === flight.files[n]) && !errs.length, 'the mix, updated, is the flight program again ' + JSON.stringify(errs));
+  CHECK(K.levelZ[0] === 0.01 && K.idle === 0.2 && K.armPeak === 1.3 && JSON.parse(u.project.panel).knobs.map(k => k.name).join() === JSON.parse(flight.panel).knobs.map(k => k.name).join(), 'with the drone\'s calibration and arming, and only its own knobs');
+  CHECK([...rtReached({ tick: 'function tick() { /* b() */ return a("c()") + st.d }', a: 'x', b: 'x', c: 'x', d: 'x' })].join() === 'tick,a', 'a name in a comment, in quotes or of a value is no call');
+}
 // a Pi program that sets 20 knobs (more than RT_OUT_MAX): its out list is RT_PI_OUT_MAX long (runner/fc/test_rt.c)
 const wide = Array.from({ length: 20 }, (_, i) => ({ name: 'w' + i, from: 'pi', min: -100, max: 100 }));
 const wideProject = { ...piProject, panel: { ...piProject.panel, knobs: [...project.panel.knobs, ...wide] },

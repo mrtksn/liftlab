@@ -87,6 +87,8 @@ function softwarePanel() {
   if (SW_PANEL.sleep) { const heard = dlNow() - DL.piT < 3; SW_PANEL.sleep.show(heard ? DL.sleep : null, heard ? DL.info : null, st[0] === 'Running'); }
   const runB = document.getElementById('rtRun'); if (runB) runB.disabled = !R || !!R.log || !(['Ready', 'Halted', 'Error', 'Sleeping'].includes(st[0]) || (ps && ['Ready', 'Halted', 'Error'].includes(ps[0])));
   if (!R) return;
+  { const W = document.getElementById('rtDead'); if (SW_PANEL.dead !== R.files || SW_PANEL.deadC !== R.C) { SW_PANEL.dead = R.files; SW_PANEL.deadC = R.C; SW_PANEL.deadWhy = R.files ? rtDeadWhy(R.files, R.C.panel) : ''; }
+    if (W) { W.hidden = !SW_PANEL.deadWhy; setText(W, SW_PANEL.deadWhy ? SW_PANEL.deadWhy + '.' : ''); } }
   swKnobsSync(host, R);
   if (!document.getElementById('rtSays') || document.querySelector('#rtSays > .sw-group-body').hidden) return;
   if (R.tel) {
@@ -106,6 +108,7 @@ function swPanelBuild(host, R) {
   if (R && R.pi) sec.append(el('p', { class: 'hint steady', id: 'rtPiWhy' }));
   sec.append(el('div', { class: 'design-actions' }, run, stop));
   SW_PANEL.sleep = R && R.drone ? sleepRow(dlRaw, { el, setText }) : null; if (SW_PANEL.sleep) sec.append(SW_PANEL.sleep.node);
+  sec.append(el('p', { class: 'hint warn', id: 'rtDead', hidden: '' }));   // (Arm or Take off that the program never reads)
   host.append(sec); if (!R) return;
   for (const g of rtTagged(R.C.panel, {})) {
     if (g.tab !== 'control') continue;

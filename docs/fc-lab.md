@@ -50,6 +50,8 @@ changed (another design, an Undo) takes the design's program, asking first if th
 **Update** (beside Export) brings a project made from one of LiftLab's programs (`examples/fc-ide/`) up to that program
 as it is now. It replaces the functions and the panel, after listing them. Your constants' values (calibration, ESCs,
 arming), the knobs' starting values and functions of your own stay. Edits you made in LiftLab's own functions are lost.
+It names the program it brings it up to: the closest one, counting what either has and the other lacks. If the program
+never reads Arm or Take off, the Control tab and the Problems list say so.
 
 ## The drone, through the Pi
 
