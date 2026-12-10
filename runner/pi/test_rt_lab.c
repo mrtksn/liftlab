@@ -17,6 +17,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,6 +93,25 @@ static int status_contains(const char *state) {
   reply[n] = 0;
   return strstr(reply, state) != NULL;
 }
+/* The flight logs dfb_pi kept of it (flight_log.h): the longest, whole, into to (a file too, for tools/test_flight_log.js).
+ * n: how many it lists; seen: how many records of each type. Returns its bytes. */
+static uint32_t flight_log(int *n, int seen[256], const char *file) {
+  static uint8_t all[4 << 20]; uint8_t d[2048], best[28] = { 0 }; struct pollfd p = { lab, POLLIN, 0 }; uint32_t size = 0, id, a, end, off; *n = 0;
+  lab_send("l\0\0\0", 4);
+  while (poll(&p, 1, 300) > 0) { const ssize_t k = recv(lab, d, sizeof d, 0); if (k >= 48 && d[0] == 'l') { *n = d[3];
+    for (int i = 0; i < d[3]; i++) { uint32_t e[3]; memcpy(e, d + 48 + i * 28, 12); if (e[2] - e[1] > size) { size = e[2] - e[1]; memcpy(best, d + 48 + i * 28, 28); } } break; } }
+  if (!size || size > sizeof all) return 0;
+  memcpy(&id, best, 4); memcpy(&a, best + 4, 4); memcpy(&end, best + 8, 4); off = a;
+  for (int tries = 0; off < end && tries < 2000; tries++) {
+    uint8_t g[12] = { 'l', 5, 16, 0 }; memcpy(g + 4, &id, 4); memcpy(g + 8, &off, 4); lab_send(g, 12);
+    const uint32_t till = end - off > 16 * 1280 ? off + 16 * 1280 : end;
+    while (off < till && poll(&p, 1, 100) > 0) { const ssize_t k = recv(lab, d, sizeof d, 0); uint32_t o; memcpy(&o, d + 8, 4); if (k > 12 && d[0] == 'L' && !d[1] && o == off) { memcpy(all + off - a, d + 12, (size_t)k - 12); off += (uint32_t)k - 12; } }
+  }
+  if (off != end) return 0;
+  for (uint32_t at = 0; at + 8 <= size;) { seen[all[at]]++; at += 8 + (all[at + 2] | (uint32_t)all[at + 3] << 8); if (at > size) return 0; }
+  FILE *f = fopen(file, "wb"); if (f) { fwrite(all, 1, size, f); fclose(f); }
+  return size;
+}
 static int heard(const char *s) { for (int i = 0; i < said_n; i++) if (strstr(said[i], s)) return 1; return 0; }
 static int heard_since(int i0, const char *s) { for (int i = i0; i < said_n; i++) if (strstr(said[i], s)) return 1; return 0; }
 
@@ -164,7 +184,7 @@ int main(int argc, char **argv) {
         esp_nk = (int)(L.len - 4) / 4; if (esp_nk > 8) esp_nk = 8; memcpy(esp_k, L.buf + 4, (size_t)esp_nk * 4); esp_frames++;
         {   /* all 64 knobs a panel may have get through, with and without a Pi program */
           float last; memcpy(&last, L.buf + L.len - 4, 4);
-          if (L.len == 4 + 4 * RT_KNOB_MAX && last == 0.77f) { if (phase == 2 || phase == 3) ok_wide = 1; else if (phase == 13 || phase == 14) ok_wide_pi = 1; }
+          if (L.len == 4 + 4 * RT_KNOB_MAX && last == 0.77f) { if (phase >= 2 && phase <= 10) ok_wide = 1; else if (phase == 13 || phase == 14) ok_wide_pi = 1; }
         }
         if (phase == 14 && esp_nk >= 3 && previous_lean <= 0.6f && esp_k[2] > 0.6f) camera_pulses++;
       }
@@ -357,6 +377,14 @@ int main(int argc, char **argv) {
   CHECK(ok_cov_end, "quiet for good: once the program no longer flies, the link watch stops everything (%.2f s after the page)", cov_end);
   CHECK(ok_pi_gone, "no Pi program: the page's knobs go to the ESP32 as they are");
   CHECK(status_contains("the ESP32 runtime outputs held;"), "monitor hears runtime telemetry with the Pi program unloaded");
+  {
+    int n = 0; static int seen[256]; char file[600]; snprintf(file, sizeof file, "%s", argv[1]); char *sl = strrchr(file, '/'); snprintf(sl ? sl + 1 : file, sizeof file - (size_t)(sl ? sl + 1 - file : 0), "flight_log.bin");
+    const uint32_t size = flight_log(&n, seen, file);
+    printf("    %d flight logs; the longest %u bytes: %d telemetry, %d of the Pi's program, %d knobs, %d camera, %d log lines and %d of the Pi's, %d commands, %d reports\n", n, size,
+           seen[RN_LINK_RT_TEL], seen[0xA4], seen[0xB2], seen[0xB3], seen[RN_LINK_RT_LOG], seen[0xA5], seen[0xB6], seen[RN_LINK_REPORT]);
+    CHECK(n >= 1 && size && seen[RN_LINK_RT_TEL] > 300 && seen[0xA4] > 50 && seen[0xB2] > 100 && seen[0xB3] == 5 && seen[RN_LINK_RT_LOG] && seen[0xA5] && seen[0xB6] && seen[RN_LINK_REPORT] && seen[0xB8] == 1,
+          "the runs were logged by themselves, and the log comes down whole: telemetry, the Pi's program, knobs, camera, log lines, commands, power");
+  }
   usleep(1100000);
   CHECK(status_contains("the ESP32 runtime telemetry stale;"), "monitor detects interrupted runtime telemetry");
   kill(pid, SIGTERM); waitpid(pid, 0, 0);

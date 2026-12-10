@@ -625,7 +625,8 @@ function updateLive() {
   renderFlightPhysics();
   {   // flight
     const last = hist.err.length ? hist.err[hist.err.length - 1] : 0, P = flightPhaseText();
-    if (S.crashed) setTile('tileFly', 'Crashed', S.crashed, 'bad', S.crashed);
+    if (logReplayOn()) setTile('tileFly', 'Flight log', logState(logReplay.rt.tel || [0, 0, 0])[0].toLowerCase(), '', 'A flight log plays: the bar over the view');
+    else if (S.crashed) setTile('tileFly', 'Crashed', S.crashed, 'bad', S.crashed);
     else if (brt.err && !brt.ready) setTile('tileFly', 'Not running', brt.err, 'bad', brt.err);
     else {
       const flying = brt.pilot.phase === 'flying', sub = flying && hasTask('nav') ? (last < 60 ? 'holding its target' : `${Math.round(last)} cm off target`) : brt.fcState !== 1 && brt.fcWhy ? brt.fcWhy : hasTask('nav') ? '' : 'angle mode (no navigation)';
@@ -946,6 +947,7 @@ $('#runBtn').addEventListener('click', () => {
   if (editMode && !bench.on) { editWasRunning = true; setEditMode(false); return; }   // Run leaves edit mode (the Computers bench only shows the design: it runs and pauses as it is)
   if (worldEditOn()) { wedit.wasRunning = true; worldEditSet(false); return; }   // (and editing the world's objects)
   if (typeof usbViewOn === 'function' && usbViewOn()) usbViewStop(false);   // (Run ends the board's view)
+  if (typeof logReplayOn === 'function' && logReplayOn()) { logReplayToggle(); return; }   // (a flight log plays: its play and pause)
   running = !running; renderRun();
 });
 function doReset() { if (typeof liveOn === 'function' && liveOn()) return; pilot.vref = [0, 0, 0]; resetSim(); $('#crash').hidden = true; }
@@ -1239,7 +1241,9 @@ function boot() {
     const dt = Math.min(0.05, rawDt); lastT = now;
     if (liveOn()) liveView();                                        // the real drone: the view from its telemetry
     else if (usbViewOn() && !running) usbViewFrame();                // the board on the USB cable: the view from its telemetry
+    else if (logReplayOn() && !running) logReplayFrame(Math.min(0.5, rawDt));   // a flight log: the view from what it says, in real time however slow the frames (log-replay.js)
     else if (running) {
+      if (logReplayOn()) logReplayClose(false);                      // (Run ends it)
       if (usbViewOn()) usbViewStop(false);                           // (Run ends the board's view)
       // Keep the 0.5 ms integration/control step. Bound work per rendered frame
       // instead of letting a late frame request still more catch-up work.

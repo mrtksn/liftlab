@@ -102,6 +102,7 @@ static int flow_mount_load(flow_mount *M, const char *path, char *why, int wn) {
 #include "serial_tx.h"
 #include "lab_tap.h"   /* the FC lab (fc-ide.html): the runtime's telemetry out, programs, knobs and commands in */
 #include "pi_rt.h"     /* the project's pi(): the Pi's own program, beside the ESP32's tick */
+#include "flight_log.h" /* the flight log: what crosses here, in this computer's memory, for LiftLab to take down */
 static pi_rt PIR;
 /* The Pi's program kept for its next start, as the ESP32 keeps its own: pi-program.bin in this folder (the suite's
  * design/; --keep-pi FILE elsewhere, - not at all): 'DFPP', u32 image bytes, u32 layout bytes, the image, the layout,
@@ -241,7 +242,7 @@ static int design_line(const char *s, int running, double t, char *reply, int rn
   if (!strncmp(s, "airframe", 8) && (!s[8] || s[8] == ' ')) { snprintf(reply, (size_t)rn, "airframe: not any more: the ESP32 runs the project's program, which has its airframe in it"); return 1; }
   if (!strcmp(s, "restart")) {
     if (running) { snprintf(reply, (size_t)rn, "restart: not while the ESP32's program runs (Stop it in the IDE first)"); return 1; }
-    restart_t = t; snprintf(reply, (size_t)rn, "restart: dfb_pi stops in a second; its service starts it again with this folder's files");
+    restart_t = t; snprintf(reply, (size_t)rn, "restart: dfb_pi stops in a second; its service starts it again with this folder's files (the flight logs in its memory go with it)");
     return 1;
   }
   return 0;
@@ -281,11 +282,31 @@ static const char *const RETIRED_OPTS[] = { "--mqtt-id", "--gps", "--gps-baud", 
   "--radio", "--elrs", "--radio2", "--radio2-dev", "--bind", "--nrf-spi", "--nrf-ce", "--radio-port", "--hook", "--fleet-origin",
   "--latch", "--latch-us", "--takeoff-height" };
 
+/* The flight log (flight_log.h): what crosses here, in this computer's memory. */
+static flog FLOG;
+static void log_record(int type, const void *p, uint32_t n, double t) {   /* (the tap's records: the ESP32's own are taken as they come) */
+  if (type == LAB_TEXT || type == LAB_PI_LOG || type == LAB_PI_WHY) flog_put(&FLOG, type, p, n, t);
+}
+static void log_msg(int fd, const struct sockaddr_in *from, const uint8_t *d, int n, double t) { flog_msg(&FLOG, fd, from, d, n, t); }
+static void log_tx_tap(const uint8_t *fr, uint32_t len) {               /* every frame to the ESP32 */
+  lab_tx_tap(fr, len);
+  if (!FLOG.on || len < 11 || fr[0] != 'D' || fr[1] != 'F') return;
+  uint32_t n; memcpy(&n, fr + 3, 4); if (n + 11 > len) return;
+  const uint8_t *p = fr + 7;
+  if (fr[2] == RN_LINK_RT_IN && n > 4) flog_floats(&FLOG, 2, FLOG_KNOBS, p + 4, (int)((n - 4) / 4), now_s());
+  else if (fr[2] == RN_LINK_RT_CTL) flog_put(&FLOG, FLOG_CTL, p, n, now_s());
+  else if (fr[2] == RN_LINK_SETTING && !(n == 5 && !memcmp(p, "power", 5))) flog_put(&FLOG, FLOG_SET, p, n, now_s());
+}
+static void log_from_esp(int type, const uint8_t *p, uint32_t n, double t) {
+  if (type == RN_LINK_RT_TEL) flog_floats(&FLOG, 0, type, p, (int)(n / 4), t);
+  else if (type == RN_LINK_RT_LOG || type == RN_LINK_EVENT || type == RN_LINK_REPORT) flog_put(&FLOG, type, p, n, t);
+}
+
 int main(int argc, char **argv) {
   int survey_fd = socket(AF_INET, SOCK_DGRAM, 0);   /* Room Survey's tap: never blocks the loop */
   if (survey_fd >= 0) fcntl(survey_fd, F_SETFL, O_NONBLOCK);
   const char *link_dev = "/dev/serial0", *nav_path = 0, *range_spec = 0;
-  int baud = 921600, port = 14560, lab_port = LAB_PORT;
+  int baud = 921600, port = 14560, lab_port = LAB_PORT, log_mb = FLOG_DEFAULT_MB;
   char unused[400] = "";
   for (int i = 1; i < argc; i++) {
     int retired = 0;
@@ -300,9 +321,11 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--lab-port")) lab_port = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--keep-pi")) pi_keep = argv[++i];
     else if (!strcmp(argv[i], "--range")) range_spec = argv[++i];
+    else if (!strcmp(argv[i], "--log-mb")) log_mb = atoi(argv[++i]);
     else {
       fprintf(stderr, "usage: dfb_pi [--link /dev/serial0] [--baud 921600] [--nav drone.dnc (the flow camera's mount)] [--range tof250:/dev/i2c-1:0x52]\n"
-                      "              [--port 14560] [--lab-port 14562 (0: off)] [--keep-pi pi-program.bin (-: off)]\n"); return 2;
+                      "              [--port 14560] [--lab-port 14562 (0: off)] [--keep-pi pi-program.bin (-: off)]\n"
+                      "              [--log-mb 10 (the flight log's most memory, in MB; LiftLab's card sets it too; 0: no logs)]\n"); return 2;
     }
   }
   if (*unused) fprintf(stderr, "not used any more (the runtime's program does what they did):%s\n", unused);
@@ -317,7 +340,8 @@ int main(int argc, char **argv) {
   int udp = socket(AF_INET, SOCK_DGRAM, 0);
   struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
   if (udp >= 0 && bind(udp, (struct sockaddr *)&addr, sizeof addr)) { perror("udp"); close(udp); udp = -1; }
-  static lab_tap LAB; lab_open(&LAB, lab_port, (uint32_t)baud, 1); lab_tapped = &LAB; tx_tap = lab_tx_tap;
+  static lab_tap LAB; lab_open(&LAB, lab_port, (uint32_t)baud, 1); lab_tapped = &LAB; tx_tap = log_tx_tap;
+  flog_init(&FLOG, log_mb); lab_log = log_record; lab_log_msg = log_msg;
   lab_pi_load = pir_load; lab_pi_knobs = pir_knobs; lab_pi_ctl = pir_ctl; lab_pi_unload = pir_unload;
   pir_keep_load();
   fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
@@ -331,6 +355,7 @@ int main(int argc, char **argv) {
   static char ro_buf[4096]; int ro_n = 0; double ro_until = -1;   /* readout: the ESP32's answer, gathered for esp32.txt */
   static char pw_said[400]; double pw_t = -1e9, pw_asked = -1e9, pw_next = 0; int pw_tries = 0;   /* the power monitor: its last answer, who wants it, and asks unanswered (an older firmware never answers "power": 6 and it stops) */
   static flow_in FI; flow_in_init(&FI);   /* the downward camera's optical flow: dfb_flow's readings to the command port (flow_in.h) */
+  static struct sockaddr_in cam_from;    /* where dfb_flow's readings come from: asked there for the flight log's pictures */
   int in_fd = 0;
   for (;;) {
     struct pollfd pf[3] = { { link, POLLIN, 0 }, { in_fd, POLLIN, 0 }, { udp, POLLIN, 0 } };
@@ -342,6 +367,7 @@ int main(int argc, char **argv) {
     }
     double t = now_s();
     { long was = RF.n; tof250_poll(&RF, t);                         /* (one short I²C transfer at most) */
+      if (RF.n != was && FLOG.on) { const float r[2] = { RF.range, (float)((double)(RF.read_ns - RF.ask_ns) * 1e-9) }; flog_put(&FLOG, FLOG_RANGE, r, sizeof r, t); }
       if (RF.n != was && survey_fd >= 0) {                          /* each reading for Room Survey too (survey/pi_drone_camera.py,
                                                                      * 127.0.0.1:14683): asked, read [ns], the raw value, big-endian */
         uint8_t rp[20]; uint64_t a0 = RF.ask_ns, a1 = RF.read_ns; int32_t rv = RF.raw;
@@ -365,6 +391,7 @@ int main(int argc, char **argv) {
       float rg = 0, ra = 0; I->have_range = tof250_latest(&RF, t, 0.3, &rg, &ra) && rg > 0; I->range = I->have_range ? rg : 0;
       I->flow_range = I->have_range ? rg : 0;
       pi_rt_step(&PIR, link, &LAB, I, t);
+      if (FLOG.on) { float o[RT_TEL_MAX]; const int k = rt_tel(&PIR.R, o); flog_floats(&FLOG, 1, LAB_PI_TEL, o, k, t); }
     }
     {   /* the Pi's own sensors for the FC lab (lab_tap.h LAB_PI): the rangefinder and the camera */
       static double lab_pi_t;
@@ -379,21 +406,45 @@ int main(int argc, char **argv) {
         lab_record(&LAB, LAB_PI, s, sizeof s, t, 0);
       }
     }
+    {   /* the flight log: a run begins and ends one; meanwhile the power monitor is asked, and the camera for its pictures */
+      static int was_on; static double cam_t;
+      const unsigned fl = PIR.fc_n ? (unsigned)PIR.fc[RT_T_FLAGS] : 0;
+      flog_poll(&FLOG, LAB.fd, PIR.fc_n && t - PIR.fc_t < 1 && (fl & RT_F_PROGRAM) && !(fl & (RT_F_PANIC | RT_F_STOPPED)), t);
+      if (FLOG.on && !was_on) { const float m[4] = { (float)FM.have, FM.pos[0], FM.pos[1], FM.pos[2] }; flog_put(&FLOG, FLOG_MOUNT, m, sizeof m, t); printf("flight log %u: writing\n", (unsigned)FLOG.ids); }
+      if (!FLOG.on && was_on) printf("flight log %u: done\n", (unsigned)FLOG.ids);
+      was_on = FLOG.on;
+      if (FLOG.on) pw_asked = t;
+      if (FLOG.on && FLOG.pic_w && cam_from.sin_port && t - cam_t >= 1) { char ask[32]; const int k = snprintf(ask, sizeof ask, "pic %d %d", FLOG.pic_w, FLOG.pic_hz); cam_t = t; sendto(udp, ask, (size_t)k, MSG_DONTWAIT, (struct sockaddr *)&cam_from, sizeof cam_from); }
+    }
     if (t - pw_asked < 5 && t >= pw_next && pw_tries < 6) { pw_next = t + 0.5; setting_send(link, "power"); if (pw_t < 0) pw_tries++; }   /* (the ESP32's power monitor while someone asks) */
 
     for (int k = 1; k < 3; k++) if (pf[k].fd >= 0 && (pf[k].revents & POLLIN)) {   /* standard input, UDP */
-      static char in[512]; static int in_n; char dg[512]; struct sockaddr_in from; socklen_t fl = sizeof from; ssize_t n;
+      static char in[512], dg[32 + 320 * 240 + 2]; static int in_n; struct sockaddr_in from; socklen_t fl = sizeof from; ssize_t n;
       char *buf = k == 1 ? in : dg; int have = k == 1 ? in_n : 0, cap = k == 1 ? (int)sizeof in : (int)sizeof dg;
       if (k == 1) n = read(0, buf + have, (size_t)(cap - 1 - have));
       else n = recvfrom(udp, buf, (size_t)cap - 1, 0, (struct sockaddr *)&from, &fl);
       if (n == 0 && k == 1) in_fd = -1;                                 /* the end of standard input (a service, /dev/null) */
       if (n <= 0) continue;
+      if (k == 2 && n > 32 && !memcmp(dg, "pic1", 4)) {              /* a picture for the flight log (dfb_flow), from this computer only */
+        double pt; memcpy(&pt, dg + 4, 8); if (!(pt <= t && pt > t - 1)) pt = t;   /* (its own time, unless that can't be) */
+        if (from.sin_addr.s_addr == cam_from.sin_addr.s_addr && from.sin_port == cam_from.sin_port) flog_put(&FLOG, FLOG_PIC, dg + 12, (uint32_t)n - 12, pt);
+        continue;
+      }
       have += (int)n; buf[have] = 0;
       if (k == 2 && buf[have - 1] != '\n') buf[have++] = '\n';          /* a datagram is a whole line (or several) */
       char *s = buf, *nl;
       while ((nl = memchr(s, '\n', (size_t)(buf + have - s)))) {      /* one command per line */
         *nl = 0; if (nl > s && nl[-1] == '\r') nl[-1] = 0;
-        if (k == 2 && flow_in_reading(&FI, s, t)) { s = nl + 1; continue; }   /* a reading from the camera (dfb_flow): taken, no answer */
+        if (k == 2 && flow_in_reading(&FI, s, t)) {
+          cam_from = from; FLOG.cam_t = t;
+          if (FLOG.on) {
+            const flow_reading *fr = &FI.last;
+            const float r[14] = { (float)(t - fr->t), fr->dt, fr->f[0], fr->f[1], fr->q, FM.R[0] * fr->f[0] + FM.R[1] * fr->f[1], FM.R[3] * fr->f[0] + FM.R[4] * fr->f[1],
+              FI.tex, FI.resid, FI.mean, FI.exp_ms, FI.gain, FI.proc, FI.rad_px };
+            flog_put(&FLOG, FLOG_FLOW, r, sizeof r, t);
+          }
+          s = nl + 1; continue;
+        }   /* (a reading from the camera, dfb_flow: taken, no answer) */
         if (*s) {
           char reply[1000]; reply[0] = 0;
           const unsigned flags = PIR.fc_n ? (unsigned)PIR.fc[RT_T_FLAGS] : 0;
@@ -452,7 +503,7 @@ int main(int argc, char **argv) {
     for (ssize_t i = 0; i < n; i++) {
       int type = rn_link_feed(&L, rx[i]);
       if (!type) continue;
-      lab_from_esp(&LAB, type, L.buf, L.len, t);
+      lab_from_esp(&LAB, type, L.buf, L.len, t); log_from_esp(type, L.buf, L.len, t);
       if (type == RN_LINK_RT_TEL) {
         pi_rt_fc(&PIR, L.buf, L.len, t);                   /* (what the Pi's program knows of the flight controller) */
         if (L.len >= (RT_T_S + 4) * sizeof(float)) { float g[3]; memcpy(g, L.buf + (RT_T_S + 1) * 4, sizeof g); flow_in_gyro(&FI, t, g); }   /* (its gyro: the camera's calibration) */

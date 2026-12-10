@@ -57,6 +57,27 @@ void frame_out_rgb(uint8_t *rgb, const uint8_t *raw, int bpl, int W, int H, int 
   }
 }
 
+int frame_out_grey(uint8_t *grey, int w, int h, const uint8_t *raw, int bpl, int W, int H, int raw10, float *level) {
+  static uint8_t rows[2][8192];
+  if (w < 1 || h < 1 || W % w || H % h) return -1;
+  const int nx = W / w, ny = H / h; const size_t len = (size_t)(raw10 ? W / 4 * 5 : W);
+  if (nx < 4 || nx % 4 || ny < 2 || len > sizeof rows[0] || len > (size_t)bpl) return -1;
+  const unsigned k = (unsigned)(*level * 65536.0f / (float)(nx * 2) + 0.5f); unsigned long sum = 0;
+  for (int y = 0; y < h; y++) {
+    const uint8_t *r = raw + (size_t)((y * ny + ny / 2 - 1) & ~1) * (size_t)bpl;
+    memcpy(rows[0], r, len); memcpy(rows[1], r + bpl, len);
+    const uint8_t *a = rows[0], *b = rows[1]; uint8_t *o = grey + (size_t)y * (size_t)w;
+    for (int x = 0; x < w; x++) {
+      unsigned s = 0;
+      for (int i = 0; i < nx; i += 4, a += raw10 ? 5 : 4, b += raw10 ? 5 : 4) s += (unsigned)(a[0] + a[1] + a[2] + a[3] + b[0] + b[1] + b[2] + b[3]);
+      sum += s; s = (unsigned)(((unsigned long long)s * k) >> 16); o[x] = (uint8_t)(s > 255 ? 255 : s);
+    }
+  }
+  float want = 90.0f * (float)(nx * 2) * (float)(w * h) / (float)(sum + 1); want = want < 1 ? 1 : want > 32 ? 32 : want;
+  *level += 0.5f * (want - *level);                         /* (for the next one) */
+  return 0;
+}
+
 void frame_out_balance(frame_out *O, uint8_t *rgb, int w, int h) {
   double sum[3] = { 0, 0, 0 }; long n = 0;
   for (int y = 0; y < h; y += 4) for (int x = 0; x < w; x += 4) { const uint8_t *p = rgb + ((size_t)y * (size_t)w + (size_t)x) * 3; sum[0] += p[0]; sum[1] += p[1]; sum[2] += p[2]; n++; }

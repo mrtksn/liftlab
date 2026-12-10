@@ -594,8 +594,8 @@ function updateScene(selected = true) {
     pos.setXYZ(0, ...aw); pos.setXYZ(1, ...st.p); pos.needsUpdate = true; v.line.geometry.computeBoundingSphere(); v.ball.position.set(...st.p);
   }
   updateCargoVis(live); updateAeroVis(R, live && !guide);
-  ghost.visible = live && view.est && !guide; if (ghost.visible) { ghost.position.set(...est.p); ghost.quaternion.set(est.q[1], est.q[2], est.q[3], est.q[0]); }
-  headArrow.visible = live && view.heading && !S.crashed && !guide;
+  ghost.visible = live && view.est && !guide && !(typeof logReplayOn === 'function' && logReplayOn()); if (ghost.visible) { ghost.position.set(...est.p); ghost.quaternion.set(est.q[1], est.q[2], est.q[3], est.q[0]); }
+  headArrow.visible = live && view.heading && !S.crashed && !guide && !(typeof logReplayOn === 'function' && logReplayOn());
   if (headArrow.visible) {   // with navigation the keys move along the heading it holds; without (angle mode) they lean the body: its own heading
     const yaw = hasTask('nav') ? setpoint.yaw * D2R : droneYaw(), s = Math.max(0.12, cReach * 0.85);
     headArrow.position.set(...hub); headArrow.rotation.set(0, 0, yaw); headArrow.scale.set(s, s, 1);   // level, at the drone's height, whatever its tilt

@@ -17,6 +17,7 @@ function telemetryPublish(source, sample) {
   for (const receive of TELEMETRY.listeners) receive(TELEMETRY.sample);
 }
 function telemetryAge(now = performance.now() / 1000) {
+  if (TELEMETRY.source.log) return TELEMETRY.sample ? 0 : Infinity;   // (a flight log replayed: its moment is the replay's)
   return TELEMETRY.sample ? Math.max(0, now - TELEMETRY.sample.received) : Infinity;
 }
 function telemetryTitle() {

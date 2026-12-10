@@ -29,7 +29,8 @@
  *                                      QUIET in bytes 2 and 3 of the reply. 4: a Pi program can fly on without
  *                                      the page (pi_rt.h, the layout's cover). 8: with no limit to it, and a page that
  *                                      connects meanwhile hears the knobs it flies with (LAB_PI_KNOBS). 16: a knob
- *                                      frame of all 64 knobs goes through (49 before: 200 bytes).
+ *                                      frame of all 64 knobs goes through (49 before: 200 bytes). 32: it keeps flight
+ *                                      logs (flight_log.h: the datagrams 'l' and 'L').
  *     'm' 0 0 0 ID TOTAL BITS          the pieces of that image here, bit k of byte k/8: piece k
  *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
  *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
@@ -127,6 +128,9 @@ static int (*lab_pi_load)(const uint8_t *img, uint32_t n, const uint8_t *lay, ui
 static int (*lab_pi_knobs)(int link, const uint8_t *p, uint32_t n, uint64_t src, double t);   /* src: whose they are (the sender's address and port: another for every connection of a page) */
 static int (*lab_pi_ctl)(const uint8_t *p, uint32_t n);   /* 1: for the Pi alone */
 static void (*lab_pi_unload)(void);
+/* The flight log (flight_log.h), when dfb_pi keeps one: each record made here (whether or not a page listens), and its datagrams. */
+static void (*lab_log)(int type, const void *p, uint32_t n, double t);
+static void (*lab_log_msg)(int fd, const struct sockaddr_in *from, const uint8_t *d, int n, double t);
 
 static int lab_open(lab_tap *T, int port, uint32_t baud, int uart) {
   memset(T, 0, sizeof *T); T->fd = -1; T->baud = baud; T->uart = uart; T->to_t = -1e9;
@@ -145,6 +149,7 @@ static void lab_flush(lab_tap *T) {
 }
 /* One record into the batch (sent when full, LAB_BATCH_S old, or now). */
 static void lab_record(lab_tap *T, int type, const void *p, uint32_t n, double t, int now) {
+  if (lab_log) lab_log(type, p, n, t);
   if (!lab_listening(T, t)) return;
   if (T->quiet_logs && (type == RN_LINK_RT_LOG || type == LAB_PI_LOG)) return;
   if (T->telemetry_hz && (type == RN_LINK_RT_TEL || type == LAB_PI_TEL)) {
@@ -221,7 +226,7 @@ static void lab_poll(lab_tap *T, int link, double t) {
       }
       T->to = from; T->to_t = t;
       uint8_t r[20] = { 'i', 1, (uint8_t)hz, (uint8_t)quiet };
-      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | (T->uart ? 1u : 0u) };
+      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | (lab_log_msg ? 32u : 0u) | (T->uart ? 1u : 0u) };
       memcpy(r + 4, v, sizeof v);
       sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)&from, sizeof from);
       if (fresh) lab_say(T, t, "%s:%d listens", inet_ntoa(from.sin_addr), ntohs(from.sin_port));
@@ -269,6 +274,8 @@ static void lab_poll(lab_tap *T, int link, double t) {
       lab_say(T, t, "program: %u bytes (CRC %02x%02x%02x%02x) to the ESP32, about %.1f s at %u baud", (unsigned)total,
               T->img[total - 1], T->img[total - 2], T->img[total - 3], T->img[total - 4], fl2 * 10.0 / (T->baud ? T->baud : 921600), (unsigned)T->baud);
       memset(T->got, 0, sizeof T->got); T->total = 0;      /* (the same image again is a new send) */
+    } else if (d[0] == 'l') {
+      if (lab_log_msg) lab_log_msg(T->fd, &from, d, (int)n, t);
     } else if (d[0] == 's') {
       send_frame(link, RN_LINK_STATUS, "", 0);
     } else if (d[0] == 'f' && (d[1] == RN_LINK_RT_IN || d[1] == RN_LINK_RT_CTL || d[1] == RN_LINK_SETTING) && n - 4 <= LAB_FRAME_MAX) {

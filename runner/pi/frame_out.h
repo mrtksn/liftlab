@@ -28,6 +28,10 @@ int frame_out_wanted(frame_out *O);
 void frame_out_rgb(uint8_t *rgb, const uint8_t *raw, int bpl, int W, int H, int raw10, int order);
 /* Balance a picture in place (grey world eased over the frames, a lift toward middle grey, the gamma). */
 void frame_out_balance(frame_out *O, uint8_t *rgb, int w, int h);
+/* The whole raw frame as a small grey picture, w × h (W a whole even multiple of w, at least 4 times it): each pixel the
+ * mean of its part of two neighbouring rows, times *level (a dark floor is brightened: *level eases toward a mean of 90,
+ * 1 to 32). Only those rows are read, each copied out whole first. For the flight log (flight_log.h FLOG_PIC). 0, or −1. */
+int frame_out_grey(uint8_t *grey, int w, int h, const uint8_t *raw, int bpl, int W, int H, int raw10, float *level);
 /* Send one picture; a reader that can't take it in time is let go. 0 sent, −1 not. */
 int frame_out_send(frame_out *O, const uint8_t *rgb, int w, int h, uint64_t t_ns, uint32_t seq, uint32_t exp_us, uint32_t gain_x100);
 void frame_out_close(frame_out *O);

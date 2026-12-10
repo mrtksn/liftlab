@@ -114,6 +114,9 @@ jobs:
           /tmp/test-rt-pi /tmp
           cc -O2 -DRT_OUT_CAP=32 -Irunner -Irunner/fc runner/pi/test_rt_lab.c runner/fc/rt_core.c runner/rn.c runner/rn_link.c -lm -lutil -o /tmp/test-rt-lab
           /tmp/test-rt-lab /tmp/rt_test.rnp runner/pi/dfb_pi
+          node tools/test_flight_log.js /tmp
+          cc -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined -Irunner -Irunner/fc runner/pi/test_flight_log.c -lm -o /tmp/test-flight-log
+          /tmp/test-flight-log
       - name: MQTT client (the board link over a broker)
         run: |
           cc -Wall -Wextra -Werror -fsanitize=address,undefined -Irunner -Irunner/fc -Itools tools/test_mqtt_min.c runner/fc/mqtt_min.c runner/rn_link.c -o /tmp/test-mqtt

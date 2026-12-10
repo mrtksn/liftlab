@@ -89,10 +89,12 @@ const USER_ACTIONS = {
   worldMotion: arg=>worldMotionCommand(arg),
   hold: () => pilotHold(), home: () => pilotHome(), level: k => setPilotLevel(k), cargo: i => cargoAct(i),
   poke: c => { if (!S.crashed) pokeHit(c); }, reset: () => doReset(), launch: m => setLaunch(m), set: a => setTargetOrWorld(a),
+  knobs: a => { for (const n in a) runtimeKnob(n, a[n]); }, run: () => runtimeCtl('run'), stop: () => runtimeCtl('stop'),   // (a flight log's inputs: log-replay.js)
 };
 // What a person does at the controls: done now, and recorded on this step. One of their own ends a replay.
 function userAction(kind, arg) {
   if (!USER_ACTIONS[kind]) return;
+  if (!replay.applying && typeof logReplayOn === 'function' && logReplayOn()) logReplayClose();
   if (replay.play && !replay.applying) replayStop(true);
   if (rec.on && !liveOn()) rec.take.ev.push([fleet.steps, kind==='worldMotion'?null:fleet.selected ? fleet.selected.id : null, kind, arg ?? null]);
   return USER_ACTIONS[kind](arg);
@@ -112,6 +114,7 @@ function replayWorldChanged() { if (rec.on) recordStop(); if (replay.play) repla
 
 function recordStart() {
   if (!fleet.ready || liveOn() || replay.play || !fleetCanSelect()) return;
+  if (logReplayOn()) logReplayClose(false);
   if (!fleetResetAll()) return;
   const drones = fleet.drones.map(d => withDrone(d, () => ({ id: d.id, name: fleetName(d), setpoint: { ...setpoint }, level: pilot.level, launch: launchMode })));   // (where each starts: as the reset left it)
   rec.take = { v: 1, id: 'r' + Date.now().toString(36), name: '', at: Date.now(), world: worldSnapshot(), drones, sel: fleet.selected?.id || null, ev: [], end: 0 };
@@ -149,6 +152,7 @@ function replayMap(r, to) {
 function replayStart(r = replay.rec) {
   if (!r || !fleet.ready || liveOn() || rec.on || !fleetCanSelect()) return false;
   if (replay.play) replayStop(false);
+  if (logReplayOn()) logReplayClose(false);
   // Where each drone starts (the drone's target moves as it flies, so it's put back every time): a recorded drone
   // where it started, a drone standing in for one that's gone where that one did, any other where it was when the
   // replay opened. Drones flying a recorded drone's inputs take its speed and launch too.
@@ -251,15 +255,16 @@ $('#rpFile').addEventListener('change', async e => {
 });
 $('#recBtn').addEventListener('click', () => { if (rec.on) recordStop(); else recordStart(); });
 $('#replayBtn').addEventListener('click', () => { if (replay.rec) replayStart(); });
-$('#rpRestart').addEventListener('click', () => replayStart());
+$('#rpRestart').addEventListener('click', () => { if (logReplayOn()) { logReplaySeek(0); logReplay.play = true; } else replayStart(); });
 $('#rpPlay').addEventListener('click', () => {
+  if (logReplayOn()) { logReplayToggle(); return; }
   if (replay.ended || !replay.play) { replayStart(); return; }
   running = !running; renderRun(); replayUi(true);
 });
-$('#rpClose').addEventListener('click', replayClose);
+$('#rpClose').addEventListener('click', () => { if (logReplayOn()) logReplayClose(); else replayClose(); });
 const rpTime = $('#rpTime');
-rpTime.addEventListener('input', () => { replay.drag = true; replayUi(true); });
-rpTime.addEventListener('change', () => { replay.drag = false; replaySeek(+rpTime.value); });
+rpTime.addEventListener('input', () => { if (logReplayOn()) { logReplay.drag = true; logReplaySeek(+rpTime.value / 100); return; } replay.drag = true; replayUi(true); });
+rpTime.addEventListener('change', () => { if (logReplayOn()) { logReplay.drag = false; logReplaySeek(+rpTime.value / 100); return; } replay.drag = false; replaySeek(+rpTime.value); });
 $('#rpDelay').addEventListener('change', e => {
   const r = replay.rec, v = Number(e.target.value); if (!r) return;
   if (!(v >= 0 && v <= 600)) { replayUi(true); return; }
@@ -270,6 +275,8 @@ $('#rpTo').addEventListener('change', e => { const r = replay.rec; if (!r) retur
 let rpKey = '';
 function replayUi(force = false) {
   if (rec.on && liveOn()) recordStop();
+  if (logReplayOn()) { logReplayBar(); return; }
+  logReplayBarOff();
   const r = replay.rec, open = replay.open && !!r, steps = fleet.steps;
   const key = [rec.on, open, replay.play, replay.ended, running, r?.id, r?.name, recordings.length, fleet.drones.length, replay.seek != null].join('|');
   if (force || key !== rpKey) {

@@ -137,6 +137,7 @@ def unit_text(s, user, root=None, all_names=()):
         f'ExecStart={exec_start(s, root)}',
         f'Restart={s.restart}',
         'RestartSec=2',
+        'LimitMEMLOCK=infinity',   # (dfb_pi's flight log stays in memory: never in a swap file)
         'Environment=PYTHONUNBUFFERED=1',
         f'Environment=LIFTLAB_HOME={Path(root or ROOT)}',
         '',

@@ -31,8 +31,9 @@ const DL_TELEMETRY = {
   applied: null,
 };
 const droneOn = () => !!(DL.ws && DL.up);
-// The runtime shown in LiftLab's panels: the drone's while connected, else the simulator's (software.js)
-const rtShown = () => droneOn() ? DL.rt : (typeof brt !== 'undefined' ? brt.rt : null);
+// The runtime shown in LiftLab's panels: the drone's while connected, a flight log's while one plays (log-replay.js),
+// else the simulator's (software.js)
+const rtShown = () => droneOn() ? DL.rt : typeof logReplayOn === 'function' && logReplayOn() ? logReplay.rt : (typeof brt !== 'undefined' ? brt.rt : null);
 const dlNow = () => performance.now() / 1000;
 const dlUrl = () => String(instPref('labBridge', DL_URL)).trim() || DL_URL;
 const dlHost = () => String(instPref('drone', 'liftlab-drone.local')).trim();
@@ -108,6 +109,7 @@ function dlProgLineCounted(f) {
 /* ── connecting ── */
 function dlConnect(url) {
   if (DL.ws) return;
+  if (typeof logReplayClose === 'function') logReplayClose();   // (a flight log playing: the drone's own now)
   DL.url = url; DL.say = 'connecting to the bridge…'; DL.sayBad = false;
   let ws; try { ws = new WebSocket(url); } catch (e) { DL.say = `can't open ${url}: ${e.message}`; DL.sayBad = true; dlRender(); return; }
   ws.binaryType = 'arraybuffer'; DL.ws = ws; DL.up = false;
@@ -193,6 +195,7 @@ function dlFrom(buf) {
     DL.piT = dlNow(); return;
   }
   if (b[0] === 0x6d && b.length >= 12) { dlMissing(dv.getUint32(4, true), dv.getUint32(8, true), b.subarray(12)); return; }
+  if (b[0] === 0x6C || b[0] === 0x4C) { if (typeof flogFrom === 'function') flogFrom(b, buf); DL.piT = dlNow(); return; }   // (the flight logs: flight-log-ui.js)
   if (b[0] !== 0x62) return;
   DL.piT = dlNow();
   let at = 4;
@@ -317,7 +320,7 @@ function dlMotorU(f) {
 const DL_STILL = { gyro: 0.03, acc: 0.4, most: 0.35, after: 1, afterOdd: 3, odd: 0.05 };   // [rad/s] [m/s²] about their mean, [rad/s] the largest offset, [s]; an offset this far [rad/s] from the one known takes afterOdd
 const DL_SPARSE = { acc: 0.04, gyro: 0.08, tau: 3 };   // [s]
 function dlTilt(R, f, s, stopped) {
-  const imu = typeof fvImu === 'function' ? fvImu() : null, M = imu && typeof knownMount === 'function' ? knownMount(imu) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const imu = typeof fvImu === 'function' ? fvImu() : null, M = R.mount || (imu && typeof knownMount === 'function') ? R.mount || knownMount(imu) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
   const w0 = m3v(M, Array.from(s.subarray(1, 4))), a = m3v(M, Array.from(s.subarray(4, 7))), n = Math.hypot(a[0], a[1], a[2]), t = f[DL_T.TIME];
   let A = R.tilt;
   if (!A || t < A.t) { if (!(n > 1)) return undefined; A = R.tilt = { t, up: a.map(x => x / n), yaw: 0, bias: [0, 0, 0], known: false, still: null }; }

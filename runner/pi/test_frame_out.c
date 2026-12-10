@@ -43,6 +43,17 @@ int main(void) {
     frame_out B; memset(&B, 0, sizeof B); static uint8_t pic[32 * 24 * 3];
     for (int f = 0; f < 12; f++) { for (int i = 0; i < 32 * 24; i++) { pic[3 * i] = 60; pic[3 * i + 1] = 30; pic[3 * i + 2] = 20; } frame_out_balance(&B, pic, 32, 24); }
     CHECK(abs(pic[0] - pic[1]) < 4 && abs(pic[1] - pic[2]) < 4 && pic[1] > 90 && pic[1] < 130, "a dark reddish picture: grey, about middle grey (%d %d %d)", pic[0], pic[1], pic[2]); }
+  { /* the flight log's: the whole view small and grey, a dark one brightened */
+    static uint8_t big[480 * 800], grey[80 * 60]; const int bpl = 800; float level = 1;
+    for (int raw10 = 0; raw10 < 2; raw10++) {
+      const int B = raw10 ? bpl : 640; memset(big, 0, sizeof big); make(big, B, 640, 480, raw10, 0, 800, 400, 400, 120); level = 1;
+      for (int y = 0; y < 480; y++) for (int x = 320; x < 640; x++) big[(size_t)y * (size_t)B + (size_t)(raw10 ? x / 4 * 5 + x % 4 : x)] = 8;   /* (its right half dark) */
+      CHECK(!frame_out_grey(grey, 80, 60, big, B, 640, 480, raw10, &level) && abs(grey[40 * 80 + 10] - 107) <= 2 && grey[40 * 80 + 70] == 8, "raw%d small and grey: %d and %d", raw10 ? 10 : 8, grey[40 * 80 + 10], grey[40 * 80 + 70]);
+    }
+    memset(big, 3, sizeof big); for (int k = 0; k < 12; k++) frame_out_grey(grey, 80, 60, big, 640, 640, 480, 0, &level);
+    CHECK(level > 28 && grey[100] > 80 && grey[100] < 95, "a dark floor brightened %.1f times: %d", level, grey[100]);
+    CHECK(frame_out_grey(grey, 77, 60, big, 640, 640, 480, 0, &level) == -1, "a size it can't make");
+  }
   /* the port: nothing sent without a reader; a reader gets the frame */
   frame_out O; int port = 25000 + (int)(getpid() % 20000);
   CHECK(frame_out_open(&O, port) == 0, "listens on 127.0.0.1:%d", port);

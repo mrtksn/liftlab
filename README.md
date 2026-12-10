@@ -1114,6 +1114,8 @@ The companion beside the ESP32's runtime ([docs/fc-runtime.md](docs/fc-runtime.m
 - **The downward camera's flow** (`dfb_flow`'s readings to the command port, `flow_in.c`; the camera's mount from the design's `drone.dnc`, `--nav`) and **a rangefinder** on this Pi's I²C (`--range tof250:/dev/i2c-1:0x52`): to the Pi's program, and to the ESP32's as it asks (`RN_LINK_RT_FLOW`).
 - **Text commands** on UDP port 14560 (`--port`) and its input: `status` (the ESP32's runtime, the Pi's program, the camera, the rangefinder, the power monitor), `power`, `height`, `flow`, `flowcal`, `esp32 LINE` (a settings line to the ESP32), `readout`, and the design's files from LiftLab (`file`/`fd`/`fget`, `wiring`, `restart`). The commands of the flight stack that ran here before (`arm`, `takeoff`, `sticks`, `calibrate`, `autotune` …) answer "not any more"; its options (`--airframe`, `--radio`, `--no-navigation` …) are taken and ignored with a word, so an existing `liftlab.conf` keeps starting.
 
+It also keeps flight logs in its memory, which LiftLab downloads as a zip and replays ([docs/flight-log.md](docs/flight-log.md)).
+
 Build and run it on the Pi: `sh runner/pi/build.sh`, then `./runner/pi/dfb_pi --nav drone.dnc` (or `sh tools/deploy_pi.sh pi@HOST` from a computer). `runner/pi/test_rt_lab.c` tests it end to end behind a pseudo-terminal: a fake ESP32 running the runtime, the IDE's side on the lab port (a program up and running, its logs and traces, the Pi's program, the camera's readings, panic, link loss).
 
 ### The ESP32 by hand

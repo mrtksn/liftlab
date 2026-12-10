@@ -62,7 +62,7 @@ function swKnobLog(what) {
   globalThis.liftlabConsole?.write('info', 'Controls', `${what} (to ${where})`);
 }
 // What the panel is made of: again when it changes (another program, the drone instead of the simulator)
-const swPanelOf = R => R ? JSON.stringify([RT_KNOWN.n, R.C.panel.tags, R.C.panel.knobs, R.C.panel.show, R.C.panel.pi?.show, !!R.drone, !!R.pi]) : 'none';
+const swPanelOf = R => R ? JSON.stringify([RT_KNOWN.n, R.C.panel.tags, R.C.panel.knobs, R.C.panel.show, R.C.panel.pi?.show, !!R.drone, !!R.log, !!R.pi]) : 'none';
 // The Control tab's first part: the program as it runs, its controls, the values it shows, its log lines
 const SW_PANEL = { C: null, drone: null, at: null };
 function softwarePanel() {
@@ -72,9 +72,9 @@ function softwarePanel() {
   if (!on) { if (host.childElementCount) host.textContent = ''; SW_PANEL.at = null; return; }
   if (document.getElementById('rpane-control').hidden) return;
   const R = rtNow(), C = R ? R.C : null;
-  if (SW_PANEL.at === null || C !== SW_PANEL.C || SW_PANEL.known !== RT_KNOWN.n || !!(R && R.drone) !== SW_PANEL.drone) {
+  if (SW_PANEL.at === null || C !== SW_PANEL.C || SW_PANEL.known !== RT_KNOWN.n || (R && R.drone ? 1 : R && R.log ? 2 : 0) !== SW_PANEL.drone) {
     SW_PANEL.known = RT_KNOWN.n; if (C && !C.panel.tags.length) rtTagsLoad();   // (a program without tags: LiftLab's)
-    SW_PANEL.C = C; SW_PANEL.drone = !!(R && R.drone);
+    SW_PANEL.C = C; SW_PANEL.drone = R && R.drone ? 1 : R && R.log ? 2 : 0;
     const key = swPanelOf(R); if (key !== SW_PANEL.at) { SW_PANEL.at = key; swPanelBuild(host, R); }
   }
   const st = runtimeState() || ['–', ''];
@@ -84,7 +84,7 @@ function softwarePanel() {
   if (PW && ps) setText(PW, `The Pi's program: ${ps[0]} · ${ps[1]}`);
   const dp = document.getElementById('rtDroneProg');
   if (dp && R && R.drone) { const pr = dlProgLine(); setText(dp, pr[0] === false ? pr[1] + ' Send it from the FC lab (Send changes to the drone).' : pr[1]); dp.dataset.tone = pr[0] === false ? 'warn' : ''; }
-  const runB = document.getElementById('rtRun'); if (runB) runB.disabled = !R || !(['Ready', 'Halted', 'Error'].includes(st[0]) || (ps && ['Ready', 'Halted', 'Error'].includes(ps[0])));
+  const runB = document.getElementById('rtRun'); if (runB) runB.disabled = !R || !!R.log || !(['Ready', 'Halted', 'Error'].includes(st[0]) || (ps && ['Ready', 'Halted', 'Error'].includes(ps[0])));
   if (!R) return;
   swKnobsSync(host, R);
   if (!document.getElementById('rtSays') || document.querySelector('#rtSays > .sw-group-body').hidden) return;
@@ -100,7 +100,7 @@ function swPanelBuild(host, R) {
   host.textContent = '';
   const run = UI.button({ class: 'btn', type: 'button', id: 'rtRun', text: 'Run' }), stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'rtStop', text: 'Stop' });
   run.addEventListener('click', () => { swKnobLog('Run'); runtimeCtl('run'); }); stop.addEventListener('click', () => { swKnobLog('Stop'); runtimeCtl('stop'); });
-  const sec = UI.section({ class: 'sec', id: 'rtPanelSec' }, el('h2', {}, document.createTextNode(R && R.drone ? 'On the drone ' : 'In the simulator '), el('small', { id: 'rtState' })), el('p', { class: 'hint steady', id: 'rtWhy' }));
+  const sec = UI.section({ class: 'sec', id: 'rtPanelSec' }, el('h2', {}, document.createTextNode(R && R.drone ? 'On the drone ' : R && R.log ? 'In the flight log ' : 'In the simulator '), el('small', { id: 'rtState' })), el('p', { class: 'hint steady', id: 'rtWhy' }));
   if (R && R.drone) sec.append(el('p', { class: 'hint steady', id: 'rtDroneProg' }));   // (the program goes to the drone from the FC lab: Send changes to the drone)
   if (R && R.pi) sec.append(el('p', { class: 'hint steady', id: 'rtPiWhy' }));
   sec.append(el('div', { class: 'design-actions' }, run, stop));

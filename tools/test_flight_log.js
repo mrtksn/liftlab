@@ -1,0 +1,95 @@
+// A flight log as the Pi writes it (runner/pi/flight_log.h), read in LiftLab (js/flight-log.js): the records, the tables,
+// the zip and back; where it flew (js/log-replay.js logPath) and its inputs. With a folder made by tools/test_rt_program.js
+// and runner/pi/test_rt_lab.c (flight_log.bin: a log a real dfb_pi kept), that one too.
+//   node tools/test_flight_log.js [folder]
+'use strict';
+require('./lib.js');
+const fs = require('fs'), path = require('path'), os = require('os'), { execFileSync } = require('child_process'), JS = f => path.join(__dirname, '..', 'js', f);
+try { new CompressionStream('deflate-raw'); } catch (e) {   // (Node before 21.2: the browsers have it)
+  const zlib = require('zlib'), { Duplex } = require('stream'), as = (C, raw) => function (how) { return how === 'deflate-raw' ? Duplex.toWeb(raw()) : new C(how); };
+  globalThis.CompressionStream = as(CompressionStream, zlib.createDeflateRaw); globalThis.DecompressionStream = as(DecompressionStream, zlib.createInflateRaw);
+}
+const src = f => fs.readFileSync(JS(f), 'utf8');
+for (const f of ['rt-program.js', 'flight-log.js']) Object.assign(globalThis, require(JS(f)));
+globalThis.flSlicer = () => async () => {};
+const link = src('drone-link.js'), replay = src('log-replay.js');
+globalThis.eval(src('math.js').replace(/^'use strict';/, '').replace(/^const /gm, 'var ').replace(/^let /gm, 'var '));
+globalThis.eval(`var DL_T = { STEP: 0, TIME: 1, FLAGS: 2 }, PDT = 0.0005; ${(link.slice(link.indexOf('const DL_STILL'), link.indexOf('function dlSample(f)'))).replace(/^const /gm, 'var ')}`);
+globalThis.eval(`${replay.slice(replay.indexOf('const LOG_FLOW'), replay.indexOf('// Each motor')).replace(/^const /gm, 'var ')}\n${replay.slice(replay.indexOf('function logInputs'), replay.indexOf('function logFlyInputs'))}`);
+let fails = 0; const CHECK = (ok, what) => { console.log(`${ok ? '  ok  ' : '  FAIL'} ${what}`); if (!ok) fails++; };
+
+/* a log, written as the C does */
+function writer() {
+  const out = [], last = {};
+  const put = (type, flags, t, d) => { const h = Buffer.alloc(8); h[0] = type; h[1] = flags; h.writeUInt16LE(d.length, 2); h.writeUInt32LE(Math.round(t * 1e4), 4); out.push(h, Buffer.from(d)); };
+  return { put: (type, t, d) => put(type, 0, t, typeof d === 'string' ? Buffer.from(d) : d),
+    floats(type, t, v) {
+      const a = Float32Array.from(v), u = new Uint32Array(a.buffer), p = last[type]; last[type] = u;
+      if (!p || p.length !== u.length) { put(type, 0, t, new Uint8Array(a.buffer)); return; }
+      const codes = new Uint8Array((u.length + 3) >> 2), body = [];
+      u.forEach((x, i) => { const d = (x ^ p[i]) >>> 0; if (!d) return; const c = d > 0xFFFF ? 3 : d > 0xFF ? 2 : 1; const n = c === 1 ? 2 : c + 1; codes[i >> 2] |= (n - 1) << (2 * (i & 3)); for (let j = 0; j < n; j++) body.push(d >>> (8 * j) & 255); });
+      put(type, 1, t, Uint8Array.from([u.length, ...codes, ...body]));
+    }, bytes: () => new Uint8Array(Buffer.concat(out)) };
+}
+(async () => {
+  const snap = { files: { tick: 'function tick(st, s, k, dt) { log("speed", s.t, "gyro", s.gyro); return { out: [k.throttle, 0, 0, 0], panic: false, show: { a: s.t, b: s.baro } }; }' },
+    panel: JSON.stringify({ knobs: [{ name: 'arm', kind: 'switch' }, { name: 'throttle', min: 0, max: 1, value: 0, stick: 'throttle' }, { name: 'go', kind: 'button' }], show: ['a', 'b'] }), constants: '{}' };
+  const W = writer(), T0 = 5, rate = 100, secs = 12; let x = 0, v = 0;
+  // Standing 2 s, then up to 1 m and forward at 0.5 m/s for 6 s, turning by nothing, nose down a little and pitching now and then
+  const truth = t => { const up = Math.max(0, Math.min(1, (t - 2) / 1)); return { h: up, vx: t > 4 && t < 10 ? 0.5 : 0, pitch: t > 3 ? 0.1 * Math.sin(2 * (t - 3)) : 0, rate: t > 3 ? 0.2 * Math.cos(2 * (t - 3)) : 0 }; };
+  W.put(FLR.MOUNT, T0, new Uint8Array(Float32Array.of(1, 0.03, 0, -0.02).buffer));
+  W.put(FLR.CTL, T0, new Uint8Array(Uint32Array.of(2).buffer));
+  for (let i = 0; i < secs * rate; i++) {
+    const t = i / rate, q = truth(t), on = t >= 2, f = new Float32Array(11 + 21 + 4 + 2); v = q.vx; x += v / rate;
+    f.set([i * 10, 100 + t, 4, 0, 300, 5, 0, i, 1234, 4, 2]);
+    f.set([100 + t, 0, q.rate, 0, -9.81 * Math.sin(q.pitch), 0, 9.81 * Math.cos(q.pitch), 1, 0, 0, 0, 0, 1, 50 + q.h, 1, 0, 0, 7.4], 11);
+    f.set([on ? 1500 : 1000, on ? 1500 : 1000, 1000, 1000], 32); f.set([t, 2 * t], 36);
+    W.floats(FLR.TEL, T0 + t, f);
+    if (i % 5 === 0) W.floats(FLR.KNOBS, T0 + t, [on ? 1 : 0, on ? 0.5 : 0, t > 6 && t < 6.15 ? 1 : 0]);
+    if (i % 10 === 0) W.put(FLR.RANGE, T0 + t, new Uint8Array(Float32Array.of((q.h + 0.05) / Math.cos(q.pitch), 0.02).buffer));
+    if (i % 3 === 0) { const r = (q.h + 0.05) / Math.cos(q.pitch), lever = [q.rate * -0.02, 0]; W.put(FLR.FLOW, T0 + t, new Uint8Array(Float32Array.of(0, 0.01, 0, 0, 0.8, q.rate - (v + lever[0]) / r, 0, 20, 0.1, 60, 5, 2, 3, 0.002).buffer)); }
+    if (i % 50 === 0) { W.put(FLR.REPORT, T0 + t, 'power: channel 1 (motors\' pack) 7.41 V 3.20 A 12 mAh; channel 2 (second pack) 5.02 V 0.41 A 3 mAh'); const pic = Buffer.alloc(20 + 80 * 60, i & 255); pic.writeUInt16LE(80, 0); pic.writeUInt16LE(60, 2); pic.writeUInt32LE(i, 4); pic.writeFloatLE(8, 8); pic.writeFloatLE(2, 12); pic.writeFloatLE(1.5, 16); W.put(FLR.PIC, T0 + t, pic); }
+  }
+  W.put(FLR.CTL, T0 + secs, new Uint8Array(Uint32Array.of(1).buffer)); W.put(FLR.REPORT, T0 + secs, 'runtime: PANIC; a program runs; from the page; step 12000');
+  const bytes = W.bytes(), L = await flParse(bytes);
+  CHECK(L.odd === 0 && L.fc.v.length === 1200 && L.knobs.v.length === 240 && L.pics.length === 24 && L.flow.v.length === 400 && Math.abs(L.seconds - 12) < 1e-3, `read: ${L.fc.v.length} rows, ${L.pics.length} pictures, ${L.seconds} s`);
+  CHECK(L.fc.v.every((f, i) => f[0] === i * 10 && Math.abs(f[36] - i / 100) < 1e-5), 'every packed row comes out as it went in');
+  CHECK(flPower(L.power.v[0]).map(p => [p.name, p.volts, p.amps, p.mah].join()).join('|') === 'motors\' pack,7.41,3.2,12|second pack,5.02,0.41,3', 'the power monitor\'s packs by name');
+  const cut = await flParse(bytes.subarray(0, bytes.length - 30)); CHECK(cut.fc.v.length === 1200, 'a log cut short reads up to there');
+  let threw = false; try { await flParse(Uint8Array.from({ length: 5000 }, (_, i) => i * 37 & 255)); } catch (e) { threw = true; } CHECK(!threw, 'bytes that are no log don\'t break the reader');
+
+  const C = rtCompile(snap); CHECK(!C.errors.length, 'its program compiles ' + JSON.stringify(C.errors));
+  const meta = { began: Date.UTC(2026, 11, 10, 12), program: snap, design: { name: 'Test, "quoted"', channels: ['Front left', 'Front right', 'Rear left', 'Rear right'].map((name, i) => ({ kind: 'esc', min: 1000, max: 2000, name, id: i })) } };
+  const files = await flFiles(L, meta, C), zip = new Uint8Array(await new Blob(await flZip(files)).arrayBuffer()), by = n => Buffer.from(files.find(f => f.name === n).data).toString();
+  const fc = by('flight-controller.csv').trim().split('\n'), head = fc[0].split(',');
+  CHECK(fc.length === 1201 && head.includes('Front left') && head.includes('gyroX_rad_s') && head.slice(-2).join() === 'a,b' && fc.every(r => r.split(',').length === head.length), `flight-controller.csv: ${head.length} named columns`);
+  CHECK(by('knobs.csv').split('\n')[0] === 'time_s,arm,throttle,go' && by('knobs.csv').trim().split('\n').length === 5, 'knobs.csv: a row for each change, by name');
+  CHECK(/Run\n/.test(by('messages.txt')) && /LiftLab +Stop/.test(by('messages.txt')), 'messages.txt: the commands');
+  CHECK(/^time_s,motors' pack V/.test(by('power.csv')), 'power.csv');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flog-')), zf = path.join(dir, 'a.zip'); fs.writeFileSync(zf, zip);
+  try {
+    const py = execFileSync('python3', ['-I', '-c', `import zipfile,sys,zlib,json
+z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None
+p=z.read('camera/00002_0.50s.png'); assert p[:8]==b'\\x89PNG\\r\\n\\x1a\\n'; i=p.index(b'IDAT'); n=int.from_bytes(p[i-4:i],'big'); raw=zlib.decompress(p[i+4:i+4+n]); assert len(raw)==81*60 and raw[1]==50
+assert zlib.crc32(p[i:i+4+n])==int.from_bytes(p[i+4+n:i+8+n],'big'); json.loads(z.read('log.json')); print(len(z.namelist()))`, zf]).toString().trim();
+    CHECK(+py === files.length, `the zip opens elsewhere (Python): ${py} files, ${(zip.length / 1024).toFixed(0)} KB, its pictures are PNGs`);
+  } finally { fs.rmSync(dir, { recursive: true }); }
+  const back = await flOpenFile(zip); CHECK(Buffer.compare(Buffer.from(back.bytes), Buffer.from(bytes)) === 0 && back.meta.began === meta.began && back.meta.program.files.tick === snap.files.tick && back.meta.design.name === meta.design.name, 'opened again: the same log, its program and design');
+  let why = ''; try { await flOpenFile(new Uint8Array(await new Blob(await flZip([{ name: 'x.txt', data: new Uint8Array(3) }])).arrayBuffer())); } catch (e) { why = e.message; } CHECK(/not a flight log/.test(why), 'another zip: ' + why);
+  why = ''; try { await flOpenFile(zip.slice(0, zip.length >> 1)); } catch (e) { why = e.message; } CHECK(/zip/.test(why), 'half a zip: ' + why);
+
+  const P = await logPath(L, C.panel, [1, 0, 0, 0, 1, 0, 0, 0, 1]), at = t => flAt(L.fc.t, t);
+  CHECK(P.h[at(1)] < 0.01 && Math.abs(P.h[at(6)] - 1) < 0.03, `height: ${P.h[at(1)].toFixed(3)} m standing, ${P.h[at(6)].toFixed(3)} m of 1 flying`);
+  CHECK(Math.abs(P.x[at(11.9)] - 3) < 0.15 && Math.abs(P.y[at(11.9)]) < 0.05, `place: ${P.x[at(11.9)].toFixed(2)} m forward of 3, ${P.y[at(11.9)].toFixed(2)} m aside (the pitching taken out)`);
+  const worst = Math.max(...Array.from(P.pitch, (p, i) => Math.abs(p - truth(L.fc.t[i]).pitch * 180 / Math.PI))); CHECK(worst < 1.5, `attitude: within ${worst.toFixed(1)}°`);
+  const ev = logInputs(L, C.panel);
+  CHECK(ev[0][2] === 'knobs' && ev[0][3].throttle === 0 && ev[1][2] === 'run' && ev.filter(e => e[2] === 'knobs' && e[3].go).length === 1 && ev.some(e => e[2] === 'knobs' && e[3].arm === 1 && Math.abs(e[0] * 0.0005 - 2.05) < 0.06) && ev.every((e, i) => !i || e[0] >= ev[i - 1][0]), `its inputs: ${ev.map(e => e[2] + '@' + (e[0] * 0.0005).toFixed(2)).join(' ')}`);
+
+  if (process.argv[2]) {
+    const R = await flParse(new Uint8Array(fs.readFileSync(path.join(process.argv[2], 'flight_log.bin'))));
+    CHECK(R.odd === 0 && R.fc.v.length > 300 && R.pi.v.length > 50 && R.knobs.v.length > 100 && R.flow.v.length === 5 && R.mount, `a log from a real dfb_pi reads: ${R.fc.v.length} rows, ${R.seconds.toFixed(1)} s, ${R.odd} odd`);
+    CHECK(R.fc.v.every(f => Number.isInteger(f[0]) && f[9] >= 0 && 32 + f[9] + f[10] <= f.length), 'its rows make sense');
+    CHECK((await flFiles(R, {}, null)).some(f => f.name === 'pi-program.csv'), 'its tables, without its program');
+  }
+  console.log(fails ? `${fails} FAILED` : 'flight log in LiftLab: ok'); process.exit(fails ? 1 : 0);
+})();

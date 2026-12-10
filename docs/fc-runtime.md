@@ -476,6 +476,8 @@ spins: wrong, the yaw runs away, as it would on the drone.
 WebSocket to `wifi_bridge.py`'s `/lab` on this computer (`python3 runner/ground/wifi_bridge.py --drone PI`; the
 dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to the ESP32's runtime. While it's up:
 
+Flight logs (Flight → Flight log) come down the same link: [flight-log.md](flight-log.md).
+
 - the simulation pauses, and the **Control** and **Tuning** tabs are the drone's ("On the drone"): its state, Run, Stop, the
   knobs, what `tick` shows, its log lines. The program goes to the drone from the FC lab (the **FC lab** view tab at
   the top, then **Send changes to the drone**: the ESP32's program, then the Pi's or none). It starts the knobs safe: the switches off, the throttle and the motor test down, the rest (the

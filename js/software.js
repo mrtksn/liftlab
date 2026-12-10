@@ -303,6 +303,7 @@ const rtNow = () => typeof rtShown === 'function' ? rtShown() : brt.rt;
 const RT_NOTE = { last: '', cand: '', since: 0, expect: '', until: 0 };
 const rtExpect = label => { RT_NOTE.expect = label; RT_NOTE.until = performance.now() + 2000; };
 function rtNoteState() {
+  if (typeof logReplayOn === 'function' && logReplayOn()) return;   // (a flight log's states are no news)
   const st = runtimeOn() ? runtimeState() : null;
   if (!st || !['No program', 'Ready', 'Running', 'Halted', 'Error'].includes(st[0])) return;
   const now = performance.now(), key = st[0] === 'Halted' || st[0] === 'Error' ? st.join('|') : st[0];
@@ -317,6 +318,7 @@ function rtNoteState() {
 function runtimeCtl(what) {
   if (what === 'run' || what === 'stop') rtExpect(what === 'run' ? 'Running' : 'Ready');
   if (typeof droneOn === 'function' && droneOn()) { if (what === 'run') dlRun(); else if (what === 'stop') dlStop(); return; }   // (the real drone: drone-link.js)
+  if (typeof logReplayOn === 'function' && logReplayOn()) return;   // (a flight log plays: nothing to run)
   const R = brt.rt; if (!R) return;
   const stopped = R.tel && (R.tel[2] & 2);
   if (what === 'run') { if (stopped) R.w.rt_ctl(3, 0); R.w.rt_ctl(2, 0); }

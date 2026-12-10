@@ -16,6 +16,10 @@
  * MEAN [0–255]: the exposure; TEX, RESID: the flow core's texture and residual; PROC: time spent on this frame [ms];
  * SEQ: the camera's frame number (a jump is a dropped frame); RADPX, MIRROR: the lens settings it used.
  *
+ * While dfb_pi keeps a flight log with pictures in it, it answers these datagrams with "pic WIDTH HZ" once a second, and
+ * gets the whole view as small grey pictures (frame_out.h frame_out_grey): "pic1", then FLOG_PIC's head and bytes, with
+ * the picture's time first (f64, CLOCK_MONOTONIC).
+ *
  *   dfb_flow [--dev /dev/video0] [--subdev /dev/v4l-subdev0] [--size 640x480]
  *            [--fps 30] [--crop 256] [--center X,Y] [--patch 64] [--levels 3] [--iters 6]
  *            [--rad-px R] [--mirror] [--exposure-max MS] [--gain-max X] [--bright B]
@@ -212,6 +216,8 @@ int main(int argc, char **argv) {
     if (!whole || !pic || frame_out_open(&FO, frames_port)) { fprintf(stderr, "dfb_flow: --frames %d: %s\n", frames_port, whole && pic ? strerror(errno) : "out of memory"); return 1; }
     fprintf(stderr, "dfb_flow: pictures (%dx%d, every %d frames) to a reader on 127.0.0.1:%d\n", W / 2, H / 2, frames_every, frames_port);
   }
+  /* the flight log's pictures: how wide and how often dfb_pi asks for them, and until when */
+  static uint8_t lp[4 + 8 + 20 + 320 * 240]; int lp_w = 0, lp_hz = 0; double lp_until = 0, lp_next = 0; float lp_level = 1;
   double copy_sum = 0, bin_sum = 0, flow_sum = 0;
   double t_prev = 0, t0 = now(), proc_sum = 0, proc_max = 0, bench_end = bench > 0 ? t0 + bench : 0; long frames = 0, drops = 0, good = 0;
   unsigned seq_prev = 0; int have_seq = 0, ae_wait = 0, saved = 0;
@@ -232,6 +238,15 @@ int main(int argc, char **argv) {
     seq_prev = b.sequence; have_seq = 1;
     for (int j = 0; j < crop; j++) memcpy(rows + (size_t)j * cbpl, (const uint8_t *)mem[b.index] + (size_t)(y0 + j) * bpl + xoff, (size_t)cbpl);
     unsigned seq = b.sequence; int exp_used = exp_l, gain_used = gain;
+    if (us >= 0) { char ask[32]; ssize_t k; while ((k = recv(us, ask, sizeof ask - 1, MSG_DONTWAIT)) > 0) { ask[k] = 0; if (sscanf(ask, "pic %d %d", &lp_w, &lp_hz) == 2) lp_until = tp + 3; } }
+    if (tp < lp_until && tp >= lp_next && lp_w > 0 && lp_w <= 320 && lp_hz > 0 && H * lp_w / W <= 240) {
+      const int lh = H * lp_w / W; uint16_t wh[2] = { (uint16_t)lp_w, (uint16_t)lh }; uint32_t sq = seq; float e[3] = { (float)(exp_used * line_s * 1e3), (float)gain_used / (float)gain_unit, lp_level };
+      lp_next = lp_next + 1.0 / lp_hz > tp ? lp_next + 1.0 / lp_hz : tp + 0.5 / lp_hz;   /* (on the asked pace, whatever the camera's) */
+      if (!frame_out_grey(lp + 32, lp_w, lh, mem[b.index], bpl, W, H, raw10, &lp_level)) {
+        memcpy(lp, "pic1", 4); memcpy(lp + 4, &ts, 8); memcpy(lp + 12, wh, 4); memcpy(lp + 16, &sq, 4); memcpy(lp + 20, e, 12);
+        sendto(us, lp, 32 + (size_t)lp_w * (size_t)lh, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
+      }
+    }
     int picture = whole && seq % (unsigned)frames_every == 0 && frame_out_wanted(&FO);   /* (only while a reader is there) */
     if (picture) memcpy(whole, mem[b.index], (size_t)bpl * (size_t)H);
     uint64_t t_ns = (uint64_t)b.timestamp.tv_sec * 1000000000ull + (uint64_t)b.timestamp.tv_usec * 1000ull;

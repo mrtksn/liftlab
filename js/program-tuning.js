@@ -10,10 +10,12 @@ const tuneNum = (v, d) => +(+v).toFixed(d);
 
 // The program whose constants and starting values are shown: the one on the drone while connected (if known), else the design's
 const tuneProject = () => (typeof droneOn === 'function' && droneOn() && DL.prog ? DL.prog.snap : softwareOf()?.project) || null;
+// The runtime it tunes: never a flight log's (log-replay.js), whose knobs are the past's
+const tuneRt = () => typeof logReplayOn === 'function' && logReplayOn() ? brt.rt : rtNow();
 // The tab as it should be now: built again when the program changes, its values kept up
 function tuningTab() {
   const pane = document.getElementById('paneTuning'); if (!pane || pane.hidden) return;
-  const on = runtimeOn() || (typeof droneOn === 'function' && droneOn()), R = on ? rtNow() : null, pr = tuneProject();
+  const on = runtimeOn() || (typeof droneOn === 'function' && droneOn()), R = on ? tuneRt() : null, pr = tuneProject();
   const src = pr ? pr.panel + '\n' + pr.constants : '';
   if (TUNE_UI.at === null || src !== TUNE_UI.src || (R && R.C) !== TUNE_UI.C || !!(R && R.drone) !== TUNE_UI.drone || on !== TUNE_UI.on || TUNE_UI.known !== RT_KNOWN.n) {
     const key = JSON.stringify([src, swPanelOf(R), on]);
@@ -120,12 +122,12 @@ function tuningBar(R) {
 function tuningSay(msg, tone = '') { TUNE_UI.msg = msg; TUNE_UI.tone = tone; globalThis.liftlabConsole?.write(tone === 'bad' ? 'warning' : 'info', 'Tuning', msg); clearTimeout(TUNE_UI.msgT); TUNE_UI.msgT = setTimeout(() => { TUNE_UI.msg = ''; }, 12000); }
 const tuningList = o => Object.entries(o).map(([n, v]) => `${n} ${rtFmt(v)}`).join(', ');
 function tuningKeep() {
-  const R = rtNow(); if (!R || !R.C) return; const knobs = tuningMoved(R), r = swEditProgram(p => rtEditValues(p, { knobs }), 'keeping the sliders', { keepOnly: true });
+  const R = tuneRt(); if (!R || !R.C) return; const knobs = tuningMoved(R), r = swEditProgram(p => rtEditValues(p, { knobs }), 'keeping the sliders', { keepOnly: true });
   if (r.drone === 'send' || r.drone === 'unknown') tuningSay(`Kept in the design: ${tuningList(knobs)}. The drone has them after the next Send from the FC lab.`);
   else tuningSay(`Kept: the program starts with ${tuningList(knobs)}.`);
 }
 function tuningSave() {
-  const constants = { ...TUNE_UI.edits }, moved = rtNow() ? tuningMoved(rtNow()) : {};
+  const constants = { ...TUNE_UI.edits }, moved = tuneRt() ? tuningMoved(tuneRt()) : {};
   const r = swEditProgram(p => rtEditValues(p, { constants }), `the constants ${Object.keys(constants).join(', ')}`);
   if (r.drone === 'other' || r.drone === 'unknown') tuningSay('Saved in the design. The drone runs another program: send the design\'s from the FC lab.', 'bad');
   else if (r.drone && !['sent', 'same'].includes(r.drone)) { tuningSay(`Saved in the design, not on the drone yet (${r.drone}). Send it from the FC lab.`, 'bad'); }
@@ -153,9 +155,9 @@ function tuningFilters(R) {
 }
 function tuningFigureBuild() {
   const cv = el('canvas', { id: 'tuneVib', role: 'img', tabindex: '0', 'aria-label': 'The gyro\'s shaking by frequency' });
-  const at = e => { const b = cv.getBoundingClientRect(); TUNE_UI.hover = Math.max(0, Math.min(1, (e.clientX - b.left - 30) / (b.width - 38))) * 500; tuningFigure(rtNow(), true); };
-  cv.addEventListener('pointermove', at); cv.addEventListener('pointerleave', () => { TUNE_UI.hover = null; tuningFigure(rtNow(), true); });
-  cv.addEventListener('keydown', e => { const d = { ArrowLeft: -2, ArrowRight: 2 }[e.key]; if (!d) return; e.preventDefault(); TUNE_UI.hover = Math.max(0, Math.min(500, (TUNE_UI.hover ?? 100) + d)); tuningFigure(rtNow(), true); });
+  const at = e => { const b = cv.getBoundingClientRect(); TUNE_UI.hover = Math.max(0, Math.min(1, (e.clientX - b.left - 30) / (b.width - 38))) * 500; tuningFigure(tuneRt(), true); };
+  cv.addEventListener('pointermove', at); cv.addEventListener('pointerleave', () => { TUNE_UI.hover = null; tuningFigure(tuneRt(), true); });
+  cv.addEventListener('keydown', e => { const d = { ArrowLeft: -2, ArrowRight: 2 }[e.key]; if (!d) return; e.preventDefault(); TUNE_UI.hover = Math.max(0, Math.min(500, (TUNE_UI.hover ?? 100) + d)); tuningFigure(tuneRt(), true); });
   cv.addEventListener('blur', () => { TUNE_UI.hover = null; });
   return el('figure', { class: 'tune-vib' },
     el('div', { class: 'tune-vib-key' }, el('span', {}, el('i', { class: 'k-raw' }), 'recorded'), el('span', {}, el('i', { class: 'k-left' }), 'after the filters'), el('span', { class: 'k-dterm', id: 'tuneVibD' }, el('i', { class: 'k-d' }), 'for D')),

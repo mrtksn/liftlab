@@ -1229,6 +1229,9 @@ h2:hover>.card-pin,.card-pin:focus-visible,.card-pin[aria-pressed="true"]{opacit
 .rp-opt[hidden]{display:none}
 .rp-opt .num{width:6ch}
 .rp-opt select{font-size:var(--text-xs);padding:1px var(--space-4)}
+.rp-log{display:none}
+.rp-bar.log .rp-opt,.rp-bar.log .rp-menu{display:none}
+.rp-bar.log .rp-log{display:inline-flex;align-items:center;gap:var(--space-6);min-width:0}
 .rp-state{margin-left:auto;font-family:var(--f-mono);color:var(--muted)}
 html.phone .rp-sub .rp-opt:first-of-type{display:none}
 
@@ -1766,3 +1769,25 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .trace-scroll [data-gpio][data-state] .gpio-pad{fill:var(--wire-fill,var(--pad))}
 .trace-info .gpio-key [data-state=current]::before{background:transparent;border:2px solid currentColor}
 .trace-info .gpio-key [data-state=taken]::before{background:conic-gradient(#3081ef 0 33%,#e6b767 33% 66%,#a050ef 66%)}
+/* the flight log's card (flight-log-ui.js) */
+#flogSec h3{margin:0;font-size:var(--text-sm);color:var(--ink)}
+#flogDrone{display:flex;flex-direction:column;gap:var(--space-6)}
+#flogDrone[hidden]{display:none}
+#flogRec{display:inline-flex;align-items:center;gap:var(--space-5)}
+.flog-live{color:var(--bad)}
+.flog-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4) var(--space-6);font-size:var(--text-sm)}
+.flog-l{flex:1 1 4em;color:var(--ink-2)}
+.flog-v{font-size:var(--text-xs);color:var(--muted)}
+.flog-v:empty,#flogSec .tune-note:empty{display:none}
+.flog-head{display:flex;align-items:center;gap:var(--space-6);margin-top:var(--space-6)}
+.flog-head h3{flex:1}
+.flog-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.flog-list li{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);padding:var(--space-4) 0;border-top:1px solid var(--line);font-size:var(--text-sm)}
+.flog-none{color:var(--muted)}
+.flog-what{flex:1 1 130px;min-width:0;display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+.flog-what b{font-weight:600;color:var(--ink)}
+.flog-what small{font-size:var(--text-xs);color:var(--muted)}
+.flog-bad{color:var(--bad)!important}
+#flogView{display:flex;flex-direction:column;gap:var(--space-5)}
+#flogView[hidden]{display:none}
+.flog-pic{width:100%;image-rendering:pixelated;background:#000;border-radius:var(--radius-sm,4px)}
