@@ -134,7 +134,8 @@ compiles it is checked against the large size, and the IDE's bench runs it with 
 bytes for each word of steps (the constants and the self-test come with it). The Pi passes on programs up to 128 KB
 (`runner/pi/lab_tap.h`): its own program may be that big, an ESP32's is checked against its own size.
 
-**Knobs and shown values.** A panel may have up to 64 knobs (`RT_KNOB_MAX` in `runner/fc/rt_core.h`). A firmware whose
+**Knobs and shown values.** A panel may have up to 64 knobs (`RT_KNOB_MAX` in `runner/fc/rt_core.h`). A `dfb_pi` from before
+the `i` flag 16 (`lab_tap.h`) passes 49 on, and the page refuses to send more to it. A firmware whose
 status line doesn't say its knob count takes 32, and the IDE and LiftLab check a program against that. Knobs come in
 from the Pi, 100 frames a second, each with as many knobs as the panel has: 64 is about 26 KB/s of the 921600-baud
 link's ~92 KB/s. `tick` may show 32 values (`RT_SHOW_MAX`): they go out in its telemetry, 200 frames a second, and that

@@ -18,16 +18,18 @@
  *                                      answered 'm' with the pieces here (send the missing ones and 'g' again), or
  *                                      a text record saying it's going (or why not)
  *     'g' 1 0 0 ID TOTAL LAYOUT        the same, for this Pi's own program (pi_rt.h): it loads here; LAYOUT: its rate
- *                                      and the knobs it sets (pi_rt.h PI_RT_LAYOUT). Answered by a text record.
+ *                                      and the knobs it sets (pi_rt.h PI_RT_LAYOUT). Answered by a text record;
+ *                                      asked again with the same ID, with the same one (the first can be lost).
  *     's' 0 0 0                        ask the ESP32 what it flies (RN_LINK_STATUS); its REPORTs come as records
  *     'f' TYPE 0 0 PAYLOAD             a frame to the ESP32 as it is: the runtime's RN_LINK_RT_IN (its knobs, 20 a second)
- *                                      and RN_LINK_RT_CTL, and RN_LINK_SETTING (docs/fc-runtime.md); at most 200 bytes
+ *                                      and RN_LINK_RT_CTL, and RN_LINK_SETTING (docs/fc-runtime.md); at most LAB_FRAME_MAX bytes
  *   from the Pi
  *     'i' VER 0 0 PIECE CAP BAUD FLAGS (u32s) this tap: its piece size, the largest image, the link's speed; flags
  *                                      1: programs can go (UART). 2: telemetry preferences supported, with HZ and
  *                                      QUIET in bytes 2 and 3 of the reply. 4: a Pi program can fly on without
  *                                      the page (pi_rt.h, the layout's cover). 8: with no limit to it, and a page that
- *                                      connects meanwhile hears the knobs it flies with (LAB_PI_KNOBS).
+ *                                      connects meanwhile hears the knobs it flies with (LAB_PI_KNOBS). 16: a knob
+ *                                      frame of all 64 knobs goes through (49 before: 200 bytes).
  *     'm' 0 0 0 ID TOTAL BITS          the pieces of that image here, bit k of byte k/8: piece k
  *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
  *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
@@ -67,6 +69,7 @@
                                          * its most code (pi_rt.h PI_RT_CODE, ~4.5 bytes a word) with its self-test; an
                                          * ESP32 checks its own against what it takes (flight.c RT_SIZES: 40 KB on an S3).
                                          * The page reads it from 'i' (v[1]) and sends nothing bigger: 64 KB before 2026-12-10 */
+#define LAB_FRAME_MAX 260               /* [bytes] an 'f' payload at most: u32 and the 64 knobs a panel may have (rt_core.h RT_KNOB_MAX) */
 #define LAB_DGRAM 1400                  /* [bytes] a datagram at most (one Wi-Fi frame) */
 #define LAB_HOLD 3.0                    /* [s] the stream goes on this long after a hello */
 #define LAB_BATCH_S 0.02                /* [s] records wait this long at most */
@@ -112,6 +115,7 @@ typedef struct {
   uint8_t out[LAB_DGRAM]; int out_n, out_k; double out_t;   /* the batch being filled: bytes, records, its first's time */
   uint32_t id, total;                   /* the image coming: the sender's ID for it, its size */
   uint8_t got[LAB_IMG_MAX / LAB_PIECE + 1];
+  uint32_t pi_id, pi_total; char pi_said[200];              /* the last Pi program asked for, and what came of it */
   uint8_t img[LAB_IMG_MAX];
   uint8_t frame[LAB_IMG_MAX + 16];      /* the frame going out (tx_big points here while it does) */
   int sending; double sent_t;           /* it is going; when it started */
@@ -217,7 +221,7 @@ static void lab_poll(lab_tap *T, int link, double t) {
       }
       T->to = from; T->to_t = t;
       uint8_t r[20] = { 'i', 1, (uint8_t)hz, (uint8_t)quiet };
-      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | (T->uart ? 1u : 0u) };
+      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | (T->uart ? 1u : 0u) };
       memcpy(r + 4, v, sizeof v);
       sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)&from, sizeof from);
       if (fresh) lab_say(T, t, "%s:%d listens", inet_ntoa(from.sin_addr), ntohs(from.sin_port));
@@ -226,10 +230,14 @@ static void lab_poll(lab_tap *T, int link, double t) {
       if (d[0] == 'g' && d[1] == 1 && !total) {                 /* no Pi program (a project without pi) */
         T->to = from; T->to_t = t;
         if (lab_pi_unload) lab_pi_unload();
+        T->pi_total = 0;
         lab_say(T, t, "pi program: none (the knobs go to the ESP32 as the page sends them)");
         continue;
       }
       if (!total || total > LAB_IMG_MAX) { if (d[0] == 'g') { T->to = from; T->to_t = t; lab_say(T, t, "program: %u bytes is more than this Pi takes (%d)", (unsigned)total, LAB_IMG_MAX); } continue; }
+      if (d[0] == 'g' && d[1] == 1 && T->pi_total == total && T->pi_id == id) {   /* asked again: it didn't hear */
+        T->to = from; T->to_t = t; lab_say(T, t, "%s", T->pi_said); continue;
+      }
       if (total != T->total || id != T->id) { T->total = total; T->id = id; memset(T->got, 0, sizeof T->got); }
       uint32_t pieces = (total + LAB_PIECE - 1) / LAB_PIECE;
       if (d[0] == 'p') {
@@ -245,9 +253,11 @@ static void lab_poll(lab_tap *T, int link, double t) {
       if (total < 8 || rn_crc32(T->img, total - 4) != (uint32_t)(T->img[total - 4] | T->img[total - 3] << 8 | T->img[total - 2] << 16 | (uint32_t)T->img[total - 1] << 24)) { memset(T->got, 0, sizeof T->got); lab_say(T, t, "program: its CRC isn't right; send it again"); continue; }
       if (d[1] == 1) {                                          /* this Pi's own program */
         char why[120];
-        if (!lab_pi_load) lab_say(T, t, "pi program: this dfb_pi doesn't run one (an older version?)");
-        else if (lab_pi_load(T->img, total, d + 12, (uint32_t)n - 12, why, sizeof why)) lab_say(T, t, "pi program: %s", why);
-        else lab_say(T, t, "pi program: %u bytes loaded: %s", (unsigned)total, why);
+        if (!lab_pi_load) snprintf(T->pi_said, sizeof T->pi_said, "pi program: this dfb_pi doesn't run one (an older version?)");
+        else if (lab_pi_load(T->img, total, d + 12, (uint32_t)n - 12, why, sizeof why)) snprintf(T->pi_said, sizeof T->pi_said, "pi program: %s", why);
+        else snprintf(T->pi_said, sizeof T->pi_said, "pi program: %u bytes loaded: %s", (unsigned)total, why);
+        T->pi_id = id; T->pi_total = total;
+        lab_say(T, t, "%s", T->pi_said);
         memset(T->got, 0, sizeof T->got); T->total = 0;
         continue;
       }
@@ -261,7 +271,7 @@ static void lab_poll(lab_tap *T, int link, double t) {
       memset(T->got, 0, sizeof T->got); T->total = 0;      /* (the same image again is a new send) */
     } else if (d[0] == 's') {
       send_frame(link, RN_LINK_STATUS, "", 0);
-    } else if (d[0] == 'f' && (d[1] == RN_LINK_RT_IN || d[1] == RN_LINK_RT_CTL || d[1] == RN_LINK_SETTING) && n - 4 <= 200) {
+    } else if (d[0] == 'f' && (d[1] == RN_LINK_RT_IN || d[1] == RN_LINK_RT_CTL || d[1] == RN_LINK_SETTING) && n - 4 <= LAB_FRAME_MAX) {
       T->to = from; T->to_t = t;
       if (d[1] == RN_LINK_RT_IN && lab_pi_knobs && lab_pi_knobs(link, d + 4, (uint32_t)(n - 4), (uint64_t)from.sin_addr.s_addr << 16 | from.sin_port, t)) continue;   /* (with the Pi's program's values in them) */
       if (d[1] == RN_LINK_RT_CTL && lab_pi_ctl && lab_pi_ctl(d + 4, (uint32_t)(n - 4))) continue;

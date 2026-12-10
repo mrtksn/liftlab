@@ -384,13 +384,14 @@ function dlPieces(bits) {
   for (let k = 0; k < n; k++) { if (bits && (bits[k >> 3] >> (k & 7)) & 1) continue; const off = k * U.piece, data = U.img.subarray(off, Math.min(U.img.length, off + U.piece)), { h, dv } = dlHeader(0x70, 4 + data.length); dv.setUint32(12, off, true); h.set(data, 16); dlRaw(h); }
 }
 const dlGo = () => dlRaw(dlHeader(0x67).h);
-function dlMissing(id, total, bits) { const U = DL.U; if (!U || U.done || id !== U.id || total !== U.img.length) return; if (++U.tries > 8) { U.done = true; DL.say = 'pieces keep getting lost on the way to the Pi'; DL.sayBad = true; return; } dlPieces(bits); dlGo(); }
+function dlMissing(id, total, bits) { const P = DL.UP; if (P && !P.done && id === P.id) { P.pieces(bits); P.go(); return; } const U = DL.U; if (!U || U.done || id !== U.id || total !== U.img.length) return; if (++U.tries > 8) { U.done = true; DL.say = 'pieces keep getting lost on the way to the Pi'; DL.sayBad = true; return; } dlPieces(bits); dlGo(); }
 // A program onto the drone from this page (the FC lab sends its own): snap, the project to send; why, what the
 // console says it was for. '' when it started, else why not. The ESP32 keeps it in flash (and the Pi its part).
 function dlSendProgram(snap, why) {
   if (!droneOn()) return 'not connected to the drone';
   if (DL.U && !DL.U.done) return 'a program is still on its way';
   const prog = dlProgFrom(snap); if (!prog || !prog.id) return 'it doesn\'t compile, or is too big';
+  { const why = rtKnobCapWhy(prog.C.panel, DL.info); if (why) return why; }
   let pi = null; if (prog.C.pi) { const pm = rtPiImage(prog.C); if (pm.tooBig) return 'its Pi program is too big'; const why = rtPiCapWhy(pm.bytes, DL.info && DL.info.cap); if (why) return why; pi = pm.img; }
   const f = DL.rt && DL.rt.tel;
   DL.U = { id: (Math.random() * 0xffffffff) >>> 0, img: rtImage(prog.C).img, piece: (DL.info && DL.info.piece) || 1024, tries: 0, done: false, t: dlNow(),
@@ -435,9 +436,9 @@ function dlSendPi(U) {
   if (!U.pi) { const h = new Uint8Array(12); h[0] = 0x67; h[1] = 1; dlRaw(h); return; }
   { const why = DL.info && rtCoverWhy(U.C.panel, DL.info.flags); if (why) globalThis.liftlabConsole?.write('warning', 'Drone link', why); }
   const P = DL.UP = { id: (Math.random() * 0xffffffff) >>> 0, img: U.pi, lay: rtPiLayoutBytes(U.C.pi.layout), tries: 0, done: false }, piece = (DL.info && DL.info.piece) || 1024;
-  for (let off = 0; off < P.img.length; off += piece) { const data = P.img.subarray(off, Math.min(P.img.length, off + piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, P.id, true); hv.setUint32(8, P.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); dlRaw(h); }
-  const go = () => { const h = new Uint8Array(12 + P.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, P.id, true); hv.setUint32(8, P.img.length, true); h.set(P.lay, 12); dlRaw(h); };
-  go(); P.timer = setInterval(() => { if (P.done || ++P.tries > 6) { clearInterval(P.timer); return; } go(); }, 1500);
+  P.pieces = bits => { for (let off = 0; off < P.img.length; off += piece) { const n = off / piece; if (bits && (bits[n >> 3] >> (n & 7)) & 1) continue; const data = P.img.subarray(off, Math.min(P.img.length, off + piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, P.id, true); hv.setUint32(8, P.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); dlRaw(h); } };
+  const go = P.go = () => { const h = new Uint8Array(12 + P.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, P.id, true); hv.setUint32(8, P.img.length, true); h.set(P.lay, 12); dlRaw(h); };
+  P.pieces(null); go(); P.timer = setInterval(() => { if (P.done || ++P.tries > 6) { clearInterval(P.timer); return; } go(); }, 1500);
 }
 
 /* ── the FC lab's Drone target (fc-ide.js, inside LiftLab): through this link ── */

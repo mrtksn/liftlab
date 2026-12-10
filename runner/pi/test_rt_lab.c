@@ -44,7 +44,7 @@ static void say(const char *s) { send_frame(esp_fd, RN_LINK_EVENT, s, (uint32_t)
 /* the page */
 static int lab = -1; static struct sockaddr_in lab_to;
 static void lab_send(const void *p, size_t n) { sendto(lab, p, n, 0, (struct sockaddr *)&lab_to, sizeof lab_to); }
-static void lab_frame(int type, const void *p, uint32_t n) { uint8_t d[256] = { 'f', (uint8_t)type }; memcpy(d + 4, p, n); lab_send(d, 4 + n); }
+static void lab_frame(int type, const void *p, uint32_t n) { uint8_t d[8 + 4 * RT_KNOB_MAX] = { 'f', (uint8_t)type }; memcpy(d + 4, p, n); lab_send(d, 4 + n); }
 static float tel[RT_TEL_MAX]; static int tel_n, n_tel, n_log_recs, said_n; static char said[256][200];
 static float pitel[RT_TEL_MAX]; static int n_pitel, n_pilog;
 static int telemetry_ack;
@@ -116,7 +116,7 @@ int main(int argc, char **argv) {
     char pp[600]; snprintf(pp, sizeof pp, "%s", argv[1]); char *sl = strrchr(pp, '/'); snprintf(sl ? sl + 1 : pp, sizeof pp - (size_t)(sl ? sl + 1 - pp : 0), k ? "rt_pi_cover.lay" : "rt_pi_cover.rnp");
     FILE *f = fopen(pp, "rb"); if (!f) { perror(pp); return 2; } if (k) clen = (uint32_t)fread(clay, 1, sizeof clay, f); else ctotal = (uint32_t)fread(cimg, 1, sizeof cimg, f); fclose(f);
   }
-  int ok_take = 0, ok_taken = 0; float page_thr = -1; int ok_cov_load = 0, ok_cov_on = 0, ok_cov_back = 0, ok_cov_end = 0, cov_gap_ok = 1; double cov_end = 0; float cov_age = 0;
+  int ok_wide = 0, ok_wide_pi = 0, ok_again = 0, again_at = 0; double again_t = 0; int ok_take = 0, ok_taken = 0; float page_thr = -1; int ok_cov_load = 0, ok_cov_on = 0, ok_cov_back = 0, ok_cov_end = 0, cov_gap_ok = 1; double cov_end = 0; float cov_age = 0;
   /* the fake ESP32: the runtime, four ESCs */
   static rt_core R; static float a0[8192], a1[8192]; static int32_t c0[16384], c1[16384];
   float *arenas[2] = { a0, a1 }; int32_t *codes[2] = { c0, c1 };
@@ -162,6 +162,10 @@ int main(int argc, char **argv) {
       else if (type == RN_LINK_RT_IN && L.len >= 4) { uint32_t sq; memcpy(&sq, L.buf, 4); rt_knobs(&R, sq, (const float *)(L.buf + 4), (int)(L.len - 4) / 4, R.t);
         float previous_lean = esp_k[2];
         esp_nk = (int)(L.len - 4) / 4; if (esp_nk > 8) esp_nk = 8; memcpy(esp_k, L.buf + 4, (size_t)esp_nk * 4); esp_frames++;
+        {   /* all 64 knobs a panel may have get through, with and without a Pi program */
+          float last; memcpy(&last, L.buf + L.len - 4, 4);
+          if (L.len == 4 + 4 * RT_KNOB_MAX && last == 0.77f) { if (phase == 2 || phase == 3) ok_wide = 1; else if (phase == 13 || phase == 14) ok_wide_pi = 1; }
+        }
         if (phase == 14 && esp_nk >= 3 && previous_lean <= 0.6f && esp_k[2] > 0.6f) camera_pulses++;
       }
       else if (type == RN_LINK_RT_CTL && L.len >= 4) { uint32_t c[2] = { 0, 0 }; memcpy(c, L.buf, L.len >= 8 ? 8 : 4); rt_ctl(&R, (int)c[0], (int)c[1]); }
@@ -192,7 +196,7 @@ int main(int argc, char **argv) {
     /* the page */
     if (serve) continue;
     if (el >= next_hello) { next_hello = el + 1; lab_send(phase == 14 ? reduced : (const uint8_t *)"h\0\0\0", 4); }
-    if (knobs_on && el >= next_knobs) { next_knobs = el + 0.05; uint8_t p[20]; float v[4] = { 1, page_thr >= 0 ? page_thr : thr, 0, 0 }; seq++; memcpy(p, &seq, 4); memcpy(p + 4, v, 16); lab_frame(RN_LINK_RT_IN, p, 20); }   /* (the panel's four: arm, throttle, and lean and aux, which the Pi's program sets) */
+    if (knobs_on && el >= next_knobs) { next_knobs = el + 0.05; const int wide = phase < 20 ? RT_KNOB_MAX : 4; uint8_t p[4 + 4 * RT_KNOB_MAX]; float v[RT_KNOB_MAX] = { 1, page_thr >= 0 ? page_thr : thr, 0, 0 }; v[RT_KNOB_MAX - 1] = 0.77f; seq++; memcpy(p, &seq, 4); memcpy(p + 4, v, (size_t)wide * 4); lab_frame(RN_LINK_RT_IN, p, 4 + 4 * (uint32_t)wide); }   /* (the panel's four: arm, throttle, and lean and aux, which the Pi's program sets) */
     lab_read();
     switch (phase) {
       case 0: if (el > 1.5 && !sent) {   /* the program, in pieces, then go */
@@ -219,7 +223,7 @@ int main(int argc, char **argv) {
       } break;
       case 11: if (heard("pi program: ") && heard("loaded")) { ok_pi_load = 1; phase = 12; phase_t = el; } else if (el - phase_t > 4) phase = 9; break;
       case 12: if (el - phase_t > 0.5) {   /* not yet Run: its knobs at their values */
-        ok_pi_safe = esp_nk == 4 && fabsf(esp_k[2] - 0.25f) < 1e-6f && esp_k[3] == 0;
+        ok_pi_safe = esp_nk >= 4 && fabsf(esp_k[2] - 0.25f) < 1e-6f && esp_k[3] == 0;
         printf("    before Run: the ESP32 gets lean %.3f, aux %.3f\n", esp_k[2], esp_k[3]);
         uint32_t c = RT_CTL_CLEAR; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 13; phase_t = el;
       } break;
@@ -276,7 +280,11 @@ int main(int argc, char **argv) {
         lab_send(g, sizeof g); big_tries++; phase = 21; phase_t = el;
       } break;
       case 21: { char want[64]; snprintf(want, sizeof want, "pi program: %u bytes loaded", (unsigned)btotal);
-        if (heard(want)) { ok_pi_big = 1; phase = 22; phase_t = el; }
+        if (heard(want) && !again_at) {   /* asked again, as a page that missed the word: it says it again, and loads nothing */
+          ok_pi_big = 1; again_at = said_n; again_t = el; frames_at = 0;
+          uint8_t g[12] = { 'g', 1 }; uint32_t id = 9; memcpy(g + 4, &id, 4); memcpy(g + 8, &btotal, 4); lab_send(g, 12);
+        } else if (again_at && (heard_since(again_at, want) || el - again_t > 1)) { ok_again = heard_since(again_at, want) && !heard_since(again_at, "pi: "); phase = 22; phase_t = el; }
+        else if (again_at) { }
         else if (el - phase_t > 2) phase = big_tries < 2 ? 20 : 22;   /* (once more, if a piece got lost) */
       } break;
       /* one bigger than it takes: refused, saying how much it takes */
@@ -339,6 +347,8 @@ int main(int argc, char **argv) {
   CHECK(ok_pi_big, "a Pi program of %u bytes (over the 64 KB a dfb_pi took before) goes up and loads", (unsigned)btotal);
   CHECK(ok_pi_cap, "one bigger than 128 KB is refused, saying how much this Pi takes");
   CHECK(ok_no_ask, "a Pi program loaded after one that asked for panic was taken away doesn't seem to ask too");
+  CHECK(ok_wide && ok_wide_pi, "all 64 knobs a panel may have reach the ESP32, without a Pi program and with one");
+  CHECK(ok_again, "asked again about the program it has just loaded, it says so again");
   CHECK(ok_cov_load, "a Pi program with a cover loads, with the layout the page sends");
   CHECK(ok_cov_on, "the page quiet in flight: the ESP32 flies on, the button let go, the throttle as it was (the Pi's program sees %.2f s)", cov_age);
   CHECK(ok_cov_back, "the page back: its knobs again, nothing stopped");

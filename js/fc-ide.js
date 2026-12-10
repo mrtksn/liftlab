@@ -759,6 +759,7 @@ function send() {
   if (nowS() - D.telT > 2) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32 runs an old firmware (the flight firmware, before the runtime): flash the new one first (LiftLab\'s installer, over USB)'; sys(m, true); stateBadge('FLIGHT FW', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
   { const why = rtTooBig(build.C, build, D.size); if (why) { if (!D.size) askStatus(); sys(why, true); return; } }
   { const why = build.piImg ? rtPiCapWhy(build.piBytes, D.info && D.info.cap) : ''; if (why) { sys(why, true); return; } }   // (before the ESP32's half goes)
+  { const why = rtKnobCapWhy(build.C.panel, D.info); if (why) { sys(why, true); return; } }
   const live = D.tel && !((D.tel[T.FLAGS] | 0) & 1);
   if (live && !confirm('The runtime isn\'t panicked: the program running now sends its outputs.\nThe new one runs beside it for a second, then takes over with the memory fields of the same name.\n\nSend it now?')) return;
   const b = build;
@@ -782,7 +783,7 @@ function pieces(bits) {
   for (let k = 0; k < n; k++) { if (bits && (bits[k >> 3] >> (k & 7)) & 1) continue; const off = k * U.piece, data = U.img.subarray(off, Math.min(U.img.length, off + U.piece)), { h, dv } = header(0x70, 4 + data.length); dv.setUint32(12, off, true); h.set(data, 16); wsSend(h); }
 }
 function go() { wsSend(header(0x67).h); }
-function uploadMissing(id, total, bits) { if (!U || U.done || id !== U.id || total !== U.img.length) return; if (++U.tries > 8) { U.done = true; sys('pieces keep getting lost on the way to the Pi', true); return; } pieces(bits); go(); }
+function uploadMissing(id, total, bits) { if (UP && !UP.done && id === UP.id) { UP.pieces(bits); UP.go(); return; } if (!U || U.done || id !== U.id || total !== U.img.length) return; if (++U.tries > 8) { U.done = true; sys('pieces keep getting lost on the way to the Pi', true); return; } pieces(bits); go(); }
 function uploadHears(type, s) {
   if (!U || U.done) return;
   if (type === LINK.TEXT && /^program:/.test(s)) { if (/to the ESP32/.test(s)) U.accepted = true; else if (/all of it went/.test(s)) U.wentT = nowS(); else U.done = true; return; }
@@ -830,10 +831,10 @@ function sendPi(b) {
   { const why = D.info && rtCoverWhy(b.C.panel, D.info.flags); if (why) sys(why, true); }
   UP = { id: (Math.random() * 0xffffffff) >>> 0, img: b.piImg, piece: (D.info && D.info.piece) || 1024, lay: rtPiLayoutBytes(b.C.pi.layout), tries: 0, done: false, t: nowS() };
   const n = Math.ceil(UP.img.length / UP.piece);
-  for (let k = 0; k < n; k++) { const off = k * UP.piece, data = UP.img.subarray(off, Math.min(UP.img.length, off + UP.piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); wsSend(h); }
-  const go = () => { const h = new Uint8Array(12 + UP.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); h.set(UP.lay, 12); wsSend(h); };
-  go(); sys(`sending the Pi's program: ${UP.img.length} bytes`);
-  UP.timer = setInterval(() => { if (UP.done || ++UP.tries > 6) { clearInterval(UP.timer); if (!UP.done) sys('no word from the Pi about its program (an older dfb_pi? deploy the Pi)', true); return; } go(); }, 1500);
+  UP.pieces = bits => { for (let k = 0; k < n; k++) { if (bits && (bits[k >> 3] >> (k & 7)) & 1) continue; const off = k * UP.piece, data = UP.img.subarray(off, Math.min(UP.img.length, off + UP.piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); wsSend(h); } };
+  const go = UP.go = () => { const h = new Uint8Array(12 + UP.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); h.set(UP.lay, 12); wsSend(h); };
+  UP.pieces(null); go(); sys(`sending the Pi's program: ${UP.img.length} bytes`);
+  UP.timer = setInterval(() => { if (UP.done || ++UP.tries > 6) { clearInterval(UP.timer); if (!UP.done) sys('no word from the Pi about its program: Send again (if it stays so: an older dfb_pi? deploy the Pi)', true); return; } go(); }, 1500);
 }
 
 /* ── where it runs ── */

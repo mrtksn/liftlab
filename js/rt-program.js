@@ -271,6 +271,9 @@ function rtUpdateProject(mine, ex) {
            functions: Object.keys(ex.files).filter(n => mine.files[n] !== ex.files[n]), added: Object.keys(C).filter(k => !(k in C0)), dropped: Object.keys(C0).filter(k => !(k in C)),
            panel: !rtSame(JSON.parse(panel), P0) };
 }
+// Why a panel's knobs don't get through this Pi's dfb_pi (lab_tap.h 'i' flag 16; before 2026-12-10 it dropped a knob frame
+// over 200 bytes, so a program with more than 49 knobs never ran), or ''. info: what the Pi said of itself, null: nothing yet
+const rtKnobCapWhy = (panel, info) => panel && info && panel.knobs.length > 49 && !(info.flags & 16) ? `the panel has ${panel.knobs.length} knobs, and this Pi's dfb_pi passes 49 on: an older one, and the program wouldn't run. Deploy the Pi (tools/deploy_pi.sh) and send again` : '';
 // What the drone does when this page goes quiet, for the page's words; and why a Pi too old for cover doesn't do it
 const rtQuiet = panel => panel?.pi?.cover ? 'flying, it hovers where it is until a page connects again; on the ground, or on the manual throttle, its motors stop within a second' : 'the runtime panics within half a second and the motors stop';
 const rtCoverWhy = (panel, flags) => panel?.pi?.cover && !(flags & (panel.pi.cover.seconds ? 4 : 8)) ? 'this Pi\'s dfb_pi is from before a program could fly on without the page: if the link goes quiet for half a second in flight, the motors stop. Update the Pi (tools/deploy_pi.sh)' : '';
@@ -556,4 +559,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtKnobCapWhy, rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

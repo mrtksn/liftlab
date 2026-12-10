@@ -15,12 +15,14 @@
 static int (*link_publish)(const uint8_t *frame, uint32_t n);
 static uint8_t tx_queue[8192];
 static size_t tx_len;
-static double tx_since;
+static double tx_since;                              /* since when the queue hasn't been empty */
+static int tx_catch;                                 /* a large frame just went: the queue behind it is going out */
 static int tx_failed;
 /* One large frame at a time (a formula program from the FC lab, lab_tap.h: up to 40 KB, a third of a second at
  * 921600 baud) goes out as the UART takes it while the loop carries on. The bytes queued before it go first, frames sent
  * meanwhile wait behind it (and are dropped, counted, if the queue fills: the next command replaces them), and the
- * UART counts as stalled only when it takes nothing for 0.2 s. The frame's buffer must stay put until tx_big is NULL. */
+ * UART counts as stalled only when it takes nothing for 0.2 s. Then the queue that grew behind it goes out (up to 8 KB, 90 ms
+ * at 921600 baud): meanwhile stalled is nothing taken for 0.04 s, not the queue not empty for that long. The frame's buffer must stay put until tx_big is NULL. */
 static const uint8_t *tx_big;
 static size_t tx_big_len, tx_big_at, tx_big_after;   /* its length, how much is written, queued bytes that go before it */
 static double tx_big_moved;                          /* when the UART last took some of it */
@@ -41,6 +43,7 @@ static void flush_link(int fd) {
       if (!n) {                                      /* the large frame is out: the queue goes on */
         tx_big = NULL;
         tx_since = tx_len ? now_s() : 0;
+        tx_catch = tx_len > 0;
         continue;
       }
     }
@@ -55,6 +58,8 @@ static void flush_link(int fd) {
         tx_len -= (size_t)w;
         if (tx_big)
           tx_big_after -= (size_t)w;
+        else if (tx_catch)
+          tx_since = now_s();
       } else
         tx_big_at += (size_t)w;
     } else if (w < 0 && errno == EINTR)
@@ -69,8 +74,10 @@ static void flush_link(int fd) {
   if (tx_big) {
     if (now_s() - tx_big_moved > .2)
       tx_failed = 1;
-  } else if (!tx_len)
+  } else if (!tx_len) {
     tx_since = 0;
+    tx_catch = 0;
+  }
   else if (now_s() - tx_since > .04)
     tx_failed = 1;
 }
@@ -82,7 +89,7 @@ static void tx_enqueue(int fd, const uint8_t *fr, uint32_t len) {
   if (tx_tap)
     tx_tap(fr, len);
   if (tx_len + len > sizeof tx_queue) {
-    if (tx_big)
+    if (tx_big || tx_catch)
       tx_dropped++;
     else
       tx_failed = 1;

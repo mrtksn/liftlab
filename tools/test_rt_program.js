@@ -155,6 +155,10 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
     CHECK(why.test(said), 'a cover that is not one is refused: ' + said);
   }
 }
+{
+  const P = n => ({ knobs: Array.from({ length: n }, (_, i) => ({ name: 'k' + i })) });
+  CHECK(/Deploy the Pi/.test(rtKnobCapWhy(P(50), { flags: 15 })) && !rtKnobCapWhy(P(49), { flags: 15 }) && !rtKnobCapWhy(P(64), { flags: 31 }) && !rtKnobCapWhy(P(64), null), 'more knobs than an older dfb_pi passes on: refused before it goes, with what to do');
+}
 // Update (the FC lab): a project from before, brought up to the example as it is now, keeps what is the drone's own
 {
   const ex = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json'), 'utf8')), mine = JSON.parse(JSON.stringify(ex));
