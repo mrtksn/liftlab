@@ -109,6 +109,12 @@ int main(int argc, char **argv) {
     sl = strrchr(pp, '/'); snprintf(sl ? sl + 1 : pp, sizeof pp - (size_t)(sl ? sl + 1 - pp : 0), "rt_pi_big.rnp");
     f = fopen(pp, "rb"); if (!f) { perror(pp); return 2; } btotal = (uint32_t)fread(bimg, 1, sizeof bimg, f); fclose(f);
   }
+  static uint8_t cimg[48 * 1024], clay[512]; uint32_t ctotal = 0, clen = 0;   /* rt_pi_cover: one that flies on without the page */
+  if (!serve) for (int k = 0; k < 2; k++) {
+    char pp[600]; snprintf(pp, sizeof pp, "%s", argv[1]); char *sl = strrchr(pp, '/'); snprintf(sl ? sl + 1 : pp, sizeof pp - (size_t)(sl ? sl + 1 - pp : 0), k ? "rt_pi_cover.lay" : "rt_pi_cover.rnp");
+    FILE *f = fopen(pp, "rb"); if (!f) { perror(pp); return 2; } if (k) clen = (uint32_t)fread(clay, 1, sizeof clay, f); else ctotal = (uint32_t)fread(cimg, 1, sizeof cimg, f); fclose(f);
+  }
+  int ok_cov_load = 0, ok_cov_on = 0, ok_cov_back = 0, ok_cov_end = 0, cov_gap_ok = 1; double cov_end = 0; float cov_age = 0;
   /* the fake ESP32: the runtime, four ESCs */
   static rt_core R; static float a0[8192], a1[8192]; static int32_t c0[16384], c1[16384];
   float *arenas[2] = { a0, a1 }; int32_t *codes[2] = { c0, c1 };
@@ -141,7 +147,7 @@ int main(int argc, char **argv) {
   int camera_sent = 0, cap_fc = 0, cap_pi = 0, cap_fc_log = 0, cap_pi_log = 0, cap_traces = 0, cap_ok = 0;
   const uint8_t reduced[4] = { 'h', 1, 10, 1 };
   if (serve) printf("a fake ESP32 runtime behind dfb_pi: its lab port is 14594; relay it with\n  python3 runner/ground/wifi_bridge.py --drone 127.0.0.1 --lab-port 14594 --command-port 14595 --port 14581\nand open fc-ide.html (Drone, ws://127.0.0.1:14581/lab). Ctrl+C stops it.\n");
-  while (serve || (now_s() - t0 < 35 && phase != 9)) {
+  while (serve || (now_s() - t0 < 50 && phase != 9)) {
     const double el = now_s() - t0;
     ssize_t r = read(outp[0], out + on, sizeof out - 1 - on); if (r > 0) on += (int)r;
     for (char *nl; (nl = memchr(out, '\n', (size_t)on)); ) { *nl = 0; if (strstr(out, "lab") || strstr(out, "rror") || strstr(out, "usage") || el < 2) printf("    pi | %s\n", out); int k = (int)(nl - out) + 1; memmove(out, nl + 1, (size_t)(on - k)); on -= k; }
@@ -277,8 +283,29 @@ int main(int argc, char **argv) {
         ok_pi_cap = heard("131073 bytes is more than this Pi takes (131072)");
         ok_no_ask = ok_pi_big && !heard_since(big_said, "asked for panic");   /* (after an unload, a fresh runtime: no old panic ask carried over) */
         uint8_t g[12] = { 'g', 1 }; lab_send(g, 12);   /* (no Pi program again) */
-        knobs_on = 0; phase = 7; phase_t = el;
+        phase = 24; phase_t = el;
       } break;
+      /* a Pi program that says it flies on without the page: the page quiet 1.2 s, then back, then quiet for good */
+      case 24: if (el - phase_t > 0.3) {
+        for (uint32_t off = 0; off < ctotal; off += 1024) { uint8_t d[16 + 1024] = { 'p' }; uint32_t id = 11, m2 = ctotal - off < 1024 ? ctotal - off : 1024; memcpy(d + 4, &id, 4); memcpy(d + 8, &ctotal, 4); memcpy(d + 12, &off, 4); memcpy(d + 16, cimg + off, m2); lab_send(d, 16 + m2); }
+        uint8_t g[12 + 512] = { 'g', 1 }; uint32_t id = 11; memcpy(g + 4, &id, 4); memcpy(g + 8, &ctotal, 4); memcpy(g + 12, clay, clen); big_said = said_n; lab_send(g, 12 + clen); phase = 25; phase_t = el;
+      } break;
+      case 25: if (heard_since(big_said, "bytes loaded") && el - phase_t > 0.3) { ok_cov_load = 1; uint32_t c = RT_CTL_CLEAR; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 26; phase_t = el; } else if (el - phase_t > 3) { knobs_on = 0; phase = 7; phase_t = el; } break;
+      case 26: if (el - phase_t > 0.5) { ok_cov_load = ok_cov_load && !R.panic && esp_k[0] == 1 && esp_k[2] == 1; knobs_on = 0; phase = 27; phase_t = el; } break;
+      case 27:
+        if (R.panic) cov_gap_ok = 0;
+        if (el - phase_t > 1.2) {
+          cov_age = esp_k[3]; ok_cov_on = cov_gap_ok && esp_k[0] == 0 && esp_k[1] == thr && esp_k[2] == 0 && cov_age > 1 && cov_age < 1.3f;
+          printf("    the page quiet for %.2f s: the ESP32 %s, its button %.0f, throttle %.2f, the link's age as the Pi's program sees it %.2f s\n", el - phase_t, R.panic ? "panicked" : "flies on", esp_k[0], esp_k[1], cov_age);
+          knobs_on = 1; phase = 28; phase_t = el;
+        } break;
+      case 28: if (R.panic) cov_gap_ok = 0; if (el - phase_t > 0.5) { ok_cov_back = cov_gap_ok && esp_k[0] == 1 && esp_k[2] == 1 && esp_k[3] < 0.2f && heard("pi: the page is back"); knobs_on = 0; phase = 29; phase_t = el; } break;
+      case 29: if (R.panic || el - phase_t > 5) {
+        cov_end = el - phase_t; ok_cov_end = R.panic && cov_end > 1.5 && cov_end < 2.6; knobs_on = 1; phase = 30; phase_t = el;
+        uint8_t g[12] = { 'g', 1 }; lab_send(g, 12);
+      } break;
+      case 30: if (el - phase_t > 0.4) { uint32_t c = RT_CTL_CLEAR; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 31; phase_t = el; } break;
+      case 31: if (el - phase_t > 0.4) { knobs_on = 0; phase = 7; phase_t = el; } break;
       case 7: if ((int)tel[RT_T_FLAGS] & RT_F_PANIC && tel[RT_T_S + RT_S_BASE] == 1000) { ok_panic = 1; printf("    panicked %.2f s after the knobs stopped\n", el - phase_t); lab_send("s\0\0\0", 4); phase = 8; phase_t = el; } else if (el - phase_t > 3) phase = 9; break;
       case 8: if (heard("report: runtime: PANIC;") || el - phase_t > 3) phase = 9; break;
     }
@@ -301,6 +328,10 @@ int main(int argc, char **argv) {
   CHECK(ok_pi_big, "a Pi program of %u bytes (over the 64 KB a dfb_pi took before) goes up and loads", (unsigned)btotal);
   CHECK(ok_pi_cap, "one bigger than 128 KB is refused, saying how much this Pi takes");
   CHECK(ok_no_ask, "a Pi program loaded after one that asked for panic was taken away doesn't seem to ask too");
+  CHECK(ok_cov_load, "a Pi program with a cover loads, with the layout the page sends");
+  CHECK(ok_cov_on, "the page quiet in flight: the ESP32 flies on, the button let go, the throttle as it was (the Pi's program sees %.2f s)", cov_age);
+  CHECK(ok_cov_back, "the page back: its knobs again, nothing stopped");
+  CHECK(ok_cov_end, "quiet for good: once the program no longer flies, the link watch stops everything (%.2f s after the page)", cov_end);
   CHECK(ok_pi_gone, "no Pi program: the page's knobs go to the ESP32 as they are");
   CHECK(status_contains("the ESP32 runtime outputs held;"), "monitor hears runtime telemetry with the Pi program unloaded");
   usleep(1100000);

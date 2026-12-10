@@ -34,11 +34,13 @@ The drone card and the flight keys reach the program. These panel knobs carry a 
 | **Sequential arming** | `sequential` (switch, defaults on) | On starts outputs 1 through 4 in order. Off starts all four together. Arm samples this setting once per attempt |
 | drone card **Take off / Land** | `fly` (switch) | on: lifts off to `liftHeight`. Off: lands, then idles |
 | **Hold** (Space), the card's Hold | `stop` (button) | ends any command and holds where it is |
-| W / S (Climb, Descend) | `climb` (stick) | a climb rate, up to `climbMax` (0.5 m/s) at full stick; the height stays where it's let go |
-| the move keys and pad | `roll`, `pitch` (sticks) | while the Pi holds its place: move the hold point at up to `stickSpeed` (0.5 m/s). Otherwise they lean it, up to `stickLean` |
+| W / S (Climb, Descend) | `climb` (stick) | a climb rate, up to `climbMax` (0.5 m/s) at full stick; the height stays where it's let go. From `hMin` (0.6 m) above the floor to `hMax` (2 m); it says when it is at either |
+| the move keys and pad | `roll`, `pitch` (sticks) | while the Pi holds its place: move the hold point at up to `padSpeed` (1 m/s), leaning up to `padLean` (15°). Otherwise they lean it, up to `stickLean` |
 | the turn keys and pad | `yaw` (stick) | turns it, up to `stickYawRate` (1.5 rad/s), then holds the new heading |
 
-Gentle, Normal and Sport scale how far the keys move the sticks (35 %, 65 %, all).
+Gentle, Normal and Sport scale how far the keys move the sticks (35 %, 65 %, all): 0.35, 0.65 and 1 m/s.
+
+On the Manual throttle the climb keys do nothing: the throttle slider flies it.
 
 The panel also has these sliders:
 - **lift-off height** `liftHeight`: 0.6 to 2 m, 0.8 by default
@@ -126,12 +128,35 @@ The ESP32 stops the motors at once, whatever the Pi asks, on any of these:
 
 Stopped like that, it stays stopped until the Pi has seen it and asked for 0.
 
-In flight it lands by itself if the knobs stop coming for `linkLost` (0.5 s: the Pi, or the link through it, gone) or
-the Pi's program stops. It holds level, comes down at `landSlow` on its own height estimate and the throttle it
+In flight it lands by itself if the Pi's program stops. It would also do so when the knobs stop coming for `linkLost`
+(0.5 s: the Pi itself, or its wire, gone), but the ESP32's own link watch (`rt_hb`, 0.5 s by default) stops the motors
+at that same moment: only with a longer `rt_hb` does it get to land. It holds level, comes down at `landSlow` on its own height estimate and the throttle it
 hovered on (`colTau`), and stops the motors once it is down. On the ground the same loss just stops the motors. Arm
 off still stops them at once while it lands itself.
 
 `mode` (the ESP32's) shows its side: 0 stopped, 2 motors on the ground, 3 lifting off, 4 flying, 6 landing by itself.
+
+## When the page goes quiet
+
+The knobs come from the page over Wi-Fi, and a half-second gap happens. In flight that doesn't stop the motors: the
+panel's `pi.cover` ([fc-runtime.md](fc-runtime.md#two-computers-the-pis-program)) has the Pi fly on while `phase` is 3 to 6 or 8, for 30 s at most.
+
+- After 0.3 s the sticks are let go. After `linkLost` (0.5 s) a move or a turn under way ends, and it holds its place.
+- Back within `linkLand` (3 s), nothing else happens: the page's knobs fly it again.
+- After `linkLand` it lands, and the motors stop once it is down. Back while it lands, it lands on; Take off off and
+  on calls the landing off.
+- During lift-off, before it has risen, it goes back to idle and stops.
+- On the ground, and on the Manual throttle, a quiet page stops the motors after about half a second, as before.
+
+So closing the page or pulling the Wi-Fi no longer stops a flying drone at once. Stop, Esc and Arm off do, while the
+page reaches the Pi.
+
+## On a rope
+
+Asked to climb and not moving for `heldAfter` (1.5 s), it takes itself for held: it says so, stops pulling, and holds
+the height it has. Without that it would wind its throttle up against the rope, and Descend would take seconds to
+answer. Started hanging where the rangefinder already reads (over 0.5 m), its lowest height is `hMin` above the floor,
+not above where it started. A rope that keeps it under 0.5 m keeps the rangefinder blind: it lands after `blindLand`.
 
 ## Lift-off
 
@@ -197,6 +222,8 @@ guard on, two cuts (to 60 %) make it level. D turned up to 0.3 buzzes fast: the 
 - a stale IMU (the ESP32 never starts a motor)
 - the arming order and levels
 - lift-off, hold and the four sticks
+- the page quiet: short and long gaps, during lift-off, on the ground, on the manual throttle
+- a rope that holds it down, and a start in the air
 - landing and a second lift-off
 - Arm off in flight
 - a drift corrected during lift-off

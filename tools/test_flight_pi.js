@@ -254,10 +254,10 @@ let hover1, liftT1;
 
   const x0 = F.B.drone.p[0]; F.set({ pitch: 0.65 }); F.run(2); F.set({ pitch: 0 }); const x1 = F.B.drone.p[0]; let back = 0;
   F.run(4, () => { back = Math.min(back, F.B.drone.p[0] - x1); });
-  CHECK(x1 - x0 > 0.3 && Math.abs(F.B.drone.p[0] - x1) < 0.15 && back > -0.05 && F.show().holdState === 2 && Math.hypot(F.B.drone.v[0], F.B.drone.v[1]) < 0.05,
+  CHECK(x1 - x0 > 0.9 && Math.abs(F.B.drone.p[0] - x1) < 0.25 && back > -0.05 && F.show().holdState === 2 && Math.hypot(F.B.drone.v[0], F.B.drone.v[1]) < 0.05,
     `forward stick 2 s: ${f2(x1 - x0)} m forward, let go: it stops ${f2(F.B.drone.p[0] - x1)} m on and holds there (never back past where it was let go)`);
   const y0 = F.B.drone.p[1]; F.set({ roll: 0.65 }); F.run(2); F.set({ roll: 0 }); F.run(4);
-  CHECK(y0 - F.B.drone.p[1] > 0.3, `right stick 2 s: ${f2(y0 - F.B.drone.p[1])} m right`);
+  CHECK(y0 - F.B.drone.p[1] > 0.9, `right stick 2 s: ${f2(y0 - F.B.drone.p[1])} m right`);
   const yaw0 = F.B.drone.attitude().yaw; F.set({ yaw: 0.65 }); F.run(1.5); F.set({ yaw: 0 }); const yaw1 = F.B.drone.attitude().yaw; F.run(2);
   const turned = (yaw0 - yaw1) * D, drift = Math.abs(F.B.drone.attitude().yaw - yaw1) * D;
   CHECK(turned > 45 && drift < 8, `yaw stick 1.5 s: turned ${turned.toFixed(0)}° right, then holds that heading (${drift.toFixed(1)}° on)`);
@@ -312,6 +312,60 @@ let hover1, liftT1;
   G.run(16, () => { top = Math.max(top, G.z()); });
   CHECK(top < 1.3 && G.saidAny(/no height reading for/) && G.phase() === 2 && G.z() === 0,
     `no ToF and no camera: it climbed to ${f2(top)} m on the accelerometer and barometer, said so, and landed`);
+}
+
+// the page quiet in flight (Wi-Fi gone, a busy computer). The Pi covers (the panel's pi.cover): a gap shorter than
+// linkLand (3 s) is held through; a longer one lands it; on the ground half a second stops it, as before
+{
+  const up = () => { const G = flightBench(); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); G.mark(); return G; };
+  for (const gap of [0.6, 2.5]) {
+    const G = up(); G.set({ pitch: 0.65 }); G.run(1);   // (moving, the stick held)
+    const x0 = G.B.drone.p[0]; let low = 9, far = 0;
+    G.page = false; G.run(gap, () => { low = Math.min(low, G.z()); far = Math.max(far, G.B.drone.p[0] - x0); });
+    G.page = true; G.set({ pitch: 0 }); G.run(3, () => { low = Math.min(low, G.z()); });
+    CHECK(!G.B.panic && !G.B.pi.panic && G.phase() === 5 && low > 0.7 && far < 1 && Math.abs(G.z() - 0.8) < 0.05,
+      `no page for ${gap} s while moving: the stick let go (${f2(far)} m on), it holds (lowest ${f2(low)} m) and flies on when the page is back`);
+  }
+  const G = up(); let v = 0, lean = 0, tDown = -1; const t0 = G.B.drone.t;
+  G.page = false; G.run(12, () => { lean = Math.max(lean, G.lean()); if (G.z() > 0) v = -G.B.drone.v[2]; else if (tDown < 0) tDown = G.B.drone.t - t0; });
+  CHECK(G.saidAny(/no word from the page for/) && tDown > 3 && v < 0.35 && lean < 3 && G.z() === 0 && G.B.panic && G.B.sent.every(us => us === G.consts.escStop),
+    `the page gone for good: it lands (down after ${f2(tDown)} s, at ${f2(v)} m/s, ${lean.toFixed(1)}° at most) and the motors stop`);
+  const H = up(); H.page = false; H.run(4); H.page = true; H.run(0.2); H.set({ fly: 0 }); H.run(0.1); H.set({ fly: 1 }); H.run(3);
+  CHECK(H.phase() === 5 && H.z() > 0.5, 'back while it lands: Take off off and on calls the landing off');
+  // the page gone while it climbs out, at every moment of it: it ends on the ground with the motors stopped, gently
+  let worst = 0, bad = 0;
+  for (const at of [0.3, 0.6, 0.9, 1.2, 1.5, 2, 2.5]) {
+    const K = flightBench(); K.run(0.5); K.set({ arm: 1 }); K.run(5.5); K.set({ fly: 1 }); K.run(at); K.page = false; let vt = 0;
+    K.run(14, () => { if (K.z() > 0) vt = -K.B.drone.v[2]; }); worst = Math.max(worst, vt); if (K.z() !== 0 || !K.B.panic) bad++;
+  }
+  CHECK(bad === 0 && worst < 0.8, `gone at any moment of the lift-off: down and stopped every time, at ${f2(worst)} m/s at most`);
+  const I = flightBench(); I.run(0.5); I.set({ arm: 1 }); I.run(5.5); I.page = false; I.run(0.7);
+  CHECK(I.B.panic && I.B.sent.every(us => us === I.consts.escStop), 'idling on the ground: no page for half a second, the motors stop');
+  const M = flightBench(); M.run(0.5); M.set({ arm: 1 }); M.run(5.5); M.set({ manual: 1 }); M.run(0.1); M.set({ throttle: 0.4 }); M.run(1); M.page = false; M.run(0.7);
+  CHECK(M.B.panic, 'the manual throttle: no page for half a second, the motors stop (nobody holds it)');
+}
+
+// the climb stick from a start in the air (hanging on a rope, or a table's edge: the rangefinder already reads): down
+// to 0.6 m above the floor, not 0.6 m above where it started; and it says when it is as low, or as high, as it goes
+{
+  const G = flightBench(), up = 0.55, step0 = G.B.drone.step;
+  G.B.drone.step = function (us, dt) { step0.call(this, us, dt); if (this.flow.raised && this.t - this.flow[1] < 1 / 30) return;
+    const f = this.flow = new Array(12).fill(0), a = this.attitude(); f.raised = 1; f[0] = 1; f[1] = this.t; f[10] = (this.p[2] + up) / Math.max(0.5, Math.cos(a.roll) * Math.cos(a.pitch)); f[11] = 1;
+    f[2] = this.w[1] - this.v[0] / f[10]; f[3] = -this.w[0] - this.v[1] / f[10]; };
+  G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); const h0 = G.show().height; G.mark();
+  G.set({ climb: -0.65 }); G.run(4); G.set({ climb: 0 }); G.run(1);
+  CHECK(h0 > 1.2 && Math.abs(G.show().height - 0.6) < 0.06 && G.saidAny(/as low as it flies/), `started ${up} m up: Descend takes it from ${f2(h0)} to ${f2(G.show().height)} m above the floor, and says that's the lowest`);
+  G.set({ climb: 0.65 }); G.run(6); G.set({ climb: 0 }); G.run(1);
+  CHECK(Math.abs(G.show().height - 2) < 0.06 && G.saidAny(/as high as it goes/), `Climb: up to ${f2(G.show().height)} m, and says that's the highest`);
+}
+
+// on a rope that lets it up to 0.75 m: it doesn't keep pulling, and the climb stick works below the rope's end
+{
+  const G = flightBench({ bench: { rope: { on: true, length: 0.75, stiff: 80, damp: 4 } } });
+  G.run(0.5); G.set({ arm: 1, liftHeight: 1.2 }); G.run(5.5); G.set({ fly: 1 }); G.run(10); const s = G.show(), hover = 0.65;
+  CHECK(s.phase === 5 && G.saidAny(/it does not climb, held at/) && s.collective < hover + 0.06 && s.heightGoal < 0.8, `lift-off to 1.2 m on a 0.75 m rope: it stops pulling and holds ${f2(G.z())} m (throttle ${f2(s.collective)}, the hover ${hover})`);
+  G.set({ climb: 0.65 }); G.run(3); const z1 = G.z(); G.set({ climb: -0.65 }); G.run(0.5); const z2 = G.z(); G.set({ climb: 0 }); G.run(1);
+  CHECK(z1 - z2 > 0.08, `Climb held against the rope 3 s, then Descend: ${f2(z1 - z2)} m down in half a second`);
 }
 
 // the Pi gone in flight: its program stops (its knobs go back to their values for no Pi), or the knobs stop coming

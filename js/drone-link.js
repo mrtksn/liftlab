@@ -8,7 +8,8 @@
 //
 // The knobs go from here alone, twenty times a second (the runtime's heartbeat: it panics when they stop for rt_hb).
 // A worker keeps their time (bg-timer.js), so they go on when this tab is hidden or another app is in front; only
-// closing the page, or the link, stops them. The FC lab's knobs come in here and go with them.
+// closing the page, or the link, stops them. Then the drone's motors stop, unless its program says it copes alone
+// while it flies (the panel's pi.cover: the Pi keeps it flying, it holds and lands). The FC lab's knobs come in here and go with them.
 // Which program the drone runs isn't in its telemetry (only a counter): this page remembers what it, or the FC lab,
 // last sent (the FC lab's 'sent', one for both); the FC lab's Send changes to the drone puts the design's on it.
 
@@ -125,7 +126,7 @@ function dlConnect(url) {
     const was = DL.up; DL.timers.forEach(bgTimer.clear); DL.timers = []; clearInterval(DL.renderT); DL.ws = null; DL.up = false;
     if (typeof syncPilotButtons === 'function') syncPilotButtons();
     if (DL.U && !DL.U.done) { DL.U.done = true; clearInterval(DL.U.timer); }
-    DL.say = was ? 'disconnected: the drone\'s runtime panics when its knobs stop (rt_hb)' : `couldn't reach the bridge at ${url}: is runner/ground/wifi_bridge.py running, and no other FC lab page connected?`;
+    DL.say = was ? `disconnected. The drone's knobs stopped with it: ${rtQuiet(DL.rt?.C.panel)}` : `couldn't reach the bridge at ${url}: is runner/ground/wifi_bridge.py running, and no other FC lab page connected?`;
     DL.sayBad = !was;
     document.body.classList.remove('drone-on'); const p = $('#livePaused'); if (p) p.hidden = true;
     if (was && DL.wasRunning && typeof running !== 'undefined') { running = true; if (typeof renderRun === 'function') renderRun(); }
@@ -138,7 +139,7 @@ function dlConnect(url) {
 function dlDisconnect() {
   if (!DL.ws) return;
   const f = DL.rt && DL.rt.tel, live = f && !((f[DL_T.FLAGS] | 0) & 1);
-  if (live && !confirm('The drone\'s program is running (its outputs go to the motors).\nDisconnecting stops its knobs: the runtime panics within half a second and the motors stop.\n\nDisconnect?')) return;
+  if (live && !confirm('The drone\'s program is running (its outputs go to the motors).\nDisconnecting stops its knobs: ' + rtQuiet(DL.rt.C.panel) + '.\n\nDisconnect?')) return;
   DL.ws.close();
 }
 const dlRaw = b => { if (!droneOn()) return false; DL.ws.send(b); return true; };
@@ -175,7 +176,7 @@ function dlRun() { rtExpect('Running'); const f = DL.rt && DL.rt.tel; if (f && (
 function dlFrom(buf) {
   const b = new Uint8Array(buf), dv = new DataView(buf);
   if (b[0] === 0x69 && b.length >= 20) {
-    DL.info = { piece: dv.getUint32(4, true), cap: dv.getUint32(8, true) };   // (cap: the largest program this Pi's dfb_pi takes)
+    DL.info = { piece: dv.getUint32(4, true), cap: dv.getUint32(8, true), flags: dv.getUint32(16, true) };   // (cap: the largest program this Pi's dfb_pi takes)
     DL_TELEMETRY.applied = dv.getUint32(16, true) & 2 ? { hz: b[2], logs: !(b[3] & 1) } : false;
     DL.piT = dlNow(); return;
   }
@@ -395,10 +396,8 @@ function dlUploadHears(type, s) {
 // Then the Pi's program: its image and layout ('g' 1, pi_rt.h), or 'g' 1 with nothing: none
 function dlSendPi(U) {
   if (!U.pi) { const h = new Uint8Array(12); h[0] = 0x67; h[1] = 1; dlRaw(h); return; }
-  const L = U.C.pi.layout, lay = new ArrayBuffer(12 + 16 * L.sets.length), dv = new DataView(lay);
-  dv.setFloat32(0, L.hz, true); dv.setUint32(4, L.nKnobs, true); dv.setUint32(8, L.sets.length, true);
-  L.sets.forEach((x, i) => { dv.setUint32(12 + 16 * i, x.index, true); dv.setFloat32(16 + 16 * i, x.safe, true); dv.setFloat32(20 + 16 * i, x.lo, true); dv.setFloat32(24 + 16 * i, x.hi, true); });
-  const P = DL.UP = { id: (Math.random() * 0xffffffff) >>> 0, img: U.pi, lay: new Uint8Array(lay), tries: 0, done: false }, piece = (DL.info && DL.info.piece) || 1024;
+  { const why = DL.info && rtCoverWhy(U.C.panel, DL.info.flags); if (why) globalThis.liftlabConsole?.write('warning', 'Drone link', why); }
+  const P = DL.UP = { id: (Math.random() * 0xffffffff) >>> 0, img: U.pi, lay: rtPiLayoutBytes(U.C.pi.layout), tries: 0, done: false }, piece = (DL.info && DL.info.piece) || 1024;
   for (let off = 0; off < P.img.length; off += piece) { const data = P.img.subarray(off, Math.min(P.img.length, off + piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, P.id, true); hv.setUint32(8, P.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); dlRaw(h); }
   const go = () => { const h = new Uint8Array(12 + P.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, P.id, true); hv.setUint32(8, P.img.length, true); h.set(P.lay, 12); dlRaw(h); };
   go(); P.timer = setInterval(() => { if (P.done || ++P.tries > 6) { clearInterval(P.timer); return; } go(); }, 1500);

@@ -31,8 +31,31 @@ class FvRing {
   constructor() { this.t = new Float64Array(FV_RING); this.v = new Float32Array(FV_RING); this.n = 0; this.i = 0; }
   push(t, v) { this.t[this.i] = t; this.v[this.i] = v; this.i = (this.i + 1) & (FV_RING - 1); if (this.n < FV_RING) this.n++; }
   lastT() { return this.n ? this.t[(this.i - 1) & (FV_RING - 1)] : -Infinity; }
-  back(t0, fn) { for (let k = 1; k <= this.n; k++) { const j = (this.i - k) & (FV_RING - 1); fn(this.t[j], this.v[j]); if (this.t[j] < t0) break; } }
-  at(t) { for (let k = 1; k <= this.n; k++) { const j = (this.i - k) & (FV_RING - 1); if (this.t[j] <= t) return this.v[j]; } return null; }
+  // How many of the newest samples are later than t (their times only rise, so by halves: the long windows hold 15,000)
+  after(t) { let a = 0, b = this.n; while (a < b) { const m = (a + b) >> 1; if (this.t[(this.i - 1 - m) & (FV_RING - 1)] > t) a = m + 1; else b = m; } return a; }
+  at(t) { const k = this.after(t); return k < this.n ? this.v[(this.i - 1 - k) & (FV_RING - 1)] : null; }
+}
+// A trace as the chart draws it: t0 to t1 in cols pixel columns, each column's first, last, lowest and highest value (t
+// and v as they came, oldest first), into FV_COLS. The columns stand on the clock, not on the window's edge (column c
+// is [c, c+1)·w seconds), so a sample stays in its column as the trace scrolls: no shimmer. Returns how many columns
+// have samples; lo and hi over them in FV_COLS too. One pass over the arrays: this runs for every trace at every draw.
+const FV_COLS = { c: new Int32Array(8192), a: new Float32Array(8192), z: new Float32Array(8192), lo: new Float32Array(8192), hi: new Float32Array(8192), min: 0, max: 0 };
+function fvColumns(r, t0, t1, w) {
+  const K = FV_COLS, { c, a, z, lo, hi } = K, M = FV_RING - 1, T = r.t, V = r.v, from = r.after(t1), to = Math.min(r.n, r.after(t0) + 1);   // (one before t0: the line comes in from the edge)
+  let n = 0, col = NaN, min = Infinity, max = -Infinity, l = 0, h = 0;
+  for (let k = to - 1; k >= from; k--) {
+    const j = (r.i - 1 - k) & M, v = V[j], x = Math.floor(T[j] / w);
+    if (x !== col) {
+      if (n) { lo[n - 1] = l; hi[n - 1] = h; }
+      if (n >= c.length) break;
+      col = x; c[n] = x; a[n] = v; l = h = v; n++;
+    } else if (v < l) l = v; else if (v > h) h = v;
+    z[n - 1] = v;
+    if (T[j] >= t0) { if (v < min) min = v; if (v > max) max = v; }
+  }
+  if (n) { lo[n - 1] = l; hi[n - 1] = h; }
+  K.min = min; K.max = max;
+  return n;
 }
 const fvPut = (k, t, v) => { if (!Number.isFinite(v)) return; let r = FV.rings.get(k); if (!r) FV.rings.set(k, r = new FvRing()); r.push(t, v); };
 function fvClear() { FV.rings.clear(); FV.lastT = -Infinity; }
@@ -200,10 +223,12 @@ function fvDrawChart(c, t1) {
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const t0 = t1 - win, pw = W - FV_PAD.l - FV_PAD.r, ph = H - FV_PAD.t - FV_PAD.b;
+  const w = win / Math.max(1, Math.round(pw));   // a column's seconds: one pixel of the window
   let lo = Infinity, hi = -Infinity, any = false;
   for (const s of c.series) {
     const r = FV.rings.get(s.k); if (!r || !r.n) continue;
-    r.back(t0, (t, v) => { if (t >= t0 && t <= t1) { any = true; if (s.on) { if (v < lo) lo = v; if (v > hi) hi = v; } } });
+    if (!s.on) { any ||= r.after(t0) > r.after(t1); continue; }
+    fvColumns(r, t0, t1, w); if (FV_COLS.min <= FV_COLS.max) { any = true; lo = Math.min(lo, FV_COLS.min); hi = Math.max(hi, FV_COLS.max); }
   }
   c.card.classList.toggle('no-data', !any);
   if (c.lock) {
@@ -230,24 +255,20 @@ function fvDrawChart(c, t1) {
   const xs = win <= 5 ? 1 : win <= 30 ? 5 : 60, lag = FV.seen != null ? FV.seen - t1 : 0;
   for (let s = 0; s <= win; s += xs) { const x = X(t1 - s); g.fillStyle = muted; g.fillText(s ? (s >= 60 ? `−${s / 60} min` : `−${s} s`) : lag > 0.05 ? `−${fvAgo(lag)}` : 'now', Math.min(Math.max(x, FV_PAD.l + 14), W - FV_PAD.r - 14), H - 4); }
   if (!any) return;
-  g.save(); g.beginPath(); g.rect(FV_PAD.l, FV_PAD.t - 2, pw, ph + 4); g.clip(); g.lineJoin = 'round'; g.lineCap = 'round';
+  g.save(); g.beginPath(); g.rect(FV_PAD.l, FV_PAD.t - 2, pw, ph + 4); g.clip(); g.lineJoin = 'bevel'; g.lineCap = 'butt';   // (round joins cost several times as much, on thousands of points)
   for (const s of c.series) {
     const r = FV.rings.get(s.k); if (!s.on || !r || !r.n) continue;
     g.strokeStyle = s.ref ? fvCss('--trace-ref') : fvCss(s.color); g.lineWidth = s.ref ? 1.5 : 1.75; g.setLineDash(s.ref ? [5, 4] : []);
-    // Newest first; a gap over half a second (or a 30th of the window) breaks the line. Where many samples share a
-    // pixel column (the long windows), the column's lowest and highest are drawn, not every sample.
-    g.beginPath(); let first = true, lastT = null, col = null, cMin = 0, cMax = 0, cIn = 0, cOut = 0;
-    const gap = Math.max(0.5, win / 30);
-    const flush = () => { if (col == null) return; if (first) { g.moveTo(col, Y(cIn)); first = false; } else g.lineTo(col, Y(cIn)); if (cMax !== cMin) { g.lineTo(col, Y(cMax)); g.lineTo(col, Y(cMin)); } g.lineTo(col, Y(cOut)); col = null; };
-    r.back(t0, (t, v) => {
-      if (t > t1) return;
-      if (lastT != null && lastT - t > gap) { flush(); first = true; }
-      const x = Math.round(X(t) * 2) / 2;
-      if (x !== col) { flush(); col = x; cMin = cMax = cIn = v; }
-      else { if (v < cMin) cMin = v; if (v > cMax) cMax = v; }
-      cOut = v; lastT = t;
-    });
-    flush(); g.stroke();
+    // A gap over half a second (or a 30th of the window) breaks the line. Where many samples share a pixel column (the
+    // long windows), the column's lowest and highest are drawn, not every sample.
+    const n = fvColumns(r, t0, t1, w), K = FV_COLS, gap = Math.max(0.5, win / 30) / w;
+    g.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = X((K.c[i] + 0.5) * w), y0 = Y(K.a[i]);
+      if (!i || K.c[i] - K.c[i - 1] > gap) { g.moveTo(x, y0); if (i === n - 1 || K.c[i + 1] - K.c[i] > gap) g.lineTo(x + 1, y0); } else g.lineTo(x, y0);
+      if (K.hi[i] !== K.lo[i]) { g.lineTo(x, Y(K.hi[i])); g.lineTo(x, Y(K.lo[i])); g.lineTo(x, Y(K.z[i])); }
+    }
+    g.stroke();
   }
   g.setLineDash([]); g.restore();
   if (FV.hoverT != null && FV.hoverT >= t0 && FV.hoverT <= t1) {   // the crosshair: every chart, each trace's value there
@@ -467,6 +488,27 @@ function fvAirframeFrame() {
 }
 
 /* ── each frame ── */
+// The charts never take more than about a quarter of the page's time: the page also sends the drone its knobs, twenty
+// times a second, and answers clicks. A chart is drawn again only when it would look different (it scrolled by half a
+// pixel, or something on it changed), only where it can be seen, and the next draw waits three times as long as the last
+// one took. What it took is the drawing here and, after a draw, how late the next frame came (the browser's own part).
+const FV_REST = 3, FV_REST_MAX = 400;   // [times the last draw], [ms]
+FV.pace = { next: 0, frame: 0, drew: false, cost: 0 };
+function fvDraw() {
+  const P = FV.pace, now = performance.now(), late = now - P.frame; P.frame = now;
+  if (P.drew) { P.drew = false; if (late < 1000) { P.cost = Math.max(P.cost, late - 20); P.next = P.start + P.cost + Math.min(FV_REST_MAX, FV_REST * P.cost); } }   // (over a second: a hidden tab, not the drawing)
+  if (now < P.next) return;
+  const t1 = FV.tNow, dark = document.documentElement.dataset.theme, top = `${FV.win}|${FV.hoverT}|${dark}|${devicePixelRatio}|${FV.seen - t1 > 0.05 ? (FV.seen - t1).toFixed(1) : ''}`;
+  for (const c of FV.charts) {
+    const r = c.card.getBoundingClientRect(); if (!r.height || r.bottom < 0 || r.top > innerHeight) { c.drawn = ''; continue; }
+    const px = FV.win / Math.max(1, r.width), key = `${top}|${Math.round(r.width)}x${Math.round(r.height)}|${c.lock}|${c.series.map(s => +s.on).join('')}`;
+    if (c.drawn === key && Math.abs(t1 - c.drawnT) < px / 2) continue;
+    c.drawn = key; c.drawnT = t1; P.drew = true;
+    fvDrawChart(c, t1);
+  }
+  if (now - (P.vals || 0) > 100 || FV.hoverT !== P.hoverT) { P.vals = now; P.hoverT = FV.hoverT; for (const c of FV.charts) if (c.drawn) fvLegendValues(c, t1); }   // (ten times a second: as fast as they can be read)
+  P.start = now; P.cost = performance.now() - now; P.next = now + P.cost + Math.min(FV_REST_MAX, FV_REST * P.cost);
+}
 function fvFrame() {
   try {
     const flight = document.getElementById('rpane-flight'), sec = document.getElementById('fvChartsSec');
@@ -475,7 +517,7 @@ function fvFrame() {
       if (fvKey() !== FV.builtKey) fvBuildCharts();
       setText(document.getElementById('fvTelemetrySource'), telemetryTitle());
       fvAdvance();
-      for (const c of FV.charts) { fvDrawChart(c, FV.tNow); fvLegendValues(c, FV.tNow); }
+      fvDraw();
     }
     fvAirframeFrame();
   } catch (e) { console.error(e); }

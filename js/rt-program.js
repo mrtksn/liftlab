@@ -189,7 +189,7 @@ function rtPanel(panel) {
     if (k.pilot != null && knobs.some(x => x.pilot === k.pilot)) throw new Error(`panel: two knobs have pilot "${k.pilot}"`);
     knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(k.keep ? { keep: true } : {}), ...(k.pilot ? { pilot: k.pilot } : {}) });
   }
-  const pi = { show: [], hz: RT_PI_HZ };
+  const pi = { show: [], hz: RT_PI_HZ, cover: null };
   if (p.pi != null) {
     if (typeof p.pi !== 'object' || Array.isArray(p.pi)) throw new Error('panel: pi is { "show": [names], "hz": its rate }');
     for (const n of p.pi.show || []) {
@@ -198,6 +198,7 @@ function rtPanel(panel) {
       pi.show.push(n);
     }
     if (p.pi.hz != null) { pi.hz = +p.pi.hz; if (!(pi.hz >= 1 && pi.hz <= RT_PI_HZ_MAX)) throw new Error(`panel: pi.hz: 1 to ${RT_PI_HZ_MAX} a second`); }
+    if (p.pi.cover != null) pi.cover = rtCover(p.pi.cover, pi.show);
   }
   if (pi.show.length > RT_SHOW_MAX) throw new Error(`panel: pi.show: ${pi.show.length} values, the runtime takes ${RT_SHOW_MAX}`);
   for (const n of p.show || []) {
@@ -222,6 +223,46 @@ function rtPanel(panel) {
   return { knobs, show, pi, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}) };
 }
 
+// pi.cover: while one of the Pi program's own values (show) is one of these (is), the program is flying, and it flies on
+// without the page: the Pi keeps its frames going to the flight controller, for that many seconds at most, with what
+// was in the person's hand let go (rtPiLayout rest). The program sees the link's age (s.linkAge) and brings it down.
+// Without it, or at any other time, a quiet link stops the motors after half a second, as ever.
+const RT_COVER_MAX = 120;   // [s]
+function rtCover(c, show) {
+  if (typeof c !== 'object' || Array.isArray(c)) throw new Error('panel: pi.cover is { "show": a name of pi.show, "is": [its values while it flies], "seconds": how long at most }');
+  if (!show.includes(c.show)) throw new Error(`panel: pi.cover: show is one of pi.show (${JSON.stringify(c.show)} isn't)`);
+  if (!Array.isArray(c.is) || !c.is.length || !c.is.every(v => Number.isInteger(v) && v >= 0 && v < 32)) throw new Error('panel: pi.cover: is lists whole numbers from 0 to 31');
+  if (!(+c.seconds > 0 && +c.seconds <= RT_COVER_MAX)) throw new Error(`panel: pi.cover: seconds: over 0, to ${RT_COVER_MAX}`);
+  return { show: c.show, is: c.is.slice(), seconds: +c.seconds };
+}
+/* ── a project made from one of the examples, brought up to the example as it is now ── */
+const RT_EXAMPLES = ['flight-pi', 'position-hold-pi', 'position-hold'];   // (examples/fc-ide/NAME.json)
+const rtText = x => typeof x === 'string' ? x : JSON.stringify(x ?? {});
+const rtSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// How much of the example the project has: the share of its functions, by name, and of its knobs
+function rtLikeness(mine, ex) {
+  const share = (a, b) => b.length ? b.filter(n => a.includes(n)).length / b.length : 1, knobs = p => { try { return (JSON.parse(rtText(p.panel)).knobs || []).map(k => k.name); } catch (e) { return []; } };
+  return Math.min(share(Object.keys(mine.files), Object.keys(ex.files)), share(knobs(mine), knobs(ex)));
+}
+// The example's functions, with what is this drone's own kept: the constants' values (its calibration, its ESCs, its
+// arming), the knobs' starting values, and any function, constant and knob the example doesn't have but the program
+// still uses. Returns { project, functions: the ones that change, added, dropped: constants }.
+function rtUpdateProject(mine, ex) {
+  const files = { ...mine.files, ...ex.files }, code = Object.values(files).join('\n'), uses = (of, n) => new RegExp(`\\b${of}\\.${n}\\b`).test(code);
+  const C0 = JSON.parse(rtText(mine.constants) || '{}'), C1 = JSON.parse(rtText(ex.constants) || '{}'), C = {};
+  for (const k in C1) C[k] = k in C0 ? C0[k] : C1[k];
+  for (const k in C0) if (!(k in C1) && uses('C', k)) C[k] = C0[k];
+  const P0 = JSON.parse(rtText(mine.panel) || '{}'), P1 = JSON.parse(rtText(ex.panel) || '{}'), was = Object.fromEntries((P0.knobs || []).map(k => [k.name, k]));
+  const knobs = (P1.knobs || []).map(k => { const m = was[k.name]; return m && m.value !== undefined && m.value !== k.value && (m.kind || 'slider') === (k.kind || 'slider') && m.from === k.from ? { ...k, value: m.value } : k; });
+  for (const k of P0.knobs || []) if (!knobs.some(x => x.name === k.name) && uses('knobs', k.name)) knobs.push(k);
+  const panel = rtSame(knobs, P1.knobs) ? rtText(ex.panel) : JSON.stringify({ ...P1, knobs }, null, 2) + '\n';
+  return { project: { ...mine, files, panel, constants: rtSame(C, C0) ? rtText(mine.constants) : JSON.stringify(C, null, 2) + '\n' },
+           functions: Object.keys(ex.files).filter(n => mine.files[n] !== ex.files[n]), added: Object.keys(C).filter(k => !(k in C0)), dropped: Object.keys(C0).filter(k => !(k in C)),
+           panel: !rtSame(JSON.parse(panel), P0) };
+}
+// What the drone does when this page goes quiet, for the page's words; and why a Pi too old for cover doesn't do it
+const rtQuiet = panel => panel?.pi?.cover ? 'flying, it holds its place and then lands by itself; on the ground, or on the manual throttle, its motors stop within a second' : 'the runtime panics within half a second and the motors stop';
+const rtCoverWhy = (panel, flags) => panel?.pi?.cover && !(flags & 4) ? 'this Pi\'s dfb_pi is from before a program could fly on without the page: if the link goes quiet for half a second in flight, the motors stop. Update the Pi (tools/deploy_pi.sh)' : '';
 // The existing hover projects show roll and pitch in degrees. Custom panels can name other fields or use radians.
 function rtShownAttitude(show, mapping = null) {
   const fields = Object.fromEntries(show);
@@ -262,7 +303,25 @@ function rtPiSampleS(panel) {
 // flight controller's knobs, its value while the Pi's program isn't running, its limits.
 function rtPiLayout(panel) {
   return { hz: panel.pi.hz, nKnobs: panel.knobs.length,
-           sets: panel.knobs.map((k, i) => ({ k, i })).filter(x => x.k.from === 'pi').map(({ k, i }) => ({ name: k.name, index: i, safe: k.value, lo: k.min, hi: k.max })) };
+           sets: panel.knobs.map((k, i) => ({ k, i })).filter(x => x.k.from === 'pi').map(({ k, i }) => ({ name: k.name, index: i, safe: k.value, lo: k.min, hi: k.max })),
+           cover: panel.pi.cover ? { at: panel.pi.show.indexOf(panel.pi.cover.show), is: panel.pi.cover.is, seconds: panel.pi.cover.seconds, rest: rtPiRest(panel) } : null };
+}
+// The knobs that are in the person's hand, let go: the sticks that spring back in their middle, the buttons up, the
+// motor test off. The switches, the settings and the throttle stay as they were.
+function rtPiRest(panel) {
+  return panel.knobs.map((k, i) => ({ k, i })).filter(({ k }) => k.kind === 'button' || k.test || (k.stick && k.stick !== 'throttle'))
+    .map(({ k, i }) => ({ name: k.name, index: i, value: k.kind === 'button' ? 0 : k.test ? k.min : (k.min + k.max) / 2 }));
+}
+// That as the Pi reads it (pi_rt.h PI_RT_LAYOUT): a dfb_pi from before cover reads the first part and ignores the rest.
+function rtPiLayoutBytes(L) {
+  const c = L.cover, n = 12 + 16 * L.sets.length, dv = new DataView(new ArrayBuffer(n + (c ? 16 + 8 * c.rest.length : 0)));
+  dv.setFloat32(0, L.hz, true); dv.setUint32(4, L.nKnobs, true); dv.setUint32(8, L.sets.length, true);
+  L.sets.forEach((x, i) => { dv.setUint32(12 + 16 * i, x.index, true); dv.setFloat32(16 + 16 * i, x.safe, true); dv.setFloat32(20 + 16 * i, x.lo, true); dv.setFloat32(24 + 16 * i, x.hi, true); });
+  if (c) {
+    dv.setFloat32(n, c.seconds, true); dv.setUint32(n + 4, c.at, true); dv.setUint32(n + 8, c.is.reduce((m, v) => (m | (1 << v)) >>> 0, 0), true); dv.setUint32(n + 12, c.rest.length, true);
+    c.rest.forEach((x, i) => { dv.setUint32(n + 16 + 8 * i, x.index, true); dv.setFloat32(n + 20 + 8 * i, x.value, true); });
+  }
+  return new Uint8Array(dv.buffer);
 }
 // The sizes the C runtime checks: floats of s, of the knobs, of the result (and where its parts are in it).
 function rtLayout(panel, withFlow = false) {
@@ -485,4 +544,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtPiCapWhy, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

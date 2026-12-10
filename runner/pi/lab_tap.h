@@ -25,7 +25,8 @@
  *   from the Pi
  *     'i' VER 0 0 PIECE CAP BAUD FLAGS (u32s) this tap: its piece size, the largest image, the link's speed; flags
  *                                      1: programs can go (UART). 2: telemetry preferences supported, with HZ and
- *                                      QUIET in bytes 2 and 3 of the reply.
+ *                                      QUIET in bytes 2 and 3 of the reply. 4: a Pi program can fly on without
+ *                                      the page (pi_rt.h, the layout's cover).
  *     'm' 0 0 0 ID TOTAL BITS          the pieces of that image here, bit k of byte k/8: piece k
  *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
  *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
@@ -215,7 +216,7 @@ static void lab_poll(lab_tap *T, int link, double t) {
       }
       T->to = from; T->to_t = t;
       uint8_t r[20] = { 'i', 1, (uint8_t)hz, (uint8_t)quiet };
-      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | (T->uart ? 1u : 0u) };
+      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | (T->uart ? 1u : 0u) };
       memcpy(r + 4, v, sizeof v);
       sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)&from, sizeof from);
       if (fresh) lab_say(T, t, "%s:%d listens", inet_ntoa(from.sin_addr), ntohs(from.sin_port));

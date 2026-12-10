@@ -22,7 +22,8 @@ function flightBench(opt = {}) {
   const names = C.panel.knobs.map(k => k.name), def = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
   const F = { B, C, proj, consts, k: {}, logs: 0, each: null };
   F.show = () => ({ ...Object.fromEntries(C.panel.show.map((n, i) => [n, +B.show[i]])), ...Object.fromEntries(C.panel.pi.show.map((n, i) => [n, +(B.pi.show[i] ?? 0)])) });
-  F.knobs = () => names.map(n => F.k[n] ?? def[n]);
+  F.page = true;   // false: the page went quiet
+  F.knobs = () => F.page ? names.map(n => F.k[n] ?? def[n]) : null;
   F.run = (sec, each) => { const n = Math.round(sec * B.cfg.rate); for (let i = 0; i < n; i++) { B.tick(F.knobs()); if (each) each(); if (F.each) F.each(); } };
   F.set = o => Object.assign(F.k, o);
   F.press = name => { F.k[name] = 1; F.run(0.05); F.k[name] = 0; F.run(0.05); };

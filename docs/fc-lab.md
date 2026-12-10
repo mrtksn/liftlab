@@ -44,6 +44,10 @@ stays; the whole program can go from the design (Computers â†’ Flight software â
 the edits are kept as they're made; they become the design's when saved, and opening the lab after the design
 changed (another design, an Undo) takes the design's program, asking first if there are edits not saved.
 
+**Update** (beside Export) brings a project made from one of LiftLab's programs (`examples/fc-ide/`) up to that program
+as it is now. It replaces the functions and the panel, after listing them. Your constants' values (calibration, ESCs,
+arming), the knobs' starting values and functions of your own stay. Edits you made in LiftLab's own functions are lost.
+
 ## The drone, through the Pi
 
 ```

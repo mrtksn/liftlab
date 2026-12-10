@@ -658,7 +658,7 @@ function onFrom(w, buf) {
 }
 function onBinary(buf) {
   const b = new Uint8Array(buf), dv = new DataView(buf);
-  if (b[0] === 0x69 && b.length >= 20) { D.info = { piece: dv.getUint32(4, true), cap: dv.getUint32(8, true), baud: dv.getUint32(12, true), uart: !!(dv.getUint32(16, true) & 1) }; D.piT = nowS(); return; }
+  if (b[0] === 0x69 && b.length >= 20) { D.info = { piece: dv.getUint32(4, true), cap: dv.getUint32(8, true), baud: dv.getUint32(12, true), uart: !!(dv.getUint32(16, true) & 1), flags: dv.getUint32(16, true) }; D.piT = nowS(); return; }
   if (b[0] === 0x6d && b.length >= 12) { uploadMissing(dv.getUint32(4, true), dv.getUint32(8, true), b.subarray(12)); return; }
   if (b[0] !== 0x62) return;
   D.piT = nowS();
@@ -822,10 +822,8 @@ function uploadSeen(f) {
 let UP = null;
 function sendPi(b) {
   if (!b.piImg) { const h = new Uint8Array(12); h[0] = 0x67; h[1] = 1; wsSend(h); return; }
-  const L = b.C.pi.layout, lay = new ArrayBuffer(12 + 16 * L.sets.length), dv = new DataView(lay);
-  dv.setFloat32(0, L.hz, true); dv.setUint32(4, L.nKnobs, true); dv.setUint32(8, L.sets.length, true);
-  L.sets.forEach((x, i) => { dv.setUint32(12 + 16 * i, x.index, true); dv.setFloat32(16 + 16 * i, x.safe, true); dv.setFloat32(20 + 16 * i, x.lo, true); dv.setFloat32(24 + 16 * i, x.hi, true); });
-  UP = { id: (Math.random() * 0xffffffff) >>> 0, img: b.piImg, piece: (D.info && D.info.piece) || 1024, lay: new Uint8Array(lay), tries: 0, done: false, t: nowS() };
+  { const why = D.info && rtCoverWhy(b.C.panel, D.info.flags); if (why) sys(why, true); }
+  UP = { id: (Math.random() * 0xffffffff) >>> 0, img: b.piImg, piece: (D.info && D.info.piece) || 1024, lay: rtPiLayoutBytes(b.C.pi.layout), tries: 0, done: false, t: nowS() };
   const n = Math.ceil(UP.img.length / UP.piece);
   for (let k = 0; k < n; k++) { const off = k * UP.piece, data = UP.img.subarray(off, Math.min(UP.img.length, off + UP.piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); wsSend(h); }
   const go = () => { const h = new Uint8Array(12 + UP.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); h.set(UP.lay, 12); wsSend(h); };
@@ -1047,6 +1045,24 @@ $('importIn').addEventListener('change', async e => {
   catch (err) { sys(`${f.name}: ${err.message}`, true); }
   e.target.value = '';
 });
+// Update: the program this project came from, as LiftLab ships it now; the constants' values stay (rtUpdateProject)
+async function updateProject() {
+  let best = null;
+  for (const name of RT_EXAMPLES) {
+    try { const r = await fetch(`examples/fc-ide/${name}.json`, { cache: 'no-cache' }); if (!r.ok) continue; const ex = await r.json(), like = rtLikeness(P0, ex); if (!best || like > best.like) best = { name, ex, like }; }
+    catch (e) { /* (the next one) */ }
+  }
+  if (!best) return sys('Update: couldn\'t load LiftLab\'s programs', true);
+  if (best.like < 0.6) return sys('Update: this project isn\'t made from one of LiftLab\'s programs: nothing to bring it up to');
+  let u; try { u = rtUpdateProject(P0, best.ex); } catch (e) { return sys(`Update: the panel or the constants don't read: ${e.message}`, true); }
+  if (!u.functions.length && !u.added.length && !u.dropped.length && !u.panel) return sys(`it is LiftLab's newest ${best.name} already`);
+  const list = [u.functions.length ? `Functions replaced: ${u.functions.join(', ')} (your own edits in these are lost).` : '', u.panel ? 'The panel gets its new settings.' : '',
+    u.added.length ? `New constants: ${u.added.join(', ')}.` : '', u.dropped.length ? `Constants no longer used: ${u.dropped.join(', ')}.` : '', 'Your constants\' values and the knobs\' starting values stay.'].filter(Boolean);
+  if (!confirm(`Update to LiftLab's newest ${best.name}?\n\n${list.join('\n')}`)) return;
+  P0 = u.project; saved(); open(P0.files[cur] != null ? cur : 'tick'); compile();
+  sys(`updated to LiftLab's newest ${best.name}: ${list.join(' ')} Send it to fly it.`);
+}
+$('updProj').addEventListener('click', updateProject);
 $('newProj').addEventListener('click', () => { if (!confirm('Start again from the starter project? This one is lost unless you exported it.')) return; P0 = newProject(); saved(); open('tick'); compile(); });
 const ta = $('code');
 ta.addEventListener('input', onCode);

@@ -200,11 +200,13 @@ class BenchRun {
 }
 
 /* ── the bench: the drone and the program, step by step ── */
+const BENCH_HB = 0.5;   // [s] no knobs this long: the runtimes panic (rt_hb, pi_rt.h PI_RT_HB)
 class FcBench {
   constructor(cfg) { this.cfg = cfg; this.drone = new BenchDrone(cfg); this.run = null; this.reset(); }
   reset() {
     this.drone.reset(); this.step = 0; this.panic = true; this.why = 'the bench starts panicked: clear to send the outputs';
     this.out = []; this.sent = this.safe(); this.show = []; this.logs = []; this.traces = [];
+    this.knobs = []; this.pageT = this.fcT = 0;
     this.cur = null; if (this.run) this.run.restart();
     this.piReset();
   }
@@ -246,7 +248,13 @@ class FcBench {
     if (f[0]) P.flowT = f[1];
     const flow = f[0] ? [1, f[2], f[3], f[10], f[11], f[7], f[8], f[9], d.t - f[1], fresh ? 1 : 0] : new Array(10).fill(0);
     const fcShow = R.C.panel.show.map((_, i) => this.show[i] ?? 0);
-    const s = [d.t, 0, P.panic ? 1 : 0, ...flow, f[0] ? 1 : 0, f[0] ? f[10] : 0,
+    // the page quiet (tick(null)): as pi_rt.h, the program flies on without it while it says it flies (cover), the
+    // sticks let go; else half a second of it panics
+    const age = d.t - this.pageT, cover = this.covering();
+    if (!cover && age > BENCH_HB && !P.panic) { P.panic = true; P.why = 'panic: the knobs stopped coming'; P.out = L.sets.map(x => x.safe); }
+    if (cover && age > 0.3) for (const x of L.cover.rest) this.knobs[x.index] = x.value;
+    knobs = this.knobs;
+    const s = [d.t, age, P.panic ? 1 : 0, ...flow, f[0] ? 1 : 0, f[0] ? f[10] : 0,
                0, this.panic ? 1 : 0, this.panic || !this.run || this.run.stopped ? 0 : 1, ...s0.slice(1, 4), ...s0.slice(4, 7), ...fcShow];
     const recs = [], res = R.run(s, knobs, dt, recs);
     if (res === 'paused') { R.paused = null; return; }   // (breakpoints stop the flight controller's program only)
@@ -256,14 +264,24 @@ class FcBench {
     if (res.panic && !P.panic) { P.panic = true; P.why = 'panic: the program asked'; if (!this.panic) { this.panic = true; this.why = 'panic: the Pi\'s program asked'; } }
     P.out = L.sets.map((x, i) => !P.panic && i < res.out.length ? Math.min(x.hi, Math.max(x.lo, res.out[i])) : x.safe);
   }
-  // One loop (or the rest of one, from a breakpoint). Returns 'paused' if it stopped at a breakpoint.
+  // Whether the Pi's program flies on without the page now (pi_rt.h pi_rt_cover)
+  covering() {
+    const P = this.pi, c = this.piRun && this.piRun.C.pi.layout.cover;
+    return !!c && !P.panic && !P.stopped && this.drone.t - this.pageT <= c.seconds && c.is.includes(P.show[c.at]);
+  }
+  // One loop (or the rest of one, from a breakpoint). knobs: the page's, or null: nothing from the page (the link gone). Returns 'paused' if it stopped at a breakpoint.
   tick(knobs) {
     const c = this.cfg, dt = 1 / c.rate, R = this.run;
     if (!this.cur) {
       this.step++;
+      const t = this.drone.t;
+      if (knobs) { this.knobs = Array.from(knobs); this.pageT = this.fcT = t; }
+      else if (this.piRun && (t - this.pageT < 0.15 || this.covering())) this.fcT = t;   // (the Pi's own frames go on)
+      if (t - this.fcT > BENCH_HB && !this.panic) { this.panic = true; this.why = 'panic: the knobs stopped coming'; }
       this.cur = { step: this.step, t: this.drone.t, recs: [], s: this.drone.sensors(this.panic, c.motors.length) };
     }
     let res = null;
+    knobs = this.knobs;
     if (this.piRun && !this.cur.piDone) {   // the Pi first: what it sets goes into the knobs (dfb_pi puts them into the frames it relays)
       this.piTick(knobs); this.cur.piDone = true;
     }

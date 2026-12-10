@@ -190,7 +190,8 @@ Panic holds every output at its **safe pulse**: an ESC's stop pulse (`esc_us=MIN
 centre, a brushed motor's 0. It latches. It is set by:
 
 - the IDE: **Panic** (or Esc), any time;
-- the link going quiet: no knob frame for `rt_hb` seconds (0.5 by default; `rt_hb=0` turns it off);
+- the link going quiet: no knob frame for `rt_hb` seconds (0.5 by default; `rt_hb=0` turns it off). A Pi program can
+  keep the frames coming while it flies (`pi.cover`, [Two computers](#two-computers-the-pis-program));
 - the program: a trap (a list overrun, a step limit), a result that isn't a finite number, `panic: 1`, or a `tick`
   slower than two loop periods ten times in a row.
 
@@ -322,9 +323,21 @@ The panel says which knobs it sets and what it shows:
 
 **On the drone**, the IDE sends the Pi's program after the ESP32's has started: `'g'` with target 1 on the lab port
 (`lab_tap.h`), the image, then its layout (f32 hz, u32 the panel's knob count, u32 n, then n of u32 knob index, f32
-value while not running, f32 lo, f32 hi). `'g'` 1 with total 0 unloads it. `dfb_pi` then puts its values into every
+value while not running, f32 lo, f32 hi; with a cover then f32 seconds, u32 which show value, u32 its values as bits,
+u32 m, then m of u32 knob index, f32 its value let go). `'g'` 1 with total 0 unloads it. `dfb_pi` then puts its values into every
 knob frame on its way to the ESP32 (`RN_LINK_RT_IN`): the IDE's as they come, and its own between them at its rate
-while the IDE's knobs are fresh (0.15 s): the IDE stays the link watch, and the ESP32 doesn't change. The IDE's Run,
+while the IDE's knobs are fresh (0.15 s): the IDE stays the link watch, and the ESP32 doesn't change.
+
+**Flying on without the page.** Half a second of quiet Wi-Fi shouldn't drop a flying drone. A program that can look
+after itself says when it flies, in the panel:
+`"pi": { "show": ["phase", …], "cover": { "show": "phase", "is": [4, 5, 6], "seconds": 30 } }`. While that value is one
+of `is`, the Pi goes on sending frames when the IDE's stop, for `seconds` at most (120 the most it takes). After
+0.3 s it lets go what was in the person's hand: the sticks that spring back go to their middle, the buttons up, the
+motor test off; switches, settings and the throttle stay. The program sees `s.linkAge` grow, and should hold, then
+land. When it no longer flies, both link watches are back, and everything stops. Without a `cover`, or on a `dfb_pi`
+from before 2026-12-10 (the page warns at Send), a quiet link panics both, as before.
+
+The IDE's Run,
 Stop, panic and restart apply to both programs; with the argument `PI_RT_ONLY` (2) a command is for the Pi's program
 alone. It reports as lab records `LAB_PI_TEL` 0xA4 (its `rt_tel`), `LAB_PI_LOG` 0xA5 (its `log` lines: "pi · …" in
 the console) and `LAB_PI_WHY` 0xA6 (its state, the IDE's "the Pi's program" line).
@@ -440,7 +453,7 @@ dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to
   settings lines go to the drone as they are, and what the drone says reaches both.
 
 The knobs go from this page twenty times a second; they are the runtime's heartbeat, so a closed page or link panics
-it within `rt_hb`. A worker keeps their time (`js/bg-timer.js`), and the hello's, so a hidden tab or another app in
+it within `rt_hb` (unless a Pi program covers: Two computers, above). A worker keeps their time (`js/bg-timer.js`), and the hello's, so a hidden tab or another app in
 front doesn't: the browser slows only the page's own timers. The runtime's telemetry doesn't say which
 program it runs, so the page remembers the one last sent from here or from the FC lab (`fcide.sent` in the browser)
 and says whether it is the design's. Checked against `runner/pi/test_rt_lab --serve` (a fake ESP32 runtime behind
