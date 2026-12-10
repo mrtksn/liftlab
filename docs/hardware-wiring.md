@@ -109,7 +109,9 @@ armed. Without all six side poses, only the mount and one gain for all three axe
 **Apply** keeps it in the design:
 - the mount on the IMU part, so the airframe's `imu_R` and the 3D view have the board as it really sits;
 - `acc_bias=X,Y,Z` (m/s²), `acc_scale=X,Y,Z` and `gyro_bias=X,Y,Z` (rad/s) on the IMU card, in the board's axes.
-  The gyro's offset is still measured at power-up when it's still; the saved one is for a start while moving.
+  The gyro's offset is still measured at each power-up while the drone stands still. The saved one is for a start while
+  it moves, or turns: a slow, steady turn (hanging on a rope) looks like an offset, so a measurement more than 3 °/s from
+  the saved one is refused and the saved one used. The console says so; if the drone did stand still, calibrate again.
 - the flight program's own level (`levelZ`, `levelX`), if it has one: no Set level and Set nose up needed after it.
 
 **Upload settings** (or Install) puts it on the drone. The IMU card shows the calibration and can clear it. Needs flight

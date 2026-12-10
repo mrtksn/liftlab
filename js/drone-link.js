@@ -204,6 +204,7 @@ function dlRecord(type, buf, off, len, relayMs) {
       // more than 5 s is the Pi started again, whose records go on.
       const relayDelta = (relayMs - R.relayMs) | 0, piAgain = relayDelta < -5000;
       if (relayDelta < 0 && !piAgain) return;
+      if (f[DL_T.TIME] === R.tel[DL_T.TIME] && f[DL_T.STEP] === R.tel[DL_T.STEP]) return;   // (the same record again: Wi-Fi delivered its packet twice)
       if (f[DL_T.TIME] < R.tel[DL_T.TIME]) {
         // A backward ESP32 clock counts as a restart only on a newer relay record with a lower step.
         if (!piAgain && (relayDelta === 0 || f[DL_T.STEP] >= R.tel[DL_T.STEP])) return;
@@ -296,13 +297,25 @@ function dlMotorU(f) {
 // The drone's attitude as LiftLab reckons it from its IMU, for the gauges: the design's mounting turns the chip's axes
 // to the drone's (X forward, Y left, Z up), the gyro carries the up direction and the heading, the accelerometer pulls
 // up back while it reads about 1 g. (A program's own, when its panel names it: panel.attitude.)
-function dlTilt(R, f, s) {
+// The gyro's offset would turn the heading of a drone that stands still (the ESP32 measures
+// it once, at power-up: wrong if the drone was being turned slowly then, and it drifts with temperature): with the motors stopped, what it reads while still is the offset, and the heading stays.
+const DL_STILL = { gyro: 0.03, acc: 0.4, most: 0.35, after: 1, afterOdd: 3, odd: 0.05 };   // [rad/s] [m/s²] about their mean, [rad/s] the largest offset, [s]; an offset this far [rad/s] from the one known takes afterOdd
+function dlTilt(R, f, s, stopped) {
   const imu = typeof fvImu === 'function' ? fvImu() : null, M = imu && typeof knownMount === 'function' ? knownMount(imu) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
-  const w = m3v(M, Array.from(s.subarray(1, 4))), a = m3v(M, Array.from(s.subarray(4, 7))), n = Math.hypot(a[0], a[1], a[2]), t = f[DL_T.TIME];
+  const w0 = m3v(M, Array.from(s.subarray(1, 4))), a = m3v(M, Array.from(s.subarray(4, 7))), n = Math.hypot(a[0], a[1], a[2]), t = f[DL_T.TIME];
   let A = R.tilt;
-  if (!A || !(t > A.t) || t - A.t > 0.5) { if (!(n > 1)) return undefined; A = R.tilt = { t, up: a.map(x => x / n), yaw: 0 }; }
-  else {
+  if (!A || t < A.t) { if (!(n > 1)) return undefined; A = R.tilt = { t, up: a.map(x => x / n), yaw: 0, bias: [0, 0, 0], known: false, still: null }; }
+  else if (t - A.t > 0.5) { A.t = t; A.still = null; if (n > 1) A.up = a.map(x => x / n); }   // (a gap: which way is up, afresh; the heading goes on from where it was)
+  else if (t > A.t) {
     const dt = t - A.t; A.t = t;
+    const q = A.still, off = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+    if (!stopped || Math.hypot(...w0) > DL_STILL.most || !(n > 1)) A.still = null;
+    else if (!q || off(w0, q.w) > DL_STILL.gyro || off(a, q.a) > DL_STILL.acc) A.still = { t, w: w0, a, n: 1, yaw: A.yaw };
+    else {
+      q.n++; const k = Math.max(1 / q.n, Math.min(1, dt)); q.w = add(q.w, scl(sub(w0, q.w), k)); q.a = add(q.a, scl(sub(a, q.a), k));
+      if (t - q.t > (A.known && off(q.w, A.bias) > DL_STILL.odd ? DL_STILL.afterOdd : DL_STILL.after)) { A.bias = q.w; A.known = true; A.yaw = q.yaw; }   // (back to where it was as it came to rest)
+    }
+    const w = sub(w0, A.bias);
     let up = sub(A.up, scl(crs(w, A.up), dt));   // (a direction fixed in the world, seen from the turning drone)
     const k = Math.abs(n - 9.81) < 2 ? Math.min(1, dt / 0.5) : 0;
     if (k) up = add(scl(up, 1 - k), scl(a, k / n));
@@ -318,12 +331,13 @@ function dlSample(f) {
   const nOut = f[DL_T.NOUT] | 0, nShow = f[DL_T.NSHOW] | 0, base = DL_T.S + DL_SN + nOut;
   const show = R.C.panel.show.slice(0, nShow).map((name, i) => [name, f[base + i]]);
   const power = R.power && dlNow() - R.power.received < 3 ? R.power.packs : {};
+  const motors = dlMotorU(f);
   const pi = R.piSense && dlNow() - R.piSense.at < 0.5 ? R.piSense : {};   // (the Pi's rangefinder, else the ESP32's own)
   telemetryPublish(DL_TELEMETRY, {
     time: f[DL_T.TIME],
-    attitude: R.C.panel.attitude ? ((f[DL_T.FLAGS] & 4) && nShow === R.C.panel.show.length ? rtShownAttitude(show, R.C.panel.attitude) : undefined) : dlTilt(R, f, s),
+    attitude: R.C.panel.attitude ? ((f[DL_T.FLAGS] & 4) && nShow === R.C.panel.show.length ? rtShownAttitude(show, R.C.panel.attitude) : undefined) : dlTilt(R, f, s, motors.every(u => !(u > 0))),
     gyro: Array.from(s.subarray(1, 4), x => x * R2), accel: Array.from(s.subarray(4, 7)),
-    motors: dlMotorU(f),
+    motors,
     throttle: thr ? (R.knobs[thr.name] - thr.min) / (thr.max - thr.min) : undefined,
     battery: power.battery || (s[17] > 0 ? { volts: s[17] } : undefined),
     battery2: power.battery2,

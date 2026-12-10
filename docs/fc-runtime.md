@@ -446,7 +446,10 @@ dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to
   test knobs, the **Sensors & motors** charts show the drone's measurements, and **Ground → Telemetry** contains the
   artificial horizon: LiftLab's own attitude from the drone's IMU (the design's IMU mounting turns the chip's axes to
   the drone's; the gyro carries it, the accelerometer levels it), or the program's own when its panel names it
-  (`attitude: { roll, pitch, units }`). Click the live battery tile to open the **Motors & power** charts.
+  (`attitude: { roll, pitch, units }`). Without that, LiftLab reckons it from the IMU
+  itself: the heading is the gyro summed from when it connected, and while the drone stands still with its motors
+  stopped it learns the gyro's offset, so the heading stays. The Gyro chart shows the readings as they come, offset
+  and all. Click the live battery tile to open the **Motors & power** charts.
 - **Esc**, anywhere on the page, stops it (the runtime's panic; the switches off, the throttle down);
 - the **FC lab**'s Drone target goes through the same link (`liftlabLab.drone`): no Connect of its own there. Its
   knobs come into LiftLab's and go out with them, so there is one heartbeat; its uploads, Stop, Run, traces and

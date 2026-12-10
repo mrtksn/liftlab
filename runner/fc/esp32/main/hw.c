@@ -347,7 +347,7 @@ static int imu_read_raw(hw_imu *m) {
   }
   return -1;
 }
-void hw_gyro_calibrate(const float bias[3]) { for (int i = 0; i < 3; i++) gyro_bias[i] += bias[i]; }
+void hw_gyro_calibrate(const float bias[3]) { for (int i = 0; i < 3; i++) gyro_bias[i] = bias[i]; }
 void hw_acc_calibrate(float k) { acc_gain *= k; }
 float hw_acc_gain(void) { return acc_gain; }
 

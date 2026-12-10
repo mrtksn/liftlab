@@ -114,7 +114,8 @@ typedef struct {
   int8_t imu_pwr_pad[2];
   /* Appended in v20 (v19 blobs migrate uncalibrated): the IMU's calibration in its own axes, as LiftLab's Tune →
    * Sensor calibration measures it from still poses: acceleration = (raw − acc_bias) ∘ acc_scale [m/s², a gain an
-   * axis]; gyro_bias [rad/s] is the gyro's offset when the drone moves at power-up (still, it's measured afresh).
+   * axis]; gyro_bias [rad/s] is the gyro's offset when the drone moves or turns at power-up (still, it's measured
+   * afresh; more than 3 °/s from this is a turn, not an offset: gyro_zero.h).
    * acc_bias 0 and acc_scale 1 (the defaults): not calibrated, and the gain that reads 1 g lying still is measured
    * at power-up instead (flight.c). */
   float acc_bias[3], acc_scale[3], gyro_bias[3];
@@ -161,6 +162,7 @@ int hw_tof_poll(int64_t now, float *range);
  * doesn't answer (it's looked for again once a second). 0: nothing new yet. */
 int hw_pmon_poll(int64_t now, float volts[3], float amps[3]);
 int hw_mag_read(float mag[3]);
+/* The gyro's offset, as the chip reads it, taken off every reading from now on (it replaces the one before). */
 void hw_gyro_calibrate(const float bias[3]);
 /* The accelerometer's gain, times k (the gain starts at 1). A cheap card can read 0.9 g or 1.1 g lying still, and the
  * attitude estimate trusts the accelerometer's "up" only within 5% of 1 g: without this it would follow the gyro

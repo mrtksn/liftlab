@@ -51,6 +51,7 @@
 #include "hw.h"
 #include "esp_board.h"
 #include "accel_readout.h"
+#include "gyro_zero.h"
 
 /* How big a program the runtime takes (docs/fc-runtime.md, "How big a program can be"): at start it takes the largest
  * of these its heap allows with RT_SPARE left over (and room for a copy of an image, kept for the next start), and says
@@ -122,26 +123,35 @@ static void acc_one_g(float acc[3], char *t, int n) {
   const float k = g0 / a; hw_acc_calibrate(k); for (int i = 0; i < 3; i++) acc[i] *= k;
   snprintf(t, n, "accelerometer: %.3f g lying still; gain now %.3f, so it reads 1 g", (double)(a / g0), (double)hw_acc_gain());
 }
-/* The gyro's offset: averaged over a second while the drone stands still (skipped if it's moving). 1 if measured. */
+/* The gyro's offset: averaged over a second while the drone stands still (skipped if it's moving, or turning steadily:
+ * gyro_zero.h). 1 if measured. (post takes 79 bytes.) */
 static int gyro_offset(void) {
   for (int tries = 0; tries < 5; tries++) {
     double s[3] = { 0 }, s2[3] = { 0 }, sa[3] = { 0 }; int n = 0; hw_imu m;
-    for (int k = 0; k < 500; k++) { if (!hw_imu_read(&m)) { for (int i = 0; i < 3; i++) { s[i] += m.gyro[i]; s2[i] += m.gyro[i] * m.gyro[i]; sa[i] += m.acc[i]; } n++; } vTaskDelay(pdMS_TO_TICKS(2)); }
+    for (int k = 0; k < 500; k++) {
+      if (!hw_imu_read(&m)) { float a[3], w[3]; hw_imu_uncal(&m, a, w); for (int i = 0; i < 3; i++) { s[i] += w[i]; s2[i] += (double)w[i] * w[i]; sa[i] += m.acc[i]; } n++; }
+      vTaskDelay(pdMS_TO_TICKS(2));
+    }
     if (n < 400) { post("gyro offset not measured: the IMU missed readings"); return 0; }
     double var = 0; float b[3]; for (int i = 0; i < 3; i++) { b[i] = (float)(s[i] / n); var += s2[i] / n - (double)b[i] * b[i]; }
-    if (var < 3e-4) {
-      char t[120]; hw_gyro_calibrate(b); snprintf(t, sizeof t, "gyro offset measured: %.2f %.2f %.2f °/s", b[0] * 57.3, b[1] * 57.3, b[2] * 57.3); post(t);
+    const int is = gyro_zero_judge(b, var, HW.gyro_bias);
+    char t[120];
+    if (is == GYRO_ZERO_OK) {
+      hw_gyro_calibrate(b); snprintf(t, sizeof t, "gyro offset measured: %.2f %.2f %.2f °/s", b[0] * 57.3, b[1] * 57.3, b[2] * 57.3); post(t);
       float acc[3]; for (int i = 0; i < 3; i++) acc[i] = (float)(sa[i] / n);
       if (!hw_acc_calibrated()) { acc_one_g(acc, t, sizeof t); post(t); }   /* (calibrated: its own numbers) */
       return 1;
     }
-    post(tries < 4 ? "the drone is moving: measuring the gyro offset again" : "the drone kept moving: no measured gyro offset");
+    if (is == GYRO_ZERO_TURNING) {
+      snprintf(t, sizeof t, "gyro %.1f %.1f %.1f °/s off its calibration: turning? %s", (b[0] - HW.gyro_bias[0]) * 57.3, (b[1] - HW.gyro_bias[1]) * 57.3, (b[2] - HW.gyro_bias[2]) * 57.3, tries < 4 ? "measuring again" : "not taken"); post(t);
+      if (tries == 4) post("(if it stood still: calibrate the IMU again in LiftLab)");
+    } else post(tries < 4 ? "the drone is moving: measuring the gyro offset again" : "the drone kept moving: no measured gyro offset");
   }
   return 0;
 }
 /* Not measured (it was moving): the gyro's offset from the calibration (gyro_bias=), if it has one. */
 static void gyro_offset_saved(void) {
-  if (!HW.gyro_bias[0] && !HW.gyro_bias[1] && !HW.gyro_bias[2]) return;
+  if (!gyro_zero_saved(HW.gyro_bias)) return;
   hw_gyro_calibrate(HW.gyro_bias); post("gyro offset: the calibrated one (gyro_bias=)");
 }
 static volatile int imu_recoveries;   /* times the IMU came back (the status line says) */
