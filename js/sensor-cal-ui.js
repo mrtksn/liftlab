@@ -3,7 +3,8 @@
 // still poses (the maths: sensor-cal.js). Each Measure asks the flight controller for "imucal": on the real drone over
 // the drone link as "esp32 imucal" (dfb_pi passes it on; the ESP32's runtime answers as a report, "esp32: imucal …"),
 // in the simulator as the drone card's typed commands go (cardTextOut). It averages a second of its IMU as the chip
-// reads it and answers. Apply keeps the result in the design: the mount on the IMU part, the offsets and gains with its
+// reads it and answers. That wants it lying still, so on the real drone it's for the level pose; the others, held by
+// hand, are averaged here from its telemetry (scalLive). Apply keeps the result in the design: the mount on the IMU part, the offsets and gains with its
 // wiring (acc_bias=, acc_scale=, gyro_bias=), and in the flight program's own level (calibration-ui.js calSetMount).
 // On the real drone, Upload settings puts it there.
 
@@ -28,23 +29,75 @@ async function scalAsk() {
   return null;
 }
 // The real drone through the drone link: the Pi takes ESP32 lines as "esp32 LINE" (a bare imucal is the old flight
-// stack's, which it refuses), and the ESP32's answer comes back among what the drone said as "esp32: imucal …".
+// stack's, which it refuses), and the ESP32's answer comes back among what the drone said as "esp32: imucal …". The
+// answer takes a second; Wi-Fi now and then loses the question or the answer, so it's asked again after 2.5.
 async function scalAskDrone() {
-  const n0 = DL.saidN;
-  if (!dlCommand('esp32 imucal')) return { why: 'not connected to the drone' };
-  const t0 = performance.now();
-  while (performance.now() - t0 < 8000) {
-    await new Promise(r => setTimeout(r, 80));
-    const k = Math.min(DL.said.length, DL.saidN - n0);
-    for (const m of DL.said.slice(DL.said.length - k)) { const a = SensorCal.parseAnswer(m.replace(/^esp32:\s*/, '')); if (a) return a; }
+  for (let k = 0; k < 3; k++) {
+    const got = await scalSay('esp32 imucal', m => SensorCal.parseAnswer(m), 2500);
+    if (got) return got;
   }
   return null;
 }
+// A line to the drone, and the first of its ESP32's answers that read() takes: that, { why } (not sent) or null
+async function scalSay(line, read, ms) {
+  const n0 = DL.saidN, t0 = performance.now();
+  if (!dlCommand(line)) return { why: 'not connected to the drone' };
+  while (performance.now() - t0 < ms) {
+    await new Promise(r => setTimeout(r, 80));
+    const k = Math.min(DL.said.length, DL.saidN - n0);
+    for (const m of DL.said.slice(DL.said.length - k)) { const a = read(m.replace(/^esp32:\s*/, '')); if (a) return a; }
+  }
+  return null;
+}
+// Poses held by hand, from the drone's telemetry (sensor-cal.js hold): nothing to ask, so nothing to lose or wait for.
+// K: the calibration the drone has now (its answer to "show"), to get back to what the chip reads. Checked on the level
+// pose, which the drone measures itself (imucal) lying still, its gyro's offset too: not the same, and every pose is
+// asked of the drone, as before.
+const scalLive = { K: null, buf: [], on: false };
+function scalWatch(on) {
+  scalLive.on = on; scalLive.buf = []; if (typeof DL === 'undefined') return;
+  DL.watch = !on ? null : f => {
+    const t = f[DL_T.TIME], s = DL_T.S, B = scalLive.buf, q = { t, at: performance.now(), gyro: Array.from(f.subarray(s + 1, s + 4)), acc: Array.from(f.subarray(s + 4, s + 7)) };
+    if (B.length && t < B[B.length - 1].t) B.length = 0;      // (the ESP32 started again)
+    if ((!B.length || t > B[B.length - 1].t) && Math.hypot(...q.acc) > 1) B.push(q);
+    while (B.length && t - B[0].t > 4) B.shift();
+  };
+}
+async function scalLiveStart() {
+  scalWatch(true); scalLive.K = null;
+  for (let k = 0; k < 3 && !scalLive.K; k++) {
+    let all = ''; const K = await scalSay('esp32 show', m => { all += m + '\n'; return SensorCal.parseShow(all); }, 1500);
+    if (K && K.why) return; scalLive.K = K;
+  }
+}
+// The level pose as the drone measured it against the telemetry of the same moment: they must say the same
+function scalLiveCheck(a) {
+  if (!scalLive.K) return;
+  const h = SensorCal.hold(scalLive.buf);
+  if (!h.acc || SensorCal.raw(h.acc, scalLive.K).some((x, i) => Math.abs(x - a.acc[i]) > 0.1)) scalLive.K = null;
+}
+// The pose now, of what came after since (performance.now()): { acc, ready, steady, span }, or null: nothing comes
+function scalLivePose(since) {
+  const B = scalLive.buf; if (performance.now() - Math.max(since, B.length ? B[B.length - 1].at : 0) > 3000) return null;
+  const h = SensorCal.hold(B.filter(q => q.at >= since)); if (h.acc) h.acc = SensorCal.raw(h.acc, scalLive.K);
+  return h;
+}
+const scalByHand = id => id !== 'flat' && !!scalLive.K && scalWhere() === 'live';
 async function scalMeasure(id) {
   if (scal.busy) return;
-  scal.busy = id; scal.applied = false; scalNote('Measuring: keep it still…');
-  const a = await scalAsk(); scal.busy = '';
-  if (!a) { scalNote(scalWhere() === 'sim' ? 'No answer: is the simulation running (not paused)?' : 'No answer from the drone: is the link up (Ground → Connect to drone), and its firmware new enough for imucal?', 'bad'); return; }
+  scal.busy = id; scal.applied = false; scalNote('Measuring: keep it there…');
+  const drone = typeof droneOn === 'function' && droneOn(); let a = null;
+  if (drone) {
+    if (id === 'flat' || !scalLive.K) await scalLiveStart(); else scalWatch(true);
+    if (scalByHand(id)) {
+      const t0 = performance.now(); let h;
+      do { await new Promise(r => setTimeout(r, 120)); h = scalLivePose(t0); } while (h && !h.ready && performance.now() - t0 < 10000);
+      a = h && (h.ready ? { acc: h.acc, gyro: null } : { error: 'it moves too much: hold it as still as you can, a little sway is fine' });
+    } else { a = await scalAsk(); if (id === 'flat' && a && a.acc) scalLiveCheck(a); }
+    scalWatch(false);
+  } else a = await scalAsk();
+  scal.busy = '';
+  if (!a) { scalNote(scalWhere() === 'sim' ? 'No answer: is the simulation running (not paused)?' : 'No answer from the drone: is the link up (Ground → Connect to drone), and the drone powered?', 'bad'); return; }
   if (a.why) { scalNote(a.why, 'bad'); return; }
   if (a.error) { scalNote(`${SensorCal.POSES.find(p => p.id === id).label}: ${a.error}`, 'bad'); return; }
   scal.poses[id] = a;
@@ -77,7 +130,7 @@ function renderSensorCal() {
   if (n && !scal.applied) setText($('#sensorCalSum'), `${n} of ${SensorCal.POSES.length} poses`);
   const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
   box.textContent = '';
-  box.append(el('p', { class: 'hint', text: 'Measures which way the IMU board really sits (its mount, the heading too) and its accelerometer\'s offset and gain on every axis, from a few still poses. Props off. Hold each pose still for a second while it measures.' }));
+  box.append(el('p', { class: 'hint', text: 'Measures which way the IMU board really sits (its mount, the heading too) and its accelerometer\'s offset and gain on every axis, from a few poses. Props off. The level ones on a table; hold the others by hand, a little sway is fine.' }));
   if (!c) { box.append(el('p', { class: 'hint warn', text: 'This design has no IMU (add one in Airframe).' })); return; }
   box.append(el('p', { class: 'hint' + (where === 'down' ? ' warn' : ''), text: where === 'live' ? 'Connected to the real drone: the poses are its IMU\'s.' : where === 'down' ? 'Not connected to the drone yet (Ground tab).' : 'In the simulator the drone sits level on the ground, so only the level poses can be measured here. Connect to the real drone (Ground → Connect to drone) to calibrate it.' }));
   const guiding = typeof scalG !== 'undefined' && scalG.on;

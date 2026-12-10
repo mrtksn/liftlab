@@ -70,6 +70,33 @@ for (const R of [eulerR(0, 90, 40), eulerR(0, -90, -120)]) { const e = eulerFrom
   assert(C.check(fn, 'tail', P.tail).ok && C.check(fn, 'left', P.left).ok && C.check(fn, 'right', P.right).ok && C.check(fn, 'upside', P.upside).ok);
   assert(/other way/.test(C.check(fn, 'left', P.right).msg) && /further/.test(C.check(fn, 'upside', P.left).msg));
   assert(!C.check(fn, 'tail', at([-0.3, 0, 1])).ok && C.check(fn, 'again', P.flat).ok && !C.check(fn, 'again', at([0.1, 0, 1])).ok); }
+// By hand: the poses from telemetry, after the calibration the drone has, with a hand's sway (its place by a centimetre
+// or two, its lean by a degree or two, at 0.4 to 9 Hz). Far over imucal's limit, and the mount and offsets come out.
+{ const mount = eulerR(178, -4, 93), bias = [0.389, -0.246, -1.259], scale = [0.9945, 0.99613, 0.98521], gyro = [-0.0557, -0.0094, 0.0143];
+  const K = C.parseShow('motors=2,15 acc_bias=0.3,-0.2,-1.2 acc_scale=1.01,0.99,0.98 gyro_bias=0,0,0 pmon=-1\nsensor profiles: imu=1,104\nIMU: MPU-6050 at 0x68; the runtime: 4 outputs, rate 1000 Hz; accelerometer calibrated (acc_bias, acc_scale), gain 1.000\n');
+  assert.strictEqual(JSON.stringify(K), JSON.stringify({ bias: [0.3, -0.2, -1.2], scale: [1.01, 0.99, 0.98], gain: 1 }));
+  assert.strictEqual(C.parseShow('acc_bias=0,0,0 acc_scale=1,1,1'), null, 'the gain not said yet');
+  assert.strictEqual(C.parseShow('acc_bias=0,0,0 acc_scale=1,1,1 x; accelerometer gain 0.953').gain, 0.953);
+  const HZ = [0.4, 0.9, 1.7, 4, 9], hand = (id, size = 1, turn = 0, hz = 25) => {
+    const ph = HZ.map(() => [0, 1, 2, 3, 4, 5].map(() => 6.28 * rnd())), up0 = unit(UP[id]), out = [];
+    for (let k = 0; k <= 1.6 * hz; k++) { const t = k / hz, lin = [0, 0, 0], th = [turn * t, 0, 0], w = [turn, 0, 0];
+      HZ.forEach((f, j) => { const o = 6.283 * f, A = size * 0.006 / (1 + f * f), L = size * 0.012 / (1 + f / 2);
+        for (let i = 0; i < 3; i++) { lin[i] -= A * o * o * Math.sin(o * t + ph[j][i]); th[i] += L * Math.sin(o * t + ph[j][3 + i]); w[i] += L * o * Math.cos(o * t + ph[j][3 + i]); } });
+      const u = up0.map((x, i) => x + up0[(i + 1) % 3] * th[(i + 2) % 3] - up0[(i + 2) % 3] * th[(i + 1) % 3]).map((x, i) => x * G + lin[i]);
+      const chip = mul(T(mount), u).map((x, i) => x / scale[i] + bias[i] + 0.06 * rnd());
+      out.push({ t, gyro: mul(T(mount), w), acc: chip.map((x, i) => (x - K.bias[i]) * K.scale[i] * K.gain) }); }
+    return out; };
+  const rms = h => Math.sqrt(h.reduce((t, q) => t + q.gyro.reduce((u, x) => u + x * x, 0), 0) / h.length);
+  let worst = 0; for (let k = 0; k < 60; k++) {
+    const P = poses(mount, bias, scale, gyro, ['flat', 'again'], 0.004);
+    for (const id of ['nose', 'tail', 'left', 'right', 'upside']) { const s = hand(id), h = C.hold(s); assert(rms(s) > 0.04 && h.ready, `${id} held by hand: ${JSON.stringify(h)}`); P[id] = { acc: C.raw(h.acc, K), gyro: null }; assert(id === 'nose' || C.check(P, id, P[id]).ok); }
+    const r = C.solve(P); assert(!r.error && r.fitted && r.ok, r.error || `worst ${r.worst.err}`); worst = Math.max(worst, angle(r.mount, mount));
+    assert(r.bias.every((x, i) => Math.abs(x - bias[i]) < 0.1) && r.gyro.every((x, i) => Math.abs(x - gyro[i]) < 2e-4));
+  }
+  assert(worst < 2.5, `mount off by ${worst}°`);
+  assert(!C.hold(hand('nose', 8)).ready, 'shaken'); assert(!C.hold(hand('left', 0.3, 0.12)).ready, 'still being turned');
+  assert(!C.hold(hand('nose').slice(0, 15)).ready, 'not long enough yet'); assert(C.hold(hand('nose', 1, 0, 10)).ready, 'ten a second are enough'); assert(!C.hold([]).ready);
+  console.log(`by hand: mount within ${worst.toFixed(2)}° in 60 calibrations`); }
 // The drone's answers.
 assert.strictEqual(JSON.stringify(C.parseAnswer('esp32: imucal -675 -1915 8612 -571 -101 173')), JSON.stringify({ acc: [-0.675, -1.915, 8.612], gyro: [-0.0571, -0.0101, 0.0173] }));
 assert.strictEqual(JSON.stringify(C.parseAnswer('imucal: moving: keep it still and measure again')), JSON.stringify({ error: 'moving: keep it still and measure again' }));

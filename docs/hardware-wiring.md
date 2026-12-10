@@ -74,7 +74,8 @@ over 45° (14 for the rest).
 
 Everything above is measured again at each power-up from however the drone happens to sit, and none of it is kept:
 start it on a rope or a slope and it doesn't know which way is up. **Computers → Calibration**, step 1, measures the IMU
-once and keeps it, from still poses, props off, connected to the drone:
+once and keeps it, from a few poses, props off, connected to the drone. The two level ones are on a table, the others
+held by hand:
 
 1. **Level, right way up** and **Nose up** (30° or more): the board's whole mount, from which way gravity points in
    each. Level gives the body's up in the board's axes; nose up adds forward. The heading is included, which gravity
@@ -87,15 +88,22 @@ once and keeps it, from still poses, props off, connected to the drone:
 
 **Guided calibration** leads through them in the 3D view. The drone is held where it was (only the picture stops;
 the simulation or the real drone carries on), the camera comes close and turns to where the move shows best, and the
-drone acts out each pose with an arrow for the way it turns. Meanwhile it asks the drone about once a second and says
-what's wrong as it goes ("lift the front more: 18° now", "hold it still", "the other way round"). A pose is taken
-once two readings in a row are still, point its way (nose up 30° from level; the sides within 45° of their way, from
-the mount the first two give; upside down within 30°; level again within 1.8° of the first) and agree within 2°.
+drone acts out each pose with an arrow for the way it turns. It says what's wrong as you go ("lift the front more: 18°
+now", "steady it a little", "the other way round"). A pose must point its way: nose up 30° from level; the sides within
+45° of their way, from the mount the first two give; upside down within 30°; level again within 1.8° of the first.
+
+- The first level pose is measured by the drone lying still (`imucal`, below): two readings in a row within 2°. A
+  lost question or answer is asked again after 2.5 s.
+- The others come from the drone's telemetry, 1.5 s of it, so there's nothing to ask for or lose. A hand's sway
+  averages out; only shaking hard (0.25 rad/s) or turning on (3° from one half to the other) isn't taken. The
+  telemetry is after the calibration the drone has, so LiftLab asks it for that (`show`) and undoes it, and checks that
+  on the level pose. If they don't agree, every pose is asked of the drone, and has to lie still.
+
 Then it goes on to the next. Back, Skip (for the optional ones) and Stop are on its card; at the end, Apply.
 
-Each **Measure** sends `imucal` up the radio. The flight controller averages a second of the IMU as the chip reads
+`imucal` is the drone's own measurement. The flight controller averages a second of the IMU as the chip reads
 it (its axes, before any calibration) and answers `imucal AX AY AZ GX GY GZ`: mm/s² and 0.1 mrad/s, whole numbers,
-to fit one radio message. It refuses with `imucal: moving …` if the drone didn't hold still, and `disarm first` while
+to fit one radio message. It refuses with `imucal: moving …` if the drone moved more than 0.15 m/s² or 1.7 °/s, which no hand can hold, and `disarm first` while
 armed. Without all six side poses, only the mount and one gain for all three axes are measured.
 
 **Apply** keeps it in the design:

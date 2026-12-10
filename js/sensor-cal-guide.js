@@ -2,9 +2,11 @@
 // The IMU's Sensor calibration, guided: the 3D view shows each pose. The drone is held where it was (the simulation and
 // the real drone carry on underneath; only the picture stops), the camera comes close and turns to see the move
 // best, and the drone acts it out, again and again, with an arrow for the way it goes. Meanwhile the guide asks the
-// drone (imucal, as Measure does) about once a second: a reading that is still and points the pose's way
-// (SensorCal.check), twice in a row and the same within 2°, is taken, and the guide goes on to the next pose. What's
-// wrong is said as it goes: "lift the front more: 18° now", "hold it still", "the other way round".
+// drone (imucal, as Measure does): a reading that is still and points the pose's way (SensorCal.check), twice in a row
+// and the same within 2°, is taken, and the guide goes on to the next pose. On the real drone only the level pose, on a
+// table, is asked for so; the poses held by hand are followed in its telemetry (sensor-cal-ui.js scalLive), and one is
+// taken once it points the right way for a second and a half, a little sway and all. What's wrong is said as it goes:
+// "lift the front more: 18° now", "steady it a little", "the other way round".
 
 const scalG = { on: false, done: false, i: 0, at: [0, 0, 0], yaw: 0, t0: 0, msg: '', tone: '', got: 0, last: null, run: 0, arrow: null, arrowFor: '', box: null };
 // Each pose acted out: the turn from level (body axis, degrees) and where the camera looks from (azimuth from the
@@ -108,14 +110,15 @@ function scalGuideStart() {
   scalG.cam0 = typeof cam !== 'undefined' ? { az: cam.az, el: cam.el, dist: cam.dist } : null;   // (where the camera goes back to after)
   Object.assign(scalG, { on: true, done: false, i: 0, at: S.p.slice(), yaw: Math.atan2(R[3], R[0]), msg: '', tone: '', got: 0, last: null });
   scal.poses = {}; scal.applied = false; scal.busy = 'guide';
-  scalGStep(0); scalGRun(); renderSensorCal();
+  scalGStep(0); renderSensorCal();
+  if (typeof droneOn === 'function' && droneOn()) scalLiveStart().then(scalGRun); else { scalLive.K = null; scalGRun(); }
 }
 function scalGStep(i) {
   scalG.i = i; scalG.last = null; scalG.got = 0; scalG.t0 = performance.now();
   const p = scalGPose();
   if (!p) { scalGFinish(); return; }
   scalG.wait = performance.now() + (i ? 2200 : 1200);         // (time to take the pose before it's asked)
-  scalG.msg = 'Do as the drone shows, then hold it still.'; scalG.tone = '';
+  scalG.msg = scalByHand(p.id) ? 'Do as the drone shows, and hold it there.' : 'Do as the drone shows, and keep it still.'; scalG.tone = '';
   scalGCamera(p); scalGRender();
 }
 // The camera back where it was before the guide.
@@ -126,13 +129,13 @@ function scalGCameraBack() {
 }
 function scalGStop() {
   scalGCameraBack();
-  scalG.on = false; scalG.done = false; scalG.run++; scal.busy = '';
+  scalG.on = false; scalG.done = false; scalG.run++; scal.busy = ''; scalWatch(false);
   if (scalG.box) scalG.box.hidden = true;
   renderSensorCal();
 }
 function scalGFinish() {
   scalGCameraBack();
-  scalG.on = false; scalG.done = true; scalG.run++; scal.busy = '';
+  scalG.on = false; scalG.done = true; scalG.run++; scal.busy = ''; scalWatch(false);
   const r = scalResult();
   scalG.msg = !r ? 'Not enough poses.' : r.error ? r.error : r.ok ? 'All poses measured. Check the numbers, then Apply.' : `${r.worst.label} reads ${(r.worst.err * 100).toFixed(1)}% off 1 g: measure it again (the IMU's Sensor calibration).`;
   scalG.tone = r && !r.error && r.ok ? 'ok' : 'warn';
@@ -140,24 +143,42 @@ function scalGFinish() {
 }
 // The loop: ask, check, take two alike, go on.
 async function scalGRun() {
+  if (!scalG.on) return;                                     // (stopped while the drone was asked)
   const run = ++scalG.run;
+  let since = 0;                                             // (by hand: the pose has pointed the right way from here on)
   while (scalG.on && run === scalG.run) {
     const p = scalGPose(); if (!p) break;
-    if (performance.now() < scalG.wait) { await new Promise(r => setTimeout(r, 120)); continue; }
+    if (performance.now() < scalG.wait) { since = scalG.wait; await new Promise(r => setTimeout(r, 120)); continue; }
+    if (scalByHand(p.id)) {
+      const h = scalLivePose(since), c = h && h.acc ? SensorCal.check(scal.poses, p.id, h) : null;
+      if (h && h.ready && c.ok) { await scalGTake(p, run, { acc: h.acc, gyro: null }); continue; }
+      const [msg, tone] = !h ? ['No readings from the drone: is the link up?', 'bad'] : !c ? [scalG.msg, scalG.tone]
+        : !c.ok ? [c.msg.charAt(0).toUpperCase() + c.msg.slice(1), 'warn'] : h.steady ? ['That\'s it: hold it there…', ''] : ['Steady it a little…', ''];
+      if (!h) since = performance.now();
+      else if (c && !c.ok) since = Math.max(since, performance.now() - 400);   // (what's right counts from when it is)
+      if (msg !== scalG.msg || tone !== scalG.tone) { scalG.msg = msg; scalG.tone = tone; scalGRender(); }
+      await new Promise(r => setTimeout(r, 120)); continue;
+    }
     const a = await scalAsk();
     if (!scalG.on || run !== scalG.run || p !== scalGPose()) continue;   // (stopped, or Back / Skip meanwhile)
     if (!a) { scalG.msg = scalWhere() === 'sim' ? 'No answer: is the simulation running?' : 'No answer from the drone: is the link up?'; scalG.tone = 'bad'; scalGRender(); await new Promise(r => setTimeout(r, 1000)); continue; }
     if (a.why) { scalG.msg = a.why; scalG.tone = 'bad'; scalGRender(); await new Promise(r => setTimeout(r, 1500)); continue; }
-    if (a.error) { scalG.last = null; scalG.msg = /moving/.test(a.error) ? 'Hold it still…' : a.error; scalG.tone = /moving/.test(a.error) ? '' : 'bad'; scalGRender(); continue; }
+    if (a.error) { scalG.last = null; scalG.msg = /moving/.test(a.error) ? (p.id === 'flat' || p.id === 'again' ? 'Set it down and let go: it still moves.' : 'Hold it still, or lean it against something…') : a.error; scalG.tone = /moving/.test(a.error) ? '' : 'bad'; scalGRender(); continue; }
     const c = SensorCal.check(scal.poses, p.id, a);
     if (!c.ok) { scalG.last = null; scalG.msg = c.msg.charAt(0).toUpperCase() + c.msg.slice(1); scalG.tone = 'warn'; scalGRender(); continue; }
     const L = scalG.last, same = L && Math.acos(Math.max(-1, Math.min(1, (L.acc[0] * a.acc[0] + L.acc[1] * a.acc[1] + L.acc[2] * a.acc[2]) / (Math.hypot(...L.acc) * Math.hypot(...a.acc))))) * R2D < 2;
     if (!same) { scalG.last = a; scalG.msg = 'That\'s it: hold it there…'; scalG.tone = ''; scalGRender(); continue; }
-    scal.poses[p.id] = { acc: L.acc.map((x, i) => (x + a.acc[i]) / 2), gyro: L.gyro.map((x, i) => (x + a.gyro[i]) / 2) };
-    scalG.got = performance.now(); scalG.msg = '✓ Got it.'; scalG.tone = 'ok'; scalGRender(); renderSensorCal();
-    await new Promise(r => setTimeout(r, 1300));
-    if (scalG.on && run === scalG.run && p === scalGPose()) scalGStep(scalG.i + 1);
+    const A = { acc: L.acc.map((x, i) => (x + a.acc[i]) / 2), gyro: L.gyro.map((x, i) => (x + a.gyro[i]) / 2) };
+    if (p.id === 'flat') scalLiveCheck(A);
+    await scalGTake(p, run, A);
   }
+}
+// The pose is taken: said so, then the next
+async function scalGTake(p, run, a) {
+  scal.poses[p.id] = a;
+  scalG.got = performance.now(); scalG.msg = '✓ Got it.'; scalG.tone = 'ok'; scalGRender(); renderSensorCal();
+  await new Promise(r => setTimeout(r, 1300));
+  if (scalG.on && run === scalG.run && p === scalGPose()) scalGStep(scalG.i + 1);
 }
 
 /* ───────── the card over the 3D view ───────── */

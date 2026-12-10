@@ -213,6 +213,7 @@ function dlRecord(type, buf, off, len, relayMs) {
     }
     R.relayMs = relayMs;
     R.tel = f; DL.telT = dlNow();
+    if (DL.watch) DL.watch(f);   // (the sensor calibration, following a pose: sensor-cal-ui.js)
     // (a send's word that it swapped can be lost on Wi-Fi: the telemetry naming the new program says the same)
     { const U = DL.U, id = f[DL_T.PROG] | 0; if (U && !U.done && id === U.prog && (U.prog0 !== U.prog || (U.wentT && dlNow() - U.wentT > 2))) dlUploadRuns(U); }
     if ((f[DL_T.PROG] | 0) !== R.progId) { R.progId = f[DL_T.PROG] | 0; if (R.progId >= 1000) dlAdopt(R.progId); }

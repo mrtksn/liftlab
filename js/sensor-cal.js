@@ -17,13 +17,13 @@ const SensorCal = (() => {
   // The poses in the order asked. need: the two the mount comes from; up: the body axis each points up, roughly
   // (checked against what the poses measured, so a pose taken the wrong way round is caught).
   const POSES = [
-    { id: 'flat', label: 'Level, right way up', how: 'Set it level on a table or hold it level, the right way up, and keep it still.', up: [0, 0, 1], need: true },
-    { id: 'nose', label: 'Nose up', how: 'Lift the front: nose up, anywhere from 30° to straight up. Hold it still.', up: [1, 0, 0], need: true },
-    { id: 'tail', label: 'Nose down', how: 'Now the other way: nose down (tail up), as steep as you can. Hold it still.', up: [-1, 0, 0] },
-    { id: 'left', label: 'Left side down', how: 'Roll it onto its left side (the right side up). Hold it still.', up: [0, -1, 0] },
-    { id: 'right', label: 'Right side down', how: 'Roll it onto its right side (the left side up). Hold it still.', up: [0, 1, 0] },
-    { id: 'upside', label: 'Upside down', how: 'Turn it upside down. Hold it still.', up: [0, 0, -1] },
-    { id: 'again', label: 'Level again', how: 'Back to level, the right way up, as in the first pose. Hold it still.', up: [0, 0, 1] },
+    { id: 'flat', label: 'Level, right way up', how: 'Set it down level on a table, the right way up, and let go.', up: [0, 0, 1], need: true },
+    { id: 'nose', label: 'Nose up', how: 'Lift the front: nose up, anywhere from 30° to straight up. Hold it there: a little sway is fine.', up: [1, 0, 0], need: true },
+    { id: 'tail', label: 'Nose down', how: 'Now the other way: nose down (tail up), as steep as you can. Hold it there: a little sway is fine.', up: [-1, 0, 0] },
+    { id: 'left', label: 'Left side down', how: 'Roll it onto its left side (the right side up). Hold it there: a little sway is fine.', up: [0, -1, 0] },
+    { id: 'right', label: 'Right side down', how: 'Roll it onto its right side (the left side up). Hold it there: a little sway is fine.', up: [0, 1, 0] },
+    { id: 'upside', label: 'Upside down', how: 'Turn it upside down. Hold it there: a little sway is fine.', up: [0, 0, -1] },
+    { id: 'again', label: 'Level again', how: 'Set it back on the table exactly as in the first pose, and let go.', up: [0, 0, 1] },
   ];
   const MIN_TILT = 20;        // [°] the nose-up pose at least this far from level
   const MAX_RES = 0.01;       // a pose more than this far from 1 g after the fit [fraction of g]: something moved
@@ -100,7 +100,8 @@ const SensorCal = (() => {
       if (d > 2) return { error: `the two level poses differ by ${d.toFixed(1)}°: level the same way both times (on a table) and measure them again` };
     }
     const worst = res.reduce((m, r) => Math.abs(r.err) > Math.abs(m.err) ? r : m, res[0]);
-    const gyro = [0, 1, 2].map(i => got.reduce((t, p) => t + poses[p.id].gyro[i], 0) / got.length);
+    const lay = got.filter(p => poses[p.id].gyro);          // (a pose held by hand has none: the hand turns it a little)
+    const gyro = [0, 1, 2].map(i => lay.reduce((t, p) => t + poses[p.id].gyro[i], 0) / (lay.length || 1));
     return {
       mount, bias, scale, gyro, fitted: !!fit, residuals: res, worst,
       ok: Math.abs(worst.err) <= MAX_RES,
@@ -128,6 +129,29 @@ const SensorCal = (() => {
     const wrong = dot3(b, p.up) < 0 && id !== 'upside';
     return { ok: false, deg: off - lim, msg: wrong ? 'the other way round' : `turn it further: ${(off - lim).toFixed(0)}° to go` };
   }
-  return { POSES, MIN_TILT, MAX_RES, parseAnswer, fitAccel, solve, check };
+
+  // ── Poses held by hand, from the drone's telemetry (its IMU many times a second; imucal's own limit, 0.15 m/s² and
+  // 1.7 °/s, is for a drone put down: no hand is that still) ──
+  // The calibration the flight controller has now, from its answer to "show": the telemetry's acceleration is after
+  // it, (raw − bias) × scale × gain, and the poses need it as the chip reads it. null if the text doesn't say.
+  function parseShow(text) {
+    const three = k => { const m = new RegExp('\\b' + k + '=([^\\s]+)').exec(text), v = m ? m[1].split(',').map(Number) : []; return v.length === 3 && v.every(Number.isFinite) ? v : null; };
+    const bias = three('acc_bias'), scale = three('acc_scale'), g = /\baccelerometer [^;]*?\bgain (\d+(?:\.\d+)?)/.exec(text), gain = g ? +g[1] : 0;
+    return bias && scale && scale.every(x => x > 0) && gain > 0 ? { bias, scale, gain } : null;
+  }
+  const raw = (acc, K) => acc.map((x, i) => x / (K.scale[i] * K.gain) + K.bias[i]);
+  // The last HOLD seconds of samples ({ t [s], acc, gyro }, oldest first) as a pose: { acc, ready, steady, span }. The
+  // hand's sway averages out; what may not be is turning on (the two halves apart), or shaking hard.
+  const HOLD = 1.5, HAND = { gyro: 0.25, acc: 1.5, drift: 3 };   // [s], [rad/s] and [m/s²] rms, [°]
+  function hold(samples) {
+    const end = samples.length ? samples[samples.length - 1].t : 0, w = samples.filter(q => end - q.t <= HOLD), n = w.length;
+    if (n < 5) return { acc: null, ready: false, steady: true, span: 0 };
+    const mean = (a, k) => [0, 1, 2].map(i => a.reduce((t, q) => t + q[k][i], 0) / a.length);
+    const rms = (k, m) => Math.sqrt(w.reduce((t, q) => t + q[k].reduce((u, x, i) => u + (x - m[i]) ** 2, 0), 0) / n);
+    const acc = mean(w, 'acc'), span = end - w[0].t, h = n >> 1, a = unit3(mean(w.slice(0, h), 'acc')), b = unit3(mean(w.slice(h), 'acc'));
+    const steady = rms('gyro', [0, 0, 0]) < HAND.gyro && rms('acc', acc) < HAND.acc && Math.acos(Math.max(-1, Math.min(1, dot3(a, b)))) * R2D < HAND.drift;
+    return { acc, steady, span, ready: steady && span >= HOLD * 0.9 };
+  }
+  return { POSES, MIN_TILT, MAX_RES, HOLD, parseAnswer, parseShow, raw, hold, fitAccel, solve, check };
 })();
 if (typeof module !== 'undefined') module.exports = SensorCal;
