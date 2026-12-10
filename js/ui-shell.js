@@ -17,12 +17,12 @@ const EDITOR_TABS = [
     badge: {"id": "editedCount"},
   },
   {
-    key: "sw",
-    id: "tabSw",
-    panel: "paneSw",
-    label: "FC lab",
-    icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L2 10l5 6m6-12 5 6-5 6M11 3l-2 14"/></svg>`,
-    title: "The flight controller's program: its functions, what it uses, the way into the FC lab",
+    key: "tuning",
+    id: "tabTuning",
+    panel: "paneTuning",
+    label: "Tuning",
+    icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h8m4 0h2M3 10h2m4 0h8M3 15h6m4 0h4"/><circle cx="13" cy="5" r="1.9"/><circle cx="7" cy="10" r="1.9"/><circle cx="11" cy="15" r="1.9"/></svg>`,
+    title: "Tune the flight program: its gains, filters and constants",
   },
   {
     key: "navigation",
@@ -73,7 +73,7 @@ const READOUT_TABS = [
     panel: "rpane-control",
     label: "Control",
     icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v12M10 4v12M16 4v12"/><circle cx="4" cy="12" r="1.8" fill="currentColor"/><circle cx="10" cy="7" r="1.8" fill="currentColor"/><circle cx="16" cy="11" r="1.8" fill="currentColor"/></svg>`,
-    title: "Learning, allocation, headroom and mass",
+    title: "Fly the program: arming, moves, sticks; headroom and mass",
   },
 ];
 
@@ -85,7 +85,7 @@ const UI_PANELS = {
       document.getElementById('sidebarHistory').hidden = !['air', 'form'].includes(key);
       if (typeof closePlace === 'function') closePlace();
       if (key === 'gs') renderGs(true);
-      if (key === 'sw' && typeof renderSoftwareTab === 'function') renderSoftwareTab(true);
+      if (key === 'tuning' && typeof tuningTab === 'function') tuningTab();
       if (typeof benchSync === 'function') benchSync();
       try { localStorage.setItem(LS + '-tab', key); } catch (e) {}
     },
@@ -95,6 +95,7 @@ const UI_PANELS = {
     items: READOUT_TABS, initial: 'flight', storageKey: 'drone-force-bench-v1-rtab',
     onChange(key) {
       if (key === 'health') renderHealth(true);
+      if (key === 'control' && typeof softwarePanel === 'function') softwarePanel();
     },
   }),
 };

@@ -106,7 +106,7 @@
 
 /* the panel */
 .ide-knobs { display: flex; flex-direction: column; gap: var(--space-10); margin-top: var(--space-4); }
-.ide-knob { display: grid; grid-template-columns: 76px 1fr 56px; align-items: center; gap: var(--space-8); font-size: var(--text-sm); }
+.ide-knob { display: grid; grid-template-columns: 112px 1fr 48px; align-items: center; gap: var(--space-8); font-size: var(--text-sm); }
 .ide-knob .nm { font-family: var(--f-mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
 .ide-knob .val { font-family: var(--f-mono); text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .ide-knob input[type="range"] { width: 100%; }
@@ -131,6 +131,7 @@ body.in-liftlab .lab-home { pointer-events: none; }
 
 /* the library (your functions, for any project) and what the open function can use */
 .ide-files-col { max-height: calc(100vh - 110px); overflow: auto; }
+@media (min-width: 1181px) { .ide-side { max-height: calc(100vh - 110px); overflow: auto; } .ide-side > * { flex: none; } }
 .ide-libs li .ide-lib-in { font-family: var(--f-body); font-size: 10px; color: var(--muted); white-space: nowrap; }
 .ide-ctx-find { width: 100%; margin: var(--space-6) 0 0; border: 1px solid var(--line-strong); background: var(--bg); border-radius: var(--radius-control); padding: var(--space-4) var(--space-8); font: inherit; font-size: var(--text-sm); }
 .ide-ctx h3 { margin: var(--space-10) 0 var(--space-2); font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
@@ -195,3 +196,19 @@ body.in-liftlab .ide-state{margin-left:auto}
 @media(max-width:760px){
   body.in-liftlab .ide-state{margin-left:0}
 }
+
+/* what the program takes of the ESP32 and of the Pi */
+.sw-meters{display:grid;gap:var(--space-8);margin:var(--space-8) 0}
+.sw-meter{display:grid;grid-template-columns:auto 1fr;gap:var(--space-2) var(--space-8);align-items:baseline}
+.sw-meter-name{font-size:var(--text-sm)}
+.sw-meter-val{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted);text-align:right}
+.sw-meter-bar{grid-column:1/-1;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.sw-meter-bar i{display:block;height:100%;border-radius:2px;background:var(--good)}
+.sw-meter[data-tone="warn"] .sw-meter-bar i{background:var(--warn)}
+.sw-meter[data-tone="bad"] .sw-meter-bar i{background:var(--bad)}
+.sw-meter[data-tone="bad"] .sw-meter-val{color:var(--bad)}
+.ide-usage h3 { margin: var(--space-8) 0 var(--space-4); font-size: var(--text-sm); color: var(--ink-2); font-weight: 600; }
+.ide-usage dl { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2) var(--space-8); margin: var(--space-6) 0 0; font-size: var(--text-sm); }
+.ide-usage dd { margin: 0; font-family: var(--f-mono); font-size: var(--text-xs); text-align: right; }
+.ide-tag { margin: var(--space-8) 0 0; font-size: var(--text-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ide-tag:first-child { margin-top: 0; }

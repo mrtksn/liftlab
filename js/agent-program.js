@@ -63,7 +63,7 @@ Object.assign(AGENT_TOOLS, {
       return { where, ...(L ? { lab: L.status() } : {}),
         functions: Object.keys(files).map(k => ({ name: k, params: rtFnSig(k, files[k]), about: rtFnAbout(files[k]) || undefined, lines: files[k].split('\n').length,
           called_by: k === 'tick' ? 'the runtime, every loop' : k === 'pi' ? 'the Pi\'s runtime' : Object.keys(files).filter(x => x !== k && rtCallsIn(files[x], [k]).length) })),
-        panel: panel ? { knobs: panel.knobs.map(k => ({ name: k.name, kind: k.kind, label: k.label !== k.name ? k.label : undefined, ...(k.kind === 'slider' || k.kind === 'pi' ? { min: k.min, max: k.max, start: k.value } : {}), stick: k.stick, test: k.test, keep: k.keep, from: k.from })), show: panel.show, pi: project.files.pi != null ? panel.pi : undefined, attitude: panel.attitude } : 'the panel doesn\'t parse',
+        panel: panel ? { knobs: panel.knobs.map(k => ({ name: k.name, kind: k.kind, label: k.label !== k.name ? k.label : undefined, ...(k.kind === 'slider' || k.kind === 'pi' ? { min: k.min, max: k.max, start: k.value } : {}), stick: k.stick, test: k.test, keep: k.keep, from: k.from, filter: k.filter, tag: k.tag })), tags: panel.tags, show: panel.show, pi: project.files.pi != null ? panel.pi : undefined, attitude: panel.attitude } : 'the panel doesn\'t parse',
         constants: (() => { try { return Object.keys(JSON.parse(project.constants || '{}')); } catch (e) { return 'the constants don\'t parse: ' + e.message; } })(),
         build: agentBuild(project) };
     } },
@@ -101,8 +101,8 @@ Object.assign(AGENT_TOOLS, {
         return { applied: true, where, ...b, lab_problems: problems.length ? problems : undefined, note: 'in the FC lab\'s editor, not saved: save_program makes it the design\'s (the simulator then flies it)' };
       }
       const prev = softwareOf() ? { ...softwareOf().project } : null;
-      setSoftware(next, 'software'); if (typeof renderSoftwareTab === 'function') renderSoftwareTab(true);
-      item.undo = { label: 'Undo this program change', run: () => { setSoftware(prev, 'software'); if (typeof renderSoftwareTab === 'function') renderSoftwareTab(true); return prev ? 'the design\'s program is back as it was' : 'the design has no program again'; } };
+      setSoftware(next, 'software');
+      item.undo = { label: 'Undo this program change', run: () => { setSoftware(prev, 'software'); return prev ? 'the design\'s program is back as it was' : 'the design has no program again'; } };
       return { applied: true, where: 'design', ...b, note: 'the design\'s program now: the simulated drone starts again on the ground with it, Ready (program_run run sends its outputs to the motors)' };
     } },
   save_program: { desc: 'In the FC lab: make the editor\'s program the design\'s (as its Save changes to the design): the simulator flies it, starting again on the ground. Only when it compiles.',

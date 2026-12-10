@@ -114,6 +114,30 @@ in three frames in a row (150 ms), so a datagram lost on Wi-Fi doesn't lose the 
 1: `knobs.go > 0.5 && st.goHeld === 0`), and it's one press however many frames carry it. In the panels a button is a
 key (Press, then Sent), a switch a toggle that stays lit while on, and each press is in the console.
 
+**Tags** keep a long panel and the constants in order. Each knob names its `tag`; `tags` says where LiftLab shows each, and
+what its constants are:
+
+```json
+{
+  "tags": [
+    { "name": "Level", "tab": "tuning", "about": "Keeps it upright.", "constants": { "iMax": "the most I may add" } }
+  ],
+  "knobs": [{ "name": "kp", "tag": "Level", "kind": "slider", "min": 0, "max": 2, "value": 0.9 }]
+}
+```
+
+- `tab`: `control` is the Control tab on the right (what you fly with), `tuning` the Tuning tab on the left, `lab` only
+  the FC lab (knobs the Pi sets). Every constant is in the Tuning tab, whatever its tag's tab.
+- A knob without a tag is in the Control tab. A constant no tag names is listed under its own heading.
+
+**Filters**: a knob's `filter` says which filter it sets, so the Tuning tab can draw what the filters leave: `lowpass` (once)
+or `lowpass2` (twice in a row), `dterm` (once more, for D), `notch` (its frequency) and `width` (the notch's), all in Hz;
+`record` is the button that records. From 160 up a low-pass counts as off, under 50 a notch does.
+
+**A recording** goes out as log lines: `log('samples gyro', rate, first, values)`, with the samples a second, the number of the
+first sample in this line, and 50 samples as `[x, y, z, x, y, z, …]` in rad/s. `gyroRecord` in
+`examples/fc-ide/flight-pi.json` does it.
+
 ## How big a program can be
 
 The runtime keeps two program slots (the running program and the next one), each with its steps and its memory (the
@@ -228,6 +252,7 @@ the ESP32's is checked against.
   the page also keeps it.
 - **Editor**: errors show as you type (the line in red, the reason under the editor, all of them in **Problems**).
   ⌘↵ checks, ⌘⇧↵ runs or sends, Tab indents. Click a line number for a breakpoint (on the bench).
+- **Usage** (right, at the top): what the program takes of the ESP32 and of the Pi, against what they have room for.
 - **Console**: every `log()` with its loop, file and line (click it to go there). **Hold** stops it scrolling.
 - **Trace**: a loop's calls as a tree, each with its inputs, its result and its steps. On the bench every loop is
   kept (the last 600: drag the slider back); on the drone **Trace 10 loops** asks for some, and **On trace()** keeps
@@ -429,9 +454,11 @@ settings) stay where the person put them. A switch that is a setting, not a way 
   `hw_outputs_raw` lays them out on the drone. Their safe pulse is the ESC's stop pulse (its minimum if it has none).
 - **The ESCs behave as real ones**: each starts only after 1 s of pulses at or below its minimum +25 µs, and stops
   again without pulses. A program that throttles up sooner leaves its motors still, and the Flight readouts say so.
-- **Its panel** is in the **FC lab** tab (`js/software-ui.js`), under the program's card and above what it uses of the
-  ESP32 and its functions (a click opens the lab on one): the state as the IDE says it (Ready, Running,
-  Halted, Error), Run, Stop, the knobs, `show` and the last log lines. Run needs the knobs, as on the drone: press it
+- **Its panel** is in two tabs. **Control**, on the right (`js/software-ui.js`): the state as the IDE says it (Ready, Running,
+  Halted, Error), Run, Stop, the knobs you fly with, and under **What it says** `show` and the last log lines. **Tuning**, on
+  the left (`js/program-tuning.js`): the gains, filters and limits by tag, and the constants. A slider works at once, in
+  flight too, and **Keep** makes where it stands the value the program starts with. A constant is part of the program:
+  **Save** puts it in the design and starts the simulator again; on the drone, **Save and send**, with Arm off. Run needs the knobs, as on the drone: press it
   once the program has run a moment.
 - **Failures say what happened**: a program that doesn't compile or is too big for the ESP32 (`Error`, file and line),
   an output that isn't a number (`Error: stopped: …`, the motors stop), a crash as the simulator shows it.
@@ -447,7 +474,7 @@ spins: wrong, the yaw runs away, as it would on the drone.
 WebSocket to `wifi_bridge.py`'s `/lab` on this computer (`python3 runner/ground/wifi_bridge.py --drone PI`; the
 dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to the ESP32's runtime. While it's up:
 
-- the simulation pauses, and the **FC lab** tab's run card is the drone's ("On the drone"): its state, Run, Stop, the
+- the simulation pauses, and the **Control** and **Tuning** tabs are the drone's ("On the drone"): its state, Run, Stop, the
   knobs, what `tick` shows, its log lines. The program goes to the drone from the FC lab (the **FC lab** view tab at
   the top, then **Send changes to the drone**: the ESP32's program, then the Pi's or none). It starts the knobs safe: the switches off, the throttle and the motor test down, the rest (the
   gains) at the panel's start values;

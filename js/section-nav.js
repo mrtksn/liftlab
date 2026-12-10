@@ -6,13 +6,14 @@ function initSectionNavigation(rootId){
   summary.append(current);menu.append(links);nav.append(previous,menu,next);tabs.after(nav);
   let sections=[],activePane=null,activeIndex=0,frame=0,nextId=0,refreshNeeded=true;
   const headingSelector='.sec > h2, .hw-group > h3, .ai-view h2, .ai-view h3';
-  const title=h=>{const copy=h.cloneNode(true);copy.querySelectorAll('small,button,.srcs,.src-tag').forEach(n=>n.remove());return copy.textContent.trim();};
+  const title=h=>{if(h.dataset.name)return h.dataset.name;const copy=h.cloneNode(true);copy.querySelectorAll('small,button,.srcs,.src-tag').forEach(n=>n.remove());return copy.textContent.trim();};
   // What stays in sight under the bar in a pane: its tools and its pinned cards (always on top, so not listed)
   const stuck=pane=>[...(pane?.querySelectorAll(':scope > :is(#computerToolsSec,.gs-pinned,.card-pinned)')||[])].reduce((h,n)=>h+(n.offsetParent?n.offsetHeight:0),0);
   const schedule=(refresh=false)=>{refreshNeeded||=refresh;if(!frame)frame=requestAnimationFrame(update);};
   const pageScrolling=()=>getComputedStyle(root).overflowY==='visible';
   const jump=s=>{
     if(!s)return;menu.open=false;
+    s.heading.querySelector(':scope > [aria-expanded="false"]')?.click();   // (a closed group opens)
     const page=pageScrolling(),top=(page?0:root.getBoundingClientRect().top+root.clientTop)+tabs.offsetHeight+nav.offsetHeight+stuck(activePane);
     (page?window:root).scrollTo({top:(page?window.scrollY:root.scrollTop)+s.heading.getBoundingClientRect().top-top-10,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
     s.heading.tabIndex=-1;s.heading.focus({preventScroll:true});schedule();

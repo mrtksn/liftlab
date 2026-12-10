@@ -40,7 +40,7 @@ The drone card and the flight keys reach the program. These panel knobs carry a 
 
 Gentle, Normal and Sport scale how far the keys move the sticks (35 %, 65 %, all).
 
-**How strong the sticks are** is four sliders in the FC lab, read all the time: move one in flight, even with a key held, and
+**How strong the sticks are** is four sliders in the Tuning tab, read all the time: move one in flight, even with a key held, and
 it applies at once.
 
 | slider | from to | by default | at Normal |
@@ -50,7 +50,7 @@ it applies at once.
 | **stick climb** `stickClimb` | 0.2 to 1.5 m/s | 1 | 0.65 m/s |
 | **stick turn** `stickTurn` | 20 to 180°/s | 90 | 58°/s |
 
-They start from the panel's `value` each time the page opens. For others to start from, change those in the panel.
+They start from the panel's `value` each time the page opens. **Keep**, at the bottom of the Tuning tab, makes where they stand the values they start from.
 Anything else that flies it (a handset with real sticks) sets the same knobs: `roll`, `pitch`, `yaw` and `climb`, from −1
 to 1, as far as the stick is pushed, and these four.
 
@@ -59,13 +59,36 @@ lost (`holdState` 3) the sticks lean it, nothing limits its speed, and let go it
 
 On the Manual throttle the climb keys do nothing: the throttle slider flies it.
 
-The panel also has these sliders:
+The flight controls (Arm, Take off, the throttle, the moves, calibration, the motor test) are in the **Control** tab on
+the right. What you tune is in the **Tuning** tab on the left, by what it is for, with every constant and what it does:
+- **gyro low-pass, D low-pass, notch**: the [filters](#filters)
 - **lift-off height** `liftHeight`: 0.6 to 2 m, 0.8 by default
 - **lift-off throttle rate** `liftRate`: how fast the throttle rises while it waits to leave the ground, from 0.05 to 1 a second, 0.3 by default
 - **P, I, D**: the level
 - **hold P, hold I, hold D**: the place ([below](#holding-its-place))
 - **Oscillation guard**: a switch, on by default. Stop leaves it as it is
 - **Manual throttle** with its slider: for tests on a rope. From idle, the slider is the collective and the level is held
+
+## Filters
+
+The motors shake the gyro, and the level answers what it reads: without filters the motors chase their own shaking. Each
+filter also makes the answer later, and a late answer wobbles. So filter as little as the drone needs.
+
+| slider (Tuning → Filters) | from to | by default | what it does |
+|---|---|---|---|
+| **gyro low-pass** `gyroHz` | 40 to 160 Hz (160: off) | 80 | softens everything faster than this, twice in a row |
+| **D low-pass** `dHz` | 30 to 160 Hz (160: off) | 160 | once more, for D only: D feels the shaking most |
+| **notch** `notchHz` | 50 to 400 Hz (0: off) | 0 | takes out one frequency, for far less delay than a low-pass |
+| **notch width** `notchWide` | 10 to 100 Hz | 50 | how much around it. Wider follows a motor whose speed changes, and is later |
+
+To set them, see what shakes it first. In a steady hover press **Record vibration**: the ESP32 sends 2 seconds of the raw
+gyro, all 1000 samples a second, and nothing changes in the flight. The chart under the button shows how hard it shakes at
+each frequency, and what the filters leave of it as you move them. When one frequency stands out (over 2 °/s), **Set the
+notch to … Hz** puts the notch there. With the notch on the peak, try the gyro low-pass higher: the answer comes sooner, and
+P and D can often go up. Record again after changing the propellers, the motors or the weight.
+
+The recording is 40 log lines. On a bad link some are lost; the chart uses the stretches that came whole, and says to press
+again when there are too few.
 
 Calibrate once. LiftLab's **Computers → Calibration** does it (and puts it in the simulated drone too), or the program
 by itself: disarmed and still, press **Set level** on level ground, then lift the nose 30 to 70° and press

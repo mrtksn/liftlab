@@ -11,7 +11,7 @@ const CARD_PINS = {
   bars: new Map(),   // scroller → its own sticky bars (tabs, section nav…), found again when a tab changes
 };
 const CARD_SCROLLERS = ['#airframe', '#telemetry'];
-const CARD_SEL = CARD_SCROLLERS.map(s => `${s} .pane > section > h2, ${s} [role=tabpanel] > section > h2, ${s} #worldSettingsBody > section > h2`).join(', ');
+const CARD_SEL = CARD_SCROLLERS.map(s => `${s} .pane > section > h2, ${s} [role=tabpanel] > section > h2, ${s} #worldSettingsBody > section > h2, ${s} #progControls > section > h2`).join(', ');
 // A card's name: its heading's own words (not the counts and tags after them), in its pane
 function cardPinKey(h) {
   let name = ''; for (const n of h.childNodes) { if (n.nodeType === 3 && n.textContent.trim()) { name = n.textContent.trim(); break; } if (n.nodeType === 1 && !n.matches('.srcs, .src-tag, small, .card-pin')) { name = n.textContent.trim(); if (name) break; } }
@@ -52,7 +52,7 @@ const cardPinsRO = typeof ResizeObserver === 'function' ? new ResizeObserver(() 
 function cardPinsLayout(fresh) {
   for (const sel of CARD_SCROLLERS) {
     const sc = document.querySelector(sel); if (!sc) continue;
-    if (fresh || !CARD_PINS.bars.has(sc)) CARD_PINS.bars.set(sc, [...sc.querySelectorAll('*')].filter(e => getComputedStyle(e).position === 'sticky' && !e.matches('.card-pinned, .gs-pinned')));
+    if (fresh || !CARD_PINS.bars.has(sc)) CARD_PINS.bars.set(sc, [...sc.querySelectorAll('*')].filter(e => getComputedStyle(e).position === 'sticky' && !e.matches('.card-pinned, .gs-pinned, .tune-bar')));
     let top = 0;
     for (const e of CARD_PINS.bars.get(sc)) if (e.isConnected && e.offsetParent && !e.closest('[hidden]')) top = Math.max(top, (parseFloat(getComputedStyle(e).top) || 0) + e.offsetHeight);
     for (const sec of sc.querySelectorAll('.card-pinned, .gs-pinned:not([hidden])')) {

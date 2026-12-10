@@ -2,7 +2,7 @@
 // The real drone, from LiftLab: one link (docs/fc-runtime.md, The drone from LiftLab). Ground → Connect to drone opens
 // it: a WebSocket to runner/ground/wifi_bridge.py's /lab on this computer, which relays dfb_pi's lab port on the drone's
 // Pi (runner/pi/lab_tap.h), which talks to the ESP32's runtime. Everything that shows or drives the program then
-// shows and drives the drone's: the FC lab tab's run card (state, Send, Run, Stop, the knobs, what tick shows, its log lines),
+// shows and drives the drone's: the Control tab's program card (state, Run, Stop, the knobs, what tick shows, its log lines), the Tuning tab,
 // the motor test, the Sensors & motors charts, Ground → Airframe, the keys on the stick sliders, Esc to stop; and the
 // FC lab's Drone target, which goes through this link too (liftlabLab.drone). The simulation pauses meanwhile.
 //

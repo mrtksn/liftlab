@@ -59,6 +59,22 @@ try{
   await lab(()=>__drone([{type:0x81,data:new TextEncoder().encode('checked and self-tested: 1 tests')}]));
   assert(await lab(()=>JSON.parse(softwareOf().project.constants).keptProbe===1.5),'LiftLab\'s send saved it to the design');
   assert(await lab(()=>{const id=liftlabLab.selectedId(),p=softwareOf().project;return localStorage.getItem(`fcide.ll.${id}.base`)===JSON.stringify(JSON.stringify({files:p.files,panel:p.panel,constants:p.constants}));}),'the lab\'s starting point moved with it');
+  // The Tuning tab on the drone: Keep is for the design only (the drone's image is the same: nothing goes up, it stays the
+  // design's program); a constant goes up with the program, not while Arm is on
+  await page.click('#viewSim');await lab(()=>{UI_PANELS.editor.select('tuning');UI_PANELS.readouts.select('control');});
+  const slider=page.locator('#paneTuning .rt-knob input[type=range]').first();await slider.waitFor();
+  const kn=await slider.getAttribute('data-knob'),U0=await lab(()=>{window.__U=DL.U;return true;});
+  await slider.evaluate(n=>{n.value=+n.min+(n.max-n.min)*.75;n.dispatchEvent(new Event('input',{bubbles:true}));});const v=+await slider.inputValue();
+  await page.locator('#tuneKeep').click();await page.waitForTimeout(400);
+  assert.deepStrictEqual(await lab(()=>[DL.U===__U,DL.prog.key===dlKey(softwareOf().project)]),[true,true],'Keep sent something, or the drone no longer counts as running the design\'s');
+  assert(Math.abs(await page.evaluate(n=>JSON.parse(softwareOf().project.panel).knobs.find(k=>k.name===n).value,kn)-v)<1e-9);assert.strictEqual(+await slider.inputValue(),v);
+  await page.locator('#tuneFind').fill('keptprobe');await page.locator('#tuneC-keptProbe').fill('2.5');await page.locator('#tuneSave').waitFor();
+  assert.strictEqual(await page.locator('#tuneSave').textContent(),'Save and send');
+  await lab(()=>{rtNow().knobs.arm=1;});await page.waitForTimeout(400);assert(await page.locator('#tuneSave').isDisabled(),'Constants can be sent while armed');
+  await lab(()=>{rtNow().knobs.arm=0;});await page.waitForTimeout(400);await page.locator('#tuneSave').click();
+  assert(await lab(()=>DL.U!==__U&&!DL.U.done),'Save and send sent nothing');await page.waitForFunction(()=>/way to the drone/.test(document.getElementById('tuneBar')?.textContent||''));
+  await lab(()=>__drone([{type:0x81,data:new TextEncoder().encode('checked and self-tested: 1 tests')}]));
+  assert.deepStrictEqual(await lab(()=>[JSON.parse(DL.prog.snap.constants).keptProbe,JSON.parse(softwareOf().project.constants).keptProbe,DL.prog.key===dlKey(softwareOf().project)]),[2.5,2.5,true]);
   // Disconnected: the simulator starts again with it
   await lab(()=>DL.ws.close());
   assert(await lab(()=>!swResetLater&&brt.rt!==__rt0),'the simulator took it at the disconnect');

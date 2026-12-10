@@ -564,7 +564,7 @@ function renderLaunch() {
       const [state, reason] = runtimeState();
       if (state === 'Ready') {
         title = 'Waiting for Run';
-        sub = 'Press Run in FC Lab to enable simulated motor outputs';
+        sub = 'Press Run (Control, on the right) to enable simulated motor outputs';
       } else if (state !== 'Running') {
         title = state === 'Error' ? 'Flight program error' : state;
         sub = reason;
@@ -1227,7 +1227,8 @@ function boot() {
   setSensing(sensing); setLaunch(launchMode, false); for (const r of throwFieldRefs) r(); for (const r of allocFieldRefs) r(); buildMaterials(); applyTheme(); afterLoad(); refreshFormulaStatus();
   initDesigns(bootDesign); syncFlightUi(); buildFlightPhysicsUI();
   let tab = 'air'; try { tab = localStorage.getItem(LS + '-tab') || 'air'; } catch (e) {}
-  if (!EDITOR_TABS.some(t => t.key === tab)) tab = 'air';   // (a tab that's gone: Tune, now the FC lab's)
+  if (tab === 'sw') tab = 'tuning';   // (the FC lab tab, until 2026-12-10)
+  if (!EDITOR_TABS.some(t => t.key === tab)) tab = 'air';   // (a tab that's gone)
   UI_PANELS.editor.select(tab);
   UI_PANELS.readouts.restore();
   fleetInit();

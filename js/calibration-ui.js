@@ -10,29 +10,14 @@ const CAL = { busy: false, msg: '', tone: '', mot: { k: 0, picks: {}, applied: f
 // The program's constants that the calibration knows, set wherever the program is. What was done, as a sentence, or ''
 // if the program has none of them.
 function calToProgram(values, mount) {
-  const old = softwareOf()?.project; let said = '';
-  const text = old ? Calibration.withConstants(old.constants, values) : null, changed = !!old && text != null && text !== old.constants;
-  const next = changed ? { files: { ...old.files }, panel: old.panel, constants: text } : old;
-  const drone = droneOn() ? DL.prog : null, sameAsDesign = !!drone && !!old && drone.key === dlKey(old);
-  // the FC lab's edits of this design (they keep their own copy, and the design they started from)
-  const id = typeof liftlabLab !== 'undefined' ? liftlabLab.selectedId() : null;
-  if (id) try {
-    const K = `fcide.ll.${id}.`, pr = JSON.parse(localStorage.getItem(K + 'project') || 'null');
-    if (pr) {
-      const c = Calibration.withConstants(pr.constants, values); if (c != null) pr.constants = c;
-      if (mount && pr.bench) pr.bench = Calibration.withBenchMount(pr.bench, mount);
-      localStorage.setItem(K + 'project', JSON.stringify(pr));
-    }
-    if (changed && localStorage.getItem(K + 'base') === JSON.stringify(dlKey(old))) localStorage.setItem(K + 'base', JSON.stringify(dlKey(next)));
-  } catch (e) {}
-  if (changed) { setSoftware(next, 'software', droneOn()); said = 'the flight program'; }
-  if (!drone) return droneOn() && text != null ? said + '; the program on the drone isn\'t known here, so send it from the FC lab' : said;
-  const onDrone = Calibration.withConstants(drone.snap.constants, values);
-  if (onDrone == null || onDrone === drone.snap.constants) return said;
-  // (a program sent becomes the design's: only when it is the design's already)
-  if (!sameAsDesign) return said + '; the drone runs another program than the design, so send the design\'s from the FC lab';
-  const why = dlSendProgram({ ...drone.snap, files: { ...drone.snap.files }, constants: onDrone }, 'keeping the calibration on the drone');
-  return said + (why ? `; not on the drone yet (${why}): send it from the FC lab` : ' and the one on the drone');
+  const has = softwareOf()?.project && Calibration.withConstants(softwareOf().project.constants, values) != null;
+  const edit = p => { const c = Calibration.withConstants(p.constants, values); return c == null || c === p.constants ? null : { ...p, constants: c }; };
+  const r = swEditProgram(edit, 'keeping the calibration on the drone', { lab: pr => { if (mount && pr.bench) pr.bench = Calibration.withBenchMount(pr.bench, mount); } });
+  const said = r.design ? 'the flight program' : '';
+  if (r.drone === 'unknown') return has ? said + '; the program on the drone isn\'t known here, so send it from the FC lab' : said;
+  if (!r.drone || r.drone === 'same') return said;
+  if (r.drone === 'other') return said + '; the drone runs another program than the design, so send the design\'s from the FC lab';
+  return said + (r.drone === 'sent' ? ' and the one on the drone' : `; not on the drone yet (${r.drone}): send it from the FC lab`);
 }
 // The IMU's mount (board → body), with its offsets and gains if they were measured. What else took it, or ''.
 function calSetMount(M, cal, fromProgram) {

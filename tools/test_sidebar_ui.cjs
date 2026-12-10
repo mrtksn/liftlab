@@ -88,9 +88,9 @@ try{
     const out={size:[rt.width,rt.height],corner:q(2,2),middle:q(160,120),saved:JSON.parse(designSnap()).comps.find(x=>x.id===c.id).camera.lens};
     cfg.comps=cfg.comps.filter(x=>x!==c);structural();return out;});
   assert.deepStrictEqual(fish.size,[320,240]);assert.deepStrictEqual(fish.corner.slice(0,3),[0,0,0],'A 220° fisheye has no black past its lens');assert(fish.middle.slice(0,3).some(v=>v>40),'The fisheye picture is empty');assert.strictEqual(fish.saved,'equidistant');
-  // No Tune tab: the battery is in Airframe; the program's knobs are the FC lab's (the View tabs at the top → FC lab, under the bar).
+  // No Tune tab of the old flight core's: the battery is in Airframe; the program's gains are in Tuning, its flight controls in Control.
   assert.strictEqual(await page.locator('#tabTune').count(),0,'The Tune tab is back');assert(await page.locator('#battSec').isVisible());
-  await page.evaluate(()=>UI_PANELS.editor.select('sw'));const barAt=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];};return [r(document.querySelector('.brand h1')),r(document.querySelector('#topBar .view-tabs')),r(document.querySelector('#topBar [data-console-open]'))];});
+  await page.evaluate(()=>UI_PANELS.editor.select('tuning'));const barAt=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];};return [r(document.querySelector('.brand h1')),r(document.querySelector('#topBar .view-tabs')),r(document.querySelector('#topBar [data-console-open]'))];});
   await page.locator('#viewLab').click();assert.strictEqual(await page.locator('#viewLab').getAttribute('aria-pressed'),'true');
   await page.waitForFunction(()=>{const f=document.querySelector('#fcLabOverlay iframe');return f&&f.contentWindow.fcIde;});
   assert(await page.evaluate(()=>LAB.frame.contentWindow.fcIde.status().target==='sim'&&LAB.frame.contentDocument.querySelector('#targetSeg').hidden));

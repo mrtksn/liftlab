@@ -148,8 +148,28 @@ function compile() {
   const B = $('buildInfo');
   if (build) { B.className = 'ide-build'; B.textContent = `${Object.keys(P0.files).length} functions · ${build.bytes.toLocaleString()} bytes · ${build.C.P.fns.tick.maxSteps.toLocaleString()} steps at most a loop` + (build.piImg ? ` · the Pi: ${build.piBytes.toLocaleString()} bytes, ${build.C.panel.pi.hz} a second` : ''); }
   else { B.className = 'ide-build bad'; B.textContent = `${problems.length} problem${problems.length === 1 ? '' : 's'}`; }
+  usageShow();
   if (!benchRun && !(B0 && B0.run)) knobsFor(build ? build.C.panel : null);
   return build;
+}
+// What it takes of the ESP32 and of the Pi: meters against what they have room for
+function usageMeter(label, used, max, unit, why) {
+  const f = used / max, tone = f > 1 ? 'bad' : f > 0.95 ? 'warn' : 'good';
+  return el('div', { class: 'sw-meter', 'data-tone': tone, title: why }, el('span', { class: 'sw-meter-name', text: label }), el('span', { class: 'sw-meter-val', text: `${used.toLocaleString()} / ${max.toLocaleString()} ${unit}` }),
+    el('span', { class: 'sw-meter-bar', 'aria-hidden': 'true' }, el('i', { style: `width:${Math.min(100, f * 100).toFixed(1)}%` })));
+}
+function usageShow() {
+  const box = $('usage'); box.textContent = '';
+  if (!build) { box.append(el('p', { class: 'lab-muted lab-small', text: 'It doesn\'t compile yet: see Problems.' })); return; }
+  const C = build.C, P = C.P;
+  box.append(...(C.pi ? [el('h3', { text: 'The ESP32\'s part' })] : []), el('div', { class: 'sw-meters' },
+    usageMeter('Image', build.bytes || 0, RT_IMG_MAX, 'bytes', 'What goes to the ESP32: the steps, the constants and the self-test'),
+    usageMeter('Steps', P.code.length, RT_CODE_MAX, 'words', 'The program\'s code (a function called in many places is copied into each)'),
+    usageMeter('Memory', P.arenaSize, RT_ARENA_MAX, 'numbers', 'Its memory: st, the inputs, the lists and working space')));
+  if (C.pi && build.piBytes) box.append(el('h3', { text: 'The Pi\'s part' }), el('div', { class: 'sw-meters' },
+    usageMeter('Image', build.piBytes, RT_PI_IMG_MAX, 'bytes', 'What goes to the Pi'), usageMeter('Steps', C.pi.P.code.length, RT_PI_CODE_MAX, 'words', 'Its code'), usageMeter('Memory', C.pi.P.arenaSize, RT_PI_ARENA_MAX, 'numbers', 'Its memory')));
+  box.append(el('dl', {}, ...[['Longest loop', `${P.fns.tick.maxSteps.toLocaleString()} steps`], ['Knobs', `${C.panel.knobs.length} / ${RT_KNOB_MAX}`], ['Values shown', `${C.panel.show.length} / ${RT_SHOW_MAX}`], ['Log and trace lines', String((C.sites || []).length)]]
+    .flatMap(([a, b]) => [el('dt', { text: a }), el('dd', { text: b })])));
 }
 function compileSoon() { clearTimeout(compileT); compileT = setTimeout(compile, 350); }
 // The line of a debug site in the build's sources.
@@ -275,6 +295,8 @@ function logRecord(b, src, step, t, site, floats, pi) {
   if (LL && src !== 'bench') return;   // already logged by LiftLab
   const S = b && (pi ? b.C.pi && b.C.pi.sites[site] : b.C.sites[site]); if (!S) return;
   const vals = splitFloats(S, floats), parts = rtDecode(S, k => vals[k]), line = lineOf(b, S.file, S.pos);
+  const rec = rtSamples(parts);   // (a recording, not words: one line for the first of it)
+  if (rec) { if (rec.first === 0) liftlabConsole.write('info', 'Bench program', `a recording of ${rec.name}, ${rec.rate} samples a second (LiftLab's Tuning tab draws it)`, { step, file: S.file, line }); return; }
   liftlabConsole.write('info', src === 'bench' ? 'Bench program' : pi ? 'Pi program' : 'Drone program',
     valText(parts), { step, file: S.file, line });
 }
@@ -366,7 +388,7 @@ function knobsFor(panel) {
   setText($('panelFrom'), target === 'sim' ? (sentBuild ? 'as the design has it' : 'the design has no program') : target === 'drone' ? (sentBuild ? 'as sent' : 'not sent yet') : (B0 && B0.run ? 'as on the bench' : ''));
   if (!panel) { box.append(el('p', { class: 'lab-muted lab-small', text: 'Compile the project to see its panel.' })); return; }
   const V = knobVal[target];
-  for (const k of panel.knobs) {
+  for (const G of rtTagged(panel, {})) { if (panel.tags.length) box.append(el('h3', { class: 'ide-tag', text: G.name })); for (const k of G.knobs) {
     if (V[k.name] == null) V[k.name] = k.value;
     const val = el('span', { class: 'val' });
     const show = () => setText(val, k.kind === 'slider' ? (+V[k.name]).toFixed(k.step < 0.01 ? 3 : 2) : V[k.name] ? 'on' : 'off');
@@ -397,7 +419,7 @@ function knobsFor(panel) {
     }
     if (k.kind === 'slider') show();
     box.append(el('div', { class: 'ide-knob' }, el('span', { class: 'nm', text: k.label, title: k.name }), ctl, val));
-  }
+  } }
 }
 // A press is 1 in three knob frames in a row (150 ms): one lost datagram doesn't lose it, and programs take a
 // button's rise, so it's one press to them.
@@ -1019,7 +1041,7 @@ function ctxShow() {
   const key = JSON.stringify([cur, q, P0.panel, P0.constants, Object.keys(P0.files), isLib(cur) || SPECIAL[cur] ? '' : rtFnSig(cur, srcOf(cur))]);
   if (key === ctxKey) return; ctxKey = key; box.textContent = '';
   setText($('ctxWhere'), SPECIAL[cur] ? '' : `in ${isLib(cur) ? cur.slice(4) : cur}`);
-  if (SPECIAL[cur]) { box.append(el('p', { class: 'ide-build', text: cur === '#panel' ? 'knobs: [{ name, kind: "slider" | "switch" | "button", label, min, max, step, value, stick, test, keep, from }], show: [names], pi: { show, hz }, attitude: { roll, pitch, units }' : cur === '#constants' ? 'JSON: each name is C.name in the functions' : 'JSON: the bench drone\'s mass, motors, ESCs, sensors and rope' })); return; }
+  if (SPECIAL[cur]) { box.append(el('p', { class: 'ide-build', text: cur === '#panel' ? 'knobs: [{ name, kind: "slider" | "switch" | "button", label, min, max, step, value, stick, test, keep, from, tag, filter }], tags: [{ name, tab: "control" | "tuning" | "lab", about, constants: { name: "what it is" } }], show: [names], pi: { show, hz }, attitude: { roll, pitch, units }' : cur === '#constants' ? 'JSON: each name is C.name in the functions. Their groups and what they are: the panel\'s tags' : 'JSON: the bench drone\'s mass, motors, ESCs, sensors and rope' })); return; }
   const name = isLib(cur) ? cur.slice(4) : cur, files = isLib(cur) ? { ...P0.files, [name]: srcOf(cur) } : P0.files;
   const groups = rtContext({ files, panel: build ? build.C.panel : P0.panel, constants: P0.constants }, name, { library: isLib(cur) });
   const match = r => !q || (r[0] + ' ' + r[1]).toLowerCase().includes(q);
@@ -1045,6 +1067,10 @@ $('connForm').addEventListener('submit', e => { e.preventDefault(); connect(); }
 for (const b of $('targetSeg').children) b.addEventListener('click', () => setTarget(b.dataset.t));
 $('newFn').addEventListener('click', newFn);
 $('exportBtn').addEventListener('click', () => { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(P0, null, 2)], { type: 'application/json' })), download: 'flight-program.json' }); a.click(); });
+if (LL && LL.remove) {
+  $('dropProj').hidden = false;
+  $('dropProj').addEventListener('click', () => { if (!LL.project()) { sys('the design has no program to remove'); return; } if (confirm('Remove the design\'s program? LiftLab\'s flight core flies it in the simulator again (Undo in LiftLab brings the program back). What is on the drone stays.')) { LL.remove(); sys('the design\'s program removed: LiftLab\'s flight core flies it'); } });
+}
 $('importIn').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   try { const p = JSON.parse(await f.text()); if (!p.files || !p.files.tick) throw new Error('no tick in it'); if (!confirm('Replace this project with ' + f.name + '?')) return; P0 = { ...newProject(), ...p }; saved(); open('tick'); compile(); sys(`opened ${f.name}`); }

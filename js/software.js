@@ -29,6 +29,36 @@ function setSoftware(project, why, later) {
   swResetLater = false;
   if (typeof resetSim === 'function') resetSim(); else if (typeof boardsStart === 'function') boardsStart();
 }
+// An edit of the program wherever it is: the design, the FC lab's edits of it (they keep their own copy, and the design
+// they started from) and the drone's. edit: project → the project changed, or null for nothing to change. Returns
+// { design: changed there, next: the design's program now, drone: '' no drone, 'same' it has it already, 'unknown' its
+// program isn't known here, 'other' it runs another than the design, 'sent' on its way, or why it couldn't go }.
+// keepOnly: an edit that changes nothing the drone computes (a slider's starting value) isn't sent; if it would have to
+// be, the drone is left as it is ('send').
+function swEditProgram(edit, why, { lab = null, keepOnly = false } = {}) {
+  const old = softwareOf()?.project, changed = old ? edit(old) : null, next = changed ? { files: { ...changed.files }, panel: changed.panel, constants: changed.constants } : old;
+  const on = typeof droneOn === 'function' && droneOn(), drone = on ? DL.prog : null, sameAsDesign = !!drone && !!old && drone.key === dlKey(old);
+  const id = typeof liftlabLab !== 'undefined' ? liftlabLab.selectedId() : null;
+  if (id) try {
+    const K = `fcide.ll.${id}.`, pr = JSON.parse(localStorage.getItem(K + 'project') || 'null');
+    if (pr) { const p = edit(pr) || pr; if (lab) lab(p); localStorage.setItem(K + 'project', JSON.stringify(p)); }
+    if (changed && localStorage.getItem(K + 'base') === JSON.stringify(dlKey(old))) localStorage.setItem(K + 'base', JSON.stringify(dlKey(next)));
+  } catch (e) {}
+  if (changed) setSoftware(next, 'software', on || keepOnly);
+  const out = { design: !!changed, next, drone: '' };
+  if (!on) return out;
+  if (!drone) return { ...out, drone: 'unknown' };
+  const snap = edit(drone.snap); if (!snap) return { ...out, drone: 'same' };
+  if (keepOnly) {   // (the same image: the drone needn't hear of it, its program here is just called by its new name)
+    const prog = dlProgFrom(snap); if (!prog || prog.id !== drone.id) return { ...out, drone: 'send' };
+    DL.prog = prog; if (DL.rt) { DL.rt.C = prog.C; DL.rt.files = prog.snap.files; }
+    try { localStorage.setItem('fcide.sent', JSON.stringify(prog.snap)); } catch (e) {}
+    if (typeof LAB !== 'undefined') LAB.frame?.contentWindow?.fcIde?.droneIs?.();
+    return { ...out, drone: 'same' };
+  }
+  if (!sameAsDesign) return { ...out, drone: 'other' };   // (a program sent becomes the design's: only when it is the design's already)
+  return { ...out, drone: dlSendProgram({ ...snap, files: { ...snap.files } }, why) || 'sent' };
+}
 function swResetNow() { if (!swResetLater) return; swResetLater = false; if (typeof resetSim === 'function') resetSim(); else if (typeof boardsStart === 'function') boardsStart(); }
 
 // The design's starter (rt-program.js rtStarterFor): the sticks to its motors through a mixer from where they sit,
@@ -249,7 +279,8 @@ function runtimeLogs(R, b) {
     const f = new Float32Array(b.buffer.slice(q + 8, q + 8 + nf * 4)), S0 = R.C.sites[site];
     if (S0) {
       let at = 0; const vals = []; for (const p of S0.parts) { if (p.label !== undefined || p.none) continue; const n = tsize(p.t); vals.push(f.subarray(at, at + n)); at += n; }
-      const parts = rtDecode(S0, k => vals[k]);
+      const parts = rtDecode(S0, k => vals[k]), rec = rtSamples(parts);
+      if (rec) { if (typeof tuningSamples === 'function') tuningSamples(R, rec); q += 8 + nf * 4; continue; }   // (a recording, not words: Tuning draws it)
       const text = parts.map(p => p.label !== undefined ? p.label : rtFmt(p.value)).join(' ');
       R.logs.push({ step, file: S0.file, text });
       rtLogMessage(R, S0, step, text, R.drone ? 'Drone program' : 'Simulator program');

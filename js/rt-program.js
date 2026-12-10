@@ -38,6 +38,11 @@ const RT_STICKS = ['throttle', 'roll', 'pitch', 'yaw', 'climb'];   // a panel sl
 // What the simulator's own controls press or switch on a program's panel (pilot.js, drone-card.js): the drone card's Arm
 // and Take off switches, Hold (Space) and Home (H) as buttons.
 const RT_PILOT = { arm: 'switch', fly: 'switch', hold: 'button', home: 'button' };
+// What a slider does to the gyro (its knob's "filter"), so that LiftLab can draw it over the vibration recorded
+// (gyro-spectrum.js): two low-passes in a row, one more for the D, a notch's frequency and its width; and the button
+// that records (the program then logs "samples gyro", see rtSamples).
+const RT_FILTERS = { lowpass: 'slider', lowpass2: 'slider', dterm: 'slider', notch: 'slider', width: 'slider', record: 'button' };
+const RT_TABS = ['control', 'tuning', 'lab'];   // where a tag's knobs are in LiftLab: the Control tab, the Tuning tab, only the FC lab
 const RT_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const RT_RESERVED = new Set(['tick', 'log', 'trace', 'Math', 'Array', 'C', 'G', 'D2R', 'R2D', 'st', 's', 'knobs', 'dt',
   ...Object.keys(typeof RN_KERNELS !== 'undefined' ? RN_KERNELS : {}), ...Object.keys(typeof RN_HELPERS !== 'undefined' ? RN_HELPERS : {})]);
@@ -162,19 +167,78 @@ function rtSafeKnobs(panel, cur) {
   return k;
 }
 
+// The panel's tags: [{ name, tab, about, constants: { name: what it is } }], in the order they're shown. A knob names its
+// tag ("tag"); a constant is listed in one (a constant has no place of its own to say it). LiftLab groups both by them.
+// What has no tag: rtTagged puts a knob in the Control tab, a constant under "Not tagged".
+function rtTags(list) {
+  if (list == null) return [];
+  if (!Array.isArray(list)) throw new Error('panel: tags is a list: [{ "name": "Filters", "tab": "control" | "tuning" | "lab", "about": "…", "constants": { "name": "what it is" } }]');
+  const out = [], had = new Map();
+  for (const t of list) {
+    const name = t && typeof t.name === 'string' ? t.name.trim() : '';
+    if (!name) throw new Error('panel: a tag needs a name');
+    if (out.some(x => x.name === name)) throw new Error(`panel: two tags are called ${name}`);
+    const tab = t.tab ?? 'tuning';
+    if (!RT_TABS.includes(tab)) throw new Error(`panel: tag ${name}: tab is ${RT_TABS.map(x => `"${x}"`).join(', ')}`);
+    const c = Array.isArray(t.constants) ? Object.fromEntries(t.constants.map(n => [n, ''])) : t.constants ?? {};
+    if (typeof c !== 'object') throw new Error(`panel: tag ${name}: constants is a list of names, or { "name": "what it is" }`);
+    for (const n of Object.keys(c)) {
+      if (!RT_NAME.test(n)) throw new Error(`panel: tag ${name}: ${JSON.stringify(n)} isn't a constant's name`);
+      if (had.has(n)) throw new Error(`panel: the constant ${n} is in two tags (${had.get(n)}, ${name})`);
+      had.set(n, name);
+    }
+    out.push({ name, tab, about: typeof t.about === 'string' ? t.about : '', constants: Object.fromEntries(Object.entries(c).map(([n, a]) => [n, typeof a === 'string' ? a : ''])) });
+  }
+  return out;
+}
+// A panel's knobs and the program's constants (text or object) by tag, in the tags' order, then what has none:
+// [{ name, tab, about, knobs, constants: [{ name, value, about }] }], the empty ones left out.
+function rtTagged(panel, constants) {
+  let C = constants; try { if (typeof C === 'string') C = JSON.parse(C || '{}'); } catch (e) { C = {}; }
+  C = C && typeof C === 'object' ? C : {};
+  const groups = (panel.tags || []).map(t => ({ name: t.name, tab: t.tab, about: t.about, knobs: panel.knobs.filter(k => k.tag === t.name),
+    constants: Object.keys(t.constants).filter(n => Object.hasOwn(C, n)).map(n => ({ name: n, value: C[n], about: t.constants[n] })) }));
+  const inTag = new Set((panel.tags || []).flatMap(t => Object.keys(t.constants))), loose = panel.knobs.filter(k => !k.tag), rest = Object.keys(C).filter(n => !inTag.has(n));
+  const some = (panel.tags || []).length > 0;
+  groups.push({ name: some ? 'Other controls' : 'Controls', tab: 'control', about: '', knobs: loose.filter(k => k.kind !== 'pi'), constants: [] });
+  groups.push({ name: 'Set by the Pi', tab: 'lab', about: '', knobs: loose.filter(k => k.kind === 'pi'), constants: [] });
+  groups.push({ name: some ? 'Not tagged' : 'Constants', tab: 'tuning', about: '', knobs: [], constants: rest.map(n => ({ name: n, value: C[n], about: '' })) });
+  return groups.filter(g => g.knobs.length || g.constants.length);
+}
+// A project with other constants' values and other starting values of its knobs (the names it has), or null when nothing
+// changes. Its text otherwise as it was written.
+function rtEditValues(project, { constants = {}, knobs = {} }) {
+  let C, P; try { C = JSON.parse(rtText(project.constants) || '{}'); P = JSON.parse(rtText(project.panel) || '{}'); } catch (e) { return null; }
+  let c = false, p = false;
+  for (const n in constants) if (Object.hasOwn(C, n) && !rtSame(C[n], constants[n])) { C[n] = constants[n]; c = true; }
+  for (const k of P.knobs || []) if (Object.hasOwn(knobs, k.name) && k.from !== 'pi' && k.kind !== 'button' && k.value !== knobs[k.name]) { k.value = knobs[k.name]; p = true; }
+  if (!c && !p) return null;
+  return { ...project, ...(c ? { constants: JSON.stringify(C, null, 2) + '\n' } : {}), ...(p ? { panel: JSON.stringify(P, null, 2) + '\n' } : {}) };
+}
+// A log line that is a recording, not words: log('samples NAME', samples a second, the first one's number, the values
+// [x, y, z, x, y, z, …]), as many lines as it takes. parts: rtDecode's. { name, rate, first, values }, or null.
+function rtSamples(parts) {
+  const m = /^samples (\w+)$/.exec(parts[0]?.label || ''), v = parts.slice(1);
+  if (!m || v.length !== 3 || typeof v[0].value !== 'number' || typeof v[1].value !== 'number') return null;
+  const x = v[2].value; if (!Array.isArray(x) && !ArrayBuffer.isView(x)) return null;
+  return { name: m[1], rate: Math.round(v[0].value), first: v[1].value, values: Array.from(x) };
+}
+
 // The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value, stick, test, keep, pilot }], show: [names] }.
 function rtPanel(panel) {
   const p = typeof panel === 'string' ? JSON.parse(panel || '{}') : (panel || {});
-  const knobs = [], show = [], seen = new Set();
+  const knobs = [], show = [], seen = new Set(), tags = rtTags(p.tags);
   for (const k of p.knobs || []) {
     if (!k || !RT_NAME.test(k.name || '')) throw new Error(`panel: a knob's name must be a plain name (${JSON.stringify(k && k.name)})`);
     if (seen.has(k.name)) throw new Error(`panel: two knobs are called ${k.name}`);
     seen.add(k.name);
+    if (k.tag != null && !tags.some(t => t.name === k.tag)) throw new Error(`panel: knob ${k.name}: there is no tag ${JSON.stringify(k.tag)} (tags: ${tags.map(t => t.name).join(', ') || 'none yet'})`);
+    const tag = k.tag != null ? { tag: k.tag } : {};
     if (k.from != null && k.from !== 'pi' && k.from !== 'ide') throw new Error(`panel: knob ${k.name}: from is "ide" (a control on the panel) or "pi" (the Pi's program sets it)`);
     if (k.from === 'pi') {   // set by the Pi's program (its out, in this order); its value until then, and when the Pi's program isn't running
       const min = +(k.min ?? -1e6), max = +(k.max ?? 1e6);
       if (!(max > min)) throw new Error(`panel: knob ${k.name}: max must be more than min`);
-      knobs.push({ name: k.name, kind: 'pi', from: 'pi', min, max, step: 0, value: Math.min(max, Math.max(min, +(k.value ?? 0))), label: k.label || k.name });
+      knobs.push({ name: k.name, kind: 'pi', from: 'pi', min, max, step: 0, value: Math.min(max, Math.max(min, +(k.value ?? 0))), label: k.label || k.name, ...tag });
       continue;
     }
     const kind = k.kind || 'slider';
@@ -187,7 +251,9 @@ function rtPanel(panel) {
     if (k.keep != null && (kind !== 'switch' || typeof k.keep !== 'boolean')) throw new Error(`panel: knob ${k.name}: keep is true or false, on a switch (a setting that Stop leaves as it is)`);
     if (k.pilot != null && RT_PILOT[k.pilot] !== kind) throw new Error(`panel: knob ${k.name}: pilot is ${Object.entries(RT_PILOT).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: the simulator's control that works it`);
     if (k.pilot != null && knobs.some(x => x.pilot === k.pilot)) throw new Error(`panel: two knobs have pilot "${k.pilot}"`);
-    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(k.keep ? { keep: true } : {}), ...(k.pilot ? { pilot: k.pilot } : {}) });
+    if (k.filter != null && RT_FILTERS[k.filter] !== kind) throw new Error(`panel: knob ${k.name}: filter is ${Object.entries(RT_FILTERS).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: what it does to the gyro, for LiftLab's picture of it`);
+    if (k.filter != null && knobs.some(x => x.filter === k.filter)) throw new Error(`panel: two knobs have filter "${k.filter}"`);
+    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(k.keep ? { keep: true } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
   }
   const pi = { show: [], hz: RT_PI_HZ, cover: null };
   if (p.pi != null) {
@@ -222,7 +288,7 @@ function rtPanel(panel) {
   }
   const piSets = knobs.filter(k => k.from === 'pi').length;
   if (piSets > RT_PI_OUT_MAX) throw new Error(`panel: ${piSets} knobs "from": "pi"; the Pi's program sets at most ${RT_PI_OUT_MAX}`);
-  return { knobs, show, pi, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}) };
+  return { tags, knobs, show, pi, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}) };
 }
 
 // pi.cover: while one of the Pi program's own values (show) is one of these (is), the program is flying, and it flies on
@@ -264,9 +330,19 @@ function rtUpdateProject(mine, ex) {
   for (const k in C1) C[k] = k in C0 ? C0[k] : C1[k];
   for (const k in C0) if (!(k in C1) && uses('C', k)) C[k] = C0[k];
   const P0 = JSON.parse(rtText(mine.panel) || '{}'), P1 = JSON.parse(rtText(ex.panel) || '{}'), was = Object.fromEntries((P0.knobs || []).map(k => [k.name, k]));
-  const knobs = (P1.knobs || []).map(k => { const m = was[k.name]; return m && m.value !== undefined && m.value !== k.value && (m.kind || 'slider') === (k.kind || 'slider') && m.from === k.from ? { ...k, value: m.value } : k; });
+  const knobs = (P1.knobs || []).map(k => { const m = was[k.name]; return m && m.value !== undefined && m.value !== k.value && (m.kind || 'slider') === (k.kind || 'slider') && m.from === k.from ? { ...k, value: m.value }
+    // (a constant that is a slider now: its value goes on as the slider's)
+    : !m && !(k.name in C1) && k.name in C0 && (k.kind || 'slider') === 'slider' && !k.from && Number.isFinite(C0[k.name]) ? { ...k, value: Math.min(k.max ?? 1, Math.max(k.min ?? 0, C0[k.name])) } : k; });
   for (const k of P0.knobs || []) if (!knobs.some(x => x.name === k.name) && uses('knobs', k.name)) knobs.push(k);
-  const panel = rtSame(knobs, P1.knobs) ? rtText(ex.panel) : JSON.stringify({ ...P1, knobs }, null, 2) + '\n';
+  // the tags: the example's, and the project's own where its own knobs and constants were
+  const tags = (P1.tags || []).map(t => ({ ...t })), known = new Set(tags.flatMap(t => Object.keys(Array.isArray(t.constants) ? Object.fromEntries(t.constants.map(n => [n, 1])) : t.constants || {})));
+  for (const t of P0.tags || []) {
+    const own = Object.entries(Array.isArray(t.constants) ? Object.fromEntries(t.constants.map(n => [n, ''])) : t.constants || {}).filter(([n]) => n in C && !known.has(n));
+    if (!own.length && !knobs.some(k => k.tag === t.name)) continue;
+    let to = tags.find(x => x.name === t.name); if (!to) tags.push(to = { ...t, constants: {} });
+    if (own.length) to.constants = { ...(Array.isArray(to.constants) ? Object.fromEntries(to.constants.map(n => [n, ''])) : to.constants), ...Object.fromEntries(own) };
+  }
+  const panel = rtSame(knobs, P1.knobs) && rtSame(tags, P1.tags || []) ? rtText(ex.panel) : JSON.stringify({ ...P1, ...(tags.length ? { tags } : {}), knobs }, null, 2) + '\n';
   return { project: { ...mine, files, panel, constants: rtSame(C, C0) ? rtText(mine.constants) : JSON.stringify(C, null, 2) + '\n' },
            functions: Object.keys(ex.files).filter(n => mine.files[n] !== ex.files[n]), added: Object.keys(C).filter(k => !(k in C0)), dropped: Object.keys(C0).filter(k => !(k in C)),
            panel: !rtSame(JSON.parse(panel), P0) };
@@ -392,9 +468,12 @@ function rtCompile(project, opts = {}) {
   }
   return out;
 }
+// The knobs a self-test runs with: the sliders in the middle, the rest off. Not where the panel starts them: a slider
+// kept somewhere else (the Tuning tab's Keep) must not make it another program for the drone.
+const rtTestKnobs = panel => Object.fromEntries(panel.knobs.map(k => [k.name, k.kind === 'slider' ? (k.min + k.max) / 2 : 0]));
 // The Pi's image: its program and a self-test of pi.
 function rtPiImage(C, opts = {}) {
-  const P = C.pi.P, knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
+  const P = C.pi.P, knobs = rtTestKnobs(C.panel);
   let tests = [];
   // (its self-test may be bigger than the ESP32's: the Pi's image has room for it)
   try { tests = rnMakeTests(P, [{ key: 'pi', args: [{}, rtPiSampleS(C.panel), knobs, 1 / C.panel.pi.hz] }], opts.maxFloats || 1200); } catch (e) { tests = []; }
@@ -431,7 +510,7 @@ function rtTooBig(C, im, size) {
 }
 // The image for the ESP32: the program and a self-test of tick on a still drone (if tick runs on it).
 function rtImage(C, opts = {}) {
-  const P = C.P, knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
+  const P = C.P, knobs = rtTestKnobs(C.panel);
   let tests = [];
   try { tests = rnMakeTests(P, [{ key: 'tick', args: [{}, rtSampleS(), knobs, 0.001] }], opts.maxFloats || 600); } catch (e) { tests = []; }
   const img = rnImage(P, { keys: ['tick'], tests, packState: RT_STATE_MAX });
@@ -517,7 +596,8 @@ function rtContext(project, file, opts = {}) {
     const users = Object.keys(files).filter(k => k !== file && rtCallsIn(files[k], [file]).length);
     grp('Its inputs', args.map(a => [a, 'a parameter' + (a === 'st' ? ': memory, as its caller gives it' : '')]).concat(opts.library ? [] : [['', users.length ? 'called by ' + users.join(', ') : 'nothing calls it yet']]).filter(r => r[0] || r[1]));
   }
-  grp('Constants', Object.entries(consts).map(([k, v]) => ['C.' + k, Array.isArray(v) ? `[${v.length}] ${v.slice(0, 4).map(rtFmt).join(', ')}${v.length > 4 ? ', …' : ''}` : typeof v === 'number' ? rtFmt(v) : typeof v === 'object' ? 'a record' : String(v)]));
+  const said = Object.assign({}, ...(panel?.tags || []).map(t => t.constants));   // (what the panel's tags say each is)
+  grp('Constants', Object.entries(consts).map(([k, v]) => ['C.' + k, (said[k] ? said[k] + ' · ' : '') + (Array.isArray(v) ? `[${v.length}] ${v.slice(0, 4).map(rtFmt).join(', ')}${v.length > 4 ? ', …' : ''}` : typeof v === 'number' ? rtFmt(v) : typeof v === 'object' ? 'a record' : String(v))]));
   grp('Project functions', Object.keys(files).filter(k => k !== 'tick' && k !== 'pi' && k !== file).sort().map(k => [`${k}(${(rtFnSig(k, files[k]) || ['…']).join(', ')})`, rtFnAbout(files[k])]));
   grp('Built in', RT_BUILTINS);
   return groups;
@@ -559,4 +639,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtKnobCapWhy, rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtTagged, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

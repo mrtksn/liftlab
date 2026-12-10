@@ -260,5 +260,32 @@ CHECK(rtSizeFrom('runtime: PANIC; a program runs; why; step 1, tick 3 steps, loo
 const tiny = rtCompile({ panel: {}, constants: {}, files: { tick: 'function tick(st, s, knobs, dt) { return { out: [], show: {}, panic: 0 }; }' } });
 CHECK(tiny.errors.length === 0, 'the smallest tick compiles: ' + JSON.stringify(tiny.errors));
 
+// Tags: where LiftLab shows each knob and constant, and what it is. Every program LiftLab ships has each one under one tag
+for (const name of ['flight-pi', 'position-hold-pi', 'position-hold']) {
+  const pr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', name + '.json'), 'utf8')), P = rtPanel(pr.panel), K = JSON.parse(pr.constants), G = rtTagged(P, K), names = new Set(P.tags.map(t => t.name));
+  const loose = [...P.knobs.filter(k => !names.has(k.tag)).map(k => k.name), ...Object.keys(K).filter(n => P.tags.filter(t => t.constants[n]).length !== 1)], gone = P.tags.flatMap(t => Object.keys(t.constants)).filter(n => !Object.hasOwn(K, n));
+  CHECK(!loose.length && !gone.length, `${name}: every knob and constant has one tag, and no tag names one that isn't there: ${JSON.stringify([loose, gone])}`);
+  CHECK(G.flatMap(g => g.knobs).length === P.knobs.length && G.flatMap(g => g.constants).length === Object.keys(K).length, `${name}: the groups hold each once`);
+}
+const flightPr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json'), 'utf8'));
+// A slider kept where it stands is only where the program starts it: the drone's image is the same, so nothing is sent
+const kept = rtEditValues(flightPr, { knobs: { kp: 1.05, notchHz: 183 } }), imgOf = p => Buffer.from(rtImage(rtCompile(p)).img), setC = rtEditValues(flightPr, { constants: { landSlow: 0.25 } });
+CHECK(JSON.parse(kept.panel).knobs.find(k => k.name === 'kp').value === 1.05 && imgOf(kept).equals(imgOf(flightPr)), 'a kept slider changes the panel, not the image');
+CHECK(JSON.parse(setC.constants).landSlow === 0.25 && setC.panel === flightPr.panel && rtEditValues(flightPr, { constants: { landSlow: JSON.parse(flightPr.constants).landSlow, nothing: 1 } }) === null, 'a constant set; the same value, or one it doesn\'t have: no change');
+// Update: a constant that became a slider hands its value on; a project's own tags stay
+const oldC = { ...JSON.parse(flightPr.constants), gyroHz: 110 }, oldP = JSON.parse(flightPr.panel); oldP.knobs = oldP.knobs.filter(k => k.name !== 'gyroHz'); delete oldP.tags;
+const upd = rtUpdateProject({ ...flightPr, constants: JSON.stringify(oldC), panel: JSON.stringify(oldP) }, flightPr).project;
+CHECK(JSON.parse(upd.panel).knobs.find(k => k.name === 'gyroHz').value === 110 && !Object.hasOwn(JSON.parse(upd.constants), 'gyroHz') && JSON.parse(upd.panel).tags.length > 10, 'Update: the gyro filter\'s constant goes on as its slider, and the tags come');
+for (const name of ['position-hold-pi', 'position-hold', 'flight-pi']) {   // (their self-tests run with the knobs)
+  const pr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', name + '.json'), 'utf8')), all = JSON.parse(pr.panel).knobs.filter(k => k.from !== 'pi' && (k.kind === 'slider' || k.keep));
+  const to = rtEditValues(pr, { knobs: Object.fromEntries(all.map(k => [k.name, k.kind === 'slider' ? k.min : 1 - k.value])) });
+  CHECK(imgOf(to).equals(imgOf(pr)), `${name}: wherever its ${all.length} sliders start, it is the same program for the drone`);
+}
+let badTag = ''; try { rtPanel({ knobs: [{ name: 'a', kind: 'slider', filter: 'nope' }] }); } catch (e) { badTag = e.message; } CHECK(/filter/.test(badTag), 'a filter role that isn\'t one: refused ' + badTag);
+CHECK(rtTagged(rtPanel({ knobs: [{ name: 'a', kind: 'slider' }] }), { b: 1 }).map(g => [g.tab, g.knobs.length, g.constants.length]).flat().filter(x => x === 1).length === 2, 'without tags: the knob and the constant are still shown');
+// A recording is log lines with a name, a rate, the first sample's number and the samples
+const smp = rtSamples([{ label: 'samples gyro' }, { value: 999.99994 }, { value: 50 }, { value: [1, 2, 3] }]);
+CHECK(smp.name === 'gyro' && smp.rate === 1000 && smp.first === 50 && smp.values.length === 3 && rtSamples([{ label: 'roll' }, { value: 1 }]) === null, 'a recording\'s line, and one that isn\'t');
+
 console.log(fails ? `${fails} FAILED` : 'runtime programs: ok');
 process.exit(fails ? 1 : 0);

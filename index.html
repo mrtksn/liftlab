@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="css/style.css?v=1c6f0a671c">
+<link rel="stylesheet" href="css/style.css?v=bf46d29dcb">
 <link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
 <script src="js/app-console.js?v=fc38d57ab9"></script>
 </head>
@@ -16,7 +16,7 @@
   <header class="bar" id="topBar">
     <div class="shared-header">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 82d3df1a47</small>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 1dbd01cc27</small>
         <div class="seg view-tabs" role="group" aria-label="View">
           <button type="button" id="viewSim" aria-pressed="true" title="The simulator: the 3D view, the drone and its panels">Simulator</button><button type="button" id="viewLab" aria-pressed="false" title="The FC lab: the design's program, to edit, send and run (the simulator carries on behind it)">FC lab</button>
         </div>
@@ -92,7 +92,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build 82d3df1a47</small>
+      <small class="app-build" data-liftlab-build>Build 1dbd01cc27</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -190,7 +190,7 @@
       </section>
       </div>
       <div class="pane" id="paneForm" role="tabpanel" aria-labelledby="tabForm" hidden></div>
-      <div class="pane" id="paneSw" role="tabpanel" aria-labelledby="tabSw" hidden></div>
+      <div class="pane" id="paneTuning" role="tabpanel" aria-labelledby="tabTuning" hidden></div>
       <div class="pane" id="paneNavigation" role="tabpanel" aria-labelledby="tabNavigation" hidden>
         <section class="sec"><h2>Navigation <small id="routeDrone"></small></h2>
           <div class="seg"><button id="navCamera" aria-pressed="true">Camera localization</button><button id="navSim" aria-pressed="false">Simulator</button></div>
@@ -669,7 +669,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
     </section>
 
     <aside class="panel" id="telemetry" aria-label="Simulation readouts">
-      <p class="live-paused" id="livePaused" hidden>The simulation is paused while you fly the real drone: these are the simulator's. The real drone's telemetry is in the Ground tab and the bar over the view.</p>
+      <p class="live-paused" id="livePaused" hidden>The simulation is paused while you fly the real drone. The program's controls (Control) fly the drone; the other readouts here are the simulator's. Its telemetry is in the Ground tab and the bar over the view.</p>
       <div id="readoutTabs" class="tabs ftabs rtabs"></div>
       <div class="rpane" id="rpane-flight" role="tabpanel" aria-labelledby="rtab-flight">
         <section class="sec status" id="statusSec">
@@ -706,7 +706,8 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         </section>
       </div>
       <div class="rpane" id="rpane-control" role="tabpanel" aria-labelledby="rtab-control" hidden>
-        <section class="sec"><h2 data-src="you">Flight target</h2><div class="sp" id="targetFields"></div></section>
+        <div id="progControls"></div>
+        <section class="sec" id="targetSec"><h2 data-src="you">Flight target</h2><div class="sp" id="targetFields"></div></section>
         <section class="sec" id="learnSec">
           <h2 data-src="board">Learning <small id="learnSmall"></small></h2>
           <p class="hint" id="learnWhere"></p>
@@ -741,7 +742,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           <span class="lbl has-src" data-src="board">Actuator response (from the tests)</span>
           <div id="respRows"></div>
         </section>
-        <section class="sec">
+        <section class="sec" id="allocSec">
           <h2 data-src="you">Allocation <small id="allocSmall"></small></h2>
           <p class="hint">When a move can be made more than one way, these decide how. They never trade away any of the move itself. Each is a pull weighed against the others: 0 turns it off, 0.2 is the strongest (the defaults are 0.02, 0.02 and 0.01).</p>
           <div id="allocFields"></div>
@@ -763,7 +764,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="js/ui-components.js?v=c254a9cf7a"></script>
-<script src="js/ui-shell.js?v=44c91f1fb8"></script>
+<script src="js/ui-shell.js?v=1cbe19cefb"></script>
 <script src="js/math.js?v=daaa4c7227"></script>
 <script src="js/sources.js?v=160cdd430c"></script>
 <script src="js/terrain.js?v=35f3aa661e"></script>
@@ -775,9 +776,9 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/rn-compile.js?v=2db63b9dfd"></script>
 <script src="js/rn-sigs.js?v=261232bc89"></script>
 <script src="js/rn-vm.js?v=f5c9e07ce4"></script>
-<script src="js/rt-program.js?v=80e6549eac"></script>
+<script src="js/rt-program.js?v=fa22f3c9c9"></script>
 <script src="js/telemetry.js?v=11059a6798"></script>
-<script src="js/software.js?v=b0f1bcf8cc"></script>
+<script src="js/software.js?v=92c8ea98e3"></script>
 <script src="js/rn-wasm.js?v=5ab1ba0bc6"></script>
 <script src="js/rn-bridge.js?v=8b75e059d4"></script>
 <script src="js/flight-physics.js?v=48d2728312"></script>
@@ -796,12 +797,14 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/onboard-cam.js?v=9e71c03413"></script>
 <script src="js/pilot.js?v=8ccd07717d"></script>
 <script src="js/computers-ui.js?v=3dd7de4587"></script>
-<script src="js/software-ui.js?v=9babb2f210"></script>
+<script src="js/gyro-spectrum.js?v=42bdaafe99"></script>
+<script src="js/software-ui.js?v=136ba14417"></script>
+<script src="js/program-tuning.js?v=8c96e23299"></script>
 <script src="js/flight-views.js?v=4a33d80281"></script>
-<script src="js/fc-lab-host.js?v=a2b124147c"></script>
+<script src="js/fc-lab-host.js?v=11838acb50"></script>
 <script src="js/bg-timer.js?v=5ad5a60b2c"></script>
-<script src="js/drone-link.js?v=792b1c406f"></script>
-<script src="js/ui.js?v=2892a0f8b9"></script>
+<script src="js/drone-link.js?v=986b129950"></script>
+<script src="js/ui.js?v=8b5e5551cb"></script>
 <script src="js/place-ui.js?v=0ad9ce0b1f"></script>
 <script src="js/cargo-ui.js?v=5679bc1b99"></script>
 <script src="js/flight-physics-ui.js?v=55ccb1fc6b"></script>
@@ -813,7 +816,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/calibration.js?v=a627db10f5"></script>
 <script src="js/flow-cal.js?v=d37bb88135"></script>
 <script src="js/flow-cal-ui.js?v=8d20334a59"></script>
-<script src="js/calibration-ui.js?v=4dde6aee12"></script>
+<script src="js/calibration-ui.js?v=bbb240ddf6"></script>
 <script src="js/thrust-test.js?v=24bc7452da"></script>
 <script src="js/thrust-test-ui.js?v=f4725fe3bc"></script>
 <script src="js/autotune.js?v=ab42d73944"></script>
@@ -850,13 +853,13 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/drone-compare.js?v=4b13cc0d0f"></script>
 <script src="js/usb-view.js?v=676b6e4056"></script>
 <script src="js/gs-ui.js?v=096aef047f"></script>
-<script src="js/card-pins.js?v=b20d34a371"></script>
-<script src="js/agent.js?v=9cfe518382"></script>
+<script src="js/card-pins.js?v=f9460a2b97"></script>
+<script src="js/agent.js?v=b51eb15800"></script>
 <script src="js/agent-tools.js?v=0ac2743e06"></script>
 <script src="js/agent-tools-more.js?v=1ce0701df8"></script>
 <script src="js/agent-flight.js?v=ebb70ec636"></script>
 <script src="js/agent-hardware.js?v=540872aa9e"></script>
-<script src="js/agent-program.js?v=769cb5f99d"></script>
+<script src="js/agent-program.js?v=5322d6c41f"></script>
 <script src="js/vendor/marked-18.1.0.umd.js?v=f424dcb508"></script>
 <script src="js/vendor/dompurify-3.4.16.min.js?v=2c90a9b46d"></script>
 <script src="js/chat-markdown.js?v=5af3250f82"></script>
@@ -881,7 +884,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/object-library.js?v=65c4ff6301"></script>
 <script src="js/part-edit-ui.js?v=3bf10977ce"></script>
 <script>boot();</script>
-<script src="js/section-nav.js?v=786c511371"></script>
+<script src="js/section-nav.js?v=044c3630ca"></script>
 <script src="js/side-resize.js?v=d1667b3f80"></script>
 <script data-goatcounter="https://mrtksn.goatcounter.com/count"
         async src="//gc.zgo.at/count.js"></script>
