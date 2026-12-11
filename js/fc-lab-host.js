@@ -142,6 +142,9 @@ window.liftlabLab = {
   starter() { const sw = LAB.id ? designStarter() : null; return sw ? sw.project : null; },   // (what this design's motors need: one of Reset to defaults' choices)
   linked(p) { return LAB.id ? rtFromDesign(p, designValues()) : p; },   // (a default or a file, with this design's motor pulses and battery limit)
   takes(p) { return LAB.id ? designGiven(p) : {}; },   // (what saving it changes in the design's settings)
+  // the Save beside a knob of the lab's panel: where it stands becomes where the design's program starts it, and the drone's
+  // copy's (program-tuning.js knobSaveAt, as the Tuning and Control tabs save); null when the design has no such knob
+  saveKnob(name, value) { const k = LAB.id ? knobSavable(name) : null; return k ? knobSaveAt(k, value) : null; },
   why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
   close: closeFcLab,
   calibrate() { closeFcLab(); calOpenSection(); },   // (one Calibration: Computers')

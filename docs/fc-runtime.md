@@ -452,11 +452,17 @@ settings) stay where the person put them. A switch that is a setting, not a way 
 Stop puts it back to its `value`, and it has no Save. A new program or a new connection
 starts every knob from the panel's `value`.
 
-**Saved or Save** (beside each knob in the Tuning and Control tabs, `knobKeepMark` in `js/program-tuning.js`): ✓ Saved
+**Saved or Save** (beside each knob in the Tuning and Control tabs, `knobKeepMark` in `js/program-tuning.js`, and in the
+FC lab's Panel card, `keepMark` in `js/fc-ide.js`; which knobs have one: `rtKnobKeepable` in `js/rt-program.js`): ✓ Saved
 while the knob stands where the program starts it, Save once it has moved. Save makes that one knob's place where the
 program starts it, in the design (and in the drone's copy, whose image doesn't change: nothing is sent). The sliders and
 the switches marked `keep` have one; the sticks, the motor test, buttons and switches that start off every time (Arm,
-Take off) don't.
+Take off) don't. In the FC lab, Save saves the lab's own slider or switch: in the design and the drone's copy inside
+LiftLab (`liftlabLab.saveKnob`), in the project and the drone's or the bench's copy on its own.
+
+**Stop motors** is in LiftLab's header, beside Console, on every screen (`hdrStop` in `js/software-ui.js`): the drone while
+it's connected, else the simulator, and what the FC lab runs when it's open; it's lit while the motors may turn. Inside
+LiftLab the FC lab has no Stop of its own; Esc there still stops them.
 
 **What LiftLab shows of it** (`js/flight-views.js`, the old FC lab page's pictures):
 

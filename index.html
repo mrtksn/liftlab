@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="css/style.css?v=7846c5fcf6">
+<link rel="stylesheet" href="css/style.css?v=819acc18bd">
 <link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
 <script src="js/app-console.js?v=9eecc56944"></script>
 <script src="js/freeze-log.js?v=5ca65d5b9f"></script>
@@ -17,7 +17,7 @@
   <header class="bar" id="topBar">
     <div class="shared-header">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 9884fe89ce</small>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 78d0fd5660</small>
         <div class="seg view-tabs" role="group" aria-label="View">
           <button type="button" id="viewSim" aria-pressed="true" title="The simulator: the 3D view, the drone and its panels">Simulator</button><button type="button" id="viewLab" aria-pressed="false" title="The FC lab: the design's program, to edit, send and run (the simulator carries on behind it)">FC lab</button>
         </div>
@@ -34,6 +34,8 @@
           </button>
       </div>
       <button class="btn app-console-open hdr-end" type="button" data-console-open aria-haspopup="dialog" aria-controls="appConsole">Console <span class="app-console-badge" data-console-badge hidden></span></button>
+      <!-- on every screen: software-ui.js hdrStop -->
+      <button class="btn hdr-stop" id="hdrStop" type="button" title="Every motor stops now, in flight too, whatever the program says: the drone while it's connected, else the simulator (and the FC lab's bench). Run starts them again.">Stop motors <kbd>Esc</kbd></button>
     </div>
     <button class="btn icon hdr-more" id="hdrMore" type="button" aria-expanded="false" aria-controls="topBar" aria-label="More controls" title="More: the world, reset, the start and the speed"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg></button>
     <div class="hgroup" role="group" aria-labelledby="grpSim">
@@ -86,7 +88,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build 9884fe89ce</small>
+      <small class="app-build" data-liftlab-build>Build 78d0fd5660</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -642,7 +644,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/rn-ops.js?v=4d94d80b2f"></script>
 <script src="js/rn-compile.js?v=99b35b6c78"></script>
 <script src="js/rn-vm.js?v=37335212e8"></script>
-<script src="js/rt-program.js?v=1203482aba"></script>
+<script src="js/rt-program.js?v=66d76d467f"></script>
 <script src="js/sleep-ui.js?v=fdcbe93a67"></script>
 <script src="js/telemetry.js?v=04824ae42f"></script>
 <script src="js/software.js?v=23c7ea5498"></script>
@@ -661,10 +663,10 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/pilot.js?v=82dbcdcfc6"></script>
 <script src="js/computers-ui.js?v=02f5c5f7cc"></script>
 <script src="js/gyro-spectrum.js?v=42bdaafe99"></script>
-<script src="js/software-ui.js?v=3c27cdeb0f"></script>
-<script src="js/program-tuning.js?v=cb0cf3c6f7"></script>
+<script src="js/software-ui.js?v=7f54685733"></script>
+<script src="js/program-tuning.js?v=9afb50cac2"></script>
 <script src="js/flight-views.js?v=31b3a4d4d1"></script>
-<script src="js/fc-lab-host.js?v=5fa0889ea9"></script>
+<script src="js/fc-lab-host.js?v=7511e7eac2"></script>
 <script src="js/bg-timer.js?v=5ad5a60b2c"></script>
 <script src="js/drone-link.js?v=fa24fc07fa"></script>
 <script src="js/ui.js?v=68b00da00c"></script>
@@ -698,7 +700,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/drone-compare.js?v=c625b84d68"></script>
 <script src="js/gs-ui.js?v=6e59ec4b33"></script>
 <script src="js/card-pins.js?v=f9460a2b97"></script>
-<script src="js/agent.js?v=33303c8fdb"></script>
+<script src="js/agent.js?v=61470031f2"></script>
 <script src="js/agent-tools.js?v=24157d26d3"></script>
 <script src="js/agent-tools-more.js?v=8a3fd8bf59"></script>
 <script src="js/agent-hardware.js?v=684eded6d7"></script>

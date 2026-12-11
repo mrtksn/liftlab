@@ -14,7 +14,7 @@ function swGroup(where, name, first, ...body) {
   return node;
 }
 const SW_FIND = { q: '' };   // (Tuning's Find opens the groups it finds in: that isn't remembered)
-const swDigits = k => k.step >= 1 ? 0 : k.step >= 0.1 ? 1 : k.step >= 0.01 ? 2 : 3;
+const swDigits = k => rtKnobDigits(k);   // (rt-program.js: the FC lab's panel saves with the same)
 // One knob: what it is, its control, its value. R: the runtime shown (rtNow)
 function swKnobRow(R, k) {
   const val = el('span', { class: 'rt-v' }), held = k.kind === 'pi' ? 'the Pi' : k.stick ? 'the ' + k.stick + ' stick' : k.test ? 'the motor test' : 'this panel';
@@ -63,6 +63,14 @@ function swKnobLog(what) {
   const where = typeof droneOn === 'function' && droneOn() ? 'the drone' : 'the simulator';
   globalThis.liftlabConsole?.write('info', 'Controls', `${what} (to ${where})`);
 }
+// Stop motors in the header, beside Console, on every screen: the drone while it's connected, else the simulator, and with
+// the FC lab open what it runs too (fc-ide.js panicAll: its bench). Lit while the program's outputs go to the motors.
+function hdrStop() {
+  swKnobLog('Stop motors'); runtimeCtl('stop');
+  try { if (typeof LAB !== 'undefined') LAB.frame?.contentWindow?.fcIde?.panic?.(true); } catch (e) {}
+}
+{ const b = document.getElementById('hdrStop');
+  if (b) { b.addEventListener('click', hdrStop); setInterval(() => { const st = typeof runtimeState === 'function' ? runtimeState() : null; b.classList.toggle('hot', !!st && st[0] === 'Running'); }, 250); } }
 // What the panel is made of: again when it changes (another program, the drone instead of the simulator)
 const swPanelOf = R => R ? JSON.stringify([RT_KNOWN.n, R.C.panel.tags, R.C.panel.knobs, R.C.panel.show, R.C.panel.pi?.show, !!R.drone, !!R.log, !!R.pi]) : 'none';
 // The Control tab's first part: the program as it runs, its controls, the values it shows, its log lines

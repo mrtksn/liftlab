@@ -55,9 +55,29 @@ try{
   // the panel's history is its own: undo here takes back the constants' edits alone
   for(let i=0;i<4;i++)await page.click('[data-undo]');
   assert.deepStrictEqual(await P(),was,'the constants as they were');
+  // Save beside a knob of the lab's panel (the bench here): where it stands becomes where the program starts it
+  const mark=n=>page.getAttribute(`#knobs [data-keep=${n}]`,'data-state'),slide=(n,v)=>page.$eval(`#knobs .ide-knob:has([data-keep=${n}]) input[type=range]`,(e,v)=>{e.value=String(v);e.dispatchEvent(new Event('input',{bubbles:true}));},v);
+  assert.strictEqual(await mark('turnDeg'),'saved');assert(!await page.$('#knobs [data-keep=arm]'),'Arm starts off every time: nothing to save');
+  await slide('turnDeg',120);assert.strictEqual(await mark('turnDeg'),'changed');
+  await page.click('#knobs [data-keep=turnDeg]');
+  assert.strictEqual(JSON.parse((await P()).panel).knobs.find(k=>k.name==='turnDeg').value,120,'saved in the project');assert.strictEqual(await mark('turnDeg'),'saved');
   // JSON the form can't read: it says so, and Code mends it
   await page.click('#viewSeg [data-v=code]');await page.fill('#code','{ oops');await page.click('#viewSeg [data-v=form]');
   assert(/isn't JSON the form can read/.test(await page.textContent('.fm-note')));await page.click('.fm-note button');assert(await page.isHidden('#formHost'));
+  // Inside LiftLab: Stop motors in the header, on every screen, lit while the motors may turn; the lab's Save saves in the design
+  const ll=await (await browser.newContext({viewport:{width:1600,height:1000}})).newPage();ll.on('pageerror',e=>errors.push(e.stack));ll.on('dialog',d=>d.accept());await ll.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
+  await ll.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await ll.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
+  const fly=()=>ll.evaluate(async()=>{running=false;for(let i=0;i<20;i++){fleetStep(100);await new Promise(r=>setTimeout(r,0));}});
+  assert(await ll.evaluate(()=>document.getElementById('hdrStop').previousElementSibling.matches('[data-console-open]')),'beside Console');
+  await ll.evaluate(()=>runtimeCtl('run'));await fly();await ll.waitForFunction(()=>runtimeState()[0]==='Running'&&document.getElementById('hdrStop').classList.contains('hot'));
+  await ll.click('#hdrStop');await fly();await ll.waitForFunction(()=>runtimeState()[0]==='Ready'&&!document.getElementById('hdrStop').classList.contains('hot'));
+  await ll.click('#viewLab');await ll.waitForFunction(()=>LAB.frame?.contentWindow?.fcIde);
+  const lab=ll.frames().find(f=>/fc-ide/.test(f.url()));await lab.waitForSelector('#knobs [data-keep=turnDeg]');
+  assert(await lab.isHidden('#panicBtn'),'the lab\'s own Stop is the header\'s');
+  await lab.$eval('#knobs .ide-knob:has([data-keep=turnDeg]) input[type=range]',e=>{e.value='150';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await lab.click('#knobs [data-keep=turnDeg]');
+  assert.strictEqual(await ll.evaluate(()=>JSON.parse(softwareOf().project.panel).knobs.find(k=>k.name==='turnDeg').value),150,'saved in the design');
+  assert.deepStrictEqual(await lab.evaluate(()=>[document.querySelector('#knobs [data-keep=turnDeg]').dataset.state,fcIde.status().unsaved,JSON.parse(fcIde.P0().panel).knobs.find(k=>k.name==='turnDeg').value]),['saved',false,150],'the lab has it too, nothing unsaved');
   assert.deepStrictEqual(errors,[]);
-  console.log('ok: the panel and the constants as forms');
+  console.log('ok: the panel and the constants as forms; Save beside the lab\'s knobs; Stop motors in the header');
 }catch(e){console.error(e);process.exitCode=1;}finally{await browser?.close();server.close();}})();

@@ -11,6 +11,12 @@
 #runBtn.paused .i-play{display:block}
 .brand{display:flex;flex-direction:column;min-width:0;padding-right:var(--space-14);align-self:center}
 .hdr-end{margin-left:auto}
+/* Stop motors, beside Console on every screen: lit while the motors may turn; Esc stops them in the FC lab */
+.hdr-stop{font-weight:600;border-color:var(--bad);color:var(--bad);background:var(--panel)}
+.hdr-stop:hover{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--panel))}
+.hdr-stop.hot{background:var(--bad);border-color:var(--bad);color:#fff}
+.hdr-stop kbd{display:none;font-size:10px;border:1px solid currentColor;border-radius:3px;padding:0 3px;margin-left:4px;opacity:.8}
+body.fclab-open .hdr-stop kbd{display:inline}
 .brand-title{display:flex;align-items:baseline;gap:var(--space-8)}
 .brand h1{margin:0;font-family:var(--f-display);font-weight:700;font-size:var(--text-title);letter-spacing:.01em;line-height:1.05;text-wrap:balance}
 .brand span{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted)}

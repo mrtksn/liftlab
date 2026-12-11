@@ -424,12 +424,12 @@ function knobsFor(panel) {
     }
     if (k.kind === 'slider') {
       ctl = el('input', { type: 'range', min: k.min, max: k.max, step: k.step, value: V[k.name], 'aria-label': k.label });
-      ctl.addEventListener('input', () => { V[k.name] = +ctl.value; show(); });
+      ctl.addEventListener('input', () => { V[k.name] = +ctl.value; show(); knobMarks(); });
     } else if (k.kind === 'switch') {
       // a switch: stays as set; a lit track and On, or Off
       const lbl = el('span', { class: 'rt-switch-lbl', text: V[k.name] ? 'On' : 'Off' });
       ctl = el('button', { class: 'rt-switch', type: 'button', 'aria-pressed': String(!!V[k.name]), title: `${k.label}: a switch, on until you switch it off` }, el('span', { class: 'rt-switch-track', 'aria-hidden': 'true' }, el('i')), lbl);
-      ctl.addEventListener('click', () => { V[k.name] = V[k.name] ? 0 : 1; ctl.setAttribute('aria-pressed', String(!!V[k.name])); lbl.textContent = V[k.name] ? 'On' : 'Off'; knobLog(`${k.label}: switched ${V[k.name] ? 'on' : 'off'}`); });
+      ctl.addEventListener('click', () => { V[k.name] = V[k.name] ? 0 : 1; ctl.setAttribute('aria-pressed', String(!!V[k.name])); lbl.textContent = V[k.name] ? 'On' : 'Off'; knobLog(`${k.label}: switched ${V[k.name] ? 'on' : 'off'}`); knobMarks(); });
       setText(val, 'switch'); val.classList.add('rt-kind');
     } else {
       // a button: one command a press; it goes down, then says it went
@@ -443,8 +443,48 @@ function knobsFor(panel) {
       setText(val, 'once'); val.classList.add('rt-kind');
     }
     if (k.kind === 'slider') show();
-    box.append(el('div', { class: 'ide-knob' }, el('span', { class: 'nm', text: k.label, title: k.name }), ctl, val));
+    box.append(el('div', { class: 'ide-knob' }, el('span', { class: 'nm', text: k.label, title: k.name }), ctl, val, keepMark(k)));
   } }
+  knobMarks();
+}
+// Beside each slider and each switch that keeps (as the Tuning and Control tabs have it): Saved while it stands where the
+// program starts it, Save once it has moved. Save makes where it stands the start: in the project here and in what it's
+// compared with (the drone's copy, the bench's, inside LiftLab the design's, through liftlabLab.saveKnob): nothing is sent.
+function keepMark(k) {
+  if (!rtKnobKeepable(k)) return el('span', { class: 'ide-keep', 'data-state': 'none', 'aria-hidden': 'true' });
+  const b = el('button', { class: 'ide-keep', type: 'button', 'data-keep': k.name, 'data-state': '' }, el('span', { class: 'ide-keep-lbl' }));
+  b.addEventListener('click', () => { if (b.dataset.state === 'changed') knobSave(k); });
+  b._k = k; return b;
+}
+function knobMarks() {
+  const V = knobVal[target];
+  for (const b of $('knobs').querySelectorAll('[data-keep]')) {
+    const k = b._k, v = V[k.name], state = v == null ? 'none' : rtKnobDiffers(k, k.value, v) ? 'changed' : 'saved';
+    if (b.dataset.state === state) continue;
+    b.dataset.state = state; b.disabled = state !== 'changed'; b.closest('.ide-knob').classList.toggle('is-changed', state === 'changed');
+    b.querySelector('.ide-keep-lbl').textContent = state === 'changed' ? 'Save' : 'Saved';
+    b.title = state === 'changed' ? `Changed from ${rtFmt(k.value)}: Save makes where it is now the value it starts with` : 'Where the program starts it';
+    b.setAttribute('aria-label', `${k.label}: ${state === 'changed' ? 'changed, save it' : 'saved'}`);
+  }
+}
+function knobSave(k) {
+  const V = knobVal[target], v = rtKnobRound(k, V[k.name]); if (!Number.isFinite(v)) return;
+  const knobs = { [k.name]: v }, ed = p => p ? rtEditValues(p, { knobs }) || p : p;
+  let said = `${k.label}: ${rtFmt(v)} saved: the program starts with it.`;
+  if (LL && target !== 'bench') {
+    const r = LL.saveKnob(k.name, v);   // (LiftLab says so in its console, which is this one)
+    if (!r) { sys(`${k.label}: the design's program has no ${k.name} to save it in. Save the program to the design first.`, true); return; }
+    // what the lab compares with: the design's program and the drone's copy, as LiftLab has them now (the knobs stay put)
+    const dp = LL.project(), C = dp && rtCompile(dp);
+    if (dp) { REM.sim.snap = { files: { ...dp.files }, panel: dp.panel, constants: dp.constants }; if (C && !C.errors.length) REM.sim.build = { C, files: dp.files, panel: C.panel }; }
+    loadSent(); said = '';
+  } else if (target === 'bench') benchSnap = ed(benchSnap);
+  else { REM.drone.snap = ed(REM.drone.snap); if (REM.drone.snap) store.set('sent', REM.drone.snap); said = `${k.label}: ${rtFmt(v)} saved: the program starts with it, and the drone's copy of it (nothing is sent).`; }
+  V[k.name] = v; k.value = v;   // (the panel shown starts it there now)
+  if (target !== 'bench') { const R = REM[remote()]; sentSnap = R.snap; sentBuild = R.build; }
+  P0 = ed(P0); saved(); if (SPECIAL[cur]) { $('code').value = srcOf(cur); if (formOn()) FORM.refresh(); }
+  compileSoon(); knobMarks(); chgKey = '';
+  if (said) sys(said);
 }
 // A press is 1 in three knob frames in a row (150 ms): one lost datagram doesn't lose it, and programs take a
 // button's rise, so it's one press to them.
@@ -1208,6 +1248,7 @@ ctxOpen(store.get('ctxOpen', true), false);
 if (LL) {   // in LiftLab: the simulator as a remote, the design's program, the way back
   document.body.classList.add('in-liftlab');
   $('targetSeg').hidden=true;$('grpRuns').hidden=true;
+  $('panicBtn').hidden = true;   // (LiftLab's header has Stop motors, on every screen: it stops what this runs too; Esc here still does)
   LL.link.on(b => onFrom('sim', b));
   if (LL.drone) { LL.drone.on(b => onFrom('drone', b)); droneIs(); }
   designIs(LL.project());

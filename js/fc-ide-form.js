@@ -390,7 +390,7 @@ function fcFormMake(api) {
   // A section that folds (by its summary), remembered; a find opens them all
   const closed = new Set((() => { try { return JSON.parse(localStorage.getItem('fcide.formClosed') || '[]'); } catch { return []; } })());
   function sec(id, title, hint, body, foot, tools) {
-    const d = el('details', { class: 'fm-sec', 'data-sec': id }, el('summary', {}, el('strong', { text: title }), hint ? el('span', { class: 'fm-muted', text: hint }) : null, ...(tools || [])), ...body, foot || null);
+    const d = el('details', { class: 'fm-sec', 'data-sec': id }, el('summary', {}, el('strong', { text: title }), hint ? el('span', { class: 'fm-muted', text: hint, title: hint }) : null, ...(tools || [])), ...body, foot || null);
     d.open = !!find || !closed.has(id);
     d.addEventListener('toggle', () => { if (find) return; if (d.open) closed.delete(id); else closed.add(id); try { localStorage.setItem('fcide.formClosed', JSON.stringify([...closed])); } catch {} });
     return d;

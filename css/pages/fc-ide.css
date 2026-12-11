@@ -25,7 +25,7 @@
 .ide-pik { color: var(--muted); font-size: var(--text-xs); }
 .ide-files li.add { color: var(--muted); }
 
-.ide-main { display: grid; grid-template-columns: 250px minmax(0, 1fr) 330px; gap: var(--space-12); padding: var(--space-12) var(--space-16); align-items: start; }
+.ide-main { display: grid; grid-template-columns: 250px minmax(0, 1fr) 360px; gap: var(--space-12); padding: var(--space-12) var(--space-16); align-items: start; }
 @media (max-width: 1180px) { .ide-main { grid-template-columns: 220px minmax(0, 1fr); } .ide-side { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); } }
 @media (max-width: 760px) { .ide-main { grid-template-columns: 1fr; } }
 .ide-files-col, .ide-side { position: sticky; top: var(--space-12); display: flex; flex-direction: column; gap: var(--space-12); }
@@ -127,7 +127,15 @@
 
 /* the panel */
 .ide-knobs { display: flex; flex-direction: column; gap: var(--space-10); margin-top: var(--space-4); }
-.ide-knob { display: grid; grid-template-columns: 112px 1fr 48px; align-items: center; gap: var(--space-8); font-size: var(--text-sm); }
+.ide-knob { display: grid; grid-template-columns: 104px minmax(0, 1fr) 44px 54px; align-items: center; gap: var(--space-6); font-size: var(--text-sm); }
+/* Saved / Save beside a knob (as the Tuning tab's .rt-keep) */
+.ide-keep { height: 22px; padding: 0 var(--space-6); border-radius: 999px; font: inherit; font-family: var(--f-body); font-size: var(--text-xs); text-transform: none; letter-spacing: normal; line-height: 1; display: inline-flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap; }
+.ide-keep[data-state="none"], .ide-keep[data-state=""] { visibility: hidden; }
+button.ide-keep[data-state="saved"] { background: transparent; border: 1px solid transparent; color: var(--muted); cursor: default; }
+button.ide-keep[data-state="saved"]::before { content: '✓'; }
+button.ide-keep[data-state="changed"] { background: var(--accent); border: 1px solid var(--accent); color: var(--accent-ink); font-weight: 600; cursor: pointer; }
+button.ide-keep[data-state="changed"]:hover { filter: brightness(1.08); }
+.ide-knob.is-changed .val { color: var(--accent); }
 .ide-knob .nm { font-family: var(--f-mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
 .ide-knob .val { font-family: var(--f-mono); text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .ide-knob input[type="range"] { width: 100%; }
@@ -256,6 +264,9 @@ body.in-liftlab .ide-state{margin-left:auto}
 .fm-sec[open] > summary::before { transform: rotate(90deg); }
 .fm-sec[open] > summary { margin-bottom: var(--space-6); }
 .fm-sec > summary .lab-spacer { flex: 1; }
+.fm-sec > summary { flex-wrap: nowrap; }
+.fm-sec > summary > strong, .fm-sec > summary > .btn { flex: none; }
+.fm-sec > summary > .fm-muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fm-sec > summary:hover strong { color: var(--accent); }
 .fm-sec:not([open]) { padding-bottom: var(--space-6); }
 .fm-sub { display: flex; align-items: baseline; gap: var(--space-8); margin: var(--space-10) 0 var(--space-4); }

@@ -161,6 +161,15 @@ function rtSafeKnobs(panel, cur) {
   return k;
 }
 
+// Whether a knob's place can be saved as where the program starts it (the Save beside it, in the Tuning and Control
+// tabs and the FC lab's panel): the sliders and the switches marked keep, not the sticks, the motor test, a slider marked
+// keep false (a manual throttle) or switches that start off every time (Arm)
+const rtKnobKeepable = k => !!k && !k.stick && !k.test && k.keep !== false && (k.kind === 'slider' || (k.kind === 'switch' && !!k.keep));
+const rtKnobDiffers = (k, was, v) => k.kind === 'switch' ? !!was !== !!v : Math.abs(was - v) > Math.max(1e-6, k.step / 4);
+// The digits a slider's value is shown and saved with (from its step); a switch saves 0 or 1
+const rtKnobDigits = k => k.step >= 1 ? 0 : k.step >= 0.1 ? 1 : k.step >= 0.01 ? 2 : 3;
+const rtKnobRound = (k, v) => k.kind === 'switch' ? (v ? 1 : 0) : +(+v).toFixed(rtKnobDigits(k));
+
 // The panel's tags: [{ name, tab, about, constants: { name: what it is } }], in the order they're shown. A knob names its
 // tag ("tag"); a constant is listed in one (a constant has no place of its own to say it). LiftLab groups both by them.
 // What has no tag: rtTagged puts a knob in the Control tab, a constant under "Not tagged".
@@ -795,4 +804,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

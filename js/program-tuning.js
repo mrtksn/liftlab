@@ -102,10 +102,8 @@ function knobStart() {
   }
   return KNOB_START.v;
 }
-// Whether a knob's place can be saved as where the program starts it: the sliders and the switches marked keep, not the
-// sticks, the motor test, a slider marked keep false (a manual throttle) or switches that start off every time (Arm)
-const knobKeepable = k => !k.stick && !k.test && k.keep !== false && (k.kind === 'slider' || !!k.keep);
-const knobDiffers = (k, was, v) => k.kind === 'switch' ? !!was !== !!v : Math.abs(was - v) > Math.max(1e-6, k.step / 4);
+// Whether a knob's place can be saved, and whether it moved from it: rt-program.js (the FC lab's panel has the same)
+const knobKeepable = rtKnobKeepable, knobDiffers = rtKnobDiffers;
 // The knobs of a tab ('tuning', 'control') that stand elsewhere than where the program starts them: { name: value }
 function knobsMoved(R, tab) {
   const out = {}, start = knobStart(); if (!R || !R.C || !start) return out;
@@ -121,10 +119,17 @@ const tuningMoved = R => knobsMoved(R, 'tuning');
 // same, so nothing is sent)
 function knobSave(name) {
   const R = tuneRt(), k = R?.C?.panel.knobs.find(x => x.name === name); if (!k || !knobKeepable(k) || R.knobs[name] === undefined) return;
-  const v = k.kind === 'switch' ? (R.knobs[name] ? 1 : 0) : tuneNum(R.knobs[name], swDigits(k)), knobs = { [name]: v };
-  const r = swEditProgram(p => rtEditValues(p, { knobs }), `saving ${name}`, { keepOnly: true });
-  globalThis.liftlabConsole?.write('info', 'Controls', r.drone === 'send' || r.drone === 'unknown'
-    ? `${k.label}: ${rtFmt(v)} saved in the design. The drone starts with it after the next Send from the FC lab.` : `${k.label}: ${rtFmt(v)} saved: the program starts with it.`);
+  knobSaveAt(k, R.knobs[name]);
+}
+// A knob of the program shown (the drone's while connected, else the design's) whose place can be saved, or null
+function knobSavable(name) { const pr = tuneProject(); try { return pr ? rtPanel(pr.panel).knobs.find(k => k.name === name && knobKeepable(k)) || null : null; } catch (e) { return null; } }
+// (and from the FC lab's panel, liftlabLab.saveKnob: the value its own slider or switch has)
+function knobSaveAt(k, value) {
+  const v = rtKnobRound(k, value), knobs = { [k.name]: v };
+  const r = swEditProgram(p => rtEditValues(p, { knobs }), `saving ${k.name}`, { keepOnly: true });
+  const said = r.drone === 'send' || r.drone === 'unknown' ? `${k.label}: ${rtFmt(v)} saved in the design. The drone starts with it after the next Send from the FC lab.` : `${k.label}: ${rtFmt(v)} saved: the program starts with it.`;
+  globalThis.liftlabConsole?.write('info', 'Controls', said);
+  return { ...r, value: v, said };
 }
 // Its indicator, beside the control (software-ui.js swKnobRow): saved (where the program starts it) or changed, with Save
 function knobKeepMark(k) {
