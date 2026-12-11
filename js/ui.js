@@ -852,7 +852,7 @@ function spSlider(key, label, min, max, step, u, obj, ends) {
   return f.node;
 }
 function setTargetOrWorld([which, key, v]) {
-  if (which === 'sp') { setpoint[key] = v; pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; if (typeof fleetSave === 'function') fleetSave(); }
+  if (which === 'sp') { setpoint[key] = v; if (!flyToUnavailable()) flyTo(setpoint.x, setpoint.y, setpoint.z, setpoint.yaw * D2R); fleetSave(); }   // (flying: it goes there; on the ground: Reset starts there)
   else { envr[key] = v; refreshEnvelope(); renderMass(); save(); }
   if (droneUiActive()) syncSp();
 }

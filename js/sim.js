@@ -565,7 +565,7 @@ function physStep(deferSamples=false) { S.contactImpulse=null;S.steps++;if(S.ste
 // the way); the flight computers then start as if just powered on, and the simulator arms and takes off for you.
 let spawnAt = [0, 0, 0];
 function resetSim() {
-  if (typeof endRoomFlight === "function") { endRoomFlight("Simulation reset.",false); if (fleet.active?.mapper) mapper.st=null; }
+  if (fleet.active) { endFlyTo('Started again.'); if (fleet.active.mapper) mapper.st = null; }
   flightLimitCache = new WeakMap();
   thr = null;
   resetHealth(); nb = nominalAxis();   // parts repaired, the supervisor's settings cleared

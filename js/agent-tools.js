@@ -179,21 +179,24 @@ const AGENT_TOOLS = {
   wait: { desc: 'Run the simulation for some seconds (up to 120) and report: the state at the end, the range of height, distance to target and tilt over that time, and events. `until`: stop early when this expression is true (fields as get_history, e.g. "err < 0.1"). `fast`: as fast as the computer goes instead of real time. Stops on a crash.',
     params: obj({ seconds: { type: 'number' }, until: { type: 'string' }, fast: { type: 'boolean' } }, ['seconds']),
     run: a => agentRun(a.seconds, a) },
-  fly: { desc: 'Fly: goto (a target x, y, z [m] from the origin, and heading [deg], each optional: unchanged when left out), hold (where it is), home, or level (the speed of the keys: gentle, normal, sport). Needs the navigation task for go-to, hold and home.',
-    params: obj({ action: { type: 'string', enum: ['goto', 'hold', 'home', 'level'] }, x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' }, heading: { type: 'number' }, level: { type: 'string', enum: ['gentle', 'normal', 'sport'] } }, ['action']),
+  fly: { desc: 'Fly the simulated drone with its program: takeoff (Run, Arm and Take off, then it holds its position), land, goto (a target x, y, z [m] from the origin, and heading [deg], each optional: unchanged when left out; it must hold its position already), hold (where it is), home (over where it started), or level (how far the keys move the sticks, and how fast goto flies: gentle, normal, sport). takeoff, land, goto and home take time: run, then read flying_to in the answer or get_state.',
+    params: obj({ action: { type: 'string', enum: ['takeoff', 'land', 'goto', 'hold', 'home', 'level'] }, x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' }, heading: { type: 'number' }, level: { type: 'string', enum: ['gentle', 'normal', 'sport'] } }, ['action']),
     run: a => {
       if (a.action === 'level') { setPilotLevel(a.level || 'normal'); return { level: pilot.level }; }
-      if (!hasTask('nav')) throw new Error('no board runs the navigation: it flies in angle mode (keys lean it). Add the nav task with set_computers.');
-      if (brt.pickup) pickupStop();
-      if (a.action === 'hold') pilotHold(); else if (a.action === 'home') pilotHome();
+      let why = '';
+      if (a.action === 'takeoff') why = simLaunch() ? '' : 'this design has no program with Arm and Take off';
+      else if (a.action === 'land') { const k = rtPilotKnob('fly'); if (!k) why = 'this program has no Take off switch'; else { endFlyTo('Landing.'); k.R.knobs[k.k.name] = k.k.min ?? 0; } }
+      else if (a.action === 'hold') pilotHold();
+      else if (a.action === 'home') why = rtPilotKnob('home') ? (pilotHome(), '') : flyHome();
       else {
         setpoint.x = clamp(num(a.x, setpoint.x), -PILOT_BOX.xy, PILOT_BOX.xy); setpoint.y = clamp(num(a.y, setpoint.y), -PILOT_BOX.xy, PILOT_BOX.xy);
         setpoint.z = clamp(num(a.z, setpoint.z), PILOT_BOX.zMin, PILOT_BOX.zMax);
         if (a.heading != null) setpoint.yaw = ((num(a.heading, 0) + 180) % 360 + 360) % 360 - 180;
-        pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0];
+        why = flyTo(setpoint.x, setpoint.y, setpoint.z, a.heading != null ? setpoint.yaw * D2R : null); syncSp();
       }
-      syncSp();
-      return { target: { x: r2(setpoint.x), y: r2(setpoint.y), z: r2(setpoint.z), heading: Math.round(setpoint.yaw) }, phase: flightPhaseText() };
+      if (why) throw new Error(why);
+      const d = fleet.active;
+      return { flying_to: d.routeRun?.what || null, message: d.routeMessage || '', target: { x: r2(setpoint.x), y: r2(setpoint.y), z: r2(setpoint.z), heading: Math.round(setpoint.yaw) }, phase: flightPhaseText() };
     } },
   latch: { desc: 'Work a latch (index from get_state): open (drop what it holds), close (grab what is within its reach), or fetch (fly to the nearest loose thing and pick it up: needs the navigation and the latch open).',
     params: obj({ latch: { type: 'integer' }, action: { type: 'string', enum: ['open', 'close', 'fetch'] } }, ['latch', 'action']),

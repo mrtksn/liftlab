@@ -13,7 +13,7 @@ const roomNavigation = (() => {
     floorMappingUI.select(d);
     request++;
     if (owner) {
-      if (owner.routeRun) withDrone(owner,()=>endRoomFlight('Route stopped when selection changed.'));
+      if (owner.routeRun) withDrone(owner,()=>endFlyTo('Route stopped when selection changed.'));
       owner.preview={grid,planner,radius,source,version,points,route,z:slice.value,
         status:get('Status').textContent,description:get('Source').textContent};
     }
@@ -32,12 +32,12 @@ const roomNavigation = (() => {
     if (!owner || owner!==fleet.active) return;
     const run=owner.routeRun;
     const why=!grid?'Choose a map to plan a route.':version==null?'Survey coordinates need World alignment before flight.':
-      version!==roomWorldVersion() || radius!==mapperRadius()?'Reload the snapshot after World or clearance changes.':routeUnavailable();
+      version!==roomWorldVersion() || radius!==mapperRadius()?'Reload the snapshot after World or clearance changes.':flyToUnavailable();
     get('Fly').disabled=!!run || !route || !!why;
     get('Stop').disabled=!run;
     get('Here').disabled=version==null || !!run;
-    get('Flight').textContent=run?'Following point '+(run.index+1)+' of '+run.route.turns.length+' using simulated position.':
-      [owner.routeMessage,why || 'Use Start at drone, then pick a destination. Following uses simulated position. Pi position hold follows level routes and needs pilot altitude control.'].filter(Boolean).join(' ');
+    get('Flight').textContent=run?'Following point '+(run.index+1)+' of '+run.points.length+'.':
+      [owner.routeMessage,why || 'Use Start at drone, then pick a destination.'].filter(Boolean).join(' ');
   }
   function sizeCanvas() {
     const [nx,ny,nz]=grid.n;
@@ -81,10 +81,10 @@ const roomNavigation = (() => {
     get('Save').disabled=!route;
     refresh();
   }
-  function clear() { endRoomFlight('Route cleared.'); owner.routeMessage=''; points=[];route=null;say('Select a clear start cell.');draw(); }
+  function clear() { endFlyTo('Route cleared.'); owner.routeMessage=''; points=[];route=null;say('Select a clear start cell.');draw(); }
   function load(map,name,world=true) {
     request++;
-    endRoomFlight("Map changed.");
+    endFlyTo("Map changed.");
     version=world?roomWorldVersion():null;
     if (!map) throw Error('No map available. Check the map reach or start the camera mapper.');
     radius=mapperRadius();
@@ -97,7 +97,7 @@ const roomNavigation = (() => {
     get('Panel').hidden=false;clear();
   }
   function error(e) {
-    endRoomFlight('Map unavailable.'); grid=planner=route=null; points=[]; refresh();
+    endFlyTo('Map unavailable.'); grid=planner=route=null; points=[]; refresh();
     get('Panel').hidden=true;get('Source').textContent='';say(e.message);
   }
   get('World').onclick=()=>{try {load(mapperBuild(S.p,false),'World');} catch(e){error(e);}};
@@ -130,7 +130,7 @@ const roomNavigation = (() => {
     owner.routeMessage=startRoomFlight(grid,planner,route,version,radius);
     refresh();
   };
-  get('Stop').onclick=()=>{endRoomFlight('Route stopped.');refresh();};
+  get('Stop').onclick=()=>{endFlyTo('Route stopped.');refresh();};
   canvas.onclick=e=>{
     const rect=canvas.getBoundingClientRect(), [nx,ny]=grid.n;
     const x=Math.floor((e.clientX-rect.left)*nx/rect.width), y=ny-1-Math.floor((e.clientY-rect.top)*ny/rect.height);

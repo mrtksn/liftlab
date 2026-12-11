@@ -142,7 +142,7 @@ function simCalibrated(project) {
 }
 // Reset into Hover: the simulator presses Run, Arm and Take off, each once the program is ready for it (its phase:
 // 0 disarmed, 2 armed and idling). Any of them pressed by hand, or Stop, ends it.
-function simLaunch() { const R = brt.rt; if (R && R.C.pi?.layout && R.C.panel.pi?.show.includes('phase') && rtPilotKnob('arm') && rtPilotKnob('fly')) R.launch = { t: 0, at: 0 }; }
+function simLaunch() { const R = brt.rt, ok = !!(R && R.C.pi?.layout && R.C.panel.pi?.show.includes('phase') && rtPilotKnob('arm') && rtPilotKnob('fly')); if (ok) R.launch = { t: 0, at: 0 }; return ok; }
 function simLaunchStep(R, dt) {
   const L = R.launch; if (!L) return; L.t += dt; if (L.t < L.at) return;
   const phase = R.pi.show[R.C.panel.pi.show.indexOf('phase')] || 0, set = role => { const k = rtPilotKnob(role).k; R.knobs[k.name] = k.max; };
@@ -275,7 +275,6 @@ function piStep(R, kv, flow, F) {
   const fc = tel ? [0, fg & 1 ? 1 : 0, (fg & 4) && !(fg & 3) ? 1 : 0, ...Array.from(tel.slice(12, 18))] : [1e3, 0, 0, 0, 0, 0, 0, 0, 0];
   const show = R.C.panel.show.map((_, i) => tel && i < nShow ? tel[11 + 21 + nOut + i] : 0);
   const s = [R.t, 0, P.panic ? 1 : 0, ...fl, flow ? 1 : 0, flow ? flow[9] : 0, ...fc, ...show];
-  if (R.routeCommand) applyRoomCommand(R,kv);
   const res = P.run.run(s, kv, dt);
   for (const g of res.logs || []) {
     piLog(R, P.step, g.site, g.floats);

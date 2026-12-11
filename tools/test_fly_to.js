@@ -1,0 +1,30 @@
+'use strict';
+// Fly to a point (js/fly-to.js) with the flight program (defaults/programs/flight-pi.json) on the bench: a target with
+// a height and a heading, a route through a map, Home, and what ends it.
+const { flightBench } = require('./flight_pi_bench.js');
+const fs = require('fs'), path = require('path'), vm = require('vm');
+let bad = 0; const CHECK = (ok, what) => { if (!ok) bad++; console.log((ok ? 'ok   ' : 'FAIL ') + what); };
+const F = flightBench(), B = F.B, d = {}, D2R = Math.PI / 180;
+const rt = { C: F.C, pi: B.pi, knobs: F.k }, qz = () => { const y = B.drone.attitude().yaw; return [Math.cos(y), 0, 0, Math.sin(y)]; };
+const pilotSrc = fs.readFileSync(path.join(__dirname, '../js/pilot.js'), 'utf8'), from = pilotSrc.indexOf('function pilotSticks('), sticks = pilotSrc.slice(from, pilotSrc.indexOf('\n}\n', from) + 3);
+const ctx = vm.createContext({ fleet: { active: d, selected: d }, terrain: { ver: 1 }, worldObjects: { ver: 0 }, S: B.drone, spawnAt: [0, 0, 0], brt: { rt }, D2R, mapperRadius: () => 0.1,
+  droneOn: () => false, pilot: { held: new Map(), level: 'normal' }, pilotSpeed: () => ({ stick: 0.5 }), isHeld: () => false, clamp: (v, a, b) => Math.max(a, Math.min(b, v)), qmat: qz, STICK_THROTTLE_RATE: 0.5 });
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/fly-to.js'), 'utf8') + sticks, ctx);
+const go = sec => { for (let i = 0; i < sec / 0.02 && d.routeRun; i++) { ctx.stepFlyTo(0.02); ctx.pilotSticks(rt, 0.02); F.run(0.02); } ctx.pilotSticks(rt, 0.02); };
+const off = p => Math.hypot(...p.map((v, k) => v - B.drone.p[k])), at = () => [...B.drone.p].map(v => v.toFixed(2)).join(', ');
+CHECK(/Take off/.test(ctx.flyTo(1, 0, 1)), 'on the ground: take off first');
+F.run(0.5); F.set({ sequential: 0, arm: 1 }); F.until(() => F.phase() === 2, 10); F.set({ fly: 1 }); F.until(() => F.show().holdState === 2 && F.phase() === 5, 20); F.run(1);
+CHECK(ctx.flyTo(1.5, -1, 1.3, 90 * D2R) === '', 'holding: it goes'); go(60);
+CHECK(/^Target reached/.test(d.routeMessage) && off([1.5, -1, 1.3]) < 0.12 && Math.abs(B.drone.attitude().yaw - Math.PI / 2) < 0.1, `a target, its height and heading: ${d.routeMessage} at ${at()} facing ${(B.drone.attitude().yaw / D2R).toFixed(0)}°`);
+F.run(3); CHECK(off([1.5, -1, 1.3]) < 0.15, `and stays there: ${at()}`);
+ctx.flyHome(); go(60);
+CHECK(/^Back where/.test(d.routeMessage) && Math.hypot(B.drone.p[0], B.drone.p[1]) < 0.12, `Home, facing as it did: ${at()}`);
+const grid = { n: [41, 41, 21], res: 0.1, origin: [-2.05, -2.05, 0], cells: new Uint8Array(41 * 41 * 21).fill(1) }, planner = require('../js/room-route.js').roomPlanner(grid, 0.1);
+const a = ctx.routeCell(grid, [...B.drone.p]), route = planner.plan(a, a + 5 + 41 * (4 + 41 * -3));
+CHECK(ctx.startRoomFlight(grid, planner, route, ctx.roomWorldVersion(), 0.1) === '', 'a route that also changes height starts'); go(90);
+CHECK(/^Route reached/.test(d.routeMessage) && off(route.waypoints.at(-1)) < 0.12, `${route.turns.length} points: ${d.routeMessage} at ${at()}`);
+ctx.flyTo(0, 0, 1); go(1); ctx.pilot.held.set('fwd', 1); go(1); ctx.pilot.held.clear();
+CHECK(d.routeMessage === 'You took over.' && rt.auto === null && F.k.pitch === 0, 'a key ends it, and its sticks go back to the middle');
+F.run(2); ctx.flyTo(0, 0, 1); go(0.5); B.cfg.flow.quality = 0.02; go(5);
+CHECK(/no longer holds/.test(d.routeMessage), 'position hold lost: it ends');
+console.log(bad ? bad + ' FAILED' : 'all ok'); process.exit(bad ? 1 : 0);

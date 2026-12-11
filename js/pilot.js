@@ -68,9 +68,9 @@ function releaseAll() {   // (a replay's own keys stay: the replay lets go of th
 }
 
 function pilotStep(dt) {
-  if (typeof stepRoomFlight === 'function' && fleet.active) {
+  if (fleet.active) {
     if (runtimeOn()) runtimeMapperStep();
-    stepRoomFlight(dt);
+    stepFlyTo(dt);
   }
   if (S.crashed || dt <= 0) { pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; return; }
   if (radioActive()) { pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; return; }   // the keys are the handset's sticks: the drone moves its own target
@@ -105,6 +105,7 @@ const STICK_THROTTLE_RATE = LL_DEFAULTS.settings.throttleKeyRate;   // [of the r
 function pilotSticks(R, dt) {
   if (!R.sticks) R.sticks = R.C.panel.knobs.filter(k => k.stick).map(k => ({ k, was: null }));
   if (!R.sticks.length) return;
+  if (R.auto) { for (const x of R.sticks) if (R.auto[x.k.stick] != null) { const k = x.k; R.knobs[k.name] = x.was = (k.min + k.max) / 2 + R.auto[k.stick] * (k.max - k.min) / 2; } return; }   // (fly-to.js has them)
   const h = c => isHeld(c) ? 1 : 0, reach = pilotSpeed(pilot.level).stick;
   const climb = h('up') - h('down'), want = { roll: h('right') - h('left'), pitch: h('fwd') - h('back'), yaw: h('yawR') - h('yawL'), climb };
   for (const x of R.sticks) {
@@ -115,7 +116,7 @@ function pilotSticks(R, dt) {
   }
 }
 function pilotHold() {
-  if (typeof endRoomFlight === "function") endRoomFlight("Pilot selected Hold.",false);   // hold where the flight software believes it is
+  endFlyTo('Holding here.');   // hold where the flight software believes it is
   if (typeof rtPilotDo === 'function' && rtPilotDo('hold')) { flashCtl('hold'); return; }   // the program's own Hold (its pilot "hold" button)
   if (!est.havePos) return;   // no position estimate (no navigation): nothing to hold
   if (radioActive()) { radioHold(); flashCtl('hold'); return; }   // the hold switch on the handset
@@ -125,7 +126,10 @@ function pilotHold() {
   pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0];
   flashCtl('hold');
 }
-function pilotHome() { const own = typeof rtPilotKnob === 'function' && (runtimeOn() || (typeof droneOn === 'function' && droneOn())); if (own && !rtPilotKnob('home')) { if (typeof cardNote === 'function') { cardNote('this program has no Home: fly it back, or land here', 'warn'); cardRender(true); } return; } if (typeof endRoomFlight === "function") endRoomFlight("Pilot selected Home.",false); if (typeof rtPilotDo === 'function' && rtPilotDo('home')) { flashCtl('home'); return; } if (!hasTask("nav")) return; if (radioActive()) { radioHome(); flashCtl('home'); return; } const h = brt.home || spawnAt; setpoint.x = h[0]; setpoint.y = h[1]; setpoint.z = h[2] + 1.5; pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; flashCtl('home'); }
+function pilotHome() {   // the program's own Home (its pilot "home" button); without one, the simulated drone is flown there
+  const own = rtPilotKnob('home'), why = own ? (rtPilotDo('home'), '') : flyHome();
+  if (why) { cardNote(why, 'warn'); cardRender(true); } else flashCtl('home');
+}
 function setPilotLevel(k) {
   pilot.level = k;
   if (typeof droneUiActive === 'function' && !droneUiActive()) return;
