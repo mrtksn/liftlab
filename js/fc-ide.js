@@ -78,6 +78,7 @@ window.addEventListener('storage', e => {
     const ta = $('code'), at = ta.selectionStart, top = ta.scrollTop;
     if (srcOf(cur) == null) cur = 'tick';
     ta.value = srcOf(cur); ta.selectionStart = ta.selectionEnd = Math.min(at, ta.value.length); ta.scrollTop = top;
+    if (formOn()) FORM.refresh();
     compile();
   } else if (e.key === SK('sent')) loadSent();
 });
@@ -136,7 +137,7 @@ function compile() {
     if (!previous.has(JSON.stringify({ file, line, reason }))) liftlabConsole.write('error', 'FC lab compiler', reason, { file, line });
   }
   { const why = build ? rtDeadWhy(P0.files, build.C.panel) : deadWhy; if (why && why !== deadWhy) sys(why, true); deadWhy = why; }
-  showProblems(); fileList(); ctxShow(); gutter();
+  showProblems(); fileList(); ctxShow(); gutter(); if (formOn()) FORM.problems();
   const B = $('buildInfo');
   if (build) { B.className = 'ide-build'; B.textContent = `${Object.keys(P0.files).length} functions · ${build.bytes.toLocaleString()} bytes · ${build.C.P.fns.tick.maxSteps.toLocaleString()} steps at most a loop` + (build.piImg ? ` · the Pi: ${build.piBytes.toLocaleString()} bytes, ${build.C.panel.pi.hz} a second` : ''); }
   else { B.className = 'ide-build bad'; B.textContent = `${problems.length} problem${problems.length === 1 ? '' : 's'}`; }
@@ -203,11 +204,41 @@ function open(key) {
   cur = key; store.set('file', cur);
   $('code').value = srcOf(key);
   setText($('fileName'), SPECIAL[key] ? SPECIAL[key] : isLib(key) ? 'library · ' + key.slice(4) : key);
-  setText($('fileHint'), HINTS[key] || (isLib(key) ? 'kept on this computer, in no project: + in the Library puts it in this one' : 'a function: call it from tick or from another function'));
+  setText($('fileHint'), formOn() ? FORM_HINTS[key] : HINTS[key] || (isLib(key) ? 'kept on this computer, in no project: + in the Library puts it in this one' : 'a function: call it from tick or from another function'));
   fileList(); libList(); ctxShow(); gutter(); highlight(); $('code').scrollTop = 0;
+  viewShow();
+}
+// The panel and the constants: a form (the default) or their JSON, as chosen for each, remembered
+const FORM_HINTS = { '#panel': 'the knobs, their groups and the values tick shows', '#constants': 'numbers the functions read as C.name, by group' };
+const formable = key => key === '#panel' || key === '#constants';
+const viewOf = key => store.get('views', {})[key] === 'code' ? 'code' : 'form';
+const formOn = () => formable(cur) && viewOf(cur) === 'form';
+const FORM = fcFormMake({
+  host: $('formHost'), read: p => P0[p], files: () => P0.files, hasPi: () => P0.files.pi != null, problems: () => problems,
+  write(parts) {
+    if (parts.panel != null) P0.panel = parts.panel;
+    if (parts.constants != null) P0.constants = parts.constants;
+    if (parts.files) P0.files = { ...parts.files };
+    if (SPECIAL[cur]) $('code').value = srcOf(cur);
+    saved(); compileSoon(); changesShow();
+  },
+  toCode: () => setView('code'),
+});
+function setView(v) {
+  if (!formable(cur)) return;
+  const all = store.get('views', {}); all[cur] = v; store.set('views', all);
+  open(cur); if (v === 'code') $('code').focus();
+}
+function viewShow() {
+  const on = formOn(), seg = $('viewSeg');
+  seg.hidden = !formable(cur);
+  for (const b of seg.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === (on ? 'form' : 'code')));
+  $('formHost').closest('.ide-editor').classList.toggle('form', on); $('formHost').hidden = !on;
+  if (on) FORM.show(SPECIAL[cur]); else FORM.hide();
 }
 function goTo(key, line) {
   if (key !== cur) open(key);
+  if (line && formOn()) setView('code');
   if (!line) return;
   const ta = $('code'), lines = ta.value.split('\n'); let at = 0; for (let i = 0; i < line - 1 && i < lines.length; i++) at += lines[i].length + 1;
   ta.focus(); ta.setSelectionRange(at, at + (lines[line - 1] || '').length);
@@ -1169,6 +1200,8 @@ function ctxOpen(on, focus) {
 }
 $('ctxRail').addEventListener('click', () => ctxOpen(true, true));
 $('ctxFold').addEventListener('click', () => ctxOpen(false, true));
+for (const b of $('viewSeg').querySelectorAll('button')) b.addEventListener('click', () => setView(b.dataset.v));
+document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'i' && formOn()) { e.preventDefault(); e.stopImmediatePropagation(); FORM.find(); } }, true);
 document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'i') { e.preventDefault(); const on = $('ctxCard').classList.contains('open'); ctxOpen(!on || document.activeElement !== $('ctxFind'), true); } });
 ctxOpen(store.get('ctxOpen', true), false);
 

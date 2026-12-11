@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+'use strict';
+// The panel and the constants as forms in the FC lab (js/fc-ide-form.js): the form is what they open in, Code shows the
+// JSON; a form edit writes that one file back as LiftLab writes JSON, keeps what the form doesn't show, renames reach
+// the functions, the compiler's problems mark the row, and Undo takes each back.
+const assert=require('assert');
+const {serve,launch}=require('./browser.cjs');
+const server=serve();
+(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+try{
+  browser=await launch({args:['--enable-unsafe-swiftshader']});
+  const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];
+  page.on('pageerror',e=>errors.push(e.stack));page.on('dialog',d=>d.accept());await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
+  await page.goto('http://127.0.0.1:'+server.address().port+'/fc-ide.html');await page.evaluate(()=>localStorage.clear());
+  // the flight program, with a key of its own the form doesn't know
+  await page.evaluate(async()=>{const p=await (await fetch('/defaults/programs/flight-pi.json')).json(),P=JSON.parse(p.panel);P.mine={keep:'me'};
+    localStorage.setItem('fcide.project',JSON.stringify({files:p.files,panel:JSON.stringify(P,null,2)+'\n',constants:p.constants,bench:'{}'}));localStorage.setItem('fcide.file','"#panel"');});
+  await page.reload();await page.waitForFunction(()=>window.fcIde&&document.querySelectorAll('.fm-knob[data-knob]').length>0);
+  const P=()=>page.evaluate(()=>{const p=fcIde.P0();return {panel:p.panel,constants:p.constants,files:JSON.stringify(p.files)};});
+  const was=await P();
+  assert.strictEqual(await page.evaluate(()=>document.querySelector('#viewSeg [data-v=form]').getAttribute('aria-pressed')),'true','the panel opens as a form');
+  // a knob renamed: the functions follow, the rest of the panel as it was
+  const uses=(was.files.match(/knobs\.fwdSpeed\b/g)||[]).length;assert(uses>0);
+  await page.fill('[data-knob=fwdSpeed] .fm-name','fwdRate');await page.keyboard.press('Enter');
+  let now=await P();
+  assert.strictEqual((now.files.match(/knobs\.fwdRate\b/g)||[]).length,uses,'knobs.fwdSpeed renamed in the functions');
+  assert.strictEqual(now.panel,was.panel.replace('"name": "fwdSpeed"','"name": "fwdRate"'),'only the name changed, as LiftLab writes JSON: '+now.panel.slice(0,80));
+  assert.deepStrictEqual(JSON.parse(now.panel).mine,{keep:'me'},'a key of its own kept');assert.strictEqual(now.constants,was.constants,'the constants not touched');
+  // a slider made a switch: what a switch hasn't goes
+  await page.selectOption('[data-knob=fwdRate] select >> nth=0','switch');
+  const k=JSON.parse((await P()).panel).knobs.find(x=>x.name==='fwdRate');assert(!('min' in k)&&!('step' in k)&&k.kind==='switch'&&k.value===1,JSON.stringify(k));
+  // min over max: the compiler says so, on the row
+  await page.fill('[data-knob=turnDeg] .fm-n >> nth=0','999');
+  await page.waitForFunction(()=>document.querySelector('[data-knob=turnDeg]').classList.contains('bad')&&/max must be more than min/.test(document.querySelector('[data-problems]').textContent));
+  // Undo (⌘Z) back to the start
+  for(let i=0;i<3;i++)await page.click('[data-undo]');
+  assert.deepStrictEqual(await P(),was,'three undos: as it was');assert(await page.isDisabled('[data-undo]'));
+  await page.waitForFunction(()=>document.querySelector('[data-problems]').hidden);
+  // Code shows the JSON, and is remembered for the panel only
+  await page.click('#viewSeg [data-v=code]');assert.strictEqual(await page.inputValue('#code'),was.panel);
+  await page.click('#fileList li:has-text("constants")');await page.waitForSelector('.fm-const');
+  // a constant: its value, a list's item, renamed (the functions, its group and the design's link follow), deleted
+  await page.fill('[data-const=turnRate] .fm-n','75');
+  assert.strictEqual((await P()).constants,was.constants.replace('"turnRate": 60','"turnRate": 75'));
+  await page.fill('[data-const=levelZ] .fm-n >> nth=1','-0.5');assert.strictEqual(JSON.parse((await P()).constants).levelZ[1],-0.5);
+  await page.fill('[data-const=levelZ] .fm-n >> nth=1','x');assert.strictEqual(JSON.parse((await P()).constants).levelZ[1],-0.5,'not a number: not written');
+  assert(await page.evaluate(()=>document.querySelector('[data-const=levelZ] .fm-n:nth-child(2)').classList.contains('bad')));
+  await page.fill('[data-const=escMin] .fm-name','escStart');await page.keyboard.press('Enter');
+  now=await P();const C=JSON.parse(now.constants),PP=JSON.parse(now.panel);
+  assert(C.escStart!=null&&!('escMin' in C)&&Object.keys(C).indexOf('escStart')===Object.keys(JSON.parse(was.constants)).indexOf('escMin'),'renamed in its place');
+  assert(PP.design.escStart==='esc.min'&&!PP.design.escMin&&PP.tags.some(t=>t.constants&&'escStart' in t.constants),'its link to the design and its group follow');
+  assert(!/C\.escMin\b/.test(now.files)&&/C\.escStart\b/.test(now.files),'C.escMin renamed in the functions');
+  await page.waitForTimeout(500);assert.deepStrictEqual(await page.evaluate(()=>fcIde.status().problems),[],'it compiles');
+  await page.click('[data-const=escStart] [aria-label^=Delete]');assert(!('escStart' in JSON.parse((await P()).constants)),'deleted (after the question)');
+  // the panel's history is its own: undo here takes back the constants' edits alone
+  for(let i=0;i<4;i++)await page.click('[data-undo]');
+  assert.deepStrictEqual(await P(),was,'the constants as they were');
+  // JSON the form can't read: it says so, and Code mends it
+  await page.click('#viewSeg [data-v=code]');await page.fill('#code','{ oops');await page.click('#viewSeg [data-v=form]');
+  assert(/isn't JSON the form can read/.test(await page.textContent('.fm-note')));await page.click('.fm-note button');assert(await page.isHidden('#formHost'));
+  assert.deepStrictEqual(errors,[]);
+  console.log('ok: the panel and the constants as forms');
+}catch(e){console.error(e);process.exitCode=1;}finally{await browser?.close();server.close();}})();
