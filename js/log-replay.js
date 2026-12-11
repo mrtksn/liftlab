@@ -66,7 +66,7 @@ function logMotorU(E, f) {
 // E: a log on the page (flight-log-ui.js). Returns why it can't play, or ''
 async function logReplayOpen(E) {
   if (!fleet.ready || !fleet.selected) return 'Select a drone first: the replay moves it.';
-  if (liveOn() || droneOn()) return 'Disconnect from the drone first.';
+  if (droneOn()) return 'Disconnect from the drone first.';
   if (logReplay.opening) return ''; logReplay.opening = true;
   try {
     if (!E.path) {
@@ -78,7 +78,7 @@ async function logReplayOpen(E) {
       E.whyT = E.whys.map(w => w[0]); E.wordT = E.words.map(w => w[0]); E.picT = E.L.pics.map(p => p.t);
     }
   } catch (e) { console.error(e); return `It can't be played: ${e.message}.`; } finally { logReplay.opening = false; }
-  if (liveOn() || droneOn()) return 'Disconnect from the drone first.';   // (connected meanwhile)
+  if (droneOn()) return 'Disconnect from the drone first.';   // (connected meanwhile)
   logReplayClose(); if (rec.on) recordStop(); replayClose(); if (usbViewOn()) usbViewStop(false); if (editMode) setEditMode(false); if (worldEditOn()) worldEditSet(false);
   const C = E.C || DL_NOPANEL;
   Object.assign(logReplay, { E, t: 0, play: true, ended: false, i: -1, drone: fleet.selected, shown: {},
@@ -116,7 +116,7 @@ function logReplayFrame(dt) {
   const k = Math.max(0, i), n = Math.min(L.fc.t.length - 1, k + 1), span = L.fc.t[n] - L.fc.t[k], u = span > 0 ? clamp((X.t - L.fc.t[k]) / span, 0, 1) : 0, mix = a => a[k] + (a[n] - a[k]) * u;
   if (Number.isFinite(P.roll[k]) && Number.isFinite(P.pitch[k])) {
     const D = Math.PI / 180, turn = a => { let d = a[n] - a[k]; d -= 360 * Math.round(d / 360); return (a[k] + (Number.isFinite(d) ? d : 0) * u) * D; };
-    S.q = qnorm(liveQuat({ roll: turn(P.roll), pitch: turn(P.pitch), yaw: turn(P.yaw) }));
+    S.q = qnorm(eulerQuat({ roll: turn(P.roll), pitch: turn(P.pitch), yaw: turn(P.yaw) }));
   }
   const home = X.kept.home ||= spawnAt ? spawnAt.slice() : [0, 0, 0];
   S.p = [home[0] + mix(P.x), home[1] + mix(P.y), home[2] + mix(P.h)]; S.v = span > 0 ? [(P.x[n] - P.x[k]) / span, (P.y[n] - P.y[k]) / span, (P.h[n] - P.h[k]) / span] : [0, 0, 0]; S.w = [0, 0, 0];

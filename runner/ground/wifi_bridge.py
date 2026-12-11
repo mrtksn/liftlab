@@ -3,16 +3,16 @@
 
 A browser can't send UDP, and the Wi-Fi link (fc/radio_link.h, RLINK_WIFI) is UDP: the drone's Pi (dfb_pi --radio
 wifi,ap,CHANNEL or wifi,sta) takes the packet layer's packets (fc/plink.h) in datagrams on port 14570. So the page
-(js/live.js, "Connect to drone" with the Ground tab's link set to Wi-Fi) opens a WebSocket to this program on this
+(one that flies by the packet layer, not LiftLab's own) opens a WebSocket to this program on this
 computer, and each binary message is one packet: what the page sends goes to the drone in one datagram, and each
 datagram from the drone comes to the page in one message. Nothing is read or changed here: the packets are signed
 with the binding phrase at both ends (this program doesn't know it), so a page without the phrase flies nothing.
 
-    python3 runner/ground/wifi_bridge.py --drone 192.168.2.127          (the drone's Pi; :PORT if not 14570)
+    python3 runner/ground/wifi_bridge.py --drone raspberrypi.local      (the drone's Pi; :PORT if not 14570)
     python3 runner/ground/wifi_bridge.py --drone liftlab-drone.local --port 14571 --origin https://example.org
 
 It listens on 127.0.0.1 only (--port, 14571 by default): pages on this computer, opened from LiftLab's address
-(https://mrtksn.github.io), from a local server (http://localhost or 127.0.0.1, any port) or from a file, and any
+(defaults/site.json), from a local server (http://localhost or 127.0.0.1, any port) or from a file, and any
 --origin added. One page at a time: a second is refused while the first is connected. On connecting, the page gets
 one text message, {"drone": "HOST:PORT"}: where the packets go. Python 3 alone, no packages.
 
@@ -22,15 +22,24 @@ way, as they are; its text messages are JSON: {"command": "status"} goes to dfb_
 14560) as a line, and each answer comes back as {"reply": "..."}. It first gets {"lab": "HOST:PORT", "commands":
 "HOST:PORT"}.
 """
-import argparse, base64, hashlib, json, select, socket, struct, sys, threading, time
+import argparse, base64, hashlib, json, os, select, socket, struct, sys, threading, time
 
-DEFAULT_PORT = 14571
-DRONE_PORT = 14570                      # fc/radio_link.h RLINK_UDP_PORT
+def site():
+    """Where this copy of LiftLab lives (defaults/site.json); without it, only the pages every bridge lets in."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'defaults', 'site.json')) as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+
+SITE = site()
+BRIDGE, DRONE = SITE.get('bridge', {}), SITE.get('drone', {})
+DEFAULT_PORT = BRIDGE.get('port', 14571)
+DRONE_PORT = DRONE.get('radioPort', 14570)                # fc/radio_link.h RLINK_UDP_PORT
 MAX_PACKET = 1024                       # (plink's are 250 at most: PLINK_MTU)
-LAB_PORT = 14562                        # pi/lab_tap.h LAB_PORT
-COMMAND_PORT = 14560                    # dfb_pi --port
+LAB_PORT = DRONE.get('labPort', 14562)                    # pi/lab_tap.h LAB_PORT
+COMMAND_PORT = DRONE.get('commandPort', 14560)            # dfb_pi --port
 MAX_LAB = 2048                          # (lab datagrams: 1400 at most from the Pi, a 1 KB program piece to it)
-ORIGINS = ('https://mrtksn.github.io',)
+ORIGINS = tuple(BRIDGE.get('origins', ()))
 WS_GUID = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
 

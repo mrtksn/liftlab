@@ -47,7 +47,7 @@ function tsgApply(sugs) {
   const n = tuneFix(tuneOf());
   for (const { L, s } of sugs) if (s && !s.keep) for (const a of L.axes) { n.att.kR[a] = s.gains[0]; n.att.kW[a] = s.gains[1]; n.att.kI[a] = s.gains[2]; }
   setTuning(n, 'suggest:' + Date.now());
-  renderTuneSuggest(typeof liveOn === 'function' && liveOn() ? 'Set. On the real drone they go with its program: Computers → Install, Send this design (until its board restarts).' : 'Set: the simulator flies on them now. On the real drone they go with its program (Computers → Install, Send this design).');
+  renderTuneSuggest('Set: the simulator flies on them now.');
 }
 
 function renderTuneSuggest(msg = '') {
@@ -66,8 +66,8 @@ function renderTuneSuggest(msg = '') {
     el('label', { class: 'field' }, el('span', { text: 'ESC + loop delay (ms)' }), delIn),
     tsg.lag != null || tsg.delay != null ? UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'tsg-lag-reset', text: cfg.motorTiming ? 'As measured' : 'From the motors', onclick: () => { tsg.lag = null; tsg.delay = null; renderTuneSuggest(); } }) : null));
   box.append(el('p', { class: 'hint', text: [
-    m.lagFrom === 'typed' ? 'Spin-up: as typed.' : m.lagFrom === 'rope' ? 'Spin-up: measured on the rope (Rope spin test).' : `Spin-up: the slowest motor near hover (${m.lagFrom}), from its physical model (KV, resistance, rotor inertia, prop); the Rope spin test measures it.`,
-    m.delayFrom === 'typed' ? 'Delay: as typed.' : m.delayFrom === 'rope' ? 'Delay: measured on the rope, and a control step.' : 'Delay: a control step, the ESC\'s pulse and the gyro\'s filter, assumed (the Rope spin test measures it).',
+    m.lagFrom === 'typed' ? 'Spin-up: as typed.' : m.lagFrom === 'rope' ? 'Spin-up: measured on the rope.' : `Spin-up: the slowest motor near hover (${m.lagFrom}), from its physical model (KV, resistance, rotor inertia, prop)`+'.',
+    m.delayFrom === 'typed' ? 'Delay: as typed.' : m.delayFrom === 'rope' ? 'Delay: measured on the rope, and a control step.' : 'Delay: a control step, the ESC\'s pulse and the gyro\'s filter, assumed.',
     m.measured ? `Strength: measured on the scale, so known within ${Math.round((1 - m.strengths[0]) * 100)}%.` : `Strength: only described on the motor cards, so the real motors may be anywhere from ${m.strengths[0]}× to ${m.strengths[2]}× as strong; the gains must keep a margin across all of it (Motor thrust measures it).`,
     m.firm.rp ? `Roll and pitch must also be firm enough (${m.firm.rp.toFixed(2)} Hz or more): ${tsgFirmWhy(m)}.` : '',
   ].join(' ') }));

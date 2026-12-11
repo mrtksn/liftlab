@@ -208,8 +208,8 @@ function scalGRender() {
       el('p', { class: 'ui-status' + (scalG.tone ? ' ' + scalG.tone : ''), role: 'status', text: scalG.msg }));
     const tools = el('div', { class: 'design-tools' });
     if (r && !r.error && r.ok && !scal.applied) tools.append(UI.button({ class: 'btn sm', type: 'button', text: 'Apply', onclick: () => { scalApply(); scalGSync(); } }));
-    if (scal.applied && scalWhere() === 'live' && typeof cardRadioPi === 'function' && cardRadioPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', disabled: scalUploading() || undefined, text: scalUploading() ? 'Uploading…' : 'Upload settings', onclick: scalUpload }));
-    tools.append(UI.button({ class: 'btn sm', type: 'button', text: 'Close', title: scalUploading() ? 'The upload goes on; the drone card shows it' : null, onclick: () => { scalG.done = false; scalGRender(); } }));
+    if (scal.applied && scalWhere() === 'live' && typeof cardRadioPi === 'function' && cardRadioPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', disabled: scalUploading() || undefined, text: scalUploading() ? 'Sending…' : 'Send wiring', onclick: scalUpload }));
+    tools.append(UI.button({ class: 'btn sm', type: 'button', text: 'Close', title: scalUploading() ? 'It goes on; the drone card shows it' : null, onclick: () => { scalG.done = false; scalGRender(); } }));
     box.append(tools);
   }
 }

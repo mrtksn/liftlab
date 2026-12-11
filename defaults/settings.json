@@ -1,0 +1,33 @@
+{
+  "speeds": {
+    "gentle": { "label": "Gentle", "h": 1, "v": 0.6, "yaw": 45, "stick": 0.35 },
+    "normal": { "label": "Normal", "h": 3, "v": 1.5, "yaw": 90, "stick": 0.65 },
+    "sport": { "label": "Sport", "h": 6, "v": 3, "yaw": 150, "stick": 1 }
+  },
+  "throttleKeyRate": 0.5,
+  "batteryLow": 3.3,
+  "cardButtons": [
+    { "label": "Arm", "on": "Armed", "act": "arm" },
+    { "label": "Take off", "on": "Land", "act": "fly" },
+    { "label": "Hold here", "act": "hold" },
+    { "label": "Home", "act": "home" },
+    { "label": "Set level", "act": "knob", "knob": "setLevel", "confirm": true },
+    { "label": "Send wiring", "act": "upload", "confirm": true },
+    { "label": "Compare", "act": "compare" }
+  ],
+  "motorTest": { "throttle": 0.1, "step": 0.01, "calibrateLeast": 0.05, "calibrateMost": 0.3 },
+  "calibration": {
+    "imu": { "minTilt": 20, "maxOff": 0.01, "span": 1.2, "noseUp": 30, "within": 45, "upsideWithin": 30, "againWithin": 1.8, "hold": 1.5, "handTurn": 0.25, "handShake": 1.5, "handDrift": 3 },
+    "flow": { "turned": 25, "readings": 200, "fit": 0.8, "skew": 0.2, "steady": 1, "scaleOff": 0.25, "quality": 0.3, "giveUp": 90, "apart": 5 }
+  },
+  "ai": {
+    "use": "openai",
+    "services": {
+      "openai": { "label": "OpenAI", "url": "https://api.openai.com/v1", "model": "gpt-4.1-mini" },
+      "openrouter": { "label": "OpenRouter", "url": "https://openrouter.ai/api/v1", "model": "openai/gpt-4.1-mini" },
+      "ollama": { "label": "Ollama (this computer)", "url": "http://localhost:11434/v1", "model": "qwen2.5:7b", "noKey": true },
+      "lmstudio": { "label": "LM Studio (this computer)", "url": "http://localhost:1234/v1", "model": "", "noKey": true },
+      "custom": { "label": "Other (OpenAI-compatible)", "url": "", "model": "" }
+    }
+  }
+}

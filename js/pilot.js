@@ -11,11 +11,6 @@
 //   1 / 2 / 3   gentle / normal / sport  C       chase camera
 //   G           the chosen latch: drop what it holds, or close on what's in reach (cargo-ui.js)
 
-const PILOT_LEVELS = {
-  gentle: { label: 'Gentle', h: 1, v: 0.6, yaw: 45 },   // max horizontal m/s, vertical m/s, turn °/s
-  normal: { label: 'Normal', h: 3, v: 1.5, yaw: 90 },
-  sport: { label: 'Sport', h: 6, v: 3, yaw: 150 },
-};
 const PILOT_ACCEL = 3;                  // how fast the commanded velocity ramps [m/s²]
 const PILOT_TICK = 20;                  // the target moves every 20 physics steps (10 ms), whatever the frame rate
 const PILOT_BOX = { xy: 25, zMin: 0.15, zMax: 15 };   // (as the drone's own box, rc_core.c: low enough to reach a parcel)
@@ -81,7 +76,7 @@ function pilotStep(dt) {
   if (radioActive()) { pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; return; }   // the keys are the handset's sticks: the drone moves its own target
   const sv = brt.superView;   // the supervisor bringing it home or down: the navigation flies that by itself
   if ((sv && sv.mode >= 2) || (brt.navOut && brt.navOut.landed)) { pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; return; }
-  const L0 = PILOT_LEVELS[pilot.level], L = sv && sv.lim.speed > 0 ? { ...L0, h: Math.min(L0.h, sv.lim.speed) } : L0;   // the supervisor's speed limit
+  const L0 = pilotSpeed(pilot.level), L = sv && sv.lim.speed > 0 ? { ...L0, h: Math.min(L0.h, sv.lim.speed) } : L0;   // the supervisor's speed limit
   const f = (isHeld('fwd') ? 1 : 0) - (isHeld('back') ? 1 : 0);
   const l = (isHeld('left') ? 1 : 0) - (isHeld('right') ? 1 : 0);
   const u = (isHeld('up') ? 1 : 0) - (isHeld('down') ? 1 : 0);
@@ -106,11 +101,11 @@ function pilotStep(dt) {
 // climb rate, Climb and Descend too) spring back
 // to the middle, and go as far as the flying level lets them (Gentle, Normal, Sport). A slider moved on the panel
 // keeps its value until a key moves it again.
-const STICK_REACH = { gentle: 0.35, normal: 0.65, sport: 1 }, STICK_THROTTLE_RATE = 0.5;   // [of the range a second]
+const STICK_THROTTLE_RATE = LL_DEFAULTS.settings.throttleKeyRate;   // [of the range a second]
 function pilotSticks(R, dt) {
   if (!R.sticks) R.sticks = R.C.panel.knobs.filter(k => k.stick).map(k => ({ k, was: null }));
   if (!R.sticks.length) return;
-  const h = c => isHeld(c) ? 1 : 0, reach = STICK_REACH[pilot.level] || STICK_REACH.normal;
+  const h = c => isHeld(c) ? 1 : 0, reach = pilotSpeed(pilot.level).stick;
   const climb = h('up') - h('down'), want = { roll: h('right') - h('left'), pitch: h('fwd') - h('back'), yaw: h('yawR') - h('yawL'), climb };
   for (const x of R.sticks) {
     const k = x.k, span = k.max - k.min;
@@ -122,7 +117,6 @@ function pilotSticks(R, dt) {
 function pilotHold() {
   if (typeof endRoomFlight === "function") endRoomFlight("Pilot selected Hold.",false);   // hold where the flight software believes it is
   if (typeof rtPilotDo === 'function' && rtPilotDo('hold')) { flashCtl('hold'); return; }   // the program's own Hold (its pilot "hold" button)
-  if (typeof liveOn === 'function' && liveOn()) { radioHold(); flashCtl('hold'); return; }   // the real drone's hold switch
   if (!est.havePos) return;   // no position estimate (no navigation): nothing to hold
   if (radioActive()) { radioHold(); flashCtl('hold'); return; }   // the hold switch on the handset
   const hub = est.p;
@@ -131,11 +125,31 @@ function pilotHold() {
   pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0];
   flashCtl('hold');
 }
-function pilotHome() { if (typeof endRoomFlight === "function") endRoomFlight("Pilot selected Home.",false); if (typeof rtPilotDo === 'function' && rtPilotDo('home')) { flashCtl('home'); return; } if (!hasTask("nav")) return; if (typeof liveOn === 'function' && liveOn()) { radioHome(); flashCtl('home'); return; } if (radioActive()) { radioHome(); flashCtl('home'); return; } const h = brt.home || spawnAt; setpoint.x = h[0]; setpoint.y = h[1]; setpoint.z = h[2] + 1.5; pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; flashCtl('home'); }
+function pilotHome() { const own = typeof rtPilotKnob === 'function' && (runtimeOn() || (typeof droneOn === 'function' && droneOn())); if (own && !rtPilotKnob('home')) { if (typeof cardNote === 'function') { cardNote('this program has no Home: fly it back, or land here', 'warn'); cardRender(true); } return; } if (typeof endRoomFlight === "function") endRoomFlight("Pilot selected Home.",false); if (typeof rtPilotDo === 'function' && rtPilotDo('home')) { flashCtl('home'); return; } if (!hasTask("nav")) return; if (radioActive()) { radioHome(); flashCtl('home'); return; } const h = brt.home || spawnAt; setpoint.x = h[0]; setpoint.y = h[1]; setpoint.z = h[2] + 1.5; pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; flashCtl('home'); }
 function setPilotLevel(k) {
   pilot.level = k;
   if (typeof droneUiActive === 'function' && !droneUiActive()) return;
   document.querySelectorAll('[data-level]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.level === k)));
+  pilotSpeedTitles();
+}
+// A program flies on its own speeds: of these it takes how far the keys move its sticks
+const pilotSticksOnly = () => typeof runtimeOn === 'function' && (runtimeOn() || (typeof droneOn === 'function' && droneOn()));
+function pilotSpeedTitles() {
+  document.querySelectorAll('[data-level]').forEach((b, i) => { const L = pilotSpeed(b.dataset.level); b.title = `${pilotSticksOnly() ? `The keys move the sticks to ${Math.round(L.stick * 100)}%` : `At most ${L.h} m/s`} (${i + 1})`; });
+}
+function pilotSpeedsOpen() { pilotSpeedsDraw(); const d = $('#speedsDlg'); if (!d.open) d.showModal(); }
+function pilotSpeedsDraw() {
+  const own = pilotSticksOnly(), fields = Object.entries(PILOT_FIELDS).filter(([f]) => own ? f === 'stick' : f !== 'stick'), box = $('#speedsBody'); box.textContent = '';
+  setText($('#speedsWhat'), own ? 'How far a key moves the program\'s sticks. What a full stick asks for is in the program: Tuning, Stick strength.' : 'The fastest it flies at each one. Saved in this design.');
+  box.append(el('table', { class: 'speeds-tab' }, el('thead', {}, el('tr', {}, el('th', {}), ...fields.map(([, [n, u]]) => el('th', { scope: 'col', text: `${n} [${u}]` })))),
+    el('tbody', {}, ...Object.entries(PILOT_LEVELS).map(([k, L]) => el('tr', {}, el('th', { scope: 'row', text: L.label }), ...fields.map(([f, [n, u, lo, hi]]) => {
+      const pct = u === '%' ? 100 : 1, i = UI.input({ type: 'number', min: lo * pct, max: hi * pct, step: 'any', value: +(pilotSpeed(k)[f] * pct).toFixed(3), 'aria-label': `${L.label}: ${n} [${u}]`, 'data-speed': k + '.' + f });
+      i.addEventListener('change', () => {
+        const v = +i.value / pct, ok = i.value.trim() !== '' && v >= lo && v <= hi; if (!ok) { i.value = +(pilotSpeed(k)[f] * pct).toFixed(3); return; }
+        cfg.speeds = pilotSpeedsFix({ ...cfg.speeds, [k]: { ...cfg.speeds?.[k], [f]: v } }) || undefined; undoKey = 'speed.' + k + f; pilotSpeedTitles(); save();
+      });
+      return el('td', {}, i);
+    }))))));
 }
 function flashCtl(id) { const b = document.querySelector(`[data-act="${id}"]`); if (!b) return; b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
 
@@ -162,7 +176,7 @@ let resetHold=null;
 function cancelResetHold() { if(resetHold)clearTimeout(resetHold.timer);resetHold=null; }
 window.addEventListener('keydown',e=>{
   if(e.code!=='KeyR' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || ownsKey(e.target,e) || document.querySelector('dialog[open]'))return;
-  if(typeof fleet==='undefined' || !fleet.ready || liveOn())return;
+  if(typeof fleet==='undefined' || !fleet.ready)return;
   e.preventDefault();if(e.repeat || resetHold)return;
   const hold=resetHold={owner:fleet.selected,fired:false,timer:null};
   hold.timer=setTimeout(()=>{if(resetHold!==hold)return;hold.fired=true;userWorldReset();},RESET_HOLD_MS);
@@ -220,5 +234,7 @@ function bindPads() {
   document.querySelector('[data-act="hold"]').addEventListener('click', () => userAction('hold'));
   document.querySelector('[data-act="home"]').addEventListener('click', () => userAction('home'));
   document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => userAction('level', b.dataset.level)));
+  $('#speedsBtn').addEventListener('click', pilotSpeedsOpen); $('#speedsClose').addEventListener('click', () => $('#speedsDlg').close());
+  $('#speedsReset').addEventListener('click', () => { delete cfg.speeds; save(); pilotSpeedsDraw(); pilotSpeedTitles(); });
   setPilotLevel(pilot.level);
 }

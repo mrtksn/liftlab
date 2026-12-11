@@ -6,24 +6,24 @@
 // what a board sends another over their link (after the link's delay), and the pilot.
 //
 // Tasks:
-//   core   the flight core (fc_core.c), 1 kHz: attitude, control, mixing, arming and the failsafes. It needs exact
+//   core   the flight control (fc_core.c), 1 kHz: attitude, control, mixing, arming and the failsafes. It needs exact
 //          timing, so it runs on a microcontroller (an ESP32). At most one; an unassigned core leaves outputs idle.
 //   nav    the navigation (nav_core.c), 100 Hz: position from GPS, optical flow and the barometer, and holding or
-//          moving it. It sends the flight core guided commands (an acceleration and a heading). On a Pi it talks to
+//          moving it. It sends the flight control guided commands (an acceleration and a heading). On a Pi it talks to
 //          the ESP32 over the serial link (runner/pi/dfb_pi.c); it can also run on the ESP32 itself.
-//   learn  the learning (learn_core.c), on the flight core's 200 Hz telemetry: what each motor and servo really
+//   learn  the learning (learn_core.c), on the flight control's 200 Hz telemetry: what each motor and servo really
 //          does, in flight, in a hover calibration, or from a throw. It needs a Linux computer (a Pi).
 //   super  the health supervisor (super_core.c), 10 Hz: failing, weakened or hot parts, and how to fly on what's
 //          left. On a Pi, with the health sensors wired to it.
 //   tlm    telemetry and the pilot's radio (tlm_core.c, rc_core.c): the board the ExpressLRS receiver is wired to.
-//          Its channels fly the drone (to the flight core, or to the navigation's board); every task's telemetry
+//          Its channels fly the drone (to the flight control, or to the navigation's board); every task's telemetry
 //          comes to it and goes down the radio as CRSF frames, within the link's budget. Usually the flight
 //          controller (where receivers go: the sticks then don't depend on the Pi), it can be on the Pi instead.
 //          Without it the simulator's pilot reaches the boards directly, as over a cable.
 //   cargo  the latches (cargo_core.c), 50 Hz: drives each latch open or closed on the pilot's command (the radio's
 //          LATCH command, or the simulator's buttons as over a cable), reads their load switches, and reports them.
 //          Any board: a third ESP32 just for the latches, the flight controller, or the Pi (dfb_pi --latch).
-// Without navigation the pilot flies the flight core directly, in angle mode (the sticks lean the drone).
+// Without navigation the pilot flies the flight control directly, in angle mode (the sticks lean the drone).
 // Each board loads a program with the formulas of its tasks.
 //
 // On the ground: the command module (runner/ground/ground_core.c), the pilot's side of the radio, when the drone has
@@ -48,24 +48,24 @@ const BOARD_KINDS = {
 const GROUND = { label: 'Command module', hz: 250, formulas: RN_TASK_FORMULAS.ground,
   what: 'The pilot\'s side of the radio, wired to the ExpressLRS transmitter module (or its own ESP-NOW or Wi-Fi): buttons, sticks or your own code in, channels and commands up (through its stickInput formula), the telemetry decoded and checked (groundAlerts).' };
 const TASKS = {
-  core: { label: 'Flight core', hz: 1000, mcuOnly: true, formulas: RN_TASK_FORMULAS.core,
+  core: { label: 'Flight control', hz: 1000, mcuOnly: true, formulas: RN_TASK_FORMULAS.core,
     what: 'Attitude, control and mixing at the board\'s flight-loop rate, arming and the failsafes. It needs exact timing, so it runs on a microcontroller.' },
   nav: { label: 'Navigation', hz: 100, formulas: RN_TASK_FORMULAS.nav,
-    what: 'Where the drone is (GPS, optical flow, barometer) and holding or moving its position. It tells the flight core which way to accelerate and where to face. Without it you fly in angle mode: the keys lean the drone.' },
+    what: 'Where the drone is (GPS, optical flow, barometer) and holding or moving its position. It tells the flight control which way to accelerate and where to face. Without it you fly in angle mode: the keys lean the drone.' },
   learn: { label: 'Learning', hz: 200, piOnly: true, formulas: RN_TASK_FORMULAS.learn,
-    what: 'Learns what each motor and servo really does: in flight, in a hover calibration, or from a throw (the throw start). It asks the flight core for test moves and tells it which model to fly on. Needs a Linux computer: the throw\'s fit alone keeps about 300 KB.' },
+    what: 'Learns what each motor and servo really does: in flight, in a hover calibration, or from a throw (the throw start). It asks the flight control for test moves and tells it which model to fly on. Needs a Linux computer: the throw\'s fit alone keeps about 300 KB.' },
   super: { label: 'Health supervisor', hz: 10, piOnly: true, formulas: RN_TASK_FORMULAS.super,
-    what: 'Watches for failing, weakened or overheating parts (from the flight core\'s data stream and the health sensors wired to its board), takes them out of the flight core\'s table or caps them, and decides how to fly on what\'s left: carefully, home, or straight down.' },
+    what: 'Watches for failing, weakened or overheating parts (from the flight control\'s data stream and the health sensors wired to its board), takes them out of the flight control\'s table or caps them, and decides how to fly on what\'s left: carefully, home, or straight down.' },
 };
 TASKS.tlm = { label: 'Telemetry & radio', hz: 200, formulas: [],
-  what: 'The pilot\'s radio is on this board: an ExpressLRS receiver wired to it, or its own ESP-NOW or Wi-Fi (the Ground tab picks the link). Its channels fly the drone; the other tasks\' telemetry comes here and goes down the radio, as much as the link has room for. About 16 KB of an ESP32\'s memory.' };
+  what: 'The pilot\'s radio is on this board: an ExpressLRS receiver wired to it, or its own ESP-NOW or Wi-Fi (Ground picks the link). Its channels fly the drone; the other tasks\' telemetry comes here and goes down the radio, as much as the link has room for. About 16 KB of an ESP32\'s memory.' };
 TASKS.cargo = { label: 'Cargo', hz: 50, formulas: [],
   what: 'The latches are wired to this board: it opens and closes them on the pilot\'s command (the radio, or the buttons on the view) and reports what they hold. Any board will do: the flight controller, the Pi, or an ESP32 of its own.' };
 // What a board runs (its settings; docs/apps.md): formulas (its duties and formula programs, on the step runner),
 // WebAssembly apps (apps.js, on its app host), native apps (Pi only: C built on the Pi, Python). A microcontroller runs
 // one of the first two (it decides its firmware); a Linux computer any of them together.
 const RUNTIMES = {
-  formulas: { label: 'Formulas', what: 'its duties (flight core, navigation, …) and formula programs' },
+  formulas: { label: 'Formulas', what: 'its duties (flight control, navigation, …) and formula programs' },
   wasm: { label: 'WebAssembly apps', what: 'C apps compiled here, on the board\'s WebAssembly runtime' },
   native: { label: 'Native apps', what: 'C built on the Pi, and Python', linuxOnly: true },
 };
@@ -87,28 +87,28 @@ function computers() {
 }
 // The drone card's buttons (drone-card.js), the command module's: what each does (act), its label (and its label while
 // on, for the switches), the text a "send" sends up the radio, and whether a second press is wanted (confirm).
-const CARD_ACTS = ['arm', 'fly', 'hold', 'home', 'send', 'upload', 'compare', 'disconnect'];
+const CARD_ACTS = ['arm', 'fly', 'hold', 'home', 'knob', 'send', 'upload', 'compare'];
 const CARD_TEXT_MAX = 57;                                            // (rc_core.h RC_TEXT)
-const CARD_BUTTONS_DEFAULT = [
-  { label: 'Arm', on: 'Armed', act: 'arm' }, { label: 'Take off', on: 'Land', act: 'fly' }, { label: 'Hold', act: 'hold' }, { label: 'Home', act: 'home' },
-  { label: 'Level here', act: 'send', cmd: 'level', confirm: true }, { label: 'Safety off', act: 'send', cmd: 'safety off', confirm: true },
-  { label: 'Safety on', act: 'send', cmd: 'safety on' }, { label: 'Upload settings', act: 'upload', confirm: true }, { label: 'Compare', act: 'compare' }, { label: 'Disconnect', act: 'disconnect' },
-];
+const CARD_BUTTONS_DEFAULT = LL_DEFAULTS.settings.cardButtons;   // (defaults/settings.json)
 function fixCardButtons(list) {
   if (!Array.isArray(list)) return null;
   const txt = (s, n) => String(s ?? '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, n);
-  return list.filter(b => b && CARD_ACTS.includes(b.act)).slice(0, 24).map(b => {
-    // (Upload settings was Upload design; a button with no label of its own says what it does)
+  // (saved before 2026-12-11: "level" is the program's own Set level now; the Pi refuses the old flight stack's others)
+  const was = b => b && b.act === 'send' && /^level$/.test(String(b.cmd).trim()) ? { label: /^level( here)?$/i.test(String(b.label).trim()) ? 'Set level' : b.label, act: 'knob', knob: 'setLevel', confirm: true } : b;
+  const gone = b => b.act === 'send' && /^(level|safety|health)\b/.test(String(b.cmd).trim());
+  return list.map(was).filter(b => b && CARD_ACTS.includes(b.act) && !gone(b)).slice(0, 24).map(b => {
+    // (Send wiring was Upload settings, and Upload design; a button with no label of its own says what it does)
     let label = txt(b.label, 24);
-    if (b.act === 'upload' && (!label || /^upload( design)?$/i.test(label))) label = 'Upload settings';
+    if (b.act === 'upload' && (!label || /^upload( design| settings)?$/i.test(label))) label = 'Send wiring';
     const o = { label: label || b.act, act: b.act };
     if ((b.act === 'arm' || b.act === 'fly') && txt(b.on, 24)) o.on = txt(b.on, 24);
     if (b.act === 'send') o.cmd = txt(b.cmd, CARD_TEXT_MAX);
+    if (b.act === 'knob') o.knob = /^[A-Za-z_$][\w$]*$/.test(b.knob || '') ? b.knob : 'setLevel';
     if (b.confirm) o.confirm = true;
     return o;
   });
 }
-// Keep it valid: known kinds, one flight core on a microcontroller, the Pi's tasks on Linux computers, each task on one board.
+// Keep it valid: known kinds, one flight control on a microcontroller, the Pi's tasks on Linux computers, each task on one board.
 function fixComputers(C) {
   C = C && Array.isArray(C.boards) ? JSON.parse(JSON.stringify(C)) : defaultComputers();
   C.boards = C.boards.filter(b => BOARD_KINDS[b.kind] && !BOARD_KINDS[b.kind].groundOnly).slice(0, BOARD_MAX);
@@ -133,7 +133,7 @@ function fixComputers(C) {
   return C;
 }
 // Computers saved before the drone had a radio (no `radio` mark) get its receiver where a new drone has it: on the
-// flight controller, with the flight core.
+// flight controller, with the flight control.
 function computersWithRadio(C) {
   if (!C || !Array.isArray(C.boards) || C.radio) return C;
   C = JSON.parse(JSON.stringify(C));
@@ -144,7 +144,7 @@ function computersWithRadio(C) {
 const boardOf = task => computers().boards.find(b => b.tasks.includes(task)) || null;
 const hasTask = task => !!boardOf(task);
 const boardName = b => b ? `${b.name}${b.name === BOARD_KINDS[b.kind].label ? '' : ' (' + BOARD_KINDS[b.kind].label + ')'}` : '';
-// Which board a sensor is wired to. The IMU, compass and barometer (the GY-87 is all three) go to the flight core's
+// Which board a sensor is wired to. The IMU, compass and barometer (the GY-87 is all three) go to the flight control's
 // board; the GPS and the flow camera to the board that navigates (with no navigation they'd be unused).
 function wiredTo(c) {
   return hardwareOwner(computers(), c);
@@ -244,7 +244,7 @@ function navConfigBlob(sim) {
   const flowR = flow && flow.known ? m3m(poseOf(flow, restAngle).R, eulerR(flow.mount[0], flow.mount[1], flow.mount[2])) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
   const refs = (baro ? 1 : 0) | (fix ? 2 : 0) | (flow ? 4 : 0);
   const fw = flow && !sim ? computers().wiring?.parts?.[flow.id] : null, flowM = fw ? FlowCal.matrix(flowR, fw.flowScale || 1, !!fw.flowMirror) : flowR;
-  return f32Blob(0x434E4644, [ctlModel().m, ...pos(baro), ...pos(fix), ...pos(flow), ...flowM, PILOT_LEVELS.sport.h, refs]);
+  return f32Blob(0x434E4644, [ctlModel().m, ...pos(baro), ...pos(fix), ...pos(flow), ...flowM, pilotSpeed('sport').h, refs]);
 }
 // The Pi's config (learn_core.h learn_config): the IMU's position, the throw's hand height, each motor's heat
 // model, the battery.
@@ -270,7 +270,7 @@ function boardsStart() {
   brt.ready = false; brt.toCore = []; brt.toNav = []; brt.q = []; brt.mqttRng = null; brt.mqttLast = {}; brt.tel = null; brt.navOut = null; brt.navReady = false; brt.home = null; brt.baroTs = null;
   brt.coreElapsed = 0; brt.t = 0; brt.nextTel = 0; brt.nextNav = 0.005; brt.nextStick = 0; brt.nextLtel = 0; brt.nextHealth = 0; brt.nextView = 0;
   brt.nextRadio = 0; brt.nextPub = 0; brt.nextPack = 0; brt.nextRc = 0; brt.nextGnd = 0; brt.nextGsRead = 0; brt.nextCargo = 0; brt.cargoN = 0; brt.textN = 0; gsSet.x = null; gsSet.pending = null; radioReset();
-  brt.bench = null; brt.spin = null; brt.fcState = 0; brt.fcWhy = ''; brt.navWhy = ''; brt.out = null; brt.pickup = 0; brt.err = ''; brt.superView = null; brt.learnErr = ''; brt.superLogSeq = 0; brt.modelSig = '';
+  brt.bench = null; brt.fcState = 0; brt.fcWhy = ''; brt.navWhy = ''; brt.out = null; brt.pickup = 0; brt.err = ''; brt.superView = null; brt.learnErr = ''; brt.superLogSeq = 0; brt.modelSig = '';
   Object.assign(brt.pilot, { arm: 0, fly: 0, thr: 0, phase: 'ground', t: 0, downT: 0, flat: false, manual: false });
   learn.view = null; learn.msg = '';
   if (!brt.module) { boardsLoad(); brt.err = brt.err || 'starting the flight computers…'; return; }
@@ -301,9 +301,9 @@ function boardsStart() {
     new Uint8Array(w.memory.buffer, w.img_ptr(), img.length).set(img);
     const e = w.host_setup(img.length); if (e) { brt.err = `${b.name}: ${cstr(w, w.why_ptr())}`; return; }
     const needAf = b.tasks.some(t => t !== 'nav' && !NO_PROGRAM.has(t));
-    if (needAf && !af) { brt.err = 'Flight core: ' + afErr; brt.fcWhy = brt.err; return; }
+    if (needAf && !af) { brt.err = 'Flight control: ' + afErr; brt.fcWhy = brt.err; return; }
     if (needAf) new Uint8Array(w.memory.buffer, w.blob_ptr(), af.length).set(af);
-    if (b.tasks.includes('core') && w.fc_setup(af.length)) { brt.err = 'Flight core: ' + cstr(w, w.why_ptr()); brt.fcWhy = brt.err; return; }
+    if (b.tasks.includes('core') && w.fc_setup(af.length)) { brt.err = 'Flight control: ' + cstr(w, w.why_ptr()); brt.fcWhy = brt.err; return; }
     if (b.tasks.includes('core') && w.fc_vref) w.fc_vref(designVref());   // (the tables are for the design's pack)
     if (b.tasks.includes('nav')) {
       const cb = navConfigBlob(true); new Uint8Array(w.memory.buffer, w.ncfg_ptr(), cb.length).set(cb);
@@ -325,11 +325,11 @@ function boardsStart() {
 
 /* ───────── the data bus between boards (docs/topic-bus.md) ───────── */
 // Each board's flight code publishes on its own bus (runner/fc/bus.h), and so do the sensors wired to it (sensor.…, as
-// its drivers would). The boards are linked to the flight core's board (a star); over each link they copy what the
+// its drivers would). The boards are linked to the flight control's board (a star); over each link they copy what the
 // other asks for, in RN_LINK_BUS_SUB and RN_LINK_BUS frames with the link's delay. A board reading a topic written on
-// another board that isn't the flight core's gets it relayed by the flight core's board, which asks for it too.
-// What is read where (busReads): the navigation's board follows the flight core's state, attitude, height and the
-// commands it takes; the flight core's board follows the navigation's estimate and command.
+// another board that isn't the flight control's gets it relayed by the flight control's board, which asks for it too.
+// What is read where (busReads): the navigation's board follows the flight control's state, attitude, height and the
+// commands it takes; the flight control's board follows the navigation's estimate and command.
 const BUS_READS = [   // [the reader: a task's board, the topic, period (s; 0 on change)]
   ['nav', 'fc.state', 0], ['nav', 'fc.attitude', 0.02], ['nav', 'fc.height', 0.05], ['nav', 'cmd.pilot', 0],
   ['core', 'nav.estimate', 0.05], ['core', 'nav.command', 0.05],
@@ -343,7 +343,7 @@ const busTopics = w => { const n = w.bus_list(), v = new Float32Array(w.memory.b
   return out; };
 const busTxt = (w, name, layout) => { const b = new TextEncoder().encode(name + '\0' + (layout || '') + '\0'); new Uint8Array(w.memory.buffer, w.txt_ptr(), b.length).set(b); };
 function busWant(w, name, n, period, layout) { busTxt(w, name, layout); return w.bus_want(n, period); }
-// Every board but the flight core's is linked to it (the boards' serial links).
+// Every board but the flight control's is linked to it (the boards' serial links).
 const busLinked = () => { const core = boardOf('core'); return core ? computers().boards.filter(b => b !== core && brt.inst.get(b.id)) : []; };
 // board reads name (written on whichever board publishes it): the subscriptions that bring it there, relayed if need be.
 // Returns '' or why it can't.
@@ -353,7 +353,7 @@ function busRead(reader, name, period) {
   if (!writer) return 'no board publishes ' + name;
   if (writer === reader) return '';
   const t = busTopics(brt.inst.get(writer.id)).find(t => t.name === name && !t.mirror);
-  if (writer !== core && reader !== core && busWant(brt.inst.get(core.id), name, t.n, period, t.layout) < 0) return 'the flight core\'s board can\'t relay it';
+  if (writer !== core && reader !== core && busWant(brt.inst.get(core.id), name, t.n, period, t.layout) < 0) return 'the flight control\'s board can\'t relay it';
   return busWant(w, name, t.n, period, t.layout) < 0 ? reader.name + ' has no room for it' : '';
 }
 function busSetup() {
@@ -547,7 +547,7 @@ function deliverFrames() {
     }
   }
 }
-function setJointView(d) {   // where the supervisor told the flight core a stuck servo is (the simulator's view of what it believes)
+function setJointView(d) {   // where the supervisor told the flight control a stuck servo is (the simulator's view of what it believes)
   const nm = d[4], js = joints(); fc.jAng.clear();
   js.forEach((j, k) => { if (d[6 + 3 * nm + 2 * k] > 0.5) fc.jAng.set(j.id, d[7 + 3 * nm + 2 * k]); });
 }
@@ -590,54 +590,12 @@ const IO_OUT = 15, IO_STATE = 15 + 12 + 8;
 function simBenchSet(i, u) {
   if (!brt.ready || !brt.inst.size) return 'the flight computers aren\'t running';
   if (i < 0) { if (brt.bench) { brt.bench = null; brt.benchEnd = true; } return ''; }
-  if (!brt.bench && !brt.benchHold && (brt.fcState === 1 || brt.fcState === 2 || brt.pilot.phase !== 'ground' && brt.pilot.phase !== 'arming' && brt.pilot.phase !== 'armed')) return 'it\'s flying: land it (or reset it, R) first';
-  if (!brt.bench && !brt.benchHold && S.v && Math.hypot(...S.v) > 0.3) return 'it\'s moving: wait until it sits still on the ground';
+  if (!brt.bench && (brt.fcState === 1 || brt.fcState === 2 || brt.pilot.phase !== 'ground' && brt.pilot.phase !== 'arming' && brt.pilot.phase !== 'armed')) return 'it\'s flying: land it (or reset it, R) first';
+  if (!brt.bench && S.v && Math.hypot(...S.v) > 0.3) return 'it\'s moving: wait until it sits still on the ground';
   const u1 = clamp(u, 0, 1), same = brt.bench && brt.bench.i === i && Math.abs(brt.bench.u - u1) < 1e-6;
   brt.bench = { i, u: u1, until: brt.t + 0.5, since: same ? brt.bench.since : brt.t }; return '';
 }
-// The scale set up for a test (Tune → Motor thrust open with the motors-off reading taken): the pilot stays on the
-// ground, disarmed, between the motors' tests too. Off: it flies as before.
-function simBenchHold(on) { brt.benchHold = on === 'rope' ? 'rope' : !!on; if (!on) simBenchSet(-1, 0); }
-// How long the motor test has run as it is now [simulated s] (−1: none), so a reading waits for the motor to settle.
-const simBenchAge = () => brt.bench ? brt.t - brt.bench.since : -1;
 const simBenchLive = () => brt.bench && brt.t <= brt.bench.until ? brt.bench : (brt.bench && (brt.bench = null, brt.benchEnd = true), null);
-// The rope spin test in the simulator (Tune → Rope spin test; spin_core.c on the learning's board, as dfb_pi runs it):
-// the drone held as on a rope (free to turn, nothing else: simBenchHold('rope')), every motor at base and the two
-// spin directions stepped against each other. '' when started, else why not.
-function simSpinStart(base, step, half) {
-  if (!brt.ready || !brt.inst.size) return 'the flight computers aren\'t running';
-  const b = boardOf('learn') || boardOf('super'), w = b && brt.inst.get(b.id);
-  if (!w) return 'needs the flight core\'s telemetry, which goes to the learning or the supervisor (Computers tab)';
-  if (brt.spin) return 'a rope test is running already';
-  if (brt.fcState === 1 || brt.fcState === 2) return 'it\'s flying: land it (or reset it, R) first';
-  const yaw = fcAirframe().motors.map(m => m.cols[0][5]);
-  simBenchHold('rope'); frIn(w, yaw);
-  if (w.spin_start(yaw.length, base, step, half, brt.t)) { simBenchHold(false); return cstr(w, w.spin_text(), 300).replace(/^spintest:\s*/, ''); }
-  brt.spin = { w, board: b, kind: 'spin' };
-  return '';
-}
-function simSpinStop() { if (brt.spin) { if (brt.spin.kind === 'lift') brt.spin.w.lift_stop(); else brt.spin.w.spin_stop(); } }
-// The rope lift test (spin_core.c's lift_*): every motor rising together from base until it lifts off the rope, then
-// short pulses above that. '' when started, else why not.
-function simLiftStart(base, top, rate, step) {
-  if (!brt.ready || !brt.inst.size) return 'the flight computers aren\'t running';
-  const b = boardOf('learn') || boardOf('super'), w = b && brt.inst.get(b.id);
-  if (!w) return 'needs the flight core\'s telemetry, which goes to the learning or the supervisor (Computers tab)';
-  if (brt.spin) return 'a rope test is running already';
-  if (brt.fcState === 1 || brt.fcState === 2) return 'it\'s flying: land it (or reset it, R) first';
-  simBenchHold('rope');
-  if (w.lift_start(actuators().length, base, top, rate, step, brt.t)) { simBenchHold(false); return cstr(w, w.lift_text(), 300).replace(/^lifttest:\s*/, ''); }
-  brt.spin = { w, board: b, kind: 'lift' };
-  return '';
-}
-function simLiftStatus() { const b = boardOf('learn') || boardOf('super'), w = b && brt.inst.get(b.id); return w ? { phase: w.lift_phase(), text: cstr(w, w.lift_text(), 300) } : null; }
-// How it goes: { phase (spin_core.h), text, result: { delay, lag, gain, r2, ok, peak } once fitted }, or null.
-function simSpinStatus() {
-  const b = boardOf('learn') || boardOf('super'), w = b && brt.inst.get(b.id); if (!w) return null;
-  const phase = w.spin_phase(), text = cstr(w, w.spin_text(), 300); let result = null;
-  if (phase === 4 || phase === 5) { const r = frOut(w, w.spin_result()); if (r[1] > 0) result = { delay: r[0], lag: r[1], gain: r[2], r2: r[3], ok: !!r[4], peak: r[5] }; }
-  return { phase, text, result };
-}
 function fcSend(cmd, delay) { brt.toCore.push({ at: brt.t + delay, cmd }); }
 // World force [N], body torque about the believed rigid CoG [N m]. The known flag gives the
 // simulator ideal knowledge of cable support; it is not a new physical tension sensor/transport.
@@ -681,13 +639,8 @@ function boardsControl(dt) {
     brt.hadCableLoad = !!pend.size;
   }
   throwHandTick(dt);
-  if (brt.spin) {                                                     // the rope spin test: its throttles, as a motor test of every motor
-    const sw = brt.spin.w, lift = brt.spin.kind === 'lift', n = lift ? sw.lift_tick(brt.t) : sw.spin_tick(brt.t), ph = lift ? sw.lift_phase() : sw.spin_phase();
-    if (n) brt.bench = { vals: Array.from(frOut(sw, n)), until: brt.t + 0.5, since: brt.bench && brt.bench.vals ? brt.bench.since : brt.t };
-    else if (lift ? ph < 1 || ph > 4 : ph < 1 || ph > 3) { brt.spin = null; simBenchHold(false); }   // (done: off the rope, it flies as before)
-  }
   const bench = simBenchLive();
-  if (bench || brt.benchHold) { const P = brt.pilot; P.arm = 0; P.fly = 0; P.thr = 0; P.phase = 'ground'; P.t = 0; }   // (a motor test, or the scale set up for one: the pilot waits, disarmed)
+  if (bench) { const P = brt.pilot; P.arm = 0; P.fly = 0; P.thr = 0; P.phase = 'ground'; P.t = 0; }   // (a motor test: the pilot waits, disarmed)
   else autoPilot(dt, !!navB);
   for (const b of computers().boards) { const w = brt.inst.get(b.id); if (w && needsProgram(b)) w.host_tick(dt); }   // the loaders' steps, on every board
   if (typeof peerStep === 'function') peerStep();                    // (the other drones: what its peer end sends, what reached it)
@@ -697,10 +650,10 @@ function boardsControl(dt) {
   cargoTick();
   busStep();
 
-  // The flight core: commands that have arrived, then a step on the newest IMU sample.
+  // The flight control: commands that have arrived, then a step on the newest IMU sample.
   while (brt.toCore.length && brt.toCore[0].at <= brt.t + 1e-9) {
     const c = brt.toCore.shift().cmd;
-    if (bench) continue;                                               // (a motor test has the flight core: the others wait)
+    if (bench) continue;                                               // (a motor test has the flight control: the others wait)
     new Float32Array(W.memory.buffer, W.cmd_ptr(), 12).set([c.arm, c.roll || 0, c.pitch || 0, c.yaw || 0, c.throttle || 0, -1, 0, c.guided ? 1 : 0, ...(c.acc || [0, 0, 0]), c.heading || 0]);
     W.fc_command();
   }
@@ -740,7 +693,6 @@ function boardsControl(dt) {
     if (learnB && typeof atBusy === 'function' && atBusy() && brt.autotune.loop === 'att') sendFrame(coreB, learnB, 'tunealpha', frOut(W, W.fc_tuning_sample()));
     if (learnB) sendFrame(coreB, learnB, 'ltel', d);
     if (superB && (!learnB || superB.id !== learnB.id)) sendFrame(coreB, superB, 'ltel', d);   // (on one board, one frame serves both)
-    if (brt.spin) { frIn(brt.spin.w, d); if (brt.spin.kind === 'lift') brt.spin.w.lift_ltel(d.length, brt.t); else brt.spin.w.spin_ltel(d.length, brt.t); }   // (the rope tests, on the same board as the learning)
   }
   if (superB && brt.t >= brt.nextHealth) { brt.nextHealth = brt.t + 0.1; const sw = brt.inst.get(superB.id), h = healthReadings(); if (sw) { frIn(sw, h); sw.super_health(h.length); } }
   deliverFrames();
@@ -771,7 +723,7 @@ function boardsControl(dt) {
       brt.gpsTs = fix.ts; const lat = 41 + fix.p[0] / 6371000 * R2D, lon = 29 - fix.p[1] / (6371000 * Math.cos(41 * D2R)) * R2D;
       nav.tlm_gps(lat, lon, 100 + fix.p[2], Math.hypot(fix.v[0], fix.v[1]), (Math.atan2(-fix.v[1], fix.v[0]) * R2D + 360) % 360, 12, brt.t);
     }
-    if (tw) nav.who_core(brt.fcState === 1 || brt.fcState === 2 ? 1 : 0);   // (the flight core armed, as dfb_pi has it from the ESP32)
+    if (tw) nav.who_core(brt.fcState === 1 || brt.fcState === 2 ? 1 : 0);   // (the flight control armed, as dfb_pi has it from the ESP32)
     const err = tw ? nav.nav_tick_radio(brt.t) : nav.nav_tick();
     const o = new Float32Array(nav.memory.buffer, nav.nio_ptr(), 41 + 14 + 12).subarray(41);
     brt.navOut = { acc: [o[0], o[1], o[2]], heading: o[3], fly: o[4] > 0.5, p: [o[5], o[6], o[7]], v: [o[8], o[9], o[10]], haveHome: o[11] > 0.5, ready: o[12] > 0.5, landed: o[13] > 0.5, err,
@@ -797,7 +749,7 @@ function boardsControl(dt) {
     }
     brt.navReady = brt.navOut.ready;
     if (S.steps % 400 === 0 || err) brt.navWhy = cstr(nav, nav.nav_why_ptr());
-    // the command it sends the flight core (as dfb_pi.c does): arm, fly, the acceleration and heading
+    // the command it sends the flight control (as dfb_pi.c does): arm, fly, the acceleration and heading
     const armNav = brt.navOut.landed ? 0 : tw ? (brt.navOut.radio.arm ? 1 : 0) : brt.pilot.arm;   // the supervisor landed it: it disarms
     if (tw && brt.navOut.radio.sticks) {}                           // the sticks fly it (position lost, or the fly switch off): radio_stick below
     else if (!err && T) fcSend({ arm: armNav, throttle: brt.navOut.fly ? 1 : 0, guided: 1, acc: brt.navOut.acc, heading: brt.navOut.heading }, linkDelay(navB, coreB));
@@ -815,7 +767,7 @@ function boardsControl(dt) {
 /* ───────── text commands: the drone card's buttons, a typed line ───────── */
 const txtIn = (w, s) => { const b = new TextEncoder().encode(String(s).slice(0, 400) + '\0'); new Uint8Array(w.memory.buffer, w.txt_ptr(), b.length).set(b); };
 // A line that came up the radio to the receiver's board, as the drone's Pi (runner/pi/dfb_pi.c) takes it: level and
-// safety (and esp32 LINE, the ESP32's settings lines) go to the flight core's board, whose answer (fc_text.c: what
+// safety (and esp32 LINE, the ESP32's settings lines) go to the flight control's board, whose answer (fc_text.c: what
 // the ESP32's settings lines answer) goes back down the radio as a message. The Pi's other commands are the Pi's:
 // here the design's files (piText). Each answer goes down as dfb_pi's do; a file's pieces say nothing.
 function droneText(tlmB, tw, coreB, line) {
@@ -830,11 +782,11 @@ function droneText(tlmB, tw, coreB, line) {
     return;
   }
   if (esp && s === 'reboot') {                                         // (as flight.c's: there's no ESP32 here to start again)
-    linkLog('↑', 'cmd', `text: ${line}`, `${tlmB.name} passed it on: the simulator's flight core runs on`, '');
-    say('esp32: rebooting (the simulator\'s flight core runs on)'); return;
+    linkLog('↑', 'cmd', `text: ${line}`, `${tlmB.name} passed it on: the simulator's flight control runs on`, '');
+    say('esp32: rebooting (the simulator\'s flight control runs on)'); return;
   }
   let reply;
-  if (!cw) reply = 'no flight core on the drone';
+  if (!cw) reply = 'no flight control on the drone';
   else { txtIn(cw, s); reply = cw.fc_text() ? cstr(cw, cw.txt_ptr(), 200) : `the simulator doesn't have "${s}": it has level, level none, level R,P[,Y], level yaw Y, safety on|off, safety, status`; }
   linkLog('↑', 'cmd', `text: ${line}`, `${tlmB.name} took it; ${coreB && coreB.id !== tlmB.id ? coreB.name + ' answered' : 'it answered'}: ${reply}`, '');
   say(reply);
@@ -871,12 +823,12 @@ function simDroneSeed() {
 function simEspShow() {
   const S = simEspSettings || new Map(), prof = ['imu', 'baro', 'mag'], main = [...S].filter(([k]) => !prof.includes(k));
   return [main.map(([k, v]) => `${k}=${v}`).join(' '), 'sensor profiles: ' + prof.map(k => `${k}=${S.get(k) ?? '-1,0'}`).join(' '),
-    'IMU: the simulator\'s; flying the design\'s airframe (the simulator\'s flight core)'].join('\n') + '\n';
+    'IMU: the simulator\'s; flying the design\'s airframe (the simulator\'s flight control)'].join('\n') + '\n';
 }
-const simArmed = () => brt.fcState === 1 || brt.fcState === 2;        // (the flight core armed or in its failsafe: fc_core.h)
+const simArmed = () => brt.fcState === 1 || brt.fcState === 2;        // (the flight control armed or in its failsafe: fc_core.h)
 const WIRING_KEEP = ['link_uart', 'baud'];                           // (dfb_pi's KEEP_KEYS: its own link to the ESP32)
 // The Pi's own commands for the design's files, as dfb_pi.c design_line answers them: { say: [answers], log } or null
-// (not one of them). The ESP32's side of them as the simulator has it: its settings are the design's, its flight core
+// (not one of them). The ESP32's side of them as the simulator has it: its settings are the design's, its flight control
 // already flies the design's airframe, so wiring and airframe are checked and said, not applied.
 function piText(tw, s) {
   const m = /^file (\S+) (\d+) ([0-9a-fA-F]{1,8})$/.exec(s), have = m && simPiFiles.get(m[1]);
@@ -933,7 +885,7 @@ function piText(tw, s) {
 // Each control step: the link's packets (link.js, and its model); what the receiver got goes to its board's UART; what the
 // board wrote goes down. The tasks put their telemetry in every 10 ms; boards without the radio send theirs over
 // the link every 50 ms; the channels go to the navigation's board 50 times a second, or (no navigation) the
-// receiver's board makes the flight core's stick command.
+// receiver's board makes the flight control's stick command.
 function radioTick(dt, tlmB, tw, coreB, navB, droneOff = false) {
   radio.t = brt.t;
   if (radio.setup && (radio.setup.kind !== radioCfg.kind || (radio.setup.kind2 || '') !== (radioTwo() ? radioCfg2.kind : ''))) boardsRadioCfg();   // (the link changed without saying so: a saved one loaded after the start)
@@ -1028,7 +980,7 @@ function autoPilot(dt, navigated) {
   }
   if (P.phase === 'takeoff') {
     if (navigated) { if (brt.navOut && brt.navOut.fly && est.havePos && est.p[2] > (brt.home ? brt.home[2] : 0) + 0.5 * (setpoint.z - (brt.home ? brt.home[2] : 0))) P.phase = 'flying'; return; }
-    const h = brt.out && brt.out.haveAlt ? S.p[2] : null;   // (the barometer's height, as the flight core sees it, rises with the true one)
+    const h = brt.out && brt.out.haveAlt ? S.p[2] : null;   // (the barometer's height, as the flight control sees it, rises with the true one)
     if (h != null ? brt.out.alt - (P.alt0 ?? (P.alt0 = brt.out.alt)) > 0.6 * setpoint.z : P.t > 0.9) { P.thr = 0.5; P.phase = 'flying'; }
   } else if (P.phase !== 'takeoff') P.alt0 = null;
   if (brt.fcState === 0 && P.phase === 'flying') { P.phase = 'landed'; P.arm = 0; P.fly = 0; }
@@ -1038,7 +990,7 @@ function autoPilot(dt, navigated) {
 }
 // The switches as the drone card set them (arm, take off, land), the rest as the simulator's pilot: armed, it idles on
 // the ground until Take off; Land (angle mode) sinks it until it sits still on something, then idles; with navigation
-// the navigation lands it. It didn't arm (the flight core's reason shows): the switch goes off again.
+// the navigation lands it. It didn't arm (the flight control's reason shows): the switch goes off again.
 function manualPilot(P, navigated, dt) {
   if (P.phase === 'armed' && P.t > 2 && brt.fcState !== 1) { P.arm = 0; P.phase = 'ground'; P.t = 0; return; }
   if (P.phase === 'takeoff') {

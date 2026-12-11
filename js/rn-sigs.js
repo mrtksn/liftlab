@@ -4,7 +4,7 @@
 // RN_IN is how many actuator inputs the runner is built for (motors, plus a motor's terms for each joint it
 // rides on); a drone that grows parts mid-flight uses the spare places.
 const RN_IN = 24;
-const RN_MOT = 12, RN_JNT = 8;     // motors and servo joints (as the flight core: FC_MAX_MOTORS, FC_MAX_JOINTS)
+const RN_MOT = 12, RN_JNT = 8;     // motors and servo joints (as the flight control: FC_MAX_MOTORS, FC_MAX_JOINTS)
 const RN_THROW_IN = 12;            // inputs the throw start can identify (a quadcopter with a tilting motor on each arm)
 const RN_WIN = 128;                // samples in one actuator-test window (0.6 s at 200 Hz)
 const RN_FLEET_N = 8, RN_FLEET_VALS = 8, RN_FLEET_MSG = 4;   // the fleet program: drones it sees, numbers each publishes or sends, messages a call

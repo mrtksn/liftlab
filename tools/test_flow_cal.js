@@ -4,7 +4,7 @@
 // is kept, and the readings put right by it. (The fit itself: runner/pi/test_flow_in.c.)
 const assert = require('assert'), fs = require('fs'), vm = require('vm'), path = require('path');
 const ctx = vm.createContext({ console, Math, Number, Array, Object, JSON, Error });
-for (const f of ['math.js', 'flow-cal.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), ctx, { filename: f });
+for (const f of ['math.js', 'defaults-data.js', 'flow-cal.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), ctx, { filename: f });
 const { C, eulerR } = vm.runInContext('({ C: FlowCal, eulerR })', ctx);
 const near = (a, b, e = 1e-6) => assert(Math.abs(a - b) < e, `${a} vs ${b}`);
 

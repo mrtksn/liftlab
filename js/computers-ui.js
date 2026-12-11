@@ -595,7 +595,7 @@ function renderDetailInto(view,box,setTitle,close){
   if(view.kind==='link'){
     const L=boardLinks(C).find(L=>L.b.id===view.id);if(!L){detClose();return;}detTitle(L.a.name+' ↔ '+L.b.name);
     const wires=benchWires(C,cfg.comps).filter(w=>w.view.kind==='link'&&w.view.id===L.b.id),set=el('div',{class:'dsolo'});mountHardware(set,'[data-hw-role="link-'+L.b.id+'"]');
-    put(box,planIssues(L.b),dlead(L.transport==='mqtt'?L.b.name+' and '+L.a.name+' (the flight core) talk through an MQTT broker '+(L.broker==='here'?'on '+L.b.name+': one Wi-Fi hop':'elsewhere on the network: two hops')+'. Every frame is checked; if the flight core hears nothing for half a second it levels and lands.':L.b.name+' and '+L.a.name+' (the flight core) talk over a serial line. Every frame is checked; if the flight core hears nothing for half a second it levels and lands.'),
+    put(box,planIssues(L.b),dlead(L.transport==='mqtt'?L.b.name+' and '+L.a.name+' (the flight control) talk through an MQTT broker '+(L.broker==='here'?'on '+L.b.name+': one Wi-Fi hop':'elsewhere on the network: two hops')+'. Every frame is checked; if the flight control hears nothing for half a second it levels and lands.':L.b.name+' and '+L.a.name+' (the flight control) talk over a serial line. Every frame is checked; if the flight control hears nothing for half a second it levels and lands.'),
       dfacts(['Transport',!L.pi?'simulated':L.transport==='mqtt'?'MQTT · Wi-Fi':L.port==='/dev/serial0'?'UART wires':'USB serial adapter'],L.baud&&['Speed',L.baud+' baud'],L.pi&&L.transport!=='mqtt'&&['Ports',L.port]),
       L.wires.length?dsec('Wires',...wireRows(wires),el('p',{class:'hint',text:'TX goes to RX both ways, and the grounds join. 3.3 V logic on both ends: no level shifter.'})):null,
       L.carries.length?dsec('What it carries',el('ul',{class:'link-wires'},...L.carries.map(t=>el('li',{text:t})))):null,
@@ -612,7 +612,7 @@ function renderDetailInto(view,box,setTitle,close){
     if (camera) conn.append(el('p',{class:'hint',text:'Optical flow shares the CSI ribbon with '+cameraModuleName(C,camera)+'.'}),
       ...wireRows(benchWires(C).filter(w=>w.kind==='csi'&&w.b.key==='part:'+camera.id)));
 
-    const errs=[...(out&&b&&c.type!=='latch'&&b.id!==boardOf('core')?.id?['Only the board running the flight core drives motors and servos: move the flight core to '+b.name+', or choose that board here.']:[])];
+    const errs=[...(out&&b&&c.type!=='latch'&&b.id!==boardOf('core')?.id?['Only the board running the flight control drives motors and servos: move the flight control to '+b.name+', or choose that board here.']:[])];
     const own=m=>m.includes(c.name),P=b&&boardWiringPlan(b);
     put(box,dissues([...errs,...(P?P.errors.filter(own):[])],P?P.warnings.filter(own):[]),
       dfacts(['Board',b?b.name:'none',b?'':'bad'],
@@ -630,7 +630,7 @@ function renderDetailInto(view,box,setTitle,close){
   const duties=ground?'command module':runsFormulas(b)?b.tasks.map(t=>TASKS[t].label).join(', ')||'none':appsOn(b).map(a=>a.name).join(', ')||'no apps';
   put(box,ground?null:planIssues(b),
     dfacts(['Chip',K.label],['Runs',duties],...(ground||runsFormulas(b)?[['Load',pct(budget.load)+' of '+(K.cores>1?'one core':'its core'),budget.load>0.8?'bad':''],K.mcu&&['Program',budget.memKB.toFixed(1)+' of '+K.ramKB+' KB']]:[]),!ground&&['On the airframe',body?gramsOf(body):'no',body?'':'muted']),
-    dactions(UI.button({class:'btn sm primary',id:ground?'ginst':'binst-'+b.id,text:'Install / export…',onclick:()=>openInstall(ground?'ground':b)})),
+    dactions(UI.button({class:'btn sm primary',id:ground?'ginst':'binst-'+b.id,text:'Install…',onclick:()=>openInstall(ground?'ground':b)})),
     dsec('Board',hardwareField('Name',nameInput(b.name,'Board name',ground?'gname':'bname-'+b.id,v=>renameComputer(D=>{const x=ground?D.ground:D.boards.find(x=>x.id===b.id);if(x)x.name=(v||K.label).slice(0,24);}))),
       hardwareField('Computer',hardwareSelect('Board kind',ground?'gkind':'bkind-'+b.id,Object.entries(BOARD_KINDS).filter(([,K])=>ground||!K.groundOnly).map(([id,K])=>[id,K.label]),b.kind,v=>{const D=JSON.parse(JSON.stringify(computers()));(ground?D.ground:D.boards.find(x=>x.id===b.id)).kind=v;setComputers(D,'kind');})),
       el('p',{class:'hint',text:K.note.charAt(0).toUpperCase()+K.note.slice(1)+'.'})));
@@ -685,7 +685,7 @@ function groundDownload(btn) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([img], { type: 'application/octet-stream' })); a.download = 'command-module.rnp';
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
-// Files for the drone: the airframe for the flight core, the config for the navigation.
+// Files for the drone: the airframe for the flight control, the config for the navigation.
 function boardsExport(what, btn) {
   let data, ext;
   try { if (what === 'airframe') { data = fcAirframeBlob(); ext = '.dfa'; } else if (what === 'pi') { data = piConfigBlob(); ext = '.dlc'; } else { data = navConfigBlob(); ext = '.dnc'; } }

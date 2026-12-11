@@ -1,0 +1,7 @@
+{
+  "url": "https://mrtksn.github.io/liftlab",
+  "repository": "https://github.com/mrtksn/liftlab.git",
+  "visitorCounter": "https://mrtksn.goatcounter.com/count",
+  "bridge": { "host": "127.0.0.1", "port": 14571, "origins": ["https://mrtksn.github.io"] },
+  "drone": { "host": "liftlab-drone.local", "accessPoint": "192.168.4.1", "login": "pi@raspberrypi.local", "radioPort": 14570, "commandPort": 14560, "labPort": 14562 }
+}

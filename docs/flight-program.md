@@ -128,7 +128,7 @@ refuses to arm, the card shows why and turns the switch back off.
 | 7 | manual | the Manual throttle switch, from 2 |
 | 8 | the ESP32 lands it | the Pi lost sight of the ESP32 in flight (no telemetry for `fcStale`, 0.1 s), or the ESP32 lost the Pi. Back to 0 once it is down |
 
-This example uses the toy ESC profile. Match `escStop` (550 µs), `escMin` (1070 µs) and `escMax` (1940 µs) to the board settings and the bench ESC configuration. Zero throttle sends the stop pulse, including during the initial hold and on unselected motors. Positive throttle uses the running range. The normalized motor graph displays both stop and the bottom of the running range as zero. Check the raw output pulses when diagnosing unexpected rotation.
+The pulses `escStop`, `escMin` and `escMax` are the design's ESC settings (Computers → ESC configuration): changed in either place, both have them. Zero throttle sends the stop pulse, including during the initial hold and on unselected motors. Positive throttle uses the running range. The normalized motor graph displays both stop and the bottom of the running range as zero. Check the raw output pulses when diagnosing unexpected rotation.
 
 With Arm off, the Flight tab’s **Motor Test** panel drives one selected motor or **All** at the test slider setting while held. Release the button to stop. With **Keep running** on, a press starts the motor and another stops it. The panel sends `testMotor` (0 released, 1–4 individual, 5 all) and `testThrottle`. Release the test before arming. Gyro bias learning and calibration pause during a test.
 
@@ -197,7 +197,7 @@ hovers where it is, for as long as it takes: the panel's `pi.cover`
 - **A tab opened again** starts with Arm off. That doesn't reach the motors: the Pi keeps every knob as it flies with it,
   tells the page, and the page shows Arm, Take off and the sliders as they are. From then on they are the page's. On a
   page without that program they stay as they are until you move one; Stop works either way.
-- It lands by itself when the motors' pack stays under `awayVolts` (3.3 V, the whole pack with the motors running: set it
+- It lands by itself when the motors' pack stays under `awayVolts` (the design's battery limit, for the whole pack with the motors running: set it
   for your pack, 0 never) for `awayLowFor` (3 s), so that it comes down before the pack gives out. That needs something that
   measures the pack (`volts` shows it, 0: nothing does); without it, it hovers until the pack is empty and falls.
 - `awayLand` (0: never) lands it after that many seconds without the page.

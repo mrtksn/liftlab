@@ -32,7 +32,7 @@
       notify();
     },
     runtime(source, text, context) {
-      const level = /^(stopped:|rejected|the new program was rejected|panic: (?!from the IDE))/.test(text) ? 'error' : 'info';
+      const level = /^(error:|halted:|not running: the program failed|stopped: |rejected|the new program was rejected|panic: (?!from the IDE))/.test(text) ? 'error' : 'info';
       this.write(level, source, text, context);
     },
     rows: () => Object.values(entries).flat().sort((a, b) => a.id - b.id),

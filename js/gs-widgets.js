@@ -63,7 +63,7 @@ const GSW = (() => {
         c.lineWidth = long ? 2 : 1.25; c.beginPath(); c.moveTo(cx + r0 * Math.cos(q), cy + r0 * Math.sin(q)); c.lineTo(cx + r1 * Math.cos(q), cy + r1 * Math.sin(q)); c.stroke();
       }
       c.fillStyle = ink; c.beginPath(); c.moveTo(cx, cy - r - 2); c.lineTo(cx - 5, cy - R + 1); c.lineTo(cx + 5, cy - R + 1); c.closePath(); c.fill();   // (wings level: here)
-      // the ball. In the flight core's X-forward, Y-left, Z-up axes, positive roll banks right and positive pitch
+      // the ball. In the flight control's X-forward, Y-left, Z-up axes, positive roll banks right and positive pitch
       // lowers the nose; the horizon moves the other way from the aircraft, whose symbol stays put.
       c.save(); c.beginPath(); c.arc(cx, cy, r, 0, 2 * Math.PI); c.clip();
       c.translate(cx, cy); c.rotate(-roll);

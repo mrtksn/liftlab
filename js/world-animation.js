@@ -132,8 +132,8 @@ function worldMotionFrame(dt){
 let worldMotionControlKey='';
 function worldMotionControls(){
   let bar=$('#worldMotionControls');if(!bar){bar=el('div',{id:'worldMotionControls',class:'world-motion-controls','aria-label':'World object controls'});$('.view').append(bar);}
-  const objects=worldObjects.list.filter(o=>o.animation?.mode==='button'),key=objects.map(o=>o.id+o.name+worldMotionState(o).target+worldMotionState(o).blocked).join('|')+'|'+wedit.on+'|'+liveOn();if(key===worldMotionControlKey)return;worldMotionControlKey=key;
-  bar.hidden=!objects.length||wedit.on||liveOn();bar.replaceChildren(...objects.map(o=>UI.button({class:'btn btn-sm',disabled:liveOn()||undefined,'data-world-motion':o.id,onclick:()=>userAction('worldMotion',[o.id,1-worldMotionState(o).target])},(worldMotionState(o).blocked?'Blocked · ':'')+(worldMotionState(o).target?'Close ':'Open ')+o.name)));
+  const objects=worldObjects.list.filter(o=>o.animation?.mode==='button'),key=objects.map(o=>o.id+o.name+worldMotionState(o).target+worldMotionState(o).blocked).join('|')+'|'+wedit.on;if(key===worldMotionControlKey)return;worldMotionControlKey=key;
+  bar.hidden=!objects.length||wedit.on;bar.replaceChildren(...objects.map(o=>UI.button({class:'btn btn-sm','data-world-motion':o.id,onclick:()=>userAction('worldMotion',[o.id,1-worldMotionState(o).target])},(worldMotionState(o).blocked?'Blocked · ':'')+(worldMotionState(o).target?'Close ':'Open ')+o.name)));
 }
 function worldMotionFields(o){
   const a=o.animation,open=worldMotionEditor.id===o.id;

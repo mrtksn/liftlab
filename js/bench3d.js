@@ -316,7 +316,7 @@ function benchLeave() {
 function benchEditEnded() { if (!bench.on) return; bench.phys = null; bench.on = false; benchClearLabels(); bench.items = new Map(); bench.wires = []; bench.group = null; bench.ghosts = []; droneShown = ''; benchBarSync(); }
 function benchBarSync() {
   const bar = $('#benchBar'); if (!bar) return; bar.hidden = !bench.on;
-  $('.view').classList.toggle('benching', bench.on && !(typeof liveOn === 'function' && liveOn()));   // (the drone card steps aside while the sim is paused for the bench)
+  $('.view').classList.toggle('benching', bench.on);   // (the drone card steps aside while the sim is paused for the bench)
   const wiring = !!(bench.view && bench.view.kind === 'wiring');
   bar.querySelectorAll('[data-bench-mode]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.benchMode === 'wiring') === wiring)));
   const msg = $('#benchMsg'); if (msg) msg.textContent = bench.on ? benchMessage() : '';

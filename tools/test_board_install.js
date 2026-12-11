@@ -32,6 +32,7 @@ const ctx = vm.createContext({ console, crypto: webcrypto, navigator: {}, Uint8A
   fetch: async url => { const b = fs.readFileSync(url); if (corrupt && url.endsWith('dfb_flight.bin')) b[100] ^= 1;
     return { ok: true, json: async () => JSON.parse(b), arrayBuffer: async () => b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength) }; },
 });
+vm.runInContext(fs.readFileSync('js/defaults-data.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/board-hardware.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/hardware.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { firmwareParts, ESP_PROFILES, INST, espSendWiring, hardwareSettings, boardWiringPlan, instFwLine, instAskVersion };',ctx);
@@ -81,7 +82,7 @@ vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { fir
     for (const text of lines) { ctx.gs.log.unshift({ text }); ctx.gs.nmsg++; }
   };
   let time = 0;
-  Object.assign(ctx, { liveOn: () => true, live: { arm: false, get t() { return time++; } }, gs: { log: [], nmsg: 0 } });
+  Object.assign(ctx, { brt: { get t() { return time++; }, fcState: 0, ready: true }, simArmed: () => false, gs: { log: [], nmsg: 0 } });
   vm.runInContext(fs.readFileSync('js/drone-card.js', 'utf8'), ctx);
   ctx.cardUpFile = async () => 'saved';
   ctx.cardUpSay = ctx.cardUpSleep = () => {};

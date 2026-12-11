@@ -244,7 +244,7 @@ static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, cons
       T->to = *from; T->to_t = t;
       if (lab_pi_unload) lab_pi_unload();
       T->pi_total = 0;
-      lab_say(T, t, "pi program: none (the knobs go to the ESP32 as the page sends them)");
+      lab_say(T, t, "pi program: none (the controls go to the ESP32 as the page sends them)");
       return;
     }
     if (!total || total > LAB_IMG_MAX) { if (d[0] == 'g') { T->to = *from; T->to_t = t; lab_say(T, t, "program: %u bytes is more than this Pi takes (%d)", (unsigned)total, LAB_IMG_MAX); } return; }
@@ -266,7 +266,7 @@ static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, cons
     if (total < 8 || rn_crc32(T->img, total - 4) != (uint32_t)(T->img[total - 4] | T->img[total - 3] << 8 | T->img[total - 2] << 16 | (uint32_t)T->img[total - 1] << 24)) { memset(T->got, 0, sizeof T->got); lab_say(T, t, "program: its CRC isn't right; send it again"); return; }
     if (d[1] == 1) {                                          /* this Pi's own program */
       char why[120];
-      if (!lab_pi_load) snprintf(T->pi_said, sizeof T->pi_said, "pi program: this dfb_pi doesn't run one (an older version?)");
+      if (!lab_pi_load) snprintf(T->pi_said, sizeof T->pi_said, "pi program: this Pi's software doesn't run one (an older version?)");
       else if (lab_pi_load(T->img, total, d + 12, (uint32_t)n - 12, why, sizeof why)) snprintf(T->pi_said, sizeof T->pi_said, "pi program: %s", why);
       else snprintf(T->pi_said, sizeof T->pi_said, "pi program: %u bytes loaded: %s", (unsigned)total, why);
       T->pi_id = id; T->pi_total = total;

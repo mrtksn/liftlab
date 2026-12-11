@@ -32,7 +32,7 @@ editor marks the lines that differ.
   **Scope** (the show values; the outputs, gyro, accelerometer and battery to switch on), **Problems**.
 - **Run** sends the program's outputs to the motors; **Stop** (Esc) panics every place at once: the motors at their
   stop pulse, the switches off, the sliders down.
-- **The ESP32** (on Drone): its settings through the Pi: Calibrate IMU (`imucal`), the accelerometer, the power
+- **The ESP32** (on Drone): its settings through the Pi: **Calibration…** (opens Computers → Calibration), the accelerometer, the power
   monitor, the I²C scan, its settings, Save and Reboot, and any settings line. The answers come in the console.
 - **Sleep** (on Drone, and the same row in LiftLab's **Control** tab): Auto-sleep, after how many seconds without a
   program, whether the ESP32 sleeps now, and Sleep now or Wake. It is the Pi's setting, not the ESP32's
@@ -53,7 +53,11 @@ you press Reset. *Keep my values* (on) keeps the constants' values (calibration,
 values; *Keep functions of my own* (on) keeps the functions the default doesn't have. Edits in functions it replaces are
 lost: Export a copy first. The drone keeps its program until you send this one.
 
-The defaults are a collection of files, `defaults/`: `index.json` lists the programs (`defaults/programs/ID.json`, the same
+**Start over…** (the starter, nothing kept) and **Replace from file…** open the same window. With a design, the program gets
+that design's motor pulses and battery limit: they are one value, in both (the panel's `"design"`:
+`{ "escMin": "esc.min", … , "awayVolts": "battery.low" }`), so changing either changes the other.
+
+The defaults are a collection of files, `defaults/` ([what is in it](../defaults/README.md)): `index.json` lists the programs (`defaults/programs/ID.json`, the same
 files Export makes), says which one a new project starts from, and has the functions the library and `pi` start with.
 To ship another default, add its file and a line in the index. If the program in the lab never reads Arm or Take off,
 the Control tab and the Problems list say so.
@@ -67,7 +71,7 @@ fc-ide.html ──WebSocket──▶ wifi_bridge.py (this computer) ──UDP, W
 1. Deploy `dfb_pi` (`sh tools/deploy_pi.sh pi@HOST`). The lab port is on by default (`--lab-port 14562`; `0` turns it
    off).
 2. On this computer: `python3 runner/ground/wifi_bridge.py --drone HOST`.
-3. In LiftLab, **Ground → Connect to drone**: the lab's **Drone** target uses that connection (LiftLab's one link,
+3. In LiftLab, **Connect to drone** (top right): the lab's **Drone** target uses that connection (LiftLab's one link,
    `js/drone-link.js`; see fc-runtime.md, The drone from LiftLab). The standalone `fc-ide.html` connects by itself
    (**Drone**, then **Connect**, `ws://127.0.0.1:14571/lab`). One lab page at a time on the bridge.
 

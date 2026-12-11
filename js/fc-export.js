@@ -1,6 +1,6 @@
 'use strict';
 // The airframe as the flight controller firmware needs it (runner/fc/fc_core.h): the model the simulator's
-// flight core flies on, at the joints' rest angles. The Computers tab saves it as a file for the drone (fly.py
+// flight control flies on, at the joints' rest angles. The Computers tab saves it as a file for the drone (fly.py
 // sends it over the link and the ESP32 keeps it); the simulator hands the same bytes to its flight-core board.
 const FC_MAX_MOTORS = 12, FC_MAX_JOINTS = 8, FC_MAX_CHAIN = 2;
 

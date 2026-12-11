@@ -135,7 +135,7 @@ Object.assign(AGENT_TOOLS,{
     editWiring(w=>{w.boards[b.id]={...w.boards[b.id],driverCode:source};},'agent-code-'+b.id);
     return {saved:true,board:b.id,length:source.length,compiled:false,note:'Saved source only. Export custom_sensors.h, rebuild ESP-IDF, install custom firmware and send design settings. Sensors must select the custom driver.'};
   }},
-  get_install_settings:{desc:'Read settings derived from saved wiring, as Install does. Never sends them or flashes a board. Returns no ready settings when that board has wiring errors. ESP flight core: set/save/reboot lines; ground ESP: command-module settings; Pi: serial/GPS/receiver ports and latch argument.',params:obj({board:AGENT_BOARD_REF},['board']),run:a=>{
+  get_install_settings:{desc:'Read settings derived from saved wiring, as Install does. Never sends them or flashes a board. Returns no ready settings when that board has wiring errors. ESP flight control: set/save/reboot lines; ground ESP: command-module settings; Pi: serial/GPS/receiver ports and latch argument.',params:obj({board:AGENT_BOARD_REF},['board']),run:a=>{
     const C=computers(),b=agentHardwareBoard(a.board,C),plan=b.id==='ground'?{errors:groundHardwareErrors(C),warnings:[]}:hardwarePlan(C,cfg.comps,b);
     if(plan.errors.length)return {board:b.id,ready:false,errors:plan.errors,warnings:plan.warnings};
     if(b.id==='ground')return {board:b.id,ready:!!groundHardware(C),settings:groundHardware(C)?groundHardwareSettings(C):null,note:'Use Install for host/gamepad setup on a Pi or Mac.'};

@@ -32,7 +32,7 @@ function layoutFields(layout) {   // "q[4] w[3]" → [['q', 4], ['w', 3]], or nu
 const layoutSize = layout => { const f = layoutFields(layout); return f ? f.reduce((s, x) => s + x[1], 0) : 0; };
 function busCatalog(except) {
   const out = [], C = computers(), core = boardOf('core'), nav = boardOf('nav');
-  if (core) for (const [name, layout] of BUS_BUILTIN.core) out.push({ name, layout, board: core, from: 'flight core' });
+  if (core) for (const [name, layout] of BUS_BUILTIN.core) out.push({ name, layout, board: core, from: 'flight control' });
   if (nav) for (const [name, layout] of BUS_BUILTIN.nav) out.push({ name, layout, board: nav, from: 'navigation' });
   for (const c of cfg.comps.filter(c => c.type === 'sensor')) { const b = wiredTo(c), S = BUS_SENSOR[c.kind]; if (b && S) out.push({ name: busSensorName(c), layout: S[1], board: b, from: c.name }); }
   for (const p of programs()) { if (p === except || p.id === (except && except.id)) continue; const b = C.boards.find(x => x.id === p.board); if (b && p.writes && layoutFields(p.writes.layout)) out.push({ name: p.writes.topic, layout: p.writes.layout, board: b, from: 'program ' + p.name }); }

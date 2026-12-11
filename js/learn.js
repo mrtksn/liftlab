@@ -69,7 +69,7 @@ const add6 = (a, b) => a.map((x, i) => x + b[i]);
 const ctlModel = () => model;
 const ctlAxis = () => nb;
 const flyingLearned = () => !!(learn.view && learn.view.useLearned);
-// What the description says about the actuators' responses (the tests' results go to the flight core directly).
+// What the description says about the actuators' responses (the tests' results go to the flight control directly).
 const believedThrust = (u, k) => (1 - k) * u + k * u * u;
 const BEND_PRIOR = 0.7;   // a typical brushless prop curve (thrust grows faster than throttle); pitch control is close to linear
 const curveHat = c => c.pitch === 'collective' ? 0 : typeof motorMeasured === 'function' && motorMeasured(c) ? motorMeasured(c).bend : BEND_PRIOR;   // (measured on a scale: its own)

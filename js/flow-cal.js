@@ -10,10 +10,11 @@
 // scale by some 10–20%, but not the angle. So the scale is only changed when it's clearly another one.
 
 const FlowCal = (() => {
-  const TURNED = 25;         // how much turning about each axis is enough: Σ rate² over the readings [(rad/s)²]
-  const READINGS = 200;
-  const MIN_R2 = 0.8, MAX_SKEW = 0.2, STEADY = 1;   // the fit; the angle's spread over the last polls [°]
-  const SCALE_OFF = 0.25;    // a scale further off than this isn't the hand's doing
+  const D = (typeof LL_DEFAULTS !== 'undefined' ? LL_DEFAULTS : require('./defaults-data.js')).settings.calibration.flow;   // (defaults/settings.json)
+  const TURNED = D.turned;         // how much turning about each axis is enough: Σ rate² over the readings [(rad/s)²]
+  const READINGS = D.readings;
+  const MIN_R2 = D.fit, MAX_SKEW = D.skew, STEADY = D.steady;   // the fit; the angle's spread over the last polls [°]
+  const SCALE_OFF = D.scaleOff;    // a scale further off than this isn't the hand's doing
 
   // dfb_pi's "flowcal data: …" (flow_in.h), or null for anything else
   function parse(text) {
@@ -32,7 +33,7 @@ const FlowCal = (() => {
   function judge(polls) {
     const d = polls[polls.length - 1], p = progress(d);
     if (d.age < 0 || d.age > 1) return { done: false, tone: 'bad', say: d.age < 0 ? 'The Pi hears nothing from the flow sensor.' : 'The flow sensor\'s readings stopped.' };
-    if (d.quality < 0.3) return { done: false, tone: 'warn', say: 'The flow sensor can\'t follow the floor: more light, or a floor with more pattern, half a metre or more below.' };
+    if (d.quality < D.quality) return { done: false, tone: 'warn', say: 'The flow sensor can\'t follow the floor: more light, or a floor with more pattern, half a metre or more below.' };
     if (p.nose < 1) return { done: false, tone: '', say: 'Tilt the nose up and down, again and again, the sensor staying over the same spot.' };
     if (p.side < 1) return { done: false, tone: '', say: 'Now tilt it side to side, again and again, the sensor staying over the same spot.' };
     if (p.readings < 1) return { done: false, tone: '', say: 'Good. Keep tilting it, both ways.' };

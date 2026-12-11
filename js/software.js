@@ -1,10 +1,10 @@
 'use strict';
 // The design's software (docs/fc-runtime.md): what its flight controller runs, the same in the simulator as on the
-// drone. 'runtime': a program of your own (an FC IDE project: tick, its functions, the panel, the constants), run by
+// drone. 'runtime': a program of your own (an FC lab project: tick, its functions, the panel, the constants), run by
 // the runtime's own C (runner/fc/rt_core.c, built into board.wasm), on the sensors as the ESP32 gives them (the IMU in
 // its chip's axes, the camera's flow as the Pi relays it), its pulses through the ESCs as the wiring sets them up.
 // Every preset ships a starter (designStarter); a design saved before that, without one, still flies LiftLab's old
-// flight core.
+// flight control.
 // A project with a Pi program (pi: docs/fc-runtime.md, Two computers) runs it too, at its panel's pi.hz, as the Pi
 // would (runner/pi/pi_rt.h): the camera's flow, the flight controller's telemetry; its values go into the knobs.
 // Needs js/rt-program.js (and the rn-* compiler) loaded first; the simulator's boards (boards.js) call rtStartBoard
@@ -18,11 +18,42 @@ function fixSoftware(s) {
   const files = {}; for (const [k, v] of Object.entries(p.files)) if (typeof v === 'string' && /^[A-Za-z_$][\w$]*$/.test(k)) files[k] = v;
   return { kind: 'runtime', project: { files, panel: txt(p.panel), constants: txt(p.constants) } };
 }
-// The design takes this project as its software (from the IDE, a file, a preset); null: back to the flight core.
+// The design takes this project as its software (from the IDE, a file, a preset); null: back to the flight control.
 // later: connected to the real drone (the simulator waits behind it), so it starts again with the program at the
 // disconnect (swResetLater, drone-link.js), not now.
 let swResetLater = false;
+// The design's settings a program's constants can be (rt-program.js RT_DESIGN): the ESCs' pulses, and the pack's volts
+// to land at. {} with no flight controller.
+function designValues() {
+  const b = typeof computers === 'function' ? computers().boards.find(x => x.tasks.includes('core')) : null; if (!b) return {};
+  const bus = hardwareBus(computers(), b), B = typeof battCfg === 'function' ? battCfg() : null;
+  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? BATT_LOW) * B.cells * 100) / 100 } : {}) };
+}
+// The design takes these (rtToDesign)
+function designTakes(vals) {
+  if (!Object.keys(vals).length) return;
+  if ('battery.low' in vals) { const B = battCfg(); B.low = Math.max(0, Math.round(vals['battery.low'] / B.cells * 1e4) / 1e4); if (typeof renderBattery === 'function') renderBattery(); }
+  const esc = Object.entries({ 'esc.stop': 'escStop', 'esc.min': 'escMin', 'esc.max': 'escMax' }).filter(([k]) => k in vals); if (!esc.length) return;
+  const C = JSON.parse(JSON.stringify(computers())), b = C.boards.find(x => x.tasks.includes('core')); if (!b) return;
+  C.wiring ||= { parts: {}, boards: {} }; C.wiring.boards ||= {}; const W = C.wiring.boards[b.id] = { ...C.wiring.boards[b.id] };
+  for (const [k, f] of esc) W[f] = Math.round(vals[k]);
+  if (W.escStop != null && W.escStop === (W.escMin ?? hardwareBus(C, b).escMin)) W.escStop = 0;   // (stopped at the start pulse: no stop pulse of its own)
+  cfg.computers = fixComputers(C); if (typeof brt !== 'undefined') brt.sig = null;
+  if (typeof renderComputers === 'function') setTimeout(() => renderComputers(true));
+}
+// The design's setting changed: its program has it too, and the FC lab's copy of it. On every save (ui.js), before it.
+let swFollowing = false;
+function swFollowDesign() {
+  const pr = softwareOf()?.project; if (swFollowing || !pr || (typeof undo !== 'undefined' && undo.restoring)) return;
+  const vals = designValues(); if (rtFromDesign(pr, vals) === pr) return;
+  swFollowing = true;
+  try { swEditProgram(p => { const n = rtFromDesign(p, vals); return n === p ? null : n; }, 'the design\'s settings', { stay: true }); } finally { swFollowing = false; }
+}
 function setSoftware(project, why, later) {
+  if (project && !swFollowing) {   // (its linked constants and the design's settings: one value each)
+    const take = rtToDesign(project, softwareOf()?.project, designValues()); designTakes(take);
+    project = rtFromDesign(project, designValues());
+  }
   cfg.software = project ? fixSoftware({ kind: 'runtime', project }) : null;
   if (typeof save === 'function') save();
   if (later) { swResetLater = true; return; }
@@ -34,8 +65,8 @@ function setSoftware(project, why, later) {
 // { design: changed there, next: the design's program now, drone: '' no drone, 'same' it has it already, 'unknown' its
 // program isn't known here, 'other' it runs another than the design, 'sent' on its way, or why it couldn't go }.
 // keepOnly: an edit that changes nothing the drone computes (a slider's starting value) isn't sent; if it would have to
-// be, the drone is left as it is ('send').
-function swEditProgram(edit, why, { lab = null, keepOnly = false } = {}) {
+// be, the drone is left as it is ('send'). stay: only the design and the lab, whatever the drone runs.
+function swEditProgram(edit, why, { lab = null, keepOnly = false, stay = false } = {}) {
   const old = softwareOf()?.project, changed = old ? edit(old) : null, next = changed ? { files: { ...changed.files }, panel: changed.panel, constants: changed.constants } : old;
   const on = typeof droneOn === 'function' && droneOn(), drone = on ? DL.prog : null, sameAsDesign = !!drone && !!old && drone.key === dlKey(old);
   const id = typeof liftlabLab !== 'undefined' ? liftlabLab.selectedId() : null;
@@ -46,7 +77,7 @@ function swEditProgram(edit, why, { lab = null, keepOnly = false } = {}) {
   } catch (e) {}
   if (changed) setSoftware(next, 'software', on || keepOnly);
   const out = { design: !!changed, next, drone: '' };
-  if (!on) return out;
+  if (!on || stay) return out;
   if (!drone) return { ...out, drone: 'unknown' };
   const snap = edit(drone.snap); if (!snap) return { ...out, drone: 'same' };
   if (keepOnly) {   // (the same image: the drone needn't hear of it, its program here is just called by its new name)
@@ -330,10 +361,10 @@ function runtimeCtl(what) {
 // The Pi's program as the IDE says it: [label, line], or null without one.
 function runtimePiState() {
   const R = rtNow(), P = R && R.pi; if (!P) return null;
-  if (P.stopped) return ['Error', P.why];
-  if (!P.panic) return ['Running', 'its values go to the flight controller\'s knobs'];
-  if (/^panic: the program asked/.test(P.why)) return ['Halted', P.why];
-  return ['Ready', 'the knobs it sets stay at their panel values until Run'];
+  if (P.stopped) return ['Error', rtSay(P.why)];
+  if (!P.panic) return ['Running', 'it steers the ESP32\'s program'];
+  if (/^panic: the program asked/.test(P.why)) return ['Halted', rtSay(P.why)];
+  return ['Ready', 'the controls it sets stay where the panel has them until Run'];
 }
 // The program's control for one of the pilot's (its panel knob with that "pilot" role, rt-program.js RT_PILOT: the
 // drone card's Arm and Take off switches, Hold and Home), in the runtime the page shows; null when it has none.
@@ -355,11 +386,11 @@ function runtimeState() {
   if (typeof droneOn === 'function' && droneOn()) { const d = dlState(); if (d) return d; }
   const R = rtNow(); if (!R) return runtimeOn() ? ['Error', brt.err || 'not started'] : null;
   const f = R.tel ? R.tel[2] | 0 : 1, prog = f & 4, stopped = f & 2, panic = f & 1;
-  if (!prog) return ['No program', R.why];
-  if (stopped) return ['Error', R.why];
+  if (!prog) return ['No program', rtSay(R.why)];
+  if (stopped) return ['Error', rtSay(R.why)];
   if (!panic) return ['Running', R.escWhy || 'the program\'s outputs go to the motors'];
-  if (/^panic: (the knobs|the program asked|tick is too slow)/.test(R.why)) return ['Halted', R.why];
-  return ['Ready', 'the program runs; the motors stay at their stop pulse until Run'];
+  if (/^panic: (the knobs|the program asked|tick is too slow)/.test(R.why)) return ['Halted', rtSay(R.why)];
+  return ['Ready', 'the program runs; the motors stay stopped until Run'];
 }
 
 if (typeof module !== 'undefined') module.exports = { fixSoftware, runtimeChannels };

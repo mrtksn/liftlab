@@ -1,0 +1,19 @@
+{
+  "label": "Helicopter (main rotor + tail rotor)",
+  "about": "The main rotor sits on a two-servo head that tilts it fore-aft and sideways, in place of a swashplate. The tail rotor pushes against its drag.",
+  "frame": 0.4,
+  "mode": "tilt",
+  "comps": [
+    {"id": 1, "type": "joint", "name": "Head pitch servo", "pos": [0, 0, 0.14], "hingeAz": 90, "hingeEl": 0, "mode": "auto", "manual": 0, "range": 15, "rate": 300, "lag": 0.02, "torque": 2, "offset": 0, "feedback": false, "mass": 0.015, "failMode": "jam"},
+    {"id": 2, "type": "joint", "name": "Head roll servo", "pos": [0, 0, 0.14], "hingeAz": 0, "hingeEl": 0, "mode": "auto", "manual": 0, "range": 15, "rate": 300, "lag": 0.02, "torque": 2, "offset": 0, "feedback": false, "mass": 0.015, "failMode": "jam", "parent": 1},
+    {"id": 3, "type": "motor", "name": "Main rotor", "pos": [0, 0, 0.14], "tilt": 0, "az": 0, "tmax": 24, "spin": 1, "push": false, "tsens": false, "telem": true, "tmaxC": 120, "cool": 1, "failHeat": true, "failMode": "stop", "failLoss": 50, "tau": 0.1, "pitch": "collective", "fm": 0.6, "mass": 0.2, "health": 100, "healthKnown": true, "prop": 0.3, "parent": 2},
+    {"id": 4, "type": "link", "name": "Tail boom", "pos": [-0.03, 0, 0.04], "az": 180, "el": 0, "roll": 0, "length": 0.45, "mass": 0.05, "known": true},
+    {"id": 5, "type": "motor", "name": "Tail rotor", "pos": [-0.48, 0, 0.04], "tilt": 90, "az": -90, "tmax": 4, "spin": 1, "push": false, "tsens": false, "telem": true, "tmaxC": 120, "cool": 1, "failHeat": true, "failMode": "stop", "failLoss": 50, "tau": 0.02, "pitch": "fixed", "fm": 0.6, "mass": 0.04, "health": 100, "healthKnown": true, "prop": 0.06, "parent": 4},
+    {"id": 6, "type": "mass", "name": "Battery", "pos": [0.105, 0, -0.04], "shape": "box", "mass": 0.3, "size": [0.12, 0.05, 0.035], "radius": 0.04, "length": 0.1, "known": true, "aero": "prism", "inc": 0, "battery": true},
+    {"id": 7, "type": "mass", "name": "Landing skids", "pos": [0.02, 0, -0.12], "shape": "box", "mass": 0.06, "size": [0.32, 0.2, 0.012], "radius": 0.04, "length": 0.1, "known": true, "aero": "prism", "inc": 0},
+    {"id": 8, "type": "sensor", "kind": "imu", "name": "IMU", "pos": [0, 0, 0.01], "mount": [0, 0, 0], "known": true, "mass": 0.003, "rate": 1000, "latency": 0, "gyroNoise": 0.1, "gyroBias": 0.5, "gyroDrift": 0.02, "gyroRange": 2000, "accNoise": 0.05, "accBias": 0.05, "accRange": 16, "scaleErr": 0.005, "misalign": 0.2, "vib": 1},
+    {"id": 9, "type": "sensor", "kind": "mag", "name": "Compass", "pos": [-0.25, 0, 0.07], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 100, "latency": 5, "noise": 0.01, "hardIron": 0.02, "softIron": 0.03, "interference": 1},
+    {"id": 10, "type": "sensor", "kind": "baro", "name": "Baro", "pos": [0.03, 0.02, 0.005], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 50, "latency": 20, "noise": 0.15, "drift": 0.01},
+    {"id": 11, "type": "sensor", "kind": "fix", "name": "GPS", "pos": [0, 0, 0.09], "mount": [0, 0, 0], "known": true, "mass": 0.015, "quality": "gps", "dropout": false, "rate": 5, "latency": 150, "noise": 0.2, "wander": 0.6, "velNoise": 0.1}
+  ]
+}

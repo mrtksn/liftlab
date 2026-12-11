@@ -18,11 +18,11 @@ real one.
 1. Open the FC lab (`fc-lab.html`) and its **IDE** (the header's button, or Formulas → **Open the IDE**): it opens
    over the lab, and **Close** goes back with everything carrying on. It starts with a small project: `tick`, `armDisarm`, a
    panel with an arm switch and a throttle slider, and no control at all: armed, every motor gets the slider.
-2. **Bench** (the default): **Run on bench** loads it on the simulated drone. The bench starts panicked: **Clear**,
+2. **Bench** (the default): **Load on the bench** loads it on the simulated drone. It starts with the motors stopped: **Run**,
    then the arm switch (with the throttle at the bottom), then the slider. Write the stabilizer here first.
 3. **Drone**: the ESP32 needs this firmware (LiftLab's installer, Computers → Install, over USB: then its wiring),
    and the Pi `dfb_pi` (`tools/deploy_pi.sh`). An ESP32 still on the old flight firmware shows as "old firmware" in
-   the IDE. Run `runner/ground/wifi_bridge.py --drone PI`, then in LiftLab **Ground → Connect to drone** (the FC lab
+   the IDE. Run `runner/ground/wifi_bridge.py --drone PI`, then in LiftLab **Connect to drone** (top right) (the FC lab
    inside LiftLab uses that connection; the standalone `fc-ide.html` has its own Connect). Then **Send the design's
    program** (or the lab's **Send changes to the drone**) and **Run**. Esc panics the runtime.
 4. With the props on, tie it down first: the bench's rope is there to rehearse that.
@@ -489,7 +489,7 @@ spins: wrong, the yaw runs away, as it would on the drone.
 
 ### The drone from LiftLab: one link
 
-**Ground → Real drone → Connect to drone** (`js/drone-link.js`) is the one connection to the real drone: a
+**Connect to drone** (top right) (`js/drone-link.js`) is the one connection to the real drone: a
 WebSocket to `wifi_bridge.py`'s `/lab` on this computer (`python3 runner/ground/wifi_bridge.py --drone PI`; the
 dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to the ESP32's runtime. While it's up:
 

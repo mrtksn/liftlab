@@ -10,8 +10,8 @@ function flightAtmosphere() {
   }
   return flightAir;
 }
-// The pack voltage the motors' thrust ratings and the flight core's tables are for: 4 V a cell of the design's pack
-// (16 V for 4S, as before). The flight core gets it too (fc_vref; the boards' vref= setting).
+// The pack voltage the motors' thrust ratings and the flight control's tables are for: 4 V a cell of the design's pack
+// (16 V for 4S, as before). The flight control gets it too (fc_vref; the boards' vref= setting).
 const designVref = () => 4 * clamp(Math.round(cfg.battery?.cells || 4), 1, 14);
 function flightMotor(c) {
   let mp = flightMotorCache.get(c);

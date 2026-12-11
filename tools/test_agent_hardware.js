@@ -8,7 +8,7 @@ const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},R
   structural(){ctx.save();},SENSOR_KINDS:{imu:'IMU',baro:'Baro',mag:'Compass'},
   sensorsOf:kind=>ctx.cfg.comps.filter(c=>c.type==='sensor'&&c.kind===kind),
   mkSensor:(kind,name,x,y,z)=>({id:Math.max(...ctx.cfg.comps.map(c=>c.id),0)+1,type:'sensor',kind,name,pos:[x,y,z]})});
-for(const file of ['board-hardware','hardware','driver-presets','boards','part-geometry','designs','software','agent-tools','agent-hardware'])vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
+for(const file of ['defaults-data','board-hardware','hardware','driver-presets','boards','part-geometry','designs','software','agent-tools','agent-hardware'])vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
 vm.runInContext('this.api={AGENT_TOOLS,hardwareOwner,hardwarePart,fixComputers,DRIVER_PRESETS,readDesignFile};',ctx);
 const A=ctx.api,T=A.AGENT_TOOLS,clone=x=>JSON.parse(JSON.stringify(x));
 const base=()=>({boards:[{id:7,kind:'s3',name:'FC',tasks:['core','tlm']},{id:12,kind:'pizero',name:'Pi',tasks:['nav','learn','super','cargo']}],ground:{kind:'s3',name:'Pilot'},radio:1,

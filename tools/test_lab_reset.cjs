@@ -40,7 +40,8 @@ try{
   await lab.click('#resetValues');d=await dlg();assert(d.go&&d.cal&&/Values reset: .*levelZ/.test(d.what),'it says which values go: '+d.what);
   if(process.env.SHOT)await page.screenshot({path:process.env.SHOT.replace('.png','-values.png')});
   await lab.click('#resetGo');const def=JSON.parse(fs.readFileSync(path.join(root,'defaults/programs/flight-pi.json'),'utf8'));
-  assert.deepStrictEqual(await lab.evaluate(()=>{const p=fcIde.P0();return [p.files,JSON.parse(p.panel),JSON.parse(p.constants)];}),[def.files,JSON.parse(def.panel),JSON.parse(def.constants)],'the default exactly');
+  const low=await page.evaluate(()=>designValues()['battery.low']);assert.strictEqual(low,13.2);
+  assert.deepStrictEqual(await lab.evaluate(()=>{const p=fcIde.P0();return [p.files,JSON.parse(p.panel),JSON.parse(p.constants)];}),[def.files,JSON.parse(def.panel),{...JSON.parse(def.constants),awayVolts:low}],'the default, with this design\'s battery limit');
   // another default: this drone's starter, none of the flight program left
   await ask();await lab.check('[value=design-starter]');await lab.click('#resetGo');
   assert.deepStrictEqual(await lab.evaluate(()=>[Object.keys(fcIde.P0().files).sort(),rtCompile(fcIde.P0()).errors.length]),[['armDisarm','tick'],0]);
@@ -58,7 +59,10 @@ try{
   const alone=await browser.newPage({viewport:{width:1400,height:900}});alone.on('pageerror',e=>errors.push(e.stack));alone.on('dialog',x=>x.accept());await alone.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
   await alone.goto('http://127.0.0.1:'+server.address().port+'/fc-ide.html');await alone.evaluate(()=>localStorage.clear());await alone.reload();
   await alone.waitForFunction(()=>/throttle/.test(fcIde.P0().files.tick)&&!!fcIde.P0().files.armDisarm&&document.querySelectorAll('#libList li').length===3);
-  await alone.evaluate(()=>{const p=JSON.parse(JSON.stringify(fcIde.P0()));fcIde.P0().files.mine='function mine(x) {\n  return x;\n}\n';});await alone.click('#newProj');await alone.waitForFunction(()=>!fcIde.P0().files.mine);
+  await alone.evaluate(()=>{const p=JSON.parse(JSON.stringify(fcIde.P0()));fcIde.P0().files.mine='function mine(x) {\n  return x;\n}\n';});await alone.click('#newProj');await alone.waitForFunction(()=>document.getElementById('resetDlg').open&&document.getElementById('resetTitle').textContent==='Start over'&&/Removed: mine/.test(document.getElementById('resetWhat').innerText));assert(await alone.evaluate(()=>!!fcIde.P0().files.mine),'it asks first');await alone.click('#resetGo');await alone.waitForFunction(()=>!fcIde.P0().files.mine);
+  // a file: the same dialog
+  const own=JSON.stringify({files:{tick:'function tick(st, s, knobs, dt) {\n  return { out: [], show: {}, panic: 0 };\n}\n'},panel:'{}',constants:'{}'});
+  await alone.setInputFiles('#importIn',{name:'mine.json',mimeType:'application/json',buffer:Buffer.from(own)});await alone.waitForFunction(()=>document.getElementById('resetDlg').open&&/mine.json/.test(document.getElementById('resetList').innerText));await alone.click('#resetGo');await alone.waitForFunction(()=>Object.keys(fcIde.P0().files).join()==='tick');
   await alone.route('**/defaults/**',r=>r.abort());await alone.evaluate(()=>localStorage.clear());await alone.reload();await alone.waitForFunction(()=>document.body.innerText.includes('defaults didn\'t load'));
   await alone.click('#resetProj');await alone.waitForTimeout(300);assert(!(await alone.evaluate(()=>document.getElementById('resetDlg').open)),'no defaults: no dialog, and it says why');
   assert.deepStrictEqual(errors,[]);

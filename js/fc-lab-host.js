@@ -140,10 +140,13 @@ window.liftlabLab = {
   // (connected: what was sent to the drone becomes the design's, and the simulator, waiting behind the drone, takes it at the disconnect)
   save(p) { if(!LAB.id)return false;setSoftware(p, 'software', droneOn()); return !!softwareOf(); },
   starter() { const sw = LAB.id ? designStarter() : null; return sw ? sw.project : null; },   // (what this design's motors need: one of Reset to defaults' choices)
+  linked(p) { return LAB.id ? rtFromDesign(p, designValues()) : p; },   // (a default or a file, with this design's motor pulses and battery limit)
+  takes(p) { return LAB.id ? rtToDesign(p, softwareOf()?.project, designValues()) : {}; },   // (what saving it changes in the design's settings)
   why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
-  // the design without a program of its own: LiftLab's flight core flies it again (Undo brings it back)
+  // the design without a program of its own: LiftLab's built-in control flies it again (Undo brings it back)
   remove() { if (LAB.id && softwareOf()) setSoftware(null, 'software', droneOn()); },
   close: closeFcLab,
+  calibrate() { closeFcLab(); calOpenSection(); },   // (one Calibration: Computers')
   console: () => document.querySelector('#topBar [data-console-open]')?.click(),   // (LiftLab's console, over both)
   // the AI agent's chat (agent-ui.js), drawn in the lab's floating chat while the lab is open; ask: a message from its
   // folded composer, to the chat on screen (else a new one); false when there's no model connected

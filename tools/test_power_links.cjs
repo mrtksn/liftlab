@@ -29,8 +29,8 @@ try{
   // disconnect: no power, and why
   $('[data-power="'+bat.id+'"] .comp-head').click();await wait(50);$('[data-power-toggle]').click();await wait(50);
   check(!cargo.power&&powerWhy()==="the battery isn't connected"&&!batteryWired(computers(),bat),'Disconnecting did not cut the power');
-  running=true;await wait(800);check([...act.values()].every(s=>!(s.u>0))&&brt.fcState===0,'Motors or flight core ran with no power');
-  check(/isn't connected/.test(brt.fcWhy),'Flight core status does not say why: '+brt.fcWhy);
+  running=true;await wait(800);check([...act.values()].every(s=>!(s.u>0))&&brt.fcState===0,'Motors or flight control ran with no power');
+  check(/isn't connected/.test(brt.fcWhy),'Flight control status does not say why: '+brt.fcWhy);
   check(hardwareOverview(computers(),cfg.comps).groups[0].rows.some(r=>r.connection==='Not connected'),'Overview does not list the unplugged battery');
   // it's design data: in the snapshot and a design file
   check(JSON.parse(designSnap()).computers.wiring.parts[bat.id].power===false,'Disconnection not in the design');

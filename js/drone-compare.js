@@ -183,7 +183,6 @@ async function dcSend(line) {
   const t0 = cardClock();
   for (;;) {
     if (DC.stop) throw new Error('stopped');
-    if (cardLive() && live.state !== 'up') throw new Error('the link to the drone is gone');
     const why = cardTextOut(line); if (!why) return;
     if (!/too many commands/.test(why) || cardClock() - t0 > 15) throw new Error(why);
     await dcTick();
@@ -205,7 +204,7 @@ const dcEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 async function dcHead(name) {
   const n0 = gs.nmsg || 0; await dcSend(`fget ${name}`);
   const r = await dcWait(n0, new RegExp(`^fget ${dcEsc(name)}: |^fget NAME`), 8);
-  if (!r) throw new Error(`no answer from the Pi about ${name}: is its dfb_pi new enough (it sends files since this LiftLab)?`);
+  if (!r) throw new Error(`no answer from the Pi about ${name}: if it stays so, ${RT_PI_UPDATE}`);
   const m = /: (\d+) ([0-9a-f]{8})$/.exec(r); if (!m) { if (/no such file/.test(r)) return null; throw new Error(r); }
   return { size: +m[1], crc: parseInt(m[2], 16) };
 }
@@ -247,7 +246,7 @@ async function dcRun() {
   dcSay('Asking the ESP32 for its settings');
   let n0 = gs.nmsg || 0; await dcSend('readout');
   const r = await dcWait(n0, /^readout: (esp32\.txt|no answer|couldn't)/, 10);
-  if (!r) throw new Error('no answer to readout from the Pi: is its dfb_pi new enough (readout since this LiftLab)?');
+  if (!r) throw new Error('no answer from the Pi about the ESP32\'s settings: if it stays so, ' + RT_PI_UPDATE);
   if (!/esp32\.txt/.test(r)) throw new Error(r.replace(/^readout: /, ''));
   const h = await dcHead('esp32.txt'); if (!h) throw new Error('the Pi has no esp32.txt after all');
   const text = new TextDecoder().decode(await dcFile('esp32.txt', h, 'The ESP32\'s settings'));
@@ -273,11 +272,12 @@ async function dcRun() {
     }
     res.files.push(row);
   }
+  if (res.live && mine.length && mine.every(f => res.files.find(x => x.name === f.name)?.state === 'same') && !res.settings.some(x => x.state === 'differ')) cardMarkSent(mine);   // (the card needn't ask for Send wiring)
   return res;
 }
 function dcStart() {
   if (!cardRadioPi()) return 'Compare with the drone goes through the drone\'s Pi, and this design\'s radio isn\'t on one';
-  if (cardLive() ? live.state !== 'up' : !brt.ready) return cardLive() ? 'not connected to the drone yet' : 'the simulator isn\'t running yet';
+  if (!cardDrone() && !brt.ready) return 'the simulator isn\'t running yet';
   if (DC.on || (typeof cardUp !== 'undefined' && cardUp.on)) return 'busy: wait for it to finish';
   Object.assign(DC, { on: true, stop: false, err: '', said: 'Starting' });
   linkLog('↑', 'cmd', 'compare with the drone', 'readout, fget', '');
@@ -293,7 +293,7 @@ function dcRender() {
   const body = $('#compareBody'); if (!body) return;
   if (typeof cardRender === 'function') cardRender(true);
   const dlg = $('#compareDlg'); if (!dlg || !dlg.open) return;
-  const R = DC.res, where = cardLive() ? `the drone (${live.name})` : 'the simulated drone';
+  const R = DC.res, where = cardDrone() ? 'the drone' : 'the simulated drone';
   setText($('#compareSub'), DC.on ? DC.said + '…' : R ? `What ${R.live ? 'the drone' : 'the simulated drone'} had at ${new Date(R.at).toLocaleTimeString()}, beside the design.` : `Reads ${where}'s settings and files through its Pi, and lists what differs from the design. It only reads.`);
   body.textContent = '';
   body.append(el('div', { class: 'design-tools' },
@@ -331,7 +331,7 @@ function dcRender() {
     if (f.diff) for (const d of f.diff.length ? f.diff : ['the same values, written differently']) ft.append(el('tr', { class: 'dc-note' }, el('td', { colspan: 4, text: '· ' + d })));
   }
   body.append(ft);
-  if (R.files.some(f => f.state !== 'same' && f.state !== 'none')) body.append(el('p', { class: 'hint', text: 'Files that differ were put there by an older upload, or by hand. The airframe holds totals, not the parts: change the design until it matches (or Upload settings to give the drone the design\'s).' }));
+  if (R.files.some(f => f.state !== 'same' && f.state !== 'none')) body.append(el('p', { class: 'hint', text: 'Files that differ were put there by an older upload, or by hand. The airframe holds totals, not the parts: change the design until it matches (or press Send wiring to give the drone the design\'s).' }));
   if (R.filesWhy) body.append(el('p', { class: 'hint warn', text: 'The design\'s own files couldn\'t be made: ' + R.filesWhy }));
   if (R.show && R.show.info.length) body.append(UI.details({ class: 'dc-more', title: 'What else the ESP32 said' }, ...R.show.info.map(l => el('p', { class: 'hint', text: l }))));
 }

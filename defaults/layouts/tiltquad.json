@@ -1,0 +1,20 @@
+{
+  "label": "Tilt-rotor quad (thrust vectoring)",
+  "frame": 0.45,
+  "mode": "level",
+  "comps": [
+    {"id": 1, "type": "joint", "name": "T1 servo", "pos": [0.141, 0.141, 0.02], "hingeAz": 45, "hingeEl": 0, "mode": "auto", "manual": 0, "range": 30, "rate": 360, "lag": 0.02, "torque": 0.8, "offset": 0, "feedback": false, "mass": 0.015, "failMode": "jam"},
+    {"id": 2, "type": "motor", "name": "T1", "pos": [0.141, 0.141, 0.02], "tilt": 0, "az": 0, "tmax": 6, "spin": 1, "push": false, "tsens": false, "telem": true, "tmaxC": 120, "cool": 1, "failHeat": true, "failMode": "stop", "failLoss": 50, "tau": 0.03, "pitch": "fixed", "fm": 0.6, "mass": 0.06, "health": 100, "healthKnown": true, "parent": 1, "prop": 0.086},
+    {"id": 3, "type": "joint", "name": "T2 servo", "pos": [-0.141, 0.141, 0.02], "hingeAz": 135, "hingeEl": 0, "mode": "auto", "manual": 0, "range": 30, "rate": 360, "lag": 0.02, "torque": 0.8, "offset": 0, "feedback": false, "mass": 0.015, "failMode": "jam"},
+    {"id": 4, "type": "motor", "name": "T2", "pos": [-0.141, 0.141, 0.02], "tilt": 0, "az": 0, "tmax": 6, "spin": -1, "push": false, "tsens": false, "telem": true, "tmaxC": 120, "cool": 1, "failHeat": true, "failMode": "stop", "failLoss": 50, "tau": 0.03, "pitch": "fixed", "fm": 0.6, "mass": 0.06, "health": 100, "healthKnown": true, "parent": 3, "prop": 0.086},
+    {"id": 5, "type": "joint", "name": "T3 servo", "pos": [-0.141, -0.141, 0.02], "hingeAz": 225, "hingeEl": 0, "mode": "auto", "manual": 0, "range": 30, "rate": 360, "lag": 0.02, "torque": 0.8, "offset": 0, "feedback": false, "mass": 0.015, "failMode": "jam"},
+    {"id": 6, "type": "motor", "name": "T3", "pos": [-0.141, -0.141, 0.02], "tilt": 0, "az": 0, "tmax": 6, "spin": 1, "push": false, "tsens": false, "telem": true, "tmaxC": 120, "cool": 1, "failHeat": true, "failMode": "stop", "failLoss": 50, "tau": 0.03, "pitch": "fixed", "fm": 0.6, "mass": 0.06, "health": 100, "healthKnown": true, "parent": 5, "prop": 0.086},
+    {"id": 7, "type": "joint", "name": "T4 servo", "pos": [0.141, -0.141, 0.02], "hingeAz": 315, "hingeEl": 0, "mode": "auto", "manual": 0, "range": 30, "rate": 360, "lag": 0.02, "torque": 0.8, "offset": 0, "feedback": false, "mass": 0.015, "failMode": "jam"},
+    {"id": 8, "type": "motor", "name": "T4", "pos": [0.141, -0.141, 0.02], "tilt": 0, "az": 0, "tmax": 6, "spin": -1, "push": false, "tsens": false, "telem": true, "tmaxC": 120, "cool": 1, "failHeat": true, "failMode": "stop", "failLoss": 50, "tau": 0.03, "pitch": "fixed", "fm": 0.6, "mass": 0.06, "health": 100, "healthKnown": true, "parent": 7, "prop": 0.086},
+    {"id": 9, "type": "mass", "name": "Battery", "pos": [0, 0, -0.035], "shape": "box", "mass": 0.18, "size": [0.1, 0.04, 0.03], "radius": 0.04, "length": 0.1, "known": true, "aero": "prism", "inc": 0, "battery": true},
+    {"id": 10, "type": "sensor", "kind": "imu", "name": "IMU", "pos": [0, 0, 0.01], "mount": [0, 0, 0], "known": true, "mass": 0.003, "rate": 1000, "latency": 0, "gyroNoise": 0.1, "gyroBias": 0.5, "gyroDrift": 0.02, "gyroRange": 2000, "accNoise": 0.05, "accBias": 0.05, "accRange": 16, "scaleErr": 0.005, "misalign": 0.2, "vib": 1},
+    {"id": 11, "type": "sensor", "kind": "mag", "name": "Compass", "pos": [-0.03, 0, 0.07], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 100, "latency": 5, "noise": 0.01, "hardIron": 0.02, "softIron": 0.03, "interference": 1},
+    {"id": 12, "type": "sensor", "kind": "baro", "name": "Baro", "pos": [0.03, 0.02, 0.005], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 50, "latency": 20, "noise": 0.15, "drift": 0.01},
+    {"id": 13, "type": "sensor", "kind": "fix", "name": "GPS", "pos": [0, 0, 0.09], "mount": [0, 0, 0], "known": true, "mass": 0.015, "quality": "gps", "dropout": false, "rate": 5, "latency": 150, "noise": 0.2, "wander": 0.6, "velNoise": 0.1}
+  ]
+}

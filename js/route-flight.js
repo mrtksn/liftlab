@@ -8,7 +8,7 @@ function routeCell(grid,p) {
   return q.every((v,k)=>v>=0 && v<grid.n[k]) ? q[0]+grid.n[0]*(q[1]+grid.n[1]*q[2]) : -1;
 }
 function routeUnavailable() {
-  if (live.state!=='off') return 'Disconnect hardware to follow a simulated route.';
+  if (typeof droneOn === 'function' && droneOn()) return 'Disconnect from the drone to follow a simulated route.';
   if (S.crashed || !brt.ready) return 'Wait for the simulator to be ready.';
   if (!runtimeOn()) return brt.navOut?.fly && est.havePos && brt.pilot.phase==='flying' ? '' : 'Start a simulated flight with navigation and wait for hover.';
   const r=brt.rt;
@@ -22,7 +22,6 @@ function endRoomFlight(reason,hold=true) {
   const d=fleet.active, run=d?.routeRun;
   if (!run) return;
   d.routeRun=null; d.routeMessage=reason;
-  if (live.state!=='off') return;
   if (run.rt) { if (run.rt===brt.rt) run.rt.routeCommand={stop:1}; }
   else if (hold && !runtimeOn() && est.havePos) pilotHold();
 }
@@ -85,6 +84,5 @@ function applyRoomCommand(R,kv) {
   const cmd=R.routeCommand;
   if (!cmd) return;
   R.routeCommand=null;
-  if (live.state!=='off') return;
   R.C.panel.knobs.forEach((k,i)=>{if (Object.hasOwn(cmd,k.name)) kv[i]=cmd[k.name];});
 }

@@ -1,5 +1,5 @@
 'use strict';
-// The board on the install dialog's USB cable, in the 3D view (Computers → a board → Install / export → Its messages →
+// The board on the install dialog's USB cable, in the 3D view (Computers → a board → Install → Its messages →
 // Show it in the 3D view): the drone takes the attitude and height in the flight firmware's telemetry (RN_LINK_TELEM,
 // flight.c; as fly.py watch reads it), so tilting the board on the bench tilts the drone. It only watches: nothing goes
 // to the board, no sticks, no arming. Any ESP32 (the WROOM too: no Bluetooth needed). The simulation pauses meanwhile;
@@ -9,7 +9,7 @@ const usbView = { on: false, f: null, at: 0, name: '', target: null, wasRunning:
 const usbViewOn = () => usbView.on;
 function usbViewTelem(f) { usbView.f = Float32Array.from(f); usbView.at = performance.now(); }
 function usbViewStart() {
-  if (usbView.on || !INST.conn || INST.connTarget === 'ground' || (typeof liveOn === 'function' && liveOn())) return;
+  if (usbView.on || !INST.conn || INST.connTarget === 'ground') return;
   Object.assign(usbView, { on: true, target: INST.connTarget, name: instName(INST.connTarget), wasRunning: running, barNext: 0 });
   if (editMode) setEditMode(false);
   running = false; renderRun();
@@ -25,11 +25,11 @@ function usbViewStop(resume) {
   if (resume !== false) { running = usbView.wasRunning; renderRun(); }
 }
 // Each frame: the drone's attitude and height from the newest telemetry (the angles as flight.c sends them: roll and
-// pitch as the flight core's, the heading its yaw; the barometer's height above where it was switched on).
+// pitch as the flight control's, the heading its yaw; the barometer's height above where it was switched on).
 function usbViewFrame() {
   const f = usbView.f, home = spawnAt || [0, 0, 0], d = Math.PI / 180;
   if (f) {
-    S.q = qnorm(liveQuat({ roll: f[2] * d, pitch: f[3] * d, yaw: f[4] * d }));
+    S.q = qnorm(eulerQuat({ roll: f[2] * d, pitch: f[3] * d, yaw: f[4] * d }));
     const baro = (f[13] & 2) !== 0;
     S.p = [home[0], home[1], home[2] + (baro ? Math.max(0, f[8]) : 0)];
     S.v = [0, 0, baro ? f[9] : 0];

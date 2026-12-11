@@ -219,13 +219,8 @@ function buildGsContent() {
 // link the binding phrase. Built again when the link changes, or a setting that shows or hides another (the keyboard
 // focus stays on the control it was on).
 function buildGsRadio() {
-  GS_UI.radioSig = JSON.stringify([radioCfg, radioCfg2, typeof liveOn === 'function' && liveOn()]);
+  GS_UI.radioSig = JSON.stringify([radioCfg, radioCfg2]);
   const box = GS_UI.radioCfg; if (!box) return;
-  if (typeof liveOn === 'function' && liveOn()) {                    // the real drone: its link is set on it
-    box.textContent = ''; box.append(el('p', { class: 'hint', text: `This page talks Bluetooth LE to the drone, with the binding phrase "${radioCfg.bind}" (the drone set to radio=ble and the same bind=). The simulator's link settings come back when you disconnect.` }));
-    if (GS_UI.radioSmall) GS_UI.radioSmall.textContent = radioModel().label;
-    return;
-  }
   keepGroundFocus(() => {
     box.textContent = '';
     const M = radioModel(), apply = () => { save(); boardsRadioCfg(); };
@@ -368,7 +363,7 @@ function renderGs(force) {
   const gk = computers().ground, gname = `${gk.name === 'Command module' ? '' : gk.name + ', '}${BOARD_KINDS[gk.kind].label}`;
   setText($('#gsRadioNote'), directDrone ? 'The current drone connection uses runtime telemetry.' : has ? `The receiver is on ${boardOf('tlm').name}. Its channels fly the drone${hasTask('nav') ? ' (the sticks move its target; arm, take off, hold and home are switches)' : ' (angle mode)'}; everything below came down the link.`
     : 'No board runs the Telemetry & radio task (Computers tab): the drone has no radio, so nothing comes down and the simulator\'s pilot reaches the boards directly.');
-  setText($('#gsCmdNote'), typeof liveOn === 'function' && liveOn() ? `The real drone: this page is the command module (its program here, over ${live.via === 'wifi' ? 'Wi-Fi through the bridge to ' + (live.target || live.name) : 'Bluetooth LE to ' + live.name}). Your keys, the pads, a gamepad and the bar's switches are its buttons; everything below came from the drone.` : !has ? '' : !brt.gnd ? (brt.err ? `Not running: ${brt.err}` : 'Starting…') : brt.gndErr ? brt.gndErr : `Your keys and the simulator's pilot are the buttons of the command module (${gname}): it shapes them (stickInput${gs.shaped === false ? ', not answering: the raw sticks go up' : ''}), sends the channels and commands to the transmitter module, decodes what comes back and warns (groundAlerts).`);
+  setText($('#gsCmdNote'), !has ? '' : !brt.gnd ? (brt.err ? `Not running: ${brt.err}` : 'Starting…') : brt.gndErr ? brt.gndErr : `Your keys and the simulator's pilot are the buttons of the command module (${gname}): it shapes them (stickInput${gs.shaped === false ? ', not answering: the raw sticks go up' : ''}), sends the channels and commands to the transmitter module, decodes what comes back and warns (groundAlerts).`);
   if (has && gs.alert) {
     const a = gs.alert, cap = s => s.charAt(0).toUpperCase() + s.slice(1);
     if (a.level) W.alert.set(cap(a.text), t, a.level >= 2 ? 'bad' : 'warn');
@@ -377,16 +372,14 @@ function renderGs(force) {
   }
   renderPeers();
   const LM = radioModel(), roomNote = LM.roomNote(radioCfg);         // what the link's model says of its room and its signal
-  if (GS_UI.radioSig !== JSON.stringify([radioCfg, radioCfg2, typeof liveOn === 'function' && liveOn()])) buildGsRadio();
+  if (GS_UI.radioSig !== JSON.stringify([radioCfg, radioCfg2])) buildGsRadio();
   if (GS_UI.kindShown !== radioCfg.kind) { GS_UI.kindShown = radioCfg.kind; setText($('#gsLinkWho'), LM.packets ? 'Link quality and RSSI as the command module\'s packet layer reports them (a packet link has no SNR); the rest decoded by it from the frames that came down.' : 'Link quality, RSSI and SNR as the transmitter module reports them to the command module; the rest decoded by it from the frames that came down.'); }   // (another link, set elsewhere: the agent, a loaded design)
   setText($('#gsRoom'), roomNote);
   $('#gsRoom').parentNode.hidden = !roomNote;
   setText($('#gsEquiv'), LM.signalNote(radioCfg));
-  const real = typeof liveOn === 'function' && liveOn();
   setText(GS_UI.radioSmall, LM.label + (radioTwo() ? ' + ' + RADIO_LINKS[radioCfg2.kind].label : ''));
-  setText(GS_UI.radioMeta, directDrone ? 'Radio diagnostics unavailable on this connection' : !has ? 'No radio assigned · open to inspect settings' : `${gs.lastAge < 0 ? 'Waiting for telemetry' : gs.lastAge > 5 ? 'Telemetry stale' : 'Receiving telemetry'} · ${real ? 'real drone' : radioCfg.extra + ' dB extra loss'}`);
+  setText(GS_UI.radioMeta, directDrone ? 'Radio diagnostics unavailable on this connection' : !has ? 'No radio assigned · open to inspect settings' : `${gs.lastAge < 0 ? 'Waiting for telemetry' : gs.lastAge > 5 ? 'Telemetry stale' : 'Receiving telemetry'} · ${radioCfg.extra} dB extra loss`);
   GS_UI.extraField.refresh();
-  $('#gsExtra').disabled = real; $('#gsExtra-n').disabled = real;
   const L = gs.link;
   if (has && L) { W.linkUp.set(L.upLq, L.t); W.linkDown.set(L.downLq, L.t); W.rssi.set(L.upRssi, L.t); W.snr.set(LM.packets ? null : L.upSnr, LM.packets ? null : L.t); }
   // throughput over the last second

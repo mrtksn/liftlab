@@ -23,33 +23,6 @@ The RLS transient terms participate in the entire covariance matrix, including c
 terms. Numerical regression checks compare this with an independent information-matrix implementation and
 the JavaScript and native compiled runners.
 
-## Scale thrust test
-
-Tune → Motor thrust (`js/thrust-test.js`, `js/thrust-test-ui.js`) measures what each motor really lifts, on the
-ground, so a drone that can't hover yet still gets a model of its motors. Props on, the drone taped to a kitchen
-scale; the motors-off reading is the zero, then each motor alone at 20–100% throttle (the highest is a setting).
-A motor test sends the throttle straight to the ESC, so a reading at throttle u and pack voltage V is fitted as
-T = Tmax·((1 − k)·e + k·e²) with e = u·V/Vref (least squares; readings under 1 g, an ESC's dead band, are left out).
-A fit that misses its readings by more than 8% of Tmax, or bends outside −0.3…1.3, is flagged.
-
-Apply writes `thrustTest` on each motor (readings, Tmax at Vref, bend, the fitted coefficient). A fixed brushless or
-brushed motor gets the prop thrust coefficient (`propPhysics.ct`) that makes `FlightPhysics.equilibrium` give the
-readings; a generic motor gets `tmax`. A motor with a measured prop table keeps its table. While the card still
-holds what was fitted (`motorMeasured`), `curveHat` tells the flight controller the measured bend and the simulator
-drops that motor's hidden thrust spread. Editing the card's coefficient, thrust or table, or the pack's cell count,
-retires the record. The drone needs Upload settings for the new airframe.
-
-On the drone the page sends `motors 0 0.5 0 0` every 0.25 s; dfb_pi turns it into RN_LINK_BENCH_TEST frames for
-0.5 s after each, renewals of the same line say nothing back. The test also goes while the radio's channels come,
-as long as their arm switch is off (LiftLab connected sends its channels all the time); arming takes the sticks
-back and ends it. The ESP32's motor test is disarmed-only and lapses on its own command timeout. The simulator holds
-the drone still on its scale (`simBenchHold`), runs the same flight-core motor test (`simBenchSet`), and reads the
-scale from the rotors' still-air thrust once the throttle has run half a simulated second. The ground tests can't
-see the props' extra inflow in flight, ground effect or the pack's sag under a full hover load.
-
-`node tools/test_thrust_test.js` checks the fit, the physical coefficient and the refusals. On the drone the motor test
-is a runtime program now (the ESP32 runs nothing else).
-
 ## Gains from the motors
 
 Tune → Gains from the motors (`js/tune-suggest.js`, `js/tune-suggest-ui.js`) rates and suggests attitude gains with
@@ -71,64 +44,6 @@ take-off, the suggestion (0.88 Hz, 30°/24°) at 5.4° RMS with an 18° peak; 0.
 at lift-off (which is what the floor is for). The simulator's own delay is about 2 ms and its motors match their
 cards, so it can't show the failure the margins guard against; a real drone that overshoots and diverges has
 less margin than its model. `node tools/test_tune_suggest.js` checks the ratings, the suggestions and the floor.
-
-## Rope spin test
-
-Tune → Rope hang → Spin test (`runner/fc/spin_core.c`, `js/spin-test-ui.js`). The drone hangs on a rope, free to turn
-in yaw; disarmed, the flight core's motor test runs every motor at `base`, then steps each motor by `±step`
-signed by its yaw column in the airframe (`cols[0][5]`), in the doublet +T, −2T, +2T, −2T, +2T, −2T, +2T, −T
-(T = `half`, 0.25 s by default), between 1.5 s of settling and 0.9 s after.
-
-The samples are the flight core's LTEL frames (time, state, gyro, each motor's averaged throttle), timed by the
-flight core's own clock; frames older than the last are dropped. The differential throttle
-D = mean of sign·(u − base) and the yaw rate ω are fitted as
-ω̇ = p·D(t − d) + q·x − k·θ − c·ω + b, x = D(t − d) through 1/(1 + τs), every signal averaged over the
-telemetry windows and smoothed alike. For each (d, τ) on a grid (d 0–80 ms, τ 5–300 ms, coarse then fine) the
-coefficients are least squares on the yaw rate itself (the model integrated over time: ω = p·∫a + q·∫x − k·∫θ −
-c·θ + b·t + ω₀, so the gyro's noise isn't differentiated, and b takes a steady torque from motors that don't quite
-cancel at the base throttle); the best residual wins, and the fit is graded on what's left after that steady
-torque, the rope and the air. On the first real drone the derivative form explained 4% and this one 90%. g = p + q is the yaw acceleration per unit of
-differential throttle and r = p/g the kick: a voltage-driven brushless motor's reaction torque jumps with its
-current when the throttle steps, then settles to the drag at the new speed, with the same pole τ as its thrust
-(the simulator's toy motors: r ≈ 6–9). r is kept ≥ 0 (a negative kick would stand in for delay). The fit is
-kept when it explains at least 60% of ω̇ and τ, d aren't at the grid's edge. Apply stores
-`cfg.motorTiming = { lag: τ, delay: d + 1 ms }` (the flight core's own step, which the test can't see) in the
-design (undo, files, library); Gains from the motors and `tuneMotorLag` use it until it's forgotten.
-
-dfb_pi: `spintest BASE STEP [HALF]` starts it (angle mode, an airframe, disarmed, the learning or supervisor
-running so the ESP32 sends LTEL; the radio's channels may come while their arm switch is off), sending
-RN_LINK_BENCH_TEST every 20 ms; `spintest` says how it goes and, at the end,
-`... ; result DELAY_MS LAG_MS GAIN R2 OK PEAK KICK`; `spintest stop`, any motor or stick text command, or the
-radio's pilot arming stop it. The simulator runs the same C on the learning's board (`simSpinStart`), holds the
-drone as on a rope (`simBenchHold('rope')`: yaw from the rotors' torques alone, a weak twist and drag) and lets go
-when it ends. `runner/fc/test_spin.c` (CI and `runner/test.sh`) fits made-up ropes with delays of 3–25 ms,
-spin-ups of 28–140 ms and kicks of 0–6 through a link with 3–25 ms of varying, in-order delay.
-
-## Rope lift test
-
-Tune → Rope hang → Lift test (`spin_core.c` `lift_*`, `js/spin-test-ui.js`). Disarmed, every motor at the same
-throttle: 1.5 s at `base` (the accelerometer's mean: its reading and direction at rest), then rising at `rate` per
-second. The accelerometer along that direction, less its reading at rest, is integrated into a vertical speed that
-leaks away over 0.7 s; lift-off is that speed passing 0.35 m/s. A springy rope's bounce averages out (±6% of g at
-1.4 Hz on the first real drone gave ±0.13 m/s), a lift keeps climbing. The barometer is not used: the props' wash
-moved it ±20–40 cm with the drone still. At lift-off the throttle drops to `base` for 0.5 s (a brake) and, with
-`step` 0 (the default), it ends. Rising stops if that speed passes 1.2 m/s.
-
-Lift-off comes about 7% over the hover throttle (the excess the leaky speed needs, for a moment), steady across
-fast and slow (190 ms) motors and a bouncing rope in `test_spin.c`; LiftLab takes hover = lift-off / 1.07 and the
-strength = weight / what the flight controller believes the motors give there (`tmax`, `curveHat`, the pack's
-voltage). Apply refuses a strength outside 0.6–1.8 (the first real run read 3.39 off a barometer jump), fits each
-card (a fixed motor's prop coefficient by bisection, a generic one's `tmax`) to hold its share of the weight at
-hover, and keeps its old numbers on `thrustTest.prev`; **Forget the rope fit** puts them back.
-
-With `step` > 0 it then holds 85% of lift-off (after the brake) and gives pulses at lift-off, + step, + 2 step:
-up to 0.6 s each, cut once the accelerometer says it gained 0.7 m/s, read over their last quarter second, each
-waiting for 0.3 s of calm first, braking after. They climb more and, with slow motors, read a little low.
-
-dfb_pi: `lifttest BASE TOP [RATE STEP]` (0.04 a second, step 0), `lifttest`, `lifttest stop`; result line
-`... ; result LIFT_U VOLTS NP [U F V ...]`. Each test's samples go to `rope-lift.csv` / `rope-spin.csv` beside the
-design. The simulator's rope (`simBenchHold('rope')`) holds the drone level and lets it rise: the rotors' force
-against its weight, caught where it hung; the sensors read that motion.
 
 ## Simulator autotune workflow
 

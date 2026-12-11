@@ -26,7 +26,26 @@ const RT_STATE_MAX = 16;         // memory fields the ESP32's loader keeps by na
 // bigger (rtPiCapWhy).
 const RT_PI_ARENA_MAX = 8192, RT_PI_CODE_MAX = 16384, RT_PI_IMG_MAX = 128 * 1024;
 // Why a Pi image of bytes can't go to a Pi whose dfb_pi takes cap bytes (its hello reply; 0: not heard yet), or ''
-const rtPiCapWhy = (bytes, cap) => cap && bytes > cap ? `the Pi's program is ${bytes.toLocaleString()} bytes, and this Pi's dfb_pi takes ${cap.toLocaleString()}: an older one. Deploy the Pi (tools/deploy_pi.sh) and send again` : '';
+const RT_PI_UPDATE = 'update the Pi\'s software (Computers → Install, or tools/deploy_pi.sh)';
+// The ESP32's and the Pi's words (rt_core.c, pi_rt.h), as the page says them: they say "panic" for every stop, "knobs" for
+// the controls.
+function rtSay(w) {
+  if (!w) return w;
+  return w.replace(/^program started \(still panicked: clear to send its outputs\)$/, 'program started: Ready, motors stopped until you press Run')
+    .replace(/^started: no program yet$/, 'no program yet: Send changes to the drone')
+    .replace(/^cleared: the program's outputs go out$/, 'running: the program\'s outputs go to the motors')
+    .replace(/^panic: from the IDE$/, 'stopped from the page: Ready, motors stopped')
+    .replace(/^panic: the knobs stopped coming/, 'halted: the page went quiet')
+    .replace(/^panic: the program asked$/, 'halted: the program asked to stop (panic: 1)')
+    .replace(/^panic: tick is too slow/, 'halted: tick is too slow')
+    .replace(/^stopped: /, 'error: the program failed: ')
+    .replace(/still panicked: the knobs aren't coming/, 'not running: the page\'s controls aren\'t reaching the drone')
+    .replace(/still panicked: no program to run/, 'not running: no program')
+    .replace(/still panicked: the program stopped \(restart it, or send another\)/, 'not running: the program failed (Run restarts it)')
+    .replace(/\(still panicked: clear to send its outputs\)/, '(Ready: Run sends its outputs)')
+    .replace(/restarted from a fresh memory \(still panicked: clear to send its outputs\)/, 'restarted from a fresh memory: Ready');
+}
+const rtPiCapWhy = (bytes, cap) => cap && bytes > cap ? `the Pi's program is ${bytes.toLocaleString()} bytes, and the Pi's software takes ${cap.toLocaleString()}: ${RT_PI_UPDATE} and send again` : '';
 const RT_PI_HZ = 100, RT_PI_HZ_MAX = 500;
 // What tick gets as `s`, in this order (rt_core.h rt_sensors: the C fills these floats).
 const RT_S_FIELDS = (() => {
@@ -111,7 +130,8 @@ ${sv.length ? `  for (let i = 0; i < ${sv.length}; i++) out.push(C.servoCenter[i
   return st.armed;
 }
 `;
-  const panel = `{
+  const panel = `{${ms.every(m => m.kind === 'esc') ? `
+  "design": { "outStop": "esc.stop", "outLo": "esc.min", "outHi": "esc.max" },` : ''}
   "knobs": [
     { "name": "arm", "kind": "switch", "label": "Arm" },
     { "name": "throttle", "kind": "slider", "min": 0, "max": 1, "step": 0.01, "value": 0, "stick": "throttle" },
@@ -214,6 +234,37 @@ function rtTagged(panel, constants) {
 }
 // A project with other constants' values and other starting values of its knobs (the names it has), or null when nothing
 // changes. Its text otherwise as it was written.
+// Constants that are the design's own settings (the panel's "design": { "constant": "esc.min" }): one value, kept in the
+// design and in the program alike, so that changing it in either place changes both. vals: the design's, { key: value }
+// (software.js designValues); a list constant has it for each motor.
+const RT_DESIGN = { 'esc.stop': 'the ESCs\' stop pulse', 'esc.min': 'the ESCs\' start pulse', 'esc.max': 'the ESCs\' full-throttle pulse', 'battery.low': 'the battery\'s low limit' };
+function rtDesignLinks(project) {
+  let P; try { P = JSON.parse(rtText(project?.panel) || '{}'); } catch (e) { return {}; }
+  const d = P.design; return d && typeof d === 'object' && !Array.isArray(d) ? Object.fromEntries(Object.entries(d).filter(([n, k]) => RT_NAME.test(n) && Object.hasOwn(RT_DESIGN, k))) : {};
+}
+const rtNear = (a, b) => Math.abs(a - b) < 0.02;
+// (a list's one value, or null when its motors differ: those are the program's own then)
+const rtOne = v => Array.isArray(v) ? (v.length && v.every(x => x === v[0]) ? v[0] : null) : typeof v === 'number' ? v : null;
+function rtConsts(project) { try { const C = JSON.parse(rtText(project?.constants) || '{}'); return C && typeof C === 'object' ? C : {}; } catch (e) { return {}; } }
+// The program with the design's values in it; the same object when it has them already
+function rtFromDesign(project, vals) {
+  const C = rtConsts(project), put = {};
+  for (const [n, key] of Object.entries(rtDesignLinks(project))) {
+    const v = vals?.[key], was = rtOne(C[n]); if (!Number.isFinite(v) || was == null || rtNear(was, v)) continue;
+    put[n] = Array.isArray(C[n]) ? C[n].map(() => v) : v;
+  }
+  return Object.keys(put).length ? rtEditValues(project, { constants: put }) || project : project;
+}
+// What the design takes from a program put into it in prev's place: { key: value }. A value edited in a linked program,
+// and the value a program flew with before it was linked; anything else is the design's to say (rtFromDesign).
+function rtToDesign(project, prev, vals) {
+  const C = rtConsts(project), P = rtConsts(prev), had = rtDesignLinks(prev), out = {};
+  for (const [n, key] of Object.entries(rtDesignLinks(project))) {
+    const v = rtOne(C[n]), was = rtOne(P[n]), d = vals?.[key]; if (v == null || was == null || !Number.isFinite(d) || rtNear(v, d)) continue;
+    if (had[n] === key || rtNear(v, was)) out[key] = v;
+  }
+  return out;
+}
 function rtEditValues(project, { constants = {}, knobs = {} }) {
   let C, P; try { C = JSON.parse(rtText(project.constants) || '{}'); P = JSON.parse(rtText(project.panel) || '{}'); } catch (e) { return null; }
   let c = false, p = false;
@@ -252,6 +303,7 @@ function rtPanel(panel) {
     if (!['slider', 'switch', 'button'].includes(kind)) throw new Error(`panel: knob ${k.name}: kind is slider, switch or button`);
     const min = kind === 'slider' ? +(k.min ?? 0) : 0, max = kind === 'slider' ? +(k.max ?? 1) : 1;
     if (!(max > min)) throw new Error(`panel: knob ${k.name}: max must be more than min`);
+    // (a hold labelled Stop, as the flight program had it, reads as the button that stops the motors: Hold here)
     const value = kind === 'button' ? 0 : Math.min(max, Math.max(min, +(k.value ?? min)));
     if (k.stick != null && (kind !== 'slider' || !RT_STICKS.includes(k.stick))) throw new Error(`panel: knob ${k.name}: stick is one of ${RT_STICKS.join(', ')}, on a slider (the pilot's keys and pads move it)`);
     if (k.test != null && (kind !== 'slider' || !['motor', 'throttle'].includes(k.test))) throw new Error(`panel: knob ${k.name}: test is "motor" (which: 1 the first, one past the last all of them) or "throttle", on a slider (LiftLab's motor test holds it)`);
@@ -260,7 +312,7 @@ function rtPanel(panel) {
     if (k.pilot != null && knobs.some(x => x.pilot === k.pilot)) throw new Error(`panel: two knobs have pilot "${k.pilot}"`);
     if (k.filter != null && RT_FILTERS[k.filter] !== kind) throw new Error(`panel: knob ${k.name}: filter is ${Object.entries(RT_FILTERS).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: what it does to the gyro, for LiftLab's picture of it`);
     if (k.filter != null && knobs.some(x => x.filter === k.filter)) throw new Error(`panel: two knobs have filter "${k.filter}"`);
-    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(k.keep ? { keep: true } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
+    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(k.keep ? { keep: true } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
   }
   const pi = { show: [], hz: RT_PI_HZ, cover: null };
   if (p.pi != null) {
@@ -293,9 +345,13 @@ function rtPanel(panel) {
     const w = attitude.when;   // (the program knows its attitude only while this value is that: calibrated, say)
     if (w != null && (typeof w !== 'object' || !show.includes(w.show) || !Number.isFinite(w.is))) throw new Error('panel: attitude: when is { "show": a value in show, "is": a number }');
   }
+  if (p.design != null) {
+    if (typeof p.design !== 'object' || Array.isArray(p.design)) throw new Error('panel: design is { "a constant": one of ' + Object.keys(RT_DESIGN).map(k => `"${k}"`).join(', ') + ' }');
+    for (const [n, k] of Object.entries(p.design)) if (!Object.hasOwn(RT_DESIGN, k)) throw new Error(`panel: design: ${n}: ${JSON.stringify(k)} isn't one of ${Object.keys(RT_DESIGN).join(', ')}`);
+  }
   const piSets = knobs.filter(k => k.from === 'pi').length;
   if (piSets > RT_PI_OUT_MAX) throw new Error(`panel: ${piSets} knobs "from": "pi"; the Pi's program sets at most ${RT_PI_OUT_MAX}`);
-  return { tags, knobs, show, pi, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}) };
+  return { tags, knobs, show, pi, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}) };
 }
 
 // pi.cover: while one of the Pi program's own values (show) is one of these (is), the program is flying, and it flies on
@@ -357,7 +413,7 @@ function rtReached(files) {
 // nothing would say so. In words, or ''.
 function rtDeadWhy(files, panel) {
   const code = [...rtReached(files)].map(n => rtBare(files[n])).join('\n'), dead = (panel?.knobs || []).filter(k => k.pilot && !new RegExp(`\\b${k.name}\\b`).test(code)).map(k => k.label || k.name);
-  return dead.length ? `${dead.join(' and ')} ${dead.length > 1 ? 'do' : 'does'} nothing: this program never reads ${dead.length > 1 ? 'them' : 'it'}. Press Reset to defaults in the FC lab, then send it` : '';
+  return dead.length ? `${dead.join(' and ')} ${dead.length > 1 ? 'do' : 'does'} nothing: this program never reads ${dead.length > 1 ? 'them' : 'it'}. Use Reset to defaults in the FC lab, then send it` : '';
 }
 // The project set back to a default (ex). keep.values: the constants' values (its calibration, its ESCs, its arming) and
 // the knobs' starting values stay. keep.own: functions the default doesn't have stay, but for those of LiftLab's other
@@ -397,10 +453,10 @@ function rtResetProject(mine, ex, others = [], keep = { values: true, own: true 
 }
 // Why a panel's knobs don't get through this Pi's dfb_pi (lab_tap.h 'i' flag 16; before 2026-12-10 it dropped a knob frame
 // over 200 bytes, so a program with more than 49 knobs never ran), or ''. info: what the Pi said of itself, null: nothing yet
-const rtKnobCapWhy = (panel, info) => panel && info && panel.knobs.length > 49 && !(info.flags & 16) ? `the panel has ${panel.knobs.length} knobs, and this Pi's dfb_pi passes 49 on: an older one, and the program wouldn't run. Deploy the Pi (tools/deploy_pi.sh) and send again` : '';
+const rtKnobCapWhy = (panel, info) => panel && info && panel.knobs.length > 49 && !(info.flags & 16) ? `the panel has ${panel.knobs.length} controls, and the Pi's software passes 49 on: the program wouldn't run. First ${RT_PI_UPDATE}, then send again` : '';
 // What the drone does when this page goes quiet, for the page's words; and why a Pi too old for cover doesn't do it
 const rtQuiet = panel => panel?.pi?.cover ? 'flying, it hovers where it is until a page connects again; on the ground, or on the manual throttle, its motors stop within a second' : 'the runtime panics within half a second and the motors stop';
-const rtCoverWhy = (panel, flags) => panel?.pi?.cover && !(flags & (panel.pi.cover.seconds ? 4 : 8)) ? 'this Pi\'s dfb_pi is from before a program could fly on without the page: if the link goes quiet for half a second in flight, the motors stop. Update the Pi (tools/deploy_pi.sh)' : '';
+const rtCoverWhy = (panel, flags) => panel?.pi?.cover && !(flags & (panel.pi.cover.seconds ? 4 : 8)) ? 'the Pi\'s software is too old for a program to fly on without the page: if the link goes quiet for half a second in flight, the motors stop. To change that, ' + RT_PI_UPDATE : '';
 // The existing hover projects show roll and pitch in degrees. Custom panels can name other fields or use radians.
 function rtShownAttitude(show, mapping = null) {
   const fields = Object.fromEntries(show);
@@ -609,7 +665,7 @@ const RT_S_DOC = {
   imuOk: '1: this IMU sample is new', mag: 'µT, or null without a compass', baro: 'm, pressure altitude, or null', baroNew: '1 on the step a new reading came',
   range: 'm, the rangefinder, or null (−1 out of reach)', vbatt: 'V, the motors\' pack, or 0', panic: '1: the outputs are held safe (what it returns isn\'t sent)',
   linkAge: 's since the last knob frame', outputs: 'the output channels wired',
-  flow: 'the camera\'s flow from the Pi, or null', 'flow.stamp': 's, the camera interval on the runtime\'s clock', 'flow.rate': 'rad/s, forward and left',
+  flow: 'the camera\'s flow from the Pi, or null', 'flow.stamp': 's, the camera interval on the program\'s clock', 'flow.rate': 'rad/s, forward and left',
   'flow.gyro': 'rad/s, the chip\'s gyro over the same interval', 'flow.offset': 'm, the camera from the IMU', 'flow.range': 'm, the height it measured with',
   'flow.quality': '0–1', 'flow.age': 's since this reading', 'flow.fresh': '1: a new reading',
   fc: 'the flight controller, from its telemetry', 'fc.age': 's since its telemetry', 'fc.panic': '1: its outputs held safe', 'fc.running': '1: its program runs',
@@ -696,4 +752,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtSleepFrom, rtSleepMsg, rtTagged, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

@@ -5,7 +5,7 @@ The full-range panel requires flight firmware built from the matching source; ol
 On the Pi, run `python3 ~/liftlab-bench/server.py`. On your computer, open a terminal and keep this SSH tunnel running:
 
 ```sh
-ssh -N -L 8766:127.0.0.1:8766 pi@192.168.2.127
+ssh -N -L 8766:127.0.0.1:8766 pi@raspberrypi.local
 ```
 
 Open http://127.0.0.1:8766/ on that computer. Stop the panel with Ctrl-C if run in the foreground. The server sends disarmed commands continuously to request IMU samples, and owns the serial port exclusively; do not run it alongside flight or other serial control software. It does not start automatically after a Pi reboot.

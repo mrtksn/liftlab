@@ -7,16 +7,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="css/style.css?v=b1f85ae63a">
+<link rel="stylesheet" href="css/style.css?v=8791c61709">
 <link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
-<script src="js/app-console.js?v=fc38d57ab9"></script>
+<script src="js/app-console.js?v=9eecc56944"></script>
+<script src="js/freeze-log.js?v=8a58667311"></script>
 </head>
 <body>
 <div class="app">
   <header class="bar" id="topBar">
     <div class="shared-header">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build b1aeb2bef4</small>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 8e6a81d075</small>
         <div class="seg view-tabs" role="group" aria-label="View">
           <button type="button" id="viewSim" aria-pressed="true" title="The simulator: the 3D view, the drone and its panels">Simulator</button><button type="button" id="viewLab" aria-pressed="false" title="The FC lab: the design's program, to edit, send and run (the simulator carries on behind it)">FC lab</button>
         </div>
@@ -27,7 +28,7 @@
         <label for="droneSelect">Drone</label>
         <select id="droneSelect" aria-label="Selected drone" title="Select a drone to inspect, edit or fly"></select>
         <strong id="droneSource" role="status">No drone</strong>
-        <button class="btn live-btn" id="liveBtn" type="button" aria-pressed="false" title="Fly the real drone from this page: over Bluetooth LE (an ESP32-S3 or C3 set to radio=ble) or Wi-Fi (a Pi, through the bridge on this computer)">
+        <button class="btn live-btn" id="liveBtn" type="button" aria-pressed="false" title="Connect to the real drone, through the bridge on this computer">
             <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 5 7 6-3.5 3V2l3.5 3-7 6"/></svg>
             <span class="live-lbl">Connect to drone</span>
           </button>
@@ -92,7 +93,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build b1aeb2bef4</small>
+      <small class="app-build" data-liftlab-build>Build 8e6a81d075</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -129,7 +130,7 @@
         <div id="battFields"></div>
       </section>
       </div>
-      <!-- LiftLab's old flight core's steering and tuning: no tab any more (a design's program has its own knobs, in the
+      <!-- LiftLab's built-in control's steering and tuning: no tab any more (a design's program has its own knobs, in the
            FC lab); kept off-screen while designs without a program still fly that core in the simulator. -->
       <div class="pane" id="paneTune" hidden>
       <section class="sec" id="bodySec">
@@ -157,18 +158,6 @@
           <summary><span>Gains from the motors</span><small id="tuneSuggestSum"></small></summary>
           <div id="tuneSuggest"></div>
         </details>
-        <details class="fold" id="spinTestFold">
-          <summary><span>Rope hang</span><small id="spinTestSum"></small></summary>
-          <p class="hint">With the drone hanging on a rope, disarmed, props on: tests that measure the motors without flying. Keep the rope clear of the props.</p>
-          <h3 class="tune-sub">Spin test: how quickly the motors answer</h3>
-          <div id="spinTest"></div>
-          <h3 class="tune-sub">Lift test: how much they lift</h3>
-          <div id="ropeLift"></div>
-        </details>
-        <details class="fold" id="thrustTestFold">
-          <summary><span>Motor thrust</span><small id="thrustTestSum"></small></summary>
-          <div id="thrustTest"></div>
-        </details>
         <details class="fold" id="autotuneFold">
           <summary><span>Measured autotune</span><small>calibrate → measure → verify</small></summary>
           <p class="hint">After an airframe calibration, small frequency sweeps measure the drone's response. Attitude comes first, then position hold. Keep the controls released; Stop cancels a test. Currently for fixed-motor aircraft in tilt mode in the simulator.</p>
@@ -186,7 +175,7 @@
           <summary><span>Raw gains</span><small>what the formulas get</small></summary>
           <div id="tuneRaw"></div>
         </details>
-        <div class="design-tools"><button class="btn sm" id="tuneReset" type="button" title="Back to the default gains">Reset to defaults</button></div>
+        <div class="design-tools"><button class="btn sm" id="tuneReset" type="button" title="Back to the default gains">Reset gains</button></div>
       </section>
       </div>
       <div class="pane" id="paneForm" role="tabpanel" aria-labelledby="tabForm" hidden></div>
@@ -279,7 +268,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         </div>
         <button class="btn world-toggle" id="worldSettingsToggle" type="button" aria-expanded="true" aria-controls="worldSettingsBody">World settings <span aria-hidden="true">▾</span></button>
         <div id="worldSettingsBody">
-          <section class="sec"><button class="btn" id="worldDefaults" type="button" title="Restore the original map and environment settings">Reset to defaults</button></section>
+          <section class="sec"><button class="btn" id="worldDefaults" type="button" title="Restore the original map and environment settings">Reset world</button></section>
           <section class="sec world-maps">
             <h2>Maps</h2>
             <p class="hint">Save the layout, objects, seeds and environment. Saved maps appear in the World selector above. Switching maps starts every flight again.</p>
@@ -438,12 +427,13 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           <div class="cargo-bar" id="cargoBar" role="group" aria-label="Latches" hidden></div>
           <p class="kbd-hint" id="kbdHint" hidden>Click the view to fly with the keyboard</p>
           <div class="seg seg-sm" role="group" aria-label="Flight speed">
-            <button type="button" data-level="gentle" aria-pressed="false" title="Max 1 m/s (1)">Gentle</button>
-            <button type="button" data-level="normal" aria-pressed="true" title="Max 3 m/s (2)">Normal</button>
-            <button type="button" data-level="sport" aria-pressed="false" title="Max 6 m/s (3)">Sport</button>
+            <button type="button" data-level="gentle" aria-pressed="false">Gentle</button>
+            <button type="button" data-level="normal" aria-pressed="true">Normal</button>
+            <button type="button" data-level="sport" aria-pressed="false">Sport</button>
+            <button type="button" id="speedsBtn" title="Set how fast each one is, for this design" aria-label="Set the speeds" aria-haspopup="dialog">⚙</button>
           </div>
           <div class="pilot-acts">
-            <button type="button" class="btn" data-act="hold" title="Stop and hold the current position">Hold <kbd>Space</kbd></button>
+            <button type="button" class="btn" data-act="hold" title="Stop moving and hover here. The motors keep running.">Hold here <kbd>Space</kbd></button>
             <button type="button" class="btn" data-act="home" title="Fly back to the start point">Home <kbd>H</kbd></button>
             <button type="button" class="btn poke" id="pokeBtn" title="Hold to charge, release to poke. Longer hold, harder poke (P)."><span class="poke-lbl">Poke</span> <kbd>P</kbd></button>
           </div>
@@ -500,9 +490,10 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <div class="card-body" id="cardBody">
           <div class="live-read" id="liveRead"></div>
           <div class="live-alert" id="liveAlert" role="alert" hidden></div>
+          <div class="live-unsent" id="liveUnsent" hidden></div>
           <div class="live-btns" id="cardBtns"></div>
           <form class="card-cmd" id="cardCmd" autocomplete="off">
-            <span class="card-cmd-in"><input type="text" id="cardCmdIn" maxlength="57" spellcheck="false" list="cardCmdList" placeholder="A command: level, safety off, esp32 show…" aria-label="A one-off command for the drone" aria-describedby="cardCmdTo"><span class="card-to" id="cardCmdTo"></span></span>
+            <span class="card-cmd-in"><input type="text" id="cardCmdIn" maxlength="57" spellcheck="false" list="cardCmdList" placeholder="A command: status, power, esp32 show…" aria-label="A one-off command for the drone" aria-describedby="cardCmdTo"><span class="card-to" id="cardCmdTo"></span></span>
             <datalist id="cardCmdList"></datalist>
             <button class="btn" type="submit">Send</button>
           </form>
@@ -520,25 +511,6 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         </div>
         <p class="live-note">Watching only: tilt the board and the drone tilts. Nothing is sent to it; the simulation is paused.</p>
       </div>
-      <dialog class="ask live-dlg" id="liveDlg" aria-labelledby="liveTitle">
-        <h2 id="liveTitle">Fly the real drone</h2>
-        <p>This page becomes the command module. Its program runs here and talks to the drone over the Ground tab's link: <span id="liveHow"></span> The 3D view and the Ground tab show the drone's telemetry, and the simulation pauses while you're connected.</p>
-        <div class="live-wifi" id="liveWifi" hidden>
-          <label>The drone's address <input type="text" id="liveDrone" spellcheck="false" autocomplete="off" aria-label="The drone's address on the Wi-Fi network"></label>
-          <label>The bridge <input type="text" id="liveBridge" spellcheck="false" autocomplete="off" aria-label="The bridge's address on this computer"></label>
-          <p class="hint">A browser can't send UDP, so the packets go through a small relay on this computer. In this repository's folder, in a terminal (Python 3, nothing to install):</p>
-          <pre class="live-cmd"><code id="liveBridgeCmd"></code></pre>
-        </div>
-        <ul class="live-list">
-          <li>Binding phrase: <b id="livePhrase"></b> (the Ground tab's). The drone's <code>bind=</code> must be the same.</li>
-          <li id="liveMode"></li>
-          <li>Props off the first time. Arm and take off are switches on the bar over the view.</li>
-          <li>Keep this tab in front. A hidden tab slows to once a second, the channels stop, and the drone's failsafe takes over.</li>
-        </ul>
-        <p class="hint" id="liveNoBt" hidden>This browser has no Web Bluetooth here. Use Chrome or Edge on a computer or Android (not Safari, Firefox or iOS), with the page served over https or from localhost.</p>
-        <p class="hint" id="liveDlgMsg" role="status"></p>
-        <div class="ask-btns"><button class="btn" type="button" id="liveClose">Cancel</button><button class="btn primary" type="button" id="liveFind">Find the drone</button></div>
-      </dialog>
       <dialog class="ask" id="newWorldDlg" aria-labelledby="newWorldTitle">
         <h2 id="newWorldTitle">New world</h2>
         <form id="blankWorld">
@@ -593,7 +565,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <div class="ask-btns"><button class="btn" type="button" id="shareClose">Close</button><button class="btn primary" type="button" id="shareOpen">Open it</button></div>
       </dialog>
       <dialog class="ask install-dlg" id="installDlg" aria-labelledby="installTitle">
-        <div class="dialog-toolbar"><h2 id="installTitle" tabindex="-1">Install / export</h2><div class="dialog-actions"><button class="btn sm" type="button" data-design-history="undo">↶ Undo</button><button class="btn sm" type="button" data-design-history="redo">↷ Redo</button><button class="btn" type="button" id="installClose">Close</button></div></div>
+        <div class="dialog-toolbar"><h2 id="installTitle" tabindex="-1">Install</h2><div class="dialog-actions"><button class="btn sm" type="button" data-design-history="undo">↶ Undo</button><button class="btn sm" type="button" data-design-history="redo">↷ Redo</button><button class="btn" type="button" id="installClose">Close</button></div></div>
         <p class="hint" id="installSub"></p>
         <div id="installBody"></div>
       </dialog>
@@ -620,6 +592,12 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           <input type="file" id="designFile" accept=".json,application/json" hidden>
         </div>
         <p class="note" data-design-note role="status" hidden></p>
+      </dialog>
+      <dialog class="ask speeds-dlg" id="speedsDlg" aria-labelledby="speedsTitle">
+        <h2 id="speedsTitle">Speeds</h2>
+        <p id="speedsWhat"></p>
+        <div id="speedsBody"></div>
+        <div class="ask-btns"><button class="btn" type="button" id="speedsReset">Reset speeds</button><button class="btn primary" type="button" id="speedsClose">Done</button></div>
       </dialog>
       <dialog class="ask design-dialog" id="designManageDlg" aria-labelledby="designManageTitle">
         <div class="dialog-toolbar"><h2 id="designManageTitle">Saved designs <small id="designLibraryCount"></small></h2><div class="dialog-actions"><button class="btn sm" type="button" data-design-history="undo">↶ Undo</button><button class="btn sm" type="button" data-design-history="redo">↷ Redo</button><button class="btn" type="button" data-close-dialog>Close</button></div></div>
@@ -669,7 +647,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
     </section>
 
     <aside class="panel" id="telemetry" aria-label="Simulation readouts">
-      <p class="live-paused" id="livePaused" hidden>The simulation is paused while you fly the real drone. The program's controls (Control) fly the drone; the other readouts here are the simulator's. Its telemetry is in the Ground tab and the bar over the view.</p>
+      <p class="live-paused" id="livePaused" hidden>The simulation is paused while you fly the real drone. The program's controls (Control) fly the drone; the other readouts here are the simulator's. Its telemetry is in Ground and the bar over the view.</p>
       <div id="readoutTabs" class="tabs ftabs rtabs"></div>
       <div class="rpane" id="rpane-flight" role="tabpanel" aria-labelledby="rtab-flight">
         <section class="sec status" id="statusSec">
@@ -713,18 +691,18 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           <h2 data-src="board">Learning <small id="learnSmall"></small></h2>
           <p class="hint" id="learnWhere"></p>
           <div class="field-row">
-            <span class="lbl" id="modelLbl">The flight core flies on</span>
+            <span class="lbl" id="modelLbl">The flight control flies on</span>
             <div class="seg seg-sm" role="group" aria-labelledby="modelLbl">
               <button type="button" id="useDesc" aria-pressed="true">Description</button>
               <button type="button" id="useLearned" aria-pressed="false">Learned</button>
             </div>
-            <span class="field-note" id="learnedWhy">Learned: calibrate first</span>
+            <span class="field-note" id="learnedWhy">Learned: nothing yet</span>
           </div>
           <div class="learn-actions">
-            <button class="btn primary" type="button" id="calBtn">Calibrate</button>
+            <button class="btn primary" type="button" id="calBtn">Learn in a hover</button>
           </div>
           <div class="calprog" id="calProg" hidden><div class="calbar"><i id="calFill"></i></div><span id="calStage"></span></div>
-          <p class="hint" id="learnMsg">Calibrate runs about 10 seconds of small test moves while hovering, learns what each actuator really does, then flies on it.</p>
+          <p class="hint" id="learnMsg">About 10 seconds of small test moves while hovering: it learns what each actuator really does, then flies on it.</p>
           <p class="hint" id="adaptState"></p>
           <details class="fold" id="learnOpts">
             <summary><span>Options</span><small>learning in flight, pulses</small></summary>
@@ -735,7 +713,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           <details class="fold throw-opts" id="throwFold">
             <summary><span>Throw start</span><small>height, tumble</small></summary>
             <div id="throwFields"></div>
-            <label class="check" for="thenCal"><input type="checkbox" id="thenCal" checked> Refine with a hover calibration after the catch</label>
+            <label class="check" for="thenCal"><input type="checkbox" id="thenCal" checked> Learn in a hover after the catch</label>
             <p class="hint" id="throwHint"></p>
           </details>
           <span class="lbl has-src" data-src="cmp">How close the current estimate is to the truth</span>
@@ -764,134 +742,130 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/defaults-data.js?v=6858e80dec"></script>
 <script src="js/ui-components.js?v=c254a9cf7a"></script>
 <script src="js/ui-shell.js?v=1cbe19cefb"></script>
 <script src="js/math.js?v=daaa4c7227"></script>
 <script src="js/sources.js?v=160cdd430c"></script>
 <script src="js/terrain.js?v=35f3aa661e"></script>
-<script src="js/laws.js?v=861f609b5b"></script>
+<script src="js/laws.js?v=400c154e1d"></script>
 <script src="js/runtime.js?v=1cb6017216"></script>
 <script src="js/budget.js?v=00771e400d"></script>
 <script src="js/rn-parse.js?v=cc79bcdaf9"></script>
 <script src="js/rn-ops.js?v=4d94d80b2f"></script>
 <script src="js/rn-compile.js?v=2db63b9dfd"></script>
-<script src="js/rn-sigs.js?v=261232bc89"></script>
+<script src="js/rn-sigs.js?v=aa7d0c3cfe"></script>
 <script src="js/rn-vm.js?v=f5c9e07ce4"></script>
-<script src="js/rt-program.js?v=a3e432a4c7"></script>
+<script src="js/rt-program.js?v=0f452268e8"></script>
 <script src="js/sleep-ui.js?v=fdcbe93a67"></script>
 <script src="js/telemetry.js?v=04824ae42f"></script>
-<script src="js/software.js?v=347ce73696"></script>
+<script src="js/software.js?v=38f8599c76"></script>
 <script src="js/rn-wasm.js?v=5ab1ba0bc6"></script>
 <script src="js/rn-bridge.js?v=8b75e059d4"></script>
 <script src="js/flight-physics.js?v=48d2728312"></script>
-<script src="js/sim.js?v=0d51f44f28"></script>
+<script src="js/sim.js?v=a7824bd519"></script>
 <script src="js/tuning.js?v=2a223090a5"></script>
-<script src="js/flight-model.js?v=a5c119c991"></script>
+<script src="js/flight-model.js?v=1cd7528c11"></script>
 <script src="js/joints.js?v=8479511f02"></script>
 <script src="js/part-geometry.js?v=266115c8ab"></script>
 <script src="js/multibody.js?v=39780e2134"></script>
 <script src="js/cargo.js?v=91ee5346bf"></script>
 <script src="js/sensors.js?v=fe837baa28"></script>
-<script src="js/health.js?v=b0c34f49a8"></script>
+<script src="js/health.js?v=87ba24b0a0"></script>
 <script src="js/design-stats.js?v=900c9535f9"></script>
-<script src="js/learn.js?v=4467cad222"></script>
+<script src="js/learn.js?v=2309951705"></script>
 <script src="js/view3d.js?v=28e7bdcdce"></script>
-<script src="js/onboard-cam.js?v=9e71c03413"></script>
-<script src="js/pilot.js?v=8ccd07717d"></script>
-<script src="js/computers-ui.js?v=3dd7de4587"></script>
+<script src="js/onboard-cam.js?v=4bfe1e0b9a"></script>
+<script src="js/pilot.js?v=75396910e1"></script>
+<script src="js/computers-ui.js?v=5598c6d819"></script>
 <script src="js/gyro-spectrum.js?v=42bdaafe99"></script>
-<script src="js/software-ui.js?v=d4e343cff1"></script>
-<script src="js/program-tuning.js?v=18f7658f7e"></script>
-<script src="js/flight-views.js?v=e5a8f0b4c3"></script>
-<script src="js/fc-lab-host.js?v=f689389d0e"></script>
+<script src="js/software-ui.js?v=9c7d89bcff"></script>
+<script src="js/program-tuning.js?v=c8fabdeb45"></script>
+<script src="js/flight-views.js?v=285f5a74c9"></script>
+<script src="js/fc-lab-host.js?v=e64605d750"></script>
 <script src="js/bg-timer.js?v=5ad5a60b2c"></script>
-<script src="js/drone-link.js?v=2b5e48d680"></script>
-<script src="js/ui.js?v=8379cd4b23"></script>
+<script src="js/drone-link.js?v=d43d72cf69"></script>
+<script src="js/ui.js?v=4f340953da"></script>
 <script src="js/place-ui.js?v=0ad9ce0b1f"></script>
 <script src="js/cargo-ui.js?v=5679bc1b99"></script>
 <script src="js/flight-physics-ui.js?v=55ccb1fc6b"></script>
-<script src="js/health-ui.js?v=7a38ec2b34"></script>
-<script src="js/tuning-ui.js?v=6f9a15cc54"></script>
-<script src="js/sensor-cal.js?v=6874741883"></script>
-<script src="js/sensor-cal-ui.js?v=99ce3e5df2"></script>
-<script src="js/sensor-cal-guide.js?v=247aeb374d"></script>
+<script src="js/health-ui.js?v=486d7ba14c"></script>
+<script src="js/tuning-ui.js?v=d03b39e724"></script>
+<script src="js/sensor-cal.js?v=48ae153290"></script>
+<script src="js/sensor-cal-ui.js?v=ba7f384b0e"></script>
+<script src="js/sensor-cal-guide.js?v=c8228bbf34"></script>
 <script src="js/calibration.js?v=a627db10f5"></script>
-<script src="js/flow-cal.js?v=d37bb88135"></script>
-<script src="js/flow-cal-ui.js?v=9bb5ece4b6"></script>
-<script src="js/calibration-ui.js?v=bbb240ddf6"></script>
-<script src="js/thrust-test.js?v=24bc7452da"></script>
-<script src="js/thrust-test-ui.js?v=f4725fe3bc"></script>
-<script src="js/autotune.js?v=ab42d73944"></script>
+<script src="js/flow-cal.js?v=4dca9b564c"></script>
+<script src="js/flow-cal-ui.js?v=a8288d7848"></script>
+<script src="js/calibration-ui.js?v=fa3e88f496"></script>
+<script src="js/autotune.js?v=615a9c0895"></script>
 <script src="js/tune-suggest.js?v=0f6319e0b0"></script>
-<script src="js/tune-suggest-ui.js?v=b57d305b82"></script>
-<script src="js/spin-test-ui.js?v=b8013ce70b"></script>
-<script src="js/designs.js?v=bc0ad923f3"></script>
+<script src="js/tune-suggest-ui.js?v=461c0f7487"></script>
+<script src="js/designs.js?v=368c33a30b"></script>
 <script src="js/share.js?v=626dfa369f"></script>
 <script src="js/board-hardware.js?v=e559b18bd8"></script>
-<script src="js/hardware.js?v=ec7e93d8bc"></script>
+<script src="js/hardware.js?v=25353d69ff"></script>
 <script src="js/driver-presets.js?v=8622b684c1"></script>
 <script src="js/board-pinouts.js?v=fa61498b3f"></script>
-<script src="js/hardware-ui.js?v=2ec07c2313"></script>
-<script src="js/install-ui.js?v=e261d0931a"></script>
+<script src="js/hardware-ui.js?v=4ef3d76cf5"></script>
+<script src="js/install-ui.js?v=a4096bd9e3"></script>
 <script src="js/editor.js?v=6266ae29ef"></script>
-<script src="js/bench3d.js?v=ca52ae5ece"></script>
+<script src="js/bench3d.js?v=386889ad67"></script>
 <script src="js/optics-preview.js?v=763e909bc5"></script>
-<script src="js/fc-export.js?v=f9cb82cf6c"></script>
+<script src="js/fc-export.js?v=dcce5e3d1a"></script>
 <script src="js/board-wasm.js?v=3dcf0addf0"></script>
 <script src="js/crsf.js?v=004ad7fe81"></script>
-<script src="js/link.js?v=32ca5b3e7c"></script>
+<script src="js/link.js?v=5df88cdcb7"></script>
 <script src="js/link-elrs.js?v=315c4b9457"></script>
 <script src="js/link-packet.js?v=e182da6569"></script>
 <script src="js/link-nrf24.js?v=963a738f55"></script>
 <script src="js/link-serial.js?v=43560834db"></script>
-<script src="js/peer-air.js?v=82475d500b"></script>
-<script src="js/boards.js?v=e74f01eb78"></script>
-<script src="js/programs.js?v=66a0fde1e7"></script>
+<script src="js/peer-air.js?v=7c706ab277"></script>
+<script src="js/boards.js?v=fcd502011a"></script>
+<script src="js/programs.js?v=b2d408bce2"></script>
 <script src="js/wasm-meter.js?v=3e6eded09b"></script>
 <script src="js/apps.js?v=93c0cbb01e"></script>
-<script src="js/gs-widgets.js?v=0a516ebf51"></script>
-<script src="js/live.js?v=9841dac0c4"></script>
-<script src="js/drone-card.js?v=05898eb98b"></script>
-<script src="js/drone-compare.js?v=4b13cc0d0f"></script>
-<script src="js/usb-view.js?v=676b6e4056"></script>
-<script src="js/gs-ui.js?v=096aef047f"></script>
+<script src="js/gs-widgets.js?v=5b88f3bce7"></script>
+<script src="js/drone-card.js?v=67f50c0970"></script>
+<script src="js/drone-compare.js?v=4df76c9707"></script>
+<script src="js/usb-view.js?v=8e3f1526f8"></script>
+<script src="js/gs-ui.js?v=0d077db335"></script>
 <script src="js/card-pins.js?v=f9460a2b97"></script>
-<script src="js/agent.js?v=b51eb15800"></script>
+<script src="js/agent.js?v=6d26b9d5b5"></script>
 <script src="js/agent-tools.js?v=0ac2743e06"></script>
-<script src="js/agent-tools-more.js?v=1ce0701df8"></script>
+<script src="js/agent-tools-more.js?v=4e9ed5b48f"></script>
 <script src="js/agent-flight.js?v=ebb70ec636"></script>
-<script src="js/agent-hardware.js?v=540872aa9e"></script>
-<script src="js/agent-program.js?v=5322d6c41f"></script>
+<script src="js/agent-hardware.js?v=9fb0a79cb9"></script>
+<script src="js/agent-program.js?v=1350a83913"></script>
 <script src="js/vendor/marked-18.1.0.umd.js?v=f424dcb508"></script>
 <script src="js/vendor/dompurify-3.4.16.min.js?v=2c90a9b46d"></script>
 <script src="js/chat-markdown.js?v=5af3250f82"></script>
 <script src="js/agent-ui.js?v=b6ba679f35"></script>
-<script src="js/audio.js?v=5bb422df87"></script>
+<script src="js/audio.js?v=5b3c644525"></script>
 <script src="js/drone-context.js?v=b7075d943b"></script>
-<script src="js/fleet.js?v=bb7d5f3240"></script>
+<script src="js/fleet.js?v=ce65108026"></script>
 <script src="js/fleet-collisions.js?v=0f07b736ea"></script>
 <script src="js/room-survey.js?v=ff5813da7e"></script>
 <script src="js/room-route.js?v=c8109de89d"></script>
-<script src="js/route-flight.js?v=e58149d9e8"></script>
+<script src="js/route-flight.js?v=e16b3ce0fa"></script>
 <script src="js/floor-map-ui.js?v=45cda68103"></script>
 <script src="js/room-route-ui.js?v=4836722eba"></script>
-<script src="js/sim-mapper.js?v=07aa493cb1"></script>
+<script src="js/sim-mapper.js?v=9e7f0b4bca"></script>
 <script src="js/world-objects.js?v=b61172a91c"></script>
-<script src="js/world-animation.js?v=fd452da7f4"></script>
-<script src="js/world-animation-audio.js?v=6f68161671"></script>
-<script src="js/world-edit.js?v=2973d5a5e9"></script>
-<script src="js/flight-log.js?v=4d6ac6d01f"></script>
-<script src="js/log-replay.js?v=2d8a6a8901"></script>
+<script src="js/world-animation.js?v=5c6b22ada7"></script>
+<script src="js/world-animation-audio.js?v=0ef97b0fbd"></script>
+<script src="js/world-edit.js?v=b124547b08"></script>
+<script src="js/flight-log.js?v=3746edd730"></script>
+<script src="js/log-replay.js?v=972fcee6c8"></script>
 <script src="js/flight-log-ui.js?v=7b96a004c7"></script>
-<script src="js/replay.js?v=8f4407d337"></script>
-<script src="js/maps.js?v=d0a6f6fe02"></script>
+<script src="js/replay.js?v=67d4ae229f"></script>
+<script src="js/maps.js?v=72f1dd7923"></script>
 <script src="js/part-import.js?v=e88e0e60ea"></script>
-<script src="js/object-library.js?v=65c4ff6301"></script>
+<script src="js/object-library.js?v=c9c3da1cd7"></script>
 <script src="js/part-edit-ui.js?v=3bf10977ce"></script>
 <script>boot();</script>
 <script src="js/section-nav.js?v=044c3630ca"></script>
 <script src="js/side-resize.js?v=d1667b3f80"></script>
-<script data-goatcounter="https://mrtksn.goatcounter.com/count"
-        async src="//gc.zgo.at/count.js"></script>
+<script>{ const at = LL_DEFAULTS.site.visitorCounter; if (at) { const s = document.createElement("script"); s.async = true; s.dataset.goatcounter = at; s.src = "//gc.zgo.at/count.js"; document.body.append(s); } }</script>
 </body>
 </html>

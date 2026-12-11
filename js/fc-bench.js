@@ -1,5 +1,5 @@
 'use strict';
-// The FC IDE's bench (docs/fc-runtime.md): the program on a simulated drone in the browser, before it goes to the
+// The FC lab's bench (docs/fc-runtime.md): the program on a simulated drone in the browser, before it goes to the
 // real one. The drone is the project's `bench` file (its mass, inertia, motors, ESCs, sensors' noise, a rope); the
 // program runs on the JavaScript step runner (js/rn-vm.js, the one the ESP32's C runner is checked against) with the
 // runtime's rules (fc/rt_core.c): it gets s, knobs and dt each loop, its outputs go out only while not panicked, a trap
@@ -207,7 +207,7 @@ const BENCH_HB = 0.5;   // [s] no knobs this long: the runtimes panic (rt_hb, pi
 class FcBench {
   constructor(cfg) { this.cfg = cfg; this.drone = new BenchDrone(cfg); this.run = null; this.reset(); }
   reset() {
-    this.drone.reset(); this.step = 0; this.panic = true; this.why = 'the bench starts panicked: clear to send the outputs';
+    this.drone.reset(); this.step = 0; this.panic = true; this.why = 'the bench: Ready, motors stopped until you press Run';
     this.out = []; this.sent = this.safe(); this.show = []; this.logs = []; this.traces = [];
     this.knobs = []; this.pageT = this.fcT = 0;
     this.cur = null; if (this.run) this.run.restart();
@@ -216,7 +216,7 @@ class FcBench {
   // The Pi's program: its state, as the Pi's runtime keeps it (runner/pi/pi_rt.h)
   piReset() {
     const L = this.piRun ? this.piRun.C.pi.layout : null;
-    this.pi = { panic: true, why: this.piRun ? 'program loaded (panicked: clear to use its values)' : 'no program', next: 0, step: 0, flowT: -1,
+    this.pi = { panic: true, why: this.piRun ? 'program loaded: Ready until you press Run' : 'no program', next: 0, step: 0, flowT: -1,
                 out: L ? L.sets.map(x => x.safe) : [], show: [], stopped: 0 };
     if (this.piRun) this.piRun.restart();
   }

@@ -11,8 +11,8 @@
 // current, ESC telemetry with rpm and current), each with its own rate, noise and delay.
 //
 // The health supervisor is a task on a flight computer (boards.js: runner/fc/super_core.c on a Pi). It reads these
-// sensors (they're wired to its board) and the flight core's data stream, works out which parts have failed,
-// weakened or are running hot, and sends the flight core new settings; then it decides how the drone should fly on
+// sensors (they're wired to its board) and the flight control's data stream, works out which parts have failed,
+// weakened or are running hot, and sends the flight control new settings; then it decides how the drone should fly on
 // what's left: normally, carefully, back home, or straight down.
 
 /* ───────────────────────── the real drone ───────────────────────── */
@@ -26,7 +26,8 @@ function hsOf(c) {
 }
 // Thrust a motor really delivers, as a share of its card's max: its health, any damage, 0 if dead or its prop is broken.
 const motorEff = c => { const s = hs.get(c.id); return c.health / 100 * (s ? (s.dead || s.prop ? 0 : 1 - s.loss) : 1); };
-const defaultBattery = () => ({ cells: 4, capacity: 1.3, rInt: 0.06, tmaxC: 60, failHeat: true, failMode: 'cell', vsens: true, isens: true, tsens: true, startSoc: 1, escCut: 2.8 });
+const BATT_LOW = LL_DEFAULTS.settings.batteryLow;   // [V a cell, under load] where a flight should end
+const defaultBattery = () => ({ low: BATT_LOW, cells: 4, capacity: 1.3, rInt: 0.06, tmaxC: 60, failHeat: true, failMode: 'cell', vsens: true, isens: true, tsens: true, startSoc: 1, escCut: 2.8 });
 const initializedBatteries = new WeakSet();
 function battCfg() {
   if (!cfg.battery) cfg.battery = defaultBattery();
@@ -179,7 +180,7 @@ function sampleHealth(dt) {
 }
 
 /* ───────────────────────── what the boards were told ───────────────────────── */
-// The flight core corrects the throttle for the battery's voltage when it has a voltage reading (fc.vComp). jAng: the
+// The flight control corrects the throttle for the battery's voltage when it has a voltage reading (fc.vComp). jAng: the
 // angle the supervisor says a stuck servo is really at (for the simulator's view of what the flight code believes).
 let fc = { vComp: true, jAng: new Map() };
 // The simulator's own events (a part breaking, a restart), shown with the supervisor's in the Health panel.

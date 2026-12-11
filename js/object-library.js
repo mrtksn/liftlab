@@ -62,7 +62,7 @@ function objectLibraryOpen(context) {
   document.body.append(dlg);render();dlg.showModal();
 }
 function objectSessionBegin(context,phase) {
-  if(partImport.active||maps.busy||!fleetCanSelect()||(context==='drone'&&(!fleet.selected||liveOn()))||(context==='world'&&!wedit.on))return false;
+  if(partImport.active||maps.busy||!fleetCanSelect()||(context==='drone'&&!fleet.selected)||(context==='world'&&!wedit.on))return false;
   partImport.active=partImport.busy=true;partImport.context=context;partImport.phase=phase;partImport.editId=null;partImport.asset=null;partImport.mount='';partImport.owner=fleet.selected;
   partImport.hints={};partImport.wasEditing=editMode;partImport.wasRunning=running;partImport.showSolid=true;partImport.massAuto=true;partImport.pick=null;partImport.generation++;
   partImport.camera={dist:cam.dist,pan:cam.pan.clone(),target:cam.target.clone()};

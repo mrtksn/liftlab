@@ -12,8 +12,8 @@
 // not agree with the IMU's mount in the design (which the gauge uses): then that's settled first, in one press.
 
 const fcal = { id: null, on: false, run: 0, polls: [], res: null, msg: '', tone: '', applied: false };
-const FCAL_TIME = 90;        // given up after [s]
-const FCAL_AXES = 5;         // the design's mount and the program's calibration further apart than this disagree [°]
+const FCAL_TIME = LL_DEFAULTS.settings.calibration.flow.giveUp;        // given up after [s]
+const FCAL_AXES = LL_DEFAULTS.settings.calibration.flow.apart;         // the design's mount and the program's calibration further apart than this disagree [°]
 const fcalNote = (msg, tone = '') => { fcal.msg = msg; fcal.tone = tone; renderFlowCal(); };
 const fcalPart = () => sensorsOf('flow').find(c => c.id === fcal.id) || null;
 
@@ -36,8 +36,8 @@ function fcalApart() {
 }
 // Why it can't start now, or ''
 function fcalWhyNot() {
-  if (!droneOn()) return 'Connect to the drone first (Ground → Connect to drone): it needs the real flow sensor and gyro.';
-  if (cardDroneRunning()) return 'The drone\'s program is running: Stop it first, props off.';
+  if (!droneOn()) return 'Connect to the drone first (top right): it needs the real flow sensor and gyro.';
+  if (cardDroneRunning()) return 'The drone\'s program is running: press Stop motors first, props off.';
   const imu = scalImu(); if (!imu) return 'This design has no IMU.';
   if (fcalApart()) return '';                         // (said with its button)
   if (dlAsleep()) return '';                          // (Start wakes it, and looks again)

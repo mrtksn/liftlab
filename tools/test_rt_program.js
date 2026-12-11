@@ -160,7 +160,20 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
 }
 {
   const P = n => ({ knobs: Array.from({ length: n }, (_, i) => ({ name: 'k' + i })) });
-  CHECK(/Deploy the Pi/.test(rtKnobCapWhy(P(50), { flags: 15 })) && !rtKnobCapWhy(P(49), { flags: 15 }) && !rtKnobCapWhy(P(64), { flags: 31 }) && !rtKnobCapWhy(P(64), null), 'more knobs than an older dfb_pi passes on: refused before it goes, with what to do');
+  CHECK(/update the Pi.s software/.test(rtKnobCapWhy(P(50), { flags: 15 })) && !rtKnobCapWhy(P(49), { flags: 15 }) && !rtKnobCapWhy(P(64), { flags: 31 }) && !rtKnobCapWhy(P(64), null), 'more knobs than an older dfb_pi passes on: refused before it goes, with what to do');
+}
+// Constants that are the design's settings (panel.design): one value, whichever side it is changed on
+{
+  const ex = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json'), 'utf8')), D = { 'esc.stop': 550, 'esc.min': 1070, 'esc.max': 1940, 'battery.low': 3.3 }, C = p => JSON.parse(p.constants);
+  const edit = (p, c) => ({ ...p, constants: JSON.stringify({ ...C(p), ...c }) }), bare = p => { const P = JSON.parse(p.panel); delete P.design; return { ...p, panel: JSON.stringify(P) }; };
+  const a = rtFromDesign(ex, D); CHECK(C(a).escStop === 550 && C(a).escMax === 1940 && rtFromDesign(a, D) === a && C(ex).escMin === 1000, 'the design\'s motor pulses go into a default; the default ships none of a drone\'s own');
+  CHECK(JSON.stringify(rtToDesign(edit(a, { escMin: 1100 }), a, D)) === '{"esc.min":1100}' && !Object.keys(rtToDesign(a, a, D)).length, 'a pulse edited in the program: the design takes it');
+  const old = bare(edit(ex, { escStop: 560, escMin: 1080, escMax: 1930 }));
+  CHECK(JSON.stringify(rtToDesign(edit(ex, { escStop: 560, escMin: 1080, escMax: 1930 }), old, D)) === '{"esc.stop":560,"esc.min":1080,"esc.max":1930}', 'a program from before the link: the pulses it flew with stay, and the design takes them');
+  CHECK(!Object.keys(rtToDesign(ex, old, D)).length && !Object.keys(rtToDesign(ex, null, D)).length, 'a default put in without keeping values, or with no program before: the design says');
+  const list = { files: {}, panel: '{"design":{"lo":"esc.min"}}', constants: '{"lo":[1000,1000]}' }; CHECK(C(rtFromDesign(list, D)).lo.join() === '1070,1070' && rtToDesign({ ...list, constants: '{"lo":[1000,1200]}' }, list, D)['esc.min'] === undefined, 'a list: each motor; motors that differ are the program\'s own');
+  let bad = ''; try { rtPanel('{"design":{"x":"esc.nope"}}'); } catch (e) { bad = e.message; } CHECK(/isn't one of esc.stop/.test(bad), 'an unknown setting is refused');
+  CHECK(rtPanel('{"knobs":[{"name":"stop","kind":"button","label":"Stop","pilot":"hold"}]}').knobs[0].label === 'Hold here', 'a hold labelled Stop reads Hold here: Stop is for the motors');
 }
 // Reset to defaults (the FC lab): a project from before, set back to the default as it is now, keeps what is the drone's own
 {
@@ -231,7 +244,7 @@ CHECK(!BPC.errors.length && BPC.pi.P.code.length > RT_PI_CODE_MAX - 400 && BPC.p
   `a Pi program of ${BPC.pi ? BPC.pi.P.code.length : '?'} words (it takes ${RT_PI_CODE_MAX}) makes a ${bpim ? bpim.bytes : '?'}-byte image: over 64 KB, within ${RT_PI_IMG_MAX} (${bpim ? bpim.tests : '?'} self-test): ` + JSON.stringify(BPC.errors[0] || ''));
 fs.writeFileSync(path.join(outDir, 'rt_pi_big.rnp'), bpim.img);
 // a Pi whose dfb_pi takes less (its hello reply says how much): the pages won't send it
-CHECK(/takes 65,536: an older one\. Deploy the Pi/.test(rtPiCapWhy(bpim.bytes, 65536)) && rtPiCapWhy(bpim.bytes, 128 * 1024) === '' && rtPiCapWhy(bpim.bytes, 0) === '',
+CHECK(/takes 65,536: update the Pi.s software/.test(rtPiCapWhy(bpim.bytes, 65536)) && rtPiCapWhy(bpim.bytes, 128 * 1024) === '' && rtPiCapWhy(bpim.bytes, 0) === '',
   'an image bigger than an older dfb_pi takes is refused before it goes, with what to do: ' + rtPiCapWhy(bpim.bytes, 65536));
 let tooMany = ''; try { rtPanel({ knobs: Array.from({ length: 33 }, (_, i) => ({ name: 'x' + i, from: 'pi' })) }); } catch (e) { tooMany = e.message; }
 CHECK(/at most 32/.test(tooMany), 'a panel with 33 knobs from the Pi is refused: ' + tooMany);

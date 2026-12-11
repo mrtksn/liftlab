@@ -11,7 +11,7 @@ const worldEditOn = () => wedit.on;
 
 function worldEditSet(on) {
   if (on === wedit.on) return;
-  if (on && (typeof fleet === 'undefined' || !fleet.ready || fleet.selected || (typeof liveOn === 'function' && liveOn()))) return;
+  if (on && (typeof fleet === 'undefined' || !fleet.ready || fleet.selected)) return;
   worldMotionClose();
   wedit.on = on;
   if(on)wedit.tool='move';

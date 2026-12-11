@@ -68,7 +68,8 @@ const SW_PANEL = { C: null, drone: null, at: null };
 function softwarePanel() {
   const host = document.getElementById('progControls'); if (!host) return;
   const on = runtimeOn() || (typeof droneOn === 'function' && droneOn());
-  for (const id of ['targetSec', 'allocSec']) { const n = document.getElementById(id); if (n && n.hidden !== on) n.hidden = on; }   // (LiftLab's old flight core's: a program doesn't read them)
+  if (document.getElementById('learnSec')) document.getElementById('learnSec').hidden = on || !hasTask('learn');
+  for (const id of ['targetSec', 'allocSec']) { const n = document.getElementById(id); if (n && n.hidden !== on) n.hidden = on; }   // (LiftLab's built-in control's: a program doesn't read them)
   if (!on) { if (host.childElementCount) host.textContent = ''; SW_PANEL.at = null; return; }
   if (document.getElementById('rpane-control').hidden) return;
   const R = rtNow(), C = R ? R.C : null;
@@ -101,8 +102,8 @@ function softwarePanel() {
 }
 function swPanelBuild(host, R) {
   host.textContent = '';
-  const run = UI.button({ class: 'btn', type: 'button', id: 'rtRun', text: 'Run' }), stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'rtStop', text: 'Stop' });
-  run.addEventListener('click', () => { swKnobLog('Run'); runtimeCtl('run'); }); stop.addEventListener('click', () => { swKnobLog('Stop'); runtimeCtl('stop'); });
+  const run = UI.button({ class: 'btn', type: 'button', id: 'rtRun', text: 'Run' }), stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'rtStop', text: 'Stop motors', title: 'Stops every motor now, in flight too' });
+  run.addEventListener('click', () => { swKnobLog('Run'); runtimeCtl('run'); }); stop.addEventListener('click', () => { swKnobLog('Stop motors'); runtimeCtl('stop'); });
   const sec = UI.section({ class: 'sec', id: 'rtPanelSec' }, el('h2', {}, document.createTextNode(R && R.drone ? 'On the drone ' : R && R.log ? 'In the flight log ' : 'In the simulator '), el('small', { id: 'rtState' })), el('p', { class: 'hint steady', id: 'rtWhy' }));
   if (R && R.drone) sec.append(el('p', { class: 'hint steady', id: 'rtDroneProg' }));   // (the program goes to the drone from the FC lab: Send changes to the drone)
   if (R && R.pi) sec.append(el('p', { class: 'hint steady', id: 'rtPiWhy' }));

@@ -106,7 +106,7 @@ function onboardHideAids(hide) {
 }
 
 function onboardCamRender() {
-  const P = onboard.pose, on = view.onboard && P && fleet.selected && !(typeof liveOn === 'function' && liveOn()) && !(typeof bench !== 'undefined' && bench.on);   // (the Computers bench hides it: don't draw it)
+  const P = onboard.pose, on = view.onboard && P && fleet.selected && !(typeof bench !== 'undefined' && bench.on);   // (the Computers bench hides it: don't draw it)
   if (onboard.el) onboard.el.box.hidden = !on;
   if (!on) return;
   onboardSetup();

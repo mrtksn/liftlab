@@ -4,7 +4,7 @@
 // give them back; the poses it refuses; the drone's answers.
 const assert = require('assert'), fs = require('fs'), vm = require('vm'), path = require('path');
 const ctx = vm.createContext({ console, Math, Number, Array, Object, JSON, Error });
-for (const f of ['math.js', 'sensor-cal.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), ctx, { filename: f });
+for (const f of ['math.js', 'defaults-data.js', 'sensor-cal.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), ctx, { filename: f });
 const { SensorCal: C, eulerR, eulerFromR, G } = vm.runInContext('({ SensorCal, eulerR, eulerFromR, G })', ctx);
 
 let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };

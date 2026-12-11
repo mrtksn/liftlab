@@ -38,7 +38,7 @@ function peerLoss(a, b) {
   return 40.2 + 20 * Math.log10(Math.min(d, 10)) + 33 * Math.log10(Math.max(d, 10) / 10) - 4 + 18 * walls + (a[2] < 0.3 || b[2] < 0.3 ? 6 : 0);
 }
 // Each control step of a drone (boardsControl, in its scope): what its end has due goes on the air; what reached it
-// comes in; what it publishes is its own state (the flight core's: armed, battery, height).
+// comes in; what it publishes is its own state (the flight control's: armed, battery, height).
 function peerStep() {
   if (typeof fleet === 'undefined' || !fleet.ready || !peerOn() || !radio.peer) return;
   const d = fleet.active, b = peerBoard(), w = b && brt.inst.get(b.id); if (!d || !w || !cargo.power) return;
@@ -92,7 +92,7 @@ function peerLogChanges(w, t) {
   }
 }
 // The fleet program beside the navigation (fleet.h): what it is doing, and the pilot's switch for it. Values a drone
-// publishes before its program's: the flight core's 3, the navigation's 8 (position, velocity, heading, flags).
+// publishes before its program's: the flight control's 3, the navigation's 8 (position, velocity, heading, flags).
 const FLEET_HEAD_N = 11;
 function fleetView() {
   const b = typeof boardOf === 'function' ? boardOf('nav') : null, w = b && brt.ready && brt.inst.get(b.id); if (!w || !w.fleet_view) return null;

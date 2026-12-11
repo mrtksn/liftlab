@@ -23,7 +23,7 @@ sh tools/deploy_pi.sh pi@raspberrypi.local
 
 It builds the Pi's programs on your computer (`tools/build_pi_cross.sh`, seconds instead of minutes on a Pi Zero),
 copies them with the source to `~/liftlab/src`, and runs `runner/pi/suite/install.sh` there. Without zig, copy the
-source and build on the Pi: LiftLab's install guide for the Pi (Computers → the Pi → Install / export…) has the
+source and build on the Pi: LiftLab's install guide for the Pi (Computers → the Pi → Install…) has the
 commands, and the one line that makes this design's `dfb_pi` the **flight** program:
 
 ```sh
@@ -54,7 +54,7 @@ Keys: ↑↓ (or `j` `k`) a program · `s` start · `x` stop · `r` restart · `
 `:` a command to `dfb_pi` · `a` write `liftlab.conf` to systemd · `R` reboot · `P` power off · `q` quit.
 
 The panel no longer flies the drone: the ESP32 runs the runtime's program, and the program decides what its inputs do
-(LiftLab's FC IDE and FC lab drive it). `dfb_pi`'s text commands on its UDP port, which a script can send too:
+(LiftLab's FC lab and FC lab drive it). `dfb_pi`'s text commands on its UDP port, which a script can send too:
 
 ```sh
 liftlab send flight status
@@ -68,7 +68,7 @@ The ESP32's answer shows in `status` and the log. The commands of the flight sta
 
 ### The design's files, over the radio
 
-LiftLab's drone card has **Upload settings**: the design's files go up into `~/liftlab/design` (`dfb_pi`'s
+LiftLab's drone card has **Send wiring**: the design's files go up into `~/liftlab/design` (`dfb_pi`'s
 working folder), and from there to the ESP32. Underneath, these are `dfb_pi` text commands too (from its UDP port or its standard input):
 
 | | |
@@ -141,7 +141,7 @@ With a downward rangefinder beside the camera (`dfb_pi --range tof250:/dev/i2c-1
 height above the floor); they reach the runtime's program as its `s` inputs, and what it does with them is the
 program's. `liftlab send flight height` and `flow` show them.
 
-Holding a position on the flow is the program's work now (the FC IDE's, run in the simulator and on the ESP32 alike).
+Holding a position on the flow is the program's work now (the FC lab's, run in the simulator and on the ESP32 alike).
 The Pi can run a program of its own beside it, `pi()` (`docs/fc-runtime.md`), which `status` shows.
 LiftLab's install guide (Computers → the Pi → Install) gives both programs' commands: `flight` with `--range`, and
 `flow` with the camera's settings.

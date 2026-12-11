@@ -81,7 +81,7 @@ try{
    fleetSelect(a.id);sndTick();check(count===4,'Selection added alert');
   }finally{sndTone=tone;}
   // Physical telemetry must remain 1x even if a slow simulation rate was selected earlier.
-  const on=live.on;try{live.on=true;check(sndRate()===1,'Real-device sound slowed');audioProbe.nodes=[];sndTone({f:1000});const n=audioProbe.nodes.find(n=>n.name==='createOscillator');check(audioProbe.params.get(n.node.frequency).at(-1).args[0]===1000,'Real-device effect pitch');}finally{live.on=on;}
+  const on=[DL.ws,DL.up];try{DL.ws={};DL.up=true;check(sndRate()===1,'Real-device sound slowed');audioProbe.nodes=[];sndTone({f:1000});const n=audioProbe.nodes.find(n=>n.name==='createOscillator');check(audioProbe.params.get(n.node.frequency).at(-1).args[0]===1000,'Real-device effect pitch');}finally{[DL.ws,DL.up]=on;}
   for(const restore of audioProbe.originals.reverse())restore();setSpeed(1);running=false;sndTick();
   return 'Independent simulation-clock reminders, pause/reset/silent selection and real-device 1x';
  }));

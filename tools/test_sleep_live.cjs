@@ -37,7 +37,8 @@ try{
   await page.waitForTimeout(1500);await state('asleep');ok('it sleeps on while the page is connected');
   assert.strictEqual(await go(()=>dlAwake()),true);await state('awake');await lab.locator('#sleepCard .btn').click();await state('asleep');ok('a calibration\'s Start wakes it first; only open, it lets it sleep');
   await lab.locator('#clearBtn').click();await page.waitForFunction(()=>runtimeState()[0]==='Running',null,{timeout:4000});await state('awake');ok('Run wakes it, and the program runs');
-  assert(await lab.locator('#sleepCard .btn').isDisabled(),'no sleep while it runs');await go(()=>dlStop());await page.waitForFunction(()=>runtimeState()[0]==='Ready',null,{timeout:4000});
+  await lab.locator('#sleepCard .btn:disabled').waitFor({timeout:4000});   // no sleep while it runs (the lab draws at its own pace)
+await go(()=>dlStop());await page.waitForFunction(()=>runtimeState()[0]==='Ready',null,{timeout:4000});
   await lab.locator('#sleepCard input[type=number]').fill('5');await lab.locator('#sleepCard input[type=number]').press('Enter');await page.waitForFunction(()=>DL.sleep.after===5);await state('asleep');ok('by itself, 5 s after the last program');
   assert.strictEqual(await send(),'');await runs();ok('a program sent while it sleeps gets there');
   await lab.locator('#sleepCard input[type=checkbox]').uncheck();await page.waitForFunction(()=>!DL.sleep.auto);await page.waitForTimeout(6500);await state('awake');ok('Auto-sleep off: it stays awake');

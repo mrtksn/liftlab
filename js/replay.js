@@ -64,7 +64,7 @@ function seedSnapsRender() {
   $('#seedSnapsEmpty').hidden = seedSnaps.length > 0;
 }
 function seedSnapLoad(i) {
-  const s = seedSnaps[i]; if (!s || liveOn()) return;
+  const s = seedSnaps[i]; if (!s) return;
   replayWorldChanged(); applyWorld(s); userWorldReset(); seedSay(`Loaded “${s.name}”: every flight started again.`);
 }
 function seedSay(t) { const n = $('#seedSay'); if (!n) return; n.textContent = t; clearTimeout(seedSay.t); seedSay.t = setTimeout(() => { n.textContent = ''; }, 4000); }
@@ -75,7 +75,6 @@ $('#seedSave').addEventListener('click', () => {
 });
 $('#seedName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#seedSave').click(); } });
 $('#seedRandom').addEventListener('click', () => {   // a new world: every seed new, and the flights start again in it
-  if (liveOn()) return;
   for (const k of SEED_KEYS) worldSeeds[k] = newSeed();
   applyTerrain(terrain.kind, newSeed()); seedsUiSync(); fleetSave(); seedSay('A new random world: every flight started again.');
 });
@@ -96,7 +95,7 @@ function userAction(kind, arg) {
   if (!USER_ACTIONS[kind]) return;
   if (!replay.applying && typeof logReplayOn === 'function' && logReplayOn()) logReplayClose();
   if (replay.play && !replay.applying) replayStop(true);
-  if (rec.on && !liveOn()) rec.take.ev.push([fleet.steps, kind==='worldMotion'?null:fleet.selected ? fleet.selected.id : null, kind, arg ?? null]);
+  if (rec.on) rec.take.ev.push([fleet.steps, kind==='worldMotion'?null:fleet.selected ? fleet.selected.id : null, kind, arg ?? null]);
   return USER_ACTIONS[kind](arg);
 }
 const heldMask = () => REPLAY_CTRLS.reduce((m, c, i) => isHeld(c) ? m | 1 << i : m, 0);
@@ -113,7 +112,7 @@ function userWorldReset() { if (rec.on) recordStop(); if (replay.play) replaySto
 function replayWorldChanged() { if (rec.on) recordStop(); if (replay.play) replayStop(false); }
 
 function recordStart() {
-  if (!fleet.ready || liveOn() || replay.play || !fleetCanSelect()) return;
+  if (!fleet.ready || replay.play || !fleetCanSelect()) return;
   if (logReplayOn()) logReplayClose(false);
   if (!fleetResetAll()) return;
   const drones = fleet.drones.map(d => withDrone(d, () => ({ id: d.id, name: fleetName(d), setpoint: { ...setpoint }, level: pilot.level, launch: launchMode })));   // (where each starts: as the reset left it)
@@ -150,7 +149,7 @@ function replayMap(r, to) {
   return m;
 }
 function replayStart(r = replay.rec) {
-  if (!r || !fleet.ready || liveOn() || rec.on || !fleetCanSelect()) return false;
+  if (!r || !fleet.ready || rec.on || !fleetCanSelect()) return false;
   if (replay.play) replayStop(false);
   if (logReplayOn()) logReplayClose(false);
   // Where each drone starts (the drone's target moves as it flies, so it's put back every time): a recorded drone
@@ -274,7 +273,6 @@ $('#rpTo').addEventListener('change', e => { const r = replay.rec; if (!r) retur
 
 let rpKey = '';
 function replayUi(force = false) {
-  if (rec.on && liveOn()) recordStop();
   if (logReplayOn()) { logReplayBar(); return; }
   logReplayBarOff();
   const r = replay.rec, open = replay.open && !!r, steps = fleet.steps;

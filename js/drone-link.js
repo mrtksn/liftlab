@@ -13,7 +13,7 @@
 // Which program the drone runs isn't in its telemetry (only a counter): this page remembers what it, or the FC lab,
 // last sent (the FC lab's 'sent', one for both); the FC lab's Send changes to the drone puts the design's on it.
 
-const DL_URL = 'ws://127.0.0.1:14571/lab', DL_PRESS_FRAMES = 3;
+const DL_SITE = LL_DEFAULTS.site, DL_URL = `ws://${DL_SITE.bridge.host}:${DL_SITE.bridge.port}/lab`, DL_PRESS_FRAMES = 3;
 const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 }, DL_SN = 21, DL_KEPT = 64;   // (rt_core.h's telemetry)
 const DL = { ws: null, up: false, url: '', to: '', rt: null, prog: null, ide: null, info: null, piT: -1, telT: -1, flightT: -1,
   seq: 0, timers: [], U: null, UP: null, wasRunning: false, whyEvT: 0, say: '', sayBad: false, said: [], saidN: 0 };
@@ -36,7 +36,7 @@ const droneOn = () => !!(DL.ws && DL.up);
 const rtShown = () => droneOn() ? DL.rt : typeof logReplayOn === 'function' && logReplayOn() ? logReplay.rt : (typeof brt !== 'undefined' ? brt.rt : null);
 const dlNow = () => performance.now() / 1000;
 const dlUrl = () => String(instPref('labBridge', DL_URL)).trim() || DL_URL;
-const dlHost = () => String(instPref('drone', 'liftlab-drone.local')).trim();
+const dlHost = () => String(instPref('drone', DL_SITE.drone.host)).trim();
 const dlKey = p => p ? JSON.stringify({ files: p.files, panel: p.panel, constants: p.constants }) : '';
 const DL_NOPANEL = { panel: { tags: [], knobs: [], show: [], pi: null }, sites: [], pi: null };
 
@@ -89,7 +89,7 @@ function dlSent(snap) {
 // Which program: [the design's? (true/false/null: none known), a line]
 function dlProgLine() {
   const R = DL.rt, f = R && R.tel, flags = f ? f[DL_T.FLAGS] | 0 : 0, id = f ? f[DL_T.PROG] | 0 : 0;
-  if (!f) return [null, 'waiting for the runtime\'s telemetry'];
+  if (!f) return [null, 'waiting to hear from the ESP32'];
   if (!(flags & 4)) return [false, 'The ESP32 has no program: send it the design\'s.'];
   if (id < 1000) return dlProgLineCounted(f);
   const D = dlDesign(), kept = flags & DL_KEPT ? '' : ' Not kept for its next start yet.';
@@ -140,7 +140,7 @@ function dlConnect(url) {
     const was = DL.up; DL.timers.forEach(bgTimer.clear); DL.timers = []; clearInterval(DL.renderT); DL.ws = null; DL.up = false;
     if (typeof syncPilotButtons === 'function') syncPilotButtons();
     if (DL.U && !DL.U.done) { DL.U.done = true; clearInterval(DL.U.timer); }
-    DL.say = was ? `disconnected. The drone's knobs stopped with it: ${rtQuiet(DL.rt?.C.panel)}` : `couldn't reach the bridge at ${url}: is runner/ground/wifi_bridge.py running, and no other FC lab page connected?`;
+    DL.say = was ? `disconnected. Its controls stopped with it: ${rtQuiet(DL.rt?.C.panel)}` : `couldn't reach the bridge at ${url}: is runner/ground/wifi_bridge.py running, and no other FC lab page connected?`;
     DL.sayBad = !was;
     document.body.classList.remove('drone-on'); const p = $('#livePaused'); if (p) p.hidden = true;
     if (was && DL.wasRunning && typeof running !== 'undefined') { running = true; if (typeof renderRun === 'function') renderRun(); }
@@ -153,7 +153,7 @@ function dlConnect(url) {
 function dlDisconnect() {
   if (!DL.ws) return;
   const f = DL.rt && DL.rt.tel, live = f && !((f[DL_T.FLAGS] | 0) & 1);
-  if (live && !confirm('The drone\'s program is running (its outputs go to the motors).\nDisconnecting stops its knobs: ' + rtQuiet(DL.rt.C.panel) + '.\n\nDisconnect?')) return;
+  if (live && !confirm('The drone\'s program is running (its outputs go to the motors).\nDisconnecting stops its controls: ' + rtQuiet(DL.rt.C.panel) + '.\n\nDisconnect?')) return;
   DL.ws.close();
 }
 const dlRaw = b => { if (!droneOn()) return false; DL.ws.send(b); return true; };
@@ -386,9 +386,9 @@ function dlSample(f) {
 /* ── the runtime's state, for software.js runtimeState ── */
 function dlState() {
   const R = DL.rt; if (!R) return ['–', 'not connected'];
-  if (DL.flightT > 0 && dlNow() - DL.flightT < 2) return ['Old firmware', 'the ESP32 runs the flight firmware from before the runtime: flash the new one (Computers → Install, over USB)'];
+  if (DL.flightT > 0 && dlNow() - DL.flightT < 2) return ['Old software', 'the ESP32\'s software is an old one: install the new one (Computers → Install, over USB)'];
   if (dlAsleep()) return ['Sleeping', 'the ESP32 sleeps while no program runs: Run wakes it'];
-  if (!R.tel || dlNow() - DL.telT > 1.5) return ['–', DL.piT > 0 && dlNow() - DL.piT < 3 ? 'the Pi answers, the ESP32\'s runtime doesn\'t (is it powered, wired to the Pi, running the runtime firmware?)' : 'waiting for the Pi (is dfb_pi running on it, and the bridge pointed at it?)'];
+  if (!R.tel || dlNow() - DL.telT > 1.5) return ['–', DL.piT > 0 && dlNow() - DL.piT < 3 ? 'the Pi answers, the ESP32 doesn\'t: is it powered, wired to the Pi, and installed (Computers → Install)?' : 'waiting for the Pi: is it on, and is its address right in the bridge\'s command?'];
   return null;   // (then as the simulator's: from its flags and its words)
 }
 
@@ -477,15 +477,22 @@ function dlFromIde(b) {
   return dlRaw(b);
 }
 
-/* ── the Ground tab: Connect to drone, and what the link is doing ── */
+/* ── Connect to drone (the top bar's button), and what the link is doing (the Ground tab) ── */
+// If the link is lost: what the program the drone flies (or the design's) says it does then (its panel's pi.cover)
+function dlQuietSays() {
+  const pr = DL.prog?.snap || softwareOf()?.project; let c = null, low = false; try { c = pr && rtPanel(pr.panel).pi.cover; low = JSON.parse(pr.constants || '{}').awayVolts > 0; } catch (e) {}
+  return c ? `If the link drops in flight, the drone flies on by itself${c.seconds ? ` for up to ${c.seconds} s` : ` until you reconnect${low ? ' or its battery is low' : ''}`}. On the ground, the motors stop after half a second.`
+    : 'If the link drops, the motors stop after half a second, in flight too.';
+}
 let dlDlg = null;
 function dlOpen() {
   if (DL.ws) { dlDisconnect(); return; }
   if (!dlDlg) {
     const host = el('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', value: dlHost(), 'aria-label': 'The drone\'s address' });
     const url = el('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', value: dlUrl(), 'aria-label': 'The bridge\'s address' });
+    const quiet = dlOpen.quiet = el('li');
     const cmd = el('code'), msg = el('p', { class: 'hint', role: 'status' });
-    const showCmd = () => { const m = /:(\d+)\//.exec(url.value), port = m ? +m[1] : 14571; cmd.textContent = `python3 runner/ground/wifi_bridge.py --drone ${host.value.trim() || 'THE-PI-ADDRESS'}${port !== 14571 ? ' --port ' + port : ''}`; };
+    const showCmd = () => { const m = /:(\d+)\//.exec(url.value), port = m ? +m[1] : DL_SITE.bridge.port; cmd.textContent = `python3 runner/ground/wifi_bridge.py --drone ${host.value.trim() || 'THE-PI-ADDRESS'}${port !== DL_SITE.bridge.port ? ' --port ' + port : ''}`; };
     host.addEventListener('input', () => { instSave('drone', host.value.trim()); showCmd(); });
     url.addEventListener('input', () => { instSave('labBridge', url.value.trim()); showCmd(); });
     const go = UI.button({ class: 'btn primary', type: 'button', text: 'Connect' }), cancel = UI.button({ class: 'btn', type: 'button', text: 'Cancel' });
@@ -496,26 +503,31 @@ function dlOpen() {
     cancel.addEventListener('click', () => dlDlg.close());
     dlDlg = el('dialog', { class: 'ask live-dlg', id: 'droneDlg', 'aria-labelledby': 'droneDlgT' },
       el('h2', { id: 'droneDlgT', text: 'Connect to the drone' }),
-      el('p', { text: 'One link for everything: the design\'s program on the drone, Run and Stop, its knobs and the keys on its sticks, the motor test, the charts, the airframe, and the FC lab\'s Drone target. The simulation pauses while you\'re connected.' }),
+      el('p', { text: 'One link for everything: its program and controls, the motor test, the charts and the FC lab. The simulation pauses while you\'re connected.' }),
       el('div', { class: 'live-wifi' },
         el('label', {}, 'The drone\'s Pi ', host), el('label', {}, 'The bridge ', url),
         el('p', { class: 'hint', text: 'A browser can\'t send UDP: the link goes through a small relay on this computer. In this repository\'s folder, in a terminal (Python 3, nothing to install):' }),
         el('pre', { class: 'live-cmd' }, cmd)),
       el('ul', { class: 'live-list' },
-        el('li', { text: 'The Pi runs dfb_pi, the ESP32 the runtime firmware (Computers → Install).' }),
+        el('li', { text: 'The Pi and the ESP32 need LiftLab\'s software on them (Computers → Install).' }),
         el('li', { text: 'Props off the first time. Esc stops the motors, from anywhere on the page.' }),
-        el('li', { text: 'Keep this tab in front: a hidden tab sends its knobs once a second, and the runtime stops the motors after half a second without them.' })),
+        quiet),
       msg, el('div', { class: 'ask-btns' }, cancel, go));
     document.body.append(dlDlg); showCmd();
   }
-  dlDlg.showModal();
+  setText(dlOpen.quiet, dlQuietSays()); dlDlg.showModal();
+}
+// The angles as a quaternion (w, x, y, z): roll, pitch, yaw [rad]
+function eulerQuat(a) {
+  const h = v => [Math.cos(v / 2), Math.sin(v / 2)], [cr, sr] = h(a.roll), [cp, sp] = h(a.pitch), [cy, sy] = h(a.yaw);
+  return [cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy];
 }
 function dlRenderBtn() {
   const b = $('#liveBtn'); if (!b) return;
   if(typeof labSourceChanged==='function')labSourceChanged();
   const on = !!DL.ws; b.classList.toggle('on', droneOn()); b.setAttribute('aria-pressed', String(on));
   setText(b.querySelector('.live-lbl'), droneOn() ? 'Disconnect' : on ? 'Connecting…' : 'Connect to drone');
-  b.title = on ? 'Disconnect from the drone (its runtime stops the motors when the knobs stop)' : 'The real drone: its program, knobs, charts and the FC lab, through the bridge on this computer';
+  b.title = on ? 'Disconnect from the drone. ' + dlQuietSays() : 'Connect to the real drone, through the bridge on this computer';
 }
 let dlLastMessage = '';
 function dlRender() {
@@ -544,4 +556,5 @@ function dlRender() {
   const say = $('#dlSay'); setText(say, DL.say); say.dataset.tone = DL.sayBad ? 'bad' : '';
 }
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && droneOn()) dlStop(); }, true);
-if (document.readyState !== 'loading') setTimeout(dlRender); else document.addEventListener('DOMContentLoaded', () => dlRender());
+const dlStart = () => { $('#liveBtn')?.addEventListener('click', dlOpen); dlRender(); };
+if (document.readyState !== 'loading') setTimeout(dlStart); else document.addEventListener('DOMContentLoaded', dlStart);

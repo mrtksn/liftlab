@@ -34,7 +34,7 @@ function agentBuild(project) {
 }
 const agentFileKey = f => f === '#panel' ? 'panel' : f === '#constants' ? 'constants' : f;
 function agentRunView() {
-  const R = brt.rt; if (!R) return { running: false, why: runtimeOn() ? (brt.err || 'not started') : 'the design has no program: LiftLab\'s flight core flies it' };
+  const R = brt.rt; if (!R) return { running: false, why: runtimeOn() ? (brt.err || 'not started') : 'the design has no program: LiftLab\'s built-in control flies it' };
   const st = runtimeState() || ['–', ''], f = R.tel, panel = R.C.panel;
   const out = { state: st[0], why: st[1], time_s: r2(R.t), knobs: Object.fromEntries(panel.knobs.map(k => [k.name, k.kind === 'button' ? 'button' : r2(+(R.knobs[k.name] ?? k.value))])) };
   if (f) {
@@ -52,7 +52,7 @@ Object.assign(AGENT_TOOLS, {
     params: obj({ file: { type: 'string' } }),
     run: a => {
       const { where, project } = agentProject();
-      if (!project) return { where, none: true, note: 'The design has no program: LiftLab\'s flight core flies it. edit_program starts one from the design\'s starter (the sticks to the motors through a mixer; nothing holds it level).' };
+      if (!project) return { where, none: true, note: 'The design has no program: LiftLab\'s built-in control flies it. edit_program starts one from the design\'s starter (the sticks to the motors through a mixer; nothing holds it level).' };
       if (a.file) {
         const k = agentFileKey(a.file), src = k === 'panel' ? project.panel : k === 'constants' ? project.constants : project.files[k];
         if (src == null) throw Error(`no file ${a.file}: ${Object.keys(project.files).join(', ')}, panel, constants`);

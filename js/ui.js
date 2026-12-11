@@ -213,9 +213,9 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
       slider(c, 'tmaxC'), slider(c, 'cool'), checkF(c, 'failHeat', 'Overheating damages it'),
       selectF(c, 'failMode', 'When it fails', [['stop', 'It stops'], ['loss', 'It loses thrust']], rerender));
     if (c.failMode === 'loss') b.append(slider(c, 'failLoss'));
-    if (typeof motorTestBox === 'function') b.append(motorTestBox(c));   // (spin it alone on the real drone: drone-card.js)
+    b.append(el('p', { class: 'hint', text: 'To spin it alone: Motor test, in the Flight tab.' }));
     b.append(el('p', { class: 'hint', text: 'It heats from the current in its windings and cools faster with the prop spinning. Past its limit its magnet weakens for good; 35 °C past it, it fails the way you set here. You can also break it from the Health panel while flying. The sensors are what the supervisor has to go on: without a temperature sensor it estimates the heat from the ESC\'s current, and without either it can\'t see it.' }),
-      el('p', { class: 'hint', text: 'The shaft points from the motor to the prop. A puller\'s thrust points along it, toward the prop; a pusher\'s prop is pitched the other way, so its thrust points back toward the motor and it blows air away past the prop. The motor, ESC and prop are simulated from these: prop speed, current and torque, spin-up and spin-down, the throttle curve and the battery sag all follow. Hidden values are real hardware traits the controller isn\'t told. Calibrate measures them.' }));
+      el('p', { class: 'hint', text: 'The shaft points from the motor to the prop. A puller\'s thrust points along it, toward the prop; a pusher\'s prop is pitched the other way, so its thrust points back toward the motor and it blows air away past the prop. The motor, ESC and prop are simulated from these: prop speed, current and torque, spin-up and spin-down, the throttle curve and the battery sag all follow. Hidden values are real hardware traits the controller isn\'t told. Learning measures them.' }));
   } else if (c.type === 'joint') {
     const carried = descendants(c), steer = motorsUnder(c).length > 0;
     b.append(el('p', { class: 'hint', text: carried.length ? 'Carries: ' + carried.map(x => x.name).join(', ') + '.' : 'Nothing is attached yet. Set a part\'s "Attached to" to this servo.' }));
@@ -226,7 +226,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
     b.append(slider(c, 'range'), slider(c, 'rate'), el('span', { class: 'lbl', text: 'Servo hardware' }),
       slider(c, 'storque'), slider(c, 'slag'), slider(c, 'offset'), checkF(c, 'feedback', 'Servo reports its angle (feedback)'), slider(c, 'jmass'),
       selectF(c, 'failMode', 'When it fails', [['jam', 'It jams where it is'], ['limp', 'It goes limp']]),
-      el('p', { class: 'hint', text: 'Speed is no-load; under load it runs slower, and a heavy load or thrust on an arm can hold it off its target (stall torque). Hidden values are traits the controller isn\'t told. Calibrate measures them.' }));
+      el('p', { class: 'hint', text: 'Speed is no-load; under load it runs slower, and a heavy load or thrust on an arm can hold it off its target (stall torque). Hidden values are traits the controller isn\'t told. Learning measures them.' }));
   } else if (c.type === 'link') {
     const carried = descendants(c);
     b.append(el('p', { class: 'hint', text: carried.length ? 'At its far end: ' + carried.map(x => x.name).join(', ') + '.' : 'A stick or lever. Attach parts to it (drag them onto it in the list) and they ride at its far end.' }),
@@ -554,7 +554,7 @@ function renderLaunch() {
   let k = -1, title = '', sub = '', tone = '';
   if (P.phase !== 'flying') launchUi.flyT = null;
   const starting = !brt.err || /^starting/.test(brt.err);
-  if (editMode || S.crashed || liveOn()) title = '';
+  if (editMode || S.crashed) title = '';
   else if (!cargo.power) { const why = powerWhy(); title = 'No power'; sub = why === 'the battery is off the drone' ? 'The battery is off the drone. Reset (R) to start again.' : why === 'no battery on the drone' ? 'No battery on the drone: add one (Airframe → Add a part → Battery).' : 'The battery isn\'t connected: connect it in Computers → Power.'; tone = 'bad'; }
   else if (!brt.ready) { k = 0; title = starting ? 'Starting up' : 'Can\'t start'; sub = starting ? 'Loading the flight program onto each board' : brt.err; tone = starting ? '' : 'bad'; }
   else if (runtimeOn()) {
@@ -582,7 +582,7 @@ function renderLaunch() {
       }
     }
   }
-  else if (P.phase === 'ground') { k = 1; title = 'Levelling'; sub = 'The flight core\'s attitude settles while it stands still'; }
+  else if (P.phase === 'ground') { k = 1; title = 'Levelling'; sub = 'The flight control\'s attitude settles while it stands still'; }
   else if (P.phase === 'arming') {
     k = 2; title = 'Arming';
     if (P.t > 0.15 && brt.fcState !== 1) { sub = 'It won\'t arm: ' + (brt.fcWhy || 'no reason given') + '. Trying again.'; tone = 'warn'; } else sub = 'The motors spin up to idle';
@@ -728,7 +728,7 @@ $('#useDesc').addEventListener('click', () => { atStop('Flight model changed; me
 $('#useLearned').addEventListener('click', e => { if (e.currentTarget.getAttribute('aria-disabled') === 'true') return; atStop('Flight model changed; measure again.'); pilotLearnCmd('useLearned'); renderLearn(true); });
 $('#keepLearn').addEventListener('change', e => { const keep=e.target.checked; atStop('Adaptation preference changed; measure again.'); learnPrefs.keep = keep; pilotLearnCmd(keep ? 'keepOn' : 'keepOff'); save(); });
 $('#calBtn').addEventListener('click', () => {
-  if (typeof atStop === 'function') atStop('Starting an airframe calibration; tuning test stopped.');
+  if (typeof atStop === 'function') atStop('Starting to learn; tuning test stopped.');
   const v = learn.view;
   if (v && v.cal) { pilotLearnCmd('stop'); renderLearn(true); return; }
   if (S.crashed) return;
@@ -748,14 +748,15 @@ $('#launchHover').addEventListener('click', () => userAction('launch', 'hover'))
 // Hold and Home: shown with navigation, or when the program flying (the simulator's, or the drone's while connected)
 // has its own (its panel's pilot "hold" and "home" knobs). Again when a program starts or the drone link changes.
 function syncPilotButtons() {
-  const nav = hasTask('nav'), prog = r => typeof rtPilotKnob === 'function' && !!rtPilotKnob(r);
+  const own = typeof runtimeOn === 'function' && (runtimeOn() || (typeof droneOn === 'function' && droneOn())), nav = hasTask('nav') && !own, prog = r => typeof rtPilotKnob === 'function' && !!rtPilotKnob(r);
+  if (typeof pilotSpeedTitles === 'function') pilotSpeedTitles();
   for (const a of ['hold', 'home']) { const b = document.querySelector(`[data-act="${a}"]`); if (b) b.hidden = !(nav || prog(a)); }
 }
 // What's on screen follows the flight computers: learning and the throw start need a learning task, Hold and Home
 // need navigation (or the program's own), the supervisor's parts of the Health panel need a supervisor task.
 function syncFlightUi() {
   const nav = hasTask('nav'), learnT = hasTask('learn');
-  $('#learnSec').hidden = !learnT;
+  $('#learnSec').hidden = !learnT || (typeof runtimeOn === 'function' && (runtimeOn() || (typeof droneOn === 'function' && droneOn())));   // (a program doesn't fly on what it learns)
   $('#launchSeg').hidden = !learnT; if (!learnT && launchMode !== 'hover') setLaunch('hover', false);
   syncPilotButtons();
   if (typeof renderHealth === 'function') renderHealth(true);
@@ -800,20 +801,20 @@ function renderResponses() {
     joints().forEach((j, k) => { const r = v.joints[k]; if (r && r.measured) { any = true; row(j.name, 'speed', `${Math.round(r.rate * R2D)}°/s`, `${Math.round(j.rate)}°/s no-load`); row(j.name, 'lag', `${Math.round(r.lag * 1000)} ms`, `${Math.round((j.lag || 0) * 1000)} ms`); } });
   }
   const sig = any ? tbl.textContent : '-'; if (box._sig === sig) return; box._sig = sig; box.textContent = '';   // (rebuilt only when a number changed)
-  if (any) box.append(tbl); else box.append(el('p', { class: 'hint', text: 'Calibrate to measure each motor\'s lag and throttle curve, and each servo\'s real speed and lag. The servos\' are sent to the flight core; the curve is only shown.' }));
+  if (any) box.append(tbl); else box.append(el('p', { class: 'hint', text: 'Learn in a hover measures each motor\'s lag and throttle curve, and each servo\'s real speed and lag. The servos\' are sent to the flight control; the curve is only shown.' }));
 }
 function renderLearn(force) {
   if (typeof atRender === 'function') atRender();
   const v = learn.view, b = boardOf('learn');
-  setText($('#learnWhere'), b ? `On ${b.name}, on the flight core's telemetry (200 times a second). It asks the flight core for test moves and tells it which model to fly on.` : '');
+  setText($('#learnWhere'), b ? `On ${b.name}, on the flight control's telemetry (200 times a second). It asks the flight control for test moves and tells it which model to fly on.` : '');
   $('#useDesc').setAttribute('aria-pressed', String(!v || !v.useLearned)); $('#useLearned').setAttribute('aria-pressed', String(!!(v && v.useLearned)));
   {   // Learned needs something learned first
     const can = !!(v && v.accepted), ul = $('#useLearned');
-    if (ul.getAttribute('aria-disabled') !== String(!can)) { ul.setAttribute('aria-disabled', String(!can)); ul.title = can ? 'Fly on what the calibration or a throw learned' : 'Nothing learned yet: calibrate (or throw it) first'; $('#learnedWhy').hidden = can; }
+    if (ul.getAttribute('aria-disabled') !== String(!can)) { ul.setAttribute('aria-disabled', String(!can)); ul.title = can ? 'Fly on what the hover or a throw learned' : 'Nothing learned yet: press Learn in a hover, or throw it'; $('#learnedWhy').hidden = can; }
   }
   $('#keepLearn').checked = v ? v.keep : learnPrefs.keep;
   const cal = v && v.cal, busy = !!thr || (v && v.thr > 0 && v.thr < 4);
-  setText($('#calBtn'), cal ? 'Stop' : v && v.haveFit ? 'Calibrate again' : 'Calibrate');
+  setText($('#calBtn'), cal ? 'Stop' : v && v.haveFit ? 'Learn again' : 'Learn in a hover');
   $('#calBtn').disabled = !!S.crashed || !actuators().length || busy || !v;
   $('#holdPulses').checked = v ? v.holdPulses : learnPrefs.holdPulses; $('#thenCal').checked = throwCfg.thenCalibrate;
   if (force || performance.now() - (renderLearn.hintT || 0) > 2000) { renderLearn.hintT = performance.now(); setText($('#throwHint'), throwHintText()); }
@@ -885,7 +886,7 @@ function loadPreset(key) { const p = PRESETS[key].build(); cfg.frame.mass = p.fr
     if (PRESETS[key].cargoTask) C.boards.find(b => b.tasks.includes('core')).tasks.push('cargo');
     cfg.computers = fixComputers(C); brt.sig = null; syncFlightUi();
   }
-  setLaws({}); cfg.tuning = tuneDefaults(); cfg.programs = []; cfg.apps = []; cfg.software = designStarter(); delete cfg.motorTiming;   // (its starter program; no measured motor timing)
+  setLaws({}); cfg.tuning = tuneDefaults(); cfg.programs = []; cfg.apps = []; cfg.software = designStarter(); delete cfg.motorTiming; delete cfg.speeds;   // (its starter program; no measured motor timing)
   designLoaded(null, ''); designs.preset = key; afterLoad();
   if (PRESETS[key].blank && typeof setEditMode === 'function') setEditMode(true);   // a bare frame: straight to building
 }
@@ -945,14 +946,13 @@ function renderRun() {   // one button: shows pause while running, play while pa
   b.setAttribute('aria-label', running ? 'Pause' : 'Run'); b.title = running ? 'Pause (K)' : 'Run (K)';
 }
 $('#runBtn').addEventListener('click', () => {
-  if (typeof liveOn === 'function' && liveOn()) return;               // (the real drone: no simulation to run)
   if (editMode && !bench.on) { editWasRunning = true; setEditMode(false); return; }   // Run leaves edit mode (the Computers bench only shows the design: it runs and pauses as it is)
   if (worldEditOn()) { wedit.wasRunning = true; worldEditSet(false); return; }   // (and editing the world's objects)
   if (typeof usbViewOn === 'function' && usbViewOn()) usbViewStop(false);   // (Run ends the board's view)
   if (typeof logReplayOn === 'function' && logReplayOn()) { logReplayToggle(); return; }   // (a flight log plays: its play and pause)
   running = !running; renderRun();
 });
-function doReset() { if (typeof liveOn === 'function' && liveOn()) return; pilot.vref = [0, 0, 0]; resetSim(); $('#crash').hidden = true; }
+function doReset() { pilot.vref = [0, 0, 0]; resetSim(); $('#crash').hidden = true; }
 $('#resetBtn').addEventListener('click', () => userAction('reset')); $('#crashReset').addEventListener('click', () => userAction('reset'));
 /* Poke: hold to charge, release to hit. Strength grows with hold time up to POKE_FULL seconds. */
 const POKE_FULL = 1.5;
@@ -1023,7 +1023,6 @@ function syncTerrainUi() {
   else { $('#terrainSel').value = terrain.kind; $('#terrainNew').disabled = terrain.kind === 'open'; }
 }
 $('#worldDefaults').addEventListener('click', () => {
-  if (liveOn()) return;
   Object.assign(envr, DEFAULT_ENVIRONMENT); setWorldSeeds(DEFAULT_SEEDS);
   // Terrain changes use the normal fleet respawn; environment-only resets keep flights in place.
   if (terrain.kind !== 'parkour' || terrain.seed !== 1) applyTerrain('parkour', 1);
@@ -1146,6 +1145,7 @@ const LS = 'drone-force-bench-v1';
 function save() {
   if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected && !fleet.restoring) { fleetSave(); return; }
   cfg.environment = flightEnvironment();
+  if (typeof swFollowDesign === 'function') swFollowDesign();   // (its program's constants that are the design's settings)
   if (typeof markDesign === 'function') markDesign();   // undo history and "unsaved changes" (designs.js)
   try {
     const laws = {}; for (const L of editedLaws()) laws[L.def.key] = L.src;
@@ -1199,7 +1199,7 @@ function load() {
     for (const k of ['rate', 'ratio', 'power', 'extra', 'channel', 'lr', 'sta', 'baud', 'half', 'medium', 'tether', 'kbps']) if (s.radio2[k] != null && isFinite(s.radio2[k])) radioCfg2[k] = +s.radio2[k];
   }
   if (s.cfg && Array.isArray(s.cfg.comps) && s.cfg.comps.length) {
-    cfg.frame.mass = s.cfg.frame.mass; setFrameShape(s.cfg.frame); cfg.comps = s.cfg.comps; cfg.tuning = tuneFix(s.cfg.tuning); cfg.programs = fixPrograms(s.cfg.programs); cfg.apps = fixApps(s.cfg.apps); cfg.software = typeof fixSoftware === 'function' ? fixSoftware(s.cfg.software) : null; if (s.cfg.computers) cfg.computers = fixComputers(s.tlmV ? s.cfg.computers : computersWithRadio(s.cfg.computers)); uid = Math.max(0, ...cfg.comps.map(c => c.id)) + 1; mode = ['level', 'mixed'].includes(s.mode) ? s.mode : 'tilt';
+    cfg.frame.mass = s.cfg.frame.mass; setFrameShape(s.cfg.frame); cfg.comps = s.cfg.comps; cfg.tuning = tuneFix(s.cfg.tuning); cfg.speeds = pilotSpeedsFix(s.cfg.speeds) || undefined; cfg.programs = fixPrograms(s.cfg.programs); cfg.apps = fixApps(s.cfg.apps); cfg.software = typeof fixSoftware === 'function' ? fixSoftware(s.cfg.software) : null; if (s.cfg.computers) cfg.computers = fixComputers(s.tlmV ? s.cfg.computers : computersWithRadio(s.cfg.computers)); uid = Math.max(0, ...cfg.comps.map(c => c.id)) + 1; mode = ['level', 'mixed'].includes(s.mode) ? s.mode : 'tilt';
     sensing = s.sensing === 'truth' ? 'truth' : 'sensors';
     if (typeof s.keepLearning === 'boolean') learnPrefs.keep = s.keepLearning;
     if (s.holdPulses === false) learnPrefs.holdPulses = false;
@@ -1241,8 +1241,7 @@ function boot() {
   function frame(now) {
     const cpuStart = performance.now(), simStart = fleet.time, rawDt = Math.max(0, (now - lastT) / 1000);
     const dt = Math.min(0.05, rawDt); lastT = now;
-    if (liveOn()) liveView();                                        // the real drone: the view from its telemetry
-    else if (usbViewOn() && !running) usbViewFrame();                // the board on the USB cable: the view from its telemetry
+    if (usbViewOn() && !running) usbViewFrame();                // the board on the USB cable: the view from its telemetry
     else if (logReplayOn() && !running) logReplayFrame(Math.min(0.5, rawDt));   // a flight log: the view from what it says, in real time however slow the frames (log-replay.js)
     else if (running) {
       if (logReplayOn()) logReplayClose(false);                      // (Run ends it)

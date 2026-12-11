@@ -9,9 +9,20 @@
 // the project's repository.
 
 /* ───────── undo / redo ───────── */
+// How fast each speed is: LiftLab's (defaults/settings.json), and the design's own where it has one (cfg.speeds).
+// h, v: the most sideways and up [m/s]; yaw: turning [°/s]; stick: how far a key moves a program's stick (0 to 1).
+const PILOT_LEVELS = LL_DEFAULTS.settings.speeds;
+const PILOT_FIELDS = { h: ['Sideways', 'm/s', 0.1, 30], v: ['Up and down', 'm/s', 0.1, 15], yaw: ['Turning', '°/s', 5, 720], stick: ['Stick', '%', 0.05, 1] };
+const pilotSpeed = k => ({ ...(PILOT_LEVELS[k] || PILOT_LEVELS.normal), ...(cfg.speeds?.[k] || {}) });
+// As a design keeps them: only what differs from LiftLab's; null when nothing does
+function pilotSpeedsFix(o) {
+  const out = {};
+  for (const k in PILOT_LEVELS) for (const [f, [, , lo, hi]] of Object.entries(PILOT_FIELDS)) { const v = +o?.[k]?.[f]; if (Number.isFinite(v) && v >= lo && v <= hi && v !== PILOT_LEVELS[k][f]) (out[k] ||= {})[f] = v; }
+  return Object.keys(out).length ? out : null;
+}
 let undoKey = null;   // set by edited(): repeated edits to one field within a moment are one step
 let undo = { stack: [], i: -1, lastKey: null, lastT: 0, restoring: false };
-const designOf = () => ({ frame: cfg.frame.mass, frameShape: frameShapeOf(), comps: cfg.comps, mode, battery: cfg.battery, environment: flightEnvironment(), computers: computers(), laws: lawSet(), tuning: tuneOf(), motorTiming: motorTimingFix(cfg.motorTiming), programs: programs(), apps: apps(), software: softwareOf() });
+const designOf = () => ({ frame: cfg.frame.mass, frameShape: frameShapeOf(), comps: cfg.comps, mode, battery: cfg.battery, environment: flightEnvironment(), computers: computers(), laws: lawSet(), tuning: tuneOf(), motorTiming: motorTimingFix(cfg.motorTiming), ...(pilotSpeedsFix(cfg.speeds) ? { speeds: pilotSpeedsFix(cfg.speeds) } : {}), programs: programs(), apps: apps(), software: softwareOf() });
 // The motors' measured timing (Tune → Rope spin test): spin-up and delay [s], or null.
 function motorTimingFix(m) { return m && m.lag > 0 && m.lag < 1 && m.delay >= 0 && m.delay < 0.5 ? { lag: +m.lag, delay: +m.delay, measured: m.measured && typeof m.measured === 'object' ? { ...m.measured } : null, at: +m.at || 0 } : null; }
 const designSnap = () => JSON.stringify(designOf());
@@ -47,6 +58,7 @@ function restoreSnap(s) {
     if (JSON.stringify(fixApps(d.apps)) !== JSON.stringify(apps())) { cfg.apps = fixApps(d.apps); restart = true; }   // (and apps)
     if (JSON.stringify(fixSoftware(d.software)) !== JSON.stringify(softwareOf())) { cfg.software = fixSoftware(d.software); restart = true; }   // (its software: the boards start again with it)
     if (JSON.stringify(motorTimingFix(d.motorTiming)) !== JSON.stringify(motorTimingFix(cfg.motorTiming))) { cfg.motorTiming = motorTimingFix(d.motorTiming) || undefined; if (typeof refreshTuning === 'function') refreshTuning(); }
+    cfg.speeds = pilotSpeedsFix(d.speeds) || undefined; pilotSpeedTitles();
     if (!tuneSame(d.tuning, tuneOf())) { cfg.tuning = tuneFix(d.tuning); if (typeof refreshTuning === 'function') refreshTuning(); if (!restart) rnRestage(30); }
     setMode(d.mode, false); frameMassField.refresh(); renderFrameShape(); structural();
     if (typeof renderBattery === 'function') renderBattery();
@@ -104,7 +116,7 @@ async function storeDesign(rec) {
     }
   }
   const l = localDesigns().filter(d => d.id !== rec.id); l.push(rec);
-  if (!writeLocal(l)) { designNote('This browser won\'t store it. Use Save to file instead.'); return false; }
+  if (!writeLocal(l)) { designNote('This browser won\'t store it. Use Import / export → Export design instead.'); return false; }
   designs.list = sortList(l); return true;
 }
 async function removeDesign(id) {
@@ -148,9 +160,10 @@ function applyDesign(d) {
   if (d.laws) setLaws(d.laws);   // its formulas (a design saved before formulas were part of it keeps the ones you have)
   cfg.tuning = tuneFix(d.tuning);   // its gains (one saved before tuning was part of it flew on the defaults)
   cfg.motorTiming = motorTimingFix(d.motorTiming) || undefined;   // its motors' measured timing (Rope spin test), if any
+  cfg.speeds = pilotSpeedsFix(d.speeds) || undefined;   // its flying speeds, where they aren't LiftLab's (pilot.js)
   cfg.programs = fixPrograms(d.programs);   // its programs (none in a design saved before they existed)
   cfg.apps = fixApps(d.apps);   // its apps (likewise)
-  cfg.software = fixSoftware(d.software);   // its own software (none: the flight core, as a design saved before it)
+  cfg.software = fixSoftware(d.software);   // its own software (none: the flight control, as a design saved before it)
   if (typeof syncFlightUi === 'function') setTimeout(syncFlightUi);
   uid = Math.max(uid, ...cfg.comps.map(c => c.id + 1));
   setMode(['level', 'mixed'].includes(d.mode) ? d.mode : 'tilt', false); openSet.clear();
@@ -182,7 +195,7 @@ async function exportDesign(rec) {
 }
 function readDesignFile(text) {   // a design file, or a design copied from the page's own storage
   const o = JSON.parse(text);
-  const d = o.format === FILE_FORMAT ? o.design : o.cfg ? { frame: o.cfg.frame && o.cfg.frame.mass, frameShape: o.cfg.frame, comps: o.cfg.comps, mode: o.mode, battery: o.cfg.battery, computers: o.cfg.computers, environment: o.cfg.environment, laws: o.laws, tuning: o.cfg.tuning, motorTiming: o.cfg.motorTiming, programs: o.cfg.programs, apps: o.cfg.apps, software: o.cfg.software } : o;
+  const d = o.format === FILE_FORMAT ? o.design : o.cfg ? { frame: o.cfg.frame && o.cfg.frame.mass, frameShape: o.cfg.frame, comps: o.cfg.comps, mode: o.mode, battery: o.cfg.battery, computers: o.cfg.computers, environment: o.cfg.environment, laws: o.laws, tuning: o.cfg.tuning, motorTiming: o.cfg.motorTiming, speeds: o.cfg.speeds, programs: o.cfg.programs, apps: o.cfg.apps, software: o.cfg.software } : o;
   if (!d || !Array.isArray(d.comps) || !d.comps.every(c => c && typeof c.type === 'string' && Array.isArray(c.pos))) throw new Error('not a design');
   for (const c of d.comps) validatePartGeometry(c);
   if (d.frameShape) validatePartGeometry(d.frameShape);
@@ -198,6 +211,7 @@ function readDesignFile(text) {   // a design file, or a design copied from the 
   if (d.computers && Array.isArray(d.computers.boards)) keep.computers = d.computers;
   if (d.tuning && typeof d.tuning === 'object') keep.tuning = tuneFix(d.tuning);
   if (motorTimingFix(d.motorTiming)) keep.motorTiming = motorTimingFix(d.motorTiming);
+  if (pilotSpeedsFix(d.speeds)) keep.speeds = pilotSpeedsFix(d.speeds);
   if (Array.isArray(d.programs)) keep.programs = fixPrograms(d.programs);
   if (Array.isArray(d.apps)) keep.apps = fixApps(d.apps);
   if (fixSoftware(d.software)) keep.software = fixSoftware(d.software);
@@ -280,7 +294,7 @@ function renderDesigns() {
   for (const d of designs.list) {
     const open = UI.button( { class: 'dname', type: 'button', title: 'Open this design', text: d.name || 'Untitled design' });
     open.addEventListener('click', () => { $('#designManageDlg').close(); askToSave(d.name || 'Untitled design', () => openDesign(d)); });
-    const exp = UI.button( { class: 'icon-btn dexp', type: 'button', title: 'Save to file', 'aria-label': 'Save ' + d.name + ' to a file', text: '⤓' });
+    const exp = UI.button( { class: 'icon-btn dexp', type: 'button', title: 'Export to a file', 'aria-label': 'Save ' + d.name + ' to a file', text: '⤓' });
     exp.addEventListener('click', () => exportDesign(d));
     const del = UI.button( { class: 'icon-btn', type: 'button', title: 'Delete', 'aria-label': 'Delete ' + d.name, text: '×' });
     del.addEventListener('click', () => {   // two clicks: the first asks
@@ -293,7 +307,7 @@ function renderDesigns() {
   if (!designs.list.length) box.append(el('p', { class: 'hint', text: 'No saved designs yet.' }));
   for (const id of ['designsCount', 'designLibraryCount']) setText($('#' + id), String(designs.list.length));
   const where = document.getElementById('designWhere');
-  if (where) where.textContent = designs.where === 'account' ? 'Saved designs are kept in your account, private to you.' : 'Saved designs are kept in this browser only. Save to file for a copy you can keep anywhere.';
+  if (where) where.textContent = designs.where === 'account' ? 'Saved designs are kept in your account, private to you.' : 'Saved designs are kept in this browser only. Export one (⤓) for a copy you can keep anywhere.';
   // (the Layouts menu in the top bar lists these when it opens: ui.js presetMenu)
   renderDesignState();
 }

@@ -10,99 +10,20 @@ function withProp(c) { if (!c.prop) c.prop = +clamp(0.035 * Math.sqrt(c.tmax), 0
 function mkMass(name, x, y, z, o = {}) { return base(Object.assign({ type: 'mass', name, pos: [x, y, z], shape: 'box', mass: 0.2, size: [0.08, 0.05, 0.03], radius: 0.04, length: 0.1, known: true, aero: 'prism', inc: 0 }, o)); }
 function mkHang(name, x, y, z, o = {}) { return base(Object.assign({ type: 'hang', name, pos: [x, y, z], length: 0.5, mass: 0.15, known: true }, o)); }
 const r3 = v => +v.toFixed(3);
-const PRESETS = {
-  blank: { label: 'Blank (frame, battery, IMU)', blank: true, build() {   // a bare frame to build on: nothing to lift it yet
-    return { frame: 0.12, comps: [mkMass('Battery', 0, 0, -0.03, { battery: true, mass: 0.1, size: [0.07, 0.035, 0.02] }), mkSensor('imu', 'IMU', 0, 0, 0.01)], mode: 'tilt' }; } },
-  quadx: { label: 'Quad X', build() {
-    const r = 0.2; const c = [45, 135, 225, 315].map((a, i) => mkMotor('M' + (i + 1), r3(r * cosd(a)), r3(r * sind(a)), 0.02, { spin: i % 2 ? -1 : 1 }));
-    c.push(mkMass('Battery', 0, 0, -0.035, { battery: true, mass: 0.18, size: [0.1, 0.04, 0.03] })); return { frame: 0.45, comps: c.concat(defaultSensors()), mode: 'tilt' }; } },
-  hex: { label: 'Hexacopter', build() {
-    const r = 0.25; const c = [0, 60, 120, 180, 240, 300].map((a, i) => mkMotor('M' + (i + 1), r3(r * cosd(a)), r3(r * sind(a)), 0.02, { spin: i % 2 ? -1 : 1, tmax: 5 }));
-    c.push(mkMass('Battery', 0, 0, -0.04, { battery: true, mass: 0.26, size: [0.13, 0.045, 0.035] })); return { frame: 0.55, comps: c.concat(defaultSensors()), mode: 'tilt' }; } },
-  tri: { label: 'Tricopter (yaw servo)', build() {
-    const r = 0.22; const c = [mkMotor('Left', r3(r * cosd(60)), r3(r * sind(60)), 0.02, { spin: 1, tmax: 7 }),
-      mkMotor('Right', r3(r * cosd(-60)), r3(r * sind(-60)), 0.02, { spin: -1, tmax: 7 }),
-      ...mkServoMotor('Tail', -r, 0, 0.02, { hingeAz: 0, range: 30, rate: 300 }, { spin: 1, tmax: 7 })];
-    c.push(mkMass('Battery', 0.02, 0, -0.035, { battery: true, mass: 0.18, size: [0.1, 0.04, 0.03] })); return { frame: 0.4, comps: c.concat(defaultSensors()), mode: 'tilt' }; } },
-  heli: { label: 'Main lifter + 4 steering motors', build() {
-    const c = [mkMotor('Main', 0, 0, 0.06, { tmax: 22, mass: 0.22, spin: 1, tau: 0.06, prop: 0.2 })]; const r = 0.26;
-    [0, 90, 180, 270].forEach((a, i) => c.push(...mkServoMotor('S' + (i + 1), r3(r * cosd(a)), r3(r * sind(a)), 0.02, { hingeAz: a, range: 45, rate: 300 }, { tmax: 4, spin: i % 2 ? 1 : -1 })));
-    c.push(mkMass('Battery', 0, 0, -0.04, { battery: true, mass: 0.3, size: [0.12, 0.05, 0.035] }));
-    const sn = defaultSensors(); sn[1].pos = [-0.12, -0.12, 0.08];   // compass on a boom, away from the big main motor
-    return { frame: 0.5, comps: c.concat(sn), mode: 'tilt' }; } },
-  helicopter: { label: 'Helicopter (main rotor + tail rotor)', build() {
-    // The main rotor sits on a two-servo head that tilts it fore–aft and sideways (in place of a swashplate's
-    // cyclic): tilting the lift off-centre is what turns the body. Its drag twists the body the other way,
-    // which the tail rotor on the boom pushes against.
-    const pitch = mkJoint('Head pitch servo', 0, 0, 0.14, { hingeAz: 90, range: 15, rate: 300, torque: 2 });
-    const roll = mkJoint('Head roll servo', 0, 0, 0.14, { hingeAz: 0, range: 15, rate: 300, torque: 2, parent: pitch.id });
-    const main = mkMotor('Main rotor', 0, 0, 0.14, { tmax: 24, prop: 0.3, tau: 0.1, pitch: 'collective', mass: 0.2, spin: 1, parent: roll.id });
-    const boom = mkLink('Tail boom', -0.03, 0, 0.04, { az: 180, el: 0, length: 0.45, mass: 0.05 });
-    const tail = mkMotor('Tail rotor', -0.48, 0, 0.04, { tilt: 90, az: -90, tmax: 4, prop: 0.06, tau: 0.02, mass: 0.04, spin: 1, parent: boom.id });
-    const c = [pitch, roll, main, boom, tail, mkMass('Battery', 0.105, 0, -0.04, { battery: true, mass: 0.3, size: [0.12, 0.05, 0.035] }),   // battery forward, to balance the tail
-      mkMass('Landing skids', 0.02, 0, -0.12, { mass: 0.06, size: [0.32, 0.2, 0.012] })];   // it stands on these, the tail rotor clear of the ground
-    const sn = defaultSensors(); sn[1].pos = [-0.25, 0, 0.07];   // compass back along the boom, away from the main motor
-    return { frame: 0.4, comps: c.concat(sn), mode: 'tilt' }; } },
-  indoor: { label: 'Indoor quad (optical flow, no GPS)', build() {
-    const r = 0.2; const c = [45, 135, 225, 315].map((a, i) => mkMotor('M' + (i + 1), r3(r * cosd(a)), r3(r * sind(a)), 0.02, { spin: i % 2 ? -1 : 1 }));
-    c.push(mkMass('Battery', 0, 0, -0.035, { battery: true, mass: 0.18, size: [0.1, 0.04, 0.03] }));
-    const sn = defaultSensors().filter(x => x.kind !== 'fix');
-    sn.push(mkSensor('flow', 'Flow', 0, -0.03, -0.03));
-    return { frame: 0.45, comps: c.concat(sn), mode: 'tilt' }; } },
-  cargo: { label: 'Cargo quad (a hook, a bag on a line)', cargoTask: true, build() {   // a quad with a hook under the hub, carrying a bag on a line, that can drop it and pick things up
-    const r = 0.2; const c = [45, 135, 225, 315].map((a, i) => mkMotor('M' + (i + 1), r3(r * cosd(a)), r3(r * sind(a)), 0.02, { spin: i % 2 ? -1 : 1 }));
-    // The navigation holds 0.15 m above where it took off at the lowest: that leaves the hook about 7 cm over an
-    // 8 cm parcel's top, within its 20 cm reach (with room to spare for hovering a little high or to one side). (A parcel hung straight on the hook would have it take off standing
-    // on the parcel, too high to come back down to it once it's dropped: the bag hangs on a line instead.)
-    // The hook sits beside the battery, not below it: it rests on the battery's corners, not on the hook.
-    const hook = mkLatch('Hook', 0, 0.032, -0.035, { reach: 0.2 });
-    c.push(mkMass('Battery', 0, 0, -0.035, { battery: true, mass: 0.18, size: [0.1, 0.04, 0.03] }), hook,
-      mkHang('Bag', 0, 0.032, r3(-0.035 + LATCH_HOOK[2]), { length: 0.35, mass: 0.25, parent: hook.id }));
-    const sn = defaultSensors(); Object.assign(sn[3], fixDefaults('rtk'), { quality: 'rtk', name: 'RTK GPS' });   // (to line the hook up on a parcel: plain GPS wanders half a metre)
-    return { frame: 0.45, comps: c.concat(sn), mode: 'tilt' }; } },
-  wingquad: { label: 'Quad with a wing', build() {   // a quad with a wing over it: it lifts in forward flight, which the flight computers aren't told about
-    const r = 0.2; const c = [45, 135, 225, 315].map((a, i) => mkMotor('M' + (i + 1), r3(r * cosd(a)), r3(r * sind(a)), 0.02, { spin: i % 2 ? -1 : 1 }));
-    c.push(mkMass('Battery', 0, 0, -0.035, { battery: true, mass: 0.18, size: [0.1, 0.04, 0.03] }),
-      mkMass('Wing', 0, 0, 0.06, { shape: 'box', size: [0.1, 0.8, 0.01], mass: 0.07, aero: 'wing', inc: 15 }));   // (chord clear of the props; 15° of incidence: a quad leans 10–15° nose down to cruise, and the wing should still lift)
-    return { frame: 0.45, comps: c.concat(defaultSensors()), mode: 'tilt' }; } },
-  // A folding 1S toy-drone airframe (an AirVolt A13) rebuilt with an ESP32 flight controller and a Pi Zero on a
-  // perfboard, a GY-87 10DOF module, the toy's own brushless motors and arm ESCs, and its two-camera Wi-Fi video
-  // board. Everything here is a setting any design can change: the ESC signal (Computers → wiring → ESC
-  // configuration), the cameras (a rigid mass's camera option), each motor's physical model and the 1S pack.
-  // Estimates, not measurements: the masses, motor positions and prop size (from photos and seller listings of about
-  // 25 × 22 cm unfolded), and the motors' KV, resistance and current limit (sized for about 0.9 N each at 3.8 V).
-  // The ESC timing is from bench tests (tools/esc-control/README.md); the video stream from docs/a13-wifi-protocol.md.
-  toy1s: { label: 'Toy-drone rebuild (1S, ESP32 + Pi Zero, video board)', build() {
-    const motor = { tmax: 0.9, prop: 0.045, tau: 0.025, mass: 0.009, fm: 0.6, tmaxC: 100,
-      motorPhysics: { kind: 'brushless', kv: 7000, resistance: 0.2, currentLimit: 8, escEfficiency: 0.9, idleW: 0.01, friction: 0.0003 }, propPhysics: { ct: 0.1 } };   // (no load, props off: about 0.21 A a motor at full throttle on 1S, 0.05 A at idle, nothing disarmed: bench-measured)
-    const at = [['Front left', 0.08, 0.095, 0.012], ['Rear left', -0.08, 0.095, -0.004], ['Rear right', -0.08, -0.095, -0.004], ['Front right', 0.08, -0.095, 0.012]];   // (the rear arms fold out lower)
-    const c = at.map(([n, x, y, z], i) => mkMotor(n, x, y, z, { ...motor, motorPhysics: { ...motor.motorPhysics }, propPhysics: { ...motor.propPhysics }, spin: i % 2 ? -1 : 1 }));
-    const cam = o => ({ fov: 90, w: 640, h: 352, fps: 20, tilt: 0, pan: 0, ...o });   // MJPEG 640×352; frame rate and lens unmeasured
-    c.push(mkMass('Battery (1S 1800 mAh)', -0.005, 0, -0.02, { battery: true, mass: 0.038, size: [0.065, 0.034, 0.011] }),
-      mkMass('Landing feet', 0, 0, -0.03, { mass: 0.006, size: [0.12, 0.15, 0.012] }),   // (inside the motors' footprint: it stands on these)
-      mkMass('Perfboard', 0, 0, 0.03, { mass: 0.015, size: [0.09, 0.07, 0.0016] }),
-      mkMass('ESP32 DevKit', 0, -0.018, 0.038, { mass: 0.01, size: [0.052, 0.028, 0.012] }),
-      mkMass('Pi Zero', 0, 0.02, 0.036, { mass: 0.009, size: [0.065, 0.03, 0.005] }),   // (its draw is the Pi Zero board's: Computers → Power)
-      mkMass('5 V boost converter', -0.04, 0, 0.034, { mass: 0.003, size: [0.022, 0.017, 0.006] }),
-      mkMass('Wiring and headers', 0, 0, 0.024, { mass: 0.006, size: [0.04, 0.04, 0.006] }),
-      mkMass('Video board (Wi-Fi)', 0.035, 0, 0, { mass: 0.006, size: [0.04, 0.03, 0.006], deviceW: 1 }),
-      mkMass('Front camera', 0.075, 0, -0.012, { mass: 0.002, size: [0.012, 0.012, 0.012], camera: cam({}) }),
-      mkMass('Down camera', 0.02, 0, -0.022, { mass: 0.002, size: [0.012, 0.012, 0.006], camera: cam({ tilt: -90 }) }),
-      mkMass('IR obstacle module (not wired)', 0.05, 0, 0.022, { mass: 0.003, size: [0.02, 0.012, 0.006] }));
-    const sn = [mkSensor('imu', 'GY-87 IMU', 0, 0, 0.025), mkSensor('mag', 'GY-87 compass', -0.005, 0, 0.025), mkSensor('baro', 'GY-87 barometer', 0.005, 0.004, 0.025)];
-    return { frame: 0.049, comps: c.concat(sn), mode: 'tilt',
-      battery: { ...defaultBattery(), cells: 1, capacity: 1.8, rInt: 0.05, escCut: 3.0, maxA: 36, avionicsW: 0.1, drawModel: 2 } };   // (avionicsW: the GY-87; the ESP32 and the Pi draw their own, the video board its part's)
+// The layouts a drone starts from: defaults/layouts/*.json. Each time one is built its parts get numbers of their own.
+const PRESETS = Object.fromEntries(Object.entries(LL_DEFAULTS.layouts).map(([key, L]) => [key, { label: L.label, blank: L.blank, cargoTask: L.cargoTask,
+  build() {
+    const comps = JSON.parse(JSON.stringify(L.comps)), off = uid - Math.min(...comps.map(c => c.id));
+    for (const c of comps) { c.id += off; if (c.parent != null) c.parent += off; uid = Math.max(uid, c.id + 1); }
+    return { frame: L.frame, comps, mode: L.mode, ...(L.battery ? { battery: { ...defaultBattery(), ...L.battery } } : {}) };
   },
-  computers() {   // the default boards; the ESP32's ESC outputs set for the toy's arm ESCs, the GY-87 on its I²C bus
-    const C = defaultComputers(), core = C.boards.find(b => b.tasks.includes('core'));
-    C.wiring = { parts: {}, boards: { [core.id]: Object.fromEntries(ESC_FIELDS.map(f => [f, ESC_PRESETS.toyStop[f]])) } };
-    for (const [kind, driver, address] of [['imu', 'mpu', 0x68], ['baro', 'bmp180', 0x77], ['mag', 'hmc', 0x1e]]) { const s = sensorsOf(kind)[0]; if (s) C.wiring.parts[s.id] = { board: core.id, driver, address }; }
+  // (its ESC type and its sensors' chips, on the default boards; the parts are the design's by now, numbered in the same order)
+  ...(L.esc || L.wiring ? { computers() {
+    const C = defaultComputers(), core = C.boards.find(b => b.tasks.includes('core')), E = LL_DEFAULTS.hardware.esc[L.esc], first = Math.min(...L.comps.map(c => c.id)), now = Math.min(...cfg.comps.map(c => c.id));
+    C.wiring = { parts: {}, boards: E ? { [core.id]: Object.fromEntries(ESC_FIELDS.map(f => [f, E[f]])) } : {} };
+    for (const [id, p] of Object.entries(L.wiring || {})) C.wiring.parts[+id - first + now] = { board: core.id, ...p };
     return C;
-  } },
-  tiltquad: { label: 'Tilt-rotor quad (thrust vectoring)', build() {
-    const r = 0.2; const c = [45, 135, 225, 315].flatMap((a, i) => mkServoMotor('T' + (i + 1), r3(r * cosd(a)), r3(r * sind(a)), 0.02, { hingeAz: a, range: 30, rate: 360 }, { spin: i % 2 ? -1 : 1, tmax: 6 }));
-    c.push(mkMass('Battery', 0, 0, -0.035, { battery: true, mass: 0.18, size: [0.1, 0.04, 0.03] })); return { frame: 0.45, comps: c.concat(defaultSensors()), mode: 'level' }; } },
-};
+  } } : {}) }]));
 let cfg = { frame: { mass: 0.45 }, comps: [] };
 let mode = 'tilt';
 // Steering the controller uses right now: leaning, while its servos are held because it hasn't measured them yet.
@@ -146,13 +67,6 @@ function mountDir(c) { const t = c.tilt * D2R, a = c.az * D2R; return [Math.sin(
 function actDir(c) { const m = mountDir(c); return c.push ? [-m[0], -m[1], -m[2]] : m; }   // thrust axis at rest
 const spinOf = c => c.push ? -c.spin : c.spin;   // spin about the thrust axis, the way rotorWrench takes it
 function rotorNow(c, ang = angleTrue) { const P = poseOf(c, ang); return { p: P.p, d: m3v(P.R, actDir(c)) }; }   // where a rotor is and points
-// What a kitchen scale under the simulated drone reads [g], to the gram (its last digit wobbles): the weight less the
-// motors' lift (the right way up on the scale; Tune → Motor thrust takes the change from the motors-off reading).
-function simScaleGrams() {
-  const R = qmat(S.q); let up = 0;
-  for (const c of actuators()) { const st = act.get(c.id); if (st && st.T > 0) up += st.T * m3v(R, rotorNow(c).d)[2]; }
-  return Math.round(Math.max(0, truth.m * G - up) / G * 1000 + (Math.random() - 0.5) * 1.2);
-}
 function wrenchCol(pos, d, spin, kappa, cog) { const w = run('rotorWrench', d, sub(pos, cog), 1, spin, kappa); return [w.F[0], w.F[1], w.F[2], w.tau[0], w.tau[1], w.tau[2]]; }
 const scl6 = (c, s) => c.map(x => x * s);
 
@@ -618,7 +532,7 @@ function dynamics(dt) {
   // controller's corrections).
   const TQS = 0.15;
   S.tqRaw = tqNet; S.tq = S.tq ? add(S.tq, scl(sub(tqNet, S.tq), Math.min(1, dt / TQS))) : tqNet.slice();
-  {   // and what the flight core's attitude control asked for, in N·m
+  {   // and what the flight control's attitude control asked for, in N·m
     const want = brt.out && brt.fcState === 1 ? brt.out.tau : null;
     S.tqWant = !want ? null : S.tqWant ? add(S.tqWant, scl(sub(want, S.tqWant), Math.min(1, dt / TQS))) : want.slice();
   }
@@ -626,33 +540,15 @@ function dynamics(dt) {
   const sol = mbSolve(K, fext, tauJ);
   const al = top3(sol.a0), acl = add(bot3(sol.a0), crs(S.w, m3v(RT, S.v)));   // spatial → ordinary acceleration of the hub
   S.acc = m3v(R, acl); S.wdot = al;
-  let ropeHeld = null;
-  if (typeof brt !== 'undefined' && brt.benchHold === 'rope' && !S.crashed) {
-    // Hanging on a rope (Tune → Rope hang): free to turn (the rope twisting back a little) and to rise; the rope holds
-    // it up at where it hung and no lower; level. Moved by the rotors' own torque and force: nothing touches the ground.
-    const ROPE_K = 0.4, ROPE_C = 0.15, wz = S.w[2] + (tqRotors[2] / truth.J[8] - ROPE_K * (S.ropeYaw || 0) - ROPE_C * S.w[2]) * dt;
-    const z0 = S.ropeZ ?? (S.ropeZ = S.p[2]);
-    let az = m3v(R, fRotors)[2] / truth.m - G, vz = S.v[2];
-    if (S.p[2] <= z0 + 1e-6 && vz <= 0 && az < 0) { az = 0; vz = 0; }   // (taut: the rope takes the rest)
-    vz += az * dt; let z = S.p[2] + vz * dt; if (z < z0) { z = z0; az = -vz / dt; vz = 0; }   // (caught by the rope)
-    S.acc = [0, 0, az]; S.wdot = [0, 0, (wz - S.w[2]) / dt]; S.v = [0, 0, vz]; S.p = [S.p[0], S.p[1], z]; S.w = [0, 0, wz]; S.ropeYaw = (S.ropeYaw || 0) + wz * dt;
-    const dq = qmul(S.q, [0, 0, 0, wz]); S.q = qnorm(S.q.map((x, i) => x + 0.5 * dq[i] * dt));
-    ropeHeld = { al: S.wdot, a: S.acc };
-  } else if (typeof brt !== 'undefined' && brt.benchHold && !S.crashed) {   // taped down on the scale for a motor test (Tune → Motor thrust): it stays put
-    S.acc = [0, 0, 0]; S.wdot = [0, 0, 0]; S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.ropeYaw = 0; S.ropeZ = null;
-  } else {
-    S.ropeZ = null;
-    S.v = add(S.v, scl(S.acc, dt)); S.p = add(S.p, scl(S.v, dt));
-    S.w = add(S.w, scl(al, dt));
-    const dq = qmul(S.q, [0, S.w[0], S.w[1], S.w[2]]); S.q = qnorm(S.q.map((x, i) => x + 0.5 * dq[i] * dt));
-  }
+  S.v = add(S.v, scl(S.acc, dt)); S.p = add(S.p, scl(S.v, dt));
+  S.w = add(S.w, scl(al, dt));
+  const dq = qmul(S.q, [0, S.w[0], S.w[1], S.w[2]]); S.q = qnorm(S.q.map((x, i) => x + 0.5 * dq[i] * dt));
   for (let i = 1; i < N; i++) {
     const st = jst.get(MB.bodies[i].j.id); if (!st) continue;
     st.acc = sol.qdd[i]; st.rate = (st.rate || 0) + st.acc * dt; st.th += st.rate * dt;
   }
   if (N > 1) truth = massProps('truth');
   S.mb = { K: mbKinematics(cat6(S.w, m3v(m3T(qmat(S.q)), S.v))), acc: sol.acc };   // for the sensors
-  if (ropeHeld) { const RTn = m3T(qmat(S.q)), vb = m3v(RTn, S.v); S.mb.acc = mbAccHeld(S.mb.K, cat6(ropeHeld.al, sub(m3v(RTn, ropeHeld.a), crs(S.w, vb)))); }   // (on the rope: its own motion)
   if (!S.crashed) {
     const up = dot(m3v(R, nb), [0, 0, 1]);
     if (!isFinite(S.p[0] + S.p[1] + S.p[2] + S.q[0] + S.w[0])) { crash('The state became invalid (NaN). Check your edited formulas.'); S.p = [setpoint.x, setpoint.y, 0.2]; S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.q = [1, 0, 0, 0]; S.mb = null; }

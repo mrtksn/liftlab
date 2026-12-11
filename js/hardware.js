@@ -15,12 +15,7 @@ for (const kind of ['imu','baro','mag']) DEVICE_PROFILES[kind].custom = {label:'
 // outputs share one timer (runner/fc/esp32/main/outputs.c). Pulse widths are in µs at escHz; escStop > 0 is a stop
 // pulse below the running range (sent at zero throttle instead of escMin), as some toy-drone ESCs want; escCellsMin/Max
 // is the pack the ESC takes (checked against the battery). A preset only fills these fields; any can be edited.
-const ESC_PRESETS = {
-  standard: { label: 'Standard PWM ESC · 400 Hz, 1000–2000 µs', escHz: 400, escMin: 1000, escMax: 2000, escStop: 0, escCellsMin: 2, escCellsMax: 6 },
-  servo50: { label: 'Standard PWM ESC · 50 Hz servo rate', escHz: 50, escMin: 1000, escMax: 2000, escStop: 0, escCellsMin: 2, escCellsMax: 6 },
-  toyStop: { label: 'Toy-drone arm ESC · 490 Hz with a stop pulse', escHz: 490, escMin: 1070, escMax: 1940, escStop: 550, escCellsMin: 1, escCellsMax: 1,
-    note: 'From bench notes on a salvaged toy-drone arm ESC (tools/esc-control): about 490 Hz, stopped at 550 µs, starting near 1070 µs. 1940 µs is the longest pulse that leaves 100 µs low at 490 Hz; the true full-speed pulse is unmeasured.' },
-};
+const ESC_PRESETS = LL_DEFAULTS.hardware.esc;   // (defaults/hardware.json)
 const ESC_FIELDS = ['escHz', 'escMin', 'escMax', 'escStop', 'escCellsMin', 'escCellsMax'];
 const escPresetOf = bus => Object.keys(ESC_PRESETS).find(k => ESC_FIELDS.every(f => ESC_PRESETS[k][f] === bus[f])) || 'custom';
 const escDutyPct = (us, hz) => us * hz / 1e4;   // high time as a share of the period [%]
@@ -327,7 +322,7 @@ function pmonSetting(C, comps) {
 }
 // Resistors for a divider ratio: R1 (battery + to the midpoint) 100 kΩ, R2 (midpoint to GND) to suit, both in kΩ.
 const dividerResistors = r => ({ r1: 100, r2: r > 1 ? Math.round(100 / (r - 1) * 10) / 10 : Infinity });
-// The links between onboard boards: every other board with duties talks to the flight core's board over a serial
+// The links between onboard boards: every other board with duties talks to the flight control's board over a serial
 // link (921600 baud). On a Pi: its UART on GPIO 14/15 (/dev/serial0) or a USB serial adapter, to the ESP's UART0.
 const LINK_CARRIES = { nav: 'navigation: attitude and sensors up 100 times a second, the acceleration and heading wanted down',
   learn: 'learning: flight data up (up to 200 times a second), test moves and the learned model down',
@@ -513,7 +508,7 @@ function hardwarePlan(C, comps, b) {
   const ports=new Map();
   if(!profile && bus.linkTransport==='mqtt' && b.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t))) errors.push(...mqttLinkErrors(C,b));
   if(profile && b.tasks.includes('core') && C.boards.some(x=>x!==b && linkMqtt(C,x) && x.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t))))
-    errors.push('MQTT link: '+b.name+' runs the runtime firmware, which talks to its companion by UART only: set the companion\'s link to Serial');
+    errors.push('MQTT link: '+b.name+' talks to its companion by UART only: set the companion\'s link to Serial');
   if(!profile && bus.linkTransport!=='mqtt' && b.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t)))ports.set(bus.linkPort||'/dev/serial0','Flight-controller link');
   if(!profile && b.tasks.includes('tlm')){const port=bus.receiverPort||'/dev/ttyUSB1';if(ports.has(port))errors.push('Receiver: '+port+' is already used by '+ports.get(port));ports.set(port,'Receiver');}
   for(const c of comps.filter(c=>c.type==='sensor'&&c.kind==='fix')){const p=hardwarePart(C,c,comps);if(p.board===b.id){const port=p.port||'/dev/ttyUSB0';if(ports.has(port))errors.push(c.name+': '+port+' is already used by '+ports.get(port));ports.set(port,c.name);}}

@@ -19,11 +19,12 @@ function renderBattery() {
   for (const [v, t] of [['cell', 'It loses a cell'], ['cut', 'It cuts out']]) { const o = el('option', { value: v, text: t }); if (b.failMode === v) o.selected = true; sel.append(o); }
   sel.addEventListener('change', () => { battCfg().failMode = sel.value; battEdited(); });
   box.append(
-    num('cells', { label: 'Cells in series', min: 2, max: 8, step: 1, u: 'S', dp: 0, int: true }),
+    num('cells', { label: 'Cells in series', min: 1, max: 8, step: 1, u: 'S', dp: 0, int: true }),
     num('capacity', { label: 'Capacity', min: 0.3, max: 10, hmax: 50, step: 0.1, u: 'Ah', dp: 1 }),
     num('rInt', { label: 'Internal resistance (at 25 °C)', min: 0.005, max: 0.2, step: 0.005, u: 'mΩ', dp: 0, k: 1000 }),
     num('tmaxC', { label: 'Temperature limit', min: 40, max: 90, step: 1, u: '°C', dp: 0 }),
     num('startSoc', { label: 'Charge at take-off', min: 0.05, max: 1, step: 0.01, u: '%', dp: 0, k: 100 }),
+    num('low', { label: 'Land below (under load; 0: never)', min: 0, max: 4, step: 0.05, u: 'V/cell', dp: 2 }),
     num('escCut', { label: 'ESC low-voltage cutoff (0: off)', min: 0, max: 3.5, step: 0.05, u: 'V/cell', dp: 2 }),
     chk('vsens', 'Voltage sensor (the flight controller corrects the throttle for sag)'), chk('isens', 'Current sensor'), chk('tsens', 'Temperature sensor'),
     chk('failHeat', 'Overheating damages it'),
@@ -59,7 +60,7 @@ function buildHealth1() {
   const sb = typeof boardOf === 'function' ? boardOf('super') : null;
   mode.hidden = !sb;
   const how = UI.details({ class: 'h-how', title: 'How to read this' },
-    el('p', { class: 'hint', id: 'supWhy', text: sb ? `Each row is a part: the dot and the words are its true state (simulated), the bar its temperature up to its limit. The line under it, when there is one, is what the drone's own sensors read and what the health supervisor (on ${sb.name}, 10 times a second, from the flight core's data and the health sensors) did about it. Break a part to see what the flight code does.`
+    el('p', { class: 'hint', id: 'supWhy', text: sb ? `Each row is a part: the dot and the words are its true state (simulated), the bar its temperature up to its limit. The line under it, when there is one, is what the drone's own sensors read and what the health supervisor (on ${sb.name}, 10 times a second, from the flight control's data and the health sensors) did about it. Break a part to see what the flight code does.`
       : 'Each row is a part: the dot and the words are its true state (simulated), the bar its temperature up to its limit; the line under it, what the drone\'s own sensors read. Break a part to see what the flight code does. No board runs the health supervisor (Computers tab), so nothing watches for failures.' }));
   box.append(el('div', { class: 'h-top' }, el('span', { class: 'lbl', text: sb ? 'Supervisor' : 'No supervisor' }), mode, el('span', { class: 'h-count', id: 'hCount' }), repair), how);
   const list = el('div', { class: 'h-list' }), group = t => list.append(el('span', { class: 'h-group', text: t }));

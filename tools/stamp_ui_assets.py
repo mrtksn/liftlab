@@ -1,12 +1,22 @@
 #!/usr/bin/env python3
 """Fingerprint static CSS/JS references and stamp the browser build ID."""
 import argparse
-import hashlib,re
+import hashlib,json,re
 from pathlib import Path
 root=Path(__file__).resolve().parent.parent
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--check',action='store_true',help='Fail if references need updating, without writing files')
 args=parser.parse_args()
+# What LiftLab ships with (defaults/README.md), but for the programs, which the pages fetch: in one script, as the pages
+# need it before anything else.
+defaults=root/'defaults'
+read=lambda f:json.loads((defaults/f).read_text())
+packed={'layouts':{k:read(f'layouts/{k}.json') for k in read('index.json')['layouts']},'hardware':read('hardware.json'),'settings':read('settings.json'),'site':read('site.json')}
+data=root/'js/defaults-data.js'
+data_new='// Made from defaults/ by tools/stamp_ui_assets.py: change it there.\nconst LL_DEFAULTS = '+json.dumps(packed,ensure_ascii=False,separators=(',',':'))+';\nif (typeof module !== \'undefined\') module.exports = LL_DEFAULTS;\n'
+if args.check:
+    if not data.exists() or data.read_text()!=data_new: parser.exit(1,'js/defaults-data.js is older than defaults/. Run python3 tools/stamp_ui_assets.py\n')
+else: data.write_text(data_new)
 index=root/'index.html'
 style=root/'css/style.css'
 original_css=style.read_text()

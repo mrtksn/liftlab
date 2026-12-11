@@ -7,7 +7,7 @@
 // - the motor test (Flight readouts): hold a motor's button and it spins at the test throttle, disarmed only; with Keep
 //   running on, a press starts it and another stops it. A design
 //   with a program runs it through the program's own knobs (a panel slider marked "test": "motor" and one "test":
-//   "throttle", as the starter has them), the way it would on the drone; one without (the old flight core) straight
+//   "throttle", as the starter has them), the way it would on the drone; one without (the old flight control) straight
 //   to its ESC (simBenchSet);
 // - the airframe from above (Ground → Telemetry): the motor layout, spin directions, centre of mass, IMU and scale.
 // The simulated drone feeds them (fvSample, from pushHist: 50 times a simulated second, the selected drone only).
@@ -424,7 +424,7 @@ function fvTestSection() {
   const names = actuators().map(c => c.name || ''), key = names.join('|');
   if (sec.dataset.k === key) return;
   fvTestStop(); sec.dataset.k = key; sec.textContent = '';
-  const thr = el('input', { type: 'range', id: 'fvTestThr', min: 0, max: 1, step: 0.01, value: fvStore.get('testThr', 0.1), 'aria-label': 'Motor test throttle' }), val = el('span', { class: 'rt-v' });
+  const thr = el('input', { type: 'range', id: 'fvTestThr', min: 0, max: 1, step: LL_DEFAULTS.settings.motorTest.step, value: fvStore.get('testThr', LL_DEFAULTS.settings.motorTest.throttle), 'aria-label': 'Motor test throttle' }), val = el('span', { class: 'rt-v' });
   const showThr = () => { val.textContent = Math.round(+thr.value * 100) + '%'; fvStore.set('testThr', +thr.value); }; thr.addEventListener('input', showThr); showThr();
   const keepSw = UI.button({ class: 'rt-switch', type: 'button', id: 'fvTestKeep', 'aria-label': 'Keep running' },
     el('span', { class: 'rt-switch-track', 'aria-hidden': 'true' }, el('i')), el('span', { class: 'rt-switch-lbl' }));

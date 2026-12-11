@@ -111,7 +111,7 @@ function flTelTable(T, show, outs, outNames, sNames, slice) {
       ...Array.from(f.subarray(base, base + o), flNum), ...pad, ...Array.from(f.subarray(base + o, base + o + s), flNum)];
   }, slice);
 }
-const FL_README = `A flight log from LiftLab (https://mrtksn.github.io/liftlab): what the drone's Raspberry Pi heard and sent while it flew.
+const FL_README = `A flight log from LiftLab (${(typeof LL_DEFAULTS !== 'undefined' ? LL_DEFAULTS : require('./defaults-data.js')).site.url}): what the drone's Raspberry Pi heard and sent while it flew.
 LiftLab opens this zip again (Flight, Flight log, Open a log) and plays it in the simulator.
 
 Times are in seconds from the log's start, as the Pi heard each thing.

@@ -22,6 +22,19 @@
     }
   ],
   "starter": "starter",
+  "layouts": [
+    "blank",
+    "quadx",
+    "hex",
+    "tri",
+    "heli",
+    "helicopter",
+    "indoor",
+    "cargo",
+    "wingquad",
+    "toy1s",
+    "tiltquad"
+  ],
   "functions": {
     "pi": "function pi(st, s, knobs, dt) {\n  // On the Pi, at the panel's pi.hz (100 a second if it doesn't say). s: the camera's flow (s.flow, or null), the\n  // rangefinder (s.range), the flight controller (s.fc: its state, gyro, acc and the values tick shows, s.fc.show).\n  // out: a value for each knob the panel marks \"from\": \"pi\", in its order; tick gets them as knobs.\n  if (st.n == null) st.n = 0;\n  st.n += 1;\n  return { out: [], show: {}, panic: 0 };\n}\n",
     "library": {

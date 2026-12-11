@@ -40,8 +40,8 @@ add('driver_presets_sync', 'python3 tools/sync_driver_presets.py --check', ['too
 add('build_ground', 'sh runner/ground/build.sh', cost=4)
 add('build_pi', 'sh runner/pi/build.sh', cost=3)
 
-for n in ('room_route hardware_wiring sensor_cal flow_cal drone_attitude thrust_test board_pinouts power_packs agent_hardware '
-          'driver_presets flight_physics learning wasm_meter fc_bench position_hold position_hold_pi gyro_spectrum starter_program').split():
+for n in ('room_route hardware_wiring sensor_cal flow_cal drone_attitude board_pinouts power_packs agent_hardware '
+          'driver_presets flight_physics learning wasm_meter fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words').split():
     node('test_' + n)
 for n, cost in (('tune_suggest', 8), ('autotune', 4), ('fly_commands', 3), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
 PARTS = 4
@@ -98,7 +98,7 @@ add('rt_lab', '${CC:-cc} -O2 -DRT_OUT_CAP=32 ' + FC + f' runner/pi/test_rt_lab.c
 node('test_flight_log', '$T', after=['rt_lab'])   # (reads the log rt_lab got from a real dfb_pi)
 c('flight_log_pi', 'runner/pi/test_flight_log.c', f'{NOUNUSED} {ASAN} {FC}')
 
-add('wifi_bridge', 'python3 tools/test_wifi_bridge.py', ['tools/test_wifi_bridge.py', 'runner/ground/*.py'], cost=2)
+add('wifi_bridge', 'python3 tools/test_wifi_bridge.py', ['tools/test_wifi_bridge.py', 'runner/ground/*.py', 'defaults/site.json'], cost=2)
 add('pi_suite', 'python3 tools/test_pi_suite.py', ['tools/test_pi_suite.py', 'runner/pi/suite/**', 'runner/pi/*.py', 'runner/ground/*.py', 'tools/*.sh'], cost=2)
 
 # ── which files a test read ──

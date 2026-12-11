@@ -11,7 +11,7 @@
 const scal = { poses: {}, busy: '', msg: '', tone: '', applied: false };
 const scalImu = () => sensorsOf('imu').find(c => c.known) || sensorsOf('imu')[0] || null;
 const scalWhere = () => typeof droneOn === 'function' && droneOn() ? 'live'
-  : typeof liveOn === 'function' && liveOn() ? (live.state === 'up' ? 'live' : 'down') : 'sim';
+  : 'sim';
 const scalResult = () => scal.poses.flat && scal.poses.nose ? SensorCal.solve(scal.poses) : null;
 const scalNote = (msg, tone = '') => { scal.msg = msg; scal.tone = tone; renderSensorCal(); };
 
@@ -97,7 +97,7 @@ async function scalMeasure(id) {
     scalWatch(false);
   } else a = await scalAsk();
   scal.busy = '';
-  if (!a) { scalNote(scalWhere() === 'sim' ? 'No answer: is the simulation running (not paused)?' : 'No answer from the drone: is the link up (Ground → Connect to drone), and the drone powered?', 'bad'); return; }
+  if (!a) { scalNote(scalWhere() === 'sim' ? 'No answer: is the simulation running (not paused)?' : 'No answer from the drone: is it powered, and still connected?', 'bad'); return; }
   if (a.why) { scalNote(a.why, 'bad'); return; }
   if (a.error) { scalNote(`${SensorCal.POSES.find(p => p.id === id).label}: ${a.error}`, 'bad'); return; }
   scal.poses[id] = a;
@@ -110,7 +110,7 @@ function scalApply() {
   const k = { accBias: r.bias.map(x => +x.toFixed(5)), accScale: r.scale.map(x => +x.toFixed(5)), gyroBias: r.gyro.map(x => +x.toFixed(6)), fitted: r.fitted, at: Date.now() };
   const said = calSetMount(r.mount, k);           // (the design, its flight program, the drone's: calibration-ui.js)
   scal.applied = true;
-  scalNote(`Saved in the design${said ? ', ' + said : ''}: which way the IMU sits, its offsets and gains. The simulated drone has it now${scalWhere() === 'live' ? '; Upload settings puts it on the drone (its ESP32 restarts)' : '; connected, Upload settings puts it on the drone'}.`, 'ok');
+  scalNote(`Saved in the design${said ? ', ' + said : ''}: which way the IMU sits, its offsets and gains. The simulated drone has it now${scalWhere() === 'live' ? '; Send wiring puts it on the drone (its ESP32 restarts)' : '; once connected, Send wiring puts it on the drone'}.`, 'ok');
 }
 // Upload settings (the drone card's: cardUploadStart), with how it goes here too: the card's progress line while it
 // runs, then how it ended. One at a time: the buttons wait while it runs.
@@ -132,7 +132,7 @@ function renderSensorCal() {
   box.textContent = '';
   box.append(el('p', { class: 'hint', text: 'Measures which way the IMU board really sits (its mount, the heading too) and its accelerometer\'s offset and gain on every axis, from a few poses. Props off. The level ones on a table; hold the others by hand, a little sway is fine.' }));
   if (!c) { box.append(el('p', { class: 'hint warn', text: 'This design has no IMU (add one in Airframe).' })); return; }
-  box.append(el('p', { class: 'hint' + (where === 'down' ? ' warn' : ''), text: where === 'live' ? 'Connected to the real drone: the poses are its IMU\'s.' : where === 'down' ? 'Not connected to the drone yet (Ground tab).' : 'In the simulator the drone sits level on the ground, so only the level poses can be measured here. Connect to the real drone (Ground → Connect to drone) to calibrate it.' }));
+  box.append(el('p', { class: 'hint' + (where === 'down' ? ' warn' : ''), text: where === 'live' ? 'Connected to the real drone: the poses are its IMU\'s.' : 'In the simulator the drone sits level on the ground, so only the level poses can be measured here. Connect to the real drone (Connect to drone, top right) to calibrate it.' }));
   const guiding = typeof scalG !== 'undefined' && scalG.on;
   box.append(el('div', { class: 'design-tools' }, guiding
     ? UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-guide', text: 'Stop the guide', onclick: scalGStop })
@@ -168,7 +168,7 @@ function renderSensorCal() {
   const tools = el('div', { class: 'design-tools' },
     UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-apply', disabled: !r || !!r.error || !r.ok || scal.applied || undefined, text: 'Apply', title: 'Keep the mount, offsets and gains in the design', onclick: scalApply }),
     UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-clear', disabled: !n || !!scal.busy || undefined, text: 'Start over', onclick: () => { scal.poses = {}; scal.applied = false; scalNote(''); if (typeof scalG !== 'undefined' && scalG.done) { scalG.done = false; scalGRender(); } } }));
-  if (scal.applied && where === 'live' && typeof cardRadioPi === 'function' && cardRadioPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-upload', disabled: scalUploading() || undefined, text: scalUploading() ? 'Uploading…' : 'Upload settings', onclick: scalUpload }));
+  if (scal.applied && where === 'live' && typeof cardRadioPi === 'function' && cardRadioPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-upload', disabled: scalUploading() || undefined, text: scalUploading() ? 'Sending…' : 'Send wiring', onclick: scalUpload }));
   box.append(tools);
   if (focus) { const f = box.querySelector(`[data-focus-key="${focus}"]`); if (f && !f.disabled) f.focus(); }
 }

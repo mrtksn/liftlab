@@ -1,7 +1,7 @@
 #!/bin/sh
 # From this computer to the drone's Raspberry Pi: the Pi's programs built here (tools/build_pi_cross.sh, zig), the
 # source and LiftLab's folder there (runner/pi/suite/install.sh: ~/liftlab, the control panel, the services).
-#   sh tools/deploy_pi.sh pi@192.168.2.127            build, copy, install; the running programs are restarted
+#   sh tools/deploy_pi.sh pi@raspberrypi.local            build, copy, install; the running programs are restarted
 #   sh tools/deploy_pi.sh pi@raspberrypi.local --no-build    (build on the Pi instead: ssh ... liftlab build)
 # The design's files are LiftLab's (the Pi's Install / export…, step "Put this design on it"), not copied from here.
 set -e

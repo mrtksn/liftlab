@@ -299,7 +299,7 @@ static int design_line(const char *s, int running, double t, char *reply, int rn
   if (!strncmp(s, "airframe", 8) && (!s[8] || s[8] == ' ')) { snprintf(reply, (size_t)rn, "airframe: not any more: the ESP32 runs the project's program, which has its airframe in it"); return 1; }
   if (!strcmp(s, "restart")) {
     if (running) { snprintf(reply, (size_t)rn, "restart: not while the ESP32's program runs (Stop it in the IDE first)"); return 1; }
-    restart_t = t; snprintf(reply, (size_t)rn, "restart: dfb_pi stops in a second; its service starts it again with this folder's files (the flight logs in its memory go with it)");
+    restart_t = t; snprintf(reply, (size_t)rn, "restart: the Pi's software starts again in a second, with this folder's files (the flight logs in its memory are lost)");
     return 1;
   }
   return 0;
@@ -327,7 +327,7 @@ static const char *const RETIRED_CMDS[] = { "arm", "disarm", "takeoff", "land", 
 static int retired_cmd(const char *s, char *reply, int rn) {
   char w[16]; if (sscanf(s, "%15s", w) != 1) return 0;
   for (unsigned i = 0; i < sizeof RETIRED_CMDS / sizeof *RETIRED_CMDS; i++) if (!strcmp(w, RETIRED_CMDS[i])) {
-    snprintf(reply, (size_t)rn, "%s: not any more: the ESP32 runs the project's program, which flies it (fc-ide.html: its knobs, Run, Stop); "
+    snprintf(reply, (size_t)rn, "%s: not any more: the ESP32 runs the project's program, which flies it (LiftLab: its controls, Run, Stop motors); "
              "settings to the ESP32 go as esp32 LINE", w);
     return 1;
   }

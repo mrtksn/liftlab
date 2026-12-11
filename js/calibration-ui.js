@@ -48,13 +48,13 @@ async function calUpload(say) {
   CAL.busy = true;
   if (droneOn() && DL.U && !DL.U.done) { say('The program is still on its way to the drone…'); while (droneOn() && DL.U && !DL.U.done) await wait(200); await wait(500); }
   const why = cardUploadStart(); if (why) return done(false, why);
-  while (cardUp.on) { say(cardUp.said || 'Uploading…'); await wait(300); }
+  while (cardUp.on) { say(cardUp.said || 'Sending…'); await wait(300); }
   if (card.msgTone === 'bad' || card.msgTone === 'warn') return done(false, card.msg);
   if (!droneOn() || !/next start/.test(card.msg)) return done(true, droneOn() ? 'On the drone.' : card.msg);
-  say('Uploaded. Restarting the Pi\'s program…');
+  say('Sent. Restarting the Pi\'s software…');
   const said = await fcalAsk('restart', /^restart:/);
-  return said && /starts it again/.test(said) ? done(true, 'On the drone. Its Pi starts again with it in a few seconds. First flight after this: low, and ready to stop.')
-    : done(false, `Uploaded, but the Pi's program didn't restart${said ? ` (${said.replace(/^restart:\s*/, '')})` : ''}: it uses the new settings after a restart.`);
+  return said && /starts (it )?again/.test(said) ? done(true, 'On the drone. Its Pi starts again with it in a few seconds. First flight after this: low, and ready to stop.')
+    : done(false, `Sent, but the Pi's software didn't restart${said ? ` (${said.replace(/^restart:\s*/, '')})` : ''}: it uses the new settings after a restart.`);
 }
 
 /* ── the motors: which output is where, and which way it turns ── */
@@ -106,7 +106,7 @@ function renderMotorCal() {
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) spin.addEventListener(ev, up);
   spin.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) down(); } });
   spin.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); up(); } });
-  const pct = el('output', { text: thr ? Math.round(+thr.value * 100) + '%' : '' }), power = UI.input({ type: 'range', min: 0.05, max: 0.3, step: 0.01, value: thr ? thr.value : 0.1, 'aria-label': 'How hard it spins', 'data-focus-key': 'mcal-thr' });
+  const pct = el('output', { text: thr ? Math.round(+thr.value * 100) + '%' : '' }), power = UI.input({ type: 'range', min: LL_DEFAULTS.settings.motorTest.calibrateLeast, max: LL_DEFAULTS.settings.motorTest.calibrateMost, step: LL_DEFAULTS.settings.motorTest.step, value: thr ? thr.value : LL_DEFAULTS.settings.motorTest.throttle, 'aria-label': 'How hard it spins', 'data-focus-key': 'mcal-thr' });
   power.addEventListener('input', () => { thr.value = power.value; thr.dispatchEvent(new Event('input')); pct.textContent = Math.round(+power.value * 100) + '%'; });
   box.append(el('div', { class: 'mcal-spin' }, spin, el('label', {}, el('span', { text: 'Throttle' }), power, pct)));
   const p = M.picks[M.k] || {};
@@ -156,12 +156,14 @@ function calRender() {
   for (const [k, id] of [['imu', 'sensorCalSum'], ['motors', 'motorCalSum'], ['flow', 'flowCalSum']]) { const n = $('#' + id); setText(n, S[k][0]); n.classList.toggle('is-done', !!S[k][1]); n.classList.toggle('is-bad', !!S[k][2]); }
   renderSensorCal(); renderMotorCal(); renderFlowCal();
   const box = $('#calUpload'), on = droneOn(), focused = box.contains(document.activeElement); box.textContent = '';
-  const b = UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'cal-upload', disabled: !on || CAL.busy || fcal.on || undefined, text: CAL.busy ? 'Putting it on the drone…' : 'Put it on the drone', title: 'Upload settings, and restart the Pi\'s program if the flow sensor changed', onclick: async () => {
+  const b = UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'cal-upload', disabled: !on || CAL.busy || fcal.on || undefined, text: CAL.busy ? 'Putting it on the drone…' : 'Put it on the drone', title: 'Sends the wiring and the calibration, and restarts the Pi\'s software if the flow sensor changed', onclick: async () => {
     const r = await calUpload(t => { CAL.msg = t; CAL.tone = ''; calRender(); }); CAL.msg = r.text; CAL.tone = r.ok ? 'good' : 'bad'; calRender(); } });
-  box.append(el('div', { class: 'design-tools' }, b), el('p', { class: 'hint', text: on ? 'The program stopped, props off.' : 'Connect to the drone (Ground → Connect to drone) to measure it and to put this on it. The simulated drone already flies by it.' }));
+  box.append(el('div', { class: 'design-tools' }, b), el('p', { class: 'hint', text: on ? 'The program stopped, props off.' : 'Connect to the drone (top right) to measure it and to put this on it. The simulated drone already flies by it.' }));
   if (CAL.msg) box.append(el('p', { class: 'ui-status' + (CAL.tone ? ' ' + CAL.tone : ''), role: 'status', text: CAL.msg }));
   if (focused) box.querySelector('button')?.focus({ preventScroll: true });
 }
+// From the FC lab (fc-lab-host.js): the section, on its first step
+function calOpenSection() { UI_PANELS.editor.select('form'); calOpen('sensorCalFold'); }
 // To a step, from a part's card
 function calOpen(id) {
   compFocus(null); const d = $('#' + id); if (!d) return; d.open = true; calRender(); requestAnimationFrame(() => d.scrollIntoView({ block: 'start' }));

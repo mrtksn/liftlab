@@ -1,0 +1,10 @@
+{
+  "esc": {
+    "standard": { "label": "Standard PWM ESC · 400 Hz, 1000–2000 µs", "escHz": 400, "escMin": 1000, "escMax": 2000, "escStop": 0, "escCellsMin": 2, "escCellsMax": 6 },
+    "servo50": { "label": "Standard PWM ESC · 50 Hz servo rate", "escHz": 50, "escMin": 1000, "escMax": 2000, "escStop": 0, "escCellsMin": 2, "escCellsMax": 6 },
+    "toyStop": {
+      "label": "Toy-drone arm ESC · 490 Hz with a stop pulse", "escHz": 490, "escMin": 1070, "escMax": 1940, "escStop": 550, "escCellsMin": 1, "escCellsMax": 1,
+      "note": "From bench notes on a salvaged toy-drone arm ESC (tools/esc-control): about 490 Hz, stopped at 550 µs, starting near 1070 µs. 1940 µs is the longest pulse that leaves 100 µs low at 490 Hz; the true full-speed pulse is unmeasured."
+    }
+  }
+}

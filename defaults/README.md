@@ -1,0 +1,25 @@
+# What LiftLab ships with
+
+Change these files to change what a new design, a new browser or your own copy of LiftLab starts with. A design keeps its
+own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs everything but the programs into
+`js/defaults-data.js`, which the pages load.
+
+| File | What is in it |
+|---|---|
+| `index.json` | The lists: programs, layouts (in the order the menu shows them), the functions a new program starts with |
+| `programs/*.json` | Flight programs, as the FC lab exports them |
+| `layouts/*.json` | Drones to start from. `comps` is the list of parts as a design file has it; `esc` names an ESC type in `hardware.json`; `wiring` gives a part's chip, by the part's `id` |
+| `hardware.json` | ESC types: signal rate [Hz], pulses [µs], cells |
+| `settings.json` | See below |
+| `site.json` | Where this copy of LiftLab lives: its address, its repository, the visitor counter (empty: none), the bridge's address and the pages it lets in, the drone's address and ports |
+
+`settings.json`:
+
+- `speeds`: the fastest at each speed: `h` sideways and `v` up [m/s], `yaw` turning [deg/s], `stick` how far a key moves a program's stick (0 to 1). Each design can have its own (the ⚙ beside Gentle, Normal, Sport).
+- `throttleKeyRate`: how fast the keys move a program's throttle [of its range a second]
+- `batteryLow`: where a flight should end [V a cell, under load]
+- `cardButtons`: the drone card's buttons
+- `motorTest`: the throttle it starts at, its step, and the range in Calibration
+- `calibration.imu`: `minTilt`, `noseUp`, `within`, `upsideWithin`, `againWithin` [deg]; `maxOff` and `span` [of 1 g]; a pose in the hand: `hold` [s], `handTurn` [rad/s], `handShake` [m/s²], `handDrift` [deg]
+- `calibration.flow`: `turned` how much turning is enough [(rad/s)²], `readings`, `fit` and `skew` of the fit, `steady` [deg], `scaleOff` a scale this far off is another one, `quality` worst picture, `giveUp` [s], `apart` design and program may disagree by [deg]
+- `ai`: the services offered, and the one picked at first

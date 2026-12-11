@@ -30,7 +30,7 @@ Object.assign(AGENT_TOOLS, {
           sensors: { volts: rnd(hread.b.V, 2), amps: rnd(hread.b.I, 1), temp_C: rnd(hread.b.T, 1) } },
         events: (sup.log || []).slice(0, 10).map(l => `${rnd(l.t, 1)} s: ${l.msg}`) };
     } },
-  get_actuators: { desc: 'What each motor and servo is doing now: a motor\'s commanded and real thrust [N], throttle, prop speed [rad/s], current [A], and whether it is at its limit; a servo\'s commanded, believed and real angle [deg] and torque. Also what the flight core is asking for (torque, saturation).',
+  get_actuators: { desc: 'What each motor and servo is doing now: a motor\'s commanded and real thrust [N], throttle, prop speed [rad/s], current [A], and whether it is at its limit; a servo\'s commanded, believed and real angle [deg] and torque. Also what the flight control is asking for (torque, saturation).',
     params: obj({}),
     run: () => ({
       motors: actuators().map(c => { const st = act.get(c.id) || {}; return { id: c.id, name: c.name, thrust_cmd_N: rnd(st.Tcmd, 2), thrust_N: rnd(st.T * motorEff(c), 2), max_N: c.tmax, throttle: rnd(st.u), rpm: rnd((st.Omega || 0) * 60 / (2 * Math.PI), 0), current_A: rnd(st.i, 1), at_limit: (st.Tcmd || 0) >= c.tmax * 0.98, pusher: !!c.push, spin: c.spin }; }),
@@ -65,7 +65,7 @@ Object.assign(AGENT_TOOLS, {
       for (const r of throwFieldRefs) r(); renderLearn(true); save();
       return { learn_prefs: learnPrefs, throw: throwCfg };
     } },
-  get_boards: { desc: 'The flight computers running: each board\'s load (share of its processor), memory, its tasks; the flight core\'s state; the program being loaded (staged) and the boards\' messages; errors.',
+  get_boards: { desc: 'The flight computers running: each board\'s load (share of its processor), memory, its tasks; the flight control\'s state; the program being loaded (staged) and the boards\' messages; errors.',
     params: obj({}),
     run: () => ({ boards: computers().boards.map(b => { const B = boardBudget(b); return { id:b.id, name: b.name, kind: b.kind, tasks: b.tasks, runtimes:boardRuns(b), apps:b.apps||[], load_pct: rnd(B.load * 100, 1), memory_KB: rnd(B.memKB, 1), ram_KB: B.ramKB }; }),
       running: brt.ready, error: brt.err || undefined, flight_core: FC_STATES[brt.fcState] || brt.fcState, why: brt.fcWhy || undefined, navigation: brt.navWhy || undefined, learning_error: brt.learnErr || undefined,

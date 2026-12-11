@@ -1,0 +1,16 @@
+{
+  "label": "Indoor quad (optical flow, no GPS)",
+  "frame": 0.45,
+  "mode": "tilt",
+  "comps": [
+    {"id": 1, "type": "motor", "name": "M1", "pos": [0.141, 0.141, 0.02], "tilt": 0, "az": 0, "tmax": 6, "spin": 1, "push": false, "tsens": false, "telem": true, "tmaxC": 120, "cool": 1, "failHeat": true, "failMode": "stop", "failLoss": 50, "tau": 0.03, "pitch": "fixed", "fm": 0.6, "mass": 0.06, "health": 100, "healthKnown": true, "prop": 0.086},
+    {"id": 2, "type": "motor", "name": "M2", "pos": [-0.141, 0.141, 0.02], "tilt": 0, "az": 0, "tmax": 6, "spin": -1, "push": false, "tsens": false, "telem": true, "tmaxC": 120, "cool": 1, "failHeat": true, "failMode": "stop", "failLoss": 50, "tau": 0.03, "pitch": "fixed", "fm": 0.6, "mass": 0.06, "health": 100, "healthKnown": true, "prop": 0.086},
+    {"id": 3, "type": "motor", "name": "M3", "pos": [-0.141, -0.141, 0.02], "tilt": 0, "az": 0, "tmax": 6, "spin": 1, "push": false, "tsens": false, "telem": true, "tmaxC": 120, "cool": 1, "failHeat": true, "failMode": "stop", "failLoss": 50, "tau": 0.03, "pitch": "fixed", "fm": 0.6, "mass": 0.06, "health": 100, "healthKnown": true, "prop": 0.086},
+    {"id": 4, "type": "motor", "name": "M4", "pos": [0.141, -0.141, 0.02], "tilt": 0, "az": 0, "tmax": 6, "spin": -1, "push": false, "tsens": false, "telem": true, "tmaxC": 120, "cool": 1, "failHeat": true, "failMode": "stop", "failLoss": 50, "tau": 0.03, "pitch": "fixed", "fm": 0.6, "mass": 0.06, "health": 100, "healthKnown": true, "prop": 0.086},
+    {"id": 5, "type": "mass", "name": "Battery", "pos": [0, 0, -0.035], "shape": "box", "mass": 0.18, "size": [0.1, 0.04, 0.03], "radius": 0.04, "length": 0.1, "known": true, "aero": "prism", "inc": 0, "battery": true},
+    {"id": 6, "type": "sensor", "kind": "imu", "name": "IMU", "pos": [0, 0, 0.01], "mount": [0, 0, 0], "known": true, "mass": 0.003, "rate": 1000, "latency": 0, "gyroNoise": 0.1, "gyroBias": 0.5, "gyroDrift": 0.02, "gyroRange": 2000, "accNoise": 0.05, "accBias": 0.05, "accRange": 16, "scaleErr": 0.005, "misalign": 0.2, "vib": 1},
+    {"id": 7, "type": "sensor", "kind": "mag", "name": "Compass", "pos": [-0.03, 0, 0.07], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 100, "latency": 5, "noise": 0.01, "hardIron": 0.02, "softIron": 0.03, "interference": 1},
+    {"id": 8, "type": "sensor", "kind": "baro", "name": "Baro", "pos": [0.03, 0.02, 0.005], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 50, "latency": 20, "noise": 0.15, "drift": 0.01},
+    {"id": 10, "type": "sensor", "kind": "flow", "name": "Flow", "pos": [0, -0.03, -0.03], "mount": [0, 0, 0], "known": true, "mass": 0.005, "rate": 100, "latency": 20, "noise": 0.05, "scale": 0.03, "maxRate": 7, "minRange": 0.05, "maxRange": 4, "rangeNoise": 0.01}
+  ]
+}

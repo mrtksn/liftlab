@@ -12,7 +12,8 @@
 const SND_BLADES = 2, SND_POLES = 7, SND_MAX_MOTORS = 8, SND_MAX_SERVOS = 6;
 const snd = { on: false, ctx: null, master: null, noise: null, wave: null, motors: new Map(), servos: new Map(), events: new Map() };
 // Playback changes pitch and stretches simulated effects; real-device telemetry stays in real time.
-function sndRate() { return typeof liveOn === 'function' && liveOn() ? 1 : Number.isFinite(speed) && speed > 0 ? speed : 1; }
+// (the real drone's sounds are never slowed)
+function sndRate() { return typeof droneOn === 'function' && droneOn() ? 1 : Number.isFinite(speed) && speed > 0 ? speed : 1; }
 
 function sndNoiseBuffer(ctx) {
   const b = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = b.getChannelData(0);
@@ -90,7 +91,7 @@ function sndTick() {
   if (!snd.on || !snd.ctx) return;
   const live = running && !editMode && !document.hidden;
   snd.master.gain.setTargetAtTime(live ? .9 : 0,snd.ctx.currentTime,.05);
-  if(typeof worldSoundTick==='function')worldSoundTick(live&&!wedit.on&&!liveOn()&&!usbViewOn());
+  if(typeof worldSoundTick==='function')worldSoundTick(live&&!wedit.on&&!usbViewOn());
   const seen=new Set(), sj=new Set();
   if (typeof fleet !== 'undefined' && fleet.ready) {
     const drones=fleet.selected ? [fleet.selected] : fleet.drones;

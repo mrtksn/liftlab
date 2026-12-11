@@ -93,7 +93,7 @@ function renderHardware() {
   for(const c of parts){
     const p=partWiring(c),owner=hardwareOwner(C,c),saved=C.wiring?.parts?.[c.id]||{};
     const update=patch=>editWiring(w=>{w.parts[c.id]={...w.parts[c.id],...patch};},c.id);
-    const task=c.type==='latch'?'cargo':c.type==='sensor'&&['fix','flow'].includes(c.kind)?'navigation':'flight core';
+    const task=c.type==='latch'?'cargo':c.type==='sensor'&&['fix','flow'].includes(c.kind)?'navigation':'flight control';
     const automatic=!Object.hasOwn(saved,'board');
     const tof=c.type==='sensor'&&c.kind==='tof';
     const boards=tof?C.boards.filter(b=>b===owner||tofBoardSupported(b)):C.boards;
@@ -125,7 +125,7 @@ function renderHardware() {
     if(i2c&&owner){
       card.append(sensorBusFields(owner,c),el('p',{class:'hint',text:'Shared with all I²C sensors on '+owner.name+'. Changing either pin updates the whole bus.'}));
       if(def.addresses.length)card.append(hardwareField('I²C address',hardwareSelect(c.name+' I2C address','hw-address-'+c.id,def.addresses.map(a=>[a,a?'0x'+a.toString(16):'Auto address']),p.address,v=>update({address:Number(v)}))));
-      if(tof&&owner.kind.startsWith('pi'))card.append(el('p',{class:'hint',text:owner.tasks.includes('nav')?'dfb_pi reads it (--range, 10 Hz): the height above the ground for the navigation, beside the optical-flow camera when there is one (mount it alongside, looking down). The barometer\'s offset is learned from it; above its 2.5 m reach the barometer carries on.':'Pi software reads the rangefinder over I²C. Put it on the Pi with the navigation for the flight estimator to use it.'}));
+      if(tof&&owner.kind.startsWith('pi'))card.append(el('p',{class:'hint',text:owner.tasks.includes('nav')?'The Pi\'s software reads it, 10 times a second: the height above the ground for the navigation, beside the optical-flow camera when there is one (mount it alongside, looking down). The barometer\'s offset is learned from it; above its 2.5 m reach the barometer carries on.':'Pi software reads the rangefinder over I²C. Put it on the Pi with the navigation for the flight estimator to use it.'}));
       card.append(el('p',{class:'hint',text:c.kind==='tof'?'Connect GND and power. Use a bidirectional level shifter if the sensor side uses 5 V I²C pull-ups.':'Connect sensor GND to board GND. Use the module’s specified supply and 3.3 V logic.'}));
     }
     if(c.kind==='fix')card.append(hardwareText(c.name+' serial port',saved.port||'/dev/ttyUSB0',v=>update({port:v})),el('p',{class:'hint',text:saved.port==='/dev/serial0'?'GPS TX → Pi GPIO 15 (RX), GPS RX ← GPIO 14 (TX), share GND. The flight link must use another port.':'GPS TX → USB adapter RX; GPS RX ← adapter TX (if needed); share GND. A USB adapter uses no Pi GPIO. Use /dev/serial0 for the fixed GPIO 14/15 UART.'}));
@@ -134,7 +134,7 @@ function renderHardware() {
       hardwareNumber(c.name+' radians per pixel',saved.radPx??0.004,v=>update({radPx:v,...FLOW_UNMEASURED}),0.0002,0.05),
       hardwareField('Picture mirrored',hardwareSelect(c.name+' mirrored','hw-mirror-'+c.id,[['0','No'],['1','Yes (left–right)']],String(saved.mirror?1:0),v=>update({mirror:v==='1',...FLOW_UNMEASURED}))),
       hardwareNumber(c.name+' frames a second',saved.fps??30,v=>update({fps:v}),5,90),
-      el('p',{class:'hint',text:'dfb_flow reads the camera raw (V4L2) and sends dfb_pi one reading a frame. Calibration measures how it is turned and puts its readings right, so these can stay as they are; changing one means measuring again. A downward rangefinder (TOF250) on this Pi gives the height.'})));
+      el('p',{class:'hint',text:'The Pi\'s software takes one reading from each camera frame. Calibration measures how it is turned and puts its readings right, so these can stay as they are; changing one means measuring again. A downward rangefinder (TOF250) on this Pi gives the height.'})));
     if(c.kind==='flow'&&def.id>0)card.append(UI.button({class:'btn sm',type:'button',text:'Measure it: Calibration',title:'Computers → Calibration: how the sensor is turned, whether it reads mirrored or to another scale',onclick:()=>calOpen('flowCalFold')}));
     if(c.kind==='imu'&&owner&&ESP_PROFILES[owner.kind]){
       const lv=saved.level==null||saved.level==='boot'?'boot':saved.level==='off'?'off':'trim';

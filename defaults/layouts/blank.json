@@ -1,0 +1,11 @@
+{
+  "label": "Blank (frame, battery, IMU)",
+  "about": "A bare frame to build on: nothing to lift it yet.",
+  "blank": true,
+  "frame": 0.12,
+  "mode": "tilt",
+  "comps": [
+    {"id": 1, "type": "mass", "name": "Battery", "pos": [0, 0, -0.03], "shape": "box", "mass": 0.1, "size": [0.07, 0.035, 0.02], "radius": 0.04, "length": 0.1, "known": true, "aero": "prism", "inc": 0, "battery": true},
+    {"id": 2, "type": "sensor", "kind": "imu", "name": "IMU", "pos": [0, 0, 0.01], "mount": [0, 0, 0], "known": true, "mass": 0.003, "rate": 1000, "latency": 0, "gyroNoise": 0.1, "gyroBias": 0.5, "gyroDrift": 0.02, "gyroRange": 2000, "accNoise": 0.05, "accBias": 0.05, "accRange": 16, "scaleErr": 0.005, "misalign": 0.2, "vib": 1}
+  ]
+}

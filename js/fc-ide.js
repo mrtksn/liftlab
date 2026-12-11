@@ -1,4 +1,4 @@
-// FC IDE (fc-ide.html): write the flight program as a project of functions, run it on the bench (a simulated drone in
+// FC lab (fc-ide.html): write the flight program as a project of functions, run it on the bench (a simulated drone in
 // this page, js/fc-bench.js) or send it to the ESP32's runtime (through runner/ground/wifi_bridge.py's /lab and
 // dfb_pi's lab port: runner/pi/lab_tap.h), and see what it does: its log() lines, the calls of any loop with their
 // inputs and results, the values it shows, the outputs it sends, the sensors it gets. docs/fc-runtime.md.
@@ -457,30 +457,13 @@ function showSensors(s) {
   kv($('sensView'), [['t', `${s[0].toFixed(3)} s`], ['gyro', f3(s, 1)], ['acc', f3(s, 4)], ['mag', s[8] ? f3(s, 9) : 'null'], ['baro', s[12] ? `${s[13].toFixed(2)} m` : 'null'],
     ['range', s[15] ? `${s[16].toFixed(2)} m` : 'null'], ['vbatt', `${s[17].toFixed(2)} V`], ['panic', String(s[18])], ['linkAge', `${s[19].toFixed(2)} s`], ['outputs', String(s[20])]]);
 }
-// The runtime's words, as the page says them: ready, running, halted, error (it says "panic" for every stop).
-function nice(w) {
-  if (!w) return w;
-  return w.replace(/^program started \(still panicked: clear to send its outputs\)$/, 'program started: Ready, motors stopped until you press Run')
-    .replace(/^started: no program yet$/, 'no program yet: Send changes to the drone')
-    .replace(/^cleared: the program's outputs go out$/, 'running: the program\'s outputs go to the motors')
-    .replace(/^panic: from the IDE$/, 'stopped from the page: Ready, motors at their stop pulse')
-    .replace(/^panic: the knobs stopped coming/, 'halted: the page went quiet')
-    .replace(/^panic: the program asked$/, 'halted: the program asked to stop (panic: 1)')
-    .replace(/^panic: tick is too slow/, 'halted: tick is too slow')
-    .replace(/^stopped: /, 'error: the program failed: ')
-    .replace(/still panicked: the knobs aren't coming/, 'not running: the page\'s knobs aren\'t reaching the drone')
-    .replace(/still panicked: no program to run/, 'not running: no program')
-    .replace(/still panicked: the program stopped \(restart it, or send another\)/, 'not running: the program failed (Run restarts it)')
-    .replace(/\(still panicked: clear to send its outputs\)/, '(Ready: Run sends its outputs)')
-    .replace(/restarted from a fresh memory \(still panicked: clear to send its outputs\)/, 'restarted from a fresh memory: Ready');
-}
 // The drone's state from the runtime's flags and its last words: [label, class, line, line is a warning]
 function stateOf(prog, stopped, panic, why) {
   if (!prog) return ['No program', '', 'nothing on the drone yet: Send changes to the drone', false];
-  if (stopped) return ['Error', 'error', nice(why) || 'the program failed: Run restarts it', true];
+  if (stopped) return ['Error', 'error', rtSay(why) || 'the program failed: Run restarts it', true];
   if (!panic) return ['Running', 'run', 'running: the program\'s outputs go to the motors', false];
-  if (/^panic: (the knobs|the program asked|tick is too slow)/.test(why || '')) return ['Halted', 'halted', nice(why) + ' — Run starts it again', true];
-  return ['Ready', 'ready', 'Ready: the program runs, the motors stay at their stop pulse until you press Run', false];
+  if (/^panic: (the knobs|the program asked|tick is too slow)/.test(why || '')) return ['Halted', 'halted', rtSay(why) + ' — Run starts it again', true];
+  return ['Ready', 'ready', 'Ready: the program runs, the motors stay stopped until you press Run', false];
 }
 function stateBadge(text, cls, why, whyBad) {
   const B = $('stateBadge'); setText(B.querySelector('.v'), text); B.className = 'ide-grp ide-state ' + (cls || '');
@@ -770,12 +753,12 @@ function send() {
   if (target === 'sim') return saveToDesign();
   if (!linkOpen()) { sys('connect to the bridge first', true); return; }
   if (U && !U.done) { sys('a program is still on its way', true); return; }
-  if (nowS() - D.telT > 2 && !asleep()) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32 runs an old firmware (the flight firmware, before the runtime): flash the new one first (LiftLab\'s installer, over USB)'; sys(m, true); stateBadge('FLIGHT FW', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
+  if (nowS() - D.telT > 2 && !asleep()) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32\'s software is an old one: install the new one first (Computers → Install, over USB)'; sys(m, true); stateBadge('Old software', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
   { const why = rtTooBig(build.C, build, D.size); if (why) { if (!D.size) askStatus(); sys(why, true); return; } }
   { const why = build.piImg ? rtPiCapWhy(build.piBytes, D.info && D.info.cap) : ''; if (why) { sys(why, true); return; } }   // (before the ESP32's half goes)
   { const why = rtKnobCapWhy(build.C.panel, D.info); if (why) { sys(why, true); return; } }
   const live = D.tel && !((D.tel[T.FLAGS] | 0) & 1);
-  if (live && !confirm('The runtime isn\'t panicked: the program running now sends its outputs.\nThe new one runs beside it for a second, then takes over with the memory fields of the same name.\n\nSend it now?')) return;
+  if (live && !confirm('The drone\'s program is running: its motors may be turning.\nThe new one runs beside it for a second, then takes over.\n\nSend it now?')) return;
   const b = build;
   U = { id: (Math.random() * 0xffffffff) >>> 0, img: b.img, piece: (D.info && D.info.piece) || 1024, tries: 0, done: false, t: nowS(), b,
         prog: rtImageId(b.img), prog0: D.tel ? D.tel[T.PROG] | 0 : 0 };   // (the program's id, as the ESP32's telemetry gives it; the one it ran)
@@ -788,7 +771,8 @@ function send() {
 function saveToDesign() {
   const b = build, snap = projPart(P0);
   if (!LL.save(snap)) { sys('LiftLab didn\'t take the program', true); return; }
-  store.set('base', designKey(snap)); designIs(snap);
+  const now = LL.project(); if (now && now.constants !== P0.constants && designKey(now) !== designKey(snap)) { P0.constants = now.constants; saved(); if (cur === '#constants') open(cur); compile(); }   // (the design's settings in it)
+  store.set('base', designKey(now || snap)); designIs(now || snap);
   sys(`saved to the design: ${Object.keys(snap.files).length} functions, ${b.bytes.toLocaleString()} bytes; the simulated drone starts again on the ground with it (Run when ready)`);
 }
 function header(kind, extra = 0) { const h = new Uint8Array(12 + extra), dv = new DataView(h.buffer); h[0] = kind; dv.setUint32(4, U.id, true); dv.setUint32(8, U.img.length, true); return { h, dv }; }
@@ -848,7 +832,7 @@ function sendPi(b) {
   UP.pieces = bits => { for (let k = 0; k < n; k++) { if (bits && (bits[k >> 3] >> (k & 7)) & 1) continue; const off = k * UP.piece, data = UP.img.subarray(off, Math.min(UP.img.length, off + UP.piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); wsSend(h); } };
   const go = UP.go = () => { const h = new Uint8Array(12 + UP.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); h.set(UP.lay, 12); wsSend(h); };
   UP.pieces(null); go(); sys(`sending the Pi's program: ${UP.img.length} bytes`);
-  UP.timer = setInterval(() => { if (UP.done || ++UP.tries > 6) { clearInterval(UP.timer); if (!UP.done) sys('no word from the Pi about its program: Send again (if it stays so: an older dfb_pi? deploy the Pi)', true); return; } go(); }, 1500);
+  UP.timer = setInterval(() => { if (UP.done || ++UP.tries > 6) { clearInterval(UP.timer); if (!UP.done) sys('no word from the Pi about its program: send again. If it stays so, ' + RT_PI_UPDATE, true); return; } go(); }, 1500);
 }
 
 /* ── where it runs ── */
@@ -883,10 +867,10 @@ function panicAll(fromHost) {
   let any = false;
   if (B0) { B0.ctl('panic'); knobsSafe('bench'); any = true; }
   for (const w of ['drone', 'sim']) if (linkOpen(w)) { ctl(CTL.PANIC, null, w); knobsSafe(w); any = true; }
-  sys(any ? 'STOP: every motor at its stop pulse; the switches off, the sliders down' : 'stop: nothing is running', false);
+  sys(any ? 'motors stopped: the switches off, the sliders down' : 'stop: nothing is running', false);
 }
 function clearPanic() {
-  if (target === 'bench') { if (!B0) return; if (B0.run && B0.run.stopped) B0.ctl('restart'); B0.ctl('clear'); sys('bench: ' + nice(B0.why)); }
+  if (target === 'bench') { if (!B0) return; if (B0.run && B0.run.stopped) B0.ctl('restart'); B0.ctl('clear'); sys('bench: ' + rtSay(B0.why)); }
   else {
     const st = D.view && (D.view.flags & 2); if (st) ctl(CTL.RESTART);
     if (D.piTel && nowS() - D.piTelT < 1.5 && (D.piTel[T.FLAGS] & 2)) ctl(CTL.RESTART, PI_ONLY);   // (the Pi's program failed: it restarts alone)
@@ -920,12 +904,12 @@ function refresh() {
       const b = sentBuild, pt = D.piTel && nowS() - D.piTelT < 1.5 && b && b.C.pi ? D.piTel : null;
       const pn = pt ? b.C.panel.pi.show : [], pno = pt ? pt[T.NOUT] | 0 : 0, pvals = pt ? Array.from(pt.subarray(T.S + S_N + pno, T.S + S_N + pno + (pt[T.NSHOW] | 0))) : [];
       showVals(v.names.concat(pn.map(n => 'pi.' + n)), v.show.concat(pn.map((_, i) => pvals[i])));
-      piShow(pt ? stateOf(pt[T.FLAGS] & 4, pt[T.FLAGS] & 2, pt[T.FLAGS] & 1, D.piWhy) : b && b.C.pi ? ['–', '', 'not heard: is the Pi\'s dfb_pi new enough (deploy the Pi)?', true] : null,
+      piShow(pt ? stateOf(pt[T.FLAGS] & 4, pt[T.FLAGS] & 2, pt[T.FLAGS] & 1, D.piWhy) : b && b.C.pi ? ['–', '', 'not heard. If it stays so, ' + RT_PI_UPDATE, true] : null,
              pt ? Object.fromEntries(b.C.pi.layout.sets.map((x, i) => [x.name, pt[T.S + S_N + i]])) : null);
     } else if (asleep()) {
       stateBadge('Sleeping', '', 'drone: the ESP32 sleeps while no program runs: Run or Send wakes it', false); piShow(null, null);
       runBtn(!v || !!(v.flags & 4), !!v && !!(v.flags & 2));
-    } else runBtn(false), piShow(null, null), stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? 'the ESP32 runs an old firmware (the flight firmware, before the runtime): flash the new one first (LiftLab\'s installer, over USB)' : target === 'sim' ? (LL.why() || 'the simulator isn\'t running the program yet') : D.bridge ? 'waiting for the runtime\'s telemetry' : LL && LL.drone ? 'not connected: LiftLab\'s Ground tab → Connect to drone' : 'not connected: Connect, with wifi_bridge.py running', false);
+    } else runBtn(false), piShow(null, null), stateBadge('–', '', D.flightT > 0 && nowS() - D.flightT < 2 ? 'the ESP32\'s software is an old one: install the new one first (Computers → Install, over USB)' : target === 'sim' ? (LL.why() || 'the simulator isn\'t running the program yet') : D.bridge ? 'waiting to hear from the ESP32' : LL && LL.drone ? 'not connected: LiftLab\'s Ground tab → Connect to drone' : 'not connected: Connect, with wifi_bridge.py running', false);
     pills(); sleepShow();
   }
   changesShow();
@@ -1065,7 +1049,7 @@ function ctxInsert(code) {
 }
 
 /* ── wiring the page ── */
-$('wsUrl').value = store.get('url', $('wsUrl').value);
+$('wsUrl').value = store.get('url', `ws://${LL_DEFAULTS.site.bridge.host}:${LL_DEFAULTS.site.bridge.port}/lab`);
 $('connForm').addEventListener('submit', e => { e.preventDefault(); connect(); });
 for (const b of $('targetSeg').children) b.addEventListener('click', () => setTarget(b.dataset.t));
 $('newFn').addEventListener('click', newFn);
@@ -1073,38 +1057,49 @@ function exportProject() { const a = el('a', { href: URL.createObjectURL(new Blo
 $('exportBtn').addEventListener('click', exportProject);
 if (LL && LL.remove) {
   $('dropProj').hidden = false;
-  $('dropProj').addEventListener('click', () => { if (!LL.project()) { sys('the design has no program to remove'); return; } if (confirm('Remove the design\'s program? LiftLab\'s flight core flies it in the simulator again (Undo in LiftLab brings the program back). What is on the drone stays.')) { LL.remove(); sys('the design\'s program removed: LiftLab\'s flight core flies it'); } });
+  $('dropProj').addEventListener('click', () => { if (!LL.project()) { sys('the design has no program to remove'); return; } if (confirm('Remove the program from the design? The simulated drone then flies on LiftLab\'s built-in control. Undo in LiftLab brings it back. The drone keeps its own.')) { LL.remove(); sys('the program is out of the design: the simulated drone flies on LiftLab\'s built-in control'); } });
 }
 $('importIn').addEventListener('change', async e => {
-  const f = e.target.files[0]; if (!f) return;
-  try { const p = JSON.parse(await f.text()); if (!p.files || !p.files.tick) throw new Error('no tick in it'); if (!confirm('Replace this project with ' + f.name + '?')) return; P0 = { ...newProject(), ...p }; saved(); open('tick'); compile(); sys(`opened ${f.name}`); }
-  catch (err) { sys(`${f.name}: ${err.message}`, true); }
+  const f = e.target.files[0]; if (!f) return; let p;
+  try { p = JSON.parse(await f.text()); if (!p.files || !p.files.tick) throw new Error('it isn\'t a flight program (no tick in it)'); }
+  catch (err) { sys(`${f.name}: ${err.message}`, true); p = null; }
   e.target.value = '';
+  if (p) replaceAsk({ title: 'Replace from file', go: 'Replace', keep: false, list: [{ id: 'file', name: f.name, about: `${Object.keys(p.files).length} functions, from your file.`, project: linked(p) }], pick: 0, done: `opened ${f.name}` });
 });
+// A default or a file, with the motor pulses and the battery limit of the design it goes into
+const linked = p => LL?.linked ? LL.linked(p) : p;
 // Reset to defaults: the person picks one of LiftLab's defaults, sees what changes and what stays, and confirms.
 // (the design's own starter too, which LiftLab works out from its motors)
 async function resetList() {
-  const d = await rtDefaults(), own = LL?.starter?.(), list = d.programs.map(p => ({ ...p }));
+  const d = await rtDefaults(), own = LL?.starter?.(), list = d.programs.map(p => ({ ...p, project: linked(p.project) }));
   if (own) list.splice(list.findIndex(p => p.id === d.starter), list.some(p => p.id === d.starter) ? 1 : 0, { id: 'design-starter', name: 'This drone\'s starter', about: 'The sticks go straight to its motors, no control: yours to write.', project: own });
   return list;
 }
-async function resetAsk() {
-  let list; try { list = await resetList(); } catch (e) { return sys(`Reset to defaults: LiftLab's defaults didn't load (${e.message}). Nothing changed.`, true); }
-  const dlg = $('resetDlg'), like = rtMadeFrom(P0, list), box = $('resetList'); let pick = like, r = null, of = null;
+const RESET_NAMES = { 'esc.stop': 'stop pulse', 'esc.min': 'start pulse', 'esc.max': 'full-throttle pulse', 'battery.low': 'low battery limit' };
+async function defaultsAsk(o) {
+  let list; try { list = await resetList(); } catch (e) { return sys(`${o.title}: LiftLab's defaults didn't load (${e.message}). Nothing changed.`, true); }
+  replaceAsk({ ...o, list, pick: o.starter ? list.findIndex(p => p.id === 'design-starter' || p.id === DEF?.starter) : list.indexOf(rtMadeFrom(P0, list)), like: rtMadeFrom(P0, list) });
+}
+const resetAsk = () => defaultsAsk({ title: 'Reset to defaults', go: 'Reset', keep: true });
+// list: what it can be, the one picked first (pick, its place); keep: whether the person's values and functions stay at first
+function replaceAsk({ title, go, keep: keeps, list, pick: at, like, done }) {
+  const dlg = $('resetDlg'), box = $('resetList'); let pick = list[at] || null, r = null, of = null;
+  $('resetTitle').textContent = title; $('resetGo').textContent = go;
   const show = () => {
     const keep = { values: $('resetValues').checked, own: $('resetOwn').checked }; r = null; of = P0; let err = '';
     if (pick) try { r = rtResetProject(P0, pick.project, list.filter(p => p !== pick).map(p => p.project), keep); } catch (e) { err = `The panel or the constants don't read (${e.message}). Untick "Keep my values", or mend them first.`; }
     if (pick && !r && !keep.values) try { r = rtResetProject({ ...P0, panel: '{}', constants: '{}' }, pick.project, [], keep); err = ''; } catch (e) { err = e.message; }
     const li = (k, names, bad) => names ? el('li', { class: bad ? 'bad' : null }, el('b', { text: k + ' ' }), names) : null, some = a => a.join(', ');
-    $('resetWhat').replaceChildren(...(!pick ? [el('li', { text: 'Pick a default.' })] : err ? [el('li', { class: 'bad', text: err })] : r.same ? [el('li', { text: 'Your project is this default already.' })] : [
+    $('resetWhat').replaceChildren(...(!pick ? [el('li', { text: 'Pick a default.' })] : err ? [el('li', { class: 'bad', text: err })] : r.same ? [el('li', { text: 'Your project is the same already.' })] : [
       li('Replaced:', some(r.functions), true), li('Removed:', some(r.gone), true), li('Kept, yours:', some(r.own)),
-      li('Panel:', r.panel ? 'back to the default\'s' : ''), li('New constants:', some(r.added)), li('Constants removed:', some(r.dropped), true), li('Values reset:', some(r.values), true),
-      li('Bench drone:', r.bench && !LL ? 'back to the default\'s' : '')]).filter(Boolean));
+      li('Panel:', r.panel ? 'the new one\'s' : ''), li('New constants:', some(r.added)), li('Constants removed:', some(r.dropped), true), li('Values reset:', some(r.values), true),
+      li('Bench drone:', r.bench && !LL ? 'the new one\'s' : ''),
+      li('Settings of the design:', LL?.takes ? Object.entries(LL.takes(r.project)).map(([k, v]) => `${RESET_NAMES[k]} becomes ${+v.toFixed(2)}${k === 'battery.low' ? ' V' : ' µs'}`).join(', ') : '', true)]).filter(Boolean));
     $('resetLost').hidden = !(r && !r.same && r.functions.length); $('resetCal').hidden = keep.values || !r?.values.length;
     $('resetOwnRow').hidden = !pick || !Object.keys(P0.files).some(n => !(n in pick.project.files));
     $('resetGo').disabled = !r || r.same;
   };
-  $('resetValues').checked = $('resetOwn').checked = true;
+  $('resetValues').checked = $('resetOwn').checked = keeps;
   box.replaceChildren(...list.map(p => { const i = el('input', { type: 'radio', name: 'resetPick', value: p.id }); i.checked = p === pick; i.addEventListener('change', () => { pick = p; show(); });
     return el('label', { class: 'ide-reset-opt' }, i, el('span', {}, el('b', { text: p.name }), p === like ? el('em', { text: 'closest to yours' }) : null, el('small', { text: p.about }))); }));
   $('resetValues').onchange = $('resetOwn').onchange = show; $('resetExport').onclick = exportProject;
@@ -1112,15 +1107,12 @@ async function resetAsk() {
     if (!r || r.same) return;
     if (of !== P0) { show(); return; }   // (the project changed under the dialog, in another tab: shown again first)
     P0 = r.project; saved(); open(P0.files[cur] != null || SPECIAL[cur] ? cur : 'tick'); compile(); dlg.close();
-    sys(`reset to ${pick.name}. ${LL ? 'Save it to the design, or send it to the drone, to fly it' : 'Send it to fly it'}: the drone still has what it had.`);
+    sys(`${done || `reset to ${pick.name}`}. ${LL ? 'Save it to the design, or send it to the drone, to fly it' : 'Send it to fly it'}: the drone still has what it had.`);
   };
   show(); dlg.showModal();
 }
 $('resetProj').addEventListener('click', resetAsk); $('resetCancel').addEventListener('click', () => $('resetDlg').close());
-$('newProj').addEventListener('click', async () => {
-  try { DEF = await rtDefaults(); } catch (e) { return sys(`New: LiftLab's defaults didn't load (${e.message}). Nothing changed.`, true); }
-  if (!confirm('Start again from the starter project? This one is lost unless you exported it.')) return; P0 = newProject(); saved(); open('tick'); compile();
-});
+$('newProj').addEventListener('click', () => defaultsAsk({ title: 'Start over', go: 'Start over', keep: false, starter: true }));
 const ta = $('code');
 ta.addEventListener('input', onCode);
 ta.addEventListener('scroll', () => { $('gutter').scrollTop = ta.scrollTop; highlight(); });
@@ -1148,8 +1140,8 @@ $('playBtn').addEventListener('click', () => { if (!benchRun && B0 && B0.run && 
 $('contBtn').addEventListener('click', () => benchPlay(true));
 $('stepLine').addEventListener('click', stepLine);
 $('stepTick').addEventListener('click', stepLoop);
-$('resetBtn').addEventListener('click', () => { if (!B0) return; benchPlay(false); B0.reset(); B0.why = 'reset: on the ground, a fresh memory, panicked'; traces = []; trIdx = -1; scopeReset(); pausedAt = null; pausedShow(); gutter(); highlight(); knobsSafe('bench'); });
-$('panicBtn').addEventListener('click', () => { knobLog('Stop'); panicAll(); });
+$('resetBtn').addEventListener('click', () => { if (!B0) return; benchPlay(false); B0.reset(); B0.why = 'reset: on the ground, a fresh memory, motors stopped'; traces = []; trIdx = -1; scopeReset(); pausedAt = null; pausedShow(); gutter(); highlight(); knobsSafe('bench'); });
+$('panicBtn').addEventListener('click', () => { knobLog('Stop motors'); panicAll(); });
 $('clearBtn').addEventListener('click', () => { knobLog('Run'); clearPanic(); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); if ($('resetDlg').open) $('resetDlg').close(); panicAll(); }   // (Esc stops the motors whatever is open)
@@ -1189,15 +1181,16 @@ if (LL) {   // in LiftLab: the simulator as a remote, the design's program, the 
   $('closeIde').hidden = false; $('closeIde').addEventListener('click', () => LL.close());
   document.querySelector('.lab-home').addEventListener('click', e => { e.preventDefault(); LL.close(); });
 }
-for (const b of $('espBtns').children) b.addEventListener('click', () => {
+if (LL?.calibrate) { $('toCal').hidden = false; $('toCal').addEventListener('click', () => LL.calibrate()); }
+for (const b of $('espBtns').querySelectorAll('[data-esp]')) b.addEventListener('click', () => {
   const line = b.dataset.esp;
-  if (line === 'reboot' && !confirm('Restart the ESP32? Its program stops; the runtime comes back without it (Send it again).')) return;
+  if (line === 'reboot' && !confirm('Restart the ESP32? Its program stops until you press Run.')) return;
   if (setting(line)) sys(`to the ESP32: ${line}`); else sys('connect to the bridge first', true);
 });
 $('espForm').addEventListener('submit', e => { e.preventDefault(); const v = $('espLine').value.trim(); if (!v) return; if (setting(v)) { sys(`to the ESP32: ${v}`); $('espLine').value = ''; } else sys('connect to the bridge first', true); });
 setTarget(target); open(cur); compile(); dock('console'); setTarget(target);
 sys(LL ? 'FC lab follows the drone selected in LiftLab. The header shows whether it is simulated or connected to hardware.'
-  : 'the FC lab: write tick and your functions, Run on bench to try them on a simulated drone, then Send to drone (the ESP32\'s runtime, through the Pi). docs/fc-runtime.md');
+  : 'the FC lab: write tick and your functions, Load on the bench to try them on a simulated drone, then Send changes to the drone.');
 setInterval(refresh, 100);
 // The defaults, as they come: the library's, and the starter where there is no program yet
 rtDefaults().then(d => {

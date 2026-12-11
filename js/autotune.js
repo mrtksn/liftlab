@@ -92,7 +92,7 @@ function atRecommend(t,loop,models,inner) {
 const atBusy = () => !!brt.autotune && ['measure','staging','verify'].includes(brt.autotune.phase);
 const atAttKey = () => JSON.stringify([tuneOf().att,brt.modelSig]);
 function atAvailable() {
-  if(typeof live!=='undefined' && live.state!=='off') return 'Disconnect the real drone to run simulated tuning tests.';
+  if(typeof droneOn==='function' && droneOn()) return 'Disconnect the real drone to run simulated tuning tests.';
   if(!brt.ready || !boardOf('learn') || !boardOf('nav') || !brt.navOut?.ready) return 'Needs Learning and Navigation tasks with a position estimate.';
   if(computers().boards.some(b=>brt.inst.get(b.id)?.host_phase()%10)) return 'Wait for the boards to finish the program change.';
   if(brt.pilot.phase!=='flying' || brt.fcState!==1) return 'Take off and hold still first.';

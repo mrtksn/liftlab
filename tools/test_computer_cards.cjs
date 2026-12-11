@@ -270,7 +270,7 @@ try{
  // Install/export opens from the board's own settings.
  await board(pi).click();
  // Install/export remains the full existing guide, with actual per-board config/program files.
- await page.locator('#binst-'+pi).click();assert((await page.locator('#installTitle').innerText()).includes('Install / export'));
+ await page.locator('#binst-'+pi).click();assert((await page.locator('#installTitle').innerText()).includes('Install'));
  assert(await page.locator('#installDlg .dialog-toolbar [data-design-history="undo"]').isVisible());
  const beforeHistory=await page.evaluate(()=>designSnap());await page.locator('#installDlg [data-design-history="undo"]').click();assert.notStrictEqual(await page.evaluate(()=>designSnap()),beforeHistory);assert.strictEqual(await page.evaluate(()=>INST.target===computers().boards.find(b=>b.id===INST.target.id)),true,'Installer kept an old board snapshot');await page.locator('#installDlg [data-design-history="redo"]').click();assert.strictEqual(await page.evaluate(()=>designSnap()),beforeHistory);
  for(const lock of ['busy','conn','preparing']){await page.evaluate(k=>{INST[k]=k==='conn'?{}:true;renderUndo();},lock);assert(await page.locator('#installDlg [data-design-history="undo"]').isDisabled());await page.evaluate(()=>installHistory('undo'));assert.strictEqual(await page.evaluate(()=>designSnap()),beforeHistory);await page.evaluate(k=>{INST[k]=k==='conn'?null:false;renderUndo();},lock);}

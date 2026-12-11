@@ -3,7 +3,7 @@
 // drone's navigation, played from the World. It makes a map of the World around where the drone starts (the city's
 // boxes, imported objects, a survey brought in as a model), sends it to the drone as the file map.dmp with the guard's
 // radius (mapguard), and then fixes: where the drone truly is (with the noise, rate, delay and dropouts set) and how
-// its flight core's heading has turned from the World's (mapfix). Over the radio when the design has one, so a lost
+// its flight control's heading has turned from the World's (mapfix). Over the radio when the design has one, so a lost
 // link loses them as it would the real mapper's; otherwise straight to the navigation's board (a mapper reaching it
 // another way: Room Survey on the Pi's own Wi-Fi).
 // The drone's side is the real C (nav_core.c, map_core.c) in its board's WebAssembly, as dfb_pi runs it.
@@ -187,7 +187,7 @@ function mapperPump(st) {
 }
 function mapperStep() {
   const C = mapper.cfg;
-  if (!C.on || !brt.ready || !boardOf('nav') || (typeof liveOn === 'function' && liveOn())) { mapper.st = null; return; }
+  if (!C.on || !brt.ready || !boardOf('nav')) { mapper.st = null; return; }
   let st = mapper.st;
   if (!st || st.preview || brt.t < st.t0 || st.ver !== terrain.ver || (st.objects!==worldObjects.ver && brt.t-st.t0>=1)) {               // (started, a reset, or the World changed: the map again)
     const seen = C.source === 'cameras';
@@ -261,7 +261,7 @@ setInterval(() => { try { mapperRender(); } catch (e) {} }, 500);
 // Programmable designs skip the legacy navigation board. Keep camera mapping
 // available to the planner without sending legacy map commands to the program.
 function runtimeMapperStep() {
-  if (!mapper.cfg.on || mapper.cfg.source !== 'cameras' || liveOn()) { mapper.st=null; return; }
+  if (!mapper.cfg.on || mapper.cfg.source !== 'cameras') { mapper.st=null; return; }
   let st=mapper.st;
   if (!st?.preview || st.ver!==terrain.ver || (st.objects!==worldObjects.ver && S.t-st.built>=1) || st.last>S.t) {
     st=mapper.st={preview:true,seen:true,built:S.t,ver:terrain.ver,objects:worldObjects.ver,last:-1,map:mapperBuild(S.p,true)};

@@ -78,6 +78,7 @@ function tuningConst(c) {
     if (!Number.isFinite(v) || v === c.value) delete TUNE_UI.edits[c.name]; else TUNE_UI.edits[c.name] = v;
     TUNE_UI.msg = ''; mark();
   });
+  const key = TUNE_UI.C?.panel.design?.[c.name]; if (key) row.querySelector('label').append(el('span', { class: 'tune-link', text: `Also in ${key === 'battery.low' ? 'Airframe → Battery' : 'Computers → ESC configuration'}.` }));
   mark(); return row;
 }
 function tuningFind(pane) {

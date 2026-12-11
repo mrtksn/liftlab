@@ -49,7 +49,7 @@ const RADIO_KINDS = ['elrs', 'espnow', 'ble', 'wifi', 'serial', 'nrf24'];
 // model steps with its own state: radioOn2 swaps it in (radioCfg, the model's own object, the parts of radio a model
 // keeps, the boards' second packet layer) and back.
 let radioCfg2 = { kind: '', rate: 250, ratio: 4, power: 100, extra: 0, channel: 6, lr: 0, sta: 0, baud: 57600, half: 0, medium: 1, tether: 50, kbps: 250 };
-const radioTwo = () => !!(radioCfg2.kind && RADIO_LINKS[radioCfg2.kind] && radioCfg2.kind !== radioCfg.kind && !(typeof liveOn === 'function' && liveOn()));
+const radioTwo = () => !!(radioCfg2.kind && RADIO_LINKS[radioCfg2.kind] && radioCfg2.kind !== radioCfg.kind);
 const radioDirs = c => c.kind === 'serial' ? [+c.half === 3 ? 0 : 1, +c.half === 2 ? 0 : 1] : [1, 1];   // [carries up, carries down] (radio_link.h rlink_up, rlink_down)
 const RADIO_PARTS = ['rf', 'rfAt', 'lqUp', 'lqDown', 'dropRun', 'toBoard', 'toGround'];
 let radio2 = { pk: {}, elrs: {}, parts: {} };
@@ -74,14 +74,14 @@ function radio2Reset() {
 }
 // The second link's settings changed (the Ground tab, the agent): both ends set up again with it.
 function boardsRadioCfg2() {
-  if (!brt.ready || (typeof liveOn === 'function' && liveOn())) return;
+  if (!brt.ready) return;
   radio2Reset(); radioLinkSetup();
   linkLog('↕', 'link', radioTwo() ? `a second link: ${RADIO_LINKS[radioCfg2.kind].label}` : 'one link again', 'both ends set up again', 'warn');
 }
 // A binding phrase as both ends take it (the boards' bind=: 1–31 printable characters, no spaces at the ends;
 // runner/esp_radio/radio_cfg.h), or null.
 function radioPhraseOk(p) { if (typeof p !== 'string') return null; p = p.trim(); return p && p.length <= 31 && /^[\x20-\x7e]+$/.test(p) ? p : null; }
-const radioModel = () => (typeof liveModel === 'function' && liveModel()) || RADIO_LINKS[radioCfg.kind] || RADIO_LINKS.elrs;   // (connected to the real drone: live.js's)
+const radioModel = () => RADIO_LINKS[radioCfg.kind] || RADIO_LINKS.elrs;
 let radio = {};
 function radioReset() {
   Object.assign(radio, {
@@ -148,7 +148,7 @@ function radioHome() { radio.homeUntil = radio.t + 0.3; }
 // in flight too; nothing else resets). Another link, or another binding phrase: both ends switch at once (the
 // packet layers set up again); the drone sees a short gap in its link.
 function boardsRadioCfg() {
-  if (!brt.ready || (typeof liveOn === 'function' && liveOn())) return;   // (the real drone: its link is set on it; the boards take this at the disconnect)                                            // (starting: the boards take radioCfg as they start)
+  if (!brt.ready) return;   // (the real drone: its link is set on it; the boards take this at the disconnect)                                            // (starting: the boards take radioCfg as they start)
   const M = radioModel(), a = M.wasm(radioCfg), S = radio.setup || {};
   for (const b of computers().boards) { const w = brt.inst.get(b.id); if (w) w.radio_link(...a); }
   if ((S.kind2 || '') !== (radioTwo() ? radioCfg2.kind : '') && S.kind === radioCfg.kind) { boardsRadioCfg2(); return; }   // (the second link came or went: the first is the same one)
@@ -393,27 +393,4 @@ function gsRead() {
     gs.log.unshift(m); if (gs.log.length > 60) gs.log.length = 60; gs.nmsg++;
   }
   gs.nIn = nm;
-  if (typeof liveOn === 'function' && liveOn() && gs.lastAge >= 0) {
-    const time = at(gs.lastAge);
-    if (TELEMETRY.sample?.time === time) return;
-    const recent = key => t - gs.at[key] <= 5 ? gs.v[key] : undefined;
-    const a = recent('attitude');
-    let battery = recent('battery');
-    const secondVolts = recent('packs')?.volts2;
-    let battery2 = secondVolts > 0 ? { volts: secondVolts } : undefined;
-    const power = recent('power');
-    if (power) for (let i = 1; i <= 3; i++) {
-      const role = power['use' + i], volts = power['v' + i];
-      if (!(volts > 0)) continue;
-      const pack = { volts, amps: power['a' + i], mah: power['mah' + i] };
-      if (role === 1) battery = pack;
-      if (role === 2) battery2 = pack;
-    }
-    telemetryPublish(live.telemetry, {
-      time, attitude: a && { roll: a.roll * R2D, pitch: a.pitch * R2D, yaw: a.yaw * R2D },
-      battery, battery2, baro: recent('baro')?.alt, climb: recent('baro')?.vz,
-      motors: recent('motors')?.values, state: recent('mode')?.mode,
-      at: { attitude: gs.at.attitude, battery: gs.at.battery, baro: gs.at.baro, motors: gs.at.motors, state: gs.at.mode },
-    });
-  }
 }
