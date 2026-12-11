@@ -1,0 +1,63 @@
+{
+  "programs": [
+    {
+      "id": "flight-pi",
+      "name": "Flight program",
+      "about": "Takes off, flies and lands from LiftLab's controls. The Pi flies, the ESP32 levels."
+    },
+    {
+      "id": "position-hold-pi",
+      "name": "Position hold, Pi and ESP32",
+      "about": "The Pi holds the place on the camera's flow and flies by commands."
+    },
+    {
+      "id": "position-hold",
+      "name": "Position hold, ESP32 only",
+      "about": "The ESP32 holds the place on the camera's flow by itself."
+    },
+    {
+      "id": "starter",
+      "name": "Starter",
+      "about": "An arm switch and a throttle, no control: yours to write."
+    }
+  ],
+  "starter": "starter",
+  "functions": {
+    "pi": "function pi(st, s, knobs, dt) {\n  // On the Pi, at the panel's pi.hz (100 a second if it doesn't say). s: the camera's flow (s.flow, or null), the\n  // rangefinder (s.range), the flight controller (s.fc: its state, gyro, acc and the values tick shows, s.fc.show).\n  // out: a value for each knob the panel marks \"from\": \"pi\", in its order; tick gets them as knobs.\n  if (st.n == null) st.n = 0;\n  st.n += 1;\n  return { out: [], show: {}, panic: 0 };\n}\n",
+    "library": {
+      "lowpass": "function lowpass(prev, x, tau, dt) {\n  // A first-order low-pass: prev moves toward x with time constant tau [s].\n  return prev + (x - prev) * clamp(dt / (tau + dt), 0, 1);\n}\n",
+      "deadband": "function deadband(x, w) {\n  // 0 within ±w of 0, then x less w: a stick that rests near the middle reads 0.\n  if (Math.abs(x) <= w) return 0;\n  return x > 0 ? x - w : x + w;\n}\n",
+      "slew": "function slew(prev, x, rate, dt) {\n  // prev toward x, at most rate per second.\n  return prev + clamp(x - prev, -rate * dt, rate * dt);\n}\n"
+    }
+  },
+  "oldTags": {
+    "Height sensing": {
+      "rangeGate": "a range reading further off than this is doubted [m]",
+      "rangeTrust": "doubted for this long, it counts after all [s]"
+    },
+    "Level": {
+      "maxTilt": "the most it leans [rad]"
+    },
+    "Stick strength": {
+      "stickYawRate": "turning at full stick [rad/s]",
+      "stickSpeed": "speed at full stick [m/s]",
+      "padSpeed": "speed at full stick [m/s]",
+      "padLean": "the most the sticks lean it while it holds its place [rad]"
+    },
+    "Safety": {
+      "linkLand": "lands this long after the page went quiet [s]"
+    },
+    "Motors and arming": {
+      "armEach": "each motor's own time to start [s]",
+      "armStagger": "between one motor's start and the next [s]",
+      "armRamp": "a motor's rise to armSpin [s]",
+      "armSpin": "the throttle the motors start at",
+      "armKick": "held there after the last one started [s]",
+      "armDrop": "and down to idle in [s]"
+    },
+    "Set by the Pi": {
+      "tuneOn": "",
+      "useTuned": ""
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Flying by commands
 
-`examples/fc-ide/position-hold-pi.json` flies by commands as well as holding its place. There are three channels, and
+`defaults/programs/position-hold-pi.json` flies by commands as well as holding its place. There are three channels, and
 each runs independently of the others:
 
 | channel | command | what it does |

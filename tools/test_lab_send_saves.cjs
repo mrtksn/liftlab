@@ -20,7 +20,7 @@ try{
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   // The design's program: position hold
-  await page.evaluate(async()=>{const p=await fetch('/examples/fc-ide/position-hold.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');});
+  await page.evaluate(async()=>{const p=await fetch('/defaults/programs/position-hold.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');});
   await page.click('#viewLab');await page.waitForFunction(()=>LAB.frame?.contentWindow?.fcIde);
   const lab=fn=>page.evaluate(fn);
   // Connected to the drone (a stub WebSocket), and it says it's there: its runtime panicked (nothing to confirm)

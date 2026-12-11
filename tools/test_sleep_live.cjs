@@ -20,7 +20,7 @@ try{
   page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   const go=(fn,a)=>page.evaluate(fn,a);
-  await go(async()=>{const p=await fetch('/examples/fc-ide/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');});
+  await go(async()=>{const p=await fetch('/defaults/programs/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');});
   await go(()=>dlConnect('ws://127.0.0.1:14581/lab'));await page.waitForFunction(()=>DL.rt&&DL.rt.tel&&DL.sleep&&DL.info,null,{timeout:8000});
   assert(await go(()=>DL.sleep.auto&&DL.sleep.after===30&&DL.sleep.state==='awake'&&!!(DL.info.flags&64)));ok('connected: awake, Auto-sleep on, after 30 s');
   const send=()=>go(()=>{const p=softwareOf().project;return dlSendProgram({files:p.files,panel:p.panel,constants:p.constants},'test');});

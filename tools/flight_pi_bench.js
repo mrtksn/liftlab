@@ -1,4 +1,4 @@
-// The flight program (examples/fc-ide/flight-pi.json) on the bench (js/fc-bench.js), for its tests
+// The flight program (defaults/programs/flight-pi.json) on the bench (js/fc-bench.js), for its tests
 // (tools/test_flight_pi.js) and for trying it by hand: `node tools/flight_pi_bench.js` arms, takes off, holds, lands
 // and prints what it said and how it went.
 'use strict';
@@ -6,7 +6,7 @@ require('./lib.js');
 const fs = require('fs'), path = require('path'), vm = require('vm');
 for (const f of ['rt-program.js', 'fc-bench.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const D = 180 / Math.PI;
-const PROJ = process.env.FLIGHT_PROJECT || path.join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json');
+const PROJ = process.env.FLIGHT_PROJECT || path.join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json');
 
 // A flight on the bench. opt: constants { name: value } to change, bench { field: value } to change (the bench file's,
 // rope off unless given), calibrated (default true: the level kept in the constants).

@@ -138,7 +138,7 @@ frequency itself, and the program says where it is with `log('samples notch', 4,
 
 **A recording** goes out as log lines: `log('samples gyro', rate, first, values)`, with the samples a second, the number of the
 first sample in this line, and 50 samples as `[x, y, z, x, y, z, …]` in rad/s. `gyroRecord` in
-`examples/fc-ide/flight-pi.json` does it.
+`defaults/programs/flight-pi.json` does it.
 
 ## How big a program can be
 
@@ -354,7 +354,7 @@ The panel says which knobs it sets and what it shows:
   `quality`, `offset[3]`, `age`, `fresh`), the camera's flow as `tick` gets it; `range` (optional), the
   rangefinder; `fc`: `age` (of its telemetry), `panic`, `running`, `gyro[3]`, `acc[3]` and `show` (the flight
   controller's `show` values by name). This is what lets it close a loop around `tick`: the example
-  `examples/fc-ide/position-hold-pi.json` holds position on the flow on the Pi and leans the drone through two knobs.
+  `defaults/programs/position-hold-pi.json` holds position on the flow on the Pi and leans the drone through two knobs.
   It also holds its heading on the gyro alone (no compass: `yaw` shows how far it has turned since Start hover)
   and tunes its own roll and pitch gains in flight (**Auto-tune**): see [autotune.md](autotune.md). It flies by
   commands too (turn, forward/back, sideways, each replaceable on its own): see [fly-commands.md](fly-commands.md).
@@ -432,7 +432,7 @@ button) is what the drone card's Arm and Take off, and LiftLab's Hold (Space) an
 simulator and on the drone over the drone link (`rtPilotKnob` in `js/software.js`). Without one, they keep driving
 the old flight core. With a program's own Hold or Home, those buttons show even without a navigation task. A role
 is on one knob at most. The card's Arm runs a program that is loaded but not running. A line the program logs
-within 0.7 s of a press that says it refused (or "can't", or "first") shows on the card. `examples/fc-ide/flight-pi.json`
+within 0.7 s of a press that says it refused (or "can't", or "first") shows on the card. `defaults/programs/flight-pi.json`
 uses all of them but Home: see [flight-program.md](flight-program.md).
 
 **Values to keep**: a program's `log` line with a label ending "put these into the constants: NAME", then a value,

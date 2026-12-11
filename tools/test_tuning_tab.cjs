@@ -20,7 +20,7 @@ try{
  await page.goto(process.env.LIVE_URL||'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
  await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
  const shot=async n=>{if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:`${process.env.TEST_SCREENSHOTS}-${n}.png`});};
- await page.evaluate(async()=>{if(!fleet.selected)fleetSelect(fleet.drones[0].id);setTerrain('open',1);const p=await fetch('/examples/fc-ide/flight-pi.json').then(r=>r.json()),C=JSON.parse(p.constants);C.levelZ=[0,0,1];C.levelX=[1,0,0];
+ await page.evaluate(async()=>{if(!fleet.selected)fleetSelect(fleet.drones[0].id);setTerrain('open',1);const p=await fetch('/defaults/programs/flight-pi.json').then(r=>r.json()),C=JSON.parse(p.constants);C.levelZ=[0,0,1];C.levelX=[1,0,0];
   setSoftware({files:p.files,panel:p.panel,constants:JSON.stringify(C,null,2)+'\n'},'test');UI_PANELS.editor.select('tuning');UI_PANELS.readouts.select('control');if(!running){running=true;renderRun();}});
  await page.waitForFunction(()=>rtNow()?.tel&&document.querySelector('#paneTuning .rt-knob')&&document.querySelector('#progControls .rt-knob'));
  // every knob once, where its tag says; every constant once
@@ -86,7 +86,7 @@ try{
  // no program at all
  await page.evaluate(()=>setSoftware(null,'test'));await page.waitForTimeout(500);await page.waitForFunction(()=>/no flight program/.test(document.getElementById('paneTuning').innerText)&&!document.querySelector('#progControls [data-knob]'));
  assert(await page.locator('#targetSec').isVisible());
- for(const theme of ['dark']){await page.evaluate(async t=>{document.documentElement.dataset.theme=t;const p=await fetch('/examples/fc-ide/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');},theme);await page.waitForFunction(()=>document.querySelector('#paneTuning .rt-knob'));await page.locator('#tuneVib').scrollIntoViewIfNeeded();await page.waitForTimeout(400);await shot(theme);}
+ for(const theme of ['dark']){await page.evaluate(async t=>{document.documentElement.dataset.theme=t;const p=await fetch('/defaults/programs/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');},theme);await page.waitForFunction(()=>document.querySelector('#paneTuning .rt-knob'));await page.locator('#tuneVib').scrollIntoViewIfNeeded();await page.waitForTimeout(400);await shot(theme);}
  await page.setViewportSize({width:390,height:844});await page.waitForTimeout(400);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=390),'It is wider than a phone');await page.locator('#paneTuning [data-tag="Filters"]').scrollIntoViewIfNeeded();await shot('phone');
  assert.deepStrictEqual(errors,[]);console.log('tuning tab: ok');
 }finally{await browser?.close();server.close();}})().catch(e=>{console.error(e);process.exit(1);});

@@ -47,11 +47,16 @@ stays; the whole program can go from the design (Computers → Flight software �
 the edits are kept as they're made; they become the design's when saved, and opening the lab after the design
 changed (another design, an Undo) takes the design's program, asking first if there are edits not saved.
 
-**Update** (beside Export) brings a project made from one of LiftLab's programs (`examples/fc-ide/`) up to that program
-as it is now. It replaces the functions and the panel, after listing them. Your constants' values (calibration, ESCs,
-arming), the knobs' starting values and functions of your own stay. Edits you made in LiftLab's own functions are lost.
-It names the program it brings it up to: the closest one, counting what either has and the other lacks. If the program
-never reads Arm or Take off, the Control tab and the Problems list say so.
+**Reset to defaults…** (beside Export) puts one of LiftLab's default programs in place of this one. You pick which; the one
+closest to yours is picked to start with. The dialog lists what is replaced, removed and kept, and nothing changes until
+you press Reset. *Keep my values* (on) keeps the constants' values (calibration, ESCs, arming) and the sliders' starting
+values; *Keep functions of my own* (on) keeps the functions the default doesn't have. Edits in functions it replaces are
+lost: Export a copy first. The drone keeps its program until you send this one.
+
+The defaults are a collection of files, `defaults/`: `index.json` lists the programs (`defaults/programs/ID.json`, the same
+files Export makes), says which one a new project starts from, and has the functions the library and `pi` start with.
+To ship another default, add its file and a line in the index. If the program in the lab never reads Arm or Take off,
+the Control tab and the Problems list say so.
 
 ## The drone, through the Pi
 

@@ -1,6 +1,6 @@
 # The flight program
 
-`examples/fc-ide/flight-pi.json` flies the drone from LiftLab's controls. The Pi flies the flight; the ESP32 keeps
+`defaults/programs/flight-pi.json` flies the drone from LiftLab's controls. The Pi flies the flight; the ESP32 keeps
 the drone level and safe.
 
 Its Pi side (`pi`, at 100 Hz) does these:

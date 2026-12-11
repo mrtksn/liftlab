@@ -17,7 +17,7 @@ try{
     const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];
     page.on('pageerror',e=>errors.push(e.stack));await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
     await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
-    await page.evaluate(async()=>{localStorage.removeItem('fcide.sent');const p=await (await fetch('/examples/fc-ide/flight-pi.json')).json();setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');});
+    await page.evaluate(async()=>{localStorage.removeItem('fcide.sent');const p=await (await fetch('/defaults/programs/flight-pi.json')).json();setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');});
     if(lab){await page.click('#viewLab');await page.waitForFunction(()=>LAB.frame?.contentWindow?.fcIde);}
     const r=await page.evaluate(async known=>{
       const sent=[],WS=window.WebSocket,wait=ms=>new Promise(r=>setTimeout(r,ms));

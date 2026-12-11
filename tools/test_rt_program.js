@@ -6,6 +6,9 @@ require('./lib.js');
 const fs = require('fs'), path = require('path'), vm = require('vm');
 vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'rt-program.js'), 'utf8'), { filename: 'rt-program.js' });
 
+// LiftLab's defaults as the pages get them (rtDefaults)
+const DIR = path.join(__dirname, '..', 'defaults'), DEFAULTS = JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8'));
+for (const p of DEFAULTS.programs) p.project = JSON.parse(fs.readFileSync(path.join(DIR, 'programs', p.id + '.json'), 'utf8'));
 let fails = 0;
 const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
 
@@ -159,38 +162,45 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
   const P = n => ({ knobs: Array.from({ length: n }, (_, i) => ({ name: 'k' + i })) });
   CHECK(/Deploy the Pi/.test(rtKnobCapWhy(P(50), { flags: 15 })) && !rtKnobCapWhy(P(49), { flags: 15 }) && !rtKnobCapWhy(P(64), { flags: 31 }) && !rtKnobCapWhy(P(64), null), 'more knobs than an older dfb_pi passes on: refused before it goes, with what to do');
 }
-// Update (the FC lab): a project from before, brought up to the example as it is now, keeps what is the drone's own
+// Reset to defaults (the FC lab): a project from before, set back to the default as it is now, keeps what is the drone's own
 {
-  const ex = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json'), 'utf8')), mine = JSON.parse(JSON.stringify(ex));
+  const ex = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json'), 'utf8')), mine = JSON.parse(JSON.stringify(ex));
   const C0 = JSON.parse(ex.constants), P0 = JSON.parse(ex.panel);
   delete C0.awayLand; C0.linkLand = 3; delete C0.stickLeash; Object.assign(C0, { padSpeed: 0.5, levelZ: [0.01, 0.02, 0.99], levelX: [1, 0, 0], idle: 0.2, armPeak: 1.3, mineOnly: 7 });
   delete P0.pi.cover; delete P0.attitude; P0.knobs = P0.knobs.filter(k => !/^stick[A-Z]/.test(k.name)); P0.knobs.find(k => k.name === 'kp').value = 1.1; P0.knobs.push({ name: 'lamp', kind: 'switch' });
   mine.constants = JSON.stringify(C0); mine.panel = JSON.stringify(P0); mine.files.climb = 'function climb(st, knobs, dt) { return 0; }'; mine.files.own = 'function own(knobs) { return C.mineOnly * knobs.lamp; }';
-  const u = rtUpdateProject(mine, ex), C1 = JSON.parse(u.project.constants), p = JSON.parse(u.project.panel), kp = p.knobs.find(k => k.name === 'kp');
-  CHECK(rtLikeness(mine, ex) > 0.9 && u.functions.join() === 'climb' && u.project.files.climb === ex.files.climb && !!u.project.files.own, 'Update: the changed function is taken, one of your own stays');
+  const u = rtResetProject(mine, ex), C1 = JSON.parse(u.project.constants), p = JSON.parse(u.project.panel), kp = p.knobs.find(k => k.name === 'kp');
+  CHECK(rtLikeness(mine, ex) > 0.9 && u.functions.join() === 'climb' && u.project.files.climb === ex.files.climb && !!u.project.files.own, 'Reset: the changed function is taken, one of your own stays');
   CHECK(C1.idle === 0.2 && C1.armPeak === 1.3 && C1.levelZ[0] === 0.01 && C1.mineOnly === 7 && C1.awayLand === 0 && C1.awayVolts === 3.3 && !('linkLand' in C1) && C1.stickLeash === 0.2 && !('padSpeed' in C1) && u.dropped.sort().join() === 'linkLand,padSpeed', 'the constants keep their values (calibration, arming); new ones come, unused ones go');
   CHECK(kp.value === 1.1 && p.pi.cover.show === 'phase' && !('seconds' in p.pi.cover) && p.attitude.roll === 'roll' && p.knobs.find(k => k.name === 'stickClimb').value === 1 && p.knobs.some(k => k.name === 'lamp') && !rtCompile(u.project).errors.length, 'the panel: its starting values and own knob stay, the cover comes; it compiles');
-  // (Update keeps a constant's value: one whose default changes in the example has to change its name too, or a drone
-  // that updates flies on the old one)
+  // (Reset keeps a constant's value: one whose default changes in the default has to change its name too, or a drone
+  // that is reset flies on the old one)
   const old = { rangeGate: 0.3, rangeTrust: 0.4, leanTau: 0.15, maxLean: 0.17, maxTilt: 0.35, posP: 1.5, velP: 2, velocityTau: 0.08 };
-  const v = JSON.parse(rtUpdateProject({ ...ex, constants: JSON.stringify({ ...JSON.parse(ex.constants), ...old }) }, ex).project.constants);
+  const v = JSON.parse(rtResetProject({ ...ex, constants: JSON.stringify({ ...JSON.parse(ex.constants), ...old }) }, ex).project.constants);
   CHECK(Object.keys(old).every(k => !(k in v)) && v.rangeJump === 0.2 && v.rangeSure === 0.8 && v.holdLeanTau === 0.05 && v.holdLean === 0.26 && v.leanMost === 0.45, 'the flight program from before 2026-12-10, updated, flies on the new limits');
-  const again = rtUpdateProject(u.project, ex); CHECK(!again.functions.length && !again.added.length && !again.dropped.length && !again.panel, 'updated once: nothing more to update');
-  CHECK(rtLikeness({ files: { tick: '' }, panel: '{}' }, ex) < 0.6, 'a project of your own isn\'t taken for one of the examples');
+  const again = rtResetProject(u.project, ex); CHECK(!again.functions.length && !again.added.length && !again.dropped.length && !again.panel, 'reset once: nothing more to change');
+  CHECK(rtLikeness({ files: { tick: '' }, panel: '{}' }, ex) < 0.6, 'a project of your own isn\'t taken for one of the defaults');
 }
-// Update takes a flight program from before for the flight program, not for position-hold-pi, whose functions it nearly all
+// It takes a flight program from before for the flight program, not for position-hold-pi, whose functions it nearly all
 // has (2026-12-10: the drone then flew a program that never reads Arm, and said nothing); and it mends such a mix
 {
-  const all = RT_EXAMPLES.map(name => ({ name, ex: JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', name + '.json'), 'utf8')) })), by = n => all.find(e => e.name === n).ex, flight = by('flight-pi'), hold = by('position-hold-pi');
-  for (const e of all) CHECK(rtMadeFrom(e.ex, all).name === e.name && !rtDeadWhy(e.ex.files, rtPanel(e.ex.panel)), `${e.name}: Update knows it, and it reads each of the pilot's controls`);
+  const all = DEFAULTS.programs, by = n => all.find(e => e.id === n).project, flight = by('flight-pi'), hold = by('position-hold-pi');
+  for (const e of all) CHECK(rtMadeFrom(e.project, all).id === e.id && !rtCompile(e.project).errors.length && !!e.name && !!e.about && !rtDeadWhy(e.project.files, rtPanel(e.project.panel)), `${e.id}: Reset knows it, and it reads each of the pilot's controls`);
   const old = JSON.parse(JSON.stringify(flight)), P = JSON.parse(old.panel), C = { ...JSON.parse(old.constants), levelZ: [0.01, 0.02, 0.99], levelX: [1, 0, 0], idle: 0.2, armPeak: 1.3 };
   for (const n of ['flowCorrect', 'flowSpeed', 'flowSpeedNew', 'followShake', 'gyroFilter', 'gyroRecord', 'notch']) delete old.files[n];   // (as it was that morning)
   P.knobs = P.knobs.filter(k => !/^(hold[PID]|gyroHz|dHz|notch|recordGyro|stickSpeed)/.test(k.name)); old.panel = JSON.stringify(P); old.constants = JSON.stringify(C);
-  CHECK(rtLikeness(old, hold) > rtLikeness(old, flight) && rtMadeFrom(old, all).name === 'flight-pi', 'an older flight program is brought up to the flight program');
-  const mix = rtUpdateProject(old, hold).project; CHECK(!rtCompile(mix).errors.length && /Arm and .*nothing/.test(rtDeadWhy(mix.files, rtPanel(mix.panel))), 'the mix: it compiles, and LiftLab says that its Arm does nothing: ' + rtDeadWhy(mix.files, rtPanel(mix.panel)));
-  const u = rtUpdateProject(mix, flight, [hold, by('position-hold')]), K = JSON.parse(u.project.constants), errs = rtCompile(u.project).errors;
-  CHECK(rtMadeFrom(mix, all).name === 'flight-pi' && u.gone.join() === 'hover' && Object.keys(u.project.files).sort().join() === Object.keys(flight.files).sort().join() && Object.keys(flight.files).every(n => u.project.files[n] === flight.files[n]) && !errs.length, 'the mix, updated, is the flight program again ' + JSON.stringify(errs));
+  CHECK(rtLikeness(old, hold) > rtLikeness(old, flight) && rtMadeFrom(old, all).id === 'flight-pi', 'an older flight program is brought up to the flight program');
+  const mix = rtResetProject(old, hold).project; CHECK(!rtCompile(mix).errors.length && /Arm and .*nothing/.test(rtDeadWhy(mix.files, rtPanel(mix.panel))), 'the mix: it compiles, and LiftLab says that its Arm does nothing: ' + rtDeadWhy(mix.files, rtPanel(mix.panel)));
+  const u = rtResetProject(mix, flight, [hold, by('position-hold')]), K = JSON.parse(u.project.constants), errs = rtCompile(u.project).errors;
+  CHECK(rtMadeFrom(mix, all).id === 'flight-pi' && u.gone.join() === 'hover' && Object.keys(u.project.files).sort().join() === Object.keys(flight.files).sort().join() && Object.keys(flight.files).every(n => u.project.files[n] === flight.files[n]) && !errs.length, 'the mix, updated, is the flight program again ' + JSON.stringify(errs));
   CHECK(K.levelZ[0] === 0.01 && K.idle === 0.2 && K.armPeak === 1.3 && JSON.parse(u.project.panel).knobs.map(k => k.name).join() === JSON.parse(flight.panel).knobs.map(k => k.name).join(), 'with the drone\'s calibration and arming, and only its own knobs');
+  // without keeping: the default exactly, with none of the project's own
+  const z = rtResetProject(mix, flight, [], { values: false, own: false }), plain = p => JSON.stringify([Object.entries(p.files).sort(), JSON.parse(p.panel), JSON.parse(p.constants)]);
+  CHECK(rtResetProject(flight, flight, [], { values: false, own: false }).same && plain(z.project) === plain(flight) && z.values.includes('levelZ') && z.gone.join() === 'hover', 'reset keeping nothing: the default exactly, and it says which values go');
+  const toStart = rtResetProject(flight, by('starter'), all.filter(p => p.id !== 'starter').map(p => p.project));
+  CHECK(Object.keys(toStart.project.files).sort().join() === 'armDisarm,tick' && !rtCompile(toStart.project).errors.length, 'from the flight program to the starter: none of its functions are left over: ' + Object.keys(toStart.project.files));
+  CHECK(fs.readdirSync(path.join(DIR, 'programs')).filter(f => f.endsWith('.json')).sort().join() === all.map(p => p.id + '.json').sort().join() && all.some(p => p.id === DEFAULTS.starter), 'the collection: each file is in the index, and each in the index is there');
+  const st = by('starter'); CHECK(!rtCompile(RT_BLANK).errors.length && !rtCompile({ ...st, files: { ...st.files, ...DEFAULTS.functions.library, pi: DEFAULTS.functions.pi } }).errors.length, 'the empty project, the library\'s functions and pi\'s start compile');
   CHECK([...rtReached({ tick: 'function tick() { /* b() */ return a("c()") + st.d }', a: 'x', b: 'x', c: 'x', d: 'x' })].join() === 'tick,a', 'a name in a comment, in quotes or of a value is no call');
 }
 // a Pi program that sets 20 knobs (more than RT_OUT_MAX): its out list is RT_PI_OUT_MAX long (runner/fc/test_rt.c)
@@ -277,29 +287,29 @@ CHECK(tiny.errors.length === 0, 'the smallest tick compiles: ' + JSON.stringify(
 
 // Tags: where LiftLab shows each knob and constant, and what it is. Every program LiftLab ships has each one under one tag
 for (const name of ['flight-pi', 'position-hold-pi', 'position-hold']) {
-  const pr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', name + '.json'), 'utf8')), P = rtPanel(pr.panel), K = JSON.parse(pr.constants), G = rtTagged(P, K), names = new Set(P.tags.map(t => t.name));
+  const pr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', name + '.json'), 'utf8')), P = rtPanel(pr.panel), K = JSON.parse(pr.constants), G = rtTagged(P, K), names = new Set(P.tags.map(t => t.name));
   const loose = [...P.knobs.filter(k => !names.has(k.tag)).map(k => k.name), ...Object.keys(K).filter(n => P.tags.filter(t => t.constants[n]).length !== 1)], gone = P.tags.flatMap(t => Object.keys(t.constants)).filter(n => !Object.hasOwn(K, n));
   CHECK(!loose.length && !gone.length, `${name}: every knob and constant has one tag, and no tag names one that isn't there: ${JSON.stringify([loose, gone])}`);
   CHECK(G.flatMap(g => g.knobs).length === P.knobs.length && G.flatMap(g => g.constants).length === Object.keys(K).length, `${name}: the groups hold each once`);
 }
-const flightPr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json'), 'utf8'));
+const flightPr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json'), 'utf8'));
 // A slider kept where it stands is only where the program starts it: the drone's image is the same, so nothing is sent
 const kept = rtEditValues(flightPr, { knobs: { kp: 1.05, notchHz: 183 } }), imgOf = p => Buffer.from(rtImage(rtCompile(p)).img), setC = rtEditValues(flightPr, { constants: { landSlow: 0.25 } });
 CHECK(JSON.parse(kept.panel).knobs.find(k => k.name === 'kp').value === 1.05 && imgOf(kept).equals(imgOf(flightPr)), 'a kept slider changes the panel, not the image');
 CHECK(JSON.parse(setC.constants).landSlow === 0.25 && setC.panel === flightPr.panel && rtEditValues(flightPr, { constants: { landSlow: JSON.parse(flightPr.constants).landSlow, nothing: 1 } }) === null, 'a constant set; the same value, or one it doesn\'t have: no change');
-// Update: a constant that became a slider hands its value on; a project's own tags stay
+// Reset: a constant that became a slider hands its value on; a project's own tags stay
 const oldC = { ...JSON.parse(flightPr.constants), gyroHz: 110 }, oldP = JSON.parse(flightPr.panel); oldP.knobs = oldP.knobs.filter(k => k.name !== 'gyroHz'); delete oldP.tags;
-const upd = rtUpdateProject({ ...flightPr, constants: JSON.stringify(oldC), panel: JSON.stringify(oldP) }, flightPr).project;
-CHECK(JSON.parse(upd.panel).knobs.find(k => k.name === 'gyroHz').value === 110 && !Object.hasOwn(JSON.parse(upd.constants), 'gyroHz') && JSON.parse(upd.panel).tags.length > 10, 'Update: the gyro filter\'s constant goes on as its slider, and the tags come');
+const upd = rtResetProject({ ...flightPr, constants: JSON.stringify(oldC), panel: JSON.stringify(oldP) }, flightPr).project;
+CHECK(JSON.parse(upd.panel).knobs.find(k => k.name === 'gyroHz').value === 110 && !Object.hasOwn(JSON.parse(upd.constants), 'gyroHz') && JSON.parse(upd.panel).tags.length > 10, 'Reset: the gyro filter\'s constant goes on as its slider, and the tags come');
 for (const name of ['position-hold-pi', 'position-hold', 'flight-pi']) {   // (their self-tests run with the knobs)
-  const pr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', name + '.json'), 'utf8')), all = JSON.parse(pr.panel).knobs.filter(k => k.from !== 'pi' && (k.kind === 'slider' || k.keep));
+  const pr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', name + '.json'), 'utf8')), all = JSON.parse(pr.panel).knobs.filter(k => k.from !== 'pi' && (k.kind === 'slider' || k.keep));
   const to = rtEditValues(pr, { knobs: Object.fromEntries(all.map(k => [k.name, k.kind === 'slider' ? k.min : 1 - k.value])) });
   CHECK(imgOf(to).equals(imgOf(pr)), `${name}: wherever its ${all.length} sliders start, it is the same program for the drone`);
 }
 let badTag = ''; try { rtPanel({ knobs: [{ name: 'a', kind: 'slider', filter: 'nope' }] }); } catch (e) { badTag = e.message; } CHECK(/filter/.test(badTag), 'a filter role that isn\'t one: refused ' + badTag);
 CHECK(rtTagged(rtPanel({ knobs: [{ name: 'a', kind: 'slider' }] }), { b: 1 }).map(g => [g.tab, g.knobs.length, g.constants.length]).flat().filter(x => x === 1).length === 2, 'without tags: the knob and the constant are still shown');
 // A program without tags is grouped by LiftLab's for the same names: each knob and constant once, under the same tag; names of one's own stay loose
-rtTagsKnow(['flight-pi', 'position-hold-pi', 'position-hold'].map(n => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', n + '.json'), 'utf8')).panel));
+rtTagsKnow(DEFAULTS.programs.map(p => p.project.panel), DEFAULTS.oldTags);
 {
   const P = JSON.parse(flightPr.panel), K = { ...JSON.parse(flightPr.constants), rangeGate: 0.3, stickSpeed: 0.5, mine: 1 }, shape = G => JSON.stringify(G.map(g => [g.name, g.tab, g.knobs.map(k => k.name)]));
   const with0 = rtTagged(rtPanel(flightPr.panel), JSON.parse(flightPr.constants)); delete P.tags; for (const k of P.knobs) delete k.tag; P.knobs.push({ name: 'own', kind: 'slider' });

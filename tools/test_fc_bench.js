@@ -7,6 +7,7 @@ require('./lib.js');
 const fs = require('fs'), path = require('path'), vm = require('vm');
 for (const f of ['rt-program.js', 'fc-bench.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 
+const RT_STARTER = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'starter.json'), 'utf8')); delete RT_STARTER.bench;
 let fails = 0;
 const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
 const D = 180 / Math.PI;

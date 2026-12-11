@@ -45,7 +45,7 @@ function tuningBuild(pane, R, pr) {
   if (!has.includes('follow')) {
     const what = has.length ? 'a notch that follows the motors' : 'filter sliders, a notch that follows the motors, and the vibration recording';
     const newer = R.drone && (() => { try { return roles(rtPanel(softwareOf().project.panel).knobs).includes('follow'); } catch (e) { return false; } })();
-    head.append(el('p', { class: 'tune-note', id: 'tuneOlder', text: newer ? `The drone flies an older program than the design, without ${what}. In the FC lab: Send changes to the drone.` : `This program is without ${what}. If it is LiftLab's flight program, the newest has ${has.length ? 'it' : 'them'}: in the FC lab press Update (your constants stay)` + (R.drone ? ', then Send.' : ', then Save.') }),
+    head.append(el('p', { class: 'tune-note', id: 'tuneOlder', text: newer ? `The drone flies an older program than the design, without ${what}. In the FC lab: Send changes to the drone.` : `This program is without ${what}. If it is LiftLab's flight program, the newest has ${has.length ? 'it' : 'them'}: in the FC lab press Reset to defaults (your values stay)` + (R.drone ? ', then Send.' : ', then Save.') }),
       UI.button({ class: 'btn', type: 'button', id: 'tuneLab', text: 'Open the FC lab', onclick: () => openFcLab() }));
   }
   // (the groups with sliders first, then those that are only constants)

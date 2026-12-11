@@ -27,29 +27,18 @@ const nowS = () => performance.now() / 1000;
 const LINK = { TEXT: 0, SETTING: 5, EVENT: 0x81, REPORT: 0x82, TELEM: 0x83, LTEL: 0x85, RT_IN: 16, RT_CTL: 17, RT_TEL: 0x8B, RT_LOG: 0x8C, RT_TRACE: 0x8D,
                PI_TEL: 0xA4, PI_LOG: 0xA5, PI_WHY: 0xA6, PI_KNOBS: 0xA7 };   // (runner/pi/pi_rt.h: the Pi's own program)
 const PI_ONLY = 2;   // a command's argument: for the Pi's program alone (pi_rt.h PI_RT_ONLY)
-// The Pi's program, as a new project's: holds nothing yet; it shows what it gets.
-const PI_STARTER = `function pi(st, s, knobs, dt) {
-  // On the Pi, at the panel's pi.hz (100 a second if it doesn't say). s: the camera's flow (s.flow, or null), the
-  // rangefinder (s.range), the flight controller (s.fc: its state, gyro, acc and the values tick shows, s.fc.show).
-  // out: a value for each knob the panel marks "from": "pi", in its order; tick gets them as knobs.
-  if (st.n == null) st.n = 0;
-  st.n += 1;
-  return { out: [], show: {}, panic: 0 };
-}
-`;
+// LiftLab's defaults (defaults/, rt-program.js rtDefaults), once they're here: what a new project, a new pi and a new
+// library start with. Nothing of them is in this code.
+let DEF = null;
+const piStart = () => DEF?.functions?.pi ?? 'function pi(st, s, knobs, dt) {\n  return { out: [], show: {}, panic: 0 };\n}\n';
 const CTL = { PANIC: 1, CLEAR: 2, RESTART: 3, TRACE: 4, TRIG: 5 };
 const T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, LOOP_US: 4, STEPS: 5, LOG_DROP: 6, KNOB_SEQ: 7, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 };   // rt_core.h RT_T_
 const S_N = 21;
 const SPECIAL = { '#panel': 'panel', '#constants': 'constants', '#bench': 'bench' };
 // The library: functions of the person's own, kept on this computer (not in a project), opened in the editor as 'lib:name'
 const isLib = key => typeof key === 'string' && key.startsWith('lib:');
-const LIB_SEED = {
-  lowpass: 'function lowpass(prev, x, tau, dt) {\n  // A first-order low-pass: prev moves toward x with time constant tau [s].\n  return prev + (x - prev) * clamp(dt / (tau + dt), 0, 1);\n}\n',
-  deadband: 'function deadband(x, w) {\n  // 0 within ±w of 0, then x less w: a stick that rests near the middle reads 0.\n  if (Math.abs(x) <= w) return 0;\n  return x > 0 ? x - w : x + w;\n}\n',
-  slew: 'function slew(prev, x, rate, dt) {\n  // prev toward x, at most rate per second.\n  return prev + clamp(x - prev, -rate * dt, rate * dt);\n}\n',
-};
 const LIBR = {
-  all() { const v = store.get('lib', null); return v && typeof v === 'object' ? v : { ...LIB_SEED }; },
+  all() { const v = store.get('lib', null); return v && typeof v === 'object' ? v : { ...DEF?.functions?.library }; },
   get(name) { return this.all()[name]; },
   set(name, src) { const a = this.all(); a[name] = src; store.set('lib', a); },
   drop(name) { const a = this.all(); delete a[name]; store.set('lib', a); },
@@ -58,7 +47,7 @@ const LIBR = {
 /* ── the project ── */
 let P0 = store.get('project', null);
 if (!P0 || !P0.files || !P0.files.tick) P0 = newProject();
-function newProject() { return { files: { ...RT_STARTER.files }, panel: RT_STARTER.panel, constants: RT_STARTER.constants, bench: JSON.stringify(BENCH_DEFAULT, null, 2) + '\n' }; }
+function newProject() { const p = DEF?.programs.find(d => d.id === DEF.starter)?.project || RT_BLANK; return { bench: JSON.stringify(BENCH_DEFAULT, null, 2) + '\n', ...p, files: { ...p.files } }; }
 // In LiftLab: the design's program, unless the edits here started from the program it has now (then they carry on)
 const designKey = pr => pr ? JSON.stringify({ files: pr.files, panel: pr.panel, constants: pr.constants }) : '';
 if (LL) {
@@ -197,7 +186,7 @@ function fileList() {
   L.append(el('li', { class: 'sep', text: 'Entry' })); row('tick', '★', 'tick', false);
   if (P0.files.pi != null) row('pi', '◆', 'pi (the Pi)', true);
   else { const li = el('li', { class: 'add', role: 'option', tabindex: '0', title: 'A program for the Pi, beside tick: it sets knobs of the flight controller\'s program (docs/fc-runtime.md, Two computers)' }, el('span', { class: 'ico', text: '+' }), el('span', { class: 'nm', text: 'the Pi\'s program' }));
-    const add = () => { P0.files.pi = PI_STARTER; saved(); open('pi'); compileSoon(); };
+    const add = () => { P0.files.pi = piStart(); saved(); open('pi'); compileSoon(); };
     li.addEventListener('click', add); li.addEventListener('keydown', e => { if (e.key === 'Enter') add(); }); L.append(li); }
   const fns = Object.keys(P0.files).filter(k => k !== 'tick' && k !== 'pi').sort();
   L.append(el('li', { class: 'sep', text: `Functions · ${fns.length}` }));
@@ -226,7 +215,7 @@ function newFn() {
   const name = (prompt('The new function\'s name (letters, digits and _, not starting with a digit):', '') || '').trim();
   if (!name) return;
   const why = nameProblem(name); if (why) return alert(why);
-  P0.files[name] = name === 'pi' ? PI_STARTER : `function ${name}(x) {\n  // \n  return x;\n}\n`;
+  P0.files[name] = name === 'pi' ? piStart() : `function ${name}(x) {\n  // \n  return x;\n}\n`;
   saved(); open(name); compileSoon();
 }
 function nameProblem(name, inLib) {
@@ -1080,7 +1069,8 @@ $('wsUrl').value = store.get('url', $('wsUrl').value);
 $('connForm').addEventListener('submit', e => { e.preventDefault(); connect(); });
 for (const b of $('targetSeg').children) b.addEventListener('click', () => setTarget(b.dataset.t));
 $('newFn').addEventListener('click', newFn);
-$('exportBtn').addEventListener('click', () => { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(P0, null, 2)], { type: 'application/json' })), download: 'flight-program.json' }); a.click(); });
+function exportProject() { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(P0, null, 2)], { type: 'application/json' })), download: 'flight-program.json' }); a.click(); }
+$('exportBtn').addEventListener('click', exportProject);
 if (LL && LL.remove) {
   $('dropProj').hidden = false;
   $('dropProj').addEventListener('click', () => { if (!LL.project()) { sys('the design has no program to remove'); return; } if (confirm('Remove the design\'s program? LiftLab\'s flight core flies it in the simulator again (Undo in LiftLab brings the program back). What is on the drone stays.')) { LL.remove(); sys('the design\'s program removed: LiftLab\'s flight core flies it'); } });
@@ -1091,24 +1081,46 @@ $('importIn').addEventListener('change', async e => {
   catch (err) { sys(`${f.name}: ${err.message}`, true); }
   e.target.value = '';
 });
-// Update: the program this project came from, as LiftLab ships it now; the constants' values stay (rtUpdateProject)
-async function updateProject() {
-  const all = [];
-  for (const name of RT_EXAMPLES) { try { const r = await fetch(`examples/fc-ide/${name}.json`, { cache: 'no-cache' }); if (r.ok) all.push({ name, ex: await r.json() }); } catch (e) { /* (counted below) */ } }
-  // (all of them, or it could take the project for the wrong one)
-  if (all.length < RT_EXAMPLES.length) return sys('Update: couldn\'t load LiftLab\'s programs', true);
-  const best = rtMadeFrom(P0, all);
-  if (!best) return sys('Update: this project isn\'t made from one of LiftLab\'s programs: nothing to bring it up to');
-  let u; try { u = rtUpdateProject(P0, best.ex, all.filter(e => e !== best).map(e => e.ex)); } catch (e) { return sys(`Update: the panel or the constants don't read: ${e.message}`, true); }
-  if (!u.functions.length && !u.added.length && !u.dropped.length && !u.panel) return sys(`it is LiftLab's newest ${best.name} already`);
-  const list = [u.functions.length ? `Functions replaced: ${u.functions.join(', ')} (your own edits in these are lost).` : '', u.gone.length ? `Functions removed: ${u.gone.join(', ')} (another program's).` : '', u.panel ? 'The panel gets its new settings.' : '',
-    u.added.length ? `New constants: ${u.added.join(', ')}.` : '', u.dropped.length ? `Constants no longer used: ${u.dropped.join(', ')}.` : '', 'Your constants\' values and the knobs\' starting values stay.'].filter(Boolean);
-  if (!confirm(`Update to LiftLab's newest ${best.name}?\n\n${list.join('\n')}`)) return;
-  P0 = u.project; saved(); open(P0.files[cur] != null ? cur : 'tick'); compile();
-  sys(`updated to LiftLab's newest ${best.name}: ${list.join(' ')} Send it to fly it.`);
+// Reset to defaults: the person picks one of LiftLab's defaults, sees what changes and what stays, and confirms.
+// (the design's own starter too, which LiftLab works out from its motors)
+async function resetList() {
+  const d = await rtDefaults(), own = LL?.starter?.(), list = d.programs.map(p => ({ ...p }));
+  if (own) list.splice(list.findIndex(p => p.id === d.starter), list.some(p => p.id === d.starter) ? 1 : 0, { id: 'design-starter', name: 'This drone\'s starter', about: 'The sticks go straight to its motors, no control: yours to write.', project: own });
+  return list;
 }
-$('updProj').addEventListener('click', updateProject);
-$('newProj').addEventListener('click', () => { if (!confirm('Start again from the starter project? This one is lost unless you exported it.')) return; P0 = newProject(); saved(); open('tick'); compile(); });
+async function resetAsk() {
+  let list; try { list = await resetList(); } catch (e) { return sys(`Reset to defaults: LiftLab's defaults didn't load (${e.message}). Nothing changed.`, true); }
+  const dlg = $('resetDlg'), like = rtMadeFrom(P0, list), box = $('resetList'); let pick = like, r = null, of = null;
+  const show = () => {
+    const keep = { values: $('resetValues').checked, own: $('resetOwn').checked }; r = null; of = P0; let err = '';
+    if (pick) try { r = rtResetProject(P0, pick.project, list.filter(p => p !== pick).map(p => p.project), keep); } catch (e) { err = `The panel or the constants don't read (${e.message}). Untick "Keep my values", or mend them first.`; }
+    if (pick && !r && !keep.values) try { r = rtResetProject({ ...P0, panel: '{}', constants: '{}' }, pick.project, [], keep); err = ''; } catch (e) { err = e.message; }
+    const li = (k, names, bad) => names ? el('li', { class: bad ? 'bad' : null }, el('b', { text: k + ' ' }), names) : null, some = a => a.join(', ');
+    $('resetWhat').replaceChildren(...(!pick ? [el('li', { text: 'Pick a default.' })] : err ? [el('li', { class: 'bad', text: err })] : r.same ? [el('li', { text: 'Your project is this default already.' })] : [
+      li('Replaced:', some(r.functions), true), li('Removed:', some(r.gone), true), li('Kept, yours:', some(r.own)),
+      li('Panel:', r.panel ? 'back to the default\'s' : ''), li('New constants:', some(r.added)), li('Constants removed:', some(r.dropped), true), li('Values reset:', some(r.values), true),
+      li('Bench drone:', r.bench && !LL ? 'back to the default\'s' : '')]).filter(Boolean));
+    $('resetLost').hidden = !(r && !r.same && r.functions.length); $('resetCal').hidden = keep.values || !r?.values.length;
+    $('resetOwnRow').hidden = !pick || !Object.keys(P0.files).some(n => !(n in pick.project.files));
+    $('resetGo').disabled = !r || r.same;
+  };
+  $('resetValues').checked = $('resetOwn').checked = true;
+  box.replaceChildren(...list.map(p => { const i = el('input', { type: 'radio', name: 'resetPick', value: p.id }); i.checked = p === pick; i.addEventListener('change', () => { pick = p; show(); });
+    return el('label', { class: 'ide-reset-opt' }, i, el('span', {}, el('b', { text: p.name }), p === like ? el('em', { text: 'closest to yours' }) : null, el('small', { text: p.about }))); }));
+  $('resetValues').onchange = $('resetOwn').onchange = show; $('resetExport').onclick = exportProject;
+  $('resetGo').onclick = () => {
+    if (!r || r.same) return;
+    if (of !== P0) { show(); return; }   // (the project changed under the dialog, in another tab: shown again first)
+    P0 = r.project; saved(); open(P0.files[cur] != null || SPECIAL[cur] ? cur : 'tick'); compile(); dlg.close();
+    sys(`reset to ${pick.name}. ${LL ? 'Save it to the design, or send it to the drone, to fly it' : 'Send it to fly it'}: the drone still has what it had.`);
+  };
+  show(); dlg.showModal();
+}
+$('resetProj').addEventListener('click', resetAsk); $('resetCancel').addEventListener('click', () => $('resetDlg').close());
+$('newProj').addEventListener('click', async () => {
+  try { DEF = await rtDefaults(); } catch (e) { return sys(`New: LiftLab's defaults didn't load (${e.message}). Nothing changed.`, true); }
+  if (!confirm('Start again from the starter project? This one is lost unless you exported it.')) return; P0 = newProject(); saved(); open('tick'); compile();
+});
 const ta = $('code');
 ta.addEventListener('input', onCode);
 ta.addEventListener('scroll', () => { $('gutter').scrollTop = ta.scrollTop; highlight(); });
@@ -1140,7 +1152,7 @@ $('resetBtn').addEventListener('click', () => { if (!B0) return; benchPlay(false
 $('panicBtn').addEventListener('click', () => { knobLog('Stop'); panicAll(); });
 $('clearBtn').addEventListener('click', () => { knobLog('Run'); clearPanic(); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); panicAll(); }
+  if (e.key === 'Escape') { e.preventDefault(); if ($('resetDlg').open) $('resetDlg').close(); panicAll(); }   // (Esc stops the motors whatever is open)
   else if (e.key === 'F8') { e.preventDefault(); if (target === 'bench') $('playBtn').click(); }
   else if (e.key === 'F10') { e.preventDefault(); stepLine(); }
 });
@@ -1187,6 +1199,11 @@ setTarget(target); open(cur); compile(); dock('console'); setTarget(target);
 sys(LL ? 'FC lab follows the drone selected in LiftLab. The header shows whether it is simulated or connected to hardware.'
   : 'the FC lab: write tick and your functions, Run on bench to try them on a simulated drone, then Send to drone (the ESP32\'s runtime, through the Pi). docs/fc-runtime.md');
 setInterval(refresh, 100);
+// The defaults, as they come: the library's, and the starter where there is no program yet
+rtDefaults().then(d => {
+  DEF = d; libList(); if (designKey(P0) !== designKey(RT_BLANK)) return;
+  P0 = newProject(); saved(); open(srcOf(cur) != null ? cur : 'tick'); compile();
+}).catch(e => sys(`LiftLab's defaults didn't load (${e.message}): reload the page to have the starter and the library`, true));
 // LiftLab, on opening the lab again: the design's program now. Edits made here from the program it had carry on;
 // if it changed meanwhile (another design, an undo), the lab takes it (asking first if there are edits not saved).
 function design(dp) {

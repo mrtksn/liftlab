@@ -22,7 +22,7 @@ try{
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   await page.evaluate(async()=>{
-    const p=await (await fetch('/examples/fc-ide/flight-pi.json')).json();
+    const p=await (await fetch('/defaults/programs/flight-pi.json')).json();
     localStorage.setItem('fcide.sent',JSON.stringify({files:p.files,panel:p.panel,constants:p.constants}));
     const prog=dlLoadSent(),nS=prog.C.panel.show.length,HZ=200,W=window.WebSocket;
     window.KN=[];

@@ -3,7 +3,7 @@ name: Tests
 # run without --all, it runs only what a change touched).
 on:
   push:
-    paths: ['examples/**', 'runner/**', 'js/**', 'css/**', 'index.html', 'fc-ide.html', 'fc-lab.html', 'tools/**', 'firmware/manifest.json', '.github/workflows/tests.yml']
+    paths: ['defaults/**', 'runner/**', 'js/**', 'css/**', 'index.html', 'fc-ide.html', 'fc-lab.html', 'tools/**', 'firmware/manifest.json', '.github/workflows/tests.yml']
   workflow_dispatch:
 concurrency:
   group: tests-${{ github.ref }}

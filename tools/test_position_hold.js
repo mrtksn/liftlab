@@ -1,4 +1,4 @@
-// The FC IDE's position-hold example (examples/fc-ide/position-hold.json) on the bench (js/fc-bench.js): it compiles
+// The FC IDE's position-hold example (defaults/programs/position-hold.json) on the bench (js/fc-bench.js): it compiles
 // within the ESP32 runtime's limits, calibrates, hovers level, holds its place on optical flow against a push, lets
 // go to level when tracking is lost (dark), and takes up hold again a second after tracking comes back.
 // A pilot holds the height with the throttle (the example leaves height to the slider).
@@ -12,7 +12,7 @@ let fails = 0;
 const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
 const D = 180 / Math.PI;
 
-const proj = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', 'position-hold.json'), 'utf8'));
+const proj = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'position-hold.json'), 'utf8'));
 const C = rtCompile(proj);
 CHECK(!C.errors.length, 'it compiles: ' + JSON.stringify(C.errors || []));
 if (C.errors.length) process.exit(1);

@@ -1,4 +1,4 @@
-// Flying by commands (examples/fc-ide/position-hold-pi.json, the Pi's flyCommands) on the bench (js/fc-bench.js):
+// Flying by commands (defaults/programs/position-hold-pi.json, the Pi's flyCommands) on the bench (js/fc-bench.js):
 // three channels, each on its own: turn (degrees at a speed, then it holds there), forward/back and sideways (a speed
 // for some seconds, along the drone's own axes). A new command on a channel replaces what it was doing, one of 0 ends
 // it, Stop ends all three. A turn and a forward move together fly an arc; ending the move mid-turn lets the turn go on.
@@ -12,7 +12,7 @@ let fails = 0;
 const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
 const D = 180 / Math.PI;
 
-const proj = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', 'position-hold-pi.json'), 'utf8'));
+const proj = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'position-hold-pi.json'), 'utf8'));
 const C = rtCompile(proj);
 CHECK(!C.errors.length, 'it compiles: ' + JSON.stringify(C.errors || []));
 if (C.errors.length) process.exit(1);

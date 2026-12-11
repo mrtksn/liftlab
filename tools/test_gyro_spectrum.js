@@ -37,7 +37,7 @@ const record = F => { F.mark(); F.press('recordGyro'); F.run(2.2); let r = null;
 // What is left of a shake after the program's filters (its st.w and st.wD, here from the filter function on its own) is what
 // response() says, at each slider
 {
-  const src = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json'), 'utf8')).files;
+  const src = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json'), 'utf8')).files;
   const add = (a, b) => a.map((x, i) => x + b[i]), sub = (a, b) => a.map((x, i) => x - b[i]), scl = (a, k) => a.map(x => x * k), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const f = new Function('add', 'sub', 'scl', 'clamp', src.notch + src.followShake + src.gyroFilter + '; return gyroFilter;')(add, sub, scl, clamp);
   let worst = 0, late = 0;
@@ -68,7 +68,7 @@ for (const [what, k] of [['the lowest low-passes and the widest notch at its low
 }
 // The notch that follows the motors (followShake): on the program's own function first. Each: the shaking there [Hz] over time, its size
 {
-  const pr = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'examples', 'fc-ide', 'flight-pi.json'), 'utf8')), C = JSON.parse(pr.constants);
+  const pr = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json'), 'utf8')), C = JSON.parse(pr.constants);
   const add = (a, b) => a.map((x, i) => x + b[i]), sub = (a, b) => a.map((x, i) => x - b[i]), scl = (a, k) => a.map(x => x * k), dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const follow = new Function('add', 'sub', 'scl', 'dot', 'clamp', 'C', pr.files.followShake + '; return followShake;')(add, sub, scl, dot, clamp, C);
   // (under it the flying: 60 °/s at 1.5 Hz and 15 at 6)

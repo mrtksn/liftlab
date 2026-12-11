@@ -47,44 +47,8 @@ const RT_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const RT_RESERVED = new Set(['tick', 'log', 'trace', 'Math', 'Array', 'C', 'G', 'D2R', 'R2D', 'st', 's', 'knobs', 'dt',
   ...Object.keys(typeof RN_KERNELS !== 'undefined' ? RN_KERNELS : {}), ...Object.keys(typeof RN_HELPERS !== 'undefined' ? RN_HELPERS : {})]);
 
-// A new project: tick, armDisarm, a panel with the arm switch and a throttle slider, and the constants they use. No
-// control yet: armed, every motor gets the slider's throttle. The rest is yours to write.
-const RT_STARTER = {
-  files: {
-    tick: `function tick(st, s, knobs, dt) {
-  // Every loop (1000 times a second). s: the sensors (chip axes), knobs: the panel, st: memory between calls.
-  // Return a pulse for each output [µs], the values to show, and panic: 1 to stop everything.
-  const armed = armDisarm(st, knobs.arm, knobs.throttle);
-  const u = armed ? knobs.throttle : 0;
-  const us = C.escMin + u * (C.escMax - C.escMin);
-  return { out: [us, us, us, us], show: { armed: armed, u: u }, panic: 0 };
-}
-`,
-    armDisarm: `function armDisarm(st, sw, throttle) {
-  // Arms when the switch goes on with the throttle at the bottom; the switch off disarms.
-  // Disarmed, tick sends the ESCs their minimum pulse: that's how an ESC arms itself, too.
-  if (st.armed == null) { st.armed = 0; st.was = 1; }   // (a switch already on at the start doesn't arm)
-  if (sw < 0.5) st.armed = 0;
-  else if (!st.armed && st.was < 0.5 && throttle < 0.05) st.armed = 1;
-  st.was = sw;
-  return st.armed;
-}
-`,
-  },
-  panel: `{
-  "knobs": [
-    { "name": "arm", "kind": "switch" },
-    { "name": "throttle", "kind": "slider", "min": 0, "max": 1, "step": 0.01, "value": 0 }
-  ],
-  "show": ["armed", "u"]
-}
-`,
-  constants: `{
-  "escMin": 1000,
-  "escMax": 2000
-}
-`,
-};
+// An empty project: no output, so the motors stay stopped. What LiftLab ships is in defaults/, not here (rtDefaults).
+const RT_BLANK = { files: { tick: 'function tick(st, s, knobs, dt) {\n  return { out: [], show: {}, panic: 0 };\n}\n' }, panel: '{ "knobs": [], "show": [] }\n', constants: '{}\n' };
 
 // A design's starter (software.js designStarter; every preset ships one): the sticks straight to the motors through a
 // mixer worked out from the design, and nothing else. outs: the flight controller's outputs in the runtime's order
@@ -137,6 +101,16 @@ function rtStarterFor(outs) {
 ${sv.length ? `  for (let i = 0; i < ${sv.length}; i++) out.push(C.servoCenter[i]);   // (the servos held straight)\n` : ''}  return { out: out, show: { armed: armed, throttle: knobs.throttle }, panic: 0 };
 }
 `;
+  const armDisarm = `function armDisarm(st, sw, throttle) {
+  // Arms when the switch goes on with the throttle at the bottom; the switch off disarms.
+  // Disarmed, tick sends the ESCs their minimum pulse: that's how an ESC arms itself, too.
+  if (st.armed == null) { st.armed = 0; st.was = 1; }   // (a switch already on at the start doesn't arm)
+  if (sw < 0.5) st.armed = 0;
+  else if (!st.armed && st.was < 0.5 && throttle < 0.05) st.armed = 1;
+  st.was = sw;
+  return st.armed;
+}
+`;
   const panel = `{
   "knobs": [
     { "name": "arm", "kind": "switch", "label": "Arm" },
@@ -150,7 +124,7 @@ ${sv.length ? `  for (let i = 0; i < ${sv.length}; i++) out.push(C.servoCenter[i
   "show": ["armed", "throttle"]
 }
 `;
-  return { files: { tick, armDisarm: RT_STARTER.files.armDisarm }, panel, constants };
+  return { files: { tick, armDisarm }, panel, constants };
 }
 
 // The knobs made safe (Stop, panic, a new program): the switches off but those marked keep, the throttle stick and
@@ -192,18 +166,10 @@ function rtTags(list) {
   return out;
 }
 // A program without tags (written before there were any, or by hand) is grouped all the same: its knobs and constants
-// that LiftLab's own programs have too go under the tags those give them. Those programs are examples/fc-ide/NAME.json,
-// so a page loads them once (rtTagsLoad); and the names older versions of them had:
-const RT_TAGS_OLD = {
-  'Height sensing': { rangeGate: 'a range reading further off than this is doubted [m]', rangeTrust: 'doubted for this long, it counts after all [s]' },
-  'Level': { maxTilt: 'the most it leans [rad]' },
-  'Stick strength': { stickYawRate: 'turning at full stick [rad/s]', stickSpeed: 'speed at full stick [m/s]', padSpeed: 'speed at full stick [m/s]', padLean: 'the most the sticks lean it while it holds its place [rad]' },
-  'Safety': { linkLand: 'lands this long after the page went quiet [s]' },
-  'Motors and arming': { armEach: 'each motor\'s own time to start [s]', armStagger: 'between one motor\'s start and the next [s]', armRamp: 'a motor\'s rise to armSpin [s]', armSpin: 'the throttle the motors start at', armKick: 'held there after the last one started [s]', armDrop: 'and down to idle in [s]' },
-  'Set by the Pi': { tuneOn: '', useTuned: '' },
-};
+// that LiftLab's own programs have too go under the tags those give them. Those programs are LiftLab's
+// defaults, so a page loads them once (rtTagsLoad); with them come the names older versions of them had (oldTags).
 const RT_KNOWN = { tags: [], knobs: new Map(), n: 0 };   // (n goes up when they are loaded: draw the groups again)
-function rtTagsKnow(panels) {
+function rtTagsKnow(panels, oldTags = {}) {
   const tags = [], knobs = new Map(), had = new Set();
   for (const text of panels) {
     let p; try { p = rtPanel(text); } catch (e) { continue; }
@@ -213,15 +179,14 @@ function rtTagsKnow(panels) {
     }
     for (const k of p.knobs) if (k.tag && !knobs.has(k.name)) knobs.set(k.name, { tag: k.tag, label: k.label });
   }
-  for (const [name, own] of Object.entries(RT_TAGS_OLD)) {
+  for (const [name, own] of Object.entries(oldTags)) {
     const to = tags.find(t => t.name === name); if (!to) continue;
     for (const n in own) { if (!had.has(n)) { had.add(n); to.constants[n] = own[n]; } if (!knobs.has(n)) knobs.set(n, { tag: name, label: n }); }
   }
   Object.assign(RT_KNOWN, { tags, knobs, n: RT_KNOWN.n + 1 });
 }
 let rtTagsComing = null;
-const rtTagsLoad = () => rtTagsComing ||= Promise.all(RT_EXAMPLES.map(n => fetch(`examples/fc-ide/${n}.json`, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null)))
-  .then(all => { const got = all.filter(Boolean); if (got.length) rtTagsKnow(got.map(p => p.panel)); else rtTagsComing = null; });   // (none came: ask again the next time)
+const rtTagsLoad = () => rtTagsComing ||= rtDefaults().then(d => rtTagsKnow(d.programs.map(p => p.project.panel), d.oldTags)).catch(() => { rtTagsComing = null; });   // (they didn't come: ask again the next time)
 // The panel with LiftLab's tags, if it has none of its own and they are known; else as it is
 function rtTagsFor(panel, C = {}) {
   if ((panel.tags || []).length || !RT_KNOWN.tags.length) return panel;
@@ -354,8 +319,17 @@ function rtAdoptKnobs(panel, knobs, values) {
   panel.knobs.forEach((k, i) => { if (k.kind !== 'button') knobs[k.name] = values[i]; });
   return true;
 }
-/* ── a project made from one of the examples, brought up to the example as it is now ── */
-const RT_EXAMPLES = ['flight-pi', 'position-hold-pi', 'position-hold'];   // (examples/fc-ide/NAME.json)
+/* ── LiftLab's defaults: the collection it ships, defaults/ ──
+   defaults/index.json lists the programs ({ id, name, about }: defaults/programs/ID.json, as the FC lab exports them),
+   which of them a new project starts from (starter), the functions a new library and a new pi() start with, and the
+   names older versions of the programs used (oldTags). To ship another program: its file, and a line in the index. */
+let rtDefaultsComing = null;
+function rtDefaults() {
+  const get = async f => { const r = await fetch(`defaults/${f}`, { cache: 'no-cache' }); if (!r.ok) throw new Error(`defaults/${f}: ${r.status}`); return r.json(); };
+  return rtDefaultsComing ||= get('index.json').then(async ix => ({ ...ix, programs: await Promise.all(ix.programs.map(async p => ({ ...p, project: await get(`programs/${p.id}.json`) }))) }))
+    .catch(e => { rtDefaultsComing = null; throw e; });   // (all of them or none; asked again the next time)
+}
+/* ── a project set back to one of the defaults ── */
 const rtText = x => typeof x === 'string' ? x : JSON.stringify(x ?? {});
 const rtSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // How much of the example the project has: the share of its functions, by name, and of its knobs
@@ -363,13 +337,13 @@ function rtLikeness(mine, ex) {
   const share = (a, b) => b.length ? b.filter(n => a.includes(n)).length / b.length : 1, knobs = p => { try { return (JSON.parse(rtText(p.panel)).knobs || []).map(k => k.name); } catch (e) { return []; } };
   return Math.min(share(Object.keys(mine.files), Object.keys(ex.files)), share(knobs(mine), knobs(ex)));
 }
-// Which of the examples ([{ name, ex }]) a project was made from, or null: of those it has most of, the one with the
-// least between them both ways. (What the project has and the example lacks counts too: the flight program holds nearly
-// all of position-hold-pi, and an older one was updated to that on 2026-12-10: its Arm then did nothing.)
-function rtMadeFrom(mine, examples) {
+// Which of the defaults (rtDefaults' programs) a project looks made from, or null: of those it has most of, the one with
+// the least between them both ways. (What the project has and the default lacks counts too: the flight program holds
+// nearly all of position-hold-pi.) Only a suggestion: the person picks.
+function rtMadeFrom(mine, programs) {
   const names = p => { let k = []; try { k = JSON.parse(rtText(p.panel)).knobs || []; } catch (e) { /* (no knobs) */ } return [...Object.keys(p.files).map(n => 'f ' + n), ...k.map(x => 'k ' + x.name)]; };
-  const a = names(mine), both = ex => { const b = names(ex); return 2 * b.filter(n => a.includes(n)).length / (a.length + b.length || 1); };
-  let best = null; for (const e of examples) if (rtLikeness(mine, e.ex) >= 0.6) { const like = both(e.ex); if (!best || like > best.like) best = { ...e, like }; }
+  const a = names(mine), both = p => { const b = names(p); return 2 * b.filter(n => a.includes(n)).length / (a.length + b.length || 1); };
+  let best = null, like = 0; for (const d of programs) if (rtLikeness(mine, d.project) >= 0.6 && both(d.project) > like) { best = d; like = both(d.project); }
   return best;
 }
 // A function's code without its comments and what is in quotes; the functions tick and pi get to, by name.
@@ -383,27 +357,29 @@ function rtReached(files) {
 // nothing would say so. In words, or ''.
 function rtDeadWhy(files, panel) {
   const code = [...rtReached(files)].map(n => rtBare(files[n])).join('\n'), dead = (panel?.knobs || []).filter(k => k.pilot && !new RegExp(`\\b${k.name}\\b`).test(code)).map(k => k.label || k.name);
-  return dead.length ? `${dead.join(' and ')} ${dead.length > 1 ? 'do' : 'does'} nothing: this program never reads ${dead.length > 1 ? 'them' : 'it'}. Press Update in the FC lab, then send it` : '';
+  return dead.length ? `${dead.join(' and ')} ${dead.length > 1 ? 'do' : 'does'} nothing: this program never reads ${dead.length > 1 ? 'them' : 'it'}. Press Reset to defaults in the FC lab, then send it` : '';
 }
-// The example's functions, with what is this drone's own kept: the constants' values (its calibration, its ESCs, its
-// arming), the knobs' starting values, and any function, constant and knob the example doesn't have but the program
-// still uses. others: LiftLab's other programs; a function of theirs that nothing calls any more goes (a project that
-// was updated to the wrong one). Returns { project, functions: the ones that change, gone: those that go, added,
-// dropped: constants }.
-function rtUpdateProject(mine, ex, others = []) {
-  const files = { ...mine.files, ...ex.files }, before = rtReached(mine.files), after = rtReached(files);
-  const gone = Object.keys(files).filter(n => !(n in ex.files) && before.has(n) && !after.has(n) && others.some(o => o.files[n] === files[n]));
+// The project set back to a default (ex). keep.values: the constants' values (its calibration, its ESCs, its arming) and
+// the knobs' starting values stay. keep.own: functions the default doesn't have stay, but for those of LiftLab's other
+// programs (others) that nothing calls any more, and for pi. A constant or a knob the default doesn't have stays while the code uses
+// it. Returns { project, functions: those that change, gone: those that go, own: the ones kept beside the default's,
+// added, dropped: constants, panel, bench, same: nothing changes }.
+function rtResetProject(mine, ex, others = [], keep = { values: true, own: true }) {
+  // (pi is an entry, as tick is: it goes with the program it was of, or the Pi would fly on beside another one)
+  const files = { ...mine.files, ...ex.files }, left = { ...files }; if (!('pi' in ex.files)) delete left.pi;
+  const before = rtReached(mine.files), after = rtReached(left);
+  const gone = Object.keys(files).filter(n => !(n in ex.files) && (!keep.own || n === 'pi' || before.has(n) && !after.has(n) && others.some(o => o.files[n] === files[n])));
   for (const n of gone) delete files[n];
   const code = Object.values(files).join('\n'), uses = (of, n) => new RegExp(`\\b${of}\\.${n}\\b`).test(code);
   const C0 = JSON.parse(rtText(mine.constants) || '{}'), C1 = JSON.parse(rtText(ex.constants) || '{}'), C = {};
-  for (const k in C1) C[k] = k in C0 ? C0[k] : C1[k];
+  for (const k in C1) C[k] = keep.values && k in C0 ? C0[k] : C1[k];
   for (const k in C0) if (!(k in C1) && uses('C', k)) C[k] = C0[k];
-  const P0 = JSON.parse(rtText(mine.panel) || '{}'), P1 = JSON.parse(rtText(ex.panel) || '{}'), was = Object.fromEntries((P0.knobs || []).map(k => [k.name, k]));
+  const P0 = JSON.parse(rtText(mine.panel) || '{}'), P1 = JSON.parse(rtText(ex.panel) || '{}'), was = keep.values ? Object.fromEntries((P0.knobs || []).map(k => [k.name, k])) : {};
   const knobs = (P1.knobs || []).map(k => { const m = was[k.name]; return m && m.value !== undefined && m.value !== k.value && (m.kind || 'slider') === (k.kind || 'slider') && m.from === k.from ? { ...k, value: m.value }
     // (a constant that is a slider now: its value goes on as the slider's)
-    : !m && !(k.name in C1) && k.name in C0 && (k.kind || 'slider') === 'slider' && !k.from && Number.isFinite(C0[k.name]) ? { ...k, value: Math.min(k.max ?? 1, Math.max(k.min ?? 0, C0[k.name])) } : k; });
+    : keep.values && !m && !(k.name in C1) && k.name in C0 && (k.kind || 'slider') === 'slider' && !k.from && Number.isFinite(C0[k.name]) ? { ...k, value: Math.min(k.max ?? 1, Math.max(k.min ?? 0, C0[k.name])) } : k; });
   for (const k of P0.knobs || []) if (!knobs.some(x => x.name === k.name) && uses('knobs', k.name)) knobs.push(k);
-  // the tags: the example's, and the project's own where its own knobs and constants were
+  // the tags: the default's, and the project's own where its own knobs and constants were
   const tags = (P1.tags || []).map(t => ({ ...t })), known = new Set(tags.flatMap(t => Object.keys(Array.isArray(t.constants) ? Object.fromEntries(t.constants.map(n => [n, 1])) : t.constants || {})));
   for (const t of P0.tags || []) {
     const own = Object.entries(Array.isArray(t.constants) ? Object.fromEntries(t.constants.map(n => [n, ''])) : t.constants || {}).filter(([n]) => n in C && !known.has(n));
@@ -412,9 +388,12 @@ function rtUpdateProject(mine, ex, others = []) {
     if (own.length) to.constants = { ...(Array.isArray(to.constants) ? Object.fromEntries(to.constants.map(n => [n, ''])) : to.constants), ...Object.fromEntries(own) };
   }
   const panel = rtSame(knobs, P1.knobs) && rtSame(tags, P1.tags || []) ? rtText(ex.panel) : JSON.stringify({ ...P1, ...(tags.length ? { tags } : {}), knobs }, null, 2) + '\n';
-  return { project: { ...mine, files, panel, constants: rtSame(C, C0) ? rtText(mine.constants) : JSON.stringify(C, null, 2) + '\n' },
-           functions: Object.keys(ex.files).filter(n => mine.files[n] !== ex.files[n]), gone, added: Object.keys(C).filter(k => !(k in C0)), dropped: Object.keys(C0).filter(k => !(k in C)),
-           panel: !rtSame(JSON.parse(panel), P0) };
+  const constants = rtSame(C, C0) ? rtText(mine.constants) : rtSame(C, C1) ? rtText(ex.constants) : JSON.stringify(C, null, 2) + '\n';
+  const r = { project: { ...mine, files, panel, constants, ...(!keep.values && ex.bench != null ? { bench: ex.bench } : {}) },
+    functions: Object.keys(ex.files).filter(n => mine.files[n] !== ex.files[n]), gone, own: Object.keys(files).filter(n => !(n in ex.files)),
+    added: Object.keys(C).filter(k => !(k in C0)), dropped: Object.keys(C0).filter(k => !(k in C)), values: Object.keys(C).filter(k => k in C0 && !rtSame(C[k], C0[k])),
+    panel: !rtSame(JSON.parse(panel), P0), bench: !keep.values && ex.bench != null && rtText(ex.bench) !== rtText(mine.bench) };
+  return { ...r, same: !r.panel && !r.bench && !['functions', 'gone', 'added', 'dropped', 'values'].some(k => r[k].length) };
 }
 // Why a panel's knobs don't get through this Pi's dfb_pi (lab_tap.h 'i' flag 16; before 2026-12-10 it dropped a knob frame
 // over 200 bytes, so a program with more than 49 knobs never ran), or ''. info: what the Pi said of itself, null: nothing yet
@@ -717,4 +696,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtSleepFrom, rtSleepMsg, rtTagged, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, RT_EXAMPLES, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtUpdateProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STARTER, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtSleepFrom, rtSleepMsg, rtTagged, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

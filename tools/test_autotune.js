@@ -1,4 +1,4 @@
-// Auto-tune of roll and pitch (examples/fc-ide/position-hold-pi.json, docs/autotune.md) on the bench (js/fc-bench.js):
+// Auto-tune of roll and pitch (defaults/programs/position-hold-pi.json, docs/autotune.md) on the bench (js/fc-bench.js):
 // the flight controller's relays (relayAxis) swing the hovering drone a little, the Pi's program (autotunePi) fits each
 // axis' model from the swings and designs the gains, which then fly. Checked: it fits within both runtimes, refuses
 // when not hovering, measures the bench drone's real control power, lag and delay, its gains fly at least as well as
@@ -16,7 +16,7 @@ const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
 const D = 180 / Math.PI;
 const near = (x, want, tol) => Math.abs(x - want) <= tol * Math.abs(want);
 
-const proj0 = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', 'position-hold-pi.json'), 'utf8'));
+const proj0 = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'position-hold-pi.json'), 'utf8'));
 const C0 = rtCompile(proj0);
 CHECK(!C0.errors.length, 'it compiles: ' + JSON.stringify(C0.errors || []));
 if (C0.errors.length) process.exit(1);

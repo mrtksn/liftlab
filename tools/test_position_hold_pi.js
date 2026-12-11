@@ -1,4 +1,4 @@
-// The position hold on two computers (examples/fc-ide/position-hold-pi.json) on the bench (js/fc-bench.js): the
+// The position hold on two computers (defaults/programs/position-hold-pi.json) on the bench (js/fc-bench.js): the
 // flight controller levels and leans as the knobs leanRoll and leanPitch say; the Pi's program (pi) sets them, holding
 // the drone's place on the camera's flow. It compiles within both runtimes' limits, calibrates, hovers, holds its
 // heading against a steady twist (the gyro alone, no compass), holds against
@@ -14,7 +14,7 @@ let fails = 0;
 const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
 const D = 180 / Math.PI;
 
-const proj = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'fc-ide', 'position-hold-pi.json'), 'utf8'));
+const proj = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'position-hold-pi.json'), 'utf8'));
 const C = rtCompile(proj);
 CHECK(!C.errors.length, 'it compiles: ' + JSON.stringify(C.errors || []));
 if (C.errors.length) process.exit(1);

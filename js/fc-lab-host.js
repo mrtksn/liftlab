@@ -139,6 +139,7 @@ window.liftlabLab = {
   project() { const sw = softwareOf(); return sw ? sw.project : null; },
   // (connected: what was sent to the drone becomes the design's, and the simulator, waiting behind the drone, takes it at the disconnect)
   save(p) { if(!LAB.id)return false;setSoftware(p, 'software', droneOn()); return !!softwareOf(); },
+  starter() { const sw = LAB.id ? designStarter() : null; return sw ? sw.project : null; },   // (what this design's motors need: one of Reset to defaults' choices)
   why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
   // the design without a program of its own: LiftLab's flight core flies it again (Undo brings it back)
   remove() { if (LAB.id && softwareOf()) setSoftware(null, 'software', droneOn()); },

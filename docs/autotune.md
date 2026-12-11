@@ -1,6 +1,6 @@
 # Auto-tune: roll and pitch gains from the drone's own swings
 
-`examples/fc-ide/position-hold-pi.json` can tune its own roll and pitch gains in flight. Press **Auto-tune** while it
+`defaults/programs/position-hold-pi.json` can tune its own roll and pitch gains in flight. Press **Auto-tune** while it
 hovers. For about 6–10 s it rocks the drone gently on both axes, a degree or so. From those swings it measures how the
 drone answers, then designs P, I and D for each axis. The new gains fly at once. The sliders take over again if you
 move a P, I or D slider, press the button during a tune, or the drone tips past 15° in the 10 s after a tune.

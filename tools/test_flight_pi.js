@@ -1,4 +1,4 @@
-// The flight program (examples/fc-ide/flight-pi.json, docs/flight-program.md) on the bench (js/fc-bench.js), with a
+// The flight program (defaults/programs/flight-pi.json, docs/flight-program.md) on the bench (js/fc-bench.js), with a
 // rangefinder that reads only from 0.5 m, as the real drone's. The Pi flies the flight (arming, the motor test,
 // lift-off, the height, landing, auto-tune); the ESP32 keeps it level and safe. It fits both runtimes; calibrates;
 // refuses to arm when it shouldn't; arms the motors individually or together; lifts off on the accelerometer, the

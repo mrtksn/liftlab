@@ -32,7 +32,7 @@ try{
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   const go=(fn,a)=>page.evaluate(fn,a),shot=async n=>{if(shots){await page.screenshot({path:path.join(shots,n+'.png')});await page.locator('#flogSec').screenshot({path:path.join(shots,n+'-card.png')}).catch(()=>{});}},ok=s=>console.log('  ok   '+s);
-  await go(async()=>{const p=await fetch('/examples/fc-ide/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');UI_PANELS.readouts.select('flight');});
+  await go(async()=>{const p=await fetch('/defaults/programs/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');UI_PANELS.readouts.select('flight');});
   await page.waitForTimeout(600);assert.match(await page.locator('#flogNote').textContent(),/Connect to the drone/);await shot('1-off');
   await go(()=>dlConnect('ws://127.0.0.1:14581/lab'));await page.waitForFunction(()=>DL.rt&&DL.rt.tel&&FLOG.st,null,{timeout:8000});ok('connected: the Pi says what it keeps');
   assert.strictEqual(await page.locator('#flogMb').inputValue(),'10');
