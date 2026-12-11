@@ -1,10 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},RN_TASK_FORMULAS:{},Map,Set});
-for(const file of ['defaults-data','board-hardware','hardware','driver-presets','boards','part-geometry','designs','software']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
+for(const file of ['defaults-data','board-hardware','hardware','driver-presets','boards','link','part-geometry','designs','software']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
 vm.runInContext('this.api={hardwareOverview,hardwareOwner,hardwarePart,hardwarePlan,hardwareSettings,fixComputers,readDesignFile,partAssetsDecode,DRIVER_PRESETS};',ctx);
 const A=ctx.api;
-const C={boards:[{id:1,kind:'s3',name:'FC',tasks:['core','tlm']},{id:2,kind:'pizero',name:'Pi',tasks:['nav']}]};
+const C={boards:[{id:1,kind:'s3',name:'FC',tasks:['core']},{id:2,kind:'pizero',name:'Pi',tasks:['nav']}]};
 const parts=[...Array.from({length:4},(_,i)=>({id:i+1,type:'motor',name:'M'+i,pos:[0,0,0]})),...['imu','baro','mag','fix'].map((kind,i)=>({id:i+5,type:'sensor',kind,name:kind,pos:[0,0,0]}))];
 assert.equal(A.hardwareOwner(C,parts[7]).id,2);
 let p=A.hardwarePlan(C,parts,C.boards[0]);assert.equal(p.errors.length,0);
@@ -90,44 +90,19 @@ const next=fixed.nextBoardId;fixed.boards.push({id:next,kind:'pizero2',tasks:[]}
 const wide={...p,servoConfigs:Array.from({length:8},()=>({center:1500,scale:636.6197723675814})),sensors:{mag:{driver:'hmc',address:30,matrix:[.123456789123456,.99187657831231,0,-.99187657831231,.123456789123456,0,0,0,1]}}};assert.ok(A.hardwareSettings(wide).every(line=>Buffer.byteLength(line)<=127),'settings must fit RN_LINK_SETTING frames');
 const src=fs.readFileSync('runner/fc/esp32/main/custom_sensors.h','utf8');assert.equal(src,A.DRIVER_PRESETS['10dof'].code);
 console.log('Hardware wiring checks passed: bus/GPIO conflicts, profiles/addresses, disconnection, calibration, C source persistence, stable board IDs.');
-vm.runInContext('this.more={hardwarePinClaims,piLatchSettings,groundHardware,groundHardwareSettings,groundHardwareErrors};',ctx);
+vm.runInContext('this.more={hardwarePinClaims};',ctx);
 const M=ctx.more;
-C.ground={kind:'s3',name:'Command module'};
-C.wiring.boards[1].batteryPin=1;C.wiring.boards[1].batteryDivider=11;C.wiring.boards[1].crsfRx=2;C.wiring.boards[1].crsfTx=21;
+C.wiring.boards[1].batteryPin=1;C.wiring.boards[1].batteryDivider=11;
 p=A.hardwarePlan(C,parts,C.boards[0]);assert.equal(p.errors.length,0);
-assert.ok(A.hardwareSettings(p).includes('battery=1,11'));assert.ok(!A.hardwareSettings(p).some(l=>l.startsWith('crsf')),'a receiver on the ESP32: the runtime\'s program has none');
-C.wiring.boards[1].crsfRx=1;assert.ok(A.hardwarePlan(C,parts,C.boards[0]).errors.some(e=>e.includes('Battery ADC')&&e.includes('Receiver RX')));C.wiring.boards[1].crsfRx=2;
+assert.ok(A.hardwareSettings(p).includes('battery=1,11'));
 C.wiring.boards[1].batteryPin=17;assert.ok(A.hardwarePlan(C,parts,C.boards[0]).errors.some(e=>e.includes('ADC1')));C.wiring.boards[1].batteryPin=1;
-const latch={id:20,type:'latch',name:'Hook'};C.boards[1].tasks.push('cargo');
-assert.equal(A.hardwareOwner(C,latch).id,2);assert.equal(M.piLatchSettings(C,[...parts,latch],C.boards[1]),'pwm0');
-C.wiring.parts[20]={board:2,driver:'gpio',pin:14};assert.ok(A.hardwarePlan(C,[...parts,latch],C.boards[1]).errors.some(e=>e.includes('serial TX')));
-C.wiring.parts[20].pin=27;assert.equal(M.piLatchSettings(C,[...parts,latch],C.boards[1]),'gpio27');
-C.wiring.parts[20].board=null;assert.equal(M.piLatchSettings(C,[...parts,latch],C.boards[1]),'dry');
-assert.equal(M.groundHardwareErrors(C).length,0);C.ground.wiring={arm:[14]};assert.ok(M.groundHardwareSettings(C).includes('set arm=14'));
-assert.equal(A.fixComputers(C).ground.wiring.arm[0],14);
-C.ground.wiring.arm=[6];assert.ok(M.groundHardwareErrors(C).some(e=>e.includes('overlap')));
-C.ground.wiring.arm=[14];C.ground.wiring.roll=[38];assert.ok(M.groundHardwareErrors(C).some(e=>e.includes('unavailable')));
+const latch={id:20,type:'latch',name:'Hook'};
 C.wiring.parts[8]={port:'/dev/serial0'};assert.ok(A.hardwarePlan(C,parts,C.boards[1]).errors.some(e=>e.includes('already used')));
-console.log('Auxiliary device checks passed: ADC/UART pin conflicts, Pi latch GPIO/PWM commands, command-module persistence, serial reservation.');
+console.log('Auxiliary device checks passed: ADC/UART pin conflicts, serial reservation.');
 // GPIO UART can be reassigned only when the flight link moves to a different serial port.
 C.wiring.boards[2]={linkPort:'/dev/ttyUSB2'};
 assert.equal(A.hardwarePlan(C,parts,C.boards[1]).errors.length,0);
-C.wiring.parts[20]={board:2,driver:'gpio',pin:14};
-assert.ok(A.hardwarePlan(C,[...parts,latch],C.boards[1]).errors.some(e=>e.includes('UART TX')));
-C.wiring.parts[8].port='/dev/ttyUSB0';
-assert.equal(A.hardwarePlan(C,[...parts,latch],C.boards[1]).errors.length,0);
-C.boards[1].tasks.push('tlm');C.wiring.boards[2].receiverPort='/dev/ttyUSB0';
-assert.ok(A.hardwarePlan(C,parts,C.boards[1]).errors.some(e=>e.includes('already used')));
-// Disconnected latches hold position instead of responding to the cargo task.
-ctx.cfg={comps:[latch],computers:C};
-vm.runInContext(fs.readFileSync('js/cargo.js','utf8'),ctx);
-vm.runInContext('cargo.lat.set(20,{pos:1,drive:null});cargoDrive(0);this.latchDrive=cargo.lat.get(20).drive;',ctx);
-assert.equal(ctx.latchDrive,0);
-C.wiring.parts[20].board=null;
-vm.runInContext('cargoDrive(1);this.latchDrive=cargo.lat.get(20).drive;',ctx);assert.equal(ctx.latchDrive,null);
-C.wiring.parts[20].board=1;
-vm.runInContext('cargoDrive(1);this.latchDrive=cargo.lat.get(20).drive;',ctx);assert.equal(ctx.latchDrive,null);
-console.log('Serial reassignment and disconnected cargo latch checks passed.');
+console.log('Serial reassignment checks passed.');
 
 vm.runInContext('this.motorThrottle=hardwareMotorThrottle;',ctx);
 C.wiring.parts[1]={driver:'brushed',maxDuty:60};C.wiring.parts[2]={driver:'pwm'};
@@ -141,63 +116,29 @@ C.wiring.boards[1].brushedHz=50000;assert.ok(A.hardwarePlan(C,parts,C.boards[0])
 console.log('Motor profile checks passed: mixed-driver export, duty clipping, design persistence and invalid settings.');
 
 // The overview must reflect actual saved wiring, including both ends of a board link.
-const overviewConfig={boards:[{id:1,kind:'s3',name:'FC',tasks:['core','tlm']},{id:2,kind:'pizero',name:'Pi',tasks:['nav','cargo']}],ground:{kind:'c3',name:'Pilot'},wiring:{parts:{1:{driver:'brushed',pin:8,maxDuty:60},5:{driver:'bmp180',address:0x77},6:{board:null}},boards:{1:{sda:17,scl:18,brushedHz:12000,batteryPin:1,crsfRx:15,crsfTx:16},2:{linkPort:'/dev/serial0'}}}};
+const overviewConfig={boards:[{id:1,kind:'s3',name:'FC',tasks:['core']},{id:2,kind:'pizero',name:'Pi',tasks:['nav']}],ground:{kind:'c3',name:'Pilot'},wiring:{parts:{1:{driver:'brushed',pin:8,maxDuty:60},5:{driver:'bmp180',address:0x77},6:{board:null}},boards:{1:{sda:17,scl:18,brushedHz:12000,batteryPin:1},2:{linkPort:'/dev/serial0'}}}};
 const overviewParts=[{id:1,type:'motor',name:'M1'},{id:5,type:'sensor',kind:'baro',name:'Baro'},{id:6,type:'motor',name:'Off motor'},{id:7,type:'latch',name:'Latch'}];
 let overview=A.hardwareOverview(overviewConfig,overviewParts);
 const row=(group,name)=>overview.groups.find(g=>g.id===group).rows.find(r=>r.device===name);
 assert.match(row(1,'M1').connection,/GPIO 8.*MOSFET gate/);assert.match(row(1,'M1').note,/12000.*60%/);
 assert.match(row(1,'Baro').connection,/GPIO 17.*SDA.*GPIO 18.*SCL/);assert.match(row(1,'Baro').note,/0x77/);
-assert.match(row(1,'Battery voltage').connection,/GPIO 1/);assert.match(row(1,'ExpressLRS receiver').connection,/GPIO 15.*receiver TX.*GPIO 16.*receiver RX/);
+assert.match(row(1,'Battery voltage').connection,/GPIO 1/);
 assert.match(row(2,'Link to FC').connection,/GPIO 14.*GPIO 44.*GPIO 15.*GPIO 43/);assert.match(row(1,'Link to Pi').connection,/GPIO 44.*GPIO 14.*GPIO 43.*GPIO 15/);
-assert.match(row(2,'Latch').connection,/GPIO 18.*servo/);assert.equal(overview.unassigned[0].device,'Off motor');
-assert.match(row('ground','Throttle stick').note,/Disconnected/);
+assert.equal(overview.unassigned[0].device,'Off motor');
 overviewConfig.wiring.boards[2].linkPort='/dev/ttyUSB2';overview=A.hardwareOverview(overviewConfig,overviewParts);
 assert.match(row(2,'Link to FC').connection,/ttyUSB2/);assert.doesNotMatch(row(2,'Link to FC').connection,/GPIO 14/);
 assert.match(row(1,'Link to Pi').connection,/GPIO 44.*USB adapter/);
-// The radio link's settings lines (radio_link.h rlink_parse) on the radio's board and the command module, per link.
-vm.runInContext('this.radio={radioSettingLines,groundHardwareSettings};',ctx);
-const RL=ctx.radio.radioSettingLines;
-assert.deepEqual([...RL({kind:'elrs',rate:500,ratio:8})],['radio=elrs,500,8']);
-assert.deepEqual([...RL({kind:'espnow',channel:6,lr:1,bind:'my phrase'})],['radio=espnow,6,lr','bind=my phrase']);
-assert.deepEqual([...RL({kind:'espnow',channel:11,lr:0,bind:'x'})],['radio=espnow,11','bind=x']);
-assert.deepEqual([...RL({kind:'wifi',sta:0,channel:6,bind:'x'})],['radio=wifi,ap,6','bind=x']);
-assert.deepEqual([...RL({kind:'wifi',sta:1,channel:6,bind:'x'})],['radio=wifi,sta','bind=x']);
-assert.equal(RL(null).length,0);
-const plan1=A.hardwarePlan(overviewConfig,overviewParts,overviewConfig.boards[0]);assert.equal(plan1.radioBoard,true);
-assert.ok(!A.hardwareSettings(plan1).some(l=>/^(radio|bind|peers|fleet)=/.test(l)),'the radio\'s board: no radio lines for the runtime firmware');
-assert.ok(ctx.radio.groundHardwareSettings(overviewConfig,{kind:'wifi',sta:0,channel:6,bind:'b'}).includes('set radio=wifi,ap,6\nset bind=b'));
-ctx.radioCfg={kind:'espnow',channel:6,lr:0,bind:'b'};overview=A.hardwareOverview(overviewConfig,overviewParts);
-assert.match(row(1,'ESP-NOW radio').connection,/no wiring/);assert.equal(row(1,'ExpressLRS receiver'),undefined);
-ctx.radioCfg={kind:'wifi',sta:0,channel:6,bind:'b'};overview=A.hardwareOverview(overviewConfig,overviewParts);
-assert.match(row(1,'Wi-Fi radio').note,/access point/);
-delete ctx.radioCfg;
-console.log('Wiring overview checks passed: saved pins, shared bus, mixed motor profiles, radio, ground inputs, disconnected devices and both UART/USB link ends.');
-console.log('Radio settings checks passed: radio= and bind= lines for the command module; none for the flight board; the radio card per link.');
-// The companion link over MQTT: the Pi's settings and network, the flight controller's Wi-Fi network, the lines it gets.
-{vm.runInContext('this.mq={boardLinks,hardwarePinClaims,linkMqtt,mqttLinkUrl}',ctx);const Q=ctx.mq;
- const M={boards:[{id:1,kind:'esp32',name:'FC',tasks:['core','tlm']},{id:2,kind:'pizero',name:'Pi',tasks:['nav','learn','super']}],wiring:{parts:{},boards:{}}};
- const parts=[{id:1,type:'motor',name:'M1',pos:[0,0,0]},{id:5,type:'sensor',kind:'imu',name:'imu',pos:[0,0,0]}];
- const errs=b=>A.hardwarePlan(M,parts,M.boards[b]).errors;
- assert.ok(Q.hardwarePinClaims(M,parts,M.boards[1]).some(c=>c.key==='linkTx'),'serial: the Pi UART is claimed');
- M.wiring.boards[2]={linkTransport:'mqtt'};
- assert.ok(!Q.hardwarePinClaims(M,parts,M.boards[1]).some(c=>c.key==='linkTx'),'MQTT: the Pi UART is free');
- assert.ok(errs(1).some(e=>e.includes('no network'))&&errs(1).some(e=>e.includes('broker\'s address')),'an original Pi Zero, no broker: refused');
- assert.ok(errs(0).some(e=>e.includes('UART only')),'the runtime firmware: no MQTT link');
- Object.assign(M.wiring.boards[2],{net:true,mqttHost:'192.168.1.100',mqttPrefix:'liftlab/a13'});M.wiring.boards[1]={wifiSsid:'KL-CAM'};
- assert.equal(errs(1).length,0,errs(1).join());
- assert.equal(Q.mqttLinkUrl(M,M.boards[1]),'mqtt://192.168.1.100/liftlab/a13');M.wiring.boards[2].mqttPort=1884;assert.equal(Q.mqttLinkUrl(M,M.boards[1]),'mqtt://192.168.1.100:1884/liftlab/a13');
- const L=Q.boardLinks(M,parts)[0];assert.ok(L.transport==='mqtt'&&L.supported&&!L.wires.length&&L.ends[0].text.includes('KL-CAM'),'the link: no wires, its ends');
- for(const bad of [{mqttHost:'bad host'},{mqttPort:0},{mqttPrefix:'/x'},{mqttPrefix:'a/#'},{mqttBroker:'moon'}]){const keep={...M.wiring.boards[2]};Object.assign(M.wiring.boards[2],bad);assert.ok(errs(1).some(e=>e.startsWith('MQTT link')),JSON.stringify(bad));M.wiring.boards[2]=keep;}
- M.boards[1].kind='pizero2';delete M.wiring.boards[2].net;assert.ok(!errs(1).some(e=>e.includes('no network')),'a Zero 2 W has Wi-Fi');
- M.wiring.boards[2].linkTransport='serial';assert.ok(!errs(0).length,errs(0).join());assert.ok(!A.hardwareSettings(A.hardwarePlan(M,parts,M.boards[0])).some(l=>l.startsWith('link')),'serial: no link lines');}
+// The drone's links: each radio on the Pi it's wired to, its pins claimed
+overviewConfig.links=JSON.parse(vm.runInContext("JSON.stringify(fixLinks(undefined))",ctx)).map(l=>({...l,on:['wifi','elrs','nrf24'].includes(l.kind)}));
+overview=A.hardwareOverview(overviewConfig,overviewParts);
+assert.ok(row(2,'ExpressLRS 2.4 GHz')&&row(2,'nRF24L01 2.4 GHz')&&!overview.groups.some(g=>g.rows.some(r=>/ESP-NOW/.test(r.device))),'the links that are on, on the Pi: '+overview.groups.find(g=>g.id===2).rows.map(r=>r.device));
+assert.ok(M.hardwarePinClaims(overviewConfig,overviewParts,overviewConfig.boards[1]).some(c=>c.pin===25),'the nRF24\'s CE');
+console.log('Wiring overview checks passed: saved pins, shared bus, mixed motor profiles, links, disconnected devices and both UART/USB link ends.');
 {const W=JSON.parse(JSON.stringify(C));W.wiring.boards[1]={...W.wiring.boards[1]};const esp={...W,boards:[{...W.boards[0],kind:'esp32'},W.boards[1]]};vm.runInContext('this.fl={fcLinkPins,boardLinks}',ctx);const F=ctx.fl;
  esp.wiring.boards[1]={sda:21,scl:22};let pl=A.hardwarePlan(esp,parts,esp.boards[0]);assert.deepEqual({...F.fcLinkPins(esp,esp.boards[0])},{tx:1,rx:3,own:false,uart:'UART0 (shared with USB)'});assert.ok(!A.hardwareSettings(pl).some(l=>l.startsWith('link_uart')),'USB UART0: no link_uart line (older firmware)');
  esp.wiring.boards[1]={sda:21,scl:22,fcLinkTx:32,fcLinkRx:34};pl=A.hardwarePlan(esp,parts,esp.boards[0]);assert.equal(pl.errors.length,0,pl.errors.join());
  const S=A.hardwareSettings(pl);assert.ok(S.indexOf('link_uart=-1')<S.indexOf('motors=25,26,27,14')&&S.includes('link_uart=32,34'),'cleared first, set after');
  assert.ok(F.boardLinks(esp,parts)[0].wires[0].includes('GPIO 32 (TX)'),'the link\'s wires use the pins');assert.ok(A.hardwareOverview(esp,parts).groups.some(g=>g.rows.some(r=>/GPIO 34 \(RX\)/.test(r.connection))),'and the overview');
- {const was=ctx.radioCfg,e=()=>A.hardwarePlan({...esp,boards:[{...esp.boards[0],tasks:[...new Set([...esp.boards[0].tasks,'tlm'])]},...esp.boards.slice(1).map(b=>({...b,tasks:b.tasks.filter(t=>t!=='tlm')}))]},parts,{...esp.boards[0],tasks:[...new Set([...esp.boards[0].tasks,'tlm'])]}).errors;
-  ctx.radioCfg={kind:'wifi',sta:0,channel:6,bind:'b'};assert.ok(e().some(x=>x.includes('don\'t both fit')),'Wi-Fi radio beside link_uart on a classic ESP32');
-  ctx.radioCfg={kind:'elrs',rate:250,ratio:4};assert.ok(!e().some(x=>x.includes('don\'t both fit')),'ExpressLRS fits');ctx.radioCfg=was;}
  esp.wiring.boards[1].fcLinkTx=34;assert.ok(A.hardwarePlan(esp,parts,esp.boards[0]).errors.some(e=>e.startsWith('Companion link')),'an input-only pin can\'t send');
  esp.wiring.boards[1].fcLinkTx=25;assert.ok(A.hardwarePlan(esp,parts,esp.boards[0]).errors.some(e=>e.includes('overlap')),'a motor pin is taken');
  esp.wiring.boards[1]={sda:21,scl:22,fcLinkReset:true};assert.ok(A.hardwareSettings(A.hardwarePlan(esp,parts,esp.boards[0])).includes('link_uart=-1'),'back to USB: cleared once');
@@ -207,4 +148,3 @@ console.log('Companion link pin checks passed: UART0 by default, pins of its own
 vm.runInContext("validatePartGeometry({camera:{fov:160,w:640,h:360,fps:25,tilt:-90,pan:0,lens:'equidistant'}})",ctx);
 assert.throws(()=>vm.runInContext("validatePartGeometry({camera:{fov:'wide'}})",ctx),/Invalid camera settings/);
 console.log('Camera settings checks passed: a lens kind loads, a word for a number doesn\'t.');
-console.log('MQTT link wiring checks passed: the Pi UART freed, network and broker checks, refused by the runtime firmware, URLs, the link card.');

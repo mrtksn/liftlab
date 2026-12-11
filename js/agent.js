@@ -69,7 +69,7 @@ function agentAttitude(q) {
 }
 // One flat sample: what the recorder keeps and what trigger expressions read.
 function agentSample() {
-  const a = agentAttitude(S.q), home = brt.home || [0, 0, 0];
+  const a = agentAttitude(S.q), home = spawnAt || [0, 0, 0];
   const err = Math.hypot(S.p[0] - setpoint.x, S.p[1] - setpoint.y, S.p[2] - setpoint.z);
   const F = S.aero && S.aero.length ? S.aero.reduce((s, e) => add(s, e.F), [0, 0, 0]) : [0, 0, 0];
   return { t: r2(S.t), x: r2(S.p[0]), y: r2(S.p[1]), alt: r2(S.p[2]),
@@ -77,10 +77,11 @@ function agentSample() {
     roll: a.roll, pitch: a.pitch, yaw: a.yaw, tilt: a.tilt,
     tx: r2(setpoint.x), ty: r2(setpoint.y), tz: r2(setpoint.z), heading: Math.round(setpoint.yaw), err: r2(err),
     batt: Math.round(100 * Math.max(0, S.batt.soc ?? 1)), volts: r2(S.battV || 0),
-    crashed: !!S.crashed, phase: brt.pilot.phase, flying: brt.pilot.phase === 'flying' && !S.crashed,
+    crashed: !!S.crashed, phase: agentPhase(), flying: !S.crashed && S.p[2] - spawnAt[2] > 0.03,
     aero: r2(Math.hypot(...F)), home: home.map(r2), power: cargo.power,
-    formulaErrors: editedLaws().filter(L => L.status === 'error').length };
+    programError: runtimeState()?.[0] === 'Error' };
 }
+const agentPhase = () => S.crashed ? 'crashed' : (runtimeState() || ['no program'])[0];
 function agentRecord() {
   if (S.t < agent.recLast) { agent.rec.length = 0; agent.recNext = 0; }   // (a reset: the clock went back)
   agent.recLast = S.t;
@@ -91,30 +92,25 @@ function agentRecord() {
 }
 { const step = physStep; physStep = function (...args) { step(...args); if (S.steps % 10 === 0) agentRecord(); }; }   // (every 5 ms of simulated time)
 
-// What happened lately: the boards', the supervisor's and the cargo's logs, newest first.
+// What happened lately: the parts' and the cargo's logs, newest first.
 function agentEvents(n = 8) {
-  const ev = [...(RN.log || []).map(e => ({ t: e.t, msg: e.msg })), ...(sup.log || []).map(e => ({ t: e.t, msg: e.msg })), ...(cargo.log || []).map(e => ({ t: e.t, msg: e.msg }))];
+  const ev = [...(sup.log || []).map(e => ({ t: e.t, msg: e.msg })), ...(cargo.log || []).map(e => ({ t: e.t, msg: e.msg }))];
   return ev.filter(e => e && e.msg).sort((a, b) => b.t - a.t).slice(0, n).map(e => `${(+e.t || 0).toFixed(1)} s: ${e.msg}`);
 }
 function agentState() {
   const s = agentSample();
   return {
     drone: typeof fleet !== 'undefined' && fleet.ready && fleet.selected ? {id:fleet.selected.id,name:fleetName(fleet.selected),world_count:fleet.drones.length} : undefined,
-    time: s.t, simulation: running ? 'running' : 'paused', speed, crashed: S.crashed || null, phase: flightPhaseText(),
+    time: s.t, simulation: running ? 'running' : 'paused', speed, crashed: S.crashed || null, phase: agentPhase(), program: (st => st ? { state: st[0], why: st[1] || undefined } : 'none')(runtimeState()),
     position: [s.x, s.y, s.alt], velocity: [s.vx, s.vy, s.climb], attitude_deg: { roll: s.roll, pitch: s.pitch, yaw: s.yaw, tilt: s.tilt },
     target: { x: s.tx, y: s.ty, z: s.tz, heading: s.heading }, distance_to_target: s.err,
-    believes_position: est.havePos ? est.p.map(r2) : null,
     battery: { percent: s.batt, volts: s.volts }, power: cargo.power,
     wind: { speed: envr.wind, toward_deg: envr.windDir, turbulence: envr.turb }, wing_force_N: s.aero || undefined,
     airframe_check: envRes ? { verdict: envRes.verdict, title: envRes.title, why: envRes.why } : null,
-    formulas: { edited: editedLaws().map(L => L.def.key), stopped: editedLaws().filter(L => L.status === 'error').map(L => L.def.key + ': ' + L.err) },
     latches: latches().map((l, i) => { const v = typeof latchView === 'function' ? latchView(l) : null; return { index: i, name: l.name, closed: v ? v.closed : l.closed, holds: liveUnder(l).map(c => c.name) }; }),
     loose_things: cargo.loose.map(L => ({ name: L.name, at: L.p ? L.p.map(r2) : undefined })),
     parts_in_trouble: [...actuators(), ...joints()].map(c => { const h = hs.get(c.id) || {}; const st = h.prop ? 'prop broken' : h.dead ? 'stopped' : h.loss > 0.004 ? `lost ${Math.round(h.loss * 100)}% thrust` : h.limp ? 'limp' : h.jam != null ? 'jammed' : ''; return st ? `${c.name}: ${st}` : ''; }).filter(Boolean)
       .concat(hb.cut ? ['battery: cut out'] : hb.cellsLost ? [`battery: ${hb.cellsLost} cells lost`] : []),
-    supervisor: brt.superView ? (MODE_TXT[brt.superView.mode | 0] || MODE_TXT[0])[0] : null,
-    tuning: typeof agentAutotune === 'function' ? {gains:tuneFix(tuneOf()),phase:brt.autotune?.phase||'idle',message:brt.autotune?.message||''} : undefined,
-    learning: learn.view ? {accepted:learn.view.accepted, use_learned:learn.view.useLearned, passive_adaptation:learn.view.keep, message:learn.msg} : null,
     recent_events: agentEvents(),
   };
 }
@@ -125,7 +121,7 @@ const TRIGGER_KINDS = {
   battery: { label: 'Battery below (%)', value: 25, test: (s, v) => s.batt < v },
   far: { label: 'Further from the target than (m)', value: 1, test: (s, v) => s.flying && s.err > v },
   tilt: { label: 'Tilts more than (°)', value: 35, test: (s, v) => !s.crashed && s.tilt > v },
-  formula: { label: 'A formula is stopped (an error)', test: s => s.formulaErrors > 0 },
+  program: { label: 'The program stops with an error', test: s => s.programError },
   every: { label: 'Every N seconds while flying', value: 20, periodic: true },
   expr: { label: 'Expression', expr: 'alt < 0.5 && flying' },
 };
@@ -166,26 +162,22 @@ function agentSystem() {
   const prog = typeof softwareOf === 'function' && softwareOf();
   return [
     'You are the AI agent inside LiftLab, a browser lab for building and flying a drone: a simulator of the design you can rebuild while it flies, and the way to the real one. You work on the SIMULATOR and the design only; the real drone is the person\'s.',
-    'The page: the left panel\'s tabs are Airframe (the frame, motors, parts, battery), Computers (boards, sensors, wiring, duties), Tuning (the program\'s gains, filters, limits and constants, grouped by its panel\'s tags; Keep saves the sliders into the design), Ground (the ground station, the real drone\'s connection) and AI (you). The right panel\'s readouts: Flight (status, charts, the motor test), Health, Control (the program: Run, Stop motors, the controls (its code calls them knobs) to fly with, its shown values and log). The FC lab is a full-screen editor over the page; you may be talking to the person from its AI tab.',
+    'The page: the left panel\'s tabs are Airframe (the frame, motors, parts, battery), Computers (boards, sensors, wiring), Tuning (the program\'s gains, filters, limits and constants, grouped by its panel\'s tags; Keep saves the sliders into the design), Ground (the ground station, the real drone\'s connection) and AI (you). The right panel\'s readouts: Flight (status, charts, the motor test), Health, Control (the program: Run, Stop motors, the controls (its code calls them knobs) to fly with, its shown values and log). The FC lab is a full-screen editor over the page; you may be talking to the person from its AI tab.',
     'Several drones can share the world. Your tools and this conversation operate on the selected drone; other drones keep flying. The environment and play/pause/speed affect the whole world. Selection stays fixed while you work.',
     'Axes: X forward, Y left, Z up, metres, from the world origin (the start point). Body axes on the airframe: the same, from the frame hub. Angles in degrees.',
     '— The design\'s program (docs/fc-runtime.md) is what the flight controller runs: the same image on the drone\'s ESP32 and in the simulator, which runs it through the same C runtime, on the sensors as the ESP32 gives them (the IMU in its chip\'s own axes, not turned to the drone\'s: that is the program\'s job) and its outputs through the ESCs as wired. A project: tick(st, s, knobs, dt) returns { out: [a pulse in µs or a duty per output, in the wiring\'s order], show: { values the panel lists }, panic: 0|1 }, called every loop (1 kHz); helper functions, one per file, named as the file; panel (JSON: knobs: slider/switch/button, a slider may follow a stick (the pilot\'s keys move it) or the motor test, a switch that is a setting says "keep": true so Stop leaves it; show: names; optional pi and attitude); constants (JSON, read as C.name); optionally pi(st, s, knobs, dt), the Pi\'s program, which sets the knobs marked from "pi".',
     'The language is a small JavaScript: numbers, fixed arrays, lists up to 48, records, st for memory between loops (if (st.x == null) st.x = 0), the built-ins (add, sub, scl, dot, crs, nrm, unit, m3v, m3T, m3m, qmul, qnorm, qmat, matToQuat, clamp, Math.*, G, D2R, R2D), log(\'label\', values) and trace(). No strings beyond log labels, no closures, no recursion. Limits on the ESP32: a 16 KB image, 3072 words of code, 1024 floats of memory, and tick must finish within its loop.',
     'Program tools: get_program (functions, panel, constants, compile errors, size), get_program_context (what one function can use: read it before you write one), edit_program (whole files, all at once; it changes nothing unless the whole project compiles, and gives back the errors to fix), save_program (in the FC lab: make the editor\'s program the design\'s), program_run (status, run, stop, knobs, press: the simulator only). After a change, check it: program_run run, set the knobs it needs (throttle, an arm switch, buttons), wait a few seconds, program_run status and get_state. A new program starts Ready on the ground: its outputs reach the motors only after run, and its knobs start as the panel sets them. Stop turns the switches off (but those marked "keep": true, a setting) and brings the throttle stick and motor test down; the other sliders stay.',
     'Every preset ships a starter program: the sticks to the motors through a mixer, nothing holding the drone level. Writing the control is the person\'s project: help with what they ask, explain, find bugs, and write what they ask you to write; don\'t replace their approach or hand over a finished controller unasked.',
-    prog ? 'This design has a program: the simulator flies it, not the flight control below.' : 'This design has no program: the simulator flies it with LiftLab\'s built-in control (below). edit_program starts one from the design\'s starter.',
+    prog ? '' : 'This design has no program, so nothing flies it. edit_program starts one from the design\'s starter.',
     lab ? `The person has the FC lab open (running on: ${st.target}), with ${st.file} in the editor${st.unsaved ? ' and changes not saved to the design' : ''}${st.problems.length ? `, ${st.problems.length} problem(s): ${st.problems.slice(0, 3).map(p => `${p.file}${p.line ? ':' + p.line : ''} ${p.reason}`).join('; ')}` : ''}. Your program edits go into that editor, on top of theirs; they see them and can Discard them. "This", "here" or "the function" likely means ${st.file}.` : '',
-    '— LiftLab\'s built-in control (for designs without a program): boards (ESP32 microcontrollers, Raspberry Pi) run tasks: core (attitude, control, mixing), nav (position), learn, super (health), tlm (radio), cargo (latches). Each task runs formulas: JavaScript functions you can read and replace (same arguments, same kind of return value): list_formulas, get_formula, set_formula. fly (go-to, hold, home) needs its nav task.',
-    'PID tuning (the flight control): get_tuning reads saved raw gains, bounds and response settings; set_tuning makes an undoable manual edit through Tune. The Tune prediction uses a simplified model and configured motor lag; it is not a measured flight result. Learning identifies actuator effectiveness, not PID gains. Keep learning is opt-in passive adaptation without motor dither: candidates need independent excitation and fresh validation, bounded updates and probation/rollback. get_learning reports accepted/candidate state; use learned requires an accepted calibration.',
-    'Measured autotune (the flight control): use simulation calibrate to finish airframe calibration, take off and hold a steady simulated hover, release controls, then autotune measure_attitude. Use wait and autotune status to follow progress, inspect its recommendation, then apply_verify; provisional gains are saved only after successful repeat tests. Verify attitude before measure_position. Stop restores prior gains. Weak signal, poor fit, motion, headroom or telemetry failures can reject a test; explain the reported reason and keep the current gains. A cable under tension pauses actuator-model learning and stops measured autotune; unload it before measuring. Fixed motors, tilt steering and standard formulas only; physical autotune and separate vertical validation are unsupported. Do not silently change the environment to force a successful test.',
-    'Computers also support custom formula programs and C/WebAssembly apps over named bus topics. get_runtime lists board runtimes, saved programs/apps, source/interface chunks and errors. Native C and Python Pi apps are saved/exported but are not simulated. set_computers preserves existing runtimes/apps when changing board duties.',
-    'Work in small steps and check: after a change, run the simulation for a few seconds (wait) and read the state. Read a formula (get_formula) or a program file (get_program) before you replace it, and keep its signature.',
-    'Use get_computers before set_computers and keep existing board IDs when renaming, reordering or moving tasks. Removing a board leaves its explicit wiring disconnected. get_hardware lists boards, device drivers and C presets; query a board id (or "ground") for its pins, resolved device assignments and wiring checks. get_wiring_overview gives the board connection list. Use set_hardware for atomic GPIO, board, driver/address, PWM/MOSFET duty, battery/receiver/serial and ground-input changes. It rejects new wiring errors unless draft=true; draft wiring may be saved but is not ready to install. Follow-up get_hardware/get_install_settings checks the result. apply_hardware_preset configures a combined 10DOF sensor module; set_driver_code saves a C preset or custom source, get_driver_code reads it in chunks.',
+    'Work in small steps and check: after a change, run the simulation for a few seconds (wait) and read the state. Read a program file (get_program) before you replace it, and keep its signature.',
+    'Use get_computers before set_computers and keep existing board IDs when renaming, reordering. Removing a board leaves its explicit wiring disconnected. get_hardware lists boards, device drivers and C presets; query a board id for its pins, resolved device assignments and wiring checks. get_wiring_overview gives the board connection list. Use set_hardware for atomic GPIO, board, driver/address, PWM/MOSFET duty, battery and serial changes. It rejects new wiring errors unless draft=true; draft wiring may be saved but is not ready to install. Follow-up get_hardware/get_install_settings checks the result. apply_hardware_preset configures a combined 10DOF sensor module; set_driver_code saves a C preset or custom source, get_driver_code reads it in chunks.',
     'Motors are rated at the design\'s pack voltage, 4 V a cell (16 V for 4S): a fixed brushless or brushed motor model (KV, resistance, current limit) gives the thrust a 1S or 6S pack really makes. The flight board\'s ESC configuration (get_hardware board) sets the ESC signal for every PWM-ESC motor: frequency, start and full pulses, an optional stop pulse below the running range (toy-drone ESCs), and the pack it takes; a preset fills them. A rigid mass can carry a camera (set_part camera): the view shows what it sees. A Pi can talk to the flight controller through an MQTT broker instead of the serial line (Pi board linkTransport mqtt, with the broker and the flight controller\'s wifiSsid); an original Pi Zero needs a network adapter for it (net true). The simulator delays MQTT frames by the Wi-Fi hops with jitter.',
     'Each board has a board model: its pinout, the pins in the order they sit on its headers (get_hardware board_model; set_hardware board field model picks one of its choices). The user edits pinouts and adds their own models in the board\'s dialog (Computers → the board → Board & pinout); a pin the model doesn\'t bring out is a warning. Name pins as the board prints them when you tell the user where to wire.',
     'The companion (Pi) serial link reaches the flight board on UART0, shared with its USB port (the chip\'s fixed pins: GPIO 1/3 on an ESP32), unless the flight board\'s fcLinkTx/fcLinkRx (set_hardware board fields) give it pins of its own on UART1 (ESP32 and S3; the C3 has none spare): pick GPIOs near the Pi\'s header so the wires stay short; RX may be an input-only pin (34–39 on an ESP32). get_hardware shows companion_link. The firmware setting is link_uart=TX,RX.',
     'The real drone: Connect to drone (top right) connects through the bridge on the person\'s computer (the ESP32 behind a Raspberry Pi); while it\'s connected the simulation pauses and the panels show the drone. Sending it a program, Run, Stop and its knobs are the person\'s: your tools never reach it. Hardware tools edit the simulated design and its installation settings only; they do not connect to, flash or operate physical boards. Only Install can send settings. Custom sensor C is saved/exported source: it is not compiled or executed in this browser and needs an ESP-IDF rebuild. MOSFET outputs are active-high, one direction, zero duty when stopped; frequency is shared on the board.',
-    'Other tools: get_health, get_actuators, get_estimate, get_learning, get_boards, get_envelope, get_radio, get_events; stick and poke to fly by hand; set_view and look (if allowed) to see; designs, triggers, cargo_items, set_control, set_learning, set_radio, set_second_link, set_frame_shape. Prefer dedicated tools over run_js (if allowed).',
+    'Other tools: get_health, get_actuators, get_sensors, get_envelope, get_links, get_events; stick and poke to fly by hand; set_view and look (if allowed) to see; designs, triggers, cargo_items, set_frame_shape. Prefer dedicated tools over run_js (if allowed).',
     'The person sees each tool you call. Be brief in words: say what you did, what you saw and what you suggest. Put code in fenced blocks only when you show it rather than apply it.',
     `Now: ${new Date().toISOString().slice(0, 10)}. Simulated time ${S.t.toFixed(1)} s.`,
   ].filter(Boolean).join('\n');

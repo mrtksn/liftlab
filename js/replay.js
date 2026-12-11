@@ -87,7 +87,7 @@ replay.rec = recordings[0] || null;
 const USER_ACTIONS = {
   worldMotion: arg=>worldMotionCommand(arg),
   hold: () => pilotHold(), home: () => pilotHome(), level: k => setPilotLevel(k), cargo: i => cargoAct(i),
-  poke: c => { if (!S.crashed) pokeHit(c); }, reset: () => doReset(), launch: m => setLaunch(m), set: a => setTargetOrWorld(a),
+  poke: c => { if (!S.crashed) pokeHit(c); }, reset: () => doReset(), set: a => setTargetOrWorld(a),
   knobs: a => { for (const n in a) runtimeKnob(n, a[n]); }, run: () => runtimeCtl('run'), stop: () => runtimeCtl('stop'),   // (a flight log's inputs: log-replay.js)
 };
 // What a person does at the controls: done now, and recorded on this step. One of their own ends a replay.
@@ -115,7 +115,7 @@ function recordStart() {
   if (!fleet.ready || replay.play || !fleetCanSelect()) return;
   if (logReplayOn()) logReplayClose(false);
   if (!fleetResetAll()) return;
-  const drones = fleet.drones.map(d => withDrone(d, () => ({ id: d.id, name: fleetName(d), setpoint: { ...setpoint }, level: pilot.level, launch: launchMode })));   // (where each starts: as the reset left it)
+  const drones = fleet.drones.map(d => withDrone(d, () => ({ id: d.id, name: fleetName(d), setpoint: { ...setpoint }, level: pilot.level })));   // (where each starts: as the reset left it)
   rec.take = { v: 1, id: 'r' + Date.now().toString(36), name: '', at: Date.now(), world: worldSnapshot(), drones, sel: fleet.selected?.id || null, ev: [], end: 0 };
   rec.on = true; rec.mask = new Map();
   if (!running) { running = true; renderRun(); }
@@ -154,7 +154,7 @@ function replayStart(r = replay.rec) {
   if (logReplayOn()) logReplayClose(false);
   // Where each drone starts (the drone's target moves as it flies, so it's put back every time): a recorded drone
   // where it started, a drone standing in for one that's gone where that one did, any other where it was when the
-  // replay opened. Drones flying a recorded drone's inputs take its speed and launch too.
+  // replay opened. Drones flying a recorded drone's inputs take its speed too.
   if (!replay.open || !replay.homes) replay.homes = new Map(fleet.drones.map(d => [d.id, { ...d.state.setpoint }]));
   replay.rec = r; replay.map = replayMap(r, r.to || 'recorded');
   applyWorld(r.world);
@@ -164,11 +164,11 @@ function replayStart(r = replay.rec) {
     const start = own || stand, how = own || recd.get(from);
     withDrone(d, () => {
       Object.assign(setpoint, start ? start.setpoint : replay.homes.get(d.id) || setpoint);
-      if (how) { pilot.level = PILOT_LEVELS[how.level] ? how.level : 'normal'; if (how.launch !== launchMode && (how.launch !== 'throw' || hasTask('learn'))) launchMode = how.launch; }
+      if (how) pilot.level = PILOT_LEVELS[how.level] ? how.level : 'normal';
     });
   }
   if (!fleetResetAll()) return false;
-  setPilotLevel(pilot.level); setLaunch(launchMode, false); syncSp();
+  setPilotLevel(pilot.level); syncSp();
   Object.assign(replay, { play: true, open: true, ended: false, i: 0, seek: null });
   replay.shift = Math.round(recDelay(r) / PDT) - recLead(r); replay.end = Math.max(1, r.end + replay.shift);
   if (!running) { running = true; renderRun(); }

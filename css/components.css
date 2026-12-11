@@ -54,7 +54,6 @@ input[type=range]::-moz-range-thumb{width:11px;height:11px;border-radius:50%;bac
 .seg-xs button{padding:var(--space-2) var(--space-7);font-size:var(--text-xs);font-family:var(--f-body)}
 .seg-sm button{padding:var(--space-3) var(--space-9);font-size:var(--text-sm)}
 .kbd-hint{margin:0;font-size:var(--text-xs);color:var(--ink-2);background:color-mix(in srgb,var(--panel) 90%,transparent);border:1px dashed var(--line-strong);border-radius:var(--radius-control);padding:var(--space-2) var(--space-8);text-align:center}
-.field-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-6)}
 .kv{display:grid;grid-template-columns:1fr auto;gap:var(--space-4) var(--space-10);font-size:var(--text-sm)}
 .kv dt{color:var(--ink-2)}
 .kv dd{margin:0;font-family:var(--f-mono);font-size:var(--text-xs);font-variant-numeric:tabular-nums;text-align:right}
@@ -65,10 +64,9 @@ input[type=range]::-moz-range-thumb{width:11px;height:11px;border-radius:50%;bac
 .seg-fill button{flex:1 1 0;padding:var(--space-3) var(--space-4)}
 /* ── the ground station (gs-ui.js) and its data displays (gs-widgets.js) ── */
 .panel > .src-legend{border-bottom:1px solid var(--line);background:var(--panel)}
-.lbl .srcs, .lbl.has-src{display:flex;align-items:center;gap:var(--space-8)}
+.lbl .srcs{display:flex;align-items:center;gap:var(--space-8)}
 .sec h2{flex-wrap:wrap;row-gap:var(--space-5)}
 .sec h2 > .srcs{order:3;flex-basis:100%;gap:var(--space-4)}
-.lbl.has-src{flex-wrap:wrap}
 .hint.warn{color:var(--warn)}
 .btn.btn-sm{padding:var(--space-3) var(--space-10);font-size:var(--text-sm);display:inline-flex;align-items:center;gap:var(--space-6)}
 /* ───────── on/off toggles: one pressed look (as the link log's filters) ───────── */
@@ -99,7 +97,7 @@ select.pending{border-color:var(--warn);border-style:dashed}
 .field-why:empty{display:none}
 .field.off label,.field.off .numwrap,.field.off input[type=range],.field.off .ends{opacity:.45}
 .field.off input[type=range]{cursor:default}
-.field-note{font-size:var(--text-xs);color:var(--muted);flex-basis:100%;text-align:right}
+
 /* the AI tab (agent-ui.js) */
 .btn.danger{color:var(--bad)}
 .hint.good{color:var(--good)}
@@ -125,10 +123,8 @@ select.pending{border-color:var(--warn);border-style:dashed}
 .fold.sub{border-top:0;margin:0}
 .fold.sub > summary{padding:var(--space-4) 0;font-weight:500;font-size:var(--text-sm);color:var(--accent)}
 .fold.sub > summary::before{display:none}
-.fold.throw-opts{display:block;gap:0;padding:0 var(--space-14);margin:0 -14px;border-top:1px solid var(--line)}
 .fold[open] > .check{margin-bottom:var(--space-8)}
 .sec h2 > .srcs{order:3;flex-basis:100%;align-self:flex-start;margin-top:var(--space-2)}
-.lbl.has-src{flex-wrap:wrap}
 .fold > summary > span{white-space:nowrap;flex:none}
 /* Long-tab orientation and board connection overview. */
 .panel > .ftabs{position:sticky;top:0;z-index:7;flex-shrink:0}

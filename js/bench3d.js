@@ -200,8 +200,7 @@ function benchWires(C = computers(), comps = cfg.comps) {
       const k = cl.key, part = /^part(\d+)$/.exec(k), gps = /^gps(Tx|Rx)(\d+)$/.exec(k), pow = /^imupow(\d+)$/.exec(k);
       if (k === 'sda' || k === 'scl') for (const c of i2c) put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, k, pinName(b, cl.pin) + ' → ' + c.name + ' ' + k.toUpperCase(), { kind: 'device', id: c.id });
       else if (k === 'battery' || k === 'battery2') { const P = k === 'battery' ? mainPack(C, comps) : sensedPack2(C, comps); if (P) put({ key: bk(b), pin: cl.pin }, { key: pk(P), pin: null }, 'signal', pinName(b, cl.pin) + ' ← ' + P.name + ' voltage divider', { kind: 'power', id: P.id }); }
-      else if (k === 'rx' || k === 'tx' || /^nrf\d$/.test(k)) put({ key: bk(b), pin: cl.pin }, { key: 'radio', pin: null }, k === 'rx' ? 'rx' : k === 'tx' ? 'tx' : 'signal', pinName(b, cl.pin) + ' · ' + cl.name, { kind: 'radio' });
-      else if (k === 'rxTx' || k === 'rxRx') put({ key: bk(b), pin: cl.pin }, { key: 'radio', pin: null }, k === 'rxTx' ? 'tx' : 'rx', pinName(b, cl.pin) + ' · ' + cl.name, { kind: 'radio' });
+      else if (cl.link) put({ key: bk(b), pin: cl.pin }, { key: 'radio:' + cl.link, pin: null }, k === 'radioRx' ? 'rx' : k === 'radioTx' ? 'tx' : 'signal', pinName(b, cl.pin) + ' · ' + cl.name, { kind: 'radio', id: cl.link });
       else if (part) { const c = comps.find(x => x.id === +part[1]); if (c) {
         rail(c,'gnd','gnd',c.type==='motor'?'ESC signal ground':'GND');
         if (c.type!=='motor') rail(c,'5v','v5','5 V');
@@ -216,7 +215,7 @@ function benchWires(C = computers(), comps = cfg.comps) {
   }
   for (const L of (typeof boardLinks === 'function' ? boardLinks(C, comps) : [])) {
     const view = { kind: 'link', id: L.b.id };
-    if (L.transport === 'mqtt' || !L.pi) { put({ key: bk(L.a), pin: null }, { key: bk(L.b), pin: null }, 'radio', L.a.name + ' ↔ ' + L.b.name + (L.transport === 'mqtt' ? ' · MQTT over Wi-Fi' : ' · simulated link'), view, { dashed: true }); continue; }
+    if (!L.pi) { put({ key: bk(L.a), pin: null }, { key: bk(L.b), pin: null }, 'radio', L.a.name + ' ↔ ' + L.b.name + ' · simulated link', view, { dashed: true }); continue; }
     const fl = fcLinkPins(C, L.a); if (!fl) continue;
     if (L.port === '/dev/serial0') {
       put({ key: bk(L.a), pin: fl.tx }, { key: bk(L.b), pin: 15 }, 'tx', L.a.name + ' ' + pinName(L.a, fl.tx) + ' TX → ' + L.b.name + ' ' + pinName(L.b, 15) + ' RX', view);
@@ -240,8 +239,12 @@ function benchWires(C = computers(), comps = cfg.comps) {
     if (b && !sharedFlowCamera(C,c,comps)) put({key:bk(b),pin:null},{key:pk(c),pin:null},'csi',
       b.name+' CSI ↔ '+cameraModuleName(C,c)+' · flat ribbon',{kind:c.type==='sensor'?'device':'part',id:c.id});
   }
-  const tlm = C.boards.find(b => b.tasks.includes('tlm'));
-  if (tlm && C.ground) put({ key: 'board:ground', pin: null }, { key: out.some(w => w.b.key === 'radio') ? 'radio' : bk(tlm), pin: null }, 'radio', C.ground.name + ' ⇢ ' + (typeof RADIO_LINKS !== 'undefined' && RADIO_LINKS[radioCfg.kind] ? RADIO_LINKS[radioCfg.kind].label : 'radio') + ' ⇢ ' + tlm.name, { kind: 'radio' }, { dashed: true });
+  const pi = C.boards.find(b => b.tasks.includes('nav') && !ESP_PROFILES[b.kind]);
+  if (pi) for (const l of linksOn(C)) {
+    const K = LINK_KINDS[l.kind], key = 'radio:' + l.kind, wired = out.some(w => w.b.key === key);
+    if (l.port && !wired) put({ key: bk(pi), pin: null }, { key, pin: null }, 'signal', `${pi.name} USB (${l.port}) ↔ ${K.ends[0]} · ${K.label}`, { kind: 'radio', id: l.kind });
+    put({ key: 'board:ground', pin: null }, { key: l.port ? key : bk(pi), pin: null }, 'radio', `${C.ground.name} ⇢ ${K.label}`, { kind: 'radio', id: l.kind }, { dashed: true });
+  }
   return out;
 }
 
@@ -361,7 +364,7 @@ function benchFocusKeys(v) {
   }
   if (v.kind === 'link') { const L = boardLinks(C).find(L => L.b.id === v.id); return L ? ['board:' + L.a.id, 'board:' + L.b.id] : []; }
   if (v.kind === 'task') { const b = boardOf(v.id); return b ? ['board:' + b.id] : []; }
-  if (v.kind === 'radio') { const b = boardOf('tlm'); return [...(b ? ['board:' + b.id] : []), 'radio']; }
+  if (v.kind === 'radio') { const b = boardOf('nav'); return [...(b ? ['board:' + b.id] : []), 'radio:' + v.id]; }
   return [];
 }
 const benchViewOf = key => {
@@ -421,7 +424,7 @@ function benchRebuild() {
     }
     add('board:' + b.id, { kind: 'board', board: b, comp: body || null, obj, pcb, socket:pcb.socket, pins: pcb.pins, base: obj.position.clone(), p: body ? body.pos.slice() : obj.position.toArray(), size: dims.slice(), virtual: !body, explode: true, name: b.name });
   }
-  {   // the command module, off the drone
+  {   // the ground computer, off the drone
     const g = C.ground, dims = benchBody(g.kind).size.map(v => v * 0.6), pcb = benchPcb(C, { ...g, id: 'ground' }, benchBody(g.kind).size), obj = new THREE.Group();
     obj.add(pcb.g); obj.position.set(-0.42, 0.28, -0.02); bench.group.add(obj);
     add('board:ground', { kind: 'board', board: g, obj, pcb, pins: pcb.pins, base: obj.position.clone(), p: obj.position.toArray(), size: dims, virtual: true, offboard: true, explode: false, name: g.name + ' (ground)' });
@@ -436,14 +439,14 @@ function benchRebuild() {
   const wires = benchWires(C, comps);
   const cameras=new Set(wires.filter(w=>w.kind==='csi').map(w=>w.b.key));
   for (const b of C.boards) { const c=combinedPiCamera(C,b,comps); if (c) cameras.add('part:'+c.id); }
-  if (wires.some(w => w.b.key === 'radio' || w.a.key === 'radio')) {
-    const tb = boardOf('tlm'), at = tb && bench.items.get('board:' + tb.id), obj = new THREE.Group();
+  linksOn(C).filter(l => l.port).forEach((l, i) => {
+    const key = 'radio:' + l.kind; if (!wires.some(w => w.b.key === key)) return;
+    const pb = boardOf('nav'), at = pb && bench.items.get('board:' + pb.id), obj = new THREE.Group();
     obj.add(new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.012, 0.004), new THREE.MeshLambertMaterial({ color: '#2b3442', transparent: true })));
     const ant = rod([0, 0.004, 0.002], [0, 0.004, 0.03], 0.0007, new THREE.MeshLambertMaterial({ color: '#c9ccd1' })); if (ant) obj.add(ant);
-    obj.position.copy(at ? at.base : new THREE.Vector3()).add(new THREE.Vector3(0, 0.05, 0.02)); bench.group.add(obj);
-    const r = typeof hardwareRadio === 'function' && tb ? radioWiringRow(tb, hardwareBus(C, tb), !!ESP_PROFILES[tb.kind], hardwareRadio()) : null;
-    add('radio', { kind: 'radio', obj, base: obj.position.clone(), p: obj.position.toArray(), size: [0.018, 0.012, 0.004], virtual: true, explode: true, name: r ? r.device : 'Radio module' });
-  }
+    obj.position.copy(at ? at.base : new THREE.Vector3()).add(new THREE.Vector3(0.025 * i, 0.05, 0.02)); bench.group.add(obj);
+    add(key, { kind: 'radio', id: l.kind, obj, base: obj.position.clone(), p: obj.position.toArray(), size: [0.018, 0.012, 0.004], virtual: true, explode: true, name: `${LINK_KINDS[l.kind].ends[0]} · ${LINK_KINDS[l.kind].label}` });
+  });
   // the rest of the electronics, and the parts a board drives (they stay where they are)
   for (const c of comps) {
     const pg = pickGroups.get(c.id); if (!pg) continue;

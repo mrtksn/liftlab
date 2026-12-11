@@ -45,7 +45,6 @@ function mapUiSync() {
 }
 async function mapTask(fn) {
   if (maps.busy || wedit.busy || worldSounds.uploads>0 || edit.drag || !maps.ready) { mapUiSync(); return false; }
-  if (usbViewOn()) { mapSay('Stop the real-board view before changing maps.'); mapUiSync(); return false; }
   maps.busy = true; mapUiSync(); worldEditRender();
   try { await fn(); return true; }
   catch (e) { mapSay('Could not complete the map operation: ' + (e.message || e)); return false; }

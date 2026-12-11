@@ -4,14 +4,9 @@
 // --serve) and a fake flow camera. A run is logged by itself, comes down as a zip, opens again and plays in the simulator.
 //   sh runner/pi/build.sh; cc … runner/pi/test_rt_lab.c -o TRL (as the workflow does)
 //   node tools/test_flight_log_live.cjs TRL [a folder for screenshots]
-const fs=require('fs'),os=require('os'),path=require('path'),http=require('http'),dgram=require('dgram'),assert=require('assert'),{spawn}=require('child_process');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..'),[,,trl,shots]=process.argv,dir=fs.mkdtempSync(path.join(os.tmpdir(),'flog-live-'));
-const server=http.createServer((req,res)=>{
-  const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/^\/$/,'/index.html'));
-  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
-  fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':file.endsWith('.json')?'application/json':file.endsWith('.wasm')?'application/wasm':'application/octet-stream');res.end(data);});
-});
+const fs=require('fs'),os=require('os'),path=require('path'),dgram=require('dgram'),assert=require('assert'),{spawn}=require('child_process');
+const {root,serve,launch}=require('./browser.cjs'),[,,trl,shots]=process.argv,dir=fs.mkdtempSync(path.join(os.tmpdir(),'flog-live-'));
+const server=serve();
 const kids=[],start=(c,a)=>{const k=spawn(c,a,{cwd:root,stdio:'ignore',detached:true});kids.push(k);return k;},wait=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 const cam=dgram.createSocket('udp4');let picUntil=0,picHz=1,picW=0,frame=0,lastPic=0;
@@ -25,7 +20,7 @@ try{
     frame++;cam.send(`flow ${mono().toFixed(6)} 0.033 0.02 -0.01 0.9`,14595,'127.0.0.1');
     if(Date.now()<picUntil&&Date.now()-lastPic>1000/picHz-10){lastPic=Date.now();const w=picW,h=w*3/4,b=Buffer.alloc(32+w*h);b.write('pic1');b.writeDoubleLE(mono(),4);b.writeUInt16LE(w,12);b.writeUInt16LE(h,14);b.writeUInt32LE(frame,16);b.writeFloatLE(8,20);b.writeFloatLE(2,24);b.writeFloatLE(1.5,28);for(let i=0;i<w*h;i++)b[32+i]=(i%w)*3&255;cam.send(b,14595,'127.0.0.1');}
   },33);kids.camT=camT;
-  browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  browser=await launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const page=await browser.newPage({viewport:{width:1600,height:1000},acceptDownloads:true}),errors=[];
   page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});page.on('console',m=>{if(m.type()==='error'&&!/ERR_FAILED|Failed to load/.test(m.text())){errors.push(m.text());console.error(m.text());}});
   await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());page.on('dialog',d=>d.accept());

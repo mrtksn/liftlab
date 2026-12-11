@@ -38,21 +38,14 @@
  *     'm' 0 0 0 ID TOTAL BITS          the pieces of that image here, bit k of byte k/8: piece k
  *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
  *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
- *                                      they come (rn_link.h: LTEL, TUNE_LTEL, TELEM, NAV, POWER, RANGE, EVENT, REPORT),
+ *                                      they come (rn_link.h: POWER, EVENT, REPORT, TELEM),
  *                                      the runtime's (RT_TEL, RT_LOG, and RT_TRACE in pieces: u32 trace, u16 piece, u16
  *                                      pieces, then up to LAB_TRACE_PIECE of it),
- *                                      the commands sent to it (CMD, BENCH_TEST), LAB_TEXT: this tap's own words, and
- *                                      LAB_PI: the Pi's own sensors and who flies it, LAB_MODEL: the airframe and what
- *                                      the learning makes of it, LAB_NAMES and LAB_LEARN: its motors' names and the
- *                                      learning's words (below).
+ *                                      LAB_TEXT: this tap's own words, LAB_PI: the Pi's own sensors (below).
  *                                      Batched, at most LAB_BATCH_S late.
- * While a page listens, the ESP32 is asked for its LTEL (RN_LINK_WANT 1; 8 too at 460800 baud and faster: TUNE_LTEL,
- * with the commanded angular acceleration).
- *
  * A program (up to the ESP32's 40 KB) goes out as one frame while the loop carries on (serial_tx.h tx_send_big): its
- * bytes keep coming, so the ESP32 flies on its last command meanwhile (fc/esp32/main/flight.c), and then loads it as
- * a program from the Pi would: checks, self-tests, a second in the background, the blend, the swap (README, Loading an
- * edit in flight). Its EVENTs say how that went.
+ * bytes keep coming, so the ESP32's program flies on meanwhile (fc/esp32/main/flight.c), and then loads it as
+ * a program from the Pi would: checks, self-tests, a second in the background, the blend, the swap. Its EVENTs say how that went.
  *
  * Include after serial_tx.h (send_frame, tx_send_big, now_s).
  */
@@ -83,38 +76,16 @@
 #define LAB_PI_TEL 0xA4
 #define LAB_PI_LOG 0xA5
 #define LAB_TRACE_PIECE 1200            /* [bytes] a runtime trace goes to the page in pieces of this */
-/* LAB_PI: the Pi's own sensors and what its navigation makes of them, 50 times a second while a page listens
+/* LAB_PI: the Pi's own sensors, 50 times a second while a page listens
  * (dfb_pi.c), LAB_PI_N little-endian floats:
  *   0 a rangefinder is set (--range), 1 its latest [m] (> 0; −1 out of reach; 0 not answering), 2 that reading's age [s]
  *   3 flow readings have come (dfb_flow), 4–5 the latest flow x, y [rad/s], 6 its quality 0–1, 7 its age [s],
- *     8 texture, 9 fit residual, 10 mean brightness, 11 exposure [ms], 12 gain (as dfb_flow reports them)
- *   13 the navigation steps (NAV frames come), 14–16 its position estimate [m from home], 17–19 its velocity [m/s],
- *     20 it knows where it is across the ground, 21 references heard (1 barometer, 2 GPS, 4 flow/rangefinder),
- *     22 the barometer's height as the navigation gets it [m], 23–25 its target [m]
- *   26 the sticks fly it (1; 0: the navigation), 27 the pilot's arm, 28 fly (taken off), 29 landing, 30 text sticks or
- *     a motor test from the command port are live (lab pages, fly.py), 31 the heading asked for [rad] */
+ *     8 texture, 9 fit residual, 10 mean brightness, 11 exposure [ms], 12 gain (as dfb_flow reports them) */
 #define LAB_PI 0xA0
-#define LAB_PI_N 32
-/* LAB_MODEL: once a second while a page listens, the airframe the learning flies (dfb_pi --airframe; --pi too) and its
- * models, as little-endian floats:
- *   0 version (1), 1 the learning has an airframe, 2 motors n, 3 mass [kg], 4–12 inertia J (3×3, row by row) [kg m²],
- *   13–15 the nominal thrust axis, 16–18 the IMU from the centre of mass [m]; 19 flying on the learned model, 20 the
- *   prior is the description, 21 a calibration runs, 22 it has a fit, 23–26 the fit's force and rotation errors and the
- *   description's (the calibration's last scores), 27 in-flight updates accepted, 28 rolled back, 29 LTEL frames seen;
- *   then n motors × 18: its inputs (1 on the frame; more on servo joints), its column in the description (6: ax ay az
- *   αx αy αz per full thrust, body axes), the same in the model it flies, the throttle curve's bend, the measured lag
- *   [s], curve and whether it was measured, the supervisor's effectiveness (1: as described).
- * Each motor's position and spin follow from its column: force F = m·a, torque τ = J·α; its position across the thrust
- * is F×τ/|F|², and τ·F/|F|² is its drag torque per thrust (sign: spin direction). */
-#define LAB_MODEL 0xA1
-#define LAB_MODEL_HEAD 30
-#define LAB_MODEL_PER 18
-#define LAB_NAMES 0xA2                  /* text: the motors' names, a line each */
-#define LAB_LEARN 0xA3                  /* text: what the learning says (as it changes) */
-
+#define LAB_PI_N 13
 typedef struct {
   int fd;                               /* the socket, or -1: off */
-  uint32_t baud; int uart;              /* the link to the ESP32: its speed; 1 a UART (programs can go), 0 MQTT */
+  uint32_t baud; int uart;              /* the link to the ESP32: its speed; 1 a UART (programs can go) */
   struct sockaddr_in to; double to_t;   /* who listens, and its last hello */
   unsigned telemetry_hz, quiet_logs;
   double fc_tel_next, pi_tel_next;
@@ -190,8 +161,7 @@ static void lab_say(lab_tap *T, double t, const char *fmt, ...) {
 /* A frame from the ESP32. */
 static void lab_from_esp(lab_tap *T, int type, const uint8_t *p, uint32_t n, double t) {
   if (type <= 0 || !lab_listening(T, t)) return;
-  if (type == RN_LINK_LTEL || type == RN_LINK_TUNE_LTEL || type == RN_LINK_TELEM || type == RN_LINK_NAV || type == RN_LINK_POWER ||
-      type == RN_LINK_RANGE || type == RN_LINK_EVENT || type == RN_LINK_REPORT || type == RN_LINK_RT_TEL || type == RN_LINK_RT_LOG)
+  if (type == RN_LINK_TELEM || type == RN_LINK_POWER || type == RN_LINK_EVENT || type == RN_LINK_REPORT || type == RN_LINK_RT_TEL || type == RN_LINK_RT_LOG)
     lab_record(T, type, p, n, t, type == RN_LINK_EVENT || type == RN_LINK_REPORT);
   else if (type == RN_LINK_RT_TRACE) {                       /* (up to 8 KB: in pieces, each u32 trace, u16 piece, u16 pieces) */
     static uint32_t seq; seq++;
@@ -203,14 +173,6 @@ static void lab_from_esp(lab_tap *T, int type, const uint8_t *p, uint32_t n, dou
     }
   }
 }
-/* A frame on its way to the ESP32 (serial_tx.h tx_tap): the commands. */
-static lab_tap *lab_tapped;
-static void lab_tx_tap(const uint8_t *fr, uint32_t len) {
-  if (!lab_tapped || len < 11 || fr[0] != 'D' || fr[1] != 'F') return;
-  uint32_t n; memcpy(&n, fr + 3, 4);
-  if ((fr[2] == RN_LINK_CMD || fr[2] == RN_LINK_BENCH_TEST) && n + 11 <= len) lab_record(lab_tapped, fr[2], fr + 7, n, now_s(), 0);
-}
-
 static void lab_missing(lab_tap *T, const struct sockaddr_in *from) {
   uint8_t m[12 + sizeof T->got] = { 'm' }; memcpy(m + 4, &T->id, 4); memcpy(m + 8, &T->total, 4);
   uint32_t pieces = (T->total + LAB_PIECE - 1) / LAB_PIECE; memcpy(m + 12, T->got, (pieces + 7) / 8);
@@ -224,7 +186,7 @@ static void lab_sleep_tell(lab_tap *T, const struct sockaddr_in *to, double t) {
 static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, const struct sockaddr_in *from, double t) {
   if (d[0] == 'h') {
     int fresh = !lab_listening(T, t) || T->to.sin_addr.s_addr != from->sin_addr.s_addr || T->to.sin_port != from->sin_port;
-    unsigned hz = d[1] == 1 && (!d[2] || (d[2] >= 5 && d[2] <= 200)) ? d[2] : 0;
+    unsigned hz = d[1] == 1 && (!d[2] || d[2] <= 200) ? d[2] : 0;
     unsigned quiet = d[1] == 1 ? d[3] & 1u : 0;
     if (fresh || hz != T->telemetry_hz || quiet != T->quiet_logs) {
       lab_flush(T);
@@ -274,7 +236,7 @@ static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, cons
       memset(T->got, 0, sizeof T->got); T->total = 0;
       return;
     }
-    if (!T->uart) { lab_say(T, t, "program: the ESP32 takes programs by its UART, and this link is MQTT"); return; }
+    if (!T->uart) { lab_say(T, t, "program: the ESP32 takes programs by its UART"); return; }
     if (T->sending || tx_big) { lab_say(T, t, "program: one is still going to the ESP32"); return; }
     uint32_t fl2 = rn_link_frame(T->frame, sizeof T->frame, RN_LINK_PROGRAM, T->img, total);
     if (!fl2 || tx_send_big(link, T->frame, fl2)) { lab_say(T, t, "program: couldn't send it (the link to the ESP32 is down)"); return; }

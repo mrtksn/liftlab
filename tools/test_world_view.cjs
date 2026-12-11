@@ -1,18 +1,12 @@
 #!/usr/bin/env node
 'use strict';
 // Shared-world flight, runtime/UI isolation, selection, collisions and persistence.
-const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..');
-const server=http.createServer((req,res)=>{
-  const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
-  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
-  fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}
-    res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream');res.end(data);});
-});
+const assert=require('assert');
+const {serve,launch}=require('./browser.cjs');
+const server=serve();
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
 try{
- browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-gpu']});
+ browser=await launch({args:['--enable-gpu']});
  const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];
  page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});
  await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
@@ -76,7 +70,7 @@ try{
  await page.locator('#worldView').click();await page.locator('#fleetReset').click();assert(await page.evaluate(()=>!fleet.selected&&fleet.drones.every(d=>d.state.S.t===0)),'World icon reset selected a drone or missed one');
  await page.evaluate(()=>{for(const d of fleet.drones)withDrone(d,()=>{S.t=4;});});await page.keyboard.down('r');await page.waitForTimeout(750);await page.keyboard.up('r');assert(await page.evaluate(()=>!fleet.selected&&fleet.drones.every(d=>d.state.S.t===0)),'Hold R in world view failed');
  assert(await page.evaluate(()=>$('#worldView').textContent==='Settings'&&$('#fleetReset svg')),'Settings/reset UI wrong');
- await page.waitForFunction(()=>fleet.drones.every(d=>d.state.brt.ready));await page.evaluate(async()=>{for(let n=0;n<10;n++){fleetStep(400);await new Promise(r=>setTimeout(r,0));}if(fleet.drones.some(d=>d.state.S.crashed||d.state.brt.fcState!==1||Math.abs(d.state.S.t-fleet.time)>1e-6))throw Error('Fleet did not resume synchronized flight after reset');});
+ await page.waitForFunction(()=>fleet.drones.every(d=>d.state.brt.ready));await page.evaluate(async()=>{for(let n=0;n<10;n++){fleetStep(400);await new Promise(r=>setTimeout(r,0));}if(fleet.drones.some(d=>d.state.S.crashed||!d.state.brt.rt?.tel||Math.abs(d.state.S.t-fleet.time)>1e-6))throw Error('Fleet did not resume synchronized flight after reset');});
  await page.evaluate(()=>{withDrone(fleet.drones[0],()=>{S.p=[-1,0,2];});withDrone(fleet.drones[1],()=>{S.p=[1,0,2];});cam.target.set(0,0,2);cam.dist=4;cam.az=.7;cam.el=1.3;fleetScene();renderer.render(scene,camera);});
  console.log('Tap/hold/repeat/cancel/typing R, simultaneous fleet reset, shared clock and World reset icon');
  let point=await dronePoint(ids[0]);assert(point,'No visible clickable craft');await page.mouse.move(point.x,point.y);

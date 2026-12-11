@@ -15,9 +15,9 @@ if [ -z "$MANIFEST_ONLY" ]; then
   command -v idf.py >/dev/null || { echo "ESP-IDF isn't set up: . \$IDF_PATH/export.sh first"; exit 1; }
   IDF_VER=$(idf.py --version)
   for chip in esp32 esp32s3 esp32c3; do
-    for role in flight ground; do
+    for role in flight radio; do
       [ -n "$ONLY" ] && [ "$ONLY" != "$chip-$role" ] && continue
-      if [ "$role" = flight ]; then src=runner/fc/esp32; else src=runner/ground/esp32; fi
+      if [ "$role" = flight ]; then src=runner/fc/esp32; else src=runner/link/esp32; fi
       bd=$B/$chip-$role
       mkdir -p "$bd"
       # (a cache entry, not only the environment: a changed commit makes idf.py configure again, so the stamp follows it)
@@ -46,7 +46,7 @@ import hashlib,json,pathlib,sys,datetime
 out=pathlib.Path(sys.argv[1]); m={'version':2,'built':datetime.date.today().isoformat(),'commit':sys.argv[2],'idf':'','targets':{}}
 for chip in ('esp32','esp32s3','esp32c3'):
     fw={}
-    for role in ('flight','ground'):
+    for role in ('flight','radio'):
         d=out/(chip+'-'+role)
         if not (d/'parts.json').exists(): sys.exit(f'{d.name}: no fresh build in firmware/ (parts.json missing): build all six first')
         parts=json.loads((d/'parts.json').read_text()); files={}
@@ -58,7 +58,7 @@ for chip in ('esp32','esp32s3','esp32c3'):
         fw[role]={'dir':d.name,'parts':parts,'files':files}
     m['targets'][chip]={'firmware':fw}
 for chip in ('esp32','esp32s3','esp32c3'):
-    for role in ('flight','ground'):
+    for role in ('flight','radio'):
         for f in ('parts.json','idf.txt'): (out/(chip+'-'+role)/f).unlink(missing_ok=True)
 (out/'manifest.json').write_text(json.dumps(m,indent=1)+'\n')
 print('wrote firmware/manifest.json:',m['commit'],m['idf'])

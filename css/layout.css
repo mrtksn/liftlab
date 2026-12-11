@@ -36,7 +36,6 @@
   .brand h1{font-size:21px}
 }
 @media (prefers-reduced-motion: reduce){ *{transition:none!important} .poke.full .poke-lbl,.poke.fired,.crash{animation:none} .poke.charging{transform:none} }
-@media (prefers-reduced-motion:reduce){.liftoff-steps li.now{animation:none}}
 @media (max-width:600px){
   .edit-bar.servo #editMsg .sub,.edit-bar.servo .st-note{display:none}
   .st-row{grid-template-columns:70px 1fr}

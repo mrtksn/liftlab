@@ -20,6 +20,12 @@ workdir = design
 boot = yes
 probe = dfb_pi 14560
 
+[link]
+description = dfb_link: the drone's end of the links beside Wi-Fi (it waits until LiftLab's Send wiring brings links.txt)
+command = bin/dfb_link air links.txt
+workdir = design
+boot = yes
+
 [monitor]
 description = the health monitor: each change to the journal (liftlab logs monitor)
 command = ./liftlab watch

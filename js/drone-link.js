@@ -17,19 +17,28 @@ const DL_SITE = LL_DEFAULTS.site, DL_URL = `ws://${DL_SITE.bridge.host}:${DL_SIT
 const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 }, DL_SN = 21, DL_KEPT = 64;   // (rt_core.h's telemetry)
 const DL = { ws: null, up: false, url: '', to: '', rt: null, prog: null, ide: null, info: null, piT: -1, telT: -1, flightT: -1,
   seq: 0, timers: [], U: null, UP: null, wasRunning: false, whyEvT: 0, say: '', sayBad: false, said: [], saidN: 0 };
-const DL_TELEMETRY = {
-  label: 'Drone · Wi-Fi', live: true,
-  preferences() {
-    const hz = Number(instPref('telemetryHz', 0));
-    return { hz: [10, 25, 50, 100].includes(hz) ? hz : 0, logs: instPref('telemetryLogs', 'on') === 'on' };
-  },
-  configure({ hz, logs }) {
-    instSave('telemetryHz', hz);
-    instSave('telemetryLogs', logs ? 'on' : 'off');
-    dlHello();
-  },
-  applied: null,
-};
+// The link in use (link.js): the bridge says which when the link program runs, else it's Wi-Fi
+const dlLink = () => groundLinks().find(l => l.kind === (DL.links?.use || 'wifi')) || groundLinks()[0];
+// How the link in use is, from the link program: its round trip [ms] and what it carries [bytes/s]; a link of Wi-Fi's own has neither
+const dlPace = () => DL.links?.links.find(x => x.kind === DL.links.use) || {};
+// [s] how long bytes take on it, both ways, at most: what the waits for an answer allow on top of their own
+const dlTakes = bytes => { const p = dlPace(); return p.bps ? Math.min(900, 4 * (p.ms || 0) / 1000 + 2.5 * bytes / p.bps) : 0; };
+// [s] Heard within this: there. On a slow link a frame of telemetry takes a while
+const dlFresh = (s = 1.5) => s + dlTakes(800);
+// A button's press is 1 for this many frames: long enough for a slow link to bring it
+const dlPressFrames = () => Math.min(40, Math.max(DL_PRESS_FRAMES, Math.ceil(4 * (dlPace().ms || 0) / 50)));
+const DL_TELEMETRY = { live: true, get label() { return 'Drone · ' + LINK_KINDS[dlLink().kind].label; } };
+// [what it's doing, good | warn | bad], for the Ground tab's list
+function dlLinkState(kind) {
+  const l = groundLinks().find(x => x.kind === kind); if (!l?.on) return ['', ''];
+  if (!droneOn()) return ['', ''];
+  if (!DL.links) return kind !== 'wifi' ? ['connect again to use it', 'warn'] : dlNow() - Math.max(DL.telT, DL.piT) < 2 ? ['in use', 'good'] : ['no answer', 'bad'];
+  const s = DL.links.links.find(x => x.kind === kind); if (!s) return ['not started', 'warn'];
+  if (s.why) return [s.why, 'bad'];
+  if (!s.up) return ['no answer', 'bad'];
+  return [`${DL.links.use === kind ? 'in use' : 'ready'} · ${s.lq}%${s.ms ? ` · ${s.ms} ms` : ''}`, 'good'];
+}
+function dlLinksChanged() { if (DL.ws && DL.up) { dlRaw(JSON.stringify({ links: linksTunnel() ? linksText('ground') : '' })); dlHello(); } }
 const droneOn = () => !!(DL.ws && DL.up);
 // The runtime shown in LiftLab's panels: the drone's while connected, a flight log's while one plays (log-replay.js),
 // else the simulator's (software.js)
@@ -115,10 +124,11 @@ function dlConnect(url) {
   ws.binaryType = 'arraybuffer'; DL.ws = ws; DL.up = false;
   ws.onopen = () => {
     DL.up = true; DL.info = DL.sleep = null; DL.piT = DL.telT = DL.flightT = -1; DL.say = 'connected to the bridge'; DL.sayBad = false;
-    DL_TELEMETRY.applied = null; telemetrySelect(DL_TELEMETRY);
+    DL.links = null; telemetrySelect(DL_TELEMETRY);
     if (typeof syncPilotButtons === 'function') syncPilotButtons();
     DL.rt = { drone: true, C: DL_NOPANEL, knobs: {}, pulses: new Set(), logs: [], why: '', whyN: null, tel: null, pi: null, escWhy: '' };
     dlUse(dlLoadSent());
+    if (linksTunnel()) dlLinksChanged();
     dlHello(); DL.timers = [bgTimer.every(dlHello, 1000), bgTimer.every(dlKnobs, 50)]; DL.renderT = setInterval(dlRender, 250);   // (bg-timer.js: on pace in a hidden tab)
     if (typeof running !== 'undefined') { DL.wasRunning = running; running = false; if (typeof renderRun === 'function') renderRun(); }   // (the simulation waits)
     document.body.classList.add('drone-on'); const p = $('#livePaused'); if (p) { p.hidden = false; p.textContent = 'The simulation is paused while connected. The battery tile, Flight charts and Ground telemetry use the drone’s readings. The 3D view shows the simulator.'; }
@@ -129,6 +139,7 @@ function dlConnect(url) {
       try {
         const m = JSON.parse(ev.data);
         if (m.lab) DL.to = m.lab;
+        if (m.links !== undefined) { const was = DL.links?.use; DL.links = m.links; if (m.links?.use !== was) dlHello(); }
         if (typeof m.reply === 'string') { dlPowerReport(m.reply); if (!m.reply.startsWith('power:')) dlSaid(m.reply); }   // (power: this page's own, each second)
       } catch (e) {}
       return;
@@ -173,10 +184,10 @@ async function dlAwake() {
   return false;
 }
 function dlHello() {
-  const { hz, logs } = DL_TELEMETRY.preferences();
+  const { hz, logs } = dlLink();
   dlRaw(Uint8Array.of(0x68, 1, hz, (logs ? 0 : 1) | (dlWantsSensors() ? 2 : 0)));
   // The existing Pi command reports all monitored packs. Leave program upload and control on their own path.
-  if (DL.rt?.tel && (!DL.U || DL.U.done) && (!DL.UP || DL.UP.done)) dlRaw(JSON.stringify({ command: 'power' }));
+  if (DL.rt?.tel && (!DL.U || DL.U.done) && (!DL.UP || DL.UP.done) && !(hz && hz <= 5 && dlNow() - (DL.powerT || 0) < 5)) DL.powerT = dlNow(), dlRaw(JSON.stringify({ command: 'power' }));
 }
 function dlFrame(type, payload) { const b = new Uint8Array(4 + payload.length); b[0] = 0x66; b[1] = type; b.set(payload, 4); return dlRaw(b); }
 function dlCtl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = new DataView(b); dv.setUint32(0, cmd, true); if (arg != null) dv.setUint32(4, arg >>> 0, true); return dlFrame(17, new Uint8Array(b)); }
@@ -184,9 +195,9 @@ function dlCtl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = 
 function dlKnobs() {
   const R = DL.rt; if (!R || !R.tel) return;   // (not before it's known which program the drone runs: see dlTakeOver)
   if (DL.prog && typeof pilotSticks === 'function') pilotSticks(R, 0.05);
-  // A press is 1 in three frames in a row (150 ms), not one: Wi-Fi loses a datagram now and then, and a press lost
+  // A press is 1 in three frames in a row (150 ms; more on a slow link), not one: Wi-Fi loses a datagram now and then, and a press lost
   // with it would do nothing. Programs take a button's rise (0 to 1), so they see one press either way.
-  const P = R.pressN ||= {}; for (const n of R.pulses) P[n] = DL_PRESS_FRAMES; R.pulses.clear();
+  const P = R.pressN ||= {}; for (const n of R.pulses) P[n] = dlPressFrames(); R.pulses.clear();
   const v = R.C.panel.knobs.map(k => k.kind === 'button' ? (P[k.name] > 0 ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
   for (const n in P) if (--P[n] <= 0) delete P[n];
   const b = new ArrayBuffer(4 + 4 * v.length), dv = new DataView(b); dv.setUint32(0, ++DL.seq >>> 0, true); v.forEach((x, i) => dv.setFloat32(4 + 4 * i, x, true));
@@ -201,7 +212,6 @@ function dlFrom(buf) {
   const b = new Uint8Array(buf), dv = new DataView(buf);
   if (b[0] === 0x69 && b.length >= 20) {
     DL.info = { piece: dv.getUint32(4, true), cap: dv.getUint32(8, true), flags: dv.getUint32(16, true) };   // (cap: the largest program this Pi's dfb_pi takes)
-    DL_TELEMETRY.applied = dv.getUint32(16, true) & 2 ? { hz: b[2], logs: !(b[3] & 1) } : false;
     DL.piT = dlNow(); return;
   }
   if (b[0] === 0x5A) { DL.sleep = rtSleepFrom(b) || DL.sleep; DL.piT = dlNow(); return; }
@@ -294,7 +304,7 @@ function dlRecord(type, buf, off, len, relayMs) {
     R.piSense = { at: dlNow(), range: v[1] > 0 && v[2] >= 0 && v[2] < 0.3 ? v[1] : undefined,
       flow: v[3] && v[7] >= 0 && v[7] < 0.5 ? { x: v[4], y: v[5], quality: v[6] } : undefined };
   }
-  else if (type === 0x83 || type === 0x85) DL.flightT = dlNow();
+  else if (type === 0x83) DL.flightT = dlNow();
 }
 
 // The Pi returns "channel 1 second pack …". The ESP32 report puts the pack name in parentheses.
@@ -388,7 +398,7 @@ function dlState() {
   const R = DL.rt; if (!R) return ['–', 'not connected'];
   if (DL.flightT > 0 && dlNow() - DL.flightT < 2) return ['Old software', 'the ESP32\'s software is an old one: install the new one (Computers → Install, over USB)'];
   if (dlAsleep()) return ['Sleeping', 'the ESP32 sleeps while no program runs: Run wakes it'];
-  if (!R.tel || dlNow() - DL.telT > 1.5) return ['–', DL.piT > 0 && dlNow() - DL.piT < 3 ? 'the Pi answers, the ESP32 doesn\'t: is it powered, wired to the Pi, and installed (Computers → Install)?' : 'waiting for the Pi: is it on, and is its address right in the bridge\'s command?'];
+  if (!R.tel || dlNow() - DL.telT > dlFresh()) return ['–', DL.piT > 0 && dlNow() - DL.piT < dlFresh(3) ? 'the Pi answers, the ESP32 doesn\'t: is it powered, wired to the Pi, and installed (Computers → Install)?' : 'waiting for the Pi: is it on, and is its address right in the bridge\'s command?'];
   return null;   // (then as the simulator's: from its flags and its words)
 }
 
@@ -400,11 +410,14 @@ function dlPieces(bits) {
 }
 const dlGo = () => dlRaw(dlHeader(0x67).h);
 function dlMissing(id, total, bits) { const P = DL.UP; if (P && !P.done && id === P.id) { P.pieces(bits); P.go(); return; } const U = DL.U; if (!U || U.done || id !== U.id || total !== U.img.length) return; if (++U.tries > 8) { U.done = true; DL.say = 'pieces keep getting lost on the way to the Pi'; DL.sayBad = true; return; } dlPieces(bits); dlGo(); }
+// Why the link in use doesn't take programs and flight logs, or ''
+const dlFilesWhy = () => dlLink().files ? '' : `${LINK_KINDS[dlLink().kind].label} is set not to carry programs and flight logs (Ground → Links)`;
 // A program onto the drone from this page (the FC lab sends its own): snap, the project to send; why, what the
 // console says it was for. '' when it started, else why not. The ESP32 keeps it in flash (and the Pi its part).
 function dlSendProgram(snap, why) {
   if (!droneOn()) return 'not connected to the drone';
   if (DL.U && !DL.U.done) return 'a program is still on its way';
+  { const why = dlFilesWhy(); if (why) return why; }
   const prog = dlProgFrom(snap); if (!prog || !prog.id) return 'it doesn\'t compile, or is too big';
   { const why = rtKnobCapWhy(prog.C.panel, DL.info); if (why) return why; }
   let pi = null; if (prog.C.pi) { const pm = rtPiImage(prog.C); if (pm.tooBig) return 'its Pi program is too big'; const why = rtPiCapWhy(pm.bytes, DL.info && DL.info.cap); if (why) return why; pi = pm.img; }
@@ -412,11 +425,11 @@ function dlSendProgram(snap, why) {
   DL.U = { id: (Math.random() * 0xffffffff) >>> 0, img: rtImage(prog.C).img, piece: (DL.info && DL.info.piece) || 1024, tries: 0, done: false, t: dlNow(),
            snap, C: prog.C, pi, prog: prog.id, prog0: f ? f[DL_T.PROG] | 0 : 0, why };
   dlPieces(null); dlGo();
-  const U = DL.U;
+  const U = DL.U; U.takes = dlTakes(U.img.length);
   U.timer = setInterval(() => {
     if (U.done) return clearInterval(U.timer);
-    if (dlNow() - U.t > 15) { U.done = true; clearInterval(U.timer); globalThis.liftlabConsole?.write('error', 'Drone link', `${why}: no word from the ESP32 about the program`); }
-    else if (!U.accepted && dlNow() - U.t > 1.5 * (U.tries + 1)) { U.tries++; dlGo(); }
+    if (dlNow() - U.t > 15 + U.takes) { U.done = true; clearInterval(U.timer); globalThis.liftlabConsole?.write('error', 'Drone link', `${why}: no word from the ESP32 about the program`); }
+    else if (!U.accepted && dlNow() - U.t > U.takes + 1.5 * (U.tries + 1)) { U.tries++; dlGo(); }
   }, 300);
   return '';
 }
@@ -453,7 +466,7 @@ function dlSendPi(U) {
   const P = DL.UP = { id: (Math.random() * 0xffffffff) >>> 0, img: U.pi, lay: rtPiLayoutBytes(U.C.pi.layout), tries: 0, done: false }, piece = (DL.info && DL.info.piece) || 1024;
   P.pieces = bits => { for (let off = 0; off < P.img.length; off += piece) { const n = off / piece; if (bits && (bits[n >> 3] >> (n & 7)) & 1) continue; const data = P.img.subarray(off, Math.min(P.img.length, off + piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, P.id, true); hv.setUint32(8, P.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); dlRaw(h); } };
   const go = P.go = () => { const h = new Uint8Array(12 + P.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, P.id, true); hv.setUint32(8, P.img.length, true); h.set(P.lay, 12); dlRaw(h); };
-  P.pieces(null); go(); P.timer = setInterval(() => { if (P.done || ++P.tries > 6) { clearInterval(P.timer); return; } go(); }, 1500);
+  P.pieces(null); go(); const again = dlNow() + dlTakes(P.img.length); P.timer = setInterval(() => { if (!P.done && dlNow() < again) return; if (P.done || ++P.tries > 6) { clearInterval(P.timer); return; } go(); }, 1500);
 }
 
 /* ── the FC lab's Drone target (fc-ide.js, inside LiftLab): through this link ── */
@@ -549,7 +562,7 @@ function dlRender() {
   const on = droneOn(), now = dlNow(), R = DL.rt;
   $('#dlBtns').hidden = !on; $('#dlProg').hidden = !on;
   const st = on ? runtimeState() : null, pr = on ? dlProgLine() : [null, ''];
-  const rows = on ? [['Bridge', DL.url], ['Pi', DL.piT > 0 && now - DL.piT < 3 ? `heard${DL.to ? ' (' + DL.to + ')' : ''}` : 'not heard'], ['ESP32', dlAsleep() ? 'Sleeping' : R && R.tel && now - DL.telT < 1.5 ? (st ? st[0] : '–') : 'not heard']] : [];
+  const rows = on ? [['Bridge', DL.url], ['Pi', DL.piT > 0 && now - DL.piT < dlFresh(3) ? `heard${DL.to ? ' (' + DL.to + ')' : ''}` : 'not heard'], ['ESP32', dlAsleep() ? 'Sleeping' : R && R.tel && now - DL.telT < dlFresh() ? (st ? st[0] : '–') : 'not heard']] : [];
   if (typeof syncKv === 'function') syncKv($('#dlChain'), rows);
   setText($('#dlProg'), on ? (st && st[1] ? st[1] + '. ' : '') + pr[1] : '');
   $('#dlRun').disabled = !on || !st || !['Ready', 'Halted', 'Error', 'Sleeping'].includes(st[0]);

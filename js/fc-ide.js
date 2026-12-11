@@ -24,7 +24,7 @@ const store = { get: (k, d) => { try { const v = localStorage.getItem(SK(k)); re
                 set: (k, v) => { try { localStorage.setItem(SK(k), JSON.stringify(v)); } catch {} } };
 const setText = (e, s) => { if (e.textContent !== s) e.textContent = s; };
 const nowS = () => performance.now() / 1000;
-const LINK = { TEXT: 0, SETTING: 5, EVENT: 0x81, REPORT: 0x82, TELEM: 0x83, LTEL: 0x85, RT_IN: 16, RT_CTL: 17, RT_TEL: 0x8B, RT_LOG: 0x8C, RT_TRACE: 0x8D,
+const LINK = { TEXT: 0, SETTING: 5, EVENT: 0x81, REPORT: 0x82, TELEM: 0x83, RT_IN: 16, RT_CTL: 17, RT_TEL: 0x8B, RT_LOG: 0x8C, RT_TRACE: 0x8D,
                PI_TEL: 0xA4, PI_LOG: 0xA5, PI_WHY: 0xA6, PI_KNOBS: 0xA7 };   // (runner/pi/pi_rt.h: the Pi's own program)
 const PI_ONLY = 2;   // a command's argument: for the Pi's program alone (pi_rt.h PI_RT_ONLY)
 // LiftLab's defaults (defaults/, rt-program.js rtDefaults), once they're here: what a new project, a new pi and a new
@@ -96,10 +96,12 @@ function changedFiles() {
   for (const k of Object.keys(SPECIAL)) if (SPECIAL[k] !== 'bench' || target === 'bench') { if (srcIn(P0, k) !== srcIn(b, k)) out.add(k); }
   return out;
 }
+// [s] Heard within this: there (longer on a slow link: drone-link.js dlFresh)
+const fresh = (s = 1.5) => LL?.drone?.fresh?.(s) ?? s;
 function dirty() {
   const b = baseOf();
   if (!b) return true;
-  if (target !== 'bench' && D.view && nowS() - D.telT < 1.5 && !(D.view.flags & 4)) return true;   // (nothing on the drone)
+  if (target !== 'bench' && D.view && nowS() - D.telT < fresh() && !(D.view.flags & 4)) return true;   // (nothing on the drone)
   return changedFiles().size > 0;
 }
 // The lines of the file open now that differ from the base (a line diff: the longest common run of lines kept).
@@ -294,6 +296,8 @@ function logRecord(b, src, step, t, site, floats, pi) {
 /* ── traces: a loop's calls, as a tree ── */
 let traces = [], trIdx = -1, trLive = true;
 function splitFloats(S, f) { const out = []; let at = 0; for (const p of S.parts) { if (p.label !== undefined || p.none) continue; const n = tsize(p.t); out.push(f.subarray(at, at + n)); at += n; } return out; }
+let trT = 0;
+function traceShowSoon() { if (!trT) trT = setTimeout(() => { trT = 0; traceShow(); }, 150); }
 function traceAdd(t) { traces.push(t); if (traces.length > 600) traces.shift(); if (trLive) trIdx = traces.length - 1; traceShowSoon(); }
 function traceShow() {
   const R = $('trPick'); R.max = String(Math.max(0, traces.length - 1)); R.value = String(Math.max(0, trIdx));
@@ -678,7 +682,7 @@ function onRecord(type, buf, off, len) {
     // the runtime's status line ("runtime: PANIC; a program runs; WHY; step …"): its reason now, missed or not
     { const m = /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s); if (m) { D.why = m[1]; return; } }
     if (!LL) liftlabConsole.runtime('ESP32', s); }
-  else if (type === LINK.TELEM || type === LINK.LTEL) D.flightT = nowS();
+  else if (type === LINK.TELEM) D.flightT = nowS();
   else if (type === LINK.PI_TEL && len >= 4 * T.S) { D.piTel = new Float32Array(buf.slice(off, off + (len & ~3))); D.piTelT = nowS(); }
   else if (type === LINK.PI_KNOBS && !LL) {   // it flies, and no page had its knobs: taken over as they are (in LiftLab: dlTakeOver)
     if (D.tookOver) return; D.tookOver = true;
@@ -752,7 +756,7 @@ function send() {
   if (target === 'sim') return saveToDesign();
   if (!linkOpen()) { sys('connect to the bridge first', true); return; }
   if (U && !U.done) { sys('a program is still on its way', true); return; }
-  if (nowS() - D.telT > 2 && !asleep()) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32\'s software is an old one: install the new one first (Computers → Install, over USB)'; sys(m, true); stateBadge('Old software', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
+  if (nowS() - D.telT > fresh(2) && !asleep()) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32\'s software is an old one: install the new one first (Computers → Install, over USB)'; sys(m, true); stateBadge('Old software', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
   { const why = rtTooBig(build.C, build, D.size); if (why) { if (!D.size) askStatus(); sys(why, true); return; } }
   { const why = build.piImg ? rtPiCapWhy(build.piBytes, D.info && D.info.cap) : ''; if (why) { sys(why, true); return; } }   // (before the ESP32's half goes)
   { const why = rtKnobCapWhy(build.C.panel, D.info); if (why) { sys(why, true); return; } }
@@ -763,7 +767,7 @@ function send() {
         prog: rtImageId(b.img), prog0: D.tel ? D.tel[T.PROG] | 0 : 0 };   // (the program's id, as the ESP32's telemetry gives it; the one it ran)
   pieces(null); go();
   sys(`sending ${b.bytes} bytes in ${Math.ceil(b.bytes / U.piece)} pieces`);
-  U.timer = setInterval(() => { if (U.done) return clearInterval(U.timer); if (nowS() - U.t > 15) { U.done = true; clearInterval(U.timer); sys('no word from the ESP32 about the program', true); } else if (!U.accepted && nowS() - U.t > 1.5 * (U.tries + 1)) { U.tries++; go(); } }, 300);
+  U.timer = setInterval(() => { if (U.done) return clearInterval(U.timer); const takes = LL?.drone?.takes?.(b.img.length) || 0; if (nowS() - U.t > 15 + takes) { U.done = true; clearInterval(U.timer); sys('no word from the ESP32 about the program', true); } else if (!U.accepted && nowS() - U.t > takes + 1.5 * (U.tries + 1)) { U.tries++; go(); } }, 300);
 }
 // The simulator: the project goes into the design (LiftLab keeps it, with its undo), and the simulated drone flies it
 // from the ground, as a drone that was just given it: the runtime holds the outputs until Run.
@@ -831,7 +835,7 @@ function sendPi(b) {
   UP.pieces = bits => { for (let k = 0; k < n; k++) { if (bits && (bits[k >> 3] >> (k & 7)) & 1) continue; const off = k * UP.piece, data = UP.img.subarray(off, Math.min(UP.img.length, off + UP.piece)), h = new Uint8Array(16 + data.length), hv = new DataView(h.buffer); h[0] = 0x70; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); hv.setUint32(12, off, true); h.set(data, 16); wsSend(h); } };
   const go = UP.go = () => { const h = new Uint8Array(12 + UP.lay.length), hv = new DataView(h.buffer); h[0] = 0x67; h[1] = 1; hv.setUint32(4, UP.id, true); hv.setUint32(8, UP.img.length, true); h.set(UP.lay, 12); wsSend(h); };
   UP.pieces(null); go(); sys(`sending the Pi's program: ${UP.img.length} bytes`);
-  UP.timer = setInterval(() => { if (UP.done || ++UP.tries > 6) { clearInterval(UP.timer); if (!UP.done) sys('no word from the Pi about its program: send again. If it stays so, ' + RT_PI_UPDATE, true); return; } go(); }, 1500);
+  const again = nowS() + (LL?.drone?.takes?.(UP.img.length) || 0); UP.timer = setInterval(() => { if (!UP.done && nowS() < again) return; if (UP.done || ++UP.tries > 6) { clearInterval(UP.timer); if (!UP.done) sys('no word from the Pi about its program: send again. If it stays so, ' + RT_PI_UPDATE, true); return; } go(); }, 1500);
 }
 
 /* ── where it runs ── */
@@ -893,7 +897,7 @@ function refresh() {
     } else { stateBadge('–', '', 'bench: Load on the bench puts the program on a simulated drone (the bench file); then Play, and Run', false); runBtn(false); }
   } else {
     if (LL && LL.drone) REM.drone.D.bridge = LL.drone.open();
-    const live = nowS() - D.telT < 1.5 && !asleep(), v = D.view;
+    const live = nowS() - D.telT < fresh() && !asleep(), v = D.view;
     if (live && v) {
       const panic = v.flags & 1, stopped = v.flags & 2, prog = v.flags & 4;
       const [lab, cls, line, warn] = stateOf(prog, stopped, panic, D.why);
@@ -941,7 +945,7 @@ function sleepShow() {
 let pillsKey = '';
 function pills() {
   const P = $('pills');
-  const pi = nowS() - D.piT < 3, rt = nowS() - D.telT < 1.5, fl = nowS() - D.flightT < 2;
+  const pi = nowS() - D.piT < fresh(3), rt = nowS() - D.telT < fresh(), fl = nowS() - D.flightT < 2;
   const nap = asleep(), key = [D.bridge, pi, rt, fl, nap].join();   // (rebuilt only when it changes: a button rebuilt under the mouse never gets its click)
   if (key === pillsKey) return; pillsKey = key; P.textContent = '';
   const pill = (t, cls, title) => el('span', { class: 'lab-pill ' + cls, title: title || '', text: t });
@@ -1055,8 +1059,6 @@ $('newFn').addEventListener('click', newFn);
 function exportProject() { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(P0, null, 2)], { type: 'application/json' })), download: 'flight-program.json' }); a.click(); }
 $('exportBtn').addEventListener('click', exportProject);
 if (LL && LL.remove) {
-  $('dropProj').hidden = false;
-  $('dropProj').addEventListener('click', () => { if (!LL.project()) { sys('the design has no program to remove'); return; } if (confirm('Remove the program from the design? The simulated drone then flies on LiftLab\'s built-in control. Undo in LiftLab brings it back. The drone keeps its own.')) { LL.remove(); sys('the program is out of the design: the simulated drone flies on LiftLab\'s built-in control'); } });
 }
 $('importIn').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return; let p;
@@ -1270,5 +1272,5 @@ function chatStart() {
 if (LL && LL.ai) chatStart();
 window.fcIde = { syncTarget, droneIs, panic: panicAll, P0: () => P0, B: () => B0, compile, D: () => D, traces: () => traces, con: liftlabConsole.rows, goTo, design, setTarget,
   agentEdit, aiAgain, saveDesign: () => { const b = compile(); if (!b) return false; saveToDesign(); return true; },
-  status: () => ({ file: cur, unsaved: designKey(projPart(P0)) !== designKey(LL ? LL.project() : null), target, problems: problems.slice() }) };
+  status: () => ({ file: cur, sending: !!U && !U.done, unsaved: designKey(projPart(P0)) !== designKey(LL ? LL.project() : null), target, problems: problems.slice() }) };
 })();

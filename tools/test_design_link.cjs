@@ -2,15 +2,12 @@
 'use strict';
 // The motor pulses and the battery limit are one value in the design and in its program: changed in either, both have it,
 // in one undo step. And the drone card: only buttons that do something, with the flight program.   node tools/test_design_link.cjs
-const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..');
-const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/^\/$/,'/index.html'));
-  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
-  fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':file.endsWith('.wasm')?'application/wasm':'application/octet-stream');res.end(data);});});
+const assert=require('assert');
+const {serve,launch}=require('./browser.cjs');
+const server=serve();
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
-  browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-swiftshader']});
+  browser=await launch({args:['--enable-unsafe-swiftshader']});
   const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.stack));await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   const go=(f,a)=>page.evaluate(f,a),both=()=>go(()=>{const C=JSON.parse(softwareOf().project.constants),v=designValues();return {min:[C.escMin,v['esc.min']],max:[C.escMax,v['esc.max']],stop:[C.escStop,v['esc.stop']],low:[C.awayVolts,v['battery.low']]};});
@@ -40,17 +37,18 @@ try{
   assert(shown.includes('Arm')&&shown.includes('Take off')&&shown.includes('Hold here')&&shown.includes('Set level')&&!shown.some(x=>/Safety|Level here|Home|Disconnect/.test(x)),shown.join());
   assert.deepStrictEqual(await go(()=>fixCardButtons([{label:'Level here',act:'send',cmd:'level'},{label:'Safety off',act:'send',cmd:'safety off'},{label:'Upload settings',act:'upload'},{label:'Bye',act:'disconnect'},{label:'Show',act:'send',cmd:'esp32 show'}])),
     [{label:'Set level',act:'knob',knob:'setLevel',confirm:true},{label:'Send wiring',act:'upload'},{label:'Show',act:'send',cmd:'esp32 show'}],'a saved card: the dead buttons go, the others stay');
-  assert(await go(()=>document.querySelector('[data-act="home"]').hidden&&!document.querySelector('[data-act="hold"]').hidden));
-  assert(/no Home/.test(await go(()=>{pilotHome();return card.msg;})),'H says why');
+  assert(await go(()=>!document.querySelector('[data-act="home"]').hidden&&!document.querySelector('[data-act="hold"]').hidden));
+  assert(/Take off first/.test(await go(()=>{pilotHome();return card.msg;})),'H says why');
   const n=await go(()=>{const i=cardButtons().findIndex(b=>b.act==='knob');cardPress(i);cardPress(i);return [...brt.rt.pulses].join()+'|'+brt.rt.logs.length;});assert(/setLevel/.test(n),'Set level presses the program\'s: '+n);
-  // the speeds are the design's: set in their window, kept with it, undone with it
-  await go(()=>{window.PKEEP=softwareOf().project;setSoftware(null,'t');if(bench.on)benchLeave();setEditMode(false);});await page.click('#speedsBtn');await page.fill('[data-speed="sport.h"]','8');await page.press('[data-speed="sport.h"]','Tab');
-  assert.deepStrictEqual(await go(()=>[pilotSpeed('sport').h,pilotSpeed('gentle').h,designOf().speeds,document.querySelector('[data-level=sport]').title]),[8,1,{sport:{h:8}},'At most 8 m/s (3)']);
-  await page.fill('[data-speed="sport.h"]','900');await page.press('[data-speed="sport.h"]','Tab');assert.strictEqual(await go(()=>pilotSpeed('sport').h),8,'out of range: not taken');
+  // how far the keys move the sticks is the design's: set in their window, kept with it, undone with it
+  await go(()=>{if(bench.on)benchLeave();setEditMode(false);});await page.click('#speedsBtn');
+  assert.deepStrictEqual(await go(()=>[...document.querySelectorAll('#speedsBody input')].map(x=>[x.dataset.speed,x.value])),[['gentle.stick','35'],['normal.stick','65'],['sport.stick','100']]);
+  await page.fill('[data-speed="sport.stick"]','80');await page.press('[data-speed="sport.stick"]','Tab');
+  assert.deepStrictEqual(await go(()=>[pilotSpeed('sport').stick,designOf().speeds,/80%/.test(document.querySelector('[data-level=sport]').title)]),[.8,{sport:{stick:.8}},true]);
+  await page.fill('[data-speed="sport.stick"]','900');await page.press('[data-speed="sport.stick"]','Tab');assert.strictEqual(await go(()=>pilotSpeed('sport').stick),.8,'out of range: not taken');
   if(process.env.SHOT)await page.screenshot({path:process.env.SHOT.replace('.png','-speeds.png')});
   await page.click('#speedsReset');assert.strictEqual(await go(()=>designOf().speeds),undefined);await page.click('#speedsClose');
-  await go(()=>undoStep());assert.strictEqual(await go(()=>pilotSpeed('sport').h),8,'undo brings it back');await go(()=>{delete cfg.speeds;setSoftware(PKEEP,'t');});await page.click('#speedsBtn');
-  assert.deepStrictEqual(await go(()=>[...document.querySelectorAll('#speedsBody input')].map(x=>[x.dataset.speed,x.value])),[['gentle.stick','35'],['normal.stick','65'],['sport.stick','100']],'with a program: its sticks only');await page.click('#speedsClose');
+  await go(()=>undoStep());assert.strictEqual(await go(()=>pilotSpeed('sport').stick),.8,'undo brings it back');
   // the connect window says what this program does when the link drops
   await page.click('#liveBtn');assert(/flies on by itself until you reconnect or its battery is low/.test(await page.textContent('#droneDlg')));await page.keyboard.press('Escape');
   await go(()=>{setSoftware(designStarter().project,'t');});await page.click('#liveBtn');assert(/motors stop after half a second, in flight too/.test(await page.textContent('#droneDlg')));

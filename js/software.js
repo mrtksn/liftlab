@@ -3,8 +3,7 @@
 // drone. 'runtime': a program of your own (an FC lab project: tick, its functions, the panel, the constants), run by
 // the runtime's own C (runner/fc/rt_core.c, built into board.wasm), on the sensors as the ESP32 gives them (the IMU in
 // its chip's axes, the camera's flow as the Pi relays it), its pulses through the ESCs as the wiring sets them up.
-// Every preset ships a starter (designStarter); a design saved before that, without one, still flies LiftLab's old
-// flight control.
+// Every design has one (designProgram, for one that came without).
 // A project with a Pi program (pi: docs/fc-runtime.md, Two computers) runs it too, at its panel's pi.hz, as the Pi
 // would (runner/pi/pi_rt.h): the camera's flow, the flight controller's telemetry; its values go into the knobs.
 // Needs js/rt-program.js (and the rn-* compiler) loaded first; the simulator's boards (boards.js) call rtStartBoard
@@ -18,7 +17,7 @@ function fixSoftware(s) {
   const files = {}; for (const [k, v] of Object.entries(p.files)) if (typeof v === 'string' && /^[A-Za-z_$][\w$]*$/.test(k)) files[k] = v;
   return { kind: 'runtime', project: { files, panel: txt(p.panel), constants: txt(p.constants) } };
 }
-// The design takes this project as its software (from the IDE, a file, a preset); null: back to the flight control.
+// The design takes this project as its software (from the IDE, a file, a preset); null: none.
 // later: connected to the real drone (the simulator waits behind it), so it starts again with the program at the
 // disconnect (swResetLater, drone-link.js), not now.
 let swResetLater = false;
@@ -33,24 +32,31 @@ function designValues() {
 const MIX_TILT = 0.35;   // [rad] a servo's full deflection for steering, at most
 function designMixer(b) {
   const chs = runtimeChannels(b); if (!chs.length) return {};
-  const motors = actuators(), lift = motors.reduce((s, c) => s + c.tmax * Math.max(0, rotorNow(c, restAngle).d[2]), 0);
+  const motors = actuators(), M = massProps('truth'), lift = motors.reduce((s, c) => s + c.tmax * Math.max(0, rotorNow(c, restAngle).d[2]), 0);
   if (!(lift > 0)) return {};
-  const hover = Math.min(1, truth.m * G / lift), at = (c, ang) => { const n = rotorNow(c, ang), w = wrenchCol(n.p, n.d, spinOf(c), kappaOf(c), truth.c); return [w[2], w[3], w[4], w[5]]; };
+  const hover = Math.min(1, M.m * G / lift), at = (c, ang) => { const n = rotorNow(c, ang), w = wrenchCol(n.p, n.d, spinOf(c), kappaOf(c), M.c); return [w[2], w[3], w[4], w[5]]; };
   const mix = rtMixer(chs.map(ch => {
     if (ch.kind !== 'servo') return { f: at(ch.c, restAngle).map(x => x * ch.c.tmax), bend: curveHat(ch.c) };
     const most = Math.min(MIX_TILT, ch.j.range * D2R), side = s => motors.map(c => at(c, j => restAngle(j) + (j === ch.j ? s * most : 0)).map(x => x * c.tmax * hover));
     const up = side(1), dn = side(-1);
     return { f: [0, 1, 2, 3].map(k => up.reduce((s, w, i) => s + (w[k] - dn[i][k]) / 2, 0)), servo: { mid: ch.center, span: Math.round(most * ch.usPerRad) } };
-  }), truth.m * G, [truth.J[0], truth.J[4]]);
+  }), M.m * G, [M.J[0], M.J[4]]);
   return mix || {};
 }
-// The design takes these (rtToDesign)
+// What the design takes from a program put into it (rtToDesign). A battery limit no pack of this one's cells has (a
+// program made for another pack) isn't: the design's stays, and the program gets it.
+const CELL_LOW = [2, 4.3];   // [V] a cell's limit lies within these; 0: none
+function designGiven(project) {
+  const take = rtToDesign(project, softwareOf()?.project, designValues()), low = take['battery.low'] / battCfg().cells;
+  if (low && (low < CELL_LOW[0] || low > CELL_LOW[1])) delete take['battery.low'];
+  return take;
+}
+// The design takes these (designGiven)
 function designTakes(vals) {
   if (!Object.keys(vals).length) return;
   if (Array.isArray(vals['mix.yaw'])) {   // (the way its motors turn, from a program that flew)
     const b0 = computers().boards.find(x => x.tasks.includes('core')), now = b0 && designMixer(b0)['mix.yaw'];
     if (now) runtimeChannels(b0).forEach((ch, i) => { if (ch.c && now[i] * vals['mix.yaw'][i] < 0) ch.c.spin = -ch.c.spin; });
-    if (typeof geomDirty === 'function') geomDirty();
   }
   if ('battery.low' in vals) { const B = battCfg(); B.low = Math.max(0, Math.round(vals['battery.low'] / B.cells * 1e4) / 1e4); if (typeof renderBattery === 'function') renderBattery(); }
   const esc = Object.entries({ 'esc.stop': 'escStop', 'esc.min': 'escMin', 'esc.max': 'escMax' }).filter(([k]) => k in vals); if (!esc.length) return;
@@ -58,7 +64,7 @@ function designTakes(vals) {
   C.wiring ||= { parts: {}, boards: {} }; C.wiring.boards ||= {}; const W = C.wiring.boards[b.id] = { ...C.wiring.boards[b.id] };
   for (const [k, f] of esc) W[f] = Math.round(vals[k]);
   if (W.escStop != null && W.escStop === (W.escMin ?? hardwareBus(C, b).escMin)) W.escStop = 0;   // (stopped at the start pulse: no stop pulse of its own)
-  cfg.computers = fixComputers(C); if (typeof brt !== 'undefined') brt.sig = null;
+  cfg.computers = fixComputers(C);
   if (typeof renderComputers === 'function') setTimeout(() => renderComputers(true));
 }
 // The design's setting changed: its program has it too, and the FC lab's copy of it. On every save (ui.js), before it.
@@ -71,7 +77,7 @@ function swFollowDesign() {
 }
 function setSoftware(project, why, later) {
   if (project && !swFollowing) {   // (its linked constants and the design's settings: one value each)
-    const take = rtToDesign(project, softwareOf()?.project, designValues()); designTakes(take);
+    designTakes(designGiven(project));
     project = rtFromDesign(project, designValues());
   }
   cfg.software = project ? fixSoftware({ kind: 'runtime', project }) : null;
@@ -176,16 +182,16 @@ function rtStartBoard(w, coreB) {
   const sw = softwareOf(), C = rtCompile(simCalibrated(sw.project));
   if (C.errors.length) {
     for (const { file, line, reason } of C.errors) globalThis.liftlabConsole?.write('error', 'Simulator compiler', reason, { file, line });
-    const e = C.errors[0]; brt.err = `Your program: ${e.file}${e.line ? ':' + e.line : ''} ${e.reason}`; brt.fcWhy = brt.err; brt.rt = null; return -1;
+    const e = C.errors[0]; brt.err = `Your program: ${e.file}${e.line ? ':' + e.line : ''} ${e.reason}`; brt.rt = null; return -1;
   }
   const im = rtImage(C);
-  if (im.tooBig) { brt.err = `Your program: ${im.bytes} bytes, more than the ESP32 takes (${RT_IMG_MAX})`; globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.fcWhy = brt.err; brt.rt = null; return -1; }
+  if (im.tooBig) { brt.err = `Your program: ${im.bytes} bytes, more than the ESP32 takes (${RT_IMG_MAX})`; globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.rt = null; return -1; }
   const chans = runtimeChannels(coreB), hb = (hardwareBus(computers(), coreB).rtHb ?? 0.5);
   frIn(w, chans.flatMap(ch => [ch.safe, ch.lo, ch.hi]));
   w.rt_setup(chans.length, 0, 1 / boardTaskHz(coreB, 'core'));   // (no link watch here: the page is the link, and always there)
   new Uint8Array(w.memory.buffer, w.img_ptr(), im.img.length).set(im.img);
   const e = w.rt_load(im.img.length);
-  if (e) { brt.err = 'Your program: ' + cstr(w, w.txt_ptr(), 200); globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.fcWhy = brt.err; brt.rt = null; return -1; }
+  if (e) { brt.err = 'Your program: ' + cstr(w, w.txt_ptr(), 200); globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.rt = null; return -1; }
   const knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
   brt.rt = { C, w, coreB, chans, files: sw.project.files, arm: chans.map(() => 0), t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, hb };
   if (C.pi) brt.rt.pi = { run: rtPiRunner(C), L: C.pi.layout, panic: true, stopped: 0, why: 'program started (Ready: Run uses its values)', out: C.pi.layout.sets.map(x => x.safe), show: [], next: 0, step: 0, flowT: null, press: new Set() };
@@ -255,11 +261,8 @@ function runtimeStep(dt, coreB) {
   R.tel = rtRead(w, w.rt_tel());
   const lb = w.rt_logs();
   if (lb) { const raw = new Uint8Array(w.memory.buffer, w.rt_buf_ptr(), lb).slice(); runtimeLogs(R, raw); if (brt.tap) { brt.tap.push(raw); if (brt.tap.length > 200) brt.tap.splice(0, 100); } }   // (brt.tap: the FC lab's, while it's open)
-  // the simulator's own readouts: the true attitude (the runtime keeps its own; it shows what it likes)
-  est.q = S.q.slice(); est.R = qmat(est.q); est.w = S.w.slice();
   const flags = R.tel[2] | 0;
-  brt.fcState = flags & 1 ? 0 : 1; brt.fcWhy = runtimeState().join(': ');
-  brt.out = { attOk: true, alt: S.p[2], haveAlt: true, vz: S.v[2], tau: [0, 0, 0], sat: false };
+  brt.fcState = flags & 1 ? 0 : 1;
 }
 // The Pi's program, when it's due (rt_core.c fill_pi): the flow as the Pi relays it, the flight controller's last
 // telemetry; what it sets, clamped, or the panel's values while it's panicked or stopped.

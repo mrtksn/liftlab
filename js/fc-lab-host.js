@@ -60,7 +60,7 @@ function labSend(b) {
 function labSourceChanged(){
   const badge=$('#droneSource');
   if(!badge)return;
-  const connected=droneOn(),last=Math.max(DL.telT,DL.flightT),fresh=connected&&last>0&&dlNow()-last<1.5;
+  const connected=droneOn(),last=Math.max(DL.telT,DL.flightT),fresh=connected&&last>0&&dlNow()-last<dlFresh();
   const text=!LAB.id?'No drone':fresh?'Hardware · live':connected&&dlAsleep()?'Hardware · asleep':connected?'Hardware · awaiting telemetry':DL.ws?'Connecting…':'Simulated';
   if(badge.textContent!==text)badge.textContent=text;
   badge.dataset.source=fresh?'live':DL.ws?'waiting':'sim';
@@ -141,10 +141,8 @@ window.liftlabLab = {
   save(p) { if(!LAB.id)return false;setSoftware(p, 'software', droneOn()); return !!softwareOf(); },
   starter() { const sw = LAB.id ? designStarter() : null; return sw ? sw.project : null; },   // (what this design's motors need: one of Reset to defaults' choices)
   linked(p) { return LAB.id ? rtFromDesign(p, designValues()) : p; },   // (a default or a file, with this design's motor pulses and battery limit)
-  takes(p) { return LAB.id ? rtToDesign(p, softwareOf()?.project, designValues()) : {}; },   // (what saving it changes in the design's settings)
+  takes(p) { return LAB.id ? designGiven(p) : {}; },   // (what saving it changes in the design's settings)
   why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
-  // the design without a program of its own: LiftLab's built-in control flies it again (Undo brings it back)
-  remove() { if (LAB.id && softwareOf()) setSoftware(null, 'software', droneOn()); },
   close: closeFcLab,
   calibrate() { closeFcLab(); calOpenSection(); },   // (one Calibration: Computers')
   console: () => document.querySelector('#topBar [data-console-open]')?.click(),   // (LiftLab's console, over both)
@@ -161,5 +159,5 @@ window.liftlabLab = {
   },
   link: { open: ()=>labOpen()&&!!LAB.id&&!droneOn(), send: labSend, on(fn) { LAB.cb = fn; } },
   // the real drone, through LiftLab's one link (drone-link.js): what the lab sends goes through it, what it hears comes here
-  drone: { open: () => droneOn(), send: b => dlFromIde(b), on(fn) { DL.ide = fn; }, knobs: () => (DL.rt ? { ...DL.rt.knobs } : {}), sent: snap => dlSent(snap) },
+  drone: { open: () => droneOn(), takes: n => dlTakes(n), fresh: s => dlFresh(s), send: b => dlFromIde(b), on(fn) { DL.ide = fn; }, knobs: () => (DL.rt ? { ...DL.rt.knobs } : {}), sent: snap => dlSent(snap) },
 };

@@ -3,8 +3,7 @@
 // The freeze recorder (js/freeze-log.js), on a page held on purpose: a freeze that ends is noted with the code that held
 // it, one that ends with the tab closed is there at the next start, and a confirm() left open is not a freeze.
 const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..');
+const {root,launch}=require('./browser.cjs');
 const files={'/':['text/html','<!doctype html><script src="app-console.js"></script><script src="freeze-log.js"></script><script src="hold.js"></script><button id="b">b</button>'],
  '/hold.js':['application/javascript','function holdThePage(ms){const end=performance.now()+ms;while(performance.now()<end);}function holdSoon(ms){setTimeout(holdThePage,50,ms);}']};
 for(const f of ['app-console.js','freeze-log.js'])files['/'+f]=['application/javascript',fs.readFileSync(path.join(root,'js',f))];
@@ -13,7 +12,7 @@ const notes=page=>page.evaluate(()=>liftlabFreezes());
 const said=page=>page.evaluate(()=>liftlabConsole.rows().filter(r=>r.source==='Freeze recorder').map(r=>r.text));
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
- browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+ browser=await launch();
  const context=await browser.newContext(),url='http://127.0.0.1:'+server.address().port+'/';
  let page=await context.newPage();await page.goto(url);await page.waitForTimeout(1500);
  assert.deepStrictEqual(await notes(page),[],'a quiet page has no notes');

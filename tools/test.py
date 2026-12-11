@@ -31,37 +31,26 @@ def c(name, src, flags='', args='', after=(), cost=1, opt=''):
 def node(name, args='', after=(), cost=1):
     add(name.replace('test_', ''), f'node tools/{name}.js {args}', after=after, cost=cost)
 
-RADIO = 'runner/fc/plink.c runner/fc/radio_link.c runner/fc/crsf.c runner/fc/tlm_crsf.c runner/fc/tlm_core.c runner/fc/rc_core.c runner/fc/pickup_core.c'
-HOST = 'runner/rn_host.c runner/rn.c'
 RT = 'runner/fc/rt_core.c runner/rn.c'
 
 add('assets', 'python3 tools/stamp_ui_assets.py --check', ['tools/stamp_ui_assets.py', '*.html', 'css/**', 'js/**'])
 add('driver_presets_sync', 'python3 tools/sync_driver_presets.py --check', ['tools/sync_driver_presets.py', 'js/**', 'runner/fc/**', 'tools/**'])
-add('build_ground', 'sh runner/ground/build.sh', cost=4)
 add('build_pi', 'sh runner/pi/build.sh', cost=3)
 
 for n in ('room_route hardware_wiring sensor_cal flow_cal drone_attitude board_pinouts power_packs agent_hardware '
-          'driver_presets flight_physics mixer learning wasm_meter fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words').split():
+          'driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words').split():
     node('test_' + n)
-for n, cost in (('tune_suggest', 8), ('autotune', 4), ('fly_commands', 3), ('fly_to', 3), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
+for n, cost in (('fly_commands', 3), ('fly_to', 3), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
 PARTS = 4
 for i in range(1, PARTS + 1): add(f'flight_pi_{i}', f'node tools/test_flight_pi.js {i}/{PARTS}', cost=9)
 
-c('learning_native', 'tools/test_learning_native.c runner/fc/fc_core.c runner/fc/nav_core.c runner/fc/map_core.c ' + HOST + ' runner/pi/rn_builtin_pi.c', f'{NOUNUSED} {UB} {FC}', opt='-O1', cost=4)
-# the hardware's measured tuning, and the Pi's command client
-TUNE = 'runner/fc/autotune_core.c runner/fc/learn_core.c runner/fc/fc_core.c runner/fc/nav_core.c runner/fc/map_core.c ' + HOST
 TFLAGS = f'-pthread -O1 -Wall -Wextra -Werror {NOUNUSED} {UB} {FC}'
-add('hardware_tuning_math', f'${{CC:-cc}} {TFLAGS} tools/autotune_math_probe.c {TUNE} -lm -o $T/math.bin && node tools/test_hardware_tuning.js $T/math.bin', cost=9)
-c('hardware_tuning_flight', f'tools/test_hardware_autotune.c {TUNE} runner/fc/super_core.c runner/fc/radio_link.c runner/rn_link.c runner/rn_builtin.c', f'-pthread {NOUNUSED} {UB} {FC}', opt='-O1', cost=20)
-c('hardware_tuning_pi', 'tools/test_pi_tuning.c runner/rn.c runner/rn_link.c', f'-pthread {NOUNUSED} {UB} {FC}', opt='-O1')
 add('dfb_pi_warnings', f'${{CC:-cc}} {TFLAGS} -c runner/pi/dfb_pi.c -o $T/dfb_pi.o')
 add('pi_control', 'python3 tools/test_pi_control.py', ['tools/test_pi_control.py', 'runner/pi/*.py'])
 
-# the camera, who flies, the map, the sensors
+# the camera, the sensors
 c('flow', 'runner/fc/test_flow.c runner/fc/flow_core.c', f'{UB} -Irunner/fc')
 c('flow_in', 'runner/pi/test_flow_in.c runner/pi/flow_in.c', UB)
-c('who', 'runner/fc/test_who.c runner/fc/rc_core.c runner/fc/pickup_core.c', f'{UB} {FC}')
-c('map', 'runner/fc/test_map.c runner/fc/map_core.c runner/rn.c', f'{ASAN} {FC}', cost=2)
 c('frame_out', 'runner/pi/test_frame_out.c runner/pi/frame_out.c', ASAN)
 c('gyro_zero', 'tools/test_gyro_zero.c', f'{UB} -Irunner/fc')
 c('range_tof250', 'runner/pi/test_range_tof250.c', f'{ASAN} -Irunner/fc')
@@ -70,21 +59,14 @@ c('esp_sleep', 'runner/pi/test_esp_sleep.c runner/rn_link.c', f'{NOUNUSED} {ASAN
 c('accel_readout', 'tools/test_accel_readout.c', UB)
 c('sensor_drivers', 'tools/test_sensor_drivers.c', f'{UB} -Irunner/fc -Irunner', cost=2)
 
-# the radios and the bus
-c('plink', 'runner/fc/test_plink.c ' + RADIO, f'{UB} {FC}', cost=2)
-c('pserial', 'runner/fc/test_pserial.c runner/fc/pframe.c ' + RADIO, f'{UB} {FC}', cost=2)
-c('clink', 'runner/fc/test_clink.c runner/fc/clink.c ' + RADIO, f'{UB} {FC}', cost=2)
-c('nrf24', 'runner/fc/test_nrf24.c runner/fc/nrf24.c runner/fc/clink.c ' + RADIO, f'{UB} {FC}', cost=2)
-c('lmux', 'runner/fc/test_lmux.c runner/fc/lmux.c ' + RADIO, f'{UB} {FC}', cost=2)
-c('peer', 'runner/fc/test_peer.c runner/fc/peer.c ' + RADIO, f'{UB} {FC}', cost=2)
-c('fleet', 'runner/fc/test_fleet.c runner/fc/fleet_core.c runner/fc/fleet_link.c runner/fc/peer.c ' + RADIO + ' runner/fc/nav_core.c runner/fc/map_core.c runner/fc/fc_core.c ' + HOST + ' runner/rn_builtin.c', f'{UB} {FC}', cost=4)
-c('esp_radio', 'runner/esp_radio/test_esp_radio.c runner/esp_radio/usb_split.c runner/fc/crsf.c', f'{UB} {FC}')
-c('bus', 'runner/fc/test_bus.c runner/fc/bus.c', f'{UB} {FC}')
-c('file_rx', 'runner/fc/test_file_rx.c runner/fc/file_rx.c runner/fc/tlm_core.c runner/fc/fc_core.c ' + HOST + ' runner/rn_builtin.c', f'{UB} {FC}', cost=2)
-c('spin', 'runner/fc/test_spin.c runner/fc/spin_core.c runner/fc/fc_core.c ' + HOST + ' runner/rn_builtin.c', f'{UB} {FC}', cost=2)
-add('prog_data', 'node tools/prog_test_data.js $T/prog')
-c('prog', 'runner/fc/test_prog.c runner/fc/prog_core.c runner/fc/bus.c ' + HOST, f'{UB} -Irunner', '$T/prog/prog.rnp', after=['prog_data'], cost=2)
-c('mqtt', 'tools/test_mqtt_min.c runner/fc/mqtt_min.c runner/rn_link.c', f'{ASAN} {FC} -Itools', cost=9)
+# the drone link (runner/link): its protocol, the radios, and all of it from the page's bridge to a stand-in dfb_pi
+add('build_link', 'sh runner/link/build.sh', cost=3)
+c('dlink', 'runner/link/test_dlink.c runner/link/dlink.c', f'{UB} -Irunner/link', opt='-O2', cost=15)
+c('nrf24', 'runner/link/test_nrf24.c runner/link/nrf24.c', f'{ASAN} -Irunner/link')
+c('mqtt', 'tools/test_mqtt_min.c runner/link/mqtt_min.c runner/rn_link.c', f'{ASAN} -Irunner/link -Irunner -Itools', cost=9)
+for k, cost in (('wifi', 12), ('serial', 12), ('elrs', 15), ('espnow', 12), ('mqtt', 12), ('two', 12)):
+    add('link_' + k, 'python3 tools/test_link.py ' + k, ['tools/test_link.py', 'tools/test_wifi_bridge.py', 'runner/link/*.[ch]', 'runner/ground/*.py'], after=['build_link'], cost=cost)
+c('file_rx', 'runner/fc/test_file_rx.c runner/fc/file_rx.c runner/rn.c', f'{UB} {FC}')
 c('escsniff', 'tools/test_escsniff.c runner/escsniff/main/sniff_core.c', f'{UB} -Irunner/escsniff/main')
 for chip in ('ESP32', 'ESP32S3', 'ESP32C3'): c('motors_' + chip.lower(), 'tools/test_motor_outputs.c', f'{UB} -DCONFIG_IDF_TARGET_{chip}=1 -Itools/pwm-stubs {FC}')
 

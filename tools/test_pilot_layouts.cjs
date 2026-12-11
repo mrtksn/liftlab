@@ -1,16 +1,11 @@
 #!/usr/bin/env node
 'use strict';
-const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..');
-const server=http.createServer((req,res)=>{
- const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
- if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
- fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream');res.end(data);});
-});
+const assert=require('assert');
+const {serve,launch}=require('./browser.cjs');
+const server=serve();
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
 try{
- browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ browser=await launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];
  page.on('pageerror',e=>errors.push(e.stack));await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
  await page.goto(process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
@@ -21,15 +16,15 @@ try{
  assert.deepStrictEqual(await page.locator('#keysAlt kbd').allTextContents(),['W','S']);assert.deepStrictEqual(await page.locator('#keysTurn kbd').allTextContents(),['←','→']);assert.strictEqual(await page.locator('#fwdKey').innerText(),'↑');
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-keys.png'});
  await page.locator('#tKeys').click();await page.evaluate(()=>document.activeElement.blur());
+ const STICK_SIGN={x:1,y:-1,z:1,yaw:-1};   // (the roll and yaw sticks are + to the right, y and yaw + to the left)
  const keys=[['w','up','z',1],['s','down','z',-1],['a','left','y',1],['d','right','y',-1],['ArrowUp','fwd','x',1],['ArrowDown','back','x',-1],['ArrowLeft','yawL','yaw',1],['ArrowRight','yawR','yaw',-1]];
  for(const [key,action,axis,sign] of keys){
-   await page.evaluate(()=>{releaseAll();pilot.vref=[0,0,0];Object.assign(setpoint,{x:0,y:0,z:2,yaw:0});S.crashed=null;brt.superView=null;brt.navOut=null;});
+   await page.evaluate(()=>{releaseAll();pilot.vref=[0,0,0];Object.assign(setpoint,{x:0,y:0,z:2,yaw:0});S.crashed=null;});
    await page.keyboard.down(key);assert.deepStrictEqual(await page.evaluate(()=>[...pilot.held.keys()]),[action]);
    assert.strictEqual(await page.locator('[data-ctrl="'+action+'"]').getAttribute('aria-pressed'),'true');
-   const radioBits=await page.evaluate(action=>({actual:groundInputs(0).held&255,expected:1<<GB[action]}),action);
-   assert.strictEqual(radioBits.actual,radioBits.expected,key+' drove the wrong radio stick');
-   // Also exercise the direct-target path used by drones without a running radio board.
-   const moved=await page.evaluate(axis=>{const before=setpoint[axis],ready=brt.ready;brt.ready=false;try{pilotStep(.1);return setpoint[axis]-before;}finally{brt.ready=ready;}},axis);assert(moved*sign>0,key+' drove the wrong target axis');
+   // the stick of the program it moves, and which way
+   const moved=await page.evaluate(([axis,sign])=>{const R=brt.rt,k=R.C.panel.knobs.find(k=>k.stick===({x:'pitch',y:'roll',z:'climb',yaw:'yaw'})[axis]),mid=(k.min+k.max)/2;R.knobs[k.name]=mid;pilotSticks(R,.1);return R.knobs[k.name]-mid;},[axis,sign]);
+   assert(moved*STICK_SIGN[axis]*sign>0,key+' moved the wrong stick: '+moved);
    await page.keyboard.up(key);assert.strictEqual(await page.evaluate(()=>pilot.held.size),0);
  }
  // Both simultaneous hands and all remapping transitions release the old sources.

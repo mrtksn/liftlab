@@ -1,9 +1,10 @@
 {
   "speeds": {
-    "gentle": { "label": "Gentle", "h": 1, "v": 0.6, "yaw": 45, "stick": 0.35 },
-    "normal": { "label": "Normal", "h": 3, "v": 1.5, "yaw": 90, "stick": 0.65 },
-    "sport": { "label": "Sport", "h": 6, "v": 3, "yaw": 150, "stick": 1 }
+    "gentle": { "label": "Gentle", "stick": 0.35 },
+    "normal": { "label": "Normal", "stick": 0.65 },
+    "sport": { "label": "Sport", "stick": 1 }
   },
+  "routeMap": { "extent": 6, "height": 4, "margin": 0.15 },
   "throttleKeyRate": 0.5,
   "batteryLow": 3.3,
   "cardButtons": [
@@ -14,6 +15,15 @@
     { "label": "Set level", "act": "knob", "knob": "setLevel", "confirm": true },
     { "label": "Send wiring", "act": "upload", "confirm": true },
     { "label": "Compare", "act": "compare" }
+  ],
+  "links": [
+    { "kind": "wifi", "on": true, "hz": 0, "logs": true, "files": true },
+    { "kind": "elrs", "on": false, "hz": 5, "logs": false, "files": false, "rate": 250, "ratio": 4, "power": 100, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
+    { "kind": "espnow", "on": false, "hz": 25, "logs": true, "files": true, "channel": 1, "lr": 0, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
+    { "kind": "ble", "on": false, "hz": 10, "logs": true, "files": true, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
+    { "kind": "serial", "on": false, "hz": 10, "logs": true, "files": true, "baud": 115200, "half": 0, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
+    { "kind": "nrf24", "on": false, "hz": 10, "logs": false, "files": true, "kbps": 1000, "port": "/dev/spidev0.0", "ce": 25, "ground": "/dev/ttyUSB0" },
+    { "kind": "mqtt", "on": false, "hz": 0, "logs": true, "files": true, "broker": "liftlab-drone.local:1883/liftlab" }
   ],
   "motorTest": { "throttle": 0.1, "step": 0.01, "calibrateLeast": 0.05, "calibrateMost": 0.3 },
   "calibration": {

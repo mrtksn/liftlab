@@ -37,7 +37,7 @@ async function worldSoundImport(o,key,file){
   }catch(e){worldSounds.say='Could not import sound: '+e.message;}
   finally{worldSounds.uploads--;mapUiSync();if(worldMotionEditor.id===o.id)worldEditRender();}
 }
-function worldSoundAllowed(preview=false){return snd.on&&snd.ctx&&!document.hidden&&!usbViewOn()&&(preview?worldMotionEditor.id!=null:running&&!wedit.on);}
+function worldSoundAllowed(preview=false){return snd.on&&snd.ctx&&!document.hidden&&(preview?worldMotionEditor.id!=null:running&&!wedit.on);}
 function worldSoundState(o,preview=false){let s=worldSounds.states.get(o.id);if(!s||s.o!==o||s.preview!==preview){worldSoundStopObject(o.id);s={o,preview,moving:false,dir:0,blocked:false,elapsed:0};worldSounds.states.set(o.id,s);}return s;}
 function worldSoundEvent(o,key,preview){if(worldSoundAllowed(preview)&&o.animation?.sounds?.[key]?.source!=='off'&&o.animation?.sounds?.[key]){if(worldSounds.queue.length<128)worldSounds.queue.push({o,key,preview,at:snd.ctx.currentTime});}}
 function worldSoundObserve(o,from,to,dt=0,blocked=false,preview=false){
@@ -96,7 +96,7 @@ function worldSoundAudition(o,key){
   return worldSoundPlay(o,key,{preview:true,limit:5});
 }
 function worldSoundTick(live){
-  const ctx=snd.ctx;if(!ctx)return;const previewAllowed=snd.on&&!document.hidden&&worldMotionEditor.id!=null&&!usbViewOn();
+  const ctx=snd.ctx;if(!ctx)return;const previewAllowed=snd.on&&!document.hidden&&worldMotionEditor.id!=null;
   for(const [key,p]of worldSounds.pending)if(p.preview?!previewAllowed:!live)worldSounds.pending.delete(key);
   if(!live)worldSounds.queue=worldSounds.queue.filter(e=>e.preview&&previewAllowed);
   for(const v of [...worldSounds.voices])if(worldObj(v.owner)!==v.o||(!v.preview&&!live)||(v.preview&&!previewAllowed))v.stop();

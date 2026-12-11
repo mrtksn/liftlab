@@ -1,8 +1,8 @@
-/* The MQTT client (runner/fc/mqtt_min.c) against a small broker in this test, over real TCP on 127.0.0.1: connect and
+/* The MQTT client (runner/link/mqtt_min.c) against a small broker in this test, over real TCP on 127.0.0.1: connect and
  * subscribe, link frames both ways (one frame a message, through rn_link), a 40 KB message handed on in pieces, a
  * message split into single bytes, QoS 1 deliveries, keep-alive pings, a refused CONNECT, a broker that goes away and
  * comes back (reconnect, nothing stale replayed), a full queue, and URL parsing.
- *   cc -Wall -Wextra -Werror -Irunner -Irunner/fc tools/test_mqtt_min.c runner/fc/mqtt_min.c runner/rn_link.c -o /tmp/test-mqtt && /tmp/test-mqtt */
+ *   cc -Wall -Wextra -Werror -Irunner -Irunner/link tools/test_mqtt_min.c runner/link/mqtt_min.c runner/rn_link.c -o /tmp/test-mqtt && /tmp/test-mqtt */
 #include "mqtt_min.h"
 #include "rn_link.h"
 #include <arpa/inet.h>
@@ -36,16 +36,15 @@ static int send_frame(end_t *E, const char *topic, uint8_t type, const uint8_t *
 
 int main(void) {
   broker_open();
-  char to[96], from[96]; mq_link_topics("liftlab/test", to, sizeof to, from, sizeof from);
-  assert(!strcmp(to, "liftlab/test/link/to-fc") && !strcmp(from, "liftlab/test/link/from-fc"));
+  const char *to = "liftlab/test/link/to-air", *from = "liftlab/test/link/to-ground";
   static end_t FC, PI; end_init(&FC, "fc", to); end_init(&PI, "pi", from);
-  assert(send_frame(&PI, to, RN_LINK_CMD, (const uint8_t *)"x", 1) == -1 && PI.M.dropped == 1);   /* not connected: dropped */
+  assert(send_frame(&PI, to, RN_LINK_SETTING, (const uint8_t *)"x", 1) == -1 && PI.M.dropped == 1);   /* not connected: dropped */
   run(&FC, &PI, 1); assert(mq_up(&FC.M) && mq_up(&PI.M));
 
   /* frames both ways, one a message */
-  float cmd[12] = { 1, 0, 0, 0, .5f }; for (int i = 0; i < 5; i++) assert(!send_frame(&PI, to, RN_LINK_CMD, (uint8_t *)cmd, sizeof cmd));
-  float tel[36] = { 0 }; assert(!send_frame(&FC, from, RN_LINK_TELEM, (uint8_t *)tel, sizeof tel));
-  run(&FC, &PI, 0.1); assert(FC.frames == 5 && FC.last_type == RN_LINK_CMD && FC.last_len == sizeof cmd); assert(PI.frames == 1 && PI.last_type == RN_LINK_TELEM);
+  float cmd[12] = { 1, 0, 0, 0, .5f }; for (int i = 0; i < 5; i++) assert(!send_frame(&PI, to, RN_LINK_SETTING, (uint8_t *)cmd, sizeof cmd));
+  float tel[36] = { 0 }; assert(!send_frame(&FC, from, RN_LINK_EVENT, (uint8_t *)tel, sizeof tel));
+  run(&FC, &PI, 0.1); assert(FC.frames == 5 && FC.last_type == RN_LINK_SETTING && FC.last_len == sizeof cmd); assert(PI.frames == 1 && PI.last_type == RN_LINK_EVENT);
 
   /* a 40 KB message, handed on in pieces */
   static uint8_t big[40000]; for (size_t i = 0; i < sizeof big; i++) big[i] = (uint8_t)(i * 7);
@@ -54,8 +53,8 @@ int main(void) {
 
   /* a message arriving a byte at a time, and QoS 1 deliveries (a packet id before the payload) */
   BRK.byte_by_byte = 1; for (int i = 0; i < BC; i++) BRK.c[i].qos1 = 1;
-  assert(!send_frame(&FC, from, RN_LINK_NAV, (uint8_t *)tel, 64)); run(&FC, &PI, 0.2);
-  assert(PI.frames == 2 && PI.last_type == RN_LINK_NAV && PI.last_len == 64);
+  assert(!send_frame(&FC, from, RN_LINK_REPORT, (uint8_t *)tel, 64)); run(&FC, &PI, 0.2);
+  assert(PI.frames == 2 && PI.last_type == RN_LINK_REPORT && PI.last_len == 64);
   BRK.byte_by_byte = 0; for (int i = 0; i < BC; i++) BRK.c[i].qos1 = 0;
 
   /* keep-alive: pings while idle, and still up */
@@ -68,7 +67,7 @@ int main(void) {
   /* the broker goes away: both notice, reconnect, and what was queued then isn't replayed */
   broker_drop_all(); run(&FC, &PI, 0.2); assert(strstr(FC.M.why, "closed") || strstr(FC.M.why, "broke"));
   run(&FC, &PI, 3); assert(mq_up(&FC.M) && mq_up(&PI.M) && FC.M.reconnects >= 1);
-  int before = FC.frames; assert(!send_frame(&PI, to, RN_LINK_CMD, (uint8_t *)cmd, sizeof cmd)); run(&FC, &PI, 0.1); assert(FC.frames == before + 1);
+  int before = FC.frames; assert(!send_frame(&PI, to, RN_LINK_SETTING, (uint8_t *)cmd, sizeof cmd)); run(&FC, &PI, 0.1); assert(FC.frames == before + 1);
 
   /* a refused CONNECT: closed, and tried again later */
   { BRK.refuse = 5; static end_t R; end_init(&R, "r", "x"); run(&R, 0, 0.5); assert(!mq_up(&R.M) && strstr(R.M.why, "refused")); BRK.refuse = 0; run(&R, 0, 2); assert(mq_up(&R.M)); }

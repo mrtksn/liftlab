@@ -40,8 +40,7 @@ const defaultSensors = () => [
 /* ───────── runtime ───────── */
 let sens = new Map();   // sensor id -> { st, acc, queue, latest, fresh }
 let vib = new Map();    // motor id -> { ph, u, um }
-let est = { fGyro: [0, 0, 0], fAccel: [0, 0, 9.81], q: [1, 0, 0, 0], R: [1, 0, 0, 0, 1, 0, 0, 0, 1], w: [0, 0, 0], p: [0, 0, 0], v: [0, 0, 0], havePos: false, haveImu: false, drv: {} };
-let sensing = 'sensors';  // what the controller flies on: 'sensors' or 'truth'
+let est = { drv: {}, flowState: null };   // drv: what the boards have of each sensor now
 const sensorsOf = kind => cfg.comps.filter(c => c.type === 'sensor' && c.kind === kind);
 const allSensors = () => cfg.comps.filter(c => c.type === 'sensor');
 
@@ -102,13 +101,13 @@ function measure(c, rt, dt) {
     const vi = vibrationAt(P);
     const p = { gyroNoise: c.gyroNoise * D2R, gyroBias: c.gyroBias * D2R, gyroDrift: c.gyroDrift * D2R, gyroRange: c.gyroRange * D2R, accNoise: c.accNoise, accBias: c.accBias, accRange: c.accRange * G, scaleErr: c.scaleErr ?? 0.005, misalign: (c.misalign ?? 0.2) * D2R };
     const RbT = m3T(K.Rb[b]);   // vibration is described in frame axes
-    return run('imuModel', m3v(MtT, wb), m3v(MtT, fb), { a: m3v(MtT, m3v(RbT, scl(vi.a, c.vib))), w: m3v(MtT, m3v(RbT, scl(vi.w, c.vib))) }, p, rt.st, dt);
+    return imuModel(m3v(MtT, wb), m3v(MtT, fb), { a: m3v(MtT, m3v(RbT, scl(vi.a, c.vib))), w: m3v(MtT, m3v(RbT, scl(vi.w, c.vib))) }, p, rt.st, dt);
   }
   const Rs = m3m(Rbw, Mt), RsT = m3T(Rs);                                         // sensor → world
-  if (c.kind === 'mag') return run('magModel', m3v(RsT, MAG_EARTH), m3v(MtT, m3v(m3T(K.Rb[b]), scl(motorFieldAt(P), c.interference))), { noise: c.noise, hardIron: c.hardIron, softIron: c.softIron ?? 0.03 }, rt.st);
+  if (c.kind === 'mag') return magModel(m3v(RsT, MAG_EARTH), m3v(MtT, m3v(m3T(K.Rb[b]), scl(motorFieldAt(P), c.interference))), { noise: c.noise, hardIron: c.hardIron, softIron: c.softIron ?? 0.03 }, rt.st);
   if (c.kind === 'tof') {
     const d = terrainRay(ps, m3v(Rs, [0, 0, -1]), c.maxRange);
-    const range = run('rangeModel', d, { noise: c.rangeNoise, minRange: c.minRange, maxRange: c.maxRange }, rt.st);
+    const range = rangeModel(d, { noise: c.rangeNoise, minRange: c.minRange, maxRange: c.maxRange }, rt.st);
     return { range: range < 0 ? -1 : Math.round(clamp(range, c.minRange, c.maxRange) * 100) / 100 };
   }
   if (c.kind === 'flow') {
@@ -117,21 +116,21 @@ function measure(c, rt, dt) {
     const v = m3v(RsT, vs), w = m3v(MtT, wb);
     const f = isFinite(d) && d > 0.01 ? [w[1] - v[0] / d, -w[0] - v[1] / d] : [w[1], -w[0]];
     const q = isFinite(d) ? envr.texture * envr.light * clamp(1.25 - d / 8, 0, 1) : 0;   // image quality: texture, light, height
-    const fl = run('flowModel', f, q, { noise: c.noise, scale: c.scale, maxRate: c.maxRate }, rt.st, dt);
-    return { flow: [fl[0], fl[1]], q: fl[2], range: run('rangeModel', d, { noise: c.rangeNoise, minRange: c.minRange, maxRange: c.maxRange }, rt.st) };
+    const fl = flowModel(f, q, { noise: c.noise, scale: c.scale, maxRate: c.maxRate }, rt.st, dt);
+    return { flow: [fl[0], fl[1]], q: fl[2], range: rangeModel(d, { noise: c.rangeNoise, minRange: c.minRange, maxRange: c.maxRange }, rt.st) };
   }
   if (c.kind === 'baro') {
-    const wash = envr.sensorEffects ? nrm(run('wakeVelocity', P, S.rotors || [], flightAtmosphere().rho)) : 0;
+    const wash = envr.sensorEffects ? nrm(wakeVelocity(P, S.rotors || [], flightAtmosphere().rho)) : 0;
     const bias = -Math.min(5, (c.baroWash ?? .05) * wash * wash / (2 * G));
-    return run('baroModel', ps[2] + bias, { noise: c.noise, drift: c.drift }, rt.st, dt);
+    return baroModel(ps[2] + bias, { noise: c.noise, drift: c.drift }, rt.st, dt);
   }
   if (envr.sensorEffects && c.kind === 'fix' && (c.quality === 'gps' || c.quality === 'rtk')) {
     const sky = flightSkyVisibility(ps, rt);
     if (sky < .4) return null;
     const degradation = 1 + 3 * (1 - sky);
-    return run('posFixModel', ps, vs, { noise: c.noise * degradation, wander: c.wander * degradation, velNoise: c.velNoise * degradation }, rt.st, dt);
+    return posFixModel(ps, vs, { noise: c.noise * degradation, wander: c.wander * degradation, velNoise: c.velNoise * degradation }, rt.st, dt);
   }
-  return run('posFixModel', ps, vs, { noise: c.noise, wander: c.wander, velNoise: c.velNoise }, rt.st, dt);
+  return posFixModel(ps, vs, { noise: c.noise, wander: c.wander, velNoise: c.velNoise }, rt.st, dt);
 }
 // Each sensor's noise is its own: from the noise seed, which sensor it is (its kind and its place among them, so a
 // part swapped for another keeps its noise) and which sample. Readings skipped (no fix, out of range) skip nothing else.
@@ -167,26 +166,17 @@ function primeSensors() { // one immediate reading from every sensor, so the est
 }
 
 /* ───────── what the boards receive ───────── */
-// The sensor drivers' part: readings that have arrived (after each sensor's delay), turned into body axes with the
-// mount the flight software knows, several of a kind averaged. The estimating is the boards' (boards.js): the flight
-// core's attitude, the navigation's position. est holds what they believe, for the panels and the view.
-// Where the flight software thinks a sensor is and how it's turned: its described mount, carried by the
-// joints above it at the angles the software believes. An unknown sensor is assumed at the hub, unrotated.
-const knownMount = c => c.known ? m3m(poseOf(c, angleSeen).R, eulerR(c.mount[0], c.mount[1], c.mount[2])) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
-const knownPos = c => c.known ? poseOf(c, angleSeen).p : [0, 0, 0];
+// The sensor drivers' part: readings that have arrived (after each sensor's delay), turned into body axes by the mount
+// the design gives, several of a kind averaged (est.drv). What to make of them is the flight program's.
+// A sensor whose mount isn't known is taken to be unrotated.
+const knownMount = c => c.known ? m3m(poseOf(c, restAngle).R, eulerR(c.mount[0], c.mount[1], c.mount[2])) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
 function mean3(list) { const s = list.reduce((a, b) => add(a, b), [0, 0, 0]); return scl(s, 1 / list.length); }
 
-function senseAndEstimate(dt) {
+function readSensors() {
   for (const rt of sens.values()) while (rt.queue.length && rt.queue[0].t <= S.t + 1e-9) { const q = rt.queue.shift(); rt.latest = q.m; rt.ts = q.ts; rt.fresh = true; }
   const ready = kind => sensorsOf(kind).filter(c => onBoard(c) && sens.get(c.id) && sens.get(c.id).latest);   // (a sensor that fell off reads nothing)
   const core = boardOf('core');
-  const imus = ready('imu').filter(c => wiredTo(c) === core && core);
-  est.haveImu = imus.length > 0;
-  const drv = est.drv || (est.drv = {});
-  if (est.haveImu) {
-    est.fGyro = mean3(imus.map(c => sub(m3v(knownMount(c), sens.get(c.id).latest.gyro), c.known ? chainRateSeen(c) : [0, 0, 0])));   // minus its joints' own turning
-    est.fAccel = mean3(imus.map(c => m3v(knownMount(c), sens.get(c.id).latest.accel)));
-  }
+  const drv = est.drv;
   const mags = ready('mag').filter(c => wiredTo(c) === core && core);
   drv.mag = mags.length ? mean3(mags.map(c => m3v(knownMount(c), sens.get(c.id).latest))) : null;
   const baros = ready('baro').filter(c => wiredTo(c) === core && core);
@@ -209,23 +199,10 @@ function senseAndEstimate(dt) {
   else drv.flow = null;
 }
 function sensorsDone() { for (const rt of sens.values()) rt.fresh = false; }
-function resetEstimation() {
+function resetSensors() {
   seedRng(seedHash(worldSeeds.noise, 'reset'));
   sens.clear(); vib.clear(); syncSensors();
-  const R = qmat(S.q); const hub = S.p.slice();
-  est.q = S.q.slice(); est.R = R; est.w = [0, 0, 0]; est.p = hub.slice(); est.v = [0, 0, 0]; est.havePos = false; est.drv = {};
+  est.drv = {}; est.flowState = null;
   S.acc = [0, 0, 0]; S.wdot = [0, 0, 0];
   primeSensors();
-}
-// Estimation errors against the ground truth, for the telemetry.
-function estimateErrors() {
-  const R = qmat(S.q); const { hub, vh } = hubState(R);
-  const E = m3m(m3T(R), est.R); const ang = Math.acos(clamp((E[0] + E[4] + E[8] - 1) / 2, -1, 1)) * R2D;
-  const upT = m3v(R, nb), upE = m3v(est.R, nb); const tilt = Math.acos(clamp(dot(upT, upE), -1, 1)) * R2D;
-  const hT = Math.atan2(R[3], R[0]), hE = Math.atan2(est.R[3], est.R[0]); let dh = (hE - hT) * R2D; dh = ((dh + 180) % 360 + 360) % 360 - 180;
-  const dp = sub(est.p, hub);
-  let gb = null;
-  const imu = sensorsOf('imu')[0]; const rt = imu && sens.get(imu.id);
-  if (rt && rt.st.bg) gb = nrm(rt.st.bg) * R2D;
-  return { ang, tilt, head: dh, pos: est.havePos ? Math.hypot(dp[0], dp[1]) * 100 : null, alt: est.havePos ? dp[2] * 100 : null, vel: est.havePos ? nrm(sub(est.v, vh)) * 100 : null, gb, gl: null };
 }

@@ -12,14 +12,12 @@ const LAYERS = [
   { key: 'drag', label: 'Wing drag', group: 'Forces', on: true, tip: 'Each wing\'s drag: along the air past it, from where it acts' },
   { key: 'rtorque', label: 'Rotor torque', group: 'Torque', on: false, tip: 'Each rotor\'s reaction torque on the frame, opposite to its spin: what makes the drone yaw (Q toggles torque)' },
   { key: 'ntorque', label: 'Net torque', group: 'Torque', on: false, tip: 'Everything turning the drone about its centre of mass, smoothed (Q toggles torque)' },
-  { key: 'want', label: 'Wanted torque', group: 'Torque', on: false, tip: 'What the controller asked for, to compare with the net torque' },
   { key: 'spin', label: 'Prop spin', group: 'Airframe', on: true, tip: 'Which way each prop turns' },
   { key: 'servo', label: 'Servo range', group: 'Airframe', on: true, tip: 'The swing range of servos that steer a rotor' },
   { key: 'cog', label: 'Centre of mass', group: 'Airframe', on: true, tip: 'The true centre of mass (dot) and where the controller thinks it is (ring)' },
   { key: 'beam', label: 'Sensor beams', group: 'Airframe', on: true, tip: 'Rangefinder beams' },
   { key: 'air', label: 'Airflow', group: 'Airframe', on: false, tip: 'The rotor wakes' },
   { key: 'trail', label: 'Trail', group: 'Flight', on: true, tip: 'The path flown' },
-  { key: 'est', label: 'Estimate', group: 'Flight', on: true, tip: 'Where the flight software thinks the drone is' },
   { key: 'target', label: 'Target', group: 'Flight', on: true, tip: 'The position the drone is flying to' },
   { key: 'onboard', label: 'Onboard camera', group: 'Flight', on: true, tip: 'What the selected drone\'s camera sees, in a corner of the view (a rigid mass marked as a camera, Airframe)' },
   { key: 'heading', label: 'Forward', group: 'Flight', on: true, tip: 'A level arrow beside the drone: the way the forward key (and stick) moves it' },
@@ -41,11 +39,11 @@ const perspCam = new THREE.PerspectiveCamera(42, 1, 0.02, 200); perspCam.up.set(
 const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -60, 260); orthoCam.up.set(0, 0, 1);
 let camera = perspCam;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 0.85));
-const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(3, -4, 6); scene.add(sun);
+{ const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(3, -4, 6); scene.add(sun); }
 let grid = null; let drone = new THREE.Group(); scene.add(drone);
 let worldFx = new THREE.Group(); scene.add(worldFx);
-let headArrow = null, mats = {}, rangeVis = new Map(), jointGroups = new Map(), parts = new Map(), pickGroups = new Map(), pendVis = new Map(), ghost = null, cogDot, modelRing, gravArrow, windArrow, spMarker, trailLine;
-let tqNetGlyph = null, tqWantArrow = null, tqRotor = [];   // torque: net about the centre of mass, the controller's wish, per rotor
+let headArrow = null, mats = {}, rangeVis = new Map(), jointGroups = new Map(), parts = new Map(), pickGroups = new Map(), pendVis = new Map(), cogDot, modelRing, gravArrow, windArrow, spMarker, trailLine;
+let tqNetGlyph = null, tqRotor = [];   // torque: net about the centre of mass, per rotor
 const cam = { az: -2.2, el: 0.42, dist: 3.2, target: new THREE.Vector3(0, 0, 1.5), pan: new THREE.Vector3(), anim: null };
 const EL_MAX = Math.PI / 2 - 0.002;
 // How far away something looks, for sizing handles to the screen (the orbit distance, in orthographic).
@@ -100,7 +98,6 @@ function buildMaterials() {
     sensorAxis: new THREE.MeshBasicMaterial({ color: colorOf('--sensor') }),
     spin: new THREE.LineBasicMaterial({ color: colorOf('--ink-2'), transparent: true, opacity: 0.4 }),
     spinHead: new THREE.MeshBasicMaterial({ color: colorOf('--ink-2'), transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false }),
-    ghost: new THREE.LineDashedMaterial({ color: colorOf('--sensor'), dashSize: 0.02, gapSize: 0.015, transparent: true, opacity: 0.9 }),
     bldg: new THREE.MeshStandardMaterial({ color: colorOf('--bldg'), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
     bldgFade: new THREE.MeshStandardMaterial({ color: colorOf('--bldg'), roughness: 0.95, transparent: true, opacity: 0.14, depthWrite: false }),
     bldgEdge: new THREE.LineBasicMaterial({ color: colorOf('--bldg-edge') }),
@@ -349,7 +346,6 @@ function rebuildDrone() {
       sg.userData.compId = c.id; pickGroups.set(c.id, sg); g.add(sg);
     }
   }
-  buildGhost();
   cogDot = new THREE.Mesh(new THREE.SphereGeometry(0.014, 14, 10), mats.ink); drone.add(cogDot);
   const rg = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 41 }, (_, i) => { const a = i / 40 * Math.PI * 2; return new THREE.Vector3(Math.cos(a) * 0.03, Math.sin(a) * 0.03, 0); }));
   modelRing = new THREE.Line(rg, mats.ring); modelRing.computeLineDistances(); drone.add(modelRing);
@@ -361,16 +357,6 @@ function rebuildDrone() {
     worldFx.add(line); worldFx.add(ball); pendVis.set(c.id, { line, ball });
   }
   if (typeof benchRebuild === 'function') try { benchRebuild(); } catch (e) { console.error(e); }   // (the Computers tab's exploded electronics; never at the cost of the view)
-}
-function buildGhost() {   // outline of where the flight software thinks the drone is
-  if (ghost) { worldFx.remove(ghost); ghost.traverse(o => o.geometry && o.geometry.dispose()); }
-  ghost = new THREE.Group(); const pts = [];
-  const sq = [[0.06, 0.06], [-0.06, 0.06], [-0.06, -0.06], [0.06, -0.06]];
-  for (let i = 0; i < 4; i++) { const a = sq[i], b = sq[(i + 1) % 4]; pts.push(new THREE.Vector3(a[0], a[1], 0), new THREE.Vector3(b[0], b[1], 0)); }
-  pts.push(new THREE.Vector3(0.06, 0, 0), new THREE.Vector3(0.14, 0, 0));
-  for (const c of actuators()) pts.push(new THREE.Vector3(0, 0, 0), new THREE.Vector3(...c.pos));
-  const ls = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), mats.ghost); ls.computeLineDistances(); ghost.add(ls);
-  worldFx.add(ghost);
 }
 /* ───────── wings: each one's lift and drag, as arrows from where they act ───────── */
 // Lift (across the air past the wing) and drag (along it), each smoothed over 0.1 s like the torques, and sized like
@@ -470,16 +456,13 @@ function torqueGlyph(color, tube, opacity = 1, onTop = false) {   // onTop: seen
   return g;
 }
 function buildWorldFx() {
-  for (const o of [gravArrow, windArrow, spMarker, headArrow, trailLine, tqNetGlyph, tqNetGlyph && tqNetGlyph.userData.axis, tqWantArrow, ...tqRotor]) if (o) { worldFx.remove(o); o.traverse(x => x.geometry && x.geometry.dispose()); }
+  for (const o of [gravArrow, windArrow, spMarker, headArrow, trailLine, tqNetGlyph, tqNetGlyph && tqNetGlyph.userData.axis, ...tqRotor]) if (o) { worldFx.remove(o); o.traverse(x => x.geometry && x.geometry.dispose()); }
   const tqCol = colorOf('--torque');
   tqNetGlyph = torqueGlyph(tqCol, 0.045, 0.95, true);
   worldFx.add(tqNetGlyph);
   const axisArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(), 0.2, tqCol, 0.035, 0.022);   // the torque's axis (right-hand rule)
   for (const o of [axisArrow.line, axisArrow.cone]) { o.userData.noPick = true; o.material.depthTest = false; o.material.transparent = true; o.renderOrder = 22; }
   worldFx.add(axisArrow); tqNetGlyph.userData.axis = axisArrow;
-  tqWantArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(), 0.2, tqCol, 0.03, 0.02);   // what the controller asked for: faint
-  for (const o of [tqWantArrow.line, tqWantArrow.cone]) { o.material.transparent = true; o.material.opacity = 0.35; o.material.depthTest = false; o.renderOrder = 21; o.userData.noPick = true; }
-  worldFx.add(tqWantArrow);
   tqRotor = [];
   gravArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(), 0.2, colorOf('--grav'), 0.035, 0.02); worldFx.add(gravArrow);
   windArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 0.2, colorOf('--wind'), 0.04, 0.025); worldFx.add(windArrow);
@@ -521,14 +504,6 @@ function updateTorque(R, live) {
     tqNetGlyph.position.set(cg[0], cg[1], cg[2]); tqNetGlyph.quaternion.setFromUnitVectors(Z, tmpV.set(u[0], u[1], u[2]));
     tqNetGlyph.scale.setScalar(0.15); tqNetGlyph.set(f);
     ax.position.set(cg[0], cg[1], cg[2]); ax.setDirection(tmpV.set(u[0], u[1], u[2])); ax.setLength(0.06 + 0.3 * f, 0.035, 0.022);
-  }
-  // What the controller asked for, smoothed the same way (sim.js), to compare with what it gets: the motors take
-  // a few tens of milliseconds to follow, so the two differ most while it's changing.
-  const want = ok && view.want ? S.tqWant : null, mw = want ? nrm(want) : 0;
-  tqWantArrow.visible = !!want && keep(tqWantArrow, mw, 0.002, 0.005);
-  if (tqWantArrow.visible) {
-    const u = scl(m3v(R, want), 1 / mw), f = 1 - Math.exp(-mw / TQ_NET);
-    tqWantArrow.position.set(cg[0], cg[1], cg[2]); tqWantArrow.setDirection(tmpV.set(u[0], u[1], u[2])); tqWantArrow.setLength(0.06 + 0.3 * f, 0.03, 0.02);
   }
 }
 function updateScene(selected = true) {
@@ -594,10 +569,9 @@ function updateScene(selected = true) {
     pos.setXYZ(0, ...aw); pos.setXYZ(1, ...st.p); pos.needsUpdate = true; v.line.geometry.computeBoundingSphere(); v.ball.position.set(...st.p);
   }
   updateCargoVis(live); updateAeroVis(R, live && !guide);
-  ghost.visible = live && view.est && !guide && !(typeof logReplayOn === 'function' && logReplayOn()); if (ghost.visible) { ghost.position.set(...est.p); ghost.quaternion.set(est.q[1], est.q[2], est.q[3], est.q[0]); }
   headArrow.visible = live && view.heading && !S.crashed && !guide && !(typeof logReplayOn === 'function' && logReplayOn());
-  if (headArrow.visible) {   // with navigation the keys move along the heading it holds; without (angle mode) they lean the body: its own heading
-    const yaw = hasTask('nav') ? setpoint.yaw * D2R : droneYaw(), s = Math.max(0.12, cReach * 0.85);
+  if (headArrow.visible) {
+    const yaw = droneYaw(), s = Math.max(0.12, cReach * 0.85);
     headArrow.position.set(...hub); headArrow.rotation.set(0, 0, yaw); headArrow.scale.set(s, s, 1);   // level, at the drone's height, whatever its tilt
   }
   spMarker.visible = live && view.target && !guide; spMarker.position.set(setpoint.x, setpoint.y, setpoint.z); spMarker.children[1].scale.z = setpoint.z;

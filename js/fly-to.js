@@ -10,13 +10,37 @@ function routeCell(grid, p) {
   const q = p.map((v, k) => Math.floor((v - grid.origin[k]) / grid.res));
   return q.every((v, k) => v >= 0 && v < grid.n[k]) ? q[0] + grid.n[0] * (q[1] + grid.n[1] * q[2]) : -1;
 }
+// The drone's radius (its farthest prop tip, across) and a margin: how close a route comes to what's mapped
+const ROUTE_MAP = LL_DEFAULTS.settings.routeMap;   // [m] the map's reach around the drone, its height, the margin
+function routeRadius() {
+  let r = 0.1;
+  for (const c of cfg.comps) if (c.type === 'motor' && Array.isArray(c.pos)) r = Math.max(r, Math.hypot(c.pos[0], c.pos[1]) + (c.prop || 0));
+  return r + ROUTE_MAP.margin;
+}
+// The World around p0 as cells (0 unknown, 1 free, 2 occupied), as a Room Survey map
+function worldGrid(p0) {
+  const { extent, height } = ROUTE_MAP, size = [2 * extent, 2 * extent, height], res = Math.max(0.05, Math.ceil(Math.cbrt(size[0] * size[1] * size[2] / 450000) * 100) / 100);
+  const n = size.map(s => Math.max(1, Math.round(s / res))), origin = [p0[0] - n[0] * res / 2, p0[1] - n[1] * res / 2, 0], cells = new Uint8Array(n[0] * n[1] * n[2]).fill(1);
+  const at = (v, k) => Math.max(0, Math.min(n[k] - 1, v));
+  for (const b of terrainNear([p0[0], p0[1], height / 2], Math.hypot(extent, extent, height) + 1)) {
+    if ([0, 1, 2].some(k => b.hi[k] <= origin[k] || b.lo[k] >= origin[k] + n[k] * res)) continue;
+    const lo = [0, 1, 2].map(k => at(Math.floor((b.lo[k] - origin[k]) / res), k)), hi = [0, 1, 2].map(k => at(Math.ceil((b.hi[k] - origin[k]) / res) - 1, k));
+    for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) for (let x = lo[0]; x <= hi[0]; x++) {
+      if ((b.body || b.mesh) && !insideBox([origin[0] + (x + 0.5) * res, origin[1] + (y + 0.5) * res, origin[2] + (z + 0.5) * res], b)) continue;   // (a turned or meshed object: its cells by their centres)
+      cells[x + n[0] * (y + n[1] * z)] = 2;
+    }
+  }
+  return { cells, res, n, origin };
+}
 function flyStick(R, role) { return R.C.panel.knobs.find(k => k.stick === role); }
+// The simulated drone's program can be flown to a point: position hold, with sticks to move it
+const flyToFits = R => !!(R && R.pi && flyStick(R, 'roll') && flyStick(R, 'pitch') && R.C.panel.pi.show.includes('holdState'));
 // Why it can't fly to a point now ('' when it can)
 function flyToUnavailable() {
   if (droneOn()) return 'Only the simulated drone flies to a point: disconnect from the drone first.';
   const R = brt.rt;
   if (S.crashed || !R) return 'The simulated drone isn\'t flying.';
-  if (!flyStick(R, 'roll') || !flyStick(R, 'pitch') || !R.pi || !R.C.panel.pi.show.includes('holdState')) return 'This program has no position hold with sticks to move it. LiftLab\'s flight program has.';
+  if (!flyToFits(R)) return 'This program has no position hold with sticks to move it. LiftLab\'s flight program has.';
   if (R.pi.panic || R.pi.stopped || R.pi.show[R.C.panel.pi.show.indexOf('holdState')] !== 2) return 'Take off first, and wait until it holds its position.';
   return '';
 }
@@ -30,7 +54,7 @@ function flyTo(x, y, z, yaw = null, what = 'Target') { return flyStart([{ p: [x,
 function flyHome() { return flyTo(spawnAt[0], spawnAt[1], S.p[2], null, 'Home'); }   // (over where it started, as high as it is)
 function startRoomFlight(grid, planner, route, version, radius) {
   const why = flyToUnavailable(); if (why) return why;
-  if (version !== roomWorldVersion() || radius !== mapperRadius()) return 'Reload the map after World or clearance changes.';
+  if (version !== roomWorldVersion() || radius !== routeRadius()) return 'Reload the map after World or clearance changes.';
   if (routeCell(grid, S.p) !== route.turns[0]) return 'Choose Start at drone and select a destination.';
   return flyStart(route.waypoints.map(p => ({ p, yaw: null })), 'Route', { grid, planner, version, radius });
 }
@@ -42,7 +66,7 @@ function stepFlyTo(dt) {
   const d = fleet.active, run = d?.routeRun; if (!run) return;
   const { R, map } = run, knob = (n, v) => +(R.knobs[n] ?? v);
   if (R !== brt.rt) return endFlyTo('Stopped: the flight started again.');
-  if (map && (map.version !== roomWorldVersion() || map.radius !== mapperRadius())) return endFlyTo('Route stopped after a change to the map.');
+  if (map && (map.version !== roomWorldVersion() || map.radius !== routeRadius())) return endFlyTo('Route stopped after a change to the map.');
   if (pilot.held.size) return endFlyTo('You took over.');
   const why = flyToUnavailable(); if (why) return endFlyTo('Stopped: it no longer holds its position.');
   if (map && !(map.planner.trackingFree || map.planner.free)[routeCell(map.grid, S.p)]) return endFlyTo('Stopped outside the planned clearance.');

@@ -35,8 +35,8 @@ function flogFrom(b, buf) {
 function flogTick() {
   if (!flogCan()) { if (!droneOn()) { FLOG.st = null; FLOG.set = false; FLOG.cmd = null; } return; }
   const c = FLOG.cmd, now = dlNow();
-  if (c && now - c.t > 0.25) { if (c.n++ >= 12) { FLOG.cmd = null; flogSay('The Pi didn\'t answer: try again.', true); } else { c.t = now; c.send(); return; } }
-  if (!FLOG.get) flogSend(0);
+  if (c && now - c.t > 0.25 + dlTakes(400)) { if (c.n++ >= 12) { FLOG.cmd = null; flogSay('The Pi didn\'t answer: try again.', true); } else { c.t = now; c.send(); return; } }
+  if (!FLOG.get && now - (FLOG.asked || 0) > Math.min(5, 0.4 + 10 * dlTakes(400))) { FLOG.asked = now; flogSend(0); }
 }
 // The note each log carries: the program that runs, and what the design says of its motors and its IMU (docs/flight-log.md)
 async function flogNote() {
@@ -48,7 +48,7 @@ async function flogNote() {
   return FLOG.note = { key, data, id: await flCrc(data) || 1 };
 }
 async function flogNoteGo(st) {
-  if (!DL.prog || !DL.rt || DL.prog.id !== DL.rt.progId || !DL.prog.id || fvArmed() || FLOG.get || FLOG.noting) return;
+  if (dlFilesWhy() || !DL.prog || !DL.rt || DL.prog.id !== DL.rt.progId || !DL.prog.id || fvArmed() || FLOG.get || FLOG.noting) return;
   FLOG.noting = true;
   try {
     const N = await flogNote(); if (N.data.length > 65536 || st.note === N.id) return;
@@ -71,10 +71,10 @@ function flogFetch(kind, id, a, end, said = () => {}) {
     const request = () => {
       if (!droneOn()) return stop(no, new Error('the link to the drone went'));
       if (G.off) return stop(no, new Error('cancelled'));
-      const now = dlNow(); if (now - G.heard > 6) return stop(no, new Error('the Pi stopped answering'));
+      const now = dlNow(); if (now - G.heard > 6 + dlTakes(FLOG_PIECE * FLOG_BLOCK)) return stop(no, new Error('the Pi stopped answering'));
       const limit = G.end == null ? G.a + 65536 + 1 : G.end;
       while (G.blocks.size < FLOG_BLOCKS && G.next < limit && !(G.end == null && G.blocks.size)) { G.blocks.set(G.next, { need: new Set(Array.from({ length: Math.min(FLOG_BLOCK * (G.end == null ? 4 : 1), Math.ceil((limit - G.next) / FLOG_PIECE)) }, (_, k) => G.next + k * FLOG_PIECE)), t: -9 }); G.next += FLOG_BLOCK * (G.end == null ? 4 : 1) * FLOG_PIECE; }
-      for (const B of G.blocks.values()) if (now - B.t > 0.4) { const from = Math.min(...B.need), to = Math.max(...B.need); B.t = now; flogSend(5, (to - from) / FLOG_PIECE + 1, kind, id, from); }
+      for (const B of G.blocks.values()) if (now - B.t > 0.4 + dlTakes(FLOG_PIECE * FLOG_BLOCK)) { const from = Math.min(...B.need), to = Math.max(...B.need); B.t = now; flogSend(5, (to - from) / FLOG_PIECE + 1, kind, id, from); }
     };
     G.piece = (why, off, d) => {
       G.heard = dlNow();
@@ -100,6 +100,7 @@ function flogPiece(b, dv) { const G = FLOG.get; if (G && dv.getUint32(4, true) =
 function flogWait() {
   if (!flogCan()) return 'Connect to the drone first.';
   if (FLOG.get || FLOG.busy) return 'One is on its way.';
+  { const why = dlFilesWhy(); if (why) return why; }
   if (fvArmed()) return 'Turn Arm off first: the link is the drone\'s in flight.';
   return DL.rt && !DL.rt.C.panel.knobs.some(k => k.kind === 'switch' && /arm/i.test(k.name)) && runtimeState()?.[0] === 'Running' ? 'Stop the program first: the link is the drone\'s in flight.' : '';
 }

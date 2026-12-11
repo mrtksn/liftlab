@@ -1,16 +1,11 @@
 #!/usr/bin/env node
 'use strict';
 // Compact Computers inventory, scoped native dialogs, assignments and hardware workflows (no formula editor: the FC lab).
-const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..'),server=http.createServer((req,res)=>{
- const file=path.resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname.replace(/^\/$/,'/index.html')));
- if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
- fs.readFile(file,(e,b)=>{if(e){res.writeHead(404).end();return;}res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream');res.end(b);});
-});
+const assert=require('assert');
+const {serve,launch}=require('./browser.cjs'),server=serve();
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
- browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ browser=await launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const page=await browser.newPage({viewport:{width:1700,height:1100}}),errors=[];
  await page.emulateMedia({reducedMotion:'reduce'});page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
  await page.goto(process.env.LIVE_URL||'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
@@ -26,9 +21,9 @@ try{
  // The Computers tab is a list of the electronics, like Airframe's parts, and the view pulls them apart (the bench).
  assert.strictEqual(await page.locator('#boardList > .crow').count(),3);
  assert(await page.evaluate(()=>bench.on&&editMode),'Computers did not open the 3D bench');
- assert.strictEqual(await page.locator('#paneForm > .sec input,#paneForm > .sec select,#paneForm > .sec textarea').count(),0);
+ assert.strictEqual(await page.locator('#paneForm > .sec:not(#computerCalSec) :is(input,select,textarea)').count(),0);
  assert(await page.locator('#boardList [data-board="'+pi+'"]').evaluate(n=>n.innerText.includes('Raspberry Pi Zero')));
- assert(await page.locator('#taskRows [data-task="cargo"]').evaluate(n=>n.classList.contains('empty')&&n.innerText.includes('not assigned')));
+ assert.deepStrictEqual(await page.locator('#taskRows [data-task]').evaluateAll(ns=>ns.map(n=>n.dataset.task)),['core','nav']);
  assert(!await page.locator('#taskRows [data-task="core"]').evaluate(n=>n.classList.contains('empty')));
  assert.strictEqual(await page.locator('#paneForm > .sec').first().getAttribute('id'),'computerToolsSec');
  assert.strictEqual(await page.locator('#fcLabOpen').count(),0);   // (the FC lab has its own tab)
@@ -57,8 +52,8 @@ try{
  assert.strictEqual(await page.locator('#compList .comp-name').filter({hasText:/^ESP32-S3$|^Auxiliary$/}).count(),0,'A board part showed in Airframe');
  await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(()=>cfg.comps.length),parts0);await shut();
  // Duties list only compatible boards; removal stays empty through normalization and undo.
- await duty('learn').click();assert.strictEqual(await page.locator('#compDetail [data-assign-board]').count(),1);await page.locator('[data-remove-assignment]').click();await shut();assert(await page.locator('#taskRows [data-task="learn"]').evaluate(n=>n.classList.contains('empty')));
- await duty('learn').click();await page.locator('[data-assign-board="'+pi+'"]').click();await shut();assert.strictEqual(await page.evaluate(()=>boardOf('learn').id),pi);
+ await duty('nav').click();assert.strictEqual(await page.locator('#compDetail [data-assign-board]').count(),1);assert.strictEqual(await page.locator('[data-remove-assignment]').count(),0,'The Pi\'s duty cannot be left out while a Pi is there');await shut();
+ await duty('nav').click();await page.locator('[data-assign-board="'+pi+'"]').click();await shut();assert.strictEqual(await page.evaluate(()=>boardOf('nav').id),pi);
  await duty('core').click();assert.strictEqual(await page.locator('#compDetail [data-assign-board]').count(),2);await page.locator('[data-remove-assignment]').click();
  assert(await page.evaluate(()=>!boardOf('core')&&computers().unassignedCore));await page.evaluate(()=>{doReset();fleetStep(50);});assert(await page.evaluate(()=>actuators().every(c=>act.get(c.id).u===0)));
  await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(()=>boardOf('core').id),core);await shut();
@@ -135,10 +130,10 @@ try{
  assert.strictEqual(await page.evaluate(()=>designSnap()),busBefore);
  const sda=await movePin('#hw-sda-'+imu);
  assert.strictEqual(await page.locator('#hw-sda-'+mag).getAttribute('value'),sda);await shut();
- // Radio and its second link share the telemetry duty; settings and the row's summary follow edits.
- await row('[data-radio="primary"]').click();await pick('#hw-link-'+core,'wifi');await pick('#hw-link2-'+core,'serial');await shut();assert((await page.locator('#computerRadio [data-radio="primary"]').innerText()).includes('and '));
- await row('[data-radio="primary"]').click();await page.locator('[data-assign-board="'+extra+'"]').click();assert.strictEqual(await page.evaluate(()=>boardOf('tlm').id),extra);assert(await page.locator('#hw-link-'+extra).isVisible());await shut();
- // Wiring: every wire listed (and drawn), then the command module's inputs and the board diagrams.
+ // The links are in the Ground tab: the row says which are on and leads there.
+ await page.evaluate(()=>{linkSet('elrs',{on:true});renderComputers(true);});assert(/ExpressLRS/.test(await page.locator('#computerRadio [data-radio="primary"]').innerText()));
+ await page.evaluate(()=>{linkSet('elrs',{on:false});renderComputers(true);});
+ // Wiring: every wire listed (and drawn), then the board diagrams.
  await row('[data-wiring]').click();assert.strictEqual(await page.evaluate(()=>bench.view&&bench.view.kind),'wiring');
  const wires=await page.locator('#compDetail .wire-row').count();assert(wires>5&&wires===await page.evaluate(()=>benchWires().length),'Wire list does not match the wiring');
  // Both UART directions and the return are individually traceable from either surface.
@@ -238,7 +233,7 @@ try{
  await close();await page.locator('#undoBtn').click();
  assert(await page.evaluate(n=>benchWires().some(w=>w.kind==='pwm'&&w.a.pin===+n),original));
  await page.locator('#compDetail .wire-row').first().hover();assert(await page.evaluate(()=>!!bench.hiWire));
- assert.strictEqual((await page.locator('#compDetailBody > [data-hw-role="ground"] h3').innerText()).toLowerCase(),'command-module wiring');await page.locator('#compDetail .dfold').filter({hasText:'Board diagrams'}).locator('summary').first().click();await page.locator('#wiringOverview [role=button] .pd-tag').first().click();
+ await page.locator('#compDetail .dfold').filter({hasText:'Board diagrams'}).locator('summary').first().click();await page.locator('#wiringOverview [role=button] .pd-tag').first().click();
  const overviewPicker=page.locator('.gpio-picker[open]'),beforeDiscard=await page.evaluate(()=>designSnap());
  const current=overviewPicker.locator('[data-gpio][data-state=current]');
  const savedPin=await current.getAttribute('data-gpio');
@@ -249,12 +244,11 @@ try{
  await page.keyboard.press('Escape');
  await page.locator('.gpio-confirm').getByText('Discard').click();
  assert.strictEqual(await page.evaluate(()=>designSnap()),beforeDiscard);
- await page.locator('#wiringOverview [data-view="list"]').click();assert((await page.locator('#wiringOverview').innerText()).includes('Command module'));assert((await page.locator('#wiringOverview').innerText()).includes('Arm button'));
+ await page.locator('#wiringOverview [data-view="list"]').click();assert((await page.locator('#wiringOverview').innerText()).includes('ESC signal'));
  await page.locator('#wiringOverview .gpio-list-edits button').first().click();
  assert(await overviewPicker.isVisible());await page.keyboard.press('Escape');
- await page.locator('[data-hw-role="ground"] summary').click();const arm=await movePin('#hw-ground-arm-0');
- assert.strictEqual(await page.evaluate(()=>groundHardware(computers()).arm[0]),+arm);assert((await page.locator('#wiringOverview').innerText()).includes('GPIO '+arm));await shut();
- await board('ground').click();assert(await page.locator('[data-hw-role="ground"]').isVisible());assert(!await page.locator('#gdel').count()&&(await page.locator('#compDetail .ddanger').innerText()).includes('stays'));await shut();
+ await shut();
+ await board('ground').click();assert(!await page.locator('#gdel').count());await shut();
  // A click on a part in the view opens its row.
  await page.waitForFunction(()=>!bench.zoom&&!cam.anim&&bench.ex===1);await page.waitForTimeout(2500);
  const imuAt=await page.evaluate(id=>{const it=bench.items.get('part:'+id),w=it.obj.getWorldPosition(new THREE.Vector3()).project(camera),r=vpEl.getBoundingClientRect();return {x:r.left+(w.x+1)/2*r.width,y:r.top+(1-w.y)/2*r.height};},imu);
@@ -279,8 +273,6 @@ try{
  assert(await page.locator('#installDlg [data-design-history="undo"]').isDisabled());await page.evaluate(()=>installHistory('undo'));assert.strictEqual(await page.evaluate(()=>designSnap()),beforeHistory);
  await page.evaluate(async()=>{window._rejectPreparation(new Error('test preparation stopped'));await window._preparingFlash;firmwareParts=window._firmwareParts;delete window._firmwareParts;delete window._rejectPreparation;delete window._preparingFlash;});
  assert(await page.locator('#installDlg [data-design-history="undo"]').isEnabled());
- const expected=await page.evaluate(async id=>Array.from(new Uint8Array(await new Blob([instFile('nav',computers().boards.find(b=>b.id===id)).data]).arrayBuffer())),pi);
- const downloadEvent=page.waitForEvent('download');await page.locator('[data-export-file="nav"]').click();const download=await downloadEvent;assert.deepStrictEqual([...fs.readFileSync(await download.path())],expected);
  await page.locator('#installClose').click();await shut();
  // No formula editor (the FC lab, over the page, edits the design's program: test_sidebar_ui.cjs).
  assert.strictEqual(await page.locator('#formulasOpen,#formulaDlg,#appsOpen').count(),0);
@@ -325,7 +317,7 @@ try{
  await page.waitForFunction(()=>document.querySelector('.trace-dialog[open] nav [aria-pressed=true]')?.textContent.includes('Pin 6 · GND'));
  assert(await page.evaluate(()=>Object.values(computers().wiring.grounds).includes('pad:1:2')));
  await close();
- assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).board,motor),extra);assert.strictEqual(await page.evaluate(()=>groundHardware(computers()).arm[0]),+arm);
- assert.deepStrictEqual(errors,[]);console.log('Electronics list with the 3D bench (focus, wires, clicks, board parts), command-first wiring, install history/locks and actual exports, title/content/draft search, concise compiler status/errors, assignments, dialog history, ownership/reload and desktop/phone themes passed.');
+ assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).board,motor),extra);
+ assert.deepStrictEqual(errors,[]);console.log('Electronics list with the 3D bench (focus, wires, clicks, board parts), wiring, install history/locks, assignments, dialog history, ownership/reload and desktop/phone themes passed.');
 }finally{if(browser)await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

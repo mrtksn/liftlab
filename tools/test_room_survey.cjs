@@ -2,16 +2,10 @@
 'use strict';
 // Room Survey → World: a surface the survey page posts from LiftLab's Room Survey dialog becomes an object library
 // import in the World editor (js/room-survey.js), faces turned toward the walk, and placed copies collide with it.
-const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..');
+const assert=require('assert');
+const {serve,launch}=require('./browser.cjs');
 const types={'.js':'application/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.wasm':'application/wasm'};
-const server=http.createServer((req,res)=>{
-  const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
-  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
-  fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}
-    res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');res.end(data);});
-});
+const server=serve();
 
 // A 4 × 3 m room, 2.5 m high, Z up: floor, four walls (the front one with a doorway), no ceiling; the walk in the middle.
 const W=4,D=3,H=2.5;
@@ -29,7 +23,7 @@ const room={type:'liftlab-survey-scene',id:'t1',name:'Gaussian surface mesh · 2
 
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
 try{
-  browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  browser=await launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const page=await (await browser.newContext({viewport:{width:1600,height:1000}})).newPage(),errors=[];
   page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});
   await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());

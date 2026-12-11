@@ -1,6 +1,5 @@
 'use strict';
 // Integration of the physical models with the editor and simulated flight boards.
-let flightMotorCache = new WeakMap(), flightLimitCache = new WeakMap();
 let flightBatteryThermalMass = 0;
 let flightAirTemp = NaN, flightAirPressure = NaN, flightAir = FlightPhysics.atmosphere();
 function flightAtmosphere() {
@@ -28,17 +27,6 @@ function motorMeasured(c) {
   if (kind === 'brushless' || kind === 'brushed') return m.ct != null && c.propPhysics?.ct === m.ct ? m : null;
   return m.ct == null && Math.abs((c.tmax || 0) - m.tmax) < 1e-9 ? m : null;
 }
-// How quickly a motor's thrust follows its throttle near hover: the time constant [s] of its speed, its rotor's
-// inertia over the damping of the motor's back-EMF and the prop's drag at the speed that gives thrust T [N]
-// (each motor's share of the weight when T is left out). A collective-pitch rotor answers through its pitch servo.
-function motorSpinUp(c, T) {
-  if (c.pitch === 'collective') return 0.02;
-  const mp = flightMotor(c), n = Math.max(1, actuators().length);
-  const Th = T > 0 ? T : (typeof model !== 'undefined' && model && model.m ? model.m : cfg.frame.mass) * G / n;
-  const share = clamp(Th / Math.max(1e-6, mp.ratedThrust), 0.05, 1), Om = mp.Om * Math.sqrt(share);
-  const kQ = mp.table ? mp.ratedQ / (mp.Om * mp.Om) : mp.kQ;
-  return clamp(mp.J / (mp.Ke * mp.Ke / mp.R + 2 * kQ * Om), 0.003, 0.5);
-}
 function flightPrepare() {
   flightMotorCache = new WeakMap();
   FlightPhysics.batteryMass(cfg.comps, battCfg(), typeof packSpec === 'function' ? c => packSpec(computers(), c, cfg.comps) : null);
@@ -52,6 +40,10 @@ function flightDuty(c) {
   const p = computers().wiring?.parts?.[c.id];
   return p?.driver === 'brushed' ? clamp((p.maxDuty ?? 100) / 100, 0, 1) : 1;
 }
+// The thrust a motor gives for a throttle, from its curve: how far it bends (0: straight), as a program's mixer takes it
+let flightMotorCache = new WeakMap();
+const BEND_PRIOR = 0.7;   // a typical brushless prop curve (thrust grows faster than throttle); pitch control is close to linear
+const curveHat = c => c.pitch === 'collective' ? 0 : motorMeasured(c) ? motorMeasured(c).bend : BEND_PRIOR;   // (measured on a scale: its own)
 function flightAvailable(c, voltage = S.battV || designVref()) {
   const mp = heatParams(c, flightMotor(c)), air = flightAtmosphere();
   if (isCollective(c)) {
@@ -60,35 +52,6 @@ function flightAvailable(c, voltage = S.battV || designVref()) {
     return load.kT * Math.min(load.Og, point.Omega) ** 2 * air.rho / 1.225;
   }
   return FlightPhysics.equilibrium(mp, flightDuty(c), voltage, air.rho, air.sound).T;
-}
-function flightRememberSettings(w, data) { flightLimitCache.set(w, Float32Array.from(data)); }
-function flightApplyLimits(w, voltage, acts = actuators()) {
-  const n = 6 + 3 * acts.length + 2 * joints().length;
-  let source = flightLimitCache.get(w);
-  if (!source || source.length !== n) {
-    source = new Float32Array(n); source[4] = acts.length; source[5] = joints().length;
-    for (let i = 0; i < acts.length; i++) { source[6 + 3 * i] = 1; source[7 + 3 * i] = 1; source[8 + 3 * i] = 1; }
-    flightLimitCache.set(w, source);
-  }
-  // The existing SET API bounds thrust fractions. Express the physical duty limit
-  // in the controller's reference-voltage coordinates; retain all supervisor fields.
-  if (!source.lastCaps) {
-    source.lastCaps = Float32Array.from(acts, (_, i) => source[8 + 3 * i]);
-    source.nextCaps = new Float32Array(acts.length);
-  }
-  let changed = false;
-  for (let i = 0; i < acts.length; i++) {
-    const c = acts[i], duty = flightDuty(c);
-    const eq = clamp(duty * (voltage > 1 ? voltage / designVref() : 1), 0, 1);
-    // learn_core currently exports -1 for curve overrides: the core retains its prior.
-    const bend = curveHat(c), cap = believedThrust(eq, bend);
-    source.nextCaps[i] = Math.min(source[8 + 3 * i], cap);
-    if (source.nextCaps[i] !== source.lastCaps[i]) changed = true;
-  }
-  if (!changed) return; // retain the core's state; no repeated SET/learned-axis solve
-  const out = new Float32Array(w.memory.buffer, w.fr_ptr(), n); out.set(source);
-  for (let i = 0; i < acts.length; i++) out[8 + 3 * i] = source.nextCaps[i];
-  if (w.fc_set(n) === 0) source.lastCaps.set(source.nextCaps);
 }
 // What the electronics draw, onto their sources (addW(source id, watts)): each board its own draw through its supply,
 // the Battery settings' other electronics (sensors, receiver, LEDs) on the flight controller's source, each part with a
@@ -123,7 +86,7 @@ function flightCoast(st, mp, dt) {
 }
 function flightEnvironment() { return { ambient: envr.ambient, pressure: envr.pressure ?? 101325, sensorEffects: !!envr.sensorEffects, rotorSamples: envr.rotorSamples }; }
 function flightRotorWake(ro, rotors, rho) {
-  const others = rotors.filter(o => o !== ro), center = run('wakeVelocity', ro.p, others, rho);
+  const others = rotors.filter(o => o !== ro), center = wakeVelocity(ro.p, others, rho);
   if (envr.rotorSamples !== 5 || !others.length) return center;
   // Sample only where a nearby wake could intersect this disk. Crosswind drift
   // follows the same approximation as wakeVelocity; ordinary separated quads
@@ -141,7 +104,7 @@ function flightRotorWake(ro, rotors, rho) {
   if (!overlap) return center;
   const a = unit(crs(ro.d, Math.abs(ro.d[2]) > .9 ? [1, 0, 0] : [0, 0, 1])), b = crs(ro.d, a);
   let mean = center;
-  for (const axis of [a, b]) for (const direction of [-1, 1]) mean = add(mean, run('wakeVelocity', add(ro.p, scl(axis, direction * .7 * ro.R)), others, rho));
+  for (const axis of [a, b]) for (const direction of [-1, 1]) mean = add(mean, wakeVelocity(add(ro.p, scl(axis, direction * .7 * ro.R)), others, rho));
   return scl(mean, .2);
 }
 const flightSkyDirections = [[0, 0, 1], [.8, 0, .6], [-.8, 0, .6], [0, .8, .6], [0, -.8, .6]];

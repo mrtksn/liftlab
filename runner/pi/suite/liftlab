@@ -5,7 +5,7 @@ The folder (~/liftlab, or wherever this file is):
   liftlab          this program: the panel and the commands below (also /usr/local/bin/liftlab after install.sh)
   liftlab.conf     the programs it runs, one [section] each (see liftlab.conf.example)
   bin/             built programs (dfb_pi: `liftlab build`)
-  design/          this design's files from LiftLab (drone.dnc, drone.dfa, drone.dlc, drone.dft)
+  design/          this design's files from LiftLab (drone.dnc, wiring.txt, links.txt)
   src/runner/      the source, for building here
   apps/            other tools (the motor bench panel: apps/bench)
 
@@ -21,7 +21,7 @@ boot = yes, started again if it stops (restart). Over SSH:
   liftlab add NAME --command "bin/prog ARGS" [--boot yes] [--workdir design] [--probe "dfb_pi 14560"] [--conflicts NAME]
   liftlab remove NAME
   liftlab apply                                liftlab.conf to systemd (after editing it by hand)
-  liftlab build                                dfb_pi from src/ into bin/ (minutes on a Pi Zero; or tools/deploy_pi.sh from a computer)
+  liftlab build                                dfb_pi and dfb_link from src/ into bin/ (minutes on a Pi Zero; or tools/deploy_pi.sh from a computer)
   liftlab migrate                              from the earlier layout (~/dfb and dfb.service, ~/liftlab-bench)
   liftlab watch [--every 10]                   the health monitor: prints each change (the monitor service runs this)
   liftlab send NAME TEXT...                    a text command to a dfb_pi program (status, power, height, flow, esp32 LINE,
@@ -473,12 +473,27 @@ def cmd_logs(name, follow, n):
 def cmd_build():
     src = ROOT / 'src' / 'runner' / 'pi'
     if not (src / 'build.sh').exists(): raise SystemExit(f'no source in {src}: copy runner/ there (tools/deploy_pi.sh does)')
-    print('building dfb_pi (a few minutes on a Pi Zero)…', flush=True)
-    subprocess.run(['sh', str(src / 'build.sh')], check=True)
+    print('building (a few minutes on a Pi Zero)…', flush=True)
     (ROOT / 'bin').mkdir(exist_ok=True)
-    tmp = ROOT / 'bin' / 'dfb_pi.new'; shutil.copy2(src / 'dfb_pi', tmp); os.replace(tmp, ROOT / 'bin' / 'dfb_pi')
-    print('bin/dfb_pi updated: liftlab restart flight (or whichever program runs it)')
+    for d, names in ((src, ('dfb_pi', 'dfb_flow')), (src.parent / 'link', ('dfb_link',))):
+        subprocess.run(['sh', str(d / 'build.sh')], check=True)
+        for n in names:
+            if (d / n).exists(): tmp = ROOT / 'bin' / (n + '.new'); shutil.copy2(d / n, tmp); os.replace(tmp, ROOT / 'bin' / n)
+    print('bin/dfb_pi updated: liftlab restart all')
 
+# What dfb_pi's command had before and doesn't take now (the flight stack and the radios it had): the options without a
+# value, and those with one
+GONE = {'--no-learning', '--no-supervisor', '--no-navigation'}, {'--mqtt-id', '--gps', '--gps-baud', '--tuning', '--airframe', '--pi', '--crsf', '--radio-dev',
+  '--radio', '--elrs', '--radio2', '--radio2-dev', '--bind', '--nrf-spi', '--nrf-ce', '--radio-port', '--hook', '--fleet-origin', '--latch', '--latch-us', '--takeoff-height'}
+def current_args(argv):
+    out, i = [], 0
+    while i < len(argv):
+        if argv[i] in GONE[0]: i += 1
+        elif argv[i] in GONE[1]: i += 2
+        else: out.append(argv[i]); i += 1
+    return out
+
+LINK_SAYS = "dfb_link: the drone's end of the links beside Wi-Fi (it waits until LiftLab's Send wiring brings links.txt)"
 def cmd_migrate(home=None, old_unit=None):
     """From the earlier layout of LiftLab's install guide: ~/dfb (the source, the design files, dfb_pi) and
     dfb.service; ~/liftlab-bench (the motor bench panel). Nothing is deleted: ~/dfb stays as it was."""
@@ -501,7 +516,7 @@ def cmd_migrate(home=None, old_unit=None):
         m = re.search(r'^ExecStart=(.*)$', old_unit.read_text(), re.M)
         if m:
             argv = shlex.split(m.group(1))
-            args = [a for a in argv[1:]]
+            args = current_args(argv[1:])
             cp.add_section('flight')
             cp['flight']['description'] = "dfb_pi: the drone's companion beside the ESP32's runtime (the FC lab's port, the Pi's program, the flow camera)"
             cp['flight']['command'] = ' '.join(shlex.quote(x) for x in ['bin/dfb_pi'] + args)
@@ -516,6 +531,15 @@ def cmd_migrate(home=None, old_unit=None):
         cp['bench']['boot'] = 'no'; cp['bench']['restart'] = 'on-failure'; cp['bench']['probe'] = 'tcp 8766'
         cp['bench']['conflicts'] = 'flight' if cp.has_section('flight') else ''
         said.append('[bench] the motor bench panel (not at boot; it stops flight: one serial port)')
+    for name in cp.sections():                                       # (a command from before: without what its program doesn't take any more)
+        argv = shlex.split(cp[name].get('command', ''))
+        if argv and argv[0].endswith('dfb_pi') and current_args(argv) != argv:
+            if not (ROOT / 'liftlab.conf.before').exists(): shutil.copy2(CONF, ROOT / 'liftlab.conf.before')
+            cp[name]['command'] = ' '.join(shlex.quote(x) for x in current_args(argv)); said.append(f'[{name}] {cp[name]["command"]}')
+    if not cp.has_section('link'):
+        cp.add_section('link')
+        cp['link'].update({'description': LINK_SAYS, 'command': 'bin/dfb_link air links.txt', 'workdir': 'design', 'boot': 'yes'})
+        said.append('[link] the links beside Wi-Fi')
     if not cp.has_section('monitor'):
         cp.add_section('monitor')
         cp['monitor']['description'] = 'the health monitor: each change to the journal (liftlab logs monitor)'

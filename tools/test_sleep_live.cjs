@@ -2,20 +2,15 @@
 'use strict';
 // The ESP32's light sleep end to end: LiftLab and its FC lab in a browser, the bridge, a real dfb_pi with a fake ESP32
 // that sleeps (runner/pi/test_rt_lab.c --serve).   node tools/test_sleep_live.cjs TRL [a folder for screenshots]
-const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert'),{spawn}=require('child_process');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..'),[,,trl,shots]=process.argv;
-const server=http.createServer((req,res)=>{
-  const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/^\/$/,'/index.html'));
-  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
-  fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':file.endsWith('.wasm')?'application/wasm':'application/octet-stream');res.end(data);});
-});
+const path=require('path'),assert=require('assert'),{spawn}=require('child_process');
+const {root,serve,launch}=require('./browser.cjs'),[,,trl,shots]=process.argv;
+const server=serve();
 const kids=[],start=(c,a)=>{kids.push(spawn(c,a,{cwd:root,stdio:'ignore',detached:true}));},wait=ms=>new Promise(r=>setTimeout(r,ms)),ok=s=>console.log('  ok   '+s);
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
   start(trl,['--serve','runner/pi/dfb_pi']);await wait(800);
   start('python3',['runner/ground/wifi_bridge.py','--drone','127.0.0.1','--lab-port','14594','--command-port','14595','--port','14581']);await wait(800);
-  browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  browser=await launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];
   page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);

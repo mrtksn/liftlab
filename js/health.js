@@ -1,5 +1,5 @@
 'use strict';
-// Heat, failures and the supervisor.
+// Heat, failures and the health sensors.
 //
 // The real drone (physics): every motor and the battery heat up from the current through their resistance
 // and cool into the air (faster when the prop is spinning). Heat changes how they work: a hot winding has
@@ -10,11 +10,6 @@
 // What the drone can know about it: optional sensors (winding and battery temperature, battery voltage and
 // current, ESC telemetry with rpm and current), each with its own rate, noise and delay.
 //
-// The health supervisor is a task on a flight computer (boards.js: runner/fc/super_core.c on a Pi). It reads these
-// sensors (they're wired to its board) and the flight control's data stream, works out which parts have failed,
-// weakened or are running hot, and sends the flight control new settings; then it decides how the drone should fly on
-// what's left: normally, carefully, back home, or straight down.
-
 /* ───────────────────────── the real drone ───────────────────────── */
 let hs = new Map();   // id -> { T, loss, dead, jam, limp, cause, failT }, for motors and servos
 let hb = { T: 25, fade: 0, cellsLost: 0, cut: false, cause: '', lvc: false, lvcT: 0 };
@@ -50,7 +45,7 @@ function battParams() {
 // Whatever is on a source that's down has no power; on the flight controller's source, the drone is off.
 function sourceInit(id, e) {
   const { src, spec } = e, st = { soc: src.kind === 'battery' ? clamp(spec.startSoc ?? 1, 0.02, 1) : 1, V: 0, I: 0, overT: 0 };
-  st.V = src.kind === 'battery' ? run('batteryModel', st, 0, 0, { cells: spec.cells, capacity: spec.capacity * 3600, rInt: spec.rInt, cut: false }) : spec.volts;
+  st.V = src.kind === 'battery' ? batteryModel(st, 0, 0, { cells: spec.cells, capacity: spec.capacity * 3600, rInt: spec.rInt, cut: false }) : spec.volts;
   S.packs.set(id, st); return st;
 }
 function sourcesReset() { const m = cargo.pmap; if (m) for (const [id, e] of m.srcs) if (id !== m.main) sourceInit(id, e); }
@@ -61,7 +56,7 @@ function sourceStep(id, watts, dt) {
   if (st.cut || st.flat) { st.V = 0; st.I = 0; return; }
   st.I = watts / Math.max(1, st.V);
   if (src.kind === 'battery') {
-    const V = run('batteryModel', st, st.I, dt, { cells: spec.cells, capacity: spec.capacity * 3600, rInt: spec.rInt, cut: false });
+    const V = batteryModel(st, st.I, dt, { cells: spec.cells, capacity: spec.capacity * 3600, rInt: spec.rInt, cut: false });
     st.V += (V - st.V) * Math.min(1, dt / 0.002);
     if (st.V / spec.cells < 3.0) { st.flat = true; sourceOff(id, 'is flat'); return; }
   } else if (src.kind === 'bench') st.V = st.I > spec.maxA ? spec.volts * spec.maxA / st.I : spec.volts;   // current limit: it sags
@@ -93,12 +88,6 @@ function escCutoffStep(dt, anyThrottle) {
   if (hb.lvcT > 1.5) { hb.lvc = true; healthEvent(`ESCs: low-voltage cutoff, the pack is down to ${(S.battV / cells).toFixed(2)} V per cell under load. Motors stopped.`, 'bad'); }
   return hb.lvc;
 }
-// Cached generic thermal sizing uses 500 J/K per kg and a fixed 95 K reference
-// rise, independent of the failure threshold; explicit C/G override it.
-function motorThermal(c) {
-  const t = motorParams(c).thermal;
-  return { C: t.C, Gf: (c.cool ?? 1) * t.G, Pf: t.referenceLoss };
-}
 const battMass = () => { const b = battCfg(); return flightBatteryThermalMass || 0.038 * b.capacity * b.cells; };
 // The motor as it is at its temperature: copper resistance +0.39 %/K, magnet strength −0.12 %/K.
 function heatParams(c, mp) {
@@ -109,7 +98,7 @@ function heatParams(c, mp) {
 function heatMotor(c, st, md, mp, dt) {
   const s = hsOf(c), th = mp.thermal, x = clamp((st.Omega || 0) / Math.max(1, mp.Om), 0, 1.2);
   const P = md.i * md.i * mp.R;
-  s.T = run('thermalModel', s.T, P, th.G * (c.cool ?? 1) * (0.3 + 0.7 * x), th.C, ambient(), dt);
+  s.T = thermalModel(s.T, P, th.G * (c.cool ?? 1) * (0.3 + 0.7 * x), th.C, ambient(), dt);
   s.P = P;
   if (c.failHeat === false) return;
   const lim = c.tmaxC ?? 120;
@@ -119,7 +108,7 @@ function heatMotor(c, st, md, mp, dt) {
 function heatBattery(I, dt) {
   const b = battCfg(), p = battParams(), m = battMass();
   hb.P = I * I * p.rInt;
-  hb.T = run('thermalModel', hb.T, hb.P, b.cooling ?? 1.4 * (m / 0.2) ** (2 / 3), b.heatCapacity ?? 900 * m, ambient(), dt);
+  hb.T = thermalModel(hb.T, hb.P, b.cooling ?? 1.4 * (m / 0.2) ** (2 / 3), b.heatCapacity ?? 900 * m, ambient(), dt);
   if (b.failHeat === false) return;
   if (hb.T > b.tmaxC) hb.fade = Math.min(0.8, hb.fade + dt * 0.0004 * (hb.T - b.tmaxC));   // capacity lost, resistance up
   if (hb.T > b.tmaxC + 25 && !hb.failT) breakBattery(b.failMode || 'cell', 'overheated');
@@ -174,11 +163,8 @@ function sampleHealth(dt) {
   if (readTick('bt', 2)) r.T = b.tsens ? r.lagT + 0.3 * hrandn() : null;
 }
 
-/* ───────────────────────── what the boards were told ───────────────────────── */
-// The flight control corrects the throttle for the battery's voltage when it has a voltage reading (fc.vComp). jAng: the
-// angle the supervisor says a stuck servo is really at (for the simulator's view of what the flight code believes).
-let fc = { vComp: true, jAng: new Map() };
-// The simulator's own events (a part breaking, a restart), shown with the supervisor's in the Health panel.
+/* ───────────────────────── what happened ───────────────────────── */
+// The simulator's own events (a part breaking, a restart), shown in the Health panel.
 let sup = { log: [] };
 function healthEvent(msg, tone = 'info') {
   sup.log.unshift({ t: S.t, msg, tone });
@@ -186,16 +172,8 @@ function healthEvent(msg, tone = 'info') {
   globalThis.liftlabConsole?.write(tone === 'bad' ? 'error' : tone === 'warn' ? 'warning' : 'info', 'Simulator health', msg);
 }
 function healthStep(dt) { sampleHealth(dt); }
-// The health readings as the supervisor's board gets them (super_core.h super_health).
-function healthReadings() {
-  const acts = actuators(), out = [acts.length];
-  for (const c of acts) { const r = hread.m.get(c.id) || {}; out.push(r.T != null ? 1 : 0, r.T ?? 0, r.rpm != null ? 1 : 0, r.rpm ?? 0, r.I != null ? 1 : 0, r.I ?? 0); }
-  const b = hread.b; out.push(b.V != null ? 1 : 0, b.V ?? 0, b.I != null ? 1 : 0, b.I ?? 0, b.T != null ? 1 : 0, b.T ?? 0);
-  return out;
-}
 function resetHealth() {
   hs.clear(); Object.assign(hb, { T: ambient(), fade: 0, cellsLost: 0, cut: false, cause: '', failT: null, P: 0, lvc: false, lvcT: 0 });
   hread.m.clear(); hread.b = {}; hread.next = {}; hSeed = seedHash(worldSeeds.noise, 'health') | 0;
-  fc.jAng.clear(); sup.log = [];
-  if (typeof invalidateDesc === 'function') invalidateDesc();
+  sup.log = [];
 }

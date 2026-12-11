@@ -85,13 +85,20 @@ def main():
     root2 = tmp / 'liftlab2'; root2.mkdir(); m2 = load(root2, units); fake_systemd(m2, units)
     m2.cmd_migrate(home=home, old_unit=old)
     c2 = m2.read_conf(); s2 = {s.name: s for s in m2.services(c2)}
-    assert set(s2) == {'flight', 'bench', 'monitor'}, list(s2)
-    assert s2['flight'].command == 'bin/dfb_pi --nav drone.dnc --no-navigation --tuning drone.dft --radio wifi,sta --bind liftlab' and s2['flight'].workdir == 'design' and s2['flight'].boot
+    assert set(s2) == {'flight', 'bench', 'link', 'monitor'}, list(s2)
+    assert s2['flight'].command == 'bin/dfb_pi --nav drone.dnc' and s2['flight'].workdir == 'design' and s2['flight'].boot
     assert s2['bench'].conflicts == ['flight'] and not s2['bench'].boot and s2['monitor'].command == './liftlab watch'
     assert (root2 / 'design' / 'drone.dnc').read_text() == 'drone.dnc' and (root2 / 'bin' / 'dfb_pi').exists() and (root2 / 'src' / 'runner' / 'pi' / 'dfb_pi').exists()
     assert (home / 'liftlab-bench').is_symlink() and (root2 / 'apps' / 'bench' / 'server.py').exists() and (home / 'dfb' / 'drone.dnc').exists() and old.exists()
-    assert 'already' not in ' '.join(m2.cmd_migrate(home=home, old_unit=old)) and set(x.name for x in m2.services()) == {'flight', 'bench', 'monitor'}
+    assert 'already' not in ' '.join(m2.cmd_migrate(home=home, old_unit=old)) and set(x.name for x in m2.services()) == {'flight', 'bench', 'link', 'monitor'}
     print('migrate: the design, dfb_pi, the source, the bench panel moved in (a link left); [flight] from dfb.service; again: nothing new')
+
+    # a command from before in a liftlab.conf (an option with a value, one without, and those that stay): a copy kept, once
+    c2 = m2.read_conf(); was = 'bin/dfb_pi --nav drone.dnc --airframe drone.dfa --pi drone.dlc --tuning drone.dft --radio wifi,sta --bind liftlab --no-learning --range tof250:/dev/i2c-1:0x52 --takeoff-height 0.6'
+    c2['flight']['command'] = was; m2.write_conf(c2); said = ' '.join(m2.cmd_migrate(home=home, old_unit=old))
+    assert m2.services()[0].command == 'bin/dfb_pi --nav drone.dnc --range tof250:/dev/i2c-1:0x52' and '[flight]' in said and was in (root2 / 'liftlab.conf.before').read_text(), said
+    assert m2.cmd_migrate(home=home, old_unit=old) == []
+    print("migrate: dfb_pi's options from before taken out of liftlab.conf, the file as it was kept beside it")
 
     # the cheap look between systemd's: the cgroup's processes, the boot link; systemd itself once per max_age
     cg = tmp / 'cgroup'; (cg / 'liftlab-flight.service').mkdir(parents=True); (cg / 'liftlab-flight.service' / 'cgroup.procs').write_text(f'{os.getpid()}\n')

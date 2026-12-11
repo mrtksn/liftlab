@@ -68,8 +68,6 @@ const SW_PANEL = { C: null, drone: null, at: null };
 function softwarePanel() {
   const host = document.getElementById('progControls'); if (!host) return;
   const on = runtimeOn() || (typeof droneOn === 'function' && droneOn());
-  if (document.getElementById('learnSec')) document.getElementById('learnSec').hidden = on || !hasTask('learn');
-  for (const id of ['targetSec', 'allocSec']) { const n = document.getElementById(id); if (n && n.hidden !== on) n.hidden = on; }   // (LiftLab's built-in control's: a program doesn't read them)
   if (!on) { if (host.childElementCount) host.textContent = ''; SW_PANEL.at = null; return; }
   if (document.getElementById('rpane-control').hidden) return;
   const R = rtNow(), C = R ? R.C : null;

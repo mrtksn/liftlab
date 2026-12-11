@@ -213,7 +213,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
       selectF(c, 'failMode', 'When it fails', [['stop', 'It stops'], ['loss', 'It loses thrust']], rerender));
     if (c.failMode === 'loss') b.append(slider(c, 'failLoss'));
     b.append(el('p', { class: 'hint', text: 'To spin it alone: Motor test, in the Flight tab.' }));
-    b.append(el('p', { class: 'hint', text: 'It heats from the current in its windings and cools faster with the prop spinning. Past its limit its magnet weakens for good; 35 °C past it, it fails the way you set here. You can also break it from the Health panel while flying. The sensors are what the supervisor has to go on: without a temperature sensor it estimates the heat from the ESC\'s current, and without either it can\'t see it.' }),
+    b.append(el('p', { class: 'hint', text: 'It heats from the current in its windings and cools faster with the prop spinning. Past its limit its magnet weakens for good; 35 °C past it, it fails the way you set here. You can also break it from the Health panel while flying. A temperature sensor shows its heat in the Health panel.' }),
       el('p', { class: 'hint', text: 'The shaft points from the motor to the prop. A puller\'s thrust points along it, toward the prop; a pusher\'s prop is pitched the other way, so its thrust points back toward the motor and it blows air away past the prop. The motor, ESC and prop are simulated from these: prop speed, current and torque, spin-up and spin-down, the throttle curve and the battery sag all follow. Hidden values are real hardware traits the controller isn\'t told. Learning measures them.' }));
   } else if (c.type === 'joint') {
     const carried = descendants(c), steer = motorsUnder(c).length > 0;
@@ -424,7 +424,6 @@ function addComp(type, place = null) {
     c = mkSensor(type, SENSOR_KINDS[type] + ' ' + k, ...at);
   }
   cfg.comps.push(c); placeNew(root || c, place);
-  if (type === 'latch') latchNeedsBoard();
   openSet.clear(); openSet.add(c.id); for (let p = parentOf(c); p; p = parentOf(p)) foldSet.delete(p.id);   // (open, and what it's on unfolded)
   structural();
   if (partIsElec(c) && typeof compFocus === 'function' && $('#paneForm').hidden) { compFocus(benchViewOf('part:' + c.id) || (c.battery ? { kind: 'power', id: c.id } : c.type === 'sensor' ? { kind: 'device', id: c.id } : { kind: 'part', id: c.id })); return c; }   // (electronics live in Computers)
@@ -465,34 +464,6 @@ function updateActs() {
     r.val.title = steerJoints().includes(j) ? 'Actual angle → commanded' : 'Actual angle → the angle you set';
   }
 }
-// Allocation preference sliders, and a live readout of rotor power and the tightest allowance.
-const allocFieldRefs = [], allocOff = {};
-function buildAllocFields() {
-  const box = $('#allocFields'); box.textContent = '';
-  const f = (key, label) => { const n = numField('ap-' + key, { label, min: 0, max: 0.2, step: 0.005, u: '', dp: 3, ends: ['0 off', '0.2 strongest'] }, () => allocPrefs[key], v => { allocPrefs[key] = v; save(); }); allocFieldRefs.push(n.refresh); allocOff[key] = n.setOff; return n.node; };
-  box.append(f('allowance', 'Keep margin (allowance)'), f('efficiency', 'Save power (efficiency)'), f('servoMove', 'Servo move cost (uses speed and lag)'));
-  const m = numField('ap-mix', { label: 'Mixed steering: servos\' share of sideways force', min: 0, max: 1, step: 0.05, u: '%', dp: 0, k: 100, ends: ['0: the body leans', '100: servos only'] }, () => steerMix.share, v => { steerMix.share = v; steerMix.rho = 1; save(); });
-  allocFieldRefs.push(m.refresh); allocOff.mix = m.setOff; $('#mixSlot').append(m.node);
-}
-function syncAllocFields() {   // what doesn't apply to this airframe or steering is greyed out, with why
-  const nj = joints().length, steer = steerJoints().length;
-  allocOff.servoMove(!nj, 'No servos on this airframe.');
-  allocOff.mix(mode !== 'mixed' || !steer, mode !== 'mixed' ? 'Used only when Steering is Mixed.' : 'No servos steer this airframe.');
-  $('#mixSlot').hidden = mode !== 'mixed';
-  // Mixed and Stay level push sideways by tilting rotors: they need a servo that swings one.
-  for (const id of ['modeMixed', 'modeLevel']) { const b = $('#' + id); b.disabled = !steer && b.getAttribute('aria-pressed') !== 'true'; b.title = steer ? '' : 'Needs a servo that tilts a rotor (Motor on servo)'; }
-  setText($('#steerNote'), !steer ? 'Only leaning: no servo tilts a rotor on this airframe.' + (mode !== 'tilt' ? ' Pick Tilt body.' : '') : 'Part of the design: the flight controller reads it when it starts (it\'s in its airframe file), so a change starts the flight again.');
-}
-function updateAllocInfo() {
-  let P = (S.battV || 0) * (S.battI || 0), tight = null;   // electrical power from the pack
-  for (const c of actuators()) {
-    const st = act.get(c.id); if (!st) continue;
-    const m = Math.min(st.u || 0, 1 - (st.u || 0)); if (!tight || m < tight.m) tight = { c, m };
-  }
-  for (const j of steerJoints()) { const st = jst.get(j.id); if (!st) continue; const ms = (j.range * D2R - Math.abs(st.th)) / (2 * j.range * D2R); if (!tight || ms < tight.m) tight = { c: j, m: ms, servo: true }; }
-  setText($('#allocSmall'), (tight ? `≈ ${Math.round(P)} W · tightest ${tight.c.name} ${Math.round(tight.m * 100)}%` : '') +
-    (mode === 'mixed' ? ` · servos take ${Math.round(mixShare() * 100)}% sideways` : ''));
-}
 // The check can take tens of milliseconds for a layout with several servo rotors, so a burst of edits (a
 // slider or handle drag) runs it once, after the burst settles, instead of on every step.
 let envTimer = null;
@@ -502,7 +473,7 @@ function refreshEnvelope() {
 }
 function renderEnvelope() {
   const r = envRes; if (!r) return;
-  setTile('tileAir', r.title, r.k === 6 ? '6-axis (stay level)' : mode === 'mixed' ? '4-axis (mixed)' : '4-axis (tilt body)', r.verdict, `${r.title}: ${r.why} (the Control tab has the headroom on each axis)`);
+  setTile('tileAir', r.title, r.weak && r.weak.length ? 'weak: ' + r.weak.join(', ') : 'climb, roll, pitch, yaw', r.verdict, `${r.title}: ${r.why} (the Control tab has the headroom on each axis)`);
   setText($('#verdictWhy'), r.title + '. ' + r.why);
   const box = $('#env'), sig = r.head ? r.labels.join('|') : '-';
   if (box._sig !== sig) {   // the rows are built once per set of axes; the bars and numbers update in place
@@ -517,9 +488,9 @@ function renderEnvelope() {
   if (!r.head) return;
   r.labels.forEach((lab, i) => {
     const u = r.units[i];
-    const fmt = t => !isFinite(t) ? '—' : u === 'g' ? (t / G).toFixed(2) + ' g' : u === 'lin' ? t.toFixed(1) + ' m/s²' : t.toFixed(lab === 'Yaw' ? 1 : 0) + ' rad/s²';
-    const scale = u === 'g' ? 2 * G : u === 'lin' ? 6 : lab === 'Yaw' ? 20 : 200;
-    const lim = u === 'g' ? 0.15 * G : u === 'lin' ? 0.5 : lab === 'Yaw' ? 0.5 : 5;
+    const fmt = t => !isFinite(t) ? '—' : u === 'g' ? (t / G).toFixed(2) + ' g' : t.toFixed(lab === 'Yaw' ? 1 : 0) + ' rad/s²';
+    const scale = u === 'g' ? 2 * G : lab === 'Yaw' ? 20 : 200;
+    const lim = u === 'g' ? 0.15 * G : lab === 'Yaw' ? 0.5 : 5;
     const put = (t, ref, isPos) => {
       const w = clamp(Math.abs(isFinite(t) ? t : 0) / scale, 0, 1) * 100; let st = '';
       if (t < 0) st = ' bad'; else if (t < lim && !(u === 'g' && !isPos)) st = ' warn';
@@ -531,82 +502,34 @@ function renderEnvelope() {
 function renderMass() {
   const mp = cfg.comps.filter(c => c.type === 'hang').reduce((s, c) => s + c.mass, 0);
   const tw = actuators().reduce((s, c) => s + flightAvailable(c) * motorEff(c), 0) / ((truth.m + mp) * G);
-  const cm = truth.c.map(x => (x * 1000).toFixed(0)).join(', '); const dc = nrm(sub(truth.c, model.c)) * 1000;
+  const cm = truth.c.map(x => (x * 1000).toFixed(0)).join(', ');
   const rows = [['Rigid mass', truth.m.toFixed(3) + ' kg'], ['On cables', mp.toFixed(3) + ' kg'], ['Thrust / weight', tw.toFixed(2)], ['True CoG from hub', `(${cm}) mm`],
-    ["Controller's CoG error", dc.toFixed(0) + ' mm'], ['Controller rigid mass error', ((model.m - truth.m) * 1000).toFixed(0) + ' g'],
     ['Inertia Ixx / Iyy / Izz', `${(truth.J[0] * 1000).toFixed(1)} / ${(truth.J[4] * 1000).toFixed(1)} / ${(truth.J[8] * 1000).toFixed(1)} g·m²`]];
   syncKv($('#massKv'), rows);
   if (typeof renderBattSmall === 'function') renderBattSmall();
 }
-const goForm = () => UI_PANELS.editor.select('form');
 // Phones: the header is one line (play/pause, the airframe, share) until ⋯ opens the rest.
 $('#hdrMore').addEventListener('click', () => { const o = $('#topBar').classList.toggle('open'); $('#hdrMore').setAttribute('aria-expanded', String(o)); });
-$('#tileCode').addEventListener('click', goForm);
+$('#tileCode').addEventListener('click', () => UI_PANELS.editor.select('tuning'));
 $('#tileBatt').addEventListener('click', fvOpenPower);
-// The launch banner: from a reset to flying, what the drone is doing and waiting for (as a game shows it), and why
-// it's stuck when it is (a refusal to arm, a position that won't settle). It fades once it flies.
-const launchUi = { key: '', flyT: null };
+// The launch banner: what the simulated drone waits for, or why it can't fly. Gone once it runs.
+function simWaits() {   // [title, why, tone], or null
+  if (S.crashed || droneOn()) return null;
+  if (!cargo.power) { const why = powerWhy(); return ['No power', why === 'the battery is off the drone' ? 'The battery is off the drone. Reset (R) to start again.' : why === 'no battery on the drone' ? 'No battery on the drone: add one (Airframe → Add a part → Battery).' : 'The battery isn\'t connected: connect it in Computers.', 'bad']; }
+  if (!brt.ready) return !brt.err || /^starting/.test(brt.err) ? ['Starting up', 'Loading the flight program', ''] : ['Can\'t start', brt.err, 'bad'];
+  const [state, why] = runtimeState() || ['Error', brt.err];
+  if (state === 'Ready') return ['Waiting for Run', 'Press Run (Control, on the right) to enable simulated motor outputs', ''];
+  if (state !== 'Running') return [state === 'Error' ? 'Flight program error' : state, why, 'bad'];
+  if (brt.rt?.escWhy) return ['Waiting for ESCs', brt.rt.escWhy, 'warn'];
+  if (rtPilotKnob('arm')?.k.kind === 'switch' && !rtPilotOn('arm')) return ['Waiting for Arm', 'Turn on Arm in the program controls', ''];
+  if (rtPilotKnob('fly')?.k.kind === 'switch' && !rtPilotOn('fly')) return ['Take off is off', 'Turn on Take off in the program controls when ready', ''];
+  return null;
+}
 function renderLaunch() {
-  const box = $('#liftoff'); if (!box) return;
-  const P = brt.pilot, nav = hasTask('nav'), throwing = launchMode === 'throw' && hasTask('learn');
-  const steps = ['Computers', 'Level', 'Armed', ...(nav ? ['Position'] : []), throwing ? 'Thrown' : 'Airborne'];
-  let k = -1, title = '', sub = '', tone = '';
-  if (P.phase !== 'flying') launchUi.flyT = null;
-  const starting = !brt.err || /^starting/.test(brt.err);
-  if (editMode || S.crashed) title = '';
-  else if (!cargo.power) { const why = powerWhy(); title = 'No power'; sub = why === 'the battery is off the drone' ? 'The battery is off the drone. Reset (R) to start again.' : why === 'no battery on the drone' ? 'No battery on the drone: add one (Airframe → Add a part → Battery).' : 'The battery isn\'t connected: connect it in Computers → Power.'; tone = 'bad'; }
-  else if (!brt.ready) { k = 0; title = starting ? 'Starting up' : 'Can\'t start'; sub = starting ? 'Loading the flight program onto each board' : brt.err; tone = starting ? '' : 'bad'; }
-  else if (runtimeOn()) {
-    // Custom programs own the flight sequence. Their runtime flags and
-    // declared pilot controls describe the wait, independently of autoPilot.
-    if (!droneOn()) {
-      const [state, reason] = runtimeState();
-      if (state === 'Ready') {
-        title = 'Waiting for Run';
-        sub = 'Press Run (Control, on the right) to enable simulated motor outputs';
-      } else if (state !== 'Running') {
-        title = state === 'Error' ? 'Flight program error' : state;
-        sub = reason;
-        tone = 'bad';
-      } else if (brt.rt?.escWhy) {
-        title = 'Waiting for ESCs';
-        sub = brt.rt.escWhy;
-        tone = 'warn';
-      } else if (rtPilotKnob('arm')?.k.kind === 'switch' && !rtPilotOn('arm')) {
-        title = 'Waiting for Arm';
-        sub = 'Turn on Arm in the program controls';
-      } else if (rtPilotKnob('fly')?.k.kind === 'switch' && !rtPilotOn('fly')) {
-        title = 'Take off is off';
-        sub = 'Turn on Take off in the program controls when ready';
-      }
-    }
-  }
-  else if (P.phase === 'ground') { k = 1; title = 'Levelling'; sub = 'The flight control\'s attitude settles while it stands still'; }
-  else if (P.phase === 'arming') {
-    k = 2; title = 'Arming';
-    if (P.t > 0.15 && brt.fcState !== 1) { sub = 'It won\'t arm: ' + (brt.fcWhy || 'no reason given') + '. Trying again.'; tone = 'warn'; } else sub = 'The motors spin up to idle';
-  } else if (P.phase === 'takeoff' && nav && brt.navOut && !brt.navOut.ready) {
-    const refs = [sensorsOf('fix').length ? 'GPS' : '', sensorsOf('flow').length ? 'optical flow' : '', sensorsOf('baro').length ? 'barometer' : ''].filter(Boolean).join(', ') || 'sensors';
-    k = 3; title = 'Finding its position'; sub = `The navigation's estimate settles on its ${refs} · ${P.t.toFixed(1)} s`;
-    if (P.t > 8) { sub += ' (a long wait: is a sensor missing, or its signal lost?)'; tone = 'warn'; }
-  } else if (P.phase === 'takeoff') {
-    const h0 = brt.home ? brt.home[2] : spawnAt[2], h = Math.max(0, (est.havePos ? est.p[2] : S.p[2]) - h0), to = Math.max(0.1, setpoint.z - h0);
-    k = steps.length - 1; title = 'Taking off'; sub = `${h.toFixed(1)} of ${to.toFixed(1)} m`;
-  } else if (P.phase === 'hand') { k = steps.length - 1; title = !thr ? 'Caught' : thr.phase === 'hand' ? 'In the hand' : thr.phase === 'toss' ? 'Throw!' : 'Catching itself'; sub = flightPhaseText(); }
-  else if (P.phase === 'flying') {
-    if (launchUi.flyT == null) launchUi.flyT = S.t;
-    if (S.t - launchUi.flyT < 1.5) { k = steps.length; title = 'Flying'; tone = 'good'; sub = nav ? 'The keys move its target; G works the latches' : 'Angle mode: the keys lean it'; }
-  } else if (P.phase === 'landed') { title = 'Landed'; sub = flightPhaseText() + ' · R starts again'; }
-  box.hidden = !title;
-  box.classList.toggle('fade', P.phase === 'flying' && launchUi.flyT != null && S.t - launchUi.flyT > 1.0);
-  if (!title) return;
-  setText($('#liftoffTitle'), title); setText($('#liftoffSub'), sub);
-  for (const t of ['warn', 'bad', 'good']) box.classList.toggle(t, tone === t);
-  const key = steps.join() + '|' + k;
-  if (key !== launchUi.key) {
-    launchUi.key = key; const ol = $('#liftoffSteps'); ol.textContent = ''; ol.hidden = k < 0;
-    steps.forEach((s, i) => ol.append(el('li', { class: i < k ? 'done' : i === k ? 'now' : '', text: s, title: s })));
-  }
+  const box = $('#liftoff'), W = editMode ? null : simWaits();
+  box.hidden = !W; if (!W) return;
+  setText($('#liftoffTitle'), W[0]); setText($('#liftoffSub'), W[1]);
+  for (const t of ['warn', 'bad']) box.classList.toggle(t, W[2] === t);
 }
 // The status strip on top of the readouts: four tiles that are always there (so nothing below moves), and one line of
 // warnings. Tones: good, warn, bad, or none.
@@ -623,14 +546,11 @@ function updateLive() {
   renderDesignHud();
   renderFlightPhysics();
   {   // flight
-    const last = hist.err.length ? hist.err[hist.err.length - 1] : 0, P = flightPhaseText();
+    const W = simWaits(), up = S.p[2] - spawnAt[2];
     if (logReplayOn()) setTile('tileFly', 'Flight log', logState(logReplay.rt.tel || [0, 0, 0])[0].toLowerCase(), '', 'A flight log plays: the bar over the view');
     else if (S.crashed) setTile('tileFly', 'Crashed', S.crashed, 'bad', S.crashed);
-    else if (brt.err && !brt.ready) setTile('tileFly', 'Not running', brt.err, 'bad', brt.err);
-    else {
-      const flying = brt.pilot.phase === 'flying', sub = flying && hasTask('nav') ? (last < 60 ? 'holding its target' : `${Math.round(last)} cm off target`) : brt.fcState !== 1 && brt.fcWhy ? brt.fcWhy : hasTask('nav') ? '' : 'angle mode (no navigation)';
-      setTile('tileFly', P.charAt(0).toUpperCase() + P.slice(1), sub, brt.fcState === 3 ? 'bad' : flying ? (hasTask('nav') && last >= 60 ? 'warn' : 'good') : '', `${P}${sub ? ': ' + sub : ''}`);   // (GPS alone is good to a few tens of cm)
-    }
+    else if (W) setTile('tileFly', W[0], W[1], W[2], W[1]);
+    else setTile('tileFly', up > 0.03 ? 'Flying' : 'On the ground', up > 0.03 ? `${up.toFixed(2)} m up` : 'the motors may run', 'good', 'What the simulated drone does');
   }
   if (TELEMETRY.source.live) {
     const sample = telemetryAge() <= 5 ? TELEMETRY.sample : null;
@@ -647,18 +567,17 @@ function updateLive() {
     setTile('tileBatt', `${Math.round(soc * 100)}%`, `${(S.battV || 0).toFixed(1)} V · ${b.cells}S` + (other ? ` · ${other.name} ${Math.round(other.soc * 100)}%` : ''), !cargo.power ? 'bad' : low < 0.25 ? 'bad' : low < 0.5 ? 'warn' : 'good', !cargo.power ? 'No power: ' + powerWhy() : 'Open Motors & power');
     const f = $('#battFill'); if (f) f.setAttribute('width', (10.8 * clamp(cargo.power ? soc : 0, 0, 1)).toFixed(2));
   }
-  {   // formulas
-    const ed = editedLaws(), bad = ed.filter(L => L.status === 'error').length, nb = computers().boards.length;
-    setTile('tileCode', bad ? `${bad} stopped` : ed.length ? `${ed.length} edited` : 'Defaults', `${nb} board${nb === 1 ? '' : 's'}`, bad ? 'bad' : ed.length ? 'accent' : '');
+  {   // its program
+    const [state, why] = runtimeState() || ['None', 'this design has no flight program'];
+    setTile('tileCode', state, why, state === 'Running' ? 'good' : state === 'Ready' ? '' : 'bad', `${why} · open Tuning`);
   }
   {   // warnings: one line, the most pressing first
     const w = [];
     if (!S.crashed) {
-      const sv = brt.superView; if (sv && sv.mode > 0) w.push(['bad', 'supervisor: ' + (MODE_TXT[sv.mode] || MODE_TXT[0])[0].toLowerCase()]);
       if (typeof anyBroken === 'function' && anyBroken()) w.push(['bad', 'a part is broken (Health)']);
-      if (brt.out && brt.out.sat) w.push(['warn', 'a motor at its limit']);
+      if (actuators().some(c => (act.get(c.id)?.u || 0) > 0.99)) w.push(['warn', 'a motor at its limit']);
       if (pend.size && [...pend.values()].some(p => p.Tn <= 0.01)) w.push(['warn', 'cable slack']);
-      if (S.aero && S.aero.length) {   // the wings' pull, which the flight computers don't know about
+      if (S.aero && S.aero.length) {   // the wings' pull
         const F = S.aero.reduce((s, e) => add(s, e.F), [0, 0, 0]), f = nrm(F), wt = truth.m * G;
         if (f > 0.05) w.push([f > 0.3 * wt ? 'warn' : '', `wings ${f.toFixed(1)} N (${Math.round(100 * f / wt)}% of its weight)`]);
       }
@@ -671,11 +590,11 @@ function updateLive() {
     setText($('#hudTime'), `t ${S.t.toFixed(1)} s · ${running ? 'running' : simPausedWord()}`);
     setText($('#hudPos'), `hub (${hub.map(x => x.toFixed(2)).join(', ')}) m`);
     const vh = hubState(R).vh, gs = Math.hypot(vh[0], vh[1]);
-    setText($('#hudCmd'), `speed ${gs.toFixed(1)} m/s · climb ${fmtSign(vh[2])} m/s · heading ${Math.round(setpoint.yaw)}°`);
+    setText($('#hudCmd'), `speed ${gs.toFixed(1)} m/s · climb ${fmtSign(vh[2])} m/s · heading ${Math.round(Math.atan2(R[3], R[0]) * R2D)}°`);
   }
   {   // the net torque on the drone about its centre of mass, in body axes (roll: X forward, pitch: Y left, yaw: Z up)
     const t = S.tq, f = x => (x < 0 ? '−' : '+') + Math.abs(x).toFixed(3);
-    setText($('#hudTq'), view.readouts && (view.rtorque || view.ntorque || view.want) && t && !S.crashed ? `torque · roll ${f(t[0])} · pitch ${f(t[1])} · yaw ${f(t[2])} N·m` : '');
+    setText($('#hudTq'), view.readouts && (view.rtorque || view.ntorque) && t && !S.crashed ? `torque · roll ${f(t[0])} · pitch ${f(t[1])} · yaw ${f(t[2])} N·m` : '');
   }
   {   // the wings, together: lift, drag, and the angle of attack and airspeed (the biggest wing's)
     const A = !S.crashed && !editMode && S.aero && S.aero.length ? S.aero : null;
@@ -685,16 +604,13 @@ function updateLive() {
     } else setText($('#hudWing'), '');
   }
   $('#kbdHint').hidden = document.hasFocus();
-  syncSp(); syncAllocFields();
-  updateActs(); updateAllocInfo(); renderEst(); if (hasTask('learn')) renderLearn();
+  syncSp(); updateActs(); renderSense();
 }
 
-/* ───────── state estimate ───────── */
-function setSensing(m) { sensing = 'sensors'; }   // the flight computers always fly on their sensors
-function renderEst() {
+/* ───────── what the sensors can tell ───────── */
+function renderSense() {
   const chips = []; const chip = (t, c, src) => chips.push({ key: t, src: src || 'calc', text: t, tone: c });
   const has = k => sensorsOf(k).length > 0, fixOk = sensorsOf('fix').some(c => !c.dropout);
-  const core = boardOf('core'), nav = boardOf('nav');
   if (!has('imu')) chip('No IMU: attitude is unknown', 'bad');
   if (!has('mag')) chip('No compass: heading drifts', 'warn');
   const fs = est.flowState;
@@ -707,142 +623,18 @@ function renderEst() {
     const range = onBoard(c) && cargo.power && sample?.latest && S.t - sample.ts <= 2 / c.rate + c.latency / 1000 ? sample.latest.range : 0;
     chip(`${c.name} · ${range > 0 ? range.toFixed(2) + ' m' : range < 0 ? 'out of range' : 'unavailable'}`, range > 0 ? 'good' : 'warn', 'sensor');
   }
-  if (!nav) chip('No navigation: angle mode, no position hold', 'warn');
-  else {
-    if (!fixOk) chip(fs === 'tracking' ? 'No GPS: holding with optical flow, slow drift' : has('fix') ? 'Position fix lost: position drifts' : 'No position fix: position drifts', fs === 'tracking' ? '' : 'warn', has('fix') ? 'sensor' : 'calc');
-    if (!has('baro') && !fixOk && !(fs === 'tracking' || fs === 'range only')) chip('No altitude reference', 'warn');
-    if (has('imu') && has('mag') && fixOk) chip('All references present', 'good');
-  }
+  if (!fixOk && fs !== 'tracking') chip(has('fix') ? 'Position fix lost: position drifts' : 'No position reference: position drifts', 'warn', has('fix') ? 'sensor' : 'calc');
+  if (!has('baro') && !fixOk && !(fs === 'tracking' || fs === 'range only')) chip('No altitude reference', 'warn');
   syncChips($('#senseChips'), chips);
-  setText($('#estMode'), `attitude: ${core ? core.name : '—'}${nav ? ' · position: ' + nav.name : ''}`);
-  const e = estimateErrors(); const f = (v, d, u) => (v == null ? '—' : v.toFixed(d) + ' ' + u);
-  const rows = [['Attitude error', f(e.ang, 2, '°')], ['Tilt error', f(e.tilt, 2, '°')], ['Heading error', f(e.head, 1, '°')],
-    ['Horizontal position error', f(e.pos, 1, 'cm')], ['Altitude error', f(e.alt, 1, 'cm')], ['Velocity error', f(e.vel, 1, 'cm/s')],
-    ['Gyro turn-on bias (IMU 1)', e.gb == null ? '—' : `${e.gb.toFixed(2)} °/s`]];
-  syncKv($('#estKv'), rows);
 }
 
-/* ───────── the learning (a task on a board: boards.js) ───────── */
-$('#useDesc').addEventListener('click', () => { atStop('Flight model changed; measure again.'); pilotLearnCmd('useDesc'); renderLearn(true); });
-$('#useLearned').addEventListener('click', e => { if (e.currentTarget.getAttribute('aria-disabled') === 'true') return; atStop('Flight model changed; measure again.'); pilotLearnCmd('useLearned'); renderLearn(true); });
-$('#keepLearn').addEventListener('change', e => { const keep=e.target.checked; atStop('Adaptation preference changed; measure again.'); learnPrefs.keep = keep; pilotLearnCmd(keep ? 'keepOn' : 'keepOff'); save(); });
-$('#calBtn').addEventListener('click', () => {
-  if (typeof atStop === 'function') atStop('Starting to learn; tuning test stopped.');
-  const v = learn.view;
-  if (v && v.cal) { pilotLearnCmd('stop'); renderLearn(true); return; }
-  if (S.crashed) return;
-  if (typeof editMode !== 'undefined' && editMode) setEditMode(false);
-  if (!running) { running = true; renderRun(); }
-  pilotLearnCmd('calibrate'); renderLearn(true);
-});
-$('#holdPulses').addEventListener('change', e => { learnPrefs.holdPulses = e.target.checked; pilotLearnCmd(e.target.checked ? 'holdOn' : 'holdOff'); save(); });
-$('#thenCal').addEventListener('change', e => { throwCfg.thenCalibrate = e.target.checked; pilotLearnCmd(e.target.checked ? 'thenCalOn' : 'thenCalOff'); save(); });
-function setLaunch(m, go = true) {
-  launchMode = m;
-  $('#launchHover').setAttribute('aria-pressed', String(m === 'hover')); $('#launchThrow').setAttribute('aria-pressed', String(m === 'throw'));
-  $('#crashResetLbl').textContent = m === 'throw' ? 'Throw again' : 'Reset';
-  if (go) { if (!running) { running = true; renderRun(); } doReset(); renderLearn(true); save(); }
-}
-$('#launchHover').addEventListener('click', () => userAction('launch', 'hover')); $('#launchThrow').addEventListener('click', () => userAction('launch', 'throw'));
-// Hold and Home: shown with navigation, or when the program flying (the simulator's, or the drone's while connected)
-// has its own (its panel's pilot "hold" and "home" knobs). Again when a program starts or the drone link changes.
+// Hold and Home: shown when the program flying (the simulator's, or the drone's while connected) has its own (its
+// panel's pilot "hold" and "home" knobs); the simulated drone flies Home with any program that holds its position (fly-to.js). Again when a program starts or the drone link changes.
 function syncPilotButtons() {
-  const own = typeof runtimeOn === 'function' && (runtimeOn() || (typeof droneOn === 'function' && droneOn())), nav = hasTask('nav') && !own, prog = r => typeof rtPilotKnob === 'function' && !!rtPilotKnob(r);
-  if (typeof pilotSpeedTitles === 'function') pilotSpeedTitles();
-  for (const a of ['hold', 'home']) { const b = document.querySelector(`[data-act="${a}"]`); if (b) b.hidden = !(nav || prog(a)); }
+  pilotSpeedTitles();
+  for (const a of ['hold', 'home']) { const b = document.querySelector(`[data-act="${a}"]`); if (b) b.hidden = !rtPilotKnob(a) && !(a === 'home' && !droneOn() && flyToFits(brt.rt)); }
 }
-// What's on screen follows the flight computers: learning and the throw start need a learning task, Hold and Home
-// need navigation (or the program's own), the supervisor's parts of the Health panel need a supervisor task.
-function syncFlightUi() {
-  const nav = hasTask('nav'), learnT = hasTask('learn');
-  $('#learnSec').hidden = !learnT || (typeof runtimeOn === 'function' && (runtimeOn() || (typeof droneOn === 'function' && droneOn())));   // (a program doesn't fly on what it learns)
-  $('#launchSeg').hidden = !learnT; if (!learnT && launchMode !== 'hover') setLaunch('hover', false);
-  syncPilotButtons();
-  if (typeof renderHealth === 'function') renderHealth(true);
-  if (typeof renderComputers === 'function') renderComputers();
-}
-const throwFieldRefs = [];
-function buildThrowFields() {
-  const box = $('#throwFields'); box.textContent = '';
-  const f1 = numField('throwH', { label: 'Throw height (top of the arc)', min: 2.5, max: 15, step: 0.1, u: 'm', dp: 1 }, () => throwCfg.height, v => { throwCfg.height = v; save(); });
-  const f2 = numField('throwS', { label: 'Tumble when thrown', min: 0, max: 15, step: 0.5, u: 'rad/s', dp: 1 }, () => throwCfg.spin, v => { throwCfg.spin = v; save(); });
-  box.append(f1.node, f2.node); throwFieldRefs.push(f1.refresh, f2.refresh);
-}
-function throwHintText() {
-  const b = boardOf('learn'), w = b && brt.ready && brt.inst.get(b.id);
-  if (!actuators().length) return 'Add actuators to throw it.';
-  if (!w) return '';
-  const T = w.learn_plan(), n = new Float32Array(w.memory.buffer, w.fr_ptr(), 1)[0];
-  if (learn.n > RN_THROW_IN) return `The throw start identifies at most ${RN_THROW_IN} inputs; this airframe has ${learn.n}.`;
-  const v = G * T / 2, need = setpoint.z + 0.5 * G * (T / 2) ** 2 + v * v / 10 + 1.5;
-  return `This airframe has ${n} pulses to fire, about ${T.toFixed(1)} s around the top of the throw. Throw it to at least ${need.toFixed(1)} m so there is room to catch it. Each pulse stops early once the drone turns 4 rad/s faster, well inside the gyro's range.`;
-}
-function throwStageText() {
-  const v = learn.view;
-  if (thr && thr.phase === 'hand') return brt.pilot.phase === 'hand' && brt.navOut && !brt.navOut.ready ? 'In the hand, motors off; the navigation is finding its position' : 'In the hand, motors off';
-  if (thr && thr.phase === 'toss') return 'Being thrown';
-  if (!v) return '';
-  if (v.thr === 2) return 'Thrown, climbing with the motors off';
-  if (v.thr === 3) { const c = actuators()[v.pulseMotor]; return c ? `Free fall: pulsing ${c.name}` : 'Fitting the model'; }
-  if (v.thr === 4) return 'Catching itself on what it learned';
-  return '';
-}
-const CAL_STAGE = ['Settling', 'Testing each motor', 'Testing each servo', 'Sweeping servos', 'Exciting everything together', 'Validating'];
-let matchT = 0, matchCache = [];
-function renderResponses() {
-  const box = $('#respRows'); if (!box) return;
-  const v = learn.view; let any = false;
-  const tbl = el('table', { class: 'resp' });
-  tbl.append(el('tr', {}, el('th', { text: '' }), el('th', { text: 'measured' }), el('th', { text: 'true' })));
-  const row = (name, what, l, t) => tbl.append(el('tr', {}, el('td', { text: `${name} ${what}` }), el('td', { text: l }), el('td', { text: t })));
-  if (v) {
-    actuators().forEach((c, i) => { const r = v.motors[i]; if (r && r.measured) { any = true; row(c.name, 'lag', `${Math.round(r.tau * 1000)} ms`, `${Math.round(c.tau * 1000)} ms near hover`); row(c.name, 'curve bend', r.curve.toFixed(2), trueBend(c).toFixed(2)); } });
-    joints().forEach((j, k) => { const r = v.joints[k]; if (r && r.measured) { any = true; row(j.name, 'speed', `${Math.round(r.rate * R2D)}°/s`, `${Math.round(j.rate)}°/s no-load`); row(j.name, 'lag', `${Math.round(r.lag * 1000)} ms`, `${Math.round((j.lag || 0) * 1000)} ms`); } });
-  }
-  const sig = any ? tbl.textContent : '-'; if (box._sig === sig) return; box._sig = sig; box.textContent = '';   // (rebuilt only when a number changed)
-  if (any) box.append(tbl); else box.append(el('p', { class: 'hint', text: 'Learn in a hover measures each motor\'s lag and throttle curve, and each servo\'s real speed and lag. The servos\' are sent to the flight control; the curve is only shown.' }));
-}
-function renderLearn(force) {
-  if (typeof atRender === 'function') atRender();
-  const v = learn.view, b = boardOf('learn');
-  setText($('#learnWhere'), b ? `On ${b.name}, on the flight control's telemetry (200 times a second). It asks the flight control for test moves and tells it which model to fly on.` : '');
-  $('#useDesc').setAttribute('aria-pressed', String(!v || !v.useLearned)); $('#useLearned').setAttribute('aria-pressed', String(!!(v && v.useLearned)));
-  {   // Learned needs something learned first
-    const can = !!(v && v.accepted), ul = $('#useLearned');
-    if (ul.getAttribute('aria-disabled') !== String(!can)) { ul.setAttribute('aria-disabled', String(!can)); ul.title = can ? 'Fly on what the hover or a throw learned' : 'Nothing learned yet: press Learn in a hover, or throw it'; $('#learnedWhy').hidden = can; }
-  }
-  $('#keepLearn').checked = v ? v.keep : learnPrefs.keep;
-  const cal = v && v.cal, busy = !!thr || (v && v.thr > 0 && v.thr < 4);
-  setText($('#calBtn'), cal ? 'Stop' : v && v.haveFit ? 'Learn again' : 'Learn in a hover');
-  $('#calBtn').disabled = !!S.crashed || !actuators().length || busy || !v;
-  $('#holdPulses').checked = v ? v.holdPulses : learnPrefs.holdPulses; $('#thenCal').checked = throwCfg.thenCalibrate;
-  if (force || performance.now() - (renderLearn.hintT || 0) > 2000) { renderLearn.hintT = performance.now(); setText($('#throwHint'), throwHintText()); }
-  const throwing = busy || (v && v.thr === 4);
-  $('#calProg').hidden = !cal && !throwing;
-  if (throwing && !cal) { $('#calFill').style.width = (100 * (thr && thr.phase !== 'free' ? 0 : v ? v.thrProg : 0)).toFixed(1) + '%'; setText($('#calStage'), throwStageText()); }
-  if (cal) {
-    const who = v.segKind === 1 ? actuators()[v.segWho] : v.segKind === 2 || v.segKind === 3 ? joints()[v.segWho] : null;
-    $('#calFill').style.width = (100 * v.calProg).toFixed(1) + '%';
-    setText($('#calStage'), v.held ? 'Paused until the drone settles…' : `${CAL_STAGE[v.segKind] || 'Starting'}${who ? ': ' + who.name : ''} · ${v.left.toFixed(1)} s left`);
-  }
-  if (learn.msg) setText($('#learnMsg'), learn.msg);
-  setText($('#learnSmall'), !v ? '' : v.useLearned ? (v.keep ? 'accepted · observing' : 'accepted') : (v.keep ? 'description · observing' : 'description'));
-  setText($('#adaptState'), !v || !v.keep ? '' : `${v.adaptation===2?'Checking an applied update':v.adaptation===1?'Validating a candidate on fresh data':'Waiting for informative flight data'} · ${v.updates} updates, ${v.rollbacks} rollbacks${v.confidence>0?' · fit '+Math.round(v.confidence*100)+'%':''}`);
-  if (force || performance.now() - matchT > 400) { matchT = performance.now(); matchCache = matchScores(); }
-  const box = $('#matchRows'), sig = busy ? 'busy' : matchCache.map(m => m.c.id + m.c.name).join('|');
-  if (box._sig !== sig) {   // rows built once per set of parts, the bars and numbers updated in place
-    box._sig = sig; box.textContent = ''; box._rows = [];
-    if (busy) box.append(el('p', { class: 'hint', text: 'Shown once it has caught itself.' }));
-    else for (const m of matchCache) { const i = el('i'), mv = el('span', { class: 'mv' }); box._rows.push({ i, mv }); box.append(el('div', { class: 'mrow' }, el('span', { class: 'an', text: m.c.name }), el('div', { class: 'mbar' }, i), mv)); }
-  }
-  if (busy) return;
-  matchCache.forEach((m, k) => {
-    const pc = Math.round(m.match * 100), cls = pc >= 85 ? '' : pc >= 65 ? 'warn' : 'bad', r = box._rows[k];
-    if (r.i.className !== cls) r.i.className = cls; r.i.style.width = pc + '%'; setText(r.mv, pc + '%');
-  });
-  renderResponses();
-}
-
+function syncFlightUi() { syncPilotButtons(); renderHealth(true); renderComputers(); }
 /* ───────── target & environment ───────── */
 const spRefs = [];
 function spSlider(key, label, min, max, step, u, obj, ends) {
@@ -879,13 +671,10 @@ const presetMenu = menuButton({ text: 'Layouts', key: 'presetMenu', align: 'left
     else { const k = v.slice(2); if (PRESETS[k]) fleetCreate(k); }
   } });
 $('#presetSlot').replaceWith(presetMenu.node); presetMenu.node.id = 'presetSlot';
-function loadPreset(key) { const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery(); setMode(p.mode, false); openSet.clear();
-  {   // the computers are part of the design: a layout comes with its own (the default boards; a layout with a latch has the Cargo task on the flight controller to drive it)
-    const C = PRESETS[key].computers ? PRESETS[key].computers() : defaultComputers();
-    if (PRESETS[key].cargoTask) C.boards.find(b => b.tasks.includes('core')).tasks.push('cargo');
-    cfg.computers = fixComputers(C); brt.sig = null; syncFlightUi();
-  }
-  setLaws({}); cfg.tuning = tuneDefaults(); cfg.programs = []; cfg.apps = []; cfg.software = designProgram(); delete cfg.motorTiming; delete cfg.speeds;   // (LiftLab's flight program; no measured motor timing)
+function loadPreset(key) { const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery(); openSet.clear();
+  cfg.computers = fixComputers(PRESETS[key].computers ? PRESETS[key].computers() : defaultComputers());   // (part of the design)
+  cfg.software = designProgram(); delete cfg.speeds;
+  syncFlightUi();
   designLoaded(null, ''); designs.preset = key; afterLoad();
   if (PRESETS[key].blank && typeof setEditMode === 'function') setEditMode(true);   // a bare frame: straight to building
 }
@@ -899,7 +688,7 @@ function migratePowerDraw() {
 function afterLoad() {
   migratePowerDraw();
   frameMassField.refresh(); renderFrameShape();
-  truth = null; recomputeProps(); renderBattery(); cPts = contactPoints(); rebuildDrone(); renderComps(); buildActRows(); doReset(); refreshEnvelope(); renderMass(); if (typeof refreshTuning === 'function') refreshTuning(); save();
+  truth = null; recomputeProps(); renderBattery(); cPts = contactPoints(); rebuildDrone(); renderComps(); buildActRows(); doReset(); refreshEnvelope(); renderMass(); save();
 }
 const frameMassField = numField('frameMass', { label: 'Mass', min: 0.01, max: 2, hmin: 0.002, hmax: 50, step: 0.001, u: 'kg', dp: 3 }, () => cfg.frame.mass,
   v => { cfg.frame.mass = v; undoKey = 'frame'; recomputeProps(); refreshEnvelope(); renderMass(); save(); setText($('#frameSum'), frameSummary()); });
@@ -907,7 +696,7 @@ const frameMassField = numField('frameMass', { label: 'Mass', min: 0.01, max: 2,
 const frameShapeBox = el('div', { id: 'frameShape', class: 'comp-body frame-body' });
 const frameSummary = () => { const d = frameDims(), g = cfg.frame.mass * 1000; return (g < 100 ? g.toFixed(g < 10 ? 1 : 0) + ' g' : (g / 1000).toFixed(2) + ' kg') + ' · ' + (frameWing() ? 'wing · span ' + d[1].toFixed(2) + ' m' : d.map(v => +(v * 1000).toFixed(1)).join(' × ') + ' mm'); };
 // The frame's shape in the air: a prism (a box hub: drag) or a wing (lift and drag; its span, chord, thickness and
-// incidence). The flight computers aren't told either way.
+// incidence).
 function renderFrameShape() {
   const box = frameShapeBox; box.textContent = '';
   const changed = (key = 'frame-shape') => { undoKey = key; recomputeProps(); cPts = contactPoints(); rebuildDrone(); refreshEnvelope(); renderMass(); save(); setText($('#frameSum'), frameSummary()); };
@@ -925,19 +714,9 @@ function renderFrameShape() {
   const f = (key, d) => numField('frame-' + key, d, () => frameShapeOf()[key], v => { cfg.frame[key] = v; changed(); }).node;
   box.append(el('div', { class: 'subgrid' }, f('span', { label: 'Span', min: 0.2, max: 2, hmin: 0.1, hmax: 4, step: 0.01, u: 'm', dp: 2 }), f('chord', { label: 'Chord', min: 0.05, max: 0.8, hmax: 1.5, step: 0.01, u: 'm', dp: 2 }), f('thick', { label: 'Thickness', min: 0.005, max: 0.1, hmax: 0.2, step: 0.005, u: 'm', dp: 3 })),
     f('inc', { label: 'Incidence (leading edge up)', min: -20, max: 20, step: 0.5, u: '°', dp: 1 }),
-    el('p', { class: 'hint', text: 'The hub becomes a wing, chord along X, span along Y: it lifts in forward flight and catches the wind and the rotors\' wash (the Wing lift and drag formula). The flight computers aren\'t told: they fly it as an oddly shaped body.' }));
+    el('p', { class: 'hint', text: 'The hub becomes a wing, chord along X, span along Y: it lifts in forward flight and catches the wind and the rotors\' wash.' }));
   if (typeof flightPolarEditor === 'function') box.append(flightPolarEditor(cfg.frame, () => { changed(); renderFrameShape(); }, 'frame-physics'));
 }
-const MODE_DESC = { tilt: 'Leans to move; servos help turn.', mixed: 'Servos push part, leaning does the rest.', level: 'Stays level; servos push sideways.' };
-function setMode(m, recalc = true) {
-  mode = m; steerMix.rho = 1;
-  $('#modeTilt').setAttribute('aria-pressed', String(m === 'tilt')); $('#modeMixed').setAttribute('aria-pressed', String(m === 'mixed')); $('#modeLevel').setAttribute('aria-pressed', String(m === 'level'));
-  setText($('#modeDesc'), MODE_DESC[m] || '');
-  ctl.iAtt = [0, 0, 0]; if (recalc) { refreshEnvelope(); save(); }
-}
-// A choice made here is a change to the design the flight controller loads at start (fc-export.js): fly it from the start.
-const pickMode = m => { if (m === mode) return; setMode(m); doReset(); syncAllocFields(); };
-$('#modeTilt').addEventListener('click', () => pickMode('tilt')); $('#modeMixed').addEventListener('click', () => pickMode('mixed')); $('#modeLevel').addEventListener('click', () => pickMode('level'));
 // Why the 3D view stands still: with the real drone connected the simulator is paused, and it looked like a frozen page
 function simPausedWord() { return typeof droneOn === 'function' && droneOn() ? 'paused: the real drone is connected' : 'paused'; }
 function renderRun() {   // one button: shows pause while running, play while paused
@@ -947,11 +726,10 @@ function renderRun() {   // one button: shows pause while running, play while pa
 $('#runBtn').addEventListener('click', () => {
   if (editMode && !bench.on) { editWasRunning = true; setEditMode(false); return; }   // Run leaves edit mode (the Computers bench only shows the design: it runs and pauses as it is)
   if (worldEditOn()) { wedit.wasRunning = true; worldEditSet(false); return; }   // (and editing the world's objects)
-  if (typeof usbViewOn === 'function' && usbViewOn()) usbViewStop(false);   // (Run ends the board's view)
   if (typeof logReplayOn === 'function' && logReplayOn()) { logReplayToggle(); return; }   // (a flight log plays: its play and pause)
   running = !running; renderRun();
 });
-function doReset() { pilot.vref = [0, 0, 0]; resetSim(); $('#crash').hidden = true; }
+function doReset() { resetSim(); $('#crash').hidden = true; }
 $('#resetBtn').addEventListener('click', () => userAction('reset')); $('#crashReset').addEventListener('click', () => userAction('reset'));
 /* Poke: hold to charge, release to hit. Strength grows with hold time up to POKE_FULL seconds. */
 const POKE_FULL = 1.5;
@@ -1069,7 +847,7 @@ function setUiMode(m) { uiPref = m; try { localStorage.setItem(UIMODE_LS, m); } 
   if (uiPref === 'auto' && phoneMode() !== document.documentElement.classList.contains('phone')) applyUiMode(); }, 150); }); }
 function showApply() {   // buttons, legend keys and readouts follow the layers
   for (const b of document.querySelectorAll('#showMenu [data-key]')) b.setAttribute('aria-pressed', String(!!view[b.dataset.key]));
-  const torque = view.rtorque || view.ntorque || view.want;
+  const torque = view.rtorque || view.ntorque;
   { const vb = document.querySelector('.view-box'); if (vb) vb.hidden = !view.viewctl; }
   { const tl = document.querySelector('.hud-tl'); if (tl) tl.classList.toggle('bare', !view.readouts && !view.legend); }   // (no readouts and no legend: nothing but warnings top left)
   for (const el of document.querySelectorAll('.hud-tl [data-layer]')) {
@@ -1111,8 +889,8 @@ function popover(btn, pop) {
 popover($('#tKeys'), $('#keysPop'));
 
 function syncRtabAlerts() {
-  const sv = brt.superView, hot = (typeof anyBroken === 'function' && anyBroken()) || (sv && sv.mode > 0);
-  const b = $('#rtab-health'); b.classList.toggle('alert', !!hot); b.title = hot ? 'Something is broken or failing, or the supervisor has stepped in' : 'The parts, the supervisor and the state estimate';
+  const hot = anyBroken();
+  const b = $('#rtab-health'); b.classList.toggle('alert', !!hot); b.title = hot ? 'Something is broken' : 'The parts and the sensors';
 }
 
 // Long explanations fold behind an ⓘ in their section's heading (the panels read at a glance; the ⓘ opens them).
@@ -1135,7 +913,6 @@ infoize(document);
 // The folded rows' summaries (Airframe tab): what's inside, at a glance.
 function syncFolds() {
   setText($('#frameSum'), frameSummary());
-  setText($('#steerSum'), { tilt: 'Tilt body', mixed: `Mixed · ${Math.round(steerMix.share * 100)}% servos`, level: 'Stay level' }[mode] || '');
   const n = typeof designs !== 'undefined' ? designs.list.length : 0; setText($('#designsCount'), n ? String(n) : 'none yet');
 }
 
@@ -1147,8 +924,7 @@ function save() {
   if (typeof swFollowDesign === 'function') swFollowDesign();   // (its program's constants that are the design's settings)
   if (typeof markDesign === 'function') markDesign();   // undo history and "unsaved changes" (designs.js)
   try {
-    const laws = {}; for (const L of editedLaws()) laws[L.def.key] = L.src;
-    localStorage.setItem(LS, JSON.stringify({ cfg, mode, laws, sensing, keepLearning: learnPrefs.keep, holdPulses: learnPrefs.holdPulses, allocPrefs: { allowance: allocPrefs.allowance, efficiency: allocPrefs.efficiency, servoMove: allocPrefs.servoMove }, mixShare: steerMix.share, designCur: typeof designs !== 'undefined' ? designs.cur : null, designPreset: typeof designs !== 'undefined' ? designs.preset : null, designName: typeof designs !== 'undefined' ? designs.name : '', designClean: typeof designs !== 'undefined' && !!designs.cur && designs.savedSnap === designSnap(), designEdited: typeof designs !== 'undefined' && designChanged(), terrain: { kind: terrain.kind, seed: terrain.seed }, launch: launchMode, throwCfg: { v: 2, height: throwCfg.height, spin: throwCfg.spin, thenCalibrate: throwCfg.thenCalibrate }, radio: { ...radioCfg }, radio2: { ...radioCfg2 }, tlmV: 1 }));
+    localStorage.setItem(LS, JSON.stringify({ cfg, designCur: typeof designs !== 'undefined' ? designs.cur : null, designPreset: typeof designs !== 'undefined' ? designs.preset : null, designName: typeof designs !== 'undefined' ? designs.name : '', designClean: typeof designs !== 'undefined' && !!designs.cur && designs.savedSnap === designSnap(), designEdited: typeof designs !== 'undefined' && designChanged(), terrain: { kind: terrain.kind, seed: terrain.seed } }));
   } catch (e) {}
   if (typeof fleetSave === 'function') fleetSave();
 }
@@ -1182,33 +958,13 @@ let bootDesign = null;   // which saved design the page was showing when it was 
 function load() {
   let s = null; try { s = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) {}
   if (!s) return false;
-  if (s.laws) for (const [key, src] of Object.entries(s.laws)) {
-    if (!LAWS[key]) continue;
-    try { applyLaw(key, src); } catch (e) { const L = LAWS[key]; L.src = src; L.status = 'error'; L.err = e.message; }
-  }
   if (s.terrain && TERRAINS[s.terrain.kind]) setTerrain(s.terrain.kind, s.terrain.seed);
-  if (s.radio) {
-    if (RADIO_LINKS[s.radio.kind]) radioCfg.kind = s.radio.kind;
-    for (const k of ['rate', 'ratio', 'power', 'extra', 'channel', 'lr', 'sta', 'baud', 'half', 'medium', 'tether', 'kbps', 'peers', 'peerCh']) if (s.radio[k] != null && isFinite(s.radio[k])) radioCfg[k] = +s.radio[k];
-    { const f = radioPhraseOk(s.radio.fleet); if (f) radioCfg.fleet = f; }
-    const ph = radioPhraseOk(s.radio.bind); if (ph) radioCfg.bind = ph;
-  }
-  if (s.radio2) {                                                    // the second link (none: kind '')
-    radioCfg2.kind = RADIO_LINKS[s.radio2.kind] ? s.radio2.kind : '';
-    for (const k of ['rate', 'ratio', 'power', 'extra', 'channel', 'lr', 'sta', 'baud', 'half', 'medium', 'tether', 'kbps']) if (s.radio2[k] != null && isFinite(s.radio2[k])) radioCfg2[k] = +s.radio2[k];
-  }
   if (s.cfg && Array.isArray(s.cfg.comps) && s.cfg.comps.length) {
-    cfg.frame.mass = s.cfg.frame.mass; setFrameShape(s.cfg.frame); cfg.comps = s.cfg.comps; cfg.tuning = tuneFix(s.cfg.tuning); cfg.speeds = pilotSpeedsFix(s.cfg.speeds) || undefined; cfg.programs = fixPrograms(s.cfg.programs); cfg.apps = fixApps(s.cfg.apps); cfg.software = typeof fixSoftware === 'function' ? fixSoftware(s.cfg.software) : null; if (s.cfg.computers) cfg.computers = fixComputers(s.tlmV ? s.cfg.computers : computersWithRadio(s.cfg.computers)); uid = Math.max(0, ...cfg.comps.map(c => c.id)) + 1; mode = ['level', 'mixed'].includes(s.mode) ? s.mode : 'tilt';
-    sensing = s.sensing === 'truth' ? 'truth' : 'sensors';
-    if (typeof s.keepLearning === 'boolean') learnPrefs.keep = s.keepLearning;
-    if (s.holdPulses === false) learnPrefs.holdPulses = false;
-    if (isFinite(s.mixShare)) steerMix.share = +s.mixShare;
-    if (s.allocPrefs) for (const k of ['allowance', 'efficiency', 'servoMove']) if (isFinite(s.allocPrefs[k])) allocPrefs[k] = +s.allocPrefs[k];
-    if (s.launch === 'throw') launchMode = 'throw';
-    if (s.throwCfg) for (const k of ['height', 'spin']) if (isFinite(s.throwCfg[k]) && !(k === 'height' && !s.throwCfg.v && +s.throwCfg[k] === 4)) throwCfg[k] = +s.throwCfg[k];   // (4 m was the old default: now higher)
-    if (s.throwCfg && s.throwCfg.thenCalibrate === false) throwCfg.thenCalibrate = false;
-    cfg.comps = migrateComps(cfg.comps);
+    cfg.frame.mass = s.cfg.frame.mass; setFrameShape(s.cfg.frame); cfg.comps = migrateComps(s.cfg.comps); cfg.speeds = pilotSpeedsFix(s.cfg.speeds) || undefined;
+    if (s.cfg.computers) cfg.computers = fixComputers(s.cfg.computers);
+    uid = Math.max(0, ...cfg.comps.map(c => c.id)) + 1;
     cfg.battery = { ...defaultBattery(), ...(s.cfg.battery || {}) };
+    cfg.software = fixSoftware(s.cfg.software) || designProgram();   // (saved when LiftLab had a flight control of its own: LiftLab's flight program)
     flightRestoreEnvironment(s.cfg.environment);
     bootDesign = { cur: s.designCur || null, name: s.designName || '', preset: PRESETS[s.designPreset] ? s.designPreset : null, clean: !!s.designClean, edited: s.designEdited !== false && !(s.designCur && s.designClean) };
     return true;
@@ -1224,10 +980,10 @@ new MutationObserver(onTheme).observe(document.documentElement, { attributes: tr
 /* ───────── boot ───────── */
 function boot() {
   UI.hydrate(document);
-  buildSp(); buildThrowFields(); buildAllocFields(); buildTuning(); buildComputers(); bindPads();
+  buildSp(); buildComputers(); bindPads();
   const loaded = load(); if (!terrain.ver) setTerrain('parkour', 1); syncTerrainUi();
-  if (loaded) setMode(mode, false); else { const p = PRESETS.quadx.build(); cfg.frame.mass = p.frame; cfg.comps = p.comps; setMode(p.mode, false); }
-  setSensing(sensing); setLaunch(launchMode, false); for (const r of throwFieldRefs) r(); for (const r of allocFieldRefs) r(); buildMaterials(); applyTheme(); afterLoad(); refreshFormulaStatus();
+  if (!loaded) { const p = PRESETS.quadx.build(); cfg.frame.mass = p.frame; cfg.comps = p.comps; cfg.software = designProgram(); }
+  buildMaterials(); applyTheme(); afterLoad();
   initDesigns(bootDesign); syncFlightUi(); buildFlightPhysicsUI();
   let tab = 'air'; try { tab = localStorage.getItem(LS + '-tab') || 'air'; } catch (e) {}
   if (tab === 'sw') tab = 'tuning';   // (the FC lab tab, until 2026-12-10)
@@ -1240,11 +996,9 @@ function boot() {
   function frame(now) {
     const cpuStart = performance.now(), simStart = fleet.time, rawDt = Math.max(0, (now - lastT) / 1000);
     const dt = Math.min(0.05, rawDt); lastT = now;
-    if (usbViewOn() && !running) usbViewFrame();                // the board on the USB cable: the view from its telemetry
-    else if (logReplayOn() && !running) logReplayFrame(Math.min(0.5, rawDt));   // a flight log: the view from what it says, in real time however slow the frames (log-replay.js)
+    if (logReplayOn() && !running) logReplayFrame(Math.min(0.5, rawDt));   // a flight log: the view from what it says, in real time however slow the frames (log-replay.js)
     else if (running) {
       if (logReplayOn()) logReplayClose(false);                      // (Run ends it)
-      if (usbViewOn()) usbViewStop(false);                           // (Run ends the board's view)
       // Keep the 0.5 ms integration/control step. Bound work per rendered frame
       // instead of letting a late frame request still more catch-up work.
       const requested = Math.round(dt * speed / PDT), budgeted = Math.max(1, Math.floor(11 / physicsCostPerStep));

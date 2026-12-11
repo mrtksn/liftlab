@@ -1,5 +1,5 @@
 'use strict';
-// Sharing a design with a link, without a server: the whole design (airframe, computers, edited formulas) is compressed
+// Sharing a design with a link, without a server: the whole design (airframe, computers, the program) is compressed
 // into the link's fragment (#design=…), which the browser never sends anywhere; the page that opens it unpacks it.
 // The link needs the page at an address the other person can open (hosted somewhere); for a copy of the page on their
 // own computer there's the code alone, to paste into Share → Open a shared design.

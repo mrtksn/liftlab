@@ -1,8 +1,6 @@
 'use strict';
-// Manual flight. Keys and the on-screen pads don't drive the motors directly: they move the target
-// the controller is holding, at a commanded velocity that is also fed forward to the position law.
-// With a radio (a board runs the telemetry & radio task) they are the handset's sticks and switches instead
-// (link.js): the drone moves its own target from them (runner/fc/rc_core.c).
+// Manual flight. The keys and the on-screen pads move the sticks of the design's flight program (its panel's sliders
+// with a "stick"), as a handset's would: pilotSticks.
 //
 //   W / S       climb / descend          ↑ / ↓   forward / back   (relative to the heading)
 //   A / D       turn left / right        ← / →   left / right
@@ -11,11 +9,9 @@
 //   1 / 2 / 3   gentle / normal / sport  C       chase camera
 //   G           the chosen latch: drop what it holds, or close on what's in reach (cargo-ui.js)
 
-const PILOT_ACCEL = 3;                  // how fast the commanded velocity ramps [m/s²]
-const PILOT_TICK = 20;                  // the target moves every 20 physics steps (10 ms), whatever the frame rate
-const PILOT_BOX = { xy: 25, zMin: 0.15, zMax: 15 };   // (as the drone's own box, rc_core.c: low enough to reach a parcel)
+const PILOT_TICK = 20;                  // an autopilot (fly-to.js) steps every 20 physics steps (10 ms), whatever the frame rate
 // Handset: as a Mode 2 radio, the left hand climbs and turns (W A S D, the left stick), the right moves
-// (the arrows, the right stick); the command module's keys and most drone simulators do this. Game: W A S D move, as
+// (the arrows, the right stick), and most drone simulators. Game: W A S D move, as
 // in games, and the arrows climb and turn. Intuitive swaps Game's vertical keys: W/S climb/descend,
 // A/D move sideways, the up/down arrows move forward/back and the left/right arrows turn.
 const KEY_LAYOUTS = {
@@ -53,7 +49,7 @@ function setKeyLayout(k, store = true) {
   const f = document.getElementById('fwdKey'); if (f) f.textContent = keyOf('fwd');
 }
 document.querySelectorAll('[data-keys]').forEach(b => b.addEventListener('click', () => setKeyLayout(b.dataset.keys)));
-let pilot = { held: new Map(), level: 'normal', vref: [0, 0, 0] };   // held: control -> set of sources
+let pilot = { held: new Map(), level: 'normal' };   // held: control -> set of sources
 
 const isHeld = c => pilot.held.has(c);
 function markPad(c) { if (typeof droneUiActive === 'function' && !droneUiActive()) return; const b = document.querySelector(`[data-ctrl="${c}"]`); if (b) b.setAttribute('aria-pressed', String(isHeld(c))); }
@@ -67,35 +63,7 @@ function releaseAll() {   // (a replay's own keys stay: the replay lets go of th
   if (changed) inputHook('release');
 }
 
-function pilotStep(dt) {
-  if (fleet.active) {
-    if (runtimeOn()) runtimeMapperStep();
-    stepFlyTo(dt);
-  }
-  if (S.crashed || dt <= 0) { pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; return; }
-  if (radioActive()) { pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; return; }   // the keys are the handset's sticks: the drone moves its own target
-  const sv = brt.superView;   // the supervisor bringing it home or down: the navigation flies that by itself
-  if ((sv && sv.mode >= 2) || (brt.navOut && brt.navOut.landed)) { pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0]; return; }
-  const L0 = pilotSpeed(pilot.level), L = sv && sv.lim.speed > 0 ? { ...L0, h: Math.min(L0.h, sv.lim.speed) } : L0;   // the supervisor's speed limit
-  const f = (isHeld('fwd') ? 1 : 0) - (isHeld('back') ? 1 : 0);
-  const l = (isHeld('left') ? 1 : 0) - (isHeld('right') ? 1 : 0);
-  const u = (isHeld('up') ? 1 : 0) - (isHeld('down') ? 1 : 0);
-  const y = (isHeld('yawL') ? 1 : 0) - (isHeld('yawR') ? 1 : 0);
-  if (brt.pickup && (f || l || u || y)) pickupStop();   // the keys take it back from a pickup (with a radio, the drone sees the sticks)
-  const psi = setpoint.yaw * D2R;
-  let hx = f * Math.cos(psi) - l * Math.sin(psi), hy = f * Math.sin(psi) + l * Math.cos(psi);
-  const hn = Math.hypot(hx, hy); if (hn > 1) { hx /= hn; hy /= hn; }
-  const want = [hx * L.h, hy * L.h, u * L.v];
-  const dv = PILOT_ACCEL * dt;
-  for (let i = 0; i < 3; i++) pilot.vref[i] += clamp(want[i] - pilot.vref[i], -dv, dv);
-
-  const nx = setpoint.x + pilot.vref[0] * dt, ny = setpoint.y + pilot.vref[1] * dt, nz = setpoint.z + pilot.vref[2] * dt;
-  setpoint.x = clamp(nx, -PILOT_BOX.xy, PILOT_BOX.xy); if (setpoint.x !== nx) pilot.vref[0] = 0;
-  setpoint.y = clamp(ny, -PILOT_BOX.xy, PILOT_BOX.xy); if (setpoint.y !== ny) pilot.vref[1] = 0;
-  setpoint.z = clamp(nz, PILOT_BOX.zMin, PILOT_BOX.zMax); if (setpoint.z !== nz) pilot.vref[2] = 0;
-  if (y) { let a = setpoint.yaw + y * L.yaw * dt; a = ((a + 180) % 360 + 360) % 360 - 180; setpoint.yaw = a; }
-  ctl.vRef = pilot.vref.slice();
-}
+function pilotStep(dt) { if (fleet.active) stepFlyTo(dt); }
 // A program's sticks (its panel sliders with a "stick": rt-program.js RT_STICKS): the keys and pads move them as a
 // handset's would. The throttle stays where it's left (Climb and Descend move it); roll, pitch, yaw and climb (a
 // climb rate, Climb and Descend too) spring back
@@ -115,16 +83,9 @@ function pilotSticks(R, dt) {
     if (v !== x.was) { R.knobs[k.name] = v; x.was = v; }
   }
 }
-function pilotHold() {
-  endFlyTo('Holding here.');   // hold where the flight software believes it is
-  if (typeof rtPilotDo === 'function' && rtPilotDo('hold')) { flashCtl('hold'); return; }   // the program's own Hold (its pilot "hold" button)
-  if (!est.havePos) return;   // no position estimate (no navigation): nothing to hold
-  if (radioActive()) { radioHold(); flashCtl('hold'); return; }   // the hold switch on the handset
-  const hub = est.p;
-  setpoint.x = clamp(hub[0], -PILOT_BOX.xy, PILOT_BOX.xy); setpoint.y = clamp(hub[1], -PILOT_BOX.xy, PILOT_BOX.xy);
-  setpoint.z = clamp(hub[2], PILOT_BOX.zMin, PILOT_BOX.zMax);
-  pilot.vref = [0, 0, 0]; ctl.vRef = [0, 0, 0];
-  flashCtl('hold');
+function pilotHold() {   // the program's own Hold (its pilot "hold" button)
+  endFlyTo('Holding here.');
+  if (rtPilotDo('hold')) flashCtl('hold');
 }
 function pilotHome() {   // the program's own Home (its pilot "home" button); without one, the simulated drone is flown there
   const own = rtPilotKnob('home'), why = own ? (rtPilotDo('home'), '') : flyHome();
@@ -136,15 +97,13 @@ function setPilotLevel(k) {
   document.querySelectorAll('[data-level]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.level === k)));
   pilotSpeedTitles();
 }
-// A program flies on its own speeds: of these it takes how far the keys move its sticks
-const pilotSticksOnly = () => typeof runtimeOn === 'function' && (runtimeOn() || (typeof droneOn === 'function' && droneOn()));
 function pilotSpeedTitles() {
-  document.querySelectorAll('[data-level]').forEach((b, i) => { const L = pilotSpeed(b.dataset.level); b.title = `${pilotSticksOnly() ? `The keys move the sticks to ${Math.round(L.stick * 100)}%` : `At most ${L.h} m/s`} (${i + 1})`; });
+  document.querySelectorAll('[data-level]').forEach((b, i) => { const L = pilotSpeed(b.dataset.level); b.title = `The keys move the sticks to ${Math.round(L.stick * 100)}% (${i + 1})`; });
 }
 function pilotSpeedsOpen() { pilotSpeedsDraw(); const d = $('#speedsDlg'); if (!d.open) d.showModal(); }
 function pilotSpeedsDraw() {
-  const own = pilotSticksOnly(), fields = Object.entries(PILOT_FIELDS).filter(([f]) => own ? f === 'stick' : f !== 'stick'), box = $('#speedsBody'); box.textContent = '';
-  setText($('#speedsWhat'), own ? 'How far a key moves the program\'s sticks. What a full stick asks for is in the program: Tuning, Stick strength.' : 'The fastest it flies at each one. Saved in this design.');
+  const fields = Object.entries(PILOT_FIELDS), box = $('#speedsBody'); box.textContent = '';
+  setText($('#speedsWhat'), 'How far a key moves the program\'s sticks. What a full stick asks for is in the program: Tuning, Stick strength.');
   box.append(el('table', { class: 'speeds-tab' }, el('thead', {}, el('tr', {}, el('th', {}), ...fields.map(([, [n, u]]) => el('th', { scope: 'col', text: `${n} [${u}]` })))),
     el('tbody', {}, ...Object.entries(PILOT_LEVELS).map(([k, L]) => el('tr', {}, el('th', { scope: 'row', text: L.label }), ...fields.map(([f, [n, u, lo, hi]]) => {
       const pct = u === '%' ? 100 : 1, i = UI.input({ type: 'number', min: lo * pct, max: hi * pct, step: 'any', value: +(pilotSpeed(k)[f] * pct).toFixed(3), 'aria-label': `${L.label}: ${n} [${u}]`, 'data-speed': k + '.' + f });
@@ -157,7 +116,7 @@ function pilotSpeedsDraw() {
 }
 function flashCtl(id) { const b = document.querySelector(`[data-act="${id}"]`); if (!b) return; b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
 
-// Keys. Ignored while typing in a text field or the formula editor, and when ⌘/Ctrl/Alt is held.
+// Keys. Ignored while typing in a text field or the code editor, and when ⌘/Ctrl/Alt is held.
 const typingIn = t => t && (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' ||
   (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type)));
 // Does the focused control use this key itself? Then the flight keys leave it alone: the arrows move a slider or
@@ -205,7 +164,6 @@ window.addEventListener('keydown', e => {
   else if (e.code === 'KeyG' && typeof cargoKey === 'function') cargoKey();   // the chosen latch: drop, or grab
   else if (e.code === 'KeyC') document.getElementById('tChase').click();
   else if (e.code === 'KeyQ' && typeof toggleTorque === 'function') toggleTorque();
-  else if (e.code === 'KeyT' && typeof setLaunch === 'function' && hasTask('learn')) userAction('launch', 'throw');   // the throw start needs the learning task
   else if (e.code === 'KeyK') document.getElementById('runBtn').click();
   else if (e.code === 'Digit1') userAction('level', 'gentle');
   else if (e.code === 'Digit2') userAction('level', 'normal');

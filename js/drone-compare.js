@@ -1,31 +1,28 @@
 'use strict';
-// Compare with the drone: what the connected drone has, beside the design. Through the drone's Pi, down the radio
-// (runner/fc/file_rx.h, files down; dfb_pi.c readout and fget; the simulator's Pi answers the same: boards.js piText):
+// Compare with the drone: what the connected drone has, beside the design. Through the drone's Pi
+// (runner/fc/file_rx.h, files down; dfb_pi.c readout and fget):
 //   readout        the Pi asks the ESP32 for its settings (show) and keeps its whole answer as esp32.txt
-//   fget NAME      a file's size and CRC-32; fget NAME OFF N: its pieces, "fg:OFF:BASE64" a message (link.js puts
-//                  them in gs.fg, not the log), asked for again until all have come
+//   fget NAME      a file's size and CRC-32; fget NAME OFF N: its pieces, "fg:OFF:BASE64" a message, asked for again
+//                  until all have come
 // Then, beside what the design would install (its wiring lines: hardwareSettings, and its files: cardUploadFiles):
 //   - the ESP32's settings, a row each: the same, different, only on the drone, or only in the design. A setting the
 //     design has a place for (pins, ESC pulses, level, the IMU's calibration, the sensors' drivers…) can be taken
-//     into the design (Take: one undo step, as an edit of the wiring); the radio's and the network's are compared only;
-//   - the Pi's files (wiring.txt, drone.dfa, drone.dnc, drone.dlc): the same or not, by the CRC-32 each ends with
-//     (the .dfa, .dnc, .dlc) or of the whole (wiring.txt). A different airframe is read: its mass, inertia, IMU mount
-//     and each motor's effect against the design's. It isn't taken: an airframe holds totals, not the parts that
-//     make them, so the design is what to change (or Upload settings, to give the drone the design's).
+//     into the design (Take: one undo step, as an edit of the wiring); the rest are compared only;
+//   - the Pi's files: the same or not, by the CRC-32 (drone.dnc ends with its own).
 // Disarmed or not, it only reads: nothing on the drone changes but esp32.txt in the Pi's folder.
 
 const DC = { on: false, stop: false, said: '', res: null, err: '', at: 0 };
-const DC_FILES = ['wiring.txt', 'drone.dfa', 'drone.dnc', 'drone.dlc'];
+const DC_FILES = ['wiring.txt', 'drone.dnc', 'links.txt'];
 const DC_PIECE = 33;                                                      // (file_rx.h FILE_TX_PIECE)
-const DC_SECRET = ['bind', 'fleet', 'wifi'];                              // (show masks them)
-const DC_INFO = ['radio', 'radio2', 'peers', 'rate', 'telemetry', 'baud'];   // compared only as text: the radio's own words
-const DC_MINUS1 = ['battery', 'battery2', 'crsf', 'link_uart', 'imu_power', 'tof', 'nrf24', 'pmon'];   // (−1 and anything after it: not used)
+const DC_SECRET = ['wifi'];                              // (show masks them)
+const DC_INFO = ['rate', 'telemetry', 'baud'];   // compared only as text
+const DC_MINUS1 = ['battery', 'battery2', 'link_uart', 'imu_power', 'tof', 'pmon'];   // (−1 and anything after it: not used)
 const DC_LABEL = { motors: 'Motor pins', motor_driver: 'Motor drivers (0 ESC, 1 brushed)', motor_max: 'Motor duty limits', brushed_hz: 'Brushed PWM', servos: 'Servo pins',
   esc_hz: 'ESC signal', esc_us: 'ESC pulses (start, full, stop)', i2c: 'I²C pins (SDA, SCL)', battery: 'Battery ADC (pin, divider)', battery2: 'Second pack ADC', vref: 'Airframe voltage',
-  link_uart: 'Link to the Pi (TX, RX)', crsf: 'Receiver (RX, TX)', level: 'Level', level_yaw: 'Level yaw', imu_power: 'IMU power switch', acc_bias: 'Accelerometer offsets',
+  link_uart: 'Link to the Pi (TX, RX)', level: 'Level', level_yaw: 'Level yaw', imu_power: 'IMU power switch', acc_bias: 'Accelerometer offsets',
   acc_scale: 'Accelerometer gains', gyro_bias: 'Gyro offsets', imu: 'IMU (driver, address)', baro: 'Barometer (driver, address)', mag: 'Compass (driver, address)', tof: 'Rangefinder address',
-  pmon: 'Power monitor', servo_center: 'Servo centres', servo_us_per_rad: 'Servo scales', nrf24: 'nRF24 pins', link: 'Link', link_topic: 'Link topics', radio: 'Radio', radio2: 'Second radio',
-  rate: 'Loop rate', telemetry: 'Telemetry rate', baud: 'Link baud', peers: 'Peers', mag_matrix: 'Compass matrix', mag_bias: 'Compass offsets', mag_scale: 'Compass gains' };
+  pmon: 'Power monitor', servo_center: 'Servo centres', servo_us_per_rad: 'Servo scales', link: 'Link', link_topic: 'Link topics',
+  rate: 'Loop rate', telemetry: 'Telemetry rate', baud: 'Link baud', mag_matrix: 'Compass matrix', mag_bias: 'Compass offsets', mag_scale: 'Compass gains' };
 
 /* ───────── the settings, the design's and the drone's ───────── */
 // What the design would put on its flight controller: KEY → VALUE, the last line of each (the lines clear some first).
@@ -101,7 +98,6 @@ const DC_TAKE = {
   i2c: (w, n, t, x) => { const B = x.B(w); B.sda = n[0]; B.scl = n[1]; return ''; },
   battery: (w, n, t, x) => { const B = x.B(w); B.batteryPin = n[0]; if (n[0] >= 0) B.batteryDivider = n[1]; return ''; },
   battery2: (w, n, t, x) => { const B = x.B(w); B.batteryPin2 = n[0]; if (n[0] >= 0) B.batteryDivider2 = n[1]; return ''; },
-  crsf: (w, n, t, x) => { const B = x.B(w); B.crsfRx = n[0]; B.crsfTx = n[0] >= 0 ? n[1] : -1; return ''; },
   link_uart: (w, n, t, x) => { const B = x.B(w); B.fcLinkTx = n[0]; B.fcLinkRx = n[0] >= 0 ? n[1] : -1; return ''; },
   motors: dcPins(() => actuators(), 'motors', 'pin'),
   servos: dcPins(() => joints(), 'servos', 'pin'),
@@ -144,57 +140,15 @@ function dcTake(rows) {
   return why.join('; ');
 }
 
-/* ───────── the airframe, read ───────── */
-function dcAirframe(b) {
-  const v = new DataView(b.buffer, b.byteOffset, b.byteLength); let o = 0;
-  const u = () => { const x = v.getUint32(o, true); o += 4; return x; }, f = () => { const x = v.getFloat32(o, true); o += 4; return x; }, fs = n => Array.from({ length: n }, f);
-  const name = () => { const s = new TextDecoder().decode(b.subarray(o, o + 16)).replace(/\0.*$/s, ''); o += 16; return s; };
-  if (b.length < 24 || u() !== 0x41424644) return null;
-  const ver = u(), nm = u(), nj = u(), mode = u(), A = { ver, mode, m: f(), J: fs(9) }; fs(9); fs(3); A.imuR = fs(9); A.imuPos = ver >= 2 ? fs(3) : [0, 0, 0];
-  fs(6); A.joints = []; A.motors = [];
-  for (let j = 0; j < nj; j++) { A.joints.push(name()); u(); fs(4); }
-  for (let i = 0; i < nm; i++) { const n = name(); u(); u(); u(); const nb = u(), cols = []; for (let k = 0; k < nb; k++) cols.push(fs(6)); fs(3); A.motors.push({ name: n, cols }); }
-  return A;
-}
-// What differs between two airframes, a line each.
-function dcAirframeDiff(D, E) {
-  if (!D || !E) return ['not an airframe file'];
-  const out = [], pct = (a, b) => Math.abs(b) > 1e-9 ? Math.abs(a - b) / Math.abs(b) : Math.abs(a - b);
-  if (pct(E.m, D.m) > 0.005) out.push(`mass: the drone's ${(E.m * 1000).toFixed(0)} g, the design's ${(D.m * 1000).toFixed(0)} g`);
-  const Jd = [D.J[0], D.J[4], D.J[8]], Je = [E.J[0], E.J[4], E.J[8]];
-  if (Jd.some((x, i) => pct(Je[i], x) > 0.02)) out.push(`inertia (roll, pitch, yaw): the drone's ${Je.map(x => (x * 1e4).toFixed(1)).join(', ')}, the design's ${Jd.map(x => (x * 1e4).toFixed(1)).join(', ')} ×10⁻⁴ kg·m²`);
-  { const R = D.imuR, Q = E.imuR, tr = R[0] * Q[0] + R[1] * Q[1] + R[2] * Q[2] + R[3] * Q[3] + R[4] * Q[4] + R[5] * Q[5] + R[6] * Q[6] + R[7] * Q[7] + R[8] * Q[8];
-    const ang = Math.acos(Math.max(-1, Math.min(1, (tr - 1) / 2))) * 180 / Math.PI; if (ang > 0.5) out.push(`IMU mount: turned ${ang.toFixed(1)}° from the design's`); }
-  if (Math.hypot(...E.imuPos.map((x, i) => x - D.imuPos[i])) > 0.003) out.push(`IMU position: ${(Math.hypot(...E.imuPos.map((x, i) => x - D.imuPos[i])) * 1000).toFixed(0)} mm from the design's`);
-  if (E.motors.length !== D.motors.length) out.push(`motors: the drone's ${E.motors.length}, the design's ${D.motors.length}`);
-  else D.motors.forEach((m, i) => {
-    const e = E.motors[i], a = m.cols[0], c = e.cols[0], mag = Math.max(...a.map(Math.abs)) || 1, d = Math.max(...a.map((x, k) => Math.abs(x - c[k]))) / mag;
-    if (e.name !== m.name) out.push(`motor ${i + 1}: the drone's "${e.name}", the design's "${m.name}"`);
-    if (d > 0.02) out.push(`${m.name}: its effect differs by up to ${(d * 100).toFixed(0)}% (thrust, position or spin)`);
-  });
-  if (E.joints.length !== D.joints.length) out.push(`servos: the drone's ${E.joints.length}, the design's ${D.joints.length}`);
-  return out;
-}
-
 /* ───────── reading it from the drone ───────── */
 const dcTick = () => new Promise(r => setTimeout(r, 40));
 function dcSay(s) { DC.said = s; dcRender(); }
-async function dcSend(line) {
-  const t0 = cardClock();
-  for (;;) {
-    if (DC.stop) throw new Error('stopped');
-    const why = cardTextOut(line); if (!why) return;
-    if (!/too many commands/.test(why) || cardClock() - t0 > 15) throw new Error(why);
-    await dcTick();
-  }
-}
+async function dcSend(line) { if (DC.stop) throw new Error('stopped'); const why = cardTextOut(line); if (why) throw new Error(why); }
 async function dcWait(n0, re, s) {
-  const t0 = cardClock();
+  const t0 = dlNow();
   for (;;) {
-    if ((gs.nmsg || 0) < n0) n0 = 0;                                     // (the command module started again: its count did too)
-    const k = Math.min(gs.log.length, (gs.nmsg || 0) - n0), got = gs.log.slice(0, Math.max(0, k)).reverse().find(m => re.test(m.text));
-    if (got) return got.text;
-    if (cardClock() - t0 > s) return '';
+    const got = cardMsgs(n0).find(m => re.test(m)); if (got) return got;
+    if (dlNow() - t0 > s + dlTakes(4000)) return '';
     if (DC.stop) throw new Error('stopped');
     await dcTick();
   }
@@ -202,7 +156,7 @@ async function dcWait(n0, re, s) {
 const dcEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // A file's size and CRC-32 on the drone, or null if it hasn't it.
 async function dcHead(name) {
-  const n0 = gs.nmsg || 0; await dcSend(`fget ${name}`);
+  const n0 = cardMsgN(); await dcSend(`fget ${name}`);
   const r = await dcWait(n0, new RegExp(`^fget ${dcEsc(name)}: |^fget NAME`), 8);
   if (!r) throw new Error(`no answer from the Pi about ${name}: if it stays so, ${RT_PI_UPDATE}`);
   const m = /: (\d+) ([0-9a-f]{8})$/.exec(r); if (!m) { if (/no such file/.test(r)) return null; throw new Error(r); }
@@ -217,11 +171,11 @@ async function dcRange(name, size, from, to, what) {
     const todo = want.filter(o => !got.has(o));
     for (let i = 0; i < todo.length; i += 3) {
       const batch = todo.slice(i, i + 3); if (what) dcSay(`${what}: ${got.size} of ${want.length} pieces`);
-      const f0 = (gs.fg ||= []).length; await dcSend(`fget ${name} ${batch[0]} ${batch.length}`);
-      const t0 = cardClock();
-      while (cardClock() - t0 < 4 && !batch.every(o => got.has(o))) {
+      const n0 = cardMsgN(); await dcSend(`fget ${name} ${batch[0]} ${batch.length}`);
+      const t0 = dlNow();
+      while (dlNow() - t0 < 4 && !batch.every(o => got.has(o))) {
         if (DC.stop) throw new Error('stopped');
-        for (const t of gs.fg.splice(Math.min(f0, gs.fg.length))) {
+        for (const t of cardMsgs(n0)) {
           const m = /^fg:(\d+):([A-Za-z0-9+/=]+)$/.exec(t); if (!m) continue;
           const o = +m[1]; if (!want.includes(o)) continue;
           const d = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0)); buf.set(d.subarray(0, Math.max(0, size - o)), o); got.add(o);
@@ -236,15 +190,15 @@ async function dcRange(name, size, from, to, what) {
 }
 async function dcFile(name, head, what) {
   const b = await dcRange(name, head.size, 0, head.size, what);
-  if (crc32(b) !== head.crc) throw new Error(`${name} came down damaged; try again`);
+  if (rnCrc32(b) !== head.crc) throw new Error(`${name} came down damaged; try again`);
   return b;
 }
 const dcTail = b => b.length >= 4 ? new DataView(b.buffer, b.byteOffset + b.length - 4, 4).getUint32(0, true) : null;
 async function dcRun() {
-  const res = { at: Date.now(), live: cardLive(), files: [], show: null, settings: [], next: [] };
+  const res = { at: Date.now(), files: [], show: null, settings: [], next: [] };
   // the ESP32's settings
   dcSay('Asking the ESP32 for its settings');
-  let n0 = gs.nmsg || 0; await dcSend('readout');
+  let n0 = cardMsgN(); await dcSend('readout');
   const r = await dcWait(n0, /^readout: (esp32\.txt|no answer|couldn't)/, 10);
   if (!r) throw new Error('no answer from the Pi about the ESP32\'s settings: if it stays so, ' + RT_PI_UPDATE);
   if (!/esp32\.txt/.test(r)) throw new Error(r.replace(/^readout: /, ''));
@@ -262,27 +216,24 @@ async function dcRun() {
     const hd = await dcHead(name); row.drone = hd ? hd.size : null;
     if (!hd) row.state = d ? 'missing' : 'none';
     else if (!d) row.state = 'drone';
-    else if (name === 'wiring.txt') row.state = hd.size === d.data.length && hd.crc === crc32(d.data) ? 'same' : 'differ';
+    else if (!name.endsWith('.dnc')) row.state = hd.size === d.data.length && hd.crc === rnCrc32(d.data) ? 'same' : 'differ';
     else {
-      // these end in their own CRC-32: the last 4 bytes say what's in them, without bringing the whole file
+      // it ends in its own CRC-32: the last 4 bytes say what's in them, without bringing the whole file
       const tail = hd.size >= 4 ? (await dcRange(name, hd.size, hd.size - 4, hd.size)).subarray(hd.size - 4) : null;
       const theirs = tail ? new DataView(tail.buffer, tail.byteOffset, 4).getUint32(0, true) : null;
       row.state = hd.size === d.data.length && theirs === dcTail(d.data) ? 'same' : 'differ';
-      if (row.state === 'differ' && name === 'drone.dfa') row.diff = dcAirframeDiff(dcAirframe(d.data), dcAirframe(await dcFile(name, hd, 'The Pi\'s airframe')));
     }
     res.files.push(row);
   }
-  if (res.live && mine.length && mine.every(f => res.files.find(x => x.name === f.name)?.state === 'same') && !res.settings.some(x => x.state === 'differ')) cardMarkSent(mine);   // (the card needn't ask for Send wiring)
+  if (mine.length && mine.every(f => res.files.find(x => x.name === f.name)?.state === 'same') && !res.settings.some(x => x.state === 'differ')) cardMarkSent(mine);   // (the card needn't ask for Send wiring)
   return res;
 }
 function dcStart() {
-  if (!cardRadioPi()) return 'Compare with the drone goes through the drone\'s Pi, and this design\'s radio isn\'t on one';
-  if (!cardDrone() && !brt.ready) return 'the simulator isn\'t running yet';
+  if (!cardDrone()) return 'not connected to the drone';
   if (DC.on || (typeof cardUp !== 'undefined' && cardUp.on)) return 'busy: wait for it to finish';
   Object.assign(DC, { on: true, stop: false, err: '', said: 'Starting' });
-  linkLog('↑', 'cmd', 'compare with the drone', 'readout, fget', '');
   dcRun().then(res => { DC.res = res; DC.err = ''; }, e => { DC.err = e.message === 'stopped' ? 'Stopped.' : e.message; })
-    .finally(() => { DC.on = false; DC.said = ''; linkLog('↓', 'cmd', 'compare with the drone', DC.err || 'done', DC.err ? 'bad' : ''); dcRender(); });
+    .finally(() => { DC.on = false; DC.said = ''; dcRender(); });
   return '';
 }
 
@@ -293,8 +244,8 @@ function dcRender() {
   const body = $('#compareBody'); if (!body) return;
   if (typeof cardRender === 'function') cardRender(true);
   const dlg = $('#compareDlg'); if (!dlg || !dlg.open) return;
-  const R = DC.res, where = cardDrone() ? 'the drone' : 'the simulated drone';
-  setText($('#compareSub'), DC.on ? DC.said + '…' : R ? `What ${R.live ? 'the drone' : 'the simulated drone'} had at ${new Date(R.at).toLocaleTimeString()}, beside the design.` : `Reads ${where}'s settings and files through its Pi, and lists what differs from the design. It only reads.`);
+  const R = DC.res;
+  setText($('#compareSub'), DC.on ? DC.said + '…' : R ? `What the drone had at ${new Date(R.at).toLocaleTimeString()}, beside the design.` : `Reads the drone's settings and files through its Pi, and lists what differs from the design. It only reads.`);
   body.textContent = '';
   body.append(el('div', { class: 'design-tools' },
     UI.button({ class: 'btn sm primary', type: 'button', text: DC.on ? 'Stop' : R ? 'Read it again' : 'Read the drone', onclick: () => { if (DC.on) DC.stop = true; else { const w = dcStart(); if (w) DC.err = w; } dcRender(); } })));
@@ -328,10 +279,9 @@ function dcRender() {
   const fs = { same: 'the same', differ: 'different', missing: 'not on the Pi', none: '—', drone: 'only on the Pi' };
   for (const f of R.files) {
     ft.append(el('tr', { class: 'dc-' + (f.state === 'same' || f.state === 'none' ? 'same' : 'differ') }, el('td', { text: f.name }), el('td', { text: f.design == null ? '—' : `${f.design} B` }), el('td', { text: f.drone == null ? '—' : `${f.drone} B` }), el('td', { text: fs[f.state] })));
-    if (f.diff) for (const d of f.diff.length ? f.diff : ['the same values, written differently']) ft.append(el('tr', { class: 'dc-note' }, el('td', { colspan: 4, text: '· ' + d })));
   }
   body.append(ft);
-  if (R.files.some(f => f.state !== 'same' && f.state !== 'none')) body.append(el('p', { class: 'hint', text: 'Files that differ were put there by an older upload, or by hand. The airframe holds totals, not the parts: change the design until it matches (or press Send wiring to give the drone the design\'s).' }));
+  if (R.files.some(f => f.state !== 'same' && f.state !== 'none')) body.append(el('p', { class: 'hint', text: 'Files that differ were put there by an older upload, or by hand. Send wiring gives the drone the design\'s.' }));
   if (R.filesWhy) body.append(el('p', { class: 'hint warn', text: 'The design\'s own files couldn\'t be made: ' + R.filesWhy }));
   if (R.show && R.show.info.length) body.append(UI.details({ class: 'dc-more', title: 'What else the ESP32 said' }, ...R.show.info.map(l => el('p', { class: 'hint', text: l }))));
 }

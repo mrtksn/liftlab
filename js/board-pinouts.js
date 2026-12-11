@@ -83,22 +83,19 @@ function boardPinUses(C, comps, b) {
   const uses = new Map(), add = (k, text, kind) => { if (!uses.has(k)) uses.set(k, []); uses.get(k).push({ text, kind }); };
   const supply = { '3v3': new Set(), '5v': new Set(), gnd: new Map() };
   const sensors = comps.filter(c => c.type === 'sensor' && I2C_SENSOR_KINDS.includes(c.kind) && hardwareOwner(C, c) === b);
-  const bus = hardwareBus(C, b), esp = !!ESP_PROFILES[b.kind];
   for (const cl of hardwarePinClaims(C, comps, b)) {
-    const k = cl.key, part = /^part(\d+)$/.exec(k), gps = /^gps(Tx|Rx)(\d+)$/.exec(k), nrf = /^nrf(\d)$/.exec(k);
+    const k = cl.key, part = /^part(\d+)$/.exec(k), gps = /^gps(Tx|Rx)(\d+)$/.exec(k);
     if (k === 'sda' || k === 'scl') { add(cl.pin, k.toUpperCase() + ' → ' + (sensors.map(c=>c.name).join(', ') || 'I²C'), k); sensors.forEach(c => { supply['3v3'].add(c.name); supply.gnd.set('part:'+c.id,c.name); }); }
     else if (k === 'battery2') add(cl.pin, cl.name, 'signal');
     else if (k.startsWith('imupow')) add(cl.pin, cl.name, 'signal');
     else if (k === 'battery') { add(cl.pin, 'Battery divider midpoint', 'signal'); supply.gnd.set('divider','battery divider'); }
-    else if (k === 'rx' || k === 'tx') { const name = radioWiringRow(b, bus, esp, typeof hardwareRadio === 'function' ? hardwareRadio() : null).device; add(cl.pin, k === 'rx' ? 'RX ← ' + name + ' TX' : 'TX → ' + name + ' RX', k === 'rx' ? 'rx' : 'tx'); supply['5v'].add(name); supply.gnd.set('radio',name); }
-    else if (nrf) { add(cl.pin, 'nRF24L01 ' + ['SCK', 'MOSI', 'MISO', 'CSN', 'CE'][nrf[1]], 'signal'); supply['3v3'].add('nRF24L01'); supply.gnd.set('nrf','nRF24L01'); }
+    else if (cl.link) { add(cl.pin, cl.name, k === 'radioTx' ? 'tx' : k === 'radioRx' ? 'rx' : 'signal'); const n = LINK_KINDS[cl.link].ends[0]; if (cl.link === 'nrf24') supply['3v3'].add(n); supply.gnd.set(cl.link, n); }
     else if (part) {
       const c = comps.find(c => c.id === +part[1]); if (!c) continue; const p = hardwarePart(C, c, comps);
       add(cl.pin, (c.type === 'motor' ? (p.driver === 'brushed' ? 'MOSFET gate' : 'ESC signal') : c.type === 'joint' ? 'Servo signal' : 'Latch') + ' → ' + c.name, 'pwm');
       supply.gnd.set('part:'+c.id,c.name); if (c.type !== 'motor') supply['5v'].add(c.name);
     }
     else if (gps) { const c = comps.find(c => c.id === +gps[2]); add(cl.pin, gps[1] === 'Tx' ? 'TX → ' + c.name + ' RX' : 'RX ← ' + c.name + ' TX', gps[1] === 'Tx' ? 'tx' : 'rx'); supply['3v3'].add(c.name); supply.gnd.set('part:'+c.id,c.name); }
-    else if (k === 'rxTx' || k === 'rxRx') { add(cl.pin, k === 'rxTx' ? 'TX → receiver RX' : 'RX ← receiver TX', k === 'rxTx' ? 'tx' : 'rx'); supply.gnd.set('receiver','receiver'); }
   }
   for (const L of boardLinks(C, comps)) linkPinUses(C, L, b, add, supply);   // the companion's serial link, from either end
   for (const [k, set] of Object.entries(supply)) if (set.size) add(k, (k === 'gnd' ? 'GND → ' : k === '5v' ? '5 V → ' : '3.3 V → ') + [...set.values()].join(', '), k === 'gnd' ? 'gnd' : k === '5v' ? 'v5' : 'v33');
@@ -109,7 +106,7 @@ function boardPinUses(C, comps, b) {
 // A board link's pins on board b: its TX, RX and the shared ground (a Pi's GPIO 14/15, or the flight
 // controller's link UART, wired to the Pi or to a USB serial adapter).
 function linkPinUses(C, L, b, add, supply) {
-  if (L.transport !== 'serial' || !L.pi) return;
+  if (!L.pi) return;
   const fl = fcLinkPins(C, L.a); if (!fl) return;
   const gpio = L.port === '/dev/serial0', far = gpio ? L.b.name + ' ' : 'USB adapter ';
   if (b === L.a) { add(fl.tx, 'TX → ' + far + (gpio ? boardGpioShort(C, L.b, 15) : 'RX'), 'tx'); add(fl.rx, 'RX ← ' + far + (gpio ? boardGpioShort(C, L.b, 14) : 'TX'), 'rx'); supply.gnd.set('board:'+L.b.id,gpio ? L.b.name : 'USB adapter'); }
@@ -123,7 +120,7 @@ function linkOnlyUses(C, L, b) {
   if(uses.has('gnd'))uses.get('gnd')[0].peers=supply.gnd;
   return uses;
 }
-// The link drawn: each end's board with just the link's pins labelled ('' when there are no wires: MQTT).
+// The link drawn: each end's board with just the link's pins labelled (null when there are no wires).
 function boardLinkView(C, L) {
   const ends = [L.a, L.b].filter(b => boardModel(C, b) && linkOnlyUses(C, L, b).size);
   if (!ends.length) return null;

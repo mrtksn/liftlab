@@ -4,19 +4,13 @@
 // clicks at once and sends the drone its knobs on time (the drone stops its motors when they stop coming). The drone
 // is a stub WebSocket that streams its runtime's telemetry at the full rate, 200 a second.
 //   node tools/test_chart_cost.cjs            CHARTS=file: another flight-views.js in its place, to compare
-const fs=require('fs'),path=require('path'),http=require('http');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..'),other=process.env.CHARTS;
-const server=http.createServer((req,res)=>{
-  const at=new URL(req.url,'http://localhost').pathname.replace(/^\/$/,'/index.html');
-  const file=other&&at==='/js/flight-views.js'?path.resolve(other):path.resolve(root,'.'+at);
-  if(file!==path.resolve(other||'')&&!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
-  fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':file.endsWith('.wasm')?'application/wasm':'application/octet-stream');res.end(data);});
-});
+const fs=require('fs'),path=require('path');
+const {serve,launch}=require('./browser.cjs'),other=process.env.CHARTS;
+const server=serve((at)=>other&&at==='/js/flight-views.js'?fs.readFileSync(path.resolve(other)):null);
 let fails=0;const CHECK=(ok,what)=>{console.log(`${ok?'ok  ':'FAIL'} ${what}`);if(!ok)fails++;};
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
-  browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-swiftshader',...(process.env.GL?['--use-angle='+process.env.GL]:[])]});
+  browser=await launch({args:['--enable-unsafe-swiftshader',...(process.env.GL?['--use-angle='+process.env.GL]:[])]});
   const page=await browser.newPage({viewport:{width:1800,height:1100},deviceScaleFactor:2});
   page.on('pageerror',e=>{fails++;console.error(e.stack);});await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});

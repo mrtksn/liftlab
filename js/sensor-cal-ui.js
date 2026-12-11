@@ -19,14 +19,14 @@ const scalNote = (msg, tone = '') => { scal.msg = msg; scal.tone = tone; renderS
 // The pose, { error } (the drone's refusal), { why } (not sent), or null (no answer).
 async function scalAsk() {
   if (typeof droneOn === 'function' && droneOn()) return scalAskDrone();
-  const why = cardTextOut('imucal'); if (why) return { why };
-  const n0 = gs.nmsg || 0, t0 = performance.now();
-  while (performance.now() - t0 < 8000) {
-    await new Promise(r => setTimeout(r, 80));
-    const k = Math.min(gs.log.length, (gs.nmsg || 0) - n0);
-    for (const m of gs.log.slice(0, Math.max(0, k)).reverse()) { const a = SensorCal.parseAnswer(m.text); if (a) return a; }
+  // The simulated chip, a second of it (what imucal does on the real one)
+  const c = fvImu(), t0 = S.t, w0 = performance.now(), acc = [], gyro = []; let last = -1;
+  if (!c) return { why: 'the design has no IMU' };
+  while (S.t - t0 < 1 && performance.now() - w0 < 8000) {
+    await new Promise(r => setTimeout(r, 5));
+    const L = sens.get(c.id); if (L?.latest && L.ts !== last) { last = L.ts; acc.push(L.latest.accel); gyro.push(L.latest.gyro); }
   }
-  return null;
+  return acc.length ? { acc: scl(mean3(acc), 1 / G), gyro: mean3(gyro) } : { why: 'the simulation is paused' };
 }
 // The real drone through the drone link: the Pi takes ESP32 lines as "esp32 LINE" (a bare imucal is the old flight
 // stack's, which it refuses), and the ESP32's answer comes back among what the drone said as "esp32: imucal …". The
@@ -168,7 +168,7 @@ function renderSensorCal() {
   const tools = el('div', { class: 'design-tools' },
     UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-apply', disabled: !r || !!r.error || !r.ok || scal.applied || undefined, text: 'Apply', title: 'Keep the mount, offsets and gains in the design', onclick: scalApply }),
     UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-clear', disabled: !n || !!scal.busy || undefined, text: 'Start over', onclick: () => { scal.poses = {}; scal.applied = false; scalNote(''); if (typeof scalG !== 'undefined' && scalG.done) { scalG.done = false; scalGRender(); } } }));
-  if (scal.applied && where === 'live' && typeof cardRadioPi === 'function' && cardRadioPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-upload', disabled: scalUploading() || undefined, text: scalUploading() ? 'Sending…' : 'Send wiring', onclick: scalUpload }));
+  if (scal.applied && where === 'live' && cardPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-upload', disabled: scalUploading() || undefined, text: scalUploading() ? 'Sending…' : 'Send wiring', onclick: scalUpload }));
   box.append(tools);
   if (focus) { const f = box.querySelector(`[data-focus-key="${focus}"]`); if (f && !f.disabled) f.focus(); }
 }

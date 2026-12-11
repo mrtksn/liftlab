@@ -65,7 +65,7 @@ const READOUT_TABS = [
     panel: "rpane-health",
     label: "Health",
     icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16.5s-6.5-3.9-6.5-8.4A3.4 3.4 0 0 1 10 6a3.4 3.4 0 0 1 6.5 2.1c0 4.5-6.5 8.4-6.5 8.4z"/></svg>`,
-    title: "The parts, the supervisor and the state estimate",
+    title: "The parts and the sensors",
   },
   {
     key: "control",

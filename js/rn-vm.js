@@ -20,7 +20,7 @@ function rnVerify(P) {
         if (k === 'd' || k === 'r') { if (!(v >= ce && v < n)) fail(`${name} writes outside the arena`, pc); }
         else if (k === 'a' || k === 'R') { if (!(v >= 0 && v < n)) fail(`${name} reads outside the arena`, pc); }
         else if (k === 'o' || k === 'g') { if (!(v === -1 || (v >= 0 && v < n))) fail(`${name} reads outside the arena`, pc); }
-        else if (k === 't') { if (!(starts.has(v) || v === f.end) || v < f.entry || v > f.end) fail(`${name} jumps outside its formula`, pc); }
+        else if (k === 't') { if (!(starts.has(v) || v === f.end) || v < f.entry || v > f.end) fail(`${name} jumps outside its function`, pc); }
       });
       for (const [oi, rw, sz] of blk || []) {
         const base = a(oi); if (base === -1 && spec[oi] === 'o') continue;
@@ -105,7 +105,7 @@ function rnRun(P, A, key, stats, from) {
       case 35: pc = o1; break;                                            // JMP
       case 36: pc = rnTruthy(A[o1]) ? pc + 3 : o2; break;                // JZ
       case 37: pc = rnTruthy(A[o1]) ? o2 : pc + 3; break;                // JNZ
-      case 38: trap('stopped by the formula (code ' + o1 + ')'); break;
+      case 38: trap('stopped by the function (code ' + o1 + ')'); break;
       case 39: A.copyWithin(o1, o2, o2 + o3); pc += 4; break;            // CPY
       case 40: A.fill(A[o2], o1, o1 + o3); pc += 4; break;               // FILL
       case 41: { const len = A[o2]; if (!(len >= 0 && len <= o3 && Number.isInteger(len))) trap(`list length ${len} is more than its ${o3} places`); A[o1] = len; pc += 5; break; }  // LLEN list n cap stride
@@ -298,65 +298,10 @@ function rnMakeTests(P, samples, maxFloats = Infinity) {
   }
   return tests;
 }
-// Carry formula memory from one arena to another by formula and field name (as rn_transfer does on the drone).
-function rnTransfer(Pd, Ad, Ps, As) {
-  let n = 0;
-  for (const [k, f] of Object.entries(Pd.fns)) {
-    const g = Ps.fns[k]; if (!g) continue;
-    for (const st of f.state) {
-      Ad[st.flag] = 0;
-      const o = g.state.find(x => x.name === st.name && rnFieldSize(x.t) === rnFieldSize(st.t));
-      if (!o) continue;
-      Ad[st.flag] = As[o.flag]; if (st.t) Ad.set(As.subarray(o.addr, o.addr + tsize(st.t)), st.addr); n++;
-    }
-  }
-  return n;
-}
 let RN_CRC_T = null;
 function rnCrc32(b) {
   if (!RN_CRC_T) { RN_CRC_T = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; RN_CRC_T[n] = c >>> 0; } }
   let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = RN_CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0;
 }
 
-/* ───────── the C runner, built to WebAssembly ───────── */
-const RN_WASM_ERR = { 12: 'bad self-test section', 13: 'a self-test gave a different result', 1: 'not a step program', 2: 'made for another runner version', 3: 'truncated', 4: 'checksum mismatch', 5: 'too big for the runner', 6: 'unknown step', 7: 'address outside the arena', 8: 'writes a constant', 9: 'jump outside the formula', 10: 'block outside the arena', 11: 'bad formula table',
-  32: 'took more steps than its limit', 33: 'index outside the list', 34: 'computed address outside the arena', 35: 'list full', 36: 'list length beyond its capacity', 37: 'stopped by the formula', 38: 'unknown step', 39: 'no such formula', 40: 'kernel limits' };
-class RnWasm {
-  static async create(bytes) {
-    const env = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2, exp: Math.exp, log: Math.log, pow: Math.pow };
-    const { instance } = await WebAssembly.instantiate(bytes, { env });
-    return new RnWasm(instance);
-  }
-  // Another runner with its own memory, from a compiled module.
-  static async fromModule(m) { return new RnWasm(await WebAssembly.instantiate(m, { env: RnWasm.env() })); }
-  // (app_call: a board's apps, apps.js; an instance that runs none says so to any)
-  static env() { return { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2, exp: Math.exp, log: Math.log, pow: Math.pow, app_call: () => -1 }; }
-  constructor(inst) { this.x = inst.exports; this.P = null; this.index = {}; }
-  // Load a compiled program. Returns null or the loader's reason for rejecting it.
-  // With tests, the runner's self-tests run too (tol: largest relative difference); this.selfWorst holds the
-  // worst difference found.
-  load(P, tests, tol = 1e-2) {
-    const img = rnImage(P, { tests }), keys = Object.keys(P.fns);
-    if (img.length > this.x.img_cap()) return 'program too big';
-    new Uint8Array(this.x.memory.buffer, this.x.img_ptr(), img.length).set(img);
-    let e = this.x.load(img.length);
-    if (e) return RN_WASM_ERR[e] || 'error ' + e;
-    this.selfWorst = 0; this.selfTests = tests ? tests.length : 0;
-    if (tests && tests.length) {
-      e = this.x.selftest(img.length, tol); this.selfWorst = this.x.selftest_worst();
-      if (e) { const t = tests[this.x.trap_pc()]; return `self-test ${this.x.trap_pc() + 1} of ${tests.length}${t ? ' (' + t.key + ')' : ''}: ${RN_WASM_ERR[e] || 'error ' + e}${e === 13 ? ` (off by ${(this.selfWorst * 100).toPrecision(2)}%)` : ''}`; }
-    }
-    this.P = P; this.index = {}; keys.forEach((k, i) => { this.index[k] = i; });
-    this.A = new Float32Array(this.x.memory.buffer, this.x.arena_ptr(), P.arenaSize);
-    return null;
-  }
-  // Run one formula on the arena as it is. Returns the step count; throws RnTrap on a run-time error.
-  work() { return this.x.work(); }
-  run(key) {
-    const e = this.x.run(this.index[key]);
-    if (e) throw new RnTrap(`${key}: ${RN_WASM_ERR[e] || 'error ' + e} (step ${this.x.trap_pc()})`, this.x.trap_pc());
-    return this.x.steps();
-  }
-}
-
-if (typeof module !== 'undefined') module.exports = { rnStateBlock, rnImage, rnMakeTests, rnTransfer, rnFieldSize, rnCrc32, RnWasm, rnRun, rnVerify, rnArena, rnWrite, rnRead, rnStateIn, rnStateOut, RnTrap };
+if (typeof module !== 'undefined') module.exports = { rnStateBlock, rnImage, rnMakeTests, rnFieldSize, rnCrc32, rnRun, rnVerify, rnArena, rnWrite, rnRead, rnStateIn, rnStateOut, RnTrap };

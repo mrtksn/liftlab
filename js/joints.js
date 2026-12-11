@@ -130,14 +130,8 @@ const steerJoints = () => joints().filter(j => j.mode === 'auto' && motorsUnder(
 let jst = new Map();   // id -> { th: true angle, thR: horn angle, thCmd, thHat: believed angle, pst, rate, acc }
 const restAngle = j => j.mode === 'manual' ? j.manual * D2R : 0;
 const angleTrue = j => { const s = jst.get(j.id); return s ? s.th : restAngle(j); };
-function angleSeen(j) {   // what the flight software uses
-  const s = jst.get(j.id); if (!s) return restAngle(j);
-  const fixed = typeof fc !== 'undefined' && fc.jAng.get(j.id); if (fixed != null) return fixed;   // the supervisor found it stuck and says where
-  return j.feedback ? s.th : s.thHat;
-}
 function jointTarget(j) {   // what the servo is told
-  const s = jst.get(j.id); const cal = calServo(j);
-  if (cal != null) return cal;
+  const s = jst.get(j.id);
   if (j.mode === 'manual' || !steerJoints().includes(j)) return j.manual * D2R;
   return s ? s.thCmd : 0;
 }
@@ -147,19 +141,13 @@ function poseOf(c, ang = angleTrue) { return posePoint(c, c.pos, ang); }
 function posePoint(c, pRest, ang = angleTrue) {   // any rest point that moves with part c (rods: their tip)
   let R = [1, 0, 0, 0, 1, 0, 0, 0, 1], p = pRest.slice();
   for (const j of chainOf(c)) {
-    const Rj = run('jointRotation', jointAxis(j), ang(j));
+    const Rj = jointRotation(jointAxis(j), ang(j));
     p = add(j.pos, m3v(Rj, sub(p, j.pos)));
     R = m3m(Rj, R);
   }
   return { R, p };
 }
 const posNow = c => poseOf(c).p;
-
-function chainRateSeen(c) {   // the same, from the joint angles the flight software believes
-  let w = [0, 0, 0];
-  for (const j of chainOf(c)) { const s = jst.get(j.id); if (!s || !s.rateHat) continue; w = add(w, scl(m3v(poseOf(j, angleSeen).R, jointAxis(j)), s.rateHat)); }
-  return w;
-}
 
 
 /* ───────── carrying parts along when a holder is edited ───────── */

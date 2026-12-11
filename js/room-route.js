@@ -1,6 +1,6 @@
 'use strict';
 
-// Same x-fastest grid as sim-mapper and Room Survey. Import locally, without
+// Same x-fastest grid as Room Survey. Import locally, without
 // going through the legacy Pi file receiver.
 function readRoomGrid(bytes, checksum) {
   const fail = () => { throw Error('Invalid or damaged Room Survey navigation map.'); };

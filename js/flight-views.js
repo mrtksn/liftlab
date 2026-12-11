@@ -328,7 +328,7 @@ function fvTestKnobs() {
   const m = R.C.panel.knobs.find(k => k.test === 'motor'), t = R.C.panel.knobs.find(k => k.test === 'throttle');
   return m && t ? { R, m, t } : null;
 }
-const fvArmed = () => { const R = rtNow(); return R ? !!R.C.panel.knobs.find(k => k.kind === 'switch' && /arm/i.test(k.name) && R.knobs[k.name] > 0.5) : brt.fcState === 1 || brt.fcState === 2; };
+const fvArmed = () => { const R = rtNow(); return R ? !!R.C.panel.knobs.find(k => k.kind === 'switch' && /arm/i.test(k.name) && R.knobs[k.name] > 0.5) : false; };
 const fvTestName = i => i === 'all' ? 'All motors' : actuators()[i]?.name || `Motor ${i + 1}`;
 // Why a motor kept running (no finger on its button) has to stop by itself, or '': the program changed or went to the
 // drone or the simulator, someone let go of its knob (Stop, Esc, a new program), Arm, the program stopped, or it takes
@@ -376,9 +376,7 @@ function fvTestPush() {
     const starting = FV.testRan && performance.now() - FV.testRan < 800;   // (Run went a moment ago: its state follows)
     say(st && st[0] !== 'Running' && !starting ? `The program is ${st[0]}. ${st[1]}` : fvArmed() ? 'Turn Arm off to test the motors.' : fvTestRuns());
   } else {
-    const why = simBenchSet(i === 'all' ? 0 : i, u);
-    if (!why && i === 'all' && brt.bench) { brt.bench.vals = actuators().map(() => u); delete brt.bench.i; }
-    say(why ? 'Not now: ' + why : fvTestRuns());
+    say('This program has no motor test: its panel needs a knob marked for it.');
   }
 }
 const fvTestRuns = () => FV.testKept ? `${fvTestName(FV.test)} ${FV.test === 'all' ? 'keep' : 'keeps'} running until you press again, or Esc.` : '';
@@ -400,7 +398,7 @@ function fvTestStop(said = '') {
   const kept = FV.testKept, R = FV.testR, ran = FV.testRan;
   FV.test = null; FV.testKept = false; FV.testR = null; FV.testRan = 0; bgTimer.clear(FV.testTimer);
   const m = R?.C.panel.knobs.find(k => k.test === 'motor'); if (m) R.knobs[m.name] = 0;   // (on the program it ran on, though another may show by now)
-  if (runtimeOn()) { if (ran && rtNow() === R) runtimeCtl('stop'); } else simBenchSet(-1, 0);
+  if (ran && rtNow() === R) runtimeCtl('stop');
   if (kept) setText(document.getElementById('fvTestWhy'), said);
   fvTestShow();
 }
@@ -417,7 +415,7 @@ function fvTestShow() {
   }
   setText(document.getElementById('fvTestHow'), keep
     ? 'Disarmed only. Press a motor\'s button to run it at this throttle, again to stop it; another button moves on to that one. Esc, Stop and Arm stop it too.'
-    : 'Disarmed only. Hold a motor\'s button and it spins at this throttle; let go and it stops. With a program, through its own motor test knobs, as on the drone.');
+    : 'Disarmed only. Hold a motor\'s button and it spins at this throttle; let go and it stops.');
 }
 function fvTestSection() {
   const sec = document.getElementById('fvTestSec'); if (!sec) return;

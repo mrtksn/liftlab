@@ -8,7 +8,8 @@ over SSH. The source is `runner/pi/suite/`.
   liftlab          the control panel and its commands (also /usr/local/bin/liftlab)
   liftlab.conf     the programs it runs (one [section] each)
   bin/dfb_pi       the drone's companion program
-  design/          this design's files from LiftLab (wiring.txt, drone.dnc: the flow camera's mount)
+  bin/dfb_link     the drone's end of the links beside Wi-Fi (docs/drone-link.md; the `link` program)
+  design/          this design's files from LiftLab (wiring.txt, drone.dnc: the flow camera's mount, links.txt)
   src/runner/      the source, for building on the Pi
   apps/bench/      the motor bench panel (tools/pi-bench), when there is one
 ```
@@ -66,7 +67,7 @@ liftlab send flight esp32 show     # any settings line to the ESP32: show, power
 The ESP32's answer shows in `status` and the log. The commands of the flight stack that ran here before (`arm`,
 `sticks`, `motor`, `takeoff`, `level`, `safety` …) answer "not any more".
 
-### The design's files, over the radio
+### The design's files, over the link
 
 LiftLab's drone card has **Send wiring**: the design's files go up into `~/liftlab/design` (`dfb_pi`'s
 working folder), and from there to the ESP32. Underneath, these are `dfb_pi` text commands too (from its UDP port or its standard input):
@@ -87,8 +88,8 @@ mass, inertia, IMU mount and each motor's effect). It only reads; these do it, a
 
 | | |
 |---|---|
-| `readout` | asks the ESP32 for `show` and keeps its whole answer (the radio's messages hold only its start) as `esp32.txt` here, then says `readout: esp32.txt SIZE CRC` |
-| `fget NAME [OFFSET [COUNT]]` | a file of this folder down the radio: with no offset its size and CRC-32 (`fget NAME: SIZE CRC`); with one, `COUNT` pieces (1 to 3) from there, each one message `fg:OFFSET:DATA` (base64, 33 bytes; `runner/fc/file_rx.h`). The reader asks again for the ones that didn't come |
+| `readout` | asks the ESP32 for `show` and keeps its whole answer as `esp32.txt` here, then says `readout: esp32.txt SIZE CRC` |
+| `fget NAME [OFFSET [COUNT]]` | a file of this folder down: with no offset its size and CRC-32 (`fget NAME: SIZE CRC`); with one, `COUNT` pieces (1 to 3) from there, each one message `fg:OFFSET:DATA` (base64, 33 bytes; `runner/fc/file_rx.h`). The reader asks again for the ones that didn't come |
 
 The same as commands, for scripts or a quick look:
 

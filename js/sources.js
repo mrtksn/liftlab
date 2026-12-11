@@ -1,6 +1,6 @@
 'use strict';
 // Where each number on the page comes from. A simulator shows things no drone can know (the true position, the true
-// temperatures), things the drone's own code worked out (read straight from the boards), what came down the radio,
+// temperatures), things the drone's own code worked out (read straight from the boards),
 // and the simulator's own analysis of the design; these tags keep them apart. Mark an element with
 // data-src="sim board" and applySrcTags() puts the tags in it; srcTag()/srcDot() make them for built content.
 
@@ -8,9 +8,6 @@ const SRC = {
   sim: ['Simulated', 'The simulated world itself: what really happens (true position, thrust, temperatures). A real drone can\'t know this.'],
   sensor: ['Sensor', 'What the drone\'s simulated sensors report: the truth with each sensor\'s noise, delay and limits. This is all the drone gets.'],
   board: ['On board', 'Worked out by the drone\'s own flight code, read straight from its boards, as if a cable were plugged in. Nothing here went over the radio.'],
-  tlm: ['Telemetry', 'Received from the drone over the radio link (decoded by the command module): late, partial or missing when the link is weak.'],
-  gnd: ['Command module', 'Worked out by the command module\'s code, the pilot\'s side of the radio (the same C as on an ESP32, a Pi or a Mac).'],
-  cmp: ['Vs truth', 'The drone\'s belief compared with the simulated truth. Only a simulator can show this.'],
   calc: ['Calculated', 'The simulator\'s analysis of your design. The drone never works this out.'],
   you: ['You', 'What you set or do: settings, targets, the sticks.'],
 };
@@ -49,6 +46,6 @@ function srcLegend(keys) {
   return d;
 }
 
-// The static panels: their tags, and the key at the foot of the simulator's readouts (as in the Ground tab).
+// The static panels: their tags, and the key at the foot of the simulator's readouts .
 applySrcTags();
-{ const p = document.getElementById('telemetry'); if (p) p.append(srcLegend(['sim', 'sensor', 'board', 'cmp', 'calc', 'you'])); }
+{ const p = document.getElementById('telemetry'); if (p) p.append(srcLegend(['sim', 'sensor', 'board', 'calc', 'you'])); }

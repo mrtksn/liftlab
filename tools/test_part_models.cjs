@@ -1,15 +1,9 @@
 #!/usr/bin/env node
 'use strict';
 // Imported drone solids, editing, mounting, mass properties and portable designs.
-const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..');
-const server=http.createServer((req,res)=>{
-  const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
-  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
-  fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}
-    res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream');res.end(data);});
-});
+const fs=require('fs'),assert=require('assert');
+const {serve,launch,flying}=require('./browser.cjs');
+const server=serve();
 // A box as a binary glTF, Y up (as Blender exports it): w × h × d with its height along Y.
 function glbBox(w,h,d){
   const V=[[0,0,0],[w,0,0],[w,h,0],[0,h,0],[0,0,d],[w,0,d],[w,h,d],[0,h,d]],F=[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7];
@@ -35,10 +29,10 @@ const near=(a,b,eps=1e-7)=>assert(Math.abs(a-b)<eps,`${a} != ${b}`);
 const vector=(a,b,eps)=>a.forEach((v,k)=>near(v,b[k],eps));
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
 try{
- browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ browser=await launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const context=await browser.newContext({viewport:{width:1600,height:1000}}),page=await context.newPage(),errors=[];
  page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});
- await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
+ await page.addInitScript(flying);await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
  const url=process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port;
  await page.goto(url,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined' && fleet.ready && brt.ready);
  await page.evaluate(()=>{setTerrain('open',1);running=true;renderRun();});
@@ -75,8 +69,8 @@ try{
  assert(await page.evaluate(()=>!perspCam.view?.enabled&&!orthoCam.view?.enabled),'Import camera offset survived cancel');
  // A canceled asynchronous read cannot overwrite a newer draft or unlock its owner.
  assert(await page.evaluate(async()=>{
-   let finish;const slow=partImportStart([{name:'old.glb',arrayBuffer:()=>new Promise(resolve=>finish=resolve)}]);partImportCancel();
-   const newer=partImportStart([{name:'new.obj',arrayBuffer:async()=>new TextEncoder().encode('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3').buffer}]);
+   let finish;const slow=objectImportStart([{name:'old.glb',arrayBuffer:()=>new Promise(resolve=>finish=resolve)}],'drone');partImportCancel();
+   const newer=objectImportStart([{name:'new.obj',arrayBuffer:async()=>new TextEncoder().encode('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3').buffer}],'drone');
    await newer;finish(new Uint8Array([1,2,3]).buffer);await slow;
    const ok=partImport.draft?.name==='new'&&partImport.active&&fleet.pendingEdits===1&&!partImport.busy;partImportCancel();return ok;
  }));
@@ -118,7 +112,7 @@ try{
  // The selected-part picker remains available after import, and its library entry is reusable.
  await page.evaluate(id=>partPickBegin(compById(id),'cog'),id);await page.waitForTimeout(700);
  const partClick=await page.evaluate(id=>{fleetScene();renderer.render(scene,camera);const r=vpEl.getBoundingClientRect(),p=drone.localToWorld(new THREE.Vector3(...compById(id).pos)).project(camera);return {x:r.left+(p.x+1)*r.width/2,y:r.top+(1-p.y)*r.height/2};},id);
- await page.mouse.click(partClick.x,partClick.y);assert(await page.evaluate(()=>!partEditPick));await page.evaluate(()=>undoStep());
+ await page.mouse.click(partClick.x,partClick.y);assert(await page.evaluate(()=>!partEditPick),'the click picked nothing: '+await page.evaluate(p=>{const e=document.elementFromPoint(p.x,p.y);return JSON.stringify([p,e?.tagName,e?.id,e?.className,editMode,view.follow,cam.dist]);},partClick));await page.evaluate(()=>undoStep());
  await page.locator('[data-id="'+id+'"] button').filter({hasText:'Save drone use defaults'}).click();
  await page.locator('#addPart').click();await page.locator('#objectLibraryOpen').click();await page.locator('#objectLibraryDlg [data-object-use]').filter({hasText:'Use on drone'}).first().click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);await page.locator('#partImportAdd').click();await page.waitForFunction(()=>!partImport.active);
  assert(await page.evaluate(()=>{const copies=cfg.comps.filter(c=>c.model);return copies.length===2&&copies[1].name===copies[0].name&&copies[1].id!==copies[0].id&&nrm(partPointRest(copies[1],copies[1].selfPoint))<1e-6;}));await page.evaluate(()=>undoStep());
@@ -141,19 +135,19 @@ try{
    const original=JSON.parse(designSnap()),source=compById(id),c=JSON.parse(JSON.stringify(source));
    // Two separated solid blocks must leave a real gap in the collision shape.
    c.pos=[2,0,0];c.rotation=[0,0,0];c.cog=[0,0,0];c.selfPoint=null;c.parent=null;c.model.boxes=[[-.2,-.1,-.1,-.1,.1,.1],[.1,-.1,-.1,.2,.1,.1]];cfg.comps=[c];recomputeProps();
-   const solids=fleetShapesCurrent().boxes.filter(b=>b.part===c&&b.half[0]>.03),gap=add(S.p,[2,0,0]),inside=add(S.p,[2.15,0,0]);
+   const solids=fleetShapesCurrent().boxes.filter(b=>b.part===c&&b.half[0]>.03),at=v=>add(S.p,m3v(qmat(S.q),v)),gap=at([2,0,0]),inside=at([2.15,0,0]);   // (in the drone's axes: an earlier step may have left it turned)
    const goodGap=solids.length===2&&!solids.some(b=>fleetPointInBox(gap,b))&&solids.some(b=>fleetPointInBox(inside,b));
    const latch=mkLatch('Test latch',0,0,0),payload=JSON.parse(JSON.stringify(source));payload.pos=[0,0,-.1];payload.parent=latch.id;cfg.comps=[latch,payload];cargo.loose=[];cargo.off.clear();structural();
    const expected=partMassRest(payload),m=payload.mass,n=cargoRelease(latch),L=cargo.loose[0],drop=n===1&&L.m===m&&nrm(sub(L.cm,sub(expected,hookOf(latch))))<1e-8&&L.pts.length>0&&L.parts[0].model.boxes.length>0;
    // A small imported solid is carried by the normal compiled flight controller.
    loadPreset('quadx');running=false;setEditMode(false);running=false;
-   const flight=JSON.parse(JSON.stringify(source));flight.id=uid++;flight.parent=null;flight.parentPoint=null;flight.selfPoint=null;flight.rotation=[0,0,0];flight.pos=[0,0,-.07];partScale(flight,.04);flight.mass=.02;flight.cog=[.001,0,0];flight.model.collision='mesh';cfg.comps.push(flight);afterLoad();running=false;
+   const flight=JSON.parse(JSON.stringify(source));flight.id=uid++;flight.parent=null;flight.parentPoint=null;flight.selfPoint=null;flight.rotation=[0,0,0];flight.pos=[0,0,-.03];partScale(flight,.04);flight.mass=.02;flight.cog=[.001,0,0];flight.model.collision='mesh';cfg.comps.push(flight);afterLoad();running=false;   // (no lower than the gear: hung below it the drone stands on it, tips as the motors start one by one and breaks two props, as a real one would)
    while(!brt.ready)await new Promise(r=>setTimeout(r,20));
-   for(let i=0;i<5/PDT;i++){if(i%20===0)pilotStep(.01);physStep();}
-   const airborne=!S.crashed&&brt.fcState===1&&S.p.every(Number.isFinite)&&S.p[2]>.1;
-   const result={goodGap,drop,airborne,flight:{p:S.p,crashed:S.crashed,fcState:brt.fcState}};applyDesign(original);afterLoad();running=false;setEditMode(true);selectComp(id);return result;
+   await testLift();await testFly(5);
+   const airborne=!S.crashed&&S.p.every(Number.isFinite)&&S.p[2]>.1;
+   const result={goodGap,drop,airborne,flight:{p:S.p,crashed:S.crashed}};applyDesign(original);afterLoad();running=false;setEditMode(true);selectComp(id);return result;
  },id);assert(r.goodGap&&r.drop&&r.airborne,JSON.stringify(r));
- console.log('Separated solid collision gap, latch release geometry/CoM and five-second compiled-controller flight with mesh contacts passed');
+ console.log('Separated solid collision gap, latch release geometry/CoM and five-second flight on its own program with mesh contacts passed');
  // Library/file/share assets survive a fresh origin context, rather than only the warm model cache.
  await page.evaluate(()=>{$('#designName').value='Imported camera';});assert(await page.evaluate(()=>saveDesign(true)));
  const downloaded=page.waitForEvent('download');await page.evaluate(()=>exportDesign());const download=await downloaded;

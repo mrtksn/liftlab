@@ -1,8 +1,8 @@
 'use strict';
 // Designs: undo and redo of airframe edits, a library of saved designs, and design files.
 //
-// A design is the airframe: frame mass, every part and the steering mode, with its computers, edited formulas
-// and tuning (the controller's gains). Flight state and learning aren't part of it.
+// A design is the airframe (frame mass and every part) with its computers, its wiring and its flight program. The
+// flight's state isn't part of it.
 //
 // Saved designs live in your account when this page runs as a published artifact (private to you, on any
 // device), otherwise in this browser. "Save to file" and "Open file…" move a design anywhere, such as into
@@ -12,7 +12,7 @@
 // How fast each speed is: LiftLab's (defaults/settings.json), and the design's own where it has one (cfg.speeds).
 // h, v: the most sideways and up [m/s]; yaw: turning [°/s]; stick: how far a key moves a program's stick (0 to 1).
 const PILOT_LEVELS = LL_DEFAULTS.settings.speeds;
-const PILOT_FIELDS = { h: ['Sideways', 'm/s', 0.1, 30], v: ['Up and down', 'm/s', 0.1, 15], yaw: ['Turning', '°/s', 5, 720], stick: ['Stick', '%', 0.05, 1] };
+const PILOT_FIELDS = { stick: ['Stick', '%', 0.05, 1] };
 const pilotSpeed = k => ({ ...(PILOT_LEVELS[k] || PILOT_LEVELS.normal), ...(cfg.speeds?.[k] || {}) });
 // As a design keeps them: only what differs from LiftLab's; null when nothing does
 function pilotSpeedsFix(o) {
@@ -22,9 +22,7 @@ function pilotSpeedsFix(o) {
 }
 let undoKey = null;   // set by edited(): repeated edits to one field within a moment are one step
 let undo = { stack: [], i: -1, lastKey: null, lastT: 0, restoring: false };
-const designOf = () => ({ frame: cfg.frame.mass, frameShape: frameShapeOf(), comps: cfg.comps, mode, battery: cfg.battery, environment: flightEnvironment(), computers: computers(), laws: lawSet(), tuning: tuneOf(), motorTiming: motorTimingFix(cfg.motorTiming), ...(pilotSpeedsFix(cfg.speeds) ? { speeds: pilotSpeedsFix(cfg.speeds) } : {}), programs: programs(), apps: apps(), software: softwareOf() });
-// The motors' measured timing (Tune → Rope spin test): spin-up and delay [s], or null.
-function motorTimingFix(m) { return m && m.lag > 0 && m.lag < 1 && m.delay >= 0 && m.delay < 0.5 ? { lag: +m.lag, delay: +m.delay, measured: m.measured && typeof m.measured === 'object' ? { ...m.measured } : null, at: +m.at || 0 } : null; }
+const designOf = () => ({ frame: cfg.frame.mass, frameShape: frameShapeOf(), comps: cfg.comps, battery: cfg.battery, environment: flightEnvironment(), computers: computers(), ...(pilotSpeedsFix(cfg.speeds) ? { speeds: pilotSpeedsFix(cfg.speeds) } : {}), software: softwareOf() });
 const designSnap = () => JSON.stringify(designOf());
 
 // Called from save() after every change. Records a step when the design itself changed.
@@ -34,7 +32,10 @@ function markDesign() {
   const s = designSnap();
   if (undo.stack[undo.i] === s) { renderDesignState(); return; }
   const now = performance.now();
-  if (key && key === undo.lastKey && now - undo.lastT < 1000 && undo.i > 0 && undo.i === undo.stack.length - 1) undo.stack[undo.i] = s;
+  if (key && key === undo.lastKey && now - undo.lastT < 1000 && undo.i > 0 && undo.i === undo.stack.length - 1) {
+    undo.stack[undo.i] = s;
+    if (undo.stack[undo.i - 1] === s) { undo.stack.pop(); undo.i--; undo.lastKey = null; renderUndo(); renderDesignState(); return; }   // (back where it was: no step)
+  }
   else {
     undo.stack.length = undo.i + 1; undo.stack.push(s); undo.i++;
     if (undo.stack.length > 300) { undo.stack.shift(); undo.i--; }
@@ -51,16 +52,11 @@ function restoreSnap(s) {
     flightRestoreEnvironment(d.environment);
     if (d.computers) {   // (other boards or tasks: they start again, as when you change them yourself)
       const was = JSON.stringify(computers()); cfg.computers = fixComputers(d.computers); if (typeof syncFlightUi === 'function') syncFlightUi();
-      if (JSON.stringify(cfg.computers) !== was) { brt.sig = null; restart = true; }
+      if (JSON.stringify(cfg.computers) !== was) restart = true;
     }
-    if (d.laws) setLaws(d.laws, true);
-    if (JSON.stringify(fixPrograms(d.programs)) !== JSON.stringify(programs())) { cfg.programs = fixPrograms(d.programs); restart = true; }   // (programs: the boards start again with them)
-    if (JSON.stringify(fixApps(d.apps)) !== JSON.stringify(apps())) { cfg.apps = fixApps(d.apps); restart = true; }   // (and apps)
     if (JSON.stringify(fixSoftware(d.software)) !== JSON.stringify(softwareOf())) { cfg.software = fixSoftware(d.software); restart = true; }   // (its software: the boards start again with it)
-    if (JSON.stringify(motorTimingFix(d.motorTiming)) !== JSON.stringify(motorTimingFix(cfg.motorTiming))) { cfg.motorTiming = motorTimingFix(d.motorTiming) || undefined; if (typeof refreshTuning === 'function') refreshTuning(); }
     cfg.speeds = pilotSpeedsFix(d.speeds) || undefined; pilotSpeedTitles();
-    if (!tuneSame(d.tuning, tuneOf())) { cfg.tuning = tuneFix(d.tuning); if (typeof refreshTuning === 'function') refreshTuning(); if (!restart) rnRestage(30); }
-    setMode(d.mode, false); frameMassField.refresh(); renderFrameShape(); structural();
+    frameMassField.refresh(); renderFrameShape(); structural();
     if (typeof renderBattery === 'function') renderBattery();
     if (typeof edit !== 'undefined' && edit.sel != null) selectComp(compById(edit.sel) ? edit.sel : null);
   } finally { undo.restoring = false; }
@@ -156,17 +152,12 @@ function applyDesign(d) {
   cfg.comps = migrateComps(JSON.parse(JSON.stringify(d.comps)));
   cfg.battery = { ...defaultBattery(), ...(d.battery || {}) };
   flightRestoreEnvironment(d.environment);
-  if (d.computers) cfg.computers = fixComputers(computersWithRadio(d.computers));   // (a design saved before boards keeps the ones you have)
-  if (d.laws) setLaws(d.laws);   // its formulas (a design saved before formulas were part of it keeps the ones you have)
-  cfg.tuning = tuneFix(d.tuning);   // its gains (one saved before tuning was part of it flew on the defaults)
-  cfg.motorTiming = motorTimingFix(d.motorTiming) || undefined;   // its motors' measured timing (Rope spin test), if any
+  if (d.computers) cfg.computers = fixComputers(d.computers);   // (a design saved before boards keeps the ones you have)
   cfg.speeds = pilotSpeedsFix(d.speeds) || undefined;   // its flying speeds, where they aren't LiftLab's (pilot.js)
-  cfg.programs = fixPrograms(d.programs);   // its programs (none in a design saved before they existed)
-  cfg.apps = fixApps(d.apps);   // its apps (likewise)
-  cfg.software = fixSoftware(d.software);   // its own software (none: the flight control, as a design saved before it)
   if (typeof syncFlightUi === 'function') setTimeout(syncFlightUi);
   uid = Math.max(uid, ...cfg.comps.map(c => c.id + 1));
-  setMode(['level', 'mixed'].includes(d.mode) ? d.mode : 'tilt', false); openSet.clear();
+  cfg.software = fixSoftware(d.software) || designProgram();   // its flight program (one saved when LiftLab had a flight control of its own: LiftLab's)
+  openSet.clear();
   if (typeof edit !== 'undefined' && edit.sel != null) selectComp(null);
 }
 function openDesign(rec) {
@@ -195,27 +186,22 @@ async function exportDesign(rec) {
 }
 function readDesignFile(text) {   // a design file, or a design copied from the page's own storage
   const o = JSON.parse(text);
-  const d = o.format === FILE_FORMAT ? o.design : o.cfg ? { frame: o.cfg.frame && o.cfg.frame.mass, frameShape: o.cfg.frame, comps: o.cfg.comps, mode: o.mode, battery: o.cfg.battery, computers: o.cfg.computers, environment: o.cfg.environment, laws: o.laws, tuning: o.cfg.tuning, motorTiming: o.cfg.motorTiming, speeds: o.cfg.speeds, programs: o.cfg.programs, apps: o.cfg.apps, software: o.cfg.software } : o;
+  const d = o.format === FILE_FORMAT ? o.design : o.cfg ? { frame: o.cfg.frame && o.cfg.frame.mass, frameShape: o.cfg.frame, comps: o.cfg.comps, battery: o.cfg.battery, computers: o.cfg.computers, environment: o.cfg.environment, speeds: o.cfg.speeds, software: o.cfg.software } : o;
   if (!d || !Array.isArray(d.comps) || !d.comps.every(c => c && typeof c.type === 'string' && Array.isArray(c.pos))) throw new Error('not a design');
   for (const c of d.comps) validatePartGeometry(c);
   if (d.frameShape) validatePartGeometry(d.frameShape);
   partAssetsDecode(d);
   for (const c of d.comps) { if (c.propPhysics?.rows) FlightPhysics.propTable(c.propPhysics.rows); if (c.polar) FlightPhysics.polar(c.polar); }
   if (d.frameShape?.polar) FlightPhysics.polar(d.frameShape.polar);
-  const keep = { frame: d.frame, frameShape: d.frameShape, comps: d.comps, mode: d.mode };   // (and the rest of the drone, when the file has it)
+  const keep = { frame: d.frame, frameShape: d.frameShape, comps: d.comps };   // (and the rest of the drone, when the file has it)
   if (d.modelFiles) {
     keep.modelFiles = d.modelFiles.map(f => { const id = newObjId('part-file-'); for (const c of keep.comps) if (c.model?.fileId === f.id) c.model.fileId = id; return { ...f, id }; });
   }
   if (d.battery && typeof d.battery === 'object') keep.battery = d.battery;
   if (d.environment && typeof d.environment === 'object') keep.environment = d.environment;
   if (d.computers && Array.isArray(d.computers.boards)) keep.computers = d.computers;
-  if (d.tuning && typeof d.tuning === 'object') keep.tuning = tuneFix(d.tuning);
-  if (motorTimingFix(d.motorTiming)) keep.motorTiming = motorTimingFix(d.motorTiming);
   if (pilotSpeedsFix(d.speeds)) keep.speeds = pilotSpeedsFix(d.speeds);
-  if (Array.isArray(d.programs)) keep.programs = fixPrograms(d.programs);
-  if (Array.isArray(d.apps)) keep.apps = fixApps(d.apps);
   if (fixSoftware(d.software)) keep.software = fixSoftware(d.software);
-  if (d.laws && typeof d.laws === 'object') keep.laws = Object.fromEntries(Object.entries(d.laws).filter(([k, v]) => typeof v === 'string' && LAWS[k]));
   return { name: (o.name || '').toString().slice(0, 60), design: keep };
 }
 async function importDesign(file) {

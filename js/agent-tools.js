@@ -65,9 +65,9 @@ const AGENT_TOOLS = {
       return f ? { columns: f, rows: out } : { samples: out };
     } },
 
-  get_airframe: { desc: 'The airframe: frame mass and shape, steering mode, battery, and every part (id, type, name, what it is on, position in body axes [m], mass [kg]). Layouts that can be loaded too.',
+  get_airframe: { desc: 'The airframe: frame mass and shape, battery, and every part (id, type, name, what it is on, position in body axes [m], mass [kg]). Layouts that can be loaded too.',
     params: obj({}),
-    run: () => ({ frame_mass: cfg.frame.mass, frame_shape: frameShapeOf(), steering: mode, battery: battCfg(), parts: cfg.comps.map(partBrief),
+    run: () => ({ frame_mass: cfg.frame.mass, frame_shape: frameShapeOf(), battery: battCfg(), parts: cfg.comps.map(partBrief),
       layouts: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, p.label])) }) },
   get_part: { desc: 'Every field of one part (by id or name).', params: obj({ id: { type: ['integer', 'string'] } }, ['id']), run: a => partOf(a.id) },
   set_part: { desc: 'Change fields of a part (any field get_part shows except id, type, parent; same kind of value). `pos` is [x,y,z] in body axes. Moving or turning a servo or rod carries what is on it. A rigid mass can carry a camera: camera {fov (horizontal °, 20–170), w, h (px), fps, tilt (° up, −90 straight down), pan (° left)}, looking along the part\'s +X; the view shows its picture (Show → Onboard camera). Missing camera fields take their defaults; camera null removes it.',
@@ -97,9 +97,8 @@ const AGENT_TOOLS = {
       let place = null;
       if (a.on != null && a.on !== 'frame') { const h = partOf(a.on); if (!isHolder(h)) throw new Error(`${h.name} can't carry parts: only a servo, rod or latch`); place = { on: h }; }
       if (a.between != null) { if (!INSERTABLE.has(a.type)) throw new Error('only a joint, link or latch goes between'); place = { above: partOf(a.between) }; }
-      const hadCargo = hasTask('cargo'), c = addComp(a.type, place);
-      const note = !hadCargo && hasTask('cargo') ? { note: 'no board ran the Cargo task, so it was put on the flight controller: the flight restarted' } : {};
-      return { ...(a.fields ? AGENT_TOOLS.set_part.run({ id: c.id, fields: a.fields }) : { part: c }), ...note };
+      const c = addComp(a.type, place);
+      return a.fields ? AGENT_TOOLS.set_part.run({ id: c.id, fields: a.fields }) : { part: c };
     } },
   remove_part: { desc: 'Remove a part. What was on it moves to what it was on.', params: obj({ id: { type: ['integer', 'string'] } }, ['id']),
     run: a => { const c = partOf(a.id); for (const x of cfg.comps) if (x.parent === c.id) x.parent = c.parent ?? null; cfg.comps = cfg.comps.filter(x => x !== c); openSet.delete(c.id); structural(); return { removed: c.name }; } },
@@ -110,58 +109,29 @@ const AGENT_TOOLS = {
       attachTo(c, h); if (c.type === 'hang') reseatPend(c); structural();
       return { part: partBrief(c) };
     } },
-  set_frame: { desc: 'The frame and the drone as a whole: frame_mass [kg], steering ("tilt" body, "mixed", "level"), battery fields (cells, capacity [Ah], rInt [ohm], startSoc 0…1…).',
-    params: obj({ frame_mass: { type: 'number' }, steering: { type: 'string', enum: ['tilt', 'mixed', 'level'] }, battery: { type: 'object' } }),
+  set_frame: { desc: 'The frame and the drone as a whole: frame_mass [kg], battery fields (cells, capacity [Ah], rInt [ohm], startSoc 0…1…).',
+    params: obj({ frame_mass: { type: 'number' }, battery: { type: 'object' } }),
     run: a => {
       if (a.frame_mass != null) { cfg.frame.mass = clamp(num(a.frame_mass, cfg.frame.mass), 0.002, 50); frameMassField.refresh(); }
-      if (a.steering && a.steering !== mode) { setMode(a.steering, false); doReset(); }   // (the flight controller reads it at start)
       if (a.battery) { const b = battCfg(); for (const [k, v] of Object.entries(a.battery)) if (k in b && typeof v === typeof b[k]) b[k] = v; renderBattery(); renderBattSmall(); }
       undoKey = null; recomputeProps(); refreshEnvelope(); renderMass(); structural();
-      return { frame_mass: cfg.frame.mass, steering: mode, battery: battCfg() };
+      return { frame_mass: cfg.frame.mass, battery: battCfg() };
     } },
   load_layout: { desc: 'Replace the airframe with a layout (get_airframe lists them). The person can undo it.', params: obj({ layout: { type: 'string', enum: Object.keys(PRESETS) } }, ['layout']),
     run: a => { if (!PRESETS[a.layout]) throw new Error('no such layout'); loadPreset(a.layout); return { loaded: PRESETS[a.layout].label, parts: cfg.comps.map(partBrief) }; } },
 
   get_computers: { desc: 'The flight computers: each board, its kind and the tasks it runs; what each task and board kind is.',
     params: obj({}),
-    run: () => ({ boards: computers().boards.map(b => ({ id:b.id,name: b.name, kind: b.kind, tasks: b.tasks, runtimes: boardRuns(b), apps: b.apps || [], ...(b.tasks.includes('core')?{flight_loop_hz:boardTaskHz(b,'core')}:{}) })), ground:computers().ground,
-      tasks: Object.fromEntries(Object.entries(TASKS).map(([k, T]) => [k, `${T.label}, ${T.hz} Hz${T.mcuOnly ? ', microcontroller only' : ''}${T.piOnly ? ', Linux only' : ''}: ${T.what}`])),
+    run: () => ({ boards: computers().boards.map(b => ({ id:b.id,name: b.name, kind: b.kind, tasks: b.tasks, ...(b.tasks.includes('core')?{flight_loop_hz:boardTaskHz(b,'core')}:{}) })), ground:computers().ground,
+      tasks: Object.fromEntries(Object.entries(TASKS).map(([k, T]) => [k, `${T.label}, ${T.hz} Hz${T.mcuOnly ? ', microcontroller only' : ''}${T.linuxOnly ? ', Linux only' : ''}: ${T.what}`])),
       board_kinds: Object.fromEntries(Object.entries(BOARD_KINDS).filter(([, k]) => !k.groundOnly).map(([k, B]) => [k, `${B.label}: ${B.note}`])),
       ground_board_kinds:Object.fromEntries(Object.entries(BOARD_KINDS).map(([k,B])=>[k,B.label])) }) },
   set_computers: { desc: 'Replace the drone board list (1–4). Include each existing board id from get_computers to preserve wiring, even when renaming/reordering. Omit id for a new board; an exact unique existing name also preserves its id. Removed boards leave explicit connections disconnected. Assign core exactly once to a microcontroller; other tasks at most once. Optional ground changes the command-module kind/name. Restarts flight.',
     params: obj({ boards: { type: 'array', items: obj({ id:{type:'integer'},name: { type: 'string' }, kind: { type: 'string' }, tasks: { type: 'array', items: { type: 'string' } } }, ['kind', 'tasks']) },ground:obj({kind:{type:'string'},name:{type:'string'}}) }, ['boards']),
     run: a => agentSetComputers(a) },
 
-  list_formulas: { desc: 'Every formula: key, title, group (plant: physics; sensor; est: estimators; ctrl: control; learn; super: health; ground), which task runs it, and whether it is edited or stopped.',
-    params: obj({}),
-    run: () => Object.values(LAWS).map(L => ({ key: L.def.key, title: L.def.title, group: L.def.group, task: taskOfLaw(L.def.key), status: L.status })) },
-  get_formula: { desc: 'A formula: what it does, its arguments and return value, its current code and (if edited) the default code.',
-    params: obj({ key: { type: 'string' }, with_default: { type: 'boolean' } }, ['key']),
-    run: a => {
-      const L = LAWS[a.key]; if (!L) throw new Error('no such formula (list_formulas)');
-      return { key: a.key, title: L.def.title, doc: L.def.doc, used: L.def.used, args: L.def.args, returns: L.def.returns, status: L.status, error: L.err || L.rnErr || undefined,
-        code: L.src, ...(a.with_default && L.status !== 'default' ? { default_code: L.defSrc } : {}) };
-    } },
-  set_formula: { desc: 'Replace a formula\'s code: one JavaScript function with the same arguments, returning the same kind of value. It is test-called before it goes in; an error comes back and nothing changes. Flight formulas also compile for the boards.',
-    params: obj({ key: { type: 'string' }, code: { type: 'string' } }, ['key', 'code']),
-    run: async (a, item) => {
-      const L = LAWS[a.key]; if (!L) throw new Error('no such formula (list_formulas)');
-      if (agent.cfg.askFormulas && !(await agentConfirm(item, `Apply this change to ${L.def.title}?`))) return { error: 'the person declined this change' };
-      const prev = L.src;
-      applyLaw(a.key, a.code); save(); if (typeof refreshLawCard === 'function') refreshLawCard(a.key);
-      item.undo = { label: 'Undo this formula change', run: () => { applyLaw(a.key, prev); save(); if (typeof refreshLawCard === 'function') refreshLawCard(a.key); return `${L.def.title}: back to the code before this change`; } };
-      return { applied: a.key, status: LAWS[a.key].status, compiled_for_boards: !LAWS[a.key].rnErr, ...(LAWS[a.key].rnErr ? { board_note: LAWS[a.key].rnErr } : {}) };
-    } },
-  reset_formula: { desc: 'Put a formula back to its default code.', params: obj({ key: { type: 'string' } }, ['key']),
-    run: (a, item) => {
-      const L = LAWS[a.key]; if (!L) throw new Error('no such formula'); const prev = L.src;
-      resetLaw(a.key); save(); if (typeof refreshLawCard === 'function') refreshLawCard(a.key);
-      if (prev !== L.defSrc) item.undo = { label: 'Undo this formula change', run: () => { applyLaw(a.key, prev); save(); if (typeof refreshLawCard === 'function') refreshLawCard(a.key); return `${L.def.title}: the edited code is back`; } };
-      return { reset: a.key };
-    } },
-
-  simulation: { desc: 'Control the simulation: reset (start the flight again), pause, run, speed (0.25, 0.5, 1), throw (reset into a throw: needs the learning task), hover (resets start hovering), calibrate (a hover calibration: needs the learning task), stop_calibration.',
-    params: obj({ action: { type: 'string', enum: ['reset', 'pause', 'run', 'speed', 'throw', 'hover', 'calibrate', 'stop_calibration'] }, speed: { type: 'number', enum: [0.25, 0.5, 1] } }, ['action']),
+  simulation: { desc: 'Control the simulation: reset (start the flight again), pause, run, speed (0.25, 0.5, 1).',
+    params: obj({ action: { type: 'string', enum: ['reset', 'pause', 'run', 'speed'] }, speed: { type: 'number', enum: [0.25, 0.5, 1] } }, ['action']),
     run: a => {
       if (editMode) setEditMode(false);
       switch (a.action) {
@@ -169,10 +139,6 @@ const AGENT_TOOLS = {
         case 'pause': running = false; renderRun(); agent.wasRunning = false; break;
         case 'run': running = true; renderRun(); agent.wasRunning = true; break;
         case 'speed': setSpeed([0.25, 0.5, 1].includes(a.speed) ? a.speed : 1); break;
-        case 'throw': if (!hasTask('learn')) throw new Error('the throw start needs a board running the learning task'); setLaunch('throw'); break;
-        case 'hover': setLaunch('hover'); break;
-        case 'calibrate': if (!hasTask('learn')) throw new Error('calibration needs a board running the learning task'); if (S.crashed) throw new Error('crashed: reset first'); atStop('Calibration started; test stopped.'); pilotLearnCmd('calibrate'); renderLearn(true); break;
-        case 'stop_calibration': atStop('Calibration stopped; test stopped.'); pilotLearnCmd('stop'); renderLearn(true); break;
       }
       return { done: a.action, time: r2(S.t), simulation: running ? 'running' : 'paused', speed };
     } },
@@ -189,24 +155,20 @@ const AGENT_TOOLS = {
       else if (a.action === 'hold') pilotHold();
       else if (a.action === 'home') why = rtPilotKnob('home') ? (pilotHome(), '') : flyHome();
       else {
-        setpoint.x = clamp(num(a.x, setpoint.x), -PILOT_BOX.xy, PILOT_BOX.xy); setpoint.y = clamp(num(a.y, setpoint.y), -PILOT_BOX.xy, PILOT_BOX.xy);
-        setpoint.z = clamp(num(a.z, setpoint.z), PILOT_BOX.zMin, PILOT_BOX.zMax);
+        setpoint.x = num(a.x, setpoint.x); setpoint.y = num(a.y, setpoint.y);
+        setpoint.z = Math.max(0.15, num(a.z, setpoint.z));
         if (a.heading != null) setpoint.yaw = ((num(a.heading, 0) + 180) % 360 + 360) % 360 - 180;
         why = flyTo(setpoint.x, setpoint.y, setpoint.z, a.heading != null ? setpoint.yaw * D2R : null); syncSp();
       }
       if (why) throw new Error(why);
       const d = fleet.active;
-      return { flying_to: d.routeRun?.what || null, message: d.routeMessage || '', target: { x: r2(setpoint.x), y: r2(setpoint.y), z: r2(setpoint.z), heading: Math.round(setpoint.yaw) }, phase: flightPhaseText() };
+      return { flying_to: d.routeRun?.what || null, message: d.routeMessage || '', target: { x: r2(setpoint.x), y: r2(setpoint.y), z: r2(setpoint.z), heading: Math.round(setpoint.yaw) }, phase: agentPhase() };
     } },
-  latch: { desc: 'Work a latch (index from get_state): open (drop what it holds), close (grab what is within its reach), or fetch (fly to the nearest loose thing and pick it up: needs the navigation and the latch open).',
-    params: obj({ latch: { type: 'integer' }, action: { type: 'string', enum: ['open', 'close', 'fetch'] } }, ['latch', 'action']),
+  latch: { desc: 'Work a latch in the simulator (index from get_state): open (drop what it holds) or close (grab what is within its reach).',
+    params: obj({ latch: { type: 'integer' }, action: { type: 'string', enum: ['open', 'close'] } }, ['latch', 'action']),
     run: a => {
       const l = latches()[a.latch]; if (!l) throw new Error('no such latch');
-      if (!hasTask('cargo')) latchNeedsBoard();
-      let why;
-      if (a.action === 'fetch') { const v = latchView(l); if (!v.near) throw new Error('nothing loose to fetch'); why = cargoFetch(l, a.latch, v.near.L); }
-      else why = pilotCargoCmd(a.latch, a.action === 'open' ? 0 : 1);
-      if (why) throw new Error(why);
+      const why = latchSet(a.latch, a.action === 'open' ? 0 : 1); if (why) throw new Error(why);
       return { done: a.action, latch: l.name };
     } },
   environment: { desc: 'The world: wind [m/s], windDir (where it blows toward, deg), turb (turbulence 0…1), spread (motor and prop differences, × typical), texture (ground, for optical flow 0…1), light 0…1, ambient [°C]; terrain: open, parkour or city (changing it restarts the flight).',

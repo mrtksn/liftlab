@@ -3,15 +3,12 @@
 // Reset to defaults in the FC lab: the dialog lists the collection (defaults/index.json), picks the one the project is
 // closest to, says what changes; Cancel changes nothing, Reset takes the default and keeps the drone's own values unless
 // told not to. And what the collection starts: a lab with no program, its library, New.
-const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..');
-const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/^\/$/,'/index.html'));
-  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
-  fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':file.endsWith('.wasm')?'application/wasm':'application/octet-stream');res.end(data);});});
+const fs=require('fs'),path=require('path'),assert=require('assert');
+const {root,serve,launch}=require('./browser.cjs');
+const server=serve();
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
-  browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-swiftshader']});
+  browser=await launch({args:['--enable-unsafe-swiftshader']});
   const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[],asked=[];
   page.on('pageerror',e=>errors.push(e.stack));page.on('dialog',d=>{asked.push(d.message());d.accept();});await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
@@ -40,8 +37,8 @@ try{
   await lab.click('#resetValues');d=await dlg();assert(d.go&&d.cal&&/Values reset: .*levelZ/.test(d.what),'it says which values go: '+d.what);
   if(process.env.SHOT)await page.screenshot({path:process.env.SHOT.replace('.png','-values.png')});
   await lab.click('#resetGo');const def=JSON.parse(fs.readFileSync(path.join(root,'defaults/programs/flight-pi.json'),'utf8'));
-  const low=await page.evaluate(()=>designValues()['battery.low']);assert.strictEqual(low,13.2);
-  assert.deepStrictEqual(await lab.evaluate(()=>{const p=fcIde.P0();return [p.files,JSON.parse(p.panel),JSON.parse(p.constants)];}),[def.files,JSON.parse(def.panel),{...JSON.parse(def.constants),awayVolts:low}],'the default, with this design\'s battery limit');
+  const V=await page.evaluate(()=>designValues()),low=V['battery.low'];assert.strictEqual(low,13.2);
+  assert.deepStrictEqual(await lab.evaluate(()=>{const p=fcIde.P0();return [p.files,JSON.parse(p.panel),JSON.parse(p.constants)];}),[def.files,JSON.parse(def.panel),{...JSON.parse(def.constants),awayVolts:low,mixYaw:V['mix.yaw']}],'the default, with this design\'s battery limit and mixer');
   // another default: this drone's starter, none of the flight program left
   await ask();await lab.check('[value=design-starter]');await lab.click('#resetGo');
   assert.deepStrictEqual(await lab.evaluate(()=>[Object.keys(fcIde.P0().files).sort(),rtCompile(fcIde.P0()).errors.length]),[['armDisarm','tick'],0]);

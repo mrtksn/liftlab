@@ -91,7 +91,7 @@ function sndTick() {
   if (!snd.on || !snd.ctx) return;
   const live = running && !editMode && !document.hidden;
   snd.master.gain.setTargetAtTime(live ? .9 : 0,snd.ctx.currentTime,.05);
-  if(typeof worldSoundTick==='function')worldSoundTick(live&&!wedit.on&&!usbViewOn());
+  if(typeof worldSoundTick==='function')worldSoundTick(live&&!wedit.on);
   const seen=new Set(), sj=new Set();
   if (typeof fleet !== 'undefined' && fleet.ready) {
     const drones=fleet.selected ? [fleet.selected] : fleet.drones;

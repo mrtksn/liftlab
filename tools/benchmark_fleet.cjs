@@ -2,19 +2,12 @@
 // Production-loop fleet benchmark: --payloads compares contact handling off/on in 1/2/4 loaded quads.
 // Requires Playwright and Chrome; override paths as in test_flight_browser.cjs.
 'use strict';
-const fs=require('fs'),path=require('path'),http=require('http');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..'),cache=new Map(),worldAudio=process.argv.includes('--world-audio'),payloads=process.argv.includes('--payloads');
-const server=http.createServer((req,res)=>{
-  const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
-  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
-  try{let data=cache.get(file);if(!data){if(!data)data=fs.readFileSync(file);cache.set(file,data);}
-    res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream');res.end(data);
-  }catch(e){res.writeHead(404).end();}
-});
+const fs=require('fs');
+const {serve,launch}=require('./browser.cjs'),worldAudio=process.argv.includes('--world-audio'),payloads=process.argv.includes('--payloads');
+const server=serve();
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
-  browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:process.argv.includes('--hardware-gpu')?['--enable-gpu']:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  browser=await launch({args:process.argv.includes('--hardware-gpu')?['--enable-gpu']:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
   await page.addInitScript(()=>{

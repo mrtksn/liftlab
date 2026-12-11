@@ -1,15 +1,9 @@
 #!/usr/bin/env node
 'use strict';
 // Imported drone solids, editing, mounting, mass properties and portable designs.
-const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..');
-const server=http.createServer((req,res)=>{
-  const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
-  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
-  fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}
-    res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream');res.end(data);});
-});
+const assert=require('assert');
+const {serve,launch}=require('./browser.cjs');
+const server=serve();
 // A box as a binary glTF, Y up (as Blender exports it): w × h × d with its height along Y.
 function glbBox(w,h,d){
   const V=[[0,0,0],[w,0,0],[w,h,0],[0,h,0],[0,0,d],[w,0,d],[w,h,d],[0,h,d]],F=[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7];
@@ -35,7 +29,7 @@ const near=(a,b,eps=1e-7)=>assert(Math.abs(a-b)<eps,`${a} != ${b}`);
 const vector=(a,b,eps)=>a.forEach((v,k)=>near(v,b[k],eps));
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
 try{
- browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ browser=await launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const context=await browser.newContext({viewport:{width:1600,height:1000}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});
  await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready&&objectLibrary.ready);
  await page.evaluate(()=>{setTerrain('open',1);running=false;renderRun();});
@@ -78,14 +72,14 @@ try{
    const R=eulerR(0,0,37),target=fleetMesh(origin,R,tri,null),ball={radius:.08,st:{p:add(origin,m3v(R,[.4,.4,.25]))}},f=fleetSphereBox(ball,target);
    const no=fleetBoxContact(fleetBox(add(origin,m3v(R,[.9,.9,.9])),R,[.02,.02,.02]),target),yes=fleetBoxContact(fleetBox(add(origin,m3v(R,[.3,.3,.4])),R,[.1,.1,.1]),target);
    terrainSetObjectBoxes([{...shape,obj:'tetra-test'}]);
-   const worldRay=terrainRay(add(origin,[.25,.25,2]),[0,0,-1]),below=surfaceBelow(add(origin,[.25,.25,2])),walls=terrainWalls(add(origin,[.25,.25,2]),add(origin,[.25,.25,-1]),2),insideName=solidAt(add(origin,[.1,.1,.1]),terrainNear(add(origin,[.1,.1,.1]),.1));worldObjectsChanged();
+   const worldRay=terrainRay(add(origin,[.25,.25,2]),[0,0,-1]),below=surfaceBelow(add(origin,[.25,.25,2])),insideName=solidAt(add(origin,[.1,.1,.1]),terrainNear(add(origin,[.1,.1,.1]),.1));worldObjectsChanged();
    const c=mkMass('Tetra',0,0,0,{shape:'model',size:[1,1,1],model:{fileId:'tetra-test',up:'z',scale:1,rawSize:[1,1,1],detail:'medium',collision:'mesh',triangles:tri,boxes:[[0,0,0,1,1,1]]}}),sibling=mkMass('Sibling',2,0,0,{size:[.1,.1,.1]}),L=looseBody('Mixed released mesh',[c,sibling]);L.p=L.cm.slice();L.asleep=true;const cargoBefore=cargo.loose;cargo.loose=[L];
    const near=cargoSolids([.9,.9,.9],.01),looseEmpty=near.some(b=>boxContact([.9,.9,.9],.01,b));cargo.loose=cargoBefore;
    const crossing=meshContact([.4,.4,.15],0,mesh,[.4,.4,.4]);
    const openShell=collisionMesh(tri.slice(9)),openInside=meshInside(openShell,[.1,.1,.1]);
    const open=collisionMesh([0,0,0,1,0,0,0,1,0]),thin=meshContact([.2,.2,-.02],0,open,[.2,.2,.02]);
-   return {openInside,worldRay,below,walls,insideName,looseEmpty,looseMeshes:near.filter(b=>b.mesh).length,inside:meshInside(mesh,[.1,.1,.1]),emptyInside:meshInside(mesh,[.9,.9,.9]),contact,empty,f,no,yes,crossing,thin,ray:meshRayHits(mesh,[.25,.25,2],[0,0,-1])[0].distance};
- });assert(!r.openInside&&r.inside&&!r.emptyInside&&r.contact&&!r.empty&&r.f&&!r.no&&r.yes&&r.crossing&&r.thin,JSON.stringify(r));near(r.ray,1.5);near(r.worldRay,1.5);near(r.below,1.5);assert(r.walls===1&&r.insideName==='tetra'&&!r.looseEmpty&&r.looseMeshes===1);vector(r.contact.n,[1/Math.sqrt(3),1/Math.sqrt(3),1/Math.sqrt(3)],1e-5);assert(r.thin.n[2]>0&&r.crossing.n[2]>0);console.log('Triangle sphere/box contacts, rotated dynamic mesh, empty corners, sloped normals, thin-surface crossing and ray passed');
+   return {openInside,worldRay,below,insideName,looseEmpty,looseMeshes:near.filter(b=>b.mesh).length,inside:meshInside(mesh,[.1,.1,.1]),emptyInside:meshInside(mesh,[.9,.9,.9]),contact,empty,f,no,yes,crossing,thin,ray:meshRayHits(mesh,[.25,.25,2],[0,0,-1])[0].distance};
+ });assert(!r.openInside&&r.inside&&!r.emptyInside&&r.contact&&!r.empty&&r.f&&!r.no&&r.yes&&r.crossing&&r.thin,JSON.stringify(r));near(r.ray,1.5);near(r.worldRay,1.5);near(r.below,1.5);assert(r.insideName==='tetra'&&!r.looseEmpty&&r.looseMeshes===1);vector(r.contact.n,[1/Math.sqrt(3),1/Math.sqrt(3),1/Math.sqrt(3)],1e-5);assert(r.thin.n[2]>0&&r.crossing.n[2]>0);console.log('Triangle sphere/box contacts, rotated dynamic mesh, empty corners, sloped normals, thin-surface crossing and ray passed');
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-world.png'});
  const portable=await page.evaluate(async()=>{const m=await mapCollect('Mesh world');return {format:MAP_FORMAT,version:1,...m,files:m.files.map(f=>({...f,files:f.files.map(p=>({name:p.name,data:mapEncode(p.data)}))}))};});
  assert(portable.world.objects[0].collision==='mesh'&&portable.world.objects[0].triangles.length>0);assert(await page.evaluate(doc=>mapDecode(doc).world.objects[0].collision==='mesh',portable));

@@ -147,7 +147,7 @@ int main(int argc, char **argv) {
   int mfd, sfd; char name[64]; struct termios tio; memset(&tio, 0, sizeof tio); cfmakeraw(&tio);
   if (openpty(&mfd, &sfd, name, &tio, NULL)) { perror("openpty"); return 1; }
   esp_fd = mfd;
-  {   /* dfb_pi wants a navigation config even with the navigation off (nav_core.h: 'DFNC', 1, 21 floats, CRC) */
+  {   /* dfb_pi wants a navigation config even with the navigation off ('DFNC', 1, 21 floats, CRC) */
     static uint8_t b[8 + 21 * 4 + 4]; float c[21] = { 0.3f, 0, 0, 0, 0, 0, 0.05f, 0, 0, -0.02f, 1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 5 };
     uint32_t magic = 0x434E4644u, ver = 1; memcpy(b, &magic, 4); memcpy(b + 4, &ver, 4); memcpy(b + 8, c, sizeof c);
     uint32_t crc = rn_crc32(b, 8 + sizeof c); memcpy(b + 8 + sizeof c, &crc, 4);
@@ -157,7 +157,7 @@ int main(int argc, char **argv) {
   pid_t pid = fork();
   if (!pid) {
     dup2(outp[1], 1); dup2(outp[1], 2);
-    execl(dfb, "dfb_pi", "--nav", "/tmp/test_rt_lab.dnc", "--link", name, "--no-navigation", "--port", "14595", "--lab-port", "14594", "--baud", "115200", "--keep-pi", "-", (char *)0);
+    execl(dfb, "dfb_pi", "--nav", "/tmp/test_rt_lab.dnc", "--link", name, "--port", "14595", "--lab-port", "14594", "--baud", "115200", "--keep-pi", "-", (char *)0);
     _exit(1);
   }
   child = pid; signal(SIGINT, stop); signal(SIGTERM, stop);

@@ -154,16 +154,6 @@ function terrainNear(p, r) {
   for (const b of terrainIndex()) if (nearBox(p, r, b)) { if (b.boxes) { for (const x of b.boxes) if (nearBox(p, r, x)) out.push(x); } else out.push(b); }
   return out;
 }
-// How many walls the straight line a→b passes through (sampled at n points): a building or an object counts once.
-function terrainWalls(a, b, n) {
-  const hit = new Set(), d = sub(b, a), items = terrainIndex(),length=nrm(d);
-  if(length>1e-9)items.forEach((x,i)=>{if((x.boxes||[x]).some(b=>(b.mesh||b.body)&&terrainSegmentHit(b,a,scl(d,1/length),length)))hit.add(i);});
-  for (let s = 1; s < n; s++) {
-    const q = add(a, scl(d, s / n));
-    items.forEach((x, i) => { if (nearBox(q, 0, x) && (!x.boxes ? insideBox(q,x) : x.boxes.some(y => insideBox(q,y)))) hit.add(i); });
-  }
-  return hit.size;
-}
 const insideBox = (p, b) => b.body ? insideBox(m3v(b.pose.RT,sub(p,b.pose.origin)),b.body) : b.mesh ? meshInside(b.mesh,sub(p,b.origin)) : p[0] > b.lo[0] && p[0] < b.hi[0] && p[1] > b.lo[1] && p[1] < b.hi[1] && p[2] > b.lo[2] && p[2] < b.hi[2];
 // A sphere of radius r at p against box b: how deep it is and which way is out. Inside the box, the way out
 // is back through the face it came in by (from `prev`, where it was a moment ago), so a fast part pushed
@@ -230,8 +220,3 @@ function terrainShapeRay(b,o,d,far=1e4){
   }return t0;
 }
 
-function terrainSegmentHit(b,o,d,length){
-  if(b.body)return terrainSegmentHit(b.body,m3v(b.pose.RT,sub(o,b.pose.origin)),m3v(b.pose.RT,d),length);
-  if(b.mesh)return meshRayHits(b.mesh,sub(o,b.origin),d,length).some(h=>h.distance>1e-8&&h.distance<length-1e-8);
-  const t=terrainShapeRay(b,o,d,length);return t>1e-8&&t<length-1e-8;
-}

@@ -24,15 +24,13 @@ const roomNavigation = (() => {
     get('Source').textContent=saved.description || '';
     get('Panel').hidden=!grid;
     if (grid) { sizeCanvas(); slice.value=saved.z; draw(); }
-    mapper.el=null;
-    if (d) mapperRender();
     refresh();
   }
   function refresh() {
     if (!owner || owner!==fleet.active) return;
     const run=owner.routeRun;
     const why=!grid?'Choose a map to plan a route.':version==null?'Survey coordinates need World alignment before flight.':
-      version!==roomWorldVersion() || radius!==mapperRadius()?'Reload the snapshot after World or clearance changes.':flyToUnavailable();
+      version!==roomWorldVersion() || radius!==routeRadius()?'Reload the snapshot after World or clearance changes.':flyToUnavailable();
     get('Fly').disabled=!!run || !route || !!why;
     get('Stop').disabled=!run;
     get('Here').disabled=version==null || !!run;
@@ -86,8 +84,8 @@ const roomNavigation = (() => {
     request++;
     endFlyTo("Map changed.");
     version=world?roomWorldVersion():null;
-    if (!map) throw Error('No map available. Check the map reach or start the camera mapper.');
-    radius=mapperRadius();
+    if (!map) throw Error('No map available.');
+    radius=routeRadius();
     planner=roomPlanner(map,radius+(world?trackingMargin:0));
     if (world) planner.trackingFree=roomPlanner(map,radius).free;
     grid=map;source=name;
@@ -100,13 +98,7 @@ const roomNavigation = (() => {
     endFlyTo('Map unavailable.'); grid=planner=route=null; points=[]; refresh();
     get('Panel').hidden=true;get('Source').textContent='';say(e.message);
   }
-  get('World').onclick=()=>{try {load(mapperBuild(S.p,false),'World');} catch(e){error(e);}};
-  get('Seen').onclick=()=>{
-    const st=mapper.st;
-    if (st && (st.ver!==terrain.ver || st.objects!==worldObjects.ver)) return say('Camera grid is stale. Wait for a fresh observation.');
-    try {load(st?.seen && st.map ? {...st.map,cells:st.map.cells.slice()} : null,'Simulated cameras');}
-    catch(e){error(e);}
-  };
+  get('World').onclick=()=>{try {load(worldGrid(S.p),'World');} catch(e){error(e);}};
   get('Open').onclick=()=>get('File').click();
   get('File').onchange=async e=>{
     const file=e.target.files[0]; if (!file) return;
@@ -115,7 +107,7 @@ const roomNavigation = (() => {
     try {
       if (file.size>4000000) throw Error('Map file too large.');
       const bytes=new Uint8Array(await file.arrayBuffer());
-      if (ticket===request) load(readRoomGrid(bytes,crc32),file.name,false);
+      if (ticket===request) load(readRoomGrid(bytes,rnCrc32),file.name,false);
     } catch(err){if(ticket===request) error(err);}
   };
   slice.oninput=draw;

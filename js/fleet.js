@@ -19,9 +19,7 @@ function droneCopy(x, seen = new Map()) {
 }
 const droneSeed = captureDroneState();
 // Template references are captured before boot mutates the first design.
-const droneTemplate = droneCopy({...droneSeed, LAWS:null, RN:null});
-const droneLawDefaults = Object.fromEntries(Object.entries(LAWS).map(([k,L]) => [k,{...L}]));
-const droneRunnerDefaults = {...RN, pool:[], act:null, prev:null, stage:null, samples:{}, sampleN:{}, log:[]};
+const droneTemplate = droneCopy(droneSeed);
 function droneUiActive() { return !fleet.ready || fleet.active === fleet.selected; }
 function droneSwitch(d) {
   if (d === fleet.active) return;
@@ -40,7 +38,7 @@ function droneGraphicsSwitch(d) {
 }
 // Async loaders/timers carry the owning runtime, never whichever drone is selected later.
 window.runDroneCallback = (owner, fn) => {
-  const d = fleet.drones.find(d => d.state.brt === owner || d.state.RN === owner);
+  const d = fleet.drones.find(d => d.state.brt === owner);
   if (d) return withDrone(d,fn);
   if (!fleet.ready) return fn();
 };
@@ -54,17 +52,13 @@ function fleetCanSelect(ownedEdit = false) {
 }
 function fleetRefresh() {
   INST.target = null;
-  cardRefresh.clear(); holderSnap.clear?.(); lawCards.clear(); progCards.clear(); appCards.clear(); APPS_UI.current = null; COMP.built = false; COMP.exErr = null;
+  cardRefresh.clear(); holderSnap.clear?.(); COMP.built = false; COMP.exErr = null;
   HW_UI.open ||= new Set();
   buildComputers(); renderComps(); buildActRows(); frameMassField.refresh(); renderFrameShape();
   spRefs.length=0;buildSp();buildFlightEnvironmentFields();
-  throwFieldRefs.length=0;buildThrowFields();allocFieldRefs.length=0;$('#mixSlot').replaceChildren();buildAllocFields();buildTuning();
-  renderBattery(); syncFlightUi(); syncSp(); syncAllocFields(); setPilotLevel(pilot.level);
-  $('#keepLearn').checked=learnPrefs.keep;$('#holdPulses').checked=learnPrefs.holdPulses;$('#thenCal').checked=throwCfg.thenCalibrate;
-  setLaunch(launchMode,false); for (const f of throwFieldRefs) f(); for (const f of allocFieldRefs) f();
-  matchT = 0; matchCache = []; launchUi.key = ''; GS_UI.built = false; GS_UI.next = 0; GS_UI.logKey = ''; GS_UI.logN = -1; GS_UI.items.clear(); GS_UI.cargoN = -1;
-  $('#designName').value = designs.name; renderUndo(); renderDesigns(); refreshEnvelope(); renderMass(); refreshFormulaStatus();
-  for (const [k,src] of fleet.selected.formulaDrafts) { const card = lawCards.get(k); if (card) card.ta.value = src; }
+  renderBattery(); syncFlightUi(); syncSp(); setPilotLevel(pilot.level);
+  GS_UI.built = false; GS_UI.next = 0;
+  $('#designName').value = designs.name; renderUndo(); renderDesigns(); refreshEnvelope(); renderMass();
   agent.rec = fleet.selected.agentMemory.rec; agent.recNext = fleet.selected.agentMemory.recNext; agent.recLast = fleet.selected.agentMemory.recLast;
   agent.cur = fleet.selected.chat; aiUi.draft = null; agentRender(); updateLive(); renderHealth(); cargoBarSync(); cargoSecSync();
   $('#crash').hidden = !S.crashed; if (S.crashed) $('#crashWhy').textContent = S.crashed;
@@ -91,7 +85,6 @@ function fleetSelect(id) {
 }
 function fleetRememberUi() {
   const d = fleet.selected; if (!d) return;
-  d.formulaDrafts.clear(); for (const [k,c] of lawCards) if (c.ta.value !== LAWS[k].src) d.formulaDrafts.set(k,c.ta.value);
   d.chat = agent.cur; Object.assign(d.agentMemory,{rec:agent.rec,recNext:agent.recNext,recLast:agent.recLast});
 }
 function fleetReleaseControls() { cancelResetHold(); releaseAll(); if (poke.src) pokeEnd(poke.src,false); }
@@ -119,32 +112,27 @@ function fleetSpawn() {
 function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
   if (!fleet.restoring && !fleetCanSelect(ownedEdit)) return null;
   fleetRememberUi(); fleetReleaseControls();
-  const library = {list:designs.list,col:designs.col,where:designs.where}, module = brt.module, runnerModule = RN.module;
+  const library = {list:designs.list,col:designs.col,where:designs.where}, module = brt.module;
   const state = droneCopy(droneTemplate);
-  state.LAWS = Object.fromEntries(Object.entries(droneLawDefaults).map(([k,L]) => [k,{...L}]));
-  state.RN = {...droneRunnerDefaults,module:runnerModule,loading:null,poolPending:0,pool:[],P:null,A:null,act:null,prev:null,stage:null,log:[],samples:{},sampleN:{},trapped:{},steps:{},calls:{},maxSteps:{}};
   state.brt.module = module; Object.assign(state.designs,library);
   state.agentTriggers = saved?.triggers || []; state.agentChat = saved?.chat || null;
   state.setpoint = saved?.setpoint ? {...saved.setpoint} : fleetSpawn();
-  const number = fleet.nextId++, d = {id:saved?.id || 'drone-'+number,name:saved?.name || (PRESETS[key]?.label.replace(/\s*\(.*\)\s*$/,'') || 'Drone')+' '+number,state,graphics:null,formulaDrafts:new Map(),agentMemory:{rec:[],recNext:0,recLast:0},chat:null};
+  const number = fleet.nextId++, d = {id:saved?.id || 'drone-'+number,name:saved?.name || (PRESETS[key]?.label.replace(/\s*\(.*\)\s*$/,'') || 'Drone')+' '+number,state,graphics:null,agentMemory:{rec:[],recNext:0,recLast:0},chat:null};
   d.navigationHost = saved?.navigationHost;
-  d.mapperSettings = saved?.mapperSettings;
   fleet.drones.push(d); droneSwitch(d); fleet.selected = d;
   d.agentMemory = state.agentMemory; d.chat = state.agentChat;
   const g = new THREE.Group(), fx = new THREE.Group(); scene.add(g,fx); g.userData.droneId = d.id;
-  d.graphics = {drone:g,worldFx:fx,headArrow:null,mats:{},rangeVis:new Map(),jointGroups:new Map(),parts:new Map(),pickGroups:new Map(),pendVis:new Map(),ghost:null,cogDot:null,modelRing:null,gravArrow:null,windArrow:null,spMarker:null,trailLine:null,tqNetGlyph:null,tqWantArrow:null,tqRotor:[],droneShown:'',aeroVis:{arrows:[],sm:[]},looseVis:new Map(),reachVis:[]};
+  d.graphics = {drone:g,worldFx:fx,headArrow:null,mats:{},rangeVis:new Map(),jointGroups:new Map(),parts:new Map(),pickGroups:new Map(),pendVis:new Map(),cogDot:null,modelRing:null,gravArrow:null,windArrow:null,spMarker:null,trailLine:null,tqNetGlyph:null,tqRotor:[],droneShown:'',aeroVis:{arrows:[],sm:[]},looseVis:new Map(),reachVis:[]};
   droneGraphicsSwitch(d); buildMaterials(); buildWorldFx();
   if (saved) {
-    applyDesign({...saved.design,environment:null}); Object.assign(radioCfg,saved.radio || {}); Object.assign(radioCfg2,saved.radio2 || {});
-    Object.assign(allocPrefs,saved.allocPrefs || {}); Object.assign(throwCfg,saved.throwCfg || {}); Object.assign(learnPrefs,saved.learnPrefs || {});
-    launchMode = saved.launch === 'throw' ? 'throw' : 'hover'; steerMix.share = saved.mixShare ?? .5;
+    applyDesign({...saved.design,environment:null});
     designLoaded(saved.designId || null,saved.designName || ''); designs.preset = PRESETS[saved.preset] ? saved.preset : null;
   } else {
-    const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery(); cfg.tuning = tuneDefaults(); cfg.speeds = undefined; cfg.programs = []; cfg.apps = []; cfg.software = null;
-    const C = PRESETS[key].computers ? PRESETS[key].computers() : defaultComputers(); if (PRESETS[key].cargoTask) C.boards.find(b=>b.tasks.includes('core')).tasks.push('cargo');
-    cfg.computers = fixComputers(C); cfg.software = designProgram(); mode = p.mode; designLoaded(null,''); designs.preset = key;
+    const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery(); cfg.software = null;
+    const C = PRESETS[key].computers ? PRESETS[key].computers() : defaultComputers();
+    cfg.computers = fixComputers(C); cfg.software = designProgram(); designLoaded(null,''); designs.preset = key;
   }
-  rnLoadWasm(); rnRebuild(); afterLoad(); undo.stack = [designSnap()]; undo.i = 0;
+  afterLoad(); undo.stack = [designSnap()]; undo.i = 0;
   captureDroneState(d.state); captureDroneGraphics(d.graphics); fleetRefresh();
   if (!saved && PRESETS[key].blank && !fleet.restoring) setEditMode(true);
   fleetSave(); return d;
@@ -155,7 +143,6 @@ function fleetRemove(id = fleet.selected?.id) {
   if (d === fleet.selected) fleetSelect(fleet.drones.find(x=>x!==d).id);
   if (fleet.active === d) droneSwitch(fleet.drones.find(x=>x!==d));
   if (fleet.visual === d) droneGraphicsSwitch(fleet.drones.find(x=>x!==d));
-  clearTimeout(d.state.RN.pending);
   for (const group of [d.graphics.drone,d.graphics.worldFx]) { scene.remove(group); disposeGroup(group); }
   for (const material of Object.values(d.graphics.mats)) material.dispose?.();
   fleet.drones = fleet.drones.filter(x=>x!==d); fleetRenderSelector(); fleetSave(); return true;
@@ -163,10 +150,10 @@ function fleetRemove(id = fleet.selected?.id) {
 function fleetResetAll() {
   if (!fleet.ready || !fleetCanSelect()) return false;
   fleetReleaseControls();
-  peerAirReset(); fleet.time=0; fleet.steps=0;worldMotionReset();
+  fleet.time=0; fleet.steps=0;worldMotionReset();
   for (const d of fleet.drones) withDrone(d,()=>{releaseAll();pilot.vref=[0,0,0];resetSim();d.contacts=0;});
-  sndSelectScope(); GS_UI.next=0; launchUi.key='';
-  $('#crash').hidden=true;$('#liftoff').hidden=true;updateLive();
+  sndSelectScope(); GS_UI.next=0;
+  $('#crash').hidden=true;updateLive();
   if (fleet.selected) {renderHealth();cargoBarSync();cargoSecSync();}
   fleetSave(); return true;
 }
@@ -210,16 +197,16 @@ function fleetTheme() {
 function fleetSnapshot() {
   if (fleet.active) captureDroneState(fleet.active.state);
   return {v:1,selected:fleet.selected?.id || null,nextId:fleet.nextId,mapId:maps.current,terrain:{kind:terrain.kind,seed:terrain.seed},objects:worldObjectsSnapshot(),seeds:{...worldSeeds},environment:{...envr},drones:fleet.drones.map(d=>{
-    const s=d.state;
-    return {id:d.id,name:d.name,navigationHost:d.navigationHost,mapperSettings:d.mapper?.cfg || d.mapperSettings,setpoint:{...s.setpoint},design:{frame:s.cfg.frame.mass,frameShape:{...s.cfg.frame},comps:s.cfg.comps,mode:s.mode,battery:s.cfg.battery,computers:s.cfg.computers,tuning:s.cfg.tuning,speeds:s.cfg.speeds,programs:s.cfg.programs||[],apps:s.cfg.apps||[],software:s.cfg.software||null,laws:Object.fromEntries(Object.entries(s.LAWS).filter(([,L])=>L.src!==L.defSrc).map(([k,L])=>[k,L.src]))},radio:{...s.radioCfg},radio2:{...s.radioCfg2},allocPrefs:{...s.allocPrefs},throwCfg:{...s.throwCfg},learnPrefs:{...s.learnPrefs},launch:s.launchMode,mixShare:s.steerMix.share,designId:s.designs.cur,designName:s.designs.name,preset:s.designs.preset,triggers:s.agentTriggers.map(({fired,last,was,...t})=>t),chat:s.agentChat};
+    const s=d.state, {environment,...design}=withDrone(d,designOf);   // (the environment is the world's)
+    return {id:d.id,name:d.name,navigationHost:d.navigationHost,setpoint:{...s.setpoint},design,designId:s.designs.cur,designName:s.designs.name,preset:s.designs.preset,triggers:s.agentTriggers.map(({fired,last,was,...t})=>t),chat:s.agentChat};
   })};
 }
 function fleetSave() {
   if (!fleet.ready || fleet.restoring) return;
-  try { localStorage.setItem(FLEET_LS,JSON.stringify(fleetSnapshot())); } catch (_) { fleetNotice('World could not be saved in this browser. Save important designs to files.'); }
+  try { localStorage.setItem(FLEET_LS,JSON.stringify(fleetSnapshot())); } catch (e) { fleetNotice(`The world could not be saved in this browser (${e.message}). Save important designs to files.`); }
 }
 function fleetInit() {
-  const d = {id:'drone-1',name:designs.name || PRESETS[designs.preset]?.label.replace(/\s*\(.*\)\s*$/,'') || 'Drone 1',state:captureDroneState(),graphics:captureDroneGraphics(),formulaDrafts:new Map(),agentMemory:{rec:agent.rec,recNext:agent.recNext,recLast:agent.recLast},chat:agent.cur};
+  const d = {id:'drone-1',name:designs.name || PRESETS[designs.preset]?.label.replace(/\s*\(.*\)\s*$/,'') || 'Drone 1',state:captureDroneState(),graphics:captureDroneGraphics(),agentMemory:{rec:agent.rec,recNext:agent.recNext,recLast:agent.recLast},chat:agent.cur};
   drone.userData.droneId = d.id; fleet.drones=[d]; fleet.selected=fleet.active=fleet.visual=d; fleet.nextId=2; fleet.ready=true;
   d.agentMemory=d.state.agentMemory;
   for (const t of agent.threads) if (!t.droneId) t.droneId=d.id;
@@ -253,7 +240,7 @@ function fleetSelectionUi() {
   const world = !fleet.selected;
   $('.app').classList.toggle('world-view',world); $('.work').classList.toggle('world-view',world);
   $('#airframe').hidden=world; $('#telemetry').hidden=world; $('#worldPanel').hidden=!world;
-  for (const id of ['tEdit','tFollow','tChase','resetBtn','designShare','liveBtn','launchHover','launchThrow']) $('#'+id).disabled=world;
+  for (const id of ['tEdit','tFollow','tChase','resetBtn','designShare','liveBtn']) $('#'+id).disabled=world;
   if (world) for (const id of ['crash','liftoff']) $('#'+id).hidden=true;
 }
 let worldCollapsed=false;

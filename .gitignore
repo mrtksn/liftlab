@@ -1,33 +1,20 @@
 .DS_Store
 node_modules/
-runner/runner.wasm
 __pycache__/
-runner/bench/build/
-runner/bench/sdkconfig
-runner/bench/sdkconfig.old
 .venv/
 runner/signalbench/build/
 runner/signalbench/sdkconfig
 runner/signalbench/sdkconfig.old
 runner/fc/board.wasm
-runner/pi/pi_nav
-runner/pi/test_pi_nav
 runner/pi/dfb_pi
 runner/pi/dfb_flow
-runner/pi/test_dfb_pi
-runner/pi/test_pi_sticks_e2e
 runner/fc/esp32/build/
 runner/fc/esp32/sdkconfig
 runner/fc/esp32/sdkconfig.old
-runner/fc/test_fc
-runner/fc/test_nav
-runner/fc/test_tlm
-runner/ground/dfb_ground
-runner/ground/test_ground
-runner/ground/test_ground_e2e
-runner/ground/esp32/build/
-runner/ground/esp32/sdkconfig
-runner/ground/esp32/sdkconfig.old
+runner/link/dfb_link
+runner/link/esp32/build/
+runner/link/esp32/sdkconfig
+runner/link/esp32/sdkconfig.old
 captures/room-surveys/
 
 # Private and local-only: recordings, chat exports, tool state, caches, third-party documents

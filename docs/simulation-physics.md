@@ -54,9 +54,7 @@ Contact sliding force is bounded by normal load. Contacts with zero normal force
 
 ## Allocation, diagnostics and smooth playback
 
-The hover envelope and thrust/weight display use driver ceilings, actual voltage/density and motor temperature. The browser flight core receives ceilings through its existing settings API in reference-voltage thrust coordinates, preserving supervisor limits, motor removals and servo fault settings. Unchanged caps are not repeatedly submitted. The core retains its existing throttle-curve prior/learned effectiveness; these bounds are not a new physically exact allocation map. Collective feasibility accounts for governor speed, motor load and available duty.
-
-**This allocator integration is browser-side.** Native firmware, radio framing and schemas are unchanged; allocation-aware physical MOSFET ceilings remain a native follow-up. Exported descriptions use the new reference rating/torque/power; they do not embed the browser plant profiles or replace hardware calibration. Changing the plant in flight still requires a reset to give the core a new airframe description, as before.
+The hover envelope and thrust/weight display use driver ceilings, actual voltage/density and motor temperature. The simulated drone flies the design's own flight program (docs/fc-runtime.md), the same one the real drone runs; these ceilings limit what its motor outputs can produce, they are not a physically exact allocation map. Collective feasibility accounts for governor speed, motor load and available duty. They do not replace hardware calibration.
 
 Airframe → **Flight physics** displays battery amps/power, motor electrical/shaft power, device draw, thrust per battery watt, weight/disk area, density, RPM/Mach and warnings. Thrust per watt is a lifting metric, not thermodynamic propulsive efficiency; shaft power includes acceleration work. Summed disk area does not correct overlap or tilt. **Frame timing** reports rolling 240-frame FPS, actual simulation rate and CPU/frame-interval percentiles; CPU timers do not measure asynchronous GPU execution.
 

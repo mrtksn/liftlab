@@ -20,12 +20,7 @@
  *                             its answer comes as a report (the log, and status: "the ESP32 said")
  *       readout               the ESP32's settings, whole, into esp32.txt here (LiftLab's Compare with the drone)
  *       file/fd/fget/wiring/restart   the design's files (design_line below)
- *     The commands of the flight stack this replaced (arm, takeoff, sticks, motor, calibrate, autotune ...) are
- *     answered: not any more, the runtime's program flies it.
  *   - Room Survey (survey/pi_drone_camera.py): each rangefinder reading to 127.0.0.1:14683.
- *
- * Its options from before (--airframe, --pi, --radio, --bind, --no-navigation, --tuning ...: the Pi suite's
- * liftlab.conf may still have them) are taken and not used, with a word on standard error.
  *
  * Build:  sh runner/pi/build.sh
  * Run:    ./dfb_pi --link /dev/serial0 --baud 921600 [--nav drone.dnc] [--range tof250:/dev/i2c-1:0x52]
@@ -83,7 +78,7 @@ static int open_serial(const char *dev, int baud) {
   return fd;
 }
 
-/* The flow sensor's mount from the design's navigation file (nav_core.h: 'DFNC', 1, then 21 floats: mass, the
+/* The flow sensor's mount from the design's navigation file ('DFNC', 1, then 21 floats: mass, the
  * barometer's and the fix's places, the flow sensor's place (3) and its mount (9, sensor → body; its scale and
  * mirroring undone in it too, so not always a rotation: js/flow-cal.js matrix), top speed, references;
  * its CRC-32). 0, or −1 with why. */
@@ -296,7 +291,6 @@ static int design_line(const char *s, int running, double t, char *reply, int rn
              *kept ? " (kept as they are: " : "", kept, *kept ? ")" : "", bad ? " (skipped lines that aren't KEY=VALUE)" : "");
     return 1;
   }
-  if (!strncmp(s, "airframe", 8) && (!s[8] || s[8] == ' ')) { snprintf(reply, (size_t)rn, "airframe: not any more: the ESP32 runs the project's program, which has its airframe in it"); return 1; }
   if (!strcmp(s, "restart")) {
     if (running) { snprintf(reply, (size_t)rn, "restart: not while the ESP32's program runs (Stop it in the IDE first)"); return 1; }
     restart_t = t; snprintf(reply, (size_t)rn, "restart: the Pi's software starts again in a second, with this folder's files (the flight logs in its memory are lost)");
@@ -320,25 +314,6 @@ static int power_from_report(const char *r, char *out, size_t n) {
   return 1;
 }
 
-/* The commands of the flight stack that ran here before the runtime: what they get now. */
-static const char *const RETIRED_CMDS[] = { "arm", "disarm", "takeoff", "land", "goto", "move", "heading", "hold", "home", "sticks",
-  "motor", "motors", "calibrate", "stop", "learned", "description", "keep", "throw", "learning", "health", "autotune", "fleet",
-  "pickup", "latch", "latches", "spintest", "lifttest", "safety", "level", "imucal", "map", "mapfix", "mapanchor", "mapguard", "cpu" };
-static int retired_cmd(const char *s, char *reply, int rn) {
-  char w[16]; if (sscanf(s, "%15s", w) != 1) return 0;
-  for (unsigned i = 0; i < sizeof RETIRED_CMDS / sizeof *RETIRED_CMDS; i++) if (!strcmp(w, RETIRED_CMDS[i])) {
-    snprintf(reply, (size_t)rn, "%s: not any more: the ESP32 runs the project's program, which flies it (LiftLab: its controls, Run, Stop motors); "
-             "settings to the ESP32 go as esp32 LINE", w);
-    return 1;
-  }
-  return 0;
-}
-/* The options of the flight stack that ran here before: taken (with their value) and not used. */
-static const char *const RETIRED_FLAGS[] = { "--no-learning", "--no-supervisor", "--no-navigation" };
-static const char *const RETIRED_OPTS[] = { "--mqtt-id", "--gps", "--gps-baud", "--tuning", "--airframe", "--pi", "--crsf", "--radio-dev",
-  "--radio", "--elrs", "--radio2", "--radio2-dev", "--bind", "--nrf-spi", "--nrf-ce", "--radio-port", "--hook", "--fleet-origin",
-  "--latch", "--latch-us", "--takeoff-height" };
-
 /* The flight log (flight_log.h): what crosses here, in this computer's memory. */
 static flog FLOG;
 static void log_record(int type, const void *p, uint32_t n, double t) {   /* (the tap's records: the ESP32's own are taken as they come) */
@@ -346,7 +321,6 @@ static void log_record(int type, const void *p, uint32_t n, double t) {   /* (th
 }
 static void log_msg(int fd, const struct sockaddr_in *from, const uint8_t *d, int n, double t) { flog_msg(&FLOG, fd, from, d, n, t); }
 static void log_tx_tap(const uint8_t *fr, uint32_t len) {               /* every frame to the ESP32 */
-  lab_tx_tap(fr, len);
   if (!FLOG.on || len < 11 || fr[0] != 'D' || fr[1] != 'F') return;
   uint32_t n; memcpy(&n, fr + 3, 4); if (n + 11 > len) return;
   const uint8_t *p = fr + 7;
@@ -364,12 +338,7 @@ int main(int argc, char **argv) {
   if (survey_fd >= 0) fcntl(survey_fd, F_SETFL, O_NONBLOCK);
   const char *link_dev = "/dev/serial0", *nav_path = 0, *range_spec = 0;
   int baud = 921600, port = 14560, lab_port = LAB_PORT, log_mb = FLOG_DEFAULT_MB;
-  char unused[400] = "";
   for (int i = 1; i < argc; i++) {
-    int retired = 0;
-    for (unsigned k = 0; k < sizeof RETIRED_FLAGS / sizeof *RETIRED_FLAGS; k++) if (!strcmp(argv[i], RETIRED_FLAGS[k])) retired = 1;
-    for (unsigned k = 0; k < sizeof RETIRED_OPTS / sizeof *RETIRED_OPTS; k++) if (!strcmp(argv[i], RETIRED_OPTS[k])) retired = 2;
-    if (retired) { snprintf(unused + strlen(unused), sizeof unused - strlen(unused), " %s", argv[i]); if (retired == 2 && i + 1 < argc) i++; continue; }
     if (i + 1 >= argc) { fprintf(stderr, "%s: what?\n", argv[i]); return 2; }
     if (!strcmp(argv[i], "--link")) link_dev = argv[++i];
     else if (!strcmp(argv[i], "--baud")) baud = atoi(argv[++i]);
@@ -385,8 +354,6 @@ int main(int argc, char **argv) {
                       "              [--log-mb 10 (the flight log's most memory, in MB; LiftLab's card sets it too; 0: no logs)]\n"); return 2;
     }
   }
-  if (*unused) fprintf(stderr, "not used any more (the runtime's program does what they did):%s\n", unused);
-  if (!strncmp(link_dev, "mqtt://", 7)) { fprintf(stderr, "--link mqtt://: the ESP32's runtime firmware talks by its UART only (--link /dev/serial0)\n"); return 2; }
   static tof250_pi RF;                   /* the downward rangefinder on this Pi's I²C (range_tof250.h), beside the flow camera */
   if (range_spec && tof250_parse(&RF, range_spec)) { fprintf(stderr, "%s\n", RF.why); return 2; }
   flow_mount FM; memset(&FM, 0, sizeof FM);
@@ -397,7 +364,7 @@ int main(int argc, char **argv) {
   int udp = socket(AF_INET, SOCK_DGRAM, 0);
   struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
   if (udp >= 0 && bind(udp, (struct sockaddr *)&addr, sizeof addr)) { perror("udp"); close(udp); udp = -1; }
-  static lab_tap LAB; lab_open(&LAB, lab_port, (uint32_t)baud, 1); lab_tapped = &LAB; tx_tap = log_tx_tap;
+  static lab_tap LAB; lab_open(&LAB, lab_port, (uint32_t)baud, 1); tx_tap = log_tx_tap;
   flog_init(&FLOG, log_mb); lab_log = log_record; lab_log_msg = log_msg;
   lab_pi_load = pir_load; lab_pi_knobs = pir_knobs; lab_pi_ctl = pir_ctl; lab_pi_unload = pir_unload;
   pir_keep_load();
@@ -462,12 +429,10 @@ int main(int argc, char **argv) {
       static double lab_pi_t;
       if (lab_listening(&LAB, t) && t - lab_pi_t >= 0.02) {
         lab_pi_t = t;
-        float s[LAB_PI_N] = {   /* (13 on: what the navigation that ran here made of them; now nothing) */
+        float s[LAB_PI_N] = {
           range_spec ? 1.0f : 0.0f, RF.range, RF.t > 0 ? (float)(t - RF.t) : -1.0f,
           FI.n > 0 ? 1.0f : 0.0f, FI.last.f[0], FI.last.f[1], FI.last.q, FI.n ? (float)(t - FI.t_rx) : -1.0f,
           FI.tex, FI.resid, FI.mean, FI.exp_ms, FI.gain };
-        for (int i = 13; i < LAB_PI_N; i++) s[i] = 0;
-        s[22] = NAN;
         lab_record(&LAB, LAB_PI, s, sizeof s, t, 0);
       }
     }
@@ -543,8 +508,7 @@ int main(int argc, char **argv) {
             if (strlen(line) > 126) snprintf(reply, sizeof reply, "esp32 LINE: a settings line of at most 126 characters");
             else if (!strcmp(line, "reboot") && running) snprintf(reply, sizeof reply, "esp32 reboot: not while its program runs (Stop it in the IDE first)");
             else { setting_send(link, line); snprintf(reply, sizeof reply, "to the ESP32: %s (its answer: status, or the log)", line); }
-          } else if (!retired_cmd(s, reply, (int)sizeof reply))
-            snprintf(reply, sizeof reply, "? status | power | sleep | wake | autosleep on/off/SECONDS | height | flow | flowcal | esp32 LINE | readout | wiring | restart | fget NAME");
+          } else snprintf(reply, sizeof reply, "? status | power | sleep | wake | autosleep on/off/SECONDS | height | flow | flowcal | esp32 LINE | readout | wiring | restart | fget NAME");
           if (k == 1) printf("%s\n", reply);
           else if (*reply) sendto(udp, reply, strlen(reply), 0, (struct sockaddr *)&from, fl);
         }

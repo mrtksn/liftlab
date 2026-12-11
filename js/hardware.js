@@ -24,7 +24,7 @@ const PI_GPIO_PINS = [2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,
 function hardwareOwner(C, c) {
   const p = C.wiring && C.wiring.parts && C.wiring.parts[c.id];
   if (p && Object.prototype.hasOwnProperty.call(p,'board')) return C.boards.find(b => b.id === p.board) || null;
-  const task = c.type === 'latch' ? 'cargo' : c.type === 'sensor' && ['fix','flow'].includes(c.kind) ? 'nav' : 'core';
+  const task = c.type === 'sensor' && ['fix','flow'].includes(c.kind) ? 'nav' : 'core';
   return C.boards.find(b => b.tasks.includes(task)) || null;
 }
 function hardwarePart(C, c, comps) {
@@ -324,41 +324,28 @@ function pmonSetting(C, comps) {
 const dividerResistors = r => ({ r1: 100, r2: r > 1 ? Math.round(100 / (r - 1) * 10) / 10 : Infinity });
 // The links between onboard boards: every other board with duties talks to the flight control's board over a serial
 // link (921600 baud). On a Pi: its UART on GPIO 14/15 (/dev/serial0) or a USB serial adapter, to the ESP's UART0.
-const LINK_CARRIES = { nav: 'navigation: attitude and sensors up 100 times a second, the acceleration and heading wanted down',
-  learn: 'learning: flight data up (up to 200 times a second), test moves and the learned model down',
-  super: 'health supervisor: flight data up, flight limits and motor and servo states down',
-  tlm: 'radio: the receiver\'s channels and the telemetry', cargo: 'cargo: latch commands and what they hold' };
+const LINK_CARRIES = { nav: 'navigation: attitude and sensors up 100 times a second, the levels it wants down' };
 function boardLinks(C, comps = typeof cfg !== 'undefined' ? cfg.comps : []) {
   const core = C.boards.find(b => b.tasks.includes('core')); if (!core) return [];
   const wired = b => comps.some(c => ['motor', 'joint', 'sensor', 'latch'].includes(c.type) && hardwareOwner(C, c) === b);   // (a board with only devices on it: a sensor board)
   return C.boards.filter(b => b !== core && (b.tasks.length || wired(b))).map(b => {
     const fl = fcLinkPins(C, core), link = fl && [fl.tx, fl.rx], bus = hardwareBus(C, b), pi = b.kind.startsWith('pi');
-    const port = bus.linkPort || '/dev/serial0', gpio = port === '/dev/serial0', mqtt = pi && bus.linkTransport === 'mqtt';
-    if (mqtt) {
-      const cs = hardwareBus(C, core), coreEnd = cs.wifiSsid ? 'Wi-Fi station on ' + cs.wifiSsid : 'Wi-Fi station (network not set)';
-      return { a: core, b, pi, port: mqttLinkUrl(C, b), transport: 'mqtt', broker: bus.mqttBroker, ends: [{ board: core, text: coreEnd + ' → broker ' + (bus.mqttHost || '?') + ':' + bus.mqttPort }, { board: b, text: (bus.mqttBroker === 'here' ? 'runs the broker (mosquitto)' : 'a client of the broker') + ' · ' + bus.mqttPrefix + '/link/…' }],
-        wires: [], baud: 0, carries: [...b.tasks.map(t => LINK_CARRIES[t]).filter(Boolean)], supported: !!link && boardHasNet(C, b),
-        note: !link ? core.name + ' has no MQTT link support (not an ESP32).' : !boardHasNet(C, b) ? b.name + ' has no network: it can\'t reach the broker.' : '' };
-    }
+    const port = bus.linkPort || '/dev/serial0', gpio = port === '/dev/serial0';
     const ends = !pi ? null : [
       { board: core, text: link ? fl.uart + ' · GPIO ' + link[0] + ' (TX), GPIO ' + link[1] + ' (RX)' : 'no UART pins for this chip' },
       { board: b, text: gpio ? port + ' · GPIO 14 (TX), GPIO 15 (RX)' : port + ' · USB serial adapter (no Pi GPIO)' }];
     const nm = (x, g) => (typeof boardGpioName === 'function' && boardGpioName(C, x, g)) || 'GPIO ' + g;   // (the board's own name for it, with the header pin)
     const wires = !pi || !link ? [] : gpio ? [core.name + ' ' + nm(core, link[0]) + ' TX → ' + b.name + ' ' + nm(b, 15) + ' RX', b.name + ' ' + nm(b, 14) + ' TX → ' + core.name + ' ' + nm(core, link[1]) + ' RX', 'GND ↔ GND']
       : [core.name + ' GPIO ' + link[0] + ' (TX) → adapter RX', 'adapter TX → ' + core.name + ' GPIO ' + link[1] + ' (RX)', 'adapter GND ↔ ' + core.name + ' GND', 'adapter USB → ' + b.name + ' (' + port + ')'];
-    return { a: core, b, pi, port, transport: 'serial', ends, wires, baud: 921600, carries: [...b.tasks.map(t => LINK_CARRIES[t]).filter(Boolean), ...(wired(b) && comps.some(c => c.type === 'sensor' && hardwareOwner(C, c) === b) ? ['sensor readings: the topics of the sensors wired to it, as the other board asks for them'] : [])],
+    return { a: core, b, pi, port, ends, wires, baud: 921600, carries: [...b.tasks.map(t => LINK_CARRIES[t]).filter(Boolean), ...(wired(b) && comps.some(c => c.type === 'sensor' && hardwareOwner(C, c) === b) ? ['sensor readings: the topics of the sensors wired to it, as the other board asks for them'] : [])],
       supported: pi && !!link, note: !pi ? 'A link between two microcontrollers is simulated; there is no wiring recipe for it yet.' : !link ? core.name + ' has no UART pins for the link.' : '' };
   });
 }
 function hardwareBus(C,b) {
   const p = ESP_PROFILES[b.kind], s = C.wiring && C.wiring.boards && C.wiring.boards[b.id] || {};
-  return { sda: p ? p.i2c[0] : 2, scl: p ? p.i2c[1] : 3, brushedHz:20000, escHz: 400, escMin: 1000, escMax: 2000, escStop: 0, escCellsMin: 1, escCellsMax: 8, batteryPin:-1, batteryDivider:11, batteryDivider2:2, crsfRx:-1, crsfTx:-1, fcLinkTx:-1, fcLinkRx:-1, nrfPins:[-1,-1,-1,-1,-1],
-    linkTransport: 'serial', mqttHost: '', mqttPort: 1883, mqttPrefix: 'liftlab', mqttBroker: 'here', net: b.kind !== 'pizero', wifiSsid: '', ...s };
+  return { sda: p ? p.i2c[0] : 2, scl: p ? p.i2c[1] : 3, brushedHz:20000, escHz: 400, escMin: 1000, escMax: 2000, escStop: 0, escCellsMin: 1, escCellsMax: 8, batteryPin:-1, batteryDivider:11, batteryDivider2:2, fcLinkTx:-1, fcLinkRx:-1,
+    ...s };
 }
-// The link between a companion board and the flight controller: the serial line (UART wires or a USB adapter), or an
-// MQTT broker over a network (runner/fc/mqtt_min.h): one link frame a message on PREFIX/link/to-fc and
-// PREFIX/link/from-fc. The flight controller joins a Wi-Fi network as a station for it (its UART stays: USB). The broker
-// runs on the companion (mosquitto on the Pi: one Wi-Fi hop) or elsewhere on the network (a laptop, a router: two).
 // The flight controller's end of the companion's serial link: UART0, shared with the USB port (the chip's fixed
 // pins), or a UART of its own on pins you pick (fcLinkTx/fcLinkRx; firmware link_uart=TX,RX), so the wires can take
 // the shortest way and USB stays free for the console. {tx, rx, own, uart}, or null for a chip without a link profile.
@@ -367,57 +354,23 @@ function fcLinkPins(C, core) {
   const s = hardwareBus(C, core), own = !!p.linkUart && s.fcLinkTx >= 0 && s.fcLinkRx >= 0;
   return own ? { tx: s.fcLinkTx, rx: s.fcLinkRx, own: true, uart: 'UART1' } : { tx: p.link[0], rx: p.link[1], own: false, uart: 'UART0 (shared with USB)' };
 }
-const LINK_TRANSPORTS = { serial: 'Serial (UART wires or a USB adapter)', mqtt: 'MQTT broker over a network' };
-const linkMqtt = (C, b) => !ESP_PROFILES[b.kind] && hardwareBus(C, b).linkTransport === 'mqtt';
-const boardHasNet = (C, b) => !!ESP_PROFILES[b.kind] || !!hardwareBus(C, b).net;   // (an original Pi Zero has none: a Zero W, 2 W, or a USB adapter has)
-const mqttLinkUrl = (C, b) => { const s = hardwareBus(C, b); return 'mqtt://' + s.mqttHost + (s.mqttPort !== 1883 ? ':' + s.mqttPort : '') + '/' + s.mqttPrefix; };
-const mqttHostOk = s => typeof s === 'string' && /^[A-Za-z0-9.-]{1,47}$/.test(s);
-const mqttPrefixOk = s => typeof s === 'string' && s.length > 0 && s.length < 48 && !/^\/|\/$|[\s+#]|[^\x21-\x7e]/.test(s);
-function mqttLinkErrors(C, b) {   // the companion's end of an MQTT link: its settings and its network
-  const s = hardwareBus(C, b), e = [];
-  if (!boardHasNet(C, b)) e.push(b.name + ': no network for the MQTT link. The original Pi Zero has no Wi-Fi: use a Zero W or 2 W, or a USB Wi-Fi or Ethernet adapter, and mark it as having a network');
-  if (!mqttHostOk(s.mqttHost)) e.push('MQTT link: the broker\'s address or name (e.g. 192.168.1.100, or the Pi\'s own address when it runs the broker)');
-  if (!Number.isInteger(s.mqttPort) || s.mqttPort < 1 || s.mqttPort > 65535) e.push('MQTT link: a broker port from 1 to 65535');
-  if (!mqttPrefixOk(s.mqttPrefix)) e.push('MQTT link: a topic prefix of up to 47 characters, no spaces, + or #, no / at either end');
-  if (!['here', 'elsewhere'].includes(s.mqttBroker)) e.push('MQTT link: where the broker runs');
-  return e;
-}
 function hardwareInputPins(kind) { const p=ESP_PROFILES[kind];return !p?PI_GPIO_PINS:kind==='esp32'?[...p.pins,34,35,36,37,38,39]:p.pins; }
 function hardwarePinClaims(C,comps,b) {
   const bus=hardwareBus(C,b),claims=[];
-  if(ESP_PROFILES[b.kind]) claims.push({pin:bus.sda,name:'I²C SDA',key:'sda'},{pin:bus.scl,name:'I²C SCL',key:'scl'},{pin:bus.batteryPin,name:'Battery ADC',key:'battery'},{pin:bus.batteryPin2??-1,name:'Second pack ADC',key:'battery2'},{pin:bus.crsfRx,name:'Receiver RX',key:'rx'},{pin:bus.crsfTx,name:'Receiver TX',key:'tx'});
+  if(ESP_PROFILES[b.kind]) claims.push({pin:bus.sda,name:'I²C SDA',key:'sda'},{pin:bus.scl,name:'I²C SCL',key:'scl'},{pin:bus.batteryPin,name:'Battery ADC',key:'battery'},{pin:bus.batteryPin2??-1,name:'Second pack ADC',key:'battery2'});
   if(ESP_PROFILES[b.kind]&&b.tasks.includes('core')){const fl=fcLinkPins(C,b);if(fl.own)claims.push({pin:fl.tx,name:'Companion link TX',key:'fcLinkTx'},{pin:fl.rx,name:'Companion link RX',key:'fcLinkRx'});}
   else { if(comps.some(c=>c.type==='sensor' && I2C_SENSOR_KINDS.includes(c.kind) && hardwareOwner(C,c)===b)) claims.push({pin:bus.sda,name:'I²C SDA',key:'sda'},{pin:bus.scl,name:'I²C SCL',key:'scl'});
-    if(b.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t)) && bus.linkTransport!=='mqtt' && (!bus.linkPort || bus.linkPort==='/dev/serial0')) claims.push({pin:14,name:'Flight-controller serial TX',key:'linkTx'},{pin:15,name:'Flight-controller serial RX',key:'linkRx'});
+    if(b.tasks.includes('nav') && (!bus.linkPort || bus.linkPort==='/dev/serial0')) claims.push({pin:14,name:'Flight-controller serial TX',key:'linkTx'},{pin:15,name:'Flight-controller serial RX',key:'linkRx'});
     for(const c of comps.filter(c=>c.type==='sensor'&&c.kind==='fix')){const p=hardwarePart(C,c,comps);if(p.board===b.id && p.port==='/dev/serial0')claims.push({pin:14,name:c.name+' UART TX',key:'gpsTx'+c.id},{pin:15,name:c.name+' UART RX',key:'gpsRx'+c.id});}
-    if(bus.receiverPort==='/dev/serial0')claims.push({pin:14,name:'Receiver UART TX',key:'rxTx'},{pin:15,name:'Receiver UART RX',key:'rxRx'});
+    if(b.tasks.includes('nav'))for(const l of linksOn(C)){
+      const name=LINK_KINDS[l.kind].label;
+      if(l.port==='/dev/serial0')claims.push({pin:14,name:name+' TX',key:'radioTx',link:l.kind},{pin:15,name:name+' RX',key:'radioRx',link:l.kind});
+      if(l.port?.startsWith('/dev/spidev'))[[11,'SCK'],[10,'MOSI'],[9,'MISO'],[l.port.endsWith('.1')?7:8,'CSN'],[l.ce,'CE']].forEach(([pin,n])=>claims.push({pin,name:name+' '+n,key:'radio'+n,link:l.kind}));
+    }
   }
-  if(ESP_PROFILES[b.kind] && b.tasks.includes('tlm') && radioHas('nrf24') && Array.isArray(bus.nrfPins)) ['SCK','MOSI','MISO','CSN','CE'].forEach((n,i)=>claims.push({pin:bus.nrfPins[i],name:'nRF24L01 '+n,key:'nrf'+i}));
-  for(const c of comps) if(['motor','joint','latch'].includes(c.type)) { const p=hardwarePart(C,c,comps);if(p.board===b.id)claims.push({pin:p.pin,name:c.name,key:'part'+c.id}); }
+  for(const c of comps) if(['motor','joint'].includes(c.type)) { const p=hardwarePart(C,c,comps);if(p.board===b.id)claims.push({pin:p.pin,name:c.name,key:'part'+c.id}); }
   if(ESP_PROFILES[b.kind]) for(const c of comps.filter(c=>c.type==='sensor'&&c.kind==='imu')) { const p=hardwarePart(C,c,comps);if(p.board===b.id&&Number.isInteger(p.powerPin)&&p.powerPin>=0)claims.push({pin:p.powerPin,name:c.name+' power',key:'imupow'+c.id}); }
   return claims.filter(x=>x.pin>=0);
-}
-function piLatchSettings(C,comps,b) {
-  return comps.filter(c=>c.type==='latch').map(c=>{const p=hardwarePart(C,c,comps);return p.board!==b.id || p.pin<0?'dry':p.driver==='pwm'?'pwm'+(p.pin===19?1:0):'gpio'+p.pin;}).join(',');
-}
-function groundHardware(C) {
-  const p=ESP_PROFILES[C.ground.kind];if(!p)return null;
-  const defaults=Object.fromEntries(p.ground.split('\n').map(line=>{const [,key,value]=/^set (\w+)=(.*)$/.exec(line);return [key,value.split(',').map(Number)];}));
-  const nrf=radioHas('nrf24'), g={...defaults,...(nrf?{nrf24:[-1,-1,-1,-1,-1]}:{}),...C.ground.wiring};   // (an nRF24L01's pins: SCK, MOSI, MISO, CSN, CE, while it's the link)
-  if(!nrf)delete g.nrf24;
-  return g;
-}
-const groundPinList=(C,key,i)=>{const p=ESP_PROFILES[C.ground.kind];return ['roll','pitch','throttle','yaw'].includes(key)?p.adc:['tx','buzzer','led'].includes(key)||(key==='nrf24'&&i!==2)?[...p.pins,...(key==='led'&&C.ground.kind==='esp32'?[2]:[])]:hardwareInputPins(C.ground.kind);};
-function groundHardwareSettings(C, radio=hardwareRadio()) { const g=groundHardware(C);return [...Object.entries(g||{}).map(([key,v])=>'set '+key+'='+(key==='nrf24'&&v.some(x=>x<0)?'-1':v.join(','))),...(g&&!g.nrf24?['set nrf24=-1']:[]),...radioSettingLines(radio).map(l=>'set '+l)].join('\n')+'\nset latch=arm,fly\nsave\nreboot'; }
-function groundHardwareErrors(C) {
-  const g=groundHardware(C),p=ESP_PROFILES[C.ground.kind],errors=[],used=new Map();if(!g)return errors;
-  for(const [key,values] of Object.entries(g)) for(const [i,pin] of values.map((v,i)=>[i,v]).filter(([i,v])=>values.indexOf(v)===i)) {
-    const pins=groundPinList(C,key,i);
-    if(!Number.isInteger(pin)|| (pin>=0&&!pins.includes(pin)) || (key==='tx'&&pin<0))errors.push('Command module '+key+': unavailable GPIO '+pin);
-    if(key==='nrf24'&&pin<0)errors.push('Command module nRF24L01: pick all five pins (SCK, MOSI, MISO, CSN, CE)');
-    if(pin>=0){if(used.has(pin))errors.push('Command module GPIO '+pin+': '+used.get(pin)+' and '+key+' overlap');used.set(pin,key);}
-  }
-  return errors;
 }
 function hardwarePlan(C, comps, b) {
   const profile = ESP_PROFILES[b.kind], bus = hardwareBus(C,b), errors = [], warnings = [], motors = [], servos = [], sensors = {};
@@ -472,8 +425,6 @@ function hardwarePlan(C, comps, b) {
     if(!Number.isFinite(bus.batteryDivider)||bus.batteryDivider<1||bus.batteryDivider>30)errors.push('Battery voltage: divider ratio must be 1–30');
     if(bus.batteryPin2>=0 && !profile.adc.includes(bus.batteryPin2))errors.push('Second pack voltage: choose an available ADC1 GPIO');
     if(bus.batteryPin2>=0 && (!Number.isFinite(bus.batteryDivider2)||bus.batteryDivider2<1||bus.batteryDivider2>30))errors.push('Second pack voltage: divider ratio must be 1–30');
-    if((bus.crsfRx>=0)!==(bus.crsfTx>=0))errors.push('Receiver: assign both RX and TX, or disconnect both');
-    if(bus.crsfRx>=0 && (!hardwareInputPins(b.kind).includes(bus.crsfRx)||!profile.pins.includes(bus.crsfTx)))errors.push('Receiver: unavailable RX/TX GPIO');
     { const I = pmonIssues(C, comps, sensors); errors.push(...I.errors); warnings.push(...I.warnings); }
     if (sensors.tof) for (const kind of ['imu', 'baro', 'mag']) {
       const s = sensors[kind];
@@ -493,74 +444,23 @@ function hardwarePlan(C, comps, b) {
     if (!Number.isInteger(bus.escCellsMin) || !Number.isInteger(bus.escCellsMax) || bus.escCellsMin<1 || bus.escCellsMax>14 || bus.escCellsMin>bus.escCellsMax) errors.push('ESC cells: whole numbers, 1–14S, minimum not above maximum');
     else if (motorConfigs.some(m=>m.driver==='pwm') && typeof battCfg==='function') { const n=battCfg().cells; if (n<bus.escCellsMin || n>bus.escCellsMax) warnings.push('The battery is '+n+'S, but '+b.name+'’s ESC configuration takes '+(bus.escCellsMin===bus.escCellsMax?bus.escCellsMin+'S':bus.escCellsMin+'–'+bus.escCellsMax+'S')); }
   }
-  // A Wi-Fi radio (wifi, ESP-NOW, the other drones) takes most of a classic ESP32's memory: beside the companion link's own UART the sensor and link tasks get none.
-  if(profile && profile.wifiBesideLinkUart===false && b.tasks.includes('tlm') && bus.fcLinkTx>=0 && (radioHas('wifi') || radioHas('espnow') || peerSettingLines(hardwareRadio()||{}).after.length))
-    errors.push(b.name+': the pilot\'s Wi-Fi radio ('+(radioHas('wifi')?'Wi-Fi':'ESP-NOW')+') and the companion link on its own pins don\'t both fit in the '+profile.label+'\'s memory. Assign the radio to the companion board (Computers → Radio), or pick a radio without Wi-Fi (ExpressLRS, nRF24L01, a serial line) on the Ground tab');
-  if(profile && !b.tasks.includes('core') && b.tasks.includes('tlm') && bus.crsfRx>=0)errors.push('Receiver: standalone ESP radio firmware is not implemented; use the flight-core ESP or a telemetry Pi');
   const used=new Map();for(const claim of hardwarePinClaims(C,comps,b)){if(used.has(claim.pin))errors.push('GPIO '+claim.pin+': '+used.get(claim.pin)+' and '+claim.name+' overlap');used.set(claim.pin,claim.name);}
   if(typeof boardModel==='function'){const M=boardModel(C,b);if(M){const on=new Set(modelPins(M).map(p=>p.gpio));for(const [pin,name] of used)if(!on.has(pin))warnings.push(name+': GPIO '+pin+' isn\'t on '+b.name+'\'s header ('+M.label+'): pick another pin, or fix the board\'s pinout');}}
-  for(const c of comps.filter(c=>c.type==='latch')) { const p=hardwarePart(C,c,comps);if(p.board!==b.id)continue;
-    if(!b.kind.startsWith('pi') || !b.tasks.includes('cargo'))errors.push(c.name+': real latch outputs need the cargo Pi');
-    if(p.driver==='pwm' && ![18,19].includes(p.pin))errors.push(c.name+': Pi hardware PWM uses GPIO 18 or 19');
-    if(p.driver==='gpio' && !PI_GPIO_PINS.includes(p.pin))errors.push(c.name+': choose an available Pi GPIO');
-    if(!['pwm','gpio'].includes(p.driver))errors.push(c.name+': unsupported latch driver');
-  }
+  if(b.tasks.includes('core'))for(const c of comps.filter(c=>c.type==='latch'))warnings.push(c.name+': a latch works in the simulator only');
   const ports=new Map();
-  if(!profile && bus.linkTransport==='mqtt' && b.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t))) errors.push(...mqttLinkErrors(C,b));
-  if(profile && b.tasks.includes('core') && C.boards.some(x=>x!==b && linkMqtt(C,x) && x.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t))))
-    errors.push('MQTT link: '+b.name+' talks to its companion by UART only: set the companion\'s link to Serial');
-  if(!profile && bus.linkTransport!=='mqtt' && b.tasks.some(t=>['nav','learn','super','cargo','tlm'].includes(t)))ports.set(bus.linkPort||'/dev/serial0','Flight-controller link');
-  if(!profile && b.tasks.includes('tlm')){const port=bus.receiverPort||'/dev/ttyUSB1';if(ports.has(port))errors.push('Receiver: '+port+' is already used by '+ports.get(port));ports.set(port,'Receiver');}
+  if(!profile && b.tasks.includes('nav'))ports.set(bus.linkPort||'/dev/serial0','Flight-controller link');
+  if(!profile && b.tasks.includes('nav'))for(const l of linksOn(C))if(l.port){const name=LINK_KINDS[l.kind].label;if(ports.has(l.port))errors.push(name+': '+l.port+' is already used by '+ports.get(l.port));ports.set(l.port,name);}
   for(const c of comps.filter(c=>c.type==='sensor'&&c.kind==='fix')){const p=hardwarePart(C,c,comps);if(p.board===b.id){const port=p.port||'/dev/ttyUSB0';if(ports.has(port))errors.push(c.name+': '+port+' is already used by '+ports.get(port));ports.set(port,c.name);}}
   for(const c of comps.filter(c=>c.type==='sensor'&&c.kind==='fix')){const p=hardwarePart(C,c,comps);if(p.board===b.id && p.port && !/^\/[A-Za-z0-9_./-]+$/.test(p.port))errors.push(c.name+': use a serial device path such as /dev/ttyUSB0');}
-  if(bus.receiverPort && !/^\/[A-Za-z0-9_./-]+$/.test(bus.receiverPort))errors.push('Receiver: use a serial device path such as /dev/ttyUSB1');
   if(bus.linkPort && !/^\/[A-Za-z0-9_./-]+$/.test(bus.linkPort))errors.push('Flight-controller link: use a serial device path such as /dev/serial0');
   const pmonLine = profile && b.tasks.includes('core') ? pmonSetting(C, comps) : null;
-  return {bus,motors,motorConfigs,servos,servoConfigs,sensors,pmonLine,errors:[...new Set(errors)],warnings:[...new Set(warnings)],radioBoard:b.tasks.includes('tlm')};
+  return {bus,motors,motorConfigs,servos,servoConfigs,sensors,pmonLine,errors:[...new Set(errors)],warnings:[...new Set(warnings)]};
 }
-// The pilot's radio link as settings lines (runner/fc/radio_link.h rlink_parse; the packet links' binding phrase):
-// radio=elrs,RATE,RATIO | espnow,CHANNEL[,lr] | wifi,ap,CHANNEL | wifi,sta | serial,BAUD[,half] | nrf24,KBPS, then bind=PHRASE
-// for a packet link. (A serial line is on the receiver's pins: crsf= comes first in the settings, as the board wants.)
-// r: radioCfg (link.js) or one like it; none (a test without the page): no lines.
-const hardwareRadio = () => typeof radioCfg !== 'undefined' ? radioCfg : null;
-// r2: the second link (radioCfg2; kind '' none): radio2=… (or radio2=none, to clear one set before).
-const hardwareRadio2 = () => typeof radioCfg2 !== 'undefined' ? radioCfg2 : null;
-// Is this kind one of the links (the first, or a second of another kind)?
-const radioHas = k => hardwareRadio()?.kind===k || (hardwareRadio2()?.kind===k && hardwareRadio2().kind!==hardwareRadio()?.kind);
-function radioSpec(r) {
-  if (r.kind === 'espnow') return 'espnow,'+(r.channel||1)+(r.lr?',lr':'');
-  if (r.kind === 'wifi') return r.sta?'wifi,sta':'wifi,ap,'+(r.channel||1);
-  if (r.kind === 'serial') return 'serial,'+(r.baud||115200)+(['',',half',',up',',down'][+r.half]||'');
-  if (r.kind === 'ble') return 'ble';
-  if (r.kind === 'nrf24') return 'nrf24,'+(r.kbps||1000);
-  return 'elrs,'+(r.rate||250)+','+(r.ratio||4);
-}
-function radioSettingLines(r, r2 = r === hardwareRadio() ? hardwareRadio2() : null) {
-  if (!r) return [];
-  const two = r2 && r2.kind && r2.kind !== r.kind, lines = ['radio='+radioSpec(r)];
-  if (r2) lines.push('radio2='+(two ? radioSpec(r2) : 'none'));
-  if (r.kind !== 'elrs' || (two && r2.kind !== 'elrs')) lines.push('bind='+(r.bind||'liftlab'));
-  return lines;
-}
-// The other drones (runner/fc/peer.h over ESP-NOW, on the flight ESP32): peers=CHANNEL (an ESP-NOW link's own, else
-// the one set on the Ground tab) and fleet=PHRASE, or peers=off (also beside a Wi-Fi or Bluetooth link: not yet).
-// The first line clears what was set before, so a new link's channel isn't refused against the old peers'.
-function peerSettingLines(r, r2 = r === hardwareRadio() ? hardwareRadio2() : null) {
-  if (!r) return { before: [], after: [] };
-  const links = [r, r2 && r2.kind && r2.kind !== r.kind ? r2 : null].filter(Boolean), en = links.find(l => l.kind === 'espnow');
-  const on = !!r.peers && !links.some(l => l.kind === 'wifi' || l.kind === 'ble');
-  return { before: ['peers=off'], after: on ? ['peers=' + (en ? en.channel || 1 : r.peerCh || 1), 'fleet=' + (r.fleet || 'liftlab')] : [] };
-}
-// What each link needs wired to the radio's board: an ExpressLRS receiver on a UART; nothing for ESP-NOW (built into
-// the ESP32) or Wi-Fi (the ESP32's or the Pi's own); a serial line on the receiver's UART pins (or a Pi's port).
-function radioWiringRow(b,bus,esp,r) {
-  const kind=r?.kind||'elrs';
-  if(kind==='espnow')return {device:'ESP-NOW radio',connection:esp?'Built into the ESP32 · no wiring':'Not available on '+b.kind+' · needs an ESP32',note:'Channel '+(r.channel||1)+(r.lr?' · long range':'')+' · the command module needs an ESP32 too'};
-  if(kind==='wifi')return {device:'Wi-Fi radio',connection:'Built into the board · no wiring',note:(r.sta?'Joins a network':'Makes the network (access point), channel '+(r.channel||1))+' · UDP port 14570'};
-  if(kind==='ble')return {device:'Bluetooth LE radio',connection:b.kind==='s3'||b.kind==='c3'?'Built into the ESP32-S3/C3 · no wiring':'Not available on '+b.kind+' · needs an ESP32-S3 or C3',note:'the drone advertises; the command module (an ESP32-S3 or C3) connects'};
-  if(kind==='nrf24')return {device:'nRF24L01 module',connection:esp?(bus.nrfPins&&bus.nrfPins.every(p=>p>=0)?'SPI · SCK '+bus.nrfPins[0]+', MOSI '+bus.nrfPins[1]+', MISO '+bus.nrfPins[2]+', CSN '+bus.nrfPins[3]+', CE '+bus.nrfPins[4]:'SPI · not connected'):(bus.nrfSpi||'/dev/spidev0.0')+' · CE GPIO '+(bus.nrfCe??25),note:(r.kbps||1000)+' kbit/s · 3.3 V with a 10 µF capacitor at the module'};
-  if(kind==='serial')return {device:'Serial line',connection:esp?(bus.crsfRx>=0?'GPIO '+bus.crsfRx:'Not connected')+' (RX) ← the line\'s output; '+(bus.crsfTx>=0?'GPIO '+bus.crsfTx:'Not connected')+' (TX) → its input':(bus.receiverPort||'/dev/ttyUSB1')+' · a serial port',note:(r.baud||115200)+' baud'+(['',', one way at a time',', up only',', down only'][+r.half]||'')+' · laser, fibre, infrared, a radio modem or a wire · share GND'};
-  return {device:'ExpressLRS receiver',connection:esp?(bus.crsfRx>=0?'GPIO '+bus.crsfRx:'Not connected')+' (RX) ← receiver TX; '+(bus.crsfTx>=0?'GPIO '+bus.crsfTx:'Not connected')+' (TX) → receiver RX':(bus.receiverPort||'/dev/ttyUSB1')+' · USB serial adapter',note:'CRSF UART · share GND'};
+// What a link needs wired on the drone's Pi (Ground → Links has its settings)
+function linkWiringRow(l) {
+  const K=LINK_KINDS[l.kind];
+  return {pinKeys:l.port==='/dev/serial0'?['radioTx','radioRx']:l.port?.startsWith('/dev/spidev')?['radioSCK','radioMOSI','radioMISO','radioCSN','radioCE']:[],
+    device:K.label,connection:l.broker?'Broker '+l.broker:!l.port?'No wiring':l.port==='/dev/serial0'?'GPIO 14 (TX), GPIO 15 (RX)':l.port.startsWith('/dev/spidev')?'GPIO 11 (SCK), 10 (MOSI), 9 (MISO), '+(l.port.endsWith('.1')?7:8)+' (CSN), '+l.ce+' (CE)':l.port+' · USB',note:K.wire};
 }
 // An IMU calibration as Computers → Calibration saves it (wiring.parts[imu].cal): three numbers each, in the ranges
 // the firmware takes (config.c acc_bias, acc_scale, gyro_bias).
@@ -599,7 +499,7 @@ const partWiring = c => hardwarePart(computers(),c,cfg.comps);
 const boardWiringPlan = b => hardwarePlan(computers(),cfg.comps,b);
 function editWiring(mutator,key) {
   const C=JSON.parse(JSON.stringify(computers())); C.wiring ||= {parts:{},boards:{}}; C.wiring.parts ||= {}; C.wiring.boards ||= {};
-  mutator(C.wiring); cfg.computers=fixComputers(C); undoKey='wiring:'+key; brt.sig=null; doReset(); save(); renderComputers(true);
+  mutator(C.wiring); cfg.computers=fixComputers(C); undoKey='wiring:'+key; doReset(); save(); renderComputers(true);
 }
 function use10Dof(b) {
   const C=JSON.parse(JSON.stringify(computers())); C.wiring ||= {parts:{},boards:{}}; C.wiring.parts ||= {};
@@ -609,13 +509,13 @@ function use10Dof(b) {
     C.wiring.parts[c.id]={board:b.id,driver,address};
     c.pos=[0,0,0.01]; c.mount=[0,0,0]; c.known=true;
   }
-  cfg.computers=fixComputers(C); undoKey='wiring:10dof'; brt.sig=null; structural(); doReset(); renderComputers(true);
+  cfg.computers=fixComputers(C); undoKey='wiring:10dof'; structural(); doReset(); renderComputers(true);
 }
-if(typeof module!=='undefined') module.exports={PMON_CHIPS,powerMonitor,pmonChannelOf,pmonIssues,pmonSetting,sourceLoads,DEVICE_PROFILES,hardwareOwner,hardwarePart,hardwareBus,hardwarePlan,hardwareSettings,radioSettingLines,batteryParts,batteryWired,boardSupply,powerIssues,dividerResistors,PACK_FEEDS,packFeeds,motorPack,mainPack,packSpec,boardPack,boardCells,sensedPack2,POWER_KINDS,POWER_PRESETS,powerSources,sourceSpec,powerConsumers,consumerSource,boardSupplyOf,boardWatts,lipoMass};
+if(typeof module!=='undefined') module.exports={PMON_CHIPS,powerMonitor,pmonChannelOf,pmonIssues,pmonSetting,sourceLoads,DEVICE_PROFILES,hardwareOwner,hardwarePart,hardwareBus,hardwarePlan,hardwareSettings,batteryParts,batteryWired,boardSupply,powerIssues,dividerResistors,PACK_FEEDS,packFeeds,motorPack,mainPack,packSpec,boardPack,boardCells,sensedPack2,POWER_KINDS,POWER_PRESETS,powerSources,sourceSpec,powerConsumers,consumerSource,boardSupplyOf,boardWatts,lipoMass};
 
 // Read-only connection list derived from the same saved assignments as Install.
 function hardwareOverview(C, comps) {
-  const core=C.boards.find(b=>b.tasks.includes('core')),radio=C.boards.find(b=>b.tasks.includes('tlm'));
+  const core=C.boards.find(b=>b.tasks.includes('core'));
   const groups=C.boards.map(b=>({id:b.id,name:b.name,kind:b.kind,rows:[]})),unassigned=[];
   {   // power first: what feeds everything else
     const bats=batteryParts(comps),g={id:'power',name:'Power',kind:'',rows:[]},srcs=powerSources(C,comps),ks=powerConsumers(C,comps);
@@ -631,16 +531,16 @@ function hardwareOverview(C, comps) {
     groups.unshift(g);
   }
   const pin=n=>Number.isInteger(n)&&n>=0?'GPIO '+n:'Not connected';
-  for(const c of comps.filter(c=>['motor','joint','sensor','latch'].includes(c.type))){
+  for(const c of comps.filter(c=>['motor','joint','sensor'].includes(c.type))){
     const p=hardwarePart(C,c,comps),b=hardwareOwner(C,c),row={device:c.name,connection:'',note:''};
     if(!b){row.connection='No board';row.note='Disconnected or task has no board';unassigned.push(row);continue;}
     const bus=hardwareBus(C,b),esp=ESP_PROFILES[b.kind];
-    if(c.type==='motor'||c.type==='joint'||c.type==='latch'){
+    if(c.type==='motor'||c.type==='joint'){
       row.pinKeys=['part'+c.id];
-      row.connection=pin(p.pin)+' → '+(c.type==='motor'?(p.driver==='brushed'?'MOSFET gate':'ESC signal'):c.type==='joint'||p.driver==='pwm'?'servo signal':'latch driver');
-      row.note=c.type==='motor'?(p.driver==='brushed'?bus.brushedHz+' Hz duty PWM · limit '+(p.maxDuty??100)+'%':escSummary(bus)):c.type==='joint'||p.driver==='pwm'?'50 Hz PWM':'Digital · high = closed';
+      row.connection=pin(p.pin)+' → '+(c.type==='motor'?(p.driver==='brushed'?'MOSFET gate':'ESC signal'):'servo signal');
+      row.note=c.type==='motor'?(p.driver==='brushed'?bus.brushedHz+' Hz duty PWM · limit '+(p.maxDuty??100)+'%':escSummary(bus)):'50 Hz PWM';
       if(p.pin<0)row.note='Choose a GPIO';
-      if(c.type==='latch'?!b.kind.startsWith('pi'):b.id!==core?.id)row.note+=' · Hardware assignment unsupported';
+      if(b.id!==core?.id)row.note+=' · Hardware assignment unsupported';
     }else if(I2C_SENSOR_KINDS.includes(c.kind)){
       row.pinKeys=['sda','scl'];
       row.connection=pin(bus.sda)+' → SDA; '+pin(bus.scl)+' → SCL';
@@ -667,12 +567,8 @@ function hardwareOverview(C, comps) {
       g.rows.push({pinBoard:core?.id,pinKeys:['fcLinkTx','fcLinkRx'],device:'Link to '+(core?.name||'flight controller'),connection:port==='/dev/serial0'&&link?'GPIO 14 (TX) → '+core.name+' GPIO '+link[1]+' (RX); GPIO 15 (RX) ← '+core.name+' GPIO '+link[0]+' (TX)':port+' · serial link',note:!core?'No flight-core board':port==='/dev/serial0'&&!link?'Target UART pins unavailable':port==='/dev/serial0'?'Share board GND':'USB serial adapter; no Pi GPIO'});
       if(core&&link)groups.find(x=>x.id===core.id).rows.push({pinKeys:['fcLinkTx','fcLinkRx'],device:'Link to '+b.name,connection:port==='/dev/serial0'?'GPIO '+link[1]+' (RX) ← '+b.name+' GPIO 14 (TX); GPIO '+link[0]+' (TX) → '+b.name+' GPIO 15 (RX)':'GPIO '+link[1]+' (RX) ← USB adapter TX; GPIO '+link[0]+' (TX) → USB adapter RX',note:port==='/dev/serial0'?fl.uart+' · share board GND':'Pi '+port+' · USB-to-UART adapter · share GND'});
     }else if(esp&&b.id!==core?.id&&b.tasks.length)g.rows.push({device:'Flight-controller link',connection:'Hardware routing not implemented',note:'Inter-board link is simulated; no supported wiring recipe'});
-    if(b.id===radio?.id){g.rows.push(radioWiringRow(b,bus,esp,hardwareRadio()));const r2=hardwareRadio2();if(r2&&r2.kind&&r2.kind!==hardwareRadio()?.kind){const row=radioWiringRow(b,bus,esp,r2);g.rows.push({...row,device:'Second link: '+row.device});}}
+    if(b.kind.startsWith('pi')&&b.tasks.includes('nav'))for(const l of linksOn(C))g.rows.push(linkWiringRow(l));
   }
-  const ground=groundHardware(C);
-  if(ground){const g={id:'ground',name:C.ground.name,kind:C.ground.kind,rows:[]};groups.push(g);
-    const labels={arm:'Arm button',fly:'Fly button',roll:'Roll stick',pitch:'Pitch stick',throttle:'Throttle stick',yaw:'Yaw stick',buzzer:'Buzzer',led:'LED'};
-    for(const [key,values] of Object.entries(ground))values.forEach((n,i)=>g.rows.push({pinKeys:[key+i],device:key==='tx'?'ExpressLRS transmitter':(labels[key]||key)+(values.length>1?' '+(i+1):''),connection:pin(n)+(n<0?'':key==='tx'?(i?' (RX) ← module TX':' (TX) → module RX'):['arm','fly'].includes(key)?' ↔ button ↔ GND':['roll','pitch','throttle','yaw'].includes(key)?' ← stick wiper':' → external '+key),note:n<0?'Disconnected':key==='tx'?((hardwareRadio()?.kind||'elrs')==='elrs'?'CRSF UART · share GND':'Not used with '+(hardwareRadio().kind==='wifi'?'Wi-Fi':'ESP-NOW (built into the ESP32)')):['roll','pitch','throttle','yaw'].includes(key)?'ADC · stick supply/GND to board logic supply/GND':['arm','fly'].includes(key)?'Active low':'Use a suitable driver / LED resistor'}));
-  }else if(C.ground)groups.push({id:'ground',name:C.ground.name,kind:C.ground.kind,rows:[{device:'Command module',connection:'USB / host input',note:'GPIO wiring is not configured for this platform'}]});
+  if(C.ground)groups.push({id:'ground',name:C.ground.name,kind:C.ground.kind,rows:linksOn(C).map(l=>({device:LINK_KINDS[l.kind].label,connection:l.ground||'This computer\'s Wi-Fi',note:l.ground?LINK_KINDS[l.kind].wire:''}))});
   return {groups,unassigned};
 }

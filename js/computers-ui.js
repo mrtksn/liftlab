@@ -1,89 +1,9 @@
 'use strict';
 // Computers inventory and assignments stay compact. Board/device wiring and installation
-// open in detail dialogs; the dedicated formula editor retains drafts across navigation.
-
-let lawOpen = new Set();
-const lawCards = new Map(); // key -> { card, status, ta, err, applyBtn, resetBtn }
-
-function statusText(L) { return L.status === 'error' ? 'Error' : L.status === 'edited' ? 'Edited' : 'Default'; }
-
-// A flight formula's line about the step runner, and its steps.
-function refreshLawRunner(key) {
-  const c = lawCards.get(key); if (!c || !c.rn) return;
-  const L = LAWS[key], f = RN.P && RN.P.fns[key], r = c.rn;
-  let msg = '', tone = '';
-  if (RN.P && RN.P.errors[key]) { msg = `Not compiled for the drone: ${RN.P.errors[key]}. The boards fly the last version that compiled.`; tone = 'bad'; }
-  else if (L.rnErr) { msg = `Not compiled for the drone: ${L.rnErr}. The boards fly the last version that compiled.`; tone = 'bad'; }
-  else if (RN.trapped[key]) { msg = RN.trapped[key]; tone = 'bad'; }
-  else if (RN.stage && RN.stage.keys.includes(key)) { msg = rnStageText(RN.stage); tone = 'warn'; }
-
-  r.note.textContent = msg; r.note.className = 'ui-status law-rn' + (tone ? ' ' + tone : ''); r.note.hidden = !msg;
-  if (f) {
-    const calls = RN.calls[key] || 0, avg = calls ? Math.round(RN.steps[key] / calls) : null;
-    r.sum.textContent = `Compiled steps: ${f.nInstr}` + (avg != null ? ` · ${avg} run per call in this flight` : '') + ` · at most ${f.maxSteps.toLocaleString()}`;
-    if (r.steps.open) r.pre.textContent = rnListing(RN.P, key);
-  } else r.sum.textContent = 'Compiled steps: none';
-  r.steps.hidden = !f;
-}
-// The step runner's panel at the top of the tab.
-function renderRunner() {
-  const box = $('#rnBox'); if (!box) return;
-  const P = RN.P, st = $('#rnStatus'), metrics = $('#rnMetrics');
-  if (!P) { setText(st, 'Compilation failed: ' + RN.buildErr); metrics.hidden = true; }
-  else {
-    const n = Object.keys(P.fns).length, errors = Object.keys(P.errors).length, kb = x => (x * 4 / 1024).toFixed(0) + ' KB';
-    setText(st, `${n} formulas compiled` + (errors ? ` · ${errors} failed` : ''));
-    metrics.hidden = false; syncKv(metrics, [['Program', kb(P.code.length + P.constEnd)], ['Working memory', kb(P.arenaSize)], ['Edited formulas', String(editedLaws().length)]]);
-  }
-  const log = $('#rnLog'); log.textContent = '';
-  for (const l of RN.log.slice(0, 5)) log.append(el('li', { class: l.tone }, el('b', { text: `${l.t.toFixed(1)} s` }), ' ' + l.msg));
-  log.hidden = !RN.log.length;
-  const probs = $('#rnProblems'); probs.textContent = '';
-  if (P) for (const [k, e] of Object.entries(P.errors)) probs.append(el('li', { class: 'bad', html: `<b>${LAWS[k].def.title}</b>: not compiled (${escapeHtml(e)})` }));
-  probs.hidden = !probs.childElementCount;
-  $('#rnDownload').disabled = !P;
-  for (const k of Object.keys(RN_SIGS)) refreshLawRunner(k);
-}
-// Where an edit is on its way to the flying program.
-function rnStageText(st, names) {
-  const who = names ? st.keys.map(k => LAWS[k].def.title).join(', ') + ': ' : '';
-  const t = st.t0 == null || typeof S === 'undefined' ? 0 : Math.max(0, S.t - st.t0);
-  if (st.phase === 'shadow') return `${who}loaded${st.tests ? ` (${st.tests} self-tests passed)` : ''}, flying in the background beside the current version: ${t.toFixed(1)} of ${RN_SHADOW_S} s. It takes over if nothing goes wrong.`;
-  if (st.phase === 'blend') return `${who}blending in: ${Math.round(Math.min(1, (t - RN_SHADOW_S) / RN_BLEND_S) * 100)}% of the answers from the new version.`;
-  return `${who}${st.phase}…`;
-}
-const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function fitTa(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 520) + 'px'; }
-function flash(ta) { ta.classList.remove('ok'); void ta.offsetWidth; ta.classList.add('ok'); }
-
-function refreshLaw(key) {
-  const L = LAWS[key], c = lawCards.get(key); if (!c) return;
-  const dirty = c.ta.value.trim() !== L.src.trim();
-  c.status.textContent = statusText(L) + (dirty ? ' · unapplied' : '');
-  c.status.className = 'lst ' + L.status + (dirty ? ' dirty' : '');
-  c.ta.classList.toggle('dirty', dirty);
-  c.resetBtn.disabled = L.status === 'default' && !dirty;
-  if (L.status === 'error' && L.err && !dirty) { c.err.textContent = L.err; c.err.className = 'ui-status law-err on'; }
-  const chip = document.querySelector(`.chain [data-go="${key}"]`); if (chip) chip.className = 'ui-button lchip ' + L.status;
-  refreshFormulaStatus();
-  refreshLawRunner(key);
-}
-// A formula's card after its code changed from elsewhere (a design opened, an undo, the AI agent).
-function refreshLawCard(key) { const c = lawCards.get(key); if (c) { c.ta.value = LAWS[key].src; fitTa(c.ta); refreshLaw(key); } }
-function refreshFormulaStatus() {
-  const ed = editedLaws(), bad = ed.filter(L => L.status === 'error').length;
-  const badge = $('#editedCount'); if (!badge || !$('#copyEdited')) return; badge.textContent = ed.length ? String(ed.length) : ''; badge.hidden = !ed.length; badge.className = 'count' + (bad ? ' bad' : '');
-  $('#copyEdited').disabled = !ed.length; $('#revertAll').disabled = !ed.length;
-}
-lawListeners.add(key => {
-  const c = lawCards.get(key);
-  if (c && LAWS[key].status === 'error') { c.err.textContent = LAWS[key].err; c.err.className = 'ui-status law-err on'; }
-  refreshLaw(key); save();
-});
+// open in detail dialogs.
 
 
-/* ───────── the tab ───────── */
-const taskOfLaw = k => Object.keys(TASKS).find(t => TASKS[t].formulas.includes(k)) || null;
+
 const COMP = { built: false };
 function computerDialog(id, title) {
   const body=el('div',{class:'computer-detail',id:id+'Body'}),close=UI.button({class:'btn',text:'Close',onclick:()=>$('#'+id).close()});
@@ -112,7 +32,7 @@ function buildComputers() {
   pane.append(el('div',{id:'hardwareRows',hidden:true}));
   const detail=computerDialog('computerDlg','Computer details');pane.append(detail.dialog);
   detail.dialog.addEventListener('close',()=>{COMP.view=null;COMP.confirm=null;if(COMP.returnFocus)document.querySelector(COMP.returnFocus)?.focus({preventScroll:true});});
-  COMP.built=true;applySrcTags(pane);renderComputers(true);for(const d of LAW_DEFS)refreshLaw(d.key);
+  COMP.built=true;applySrcTags(pane);renderComputers(true);
 }
 
 const pct = x => x < 0.01 ? '<1%' : Math.round(x * 100) + '%';
@@ -124,7 +44,7 @@ function renameComputer(apply) {
 function renderComputers(full) { keepFocus(() => renderComputers1(full)); }
 function renderComputers1(full) {
   if(!COMP.built)return;
-  const C=computers(),sig=JSON.stringify(C)+'|'+cfg.comps.map(c=>[c.id,c.type,c.kind,c.name,c.battery,c.pack?JSON.stringify(c.pack):'',c.deviceW||0,c.elec,c.boardId,!!c.camera,c.csiBoardId,c.type==='mass'?Math.round(c.mass*1000):0]).join(';')+'|'+JSON.stringify([COMP.focus,bench.on])+'|'+JSON.stringify([radioCfg,radioCfg2,battCfg(),typeof programs==='function'?programs():[],typeof apps==='function'?apps().map(a=>[a.id,a.name,a.kind]):[]]);
+  const C=computers(),sig=JSON.stringify(C)+'|'+cfg.comps.map(c=>[c.id,c.type,c.kind,c.name,c.battery,c.pack?JSON.stringify(c.pack):'',c.deviceW||0,c.elec,c.boardId,!!c.camera,c.csiBoardId,c.type==='mass'?Math.round(c.mass*1000):0]).join(';')+'|'+JSON.stringify([COMP.focus,bench.on])+'|'+JSON.stringify([battCfg()]);
   const wsig=sig.slice(0,sig.lastIndexOf('|'));
   if(wsig!==COMP.wsig){COMP.wsig=wsig;if(typeof bench!=='undefined'&&bench.on)droneShown='';}   // (the bench redraws its wires when the wiring changes)
   if(full||COMP.sig!==sig){
@@ -135,12 +55,6 @@ function renderComputers1(full) {
       renderComputerDetail();
     }finally{COMP.rendering=false;}
   }
-  renderRunner();
-}
-function interactiveCard(attrs,open,...children){
-  const card=UI.card({class:'computer-card',role:'button',tabindex:0,...attrs},...children);
-  card.addEventListener('click',e=>{if(!e.target.closest('button,input,select,a'))open();});
-  card.addEventListener('keydown',e=>{if(e.target===card&&['Enter',' '].includes(e.key)){e.preventDefault();open();}});return card;
 }
 // The list: a row per thing (a board, a power source, a sensor, another electronic part, a wire run, a duty), like
 // Airframe's parts. Opening a row opens its settings under it and turns the 3D view to it (bench3d.js).
@@ -156,9 +70,9 @@ const gramsOf=c=>c&&c.mass!=null?(c.mass<0.0095?(c.mass*1000).toFixed(1):Math.ro
 function renderComputerList(C){
   const comps=cfg.comps,count=(id,n)=>setText($('#'+id+'Count'),n?String(n):'');
   // boards
-  const boards=C.boards.map(b=>{const K=BOARD_KINDS[b.kind],body=boardBodyOf(b),duty=runsFormulas(b)?b.tasks.map(t=>TASKS[t].label).join(', '):'',apps=appsOn(b).map(a=>a.name),progs=typeof programs==='function'?programs().filter(p=>p.board===b.id).map(p=>p.name):[];
-    return crow({kind:'board',id:b.id},{'data-board':b.id},K.mcu?'MCU':'Linux','tag-board',b.name,[K.label,duty||(apps.length||progs.length?'':runsFormulas(b)?'no duties':'no apps'),progs.length?'programs: '+progs.join(', '):'',apps.length?'apps: '+apps.join(', '):'',body?gramsOf(body):'not on the airframe'].filter(Boolean).join(' · '),body?'':'virtual');});
-  boards.push(crow({kind:'board',id:'ground'},{'data-board':'ground'},'Ground','tag-ground',C.ground.name,BOARD_KINDS[C.ground.kind].label+' · the pilot\'s side of the radio'));
+  const boards=C.boards.map(b=>{const K=BOARD_KINDS[b.kind],body=boardBodyOf(b),duty=b.tasks.map(t=>TASKS[t].label).join(', ');
+    return crow({kind:'board',id:b.id},{'data-board':b.id},K.mcu?'MCU':'Linux','tag-board',b.name,[K.label,duty||'no duties',body?gramsOf(body):'not on the airframe'].filter(Boolean).join(' · '),body?'':'virtual');});
+  boards.push(crow({kind:'board',id:'ground'},{'data-board':'ground'},'Ground','tag-ground',C.ground.name,BOARD_KINDS[C.ground.kind].label+' · this end of the links'));
   $('#boardList').replaceChildren(...boards);count('computerBoardsSec',C.boards.length+1);
   // power
   const srcs=powerSources(C,comps),ks=powerConsumers(C,comps);
@@ -185,15 +99,15 @@ function renderComputerList(C){
   // wiring
   const wires=benchWires(C,comps),issues=C.boards.reduce((n,b)=>{const P=boardWiringPlan(b);return n+P.errors.length;},0)+powerIssues(C,comps).errors.length;
   $('#computerWiring').replaceChildren(crow({kind:'wiring'},{'data-wiring':''},'Wires','tag-wire','Wiring overview',wires.length+' wire'+(wires.length===1?'':'s')+(issues?' · '+issues+' problem'+(issues>1?'s':''):' · no problems'),issues?'bad':''));
-  const links=boardLinks(C);$('#computerLinks').replaceChildren(...links.map(L=>crow({kind:'link',id:L.b.id},{'data-link':L.b.id},'Link','tag-wire',L.a.name+' ↔ '+L.b.name,!L.pi?'simulated link · no wiring recipe yet':L.transport==='mqtt'?'MQTT · Wi-Fi · '+L.port:(L.port==='/dev/serial0'?'UART wires':'USB serial adapter')+' · '+L.baud+' baud',L.supported?'':'empty')));
+  const links=boardLinks(C);$('#computerLinks').replaceChildren(...links.map(L=>crow({kind:'link',id:L.b.id},{'data-link':L.b.id},'Link','tag-wire',L.a.name+' ↔ '+L.b.name,!L.pi?'simulated link · no wiring recipe yet':(L.port==='/dev/serial0'?'UART wires':'USB serial adapter')+' · '+L.baud+' baud',L.supported?'':'empty')));
   for(const [id,filter]of [['computerOutputs',c=>['motor','joint'].includes(c.type)],['computerCargo',c=>c.type==='latch']]){
     $('#'+id).replaceChildren(...comps.filter(filter).map(c=>{const b=hardwareOwner(C,c),p=hardwarePart(C,c,comps);
       return crow({kind:'device',id:c.id},{'data-device':c.id},c.type==='motor'?(p.driver==='brushed'?'FET':'ESC'):c.type==='joint'?'Servo':'Latch','tag-'+c.type,c.name,b?b.name+' · '+(p.pin>=0?pinShort(C,b,p.pin):'choose a pin'):'no board',b&&p.pin>=0?'':'empty');}));
   }
-  $('#computerRadio').replaceChildren(crow({kind:'radio'},{'data-radio':'primary'},'Radio','tag-wire',RADIO_LINKS[radioCfg.kind]?.label||'Radio',(boardOf('tlm')?.name||'no board')+(radioTwo()?' · and '+(RADIO_LINKS[radioCfg2.kind]?.label||radioCfg2.kind):''),boardOf('tlm')?'':'empty'));
+  $('#computerRadio').replaceChildren(crow({kind:'radio'},{'data-radio':'primary'},'Links','tag-wire','Links to the ground',linksOn(C).map(l=>LINK_KINDS[l.kind].label).join(', ')||'none on',boardOf('nav')&&linksOn(C).length?'':'empty'));
   count('computerWiringSec',wires.length);const outs=comps.filter(c=>['motor','joint','latch'].includes(c.type)).length;count('computerOutputsSec',outs);$('#computerOutputsSec').hidden=!outs;
   // duties
-  $('#taskRows').replaceChildren(...Object.entries(TASKS).map(([id,T])=>{const b=boardOf(id);return crow({kind:'task',id},{'data-task':id},'Duty','tag-duty',T.label,b?b.name+(runsFormulas(b)?' · '+boardTaskHz(b,id)+' Hz':''):'not assigned',b?'':'empty');}));
+  $('#taskRows').replaceChildren(...Object.entries(TASKS).map(([id,T])=>{const b=boardOf(id);return crow({kind:'task',id},{'data-task':id},'Duty','tag-duty',T.label,b?b.name+' · '+boardTaskHz(b,id)+' Hz':'not assigned',b?'':'empty');}));
   // the open row's settings, under it
   const card=COMP.focus&&$('#paneForm').querySelector('[data-ckey="'+CSS.escape(viewKey(COMP.focus))+'"]');
   if(card)card.append(COMP.detail);else{COMP.detail.remove();if(COMP.focus&&!['addpower'].includes(COMP.focus.kind)&&!COMP.rendering)COMP.focus=null;}
@@ -253,7 +167,7 @@ function mounted(selector){const tmp=el('div',{});mountHardware(tmp,selector);re
 function choiceList(current,boards,apply,none='Not assigned'){
   const list=el('div',{class:'choice-list',role:'group'});
   for(const b of boards)list.append(UI.button({class:'choice','aria-pressed':String(current?.id===b.id),'data-assign-board':b.id,onclick:()=>{if(current?.id!==b.id)apply(b.id);}},el('b',{text:b.name}),el('span',{text:BOARD_KINDS[b.kind].label})));
-  list.append(UI.button({class:'choice','aria-pressed':String(!current),'data-remove-assignment':'',onclick:()=>{if(current)apply(null);}},el('b',{text:none}),el('span',{text:'nothing runs it'})));
+  if(none)list.append(UI.button({class:'choice','aria-pressed':String(!current),'data-remove-assignment':'',onclick:()=>{if(current)apply(null);}},el('b',{text:none}),el('span',{text:'nothing runs it'})));
   return boards.length?list:el('div',{},list,el('p',{class:'hint',text:'No board can run it yet: add one with + Add.'}));
 }
 // Wires as rows: a colour for what it carries, where it goes; hover picks it out in the view, a click opens Board view.
@@ -448,8 +362,7 @@ function openComputerView(view){
   }
   COMP.view=view;COMP.confirm=null;if(!dlg.open)dlg.showModal();renderHardware();renderComputerDetail();dlg.scrollTop=0;
 }
-// (a duty needs a board that runs formulas; a device's wiring doesn't: forDevice)
-function eligibleTaskBoards(task,forDevice=false){const T=TASKS[task];return computers().boards.filter(b=>(!T.mcuOnly||BOARD_KINDS[b.kind].mcu)&&(!T.piOnly||!BOARD_KINDS[b.kind].mcu)&&(forDevice||runsFormulas(b)));}
+const eligibleTaskBoards=task=>computers().boards.filter(b=>taskFits(task,b.kind));
 function assignDuty(task,id){
   const C=JSON.parse(JSON.stringify(computers()));for(const b of C.boards)b.tasks=b.tasks.filter(t=>t!==task);
   if(id!=null){const b=C.boards.find(b=>b.id===id);if(!b||!eligibleTaskBoards(task).some(x=>x.id===id))return;b.tasks.push(task);}
@@ -476,27 +389,33 @@ function renderDetailInto(view,box,setTitle,close){
     put(box,dfacts(['Wires',String(wires.length)],['Boards',String(C.boards.length+1)],['Errors',bad?String(bad):'none',bad?'bad':'']));
     mountHardware(box,'#hardwareReport');   // (the checks first: problems lead, as everywhere)
     put(box,dsec('Every wire',el('p',{class:'hint',text:'Select a wire to see both ends and edit its GPIO. Green pins are available.'}),wireList(C)));
-    mountHardware(box,'[data-hw-role="ground"]');
     put(box,dfold('overview','Board diagrams & the full connection list',renderWiringOverview(C)));return;
   }
-  if(view.kind==='task'||view.kind==='radio'){
-    const t=view.kind==='radio'?'tlm':view.id,T=TASKS[t],b=boardOf(t);
-    detTitle(view.kind==='radio'?'Radio':T.label);
-    put(box,dlead(T.what),dfacts(b&&runsFormulas(b)&&['Rate',boardTaskHz(b,t)+' Hz'],view.kind==='radio'&&['Link',(RADIO_LINKS[radioCfg.kind]?.label||radioCfg.kind)+(radioTwo()?' + '+(RADIO_LINKS[radioCfg2.kind]?.label||radioCfg2.kind):'')],T.formulas.length&&['Formulas',String(T.formulas.length)]),
-      dsec(t==='nav'?'Original flight loop runs on':'Runs on',choiceList(b,eligibleTaskBoards(t),id=>assignDuty(t,id))));
+  if(view.kind==='task'){
+    const t=view.id,T=TASKS[t],b=boardOf(t);
+    detTitle(T.label);
+    put(box,dlead(T.what),dfacts(b&&['Rate',boardTaskHz(b,t)+' Hz']),
+      dsec('Runs on',choiceList(b,eligibleTaskBoards(t),id=>assignDuty(t,id),t==='core'?'Not assigned':'')));
     if(t==='nav') put(box,dsec('Camera localization',el('button',{class:'btn',text:'Choose Mac or Pi in Navigation',onclick:()=>{
       box.closest('dialog')?.close();
       UI_PANELS.editor.select('navigation');
       document.getElementById('navCamera').click();
     }})));
-    if(view.kind==='radio'){const w=el('div',{class:'dsolo'});mountHardware(w,'[data-hw-role="radio"]');const P=b&&boardWiringPlan(b),rf=m=>/radio|receiver|crsf|nrf|link|elrs|espnow|esp-now|wi-?fi|bluetooth|ble/i.test(m);put(box,dsec('Wiring',P&&dissues(P.errors.filter(rf),P.warnings.filter(rf)),w));}
+    return;
+  }
+  if(view.kind==='radio'){
+    const b=boardOf('nav'),P=b&&boardWiringPlan(b),names=groundLinks(C).map(l=>LINK_KINDS[l.kind].label),mine=m=>names.some(n=>m.includes(n));
+    detTitle('Links to the ground');
+    put(box,P&&dissues(P.errors.filter(mine),P.warnings.filter(mine)),
+      dfacts(...linksOn(C).map(l=>{const r=linkWiringRow(l);return [r.device,r.connection];})),
+      dactions(UI.button({class:'btn sm primary',text:'Set up links…',onclick:openLinks})));
     return;
   }
   if(view.kind==='link'){
     const L=boardLinks(C).find(L=>L.b.id===view.id);if(!L){detClose();return;}detTitle(L.a.name+' ↔ '+L.b.name);
     const wires=benchWires(C,cfg.comps).filter(w=>w.view.kind==='link'&&w.view.id===L.b.id),set=el('div',{class:'dsolo'});mountHardware(set,'[data-hw-role="link-'+L.b.id+'"]');
-    put(box,planIssues(L.b),dlead(L.transport==='mqtt'?L.b.name+' and '+L.a.name+' (the flight control) talk through an MQTT broker '+(L.broker==='here'?'on '+L.b.name+': one Wi-Fi hop':'elsewhere on the network: two hops')+'. Every frame is checked; if the flight control hears nothing for half a second it levels and lands.':L.b.name+' and '+L.a.name+' (the flight control) talk over a serial line. Every frame is checked; if the flight control hears nothing for half a second it levels and lands.'),
-      dfacts(['Transport',!L.pi?'simulated':L.transport==='mqtt'?'MQTT · Wi-Fi':L.port==='/dev/serial0'?'UART wires':'USB serial adapter'],L.baud&&['Speed',L.baud+' baud'],L.pi&&L.transport!=='mqtt'&&['Ports',L.port]),
+    put(box,planIssues(L.b),dlead(L.b.name+' and '+L.a.name+' (the flight control) talk over a serial line. Every frame is checked; what the flight control does when it hears nothing is its program\'s to say.'),
+      dfacts(['Transport',!L.pi?'simulated':L.port==='/dev/serial0'?'UART wires':'USB serial adapter'],L.baud&&['Speed',L.baud+' baud'],L.pi&&['Ports',L.port]),
       L.wires.length?dsec('Wires',...wireRows(wires),el('p',{class:'hint',text:'TX goes to RX both ways, and the grounds join. 3.3 V logic on both ends: no level shifter.'})):null,
       L.carries.length?dsec('What it carries',el('ul',{class:'link-wires'},...L.carries.map(t=>el('li',{text:t})))):null,
       L.note?el('p',{class:'hint',text:L.note}):null,dsec('Settings',set));
@@ -526,24 +445,20 @@ function renderDetailInto(view,box,setTitle,close){
   }
   // a board
   const ground=view.id==='ground',b=ground?C.ground:C.boards.find(b=>b.id===view.id);if(!b){detClose();return;}
-  const K=BOARD_KINDS[b.kind],budget=ground?groundBudget():boardBudget(b),body=!ground&&boardBodyOf(b);detTitle(b.name);
-  const duties=ground?'command module':runsFormulas(b)?b.tasks.map(t=>TASKS[t].label).join(', ')||'none':appsOn(b).map(a=>a.name).join(', ')||'no apps';
+  const K=BOARD_KINDS[b.kind],body=!ground&&boardBodyOf(b);detTitle(b.name);
   put(box,ground?null:planIssues(b),
-    dfacts(['Chip',K.label],['Runs',duties],...(ground||runsFormulas(b)?[['Load',pct(budget.load)+' of '+(K.cores>1?'one core':'its core'),budget.load>0.8?'bad':''],K.mcu&&['Program',budget.memKB.toFixed(1)+' of '+K.ramKB+' KB']]:[]),!ground&&['On the airframe',body?gramsOf(body):'no',body?'':'muted']),
-    dactions(UI.button({class:'btn sm primary',id:ground?'ginst':'binst-'+b.id,text:'Install…',onclick:()=>openInstall(ground?'ground':b)})),
+    dfacts(['Chip',K.label],!ground&&['Runs',b.tasks.map(t=>TASKS[t].label).join(', ')||'nothing'],!ground&&['On the airframe',body?gramsOf(body):'no',body?'':'muted']),
+    dactions(UI.button({class:'btn sm primary',id:ground?'ginst':'binst-'+b.id,text:ground?'ESP32 radio…':'Install…',onclick:()=>openInstall(ground?'radio':b)})),
     dsec('Board',hardwareField('Name',nameInput(b.name,'Board name',ground?'gname':'bname-'+b.id,v=>renameComputer(D=>{const x=ground?D.ground:D.boards.find(x=>x.id===b.id);if(x)x.name=(v||K.label).slice(0,24);}))),
-      hardwareField('Computer',hardwareSelect('Board kind',ground?'gkind':'bkind-'+b.id,Object.entries(BOARD_KINDS).filter(([,K])=>ground||!K.groundOnly).map(([id,K])=>[id,K.label]),b.kind,v=>{const D=JSON.parse(JSON.stringify(computers()));(ground?D.ground:D.boards.find(x=>x.id===b.id)).kind=v;setComputers(D,'kind');})),
+      hardwareField('Computer',hardwareSelect('Board kind',ground?'gkind':'bkind-'+b.id,Object.entries(BOARD_KINDS).filter(([,K])=>ground?!K.mcu:!K.groundOnly).map(([id,K])=>[id,K.label]),b.kind,v=>{const D=JSON.parse(JSON.stringify(computers()));(ground?D.ground:D.boards.find(x=>x.id===b.id)).kind=v;setComputers(D,'kind');})),
       el('p',{class:'hint',text:K.note.charAt(0).toUpperCase()+K.note.slice(1)+'.'})));
   if(ground){
-    const w=el('div',{});mountHardware(w,'[data-hw-role="ground"]');
-    if(!groundHardware(C)){const g=hardwareOverview(C,cfg.comps).groups.find(g=>g.id==='ground');w.append(el('p',{class:'hint',text:g?.rows.map(r=>r.connection+' · '+r.note).join(' ')||'Host inputs and USB serial.'}));}
-    put(box,dsec('Wiring',w),ddanger(el('p',{class:'hint',text:'The command module is part of the pilot link: it stays.'})));
+    put(box,dactions(UI.button({class:'btn sm',text:'Links…',onclick:openLinks})));
     return;
   }
-  put(box,boardRunsSection(b));
   {   // its wires (each opens its device), then its own hardware settings
     const mine=benchWires(C,cfg.comps).filter(w=>w.a.key==='board:'+b.id||w.b.key==='board:'+b.id);
-    const own=[...mounted('[data-hw-board="'+b.id+'"]'),...(boardOf('tlm')?.id===b.id?mounted('[data-hw-role="radio"]'):[])],presets=own.filter(n=>n.classList.contains('hw-preset-btn'));
+    const own=[...mounted('[data-hw-board="'+b.id+'"]')],presets=own.filter(n=>n.classList.contains('hw-preset-btn'));
     for(const n of presets)n.classList.add('sm');
     put(box,dsec('Wiring',mine.length?null:el('p',{class:'hint',text:'Nothing wired to it yet.'}),
       mine.length?UI.details({class:'dsub',title:'Its wires ('+mine.length+')',open:HW_UI.open.has('d:wires'+b.id),onToggle:o=>{o?HW_UI.open.add('d:wires'+b.id):HW_UI.open.delete('d:wires'+b.id);}},...wireRows(mine)):null,
@@ -561,25 +476,4 @@ function renderDetailInto(view,box,setTitle,close){
     COMP.focus=null;setComputers(D,'remove');benchFocus(null);
   }})));
   put(box,danger);
-}
-// A board's settings: what it runs (formulas, WebAssembly apps, native apps), and its apps.
-function boardRunsSection(b){
-  const K=BOARD_KINDS[b.kind],runs=boardRuns(b),box=el('section',{class:'dsec board-runs'},el('h3',{class:'dsec-h',text:'Software'}));
-  if(runsFormulas(b))box.append(el('div',{class:'chips'},...(b.tasks.length?b.tasks.map(t=>UI.button({class:'chip',title:'Open the '+TASKS[t].label+' duty',text:TASKS[t].label+' · '+boardTaskHz(b,t)+' Hz',onclick:()=>compFocus({kind:'task',id:t})})):[el('span',{class:'hint',text:'No duties: give it one under Duties.'})])));
-  const msg=UI.status({class:'law-err board-runs-err',role:'status'});
-  const set=next=>{
-    const lost=runs.filter(r=>!next.includes(r));
-    if(lost.includes('formulas')&&(b.tasks.length||programs().some(p=>p.board===b.id))){msg.textContent='Move its duties'+(programs().some(p=>p.board===b.id)?' and programs':'')+' to another board first: '+[...b.tasks.map(t=>TASKS[t].label),...programs().filter(p=>p.board===b.id).map(p=>p.name)].join(', ')+'.';msg.className='ui-status law-err board-runs-err on';renderRunsChoice();return;}
-    const gone=appsOn(b).filter(a=>!next.includes(APP_KINDS[a.kind].runtime));
-    if(gone.length){msg.textContent='Take its '+gone.map(a=>a.name).join(', ')+' off first (Apps on this board, below).';msg.className='ui-status law-err board-runs-err on';renderRunsChoice();return;}
-    const D=JSON.parse(JSON.stringify(computers())),x=D.boards.find(x=>x.id===b.id);x.runs=next;setComputers(D,'runs');
-  };
-  const choice=el('div',{class:'board-runs-choice'});
-  const renderRunsChoice=()=>{
-    if(K.mcu){const sel=UI.select({'aria-label':'What the board runs',id:'bruns-'+b.id},...['formulas','wasm'].map(r=>el('option',{value:r,text:RUNTIMES[r].label})));sel.value=runs[0];sel.addEventListener('change',()=>set([sel.value]));choice.replaceChildren(sel,el('p',{class:'hint',text:RUNTIMES[runs[0]].what.charAt(0).toUpperCase()+RUNTIMES[runs[0]].what.slice(1)+'. A microcontroller runs one or the other: it decides the firmware it gets.'}));}
-    else choice.replaceChildren(...Object.entries(RUNTIMES).map(([r,R])=>el('label',{class:'check'},Object.assign(UI.input({type:'checkbox',value:r,'data-runs':r}),{checked:runs.includes(r),onchange:e=>{const next=Object.keys(RUNTIMES).filter(k=>k===r?e.target.checked:runs.includes(k));if(!next.length){e.target.checked=true;return;}set(next);}}),el('span',{text:R.label+' · '+R.what}))));
-  };
-  renderRunsChoice();box.append(choice,msg);
-
-  return box;
 }

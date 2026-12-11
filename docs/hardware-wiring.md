@@ -1,6 +1,6 @@
 # Hardware wiring and custom drivers
 
-Computers shows compact cards for boards, duty assignments, motors/servos, sensors, cargo latches and radio links. Click a board to edit its name/model and the wiring of its devices, or click a device to assign a board and edit its connection, GPIOs, driver and address. **Wiring overview…** opens all connections in one view, including the ground command module; command-module connections and controls appear first. **Add a board** opens a grouped picker, and **Install…** opens the existing installation guide and downloadable board files. I²C SDA/SCL selectors appear on every I²C sensor card; changing them updates the shared bus for that board. Calibration, board timing and C source are folded into advanced settings. In-use output pins are disabled; conflicting bus/output assignments, duplicate addresses, chip PWM limits and invalid calibrations are reported before settings are sent. GPIO numbers are chip GPIOs (BCM on Pi), not connector positions.
+Computers shows compact cards for boards, duty assignments, motors/servos, sensors and links. Click a board to edit its name/model and the wiring of its devices, or click a device to assign a board and edit its connection, GPIOs, driver and address. **Wiring overview…** opens all connections in one view, including the ground command module; command-module connections and controls appear first. **Add a board** opens a grouped picker, and **Install…** opens the existing installation guide and downloadable board files. I²C SDA/SCL selectors appear on every I²C sensor card; changing them updates the shared bus for that board. Calibration, board timing and C source are folded into advanced settings. In-use output pins are disabled; conflicting bus/output assignments, duplicate addresses, chip PWM limits and invalid calibrations are reported before settings are sent. GPIO numbers are chip GPIOs (BCM on Pi), not connector positions.
 
 Wiring and custom C source are stored inside `computers.wiring` in the design. Browser storage, named designs, exported/shared design JSON, undo and redo include them. Older designs retain inferred defaults: actuators/IMU/compass/barometer follow the flight core; GPS/flow follow navigation; latches follow cargo. Explicit board IDs survive board deletion; a connection to a deleted board stays disconnected rather than moving to another board.
 
@@ -18,9 +18,8 @@ The main pack is the first motor's: its specs are copied into the Battery settin
 
 **Board links** cards show how each board with duties talks to the flight-core board: a serial link at 921600 baud. For a Pi it lists both ends (ESP UART0 pins fixed by chip; the Pi's `/dev/serial0` on GPIO 14/15, or a USB serial adapter), the wires (TX → RX both ways, shared GND) and what the link carries for that board's tasks; the Pi's serial port is edited there. A link between two microcontrollers is simulated and has no wiring recipe yet. The Wiring overview lists the power first.
 
-**The link is a serial line.** The ESP32 runs the runtime firmware, which talks to its companion by UART only; the
-MQTT transport the old flight firmware had is gone, and a design whose Pi link is set to MQTT is refused at install
-with that reason.
+The Pi and the ESP32 talk over this serial line only. The drone's links to the ground are another thing: see
+[the drone link](drone-link.md).
 
 ## Connections and profiles
 
@@ -181,7 +180,7 @@ MOSFET output uses 10-bit PWM (0–1023); ESC/servo pulses use 14-bit timers on 
 
 Servo rows define centre pulse and microseconds per radian; negative scaling reverses direction. Physical motor/prop/servo response is configured in Airframe; simulator models remain separate from sensor register code.
 
-Battery voltage uses an ADC1 GPIO and a resistor-divider ratio; ExpressLRS uses a pair of RX/TX GPIOs on the flight-core ESP running telemetry (receiver TX → board RX). These settings are now part of the design and sent by Install; sending hardware settings replaces battery/radio assignments previously entered manually. Command-module buttons, stick ADCs, LED/buzzer and transmitter UART pins are also saved in the design and used by its installation guide.
+Battery voltage uses an ADC1 GPIO and a resistor-divider ratio. These settings are now part of the design and sent by Install; sending hardware settings replaces battery/radio assignments previously entered manually. Command-module buttons, stick ADCs, LED/buzzer and transmitter UART pins are also saved in the design and used by its installation guide.
 
 Pi latch cards offer hardware PWM on GPIO 18/19 (channels 0/1) or digital on/off. The cargo task must run on that Pi. Install derives the `--latch pwmN,gpioN,dry` list in airframe order; disconnected latches stay `dry` and hold their current position in the simulator. PWM uses the existing shared closed/open pulses of 1000/2000 µs. Digital GPIO drives an external latch switch/driver.
 

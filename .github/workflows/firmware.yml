@@ -2,7 +2,7 @@ name: Firmware
 # The ESP32/S3/C3 bundles the site's installer flashes: built only when the firmware source changes (or by hand).
 on:
   push:
-    paths: ['runner/*.c', 'runner/*.h', 'runner/CMakeLists.txt', 'runner/fc/**', 'runner/esp_radio/**', 'runner/ground/**', 'tools/build_firmware.sh', 'tools/check_firmware_fresh.sh', '.github/workflows/firmware.yml']
+    paths: ['runner/*.c', 'runner/*.h', 'runner/fc/**', 'runner/link/**', 'tools/build_firmware.sh', 'tools/check_firmware_fresh.sh', '.github/workflows/firmware.yml']
   workflow_dispatch:
 concurrency:
   group: firmware-${{ github.ref }}
@@ -17,7 +17,7 @@ jobs:
     strategy:
       matrix:
         chip: [esp32, esp32s3, esp32c3]
-        role: [flight, ground]
+        role: [flight, radio]
     steps:
       - uses: actions/checkout@v4
       - name: Build the firmware bundle
@@ -56,11 +56,11 @@ jobs:
           path: |
             firmware/manifest.json
             firmware/esp32-flight/
-            firmware/esp32-ground/
+            firmware/esp32-radio/
             firmware/esp32s3-flight/
-            firmware/esp32s3-ground/
+            firmware/esp32s3-radio/
             firmware/esp32c3-flight/
-            firmware/esp32c3-ground/
+            firmware/esp32c3-radio/
           retention-days: 30
   # The ESC signal sniffer (runner/escsniff, ESP32-S3, listens only) as one image to flash at 0x0.
   escsniff:

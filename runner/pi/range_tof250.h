@@ -1,7 +1,7 @@
 /*
  * A downward rangefinder on the Pi's I²C: the HCJ TOF250 (laser time of flight, ~5 cm to 2.5 m, 10 readings a
  * second). dfb_pi passes its distance to the navigation as the flow camera's rangefinder: the height above the
- * ground the flow is scaled by, and the height reference the barometer's offset is learned from (nav_core.h).
+ * ground the flow is scaled by.
  *
  * Polled without waiting: each poll does at most one short I²C transfer (asking for the distance register, then, a
  * couple of milliseconds later, reading it), so the flight program's loop never stalls on it. A module that doesn't

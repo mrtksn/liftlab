@@ -6,14 +6,6 @@ const vm = require('node:vm');
 const { webcrypto } = require('node:crypto');
 const { ESP_PROFILES, checkFirmwareImage, checkBoardWiring } = require('../js/board-hardware');
 for (const p of Object.values(ESP_PROFILES)) {
-  const used = [];
-  for (const line of p.ground.split('\n')) {
-    const [,key,value] = /^set (\w+)=(.*)$/.exec(line);
-    const pins = value.split(',').map(Number).filter(n => n >= 0);
-    if (['roll','pitch','throttle','yaw'].includes(key)) for (const pin of pins) assert.ok(p.adc.includes(pin), key + ' must use ADC1');
-    used.push(...pins);
-  }
-  assert.equal(new Set(used).size, used.length, p.label + ' ground defaults cannot overlap');
   const b = new Uint8Array(24); b[0] = 0xe9; new DataView(b.buffer).setUint16(12, p.imageId, true);
   checkFirmwareImage(b, p, 'test.bin');
   for (const other of Object.values(ESP_PROFILES)) if (other !== p) assert.throws(() => checkFirmwareImage(b, other, 'test.bin'), /different chip/);
@@ -27,6 +19,7 @@ assert.throws(() => checkBoardWiring(ESP_PROFILES.c3, '4,5,6,7', '3,10,0', 4, 3)
 assert.throws(() => checkBoardWiring(ESP_PROFILES.c3, '4,5,6,18', '', 4, 0), /reserved/);
 assert.throws(() => checkBoardWiring(ESP_PROFILES.s3, '4,5,6,17', '', 4, 0), /I2C/);
 let corrupt = false;
+const MAN = JSON.parse(fs.readFileSync('firmware/manifest.json','utf8'));   // (a fresh 'radio' build comes from CI)
 const ctx = vm.createContext({ console, crypto: webcrypto, navigator: {}, Uint8Array, DataView, TextEncoder, TextDecoder, setTimeout, clearTimeout,
   $: selector => selector === '#liveBar' ? null : { addEventListener() {} },
   fetch: async url => { const b = fs.readFileSync(url); if (corrupt && url.endsWith('dfb_flight.bin')) b[100] ^= 1;
@@ -37,7 +30,7 @@ vm.runInContext(fs.readFileSync('js/board-hardware.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/hardware.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { firmwareParts, ESP_PROFILES, INST, espSendWiring, hardwareSettings, boardWiringPlan, instFwLine, instAskVersion };',ctx);
 (async () => {
-  for (const p of Object.values(ctx.audit.ESP_PROFILES)) for (const role of ['flight','ground']) {
+  for (const p of Object.values(ctx.audit.ESP_PROFILES)) for (const role of ['flight','radio'].filter(r => r === 'flight' || MAN.targets[p.chip].firmware[r])) {
     const fw = await ctx.audit.firmwareParts(role,p);
     assert.equal(fw.parts.find(x => x.name === 'bootloader.bin').address,p.boot);
     assert.equal(fw.parts.length,3);
@@ -68,7 +61,7 @@ vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { fir
   ctx.audit.INST.board=null; ctx.audit.instFwLine('firmware: something else'); assert.equal(ctx.audit.INST.board,null);
   for (const [ground,reply,want] of [[false,'expected key=value',{old:true}],[true,'unknown (show, version, set)',{old:true}],[false,'firmware abc1234 esp32 flight',null]]) {
     const sent=[];const c={write:async b=>sent.push(b),waitFor:async test=>test(reply)?reply:null};
-    ctx.audit.INST.board=null;ctx.audit.INST.conn=c;ctx.audit.INST.connTarget=ground?'ground':target;
+    ctx.audit.INST.board=null;ctx.audit.INST.conn=c;ctx.audit.INST.connTarget=ground?'radio':target;
     await ctx.audit.instAskVersion(c);
     if (want) assert.deepEqual({...ctx.audit.INST.board},want); else assert.equal(ctx.audit.INST.board,null);   // (the text callback parses a real answer)
     assert.equal(new TextDecoder().decode(sent[0]).includes('version'),true);
@@ -79,10 +72,11 @@ vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { fir
   const sent = [];
   let wiringReplies;
   const report = (...lines) => {
-    for (const text of lines) { ctx.gs.log.unshift({ text }); ctx.gs.nmsg++; }
+    for (const text of lines) { ctx.DL.said.push(text); ctx.DL.saidN++; }
   };
   let time = 0;
-  Object.assign(ctx, { brt: { get t() { return time++; }, fcState: 0, ready: true }, simArmed: () => false, gs: { log: [], nmsg: 0 } });
+  Object.assign(ctx, { brt: { get t() { return time++; }, fcState: 0, ready: true }, simArmed: () => false });
+  Object.assign(ctx,{DL:{rt:null,said:[],saidN:0},dlNow:()=>time++,dlTakes:()=>0,cardUpTick:()=>0,dlHost:()=>'pi'});ctx.instPref=(k,d)=>d;
   vm.runInContext(fs.readFileSync('js/drone-card.js', 'utf8'), ctx);
   ctx.cardUpFile = async () => 'saved';
   ctx.cardUpSay = ctx.cardUpSleep = () => {};

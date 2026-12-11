@@ -358,7 +358,7 @@ class RnFn {
   }
   defineState(f, t, node) {
     if (f.t) return;
-    if (t.k === 'list' && !t.el) this.err(`st.${f.name}: an empty list needs a type in the formula's signature`, node);
+    if (t.k === 'list' && !t.el) this.err(`st.${f.name}: an empty list needs a type in the function's signature`, node);
     f.t = t.k === 'arr' || t.k === 'list' ? JSON.parse(JSON.stringify(t)) : t;
     const ft = f.t; f.s = this.slot('state', () => tsize(ft), 'st.' + f.name);
   }
@@ -540,7 +540,7 @@ class RnFn {
       else if (v.k) this.err('Record fields must be values', n);
       else f[key] = v.t;
     }
-    for (const k of Object.keys(f)) if (f[k].k === 'null') this.err(`"${k}: null" needs a type: return it where the formula's signature says what it is`, node);
+    for (const k of Object.keys(f)) if (f[k].k === 'null') this.err(`"${k}: null" needs a type: return it where the function's signature says what it is`, node);
     const out = this.tmp(RT.rec(f));
     for (const { key, v, node: n } of vals) this.copyInto(this.field(out, key, n), v, n);
     return out;
@@ -773,10 +773,10 @@ class RnFn {
       if (L.stField) {
         const f = L.stField;
         if (!f.t) {
-          if (node.value.type === 'ArrayLit' && !node.value.elements.length) this.err(`st.${f.name} = []: give it a type in the formula's signature`, node);
+          if (node.value.type === 'ArrayLit' && !node.value.elements.length) this.err(`st.${f.name} = []: give it a type in the function's signature`, node);
           const v = this.expr(node.value);
           if (v.k === 'null') { this.storeScalar({ s: f.flag, off: 0 }, this.cref(0)); return v; }
-          if (v.k) this.err('Can\'t store this in the formula\'s memory', node);
+          if (v.k) this.err('Can\'t store this in the function\'s memory', node);
           this.defineState(f, v.t, node); this.copyInto({ t: f.t, s: f.s, off: 0 }, v, node);
         } else if (node.value.type === 'Null') { this.storeScalar({ s: f.flag, off: 0 }, this.cref(0)); return { k: 'null' }; }
         else this.into(node.value, { t: f.t, s: f.s, off: 0 });
@@ -1365,7 +1365,7 @@ class RnFn {
           if (!fr.out.k) this.copyInto(fr.out, v, node);
           this.emit('JMP', fr.end); return;
         }
-        if (!node.arg) this.err('The formula must return a value', node);
+        if (!node.arg) this.err('The function must return a value', node);
         this.into(node.arg, this.retV);
         this.emit('JMP', this.endLabel); return;
       }
@@ -1474,7 +1474,7 @@ class RnFn {
     const fn = ast.type === 'Function' || ast.type === 'Arrow' ? ast : this.err('Expected a function');
     this.assignedLater = assignedNames(fn.body); this.elemAssigned = elementAssignedNames(fn.body);
     const sig = this.sig;
-    if (fn.params.length !== sig.args.length) this.err(`This formula takes ${sig.args.length} inputs (${sig.names.join(', ')}); the code has ${fn.params.length}`);
+    if (fn.params.length !== sig.args.length) this.err(`This function takes ${sig.args.length} inputs (${sig.names.join(', ')}); the code has ${fn.params.length}`);
     this.push();
     this.args = fn.params.map((p, i) => {
       const t = sig.args[i];

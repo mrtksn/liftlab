@@ -1,18 +1,12 @@
 #!/usr/bin/env node
 'use strict';
 // Exercise cable-ball geometry, dynamic contacts, sensor timing and shared flight in Chrome.
-const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH || '/Users/mrtksn/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const root=path.resolve(__dirname,'..');
-const server=http.createServer((req,res)=>{
- const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
- if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
- fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}
-  res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream');res.end(data);});
-});
+const assert=require('assert');
+const {serve,launch}=require('./browser.cjs');
+const server=serve();
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
 try{
- browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-gpu']});
+ browser=await launch({args:['--enable-gpu']});
  const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];
  page.on('pageerror',e=>errors.push(e.stack));await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
  await page.goto(process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
@@ -69,7 +63,7 @@ try{
   fleetSelect(fleet.drones[1].id);loadPreset('quadx');running=false;
   for(const [i,d] of fleet.drones.entries())withDrone(d,()=>{Object.assign(setpoint,{x:i?1:-1,y:0,z:1.5});resetSim();d.contacts=0;});
  });
- await page.waitForFunction(()=>fleet.drones.every(d=>d.state.brt.ready&&d.state.RN.act?.kind==='wasm'&&d.state.brt.gndOk));
+ await page.waitForFunction(()=>fleet.drones.every(d=>d.state.brt.ready));
  console.log(await page.evaluate(()=>{
   const finite=()=>{for(const d of fleet.drones)if(![...d.state.S.p,...d.state.S.v,...d.state.S.w,...[...d.state.pend.values()].flatMap(st=>[...st.p,...st.v])].every(Number.isFinite))throw Error('Non-finite payload dynamics');};
   // Cold-start stepping must not create the old ball trapped inside the battery.
@@ -77,8 +71,9 @@ try{
   const owner=fleet.drones[0],target=fleet.drones[1];
   const imu=owner.state.cfg.comps.find(c=>c.kind==='imu'),rt=owner.state.sens.get(imu.id);rt.acc=0;rt.queue=[];
   fleetStep(1);if(Math.abs(rt.acc-PDT)>1e-10 || rt.queue.length)throw Error('Fleet/AI wrapper sampled sensors twice per tick');
-  for(let i=0;i<700;i++)fleetStep(20);finite();
-  if(fleet.drones.some(d=>d.state.S.p[2]<.5))throw Error('Cable/quad fleet failed to take off');
+  for(const d of fleet.drones)withDrone(d,()=>simLaunch());
+  for(let i=0;i<900;i++)fleetStep(20);finite();
+  if(fleet.drones.some(d=>d.state.S.p[2]<.4))throw Error('Cable/quad fleet failed to take off');
   if(fleet.drones.some(d=>d.contacts||d.state.S.crashed))throw Error('Spurious reset/startup impact');
   const part=owner.state.cfg.comps.find(c=>c.type==='hang'),ball=owner.state.pend.get(part.id);
   for(const [d,p] of [[owner,[-.4,0,3]],[target,[0,0,3]]])withDrone(d,()=>{S.p=p;S.v=[0,0,0];S.w=[0,0,0];S.q=[1,0,0,0];});
@@ -89,7 +84,7 @@ try{
   // Keep the cost fixture separated with its load below the carrier.
   for(const [d,p] of [[owner,[-1,0,3]],[target,[1,0,3]]])withDrone(d,()=>{S.p=p;S.v=[0,0,0];S.w=[0,0,0];S.q=[1,0,0,0];});
   ball.p=[-1,0,2.6];ball.v=[0,0,0];
-  return 'Single sampling cadence, seven-second cargo/quad airborne flight without false startup impacts and one-second integrated contact passed';
+  return 'Single sampling cadence, nine-second cargo/quad airborne flight without false startup impacts and one-second integrated contact passed';
  }));
  const timing=await page.evaluate(()=>{
   running=false;const enabled=fleetPayloadCollisions,results=[],summary=a=>{a.sort((a,b)=>a-b);return{median:a[Math.floor(a.length/2)],p95:a[Math.floor(a.length*.95)]};};

@@ -35,7 +35,7 @@ let cargo = {
   off: new Set(),        // design parts not on the drone now
   extra: [],             // parts picked up: copies with their own ids, attached to a latch
   loose: [],             // loose bodies in the world
-  lat: new Map(),        // latch id -> { pos: 0 open … 1 closed, drive: what its board drives (1 closed, 0 open, null none), holds }
+  lat: new Map(),        // latch id -> { pos: 0 open … 1 closed, drive: where it's going (1 closed, 0 open, null: it stays), holds }
   rev: 0,                // counts changes to what's on board (the view rebuilds the drone)
   power: true,
   log: [],
@@ -43,6 +43,7 @@ let cargo = {
 };
 const liveComps = () => cargo.off.size || cargo.extra.length ? cfg.comps.filter(c => !cargo.off.has(c.id)).concat(cargo.extra) : cfg.comps;
 const onBoard = c => !cargo.off.has(c.id);
+const latchState = l => { let st = cargo.lat.get(l.id); if (!st) cargo.lat.set(l.id, st = { pos: l.closed ? 1 : 0, drive: null, holds: true }); return st; };   // (one added since the reset: as the design has it)
 const liveMotors = () => liveComps().filter(c => c.type === 'motor' && !c.cargo);   // (a motor picked up isn't wired to anything)
 const liveJoints = () => liveComps().filter(c => c.type === 'joint');
 const liveUnder = a => liveComps().filter(c => c !== a && isUnder(c, a));
@@ -227,7 +228,7 @@ function cargoGrab(l) {
 // fully closed, it holds whatever is within its reach then.
 function cargoStep(dt) {
   for (const l of latches()) {
-    const st = cargo.lat.get(l.id); if (!st || !onBoard(l)) continue;
+    const st = latchState(l); if (!onBoard(l)) continue;
     if (st.drive == null) continue;
     const was = st.pos, k = dt / Math.max(0.01, l.travel ?? 0.15);
     st.pos = clamp(st.pos + clamp(st.drive - st.pos, -k, k), 0, 1);
@@ -236,10 +237,13 @@ function cargoStep(dt) {
   }
   for (const L of cargo.loose) looseStep(L, dt);
 }
-// What each latch's load switch says: something is under it.
-const latchLoaded = l => onBoard(l) && liveUnder(l).length > 0;
-// The boards drive the latches (boards.js): bit i of mask closed, for the design's latches in order.
-function cargoDrive(mask) { const b=boardOf('cargo');latches().forEach((l, i) => { const st = cargo.lat.get(l.id); if (st) st.drive = b && wiredTo(l)===b ? (mask & (1 << i) ? 1 : 0) : null; }); }
+// Open or close a latch by hand: how: 0 open, 1 close, 2 the other way. Why it can't, or ''.
+function latchSet(i, how) {
+  const l = latches()[i], st = l && latchState(l);
+  if (!l || !onBoard(l)) return 'it came off the drone';
+  if (!cargo.power) return 'no power';
+  st.drive = how === 2 ? ((st.drive ?? st.pos) >= 0.5 ? 0 : 1) : how; return '';
+}
 
 // A loose thing at rest is solid to the drone and to other falling things, as a box round it (the drone can stand on
 // a parcel or knock its props on it; it doesn't push it about). terrainContacts takes these like the buildings.

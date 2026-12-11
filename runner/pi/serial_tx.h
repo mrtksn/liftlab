@@ -10,9 +10,6 @@
 /* Preserve frame boundaries over nonblocking short writes. A stalled UART must
  * not replay old flight commands: quit and let the core's independent watchdog
  * act. */
-/* The link over MQTT instead (dfb_pi --link mqtt://…): each frame goes as one message through this hook, and the
- * client's own queue and reconnects replace this one (a broker that goes away is not a stalled UART). */
-static int (*link_publish)(const uint8_t *frame, uint32_t n);
 static uint8_t tx_queue[8192];
 static size_t tx_len;
 static double tx_since;                              /* since when the queue hasn't been empty */
@@ -32,8 +29,6 @@ static void (*tx_tap)(const uint8_t *frame, uint32_t n);
 /* Each whole frame before it is queued: 1 when it was taken (the ESP32 sleeps: esp_sleep.h holds it), 0 to send it. */
 static int (*tx_gate)(const uint8_t *frame, uint32_t n);
 static void flush_link(int fd) {
-  if (link_publish)
-    return;
   if (tx_failed)
     return;
   for (;;) {
@@ -111,16 +106,11 @@ static void tx_enqueue(int fd, const uint8_t *fr, uint32_t len) {
 static void send_frame(int fd, uint8_t type, const void *p, uint32_t n) {
   uint8_t fr[TX_FRAME_CAP + 32];
   uint32_t len = rn_link_frame(fr, sizeof fr, type, (const uint8_t *)p, n);
-  if (link_publish) {
-    if (len)
-      link_publish(fr, len);
-    return;
-  }
   tx_enqueue(fd, fr, len);
 }
-/* Start sending a large frame (see tx_big): 0, or -1 when one is going already, the link is MQTT or the UART failed. */
+/* Start sending a large frame (see tx_big): 0, or -1 when one is going already or the UART failed. */
 static inline int tx_send_big(int fd, const uint8_t *fr, size_t len) {
-  if (link_publish || tx_big || tx_failed || !len)
+  if (tx_big || tx_failed || !len)
     return -1;
   tx_big = fr;
   tx_big_len = len;

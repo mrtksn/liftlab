@@ -32,18 +32,6 @@ function placeNew(c, place) {
   c.parent = p ? p.id : null; x.parent = c.id;
 }
 
-// A latch does nothing until a board drives it: the Cargo task. Put that on the flight controller if no board has it.
-function latchNeedsBoard() {
-  if (hasTask('cargo')) return '';
-  const C = JSON.parse(JSON.stringify(computers()));
-  const b = C.boards.find(b => b.tasks.includes('core')) || C.boards[0]; b.tasks.push('cargo');
-  setComputers(C, 'cargo');
-  const msg = `the Cargo task is now on ${b.name}: it drives the latches`;
-  if (typeof cargoSay === 'function') cargoSay(msg);
-  if (typeof rnEvent === 'function') rnEvent(msg);
-  return msg;
-}
-
 /* ───────── the picker ───────── */
 let placeMenu = null;
 function closePlace() { if (placeMenu) { placeMenu.node.remove(); placeMenu.btn.setAttribute('aria-expanded', 'false'); placeMenu = null; } }

@@ -7,7 +7,7 @@
 // arm feels the arm's own acceleration.
 //
 // Spatial vectors are [angular; linear]. Body frames sit at the joint pivot, aligned with the frame's axes
-// when every joint is at 0°. The per-body Newton–Euler equation is the 'rigidBody' formula.
+// when every joint is at 0°. The per-body Newton–Euler equation is laws.js rigidBody.
 
 let MB = null;   // body structure, rebuilt when the airframe changes
 
@@ -70,7 +70,7 @@ function mbKinematics(v0) {
   MB.bodies.forEach((B, i) => {
     if (i === 0) { K.v[0] = v0; K.Rb[0] = [1, 0, 0, 0, 1, 0, 0, 0, 1]; K.ob[0] = [0, 0, 0]; return; }
     const s = jst.get(B.j.id) || { th: 0, rate: 0 };
-    const Rj = run('jointRotation', B.axis, s.th);
+    const Rj = jointRotation(B.axis, s.th);
     K.E[i] = m3T(Rj); K.r[i] = B.r; K.S[i] = cat6(B.axis, [0, 0, 0]);
     K.v[i] = add6v(Xmotion(K.E[i], K.r[i], K.v[B.parent]), scl6(K.S[i], s.rate));
     K.Rb[i] = m3m(K.Rb[B.parent], Rj);
@@ -102,7 +102,7 @@ function mbSolve(K, fext, tauJ) {
         a[i] = add6v(Xmotion(K.E[i], K.r[i], a[B.parent]), scl6(K.S[i], qdd[i]));
         if (withVel) a[i] = add6v(a[i], crossM(K.v[i], scl6(K.S[i], (jst.get(B.j.id) || {}).rate || 0)));
       }
-      f[i] = withVel ? run('rigidBody', B.I, a[i], K.v[i]) : inertiaTimes(B.I, a[i]);
+      f[i] = withVel ? rigidBody(B.I, a[i], K.v[i]) : inertiaTimes(B.I, a[i]);
       if (withExt && fext[i]) f[i] = sub6(f[i], fext[i]);
     }
     const tau = new Array(N).fill(0);

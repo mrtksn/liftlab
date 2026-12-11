@@ -44,7 +44,7 @@ older page's wiring still installs. Its saved settings keep their layout (hw_con
 The Pi's `dfb_pi` is the plumbing beside it (runner/pi/dfb_pi.c): the serial link, the lab port the IDE talks through,
 the Pi's own program (`pi`), the flow camera's readings and a rangefinder, the design's files (`wiring`, `readout`),
 and `status`, `power`, `height`, `flow` on its command port. The navigation, learning, supervisor, autotune, the
-pilot's radio and the text sticks that used to run there are gone; their commands answer "not any more".
+pilot's radio and the text sticks that used to run there are gone.
 
 ## The program
 
@@ -407,9 +407,8 @@ A design flies the same program as the drone: **Computers → FC lab** opens the
 the page on the design's program, and **Save changes to the design** makes the project the design's software
 (`cfg.software`, saved with the design, in fleets and presets, with Undo). The simulator runs it through the same C
 (`rt_core.c`, built into `board.wasm` by `runner/fc/build_wasm.sh`) on the flight controller's board, at its core
-rate; the lab's **Simulator** target watches and drives it as it would the drone. **Remove the program** (Computers)
-takes it away again; a design without `software` (one saved before the presets shipped programs) still flies
-LiftLab's old flight core in the simulator.
+rate; the lab's **Simulator** target watches and drives it as it would the drone. A design saved before programs takes
+LiftLab's flight program.
 
 **Every preset ships a starter** (`designStarter` in `js/software.js`, from `rtStarterFor` in `js/rt-program.js`):
 `tick` and `armDisarm`, an Arm switch and four sliders (throttle, roll, pitch, yaw), and a mixer in the constants
@@ -429,8 +428,9 @@ program that holds its own height. A slider moved by hand keeps its value until 
 
 **The pilot's switches and buttons**: a knob with `"pilot": "arm" | "fly"` (a switch) or `"hold" | "home"` (a
 button) is what the drone card's Arm and Take off, and LiftLab's Hold (Space) and Home (H), do. This holds in the
-simulator and on the drone over the drone link (`rtPilotKnob` in `js/software.js`). Without one, they keep driving
-the old flight core. With a program's own Hold or Home, those buttons show even without a navigation task. A role
+simulator and on the drone over the drone link (`rtPilotKnob` in `js/software.js`). Without an arm or fly knob, those
+buttons can't fly the program. Without a home knob, Home flies the simulated drone back over where it started by
+moving the program's own sticks (`flyHome` in `js/fly-to.js`). A role
 is on one knob at most. The card's Arm runs a program that is loaded but not running. A line the program logs
 within 0.7 s of a press that says it refused (or "can't", or "first") shows on the card. `defaults/programs/flight-pi.json`
 uses all of them but Home: see [flight-program.md](flight-program.md).
@@ -523,36 +523,18 @@ motor test (one motor, all), the charts and airframe, the FC lab's arm, stop and
 
 ### Telemetry and bandwidth
 
-Ground and Flight read the same telemetry snapshots. The simulator, Wi-Fi runtime link, and legacy radio
-decoder publish the fields they have through `js/telemetry.js`. The current source and the age of its last
+Ground and Flight read the same telemetry snapshots. The simulator and the drone link publish the fields they have through `js/telemetry.js`. The current source and the age of its last
 sample appear in both views. The runtime sends the IMU readings, battery voltage, barometer and range when
 available, motor outputs, and the program's `show` values. Ground's horizon and Flight's attitude chart use `show`
 fields `roll` and `pitch` in degrees, plus `yaw` when the program supplies it. With different field names or units,
 add `"attitude": {"roll":"bank", "pitch":"nose", "yaw":"heading", "units":"rad"}` to the panel and list those
 fields in `show`. Yaw is optional (`null`: the heading is LiftLab's own). `"when": {"show":"cal", "is":2}` uses them only
-while that value is so (the program is calibrated, say), and LiftLab's own otherwise. For Wi-Fi power measurements LiftLab reads the Pi's `power` reply, which labels
+while that value is so (the program is calibrated, say), and LiftLab's own otherwise. For power measurements LiftLab reads the Pi's `power` reply, which labels
 each monitored battery by its configured role.
 
-On the Wi-Fi runtime link, **Ground → Telemetry** can cap the rate of ESP32 and Pi snapshots and omit
-program logs. The Pi applies the preferences before sending packets over Wi-Fi. Commands, heartbeat,
+Each link in **Ground → Links** can cap the rate of ESP32 and Pi snapshots and omit program logs and files
+([drone-link.md](drone-link.md)). The Pi applies the preferences before anything is sent. Commands, heartbeat,
 events and requested traces keep their existing paths. The cap applies to each of the two snapshot
 streams. Older Pi builds use the default stream. The WebSocket bridge forwards the preferences as it
 forwards the other lab datagrams.
 
-### The plan from here (software-defined drones)
-
-1. **Done**: LiftLab's simulator runs runtime programs, the same C as the drone.
-2. **Done**: the Pi runs a runtime program too (`pi`, "Two computers" above); its outputs are the flight
-   controller's knobs, and it hears the flight controller's telemetry. (Not yet: the ground as a third program.)
-3. **Done**: one firmware. The ESP32 runs the runtime alone (no `mode=flight`, no radio, no airframe), and the Pi's
-   `dfb_pi` is runtime-only. The simulator still has the old C flight core (board.wasm) until presets ship programs
-   (step 4); the ground firmware (the command module) is as it was.
-4. LiftLab's UI. **Done**: the FC lab (the IDE) as a full-screen overlay from Computers, on the design's program, with
-   LiftLab's simulator as a place it runs; no Tune tab (Battery and Flight physics are in Airframe), no formula editor,
-   no App manager. **Done**: the presets ship a starter program (above), and its sticks are the flight keys.
-   **Next**: the simulator's old flight core goes (with its steering and tuning code, the formulas, and the apps),
-   and with it what is built on it: the navigation, the learning, the supervisor, the radio and the ground station,
-   cargo pickups and fleets, the AI agent's flying. Each comes back, if wanted, as part of a program.
-
-Not yet: a headless test of the simulator flying a program (the browser check above is by hand); the old flight
-core's overlays (levelling, the sim pilot, Formulas card) still show while a program flies.
