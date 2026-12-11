@@ -33,6 +33,15 @@ try{
  assert.strictEqual(list.length,2,JSON.stringify(list));assert(list[1].closed&&list[1].ms>=3000,JSON.stringify(list[1]));
  text=(await said(page)).at(-1);console.log('     '+text);
  assert(/froze for at least .*closed or reloaded/.test(text),text);
- console.log('ok   freezes are noted, with their cause; a dialog is not one');
+ // the pulse: frames and clicks that arrived; then a screen that stops redrawing while the code runs
+ await page.mouse.click(15,15);await page.waitForTimeout(5500);
+ let beats=(await page.evaluate(()=>liftlabPulse())).at(-1).beats;
+ assert(beats.some(b=>b.clicks===1&&b.on==='button#b')&&beats.at(-1).fps>5,JSON.stringify(beats));
+ await page.evaluate(()=>{const raf=requestAnimationFrame;window.requestAnimationFrame=f=>setTimeout(()=>raf(f),7000);});
+ await page.waitForTimeout(9000);
+ list=await notes(page);
+ assert(list.some(n=>n.kind==='screen'&&n.ms>=6000),JSON.stringify(list));
+ text=(await said(page)).find(t=>/redrawn/.test(t));console.log('     '+text);
+ console.log('ok   freezes are noted, with their cause; a dialog is not one; the pulse and a still screen too');
 }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
