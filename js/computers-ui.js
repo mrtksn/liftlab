@@ -6,60 +6,7 @@ let lawOpen = new Set();
 const lawCards = new Map(); // key -> { card, status, ta, err, applyBtn, resetBtn }
 
 function statusText(L) { return L.status === 'error' ? 'Error' : L.status === 'edited' ? 'Edited' : 'Default'; }
-function mathBlock(lines) { const m = el('div', { class: 'math' }); for (const l of lines) m.append(el('div', { html: l })); return m; }
 
-function lawCard(key) {
-  const L = LAWS[key], d = L.def, open = lawOpen.has(key);
-  const status = el('span', { class: 'lst' });
-  const head = UI.button( { class: 'law-head', type: 'button', 'aria-expanded': String(open), 'aria-controls': 'law-' + key, 'data-focus-key': 'lawhead-' + key },
-    el('span', { class: 'law-title', text: d.title }), el('code', { class: 'law-key', text: d.key + '()' }), status);
-  const body = el('div', { class: 'law-body', id: 'law-' + key }); body.hidden = !open;
-  UI.bindDisclosure(head,body,{open,onToggle:o=>{o?lawOpen.add(key):lawOpen.delete(key);if(o)fitTa(ta);}});
-
-  body.append(mathBlock(d.math), el('p', { class: 'law-doc', text: d.doc }));
-  if (d.used) body.append(el('p', { class: 'law-used', text: d.used }));
-  const io = el('dl', { class: 'law-io' });
-  for (const [n, t] of d.args) io.append(el('dt', { text: n }), el('dd', { text: t }));
-  io.append(el('dt', { class: 'ret', text: 'returns' }), el('dd', { text: d.returns }));
-  body.append(io);
-  const reference=UI.details({class:'formula-reference',title:'Math, inputs & documentation'},...body.children);body.replaceChildren();
-
-  const taId = 'code-' + key;
-  const ta = UI.textarea( { class: 'code', id: taId, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', 'aria-label': d.title + ' code' });
-  ta.value = L.src;
-  const err = UI.status( { class: 'law-err', role: 'status' });
-  const applyBtn = UI.button( { class: 'btn primary', type: 'button', text: 'Apply' });
-  const resetBtn = UI.button( { class: 'btn', type: 'button', text: 'Revert to default' });
-  const hint = el('span', { class: 'kbd', text: '⌘/Ctrl + Enter applies' });
-  const doApply = () => {
-    try { applyLaw(key, ta.value); err.textContent = ''; err.className = 'ui-status law-err'; flash(ta); }
-    catch (e) { err.textContent = e.message; err.className = 'ui-status law-err on'; }
-    save(); refreshLaw(key);
-  };
-  applyBtn.addEventListener('click', doApply);
-  resetBtn.addEventListener('click', () => { resetLaw(key); ta.value = LAWS[key].src; err.textContent = ''; err.className = 'ui-status law-err'; save(); refreshLaw(key); fitTa(ta); });
-  ta.addEventListener('input', () => { fitTa(ta); refreshLaw(key); });
-  ta.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doApply(); return; }
-    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); const s = ta.selectionStart, en = ta.selectionEnd; ta.setRangeText('  ', s, en, 'end'); fitTa(ta); refreshLaw(key); }
-  });
-  body.append(ta, el('div', { class: 'law-actions' }, applyBtn, resetBtn, hint), err);
-  // Flight formulas: what the step runner makes of them.
-  let rn = null;
-  if (typeof RN_SIGS !== 'undefined' && RN_SIGS[key]) {
-    const note = UI.status( { class: 'law-rn', role: 'status' });
-    const steps = UI.details({ class: 'steps', title: 'Compiled steps' });
-    const sum = steps.querySelector('summary'), pre = el('pre', { class: 'listing' });
-    steps.append(pre);
-    steps.addEventListener('toggle', () => { if (steps.open) pre.textContent = RN.P && RN.P.fns[key] ? rnListing(RN.P, key) : ''; });
-    body.append(note, steps);
-    rn = { note, steps, sum, pre };
-  }
-  body.append(reference);
-  const card = UI.card( { class: 'law', 'data-law': key }, head, body);
-  lawCards.set(key, { card, status, ta, err, applyBtn, resetBtn, rn });
-  return card;
-}
 // A flight formula's line about the step runner, and its steps.
 function refreshLawRunner(key) {
   const c = lawCards.get(key); if (!c || !c.rn) return;
@@ -134,52 +81,14 @@ lawListeners.add(key => {
   refreshLaw(key); save();
 });
 
-function goToLaw(key) {
-  openFormulaEditor(key);
-  const c = lawCards.get(key); if (!c) return;
-  const body = c.card.querySelector('.law-body');
-  if (body.hidden) c.card.querySelector('.law-head').click();
-  c.card.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-}
 
 /* ───────── the tab ───────── */
 const taskOfLaw = k => Object.keys(TASKS).find(t => TASKS[t].formulas.includes(k)) || null;
 const COMP = { built: false };
-function lawSection(id, title, blurb, keys, small) {
-  const sec = UI.section( { class: 'sec', id }, el('h2', {}, document.createTextNode(title + ' '), el('small', { text: small || '' })), el('p', { class: 'hint', text: blurb }));
-  const list = el('div', { class: 'laws' }); for (const k of keys) list.append(lawCards.has(k) ? lawCards.get(k).card : lawCard(k));
-  sec.append(list); return sec;
-}
 function computerDialog(id, title) {
   const body=el('div',{class:'computer-detail',id:id+'Body'}),close=UI.button({class:'btn',text:'Close',onclick:()=>$('#'+id).close()});
   const dialog=el('dialog',{class:'ask computer-dialog',id,'aria-labelledby':id+'Title'},el('div',{class:'dialog-toolbar'},el('h2',{id:id+'Title',text:title}),el('div',{class:'dialog-actions'},UI.button({class:'btn sm',id:id+'Undo',text:'↶ Undo','data-design-history':'undo'}),UI.button({class:'btn sm',id:id+'Redo',text:'↷ Redo','data-design-history':'redo'}),close)),body);
   return {dialog,body};
-}
-function formulaGroups(){
-  return [...Object.entries(TASKS).map(([,T])=>({label:T.label,keys:T.formulas})),{label:GROUND.label,keys:GROUND.formulas},{label:'World & sensor models',keys:LAW_DEFS.filter(d=>['plant','sensor'].includes(d.group)).map(d=>d.key)}];
-}
-function renderFormulaChoices(){
-  const select=$('#formulaSelect');if(!select)return;
-  const tokens=$('#formulaSearch').value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean),groups=formulaGroups();
-  const matches=text=>tokens.every(t=>text.toLocaleLowerCase().includes(t));
-  let results=groups;
-  if(tokens.length){
-    const title=[],content=[];
-    for(const key of groups.flatMap(g=>g.keys)){
-      const L=LAWS[key],d=L.def;
-      if(matches(d.title))title.push(key);
-      else if(matches([d.title,key,lawCards.get(key)?.ta.value||L.src,d.doc,d.used,d.returns,...d.args.flat()].join(' ')))content.push(key);
-    }
-    results=[{label:'Title matches',keys:title},{label:'Content matches',keys:content}];
-  }
-  const progs=typeof programs==='function'?programs().filter(p=>!tokens.length||matches(p.name+' '+p.writes.topic+' '+p.src)):[];   // your programs (programs.js), after the formulas
-  const draft=String(COMP.formula||'').startsWith('prog:')&&!progs.some(p=>'prog:'+p.id===COMP.formula)&&progCards.get(COMP.formula.slice(5));
-  const keys=[...results.flatMap(g=>g.keys),...progs.map(p=>'prog:'+p.id),...(draft?[COMP.formula]:[])],current=COMP.formula||select.value||keys[0];select.replaceChildren();
-  if(!keys.includes(current))select.append(el('option',{value:'',text:keys.length?'Choose a matching formula…':'No matching formulas',disabled:'disabled'}));
-  for(const group of results)if(group.keys.length)select.append(el('optgroup',{label:group.label},...group.keys.map(key=>el('option',{value:key,text:LAWS[key].def.title}))));
-  if(progs.length||draft)select.append(el('optgroup',{label:'Your programs'},...progs.map(p=>el('option',{value:'prog:'+p.id,text:p.name+' · '+((computers().boards.find(b=>b.id===p.board)||{}).name||'not assigned')})),...(draft?[el('option',{value:COMP.formula,text:draft.d.name+' (not added yet)'})]:[])));
-  select.value=keys.includes(current)?current:'';select.disabled=!keys.length;
-  setText($('#formulaSearchStatus'),tokens.length?`${keys.length} ${keys.length===1?'match':'matches'} · titles first`:'Search titles, code and documentation.');
 }
 function buildComputers() {
   const pane=$('#paneForm');pane.textContent='';COMP.view=null;COMP.confirm=null;
@@ -211,15 +120,6 @@ const pct = x => x < 0.01 ? '<1%' : Math.round(x * 100) + '%';
 function renameComputer(apply) {
   apply(computers()); undoKey = 'computers:name'; save();
   renderComputers(true); if (typeof renderHealth === 'function') renderHealth(true);
-}
-// A name you can type in, with a pencil to say so.
-function nameBox(value, label, id, onName) {
-  const i = UI.input( { type: 'text', class: 'board-name', value, maxlength: 24, 'aria-label': label, id, title: 'Click to rename', autocomplete: 'off', spellcheck: 'false' });
-  i.addEventListener('change', () => onName(i.value.trim()));
-  i.addEventListener('keydown', e => { if (e.key === 'Enter') i.blur(); else if (e.key === 'Escape') { i.value = value; i.blur(); } });
-  const pen = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); pen.setAttribute('viewBox', '0 0 16 16'); pen.setAttribute('aria-hidden', 'true');
-  const pth = document.createElementNS('http://www.w3.org/2000/svg', 'path'); pth.setAttribute('d', 'M10.5 2.5l3 3L6 13H3v-3zM9 4l3 3'); pth.setAttribute('stroke-linejoin', 'round'); pen.append(pth);
-  return el('span', { class: 'name-edit' }, i, pen);
 }
 function renderComputers(full) { keepFocus(() => renderComputers1(full)); }
 function renderComputers1(full) {
@@ -662,41 +562,6 @@ function renderDetailInto(view,box,setTitle,close){
   }})));
   put(box,danger);
 }
-function openFormulaEditor(key){const dlg=$('#formulaDlg');if(!dlg){openFcLab();return;}   // (no formula editor any more: the FC lab is where programs are edited)
-  if(key)$('#formulaSearch').value='';renderUndo();if(!dlg.open)dlg.showModal();showFormula(key||COMP.formula||formulaGroups()[0].keys[0]);}
-function showFormula(key){
-  if(String(key).startsWith('prog:')){showProgram(key.slice(5));return;}
-  const c=lawCards.get(key);if(!c)return;COMP.formula=key;renderFormulaChoices();setText($('#formulaTitle'),LAWS[key].def.title);
-  for(const old of [...$('#formulaActive').children])$('#formulaStore').append(old);$('#formulaActive').append(c.card);
-  const task=taskOfLaw(key),board=task&&boardOf(task);$('#formulaOwner').textContent=task?(TASKS[task].label+' · '+(board?board.name:'not assigned')):GROUND.formulas.includes(key)?'Command module · '+computers().ground.name:'Simulator world model';
-  c.card.querySelector('.law-body').hidden=false;c.card.querySelector('.law-head').setAttribute('aria-expanded','true');lawOpen.add(key);fitTa(c.ta);refreshLaw(key);
-}
-// An export that failed says why under its button (kept across a re-render of the cards).
-const errLine = key => { const e = COMP.exErr && String(COMP.exErr.key) === String(key) ? COMP.exErr.msg : ''; return UI.status( { class: 'law-err board-err' + (e ? ' on' : ''), role: 'status', text: e }); };
-function exportErr(btn, msg) {
-  const card = btn && btn.closest('.board'), p = card && card.querySelector('.board-err');
-  if (!p) { if (msg) { rnEvent(msg, 'bad'); renderRunner(); } return; }
-  COMP.exErr = msg ? { key: card.dataset.board, msg } : null;
-  p.textContent = msg; p.classList.toggle('on', !!msg);
-}
-function groundDownload(btn) {
-  let img; try { img = boardImage({ tasks: ['ground'] }); } catch (e) { exportErr(btn, 'Can\'t make the command module\'s program: ' + e.message); return; }
-  exportErr(btn, '');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([img], { type: 'application/octet-stream' })); a.download = 'command-module.rnp';
-  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-}
-// Files for the drone: the airframe for the flight control, the config for the navigation.
-function boardsExport(what, btn) {
-  let data, ext;
-  try { if (what === 'airframe') { data = fcAirframeBlob(); ext = '.dfa'; } else if (what === 'pi') { data = piConfigBlob(); ext = '.dlc'; } else { data = navConfigBlob(); ext = '.dnc'; } }
-  catch (e) { exportErr(btn, 'Can\'t export: ' + e.message); return; }
-  exportErr(btn, '');
-  const nm = ((typeof designs !== 'undefined' && designs.name) || 'drone').replace(/[^\w.-]+/g, '-');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
-  a.download = nm + ext; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
 // A board's settings: what it runs (formulas, WebAssembly apps, native apps), and its apps.
 function boardRunsSection(b){
   const K=BOARD_KINDS[b.kind],runs=boardRuns(b),box=el('section',{class:'dsec board-runs'},el('h3',{class:'dsec-h',text:'Software'}));
@@ -717,11 +582,4 @@ function boardRunsSection(b){
   renderRunsChoice();box.append(choice,msg);
 
   return box;
-}
-// Put an app on a board (off any other: an app runs on one board), or take it off.
-function boardApp(b,id,on){
-  const D=JSON.parse(JSON.stringify(computers()));
-  for(const x of D.boards)if(on||x.id===b.id)x.apps=(x.apps||[]).filter(k=>k!==id);
-  if(on){const x=D.boards.find(x=>x.id===b.id);x.apps=[...(x.apps||[]),id];}
-  setComputers(D,'apps');
 }

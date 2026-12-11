@@ -295,7 +295,6 @@ function logRecord(b, src, step, t, site, floats, pi) {
 let traces = [], trIdx = -1, trLive = true;
 function splitFloats(S, f) { const out = []; let at = 0; for (const p of S.parts) { if (p.label !== undefined || p.none) continue; const n = tsize(p.t); out.push(f.subarray(at, at + n)); at += n; } return out; }
 function traceAdd(t) { traces.push(t); if (traces.length > 600) traces.shift(); if (trLive) trIdx = traces.length - 1; traceShowSoon(); }
-let trT = 0; function traceShowSoon() { if (!trT) trT = setTimeout(() => { trT = 0; traceShow(); }, 150); }
 function traceShow() {
   const R = $('trPick'); R.max = String(Math.max(0, traces.length - 1)); R.value = String(Math.max(0, trIdx));
   const T0 = traces[trIdx], box = $('trace'); box.textContent = '';

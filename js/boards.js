@@ -143,7 +143,6 @@ function computersWithRadio(C) {
 }
 const boardOf = task => computers().boards.find(b => b.tasks.includes(task)) || null;
 const hasTask = task => !!boardOf(task);
-const boardName = b => b ? `${b.name}${b.name === BOARD_KINDS[b.kind].label ? '' : ' (' + BOARD_KINDS[b.kind].label + ')'}` : '';
 // Which board a sensor is wired to. The IMU, compass and barometer (the GY-87 is all three) go to the flight control's
 // board; the GPS and the flow camera to the board that navigates (with no navigation they'd be unused).
 function wiredTo(c) {

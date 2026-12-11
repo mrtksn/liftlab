@@ -1455,13 +1455,3 @@ const LAW_DEFS = [
     shape: 'obj', sample: () => [[[0, 0, 5, 100, 100, 5], [0, 0, 5, -100, 100, -5], [0, 0, 5, -100, -100, 5], [0, 0, 5, 100, -100, -5]], [0, 0, 0, 0], [1, 1, 1, 1]] },
 ];
 
-// Wrench sum and control chain shown at the top of the Formulas tab.
-const LAW_OVERVIEW = [
-  `<i>M</i>(${V('q')}) ${V('q̈')} + ${V('c')}(${V('q')}, ${V('q̇')}) = Σ<sub>bodies</sub> <i>J</i><sub>b</sub><sup>T</sup>(${V('f')}<sub>rotors</sub> + ${V('f')}<sub>gravity</sub> + ${V('f')}<sub>drag</sub> + ${V('f')}<sub>cables</sub> + ${V('f')}<sub>ground</sub>) + [0; ${V('τ')}<sub>servos</sub>]`,
-  `${V('q')} = frame position and attitude + every servo joint angle; each body obeys ${V('f')} = <i>I</i>${V('a')} + ${V('v')} ×* <i>I</i>${V('v')}`,
-];
-const LAW_CHAIN = {
-  ctrl: ['attitudeEstimator', 'flowVelocity', 'servoPredictor', 'positionEstimator', 'identifyThrow', 'identifyMotorResponse', 'identifyServoResponse', 'identifyEffectiveness', 'fleetProgram', 'positionControl', 'thrustAxisTarget', 'attitudeError', 'attitudeControl', 'forceDemand', 'allocationPreferences', 'allocation', 'thrustLinearization', 'voltageCompensation'],
-  super: ['actuatorHealth', 'faultDecision', 'flightPolicy', 'liftMargin'],
-  plant: ['batteryModel', 'thermalModel', 'motorDynamics', 'servoTorque', 'jointRotation', 'wakeVelocity', 'rotorAero', 'rotorWrench', 'wakeLoad', 'gravity', 'bodyDrag', 'wingAero', 'bluffDrag', 'cableTension', 'payloadDrag', 'groundContact', 'rigidBody', 'imuModel', 'magModel', 'baroModel', 'posFixModel', 'flowModel', 'rangeModel'],
-};

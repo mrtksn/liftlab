@@ -186,13 +186,6 @@ function plinkSetup(w, role, phrase, ses, link) {
   new Uint8Array(w.memory.buffer, w.rbuf_ptr(), b.length).set(b);
   w.plink_setup(role, b.length, ses || 1 + Math.floor(radioRand() * 0x7FFFFFFE), ...(link || radioModel().wasm(radioCfg)));   // (the link: a serial line's packet sizes follow its speed)
 }
-// One end given another phrase (as if its program had been installed with it): to try a mismatch. end 'gnd' or 'drone'.
-function radioBindEnd(end, phrase) {
-  const w = radioEnds()[end]; if (!w || !radioModel().packets) return false;
-  plinkSetup(w, end === 'drone' ? 1 : 0, phrase); radioModel().rebind();
-  linkLog('↕', 'link', `${end === 'drone' ? 'the drone' : 'the command module'}: binding phrase "${phrase}"`, 'that end set up again', 'warn');
-  return true;
-}
 // A packet link: what one end's packet layer has for its stack (the frames that came, its link statistics) goes to
 // the stack, as a module's UART would bring it; the model sees each frame (for the log).
 function radioStackOut(w, end, t) {

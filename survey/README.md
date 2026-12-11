@@ -1,6 +1,6 @@
 # Handheld room survey
 
-Open **Room Survey.command** on the Mac, then **Connect camera**. The local dashboard uses SSH to run the camera sender on the Pi. The default host is `pi@192.168.2.127`; the Pi needs Picamera2 and its hardware MJPEG encoder. A cold start on the original Zero can take a minute. The Pi stamps and compresses 640 × 480 frames at a target of 8 fps. The Mac saves the received JPEGs and camera-relative microsecond timestamps under LiftLab's `captures/room-surveys/<walk>/` (the repository root's `captures/`, not inside `survey/`). A network interruption ends the recording and schedules a final reconstruction of the received frames.
+Open **Room Survey.command** on the Mac, then **Connect camera**. The local dashboard uses SSH to run the camera sender on the Pi. The default host is `pi@raspberrypi.local`; the Pi needs Picamera2 and its hardware MJPEG encoder. A cold start on the original Zero can take a minute. The Pi stamps and compresses 640 × 480 frames at a target of 8 fps. The Mac saves the received JPEGs and camera-relative microsecond timestamps under LiftLab's `captures/room-surveys/<walk>/` (the repository root's `captures/`, not inside `survey/`). A network interruption ends the recording and schedules a final reconstruction of the received frames.
 
 The Pi rotates the image 180° before JPEG encoding to compensate for the inverted camera mount. Preview, calibration and new recordings share that orientation.
 
@@ -109,7 +109,7 @@ From LiftLab's repository root, which holds the Python environment and `captures
 python3 -m venv .venv
 .venv/bin/python -m pip install -r survey/requirements.txt
 cd survey
-../.venv/bin/python server.py --pi pi@192.168.2.127
+../.venv/bin/python server.py --pi pi@raspberrypi.local
 ../.venv/bin/python -m unittest discover
 ```
 

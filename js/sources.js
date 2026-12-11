@@ -14,7 +14,6 @@ const SRC = {
   calc: ['Calculated', 'The simulator\'s analysis of your design. The drone never works this out.'],
   you: ['You', 'What you set or do: settings, targets, the sticks.'],
 };
-const SRC_ORDER = ['sim', 'sensor', 'board', 'tlm', 'gnd', 'cmp', 'calc', 'you'];
 
 function srcTag(k) {
   const d = SRC[k]; if (!d) return document.createTextNode('');

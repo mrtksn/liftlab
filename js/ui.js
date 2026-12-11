@@ -93,7 +93,6 @@ const FD = {
 const FIX_TUNED = ['rateFix', 'lat', 'fixNoise', 'wander', 'velNoise'];
 const getP = (o, p) => p.reduce((a, k) => a[k], o);
 function setP(o, p, v) { const last = p[p.length - 1]; p.slice(0, -1).reduce((a, k) => a[k], o)[last] = v; }
-const fmtV = (v, d) => (d.k ? v * d.k : v).toFixed(d.dp) + ' ' + d.u;
 let openSet = new Set();
 // How a servo is mounted: which way it swings what it carries (see swingOf), relative to what it's on.
 const swingTag = j => { const p = swingPreset(j), w = swingOf(j); return 'swings ' + (p ? p.label.toLowerCase() : `${w.swing.toFixed(0)}°`) + (Math.abs(w.lean) > 0.5 ? `, lean ${w.lean.toFixed(0)}°` : ''); };

@@ -106,11 +106,6 @@ function heatParams(c, mp) {
   const d = s.T - 25;
   return { ...mp, R: mp.R * (1 + 0.0039 * d), Ke: mp.Ke * Math.max(0.5, 1 - 0.0012 * d) };
 }
-// A dead motor (burned out, or its ESC cut): no current, the prop just slows down in the air.
-function coastStep(st, mp, dt) {
-  const O = Math.max(0, (st.Omega || 0) - mp.kQ * (st.Omega || 0) ** 2 / mp.J * dt);
-  return { Omega: O, i: 0, tau: 0, T: mp.kT * O * O };
-}
 function heatMotor(c, st, md, mp, dt) {
   const s = hsOf(c), th = mp.thermal, x = clamp((st.Omega || 0) / Math.max(1, mp.Om), 0, 1.2);
   const P = md.i * md.i * mp.R;

@@ -183,12 +183,6 @@ function recomputeProps() {
 // move is planned [s]; what it can reach in that time bounds each step's servo change.
 let allocPrefs = { allowance: 0.02, efficiency: 0.02, servoMove: 0.01, horizon: 0.08 };
 const powerFull = c => { const mp = flightMotor(c); return mp.ratedQ * mp.Om; };   // shaft power at the reference operating point
-// Each input's share of the steering: the size of its effect on rotation (over its whole range), relative to the largest.
-function setAuthority(rows) {
-  const a = rows.map(r => Math.hypot(r.col[3], r.col[4], r.col[5]) * (r.hi - r.lo)), mx = Math.max(1e-9, ...a);
-  rows.forEach((r, i) => { r.inp.authority = a[i] / mx; });
-}
-function servoReach(j) { const m = servoModelHat(j); return m.rate * Math.max(0.005, allocPrefs.horizon - m.lag); }
 // The throttle sent, what the controller believes it gives (thrust fraction), and what the motor will really make.
 function setThrottle(c, st, u, sent = u) { if(computers().wiring?.parts?.[c.id]?.driver==='brushed'){u=hardwareMotorThrottle(computers(),c,u);sent=hardwareMotorThrottle(computers(),c,sent);} st.u = sent; st.want = u; st.v = believedThrust(u, curveHat(c)); st.Tcmd = isCollective(c) ? c.tmax * clamp(sent, 0, 1) : FlightPhysics.commandThrust(flightMotor(c), sent, S.battV, flightAtmosphere().rho); }
 // Servo angles the flight software uses: the feedback reading, or its own prediction from what it commanded.
@@ -266,14 +260,6 @@ function contactPoints() {
 }
 let cPts = [{ rest: [0, 0, -0.03], b: 0, r: 0 }], cReach = 0.3;   // how far from the hub any part (or prop tip) reaches
 const propR = c => c.prop || clamp(0.035 * Math.sqrt(c.tmax), 0.05, 0.2);   // prop radius [m]
-// A prop, from its size, the thrust it's rated for and how efficient it is (momentum theory). A typical multirotor
-// prop makes thrust T = Ct·ρ·n²·D⁴ (n revolutions a second, D its diameter, Ct ≈ 0.10), so the rated thrust sets how
-// fast it spins at full throttle. The power it takes is the ideal power to push that air down, T^1.5/√(2ρA), over its
-// figure of merit (0.5–0.7 for real props): P = κ·T·Ω, so its drag torque is κ·T with
-//   κ = √Ct · D / (2π · FM · √(π/2))   [m]
-// the same at every thrust. κ also sets the yaw the props can make (their reaction torque), so the controller's
-// description uses it too. A bigger prop spins slower and costs less power for the same thrust.
-const PROP_CT = 0.10, AIR_RHO = 1.225;
 const propOmega = c => flightMotor(c).Om;
 const kappaOf = c => { const mp = flightMotor(c); return mp.ratedQ / Math.max(1e-6, mp.ratedThrust); };
 const payloadR = c => 0.025 + 0.035 * Math.cbrt(c.mass);

@@ -284,11 +284,6 @@ function rnCheck(key, src) {
   return '';
 }
 
-function rnSetWant(on) {
-  RN.want = !!on; try { localStorage.setItem('dfb-runner', on ? 'on' : 'off'); } catch (e) { }
-  if (RN.want) rnRebuild(); else rnCancelStage();
-  rnRender();
-}
 // The program as the companion computer would send it to the drone, with self-tests from this flight (the
 // small ones, so it fits a board's receive buffer: under 48 KB).
 function rnDownload() {

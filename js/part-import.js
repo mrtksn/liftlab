@@ -129,7 +129,6 @@ function partImportRenderVectors() {
     UI.button({ class: 'btn btn-sm', id: 'partImportPointAdd', onclick: () => { c.points.push({ id: newObjId('p'), name: 'Point ' + (c.points.length + 1), pos: [0, 0, 0] }); partImportRenderVectors(); partDraftRefresh(); } }, 'Add attachment point'),
     UI.field({ label: 'Mount object by' }, own), el('p', { class: 'hint', id: 'partImportPick', role: 'status' }));
 }
-async function partImportStart(files) { return objectImportStart(files,'drone'); }
 function partImportEnd() {
   partImport.panel?.remove(); partImport.panel = null;
   $('.work').classList.remove('part-importing');

@@ -445,7 +445,6 @@ function cardRenderSaid() {
   box.textContent = ''; box.hidden = !items.length;
   for (const it of items) box.append(el('li', { class: it.cls, text: it.text }));
 }
-function cardFocus() { const b = $('#cardBtns button:not([hidden])'); if (card.fold) cardFoldSet(false); if (b) b.focus(); }
 
 /* ───────── moving and folding ───────── */
 function cardPlace() {

@@ -78,7 +78,6 @@ function fixPrograms(list) {
     writes: { topic: String(p.writes && p.writes.topic || 'user.out'), layout: String(p.writes && p.writes.layout || 'v') }, src: String(p.src || ''),
   }));
 }
-const progHeader = p => JSON.stringify([p.name, p.board, p.every, p.every > 0 ? '' : p.on, p.reads, p.writes]);
 
 /* ───────── on the boards ───────── */
 // The board's flight program, with its programs (boards.js boardProgram, boardImage).
@@ -121,107 +120,6 @@ function progStats(atOf = brt.progAt) {
 
 /* ───────── the editor (Formula editor → Programs) ───────── */
 const progCards = new Map();   // id → { card, draft, … } (drafts kept while you look at other formulas)
-const PROG_TEMPLATE = name => `function ${name}(st, inp, dt) {
-  // st: this program's own memory between runs (starts as {}); inp: the topics it reads; dt: seconds since its last run.
-  // Return the fields of the topic it writes.
-  return { v: 0 };
-}`;
-function newProgram() {
-  const C = computers(), taken = new Set(programs().map(p => p.name));
-  let k = 1; while (taken.has('program' + k)) k++;
-  const name = 'program' + k, b = C.boards.find(x => !BOARD_KINDS[x.kind].mcu && runsFormulas(x)) || boardOf('core') || C.boards.find(runsFormulas);
-  const p = { id: 'p' + Date.now().toString(36), name, board: b ? b.id : null, every: 0.05, on: '', reads: [], writes: { topic: 'user.' + name, layout: 'v' }, src: PROG_TEMPLATE(name), draft: true };
-  progCards.delete(p.id); showProgram(p);
-}
-function showProgram(pOrId) {
-  const p = typeof pOrId === 'string' ? programs().find(x => x.id === pOrId) || (progCards.get(pOrId) || {}).p : pOrId; if (!p) return;
-  COMP.formula = 'prog:' + p.id; renderFormulaChoices();
-  for (const old of [...$('#formulaActive').children]) $('#formulaStore').append(old);
-  let c = progCards.get(p.id); if (!c) { c = progCard(p); progCards.set(p.id, c); }
-  $('#formulaActive').append(c.card); setText($('#formulaTitle'), c.d.name || 'New program');
-  const b = computers().boards.find(x => x.id === c.d.board); $('#formulaOwner').textContent = 'Program · ' + (b ? b.name : 'not assigned');
-  c.sync(); fitTa(c.ta);
-}
-function progCard(p) {
-  const d = JSON.parse(JSON.stringify({ ...p, draft: undefined })), isNew = !!p.draft;   // the draft being edited
-  const name = UI.input({ type: 'text', 'aria-label': 'Program name', value: d.name, maxlength: 31, spellcheck: 'false' });
-  const board = UI.select({ 'aria-label': 'Board' }), mode = UI.select({ 'aria-label': 'When it runs' }), on = UI.select({ 'aria-label': 'The topic whose change runs it' });
-  const every = UI.input({ type: 'number', 'aria-label': 'Every (ms)', min: 1, max: 60000, step: 1, value: String(Math.round((d.every || 0.05) * 1000)) });
-  const topic = UI.input({ type: 'text', 'aria-label': 'Topic it writes (after user.)', value: d.writes.topic.replace(/^user\./, ''), maxlength: 18, spellcheck: 'false' });
-  const layout = UI.input({ type: 'text', 'aria-label': 'Its fields', value: d.writes.layout, spellcheck: 'false' });
-  const reads = el('div', { class: 'prog-reads' }), shape = el('pre', { class: 'prog-shape' }), stats = UI.status({ class: 'hint prog-stats', role: 'status' });
-  const ta = UI.textarea({ class: 'code', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', 'aria-label': 'Program code' }); ta.value = d.src;
-  const err = UI.status({ class: 'law-err', role: 'status' }), apply = UI.button({ class: 'btn primary', text: isNew ? 'Add program' : 'Apply' }), del = UI.button({ class: 'btn', text: isNew ? 'Discard' : 'Delete' });
-  mode.append(el('option', { value: 'change', text: 'when a topic it reads changes' }), el('option', { value: 'every', text: 'every' }));
-  const c = { p, d, ta, card: null, isNew };
-  const readHeader = () => {
-    d.name = name.value.trim(); d.board = +board.value; d.writes = { topic: 'user.' + topic.value.trim(), layout: layout.value.trim().replace(/\s+/g, ' ') };
-    d.every = mode.value === 'every' ? Math.max(1, +every.value || 50) / 1000 : 0; d.on = d.every > 0 ? '' : on.value;
-    d.reads = [...reads.querySelectorAll('input:checked')].map(x => x.value); d.src = ta.value;
-  };
-  c.sync = () => {   // the controls from the draft, and what its code gets and returns
-    const C = computers(); board.replaceChildren(...C.boards.filter(runsFormulas).map(b => el('option', { value: b.id, text: b.name + ' · ' + BOARD_KINDS[b.kind].label })));
-    const ok = C.boards.some(b => b.id === d.board && runsFormulas(b));
-    if (!ok) board.prepend(el('option', { value: '', text: 'not assigned' }));
-    board.value = ok ? String(d.board) : '';
-    mode.value = d.every > 0 ? 'every' : 'change'; every.hidden = !(d.every > 0); on.hidden = d.every > 0;
-    const cat = busCatalog(d), byBoard = new Map(); for (const t of cat) { if (!byBoard.has(t.board)) byBoard.set(t.board, []); byBoard.get(t.board).push(t); }
-    reads.replaceChildren(...[...byBoard].map(([b, ts]) => el('fieldset', {}, el('legend', { text: b.name }), ...ts.map(t => el('label', { class: 'check', title: t.layout + ' · from ' + t.from },
-      Object.assign(UI.input({ type: 'checkbox', value: t.name }), { checked: d.reads.includes(t.name), onchange: () => { readHeader(); c.sync(); } }), el('code', { text: t.name }))))));
-    if (!cat.length) reads.append(el('p', { class: 'hint', text: 'No topics yet.' }));
-    on.replaceChildren(...(d.reads.length ? d.reads : ['']).map(r => el('option', { value: r, text: r || 'choose topics it reads first' })));
-    if (d.reads.includes(d.on)) on.value = d.on; else if (d.reads.length) { d.on = d.reads[0]; on.value = d.on; }
-    const al = progAliases(d.reads.filter(r => cat.some(t => t.name === r)));
-    const inp = d.reads.filter(r => cat.some(t => t.name === r)).map((r, i) => (layoutFields(cat.find(t => t.name === r).layout) || []).map(([f, k, a]) => `inp.${al[i]}.${f}${a ? `[0…${k - 1}]` : ''}`).join(', ')).join('\n') || '(nothing: it reads no topics)';
-    const out = layoutFields(d.writes.layout);
-    shape.textContent = `function ${d.name || 'name'}(st, inp, dt)\n\nreads:\n${inp}\n\nreturns { ${out ? out.map(([f, k, a]) => a ? `${f}: [${k} numbers]` : f).join(', ') : '…'} }  → ${d.writes.topic}`;
-    const why = programProblem(d, c.isNew ? [...programs(), d] : programs().map(q => q.id === d.id ? d : q)); err.textContent = why; err.className = 'ui-status law-err' + (why ? ' on' : '');
-    progStatsLine(c);
-  };
-  const doApply = () => {
-    readHeader();
-    const list = c.isNew || !programs().some(q => q.id === d.id) ? [...programs(), d] : programs().map(q => q.id === d.id ? d : q);
-    let why = programProblem(d, list);
-    if (!why) try { const sig = progSig(d); const P = rnCompileAll({ [d.name]: d.src }, { [d.name]: sig }, { throw: true, consts: rnConsts() }); rnVerify(P); } catch (e) { why = 'It doesn\'t compile: ' + e.message; }
-    err.textContent = why; err.className = 'ui-status law-err' + (why ? ' on' : ''); if (why) return;
-    const old = programs().find(q => q.id === d.id), header = !old || progHeader(old) !== progHeader(d);
-    cfg.programs = list.map(q => q.id === d.id ? JSON.parse(JSON.stringify(d)) : q); c.isNew = false; c.p = cfg.programs.find(q => q.id === d.id);
-    apply.textContent = 'Apply'; del.textContent = 'Delete'; undoKey = 'program:' + d.id; flash(ta); save();
-    if (header) { brt.sig = null; doReset(); renderComputers(true); } else if (typeof boardsStageProgram === 'function') boardsStageProgram();
-    showProgram(d.id);
-  };
-  apply.addEventListener('click', doApply);
-  del.addEventListener('click', () => {
-    if (c.isNew) { progCards.delete(d.id); openFormulaEditor(formulaGroups()[0].keys[0]); return; }
-    if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Click again to delete'; setTimeout(() => { del.dataset.armed = ''; del.textContent = 'Delete'; }, 3000); return; }
-    cfg.programs = programs().filter(q => q.id !== d.id); progCards.delete(d.id); undoKey = 'program:' + d.id; save(); brt.sig = null; doReset(); renderComputers(true);
-    openFormulaEditor(formulaGroups()[0].keys[0]);
-  });
-  name.addEventListener('input', () => {   // the code's function name follows, while it is the old one
-    const was = d.name, now = name.value.trim(), m = new RegExp('^(\\s*function\\s+)' + was + '(\\s*\\()');
-    if (was && /^[A-Za-z_]\w*$/.test(now) && m.test(ta.value)) { ta.value = ta.value.replace(m, '$1' + now + '$2'); }
-    if (!topic.dataset.edited && topic.value === was) topic.value = now;                       // (and its topic, until you set one)
-    readHeader(); c.sync();
-  });
-  topic.addEventListener('input', () => { topic.dataset.edited = '1'; });
-  for (const x of [topic, layout, every]) x.addEventListener('input', () => { readHeader(); c.sync(); });
-  for (const x of [board, mode, on]) x.addEventListener('change', () => { if (x === mode && mode.value === 'every' && !(d.every > 0)) every.value = '50'; readHeader(); c.sync(); });
-  ta.addEventListener('input', () => { fitTa(ta); d.src = ta.value; });
-  ta.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doApply(); return; }
-    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); const s = ta.selectionStart, en = ta.selectionEnd; ta.setRangeText('  ', s, en, 'end'); fitTa(ta); }
-  });
-  c.stats = stats;
-  c.card = UI.card({ class: 'law prog-card', 'data-program': d.id },
-    el('div', { class: 'prog-head' }, hardwareField('Name', name), hardwareField('Board', board)),
-    el('div', { class: 'prog-head' }, hardwareField('Runs', mode), el('div', { class: 'prog-when' }, on, el('label', { class: 'prog-every' }, every, el('span', { text: 'ms' })))),
-    UI.details({ class: 'prog-reads-box', title: 'Reads', open: true }, reads),
-    el('div', { class: 'prog-head' }, hardwareField('Writes', el('span', { class: 'prog-topic' }, el('code', { text: 'user.' }), topic)), hardwareField('Its fields', layout)),
-    el('p', { class: 'hint', text: 'Fields: names separated by spaces, a count in brackets for a list (range rate ok, or v[3]).' }),
-    shape, ta, el('div', { class: 'law-actions' }, apply, del, el('span', { class: 'kbd', text: '⌘/Ctrl + Enter applies' })), err, stats,
-    el('p', { class: 'hint', text: 'Changing what it reads or writes, when it runs or its board restarts the flight; editing its code reloads it in flight, checked first as any formula is.' }));
-  return c;
-}
 function progStatsLine(c) {
   if (!c.stats) return;
   if (c.isNew) { setText(c.stats, 'Not added yet.'); return; }

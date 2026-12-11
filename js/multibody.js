@@ -16,7 +16,6 @@ const top3 = v => [v[0], v[1], v[2]], bot3 = v => [v[3], v[4], v[5]];
 const cat6 = (a, b) => [a[0], a[1], a[2], b[0], b[1], b[2]];
 const add6v = (a, b) => a.map((x, i) => x + b[i]);
 function crossM(v, u) { const w = top3(v), l = bot3(v), uw = top3(u), ul = bot3(u); return cat6(crs(w, uw), add(crs(w, ul), crs(l, uw))); }   // v ×m u
-function crossF(v, f) { const w = top3(v), l = bot3(v), n = top3(f), ff = bot3(f); return cat6(add(crs(w, n), crs(l, ff)), crs(w, ff)); }      // v ×f f
 // A child body's coordinates are E·(parent coordinates), its origin at r (parent coordinates).
 function Xmotion(E, r, v) { const w = top3(v); return cat6(m3v(E, w), m3v(E, sub(bot3(v), crs(r, w)))); }   // parent → child
 function XforceUp(E, r, f) { const n = m3v(m3T(E), top3(f)), ff = m3v(m3T(E), bot3(f)); return cat6(add(n, crs(r, ff)), ff); }   // child → parent

@@ -64,15 +64,6 @@ function mountFrame(c) {
   return p && p.type !== 'joint' ? partRot(p) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
 }
 const mountName = c => { const p = parentOf(c); return p && (p.type === 'link' || p.type === 'latch') ? p.name : p ? p.name + '\'s output' : 'the frame'; };
-// A servo's hinge axis as a heading and tilt relative to what it's mounted on (degrees), and back.
-function hingeRel(j) {
-  const a = m3v(m3T(mountFrame(j)), jointAxis(j));
-  return { az: Math.hypot(a[0], a[1]) > 1e-6 ? Math.atan2(a[1], a[0]) * R2D : 0, el: Math.asin(clamp(a[2], -1, 1)) * R2D };
-}
-function setHingeRel(j, az, el) {
-  const A = az * D2R, E = el * D2R;
-  setDirAzEl(j, m3v(mountFrame(j), [Math.cos(E) * Math.cos(A), Math.cos(E) * Math.sin(A), Math.sin(E)]), 'hingeAz', 'hingeEl');
-}
 
 // The way people think about a servo: what it carries sticks out from it one way (d), and the servo swings
 // that load toward some direction s, at right angles to d; the hinge axis is d × s. `swing` is the angle of
@@ -144,7 +135,6 @@ function angleSeen(j) {   // what the flight software uses
   const fixed = typeof fc !== 'undefined' && fc.jAng.get(j.id); if (fixed != null) return fixed;   // the supervisor found it stuck and says where
   return j.feedback ? s.th : s.thHat;
 }
-const angleZero = () => 0;
 function jointTarget(j) {   // what the servo is told
   const s = jst.get(j.id); const cal = calServo(j);
   if (cal != null) return cal;
@@ -164,12 +154,6 @@ function posePoint(c, pRest, ang = angleTrue) {   // any rest point that moves w
   return { R, p };
 }
 const posNow = c => poseOf(c).p;
-// Angular velocity of a part relative to the frame, from the joints above it moving (body frame).
-function chainRate(c) {
-  let w = [0, 0, 0];
-  for (const j of chainOf(c)) { const s = jst.get(j.id); if (!s || !s.rate) continue; w = add(w, scl(m3v(poseOf(j).R, jointAxis(j)), s.rate)); }
-  return w;
-}
 
 function chainRateSeen(c) {   // the same, from the joint angles the flight software believes
   let w = [0, 0, 0];
@@ -177,15 +161,6 @@ function chainRateSeen(c) {   // the same, from the joint angles the flight soft
   return w;
 }
 
-// Velocity of a part relative to the frame from its joints turning (body frame): true, and as believed.
-function chainVel(c, seen = false) {
-  const ang = seen ? angleSeen : angleTrue, p = poseOf(c, ang).p; let v = [0, 0, 0];
-  for (const j of chainOf(c)) {
-    const s = jst.get(j.id), r = s && (seen ? s.rateHat : s.rate); if (!r) continue;
-    const P = poseOf(j, ang); v = add(v, scl(crs(m3v(P.R, jointAxis(j)), sub(p, P.p)), r));
-  }
-  return v;
-}
 
 /* ───────── carrying parts along when a holder is edited ───────── */
 // Moving a joint or rod moves everything on it; turning a rod swings everything on it about its base.
@@ -218,11 +193,6 @@ const poseRestore = snap => { for (const [x, v] of snap) for (const k of POSE_KE
 function setDirAzEl(c, d, kAz, kEl) {
   const u = unit(d); c[kEl] = +(Math.asin(clamp(u[2], -1, 1)) * R2D).toFixed(1);
   if (Math.hypot(u[0], u[1]) > 1e-4) c[kAz] = +(Math.atan2(u[1], u[0]) * R2D).toFixed(1);
-}
-function rotationBetween(a, b) {   // smallest rotation taking unit a to unit b
-  const u = unit(a), v = unit(b), ax = crs(u, v), s = nrm(ax), c = clamp(dot(u, v), -1, 1);
-  if (s < 1e-9) return c > 0 ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : axisAngleR(Math.abs(u[0]) < 0.9 ? crs(u, [1, 0, 0]) : crs(u, [0, 1, 0]), Math.PI);
-  return axisAngleR(ax, Math.atan2(s, c));
 }
 // Attach a part to a holder (or to the frame with null). On a rod a part goes to the rod's far end; on a
 // servo it goes onto the servo's output: a motor or rod right on the pivot (a tilt-rotor, an arm), anything

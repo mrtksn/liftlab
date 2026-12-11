@@ -27,7 +27,7 @@
 .ai-ep[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
 .ai-field{display:flex;flex-direction:column;gap:var(--space-4)}
 .ai-field > input{width:100%;box-sizing:border-box}
-.ai-fnote{font-size:var(--text-xs);color:var(--muted)}
+
 .ai-foot{text-align:center;margin:0 auto}
 /* the thread list */
 .ai-list{display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-10) var(--space-12) var(--space-14);overflow:auto;flex:1 1 auto;min-height:0}
@@ -59,8 +59,7 @@
 .ai-suggest{border:1px solid var(--line-strong);background:var(--panel);color:var(--ink-2);border-radius:var(--radius-dialog);padding:var(--space-5) var(--space-11);font:inherit;font-size:var(--text-sm);text-align:left;cursor:pointer}
 .ai-suggest:hover{border-color:var(--accent);color:var(--ink)}
 .ai-msg{font-size:var(--text-label);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
-.ai-msg.w-you{align-self:flex-end;background:var(--accent-soft);color:var(--ink);padding:var(--space-6) var(--space-10);border-radius:var(--radius-dialog) var(--radius-dialog) 2px var(--radius-dialog);max-width:88%}
-.ai-msg.w-ai{color:var(--ink)}
+
 .ai-markdown{white-space:normal;min-width:0}
 .ai-markdown > :first-child{margin-top:0}
 .ai-markdown > :last-child{margin-bottom:0}
@@ -82,9 +81,7 @@
 .ai-markdown th{background:var(--panel-2);font-weight:600}
 .ai-markdown [align="center"]{text-align:center}.ai-markdown [align="right"]{text-align:right}
 .ai-markdown input[type="checkbox"]{width:auto;display:inline-block;vertical-align:middle;margin-right:var(--space-4)}
-.ai-msg.w-note{color:var(--muted);font-size:var(--text-sm)}
-.ai-msg.w-note.t-bad{color:var(--bad)}
-.ai-msg.w-trigger{color:var(--ink-2);font-size:var(--text-sm);border-left:2px solid var(--swing);padding-left:var(--space-8)}
+
 .ai-tool{font-size:var(--text-sm);color:var(--ink-2);border-left:2px solid var(--line-strong);padding-left:var(--space-8)}
 .ai-tool.bad{border-left-color:var(--bad)}
 .ai-tool summary{cursor:pointer;list-style:none;display:flex;gap:var(--space-6);align-items:baseline;font-family:var(--f-mono);font-size:var(--text-xs);overflow-wrap:anywhere}

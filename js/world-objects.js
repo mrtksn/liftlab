@@ -270,15 +270,6 @@ function worldObjRemove(o) {
   if (typeof objectLibrary !== 'undefined') return; // Library and portable copies own their source files independently.
   if (!worldObjects.list.some(x => x.fileId === o.fileId)) { worldObjects.files.delete(o.fileId); worldFileDelete(o.fileId); }
 }
-// Turn the model the other way up (it was drawn with Y up, or Z): it's stood up again and made solid again.
-function worldObjSetUp(o, up) {
-  if (up === o.up || !o.base) return;
-  const model = o.base.children[0].children[0];
-  o.base.children[0].remove(model); o.up = up;
-  const { base, size } = standModel(model, up); o.size = size;
-  o.g.remove(o.base); o.g.add(base); o.base = base; base.traverse(m => { if (m.isMesh && !m.userData.mat0) m.userData.mat0 = m.material; });
-  worldObjSolidify(o);
-}
 
 /* ───────── the view ───────── */
 function worldObjectsTheme() {

@@ -7,6 +7,7 @@ stored in ``survey.json`` under ``params`` so a node can tell whether the saved
 map was built with its settings.
 """
 import json
+import os
 import math
 import re
 from pathlib import Path
@@ -112,9 +113,18 @@ def validate(schema, values):
     return result
 
 
+def site_login():
+    """The Pi's SSH address for this copy of LiftLab (defaults/site.json)."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "defaults", "site.json")) as f:
+            return json.load(f)["drone"]["login"]
+    except (OSError, ValueError, KeyError):
+        return "pi@raspberrypi.local"
+
+
 # How this Mac reaches and drives the recording hardware. Saved as device.json in the survey folder.
 DEVICE_PARAMS = (
-    dict(group="Connection", key="pi_host", label="Pi SSH destination", kind="text", default="pi@192.168.2.127",
+    dict(group="Connection", key="pi_host", label="Pi SSH destination", kind="text", default=site_login(),
          pattern=r"[A-Za-z0-9_.@:\-\[\]]+", help="user@host for SSH. Key login must work without a password."),
     dict(group="Camera", key="camera_source", label="Camera", kind="choice", default="picamera",
          options=[["picamera", "The Pi camera through Picamera2 (the drone's flow program stopped)"],

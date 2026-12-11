@@ -44,7 +44,6 @@ function buildIndex() {
   for (const c of actuators()) { const k = chainOf(c).length, n = 3 ** k; learn.index.set(c.id, { cols: Array.from({ length: n }, (_, i) => j + i), k }); j += n; }
   learn.n = j; learn.sig = inputSig();
 }
-const seenAngles = c => chainOf(c).map(angleSeen);
 
 /* ───────── the description's columns (acceleration per full thrust, body frame) ───────── */
 const cfgToAccel = (col, cm = model) => { const f = scl([col[0], col[1], col[2]], 1 / cm.m); const a = m3v(cm.Jinv, [col[3], col[4], col[5]]); return [...f, ...a]; };
@@ -60,12 +59,7 @@ function describedCols(c, cm = model) {
   let cols = m.get(c.id); if (!cols) { cols = decompose(a => describedAt(c, a, cm), chainOf(c).length); m.set(c.id, cols); }
   return cols;
 }
-// The flight code is told the description; what it learns stays on its board.
-const colsFor = describedCols;
 function sumCols(cols, w) { const out = [0, 0, 0, 0, 0, 0]; cols.forEach((col, b) => { if (w[b]) for (let i = 0; i < 6; i++) out[i] += w[b] * col[i]; }); return out; }
-const colAtAngles = (c, angles) => sumCols(colsFor(c), basisVals(angles));
-const colAt = c => colAtAngles(c, seenAngles(c));
-const add6 = (a, b) => a.map((x, i) => x + b[i]);
 const ctlModel = () => model;
 const ctlAxis = () => nb;
 const flyingLearned = () => !!(learn.view && learn.view.useLearned);
@@ -113,10 +107,6 @@ function matchScores() {
     return { c, match: pairs[k].length ? clamp(1 - Math.sqrt(e / Math.max(v, 1e-9)), 0, 1) : 0 };
   });
 }
-function trueImuOffset() {   // mean IMU position relative to the true CoG, body frame (for the report only)
-  const imus = sensorsOf('imu'); if (!imus.length) return [0, 0, 0];
-  return sub(mean3(imus.map(posNow)), truth.c);
-}
 
 /* ───────── the throwing hand (physics) ───────── */
 // The throw start (after Blaha, Smeur & Remes, TU Delft, 2024): the drone is held in the hand, armed with its motors
@@ -134,7 +124,6 @@ function releaseThrow() {   // the hand swings it up to speed and spin over a mo
     thr.phase = 'toss'; thr.toss = { t: 0, dur, dv: [0.3 * randn(), 0.3 * randn(), v0], dw: scl(unit(ax), throwCfg.spin) };
   });
 }
-const throwBusy = () => !!thr;
 function throwHandTick(dt) {   // after the toss, the drone is on its own (the physics' crash checks wait until it has caught itself)
   if (!thr) return;
   thr.t += dt;
