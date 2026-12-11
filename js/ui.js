@@ -885,7 +885,7 @@ function loadPreset(key) { const p = PRESETS[key].build(); cfg.frame.mass = p.fr
     if (PRESETS[key].cargoTask) C.boards.find(b => b.tasks.includes('core')).tasks.push('cargo');
     cfg.computers = fixComputers(C); brt.sig = null; syncFlightUi();
   }
-  setLaws({}); cfg.tuning = tuneDefaults(); cfg.programs = []; cfg.apps = []; cfg.software = designStarter(); delete cfg.motorTiming; delete cfg.speeds;   // (its starter program; no measured motor timing)
+  setLaws({}); cfg.tuning = tuneDefaults(); cfg.programs = []; cfg.apps = []; cfg.software = designProgram(); delete cfg.motorTiming; delete cfg.speeds;   // (LiftLab's flight program; no measured motor timing)
   designLoaded(null, ''); designs.preset = key; afterLoad();
   if (PRESETS[key].blank && typeof setEditMode === 'function') setEditMode(true);   // a bare frame: straight to building
 }

@@ -237,7 +237,8 @@ function rtTagged(panel, constants) {
 // Constants that are the design's own settings (the panel's "design": { "constant": "esc.min" }): one value, kept in the
 // design and in the program alike, so that changing it in either place changes both. vals: the design's, { key: value }
 // (software.js designValues); a list constant has it for each motor.
-const RT_DESIGN = { 'esc.stop': 'the ESCs\' stop pulse', 'esc.min': 'the ESCs\' start pulse', 'esc.max': 'the ESCs\' full-throttle pulse', 'battery.low': 'the battery\'s low limit' };
+const RT_DESIGN = { 'esc.stop': 'the ESCs\' stop pulse', 'esc.min': 'the ESCs\' start pulse', 'esc.max': 'the ESCs\' full-throttle pulse', 'battery.low': 'the battery\'s low limit',
+  'mix.lift': 'each output\'s share of the lift', 'mix.roll': 'of rolling right', 'mix.pitch': 'of the nose going down', 'mix.yaw': 'of turning left', 'mix.mid': 'a servo\'s middle pulse (0: a motor)', 'mix.span': 'a servo\'s pulse at full deflection, from its middle' };
 function rtDesignLinks(project) {
   let P; try { P = JSON.parse(rtText(project?.panel) || '{}'); } catch (e) { return {}; }
   const d = P.design; return d && typeof d === 'object' && !Array.isArray(d) ? Object.fromEntries(Object.entries(d).filter(([n, k]) => RT_NAME.test(n) && Object.hasOwn(RT_DESIGN, k))) : {};
@@ -250,15 +251,57 @@ function rtConsts(project) { try { const C = JSON.parse(rtText(project?.constant
 function rtFromDesign(project, vals) {
   const C = rtConsts(project), put = {};
   for (const [n, key] of Object.entries(rtDesignLinks(project))) {
+    if (Array.isArray(vals?.[key])) { if (Array.isArray(C[n]) && !rtSame(C[n], vals[key])) put[n] = vals[key]; continue; }   // (the mixer: the design's)
     const v = vals?.[key], was = rtOne(C[n]); if (!Number.isFinite(v) || was == null || rtNear(was, v)) continue;
     put[n] = Array.isArray(C[n]) ? C[n].map(() => v) : v;
   }
-  return Object.keys(put).length ? rtEditValues(project, { constants: put }) || project : project;
+  const all = vals?.['mix.mid']?.filter(x => x === 0).length + 1, test = !!all && rtMotorTest(project);   // (the motor test's knob: one past the last motor is all of them)
+  if (Object.keys(put).length) project = rtEditValues(project, { constants: put }) || project;
+  return test && test.max !== all ? { ...project, panel: JSON.stringify({ ...test.P, knobs: test.P.knobs.map(k => k.test === 'motor' ? { ...k, max: all } : k) }, null, 2) + '\n' } : project;
+}
+function rtMotorTest(project) {
+  if (!Object.values(rtDesignLinks(project)).includes('mix.mid')) return null;
+  const P = JSON.parse(rtText(project.panel)), k = (P.knobs || []).find(k => k.test === 'motor'); return k ? { P, max: k.max } : null;
+}
+// The mixer: how much of each output makes the lift, a roll to the right, the nose go down, a turn to the left, with as
+// little else as can be. outs, in the outputs' order: { f: [its lift, its torques about x, y, z] at full (a motor: all
+// its throttle; a servo: its full deflection at the hover), servo: { mid, span }, bend: how far its
+// thrust curve is from a straight line, thrust ∝ (1-bend)u + bend·u² }; weight: the lift that hovers; inertia:
+// about x, y [kg·m²]. Null when they can't do all four.
+// (the least-squares inverse; each column's largest share is 1. A motor gives no less than none, so the program keeps
+// room for what is asked: stabilize.)
+const MIX_TURN = 150;   // [rad/s²] a design that rolls or pitches slower than this at a full share gets larger shares, so the program's gains suit it too (its servos still stop at their range)
+function rtMixer(outs, weight, inertia) {
+  const n = outs.length, size = [0, 1, 2, 3].map(k => Math.max(...outs.map(o => Math.abs(o.f[k])), 1e-9));
+  const B = [0, 1, 2, 3].map(k => outs.map(o => o.f[k] / size[k]));
+  const M = B.map((a, i) => [...B.map(b => a.reduce((s, x, j) => s + x * b[j], 0)), ...[0, 1, 2, 3].map(j => +(i === j))]);   // [B·Bᵀ | 1]
+  for (let c = 0; c < 4; c++) {
+    let p = c; for (let i = c + 1; i < 4; i++) if (Math.abs(M[i][c]) > Math.abs(M[p][c])) p = i;
+    if (Math.abs(M[p][c]) < 1e-6) return null; [M[c], M[p]] = [M[p], M[c]];
+    const d = M[c][c]; M[c] = M[c].map(x => x / d);
+    for (let i = 0; i < 4; i++) if (i !== c) { const q = M[i][c]; M[i] = M[i].map((x, j) => x - q * M[c][j]); }
+  }
+  const X = outs.map((o, j) => [0, 1, 2, 3].map(k => B.reduce((s, b, i) => s + b[j] * M[i][4 + k], 0)));
+  // Thrust into throttle, at the hover: a lift takes the throttle that gives it, a correction the curve's slope there
+  const bent = outs.map((o, j) => { const b = o.servo ? 0 : o.bend || 0, T = Math.max(0, Math.min(1, X[j][0] * weight / size[0])); return { u: b ? (b - 1 + Math.sqrt((1 - b) ** 2 + 4 * b * T)) / (2 * b) : T, b }; });
+  outs.forEach((o, j) => { if (o.servo) return; const { u, b } = bent[j], T = X[j][0] * weight / size[0]; if (T > 1e-6) X[j][0] *= u / T; for (const k of [1, 2, 3]) X[j][k] /= 1 - b + 2 * b * u; });
+  const col = k => { const mx = Math.max(...X.map(x => Math.abs(x[k])), 1e-9); return X.map(x => Math.round(x[k] / mx * 100) / 100 + 0); };
+  let mix = { lift: col(0), roll: col(1), pitch: col(2), yaw: col(3) };
+  [['roll', 1], ['pitch', 2]].forEach(([k, i]) => { const a = outs.reduce((s, o, j) => s + o.f[i] * mix[k][j], 0) / inertia[i - 1]; if (a < MIX_TURN) mix[k] = mix[k].map(x => Math.round(x * MIX_TURN / a * 100) / 100); });
+  // four equal motors in an X: each one's full share (what is left of the sums is how the weights were guessed)
+  if (n === 4 && outs.every(o => !o.servo) && Object.values(mix).flat().every(x => Math.abs(Math.abs(x) - 1) < 0.25)) mix = Object.fromEntries(Object.entries(mix).map(([k, v]) => [k, v.map(Math.sign)]));
+  return { 'mix.lift': mix.lift, 'mix.roll': mix.roll, 'mix.pitch': mix.pitch, 'mix.yaw': mix.yaw, 'mix.mid': outs.map(o => o.servo ? o.servo.mid : 0), 'mix.span': outs.map(o => o.servo ? o.servo.span : 0) };
 }
 // What the design takes from a program put into it in prev's place: { key: value }. A value edited in a linked program,
 // and the value a program flew with before it was linked; anything else is the design's to say (rtFromDesign).
 function rtToDesign(project, prev, vals) {
   const C = rtConsts(project), P = rtConsts(prev), had = rtDesignLinks(prev), out = {};
+  // A flight program from before the mixer flew four motors in an X, turning as its yawSign says. One that was
+  // calibrated has flown that way, so the design's motors take it.
+  const X = { roll: [1, 1, -1, -1], pitch: [-1, 1, 1, -1], yaw: [1, -1, 1, -1] };
+  if (Math.abs(P.yawSign) === 1 && !P.mixYaw && C.mixYaw && P.levelZ?.some(x => x) && rtSame(vals?.['mix.roll'], X.roll) && rtSame(vals['mix.pitch'], X.pitch)) {
+    const yaw = X.yaw.map(x => x * P.yawSign); if (!rtSame(yaw, vals['mix.yaw'])) out['mix.yaw'] = yaw;
+  }
   for (const [n, key] of Object.entries(rtDesignLinks(project))) {
     const v = rtOne(C[n]), was = rtOne(P[n]), d = vals?.[key]; if (v == null || was == null || !Number.isFinite(d) || rtNear(v, d)) continue;
     if (had[n] === key || rtNear(v, was)) out[key] = v;

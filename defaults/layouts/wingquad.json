@@ -13,6 +13,6 @@
     {"id": 7, "type": "sensor", "kind": "imu", "name": "IMU", "pos": [0, 0, 0.01], "mount": [0, 0, 0], "known": true, "mass": 0.003, "rate": 1000, "latency": 0, "gyroNoise": 0.1, "gyroBias": 0.5, "gyroDrift": 0.02, "gyroRange": 2000, "accNoise": 0.05, "accBias": 0.05, "accRange": 16, "scaleErr": 0.005, "misalign": 0.2, "vib": 1},
     {"id": 8, "type": "sensor", "kind": "mag", "name": "Compass", "pos": [-0.03, 0, 0.07], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 100, "latency": 5, "noise": 0.01, "hardIron": 0.02, "softIron": 0.03, "interference": 1},
     {"id": 9, "type": "sensor", "kind": "baro", "name": "Baro", "pos": [0.03, 0.02, 0.005], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 50, "latency": 20, "noise": 0.15, "drift": 0.01},
-    {"id": 10, "type": "sensor", "kind": "fix", "name": "GPS", "pos": [0, 0, 0.09], "mount": [0, 0, 0], "known": true, "mass": 0.015, "quality": "gps", "dropout": false, "rate": 5, "latency": 150, "noise": 0.2, "wander": 0.6, "velNoise": 0.1}
+    {"id": 10, "type": "sensor", "kind": "flow", "name": "Flow camera and rangefinder", "pos": [0.0, -0.03, -0.03], "mount": [0, 0, 0], "known": true, "mass": 0.005, "rate": 100, "latency": 20, "noise": 0.05, "scale": 0.03, "maxRate": 7, "minRange": 0.05, "maxRange": 4, "rangeNoise": 0.01}
   ]
 }

@@ -19,7 +19,7 @@
 
 const RN_LIST_CAP = 48;            // capacity of a list built with push when nothing says otherwise
 const RN_UNROLL = 16;              // loops over fixed arrays up to this long are unrolled
-const RN_UNROLL_CODE = 800;        // … unless that would make more steps than this (then they stay loops)
+const RN_UNROLL_CODE = 50;         // … unless that would make more steps than this (then they stay loops: an ESP32 has little room)
 
 const RT = {
   num: { k: 'num' },

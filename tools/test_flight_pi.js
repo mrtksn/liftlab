@@ -168,7 +168,7 @@ part(() => {
   B.run(0.1);
   CHECK(B.phase() === 0 && B.motors().every(u => u <= 0), 'disarming interrupts startup');
   CHECK(B.saidAny(/received Sequential arming .*Arm 0/) && B.saidAny(/arming: Sequential ON/) &&
-    B.saidAny(/disarmed: Arm switched off/) && B.saidAny(/stop command for motors 1-4, previous phase 1/),
+    B.saidAny(/disarmed: Arm switched off/) && B.saidAny(/stop command for every motor, previous phase 1/),
     'the console confirms the switch change and explains the interrupted startup');
   B.mark();
   B.set({ arm: 1 });

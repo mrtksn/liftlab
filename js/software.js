@@ -27,11 +27,31 @@ let swResetLater = false;
 function designValues() {
   const b = typeof computers === 'function' ? computers().boards.find(x => x.tasks.includes('core')) : null; if (!b) return {};
   const bus = hardwareBus(computers(), b), B = typeof battCfg === 'function' ? battCfg() : null;
-  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? BATT_LOW) * B.cells * 100) / 100 } : {}) };
+  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? BATT_LOW) * B.cells * 100) / 100 } : {}), ...designMixer(b) };
+}
+// The mixer, from where the design's motors sit, which way they push and turn, and what its servos tilt (rtMixer)
+const MIX_TILT = 0.35;   // [rad] a servo's full deflection for steering, at most
+function designMixer(b) {
+  const chs = runtimeChannels(b); if (!chs.length) return {};
+  const motors = actuators(), lift = motors.reduce((s, c) => s + c.tmax * Math.max(0, rotorNow(c, restAngle).d[2]), 0);
+  if (!(lift > 0)) return {};
+  const hover = Math.min(1, truth.m * G / lift), at = (c, ang) => { const n = rotorNow(c, ang), w = wrenchCol(n.p, n.d, spinOf(c), kappaOf(c), truth.c); return [w[2], w[3], w[4], w[5]]; };
+  const mix = rtMixer(chs.map(ch => {
+    if (ch.kind !== 'servo') return { f: at(ch.c, restAngle).map(x => x * ch.c.tmax), bend: curveHat(ch.c) };
+    const most = Math.min(MIX_TILT, ch.j.range * D2R), side = s => motors.map(c => at(c, j => restAngle(j) + (j === ch.j ? s * most : 0)).map(x => x * c.tmax * hover));
+    const up = side(1), dn = side(-1);
+    return { f: [0, 1, 2, 3].map(k => up.reduce((s, w, i) => s + (w[k] - dn[i][k]) / 2, 0)), servo: { mid: ch.center, span: Math.round(most * ch.usPerRad) } };
+  }), truth.m * G, [truth.J[0], truth.J[4]]);
+  return mix || {};
 }
 // The design takes these (rtToDesign)
 function designTakes(vals) {
   if (!Object.keys(vals).length) return;
+  if (Array.isArray(vals['mix.yaw'])) {   // (the way its motors turn, from a program that flew)
+    const b0 = computers().boards.find(x => x.tasks.includes('core')), now = b0 && designMixer(b0)['mix.yaw'];
+    if (now) runtimeChannels(b0).forEach((ch, i) => { if (ch.c && now[i] * vals['mix.yaw'][i] < 0) ch.c.spin = -ch.c.spin; });
+    if (typeof geomDirty === 'function') geomDirty();
+  }
   if ('battery.low' in vals) { const B = battCfg(); B.low = Math.max(0, Math.round(vals['battery.low'] / B.cells * 1e4) / 1e4); if (typeof renderBattery === 'function') renderBattery(); }
   const esc = Object.entries({ 'esc.stop': 'escStop', 'esc.min': 'escMin', 'esc.max': 'escMax' }).filter(([k]) => k in vals); if (!esc.length) return;
   const C = JSON.parse(JSON.stringify(computers())), b = C.boards.find(x => x.tasks.includes('core')); if (!b) return;
@@ -107,6 +127,31 @@ function designStarter() {
   return p ? fixSoftware({ kind: 'runtime', project: p }) : null;
 }
 
+// The program a new design flies by: LiftLab's default (defaults/index.json "design"), its mixer, pulses and battery
+// limit the design's. Null with no motor on the flight controller.
+function designProgram() {
+  const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB || !runtimeChannels(coreB).some(ch => ch.kind !== 'servo')) return null;
+  return fixSoftware({ kind: 'runtime', project: rtFromDesign(LL_DEFAULTS.program, designValues()) });
+}
+// The simulated drone's IMU sits as the design says, so a program that isn't calibrated yet is calibrated here. The
+// drone's own copy isn't touched: it doesn't arm until someone has calibrated it.
+function simCalibrated(project) {
+  const C = rtConsts(project), imu = cfg.comps.find(c => c.type === 'sensor' && c.kind === 'imu');
+  if (!imu || !C.levelZ || !C.levelX || Calibration.programMount(C)) return project;
+  const text = Calibration.withConstants(rtText(project.constants), Calibration.levelValues(eulerR(...imu.mount))); return text ? { ...project, constants: text } : project;
+}
+// Reset into Hover: the simulator presses Run, Arm and Take off, each once the program is ready for it (its phase:
+// 0 disarmed, 2 armed and idling). Any of them pressed by hand, or Stop, ends it.
+function simLaunch() { const R = brt.rt; if (R && R.C.pi?.layout && R.C.panel.pi?.show.includes('phase') && rtPilotKnob('arm') && rtPilotKnob('fly')) R.launch = { t: 0, at: 0 }; }
+function simLaunchStep(R, dt) {
+  const L = R.launch; if (!L) return; L.t += dt; if (L.t < L.at) return;
+  const phase = R.pi.show[R.C.panel.pi.show.indexOf('phase')] || 0, set = role => { const k = rtPilotKnob(role).k; R.knobs[k.name] = k.max; };
+  if (L.t > 40) { R.launch = null; return; }
+  if (L.did == null) { if (L.t < 0.3) return; runtimeCtl('run'); L.did = 'run'; L.at = L.t + 1; }
+  else if (L.did === 'run') { set('arm'); L.did = 'arm'; L.at = L.t + 0.5; }
+  else if (L.did === 'arm' && phase === 2) { set('fly'); R.launch = null; }
+}
+
 /* ── the runtime on the flight controller's board ── */
 const RT_SIM_ESC_ARM = 1.0;   // [s] an ESC runs once it has had low pulses this long (as the bench's, js/fc-bench.js)
 // The flight controller's outputs in the runtime's order (flight.c, outputs.c hw_outputs_raw): the motors wired to
@@ -128,7 +173,7 @@ function runtimeChannels(coreB) {
 }
 // Set the board up and load the design's program. 0 if it runs; else brt.err says why.
 function rtStartBoard(w, coreB) {
-  const sw = softwareOf(), C = rtCompile(sw.project);
+  const sw = softwareOf(), C = rtCompile(simCalibrated(sw.project));
   if (C.errors.length) {
     for (const { file, line, reason } of C.errors) globalThis.liftlabConsole?.write('error', 'Simulator compiler', reason, { file, line });
     const e = C.errors[0]; brt.err = `Your program: ${e.file}${e.line ? ':' + e.line : ''} ${e.reason}`; brt.fcWhy = brt.err; brt.rt = null; return -1;
@@ -154,7 +199,7 @@ function runtimeStep(dt, coreB) {
   if (!R) { for (const c of acts) { const st = act.get(c.id); if (st) setThrottle(c, st, 0, 0); } return; }
   R.elapsed += dt;
   if (R.elapsed + 1e-9 < 1 / boardTaskHz(coreB, 'core')) return;   // (between loops the outputs hold)
-  const ldt = R.elapsed; R.elapsed = 0; R.t += ldt;
+  const ldt = R.elapsed; R.elapsed = 0; R.t += ldt; simLaunchStep(R, ldt);
   const w = R.w, io = new Float32Array(w.memory.buffer, w.rtio_ptr(), 40 + RT_OUT_MAX), drv = est.drv || {};
   // the IMU wired to the flight controller, in its chip's axes
   const imu = cfg.comps.find(c => c.type === 'sensor' && c.kind === 'imu' && wiredTo(c) === coreB), L = imu && sens.get(imu.id);
@@ -353,7 +398,7 @@ function runtimeCtl(what) {
   const R = brt.rt; if (!R) return;
   const stopped = R.tel && (R.tel[2] & 2);
   if (what === 'run') { if (stopped) R.w.rt_ctl(3, 0); R.w.rt_ctl(2, 0); }
-  else if (what === 'stop') R.w.rt_ctl(1, 0);
+  else if (what === 'stop') { R.w.rt_ctl(1, 0); R.launch = null; }
   const P = R.pi; if (!P) return;
   if (what === 'run') { if (P.stopped) { P.run.restart(); P.stopped = 0; } P.panic = false; P.why = 'cleared: its values go to the flight controller'; }
   else if (what === 'stop' && !P.panic) { P.panic = true; P.why = 'panic: from the IDE'; P.out = P.L.sets.map(x => x.safe); }
@@ -377,6 +422,7 @@ function rtPilotKnob(role) {
 function rtPilotDo(role) {
   const p = rtPilotKnob(role); if (!p) return null;
   if (p.k.kind === 'button') { p.R.pulses.add(p.k.name); return true; }
+  p.R.launch = null;
   const on = !(+(p.R.knobs[p.k.name] ?? p.k.value) > 0.5); p.R.knobs[p.k.name] = on ? p.k.max : p.k.min; return on;
 }
 const rtPilotOn = role => { const p = rtPilotKnob(role); return !!p && +(p.R.knobs[p.k.name] ?? p.k.value) > 0.5; };

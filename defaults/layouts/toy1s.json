@@ -24,6 +24,7 @@
     {"id": 15, "type": "mass", "name": "IR obstacle module (not wired)", "pos": [0.05, 0, 0.022], "shape": "box", "mass": 0.003, "size": [0.02, 0.012, 0.006], "radius": 0.04, "length": 0.1, "known": true, "aero": "prism", "inc": 0},
     {"id": 16, "type": "sensor", "kind": "imu", "name": "GY-87 IMU", "pos": [0, 0, 0.025], "mount": [0, 0, 0], "known": true, "mass": 0.003, "rate": 1000, "latency": 0, "gyroNoise": 0.1, "gyroBias": 0.5, "gyroDrift": 0.02, "gyroRange": 2000, "accNoise": 0.05, "accBias": 0.05, "accRange": 16, "scaleErr": 0.005, "misalign": 0.2, "vib": 1},
     {"id": 17, "type": "sensor", "kind": "mag", "name": "GY-87 compass", "pos": [-0.005, 0, 0.025], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 100, "latency": 5, "noise": 0.01, "hardIron": 0.02, "softIron": 0.03, "interference": 1},
-    {"id": 18, "type": "sensor", "kind": "baro", "name": "GY-87 barometer", "pos": [0.005, 0.004, 0.025], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 50, "latency": 20, "noise": 0.15, "drift": 0.01}
+    {"id": 18, "type": "sensor", "kind": "baro", "name": "GY-87 barometer", "pos": [0.005, 0.004, 0.025], "mount": [0, 0, 0], "known": true, "mass": 0.002, "rate": 50, "latency": 20, "noise": 0.15, "drift": 0.01},
+    {"id": 19, "type": "sensor", "kind": "flow", "name": "Flow camera and rangefinder", "pos": [0.02, -0.03, -0.03], "mount": [0, 0, 0], "known": true, "mass": 0.005, "rate": 100, "latency": 20, "noise": 0.05, "scale": 0.03, "maxRate": 7, "minRange": 0.05, "maxRange": 2.5, "rangeNoise": 0.01}
   ]
 }

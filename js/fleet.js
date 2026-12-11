@@ -142,7 +142,7 @@ function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
   } else {
     const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery(); cfg.tuning = tuneDefaults(); cfg.speeds = undefined; cfg.programs = []; cfg.apps = []; cfg.software = null;
     const C = PRESETS[key].computers ? PRESETS[key].computers() : defaultComputers(); if (PRESETS[key].cargoTask) C.boards.find(b=>b.tasks.includes('core')).tasks.push('cargo');
-    cfg.computers = fixComputers(C); cfg.software = designStarter(); mode = p.mode; designLoaded(null,''); designs.preset = key;
+    cfg.computers = fixComputers(C); cfg.software = designProgram(); mode = p.mode; designLoaded(null,''); designs.preset = key;
   }
   rnLoadWasm(); rnRebuild(); afterLoad(); undo.stack = [designSnap()]; undo.i = 0;
   captureDroneState(d.state); captureDroneGraphics(d.graphics); fleetRefresh();

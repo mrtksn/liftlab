@@ -22,6 +22,7 @@
     }
   ],
   "starter": "starter",
+  "design": "flight-pi",
   "layouts": [
     "blank",
     "quadx",

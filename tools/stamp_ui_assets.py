@@ -11,7 +11,8 @@ args=parser.parse_args()
 # need it before anything else.
 defaults=root/'defaults'
 read=lambda f:json.loads((defaults/f).read_text())
-packed={'layouts':{k:read(f'layouts/{k}.json') for k in read('index.json')['layouts']},'hardware':read('hardware.json'),'settings':read('settings.json'),'site':read('site.json')}
+packed={'layouts':{k:read(f'layouts/{k}.json') for k in read('index.json')['layouts']},'hardware':read('hardware.json'),'settings':read('settings.json'),'site':read('site.json'),
+        'program':{k:v for k,v in read('programs/'+read('index.json')['design']+'.json').items() if k!='bench'}}
 data=root/'js/defaults-data.js'
 data_new='// Made from defaults/ by tools/stamp_ui_assets.py: change it there.\nconst LL_DEFAULTS = '+json.dumps(packed,ensure_ascii=False,separators=(',',':'))+';\nif (typeof module !== \'undefined\') module.exports = LL_DEFAULTS;\n'
 if args.check:

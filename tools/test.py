@@ -41,7 +41,7 @@ add('build_ground', 'sh runner/ground/build.sh', cost=4)
 add('build_pi', 'sh runner/pi/build.sh', cost=3)
 
 for n in ('room_route hardware_wiring sensor_cal flow_cal drone_attitude board_pinouts power_packs agent_hardware '
-          'driver_presets flight_physics learning wasm_meter fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words').split():
+          'driver_presets flight_physics mixer learning wasm_meter fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words').split():
     node('test_' + n)
 for n, cost in (('tune_suggest', 8), ('autotune', 4), ('fly_commands', 3), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
 PARTS = 4
