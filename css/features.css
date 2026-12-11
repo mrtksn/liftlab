@@ -1207,7 +1207,7 @@ html.phone .part-import-panel,html.phone .world-panel.animation-panel{position:f
 .sw-group-btn[aria-expanded="true"]::before { transform: rotate(45deg) translate(-1px, -1px); }
 .sw-group-body:not([hidden]) { display: flex; flex-direction: column; gap: var(--space-9); }
 .rt-knobs { display: flex; flex-direction: column; gap: var(--space-8); }
-.rt-knob { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-10); font-size: var(--text-sm); }
+.rt-knob { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2) var(--space-10); font-size: var(--text-sm); }
 .rt-knob[hidden], .tune-const[hidden] { display: none; }
 .rt-knob .rt-name { overflow-wrap: anywhere; }
 .rt-knob input[type="range"] { grid-column: 1 / -1; grid-row: 2; width: 100%; }
@@ -1216,6 +1216,14 @@ html.phone .part-import-panel,html.phone .world-panel.animation-panel{position:f
 .rt-knob.is-changed .rt-v { color: var(--accent); font-weight: 600; }
 .rt-knob.is-changed .rt-v::before { content: '• '; }
 .rt-knob.is-idle { opacity: .5; }
+/* Beside each knob: Saved (where the program starts it), or Save when it stands elsewhere (program-tuning.js knobKeepMark) */
+.rt-keep { min-width: 52px; height: 22px; padding: 0 var(--space-6); border-radius: 999px; font-size: var(--text-xs); line-height: 1; text-align: center; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.rt-keep[data-state="none"] { visibility: hidden; }
+button.rt-keep[data-state="saved"] { background: transparent; border: 1px solid transparent; color: var(--muted); cursor: default; opacity: 1; }
+button.rt-keep[data-state="saved"]::before { content: '✓'; }
+button.rt-keep[data-state="changed"] { background: var(--accent); border: 1px solid var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+button.rt-keep[data-state="changed"]:hover { filter: brightness(1.08); }
+button.rt-keep:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tune-consts { display: flex; flex-direction: column; gap: var(--space-8); }
 .tune-more > summary { font-size: var(--text-sm); color: var(--ink-2); padding: var(--space-4) 0; }
 .tune-const { display: grid; grid-template-columns: minmax(0, 1fr) 92px; align-items: center; gap: var(--space-10); }

@@ -448,7 +448,15 @@ Wi-Fi datagrams and can be lost). This holds for the FC lab's Send as well.
 **Stop and panic** (`rtSafeKnobs` in `js/rt-program.js`, on the drone and in the FC lab): the switches go off, the
 throttle stick and the motor test's knobs go down, the other sticks to the middle; the other sliders (gains,
 settings) stay where the person put them. A switch that is a setting, not a way to arm or drive the motors, says
-`"keep": true` and Stop leaves it too. A new program or a new connection starts every knob from the panel's `value`.
+`"keep": true` and Stop leaves it too. A slider that drives the motors by itself (a manual throttle) says `"keep": false`:
+Stop puts it back to its `value`, and it has no Save. A new program or a new connection
+starts every knob from the panel's `value`.
+
+**Saved or Save** (beside each knob in the Tuning and Control tabs, `knobKeepMark` in `js/program-tuning.js`): ✓ Saved
+while the knob stands where the program starts it, Save once it has moved. Save makes that one knob's place where the
+program starts it, in the design (and in the drone's copy, whose image doesn't change: nothing is sent). The sliders and
+the switches marked `keep` have one; the sticks, the motor test, buttons and switches that start off every time (Arm,
+Take off) don't.
 
 **What LiftLab shows of it** (`js/flight-views.js`, the old FC lab page's pictures):
 
@@ -476,7 +484,7 @@ settings) stay where the person put them. A switch that is a setting, not a way 
 - **Its panel** is in two tabs. **Control**, on the right (`js/software-ui.js`): the state as the IDE says it (Ready, Running,
   Halted, Error), Run, Stop, the knobs you fly with, and under **What it says** `show` and the last log lines. **Tuning**, on
   the left (`js/program-tuning.js`): the gains, filters and limits by tag, and the constants. A slider works at once, in
-  flight too, and **Keep** makes where it stands the value the program starts with. A constant is part of the program:
+  flight too, and the **Save** beside it makes where it stands the value the program starts with. A constant is part of the program:
   **Save** puts it in the design and starts the simulator again; on the drone, **Save and send**, with Arm off. Run needs the knobs, as on the drone: press it
   once the program has run a moment.
 - **Failures say what happened**: a program that doesn't compile or is too big for the ESP32 (`Error`, file and line),

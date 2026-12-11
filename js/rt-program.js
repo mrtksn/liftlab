@@ -148,15 +148,15 @@ ${sv.length ? `  for (let i = 0; i < ${sv.length}; i++) out.push(C.servoCenter[i
 }
 
 // The knobs made safe (Stop, panic, a new program): the switches off but those marked keep, the throttle stick and
-// the motor test down, the other sticks to the middle; the other sliders (gains, settings) stay as they are (cur), or
-// as the panel starts them when there's nothing yet.
+// the motor test down, the other sticks and the sliders marked keep false (a manual throttle) where the panel starts
+// them; the other sliders (gains, settings) stay as they are (cur), or as the panel starts them when there's nothing yet.
 function rtSafeKnobs(panel, cur) {
   const k = {};
   for (const x of panel.knobs) {
     if (x.kind === 'button') continue;
     const was = cur && cur[x.name] != null ? +cur[x.name] : null;
     k[x.name] = x.kind === 'switch' ? (x.keep ? was ?? x.value : 0)
-      : x.stick === 'throttle' || x.test ? x.min : x.stick ? x.value : was ?? x.value;
+      : x.stick === 'throttle' || x.test ? x.min : x.stick || x.keep === false ? x.value : was ?? x.value;
   }
   return k;
 }
@@ -350,12 +350,12 @@ function rtPanel(panel) {
     const value = kind === 'button' ? 0 : Math.min(max, Math.max(min, +(k.value ?? min)));
     if (k.stick != null && (kind !== 'slider' || !RT_STICKS.includes(k.stick))) throw new Error(`panel: knob ${k.name}: stick is one of ${RT_STICKS.join(', ')}, on a slider (the pilot's keys and pads move it)`);
     if (k.test != null && (kind !== 'slider' || !['motor', 'throttle'].includes(k.test))) throw new Error(`panel: knob ${k.name}: test is "motor" (which: 1 the first, one past the last all of them) or "throttle", on a slider (LiftLab's motor test holds it)`);
-    if (k.keep != null && (kind !== 'switch' || typeof k.keep !== 'boolean')) throw new Error(`panel: knob ${k.name}: keep is true or false, on a switch (a setting that Stop leaves as it is)`);
+    if (k.keep != null && (!(kind === 'switch' || kind === 'slider') || typeof k.keep !== 'boolean')) throw new Error(`panel: knob ${k.name}: keep is true or false, on a switch (true: a setting that Stop leaves as it is) or a slider (false: it starts from its value every time, and isn't kept)`);
     if (k.pilot != null && RT_PILOT[k.pilot] !== kind) throw new Error(`panel: knob ${k.name}: pilot is ${Object.entries(RT_PILOT).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: the simulator's control that works it`);
     if (k.pilot != null && knobs.some(x => x.pilot === k.pilot)) throw new Error(`panel: two knobs have pilot "${k.pilot}"`);
     if (k.filter != null && RT_FILTERS[k.filter] !== kind) throw new Error(`panel: knob ${k.name}: filter is ${Object.entries(RT_FILTERS).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: what it does to the gyro, for LiftLab's picture of it`);
     if (k.filter != null && knobs.some(x => x.filter === k.filter)) throw new Error(`panel: two knobs have filter "${k.filter}"`);
-    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(k.keep ? { keep: true } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
+    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(typeof k.keep === 'boolean' && (k.keep || kind === 'slider') ? { keep: k.keep } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
   }
   const pi = { show: [], hz: RT_PI_HZ, cover: null };
   if (p.pi != null) {
@@ -616,7 +616,7 @@ function rtCompile(project, opts = {}) {
   return out;
 }
 // The knobs a self-test runs with: the sliders in the middle, the rest off. Not where the panel starts them: a slider
-// kept somewhere else (the Tuning tab's Keep) must not make it another program for the drone.
+// saved somewhere else (the Save beside it) must not make it another program for the drone.
 const rtTestKnobs = panel => Object.fromEntries(panel.knobs.map(k => [k.name, k.kind === 'slider' ? (k.min + k.max) / 2 : 0]));
 // The Pi's image: its program and a self-test of pi.
 function rtPiImage(C, opts = {}) {

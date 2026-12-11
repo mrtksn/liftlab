@@ -35,14 +35,16 @@ function swKnobRow(R, k) {
     ctl.addEventListener('click', () => { runtimeKnob(k.name, 1); swPressShow(ctl); swKnobLog(`${k.label}: pressed`); });
   }
   ctl.dataset.knob = k.name; ctl.dataset.kind = k.kind; ctl.dataset.digits = swDigits(k);
-  return el('div', { class: 'rt-knob', 'data-kind': k.kind, 'data-find': `${k.name} ${k.label}`.toLowerCase(), title: about }, el('span', { class: 'rt-name', text: k.label }), ctl, ...(k.kind === 'slider' ? [val] : []));
+  // (beside it: saved, or changed with Save; program-tuning.js knobKeepMark. A place kept for those that never keep)
+  const mark = knobKeepable(k) ? knobKeepMark(k) : el('span', { class: 'rt-keep', 'data-state': 'none', 'aria-hidden': 'true' });
+  return el('div', { class: 'rt-knob', 'data-kind': k.kind, 'data-find': `${k.name} ${k.label}`.toLowerCase(), title: about }, el('span', { class: 'rt-name', text: k.label }), ...(k.kind === 'slider' ? [val] : [ctl]), mark, ...(k.kind === 'slider' ? [ctl] : []));
 }
 // The knobs as they are (something else may set them: a preset, a test, the page's pilot)
 function swKnobsSync(root, R) {
   for (const ctl of root.querySelectorAll('[data-knob]')) {
     const v = R.knobs[ctl.dataset.knob];
     if (ctl.dataset.kind === 'switch') swSwitchShow(ctl, v);
-    else if (ctl.dataset.kind === 'slider' && document.activeElement !== ctl && v !== undefined && +ctl.value !== +v) { ctl.value = v; setText(ctl.nextElementSibling, (+v).toFixed(+ctl.dataset.digits)); }
+    else if (ctl.dataset.kind === 'slider' && document.activeElement !== ctl && v !== undefined && +ctl.value !== +v) { ctl.value = v; setText(ctl.parentNode.querySelector('.rt-v'), (+v).toFixed(+ctl.dataset.digits)); }
   }
 }
 // A press, shown: down for a moment, then "Sent" (to the drone or the simulator) for a second
@@ -88,7 +90,7 @@ function softwarePanel() {
   if (!R) return;
   { const W = document.getElementById('rtDead'); if (SW_PANEL.dead !== R.files || SW_PANEL.deadC !== R.C) { SW_PANEL.dead = R.files; SW_PANEL.deadC = R.C; SW_PANEL.deadWhy = R.files ? rtDeadWhy(R.files, R.C.panel) : ''; }
     if (W) { W.hidden = !SW_PANEL.deadWhy; setText(W, SW_PANEL.deadWhy ? SW_PANEL.deadWhy + '.' : ''); } }
-  swKnobsSync(host, R);
+  swKnobsSync(host, R); knobKeepSync(host, R);
   if (!document.getElementById('rtSays') || document.querySelector('#rtSays > .sw-group-body').hidden) return;
   if (R.tel) {
     const f = R.tel, nOut = f[9] | 0, nShow = f[10] | 0, base = 11 + 21 + nOut, D = document.getElementById('rtShow');

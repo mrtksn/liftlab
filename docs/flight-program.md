@@ -50,7 +50,7 @@ it applies at once.
 | **stick climb** `stickClimb` | 0.2 to 1.5 m/s | 1 | 0.65 m/s |
 | **stick turn** `stickTurn` | 20 to 180°/s | 90 | 58°/s |
 
-They start from the panel's `value` each time the page opens. **Keep**, at the bottom of the Tuning tab, makes where they stand the values they start from.
+They start from the panel's `value` each time the page opens. The **Save** beside each one (Tuning and Control tabs) makes where it stands the value it starts from; ✓ Saved says it is there already.
 Anything else that flies it (a handset with real sticks) sets the same knobs: `roll`, `pitch`, `yaw` and `climb`, from −1
 to 1, as far as the stick is pushed, and these four.
 

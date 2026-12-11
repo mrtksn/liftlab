@@ -52,9 +52,9 @@ try{
   // Replay: it disconnects, and the bar, the charts and the Control tab show the log
   await page.locator('#flogPageList').getByRole('button',{name:'Replay'}).click();await page.waitForFunction(()=>logReplayOn(),null,{timeout:10000});assert(!(await go(()=>!!DL.ws)));
   assert(await page.locator('#rpBar').isVisible());await page.waitForFunction(()=>logReplay.t>1&&TELEMETRY.source.log&&FV.rings.get('gx')?.n>20,null,{timeout:6000});await shot('4-replay');
-  const t1=await go(()=>{const t=document.querySelector('#rpTime');t.value=String(Math.round(logReplay.E.L.seconds*70));t.dispatchEvent(new Event('input',{bubbles:true}));t.dispatchEvent(new Event('change',{bubbles:true}));return logReplay.t;});
+  const t1=await go(()=>{const t=document.querySelector('#rpTime');t.value=String(Math.round(logReplay.E.L.seconds*45));t.dispatchEvent(new Event('input',{bubbles:true}));t.dispatchEvent(new Event('change',{bubbles:true}));return logReplay.t;});
   await page.locator('#rpPlay').click();await page.waitForTimeout(500);const t2=await go(()=>logReplay.t);await page.waitForTimeout(400);assert.strictEqual(await go(()=>logReplay.t),t2);assert(t2>=t1);
-  assert(await go(()=>Math.abs(rtNow().knobs.throttle-0.4)<1e-6),'the throttle as it was then');assert(await go(()=>document.getElementById('flogPic').getContext('2d').getImageData(20,20,1,1).data[0]===60),'the camera\'s picture');
+  assert(await go(()=>Math.abs(rtNow().knobs.throttle-0.4)<1e-6),'the throttle as it was then (before Stop put it down)');assert(await go(()=>document.getElementById('flogPic').getContext('2d').getImageData(20,20,1,1).data[0]===60),'the camera\'s picture');
   await go(()=>UI_PANELS.readouts.select('control'));await page.waitForTimeout(500);assert.match(await page.locator('#rtPanelSec h2').textContent(),/In the flight log/);assert(await page.locator('#rtRun').isDisabled());if(shots)await page.screenshot({path:path.join(shots,'5-control.png')});
   ok('it plays: the bar, the knobs, the camera, the charts');
   // Its inputs, flown by the simulated drone

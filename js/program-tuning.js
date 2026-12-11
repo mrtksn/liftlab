@@ -1,7 +1,7 @@
 'use strict';
 // The Tuning tab: the flight program's knobs and constants, grouped by its panel's tags (rt-program.js rtTagged; the
-// tags with "tab": "tuning", and every constant). A slider works at once, in flight too; Keep makes where the sliders
-// stand the values they start from. A constant is part of the program: saved, the program goes to the drone again (on the
+// tags with "tab": "tuning", and every constant). A slider works at once, in flight too; the Save beside it makes where
+// it stands the value it starts from. A constant is part of the program: saved, the program goes to the drone again (on the
 // ground), and the simulator starts again. Filters: what shakes the gyro and what the filters leave of it, from a
 // recording the program makes (gyro-spectrum.js).
 
@@ -24,7 +24,7 @@ function tuningTab() {
     if (key !== TUNE_UI.at) { TUNE_UI.at = key; tuningBuild(pane, R, pr); }
   }
   if (!R || !pr) return;
-  swKnobsSync(pane, R); tuningBar(R); tuningFigure(R);
+  swKnobsSync(pane, R); knobKeepSync(pane, R); tuningBar(R); tuningFigure(R);
 }
 function tuningBuild(pane, R, pr) {
   const top = document.getElementById('airframe').scrollTop;
@@ -34,7 +34,6 @@ function tuningBuild(pane, R, pr) {
   if (!pr) { head.append(el('p', { class: 'tune-note', text: 'This design has no flight program, so there is nothing to tune here. Write one in the FC lab (the tab at the top).' })); return; }
   const panel = (() => { try { return rtPanel(pr.panel); } catch (e) { return null; } })();
   if (!R || !panel) { head.append(el('p', { class: 'tune-note', text: panel ? `The program isn't running: ${(runtimeState() || ['', 'not started'])[1]}` : 'The program\'s panel has a mistake in it.' }), UI.button({ class: 'btn', type: 'button', text: 'Open the FC lab', onclick: () => openFcLab({ file: '#panel' }) })); return; }
-  TUNE_UI.start = Object.fromEntries(panel.knobs.filter(k => k.kind === 'slider' || k.kind === 'switch').map(k => [k.name, k.value]));
   TUNE_UI.consts = (() => { try { return JSON.parse(pr.constants || '{}'); } catch (e) { return {}; } })();
   for (const n in TUNE_UI.edits) if (!Object.hasOwn(TUNE_UI.consts, n) || TUNE_UI.edits[n] === TUNE_UI.consts[n]) delete TUNE_UI.edits[n];
   const find = UI.input({ type: 'search', id: 'tuneFind', placeholder: 'Find a setting', 'aria-label': 'Find a setting', value: SW_FIND.q });
@@ -93,40 +92,74 @@ function tuningFind(pane) {
 }
 
 /* ── what isn't kept yet: the sliders that moved, the constants typed ── */
-// The sliders and kept switches of this tab that stand elsewhere than where the program starts them: { name: value }
-function tuningMoved(R) {
-  const out = {};
-  for (const k of rtTagged(R.C.panel, {}).filter(g => g.tab === 'tuning').flatMap(g => g.knobs)) {
-    if (k.stick || k.test || !(k.kind === 'slider' || k.keep)) continue;
-    const was = TUNE_UI.start?.[k.name], v = R.knobs[k.name]; if (was === undefined || v === undefined) continue;
-    if (k.kind === 'switch' ? !!was !== !!v : Math.abs(was - v) > Math.max(1e-6, k.step / 4)) out[k.name] = k.kind === 'switch' ? (v ? 1 : 0) : tuneNum(v, swDigits(k));
+// Where the program starts its knobs: the panel shown (the drone's while connected, else the design's)
+const KNOB_START = { src: null, v: null };
+function knobStart() {
+  const pr = tuneProject(), src = pr ? pr.panel : '';
+  if (src !== KNOB_START.src) {
+    let panel = null; try { panel = pr ? rtPanel(pr.panel) : null; } catch (e) {}
+    KNOB_START.src = src; KNOB_START.v = panel ? Object.fromEntries(panel.knobs.filter(k => k.kind === 'slider' || k.kind === 'switch').map(k => [k.name, k.value])) : null;
+  }
+  return KNOB_START.v;
+}
+// Whether a knob's place can be saved as where the program starts it: the sliders and the switches marked keep, not the
+// sticks, the motor test, a slider marked keep false (a manual throttle) or switches that start off every time (Arm)
+const knobKeepable = k => !k.stick && !k.test && k.keep !== false && (k.kind === 'slider' || !!k.keep);
+const knobDiffers = (k, was, v) => k.kind === 'switch' ? !!was !== !!v : Math.abs(was - v) > Math.max(1e-6, k.step / 4);
+// The knobs of a tab ('tuning', 'control') that stand elsewhere than where the program starts them: { name: value }
+function knobsMoved(R, tab) {
+  const out = {}, start = knobStart(); if (!R || !R.C || !start) return out;
+  for (const k of rtTagged(R.C.panel, {}).filter(g => g.tab === tab).flatMap(g => g.knobs)) {
+    if (!knobKeepable(k)) continue;
+    const was = start[k.name], v = R.knobs[k.name]; if (was === undefined || v === undefined) continue;
+    if (knobDiffers(k, was, v)) out[k.name] = k.kind === 'switch' ? (v ? 1 : 0) : tuneNum(v, swDigits(k));
   }
   return out;
+}
+const tuningMoved = R => knobsMoved(R, 'tuning');
+// Save one: where it stands becomes where the program starts it, in the design (and in the drone's copy: its image is the
+// same, so nothing is sent)
+function knobSave(name) {
+  const R = tuneRt(), k = R?.C?.panel.knobs.find(x => x.name === name); if (!k || !knobKeepable(k) || R.knobs[name] === undefined) return;
+  const v = k.kind === 'switch' ? (R.knobs[name] ? 1 : 0) : tuneNum(R.knobs[name], swDigits(k)), knobs = { [name]: v };
+  const r = swEditProgram(p => rtEditValues(p, { knobs }), `saving ${name}`, { keepOnly: true });
+  globalThis.liftlabConsole?.write('info', 'Controls', r.drone === 'send' || r.drone === 'unknown'
+    ? `${k.label}: ${rtFmt(v)} saved in the design. The drone starts with it after the next Send from the FC lab.` : `${k.label}: ${rtFmt(v)} saved: the program starts with it.`);
+}
+// Its indicator, beside the control (software-ui.js swKnobRow): saved (where the program starts it) or changed, with Save
+function knobKeepMark(k) {
+  const b = UI.button({ class: 'rt-keep', type: 'button', 'data-keep': k.name, 'data-state': 'saved' }, el('span', { class: 'rt-keep-lbl', text: 'Saved' }));
+  b.addEventListener('click', () => { if (b.dataset.state === 'changed') knobSave(k.name); });
+  return b;
+}
+// Every indicator in root, as it is now (each pass: something else moves knobs too)
+function knobKeepSync(root, R) {
+  const start = R && !R.log ? knobStart() : null;
+  for (const b of root.querySelectorAll('[data-keep]')) {
+    const n = b.dataset.keep, k = R?.C?.panel.knobs.find(x => x.name === n), was = start?.[n], v = R?.knobs[n];
+    const state = !k || was === undefined || v === undefined ? 'none' : knobDiffers(k, was, v) ? 'changed' : 'saved';
+    if (b.dataset.state === state) continue;
+    b.dataset.state = state; b.disabled = state !== 'changed'; b.closest('.rt-knob')?.classList.toggle('is-changed', state === 'changed');
+    b.querySelector('.rt-keep-lbl').textContent = state === 'changed' ? 'Save' : 'Saved';
+    b.title = state === 'changed' ? `Changed from ${rtFmt(was)}: Save makes where it is now the value it starts with` : 'Where the saved program starts it';
+    b.setAttribute('aria-label', `${k ? k.label : n}: ${state === 'changed' ? 'changed, save it' : 'saved'}`);
+  }
 }
 const tuningMany = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 function tuningBar(R) {
   const bar = document.getElementById('tuneBar'); if (!bar) return;
-  const moved = tuningMoved(R), m = Object.keys(moved), e = Object.keys(TUNE_UI.edits);
-  for (const row of document.querySelectorAll('#paneTuning .rt-knob')) { const n = row.querySelector('[data-knob]')?.dataset.knob; if (n) row.classList.toggle('is-changed', n in moved); }
+  const e = Object.keys(TUNE_UI.edits);
   const drone = !!R.drone, other = drone && !!softwareOf() && !!DL.prog && DL.prog.key !== dlKey(softwareOf().project), busy = drone && !!DL.U && !DL.U.done;
   const why = !e.length ? '' : other ? 'The drone runs another program than the design. Send the design\'s from the FC lab first.' : drone && fvArmed() ? 'Turn Arm off to save constants: the program starts again with them.' : busy ? 'A program is on its way to the drone.' : '';
-  const key = JSON.stringify([m, e, why, TUNE_UI.msg]); if (bar.dataset.key === key) return; bar.dataset.key = key;
-  bar.textContent = ''; bar.hidden = !m.length && !e.length && !TUNE_UI.msg;
+  const key = JSON.stringify([e, why, TUNE_UI.msg]); if (bar.dataset.key === key) return; bar.dataset.key = key;
+  bar.textContent = ''; bar.hidden = !e.length && !TUNE_UI.msg;
   if (TUNE_UI.msg) bar.append(el('p', { class: 'hint', role: 'status', 'data-tone': TUNE_UI.tone, text: TUNE_UI.msg }));
-  if (m.length) bar.append(el('div', { class: 'tune-bar-row' }, el('span', { text: `${tuningMany(m.length, 'setting')} changed`, title: m.join(', ') }),
-    UI.button({ class: 'btn', type: 'button', id: 'tuneBack', text: 'Put back', title: 'Back to where the program starts them', onclick: () => { for (const n of m) runtimeKnob(n, TUNE_UI.start[n]); TUNE_UI.msg = ''; swKnobLog(`${m.join(', ')}: put back`); } }),
-    UI.button({ class: 'btn primary', type: 'button', id: 'tuneKeep', text: 'Keep', title: 'The program starts with them where they are now, here and in the design. Fine in flight: nothing changes for the drone', onclick: tuningKeep })));
   if (e.length) bar.append(el('div', { class: 'tune-bar-row' }, el('span', { text: `${tuningMany(e.length, 'constant')} changed`, title: e.join(', ') }),
     UI.button({ class: 'btn', type: 'button', id: 'tuneDiscard', text: 'Discard', onclick: () => { TUNE_UI.edits = {}; TUNE_UI.msg = ''; TUNE_UI.at = null; tuningTab(); } }),
     UI.button({ class: 'btn primary', type: 'button', id: 'tuneSave', text: drone ? 'Save and send' : 'Save', disabled: why ? 'disabled' : null, title: why || (drone ? 'Into the design, and the program goes to the drone with them' : 'Into the design; the simulator starts again with them'), onclick: tuningSave })), ...(why ? [el('p', { class: 'hint', text: why })] : []));
 }
 function tuningSay(msg, tone = '') { TUNE_UI.msg = msg; TUNE_UI.tone = tone; globalThis.liftlabConsole?.write(tone === 'bad' ? 'warning' : 'info', 'Tuning', msg); clearTimeout(TUNE_UI.msgT); TUNE_UI.msgT = setTimeout(() => { TUNE_UI.msg = ''; }, 12000); }
 const tuningList = o => Object.entries(o).map(([n, v]) => `${n} ${rtFmt(v)}`).join(', ');
-function tuningKeep() {
-  const R = tuneRt(); if (!R || !R.C) return; const knobs = tuningMoved(R), r = swEditProgram(p => rtEditValues(p, { knobs }), 'keeping the sliders', { keepOnly: true });
-  if (r.drone === 'send' || r.drone === 'unknown') tuningSay(`Kept in the design: ${tuningList(knobs)}. The drone has them after the next Send from the FC lab.`);
-  else tuningSay(`Kept: the program starts with ${tuningList(knobs)}.`);
-}
 function tuningSave() {
   const constants = { ...TUNE_UI.edits }, moved = tuneRt() ? tuningMoved(tuneRt()) : {};
   const r = swEditProgram(p => rtEditValues(p, { constants }), `the constants ${Object.keys(constants).join(', ')}`);

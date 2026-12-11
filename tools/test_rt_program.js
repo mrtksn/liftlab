@@ -334,5 +334,15 @@ rtTagsKnow(DEFAULTS.programs.map(p => p.project.panel), DEFAULTS.oldTags);
 const smp = rtSamples([{ label: 'samples gyro' }, { value: 999.99994 }, { value: 50 }, { value: [1, 2, 3] }]);
 CHECK(smp.name === 'gyro' && smp.rate === 1000 && smp.first === 50 && smp.values.length === 3 && rtSamples([{ label: 'roll' }, { value: 1 }]) === null, 'a recording\'s line, and one that isn\'t');
 
+// A slider that starts over every time (keep false: a manual throttle): Stop puts it back, a setting slider stays
+{
+  const P = rtPanel({ knobs: [{ name: 'throttle', kind: 'slider', min: 0, max: 1, step: 0.01, value: 0, keep: false }, { name: 'gain', kind: 'slider', min: 0, max: 2, value: 1 },
+    { name: 'mode', kind: 'switch', value: 1, keep: true }, { name: 'arm', kind: 'switch' }] });
+  const k = rtSafeKnobs(P, { throttle: 0.6, gain: 1.7, mode: 1, arm: 1 });
+  CHECK(P.knobs[0].keep === false && k.throttle === 0 && k.gain === 1.7 && k.mode === 1 && k.arm === 0, 'Stop: keep false back to its value, a gain stays, a kept switch stays, Arm off');
+  let said = ''; try { rtPanel({ knobs: [{ name: 'go', kind: 'button', keep: false }] }); } catch (e) { said = e.message; }
+  CHECK(/keep is true or false/.test(said), 'keep on a button is refused');
+}
+
 console.log(fails ? `${fails} FAILED` : 'runtime programs: ok');
 process.exit(fails ? 1 : 0);
