@@ -135,5 +135,5 @@ int main(int argc, char **argv) {
   fresh(); both(DL_ELRS); fly = 1; stick = 0; tel_hz = 0; run(8); uint8_t b[4]; CHECK(dl_beat_out(&G_->D, DL_ELRS, b, now), "a heartbeat"); run(1.0); R_->D.t_beat = -1e9; CHECK(dl_beat_out(&G_->D, DL_ELRS, b, now) && dl_beat_in(&R_->D, DL_ELRS, b, now) && dl_alive(&R_->D, now), "taken");
   CHECK(!dl_beat_in(&R_->D, DL_ELRS, b, now), "twice"); b[1]++; CHECK(!dl_beat_in(&R_->D, DL_ELRS, b, now), "made up"); fly = 0; run(0.5); CHECK(!dl_beat_out(&G_->D, DL_ELRS, b, now), "no one flies");
   dl_close(&G_->D); dl_close(&R_->D); free(G_); free(R_);
-  printf(fails ? "%d of %d link checks FAILED\n" : "link protocol: all %2$d checks passed\n", fails, checks); return fails != 0;
+  if (fails) printf("%d of %d link checks FAILED\n", fails, checks); else printf("link protocol: all %d checks passed\n", checks); return fails != 0;
 }
