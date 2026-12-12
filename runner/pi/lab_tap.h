@@ -11,6 +11,8 @@
  *     'h' 1 HZ QUIET                   hello with telemetry preferences: cap runtime snapshots at HZ (0 = native rate),
  *                                      QUIET bit 0 omits program log records. Events, commands and traces bypass this.
  *                                      Bit 1: the page needs the sensors: the ESP32 doesn't sleep meanwhile.
+ *     'w' 0 0 0                        a watcher (the Pi panel's control screen, liftlab): while a page listens, a copy of
+ *                                      each batch goes to it too, for LAB_HOLD after its last 'w'. It sends nothing on.
  *     'h' 2 HZ QUIET KEEP              the same, and which of the telemetry's values go to the page (the flight log keeps
  *                                      them all): KEEP 6 u32, for the ESP32's (RT_TEL) and then the Pi program's
  *                                      (LAB_PI_TEL): bits of s (RT_S_BASE of them), of the outputs, of what it shows,
@@ -96,6 +98,7 @@ typedef struct {
   int fd;                               /* the socket, or -1: off */
   uint32_t baud; int uart;              /* the link to the ESP32: its speed; 1 a UART (programs can go) */
   struct sockaddr_in to; double to_t;   /* who listens, and its last hello */
+  struct sockaddr_in watch; double watch_t, now;   /* a watcher ('w'), its last word; the time of the latest record */
   unsigned telemetry_hz, quiet_logs;
   int keep_on; uint32_t keep[2][3];     /* 'h' 2: the values that go, of the ESP32's and the Pi program's telemetry (s, outputs, show) */
   double fc_tel_next, pi_tel_next;
@@ -139,12 +142,17 @@ static int lab_open(lab_tap *T, int port, uint32_t baud, int uart) {
 static int lab_listening(const lab_tap *T, double t) { return T->fd >= 0 && t - T->to_t < LAB_HOLD; }
 
 static void lab_flush(lab_tap *T) {
-  if (T->out_k && T->fd >= 0) { T->out[1] = (uint8_t)T->out_k; sendto(T->fd, T->out, (size_t)T->out_n, MSG_DONTWAIT, (struct sockaddr *)&T->to, sizeof T->to); }
+  if (T->out_k && T->fd >= 0) {
+    T->out[1] = (uint8_t)T->out_k; sendto(T->fd, T->out, (size_t)T->out_n, MSG_DONTWAIT, (struct sockaddr *)&T->to, sizeof T->to);
+    if (T->watch_t > 0 && T->now - T->watch_t < LAB_HOLD && (T->watch.sin_port != T->to.sin_port || T->watch.sin_addr.s_addr != T->to.sin_addr.s_addr))
+      sendto(T->fd, T->out, (size_t)T->out_n, MSG_DONTWAIT, (struct sockaddr *)&T->watch, sizeof T->watch);
+  }
   T->out_n = T->out_k = 0;
 }
 /* One record into the batch (sent when full, LAB_BATCH_S old, or now). */
 static void lab_record(lab_tap *T, int type, const void *p, uint32_t n, double t, int now) {
   if (lab_log) lab_log(type, p, n, t);
+  T->now = t;
   if (!lab_listening(T, t)) return;
   if (T->quiet_logs && (type == RN_LINK_RT_LOG || type == LAB_PI_LOG)) return;
   if (T->telemetry_hz && (type == RN_LINK_RT_TEL || type == LAB_PI_TEL)) {
@@ -210,6 +218,7 @@ static void lab_sleep_tell(lab_tap *T, const struct sockaddr_in *to, double t) {
 }
 /* One datagram from a page. */
 static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, const struct sockaddr_in *from, double t) {
+  if (d[0] == 'w') { T->watch = *from; T->watch_t = t; return; }
   if (d[0] == 'h') {
     int fresh = !lab_listening(T, t) || T->to.sin_addr.s_addr != from->sin_addr.s_addr || T->to.sin_port != from->sin_port;
     unsigned hz = d[1] == 1 && (!d[2] || d[2] <= 200) ? d[2] : 0;

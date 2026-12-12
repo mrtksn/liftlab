@@ -90,6 +90,13 @@ int main(int argc, char **argv) {
   CHECK(type == RN_LINK_RT_TEL && n == RT_T_S + RT_S_BASE + 9, "everything chosen: the records as they were");
   type = through(RN_LINK_RT_TEL, 0, 32, got, &n);
   CHECK(type == RN_LINK_RT_TEL && n == RT_T_S + RT_S_BASE + 32, "and with 32 values shown (a full mask)");
+  /* a watcher (liftlab's control screen): a copy of each batch while the page listens; the page stays the page */
+  int w = socket(AF_INET, SOCK_DGRAM, 0); struct sockaddr_in wa = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) }; socklen_t wl = sizeof wa;
+  bind(w, (struct sockaddr *)&wa, sizeof wa); getsockname(w, (struct sockaddr *)&wa, &wl);
+  lab_datagram(&T, -1, (const uint8_t *)"w\0\0\0", 4, &wa, now_s());
+  type = through(RN_LINK_RT_TEL, 4, 5, got, &n);
+  uint8_t wd[2048]; struct pollfd wp = { w, POLLIN, 0 }; ssize_t wn = poll(&wp, 1, 500) > 0 ? recv(w, wd, sizeof wd, 0) : -1;
+  CHECK(type == RN_LINK_RT_TEL && wn > 12 && wd[0] == 'b' && wd[4] == RN_LINK_RT_TEL && T.to.sin_port == page_at.sin_port, "a watcher gets a copy; the page stays the one listening");
   printf(fails ? "%d FAILED\n" : "lab keep: ok\n", fails);
   return fails ? 1 : 0;
 }

@@ -57,22 +57,16 @@ off · `q` quit.
 
 ### The drone's controls (Enter on flight)
 
-**Enter** on a `dfb_pi` program (or `liftlab control [NAME]`) opens its control screen: the ESP32 runtime's state and
-telemetry (step, loop time, the gyro, the accelerometer, the battery, the barometer, the rangefinder, the outputs),
-what the ESP32's program and the Pi's show, by name, and its last words. Keys: `g` Run (the screen then holds the
-controls: every knob where Stop leaves it, so the switches off, disarmed) · `space` Stop · `m` the motor test
-(propellers off; it asks): `1`…`n` a motor, `a` all of them, ↑↓ ±2 % of the test throttle, PgUp PgDn ±10 %, `space`
-back to 0, `Esc` ends it · `Esc` or `q` back to the list. The motor test drives the program's own test knobs (the
-panel's `"test": "motor"` and `"test": "throttle"`), as LiftLab's does, so it spins only while the program disarmed;
-it goes back to 0 after 20 s without a key or when the telemetry stops. Leaving the screen stops the knobs: the
-runtime holds its outputs at their stop, as when LiftLab's page closes.
+**Enter** on a `dfb_pi` program (or `liftlab control [NAME]`) opens its control screen: the ESP32's state, the
+attitude, gyro and accelerometer as bars and numbers, the power, and a live bar for each output (its name and range
+from the design). Keys: `g` run (disarmed) · `space` stop · `m` motor test (props off): `1`–`9` a motor, `a` all, ↑↓
+±2 %, PgUp PgDn ±10 %, `space` 0, `Esc` ends · `v` the programs' shown values · `q` back.
 
-It talks to `dfb_pi` as LiftLab's page does, on its lab port (`--lab-port`, 14562): a hello each second for the
-telemetry, the knobs twenty times a second while it holds them. The names of the knobs and values come from the note
-LiftLab leaves on the Pi with the program it sends (the flight log's), kept in `design/program-note.json` for when
-`dfb_pi` starts again; without it, or for another program, the values are numbered and Run and the motor test wait for
-LiftLab to send the program once. While a LiftLab page is connected (`dfb_pi`'s `status` says `LiftLab: ADDRESS
-listens`), the page keeps the drone and the screen shows only the status.
+The motor test drives the program's own test knobs (`"test": "motor"`, `"test": "throttle"`), so it spins only
+disarmed, and drops to 0 after 20 s without a key or without telemetry. Leaving stops the knobs: the runtime holds its
+outputs. Names, the outputs' ranges and the panel come from the note LiftLab leaves on the Pi with the program (kept in
+`design/program-note.json`). While a LiftLab page has the controls (`status`: `LiftLab: ADDRESS listens`), the screen
+watches a copy of its telemetry (lab port `'w'`) and sends nothing.
 
 `dfb_pi`'s text commands on its UDP port, which a script can send too:
 

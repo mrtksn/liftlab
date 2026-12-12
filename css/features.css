@@ -1297,6 +1297,8 @@ body.fclab-open{overflow:hidden}
 .lab-chart-head { display: flex; align-items: baseline; gap: var(--space-8); }
 .lab-chart-head h3 { margin: 0; font-size: var(--text-label); font-weight: 600; }
 .lab-chart-head .unit { font-size: var(--text-xs); color: var(--muted); }
+.fv-views { display: inline-flex; gap: 2px; }
+.fv-views .lab-scale[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .lab-chart-tools { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-6); align-self: center; }
 .lab-chart-head .fv-note { font-size: var(--text-xs); color: var(--warn); }
 .lab-scale { border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink-2); border-radius: var(--radius-control); padding: 0 var(--space-6); font-size: 11px; line-height: 18px; cursor: pointer; min-width: 5.2ch; }

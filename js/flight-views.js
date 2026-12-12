@@ -22,7 +22,7 @@ const fvStore = {
   get(k, d) { try { const v = localStorage.getItem('liftlab.fv.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('liftlab.fv.' + k, JSON.stringify(v)); } catch (e) {} },
 };
-FV.group = fvStore.get('group', 'att'); FV.win = FV_WINS.includes(fvStore.get('win', 30)) ? fvStore.get('win', 30) : 30;
+FV.group = fvStore.get('group', 'att'); FV.gyroView = ['raw', 'filtered', 'both'].includes(fvStore.get('gyroView')) ? fvStore.get('gyroView') : 'both'; FV.marks = []; FV.filterWas = null; FV.win = FV_WINS.includes(fvStore.get('win', 30)) ? fvStore.get('win', 30) : 30;
 const fvCss = (n, fb = '#888') => (getComputedStyle(document.body).getPropertyValue(n) || '').trim() || fb;
 const fvColor = i => `--s${Math.min(i + 1, 8)}`;   // a motor's colour, the same on the airframe, the charts and the test
 
@@ -59,7 +59,7 @@ function fvColumns(r, t0, t1, w) {
   return n;
 }
 const fvPut = (k, t, v) => { if (!Number.isFinite(v)) return; let r = FV.rings.get(k); if (!r) FV.rings.set(k, r = new FvRing()); r.push(t, v); };
-function fvClear() { FV.rings.clear(); FV.lastT = -Infinity; }
+function fvClear() { FV.rings.clear(); FV.lastT = -Infinity; FV.marks = []; }
 const fvImu = () => cfg.comps.find(c => c.type === 'sensor' && c.kind === 'imu');
 // What tick shows (the runtime's telemetry: rt_core.h's layout)
 function fvShow() {
@@ -120,6 +120,13 @@ function fvReadSample(sample) {
   if (F?.gyro && gyro) { const M = fvMount(); if (M) m3v(M, gyro).forEach((x, i) => fvPut('gd' + 'xyz'[i], t, x)); }
   if (Fv?.F.gyro) { const g = Fv.F.gyro, k = (g.units ?? 'rad') === 'rad' ? R2D : 1; ['x', 'y', 'z'].forEach(a => fvPut('gf' + a, t, Fv.v[g[a]] * k)); }
   if (Fv?.F.height) fvPut('hf', t, Fv.v[Fv.F.height]);
+  // a filter knob changed (the panel's filter roles): a mark on the gyro chart at that moment, its new value
+  const R = rtNow(), fk = R ? R.C.panel.knobs.filter(k => k.filter && k.kind !== 'button') : [];
+  const now = Object.fromEntries(fk.map(k => [k.name, +(R.knobs[k.name] ?? k.value)]));
+  if (FV.filterWas && FV.filterWas.panel === R?.C.panel) for (const k of fk) if (now[k.name] !== FV.filterWas.v[k.name]) {
+    FV.marks.push({ t, text: `${k.name} ${k.kind === 'switch' ? (now[k.name] ? 'on' : 'off') : rtFmt(now[k.name])}` }); if (FV.marks.length > 50) FV.marks.shift();
+  }
+  FV.filterWas = { panel: R?.C.panel, v: now };
 }
 TELEMETRY.listeners.add(fvReadSample);
 
@@ -136,8 +143,9 @@ function fvChartDefs() {
   const defs = [
     { g: 'att', id: 'att', title: 'Attitude', unit: '°', series: [...xyz(['roll', 'pitch'], ['roll', 'pitch']), { k: 'yaw', label: 'yaw', color: fvColor(2), off: true }],
       empty: real ? 'No attitude from this source' : 'The simulated drone\'s true attitude' },
-    F?.gyro ? { g: 'att', id: 'gyro', title: 'Gyro (the drone\'s axes): raw, and filtered by your program', unit: '°/s', empty: 'No IMU on the design',
-        series: [...['x', 'y', 'z'].map((a, i) => ({ k: 'gd' + a, label: a + ' raw', color: fvColor(i), faint: true })), ...['x', 'y', 'z'].map((a, i) => ({ k: 'gf' + a, label: a + ' filtered', color: fvColor(i) }))] }
+    F?.gyro ? { g: 'att', id: 'gyro', title: 'Gyro', unit: '°/s', empty: 'No IMU on the design', views: ['raw', 'filtered', 'both'], marks: true,
+        series: [...(FV.gyroView !== 'filtered' ? ['x', 'y', 'z'].map((a, i) => ({ k: 'gd' + a, label: FV.gyroView === 'both' ? a + ' raw' : a, color: fvColor(i), faint: FV.gyroView === 'both' })) : []),
+                 ...(FV.gyroView !== 'raw' ? ['x', 'y', 'z'].map((a, i) => ({ k: 'gf' + a, label: a, color: fvColor(i) })) : [])] }
       : { g: 'att', id: 'gyro', title: 'Gyro (the IMU\'s own axes)', unit: '°/s', series: xyz(['gx', 'gy', 'gz'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
     { g: 'att', id: 'acc', title: 'Accelerometer (specific force, the IMU\'s axes)', unit: 'm/s²', series: xyz(['ax', 'ay', 'az'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
     { g: 'mot', id: 'mot', title: 'Motor commands', unit: '0–1', fixed: [0, 1], series: [...motors, ...(thr ? [{ k: 'thr', label: 'throttle stick', ref: true }] : [])] },
@@ -158,7 +166,7 @@ function fvChartDefs() {
 const fvKey = () => {
   const rt = rtNow();
   return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', JSON.stringify(rt?.C.panel.filtered || null), TELEMETRY.source.label,
-    FV.group, ...['vbatt2', 'amps', 'amps2', 'fx'].map(k => FV.rings.has(k))].join('|');
+    FV.group, FV.gyroView, ...['vbatt2', 'amps', 'amps2', 'fx'].map(k => FV.rings.has(k))].join('|');
 };
 function fvBuildCharts() {
   const sec = document.getElementById('fvChartsSec'); if (!sec) return;
@@ -177,6 +185,11 @@ function fvBuildCharts() {
     const note = el('span', { class: 'fv-note' }), tools = el('span', { class: 'lab-chart-tools' }, note);
     const card = el('section', { class: 'lab-chart', 'aria-label': d.title }, el('div', { class: 'lab-chart-head' }, el('h3', { text: d.title }), el('span', { class: 'unit', text: d.unit }), tools), legend, wrap);
     const c = { ...d, card, canvas, note, lock: null, range: null };
+    if (d.views) {   // (Raw | Filtered | Both: which of the gyro's readings)
+      const seg = el('span', { class: 'fv-views', role: 'group', 'aria-label': d.title + ': which readings' });
+      for (const v of d.views) seg.append(el('button', { type: 'button', class: 'lab-scale', 'aria-pressed': String(FV.gyroView === v), text: v[0].toUpperCase() + v.slice(1), onclick: () => { FV.gyroView = v; fvStore.set('gyroView', v); fvBuildCharts(); } }));
+      tools.prepend(seg);
+    }
     fvScaleControls(c, tools);
     for (const s of c.series) {
       const hk = d.id + '.' + s.k, on = hidden[hk] != null ? !hidden[hk] : !s.off, val = el('span', { class: 'val', text: '–' });
@@ -288,6 +301,12 @@ function fvDrawChart(c, t1) {
     g.stroke();
   }
   g.globalAlpha = 1; g.setLineDash([]); g.restore();
+  if (c.marks) for (const m of FV.marks) {   // (a filter changed here)
+    if (m.t < t0 || m.t > t1) continue;
+    const x = Math.round(X(m.t)) + 0.5; g.strokeStyle = fvCss('--accent'); g.lineWidth = 1; g.setLineDash([3, 3]);
+    g.beginPath(); g.moveTo(x, FV_PAD.t); g.lineTo(x, FV_PAD.t + ph); g.stroke(); g.setLineDash([]);
+    g.fillStyle = fvCss('--accent'); g.font = `10px ${fvCss('--f-mono', 'monospace')}`; g.textAlign = x > W - 90 ? 'right' : 'left'; g.fillText(m.text, x + (x > W - 90 ? -4 : 4), FV_PAD.t + 10);
+  }
   if (FV.hoverT != null && FV.hoverT >= t0 && FV.hoverT <= t1) {   // the crosshair: every chart, each trace's value there
     const x = Math.round(X(FV.hoverT)) + 0.5; g.strokeStyle = fvCss('--ink-2'); g.lineWidth = 1; g.globalAlpha = 0.6;
     g.beginPath(); g.moveTo(x, FV_PAD.t); g.lineTo(x, FV_PAD.t + ph); g.stroke(); g.globalAlpha = 1;

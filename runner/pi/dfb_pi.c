@@ -144,7 +144,7 @@ static unsigned slp_changes(void) { return ESL.changes; }
 static void slp_ask(const uint8_t *d, uint32_t n, double t) { uint32_t v = 0; if (n >= 8) memcpy(&v, d + 4, 4); esl_ask(&ESL, d[1], v, t); }
 /* A page's datagram: does it need the ESP32 (then it stays awake, or wakes), and has it to wait for it? */
 static int slp_waits(const uint8_t *d, uint32_t n, int fresh, double t) {
-  if (d[0] == 'h') { if (fresh || (d[1] == 1 && (d[3] & 2))) esl_need(&ESL, t); return 0; }   /* (a page that connects wants to see it; one that measures wants its sensors) */
+  if (d[0] == 'h') { if (fresh || ((d[1] == 1 || d[1] == 2) && (d[3] & 2))) esl_need(&ESL, t); return 0; }   /* (a page that connects wants to see it; one that measures wants its sensors) */
   if (d[0] == 'f' && d[1] == RN_LINK_RT_IN) {        /* 20 a second: only a control that moved counts */
     static uint8_t last[4 * RT_KNOB_MAX]; static uint32_t last_n; const uint32_t k = n < 8 ? 0 : n - 8 < sizeof last ? n - 8 : (uint32_t)sizeof last;
     if (k != last_n || memcmp(last, d + 8, k)) { if (last_n) esl_need(&ESL, t); memcpy(last, d + 8, k); last_n = k; }

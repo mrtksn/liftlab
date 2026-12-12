@@ -568,5 +568,6 @@ The program's own filtered readings go beside the raw ones in the charts when it
 `"filtered": {"gyro": {"x":"gx", "y":"gy", "z":"gz", "units":"rad"}, "height":"height", "when": {"show":"cal", "is":2}}`.
 `gyro` is its turn rates in the drone's axes (the Gyro chart then shows the raw gyro turned by the IMU's mounting
 into the same axes, faint, under them), `height` its height estimate (beside the barometer and rangefinder), and
-`when` as for `attitude`. The flight program names `st.w`, after the notch and the two low-passes at `gyroHz`.
+`when` as for `attitude`. The flight program names `st.w`, after the notch and the two low-passes at `gyroHz`. The Gyro chart's **Raw · Filtered · Both** picks what it
+draws; a change to a filter knob (the panel's `filter` roles) marks the chart at that moment with its new value.
 
