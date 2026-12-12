@@ -186,16 +186,29 @@ function fileList() {
     li.addEventListener('click', () => open(key)); li.addEventListener('keydown', e => { if (e.key === 'Enter') open(key); });
     L.append(li);
   };
-  L.append(el('li', { class: 'sep', text: 'Entry' })); row('tick', '★', 'tick', false);
-  if (P0.files.pi != null) row('pi', '◆', 'pi (the Pi)', true);
+  // By the computer that runs them (rtRunsOn): what tick calls, what pi calls, both, neither
+  const on = rtRunsOn(P0.files), fns = Object.keys(P0.files).filter(k => k !== 'tick' && k !== 'pi').sort();
+  const sec = (w, text, title) => L.append(el('li', { class: 'sep where', 'data-on': w, text, title }));
+  const each = (esp, pi) => { for (const k of fns) if (on[k].esp === esp && on[k].pi === pi) row(k, 'ƒ', k, true); };
+  sec('esp', 'ESP32', 'tick, and what it calls: the flight controller runs them every loop'); row('tick', '★', 'tick', false); each(true, false);
+  sec('pi', 'Pi', 'pi, and what it calls: the Pi runs them');
+  if (P0.files.pi != null) row('pi', '◆', 'pi', true);
   else { const li = el('li', { class: 'add', role: 'option', tabindex: '0', title: 'A program for the Pi, beside tick: it sets knobs of the flight controller\'s program (docs/fc-runtime.md, Two computers)' }, el('span', { class: 'ico', text: '+' }), el('span', { class: 'nm', text: 'the Pi\'s program' }));
     const add = () => { P0.files.pi = piStart(); saved(); open('pi'); compileSoon(); };
     li.addEventListener('click', add); li.addEventListener('keydown', e => { if (e.key === 'Enter') add(); }); L.append(li); }
-  const fns = Object.keys(P0.files).filter(k => k !== 'tick' && k !== 'pi').sort();
-  L.append(el('li', { class: 'sep', text: `Functions · ${fns.length}` }));
-  for (const k of fns) row(k, 'ƒ', k, true);
+  each(false, true);
+  if (fns.some(k => on[k].esp && on[k].pi)) { sec('both', 'ESP32 + Pi', 'called from both: each has its own copy, with its own memory'); each(true, true); }
+  if (fns.some(k => !on[k].esp && !on[k].pi)) { sec('none', 'Not called', 'nothing calls these yet: they are in neither program'); each(false, false); }
+  whereShow(on);
   L.append(el('li', { class: 'sep', text: 'Settings' }));
   row('#panel', '⚙', 'panel', false); row('#constants', '#', 'constants', false); if(!LL)row('#bench', '⌂', 'bench drone', false);
+}
+// The editor's header: where the open file runs
+const WHERE = { esp: 'ESP32', pi: 'Pi', both: 'ESP32 + Pi', none: 'not called' };
+function whereShow(on) {
+  const w = cur === 'tick' ? 'esp' : cur === 'pi' ? 'pi' : on[cur] ? (on[cur].esp ? (on[cur].pi ? 'both' : 'esp') : on[cur].pi ? 'pi' : 'none') : null;
+  const tag = $('fileWhere'); tag.hidden = !w;
+  if (w) { tag.dataset.on = w; tag.textContent = WHERE[w]; }
 }
 const HINTS = { tick: 'tick(st, s, knobs, dt) → { out, show, panic }: the runtime calls it every loop', pi: 'pi(st, s, knobs, dt) → { out, show, panic }: on the Pi, at the panel\'s pi.hz; out sets the knobs marked "from": "pi"', '#panel': 'JSON: the knobs (slider, switch, button) and the values tick shows',
   '#constants': 'JSON: numbers the functions read as C.name', '#bench': 'JSON: the simulated drone the bench flies (its mass, motors, ESCs, sensors, rope)' };

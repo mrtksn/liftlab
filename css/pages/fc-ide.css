@@ -43,6 +43,18 @@
 .ide-files li .act:hover { color: var(--ink); }
 .ide-files li.sep { cursor: default; padding: var(--space-8) var(--space-6) var(--space-2); font-family: var(--f-body); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .ide-files li.sep:hover { background: none; }
+/* which computer runs it: ESP32, Pi, both, neither */
+.ide-files li.sep.where::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--w); flex: none; }
+.ide-files li.sep.where { color: var(--w); font-weight: 600; }
+.ide-files li.sep.where[data-on="esp"] { --w: var(--src-board); }
+.ide-files li.sep.where[data-on="pi"] { --w: var(--src-cmp); }
+.ide-files li.sep.where[data-on="both"] { --w: linear-gradient(90deg, var(--src-board) 50%, var(--src-cmp) 50%); }
+.ide-files li.sep.where[data-on="both"] { color: var(--ink-2); }
+.ide-files li.sep.where[data-on="none"] { --w: var(--muted); }
+.ide-where { font-size: var(--text-xs); font-weight: 600; padding: 1px var(--space-6); border-radius: var(--radius-pill); color: var(--src-board); border: 1px solid currentColor; white-space: nowrap; }
+.ide-where[data-on="pi"] { color: var(--src-cmp); }
+.ide-where[data-on="both"] { color: var(--ink-2); }
+.ide-where[data-on="none"] { color: var(--muted); border-style: dashed; }
 .ide-build { margin: var(--space-8) 0 0; font-size: var(--text-xs); color: var(--muted); font-family: var(--f-mono); line-height: 1.5; }
 .ide-build.bad { color: var(--bad); }
 .ide-proj-actions { display: flex; gap: var(--space-4); margin-top: var(--space-8); flex-wrap: wrap; }

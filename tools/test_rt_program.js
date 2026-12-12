@@ -344,5 +344,16 @@ CHECK(smp.name === 'gyro' && smp.rate === 1000 && smp.first === 50 && smp.values
   CHECK(/keep is true or false/.test(said), 'keep on a button is refused');
 }
 
+// Which computer runs each function: what tick calls (and what that calls) the ESP32, what pi calls the Pi
+{
+  const on = rtRunsOn({ tick: 'function tick() { return a(1); }', pi: 'function pi() { b(); // c()\n return shared(); }',
+    a: 'function a(x) { return shared(x) + aa(x); }', aa: 'function aa(x) { return x; }', b: 'function b() { return 0; }',
+    shared: 'function shared(x) { return x; }', c: 'function c() { return 0; }', lone: 'function lone() { return lone2(); }', lone2: 'function lone2() { return 0; }' });
+  const w = k => on[k].esp ? (on[k].pi ? 'both' : 'esp') : on[k].pi ? 'pi' : 'none';
+  CHECK(['a', 'aa', 'b', 'shared', 'c', 'lone', 'lone2'].map(w).join() === 'esp,esp,pi,both,none,none,none', 'runs on: through calls, both, a comment\'s call is none, one only another uncalled calls is none');
+  const fp = rtRunsOn(DEFAULTS.programs.find(p => p.id === 'flight-pi').project.files);
+  CHECK(fp.stabilize.esp && !fp.stabilize.pi && fp.climb.pi && !fp.climb.esp && fp.attitude.esp, 'the flight program: stabilize on the ESP32, climb on the Pi');
+}
+
 console.log(fails ? `${fails} FAILED` : 'runtime programs: ok');
 process.exit(fails ? 1 : 0);

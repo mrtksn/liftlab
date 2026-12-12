@@ -326,6 +326,9 @@ Both the Pi's `dfb_pi` and the ESP32's firmware have to be new enough; the Sleep
 A project can have a second program, `pi(st, s, knobs, dt)`, which the Pi runs (`runner/pi/pi_rt.h`, the same
 `rt_core.c` as the ESP32's, with `R.pi = 1`). It flies nothing itself: it sets knobs of the flight controller's
 program. **+ the Pi's program** in the IDE's file list adds one; deleting it takes it away.
+The file list groups the functions by the computer that runs them: what `tick` calls under **ESP32**, what `pi`
+calls under **Pi**, one both call under **ESP32 + Pi** (each gets its own copy, with its own memory), and **Not called**.
+The tag beside the open function's name says the same.
 The Pi keeps it as the ESP32 keeps its own: `pi-program.bin` in dfb_pi's folder (the suite's `design/`; `--keep-pi
 FILE` elsewhere, `-` not at all), written when one loads, removed when a project without `pi` is sent, loaded at
 start, panicked until Run.

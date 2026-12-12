@@ -725,6 +725,17 @@ function rtPiRunner(C) {
 const rtFnSig = (name, src) => { const m = (src || '').match(new RegExp(`function\\s+${name}\\s*\\(([^)]*)\\)`)); return m ? m[1].split(',').map(x => x.trim()).filter(Boolean) : null; };
 const rtFnAbout = src => { const L = (src || '').split('\n'), i = L.findIndex(l => /^\s*\/\//.test(l)); if (i < 0) return ''; const out = []; for (let j = i; j < L.length && /^\s*\/\//.test(L[j]); j++) out.push(L[j].replace(/^\s*\/\/\s?/, '')); return out.join(' ').trim(); };
 const rtCallsIn = (src, names) => names.filter(n => new RegExp(`\\b${n}\\s*\\(`).test((src || '').replace(/\/\/.*$/gm, '')));
+// Which computer runs each of the project's functions: what tick reaches runs on the flight controller (esp), what pi
+// reaches on the Pi. One both reach is compiled into each (a copy on each, its own memory); neither: in no program.
+// { name: { esp, pi } }
+function rtRunsOn(files) {
+  const names = Object.keys(files).filter(k => k !== 'tick' && k !== 'pi');
+  const on = Object.fromEntries(names.map(n => [n, { esp: false, pi: false }]));
+  const walk = (src, side) => { for (const n of rtCallsIn(src, names)) if (!on[n][side]) { on[n][side] = true; walk(files[n], side); } };
+  if (files.tick != null) walk(files.tick, 'esp');
+  if (files.pi != null) walk(files.pi, 'pi');
+  return on;
+}
 const RT_S_DOC = {
   t: 's since the runtime started', gyro: 'rad/s, in the IMU chip\'s axes', acc: 'm/s², specific force in the chip\'s axes (+1 g up when still)',
   imuOk: '1: this IMU sample is new', mag: 'µT, or null without a compass', baro: 'm, pressure altitude, or null', baroNew: '1 on the step a new reading came',
