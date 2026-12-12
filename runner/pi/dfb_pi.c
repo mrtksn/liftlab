@@ -490,6 +490,8 @@ int main(int argc, char **argv) {
               for (int i = 0; i < nout && RT_T_S + RT_S_BASE + i < PIR.fc_n && kk < (int)sizeof reply; i++) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, " %.0f", (double)PIR.fc[RT_T_S + RT_S_BASE + i]);
             }
             if (kk < (int)sizeof reply) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; the Pi's program: %s", !PIR.ready ? "none" : PIR.R.why[0] ? PIR.R.why : "loaded");
+            if (kk < (int)sizeof reply && lab_listening(&LAB, t))   /* (who has the lab port: liftlab's control screen leaves a page alone) */
+              kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; LiftLab: %s:%d listens", inet_ntoa(LAB.to.sin_addr), ntohs(LAB.to.sin_port));
             if (kk < (int)sizeof reply) { char rs[200]; tof250_said(&RF, t, rs, (int)sizeof rs); kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; flow camera %s; %s", FI.n && t - FI.last.t < 1 ? "reading" : "not heard", rs); }
             pw_asked = t;
             if (t - pw_t < 2 && kk < (int)sizeof reply) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; %s", pw_said);

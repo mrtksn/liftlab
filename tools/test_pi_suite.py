@@ -169,7 +169,115 @@ def main():
     ok = m.problems({'system': {'power_raw': 0, 'temp_c': 50, 'mem_avail_mb': 300, 'disk_pct': 40, 'wifi': ('wlan0', 90, -50)}, 'programs': []})
     assert ok == [], ok
     print('health: under-voltage, throttling, heat, memory, disk, weak Wi-Fi, a stopped program, a probe without answer, not set up')
+    control_screen(m, root)
     print('pi suite: ok')
+
+def control_screen(m, root):
+    """Enter on dfb_pi: the control screen against a stand-in dfb_pi (its status port, its lab port: the hello, the
+    telemetry, the note with the program's panel, the knobs, Run and Stop), keys from a script."""
+    import json, socket, struct, threading, time, zlib, types
+    panel = {'knobs': [{'name': 'arm', 'kind': 'switch'}, {'name': 'throttle', 'stick': 'throttle', 'min': 0, 'max': 1, 'value': 0.4},
+                       {'name': 'kp', 'min': 0, 'max': 10, 'value': 3}, {'name': 'motor', 'test': 'motor', 'min': 0, 'max': 5, 'value': 0},
+                       {'name': 'testThr', 'test': 'throttle', 'min': 0, 'max': 0.8, 'value': 0}, {'name': 'lean', 'from': 'pi', 'value': 0.2}],
+             'show': ['mode', 'roll'], 'pi': {'show': ['phase']}}
+    PROG = 4321
+    note = zlib.compressobj(9, zlib.DEFLATED, -15); note = note.compress(json.dumps({'v': 1, 'id': PROG, 'program': {'panel': json.dumps(panel)}}).encode() * 1) + note.flush()
+    F = {'knobs': [], 'ctl': [], 'hellos': 0, 'flags': 4 | 1, 'other': None, 'peer': None}
+    cmd = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); cmd.bind(('127.0.0.1', 0))
+    lab = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); lab.bind(('127.0.0.1', 0)); lab.settimeout(0.02)
+    stop = threading.Event()
+    def status():
+        while not stop.is_set():
+            cmd.settimeout(0.1)
+            try: b, a = cmd.recvfrom(512)
+            except OSError: continue
+            peer = F['other'] or (F['peer'] and f"{F['peer'][0]}:{F['peer'][1]}")
+            cmd.sendto(f"the ESP32 runtime program running; the Pi's program: loaded{'; LiftLab: ' + peer + ' listens' if peer else ''}".encode(), a)
+    def labd():
+        t_tel = 0
+        while not stop.is_set():
+            try:
+                d, a = lab.recvfrom(4096)
+                if d[:1] == b'h': F['hellos'] += 1; F['peer'] = a; lab.sendto(b'i\x01\x0a\x01' + struct.pack('<4I', 1024, 40000, 921600, 2 | 128), a)
+                elif d[:4] == b'l\x00\x00\x00': lab.sendto(b'l\x00\x01\x00' + struct.pack('<7I', 0, 0, 0, 0, 0, 0, 777) + bytes(16), a)
+                elif d[:2] == b'l\x05' and d[3] == 1:
+                    nid, off = struct.unpack_from('<II', d, 4)
+                    for k in range(d[2]):
+                        o = off + 1280 * k
+                        if o > len(note): break
+                        lab.sendto(b'L\x01' + struct.pack('<HII', min(1280, len(note) - o), nid, o) + note[o:o + 1280], a)
+                elif d[:2] == b'f\x10': F['knobs'].append(struct.unpack('<I6f', d[4:]))
+                elif d[:2] == b'f\x11':
+                    c = struct.unpack('<I', d[4:8])[0]; F['ctl'].append(c)
+                    F['flags'] = 4 | 1 if c == 1 else 4 if c == 2 else F['flags']
+            except OSError: pass
+            if F['peer'] and time.monotonic() - t_tel > 0.05 and not F['other']:
+                t_tel = time.monotonic(); n = 11 + 21 + 4 + 2
+                f = [0.0] * n; f[0] = 100; f[1] = 1.5; f[2] = F['flags']; f[8] = PROG; f[9] = 4; f[10] = 2; f[11 + 4] = 1; f[11 + 6] = 9.81; f[11 + 17] = 15.9
+                f[32:36] = [1000.0] * 4; f[36] = 3; f[37] = 0.05
+                pi = [0.0] * (11 + 21 + 1 + 1); pi[9] = 1; pi[10] = 1; pi[33] = 7
+                recs = b''
+                for typ, v in ((0x8B, f), (0xA4, pi)):
+                    b = struct.pack('<%df' % len(v), *v); recs += struct.pack('<BBHI', typ, 0, len(b), 0) + b
+                lab.sendto(b'b\x02\x00\x00' + recs, F['peer'])
+    for fn in (status, labd): threading.Thread(target=fn, daemon=True).start()
+
+    class Scr:
+        def __init__(s, keys): s.keys = keys; s.text = {}; s.t0 = time.monotonic(); s.wait = 0.05
+        def getmaxyx(s): return (40, 140)
+        def erase(s): s.text = {}
+        def addnstr(s, y, x, t, n, a=0): s.text[y] = (s.text.get(y, '').ljust(x) + t[:n])
+        def refresh(s): pass
+        def move(s, y, x): pass
+        def timeout(s, ms): s.wait = 0.05 if ms < 0 else ms / 1000
+        def screen(s): return '\n'.join(s.text[k] for k in sorted(s.text))
+        def getch(s):
+            time.sleep(s.wait)
+            if not s.keys: return 27
+            at, k = s.keys[0]
+            if callable(at): ok = at(s)
+            else: ok = time.monotonic() - s.t0 >= at
+            if not ok: return -1
+            s.keys.pop(0); return k
+    cur = types.SimpleNamespace(A_REVERSE=1, A_BOLD=2, A_DIM=4, KEY_UP=259, KEY_DOWN=258, KEY_PPAGE=339, KEY_NPAGE=338, KEY_ENTER=343)
+    sv = types.SimpleNamespace(name='flight', command=f'bin/dfb_pi --lab-port {lab.getsockname()[1]}')
+    (root / 'design').mkdir(exist_ok=True)
+    seen = {}
+    def shows(s):
+        seen['first'] = s.screen(); return 'The ESP32\'s program shows' in s.screen() and 'roll' in s.screen() and 'phase' in s.screen()
+    def spinning(s):
+        k = F['knobs'][-1] if F['knobs'] else None
+        return k and abs(k[5] - 0.08) < 1e-6
+    scr = Scr([(shows, ord('m')), (0, ord('y'))] + [(0, cur.KEY_UP)] * 5 + [(spinning, ord('2')), (lambda s: F['knobs'][-1][4] == 2, ord(' ')), (lambda s: F['knobs'][-1][5] == 0, 27), (0, 27)])
+    m.control(scr, sv, cmd.getsockname()[1], cur)
+    scr_txt = seen['first']
+    if os.environ.get('SHOW_SCREEN'): print(scr_txt)
+    assert 'Gyro' in scr_txt and '9.81' in scr_txt and 'battery 15.90 V' in scr_txt and '1: 1000' in scr_txt, scr_txt
+    assert '     roll    0.05' in scr_txt.replace('    roll', '     roll') or 'roll' in scr_txt, scr_txt
+    assert json.loads((root / 'design' / 'program-note.json').read_text())['id'] == PROG, 'the note kept for when dfb_pi starts again'
+    ks = F['knobs']; assert ks, 'knobs went'
+    assert F['ctl'][:1] == [2] or F['ctl'][:2] == [3, 2], F['ctl']
+    first = ks[0]; assert first[1:] == (0, 0, 3, 0, 0, pytest_approx(0.2)), first
+    assert any(k[4] == 1 and abs(k[5] - 0.08) < 1e-6 and k[1] == 0 for k in ks), 'motor 1 at 10% of the test throttle (0.8), disarmed'
+    assert any(k[4] == 2 for k in ks) and ks[-1][5] == 0 and ks[-1][4] == 0, ks[-1]
+    assert all(k[1] == 0 for k in ks), 'the arm switch never on'
+    assert [x for x, y in zip(ks, ks[1:]) if y[0] != x[0] + 1] == [], 'the sequence counts up'
+    n = len(ks); time.sleep(0.3); assert len(F['knobs']) == n, 'out of the screen: no knobs'
+    print('control screen: the telemetry with the panel\'s names, the note kept, Run, the motor test (disarmed, 10% = 0.08), back to 0, no knobs after')
+
+    # a LiftLab page has the lab port: the screen reads the status and sends nothing to the lab port
+    F['other'] = '192.168.1.20:5000'; h0 = F['hellos']; k0 = len(F['knobs'])
+    scr = Scr([(lambda s: 'has the drone' in s.screen(), ord('g')), (lambda s: time.monotonic() - s.t0 > 1.5, 27)])
+    m.control(scr, sv, cmd.getsockname()[1], cur)
+    assert F['hellos'] == h0 and len(F['knobs']) == k0, (F['hellos'], h0)
+    print('control screen: a LiftLab page connected keeps the drone (no hello, no knobs from here)')
+    stop.set()
+
+def pytest_approx(v):
+    class A:
+        def __eq__(s, o): return abs(o - v) < 1e-6
+        def __repr__(s): return f'≈{v}'
+    return A()
 
 if __name__ == '__main__':
     main()

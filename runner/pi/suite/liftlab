@@ -26,6 +26,8 @@ boot = yes, started again if it stops (restart). Over SSH:
   liftlab watch [--every 10]                   the health monitor: prints each change (the monitor service runs this)
   liftlab send NAME TEXT...                    a text command to a dfb_pi program (status, power, height, flow, esp32 LINE,
                                                readout ...); its answer
+  liftlab control [NAME]                       the drone's controls (Enter on it in the panel): the ESP32's telemetry, what
+                                               its program and the Pi's show, Run, Stop, the motor test (props off)
   liftlab power [NAME] [--every 0.2] [--csv FILE] [--seconds S]
                                                the ESP32's power monitor (pmon=: INA219/INA226/INA3221) through dfb_pi:
                                                each pack's volts, amps and mAh used, with the ESP32's outputs as its
@@ -360,6 +362,325 @@ def dfb_send(port, text, timeout=1.0):
         return None
     finally:
         u.close()
+
+# ───────────────────────── the drone's controls (Enter on dfb_pi) ─────────────────────────
+# The control screen talks to dfb_pi as LiftLab's page does, on its lab port (runner/pi/lab_tap.h): a hello each second
+# brings the telemetry (the ESP32's runtime, the Pi's program, ten times a second); the knobs go twenty times a second,
+# in the order of the program's panel, while it holds the controls (Run, the motor test); Run and Stop are the runtime's
+# commands. The panel (the knobs' order and names, the values shown) comes from the note LiftLab leaves on the Pi with
+# the program it sent (flight_log.h, 'l' 5 of kind 1), kept in design/program-note.json for when dfb_pi starts again.
+# A LiftLab page that has the lab port keeps it: the screen then only reads dfb_pi's status.
+
+RT_T = {'STEP': 0, 'TIME': 1, 'FLAGS': 2, 'WHY': 3, 'LOOP_US': 4, 'PROG': 8, 'NOUT': 9, 'NSHOW': 10, 'S': 11}
+RT_SN = 21                                                   # (rt_core.h RT_S_BASE: the sensors in the telemetry)
+RT_IN, RT_CTL = 16, 17                                       # (rn_link.h) the knobs; Run, Stop (RT_CTL_PANIC 1, CLEAR 2, RESTART 3)
+F_PANIC, F_STOPPED, F_PROGRAM = 1, 2, 4
+
+def lab_port_of(s):
+    """dfb_pi's lab port: its --lab-port, else 14562."""
+    a = shlex.split(s.command or '')
+    for i, x in enumerate(a):
+        if x == '--lab-port' and i + 1 < len(a):
+            try: return int(a[i + 1])
+            except ValueError: return None
+        if x.startswith('--lab-port='):
+            try: return int(x.split('=', 1)[1])
+            except ValueError: return None
+    return 14562
+
+def lab_records(d):
+    """The records of a batch ('b' N 0 0, then TYPE 0 LEN(u16) STAMP(u32) DATA, each padded to 4): [(type, bytes)]."""
+    import struct
+    out, at = [], 4
+    if len(d) < 4 or d[0] != 0x62: return out
+    for _ in range(d[1]):
+        if at + 8 > len(d): break
+        typ, n = d[at], struct.unpack_from('<H', d, at + 2)[0]
+        if at + 8 + n > len(d): break
+        out.append((typ, bytes(d[at + 8:at + 8 + n]))); at += 8 + ((n + 3) & ~3)
+    return out
+
+def floats(b):
+    import struct
+    return list(struct.unpack('<%df' % (len(b) // 4), b[:len(b) // 4 * 4]))
+
+class Panel:
+    """A program's panel as LiftLab's rtPanel reads it (js/rt-program.js), what the screen needs: the knobs in order
+    (name, kind, min, max, value, stick, test, keep), the values the ESP32's program and the Pi's show."""
+    def __init__(self, panel):
+        p = json.loads(panel) if isinstance(panel, str) else (panel or {})
+        self.knobs = []
+        for k in p.get('knobs') or []:
+            if k.get('from') == 'pi':
+                lo, hi = float(k.get('min', -1e6)), float(k.get('max', 1e6))
+                self.knobs.append({'name': k['name'], 'kind': 'pi', 'min': lo, 'max': hi, 'value': min(hi, max(lo, float(k.get('value', 0))))}); continue
+            kind = k.get('kind') or 'slider'
+            lo, hi = (float(k.get('min', 0)), float(k.get('max', 1))) if kind == 'slider' else (0.0, 1.0)
+            v = 0.0 if kind == 'button' else min(hi, max(lo, float(k.get('value', lo))))
+            self.knobs.append({'name': k['name'], 'kind': kind, 'min': lo, 'max': hi, 'value': v, 'stick': k.get('stick'), 'test': k.get('test'), 'keep': k.get('keep'), 'label': k.get('label') or k['name']})
+        self.show = list(p.get('show') or [])
+        self.pi_show = list((p.get('pi') or {}).get('show') or [])
+        self.motor = next((k for k in self.knobs if k.get('test') == 'motor'), None)
+        self.throttle = next((k for k in self.knobs if k.get('test') == 'throttle'), None)
+
+    def safe(self):
+        """Every knob where Stop leaves it (rtSafeKnobs): the switches off, the throttle and the motor test down."""
+        v = {}
+        for k in self.knobs:
+            if k['kind'] == 'switch': v[k['name']] = k['value'] if k.get('keep') else 0.0
+            elif k['kind'] == 'button': v[k['name']] = 0.0
+            elif k['kind'] == 'slider' and (k.get('stick') == 'throttle' or k.get('test')): v[k['name']] = k['min']
+            else: v[k['name']] = k['value']
+        return v
+
+    def frame(self, values, seq):
+        import struct
+        return struct.pack('<I%df' % len(self.knobs), seq & 0xFFFFFFFF, *[float(values.get(k['name'], k['value'])) for k in self.knobs])
+
+def rt_state(f):
+    """The ESP32 runtime's state from its telemetry flags: (word, running)."""
+    if not f: return 'not heard', False
+    fl = int(f[RT_T['FLAGS']])
+    if not fl & F_PROGRAM: return 'no program', False
+    if fl & F_STOPPED: return 'stopped', False
+    if fl & F_PANIC: return 'outputs held', False
+    return 'running', True
+
+class DroneLab:
+    """dfb_pi's lab port, as a page: the hello, the telemetry, the knobs and commands, the note."""
+    HELLO_HZ = 10
+
+    def __init__(self, port, host='127.0.0.1', sock=None):
+        self.to = (host, port); self.u = sock or socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if sock is None: self.u.bind(('127.0.0.1', 0))
+        self.u.setblocking(False)
+        self.tel = None; self.tel_t = 0; self.pi = None; self.pi_t = 0; self.pi_kept_t = 0; self.range = None; self.asleep = False
+        self.words = []; self.info = None; self.seq = 0; self.hello_t = 0; self.knobs_t = 0
+        self.note_id = None; self.note_parts = {}; self.note_done = None; self.log_t = 0
+
+    def my_port(self): return self.u.getsockname()[1]
+    def send(self, b):
+        try: self.u.sendto(bytes(b), self.to)
+        except OSError: pass
+    def hello(self):
+        """'h' 1 HZ FLAGS: the telemetry ten times a second, the program's log lines left out (1), the ESP32 awake (2)."""
+        self.send(bytes([0x68, 1, self.HELLO_HZ, 1 | 2])); self.hello_t = time.monotonic()
+    def frame(self, typ, payload): self.send(bytes([0x66, typ, 0, 0]) + payload)
+    def knobs(self, panel, values): self.seq += 1; self.frame(RT_IN, panel.frame(values, self.seq)); self.knobs_t = time.monotonic()
+    def ctl(self, cmd):
+        import struct
+        self.frame(RT_CTL, struct.pack('<I', cmd))
+    def run(self):
+        if self.tel and int(self.tel[RT_T['FLAGS']]) & F_STOPPED: self.ctl(3)
+        self.ctl(2)
+    def stop(self): self.ctl(1)
+    def say(self, text):
+        self.words.append(text.strip()); del self.words[:-8]
+
+    def ask_note(self):
+        """The flight logs' status ('l' 0): it names the note the Pi has; then its pieces ('l' 5, kind 1)."""
+        self.send(b'l\x00\x00\x00'); self.log_t = time.monotonic()
+    def ask_note_pieces(self):
+        import struct
+        if self.note_id is None or self.note_done is not None: return
+        off = 0
+        while off in self.note_parts and len(self.note_parts[off]) == 1280: off += 1280
+        self.send(struct.pack('<4BII', 0x6C, 5, 16, 1, self.note_id, off))
+
+    def poll(self):
+        """What came: True if something did."""
+        import struct, zlib
+        got = False
+        while True:
+            try: d = self.u.recv(65536)
+            except (BlockingIOError, InterruptedError): break
+            except OSError: break
+            got = True; now = time.monotonic()
+            if d[:1] == b'i' and len(d) >= 20: self.info = struct.unpack_from('<4I', d, 4)
+            elif d[:1] == b'Z' and len(d) >= 4: self.asleep = 2 <= d[2] <= 4
+            elif d[:1] == b'l' and len(d) >= 32:
+                nid = struct.unpack_from('<I', d, 28)[0]
+                if nid and nid != self.note_id: self.note_id = nid; self.note_parts = {}; self.note_done = None
+            elif d[:1] == b'L' and len(d) >= 12 and d[1] == 2 and struct.unpack_from('<I', d, 4)[0] == self.note_id and self.note_done is None:
+                self.note_done = {'error': 'no longer on the Pi'}     # (kind 2: nothing there)
+            elif d[:1] == b'L' and len(d) >= 12 and d[1] == 1:
+                nid, off = struct.unpack_from('<II', d, 4)
+                if nid == self.note_id and self.note_done is None:
+                    self.note_parts[off] = d[12:]
+                    last = max(self.note_parts); whole = len(self.note_parts[last]) < 1280 and all(o in self.note_parts for o in range(0, last, 1280))
+                    if whole:
+                        raw = b''.join(self.note_parts[o] for o in sorted(self.note_parts))
+                        try: self.note_done = json.loads(zlib.decompress(raw, -15).decode())
+                        except (zlib.error, ValueError) as e: self.note_done = {'error': str(e)}
+            elif d[:1] == b'b':
+                for typ, b in lab_records(d):
+                    if typ == 0x8B and len(b) >= 4 * (RT_T['S'] + RT_SN): self.tel = floats(b); self.tel_t = now; self.asleep = False
+                    elif typ == 0xA4 and len(b) >= 4 * RT_T['S']: self.pi = floats(b); self.pi_t = now
+                    elif typ == 0xA7: self.pi_kept_t = now
+                    elif typ == 0xA0 and len(b) >= 13 * 4:
+                        v = floats(b); self.range = (v[1], now) if v[1] > 0 and 0 <= v[2] < 0.3 else self.range
+                    elif typ in (0, 0x81, 0x82, 0xA6): self.say(('lab: ' if typ == 0 else 'pi: ' if typ == 0xA6 else 'esp32: ') + b.decode('utf-8', 'replace'))
+        return got
+
+def note_cache(): return ROOT / 'design' / 'program-note.json'
+
+def control(scr, sv, port, curses, colors=None):
+    """The control screen of a dfb_pi program: the drone's telemetry, Run and Stop, the motor test. Esc or q leaves."""
+    import struct
+    G, Y, R, C = colors or (0, 0, 0, 0)
+    lab_port = lab_port_of(sv)
+    st = {'msg': 'g Run · space Stop · m motor test · Esc back', 'status': '', 'status_t': 0, 'page': None, 'hold': False, 'test': False,
+          'motor': 1, 'thr': 0.0, 'key_t': time.monotonic(), 'panel': None, 'note': None, 'had_tel': False}
+    if lab_port is None: st['msg'] = f'{sv.name}: its --lab-port is off: only its status here'
+    lab = DroneLab(lab_port) if lab_port else None
+    try:
+        cached = json.loads(note_cache().read_text())
+        st['note'] = cached
+    except (OSError, ValueError):
+        pass
+
+    def panel_now():
+        """The panel of the program the ESP32 runs: the note's, if it is that program's (its id: the telemetry's)."""
+        n = st['note']; f = lab.tel if lab else None
+        if not n or not isinstance(n.get('program'), dict): return None
+        if f and n.get('id') and int(f[RT_T['PROG']]) and int(f[RT_T['PROG']]) != int(n['id']): return None
+        try: return Panel(n['program'].get('panel'))
+        except (ValueError, KeyError, TypeError): return None
+
+    def values(p):
+        v = p.safe()
+        if st['test'] and p.motor and p.throttle:
+            v[p.motor['name']] = st['motor']; v[p.throttle['name']] = p.throttle['min'] + st['thr'] * (p.throttle['max'] - p.throttle['min'])
+        return v
+
+    def release(why, send=True):
+        """The controls let go: the throttle down for a moment, then no knobs (the runtime holds its outputs). Not sent
+        when a page has the lab port: a frame would take it back."""
+        p = st['panel']
+        if lab and p and st['hold'] and send and not st['page']:
+            st['thr'] = 0; st['test'] = False
+            for _ in range(4): lab.knobs(p, p.safe()); time.sleep(0.05)
+        st['hold'] = False; st['test'] = False
+        if why: st['msg'] = why
+
+    scr.timeout(50)
+    try:
+        while True:
+            now = time.monotonic()
+            if now - st['status_t'] > 1:                             # (who has the lab port, asked right before the hello: no tug of war with a page)
+                st['status_t'] = now; txt = dfb_send(port, 'status', 0.3) or ''
+                st['status'] = txt; m = re.search(r'LiftLab: ([\d.]+):(\d+) listens', txt)
+                st['page'] = None if not m or (m.group(1) == '127.0.0.1' and lab and int(m.group(2)) == lab.my_port()) else f'{m.group(1)}:{m.group(2)}'
+                if lab and not st['page']:
+                    lab.hello()
+                    if now - lab.log_t > 3 or lab.note_id is None: lab.ask_note()   # (the note it has: a program sent meanwhile has its own)
+            page = st['page']
+            if lab and not page:
+                if lab.note_id is not None and lab.note_done is None and now - lab.log_t > 0.3: lab.ask_note_pieces(); lab.log_t = now
+                lab.poll()
+                if lab.note_done and 'program' in lab.note_done and lab.note_done is not st['note']:
+                    st['note'] = lab.note_done
+                    try: note_cache().parent.mkdir(exist_ok=True); note_cache().write_text(json.dumps(lab.note_done))
+                    except OSError: pass
+            elif page and st['hold']: release(f'LiftLab ({page}) took the drone: its controls are its own now', send=False)
+            st['panel'] = p = panel_now() if lab else None
+            fresh = lab and lab.tel and now - lab.tel_t < 1.0
+            if st['hold'] and p:
+                if st['test'] and st['thr'] > 0 and (not fresh or now - st['key_t'] > 20):
+                    st['thr'] = 0; st['msg'] = 'motor test: stopped (no telemetry)' if not fresh else 'motor test: stopped after 20 s without a key'
+                if now - lab.knobs_t >= 0.05: lab.knobs(p, values(p))
+
+            scr.erase(); h, w = scr.getmaxyx(); y = 0
+            def put(yy, x, text, a=0):
+                if 0 <= yy < h and x < w - 1: scr.addnstr(yy, x, text, w - 1 - x, a)
+            f = lab.tel if lab else None
+            word, running = rt_state(f if fresh else None)
+            if lab and lab.asleep and not fresh: word = 'asleep (waking)'
+            put(0, 0, f" {sv.name}: the drone · ESP32 {word}{' · this screen holds its controls' if st['hold'] else ''} ".ljust(w - 1), curses.A_REVERSE)
+            y = 2
+            if page:
+                put(y, 0, f'LiftLab ({page}) has the drone: its Control tab drives it. Here, dfb_pi\'s status:', Y); y += 2
+                for part in st['status'].split('; '): put(y, 2, part); y += 1
+            elif not f:
+                put(y, 0, 'Waiting for the telemetry…' if lab else 'No lab port.', Y); y += 1
+                for part in st['status'].split('; ')[:6]: put(y, 2, part); y += 1
+            else:
+                s = f[RT_T['S']:RT_T['S'] + RT_SN]; nout = int(f[RT_T['NOUT']]); nshow = int(f[RT_T['NSHOW']])
+                base = RT_T['S'] + RT_SN; outs = f[base:base + nout]; shows = f[base + nout:base + nout + nshow]
+                age = max(0.0, now - lab.tel_t)
+                put(y, 0, f"step {f[RT_T['STEP']]:.0f} · {f[RT_T['TIME']]:.1f} s · loop {f[RT_T['LOOP_US']]:.0f} µs · program {int(f[RT_T['PROG']])} · telemetry {age:.2f} s ago", 0 if fresh else Y); y += 2
+                d = 180 / 3.141592653589793
+                put(y, 0, 'Gyro', curses.A_BOLD); put(y, 14, f'x {s[1] * d:7.2f}  y {s[2] * d:7.2f}  z {s[3] * d:7.2f}  °/s'); y += 1
+                put(y, 0, 'Accelerometer', curses.A_BOLD); put(y, 14, f'x {s[4]:7.2f}  y {s[5]:7.2f}  z {s[6]:7.2f}  m/s²'); y += 1
+                bits = [f'battery {s[17]:.2f} V' if s[17] > 0 else 'battery –', f'barometer {s[13]:.2f} m' if s[12] else 'barometer –']
+                rg = lab.range[0] if lab.range and now - lab.range[1] < 0.5 else (s[16] if s[15] else None)
+                bits.append(f'range {rg:.2f} m' if rg is not None else 'range –')
+                put(y, 0, 'Sensors', curses.A_BOLD); put(y, 14, ' · '.join(bits)); y += 1
+                put(y, 0, 'Outputs', curses.A_BOLD); put(y, 14, '  '.join(f'{i + 1}: {v:.0f}' for i, v in enumerate(outs)) or '–', G if any(v > 0 for v in outs) and running else 0); y += 2
+                names = p.show if p else []
+                put(y, 0, "The ESP32's program shows" + ('' if p else ' (its names: LiftLab sends them with the program)'), curses.A_BOLD); y += 1
+                cells = [f"{(names[i] if i < len(names) else 'show ' + str(i + 1)):>12} {v:9.4g}" for i, v in enumerate(shows)]
+                per = max(1, (w - 2) // 24)
+                for i in range(0, len(cells), per):
+                    if y >= h - 8: break
+                    put(y, 2, ''.join(c.ljust(24) for c in cells[i:i + per])); y += 1
+                pf = lab.pi if lab.pi and now - lab.pi_t < 1.5 else None
+                if pf and y < h - 7:
+                    pn = p.pi_show if p else []; pb = RT_T['S'] + RT_SN + int(pf[RT_T['NOUT']]); pv = pf[pb:pb + int(pf[RT_T['NSHOW']])]
+                    put(y, 0, "The Pi's program shows" + (' (flying alone: LiftLab let go)' if now - lab.pi_kept_t < 2 else ''), curses.A_BOLD); y += 1
+                    cells = [f"{(pn[i] if i < len(pn) else 'show ' + str(i + 1)):>12} {v:9.4g}" for i, v in enumerate(pv)]
+                    for i in range(0, len(cells), per):
+                        if y >= h - 7: break
+                        put(y, 2, ''.join(c.ljust(24) for c in cells[i:i + per])); y += 1
+            if lab and not page and f and y < h - 4:
+                y += 1
+                if st['test'] and p:
+                    n_mot = int(p.motor['max']) - 1 if p.motor else 0
+                    which = 'all motors' if st['motor'] > n_mot else f"motor {st['motor']}"
+                    put(y, 0, 'Motor test', curses.A_BOLD | R); put(y, 14, f"{which} at {st['thr'] * 100:.0f}%   1–{n_mot} a motor · a all · ↑↓ ±2% · PgUp PgDn ±10% · space 0 · Esc ends", R if st['thr'] > 0 else 0); y += 1
+                elif p and p.motor and p.throttle and not st['hold']: put(y, 0, 'm: the motor test (propellers off). g: Run, this screen holding the controls (disarmed).', curses.A_DIM); y += 1
+                elif p and p.motor and p.throttle: put(y, 0, 'This screen holds the controls: the switches off (disarmed). m: the motor test. space: Stop. Esc lets go.', C); y += 1
+                elif p and not (p.motor and p.throttle): put(y, 0, "Motor test: the program's panel has no test knobs (\"test\": \"motor\" and \"throttle\")", curses.A_DIM); y += 1
+                elif not p: put(y, 0, 'Run and the motor test need the program\'s panel: send the program from LiftLab once (the Pi keeps its note).', Y); y += 1
+            for line in (lab.words[-3:] if lab else []):
+                if y < h - 2: put(y, 0, line[:w - 1], curses.A_DIM); y += 1
+            put(h - 2, 0, ' g Run · space Stop · m motor test · Esc or q back'[:w - 1], curses.A_DIM)
+            put(h - 1, 0, st['msg'][:w - 1])
+            scr.refresh()
+
+            c = scr.getch()
+            if c == -1: continue
+            st['key_t'] = time.monotonic()
+            if st['test'] and p:
+                n_mot = int(p.motor['max']) - 1
+                if c in (27, ord('q')): st['thr'] = 0; st['test'] = False; st['msg'] = 'motor test ended: the motors at their stop; g holds the controls, space stops'; continue
+                if c == ord(' '): st['thr'] = 0; st['msg'] = 'motor test: 0%'; continue
+                if ord('1') <= c <= ord('9') and c - ord('0') <= n_mot: st['motor'] = c - ord('0'); continue
+                if c == ord('a'): st['motor'] = n_mot + 1; continue
+                step = {curses.KEY_UP: .02, ord('+'): .02, ord('='): .02, curses.KEY_DOWN: -.02, ord('-'): -.02, curses.KEY_PPAGE: .1, curses.KEY_NPAGE: -.1}.get(c)
+                if step: st['thr'] = round(min(1.0, max(0.0, st['thr'] + step)), 2)
+                continue
+            if c in (27, ord('q')): return
+            if not lab or page: continue
+            if c == ord(' '):
+                lab.stop(); st['thr'] = 0; st['test'] = False
+                if st['hold'] and p: lab.knobs(p, p.safe())
+                st['msg'] = 'Stop: every output at its stop (the runtime panics); g runs it again'
+            elif c == ord('g'):
+                if not p: st['msg'] = 'Run needs the program\'s panel (its knobs): send the program from LiftLab once'; continue
+                st['hold'] = True; lab.knobs(p, p.safe()); lab.run(); st['msg'] = 'Run: this screen holds the controls (the switches off, so disarmed); Esc lets go'
+            elif c == ord('m'):
+                if not p or not (p.motor and p.throttle): st['msg'] = 'no motor test in this program\'s panel'; continue
+                if now - lab.pi_kept_t < 2: st['msg'] = 'the Pi is flying it alone: no motor test'; continue
+                h0 = scr.getmaxyx()[0]
+                put(h0 - 1, 0, 'Motor test: propellers off, the battery\'s disconnect within reach? [y/N] '.ljust(scr.getmaxyx()[1] - 1), curses.A_REVERSE); scr.refresh()
+                scr.timeout(-1); ok = scr.getch() in (ord('y'), ord('Y')); scr.timeout(50)
+                if not ok: st['msg'] = 'motor test: not started'; continue
+                if not st['hold'] or not running: st['hold'] = True; lab.knobs(p, p.safe()); lab.run()
+                st['test'] = True; st['thr'] = 0; st['motor'] = 1; st['msg'] = 'motor test: ↑ to spin; space stops; 20 s without a key stops it'
+    finally:
+        release('')
+        if lab: lab.u.close()
 
 # ───────────────────────── the health ─────────────────────────
 
@@ -727,7 +1048,7 @@ def panel():
                         put(y, 0, f"{p['name']}: last log lines", curses.A_BOLD); y += 1
                         if room > 0:
                             for l in S['logs'].get(unit, [])[-room:]: put(y, 2, l); y += 1
-                    put(h - 2, 0, ' ↑↓ (j k) program · s start · x stop · r restart · b boot on/off · l log · : command · a apply · R reboot · P power off · q quit'[:w - 1], curses.A_DIM)
+                    put(h - 2, 0, ' ↑↓ (j k) program · Enter its controls · s start · x stop · r restart · b boot on/off · l log · : command · a apply · R reboot · P power off · q quit'[:w - 1], curses.A_DIM)
                     put(h - 1, 0, msg[:w - 1])
                 scr.refresh()
             c = scr.getch()
@@ -745,12 +1066,17 @@ def panel():
             if c == ord('q'): stop.set(); kick.set(); return
             elif c in (curses.KEY_UP, ord('k')): sel -= 1
             elif c in (curses.KEY_DOWN, ord('j')): sel += 1
-            elif c == ord('?'): S['msg'] = 's start, x stop, r restart the program; b: start it at boot or not; l: its whole log; : a command to dfb_pi (status, power, esp32 LINE ...); a: write liftlab.conf to systemd; R reboots, P powers off this computer'
+            elif c == ord('?'): S['msg'] = 'Enter: a dfb_pi program\'s controls (telemetry, Run, the motor test); s start, x stop, r restart the program; b: start it at boot or not; l: its whole log; : a command to dfb_pi (status, power, esp32 LINE ...); a: write liftlab.conf to systemd; R reboots, P powers off this computer'
             elif p and c == ord('s'): act(f"starting {p['name']}", lambda u=p['unit'], n=p['name']: (systemctl('start', u), f'{n}: started')[1])
             elif p and c == ord('x'): act(f"stopping {p['name']}", lambda u=p['unit'], n=p['name']: (systemctl('stop', u), f'{n}: stopped')[1])
             elif p and c == ord('r'): act(f"restarting {p['name']}", lambda u=p['unit'], n=p['name']: (systemctl('restart', u), f'{n}: restarted')[1])
             elif p and c == ord('b'): act(f"boot setting of {p['name']}", lambda n=p['name'], b=p['boot']: (set_boot(n, not b), f"{n}: {'not ' if b else ''}started at boot from now on")[1])
             elif p and c == ord('l'): logs_full = True; scroll = 0
+            elif p and c in (10, 13, curses.KEY_ENTER):
+                sv = svc_of(p); port = dfb_port(sv) if sv else None
+                if port is None: S['msg'] = f"{p['name']}: not dfb_pi: no controls (Enter opens a dfb_pi program's: its telemetry, Run, the motor test)"
+                elif p['state'] != 'active': S['msg'] = f"{p['name']} isn't running: s starts it"
+                else: control(scr, sv, port, curses, (G, Y, R, C)); scr.timeout(100); drawn = None
             elif p and c == ord(':'):
                 sv = svc_of(p); port = dfb_port(sv) if sv else None
                 if port is None: S['msg'] = f"{p['name']}: not dfb_pi (its probe isn't 'dfb_pi PORT'): no commands to send it"
@@ -780,6 +1106,7 @@ def main(argv=None):
     sub.add_parser('apply'); sub.add_parser('build'); sub.add_parser('migrate'); sub.add_parser('panel')
     p = sub.add_parser('watch'); p.add_argument('--every', type=float, default=10)
     p = sub.add_parser('send'); p.add_argument('name'); p.add_argument('text', nargs='+')
+    sub.add_parser('control').add_argument('name', nargs='?')
     p = sub.add_parser('power'); p.add_argument('name', nargs='?'); p.add_argument('--every', type=float, default=0.2); p.add_argument('--csv'); p.add_argument('--seconds', type=float)
     a = ap.parse_args(argv)
     try:
@@ -804,6 +1131,15 @@ def main(argv=None):
         elif a.cmd == 'migrate': cmd_migrate(); apply()
         elif a.cmd == 'watch': cmd_watch(a.every)
         elif a.cmd == 'power': cmd_power(a.name, a.every, a.csv, a.seconds)
+        elif a.cmd == 'control':
+            sv, port = dfb_service(a.name)
+            import curses
+            def go(scr):
+                curses.curs_set(0); scr.keypad(True)
+                try: curses.start_color(); curses.use_default_colors(); [curses.init_pair(i, c, -1) for i, c in enumerate((curses.COLOR_GREEN, curses.COLOR_YELLOW, curses.COLOR_RED, curses.COLOR_CYAN), 1)]
+                except curses.error: pass
+                control(scr, sv, port, curses, tuple(curses.color_pair(i) for i in (1, 2, 3, 4)))
+            os.environ.setdefault('ESCDELAY', '50'); curses.wrapper(go)
         elif a.cmd == 'send':
             sv = pick(a.name, services())[0]; port = dfb_port(sv)
             if port is None: raise RuntimeError(f"{sv.name}: not dfb_pi (its probe isn't 'dfb_pi PORT')")
