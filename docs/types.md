@@ -69,6 +69,18 @@ The whole definition is editable below that, as JSON.
 - `drivers` are the chips the firmware can read for this quantity. Addresses may be ranges written as `"8-119"`. A
   driver with `id: -1` is simulation only.
 - `presets` (optional): named sets of values, as the position fix's GPS / RTK / motion capture.
+- `pins` (optional): the module's pins, `[{ "name": "INT", "role": "in", "optional": true }, …]`. Names are letters,
+  digits and `_`, up to 12. Roles:
+  - `power`, `ground`, `sda`, `scl`, `tx`, `rx`, `csi`: these follow the board's rails, I²C pair, serial port or camera
+    connector.
+  - `in` (a signal to the board), `out` (a signal from the board), `adc` (an analog output): each of these is wired to a
+    GPIO of its own on the part's card. The card's picker offers only the pins that can do it: an input, an output, or
+    an ADC input.
+
+  A wired pin is claimed on the board, so another part on the same GPIO is an overlap error. It is drawn on the pinout
+  and the 3D bench, and is saved as `wiring.parts[id].pins`. A needed pin (not `optional`) left unwired is a warning.
+  An optional pin that isn't wired sits under **Detailed settings…**. The firmware doesn't read these pins yet: that
+  comes with drivers of your own.
 
 ## Board definition
 

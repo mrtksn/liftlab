@@ -339,11 +339,13 @@ function renderPowerSource(box,C,id){
   const presets=Object.entries(POWER_PRESETS).filter(([,p])=>p.kind===s.kind);
   const spec=el('div',{class:'hw-fields'},...(bat?[]:[hardwareText('Name',s.name,v=>renameSource(s,v))]),
     hardwareField('Preset',hardwareSelect(s.name+' preset','pw-preset-'+s.id,[['','Choose a preset…'],...presets.map(([k,p])=>[k,p.label])],'',v=>{const p=POWER_PRESETS[v];if(!p)return;const {kind,label,...x}=p;void kind;void label;setSourceSpec(s,bat?x:{...x,preset:v});})));
-  if(bat)spec.append(hardwareNumber('Cells in series',P.cells,v=>Number.isInteger(v)&&v>=1&&v<=8&&setSourceSpec(s,{cells:v}),1,8),hardwareNumber('Capacity (Ah)',P.capacity,v=>v>0&&v<=50&&setSourceSpec(s,{capacity:v}),0.05,50),
+  if(bat&&P.main)spec.append(hardwareNumber('Most it gives (A)',+P.maxA.toFixed(1),v=>v>0&&v<=1000&&setSourceSpec(s,{maxA:v}),0.1,1000));   // (its size, charge and the rest: Battery, below)
+  else if(bat)spec.append(hardwareNumber('Cells in series',P.cells,v=>Number.isInteger(v)&&v>=1&&v<=8&&setSourceSpec(s,{cells:v}),1,8),hardwareNumber('Capacity (Ah)',P.capacity,v=>v>0&&v<=50&&setSourceSpec(s,{capacity:v}),0.05,50),
     hardwareNumber('Most it gives (A)',+P.maxA.toFixed(1),v=>v>0&&v<=1000&&setSourceSpec(s,{maxA:v}),0.1,1000),hardwareNumber('Internal resistance (mΩ)',Math.round(P.rInt*1000),v=>v>0&&v<1000&&setSourceSpec(s,{rInt:v/1000}),1,999),
     hardwareNumber('Charge at start (%)',Math.round((P.startSoc??1)*100),v=>v>=5&&v<=100&&setSourceSpec(s,{startSoc:v/100}),5,100));
   else spec.append(hardwareNumber('Volts',P.volts,v=>v>0&&v<=60&&setSourceSpec(s,{volts:v}),0.5,60),hardwareNumber('Most it gives (A)',P.maxA,v=>v>0&&v<=100&&setSourceSpec(s,{maxA:v}),0.05,100));
-  put(box,dsec('Specs',spec,el('p',{class:'hint',text:bat?'Most it gives: its C rating × its capacity (20C × 1.8 Ah: 36 A). '+(P.main?'The main pack: the motors run on it, the flight controller reads it, and its specs are also Airframe → Battery.':'Its mass follows the cells and capacity.'):'Off the drone, through a cable. A USB port shuts off when asked for well over its rating; a bench supply holds its current limit and the voltage sags.'})));
+  put(box,dsec('Specs',spec,el('p',{class:'hint',text:bat?'Most it gives: its C rating × its capacity (20C × 1.8 Ah: 36 A). '+(P.main?'The main pack: the motors run on it and the flight controller reads it.':'Its mass follows the cells and capacity.'):'Off the drone, through a cable. A USB port shuts off when asked for well over its rating; a bench supply holds its current limit and the voltage sags.'})));
+  if(bat&&P.main&&typeof batteryFields==='function')put(box,dsec('Battery',batteryFields()));
   put(box,dsec('Powers',list,el('p',{class:'hint',text:'Each source\'s − joins one common ground. A board\'s 5 V converter is set in the board\'s own settings.'}),dissues([],I.warnings)));
   if(bat){
     const sense=el('div',{});mountHardware(sense,'[data-hw-role="battery"],[data-hw-role="pmon"]');

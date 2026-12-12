@@ -104,7 +104,7 @@ function sensorTypeForm(t, common, size) {
   const kind = UI.choice({ label: 'Measures', id: 'tlib-kind', options: SENSOR_QUANTITIES.map(q => [q, SENSOR_QUANTITY_LABEL[q] || q]), value: t.kind,
     onChange: q => typeSet(d => {   // another quantity: its simulation and drivers are that one's
       const b = JSON.parse(JSON.stringify(base[q]));
-      for (const key of ['kind', 'bus', 'board', 'axes', 'beam', 'known', 'summary', 'hint', 'posHint', 'params', 'fields', 'drivers', 'presets', 'place', 'calibrations']) if (b[key] !== undefined) d[key] = b[key]; else delete d[key];
+      for (const key of ['kind', 'bus', 'board', 'axes', 'beam', 'known', 'summary', 'hint', 'posHint', 'params', 'fields', 'drivers', 'presets', 'place', 'calibrations', 'pins']) if (b[key] !== undefined) d[key] = b[key]; else delete d[key];
     }) });
   const rows = (t.fields || []).map(f => {
     const p = f.path && f.path[0], kk = f.k || 1, set = fn => typeSet(d => fn(d.fields.find(x => x.id === f.id)));
@@ -125,10 +125,30 @@ function sensorTypeForm(t, common, size) {
       ...[0, 1, 2].map(i => tNum('tlib-size' + i, 'XYZ'[i], () => size[i], v => { t.body.size = size.slice(); t.body.size[i] = v; }, 1000, 'mm'))),
     el('h3', { text: 'Settings' }),
     el('table', { class: 'tlib-table' }, el('thead', {}, el('tr', {}, ...['Setting', 'Default', 'Min', 'Max', '', 'In view'].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
+    el('h3', { text: 'Pins' }), sensorPinsTable(t),
     el('h3', { text: 'Calibration' }),
     el('p', { class: 'hint', text: (t.calibrations || []).length ? (t.calibrations || []).map(x => typeof x === 'string' ? (CAL_PROCS[x] ? CAL_PROCS[x].title : x) + ' (built-in)' : x.label + ' (its own)').join(' · ') : 'None.' }),
     el('p', { class: 'hint', text: 'A calibration of its own: standard controls (steps, a live reading, a timed measurement, values) or its own HTML and JavaScript, run sandboxed. Write them in the definition below (docs/types.md); they show in Tuning → Calibration.' }),
     el('p', { class: 'hint', text: 'Its simulation is the built-in one for what it measures; models and drivers of your own, in code, come next.' })];
+}
+// A sensor's pins: name, what it does, needed or not. Bus and supply pins follow the board's; an input, output or
+// analog pin is wired to a GPIO of its own on the part's card (hardware.js hardwarePinClaims).
+function sensorPinsTable(t) {
+  const pins = t.pins || [], set = fn => typeSet(d => { d.pins = d.pins || []; fn(d.pins); });
+  const rows = pins.map((P, i) => {
+    const name = UI.input({ type: 'text', id: 'tlib-pin-' + i, 'aria-label': 'Pin ' + (i + 1) + ' name', value: P.name || '', maxlength: '12' });
+    name.addEventListener('change', () => set(ps => { ps[i].name = name.value.trim(); }));
+    const role = UI.select({ id: 'tlib-pinrole-' + i, 'aria-label': (P.name || 'Pin') + ' role' });
+    for (const [v, l] of Object.entries(PIN_ROLES)) { const o = el('option', { value: v, text: l }); if (P.role === v) o.selected = true; role.append(o); }
+    role.addEventListener('change', () => set(ps => { ps[i].role = role.value; if (!PIN_OWN.includes(role.value)) delete ps[i].optional; }));
+    const opt = UI.input({ type: 'checkbox', id: 'tlib-pinopt-' + i, 'aria-label': (P.name || 'Pin') + ' optional' }); opt.checked = !!P.optional; opt.disabled = !PIN_OWN.includes(P.role);
+    opt.addEventListener('change', () => set(ps => { if (opt.checked) ps[i].optional = true; else delete ps[i].optional; }));
+    const rm = UI.button({ class: 'btn sm', 'aria-label': 'Remove ' + (P.name || 'pin'), text: '×', onclick: () => set(ps => { ps.splice(i, 1); }) });
+    return el('tr', {}, el('td', {}, name), el('td', {}, role), el('td', {}, opt), el('td', {}, rm));
+  });
+  const add = UI.button({ class: 'btn sm', id: 'tlib-pin-add', text: '+ Pin', onclick: () => set(ps => { let n = 1; while (ps.some(x => x.name === 'IO' + n)) n++; ps.push({ name: 'IO' + n, role: 'in', optional: true }); }) });
+  return el('div', {}, el('table', { class: 'tlib-table' }, el('thead', {}, el('tr', {}, ...['Pin', 'Does', 'Optional', ''].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
+    el('div', { class: 'hrow' }, add), el('p', { class: 'hint', text: 'Bus and supply pins follow the board. An input, output or analog pin is wired to a GPIO on the part\'s card.' }));
 }
 function boardTypeForm(t, common, size) {
   const out = [...common, tText('tlib-note', 'About it', () => t.note, v => { t.note = v; }, 120),

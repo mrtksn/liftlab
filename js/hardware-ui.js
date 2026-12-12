@@ -124,6 +124,10 @@ function renderHardware() {
       if(tof&&boardLinux(owner.kind))card.append(more(el('p',{class:'hint',text:owner.tasks.includes('nav')?'The Pi\'s software reads it, 10 times a second: the height above the ground for the navigation, beside the optical-flow camera when there is one (mount it alongside, looking down). The barometer\'s offset is learned from it; above its 2.5 m reach the barometer carries on.':'Pi software reads the rangefinder over I²C. Put it on the Pi with the navigation for the flight estimator to use it.'})));
       card.append(more(el('p',{class:'hint',text:c.kind==='tof'?'Connect GND and power. Use a bidirectional level shifter if the sensor side uses 5 V I²C pull-ups.':'Connect sensor GND to board GND. Use the module’s specified supply and 3.3 V logic.'})));
     }
+    if(owner){const own=sensorOwnPins(c);   // its own GPIO lines (an interrupt, a shutdown line, an analog output), from its type
+      for(const P of own){const g=(p.pins||{})[P.name]??-1,f=pinPicker(owner,c.name+' '+P.name+(P.optional?'':' (needed)'),'hw-spin-'+c.id+'-'+P.name,g,'spin'+c.id+'.'+P.name,sensorPinChoices(owner,P.role));card.append(P.optional&&g<0?more(f):f);}   // (an optional pin not wired: under Detailed settings)
+      if(own.length)card.append(more(el('p',{class:'hint',text:own.map(P=>P.name+': '+PIN_ROLES[P.role]).join(' · ')+'. LiftLab draws and checks these; the firmware reads them once the sensor has a driver of its own.'})));
+    }
     if(c.kind==='fix')card.append(hardwareText(c.name+' serial port',saved.port||'/dev/ttyUSB0',v=>update({port:v})),el('p',{class:'hint',text:saved.port==='/dev/serial0'?'GPS TX → Pi GPIO 15 (RX), GPS RX ← GPIO 14 (TX), share GND. The flight link must use another port.':'GPS TX → USB adapter RX; GPS RX ← adapter TX (if needed); share GND. A USB adapter uses no Pi GPIO. Use /dev/serial0 for the fixed GPIO 14/15 UART.'}));
     if(c.kind==='flow'&&p.driver!=='picam')card.append(more(el('p',{class:'hint',text:'Simulated only. A Raspberry Pi camera looking down (CSI) is the real one: choose Pi camera.'})));
     if(c.kind==='flow'&&p.driver==='picam')card.append(more(hardwareDetails('flowcam'+c.id,'Camera and lens',
@@ -260,6 +264,8 @@ function applyPinChanges(C,changes){
     const k=f.key;
     const part=/^(part|imupow)(\d+)$/.exec(k);
     if(part){(w.parts[part[2]]??={})[part[1]==='part'?'pin':'powerPin']=n;continue;}
+    const own=/^spin(\d+)\.(\w+)$/.exec(k);   // (a sensor's own pin: wiring.parts[id].pins)
+    if(own){const q=(w.parts[own[1]]??={});q.pins={...(q.pins||{}),[own[2]]:n};if(n<0)delete q.pins[own[2]];continue;}
     const bus=w.boards[f.board]??={};
     bus[({battery:'batteryPin',battery2:'batteryPin2'})[k]||k]=n;
   }

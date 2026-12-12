@@ -30,6 +30,7 @@ try{
   fleetSelect(a.id);check(HW_UI.drafts.get('test')==='owner A'&&agent.cur===ca.id,'Draft/chat selection lost');
   let failed=false;try{withDrone(b,()=>{throw Error('scope test');});}catch(e){failed=true;}check(failed&&fleet.active===a&&cfg===a.state.cfg,'Scope exception lost selected context');
   agent.busy=true;check(!fleetSelect(b.id),'AI context changed during a turn');agent.busy=false;fleet.pendingEdits=1;check(!fleetSelect(b.id),'Async design edit switched owner');fleet.pendingEdits=0;
+  compFocus({kind:'power',id:cfg.comps.find(c=>c.type==='mass'&&c.battery).id});   // (the main pack's settings)
   const node=document.getElementById('batt-capacity-n'),capacity=b.state.cfg.battery.capacity;node.value='2.1';node.dispatchEvent(new Event('input',{bubbles:true}));check(battCfg().capacity===2.1&&b.state.cfg.battery.capacity===capacity,'Battery edit leaked');
   linkSet('elrs',{on:true,rate:500});doReset();save();
   fleetSelect(b.id);check(!linksOn(computers()).some(l=>l.kind==='elrs'),'Links leaked');doReset();save();

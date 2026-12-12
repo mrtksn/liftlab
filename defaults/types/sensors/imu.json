@@ -246,5 +246,28 @@
  },
  "calibrations": [
   "imu"
+ ],
+ "pins": [
+  {
+   "name": "VCC",
+   "role": "power"
+  },
+  {
+   "name": "GND",
+   "role": "ground"
+  },
+  {
+   "name": "SCL",
+   "role": "scl"
+  },
+  {
+   "name": "SDA",
+   "role": "sda"
+  },
+  {
+   "name": "INT",
+   "role": "in",
+   "optional": true
+  }
  ]
 }

@@ -47,6 +47,7 @@ try{
     const initialI=S.battI;assert(initialI>0 && S.deviceW>=8 && S.motorW>0,'Power accounting not active');
     passed.push('Quad flight and battery/motor/device power');
     let battery=cfg.comps.find(c=>c.type==='mass'&&c.battery),oldMass=battery.mass,oldCapacity=battCfg().capacity;
+    compFocus({kind:'power',id:battery.id});   // (the main pack's settings: Computers → Power)
     editNumber('batt-capacity',oldCapacity*2);close(battery.mass,oldMass*2);assert(document.getElementById('battSmall').textContent.includes('360 g'),'Battery label not using actual mass');
     close(Number(document.getElementById('battery-physics-heatCapacity-n').value),900*battery.mass,1e-2);
     undoStep();battery=cfg.comps.find(c=>c.type==='mass'&&c.battery);close(battery.mass,oldMass);close(battCfg().capacity,oldCapacity);

@@ -88,6 +88,7 @@ function boardPinUses(C, comps, b) {
     if (k === 'sda' || k === 'scl') { add(cl.pin, k.toUpperCase() + ' → ' + (sensors.map(c=>c.name).join(', ') || 'I²C'), k); sensors.forEach(c => { supply['3v3'].add(c.name); supply.gnd.set('part:'+c.id,c.name); }); }
     else if (k === 'battery2') add(cl.pin, cl.name, 'signal');
     else if (k.startsWith('imupow')) add(cl.pin, cl.name, 'signal');
+    else if (k.startsWith('spin')) add(cl.pin, cl.name, 'signal');
     else if (k === 'battery') { add(cl.pin, 'Battery divider midpoint', 'signal'); supply.gnd.set('divider','battery divider'); }
     else if (cl.link) { add(cl.pin, cl.name, k === 'radioTx' ? 'tx' : k === 'radioRx' ? 'rx' : 'signal'); const n = LINK_KINDS[cl.link].ends[0]; if (cl.link === 'nrf24') supply['3v3'].add(n); supply.gnd.set(cl.link, n); }
     else if (part) {

@@ -368,7 +368,16 @@ function hardwarePinClaims(C,comps,b) {
   }
   for(const c of comps) if(['motor','joint'].includes(c.type)) { const p=hardwarePart(C,c,comps);if(p.board===b.id)claims.push({pin:p.pin,name:c.name,key:'part'+c.id}); }
   if(ESP_PROFILES[b.kind]) for(const c of comps.filter(c=>c.type==='sensor'&&c.kind==='imu')) { const p=hardwarePart(C,c,comps);if(p.board===b.id&&Number.isInteger(p.powerPin)&&p.powerPin>=0)claims.push({pin:p.powerPin,name:c.name+' power',key:'imupow'+c.id}); }
+  for(const c of comps.filter(c=>c.type==='sensor')){const own=sensorOwnPins(c);if(!own.length)continue;const p=hardwarePart(C,c,comps);if(p.board!==b.id)continue;   // (a sensor's own GPIO lines: its interrupt, shutdown …)
+    for(const P of own){const g=(p.pins||{})[P.name];if(Number.isInteger(g)&&g>=0)claims.push({pin:g,name:c.name+' '+P.name,key:'spin'+c.id+'.'+P.name,role:P.role});}}
   return claims.filter(x=>x.pin>=0);
+}
+// The GPIOs a sensor's own pin can go to on a board: an input, an output or an analog input (ADC).
+function sensorPinChoices(b,role){
+  const prof=ESP_PROFILES[b.kind];
+  if(role==='adc')return prof?[...prof.adc]:[];
+  if(role==='in')return hardwareInputPins(b.kind);
+  return prof?[...prof.pins]:boardGpio(b.kind);
 }
 function hardwarePlan(C, comps, b) {
   const profile = ESP_PROFILES[b.kind], bus = hardwareBus(C,b), errors = [], warnings = [], motors = [], servos = [], sensors = {};
@@ -387,6 +396,9 @@ function hardwarePlan(C, comps, b) {
       if (sensors[c.kind]) errors.push(c.name + ': real firmware supports one sensor per kind on this bus');
       sensors[c.kind] = { ...p, name:c.name, stype:sensorTypeId(c), bus:(sensorTypeOf(c)||{}).bus, matrix: typeof knownMount==='function'?knownMount(c):[1,0,0,0,1,0,0,0,1] };
       if(p.driver==='custom') warnings.push(c.name+': rebuild firmware with this board’s exported custom_sensors.h before installation');
+      for(const P of sensorOwnPins(c)){const g=(p.pins||{})[P.name];
+        if(Number.isInteger(g)&&g>=0){if(!sensorPinChoices(b,P.role).includes(g))errors.push(c.name+' '+P.name+': GPIO '+g+(P.role==='adc'?' isn\'t an analog input on '+b.name:P.role==='in'?' can\'t read a signal on '+b.name:' can\'t drive a signal on '+b.name));}
+        else if(!P.optional)warnings.push(c.name+': its '+P.name+' pin isn\'t wired');}
       if (c.kind === 'tof') {
         if (!tofBoardSupported(b)) errors.push(c.name + ': assign TOF250 to a Raspberry Pi or the flight-core ESP32');
       } else if (sensorOnI2c(c) && b.id !== core?.id) errors.push(c.name + ': this sensor driver runs on the flight-core board');

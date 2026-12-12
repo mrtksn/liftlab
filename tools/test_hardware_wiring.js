@@ -154,3 +154,22 @@ console.log('Companion link pin checks passed: UART0 by default, pins of its own
 vm.runInContext("validatePartGeometry({camera:{fov:160,w:640,h:360,fps:25,tilt:-90,pan:0,lens:'equidistant'}})",ctx);
 assert.throws(()=>vm.runInContext("validatePartGeometry({camera:{fov:'wide'}})",ctx),/Invalid camera settings/);
 console.log('Camera settings checks passed: a lens kind loads, a word for a number doesn\'t.');
+{ // A sensor's own pins (its type's): an interrupt wired to a GPIO is claimed, drawn as the board's and checked; one on a
+  // pin another part has overlaps; an analog output needs an ADC pin; a needed pin left unwired is said.
+  vm.runInContext(`typesSetLayer('library',{sensors:{hum:{...JSON.parse(JSON.stringify(sensorType('baro'))),id:'hum',label:'Humidity',
+    pins:[{name:'VCC',role:'power'},{name:'GND',role:'ground'},{name:'SDA',role:'sda'},{name:'SCL',role:'scl'},{name:'INT',role:'in',optional:true},{name:'AOUT',role:'adc'}]}}});
+    this.pins={hardwarePinClaims,sensorPinChoices,sensorOwnPins};`,ctx);
+  const P=ctx.pins,D=JSON.parse(JSON.stringify(C)),hum={id:20,type:'sensor',kind:'baro',stype:'hum',name:'Hum',pos:[0,0,0]},all=[...parts.filter(x=>x.kind!=='baro'),hum];
+  D.wiring.parts[20]={board:1,driver:'auto',address:0};
+  assert.deepEqual(JSON.parse(JSON.stringify(P.sensorOwnPins(hum))).map(x=>x.name),['INT','AOUT']);
+  let hp=A.hardwarePlan(D,all,D.boards[0]);assert.ok(hp.warnings.some(w=>/Hum: its AOUT pin isn't wired/.test(w)),hp.warnings.join('|'));assert.ok(!hp.warnings.some(w=>/INT pin/.test(w)),'an optional pin is not asked for');
+  D.wiring.parts[20].pins={INT:12,AOUT:2};
+  const cl=JSON.parse(JSON.stringify(P.hardwarePinClaims(D,all,D.boards[0]))).filter(x=>/^spin/.test(x.key));
+  assert.deepEqual(cl.map(x=>[x.pin,x.name]),[[12,'Hum INT'],[2,'Hum AOUT']]);
+  hp=A.hardwarePlan(D,all,D.boards[0]);assert.deepEqual([...hp.errors],[]);
+  D.wiring.parts[20].pins={INT:15,AOUT:21};   // (15 is the I²C SDA here; 21 no ADC on the S3)
+  hp=A.hardwarePlan(D,all,D.boards[0]);assert.ok(hp.errors.some(e=>/GPIO 15: .*overlap/.test(e)),hp.errors.join('|'));assert.ok(hp.errors.some(e=>/Hum AOUT: GPIO 21 isn't an analog input/.test(e)),hp.errors.join('|'));
+  assert.deepEqual(JSON.parse(JSON.stringify(P.sensorPinChoices(D.boards[1],'adc'))),[],'a Pi has no analog inputs');
+  vm.runInContext(`typesSetLayer('library',{})`,ctx);
+  console.log('Sensor pins of a type\'s own: claims, overlaps, ADC and input checks, needed pins passed.');
+}

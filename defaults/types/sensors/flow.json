@@ -140,5 +140,11 @@
  },
  "calibrations": [
   "flow"
+ ],
+ "pins": [
+  {
+   "name": "CSI",
+   "role": "csi"
+  }
  ]
 }

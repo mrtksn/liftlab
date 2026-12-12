@@ -91,6 +91,14 @@ function calErrors(list) {
   return e;
 }
 
+// A sensor's pins: what each does. Its bus and supply pins follow the board's (the I²C pair, the serial port, the 3.3 V
+// and ground rails); a pin to a GPIO of its own (an interrupt, a shutdown or chip-select line, an analog output) is wired
+// on its card.
+const PIN_NAME = /^[A-Za-z][A-Za-z0-9_]{0,11}$/;
+const PIN_ROLES = { power: '3.3 V supply', ground: 'ground', sda: 'I²C data', scl: 'I²C clock', tx: 'serial out', rx: 'serial in', csi: 'camera ribbon',
+  in: 'signal to the board (a GPIO input)', out: 'signal from the board (a GPIO output)', adc: 'analog output (an ADC input)' };
+const PIN_OWN = ['in', 'out', 'adc'];
+const sensorOwnPins = c => ((sensorTypeOf(c) || {}).pins || []).filter(p => PIN_OWN.includes(p.role));
 // A definition's problems (empty: it can be used). The checks are what the code relies on; docs/types.md has the format.
 const TYPE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 function typeErrors(what, t) {
@@ -131,6 +139,14 @@ function typeErrors(what, t) {
       if (!(num(f.min, -1e9, 1e9) && num(f.max, f.min, 1e9))) e.push('fields.' + f.id + ': min and max');
     }
     if (!t.drivers || !Object.keys(t.drivers).length) e.push('drivers: at least one (one with id −1 is simulation only)');
+    if (t.pins != null) {
+      if (!Array.isArray(t.pins)) e.push('pins: a list');
+      else { const seen = new Set(); for (const p of t.pins) {
+        if (!p || !PIN_NAME.test(p.name || '')) { e.push('pins: each needs a name (letters, digits, _; up to 12)'); continue; }
+        if (seen.has(p.name)) e.push('pins.' + p.name + ': named twice'); seen.add(p.name);
+        if (!Object.hasOwn(PIN_ROLES, p.role)) e.push('pins.' + p.name + ': role is one of ' + Object.keys(PIN_ROLES).join(', '));
+      } }
+    }
   }
   e.push(...calErrors(t.calibrations));
   return e;
@@ -186,4 +202,4 @@ function typeLibraryRemove(k, id, used) {
 }
 if (typeof localStorage !== 'undefined') try { const saved = JSON.parse(localStorage.getItem(TYPE_LIBRARY_KEY) || 'null'); if (saved) typesSetLayer('library', saved); } catch (e) {}
 
-if (typeof module !== 'undefined') module.exports = { TYPE_LAYERS, typesAddDesign, typesUsedBy, typeSource, typeLibrarySave, typeLibraryRemove, TYPES_SHIPPED, SENSOR_QUANTITIES, typesTable, typesSetLayer, typeErrors, boardType, sensorType, sensorTypeId, sensorTypeOf, boardLinux, boardLoopHz, boardGpio, sensorOnI2c, expandAddresses };
+if (typeof module !== 'undefined') module.exports = { PIN_ROLES, PIN_OWN, sensorOwnPins, TYPE_LAYERS, typesAddDesign, typesUsedBy, typeSource, typeLibrarySave, typeLibraryRemove, TYPES_SHIPPED, SENSOR_QUANTITIES, typesTable, typesSetLayer, typeErrors, boardType, sensorType, sensorTypeId, sensorTypeOf, boardLinux, boardLoopHz, boardGpio, sensorOnI2c, expandAddresses };

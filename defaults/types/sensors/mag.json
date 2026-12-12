@@ -144,5 +144,28 @@
  },
  "calibrations": [
   "compass"
+ ],
+ "pins": [
+  {
+   "name": "VCC",
+   "role": "power"
+  },
+  {
+   "name": "GND",
+   "role": "ground"
+  },
+  {
+   "name": "SCL",
+   "role": "scl"
+  },
+  {
+   "name": "SDA",
+   "role": "sda"
+  },
+  {
+   "name": "DRDY",
+   "role": "in",
+   "optional": true
+  }
  ]
 }
