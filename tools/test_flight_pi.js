@@ -560,5 +560,43 @@ part(() => {
     `D turned up too far (0.3): a fast buzz, the guard takes D down most (D x${f2(H.show().guardR)}), ${late.toFixed(2)} rad/s after`);
 });
 
+// a buzz (the real drone's pitch at 75 Hz, 2026-12-12): the D term's, so the guard takes D down and leaves P and I,
+// the level; disarmed, it forgets its cuts
+part(() => {
+  const G = flightBench(), show = G.C.panel.show, iA = show.indexOf('oscP'), iH = show.indexOf('oscHzP');
+  G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(6);
+  const before = G.show(); G.mark();
+  G.each = () => { G.B.show[iA] = 1.2; G.B.show[iH] = 75; }; G.run(2.5); G.each = null;
+  const s = G.show();
+  CHECK(G.saidAny(/oscillation guard: pitch swings .* at 75/) && s.pitchD < 0.35 * before.pitchD + 1e-6 && Math.abs(s.pitchP - before.pitchP) < 1e-6 && Math.abs(s.pitchI - before.pitchI) < 1e-6 && s.guardP < 0.35,
+    `a 75 Hz buzz on pitch: D x${f2(s.pitchD / before.pitchD)}, P x${f2(s.pitchP / before.pitchP)} and I x${f2(s.pitchI / before.pitchI)} kept, roll's gains x${f2(s.rollD / before.rollD)}`);
+  CHECK(G.lean() < 2, `and it flies level meanwhile (${G.lean().toFixed(1)}°)`);
+  G.set({ fly: 0 }); G.until(() => G.phase() === 2, 15); G.set({ arm: 0 }); G.run(0.5);
+  const after = G.show();
+  CHECK(G.phase() === 0 && after.guardCuts === 0 && after.guardP === 1, `disarmed, the guard forgets its cuts (cuts ${after.guardCuts}, pitch x${f2(after.guardP)})`);
+});
+
+// the manual throttle: on the floor no I terms (they wound up there and tipped the real drone forward as it got
+// light, 2026-12-12); they come on once it rises, and go again with the throttle down
+part(() => {
+  const M = flightBench(), mode = () => M.show().mode;
+  M.run(0.5); M.set({ arm: 1 }); M.run(5.5); M.set({ manual: 1 }); M.run(0.2);
+  M.set({ throttle: 0.5 }); M.run(2);
+  CHECK(M.phase() === 7 && mode() === 3 && M.z() < 0.01 && !M.saidAny(/manual: off the ground/),
+    `manual at 0.5, under the hover: on the floor, the flight controller holds level without I terms (its mode ${mode()})`);
+  let t = 0; const up = M.until(() => { t += 0.001; M.set({ throttle: Math.min(0.8, 0.5 + 0.1 * t) }); return M.saidAny(/manual: off the ground/); }, 6);
+  const z1 = M.z(); M.run(0.3);
+  CHECK(up > 0 && mode() === 4 && z1 < 0.15, `the throttle up: it said it was off the ground at ${z1.toFixed(2)} m (${M.z().toFixed(2)} m 0.3 s later), the I terms on (mode ${mode()})`);
+  M.set({ throttle: 0.6 }); M.until(() => M.z() < 0.005, 10); M.set({ throttle: 0.2 }); M.run(0.5);
+  CHECK(mode() === 3, `back down and the throttle under ${M.consts.manualFly}: on the floor again (mode ${mode()})`);
+  M.set({ throttle: 0, manual: 0 }); M.run(0.5);
+  CHECK(M.phase() === 2, 'and out of manual: idling');
+  const learnt = +(M.B.logs.map(M.text).find(x => /manual: off the ground .*hover about/.test(x)) || '').match(/hover about ([\d.]+)/)?.[1];
+  M.set({ manual: 1 }); M.run(0.2); M.set({ throttle: 0.55 }); M.run(1); M.mark();
+  M.set({ throttle: 0.62 }); M.run(0.2);
+  CHECK(learnt > 0.55 && learnt < 0.75 && mode() === 4 && M.saidAny(/manual: off the ground .*\(past .* of the hover/) && M.z() < 0.01,
+    `it learnt the hover (${learnt}; the bench's 0.65): the next time the I terms come on at 0.62, before it rises (mode ${mode()}, ${M.z().toFixed(2)} m)`);
+});
+
 console.log(fails ? `${fails} FAILED` : 'the flight program: ok');
 process.exit(fails ? 1 : 0);

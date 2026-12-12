@@ -67,7 +67,11 @@ the right. What you tune is in the **Tuning** tab on the left, by what it is for
 - **P, I, D**: the level
 - **hold P, hold I, hold D**: the place ([below](#holding-its-place))
 - **Oscillation guard**: a switch, on by default. Stop leaves it as it is
-- **Manual throttle** with its slider: for tests on a rope. From idle, the slider is the collective and the level is held
+- **Manual throttle** with its slider: for tests on a rope. From idle, the slider is the collective and the level is held.
+  On the floor the level has no I terms: the floor holds the drone, so they would only wind up, then tip it as it gets
+  light (the real drone pitched forward that way on 2026-12-12). They come on once it is off the ground: it rose
+  (`liftH`, `liftV`, as in lift-off), or the throttle is past `manualLift` (90 %) of the hover throttle it knows (it
+  learns one each time manual lifts it, and on every take-off). Under `manualFly` they go again
 
 ## Filters
 
@@ -291,23 +295,27 @@ The ESP32 measures how much each axis (roll, pitch) swings: its turn rate with t
 It shows the swing's size (`oscR`, `oscP`, rad/s) and frequency (`oscHzR`, `oscHzP`). The Pi watches these.
 
 A swing over `oscWarn` (0.6 rad/s) for `oscHold` (0.4 s) is an oscillation. On each one the Pi does this:
-- it cuts that axis's P, I and D together by `oscCut` (×0.8). Most oscillation on a small drone comes from the loop's
-  delay, and only less gain all round cures that.
+- a buzz (`oscBuzzHz`, 30 Hz and up) is the D term shaking the motors on the gyro's noise: it cuts D alone, twice
+  (×0.64), and leaves P and I, the level, as they are. Before 2026-12-12 it cut P too: the real drone's pitch buzzed at
+  75 Hz, four cuts left P at 41 %, and the drone sat 6° nose down for two seconds without coming back.
+- slower, it cuts that axis's P, I and D together by `oscCut` (×0.8). Most oscillation on a small drone comes from the
+  loop's delay, and only less gain all round cures that.
 - it cuts the part that swings again: D for a fast swing (`oscFastHz`, 9 Hz and up), P and I for a slow wobble
   (under `oscSlowHz`, 2 Hz)
 
 It cuts at most once every `oscGap` (0.5 s) and never below `oscMin` (30 %) of the gain. After `oscCalm` (3 s) of
 calm, the gains creep back at `oscBack` a second. They return only to just under where it swung (`oscCeil`, 90 %), a
 ceiling that itself lifts very slowly (`oscRelax`). A gust is forgotten; a real oscillation isn't flown into again
-straight away.
+straight away. Disarmed, it forgets its cuts: each flight starts from the gains as given.
 
 It leaves an axis alone while a stick moves it (and half a second after), during auto-tune, and on the ground. The
-Pi shows each axis's P scale (`guardR`, `guardP`) and the number of cuts (`guardCuts`), and logs each cut with the
+Pi shows how far each axis's gains are down (`guardR`, `guardP`: P or D, whichever it cut further) and the number of cuts (`guardCuts`), and logs each cut with the
 swing and the new scales. The gains go to the ESP32 as auto-tune's do (`rollP` … `pitchD`). Switch the
 guard off to fly the sliders' gains as they are.
 
 On the bench, a drone 15 ms slower in its loop than the default gains suit oscillates at 4.7 Hz, ±15°. With the
-guard on, two cuts (to 60 %) make it level. D turned up to 0.3 buzzes fast: the guard takes D down most, and it calms.
+guard on, two cuts (to 60 %) make it level. D turned up to 0.3 buzzes fast: the guard takes D down most, and it calms. A 75 Hz buzz on pitch: D to 30 %, P and
+I kept, level all the while.
 
 ## Testing it
 
