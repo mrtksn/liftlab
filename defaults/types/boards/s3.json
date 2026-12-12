@@ -1,0 +1,30 @@
+{
+ "id": "s3",
+ "label": "ESP32-S3",
+ "note": "microcontroller, 2 cores at 240 MHz, faster memory",
+ "mcu": true,
+ "loopHz": 1000,
+ "watts": 0.45,
+ "firmware": {
+  "chip": "esp32s3",
+  "chipName": "ESP32-S3",
+  "imageId": 9,
+  "boot": 0,
+  "outputs": 8,
+  "linkUart": true
+ },
+ "pins": {
+  "out": [1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,21,38,39,40,41,42,47,48],
+  "inOnly": [],
+  "adc": [1,2,4,5,6,7,8,9,10],
+  "i2c": [17,18],
+  "motors": [4,5,6,7,8,9,10,11],
+  "servos": [12,13],
+  "uart0": [43,44]
+ },
+ "body": {
+  "size": [0.063,0.026,0.012],
+  "mass": 0.011,
+  "color": "#22303f"
+ }
+}

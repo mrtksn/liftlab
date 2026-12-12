@@ -8,6 +8,7 @@ function hardwareNumber(label,value,change,min,max) {
   const inp=UI.input({type:'number','aria-label':label,value:String(value),min,max});
   inp.addEventListener('change',()=>{const v=Number(inp.value);if(Number.isFinite(v))change(v);});return hardwareField(label,inp);
 }
+const more=n=>{n.classList.add('more-f');return n;};   // (Detailed settings: ui-components.js MORE)
 function hardwareText(label,value,change){const inp=UI.input({type:'text','aria-label':label,value});inp.addEventListener('change',()=>change(inp.value.trim()));return hardwareField(label,inp);}
 // Another flow sensor, or its own program set otherwise: what Calibration measured of it no longer holds
 const FLOW_UNMEASURED={flowScale:undefined,flowMirror:undefined,turnAt:undefined};
@@ -70,7 +71,7 @@ function renderHardware() {
   const box=$('#hardwareRows');if(!box)return;box.textContent='';for(const host of [$('#computerDlgBody'),$('#compDetailBody')])host?.querySelectorAll('[data-hw-part],[data-hw-board],[data-hw-role],#hardwareReport').forEach(n=>n.remove());
   const C=computers(),parts=cfg.comps.filter(c=>['motor','joint','sensor','latch'].includes(c.type));
   // The complete overview is opened on demand from Computers.
-  const pinsFor=b=>ESP_PROFILES[b.kind]?ESP_PROFILES[b.kind].pins:PI_GPIO_PINS;
+  const pinsFor=b=>ESP_PROFILES[b.kind]?ESP_PROFILES[b.kind].pins:boardGpio(b.kind);
   gpioFields.clear();
   const editBoard=(b,patch,key)=>editWiring(w=>{w.boards[b.id]={...hardwareBus(computers(),b),...patch};},b.id+key);
   // The ESP bus is reserved even before a sensor card exists.
@@ -106,52 +107,52 @@ function renderHardware() {
       const bus=owner&&hardwareBus(C,owner),card=hardwareCard(c.name,c.type==='motor'?'Motor':'Servo',c.type==='motor'?(brushed?'Duty PWM · active-high MOSFET':'PWM ESC signal'):'PWM servo · 50 Hz',board);
       if(c.type==='motor')card.append(hardwareField('Motor driver',hardwareSelect(c.name+' motor driver','hw-motor-driver-'+c.id,[['pwm','PWM ESC'],['brushed','Brushed motor · MOSFET']],p.driver,v=>update({driver:v}))));
       if(owner)card.append(pinPicker(owner,c.name+(brushed?' gate GPIO':' signal GPIO'),'hw-pin-'+c.id,p.pin,'part'+c.id,pinsFor(owner)));
-      if(brushed&&bus)card.append(hardwareNumber(c.name+' PWM frequency (Hz)',bus.brushedHz,v=>editBoard(owner,{brushedHz:v},'brushedHz'),1000,30000),hardwareNumber(c.name+' maximum duty (%)',p.maxDuty??100,v=>update({maxDuty:v}),1,100),el('p',{class:'hint',text:'Frequency is shared by MOSFET motors on this board. Active-high, one direction; zero duty when stopped. Use an external gate pulldown and a suitable MOSFET power stage with flyback protection. Set the motor’s thrust/response in Airframe.'}));
-      if(c.type==='motor'&&!brushed&&bus){const k=escPresetOf(bus);card.append(el('p',{class:'hint',text:(k==='custom'?'Custom ESC':ESC_PRESETS[k].label.split(' · ')[0])+' · '+escSummary(bus)+' · set in '+owner.name+' · ESC configuration'}));}
+      if(brushed&&bus)card.append(...[hardwareNumber(c.name+' PWM frequency (Hz)',bus.brushedHz,v=>editBoard(owner,{brushedHz:v},'brushedHz'),1000,30000),hardwareNumber(c.name+' maximum duty (%)',p.maxDuty??100,v=>update({maxDuty:v}),1,100),el('p',{class:'hint',text:'Frequency is shared by MOSFET motors on this board. Active-high, one direction; zero duty when stopped. Use an external gate pulldown and a suitable MOSFET power stage with flyback protection. Set the motor’s thrust/response in Airframe.'})].map(more));
+      if(c.type==='motor'&&!brushed&&bus){const k=escPresetOf(bus);card.append(more(el('p',{class:'hint',text:(k==='custom'?'Custom ESC':ESC_PRESETS[k].label.split(' · ')[0])+' · '+escSummary(bus)+' · set in '+owner.name+' · ESC configuration'})));}
       if(c.type==='joint')card.append(hardwareDetails('servo'+c.id,'Pulse calibration',hardwareNumber(c.name+' centre µs',saved.center??1500,v=>update({center:v}),800,2200),hardwareNumber(c.name+' µs/radian',saved.usPerRad??(500/(Math.PI/4)),v=>update({usPerRad:v}),-2000,2000)));
       card.dataset.hwPart=c.id;outputs.append(card);continue;
     }
     if(c.type==='latch'){
       const card=hardwareCard(c.name,'Latch','Simulator only',el('p',{class:'hint',text:'The simulator opens and closes it. On the real drone nothing drives a latch yet.'}));card.dataset.hwPart=c.id;outputs.append(card);continue;
     }
-    const defs=DEVICE_PROFILES[c.kind],def=defs[p.driver],i2c=I2C_SENSOR_KINDS.includes(c.kind),custom=p.driver==='custom';
-    const card=hardwareCard(c.name,SENSOR_KINDS[c.kind],i2c?'I²C · SDA + SCL':c.kind==='fix'?(p.port==='/dev/serial0'?'UART NMEA · Pi GPIO 14/15':'Serial NMEA · USB adapter'):c.kind==='flow'&&p.driver==='picam'?'Pi camera (CSI) · dfb_flow':'Simulation only',board,
-      hardwareField('Device / driver',hardwareSelect(c.name+' device','hw-driver-'+c.id,Object.entries(defs).map(([k,d])=>[k,d.label]),p.driver,v=>update({...(c.kind==='flow'?FLOW_UNMEASURED:{}),driver:v,address:v==='custom'?(p.address||({imu:0x68,baro:0x77,mag:0x1e}[c.kind])):defs[v].addresses[0]||0}))));
+    const defs=sensorDrivers(c),def=defs[p.driver]||{addresses:[]},i2c=sensorOnI2c(c),custom=p.driver==='custom',U=owner&&(boardLinux(owner.kind)||{}).uart;
+    const card=hardwareCard(c.name,(sensorTypeOf(c)||{}).label||c.kind,i2c?'I²C · SDA + SCL':c.kind==='fix'?(U&&p.port===U.port?'UART NMEA · Pi GPIO '+U.tx+'/'+U.rx:'Serial NMEA · USB adapter'):c.kind==='flow'&&p.driver==='picam'?'Pi camera (CSI) · dfb_flow':'Simulation only',board,
+      hardwareField('Device / driver',hardwareSelect(c.name+' device','hw-driver-'+c.id,Object.entries(defs).map(([k,d])=>[k,d.label]),p.driver,v=>update({...(c.kind==='flow'?FLOW_UNMEASURED:{}),driver:v,address:v==='custom'?(p.address||defs[v].default||0):defs[v].default??(defs[v].addresses[0]||0)}))));
     if(i2c&&owner){
-      card.append(sensorBusFields(owner,c),el('p',{class:'hint',text:'Shared with all I²C sensors on '+owner.name+'. Changing either pin updates the whole bus.'}));
+      card.append(sensorBusFields(owner,c),more(el('p',{class:'hint',text:'Shared with all I²C sensors on '+owner.name+'. Changing either pin updates the whole bus.'})));
       if(def.addresses.length)card.append(hardwareField('I²C address',hardwareSelect(c.name+' I2C address','hw-address-'+c.id,def.addresses.map(a=>[a,a?'0x'+a.toString(16):'Auto address']),p.address,v=>update({address:Number(v)}))));
-      if(tof&&owner.kind.startsWith('pi'))card.append(el('p',{class:'hint',text:owner.tasks.includes('nav')?'The Pi\'s software reads it, 10 times a second: the height above the ground for the navigation, beside the optical-flow camera when there is one (mount it alongside, looking down). The barometer\'s offset is learned from it; above its 2.5 m reach the barometer carries on.':'Pi software reads the rangefinder over I²C. Put it on the Pi with the navigation for the flight estimator to use it.'}));
-      card.append(el('p',{class:'hint',text:c.kind==='tof'?'Connect GND and power. Use a bidirectional level shifter if the sensor side uses 5 V I²C pull-ups.':'Connect sensor GND to board GND. Use the module’s specified supply and 3.3 V logic.'}));
+      if(tof&&boardLinux(owner.kind))card.append(more(el('p',{class:'hint',text:owner.tasks.includes('nav')?'The Pi\'s software reads it, 10 times a second: the height above the ground for the navigation, beside the optical-flow camera when there is one (mount it alongside, looking down). The barometer\'s offset is learned from it; above its 2.5 m reach the barometer carries on.':'Pi software reads the rangefinder over I²C. Put it on the Pi with the navigation for the flight estimator to use it.'})));
+      card.append(more(el('p',{class:'hint',text:c.kind==='tof'?'Connect GND and power. Use a bidirectional level shifter if the sensor side uses 5 V I²C pull-ups.':'Connect sensor GND to board GND. Use the module’s specified supply and 3.3 V logic.'})));
     }
     if(c.kind==='fix')card.append(hardwareText(c.name+' serial port',saved.port||'/dev/ttyUSB0',v=>update({port:v})),el('p',{class:'hint',text:saved.port==='/dev/serial0'?'GPS TX → Pi GPIO 15 (RX), GPS RX ← GPIO 14 (TX), share GND. The flight link must use another port.':'GPS TX → USB adapter RX; GPS RX ← adapter TX (if needed); share GND. A USB adapter uses no Pi GPIO. Use /dev/serial0 for the fixed GPIO 14/15 UART.'}));
-    if(c.kind==='flow'&&p.driver!=='picam')card.append(el('p',{class:'hint',text:'Simulated only. A Raspberry Pi camera looking down (CSI) is the real one: choose Pi camera.'}));
-    if(c.kind==='flow'&&p.driver==='picam')card.append(hardwareDetails('flowcam'+c.id,'Camera and lens',
+    if(c.kind==='flow'&&p.driver!=='picam')card.append(more(el('p',{class:'hint',text:'Simulated only. A Raspberry Pi camera looking down (CSI) is the real one: choose Pi camera.'})));
+    if(c.kind==='flow'&&p.driver==='picam')card.append(more(hardwareDetails('flowcam'+c.id,'Camera and lens',
       hardwareNumber(c.name+' radians per pixel',saved.radPx??0.004,v=>update({radPx:v,...FLOW_UNMEASURED}),0.0002,0.05),
       hardwareField('Picture mirrored',hardwareSelect(c.name+' mirrored','hw-mirror-'+c.id,[['0','No'],['1','Yes (left–right)']],String(saved.mirror?1:0),v=>update({mirror:v==='1',...FLOW_UNMEASURED}))),
       hardwareNumber(c.name+' frames a second',saved.fps??30,v=>update({fps:v}),5,90),
-      el('p',{class:'hint',text:'The Pi\'s software takes one reading from each camera frame. Calibration measures how it is turned and puts its readings right, so these can stay as they are; changing one means measuring again. A downward rangefinder (TOF250) on this Pi gives the height.'})));
-    if(c.kind==='flow'&&def.id>0)card.append(UI.button({class:'btn sm',type:'button',text:'Measure it: Calibration',title:'Computers → Calibration: how the sensor is turned, whether it reads mirrored or to another scale',onclick:()=>calOpen('flowCalFold')}));
+      el('p',{class:'hint',text:'The Pi\'s software takes one reading from each camera frame. Calibration measures how it is turned and puts its readings right, so these can stay as they are; changing one means measuring again. A downward rangefinder (TOF250) on this Pi gives the height.'}))));
+    if(c.kind==='flow'&&def.id>0)card.append(UI.button({class:'btn sm',type:'button',text:'Measure it: Calibration',title:'Tuning → Calibration: how the sensor is turned, whether it reads mirrored or to another scale',onclick:()=>calOpen('flowCalFold')}));
     if(c.kind==='imu'&&owner&&ESP_PROFILES[owner.kind]){
       const lv=saved.level==null||saved.level==='boot'?'boot':saved.level==='off'?'off':'trim';
       const box=hardwareDetails('level'+c.id,'Level',hardwareField('Which way is level',hardwareSelect(c.name+' level','hw-level-'+c.id,[['boot','As it sits at power-up (keep it level and still then)'],['off','The mount as set in Airframe'],['trim','A fixed trim (to start on a slope)']],lv,v=>update({level:v==='trim'?(lv==='trim'?saved.level:'0,0'):v}))));
       if(lv==='trim')box.append(hardwareText('Level trim: roll,pitch (°)',saved.level,v=>update({level:v})));
       box.append(el('p',{class:'hint',text:lv==='boot'?'At power-up the flight controller measures the gyro’s offset and takes the way it sits as level: a sensor fitted tilted, even on its edge, is trimmed out. Start it on a level surface.':lv==='off'?'Level is what the IMU mount in Airframe says; a sensor fitted tilted shows as a tilt.':'What a level drone reads, in degrees: the flight controller reports it after `level` (the drone card’s Level here, the Pi panel’s L key), to keep for a start on a slope.'}));
       box.append(hardwareNumber('Board turned about straight up (°)',saved.levelYaw??0,v=>update({levelYaw:v}),-180,180),el('p',{class:'hint',text:'Gravity says which way is up, not which way the board faces: tilt the drone by hand with LiftLab connected: the 3D view should tilt the same way. If roll and pitch swap, set 90 or −90 here (level_yaw=); if both turn the wrong way, 180. 0: as the airframe’s IMU mount says.'}));
-      card.append(box);
-      // the IMU's calibration (acc_bias=, acc_scale=, gyro_bias=): Computers → Calibration measures it
+      card.append(more(box));
+      // the IMU's calibration (acc_bias=, acc_scale=, gyro_bias=): Tuning → Calibration measures it
       const k=saved.cal, ok=sensorCalOk(k), f3=(a,m,d)=>a.map(x=>(x*m).toFixed(d)).join(', ');
       const cbox=hardwareDetails('imucal'+c.id,'Calibration'+(ok?' · measured':''),el('p',{class:'hint',text:ok?`Measured ${k.at?new Date(k.at).toLocaleString():''}${k.fitted?'':' (one gain for all three axes)'}. Offsets ${f3(k.accBias,1000/G,0)} mg, gains ${f3(k.accScale,1,4)}, gyro offset ${f3(k.gyroBias,R2D,2)} °/s, in the board’s own axes.`:'Not calibrated: at power-up the flight controller measures the gyro’s offset and a gain that makes the accelerometer read 1 g lying still. Calibration (in this tab) measures the offsets and gains, and which way the board sits.'}));
       if(saved.cal)cbox.append(UI.button({class:'btn sm',type:'button',text:'Clear calibration',title:'Forget the measured offsets and gains (the mount in Airframe stays)',onclick:()=>update({cal:undefined})}));
       card.append(cbox);
-      card.append(UI.button({class:'btn sm',type:'button',text:'Measure it: Calibration',title:'Computers → Calibration: which way the board sits, its offsets and gains',onclick:()=>calOpen('sensorCalFold')}));
+      card.append(UI.button({class:'btn sm',type:'button',text:'Measure it: Calibration',title:'Tuning → Calibration: which way the board sits, its offsets and gains',onclick:()=>calOpen('sensorCalFold')}));
       // the IMU's supply on a GPIO (imu_power=): a chip latched up by a spike answers nothing until its power goes
       const pw=Number.isInteger(saved.powerPin)?saved.powerPin:-1;
       const pbox=hardwareDetails('imupow'+c.id,'Power switch',pinPicker(owner,c.name+' power GPIO','hw-imupow-'+c.id,pw,'imupow'+c.id,pinsFor(owner)));
       if(pw>=0)pbox.append(hardwareField('What the pin drives',hardwareSelect(c.name+' power switch','hw-imupowlvl-'+c.id,[[1,'The module’s VCC, straight from the pin (on while high)'],[0,'A P-MOSFET’s gate (on while low)']],saved.powerLevel===0?0:1,v=>update({powerLevel:Number(v)}))));
       pbox.append(el('p',{class:'hint',text:'Optional. An IMU knocked out by a voltage spike (motors starting) can stop answering until its power is taken away. With its power on a GPIO, the flight controller switches it off and on when nothing else brings it back, and at every start. A GY-521/GY-87 draws a few mA: its VCC can come straight from the pin. Sensors sharing the module’s supply restart with it.'}));
-      card.append(pbox);
+      card.append(more(pbox));
     }
-    if(c.kind==='mag'&&p.driver!=='none')card.append(UI.button({class:'btn sm',type:'button',text:'Measure it: Calibration',title:'Computers → Calibration: what the drone adds to the compass, how it sits, its gains',onclick:()=>calOpen('compassCalFold')}));
+    if(c.kind==='mag'&&p.driver!=='none')card.append(UI.button({class:'btn sm',type:'button',text:'Measure it: Calibration',title:'Tuning → Calibration: what the drone adds to the compass, how it sits, its gains',onclick:()=>calOpen('compassCalFold')}));
     if(c.kind==='mag'&&p.driver!=='none')card.append(hardwareDetails('mag'+c.id,'Compass calibration',hardwareText('Compass offsets (µT)',saved.bias||'0,0,0',v=>update({bias:v})),hardwareText('Compass scale XYZ',saved.scale||'1,1,1',v=>update({scale:v})),el('p',{class:'hint',text:'Three comma-separated values, X,Y,Z; Calibration measures them. Set orientation in Airframe.'})));
     if(custom&&owner)card.append(UI.button({class:'btn',type:'button',text:'Edit C driver for '+owner.name,onclick:()=>{openComputerView({kind:'board',id:owner.id});const d=$('#hw-editor-'+owner.id);if(d){d.open=true;HW_UI.open.add('driver'+owner.id);$('#hw-code-'+owner.id).focus();}}}));
     card.dataset.hwPart=c.id;sensors.append(card);
@@ -191,7 +192,7 @@ function renderHardware() {
       auxiliary.lastChild.dataset.hwRole='pmon';
     }
   }
-  for(const b of C.boards.filter(b=>b.kind.startsWith('pi'))){
+  for(const b of C.boards.filter(b=>boardLinux(b.kind))){
     const bus=hardwareBus(C,b),coreB=C.boards.find(x=>x.tasks.includes('core'));
     const kids=[el('p',{class:'hw-owner',text:'Board: '+b.name})];
     kids.push(hardwareText(b.name+' flight link serial port',bus.linkPort||'/dev/serial0',v=>editBoard(b,{linkPort:v},'link')),el('p',{class:'hint',text:'GPIO UART: Pi TX 14 → ESP RX; Pi RX 15 ← ESP TX; share GND. Use a USB serial path to free these Pi pins.'}));
@@ -203,7 +204,7 @@ function renderHardware() {
         kids.push(hardwareField(coreB.name+'’s end',hardwareSelect(coreB.name+' link UART','hw-fclink-'+coreB.id,[['usb','UART0, shared with the USB port · GPIO '+cp.link[0]+' (TX), '+cp.link[1]+' (RX)'],['own','Pins of its own (UART1) · USB stays free']],fl.own?'own':'usb',v=>editBoard(coreB,v==='own'?{...pick(),fcLinkReset:false}:{fcLinkTx:-1,fcLinkRx:-1,fcLinkReset:true},'fcLink'))));
         if(fl.own)kids.push(pinPicker(coreB,coreB.name+' TX GPIO (→ '+b.name+' GPIO 15, RX)','hw-fclink-tx-'+coreB.id,fl.tx,'fcLinkTx',cp.pins),
           pinPicker(coreB,coreB.name+' RX GPIO (← '+b.name+' GPIO 14, TX)','hw-fclink-rx-'+coreB.id,fl.rx,'fcLinkRx',hardwareInputPins(coreB.kind)));
-        kids.push(el('p',{class:'hint',text:fl.own?'Pick the GPIOs nearest the Pi\'s pins 8 and 10 to keep the wires short. Any free output works for TX; RX can also be an input-only pin ('+(coreB.kind==='esp32'?'34–39':'none on this chip')+'). Programs come this way; USB keeps the console, settings and the airframe. Needs flight firmware with link_uart (newer than 0df6c14).':'UART0 is also the USB port: unplug USB while the Pi talks to it, or give the link pins of its own.'}));
+        kids.push(el('p',{class:'hint',text:fl.own?'Pick the GPIOs nearest the Pi\'s pins 8 and 10 to keep the wires short. Any free output works for TX; RX can also be an input-only pin ('+(cp.inOnly.length?cp.inOnly[0]+'–'+cp.inOnly[cp.inOnly.length-1]:'none on this chip')+'). Programs come this way; USB keeps the console, settings and the airframe. Needs flight firmware with link_uart (newer than 0df6c14).':'UART0 is also the USB port: unplug USB while the Pi talks to it, or give the link pins of its own.'}));
       }else kids.push(el('p',{class:'hint',text:cp.label+' has no spare UART: the link uses UART0, GPIO '+cp.link[0]+' (TX) and '+cp.link[1]+' (RX), shared with USB.'}));
     }
     auxiliary.append(hardwareBoardCard(b,'Flight-controller link','Board link',(!bus.linkPort||bus.linkPort==='/dev/serial0')?'UART · Pi TX GPIO 14 / RX GPIO 15':'USB serial · no Pi GPIO',...kids));auxiliary.lastChild.dataset.hwRole='link-'+b.id;
@@ -310,7 +311,7 @@ const gpioName=n=>n<0?'Disconnected':'GPIO '+n;
 function gpioGuide(field,value,C=computers()){
   const b=gpioBoard(C,field.board),model=boardModel(C,b);
   const shared=['sda','scl'].includes(field.key),changed=value!==field.value;
-  const devices=shared?cfg.comps.filter(c=>c.type==='sensor'&&I2C_SENSOR_KINDS.includes(c.kind)&&hardwareOwner(C,c)===b).map(c=>c.name):[];
+  const devices=shared?cfg.comps.filter(c=>sensorOnI2c(c)&&hardwareOwner(C,c)===b).map(c=>c.name):[];
   if(shared&&b.tasks.includes('core')){
     const monitor=powerMonitor(C,cfg.comps);
     if(monitor)devices.push(monitor.def.label);

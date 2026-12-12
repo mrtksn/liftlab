@@ -1,5 +1,5 @@
 'use strict';
-// The compass's calibration, the maths and the judging (compass-cal-ui.js shows it; Computers → Calibration).
+// The compass's calibration, the maths and the judging (compass-cal-ui.js shows it; Tuning → Calibration).
 //
 // The drone is turned one whole turn flat on a table, disarmed, props off. Turning about the vertical, the earth's field
 // turns the other way in the drone's axes: its readings go round a circle (an ellipse, if something soft-iron bends it).

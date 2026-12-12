@@ -9,25 +9,16 @@
 // readings, and the panel's knobs.
 // On the ground: the computer this page connects through (GROUND, Ground tab).
 
-// watts: a board's typical draw at 5 V, running (the Power settings take a board's own figure instead). The ESP32 and
-// Pi Zero figures are from a bench measurement: an ESP32 DevKit (Wi-Fi off) and a Pi Zero 1.3 with a USB Wi-Fi adapter,
-// running LiftLab, drew 0.48 A together from a 1S pack through a 5 V boost converter (about 1.55 W at 5 V; 0.2 A
-// before the Pi booted, peaks to 0.54 A). The others are typical published figures.
-const BOARD_KINDS = {
-  esp32: { label: 'ESP32', mcu: true, mops: 60, cores: 2, ramKB: 300, watts: 0.4, note: 'microcontroller, 2 cores at 240 MHz' },
-  s3: { label: 'ESP32-S3', mcu: true, mops: 80, cores: 2, ramKB: 300, watts: 0.45, note: 'microcontroller, 2 cores at 240 MHz, faster memory' },
-  c3: { label: 'ESP32-C3', mcu: true, mops: 4, cores: 1, ramKB: 280, watts: 0.3, note: 'microcontroller, 1 core at 160 MHz, no float unit' },
-  pizero: { label: 'Raspberry Pi Zero', mcu: false, mops: 150, cores: 1, ramKB: 512 * 1024, watts: 1.15, note: 'Linux computer, 1 core at 1 GHz' },
-  pizero2: { label: 'Raspberry Pi Zero 2 W', mcu: false, mops: 600, cores: 4, ramKB: 512 * 1024, watts: 1.6, note: 'Linux computer, 4 cores at 1 GHz' },
-  pi4: { label: 'Raspberry Pi 4', mcu: false, mops: 2000, cores: 4, ramKB: 4096 * 1024, watts: 3.5, note: 'Linux computer, 4 cores at 1.8 GHz' },
-  mac: { label: 'Mac or PC', mcu: false, mops: 5000, cores: 8, ramKB: 8192 * 1024, note: 'a laptop or desktop (macOS or Linux) with a USB serial adapter', groundOnly: true },
-};
+// The kinds of board: their types (types.js, defaults/types/boards/), where each says what it is: a microcontroller or a
+// Linux computer, its loop rate, its typical draw at 5 V (watts; the Power settings take a board's own figure instead),
+// its pins and what it looks like.
+const BOARD_KINDS = typesTable('boardKinds');
 const TASKS = {
   core: { label: 'Flight program', hz: 1000, mcuOnly: true, what: 'The program\'s fast part, at the board\'s loop rate: it reads the sensors and drives the motors and servos.' },
   nav: { label: 'Pi program, camera and link', hz: 100, linuxOnly: true, what: 'The program\'s slow part (position, take-off, landing), the flow camera, and the drone\'s end of the link.' },
 };
 const taskFits = (t, kind) => !(TASKS[t].mcuOnly && !BOARD_KINDS[kind].mcu) && !(TASKS[t].linuxOnly && BOARD_KINDS[kind].mcu);
-const boardTaskHz = (b, task) => task === 'core' && b.kind === 'c3' ? 250 : TASKS[task].hz;
+const boardTaskHz = (b, task) => task === 'core' ? boardLoopHz(b.kind) : TASKS[task].hz;   // (the board's own loop rate: its type's)
 const BOARD_MAX = 4;
 
 /* ───────── the configuration (part of the design) ───────── */
@@ -66,6 +57,7 @@ function fixCardButtons(list) {
 // flight control of its own name more duties than these (learning, the radio …): those are dropped.
 function fixComputers(C) {
   C = C && Array.isArray(C.boards) ? JSON.parse(JSON.stringify(C)) : defaultComputers();
+  if (C.types && typeof typesAddDesign === 'function') typesAddDesign(C.types);   // (the types it brought: types.js)
   C.boards = C.boards.filter(b => BOARD_KINDS[b.kind] && !BOARD_KINDS[b.kind].groundOnly).slice(0, BOARD_MAX);
   const g = C.ground && BOARD_KINDS[C.ground.kind] && !BOARD_KINDS[C.ground.kind].mcu ? C.ground : { ...C.ground, kind: 'mac' };
   const btns = fixCardButtons(g.buttons);

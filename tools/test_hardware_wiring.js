@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},RN_TASK_FORMULAS:{},Map,Set});
-for(const file of ['defaults-data','board-hardware','hardware','driver-presets','boards','link','part-geometry','designs','software']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
+for(const file of ['defaults-data','types','board-hardware','hardware','driver-presets','boards','link','part-geometry','designs','software']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
 vm.runInContext('this.api={hardwareOverview,hardwareOwner,hardwarePart,hardwarePlan,hardwareSettings,fixComputers,readDesignFile,partAssetsDecode,DRIVER_PRESETS};',ctx);
 const A=ctx.api;
 const C={boards:[{id:1,kind:'s3',name:'FC',tasks:['core']},{id:2,kind:'pizero',name:'Pi',tasks:['nav']}]};

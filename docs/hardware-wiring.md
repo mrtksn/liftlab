@@ -72,7 +72,7 @@ over 45° (14 for the rest).
 ### Sensor calibration
 
 Everything above is measured again at each power-up from however the drone happens to sit, and none of it is kept:
-start it on a rope or a slope and it doesn't know which way is up. **Computers → Calibration**, step 1, measures the IMU
+start it on a rope or a slope and it doesn't know which way is up. **Tuning → Calibration**, step 1, measures the IMU
 once and keeps it, from a few poses, props off, connected to the drone. The two level ones are on a table, the others
 held by hand:
 
@@ -118,7 +118,7 @@ firmware with wiring version 20.
 
 ### Motors, optical flow and the compass
 
-**Computers → Calibration** has four steps, in order. The front is the side lifted in step 1, for all of them.
+**Tuning → Calibration** has four steps, in order. The front is the side lifted in step 1, for all of them.
 
 1. **Which way is up and forward**: the sensor calibration above.
 2. **Which motor is where**: props off, spin one output at a time, tap where it turned and which way. Apply gives each

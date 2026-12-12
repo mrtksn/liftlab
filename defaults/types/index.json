@@ -1,0 +1,19 @@
+{
+ "boards": [
+  "esp32",
+  "s3",
+  "c3",
+  "pizero",
+  "pizero2",
+  "pi4",
+  "mac"
+ ],
+ "sensors": [
+  "imu",
+  "mag",
+  "baro",
+  "fix",
+  "flow",
+  "tof"
+ ]
+}

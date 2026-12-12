@@ -7,7 +7,7 @@ function flightPhysicsEdited(c) {
   if (c) refreshCard(c); buildActRows();
 }
 function flightRerenderParts() {
-  const open = [...document.querySelectorAll('#compList details[open][id]')].map(node => node.id);
+  const open = [...document.querySelectorAll('#compList details[open][id], #moreDlgBody details[open][id]')].map(node => node.id);
   keepFocus(() => { renderComps1(); for (const id of open) { const node = document.getElementById(id); if (node) node.open = true; } });
 }
 function flightNumber(owner, key, label, min, max, step, unit, fallback, changed, prefix = 'physics') {

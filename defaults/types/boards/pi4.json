@@ -1,0 +1,20 @@
+{
+ "id": "pi4",
+ "label": "Raspberry Pi 4",
+ "note": "Linux computer, 4 cores at 1.8 GHz",
+ "mcu": false,
+ "watts": 3.5,
+ "linux": {
+  "gpio": [2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27],
+  "i2c": [2,3],
+  "uart": {"port":"/dev/serial0","tx":14,"rx":15},
+  "spi": {"sck":11,"mosi":10,"miso":9,"ce":[8,7]},
+  "camera": "csi",
+  "bluetooth": true
+ },
+ "body": {
+  "size": [0.085,0.056,0.017],
+  "mass": 0.046,
+  "color": "#2e7a45"
+ }
+}

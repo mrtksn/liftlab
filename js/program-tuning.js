@@ -31,6 +31,7 @@ function tuningBuild(pane, R, pr) {
   pane.textContent = ''; TUNE_UI.drawn = '';
   const head = UI.section({ class: 'sec', id: 'tuneHeadSec' }, el('h2', {}, document.createTextNode('Tuning '), el('small', { text: !pr ? '' : R && R.drone ? 'the drone' : 'the simulator' })));
   pane.append(head);
+  if (typeof calSectionEl === 'function') { pane.append(calSectionEl()); calRender(); }   // (Calibration: before tuning, and kept through rebuilds)
   if (!pr) { head.append(el('p', { class: 'tune-note', text: 'This design has no flight program, so there is nothing to tune here. Write one in the FC lab (the tab at the top).' })); return; }
   const panel = (() => { try { return rtPanel(pr.panel); } catch (e) { return null; } })();
   if (!R || !panel) { head.append(el('p', { class: 'tune-note', text: panel ? `The program isn't running: ${(runtimeState() || ['', 'not started'])[1]}` : 'The program\'s panel has a mistake in it.' }), UI.button({ class: 'btn', type: 'button', text: 'Open the FC lab', onclick: () => openFcLab({ file: '#panel' }) })); return; }

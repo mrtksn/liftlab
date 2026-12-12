@@ -3,15 +3,15 @@
 // warnings for pins a board doesn't bring out, and that it all travels with the design file.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},RN_TASK_FORMULAS:{},Map,Set});
-for(const file of ['defaults-data','board-hardware','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
-vm.runInContext('this.api={BUILTIN_BOARD_MODELS,parsePinLine,boardModel,boardModelId,boardModelErrors,boardPinUses,boardPinoutSvg,boardGpioName,hardwarePlan,boardLinks,readDesignFile,ESP_PROFILES,PI_GPIO_PINS}',ctx);const A=ctx.api;
+for(const file of ['defaults-data','types','board-hardware','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
+vm.runInContext('this.api={BUILTIN_BOARD_MODELS,parsePinLine,boardModel,boardModelId,boardModelErrors,boardPinUses,boardPinoutSvg,boardGpioName,hardwarePlan,boardLinks,readDesignFile,ESP_PROFILES,boardGpio,boardLinux}',ctx);const A=ctx.api;
 const j=x=>JSON.stringify(x);
 // every built-in parses, lists no GPIO twice, and brings out only GPIOs its chip has
 for(const [id,m] of Object.entries(A.BUILTIN_BOARD_MODELS)){
   assert.equal(A.boardModelErrors(m).join(),"",id);
   for(const k of m.kinds){const g=m.cols.flat().map(A.parsePinLine).filter(p=>p.gpio!==null).map(p=>p.gpio),P=A.ESP_PROFILES[k];
     if(P)for(const n of [...P.pins,...P.adc])assert.ok(g.includes(n)||k!=='esp32'||[37,38].includes(n),id+': GPIO '+n+' usable but not on the header');
-    if(k.startsWith('pi'))for(const n of A.PI_GPIO_PINS)assert.ok(g.includes(n),id+': GPIO '+n);}
+    if(A.boardLinux(k))for(const n of A.boardGpio(k))assert.ok(g.includes(n),id+': GPIO '+n);}
 }
 assert.equal(j(A.parsePinLine('RX2=16')),j({label:'RX2',gpio:16,fn:'gpio'}));assert.equal(A.parsePinLine('VIN').fn,'5v');assert.equal(A.parsePinLine('GND').fn,'gnd');assert.equal(A.parsePinLine('3V3').fn,'3v3');assert.ok(Number.isNaN(A.parsePinLine('X=a').gpio));
 const C={boards:[{id:1,kind:'esp32',name:'FC',tasks:['core']},{id:2,kind:'pizero',name:'Pi',tasks:['nav']}],wiring:{boards:{1:{sda:21,scl:22}},parts:{5:{board:1,driver:'mpu',address:0x68}}}};

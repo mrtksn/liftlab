@@ -63,7 +63,7 @@ function agentSetHardware(a){
   for(const change of a.parts||[]){
     agentFields(change,{id:{type:['integer','string']},fields:{type:'object'}},'part change');
     const c=partOf(change.id);if(seen.has(c.id))throw new Error('Duplicate part change '+c.id);seen.add(c.id);
-    const keys=c.type==='motor'?['board','pin','driver','maxDuty']:c.type==='joint'?['board','pin','center','usPerRad']:c.type==='latch'?['board','pin','driver']:c.type==='sensor'?['board','driver',...(I2C_SENSOR_KINDS.includes(c.kind)?['address']:[]),...(c.kind==='mag'?['bias','scale']:[]),...(c.kind==='imu'?['level','levelYaw','powerPin','powerLevel']:[]),...(c.kind==='fix'?['port']:[]),...(c.kind==='flow'?['radPx','mirror','fps']:[])]:[];
+    const keys=c.type==='motor'?['board','pin','driver','maxDuty']:c.type==='joint'?['board','pin','center','usPerRad']:c.type==='latch'?['board','pin','driver']:c.type==='sensor'?['board','driver',...(sensorOnI2c(c)?['address']:[]),...(c.kind==='mag'?['bias','scale']:[]),...(c.kind==='imu'?['level','levelYaw','powerPin','powerLevel']:[]),...(c.kind==='fix'?['port']:[]),...(c.kind==='flow'?['radPx','mirror','fps']:[])]:[];
     agentFields(change.fields,Object.fromEntries(keys.map(k=>[k,AGENT_PART_FIELDS[k]])),c.name);
     const patch=agentClone(change.fields),saved=C.wiring.parts[c.id]||{};
     if(Object.hasOwn(patch,'board')){
@@ -71,9 +71,9 @@ function agentSetHardware(a){
       else {patch.board=patch.board==='off'?null:patch.board;if(patch.board!==null){const owner=agentHardwareBoard(patch.board,C);patch.board=owner.id;}if(c.type!=='sensor'&&patch.board!==saved.board&&!Object.hasOwn(patch,'pin'))patch.pin=-1;}
     }
     if(Object.hasOwn(patch,'driver')){
-      const allowed=c.type==='motor'?['pwm','brushed']:c.type==='joint'?['pwm']:c.type==='latch'?['pwm','gpio']:Object.keys(DEVICE_PROFILES[c.kind]||{});
+      const allowed=c.type==='motor'?['pwm','brushed']:c.type==='joint'?['pwm']:c.type==='latch'?['pwm','gpio']:Object.keys(sensorDrivers(c));
       if(!allowed.includes(patch.driver))throw new Error(c.name+': unsupported driver '+patch.driver);
-      if(c.type==='sensor'&&I2C_SENSOR_KINDS.includes(c.kind)&&!Object.hasOwn(patch,'address'))patch.address=patch.driver==='custom'?(saved.address||{imu:0x68,baro:0x77,mag:0x1e}[c.kind]):DEVICE_PROFILES[c.kind][patch.driver].addresses[0]||0;
+      if(sensorOnI2c(c)&&!Object.hasOwn(patch,'address')){const d=sensorDrivers(c)[patch.driver];patch.address=patch.driver==='custom'?(saved.address||d.default||0):d.default??(d.addresses[0]||0);}
     }
     if(Object.hasOwn(patch,'pin')&&patch.pin< -1)throw new Error('GPIO must be -1 or nonnegative');
     C.wiring.parts[c.id]={...saved,...patch};

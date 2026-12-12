@@ -32,7 +32,7 @@ editor marks the lines that differ.
   **Scope** (the show values; the outputs, gyro, accelerometer and battery to switch on), **Problems**.
 - **Run** sends the program's outputs to the motors; **Stop** (Esc) panics every place at once: the motors at their
   stop pulse, the switches off, the sliders down.
-- **The ESP32** (on Drone): its settings through the Pi: **Calibration…** (opens Computers → Calibration), the accelerometer, the power
+- **The ESP32** (on Drone): its settings through the Pi: **Calibration…** (opens Tuning → Calibration), the accelerometer, the power
   monitor, the I²C scan, its settings, Save and Reboot, and any settings line. The answers come in the console.
 - **Sleep** (on Drone, and the same row in LiftLab's **Control** tab): Auto-sleep, after how many seconds without a
   program, whether the ESP32 sleeps now, and Sleep now or Wake. It is the Pi's setting, not the ESP32's

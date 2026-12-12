@@ -10,6 +10,7 @@ own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs eve
 | `programs/*.json` | Flight programs, as the FC lab exports them |
 | `layouts/*.json` | Drones to start from. `comps` is the list of parts as a design file has it; `esc` names an ESC type in `hardware.json`; `wiring` gives a part's chip, by the part's `id` |
 | `hardware.json` | ESC types: signal rate [Hz], pulses [µs], cells |
+| `types/index.json`, `types/boards/*.json`, `types/sensors/*.json` | The board and sensor types: what each is, its pins, settings, drivers and calibrations ([docs/types.md](../docs/types.md)). Your own are made in Computers → + Add → Device library… |
 | `settings.json` | See below |
 | `site.json` | Where this copy of LiftLab lives: its address, its repository, the visitor counter (empty: none), the bridge's address and the pages it lets in, the drone's address and ports |
 

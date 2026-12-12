@@ -55,7 +55,7 @@ function linkRow(l, i, n) {
   const more = UI.details({ class: 'gs-link-more', title: 'Settings', open: linkOpen.has(l.kind) },
     el('div', { class: 'gs-row' }, pick('hz', 'Telemetry', LINK_HZ), tick('logs', 'Program logs'), tick('files', 'Programs and flight logs')),
     K.settings.length ? el('div', { class: 'gs-row' }, ...K.settings.map(s => pick(s.key, s.label, s.options))) : null,
-    K.ends ? el('div', { class: 'gs-row' }, port('port', `${K.ends[0]}, on the drone's Pi`), 'ce' in l ? pick('ce', 'CE pin', PI_GPIO_PINS.map(p => [p, 'GPIO ' + p])) : null, port('ground', `${K.ends[1]}, on this computer`)) : null,
+    K.ends ? el('div', { class: 'gs-row' }, port('port', `${K.ends[0]}, on the drone's Pi`), 'ce' in l ? pick('ce', 'CE pin', boardGpio((boardOf('nav') || {}).kind).map(p => [p, 'GPIO ' + p])) : null, port('ground', `${K.ends[1]}, on this computer`)) : null,
     'broker' in l ? el('div', { class: 'gs-row' }, port('broker', 'Broker', linkBrokerOk, 95)) : null,
     el('p', { class: 'hint', text: K.wire }),
     ['espnow', 'ble', 'nrf24'].includes(l.kind) ? UI.button({ class: 'btn sm', text: 'Install an ESP32 radio…', onclick: () => openInstall('radio') }) : null);

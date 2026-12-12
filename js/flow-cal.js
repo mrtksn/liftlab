@@ -1,5 +1,5 @@
 'use strict';
-// The optical flow's calibration, the maths and the judging (flow-cal-ui.js shows it; Computers → Calibration). For any
+// The optical flow's calibration, the maths and the judging (flow-cal-ui.js shows it; Tuning → Calibration). For any
 // sensor that measures flow: a camera with a program that follows the floor, or a chip that does it by itself.
 //
 // Turning alone sweeps the floor past the sensor by exactly the angle turned. So with the drone tilted by hand over a

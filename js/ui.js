@@ -5,8 +5,7 @@ let running = true, speed = 1;
 
 /* ───────── components ───────── */
 const TAG = { motor: 'Motor', joint: 'Servo', link: 'Rod', mass: 'Mass', hang: 'Cable', latch: 'Latch' };
-const SENSOR_TAG = { imu: 'IMU', mag: 'Compass', baro: 'Baro', fix: 'Fix', flow: 'Flow', tof: 'ToF' };
-const tagOf = c => c.type === 'sensor' ? SENSOR_TAG[c.kind] : TAG[c.type];
+const tagOf = c => c.type === 'sensor' ? (sensorTypeOf(c) || {}).tag || 'Sensor' : TAG[c.type];   // (a sensor's: its type's, types.js)
 const FD = {
   x: { label: 'X', path: ['pos', 0], hmin: -2, hmax: 2,  min: -0.6, max: 0.6, step: 0.005, u: 'm', dp: 3 },
   y: { label: 'Y', path: ['pos', 1], hmin: -2, hmax: 2,  min: -0.6, max: 0.6, step: 0.005, u: 'm', dp: 3 },
@@ -55,42 +54,11 @@ const FD = {
   lreach: { label: 'Reach (how close a thing must be to grab it)', path: ['reach'], min: 0.02, max: 0.3, step: 0.005, u: 'cm', dp: 1, k: 100 },
   ltravel: { label: 'Time to open or close', path: ['travel'], min: 0.03, max: 1, hmax: 5, step: 0.01, u: 'ms', dp: 0, k: 1000 },
   lmass: { label: 'Latch mass', path: ['mass'], min: 0.005, max: 0.2, step: 0.005, u: 'kg', dp: 3 },
-  // sensors
+  // sensors: where it sits and how it's turned (its own settings are its type's fields, types.js)
   mr: { label: 'Mount roll', path: ['mount', 0], min: -180, max: 180, step: 5, u: '°', dp: 0 },
   mp: { label: 'Mount pitch', path: ['mount', 1], min: -90, max: 90, step: 5, u: '°', dp: 0 },
   my: { label: 'Mount yaw', path: ['mount', 2], min: -180, max: 180, step: 5, u: '°', dp: 0 },
-  rateImu: { label: 'Sample rate', hmin: 10, hmax: 8000,  path: ['rate'], min: 50, max: 2000, step: 50, u: 'Hz', dp: 0 },
-  rateMag: { label: 'Sample rate', path: ['rate'], min: 10, max: 200, step: 10, u: 'Hz', dp: 0 },
-  rateBaro: { label: 'Sample rate', path: ['rate'], min: 5, max: 100, step: 5, u: 'Hz', dp: 0 },
-  rateFix: { label: 'Update rate', path: ['rate'], min: 1, max: 200, step: 1, u: 'Hz', dp: 0 },
-  latImu: { label: 'Delay', path: ['latency'], min: 0, max: 50, step: 0.5, u: 'ms', dp: 1 },
-  lat: { label: 'Delay', hmax: 2000,  path: ['latency'], min: 0, max: 300, step: 1, u: 'ms', dp: 0 },
-  gyroNoise: { label: 'Gyro noise', path: ['gyroNoise'], min: 0, max: 1, step: 0.01, u: '°/s', dp: 2 },
-  gyroBias: { label: 'Gyro turn-on bias (σ)', path: ['gyroBias'], min: 0, max: 5, step: 0.05, u: '°/s', dp: 2 },
-  scaleErr: { label: 'Scale error (σ)', path: ['scaleErr'], min: 0, max: 0.05, step: 0.001, u: '%', dp: 1, k: 100 },
-  misalign: { label: 'Axis misalignment (σ)', path: ['misalign'], min: 0, max: 2, step: 0.05, u: '°', dp: 2 },
-  gyroDrift: { label: 'Gyro bias drift', path: ['gyroDrift'], min: 0, max: 0.2, step: 0.005, u: '°/s/√s', dp: 3 },
-  accNoise: { label: 'Accel noise', path: ['accNoise'], min: 0, max: 0.5, step: 0.01, u: 'm/s²', dp: 2 },
-  accBias: { label: 'Accel bias (σ)', path: ['accBias'], min: 0, max: 0.5, step: 0.01, u: 'm/s²', dp: 2 },
-  vib: { label: 'Vibration pickup (mounting)', path: ['vib'], min: 0, max: 3, step: 0.1, u: '×', dp: 1 },
-  magNoise: { label: 'Noise', path: ['noise'], min: 0, max: 0.1, step: 0.002, u: '% of field', dp: 1, k: 100 },
-  softIron: { label: 'Soft-iron distortion (σ)', path: ['softIron'], min: 0, max: 0.3, step: 0.005, u: '%', dp: 1, k: 100 },
-  hardIron: { label: 'Hard-iron offset (σ)', path: ['hardIron'], min: 0, max: 0.5, step: 0.01, u: '% of field', dp: 0, k: 100 },
-  interference: { label: 'Motor interference', path: ['interference'], min: 0, max: 3, step: 0.1, u: '×', dp: 1 },
-  baroNoise: { label: 'Noise', path: ['noise'], min: 0, max: 0.5, step: 0.01, u: 'm', dp: 2 },
-  baroDrift: { label: 'Drift', path: ['drift'], min: 0, max: 0.05, step: 0.001, u: 'm/√s', dp: 3 },
-  fixNoise: { label: 'Noise', path: ['noise'], min: 0, max: 1, step: 0.001, u: 'm', dp: 3 },
-  wander: { label: 'Wandering error (σ)', path: ['wander'], min: 0, max: 3, step: 0.01, u: 'm', dp: 2 },
-  rateFlow: { label: 'Sample rate', path: ['rate'], min: 10, max: 400, step: 10, u: 'Hz', dp: 0 },
-  rateTof: { label: 'Sample rate', path: ['rate'], min: 1, max: 18, step: 1, u: 'Hz', dp: 0 },
-  flowNoise: { label: 'Flow noise (good texture)', path: ['noise'], min: 0, max: 0.3, step: 0.005, u: 'rad/s', dp: 3 },
-  flowScale: { label: 'Scale error (σ)', path: ['scale'], min: 0, max: 0.1, step: 0.005, u: '%', dp: 1, k: 100 },
-  flowMax: { label: 'Max flow rate', path: ['maxRate'], min: 1, max: 15, step: 0.5, u: 'rad/s', dp: 1 },
-  rangeMax: { label: 'Rangefinder max range', path: ['maxRange'], min: 0.5, max: 40, step: 0.5, u: 'm', dp: 1 },
-  rangeNoise: { label: 'Rangefinder noise', path: ['rangeNoise'], min: 0, max: 0.1, step: 0.002, u: 'm', dp: 3 },
-  velNoise: { label: 'Velocity noise', path: ['velNoise'], min: 0, max: 0.5, step: 0.01, u: 'm/s', dp: 2 },
 };
-const FIX_TUNED = ['rateFix', 'lat', 'fixNoise', 'wander', 'velNoise'];
 const getP = (o, p) => p.reduce((a, k) => a[k], o);
 function setP(o, p, v) { const last = p[p.length - 1]; p.slice(0, -1).reduce((a, k) => a[k], o)[last] = v; }
 let openSet = new Set();
@@ -100,6 +68,20 @@ const ROD_PRESETS = [['down', 'Straight down', 0, -90], ['fwd', 'Forward', 0, 0]
 const near = (a, b) => Math.abs(((a - b + 540) % 360) - 180) < 0.5;
 function presetOf(list, az, el) { const p = list.find(([k, , a, e]) => k !== 'custom' && Math.abs(el - e) < 0.5 && (Math.abs(e) > 89.5 || near(az, a))); return p ? p[0] : 'custom'; }
 function linkPointing(l) { const k = presetOf(ROD_PRESETS, l.az, l.el); return k === 'custom' ? `${l.az}° / ${l.el}°` : ROD_PRESETS.find(p => p[0] === k)[1].toLowerCase(); }
+// A sensor's line, from its type's summary: {name} a setting as its field shows it, {name!} as it is, {?name|text} text
+// when the setting is on, {preset} the preset's name, {unknown} when the controller doesn't know its mount, {pos} where.
+function sensorSummary(c, pos) {
+  const T = sensorTypeOf(c); if (!T) return (c.stype || c.kind) + ' (type not installed) · ' + pos;
+  const field = name => (T.fields || []).find(f => f.path && f.path[0] === name);
+  return String(T.summary || '{rate!} Hz{unknown} · {pos}').replace(/\{(\?)?(\w+)(!)?(?:\|([^}]*))?\}/g, (m, cond, name, raw, text) => {
+    if (cond) return c[name] ? text || '' : '';
+    if (name === 'pos') return pos;
+    if (name === 'unknown') return c.known ? '' : ' · mount unknown';
+    if (name === 'preset') { const P = T.presets, v = P && c[P.param]; return !P ? '' : v === 'custom' ? P.custom || 'Custom' : (P.choices[v] || {}).label || String(v); }
+    const v = c[name], f = field(name);
+    return raw || typeof v !== 'number' || !f ? String(v) : (v * (f.k || 1)).toFixed(f.dp ?? 2);
+  });
+}
 function summary(c) {
   const on = parentOf(c), p = `(${c.pos[0].toFixed(2)}, ${c.pos[1].toFixed(2)}, ${c.pos[2].toFixed(2)})` + (on ? ` · on ${on.name}` : '');
   if (c.type === 'link') { const n = descendants(c).length; return `${Math.round(c.length * 100)} cm · ${linkPointing(c)} · carries ${n}${on ? ' · on ' + on.name : ''}`; }
@@ -108,14 +90,7 @@ function summary(c) {
   if (c.type === 'mass' && isWing(c)) return `${c.mass.toFixed(2)} kg wing · span ${c.size[1].toFixed(2)} m · chord ${c.size[0].toFixed(2)} m · ${(c.inc || 0).toFixed(1)}° · ${p}`;
   if (c.type === 'mass') return `${c.mass.toFixed(2)} kg ${c.battery ? 'battery' : c.camera ? 'camera' : c.model ? (PART_CATEGORIES[c.category] || 'Payload').toLowerCase() : c.shape}${c.known ? '' : ' · unknown'} · ${p}`;
   if (c.type === 'latch') { const n = descendants(c).length; return `${c.closed ? 'closed' : 'open'} at take-off · holds ${n} part${n === 1 ? '' : 's'} · reach ${Math.round((c.reach ?? 0.08) * 100)} cm · ${p}`; }
-  if (c.type === 'sensor') {
-    const u = (c.known ? '' : ' · mount unknown'), g = Math.round(c.mass * 1000) + ' g · ';
-    if (c.kind === 'imu') return `${g}${c.rate} Hz · gyro ±${c.gyroNoise.toFixed(2)}°/s${u} · ${p}`;
-    if (c.kind === 'mag') return `${g}${c.rate} Hz · ×${c.interference.toFixed(1)} interference${u} · ${p}`;
-    if (c.kind === 'baro') return `${g}${c.rate} Hz · ±${c.noise.toFixed(2)} m${u} · ${p}`;
-    if (c.kind === 'flow' || c.kind === 'tof') return `${g}${c.rate} Hz · range ${c.maxRange} m${u} · ${p}`;
-    return g + `${c.quality === 'custom' ? 'Custom' : FIX_QUALITY[c.quality].label} · ${c.rate} Hz · ${c.latency} ms${c.dropout ? ' · no fix' : ''}${u}`;
-  }
+  if (c.type === 'sensor') return Math.round(c.mass * 1000) + ' g · ' + sensorSummary(c, p);
   return `${c.mass.toFixed(2)} kg on ${c.length.toFixed(2)} m${c.known ? '' : ' · unknown'}`;
 }
 // A labelled value with a slider and a box you can type into. The slider covers the usual range;
@@ -139,14 +114,13 @@ function hingeFields(c, rerender) {
     if (!cardRefresh.has(c.id)) cardRefresh.set(c.id, []); cardRefresh.get(c.id).push(r.refresh);
     return r.node;
   };
-  return [el('div', { class: 'field stack' }, el('span', { class: 'flab', text: 'Swings' }), seg),
+  return [el('div', { class: 'field stack core-f' }, el('span', { class: 'flab', text: 'Swings' }), seg),
     f('swingdeg', 'Swing direction', -180, 180, () => swingOf(c).swing, v => setSwing(c, v)),
     f('swinglean', 'Hinge lean (cone sweep)', -80, 80, () => swingOf(c).lean, v => setSwing(c, swingOf(c).swing, v)),
     el('p', { class: 'hint', text: `Which way it swings what it carries. Relative to ${mountName(c)}: 0° swings toward ${swingRefName(c)}, and it stays that way when ${mountName(c)} moves.` })];
 }
 const cardRefresh = new Map();   // component id -> functions that redraw its open card's values
-function slider(c, key) {
-  const d = FD[key];
+function slider(c, key, d = FD[key]) {   // (d: the field, when it isn't one of FD's: a sensor type's)
   const f = numField(`f-${c.id}-${key}`, d, () => getP(c, d.path), v => { setP(c, d.path, v); edited(c, key); });
   if (!cardRefresh.has(c.id)) cardRefresh.set(c.id, []); cardRefresh.get(c.id).push(f.refresh);
   return f.node;
@@ -165,6 +139,20 @@ function propInfo(c) {
 function refreshCard(c) {
   for (const f of cardRefresh.get(c.id) || []) f();
   const s = document.querySelector(`[data-id="${c.id}"] .comp-sum`); if (s) s.textContent = summary(c);
+}
+// A sensor's own fields, as its type lists them: a preset choice first (the position fix's GPS, RTK …), its hints, where
+// it is and, if it has axes, how it's turned; then each field: a slider, a choice, or a switch.
+function sensorFields(c, T, pos) {
+  const out = [], P = T.presets;
+  if (P) out.push(selectF(c, P.param, P.label || 'Type', [...Object.entries(P.choices).map(([k, p]) => [k, p.label]), ['custom', P.custom || 'Custom']], () => {
+    if (c[P.param] !== 'custom') Object.assign(c, sensorPresetValues(sensorTypeId(c), c[P.param])); rerender(); save();
+  }));
+  if (T.hint) out.push(el('p', { class: 'hint', text: T.hint }));
+  if (T.posHint) out.push(el('p', { class: 'hint', text: T.posHint }));
+  out.push(pos);
+  if (T.axes) out.push(physF(el('div', { class: 'subgrid' }, slider(c, 'mr'), slider(c, 'mp'), slider(c, 'my'))));
+  for (const f of T.fields || []) out.push(f.check ? checkF(c, f.id, f.check) : f.choices ? selectF(c, f.id, f.label, f.choices) : slider(c, f.id, f));
+  return out;
 }
 function selectF(c, key, label, opts, onchg) {
   const id = `f-${c.id}-${key}`; const s = UI.select( { id });
@@ -193,7 +181,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
   for (const [v, t] of holders) { const o = el('option', { value: v, text: t }); if (String(c.parent ?? '') + (c.parentPoint ? '|' + c.parentPoint : '') === v) o.selected = true; asel.append(o); }
   asel.addEventListener('change', () => { partChooseMount(c, asel.value); if (c.type === 'hang') reseatPend(c); structural(); });
   b.append(physF(el('div', { class: 'field' }, el('label', { for: aid, text: 'Attached to' }), asel)));
-  const own = partOwnMountField(c); if (own) b.append(physF(own));
+  const own = partOwnMountField(c); if (own) { own.classList.add('core-f'); b.append(physF(own)); }
   const pos = physF(el('div', { class: 'subgrid' }, slider(c, 'x'), slider(c, 'y'), slider(c, 'z')));
   if (parentOf(c) || isHolder(c)) b.append(el('p', { class: 'hint phys-f', text: 'Positions are body axes with every servo at 0°; the servos above a part carry it from there. Moving or turning a servo or rod carries what\'s on it.' }));
   const presetSel = (list, kAz, kEl, label) => {   // quick directions, with the exact angles below
@@ -204,7 +192,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
   };
   const spinSel = () => selectF(c, 'spin', 'Spin, facing the prop', [[1, 'CCW'], [-1, 'CW']]);
   const pushSel = () => selectF(c, 'push', 'Prop', [['false', 'Pulls (tractor)'], ['true', 'Pushes (pusher)']], rerender);
-  const rerender = () => keepFocus(() => { for (const n of document.querySelectorAll(`[data-id="${c.id}"]`)) n.replaceWith(compCard(c, n.dataset.only ? { only: n.dataset.only, bare: true } : undefined)); });
+  const rerender = () => keepFocus(() => { for (const n of document.querySelectorAll(`[data-id="${c.id}"]`)) n.replaceWith(compCard(c, n.dataset.only ? { only: n.dataset.only, bare: true } : undefined)); moreSync(); });
   if (c.type === 'motor') {
     b.append(pos, slider(c, 'tilt'), slider(c, 'az'), slider(c, 'tmax'), slider(c, 'prop'), pushSel(), spinSel(), selectF(c, 'pitch', 'Blade pitch', [['fixed', 'Fixed: speed sets thrust'], ['collective', 'Collective: governed speed, pitch sets thrust']]), slider(c, 'tau'), slider(c, 'fm'), propInfo(c), slider(c, 'mass'), slider(c, 'health'), checkF(c, 'healthKnown', 'Controller knows the health'),
       el('span', { class: 'lbl', text: 'Heat, sensing and failure' }),
@@ -232,7 +220,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
       el('span', { class: 'lbl', text: 'Base' }), pos, presetSel(ROD_PRESETS, 'az', 'el', 'Points'), slider(c, 'laz'), slider(c, 'lel'), slider(c, 'lroll'), slider(c, 'llen'), slider(c, 'mass'),
       checkF(c, 'known', 'Controller knows this rod\'s mass'));
   } else if (c.type === 'mass') {
-    if (c.model) b.append(physF(slider(c, 'mass')), pos, physF(partModelFields(c)));
+    if (c.model) { const m = physF(partModelFields(c)); m.classList.add('core-f'); b.append(physF(slider(c, 'mass')), pos, m); }
     else b.append(physF(selectF(c, 'aero', 'In the air', [['prism', 'Prism: blunt (drag)'], ['wing', 'Wing: lift and drag']], () => { if (c.aero === 'wing') c.shape = 'box'; edited(c, 'shape'); rerender(); })));
     if (!c.model && isWing(c)) b.append(slider(c, 'mass'), pos, el('div', { class: 'subgrid' }, slider(c, 'wchord'), slider(c, 'wspan'), slider(c, 'wthick')), slider(c, 'inc'),
       el('p', { class: 'hint', text: 'Chord along X (the leading edge forward), span along Y. It lifts as the air meets it at an angle, stalls past about 15°, and catches the wind and the rotors\' wash (the Wing lift and drag formula). On a servo set by you, it is a flap, a tilting wing or an air brake. The flight computers aren\'t told about it: to them it\'s an oddly shaped body.' }));
@@ -267,21 +255,10 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
       pos, slider(c, 'lreach'), slider(c, 'ltravel'), slider(c, 'lmass'), checkF(c, 'closed', 'Closed at take-off'), checkF(c, 'sense', 'Load switch: it can tell when something hangs from it'),
       el('p', { class: 'hint', text: 'A hook, gripper or electromagnet that a board running the Cargo task opens and closes (Computers tab). Half open, what it holds falls; closed again, it holds whatever loose thing has its top within reach of the hook, snapped under it. The buttons on the view (G) send the command, up the radio when the drone has one.' }));
   } else if (c.type === 'sensor') {
-    const mount = physF(el('div', { class: 'subgrid' }, slider(c, 'mr'), slider(c, 'mp'), slider(c, 'my')));
-    if (c.kind === 'imu') b.append(pos, mount, slider(c, 'rateImu'), slider(c, 'latImu'), slider(c, 'gyroNoise'), slider(c, 'gyroBias'), slider(c, 'gyroDrift'),
-      selectF(c, 'gyroRange', 'Gyro range', [[250, '±250 °/s'], [500, '±500 °/s'], [1000, '±1000 °/s'], [2000, '±2000 °/s']]),
-      slider(c, 'accNoise'), slider(c, 'accBias'), selectF(c, 'accRange', 'Accel range', [[2, '±2 g'], [4, '±4 g'], [8, '±8 g'], [16, '±16 g']]), slider(c, 'scaleErr'), slider(c, 'misalign'), slider(c, 'vib'));
-    else if (c.kind === 'mag') b.append(pos, mount, slider(c, 'rateMag'), slider(c, 'lat'), slider(c, 'magNoise'), slider(c, 'hardIron'), slider(c, 'softIron'), slider(c, 'interference'));
-    else if (c.kind === 'baro') b.append(pos, slider(c, 'rateBaro'), slider(c, 'lat'), slider(c, 'baroNoise'), slider(c, 'baroDrift'));
-    else if (c.kind === 'flow') b.append(el('p', { class: 'hint', text: 'Looks along its own −Z (down, with no mount rotation).' }), pos, mount, slider(c, 'rateFlow'), slider(c, 'lat'), slider(c, 'flowNoise'), slider(c, 'flowScale'), slider(c, 'flowMax'), slider(c, 'rangeMax'), slider(c, 'rangeNoise'));
-    else if (c.kind === 'tof') b.append(el('p', { class: 'hint', text: 'Measures distance along its own −Z axis (down with no mount rotation).' }), pos, mount, slider(c, 'rateTof'), slider(c, 'lat'), slider(c, 'rangeMax'), slider(c, 'rangeNoise'));
-    else {
-      const q = selectF(c, 'quality', 'Type', [['gps', 'GPS'], ['rtk', 'RTK GPS'], ['mocap', 'Motion capture'], ['custom', 'Custom']], () => {
-        if (c.quality !== 'custom') Object.assign(c, fixDefaults(c.quality)); rerender(); save();
-      });
-      b.append(q, el('p', { class: 'hint', text: 'Antenna or marker position:' }), pos, slider(c, 'rateFix'), slider(c, 'lat'), slider(c, 'fixNoise'), slider(c, 'wander'), slider(c, 'velNoise'), checkF(c, 'dropout', 'Signal lost (no fix)'));
-    }
-    b.append(physF(slider(c, 'smass')), physF(checkF(c, 'known', c.kind === 'baro' ? 'Controller knows the position' : c.kind === 'fix' ? 'Controller knows the antenna position' : 'Controller knows the position and mount')));
+    const T = sensorTypeOf(c);
+    if (T) b.append(...sensorFields(c, T, pos));
+    else b.append(el('p', { class: 'hint bad core-f', text: 'Its type (' + (c.stype || c.kind) + ') isn\'t installed: add it to the library to edit it.' }), pos);
+    b.append(physF(slider(c, 'smass')), physF(checkF(c, 'known', T && T.known || 'Controller knows the position')));
   } else {
     b.append(el('p', { class: 'hint', text: 'Attachment point:' }), pos, slider(c, 'cable'), slider(c, 'mass'), checkF(c, 'known', 'Controller knows the static load'));
   }
@@ -289,9 +266,41 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
   if (c.type === 'motor' && (flightMotor(c).kind !== 'generic' || c.propPhysics?.rows)) {
     for (const key of ['tmax', 'tau']) b.querySelectorAll(`[id^="f-${c.id}-${key}"]`).forEach(input => { input.disabled = true; input.title = 'Derived by the fixed physical model'; });
   }
-  b.append(physF(partMassFields(c)));
-  if (only) for (const n of [...b.children]) if (n.classList.contains('phys-f') !== (only === 'phys')) n.remove();
+  { const m = physF(partMassFields(c)); if (c.model) m.classList.add('core-f'); b.append(m); }   // (an imported model's mounting points are set as it goes on: in view)
+  partTagCore(c, b);
+  if (!only && b.querySelector(':scope>.more-f')) b.append(el('div', { class: 'core-f dactions' }, moreButton(() => c.name, () => [...document.querySelectorAll(`[data-id="${c.id}"]`)], 'more-' + c.id)));
+  // Computers splits it: its own settings in view ('part', with every detailed one for the dialog), its core
+  // physical ones behind Edit physical properties ('phys')
+  if (only) for (const n of [...b.children]) { const phys = n.classList.contains('phys-f'), more = n.classList.contains('more-f'); if (only === 'phys' ? !phys || more : phys && !more) n.remove(); }
   return b;
+}
+// What a part's card keeps in view: the fields named here (a sensor's: those its type marks core), and anything marked
+// core-f. The rest is marked more-f, for Detailed settings (ui-components.js MORE).
+const PART_CORE = {
+  motor: 'parent x y z tilt az tmax prop spin',
+  joint: 'parent x y z mode manual range',
+  link: 'parent x y z az llen mass',
+  mass: 'parent aero shape mass x y z lx ly lz radius length wchord wspan wthick inc battery camera',
+  latch: 'parent x y z closed',
+  hang: 'parent x y z cable mass',
+  sensor: 'parent x y z mr mp my smass',
+};
+function partTagCore(c, b) {
+  const T = c.type === 'sensor' && sensorTypeOf(c);
+  const keys = new Set(['name', ...(PART_CORE[c.type] || '').split(' '), ...(T ? [...(T.fields || []).filter(f => f.core).map(f => f.id), ...(T.presets ? [T.presets.param] : [])] : [])]);
+  const pre = `f-${c.id}-`, keyOf = id => id.startsWith(pre) ? id.slice(pre.length).split('-')[0] : null;
+  for (const n of b.children) {
+    if (n.classList.contains('core-f') || n.classList.contains('more-f') || n.classList.contains('lbl')) continue;
+    const ids = [n, ...n.querySelectorAll('[id]')].map(x => x.id).filter(Boolean);
+    n.classList.add(ids.some(id => keys.has(keyOf(id))) ? 'core-f' : 'more-f');
+  }
+  // a heading goes with what it heads: in view over its core fields, a copy over the rest in the dialog
+  for (const h of [...b.querySelectorAll(':scope>.lbl')]) {
+    const group = []; for (let n = h.nextElementSibling; n && !n.classList.contains('lbl'); n = n.nextElementSibling) group.push(n);
+    const core = group.some(n => n.classList.contains('core-f')), more = group.find(n => n.classList.contains('more-f'));
+    if (core && more) { const k = h.cloneNode(true); k.classList.add('more-f'); k.classList.toggle('phys-f', more.classList.contains('phys-f')); more.before(k); }
+    h.classList.add(core || !more ? 'core-f' : 'more-f'); if (!core && more) h.classList.toggle('phys-f', more.classList.contains('phys-f'));
+  }
 }
 function compCard(c, opt) {
   if (opt && opt.only) {   // half of the editor, without its header (Computers: the row above already names it)
@@ -373,8 +382,9 @@ function edited(c, key) {
     c.batteryAutoMass = false; const checkbox = document.getElementById(`physics-${c.id}-auto`); if (checkbox) checkbox.checked = false;
   }
   undoKey = `${c.id}:${key}`;   // repeated edits to the same field (a slider or handle drag) are one undo step
-  if (c.type === 'sensor' && c.kind === 'fix' && FIX_TUNED.includes(key) && c.quality !== 'custom') {
-    c.quality = 'custom'; const q = document.getElementById(`f-${c.id}-quality`); if (q) q.value = 'custom';
+  const P = c.type === 'sensor' && (sensorTypeOf(c) || {}).presets;   // (a setting a preset fills, changed: no longer that preset)
+  if (P && c[P.param] !== 'custom' && (sensorTypeOf(c).fields || []).some(f => f.id === key && f.preset)) {
+    c[P.param] = 'custom'; const q = document.getElementById(`f-${c.id}-${P.param}`); if (q) q.value = 'custom';
   }
   if (isHolder(c)) carryAlong(c);
   recomputeProps(); if (c.type === 'hang' && (key === 'cable' || key === 'x' || key === 'y' || key === 'z')) reseatPend(c);
@@ -419,9 +429,9 @@ function addComp(type, place = null) {
   else if (type === 'latch') c = mkLatch('Latch ' + n, 0, 0, -0.04);
   else if (type === 'wing') c = mkMass('Wing ' + (cfg.comps.filter(x => isWing(x)).length + 1), 0, 0, 0.06, { shape: 'box', size: [0.1, 0.7, 0.01], mass: 0.06, aero: 'wing', inc: 6 });
   else {
-    const k = cfg.comps.filter(x => x.type === 'sensor' && x.kind === type).length + 1;
-    const at = { imu: [0.05, 0, 0.01], mag: [0.1, 0, 0.05], baro: [-0.03, -0.02, 0.005], fix: [-0.05, 0, 0.09], flow: [0, -0.03, -0.03], tof: [0, 0.03, -0.03] }[type];
-    c = mkSensor(type, SENSOR_KINDS[type] + ' ' + k, ...at);
+    const T = sensorType(type); if (!T) return null;   // (a sensor type's id: where its type says it goes at first)
+    const k = cfg.comps.filter(x => x.type === 'sensor' && sensorTypeId(x) === type).length + 1;
+    c = mkSensor(type, T.label + ' ' + k, ...(T.place || [0, 0, 0.01]));
   }
   cfg.comps.push(c); placeNew(root || c, place);
   openSet.clear(); openSet.add(c.id); for (let p = parentOf(c); p; p = parentOf(p)) foldSet.delete(p.id);   // (open, and what it's on unfolded)
@@ -923,6 +933,7 @@ const LS = 'drone-force-bench-v1';
 function save() {
   if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected && !fleet.restoring) { fleetSave(); return; }
   cfg.environment = flightEnvironment();
+  if (typeof typesUsedBy === 'function') { const C = computers(), T = typesUsedBy(C, cfg.comps); if (T) C.types = T; else delete C.types; }   // (a design carries its own types)
   if (typeof swFollowDesign === 'function') swFollowDesign();   // (its program's constants that are the design's settings)
   if (typeof markDesign === 'function') markDesign();   // undo history and "unsaved changes" (designs.js)
   try {
@@ -943,9 +954,11 @@ function migrateComps(comps) {
     if (c.type === 'joint' && !c.failMode) c.failMode = 'jam';
     if (c.type === 'link' && c.roll == null) c.roll = 0;
     if (c.type === 'joint' && c.torque == null) c.torque = 0.8;
-    if (c.type === 'sensor' && c.kind === 'imu') { if (c.scaleErr == null) c.scaleErr = 0.005; if (c.misalign == null) c.misalign = 0.2; }
-    if (c.type === 'sensor' && c.kind === 'mag' && c.softIron == null) c.softIron = 0.03;
-    if (c.type === 'sensor' && !(c.mass > 0)) c.mass = SENSOR_MASS[c.kind] || 0.003;   // saved when sensors weighed nothing
+    if (c.type === 'sensor') {   // saved before a setting of its type existed (an IMU's scale error, a compass's soft iron …), or weighing nothing
+      const T = sensorTypeOf(c);
+      if (T) for (const [k, v] of Object.entries(T.params)) if (c[k] == null) c[k] = JSON.parse(JSON.stringify(v));
+      if (!(c.mass > 0)) c.mass = T && T.mass || 0.003;
+    }
     if (c.type === 'joint' && !(c.mass > 0)) c.mass = 0.015;
     if (c.type === 'motor' && c.fm == null) c.fm = 0.6;
     if (c.type === 'joint' && c.hingeEl == null) c.hingeEl = 0;

@@ -1,5 +1,5 @@
 'use strict';
-// The IMU's Sensor calibration (Computers → Calibration, step 1): the IMU's mount and its accelerometer's offsets and gains, from
+// The IMU's Sensor calibration (Tuning → Calibration, step 1): the IMU's mount and its accelerometer's offsets and gains, from
 // still poses (the maths: sensor-cal.js). Each Measure asks the flight controller for "imucal": on the real drone over
 // the drone link as "esp32 imucal" (dfb_pi passes it on; the ESP32's runtime answers as a report, "esp32: imucal …"),
 // in the simulator as the drone card's typed commands go (cardTextOut). It averages a second of its IMU as the chip

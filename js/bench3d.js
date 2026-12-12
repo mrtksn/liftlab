@@ -10,16 +10,9 @@ const bench = { on: false, want: true, wasEdit: false, view: null, phys: null, h
   items: new Map(), wires: [], group: null, ghosts: [], layer: null, labels: [], zoom: null, dirty: true, hoverBox: null, sig: '' };
 
 // What each kind of board looks like when it has no part of its own on the airframe [m], what Put it on the airframe
-// weighs [kg], and its plate's colour.
-const BENCH_BODY = {
-  esp32: { size: [0.052, 0.028, 0.012], mass: 0.009, plate: '#22303f' },
-  s3: { size: [0.063, 0.026, 0.012], mass: 0.011, plate: '#22303f' },
-  c3: { size: [0.023, 0.018, 0.006], mass: 0.002, plate: '#262c34' },
-  pizero: { size: [0.065, 0.030, 0.005], mass: 0.009, plate: '#2e7a45' },
-  pizero2: { size: [0.065, 0.030, 0.005], mass: 0.010, plate: '#2e7a45' },
-  pi4: { size: [0.085, 0.056, 0.017], mass: 0.046, plate: '#2e7a45' },
-  mac: { size: [0.12, 0.08, 0.008], mass: 0, plate: '#5b6470' },
-};
+// weighs [kg], and its plate's colour: its type's body (types.js).
+const BENCH_BODY = typesTable('benchBody');
+const boardCsi = b => (boardLinux(b.kind) || {}).camera === 'csi';   // (a board with a camera socket: its type says)
 const benchBody = kind => BENCH_BODY[kind] || BENCH_BODY.esp32;
 
 // Electronics: what the Computers tab manages rather than the Airframe tab. Sensors always; a rigid mass when it says so
@@ -61,7 +54,7 @@ function linkBoardBody(b, id) {   // this part is that board ('' : no part)
   undoKey = 'boardbody' + b.id; structural(); if (typeof renderComputers === 'function') renderComputers(true);
 }
 const benchSizeOf = c => {
-  if (c.type === 'sensor') return ({ imu: [0.022, 0.022, 0.008], mag: [0.016, 0.016, 0.006], baro: [0.014, 0.014, 0.01], fix: [0.03, 0.03, 0.008], flow: [0.02, 0.02, 0.012], tof: [0.02, 0.013, 0.00665] })[c.kind] || [0.02, 0.02, 0.01];
+  if (c.type === 'sensor') return ((sensorTypeOf(c) || {}).body || {}).size || [0.02, 0.02, 0.01];   // (its type's board size)
   if (c.type === 'mass' && !c.model) return c.shape === 'sphere' ? [2 * c.radius, 2 * c.radius, 2 * c.radius] : c.shape === 'cylinder' ? [2 * c.radius, 2 * c.radius, c.length] : c.size.slice();
   if (c.type === 'motor') { const r = propR(c); return [2 * r, 2 * r, 0.03]; }
   return [0.04, 0.03, 0.03];
@@ -73,10 +66,10 @@ const benchSizeOf = c => {
 function csiOwner(C,c,comps=cfg.comps) {
   if (c.type==='sensor' && c.kind==='flow' && hardwarePart(C,c,comps).driver==='picam') {
     const b=hardwareOwner(C,c);
-    return b?.kind.startsWith('pi') ? b : null;
+    return b && boardCsi(b) ? b : null;
   }
   if (c.type!=='mass' || !c.camera) return null;
-  return C.boards.find(b=>b.kind.startsWith('pi') &&
+  return C.boards.find(b=>boardCsi(b) &&
     (c.csiBoardId!=null ? b.id===c.csiBoardId : boardBodyOf(b,comps)===c)) || null;
 }
 // A Pi camera configured for flow can also have a camera part for video
@@ -89,7 +82,7 @@ function sharedFlowCamera(C,c,comps=cfg.comps) {
   return modules.length===1 ? modules[0] : null;
 }
 function combinedPiCamera(C,b,comps=cfg.comps) {
-  if (!b.kind?.startsWith('pi')) return null;
+  if (!b.kind || !boardCsi(b)) return null;
   const c=boardBodyOf(b,comps);
   return c?.camera ? c : null;
 }
@@ -187,7 +180,7 @@ function benchWires(C = computers(), comps = cfg.comps) {
   const pinName = (b, g) => { const s = typeof boardGpioShort === 'function' ? boardGpioShort(C, b, g) : 'GPIO ' + g; return /^\d+$/.test(s) ? 'GPIO ' + s : s; };
   for (const b of C.boards) {
     const claims = typeof hardwarePinClaims === 'function' ? hardwarePinClaims(C, comps, b) : [];
-    const i2c = comps.filter(c => c.type === 'sensor' && I2C_SENSOR_KINDS.includes(c.kind) && hardwareOwner(C, c) === b);
+    const i2c = comps.filter(c => sensorOnI2c(c) && hardwareOwner(C, c) === b);
     // Keep the supply and return connections that the board pinout used to
     // label over the model. A switched IMU already has its own power wire.
     const rail = (c,pin,kind,name) => put({key:bk(b),pin},{key:pk(c),pin:null},kind,
@@ -288,7 +281,7 @@ function benchPcb(C, b, dims) {
   }
   for (const [k, fn] of [['3v3', '3v3'], ['5v', '5v'], ['gnd', 'gnd']]) if (!pins.has(k)) pins.set(k, { at: new THREE.Vector3(-L / 2 + 0.004, 0, top + 0.002), col: 0, label: fn.toUpperCase() });
   g.userData.pinTargets = pins; g.userData.size = [L, W]; g.userData.alongX = alongX;
-  const socket=b.kind.startsWith('pi') ? piConnector(g,L,W,b.kind.startsWith('pizero')) : null;
+  const socket=boardCsi(b) ? piConnector(g,L,W,!!benchBody(b.kind).zeroCamera) : null;
   return { g, pins, socket };
 }
 
@@ -410,7 +403,7 @@ function benchRebuild() {
   for (const b of C.boards) {
     const combined=combinedPiCamera(C,b,comps);
     const body = combined ? null : boardBodyOf(b, comps), pg = body && pickGroups.get(body.id), boxy = body && !body.model && body.shape === 'box';
-    const dims = boxy && !b.kind.startsWith('pizero') ? body.size : benchBody(b.kind).size, pcb = benchPcb(C, b, dims);
+    const dims = boxy && !benchBody(b.kind).fixedSize ? body.size : benchBody(b.kind).size, pcb = benchPcb(C, b, dims);
     let obj;
     if (pg) {
       obj = pg;
@@ -893,8 +886,10 @@ function benchBoardView(selected) {
       if(shared.length)guide.append(el('p',{class:'gpio-impact',text:shared.join(' ')}));
     }else if(editing)guide.append(gpioGuide(editing,draft.value,draft.design));
     else guide.textContent='Select a signal connection or a wired GPIO to edit it.';
-    if(w.view.kind==='link'&&['tx','rx'].includes(w.kind)&&boards.some(b=>b.it.board?.kind.startsWith('pi'))){
-      guide.append(el('p',{class:'gpio-impact',text:'Pi UART is fixed for /dev/serial0 in LiftLab. TX uses GPIO 14 (pin 8) and RX uses GPIO 15 (pin 10).'}));
+    const U=w.view.kind==='link'&&['tx','rx'].includes(w.kind)&&boards.map(b=>b.it.board&&(boardLinux(b.it.board.kind)||{}).uart).find(Boolean);
+    if(U){   // a Linux board's serial port is its type's, not a choice
+      const pinOf=(b,g)=>{const s=typeof boardGpioName==='function'&&boardGpioName(computers(),b,g);const m=/pin (\d+)/.exec(s||'');return m?' (pin '+m[1]+')':'';},B=boards.find(b=>b.it.board&&boardLinux(b.it.board.kind)).it.board;
+      guide.append(el('p',{class:'gpio-impact',text:B.name+'\'s UART is fixed for '+U.port+' in LiftLab. TX uses GPIO '+U.tx+pinOf(B,U.tx)+' and RX uses GPIO '+U.rx+pinOf(B,U.rx)+'.'}));
     }
     const vertical=plate.turns%2===1;
     let reversed=plate.swapped;

@@ -147,7 +147,7 @@ window.liftlabLab = {
   saveKnob(name, value) { const k = LAB.id ? knobSavable(name) : null; return k ? knobSaveAt(k, value) : null; },
   why() { const st = runtimeState(); return st ? st.join(': ') : 'the design has no program yet: write one here and Save'; },
   close: closeFcLab,
-  calibrate() { closeFcLab(); calOpenSection(); },   // (one Calibration: Computers')
+  calibrate() { closeFcLab(); calOpenSection(); },   // (one Calibration: Tuning's)
   console: () => document.querySelector('#topBar [data-console-open]')?.click(),   // (LiftLab's console, over both)
   // the AI agent's chat (agent-ui.js), drawn in the lab's floating chat while the lab is open; ask: a message from its
   // folded composer, to the chat on screen (else a new one); false when there's no model connected

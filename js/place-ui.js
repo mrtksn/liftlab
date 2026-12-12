@@ -6,8 +6,7 @@
 //   Nothing moves: the new part takes the place where the joint is, and the part keeps its place.
 
 const INSERTABLE = new Set(['latch', 'joint', 'link']);
-const KIND_WORD = { battery: 'battery', motor: 'motor', tilt: 'motor on a servo', joint: 'servo', link: 'rod', mass: 'mass', hang: 'cable mass', wing: 'wing', latch: 'latch',
-  imu: 'IMU', mag: 'compass', baro: 'barometer', fix: 'position fix', flow: 'flow sensor', tof: 'ToF rangefinder' };
+const KIND_WORD = { battery: 'battery', motor: 'motor', tilt: 'motor on a servo', joint: 'servo', link: 'rod', mass: 'mass', hang: 'cable mass', wing: 'wing', latch: 'latch' };   // (a sensor's: its type's word)
 
 // Put a just-made part (c, already in cfg.comps; with its own parts, a motor on a servo) where place says.
 function placeNew(c, place) {
@@ -37,7 +36,7 @@ let placeMenu = null;
 function closePlace() { if (placeMenu) { placeMenu.node.remove(); placeMenu.btn.setAttribute('aria-expanded', 'false'); placeMenu = null; } }
 function openPlace(btn, type, add = place => addComp(type, place)) {
   const again = placeMenu && placeMenu.btn === btn; closePlace(); if (again) return;
-  const word = KIND_WORD[type] || type, ins = INSERTABLE.has(type);
+  const word = KIND_WORD[type] || (sensorType(type) || {}).word || type, ins = INSERTABLE.has(type);
   const box = el('div', { class: 'place-menu', role: 'menu', 'aria-label': 'Where to add the ' + word });
   box.append(el('div', { class: 'place-head', text: `Where does the ${word} go?` }));
   const pick = (label, place, depth, cls) => {

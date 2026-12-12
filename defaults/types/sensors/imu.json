@@ -1,0 +1,250 @@
+{
+ "id": "imu",
+ "label": "IMU",
+ "tag": "IMU",
+ "word": "IMU",
+ "short": "IMU",
+ "kind": "imu",
+ "bus": "i2c",
+ "board": "core",
+ "axes": true,
+ "mass": 0.003,
+ "place": [
+  0.05,
+  0,
+  0.01
+ ],
+ "body": {
+  "size": [
+   0.022,
+   0.022,
+   0.008
+  ]
+ },
+ "known": "Controller knows the position and mount",
+ "summary": "{rate!} Hz · gyro ±{gyroNoise}°/s{unknown} · {pos}",
+ "params": {
+  "rate": 1000,
+  "latency": 0,
+  "gyroNoise": 0.1,
+  "gyroBias": 0.5,
+  "gyroDrift": 0.02,
+  "gyroRange": 2000,
+  "accNoise": 0.05,
+  "accBias": 0.05,
+  "accRange": 16,
+  "scaleErr": 0.005,
+  "misalign": 0.2,
+  "vib": 1
+ },
+ "fields": [
+  {
+   "id": "rateImu",
+   "label": "Sample rate",
+   "hmin": 10,
+   "hmax": 8000,
+   "path": [
+    "rate"
+   ],
+   "min": 50,
+   "max": 2000,
+   "step": 50,
+   "u": "Hz",
+   "dp": 0,
+   "core": true
+  },
+  {
+   "id": "latImu",
+   "label": "Delay",
+   "path": [
+    "latency"
+   ],
+   "min": 0,
+   "max": 50,
+   "step": 0.5,
+   "u": "ms",
+   "dp": 1
+  },
+  {
+   "id": "gyroNoise",
+   "label": "Gyro noise",
+   "path": [
+    "gyroNoise"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "u": "°/s",
+   "dp": 2
+  },
+  {
+   "id": "gyroBias",
+   "label": "Gyro turn-on bias (σ)",
+   "path": [
+    "gyroBias"
+   ],
+   "min": 0,
+   "max": 5,
+   "step": 0.05,
+   "u": "°/s",
+   "dp": 2
+  },
+  {
+   "id": "gyroDrift",
+   "label": "Gyro bias drift",
+   "path": [
+    "gyroDrift"
+   ],
+   "min": 0,
+   "max": 0.2,
+   "step": 0.005,
+   "u": "°/s/√s",
+   "dp": 3
+  },
+  {
+   "id": "gyroRange",
+   "label": "Gyro range",
+   "choices": [
+    [
+     250,
+     "±250 °/s"
+    ],
+    [
+     500,
+     "±500 °/s"
+    ],
+    [
+     1000,
+     "±1000 °/s"
+    ],
+    [
+     2000,
+     "±2000 °/s"
+    ]
+   ]
+  },
+  {
+   "id": "accNoise",
+   "label": "Accel noise",
+   "path": [
+    "accNoise"
+   ],
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "u": "m/s²",
+   "dp": 2
+  },
+  {
+   "id": "accBias",
+   "label": "Accel bias (σ)",
+   "path": [
+    "accBias"
+   ],
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "u": "m/s²",
+   "dp": 2
+  },
+  {
+   "id": "accRange",
+   "label": "Accel range",
+   "choices": [
+    [
+     2,
+     "±2 g"
+    ],
+    [
+     4,
+     "±4 g"
+    ],
+    [
+     8,
+     "±8 g"
+    ],
+    [
+     16,
+     "±16 g"
+    ]
+   ]
+  },
+  {
+   "id": "scaleErr",
+   "label": "Scale error (σ)",
+   "path": [
+    "scaleErr"
+   ],
+   "min": 0,
+   "max": 0.05,
+   "step": 0.001,
+   "u": "%",
+   "dp": 1,
+   "k": 100
+  },
+  {
+   "id": "misalign",
+   "label": "Axis misalignment (σ)",
+   "path": [
+    "misalign"
+   ],
+   "min": 0,
+   "max": 2,
+   "step": 0.05,
+   "u": "°",
+   "dp": 2
+  },
+  {
+   "id": "vib",
+   "label": "Vibration pickup (mounting)",
+   "path": [
+    "vib"
+   ],
+   "min": 0,
+   "max": 3,
+   "step": 0.1,
+   "u": "×",
+   "dp": 1
+  }
+ ],
+ "drivers": {
+  "auto": {
+   "label": "Auto-detect MPU / LIS3DH",
+   "id": 0,
+   "addresses": [
+    0,
+    104,
+    105,
+    24,
+    25
+   ]
+  },
+  "mpu": {
+   "label": "MPU6050 / 6500 / 9250",
+   "id": 1,
+   "addresses": [
+    104,
+    105
+   ]
+  },
+  "lis": {
+   "label": "LIS3DH (accelerometer only)",
+   "id": 2,
+   "addresses": [
+    24,
+    25
+   ]
+  },
+  "custom": {
+   "label": "Custom C driver (rebuild firmware)",
+   "id": 3,
+   "default": 104,
+   "addresses": [
+    "8-119"
+   ]
+  }
+ },
+ "calibrations": [
+  "imu"
+ ]
+}

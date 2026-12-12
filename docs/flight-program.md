@@ -106,7 +106,7 @@ speed, the motors' jitter in climbs and moves went from 3.2 % of the throttle a 
 The recording is 40 log lines. On a bad link some are lost; the chart uses the stretches that came whole, and says to press
 again when there are too few.
 
-Calibrate once. LiftLab's **Computers → Calibration** does it (and puts it in the simulated drone too), or the program
+Calibrate once. LiftLab's **Tuning → Calibration** does it (and puts it in the simulated drone too), or the program
 by itself: disarmed and still, press **Set level** on level ground, then lift the nose 30 to 70° and press
 **Set nose up**. The program logs `levelZ` and `levelX`, and LiftLab sends the program the drone runs straight back
 to it with them in its constants (the console says "keeping levelZ … on the drone"). The ESP32 keeps that program in

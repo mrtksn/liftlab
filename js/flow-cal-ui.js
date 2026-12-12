@@ -1,5 +1,5 @@
 'use strict';
-// The optical flow's calibration, guided (Computers → Calibration, step 3), for whatever sensor measures it: the drone
+// The optical flow's calibration, guided (Tuning → Calibration, step 3), for whatever sensor measures it: the drone
 // is tilted by hand over a patterned floor, and the Pi fits the sensor's readings against the gyro (flow-cal.js). Start
 // gives the Pi the IMU's mount (flowcal start R0 … R8), then `flowcal data` is asked a few times a second: the bars
 // fill, and the step says what's still missing. Apply keeps it in the design: the sensor's turn (its Mount yaw, against
@@ -77,7 +77,7 @@ async function fcalStart() {
     j = FlowCal.judge(fcal.polls);
     if (j.done) { fcal.res = FlowCal.result(d, computers().wiring?.parts?.[fcal.id]?.flowScale || 1); return end(j.say, 'ok'); }
     const t = (performance.now() - t0) / 1000;
-    if (d.age < 0 && t > 4) return end('The Pi hears nothing from the flow sensor. ' + (DEVICE_PROFILES.flow[partWiring(fcalPart()).driver].check || 'Is it wired and powered?'), 'bad');
+    if (d.age < 0 && t > 4) return end('The Pi hears nothing from the flow sensor. ' + ((sensorDrivers(fcalPart())[partWiring(fcalPart()).driver] || {}).check || 'Is it wired and powered?'), 'bad');
     if (t > FCAL_TIME) return end(`Not measured in ${FCAL_TIME} s. ${j.say}`, 'bad');
     fcalNote(j.say, j.tone);
     await new Promise(r => setTimeout(r, 250));

@@ -54,19 +54,20 @@ try{
     compFocus({kind:'power',id:battery.id});benchPhys(battery.id);editNumber(`f-${battery.id}-mass`,.25);   // (a battery's own part is in Computers → Power)assert(battery.batteryAutoMass===false && !document.getElementById(`physics-${battery.id}-auto`).checked,'Manual battery override missing');
     editNumber('batt-capacity',oldCapacity);close(battery.mass,.25);passed.push('Capacity/weight, undo/redo and manual battery override');
     await settle('quadx');compFocus(null);UI_PANELS.editor.select('air');let c=actuators()[0];const unchanged=designSnap();openSet.add(c.id);renderComps();assert(designSnap()===unchanged,'Inspecting motor changed design');
+    document.getElementById('more-'+c.id).click();assert(document.getElementById('moreDlg').open,'Detailed settings did not open');   // (the motor's physical model is under Detailed settings)
     const select=document.getElementById(`physics-${c.id}-kind`);select.value='brushless';select.dispatchEvent(new Event('change',{bubbles:true}));
     const physicalFold=document.getElementById(`physics-${c.id}-fold`);physicalFold.open=true;
     const kvInput=document.getElementById(`physics-${c.id}-kv-n`);kvInput.focus();editNumber(`physics-${c.id}-kv`,1200);assert(document.activeElement===kvInput && physicalFold.open,'Editing model loses focus/disclosure');
     const before=flightMotor(c),oldRadius=c.prop;editNumber(`f-${c.id}-prop`,oldRadius*1.1);const after=flightMotor(c);
     close(before.Ke,after.Ke);close(before.R,after.R);assert(after.Om<before.Om,'Prop change resized fixed motor');
     passed.push('Fixed motor UI and independent prop loading');
-    const editor=document.querySelector(`[data-id="${c.id}"] textarea[aria-label="Measured fixed-pitch prop data"]`);
+    const editor=document.querySelector('#moreDlgBody textarea[aria-label="Measured fixed-pitch prop data"]');
     editor.value='RPM, thrust, torque\n6000, 1, .01\n12000, 4, .04';editor.parentElement.querySelector('button').click();
     assert(flightMotor(c).table?.length===2,'Prop table not applied');
     const design=readDesignFile(JSON.stringify({format:FILE_FORMAT,design:designOf()})).design;
     assert(design.comps.find(p=>p.id===c.id).propPhysics.rows.length===2,'Prop table lost on export');
     let rejected=false;try{readDesignFile(JSON.stringify({comps:[{...c,propPhysics:{rows:[[1,1,-1],[2,2,1]]}}]}));}catch(e){rejected=true;}assert(rejected,'Bad imported prop accepted');
-    editNumber(`f-${c.id}-prop`,oldRadius);assert(!c.propPhysics.rows,'Prop table survived a diameter change');passed.push('Prop import, export validation and diameter binding');
+    editNumber(`f-${c.id}-prop`,oldRadius);assert(!c.propPhysics.rows,'Prop table survived a diameter change');passed.push('Prop import, export validation and diameter binding');document.getElementById('moreDlgDone').click();
     envr.pressure=80000;envr.sensorEffects=true;save();const snap=designSnap();envr.pressure=101325;envr.sensorEffects=false;restoreSnap(snap);
     close(envr.pressure,80000);assert(envr.sensorEffects && document.getElementById('flight-sensor-effects').checked,'Environment not restored');
     passed.push('Density/sensor environment persistence');

@@ -26,6 +26,7 @@ const ctx = vm.createContext({ console, crypto: webcrypto, navigator: {}, Uint8A
     return { ok: true, json: async () => JSON.parse(b), arrayBuffer: async () => b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength) }; },
 });
 vm.runInContext(fs.readFileSync('js/defaults-data.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync('js/types.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/board-hardware.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/hardware.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { firmwareParts, ESP_PROFILES, INST, espSendWiring, hardwareSettings, boardWiringPlan, instFwLine, instAskVersion };',ctx);

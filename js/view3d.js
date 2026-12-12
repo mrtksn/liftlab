@@ -336,10 +336,10 @@ function rebuildDrone() {
       const sg = new THREE.Group(); sg.position.set(...p);
       const Rm = eulerR(c.mount[0], c.mount[1], c.mount[2]);
       sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().set(Rm[0], Rm[1], Rm[2], 0, Rm[3], Rm[4], Rm[5], 0, Rm[6], Rm[7], Rm[8], 0, 0, 0, 0, 1));
-      const size = { imu: [0.022, 0.022, 0.008], mag: [0.016, 0.016, 0.006], baro: [0.014, 0.014, 0.01], fix: [0.03, 0.03, 0.008], flow: [0.02, 0.02, 0.012], tof: [0.02, 0.013, 0.00665] }[c.kind];
+      const T = sensorTypeOf(c) || {}, size = (T.body && T.body.size) || [0.02, 0.02, 0.01];   // (its type's board size)
       sg.add(new THREE.Mesh(new THREE.BoxGeometry(...size), mats.sensor));
       const ax = rod([0, 0, 0], [0.028, 0, 0], 0.0025, mats.sensorAxis); if (ax) { ax.userData.mountAxis=true; sg.add(ax); }   // sensor X axis shows the mount
-      if (c.kind === 'flow' || c.kind === 'tof') {   // rangefinder beam along the boresight
+      if (T.beam) {   // rangefinder beam along the boresight
         const beam = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]), mats.beam);
         beam.visible = false; sg.add(beam); parts.set(c.id, { beam });
       }
@@ -514,7 +514,7 @@ function updateScene(selected = true) {
   drone.position.set(...hub);
   if (editMode) drone.quaternion.set(0, 0, 0, 1);            // edit in body axes: level, nose along +X
   else drone.quaternion.set(S.q[1], S.q[2], S.q[3], S.q[0]);
-  // Computers → Calibration's guide (sensor-cal-guide.js): the drone held where it was, showing the pose to take
+  // Tuning → Calibration's guide (sensor-cal-guide.js): the drone held where it was, showing the pose to take
   const guide = selected && !editMode && typeof scalGuideView === 'function' ? scalGuideView() : null;
   if (guide) { drone.position.set(...guide.at); drone.quaternion.set(guide.q[1], guide.q[2], guide.q[3], guide.q[0]); }
   const live = !editMode;
@@ -552,7 +552,7 @@ function updateScene(selected = true) {
     const over = editMode && edit.sel === c.id, faint = editMode && !over && !shown;   // the selected one drawn over the motor, so a pusher's shows
     for (const o of [p.arrow.line, p.arrow.cone]) { o.material.depthTest = !over; o.renderOrder = over ? 21 : 0; o.material.transparent = true; o.material.opacity = faint ? 0.55 : 1; }   // where its thrust points as the servo swings
   }
-  for (const c of [...sensorsOf('flow'), ...sensorsOf('tof')]) {   // beam length: what the rangefinder reads, or its max range
+  for (const c of allSensors()) {   // beam length (a type with a beam): what the rangefinder reads, or its max range
     const p = parts.get(c.id), rt = sens.get(c.id); if (!p || !p.beam) continue;
     const L = rt && rt.latest; p.beam.visible = live && view.beam;
     if (live) { p.beam.scale.z = L && L.range > 0 ? L.range : c.maxRange; p.beam.computeLineDistances(); }

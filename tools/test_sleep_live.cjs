@@ -24,8 +24,8 @@ try{
   const state=async s=>{await page.waitForFunction(x=>DL.sleep.state===x,s,{timeout:9000});for(let k=0;k<30&&(await lab.locator('#sleepCard .sleep-state').textContent()).toLowerCase()!==s;k++)await page.waitForTimeout(100);assert.strictEqual((await lab.locator('#sleepCard .sleep-state').textContent()).toLowerCase(),s);};
   await state('awake');await lab.locator('#sleepCard').scrollIntoViewIfNeeded();
   const shot=async n=>{if(shots){await page.screenshot({path:path.join(shots,n+'.png')});await lab.locator('#sleepCard').screenshot({path:path.join(shots,n+'-card.png')});}};await shot('sleep-1-awake');
-  // With the Computers tab open under the lab, its calibration steps folded and then open: neither keeps it awake
-  await go(()=>{UI_PANELS.editor.select('form');calOpen('flowCalFold');});await page.waitForTimeout(1200);assert(await go(()=>!!document.getElementById('flowCal').offsetParent),'the calibration is there to be seen');
+  // With the Tuning tab open under the lab, its calibration steps folded and then open: neither keeps it awake
+  await go(()=>{calOpen('flowCalFold');});await page.waitForTimeout(1200);assert(await go(()=>!!document.getElementById('flowCal').offsetParent),'the calibration is there to be seen');
   await lab.locator('#sleepCard .btn').click();await state('asleep');await page.waitForTimeout(1600);
   assert.strictEqual(await lab.locator('#stateBadge .v').textContent(),'Sleeping');assert.strictEqual(await go(()=>runtimeState()[0]),'Sleeping');assert.strictEqual(await lab.locator('#sleepCard .btn').textContent(),'Wake');ok('Sleep now: both pages say it sleeps');
   await shot('sleep-2-asleep');assert(await lab.locator('#clearBtn').isEnabled());

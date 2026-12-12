@@ -1,5 +1,5 @@
 'use strict';
-// The compass's calibration (Computers → Calibration, step 4; the maths: compass-cal.js): the drone turned once, slowly,
+// The compass's calibration (Tuning → Calibration, step 4; the maths: compass-cal.js): the drone turned once, slowly,
 // flat on a table, props off, away from metal. It follows the drone's telemetry (the compass, the gyro, the
 // accelerometer) while the ring fills, then shows what it found: what the drone itself adds to the field (its offsets),
 // how the compass really sits (tilted against the design's mount) and its gains, and how far its headings were from the

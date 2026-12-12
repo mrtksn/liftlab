@@ -118,7 +118,7 @@ const DC_TAKE = {
   }])),
   ...Object.fromEntries(['imu', 'baro', 'mag'].map(k => [k, (w, n, t, x) => {
     const c = x.sensor(k); if (!c) return `no ${SENSOR_KINDS[k].toLowerCase()} on the flight controller in the design`;
-    const drv = Object.entries(DEVICE_PROFILES[k]).find(([, d]) => d.id === n[0]); if (!drv) return `driver ${n[0]} isn't one LiftLab knows for it`;
+    const drv = Object.entries(sensorDrivers(c)).find(([, d]) => d.id === n[0]); if (!drv) return `driver ${n[0]} isn't one LiftLab knows for it`;
     const p = (w.parts[c.id] ||= {}); p.driver = drv[0]; p.address = n[1]; return '';
   }])),
   tof: (w, n, t, x) => { const c = x.sensor('tof'); if (!c) return 'no rangefinder on the flight controller in the design'; if (n[0] < 0) return 'the drone has none: remove it from the design instead'; (w.parts[c.id] ||= {}).address = n[0]; return ''; },

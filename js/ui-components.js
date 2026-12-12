@@ -50,6 +50,7 @@ function keepFocus(fn) {
   const a = document.activeElement;
   const sel = a && a !== document.body ? (a.dataset && a.dataset.focusKey ? `[data-focus-key="${CSS.escape(a.dataset.focusKey)}"]` : a.id ? '#' + CSS.escape(a.id) : null) : null;
   try { return fn(); } finally {
+    if (MORE.scope) moreSync();   // (a redrawn card's detailed fields back in the dialog before the focus is put back)
     if (sel && !a.isConnected && (!document.activeElement || document.activeElement === document.body)) {
       const n = document.querySelector(sel); if (n) n.focus({ preventScroll: true });
     }
@@ -258,3 +259,54 @@ const UI = (() => {
   return Object.freeze({button,field,choice,card,section,status,details,bindDisclosure,tabs,hydrate,
     input:(attrs,...kids)=>control('input',attrs,...kids),select:(attrs,...kids)=>control('select',attrs,...kids),textarea:(attrs,...kids)=>control('textarea',attrs,...kids)});
 })();
+
+// Detailed settings. A card keeps in view what's set often (its board, wiring, calibration, its main figures) and
+// marks the rest more-f, hidden there. "Detailed settings…" lends those very fields to one dialog, a placeholder
+// keeping each one's place, and gives them back when it closes. A card drawn again meanwhile lends its new fields
+// (the old ones go), so the dialog stays open and current through any redraw.
+const MORE = { scope: null, lent: [], obs: null };
+function moreDialog() {
+  let d = document.getElementById('moreDlg'); if (d) return d;
+  const body = el('div', { id: 'moreDlgBody' });
+  d = el('dialog', { id: 'moreDlg', class: 'ask parts-dialog more-dialog', 'aria-labelledby': 'moreDlgTitle' },
+    el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'moreDlgTitle' }), UI.button({ class: 'btn', id: 'moreDlgDone', onclick: () => { moreGiveBack(); d.close(); } }, 'Done')), body);
+  d.addEventListener('close', moreGiveBack);
+  document.body.append(d); return d;
+}
+function moreGiveBack() {
+  MORE.obs?.disconnect(); MORE.obs = null; MORE.scope = null;
+  for (const x of MORE.lent) { x.node.classList.remove('in-more'); if (x.ph.isConnected) x.ph.replaceWith(x.node); else x.node.remove(); }
+  MORE.lent = []; const body = document.getElementById('moreDlgBody'); if (body) body.textContent = '';
+}
+// Where a lent field shows in the dialog: under the heading of the section it came from.
+const moreGroupOf = ph => { const p = ph.parentElement, s = p && p.closest('[data-more-group],.dsec'); return !s ? '' : s.dataset.moreGroup ?? (s.querySelector(':scope>.dsec-h')?.textContent || ''); };
+function moreSync() {
+  const d = document.getElementById('moreDlg'); if (!d || !d.open || !MORE.scope) return;
+  const body = document.getElementById('moreDlgBody');
+  MORE.lent = MORE.lent.filter(x => { if (x.ph.isConnected) return true; x.node.remove(); return false; });
+  for (const r of MORE.scope().filter(r => r && r.isConnected)) for (const n of [...r.querySelectorAll('.more-f')]) {
+    if (!r.contains(n) || n.parentElement.closest('.more-f')) continue;   // (inside another: it goes with that one)
+    const ph = document.createComment('more'); n.replaceWith(ph); n.classList.add('in-more');
+    const title = moreGroupOf(ph);
+    let g = [...body.children].find(s => s.dataset.g === title);
+    if (!g) { g = el('section', { 'data-g': title }, title ? el('h3', { text: title }) : null); body.append(g); }
+    const next = MORE.lent.find(x => x.g === g && ph.compareDocumentPosition(x.ph) & Node.DOCUMENT_POSITION_FOLLOWING);
+    g.insertBefore(n, next ? next.node : null); MORE.lent.push({ node: n, ph, g });
+  }
+  for (const g of [...body.children]) if (!MORE.lent.some(x => x.g === g)) g.remove();
+  if (!body.children.length) body.append(el('section', { 'data-g': '' }, el('p', { class: 'hint', text: 'Nothing more to set.' })));
+}
+// scope(): the elements whose more-f fields the dialog shows (looked up again after every redraw).
+function moreOpen(title, scope) {
+  const d = moreDialog(); moreGiveBack();
+  document.getElementById('moreDlgTitle').textContent = title;
+  MORE.scope = scope; if (!d.open) d.showModal(); moreSync();
+  MORE.obs = new MutationObserver(recs => { if (recs.some(r => [...r.addedNodes, ...r.removedNodes].some(n => n.nodeType === 1))) moreSync(); });
+  MORE.obs.observe(document.body, { childList: true, subtree: true });
+}
+// How many fields a host keeps for the dialog (those lent out now included).
+const moreCount = host => host.querySelectorAll('.more-f').length + MORE.lent.filter(x => host.contains(x.ph)).length;
+function moreButton(title, scope, id) {
+  return UI.button({ class: 'btn sm more-btn', id: id || null, 'data-more': '', text: 'Detailed settings…', title: 'Every other setting, in a window',
+    onclick: () => moreOpen(typeof title === 'function' ? title() : title, scope) });
+}

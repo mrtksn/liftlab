@@ -21,7 +21,6 @@ function buildComputers() {
   const inspect=UI.button({class:'btn sm',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching the flight',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
   pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},addMenu.node,viewSeg,inspect,...(typeof upButton==='function'?[upButton()]:[]))),
     section('computerBoardsSec','Boards','',list('boardList')),
-    section('computerCalSec','Calibration','',...(typeof calSection==='function'?calSection():[])),
     section('computerPowerSec','Power','',list('computerPower')),
     section('computerSensorsSec','Sensors','',list('computerSensors')),
     section('computerElecSec','Other electronics','',list('computerElec')),
@@ -84,10 +83,9 @@ function renderComputerList(C){
   count('computerPowerSec',srcs.length);
   // sensors
   const sens=comps.filter(c=>c.type==='sensor');
-  const SHORT={imu:'IMU',mag:'Mag',baro:'Baro',fix:'GPS',flow:'Flow',tof:'ToF'};
-  $('#computerSensors').replaceChildren(...sens.map(c=>{const b=hardwareOwner(C,c),p=hardwarePart(C,c,comps),i2c=I2C_SENSOR_KINDS.includes(c.kind);
+  $('#computerSensors').replaceChildren(...sens.map(c=>{const b=hardwareOwner(C,c),p=hardwarePart(C,c,comps),i2c=sensorOnI2c(c);
     const how=c.kind==='flow'?(p.driver==='picam'?'Pi camera':'simulated only'):p.driver==='none'?'simulated only':i2c?'I²C '+(p.address?'0x'+p.address.toString(16):'auto'):c.kind==='fix'?'serial '+(p.port||'/dev/ttyUSB0'):'';
-    return crow({kind:'device',id:c.id},{'data-device':c.id},SHORT[c.kind]||tagOf(c),'tag-sensor',c.name,[b?b.name:'no board',how].filter(Boolean).join(' · '),b?'':'empty');}));
+    return crow({kind:'device',id:c.id},{'data-device':c.id},(sensorTypeOf(c)||{}).short||tagOf(c),'tag-sensor',c.name,[b?b.name:'no board',how].filter(Boolean).join(' · '),b?'':'empty');}));
   $('#computerSensorsSec').hidden=!sens.length;count('computerSensorsSec',sens.length);
   // other electronics
   const bodies=new Set(C.boards.map(b=>boardBodyOf(b)).filter(Boolean));
@@ -129,11 +127,13 @@ function compAddItems(){
   const full=computers().boards.length>=BOARD_MAX;
   return [...Object.entries(BOARD_KINDS).filter(([,K])=>!K.groundOnly).map(([k,K])=>({value:'board:'+k,label:K.label,hint:K.mcu?'microcontroller':'Linux computer',group:'Board',disabled:full})),
     ...Object.entries(POWER_KINDS).map(([k,P])=>({value:'power:'+k,label:P.label,group:'Power'})),
-    ...Object.entries(SENSOR_KINDS).map(([k,n])=>({value:'sensor:'+k,label:n,group:'Sensor'})),
-    {value:'part',label:'Electronic part',hint:'a converter, cable, power monitor…',group:'Other'}];
+    ...Object.entries(SENSOR_KINDS).map(([k,n])=>({value:'sensor:'+k,label:n,group:'Sensor'})),   // (every sensor type: built-in and the user's)
+    {value:'part',label:'Electronic part',hint:'a converter, cable, power monitor…',group:'Other'},
+    {value:'library',label:'Device library…',hint:'make your own sensor and board types',group:'Library'}];
 }
 function compAddPick(v){
   const [what,k]=v.split(':');
+  if(what==='library'){typeLibraryOpen();return;}
   if(what==='board'){const C=JSON.parse(JSON.stringify(computers()));if(C.boards.length>=BOARD_MAX)return;const id=C.nextBoardId||Math.max(0,...C.boards.map(b=>b.id))+1;C.boards.push({id,kind:k,name:BOARD_KINDS[k].label,tasks:[]});setComputers(C,'add');compFocus({kind:'board',id});return;}
   if(what==='power'){COMP.addPower={kind:k,preset:Object.entries(POWER_PRESETS).find(([,p])=>p.kind===k)[0],name:''};openComputerView({kind:'addpower'});return;}
   if(what==='sensor'){const c=addComp(k);compFocus({kind:'device',id:c.id});return;}
@@ -153,6 +153,7 @@ const dissues=(errors=[],warnings=[])=>errors.length||warnings.length?el('div',{
 const ddanger=(...kids)=>el('div',{class:'ddanger'},...kids.filter(Boolean));
 const mm=v=>Math.round(v*1000);
 const put=(box,...kids)=>box.append(...kids.filter(Boolean));
+const moreF=n=>{if(n)n.classList.add('more-f');return n;};   // (kept for Detailed settings)
 function nameInput(value,label,id,onName){
   const i=UI.input({type:'text',value,maxlength:24,'aria-label':label,id,autocomplete:'off',spellcheck:'false'});
   i.addEventListener('change',()=>onName(i.value.trim()));
@@ -211,7 +212,7 @@ function renderPartDetail(box,C,id){
   const b=boardOfBody(c,C), pi=csiOwner(C,c);
   if (c.camera) {
     const pick=hardwareSelect('Camera ribbon','camera-csi-'+c.id,
-      [['','No CSI ribbon'],...C.boards.filter(x=>x.kind.startsWith('pi')).map(x=>[x.id,x.name+' · CSI'])],
+      [['','No CSI ribbon'],...C.boards.filter(x=>boardCsi(x)).map(x=>[x.id,x.name+' · CSI'])],
       pi?.id??'',v=>{c.csiBoardId=v===''?-1:Number(v);edited(c,'csiBoardId');renderComputers(true);});
     const wires=pi?benchWires(C,cfg.comps).filter(w=>w.kind==='csi'&&w.b.key==='part:'+c.id):[];
     put(box,dsec('Camera connection',hardwareField('Flat ribbon cable',pick),...wireRows(wires),
@@ -371,9 +372,18 @@ function assignDuty(task,id){
 function mountHardware(box,selector){for(const n of [...$('#hardwareRows').querySelectorAll(selector)])box.append(n);}
 function renderComputerDetail(){
   const dlg=$('#computerDlg');
-  if(dlg&&dlg.open&&COMP.view)renderDetailInto(COMP.view,$('#computerDlgBody'),t=>{$('#computerDlgTitle').textContent=t;},()=>dlg.close());
+  if(dlg&&dlg.open&&COMP.view){renderDetailInto(COMP.view,$('#computerDlgBody'),t=>{$('#computerDlgTitle').textContent=t;},()=>dlg.close());moreHere($('#computerDlgBody'),$('#computerDlgTitle'));}
   const host=$('#compDetailBody');
-  if(COMP.focus&&host&&host.isConnected)renderDetailInto(COMP.focus,host,t=>{$('#compDetailTitle').textContent=t;},()=>{COMP.focus=null;setTimeout(()=>compFocus(null));});
+  if(COMP.focus&&host&&host.isConnected){renderDetailInto(COMP.focus,host,t=>{$('#compDetailTitle').textContent=t;},()=>{COMP.focus=null;setTimeout(()=>compFocus(null));});moreHere(host,$('#compDetailTitle'));}
+}
+// A board's own cards that stay in view: those that wire something (a voltage divider, the power monitor, the link),
+// and its C driver editor while one of its sensors uses it. Its ESC set-up and timing go to Detailed settings.
+const boardCardCore=(C,b,n)=>!!(n.dataset&&n.dataset.hwRole)||n.id==='hw-editor-'+b.id&&cfg.comps.some(c=>c.type==='sensor'&&hardwareOwner(C,c)?.id===b.id&&hardwarePart(C,c,cfg.comps).driver==='custom');
+// A view with detailed settings (more-f) gets Detailed settings…, above its delete button.
+function moreHere(host,titleEl){
+  host.querySelector(':scope>.more-row')?.remove();if(!moreCount(host))return;
+  const row=dactions(moreButton(()=>titleEl?titleEl.textContent:'Detailed settings',()=>[host],'more-'+host.id));row.classList.add('more-row');
+  host.insertBefore(row,host.querySelector(':scope>.ddanger'));
 }
 const detTitle=t=>COMP.det&&COMP.det.title(t),detClose=()=>COMP.det&&COMP.det.close();
 const planIssues=b=>{if(!b)return null;const P=boardWiringPlan(b);return dissues(P.errors,P.warnings);};
@@ -424,8 +434,8 @@ function renderDetailInto(view,box,setTitle,close){
   }
   if(view.kind==='device'){
     const c=compById(view.id);if(!c){detClose();return;}detTitle(c.name);
-    const b=hardwareOwner(C,c),p=hardwarePart(C,c,cfg.comps),out=['motor','joint','latch'].includes(c.type),i2c=c.type==='sensor'&&I2C_SENSOR_KINDS.includes(c.kind),bus=b&&hardwareBus(C,b);
-    const drv=c.type==='sensor'&&DEVICE_PROFILES[c.kind]&&DEVICE_PROFILES[c.kind][p.driver];
+    const b=hardwareOwner(C,c),p=hardwarePart(C,c,cfg.comps),out=['motor','joint','latch'].includes(c.type),i2c=sensorOnI2c(c),bus=b&&hardwareBus(C,b);
+    const drv=c.type==='sensor'&&sensorDrivers(c)[p.driver];
     const conn=el('div',{});mountHardware(conn,'[data-hw-part="'+c.id+'"]');
     const camera=sharedFlowCamera(C,c);
     if (camera) conn.append(el('p',{class:'hint',text:'Optical flow shares the CSI ribbon with '+cameraModuleName(C,camera)+'.'}),
@@ -439,7 +449,7 @@ function renderDetailInto(view,box,setTitle,close){
         i2c&&b&&['Pins','SDA '+pinShort(C,b,bus.sda).replace('GPIO ','')+' · SCL '+pinShort(C,b,bus.scl).replace('GPIO ','')],
         out?['Driver',c.type==='motor'?(p.driver==='brushed'?'MOSFET':'PWM ESC'):c.type==='joint'?'PWM servo':p.driver==='pwm'?'PWM servo':'digital']:drv&&['Driver',drv.label.replace(/ \(.*/,'')]),
       dsec('Connection',conn));
-    if(c.type==='sensor')put(box,dsec(SENSOR_KINDS[c.kind],partSettings(c)),physSection(c),ddanger(removePart(c,'sensor')));
+    if(c.type==='sensor')put(box,dsec((sensorTypeOf(c)||{}).label||'Sensor',partSettings(c)),physSection(c),ddanger(removePart(c,'sensor')));
     else put(box,dsec('On the airframe',el('div',{class:'cpart-head'},el('span',{class:'dmeta',text:'Its place, thrust and physics are set in Airframe.'}),UI.button({class:'btn sm',text:'Open in Airframe',onclick:()=>{bench.want=false;UI_PANELS.editor.select('air');setEditMode(true);selectComp(c.id);}}))));
     return;
   }
@@ -462,11 +472,11 @@ function renderDetailInto(view,box,setTitle,close){
     for(const n of presets)n.classList.add('sm');
     put(box,dsec('Wiring',mine.length?null:el('p',{class:'hint',text:'Nothing wired to it yet.'}),
       mine.length?UI.details({class:'dsub',title:'Its wires ('+mine.length+')',open:HW_UI.open.has('d:wires'+b.id),onToggle:o=>{o?HW_UI.open.add('d:wires'+b.id):HW_UI.open.delete('d:wires'+b.id);}},...wireRows(mine)):null,
-      ...cardFolds(own.filter(n=>!presets.includes(n)),'b'+b.id,b.name),presets.length?dactions(...presets):null));
+      ...cardFolds(own.filter(n=>!presets.includes(n)),'b'+b.id,b.name).map(n=>boardCardCore(C,b,n)?n:moreF(n)),presets.length?dactions(...presets):null));
   }
-  put(box,dsec('Power',boardSupplyFields(C,b),el('p',{class:'hint',text:'Below 5 V (a 1S pack) a boost converter steps it up, above it a regulator (BEC) steps it down. Draw: what it takes at 5 V; the defaults are typical, put your own measurement in.'})),
+  put(box,moreF(dsec('Power',boardSupplyFields(C,b),el('p',{class:'hint',text:'Below 5 V (a 1S pack) a boost converter steps it up, above it a regulator (BEC) steps it down. Draw: what it takes at 5 V; the defaults are typical, put your own measurement in.'}))),
     boardBodySection(b));
-  if(typeof boardModelSection==='function'&&(ESP_PROFILES[b.kind]||b.kind.startsWith('pi')))put(box,dfold('pinout'+b.id,'Pinout & board model',boardModelSection(C,b,editWiring)));
+  if(typeof boardModelSection==='function'&&(ESP_PROFILES[b.kind]||boardLinux(b.kind)))put(box,moreF(dfold('pinout'+b.id,'Pinout & board model',boardModelSection(C,b,editWiring))));
   const only=K.mcu&&C.boards.filter(x=>BOARD_KINDS[x.kind].mcu).length===1;
   const blocked=C.boards.length<2?'Keep at least one onboard board.':only?'Add another microcontroller before deleting the last one.':'';
   const danger=ddanger(UI.button({class:'btn sm danger',id:'bdel-'+b.id,text:'Delete board',disabled:blocked?'disabled':null,title:blocked,onclick:()=>{COMP.confirm=b.id;renderHardware();renderComputerDetail();}}),blocked?el('span',{class:'hint',text:blocked}):null);

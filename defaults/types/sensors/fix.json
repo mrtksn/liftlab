@@ -1,0 +1,153 @@
+{
+ "id": "fix",
+ "label": "Position fix",
+ "tag": "Fix",
+ "word": "position fix",
+ "short": "GPS",
+ "kind": "fix",
+ "bus": "serial",
+ "board": "nav",
+ "axes": false,
+ "mass": 0.015,
+ "place": [
+  -0.05,
+  0,
+  0.09
+ ],
+ "body": {
+  "size": [
+   0.03,
+   0.03,
+   0.008
+  ]
+ },
+ "known": "Controller knows the antenna position",
+ "summary": "{preset} · {rate!} Hz · {latency!} ms{?dropout| · no fix}{unknown}",
+ "presets": {
+  "param": "quality",
+  "label": "Type",
+  "custom": "Custom",
+  "choices": {
+   "gps": {
+    "label": "GPS",
+    "values": {
+     "rate": 5,
+     "latency": 150,
+     "noise": 0.2,
+     "wander": 0.6,
+     "velNoise": 0.1
+    }
+   },
+   "rtk": {
+    "label": "RTK GPS",
+    "values": {
+     "rate": 10,
+     "latency": 80,
+     "noise": 0.02,
+     "wander": 0.02,
+     "velNoise": 0.03
+    }
+   },
+   "mocap": {
+    "label": "Motion capture",
+    "values": {
+     "rate": 100,
+     "latency": 10,
+     "noise": 0.002,
+     "wander": 0,
+     "velNoise": 0.01
+    }
+   }
+  }
+ },
+ "posHint": "Antenna or marker position:",
+ "params": {
+  "quality": "gps",
+  "dropout": false,
+  "rate": 5,
+  "latency": 150,
+  "noise": 0.2,
+  "wander": 0.6,
+  "velNoise": 0.1
+ },
+ "fields": [
+  {
+   "id": "rateFix",
+   "label": "Update rate",
+   "path": [
+    "rate"
+   ],
+   "min": 1,
+   "max": 200,
+   "step": 1,
+   "u": "Hz",
+   "dp": 0,
+   "preset": true,
+   "core": true
+  },
+  {
+   "id": "lat",
+   "label": "Delay",
+   "hmax": 2000,
+   "path": [
+    "latency"
+   ],
+   "min": 0,
+   "max": 300,
+   "step": 1,
+   "u": "ms",
+   "dp": 0,
+   "preset": true
+  },
+  {
+   "id": "fixNoise",
+   "label": "Noise",
+   "path": [
+    "noise"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "u": "m",
+   "dp": 3,
+   "preset": true
+  },
+  {
+   "id": "wander",
+   "label": "Wandering error (σ)",
+   "path": [
+    "wander"
+   ],
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "u": "m",
+   "dp": 2,
+   "preset": true
+  },
+  {
+   "id": "velNoise",
+   "label": "Velocity noise",
+   "path": [
+    "velNoise"
+   ],
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "u": "m/s",
+   "dp": 2,
+   "preset": true
+  },
+  {
+   "id": "dropout",
+   "check": "Signal lost (no fix)"
+  }
+ ],
+ "drivers": {
+  "nmea": {
+   "label": "NMEA GPS → Pi serial port",
+   "id": 0,
+   "addresses": []
+  }
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "id": "mac",
+ "label": "Mac or PC",
+ "note": "a laptop or desktop (macOS or Linux) with a USB serial adapter",
+ "mcu": false,
+ "groundOnly": true,
+ "body": {
+  "size": [0.12,0.08,0.008],
+  "mass": 0,
+  "color": "#5b6470"
+ }
+}

@@ -31,6 +31,9 @@ function renderBattery() {
     el('p', { class: 'hint', text: 'Battery mass parts scale from their saved mass with capacity and cell count; editing a part’s mass selects manual weight. A design without a battery mass part uses an estimated thermal mass only. Pack current includes motors, ESC losses, avionics and servos; with a pack of its own for the boards (Computers → Power), the avionics and device draw comes from that pack instead. The battery heats through internal resistance; wear reduces capacity and increases resistance. Near empty its voltage drops. Low-voltage cutoff stops the motors after 1.5 s below the per-cell threshold; zero throttle resets it.' }));
   renderBattSmall();
   box.append(flightBatteryFields(b));
+  // in view: its size and charge; the rest under Detailed settings (ui-components.js MORE)
+  for (const n of box.children) if (!['batt-cells', 'batt-capacity', 'batt-startSoc'].some(id => n.querySelector('#' + id + ',#' + id + '-n'))) n.classList.add('more-f');
+  box.append(el('div', { class: 'dactions' }, moreButton('Battery', () => [$('#battFields')], 'more-battery')));
 }
 
 /* ───────── health panel ───────── */

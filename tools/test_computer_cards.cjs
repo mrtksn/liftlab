@@ -21,7 +21,7 @@ try{
  // The Computers tab is a list of the electronics, like Airframe's parts, and the view pulls them apart (the bench).
  assert.strictEqual(await page.locator('#boardList > .crow').count(),3);
  assert(await page.evaluate(()=>bench.on&&editMode),'Computers did not open the 3D bench');
- assert.strictEqual(await page.locator('#paneForm > .sec:not(#computerCalSec) :is(input,select,textarea)').count(),0);
+ assert.strictEqual(await page.locator('#paneForm > .sec :is(input,select,textarea)').count(),0);
  assert(await page.locator('#boardList [data-board="'+pi+'"]').evaluate(n=>n.innerText.includes('Raspberry Pi Zero')));
  assert.deepStrictEqual(await page.locator('#taskRows [data-task]').evaluateAll(ns=>ns.map(n=>n.dataset.task)),['core','nav']);
  assert(!await page.locator('#taskRows [data-task="core"]').evaluate(n=>n.classList.contains('empty')));
@@ -93,7 +93,13 @@ try{
  await board(core).click();await page.locator('#bdel-'+core).click();await page.locator('#boardDeleteConfirm').click();assert(await page.evaluate(()=>!boardOf('core')&&computers().unassignedCore));await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(()=>boardOf('core').id),core);assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).pin,motor),+pin);
  // Sensor drivers and shared I2C bus live in device and owning board views; a sensor's own part settings are there too.
  await device(imu).click();   // the sensor's own settings in view, its physical ones (place, mount, mass) behind the button
- assert(await page.locator('#f-'+imu+'-rateImu-n').isVisible()&&await page.locator('#f-'+imu+'-gyroNoise-n').isVisible(),'The sensor\'s own settings are hidden');
+ assert(await page.locator('#f-'+imu+'-rateImu-n').isVisible(),'The sensor\'s core settings are hidden');
+ // the rest under Detailed settings: lent to a dialog, live there, and given back when it closes
+ assert(!await page.locator('#f-'+imu+'-gyroNoise-n').isVisible(),'A detailed setting shows on the card');
+ await page.locator('#compDetail .more-row button').click();assert(await page.locator('#moreDlgBody #f-'+imu+'-gyroNoise-n').isVisible()&&await page.locator('#moreDlgBody .hw-advanced').first().isVisible(),'Detailed settings misses the sensor\'s fields');
+ await page.locator('#moreDlgBody #f-'+imu+'-gyroNoise-n').fill('0.3');await page.locator('#moreDlgBody #f-'+imu+'-gyroNoise-n').press('Enter');
+ assert.strictEqual(await page.evaluate(id=>compById(id).gyroNoise,imu),0.3);
+ await page.locator('#moreDlgDone').click();assert(await page.locator('#compDetail #f-'+imu+'-gyroNoise-n').count()===1&&!await page.locator('#f-'+imu+'-gyroNoise-n').isVisible(),'Detailed fields not given back');
  assert(!await page.locator('#f-'+imu+'-x-n').isVisible()&&!await page.locator('#f-'+imu+'-smass-n').isVisible()&&!await page.locator('#physics-'+imu+'-fold').isVisible(),'Physical fields shown before asked for');
  await page.locator('#compDetail [data-phys="'+imu+'"]').click();assert(await page.locator('#f-'+imu+'-x-n').isVisible()&&await page.locator('#f-'+imu+'-smass-n').isVisible()&&await page.locator('#f-'+imu+'-rateImu-n').isVisible());
  await page.waitForFunction(()=>bench.ex<0.02&&gizmo.visible&&!bench.zoom&&!cam.anim,null,{timeout:6000});   // put back together, Airframe's handles on the part
@@ -147,7 +153,7 @@ try{
  assert.match(await leader.innerText(),/UART.*TX.*RX/s);
  await cable.click();
  const diagram=page.locator('.trace-dialog');
- assert.match(await diagram.innerText(),/Pi UART is fixed/);
+ assert.match(await diagram.innerText(),/UART is fixed for \/dev\/serial0 in LiftLab. TX uses GPIO 14 \(pin 8\) and RX uses GPIO 15 \(pin 10\)/);
  assert.strictEqual(await diagram.locator('[data-terminal]').count(),2);
  assert.match(await diagram.locator('nav [aria-pressed=true]').textContent(),/Pin 10 · GPIO 15 · RX/);
  await diagram.getByRole('button',{name:/GPIO 14 · TX/}).click();

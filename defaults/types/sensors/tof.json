@@ -1,0 +1,98 @@
+{
+ "id": "tof",
+ "label": "ToF rangefinder",
+ "tag": "ToF",
+ "word": "ToF rangefinder",
+ "short": "ToF",
+ "kind": "tof",
+ "bus": "i2c",
+ "board": "core",
+ "axes": true,
+ "beam": true,
+ "mass": 0.005,
+ "place": [
+  0,
+  0.03,
+  -0.03
+ ],
+ "body": {
+  "size": [
+   0.02,
+   0.013,
+   0.00665
+  ]
+ },
+ "known": "Controller knows the position and mount",
+ "summary": "{rate!} Hz · range {maxRange!} m{unknown} · {pos}",
+ "hint": "Measures distance along its own −Z axis (down with no mount rotation).",
+ "params": {
+  "rate": 10,
+  "latency": 20,
+  "minRange": 0.05,
+  "maxRange": 2.5,
+  "rangeNoise": 0.01
+ },
+ "fields": [
+  {
+   "id": "rateTof",
+   "label": "Sample rate",
+   "path": [
+    "rate"
+   ],
+   "min": 1,
+   "max": 18,
+   "step": 1,
+   "u": "Hz",
+   "dp": 0,
+   "core": true
+  },
+  {
+   "id": "lat",
+   "label": "Delay",
+   "hmax": 2000,
+   "path": [
+    "latency"
+   ],
+   "min": 0,
+   "max": 300,
+   "step": 1,
+   "u": "ms",
+   "dp": 0
+  },
+  {
+   "id": "rangeMax",
+   "label": "Rangefinder max range",
+   "path": [
+    "maxRange"
+   ],
+   "min": 0.5,
+   "max": 40,
+   "step": 0.5,
+   "u": "m",
+   "dp": 1,
+   "core": true
+  },
+  {
+   "id": "rangeNoise",
+   "label": "Rangefinder noise",
+   "path": [
+    "rangeNoise"
+   ],
+   "min": 0,
+   "max": 0.1,
+   "step": 0.002,
+   "u": "m",
+   "dp": 3
+  }
+ ],
+ "drivers": {
+  "tof250": {
+   "label": "TOF250",
+   "id": 1,
+   "addresses": [
+    82,
+    "8-119"
+   ]
+  }
+ }
+}

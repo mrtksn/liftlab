@@ -458,7 +458,7 @@ async function espFlashPrepared(name, profile, prog, msg) {
     say('Connecting to the board (it restarts into its bootloader)…');
     await loader.main();
     const chip = loader.chip.CHIP_NAME;
-    if (chip !== profile.label) throw new Error(`this is an ${chip}; you selected ${profile.label}, so nothing was written`);
+    if (chip !== profile.chipName) throw new Error(`this is an ${chip}; you selected ${profile.chipName}, so nothing was written`);   // (the chip's name as esptool says it: its type's firmware.chipName)
     say(`${chip} found. ${erase ? 'Erasing it, then writing' : 'Writing'} the firmware (${fw.about})…`);
     const total = fw.parts.reduce((a, p) => a + p.data.length, 0), done = fw.parts.map(() => 0);
     await loader.writeFlash({
@@ -506,7 +506,7 @@ function piGuide(t, K) {
   const plan=boardWiringPlan(t);
   if(plan.errors.length)return [instStep(1,'Fix hardware connections',instPara('Change the connections in the Computers board and device details before installing.'),...plan.errors.map(text=>el('p',{class:'bad',text})))];
   const tasks = t.tasks;
-  const core = boardOf('core'), fl = core && fcLinkPins(computers(), core), linkPins = fl ? [fl.tx, fl.rx] : [1,3], bt = t.kind !== 'pizero';
+  const core = boardOf('core'), fl = core && fcLinkPins(computers(), core), linkPins = fl ? [fl.tx, fl.rx] : [1,3], bt = !!(boardLinux(t.kind) || {}).bluetooth;   // (its type says whether it has Bluetooth, which takes the UART)
   // the downward camera's flow (dfb_flow) and a rangefinder on this Pi's I²C (dfb_pi --range): the navigation's flow reference
   const flowCam = tasks.includes('nav') && sensorsOf('flow').find(c => wiredTo(c) === t && hardwarePart(computers(), c, cfg.comps).driver === 'picam');
   const tofPi = tasks.includes('nav') && sensorsOf('tof').find(c => wiredTo(c) === t), tofAddr = tofPi ? hardwarePart(computers(), tofPi, cfg.comps).address || 0x52 : 0;

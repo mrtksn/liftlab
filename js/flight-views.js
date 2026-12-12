@@ -97,7 +97,7 @@ function fvFiltered(show) {
   const v = Object.fromEntries(show || []);
   return F.when && v[F.when.show] !== F.when.is ? null : { F, v };
 }
-// The design's IMU mounting, chip axes to the drone's (sensors.js knownMount; the calibration's, Computers → Calibration)
+// The design's IMU mounting, chip axes to the drone's (sensors.js knownMount; the calibration's, Tuning → Calibration)
 const fvMount = () => { const imu = fvImu(); return rtNow()?.mount || (imu ? knownMount(imu) : null); };
 function fvReadSample(sample) {
   if (!sample) { fvClear(); return; }

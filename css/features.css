@@ -1573,3 +1573,32 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .flog-pic{width:100%;image-rendering:pixelated;background:#000;border-radius:var(--radius-sm,4px)}
 .live-unsent{font-size:var(--text-sm,12px);color:var(--warn)}
 .speeds-tab{width:100%;margin-bottom:var(--space-12);border-collapse:collapse}.speeds-tab th{font-weight:500;text-align:left;padding:var(--space-3) var(--space-4) var(--space-3) 0}.speeds-tab td{padding:var(--space-2) var(--space-4) var(--space-2) 0}.speeds-tab input{width:88px}
+/* Detailed settings (ui-components.js MORE): a card's less-used fields wait hidden until the dialog lends them */
+.more-f:not(.in-more){display:none!important}
+.more-dialog{width:min(560px,calc(100vw - 32px))}
+.more-dialog section+section{border-top:1px solid var(--line);padding-top:var(--space-12)}
+.more-dialog .hw-advanced,.more-dialog .fold{margin:var(--space-8) 0}
+.more-btn{margin-top:var(--space-8)}
+/* Device library (type-library-ui.js) */
+.type-lib{width:min(620px,calc(100vw - 32px))}
+.tlib-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-12);padding:var(--space-8) 0;border-bottom:1px solid var(--line)}
+.tlib-row .hint{margin:2px 0 0}
+.tlib-row .hrow{flex-wrap:wrap;justify-content:flex-end}
+.tlib-src{margin-left:var(--space-8);font-size:var(--text-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.tlib-library,.tlib-design{color:var(--accent)}
+.tlib-table{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
+.tlib-table th{text-align:left;font-weight:500;color:var(--muted);padding:2px 4px}
+.tlib-table td{padding:2px 4px;vertical-align:middle}
+.tlib-table input[type=number]{width:5.5em}
+.tlib-table input[type=text]{width:100%;min-width:9em}
+.tlib-table td.u{color:var(--muted);white-space:nowrap}
+@media(max-width:560px){.tlib-row{flex-direction:column;align-items:flex-start}}
+.type-lib .dialog-toolbar,.more-dialog .dialog-toolbar{flex-wrap:nowrap}
+.type-lib .dialog-toolbar h2,.more-dialog .dialog-toolbar h2{flex:1;min-width:0}
+/* Calibration (Tuning): a type's own controls, and its own page, sandboxed (cal-protocol.js) */
+.cal-own{display:grid;gap:var(--space-8);margin:var(--space-8) 0}
+.cal-own>.btn{justify-self:start}
+.cal-steps{margin:0;padding-left:1.4em}
+.cal-row{display:flex;align-items:center;gap:var(--space-8)}
+.cal-reading{font-family:var(--f-mono);margin-left:auto}
+.cal-frame{display:block;width:100%;border:0;background:transparent}

@@ -1,0 +1,148 @@
+{
+ "id": "mag",
+ "label": "Compass",
+ "tag": "Compass",
+ "word": "compass",
+ "short": "Mag",
+ "kind": "mag",
+ "bus": "i2c",
+ "board": "core",
+ "axes": true,
+ "mass": 0.002,
+ "place": [
+  0.1,
+  0,
+  0.05
+ ],
+ "body": {
+  "size": [
+   0.016,
+   0.016,
+   0.006
+  ]
+ },
+ "known": "Controller knows the position and mount",
+ "summary": "{rate!} Hz · ×{interference} interference{unknown} · {pos}",
+ "params": {
+  "rate": 100,
+  "latency": 5,
+  "noise": 0.01,
+  "hardIron": 0.02,
+  "softIron": 0.03,
+  "interference": 1
+ },
+ "fields": [
+  {
+   "id": "rateMag",
+   "label": "Sample rate",
+   "path": [
+    "rate"
+   ],
+   "min": 10,
+   "max": 200,
+   "step": 10,
+   "u": "Hz",
+   "dp": 0,
+   "core": true
+  },
+  {
+   "id": "lat",
+   "label": "Delay",
+   "hmax": 2000,
+   "path": [
+    "latency"
+   ],
+   "min": 0,
+   "max": 300,
+   "step": 1,
+   "u": "ms",
+   "dp": 0
+  },
+  {
+   "id": "magNoise",
+   "label": "Noise",
+   "path": [
+    "noise"
+   ],
+   "min": 0,
+   "max": 0.1,
+   "step": 0.002,
+   "u": "% of field",
+   "dp": 1,
+   "k": 100
+  },
+  {
+   "id": "hardIron",
+   "label": "Hard-iron offset (σ)",
+   "path": [
+    "hardIron"
+   ],
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "u": "% of field",
+   "dp": 0,
+   "k": 100
+  },
+  {
+   "id": "softIron",
+   "label": "Soft-iron distortion (σ)",
+   "path": [
+    "softIron"
+   ],
+   "min": 0,
+   "max": 0.3,
+   "step": 0.005,
+   "u": "%",
+   "dp": 1,
+   "k": 100
+  },
+  {
+   "id": "interference",
+   "label": "Motor interference",
+   "path": [
+    "interference"
+   ],
+   "min": 0,
+   "max": 3,
+   "step": 0.1,
+   "u": "×",
+   "dp": 1
+  }
+ ],
+ "drivers": {
+  "none": {
+   "label": "No hardware driver",
+   "id": -1,
+   "addresses": [
+    0
+   ]
+  },
+  "hmc": {
+   "label": "HMC5883L",
+   "id": 1,
+   "addresses": [
+    30
+   ]
+  },
+  "qmc7983": {
+   "label": "QMC7983",
+   "id": 2,
+   "addresses": [
+    45,
+    44
+   ]
+  },
+  "custom": {
+   "label": "Custom C driver (rebuild firmware)",
+   "id": 3,
+   "default": 30,
+   "addresses": [
+    "8-119"
+   ]
+  }
+ },
+ "calibrations": [
+  "compass"
+ ]
+}

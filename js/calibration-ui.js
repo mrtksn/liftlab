@@ -1,5 +1,5 @@
 'use strict';
-// Computers → Calibration: the drone measured by moving it, in order: which way the IMU sits (sensor-cal-ui.js), which
+// Tuning → Calibration: the drone measured by moving it, in order: which way the IMU sits (sensor-cal-ui.js), which
 // output drives which motor (here), how the optical flow sensor is turned and reads (flow-cal-ui.js), what the drone adds
 // to the compass and how it sits (compass-cal-ui.js), then onto the drone. What each
 // finds goes everywhere it is used at once (calibration.js): the design, so the simulated drone is the real one; the
@@ -109,7 +109,7 @@ function renderMotorCal() {
 }
 
 /* ── the section ── */
-const calFlow = () => { const C = computers(); return sensorsOf('flow').find(c => DEVICE_PROFILES.flow[hardwarePart(C, c, cfg.comps).driver]?.id > 0) || null; };   // (the design's flow sensor, if it's a real device)
+const calFlow = () => { const C = computers(); return sensorsOf('flow').find(c => sensorDrivers(c)[hardwarePart(C, c, cfg.comps).driver]?.id > 0) || null; };   // (the design's flow sensor, if it's a real device)
 const calWhen = t => t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
 // Each step's state: [text, done, trouble]
 function calState() {
@@ -118,39 +118,73 @@ function calState() {
   return {
     imu: !imu ? ['no IMU'] : apart ? [`${apart.toFixed(0)}° off the program's`, false, true] : imuAt ? ['✓ ' + calWhen(imuAt), true] : ['not measured'],
     motors: ms.length < 2 ? ['no motors'] : spots ? ['✓ ' + calWhen(P[ms[0].id].spotAt), true] : ['not checked'],
-    flow: !flow ? ['no flow sensor'] : fcal.on ? ['measuring'] : turn ? ['✓ ' + calWhen(turn), true] : ['not measured'],
-    compass: !mag ? ['no compass'] : ccal.on ? ['measuring'] : P[mag.id]?.magCalAt ? ['✓ ' + calWhen(P[mag.id].magCalAt), true] : ['not measured'],
+    flow: !flow ? ['no device chosen'] : fcal.on ? ['measuring'] : turn ? ['✓ ' + calWhen(turn), true] : ['not measured'],
+    compass: !mag ? ['no device chosen'] : ccal.on ? ['measuring'] : P[mag.id]?.magCalAt ? ['✓ ' + calWhen(P[mag.id].magCalAt), true] : ['not measured'],
   };
 }
-// The section's frame, once (computers-ui.js): the steps keep what they show while the rest of the tab is built again
-function calSection() {
-  const fold = (id, n, title, sum, body) => UI.details({ class: 'fold cal-step', id, title: [el('span', { text: `${n}. ${title}` }), el('small', { id: sum })], onToggle: open => { if (open) calRender(); } }, body);
-  return [
-    el('p', { class: 'hint', text: 'Measures the drone instead of typing it in: move it as each step asks. The results go into the design, its flight program and the simulated drone alike. Do them in order; the front you lift in step 1 is the front for the rest.' }),
-    fold('sensorCalFold', 1, 'Which way is up and forward', 'sensorCalSum', el('div', { id: 'sensorCal' })),
-    fold('motorCalFold', 2, 'Which motor is where', 'motorCalSum', el('div', { id: 'motorCal' })),
-    fold('flowCalFold', 3, 'How the optical flow sensor sits', 'flowCalSum', el('div', { id: 'flowCal' })),
-    fold('compassCalFold', 4, 'The compass', 'compassCalSum', el('div', { id: 'compassCal' })),
-    el('div', { id: 'calUpload' }),
+// The built-in procedures (cal-protocol.js): each measures the whole drone, shown when a part offers it. The order is
+// the order to do them in: the front you lift in the first is the front for the rest.
+calRegister('imu', { order: 10, title: 'Which way is up and forward', fold: 'sensorCalFold', body: 'sensorCal', render: () => renderSensorCal(), state: () => calState().imu });
+calRegister('motors', { order: 20, title: 'Which motor is where', fold: 'motorCalFold', body: 'motorCal', render: () => renderMotorCal(), state: () => calState().motors });
+calRegister('flow', { order: 30, title: 'How the optical flow sensor sits', fold: 'flowCalFold', body: 'flowCal', render: () => renderFlowCal(), state: () => calState().flow });
+calRegister('compass', { order: 40, title: 'The compass', fold: 'compassCalFold', body: 'compassCal', render: () => renderCompassCal(), state: () => calState().compass });
+// Tuning → Calibration: one section, made once and kept (the tab is built again often; a step being measured, a part's
+// own page, keep going). Its cards follow the design: one for each calibration its parts offer.
+function calSectionEl() {
+  if (CAL.sec) return CAL.sec;
+  CAL.cards = new Map();
+  CAL.sec = UI.section({ class: 'sec', id: 'calSec' }, el('h2', {}, document.createTextNode('Calibration '), el('small', { id: 'calSecCount' })),
+    el('p', { class: 'hint', text: 'Measure the drone instead of typing it in. Results go into the design, its program and the simulator. In order.' }),
+    el('div', { id: 'calCards' }), el('div', { id: 'calUpload' }),
     UI.details({ class: 'fold', title: [el('span', { text: 'What still needs a ruler and a scale' })] },
-      el('p', { class: 'hint', text: 'Turning the drone by hand shows directions exactly, but not distances: a part 2 cm further out changes the readings less than the hand\'s own sway. So the motors\' spacing, where the sensors sit and the weight stay in Airframe, measured with a ruler and a scale. The flight program doesn\'t use them, apart from the flow sensor\'s place (a centimetre is near enough); the simulated drone flies more like yours the closer they are.' })),
-  ];
+      el('p', { class: 'hint', text: 'Turning the drone by hand shows directions exactly, but not distances: a part 2 cm further out changes the readings less than the hand\'s own sway. So the motors\' spacing, where the sensors sit and the weight stay in Airframe, measured with a ruler and a scale.' })));
+  return CAL.sec;
+}
+// The cards the design calls for, in order: new ones made, gone ones taken away, the rest left as they are.
+function calCardsSync() {
+  const box = $('#calCards'); if (!box) return;
+  const want = calCards(), keys = new Set(want.map(w => w.key));
+  for (const [k, x] of CAL.cards) if (!keys.has(k) || x.c && !cfg.comps.includes(x.c)) { x.node.remove(); CAL.cards.delete(k); }
+  let prev = null;
+  want.forEach((w, i) => {
+    let x = CAL.cards.get(w.key);
+    if (x && x.c && x.c !== w.c) { x.node.remove(); CAL.cards.delete(w.key); x = null; }   // (another design's part with the same id)
+    if (!x) {
+      const P = w.proc, sum = el('small', { class: 'cal-sum' }), title = el('span');
+      const body = P ? el('div', { id: P.body }) : calOwnCard(w);
+      const node = UI.details({ class: 'fold cal-step', id: P ? P.fold : 'calOwn-' + w.key.replace(':', '-'), 'data-cal': w.key, title: [title, sum], onToggle: open => { if (open) calRender(); } }, body);
+      x = { ...w, node, sum, title }; CAL.cards.set(w.key, x);
+      box.insertBefore(node, prev ? prev.nextSibling : box.firstChild);
+    }
+    x.title.textContent = (i + 1) + '. ' + (w.proc ? w.proc.title : w.c.name + ': ' + w.cal.label);
+    prev = x.node;
+  });
+  setText($('#calSecCount'), want.length ? String(want.length) : '');
 }
 function calRender() {
   if (!$('#calUpload')) return;
-  const S = calState();
-  for (const [k, id] of [['imu', 'sensorCalSum'], ['motors', 'motorCalSum'], ['flow', 'flowCalSum'], ['compass', 'compassCalSum']]) { const n = $('#' + id); setText(n, S[k][0]); n.classList.toggle('is-done', !!S[k][1]); n.classList.toggle('is-bad', !!S[k][2]); }
-  renderSensorCal(); renderMotorCal(); renderFlowCal(); renderCompassCal();
+  calCardsSync();
+  for (const x of CAL.cards.values()) {
+    const S = x.proc ? x.proc.state() : x.state();
+    setText(x.sum, S[0]); x.sum.classList.toggle('is-done', !!S[1]); x.sum.classList.toggle('is-bad', !!S[2]);
+    if (x.proc) x.proc.render(); else if (x.node.open) x.refresh();
+  }
+  if (!CAL.cards.size) $('#calCards').replaceChildren(el('p', { class: 'hint', id: 'calNone', text: 'Nothing in this design offers a calibration.' }));
+  else $('#calNone')?.remove();
   const box = $('#calUpload'), on = droneOn(), focused = box.contains(document.activeElement); box.textContent = '';
-  if (on) box.append(el('div', { class: 'design-tools' }, UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'cal-upload', disabled: fcal.on || ccal.on || undefined, text: 'Upload…', title: 'Choose what of the design goes onto the drone (also at the top of this tab)', onclick: upOpen })),
+  if (on) box.append(el('div', { class: 'design-tools' }, UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'cal-upload', disabled: fcal.on || ccal.on || undefined, text: 'Upload…', title: 'Choose what of the design goes onto the drone (also at the top of Computers)', onclick: upOpen })),
     el('p', { class: 'hint', text: 'The program stopped, props off.' }));
   else box.append(el('p', { class: 'hint', text: 'Connect to the drone (top right) to measure it and to put this on it. The simulated drone already flies by it.' }));
   if (focused) box.querySelector('button')?.focus({ preventScroll: true });
 }
 // From the FC lab (fc-lab-host.js): the section, on its first step
-function calOpenSection() { UI_PANELS.editor.select('form'); calOpen('sensorCalFold'); }
+function calOpenSection() { calOpen('sensorCalFold'); }
 // To a step, from a part's card
 function calOpen(id) {
-  compFocus(null); const d = $('#' + id); if (!d) return; d.open = true; calRender(); requestAnimationFrame(() => d.scrollIntoView({ block: 'start' }));
+  compFocus(null); UI_PANELS.editor.select('tuning');
+  if (!CAL.sec || !CAL.sec.isConnected) return;
+  calRender(); const d = $('#' + id); if (!d) return; d.open = true; calRender(); requestAnimationFrame(() => d.scrollIntoView({ block: 'start' }));
 }
 { let seen = ''; setInterval(() => { if (!$('#calUpload')?.offsetParent || CAL.busy) return; const w = [droneOn(), fvArmed(), !!fvTestKnobs(), JSON.stringify(calState()), actuators().length].join('|'); if (w !== seen) { seen = w; calRender(); } }, 1000); }
+// A part's own calibration, open: its readings live, five times a second.
+setInterval(() => { if (!CAL.cards || !$('#calUpload')?.offsetParent) return; for (const x of CAL.cards.values()) if (!x.proc && x.node.open) x.refresh(); }, 200);

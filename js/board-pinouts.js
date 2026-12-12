@@ -82,7 +82,7 @@ function boardGpioShort(C, b, gpio) {
 function boardPinUses(C, comps, b) {
   const uses = new Map(), add = (k, text, kind) => { if (!uses.has(k)) uses.set(k, []); uses.get(k).push({ text, kind }); };
   const supply = { '3v3': new Set(), '5v': new Set(), gnd: new Map() };
-  const sensors = comps.filter(c => c.type === 'sensor' && I2C_SENSOR_KINDS.includes(c.kind) && hardwareOwner(C, c) === b);
+  const sensors = comps.filter(c => sensorOnI2c(c) && hardwareOwner(C, c) === b);
   for (const cl of hardwarePinClaims(C, comps, b)) {
     const k = cl.key, part = /^part(\d+)$/.exec(k), gps = /^gps(Tx|Rx)(\d+)$/.exec(k);
     if (k === 'sda' || k === 'scl') { add(cl.pin, k.toUpperCase() + ' → ' + (sensors.map(c=>c.name).join(', ') || 'I²C'), k); sensors.forEach(c => { supply['3v3'].add(c.name); supply.gnd.set('part:'+c.id,c.name); }); }

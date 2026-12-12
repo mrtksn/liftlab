@@ -10,25 +10,18 @@ const VIB_ACC = 4, VIB_GYRO = 0.15;         // vibration at a motor at full thru
 const VIB_REACH = 0.12;                     // vibration falls off over this distance [m]
 const MAG_INTERF = 0.3, MAG_REACH = 0.05;   // motor field at the motor at full thrust (Earth = 1), fall-off [m]
 
-const SENSOR_KINDS = { imu: 'IMU', mag: 'Compass', baro: 'Barometer', fix: 'Position fix', flow: 'Optical flow', tof: 'ToF rangefinder' };
-const FIX_QUALITY = {
-  gps: { label: 'GPS', rate: 5, latency: 150, noise: 0.2, wander: 0.6, velNoise: 0.1 },
-  rtk: { label: 'RTK GPS', rate: 10, latency: 80, noise: 0.02, wander: 0.02, velNoise: 0.03 },
-  mocap: { label: 'Motion capture', rate: 100, latency: 10, noise: 0.002, wander: 0, velNoise: 0.01 },
-};
-// What each sensor board weighs [kg]: a breakout like the MPU6050, QMC5883, BMP180; a GPS with its patch antenna; a flow camera with its rangefinder.
-const SENSOR_MASS = { imu: 0.003, mag: 0.002, baro: 0.002, fix: 0.015, flow: 0.005, tof: 0.005 };
-function fixDefaults(q) { const { label, ...rest } = FIX_QUALITY[q]; return rest; }
-function mkSensor(kind, name, x, y, z, o = {}) {
-  const d = {
-    imu: { rate: 1000, latency: 0, gyroNoise: 0.1, gyroBias: 0.5, gyroDrift: 0.02, gyroRange: 2000, accNoise: 0.05, accBias: 0.05, accRange: 16, scaleErr: 0.005, misalign: 0.2, vib: 1 },
-    mag: { rate: 100, latency: 5, noise: 0.01, hardIron: 0.02, softIron: 0.03, interference: 1 },
-    baro: { rate: 50, latency: 20, noise: 0.15, drift: 0.01 },
-    fix: Object.assign({ quality: 'gps', dropout: false }, fixDefaults('gps')),
-    flow: { rate: 100, latency: 20, noise: 0.05, scale: 0.03, maxRate: 7, minRange: 0.05, maxRange: 4, rangeNoise: 0.01 },   // camera looks along its −Z
-    tof: { rate: 10, latency: 20, minRange: 0.05, maxRange: 2.5, rangeNoise: 0.01 },
-  }[kind];
-  return base(Object.assign({ type: 'sensor', kind, name, pos: [x, y, z], mount: [0, 0, 0], known: true, mass: SENSOR_MASS[kind] }, d, o));
+// The sensor types (types.js, defaults/types/sensors/): each says what it measures (its kind), what its settings start at
+// (params), what it weighs, and how its card, drawing and wiring look. These tables are views of them.
+const SENSOR_KINDS = typesTable('sensorKinds');      // type id → label
+const SENSOR_MASS = typesTable('sensorMass');        // type id → what the board weighs [kg]
+const FIX_QUALITY = typesTable('fixQuality');        // the position fix's presets: GPS, RTK GPS, motion capture
+// A type's preset (the position fix's GPS, RTK, motion capture): the settings it fills.
+function sensorPresetValues(id, preset) { const P = (sensorType(id) || {}).presets; return P && P.choices[preset] ? { ...P.choices[preset].values } : {}; }
+function fixDefaults(q) { return sensorPresetValues('fix', q); }
+// A sensor part of a type (by its id: a built-in's is its kind), at x, y, z, with its type's settings.
+function mkSensor(id, name, x, y, z, o = {}) {
+  const t = sensorType(id); if (!t) throw new Error('No sensor type ' + id);
+  return base(Object.assign({ type: 'sensor', kind: t.kind, ...(id !== t.kind ? { stype: id } : {}), name, pos: [x, y, z], mount: [0, 0, 0], known: true, mass: t.mass }, JSON.parse(JSON.stringify(t.params)), o));
 }
 const defaultSensors = () => [
   mkSensor('imu', 'IMU', 0, 0, 0.01),
