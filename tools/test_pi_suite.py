@@ -280,7 +280,7 @@ def control_screen(m, root):
     t1 = seen['first']
     if show: print(t1)
     assert 'OUTPUTS HELD' in t1 and 'gyro' in t1 and '+9.81' in t1 and '15.90 V' in t1, t1
-    assert 'FL     [' in t1 and '  0%   550' in t1 and ' 50%  1505' in t1 and '100%  1940' in t1, t1
+    assert 'FL [' in t1 and '  0%   550' in t1 and ' 50%  1505' in t1 and '100%  1940' in t1, t1
     assert 'roll  [' in t1 and '+5.0°' in t1 and '-2.0°' in t1, t1                       # (the attitude, from the panel's attitude: calibrated)
     assert '○ Arm' in t1 and 'manual throttle [' in t1 and 'climb [' in t1 and '‹Set level›' in t1 and 'kp' not in t1, t1   # (the controls; not the tuning)
     assert 'motor test' in t1 and 'Tab Enter controls' in t1, t1

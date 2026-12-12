@@ -502,7 +502,9 @@ class DroneLab:
         self.ctl(2)
     def stop(self): self.ctl(1)
     def say(self, text):
-        self.words.append(text.strip()); del self.words[:-8]
+        t = text.strip()
+        if re.match(r'esp32: (power|runtime):', t): return        # (its reports, again and again: shown above)
+        self.words.append(t); del self.words[:-8]
 
     def ask_note(self):
         """The flight logs' status ('l' 0): it names the note the Pi has; then its pieces ('l' 5, kind 1)."""
@@ -585,7 +587,9 @@ class Screen:
 
     @staticmethod
     def controls(p):
-        return [k for k in p.knobs if not k.get('test') and (k['kind'] in ('switch', 'button') or (k['kind'] == 'slider' and (k.get('stick') or k.get('keep') is False)))] if p else []
+        ks = [k for k in p.knobs if not k.get('test') and (k['kind'] in ('switch', 'button') or (k['kind'] == 'slider' and (k.get('stick') or k.get('keep') is False)))] if p else []
+        tags = list(dict.fromkeys(k.get('tag') for k in ks))
+        return sorted(ks, key=lambda k: tags.index(k.get('tag')))   # (grouped by the panel's tags, in their order: as drawn, as Tab goes)
 
     @staticmethod
     def stick(p, role):
@@ -760,6 +764,7 @@ def control(scr, sv, port, curses, colors=None):
             # outputs: a bar each, its range and name from the design
             chans = ((st['note'] or {}).get('design') or {}).get('channels') or []
             us = any(v == v and v > 2 for v in outs)
+            nw = min(14, max([len(str(c.get('name') or '')) for c in chans if isinstance(c, dict)] + [len(str(len(outs)))]))
             for i, v in enumerate(outs):
                 ch = chans[i] if i < len(chans) and isinstance(chans[i], dict) else {}
                 rng = ch.get('max', 0) > ch.get('min', 0) and ch.get('kind') in ('esc', 'servo', 'pwm', 'dshot', 'motor', 'brushed')
@@ -768,8 +773,8 @@ def control(scr, sv, port, curses, colors=None):
                 pc = (min(hi, max(lo, v)) - lo) / (hi - lo) * 100 if v == v and known else float('nan')
                 on = v == v and v > lo
                 if i == 0: label(y, 'outputs')
-                name = str(ch.get('name') or i + 1)[:6]
-                put(y, X, f"{name:<6} " + (f"{bar(v, lo, hi, bw)} {num(pc, '{:3.0f}')}%  " if known else '') + num(v, '{:4.0f}' if us else '{:.2f}'), (G | curses.A_BOLD) if on else 0)
+                name = str(ch.get('name') or i + 1)[:nw]
+                put(y, X, f"{name:<{nw}} " + (f"{bar(v, lo, hi, bw)} {num(pc, '{:3.0f}')}%  " if known else '') + num(v, '{:4.0f}' if us else '{:.2f}'), (G | curses.A_BOLD) if on else 0)
                 y += 1
             y += 1 if outs else 0
             # the controls: the values going to the drone now (this screen's, the page's as it sends them, or the Pi's own)
@@ -780,7 +785,7 @@ def control(scr, sv, port, curses, colors=None):
                 label(y, 'controls'); idle = not cur; cur = cur or p.safe()      # (nobody sends them: where they'd start, dim)
                 if True:
                     tag, x = None, X
-                    for i, k in enumerate(ctl):
+                    for i, k in enumerate(ctl):                  # (by the panel's tags, one after another; a line full, the next)
                         v = cur.get(k['name'], k['value']); foc = S.hold and i == min(S.focus, len(ctl) - 1)
                         if k['kind'] == 'slider':
                             mid = (k['min'] + k['max']) / 2 if k['min'] < 0 < k['max'] else None
@@ -793,7 +798,8 @@ def control(scr, sv, port, curses, colors=None):
                             cell = f"‹{short(k['label'])}›"; a = (Y | curses.A_BOLD | curses.A_REVERSE) if v else curses.A_DIM
                         if idle: a = curses.A_DIM
                         if foc: a |= curses.A_REVERSE
-                        if (k.get('tag') != tag or x + len(cell) > w - 2) and x > X: y += 1; x = X
+                        if x > X and k.get('tag') != tag: x += 2                 # (a wider gap between the tags)
+                        if x + len(cell) > w - 2 and x > X: y += 1; x = X
                         tag = k.get('tag'); put(y, x, cell, a); x += len(cell) + 3
                     y += 1
             # the motor test: always there when the panel has one
