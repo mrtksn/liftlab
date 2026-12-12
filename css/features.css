@@ -555,6 +555,16 @@ button.tile:focus-visible{outline:var(--focus-width) solid var(--accent);outline
 .mcal-spot.is-set circle{stroke:var(--good)}
 .mcal-spot.is-now circle{stroke:var(--accent);stroke-width:3}
 .fcal-bars{display:grid;gap:var(--space-4);margin:var(--space-8) 0}
+.ccal-draw{display:block;width:min(220px,100%);margin:var(--space-8) auto}
+.ccal-slice{fill:var(--line)}
+.ccal-slice.is-some{fill:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.ccal-slice.is-done{fill:var(--accent)}
+.ccal-dot{fill:var(--ink);opacity:.55}
+.ccal-mid{fill:var(--muted)}
+.ccal-says{text-align:center}
+.ccal-res{width:100%;border-collapse:collapse;font-size:var(--text-sm);margin:var(--space-8) 0}
+.ccal-res th{text-align:left;font-weight:400;color:var(--muted);padding:2px 0}
+.ccal-res td{text-align:right;font-family:var(--f-mono)}
 .fcal-bar{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3em;align-items:center;gap:var(--space-8);font-size:var(--text-sm)}
 .fcal-bar progress{width:100%;accent-color:var(--accent)}
 .fcal-bar small{color:var(--muted);text-align:right}

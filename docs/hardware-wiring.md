@@ -116,9 +116,9 @@ armed. Without all six side poses, only the mount and one gain for all three axe
 **Send wiring** (or Install) puts it on the drone. The IMU card shows the calibration and can clear it. Needs flight
 firmware with wiring version 20.
 
-### Motors and optical flow
+### Motors, optical flow and the compass
 
-**Computers → Calibration** has three steps, in order. The front is the side lifted in step 1, for all of them.
+**Computers → Calibration** has four steps, in order. The front is the side lifted in step 1, for all of them.
 
 1. **Which way is up and forward**: the sensor calibration above.
 2. **Which motor is where**: props off, spin one output at a time, tap where it turned and which way. Apply gives each
@@ -128,6 +128,14 @@ firmware with wiring version 20.
    patterned floor in good light, half a metre up or more: nose up and down, then side to side. It ends by itself once
    the angle holds still within 1°. It works on the readings, whatever sensor sends them: a camera through `dfb_flow`,
    or another program that sends `dfb_pi` its `flow T DT FX FY Q` lines (rad/s; `runner/pi/flow_in.h`).
+4. **The compass**: connected, the program stopped, props off, away from metal. Turn the drone once, slowly, flat on a
+   table; the ring fills as it goes round and it ends by itself. The readings go round a circle: its centre is what the
+   drone itself adds (the motors' magnets, steel: `mag_bias`), the way it faces against the gyro's turn axis is the
+   compass mounted tilted against the design (its mount, so `mag_matrix`), and a squashed circle its gains (`mag_scale`,
+   when the compass's axes lie along the drone's). It shows how far the compass's headings were from the gyro's before
+   and after, and refuses a turn that isn't a circle, a weak level field, or headings that still disagree. It reads the
+   compass with the design's settings, which must be on the drone. How it is turned about the vertical changes nothing:
+   the flight program takes its heading from the start. (`js/compass-cal.js`; `tools/test_compass_cal.js`)
 
 **Put it on the drone** uploads the settings and restarts `dfb_pi` if its `drone.dnc` changed.
 

@@ -28,7 +28,8 @@
   "motorTest": { "throttle": 0.1, "step": 0.01, "calibrateLeast": 0.05, "calibrateMost": 0.3 },
   "calibration": {
     "imu": { "minTilt": 20, "maxOff": 0.01, "span": 1.2, "noseUp": 30, "within": 45, "upsideWithin": 30, "againWithin": 1.8, "hold": 1.5, "handTurn": 0.25, "handShake": 1.5, "handDrift": 3 },
-    "flow": { "turned": 25, "readings": 200, "fit": 0.8, "skew": 0.2, "steady": 1, "scaleOff": 0.25, "quality": 0.3, "giveUp": 90, "apart": 5 }
+    "flow": { "turned": 25, "readings": 200, "fit": 0.8, "skew": 0.2, "steady": 1, "scaleOff": 0.25, "quality": 0.3, "giveUp": 90, "apart": 5 },
+    "compass": { "bins": 12, "readings": 3, "flat": 15, "agree": 3, "field": 5, "scaleOff": 0.25, "tilted": 5, "giveUp": 120 }
   },
   "ai": {
     "use": "openai",

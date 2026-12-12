@@ -151,7 +151,8 @@ function renderHardware() {
       pbox.append(el('p',{class:'hint',text:'Optional. An IMU knocked out by a voltage spike (motors starting) can stop answering until its power is taken away. With its power on a GPIO, the flight controller switches it off and on when nothing else brings it back, and at every start. A GY-521/GY-87 draws a few mA: its VCC can come straight from the pin. Sensors sharing the module’s supply restart with it.'}));
       card.append(pbox);
     }
-    if(c.kind==='mag'&&p.driver!=='none')card.append(hardwareDetails('mag'+c.id,'Compass calibration',hardwareText('Compass offsets (µT)',saved.bias||'0,0,0',v=>update({bias:v})),hardwareText('Compass scale XYZ',saved.scale||'1,1,1',v=>update({scale:v})),el('p',{class:'hint',text:'Three comma-separated values, X,Y,Z. Set orientation in Airframe.'})));
+    if(c.kind==='mag'&&p.driver!=='none')card.append(UI.button({class:'btn sm',type:'button',text:'Measure it: Calibration',title:'Computers → Calibration: what the drone adds to the compass, how it sits, its gains',onclick:()=>calOpen('compassCalFold')}));
+    if(c.kind==='mag'&&p.driver!=='none')card.append(hardwareDetails('mag'+c.id,'Compass calibration',hardwareText('Compass offsets (µT)',saved.bias||'0,0,0',v=>update({bias:v})),hardwareText('Compass scale XYZ',saved.scale||'1,1,1',v=>update({scale:v})),el('p',{class:'hint',text:'Three comma-separated values, X,Y,Z; Calibration measures them. Set orientation in Airframe.'})));
     if(custom&&owner)card.append(UI.button({class:'btn',type:'button',text:'Edit C driver for '+owner.name,onclick:()=>{openComputerView({kind:'board',id:owner.id});const d=$('#hw-editor-'+owner.id);if(d){d.open=true;HW_UI.open.add('driver'+owner.id);$('#hw-code-'+owner.id).focus();}}}));
     card.dataset.hwPart=c.id;sensors.append(card);
   }

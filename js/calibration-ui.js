@@ -1,6 +1,7 @@
 'use strict';
 // Computers → Calibration: the drone measured by moving it, in order: which way the IMU sits (sensor-cal-ui.js), which
-// output drives which motor (here), how the optical flow sensor is turned and reads (flow-cal-ui.js), then onto the drone. What each
+// output drives which motor (here), how the optical flow sensor is turned and reads (flow-cal-ui.js), what the drone adds
+// to the compass and how it sits (compass-cal-ui.js), then onto the drone. What each
 // finds goes everywhere it is used at once (calibration.js): the design, so the simulated drone is the real one; the
 // flight program's own constants, in the design, in the FC lab's edits and on the drone; and the bench.
 
@@ -129,12 +130,13 @@ const calFlow = () => { const C = computers(); return sensorsOf('flow').find(c =
 const calWhen = t => t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
 // Each step's state: [text, done, trouble]
 function calState() {
-  const P = computers().wiring?.parts || {}, imu = scalImu(), flow = calFlow(), ms = actuators(), apart = imu ? fcalApart() : 0;
+  const P = computers().wiring?.parts || {}, imu = scalImu(), flow = calFlow(), mag = calCompass(), ms = actuators(), apart = imu ? fcalApart() : 0;
   const imuAt = imu && (P[imu.id]?.cal?.at || P[imu.id]?.mountAt), spots = ms.length > 1 && ms.every(m => P[m.id]?.spotAt), turn = flow && P[flow.id]?.turnAt;
   return {
     imu: !imu ? ['no IMU'] : apart ? [`${apart.toFixed(0)}° off the program's`, false, true] : imuAt ? ['✓ ' + calWhen(imuAt), true] : ['not measured'],
     motors: ms.length < 2 ? ['no motors'] : spots ? ['✓ ' + calWhen(P[ms[0].id].spotAt), true] : ['not checked'],
     flow: !flow ? ['no flow sensor'] : fcal.on ? ['measuring'] : turn ? ['✓ ' + calWhen(turn), true] : ['not measured'],
+    compass: !mag ? ['no compass'] : ccal.on ? ['measuring'] : P[mag.id]?.magCalAt ? ['✓ ' + calWhen(P[mag.id].magCalAt), true] : ['not measured'],
   };
 }
 // The section's frame, once (computers-ui.js): the steps keep what they show while the rest of the tab is built again
@@ -145,6 +147,7 @@ function calSection() {
     fold('sensorCalFold', 1, 'Which way is up and forward', 'sensorCalSum', el('div', { id: 'sensorCal' })),
     fold('motorCalFold', 2, 'Which motor is where', 'motorCalSum', el('div', { id: 'motorCal' })),
     fold('flowCalFold', 3, 'How the optical flow sensor sits', 'flowCalSum', el('div', { id: 'flowCal' })),
+    fold('compassCalFold', 4, 'The compass', 'compassCalSum', el('div', { id: 'compassCal' })),
     el('div', { id: 'calUpload' }),
     UI.details({ class: 'fold', title: [el('span', { text: 'What still needs a ruler and a scale' })] },
       el('p', { class: 'hint', text: 'Turning the drone by hand shows directions exactly, but not distances: a part 2 cm further out changes the readings less than the hand\'s own sway. So the motors\' spacing, where the sensors sit and the weight stay in Airframe, measured with a ruler and a scale. The flight program doesn\'t use them, apart from the flow sensor\'s place (a centimetre is near enough); the simulated drone flies more like yours the closer they are.' })),
@@ -153,10 +156,10 @@ function calSection() {
 function calRender() {
   if (!$('#calUpload')) return;
   const S = calState();
-  for (const [k, id] of [['imu', 'sensorCalSum'], ['motors', 'motorCalSum'], ['flow', 'flowCalSum']]) { const n = $('#' + id); setText(n, S[k][0]); n.classList.toggle('is-done', !!S[k][1]); n.classList.toggle('is-bad', !!S[k][2]); }
-  renderSensorCal(); renderMotorCal(); renderFlowCal();
+  for (const [k, id] of [['imu', 'sensorCalSum'], ['motors', 'motorCalSum'], ['flow', 'flowCalSum'], ['compass', 'compassCalSum']]) { const n = $('#' + id); setText(n, S[k][0]); n.classList.toggle('is-done', !!S[k][1]); n.classList.toggle('is-bad', !!S[k][2]); }
+  renderSensorCal(); renderMotorCal(); renderFlowCal(); renderCompassCal();
   const box = $('#calUpload'), on = droneOn(), focused = box.contains(document.activeElement); box.textContent = '';
-  const b = UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'cal-upload', disabled: !on || CAL.busy || fcal.on || undefined, text: CAL.busy ? 'Putting it on the drone…' : 'Put it on the drone', title: 'Sends the wiring and the calibration, and restarts the Pi\'s software if the flow sensor changed', onclick: async () => {
+  const b = UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'cal-upload', disabled: !on || CAL.busy || fcal.on || ccal.on || undefined, text: CAL.busy ? 'Putting it on the drone…' : 'Put it on the drone', title: 'Sends the wiring and the calibration, and restarts the Pi\'s software if the flow sensor changed', onclick: async () => {
     const r = await calUpload(t => { CAL.msg = t; CAL.tone = ''; calRender(); }); CAL.msg = r.text; CAL.tone = r.ok ? 'good' : 'bad'; calRender(); } });
   box.append(el('div', { class: 'design-tools' }, b), el('p', { class: 'hint', text: on ? 'The program stopped, props off.' : 'Connect to the drone (top right) to measure it and to put this on it. The simulated drone already flies by it.' }));
   if (CAL.msg) box.append(el('p', { class: 'ui-status' + (CAL.tone ? ' ' + CAL.tone : ''), role: 'status', text: CAL.msg }));
