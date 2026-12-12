@@ -435,20 +435,25 @@ class Panel:
             kind = k.get('kind') or 'slider'
             lo, hi = (float(k.get('min', 0)), float(k.get('max', 1))) if kind == 'slider' else (0.0, 1.0)
             v = 0.0 if kind == 'button' else min(hi, max(lo, float(k.get('value', lo))))
-            self.knobs.append({'name': k['name'], 'kind': kind, 'min': lo, 'max': hi, 'value': v, 'stick': k.get('stick'), 'test': k.get('test'), 'keep': k.get('keep'), 'label': k.get('label') or k['name']})
+            self.knobs.append({'name': k['name'], 'kind': kind, 'min': lo, 'max': hi, 'value': v, 'stick': k.get('stick'), 'test': k.get('test'), 'keep': k.get('keep'),
+                               'label': k.get('label') or k['name'], 'tag': k.get('tag'), 'pilot': k.get('pilot')})
         self.show = list(p.get('show') or [])
+        self.attitude = p.get('attitude') if isinstance(p.get('attitude'), dict) else None
         self.pi_show = list((p.get('pi') or {}).get('show') or [])
         self.motor = next((k for k in self.knobs if k.get('test') == 'motor'), None)
         self.throttle = next((k for k in self.knobs if k.get('test') == 'throttle'), None)
 
-    def safe(self):
-        """Every knob where Stop leaves it (rtSafeKnobs): the switches off, the throttle and the motor test down."""
+    def safe(self, cur=None):
+        """Every knob where Stop leaves it (js/rt-program.js rtSafeKnobs): the switches off but those kept, the throttle
+        stick and the motor test down, the sticks and a manual throttle (keep false) at their start, the rest as they are."""
         v = {}
         for k in self.knobs:
-            if k['kind'] == 'switch': v[k['name']] = k['value'] if k.get('keep') else 0.0
-            elif k['kind'] == 'button': v[k['name']] = 0.0
+            was = cur.get(k['name']) if cur else None
+            if k['kind'] == 'button': v[k['name']] = 0.0
+            elif k['kind'] == 'switch': v[k['name']] = (k['value'] if was is None else was) if k.get('keep') else 0.0
             elif k['kind'] == 'slider' and (k.get('stick') == 'throttle' or k.get('test')): v[k['name']] = k['min']
-            else: v[k['name']] = k['value']
+            elif k['kind'] == 'slider' and (k.get('stick') or k.get('keep') is False): v[k['name']] = k['value']
+            else: v[k['name']] = k['value'] if was is None else was
         return v
 
     def frame(self, values, seq):
@@ -466,7 +471,7 @@ def rt_state(f):
 
 class DroneLab:
     """dfb_pi's lab port, as a page: the hello, the telemetry, the knobs and commands, the note."""
-    HELLO_HZ = 10
+    HELLO_HZ = 0                                             # (0: every record, as it comes)
 
     def __init__(self, port, host='127.0.0.1', sock=None):
         self.to = (host, port); self.u = sock or socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -474,6 +479,7 @@ class DroneLab:
         self.u.setblocking(False)
         self.tel = None; self.tel_t = 0; self.pi = None; self.pi_t = 0; self.pi_kept_t = 0; self.range = None; self.asleep = False
         self.words = []; self.info = None; self.seq = 0; self.hello_t = 0; self.knobs_t = 0
+        self.page_knobs = None; self.page_knobs_t = 0; self.kept = None     # (the page's knobs as it sends them; the Pi's own while it flies alone)
         self.note_id = None; self.note_parts = {}; self.note_done = None; self.log_t = 0
 
     def my_port(self): return self.u.getsockname()[1]
@@ -481,9 +487,11 @@ class DroneLab:
         try: self.u.sendto(bytes(b), self.to)
         except OSError: pass
     def hello(self):
-        """'h' 1 HZ FLAGS: the telemetry ten times a second, the program's log lines left out (1), the ESP32 awake (2)."""
+        """'h' 1 HZ FLAGS: the telemetry (HELLO_HZ), the program's log lines left out (1), the ESP32 awake (2)."""
         self.send(bytes([0x68, 1, self.HELLO_HZ, 1 | 2])); self.hello_t = time.monotonic()
-    def watch(self): self.send(b'w\x00\x00\x00')               # (a copy of what goes to the page that has the port)
+    def watch(self): self.send(b'w\x00\x01\x00')               # (a copy of what goes to the page that has the port, its knobs too)
+    def take(self): self.send(b'w\x01\x00\x00')                # (the controls here: the page watches)
+    def give(self): self.send(b'w\x02\x00\x00')
     def frame(self, typ, payload): self.send(bytes([0x66, typ, 0, 0]) + payload)
     def knobs(self, panel, values): self.seq += 1; self.frame(RT_IN, panel.frame(values, self.seq)); self.knobs_t = time.monotonic()
     def ctl(self, cmd):
@@ -531,12 +539,14 @@ class DroneLab:
                         raw = b''.join(self.note_parts[o] for o in sorted(self.note_parts))
                         try: self.note_done = json.loads(zlib.decompress(raw, -15).decode())
                         except (zlib.error, ValueError) as e: self.note_done = {'error': str(e)}
+            elif d[:1] == b'f' and len(d) >= 8 and d[1] == RT_IN:
+                self.page_knobs = floats(d[8:]); self.page_knobs_t = now
             elif d[:1] == b'b':
                 for typ, b in lab_records(d):
                     if typ in (0xA8, 0xA9): typ, b = (0x8B if typ == 0xA8 else 0xA4), whole(b)   # (values the page left out: NaN)
                     if typ == 0x8B and len(b) >= 4 * (RT_T['S'] + RT_SN): self.tel = floats(b); self.tel_t = now; self.asleep = False
                     elif typ == 0xA4 and len(b) >= 4 * RT_T['S']: self.pi = floats(b); self.pi_t = now
-                    elif typ == 0xA7: self.pi_kept_t = now
+                    elif typ == 0xA7: self.pi_kept_t = now; self.kept = floats(b)
                     elif typ == 0xA0 and len(b) >= 13 * 4:
                         v = floats(b); self.range = (v[1], now) if v[1] > 0 and 0 <= v[2] < 0.3 else self.range
                     elif typ in (0, 0x81, 0x82, 0xA6): self.say(('lab: ' if typ == 0 else 'pi: ' if typ == 0xA6 else 'esp32: ') + b.decode('utf-8', 'replace'))
@@ -546,7 +556,7 @@ def note_cache(): return ROOT / 'design' / 'program-note.json'
 
 def bar(v, lo, hi, n=12, mid=None):
     """[####....]: v from lo to hi. With mid: a centre mark '|', filled from it towards v."""
-    if v != v: return '[' + ' ' * n + ']'
+    if v is None or v != v or hi <= lo: return '[' + ' ' * n + ']'
     at = lambda x: (min(hi, max(lo, x)) - lo) / (hi - lo) * n
     if mid is None: k = round(at(v)); return '[' + '#' * k + '.' * (n - k) + ']'
     a, z = sorted((at(mid), at(v))); b = ['#' if a <= i + 0.5 <= z else '.' for i in range(n)]
@@ -554,15 +564,101 @@ def bar(v, lo, hi, n=12, mid=None):
     return '[' + ''.join(b) + ']'
 
 def num(v, fmt='{:+.2f}'):
-    return '–' if v is None or v != v else fmt.format(v)
+    """v as fmt has it; none: '–' as wide (the columns stay put)."""
+    return '–'.rjust(len(fmt.format(0))) if v is None or v != v else fmt.format(v)
+
+def short(label):
+    """A knob's label without its explanation: 'Take off (off: land)' → 'Take off'."""
+    return re.sub(r'\s*\(.*$', '', label or '').strip() or label
+
+class Screen:
+    """The control screen's state, apart from drawing: what it sends and who has the controls. The controls are the
+    program's panel as LiftLab's Control tab has them (js/rt-program.js): its switches and buttons, and the sliders that
+    are flown rather than tuned (a stick, a motor test, keep false); nothing in here knows a drone's knobs by name."""
+    STICK_KEYS = {'w': ('lift', +1), 's': ('lift', -1), 'W': ('lift', +.2), 'S': ('lift', -.2), 'left': ('roll', -1), 'right': ('roll', +1),
+                  'up': ('pitch', +1), 'down': ('pitch', -1), 'a': ('yaw', -1), 'd': ('yaw', +1)}
+
+    def __init__(self, now=time.monotonic):
+        self.now = now
+        self.vals = None; self.hold = False; self.taken = False; self.focus = 0
+        self.test = False; self.motor = 1; self.thr = 0.0; self.key_t = now(); self.arm_ask = -1e9; self.msg = ''
+
+    @staticmethod
+    def controls(p):
+        return [k for k in p.knobs if not k.get('test') and (k['kind'] in ('switch', 'button') or (k['kind'] == 'slider' and (k.get('stick') or k.get('keep') is False)))] if p else []
+
+    @staticmethod
+    def stick(p, role):
+        """The panel's slider for a stick: 'lift' is the throttle stick, else the climb one."""
+        names = ('throttle', 'climb') if role == 'lift' else (role,)
+        for r in names:
+            k = next((k for k in p.knobs if k.get('stick') == r), None)
+            if k: return k
+        return None
+
+    def start(self, p, page_vals=None, kept=None):
+        """Holding the controls from now: from the values the drone has (the page's last, or the Pi's own), else safe."""
+        cur = page_vals or kept
+        self.vals = p.safe(cur) if not cur else {k['name']: (0.0 if k['kind'] == 'button' else cur.get(k['name'], k['value'])) for k in p.knobs}
+        self.hold = True; self.focus = 0
+
+    def frame_vals(self, p):
+        v = dict(self.vals or p.safe())
+        if self.test and p.motor and p.throttle:
+            v[p.motor['name']] = self.motor; v[p.throttle['name']] = p.throttle['min'] + self.thr * (p.throttle['max'] - p.throttle['min'])
+        for n, until in list((self.pressed or {}).items()):
+            if self.now() < until: v[n] = 1.0
+            else: del self.pressed[n]
+        return v
+    pressed = None
+
+    def n_motors(self, p): return int(p.motor['max']) - 1 if p and p.motor else 0
+
+    def key(self, p, k):
+        """A key while this screen holds the controls: what to say, or None."""
+        cl = lambda x, lo, hi: round(min(hi, max(lo, x)), 4)
+        self.key_t = self.now()
+        if self.test:
+            n = self.n_motors(p)
+            if k in ('esc', 'q', 'm'): self.test = False; self.thr = 0.0; return 'motor test ended'
+            if k == '0': self.thr = 0.0; return None
+            if k.isdigit() and 1 <= int(k) <= n: self.motor = int(k); return None
+            if k == 'a' and n: self.motor = n + 1; return None
+            step = {'up': .02, '+': .02, '=': .02, 'down': -.02, '-': -.02, 'pgup': .1, 'pgdn': -.1}.get(k)
+            if step: self.thr = round(cl(self.thr + step, 0, 1), 2)
+            return None
+        ctl = self.controls(p)
+        if k in ('tab', 'btab') and ctl: self.focus = (self.focus + (1 if k == 'tab' else -1)) % len(ctl); return None
+        if k in self.STICK_KEYS:
+            role, d = self.STICK_KEYS[k]; s = self.stick(p, role)
+            if not s: return f'no {role} stick on this panel'
+            v = self.vals.get(s['name'], s['value']); self.vals[s['name']] = cl(v + d * 0.05 * (s['max'] - s['min']), s['min'], s['max']); return None
+        if k == 'c':
+            for r in ('roll', 'pitch', 'yaw', 'climb'):
+                s = self.stick(p, r)
+                if s: self.vals[s['name']] = s['value']
+            return 'sticks centred'
+        if not ctl: return None
+        f = ctl[min(self.focus, len(ctl) - 1)]
+        if k == 'enter':
+            if f['kind'] == 'button':
+                self.pressed = self.pressed or {}; self.pressed[f['name']] = self.now() + 0.15; return f"{short(f['label'])}"
+            if f['kind'] == 'switch':
+                on = not self.vals.get(f['name'])
+                if on and f.get('pilot') == 'arm' and self.now() - self.arm_ask > 2: self.arm_ask = self.now(); return f"Enter again: {short(f['label'])} on"
+                self.arm_ask = -1e9; self.vals[f['name']] = 1.0 if on else 0.0; return f"{short(f['label'])} {'on' if on else 'off'}"
+        if f['kind'] == 'slider':
+            step = {'+': .02, '=': .02, '-': -.02, ']': .1, '[': -.1, 'pgup': .1, 'pgdn': -.1}.get(k)
+            if step: self.vals[f['name']] = cl(self.vals.get(f['name'], f['value']) + step * (f['max'] - f['min']), f['min'], f['max'])
+        return None
 
 def control(scr, sv, port, curses, colors=None):
-    """The control screen of a dfb_pi program: the drone's telemetry, Run and Stop, the motor test. Esc or q leaves."""
+    """The control screen of a dfb_pi program (Enter on it in the panel): the drone's state, sensors, outputs and the
+    program's controls, live whoever drives; Run, Stop, the controls and the motor test from here. q leaves."""
     G, Y, R, C = colors or (0, 0, 0, 0)
     lab_port = lab_port_of(sv)
-    st = {'msg': '', 'status': '', 'status_t': 0, 'page': None, 'hold': False, 'test': False, 'motor': 1, 'thr': 0.0,
-          'key_t': time.monotonic(), 'panel': None, 'note': None}
     lab = DroneLab(lab_port) if lab_port else None
+    S = Screen(); st = {'status': '', 'status_t': 0, 'page': None, 'note': None, 'values': False}
     try: st['note'] = json.loads(note_cache().read_text())
     except (OSError, ValueError): pass
 
@@ -574,165 +670,204 @@ def control(scr, sv, port, curses, colors=None):
         try: return Panel(n['program'].get('panel'))
         except (ValueError, KeyError, TypeError): return None
 
-    def values(p):
-        v = p.safe()
-        if st['test'] and p.motor and p.throttle:
-            v[p.motor['name']] = st['motor']; v[p.throttle['name']] = p.throttle['min'] + st['thr'] * (p.throttle['max'] - p.throttle['min'])
-        return v
+    def named(p, vals):
+        return {k['name']: v for k, v in zip(p.knobs, vals)} if p and vals and len(vals) >= len(p.knobs) else None
 
-    def release(why, send=True):
-        """The controls let go: the throttle down for a moment, then no knobs (the runtime holds its outputs). Not sent
-        when a page has the lab port: a frame would take it back."""
-        p = st['panel']
-        if lab and p and st['hold'] and send and not st['page']:
-            st['thr'] = 0; st['test'] = False
-            for _ in range(4): lab.knobs(p, p.safe()); time.sleep(0.05)
-        st['hold'] = False; st['test'] = False
-        if why: st['msg'] = why
+    def ask(q):
+        h, w = scr.getmaxyx(); scr.addnstr(h - 1, 0, (' ' + q + ' [y/N] ').ljust(w - 1), w - 1, curses.A_REVERSE); scr.refresh()
+        scr.timeout(-1); c = scr.getch(); scr.timeout(50); return c in (ord('y'), ord('Y'))
 
+    KEYS = {9: 'tab', curses.KEY_BTAB: 'btab', 10: 'enter', 13: 'enter', curses.KEY_ENTER: 'enter', 27: 'esc',
+            curses.KEY_LEFT: 'left', curses.KEY_RIGHT: 'right', curses.KEY_UP: 'up', curses.KEY_DOWN: 'down',
+            curses.KEY_PPAGE: 'pgup', curses.KEY_NPAGE: 'pgdn'}
     scr.timeout(50)
     try:
         while True:
             now = time.monotonic()
-            if now - st['status_t'] > 1:                             # (who has the lab port, asked right before the hello: no tug of war with a page)
+            if lab and now - st['status_t'] > 1:                     # (each second: who listens, then the hello or the watch)
                 st['status_t'] = now; txt = dfb_send(port, 'status', 0.3) or ''
                 st['status'] = txt; m = re.search(r'LiftLab: ([\d.]+):(\d+) listens', txt)
-                st['page'] = None if not m or (m.group(1) == '127.0.0.1' and lab and int(m.group(2)) == lab.my_port()) else m.group(1)
-                if lab and st['page']: lab.watch()                    # (a copy of the page's telemetry, lab_tap.h 'w')
-                elif lab:
-                    lab.hello()
-                    if now - lab.log_t > 3 or lab.note_id is None: lab.ask_note()
-            page = st['page']
+                mine = m and m.group(1) == '127.0.0.1' and int(m.group(2)) == lab.my_port()
+                st['page'] = None if not m or mine else m.group(1)
+                if S.taken: lab.take(); lab.hello()
+                elif st['page']: lab.watch()
+                else: lab.hello()
+                lab.ask_note()
+            p = panel_now() if lab else None
             if lab:
-                if not page and lab.note_id is not None and lab.note_done is None and now - lab.log_t > 0.3: lab.ask_note_pieces(); lab.log_t = now
+                if lab.note_id is not None and lab.note_done is None and now - lab.log_t > 0.3: lab.ask_note_pieces(); lab.log_t = now
                 lab.poll()
                 if lab.note_done and 'program' in lab.note_done and lab.note_done is not st['note']:
                     st['note'] = lab.note_done
                     try: note_cache().parent.mkdir(exist_ok=True); note_cache().write_text(json.dumps(lab.note_done))
                     except OSError: pass
-            if page and st['hold']: release(f'LiftLab ({page}) took the controls', send=False)
-            st['panel'] = p = panel_now() if lab else None
+            page = st['page'] if not S.taken else None
             fresh = bool(lab and lab.tel and now - lab.tel_t < 1.0)
-            if st['hold'] and p:
-                if st['test'] and st['thr'] > 0 and (not fresh or now - st['key_t'] > 20):
-                    st['thr'] = 0; st['msg'] = 'test stopped: no telemetry' if not fresh else 'test stopped: 20 s without a key'
-                if now - lab.knobs_t >= 0.05: lab.knobs(p, values(p))
+            if S.hold and p:
+                if S.test and S.thr > 0 and (not fresh or now - S.key_t > 20):
+                    S.thr = 0; S.msg = 'test stopped: no telemetry' if not fresh else 'test stopped: 20 s without a key'
+                if now - lab.knobs_t >= 0.05: lab.knobs(p, S.frame_vals(p))
 
+            # ── drawing ──
             scr.erase(); h, w = scr.getmaxyx()
             def put(yy, x, text, a=0):
-                if 0 <= yy < h and x < w - 1: scr.addnstr(yy, x, text, w - 1 - x, a)
-            def row(yy, label, text='', a=0):
-                put(yy, 1, label, curses.A_BOLD); put(yy, 11, text, a)
+                if 0 <= yy < h - 3 and 0 <= x < w - 1: scr.addnstr(yy, x, text, w - 1 - x, a)
+            def label(yy, text): put(yy, 1, text, curses.A_BOLD)
+            X = 12; bw = max(10, min(40, w - X - 22))
             f = lab.tel if fresh else None
             word, running = rt_state(f)
             sd = dfb_status(st['status']) if st['status'] else {}
-            if not f: word = 'asleep' if lab and lab.asleep else (sd.get('esp32') or 'no answer').replace('runtime ', '')
-            who = f'LiftLab {page}' if page else 'this screen' if st['hold'] else ''
-            put(0, 0, f" {sv.name}{' · controls: ' + who if who else ''}".ljust(w - 1), curses.A_REVERSE)
+            if not f: word = 'asleep' if lab and lab.asleep else (sd.get('esp32') or 'not heard').replace('runtime ', '')
+            who = 'this screen' if S.hold else f'LiftLab {page}' if page else 'nobody' if p else ''
+            scr.addnstr(0, 0, (f" {sv.name}" + (f"   controls: {who}" if who else '')).ljust(w - 1), w - 1, curses.A_REVERSE | (Y if S.hold else 0))
             y = 2
-            wc = G if running else R if word in ('outputs held', 'stopped') else Y
-            row(y, 'ESP32', word.upper(), wc | curses.A_BOLD)
-            if f: put(y, 32, f"{f[RT_T['LOOP_US']]:.0f} µs   prog {int(f[RT_T['PROG']])}", curses.A_DIM)
-            y += 1
+            label(y, 'ESP32'); put(y, X, f' {word.upper()} ', (G if running else R if word in ('outputs held', 'stopped') else Y) | curses.A_BOLD | curses.A_REVERSE)
+            if f: put(y, X + len(word) + 4, f"{f[RT_T['LOOP_US']]:.0f} µs", curses.A_DIM)
             pf = lab.pi if lab and lab.pi and now - lab.pi_t < 1.5 else None
             if pf or sd.get('pi'):
-                pw = rt_state(pf)[0] if pf else sd.get('pi', '')
                 alone = lab and now - lab.pi_kept_t < 2
-                row(y, 'Pi', ('FLYING ALONE' if alone else pw.upper()), (Y if alone else G if pf and rt_state(pf)[1] else 0) | curses.A_BOLD); y += 1
-            y += 1
+                pw = 'flying alone' if alone else rt_state(pf)[0] if pf else sd.get('pi', '')
+                x2 = max(X + 30, w // 2); put(y, x2, 'Pi', curses.A_BOLD)
+                put(y, x2 + 4, f' {pw.upper()} ', (Y if alone else G if pf and rt_state(pf)[1] else R if 'held' in pw or 'stopped' in pw else 0) | curses.A_BOLD | curses.A_REVERSE)
+            y += 2
+            outs = []
             if f:
                 s = f[RT_T['S']:RT_T['S'] + RT_SN]; nout = int(f[RT_T['NOUT']]); nshow = int(f[RT_T['NSHOW']])
                 base = RT_T['S'] + RT_SN; outs = f[base:base + nout]; shows = f[base + nout:base + nout + nshow]
-                names = p.show if p else []; sv_ = dict(zip(names, shows))
-                att = None
-                if st['note']:
-                    try: att = (json.loads(st['note']['program']['panel']) if isinstance(st['note']['program'].get('panel'), str) else st['note']['program']['panel']).get('attitude')
-                    except (ValueError, KeyError, TypeError, AttributeError): att = None
-                if att and att.get('roll') in sv_ and att.get('pitch') in sv_:
+                sv_ = dict(zip(p.show if p else [], shows))
+                att = p.attitude if p else None
+                if att and att.get('roll') in sv_:
                     k = 57.29578 if att.get('units') == 'rad' else 1
-                    r_, p_ = sv_[att['roll']] * k, sv_[att['pitch']] * k
-                    row(y, 'attitude', f"roll {bar(r_, -45, 45, 10, 0)} {num(r_, '{:+5.1f}')}°   pitch {bar(p_, -45, 45, 10, 0)} {num(p_, '{:+5.1f}')}°", Y if max(abs(r_ if r_ == r_ else 0), abs(p_ if p_ == p_ else 0)) > 20 else 0); y += 1
+                    wn = att.get('when') or {}; ok = not wn or sv_.get(wn.get('show')) == wn.get('is')
+                    r_, p_ = sv_[att['roll']] * k, sv_.get(att.get('pitch'), float('nan')) * k
+                    label(y, 'attitude')
+                    put(y, X, f"roll  {bar(r_, -45, 45, 16, 0)} {num(r_, '{:+6.1f}')}°    pitch {bar(p_, -45, 45, 16, 0)} {num(p_, '{:+6.1f}')}°",
+                        (Y if max(abs(r_ if r_ == r_ else 0), abs(p_ if p_ == p_ else 0)) > 20 else 0) if ok else curses.A_DIM)
+                    if not ok: put(y, X + 64, 'not calibrated', curses.A_DIM)
+                    y += 1
                 g = [x * 57.29578 for x in s[1:4]]
-                row(y, 'gyro', '   '.join(f"{a} {bar(v, -100, 100, 10, 0)} {num(v, '{:+6.1f}')}" for a, v in zip('xyz', g)) + '  °/s'); y += 1
-                row(y, 'accel', '   '.join(f"{a} {num(v, '{:+6.2f}')}" for a, v in zip('xyz', s[4:7])) + '  m/s²'); y += 1
+                label(y, 'gyro'); put(y, X, '   '.join(f"{a} {bar(v, -200, 200, 12, 0)} {num(v, '{:+6.1f}')}" for a, v in zip('xyz', g)) + '  °/s'); y += 1
+                label(y, 'accel'); put(y, X, '   '.join(f"{a} {num(v, '{:+6.2f}')}" for a, v in zip('xyz', s[4:7])) + '  m/s²'); y += 1
                 rg = lab.range[0] if lab.range and now - lab.range[1] < 0.5 else (s[16] if s[15] == s[15] and s[15] else None)
                 bo = s[13] if s[12] == s[12] and s[12] else None
-                if rg is not None or bo is not None: row(y, 'height', '   '.join(t for t in (rg is not None and f'range {rg:.2f} m', bo is not None and f'baro {bo:.1f} m') if t)); y += 1
-            pw = parse_power(st['status'])
-            if pw: row(y, 'power', power_text(pw)); y += 1
-            elif f and s[17] == s[17] and s[17] > 0: row(y, 'power', f'{s[17]:.2f} V'); y += 1
-            if f:
+                if rg is not None or bo is not None:
+                    label(y, 'height'); put(y, X, '   '.join(t for t in (rg is not None and f'range {rg:.2f} m', bo is not None and f'baro {bo:.1f} m') if t)); y += 1
+            pw_ = parse_power(st['status'])
+            if pw_: label(y, 'power'); put(y, X, power_text(pw_)); y += 1
+            elif f and s[17] == s[17] and s[17] > 0: label(y, 'power'); put(y, X, f'{s[17]:.2f} V'); y += 1
+            if not f: label(y, ''); put(y, X, 'waiting for telemetry…' if lab else 'no lab port', Y); y += 1
+            y += 1
+            # outputs: a bar each, its range and name from the design
+            chans = ((st['note'] or {}).get('design') or {}).get('channels') or []
+            us = any(v == v and v > 2 for v in outs)
+            for i, v in enumerate(outs):
+                ch = chans[i] if i < len(chans) and isinstance(chans[i], dict) else {}
+                rng = ch.get('max', 0) > ch.get('min', 0) and ch.get('kind') in ('esc', 'servo', 'pwm', 'dshot', 'motor', 'brushed')
+                lo, hi = (float(ch['min']), float(ch['max'])) if rng else (0.0, 1.0)
+                known = rng or not us
+                pc = (min(hi, max(lo, v)) - lo) / (hi - lo) * 100 if v == v and known else float('nan')
+                on = v == v and v > lo
+                if i == 0: label(y, 'outputs')
+                name = str(ch.get('name') or i + 1)[:6]
+                put(y, X, f"{name:<6} " + (f"{bar(v, lo, hi, bw)} {num(pc, '{:3.0f}')}%  " if known else '') + num(v, '{:4.0f}' if us else '{:.2f}'), (G | curses.A_BOLD) if on else 0)
                 y += 1
-                chans = ((st['note'] or {}).get('design') or {}).get('channels') or []   # (each output's range and name, as the design has them)
-                us = any(v == v and v > 2 for v in outs)
-                bw = max(10, min(40, w - 38))
-                for i, v in enumerate(outs):   # (one live bar a motor: its share of its range, the value as sent)
-                    ch = chans[i] if i < len(chans) and isinstance(chans[i], dict) else {}
-                    esc = ch.get('kind') == 'esc' and ch.get('max', 0) > ch.get('min', 0)
-                    lo, hi = (float(ch['min']), float(ch['max'])) if esc else (0.0, 1.0)
-                    known = esc or not us                                # (a pulse with no range from the design: the number alone)
-                    pc = (min(hi, max(lo, v)) - lo) / (hi - lo) * 100 if v == v and known else float('nan')
-                    on = v == v and v > lo
-                    gauge = f"{bar(v, lo, hi, bw)} {num(pc, '{:3.0f}')}%  " if known else ''
-                    row(y, 'outputs' if i == 0 else '', f"{str(ch.get('name') or i + 1)[:5]:<5} {gauge}{num(v, '{:4.0f}' if us else '{:.2f}')}", (G | curses.A_BOLD) if on else curses.A_DIM); y += 1
-                if st['test'] and p:
-                    n_mot = int(p.motor['max']) - 1
-                    which = 'all' if st['motor'] > n_mot else f"motor {st['motor']}"
-                    y += 1; row(y, 'TEST', f"{which:<8}{bar(st['thr'], 0, 1, bw - 7)} {st['thr'] * 100:3.0f}%", (R if st['thr'] > 0 else Y) | curses.A_BOLD); y += 1
+            y += 1 if outs else 0
+            # the controls: the values going to the drone now (this screen's, the page's as it sends them, or the Pi's own)
+            cur = S.frame_vals(p) if S.hold and p else named(p, lab.page_knobs if lab and now - lab.page_knobs_t < 1 else None) or named(p, lab.kept if lab and now - lab.pi_kept_t < 2 else None)
+            ctl = Screen.controls(p)
+            if p is None: label(y, 'controls'); put(y, X, 'none known: LiftLab leaves the panel here with the program', curses.A_DIM); y += 1
+            elif ctl:
+                label(y, 'controls'); idle = not cur; cur = cur or p.safe()      # (nobody sends them: where they'd start, dim)
+                if True:
+                    tag, x = None, X
+                    for i, k in enumerate(ctl):
+                        v = cur.get(k['name'], k['value']); foc = S.hold and i == min(S.focus, len(ctl) - 1)
+                        if k['kind'] == 'slider':
+                            mid = (k['min'] + k['max']) / 2 if k['min'] < 0 < k['max'] else None
+                            cell = f"{short(k['label'])} {bar(v, k['min'], k['max'], 12, mid)} {num(v, '{:+.2f}' if mid is not None else '{:.2f}')}"
+                            a = (Y | curses.A_BOLD) if (v != k['value'] and mid is not None) or (mid is None and v > k['min']) else 0
+                        elif k['kind'] == 'switch':
+                            cell = f"{'●' if v else '○'} {short(k['label'])}"; a = (G | curses.A_BOLD) if v else curses.A_DIM
+                            if v and k.get('pilot') == 'arm': a = R | curses.A_BOLD
+                        else:
+                            cell = f"‹{short(k['label'])}›"; a = (Y | curses.A_BOLD | curses.A_REVERSE) if v else curses.A_DIM
+                        if idle: a = curses.A_DIM
+                        if foc: a |= curses.A_REVERSE
+                        if (k.get('tag') != tag or x + len(cell) > w - 2) and x > X: y += 1; x = X
+                        tag = k.get('tag'); put(y, x, cell, a); x += len(cell) + 3
+                    y += 1
+            # the motor test: always there when the panel has one
+            if p and p.motor and p.throttle:
+                n = S.n_motors(p)
+                if S.test and S.hold: m_, t_ = S.motor, S.thr
+                elif cur: m_ = int(cur.get(p.motor['name'], 0)); t_ = (cur.get(p.throttle['name'], p.throttle['min']) - p.throttle['min']) / ((p.throttle['max'] - p.throttle['min']) or 1)
+                else: m_, t_ = 0, 0.0
+                label(y, 'motor test')
+                if m_ <= 0 and not (S.test and S.hold): put(y, X, 'off' + ('   m starts it (props off)' if S.hold or not page else ''), curses.A_DIM)
+                else:
+                    cells = ' '.join((f'[{j}]' if j == m_ else f' {j} ') for j in range(1, n + 1)) + (' [all]' if m_ > n else '  all ')
+                    put(y, X, f"{cells}  {bar(t_, 0, 1, bw - 10)} {t_ * 100:3.0f}%", (R if t_ > 0 else Y) | curses.A_BOLD)
                 y += 1
-                def grid(label, names_, vals):
-                    nonlocal y
-                    cw = 22; per = max(1, (w - 12) // cw)
+            if st['values'] and f and p:
+                y += 1; cw = 22; per = max(1, (w - X) // cw)
+                for lab_, names_, vals in (('shows', p.show, shows), ('Pi shows', p.pi_show, (pf[RT_T['S'] + RT_SN + int(pf[RT_T['NOUT']]):] if pf else []))):
                     cells = [f"{(names_[i] if i < len(names_) else '#' + str(i + 1))[:11]:<11} {num(v, '{:>9.4g}')}" for i, v in enumerate(vals)]
                     for i in range(0, len(cells), per):
-                        if y >= h - 3: return
-                        row(y, label if i == 0 else '', ''.join(c.ljust(cw) for c in cells[i:i + per])); y += 1
-                if st.get('values'): grid('shows', names, shows)
-                if pf and st.get('values'):
-                    pb = RT_T['S'] + RT_SN + int(pf[RT_T['NOUT']])
-                    grid('Pi shows', p.pi_show if p else [], pf[pb:pb + int(pf[RT_T['NSHOW']])])
-            elif lab:
-                row(y, '', 'waiting for telemetry…', Y); y += 1
-            if lab and lab.words and y < h - 3: put(h - 3, 1, lab.words[-1][:w - 2], curses.A_DIM)
-            keys = 'v values · q back' if page else ('↑↓ throttle · 1-9 motor · a all · space 0 · Esc end' if st['test'] else 'g run · space stop · m test · v values · q back')
-            put(h - 2, 1, keys[:w - 2], curses.A_DIM)
-            put(h - 1, 1, st['msg'][:w - 2])
+                        if i == 0: label(y, lab_)
+                        put(y, X, ''.join(c.ljust(cw) for c in cells[i:i + per])); y += 1
+            # the bottom: the last word from the drone, the keys, what happened
+            if lab and lab.words: scr.addnstr(h - 3, 1, lab.words[-1][:w - 2], w - 2, curses.A_DIM)
+            if S.test and S.hold: keys = f"1-{S.n_motors(p)} motor · a all · ↑↓ ±2% · PgUp PgDn ±10% · 0 zero · m/Esc end · space Stop"
+            elif S.hold: keys = 'g Run · space Stop · Tab pick · Enter switch/press · + - [ ] slider · w s ←→↑↓ a d sticks · c centre · m motor test · v values · q back'
+            elif page: keys = 't take the controls · space Stop · v values · q back'
+            else: keys = 'g Run · space Stop · m motor test · Tab Enter controls · v values · q back'
+            scr.addnstr(h - 2, 1, keys[:w - 2], w - 2, curses.A_DIM)
+            scr.addnstr(h - 1, 1, S.msg[:w - 2], w - 2, curses.A_BOLD)
             scr.refresh()
 
             c = scr.getch()
             if c == -1: continue
-            st['key_t'] = time.monotonic(); st['msg'] = ''
-            if st['test'] and p:
-                n_mot = int(p.motor['max']) - 1
-                if c in (27, ord('q')): st['thr'] = 0; st['test'] = False; st['msg'] = 'test ended'; continue
-                if c == ord(' '): st['thr'] = 0; continue
-                if ord('1') <= c <= ord('9') and c - ord('0') <= n_mot: st['motor'] = c - ord('0'); continue
-                if c == ord('a'): st['motor'] = n_mot + 1; continue
-                step = {curses.KEY_UP: .02, ord('+'): .02, ord('='): .02, curses.KEY_DOWN: -.02, ord('-'): -.02, curses.KEY_PPAGE: .1, curses.KEY_NPAGE: -.1}.get(c)
-                if step: st['thr'] = round(min(1.0, max(0.0, st['thr'] + step)), 2)
+            k = KEYS.get(c) or (chr(c) if 0 <= c < 256 else '')
+            S.msg = ''
+            if not lab: return
+            if k == ' ':                                             # Stop: always, whoever drives (lab_tap.h lets a watcher's through)
+                lab.stop(); S.test = False; S.thr = 0
+                if S.hold and p: S.vals = p.safe(S.vals); lab.knobs(p, S.frame_vals(p))
+                S.msg = 'Stop'; continue
+            if k == 'v': st['values'] = not st['values']; continue
+            if S.test and S.hold: S.msg = S.key(p, k) or ''; continue
+            if k in ('q', 'esc'):
+                arm = next((x for x in p.knobs if x.get('pilot') == 'arm'), None) if p else None
+                if S.hold and arm and S.vals.get(arm['name']) and not ask(f"{short(arm['label'])} is on: leave? (the program's link watch takes over)"): continue
+                return
+            if page:
+                if k == 't':
+                    if not p: S.msg = 'no panel known yet'; continue
+                    if not ask(f'Take the controls from LiftLab ({page})?'): continue
+                    lab.take(); S.taken = True; S.start(p, named(p, lab.page_knobs if now - lab.page_knobs_t < 1 else None), named(p, lab.kept if now - lab.pi_kept_t < 2 else None))
+                    lab.hello(); S.msg = 'the controls are here; LiftLab watches'
+                else: S.msg = f'LiftLab ({page}) has the controls: t takes them'
                 continue
-            if c in (27, ord('q')): return
-            if c == ord('v'): st['values'] = not st.get('values'); continue
-            if not lab: continue
-            if page: st['msg'] = f'LiftLab ({page}) has the controls'; continue
-            if c == ord(' '):
-                lab.stop(); st['thr'] = 0; st['test'] = False
-                if st['hold'] and p: lab.knobs(p, p.safe())
-                st['msg'] = 'stopped'
-            elif c == ord('g'):
-                if not p: st['msg'] = 'no panel: send the program from LiftLab once'; continue
-                st['hold'] = True; lab.knobs(p, p.safe()); lab.run(); st['msg'] = 'running, disarmed'
-            elif c == ord('m'):
-                if not p or not (p.motor and p.throttle): st['msg'] = 'no motor test in this program'; continue
-                if now - lab.pi_kept_t < 2: st['msg'] = 'the Pi is flying it'; continue
-                put(h - 1, 0, ' Props off? [y/N] '.ljust(w - 1), curses.A_REVERSE); scr.refresh()
-                scr.timeout(-1); ok = scr.getch() in (ord('y'), ord('Y')); scr.timeout(50)
-                if not ok: continue
-                if not st['hold'] or not running: st['hold'] = True; lab.knobs(p, p.safe()); lab.run()
-                st['test'] = True; st['thr'] = 0; st['motor'] = 1
+            if not p: S.msg = 'no panel: send the program from LiftLab once'; continue
+            if not S.hold:
+                if k not in ('g', 'm', 'tab', 'btab', 'enter') and k not in Screen.STICK_KEYS and k not in '+-[]c': continue
+                S.start(p, None, named(p, lab.kept if now - lab.pi_kept_t < 2 else None)); lab.take(); S.taken = True; lab.hello()
+            if k == 'g': lab.knobs(p, S.frame_vals(p)); lab.run(); S.msg = 'Run'; continue
+            if k == 'm':
+                if not (p.motor and p.throttle): S.msg = 'no motor test on this panel'; continue
+                if now - lab.pi_kept_t < 2: S.msg = 'the Pi is flying it'; continue
+                if not ask('Motor test: props off?'): continue
+                if not running: lab.knobs(p, S.frame_vals(p)); lab.run()
+                S.test = True; S.thr = 0.0; S.motor = 1; S.key_t = now; continue
+            S.msg = S.key(p, k) or ''
     finally:
-        release('')
-        if lab: lab.u.close()
+        if lab:
+            p = panel_now()
+            if S.hold and p and S.test:                              # (a test spinning: down before going)
+                S.test = False; S.thr = 0
+                for _ in range(4): lab.knobs(p, S.frame_vals(p)); time.sleep(0.05)
+            lab.give()                                           # (given back, or just gone: dfb_pi stops counting this one as listening)
+            lab.u.close()
 
 # ───────────────────────── the health ─────────────────────────
 

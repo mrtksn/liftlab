@@ -11,8 +11,15 @@
  *     'h' 1 HZ QUIET                   hello with telemetry preferences: cap runtime snapshots at HZ (0 = native rate),
  *                                      QUIET bit 0 omits program log records. Events, commands and traces bypass this.
  *                                      Bit 1: the page needs the sensors: the ESP32 doesn't sleep meanwhile.
- *     'w' 0 0 0                        a watcher (the Pi panel's control screen, liftlab): while a page listens, a copy of
- *                                      each batch goes to it too, for LAB_HOLD after its last 'w'. It sends nothing on.
+ *     'w' 0 C 0                        a watcher (the Pi panel's control screen, liftlab): while a page listens, a copy of
+ *                                      each batch goes to it too, for LAB_HOLD after its last 'w'; C & 1: the page's knob
+ *                                      frames (f RT_IN) as well, as they came. A watcher's Stop (f RT_CTL panic or stop)
+ *                                      goes to the ESP32 and leaves the controls with the page.
+ *     'w' 1 0 0                        the controls to the sender (the control screen): it becomes the one listening, the
+ *                                      page that had them watches (its hellos keep it so; its frames and programs aren't
+ *                                      sent on, but its Stop is) until LAB_HOLD after the sender's last datagram, or
+ *     'w' 2 0 0                        it gives them back (or leaves): the page's next hello has them again. Both say
+ *                                      LAB_CONTROLS.
  *     'h' 2 HZ QUIET KEEP              the same, and which of the telemetry's values go to the page (the flight log keeps
  *                                      them all): KEEP 6 u32, for the ESP32's (RT_TEL) and then the Pi program's
  *                                      (LAB_PI_TEL): bits of s (RT_S_BASE of them), of the outputs, of what it shows,
@@ -86,6 +93,7 @@
 #define LAB_PI_LOG 0xA5
 #define LAB_TEL_KEPT 0xA8               /* RT_TEL with values left out ('h' 2) */
 #define LAB_PI_TEL_KEPT 0xA9            /* LAB_PI_TEL with values left out */
+#define LAB_CONTROLS 0xAA               /* u32: 1 the Pi's control screen has the controls ('w' 1), 0 it gave them back */
 #define LAB_TRACE_PIECE 1200            /* [bytes] a runtime trace goes to the page in pieces of this */
 /* LAB_PI: the Pi's own sensors, 50 times a second while a page listens
  * (dfb_pi.c), LAB_PI_N little-endian floats:
@@ -99,6 +107,8 @@ typedef struct {
   uint32_t baud; int uart;              /* the link to the ESP32: its speed; 1 a UART (programs can go) */
   struct sockaddr_in to; double to_t;   /* who listens, and its last hello */
   struct sockaddr_in watch; double watch_t, now;   /* a watcher ('w'), its last word; the time of the latest record */
+  int watch_knobs;                      /* the watcher wants the page's knob frames */
+  struct sockaddr_in lock; double lock_t, told_t;    /* who took the controls ('w' 1), its last datagram; the page last told */
   unsigned telemetry_hz, quiet_logs;
   int keep_on; uint32_t keep[2][3];     /* 'h' 2: the values that go, of the ESP32's and the Pi program's telemetry (s, outputs, show) */
   double fc_tel_next, pi_tel_next;
@@ -140,11 +150,14 @@ static int lab_open(lab_tap *T, int port, uint32_t baud, int uart) {
   T->fd = fd; return 0;
 }
 static int lab_listening(const lab_tap *T, double t) { return T->fd >= 0 && t - T->to_t < LAB_HOLD; }
+static int lab_same(const struct sockaddr_in *a, const struct sockaddr_in *b) { return a->sin_port == b->sin_port && a->sin_addr.s_addr == b->sin_addr.s_addr; }
+static int lab_locked(const lab_tap *T, double t) { return T->lock_t > 0 && t - T->lock_t < LAB_HOLD; }
+static int lab_watching(const lab_tap *T, double t) { return T->watch_t > 0 && t - T->watch_t < LAB_HOLD && !lab_same(&T->watch, &T->to); }
 
 static void lab_flush(lab_tap *T) {
   if (T->out_k && T->fd >= 0) {
     T->out[1] = (uint8_t)T->out_k; sendto(T->fd, T->out, (size_t)T->out_n, MSG_DONTWAIT, (struct sockaddr *)&T->to, sizeof T->to);
-    if (T->watch_t > 0 && T->now - T->watch_t < LAB_HOLD && (T->watch.sin_port != T->to.sin_port || T->watch.sin_addr.s_addr != T->to.sin_addr.s_addr))
+    if (lab_watching(T, T->now))
       sendto(T->fd, T->out, (size_t)T->out_n, MSG_DONTWAIT, (struct sockaddr *)&T->watch, sizeof T->watch);
   }
   T->out_n = T->out_k = 0;
@@ -218,8 +231,46 @@ static void lab_sleep_tell(lab_tap *T, const struct sockaddr_in *to, double t) {
 }
 /* One datagram from a page. */
 static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, const struct sockaddr_in *from, double t) {
-  if (d[0] == 'w') { T->watch = *from; T->watch_t = t; return; }
+  if (d[0] == 'w') {
+    if (d[1] == 1) {                                          /* the controls to the screen: the page watches */
+      if (lab_locked(T, t) && !lab_same(&T->lock, from)) return;
+      if (!lab_locked(T, t)) {
+        if (lab_listening(T, t) && !lab_same(&T->to, from)) { T->watch = T->to; T->watch_t = t; T->watch_knobs = 0; }
+        T->to = *from; T->to_t = t;
+        const uint32_t one = 1; lab_record(T, LAB_CONTROLS, &one, 4, t, 1);
+        lab_say(T, t, "the Pi's control screen has the controls");
+      }
+      T->lock = *from; T->lock_t = t; return;
+    }
+    if (d[1] == 2) {
+      if (lab_locked(T, t) && lab_same(&T->lock, from)) {
+        T->lock_t = 0; const uint32_t zero = 0; lab_record(T, LAB_CONTROLS, &zero, 4, t, 1);
+        lab_say(T, t, "the Pi's control screen gave the controls back");
+      }
+      if (lab_same(&T->to, from)) T->to_t = 0;               /* (it left: nobody listens until the next hello) */
+      return;
+    }
+    T->watch = *from; T->watch_t = t; T->watch_knobs = n >= 3 && (d[2] & 1); return;
+  }
+  if (lab_locked(T, t)) {                                     /* the screen has the controls */
+    if (lab_same(&T->lock, from)) T->lock_t = t;
+    else if (d[0] == 'h') {                                   /* the page watches (its 'i' below); one that came now is told */
+      const int told = lab_watching(T, t) && lab_same(&T->watch, from);
+      T->watch = *from; T->watch_t = t; T->watch_knobs = 0;
+      if (!told) { const uint32_t one = 1; lab_record(T, LAB_CONTROLS, &one, 4, t, 1); }
+    }
+    else if (d[0] == 'g' || d[0] == 'p' || (d[0] == 'f' && !(d[1] == RN_LINK_RT_CTL && n >= 8 && (d[4] == RT_CTL_PANIC || d[4] == RT_CTL_STOP)))) {
+      if (t - T->told_t > 3) { T->told_t = t; lab_say(T, t, "the Pi's control screen has the controls: the page's aren't sent"); }
+      return;
+    }
+  }
   if (d[0] == 'h') {
+    if (lab_locked(T, t) && !lab_same(&T->lock, from)) {
+      uint8_t r[20] = { 'i', 1, (uint8_t)T->telemetry_hz, (uint8_t)T->quiet_logs };
+      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | 128u | (lab_log_msg ? 32u : 0u) | (lab_sleep_state ? 64u : 0u) | (T->uart ? 1u : 0u) };
+      memcpy(r + 4, v, sizeof v); sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)from, sizeof *from);
+      return;
+    }
     int fresh = !lab_listening(T, t) || T->to.sin_addr.s_addr != from->sin_addr.s_addr || T->to.sin_port != from->sin_port;
     unsigned hz = d[1] == 1 && (!d[2] || d[2] <= 200) ? d[2] : 0;
     unsigned quiet = d[1] == 1 || d[1] == 2 ? d[3] & 1u : 0;
@@ -232,6 +283,10 @@ static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, cons
       T->fc_tel_next = T->pi_tel_next = 0;
     }
     T->to = *from; T->to_t = t;
+    if (T->lock_t > 0 && !lab_locked(T, t)) {                 /* the screen went quiet with the controls: the page's again */
+      T->lock_t = 0; const uint32_t zero = 0; lab_record(T, LAB_CONTROLS, &zero, 4, t, 1);
+      lab_say(T, t, "the Pi's control screen went quiet: the controls are the page's again");
+    }
     uint8_t r[20] = { 'i', 1, (uint8_t)hz, (uint8_t)quiet };
     uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | 128u | (lab_log_msg ? 32u : 0u) | (lab_sleep_state ? 64u : 0u) | (T->uart ? 1u : 0u) };
     memcpy(r + 4, v, sizeof v);
@@ -289,7 +344,10 @@ static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, cons
   } else if (d[0] == 's') {
     send_frame(link, RN_LINK_STATUS, "", 0);
   } else if (d[0] == 'f' && (d[1] == RN_LINK_RT_IN || d[1] == RN_LINK_RT_CTL || d[1] == RN_LINK_SETTING) && n - 4 <= LAB_FRAME_MAX) {
-    T->to = *from; T->to_t = t;
+    const int stop = d[1] == RN_LINK_RT_CTL && n >= 8 && (d[4] == RT_CTL_PANIC || d[4] == RT_CTL_STOP);
+    if (!stop || !lab_listening(T, t) || lab_same(&T->to, from)) { T->to = *from; T->to_t = t; }   /* (a watcher's Stop leaves the controls where they are) */
+    if (d[1] == RN_LINK_RT_IN && T->watch_knobs && lab_watching(T, t) && !lab_same(&T->watch, from))
+      sendto(T->fd, d, (size_t)n, MSG_DONTWAIT, (struct sockaddr *)&T->watch, sizeof T->watch);
     if (d[1] == RN_LINK_RT_IN && lab_pi_knobs && lab_pi_knobs(link, d + 4, (uint32_t)(n - 4), (uint64_t)from->sin_addr.s_addr << 16 | from->sin_port, t)) return;   /* (with the Pi's program's values in them) */
     if (d[1] == RN_LINK_RT_CTL && lab_pi_ctl && lab_pi_ctl(d + 4, (uint32_t)(n - 4))) return;
     send_frame(link, d[1], d + 4, (uint32_t)(n - 4));     /* the runtime's knobs and commands, and settings, as they come */

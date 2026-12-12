@@ -57,16 +57,32 @@ off · `q` quit.
 
 ### The drone's controls (Enter on flight)
 
-**Enter** on a `dfb_pi` program (or `liftlab control [NAME]`) opens its control screen: the ESP32's state, the
-attitude, gyro and accelerometer as bars and numbers, the power, and a live bar for each output (its name and range
-from the design). Keys: `g` run (disarmed) · `space` stop · `m` motor test (props off): `1`–`9` a motor, `a` all, ↑↓
-±2 %, PgUp PgDn ±10 %, `space` 0, `Esc` ends · `v` the programs' shown values · `q` back.
+**Enter** on a `dfb_pi` program (or `liftlab control [NAME]`) opens its control screen, live whoever drives:
 
-The motor test drives the program's own test knobs (`"test": "motor"`, `"test": "throttle"`), so it spins only
-disarmed, and drops to 0 after 20 s without a key or without telemetry. Leaving stops the knobs: the runtime holds its
-outputs. Names, the outputs' ranges and the panel come from the note LiftLab leaves on the Pi with the program (kept in
-`design/program-note.json`). While a LiftLab page has the controls (`status`: `LiftLab: ADDRESS listens`), the screen
-watches a copy of its telemetry (lab port `'w'`) and sends nothing.
+- the ESP32's and the Pi program's state; attitude (the panel's `attitude`), gyro, accelerometer, height, power;
+- a bar per output, its name and range from the design;
+- the controls: the panel's switches, buttons and flown sliders (sticks, `keep: false`), not the tuning;
+- the motor test (the panel's `test` knobs).
+
+The header says who has the controls: **nobody**, **this screen**, or **LiftLab ADDRESS**.
+
+| keys | |
+|---|---|
+| `g` | Run (the controls come here) |
+| `space` | Stop: always, whoever drives |
+| `Tab` `Enter` | pick a control; switch it, press it (an `arm` switch asks twice) |
+| `+ -` `[ ]` | the picked slider ±2 %, ±10 % |
+| `w s` `←→` `↑↓` `a d` `c` | the sticks (`throttle` or `climb`, `roll`, `pitch`, `yaw`); centre |
+| `m` | motor test (props off): `1`–`9` a motor, `a` all, ↑↓ ±2 %, PgUp PgDn ±10 %, `0`, `m`/Esc ends |
+| `t` | take the controls from a LiftLab page, as they stand |
+| `v` | the programs' shown values |
+| `q` | back (asks while armed) |
+
+While a page drives, the screen watches a copy of its telemetry and knobs (lab port `'w' 0 1`), and its Stop still
+goes. Taking the controls (`'w' 1`) starts from the page's values; the page then watches, its switches off and
+throttle down, and gets them back when the screen leaves (`'w' 2`, or 3 s after the screen went quiet). A motor test
+drops to 0 after 20 s without a key or without telemetry. The panel, names and ranges come from the note LiftLab
+leaves on the Pi with the program (kept in `design/program-note.json`).
 
 `dfb_pi`'s text commands on its UDP port, which a script can send too:
 

@@ -30,7 +30,7 @@ static uint32_t hello(int v, const uint32_t *keep) {
   uint8_t d[4 + 24] = { 'h', (uint8_t)v, 0, 0 }; if (keep) memcpy(d + 4, keep, 24);
   lab_datagram(&T, -1, d, keep ? 28 : 4, &page_at, now_s());
   uint8_t r[64]; struct pollfd pf = { page, POLLIN, 0 }; uint32_t flags = 0;
-  if (poll(&pf, 1, 500) > 0 && recv(page, r, sizeof r, 0) >= 20 && r[0] == 'i') memcpy(&flags, r + 16, 4);
+  while (poll(&pf, 1, 500) > 0) if (recv(page, r, sizeof r, 0) >= 20 && r[0] == 'i') { memcpy(&flags, r + 16, 4); break; }   /* (the tap's words may come first) */
   return flags;
 }
 /* A record of n_out outputs and n_show values through the tap; what the page got: its type, and its floats into got */
@@ -48,6 +48,18 @@ static int through(int type, int n_out, int n_show, float *got, int *n_got) {
   }
   return -1;
 }
+
+/* Datagrams to fd until one of kind k ('b' with a record of type rt first in it, or 'f'): its first u32 after the header, else -1 */
+static long long wait_for(int fd, int k, int rt) {
+  uint8_t d[2048]; struct pollfd pf = { fd, POLLIN, 0 };
+  while (poll(&pf, 1, 300) > 0) {
+    const ssize_t n = recv(fd, d, sizeof d, 0); uint32_t v = 0;
+    if (k == 'f' && n >= 8 && d[0] == 'f') { memcpy(&v, d + 4, 4); return v; }
+    if (k == 'b' && n >= 16 && d[0] == 'b' && d[4] == rt) { memcpy(&v, d + 12, 4); return v; }
+  }
+  return -1;
+}
+static void flush_in(int fd) { uint8_t d[2048]; struct pollfd pf = { fd, POLLIN, 0 }; while (poll(&pf, 1, 50) > 0) recv(fd, d, sizeof d, 0); }
 
 /* the masks of a LAB_TEL_KEPT, from their halves */
 static void masks(const float *got, uint32_t m[3]) { uint32_t h[6]; memcpy(h, got + RT_T_S, sizeof h); for (int g = 0; g < 3; g++) m[g] = h[2 * g] | h[2 * g + 1] << 16; }
@@ -97,6 +109,38 @@ int main(int argc, char **argv) {
   type = through(RN_LINK_RT_TEL, 4, 5, got, &n);
   uint8_t wd[2048]; struct pollfd wp = { w, POLLIN, 0 }; ssize_t wn = poll(&wp, 1, 500) > 0 ? recv(w, wd, sizeof wd, 0) : -1;
   CHECK(type == RN_LINK_RT_TEL && wn > 12 && wd[0] == 'b' && wd[4] == RN_LINK_RT_TEL && T.to.sin_port == page_at.sin_port, "a watcher gets a copy; the page stays the one listening");
+  /* the watcher asks for the page's knobs too; its Stop leaves the controls with the page */
+  flush_in(w); flush_in(page);
+  lab_datagram(&T, -1, (const uint8_t *)"w\0\1\0", 4, &wa, now_s());
+  const uint8_t knobs[12] = { 'f', RN_LINK_RT_IN, 0, 0, 7, 0, 0, 0 };
+  lab_datagram(&T, -1, knobs, sizeof knobs, &page_at, now_s());
+  CHECK(wait_for(w, 'f', 0) == 7, "the watcher gets the page's knob frames as they came");
+  const uint8_t stop[8] = { 'f', RN_LINK_RT_CTL, 0, 0, RT_CTL_PANIC, 0, 0, 0 };
+  lab_datagram(&T, -1, stop, sizeof stop, &wa, now_s());
+  CHECK(T.to.sin_port == page_at.sin_port, "a watcher's Stop goes on, and the page keeps the controls");
+  /* the screen takes the controls: the page watches, told; its knobs aren't sent on; its hellos keep it watching */
+  flush_in(page); flush_in(w);
+  lab_datagram(&T, -1, (const uint8_t *)"w\1\0\0", 4, &wa, now_s());
+  CHECK(T.to.sin_port == wa.sin_port && wait_for(page, 'b', LAB_CONTROLS) == 1, "'w' 1: the screen has the controls, the page is told (LAB_CONTROLS 1)");
+  lab_datagram(&T, -1, knobs, sizeof knobs, &page_at, now_s());
+  lab_datagram(&T, -1, stop, sizeof stop, &page_at, now_s());
+  const uint32_t fl = hello(1, NULL);
+  CHECK(T.to.sin_port == wa.sin_port && (fl & 128), "the page's knobs, Stop and hello leave the controls with the screen (the hello answered)");
+  flush_in(page); flush_in(w);
+  lab_record(&T, RN_LINK_RT_LOG, "x", 1, now_s(), 1);
+  CHECK(wait_for(page, 'b', RN_LINK_RT_LOG) >= 0 && wait_for(w, 'b', RN_LINK_RT_LOG) >= 0, "both get the telemetry: the screen, and the page watching");
+  lab_datagram(&T, -1, (const uint8_t *)"w\2\0\0", 4, &wa, now_s());
+  CHECK(wait_for(page, 'b', LAB_CONTROLS) == 0 && !lab_listening(&T, now_s()), "'w' 2: given back (LAB_CONTROLS 0); nobody listens until the next hello");
+  hello(1, NULL);
+  CHECK(T.to.sin_port == page_at.sin_port, "the page's next hello has the controls again");
+  /* the screen takes them and goes quiet: after LAB_HOLD the page's hello has them, told */
+  lab_datagram(&T, -1, (const uint8_t *)"w\1\0\0", 4, &wa, now_s());
+  T.lock_t -= LAB_HOLD + 1; T.to_t -= LAB_HOLD + 1; flush_in(page);
+  hello(1, NULL);
+  CHECK(T.to.sin_port == page_at.sin_port && T.lock_t == 0, "the screen gone quiet: the page's hello has the controls again");
+  lab_datagram(&T, -1, (const uint8_t *)"w\1\0\0", 4, &wa, now_s()); flush_in(page);
+  T.watch_t = 0; lab_datagram(&T, -1, (const uint8_t *)"h\1\0\0", 4, &page_at, now_s());
+  CHECK(wait_for(page, 'b', LAB_CONTROLS) == 1 && T.to.sin_port == wa.sin_port, "a page that comes while the screen has them is told, and watches");
   printf(fails ? "%d FAILED\n" : "lab keep: ok\n", fails);
   return fails ? 1 : 0;
 }

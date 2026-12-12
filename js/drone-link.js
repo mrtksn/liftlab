@@ -81,6 +81,17 @@ function dlTakeOver(R, values) {
     globalThis.liftlabConsole?.write('info', 'Drone link', 'the drone was flying without a page: its switches and sliders are shown here as it has them, and nothing changed');
   } else globalThis.liftlabConsole?.write('warning', 'Drone link', 'the drone is flying a program this page does not have: its switches here are not the drone\'s. They stay as they are on the drone until you move one; Stop stops the motors');
 }
+// The Pi's control screen (liftlab) took the controls (lab_tap.h LAB_CONTROLS 1) or gave them back (0). While it has
+// them this page watches and sends no knobs (Stop still goes). Taken, the switches here go off and the throttle down
+// (dlSafeKnobs), so coming back can't send an Arm from before; flying then, the drone's are taken over again (dlTakeOver).
+function dlScreen(R, v) {
+  if (!!v === !!R.screen) return;
+  R.screen = !!v;
+  if (R.screen) { R.knobs = dlSafeKnobs(R.C, R.knobs); R.sticks = null; R.tookOver = false; }
+  if (typeof syncPilotButtons === 'function') syncPilotButtons();
+  globalThis.liftlabConsole?.write(R.screen ? 'warning' : 'info', 'Drone link', R.screen ? 'The Pi\'s control screen has the controls: this page watches (Stop still works)' : 'The controls are this page\'s again');
+  dlRender();
+}
 function dlLoadSent() { let s = null; try { s = JSON.parse(localStorage.getItem('fcide.sent') || 'null'); } catch (e) {} return dlProgFrom(s); }
 // Its knobs made safe (rtSafeKnobs): fresh for a new program, else what the person set stays
 function dlSafeKnobs(C, cur) { return rtSafeKnobs(C.panel, cur); }
@@ -194,7 +205,7 @@ function dlFrame(type, payload) { const b = new Uint8Array(4 + payload.length); 
 function dlCtl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = new DataView(b); dv.setUint32(0, cmd, true); if (arg != null) dv.setUint32(4, arg >>> 0, true); return dlFrame(17, new Uint8Array(b)); }
 // Twenty times a second: the pilot's keys on the stick sliders, then every knob in the panel's order (RT_IN)
 function dlKnobs() {
-  const R = DL.rt; if (!R || !R.tel) return;   // (not before it's known which program the drone runs: see dlTakeOver)
+  const R = DL.rt; if (!R || !R.tel || R.screen) return;   // (not before it's known which program the drone runs: see dlTakeOver; nor while the Pi's screen has them)
   if (DL.prog && typeof pilotSticks === 'function') pilotSticks(R, 0.05);
   // A press is 1 in three frames in a row (150 ms; more on a slow link), not one: Wi-Fi loses a datagram now and then, and a press lost
   // with it would do nothing. Programs take a button's rise (0 to 1), so they see one press either way.
@@ -290,6 +301,7 @@ function dlRecord(type, buf, off, len, relayMs) {
       q = end;
     }
   } else if (type === 0xA7) dlTakeOver(R, new Float32Array(buf.slice(off, off + (len & ~3))));
+  else if (type === 0xAA && len >= 4) dlScreen(R, new DataView(buf, off, 4).getUint32(0, true));
   else if (type === 0xA6) globalThis.liftlabConsole?.runtime('Pi program', text());
   else if (type === 0x8A && len === 48) {
     const data = new DataView(buf, off, len), packs = {};
