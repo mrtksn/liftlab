@@ -4,7 +4,10 @@
  * C knows nothing about flying here either. The ESP32 runs the project's tick(), the Pi runs the project's pi() (pi_rt.h),
  * both loaded from the IDE (fc-ide.html) through this program's lab port. This program is the plumbing between them:
  *   - the serial link to the ESP32 (rn_link.h, --link /dev/serial0 --baud 921600): its runtime's telemetry, logs and
- *     traces in, the IDE's programs, knobs and commands out (lab_tap.h: UDP port 14562, wifi_bridge.py's /lab);
+ *     traces in, the IDE's programs, knobs and commands out (lab_tap.h: UDP port 14562, wifi_bridge.py's /lab).
+ *     No telemetry for --link-watch seconds (10) while the ESP32 isn't asleep: the port is closed and opened again,
+ *     and the log says what came meanwhile (bytes, frames, damaged ones). A Pi booted 2026-12-12 heard nothing for
+ *     13 minutes while the ESP32 sent at full rate; a new open heard it at once;
  *   - the Pi's own program (pi_rt.h), at its own rate, with this Pi's sensors: the downward camera's optical flow
  *     (dfb_flow's readings to the command port, flow_in.h) and a rangefinder on this Pi's I²C (--range, range_tof250.h).
  *     The camera's flow also goes to the ESP32's program as it is measured (RN_LINK_RT_FLOW, while it asks for it);
@@ -24,7 +27,7 @@
  *
  * Build:  sh runner/pi/build.sh
  * Run:    ./dfb_pi --link /dev/serial0 --baud 921600 [--nav drone.dnc] [--range tof250:/dev/i2c-1:0x52]
- *              [--port 14560] [--lab-port 14562 (0: off)] [--keep-pi pi-program.bin (-: off)]
+ *              [--port 14560] [--lab-port 14562 (0: off)] [--keep-pi pi-program.bin (-: off)] [--link-watch 10 (0: off)]
  */
 #define _DEFAULT_SOURCE
 #include "file_rx.h"
@@ -76,6 +79,15 @@ static int open_serial(const char *dev, int baud) {
   if (!standard && serial_custom_baud(fd, baud)) { fprintf(stderr, "%s: can't set %d baud\n", dev, baud); close(fd); return -1; }
   tcflush(fd, TCIOFLUSH);
   return fd;
+}
+/* The port closed and opened again, on the same descriptor (everything holds that number). Closed first, so the
+ * driver starts the UART anew. Can't open: /dev/null keeps the number until the next try. 0, or -1. */
+static int reopen_serial(int fd, const char *dev, int baud) {
+  close(fd);
+  int nfd = open_serial(dev, baud), ok = nfd >= 0;
+  if (!ok) nfd = open("/dev/null", O_RDWR);
+  if (nfd >= 0 && nfd != fd) { dup2(nfd, fd); close(nfd); }
+  return ok ? 0 : -1;
 }
 
 /* The flow sensor's mount from the design's navigation file ('DFNC', 1, then 21 floats: mass, the
@@ -333,11 +345,15 @@ static void log_from_esp(int type, const uint8_t *p, uint32_t n, double t) {
   else if (type == RN_LINK_RT_LOG || type == RN_LINK_EVENT || type == RN_LINK_REPORT) flog_put(&FLOG, type, p, n, t);
 }
 
+/* What came over the link (the watch above the main loop's read): all of it, and at the watch's last mark. */
+static unsigned long lk_bytes, lk_good, lk_bad, lk_at[3], lk_last[3]; static double lk_win, lk_last_dt; static unsigned lk_reopens;
+static void lk_mark(void) { lk_at[0] = lk_bytes; lk_at[1] = lk_good; lk_at[2] = lk_bad; }
+
 int main(int argc, char **argv) {
   int survey_fd = socket(AF_INET, SOCK_DGRAM, 0);   /* Room Survey's tap: never blocks the loop */
   if (survey_fd >= 0) fcntl(survey_fd, F_SETFL, O_NONBLOCK);
   const char *link_dev = "/dev/serial0", *nav_path = 0, *range_spec = 0;
-  int baud = 921600, port = 14560, lab_port = LAB_PORT, log_mb = FLOG_DEFAULT_MB;
+  int baud = 921600, port = 14560, lab_port = LAB_PORT, log_mb = FLOG_DEFAULT_MB; double link_watch = 10;
   for (int i = 1; i < argc; i++) {
     if (i + 1 >= argc) { fprintf(stderr, "%s: what?\n", argv[i]); return 2; }
     if (!strcmp(argv[i], "--link")) link_dev = argv[++i];
@@ -348,10 +364,12 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--keep-pi")) pi_keep = argv[++i];
     else if (!strcmp(argv[i], "--range")) range_spec = argv[++i];
     else if (!strcmp(argv[i], "--log-mb")) log_mb = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--link-watch")) link_watch = atof(argv[++i]);
     else {
       fprintf(stderr, "usage: dfb_pi [--link /dev/serial0] [--baud 921600] [--nav drone.dnc (the flow camera's mount)] [--range tof250:/dev/i2c-1:0x52]\n"
                       "              [--port 14560] [--lab-port 14562 (0: off)] [--keep-pi pi-program.bin (-: off)]\n"
-                      "              [--log-mb 10 (the flight log's most memory, in MB; LiftLab's card sets it too; 0: no logs)]\n"); return 2;
+                      "              [--log-mb 10 (the flight log's most memory, in MB; LiftLab's card sets it too; 0: no logs)]\n"
+                      "              [--link-watch 10 (seconds without the ESP32's telemetry before the port is opened again; 0: never)]\n"); return 2;
     }
   }
   static tof250_pi RF;                   /* the downward rangefinder on this Pi's I²C (range_tof250.h), beside the flow camera */
@@ -383,7 +401,7 @@ int main(int argc, char **argv) {
   static char pw_said[400]; double pw_t = -1e9, pw_asked = -1e9, pw_next = 0; int pw_tries = 0;   /* the power monitor: its last answer, who wants it, and asks unanswered (an older firmware never answers "power": 6 and it stops) */
   static flow_in FI; flow_in_init(&FI);   /* the downward camera's optical flow: dfb_flow's readings to the command port (flow_in.h) */
   static struct sockaddr_in cam_from;    /* where dfb_flow's readings come from: asked there for the flight log's pictures */
-  int in_fd = 0;
+  int in_fd = 0; lk_win = now_s();
   for (;;) {
     struct pollfd pf[3] = { { link, POLLIN, 0 }, { in_fd, POLLIN, 0 }, { udp, POLLIN, 0 } };
     {   /* one pass every LOOP_MIN_S at most: at 921600 baud the ESP32's bytes are nearly always there; between passes
@@ -489,6 +507,11 @@ int main(int argc, char **argv) {
               kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; telemetry age %.2f s; step %.0f, loop %.0f us; outputs", t - PIR.fc_t, (double)PIR.fc[RT_T_STEP], (double)PIR.fc[RT_T_LOOP_US]);
               for (int i = 0; i < nout && RT_T_S + RT_S_BASE + i < PIR.fc_n && kk < (int)sizeof reply; i++) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, " %.0f", (double)PIR.fc[RT_T_S + RT_S_BASE + i]);
             }
+            if (!fresh && kk < (int)sizeof reply) {   /* not heard: what does come (nothing, or bytes that aren't frames) */
+              if (lk_reopens) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; port opened again %u times; in its last %.0f s: %lu bytes, %lu frames, %lu damaged", lk_reopens, lk_last_dt, lk_last[0], lk_last[1], lk_last[2]);
+              else kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; in %.0f s: %lu bytes, %lu frames, %lu damaged", t - lk_win, lk_bytes - lk_at[0], lk_good - lk_at[1], lk_bad - lk_at[2]);
+            }
+            if (lk_bad && kk < (int)sizeof reply) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; %lu damaged frames from the ESP32 in all", lk_bad);
             if (kk < (int)sizeof reply) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; the Pi's program: %s", !PIR.ready ? "none" : PIR.R.why[0] ? PIR.R.why : "loaded");
             if (kk < (int)sizeof reply && lab_listening(&LAB, t))   /* (who has the lab port: liftlab's control screen leaves a page alone) */
               kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; LiftLab: %s:%d listens", inet_ntoa(LAB.to.sin_addr), ntohs(LAB.to.sin_port));
@@ -534,10 +557,28 @@ int main(int argc, char **argv) {
     if (restart_t >= 0) esl_need(&ESL, t);
     if (restart_t >= 0 && t - restart_t > 1 && (esl_up(&ESL) || t - restart_t > 4)) { printf("restart: asked for; stopping (the service starts it again)\n"); fflush(stdout); exit(75); }   /* (75: a failure to systemd, so restart = on-failure starts it too) */
 
+    {   /* the link's watch: no telemetry this long while it isn't asleep, and the port is opened again (--link-watch) */
+      static int tries;   /* this time's */
+      const int quiet = ESL.state != ESL_ASLEEP && ESL.state != ESL_GOING && t - ESL.tel_t >= link_watch;
+      if (!quiet || link_watch <= 0) {
+        if (tries && t - ESL.tel_t < 1) printf("link: the ESP32 heard again (the port opened %d times)\n", tries);
+        tries = 0; lk_win = t; lk_mark();
+      } else if (t - lk_win >= link_watch) {
+        char why[120] = "";
+        if (reopen_serial(link, link_dev, baud)) snprintf(why, sizeof why, ": can't (%s), again in %.0f s", strerror(errno), link_watch);
+        if (tries++ % 6 == 0) printf("link: no telemetry for %.0f s (%lu bytes, %lu frames, %lu damaged); %s opened again%s\n",
+                                    t - lk_win, lk_bytes - lk_at[0], lk_good - lk_at[1], lk_bad - lk_at[2], link_dev, why);
+        lk_reopens++; lk_last_dt = t - lk_win; for (int k = 0; k < 3; k++) lk_last[k] = (k ? k == 1 ? lk_good : lk_bad : lk_bytes) - lk_at[k];
+        lk_win = t; lk_mark();
+      }
+    }
     uint8_t rx[512]; ssize_t n = (pf[0].revents & POLLIN) ? read(link, rx, sizeof rx) : 0;
+    if (n > 0) lk_bytes += (unsigned long)n;
     for (ssize_t i = 0; i < n; i++) {
       int type = rn_link_feed(&L, rx[i]);
       if (!type) continue;
+      if (type < 0) { lk_bad++; continue; }
+      lk_good++;
       if (type == RN_LINK_EVENT || type == RN_LINK_REPORT) {   /* its sleep: not the page's to read as the program's words ('Z' says it) */
         char w[160]; const int k = (int)L.len < (int)sizeof w - 1 ? (int)L.len : (int)sizeof w - 1; memcpy(w, L.buf, (size_t)k); w[k] = 0;
         if (esl_said(&ESL, w, t)) { if (!strncmp(w, "awake:", 6)) printf("esp32: %s\n", w); continue; }

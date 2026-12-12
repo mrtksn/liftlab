@@ -78,6 +78,8 @@ c('rt', 'runner/fc/test_rt.c ' + RT, f'{NOUNUSED} {ASAN} {FC}', '$T', after=['rt
 c('rt_pi', 'runner/fc/test_rt.c ' + RT, f'{NOUNUSED} {ASAN} -DRT_OUT_CAP=32 {FC}', '$T', after=['rt_program'], cost=2)
 add('rt_lab', '${CC:-cc} -O2 -DRT_OUT_CAP=32 ' + FC + f' runner/pi/test_rt_lab.c {RT} runner/rn_link.c -lm -lutil -o $T/rt_lab.bin && $T/rt_lab.bin $T/rt_test.rnp runner/pi/dfb_pi',
     after=['rt_program', 'build_pi'], cost=30)
+add('link_watch', '${CC:-cc} -Wall -Wextra -Werror ' + FC + ' runner/pi/test_link_watch.c runner/rn_link.c runner/rn.c -lm -lutil -o $T/link_watch.bin && $T/link_watch.bin runner/pi/dfb_pi',
+    after=['build_pi'], cost=3)   # (a deaf port opened again)
 node('test_flight_log', '$T', after=['rt_lab'])   # (reads the log rt_lab got from a real dfb_pi)
 node('test_telemetry_keep', '$T/lab_keep.dump', after=['lab_keep'])   # (decodes what the Pi's lab tap sent)
 c('flight_log_pi', 'runner/pi/test_flight_log.c', f'{NOUNUSED} {ASAN} {FC}')
