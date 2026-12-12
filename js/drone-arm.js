@@ -1,12 +1,15 @@
 'use strict';
 // Arm on the real drone, however it's switched on (Control, the keys): a program that's held (Ready, or halted after a
-// panic, on the ESP32 or on the Pi) runs first, and what comes of it is said on screen (the banner over the 3D view,
+// panic, on the ESP32 or on the Pi) runs first, and Arm goes on once both say they run (a slow link takes seconds, and
+// an Arm that came first would be refused: the flight controller not running yet); a drone whose IMU reads nothing
+// isn't armed at all. What comes of it is said on screen (the banner over the 3D view,
 // ui.js renderLaunch) and in the console: why the drone refused (its program's log: not level, calibrate first …), that
 // it can't run, or that nothing answered. Refused or unanswered, the switch goes back off. While connected, the banner
 // also says when a program on the drone isn't running, and why.
 
-const ARM = { live: false, was: false, wait: false, t: 0, last: null, note: null };
-const ARM_WAIT = 2.5;   // [s] for the drone's word on an Arm
+const ARM = { live: false, was: false, wait: false, t: 0, last: null, note: null, start: 0 };
+const ARM_WAIT = 3;     // [s] for the drone's word on an Arm
+const ARM_START = 8;    // [s] for its programs to run after Run
 const ARM_SHOW = 8;     // [s] a note stays on screen
 
 function armNote(title, why, tone = 'bad') {
@@ -14,18 +17,30 @@ function armNote(title, why, tone = 'bad') {
   globalThis.liftlabConsole?.write(tone === 'bad' ? 'error' : 'warning', 'Arm', `${title}: ${why}`);
 }
 function armOff() { if (rtPilotOn('arm')) rtPilotDo('arm'); ARM.was = false; }
+// Whether the flight controller reads its IMU: false when it says it doesn't, null when unknown (left out of the telemetry)
+function armImuOk() { const f = DL.rt?.tel, v = f && dlNow() - DL.telT < dlFresh() ? f[DL_T.S + 7] : NaN; return Number.isFinite(v) ? v > 0.5 : null; }
+const ARM_NO_IMU = 'the flight controller reads no IMU: check its wiring (SDA, SCL, 3.3 V, ground)';
+// Both programs run (the Pi's, when the drone has one)
+const armRuns = () => runtimeState()?.[0] === 'Running' && !dlPiState();
+// Arm on, by this page: the drone's answer is waited for from here
+function armGo() {
+  const L = DL.rt?.logs || [];
+  if (!rtPilotOn('arm')) rtPilotDo('arm');
+  Object.assign(ARM, { was: true, wait: true, t: performance.now(), last: L[L.length - 1] || null, start: 0 });
+}
 function armPressed() {
-  const R = DL.rt, L = R?.logs || [];
-  Object.assign(ARM, { wait: true, t: performance.now(), last: L[L.length - 1] || null, note: null });
+  Object.assign(ARM, { wait: false, start: 0, note: null });
   const st = runtimeState(), pi = dlPiState();
-  const stop = why => { ARM.wait = false; armOff(); armNote('Not armed', why); };
+  const stop = why => { armOff(); armNote('Not armed', why); };
   if (!st || st[0] === '–') return stop(st ? st[1] : 'no word from the drone');
   if (/^(Error|No program|Old software)$/.test(st[0])) return stop(`the program can't run: ${st[1]}`);
   if (pi && !/halted/.test(pi[0])) return stop(`${pi[0].toLowerCase()}${pi[1] ? `: ${pi[1]}` : ''}`);
-  if (st[0] !== 'Running' || pi) {
-    globalThis.liftlabConsole?.write('info', 'Arm', `Run first (${st[0] !== 'Running' ? `${st[0]}: ${st[1]}` : `${pi[0]}: ${pi[1]}`})`);
-    runtimeCtl('run');
-  }
+  if (armImuOk() === false) return stop(ARM_NO_IMU);
+  if (armRuns()) return armGo();
+  // held: Arm waits off while Run starts them
+  armOff(); ARM.start = performance.now();
+  globalThis.liftlabConsole?.write('info', 'Arm', `Run first (${st[0] !== 'Running' ? `${st[0]}: ${st[1]}` : `${pi[0]}: ${pi[1]}`})`);
+  runtimeCtl('run');
 }
 // What the drone said since the press: the program's refusal, or that it arms (its log, or the Pi's phase)
 function armHeard() {
@@ -39,7 +54,13 @@ function armHeard() {
     if (live && !ARM.live) { ARM.live = true; ARM.was = on; return; }   // (connecting: the switch as the drone has it is no press)
     ARM.live = live;
     if (on && !ARM.was) armPressed();
-    ARM.was = on;
+    ARM.was = !!rtPilotOn('arm') && live;
+    if (ARM.start) {
+      if (!live) ARM.start = 0;
+      else if (armRuns()) armGo();
+      else if (performance.now() - ARM.start > ARM_START * 1000) { ARM.start = 0; const st = runtimeState(), pi = dlPiState(); armNote('Not armed', `the program didn't start (${st && st[0] !== 'Running' ? `${st[0]}: ${st[1]}` : pi ? `${pi[0]}: ${pi[1]}` : 'no word'})`); }
+      return;
+    }
     if (!ARM.wait) return;
     const h = armHeard();
     if (!on || h?.ok) ARM.wait = false;
@@ -47,15 +68,18 @@ function armHeard() {
     else if (performance.now() - ARM.t > ARM_WAIT * 1000) {
       ARM.wait = false; armOff();
       const st = runtimeState(), pi = dlPiState(), prog = dlProgLine();
-      armNote('Not armed', 'no answer' + (st && st[0] !== 'Running' ? ` (${st[0]}: ${st[1]})` : pi ? ` (${pi[0]}: ${pi[1]})` : prog[0] === false ? ': the drone runs another program than the design\'s' : ' from the drone\'s program'));
+      armNote('Not armed', 'no answer' + (st && st[0] !== 'Running' ? ` (${st[0]}: ${st[1]})` : pi ? ` (${pi[0]}: ${pi[1]})` : prog[0] === false ? ': the drone runs another program than the design\'s'
+        : dlLink()?.logs === false ? ': Program logs are off for this link (Ground → Links), so its reasons don\'t come' : ' from the drone\'s program'));
     }
   }, 200); }
 
 // The banner while connected: a note of Arm's, else what keeps the drone from flying. [title, why, tone] or null.
 function droneWaits() {
   if (ARM.note && performance.now() < ARM.note.until) return ARM.note.w;
+  if (ARM.start) return ['Arming', 'starting the program first', ''];
   const st = runtimeState(); if (!st) return null;
   if (st[0] === '–') return ['No word from the drone', st[1], 'bad'];
+  if (armImuOk() === false) return ['No IMU', ARM_NO_IMU.replace(/^the flight controller reads no IMU: /, ''), 'bad'];
   if (st[0] === 'Sleeping') return ['Sleeping', st[1], ''];
   if (st[0] === 'Ready') return ['Waiting for Run', 'Arm or Run starts the program', ''];
   if (st[0] !== 'Running') return [st[0], st[1] + (st[0] === 'Halted' ? '. Arm or Run clears it' : ''), 'bad'];

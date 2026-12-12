@@ -117,9 +117,9 @@ flies on until **Set nose up** completes the new one. A drone that was never cal
 "calibrate first" (`phase` −2 or −1).
 
 **Arm** on the real drone runs the program first if it is loaded but not running (Ready, or halted after a panic, on
-the ESP32 or the Pi). The Pi waits up to `fcWait` (0.5 s) for the ESP32's telemetry to say it runs before it judges
-the Arm. A refusal, a program that can't run, or no answer within 2.5 s: the banner over the 3D view and the console
-say so, and the switch goes back off. While connected, the banner also says when a program on the drone is halted,
+the ESP32 or the Pi), and switches on once both say they run (up to 8 s: a noisy link takes seconds). It isn't armed
+while the ESP32 reads no IMU. A refusal, a program that can't run, or no answer within 3 s: the banner over the 3D
+view and the console say so, and the switch goes back off. While connected, the banner also says when a program on the drone is halted,
 and why (`js/drone-arm.js`).
 
 ## The phases
