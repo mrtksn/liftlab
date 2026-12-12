@@ -7,7 +7,8 @@
 // time (the hover learnt); a drone too heavy to lift goes back to idle; with no ToF at all it lands; Arm off stops
 // the motors at once; the ESP32 lands by itself when the Pi's program stops or the knobs stop coming; it all works
 // with a delay on the link between the Pi and the ESP32; auto-tune finds its gains; the oscillation guard calms a
-// drone that oscillates and leaves a good one alone.
+// drone that oscillates and leaves a good one alone; a compass holds the heading, and is ignored when it isn't to be
+// believed.
 //   node tools/test_flight_pi.js [2/4: the second quarter of it, to run side by side (tools/test.py)]
 'use strict';
 const { rangeFault, roughAir, flightBench, D } = require('./flight_pi_bench.js');
@@ -574,6 +575,40 @@ part(() => {
   G.set({ fly: 0 }); G.until(() => G.phase() === 2, 15); G.set({ arm: 0 }); G.run(0.5);
   const after = G.show();
   CHECK(G.phase() === 0 && after.guardCuts === 0 && after.guardP === 1, `disarmed, the guard forgets its cuts (cuts ${after.guardCuts}, pitch x${f2(after.guardP)})`);
+});
+
+// The compass holds the heading (the gyro alone drifts with its bias): a bias that comes as the motors start (they
+// warm it), through lift-off, where the camera has little, and the hover; a turn on the stick, held where it let go.
+// A compass that isn't to be believed (steel near, its field turned, it disagrees with the gyro) counts for nothing.
+const COMPASS = { field: [20, 0, -40], noise: 0.3, hz: 10 };   // [µT] the earth's, about Europe's; the QMC7983's 10 Hz
+const compassFlight = ({ mag = true, bias = 0, add = null, turn = 0, t = 20, constants = {} }) => {
+  const G = flightBench({ bench: mag ? { mag: COMPASS } : {}, constants });
+  const yaw = () => G.B.drone.attitude().yaw * D;
+  G.run(0.5); G.set({ arm: 1 }); G.run(0.5);
+  G.B.drone.cfg.gyroBias[2] += bias; G.run(5); G.set({ fly: 1 }); G.run(8);
+  if (add) G.B.drone.magAdd = add;
+  if (turn) { G.set({ yaw: 0.6 }); G.run(turn); G.set({ yaw: 0 }); G.run(1); }
+  const y0 = yaw(); let most = 0;
+  G.run(t, () => { most = Math.max(most, Math.abs(yaw() - y0)); });
+  return { G, most, flying: G.phase() === 5, turned: y0 };
+};
+part(() => {
+  const no = compassFlight({ mag: false, bias: 0.02 }), yes = compassFlight({ bias: 0.02 });
+  CHECK(no.flying && yes.flying && no.most > 15 && yes.most < 5,
+    `the gyro's bias 1.1°/s from the motors' start: in 20 s of hover it turned ${no.most.toFixed(1)}° on the gyro alone, ${yes.most.toFixed(1)}° with the compass`);
+  const turn = compassFlight({ bias: 0.02, turn: 1.5, t: 10 });
+  CHECK(turn.flying && turn.turned < -60 && turn.most < 3.5,
+    `turned ${(-turn.turned).toFixed(0)}° on the stick: held there within ${turn.most.toFixed(1)}° for 10 s (the compass turns with it)`);
+});
+part(() => {
+  const cases = [['steel near it (the field 34 % stronger)', [0, 40, 0]], ['its field turned 30° about the nose (the size kept)', [0, 20, 5.36]],
+    ['its field turned 10° about the nose: 19° off the gyro', [0, 40 * Math.sin(0.1745), 40 - 40 * Math.cos(0.1745)]]];
+  for (const [what, add] of cases) {
+    const r = compassFlight({ add, t: 15 });
+    CHECK(r.flying && r.most < 1.5, `a compass not to be believed, ${what}: it holds its heading on the gyro (${r.most.toFixed(1)}° in 15 s)`);
+  }
+  const blind = compassFlight({ add: [0, 40, 0], t: 15, constants: { compassFar: 100 } });
+  CHECK(blind.most > 5, `(believing it whatever it says, the same steel turns it ${blind.most.toFixed(0)}°)`);
 });
 
 // the manual throttle: on the floor no I terms (they wound up there and tipped the real drone forward as it got

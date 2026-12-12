@@ -67,6 +67,8 @@ function fvShow() {
   const f = R.tel, nOut = f[9] | 0, nShow = f[10] | 0, base = 11 + 21 + nOut;
   return R.C.panel.show.slice(0, nShow).map((n, i) => [n, f[base + i]]);
 }
+// The simulator's earth field is 1: shown as a typical one in µT
+const FV_MAG_UT = 50;
 function fvSample() {
   if (TELEMETRY.source !== TELEMETRY_SIM) return;
   if (typeof fleet !== 'undefined' && fleet.ready && fleet.active !== fleet.selected) return;   // (the drone shown only)
@@ -80,6 +82,7 @@ function fvSample() {
     time: t, owner,
     attitude: { roll: Math.atan2(R[7], R[8]) * R2D, pitch: Math.asin(clamp(-R[6], -1, 1)) * R2D, yaw: Math.atan2(R[3], R[0]) * R2D },
     gyro: L?.latest?.gyro.map(x => x * R2D), accel: L?.latest?.accel,
+    mag: est.drv?.mag ? est.drv.mag.map(x => x * FV_MAG_UT) : undefined,
     motors: actuators().map(c => act.get(c.id)?.u),
     throttle: thr ? (rt.knobs[thr.name] - thr.min) / (thr.max - thr.min) : undefined,
     battery: b?.V > 0 ? { volts: b.V, amps: b.I } : undefined,
@@ -98,12 +101,14 @@ function fvFiltered(show) {
 const fvMount = () => { const imu = fvImu(); return rtNow()?.mount || (imu ? knownMount(imu) : null); };
 function fvReadSample(sample) {
   if (!sample) { fvClear(); return; }
-  const { time: t, attitude, gyro, accel, motors, throttle, battery, battery2, height, baro, range, flow, show } = sample;
+  const { time: t, attitude, gyro, accel, mag, motors, throttle, battery, battery2, height, baro, range, flow, show } = sample;
   if (t - FV.lastT < 0.019) return;   // (at most ~50 a second: the ring holds the 5 min window)
   FV.lastT = t;
   for (const k of ['roll', 'pitch', 'yaw']) fvPut(k, t, attitude?.[k]);
   ['gx', 'gy', 'gz'].forEach((k, i) => fvPut(k, t, gyro?.[i]));
   ['ax', 'ay', 'az'].forEach((k, i) => fvPut(k, t, accel?.[i]));
+  ['mx', 'my', 'mz'].forEach((k, i) => fvPut(k, t, mag?.[i]));
+  if (mag) fvPut('mb', t, Math.hypot(...mag));
   motors?.forEach((u, i) => fvPut('m' + i, t, u));
   fvPut('thr', t, throttle);
   fvPut('vbatt', t, battery?.volts);
@@ -148,6 +153,8 @@ function fvChartDefs() {
                  ...(FV.gyroView !== 'raw' ? ['x', 'y', 'z'].map((a, i) => ({ k: 'gf' + a, label: a, color: fvColor(i) })) : [])] }
       : { g: 'att', id: 'gyro', title: 'Gyro (the IMU\'s own axes)', unit: '°/s', series: xyz(['gx', 'gy', 'gz'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
     { g: 'att', id: 'acc', title: 'Accelerometer (specific force, the IMU\'s axes)', unit: 'm/s²', series: xyz(['ax', 'ay', 'az'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
+    ...(FV.rings.has('mx') ? [{ g: 'att', id: 'mag', title: 'Compass (the drone\'s axes)', unit: 'µT',
+      series: [...xyz(['mx', 'my', 'mz'], ['x', 'y', 'z']), { k: 'mb', label: 'size', color: fvColor(3) }] }] : []),
     { g: 'mot', id: 'mot', title: 'Motor commands', unit: '0–1', fixed: [0, 1], series: [...motors, ...(thr ? [{ k: 'thr', label: 'throttle stick', ref: true }] : [])] },
     { g: 'mot', id: 'batt', title: 'Battery voltage', unit: 'V', series: fvPowerSeries(['vbatt', 'vbatt2']) },
     ...(FV.rings.has('amps') || FV.rings.has('amps2') ? [
@@ -166,7 +173,7 @@ function fvChartDefs() {
 const fvKey = () => {
   const rt = rtNow();
   return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', JSON.stringify(rt?.C.panel.filtered || null), TELEMETRY.source.label,
-    FV.group, FV.gyroView, ...['vbatt2', 'amps', 'amps2', 'fx'].map(k => FV.rings.has(k))].join('|');
+    FV.group, FV.gyroView, ...['vbatt2', 'amps', 'amps2', 'fx', 'mx'].map(k => FV.rings.has(k))].join('|');
 };
 function fvBuildCharts() {
   const sec = document.getElementById('fvChartsSec'); if (!sec) return;

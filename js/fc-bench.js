@@ -25,6 +25,7 @@ const BENCH_DEFAULT = {
   imu: [1, 0, 0, 0, 1, 0, 0, 0, 1],   // the chip's axes from the body's (row by row): chip = M · body
   gyroNoise: 0.003, accNoise: 0.05, gyroBias: [0.002, -0.001, 0.0005],   // [rad/s], [m/s²], [rad/s]
   baroNoise: 0.05,                    // [m]
+  mag: null,                          // a compass: { field: [x, y, z] the earth's [µT, the room's axes: x north-ish, z up], noise [µT], hz }
   vbatt: 11.6,                        // [V]
   rope: { on: true, length: 0.4, stiff: 80, damp: 4 },   // [m] from a point on the ground under it: it can't go further (a stretchy rope: N/m, N s/m)
   rate: 1000,                         // [Hz] the loop
@@ -64,6 +65,7 @@ class BenchDrone {
     this.T = new Array(n).fill(0); this.escArm = new Array(n).fill(0); this.us = new Array(n).fill(0);
     this.t = 0; this.baroT = 0; this.baro = null; this.baroNew = 0; this.ropeTaut = 0;
     this.flowT = -1; this.flow = new Array(12).fill(0);
+    this.magT = -1; this.mag = null; this.magAdd = [0, 0, 0];   // (magAdd: a disturbance in the drone's axes [µT], for tests)
     benchSeed = 1;
   }
   // The outputs for this step (µs per channel; missing: no pulse), then dt of physics.
@@ -132,7 +134,12 @@ class BenchDrone {
         ? [1, this.t, this.w[1] - v[0] / range, -this.w[0] - v[1] / range, ...gyro, 0, 0, 0, range, c.flow.quality ?? 1]
         : new Array(12).fill(0);
     }
-    return [this.t, ...gyro, ...acc, 1, 0, 0, 0, 0, this.baro != null ? 1 : 0, this.baro ?? 0, this.baroNew, 0, 0, c.vbatt, panic ? 1 : 0, 0, outputs, ...this.flow];
+    // The compass, as the flight controller gives it: the drone's axes [µT], hz times a second (between, the last one)
+    if (c.mag && this.t - this.magT >= 1 / (c.mag.hz || 10)) {
+      this.magT = this.t;
+      this.mag = m3tvb(R, c.mag.field).map((x, k) => x + this.magAdd[k] + (c.mag.noise || 0) * gaussB());
+    }
+    return [this.t, ...gyro, ...acc, 1, ...(this.mag ? [1, ...this.mag] : [0, 0, 0, 0]), this.baro != null ? 1 : 0, this.baro ?? 0, this.baroNew, 0, 0, c.vbatt, panic ? 1 : 0, 0, outputs, ...this.flow];
   }
   attitude() { const R = bq.mat(this.q); return { roll: Math.atan2(R[7], R[8]), pitch: -Math.asin(Math.max(-1, Math.min(1, R[6]))), yaw: Math.atan2(R[3], R[0]) }; }
 }

@@ -130,7 +130,7 @@ function logSample(k) {
   const thr = panel.knobs.findIndex(q => q.stick === 'throttle'), kn = L.knobs.v[flAt(L.knobs.t, t)], pw = flAt(L.power.t, t), packs = pw >= 0 && t - L.power.t[pw] < 3 ? E.power[pw] : [], pack = second => { const p = packs.find(q => /second/.test(q.name) === second); return p && p.volts > 0 ? p : undefined; };
   const ri = flAt(L.range.t, t), r = ri >= 0 && t - L.range.t[ri] < 0.3 ? L.range.v[ri][0] : undefined, fi = flAt(L.flow.t, t), fl = fi >= 0 && t - L.flow.t[fi] < 0.5 ? L.flow.v[fi] : null;
   return { time: t, attitude: Number.isFinite(P.roll[k]) ? { roll: P.roll[k], pitch: P.pitch[k], yaw: P.yaw[k] } : undefined,
-    gyro: [s[1] * R2, s[2] * R2, s[3] * R2], accel: [s[4], s[5], s[6]], motors: logMotorU(E, f),
+    gyro: [s[1] * R2, s[2] * R2, s[3] * R2], accel: [s[4], s[5], s[6]], mag: s[8] ? [s[9], s[10], s[11]] : undefined, motors: logMotorU(E, f),
     throttle: thr >= 0 && kn && thr < kn.length ? (kn[thr] - panel.knobs[thr].min) / (panel.knobs[thr].max - panel.knobs[thr].min) : undefined,
     battery: pack(false) || (s[17] > 0 ? { volts: s[17] } : undefined), battery2: pack(true),
     baro: s[12] ? s[13] : undefined, range: r > 0 ? r : r === undefined && s[15] ? s[16] : undefined, flow: fl ? { x: fl[2], y: fl[3], quality: fl[4] } : undefined,

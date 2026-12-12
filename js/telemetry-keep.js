@@ -13,7 +13,7 @@ const TK_T = { NOUT: 9, NSHOW: 10, S: 11 }, TK_SN = 21;   // (rt_core.h's teleme
 // The ESP32's sensors in groups (RT_S_FIELDS): t, panic, linkAge and outputs always go
 const TK_SENSORS = [
   { id: 's:imu', label: 'IMU', about: 'gyro and accelerometer: the Gyro and Accelerometer charts, LiftLab\'s own attitude', bits: [1, 2, 3, 4, 5, 6, 7] },
-  { id: 's:mag', label: 'Compass', about: 'the magnetometer', bits: [8, 9, 10, 11] },
+  { id: 's:mag', label: 'Compass', about: 'the magnetometer: the Compass chart', bits: [8, 9, 10, 11] },
   { id: 's:baro', label: 'Barometer', about: 'the Height chart\'s barometer', bits: [12, 13, 14] },
   { id: 's:range', label: 'Rangefinder', about: 'the ESP32\'s own (the Pi\'s comes apart)', bits: [15, 16] },
   { id: 's:battery', label: 'Battery', about: 'the ESP32\'s battery reading', bits: [17] },

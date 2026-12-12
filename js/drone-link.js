@@ -399,6 +399,7 @@ function dlSample(f) {
     time: f[DL_T.TIME],
     attitude: dlAttitude(R, f, s, show, motors.every(u => !(u > 0))),
     gyro: Array.from(s.subarray(1, 4), x => x * R2), accel: Array.from(s.subarray(4, 7)),
+    mag: s[8] ? Array.from(s.subarray(9, 12)) : undefined,
     motors,
     throttle: thr ? (R.knobs[thr.name] - thr.min) / (thr.max - thr.min) : undefined,
     battery: power.battery || (s[17] > 0 ? { volts: s[17] } : undefined),

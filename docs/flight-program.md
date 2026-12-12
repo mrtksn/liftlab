@@ -14,6 +14,10 @@ Its Pi side (`pi`, at 100 Hz) does these:
 Its ESP32 side (`tick`, at 1 kHz) does these:
 - the attitude, the calibration, and the height estimate (accelerometer, ToF, barometer)
 - the level loop and the heading, at the collective the Pi asks for
+- the heading: the gyro summed, its drift pulled out by a compass when the design has one (`compassGain`). The
+  compass pulls by how much it is to be believed, on its own readings, whatever the camera sees, so it holds the
+  heading at lift-off too: not at all once the field's size or slant has moved from the start, or it disagrees with
+  the gyro by more than drift could (`compassFar`). It also learns the gyro's yaw bias as it warms up.
 - auto-tune's relays: they push the drone and measure its swings at 1 kHz. The Pi sees the gyro only 100 times a
   second, too few to time the pushes or see a swing's third harmonic, which the model needs.
 - safety: it stops the motors on its own (below), and lands by itself if the Pi goes quiet in flight
