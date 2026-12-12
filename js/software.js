@@ -371,7 +371,7 @@ function runtimeLogs(R, b) {
 function rtLogMessage(R, site, step, text, source) {
   const src = R.files?.[site.file];
   const line = src && site.pos != null ? src.slice(0, site.pos).split('\n').length : null;
-  globalThis.liftlabConsole?.write('info', source, text, { step, file: site.file, line });
+  globalThis.liftlabConsole?.write(/refused|can't|cannot/i.test(text) ? 'warning' : 'info', source, text, { step, file: site.file, line });   // (a refusal is news)
 }
 // The runtime the page shows: the real drone's while connected (drone-link.js), else the simulator's
 const rtNow = () => typeof rtShown === 'function' ? rtShown() : brt.rt;

@@ -512,9 +512,11 @@ function renderMass() {
 $('#hdrMore').addEventListener('click', () => { const o = $('#topBar').classList.toggle('open'); $('#hdrMore').setAttribute('aria-expanded', String(o)); });
 $('#tileCode').addEventListener('click', () => UI_PANELS.editor.select('tuning'));
 $('#tileBatt').addEventListener('click', fvOpenPower);
-// The launch banner: what the simulated drone waits for, or why it can't fly. Gone once it runs.
+// The launch banner: what the simulated drone waits for, or why it can't fly; connected, the real drone's (drone-arm.js).
+// Gone once it runs.
 function simWaits() {   // [title, why, tone], or null
-  if (S.crashed || droneOn()) return null;
+  if (droneOn()) return typeof droneWaits === 'function' ? droneWaits() : null;
+  if (S.crashed) return null;
   if (!cargo.power) { const why = powerWhy(); return ['No power', why === 'the battery is off the drone' ? 'The battery is off the drone. Reset (R) to start again.' : why === 'no battery on the drone' ? 'No battery on the drone: add one (Airframe → Add a part → Battery).' : 'The battery isn\'t connected: connect it in Computers.', 'bad']; }
   if (!brt.ready) return !brt.err || /^starting/.test(brt.err) ? ['Starting up', 'Loading the flight program', ''] : ['Can\'t start', brt.err, 'bad'];
   const [state, why] = runtimeState() || ['Error', brt.err];

@@ -116,9 +116,11 @@ It changes only when you calibrate again. **Set level** on its own changes nothi
 flies on until **Set nose up** completes the new one. A drone that was never calibrated refuses to arm with
 "calibrate first" (`phase` −2 or −1).
 
-The drone card's **Arm** runs the program if it is loaded but not running (Ready, or held after a panic). The Pi
-waits up to `fcWait` (0.5 s) for the ESP32's telemetry to say it runs before it judges the Arm. When the program
-refuses to arm, the card shows why and turns the switch back off.
+**Arm** on the real drone runs the program first if it is loaded but not running (Ready, or halted after a panic, on
+the ESP32 or the Pi). The Pi waits up to `fcWait` (0.5 s) for the ESP32's telemetry to say it runs before it judges
+the Arm. A refusal, a program that can't run, or no answer within 2.5 s: the banner over the 3D view and the console
+say so, and the switch goes back off. While connected, the banner also says when a program on the drone is halted,
+and why (`js/drone-arm.js`).
 
 ## The phases
 
@@ -146,7 +148,7 @@ Each motor starts straight at a throttle above idle, not on a ramp from zero. A 
 motor on a trickle of throttle: the motor twitches and stops, a different one each time. One motor at a time also
 keeps the starts from overlapping.
 
-Arming is refused, with the reason in the console and on the drone card, in these cases:
+Arming is refused, with the reason in the console and on the banner over the 3D view (the switch goes back off), in these cases:
 - not calibrated
 - tilted more than `armTilt` (20°)
 - moving

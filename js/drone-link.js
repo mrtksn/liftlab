@@ -302,7 +302,8 @@ function dlRecord(type, buf, off, len, relayMs) {
     }
   } else if (type === 0xA7) dlTakeOver(R, new Float32Array(buf.slice(off, off + (len & ~3))));
   else if (type === 0xAA && len >= 4) dlScreen(R, new DataView(buf, off, 4).getUint32(0, true));
-  else if (type === 0xA6) globalThis.liftlabConsole?.runtime('Pi program', text());
+  else if (type === 0xA6) { R.piWhy = text(); globalThis.liftlabConsole?.runtime('Pi program', R.piWhy); }
+  else if (type === 0xA4 && len >= 4 * (DL_T.S + DL_SN) && len % 4 === 0) { R.piTel = new Float32Array(buf.slice(off, off + len)); R.piTelT = dlNow(); }   // (the Pi program's telemetry: its state, what it shows)
   else if (type === 0x8A && len === 48) {
     const data = new DataView(buf, off, len), packs = {};
     for (let i = 0; i < len; i += 16) {
@@ -410,6 +411,19 @@ function dlSample(f) {
 }
 
 /* ── the runtime's state, for software.js runtimeState ── */
+// The Pi program's state, when it isn't running: [label, why]; null when it runs, or isn't heard
+function dlPiState() {
+  const R = DL.rt, f = R && R.piTel; if (!f || !R.C?.pi || !(dlNow() - R.piTelT < dlFresh(3))) return null;
+  const x = f[DL_T.FLAGS] | 0, why = rtSay(R.piWhy || '') || '';
+  if (!(x & 4)) return ['Pi program missing', 'the Pi has no program: send the design\'s'];
+  if (x & 2) return ['Pi program stopped', why];
+  return x & 1 ? ['Pi program halted', why] : null;
+}
+// What the Pi program shows by that name, or undefined
+function dlPiShow(name) {
+  const R = DL.rt, f = R && R.piTel, i = R?.C?.panel?.pi?.show?.indexOf(name) ?? -1; if (!f || i < 0) return undefined;
+  const at = DL_T.S + DL_SN + (f[DL_T.NOUT] | 0) + i; return i < (f[DL_T.NSHOW] | 0) && at < f.length ? f[at] : undefined;
+}
 function dlState() {
   const R = DL.rt; if (!R) return ['–', 'not connected'];
   if (DL.flightT > 0 && dlNow() - DL.flightT < 2) return ['Old software', 'the ESP32\'s software is an old one: install the new one (Computers → Install, over USB)'];
