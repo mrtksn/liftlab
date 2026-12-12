@@ -124,7 +124,7 @@ function dlConnect(url) {
   ws.binaryType = 'arraybuffer'; DL.ws = ws; DL.up = false;
   ws.onopen = () => {
     DL.up = true; DL.info = DL.sleep = null; DL.piT = DL.telT = DL.flightT = -1; DL.say = 'connected to the bridge'; DL.sayBad = false;
-    DL.links = null; telemetrySelect(DL_TELEMETRY);
+    DL.links = null; telemetrySelect(DL_TELEMETRY); TK.off = null;   // (the design's choice of values: telemetry-keep.js)
     if (typeof syncPilotButtons === 'function') syncPilotButtons();
     DL.rt = { drone: true, C: DL_NOPANEL, knobs: {}, pulses: new Set(), logs: [], why: '', whyN: null, tel: null, pi: null, escWhy: '' };
     dlUse(dlLoadSent());
@@ -144,8 +144,9 @@ function dlConnect(url) {
       } catch (e) {}
       return;
     }
-    dlFrom(ev.data);
-    if (DL.ide) try { DL.ide(ev.data); } catch (e) { console.error(e); }
+    const data = tkExpand(ev.data);   // (records with values left out, made whole: telemetry-keep.js)
+    dlFrom(data);
+    if (DL.ide) try { DL.ide(data); } catch (e) { console.error(e); }
   };
   ws.onclose = () => {
     const was = DL.up; DL.timers.forEach(bgTimer.clear); DL.timers = []; clearInterval(DL.renderT); DL.ws = null; DL.up = false;
@@ -185,7 +186,7 @@ async function dlAwake() {
 }
 function dlHello() {
   const { hz, logs } = dlLink();
-  dlRaw(Uint8Array.of(0x68, 1, hz, (logs ? 0 : 1) | (dlWantsSensors() ? 2 : 0)));
+  dlRaw(tkHello(hz, (logs ? 0 : 1) | (dlWantsSensors() ? 2 : 0), DL.info, DL.rt?.C.panel));   // (with the values chosen: telemetry-keep.js)
   // The existing Pi command reports all monitored packs. Leave program upload and control on their own path.
   if (DL.rt?.tel && (!DL.U || DL.U.done) && (!DL.UP || DL.UP.done) && !(hz && hz <= 5 && dlNow() - (DL.powerT || 0) < 5)) DL.powerT = dlNow(), dlRaw(JSON.stringify({ command: 'power' }));
 }
@@ -211,7 +212,8 @@ function dlRun() { rtExpect('Running'); const f = DL.rt && DL.rt.tel; if (f && (
 function dlFrom(buf) {
   const b = new Uint8Array(buf), dv = new DataView(buf);
   if (b[0] === 0x69 && b.length >= 20) {
-    DL.info = { piece: dv.getUint32(4, true), cap: dv.getUint32(8, true), flags: dv.getUint32(16, true) };   // (cap: the largest program this Pi's dfb_pi takes)
+    const was = DL.info?.flags; DL.info = { piece: dv.getUint32(4, true), cap: dv.getUint32(8, true), flags: dv.getUint32(16, true) };   // (cap: the largest program this Pi's dfb_pi takes)
+    if (!(was & 128) && DL.info.flags & 128) dlHello();   // (it takes the values chosen: say them now)
     DL.piT = dlNow(); return;
   }
   if (b[0] === 0x5A) { DL.sleep = rtSleepFrom(b) || DL.sleep; DL.piT = dlNow(); return; }
@@ -326,7 +328,7 @@ function dlMotorU(f) {
   const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return [];
   const nOut = f[DL_T.NOUT] | 0, base = DL_T.S + DL_SN, by = new Map();
   runtimeChannels(coreB).forEach((ch, i) => {
-    if (i >= nOut || !ch.c) return; const v = f[base + i];
+    if (i >= nOut || !ch.c) return; const v = f[base + i]; if (!Number.isFinite(v)) return;   // (left out: telemetry-keep.js)
     by.set(ch.c.id, ch.kind === 'esc' ? clamp((v - ch.min) / (ch.max - ch.min), 0, 1) : clamp(v, 0, 1));
   });
   return acts.map(c => by.get(c.id));
@@ -342,6 +344,7 @@ const DL_STILL = { gyro: 0.03, acc: 0.4, most: 0.35, after: 1, afterOdd: 3, odd:
 const DL_SPARSE = { acc: 0.04, gyro: 0.08, tau: 3 };   // [s]
 function dlTilt(R, f, s, stopped) {
   const imu = typeof fvImu === 'function' ? fvImu() : null, M = R.mount || (imu && typeof knownMount === 'function') ? R.mount || knownMount(imu) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  if (!s.subarray(1, 7).every(Number.isFinite)) return undefined;   // (the IMU left out of the telemetry: telemetry-keep.js)
   const w0 = m3v(M, Array.from(s.subarray(1, 4))), a = m3v(M, Array.from(s.subarray(4, 7))), n = Math.hypot(a[0], a[1], a[2]), t = f[DL_T.TIME];
   let A = R.tilt;
   if (!A || t < A.t) { if (!(n > 1)) return undefined; A = R.tilt = { t, up: a.map(x => x / n), yaw: 0, bias: [0, 0, 0], known: false, still: null }; }

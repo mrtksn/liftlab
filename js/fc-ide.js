@@ -367,6 +367,7 @@ function traceShow() {
 /* ── the scope: show values and outputs over time ── */
 const scope = { series: new Map(), off: store.get('scopeOff', {}), win: 10 };
 function scopePut(name, t, v) {
+  if (Number.isNaN(v)) return;   // (left out of the telemetry: telemetry-keep.js)
   let s = scope.series.get(name);
   if (!s) { s = { t: [], v: [] }; scope.series.set(name, s); if (scope.off[name] === undefined && /^(out |gyro |acc |vbatt)/.test(name)) scope.off[name] = true; scopeLegend(); }   // (µs beside 0–1 values: the outputs start hidden)
   s.t.push(t); s.v.push(v); if (s.t.length > 4000) { s.t.splice(0, 1000); s.v.splice(0, 1000); }
@@ -525,11 +526,11 @@ function kv(box, pairs) {
   }
   pairs.forEach(([, v], i) => setText(box.children[2 * i + 1], v));
 }
-function showVals(names, vals) { kv($('showVals'), names.length ? names.map((n, i) => [n, rtFmt(vals[i])]) : [['(none)', 'list names in the panel\'s show']]); }
+function showVals(names, vals) { kv($('showVals'), names.length ? names.map((n, i) => [n, Number.isNaN(vals[i]) ? '– (not streamed)' : rtFmt(vals[i])]) : [['(none)', 'list names in the panel\'s show']]); }
 function showSensors(s) {
-  const f3 = (a, k) => `${rtFmt(+a[k].toFixed(3))}, ${rtFmt(+a[k + 1].toFixed(3))}, ${rtFmt(+a[k + 2].toFixed(3))}`;
+  const f3 = (a, k) => Number.isNaN(a[k]) ? '– (not streamed)' : `${rtFmt(+a[k].toFixed(3))}, ${rtFmt(+a[k + 1].toFixed(3))}, ${rtFmt(+a[k + 2].toFixed(3))}`;
   kv($('sensView'), [['t', `${s[0].toFixed(3)} s`], ['gyro', f3(s, 1)], ['acc', f3(s, 4)], ['mag', s[8] ? f3(s, 9) : 'null'], ['baro', s[12] ? `${s[13].toFixed(2)} m` : 'null'],
-    ['range', s[15] ? `${s[16].toFixed(2)} m` : 'null'], ['vbatt', `${s[17].toFixed(2)} V`], ['panic', String(s[18])], ['linkAge', `${s[19].toFixed(2)} s`], ['outputs', String(s[20])]]);
+    ['range', s[15] ? `${s[16].toFixed(2)} m` : 'null'], ['vbatt', Number.isNaN(s[17]) ? '–' : `${s[17].toFixed(2)} V`], ['panic', String(s[18])], ['linkAge', `${s[19].toFixed(2)} s`], ['outputs', String(s[20])]]);
 }
 // The drone's state from the runtime's flags and its last words: [label, class, line, line is a warning]
 function stateOf(prog, stopped, panic, why) {

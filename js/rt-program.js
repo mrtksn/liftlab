@@ -397,13 +397,26 @@ function rtPanel(panel) {
     const w = attitude.when;   // (the program knows its attitude only while this value is that: calibrated, say)
     if (w != null && (typeof w !== 'object' || !show.includes(w.show) || !Number.isFinite(w.is))) throw new Error('panel: attitude: when is { "show": a value in show, "is": a number }');
   }
+  // filtered: the program's own filtered readings, drawn beside the raw ones in the charts (flight-views.js):
+  // { gyro: { x, y, z, units: "rad" | "deg" } (turn rates in the drone's axes, per second), height: a name (m),
+  //   when: { show, is } (they mean something only while that value is that: calibrated, say) }
+  const filtered = p.filtered;
+  if (filtered != null) {
+    const bad = m => { throw new Error('panel: filtered: ' + m); };
+    if (typeof filtered !== 'object' || Array.isArray(filtered)) bad('is { "gyro": { "x", "y", "z": names in show, "units": "rad" or "deg" }, "height": a name in show, "when": { "show", "is" } }');
+    for (const k of Object.keys(filtered)) if (!['gyro', 'height', 'when'].includes(k)) bad(`${k}: not one of gyro, height, when`);
+    const g = filtered.gyro;
+    if (g != null && (typeof g !== 'object' || !['x', 'y', 'z'].every(a => show.includes(g[a])) || !['deg', 'rad'].includes(g.units ?? 'rad'))) bad('gyro is { "x", "y", "z": names in show, "units": "rad" or "deg" }');
+    if (filtered.height != null && !show.includes(filtered.height)) bad('height is a name in show');
+    const w = filtered.when; if (w != null && (typeof w !== 'object' || !show.includes(w.show) || !Number.isFinite(w.is))) bad('when is { "show": a value in show, "is": a number }');
+  }
   if (p.design != null) {
     if (typeof p.design !== 'object' || Array.isArray(p.design)) throw new Error('panel: design is { "a constant": one of ' + Object.keys(RT_DESIGN).map(k => `"${k}"`).join(', ') + ' }');
     for (const [n, k] of Object.entries(p.design)) if (!Object.hasOwn(RT_DESIGN, k)) throw new Error(`panel: design: ${n}: ${JSON.stringify(k)} isn't one of ${Object.keys(RT_DESIGN).join(', ')}`);
   }
   const piSets = knobs.filter(k => k.from === 'pi').length;
   if (piSets > RT_PI_OUT_MAX) throw new Error(`panel: ${piSets} knobs "from": "pi"; the Pi's program sets at most ${RT_PI_OUT_MAX}`);
-  return { tags, knobs, show, pi, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}) };
+  return { tags, knobs, show, pi, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}), ...(filtered ? { filtered } : {}) };
 }
 
 // pi.cover: while one of the Pi program's own values (show) is one of these (is), the program is flying, and it flies on

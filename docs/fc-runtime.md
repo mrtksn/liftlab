@@ -474,7 +474,8 @@ LiftLab the FC lab has no Stop of its own; Esc there still stops them.
   `"test": "motor"` (1 the first motor, one past the last all of them) and one marked `"test": "throttle"`. The
   starter has them and spins only while disarmed. A design without a program uses the old core's motor test.
 - **Flight readouts → Sensors & motors**: the FC lab's charts in groups (Attitude & IMU: the true attitude, the
-  gyro and accelerometer in the IMU's own axes, as `tick` gets them; Motors & power: each motor's command and the
+  gyro and accelerometer in the IMU's own axes, as `tick` gets them, or, when the panel names the program's filtered
+  gyro (`filtered`, below), the gyro raw (faint) beside it, both in the drone's axes; Motors & power: each motor's command and the
   throttle stick, voltage and available current readings for both packs; Height; Your program: what `tick` shows), over 5, 10 or 30 s, with a crosshair
   on every chart, legend keys to hide a trace, and each chart's scale Auto or Fixed. They replace the old Traces.
 - **Ground → Telemetry → Airframe**: the design from above, each motor where it sits from the centre of mass, which
@@ -551,4 +552,21 @@ Each link in **Ground → Links** can cap the rate of ESP32 and Pi snapshots and
 events and requested traces keep their existing paths. The cap applies to each of the two snapshot
 streams. Older Pi builds use the default stream. The WebSocket bridge forwards the preferences as it
 forwards the other lab datagrams.
+
+**Control → Telemetry** chooses which values come at all: the ESP32's sensors in groups (IMU, compass, barometer,
+rangefinder, battery), its outputs, each value `tick` shows, and the Pi program's sensors, the knobs it sets and each
+value it shows. A change goes to the drone at once (the page's hello, `'h' 2` with a mask for each part,
+`runner/pi/lab_tap.h`); **Save** makes it the design's (`computers().ground.telemetry.off`, the names left out), which
+the link starts with when it connects. The Pi sends a record with values left out as `LAB_TEL_KEPT` (`LAB_PI_TEL_KEPT`
+for its program's): the header, the masks in 16-bit halves (words a radio link that rounds floats leaves alone), the
+values kept. The page makes it whole again before anything reads it (`js/telemetry-keep.js`), the values left out
+NaN, so the charts and readouts show a gap or a dash. The flight log on the Pi keeps every value. The card says how
+many values a moment are chosen and how many bytes a second come, and warns when the attitude or the outputs are left
+out. An older Pi (its `'i'` without flag 128) gets the old hello and sends everything.
+
+The program's own filtered readings go beside the raw ones in the charts when its panel names them:
+`"filtered": {"gyro": {"x":"gx", "y":"gy", "z":"gz", "units":"rad"}, "height":"height", "when": {"show":"cal", "is":2}}`.
+`gyro` is its turn rates in the drone's axes (the Gyro chart then shows the raw gyro turned by the IMU's mounting
+into the same axes, faint, under them), `height` its height estimate (beside the barometer and rangefinder), and
+`when` as for `attitude`. The flight program names `st.w`, after the notch and the two low-passes at `gyroHz`.
 

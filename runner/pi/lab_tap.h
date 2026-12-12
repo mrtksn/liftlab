@@ -11,6 +11,13 @@
  *     'h' 1 HZ QUIET                   hello with telemetry preferences: cap runtime snapshots at HZ (0 = native rate),
  *                                      QUIET bit 0 omits program log records. Events, commands and traces bypass this.
  *                                      Bit 1: the page needs the sensors: the ESP32 doesn't sleep meanwhile.
+ *     'h' 2 HZ QUIET KEEP              the same, and which of the telemetry's values go to the page (the flight log keeps
+ *                                      them all): KEEP 6 u32, for the ESP32's (RT_TEL) and then the Pi program's
+ *                                      (LAB_PI_TEL): bits of s (RT_S_BASE of them), of the outputs, of what it shows,
+ *                                      each bit k the k-th. A record with any of them left out goes as LAB_TEL_KEPT
+ *                                      or LAB_PI_TEL_KEPT: its header (RT_T_S floats), the three masks as they apply
+ *                                      to it, each as two u32s of 16 bits (low, high: words a link that rounds floats
+ *                                      keeps as they are, dlink.c numeric), then the values kept, in their order.
  *     'p' 0 0 0 ID TOTAL OFF DATA      a piece of a program image (u32s; DATA: LAB_PIECE bytes at OFF, a multiple of it,
  *                                      the last piece fewer). ID: the sender's for this image (a new ID or TOTAL starts a
  *                                      new one; not its CRC: every image ends in its own CRC-32, so all of them have the
@@ -34,7 +41,7 @@
  *                                      frame of all 64 knobs goes through (49 before: 200 bytes). 32: it keeps flight
  *                                      logs (flight_log.h: the datagrams 'l' and 'L'). 64: it puts the ESP32 to sleep
  *                                      while no program runs ('z'; its state comes as 'Z', with each 'i' and as it
- *                                      changes).
+ *                                      changes). 128: it takes 'h' 2, the telemetry's values chosen.
  *     'm' 0 0 0 ID TOTAL BITS          the pieces of that image here, bit k of byte k/8: piece k
  *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
  *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
@@ -75,6 +82,8 @@
 #define LAB_TEXT 0                      /* a record of this tap's own words */
 #define LAB_PI_TEL 0xA4
 #define LAB_PI_LOG 0xA5
+#define LAB_TEL_KEPT 0xA8               /* RT_TEL with values left out ('h' 2) */
+#define LAB_PI_TEL_KEPT 0xA9            /* LAB_PI_TEL with values left out */
 #define LAB_TRACE_PIECE 1200            /* [bytes] a runtime trace goes to the page in pieces of this */
 /* LAB_PI: the Pi's own sensors, 50 times a second while a page listens
  * (dfb_pi.c), LAB_PI_N little-endian floats:
@@ -88,6 +97,7 @@ typedef struct {
   uint32_t baud; int uart;              /* the link to the ESP32: its speed; 1 a UART (programs can go) */
   struct sockaddr_in to; double to_t;   /* who listens, and its last hello */
   unsigned telemetry_hz, quiet_logs;
+  int keep_on; uint32_t keep[2][3];     /* 'h' 2: the values that go, of the ESP32's and the Pi program's telemetry (s, outputs, show) */
   double fc_tel_next, pi_tel_next;
   uint8_t out[LAB_DGRAM]; int out_n, out_k; double out_t;   /* the batch being filled: bytes, records, its first's time */
   uint32_t id, total;                   /* the image coming: the sender's ID for it, its size */
@@ -142,6 +152,22 @@ static void lab_record(lab_tap *T, int type, const void *p, uint32_t n, double t
     if (t + 1e-6 < *next) return;
     *next = t + 1.0 / T->telemetry_hz;
   }
+  float kept[RT_T_S + 6 + RT_TEL_MAX];
+  if (T->keep_on && (type == RN_LINK_RT_TEL || type == LAB_PI_TEL) && n >= RT_T_S * 4 && n <= RT_TEL_MAX * 4) {
+    const uint32_t *K = T->keep[type == LAB_PI_TEL]; float f[RT_TEL_MAX]; memcpy(f, p, n);
+    const int nf = (int)(n / 4), no = (int)f[RT_T_NOUT], ns = (int)f[RT_T_NSHOW];
+    if (no >= 0 && no <= 32 && ns >= 0 && ns <= 32 && RT_T_S + RT_S_BASE + no + ns <= nf) {
+      const int len[3] = { RT_S_BASE, no, ns }; uint32_t m[3]; int all = 1;
+      for (int g = 0; g < 3; g++) { const uint32_t full = len[g] >= 32 ? 0xFFFFFFFFu : (1u << len[g]) - 1u; m[g] = K[g] & full; all &= m[g] == full; }
+      if (!all) {
+        int k = 0, at = RT_T_S;
+        for (; k < RT_T_S; k++) kept[k] = f[k];
+        for (int g = 0; g < 3; g++) { const uint32_t h[2] = { m[g] & 0xFFFFu, m[g] >> 16 }; memcpy(kept + k, h, sizeof h); k += 2; }
+        for (int g = 0; g < 3; g++) for (int i = 0; i < len[g]; i++, at++) if (m[g] >> i & 1u) kept[k++] = f[at];
+        p = kept; n = (uint32_t)k * 4; type = type == LAB_PI_TEL ? LAB_PI_TEL_KEPT : LAB_TEL_KEPT;
+      }
+    }
+  }
   uint32_t padded = (n + 3) & ~3u;
   if (8 + padded + 4 > LAB_DGRAM) return;                    /* (never: the largest is TUNE_LTEL, under 1 KB) */
   if (T->out_n + 8 + (int)padded > LAB_DGRAM || T->out_k == 255) lab_flush(T);
@@ -187,15 +213,18 @@ static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, cons
   if (d[0] == 'h') {
     int fresh = !lab_listening(T, t) || T->to.sin_addr.s_addr != from->sin_addr.s_addr || T->to.sin_port != from->sin_port;
     unsigned hz = d[1] == 1 && (!d[2] || d[2] <= 200) ? d[2] : 0;
-    unsigned quiet = d[1] == 1 ? d[3] & 1u : 0;
-    if (fresh || hz != T->telemetry_hz || quiet != T->quiet_logs) {
+    unsigned quiet = d[1] == 1 || d[1] == 2 ? d[3] & 1u : 0;
+    if (d[1] == 2 && n >= 4 + 24 && (!d[2] || d[2] <= 200)) hz = d[2];
+    uint32_t keep[2][3]; const int keep_on = d[1] == 2 && n >= 4 + 24;
+    if (keep_on) memcpy(keep, d + 4, sizeof keep); else memset(keep, 0xFF, sizeof keep);
+    if (fresh || hz != T->telemetry_hz || quiet != T->quiet_logs || keep_on != T->keep_on || memcmp(keep, T->keep, sizeof keep)) {
       lab_flush(T);
-      T->telemetry_hz = hz; T->quiet_logs = quiet;
+      T->telemetry_hz = hz; T->quiet_logs = quiet; T->keep_on = keep_on; memcpy(T->keep, keep, sizeof keep);
       T->fc_tel_next = T->pi_tel_next = 0;
     }
     T->to = *from; T->to_t = t;
     uint8_t r[20] = { 'i', 1, (uint8_t)hz, (uint8_t)quiet };
-    uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | (lab_log_msg ? 32u : 0u) | (lab_sleep_state ? 64u : 0u) | (T->uart ? 1u : 0u) };
+    uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | 128u | (lab_log_msg ? 32u : 0u) | (lab_sleep_state ? 64u : 0u) | (T->uart ? 1u : 0u) };
     memcpy(r + 4, v, sizeof v);
     sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)from, sizeof *from);
     if (lab_sleep_state) lab_sleep_tell(T, from, t);

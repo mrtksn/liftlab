@@ -316,7 +316,7 @@ static void from_pi(const uint8_t *b, int n, double t) {       /* the air: its b
   if (b[0] != 'b') { dl_send(&D, b[0] == 'L' ? DL_FILE : DL_DATA, 0, b, n, t); return; }
   for (int at = 4, k = 0; k < b[1] && at + 8 <= n; k++) {
     const int type = b[at], len = b[at + 2] | b[at + 3] << 8; if (at + 8 + len > n || len + 6 > DL_MSG) return;
-    uint8_t m[DL_MSG]; const int nums = type == RN_LINK_RT_TEL || type == 0xA4 || type == 0xA0 || type == RN_LINK_POWER;   /* (lab_tap.h: LAB_PI_TEL, LAB_PI) */
+    uint8_t m[DL_MSG]; const int nums = type == RN_LINK_RT_TEL || type == 0xA4 || type == 0xA8 || type == 0xA9 || type == 0xA0 || type == RN_LINK_POWER;   /* (lab_tap.h: LAB_PI_TEL, LAB_TEL_KEPT, LAB_PI_TEL_KEPT, LAB_PI) */
     if (nums && len < 900) dl_send(&D, DL_STATE, type | DL_NUMS, b + at + 4, len + 4, t);
     else if (type == RN_LINK_REPORT && len > 8 && len < 900 && (!memcmp(b + at + 8, "runtime:", 8) || !memcmp(b + at + 8, "power:", 6)))   /* (how it is, again and again: the newest counts, not a line to keep) */
       dl_send(&D, DL_STATE, b[at + 8] == 'r' ? RN_LINK_REPORT : SAYS_POWER, b + at + 4, len + 4, t);

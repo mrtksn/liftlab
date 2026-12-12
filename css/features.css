@@ -1230,6 +1230,13 @@ button.rt-keep[data-state="saved"]::before { content: '✓'; }
 button.rt-keep[data-state="changed"] { background: var(--accent); border: 1px solid var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
 button.rt-keep[data-state="changed"]:hover { filter: brightness(1.08); }
 button.rt-keep:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Control → Telemetry: which values come from the drone (telemetry-keep.js) */
+.tk { display: flex; flex-direction: column; gap: var(--space-10); margin-top: var(--space-8); }
+.tk-part { border: 1px solid var(--grid); border-radius: 8px; padding: var(--space-6) var(--space-10) var(--space-8); margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-4) var(--space-10); }
+.tk-part > legend { font-size: var(--text-sm); color: var(--ink-2); padding: 0 var(--space-4); }
+.tk-row { display: flex; align-items: center; gap: var(--space-6); font-size: var(--text-sm); min-width: 0; }
+.tk-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-name > span { font-family: var(--f-mono); }
 .tune-consts { display: flex; flex-direction: column; gap: var(--space-8); }
 .tune-more > summary { font-size: var(--text-sm); color: var(--ink-2); padding: var(--space-4) 0; }
 .tune-const { display: grid; grid-template-columns: minmax(0, 1fr) 92px; align-items: center; gap: var(--space-10); }

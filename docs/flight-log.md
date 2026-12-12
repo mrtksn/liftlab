@@ -11,8 +11,9 @@ The drone's Pi (`dfb_pi`) records each flight in its memory, and LiftLab takes t
 - **How much:** 10 MB unless set otherwise (Max size, up to 200 MB). When it's full the oldest part rolls off. The card
   says how many minutes fit. `dfb_pi --log-mb N` sets what it starts with; 0 turns logging off.
 
-**Download** saves a zip and keeps the log on the page. It waits until Arm is off: in flight the link is the drone's.
-**Open a log…** reads a zip again, on any computer, with no drone.
+**Download** brings the log into the page (On this page), to replay. It waits until Arm is off: in flight the link is
+the drone's. **Save** beside it writes it to the disk as a zip: the browser's Save dialog, where it has one (Chrome,
+Edge), to the file you choose; elsewhere a download. **Open a log…** reads a zip again, on any computer, with no drone.
 
 ## The zip
 

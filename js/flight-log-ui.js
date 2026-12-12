@@ -112,7 +112,7 @@ async function flogDownload(l) {
     let note = null; if (l.note) try { note = JSON.parse(new TextDecoder().decode(await flInflate(await flogFetch(1, l.note, 0, null)))); } catch (e) { flogSay(`The program that flew didn't come with it (${e.message}): its values have numbers for names.`, true); }
     step('reading it');
     const E = await flogAdd(bytes, { id: l.id, began: Math.round(l.began), rolled: l.first > 0, by: l.auto ? 'run' : 'hand', program: note && note.program, programId: note && note.id, design: note && note.design }, true);
-    await flogZip(E, step); return E;
+    flogSay('It is in this page: Replay it, or Save it to your disk.'); return E;
   } catch (e) { flogSay(`The log didn't come down: ${e.message}.`, true); return null; }
   finally { FLOG.busy = null; flogRender(); }
 }
@@ -129,12 +129,33 @@ const flogWhen = ms => { const d = new Date(ms), today = d.toDateString() === ne
 const flogLen = s => s < 60 ? `${s.toFixed(0)} s` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')} min`;
 const flogSize = n => n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
 const flogName = (meta, L) => `${meta.began ? flogWhen(meta.began) : 'A log'} · ${flogLen(L.seconds)}`;
+// Its zip's name: flight-2026-12-12-015900.zip
+const flogFile = E => { const w = new Date(E.meta.began || Date.now()), p2 = x => String(x).padStart(2, '0'); return `flight-${w.getFullYear()}-${p2(w.getMonth() + 1)}-${p2(w.getDate())}-${p2(w.getHours())}${p2(w.getMinutes())}${p2(w.getSeconds())}.zip`; };
 async function flogZip(E, step = () => {}) {
   step('making the zip');
-  const files = await flFiles(E.L, E.meta, E.C, t => step('zip: ' + t)), when = new Date(E.meta.began || Date.now()), parts = await flZip(files, when), p2 = x => String(x).padStart(2, '0');
-  const blob = new Blob(parts, { type: 'application/zip' }), a = el('a', { href: URL.createObjectURL(blob), download: `flight-${when.getFullYear()}-${p2(when.getMonth() + 1)}-${p2(when.getDate())}-${p2(when.getHours())}${p2(when.getMinutes())}${p2(when.getSeconds())}.zip` });
-  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  return blob;
+  const files = await flFiles(E.L, E.meta, E.C, t => step('zip: ' + t)), parts = await flZip(files, new Date(E.meta.began || Date.now()));
+  return new Blob(parts, { type: 'application/zip' });
+}
+// Save: a log in this page to the disk, as a zip. Where the browser can (showSaveFilePicker), its own Save dialog,
+// asked at once (the click is what lets it ask), and the zip written to the file chosen; elsewhere the browser's download.
+async function flogSave(E) {
+  if (E.saving) return;
+  let file = null;
+  if (typeof showSaveFilePicker === 'function') {
+    try { file = await showSaveFilePicker({ suggestedName: flogFile(E), types: [{ description: 'Flight log (zip)', accept: { 'application/zip': ['.zip'] } }] }); }
+    catch (e) { if (e.name === 'AbortError') return; file = null; }   // (cancelled: nothing; refused: the download instead)
+  }
+  E.saving = 'making the zip'; flogRender();
+  try {
+    const blob = await flogZip(E, t => { E.saving = t; flogRender(); });
+    if (file) { const w = await file.createWritable(); await w.write(blob); await w.close(); E.saved = file.name; flogSay(`Saved: ${file.name}.`); }
+    else {
+      const a = el('a', { href: URL.createObjectURL(blob), download: flogFile(E) });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      E.saved = flogFile(E); flogSay(`Saved: ${E.saved}, in your downloads.`);
+    }
+  } catch (e) { flogSay(`Couldn't save it: ${e.message}.`, true); }
+  finally { E.saving = null; flogRender(); }
 }
 async function flogOpen(file) {
   flogSay('');
@@ -206,13 +227,14 @@ function flogRender() {
     const wait = flogWait(), B = FLOG.busy;
     flogList($i('flogDroneList'), st.logs.slice().reverse().map(l => ({ key: 'l' + l.id, title: `${flogWhen(l.began)} · ${flogLen(l.seconds)}`,
       sub: B && B.id === l.id ? B.text : `${flogSize(l.end - l.first)}${l.live ? ' · writing' : ''}${l.first ? ' · start rolled off' : ''}`,
-      acts: [[B && B.id === l.id && FLOG.get ? 'Cancel' : 'Download', 'As a zip, and into this page to replay', () => { if (FLOG.get && B && B.id === l.id) FLOG.get.off = true; else flogDownload(l); }, B && B.id === l.id && FLOG.get ? '' : wait],
+      acts: [[B && B.id === l.id && FLOG.get ? 'Cancel' : 'Download', 'Into this page, to replay it and save it', () => { if (FLOG.get && B && B.id === l.id) FLOG.get.off = true; else flogDownload(l); },
+          B && B.id === l.id && FLOG.get ? '' : wait || (!l.live && FLOG.pages.some(E => E.meta.id === l.id && E.down) ? 'It is in this page already (below)' : '')],
         ['×', 'Delete this log from the drone', () => { if (confirm(`Delete the log of ${flogWhen(l.began)} from the drone's memory?`)) flogAsk(() => flogSend(4, 0, 0, l.id), s => !s.logs.some(x => x.id === l.id)); }, l.live ? 'It is being written' : B ? 'One is on its way' : '']] })),
     'None yet');
     $i('flogClear').hidden = !st.logs.some(l => !l.live); $i('flogClear').disabled = !!B;
   }
-  flogList($i('flogPageList'), FLOG.pages.map(E => ({ key: 'p' + E.n, title: E.name, sub: `${E.meta.design?.name ? E.meta.design.name + ' · ' : ''}${flogSize(E.L.bytes.length)}${E.L.pics.length ? ` · ${E.L.pics.length} pictures` : ''}`,
-    acts: [['Replay', on ? 'In the simulator: it disconnects from the drone first' : 'In the simulator', () => flogPlay(E), ''], ['Save', 'Save it as a zip', () => flogZip(E).catch(e => flogSay(`Couldn't make the zip: ${e.message}.`, true)), ''],
+  flogList($i('flogPageList'), FLOG.pages.map(E => ({ key: 'p' + E.n, title: E.name, sub: E.saving || `${E.meta.design?.name ? E.meta.design.name + ' · ' : ''}${flogSize(E.L.bytes.length)}${E.L.pics.length ? ` · ${E.L.pics.length} pictures` : ''}${E.saved ? ' · saved' : ''}`,
+    acts: [['Replay', on ? 'In the simulator: it disconnects from the drone first' : 'In the simulator', () => flogPlay(E), ''], ['Save', E.saved ? `Saved as ${E.saved}: save it again` : 'To your disk, as a zip (the CSVs, the pictures, the program that flew)', () => flogSave(E), E.saving ? 'It is being saved' : ''],
       ['×', 'Take it off this page', () => { if (logReplay.E === E) logReplayClose(); FLOG.pages = FLOG.pages.filter(x => x !== E); flogRender(); }, '']] })), 'None');
   const say = $i('flogSay'); setText(say, FLOG.say); say.classList.toggle('flog-bad', FLOG.bad);
 }

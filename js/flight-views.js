@@ -88,6 +88,14 @@ function fvSample() {
     state: S.crashed ? 'Crashed' : rt ? runtimeState()?.[0] : undefined, show: fvShow(),
   });
 }
+// The program's own filtered readings (its panel's filtered), while they mean something (its when): null otherwise
+function fvFiltered(show) {
+  const F = rtNow()?.C.panel.filtered; if (!F) return null;
+  const v = Object.fromEntries(show || []);
+  return F.when && v[F.when.show] !== F.when.is ? null : { F, v };
+}
+// The design's IMU mounting, chip axes to the drone's (sensors.js knownMount; the calibration's, Computers → Calibration)
+const fvMount = () => { const imu = fvImu(); return rtNow()?.mount || (imu ? knownMount(imu) : null); };
 function fvReadSample(sample) {
   if (!sample) { fvClear(); return; }
   const { time: t, attitude, gyro, accel, motors, throttle, battery, battery2, height, baro, range, flow, show } = sample;
@@ -107,6 +115,11 @@ function fvReadSample(sample) {
   fvPut('range', t, range);
   fvPut('fx', t, flow?.x); fvPut('fy', t, flow?.y); fvPut('fq', t, flow?.quality);
   for (const [n, value] of show || []) fvPut('show.' + n, t, value);
+  // beside the raw: the gyro in the drone's axes, and what the program made of it and of the height
+  const Fv = fvFiltered(show), F = rtNow()?.C.panel.filtered;
+  if (F?.gyro && gyro) { const M = fvMount(); if (M) m3v(M, gyro).forEach((x, i) => fvPut('gd' + 'xyz'[i], t, x)); }
+  if (Fv?.F.gyro) { const g = Fv.F.gyro, k = (g.units ?? 'rad') === 'rad' ? R2D : 1; ['x', 'y', 'z'].forEach(a => fvPut('gf' + a, t, Fv.v[g[a]] * k)); }
+  if (Fv?.F.height) fvPut('hf', t, Fv.v[Fv.F.height]);
 }
 TELEMETRY.listeners.add(fvReadSample);
 
@@ -119,18 +132,20 @@ function fvPowerSeries(keys) {
 function fvChartDefs() {
   const xyz = (keys, names) => keys.map((k, i) => ({ k, label: names[i], color: fvColor(i) }));
   const motors = actuators().map((c, i) => ({ k: 'm' + i, label: c.name || 'M' + (i + 1), color: fvColor(i) }));
-  const rt = rtNow(), thr = rt && rt.C.panel.knobs.some(k => k.stick === 'throttle'), show = rt ? rt.C.panel.show : [], real = TELEMETRY.source.live;
+  const rt = rtNow(), thr = rt && rt.C.panel.knobs.some(k => k.stick === 'throttle'), show = rt ? rt.C.panel.show : [], real = TELEMETRY.source.live, F = rt?.C.panel.filtered;
   const defs = [
     { g: 'att', id: 'att', title: 'Attitude', unit: '°', series: [...xyz(['roll', 'pitch'], ['roll', 'pitch']), { k: 'yaw', label: 'yaw', color: fvColor(2), off: true }],
       empty: real ? 'No attitude from this source' : 'The simulated drone\'s true attitude' },
-    { g: 'att', id: 'gyro', title: 'Gyro (the IMU\'s own axes)', unit: '°/s', series: xyz(['gx', 'gy', 'gz'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
+    F?.gyro ? { g: 'att', id: 'gyro', title: 'Gyro (the drone\'s axes): raw, and filtered by your program', unit: '°/s', empty: 'No IMU on the design',
+        series: [...['x', 'y', 'z'].map((a, i) => ({ k: 'gd' + a, label: a + ' raw', color: fvColor(i), faint: true })), ...['x', 'y', 'z'].map((a, i) => ({ k: 'gf' + a, label: a + ' filtered', color: fvColor(i) }))] }
+      : { g: 'att', id: 'gyro', title: 'Gyro (the IMU\'s own axes)', unit: '°/s', series: xyz(['gx', 'gy', 'gz'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
     { g: 'att', id: 'acc', title: 'Accelerometer (specific force, the IMU\'s axes)', unit: 'm/s²', series: xyz(['ax', 'ay', 'az'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
     { g: 'mot', id: 'mot', title: 'Motor commands', unit: '0–1', fixed: [0, 1], series: [...motors, ...(thr ? [{ k: 'thr', label: 'throttle stick', ref: true }] : [])] },
     { g: 'mot', id: 'batt', title: 'Battery voltage', unit: 'V', series: fvPowerSeries(['vbatt', 'vbatt2']) },
     ...(FV.rings.has('amps') || FV.rings.has('amps2') ? [
       { g: 'mot', id: 'amps', title: 'Battery current', unit: 'A', series: fvPowerSeries(['amps', 'amps2']) },
     ] : []),
-    { g: 'hgt', id: 'h', title: 'Height', unit: 'm', series: [...(real ? [] : [{ k: 'h', label: 'true', color: fvColor(0) }]), { k: 'baro', label: 'barometer', color: fvColor(1) }, ...(real ? [{ k: 'range', label: 'rangefinder', color: fvColor(2) }] : [])] },
+    { g: 'hgt', id: 'h', title: 'Height', unit: 'm', series: [...(real ? [] : [{ k: 'h', label: 'true', color: fvColor(0) }]), { k: 'baro', label: 'barometer', color: fvColor(1) }, ...(real ? [{ k: 'range', label: 'rangefinder', color: fvColor(2) }] : []), ...(F?.height ? [{ k: 'hf', label: 'your program\'s', color: fvColor(3) }] : [])] },
     // the downward camera's optical flow (the Pi's dfb_flow), as it reads it: whether or not it sees anything useful
     ...(real || FV.rings.has('fx') ? [
       { g: 'hgt', id: 'flow', title: 'Optical flow (the camera\'s axes)', unit: 'rad/s', series: xyz(['fx', 'fy'], ['x', 'y']), empty: 'No flow camera readings' },
@@ -142,7 +157,7 @@ function fvChartDefs() {
 }
 const fvKey = () => {
   const rt = rtNow();
-  return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', TELEMETRY.source.label,
+  return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', JSON.stringify(rt?.C.panel.filtered || null), TELEMETRY.source.label,
     FV.group, ...['vbatt2', 'amps', 'amps2', 'fx'].map(k => FV.rings.has(k))].join('|');
 };
 function fvBuildCharts() {
@@ -166,7 +181,7 @@ function fvBuildCharts() {
     for (const s of c.series) {
       const hk = d.id + '.' + s.k, on = hidden[hk] != null ? !hidden[hk] : !s.off, val = el('span', { class: 'val', text: '–' });
       const key = el('button', { class: 'lab-key', type: 'button', 'aria-pressed': String(on), title: 'Show or hide ' + s.label },
-        el('span', { class: 'sw' + (s.ref ? ' dash' : ''), style: s.ref ? '' : `background:var(${s.color})` }), s.label, val);
+        el('span', { class: 'sw' + (s.ref ? ' dash' : ''), style: s.ref ? '' : `background:var(${s.color})${s.faint ? ';opacity:.4' : ''}` }), s.label, val);
       key.addEventListener('click', () => { s.on = !s.on; key.setAttribute('aria-pressed', String(s.on)); const h = fvStore.get('hidden', {}); h[hk] = !s.on; fvStore.set('hidden', h); });
       s.on = on; s.val = val; legend.append(key);
     }
@@ -259,7 +274,8 @@ function fvDrawChart(c, t1) {
   g.save(); g.beginPath(); g.rect(FV_PAD.l, FV_PAD.t - 2, pw, ph + 4); g.clip(); g.lineJoin = 'bevel'; g.lineCap = 'butt';   // (round joins cost several times as much, on thousands of points)
   for (const s of c.series) {
     const r = FV.rings.get(s.k); if (!s.on || !r || !r.n) continue;
-    g.strokeStyle = s.ref ? fvCss('--trace-ref') : fvCss(s.color); g.lineWidth = s.ref ? 1.5 : 1.75; g.setLineDash(s.ref ? [5, 4] : []);
+    g.strokeStyle = s.ref ? fvCss('--trace-ref') : fvCss(s.color); g.lineWidth = s.ref ? 1.5 : s.faint ? 1.25 : 1.75; g.setLineDash(s.ref ? [5, 4] : []);
+    g.globalAlpha = s.faint ? 0.4 : 1;   // (faint: the raw beside the filtered)
     // A gap over half a second (or a 30th of the window) breaks the line. Where many samples share a pixel column (the
     // long windows), the column's lowest and highest are drawn, not every sample.
     const n = fvColumns(r, t0, t1, w), K = FV_COLS, gap = Math.max(0.5, win / 30) / w;
@@ -271,7 +287,7 @@ function fvDrawChart(c, t1) {
     }
     g.stroke();
   }
-  g.setLineDash([]); g.restore();
+  g.globalAlpha = 1; g.setLineDash([]); g.restore();
   if (FV.hoverT != null && FV.hoverT >= t0 && FV.hoverT <= t1) {   // the crosshair: every chart, each trace's value there
     const x = Math.round(X(FV.hoverT)) + 0.5; g.strokeStyle = fvCss('--ink-2'); g.lineWidth = 1; g.globalAlpha = 0.6;
     g.beginPath(); g.moveTo(x, FV_PAD.t); g.lineTo(x, FV_PAD.t + ph); g.stroke(); g.globalAlpha = 1;

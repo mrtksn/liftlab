@@ -56,6 +56,7 @@ c('gyro_zero', 'tools/test_gyro_zero.c', f'{UB} -Irunner/fc')
 c('range_tof250', 'runner/pi/test_range_tof250.c', f'{ASAN} -Irunner/fc')
 c('serial_tx', 'runner/pi/test_serial_tx.c runner/rn_link.c', f'{ASAN} -Irunner')
 c('esp_sleep', 'runner/pi/test_esp_sleep.c runner/rn_link.c', f'{NOUNUSED} {ASAN} {FC}')
+c('lab_keep', 'runner/pi/test_lab_keep.c runner/rn_link.c runner/rn.c', f'{NOUNUSED} -Wno-unused-function -DRT_OUT_CAP=32 {UB} {FC}', args='$T/lab_keep.dump')
 c('accel_readout', 'tools/test_accel_readout.c', UB)
 c('sensor_drivers', 'tools/test_sensor_drivers.c', f'{UB} -Irunner/fc -Irunner', cost=2)
 
@@ -78,6 +79,7 @@ c('rt_pi', 'runner/fc/test_rt.c ' + RT, f'{NOUNUSED} {ASAN} -DRT_OUT_CAP=32 {FC}
 add('rt_lab', '${CC:-cc} -O2 -DRT_OUT_CAP=32 ' + FC + f' runner/pi/test_rt_lab.c {RT} runner/rn_link.c -lm -lutil -o $T/rt_lab.bin && $T/rt_lab.bin $T/rt_test.rnp runner/pi/dfb_pi',
     after=['rt_program', 'build_pi'], cost=30)
 node('test_flight_log', '$T', after=['rt_lab'])   # (reads the log rt_lab got from a real dfb_pi)
+node('test_telemetry_keep', '$T/lab_keep.dump', after=['lab_keep'])   # (decodes what the Pi's lab tap sent)
 c('flight_log_pi', 'runner/pi/test_flight_log.c', f'{NOUNUSED} {ASAN} {FC}')
 
 add('wifi_bridge', 'python3 tools/test_wifi_bridge.py', ['tools/test_wifi_bridge.py', 'runner/ground/*.py', 'defaults/site.json'], cost=2)

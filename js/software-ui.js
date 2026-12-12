@@ -98,13 +98,13 @@ function softwarePanel() {
   if (!R) return;
   { const W = document.getElementById('rtDead'); if (SW_PANEL.dead !== R.files || SW_PANEL.deadC !== R.C) { SW_PANEL.dead = R.files; SW_PANEL.deadC = R.C; SW_PANEL.deadWhy = R.files ? rtDeadWhy(R.files, R.C.panel) : ''; }
     if (W) { W.hidden = !SW_PANEL.deadWhy; setText(W, SW_PANEL.deadWhy ? SW_PANEL.deadWhy + '.' : ''); } }
-  swKnobsSync(host, R); knobKeepSync(host, R);
+  swKnobsSync(host, R); knobKeepSync(host, R); tkSync();
   if (!document.getElementById('rtSays') || document.querySelector('#rtSays > .sw-group-body').hidden) return;
   if (R.tel) {
     const f = R.tel, nOut = f[9] | 0, nShow = f[10] | 0, base = 11 + 21 + nOut, D = document.getElementById('rtShow');
     const pn = R.pi ? R.C.panel.pi.show : [], names = R.C.panel.show.concat(pn.map(n => 'pi.' + n)), nf = R.C.panel.show.length;
     if (D.childElementCount !== names.length * 2) { D.textContent = ''; for (const n of names) D.append(el('dt', { text: n }), el('dd')); }
-    names.forEach((n, i) => setText(D.children[2 * i + 1], i < nf ? (i < nShow ? rtFmt(f[base + i]) : '–') : (R.pi.show[i - nf] != null ? rtFmt(R.pi.show[i - nf]) : '–')));
+    names.forEach((n, i) => setText(D.children[2 * i + 1], i < nf ? (i < nShow && !Number.isNaN(f[base + i]) ? rtFmt(f[base + i]) : '–') : (R.pi.show[i - nf] != null ? rtFmt(R.pi.show[i - nf]) : '–')));
   }
   setText(document.getElementById('rtLog'), R.logs.slice(-6).map(l => `#${l.step} ${l.file}: ${l.text}`).join('\n'));
 }
@@ -125,5 +125,6 @@ function swPanelBuild(host, R) {
   }
   const says = swGroup('control', 'What it says', false, el('p', { class: 'hint', text: 'The values the program shows, and its last log lines (all of them: Console, at the top).' }), el('dl', { class: 'rt-show', id: 'rtShow' }), el('pre', { class: 'rt-log', id: 'rtLog' }));
   says.id = 'rtSays'; host.append(says);
+  if (R.drone || R.C.pi || R.C.panel.show.length) host.append(swGroup('control', 'Telemetry', false, ...tkCard(R)));   // (which values come from the drone: telemetry-keep.js)
 }
 setInterval(() => { try { softwarePanel(); tuningTab(); } catch (e) { console.error(e); } }, 200);
