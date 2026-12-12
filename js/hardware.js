@@ -3,7 +3,7 @@
 const DEVICE_PROFILES = {
   imu: { auto: { label: 'Auto-detect MPU / LIS3DH', id: 0, addresses: [0,0x68,0x69,0x18,0x19] }, mpu: { label: 'MPU6050 / 6500 / 9250', id: 1, addresses: [0x68,0x69] }, lis: { label: 'LIS3DH (accelerometer only)', id: 2, addresses: [0x18,0x19] } },
   baro: { auto: { label: 'Auto-detect BMP180 / BMP280 / BME280', id: 0, addresses: [0,0x77,0x76] }, bmp280: { label: 'BMP280 / BME280', id: 1, addresses: [0x76,0x77] }, bmp180: { label: 'BMP180 / BMP085', id: 2, addresses: [0x77] } },
-  mag: { none: { label: 'No hardware driver', id: -1, addresses: [0] }, hmc: { label: 'HMC5883L', id: 1, addresses: [0x1e] } },
+  mag: { none: { label: 'No hardware driver', id: -1, addresses: [0] }, hmc: { label: 'HMC5883L', id: 1, addresses: [0x1e] }, qmc7983: { label: 'QMC7983', id: 2, addresses: [0x2d,0x2c] } },
   fix: { nmea: { label: 'NMEA GPS → Pi serial port', id: 0, addresses: [] } },
   flow: { sim: { label: 'Simulation only (no hardware driver)', id: -1, addresses: [] }, picam: { label: 'Pi camera looking down (dfb_flow)', id: 1, addresses: [], check: 'Is its program running (liftlab start flow), and the camera found (liftlab logs flow)?' } },
   tof: { tof250: { label: 'TOF250', id: 1, addresses: [0x52, ...Array.from({length:112},(_,i)=>i+8).filter(a=>a!==0x52)] } },
@@ -399,7 +399,7 @@ function hardwarePlan(C, comps, b) {
         if (!(r > 0.0002 && r < 0.05)) errors.push(c.name + ': lens: radians per pixel 0.0002 to 0.05 (0.004 is a start; Calibration puts the readings right)');
         if (!(f >= 5 && f <= 90)) errors.push(c.name + ': frames a second: 5 to 90');
       }
-      if (c.kind === 'mag' && p.driver === 'none') warnings.push(c.name + ': simulated compass only; choose HMC5883L for hardware');
+      if (c.kind === 'mag' && p.driver === 'none') warnings.push(c.name + ': simulated compass only; choose HMC5883L or QMC7983 for hardware');
       if(c.kind==='mag' && p.driver!=='none') { for(const [key,dflt] of [['bias','0,0,0'],['scale','1,1,1']]) { const v=String(p[key]||dflt).split(',').map(Number);if(v.length!==3 || v.some(n=>!Number.isFinite(n) || (key==='scale' && (n<0.01 || n>100)))) errors.push(c.name+': invalid compass '+key); } }
       if (c.kind === 'imu' && p.driver === 'lis') warnings.push(c.name + ': LIS3DH has no gyro and cannot arm for flight');
       if (c.kind === 'imu' && p.level != null && p.level !== 'boot' && p.level !== 'off') { const v=String(p.level).split(',').map(Number), D=Math.PI/180; if (v.length!==2 || v.some(n=>!Number.isFinite(n)) || Math.abs(v[0])>180 || Math.abs(v[1])>90 || Math.acos(Math.cos(v[0]*D)*Math.cos(v[1]*D))/D>170) errors.push(c.name+': level trim: roll,pitch in degrees (roll −180…180, pitch −90…90, at most 170° from straight up)'); }

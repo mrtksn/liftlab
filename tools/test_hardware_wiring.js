@@ -11,6 +11,12 @@ let p=A.hardwarePlan(C,parts,C.boards[0]);assert.equal(p.errors.length,0);
 C.wiring={parts:{5:{board:1,driver:'mpu',address:0x68},6:{board:1,driver:'bmp180',address:0x77},7:{board:1,driver:'hmc',address:0x1e}},boards:{1:{sda:15,scl:16,driverCode:A.DRIVER_PRESETS['10dof'].code}}};
 p=A.hardwarePlan(C,parts,C.boards[0]);assert.equal(p.errors.length,0);assert.equal(p.warnings.length,0);
 const settings=A.hardwareSettings(p);assert.ok(settings.indexOf('esc_hz=50')<settings.indexOf('esc_us=1000,2000'));assert.ok(settings.indexOf('esc_us=1000,2000')<settings.indexOf('esc_hz=400'));assert.ok(settings.includes('i2c=15,16'));assert.ok(settings.includes('baro=2,119'));assert.ok(settings.includes('mag=1,30'));
+{ /* a QMC7983 compass: mag=2 at 0x2D (or 0x2C); any other address is refused */
+  const q=JSON.parse(JSON.stringify(C));q.wiring.parts[7]={board:1,driver:'qmc7983',address:0x2d};
+  let qp=A.hardwarePlan(q,parts,q.boards[0]);assert.equal(qp.errors.length,0);assert.ok(A.hardwareSettings(qp).includes('mag=2,45'));
+  q.wiring.parts[7].address=0x2c;qp=A.hardwarePlan(q,parts,q.boards[0]);assert.ok(A.hardwareSettings(qp).includes('mag=2,44'));
+  q.wiring.parts[7].address=0x1e;assert.ok(A.hardwarePlan(q,parts,q.boards[0]).errors.some(e=>/address is not supported/.test(e)));
+}
 {
   const tof = {id: 99, type: 'sensor', kind: 'tof', name: 'ToF'};
   const withTof = [...parts, tof], W = JSON.parse(JSON.stringify(C));

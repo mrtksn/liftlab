@@ -38,6 +38,8 @@ const char *hw_i2c_name(int a) {
     case 0x0C: return "AK8963 compass (an MPU-9250's): no driver";
     case 0x0D: return "QMC5883L compass: no driver yet";
     case 0x1E: return "HMC5883L compass";
+    case 0x2C: return "QMC5883P or QMC7983 compass (QMC7983: mag=2)";
+    case 0x2D: return "QMC7983 compass";
     case 0x18: case 0x19: return "LIS3DH accelerometer";
     case 0x29: return "VL53L0X rangefinder: no driver";
     case 0x52: return "possible TOF250 rangefinder";
@@ -73,7 +75,6 @@ int hw_check(const hw_config *c, char *err, int errn) {
     snprintf(err, errn, LB_LINK_UART < 0 ? "link_uart: this chip has no spare UART (the link stays on the USB port's)" : "link_uart=TX,RX: a free output pin and a free input pin"); return -1;
   }
   const int ds[3]={c->imu_driver,c->baro_driver,c->mag_driver}; const int as[3]={c->imu_addr,c->baro_addr,c->mag_addr};
-  if(c->mag_driver==2) {snprintf(err,errn,"unknown compass driver");return -1;}
   for(int i=0;i<3;i++) { if(ds[i]<-1 || ds[i]>3 || (as[i] && (as[i]<8 || as[i]>119))) { snprintf(err,errn,"invalid sensor driver/address"); return -1; }
     for(int j=0;j<i;j++) if(ds[i]>=0 && ds[j]>=0 && as[i] && as[i]==as[j]) { snprintf(err,errn,"I2C address used twice"); return -1; } }
   const int a = c->tof_addr;
@@ -84,7 +85,8 @@ int hw_check(const hw_config *c, char *err, int errn) {
         || ((c->imu_driver == 0 || c->imu_driver == 1) && a == 0x69)
         || ((c->imu_driver == 0 || c->imu_driver == 2) && (a == 0x18 || a == 0x19)));
     const int auto_baro = !c->baro_addr && (((c->baro_driver == 0 || c->baro_driver == 1) && a == 0x76) || (c->baro_driver >= 0 && a == 0x77));
-    const int auto_mag = !c->mag_addr && c->mag_driver >= 0 && a == 0x1e;
+    const int auto_mag = !c->mag_addr && ((c->mag_driver >= 0 && c->mag_driver != 2 && a == 0x1e)
+        || ((c->mag_driver == 0 || c->mag_driver == 2) && (a == 0x2c || a == 0x2d)));
     if (auto_imu || auto_baro || auto_mag) { snprintf(err, errn, "I2C address reserved by an automatic sensor address"); return -1; }
   }
   if (c->pmon_chip) {   /* the power monitor (pmon=, ina.h) */

@@ -8,6 +8,7 @@
 #include "../runner/fc/esp32/main/hw.h"
 #include "../runner/fc/esp32/main/tof250.h"
 #include "../runner/fc/esp32/main/ina.h"
+#include "../runner/fc/esp32/main/qmc7983.h"
 static uint8_t regs[128][256];static int fail;static int64_t now;
 static int custom_read(int a,int r,uint8_t *b,int n) { if(fail)return -1;memcpy(b,regs[a]+r,(size_t)n);return 0; }
 static int custom_write(int a,int r,int v) { if(fail)return -1;regs[a][r]=(uint8_t)v;return 0; }
@@ -47,6 +48,13 @@ int main(void) {
   assert(!custom_baro_read(&alt) && regs[0x77][0xf4]==0x2e);assert(!custom_baro_read(&alt));
   now+=5000;set16(0x77,0xf6,27898);assert(!custom_baro_read(&alt) && regs[0x77][0xf4]==0x34);
   now+=5000;set16(0x77,0xf6,23843);regs[0x77][0xf8]=0;assert(custom_baro_read(&alt) && fabsf(alt)<0.001f);
+  /* QMC7983 (qmc7983.h): X, Y, Z little-endian at 30 LSB/µT, as read on the robot-vacuum compass board (8 G range) */
+  { uint8_t b[LB_QMC7983_READ]={0x7C,0xFF,0xD2,0xFC,0x50,0x02,0,0x1A,0xFD,LB_QMC7983_RUN};float ut[3]={0};
+    assert(lb_qmc7983_field(b,ut)==1 && fabsf(ut[0]+132/30.0f)<1e-4f && fabsf(ut[1]+814/30.0f)<1e-4f && fabsf(ut[2]-592/30.0f)<1e-4f);
+    uint8_t none[LB_QMC7983_READ]={0,0x80,0,0x80,0,0x80,0,0,0,LB_QMC7983_RUN};ut[0]=7;assert(lb_qmc7983_field(none,ut)==0 && ut[0]==7);   /* no data */
+    b[6]=2;assert(lb_qmc7983_field(b,ut)==0);b[6]=0;   /* over the range */
+    b[9]=0xD0;assert(lb_qmc7983_field(b,ut)==-1);      /* back in standby on its own */
+  }
   assert(fabsf(lb_tof250_metres((uint8_t[]){0, 121}) - 1.21f) < 0.001f);
   assert(lb_tof250_metres((uint8_t[]){0, 5}) == 0.05f);
   assert(lb_tof250_metres((uint8_t[]){0, 250}) == 2.5f);

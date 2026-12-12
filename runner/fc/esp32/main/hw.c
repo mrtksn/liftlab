@@ -42,11 +42,14 @@ int hw_save(const hw_config *c) {
 /* ───────── sensors ───────── */
 #include "tof250.h"
 #include "ina.h"
+#include "qmc7983.h"
 static i2c_master_bus_handle_t imu_i2c_bus;
 static i2c_master_dev_handle_t imu_dev, baro_dev, mag_dev, tof_dev, pmon_dev;
 static hw_config sensor_config;
 static int custom_imu,custom_baro,custom_mag;
-static int imu_kind, baro_kind;
+static int imu_kind, baro_kind, mag_kind;   /* mag_kind: 1 HMC5883L, 2 QMC7983 (as mag=) */
+static int mag_misses;                         /* QMC7983 reads in a row that failed */
+static uint8_t mag_at;                         /* its address */
 static float gyro_bias[3];
 static float acc_gain = 1;   /* the accelerometer's gain: makes it read 1 g at rest (hw_acc_calibrate) */
 static int wr(i2c_master_dev_handle_t d, uint8_t reg, uint8_t v) { uint8_t b[2] = { reg, v }; return i2c_master_transmit(d, b, 2, 5) == ESP_OK ? 0 : -1; }
@@ -105,7 +108,7 @@ static int i2c_scan(char *out, int n) {
   for (int a = 0x08; a <= 0x77; a++) {
     if (i2c_master_probe(imu_i2c_bus, (uint16_t)a, 10) == ESP_OK) {
       found++; APP(" 0x%02x %s;", a, hw_i2c_name(a));
-      mpu |= a == 0x68 || a == 0x69; mag |= a == 0x0C || a == 0x0D || a == 0x1E;
+      mpu |= a == 0x68 || a == 0x69; mag |= a == 0x0C || a == 0x0D || a == 0x1E || a == 0x2C || a == 0x2D;
     }
     vTaskDelay(1);                                           /* (the sensor task's reads come in between) */
   }
@@ -181,7 +184,7 @@ static void bus_stop(void) {   /* every device off it, then the bus: what was fo
   imu_dev = baro_dev = mag_dev = tof_dev = pmon_dev = NULL;
   if (imu_i2c_bus) i2c_del_master_bus(imu_i2c_bus);
   imu_i2c_bus = NULL;
-  imu_kind = baro_kind = 0; custom_imu = custom_baro = custom_mag = 0; b180_phase = 0;   /* (p0, the height's zero, stays) */
+  imu_kind = baro_kind = mag_kind = mag_misses = 0; custom_imu = custom_baro = custom_mag = 0; b180_phase = 0;   /* (p0, the height's zero, stays) */
 }
 static void imu_supply(const hw_config *c, int on) { gpio_set_level(c->imu_pwr_pin, on ? c->imu_pwr_on : !c->imu_pwr_on); }
 /* Off for 100 ms, the bus's lines held low meanwhile (through their pull-ups and the chip's input diodes they'd keep
@@ -193,6 +196,11 @@ static void imu_power_cycle(const hw_config *c) {
   imu_supply(c, 1); vTaskDelay(pdMS_TO_TICKS(50));
 }
 static int sensors_find(const hw_config *c, hw_sensors *s, char *log, int logn);
+/* Continuous measurement, read back: 0 when it runs. */
+static int qmc7983_start(i2c_master_dev_handle_t d) {
+  uint8_t back=0;
+  return wr(d,LB_QMC7983_PERIOD,1) || wr(d,LB_QMC7983_CTRL,LB_QMC7983_RUN) || rd(d,LB_QMC7983_CTRL,&back,1) || back!=LB_QMC7983_RUN ? -1 : 0;
+}
 int hw_sensors_init(const hw_config *c, hw_sensors *s, char *log, int logn) {
   memset(s, 0, sizeof *s); sensor_config=*c;
   if (!bus_lock) bus_lock = xSemaphoreCreateMutex();
@@ -244,10 +252,22 @@ static int sensors_find(const hw_config *c, hw_sensors *s, char *log, int logn) 
   }
   if(c->mag_driver==0 || c->mag_driver==1) {
     int addr=c->mag_addr?c->mag_addr:0x1e; i2c_master_dev_handle_t d=add((uint8_t)addr);uint8_t id[3];
-    if(d && !rd(d,0x0A,id,3) && id[0]=='H' && id[1]=='4' && id[2]=='3' && !wr(d,0,0x78) && !wr(d,1,0x20) && !wr(d,2,0)) { mag_dev=d;s->mag=1;snprintf(s->mag_name,sizeof s->mag_name,"HMC5883L at 0x%02x",addr); }
-    else k+=snprintf(log+k,logn-k,"HMC5883L not found; ");
+    if(d && !rd(d,0x0A,id,3) && id[0]=='H' && id[1]=='4' && id[2]=='3' && !wr(d,0,0x78) && !wr(d,1,0x20) && !wr(d,2,0)) { mag_dev=d;mag_kind=1;s->mag=1;snprintf(s->mag_name,sizeof s->mag_name,"HMC5883L at 0x%02x",addr); }
   }
-    if (k == 0 && log) log[0] = 0;
+  /* QMC7983 at 0x2D, then 0x2C. One left running unread (the ESP32 restarted) answers only an address probe for up to
+   * ~1.5 s: while it does, its ID is asked again, 50 ms apart. */
+  for(int i=0;i<2 && !mag_kind && (c->mag_driver==0 || c->mag_driver==2);i++) {
+    const uint8_t a=c->mag_addr?c->mag_addr:(uint8_t)(i?0x2C:0x2D);
+    for(int t=0;t<40 && !mag_kind && i2c_master_probe(imu_i2c_bus,a,10)==ESP_OK;t++) {
+      i2c_master_dev_handle_t d=add(a);uint8_t id=0;
+      if(d && !rd(d,LB_QMC7983_ID_REG,&id,1)) { if(id!=LB_QMC7983_ID || qmc7983_start(d)) break;mag_dev=d;mag_at=a;mag_kind=2;s->mag=2;snprintf(s->mag_name,sizeof s->mag_name,"QMC7983 at 0x%02x",a); }
+      else vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    if(c->mag_addr) break;
+  }
+  if(!mag_kind && c->mag_driver>=0 && c->mag_driver<=2)
+    k+=snprintf(log+k,logn-k,"%s not found; ",c->mag_driver==1?"HMC5883L":c->mag_driver==2?"QMC7983":"compass (HMC5883L, QMC7983)");
+  if (k == 0 && log) log[0] = 0;
   return imu_kind ? 0 : -1;
 }
 
@@ -444,6 +464,15 @@ int hw_baro_read(float *alt) {
 int hw_mag_read(float mag[3]) {
   float raw[3];
   if(custom_mag) { if(!custom_mag_read(raw)) return 0; }
+  else if(mag_kind==2) {
+    uint8_t b[LB_QMC7983_READ];
+    /* late reads (the loop held up) make it NACK a while: every 10th miss (~100 ms) it's probed and started again */
+    if(rd(mag_dev,0,b,sizeof b)) { if(++mag_misses%10==0 && i2c_master_probe(imu_i2c_bus,mag_at,5)==ESP_OK) qmc7983_start(mag_dev); return 0; }
+    mag_misses=0;
+    const int r=lb_qmc7983_field(b,raw);
+    if(r<0) qmc7983_start(mag_dev);   /* back in standby on its own */
+    if(r<=0) return 0;
+  }
   else { if(!mag_dev) return 0;uint8_t status,b[6];if(rd(mag_dev,9,&status,1) || !(status&1) || rd(mag_dev,3,b,6)) return 0;
     int16_t x=(int16_t)(b[0]<<8|b[1]),z=(int16_t)(b[2]<<8|b[3]),y=(int16_t)(b[4]<<8|b[5]);if(x==-4096 || y==-4096 || z==-4096) return 0;
     raw[0]=x*(100.0f/1090);raw[1]=y*(100.0f/1090);raw[2]=z*(100.0f/1090); }

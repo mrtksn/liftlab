@@ -34,7 +34,7 @@ typedef struct {
   int32_t link_baud;                               /* the Pi's serial link (and the USB port): 921600 for the learning */
   int8_t crsf_rx, crsf_tx;                         /* (retired) */
   int16_t elrs_rate, elrs_ratio;                   /* (retired) */
-  int8_t imu_driver, baro_driver, mag_driver; /* -1 disabled, 0 auto, 1/2 named, 3 custom C */
+  int8_t imu_driver, baro_driver, mag_driver; /* -1 disabled, 0 auto, 1/2 named (imu: MPU, LIS3DH; baro: BMP280, BMP180; mag: HMC5883L, QMC7983), 3 custom C */
   uint8_t imu_addr, baro_addr, mag_addr; /* 0 auto, otherwise 7-bit I2C address */
   float mag_matrix[9], mag_bias[3], mag_scale[3]; /* sensor axes -> body; bias in microtesla */
   /* Appended: v2–v5 blobs retain their layout and migrate to ESC defaults. */
