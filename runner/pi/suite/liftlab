@@ -674,7 +674,7 @@ def control(scr, sv, port, curses, colors=None):
                     pc = (min(hi, max(lo, v)) - lo) / (hi - lo) * 100 if v == v and known else float('nan')
                     on = v == v and v > lo
                     gauge = f"{bar(v, lo, hi, bw)} {num(pc, '{:3.0f}')}%  " if known else ''
-                    row(y, 'motors' if i == 0 else '', f"{str(ch.get('name') or i + 1)[:5]:<5} {gauge}{num(v, '{:4.0f}' if us else '{:.2f}')}", (G | curses.A_BOLD) if on else curses.A_DIM); y += 1
+                    row(y, 'outputs' if i == 0 else '', f"{str(ch.get('name') or i + 1)[:5]:<5} {gauge}{num(v, '{:4.0f}' if us else '{:.2f}')}", (G | curses.A_BOLD) if on else curses.A_DIM); y += 1
                 if st['test'] and p:
                     n_mot = int(p.motor['max']) - 1
                     which = 'all' if st['motor'] > n_mot else f"motor {st['motor']}"
