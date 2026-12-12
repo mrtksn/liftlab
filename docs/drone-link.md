@@ -15,7 +15,7 @@ LiftLab and the drone talk over one link, whatever carries it. The link program 
 ## Using it
 
 1. **Ground → Links:** turn links on and put them in order. The first that works carries everything; the next takes over when it stops, and the first comes back when it works again. The controls also go over the second link all along.
-2. **Send wiring** once, over a link that works already (Wi-Fi). It puts `links.txt` on the Pi, where the `link` service (`liftlab status`) reads it.
+2. **Upload** (Computers) the radio links once, over a link that works already (Wi-Fi). It puts `links.txt` on the Pi, where the `link` service (`liftlab status`) reads it.
 3. **Connect to drone.** The list says how each link is.
 
 The **phrase** must be the same at both ends. Every packet is signed with it; a recording played back is refused.

@@ -19,7 +19,7 @@ function buildComputers() {
     UI.button({type:'button','data-comp-view':'parts','aria-pressed':'true',text:'Parts',title:'The electronics as parts: pick one to close in on it',onclick:()=>{if(COMP.focus&&COMP.focus.kind==='wiring')compFocus(null);else compFocus(COMP.focus);}}),
     UI.button({type:'button','data-comp-view':'wiring','aria-pressed':'false',text:'Wiring',title:'Every wire, from the pin it leaves to the part it reaches',onclick:()=>compFocus({kind:'wiring'})}));
   const inspect=UI.button({class:'btn sm',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching the flight',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
-  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},addMenu.node,viewSeg,inspect)),
+  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},addMenu.node,viewSeg,inspect,...(typeof upButton==='function'?[upButton()]:[]))),
     section('computerBoardsSec','Boards','',list('boardList')),
     section('computerCalSec','Calibration','',...(typeof calSection==='function'?calSection():[])),
     section('computerPowerSec','Power','',list('computerPower')),

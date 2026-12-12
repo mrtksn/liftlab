@@ -5,7 +5,7 @@
 // finds goes everywhere it is used at once (calibration.js): the design, so the simulated drone is the real one; the
 // flight program's own constants, in the design, in the FC lab's edits and on the drone; and the bench.
 
-const CAL = { busy: false, msg: '', tone: '', mot: { k: 0, picks: {}, applied: false, safe: false, msg: '', tone: '' } };
+const CAL = { get busy() { return typeof UP !== 'undefined' && UP.busy; }, msg: '', tone: '', mot: { k: 0, picks: {}, applied: false, safe: false, msg: '', tone: '' } };
 
 /* ── one calibration, everywhere ── */
 // The program's constants that the calibration knows, set wherever the program is. What was done, as a sentence, or ''
@@ -40,23 +40,6 @@ function calFromProgram(keep) {
   globalThis.liftlabConsole?.write('info', 'Calibration', 'the IMU\'s mount in the design is the program\'s new calibration: the gauge and the simulated drone follow it');
 }
 
-/* ── onto the drone ── */
-// Upload settings as the drone card does it, after a program still on its way, then dfb_pi's restart if one of its
-// files changed (it reads the flow sensor's mount when it starts). say: each line as it goes. { ok, text }
-async function calUpload(say) {
-  const wait = ms => new Promise(r => setTimeout(r, ms)), done = (ok, text) => { CAL.busy = false; calRender(); return { ok, text }; };
-  if (CAL.busy || cardUp.on) return { ok: false, text: 'An upload is going already.' };
-  CAL.busy = true;
-  if (droneOn() && DL.U && !DL.U.done) { say('The program is still on its way to the drone…'); while (droneOn() && DL.U && !DL.U.done) await wait(200); await wait(500); }
-  const why = cardUploadStart(); if (why) return done(false, why);
-  while (cardUp.on) { say(cardUp.said || 'Sending…'); await wait(300); }
-  if (card.msgTone === 'bad' || card.msgTone === 'warn') return done(false, card.msg);
-  if (!droneOn() || !/next start/.test(card.msg)) return done(true, droneOn() ? 'On the drone.' : card.msg);
-  say('Sent. Restarting the Pi\'s software…');
-  const said = await fcalAsk('restart', /^restart:/);
-  return said && /starts (it )?again/.test(said) ? done(true, 'On the drone. Its Pi starts again with it in a few seconds. First flight after this: low, and ready to stop.')
-    : done(false, `Sent, but the Pi's software didn't restart${said ? ` (${said.replace(/^restart:\s*/, '')})` : ''}: it uses the new settings after a restart.`);
-}
 
 /* ── the motors: which output is where, and which way it turns ── */
 const mcalList = () => { const G = fvGeometry(); return G ? G.motors.map((m, i) => ({ c: actuators()[i], pin: partWiring(actuators()[i]).pin, x: m.r[0], y: m.r[1], cw: m.cw })) : []; };
@@ -73,7 +56,7 @@ function mcalApply() {
   editWiring(w => list.forEach((m, i) => { w.parts[m.c.id] = { ...w.parts[m.c.id], pin: r.pins[i], spotAt: Date.now() }; }), 'motors');
   const said = r.yawSign ? calToProgram({ yawSign: r.yawSign }) : '';
   CAL.mot.applied = true; CAL.mot.picks = {}; CAL.mot.k = 0;
-  mcalNote(`Saved in the design${said ? ', ' + said : ''}. Put it on the drone below.`, 'ok'); calRender();
+  mcalNote(`Saved in the design${said ? ', ' + said : ''}. Upload puts it on the drone.`, 'ok'); calRender();
 }
 function mcalDrawing(list) {
   const NS = 'http://www.w3.org/2000/svg', sv = (t, a, ...k) => { const n = document.createElementNS(NS, t); for (const [x, v] of Object.entries(a)) n.setAttribute(x, v); n.append(...k); return n; };
@@ -159,10 +142,9 @@ function calRender() {
   for (const [k, id] of [['imu', 'sensorCalSum'], ['motors', 'motorCalSum'], ['flow', 'flowCalSum'], ['compass', 'compassCalSum']]) { const n = $('#' + id); setText(n, S[k][0]); n.classList.toggle('is-done', !!S[k][1]); n.classList.toggle('is-bad', !!S[k][2]); }
   renderSensorCal(); renderMotorCal(); renderFlowCal(); renderCompassCal();
   const box = $('#calUpload'), on = droneOn(), focused = box.contains(document.activeElement); box.textContent = '';
-  const b = UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'cal-upload', disabled: !on || CAL.busy || fcal.on || ccal.on || undefined, text: CAL.busy ? 'Putting it on the drone…' : 'Put it on the drone', title: 'Sends the wiring and the calibration, and restarts the Pi\'s software if the flow sensor changed', onclick: async () => {
-    const r = await calUpload(t => { CAL.msg = t; CAL.tone = ''; calRender(); }); CAL.msg = r.text; CAL.tone = r.ok ? 'good' : 'bad'; calRender(); } });
-  box.append(el('div', { class: 'design-tools' }, b), el('p', { class: 'hint', text: on ? 'The program stopped, props off.' : 'Connect to the drone (top right) to measure it and to put this on it. The simulated drone already flies by it.' }));
-  if (CAL.msg) box.append(el('p', { class: 'ui-status' + (CAL.tone ? ' ' + CAL.tone : ''), role: 'status', text: CAL.msg }));
+  if (on) box.append(el('div', { class: 'design-tools' }, UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'cal-upload', disabled: fcal.on || ccal.on || undefined, text: 'Upload…', title: 'Choose what of the design goes onto the drone (also at the top of this tab)', onclick: upOpen })),
+    el('p', { class: 'hint', text: 'The program stopped, props off.' }));
+  else box.append(el('p', { class: 'hint', text: 'Connect to the drone (top right) to measure it and to put this on it. The simulated drone already flies by it.' }));
   if (focused) box.querySelector('button')?.focus({ preventScroll: true });
 }
 // From the FC lab (fc-lab-host.js): the section, on its first step

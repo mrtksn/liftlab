@@ -110,16 +110,10 @@ function scalApply() {
   const k = { accBias: r.bias.map(x => +x.toFixed(5)), accScale: r.scale.map(x => +x.toFixed(5)), gyroBias: r.gyro.map(x => +x.toFixed(6)), fitted: r.fitted, at: Date.now() };
   const said = calSetMount(r.mount, k);           // (the design, its flight program, the drone's: calibration-ui.js)
   scal.applied = true;
-  scalNote(`Saved in the design${said ? ', ' + said : ''}: which way the IMU sits, its offsets and gains. The simulated drone has it now${scalWhere() === 'live' ? '; Send wiring puts it on the drone (its ESP32 restarts)' : '; once connected, Send wiring puts it on the drone'}.`, 'ok');
+  scalNote(`Saved in the design${said ? ', ' + said : ''}: which way the IMU sits, its offsets and gains. The simulated drone has it now${scalWhere() === 'live' ? '; Upload puts it on the drone (its ESP32 restarts)' : '; once connected, Upload puts it on the drone'}.`, 'ok');
 }
-// Upload settings (the drone card's: cardUploadStart), with how it goes here too: the card's progress line while it
-// runs, then how it ended. One at a time: the buttons wait while it runs.
-const scalUploading = () => CAL.busy || (typeof cardUp !== 'undefined' && cardUp.on);
-async function scalUpload() {
-  if (scalUploading()) return;
-  const r = await calUpload(t => { scalNote(t); scalGSync(); });
-  scalNote((r.ok ? '✓ ' : '') + r.text, r.ok ? 'ok' : 'bad'); scalGSync();
-}
+// An upload going (Upload: drone-upload.js), so the button waits
+const scalUploading = () => (typeof UP !== 'undefined' && UP.busy) || (typeof cardUp !== 'undefined' && cardUp.on);
 // The guide's card shows the section's message while it's done (after Apply, during and after the upload).
 function scalGSync() { if (typeof scalG !== 'undefined' && scalG.done) { scalG.msg = scal.msg; scalG.tone = scal.tone; scalGRender(); } }
 
@@ -168,7 +162,7 @@ function renderSensorCal() {
   const tools = el('div', { class: 'design-tools' },
     UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-apply', disabled: !r || !!r.error || !r.ok || scal.applied || undefined, text: 'Apply', title: 'Keep the mount, offsets and gains in the design', onclick: scalApply }),
     UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-clear', disabled: !n || !!scal.busy || undefined, text: 'Start over', onclick: () => { scal.poses = {}; scal.applied = false; scalNote(''); if (typeof scalG !== 'undefined' && scalG.done) { scalG.done = false; scalGRender(); } } }));
-  if (scal.applied && where === 'live' && cardPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-upload', disabled: scalUploading() || undefined, text: scalUploading() ? 'Sending…' : 'Send wiring', onclick: scalUpload }));
+  if (scal.applied && where === 'live' && cardPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-upload', disabled: scalUploading() || undefined, text: 'Upload…', onclick: upOpen }));
   box.append(tools);
   if (focus) { const f = box.querySelector(`[data-focus-key="${focus}"]`); if (f && !f.disabled) f.focus(); }
 }

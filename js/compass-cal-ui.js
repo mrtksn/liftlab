@@ -4,7 +4,7 @@
 // accelerometer) while the ring fills, then shows what it found: what the drone itself adds to the field (its offsets),
 // how the compass really sits (tilted against the design's mount) and its gains, and how far its headings were from the
 // gyro's before and after. Apply keeps it in the design: the compass's mount, and with its wiring mag_bias and
-// mag_scale (Send wiring puts them on the drone). It reads the compass as the ESP32 gives it, with the design's
+// mag_scale (Upload puts them on the drone). It reads the compass as the ESP32 gives it, with the design's
 // settings: those must be on the drone. Only on the real drone: the simulator's compass reads as the design says.
 
 const ccal = { id: null, on: false, run: 0, R: null, old: null, res: null, msg: '', tone: '', applied: false };
@@ -26,7 +26,7 @@ function ccalWhyNot() {
   if (typeof tkOff === 'function' && tkOff().has('s:mag')) return 'The compass isn\'t in the telemetry: tick Compass in Control → Telemetry.';
   if (dlAsleep()) return '';                           // (Start wakes it, and looks again)
   const f = DL.rt && DL.rt.tel; if (!f || f.length < DL_T.S + 12) return 'Waiting for the drone\'s telemetry.';
-  if (!(f[DL_T.S + 8] > 0.5)) return 'The drone reads no compass: Send wiring with its driver set, and check the ESP32\'s show.';
+  if (!(f[DL_T.S + 8] > 0.5)) return 'The drone reads no compass: Upload with its driver set, and check the ESP32\'s show.';
   return '';
 }
 
@@ -62,7 +62,7 @@ function ccalApply() {
   c.mount = eulerFromR(m3m(m3T(poseOf(c, restAngle).R), s.matrix)).map(x => +x.toFixed(2) || 0); c.known = true;
   edited(c, 'mount');
   editWiring(w => { w.parts[c.id] = { ...w.parts[c.id], bias: s.bias, scale: s.scale, magCalAt: Date.now() }; }, c.id);
-  ccal.applied = true; ccalNote('Saved in the design. Put it on the drone below (Send wiring: its ESP32 restarts).', 'ok'); calRender();
+  ccal.applied = true; ccalNote('Saved in the design. Upload puts it on the drone (its ESP32 restarts).', 'ok'); calRender();
 }
 function ccalUseProgramMount() {
   const P = fcalProgramMount(); if (!scalImu() || !P) return;

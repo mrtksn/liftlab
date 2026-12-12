@@ -98,7 +98,7 @@ The ESP32's answer shows in `status` and the log. The commands of the flight sta
 
 ### The design's files, over the link
 
-LiftLab's drone card has **Send wiring**: the design's files go up into `~/liftlab/design` (`dfb_pi`'s
+LiftLab's **Upload** (Computers, beside + Add) sends the design's files up into `~/liftlab/design` (`dfb_pi`'s
 working folder), and from there to the ESP32. Underneath, these are `dfb_pi` text commands too (from its UDP port or its standard input):
 
 | | |

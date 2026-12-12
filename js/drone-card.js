@@ -193,7 +193,8 @@ function cardUploadStart() {
 // What of the design isn't on the connected drone: its wiring (against what this browser last sent to that address, or
 // Compare found there), and its program (the drone says which it runs). [] when all of it is.
 const CARD_SENT = 'liftlab.wiringSent';
-const cardPrint = files => files.map(f => `${f.name} ${rnCrc32(f.data)}`).join(' ');
+// (drone.dnc ends with its own CRC-32, so its CRC over the whole is always the same: told apart by that last one)
+const cardPrint = files => files.map(f => `${f.name} ${f.name.endsWith('.dnc') && f.data.length >= 4 ? new DataView(f.data.buffer, f.data.byteOffset + f.data.length - 4, 4).getUint32(0, true) : rnCrc32(f.data)}`).join(' ');
 const cardSentAll = () => { try { return JSON.parse(localStorage.getItem(CARD_SENT) || '{}'); } catch (e) { return {}; } };
 function cardMarkSent(files) { const all = cardSentAll(); all[dlHost()] = cardPrint(files); try { localStorage.setItem(CARD_SENT, JSON.stringify(all)); } catch (e) {} }
 const cardLeft = { t: -1e9, wiring: '' };
@@ -284,8 +285,8 @@ async function cardUpload(files) {
     }
     const pi = files.filter(f => f.name === 'drone.dnc' && saved[f.name] === 'saved').map(f => f.name);
     const same = files.filter(f => saved[f.name] === 'same').length;
-    cardMarkSent(files); cardLeft.t = -1e9;
-    return { text: `Sent${wiring ? ': the ESP32 has the wiring' : ''}${same ? ` (${same} of the files were on the Pi already)` : ''}${pi.length ? `. The Pi's ${pi.join(' and ')}: used from the next start of the Pi's software (send restart)` : ''}`, tone: 'good' };
+    cardMarkSent(files); cardLeft.t = -1e9; if (typeof upSent === 'function') upSent(files, saved);
+    return { saved, text: `Sent${wiring ? ': the ESP32 has the wiring' : ''}${same ? ` (${same} of the files were on the Pi already)` : ''}${pi.length ? `. The Pi's ${pi.join(' and ')}: used from the next start of the Pi's software (send restart)` : ''}`, tone: 'good' };
   } catch (e) {
     return { text: `Send wiring ${e.message === 'stopped' ? 'stopped' : 'failed: ' + e.message}`, tone: e.message === 'stopped' ? '' : 'bad' };
   }

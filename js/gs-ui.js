@@ -68,7 +68,7 @@ function linkSharedRow() {
   const take = () => { const p = linkPhraseOk(inp.value); if (!p) { inp.setAttribute('aria-invalid', 'true'); return; } inp.removeAttribute('aria-invalid'); inp.value = p; if (p !== linkPhrase()) { instSave('linkPhrase', p); dlLinksChanged(); } };
   inp.addEventListener('change', take); inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); take(); } });
   return [UI.field({ label: 'Link phrase', class: 'gs-sel gs-port', hint: 'Both ends sign with it, so another page can\'t fly the drone. Kept in this browser.' }, inp),
-    el('p', { class: 'hint', text: 'After a change here, press Send wiring on the drone card: it puts the links on the drone\'s Pi too.' })];
+    el('p', { class: 'hint', text: 'After a change here, Upload (Computers) puts the links on the drone\'s Pi too.' })];
 }
 function renderLinks() {
   const list = groundLinks(), key = JSON.stringify([list, linkPhrase()]);

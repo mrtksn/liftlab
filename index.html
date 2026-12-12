@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="css/style.css?v=a07b2c24ee">
+<link rel="stylesheet" href="css/style.css?v=621a72ad82">
 <link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
 <script src="js/app-console.js?v=9eecc56944"></script>
 <script src="js/freeze-log.js?v=5ca65d5b9f"></script>
@@ -17,7 +17,7 @@
   <header class="bar" id="topBar">
     <div class="shared-header">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 979a694e31</small>
+      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 693a2b596a</small>
         <div class="seg view-tabs" role="group" aria-label="View">
           <button type="button" id="viewSim" aria-pressed="true" title="The simulator: the 3D view, the drone and its panels">Simulator</button><button type="button" id="viewLab" aria-pressed="false" title="The FC lab: the design's program, to edit, send and run (the simulator carries on behind it)">FC lab</button>
         </div>
@@ -88,7 +88,7 @@
   <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build 979a694e31</small>
+      <small class="app-build" data-liftlab-build>Build 693a2b596a</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -505,6 +505,10 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <p class="hint" id="compareSub"></p>
         <div id="compareBody"></div>
       </dialog>
+      <dialog class="ask install-dlg upload-dlg" id="uploadDlg" aria-labelledby="uploadTitle">
+        <div class="dialog-toolbar"><h2 id="uploadTitle" tabindex="-1">Upload to the drone</h2><div class="dialog-actions"><button class="btn" type="button" id="uploadClose">Close</button></div></div>
+        <div id="uploadBody"></div>
+      </dialog>
       <dialog class="ask design-dialog" id="designSaveDlg" aria-labelledby="designSaveTitle">
         <form id="designSaveForm">
           <div class="dialog-toolbar"><h2 id="designSaveTitle">Save design as</h2><div class="dialog-actions"><button class="btn sm" type="button" data-design-history="undo">↶ Undo</button><button class="btn sm" type="button" data-design-history="redo">↷ Redo</button><button class="btn" type="button" data-close-dialog>Close</button></div></div>
@@ -661,7 +665,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/view3d.js?v=0024b90ffc"></script>
 <script src="js/onboard-cam.js?v=4bfe1e0b9a"></script>
 <script src="js/pilot.js?v=82dbcdcfc6"></script>
-<script src="js/computers-ui.js?v=02f5c5f7cc"></script>
+<script src="js/computers-ui.js?v=b0ced2583d"></script>
 <script src="js/gyro-spectrum.js?v=42bdaafe99"></script>
 <script src="js/software-ui.js?v=0b0bb24ad5"></script>
 <script src="js/program-tuning.js?v=9afb50cac2"></script>
@@ -676,14 +680,14 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/flight-physics-ui.js?v=55ccb1fc6b"></script>
 <script src="js/health-ui.js?v=e06c6e74ed"></script>
 <script src="js/sensor-cal.js?v=48ae153290"></script>
-<script src="js/sensor-cal-ui.js?v=702bea2e52"></script>
-<script src="js/sensor-cal-guide.js?v=e98916a1a1"></script>
+<script src="js/sensor-cal-ui.js?v=d8850479db"></script>
+<script src="js/sensor-cal-guide.js?v=3b8f2c28c5"></script>
 <script src="js/calibration.js?v=a627db10f5"></script>
 <script src="js/flow-cal.js?v=4dca9b564c"></script>
-<script src="js/flow-cal-ui.js?v=a8288d7848"></script>
+<script src="js/flow-cal-ui.js?v=755d20f7a8"></script>
 <script src="js/compass-cal.js?v=d590b2760c"></script>
-<script src="js/compass-cal-ui.js?v=15621ef6ac"></script>
-<script src="js/calibration-ui.js?v=71c10cb5c8"></script>
+<script src="js/compass-cal-ui.js?v=918eacaa72"></script>
+<script src="js/calibration-ui.js?v=c336dd4a83"></script>
 <script src="js/designs.js?v=50de18baf2"></script>
 <script src="js/share.js?v=ebf7cacac4"></script>
 <script src="js/board-hardware.js?v=d144100d04"></script>
@@ -699,9 +703,10 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/board-wasm.js?v=d105f48ff7"></script>
 <script src="js/boards.js?v=812ce017fd"></script>
 <script src="js/gs-widgets.js?v=39d1f0eabe"></script>
-<script src="js/drone-card.js?v=e6a5a74b9b"></script>
+<script src="js/drone-card.js?v=1de0f32f26"></script>
 <script src="js/drone-compare.js?v=c625b84d68"></script>
-<script src="js/gs-ui.js?v=6e59ec4b33"></script>
+<script src="js/drone-upload.js?v=56987b3ea1"></script>
+<script src="js/gs-ui.js?v=2d057c1af1"></script>
 <script src="js/card-pins.js?v=f9460a2b97"></script>
 <script src="js/agent.js?v=61470031f2"></script>
 <script src="js/agent-tools.js?v=24157d26d3"></script>

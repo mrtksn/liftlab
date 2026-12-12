@@ -90,7 +90,7 @@ function fcalApply() {
   c.mount = eulerFromR(m3m(m3T(poseOf(c, restAngle).R), eulerR(0, 0, r.turn))).map(x => +x.toFixed(2) || 0); c.known = true;
   edited(c, 'mount');
   editWiring(w => { w.parts[c.id] = { ...w.parts[c.id], flowScale: r.scale, flowMirror: r.mirror, turnAt: Date.now() }; }, c.id);
-  fcal.applied = true; fcalNote('Saved in the design: the simulated drone\'s flow sensor sits so too. Put it on the drone below.', 'ok');
+  fcal.applied = true; fcalNote('Saved in the design: the simulated drone\'s flow sensor sits so too. Upload puts it on the drone.', 'ok');
 }
 function renderFlowCal() {
   const box = $('#flowCal'); if (!box) return;
