@@ -28,8 +28,11 @@ static int parse(const char *s, int *role, int *k, int *ms) {
   return *s ? -1 : 0;
 }
 static int fmt(char *o, int n, const char *a, const char *b) {   /* a then b, no C library printf (portable) */
-  int k = 0; for (; a && *a && k < n - 1; a++) o[k++] = *a; for (; b && *b && k < n - 1; b++) o[k++] = *b;
-  if (n > 0) o[k] = 0; return -1;
+  int k = 0;
+  for (; a && *a && k < n - 1; a++) o[k++] = *a;
+  for (; b && *b && k < n - 1; b++) o[k++] = *b;
+  if (n > 0) o[k] = 0;
+  return -1;
 }
 
 int drv_load(drv_set *D, uint8_t *img, uint32_t len, float *arena, uint32_t arena_cap, char *why, int whyn) {

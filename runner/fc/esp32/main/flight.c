@@ -258,7 +258,7 @@ static void sensor_task(void *arg) {
     int64_t us = esp_timer_get_time();
     const int ir = hw_imu_read(&m); int ok = ir == 0;
     if (!ok) memset(&m, 0, sizeof m);          /* a failed read: no gyro this sample */
-    if (ok) { if (SENS.imu == 4 && !code_imu_up) { code_imu_up = 1; if (RT && RT->panic && !gyro_offset()) gyro_offset_saved(); last = xTaskGetTickCount(); } fail_ms = 0; next_try_ms = 10; tries = 0; }
+    if (ok) { if (SENS.imu == 4 && !code_imu_up) { code_imu_up = 1; if (RT && RT->panic && !gyro_offset()) { gyro_offset_saved(); } last = xTaskGetTickCount(); } fail_ms = 0; next_try_ms = 10; tries = 0; }
     else if (ir == HW_NONE) { }                 /* (a driver in code with no reading yet: not a failure) */
     else if (HW.imu_driver >= 0 && (fail_ms += period) >= next_try_ms) {
       const int was = SENS.imu; char t[80];
@@ -349,7 +349,7 @@ static void rt_task(void *arg) {
     S.vbatt = vbatt;
     { /* s.dev: the devices' drivers' readings, if the program reads what they give */
       const int want = rt_dev_floats(RT); int dn;
-      portENTER_CRITICAL(&imu_mux); dn = drv_dev_n; if (dn && dn == want) memcpy(S.dev, drv_dev, (size_t)dn * sizeof(float)); portEXIT_CRITICAL(&imu_mux);
+      portENTER_CRITICAL(&imu_mux); dn = drv_dev_n; if (dn && dn == want) { memcpy(S.dev, drv_dev, (size_t)dn * sizeof(float)); } portEXIT_CRITICAL(&imu_mux);
       if (dn && dn == want) S.n_dev = dn;
       else if (want && dn != dev_mismatch) { dev_mismatch = dn; if (dn) post("s.dev: the program's devices aren't the drivers' (send the program from the design again): they read null"); }
     }
