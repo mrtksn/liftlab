@@ -175,7 +175,7 @@ async function dcRange(name, size, from, to, what) {
       const t0 = dlNow();
       while (dlNow() - t0 < 4 && !batch.every(o => got.has(o))) {
         if (DC.stop) throw new Error('stopped');
-        for (const t of cardMsgs(n0)) {
+        for (const t of cardMsgs(n0).flatMap(m => m.startsWith('fg:') ? m.split(' ') : [])) {   // (an answer: up to three pieces, apart by spaces)
           const m = /^fg:(\d+):([A-Za-z0-9+/=]+)$/.exec(t); if (!m) continue;
           const o = +m[1]; if (!want.includes(o)) continue;
           const d = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0)); buf.set(d.subarray(0, Math.max(0, size - o)), o); got.add(o);
