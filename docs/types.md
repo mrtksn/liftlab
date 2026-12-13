@@ -169,48 +169,66 @@ On the flight controller, `tick` reads a device as `s.dev.<its name>`: the part'
 sensor 1" is `s.dev.humiditySensor1`. It is null until the device has a reading. The flight controller's devices go in
 the part order and give at most 31 numbers in all: one for each device, plus its outputs. A program that doesn't read
 `s.dev` compiles as before, and runs on older firmware. A device whose driver is simulation only reads null on the
-drone; one with a driver in code reads its chip.
+drone; one with a driver in code reads its chip ("Drivers").
 
 ### Drivers
 
-A device's driver may be rn code, kept with the chip it is for:
+A sensor's driver may be rn code, kept with the chip it is for. Drivers in code read an IMU, a barometer, a compass or
+a device of its own:
 
 ```json
 "drivers": { "aht20": { "label": "AHT20", "addresses": [56], "code": "function driver(st, dt) { … }",
                         "chip": "function chip(st, v, params, x) { … }" } }
 ```
 
-`driver(st, dt)` returns the device's outputs, or `null` when there is no reading this time. It runs every 1 / `rate`
-seconds (5 ms at the most often), on the flight controller's I²C bus:
+`driver(st, dt)` returns a reading, or `null` when there is none this time:
+
+| kind | reading | runs |
+|---|---|---|
+| `imu` | `{ gyro: [3] rad/s, accel: [3] m/s² }` | every sample of the flight controller's loop |
+| `baro` | `{ alt }` m | every 1 / `rate` s (5 ms at the most often) |
+| `mag` | `{ mag: [3] }` µT | every 1 / `rate` s (10 ms at the most often) |
+| `dev` | its outputs | every 1 / `rate` s (5 ms at the most often) |
+
+Readings are in the chip's axes, before calibration, as the firmware's own drivers give them. It reads the chip on the
+flight controller's I²C bus:
 
 | | |
 |---|---|
 | `i2cRead(addr, reg, n)` | `n` bytes (1–32, written in the code) from register `reg`, or with `reg` −1 none first. An empty list: it didn't answer. |
 | `i2cWrite(addr, b0, b1, …)` | sends 1–32 bytes. 1: sent, 0: not. |
 | `addr`, `params` | the part's I²C address and settings: constants, compiled in. |
-| `u16`, `s16`, `u24`, `s24` | bytes to a number, high byte first: `s16(b[0], b[1])`. |
+| `u16`, `s16`, `u24`, `s24` | bytes to a number, high byte first: `s16(b[0], b[1])` (low byte first: `s16(b[1], b[0])`). |
 | `bits(x, from, n)`, `byteAt(x, k)` | n bits of a whole number from bit `from` up; its k-th byte. |
 
 Numbers are float32, so whole numbers are exact below 2²⁴.
 
-A driver is part of the flight program. It is compiled into the program's image beside `tick`, only when `tick` reads
-`s.dev`, and goes to the drone with the program, so no firmware build is needed. On the ESP32 it runs in the runtime's
-loop, before `tick`, at its own rate. A transfer that can't have the bus at once fails rather than wait. A driver
-that traps reads null; it is said once, and the program runs on. A device with a driver in code goes on the flight
-controller's board, at an address no other sensor uses.
+**On the drone.** The design's drivers in code are compiled into an image of their own (js/sensor-drivers.js
+`rtDriversImage`) that goes to the ESP32 with the flight program, after it in the same upload, so no firmware build
+is needed. They run in the sensor task (runner/fc/drv_core.c), in memory of their own, apart from the program's
+loop; the firmware's wiring names them driver 4 (`imu=4,0x68`). An IMU's, barometer's or compass's reading goes on
+as the firmware's own would: calibration, the gyro's offset, the compass's matrix. A device's goes to `s.dev`, in the
+design's order (one without a driver in code reads null). A transfer that can't have the bus at once fails rather
+than wait. A driver that traps is said once and starts again. Firmware older than this takes no drivers: the page
+says to flash the new one. A driver in code goes on the flight controller's board, at an address no other sensor
+uses.
 
-`chip(st, v, params, x)` is the chip as the simulator gives it to the driver. In the simulator, the same image runs in
-the same runtime, built to WebAssembly, and its bus goes to the chip:
+**In the simulator.** Every reading of a part with a driver in code goes through it. `chip(st, v, params, x)` is the
+chip as the simulator gives it to the driver:
 
-- `v` is what the device's model reads now (null before its first reading).
+- `v` is what the part's model reads now, in the driver's units (null before its first reading).
 - `x` is `{ write, reg, n, bytes, t }`: a write sends `bytes` (`n` of them); a read from `reg` asks for `n`; `t` is
   the simulated time in seconds.
 - `chip` returns the bytes read (`[]`: it doesn't answer; fewer than asked: the rest read 0xFF). A write's are
   ignored.
 
-So what the program reads went through the driver's decoding, at its rate and the chip's timing. **+ Driver in code**
-in the Device library starts one with a chip from the device's outputs. The shipped humidity sensor's AHT20 driver
-starts a measurement, then reads it 80 ms later at its next run.
+So what the flight program reads went through the driver's decoding, at its rate and the chip's steps and timing.
+A part off the drone, or without power, answers nothing. tools/test_code_drivers.js runs every shipped driver
+against its chip, and tools/test_drv_core.c replays what they did on the bus through the firmware's driver core.
+
+**Shipped.** MPU6050 / 6500 / 9250, BMP280 / BME280, BMP180, HMC5883L and QMC7983 (each "· code", beside the
+firmware's own C drivers, which stay), and the humidity sensor's AHT20. **+ Driver in code** in the Device library
+starts one for a device, with a chip from its outputs.
 
 ### World fields
 

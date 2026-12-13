@@ -127,7 +127,7 @@ function sensorTypeForm(t, common, size) {
     el('table', { class: 'tlib-table' }, el('thead', {}, el('tr', {}, ...['Setting', 'Default', 'Min', 'Max', '', 'In view'].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
     el('h3', { text: 'Pins' }), sensorPinsTable(t),
     el('h3', { text: 'Model' }), ...sensorModelForm(t),
-    ...(t.kind === 'dev' ? [el('h3', { text: 'Drivers' }), ...sensorDriversForm(t)] : []),
+    ...(DRIVER_KINDS.includes(t.kind) ? [el('h3', { text: 'Drivers' }), ...sensorDriversForm(t)] : []),
     el('h3', { text: 'Calibration' }),
     el('p', { class: 'hint', text: (t.calibrations || []).length ? (t.calibrations || []).map(x => typeof x === 'string' ? (CAL_PROCS[x] ? CAL_PROCS[x].title : x) + ' (built-in)' : x.label + ' (its own)').join(' · ') : 'None.' }),
     el('p', { class: 'hint', text: 'A calibration of its own: standard controls (steps, a live reading, a timed measurement, values) or its own HTML and JavaScript, run sandboxed. Write them in the definition below (docs/types.md); they show in Tuning → Calibration.' })];
@@ -178,7 +178,7 @@ function sensorModelForm(t) {
   const code = UI.textarea({ class: 'code', id: 'tlib-model', rows: 12, spellcheck: 'false', 'aria-label': 'Its model, in rn' }); code.value = t.model;
   code.addEventListener('change', () => typeSet(d => { d.model = code.value; }));
   const io = 'p: ' + ['t', 'noise[8]', ...probes.filter(p => PROBES[p]).map(p => p), ...(fields.length ? ['field.' + fields.join(', field.')] : [])].join(', ')
-    + ' · params: ' + sensorTypeParams(t).join(', ') + ' · returns: ' + typeOutputs(t).map(([k, n]) => n > 1 ? k + '[' + n + ']' : k).join(', ');
+    + ' · params: ' + sensorTypeParams(t).join(', ') + ' · returns: ' + typeOutputs(t).map(([k, n]) => n > 1 ? k + '[' + n + ']' : k).join(', ') + ({ imu: ' rad/s, m/s²', baro: ' m', mag: ' µT' }[t.kind] || '');
   out.push(code, el('p', { class: 'hint mono', text: io }), el('p', { class: 'hint', text: 'model(st, p, params, dt) runs at its sample rate. An output that isn\'t a number: no reading that time.' }));
   return out;
 }
@@ -213,7 +213,7 @@ function chip(st, v, params, x) {
 `;
   return { code, chip };
 }
-// A device's drivers: those in code (rn: sensor-models.js), each with the chip the simulator gives it; a simulation-only one.
+// A sensor type's drivers: those in code (rn: sensor-drivers.js), each with the chip the simulator gives it; the others by name.
 function sensorDriversForm(t) {
   const ds = Object.entries(t.drivers || {}), set = fn => typeSet(d => { d.drivers = d.drivers || {}; fn(d.drivers); });
   const out = ds.map(([id, d]) => {
@@ -227,14 +227,14 @@ function sensorDriversForm(t) {
       el('div', { class: 'subgrid' }, UI.field({ label: 'Driver' }, lab), UI.field({ label: 'I²C addresses' }, ad),
         UI.button({ class: 'btn sm', 'aria-label': 'Remove ' + (d.label || id), text: '×', onclick: () => set(D => { delete D[id]; }) })),
       UI.details({ title: 'Code: driver(st, dt)', class: 'fold', open: !!TLIB['drvOpen' + id], onToggle: o => { TLIB['drvOpen' + id] = o; } }, area('code', 'driver code'),
-        el('p', { class: 'hint mono', text: 'i2cRead(addr, reg, n) · i2cWrite(addr, byte, …) · u16 s16 u24 s24 bits byteAt · params: ' + sensorTypeParams(t).join(', ') + ' · returns: ' + typeOutputs(t).map(([k, n]) => n > 1 ? k + '[' + n + ']' : k).join(', ') + ' or null' })),
+        el('p', { class: 'hint mono', text: 'i2cRead(addr, reg, n) · i2cWrite(addr, byte, …) · u16 s16 u24 s24 bits byteAt · params: ' + sensorTypeParams(t).join(', ') + ' · returns: ' + typeOutputs(t).map(([k, n]) => n > 1 ? k + '[' + n + ']' : k).join(', ') + ({ imu: ' rad/s, m/s²', baro: ' m', mag: ' µT' }[t.kind] || '') + ' or null' })),
       UI.details({ title: 'Simulated chip: chip(st, v, params, x)', class: 'fold', open: !!TLIB['chipOpen' + id], onToggle: o => { TLIB['chipOpen' + id] = o; } }, area('chip', 'simulated chip'),
         el('p', { class: 'hint mono', text: 'v: the model\'s reading or null · x: write, reg, n, bytes, t · returns the bytes read' })));
   });
   out.push(el('div', { class: 'hrow' }, UI.button({ class: 'btn sm', id: 'tlib-drv-add', text: '+ Driver in code', onclick: () => set(D => {
     let n = 1; while (D['code' + n]) n++;
     D['code' + n] = { label: 'Driver ' + n, addresses: [0x60], ...driverStarter(t) };
-  }) })), el('p', { class: 'hint', text: 'A driver in code runs in the flight program every 1/rate s on the flight controller\'s I²C bus, and in the simulator against its chip.' }));
+  }) })), el('p', { class: 'hint', text: 'Sent with the flight program; reads the chip on the flight controller\'s I²C bus, and in the simulator its chip below.' }));
   return out;
 }
 // A sensor's pins: name, what it does, needed or not. Bus and supply pins follow the board's; an input, output or

@@ -75,7 +75,7 @@ int hw_check(const hw_config *c, char *err, int errn) {
     snprintf(err, errn, LB_LINK_UART < 0 ? "link_uart: this chip has no spare UART (the link stays on the USB port's)" : "link_uart=TX,RX: a free output pin and a free input pin"); return -1;
   }
   const int ds[3]={c->imu_driver,c->baro_driver,c->mag_driver}; const int as[3]={c->imu_addr,c->baro_addr,c->mag_addr};
-  for(int i=0;i<3;i++) { if(ds[i]<-1 || ds[i]>3 || (as[i] && (as[i]<8 || as[i]>119))) { snprintf(err,errn,"invalid sensor driver/address"); return -1; }
+  for(int i=0;i<3;i++) { if(ds[i]<-1 || ds[i]>4 || (as[i] && (as[i]<8 || as[i]>119))) { snprintf(err,errn,"invalid sensor driver/address"); return -1; }
     for(int j=0;j<i;j++) if(ds[i]>=0 && ds[j]>=0 && as[i] && as[i]==as[j]) { snprintf(err,errn,"I2C address used twice"); return -1; } }
   const int a = c->tof_addr;
   if (a) {
@@ -167,7 +167,7 @@ static int hw_set1(hw_config *c, const char *line, char *err, int errn) {
     }
     c->tof_addr = v[0] == -1 ? 0 : (uint8_t)v[0];
   } else if (!strcmp(key,"imu") || !strcmp(key,"baro") || !strcmp(key,"mag")) {
-    if(n!=2 || v[0]!=(int)v[0] || v[0]<-1 || v[0]>3 || v[1]!=(int)v[1] || (v[1]!=0 && (v[1]<8 || v[1]>119))) { snprintf(err,errn,"sensor=driver,address (-1 off,0 auto,1/2 named,3 custom)");return -1; }
+    if(n!=2 || v[0]!=(int)v[0] || v[0]<-1 || v[0]>4 || v[1]!=(int)v[1] || (v[1]!=0 && (v[1]<8 || v[1]>119))) { snprintf(err,errn,"sensor=driver,address (-1 off,0 auto,1/2 named,3 custom C,4 in code)");return -1; }
     int8_t *d=!strcmp(key,"imu")?&c->imu_driver:!strcmp(key,"baro")?&c->baro_driver:&c->mag_driver;
     uint8_t *a=!strcmp(key,"imu")?&c->imu_addr:!strcmp(key,"baro")?&c->baro_addr:&c->mag_addr; *d=(int8_t)v[0];*a=(uint8_t)v[1];
   } else if (!strcmp(key, "acc_bias") || !strcmp(key, "acc_scale") || !strcmp(key, "gyro_bias")) {   /* the IMU's calibration (hw.h) */

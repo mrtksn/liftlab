@@ -151,6 +151,8 @@ typedef struct {
 } hw_sensors;
 int hw_sensors_init(const hw_config *c, hw_sensors *s, char *log, int logn);
 /* One IMU sample in the sensor's axes (rad/s, m/s²). Returns 0 or an error. */
+/* 0 a reading; HW_NONE none yet (a driver in code that hasn't one: not a failure); else it failed */
+#define HW_NONE 1
 int hw_imu_read(hw_imu *m);
 /* Barometer: start/finish a reading; height [m] above where it was switched on. Returns 1 when a new one came. */
 int hw_baro_read(float *alt);
@@ -179,6 +181,12 @@ void hw_imu_uncal(const hw_imu *m, float acc[3], float gyro[3]);
 int hw_imu_recover(hw_sensors *s, char *msg, int n);
 /* Every address that answers on the sensors' I2C bus, with what usually sits there, as one line. Returns how many. */
 int hw_i2c_scan(char *out, int n);
+/* Drivers in code (driver=4 for imu=, baro=, mag=): read(role, out, n) runs the role's driver: 1 a reading (out: a flag,
+ * then gyro[3] accel[3] rad/s m/s², alt m, or mag[3] µT, in the chip's axes), 0 none now, −1 it failed, −2 no driver for
+ * it (yet); restart(role)
+ * starts it again (its chip set up again). Set by the flight firmware (flight.c), which has them (drv_core.h). */
+enum { HW_CODE_IMU = 1, HW_CODE_BARO, HW_CODE_MAG };   /* (drv_core.h DRV_IMU, DRV_BARO, DRV_MAG) */
+void hw_drivers(int (*read)(int role, float *out, int n), void (*restart)(int role));
 /* One transfer for a device's driver in the flight program (rt_core.h bus): reg −1 reads without a register. 0 ok. */
 int hw_dev_xfer(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr);
 

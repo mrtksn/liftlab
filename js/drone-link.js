@@ -451,8 +451,12 @@ function dlSendProgram(snap, why) {
   const prog = dlProgFrom(snap); if (!prog || !prog.id) return 'it doesn\'t compile, or is too big';
   { const why = rtKnobCapWhy(prog.C.panel, DL.info); if (why) return why; }
   let pi = null; if (prog.C.pi) { const pm = rtPiImage(prog.C); if (pm.tooBig) return 'its Pi program is too big'; const why = rtPiCapWhy(pm.bytes, DL.info && DL.info.cap); if (why) return why; pi = pm.img; }
+  const img = rtImage(prog.C).img, dv = typeof rtDriversImage === 'function' ? rtDriversImage() : { img: null, errors: [] };   // (the drone's drivers in code go with it)
+  if (dv.errors.length) return dv.errors[0].file + ': ' + dv.errors[0].reason;
+  { const why = rtDriversWhy(dv.img, DL.size); if (why) return why; }
+  const up = rtUpload(img, dv.img); if (DL.size && up.length > DL.size.img) return `the program and its drivers are ${up.length} bytes; this ESP32 takes ${DL.size.img}`;
   const f = DL.rt && DL.rt.tel;
-  DL.U = { id: (Math.random() * 0xffffffff) >>> 0, img: rtImage(prog.C).img, piece: (DL.info && DL.info.piece) || 1024, tries: 0, done: false, t: dlNow(),
+  DL.U = { id: (Math.random() * 0xffffffff) >>> 0, img: up, piece: (DL.info && DL.info.piece) || 1024, tries: 0, done: false, t: dlNow(),
            snap, C: prog.C, pi, prog: prog.id, prog0: f ? f[DL_T.PROG] | 0 : 0, why };
   dlPieces(null); dlGo();
   const U = DL.U; U.takes = dlTakes(U.img.length);

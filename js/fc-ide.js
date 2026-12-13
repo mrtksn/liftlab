@@ -842,16 +842,19 @@ function send() {
   if (!linkOpen()) { sys('connect to the bridge first', true); return; }
   if (U && !U.done) { sys('a program is still on its way', true); return; }
   if (nowS() - D.telT > fresh(2) && !asleep()) { if (D.flightT > 0 && nowS() - D.flightT < 2) { const m = 'the ESP32\'s software is an old one: install the new one first (Computers → Install, over USB)'; sys(m, true); stateBadge('Old software', 'panic', m, true); return; } if (!confirm('The ESP32\'s runtime isn\'t heard (no telemetry). Send anyway?')) return; }
-  { const why = rtTooBig(build.C, build, D.size); if (why) { if (!D.size) askStatus(); sys(why, true); return; } }
+  let dv; try { dv = LL?.drivers ? LL.drivers() : { img: null, errors: [] }; } catch (e) { dv = { img: null, errors: [{ file: 'drivers', reason: e.message }] }; }   // (the design's, as it is now)
+  if (dv.errors.length) { sys(dv.errors[0].file + ': ' + dv.errors[0].reason, true); return; }
+  const up = rtUpload(build.img, dv.img);   // (the program, and the drone's drivers in code)
+  { const why = rtTooBig(build.C, { bytes: up.length }, D.size) || rtDriversWhy(dv.img, D.size); if (why) { if (!D.size) askStatus(); sys(why, true); return; } }
   { const why = build.piImg ? rtPiCapWhy(build.piBytes, D.info && D.info.cap) : ''; if (why) { sys(why, true); return; } }   // (before the ESP32's half goes)
   { const why = rtKnobCapWhy(build.C.panel, D.info); if (why) { sys(why, true); return; } }
   const live = D.tel && !((D.tel[T.FLAGS] | 0) & 1);
   if (live && !confirm('The drone\'s program is running: its motors may be turning.\nThe new one runs beside it for a second, then takes over.\n\nSend it now?')) return;
   const b = build;
-  U = { id: (Math.random() * 0xffffffff) >>> 0, img: b.img, piece: (D.info && D.info.piece) || 1024, tries: 0, done: false, t: nowS(), b,
+  U = { id: (Math.random() * 0xffffffff) >>> 0, img: up, piece: (D.info && D.info.piece) || 1024, tries: 0, done: false, t: nowS(), b,
         prog: rtImageId(b.img), prog0: D.tel ? D.tel[T.PROG] | 0 : 0 };   // (the program's id, as the ESP32's telemetry gives it; the one it ran)
   pieces(null); go();
-  sys(`sending ${b.bytes} bytes in ${Math.ceil(b.bytes / U.piece)} pieces`);
+  sys(`sending ${up.length} bytes in ${Math.ceil(up.length / U.piece)} pieces` + (dv.img ? ` (drivers in code: ${dv.img.length})` : ''));
   U.timer = setInterval(() => { if (U.done) return clearInterval(U.timer); const takes = LL?.drone?.takes?.(b.img.length) || 0; if (nowS() - U.t > 15 + takes) { U.done = true; clearInterval(U.timer); sys('no word from the ESP32 about the program', true); } else if (!U.accepted && nowS() - U.t > takes + 1.5 * (U.tries + 1)) { U.tries++; go(); } }, 300);
 }
 // The simulator: the project goes into the design (LiftLab keeps it, with its undo), and the simulated drone flies it

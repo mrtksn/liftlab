@@ -153,7 +153,7 @@ function sampleSensors(dt) {
     rt.acc += dt; if (rt.acc + 1e-9 < period) continue;
     rt.acc = rt.acc % period;
     if (c.kind === 'fix' && c.dropout) continue;              // no fix while dropped out
-    const measured = noisyMeasure(c, rt, period);
+    const measured = sensorDriverPass(c, rt, noisyMeasure(c, rt, period));   // (a driver in code: what it makes of its chip)
     if (measured != null) rt.queue.push({ t: S.t + c.latency / 1000, ts: S.t, m: measured });
     if (rt.queue.length > 400) rt.queue.shift();
   }

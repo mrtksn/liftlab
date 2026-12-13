@@ -69,7 +69,7 @@ function typesRebuild() {
   for (const [id, t] of Object.entries(TYPES.sensors)) {
     TYPE_VIEWS.sensorKinds[id] = t.label;
     TYPE_VIEWS.sensorMass[id] = t.mass;
-    TYPE_VIEWS.deviceProfiles[id] = Object.fromEntries(Object.entries(t.drivers || {}).map(([k, d]) => [k, { ...d, addresses: expandAddresses(d.addresses) }]));
+    TYPE_VIEWS.deviceProfiles[id] = Object.fromEntries(Object.entries(t.drivers || {}).map(([k, d]) => [k, { ...d, ...(typeof d.code === 'string' ? { id: 4 } : {}), addresses: expandAddresses(d.addresses) }]));   // (in code: the firmware's driver 4)
   }
   const fix = TYPES.sensors.fix;
   if (fix && fix.presets) for (const [k, p] of Object.entries(fix.presets.choices)) TYPE_VIEWS.fixQuality[k] = { label: p.label, ...p.values };
@@ -163,7 +163,6 @@ function typeErrors(what, t) {
       else if (typeof sensorModelErrors === 'function') e.push(...sensorModelErrors(t));
     }
     if (typeof sensorDriverErrors === 'function') e.push(...sensorDriverErrors(t));
-    if (t.kind !== 'dev' && Object.values(t.drivers || {}).some(d => d && d.code != null)) e.push('drivers: a driver in code is for a device of its own (its outputs) for now');
     if (t.pins != null) {
       if (!Array.isArray(t.pins)) e.push('pins: a list');
       else { const seen = new Set(); for (const p of t.pins) {

@@ -76,16 +76,8 @@ typedef struct {
   int fc_nshow; float fc_show[RT_SHOW_MAX];
 } rt_pi_in;
 
-/* A device's driver in the program (docs/types.md "Drivers"): the image's function dev<k>p<ms>(st, dt) → its reading or
- * null, run every <ms> ms with the device bus (p0: it has none: s.dev has what the host gave); the reading goes into
- * s.dev at `at`, `size` floats (a flag, then its outputs). */
-#define RT_DEV_N 8
-typedef struct { int16_t fi, at, size, said; float period, acc; } rt_dev;
-
 typedef struct {
   int pi;                      /* 0: the flight controller's tick; 1: the Pi's pi (set before loading) */
-  /* set by the firmware: the devices' bus (rn.h rn_prog.bus): none, every driver reads nothing */
-  int (*bus)(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr); void *bus_ctx;
   /* set by the firmware */
   int n_out; float safe[RT_OUT_CAP], lo[RT_OUT_CAP], hi[RT_OUT_CAP];   /* each output: its safe value and limits */
   int out_list;                /* the size of the out list in what the program returns (RT_OUT_MAX; the Pi's: set before loading) */
@@ -106,8 +98,6 @@ typedef struct {
   double t; uint32_t step; int32_t steps;   /* the last tick's steps */
   float s[RT_SIN_MAX]; float out[RT_OUT_CAP]; uint32_t asked;   /* asked: times the program returned panic: 1 */ float show[RT_SHOW_MAX]; int n_show;
   int late_n; float took_us;
-  rt_dev dev[2][RT_DEV_N]; int n_dev[2];   /* each slot's device drivers */
-  float dev_out[RT_DEV_MAX]; int dev_slot; uint32_t dev_fails;   /* their last readings (for slot dev_slot) */
   /* log() lines: records [u32 step][u16 site][u16 floats][floats] in a ring */
   uint8_t logb[RT_LOG_CAP]; volatile uint32_t log_w, log_r; uint32_t log_drop;
   float tok[RT_SITES]; double tok_t[RT_SITES];
@@ -124,6 +114,8 @@ uint32_t rt_image_id(const uint8_t *img, uint32_t len);
  * running one first) at its next step. 0, or −1 with why. */
 int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn);
 /* The knobs as the IDE sent them (seq: its count; now: the same clock as the sensors' t). */
+/* s.dev's floats the running program reads (0: it reads no s.dev, or no program runs) */
+int rt_dev_floats(const rt_core *R);
 void rt_knobs(rt_core *R, uint32_t seq, const float *v, int n, double now);
 void rt_ctl(rt_core *R, int cmd, int arg);
 /* One loop: run tick (and a new program beside it), leave the outputs in R->out. */

@@ -277,7 +277,8 @@ for (const z of RT_SIZES) {
     `a program at ${z.code} words: ${Z.P.code.length} words, a ${zi.bytes}-byte image (it takes ${z.img})`);
 }
 const said = 'runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images; 64 knobs; esp32s3, PSRAM 0 KB';
-CHECK(JSON.stringify(rtSizeFrom(said)) === JSON.stringify(RT_SIZES[0]), 'the size from the status line: ' + JSON.stringify(rtSizeFrom(said)));
+CHECK(JSON.stringify(rtSizeFrom(said)) === JSON.stringify({ ...RT_SIZES[0], drivers: 0, driverArena: 0 }), 'the size from the status line (a firmware without drivers in code): ' + JSON.stringify(rtSizeFrom(said)));
+CHECK(rtSizeFrom(said + '; drivers 12288-byte images, 4096 numbers').drivers === 12288, 'one that runs them: their size');
 const said0 = 'runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images; esp32s3, PSRAM 0 KB';
 CHECK(rtSizeFrom(said0).knobs === 32, 'a firmware that doesn\'t say its knobs: 32');
 // Knobs: up to 64 (rt_core.h RT_KNOB_MAX); a firmware that doesn't say its count takes 32. rt_knobs60.rnp: tick shows

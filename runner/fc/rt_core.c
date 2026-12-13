@@ -60,7 +60,7 @@ void rt_init(rt_core *R, float *arenas[2], uint32_t arena_cap, int32_t *codes[2]
   memset(R, 0, sizeof *R);
   for (int k = 0; k < 2; k++) { R->arena[k] = arenas[k]; R->code[k] = codes[k]; R->fi[k] = -1; }
   R->arena_cap = arena_cap; R->code_cap = code_cap;
-  R->act = R->cand = -1; R->dev_slot = -1; R->out_list = RT_OUT_MAX; R->hb_s = 0.5f; R->period_s = 0.001f; R->shadow_s = 1.0f; R->knob_t = -1e9;
+  R->act = R->cand = -1; R->out_list = RT_OUT_MAX; R->hb_s = 0.5f; R->period_s = 0.001f; R->shadow_s = 1.0f; R->knob_t = -1e9;
   R->panic = 1; say(R, "started: no program yet%s", 0, 0);
   for (int k = 0; k < RT_SITES; k++) R->tok[k] = RT_LOG_HZ;
 }
@@ -99,36 +99,6 @@ uint32_t rt_image_id(const uint8_t *img, uint32_t len) {
   return h ? h : 1;
 }
 
-/* A device driver's name, dev<k>p<ms>: its k and period, or −1. */
-static int dev_name(const char *n, int *k, int *ms) {
-  if (n[0] != 'd' || n[1] != 'e' || n[2] != 'v') return -1;
-  int i = 3, a = 0, b = 0;
-  if (n[i] < '0' || n[i] > '9') return -1;
-  while (n[i] >= '0' && n[i] <= '9' && a < 1000) a = a * 10 + (n[i++] - '0');
-  if (n[i++] != 'p' || n[i] < '0' || n[i] > '9') return -1;
-  while (n[i] >= '0' && n[i] <= '9' && b < 100000) b = b * 10 + (n[i++] - '0');
-  if (n[i]) return -1;
-  *k = a; *ms = b; return 0;
-}
-/* The image's device drivers, dev0… in order, laid out in s.dev as tick reads it. 0, or why not. */
-static const char *scan_devs(rt_core *R, int s, const rn_prog *P, int fi) {
-  int at = 0, n = 0;
-  for (; n < RT_DEV_N; n++) {
-    int found = -1, ms = 0;
-    for (int i = 0; i < P->n_fn; i++) { int k, m; if (!dev_name(P->fn[i].name, &k, &m) && k == n) { found = i; ms = m; break; } }
-    if (found < 0) break;
-    const rn_fn *f = &P->fn[found];
-    if (f->n_args != 2 || f->arg_addr[0] >= 0 || f->arg_size[1] != 1 || f->ret_size < 2) return "a device's driver isn't dev(st, dt) → its reading or null";
-    if (ms && ms < 5) return "a device's driver runs more often than every 5 ms";
-    if (at + f->ret_size > RT_DEV_MAX) return "the devices give more numbers than s.dev has room for";
-    rt_dev *d = &R->dev[s][n]; d->fi = (int16_t)found; d->at = (int16_t)at; d->size = (int16_t)f->ret_size; d->period = ms * 1e-3f; d->acc = 0; d->said = 0;
-    at += f->ret_size;
-  }
-  for (int i = 0; i < P->n_fn; i++) { int k, m; if (!dev_name(P->fn[i].name, &k, &m) && k >= n) return "the devices' drivers aren't dev0, dev1, … in order"; }
-  if (n && RT_S_N + at != P->fn[fi].arg_size[1]) return "its devices' drivers don't match the s.dev it reads";
-  R->n_dev[s] = n;
-  return 0;
-}
 int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn) {
   if (R->pending || R->cand >= 0) { rt_fmt(why, whyn, "busy: the last program is still starting"); return -1; }
   const int s = R->act < 0 ? 0 : 1 - R->act;
@@ -137,8 +107,6 @@ int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn) {
   if (e) { rt_fmt(why, whyn, "rejected: %s", rn_error_text(e)); return -1; }
   const int fi = rn_find(P, R->pi ? "pi" : "tick"); const char *bad = R->pi ? check_pi(P, fi, R->out_list) : check_tick(P, fi);
   if (bad) { rt_fmt(why, whyn, "rejected: %s", bad); return -1; }
-  R->n_dev[s] = 0;
-  if (!R->pi && (bad = scan_devs(R, s, P, fi))) { rt_fmt(why, whyn, "rejected: %s", bad); return -1; }
   float worst = 0; e = rn_selftest(P, img, len, 1e-2f, &worst);
   if (e) { rt_fmt(why, whyn, "rejected: %s", rn_error_text(e)); return -1; }
   R->fi[s] = fi; R->img_id[s] = rt_image_id(img, len); R->list[s] = R->out_list;
@@ -148,6 +116,10 @@ int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn) {
   return 0;
 }
 
+int rt_dev_floats(const rt_core *R) {
+  if (R->act < 0 || R->fi[R->act] < 0) return 0;
+  const int n = R->P[R->act].fn[R->fi[R->act]].arg_size[1] - RT_S_N; return n > 0 ? n : 0;
+}
 void rt_knobs(rt_core *R, uint32_t seq, const float *v, int n, double now) {
   if (n > RT_KNOB_MAX) n = RT_KNOB_MAX;
   for (int k = 0; k < RT_KNOB_MAX; k++) R->knobs[k] = k < n && fin(v[k]) ? v[k] : 0;
@@ -316,40 +288,7 @@ static void step_begin(rt_core *R, double t) {
   if (!R->panic && R->hb_s > 0 && R->t - R->knob_t > R->hb_s) panic(R, "panic%s: the knobs stopped coming (no link for %.1f s)", 0, R->t - R->knob_t);
 }
 static void step_body(rt_core *R, float dt);
-/* The running program's device drivers that are due: each reads its device on the bus and returns its reading (s.dev's
- * opt layout: a flag, then the outputs) or null. A driver that traps, or gives a number that isn't one, reads null; a
- * trap is said once. The program runs on. */
-static void run_devs(rt_core *R, float dt) {
-  const int k = R->act;
-  if (k != R->dev_slot) {                        /* another program: its drivers start now, from no readings */
-    R->dev_slot = k; memset(R->dev_out, 0, sizeof R->dev_out);
-    if (k >= 0) for (int d = 0; d < R->n_dev[k]; d++) R->dev[k][d].acc = R->dev[k][d].period;
-  }
-  if (k < 0 || R->stopped) return;
-  rn_prog *P = &R->P[k]; float *A = P->arena;
-  for (int d = 0; d < R->n_dev[k]; d++) {
-    rt_dev *v = &R->dev[k][d];
-    if (!(v->period > 0) || (v->acc += dt) < v->period) continue;
-    const float el = v->acc; v->acc = 0;
-    const rn_fn *f = &P->fn[v->fi];
-    A[f->arg_addr[1]] = el;
-    P->bus = R->bus; P->bus_ctx = R->bus_ctx; P->dbg = dbg; P->dbg_ctx = R;
-    const int e = rn_run(P, v->fi);
-    P->bus = 0; P->dbg = 0;
-    float *o = R->dev_out + v->at; const float *r = A + f->ret_addr; int ok = !e && r[0] != 0;
-    for (int i = 1; ok && i < v->size; i++) if (!fin(r[i])) ok = 0;
-    for (int i = 0; i < v->size; i++) o[i] = ok ? (i ? r[i] : 1) : 0;
-    if (e) { R->dev_fails++; if (!v->said) { v->said = 1; say(R, "a device's driver failed: %s (it reads null; the program runs on)", rn_error_text(e), 0); } }
-  }
-}
-void rt_step(rt_core *R, const rt_sensors *S, float dt) {
-  step_begin(R, S->t); run_devs(R, dt); fill_s(R, S);
-  if (R->act >= 0) for (int d = 0; d < R->n_dev[R->act]; d++) {   /* a driver's reading, over what the host gave */
-    const rt_dev *v = &R->dev[R->act][d];
-    if (v->period > 0) memcpy(R->s + RT_S_N + v->at, R->dev_out + v->at, (size_t)v->size * sizeof(float));
-  }
-  step_body(R, dt);
-}
+void rt_step(rt_core *R, const rt_sensors *S, float dt) { step_begin(R, S->t); fill_s(R, S); step_body(R, dt); }
 void rt_step_pi(rt_core *R, const rt_pi_in *I, float dt) { step_begin(R, I->t); fill_pi(R, I); step_body(R, dt); }
 static void step_body(rt_core *R, float dt) {
   /* a trace of this step? */

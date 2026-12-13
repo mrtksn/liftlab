@@ -47,6 +47,11 @@ static i2c_master_bus_handle_t imu_i2c_bus;
 static i2c_master_dev_handle_t imu_dev, baro_dev, mag_dev, tof_dev, pmon_dev;
 static hw_config sensor_config;
 static int custom_imu,custom_baro,custom_mag;
+/* Drivers in code (driver=4): the flight program's drivers (flight.c, drv_core.h) read the chip; set by hw_drivers. */
+static int (*code_read)(int role, float *out, int n);
+static void (*code_restart)(int role);
+static int64_t code_null_us;   /* since when the IMU's driver has given null (0: it gives readings) */
+void hw_drivers(int (*read)(int role, float *out, int n), void (*restart)(int role)) { code_read = read; code_restart = restart; }
 static int imu_kind, baro_kind, mag_kind;   /* mag_kind: 1 HMC5883L, 2 QMC7983 (as mag=) */
 static int mag_misses;                         /* QMC7983 reads in a row that failed */
 static uint8_t mag_at;                         /* its address */
@@ -161,6 +166,7 @@ static int lis_setup(i2c_master_dev_handle_t d) {
 static int imu_detect(const hw_config *c, hw_sensors *s, char *log, int logn) {
   int k = 0;
   #define LOG(...) do { if (log && k < logn) { int w_ = snprintf(log + k, (size_t)(logn - k), __VA_ARGS__); if (w_ > 0) k += w_ < logn - k ? w_ : logn - k; } } while (0)
+  if (c->imu_driver == 4) { if (code_restart) code_restart(HW_CODE_IMU); imu_kind = 4; s->imu = 4; snprintf(s->imu_name, sizeof s->imu_name, "driver in code at 0x%02x", c->imu_addr); }
   if(c->imu_driver==3 && !custom_imu_init(c->imu_addr)) { custom_imu=1;imu_kind=3;s->imu=3;snprintf(s->imu_name,sizeof s->imu_name,"custom C at 0x%02x",c->imu_addr); }
   /* The IMU: an MPU-6050 family chip at 0x68/0x69 (MPU-6050, MPU-6500, MPU-9250), else a LIS3DH at 0x18/0x19. */
   for (uint8_t a = 0x68; a <= 0x69 && !imu_kind && (c->imu_driver==0 || c->imu_driver==1); a++) {
@@ -239,6 +245,8 @@ static int sensors_find(const hw_config *c, hw_sensors *s, char *log, int logn) 
     k = imu_detect(c, s, log, logn);
     if (imu_kind) break;
   }
+  if (c->baro_driver == 4) { if (code_restart) code_restart(HW_CODE_BARO); baro_kind = 4; s->baro = 4; snprintf(s->baro_name, sizeof s->baro_name, "driver in code at 0x%02x", c->baro_addr); }
+  if (c->mag_driver == 4) { if (code_restart) code_restart(HW_CODE_MAG); mag_kind = 4; s->mag = 4; snprintf(s->mag_name, sizeof s->mag_name, "driver in code at 0x%02x", c->mag_addr); }
   if(c->baro_driver==3 && !custom_baro_init(c->baro_addr)) { custom_baro=1;baro_kind=3;s->baro=3;snprintf(s->baro_name,sizeof s->baro_name,"custom C"); }
   if(c->mag_driver==3 && !custom_mag_init(c->mag_addr)) { custom_mag=1;s->mag=3;snprintf(s->mag_name,sizeof s->mag_name,"custom C"); }
   /* The barometer: BMP280 or BME280 at 0x76/0x77. */
@@ -360,6 +368,15 @@ int hw_acc_calibrated(void) {
 static int imu_read_raw(hw_imu *m) {
   uint8_t b[14];
   m->have_gyro = 0;
+  if (imu_kind == 4) {   /* its driver in code: gyro, then accel. No driver yet: HW_NONE; none from it for 0.5 s: failed */
+    float o[7]; const int r = code_read ? code_read(HW_CODE_IMU, o, 7) : -2;
+    if (r == -2) return HW_NONE;
+    if (r < 0) return -1;
+    if (r == 0) { const int64_t t = esp_timer_get_time(); if (!code_null_us) code_null_us = t; return t - code_null_us > 500000 ? -1 : HW_NONE; }
+    code_null_us = 0;
+    for (int i = 0; i < 3; i++) { m->gyro[i] = o[1 + i]; m->acc[i] = o[4 + i]; }
+    m->have_gyro = 1; return 0;
+  }
   if(custom_imu) return custom_imu_read(m);
   if (imu_kind == 1) {
     if (rd(imu_dev, 0x3B, b, 14)) return -1;
@@ -402,6 +419,11 @@ static int imu_recover_bus(hw_sensors *s, char *msg, int n) {
   if (imu_kind == 3) {
     if (!custom_imu_init(sensor_config.imu_addr)) { snprintf(msg, n, "IMU answers again (custom driver set up again)"); return 0; }
     snprintf(msg, n, "custom IMU doesn't answer (bus reset)"); return -1;
+  }
+  if (imu_kind == 4) {
+    if (code_restart) code_restart(HW_CODE_IMU);
+    code_null_us = 0;
+    snprintf(msg, n, "IMU: its driver in code starts again (bus reset)"); return 0;
   }
   if (imu_kind == 2) {
     if (!lis_setup(imu_dev)) { snprintf(msg, n, "accelerometer answers again"); return 0; }
@@ -446,6 +468,7 @@ int hw_imu_recover(hw_sensors *s, char *msg, int n) {
 
 int hw_baro_read(float *alt) {
   if(custom_baro) return custom_baro_read(alt);
+  if (baro_kind == 4) { float o[2]; if (code_read && code_read(HW_CODE_BARO, o, 2) == 1 && isfinite(o[1])) { *alt = o[1]; return 1; } return 0; }
   if (!baro_kind) return 0;
   if(baro_kind==2) {
     int64_t now=esp_timer_get_time();uint8_t b[3];
@@ -480,7 +503,8 @@ int hw_baro_read(float *alt) {
 
 int hw_mag_read(float mag[3]) {
   float raw[3];
-  if(custom_mag) { if(!custom_mag_read(raw)) return 0; }
+  if (mag_kind == 4) { float o[4]; if (!code_read || code_read(HW_CODE_MAG, o, 4) != 1) return 0; for (int i = 0; i < 3; i++) raw[i] = o[1 + i]; }
+  else if(custom_mag) { if(!custom_mag_read(raw)) return 0; }
   else if(mag_kind==2) {
     uint8_t b[LB_QMC7983_READ];
     /* late reads (the loop held up) make it NACK a while: every 10th miss (~100 ms) it's probed and started again */

@@ -11,7 +11,7 @@ Object.assign(global, {
   window: { addEventListener() {} }, envr: { ambient: 21, pressure: 101325, texture: 0.8, light: 1, wind: 0, windDir: 0, fields: [] }, S: { t: 0, battV: 11.1, battI: 3 },
   windVec: () => [2, 0, 0], flightAtmosphere: () => ({ rho: 1.2 }), cfg: { comps: [] }, sens: new Map(), cargo: { power: true }, onBoard: () => true,
 });
-for (const f of ['math.js', 'defaults-data.js', 'types.js', 'rt-program.js', 'world-fields.js', 'sensor-models.js']) vm.runInThisContext(JS(f), { filename: f });
+for (const f of ['math.js', 'defaults-data.js', 'types.js', 'rt-program.js', 'world-fields.js', 'sensor-models.js', 'sensor-drivers.js']) vm.runInThisContext(JS(f), { filename: f });
 global.randn = (() => { let k = 0; return () => [0.5, -1, 0.25, 0, 0, 0, 0, 0][k++ % 8]; })();
 
 // The shipped device: a valid type, its model compiles; a dev needs outputs and a model; a broken model says where
@@ -69,7 +69,7 @@ console.log('Programs: s.dev compiles only when read, its layout and limits, the
 // On the simulator's board (the ESP32's runtime, built to WebAssembly): the values arrive; none sent: null
 vm.runInThisContext(JS('board-wasm.js'), { filename: 'board-wasm.js' });
 const cstr = (w, p, max) => { const b = new Uint8Array(w.memory.buffer, p, max); let n = 0; while (n < max && b[n]) n++; return Buffer.from(b.slice(0, n)).toString(); };
-const w = new WebAssembly.Instance(new WebAssembly.Module(Buffer.from(BOARD_WASM_B64, 'base64')), { env: { i2c_xfer: () => -1, pow: Math.pow, atan2: Math.atan2, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, exp: Math.exp, log: Math.log } }).exports;
+const w = new WebAssembly.Instance(new WebAssembly.Module(Buffer.from(BOARD_WASM_B64, 'base64')), { env: { pow: Math.pow, atan2: Math.atan2, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, exp: Math.exp, log: Math.log } }).exports;
 new Float32Array(w.memory.buffer, w.fr_ptr(), 3).set([1000, 500, 2500]); w.rt_setup(1, 0, 0.001);
 new Uint8Array(w.memory.buffer, w.img_ptr(), im.img.length).set(im.img);
 { const e = w.rt_load(im.img.length); assert.equal(e, 0, 'it loads: ' + (e && w.txt_ptr ? cstr(w, w.txt_ptr(), 128) : '')); }
@@ -105,7 +105,7 @@ console.log('Board: device values reach the program through the runtime; none, o
   console.log('Bus steps: reads, writes, byte helpers, bad addresses, registers and bytes, no bus passed.');
 }
 
-// The shipped AHT20: its driver and chip compile; a broken one says where; in a program its errors are its device's
+// The shipped AHT20: its driver and chip compile; a broken one says where
 {
   const d = dev.drivers.aht20;
   assert.ok(typeof d.code === 'string' && typeof d.chip === 'string');
@@ -113,38 +113,5 @@ console.log('Board: device values reach the program through the runtime; none, o
   assert.ok(typeErrors('sensor', broken).some(e => /^drivers\.aht20\.code: line \d+/.test(e)), typeErrors('sensor', broken).join('; '));
   assert.ok(typeErrors('sensor', { ...dev, drivers: { aht20: { ...d, chip: undefined } } }).some(e => /chip/.test(e)));
   assert.ok(typeErrors('sensor', { ...dev, drivers: { aht20: { ...d, addresses: [200] } } }).some(e => /addresses/.test(e)));
-  const params = { ...copy(dev.params) }, drv = { code: d.code, addr: 0x38, params, ms: driverMs(params.rate) };
-  const D = [{ name: 'hum', outputs: [['humidity', 1], ['temperature', 1]], driver: drv }, devs[1]];
-  const C2 = rtCompile(project, { devices: D });
-  assert.deepEqual(C2.errors, []); assert.deepEqual(C2.devKeys, ['dev0p100', 'dev1p0']);
-  const E = rtCompile(project, { devices: [{ ...D[0], driver: { ...drv, code: broken.drivers.aht20.code } }, devs[1]] }).errors[0];
-  assert.equal(E.file, 'driver of hum', JSON.stringify(E)); assert.ok(E.line == null && /^line \d+: /.test(E.reason), JSON.stringify(E));
-
-  // On the simulator's board: the driver in the image reads the chip the simulator gives it (sensor-models.js
-  // simChipXfer), as it reads the real one on the drone; what the model reads arrives, in the chip's 20-bit steps
-  const part2 = { id: 9, type: 'sensor', kind: 'dev', name: 'Humidity sensor 1' };
-  global.designDevices = () => [{ c: part2, name: 'hum', outputs: D[0].outputs, driver: { ...drv, chip: d.chip } }];
-  global.sensorTypeOf = () => dev;
-  sens.set(9, { latest: { humidity: 61.5, temperature: 22 } });
-  const xfers = [];
-  let wb = null; const env = { i2c_xfer: (...a) => { xfers.push(a[0]); return simChipXfer(wb, ...a); }, pow: Math.pow, atan2: Math.atan2, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, exp: Math.exp, log: Math.log };
-  wb = new WebAssembly.Instance(new WebAssembly.Module(Buffer.from(BOARD_WASM_B64, 'base64')), { env }).exports;
-  new Float32Array(wb.memory.buffer, wb.fr_ptr(), 3).set([1000, 500, 2500]); wb.rt_setup(1, 0, 0.001);
-  const im2 = rtImage(C2); new Uint8Array(wb.memory.buffer, wb.img_ptr(), im2.img.length).set(im2.img);
-  assert.equal(wb.rt_load(im2.img.length), 0, 'the program with its driver loads');
-  const io2 = new Float32Array(wb.memory.buffer, wb.rtio_ptr(), 40 + 16 + 31);
-  const tick2 = (t, dv) => { S.t = t; io2.fill(0, 0, 40); io2.set([t, 0, 0, 0, 0, 0, 9.8, 1], 0); io2[18] = 0.001; io2[31] = dv.length; io2.set(dv, 56); wb.rt_tick(); const n = wb.rt_tel(), T = new Float32Array(wb.memory.buffer, wb.fr_ptr(), n); return [T[n - 2], T[n - 1]]; };
-  let r = null; const host = [1, 99, 99, 1, 0, 0, 5];   // (what the host gives: the driver's reading is over it)
-  for (let k = 1; k <= 150; k++) { r = tick2(k * 0.001, host); if (k === 50) assert.deepEqual(r, [-1, 5], 'no reading before a measurement is done'); }
-  assert.ok(xfers.length >= 2 && xfers.every(a => a === 0x38));
-  assert.ok(r[0] === -1, 'measuring: still none at 150 ms ' + r);
-  for (let k = 151; k <= 260; k++) r = tick2(k * 0.001, host);
-  assert.ok(Math.abs(r[0] - 61.5) < 1e-3 && r[1] === 5, 'the chip\'s humidity, through the driver: ' + r);
-  sens.get(9).latest = { humidity: 40, temperature: 22 };
-  for (let k = 261; k <= 480; k++) r = tick2(k * 0.001, host);
-  assert.ok(Math.abs(r[0] - 40) < 1e-3, 'it follows: ' + r);
-  global.designDevices = () => [];                     // the chip gone (the part off the drone): null again
-  for (let k = 481; k <= 800; k++) r = tick2(k * 0.001, host);
-  assert.equal(r[0], -1, 'no chip: null');
-  console.log('Drivers: the AHT20 type checks, errors in a program as its device\'s, and on the board against its simulated chip passed.');
+  console.log('Drivers: the AHT20 type checks, its errors with their line passed (in the simulator and on the drone: test_code_drivers.js).');
 }

@@ -397,7 +397,7 @@ function hardwarePlan(C, comps, b) {
       if (c.kind === 'dev') {
         const dv = sensorDrivers(c)[p.driver] || {};
         if (typeof dv.code !== 'string') warnings.push(c.name + ': simulation only: the firmware has no driver for it yet (on the drone, s.dev.' + (typeof devName === 'function' ? devName(c.name) : 'its name') + ' stays null)');
-        else if (b.id !== core?.id) errors.push(c.name + ': its driver runs in the flight program: wire it to the flight-core board');
+        else if (b.id !== core?.id) errors.push(c.name + ': its driver in code runs on the flight controller: wire it to the flight-core board');
         else { if (!(dv.addresses || []).includes(p.address)) errors.push(c.name + ': address is not supported by the chosen driver'); devAt.push([c.name, p.address]); }
       }
       else if (sensors[c.kind]) errors.push(c.name + ': real firmware supports one sensor per kind on this bus');
