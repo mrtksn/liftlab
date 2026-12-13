@@ -546,6 +546,31 @@ function rtDevSig(devs) {
   return rec(Object.fromEntries(devs.map(d => [d.name, opt(rec(Object.fromEntries(d.outputs.map(([k, n]) => [k, n > 1 ? arr(num, n) : num]))))])));
 }
 const rtDevFloats = devs => devs.reduce((n, d) => n + 1 + d.outputs.reduce((m, [, k]) => m + k, 0), 0);
+// The devices' drivers in the image (rt_core.c scan_devs): device k's is dev<k>p<ms>(st, dt) → its reading or null, run
+// every ms on the bus; p0: no driver (s.dev has what the host gives).
+const rtDevKeys = devs => devs.map((d, k) => `dev${k}p${d.driver ? d.driver.ms : 0}`);
+function rtDevDriverSig(d) {
+  const { num, rec, opt, arr, state } = RT;
+  return { names: ['st', 'dt'], args: [state(), num], ret: opt(rec(Object.fromEntries(d.outputs.map(([k, n]) => [k, n > 1 ? arr(num, n) : num])))) };
+}
+// tick and the devices' drivers, as one program. A driver's errors are said as its device's ("driver of <name>", the line
+// in the reason: the code is the device type's).
+function rtCompileDevs(tickSrc, tickSig, devs, opts) {
+  const keys = rtDevKeys(devs), sources = { tick: tickSrc }, sigs = { tick: tickSig }, constsOf = {};
+  devs.forEach((d, k) => {
+    sources[keys[k]] = d.driver ? d.driver.code : 'function driver(st, dt) { return null; }';
+    sigs[keys[k]] = rtDevDriverSig(d);
+    constsOf[keys[k]] = { ...opts.consts, ...(d.driver ? driverConstsOf(d.driver) : {}) };
+  });
+  const P = rnCompileAll(sources, sigs, { ...opts, constsOf });
+  devs.forEach((d, k) => {
+    const w = P.where[keys[k]]; if (!w) return;
+    // (its code is the device type's, not one of the program's files: its line goes in the reason)
+    w.reason = (w.line ? 'line ' + w.line + ': ' : '') + (w.reason || P.errors[keys[k]]); w.file = 'driver of ' + d.name; w.line = null;
+  });
+  return P;
+}
+const driverConstsOf = d => ({ addr: d.addr, params: d.params });
 // tick's signature for a panel.
 function rtSig(panel, withFlow = false, devs = null) {
   const { num, list, rec, state } = RT;
@@ -638,7 +663,7 @@ function rtCompile(project, opts = {}) {
     const n = rtDevFloats(devs);
     if (!devs.length) return { errors: [{ file: 'tick', line: null, reason: 's.dev: the design has no devices of its own (a sensor type with its own outputs)' }], panel };
     if (n > RT_DEV_MAX) return { errors: [{ file: 'tick', line: null, reason: `s.dev: the design's devices give ${n} numbers, and the runtime takes ${RT_DEV_MAX}` }], panel };
-    withFlow = true; P = compile(true, devs);
+    withFlow = true; P = rtCompileDevs(files.tick, rtSig(panel, true, devs), devs, { files: helpers, consts: { C: constants || {} }, debug });
   }
   for (const [key, msg] of Object.entries(P.errors)) {
     const w = P.where[key] || {};
@@ -648,7 +673,7 @@ function rtCompile(project, opts = {}) {
   try { rnVerify(P); } catch (e) { return { errors: [{ file: 'tick', line: null, reason: e.message }], panel }; }
   if (P.arenaSize > RT_ARENA_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program needs ${P.arenaSize} numbers of memory; an ESP32's runtime has room for ${RT_ARENA_MAX} at most (fewer or shorter lists)` }], panel };
   if (P.code.length > RT_CODE_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program is ${P.code.length} words of steps; an ESP32's runtime takes ${RT_CODE_MAX} at most (a function called in many places is copied into each)` }], panel };
-  const out = { P, panel, layout: rtLayout(panel, withFlow, devs), devs, errors: [], sites: P.sites, debug };
+  const out = { P, panel, layout: rtLayout(panel, withFlow, devs), devs, devKeys: devs ? rtDevKeys(devs) : [], errors: [], sites: P.sites, debug };
   if (files.pi != null) {   // the Pi's program: the same functions, its own entry
     const Q = rnCompileAll({ pi: files.pi }, { pi: rtPiSig(panel) }, { files: helpers, consts: { C: constants || {} }, debug });
     for (const [key, msg] of Object.entries(Q.errors)) { const w = Q.where[key] || {}; errors.push({ file: w.file || key, line: w.line ?? null, reason: w.reason || msg }); }
@@ -714,7 +739,7 @@ function rtImage(C, opts = {}) {
   const P = C.P, knobs = rtTestKnobs(C.panel);
   let tests = [];
   try { tests = rnMakeTests(P, [{ key: 'tick', args: [{}, rtSampleS(C.devs), knobs, 0.001] }], opts.maxFloats || 600); } catch (e) { tests = []; }
-  const img = rnImage(P, { keys: ['tick'], tests, packState: RT_STATE_MAX });
+  const img = rnImage(P, { keys: ['tick', ...(C.devKeys || [])], tests, packState: RT_STATE_MAX });
   return { img, bytes: img.length, tooBig: img.length > RT_IMG_MAX, steps: P.fns.tick.maxSteps, tests: tests.length };
 }
 

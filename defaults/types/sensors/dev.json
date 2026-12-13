@@ -95,8 +95,16 @@
   }
  ],
  "drivers": {
+  "aht20": {
+   "label": "AHT20",
+   "addresses": [
+    56
+   ],
+   "code": "// AHT20 (humidity and temperature, I²C 0x38). Each call reads the measurement the call before started, then starts the\n// next: it takes the chip 80 ms, so up to 12 readings a second. addr: the part's address; null: no reading this time.\nfunction driver(st, dt) {\n  if (st.ready == null) { st.ready = 0; st.started = 0; }\n  if (!st.ready) {                                   // after power-on: its calibration (0xBE 0x08 0x00)\n    st.ready = i2cWrite(addr, 0xBE, 0x08, 0x00); st.started = 0;\n    return null;\n  }\n  if (st.started) {\n    const b = i2cRead(addr, -1, 6);                  // status, then 20 bits of humidity and 20 of temperature\n    if (b.length === 6 && b[0] < 128) {              // (bit 7: still measuring)\n      const h = u16(b[1], b[2]) * 16 + bits(b[3], 4, 4), c = bits(b[3], 0, 4) * 65536 + u16(b[4], b[5]);\n      st.started = i2cWrite(addr, 0xAC, 0x33, 0x00);\n      return { humidity: h / 1048576 * 100, temperature: c / 1048576 * 200 - 50 };\n    }\n    if (b.length !== 6) st.ready = 0;               // it didn't answer: start it again\n  }\n  st.started = i2cWrite(addr, 0xAC, 0x33, 0x00);    // measure\n  return null;\n}\n",
+   "chip": "// The AHT20 as its driver sees it, in the simulator: 0xAC measures what the model reads (v), ready 80 ms later; a read\n// gives the status (bit 7 busy, bit 3 calibrated) and the last measurement in 20-bit steps.\nfunction chip(st, v, params, x) {\n  if (st.due == null) { st.due = 0; st.h = 0; st.c = 0; }\n  if (x.write) {\n    if (x.n === 3 && x.bytes[0] === 0xAC && v != null) {\n      st.h = Math.round(clamp(v.humidity, 0, 100) / 100 * 1048575);\n      st.c = Math.round((clamp(v.temperature, -50, 150) + 50) / 200 * 1048575);\n      st.due = x.t + 0.08;\n    }\n    return [];\n  }\n  const h = st.h, c = st.c;\n  return [x.t < st.due ? 0x9C : 0x1C, bits(h, 12, 8), bits(h, 4, 8), bits(h, 0, 4) * 16 + bits(c, 16, 4), bits(c, 8, 8), bits(c, 0, 8)];\n}\n"
+  },
   "sim": {
-   "label": "Simulation only (no firmware driver yet)",
+   "label": "Simulation only",
    "id": -1,
    "addresses": []
   }

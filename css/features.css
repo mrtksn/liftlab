@@ -1604,6 +1604,9 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .cal-frame{display:block;width:100%;border:0;background:transparent}
 /* Device library: what a model senses; World settings → Fields */
 .tlib-probes{display:flex;flex-wrap:wrap;gap:2px 14px;margin:4px 0}
+.tlib-driver{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}
+.tlib-driver .subgrid{align-items:end}
+.tlib-driver .subgrid>.btn{justify-self:start}
 .hint.mono{font-family:var(--mono,ui-monospace,monospace);font-size:11px}
 .world-fields .wf-row{display:grid;grid-template-columns:minmax(5em,1fr) 3.5em minmax(7em,2fr) auto;gap:4px;align-items:center;margin-bottom:4px}
 .world-fields .wf-row input{min-width:0}

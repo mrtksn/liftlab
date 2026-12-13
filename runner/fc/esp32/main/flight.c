@@ -666,6 +666,7 @@ void app_main(void) {
          (unsigned long)LIM.code, (unsigned long)LIM.arena, (unsigned long)LIM.img);
   float *arenas[2] = { a0, a1 };
   rt_init(RT, arenas, LIM.arena, c, LIM.code);
+  RT->bus = hw_dev_xfer;                 /* the devices' drivers in the program: the I2C bus (hw.c) */
   RT->n_out = hw_outputs_raw_info(RT->safe, RT->lo, RT->hi, RT_OUT_MAX);
   RT->hb_s = HW.rt_hb_ms / 1000.0f; RT->period_s = 1.0f / HW.rate_hz;
   hw_outputs_raw(RT->safe, RT->n_out);

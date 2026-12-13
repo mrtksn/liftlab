@@ -92,7 +92,9 @@ function setComputers(C, why) {
 // rt: the program running on it (software.js rtStartBoard); ready: it runs; err: why it doesn't; fcState: 1 while it flies
 // (0: it panicked or waits for Run)
 let brt = { module: null, err: '', w: null, ready: false, t: 0, rt: null, fcState: 0 };
-const BOARD_ENV = { pow: Math.pow, atan2: Math.atan2, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, exp: Math.exp, log: Math.log };
+const BOARD_ENV = { pow: Math.pow, atan2: Math.atan2, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, exp: Math.exp, log: Math.log,
+  // the devices' bus: their drivers (in the program) talk to the simulated chips (sensor-models.js simChipXfer)
+  i2c_xfer: (addr, reg, wr, nw, rd, nr) => brt.w && typeof simChipXfer === 'function' ? simChipXfer(brt.w, addr, reg, wr, nw, rd, nr) : -1 };
 let boardsModulePromise = null;
 function boardsLoad() {   // compile the module once (instances are then made at once)
   if (brt.module || brt.loading) return brt.loading;

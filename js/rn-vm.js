@@ -48,6 +48,10 @@ function rnVerify(P) {
 }
 function rnArena(P) { const A = new Float32Array(P.arenaSize); A.set(P.constData, 0); return A; }
 
+// A device bus transfer's limits (rn-ops.js I2CR, I2CW; runner/rn.c the same)
+const RN_BUS_MAX = 32;
+const rnByte = v => Number.isInteger(v) && v >= 0 && v <= 255;
+const rnBusArgs = (addr, reg) => Number.isInteger(addr) && addr >= 0 && addr <= 127 && Number.isInteger(reg) && reg >= -1 && reg <= 255;
 const rnTruthy = x => x !== 0 && x === x;
 const rnRound = x => Math.floor(x + 0.5);
 // Run one formula. Returns the number of steps taken; throws RnTrap on a run-time error.
@@ -171,6 +175,15 @@ function rnRun(P, A, key, stats, from) {
       }
       case 74: case 75: if (P.dbg) P.dbg(op === 74 ? 'log' : 'trace', o1, A, o2, o3, steps); pc += 4; break;   // LOGV, TRACE
       case 76: if (P.dbg) P.dbg('trig', o1, A, 0, 0, steps); pc += 2; break;                                 // TRIG
+      case 77: {                                                                                             // I2CR
+        const nb = code[pc + 4], ad = A[o2], rg = A[o3];
+        const b = P.bus && rnBusArgs(ad, rg) && nb >= 1 && nb <= RN_BUS_MAX ? P.bus('r', ad, rg, nb) : null, ok = !!(b && b.length === nb && b.every(rnByte));
+        A[o1] = ok ? nb : 0; for (let k = 0; k < nb; k++) A[o1 + 1 + k] = ok ? b[k] : 0; pc += 5; break;
+      }
+      case 78: {                                                                                             // I2CW
+        const nb = o4, bytes = Array.from(A.subarray(o3, o3 + nb));
+        A[o1] = P.bus && rnBusArgs(A[o2], -1) && nb >= 1 && nb <= RN_BUS_MAX && bytes.every(rnByte) && P.bus('w', A[o2], -1, bytes) ? 1 : 0; pc += 5; break;
+      }
       default: trap('unknown step ' + op);
     }
   }

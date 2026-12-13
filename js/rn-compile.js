@@ -1118,6 +1118,19 @@ class RnFn {
     const K = RN_KERNELS[name];
     if (name === 'clamp') { const [x, a, b] = node.args.map(a => this.expr(a)); if (x.c !== undefined && a.c !== undefined && b.c !== undefined) return { t: RT.num, c: Math.min(Math.max(x.c, a.c), b.c) }; const o = this.tmp(RT.num); this.emit('CLAMP', this.at(o), this.sc(x, node), this.sc(a, node), this.sc(b, node)); if (a.lb !== undefined) o.lb = a.lb; if (b.ub !== undefined) o.ub = b.ub; return o; }
     if (name === 'bls') return this.blsCall(node);
+    if (name === 'i2cRead') {        // i2cRead(addr, reg, n): a list of n bytes, or empty (the read failed)
+      if (node.args.length !== 3) this.err('i2cRead(address, register, n): register −1 reads without one', node);
+      const n = this.constOf(node.args[2]);
+      if (!(Number.isInteger(n) && n >= 1 && n <= 32)) this.err('i2cRead: n is a number written in the code, 1 to 32', node.args[2]);
+      const ad = this.sc(this.expr(node.args[0]), node.args[0]), rg = this.sc(this.expr(node.args[1]), node.args[1]), o = this.tmp(RT.list(RT.num, n));
+      this.emit('I2CR', this.at(o), ad, rg, n); return o;
+    }
+    if (name === 'i2cWrite') {       // i2cWrite(addr, byte, …): 1 sent, 0 not
+      if (node.args.length < 2 || node.args.length > 33) this.err('i2cWrite(address, byte, …): 1 to 32 bytes', node);
+      const ad = this.sc(this.expr(node.args[0]), node.args[0]);
+      const bytes = this.stat(this.unopt(this.expr({ type: 'ArrayLit', pos: node.pos, elements: node.args.slice(1) })));
+      const o = this.tmp(RT.num); this.emit('I2CW', this.at(o), ad, this.at(bytes), node.args.length - 1); return o;
+    }
     const args = node.args.map(a => this.expr(a));
     if (args.length !== K.args.length) this.err(`${name} takes ${K.args.length} arguments`, node);
     const ops = args.map((a, i) => {
@@ -1549,9 +1562,18 @@ const RN_KERNELS = {
   m3m: { op: 'M3M', args: [9, 9], ret: 9 }, qmul: { op: 'QMUL', args: [4, 4], ret: 4 }, qmat: { op: 'QMAT', args: [4], ret: 9 },
   qnorm: { op: 'QNORM', args: [4], ret: 4 }, matToQuat: { op: 'M2Q', args: [9], ret: 4 },
   clamp: { special: true }, bls: { special: true },
+  i2cRead: { special: true }, i2cWrite: { special: true },   // (a device's bus: rn-ops.js I2CR, I2CW)
 };
 // Helpers compiled from their JavaScript like any formula code.
 const RN_HELPERS = {
+  // Bytes from a device's bus (i2cRead) as numbers: big-endian (high byte first) unsigned and signed, and bits of a whole
+  // number (bits(x, from, n): n bits from bit `from` up). Numbers are float32: whole numbers are exact below 2^24.
+  u16: '(hi, lo) => hi * 256 + lo',
+  s16: '(hi, lo) => { const v = hi * 256 + lo; return v >= 32768 ? v - 65536 : v; }',
+  u24: '(a, b, c) => (a * 256 + b) * 256 + c',
+  s24: '(a, b, c) => { const v = (a * 256 + b) * 256 + c; return v >= 8388608 ? v - 16777216 : v; }',
+  bits: '(x, from, n) => Math.floor(x / Math.pow(2, from)) % Math.pow(2, n)',
+  byteAt: '(x, k) => Math.floor(x / Math.pow(256, k)) % 256',
   eye: 'n => { const M = []; for (let i = 0; i < n; i++) { const row = new Array(n).fill(0); row[i] = 1; M.push(row); } return M; }',
   // Gaussian elimination with partial pivoting (math.js solveLin), for the least-squares fits.
   solveLin: `(A, b) => {
@@ -1673,7 +1695,7 @@ function rnListing(prog, key) {
 function rnCompileAll(sources, sigs, opts = {}) {
   const prog = new RnProgram(), fns = [], errors = {}, P0 = {};
   for (const [key, src] of Object.entries(sources)) {
-    try { fns.push(new RnFn(prog, key, src, sigs[key], opts.helpers, opts.consts, { files: opts.files, debug: opts.debug }).compile()); }
+    try { fns.push(new RnFn(prog, key, src, sigs[key], opts.helpers, (opts.constsOf && opts.constsOf[key]) || opts.consts, { files: opts.files, debug: opts.debug }).compile()); }
     catch (e) { if (opts.throw) throw e; errors[key] = e.message; (P0.where = P0.where || {})[key] = { file: e.file || key, line: e.line, reason: e.reason || e.message }; }
   }
   const P = rnLink(prog, fns); P.errors = errors; P.where = P0.where || {}; return P;

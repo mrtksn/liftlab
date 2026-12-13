@@ -98,7 +98,7 @@ function sensorModelSample(c, t, rt, dt, X) {
   const p = { t: S.t, noise: Array.from({ length: SENSOR_NOISE_N }, () => randn()) };
   for (const n of (t.probes || [])) if (PROBES[n]) p[n] = probeValue(n, c, X, rt, dt);
   const fl = typeFields(t); if (fl.length) p.field = Object.fromEntries(fl.map(f => [f, worldFieldAt(f, X.ps)]));
-  const params = Object.fromEntries(sensorTypeParams(t).map(k => { const v = c[k] ?? t.params[k]; return [k, typeof v === 'boolean' ? +v : +v || 0]; }));
+  const params = partParams(c, t);
   const A = rt.arena, f = m.f;
   rnWrite(A, f.args[1].addr, f.args[1].t, p); rnWrite(A, f.args[2].addr, f.args[2].t, params); A[f.args[3].addr] = dt;
   try { rnRun(m.P, A, 'model'); } catch (e) { rt.modelErr = e.message; rt.arena = rnArena(m.P); return null; }   // (a trap: its memory starts again)
@@ -107,6 +107,8 @@ function sensorModelSample(c, t, rt, dt, X) {
   for (const v of Object.values(out)) if (![].concat(v).every(Number.isFinite)) return null;
   return out;
 }
+// A part's settings as models, drivers and chips get them (numbers; a switch 0 or 1)
+const partParams = (c, t) => Object.fromEntries(sensorTypeParams(t).map(k => { const v = c[k] ?? t.params[k]; return [k, typeof v === 'boolean' ? +v : +v || 0]; }));
 // A model's outputs as its quantity's readings are kept (sensors.js measure's shapes).
 function sensorModelReading(kind, o) {
   switch (kind) {
@@ -129,19 +131,102 @@ function devName(name) {
   const s = w.map((x, i) => i ? x[0].toUpperCase() + x.slice(1) : x[0].toLowerCase() + x.slice(1)).join('');
   return /^[A-Za-z]/.test(s) ? s.slice(0, 24) : 'dev' + s.slice(0, 21);
 }
-// The devices tick gets: the dev sensors wired to the flight controller, in their order, each named once.
+// The devices tick gets: the dev sensors wired to the flight controller, in their order, each named once. driver: the
+// part's chosen driver when it is code (below), with what it is compiled with.
 function designDevices(comps = cfg.comps) {
   const core = boardOf('core'); if (!core) return [];
-  const seen = new Set(), out = [];
+  const seen = new Set(), out = [], C = computers();
   for (const c of comps) {
     if (c.type !== 'sensor' || c.kind !== 'dev' || wiredTo(c) !== core) continue;
     const t = sensorTypeOf(c); if (!t) continue;
     let n = devName(c.name); if (seen.has(n)) n = (n + c.id).slice(0, 24); seen.add(n);
-    out.push({ c, name: n, outputs: typeOutputs(t) });
+    const hp = hardwarePart(C, c, comps), dv = sensorDrivers(c)[hp.driver], params = partParams(c, t);
+    const driver = dv && typeof dv.code === 'string' ? { id: hp.driver, code: dv.code, chip: dv.chip, addr: hp.address, params, ms: driverMs(params.rate) } : null;
+    out.push({ c, name: n, outputs: typeOutputs(t), driver });
   }
   return out;
 }
-const rtDesignDevices = () => designDevices().map(d => ({ name: d.name, outputs: d.outputs }));
+const rtDesignDevices = () => designDevices().map(d => ({ name: d.name, outputs: d.outputs, driver: d.driver && { code: d.driver.code, addr: d.driver.addr, params: d.driver.params, ms: d.driver.ms } }));
+
+/* ── drivers: code that reads the real chip, on the drone and, the same image, in the simulator ──
+ * A sensor type's driver may be rn code (types.md "Drivers"):
+ *   function driver(st, dt) { … return { <its outputs> }; }   or null: no reading this time
+ * run in the flight program's image every 1/rate s on the flight controller's I²C bus: i2cRead(addr, reg, n) gives n
+ * bytes (none: it didn't answer), i2cWrite(addr, byte, …) sends them (1 sent). addr: the part's address; params: its
+ * settings. In the simulator the bus goes to the driver's chip, rn too:
+ *   function chip(st, v, params, x) { … return [bytes]; }
+ * v: what the part's model reads now (null before its first reading); x: { write: 1 or 0, reg (−1: none), n: bytes
+ * asked for or sent, bytes: those sent, t: s }. A read returns its bytes ([]: it doesn't answer); a write's are ignored. */
+const DRIVER_MS_MIN = 5;   // (rt_core.c scan_devs)
+const driverMs = rate => Math.max(DRIVER_MS_MIN, Math.round(1000 / (rate > 0 ? rate : 10)));
+const DRIVER_BUS_MAX = 32;   // bytes a transfer moves (rn-vm.js RN_BUS_MAX)
+function sensorDriverSig(t) {
+  const { num, rec, arr, opt, state } = RT;
+  return { names: ['st', 'dt'], args: [state(), num], ret: opt(rec(Object.fromEntries(typeOutputs(t).map(([k, n]) => [k, n > 1 ? arr(num, n) : num])))) };
+}
+function sensorChipSig(t) {
+  const { num, rec, arr, opt, list, state } = RT;
+  const v = opt(rec(Object.fromEntries(typeOutputs(t).map(([k, n]) => [k, n > 1 ? arr(num, n) : num]))));
+  const params = rec(Object.fromEntries(sensorTypeParams(t).map(k => [k, num])));
+  const x = rec({ write: num, reg: num, n: num, bytes: list(num, DRIVER_BUS_MAX), t: num });
+  return { names: ['st', 'v', 'params', 'x'], args: [state(), v, params, x], ret: list(num, DRIVER_BUS_MAX) };
+}
+// Compiled (driver's code, or its chip), by what they're made of: { P, f } or { error }
+const SENSOR_CODE = new Map();
+function sensorCode(t, what, src, consts) {
+  const key = JSON.stringify([what, src, typeOutputs(t), sensorTypeParams(t), consts || null]);
+  let m = SENSOR_CODE.get(key);
+  if (!m) {
+    try {
+      const P = rnCompileAll({ [what]: src }, { [what]: what === 'chip' ? sensorChipSig(t) : sensorDriverSig(t) }, { consts });
+      const e = Object.entries(P.errors)[0];
+      if (e) { const w = P.where[e[0]] || {}; m = { error: (w.line ? 'line ' + w.line + ': ' : '') + (w.reason || e[1]) }; }
+      else { rnVerify(P); m = { P, f: P.fns[what], key }; }
+    } catch (e) { m = { error: e.message }; }
+    if (SENSOR_CODE.size > 64) SENSOR_CODE.clear();
+    SENSOR_CODE.set(key, m);
+  }
+  return m;
+}
+// A type's drivers' problems (types.js typeErrors): each driver in code compiles (with its first address and the
+// type's params), and so does its chip; a driver in code has a chip to be simulated with.
+function sensorDriverErrors(t) {
+  const e = [], params = Object.fromEntries(sensorTypeParams(t).map(k => [k, +t.params[k] || 0]));
+  for (const [id, d] of Object.entries(t.drivers || {})) {
+    if (!d || (d.code == null && d.chip == null)) continue;
+    if (typeof d.code !== 'string' || d.code.length > 20000) { e.push('drivers.' + id + '.code: rn code, up to 20000 characters'); continue; }
+    if (typeof d.chip !== 'string' || d.chip.length > 20000) { e.push('drivers.' + id + '.chip: rn code, up to 20000 characters (the chip the simulator gives it)'); continue; }
+    const addrs = expandAddresses(d.addresses);
+    if (!addrs.length || addrs.some(a => !(Number.isInteger(a) && a >= 8 && a <= 119))) e.push('drivers.' + id + '.addresses: I²C addresses, 8–119');
+    const dr = sensorCode(t, 'driver', d.code, driverConstsOf({ addr: addrs[0] || 8, params })); if (dr.error) e.push('drivers.' + id + '.code: ' + dr.error);
+    const ch = sensorCode(t, 'chip', d.chip); if (ch.error) e.push('drivers.' + id + '.chip: ' + ch.error);
+  }
+  return e;
+}
+// The simulated board's bus (board_wasm.c i2c_xfer): the chip of the device at addr answers, if it is on the drone and
+// powered. w: the board's exports (its memory). 0 when it answered.
+function simChipXfer(w, addr, reg, wr, nw, rd, nr) {
+  const d = designDevices().find(x => x.driver && x.driver.addr === addr && typeof x.driver.chip === 'string');
+  if (!d || !onBoard(d.c) || !cargo.power) return -1;
+  const t = sensorTypeOf(d.c), m = sensorCode(t, 'chip', d.driver.chip); if (m.error) return -1;
+  const rt = sens.get(d.c.id); if (!rt) return -1;
+  if (rt.chipKey !== m.key) { rt.chipKey = m.key; rt.chipArena = rnArena(m.P); }
+  const L = rt.latest, v = L && typeof L === 'object' && !Array.isArray(L) ? L : null;
+  const bytes = nw ? Array.from(new Uint8Array(w.memory.buffer, wr, nw)) : [];
+  const A = rt.chipArena, f = m.f;
+  try {
+    rnWrite(A, f.args[1].addr, f.args[1].t, v);
+    rnWrite(A, f.args[2].addr, f.args[2].t, d.driver.params);
+    rnWrite(A, f.args[3].addr, f.args[3].t, { write: nw ? 1 : 0, reg, n: nw || nr, bytes, t: S.t });
+    rnRun(m.P, A, 'chip');
+  } catch (e) { rt.chipErr = e.message; rt.chipArena = rnArena(m.P); return -1; }
+  rt.chipErr = '';
+  if (nw) return 0;
+  const out = rnRead(A, f.ret.addr, f.ret.t); if (!out.length) return -1;
+  const b = new Uint8Array(w.memory.buffer, rd, nr);
+  for (let i = 0; i < nr; i++) b[i] = i < out.length ? Math.max(0, Math.min(255, Math.round(out[i]) || 0)) : 0xff;
+  return 0;
+}
 // s.dev's floats for a compiled program (C.devs, its layout): each device a flag and its outputs, its latest reading
 // (none while it's off the drone, unpowered or hasn't read yet: null).
 function devFloats(devs) {

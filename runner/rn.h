@@ -61,7 +61,13 @@ typedef struct rn_prog_s {
    * n: their floats (2 a pair); steps: the formula's steps so far. The hook checks the pairs itself (rn_dbg_pair). */
   void (*dbg)(void *ctx, const struct rn_prog_s *P, int kind, int32_t site, int32_t tbl, int32_t n, int32_t steps);
   void *dbg_ctx;
+  /* A device's bus (I2CR, I2CW: js/rn-ops.js): called for each transfer if set, else reads give no bytes and writes 0.
+   * addr 0–127; reg 0–255, or −1 (no register: a plain read; a write is always plain); wr, nw: the bytes to send
+   * (nw 0 for a read); rd, nr: where the read's bytes go. Returns 0 when the transfer worked. */
+  int (*bus)(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr);
+  void *bus_ctx;
 } rn_prog;
+#define RN_BUS_MAX 32            /* bytes a transfer moves (js/rn-vm.js RN_BUS_MAX) */
 /* Pair k of a debug step's table: its values' address and size, or 0 if they don't lie in the arena. */
 static inline int rn_dbg_pair(const rn_prog *P, int32_t tbl, int32_t k, int32_t *addr, int32_t *size) {
   const float a = P->arena[tbl + 2 * k], n = P->arena[tbl + 2 * k + 1];

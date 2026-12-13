@@ -29,9 +29,14 @@ EXPORT("rt_buf_ptr") uint8_t *rt_buf_ptr(void) { return rt_buf; }
 EXPORT("rt_why_ptr") char *rt_why_ptr(void) { return RTC.why; }
 EXPORT("rt_why_n") int rt_why_n(void) { return (int)RTC.why_n; }
 /* n outputs, each its safe value, lowest and highest in fr (3 a channel); the link watch [s]; the loop's period [s] */
+/* The devices' bus: the page's simulated chips (js/sensor-models.js simChipXfer): addr, reg (−1: none), the bytes to send, where
+ * the read's go. 0 when the chip answered. */
+__attribute__((import_module("env"), import_name("i2c_xfer"))) int i2c_xfer(int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr);
+static int sim_bus(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr) { (void)ctx; return i2c_xfer(addr, reg, wr, nw, rd, nr); }
 EXPORT("rt_setup") int rt_setup(int n_out, float hb, float period) {
   float *ar[2] = { rt_ar[0], rt_ar[1] }; int32_t *co[2] = { rt_co[0], rt_co[1] };
   rt_init(&RTC, ar, RT_SIM_ARENA, co, RT_SIM_CODE);
+  RTC.bus = sim_bus;
   if (n_out < 0) n_out = 0; if (n_out > RT_OUT_MAX) n_out = RT_OUT_MAX;
   RTC.n_out = n_out;
   for (int i = 0; i < n_out; i++) { RTC.safe[i] = fr[3 * i]; RTC.lo[i] = fr[3 * i + 1]; RTC.hi[i] = fr[3 * i + 2]; RTC.out[i] = RTC.safe[i]; }

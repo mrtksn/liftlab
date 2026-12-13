@@ -179,6 +179,8 @@ void hw_imu_uncal(const hw_imu *m, float acc[3], float gyro[3]);
 int hw_imu_recover(hw_sensors *s, char *msg, int n);
 /* Every address that answers on the sensors' I2C bus, with what usually sits there, as one line. Returns how many. */
 int hw_i2c_scan(char *out, int n);
+/* One transfer for a device's driver in the flight program (rt_core.h bus): reg −1 reads without a register. 0 ok. */
+int hw_dev_xfer(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr);
 
 /* outputs: every ESC at its stop pulse (its minimum without one), every MOSFET at zero duty, every servo centred from
  * the start; then the runtime's values. */

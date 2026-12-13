@@ -67,8 +67,9 @@ The whole definition is editable below that, as JSON.
   - a switch: `check: "label"`.
 
   A field with `"core": true` stays on the card. The others are under **Detailed settings…**.
-- `drivers` are the chips the firmware can read for this quantity. Addresses may be ranges written as `"8-119"`. A
-  driver with `id: -1` is simulation only.
+- `drivers` are the chips it can be. For the built-in quantities, these are the chips the firmware reads natively.
+  Addresses may be ranges written as `"8-119"`. A driver with `id: -1` is simulation only. A device of its own may
+  have drivers in code instead (Drivers, below).
 - `presets` (optional): named sets of values, as the position fix's GPS / RTK / motion capture.
 - `probes`, `outputs`, `model` (optional; a `dev` needs them): its own model, below.
 - `pins` (optional): the module's pins, `[{ "name": "INT", "role": "in", "optional": true }, …]`. Names are letters,
@@ -167,8 +168,49 @@ The shipped humidity sensor is one. Its card shows what it reads now, or why it 
 On the flight controller, `tick` reads a device as `s.dev.<its name>`: the part's name in camelCase, so "Humidity
 sensor 1" is `s.dev.humiditySensor1`. It is null until the device has a reading. The flight controller's devices go in
 the part order and give at most 31 numbers in all: one for each device, plus its outputs. A program that doesn't read
-`s.dev` compiles as before, and runs on older firmware. The firmware has no drivers for these devices yet: on the drone
-they read null.
+`s.dev` compiles as before, and runs on older firmware. A device whose driver is simulation only reads null on the
+drone; one with a driver in code reads its chip.
+
+### Drivers
+
+A device's driver may be rn code, kept with the chip it is for:
+
+```json
+"drivers": { "aht20": { "label": "AHT20", "addresses": [56], "code": "function driver(st, dt) { … }",
+                        "chip": "function chip(st, v, params, x) { … }" } }
+```
+
+`driver(st, dt)` returns the device's outputs, or `null` when there is no reading this time. It runs every 1 / `rate`
+seconds (5 ms at the most often), on the flight controller's I²C bus:
+
+| | |
+|---|---|
+| `i2cRead(addr, reg, n)` | `n` bytes (1–32, written in the code) from register `reg`, or with `reg` −1 none first. An empty list: it didn't answer. |
+| `i2cWrite(addr, b0, b1, …)` | sends 1–32 bytes. 1: sent, 0: not. |
+| `addr`, `params` | the part's I²C address and settings: constants, compiled in. |
+| `u16`, `s16`, `u24`, `s24` | bytes to a number, high byte first: `s16(b[0], b[1])`. |
+| `bits(x, from, n)`, `byteAt(x, k)` | n bits of a whole number from bit `from` up; its k-th byte. |
+
+Numbers are float32, so whole numbers are exact below 2²⁴.
+
+A driver is part of the flight program. It is compiled into the program's image beside `tick`, only when `tick` reads
+`s.dev`, and goes to the drone with the program, so no firmware build is needed. On the ESP32 it runs in the runtime's
+loop, before `tick`, at its own rate. A transfer that can't have the bus at once fails rather than wait. A driver
+that traps reads null; it is said once, and the program runs on. A device with a driver in code goes on the flight
+controller's board, at an address no other sensor uses.
+
+`chip(st, v, params, x)` is the chip as the simulator gives it to the driver. In the simulator, the same image runs in
+the same runtime, built to WebAssembly, and its bus goes to the chip:
+
+- `v` is what the device's model reads now (null before its first reading).
+- `x` is `{ write, reg, n, bytes, t }`: a write sends `bytes` (`n` of them); a read from `reg` asks for `n`; `t` is
+  the simulated time in seconds.
+- `chip` returns the bytes read (`[]`: it doesn't answer; fewer than asked: the rest read 0xFF). A write's are
+  ignored.
+
+So what the program reads went through the driver's decoding, at its rate and the chip's timing. **+ Driver in code**
+in the Device library starts one with a chip from the device's outputs. The shipped humidity sensor's AHT20 driver
+starts a measurement, then reads it 80 ms later at its next run.
 
 ### World fields
 

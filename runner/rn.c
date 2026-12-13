@@ -518,6 +518,20 @@ RN_HOT int rn_run(rn_prog *P, int32_t fi) {
       }
       case RN_LOGV: case RN_TRACE: if (P->dbg) P->dbg(P->dbg_ctx, P, c[pc] == RN_LOGV ? 0 : 1, o[0], o[1], o[2], steps); pc += 4; break;
       case RN_TRIG: if (P->dbg) P->dbg(P->dbg_ctx, P, 2, o[0], 0, 0, steps); pc += 2; break;
+      case RN_I2CR: {
+        const int32_t nb = o[3]; const float ad = A[o[1]], rg = A[o[2]]; uint8_t b[RN_BUS_MAX]; int ok = 0;
+        if (P->bus && nb >= 1 && nb <= RN_BUS_MAX && ad >= 0 && ad <= 127 && ad == (float)(int)ad && rg >= -1 && rg <= 255 && rg == (float)(int)rg)
+          ok = P->bus(P->bus_ctx, (int)ad, (int)rg, 0, 0, b, nb) == 0;
+        A[o[0]] = ok ? (float)nb : 0;
+        for (int32_t k = 0; k < nb; k++) A[o[0] + 1 + k] = ok ? (float)b[k] : 0;
+        pc += 5; break;
+      }
+      case RN_I2CW: {
+        const int32_t nb = o[3]; const float ad = A[o[1]]; uint8_t b[RN_BUS_MAX]; int ok = P->bus && nb >= 1 && nb <= RN_BUS_MAX && ad >= 0 && ad <= 127 && ad == (float)(int)ad;
+        for (int32_t k = 0; ok && k < nb; k++) { const float v = A[o[2] + k]; if (v >= 0 && v <= 255 && v == (float)(int)v) b[k] = (uint8_t)v; else ok = 0; }
+        A[o[0]] = ok && P->bus(P->bus_ctx, (int)ad, -1, b, nb, 0, 0) == 0 ? 1.0f : 0;
+        pc += 5; break;
+      }
       default: TRAP(RN_T_BAD_OP);
     }
   }

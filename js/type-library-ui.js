@@ -127,6 +127,7 @@ function sensorTypeForm(t, common, size) {
     el('table', { class: 'tlib-table' }, el('thead', {}, el('tr', {}, ...['Setting', 'Default', 'Min', 'Max', '', 'In view'].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
     el('h3', { text: 'Pins' }), sensorPinsTable(t),
     el('h3', { text: 'Model' }), ...sensorModelForm(t),
+    ...(t.kind === 'dev' ? [el('h3', { text: 'Drivers' }), ...sensorDriversForm(t)] : []),
     el('h3', { text: 'Calibration' }),
     el('p', { class: 'hint', text: (t.calibrations || []).length ? (t.calibrations || []).map(x => typeof x === 'string' ? (CAL_PROCS[x] ? CAL_PROCS[x].title : x) + ' (built-in)' : x.label + ' (its own)').join(' · ') : 'None.' }),
     el('p', { class: 'hint', text: 'A calibration of its own: standard controls (steps, a live reading, a timed measurement, values) or its own HTML and JavaScript, run sandboxed. Write them in the definition below (docs/types.md); they show in Tuning → Calibration.' })];
@@ -179,6 +180,61 @@ function sensorModelForm(t) {
   const io = 'p: ' + ['t', 'noise[8]', ...probes.filter(p => PROBES[p]).map(p => p), ...(fields.length ? ['field.' + fields.join(', field.')] : [])].join(', ')
     + ' · params: ' + sensorTypeParams(t).join(', ') + ' · returns: ' + typeOutputs(t).map(([k, n]) => n > 1 ? k + '[' + n + ']' : k).join(', ');
   out.push(code, el('p', { class: 'hint mono', text: io }), el('p', { class: 'hint', text: 'model(st, p, params, dt) runs at its sample rate. An output that isn\'t a number: no reading that time.' }));
+  return out;
+}
+// A starting driver in code for a device's outputs, and the chip it reads in the simulator: each number two bytes, signed,
+// in hundredths, from register 0 up.
+function driverStarter(t) {
+  const outs = typeOutputs(t), reads = [], enc = []; let at = 0;
+  for (const [k, n] of outs) {
+    const one = () => { const i = at; at += 2; return i; };
+    if (n > 1) { const ix = Array.from({ length: n }, one); reads.push(k + ': [' + ix.map(i => `s16(b[${i}], b[${i + 1}]) / 100`).join(', ') + ']'); ix.forEach((i, j) => enc.push(`v.${k}[${j}]`)); }
+    else { const i = one(); reads.push(`${k}: s16(b[${i}], b[${i + 1}]) / 100`); enc.push('v.' + k); }
+  }
+  const code = `// Reads its outputs from the chip at addr: i2cRead(addr, register, n) gives n bytes (none: it didn't answer),
+// i2cWrite(addr, byte, …) sends bytes (1: sent). null: no reading this time.
+function driver(st, dt) {
+  const b = i2cRead(addr, 0x00, ${at});
+  if (b.length === 0) return null;
+  return { ${reads.join(', ')} };
+}
+`;
+  const chip = `// The chip as its driver sees it, in the simulator: v is what the model reads now (null before its first reading).
+// A read from x.reg gives x.n bytes; a write sends x.bytes. Return the bytes read ([]: it doesn't answer).
+function chip(st, v, params, x) {
+  if (x.write) return [];
+  const b = new Array(${at}).fill(0);
+  if (v != null) {
+    const w = [${enc.join(', ')}];
+    for (let i = 0; i < ${at / 2}; i++) { const k = clamp(Math.round(w[i] * 100), -32768, 32767), u = k < 0 ? k + 65536 : k; b[2 * i] = byteAt(u, 1); b[2 * i + 1] = byteAt(u, 0); }
+  }
+  return b;
+}
+`;
+  return { code, chip };
+}
+// A device's drivers: those in code (rn: sensor-models.js), each with the chip the simulator gives it; a simulation-only one.
+function sensorDriversForm(t) {
+  const ds = Object.entries(t.drivers || {}), set = fn => typeSet(d => { d.drivers = d.drivers || {}; fn(d.drivers); });
+  const out = ds.map(([id, d]) => {
+    if (typeof d.code !== 'string') return el('p', { class: 'hint', text: d.label || id });
+    const lab = UI.input({ type: 'text', id: 'tlib-drv-label-' + id, value: d.label || '', maxlength: '40', 'aria-label': 'Driver ' + id + ' name' });
+    lab.addEventListener('change', () => set(D => { D[id].label = lab.value.trim() || id; }));
+    const ad = UI.input({ type: 'text', id: 'tlib-drv-addr-' + id, value: (d.addresses || []).map(a => '0x' + a.toString(16)).join(', '), 'aria-label': (d.label || id) + ' I²C addresses', spellcheck: 'false' });
+    ad.addEventListener('change', () => { const v = ad.value.split(/[\s,]+/).filter(Boolean).map(x => Number(x)); if (v.length && v.every(Number.isInteger)) set(D => { D[id].addresses = v; }); else { ad.setCustomValidity('Addresses like 0x38, 0x39'); ad.reportValidity(); } });
+    const area = (key, label) => { const a = UI.textarea({ class: 'code', id: 'tlib-drv-' + key + '-' + id, rows: 10, spellcheck: 'false', 'aria-label': (d.label || id) + ' ' + label }); a.value = d[key] || ''; a.addEventListener('change', () => set(D => { D[id][key] = a.value; })); return a; };
+    return el('div', { class: 'tlib-driver' },
+      el('div', { class: 'subgrid' }, UI.field({ label: 'Driver' }, lab), UI.field({ label: 'I²C addresses' }, ad),
+        UI.button({ class: 'btn sm', 'aria-label': 'Remove ' + (d.label || id), text: '×', onclick: () => set(D => { delete D[id]; }) })),
+      UI.details({ title: 'Code: driver(st, dt)', class: 'fold', open: !!TLIB['drvOpen' + id], onToggle: o => { TLIB['drvOpen' + id] = o; } }, area('code', 'driver code'),
+        el('p', { class: 'hint mono', text: 'i2cRead(addr, reg, n) · i2cWrite(addr, byte, …) · u16 s16 u24 s24 bits byteAt · params: ' + sensorTypeParams(t).join(', ') + ' · returns: ' + typeOutputs(t).map(([k, n]) => n > 1 ? k + '[' + n + ']' : k).join(', ') + ' or null' })),
+      UI.details({ title: 'Simulated chip: chip(st, v, params, x)', class: 'fold', open: !!TLIB['chipOpen' + id], onToggle: o => { TLIB['chipOpen' + id] = o; } }, area('chip', 'simulated chip'),
+        el('p', { class: 'hint mono', text: 'v: the model\'s reading or null · x: write, reg, n, bytes, t · returns the bytes read' })));
+  });
+  out.push(el('div', { class: 'hrow' }, UI.button({ class: 'btn sm', id: 'tlib-drv-add', text: '+ Driver in code', onclick: () => set(D => {
+    let n = 1; while (D['code' + n]) n++;
+    D['code' + n] = { label: 'Driver ' + n, addresses: [0x60], ...driverStarter(t) };
+  }) })), el('p', { class: 'hint', text: 'A driver in code runs in the flight program every 1/rate s on the flight controller\'s I²C bus, and in the simulator against its chip.' }));
   return out;
 }
 // A sensor's pins: name, what it does, needed or not. Bus and supply pins follow the board's; an input, output or

@@ -382,6 +382,7 @@ function sensorPinChoices(b,role){
 function hardwarePlan(C, comps, b) {
   const profile = ESP_PROFILES[b.kind], bus = hardwareBus(C,b), errors = [], warnings = [], motors = [], servos = [], sensors = {};
   const servoConfigs=[],motorConfigs=[];
+  const devAt = [];
   const core = C.boards.find(x => x.tasks.includes('core'));
   for (const c of comps.filter(x => ['motor','joint','sensor'].includes(x.type))) {
     const p = hardwarePart(C,c,comps);
@@ -393,7 +394,12 @@ function hardwarePlan(C, comps, b) {
       if(c.type==='joint') { const center=p.center??1500,scale=p.usPerRad??(500/(Math.PI/4)); if(!Number.isFinite(center) || center<800 || center>2200 || !Number.isFinite(scale) || Math.abs(scale)<100 || Math.abs(scale)>2000) errors.push(c.name+': invalid servo pulse calibration');servoConfigs.push({center,scale}); }
     } else if (p.board === b.id && !sensorTypeOf(c)) warnings.push(c.name + ': its type (' + sensorTypeId(c) + ') isn\'t installed: left unwired');
     else if (p.board === b.id) {
-      if (c.kind === 'dev') warnings.push(c.name + ': simulation only: the firmware has no driver for it yet (on the drone, s.dev.' + (typeof devName === 'function' ? devName(c.name) : 'its name') + ' stays null)');
+      if (c.kind === 'dev') {
+        const dv = sensorDrivers(c)[p.driver] || {};
+        if (typeof dv.code !== 'string') warnings.push(c.name + ': simulation only: the firmware has no driver for it yet (on the drone, s.dev.' + (typeof devName === 'function' ? devName(c.name) : 'its name') + ' stays null)');
+        else if (b.id !== core?.id) errors.push(c.name + ': its driver runs in the flight program: wire it to the flight-core board');
+        else { if (!(dv.addresses || []).includes(p.address)) errors.push(c.name + ': address is not supported by the chosen driver'); devAt.push([c.name, p.address]); }
+      }
       else if (sensors[c.kind]) errors.push(c.name + ': real firmware supports one sensor per kind on this bus');
       if (c.kind !== 'dev') sensors[c.kind] = { ...p, name:c.name, stype:sensorTypeId(c), bus:(sensorTypeOf(c)||{}).bus, matrix: typeof knownMount==='function'?knownMount(c):[1,0,0,0,1,0,0,0,1] };
       if(p.driver==='custom') warnings.push(c.name+': rebuild firmware with this board’s exported custom_sensors.h before installation');
@@ -429,6 +435,10 @@ function hardwarePlan(C, comps, b) {
       if (addresses.has(s.address)) errors.push('Two sensors use the same I²C address');
       addresses.add(s.address);
     }
+  }
+  for (const [name, a] of devAt) {   // (devices with drivers in code: their own addresses, on the same bus)
+    if (addresses.has(a)) errors.push(name + ': another sensor uses I²C address 0x' + a.toString(16));
+    addresses.add(a);
   }
   if (profile && b.tasks.includes('core')) {
     try { checkBoardWiring({...profile,i2c:[bus.sda,bus.scl]},motors.join(','),servos.join(','),motors.length,servos.length); } catch(e) { errors.push(e.message); }

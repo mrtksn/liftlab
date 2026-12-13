@@ -93,6 +93,23 @@ static int custom_write(int addr,int reg,int value) {
 #include "custom_sensors.h"
 
 static SemaphoreHandle_t bus_lock;   /* the scan (link task) against a power cycle (sensor task) taking the bus down */
+/* The bus for the devices' drivers in the flight program (rt_core.h rt_core.bus): one transfer, from the runtime's loop.
+ * It waits for nothing: while a scan or a power cycle has the bus, the transfer fails (the driver reads nothing), and a
+ * chip that holds the bus gets 2 ms. */
+int hw_dev_xfer(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr) {
+  (void)ctx;
+  if (addr < 8 || addr > 119 || reg < -1 || reg > 255) return -1;
+  if (bus_lock && xSemaphoreTake(bus_lock, 0) != pdTRUE) return -1;
+  int r = -1;
+  if (imu_i2c_bus) {
+    i2c_master_dev_handle_t d = add((uint8_t)addr);
+    if (d && nw > 0) r = i2c_master_transmit(d, wr, (size_t)nw, 2) == ESP_OK ? 0 : -1;
+    else if (d && nr > 0 && reg >= 0) { const uint8_t r8 = (uint8_t)reg; r = i2c_master_transmit_receive(d, &r8, 1, rd, (size_t)nr, 2) == ESP_OK ? 0 : -1; }
+    else if (d && nr > 0) r = i2c_master_receive(d, rd, (size_t)nr, 2) == ESP_OK ? 0 : -1;
+  }
+  if (bus_lock) xSemaphoreGive(bus_lock);
+  return r;
+}
 static int i2c_scan(char *out, int n);
 int hw_i2c_scan(char *out, int n) {
   if (bus_lock) xSemaphoreTake(bus_lock, portMAX_DELAY);

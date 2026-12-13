@@ -162,6 +162,8 @@ function typeErrors(what, t) {
       if (typeof t.model !== 'string' || t.model.length > 20000) e.push('model: rn code, up to 20000 characters');
       else if (typeof sensorModelErrors === 'function') e.push(...sensorModelErrors(t));
     }
+    if (typeof sensorDriverErrors === 'function') e.push(...sensorDriverErrors(t));
+    if (t.kind !== 'dev' && Object.values(t.drivers || {}).some(d => d && d.code != null)) e.push('drivers: a driver in code is for a device of its own (its outputs) for now');
     if (t.pins != null) {
       if (!Array.isArray(t.pins)) e.push('pins: a list');
       else { const seen = new Set(); for (const p of t.pins) {

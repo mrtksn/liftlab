@@ -73,6 +73,11 @@ const RN_OPS = [
   ['LOGV', 'iii', [[1, 'r', '$2']]],                             // LOGV site tbl n: a log() line
   ['TRACE', 'iii', [[1, 'r', '$2']]],                            // TRACE site tbl n: a function's call (its arguments) or return
   ['TRIG', 'i'],                                                 // TRIG site: trace() in the program: trace this step
+  // A device's bus (a sensor type's driver, docs/types.md "Drivers"): the runner hands these to its bus hook, if one is
+  // set; without one, or for an address, register or byte that isn't a whole number in range, a read gives no bytes
+  // and a write 0. addr: 0–127; reg: 0–255, or −1 (a read with no register first).
+  ['I2CR', 'iaai', [[0, 'w', 'N3']]],                            // I2CR list addr reg n: n bytes into a list of n (none: length 0)
+  ['I2CW', 'daii', [[2, 'r', '$3']]],                            // I2CW d addr src n: send n bytes; d = 1 sent, 0 not
 ];
 const RN_VKIND = { add: 0, sub: 1, mul: 2, div: 3, rsub: 4, rdiv: 5 };
 // Operand positions of each view: [register, offset, stride, write?].
