@@ -82,8 +82,8 @@ function upWhyNot(L) {
 
 /* ── the button ── */
 function upButton() {
-  return UI.button({ class: 'btn sm up-btn', id: 'upBtn', type: 'button', 'data-focus-key': 'up-btn', onclick: upOpen },
-    el('span', { text: 'Upload' }), el('span', { class: 'up-count', id: 'upCount', hidden: true }));
+  return UI.button({ class: 'btn primary up-btn', id: 'upBtn', type: 'button', 'data-focus-key': 'up-btn', onclick: upOpen },
+    el('span', { class: 'up-arrow', 'aria-hidden': 'true', text: '↑' }), el('span', { text: 'Upload' }), el('span', { class: 'up-count', id: 'upCount', hidden: true }));
 }
 function upRender() {
   const now = performance.now(); UP.t = now;

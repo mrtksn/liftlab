@@ -904,7 +904,7 @@ html.phone .work.world-view .view{height:calc(100dvh - var(--world-header-height
 #editorTabs #tabAir{flex-grow:1.25}
 #editorTabs #tabAi{flex-grow:.65}
 
-/* Computers: compact inventory and assignments;
+/* Computers: compact inventory and assignments; detail controls live in dialogs. */
 .computer-card{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-6);padding:var(--space-12);cursor:pointer;min-width:0}
 .computer-card:hover{border-color:var(--line-strong)}
 .computer-card:focus-visible{outline:var(--focus-width) solid var(--accent);outline-offset:var(--focus-offset)}
@@ -1130,9 +1130,16 @@ html.phone .part-import-panel,html.phone .world-panel.animation-panel{position:f
 .tag-power{color:var(--bad)}
 .tag-wire{color:var(--ink-2)}
 .tag-duty{color:var(--muted)}
-.comp-viewbar{margin-top:var(--space-8);align-items:center}
-.comp-viewbar .seg{margin-left:auto}
-.up-btn{display:inline-flex;align-items:center;gap:var(--space-5)}
+/* Computers' toolbar: what to add and what to see on the left; the 3D view and putting it on the drone on the right.
+ * Every control one height; Upload the one primary action. */
+.comp-viewbar{margin-top:var(--space-8);align-items:center;gap:var(--space-6)}
+.comp-viewbar .btn,.comp-viewbar .seg button{min-height:32px;padding-block:0;font-size:var(--text-sm)}
+.comp-viewbar .btn{display:inline-flex;align-items:center;gap:var(--space-5)}
+.comp-viewbar-end{display:inline-flex;align-items:center;gap:var(--space-6);margin-left:auto}
+.up-btn{display:inline-flex;align-items:center;gap:var(--space-5);font-weight:600}
+.up-arrow{font-weight:700;line-height:1}
+.up-btn.primary:disabled{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 30%,transparent);color:color-mix(in srgb,var(--accent) 75%,var(--muted));opacity:1}
+.btn.primary .up-count{background:var(--accent-ink);color:var(--accent)}
 .up-count{min-width:1.4em;padding:0 var(--space-4);border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:var(--text-xs);font-weight:700;line-height:1.5;text-align:center}
 .up-btn.is-busy{opacity:.7}
 .up-list{display:grid;gap:var(--space-6);margin:var(--space-8) 0}
@@ -1575,8 +1582,17 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .speeds-tab{width:100%;margin-bottom:var(--space-12);border-collapse:collapse}.speeds-tab th{font-weight:500;text-align:left;padding:var(--space-3) var(--space-4) var(--space-3) 0}.speeds-tab td{padding:var(--space-2) var(--space-4) var(--space-2) 0}.speeds-tab input{width:88px}
 /* Detailed settings (ui-components.js MORE): a card's less-used fields wait hidden until the dialog lends them */
 .more-f:not(.in-more){display:none!important}
-.more-dialog{width:min(560px,calc(100vw - 32px))}
+.more-dialog{width:min(560px,calc(100vw - 32px));--ctl-w:220px}
+.more-dialog section{display:flex;flex-direction:column;gap:var(--space-8)}
 .more-dialog section+section{border-top:1px solid var(--line);padding-top:var(--space-12)}
+.more-dialog .dialog-toolbar{margin-bottom:var(--space-6)}
+.more-dialog p{margin:0}
+.more-tag{margin-right:var(--space-6);font-family:var(--f-display);font-size:var(--text-xs);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.more-about{margin-top:var(--space-4)}
+.more-about>p{margin-top:var(--space-6)}
+/* a card's (or the dialog's) headings within its fields: a rule and some air above */
+.comp-body>.lbl,.more-dialog section>.lbl{display:block;margin-top:var(--space-6);padding-top:var(--space-10);border-top:1px solid var(--line)}
+.comp-body>.lbl:first-child,.more-dialog section>.lbl:first-child,.more-dialog section>h3+.lbl{margin-top:0;padding-top:0;border-top:0}
 .more-dialog .hw-advanced,.more-dialog .fold{margin:var(--space-8) 0}
 .more-btn{margin-top:var(--space-8)}
 /* Device library (type-library-ui.js) */

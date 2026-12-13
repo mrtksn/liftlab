@@ -375,7 +375,7 @@ function rtLogMessage(R, site, step, text, source) {
   globalThis.liftlabConsole?.write(/refused|can't|cannot/i.test(text) ? 'warning' : 'info', source, text, { step, file: site.file, line });   // (a refusal is news)
 }
 // The runtime the page shows: the real drone's while connected (drone-link.js), else the simulator's
-const rtNow = () => typeof rtShown === 'function' ? rtShown() : brt.rt;
+const rtNow = () => typeof rtShown === 'function' ? rtShown() : typeof brt !== 'undefined' ? brt.rt : null;   // (null: before drone-context.js has loaded)
 // The console's line for the program: one when its state changes (from the runtime's flags, with the runtime's own
 // reason), after it has held for a moment (its reason comes a little after its flags). A change the page asked for
 // (Run, Stop, Esc, the motor test: rtExpect) says nothing; neither do the moments the drone isn't heard.

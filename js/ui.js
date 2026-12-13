@@ -194,7 +194,9 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
   const pushSel = () => selectF(c, 'push', 'Prop', [['false', 'Pulls (tractor)'], ['true', 'Pushes (pusher)']], rerender);
   const rerender = () => keepFocus(() => { for (const n of document.querySelectorAll(`[data-id="${c.id}"]`)) n.replaceWith(compCard(c, n.dataset.only ? { only: n.dataset.only, bare: true } : undefined)); moreSync(); });
   if (c.type === 'motor') {
-    b.append(pos, slider(c, 'tilt'), slider(c, 'az'), slider(c, 'tmax'), slider(c, 'prop'), pushSel(), spinSel(), selectF(c, 'pitch', 'Blade pitch', [['fixed', 'Fixed: speed sets thrust'], ['collective', 'Collective: governed speed, pitch sets thrust']]), slider(c, 'tau'), slider(c, 'fm'), propInfo(c), slider(c, 'mass'), slider(c, 'health'), checkF(c, 'healthKnown', 'Controller knows the health'),
+    b.append(el('span', { class: 'lbl', text: 'Placement' }), pos, slider(c, 'tilt'), slider(c, 'az'),
+      el('span', { class: 'lbl', text: 'Motor and prop' }), slider(c, 'tmax'), slider(c, 'prop'), spinSel(), pushSel(), selectF(c, 'pitch', 'Blade pitch', [['fixed', 'Fixed: speed sets thrust'], ['collective', 'Collective: governed speed, pitch sets thrust']]), slider(c, 'tau'), slider(c, 'fm'), propInfo(c),
+      el('span', { class: 'lbl', text: 'Mass and health' }), slider(c, 'mass'), slider(c, 'health'), checkF(c, 'healthKnown', 'Controller knows the health'),
       el('span', { class: 'lbl', text: 'Heat, sensing and failure' }),
       checkF(c, 'tsens', 'Temperature sensor on the motor'), checkF(c, 'telem', 'ESC telemetry (reports rpm and current)'),
       slider(c, 'tmaxC'), slider(c, 'cool'), checkF(c, 'failHeat', 'Overheating damages it'),
@@ -256,9 +258,10 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
       el('p', { class: 'hint', text: 'A hook, gripper or electromagnet that a board running the Cargo task opens and closes (Computers tab). Half open, what it holds falls; closed again, it holds whatever loose thing has its top within reach of the hook, snapped under it. The buttons on the view (G) send the command, up the radio when the drone has one.' }));
   } else if (c.type === 'sensor') {
     const T = sensorTypeOf(c);
-    if (T) b.append(...sensorFields(c, T, pos));
-    if (T && T.model && typeof sensorReadout === 'function') b.append(sensorReadout(c));   // (its own model: what it reads now, or why not)
-    else b.append(el('p', { class: 'hint bad core-f', text: 'Its type (' + (c.stype || c.kind) + ') isn\'t installed: add it to the library to edit it.' }), pos);
+    if (T) {
+      b.append(...sensorFields(c, T, pos));
+      if (T.model && typeof sensorReadout === 'function') b.append(sensorReadout(c));   // (its own model: what it reads now, or why not)
+    } else b.append(el('p', { class: 'hint bad core-f', text: 'Its type (' + (c.stype || c.kind) + ') isn\'t installed: add it to the library to edit it.' }), pos);
     b.append(physF(slider(c, 'smass')), physF(checkF(c, 'known', T && T.known || 'Controller knows the position')));
   } else {
     b.append(el('p', { class: 'hint', text: 'Attachment point:' }), pos, slider(c, 'cable'), slider(c, 'mass'), checkF(c, 'known', 'Controller knows the static load'));
@@ -269,7 +272,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
   }
   { const m = physF(partMassFields(c)); if (c.model) m.classList.add('core-f'); b.append(m); }   // (an imported model's mounting points are set as it goes on: in view)
   partTagCore(c, b);
-  if (!only && b.querySelector(':scope>.more-f')) b.append(el('div', { class: 'core-f dactions' }, moreButton(() => c.name, () => [...document.querySelectorAll(`[data-id="${c.id}"]`)], 'more-' + c.id)));
+  if (!only && b.querySelector(':scope>.more-f')) b.append(el('div', { class: 'core-f dactions' }, moreButton(() => ({ tag: tagOf(c), name: c.name }), () => [...document.querySelectorAll(`[data-id="${c.id}"]`)], 'more-' + c.id)));
   // Computers splits it: its own settings in view ('part', with every detailed one for the dialog), its core
   // physical ones behind Edit physical properties ('phys')
   if (only) for (const n of [...b.children]) { const phys = n.classList.contains('phys-f'), more = n.classList.contains('more-f'); if (only === 'phys' ? !phys || more : phys && !more) n.remove(); }

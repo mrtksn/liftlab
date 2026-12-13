@@ -94,6 +94,7 @@ try{
  // Sensor drivers and shared I2C bus live in device and owning board views; a sensor's own part settings are there too.
  await device(imu).click();   // the sensor's own settings in view, its physical ones (place, mount, mass) behind the button
  assert(await page.locator('#f-'+imu+'-rateImu-n').isVisible(),'The sensor\'s core settings are hidden');
+ assert(!/isn't installed/.test(await page.locator('#compDetail').innerText()),'A built-in sensor is called not installed');
  // the rest under Detailed settings: lent to a dialog, live there, and given back when it closes
  assert(!await page.locator('#f-'+imu+'-gyroNoise-n').isVisible(),'A detailed setting shows on the card');
  await page.locator('#compDetail .more-row button').click();assert(await page.locator('#moreDlgBody #f-'+imu+'-gyroNoise-n').isVisible()&&await page.locator('#moreDlgBody .hw-advanced').first().isVisible(),'Detailed settings misses the sensor\'s fields');
@@ -267,6 +268,22 @@ try{
  await page.evaluate(()=>UI_PANELS.editor.select('air'));assert(await page.evaluate(()=>!bench.on&&!editMode&&running));
  await page.evaluate(()=>{running=false;UI_PANELS.editor.select('form');});await page.locator('#benchDone').click();assert(await page.evaluate(()=>!bench.on&&!editMode&&!running));
  await page.locator('#benchInspect').click();assert(await page.evaluate(()=>bench.on&&!running));
+ // One toolbar row, every control one height; Upload the primary action, last
+ const bar=await page.evaluate(()=>[...document.querySelectorAll('.comp-viewbar button')].filter(b=>b.offsetParent).map(b=>({id:b.id,h:Math.round(b.getBoundingClientRect().height),top:Math.round(b.getBoundingClientRect().top),primary:b.classList.contains('primary')})));
+ assert(new Set(bar.map(b=>b.h)).size===1&&new Set(bar.map(b=>b.top)).size===1,'Toolbar controls differ: '+JSON.stringify(bar));
+ assert.deepStrictEqual(bar.filter(b=>b.primary).map(b=>b.id),['upBtn']);assert.strictEqual(bar.at(-1).id,'upBtn');
+ // Tuning & calibration: the tuning first, Calibration after it with the program's calibration values; Find searches both
+ await page.evaluate(()=>UI_PANELS.editor.select('tuning'));await page.locator('#calSec').waitFor();
+ assert(await page.evaluate(()=>{const p=document.getElementById('paneTuning'),cal=p.querySelector('#calSec');return [...p.querySelectorAll('.sw-group')].every(g=>g.compareDocumentPosition(cal)&Node.DOCUMENT_POSITION_FOLLOWING)&&!p.querySelector('.sw-group[data-tag="Calibration"]');}),'Calibration is not after the tuning');
+ await page.locator('#tuneFind').fill('compass');
+ assert(await page.evaluate(()=>{const p=document.getElementById('paneTuning');return !p.querySelector('#calSec').hidden&&!p.querySelector('#compassCalFold').hidden&&p.querySelector('#sensorCalFold').hidden;}),'Find misses a calibration step');
+ await page.locator('#tuneFind').fill('');
+ // A motor's card and its Detailed settings: headed groups, long explanations folded under About, kind and name in the title
+ await page.evaluate(()=>UI_PANELS.editor.select('air'));await page.locator(`#paneAir [data-id="${motor}"] .comp-head`).click();await page.locator('#more-'+motor).click();
+ const dlg=await page.evaluate(()=>{const d=document.getElementById('moreDlg');return {tag:d.querySelector('#moreDlgTitle .more-tag')?.textContent,heads:[...d.querySelectorAll('#moreDlgBody section>.lbl')].map(x=>x.textContent),about:d.querySelectorAll('#moreDlgBody .more-about>p').length,longOut:[...d.querySelectorAll('#moreDlgBody section>p.hint:not(.derived)')].filter(p=>p.textContent.length>MORE_ABOUT_LEN).length};});
+ assert.strictEqual(dlg.tag,'Motor');assert.deepStrictEqual(dlg.heads,['Motor and prop','Mass and health','Heat, sensing and failure']);assert(dlg.about>=2&&!dlg.longOut,'Long explanations not under About: '+JSON.stringify(dlg));
+ await page.locator('#moreDlgDone').click();assert(await page.locator(`#paneAir [data-id="${motor}"] .comp-body>.more-f`).count()>0,'Detailed fields not given back');
+ await page.evaluate(()=>UI_PANELS.editor.select('form'));
  // Install/export opens from the board's own settings.
  await board(pi).click();
  // Install/export remains the full existing guide, with actual per-board config/program files.

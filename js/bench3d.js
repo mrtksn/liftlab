@@ -317,7 +317,7 @@ function benchBarSync() {
   const wiring = !!(bench.view && bench.view.kind === 'wiring');
   bar.querySelectorAll('[data-bench-mode]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.benchMode === 'wiring') === wiring)));
   const msg = $('#benchMsg'); if (msg) msg.textContent = bench.on ? benchMessage() : '';
-  const inspect = $('#benchInspect'); if (inspect) { inspect.setAttribute('aria-pressed', String(bench.on)); inspect.textContent = bench.on ? 'Back to flying' : 'Inspect in 3D'; }
+  const inspect = $('#benchInspect'); if (inspect) { inspect.setAttribute('aria-pressed', String(bench.on)); inspect.title = bench.on ? 'Back to watching the flight' : 'Show the electronics pulled apart in the view'; }
 }
 function benchMessage() {
   const v = bench.view;

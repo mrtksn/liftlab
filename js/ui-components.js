@@ -146,7 +146,10 @@ function numField(id, d, get, set) {
   const why = el('span', { class: 'field-why' });
   const ends = d.ends ? el('div', { class: 'ends', id: id + '-ends' }, el('span', { text: d.ends[0] }), el('span', { text: d.ends[1] })) : null;
   if (ends) rng.setAttribute('aria-describedby', id + '-ends');
-  const node = el('div', { class: 'field' }, el('label', { for: id, text: d.label }), el('span', { class: 'numwrap' }, note, num, el('span', { class: 'unit', text: d.u })), rng, ends, why);
+  // (a trait the flight program is never told, marked "· hidden" in its label: a badge)
+  const hid = / · hidden$/.test(d.label), lab = el('label', { for: id, text: hid ? d.label.slice(0, -9) : d.label });
+  if (hid) lab.append(el('span', { class: 'tag-hidden', title: 'The flight program is never told this: how the real part differs, for it to learn', text: 'hidden' }));
+  const node = el('div', { class: 'field' }, lab, el('span', { class: 'numwrap' }, note, num, el('span', { class: 'unit', text: d.u })), rng, ends, why);
   // switched off (not used here), with the reason under it
   const setOff = (off, txt = '') => { off = !!off; if (num.disabled === off && why.textContent === (off ? txt : '')) return; node.classList.toggle('off', off); num.disabled = rng.disabled = off; setText(why, off ? txt : ''); };
   return { node, refresh, setOff };
@@ -269,7 +272,7 @@ function moreDialog() {
   let d = document.getElementById('moreDlg'); if (d) return d;
   const body = el('div', { id: 'moreDlgBody' });
   d = el('dialog', { id: 'moreDlg', class: 'ask parts-dialog more-dialog', 'aria-labelledby': 'moreDlgTitle' },
-    el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'moreDlgTitle' }), UI.button({ class: 'btn', id: 'moreDlgDone', onclick: () => { moreGiveBack(); d.close(); } }, 'Done')), body);
+    el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'moreDlgTitle' }), UI.button({ class: 'btn primary', id: 'moreDlgDone', onclick: () => { moreGiveBack(); d.close(); } }, 'Done')), body);
   d.addEventListener('close', moreGiveBack);
   document.body.append(d); return d;
 }
@@ -280,6 +283,7 @@ function moreGiveBack() {
 }
 // Where a lent field shows in the dialog: under the heading of the section it came from.
 const moreGroupOf = ph => { const p = ph.parentElement, s = p && p.closest('[data-more-group],.dsec'); return !s ? '' : s.dataset.moreGroup ?? (s.querySelector(':scope>.dsec-h')?.textContent || ''); };
+const MORE_ABOUT_LEN = 120;   // (an explanation longer than this, in characters, is folded away in the dialog)
 function moreSync() {
   const d = document.getElementById('moreDlg'); if (!d || !d.open || !MORE.scope) return;
   const body = document.getElementById('moreDlgBody');
@@ -290,16 +294,21 @@ function moreSync() {
     const title = moreGroupOf(ph);
     let g = [...body.children].find(s => s.dataset.g === title);
     if (!g) { g = el('section', { 'data-g': title }, title ? el('h3', { text: title }) : null); body.append(g); }
-    const next = MORE.lent.find(x => x.g === g && ph.compareDocumentPosition(x.ph) & Node.DOCUMENT_POSITION_FOLLOWING);
-    g.insertBefore(n, next ? next.node : null); MORE.lent.push({ node: n, ph, g });
+    // a long explanation goes into the section's About, folded, at its end; the fields stay together
+    const about = n.matches('p.hint:not(.derived)') && n.textContent.length > MORE_ABOUT_LEN;
+    const box = !about ? g : g.querySelector(':scope>.more-about') || g.appendChild(UI.details({ class: 'fold more-about', title: 'About' }));
+    const next = MORE.lent.find(x => x.box === box && ph.compareDocumentPosition(x.ph) & Node.DOCUMENT_POSITION_FOLLOWING);
+    box.insertBefore(n, next ? next.node : about ? null : g.querySelector(':scope>.more-about')); MORE.lent.push({ node: n, ph, g, box });
   }
+  for (const a of body.querySelectorAll('.more-about')) if (!a.querySelector(':scope>p')) a.remove();
   for (const g of [...body.children]) if (!MORE.lent.some(x => x.g === g)) g.remove();
   if (!body.children.length) body.append(el('section', { 'data-g': '' }, el('p', { class: 'hint', text: 'Nothing more to set.' })));
 }
 // scope(): the elements whose more-f fields the dialog shows (looked up again after every redraw).
 function moreOpen(title, scope) {
   const d = moreDialog(); moreGiveBack();
-  document.getElementById('moreDlgTitle').textContent = title;
+  const h = document.getElementById('moreDlgTitle');   // title: text, or { tag, name }: the kind of part, muted, then its name
+  if (title && typeof title === 'object') h.replaceChildren(el('span', { class: 'more-tag', text: title.tag }), document.createTextNode(title.name)); else h.textContent = title;
   MORE.scope = scope; if (!d.open) d.showModal(); moreSync();
   MORE.obs = new MutationObserver(recs => { if (recs.some(r => [...r.addedNodes, ...r.removedNodes].some(n => n.nodeType === 1))) moreSync(); });
   MORE.obs.observe(document.body, { childList: true, subtree: true });

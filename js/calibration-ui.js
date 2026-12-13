@@ -135,7 +135,7 @@ function calSectionEl() {
   CAL.cards = new Map();
   CAL.sec = UI.section({ class: 'sec', id: 'calSec' }, el('h2', {}, document.createTextNode('Calibration '), el('small', { id: 'calSecCount' })),
     el('p', { class: 'hint', text: 'Measure the drone instead of typing it in. Results go into the design, its program and the simulator. In order.' }),
-    el('div', { id: 'calCards' }), el('div', { id: 'calUpload' }),
+    el('div', { id: 'calCards' }), el('div', { id: 'calProgram' }), el('div', { id: 'calUpload' }),
     UI.details({ class: 'fold', title: [el('span', { text: 'What still needs a ruler and a scale' })] },
       el('p', { class: 'hint', text: 'Turning the drone by hand shows directions exactly, but not distances: a part 2 cm further out changes the readings less than the hand\'s own sway. So the motors\' spacing, where the sensors sit and the weight stay in Airframe, measured with a ruler and a scale.' })));
   return CAL.sec;

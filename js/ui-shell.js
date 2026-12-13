@@ -20,9 +20,9 @@ const EDITOR_TABS = [
     key: "tuning",
     id: "tabTuning",
     panel: "paneTuning",
-    label: "Tuning",
+    label: "Tuning & calibration",
     icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h8m4 0h2M3 10h2m4 0h8M3 15h6m4 0h4"/><circle cx="13" cy="5" r="1.9"/><circle cx="7" cy="10" r="1.9"/><circle cx="11" cy="15" r="1.9"/></svg>`,
-    title: "Tune the flight program: its gains, filters and constants",
+    title: "Tune the flight program (its gains, filters and constants) and calibrate the drone's sensors",
   },
   {
     key: "navigation",

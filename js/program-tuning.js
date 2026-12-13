@@ -1,5 +1,5 @@
 'use strict';
-// The Tuning tab: the flight program's knobs and constants, grouped by its panel's tags (rt-program.js rtTagged; the
+// The Tuning & calibration tab: the flight program's knobs and constants, grouped by its panel's tags (rt-program.js rtTagged; the
 // tags with "tab": "tuning", and every constant). A slider works at once, in flight too; the Save beside it makes where
 // it stands the value it starts from. A constant is part of the program: saved, the program goes to the drone again (on the
 // ground), and the simulator starts again. Filters: what shakes the gyro and what the filters leave of it, from a
@@ -31,10 +31,14 @@ function tuningBuild(pane, R, pr) {
   pane.textContent = ''; TUNE_UI.drawn = '';
   const head = UI.section({ class: 'sec', id: 'tuneHeadSec' }, el('h2', {}, document.createTextNode('Tuning '), el('small', { text: !pr ? '' : R && R.drone ? 'the drone' : 'the simulator' })));
   pane.append(head);
-  if (typeof calSectionEl === 'function') { pane.append(calSectionEl()); calRender(); }   // (Calibration: before tuning, and kept through rebuilds)
-  if (!pr) { head.append(el('p', { class: 'tune-note', text: 'This design has no flight program, so there is nothing to tune here. Write one in the FC lab (the tab at the top).' })); return; }
+  // Calibration after the tuning (what's changed often first), with the program's own calibration values in it; it's
+  // made once and kept through rebuilds (calibration-ui.js)
+  const calSec = typeof calSectionEl === 'function' ? calSectionEl() : null, calBox = calSec && calSec.querySelector('#calProgram');
+  calBox?.replaceChildren();
+  const tail = () => { if (calSec) { pane.append(calSec); calRender(); } };
+  if (!pr) { tail(); head.append(el('p', { class: 'tune-note', text: 'This design has no flight program, so there is nothing to tune here. Write one in the FC lab (the tab at the top).' })); return; }
   const panel = (() => { try { return rtPanel(pr.panel); } catch (e) { return null; } })();
-  if (!R || !panel) { head.append(el('p', { class: 'tune-note', text: panel ? `The program isn't running: ${(runtimeState() || ['', 'not started'])[1]}` : 'The program\'s panel has a mistake in it.' }), UI.button({ class: 'btn', type: 'button', text: 'Open the FC lab', onclick: () => openFcLab({ file: '#panel' }) })); return; }
+  if (!R || !panel) { tail(); head.append(el('p', { class: 'tune-note', text: panel ? `The program isn't running: ${(runtimeState() || ['', 'not started'])[1]}` : 'The program\'s panel has a mistake in it.' }), UI.button({ class: 'btn', type: 'button', text: 'Open the FC lab', onclick: () => openFcLab({ file: '#panel' }) })); return; }
   TUNE_UI.consts = (() => { try { return JSON.parse(pr.constants || '{}'); } catch (e) { return {}; } })();
   for (const n in TUNE_UI.edits) if (!Object.hasOwn(TUNE_UI.consts, n) || TUNE_UI.edits[n] === TUNE_UI.consts[n]) delete TUNE_UI.edits[n];
   const find = UI.input({ type: 'search', id: 'tuneFind', placeholder: 'Find a setting', 'aria-label': 'Find a setting', value: SW_FIND.q });
@@ -60,9 +64,13 @@ function tuningBuild(pane, R, pr) {
       const list = el('div', { class: 'tune-consts' }, ...g.constants.map(tuningConst));
       body.push(knobs.length ? UI.details({ class: 'tune-more', title: `Constants (${g.constants.length})` }, list) : list);
     }
+    if (calBox && /^calibration$/i.test(g.name) && !knobs.length) {   // (the values a calibration measured: with it)
+      calBox.append(UI.details({ class: 'fold tune-more', title: `Values in the program (${g.constants.length})` }, ...body)); continue;
+    }
     pane.append(swGroup('tuning', g.name, knobs.length > 0, ...body));
   }
   pane.append(UI.section({ class: 'tune-bar', id: 'tuneBar', hidden: '' }));
+  tail();
   tuningFind(pane);
   document.getElementById('airframe').scrollTop = top;
 }
@@ -88,6 +96,17 @@ function tuningFind(pane) {
     for (const r of g.querySelectorAll('[data-find]')) { const ok = !q || all || r.dataset.find.includes(q); r.hidden = !ok; if (ok) here++; }
     g.hidden = !here; n += here; g.showFor(q);
     const more = g.querySelector('.tune-more'); if (more) { const hit = [...more.querySelectorAll('[data-find]')].some(r => !r.hidden); more.hidden = !hit; if (q) more.open = hit; else if (more.dataset.found) more.open = false; more.dataset.found = q && hit ? '1' : ''; }
+  }
+  const cs = pane.querySelector('#calSec');
+  if (cs) {   // calibration: its steps by name, the program's values by name and what they are
+    const all = !!q && 'calibration'.includes(q); let here = 0;
+    for (const d of cs.querySelectorAll('.cal-step')) { const ok = !q || all || d.querySelector('summary').textContent.toLowerCase().includes(q); d.hidden = !ok; if (ok) here++; }
+    for (const m of cs.querySelectorAll('#calProgram .tune-more')) {
+      let hit = 0; for (const r of m.querySelectorAll('[data-find]')) { const ok = !q || all || r.dataset.find.includes(q); r.hidden = !ok; if (ok) hit++; }
+      m.hidden = !hit; if (q) m.open = hit > 0; here += hit;
+    }
+    for (const x of cs.querySelectorAll(':scope > p, :scope > .fold:not(.cal-step), #calUpload')) x.hidden = !!q && !all;
+    cs.hidden = !!q && !here; n += here;
   }
   let none = pane.querySelector('#tuneNone'); if (q && !n) { if (!none) pane.querySelector('#tuneHeadSec').append(el('p', { class: 'tune-note', id: 'tuneNone', role: 'status', text: 'Nothing is called that.' })); } else none?.remove();
 }
