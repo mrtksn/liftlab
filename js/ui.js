@@ -257,6 +257,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
   } else if (c.type === 'sensor') {
     const T = sensorTypeOf(c);
     if (T) b.append(...sensorFields(c, T, pos));
+    if (T && T.model && typeof sensorReadout === 'function') b.append(sensorReadout(c));   // (its own model: what it reads now, or why not)
     else b.append(el('p', { class: 'hint bad core-f', text: 'Its type (' + (c.stype || c.kind) + ') isn\'t installed: add it to the library to edit it.' }), pos);
     b.append(physF(slider(c, 'smass')), physF(checkF(c, 'known', T && T.known || 'Controller knows the position')));
   } else {
@@ -663,6 +664,7 @@ function setTargetOrWorld([which, key, v]) {
 function syncSp() { for (const r of spRefs) r(); }  // keep the target fields in step with flying
 function buildSp() {
   const b = $('#spFields'); b.textContent = '';
+  if (typeof renderWorldFields === 'function') renderWorldFields();
   const target = $('#targetFields'); target.replaceChildren();
   target.append(spSlider('x', 'Target X', -3, 3, 0.1, 'm', setpoint), spSlider('y', 'Target Y', -3, 3, 0.1, 'm', setpoint), spSlider('z', 'Target altitude', 0.3, 5, 0.1, 'm', setpoint),
     spSlider('yaw', 'Target heading', -180, 180, 5, '°', setpoint));

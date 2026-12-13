@@ -183,7 +183,7 @@ class BenchRun {
   run(s, knobs, dt, rec) {
     const A = this.A, f = this.f;
     if (!this.paused) {
-      A.set(s.slice(0, tsize(f.args[1].t)), f.args[1].addr);
+      { const n = tsize(f.args[1].t), v = s.slice(0, n); while (v.length < n) v.push(0); A.set(v, f.args[1].addr); }   // (what the bench doesn't have, s.dev: null)
       for (let i = 0; i < this.nKnobs; i++) A[f.args[2].addr + i] = knobs[i] ?? 0;
       A[f.args[3].addr] = dt;
       this.rec = rec;

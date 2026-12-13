@@ -71,10 +71,10 @@ function motorFieldAt(pos) {
 function advanceVibration(dt) {
   for (const c of actuators()) { const v = vib.get(c.id), st = act.get(c.id); if (v && st) v.ph += 2 * Math.PI * VIB_FREQ * clamp((st.Omega || 0) * propR(c) / 180, 0, 1.3) * dt; }   // follows the prop speed
 }
-function measure(c, rt, dt) {
-  // Each sensor rides on a body of the airframe (the frame, or a servo's output and what's on it) and feels
-  // that body's motion at its own spot: rotation of the frame plus every joint above it, and the
-  // acceleration there including the joints swinging it.
+// Where a sensor is and how it moves: it rides on a body of the airframe (the frame, or a servo's output and what's on
+// it) and feels that body's motion at its own spot: rotation of the frame plus every joint above it, and the
+// acceleration there including the joints swinging it.
+function sensorSpot(c) {
   if (!S.mb || !MB) S.mb = { K: mbKinematics(cat6(S.w, m3v(m3T(qmat(S.q)), S.v))), acc: MB.bodies.map(() => [0, 0, 0, 0, 0, 0]) };
   const K = S.mb.K, b = Math.min(MB.of.get(c.id) || 0, K.v.length - 1), Pr = sub(c.pos, MB.bodies[b].pivot);   // spot on its body, body axes
   const R = qmat(S.q), Rbw = m3m(R, K.Rb[b]);                                    // body b → world
@@ -82,6 +82,14 @@ function measure(c, rt, dt) {
   const vb = K.v[b], wb = top3(vb);
   const P = add(K.ob[b], m3v(K.Rb[b], Pr));                                       // where it is now, frame axes
   const ps = add(S.p, m3v(R, P)), vs = m3v(Rbw, add(bot3(vb), crs(wb, Pr)));      // world position and velocity
+  const Rs = m3m(Rbw, Mt);                                                        // sensor → world
+  return { K, b, Pr, R, Rbw, Mt, MtT, vb, wb, P, ps, vs, Rs, RsT: m3T(Rs) };
+}
+function measure(c, rt, dt) {
+  const X = sensorSpot(c), { K, b, Pr, R, Rbw, MtT, vb, wb, P, ps, vs, Rs, RsT } = X;
+  const T = sensorTypeOf(c);
+  if (T && T.model) { const o = sensorModelSample(c, T, rt, dt, X); return o && sensorModelReading(c.kind, o); }   // its own model (sensor-models.js)
+  if (c.kind === 'dev') return null;   // (a device of its own reads only through its model)
   if (c.kind === 'imu') {
     const ab = S.mb.acc[b] || [0, 0, 0, 0, 0, 0];
     const acl = add(add(bot3(ab), crs(top3(ab), Pr)), crs(wb, add(bot3(vb), crs(wb, Pr))));   // ordinary acceleration of that spot
@@ -96,7 +104,6 @@ function measure(c, rt, dt) {
     const RbT = m3T(K.Rb[b]);   // vibration is described in frame axes
     return imuModel(m3v(MtT, wb), m3v(MtT, fb), { a: m3v(MtT, m3v(RbT, scl(vi.a, c.vib))), w: m3v(MtT, m3v(RbT, scl(vi.w, c.vib))) }, p, rt.st, dt);
   }
-  const Rs = m3m(Rbw, Mt), RsT = m3T(Rs);                                         // sensor → world
   if (c.kind === 'mag') return magModel(m3v(RsT, MAG_EARTH), m3v(MtT, m3v(m3T(K.Rb[b]), scl(motorFieldAt(P), c.interference))), { noise: c.noise, hardIron: c.hardIron, softIron: c.softIron ?? 0.03 }, rt.st);
   if (c.kind === 'tof') {
     const d = terrainRay(ps, m3v(Rs, [0, 0, -1]), c.maxRange);
@@ -135,7 +142,7 @@ function sampleSensors(dt) {
   advanceVibration(dt);
   for (const c of allSensors()) {
     const rt = sens.get(c.id); if (!rt || !onBoard(c) || !cargo.power) continue;   // (it fell off, or nothing powers it: no readings)
-    if(c.kind==='imu' && S.contactImpulse){
+    if(S.contactImpulse && sensorFeelsContact(c)){
       // Integrate every 0.5 ms contact, even on ticks when this IMU does not sample.
       // Sampling only instantaneous spikes would alias support into false free fall.
       const impulse=rt.contactImpulse || {dv:[0,0,0],dw:[0,0,0]};

@@ -533,11 +533,26 @@ function rtShownAttitude(show, mapping = null) {
   if ((!mapping || mapping.yaw != null) && Number.isFinite(fields[yaw])) result.yaw = fields[yaw] * scale;
   return result;
 }
+// The design's own devices (a sensor type with outputs of its own: types.js), as tick gets them: s.dev.<name>, each
+// null until it has a reading. [{ name, outputs: [[key, size]…] }], in the parts' order. In LiftLab, the design's
+// (sensor-models.js rtDesignDevices); in the FC lab, LiftLab's (fc-lab-host.js liftlabLab.devices).
+const RT_S_N = 33, RT_SIN_MAX = 64, RT_DEV_MAX = RT_SIN_MAX - RT_S_N;   // (rt_core.h: s's floats, the room left for s.dev)
+function rtDevicesNow() {
+  if (typeof rtDesignDevices === 'function') return rtDesignDevices();
+  try { const L = typeof window !== 'undefined' && window.parent !== window ? window.parent.liftlabLab : null; return L && L.devices ? L.devices() : []; } catch (e) { return []; }
+}
+function rtDevSig(devs) {
+  const { num, rec, opt, arr } = RT;
+  return rec(Object.fromEntries(devs.map(d => [d.name, opt(rec(Object.fromEntries(d.outputs.map(([k, n]) => [k, n > 1 ? arr(num, n) : num]))))])));
+}
+const rtDevFloats = devs => devs.reduce((n, d) => n + 1 + d.outputs.reduce((m, [, k]) => m + k, 0), 0);
 // tick's signature for a panel.
-function rtSig(panel, withFlow = false) {
+function rtSig(panel, withFlow = false, devs = null) {
   const { num, list, rec, state } = RT;
   const sensors = Object.fromEntries(RT_S_FIELDS);
+  if (devs) withFlow = true;   // (s.dev comes after the flow, as the runtime lays them out)
   if (withFlow) sensors.flow = RT.opt(rec({ stamp: num, rate: RT.arr(num, 2), gyro: RT.arr(num, 3), offset: RT.arr(num, 3), range: num, quality: num }));
+  if (devs) sensors.dev = rtDevSig(devs);
   const knobs = rec(Object.fromEntries(panel.knobs.map(k => [k.name, num])));
   const show = rec(Object.fromEntries(panel.show.map(n => [n, num])));
   return { names: ['st', 's', 'knobs', 'dt'], args: [state(), rec(sensors), knobs, num],
@@ -584,14 +599,14 @@ function rtPiLayoutBytes(L) {
   return new Uint8Array(dv.buffer);
 }
 // The sizes the C runtime checks: floats of s, of the knobs, of the result (and where its parts are in it).
-function rtLayout(panel, withFlow = false) {
-  const sig = rtSig(panel, withFlow);
+function rtLayout(panel, withFlow = false, devs = null) {
+  const sig = rtSig(panel, withFlow, devs);
   return { s: tsize(sig.args[1]), knobs: tsize(sig.args[2]), ret: tsize(sig.ret), outAt: 0, showAt: 1 + RT_OUT_MAX, panicAt: 1 + RT_OUT_MAX + panel.show.length };
 }
 // A still drone on a bench, for the image's self-test.
-function rtSampleS() {
+function rtSampleS(devs = null) {
   return { t: 1, gyro: [0.001, -0.002, 0.0005], acc: [0.05, -0.03, 9.79], imuOk: 1, mag: null, baro: 12.5, baroNew: 0, range: null,
-           vbatt: 11.8, panic: 0, linkAge: 0.05, outputs: 4, flow: null };
+           vbatt: 11.8, panic: 0, linkAge: 0.05, outputs: 4, flow: null, ...(devs ? { dev: Object.fromEntries(devs.map(d => [d.name, null])) } : {}) };
 }
 
 // Compile a project: { files: { tick: src, name: src, … }, panel, constants }. opts.debug (default true): log(),
@@ -613,10 +628,18 @@ function rtCompile(project, opts = {}) {
   const helpers = { ...files }; delete helpers.tick; delete helpers.pi;
   const debug = opts.debug !== false;
   // Keep old images uploadable to old firmware. Retry with the extended ABI when a function reads flow.
-  const compile = withFlow => rnCompileAll({ tick: files.tick }, { tick: rtSig(panel, withFlow) }, { files: helpers, consts: { C: constants || {} }, debug });
-  let P = compile(false);
-  const withFlow = Object.values(P.errors).some(msg => msg.includes('No field "flow"'));
-  if (withFlow) P = compile(true);
+  const compile = (withFlow, devs) => rnCompileAll({ tick: files.tick }, { tick: rtSig(panel, withFlow, devs) }, { files: helpers, consts: { C: constants || {} }, debug });
+  // s as the oldest runtime that runs it takes it: the flow when it reads the flow, the devices when it reads s.dev
+  const lacks = (P, f) => Object.values(P.errors).some(msg => msg.includes(`No field "${f}"`));
+  let P = compile(false, null), withFlow = lacks(P, 'flow'), devs = null;
+  if (withFlow) P = compile(true, null);
+  if (lacks(P, 'dev')) {
+    devs = opts.devices || rtDevicesNow();
+    const n = rtDevFloats(devs);
+    if (!devs.length) return { errors: [{ file: 'tick', line: null, reason: 's.dev: the design has no devices of its own (a sensor type with its own outputs)' }], panel };
+    if (n > RT_DEV_MAX) return { errors: [{ file: 'tick', line: null, reason: `s.dev: the design's devices give ${n} numbers, and the runtime takes ${RT_DEV_MAX}` }], panel };
+    withFlow = true; P = compile(true, devs);
+  }
   for (const [key, msg] of Object.entries(P.errors)) {
     const w = P.where[key] || {};
     errors.push({ file: w.file || key, line: w.line ?? null, reason: w.reason || msg });
@@ -625,7 +648,7 @@ function rtCompile(project, opts = {}) {
   try { rnVerify(P); } catch (e) { return { errors: [{ file: 'tick', line: null, reason: e.message }], panel }; }
   if (P.arenaSize > RT_ARENA_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program needs ${P.arenaSize} numbers of memory; an ESP32's runtime has room for ${RT_ARENA_MAX} at most (fewer or shorter lists)` }], panel };
   if (P.code.length > RT_CODE_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program is ${P.code.length} words of steps; an ESP32's runtime takes ${RT_CODE_MAX} at most (a function called in many places is copied into each)` }], panel };
-  const out = { P, panel, layout: rtLayout(panel, withFlow), errors: [], sites: P.sites, debug };
+  const out = { P, panel, layout: rtLayout(panel, withFlow, devs), devs, errors: [], sites: P.sites, debug };
   if (files.pi != null) {   // the Pi's program: the same functions, its own entry
     const Q = rnCompileAll({ pi: files.pi }, { pi: rtPiSig(panel) }, { files: helpers, consts: { C: constants || {} }, debug });
     for (const [key, msg] of Object.entries(Q.errors)) { const w = Q.where[key] || {}; errors.push({ file: w.file || key, line: w.line ?? null, reason: w.reason || msg }); }
@@ -690,7 +713,7 @@ function rtTooBig(C, im, size) {
 function rtImage(C, opts = {}) {
   const P = C.P, knobs = rtTestKnobs(C.panel);
   let tests = [];
-  try { tests = rnMakeTests(P, [{ key: 'tick', args: [{}, rtSampleS(), knobs, 0.001] }], opts.maxFloats || 600); } catch (e) { tests = []; }
+  try { tests = rnMakeTests(P, [{ key: 'tick', args: [{}, rtSampleS(C.devs), knobs, 0.001] }], opts.maxFloats || 600); } catch (e) { tests = []; }
   const img = rnImage(P, { keys: ['tick'], tests, packState: RT_STATE_MAX });
   return { img, bytes: img.length, tooBig: img.length > RT_IMG_MAX, steps: P.fns.tick.maxSteps, tests: tests.length };
 }
@@ -741,6 +764,7 @@ const RT_S_DOC = {
   imuOk: '1: this IMU sample is new', mag: 'µT, or null without a compass', baro: 'm, pressure altitude, or null', baroNew: '1 on the step a new reading came',
   range: 'm, the rangefinder, or null (−1 out of reach)', vbatt: 'V, the motors\' pack, or 0', panic: '1: the outputs are held safe (what it returns isn\'t sent)',
   linkAge: 's since the last knob frame', outputs: 'the output channels wired',
+  dev: 'the design\'s own devices, by name: each null until it has a reading (on the drone: until a driver reads it)',
   flow: 'the camera\'s flow from the Pi, or null', 'flow.stamp': 's, the camera interval on the program\'s clock', 'flow.rate': 'rad/s, forward and left',
   'flow.gyro': 'rad/s, the chip\'s gyro over the same interval', 'flow.offset': 'm, the camera from the IMU', 'flow.range': 'm, the height it measured with',
   'flow.quality': '0–1', 'flow.age': 's since this reading', 'flow.fresh': '1: a new reading',
@@ -761,7 +785,7 @@ const RT_BUILTINS = [
 function rtCtxFields(prefix, t, out, depth = 0) {
   const tt = t.k === 'opt' ? t.t : t;
   out.push([prefix, tstr(t)]);
-  if (tt.k === 'rec' && depth < 2) for (const [k, f] of Object.entries(tt.f)) rtCtxFields(prefix + '.' + k, f, out, depth + 1);
+  if (tt.k === 'rec' && (depth < 2 || depth < 3 && prefix.startsWith('s.dev.'))) for (const [k, f] of Object.entries(tt.f)) rtCtxFields(prefix + '.' + k, f, out, depth + 1);
   return out;
 }
 // What `file` (a function of the project, or of the library when opts.library) can use, in groups: [[title, [[code,
@@ -772,7 +796,7 @@ function rtContext(project, file, opts = {}) {
   let consts = {}; try { consts = typeof project.constants === 'string' ? JSON.parse(project.constants || '{}') : project.constants || {}; } catch (e) {}
   const files = project.files || {}, groups = [], grp = (name, rows) => { if (rows.length) groups.push([name, rows]); };
   if ((file === 'tick' || file === 'pi') && panel) {
-    const sig = file === 'pi' ? rtPiSig(panel) : rtSig(panel, true), rows = [['st', 'memory between loops: if (st.x == null) st.x = 0', 'st.']];
+    const devs = file === 'pi' ? [] : rtDevicesNow(), sig = file === 'pi' ? rtPiSig(panel) : rtSig(panel, true, devs.length ? devs : null), rows = [['st', 'memory between loops: if (st.x == null) st.x = 0', 'st.']];
     for (const [path, ts] of rtCtxFields('s', sig.args[1], [])) if (path !== 's') rows.push([path, (RT_S_DOC[path.slice(2)] ? RT_S_DOC[path.slice(2)] + ' · ' : '') + ts]);
     for (const k of panel.knobs) rows.push(['knobs.' + k.name, `${k.label !== k.name ? k.label + ' · ' : ''}${k.kind === 'slider' || k.kind === 'pi' ? `${rtFmt(k.min)} to ${rtFmt(k.max)}` : k.kind === 'switch' ? '0 or 1' : '1 while pressed'}${k.from === 'pi' ? ', the Pi sets it' : ''}`]);
     rows.push(['dt', 's since the last call']);

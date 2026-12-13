@@ -393,15 +393,16 @@ function hardwarePlan(C, comps, b) {
       if(c.type==='joint') { const center=p.center??1500,scale=p.usPerRad??(500/(Math.PI/4)); if(!Number.isFinite(center) || center<800 || center>2200 || !Number.isFinite(scale) || Math.abs(scale)<100 || Math.abs(scale)>2000) errors.push(c.name+': invalid servo pulse calibration');servoConfigs.push({center,scale}); }
     } else if (p.board === b.id && !sensorTypeOf(c)) warnings.push(c.name + ': its type (' + sensorTypeId(c) + ') isn\'t installed: left unwired');
     else if (p.board === b.id) {
-      if (sensors[c.kind]) errors.push(c.name + ': real firmware supports one sensor per kind on this bus');
-      sensors[c.kind] = { ...p, name:c.name, stype:sensorTypeId(c), bus:(sensorTypeOf(c)||{}).bus, matrix: typeof knownMount==='function'?knownMount(c):[1,0,0,0,1,0,0,0,1] };
+      if (c.kind === 'dev') warnings.push(c.name + ': simulation only: the firmware has no driver for it yet (on the drone, s.dev.' + (typeof devName === 'function' ? devName(c.name) : 'its name') + ' stays null)');
+      else if (sensors[c.kind]) errors.push(c.name + ': real firmware supports one sensor per kind on this bus');
+      if (c.kind !== 'dev') sensors[c.kind] = { ...p, name:c.name, stype:sensorTypeId(c), bus:(sensorTypeOf(c)||{}).bus, matrix: typeof knownMount==='function'?knownMount(c):[1,0,0,0,1,0,0,0,1] };
       if(p.driver==='custom') warnings.push(c.name+': rebuild firmware with this board’s exported custom_sensors.h before installation');
       for(const P of sensorOwnPins(c)){const g=(p.pins||{})[P.name];
         if(Number.isInteger(g)&&g>=0){if(!sensorPinChoices(b,P.role).includes(g))errors.push(c.name+' '+P.name+': GPIO '+g+(P.role==='adc'?' isn\'t an analog input on '+b.name:P.role==='in'?' can\'t read a signal on '+b.name:' can\'t drive a signal on '+b.name));}
         else if(!P.optional)warnings.push(c.name+': its '+P.name+' pin isn\'t wired');}
       if (c.kind === 'tof') {
         if (!tofBoardSupported(b)) errors.push(c.name + ': assign TOF250 to a Raspberry Pi or the flight-core ESP32');
-      } else if (sensorOnI2c(c) && b.id !== core?.id) errors.push(c.name + ': this sensor driver runs on the flight-core board');
+      } else if (c.kind !== 'dev' && sensorOnI2c(c) && b.id !== core?.id) errors.push(c.name + ': this sensor driver runs on the flight-core board');
       if(c.kind==='fix' && (ESP_PROFILES[b.kind] || !b.tasks.includes('nav'))) errors.push(c.name+': real NMEA GPS needs the navigation Pi');
       if (c.kind === 'flow' && p.driver !== 'picam') warnings.push(c.name + ': simulation only: choose Pi camera for a camera on the navigation\'s Pi');
       if (c.kind === 'flow' && p.driver === 'picam') {

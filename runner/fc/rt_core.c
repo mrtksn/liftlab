@@ -72,7 +72,7 @@ static const char *check_tick(const rn_prog *P, int fi) {
   const rn_fn *f = &P->fn[fi];
   if (f->n_args != 4) return "tick takes st, s, knobs, dt";
   if (f->arg_addr[0] >= 0) return "tick's first input isn't its memory (st)";
-  if (f->arg_size[1] != RT_S_N && f->arg_size[1] != RT_S_BASE) return "tick's s isn't what this runtime gives (another version?)";
+  if (f->arg_size[1] != RT_S_BASE && (f->arg_size[1] < RT_S_N || f->arg_size[1] > RT_SIN_MAX)) return "tick's s isn't what this runtime gives (another version?)";
   if (f->arg_size[2] > RT_KNOB_MAX) return "more knobs than the runtime takes";
   if (f->arg_size[3] != 1) return "tick's dt isn't a number";
   if (f->ret_size < RT_RET_MIN || f->ret_size > RT_RET_MIN + RT_SHOW_MAX) return "tick doesn't return { out, show, panic } as this runtime reads it";
@@ -222,6 +222,9 @@ static void fill_s(rt_core *R, const rt_sensors *S) {
     for (int i = 0; i < 3; i++) s[k++] = v->offset[i];
     s[k++] = v->range; s[k++] = v->quality;
   } else memset(s + k, 0, (RT_S_N - k) * sizeof(float));
+  /* s.dev: the design's own devices, as the board's drivers left them (none: all null) */
+  const int nd = S->n_dev > 0 ? (S->n_dev < RT_DEV_MAX ? S->n_dev : RT_DEV_MAX) : 0;
+  for (int i = 0; i < RT_DEV_MAX; i++) s[RT_S_N + i] = i < nd && fin(S->dev[i]) ? S->dev[i] : 0;
 }
 static void fill_pi(rt_core *R, const rt_pi_in *I) {
   float *s = R->s; int k = 0;

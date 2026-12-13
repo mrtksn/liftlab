@@ -56,8 +56,9 @@ The whole definition is editable below that, as JSON.
 ```
 
 - `id` holds lowercase letters, digits and `-`, starts with a letter, and is at most 32 characters.
-- `kind` is what it measures: `imu`, `mag`, `baro`, `fix`, `flow` or `tof`. The simulation is that quantity's built-in
-  model, driven by your `params`. Models of your own, written in code, come next.
+- `kind` is what it measures: `imu`, `mag`, `baro`, `fix`, `flow`, `tof`, or `dev` (outputs of its own). The
+  simulation is that quantity's built-in model, driven by your `params`, unless the type has a model of its own (Models,
+  below).
 - `bus` is `i2c`, `serial`, `camera` or `none`.
 - `board` is the duty whose board it wires to at first: `core` (the flight controller) or `nav` (the Pi).
 - `fields` are its card's settings. Each field is one of these:
@@ -69,6 +70,7 @@ The whole definition is editable below that, as JSON.
 - `drivers` are the chips the firmware can read for this quantity. Addresses may be ranges written as `"8-119"`. A
   driver with `id: -1` is simulation only.
 - `presets` (optional): named sets of values, as the position fix's GPS / RTK / motion capture.
+- `probes`, `outputs`, `model` (optional; a `dev` needs them): its own model, below.
 - `pins` (optional): the module's pins, `[{ "name": "INT", "role": "in", "optional": true }, …]`. Names are letters,
   digits and `_`, up to 12. Roles:
   - `power`, `ground`, `sda`, `scl`, `tx`, `rx`, `csi`: these follow the board's rails, I²C pair, serial port or camera
@@ -106,6 +108,74 @@ The other boards' figures are typical published ones.
 
 A board of a chip family the firmware doesn't support can't be flown for real. Supporting one means porting the
 firmware to it, once per family.
+
+## Models
+
+A sensor type can bring its own simulation model, written in rn (the flight programs' language). The simulator runs
+it at the sensor's sample rate, after its delay:
+
+```js
+function model(st, p, params, dt) {
+  if (st.h == null) st.h = p.field.humidity;
+  st.h += (p.field.humidity - st.h) * Math.min(1, dt / params.tau);
+  return { humidity: st.h + params.noise * p.noise[0], temperature: p.air.temp };
+}
+```
+
+- `st` is its memory between samples. It starts again when the model changes or fails.
+- `p` is what it senses where it is, in its own axes:
+  - `p.t` (s) and `p.noise`: 8 standard normal draws from the noise seed, so the same seeds give the same readings;
+  - one record for each probe in the type's `probes`:
+    - `motion`: `gyro` (rad/s), `acc` (m/s², specific force), with the motors' vibration;
+    - `magnetic`: the field, Earth's at strength 1 plus the motors';
+    - `pressure`: `alt` (m), `pa`, `wash` (m/s of prop wash);
+    - `position`: `p`, `v` in the world, `sky` (0–1);
+    - `ray`: m along its −z, −1 past 50 m;
+    - `flow`: `rate` (rad/s), `quality`, `range`;
+    - `air`: `speed` (m/s past it), `temp` (°C), `rho`;
+    - `power`: the motors' pack, `volts` and `amps`;
+  - `p.field.<name>` for each `field:<name>` in `probes`: a world field (below).
+- `params` are the part's settings: its type's `params` that are numbers (a switch is 0 or 1).
+- It returns its outputs. An output that isn't a finite number means no reading that time.
+
+A model of a built-in quantity returns that quantity's outputs, and its readings go where the built-in's do. **Write its
+own model** in the Device library starts one:
+
+| measures | returns |
+| --- | --- |
+| motion (IMU) | `gyro[3]`, `accel[3]` |
+| heading (compass) | `mag[3]` |
+| air pressure | `alt` |
+| distance | `range` (−1: none) |
+| optical flow | `flow[2]`, `q`, `range` |
+| position fix | `p[3]`, `v[3]` |
+
+The shipped quantities keep their built-in models, written in JavaScript (js/laws.js); a type without `model` uses
+them.
+
+### Devices of their own
+
+A type whose `kind` is `dev` measures what its model says. It lists its outputs, each a number or 2 or 3 of them:
+
+```json
+"kind": "dev", "probes": ["field:humidity", "air"],
+"outputs": { "humidity": { "unit": "%" }, "temperature": { "unit": "°C" } }, "model": "function model(st, p, params, dt) { … }"
+```
+
+The shipped humidity sensor is one. Its card shows what it reads now, or why it reads nothing.
+
+On the flight controller, `tick` reads a device as `s.dev.<its name>`: the part's name in camelCase, so "Humidity
+sensor 1" is `s.dev.humiditySensor1`. It is null until the device has a reading. The flight controller's devices go in
+the part order and give at most 31 numbers in all: one for each device, plus its outputs. A program that doesn't read
+`s.dev` compiles as before, and runs on older firmware. The firmware has no drivers for these devices yet: on the drone
+they read null.
+
+### World fields
+
+**World settings → Fields** lists named quantities over the world: humidity, a gas, a radio signal. Each is a number or
+a formula of `x`, `y`, `z` (m) and `t` (s), such as `50 + 10 * Math.sin(t / 60)`. A sensor reads one where it is by
+listing `field:<name>` in its probes. A field the world doesn't have reads 0, and the sensor's card says so. Fields
+are the world's: they are kept with it, in map files and in recordings. A new world has `humidity` at 50 %.
 
 ## Calibration
 

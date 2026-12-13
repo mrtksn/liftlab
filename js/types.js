@@ -10,7 +10,15 @@
 // need nothing). Its kind is the quantity it measures, which the simulator's models and the firmware's drivers know:
 // imu, mag, baro, fix, flow, tof.
 const TYPES_SHIPPED = (typeof LL_DEFAULTS !== 'undefined' ? LL_DEFAULTS : require('./defaults-data.js')).types;
-const SENSOR_QUANTITIES = ['imu', 'mag', 'baro', 'fix', 'flow', 'tof'];   // what the simulator can model (sensors.js measure)
+const SENSOR_QUANTITIES = ['imu', 'mag', 'baro', 'fix', 'flow', 'tof', 'dev'];   // what the simulator can model (sensors.js measure; dev: a
+                                                                              // device with outputs of its own, from its model)
+// What a model of a built-in quantity returns (its readings fill that quantity's place: sensors.js readSensors), and
+// what a model may sense: the simulator's probes (sensor-models.js), or a world field (field:<name>).
+const KIND_OUTPUTS = { imu: [['gyro', 3], ['accel', 3]], mag: [['mag', 3]], baro: [['alt', 1]], tof: [['range', 1]], flow: [['flow', 2], ['q', 1], ['range', 1]], fix: [['p', 3], ['v', 3]] };
+const PROBE_NAMES = ['motion', 'magnetic', 'pressure', 'position', 'ray', 'flow', 'air', 'power'];
+const OUT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,23}$/;
+// A sensor type's outputs: [[name, size]…]: its quantity's, or its own (a dev's).
+const typeOutputs = t => t.kind === 'dev' ? Object.entries(t.outputs || {}).map(([k, o]) => [k, (o && o.size) || 1]) : KIND_OUTPUTS[t.kind] || [];
 const TYPE_LAYERS = { builtin: TYPES_SHIPPED, library: { boards: {}, sensors: {} }, design: { boards: {}, sensors: {} } };
 const TYPE_VIEWS = { boardKinds: {}, espProfiles: {}, benchBody: {}, sensorKinds: {}, sensorMass: {}, deviceProfiles: {}, fixQuality: {} };
 const typesTable = name => TYPE_VIEWS[name];
@@ -139,6 +147,21 @@ function typeErrors(what, t) {
       if (!(num(f.min, -1e9, 1e9) && num(f.max, f.min, 1e9))) e.push('fields.' + f.id + ': min and max');
     }
     if (!t.drivers || !Object.keys(t.drivers).length) e.push('drivers: at least one (one with id −1 is simulation only)');
+    if (t.probes != null && (!Array.isArray(t.probes) || t.probes.some(p => !(PROBE_NAMES.includes(p) || /^field:[A-Za-z][A-Za-z0-9_]{0,23}$/.test(p)))))
+      e.push('probes: a list of ' + PROBE_NAMES.join(', ') + ' and field:<name>');
+    if (t.kind === 'dev') {
+      const o = t.outputs;
+      if (!o || typeof o !== 'object' || !Object.keys(o).length) e.push('outputs: what it gives, { name: { unit, size } }');
+      else for (const [k, v] of Object.entries(o)) {
+        if (!OUT_NAME.test(k)) e.push('outputs.' + k + ': a plain name');
+        if (!v || typeof v !== 'object' || (v.size != null && ![1, 2, 3].includes(v.size))) e.push('outputs.' + k + ': size 1, 2 or 3');
+      }
+      if (typeof t.model !== 'string') e.push('model: a device of its own needs a model (rn code: model(st, p, params, dt))');
+    }
+    if (t.model != null) {
+      if (typeof t.model !== 'string' || t.model.length > 20000) e.push('model: rn code, up to 20000 characters');
+      else if (typeof sensorModelErrors === 'function') e.push(...sensorModelErrors(t));
+    }
     if (t.pins != null) {
       if (!Array.isArray(t.pins)) e.push('pins: a list');
       else { const seen = new Set(); for (const p of t.pins) {
@@ -202,4 +225,4 @@ function typeLibraryRemove(k, id, used) {
 }
 if (typeof localStorage !== 'undefined') try { const saved = JSON.parse(localStorage.getItem(TYPE_LIBRARY_KEY) || 'null'); if (saved) typesSetLayer('library', saved); } catch (e) {}
 
-if (typeof module !== 'undefined') module.exports = { PIN_ROLES, PIN_OWN, sensorOwnPins, TYPE_LAYERS, typesAddDesign, typesUsedBy, typeSource, typeLibrarySave, typeLibraryRemove, TYPES_SHIPPED, SENSOR_QUANTITIES, typesTable, typesSetLayer, typeErrors, boardType, sensorType, sensorTypeId, sensorTypeOf, boardLinux, boardLoopHz, boardGpio, sensorOnI2c, expandAddresses };
+if (typeof module !== 'undefined') module.exports = { KIND_OUTPUTS, PROBE_NAMES, typeOutputs, PIN_ROLES, PIN_OWN, sensorOwnPins, TYPE_LAYERS, typesAddDesign, typesUsedBy, typeSource, typeLibrarySave, typeLibraryRemove, TYPES_SHIPPED, SENSOR_QUANTITIES, typesTable, typesSetLayer, typeErrors, boardType, sensorType, sensorTypeId, sensorTypeOf, boardLinux, boardLoopHz, boardGpio, sensorOnI2c, expandAddresses };

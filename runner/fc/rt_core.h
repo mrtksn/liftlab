@@ -37,6 +37,9 @@
  * RT_PI_S_BASE floats, then the flight controller's show values the program reads. */
 #define RT_PI_S_BASE 24
 #define RT_SIN_MAX 64           /* [floats] s, either kind */
+#define RT_DEV_MAX (RT_SIN_MAX - RT_S_N)   /* [floats] s.dev, after RT_S_N: what the design's own devices give (js/rt-program.js
+                                 * rtDevSig: each an opt record, a flag and its outputs). A board with no driver for them
+                                 * leaves n_dev 0: every device reads null. */
 #define RT_LOG_CAP 2048         /* [bytes] log lines waiting for the link (sent every few ms) */
 #define RT_TRACE_CAP 4096       /* [bytes] a traced step (or several) */
 #define RT_SITES 256            /* log lines rate-limited each on its own; the rest share the last bucket */
@@ -61,6 +64,7 @@ typedef struct {
   int have_range; float range;
   int have_flow; rt_flow_sample flow;
   float vbatt;
+  int n_dev; float dev[RT_DEV_MAX];   /* s.dev's floats as laid out (n_dev of them; the rest read 0: null) */
 } rt_sensors;
 
 /* What the Pi's program gets (rt_step_pi). */

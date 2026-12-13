@@ -43,7 +43,7 @@ function typeListView() {
     el('p', { class: 'hint', text: 'Duplicate a type to make your own. Yours stay in this browser and go with every design that uses them.' }),
     sec('sensors', 'Sensors'), sec('boards', 'Boards')];
 }
-const SENSOR_QUANTITY_LABEL = { imu: 'Motion (IMU)', mag: 'Heading (compass)', baro: 'Air pressure', fix: 'Position fix', flow: 'Optical flow', tof: 'Distance' };
+const SENSOR_QUANTITY_LABEL = { imu: 'Motion (IMU)', mag: 'Heading (compass)', baro: 'Air pressure', fix: 'Position fix', flow: 'Optical flow', tof: 'Distance', dev: 'Its own outputs' };
 
 /* ───────── the editor ───────── */
 function typeEdit(k, t, copy) {
@@ -104,7 +104,7 @@ function sensorTypeForm(t, common, size) {
   const kind = UI.choice({ label: 'Measures', id: 'tlib-kind', options: SENSOR_QUANTITIES.map(q => [q, SENSOR_QUANTITY_LABEL[q] || q]), value: t.kind,
     onChange: q => typeSet(d => {   // another quantity: its simulation and drivers are that one's
       const b = JSON.parse(JSON.stringify(base[q]));
-      for (const key of ['kind', 'bus', 'board', 'axes', 'beam', 'known', 'summary', 'hint', 'posHint', 'params', 'fields', 'drivers', 'presets', 'place', 'calibrations', 'pins']) if (b[key] !== undefined) d[key] = b[key]; else delete d[key];
+      for (const key of ['kind', 'bus', 'board', 'axes', 'beam', 'known', 'summary', 'hint', 'posHint', 'params', 'fields', 'drivers', 'presets', 'place', 'calibrations', 'pins', 'probes', 'outputs', 'model']) if (b[key] !== undefined) d[key] = b[key]; else delete d[key];
     }) });
   const rows = (t.fields || []).map(f => {
     const p = f.path && f.path[0], kk = f.k || 1, set = fn => typeSet(d => fn(d.fields.find(x => x.id === f.id)));
@@ -126,10 +126,60 @@ function sensorTypeForm(t, common, size) {
     el('h3', { text: 'Settings' }),
     el('table', { class: 'tlib-table' }, el('thead', {}, el('tr', {}, ...['Setting', 'Default', 'Min', 'Max', '', 'In view'].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
     el('h3', { text: 'Pins' }), sensorPinsTable(t),
+    el('h3', { text: 'Model' }), ...sensorModelForm(t),
     el('h3', { text: 'Calibration' }),
     el('p', { class: 'hint', text: (t.calibrations || []).length ? (t.calibrations || []).map(x => typeof x === 'string' ? (CAL_PROCS[x] ? CAL_PROCS[x].title : x) + ' (built-in)' : x.label + ' (its own)').join(' · ') : 'None.' }),
-    el('p', { class: 'hint', text: 'A calibration of its own: standard controls (steps, a live reading, a timed measurement, values) or its own HTML and JavaScript, run sandboxed. Write them in the definition below (docs/types.md); they show in Tuning → Calibration.' }),
-    el('p', { class: 'hint', text: 'Its simulation is the built-in one for what it measures; models and drivers of your own, in code, come next.' })];
+    el('p', { class: 'hint', text: 'A calibration of its own: standard controls (steps, a live reading, a timed measurement, values) or its own HTML and JavaScript, run sandboxed. Write them in the definition below (docs/types.md); they show in Tuning → Calibration.' })];
+}
+// A starting model of each quantity: what it senses, and its readings from that with the type's noise.
+const MODEL_STARTERS = {
+  imu: [['motion'], 'return { gyro: add(p.motion.gyro, scl([p.noise[0], p.noise[1], p.noise[2]], params.gyroNoise * D2R)),\n           accel: add(p.motion.acc, scl([p.noise[3], p.noise[4], p.noise[5]], params.accNoise)) };'],
+  mag: [['magnetic'], 'return { mag: add(p.magnetic, scl([p.noise[0], p.noise[1], p.noise[2]], params.noise)) };'],
+  baro: [['pressure'], 'return { alt: p.pressure.alt + params.noise * p.noise[0] };'],
+  tof: [['ray'], 'if (p.ray < params.minRange || p.ray > params.maxRange) return { range: -1 };\n  return { range: p.ray + params.rangeNoise * p.noise[0] };'],
+  flow: [['flow'], 'return { flow: [p.flow.rate[0] + params.noise * p.noise[0], p.flow.rate[1] + params.noise * p.noise[1]], q: p.flow.quality, range: p.flow.range };'],
+  fix: [['position'], 'return { p: add(p.position.p, scl([p.noise[0], p.noise[1], p.noise[2]], params.noise)), v: add(p.position.v, scl([p.noise[3], p.noise[4], p.noise[5]], params.velNoise)) };'],
+};
+// Its model: the built-in one for what it measures, or its own in code (sensor-models.js): what it senses, what it gives
+// (a device of its own), the code.
+function sensorModelForm(t) {
+  const own = typeof t.model === 'string', dev = t.kind === 'dev', out = [];
+  if (!dev) out.push(el('div', { class: 'hrow' }, UI.button({ class: 'btn sm', id: 'tlib-model-toggle', text: own ? 'Use the built-in model' : 'Write its own model',
+    onclick: () => typeSet(d => { if (own) { delete d.model; delete d.probes; } else { const [pr, body] = MODEL_STARTERS[d.kind]; d.probes = pr.slice(); d.model = 'function model(st, p, params, dt) {\n  ' + body + '\n}\n'; } }) }),
+    el('span', { class: 'hint', text: own ? '' : 'the built-in ' + (SENSOR_QUANTITY_LABEL[t.kind] || t.kind).toLowerCase() + ' model' })));
+  if (!own) return out;
+  const probes = t.probes || [], fields = probes.filter(p => p.startsWith('field:')).map(p => p.slice(6));
+  const setProbes = fn => typeSet(d => { d.probes = fn((d.probes || []).slice()); });
+  out.push(el('div', { class: 'tlib-probes', role: 'group', 'aria-label': 'What it senses' }, ...PROBE_NAMES.map(n => {
+    const i = UI.input({ type: 'checkbox', id: 'tlib-probe-' + n, title: PROBES[n][1] }); i.checked = probes.includes(n);
+    i.addEventListener('change', () => setProbes(L => i.checked ? [...L, n] : L.filter(x => x !== n)));
+    return el('label', { class: 'check', for: i.id, title: PROBES[n][1] }, i, n);
+  })));
+  const fl = UI.input({ type: 'text', id: 'tlib-fields', value: fields.join(', '), placeholder: 'humidity, gas', spellcheck: 'false' });
+  fl.addEventListener('change', () => setProbes(L => [...L.filter(x => !x.startsWith('field:')), ...fl.value.split(/[,\s]+/).filter(Boolean).map(f => 'field:' + f)]));
+  out.push(UI.field({ label: 'World fields it reads' }, fl));
+  if (dev) {
+    const outs = Object.entries(t.outputs || {}), setOut = fn => typeSet(d => { const L = Object.entries(d.outputs || {}); fn(L); d.outputs = Object.fromEntries(L); });
+    const rows = outs.map(([k, o], i) => {
+      const nm = UI.input({ type: 'text', id: 'tlib-out-' + i, value: k, maxlength: '24', 'aria-label': 'Output ' + (i + 1) + ' name' });
+      nm.addEventListener('change', () => setOut(L => { L[i][0] = nm.value.trim(); }));
+      const un = UI.input({ type: 'text', id: 'tlib-outu-' + i, value: (o && o.unit) || '', maxlength: '12', 'aria-label': k + ' unit' });
+      un.addEventListener('change', () => setOut(L => { L[i][1] = { ...L[i][1], unit: un.value.trim() }; }));
+      const sz = UI.select({ id: 'tlib-outn-' + i, 'aria-label': k + ' size' });
+      for (const n of [1, 2, 3]) { const op = el('option', { value: String(n), text: n === 1 ? 'number' : n + ' numbers' }); if (((o && o.size) || 1) === n) op.selected = true; sz.append(op); }
+      sz.addEventListener('change', () => setOut(L => { const n = +sz.value; L[i][1] = { ...L[i][1] }; if (n > 1) L[i][1].size = n; else delete L[i][1].size; }));
+      return el('tr', {}, el('td', {}, nm), el('td', {}, un), el('td', {}, sz), el('td', {}, UI.button({ class: 'btn sm', 'aria-label': 'Remove ' + k, text: '×', onclick: () => setOut(L => { L.splice(i, 1); }) })));
+    });
+    out.push(el('table', { class: 'tlib-table' }, el('thead', {}, el('tr', {}, ...['Output', 'Unit', '', ''].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
+      el('div', { class: 'hrow' }, UI.button({ class: 'btn sm', id: 'tlib-out-add', text: '+ Output', onclick: () => setOut(L => { let n = 1; while (L.some(([k]) => k === 'out' + n)) n++; L.push(['out' + n, { unit: '' }]); }) })),
+      el('p', { class: 'hint', text: 'On the flight controller, a program reads them as s.dev.<part name>.<output> (null until it has a reading).' }));
+  }
+  const code = UI.textarea({ class: 'code', id: 'tlib-model', rows: 12, spellcheck: 'false', 'aria-label': 'Its model, in rn' }); code.value = t.model;
+  code.addEventListener('change', () => typeSet(d => { d.model = code.value; }));
+  const io = 'p: ' + ['t', 'noise[8]', ...probes.filter(p => PROBES[p]).map(p => p), ...(fields.length ? ['field.' + fields.join(', field.')] : [])].join(', ')
+    + ' · params: ' + sensorTypeParams(t).join(', ') + ' · returns: ' + typeOutputs(t).map(([k, n]) => n > 1 ? k + '[' + n + ']' : k).join(', ');
+  out.push(code, el('p', { class: 'hint mono', text: io }), el('p', { class: 'hint', text: 'model(st, p, params, dt) runs at its sample rate. An output that isn\'t a number: no reading that time.' }));
+  return out;
 }
 // A sensor's pins: name, what it does, needed or not. Bus and supply pins follow the board's; an input, output or
 // analog pin is wired to a GPIO of its own on the part's card (hardware.js hardwarePinClaims).

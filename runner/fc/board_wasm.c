@@ -14,14 +14,16 @@ EXPORT("txt_ptr") char *txt_ptr(void) { return txt; }
  * the same C, with the largest size an ESP32 takes (fc/esp32/main/flight.c's RT_SIZES[0]; js/rt-program.js checks a
  * program against the drone's own when it's sent). Each loop the page writes the sensors in
  * rtio and calls rt_tick: rtio in t gyro[3] acc[3] imu_ok | have_mag mag[3] | have_baro baro baro_new | have_range
- * range | vbatt dt | have_flow stamp rate[2] gyro[3] offset[3] range quality, out (from RTIO_OUT) the outputs as sent
+ * range | vbatt dt | have_flow stamp rate[2] gyro[3] offset[3] range quality | n_dev, out (from RTIO_OUT) the outputs as sent,
+ * and (from RTIO_DEV) s.dev's n_dev floats in
  * [µs, or duty]. The program's image goes in img (rt_load; its words in txt); knobs in fr (rt_knobs); the telemetry,
  * the log lines and traces as the ESP32 sends them (rt_tel into fr, rt_logs into rt_buf, rt_trace into rt_buf). */
 #define RT_SIM_ARENA 2048
 #define RT_SIM_CODE 7168
 #define RTIO_OUT 40
+#define RTIO_DEV (RTIO_OUT + RT_OUT_MAX)   /* s.dev's floats (rtio[31]: how many), after the outputs */
 static rt_core RTC; static float rt_ar[2][RT_SIM_ARENA]; static int32_t rt_co[2][RT_SIM_CODE];
-static float rtio[RTIO_OUT + RT_OUT_MAX]; static uint8_t rt_buf[RT_TRACE_CAP]; static uint32_t rt_seq;
+static float rtio[RTIO_DEV + RT_DEV_MAX]; static uint8_t rt_buf[RT_TRACE_CAP]; static uint32_t rt_seq;
 EXPORT("rtio_ptr") float *rtio_ptr(void) { return rtio; }
 EXPORT("rt_buf_ptr") uint8_t *rt_buf_ptr(void) { return rt_buf; }
 EXPORT("rt_why_ptr") char *rt_why_ptr(void) { return RTC.why; }
@@ -51,6 +53,8 @@ EXPORT("rt_tick") void rt_tick(void) {
     for (int i = 0; i < 3; i++) { S.flow.gyro[i] = v[23 + i]; S.flow.offset[i] = v[26 + i]; }
     S.flow.range = v[29]; S.flow.quality = v[30];
   }
+  S.n_dev = (int)v[31]; if (S.n_dev < 0) S.n_dev = 0; if (S.n_dev > RT_DEV_MAX) S.n_dev = RT_DEV_MAX;
+  for (int i = 0; i < S.n_dev; i++) S.dev[i] = v[RTIO_DEV + i];
   rt_step(&RTC, &S, v[18]);
   rt_took(&RTC, 0);
   for (int i = 0; i < RTC.n_out; i++) rtio[RTIO_OUT + i] = RTC.out[i];

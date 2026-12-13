@@ -38,7 +38,7 @@ add('driver_presets_sync', 'python3 tools/sync_driver_presets.py --check', ['too
 add('build_pi', 'sh runner/pi/build.sh', cost=3)
 
 for n in ('room_route hardware_wiring sensor_cal flow_cal compass_cal drone_attitude board_pinouts power_packs agent_hardware '
-          'driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words drone_upload drone_arm types').split():
+          'driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words drone_upload drone_arm types sensor_models').split():
     node('test_' + n)
 for n, cost in (('fly_commands', 3), ('fly_to', 3), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
 PARTS = 4

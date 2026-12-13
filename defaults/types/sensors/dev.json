@@ -1,0 +1,135 @@
+{
+ "id": "dev",
+ "label": "Humidity sensor",
+ "tag": "Hum",
+ "word": "humidity sensor",
+ "short": "Hum",
+ "kind": "dev",
+ "bus": "i2c",
+ "board": "core",
+ "axes": false,
+ "mass": 0.001,
+ "place": [
+  0.02,
+  -0.03,
+  0.008
+ ],
+ "body": {
+  "size": [
+   0.012,
+   0.01,
+   0.003
+  ]
+ },
+ "known": "Controller knows the position",
+ "summary": "{rate!} Hz · ±{noise} %{unknown} · {pos}",
+ "params": {
+  "rate": 10,
+  "latency": 50,
+  "noise": 1.5,
+  "tempNoise": 0.2,
+  "tau": 5
+ },
+ "fields": [
+  {
+   "id": "rateDev",
+   "label": "Sample rate",
+   "path": [
+    "rate"
+   ],
+   "min": 1,
+   "max": 100,
+   "step": 1,
+   "u": "Hz",
+   "dp": 0,
+   "core": true
+  },
+  {
+   "id": "lat",
+   "label": "Delay",
+   "hmax": 2000,
+   "path": [
+    "latency"
+   ],
+   "min": 0,
+   "max": 500,
+   "step": 1,
+   "u": "ms",
+   "dp": 0
+  },
+  {
+   "id": "devNoise",
+   "label": "Humidity noise",
+   "path": [
+    "noise"
+   ],
+   "min": 0,
+   "max": 10,
+   "step": 0.1,
+   "u": "%",
+   "dp": 1
+  },
+  {
+   "id": "devTempNoise",
+   "label": "Temperature noise",
+   "path": [
+    "tempNoise"
+   ],
+   "min": 0,
+   "max": 2,
+   "step": 0.05,
+   "u": "°C",
+   "dp": 2
+  },
+  {
+   "id": "devTau",
+   "label": "Response time",
+   "path": [
+    "tau"
+   ],
+   "min": 0.1,
+   "max": 60,
+   "step": 0.1,
+   "u": "s",
+   "dp": 1
+  }
+ ],
+ "drivers": {
+  "sim": {
+   "label": "Simulation only (no firmware driver yet)",
+   "id": -1,
+   "addresses": []
+  }
+ },
+ "pins": [
+  {
+   "name": "VCC",
+   "role": "power"
+  },
+  {
+   "name": "GND",
+   "role": "ground"
+  },
+  {
+   "name": "SCL",
+   "role": "scl"
+  },
+  {
+   "name": "SDA",
+   "role": "sda"
+  }
+ ],
+ "probes": [
+  "field:humidity",
+  "air"
+ ],
+ "outputs": {
+  "humidity": {
+   "unit": "%"
+  },
+  "temperature": {
+   "unit": "°C"
+  }
+ },
+ "model": "// A capacitive humidity and temperature sensor (SHT3x, AHT20 kind): it follows the air around it slowly.\n// p.field.humidity: the world's humidity field where it is [%]; p.air.temp: the air's temperature [°C].\nfunction model(st, p, params, dt) {\n  if (st.h == null) { st.h = p.field.humidity; st.c = p.air.temp; }\n  const k = Math.min(1, dt / params.tau);\n  st.h = st.h + (p.field.humidity - st.h) * k;\n  st.c = st.c + (p.air.temp - st.c) * k;\n  return { humidity: clamp(st.h + params.noise * p.noise[0], 0, 100), temperature: st.c + params.tempNoise * p.noise[1] };\n}\n"
+}

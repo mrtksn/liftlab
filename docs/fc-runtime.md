@@ -81,6 +81,8 @@ turned to the drone's axes (that is the program's job, from its constants):
 | `panic` | 0/1 | the outputs are being held safe (what `tick` returns isn't sent) |
 | `linkAge` | s | since the IDE's last knob frame |
 | `outputs` | | the number of output channels wired |
+| `flow` | | the camera's flow from the Pi, or null (only when `tick` reads it) |
+| `dev` | | the design's own devices by name (`s.dev.humiditySensor1.humidity`), each null until it has a reading; only when `tick` reads it (docs/types.md, "Models") |
 
 `knobs`: the panel's knobs by name (`knobs.throttle`, `knobs.arm`), as the IDE last sent them.
 

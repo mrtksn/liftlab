@@ -137,6 +137,7 @@ try { if (localStorage.getItem('dfb.view') === 'lab') window.addEventListener('l
 window.liftlabLab = {
   selectedId:()=>LAB.id,
   project() { const sw = softwareOf(); return sw ? sw.project : null; },
+  devices() { return typeof rtDesignDevices === 'function' ? rtDesignDevices() : []; },   // (the design's own devices: tick's s.dev)
   // (connected: what was sent to the drone becomes the design's, and the simulator, waiting behind the drone, takes it at the disconnect)
   save(p) { if(!LAB.id)return false;setSoftware(p, 'software', droneOn()); return !!softwareOf(); },
   starter() { const sw = LAB.id ? designStarter() : null; return sw ? sw.project : null; },   // (what this design's motors need: one of Reset to defaults' choices)

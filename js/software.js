@@ -206,7 +206,7 @@ function runtimeStep(dt, coreB) {
   R.elapsed += dt;
   if (R.elapsed + 1e-9 < 1 / boardTaskHz(coreB, 'core')) return;   // (between loops the outputs hold)
   const ldt = R.elapsed; R.elapsed = 0; R.t += ldt; simLaunchStep(R, ldt);
-  const w = R.w, io = new Float32Array(w.memory.buffer, w.rtio_ptr(), 40 + RT_OUT_MAX), drv = est.drv || {};
+  const w = R.w, io = new Float32Array(w.memory.buffer, w.rtio_ptr(), 40 + RT_OUT_MAX + RT_DEV_MAX), drv = est.drv || {};
   // the IMU wired to the flight controller, in its chip's axes
   const imu = cfg.comps.find(c => c.type === 'sensor' && c.kind === 'imu' && wiredTo(c) === coreB), L = imu && sens.get(imu.id);
   const fresh = !!(L && L.latest && L.ts !== R.imuTs); if (L) R.imuTs = L.ts;
@@ -220,6 +220,7 @@ function runtimeStep(dt, coreB) {
   io.set([R.t, ...(L && L.latest ? L.latest.gyro : [0, 0, 0]), ...(L && L.latest ? L.latest.accel : [0, 0, 0]), fresh ? 1 : 0,
     drv.mag ? 1 : 0, ...(drv.mag || [0, 0, 0]), drv.baro ? 1 : 0, drv.baro ? drv.baro.alt : 0, baro ? 1 : 0, 0, 0,
     hread && hread.b && hread.b.V > 1 ? hread.b.V : 0, ldt, flow ? 1 : 0, ...(flow || new Array(11).fill(0))], 0);
+  { const dv = typeof devFloats === 'function' ? devFloats(R.C.devs).slice(0, RT_DEV_MAX) : []; io[31] = dv.length; io.set(dv, 40 + RT_OUT_MAX); }   // s.dev (board_wasm.c RTIO_DEV)
   // the knobs, as the page sets them (a button is pressed for one loop)
   if (typeof pilotSticks === 'function' && !S.crashed) pilotSticks(R, ldt);   // (the pilot's keys and pads on its stick sliders)
   const kv = R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));

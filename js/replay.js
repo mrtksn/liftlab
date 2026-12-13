@@ -51,6 +51,7 @@ function seedsUiBuild() {
 function seedsUiSync() {
   for (const [k, inp] of seedUi.fields) if (document.activeElement !== inp) inp.value = String(k === 'city' ? terrain.seed : worldSeeds[k]);
   const c = seedUi.fields.get('city'); if (c) c.disabled = terrain.kind === 'open';
+  if (typeof renderWorldFields === 'function') renderWorldFields();   // (the world's fields came with it)
 }
 function seedSnapsRender() {
   const box = $('#seedSnaps'); if (!box) return;

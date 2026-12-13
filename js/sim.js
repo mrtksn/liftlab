@@ -26,7 +26,8 @@ const PRESETS = Object.fromEntries(Object.entries(LL_DEFAULTS.layouts).map(([key
   } } : {}) }]));
 let cfg = { frame: { mass: 0.45 }, comps: [] };
 let setpoint = { x: 0, y: 0, z: 1.5, yaw: 0 };
-const DEFAULT_ENVIRONMENT = Object.freeze({ wind: 0, windDir: 0, turb: 0.3, spread: 1, texture: 0.8, light: 1, ambient: 25, pressure: 101325, sensorEffects: false, rotorSamples: 5 });
+const DEFAULT_ENVIRONMENT = Object.freeze({ wind: 0, windDir: 0, turb: 0.3, spread: 1, texture: 0.8, light: 1, ambient: 25, pressure: 101325, sensorEffects: false, rotorSamples: 5,
+  fields: Object.freeze([Object.freeze({ name: 'humidity', unit: '%', expr: '50' })]) });   // (world-fields.js: what sensors can read over the world)
 const envr = { ...DEFAULT_ENVIRONMENT };   // texture and light matter to optical flow
 // No two motors and props are quite alike: each one's thrust, drag and spin-up differ a little from its card
 // (a few percent, its own every time, fixed by its id and the world's parts seed). The flight program isn't told.
