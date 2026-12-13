@@ -5,7 +5,7 @@
 // that answers so, losing some answers, and the file has to come down whole.
 const assert = require('assert'), fs = require('fs'), vm = require('vm');
 const said = [];
-const ctx = vm.createContext({ console, setTimeout, Math, Date, TextDecoder, Uint8Array, DataView, atob: s => Buffer.from(s, 'base64').toString('binary'),
+const ctx = vm.createContext({ console, setTimeout: f => setImmediate(f), Math, Date, TextDecoder, Uint8Array, DataView, atob: s => Buffer.from(s, 'base64').toString('binary'),
   $: () => null, DL: {}, dlTakes: () => 0, cardMsgN: () => said.length, cardMsgs: n0 => said.slice(n0), dcRender: () => {} });
 for (const f of ['js/rn-vm.js', 'js/drone-compare.js']) vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: f });
 const file = Buffer.from(Array.from({ length: 1460 }, (_, i) => (i * 37 + 11) & 255));
