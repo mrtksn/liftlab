@@ -298,11 +298,10 @@ function partTagCore(c, b) {
     const ids = [n, ...n.querySelectorAll('[id]')].map(x => x.id).filter(Boolean);
     n.classList.add(ids.some(id => keys.has(keyOf(id))) ? 'core-f' : 'more-f');
   }
-  // a heading goes with what it heads: in view over its core fields, a copy over the rest in the dialog
+  // a heading goes with what it heads: in view over its core fields (the dialog shows them all, under it), else only there
   for (const h of [...b.querySelectorAll(':scope>.lbl')]) {
     const group = []; for (let n = h.nextElementSibling; n && !n.classList.contains('lbl'); n = n.nextElementSibling) group.push(n);
     const core = group.some(n => n.classList.contains('core-f')), more = group.find(n => n.classList.contains('more-f'));
-    if (core && more) { const k = h.cloneNode(true); k.classList.add('more-f'); k.classList.toggle('phys-f', more.classList.contains('phys-f')); more.before(k); }
     h.classList.add(core || !more ? 'core-f' : 'more-f'); if (!core && more) h.classList.toggle('phys-f', more.classList.contains('phys-f'));
   }
 }

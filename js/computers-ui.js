@@ -14,12 +14,12 @@ function buildComputers() {
   const pane=$('#paneForm');pane.textContent='';COMP.view=null;COMP.confirm=null;
   const section=(id,title,hint,...content)=>UI.section({class:'sec',id},el('h2',{},document.createTextNode(title+' '),el('small',{id:id+'Count'})),...(hint?[el('p',{class:'hint',text:hint})]:[]),...content);
   const list=id=>el('div',{class:'complist clist',id});
-  const addMenu=menuButton({text:'+ Add',key:'compAdd',align:'left',title:'Add a board, a power source, a sensor or another electronic part',items:compAddItems,onPick:compAddPick});addMenu.node.id='compAddMenu';
+  const addBtn=UI.button({class:'btn',id:'compAdd',type:'button',text:'+ Add',title:'The library: a board, a power source, a sensor or another electronic part, or one of your own',onclick:()=>typeLibraryOpen()});
   const viewSeg=el('div',{class:'seg',role:'group','aria-label':'Show',id:'compViewSeg'},
     UI.button({type:'button','data-comp-view':'parts','aria-pressed':'true',text:'Parts',title:'The electronics as parts: pick one to close in on it',onclick:()=>{if(COMP.focus&&COMP.focus.kind==='wiring')compFocus(null);else compFocus(COMP.focus);}}),
     UI.button({type:'button','data-comp-view':'wiring','aria-pressed':'false',text:'Wiring',title:'Every wire, from the pin it leaves to the part it reaches',onclick:()=>compFocus({kind:'wiring'})}));
   const inspect=UI.button({class:'btn tog',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching the flight',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
-  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},addMenu.node,viewSeg,el('span',{class:'comp-viewbar-end'},inspect,...(typeof upButton==='function'?[upButton()]:[])))),
+  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},addBtn,viewSeg,el('span',{class:'comp-viewbar-end'},inspect,...(typeof upButton==='function'?[upButton()]:[])))),
     section('computerBoardsSec','Boards','',list('boardList')),
     section('computerPowerSec','Power','',list('computerPower')),
     section('computerSensorsSec','Sensors','',list('computerSensors')),
@@ -123,17 +123,8 @@ function compFocus(view,opt={}){
   if(view&&(opt.from3d||!same)){const card=$('#paneForm').querySelector('[data-ckey="'+CSS.escape(viewKey(view))+'"]');if(card)requestAnimationFrame(()=>card.scrollIntoView({block:'nearest'}));}
 }
 // + Add: a board, a power source, a sensor or another part.
-function compAddItems(){
-  const full=computers().boards.length>=BOARD_MAX;
-  return [...Object.entries(BOARD_KINDS).filter(([,K])=>!K.groundOnly).map(([k,K])=>({value:'board:'+k,label:K.label,hint:K.mcu?'microcontroller':'Linux computer',group:'Board',disabled:full})),
-    ...Object.entries(POWER_KINDS).map(([k,P])=>({value:'power:'+k,label:P.label,group:'Power'})),
-    ...Object.entries(SENSOR_KINDS).map(([k,n])=>({value:'sensor:'+k,label:n,group:'Sensor'})),   // (every sensor type: built-in and the user's)
-    {value:'part',label:'Electronic part',hint:'a converter, cable, power monitor…',group:'Other'},
-    {value:'library',label:'Device library…',hint:'make your own sensor and board types',group:'Library'}];
-}
 function compAddPick(v){
   const [what,k]=v.split(':');
-  if(what==='library'){typeLibraryOpen();return;}
   if(what==='board'){const C=JSON.parse(JSON.stringify(computers()));if(C.boards.length>=BOARD_MAX)return;const id=C.nextBoardId||Math.max(0,...C.boards.map(b=>b.id))+1;C.boards.push({id,kind:k,name:BOARD_KINDS[k].label,tasks:[]});setComputers(C,'add');compFocus({kind:'board',id});return;}
   if(what==='power'){COMP.addPower={kind:k,preset:Object.entries(POWER_PRESETS).find(([,p])=>p.kind===k)[0],name:''};openComputerView({kind:'addpower'});return;}
   if(what==='sensor'){const c=addComp(k);compFocus({kind:'device',id:c.id});return;}
@@ -384,7 +375,7 @@ const boardCardCore=(C,b,n)=>!!(n.dataset&&n.dataset.hwRole)||n.id==='hw-editor-
 // A view with detailed settings (more-f) gets Detailed settings…, above its delete button.
 function moreHere(host,titleEl){
   host.querySelector(':scope>.more-row')?.remove();if(!moreCount(host))return;
-  const row=dactions(moreButton(()=>titleEl?titleEl.textContent:'Detailed settings',()=>[host],'more-'+host.id));row.classList.add('more-row');
+  const row=dactions(moreButton(()=>titleEl?titleEl.textContent:'Detailed settings',()=>[document.getElementById(host.id)],'more-'+host.id));row.classList.add('more-row');
   host.insertBefore(row,host.querySelector(':scope>.ddanger'));
 }
 const detTitle=t=>COMP.det&&COMP.det.title(t),detClose=()=>COMP.det&&COMP.det.close();
@@ -450,7 +441,7 @@ function renderDetailInto(view,box,setTitle,close){
         out?['Signal',b&&p.pin>=0?pinShort(C,b,p.pin):'no pin',b&&p.pin>=0?'':'bad']:i2c?['I²C',(p.address?'0x'+p.address.toString(16):'auto address')]:c.kind==='fix'?['Port',p.port||'/dev/ttyUSB0']:c.kind==='flow'&&p.driver==='picam'?['Camera','CSI (dfb_flow)']:['Bus','simulation only'],
         i2c&&b&&['Pins','SDA '+pinShort(C,b,bus.sda).replace('GPIO ','')+' · SCL '+pinShort(C,b,bus.scl).replace('GPIO ','')],
         out?['Driver',c.type==='motor'?(p.driver==='brushed'?'MOSFET':'PWM ESC'):c.type==='joint'?'PWM servo':p.driver==='pwm'?'PWM servo':'digital']:drv&&['Driver',drv.label.replace(/ \(.*/,'')]),
-      dsec('Connection',conn));
+      dsec('Connection',conn),c.type==='sensor'&&Object.keys(sensorDrivers(c)).filter(k=>k!=='none').length?moreF(driverManager(c)):null);
     if(c.type==='sensor')put(box,dsec((sensorTypeOf(c)||{}).label||'Sensor',partSettings(c)),physSection(c),ddanger(removePart(c,'sensor')));
     else put(box,dsec('On the airframe',el('div',{class:'cpart-head'},el('span',{class:'dmeta',text:'Its place, thrust and physics are set in Airframe.'}),UI.button({class:'btn sm',text:'Open in Airframe',onclick:()=>{bench.want=false;UI_PANELS.editor.select('air');setEditMode(true);selectComp(c.id);}}))));
     return;

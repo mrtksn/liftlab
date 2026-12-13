@@ -37,7 +37,7 @@ try{
   cfg.comps=cfg.comps.filter(c=>!c.battery);structural();doReset();save();renderComputers(true);
   check(!cargo.power&&powerWhy()==='no battery on the drone','A drone with no battery still had power');
   check($('[data-power="none"]').innerText.includes('No power'),'No-power row missing');
-  $('#compAddMenu > button').click();const item=[...document.querySelectorAll('#compAddMenu [role=menuitem]')].find(b=>b.textContent.includes('Battery (LiPo)'));check(!!item,'+ Add has no battery');
+  $('#compAdd').click();const item=$('#typeLibDlg [data-type="power:battery"] [data-tlib-add]');check(!!item,'+ Add has no battery');
   item.click();await wait(50);$('[data-add-power-go]').click();await wait(50);doReset();
   check(cargo.power&&batteryParts(cfg.comps).length===1,'Adding a battery did not power the drone');
   check(COMP.focus&&COMP.focus.kind==='power'&&!$('#computerDlg').open,'The new battery did not open in the list');

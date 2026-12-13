@@ -41,7 +41,7 @@ try{
  assert.deepStrictEqual(await page.evaluate(()=>bench.view),{kind:'board',id:core});assert(await page.evaluate(id=>bench.items.has('board:'+id)||true,core));
  await board(core).click();assert(!await page.locator('#bname-'+core).count());assert.strictEqual(await page.evaluate(()=>document.activeElement.closest('[data-board]')?.dataset.board),String(core));
  // + Add → a board, opened at once; rename, delete with confirmation, undo.
- await page.locator('#compAddMenu > button').click();await page.locator('#compAddMenu [role=menuitem]').filter({hasText:'ESP32-S3'}).click();const extra=await page.evaluate(()=>computers().boards.at(-1).id);
+ await page.locator('#compAdd').click();await page.locator('#tlibFind').fill('s3');assert.strictEqual(await page.locator('#typeLibDlg .tlib-row:visible').count(),1,'Find did not narrow the library');await page.locator('#typeLibDlg .tlib-row:visible [data-tlib-add]').click();assert(!await page.locator('#typeLibDlg').isVisible());const extra=await page.evaluate(()=>computers().boards.at(-1).id);
  assert.deepStrictEqual(await page.evaluate(()=>COMP.focus),{kind:'board',id:extra});await page.locator('#bname-'+extra).fill('Auxiliary');await page.locator('#bname-'+extra).press('Enter');
  await page.locator('#bdel-'+extra).click();assert(await page.locator('#boardDeleteConfirm').isVisible());await page.locator('.computer-confirm .btn').first().click();assert.strictEqual(await page.evaluate(()=>computers().boards.length),3);
  await page.locator('#bdel-'+extra).click();await page.locator('#boardDeleteConfirm').click();assert.strictEqual(await page.evaluate(()=>computers().boards.length),2);assert.strictEqual(await page.evaluate(()=>COMP.focus),null);
@@ -98,9 +98,23 @@ try{
  // the rest under Detailed settings: lent to a dialog, live there, and given back when it closes
  assert(!await page.locator('#f-'+imu+'-gyroNoise-n').isVisible(),'A detailed setting shows on the card');
  await page.locator('#compDetail .more-row button').click();assert(await page.locator('#moreDlgBody #f-'+imu+'-gyroNoise-n').isVisible()&&await page.locator('#moreDlgBody .hw-advanced').first().isVisible(),'Detailed settings misses the sensor\'s fields');
+ assert(await page.locator('#moreDlgBody #f-'+imu+'-rateImu-n').isVisible()&&await page.locator('#moreDlgBody #hw-driver-'+imu).isVisible(),'Detailed settings misses the card\'s own settings');
+ // its drivers: Use picks one; Cancel puts the design back, Save keeps it as one step
+ const drvOf=()=>page.evaluate(id=>hardwarePart(computers(),compById(id),cfg.comps).driver,imu),drv0=await drvOf(),u0=await page.evaluate(()=>undo.i);
+ await page.locator('#moreDlg [data-drv-use="mpu_code"]').click();assert.strictEqual(await drvOf(),'mpu_code');assert.strictEqual(await page.locator('#moreDlg .drv-row.on').getAttribute('data-driver'),'mpu_code');
+ await page.locator('#moreDlgCancel').click();assert.strictEqual(await drvOf(),drv0,'Cancel kept the change');assert.strictEqual(await page.evaluate(()=>undo.i),u0);
+ await page.locator('#compDetail .more-row button').click();assert(await page.locator('#moreDlg .drv-row').count()>2,'Reopened after Cancel: no drivers');
+ await page.locator('#moreDlg [data-drv-use="mpu"]').click();await page.locator('#moreDlg [data-drv-use="mpu_code"]').click();await page.locator('#moreDlgSave').click();
+ assert.strictEqual(await drvOf(),'mpu_code');assert.strictEqual(await page.evaluate(()=>undo.i),u0+1,'Save is not one undo step');await page.evaluate(()=>undoStep());assert.strictEqual(await drvOf(),drv0);
+ // a new driver on a built-in type: a copy of the type, the part using it
+ await page.locator('#compDetail .more-row button').click();await page.locator('#drv-new-'+imu).click();assert(await page.locator('#typeLibDlg [id^="tlib-drv-code-code"]').isVisible());
+ await page.locator('#typeSave').click();assert.strictEqual(await page.evaluate(id=>compById(id).stype,imu),'imu-mine');assert(await page.locator('#moreDlg [data-driver="code1"]').isVisible());
+ await page.locator('#moreDlgCancel').click();assert(!await page.evaluate(id=>compById(id).stype,imu),'Cancel kept the copied type');
+ await page.evaluate(()=>typeLibraryRemove('sensors','imu-mine',false));
+ await page.locator('#compDetail .more-row button').click();
  await page.locator('#moreDlgBody #f-'+imu+'-gyroNoise-n').fill('0.3');await page.locator('#moreDlgBody #f-'+imu+'-gyroNoise-n').press('Enter');
  assert.strictEqual(await page.evaluate(id=>compById(id).gyroNoise,imu),0.3);
- await page.locator('#moreDlgDone').click();assert(await page.locator('#compDetail #f-'+imu+'-gyroNoise-n').count()===1&&!await page.locator('#f-'+imu+'-gyroNoise-n').isVisible(),'Detailed fields not given back');
+ await page.locator('#moreDlgSave').click();assert(await page.locator('#compDetail #f-'+imu+'-gyroNoise-n').count()===1&&!await page.locator('#f-'+imu+'-gyroNoise-n').isVisible(),'Detailed fields not given back');
  assert(!await page.locator('#f-'+imu+'-x-n').isVisible()&&!await page.locator('#f-'+imu+'-smass-n').isVisible()&&!await page.locator('#physics-'+imu+'-fold').isVisible(),'Physical fields shown before asked for');
  await page.locator('#compDetail [data-phys="'+imu+'"]').click();assert(await page.locator('#f-'+imu+'-x-n').isVisible()&&await page.locator('#f-'+imu+'-smass-n').isVisible()&&await page.locator('#f-'+imu+'-rateImu-n').isVisible());
  await page.waitForFunction(()=>bench.ex<0.02&&gizmo.visible&&!bench.zoom&&!cam.anim,null,{timeout:6000});   // put back together, Airframe's handles on the part
@@ -272,6 +286,11 @@ try{
  const bar=await page.evaluate(()=>[...document.querySelectorAll('.comp-viewbar button')].filter(b=>b.offsetParent).map(b=>({id:b.id,h:Math.round(b.getBoundingClientRect().height),top:Math.round(b.getBoundingClientRect().top),primary:b.classList.contains('primary')})));
  assert(new Set(bar.map(b=>b.h)).size===1&&new Set(bar.map(b=>b.top)).size===1,'Toolbar controls differ: '+JSON.stringify(bar));
  assert.deepStrictEqual(bar.filter(b=>b.primary).map(b=>b.id),['upBtn']);assert.strictEqual(bar.at(-1).id,'upBtn');
+ // + Add → New → Sensor: a type of your own from a blank start, valid as it comes; saved, it's marked in the library to add
+ await page.locator('#compAdd').click();await page.locator('#tlibNew > button').click();await page.locator('#tlibNew [role=menuitem]').filter({hasText:'Sensor'}).click();
+ assert.strictEqual(await page.locator('#typeLibDlg .dissue').count(),0,'A new sensor is not valid as it comes');await page.locator('#typeSave').click();
+ await page.locator('#typeLibDlg .tlib-fresh [data-tlib-add]').click();assert.strictEqual(await page.evaluate(()=>cfg.comps.at(-1).stype),'new-sensor');
+ await page.evaluate(()=>{cfg.comps.pop();structural();typeLibraryRemove('sensors','new-sensor',false);});
  // Tuning & calibration: the tuning first, Calibration after it with the program's calibration values; Find searches both
  await page.evaluate(()=>UI_PANELS.editor.select('tuning'));await page.locator('#calSec').waitFor();
  assert(await page.evaluate(()=>{const p=document.getElementById('paneTuning'),cal=p.querySelector('#calSec');return [...p.querySelectorAll('.sw-group')].every(g=>g.compareDocumentPosition(cal)&Node.DOCUMENT_POSITION_FOLLOWING)&&!p.querySelector('.sw-group[data-tag="Calibration"]');}),'Calibration is not after the tuning');
@@ -281,8 +300,8 @@ try{
  // A motor's card and its Detailed settings: headed groups, long explanations folded under About, kind and name in the title
  await page.evaluate(()=>UI_PANELS.editor.select('air'));await page.locator(`#paneAir [data-id="${motor}"] .comp-head`).click();await page.locator('#more-'+motor).click();
  const dlg=await page.evaluate(()=>{const d=document.getElementById('moreDlg');return {tag:d.querySelector('#moreDlgTitle .more-tag')?.textContent,heads:[...d.querySelectorAll('#moreDlgBody section>.lbl')].map(x=>x.textContent),about:d.querySelectorAll('#moreDlgBody .more-about>p').length,longOut:[...d.querySelectorAll('#moreDlgBody section>p.hint:not(.derived)')].filter(p=>p.textContent.length>MORE_ABOUT_LEN).length};});
- assert.strictEqual(dlg.tag,'Motor');assert.deepStrictEqual(dlg.heads,['Motor and prop','Mass and health','Heat, sensing and failure']);assert(dlg.about>=2&&!dlg.longOut,'Long explanations not under About: '+JSON.stringify(dlg));
- await page.locator('#moreDlgDone').click();assert(await page.locator(`#paneAir [data-id="${motor}"] .comp-body>.more-f`).count()>0,'Detailed fields not given back');
+ assert.strictEqual(dlg.tag,'Motor');assert.deepStrictEqual(dlg.heads,['Placement','Motor and prop','Mass and health','Heat, sensing and failure']);assert(dlg.about>=2&&!dlg.longOut,'Long explanations not under About: '+JSON.stringify(dlg));
+ await page.locator('#moreDlgSave').click();assert(await page.locator(`#paneAir [data-id="${motor}"] .comp-body>.more-f`).count()>0,'Detailed fields not given back');
  await page.evaluate(()=>UI_PANELS.editor.select('form'));
  // Install/export opens from the board's own settings.
  await board(pi).click();

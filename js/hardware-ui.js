@@ -117,7 +117,7 @@ function renderHardware() {
     }
     const defs=sensorDrivers(c),def=defs[p.driver]||{addresses:[]},i2c=sensorOnI2c(c),custom=p.driver==='custom',U=owner&&(boardLinux(owner.kind)||{}).uart;
     const card=hardwareCard(c.name,(sensorTypeOf(c)||{}).label||c.kind,i2c?'I²C · SDA + SCL':c.kind==='fix'?(U&&p.port===U.port?'UART NMEA · Pi GPIO '+U.tx+'/'+U.rx:'Serial NMEA · USB adapter'):c.kind==='flow'&&p.driver==='picam'?'Pi camera (CSI) · dfb_flow':'Simulation only',board,
-      hardwareField('Device / driver',hardwareSelect(c.name+' device','hw-driver-'+c.id,Object.entries(defs).map(([k,d])=>[k,d.label]),p.driver,v=>update({...(c.kind==='flow'?FLOW_UNMEASURED:{}),driver:v,address:v==='custom'?(p.address||defs[v].default||0):defs[v].default??(defs[v].addresses[0]||0)}))));
+      hardwareField('Device / driver',hardwareSelect(c.name+' device','hw-driver-'+c.id,Object.entries(defs).map(([k,d])=>[k,d.label]),p.driver,v=>sensorUseDriver(c,v))));
     if(i2c&&owner){
       card.append(sensorBusFields(owner,c),more(el('p',{class:'hint',text:'Shared with all I²C sensors on '+owner.name+'. Changing either pin updates the whole bus.'})));
       if(def.addresses.length)card.append(hardwareField('I²C address',hardwareSelect(c.name+' I2C address','hw-address-'+c.id,def.addresses.map(a=>[a,a?'0x'+a.toString(16):'Auto address']),p.address,v=>update({address:Number(v)}))));
@@ -455,4 +455,37 @@ function openGpioPicker(field,fields=[field],afterMove){
   }
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   draft.begin(field);document.body.append(dialog);dialog.showModal();draw();
+}
+
+// A sensor's driver: the part reads its chip with it from now on (an address the driver takes, its default).
+function sensorUseDriver(c,v){
+  const p=hardwarePart(computers(),c,cfg.comps),defs=sensorDrivers(c);if(!defs[v])return;
+  editWiring(w=>{w.parts[c.id]={...w.parts[c.id],...(c.kind==='flow'?FLOW_UNMEASURED:{}),driver:v,address:v==='custom'?(p.address||defs[v].default||0):defs[v].default??(defs[v].addresses[0]||0)};},c.id);
+}
+// Its drivers, under Detailed settings: each one the type has, which is in use, its code to read; a new one, or a change
+// to one in code, in the type's editor (a built-in type: a copy of it, yours, that this part then uses).
+const DRIVER_WHAT=(id,d)=>typeof d.code==='string'?'code':id==='custom'?'C · yours, in the firmware':id==='none'||d.id<0?'':'C · in the firmware';
+function driverManager(c){
+  const defs=sensorDrivers(c),p=hardwarePart(computers(),c,cfg.comps),tid=sensorTypeId(c),mine=typeof typeSource==='function'&&typeSource('sensors',tid)!=='builtin';
+  const rows=Object.entries(defs).filter(([id])=>id!=='none').map(([id,d])=>{
+    const on=p.driver===id,code=typeof d.code==='string';
+    const view=code?UI.details({class:'fold drv-code',title:'Code'},Object.assign(UI.textarea({class:'code',id:'drvcode-'+c.id+'-'+id,rows:12,readonly:'readonly',spellcheck:'false','aria-label':d.label+' code'}),{value:d.code})):null;
+    return el('div',{class:'drv-row'+(on?' on':''),'data-driver':id},
+      el('div',{class:'drv-head'},el('strong',{text:d.label.replace(/ · code$/,'')}),el('span',{class:'drv-what',text:DRIVER_WHAT(id,d)}),
+        el('span',{class:'hrow'},on?el('span',{class:'drv-on',text:'In use'}):UI.button({class:'btn sm','data-drv-use':id,'aria-label':'Use '+d.label,onclick:()=>sensorUseDriver(c,id)},'Use'),
+          code?UI.button({class:'btn sm','data-drv-edit':id,title:mine?'Change it in the type':'Your own copy of this type, with this driver to change',onclick:()=>driverEditIn(c,id)},mine?'Edit':'Edit a copy'):null)),
+      view);
+  });
+  return dsec('Drivers',...rows,dactions(UI.button({class:'btn sm',id:'drv-new-'+c.id,onclick:()=>driverEditIn(c,null)},'+ New driver')),
+    mine?null:el('p',{class:'hint',text:'Built-in type: a new or changed driver goes into a copy of it, yours, that this part then uses.'}));
+}
+// The type's editor, at one driver (null: a new one in code): the part's own type, or a copy of a built-in one.
+function driverEditIn(c,id){
+  const T=sensorTypeOf(c),mine=typeSource('sensors',sensorTypeId(c))!=='builtin';
+  typeLibraryOpen();typeEdit('sensors',T,!mine);const d=TLIB.draft;
+  if(!mine){TLIB.adopt=c.id;d.label=(T.label+' (mine)').slice(0,40);d.id=typeFreeId(d.label);}
+  const D=d.drivers=d.drivers||{};
+  if(id==null){let n=1;while(D['code'+n])n++;id='code'+n;D[id]={label:'Driver '+n,addresses:[0x60],...driverStarter(d)};}
+  TLIB['drvOpen'+id]=true;TLIB.json=JSON.stringify(d,null,1);typeLibraryRender();
+  requestAnimationFrame(()=>$('#tlib-drv-code-'+id)?.closest('.tlib-driver')?.scrollIntoView({block:'start'}));
 }

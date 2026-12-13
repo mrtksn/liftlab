@@ -68,7 +68,7 @@ try{
     const design=readDesignFile(JSON.stringify({format:FILE_FORMAT,design:designOf()})).design;
     assert(design.comps.find(p=>p.id===c.id).propPhysics.rows.length===2,'Prop table lost on export');
     let rejected=false;try{readDesignFile(JSON.stringify({comps:[{...c,propPhysics:{rows:[[1,1,-1],[2,2,1]]}}]}));}catch(e){rejected=true;}assert(rejected,'Bad imported prop accepted');
-    editNumber(`f-${c.id}-prop`,oldRadius);assert(!c.propPhysics.rows,'Prop table survived a diameter change');passed.push('Prop import, export validation and diameter binding');document.getElementById('moreDlgDone').click();
+    editNumber(`f-${c.id}-prop`,oldRadius);assert(!c.propPhysics.rows,'Prop table survived a diameter change');passed.push('Prop import, export validation and diameter binding');document.getElementById('moreDlgSave').click();
     envr.pressure=80000;envr.sensorEffects=true;save();const snap=designSnap();envr.pressure=101325;envr.sensorEffects=false;restoreSnap(snap);
     close(envr.pressure,80000);assert(envr.sensorEffects && document.getElementById('flight-sensor-effects').checked,'Environment not restored');
     passed.push('Density/sensor environment persistence');

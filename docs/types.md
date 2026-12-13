@@ -11,7 +11,7 @@ Types come in three layers. A later layer adds to the earlier ones, but never re
 | Layer | Where it is kept | Who makes it |
 |---|---|---|
 | built-in | `defaults/types/{boards,sensors}/<id>.json`, packed into `js/defaults-data.js` | LiftLab |
-| library | this browser's storage (`liftlab-type-library`) | you, in **Computers → + Add → Device library…** |
+| library | this browser's storage (`liftlab-type-library`) | you, in **Computers → + Add** (the library) |
 | design | inside the design, at `computers.types` | a design you opened (a file or a shared link) |
 
 A design carries every type it uses that isn't built in. Opening it somewhere the type isn't installed still works: the
@@ -23,11 +23,19 @@ A sensor part saves its type's id in `stype`. Built-in types have no `stype`: th
 
 ## Device library
 
-Open it from **Computers → + Add → Device library…**. It lists every sensor and board type with these actions:
+**Computers → + Add** opens it. It lists every sensor and board type, the power sources and the electronic part, and
+**Find** narrows all the lists at once. The actions are:
 
 - **Add** puts one in the design.
 - **Duplicate** starts a type of your own from it.
 - **Edit** and **Remove** work on your own types.
+- **+ New** starts a sensor or board type from a blank start. A new sensor has one output (`value`), a model that only
+  adds noise and a driver in code to fill in. A new board starts as an ESP32 to change. Saved, it is marked in the
+  list, ready to add.
+
+A sensor's **Detailed settings…** (Computers) has a **Drivers** section: every driver its type has, the one in use,
+**Use** to switch, the code of a driver in code, and **+ New driver** or **Edit**. For a built-in type these make a
+copy of it, yours ("IMU (mine)"), which the part then uses.
 
 The editor holds what you change often:
 
