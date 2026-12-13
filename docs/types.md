@@ -26,9 +26,10 @@ A sensor part saves its type's id in `stype`. Built-in types have no `stype`: th
 **Computers → + Add** opens it. It lists every sensor and board type, the power sources and the electronic part, and
 **Find** narrows all the lists at once. The actions are:
 
+- **Clicking a row** opens its type to edit. Yours open as they are; a built-in one opens as your own copy of it
+  ("IMU (mine)"), and the built-in stays as it is.
 - **Add** puts one in the design.
-- **Duplicate** starts a type of your own from it.
-- **Edit** and **Remove** work on your own types.
+- **Duplicate** (your own types) makes a copy to change apart; **Remove** takes one out of the library.
 - **+ New** starts a sensor or board type from a blank start. A new sensor has one output (`value`), a model that only
   adds noise and a driver in code to fill in. A new board starts as an ESP32 to change. Saved, it is marked in the
   list, ready to add.

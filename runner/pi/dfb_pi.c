@@ -398,6 +398,7 @@ int main(int argc, char **argv) {
   static uint8_t rxbuf[9216]; rn_link L; rn_link_init(&L, rxbuf, sizeof rxbuf);   /* (the runtime's traces are up to 8 KB) */
   static char esp_said[160]; double esp_said_t = -1e9;   /* what the ESP32 said last (an event or a report): status shows it */
   static char ro_buf[4096]; int ro_n = 0; double ro_until = -1;   /* readout: the ESP32's answer, gathered for esp32.txt */
+  struct sockaddr_in ro_to; socklen_t ro_tl = 0; int ro_k = 0;     /* (and who asked: the answer goes back to them) */
   static char pw_said[400]; double pw_t = -1e9, pw_asked = -1e9, pw_next = 0; int pw_tries = 0;   /* the power monitor: its last answer, who wants it, and asks unanswered (an older firmware never answers "power": 6 and it stops) */
   static flow_in FI; flow_in_init(&FI);   /* the downward camera's optical flow: dfb_flow's readings to the command port (flow_in.h) */
   static struct sockaddr_in cam_from;    /* where dfb_flow's readings come from: asked there for the flight log's pictures */
@@ -528,6 +529,7 @@ int main(int argc, char **argv) {
             tof250_said(&RF, t, reply, (int)sizeof reply);
           } else if (!strcmp(s, "readout")) {           /* the ESP32's settings, whole, into esp32.txt (fget takes it down) */
             setting_send(link, "show"); ro_n = 0; ro_buf[0] = 0; ro_until = t + 1.5; snprintf(reply, sizeof reply, "readout: asking the ESP32 for its settings");
+            ro_k = k; if (k != 1) { ro_to = from; ro_tl = fl; }
           } else if (!strncmp(s, "esp32 ", 6)) {         /* a settings line to the ESP32: its answer comes as a report */
             const char *line = s + 6;
             if (strlen(line) > 126) snprintf(reply, sizeof reply, "esp32 LINE: a settings line of at most 126 characters");
@@ -553,6 +555,7 @@ int main(int argc, char **argv) {
       else if (file_put("esp32.txt", (const uint8_t *)ro_buf, (uint32_t)ro_n, why, sizeof why)) snprintf(e, sizeof e, "readout: couldn't write esp32.txt: %s", why);
       else snprintf(e, sizeof e, "readout: esp32.txt %d %08x", ro_n, (unsigned)rn_crc32((const uint8_t *)ro_buf, (uint32_t)ro_n));
       printf("%s\n", e);
+      if (ro_k != 1 && ro_tl && udp >= 0) sendto(udp, e, strlen(e), 0, (struct sockaddr *)&ro_to, ro_tl);   /* (to who asked: LiftLab's Compare waits for it) */
     }
     if (restart_t >= 0) esl_need(&ESL, t);
     if (restart_t >= 0 && t - restart_t > 1 && (esl_up(&ESL) || t - restart_t > 4)) { printf("restart: asked for; stopping (the service starts it again)\n"); fflush(stdout); exit(75); }   /* (75: a failure to systemd, so restart = on-failure starts it too) */

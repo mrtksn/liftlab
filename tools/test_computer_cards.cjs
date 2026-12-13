@@ -287,7 +287,8 @@ try{
  assert(new Set(bar.map(b=>b.h)).size===1&&new Set(bar.map(b=>b.top)).size===1,'Toolbar controls differ: '+JSON.stringify(bar));
  assert.deepStrictEqual(bar.filter(b=>b.primary).map(b=>b.id),['upBtn']);assert.strictEqual(bar.at(-1).id,'upBtn');
  // + Add → New → Sensor: a type of your own from a blank start, valid as it comes; saved, it's marked in the library to add
- await page.locator('#compAdd').click();await page.locator('#tlibNew > button').click();await page.locator('#tlibNew [role=menuitem]').filter({hasText:'Sensor'}).click();
+ await page.locator('#compAdd').click();await page.locator('[data-tlib-open="sensors:imu"]').click();assert.strictEqual(await page.locator('#typeLibTitle').innerText(),'IMU: your own copy','Clicking a built-in does not open it to edit');await page.locator('#typeCancel').click();
+ await page.locator('#tlibNew > button').click();await page.locator('#tlibNew [role=menuitem]').filter({hasText:'Sensor'}).click();
  assert.strictEqual(await page.locator('#typeLibDlg .dissue').count(),0,'A new sensor is not valid as it comes');await page.locator('#typeSave').click();
  await page.locator('#typeLibDlg .tlib-fresh [data-tlib-add]').click();assert.strictEqual(await page.evaluate(()=>cfg.comps.at(-1).stype),'new-sensor');
  await page.evaluate(()=>{cfg.comps.pop();structural();typeLibraryRemove('sensors','new-sensor',false);});
