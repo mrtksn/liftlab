@@ -10,7 +10,7 @@ try{
  await page.emulateMedia({reducedMotion:'reduce'});page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
  await page.goto(process.env.LIVE_URL||'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
  await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
- await page.evaluate(()=>{if(!fleet.selected)fleetSelect(fleet.drones[0].id);running=false;setTerrain('open',1);UI_PANELS.editor.select('form');});
+ await page.evaluate(()=>{if(!fleet.selected)fleetSelect(fleet.drones[0].id);running=false;setTerrain('open',1);UI_PANELS.select('form');});
  const pick=async(selector,value)=>{await page.locator(selector).dispatchEvent('pointerdown');await page.locator(selector).selectOption(String(value));};
  const close=async()=>{await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('dialog[open]'));};
  const shut=async()=>{await page.evaluate(()=>compFocus(null));await page.waitForFunction(()=>!COMP.focus);};
@@ -27,11 +27,11 @@ try{
  assert(!await page.locator('#taskRows [data-task="core"]').evaluate(n=>n.classList.contains('empty')));
  assert.strictEqual(await page.locator('#paneForm > .sec').first().getAttribute('id'),'computerToolsSec');
  assert.strictEqual(await page.locator('#fcLabOpen').count(),0);   // (the FC lab has its own tab)
- await page.evaluate(()=>UI_PANELS.editor.select('tuning'));
+ await page.evaluate(()=>UI_PANELS.select('tuning'));
  assert.strictEqual(await page.locator('#viewLab').innerText(),'FC lab');   // (it opens from the View tabs at the top; its usage meters are in it)
  assert.strictEqual(await page.locator('#paneTuning .sw-meter').count(),0);
- assert.strictEqual(await page.locator('#airframe').evaluate(n=>n.offsetWidth),await page.evaluate(()=>{UI_PANELS.editor.select('air');return document.getElementById('airframe').offsetWidth;}),'The tabs are not one width');
- await page.evaluate(()=>UI_PANELS.editor.select('form'));
+ assert.strictEqual(await page.locator('#airframe').evaluate(n=>n.offsetWidth),await page.evaluate(()=>{UI_PANELS.select('air');return document.getElementById('airframe').offsetWidth;}),'The tabs are not one width');
+ await page.evaluate(()=>UI_PANELS.select('form'));
  await page.locator('#computerRadio').scrollIntoViewIfNeeded();await page.waitForTimeout(100);
  const pinned=await page.locator('#computerToolsSec').boundingBox(),nav=await page.locator('#airframe .section-nav').boundingBox();assert(pinned.y>=nav.y+nav.height-1&&pinned.y<nav.y+nav.height+5,'Computers tools were not pinned below section navigation');
  await page.locator('#airframe .section-jump > summary').click();await page.locator('#airframe .section-links a').filter({hasText:'Duties'}).click();await page.waitForTimeout(100);const assignmentHeading=await page.locator('#computerAssignmentsSec h2').boundingBox(),toolsBottom=await page.locator('#computerToolsSec').boundingBox();assert(assignmentHeading.y>=toolsBottom.y+toolsBottom.height,'Section jump hid its heading below pinned tools');
@@ -277,10 +277,10 @@ try{
  assert.deepStrictEqual(await page.evaluate(()=>COMP.focus),{kind:'device',id:imu});await shut();
  // The bench only changes the view: a flight carries on under it (Live data, apps), a pause stays a pause. Leaving the tab
  // or Fly ends it, Inspect in 3D brings it back; Run and Pause work in it.
- await page.evaluate(()=>{UI_PANELS.editor.select('air');running=true;UI_PANELS.editor.select('form');});assert(await page.evaluate(()=>bench.on&&running));
+ await page.evaluate(()=>{UI_PANELS.select('air');running=true;UI_PANELS.select('form');});assert(await page.evaluate(()=>bench.on&&running));
  await page.locator('#runBtn').click();assert(await page.evaluate(()=>bench.on&&!running));await page.locator('#runBtn').click();assert(await page.evaluate(()=>bench.on&&running));
- await page.evaluate(()=>UI_PANELS.editor.select('air'));assert(await page.evaluate(()=>!bench.on&&!editMode&&running));
- await page.evaluate(()=>{running=false;UI_PANELS.editor.select('form');});await page.locator('#benchDone').click();assert(await page.evaluate(()=>!bench.on&&!editMode&&!running));
+ await page.evaluate(()=>UI_PANELS.select('air'));assert(await page.evaluate(()=>!bench.on&&!editMode&&running));
+ await page.evaluate(()=>{running=false;UI_PANELS.select('form');});await page.locator('#benchDone').click();assert(await page.evaluate(()=>!bench.on&&!editMode&&!running));
  await page.locator('#benchInspect').click();assert(await page.evaluate(()=>bench.on&&!running));
  // One toolbar row, every control one height; Upload the primary action, last
  const bar=await page.evaluate(()=>[...document.querySelectorAll('.comp-viewbar button')].filter(b=>b.offsetParent).map(b=>({id:b.id,h:Math.round(b.getBoundingClientRect().height),top:Math.round(b.getBoundingClientRect().top),primary:b.classList.contains('primary')})));
@@ -293,17 +293,17 @@ try{
  await page.locator('#typeLibDlg .tlib-fresh [data-tlib-add]').click();assert.strictEqual(await page.evaluate(()=>cfg.comps.at(-1).stype),'new-sensor');
  await page.evaluate(()=>{cfg.comps.pop();structural();typeLibraryRemove('sensors','new-sensor',false);});
  // Tuning & calibration: the tuning first, Calibration after it with the program's calibration values; Find searches both
- await page.evaluate(()=>UI_PANELS.editor.select('tuning'));await page.locator('#calSec').waitFor();
+ await page.evaluate(()=>UI_PANELS.select('tuning'));await page.locator('#calSec').waitFor();
  assert(await page.evaluate(()=>{const p=document.getElementById('paneTuning'),cal=p.querySelector('#calSec');return [...p.querySelectorAll('.sw-group')].every(g=>g.compareDocumentPosition(cal)&Node.DOCUMENT_POSITION_FOLLOWING)&&!p.querySelector('.sw-group[data-tag="Calibration"]');}),'Calibration is not after the tuning');
  await page.locator('#tuneFind').fill('compass');
  assert(await page.evaluate(()=>{const p=document.getElementById('paneTuning');return !p.querySelector('#calSec').hidden&&!p.querySelector('#compassCalFold').hidden&&p.querySelector('#sensorCalFold').hidden;}),'Find misses a calibration step');
  await page.locator('#tuneFind').fill('');
  // A motor's card and its Detailed settings: headed groups, long explanations folded under About, kind and name in the title
- await page.evaluate(()=>UI_PANELS.editor.select('air'));await page.locator(`#paneAir [data-id="${motor}"] .comp-head`).click();await page.locator('#more-'+motor).click();
+ await page.evaluate(()=>UI_PANELS.select('air'));await page.locator(`#paneAir [data-id="${motor}"] .comp-head`).click();await page.locator('#more-'+motor).click();
  const dlg=await page.evaluate(()=>{const d=document.getElementById('moreDlg');return {tag:d.querySelector('#moreDlgTitle .more-tag')?.textContent,heads:[...d.querySelectorAll('#moreDlgBody section>.lbl')].map(x=>x.textContent),about:d.querySelectorAll('#moreDlgBody .more-about>p').length,longOut:[...d.querySelectorAll('#moreDlgBody section>p.hint:not(.derived)')].filter(p=>p.textContent.length>MORE_ABOUT_LEN).length};});
  assert.strictEqual(dlg.tag,'Motor');assert.deepStrictEqual(dlg.heads,['Placement','Motor and prop','Mass and health','Heat, sensing and failure']);assert(dlg.about>=2&&!dlg.longOut,'Long explanations not under About: '+JSON.stringify(dlg));
  await page.locator('#moreDlgSave').click();assert(await page.locator(`#paneAir [data-id="${motor}"] .comp-body>.more-f`).count()>0,'Detailed fields not given back');
- await page.evaluate(()=>UI_PANELS.editor.select('form'));
+ await page.evaluate(()=>UI_PANELS.select('form'));
  // Install/export opens from the board's own settings.
  await board(pi).click();
  // Install/export remains the full existing guide, with actual per-board config/program files.
@@ -325,7 +325,7 @@ try{
  await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(id=>hardwareOwner(computers(),compById(id)).id,motor),extra);
  const owner=await page.evaluate(()=>fleet.selected.id);await page.evaluate(()=>fleetCreate('hex'));await page.evaluate(id=>fleetSelect(id),owner);
  for(const width of [1700,390])for(const theme of ['light','dark']){
-   await page.setViewportSize({width,height:width===390?844:1100});await page.evaluate(t=>{document.documentElement.dataset.theme=t;UI_PANELS.editor.select('form');},theme);
+   await page.setViewportSize({width,height:width===390?844:1100});await page.evaluate(t=>{document.documentElement.dataset.theme=t;UI_PANELS.select('form');},theme);
    await board(core).click();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert(await page.locator('#paneForm').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'Horizontal sidebar overflow');
    if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-'+width+'-'+theme+'.png'});await shut();
    await row('[data-wiring]').click();assert(await page.locator('#paneForm').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'Horizontal wiring overflow');

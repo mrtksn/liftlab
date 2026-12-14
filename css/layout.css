@@ -5,8 +5,7 @@
   .app{height:auto}
   .work{grid-template-columns:minmax(0,1fr)}
   .view{height:60vh;min-height:340px;order:1}
-  #airframe{order:2}
-  #telemetry{order:3}
+  .work > .panel{order:2}
   .panel{overflow:visible}
 }
 @media (max-width:640px){

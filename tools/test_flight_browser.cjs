@@ -54,7 +54,7 @@ try{
     redoStep();battery=cfg.comps.find(c=>c.type==='mass'&&c.battery);close(battery.mass,oldMass*2);
     compFocus({kind:'power',id:battery.id});benchPhys(battery.id);editNumber(`f-${battery.id}-mass`,.25);   // (a battery's own part is in Computers → Power)assert(battery.batteryAutoMass===false && !document.getElementById(`physics-${battery.id}-auto`).checked,'Manual battery override missing');
     editNumber('batt-capacity',oldCapacity);close(battery.mass,.25);passed.push('Capacity/weight, undo/redo and manual battery override');
-    await settle('quadx');compFocus(null);UI_PANELS.editor.select('air');let c=actuators()[0];const unchanged=designSnap();openSet.add(c.id);renderComps();assert(designSnap()===unchanged,'Inspecting motor changed design');
+    await settle('quadx');compFocus(null);UI_PANELS.select('air');let c=actuators()[0];const unchanged=designSnap();openSet.add(c.id);renderComps();assert(designSnap()===unchanged,'Inspecting motor changed design');
     document.getElementById('more-'+c.id).click();assert(document.getElementById('moreDlg').open,'Detailed settings did not open');   // (the motor's physical model is under Detailed settings)
     const select=document.getElementById(`physics-${c.id}-kind`);select.value='brushless';select.dispatchEvent(new Event('change',{bubbles:true}));
     const physicalFold=document.getElementById(`physics-${c.id}-fold`);physicalFold.open=true;
@@ -111,7 +111,7 @@ try{
   // Verify browser-storage reload, including profiles and environment.
   await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>brt.ready);assert.deepStrictEqual(errors,[]);
   assert(await page.evaluate(()=>actuators()[0].motorPhysics?.kind==='brushless' && actuators()[0].propPhysics?.rows.length===2 && envr.pressure===80000 && envr.sensorEffects),'Saved profile/environment did not survive reload');
-  await page.evaluate(()=>{running=false;UI_PANELS.editor.select('air');document.getElementById('flightTimingFold').open=true;renderFlightPhysics();document.getElementById('flightPhysicsKv').scrollIntoView();});
+  await page.evaluate(()=>{running=false;UI_PANELS.select('air');document.getElementById('flightTimingFold').open=true;renderFlightPhysics();document.getElementById('flightPhysicsKv').scrollIntoView();});
   if(process.env.FLIGHT_SCREENSHOT)await page.screenshot({path:process.env.FLIGHT_SCREENSHOT});
   console.log('Cold startup and saved-design reload: no page errors');
 }finally{if(browser)await browser.close();server.close();}

@@ -48,4 +48,4 @@ function srcLegend(keys) {
 
 // The static panels: their tags, and the key at the foot of the simulator's readouts .
 applySrcTags();
-{ const p = document.getElementById('telemetry'); if (p) p.append(srcLegend(['sim', 'sensor', 'board', 'calc', 'you'])); }
+UI_PANELS.follow(srcLegend(['sim', 'sensor', 'board', 'calc', 'you']), { tabs: READOUT_TABS.map(t => t.key), at: 'end' });   // (with the readouts, wherever they are)

@@ -10,7 +10,7 @@ try{
  await page.emulateMedia({reducedMotion:'reduce'});page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
  await page.goto(process.env.LIVE_URL||'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
  await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
- await page.evaluate(()=>{if(!fleet.selected)fleetSelect(fleet.drones[0].id);running=false;setTerrain('open',1);UI_PANELS.editor.select('form');});
+ await page.evaluate(()=>{if(!fleet.selected)fleetSelect(fleet.drones[0].id);running=false;setTerrain('open',1);UI_PANELS.select('form');});
  const ids=await page.evaluate(()=>{
    const tof=mkSensor('tof','ToF preview',.18,0,.08), flow=mkSensor('flow','Flow preview',-.16,0,.07,{mount:[180,0,0]});
    const camera=mkMass('Video',.14,.1,.06,{size:[.03,.03,.02],camera:{fov:90,w:800,h:400,pan:15,tilt:10}});
@@ -144,7 +144,7 @@ try{
  await page.locator('#compDetail .wire-row').filter({hasText:'CSI'}).click();
  assert(await page.locator('.trace-dialog').getByText('Camera port',{exact:true}).isVisible());
  await page.keyboard.press('Escape');
- await page.evaluate(id=>{UI_PANELS.editor.select('air');setEditMode(true);selectComp(id);},ids[2]);
+ await page.evaluate(id=>{UI_PANELS.select('air');setEditMode(true);selectComp(id);},ids[2]);
  await page.waitForFunction(()=>!bench.on&&opticsPreview.group&&edit.sel!=null);
  assert(await page.evaluate(()=>{
    onboardHideAids(true);const hidden=!opticsPreview.group.visible;onboardHideAids(false);

@@ -21,7 +21,7 @@ try{
   await go(()=>{setSoftware(rtResetProject(softwareOf().project,DEFP).project,'t');});
   assert.deepStrictEqual(await both(),{min:[1070,1070],max:[1940,1940],stop:[550,550],low:[13,13]},'the values it flew with are the design\'s');
   // in the design, then in the program; Undo takes both back
-  await go(()=>{UI_PANELS.editor.select('form');editWiring(w=>{const b=boardOf('core').id;w.boards[b]={...w.boards[b],escMax:1900};},'t2');});assert.deepStrictEqual((await both()).max,[1900,1900]);
+  await go(()=>{UI_PANELS.select('form');editWiring(w=>{const b=boardOf('core').id;w.boards[b]={...w.boards[b],escMax:1900};},'t2');});assert.deepStrictEqual((await both()).max,[1900,1900]);
   await go(()=>undoStep());assert.deepStrictEqual((await both()).max,[1940,1940],'one undo step for both');
   await go(()=>{battCfg().low=3.5;battEdited();});assert.deepStrictEqual((await both()).low,[14,14]);
   await go(()=>{swEditProgram(p=>rtEditValues(p,{constants:{escMin:1100}}),'t');});assert.deepStrictEqual((await both()).min,[1100,1100]);

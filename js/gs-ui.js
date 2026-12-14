@@ -81,7 +81,7 @@ function renderLinks() {
   }
 }
 // Show the links (Computers → its Links buttons)
-function openLinks() { document.querySelectorAll('dialog[open]').forEach(d => d.close()); UI_PANELS.editor.select('gs'); renderGs(true); $('#gsLinksSec').scrollIntoView({ block: 'start' }); }
+function openLinks() { document.querySelectorAll('dialog[open]').forEach(d => d.close()); UI_PANELS.select('gs'); renderGs(true); $('#gsLinksSec').scrollIntoView({ block: 'start' }); }
 
 function renderGs(force) {
   if ($('#paneGs').hidden) return;

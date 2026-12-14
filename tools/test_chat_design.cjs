@@ -16,7 +16,7 @@ try{
     running=false;agent.cfg.connected=true;agent.cfg.model='Preview';const th=threadNew();agent.cur=th.id;aiUi.view='chat';
     const sample='# Link options\n\n- **ESP-NOW** for normal flying.\n- **ExpressLRS** for long range.\n  - Tune *power* and `rate`.\n\n| Link | Medium |\n| --- | --- |\n| Serial | Laser or fibre |\n| Wi-Fi | UDP |\n\n> Match the binding phrase.\n\n```c\nradio=serial,115200\n// <script> is plain code\n```\n\n[Documentation](https://example.com/guide)\n\n- [x] Configured\n- [ ] Hardware test';
     th.feed=[{who:'you',text:'**Show the links**'},{who:'ai',text:sample},{who:'tool',name:'get_state',args:'{}',text:'**plain tool output**'}];
-    agentRender();agentRenderFeed(th);UI_PANELS.editor.select('ai');
+    agentRender();agentRenderFeed(th);UI_PANELS.select('ai');
     const box=document.querySelector('.w-ai .ai-markdown');
     check(box.querySelector('h1')&&box.querySelectorAll('strong').length===2,'Headings/emphasis not rendered');
     check(box.querySelector('ul ul')&&box.querySelector('em')&&box.querySelector('code'),'Nested/inline Markdown missing');
@@ -55,7 +55,7 @@ try{
     agentSave();agentSaveThreads();
     return passed;
   });console.log(JSON.stringify(results,null,2));assert.deepStrictEqual(errors,[]);
-  if(process.env.TEST_SCREENSHOTS){await page.evaluate(()=>{UI_PANELS.editor.select('ai');document.getElementById('aiFeed').scrollTop=0;});await page.waitForTimeout(500);await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-desktop.png'});}
+  if(process.env.TEST_SCREENSHOTS){await page.evaluate(()=>{UI_PANELS.select('ai');document.getElementById('aiFeed').scrollTop=0;});await page.waitForTimeout(500);await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-desktop.png'});}
   for(const theme of ['light','dark']){
     await page.setViewportSize({width:390,height:844});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;renderDesignHud();},theme);
     await page.waitForFunction(()=>document.documentElement.classList.contains('phone'));

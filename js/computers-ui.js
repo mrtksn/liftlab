@@ -117,7 +117,7 @@ function compFocus(view,opt={}){
   if(view&&view.kind==='addpower'){openComputerView(view);return;}
   const dlg=$('#computerDlg');if(dlg&&dlg.open&&COMP.view&&COMP.view.kind==='addpower')dlg.close();
   const same=sameView(COMP.focus,view);COMP.focus=view||null;COMP.confirm=null;
-  if(view&&$('#paneForm').hidden)UI_PANELS.editor.select('form');
+  if(view&&$('#paneForm').hidden)UI_PANELS.select('form');
   renderComputers(true);
   if(typeof benchFocus==='function')benchFocus(COMP.focus);
   if(view&&(opt.from3d||!same)){const card=$('#paneForm').querySelector('[data-ckey="'+CSS.escape(viewKey(view))+'"]');if(card)requestAnimationFrame(()=>card.scrollIntoView({block:'nearest'}));}
@@ -401,7 +401,7 @@ function renderDetailInto(view,box,setTitle,close){
       dsec('Runs on',choiceList(b,eligibleTaskBoards(t),id=>assignDuty(t,id),t==='core'?'Not assigned':'')));
     if(t==='nav') put(box,dsec('Camera localization',el('button',{class:'btn',text:'Choose Mac or Pi in Navigation',onclick:()=>{
       box.closest('dialog')?.close();
-      UI_PANELS.editor.select('navigation');
+      UI_PANELS.select('navigation');
       document.getElementById('navCamera').click();
     }})));
     return;
@@ -443,7 +443,7 @@ function renderDetailInto(view,box,setTitle,close){
         out?['Driver',c.type==='motor'?(p.driver==='brushed'?'MOSFET':'PWM ESC'):c.type==='joint'?'PWM servo':p.driver==='pwm'?'PWM servo':'digital']:drv&&['Driver',drv.label.replace(/ \(.*/,'')]),
       dsec('Connection',conn),c.type==='sensor'&&Object.keys(sensorDrivers(c)).filter(k=>k!=='none').length?moreF(driverManager(c)):null);
     if(c.type==='sensor')put(box,dsec((sensorTypeOf(c)||{}).label||'Sensor',partSettings(c)),physSection(c),ddanger(removePart(c,'sensor')));
-    else put(box,dsec('On the airframe',el('div',{class:'cpart-head'},el('span',{class:'dmeta',text:'Its place, thrust and physics are set in Airframe.'}),UI.button({class:'btn sm',text:'Open in Airframe',onclick:()=>{bench.want=false;UI_PANELS.editor.select('air');setEditMode(true);selectComp(c.id);}}))));
+    else put(box,dsec('On the airframe',el('div',{class:'cpart-head'},el('span',{class:'dmeta',text:'Its place, thrust and physics are set in Airframe.'}),UI.button({class:'btn sm',text:'Open in Airframe',onclick:()=>{bench.want=false;UI_PANELS.select('air');setEditMode(true);selectComp(c.id);}}))));
     return;
   }
   // a board

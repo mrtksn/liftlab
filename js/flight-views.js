@@ -217,7 +217,7 @@ function fvSelectGroup(group) {
   fvBuildCharts();
 }
 function fvOpenPower() {
-  UI_PANELS.readouts.select('flight');
+  UI_PANELS.select('flight');
   fvChartsSection();
   fvSelectGroup('mot');
   const section = document.getElementById('fvChartsSec');

@@ -42,7 +42,7 @@ await go(()=>dlStop());await page.waitForFunction(()=>runtimeState()[0]==='Ready
   const read=async()=>go(()=>{cardRender(true);return [document.getElementById('liveRead').textContent,document.getElementById('liveNote').textContent,document.getElementById('hudTime').textContent,brt.fcState];});
   {const [r,n]=await read();assert(!/armed/.test(r)&&/^(Ready|Halted|Sleeping)/.test(r),'the card: '+r);assert(/paused while the drone is connected/.test(n),'its note: '+n);ok('the drone card: '+r);}
   // The same row in LiftLab's Control tab; nothing of it in Computers
-  await go(()=>LAB.frame.contentWindow.document.getElementById('closeIde').click());await go(()=>UI_PANELS.readouts.select('control'));const row=page.locator('#rtPanelSec .sleep-row');await row.waitFor();
+  await go(()=>LAB.frame.contentWindow.document.getElementById('closeIde').click());await go(()=>UI_PANELS.select('control'));const row=page.locator('#rtPanelSec .sleep-row');await row.waitFor();
   assert.strictEqual(await page.locator('.sleep-row').count(),1);assert(!(await row.locator('input[type=checkbox]').isChecked()),'the setting, as the FC lab left it');await page.waitForTimeout(400);
   await row.getByRole('button',{name:'Sleep now'}).click();await page.waitForFunction(()=>DL.sleep.state==='asleep',null,{timeout:4000});await page.waitForTimeout(400);assert.strictEqual(await row.locator('.sleep-state').textContent(),'Asleep');
   if(shots){await page.screenshot({path:path.join(shots,'sleep-3-control.png')});await page.locator('#rtPanelSec').screenshot({path:path.join(shots,'sleep-3-control-card.png')});}

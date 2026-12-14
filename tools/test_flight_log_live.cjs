@@ -27,7 +27,7 @@ try{
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   const go=(fn,a)=>page.evaluate(fn,a),shot=async n=>{if(shots){await page.screenshot({path:path.join(shots,n+'.png')});await page.locator('#flogSec').screenshot({path:path.join(shots,n+'-card.png')}).catch(()=>{});}},ok=s=>console.log('  ok   '+s);
-  await go(async()=>{const p=await fetch('/defaults/programs/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');UI_PANELS.readouts.select('flight');});
+  await go(async()=>{const p=await fetch('/defaults/programs/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');UI_PANELS.select('flight');});
   await page.waitForTimeout(600);assert.match(await page.locator('#flogNote').textContent(),/Connect to the drone/);await shot('1-off');
   await go(()=>dlConnect('ws://127.0.0.1:14581/lab'));await page.waitForFunction(()=>DL.rt&&DL.rt.tel&&FLOG.st,null,{timeout:8000});ok('connected: the Pi says what it keeps');
   assert.strictEqual(await page.locator('#flogMb').inputValue(),'10');
@@ -55,14 +55,14 @@ try{
   const t1=await go(()=>{const t=document.querySelector('#rpTime');t.value=String(Math.round(logReplay.E.L.seconds*45));t.dispatchEvent(new Event('input',{bubbles:true}));t.dispatchEvent(new Event('change',{bubbles:true}));return logReplay.t;});
   await page.locator('#rpPlay').click();await page.waitForTimeout(500);const t2=await go(()=>logReplay.t);await page.waitForTimeout(400);assert.strictEqual(await go(()=>logReplay.t),t2);assert(t2>=t1);
   assert(await go(()=>Math.abs(rtNow().knobs.throttle-0.4)<1e-6),'the throttle as it was then (before Stop put it down)');assert(await go(()=>document.getElementById('flogPic').getContext('2d').getImageData(20,20,1,1).data[0]===60),'the camera\'s picture');
-  await go(()=>UI_PANELS.readouts.select('control'));await page.waitForTimeout(500);assert.match(await page.locator('#rtPanelSec h2').textContent(),/In the flight log/);assert(await page.locator('#rtRun').isDisabled());if(shots)await page.screenshot({path:path.join(shots,'5-control.png')});
+  await go(()=>UI_PANELS.select('control'));await page.waitForTimeout(500);assert.match(await page.locator('#rtPanelSec h2').textContent(),/In the flight log/);assert(await page.locator('#rtRun').isDisabled());if(shots)await page.screenshot({path:path.join(shots,'5-control.png')});
   ok('it plays: the bar, the knobs, the camera, the charts');
   // Its inputs, flown by the simulated drone
-  await go(()=>UI_PANELS.readouts.select('flight'));await page.locator('#rpFly').click();await page.waitForFunction(()=>!logReplayOn()&&replay.play&&brt.rt&&S.t>2.5,null,{timeout:60000});
+  await go(()=>UI_PANELS.select('flight'));await page.locator('#rpFly').click();await page.waitForFunction(()=>!logReplayOn()&&replay.play&&brt.rt&&S.t>2.5,null,{timeout:60000});
   assert(await go(()=>runtimeState()[0]==='Running'&&Math.abs(brt.rt.knobs.throttle-0.4)<1e-6||S.t<2.5),'the simulated program gets them: '+JSON.stringify(await go(()=>[runtimeState(),brt.rt.knobs.throttle,S.t])));ok('the simulated drone flies its inputs');
   await page.locator('#rpClose').click();assert(!(await page.locator('#rpBar').isVisible()));
   // The zip opened again, in a page that never saw the drone; closed, the simulator is as it was
-  await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);await go(()=>UI_PANELS.readouts.select('flight'));
+  await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);await go(()=>UI_PANELS.select('flight'));
   await page.waitForTimeout(600);const before=await go(()=>S.p.slice());await page.setInputFiles('#flogFile',file);await page.waitForFunction(()=>logReplayOn(),null,{timeout:15000});
   assert(await go(b=>FLOG.pages[0].L.bytes.length===b&&!!FLOG.pages[0].C,L.bytes));await page.waitForTimeout(800);await page.locator('#rpClose').click();await page.waitForTimeout(100);
   assert(await go(b=>Math.hypot(...S.p.map((x,i)=>x-b[i]))<0.5&&TELEMETRY.source===TELEMETRY_SIM&&rtNow()===brt.rt,before));assert(!(await page.locator('#rpBar').isVisible()));ok('the zip opens again and plays; closed, the simulator goes on');

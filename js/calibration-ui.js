@@ -181,7 +181,7 @@ function calRender() {
 function calOpenSection() { calOpen('sensorCalFold'); }
 // To a step, from a part's card
 function calOpen(id) {
-  compFocus(null); UI_PANELS.editor.select('tuning');
+  compFocus(null); UI_PANELS.select('tuning');
   if (!CAL.sec || !CAL.sec.isConnected) return;
   calRender(); const d = $('#' + id); if (!d) return; d.open = true; calRender(); requestAnimationFrame(() => d.scrollIntoView({ block: 'start' }));
 }

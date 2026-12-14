@@ -21,7 +21,7 @@ try{
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   const go=(fn,a)=>page.evaluate(fn,a),shot=async n=>{if(shots)await page.screenshot({path:path.join(shots,n+'.png')});};
   await go(async R=>{const p=await fetch('/defaults/programs/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');
-    linkSet('mqtt',{on:true,broker:R.broker});linkSet('elrs',{on:false,ground:R.ground,port:R.port,rate:250,ratio:2});UI_PANELS.editor.select('gs');},R);
+    linkSet('mqtt',{on:true,broker:R.broker});linkSet('elrs',{on:false,ground:R.ground,port:R.port,rate:250,ratio:2});UI_PANELS.select('gs');},R);
   // Send wiring would put this on the Pi
   const wired=async()=>fs.writeFileSync(file,await go(()=>linksText('port')));await wired();
   const again=async()=>{await go(()=>{dlDisconnect();});await page.waitForTimeout(600);await go(()=>dlConnect('ws://127.0.0.1:14581/lab'));}

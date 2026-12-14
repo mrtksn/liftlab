@@ -33,7 +33,7 @@ try{
   });
   assert.strictEqual(await lab(()=>LAB.frame.contentWindow.fcIde.status().target),'drone');
   // A drone whose program this page doesn't have: both tabs still draw
-  await page.click('#viewSim');await lab(()=>{UI_PANELS.editor.select('tuning');UI_PANELS.readouts.select('control');});await page.waitForTimeout(500);
+  await page.click('#viewSim');await lab(()=>{UI_PANELS.select('tuning');UI_PANELS.select('control');});await page.waitForTimeout(500);
   assert(await page.locator('#rtRun').isVisible()&&await page.locator('#tuneHeadSec').isVisible());assert.deepStrictEqual(errors,[]);await page.click('#viewLab');
   // An edit in the lab, then Send
   await lab(()=>LAB.frame.contentWindow.fcIde.agentEdit({sendProbe:'function sendProbe(){return 1;}'},[]));
@@ -61,7 +61,7 @@ try{
   assert(await lab(()=>{const id=liftlabLab.selectedId(),p=softwareOf().project;return localStorage.getItem(`fcide.ll.${id}.base`)===JSON.stringify(JSON.stringify({files:p.files,panel:p.panel,constants:p.constants}));}),'the lab\'s starting point moved with it');
   // The Tuning tab on the drone: Keep is for the design only (the drone's image is the same: nothing goes up, it stays the
   // design's program); a constant goes up with the program, not while Arm is on
-  await page.click('#viewSim');await lab(()=>{UI_PANELS.editor.select('tuning');UI_PANELS.readouts.select('control');});
+  await page.click('#viewSim');await lab(()=>{UI_PANELS.select('tuning');UI_PANELS.select('control');});
   const slider=page.locator('#paneTuning .rt-knob input[type=range]').first();await slider.waitFor();
   const kn=await slider.getAttribute('data-knob'),U0=await lab(()=>{window.__U=DL.U;return true;});
   await slider.evaluate(n=>{n.value=+n.min+(n.max-n.min)*.75;n.dispatchEvent(new Event('input',{bubbles:true}));});const v=+await slider.inputValue();

@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+'use strict';
+// The dock (js/dock.js): tabs dragged along a strip, between panels and to an edge for a panel of their own; the ⋮
+// menu; one panel; the floating 3D view; kept over a reload; the world view; the narrow layout.
+const assert = require('assert');
+const { serve, launch } = require('./browser.cjs');
+const server = serve();
+(async () => {
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); let browser;
+  try {
+    browser = await launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    const page = await browser.newPage({ viewport: { width: 2000, height: 1000 } }), errors = [];
+    page.on('pageerror', e => { errors.push(e.stack); console.error(e.stack); }); await page.route(/fonts\.google|goatcounter|gc\.zgo/, r => r.abort());
+    const url = 'http://127.0.0.1:' + server.address().port, ready = () => page.waitForFunction(() => typeof fleet !== 'undefined' && fleet.ready && brt.ready);
+    await page.goto(url, { waitUntil: 'networkidle' }); await ready();
+    const L = () => page.evaluate(() => UI_PANELS.layout());
+    const tabs = async () => Object.fromEntries(Object.entries((await L()).panels).map(([k, v]) => [k, v.tabs.join(',')]));
+    const box = async sel => page.locator(sel).boundingBox();
+    const drag = async (from, x, y) => { const b = await box(from); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + 20, b.y + b.height / 2 + 5, { steps: 3 }); await page.mouse.move(x, y, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(80); };
+
+    // as it starts: the design's tabs on the left, the readouts on the right, the tabs in even rows
+    assert.deepStrictEqual((await L()).cols, ['airframe', 'view', 'telemetry']);
+    assert.deepStrictEqual(await page.$$eval('.dock-tabs', l => l.map(n => n.style.getPropertyValue('--tab-cols'))), ['3', '3']);
+
+    // along its strip: Control before Flight
+    const fl = await box('#rtab-flight'); await drag('#rtab-control', fl.x + 4, fl.y + fl.height / 2);
+    assert.strictEqual((await tabs()).telemetry, 'control,flight,health');
+    assert(await page.evaluate(() => !$('#rpane-flight').hidden), 'reordering changed the tab shown');
+
+    // to the edge of the readouts panel: Health, a panel of its own between the view and the readouts
+    const tel = await box('#telemetry'); await drag('#rtab-health', tel.x + 8, tel.y + 400);
+    let lay = await L(); assert.strictEqual(lay.cols.length, 4); const p2 = lay.cols[2];
+    assert.strictEqual(lay.panels[p2].tabs.join(), 'health'); assert(await page.evaluate(() => !$('#rpane-health').hidden));
+    assert.strictEqual(await page.locator(`#${p2} .section-nav`).count(), 1, 'the new panel has no section navigation');
+
+    // onto another panel's strip: Tuning beside Health, shown there; the design's panel shows its neighbour
+    await page.evaluate(() => UI_PANELS.select('tuning'));
+    const hb = await box('#rtab-health'); await drag('#tabTuning', hb.x + hb.width - 4, hb.y + hb.height / 2);
+    assert.strictEqual((await tabs())[p2], 'health,tuning');
+    assert(await page.evaluate(id => $('#paneTuning').parentElement.id === id && !$('#paneTuning').hidden && !$('#paneNavigation').hidden, p2));
+
+    // a click is still a click; Escape drops nothing
+    await page.locator('#tabAir').click(); assert(await page.evaluate(() => !$('#paneAir').hidden));
+    const before = JSON.stringify(await L()); const ab = await box('#tabAir');
+    await page.mouse.move(ab.x + 20, ab.y + 10); await page.mouse.down(); await page.mouse.move(tel.x + 100, tel.y + 300, { steps: 6 }); await page.keyboard.press('Escape'); await page.mouse.up();
+    assert.strictEqual(JSON.stringify(await L()), before, 'Escape still moved the tab'); assert(!await page.locator('.dock-ghost').count());
+
+    // its only tab dragged out: the panel goes
+    const fb = await box('#rtab-flight'); await drag('#rtab-health', fb.x + 4, fb.y + fb.height / 2); await drag('#tabTuning', fb.x + 4, fb.y + fb.height / 2);
+    lay = await L(); assert.strictEqual(lay.cols.length, 3); assert(!(p2 in lay.panels)); assert.strictEqual(await page.locator('#' + p2).count(), 0);
+
+    // ⋮: one panel, everything in it; Undo and Redo still in the page, with the design's tabs
+    await page.locator('#airframe .dock-more').click(); await page.getByRole('menuitem', { name: 'One panel' }).click();
+    lay = await L(); assert.deepStrictEqual(lay.cols, ['airframe', 'view']); assert.strictEqual(lay.panels.airframe.tabs.length, 9);
+    await page.evaluate(() => UI_PANELS.select('air')); assert(await page.locator('#sidebarHistory').isVisible());
+    await page.evaluate(() => UI_PANELS.select('flight')); assert(!await page.locator('#sidebarHistory').isVisible()); assert(await page.locator('.src-legend').isVisible());
+
+    // the floating view: the panel takes the whole width; moved by its bar, sized from its corner; it docks back
+    await page.locator('#tFloat').click();
+    assert(await page.evaluate(() => UI_PANELS.floating && $('.work > .view').classList.contains('view-float')));
+    assert(Math.abs((await box('#airframe')).width - (await box('.work')).width) < 2, 'the panel does not take the whole width');
+    let v = await box('.work > .view'); const mv = await box('.float-move');
+    await page.mouse.move(mv.x + 60, mv.y + 10); await page.mouse.down(); await page.mouse.move(mv.x - 240, mv.y - 300, { steps: 6 }); await page.mouse.up();
+    let v2 = await box('.work > .view'); assert(Math.abs(v2.x - (v.x - 300)) < 2 && Math.abs(v2.y - (v.y - 310)) < 2, 'the bar did not move it');
+    const sz = await box('.float-size'); await page.mouse.move(sz.x + 10, sz.y + 10); await page.mouse.down(); await page.mouse.move(sz.x - 190, sz.y - 90, { steps: 6 }); await page.mouse.up();
+    v = await box('.work > .view'); assert(Math.abs(v.width - (v2.width + 200)) < 2 && Math.abs(v.height - (v2.height + 100)) < 2, 'the corner did not size it');
+    await page.waitForFunction(() => { const c = $('#viewport canvas'); return Math.abs(c.clientWidth - $('#viewport').clientWidth) < 2; });
+
+    // kept over a reload
+    const kept = JSON.stringify(await L()); await page.reload({ waitUntil: 'networkidle' }); await ready();
+    assert.strictEqual(JSON.stringify(await L()), kept); assert(await page.evaluate(() => UI_PANELS.floating));
+
+    // the world view: no panels, so nothing to float over
+    const id = await page.evaluate(() => fleet.selected.id); await page.locator('#worldView').click();
+    assert(await page.evaluate(() => !UI_PANELS.floating && $('#airframe').hidden && $('.float-bar').hidden));
+    await page.evaluate(id => fleetSelect(id), id); assert(await page.evaluate(() => UI_PANELS.floating && !$('#airframe').hidden));
+
+    // narrow: the panels under the view, no grips
+    await page.setViewportSize({ width: 900, height: 900 }); await page.waitForTimeout(200);
+    assert(await page.evaluate(() => [...document.querySelectorAll('.side-grip')].every(g => g.hidden)));
+    await page.setViewportSize({ width: 2000, height: 1000 }); await page.waitForTimeout(200);
+    assert.strictEqual(JSON.parse(JSON.stringify(await L())).float.w, JSON.parse(kept).float.w, 'a narrow window shrank the floating view for good');
+
+    // ⋮ Reset: as it started, docked
+    await page.locator('#airframe .dock-more').click(); await page.getByRole('menuitem', { name: 'Reset' }).click();
+    lay = await L(); assert.deepStrictEqual(lay.cols, ['airframe', 'view', 'telemetry']); assert(!lay.float.on);
+    assert.strictEqual((await tabs()).telemetry, 'flight,health,control');
+    assert(await page.evaluate(() => $('#livePaused').parentElement.id === 'telemetry' && $('.src-legend').parentElement.id === 'telemetry'));
+
+    // a grip sets a width, kept
+    const grip = await box('.side-grip[data-side="left"]'); await page.mouse.move(grip.x + 4, grip.y + 300); await page.mouse.down(); await page.mouse.move(grip.x + 84, grip.y + 300, { steps: 5 }); await page.mouse.up();
+    assert(Math.abs((await L()).panels.airframe.w - 600) < 3, 'the grip did not set the width: ' + (await L()).panels.airframe.w);
+
+    assert.deepStrictEqual(errors, []);
+    console.log('dock ok');
+  } finally { await browser?.close(); server.close(); }
+})().catch(e => { console.error(e); process.exit(1); });

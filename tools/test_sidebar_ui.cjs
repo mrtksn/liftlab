@@ -12,7 +12,7 @@ try{
   page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
   await page.goto(process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
-  await page.evaluate(()=>{running=false;setTerrain('open',1);UI_PANELS.editor.select('air');});
+  await page.evaluate(()=>{running=false;setTerrain('open',1);UI_PANELS.select('air');});
   assert(await page.locator('#designSaveAs').isVisible());assert(!await page.locator('#designName').isVisible());assert(!await page.locator('[data-add="motor"]').isVisible());
   assert(await page.locator('#droneName').isVisible());
   await page.locator('#droneName').fill('Workshop quad');await page.locator('#droneName').press('Tab');
@@ -85,13 +85,13 @@ try{
   assert.deepStrictEqual(fish.size,[320,240]);assert.deepStrictEqual(fish.corner.slice(0,3),[0,0,0],'A 220° fisheye has no black past its lens');assert(fish.middle.slice(0,3).some(v=>v>40),'The fisheye picture is empty');assert.strictEqual(fish.saved,'equidistant');
   // No Tune tab of the old flight core's: the battery is in Computers → Power; the program's gains are in Tuning, its flight controls in Control.
   assert.strictEqual(await page.locator('#tabTune').count(),0,'The Tune tab is back');assert.strictEqual(await page.locator('#battSec').count(),0,'The battery is set twice');
-  await page.evaluate(()=>UI_PANELS.editor.select('tuning'));const barAt=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];};return [r(document.querySelector('.brand h1')),r(document.querySelector('#topBar .view-tabs')),r(document.querySelector('#topBar [data-console-open]'))];});
+  await page.evaluate(()=>UI_PANELS.select('tuning'));const barAt=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];};return [r(document.querySelector('.brand h1')),r(document.querySelector('#topBar .view-tabs')),r(document.querySelector('#topBar [data-console-open]'))];});
   await page.locator('#viewLab').click();assert.strictEqual(await page.locator('#viewLab').getAttribute('aria-pressed'),'true');
   await page.waitForFunction(()=>{const f=document.querySelector('#fcLabOverlay iframe');return f&&f.contentWindow.fcIde;});
   assert(await page.evaluate(()=>LAB.frame.contentWindow.fcIde.status().target==='sim'&&LAB.frame.contentDocument.querySelector('#targetSeg').hidden));
   assert.deepStrictEqual(await page.evaluate(()=>['.brand h1','#topBar .view-tabs','#topBar [data-console-open]'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];})),barAt);
   assert(await page.locator('#liveBtn').isVisible()&&await page.locator('#droneSelect').isVisible());
-  await page.locator('#viewSim').click();assert(await page.locator('#fcLabOverlay').isHidden());assert.strictEqual(await page.locator('#viewSim').getAttribute('aria-pressed'),'true');await page.evaluate(()=>UI_PANELS.editor.select('air'));
+  await page.locator('#viewSim').click();assert(await page.locator('#fcLabOverlay').isHidden());assert.strictEqual(await page.locator('#viewSim').getAttribute('aria-pressed'),'true');await page.evaluate(()=>UI_PANELS.select('air'));
   // Delayed save captures the submitted snapshot, retains later dirty edits and owns its drone.
   assert(await page.evaluate(async()=>{
     const other=fleetCreate('hex');fleetSelect(fleet.drones[0].id);const before=designSnap(),store=storeDesign;let finish;
@@ -99,10 +99,10 @@ try{
     const saving=saveDesign(true);const locked=!fleetSelect(other.id);cfg.frame.mass+=.15;recomputeProps();save();finish();await saving;storeDesign=store;
     return locked&&designs.savedSnap===before&&designChanged()&&designs.list.find(d=>d.name==='Delayed copy').design.frame===JSON.parse(before).frame;
   }));
-  for(const tab of ['gs','ai']){await page.evaluate(tab=>UI_PANELS.editor.select(tab),tab);assert(!await page.locator('#sidebarHistory').isVisible());}
+  for(const tab of ['gs','ai']){await page.evaluate(tab=>UI_PANELS.select(tab),tab);assert(!await page.locator('#sidebarHistory').isVisible());}
   // Persistent toolbar and modal bounds on large desktop and narrow touch layout in both themes.
   for(const width of [1600,390])for(const theme of ['light','dark']){
-    await page.setViewportSize({width,height:width===390?844:1000});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;UI_PANELS.editor.select('air');},theme);
+    await page.setViewportSize({width,height:width===390?844:1000});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;UI_PANELS.select('air');},theme);
     for(const bottom of [false,true]){
       await page.evaluate(bottom=>{const p=$('#airframe');if(getComputedStyle(p).overflowY==='visible'){window.scrollTo(0,bottom?p.offsetTop+p.offsetHeight-innerHeight:p.offsetTop);}else p.scrollTop=bottom?p.scrollHeight:0;},bottom);
       await page.waitForTimeout(100);
@@ -114,7 +114,7 @@ try{
     if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-picker-'+width+'-'+theme+'.png'});
     await page.keyboard.press('Escape');
   }
-  await page.evaluate(()=>{UI_PANELS.editor.select('form');fleetSave();});await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
+  await page.evaluate(()=>{UI_PANELS.select('form');fleetSave();});await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   assert(await page.locator('#paneForm').isVisible(),'Computers tab not restored');assert.strictEqual(await page.evaluate(()=>fleet.selected.name),'Workshop quad');
   assert.deepStrictEqual(errors,[]);
   const base=process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port;await page.goto(base.replace(/\/$/,'')+'/tools/test_ui_components.html',{waitUntil:'networkidle'});await page.waitForFunction(()=>document.getElementById('testResults').textContent.includes('PASSED'));assert((await page.locator('#testResults').innerText()).includes('ALL 9 PASSED'));

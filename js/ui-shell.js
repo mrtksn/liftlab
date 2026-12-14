@@ -1,5 +1,5 @@
 'use strict';
-// Tab content belongs here; appearance and interactions belong to UI.tabs.
+// Tab content belongs here; appearance and interactions belong to the dock (dock.js).
 const EDITOR_TABS = [
   {
     key: "air",
@@ -77,25 +77,35 @@ const READOUT_TABS = [
   },
 ];
 
-const UI_PANELS = {
-  editor: UI.tabs({
-    root: document.getElementById('editorTabs'), label: 'Left panel',
-    items: EDITOR_TABS, initial: 'air',
-    onChange(key) {
-      document.getElementById('sidebarHistory').hidden = !['air', 'form'].includes(key);
-      if (typeof closePlace === 'function') closePlace();
+// The panels beside the 3D view hold these tabs, any of them in any panel (dock.js: drag a tab to move it). They start
+// as two: the design (left) and the readouts (right). What each tab does when it shows is here.
+const UI_PANELS = (() => {
+  const legacy = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+  let air = legacy('drone-force-bench-v1-tab', 'air'); if (air === 'sw') air = 'tuning';   // (the FC lab tab, until 2026-12-10)
+  const rt = legacy('drone-force-bench-v1-rtab', 'flight');
+  let sideW = {}; try { sideW = JSON.parse(localStorage.getItem('liftlab.sideW')) || {}; } catch (e) {}   // (the two panels' widths, until the dock)
+  const keys = list => list.map(t => t.key), pick = (list, k) => keys(list).includes(k) ? k : list[0].key;
+  return makeDock({
+    work: document.querySelector('.work'), view: document.querySelector('.work > .view'),
+    tabs: [...EDITOR_TABS, ...READOUT_TABS],
+    layout: { cols: ['airframe', 'view', 'telemetry'], panels: {
+      airframe: { tabs: keys(EDITOR_TABS), active: pick(EDITOR_TABS, air), w: sideW.left || null },
+      telemetry: { tabs: keys(READOUT_TABS), active: pick(READOUT_TABS, rt), w: sideW.right || null },
+    } },
+    floatToggle: document.getElementById('tFloat'),
+    width: id => id === 'airframe' ? Math.min(520, Math.max(320, innerWidth - 920)) : 320,
+    onShow(key) {
       if (key === 'gs') renderGs(true);
       if (key === 'tuning' && typeof tuningTab === 'function') tuningTab();
-      if (typeof benchSync === 'function') benchSync();
-      try { localStorage.setItem(LS + '-tab', key); } catch (e) {}
-    },
-  }),
-  readouts: UI.tabs({
-    root: document.getElementById('readoutTabs'), label: 'Readouts',
-    items: READOUT_TABS, initial: 'flight', storageKey: 'drone-force-bench-v1-rtab',
-    onChange(key) {
       if (key === 'health') renderHealth(true);
       if (key === 'control' && typeof softwarePanel === 'function') softwarePanel();
     },
-  }),
-};
+    onChange() {
+      if (typeof closePlace === 'function') closePlace();
+      if (typeof benchSync === 'function') benchSync();
+    },
+  });
+})();
+// Undo and redo go with the design's tabs; the readouts' notes with the readouts
+UI_PANELS.follow(document.getElementById('sidebarHistory'), { tabs: ['air', 'form'], at: 'end' });
+UI_PANELS.follow(document.getElementById('livePaused'), { tabs: READOUT_TABS.map(t => t.key), at: 'start' });

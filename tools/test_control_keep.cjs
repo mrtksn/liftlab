@@ -16,7 +16,7 @@ try{
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await ready();
   const go=(fn,a)=>page.evaluate(fn,a);
   // The design's own flight program, and the Control tab
-  await go(async()=>{const p=await fetch('/defaults/programs/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');UI_PANELS.readouts.select('control');});
+  await go(async()=>{const p=await fetch('/defaults/programs/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');UI_PANELS.select('control');});
   await ready();
   const start=n=>go(n=>JSON.parse(softwareOf().project.panel).knobs.find(k=>k.name===n).value,n);
   const state=(root,n)=>page.locator(`${root} [data-keep="${n}"]`).getAttribute('data-state');
@@ -52,11 +52,11 @@ try{
   await page.waitForFunction(()=>document.querySelector('#progControls [data-keep="sequential"]').dataset.state==='saved');
   assert.strictEqual(await start('sequential'),0);
   // and after a reload
-  await page.reload({waitUntil:'networkidle'});await ready();await go(()=>UI_PANELS.readouts.select('control'));
+  await page.reload({waitUntil:'networkidle'});await ready();await go(()=>UI_PANELS.select('control'));
   await slider.waitFor();assert.strictEqual(+await slider.inputValue(),v,'not saved after a reload');
   await page.waitForTimeout(400);assert.strictEqual(await state('#progControls','moveTime'),'saved');
   // The Tuning tab has the same, beside each of its knobs
-  await go(()=>UI_PANELS.editor.select('tuning'));const ts=page.locator('#paneTuning .rt-knob input[type=range]').first();await ts.waitFor();
+  await go(()=>UI_PANELS.select('tuning'));const ts=page.locator('#paneTuning .rt-knob input[type=range]').first();await ts.waitFor();
   const tn=await ts.getAttribute('data-knob');await ts.evaluate(n=>{n.value=+n.min+(n.max-n.min)*.6;n.dispatchEvent(new Event('input',{bubbles:true}));});
   const tv=+await ts.inputValue();
   await page.waitForFunction(n=>document.querySelector(`#paneTuning [data-keep="${n}"]`).dataset.state==='changed',tn);

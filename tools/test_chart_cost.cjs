@@ -31,7 +31,7 @@ try{
           n+=k;this.onmessage({data:b});}},20);}
     };
     dlConnect('ws://test');window.WebSocket=W;
-    UI_PANELS.readouts.select('flight');
+    UI_PANELS.select('flight');
     await new Promise(r=>setTimeout(r,1200));
   });
   const measure=(group,win,hover)=>page.evaluate(async([group,win,hover])=>{

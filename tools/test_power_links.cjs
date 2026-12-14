@@ -17,14 +17,14 @@ try{
  await page.waitForFunction(()=>fleet.ready&&brt.ready);
  console.log(await page.evaluate(async()=>{
   const check=(v,m)=>{if(!v)throw Error(m);},wait=ms=>new Promise(r=>setTimeout(r,ms));
-  UI_PANELS.editor.select('form');renderComputers(true);
+  UI_PANELS.select('form');renderComputers(true);
   const bat=batteryParts(cfg.comps)[0];check(bat&&cargo.power,'The layout should start powered by its battery');
   check($('[data-power="'+bat.id+'"]').innerText.includes('powers '),'Battery row not shown as powering');
   // disconnect: no power, and why
   $('[data-power="'+bat.id+'"] .comp-head').click();await wait(50);$('[data-power-toggle]').click();await wait(50);
   check(!cargo.power&&powerWhy()==="the battery isn't connected"&&!batteryWired(computers(),bat),'Disconnecting did not cut the power');
   running=true;await wait(800);check([...act.values()].every(s=>!(s.u>0))&&brt.fcState===0,'Motors or flight control ran with no power');
-  setEditMode(false);renderLaunch();check($('#liftoffTitle').textContent==='No power'&&/connected/.test($('#liftoffSub').textContent),'The launch banner does not say why: '+$('#liftoffSub').textContent);UI_PANELS.editor.select('form');
+  setEditMode(false);renderLaunch();check($('#liftoffTitle').textContent==='No power'&&/connected/.test($('#liftoffSub').textContent),'The launch banner does not say why: '+$('#liftoffSub').textContent);UI_PANELS.select('form');
   check(hardwareOverview(computers(),cfg.comps).groups[0].rows.some(r=>r.connection==='Not connected'),'Overview does not list the unplugged battery');
   // it's design data: in the snapshot and a design file
   check(JSON.parse(designSnap()).computers.wiring.parts[bat.id].power===false,'Disconnection not in the design');

@@ -10,8 +10,8 @@ const CARD_PINS = {
   save() { try { localStorage.setItem(this.key, JSON.stringify([...this.set])); } catch (e) {} },
   bars: new Map(),   // scroller → its own sticky bars (tabs, section nav…), found again when a tab changes
 };
-const CARD_SCROLLERS = ['#airframe', '#telemetry'];
-const CARD_SEL = CARD_SCROLLERS.map(s => `${s} .pane > section > h2, ${s} [role=tabpanel] > section > h2, ${s} #worldSettingsBody > section > h2, ${s} #progControls > section > h2`).join(', ');
+const CARD_SCROLLERS = () => document.querySelectorAll('.work > .panel');   // (the dock's panels, however many)
+const CARD_SEL = ['.work > .panel'].map(s => `${s} .pane > section > h2, ${s} [role=tabpanel] > section > h2, ${s} #worldSettingsBody > section > h2, ${s} #progControls > section > h2`).join(', ');
 // A card's name: its heading's own words (not the counts and tags after them), in its pane
 function cardPinKey(h) {
   let name = ''; for (const n of h.childNodes) { if (n.nodeType === 3 && n.textContent.trim()) { name = n.textContent.trim(); break; } if (n.nodeType === 1 && !n.matches('.srcs, .src-tag, small, .card-pin')) { name = n.textContent.trim(); if (name) break; } }
@@ -50,8 +50,7 @@ function cardPinsDecorate() {
 // How far down each pinned card sticks: under the panel's own sticky bars, then under the pinned cards before it
 const cardPinsRO = typeof ResizeObserver === 'function' ? new ResizeObserver(() => cardPinsLayout()) : null;
 function cardPinsLayout(fresh) {
-  for (const sel of CARD_SCROLLERS) {
-    const sc = document.querySelector(sel); if (!sc) continue;
+  for (const sc of CARD_SCROLLERS()) {
     if (fresh || !CARD_PINS.bars.has(sc)) CARD_PINS.bars.set(sc, [...sc.querySelectorAll('*')].filter(e => getComputedStyle(e).position === 'sticky' && !e.matches('.card-pinned, .gs-pinned, .tune-bar')));
     let top = 0;
     for (const e of CARD_PINS.bars.get(sc)) if (e.isConnected && e.offsetParent && !e.closest('[hidden]')) top = Math.max(top, (parseFloat(getComputedStyle(e).top) || 0) + e.offsetHeight);
@@ -71,6 +70,7 @@ function cardPinsLayout(fresh) {
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
     document.addEventListener('click', e => { if (e.target.closest('[role=tab], .ui-tab, .section-nav a, .section-nav button')) requestAnimationFrame(() => cardPinsLayout(true)); }, true);
     window.addEventListener('resize', () => cardPinsLayout(true));
+    document.addEventListener('docklayout', () => requestAnimationFrame(() => cardPinsLayout(true)));
     cardPinsDecorate(); cardPinsLayout(true);
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

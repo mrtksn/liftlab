@@ -11,7 +11,7 @@ try{
  await page.emulateMedia({reducedMotion:'reduce'});page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
  if(process.env.THREE_PATH)await page.route(/three\.min\.js/,r=>r.fulfill({path:process.env.THREE_PATH,contentType:'application/javascript'}));
  await page.goto(process.env.LIVE_URL||'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
- await page.evaluate(()=>{running=false;setTerrain('open',1);UI_PANELS.editor.select('gs');renderGs(true);});
+ await page.evaluate(()=>{running=false;setTerrain('open',1);UI_PANELS.select('gs');renderGs(true);});
  const pick=async(selector,value)=>{await page.locator(selector).dispatchEvent('pointerdown');await page.locator(selector).selectOption(String(value));};
  assert.deepStrictEqual(await page.locator('#paneGs > .sec > h2').evaluateAll(nodes=>nodes.map(n=>{const c=n.cloneNode(true);c.querySelectorAll('.srcs,.src-tag').forEach(e=>e.remove());return c.textContent;})),['Hardware connection','Telemetry','Links']);
  assert.strictEqual(await page.locator('#gsTelemetrySec canvas').count(),3);   // (the airframe, the attitude, the height tape)
@@ -52,7 +52,7 @@ try{
  const kinds=await page.evaluate(()=>Object.keys(LINK_KINDS)),rows=()=>page.locator('#gsLinks [data-link]').evaluateAll(ns=>ns.map(n=>n.dataset.link));
  assert.deepStrictEqual((await rows()).sort(),kinds.slice().sort());assert.strictEqual((await rows())[0],'wifi');
  assert.strictEqual(await page.locator('#gsLinkPhrase').count(),0,'a phrase with only Wi-Fi on');
- const text=end=>page.evaluate(e=>linksText(e),end),owner=await page.evaluate(()=>{const a=fleet.selected;fleetCreate('quadx');fleetSelect(a.id);UI_PANELS.editor.select('gs');renderGs(true);return a.id;});
+ const text=end=>page.evaluate(e=>linksText(e),end),owner=await page.evaluate(()=>{const a=fleet.selected;fleetCreate('quadx');fleetSelect(a.id);UI_PANELS.select('gs');renderGs(true);return a.id;});
  // Every link turns on, is told to both ends with what it needs, and off again
  for(const k of kinds.filter(k=>k!=='wifi')){
   await page.locator('#gsLink-'+k).check();assert(await page.locator('#gsLinkPhrase').isVisible());
@@ -71,9 +71,9 @@ try{
  await page.locator('#gsLinkPhrase').fill('ground cards');await page.locator('#gsLinkPhrase').press('Enter');assert((await text('port')).startsWith('bind=ground cards\n'));
  // The other drone has its own, and both are kept
  const mine=await page.evaluate(()=>JSON.stringify(groundLinks()));
- await page.evaluate(()=>{fleetSelect(fleet.drones.find(d=>d!==fleet.selected).id);UI_PANELS.editor.select('gs');renderGs(true);});assert.strictEqual((await rows())[0],'wifi');assert(!await page.locator('#gsLink-elrs').isChecked());
+ await page.evaluate(()=>{fleetSelect(fleet.drones.find(d=>d!==fleet.selected).id);UI_PANELS.select('gs');renderGs(true);});assert.strictEqual((await rows())[0],'wifi');assert(!await page.locator('#gsLink-elrs').isChecked());
  await page.evaluate(id=>{fleetSelect(id);fleetSave();},owner);await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>fleet.ready&&brt.ready);
- assert.strictEqual(await page.evaluate(()=>{running=false;UI_PANELS.editor.select('gs');renderGs(true);return JSON.stringify(groundLinks());}),mine,'the links after a reload');
+ assert.strictEqual(await page.evaluate(()=>{running=false;UI_PANELS.select('gs');renderGs(true);return JSON.stringify(groundLinks());}),mine,'the links after a reload');
  // What the link says about itself, from the bridge: in use, standing by, slow
  const says=await page.evaluate(()=>{
   const WS=window.WebSocket;window.WebSocket=class{constructor(){window.SENT=[];}send(b){SENT.push(b);}close(){this.onclose?.();}};

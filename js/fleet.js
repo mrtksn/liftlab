@@ -239,7 +239,7 @@ saveDesign=droneEditTask(saveDesign);importDesign=droneEditTask(importDesign);op
 function fleetSelectionUi() {
   const world = !fleet.selected;
   $('.app').classList.toggle('world-view',world); $('.work').classList.toggle('world-view',world);
-  $('#airframe').hidden=world; $('#telemetry').hidden=world; $('#worldPanel').hidden=!world;
+  UI_PANELS.hide(world); $('#worldPanel').hidden=!world;
   for (const id of ['tEdit','tFollow','tChase','resetBtn','designShare','liveBtn']) $('#'+id).disabled=world;
   if (world) for (const id of ['crash','liftoff']) $('#'+id).hidden=true;
 }

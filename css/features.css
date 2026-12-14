@@ -33,8 +33,8 @@ body.fclab-open .hdr-stop kbd{display:inline}
 @keyframes jitter{0%,100%{transform:translateX(0)}25%{transform:translateX(-1px)}75%{transform:translateX(1px)}}
 @keyframes fired{from{box-shadow:0 0 0 5px color-mix(in srgb,var(--warn) 45%,transparent)}to{box-shadow:0 0 0 0 transparent}}
 /* work area */
-.work{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:var(--left-w,clamp(320px,calc(100vw - 920px),520px)) minmax(0,1fr) var(--right-w,320px);gap:var(--space-10)}
-/* the side panels' grips (side-resize.js): in the gap beside each panel, drag to make it wider or narrower */
+.work{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:var(--dock-cols,clamp(320px,calc(100vw - 920px),520px) minmax(0,1fr) 320px);gap:var(--space-10)}
+/* the panels' grips (dock.js): in the gap beside each panel, drag to make it wider or narrower */
 .side-grip{position:absolute;top:0;bottom:0;width:var(--space-10);z-index:30;cursor:col-resize;touch-action:none;display:flex;justify-content:center}
 .side-grip::before{content:"";width:2px;height:100%;border-radius:2px;background:transparent;transition:background .12s}
 .side-grip:hover::before,.side-grip:focus-visible::before,.side-grip.is-dragging::before{background:var(--accent)}
@@ -501,7 +501,7 @@ button.tile:focus-visible{outline:var(--focus-width) solid var(--accent);outline
 .src-legend summary{padding:var(--space-6) var(--space-12);color:var(--muted)}
 .src-legend summary::before{content:"ⓘ";margin-right:var(--space-4)}
 .pane > .src-legend{border-bottom:1px solid var(--line);flex:none}
-#telemetry > .src-legend{flex:none;margin:0;border-top:1px solid var(--line)}
+.panel > .src-legend{flex:none;margin:0;border-top:1px solid var(--line)}
 /* the Health tab, calmer (health-ui.js) */
 .h-top .h-count{font-size:var(--text-sm);color:var(--good)}
 .h-top .h-count.bad{color:var(--bad);font-weight:600}
@@ -715,9 +715,8 @@ html.phone .install-dlg{width:100vw;max-width:100vw;max-height:100dvh;height:100
 .hw-advanced .btn, .hw-device .btn, .hw-preset-btn { white-space: normal; text-align: left; }
 .hw-advanced .inst-code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .hw-advanced .code { margin-top: var(--space-10); }
-#airframe,#telemetry{overflow-anchor:none}
-#airframe > .pane:not(.ai){flex-shrink:0}
-#telemetry > .rpane{flex-shrink:0}
+.work > .panel{overflow-anchor:none}
+.panel > .pane:not(.ai),.panel > .rpane{flex-shrink:0}
 .section-nav{position:sticky;top:var(--section-tabs-height,48px);z-index:6;flex:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);align-items:center;gap:var(--space-8);padding:var(--space-7) var(--space-10);background:var(--panel);border-bottom:1px solid var(--line);box-shadow:0 3px 8px #00000008;font-size:var(--text-xs)}
 #fvChartsSec{scroll-margin-top:calc(var(--section-tabs-height,48px) + var(--section-nav-height,32px) + 8px)}
 .section-neighbor{color:var(--muted);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -891,7 +890,7 @@ html.phone .work.world-view .view{height:calc(100dvh - var(--world-header-height
 .design-manage span{margin-left:var(--space-6);font-family:var(--f-mono)}
 .add-part{align-self:flex-start}
 .sidebar-history{position:sticky;bottom:var(--space-8);z-index:8;flex:none;align-self:center;display:flex;gap:var(--space-6);padding:var(--space-5);margin:var(--space-8) auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:0 2px 10px color-mix(in srgb,var(--ink) 10%,transparent)}
-#airframe > .pane{padding-bottom:var(--space-16)}
+.panel > .pane{padding-bottom:var(--space-16)}
 .design-dialog,.parts-dialog{max-height:calc(100dvh - 32px);overflow:auto}
 .design-dialog .design-actions{margin-bottom:var(--space-16)}
 .design-dialog .designs{max-height:50dvh;margin-bottom:var(--space-12)}
@@ -900,9 +899,6 @@ html.phone .work.world-view .view{height:calc(100dvh - var(--world-header-height
 .parts-dialog .addrow{margin:0}
 .parts-dialog .addrow .btn{justify-content:flex-start;white-space:normal;text-align:left;min-height:40px}
 @media(max-width:480px){.design-dialog .design-actions .btn{flex:1}.parts-dialog .addrow{grid-template-columns:1fr}.parts-dialog{width:calc(100vw - 24px)}}
-#editorTabs #tabForm{flex-grow:1.45}
-#editorTabs #tabAir{flex-grow:1.25}
-#editorTabs #tabAi{flex-grow:.65}
 
 /* Computers: compact inventory and assignments; detail controls live in dialogs. */
 .computer-card{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-6);padding:var(--space-12);cursor:pointer;min-width:0}
@@ -1014,7 +1010,7 @@ html.phone .rp-sub .rp-opt:first-of-type{display:none}
 
 /* Imported drone objects: the same in-view properties/solid display as world objects. */
 .work.part-importing{grid-template-columns:minmax(0,1fr)}
-.work.part-importing #airframe,.work.part-importing #telemetry{display:none}
+.work.part-importing > .panel{display:none}
 .part-import-panel{bottom:12px;min-height:0;min-width:0;overflow:auto;padding:12px;border-color:var(--accent);gap:var(--space-8);overscroll-behavior:contain}
 .work.part-importing #editBar{display:none}
 .work.part-importing .hud-tl,.work.part-importing .liftoff,.work.part-importing .crash{display:none}
@@ -1369,8 +1365,6 @@ body.fclab-open{overflow:hidden}
 .dl-status .dl-chain dd { margin: 0; font-family: var(--f-mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
 .dl-status #dlSay[data-tone="bad"] { color: var(--bad, #c0392b); }
 
-/* Keep all six editor labels readable in a narrow sidebar. */
-#editorTabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 #paneNavigation .hrow {flex-wrap:wrap}
 #paneNavigation select {max-width:100%}
 #routeCanvas {display:block;margin:var(--space-8) 0;border-radius:var(--radius-card)}
@@ -1646,3 +1640,38 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .tlib-open:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
 .tlib-open:focus-visible{outline:var(--focus-width) solid var(--accent)}
 .tlib-about{display:block}
+
+/* The dock (dock.js): any number of panels beside the 3D view, tabs dragged between them, the view floating */
+.dock-head{align-items:flex-end;gap:var(--space-4)}
+.dock-tabs{flex:1;min-width:0;display:grid;grid-template-columns:repeat(var(--tab-cols,3),minmax(0,1fr));gap:var(--space-3)}
+.dock-tabs .ui-tab{cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.dock-more{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;width:22px;height:26px;margin-bottom:var(--space-3);padding:0;border:0;border-radius:var(--radius-control);background:transparent;color:var(--muted);cursor:pointer}
+.dock-more svg{width:14px;height:14px;fill:currentColor}
+.dock-more:hover,.dock-more[aria-expanded="true"]{color:var(--ink);background:var(--panel)}
+.dock-more:focus-visible{outline:var(--focus-width) solid var(--accent);outline-offset:calc(-1 * var(--focus-width))}
+.dock-menu{position:fixed;inset:auto;margin:0;padding:var(--space-4);min-width:150px;border:1px solid var(--line-strong);border-radius:var(--radius-card);background:var(--panel);color:var(--ink);box-shadow:0 8px 24px color-mix(in srgb,var(--ink) 16%,transparent)}
+.dock-menu-item{display:flex;align-items:center;gap:var(--space-8);width:100%;padding:var(--space-5) var(--space-8);border:0;border-radius:var(--radius-control);background:transparent;color:inherit;font:inherit;font-size:var(--text-sm);text-align:left;cursor:pointer;white-space:nowrap}
+.dock-menu-item svg{width:16px;height:16px;display:block}
+.dock-menu-item:hover:not(:disabled),.dock-menu-item:focus-visible{background:var(--accent-soft);outline:none}
+.dock-menu-item:disabled{color:var(--muted);opacity:.55;cursor:default}
+[data-dock-away]{display:none!important}
+.dock-ghost{position:fixed;left:0;top:0;z-index:1000;pointer-events:none;margin:0;opacity:.92;background:var(--panel);border:1px solid var(--accent);border-radius:var(--radius-card);color:var(--ink);box-shadow:0 8px 20px color-mix(in srgb,var(--ink) 22%,transparent)}
+.ui-tab.dock-dragging{opacity:.35}
+html.dock-dragging-on,html.dock-dragging-on *{cursor:grabbing!important;-webkit-user-select:none!important;user-select:none!important}
+.dock-drop{position:fixed;z-index:999;pointer-events:none;border-radius:3px;background:var(--accent)}
+.dock-drop[hidden]{display:none}
+.dock-drop-edge{display:flex;align-items:center;justify-content:center;border-radius:5px;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+.dock-drop-edge::after{content:"+";color:var(--panel);font:600 16px/1 var(--f-display)}
+.dock-drop-panel{background:color-mix(in srgb,var(--accent) 8%,transparent);border:2px solid var(--accent);border-radius:var(--radius-card)}
+.view.view-float{position:fixed;z-index:40;border-radius:0 0 var(--radius-card) var(--radius-card);border-top:0;box-shadow:0 14px 40px color-mix(in srgb,#000 30%,transparent)}
+.float-bar{position:fixed;z-index:41;display:flex;align-items:stretch;box-sizing:border-box;border:1px solid var(--line-strong);border-bottom:0;border-radius:var(--radius-card) var(--radius-card) 0 0;background:var(--panel-2);color:var(--muted);font-size:var(--text-xs);box-shadow:0 -4px 14px color-mix(in srgb,#000 12%,transparent)}
+.float-bar[hidden]{display:none}
+.float-size{flex:none;width:24px;display:flex;align-items:center;justify-content:center;cursor:nwse-resize;touch-action:none}
+.float-size svg{width:12px;height:12px}
+.float-move{flex:1;display:flex;align-items:center;justify-content:center;cursor:move;touch-action:none;font-family:var(--f-display);font-weight:600;letter-spacing:.06em;text-transform:uppercase;-webkit-user-select:none;user-select:none}
+.float-dock{flex:none;width:28px;display:flex;align-items:center;justify-content:center;padding:0;border:0;background:transparent;color:inherit;cursor:pointer}
+.float-dock svg{width:14px;height:14px}
+.float-size:hover,.float-move:hover,.float-dock:hover{color:var(--ink)}
+@media (max-width:1100px){.view.view-float{order:0;min-height:0}}
+/* floating and small: the scene, the drone's alerts and the camera toggles; the pads, the text HUD and the camera presets come back as it grows */
+@container view (max-width:640px){.view-float :is(.pilot,.hud-tl,.view-box,.liftoff,.pick-tip){display:none!important}}

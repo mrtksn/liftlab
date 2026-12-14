@@ -70,7 +70,7 @@ function setEditMode(on) {
   if (on && typeof fleet !== 'undefined' && fleet.ready && !fleet.selected) return;
   if (on === editMode) return;
   editMode = on;
-  if (on) { editWasRunning = running; running = false; releaseAll(); if (!bench.on) UI_PANELS.editor.select('air'); }
+  if (on) { editWasRunning = running; running = false; releaseAll(); if (!bench.on) UI_PANELS.select('air'); }
   else { running = editWasRunning; selectComp(null); setHover(null); benchEditEnded(); }
   renderRun();
   $('#tEdit').setAttribute('aria-pressed', String(on));
@@ -88,7 +88,7 @@ function selectComp(id) {
   if (id != null) {
     openSet.clear(); openSet.add(id);
     for (let p = parentOf(compById(id)); p; p = parentOf(p)) foldSet.delete(p.id);
-    if (prev !== id) UI_PANELS.editor.select('air');
+    if (prev !== id) UI_PANELS.select('air');
     renderComps();
     const card = document.querySelector(`[data-id="${id}"]`);
     if (card) card.scrollIntoView({ block: 'nearest' });
@@ -380,7 +380,7 @@ $('#tEdit').addEventListener('click', () => setEditMode(!editMode));
 $('#editDone').addEventListener('click', () => setEditMode(false));
 window.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
-  if (bench.on && (e.code === 'KeyE' || e.code === 'Escape')) { if (e.code === 'KeyE' && !e.repeat) { e.preventDefault(); bench.want = false; UI_PANELS.editor.select('air'); setEditMode(true); } return; }   // (the Computers bench has its own Escape)
+  if (bench.on && (e.code === 'KeyE' || e.code === 'Escape')) { if (e.code === 'KeyE' && !e.repeat) { e.preventDefault(); bench.want = false; UI_PANELS.select('air'); setEditMode(true); } return; }   // (the Computers bench has its own Escape)
   if (e.code === 'KeyE' && !e.repeat) { setEditMode(!editMode); e.preventDefault(); }
   else if (e.code === 'Escape' && editMode) { if (edit.sel != null) selectComp(null); else setEditMode(false); }
 });

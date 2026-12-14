@@ -1,8 +1,10 @@
 'use strict';
-// One navigation bar outside the panes: it survives tab and device rerenders.
-function initSectionNavigation(rootId){
-  const root=document.getElementById(rootId),tabs=root.querySelector('.tabs'),panes=[...root.querySelectorAll(':scope > [role="tabpanel"]')];
-  const nav=el('nav',{class:'section-nav','aria-label':rootId==='airframe'?'Sections in this tab':'Sections in the readouts tab'}),menu=UI.details({class:'section-jump',title:''}),summary=menu.querySelector('summary'),links=el('div',{class:'section-links'}),current=el('span',{class:'section-current'}),previous=el('a',{class:'section-neighbor section-previous'}),next=el('a',{class:'section-neighbor section-next'});
+// One navigation bar per panel, outside the panes: it survives tab and device rerenders, and tabs moving between
+// panels (dock.js), which keeps it under the panel's tab strip.
+function initSectionNavigation(root){
+  if(root.dataset.sectionNav)return;root.dataset.sectionNav='1';
+  const tabs=root.querySelector(':scope > .tabs'),panes=()=>[...root.querySelectorAll(':scope > [role="tabpanel"]')];
+  const nav=el('nav',{class:'section-nav','aria-label':'Sections in this tab'}),menu=UI.details({class:'section-jump',title:''}),summary=menu.querySelector('summary'),links=el('div',{class:'section-links'}),current=el('span',{class:'section-current'}),previous=el('a',{class:'section-neighbor section-previous'}),next=el('a',{class:'section-neighbor section-next'});
   summary.append(current);menu.append(links);nav.append(previous,menu,next);tabs.after(nav);
   let sections=[],activePane=null,activeIndex=0,frame=0,nextId=0,refreshNeeded=true;
   const headingSelector='.sec > h2, .hw-group > h3, .ai-view h2, .ai-view h3';
@@ -21,13 +23,13 @@ function initSectionNavigation(rootId){
   previous.addEventListener('click',e=>{e.preventDefault();jump(sections[activeIndex-1]);});
   next.addEventListener('click',e=>{e.preventDefault();jump(sections[activeIndex+1]);});
   function update(){
-    frame=0;const pane=panes.find(p=>!p.hidden);if(!pane)return;
+    frame=0;const pane=panes().find(p=>!p.hidden);if(!pane)return;
     if(refreshNeeded||pane!==activePane){
       refreshNeeded=false;activePane=pane;
       const heads=[...pane.querySelectorAll(headingSelector)].filter(h=>h.getClientRects().length&&!h.closest('.card-pinned'));
       const changed=heads.length!==sections.length||heads.some((h,i)=>h!==sections[i]?.heading||title(h)!==sections[i]?.name);
       if(changed){
-        sections=heads.map(h=>{if(!h.id)h.id=rootId+'-section-anchor-'+nextId++;return {heading:h,name:title(h)};});links.textContent='';
+        sections=heads.map(h=>{if(!h.id)h.id=root.id+'-section-anchor-'+nextId++;return {heading:h,name:title(h)};});links.textContent='';
         sections.forEach(s=>{s.link=el('a',{href:'#'+s.heading.id,text:s.name,class:s.heading.tagName==='H3'?'section-sub':''});s.link.addEventListener('click',e=>{
           e.preventDefault();jump(s);
         });links.append(s.link);});
@@ -51,16 +53,17 @@ function initSectionNavigation(rootId){
   root.addEventListener('scroll',()=>schedule(),{passive:true});menu.addEventListener('toggle',()=>schedule());
   window.addEventListener('scroll',()=>{if(pageScrolling())schedule();},{passive:true});
   menu.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.open=false;summary.focus();}});
-  new ResizeObserver(()=>schedule(true)).observe(root);
+  new ResizeObserver(()=>schedule(true)).observe(root);new ResizeObserver(()=>schedule()).observe(tabs);
   const hasHeading=n=>n.nodeType===1&&(n.matches(headingSelector)||n.querySelector(headingSelector));
   const observer=new MutationObserver(records=>{
     for(const r of records){
+      if(nav.contains(r.target))continue;
       if(r.type==='attributes'&&r.oldValue!==r.target.getAttribute(r.attributeName)){schedule(true);break;}
       if(r.type==='childList'&&(r.target.matches(headingSelector)||[...r.addedNodes,...r.removedNodes].some(hasHeading))){schedule(true);break;}
     }
-  });panes.forEach(p=>observer.observe(p,{subtree:true,childList:true,attributes:true,attributeOldValue:true,attributeFilter:['hidden','open']}));
-  document.addEventListener('cardpins',()=>schedule(true));
+  });observer.observe(root,{subtree:true,childList:true,attributes:true,attributeOldValue:true,attributeFilter:['hidden','open']});
+  document.addEventListener('cardpins',()=>schedule(true));document.addEventListener('docklayout',()=>schedule(true));
   schedule(true);
 }
-initSectionNavigation('airframe');
-initSectionNavigation('telemetry');
+UI_PANELS.elements().forEach(initSectionNavigation);
+document.addEventListener('dockpanel',e=>initSectionNavigation(e.detail));   // (a panel made later)

@@ -27,7 +27,7 @@ function tuningTab() {
   swKnobsSync(pane, R); knobKeepSync(pane, R); tuningBar(R); tuningFigure(R);
 }
 function tuningBuild(pane, R, pr) {
-  const top = document.getElementById('airframe').scrollTop;
+  const scroller = UI_PANELS.panelOf('tuning'), top = scroller?.scrollTop || 0;   // (the panel Tuning is in)
   pane.textContent = ''; TUNE_UI.drawn = '';
   const head = UI.section({ class: 'sec', id: 'tuneHeadSec' }, el('h2', {}, document.createTextNode('Tuning '), el('small', { text: !pr ? '' : R && R.drone ? 'the drone' : 'the simulator' })));
   pane.append(head);
@@ -72,7 +72,7 @@ function tuningBuild(pane, R, pr) {
   pane.append(UI.section({ class: 'tune-bar', id: 'tuneBar', hidden: '' }));
   tail();
   tuningFind(pane);
-  document.getElementById('airframe').scrollTop = top;
+  if (scroller) scroller.scrollTop = top;
 }
 // A constant: its name, what it is, its value (a list, such as a calibration, is only shown)
 function tuningConst(c) {

@@ -374,7 +374,7 @@ function renderComps1() {
     const g = elec.reduce((m, c) => m + (c.mass || 0), 0), names = elec.slice(0, 4).map(c => c.name).join(', ') + (elec.length > 4 ? '…' : '');
     const go = UI.button({ class: 'comp-head elec-link', type: 'button', id: 'elecLink', title: 'Boards, batteries, sensors and wiring are managed in the Computers tab' },
       el('span', { class: 'tag tag-sensor', text: 'Elec' }), el('span', { class: 'comp-name', text: elec.length + ' electronic part' + (elec.length === 1 ? '' : 's') + ' → Computers' }), el('span', { class: 'comp-sum', text: Math.round(g * 1000) + ' g · ' + names }));
-    go.addEventListener('click', () => { if (typeof compFocus === 'function') { bench.want = true; UI_PANELS.editor.select('form'); } });
+    go.addEventListener('click', () => { if (typeof compFocus === 'function') { bench.want = true; UI_PANELS.select('form'); } });
     L.append(UI.card({ class: 'comp elec-row' }, el('div', { class: 'comp-top' }, go)));
   }
   const air = cfg.comps.filter(x => !partIsElec(x)), na = actuators().length, nj = joints().length, np = air.length - na - nj;
@@ -523,7 +523,7 @@ function renderMass() {
 }
 // Phones: the header is one line (play/pause, the airframe, share) until ⋯ opens the rest.
 $('#hdrMore').addEventListener('click', () => { const o = $('#topBar').classList.toggle('open'); $('#hdrMore').setAttribute('aria-expanded', String(o)); });
-$('#tileCode').addEventListener('click', () => UI_PANELS.editor.select('tuning'));
+$('#tileCode').addEventListener('click', () => UI_PANELS.select('tuning'));
 $('#tileBatt').addEventListener('click', fvOpenPower);
 // The launch banner: what the simulated drone waits for, or why it can't fly; connected, the real drone's (drone-arm.js).
 // Gone once it runs.
@@ -925,7 +925,8 @@ function infoize(root) {
   }
 }
 infoize(document);
-{ let t = 0; const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { infoize($('#airframe')); }, 50); }); mo.observe($('#airframe'), { childList: true, subtree: true }); }
+{ let t = 0; const panes = EDITOR_TABS.map(t => document.getElementById(t.panel));   // (the design's tabs, in whichever panel)
+  const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => panes.forEach(infoize), 50); }); panes.forEach(p => mo.observe(p, { childList: true, subtree: true })); }
 // The folded rows' summaries (Airframe tab): what's inside, at a glance.
 function syncFolds() {
   setText($('#frameSum'), frameSummary());
@@ -1004,11 +1005,7 @@ function boot() {
   if (!loaded) { const p = PRESETS.quadx.build(); cfg.frame.mass = p.frame; cfg.comps = p.comps; cfg.software = designProgram(); }
   buildMaterials(); applyTheme(); afterLoad();
   initDesigns(bootDesign); syncFlightUi(); buildFlightPhysicsUI();
-  let tab = 'air'; try { tab = localStorage.getItem(LS + '-tab') || 'air'; } catch (e) {}
-  if (tab === 'sw') tab = 'tuning';   // (the FC lab tab, until 2026-12-10)
-  if (!EDITOR_TABS.some(t => t.key === tab)) tab = 'air';   // (a tab that's gone)
-  UI_PANELS.editor.select(tab);
-  UI_PANELS.readouts.restore();
+  UI_PANELS.restore();   // (each panel's tab, as it was)
   fleetInit();
   mapsInit();worldSoundInit();
   let lastT = performance.now(), envT = 0, uiT = 0, physicsCostPerStep = .1;

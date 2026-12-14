@@ -46,7 +46,7 @@ try{
   await lab.evaluate(()=>fcIde.saveDesign());await lab.evaluate(()=>document.getElementById('closeIde').click());
   // a flight program mixed with position-hold-pi (2026-12-10): the Control tab says that Arm does nothing, and Reset mends it
   await page.evaluate(async()=>{const get=async n=>await (await fetch('/defaults/programs/'+n+'.json')).json(),p=await get('flight-pi'),C=JSON.parse(p.constants);C.levelZ=[.01,.02,.99];C.levelX=[1,0,0];C.idle=.2;
-    setSoftware(rtResetProject({files:p.files,panel:p.panel,constants:JSON.stringify(C)},await get('position-hold-pi')).project,'test');UI_PANELS.readouts.select('control');if(!running)running=true;});
+    setSoftware(rtResetProject({files:p.files,panel:p.panel,constants:JSON.stringify(C)},await get('position-hold-pi')).project,'test');UI_PANELS.select('control');if(!running)running=true;});
   await page.waitForFunction(()=>{const w=document.getElementById('rtDead');return w&&!w.hidden&&/Arm.*nothing/.test(w.textContent);});
   await page.click('#viewLab');await lab.waitForFunction(()=>!!fcIde.P0().files.hover);await ask();d=await dlg();assert(d.pick==='flight-pi'&&/Removed: hover/.test(d.what),d.what);
   await lab.click('#resetGo');await lab.waitForFunction(()=>!fcIde.P0().files.hover);
