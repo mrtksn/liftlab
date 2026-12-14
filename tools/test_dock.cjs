@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // The dock (js/dock.js): tabs dragged along a strip, between panels and to an edge for a panel of their own; the ⋮
-// menu; one panel; the floating 3D view; kept over a reload; the world view; the narrow layout.
+// menu (tabs shown and hidden, the float switch, reset); one panel; the floating 3D view; kept over a reload; the world view; the narrow layout.
 const assert = require('assert');
 const { serve, launch } = require('./browser.cjs');
 const server = serve();
@@ -27,8 +27,9 @@ const server = serve();
     assert.strictEqual((await tabs()).telemetry, 'control,flight,health');
     assert(await page.evaluate(() => !$('#rpane-flight').hidden), 'reordering changed the tab shown');
 
-    // to the edge of the readouts panel: Health, a panel of its own between the view and the readouts
-    const tel = await box('#telemetry'); await drag('#rtab-health', tel.x + 8, tel.y + 400);
+    // onto the "+" slot that opens between the view and the readouts: Health, a panel of its own there
+    const tel = await box('#telemetry'); await drag('#rtab-health', tel.x - 5, tel.y + 400);
+    assert(!await page.locator('.dock-slot').count(), 'the slots stayed after the drop');
     let lay = await L(); assert.strictEqual(lay.cols.length, 4); const p2 = lay.cols[2];
     assert.strictEqual(lay.panels[p2].tabs.join(), 'health'); assert(await page.evaluate(() => !$('#rpane-health').hidden));
     assert.strictEqual(await page.locator(`#${p2} .section-nav`).count(), 1, 'the new panel has no section navigation');
@@ -49,9 +50,26 @@ const server = serve();
     const fb = await box('#rtab-flight'); await drag('#rtab-health', fb.x + 4, fb.y + fb.height / 2); await drag('#tabTuning', fb.x + 4, fb.y + fb.height / 2);
     lay = await L(); assert.strictEqual(lay.cols.length, 3); assert(!(p2 in lay.panels)); assert.strictEqual(await page.locator('#' + p2).count(), 0);
 
-    // ⋮: one panel, everything in it; Undo and Redo still in the page, with the design's tabs
-    await page.locator('#airframe .dock-more').click(); await page.getByRole('menuitem', { name: 'One panel' }).click();
-    lay = await L(); assert.deepStrictEqual(lay.cols, ['airframe', 'view']); assert.strictEqual(lay.panels.airframe.tabs.length, 9);
+    // one panel: the readouts' tabs dragged into the design's strip, their panel gone; Undo and Redo still in the page
+    for (const t of ['#rtab-flight', '#rtab-health', '#rtab-control', '#tabTuning']) { const a = await box('#tabAi'); await drag(t, a.x + a.width - 3, a.y + a.height / 2); }
+    lay = await L(); assert.deepStrictEqual(lay.cols, ['airframe', 'view'], JSON.stringify(lay)); assert.strictEqual(lay.panels.airframe.tabs.length, 9);
+
+    // ⋮: untick a tab to hide it (its pane stays in the page, hidden), tick it under Hidden to show it here again
+    await page.locator('#airframe .dock-more').click();
+    await page.getByRole('menuitemcheckbox', { name: 'Navigation' }).click();
+    lay = await L(); assert.deepStrictEqual(lay.hidden, ['navigation']); assert(!lay.panels.airframe.tabs.includes('navigation'));
+    assert(await page.evaluate(() => $('#paneNavigation').isConnected && $('#paneNavigation').hidden && !$('#tabNavigation').closest('.dock-tabs')));
+    assert(await page.locator('.dock-menu').evaluate(m => m.matches(':popover-open')), 'ticking closed the menu');
+    assert.strictEqual(await page.getByRole('menuitemcheckbox', { name: 'Navigation' }).getAttribute('aria-checked'), 'false');
+    await page.getByRole('menuitemcheckbox', { name: 'Navigation' }).click();
+    lay = await L(); assert.deepStrictEqual(lay.hidden, []); assert.strictEqual(lay.panels.airframe.active, 'navigation');
+    // the switch: the 3D view floats, and back
+    await page.getByRole('menuitemcheckbox', { name: 'Float 3D view' }).click(); assert(await page.evaluate(() => UI_PANELS.floating));
+    await page.getByRole('menuitemcheckbox', { name: 'Float 3D view' }).click(); assert(await page.evaluate(() => !UI_PANELS.floating));
+    // hidden, then asked for by the app: back, shown
+    await page.getByRole('menuitemcheckbox', { name: 'AI agent' }).or(page.getByRole('menuitemcheckbox', { name: 'AI', exact: true })).click(); await page.keyboard.press('Escape');
+    assert.deepStrictEqual((await L()).hidden, ['ai']); await page.evaluate(() => UI_PANELS.select('ai'));
+    assert(await page.evaluate(() => !$('#paneAi').hidden && UI_PANELS.layout().hidden.length === 0));
     await page.evaluate(() => UI_PANELS.select('air')); assert(await page.locator('#sidebarHistory').isVisible());
     await page.evaluate(() => UI_PANELS.select('flight')); assert(!await page.locator('#sidebarHistory').isVisible()); assert(await page.locator('.src-legend').isVisible());
 
@@ -82,7 +100,7 @@ const server = serve();
     assert.strictEqual(JSON.parse(JSON.stringify(await L())).float.w, JSON.parse(kept).float.w, 'a narrow window shrank the floating view for good');
 
     // ⋮ Reset: as it started, docked
-    await page.locator('#airframe .dock-more').click(); await page.getByRole('menuitem', { name: 'Reset' }).click();
+    await page.locator('#airframe .dock-more').click(); await page.getByRole('menuitem', { name: 'Reset workspace' }).click();
     lay = await L(); assert.deepStrictEqual(lay.cols, ['airframe', 'view', 'telemetry']); assert(!lay.float.on);
     assert.strictEqual((await tabs()).telemetry, 'flight,health,control');
     assert(await page.evaluate(() => $('#livePaused').parentElement.id === 'telemetry' && $('.src-legend').parentElement.id === 'telemetry'));

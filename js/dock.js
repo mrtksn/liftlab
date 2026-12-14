@@ -1,16 +1,18 @@
 'use strict';
 // The dock: the panels beside the 3D view and the tabs in them (ui-shell.js says which tabs there are and what each
 // does when it shows). As many panels as wanted, one at least, on either side of the view.
-//   Drag a tab along its strip to reorder it; onto another panel's strip or body to move it there; onto the edge of a
-//   panel or of the view (a band with + shows) to make it a panel of its own there. A panel whose last tab leaves goes.
-//   On a touch screen a tab lifts after a long press. Alt+Shift+←/→ moves the focused tab along its strip.
-//   ⋮ on a strip: split, move the panel, close it (its tabs go next door), one panel, reset.
+//   Drag a tab along its strip to reorder it; onto another panel's strip or body to move it there; onto one of the
+//   "+" slots that open between the columns while it's dragged, for a panel of its own there. A panel whose last tab
+//   leaves goes. On a touch screen a tab lifts after a long press. Alt+Shift+←/→ moves the focused tab along its strip.
+//   ⋮ on a strip: this panel's tabs, ticked (untick one to hide it), and the hidden ones (tick one to show it here);
+//   move the panel; float the 3D view; reset the workspace. A hidden tab asked for by the app comes back where it
+//   started.
 //   The grip in the gap on a panel's view side sets its width (double-click: its usual width).
 //   The 3D view can float: a small window over the panels (moved by its bar, sized from its corner), the panels then
 //   sharing the whole width (a grip between two trades width between them). It docks back where it was.
 // The layout is kept in this browser (liftlab.dock).
 function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatToggle, onShow, onChange }) {
-  const KEY = 'liftlab.dock', MIN = 240, VIEW_MIN = 320, NEW_W = 340, EDGE = 44;
+  const KEY = 'liftlab.dock', MIN = 240, VIEW_MIN = 320, NEW_W = 340, SLOT = 56;
   const byKey = new Map(tabs.map(t => [t.key, t]));
   const dom = new Map();          // panel id → { el, head, list, more, grip }
   const followers = [];           // { node, tabs, at }: in the panel showing one of these tabs
@@ -38,6 +40,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
       out.cols.push(c);
     }
     if (!out.cols.includes('view')) out.cols.splice(Math.min(1, out.cols.length), 0, 'view');
+    out.hidden = (Array.isArray(s.hidden) ? s.hidden : []).filter(k => byKey.has(k) && !seen.has(k)); out.hidden.forEach(k => seen.add(k));
     const f = s.float || {}, num = (v, d) => Number.isFinite(v) ? Math.round(v) : d;
     out.float = { on: !!f.on, w: num(f.w, 440), h: num(f.h, 290), r: num(f.r, 16), b: num(f.b, 16) };
     const have = out.cols.filter(c => c !== 'view'); if (!have.length) return null;
@@ -48,7 +51,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
   function load() { let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {} return clean(s) || clean(fresh()); }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
   state = load();
-  const isStart = () => JSON.stringify(clean(fresh()).cols) === JSON.stringify(state.cols) && ids().every(id => start.panels[id] && JSON.stringify(start.panels[id].tabs) === JSON.stringify(state.panels[id].tabs) && state.panels[id].w == null);
+  const isStart = () => !state.hidden.length && JSON.stringify(clean(fresh()).cols) === JSON.stringify(state.cols) && ids().every(id => start.panels[id] && JSON.stringify(start.panels[id].tabs) === JSON.stringify(state.panels[id].tabs) && state.panels[id].w == null);
 
   // ---- the tabs: built once, moved between panels ------------------------------------------------------------
   for (const t of tabs) {
@@ -81,7 +84,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     const node = document.getElementById(id) || el('aside', { class: 'panel', id });
     node.classList.add('dock-panel');
     const list = el('div', { class: 'dock-tabs', role: 'tablist' });
-    const more = UI.button({ class: 'dock-more', 'aria-haspopup': 'menu', 'aria-label': 'Panel menu', title: 'Panels: split, move, close…', html: DOTS });
+    const more = UI.button({ class: 'dock-more', 'aria-haspopup': 'menu', 'aria-label': 'Panel menu', title: 'Tabs, panel, 3D view…', html: DOTS });
     const head = el('div', { class: 'tabs ftabs ui-tabs dock-head' }, list, more);
     let wasOpen = false;
     more.addEventListener('pointerdown', () => { wasOpen = menu.matches(':popover-open') && menu.dataset.for === id; });
@@ -113,6 +116,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     const P = state.panels[id];
     for (const k of P.tabs) { const t = byKey.get(k), on = k === P.active; t.button.setAttribute('aria-selected', String(on)); t.button.tabIndex = on ? 0 : -1; t.pane.hidden = !on; }
   }
+  const park = el('div', { class: 'dock-parked', hidden: '' }); work.append(park);
   function render() {
     const want = ids();
     for (const [id, d] of dom) if (!want.includes(id)) { d.el.remove(); d.grip.remove(); }
@@ -129,6 +133,9 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
       for (const n of order.slice(0, vi)) view.before(n);
       for (const n of order.slice(vi + 1).reverse()) view.after(n);
     }
+    // the hidden tabs: still in the page (the app looks their panes up), shown nowhere
+    arrange(park, state.hidden.flatMap(k => [byKey.get(k).button, byKey.get(k).pane]));
+    for (const k of state.hidden) { const t = byKey.get(k); t.pane.hidden = true; t.button.setAttribute('aria-selected', 'false'); t.button.tabIndex = -1; }
     placeFollowers(); layout();
     for (const node of born.splice(0)) document.dispatchEvent(new CustomEvent('dockpanel', { detail: node }));
   }
@@ -229,24 +236,26 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     commit([shown, key].filter(Boolean));
   }
   function movePanel(id, d) { const i = state.cols.indexOf(id), j = i + d; [state.cols[i], state.cols[j]] = [state.cols[j], state.cols[i]]; commit([]); }
-  function closePanel(id) {
-    const list = ids(), i = list.indexOf(id), to = list[i - 1] || list[i + 1];
-    state.panels[to].tabs.push(...state.panels[id].tabs); state.cols.splice(state.cols.indexOf(id), 1); delete state.panels[id]; commit([]);
+  const shownCount = () => ids().reduce((n, id) => n + state.panels[id].tabs.length, 0);
+  function hideTab(key) {   // (never the last tab shown: one panel stays)
+    if (shownCount() < 2 || !panelOf(key)) return;
+    const shown = take(key); state.hidden.push(key); commit([shown].filter(Boolean));
   }
-  function onePanel(id) {
-    const P = state.panels[id];
-    for (const o of ids()) if (o !== id) { P.tabs.push(...state.panels[o].tabs); delete state.panels[o]; }
-    state.cols = state.cols.filter(c => c === 'view' || c === id); commit([]);
+  function showTab(key, id) {
+    const P = state.panels[id]; if (!P || !state.hidden.includes(key)) return;
+    state.hidden.splice(state.hidden.indexOf(key), 1); P.tabs.push(key); P.active = key; commit([key]);
   }
+  // where a hidden tab goes when the app asks for it: the panel it starts in, if that's here, else the first
+  const homeOf = key => { const home = Object.keys(start.panels).find(id => start.panels[id].tabs.includes(key)); return ids().includes(home) ? home : ids()[0]; };
   function reset() { const f = state.float; state = clean(fresh()); state.float = { ...f, on: false }; commit(ids().map(id => state.panels[id].active)); }
-
   // ---- the ⋮ menu ------------------------------------------------------------------------------------------
+  // This panel's tabs (ticked: untick to hide), the hidden ones (tick to show here), then the panel and the workspace.
+  // Ticking keeps it open, for several at once.
+  const svg = (d, w = 1.5) => `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const ICON = {
-    split: '<path d="M2.5 3.5h11v9h-11zM8 3.5v9"/><path d="M10 8h2M11 7v2"/>',
     left: '<path d="M9.5 4 5.5 8l4 4"/>', right: '<path d="m6.5 4 4 4-4 4"/>',
-    close: '<path d="M2.5 3.5h11v9h-11zM6.5 6.5l3 3m0-3-3 3"/>', one: '<path d="M2.5 3.5h11v9h-11z"/>',
     reset: '<path d="M3.2 6.3A5 5 0 1 1 3 9.6"/><path d="M2.4 3v3.6H6"/>',
-    float: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><rect x="8" y="8.5" width="5" height="3.5" rx=".6" fill="currentColor"/>',
+    tick: '<path d="m3.5 8.2 3 3 6-6.4"/>',
   };
   const menu = el('div', { class: 'dock-menu', role: 'menu', popover: 'auto', 'aria-label': 'Panel' });
   document.body.append(menu);
@@ -257,22 +266,39 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!d || !items.length) return;
     e.preventDefault(); items[(i + d + items.length) % items.length].focus();
   });
+  function menuItems(id) {
+    const i = state.cols.indexOf(id), P = state.panels[id], last = shownCount() < 2;
+    const item = (attrs, ...kids) => UI.button({ class: 'dock-menu-item', role: 'menuitem', ...attrs }, ...kids);
+    const tabRow = (k, on) => { const t = byKey.get(k), lock = on && last;
+      return item({ role: 'menuitemcheckbox', 'aria-checked': String(on), disabled: lock ? '' : null, 'data-tab': k,
+        title: lock ? 'The last tab shown' : on ? 'Hide ' + t.label : 'Show ' + t.label + ' in this panel',
+        onclick: () => { const at = k; if (on) hideTab(k); else showTab(k, id); refreshMenu(id, at); } },
+        el('span', { class: 'dock-check', html: svg(ICON.tick, 2) }), el('span', { class: 'dock-menu-icon', html: t.icon || '' }), t.label); };
+    const out = [el('div', { class: 'dock-menu-head', text: 'Tabs' }), ...P.tabs.map(k => tabRow(k, true))];
+    if (state.hidden.length) out.push(el('div', { class: 'dock-menu-head', text: 'Hidden' }), ...state.hidden.map(k => tabRow(k, false)));
+    const go = fn => () => { menu.hidePopover(); fn(); };
+    out.push(el('hr', { class: 'dock-menu-sep' }),
+      item({ title: 'This panel one place to the left', disabled: i > 0 ? null : '', onclick: go(() => movePanel(id, -1)) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.left) }), 'Move left'),
+      item({ title: 'This panel one place to the right', disabled: i < state.cols.length - 1 ? null : '', onclick: go(() => movePanel(id, 1)) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.right) }), 'Move right'),
+      item({ role: 'menuitemcheckbox', 'aria-checked': String(state.float.on), class: 'dock-menu-item dock-menu-switch', title: 'The 3D view in a small window over the panels',
+        onclick: () => { setFloat(!state.float.on); refreshMenu(id, 'float'); } }, el('span', { text: 'Float 3D view' }), el('span', { class: 'dock-switch', 'aria-hidden': 'true' }, el('i'))),
+      el('hr', { class: 'dock-menu-sep' }),
+      item({ title: 'The panels and tabs as they start, every tab shown, the 3D view docked', disabled: isStart() && !state.float.on ? '' : null, onclick: go(reset) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.reset) }), 'Reset workspace'));
+    return out;
+  }
+  // after a tick: the same menu, as things are now, the focus where it was (or closed, if its panel went)
+  function refreshMenu(id, focus) {
+    if (!state.panels[id]) { menu.hidePopover(); return; }
+    menu.replaceChildren(...menuItems(id));
+    const b = focus === 'float' ? menu.querySelector('.dock-menu-switch') : menu.querySelector(`[data-tab="${focus}"]`);
+    (b && !b.disabled ? b : menu.querySelector('button:not(:disabled)'))?.focus();
+  }
   function openMenu(id, btn) {
-    const i = state.cols.indexOf(id), P = state.panels[id], many = ids().length > 1;
-    const items = [
-      ['split', 'Split', P.tabs.length > 1, 'A new panel beside this one, with ' + byKey.get(P.active).label, () => newPanel(P.active, i + 1)],
-      ['left', 'Move left', i > 0, 'This panel one place to the left', () => movePanel(id, -1)],
-      ['right', 'Move right', i < state.cols.length - 1, 'This panel one place to the right', () => movePanel(id, 1)],
-      ['close', 'Close', many, 'Its tabs go to the panel next to it', () => closePanel(id)],
-      ['one', 'One panel', many, 'Every tab in this panel', () => onePanel(id)],
-      ['float', state.float.on ? 'Dock 3D view' : 'Float 3D view', true, state.float.on ? 'The 3D view back in its place beside the panels' : 'The 3D view in a small window over the panels', () => setFloat(!state.float.on)],
-      ['reset', 'Reset', !isStart(), 'The panels and tabs as they start', reset],
-    ];
     menu.dataset.for = id; menuBtn = btn;
-    menu.replaceChildren(...items.map(([icon, label, on, title, go]) => UI.button({ class: 'dock-menu-item', role: 'menuitem', title, disabled: on ? null : '', onclick: () => { menu.hidePopover(); go(); } },
-      el('span', { 'aria-hidden': 'true', html: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICON[icon]}</svg>` }), label)));
+    menu.replaceChildren(...menuItems(id));
     const r = btn.getBoundingClientRect();
     menu.style.top = Math.round(r.bottom + 4) + 'px'; menu.style.left = ''; menu.style.right = Math.round(Math.max(4, innerWidth - r.right)) + 'px';
+    menu.style.maxHeight = Math.round(innerHeight - r.bottom - 12) + 'px';
     menu.showPopover();
     const r2 = menu.getBoundingClientRect(); if (r2.left < 4) { menu.style.right = ''; menu.style.left = '4px'; }
     menu.querySelector('button:not(:disabled)')?.focus();
@@ -298,7 +324,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     drag.ghost = ghost; drag.dx = x - r.left; drag.dy = y - r.top; document.body.append(ghost);
     drag.t.button.classList.add('dock-dragging'); document.documentElement.classList.add('dock-dragging-on');
     if (menu.matches(':popover-open')) menu.hidePopover();
-    track(x, y);
+    openSlots(); track(x, y);
   }
   function dragMove(e) {
     if (!drag || e.pointerId !== drag.id) return;
@@ -329,15 +355,18 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     if (!drag) return;
     clearTimeout(drag.timer); drag.ghost?.remove(); drag.t.button.classList.remove('dock-dragging');
     try { drag.t.button.releasePointerCapture(drag.id); } catch (e) {}
-    document.documentElement.classList.remove('dock-dragging-on'); mark.hidden = true; drag = null;
+    document.documentElement.classList.remove('dock-dragging-on'); mark.hidden = true; for (const n of drag.slots || []) n.el.remove(); drag = null;
     removeEventListener('pointermove', dragMove); removeEventListener('pointerup', dragUp); removeEventListener('pointercancel', dragEnd);
     removeEventListener('keydown', dragKey, true); document.removeEventListener('touchmove', noScroll, { passive: false });
   }
   const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-  // Where a tab let go here would go: { kind: 'tab', id, index, line } | { kind: 'edge', at, line } | { kind: 'panel', id, box } | null
+  // Where a tab let go here would go: { kind: 'edge', at } (a slot) | { kind: 'tab', id, index, line } | { kind: 'panel', id, box } | null
   function hit(x, y) {
-    const key = drag.t.key, from = panelOf(key), alone = state.panels[from].tabs.length === 1;
-    if (floating() && [view, fbar].some(n => inside(n.getBoundingClientRect(), x, y))) return null;   // (over the floating view)
+    const key = drag.t.key, from = panelOf(key);
+    if (floating() && [view, fbar].some(n => inside(n.getBoundingClientRect(), x, y))) { drag.slots.forEach(S => S.el.classList.remove('is-over')); return null; }   // (over the floating view)
+    let over = null;
+    for (const S of drag.slots) { const on = !over && inside(S.el.getBoundingClientRect(), x, y); S.el.classList.toggle('is-over', on); if (on) over = S; }
+    if (over) return { kind: 'edge', at: over.at };
     for (const id of ids()) {
       const d = dom.get(id); if (!inside(d.head.getBoundingClientRect(), x, y)) continue;
       const keys = state.panels[id].tabs.filter(k => k !== key), R = keys.map(k => byKey.get(k).button.getBoundingClientRect());
@@ -348,25 +377,31 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
       const index = before ?? last + 1, r = R[before ?? last];
       return { kind: 'tab', id, index, line: { x: before != null ? r.left - 2 : r.right + 1, top: r.top, h: r.height } };
     }
-    if (sideBySide()) {
-      const wr = work.getBoundingClientRect(), g = gapPx(), shown = viewCols(), els = shown.map(c => c === 'view' ? view : dom.get(c).el);
-      if (y >= wr.top && y <= wr.bottom) for (let i = 0; i < els.length; i++) {
-        const r = els[i].getBoundingClientRect(); let at = -1, bx = 0;
-        if (x >= r.left - g && x <= r.left + EDGE) { at = state.cols.indexOf(shown[i]); bx = r.left - g / 2; }
-        else if (x >= r.right - EDGE && x <= r.right + g) { at = state.cols.indexOf(shown[i]) + 1; bx = r.right + g / 2; }
-        if (at < 0) continue;
-        const fi = state.cols.indexOf(from); if (alone && (at === fi || at === fi + 1)) return null;   // (it would stay where it is)
-        return { kind: 'edge', at, line: { x: Math.min(Math.max(bx, 5), innerWidth - 5), top: wr.top, h: wr.height } };
-      }
-    }
     for (const id of ids()) {
       if (id === from) continue;
       const r = dom.get(id).el.getBoundingClientRect(); if (inside(r, x, y)) return { kind: 'panel', id, box: r };
     }
     return null;
   }
+  // While a tab is dragged, a "+" slot between each two columns (and at both ends): let go on one for a new panel there.
+  // (Not beside its own panel when it's that panel's only tab: it would stay where it is. Not when the panels stack.)
+  function openSlots() {
+    drag.slots = []; if (!sideBySide()) return;
+    const wr = work.getBoundingClientRect(), g = gapPx(), shown = viewCols(), els = shown.map(c => c === 'view' ? view : dom.get(c).el);
+    const from = panelOf(drag.t.key), alone = state.panels[from].tabs.length === 1, fi = state.cols.indexOf(from);
+    const top = Math.max(wr.top, ...ids().map(id => dom.get(id).head.getBoundingClientRect().bottom)) + 6;   // (under the tab strips: a drop there is for a strip)
+    for (let i = 0; i <= els.length; i++) {
+      const at = i < els.length ? state.cols.indexOf(shown[i]) : state.cols.length;
+      if (alone && (at === fi || at === fi + 1)) continue;
+      const bx = i < els.length ? els[i].getBoundingClientRect().left - g / 2 : els[i - 1].getBoundingClientRect().right + g / 2;
+      const left = Math.min(Math.max(bx - SLOT / 2, 2), innerWidth - SLOT - 2);
+      const n = el('div', { class: 'dock-slot', 'aria-hidden': 'true', title: 'A new panel here' }, el('span', { text: '+' }));
+      Object.assign(n.style, { left: Math.round(left) + 'px', top: Math.round(top) + 'px', width: SLOT + 'px', height: Math.round(wr.bottom - top) + 'px' });
+      document.body.append(n); drag.slots.push({ el: n, at });
+    }
+  }
   function showMark(t) {
-    mark.hidden = !t; if (!t) return;
+    mark.hidden = !t || t.kind === 'edge'; if (mark.hidden) return;   // (a slot lights itself)
     mark.className = 'dock-drop dock-drop-' + t.kind;
     const s = t.box ? { left: t.box.left, top: t.box.top, width: t.box.width, height: t.box.height }
       : t.kind === 'edge' ? { left: t.line.x - 5, top: t.line.top, width: 10, height: t.line.h } : { left: t.line.x - 1.5, top: t.line.top, width: 3, height: t.line.h };
@@ -413,6 +448,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
 
   // ---- what the rest of LiftLab uses ---------------------------------------------------------------------------
   function select(key, notify = true) {
+    if (state.hidden.includes(key)) { showTab(key, homeOf(key)); return key; }   // (hidden: back where it started, shown)
     const id = panelOf(key); if (!id) return null;
     state.panels[id].active = key; showActive(id); placeFollowers(); save();
     if (notify) { onShow?.(key); onChange?.(key); }
@@ -433,9 +469,9 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     get floating() { return floating(); },
     follow(node, { tabs: keys, at = 'end' }) { followers.push({ node, tabs: keys, at, panel: null }); placeFollowers(); },
     layout: () => JSON.parse(JSON.stringify(state)),
-    split: (key, at) => newPanel(key, at ?? state.cols.indexOf(panelOf(key)) + 1),
+    newPanel: (key, at) => newPanel(key, at ?? state.cols.indexOf(panelOf(key)) + 1),
+    hideTab, showTab: (key, panelEl) => showTab(key, [...dom].find(([, d]) => d.el === panelEl)?.[0] ?? homeOf(key)),
     move: (key, panelEl, index) => { const id = [...dom].find(([, d]) => d.el === panelEl)?.[0]; if (id && state.panels[id]) moveTab(key, id, index ?? state.panels[id].tabs.length); },
-    one: () => onePanel(ids()[0]),
     reset,
   });
 }

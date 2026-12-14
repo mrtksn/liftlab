@@ -1649,7 +1649,7 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .dock-more svg{width:14px;height:14px;fill:currentColor}
 .dock-more:hover,.dock-more[aria-expanded="true"]{color:var(--ink);background:var(--panel)}
 .dock-more:focus-visible{outline:var(--focus-width) solid var(--accent);outline-offset:calc(-1 * var(--focus-width))}
-.dock-menu{position:fixed;inset:auto;margin:0;padding:var(--space-4);min-width:150px;border:1px solid var(--line-strong);border-radius:var(--radius-card);background:var(--panel);color:var(--ink);box-shadow:0 8px 24px color-mix(in srgb,var(--ink) 16%,transparent)}
+.dock-menu{position:fixed;inset:auto;margin:0;padding:var(--space-4);min-width:190px;overflow:auto;border:1px solid var(--line-strong);border-radius:var(--radius-card);background:var(--panel);color:var(--ink);box-shadow:0 8px 24px color-mix(in srgb,var(--ink) 16%,transparent)}
 .dock-menu-item{display:flex;align-items:center;gap:var(--space-8);width:100%;padding:var(--space-5) var(--space-8);border:0;border-radius:var(--radius-control);background:transparent;color:inherit;font:inherit;font-size:var(--text-sm);text-align:left;cursor:pointer;white-space:nowrap}
 .dock-menu-item svg{width:16px;height:16px;display:block}
 .dock-menu-item:hover:not(:disabled),.dock-menu-item:focus-visible{background:var(--accent-soft);outline:none}
@@ -1660,8 +1660,6 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 html.dock-dragging-on,html.dock-dragging-on *{cursor:grabbing!important;-webkit-user-select:none!important;user-select:none!important}
 .dock-drop{position:fixed;z-index:999;pointer-events:none;border-radius:3px;background:var(--accent)}
 .dock-drop[hidden]{display:none}
-.dock-drop-edge{display:flex;align-items:center;justify-content:center;border-radius:5px;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
-.dock-drop-edge::after{content:"+";color:var(--panel);font:600 16px/1 var(--f-display)}
 .dock-drop-panel{background:color-mix(in srgb,var(--accent) 8%,transparent);border:2px solid var(--accent);border-radius:var(--radius-card)}
 .view.view-float{position:fixed;z-index:40;border-radius:0 0 var(--radius-card) var(--radius-card);border-top:0;box-shadow:0 14px 40px color-mix(in srgb,#000 30%,transparent)}
 .float-bar{position:fixed;z-index:41;display:flex;align-items:stretch;box-sizing:border-box;border:1px solid var(--line-strong);border-bottom:0;border-radius:var(--radius-card) var(--radius-card) 0 0;background:var(--panel-2);color:var(--muted);font-size:var(--text-xs);box-shadow:0 -4px 14px color-mix(in srgb,#000 12%,transparent)}
@@ -1675,3 +1673,19 @@ html.dock-dragging-on,html.dock-dragging-on *{cursor:grabbing!important;-webkit-
 @media (max-width:1100px){.view.view-float{order:0;min-height:0}}
 /* floating and small: the scene, the drone's alerts and the camera toggles; the pads, the text HUD and the camera presets come back as it grows */
 @container view (max-width:640px){.view-float :is(.pilot,.hud-tl,.view-box,.liftoff,.pick-tip){display:none!important}}
+.dock-menu-head{padding:var(--space-6) var(--space-8) var(--space-2);font-family:var(--f-display);font-size:var(--text-xs);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.dock-menu-sep{margin:var(--space-4) var(--space-2);border:0;border-top:1px solid var(--line)}
+.dock-menu-icon{display:flex;flex:none;width:16px;height:16px}
+.dock-menu-icon svg{width:16px;height:16px}
+.dock-check{display:flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;border:1.5px solid var(--line-strong);border-radius:4px;color:transparent}
+.dock-check svg{width:12px;height:12px}
+.dock-menu-item[aria-checked="true"] .dock-check{background:var(--accent);border-color:var(--accent);color:var(--panel)}
+.dock-menu-item[role=menuitemcheckbox]:not([aria-checked="true"]):not(.dock-menu-switch){color:var(--muted)}
+.dock-menu-switch{justify-content:space-between}
+.dock-switch{position:relative;flex:none;width:30px;height:18px;border-radius:999px;background:var(--line-strong);transition:background-color 150ms ease}
+.dock-switch i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--bg);box-shadow:0 1px 2px rgb(0 0 0 / .3);transition:transform 150ms ease}
+.dock-menu-switch[aria-checked="true"] .dock-switch{background:var(--accent)}
+.dock-menu-switch[aria-checked="true"] .dock-switch i{transform:translateX(12px)}
+.dock-slot{position:fixed;z-index:998;pointer-events:none;display:flex;align-items:center;justify-content:center;box-sizing:border-box;border:2px dashed color-mix(in srgb,var(--accent) 55%,transparent);border-radius:var(--radius-card);background:color-mix(in srgb,var(--accent) 7%,var(--panel));color:var(--accent);font:600 22px/1 var(--f-display);opacity:.92;transition:background-color 120ms ease,border-color 120ms ease}
+.dock-slot.is-over{border-style:solid;border-color:var(--accent);background:var(--accent);color:var(--panel)}
+@media (prefers-reduced-motion:reduce){.dock-switch,.dock-switch i,.dock-slot{transition:none}}
