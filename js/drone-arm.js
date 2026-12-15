@@ -28,6 +28,9 @@ function armGo() {
   if (!rtPilotOn('arm')) rtPilotDo('arm');
   Object.assign(ARM, { was: true, wait: true, t: performance.now(), last: L[L.length - 1] || null, start: 0 });
 }
+// The switch was taken over from a flying drone (dlTakeOver): no press. Nothing is waited for, so no late or missing
+// word from the drone can turn it off and stop the motors.
+function armTaken() { Object.assign(ARM, { was: !!rtPilotOn('arm'), wait: false, start: 0 }); }
 function armPressed() {
   Object.assign(ARM, { wait: false, start: 0, note: null });
   const st = runtimeState(), pi = dlPiState();

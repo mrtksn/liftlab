@@ -76,6 +76,7 @@ function dlTakeOver(R, values) {
   R.tookOver = true;
   if (DL.prog && DL.prog.id === (R.tel[DL_T.PROG] | 0) && rtAdoptKnobs(DL.prog.C.panel, R.knobs, values)) {
     R.sticks = null;
+    if (typeof armTaken === 'function') armTaken();
     if (typeof LAB !== 'undefined') LAB.frame?.contentWindow?.fcIde?.droneIs?.();
     if (typeof syncPilotButtons === 'function') syncPilotButtons();
     globalThis.liftlabConsole?.write('info', 'Drone link', 'the drone was flying without a page: its switches and sliders are shown here as it has them, and nothing changed');

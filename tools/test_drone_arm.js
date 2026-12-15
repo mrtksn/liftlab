@@ -18,8 +18,8 @@ const ctx = {
 };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'drone-arm.js'), 'utf8') + '\nthis.T = { ARM, droneWaits };', ctx);
-const { droneWaits } = ctx.T;
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'drone-arm.js'), 'utf8') + '\nthis.T = { ARM, droneWaits, armTaken };', ctx);
+const { droneWaits, armTaken } = ctx.T;
 const run = s => { for (let t = 0; t < s; t += 0.2) { now += 200; tick(); } };
 const log = text => ctx.DL.rt.logs.push({ text });
 const fresh = () => { W.said = []; W.ran = 0; };
@@ -71,6 +71,22 @@ W.logs = true; now += 9000;
 fresh(); W.prog = [false, 'another']; W.arm = 1; run(3.4);
 CHECK(W.said.some(s => /no answer: the drone runs another program than the design's/.test(s)), 'silence from another program: says the drone runs another');
 W.prog = [true, '']; now += 9000;
+
+// Taken over from a drone that flies (the page came back): whatever the drone says or doesn't, Arm stays as it was
+for (const [what, set] of Object.entries({
+  'no word yet': { st: ['–', 'no word'] }, 'the Pi not heard yet': { pi: ['Pi program', 'not heard'] }, 'the Pi said to be halted': { pi: ['Pi program halted', 'x'] },
+  'an error in its state': { st: ['Error', 'x'] }, 'no IMU': { imu: 0 }, 'no phase, no log line': {},
+})) {
+  fresh(); W.arm = 0; W.st = ['Running', '']; W.pi = null; W.imu = 1; run(0.4);
+  Object.assign(W, set); W.arm = 1; armTaken(); run(12);
+  CHECK(W.arm === 1 && !W.ran && !W.said.length, `taken over in flight, ${what}: Arm stays on, nothing run`);
+}
+W.st = ['Running', '']; W.pi = null; W.imu = 1;
+fresh(); W.arm = 0; run(0.4); W.st = ['Halted', 'x']; W.arm = 1; run(0.4); W.st = ['Running', '']; W.arm = 1; armTaken(); run(12);
+CHECK(W.arm === 1 && !W.said.some(s => /Not armed/.test(s)), 'taken over while an Arm pressed here still waited: that wait ends, Arm stays on');
+fresh(); W.arm = 0; run(0.4); W.arm = 1; run(0.2); log('arm refused: calibrate first'); run(0.4);
+CHECK(W.arm === 0, 'after it, a press is a press again: refused, back off');
+W.arm = 0; run(0.4); now += 9000;
 
 W.st = ['Halted', 'panic: the knobs stopped coming (no link for 0.5 s)'];
 CHECK(JSON.stringify(droneWaits()) === JSON.stringify(['Halted', 'panic: the knobs stopped coming (no link for 0.5 s). Arm or Run clears it', 'bad']), 'banner: halted, and why');
