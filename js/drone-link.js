@@ -161,6 +161,7 @@ function dlConnect(url) {
   };
   ws.onclose = () => {
     const was = DL.up; DL.timers.forEach(bgTimer.clear); DL.timers = []; clearInterval(DL.renderT); DL.ws = null; DL.up = false;
+    if (typeof followEnd === 'function') followEnd();   // (the simulated drone back where it was: drone-follow.js)
     if (typeof syncPilotButtons === 'function') syncPilotButtons();
     if (DL.U && !DL.U.done) { DL.U.done = true; clearInterval(DL.U.timer); }
     DL.say = was ? `disconnected. Its controls stopped with it: ${rtQuiet(DL.rt?.C.panel)}` : `couldn't reach the bridge at ${url}: is runner/ground/wifi_bridge.py running, and no other FC lab page connected?`;
@@ -388,6 +389,13 @@ function dlAttitude(R, f, s, show, stopped) {
   const its = map && (f[DL_T.FLAGS] & 4) && show.length === R.C.panel.show.length ? rtShownAttitude(show, map) : undefined;
   return its ? { ...(mine ? { yaw: mine.yaw } : {}), ...its } : map && !map.when ? undefined : mine;
 }
+// What the Pi's program shows and sets, from its telemetry (0xA4's record): null when it isn't that panel's, or it stopped
+function dlPiParts(f, panel) {
+  if (!f || !panel.pi) return null;
+  const x = f[DL_T.FLAGS] | 0, nOut = f[DL_T.NOUT] | 0, nShow = f[DL_T.NSHOW] | 0, at = DL_T.S + DL_SN;
+  if (!(x & 4) || x & 2 || nShow !== panel.pi.show.length || at + nOut + nShow > f.length) return null;
+  return { out: Array.from(f.subarray(at, at + nOut)), show: Array.from(f.subarray(at + nOut, at + nOut + nShow)) };
+}
 function dlSample(f) {
   const s = f.subarray(DL_T.S, DL_T.S + DL_SN), R2 = 180 / Math.PI;
   const R = DL.rt, thr = R.C.panel.knobs.find(k => k.stick === 'throttle');
@@ -407,6 +415,7 @@ function dlSample(f) {
     battery2: power.battery2,
     baro: s[12] ? s[13] : undefined, range: pi.range ?? (s[15] ? s[16] : undefined), flow: pi.flow,
     state: runtimeState()?.[0], show,
+    goals: (f[DL_T.FLAGS] & 4) && nShow === R.C.panel.show.length ? rtGoals(R.C.panel, show, dlNow() - R.piTelT < dlFresh() ? dlPiParts(R.piTel, R.C.panel) : null) : undefined,
   });
 }
 

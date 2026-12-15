@@ -134,6 +134,7 @@ function tkSync() {
   const w = document.getElementById('tkWarn'), att = panel?.attitude, warn = [];
   if (att && [att.roll, att.pitch].some(n => off.has('show:' + n))) warn.push('the program\'s attitude (roll, pitch) is left out: the horizon and Attitude chart go blank');
   else if (!att && off.has('s:imu')) warn.push('the IMU is left out: LiftLab\'s attitude goes blank');
+  if (panel && rtHoldsPlace(panel) && ['hold', 'forward', 'left'].some(k => { const n = panel.goals?.[k] ?? RT_GOALS[k]; return off.has('pi.show:' + n) || off.has('show:' + n); })) warn.push('the position hold\'s values are left out: the Position gauge goes blank');
   if (off.has('out')) warn.push('the outputs are left out: the Motor commands chart goes blank');
   if (w) { w.hidden = !warn.length; setText(w, warn.length ? 'Note: ' + warn.join('; ') + '.' : ''); }
   for (const cb of document.querySelectorAll('[data-tk]')) cb.checked = !off.has(cb.dataset.tk);   // (an undo, another design)

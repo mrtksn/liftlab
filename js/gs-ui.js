@@ -3,6 +3,19 @@
 // carry it (link.js: the design's list, shown and edited here).
 
 const GS_UI = { built: false, w: {}, next: 0, links: '' };
+// The way the drone came over the last seconds, for the Position gauge: off its spot, in axes that don't turn with it (so
+// the gauge can turn it under the nose). Begun again when it stops holding: another spot then.
+const GS_WAY = { s: 10, every: 0.1, at: [] };
+TELEMETRY.listeners.add(sample => {
+  const p = sample?.goals?.place, W = GS_WAY.at; if (!p) { W.length = 0; return; }
+  if (W.length && sample.time - W[W.length - 1][0] < GS_WAY.every) return;
+  const y = (sample.attitude?.yaw || 0) * D2R, c = Math.cos(y), s = Math.sin(y);
+  W.push([sample.time, c * p.forward - s * p.left, s * p.forward + c * p.left]); while (W[0][0] < sample.time - GS_WAY.s) W.shift();
+});
+function gsWay(sample) {   // [[forward, left]…] as the drone points now, to where it is
+  const p = sample.goals.place, y = (sample.attitude?.yaw || 0) * D2R, c = Math.cos(y), s = Math.sin(y);
+  return [...GS_WAY.at.map(([, X, Y]) => [c * X + s * Y, c * Y - s * X]), [p.forward, p.left]];
+}
 // Pinned instruments (by title) sit in a strip at the top of the Ground tab that stays put while the rest scrolls.
 const gsPins = {
   get() { try { return new Set(JSON.parse(localStorage.getItem('liftlab.gs.pins') || '[]')); } catch (e) { return new Set(); } },
@@ -20,7 +33,9 @@ function buildGs() {
   const pane = $('#paneGs');
   // The real-drone action keeps its bound handlers and focus across rebuilds.
   for (const child of [...pane.children]) if (child.id !== 'liveConnectSec') child.remove();
-  const W = GS_UI.w = { mode: GSW.badge(), horizon: GSW.horizon(), tape: GSW.tape() };
+  const W = GS_UI.w = { mode: GSW.badge(), horizon: GSW.horizon(), tape: GSW.tape(),
+    hold: GSW.badge(), spot: GSW.spot(), facts: GSW.facts([['off', 'Off by'], ['speed', 'Speed'], ['quality', 'Camera'], ['range', 'Range']]) };
+  GS_UI.keys = [GSW.key(), GSW.key()];
   const pins = gsPins.get(), pinned = el('div', { class: 'gs-pinned', id: 'gsPinned' }), instruments = el('div', { class: 'gs-instruments' });
   const place = (section, title) => {   // its heading with its pin, then where it goes: the top strip or the list
     section.dataset.pin = title;
@@ -28,7 +43,8 @@ function buildGs() {
     (pins.has(title) ? pinned : instruments).append(section);
   };
   place(fvAirframeNode(), 'Airframe');
-  place(el('section', { class: 'gs-instrument' }, el('h3', { text: 'Flight' }), el('div', { class: 'gs-moderow' }, W.mode.el), el('div', { class: 'w-flight' }, W.horizon.el, W.tape.el)), 'Flight');
+  place(el('section', { class: 'gs-instrument' }, el('h3', { text: 'Flight' }), el('div', { class: 'gs-moderow' }, W.mode.el, GS_UI.keys[0]), el('div', { class: 'w-flight' }, W.horizon.el, W.tape.el)), 'Flight');
+  place(GS_UI.place = el('section', { class: 'gs-instrument', id: 'gsPosition' }, el('h3', { text: 'Position' }), el('div', { class: 'gs-moderow' }, W.hold.el, GS_UI.keys[1]), el('div', { class: 'w-flight' }, W.spot.el, W.facts.el)), 'Position');
   pinned.hidden = !pinned.childElementCount; pane.prepend(pinned);
   pane.append(
     UI.section({ class: 'sec gs-sec', id: 'gsTelemetrySec' }, el('h2', { text: 'Telemetry' }), el('p', { class: 'hint', id: 'gsTelemetrySource' }), instruments),
@@ -92,9 +108,23 @@ function renderGs(force) {
   const W = GS_UI.w, t = source.live ? now / 1000 : S.t;
   setText($('#gsTelemetrySource'), telemetryTitle());
   renderLinks();
+  // (a program that holds no place has no Position; the strip of pinned ones goes with its last)
+  const panel = rtNow()?.C.panel; GS_UI.place.hidden = !rtHoldsPlace(panel);
+  { const strip = $('#gsPinned'); strip.hidden = ![...strip.children].some(x => !x.hidden); }
+  GS_UI.keys[0].hidden = !sample?.goals?.lean && sample?.goals?.climb === undefined;
   if (sample) {
     const seen = field => sample.at?.[field] ?? (source.live ? sample.received : sample.time);
     if (sample.state) W.mode.set(sample.state, seen('state'), /Error|Halted|Crashed/.test(sample.state) ? 'bad' : '');
+    const g = sample.goals, at = g && seen('goals');
+    W.horizon.goal(g?.lean ? { roll: g.lean.roll * D2R, pitch: g.lean.pitch * D2R } : null, at);
+    W.tape.goal(g?.climb ?? null, at);
+    if (g && (g.hold !== undefined || g.place)) {
+      const cm = x => x < 1 ? `${Math.round(x * 100)} cm` : `${x.toFixed(2)} m`;
+      W.hold.set(g.hold === undefined ? 'Holding' : RT_HOLD[g.hold] ?? String(g.hold), at, ['', 'warn', 'good', 'bad'][g.hold ?? 2] || '');
+      W.spot.set(g, g.place ? gsWay(sample) : [], at);
+      W.facts.set({ off: g.place && cm(Math.hypot(g.place.forward, g.place.left)), speed: g.speed && `${Math.hypot(g.speed.forward, g.speed.left).toFixed(2)} m/s`,
+        quality: g.quality === undefined ? undefined : `${Math.round(g.quality * 100)} %`, range: g.range > 0 ? `${g.range.toFixed(2)} m` : undefined }, at);
+    }
     if (sample.attitude) {
       const { roll, pitch, yaw } = sample.attitude;
       W.horizon.set({ roll: roll * D2R, pitch: pitch * D2R, yaw: Number.isFinite(yaw) ? yaw * D2R : 0 }, seen('attitude'));

@@ -95,6 +95,7 @@ const USER_ACTIONS = {
 function userAction(kind, arg) {
   if (!USER_ACTIONS[kind]) return;
   if (!replay.applying && typeof logReplayOn === 'function' && logReplayOn()) logReplayClose();
+  if (follow.on) { followEnd(); if (kind === 'reset') followHome(); }   // (it acts on the simulated drone, which then follows again: drone-follow.js)
   if (replay.play && !replay.applying) replayStop(true);
   if (rec.on) rec.take.ev.push([fleet.steps, kind==='worldMotion'?null:fleet.selected ? fleet.selected.id : null, kind, arg ?? null]);
   return USER_ACTIONS[kind](arg);

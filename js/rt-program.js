@@ -410,13 +410,23 @@ function rtPanel(panel) {
     if (filtered.height != null && !show.includes(filtered.height)) bad('height is a name in show');
     const w = filtered.when; if (w != null && (typeof w !== 'object' || !show.includes(w.show) || !Number.isFinite(w.is))) bad('when is { "show": a value in show, "is": a number }');
   }
+  // goals: where the program wants the drone and where it thinks it is, for LiftLab's gauges (rtGoals): { one of
+  // RT_GOALS: the name it shows that by, in show or pi.show }. What isn't named goes by RT_GOALS' own name.
+  const goals = p.goals;
+  if (goals != null) {
+    if (typeof goals !== 'object' || Array.isArray(goals)) throw new Error(`panel: goals is { "what": a name in show or pi.show }, what one of ${Object.keys(RT_GOALS).join(', ')}`);
+    for (const [k, n] of Object.entries(goals)) {
+      if (!Object.hasOwn(RT_GOALS, k)) throw new Error(`panel: goals: ${k}: not one of ${Object.keys(RT_GOALS).join(', ')}`);
+      if (!show.includes(n) && !pi.show.includes(n)) throw new Error(`panel: goals: ${k}: ${JSON.stringify(n)} isn't in show or pi.show`);
+    }
+  }
   if (p.design != null) {
     if (typeof p.design !== 'object' || Array.isArray(p.design)) throw new Error('panel: design is { "a constant": one of ' + Object.keys(RT_DESIGN).map(k => `"${k}"`).join(', ') + ' }');
     for (const [n, k] of Object.entries(p.design)) if (!Object.hasOwn(RT_DESIGN, k)) throw new Error(`panel: design: ${n}: ${JSON.stringify(k)} isn't one of ${Object.keys(RT_DESIGN).join(', ')}`);
   }
   const piSets = knobs.filter(k => k.from === 'pi').length;
   if (piSets > RT_PI_OUT_MAX) throw new Error(`panel: ${piSets} knobs "from": "pi"; the Pi's program sets at most ${RT_PI_OUT_MAX}`);
-  return { tags, knobs, show, pi, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}), ...(filtered ? { filtered } : {}) };
+  return { tags, knobs, show, pi, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}), ...(filtered ? { filtered } : {}), ...(goals ? { goals } : {}) };
 }
 
 // pi.cover: while one of the Pi program's own values (show) is one of these (is), the program is flying, and it flies on
@@ -532,6 +542,46 @@ function rtShownAttitude(show, mapping = null) {
   const result = { roll: fields[roll] * scale, pitch: fields[pitch] * scale };
   if ((!mapping || mapping.yaw != null) && Number.isFinite(fields[yaw])) result.yaw = fields[yaw] * scale;
   return result;
+}
+// Where the program wants the drone, and where it thinks it is: what the gauges need and the names the flight programs
+// show it by (the panel's goals: other names). Forward and left in the drone's own axes; headings + right.
+const RT_GOALS = {
+  hold: 'holdState',                                  // its position hold: RT_HOLD's number
+  forward: 'forwardM', left: 'leftM',                 // how far it thinks it is off its spot [m]
+  speedForward: 'speedFwd', speedLeft: 'speedLeft',   // how fast it thinks it goes [m/s]
+  spotForward: 'moveFwd', spotRight: 'moveRight',     // how fast the spot itself is moved [m/s]
+  quality: 'flowQuality', range: 'flowRange',         // what the camera sees (0 to 1), the rangefinder's reading with it [m]
+  roll: 'rollGoal', pitch: 'pitchGoal',               // the lean asked for [deg], as attitude
+  heightNow: 'height', height: 'heightGoal',          // [m], both from the same floor
+  headingNow: 'heading', heading: 'headingGoal',      // [deg], both from the same start
+};
+const RT_HOLD = ['Off', 'Waiting', 'Holding', 'Lost'];
+// Whether a panel's program holds a place: there is a spot to draw
+const rtHoldsPlace = panel => { const has = k => { const n = panel?.goals?.[k] ?? RT_GOALS[k]; return !!panel && (panel.show.includes(n) || !!panel.pi?.show.includes(n)); }; return has('forward') && has('left'); };
+// show: what tick shows, [[name, value]…]; pi: { show, out }, the Pi program's values in the panel's order (null: not
+// heard, or it doesn't run). → { hold, place: { forward, left }, speed: { forward, left }, spot: { forward, left },
+// quality, range, lean: { roll, pitch }, climb (the height wanted less its own) and height, turn (the heading wanted
+// less its own) }, each only when known. The place means nothing unless it holds (hold 2, or it doesn't say).
+function rtGoals(panel, show, pi) {
+  const v = new Map(show || []); if (pi) panel.pi.show.forEach((n, i) => v.set(n, pi.show[i]));
+  const at = k => { const x = v.get(panel.goals?.[k] ?? RT_GOALS[k]); return Number.isFinite(x) ? x : undefined; };
+  const pair = (a, b) => a !== undefined && b !== undefined, G = {};
+  const set = (k, x) => { if (x !== undefined) G[k] = x; };
+  set('hold', at('hold')); set('quality', at('quality')); set('range', at('range')); set('height', at('heightNow'));
+  const holds = G.hold === undefined || G.hold === 2;
+  if (holds && pair(at('forward'), at('left'))) {
+    G.place = { forward: at('forward'), left: at('left') };
+    if (pair(at('speedForward'), at('speedLeft'))) G.speed = { forward: at('speedForward'), left: at('speedLeft') };
+    if (pair(at('spotForward'), at('spotRight'))) G.spot = { forward: at('spotForward'), left: -at('spotRight') };
+  }
+  if (pair(at('roll'), at('pitch'))) G.lean = { roll: at('roll'), pitch: at('pitch') };
+  else if (pi && G.hold === 2) {   // (a flight program from before it showed the lean: what its Pi asks for; holding, the sticks add nothing)
+    const set = n => pi.out[panel.piKnobs.findIndex(k => k.name === n)], deg = x => Math.asin(Math.max(-1, Math.min(1, x))) * 180 / Math.PI, r = set('leanRoll'), p = set('leanPitch');
+    if (Number.isFinite(r) && Number.isFinite(p)) G.lean = { roll: deg(r), pitch: deg(p) };
+  }
+  if (pair(at('height'), at('heightNow'))) G.climb = at('height') - at('heightNow');
+  if (pair(at('heading'), at('headingNow'))) G.turn = at('heading') - at('headingNow');
+  return G;
 }
 // The design's own devices (a sensor type with outputs of its own: types.js), as tick gets them: s.dev.<name>, each
 // null until it has a reading. [{ name, outputs: [[key, size]…] }], in the parts' order. In LiftLab, the design's
@@ -869,4 +919,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

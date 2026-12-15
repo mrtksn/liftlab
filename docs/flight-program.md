@@ -295,6 +295,19 @@ gains often), the hold's D flies at no more than `holdLevel` (0.42) of that, wit
 On the bench, with late and noisy frames, a level 1.2° off and a draught, it wanders 16 cm and stands 3 cm off its spot, and
 a shove of 0.6 m/s is gone in 1.6 s. Before 2026-12-10 (P 1.5, D 2, no I) that was 26 cm, 27 cm and 5.1 s.
 
+**When it drifts**, look at Ground → Telemetry → Position (and the purple target on the Flight gauge):
+
+| the gauge | the drone | so |
+|---|---|---|
+| on the target | drifts | its speed estimate is wrong: the camera (Camera %, light, floor), its calibration, or the range |
+| off the target, coming back | drifts and returns | the hold works: raise `holdP` or `holdD` |
+| about 0.5 m off and staying | drifts | the hold can't keep up. Past `leash` (0.5 m an axis) the spot is dragged along. Is the lean at its most? A draught, a level that is off, or `holdLean` |
+| off the target, the lean target level or the wrong way | drifts | the camera's axes or the level |
+| Waiting, Lost or Off | drifts | it holds no place: see Camera and Range |
+
+The Pi shows for it `rollGoal` and `pitchGoal` (the lean asked for, °), `speedFwd` and `speedLeft` (its own speed, m/s), beside
+`forwardM`, `leftM` and `heightGoal` (where it is going: the lift height while climbing, the floor while landing).
+
 ## The oscillation guard
 
 The ESP32 measures how much each axis (roll, pitch) swings: its turn rate with the slow part (the flying) taken out.

@@ -559,13 +559,14 @@ function updateLive() {
     syncSp(); return;
   }
   renderDesignHud();
+  { const tag = $('.hud-src'), k = follow.on ? 'real' : 'sim'; if (tag.dataset.src !== k) { tag.dataset.src = k; tag.replaceChildren(srcTags([k])); } }   // (whose pose the view shows)
   renderFlightPhysics();
   {   // flight
     const W = simWaits(), up = S.p[2] - spawnAt[2];
     if (logReplayOn()) setTile('tileFly', 'Flight log', logState(logReplay.rt.tel || [0, 0, 0])[0].toLowerCase(), '', 'A flight log plays: the bar over the view');
     else if (S.crashed) setTile('tileFly', 'Crashed', S.crashed, 'bad', S.crashed);
     else if (W) setTile('tileFly', W[0], W[1], W[2], W[1]);
-    else setTile('tileFly', up > 0.03 ? 'Flying' : 'On the ground', up > 0.03 ? `${up.toFixed(2)} m up` : 'the motors may run', 'good', 'What the simulated drone does');
+    else setTile('tileFly', up > 0.03 ? 'Flying' : 'On the ground', up > 0.03 ? `${up.toFixed(2)} m up` : 'the motors may run', 'good', follow.on ? 'What the real drone does' : 'What the simulated drone does');
   }
   if (TELEMETRY.source.live) {
     const sample = telemetryAge() <= 5 ? TELEMETRY.sample : null;
@@ -733,12 +734,12 @@ function renderFrameShape() {
     el('p', { class: 'hint', text: 'The hub becomes a wing, chord along X, span along Y: it lifts in forward flight and catches the wind and the rotors\' wash.' }));
   if (typeof flightPolarEditor === 'function') box.append(flightPolarEditor(cfg.frame, () => { changed(); renderFrameShape(); }, 'frame-physics'));
 }
-// Why the 3D view stands still: with the real drone connected the simulator is paused, and it looked like a frozen page
-function simPausedWord() { return typeof droneOn === 'function' && droneOn() ? 'paused: the real drone is connected' : 'paused'; }
+// With the real drone connected the simulator is paused, and the 3D view follows the drone (drone-follow.js)
+function simPausedWord() { return typeof droneOn === 'function' && droneOn() ? follow.on ? 'following the real drone' : 'paused: the real drone is connected' : 'paused'; }
 function renderRun() {   // one button: shows pause while running, play while paused
   const b = $('#runBtn'); b.classList.toggle('paused', !running);
   b.setAttribute('aria-label', running ? 'Pause' : 'Run'); b.title = running ? 'Pause (K)' : 'Run (K)';
-  if (typeof droneOn === 'function' && droneOn()) b.title += '\nThe simulation is paused while connected. The battery tile, Flight charts and Ground telemetry use the drone’s readings. The 3D view shows the simulator.';
+  if (typeof droneOn === 'function' && droneOn()) b.title += '\nThe simulation is paused while connected: the 3D view, the battery tile, the Flight charts and Ground use the drone’s readings.';
 }
 $('#runBtn').addEventListener('click', () => {
   if (editMode && !bench.on) { editWasRunning = true; setEditMode(false); return; }   // Run leaves edit mode (the Computers bench only shows the design: it runs and pauses as it is)
@@ -1016,6 +1017,7 @@ function boot() {
     if (logReplayOn() && !running) logReplayFrame(Math.min(0.5, rawDt));   // a flight log: the view from what it says, in real time however slow the frames (log-replay.js)
     else if (running) {
       if (logReplayOn()) logReplayClose(false);                      // (Run ends it)
+      if (follow.on) followEnd();                                    // (and the following: the simulation goes on from where it was)
       // Keep the 0.5 ms integration/control step. Bound work per rendered frame
       // instead of letting a late frame request still more catch-up work.
       const requested = Math.round(dt * speed / PDT), budgeted = Math.max(1, Math.floor(11 / physicsCostPerStep));
@@ -1023,6 +1025,7 @@ function boot() {
       fleetStep(steps);
       if (steps > 0) physicsCostPerStep = .9 * physicsCostPerStep + .1 * Math.max(.001, (performance.now() - cpuStart) / steps);
     }
+    else if (droneOn() || follow.on) followFrame(Math.min(0.5, rawDt));   // the real drone's pose (drone-follow.js)
     const physicsMs = performance.now() - cpuStart;
     envT += dt; if (fleet.selected && envT > 1) { envT = 0; refreshEnvelope(); renderMass(); if (!$('#paneForm').hidden) renderComputers(); }
     if (fleet.selected) renderGs();

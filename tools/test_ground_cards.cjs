@@ -14,7 +14,7 @@ try{
  await page.evaluate(()=>{running=false;setTerrain('open',1);UI_PANELS.select('gs');renderGs(true);});
  const pick=async(selector,value)=>{await page.locator(selector).dispatchEvent('pointerdown');await page.locator(selector).selectOption(String(value));};
  assert.deepStrictEqual(await page.locator('#paneGs > .sec > h2').evaluateAll(nodes=>nodes.map(n=>{const c=n.cloneNode(true);c.querySelectorAll('.srcs,.src-tag').forEach(e=>e.remove());return c.textContent;})),['Hardware connection','Telemetry','Links']);
- assert.strictEqual(await page.locator('#gsTelemetrySec canvas').count(),3);   // (the airframe, the attitude, the height tape)
+ assert.strictEqual(await page.locator('#gsTelemetrySec canvas').count(),4);   // (the airframe, the attitude, the height tape, the place)
  assert(!(await page.locator('#gsTelemetrySec h3').allTextContents()).some(name=>name==='Battery'||name.startsWith('Motors')));
  assert.strictEqual(await page.locator('#gsTelemetrySec .gs-instruments > .gs-instrument:first-child #fvAirframe').count(),1,'the airframe is the first instrument');
  const attitude = await page.evaluate(() => {
@@ -25,7 +25,7 @@ try{
    gauge.set({ roll: roll * D2R, pitch: pitch * D2R, yaw: yaw * D2R }, 1);
    gauge.age(1);
   };
-  const label = () => cv.getAttribute('aria-label');
+  const label = () => cv.getAttribute('aria-label').replace(/\. Target: .*/, '');   // (the target beside it: test_drone_follow.cjs)
   set(0, 0);
   const sky = colour(50, -25), ground = colour(50, 25), level = label();   // (inside the round ball: 50 px out)
   set(-13, -3, -3);

@@ -19,6 +19,7 @@
   --palette-grav-light: #8A5A2B; --palette-grav-dark: #D4A06A;
   --palette-mass-light: #5F6B77; --palette-mass-dark: #8C98A5;
   --palette-frame-light: #3A4552; --palette-frame-dark: #AEB9C5;
+  --palette-goal-light: #9A3AA6; --palette-goal-dark: #D58BE0;
   --palette-wind-light: #1F7E86; --palette-wind-dark: #5CC3CB;
   --palette-torque-light: #D6337A; --palette-torque-dark: #F77FB0;
   --palette-sensor-light: #5E7F12; --palette-sensor-dark: #A9CF5A;
@@ -92,6 +93,7 @@
   --grav: var(--palette-grav-light);
   --mass: var(--palette-mass-light);
   --frame: var(--palette-frame-light);
+  --goal: var(--palette-goal-light);
   --wind: var(--palette-wind-light);
   --torque: var(--palette-torque-light);
   --sensor: var(--palette-sensor-light);
@@ -141,6 +143,7 @@
     --grav: var(--palette-grav-dark);
     --mass: var(--palette-mass-dark);
     --frame: var(--palette-frame-dark);
+    --goal: var(--palette-goal-dark);
     --wind: var(--palette-wind-dark);
     --torque: var(--palette-torque-dark);
     --sensor: var(--palette-sensor-dark);
@@ -190,6 +193,7 @@
   --grav: var(--palette-grav-dark);
   --mass: var(--palette-mass-dark);
   --frame: var(--palette-frame-dark);
+  --goal: var(--palette-goal-dark);
   --wind: var(--palette-wind-dark);
   --torque: var(--palette-torque-dark);
   --sensor: var(--palette-sensor-dark);

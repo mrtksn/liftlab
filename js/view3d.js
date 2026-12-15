@@ -555,7 +555,7 @@ function updateScene(selected = true) {
   for (const c of allSensors()) {   // beam length (a type with a beam): what the rangefinder reads, or its max range
     const p = parts.get(c.id), rt = sens.get(c.id); if (!p || !p.beam) continue;
     const L = rt && rt.latest; p.beam.visible = live && view.beam;
-    if (live) { p.beam.scale.z = L && L.range > 0 ? L.range : c.maxRange; p.beam.computeLineDistances(); }
+    if (live) { const r = followOn() ? follow.at.range : L && L.range; p.beam.scale.z = r > 0 ? r : c.maxRange; p.beam.computeLineDistances(); }
   }
   cogDot.position.set(...truth.c); modelRing.position.set(...model.c); cogDot.visible = editMode || view.cog; modelRing.visible = cogDot.visible && nrm(sub(truth.c, model.c)) > 0.004;
   gravArrow.visible = live && view.weight && !guide; { const cg = add(S.p, m3v(R, truth.c)); gravArrow.position.set(cg[0], cg[1], cg[2] - 0.02); } gravArrow.setLength(0.06 + truth.m * G * 0.02, 0.035, 0.02);
@@ -574,7 +574,8 @@ function updateScene(selected = true) {
     const yaw = droneYaw(), s = Math.max(0.12, cReach * 0.85);
     headArrow.position.set(...hub); headArrow.rotation.set(0, 0, yaw); headArrow.scale.set(s, s, 1);   // level, at the drone's height, whatever its tilt
   }
-  spMarker.visible = live && view.target && !guide; spMarker.position.set(setpoint.x, setpoint.y, setpoint.z); spMarker.children[1].scale.z = setpoint.z;
+  const aim = followOn() ? followTarget() : [setpoint.x, setpoint.y, setpoint.z];   // (the real drone's: the spot it holds)
+  spMarker.visible = !!aim && live && view.target && !guide; if (aim) { spMarker.position.set(...aim); spMarker.children[1].scale.z = aim[2]; }
   trailLine.visible = live && view.trail && !guide;
   if (view.trail && trail.length > 1) { trailLine.geometry.dispose(); trailLine.geometry = new THREE.BufferGeometry().setFromPoints(trail.map(p => new THREE.Vector3(...p))); }
   if (!selected && partImport.active && partImport.context==='world' && partImport.draft) {cam.target.set(...partImport.draft.pos);updateCamera();return;}
@@ -595,7 +596,7 @@ function updateScene(selected = true) {
   cam.target.lerp(guide ? tgt : tgt.add(cam.pan), view.follow || guide ? 0.12 : 0.06);
   if (guide && guide.dist) cam.dist += (guide.dist - cam.dist) * 0.08;   // (the guide frames the drone close up)
   if (view.chase && live && !guide) {  // swing the camera behind the target heading
-    let d = setpoint.yaw * D2R + Math.PI - cam.az; d = Math.atan2(Math.sin(d), Math.cos(d));
+    let d = (followOn() ? droneYaw() : setpoint.yaw * D2R) + Math.PI - cam.az; d = Math.atan2(Math.sin(d), Math.cos(d));
     cam.az += d * 0.06;
   }
   updateCamera();

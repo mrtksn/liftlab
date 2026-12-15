@@ -9,9 +9,9 @@ const D = 180 / Math.PI;
 const PROJ = process.env.FLIGHT_PROJECT || path.join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json');
 
 // A flight on the bench. opt: constants { name: value } to change, bench { field: value } to change (the bench file's,
-// rope off unless given), calibrated (default true: the level kept in the constants).
+// rope off unless given), calibrated (default true: the level kept in the constants), project (another file than the default).
 function flightBench(opt = {}) {
-  const proj = JSON.parse(fs.readFileSync(PROJ, 'utf8'));
+  const proj = JSON.parse(fs.readFileSync(opt.project || PROJ, 'utf8'));
   const consts = { ...JSON.parse(proj.constants), ...(opt.calibrated === false ? {} : { levelZ: [0, 0, 1], levelX: [1, 0, 0] }), ...(opt.constants || {}) };
   proj.constants = JSON.stringify(consts);
   const C = rtCompile(proj);

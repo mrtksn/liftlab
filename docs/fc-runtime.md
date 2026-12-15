@@ -515,7 +515,7 @@ dialog shows the line), which relays dfb_pi's lab port on the Pi, which talks to
 
 Flight logs (Flight → Flight log) come down the same link: [flight-log.md](flight-log.md).
 
-- the simulation pauses, and the **Control** and **Tuning** tabs are the drone's ("On the drone"): its state, Run, Stop, the
+- the simulation pauses and the 3D view follows the real drone (below), and the **Control** and **Tuning** tabs are the drone's ("On the drone"): its state, Run, Stop, the
   knobs, what `tick` shows, its log lines. The program goes to the drone from the FC lab (the **FC lab** view tab at
   the top, then **Send changes to the drone**: the ESP32's program, then the Pi's or none). It starts the knobs safe: the switches off, the throttle and the motor test down, the rest (the
   gains) at the panel's start values;
@@ -528,10 +528,28 @@ Flight logs (Flight → Flight log) come down the same link: [flight-log.md](fli
   itself: the heading is the gyro summed from when it connected, and while the drone stands still with its motors
   stopped it learns the gyro's offset, so the heading stays. The Gyro chart shows the readings as they come, offset
   and all. Click the live battery tile to open the **Motors & power** charts.
+- **Ground → Telemetry** also shows what the drone aims for, in purple beside the measured: on the **Flight** gauge the
+  lean and the height its program asks for, and on **Position** (shown when the program holds a place) the spot it
+  holds, seen from above and turned with the drone (its nose up): where it thinks it is, the last 10 s of its way, and
+  an arrow to where its speed takes it in 2 s. The simulator and a replayed log fill the same gauges;
 - **Esc**, anywhere on the page, stops it (the runtime's panic; the switches off, the throttle down);
 - the **FC lab**'s Drone target goes through the same link (`liftlabLab.drone`): no Connect of its own there. Its
   knobs come into LiftLab's and go out with them, so there is one heartbeat; its uploads, Stop, Run, traces and
   settings lines go to the drone as they are, and what the drone says reaches both.
+
+**The 3D view follows the real drone** (`js/drone-follow.js`) while connected and not simulating: its attitude, height and
+motors as reported, and its place from its own speed estimate (`speedFwd`, `speedLeft`), or from how its offset from the
+spot changes when the program shows no speed. It shows what the drone believes, not where it is: with a wrong speed
+estimate the view is wrong the same way. The purple marker is the spot it holds. **Reset** puts it back at the start. Run
+(the simulator beside the link) and Disconnect give the simulated drone back as it was.
+
+**What the gauges read.** They take the program's shown values by these names (`RT_GOALS` in `js/rt-program.js`), the ESP32's
+or the Pi's: `holdState` (0 off, 1 waiting, 2 holding, 3 lost), `forwardM` and `leftM` (the drone minus its spot, in the
+drone's axes, m), `speedFwd` and `speedLeft` (m/s), `rollGoal` and `pitchGoal` (°, the lean asked for), `height` and
+`heightGoal` (m), `heading` and `headingGoal` (°, + right), `moveFwd` and `moveRight` (m/s, the spot itself moving),
+`flowQuality` and `flowRange`.
+Whatever a program doesn't show, the gauge leaves out; with no `rollGoal` it takes the Pi's `leanRoll` and `leanPitch`
+while holding. A program that uses other names says so in its panel: `"goals": { "roll": "myRoll", "pitch": "myPitch" }`.
 
 The knobs go from this page twenty times a second; they are the runtime's heartbeat, so a closed page or link panics
 it within `rt_hb` (unless a Pi program covers: Two computers, above). A worker keeps their time (`js/bg-timer.js`), and the hello's, so a hidden tab or another app in
