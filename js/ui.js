@@ -738,6 +738,7 @@ function simPausedWord() { return typeof droneOn === 'function' && droneOn() ? '
 function renderRun() {   // one button: shows pause while running, play while paused
   const b = $('#runBtn'); b.classList.toggle('paused', !running);
   b.setAttribute('aria-label', running ? 'Pause' : 'Run'); b.title = running ? 'Pause (K)' : 'Run (K)';
+  if (typeof droneOn === 'function' && droneOn()) b.title += '\nThe simulation is paused while connected. The battery tile, Flight charts and Ground telemetry use the drone’s readings. The 3D view shows the simulator.';
 }
 $('#runBtn').addEventListener('click', () => {
   if (editMode && !bench.on) { editWasRunning = true; setEditMode(false); return; }   // Run leaves edit mode (the Computers bench only shows the design: it runs and pauses as it is)

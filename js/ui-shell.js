@@ -106,6 +106,5 @@ const UI_PANELS = (() => {
     },
   });
 })();
-// Undo and redo go with the design's tabs; the readouts' notes with the readouts
+// Undo and redo go with the design's tabs
 UI_PANELS.follow(document.getElementById('sidebarHistory'), { tabs: ['air', 'form'], at: 'end' });
-UI_PANELS.follow(document.getElementById('livePaused'), { tabs: READOUT_TABS.map(t => t.key), at: 'start' });

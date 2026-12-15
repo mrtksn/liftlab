@@ -142,7 +142,7 @@ function dlConnect(url) {
     if (linksTunnel()) dlLinksChanged();
     dlHello(); DL.timers = [bgTimer.every(dlHello, 1000), bgTimer.every(dlKnobs, 50)]; DL.renderT = setInterval(dlRender, 250);   // (bg-timer.js: on pace in a hidden tab)
     if (typeof running !== 'undefined') { DL.wasRunning = running; running = false; if (typeof renderRun === 'function') renderRun(); }   // (the simulation waits)
-    document.body.classList.add('drone-on'); const p = $('#livePaused'); if (p) { p.hidden = false; p.textContent = 'The simulation is paused while connected. The battery tile, Flight charts and Ground telemetry use the drone’s readings. The 3D view shows the simulator.'; }
+    document.body.classList.add('drone-on');   // (why the simulation waits: the play button's tooltip, renderRun)
     dlRender();
   };
   ws.onmessage = ev => {
@@ -165,7 +165,7 @@ function dlConnect(url) {
     if (DL.U && !DL.U.done) { DL.U.done = true; clearInterval(DL.U.timer); }
     DL.say = was ? `disconnected. Its controls stopped with it: ${rtQuiet(DL.rt?.C.panel)}` : `couldn't reach the bridge at ${url}: is runner/ground/wifi_bridge.py running, and no other FC lab page connected?`;
     DL.sayBad = !was;
-    document.body.classList.remove('drone-on'); const p = $('#livePaused'); if (p) p.hidden = true;
+    document.body.classList.remove('drone-on'); if (typeof renderRun === 'function') renderRun();
     if (was && DL.wasRunning && typeof running !== 'undefined') { running = true; if (typeof renderRun === 'function') renderRun(); }
     if (was) { telemetrySelect(TELEMETRY_SIM); fvSample(); }
     if (typeof swResetNow === 'function') swResetNow();             // (a program saved to the design while connected: the simulator takes it now)

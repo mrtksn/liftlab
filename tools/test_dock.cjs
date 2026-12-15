@@ -103,7 +103,7 @@ const server = serve();
     await page.locator('#airframe .dock-more').click(); await page.getByRole('menuitem', { name: 'Reset workspace' }).click();
     lay = await L(); assert.deepStrictEqual(lay.cols, ['airframe', 'view', 'telemetry']); assert(!lay.float.on);
     assert.strictEqual((await tabs()).telemetry, 'flight,health,control');
-    assert(await page.evaluate(() => $('#livePaused').parentElement.id === 'telemetry' && $('.src-legend').parentElement.id === 'telemetry'));
+    assert(await page.evaluate(() => $('.src-legend').parentElement.id === 'telemetry'));
 
     // a grip sets a width, kept
     const grip = await box('.side-grip[data-side="left"]'); await page.mouse.move(grip.x + 4, grip.y + 300); await page.mouse.down(); await page.mouse.move(grip.x + 84, grip.y + 300, { steps: 5 }); await page.mouse.up();
