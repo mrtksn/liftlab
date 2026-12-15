@@ -59,6 +59,13 @@ def main():
     ub = m.unit_text(sv['bench'], 'pilot', all_names=['flight', 'bench'])
     assert 'Conflicts=liftlab-flight.service' in ub and 'Restart=on-failure' in ub and ('ExecStart=/' in ub), ub
     assert m.sd_quote('a b') == '"a b"' and m.sd_quote('50%') == '50%%' and m.sd_quote('$HOME') == '$$HOME' and m.sd_quote('x"y') == '"x\\"y"'
+    assert 'CPUScheduling' not in u
+    cp = m.read_conf(); cp['flight']['priority'] = '20'
+    assert 'CPUSchedulingPolicy=fifo\nCPUSchedulingPriority=20' in m.unit_text(m.services(cp)[0], 'pilot')
+    for wrong in ('0', '50', 'high'):
+        cp['flight']['priority'] = wrong
+        try: m.services(cp); raise AssertionError('priority ' + wrong + ' taken')
+        except SystemExit as e: assert 'priority' in str(e)
     print('units: the program from the folder, quoted arguments, its working folder, user, restart, conflicts')
 
     # apply: written, enabled and started (boot = yes), the others written only; again: nothing; a stale one removed
@@ -85,13 +92,23 @@ def main():
     root2 = tmp / 'liftlab2'; root2.mkdir(); m2 = load(root2, units); fake_systemd(m2, units)
     m2.cmd_migrate(home=home, old_unit=old)
     c2 = m2.read_conf(); s2 = {s.name: s for s in m2.services(c2)}
-    assert set(s2) == {'flight', 'bench', 'link', 'monitor'}, list(s2)
+    assert set(s2) == {'flight', 'bench', 'link'}, list(s2)
     assert s2['flight'].command == 'bin/dfb_pi --nav drone.dnc' and s2['flight'].workdir == 'design' and s2['flight'].boot
-    assert s2['bench'].conflicts == ['flight'] and not s2['bench'].boot and s2['monitor'].command == './liftlab watch'
+    assert s2['bench'].conflicts == ['flight'] and not s2['bench'].boot
     assert (root2 / 'design' / 'drone.dnc').read_text() == 'drone.dnc' and (root2 / 'bin' / 'dfb_pi').exists() and (root2 / 'src' / 'runner' / 'pi' / 'dfb_pi').exists()
     assert (home / 'liftlab-bench').is_symlink() and (root2 / 'apps' / 'bench' / 'server.py').exists() and (home / 'dfb' / 'drone.dnc').exists() and old.exists()
-    assert 'already' not in ' '.join(m2.cmd_migrate(home=home, old_unit=old)) and set(x.name for x in m2.services()) == {'flight', 'bench', 'link', 'monitor'}
+    assert 'already' not in ' '.join(m2.cmd_migrate(home=home, old_unit=old)) and set(x.name for x in m2.services()) == {'flight', 'bench', 'link'}
     print('migrate: the design, dfb_pi, the source, the bench panel moved in (a link left); [flight] from dfb.service; again: nothing new')
+
+    # the health monitor an older liftlab.conf has: gone
+    c2 = m2.read_conf(); c2['monitor'] = {'command': './liftlab watch', 'boot': 'yes'}; m2.write_conf(c2)
+    assert '[monitor] removed' in ' '.join(m2.cmd_migrate(home=home, old_unit=old)) and 'monitor' not in [x.name for x in m2.services()]
+
+    # the flight first, then the camera (which was niced); a priority someone set stays
+    c2 = m2.read_conf(); c2['flow'] = {'command': 'nice -n 10 bin/dfb_flow --send 127.0.0.1:14560', 'boot': 'yes'}; del c2['flight']['priority']; m2.write_conf(c2); m2.cmd_migrate(home=home, old_unit=old)
+    c2 = m2.read_conf(); assert c2['flight']['priority'] == '20' and c2['flow']['priority'] == '10' and c2['flow']['command'] == 'bin/dfb_flow --send 127.0.0.1:14560', dict(c2['flow'])
+    c2['flow']['priority'] = ''; m2.write_conf(c2); assert m2.cmd_migrate(home=home, old_unit=old) == [] and m2.read_conf()['flow']['priority'] == ''
+    c2 = m2.read_conf(); c2.remove_section('flow'); m2.write_conf(c2)
 
     # a command from before in a liftlab.conf (an option with a value, one without, and those that stay): a copy kept, once
     c2 = m2.read_conf(); was = 'bin/dfb_pi --nav drone.dnc --airframe drone.dfa --pi drone.dlc --tuning drone.dft --radio wifi,sta --bind liftlab --no-learning --range tof250:/dev/i2c-1:0x52 --takeoff-height 0.6'
@@ -160,10 +177,10 @@ def main():
     # health
     sy = {'power_raw': 0x50005, 'temp_c': 80, 'mem_avail_mb': 30, 'disk_pct': 95, 'wifi': ('wlan0', 20, -85)}
     progs = [{'name': 'flight', 'installed': True, 'boot': True, 'state': 'failed', 'result': 'exit-code', 'sub': 'failed', 'probe': None, 'up_s': None},
-             {'name': 'monitor', 'installed': True, 'boot': True, 'state': 'active', 'result': '', 'sub': 'running', 'probe': {'ok': False, 'text': 'no answer to status'}, 'up_s': 30},
+             {'name': 'link', 'installed': True, 'boot': True, 'state': 'active', 'result': '', 'sub': 'running', 'probe': {'ok': False, 'text': 'no answer to status'}, 'up_s': 30},
              {'name': 'bench', 'installed': False, 'boot': False, 'state': 'inactive', 'result': '', 'sub': '', 'probe': None, 'up_s': None}]
     pr = m.problems({'system': sy, 'programs': progs}); txt = ' | '.join(t for _, t in pr)
-    for want in ('under-voltage now', 'throttled', '80', 'memory', 'disk 95%', 'Wi-Fi weak', 'flight: failed', 'monitor: no answer', 'bench: not set up'):
+    for want in ('under-voltage now', 'throttled', '80', 'memory', 'disk 95%', 'Wi-Fi weak', 'flight: failed', 'link: no answer', 'bench: not set up'):
         assert want in txt, (want, txt)
     assert pr[0][0] == 2
     ok = m.problems({'system': {'power_raw': 0, 'temp_c': 50, 'mem_avail_mb': 300, 'disk_pct': 40, 'wifi': ('wlan0', 90, -50)}, 'programs': []})

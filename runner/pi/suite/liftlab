@@ -23,7 +23,6 @@ boot = yes, started again if it stops (restart). Over SSH:
   liftlab apply                                liftlab.conf to systemd (after editing it by hand)
   liftlab build                                dfb_pi and dfb_link from src/ into bin/ (minutes on a Pi Zero; or tools/deploy_pi.sh from a computer)
   liftlab migrate                              from the earlier layout (~/dfb and dfb.service, ~/liftlab-bench)
-  liftlab watch [--every 10]                   the health monitor: prints each change (the monitor service runs this)
   liftlab send NAME TEXT...                    a text command to a dfb_pi program (status, power, height, flow, esp32 LINE,
                                                readout ...); its answer
   liftlab control [NAME]                       the drone's controls (Enter on it in the panel): the ESP32's telemetry, what
@@ -45,7 +44,7 @@ ROOT = Path(os.environ.get('LIFTLAB_HOME') or Path(os.path.realpath(__file__)).p
 CONF = ROOT / 'liftlab.conf'
 UNIT_DIR = Path(os.environ.get('LIFTLAB_UNIT_DIR') or '/etc/systemd/system')
 PREFIX = 'liftlab-'
-FIELDS = ('description', 'command', 'workdir', 'boot', 'restart', 'probe', 'conflicts', 'user')
+FIELDS = ('description', 'command', 'workdir', 'boot', 'restart', 'probe', 'conflicts', 'user', 'priority')
 
 # ───────────────────────── the configuration ─────────────────────────
 
@@ -60,6 +59,7 @@ class Service:
         self.probe = sec.get('probe', '').strip()
         self.conflicts = [c for c in re.split(r'[\s,]+', sec.get('conflicts', '').strip()) if c]
         self.user = sec.get('user', '').strip()
+        self.priority = sec.get('priority', '').strip()
 
     @property
     def unit(self): return PREFIX + self.name + '.service'
@@ -80,6 +80,7 @@ def services(cp=None):
         s = Service(name, cp[name])
         if not s.command: raise SystemExit(f'liftlab.conf: [{name}] has no command')
         if s.restart not in ('always', 'on-failure', 'no'): raise SystemExit(f'liftlab.conf: [{name}] restart = always, on-failure or no')
+        if s.priority and not (s.priority.isdigit() and 1 <= int(s.priority) <= 49): raise SystemExit(f'liftlab.conf: [{name}] priority = 1 to 49 (or nothing)')
         out.append(s)
     return out
 
@@ -139,6 +140,8 @@ def unit_text(s, user, root=None, all_names=()):
         f'ExecStart={exec_start(s, root)}',
         f'Restart={s.restart}',
         'RestartSec=2',
+        # (before everything without one, the system's own programs too; 49 at most: the kernel's drivers run at 50)
+        *( ['CPUSchedulingPolicy=fifo', f'CPUSchedulingPriority={int(s.priority)}'] if s.priority else [] ),
         'LimitMEMLOCK=infinity',   # (dfb_pi's flight log stays in memory: never in a swap file)
         'Environment=PYTHONUNBUFFERED=1',
         f'Environment=LIFTLAB_HOME={Path(root or ROOT)}',
@@ -1054,36 +1057,18 @@ def cmd_migrate(home=None, old_unit=None):
         cp.add_section('link')
         cp['link'].update({'description': LINK_SAYS, 'command': 'bin/dfb_link air links.txt', 'workdir': 'design', 'boot': 'yes'})
         said.append('[link] the links beside Wi-Fi')
-    if not cp.has_section('monitor'):
-        cp.add_section('monitor')
-        cp['monitor']['description'] = 'the health monitor: each change to the journal (liftlab logs monitor)'
-        cp['monitor']['command'] = './liftlab watch'
-        cp['monitor']['boot'] = 'yes'
-        said.append('[monitor] the health monitor')
+    for name in cp.sections():                                       # (the health monitor from before: it took the camera's CPU every 10 s)
+        if cp[name].get('command', '').startswith('./liftlab watch'): cp.remove_section(name); said.append(f'[{name}] removed (liftlab status says what is wrong now)')
+    for name in cp.sections():                                       # (the flight first, then the camera: nothing else holds them up)
+        argv = shlex.split(cp[name].get('command', '')); bare = argv[3:] if argv[:2] == ['nice', '-n'] else argv
+        p = {'dfb_pi': '20', 'dfb_flow': '10'}.get(Path(bare[0]).name) if bare else None
+        if p and 'priority' not in cp[name]:
+            cp[name]['priority'] = p; cp[name]['command'] = ' '.join(shlex.quote(x) for x in bare); said.append(f'[{name}] priority {p}')
     write_conf(cp)
     if old_unit.exists() and old_unit.parent == UNIT_DIR:
         systemctl('disable', '--now', old_unit.name, check=False); sudo(['rm', '-f', str(old_unit)], check=False); said.append('dfb.service stopped and removed (flight replaces it)')
     for x in said or ['nothing to migrate']: print(x)
     return said
-
-def cmd_watch(every):
-    """The monitor: what's wrong, printed when it changes (to the journal, as a service)."""
-    seen = None
-    print('watching: the programs and the computer, every %g s' % every, flush=True)
-    while True:
-        try:
-            snap = snapshot(); now = {t: l for l, t in problems(snap)}
-        except Exception as e:
-            now = {f'the monitor itself: {e}': 1}
-        if seen is None:
-            print('now: ' + ('; '.join(now) if now else 'no problems'), flush=True)
-        else:
-            for t in now:
-                if t not in seen: print(('ALARM: ' if now[t] == 2 else 'warning: ') + t, flush=True)
-            for t in seen:
-                if t not in now: print('cleared: ' + t, flush=True)
-        seen = now
-        time.sleep(every)
 
 def dfb_service(name=None):
     """The dfb_pi program to talk to: NAME, or the only (first) one with a 'dfb_pi PORT' probe. (service, port)"""
@@ -1297,7 +1282,6 @@ def main(argv=None):
     for k in FIELDS: p.add_argument('--' + k)
     sub.add_parser('remove').add_argument('name')
     sub.add_parser('apply'); sub.add_parser('build'); sub.add_parser('migrate'); sub.add_parser('panel')
-    p = sub.add_parser('watch'); p.add_argument('--every', type=float, default=10)
     p = sub.add_parser('send'); p.add_argument('name'); p.add_argument('text', nargs='+')
     sub.add_parser('control').add_argument('name', nargs='?')
     p = sub.add_parser('power'); p.add_argument('name', nargs='?'); p.add_argument('--every', type=float, default=0.2); p.add_argument('--csv'); p.add_argument('--seconds', type=float)
@@ -1322,7 +1306,6 @@ def main(argv=None):
         elif a.cmd == 'apply': apply()
         elif a.cmd == 'build': cmd_build()
         elif a.cmd == 'migrate': cmd_migrate(); apply()
-        elif a.cmd == 'watch': cmd_watch(a.every)
         elif a.cmd == 'power': cmd_power(a.name, a.every, a.csv, a.seconds)
         elif a.cmd == 'control':
             sv, port = dfb_service(a.name)

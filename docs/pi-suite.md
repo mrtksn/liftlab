@@ -28,7 +28,7 @@ source and build on the Pi: LiftLab's install guide for the Pi (Computers → th
 commands, and the one line that makes this design's `dfb_pi` the **flight** program:
 
 ```sh
-liftlab add flight --workdir design --boot yes --probe "dfb_pi 14560" --command 'bin/dfb_pi --nav drone.dnc ...'
+liftlab add flight --workdir design --boot yes --priority 20 --probe "dfb_pi 14560" --command 'bin/dfb_pi --nav drone.dnc ...'
 ```
 
 `install.sh` also moves in an earlier setup: `~/dfb` (the design, `dfb_pi`, the source) and its `dfb.service` become
@@ -134,21 +134,24 @@ The same as commands, for scripts or a quick look:
 | `liftlab build` | `dfb_pi` from `src/` into `bin/` |
 | `liftlab send NAME TEXT...` | a text command to a `dfb_pi` program, and its answer |
 
-## Programs and monitoring
+## Programs
 
 Each `[section]` of `liftlab.conf` (see `liftlab.conf.example`) is a systemd service, `liftlab-NAME`: started at
 boot when `boot = yes`, started again when it stops (`restart`). `conflicts` names programs that can't run beside it:
 the bench panel and `dfb_pi` both need the serial port, so starting one stops the other.
 
-The **monitor** program (`liftlab watch`, at boot) checks every 10 s and writes each change to the journal: an
-under-voltage, a program that stopped, the flight controller not heard, Wi-Fi getting weak, and when each clears.
-`liftlab logs monitor` shows what happened, after a flight too.
+`priority` (1 to 49) puts a program before all those without one, the system's own too (real-time, `SCHED_FIFO`), the
+higher first. The order on the drone: the ESP32 keeps it level and lands it by itself if the Pi goes quiet; `flight` 20;
+the camera, `flow`, 10: it never holds the flight up, and nothing else holds the camera up. Without one a chore of
+the system's made the camera's readings 80 to 220 ms late.
+
+Nothing watches them in the background: on the Pi Zero's one core, asking systemd for their state takes about a second,
+and the flow camera's readings come late meanwhile. `liftlab` and `liftlab status` look when you ask.
 
 The **flow** program (`dfb_flow`, not at boot; commented out in `liftlab.conf.example`) is the downward camera's
 optical flow. It reads the camera raw (V4L2, no ISP or libcamera: a Pi Zero can't spare the CPU), 30 frames a second,
 a 256 px patch from the middle binned to 64 px, and sends one `flow ...` reading a frame to `dfb_pi`'s command port,
-which keeps them (`liftlab send flight flow`: how many, how good, the latest). Run it niced (`nice -n 10`) so the
-flight program comes first. Before the readings mean anything, calibrate the flow against the gyro, from LiftLab:
+which keeps them (`liftlab send flight flow`: how many, how good, the latest). Before the readings mean anything, calibrate the flow against the gyro, from LiftLab:
 Computers → **Calibration**, step 3 ([hardware-wiring.md](hardware-wiring.md#motors-and-optical-flow)). It puts the readings
 right in `dfb_pi`, so `dfb_flow`'s `--rad-px` and `--mirror` can stay as they are.
 
