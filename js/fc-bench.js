@@ -64,7 +64,7 @@ class BenchDrone {
     this.p = [0, 0, 0]; this.v = [0, 0, 0]; this.q = [1, 0, 0, 0]; this.w = [0, 0, 0]; this.a = [0, 0, 0];
     this.T = new Array(n).fill(0); this.escArm = new Array(n).fill(0); this.us = new Array(n).fill(0);
     this.t = 0; this.baroT = 0; this.baro = null; this.baroNew = 0; this.ropeTaut = 0;
-    this.flowT = -1; this.flow = new Array(12).fill(0);
+    this.flowT = -1; this.flow = new Array(12).fill(0); this.saw = [0, 0, 0];
     this.magT = -1; this.mag = null; this.magAdd = [0, 0, 0];   // (magAdd: a disturbance in the drone's axes [µT], for tests)
     benchSeed = 1;
   }
@@ -114,6 +114,9 @@ class BenchDrone {
     }
     this.a = this.v.map((x, k) => (x - v0[k]) / dt);
     this.t += dt;
+    // what the camera sees go by (sensors): a frame's flow is how far the picture moved since the one before
+    const seen = m3tvb(R, this.v), far = Math.max(0.05, this.p[2] / Math.max(0.1, R[8]));
+    this.saw[0] += (this.w[1] - seen[0] / far) * dt; this.saw[1] += (-this.w[0] - seen[1] / far) * dt; this.saw[2] += dt;
     this.baroNew = 0;
     if (this.t - this.baroT >= 0.04) { this.baroT = this.t; this.baro = 100 + this.p[2] + c.baroNoise * gaussB(); this.baroNew = 1; }
   }
@@ -123,15 +126,17 @@ class BenchDrone {
     const body = m3tvb(R, [this.a[0], this.a[1], this.a[2] + 9.81]);
     const gyro = m3vb(c.imu, this.w.map((x, k) => x + c.gyroBias[k] + c.gyroNoise * gaussB()));
     const acc = m3vb(c.imu, body.map(x => x + c.accNoise * gaussB()));
-    // A downward-facing camera at the hub, sampled at 30 Hz. Its flow includes rotation. It needs the rangefinder's
+    // A downward-facing camera at the hub, 30 frames a second: its flow is the mean since the last frame, rotation
+    // included. It needs the rangefinder's
     // distance, which reads from flow.minRange (0.05 m unless the bench says; the real drone's ToF from about 0.5 m)
     // to 2.5 m.
     if (this.t - this.flowT >= 1 / 30) {
       this.flowT = this.t;
       const range = this.p[2] / R[8];
-      const v = m3tvb(R, this.v);
+      const saw = this.saw[2] > 0 ? this.saw : [0, 0, 1];
+      this.saw = [0, 0, 0];
       this.flow = c.flow && range >= (c.flow.minRange ?? 0.05) && range <= 2.5 && R[8] > 0
-        ? [1, this.t, this.w[1] - v[0] / range, -this.w[0] - v[1] / range, ...gyro, 0, 0, 0, range, c.flow.quality ?? 1]
+        ? [1, this.t, saw[0] / saw[2], saw[1] / saw[2], ...gyro, 0, 0, 0, range, c.flow.quality ?? 1]
         : new Array(12).fill(0);
     }
     // The compass, as the flight controller gives it: the drone's axes [µT], hz times a second (between, the last one)

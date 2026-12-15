@@ -185,12 +185,12 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
   const u = rtResetProject(mine, ex), C1 = JSON.parse(u.project.constants), p = JSON.parse(u.project.panel), kp = p.knobs.find(k => k.name === 'kp');
   CHECK(rtLikeness(mine, ex) > 0.9 && u.functions.join() === 'climb' && u.project.files.climb === ex.files.climb && !!u.project.files.own, 'Reset: the changed function is taken, one of your own stays');
   CHECK(C1.idle === 0.2 && C1.armPeak === 1.3 && C1.levelZ[0] === 0.01 && C1.mineOnly === 7 && C1.awayLand === 0 && C1.awayVolts === 3.3 && !('linkLand' in C1) && C1.stickLeash === 0.2 && !('padSpeed' in C1) && u.dropped.sort().join() === 'linkLand,padSpeed', 'the constants keep their values (calibration, arming); new ones come, unused ones go');
-  CHECK(kp.value === 1.1 && p.pi.cover.show === 'phase' && !('seconds' in p.pi.cover) && p.attitude.roll === 'roll' && p.knobs.find(k => k.name === 'stickClimb').value === 1 && p.knobs.some(k => k.name === 'lamp') && !rtCompile(u.project).errors.length, 'the panel: its starting values and own knob stay, the cover comes; it compiles');
+  CHECK(kp.value === 1.1 && p.pi.cover.show === 'phase' && !('seconds' in p.pi.cover) && p.attitude.roll === 'roll' && p.knobs.find(k => k.name === 'stickClimb').value === 2 && p.knobs.some(k => k.name === 'lamp') && !rtCompile(u.project).errors.length, 'the panel: its starting values and own knob stay, the cover comes; it compiles');
   // (Reset keeps a constant's value: one whose default changes in the default has to change its name too, or a drone
   // that is reset flies on the old one)
-  const old = { rangeGate: 0.3, rangeTrust: 0.4, leanTau: 0.15, maxLean: 0.17, maxTilt: 0.35, posP: 1.5, velP: 2, velocityTau: 0.08 };
+  const old = { rangeGate: 0.3, rangeTrust: 0.4, leanTau: 0.15, maxLean: 0.17, maxTilt: 0.35, posP: 1.5, velP: 2, velocityTau: 0.08, leanMost: 0.45, aMax: 4, aDown: 2.5, climbMax: 0.5, vI: 1.5, moveSpeed: 0.5, flowW: 2.5 };
   const v = JSON.parse(rtResetProject({ ...ex, constants: JSON.stringify({ ...JSON.parse(ex.constants), ...old }) }, ex).project.constants);
-  CHECK(Object.keys(old).every(k => !(k in v)) && v.rangeJump === 0.2 && v.rangeSure === 0.8 && v.holdLeanTau === 0.05 && v.holdLean === 0.26 && v.leanMost === 0.45, 'the flight program from before 2026-12-10, updated, flies on the new limits');
+  CHECK(Object.keys(old).every(k => !(k in v)) && v.rangeJump === 0.2 && v.rangeSure === 0.8 && v.holdLeanTau === 0.05 && v.holdLean === 0.26 && v.leanLimit === 0.8 && v.pushUp === 6 && v.climbTop === 1 && v.vIGain === 2 && v.moveTop === 1, 'the flight programs from before 2026-12-10 and 2026-12-15, updated, fly on the new limits');
   const again = rtResetProject(u.project, ex); CHECK(!again.functions.length && !again.added.length && !again.dropped.length && !again.panel, 'reset once: nothing more to change');
   CHECK(rtLikeness({ files: { tick: '' }, panel: '{}' }, ex) < 0.6, 'a project of your own isn\'t taken for one of the defaults');
 }

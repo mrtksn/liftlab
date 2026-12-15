@@ -26,6 +26,7 @@ CHECK(ctx.startRoomFlight(grid, planner, route, ctx.roomWorldVersion(), ctx.rout
 CHECK(/^Route reached/.test(d.routeMessage) && off(route.waypoints.at(-1)) < 0.12, `${route.turns.length} points: ${d.routeMessage} at ${at()}`);
 ctx.flyTo(0, 0, 1); go(1); ctx.pilot.held.set('fwd', 1); go(1); ctx.pilot.held.clear();
 CHECK(d.routeMessage === 'You took over.' && rt.auto === null && F.k.pitch === 0, 'a key ends it, and its sticks go back to the middle');
-F.run(2); ctx.flyTo(0, 0, 1); go(0.5); B.cfg.flow.quality = 0.02; go(5);
-CHECK(/no longer holds/.test(d.routeMessage), 'position hold lost: it ends');
+F.run(2); ctx.flyTo(6, 0, 1); go(0.5); B.cfg.flow.quality = 0.02; go(0.3);
+CHECK(!!d.routeRun, 'the camera gone for a moment: it flies on'); go(8);
+CHECK(/no longer holds/.test(d.routeMessage), 'gone for longer, it no longer knows its speed: it ends');
 console.log(bad ? bad + ' FAILED' : 'all ok'); process.exit(bad ? 1 : 0);

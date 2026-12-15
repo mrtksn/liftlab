@@ -18,6 +18,8 @@ const { followStep, followNew } = vm.runInThisContext(`(() => { ${read('math.js'
   CHECK(g.place.forward === 0.1 && g.place.left === -0.2 && Math.abs(g.climb - 0.1) < 1e-9 && !('speed' in g) && Math.abs(g.lean.roll - Math.asin(0.1) * D) < 1e-6, 'holding: its place off the spot, the height still to go, the lean its Pi sets');
   for (const hold of [0, 1, 3]) { const x = at({ show: [hold, 0, 0, 0.8], out }); CHECK(x.hold === hold && !x.place && !x.lean, `${RT_HOLD[hold]}: no place (its zeros aren't "on the spot"), no lean it can't know`); }
   CHECK(!at(null).place && at(null).climb === undefined && !at({ show: [2, NaN, NaN, 0.8], out }).place, 'the Pi not heard, or values left out of the telemetry: nothing made up');
+  const U = rtPanel({ show: [], pi: { show: ['holdState', 'forwardM', 'leftM', 'holdSure'] } });
+  CHECK(rtGoals(U, [], { show: [2, 0, 0, 0.6], out: [] }).sure === 0.6 && rtGoals(U, [], { show: [3, 0, 0, 0], out: [] }).sure === undefined, 'how sure it is of its place, while it holds one');
   const Q = rtPanel({ show: ['fx', 'fy'], goals: { forward: 'fx', left: 'fy' } });
   CHECK(rtGoals(Q, [['fx', 1], ['fy', 2]], null).place.left === 2 && rtHoldsPlace(Q) && !rtHoldsPlace(rtPanel({ show: ['roll'] })), 'a program of your own: its names, from the panel\'s goals');
   const bad = p => { try { rtPanel(p); return ''; } catch (e) { return e.message; } };
@@ -62,8 +64,8 @@ function flight(what, opt, gaps, most) {
 }
 flight('with gaps in the telemetry', {}, 2, 0.6);
 {   // a program from before: no speed, no lean shown
-  const proj = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json'), 'utf8')), p = JSON.parse(proj.panel), gone = ['rollGoal', 'pitchGoal', 'speedFwd', 'speedLeft'];
-  p.pi.show = p.pi.show.filter(n => !gone.includes(n)); proj.panel = JSON.stringify(p); proj.files.pi = proj.files.pi.replace(/,\s*\/\/ the lean asked for[^\n]*\n[^\n]*speedLeft: st\.vy \}/, ' }');
+  const proj = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json'), 'utf8')), p = JSON.parse(proj.panel), gone = ['rollGoal', 'pitchGoal', 'speedFwd', 'speedLeft', 'holdSure'];
+  p.pi.show = p.pi.show.filter(n => !gone.includes(n)); proj.panel = JSON.stringify(p); proj.files.pi = proj.files.pi.replace(/,\s*\/\/ the lean asked for[\s\S]*?holdSure: [^\n]*\}/, ' }');
   const old = path.join(require('os').tmpdir(), `flight-pi-old-${process.pid}.json`); fs.writeFileSync(old, JSON.stringify(proj));
   try {
     const { G } = flight('a program that shows no speed', { project: old }, 0, 0.6), g = G.last.goals;

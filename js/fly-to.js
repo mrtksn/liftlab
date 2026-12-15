@@ -64,7 +64,7 @@ function endFlyTo(reason) {
 }
 function stepFlyTo(dt) {
   const d = fleet.active, run = d?.routeRun; if (!run) return;
-  const { R, map } = run, knob = (n, v) => +(R.knobs[n] ?? v);
+  const { R, map } = run, knob = (n, v) => +(R.knobs[n] ?? R.C.panel.knobs.find(k => k.name === n)?.value ?? v);
   if (R !== brt.rt) return endFlyTo('Stopped: the flight started again.');
   if (map && (map.version !== roomWorldVersion() || map.radius !== routeRadius())) return endFlyTo('Route stopped after a change to the map.');
   if (pilot.held.size) return endFlyTo('You took over.');

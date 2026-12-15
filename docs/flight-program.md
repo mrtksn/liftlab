@@ -38,25 +38,30 @@ The drone card and the flight keys reach the program. These panel knobs carry a 
 | **Sequential arming** | `sequential` (switch, defaults on) | On starts outputs 1 through 4 in order. Off starts all four together. Arm samples this setting once per attempt |
 | drone card **Take off / Land** | `fly` (switch) | on: lifts off to `liftHeight`. Off: lands, then idles |
 | **Hold** (Space), the card's Hold | `stop` (button) | ends any command and holds where it is |
-| W / S (Climb, Descend) | `climb` (stick) | a climb rate, up to the slider `stickClimb` (1 m/s) at full stick; the height stays where it comes to rest. From `hMin` (0.6 m) above the floor to `hMax` (2 m), slowing near either; it says when it is at one |
-| the move keys and pad | `roll`, `pitch` (sticks) | while the Pi holds its place: move the hold point at up to the slider `stickSpeed` (2 m/s), leaning up to the slider `stickTilt` (18°); let go, it brakes and holds there. Otherwise they lean it, up to `stickLean` (14°) and `stickTilt` |
+| W / S (Climb, Descend) | `climb` (stick) | a climb rate, up to the slider `stickClimb` (2 m/s) at full stick; the height stays where it comes to rest. From `hMin` (0.6 m) above the floor to `hMax` (2 m), slowing near either; it says when it is at one |
+| the move keys and pad | `roll`, `pitch` (sticks) | while the Pi holds its place: move the hold point at up to the slider `stickSpeed` (4 m/s), and the drone goes after it, leaning up to the slider `stickTilt` (30°), as hard as the slider `agility` says; let go, it brakes and holds there. Otherwise they lean it, up to `stickLean` (14°) and `stickTilt` |
 | the turn keys and pad | `yaw` (stick) | turns it, up to the slider `stickTurn` (90°/s), then holds the new heading |
 
 Gentle, Normal and Sport scale how far the keys move the sticks (35 %, 65 %, all).
 
-**How strong the sticks are** is four sliders in the Tuning tab, read all the time: move one in flight, even with a key held, and
+**How strong the sticks are** is five sliders in the Tuning tab, read all the time: move one in flight, even with a key held, and
 it applies at once.
 
 | slider | from to | by default | at Normal |
 |---|---|---|---|
-| **stick speed** `stickSpeed` | 0.2 to 3 m/s | 2 | 1.3 m/s |
-| **stick lean limit** `stickTilt` | 5 to 25° | 18 | 18° (a limit, not scaled): how hard it speeds up and brakes |
-| **stick climb** `stickClimb` | 0.2 to 1.5 m/s | 1 | 0.65 m/s |
+| **agility** `agility` | 0.5 to 6 | 4 | how hard it goes after the spot, and brakes: 1 soft (leans 16°), 6 sharp |
+| **stick speed** `stickSpeed` | 0.2 to 8 m/s | 4 | 2.5 m/s |
+| **stick lean limit** `stickTilt` | 5 to 45° | 30 | 30° (a limit, not scaled): the most it leans for that |
+| **stick climb** `stickClimb` | 0.2 to 3 m/s | 2 | 1.3 m/s |
 | **stick turn** `stickTurn` | 20 to 180°/s | 90 | 58°/s |
 
 They start from the panel's `value` each time the page opens. The **Save** beside each one (Tuning and Control tabs, and the FC lab's Panel card) makes where it stands the value it starts from; ✓ Saved says it is there already.
 Anything else that flies it (a handset with real sticks) sets the same knobs: `roll`, `pitch`, `yaw` and `climb`, from −1
-to 1, as far as the stick is pushed, and these four.
+to 1, as far as the stick is pushed, and these five. A stick counts from its dead middle (`stickDead`), so a little of it is slow whatever the full speed is.
+
+**Still tame?** Look at the level gains first (Tuning, P over D): they decide how fast it takes on a lean. With P 0.06 and
+D 0.07 that is about a second, and no stick setting makes up for it: run **Auto-tune** in the hover. Until then the program
+flies such a drone slower (P over D under `quickFull`, 2 a second), so that it can still stop.
 
 The faster it moves, the harder the floor is for the camera to follow: raise `stickSpeed` a step at a time. With tracking
 lost (`holdState` 3) the sticks lean it, nothing limits its speed, and let go it levels but coasts until the camera has the floor again.
@@ -230,7 +235,7 @@ the climb rate from the accelerometer:
   said so for `rangeSure` (0.8 s). Then it is another floor: the height is from there on above that one, and the height it holds
   moves along, so the drone stays where it is. The console says "the rangefinder reads another floor (or wrongly)".
 - No reading moves the climb rate by more than `rangePull` (0.06 m) off would.
-- The height control takes the throttle down by at most what `aDown` (2.5 m/s²) needs, about a quarter of the hover.
+- The height control takes the throttle down by at most what `pushDown` (4 m/s²) needs, about 40 % of the hover.
 
 Until 2026-12-10 half a second of readings 0.6 m too far was taken for a fast climb: the throttle went to 60 % of the hover,
 and the drone fell or, correcting, shot up.
@@ -251,7 +256,7 @@ metre is flown on the IMU alone:
    the hover learned last time after that. Then it rises at `liftRate` a second. Level is held, with no I terms
    yet, so a tilted floor doesn't wind them up.
 2. **Off the ground.** It has risen once the height on the accelerometer passes `liftH` (4 cm) and the climb rate
-   passes `liftV` (0.12 m/s). The hover throttle is learned from that moment. The throttle that lifted it, less what
+   passes `liftV` (0.12 m/s). The hover throttle is learned from that moment, and goes on being learned in flight (`hoverLearn`). The throttle that lifted it, less what
    was added during the rise (`liftLag`), corrected for the upward acceleration, is the hover. With no rise by
    `thrMax` (95 %) after `liftGiveUp` (1.5 s), it says "no lift-off" and goes back to idle.
 3. **Climb.** The climb runs on the hover just learned: height → climb rate → acceleration → throttle. Its height
@@ -284,16 +289,33 @@ time, so tune them in the hover:
 
 The most it leans for that is `holdLean` (0.26, 15°).
 
-The camera's speed is some 50 ms old, 30 times a second, and noisy; held on that alone a firm hold swings. So between the
-frames the speed runs on with the lean (`flowSpeed`), and each frame corrects it by what it was when the frame was taken
-(`flowCorrect`, as fast as `flowW` says).
+### How sure it is of where it is
+
+The camera's speed is some 50 ms old, 30 times a second, and noisy, and now and then it doesn't come. So the program keeps
+an estimate of its own, and of how far off that may be (`flowSpeed`, `flowCorrect`: a Kalman filter):
+
+- Between frames, and without them, the speed runs on with the lean. Calm, its doubt grows slowly (`coastV`, `coastA`):
+  it flies on for nearly 3 s. Leaning hard it grows faster (`coastLean`), pushed at once (`coastPush`: the accelerometer
+  feels what no lean explains).
+- Each frame corrects it by as much as it is worth against that doubt: less when the picture is poor (under `flowFull`), from
+  high up, moving fast, or while the turning changes. It is compared with the speed, and the gyro, of the moment it was taken
+  (`gyroLate`: the gyro comes 20 ms after the camera).
+- No distance for up to `rangeKeep` (1.5 s): the last one, and the climb since.
+- It holds more softly the less sure it is, and gives its place up (`holdState` 3, "position hold lost") once its speed may be
+  off by `unsure` (0.35 m/s). Sure again, it holds where it then is.
+
+`holdSure` (1 sure, 0 lost) is the haze round the drone on the Position gauge.
+
+It also watches that the picture moves the way the gyro turns (`flowAxes`). When that says the camera is turned a quarter or
+a half from where the design has it, every correction would go sideways: it doesn't hold, and says "the picture moves as if
+the camera were turned 90 deg". Then measure it again: Computers → Calibration, and Send.
 
 The hold can be only as firm as the level loop under it can follow. Where the level's P over its D is low (auto-tuned
 gains often), the hold's D flies at no more than `holdLevel` (0.42) of that, with P and I down along; the console then says
 "position hold: softer than its sliders". While auto-tune swings the drone, the hold is at most `tuneHoldP` and `tuneHoldD`.
 
-On the bench, with late and noisy frames, a level 1.2° off and a draught, it wanders 16 cm and stands 3 cm off its spot, and
-a shove of 0.6 m/s is gone in 1.6 s. Before 2026-12-10 (P 1.5, D 2, no I) that was 26 cm, 27 cm and 5.1 s.
+On the bench, with late and noisy frames, a level 1.2° off and a draught, it wanders 18 cm and stands 5 cm off its spot, and
+a shove of 0.6 m/s is gone in 1.5 s. Before 2026-12-10 (P 1.5, D 2, no I) that was 26 cm, 27 cm and 5.1 s.
 
 **When it drifts**, look at Ground → Telemetry → Position (and the purple target on the Flight gauge):
 
@@ -357,6 +379,9 @@ I kept, level all the while.
 - the Pi's program stopping, and the knobs stopping, in flight: the ESP32 lands by itself
 - the rangefinder wrong, gone, or over a box or a table's edge (`rangeFault`)
 - position hold with late, noisy frames and a draught (`roughAir`), also with slow motors, a slow link and auto-tuned gains
+- the camera held up as on a real flight, gone, back, or mounted 90° off (`frameGate`, `cameraTurned`)
+- the sticks at full, with a low agility, and on level gains that lean it slowly
+- a cable that carries half its weight at lift-off
 - a 15 ms delay each way between the Pi and the ESP32 (`flightBench({ piLag })`)
 - auto-tune, with and without that delay
 - the oscillation guard, both ways

@@ -46,7 +46,7 @@ try{
       assert(r.after.length>3&&r.after.every(v=>v[r.arm]===1&&v[r.fly]===1&&v[r.kp]===Math.fround(1.2)&&v[r.lh]===Math.fround(1.1)),what+': then every frame has the drone\'s own switches and sliders');
       assert.deepStrictEqual(r.after.at(-1),r.flown,what+': all of them, so the Pi lets go of them');
       if(lab)assert.strictEqual(r.shown,'true',what+': the FC lab shows Arm on');
-      if(lab)assert.deepStrictEqual([r.was,r.climb],[1,Math.fround(1.4)],what+': stick climb moved in flight reaches the drone');
+      if(lab)assert.deepStrictEqual([r.was,r.climb],[2,Math.fround(1.4)],what+': stick climb moved in flight reaches the drone');
       assert(r.level.roll===3&&Number.isFinite(r.level.yaw)&&r.uncal.roll!==3,what+': the gauge shows the attitude the drone flies on, once calibrated: '+JSON.stringify([r.level,r.uncal]));
       assert.strictEqual(r.off,0,what+': Arm off there is the person\'s');
     }else assert(r.after.every(v=>!(v[r.arm]>0)),what+': its own switches left as they were');

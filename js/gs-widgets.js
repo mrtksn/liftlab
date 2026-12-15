@@ -161,8 +161,9 @@ const GSW = (() => {
         trail.forEach((p, i) => { if (!i) return; c.globalAlpha = 0.1 + 0.5 * i / trail.length; c.beginPath(); c.moveTo(...at(...trail[i - 1])); c.lineTo(...at(...p)); c.stroke(); }); c.globalAlpha = 1;
         // the target
         c.strokeStyle = goal; c.lineWidth = 2.5; c.beginPath(); c.arc(cx, cy, 8, 0, 2 * Math.PI); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(cx + 5 * x, cy + 5 * y); c.lineTo(cx + 12 * x, cy + 12 * y); } c.stroke();
-        // the drone
-        const [x, y] = at(g.place.forward, g.place.left), v = g.speed;
+        // the drone, and round it how unsure it is of that (a wider haze: it flies on what it last knew)
+        const [x, y] = at(g.place.forward, g.place.left), v = g.speed, haze = Number.isFinite(g.sure) ? Math.max(0, Math.min(1, 1.15 * (1 - g.sure) - 0.15)) : 0;
+        if (haze > 0) { c.globalAlpha = 0.22; c.fillStyle = mark; c.beginPath(); c.arc(x, y, 10 + 0.5 * r * haze, 0, 2 * Math.PI); c.fill(); c.globalAlpha = 1; }
         if (v && Math.hypot(v.forward, v.left) > 0.03) {
           const [x1, y1] = at(g.place.forward + 2 * v.forward, g.place.left + 2 * v.left), q = Math.atan2(y1 - y, x1 - x), b = (x - cx) * Math.cos(q) + (y - cy) * Math.sin(q), far = (x - cx) ** 2 + (y - cy) ** 2,
             n = Math.min(Math.hypot(x1 - x, y1 - y), Math.sqrt(Math.max(0, b * b + (r - 2) ** 2 - far)) - b);   // (no further than the rim)
@@ -173,6 +174,7 @@ const GSW = (() => {
         const way = (n, a, b) => `${Math.abs(n).toFixed(2)} m ${n < 0 ? b : a}`;
         label = `${way(g.place.forward, 'ahead of', 'behind')} and ${way(g.place.left, 'left of', 'right of')} the target`;
         if (v) label += `, moving ${Math.hypot(v.forward, v.left).toFixed(2)} m/s`;
+        if (Number.isFinite(g.sure)) label += `, ${Math.round(100 * g.sure)} % sure`;
       }
       if (cv.getAttribute('aria-label') !== label) cv.setAttribute('aria-label', label);
     };

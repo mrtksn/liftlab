@@ -550,6 +550,7 @@ const RT_GOALS = {
   forward: 'forwardM', left: 'leftM',                 // how far it thinks it is off its spot [m]
   speedForward: 'speedFwd', speedLeft: 'speedLeft',   // how fast it thinks it goes [m/s]
   spotForward: 'moveFwd', spotRight: 'moveRight',     // how fast the spot itself is moved [m/s]
+  sure: 'holdSure',                                   // how sure it is of all that (1: fully, 0: it lets go of its place)
   quality: 'flowQuality', range: 'flowRange',         // what the camera sees (0 to 1), the rangefinder's reading with it [m]
   roll: 'rollGoal', pitch: 'pitchGoal',               // the lean asked for [deg], as attitude
   heightNow: 'height', height: 'heightGoal',          // [m], both from the same floor
@@ -560,7 +561,7 @@ const RT_HOLD = ['Off', 'Waiting', 'Holding', 'Lost'];
 const rtHoldsPlace = panel => { const has = k => { const n = panel?.goals?.[k] ?? RT_GOALS[k]; return !!panel && (panel.show.includes(n) || !!panel.pi?.show.includes(n)); }; return has('forward') && has('left'); };
 // show: what tick shows, [[name, value]…]; pi: { show, out }, the Pi program's values in the panel's order (null: not
 // heard, or it doesn't run). → { hold, place: { forward, left }, speed: { forward, left }, spot: { forward, left },
-// quality, range, lean: { roll, pitch }, climb (the height wanted less its own) and height, turn (the heading wanted
+// sure, quality, range, lean: { roll, pitch }, climb (the height wanted less its own) and height, turn (the heading wanted
 // less its own) }, each only when known. The place means nothing unless it holds (hold 2, or it doesn't say).
 function rtGoals(panel, show, pi) {
   const v = new Map(show || []); if (pi) panel.pi.show.forEach((n, i) => v.set(n, pi.show[i]));
@@ -572,6 +573,7 @@ function rtGoals(panel, show, pi) {
   if (holds && pair(at('forward'), at('left'))) {
     G.place = { forward: at('forward'), left: at('left') };
     if (pair(at('speedForward'), at('speedLeft'))) G.speed = { forward: at('speedForward'), left: at('speedLeft') };
+    set('sure', at('sure'));
     if (pair(at('spotForward'), at('spotRight'))) G.spot = { forward: at('spotForward'), left: -at('spotRight') };
   }
   if (pair(at('roll'), at('pitch'))) G.lean = { roll: at('roll'), pitch: at('pitch') };

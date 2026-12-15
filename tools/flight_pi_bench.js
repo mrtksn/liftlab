@@ -63,6 +63,17 @@ function roughAir(B, { late = 0.045, noise = 0.06, wind = 0.35, seed = 1 } = {})
   };
   return air;
 }
+// The camera's readings held up while closed(s since now): the one before stays (after roughAir, when both are used)
+function frameGate(B, closed) {
+  const D = B.drone, d = Object.getOwnPropertyDescriptor(D, 'flow'), t0 = D.t; let now = D.flow, last = now;
+  const get = d.get ? () => d.get.call(D) : () => now, set = d.set ? v => d.set.call(D, v) : v => { now = v; };
+  Object.defineProperty(D, 'flow', { configurable: true, get() { if (!closed(this.t - t0)) last = get(); return last; }, set });
+}
+// The camera mounted 90° from where the design has it (after roughAir, when both are used)
+function cameraTurned(B) {
+  const D = B.drone, d = Object.getOwnPropertyDescriptor(D, 'flow'); let flow = D.flow;
+  Object.defineProperty(D, 'flow', { configurable: true, get: () => d.get ? d.get.call(D) : flow, set(v) { v = v.slice(); [v[2], v[3]] = [v[3], -v[2]]; if (d.set) d.set.call(D, v); else flow = v; } });
+}
 // The link between the Pi and the flight controller, lag s each way (the bench has none): the Pi sees the flight
 // controller's show as it was lag ago, and what it sets reaches the flight controller lag later.
 function piLag(B, lag) {
@@ -83,7 +94,7 @@ function piLag(B, lag) {
 }
 const fmtV = v => ArrayBuffer.isView(v) || (v && typeof v === 'object' && !Array.isArray(v)) ? (v.length === 1 || Object.keys(v).length === 1 ? fmtV(v[0]) : fmtV(Array.from(Object.values(v)))) : Array.isArray(v) ? '[' + v.map(fmtV).join(', ') + ']' : typeof v === 'number' ? (Math.abs(v) >= 100 || Number.isInteger(v) ? String(Math.round(v * 100) / 100) : v.toFixed(3)) : JSON.stringify(v);
 
-if (typeof module !== 'undefined') module.exports = { rangeFault, roughAir, flightBench, D };
+if (typeof module !== 'undefined') module.exports = { rangeFault, roughAir, frameGate, cameraTurned, flightBench, D };
 
 if (require.main === module) {
   const F = flightBench();

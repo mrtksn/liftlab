@@ -11,7 +11,7 @@
 // believed.
 //   node tools/test_flight_pi.js [2/4: the second quarter of it, to run side by side (tools/test.py)]
 'use strict';
-const { rangeFault, roughAir, flightBench, D } = require('./flight_pi_bench.js');
+const { rangeFault, roughAir, flightBench, D, frameGate, cameraTurned } = require('./flight_pi_bench.js');
 
 let fails = 0;
 const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
@@ -258,7 +258,7 @@ let hover1, liftT1;
 
   const x0 = F.B.drone.p[0]; F.set({ pitch: 0.65 }); F.run(2); F.set({ pitch: 0 }); const x1 = F.B.drone.p[0]; let back = 0;
   F.run(4, () => { back = Math.min(back, F.B.drone.p[0] - x1); });
-  CHECK(x1 - x0 > 1.8 && Math.abs(F.B.drone.p[0] - x1) < 0.65 && back > -0.05 && F.show().holdState === 2 && Math.hypot(F.B.drone.v[0], F.B.drone.v[1]) < 0.05,
+  CHECK(x1 - x0 > 3 && Math.abs(F.B.drone.p[0] - x1) < 1.1 && back > -0.05 && F.show().holdState === 2 && Math.hypot(F.B.drone.v[0], F.B.drone.v[1]) < 0.05,
     `forward stick 2 s: ${f2(x1 - x0)} m forward, let go: it stops ${f2(F.B.drone.p[0] - x1)} m on and holds there (never back past where it was let go)`);
   const y0 = F.B.drone.p[1]; F.set({ roll: 0.65 }); F.run(2); F.set({ roll: 0 }); F.run(4);
   CHECK(y0 - F.B.drone.p[1] > 0.9, `right stick 2 s: ${f2(y0 - F.B.drone.p[1])} m right`);
@@ -331,13 +331,53 @@ part(() => {
     G.run(6, () => { const s = G.show(); lo = Math.min(lo, s.collective); hi = Math.max(hi, s.collective); dz = Math.max(dz, Math.abs(G.z() - z)); v = Math.max(v, Math.abs(G.B.drone.v[2])); });
     CHECK(G.phase() === 5 && lo > 0.78 * hover && hi < 1.25 * hover && dz < (/1.4 m/.test(what) ? 0.45 : 0.3) && v < 0.55, `the rangefinder: ${what}: within ${f2(dz)} m, at most ${f2(v)} m/s, the throttle ${f2(lo)} to ${f2(hi)} (hover ${f2(hover)})`);
   }
-  // and whatever it takes its climb rate for, it doesn't drop: the throttle down at most by C.aDown (here it is
+  // and whatever it takes its climb rate for, it doesn't drop: the throttle down at most by C.pushDown (here it is
   // pushed up for real, which the accelerometer feels)
   const K = flightBench(); K.run(0.5); K.set({ arm: 1, liftHeight: 1.2 }); K.run(5.5); K.set({ fly: 1 }); K.run(9);
   const hover = K.show().collective, D = K.B.drone, step = D.step; let lo = 1, top = 0, n = 0;
   D.step = function (us, dt) { step.call(this, us, dt); if (n++ < 200) { this.v[2] += 5 * dt; this.a[2] += 5; } };
   K.run(7, () => { lo = Math.min(lo, K.show().collective); top = Math.max(top, K.z()); });
   CHECK(lo > 0.6 * hover && Math.abs(K.z() - 1.2) < 0.05, `pushed up at 5 m/s² for 0.2 s: the throttle goes down to ${f2(lo)} (hover ${f2(hover)}), up to ${f2(top)} m, and back at ${f2(K.z())} m`);
+});
+
+// How sure it is of where it is: calm, it flies on without the camera for seconds; pushed, or thrown about by a stick, it
+// soon doesn't know any more, and says so. (On the old program the stalls of a real flight, 2026-12-15, made it lose its
+// place again and again: any gap over 0.1 s did.)
+part(() => {
+  const up = (wind, k = {}) => { const G = flightBench({ piLag: 0.03, bench: { lag: 0.05 } }), air = roughAir(G.B, { seed: 77, wind }); G.run(0.5); G.set({ arm: 1, liftHeight: 1, ...k }); G.run(5.5); G.set({ fly: 1 }); G.run(10); air.on = true; G.run(4); G.mark(); return G; };
+  const lost = (G, s) => { const t0 = G.B.drone.t, t = G.until(() => G.show().holdState !== 2, s); return t < 0 ? Infinity : t - t0; };
+  const stray = (G, s) => { const D = G.B.drone, p = [...D.p]; let far = 0; G.run(s, () => { far = Math.max(far, Math.hypot(D.p[0] - p[0], D.p[1] - p[1])); }); return far; };
+  for (const [what, wind, most] of [['calm air', 0.05, 0.3], ['a draught', 0.35, 0.7]]) {
+    const G = up(wind); frameGate(G.B, t => { const x = t % 2.5; return x < 0.22 || (x > 0.4 && x < 0.55) || (x > 1.2 && x < 1.45); });
+    const far = stray(G, 28); CHECK(far < most && !G.saidAny(/hold lost/), `${what}, the camera held up 0.15 to 0.25 s three times in 2.5 s: it keeps its place, within ${(100 * far).toFixed(0)} cm over 28 s`);
+  }
+  let G = up(0.05); frameGate(G.B, () => true); const sure0 = G.show().holdSure, calm = lost(G, 8), far = stray(G, 3);
+  CHECK(sure0 > 0.8 && calm > 2 && calm < 4 && G.saidAny(/hold lost: its speed may be off/) && far < 0.8, `the camera gone in calm air: it holds on for ${f2(calm)} s (${(100 * sure0).toFixed(0)} % sure before), then says it's lost; ${(100 * far).toFixed(0)} cm on in the 3 s after`);
+  G = up(0.05); let shut = true; frameGate(G.B, () => shut); lost(G, 8); shut = false; G.until(() => G.show().holdState === 2, 3); G.run(0.3);
+  CHECK(G.show().holdState === 2, 'and holds again as soon as the camera is back');
+  G = up(0.05); frameGate(G.B, () => true); G.set({ pitch: 1 }); const stick = lost(G, 4);
+  G = up(0.05); frameGate(G.B, () => true); G.run(0.5); const D = G.B.drone, step = D.step; let n = 0; D.step = function (us, dt) { step.call(this, us, dt); if (n++ < 150) { this.v[0] += 5 * dt; this.a[0] += 5; } }; const push = lost(G, 4);
+  CHECK(stick < 1.2 && push < 0.4, `without the camera and leaning hard: lost after ${f2(stick)} s; pushed: ${f2(push)} s`);
+  // the rangefinder silent for a second: the last distance and the climb since do
+  G = up(0.05); rangeFault(G.B, (r, t) => t < 1 ? 0 : r); const gap = stray(G, 3); CHECK(gap < 0.2 && !G.saidAny(/hold lost/), `no distance for a second: it keeps its place (${(100 * gap).toFixed(0)} cm)`);
+  // the camera mounted another way than the design says: every correction would go sideways
+  G = flightBench({ piLag: 0.03 }); roughAir(G.B, { seed: 5, noise: 0.02 }).on = true; cameraTurned(G.B); G.run(0.5); G.set({ arm: 1, liftHeight: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(6); G.set({ pitch: 0.6 }); G.run(1); G.set({ pitch: -0.6 }); G.run(1); G.set({ pitch: 0 }); G.run(3);
+  CHECK(G.saidAny(/as if the camera were turned (-?90|180)/) && G.show().holdState !== 2 && G.phase() === 5, 'the camera turned 90°: it says so and holds no place by it');
+});
+
+// The sticks move a spot and the drone goes after it, leaning as far as that takes; a drone slow to lean flies slower
+part(() => {
+  const go = k => { const G = flightBench({ piLag: 0.03, bench: { lag: 0.05 } }), D = G.B.drone; G.run(0.5); G.set({ arm: 1, liftHeight: 1, ...k }); G.run(5.5); G.set({ fly: 1 }); G.until(() => G.show().holdState === 2 && G.phase() === 5, 15); G.run(2);
+    const t0 = D.t; let quick = Infinity, top = 0, lean = 0; G.set({ pitch: 1 }); G.run(2, () => { const v = D.v[0]; if (quick === Infinity && v > 1) quick = D.t - t0; top = Math.max(top, v); lean = Math.max(lean, G.lean()); });
+    G.set({ pitch: 0 }); const x = D.p[0]; let far = 0; G.run(5, () => { far = Math.max(far, D.p[0] - x); }); return { quick, top, lean, far, end: Math.hypot(D.v[0], D.v[1]), G }; };
+  const a = go({}), soft = go({ agility: 1 }), slow = go({ kp: 0.06, ki: 0.1, kd: 0.07 });
+  CHECK(a.quick < 0.6 && a.top > 3.4 && a.lean > 24 && a.lean < 36 && a.far < 2.2 && a.end < 0.1 && a.G.show().guardCuts === 0, `forward at full stick: 1 m/s in ${f2(a.quick)} s, ${f2(a.top)} m/s, leaning ${a.lean.toFixed(0)}°; let go it stops ${f2(a.far)} m on`);
+  CHECK(soft.quick > 1.4 * a.quick && soft.lean < 0.8 * a.lean, `agility 1: 1 m/s in ${f2(soft.quick)} s, leaning ${soft.lean.toFixed(0)}°`);
+  CHECK(slow.top < 2 && slow.far < 3.2 && slow.G.phase() === 5, `level gains that take a second to lean it (P 0.06, D 0.07): at most ${f2(slow.top)} m/s, so it can still stop (${f2(slow.far)} m)`);
+  // a cable that carries half its weight up to 0.7 m: the hover throttle learned at lift-off is far too low
+  const G = flightBench({ bench: { lag: 0.05 } }), D = G.B.drone, step = D.step; D.step = function (us, dt) { step.call(this, us, dt); if (this.p[2] > 0 && this.p[2] < 0.7) { this.v[2] += 5 * dt; this.a[2] += 5; } };
+  G.run(0.5); G.set({ arm: 1, liftHeight: 1.7 }); G.run(5.5); G.set({ fly: 1 }); G.run(12);
+  CHECK(Math.abs(G.z() - 1.7) < 0.05 && !G.saidAny(/does not climb/), `half its weight on a cable at lift-off: it finds the throttle and climbs to ${f2(G.z())} m all the same`);
 });
 
 // the hold itself, as in a room: the camera's frames late and noisy, the link slow, the level 1.2° off, a draught. It
@@ -355,7 +395,7 @@ part(() => {
   };
   for (const [what, bench, lag] of [['', { lag: 0.05 }, 0.03], [', slow motors', { lag: 0.08 }, 0.03], [', a slow link', { lag: 0.05 }, 0.04]]) {
     const R = [77, 154].map(seed => hold({}, bench, seed, lag)), w = k => Math.max(...R.map(r => r[k]));
-    CHECK(R.every(r => r.phase === 5) && w('off') < 0.08 && w('rms') < 0.22 && w('past') < 0.12 && w('back') < 4.5, `position hold in a draught${what}: ${(100 * w('off')).toFixed(0)} cm off its spot, wandering ${(100 * w('rms')).toFixed(0)} cm; shoved at 0.6 m/s: back in ${f2(w('back'))} s, ${(100 * w('past')).toFixed(0)} cm past`);
+    CHECK(R.every(r => r.phase === 5) && w('off') < 0.08 && w('rms') < 0.22 && w('past') < 0.12 && w('back') < 5, `position hold in a draught${what}: ${(100 * w('off')).toFixed(0)} cm off its spot, wandering ${(100 * w('rms')).toFixed(0)} cm; shoved at 0.6 m/s: back in ${f2(w('back'))} s, ${(100 * w('past')).toFixed(0)} cm past`);
   }
   // on auto-tuned gains the level loop answers slower: the hold softens itself (it swung up at 2 Hz by itself), says so
   {
