@@ -41,10 +41,10 @@ function flightBench(opt = {}) {
   return F;
 }
 // The real drone as measured in flight (2026-12-16): 420 g on 5 N, roll 720 and pitch 440 rad/s² for each unit of push,
-// motors 20 ms, 10 ms dead. o: knobs, constants, bench, piLag as for flightBench.
+// motors 20 ms, 10 ms dead. o: knobs, constants, bench, piLag as for flightBench; dead: that many ms instead.
 function realDrone(o = {}) {
   const G = flightBench({ piLag: 0.015, ...o, bench: { mass: 0.42, inertia: [0.00071, 0.00117, 0.00223], lag: 0.02, gyroNoise: 0.01, ...(o.bench || {}) } });
-  const q = [], step = G.B.drone.step; G.B.drone.step = function (us, dt) { q.push(us.slice()); step.call(this, q.length > 10 ? q.shift() : us.map(() => 1000), dt); };
+  const q = [], step = G.B.drone.step; G.B.drone.step = function (us, dt) { q.push(us.slice()); step.call(this, q.length > (o.dead ?? 10) ? q.shift() : us.map(() => 1000), dt); };
   G.set({ kp: 0.16, ki: 0.1, kd: 0.04, gyroHz: 68, dHz: 59, ...(o.knobs || {}) }); return G;
 }
 // It, standing on its feet: the weight cog [m ahead, left] off the middle, on a ramp [degrees it rises ahead, left],
@@ -108,7 +108,23 @@ function piLag(B, lag) {
 }
 const fmtV = v => ArrayBuffer.isView(v) || (v && typeof v === 'object' && !Array.isArray(v)) ? (v.length === 1 || Object.keys(v).length === 1 ? fmtV(v[0]) : fmtV(Array.from(Object.values(v)))) : Array.isArray(v) ? '[' + v.map(fmtV).join(', ') + ']' : typeof v === 'number' ? (Math.abs(v) >= 100 || Number.isInteger(v) ? String(Math.round(v * 100) / 100) : v.toFixed(3)) : JSON.stringify(v);
 
-if (typeof module !== 'undefined') module.exports = { realDrone, onFeet, rangeFault, roughAir, frameGate, cameraTurned, flightBench, D };
+// The motors starting together, as in the flight of 2026-12-16 17:22: for 0.3 s the gyro reads up to 5 rad/s, with a mean that isn't
+// there, the accelerometer up to 25 m/s², some readings missed; then idling, and in the air, it shakes as it did.
+function motorShake(B) {
+  const d = B.drone, was = d.sensors; let from = -1, seed = 5;
+  const r = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296, g = () => Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r());
+  d.sensors = function (...a) {
+    const s = was.apply(this, a), add = (w, f) => { for (let i = 0; i < 3; i++) { s[1 + i] += w[i] * g(); s[4 + i] += f[i] * g(); } };
+    if (from < 0 && B.sent && B.sent[0] > 1080) from = this.t;
+    if (from < 0) return s;
+    if (this.t - from < 0.32) { add([0, 1.8, 0], [7, 3, 4]); s[2] += 1; if (r() < 0.04) for (let i = 1; i < 8; i++) s[i] = 0; }
+    else if (this.p[2] < 0.1) add([0, 0.29, 0], [1.1, 0.5, 0.8]);
+    else add([0.09, 0.15, 0], [0.8, 0, 2.5]);
+    return s;
+  };
+}
+
+if (typeof module !== 'undefined') module.exports = { motorShake, realDrone, onFeet, rangeFault, roughAir, frameGate, cameraTurned, flightBench, D };
 
 if (require.main === module) {
   const F = flightBench();

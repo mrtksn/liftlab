@@ -27,7 +27,7 @@ function fcFormMake(api) {
   const KINDS = { slider: 'Slider', switch: 'Switch', button: 'Button', pi: 'Set by the Pi' };
   const STICK = { throttle: 'Throttle', roll: 'Roll', pitch: 'Pitch', yaw: 'Yaw', climb: 'Climb' };
   const PILOT = { arm: 'Arm', fly: 'Take off / land', hold: 'Hold here', home: 'Home' };
-  const FILTER = { lowpass: 'gyro low-pass', lowpass2: 'second low-pass', dterm: 'D-term low-pass', notch: 'notch', width: 'notch width', follow: 'notch follows the motors', record: 'record the gyro' };
+  const FILTER = { lowpass: 'gyro low-pass', lowpass2: 'second low-pass', dterm: 'D-term low-pass', notch: 'notch', width: 'notch width', follow: 'notch follows the motors', auto: 'the filters tune themselves', record: 'record the gyro' };
 
   let part = null;            // 'panel' or 'constants': the one shown
   let M = null;               // { panel, constants }: as parsed, edited in place, written back

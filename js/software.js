@@ -305,7 +305,9 @@ function piStep(R, kv, flow, F) {
 function piLog(R, step, site, f) {
   const S0 = R.C.pi?.sites[site]; if (!S0) return;
   let at = 0; const vals = []; for (const p of S0.parts) { if (p.label !== undefined || p.none) continue; const n = tsize(p.t); vals.push(f.subarray(at, at + n)); at += n; }
-  const text = rtDecode(S0, k => vals[k]).map(p => p.label !== undefined ? p.label : rtFmt(p.value)).join(' ');
+  const parts = rtDecode(S0, k => vals[k]), rec = rtSamples(parts);
+  if (rec) { if (typeof tuningSamples === 'function') tuningSamples(R, rec); return; }   // (not words: as in runtimeLogs)
+  const text = parts.map(p => p.label !== undefined ? p.label : rtFmt(p.value)).join(' ');
   R.logs.push({ step, file: 'pi · ' + S0.file, text });
   rtLogMessage(R, S0, step, text, R.drone ? 'Pi program' : 'Simulated Pi program');
   if (R.logs.length > 200) R.logs.splice(0, 50);

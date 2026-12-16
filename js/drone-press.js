@@ -104,7 +104,7 @@ function pressCame(R, w) {
   const phase = pressPhase(R), role = k.pilot || k.name;
   if (Number.isFinite(phase)) {   // (LiftLab's flight program says where it is: flight-pi.json)
     const up = phase >= 3 && phase <= 6;
-    if (role === 'fly') return (w.on ? up && phase < 6 || since.some(t => /^lifting off/.test(t)) : phase === 6 || !up) ? { ok: true } : null;
+    if (role === 'fly') return (w.on ? up && phase < 6 || since.some(t => /^(lifting off|take off: )/.test(t)) : phase === 6 || !up) ? { ok: true } : null;
     if (role === 'manual' && !w.on && phase === 7 && since.some(t => /throttle is down/.test(t))) return { no: 'on until the throttle is down' };
     if (role === 'manual') return (phase === 7) === w.on ? { ok: true } : null;
     if (role === 'arm') return (phase > 0) === w.on ? { ok: true } : null;

@@ -24,7 +24,7 @@ function tuningTab() {
     if (key !== TUNE_UI.at) { TUNE_UI.at = key; tuningBuild(pane, R, pr); }
   }
   if (!R || !pr) return;
-  swKnobsSync(pane, R); knobKeepSync(pane, R); tuningBar(R); tuningFigure(R);
+  swKnobsSync(pane, R); knobKeepSync(pane, R); tuningBar(R); tuningSteady(R); tuningFigure(R);
 }
 function tuningBuild(pane, R, pr) {
   const scroller = UI_PANELS.panelOf('tuning'), top = scroller?.scrollTop || 0;   // (the panel Tuning is in)
@@ -58,7 +58,8 @@ function tuningBuild(pane, R, pr) {
     const knobs = g.tab === 'tuning' ? g.knobs : []; if (!knobs.length && !g.constants.length) continue;
     const body = [];
     if (g.about && knobs.length) body.push(el('p', { class: 'hint', text: g.about }));
-    if (knobs.length) body.push(el('div', { class: 'rt-knobs' }, ...knobs.map(k => swKnobRow(R, k))));
+    // (under its switch: what the filters tuning themselves have measured)
+    if (knobs.length) body.push(el('div', { class: 'rt-knobs' }, ...knobs.flatMap(k => k.filter === 'auto' ? [swKnobRow(R, k), tuningSteadyBuild()] : [swKnobRow(R, k)])));
     if (knobs.some(k => k.filter === 'record')) body.push(tuningFigureBuild());
     if (g.constants.length) {
       const list = el('div', { class: 'tune-consts' }, ...g.constants.map(tuningConst));
@@ -201,6 +202,8 @@ function tuningSave() {
 function tuningSamples(R, line) {
   // (where the notch that follows the motors is, 4 times a second; over a recording, where it was then)
   if (line.name === 'notch') { const t = performance.now() / 1000; TUNE_UI.follow = { hz: line.values[0], t }; if (TUNE_UI.rec && t - TUNE_UI.rec.t < 0.5) TUNE_UI.rec.follow = line.values[0]; return; }
+  // (the filters tuning themselves, twice a second: flight-pi.json steady says what)
+  if (line.name === 'filter') { const [hz, ...v] = line.values, p = n => [v[n], v[n + 1]]; TUNE_UI.steady = { t: performance.now() / 1000, hz, axes: [0, 1].map(k => ({ raw: v[2 * k], left: v[2 * k + 1], late: p(4)[k], K: p(6)[k], off: p(8)[k], cap: p(10)[k] })) }; return; }
   if (line.name !== 'gyro') return;
   TUNE_UI.rec = GyroSpectrum.add(TUNE_UI.rec, line, performance.now() / 1000);
   TUNE_UI.spec = GyroSpectrum.spectrum(TUNE_UI.rec); TUNE_UI.recFrom = R.drone ? 'the drone' : 'the simulator';
@@ -209,8 +212,36 @@ function tuningSamples(R, line) {
 const tuningFollow = () => TUNE_UI.follow && performance.now() / 1000 - TUNE_UI.follow.t < 1.5 ? TUNE_UI.follow.hz : null;
 function tuningFilters(R) {
   const F = {}; for (const k of R.C.panel.knobs) if (k.filter && k.filter !== 'record') F[k.filter] = +(R.knobs[k.name] ?? k.value);
+  // (tuning themselves: the low-pass they chose, for the gyro and the D, the notch following)
+  if (F.auto > 0.5) { F.follow = 1; const hz = TUNE_UI.steady?.hz; if (hz > 0) { F.lowpass2 = hz; if (F.dterm != null) F.dterm = hz; } }
   if (F.follow > 0.5) F.notch = Math.round(TUNE_UI.rec?.follow ?? (TUNE_UI.spec && GyroSpectrum.peak(TUNE_UI.spec)?.hz) ?? tuningFollow() ?? 0);
   return F;
+}
+// What the filters tuning themselves have measured, and what they made of it: the low-pass, and for roll and pitch how
+// much the gyro shakes, how late the drone answers (and how surely that is known), and what is left of the gains
+const STEADY_HZ = [30, 160], STEADY_NOISE = 0.4;
+function tuningSteadyBuild() {
+  const cell = (k, what) => el('td', { 'data-at': k + what });
+  const bar = (k, what, ...over) => el('td', {}, el('span', { class: 'tune-bar-in', 'data-at': k + what }, el('i', {}), ...over), el('output', { 'data-at': k + what + 'Say' }));
+  return el('div', { class: 'tune-steady', id: 'tuneSteady' },
+    el('div', { class: 'tune-steady-hz' }, el('span', { text: 'Low-pass' }), el('span', { class: 'tune-bar-in', 'data-at': 'hz' }, el('i', {})), el('output', { 'data-at': 'hzSay' })),
+    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}), el('th', { scope: 'col', text: 'Noise', title: 'How much the gyro shakes [rad/s]: raw, and after the filters' }), el('th', { scope: 'col', text: 'Answers in', title: 'From a push of the motors to the turn, and how surely that is known' }), el('th', { scope: 'col', text: 'Gains', title: 'What that delay leaves of the sliders\' P, I and D' }))),
+      el('tbody', {}, ...['Roll', 'Pitch'].map((n, k) => el('tr', {}, el('th', { scope: 'row', text: n }), bar(k, 'noise', el('b', {})), cell(k, 'late'), bar(k, 'cap'))))));
+}
+function tuningSteady(R) {
+  const box = document.getElementById('tuneSteady'); if (!box) return;
+  const S = TUNE_UI.steady, of = f => R.C.panel.knobs.find(k => k.filter === f), ak = of('auto'), on = !!ak && (R.knobs[ak.name] ?? ak.value) > 0.5, old = !S || performance.now() / 1000 - S.t > 2;
+  for (const f of ['lowpass2', 'dterm', 'follow']) { const k = of(f); if (k) document.querySelector(`#paneTuning [data-knob="${k.name}"]`)?.closest('.rt-knob').classList.toggle('is-idle', on); }
+  const key = JSON.stringify([S, on, old]); if (key === TUNE_UI.steadyWas && box.dataset.drawn) return; TUNE_UI.steadyWas = key; box.dataset.drawn = '1';
+  box.classList.toggle('is-old', old);
+  const at = n => box.querySelector(`[data-at="${n}"]`), fill = (n, sel, part) => { at(n).querySelector(sel).style.width = `${100 * Math.max(0, Math.min(1, part))}%`; }, hz = on && S ? S.hz : 0;
+  fill('hz', 'i', (hz - STEADY_HZ[0]) / (STEADY_HZ[1] - STEADY_HZ[0])); setText(at('hzSay'), !on ? 'the sliders' : hz > 0 ? `${hz.toFixed(0)} Hz` : 'in flight');
+  for (let k = 0; k < 2; k++) {
+    const a = S?.axes[k], known = !!a && a.K > 0;
+    fill(k + 'noise', 'i', a ? a.raw / STEADY_NOISE : 0); fill(k + 'noise', 'b', a ? a.left / STEADY_NOISE : 0); setText(at(k + 'noiseSay'), a ? `${a.raw.toFixed(2)} → ${a.left.toFixed(2)}` : '–');
+    setText(at(k + 'late'), known ? `${(1000 * a.late).toFixed(0)} ms ±${(100 * a.off).toFixed(0)} %` : '–');
+    fill(k + 'cap', 'i', a ? a.cap : 0); setText(at(k + 'capSay'), a ? `×${a.cap.toFixed(2)}` : '–');
+  }
 }
 function tuningFigureBuild() {
   const cv = el('canvas', { id: 'tuneVib', role: 'img', tabindex: '0', 'aria-label': 'The gyro\'s shaking by frequency' });

@@ -204,7 +204,7 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
   const all = DEFAULTS.programs, by = n => all.find(e => e.id === n).project, flight = by('flight-pi'), hold = by('position-hold-pi');
   for (const e of all) CHECK(rtMadeFrom(e.project, all).id === e.id && !rtCompile(e.project).errors.length && !!e.name && !!e.about && !rtDeadWhy(e.project.files, rtPanel(e.project.panel)), `${e.id}: Reset knows it, and it reads each of the pilot's controls`);
   const old = JSON.parse(JSON.stringify(flight)), P = JSON.parse(old.panel), C = { ...JSON.parse(old.constants), levelZ: [0.01, 0.02, 0.99], levelX: [1, 0, 0], idle: 0.2, armPeak: 1.3 };
-  for (const n of ['flowCorrect', 'flowSpeed', 'flowSpeedNew', 'followShake', 'gyroFilter', 'gyroRecord', 'notch']) delete old.files[n];   // (as it was that morning)
+  for (const n of ['flowCorrect', 'flowSpeed', 'flowSpeedNew', 'followShake', 'gyroFilter', 'gyroRecord', 'notch', 'levelSure', 'steady', 'steadyNew', 'steadyAxis', 'steadyBand', 'steadyLean']) delete old.files[n];   // (as it was that morning)
   P.knobs = P.knobs.filter(k => !/^(hold[PID]|gyroHz|dHz|notch|recordGyro|stickSpeed)/.test(k.name)); old.panel = JSON.stringify(P); old.constants = JSON.stringify(C);
   CHECK(rtLikeness(old, hold) > rtLikeness(old, flight) && rtMadeFrom(old, all).id === 'flight-pi', 'an older flight program is brought up to the flight program');
   const mix = rtResetProject(old, hold).project; CHECK(!rtCompile(mix).errors.length && /Arm and .*nothing/.test(rtDeadWhy(mix.files, rtPanel(mix.panel))), 'the mix: it compiles, and LiftLab says that its Arm does nothing: ' + rtDeadWhy(mix.files, rtPanel(mix.panel)));

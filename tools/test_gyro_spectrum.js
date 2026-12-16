@@ -9,7 +9,7 @@ function shake(F, hz, size) {
   const dr = F.B.drone, was = dr.sensors;
   dr.sensors = function (...a) { const r = was.apply(this, a), on = Math.min(1, this.T.reduce((x, y) => x + y, 0) / (this.cfg.mass * 4.9)); for (let i = 0; i < 3; i++) r[1 + i] += on * size / D * Math.sin(2 * Math.PI * hz * this.t + 2 * i); return r; };
 }
-const hover = (hz, size, k = {}) => { const F = flightBench(); if (hz) shake(F, hz, size); F.set(k); F.run(0.5); F.set({ arm: 1 }); F.run(5.5); F.set({ fly: 1 }); F.run(5); return F; };
+const hover = (hz, size, k = {}) => { const F = flightBench(); if (hz) shake(F, hz, size); F.set({ autoFilter: 0, ...k }); F.run(0.5); F.set({ arm: 1 }); F.run(5.5); F.set({ fly: 1 }); F.run(5); return F; };
 // Its lines since, as a page gets them
 const lines = F => F.B.logs.slice(F.logs).filter(l => !l.pi).map(l => { const s = F.C.sites[l.site]; let k = 0; return rtSamples(rtDecode(s, () => l.vals[k++])); }).filter(Boolean);
 const record = F => { F.mark(); F.press('recordGyro'); F.run(2.2); let r = null; for (const l of lines(F)) r = G.add(r, l); return r; };
@@ -88,7 +88,7 @@ function shakeByMotor(F, size) {
     this.T.forEach((T, m) => { ph[m] += 2 * Math.PI * f[m] * dt; for (let i = 0; i < 3; i++) r[1 + i] += size / D * Math.max(0, T) / h * Math.sin(ph[m] + i * (1 + m)); }); return r; };
 }
 {
-  const fly = k => { const F = flightBench(); shakeByMotor(F, 15); F.set(k); F.run(0.5); F.set({ arm: 1 }); F.run(5.5); F.set({ fly: 1 }); F.run(5); F.mark();
+  const fly = k => { const F = flightBench(); shakeByMotor(F, 15); F.set({ autoFilter: 0, ...k }); F.run(0.5); F.set({ arm: 1 }); F.run(5.5); F.set({ fly: 1 }); F.run(5); F.mark();
     const hover = jitter(F); let off = 0, lean = 0, n = 0, sum = 0, was = null; const at = () => { const l = lines(F).filter(x => x.name === 'notch'); return l.length ? l[l.length - 1].values[0] : 0; }, hz = at(), hoverHz = F.hz;
     const watch = () => { const u = F.motors(); if (was) { sum += Math.abs(u[0] - was[0]); n++; } was = u; lean = Math.max(lean, F.lean()); };
     F.set({ climb: 1 }); F.run(1, watch); F.set({ climb: 0, pitch: 0.6 }); F.run(1.5, watch); F.set({ pitch: 0, climb: -1 }); F.run(1, watch); F.set({ climb: 0 }); F.run(1.5, watch);

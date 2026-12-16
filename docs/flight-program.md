@@ -101,7 +101,21 @@ filter also makes the answer later, and a late answer wobbles. So filter as litt
 | **notch, not following** `notchHz` | 50 to 400 Hz (0: off) | 0 | a notch that stays at one frequency. Not used while the other follows |
 | **notch width** `notchWide` | 10 to 100 Hz | 50 | how much around it. Wider follows a motor whose speed changes, and is later |
 
-To set them, see what shakes it first. In a steady hover press **Record vibration**: the ESP32 sends 2 seconds of the raw
+**Tune filters in flight** (`autoFilter`, on by default) sets them for you, all the time it flies; the sliders it took over
+turn grey. Off, the sliders fly, in flight too. It measures, for roll and pitch (`steadyAxis`):
+- **Noise**: how much the gyro shakes, raw and after the filters. The 4th difference of samples 10 ms apart leaves the flying out
+- **Answers in**: how long from a push of the motors to the turn, and how strongly it turns, from plain flying, with how sure that is (±, two
+  standard errors). It goes by it once that is under 40 % (`answerSure`), and keeps it for the next flight
+
+A lower low-pass lets less shaking through but answers later. So it takes the low-pass, from `steadyLow` to `steadyHigh` (40 to 150 Hz), where the two
+cost least (`steady`): the noise may shake the motors by 1 % of the throttle (`shakeOk`), and gain times lag may be 0.9 (`loopOk`; at 1.57 it
+swings by itself). Gains too high even there come down, an axis' P, I and D together, to what the lag allows, and go up again when it answers sooner: that is **Gains ×**.
+The notch follows the motors meanwhile. While auto-tune swings the drone it waits. A knob the Pi sets brings the low-pass, `filterHz` (0: the sliders).
+
+On the flight of 2026-12-16 17:22, which wobbled at 5 Hz, it would have known pitch's answer to ±22 % as the drone left the floor (46 ms), and flown
+0.6 of its gains. On the bench, a drone that late swings at 9 rad/s by hand and not at all with it.
+
+To set them by hand, see what shakes it first. In a steady hover press **Record vibration**: the ESP32 sends 2 seconds of the raw
 gyro, all 1000 samples a second, and nothing changes in the flight. The chart under the button shows how hard it shakes at
 each frequency, and what the filters leave of it as you move them. When one frequency stands out (over 2 °/s), **Set the
 notch to … Hz** puts the notch there, and **Follow the motors** turns on the one that stays on them. With the notch on the peak, try the gyro low-pass higher: the answer comes sooner, and
@@ -190,8 +204,8 @@ The Pi tells the ESP32 what to do with the motors through two knobs:
   - −1: no Pi. The value it falls back to when the Pi's program isn't running.
 - `col`: the collective, 0 to 1
 
-The Pi sets 16 knobs, so any `dfb_pi` runs it (a newer one takes up to 32: [fc-runtime.md](fc-runtime.md)). Its gains go as `rollP` … `pitchD`; 0 means the sliders fly.
-Auto-tune's pushes are `tunePushR` and `tunePushP`; over 0, the relays swing.
+The Pi sets 15 knobs, so any `dfb_pi` runs it (a newer one takes up to 32: [fc-runtime.md](fc-runtime.md)). Its gains go as `rollP` … `pitchD`; 0 means the sliders fly.
+While auto-tune swings it (`swing` 1) no gains fly: `rollP` and `pitchP` bring the relays' pushes, `rollD` their dead band.
 
 ## What stops the motors
 
@@ -357,6 +371,10 @@ match is, or why there is none.
 The ToF says nothing useful under `tofMin` (0.2 m). The camera's flow is poor close to the floor. So the first 20 cm
 are flown on the IMU and the barometer:
 
+0. **Which way is up.** The motors' start shakes the IMU: on 2026-12-16 it left the level 16° off, 2° still at take-off, and the drone slid away.
+   So, standing, the level is the accelerometer's mean since the last hard shake (`shook`, `levelFor`), and Take off waits until that is
+   known to 1.5° (`levelOk`: how far the two are apart, plus two standard errors). Unshaken that takes 0.2 s; after
+   `levelWait` (2 s) it lifts off as sure as it is, and says how far off it may be.
 1. **Spool.** The throttle jumps to just under the hover: `spoolThr` (30 %) the first time, `spoolFrac` (75 %) of
    the hover learned last time after that. Then it rises at `liftRate` a second. Level is held, with no I
    terms while it just stands there (a tilted floor would wind them up); once it comes loose it finds its balance ([staying level](#staying-level)).
