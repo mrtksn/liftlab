@@ -40,6 +40,17 @@ function flightBench(opt = {}) {
   F.saidAny = re => F.said().some(x => re.test(x));
   return F;
 }
+// The real drone as measured in flight (2026-12-16): 420 g on 5 N, roll 720 and pitch 440 rad/s² for each unit of push,
+// motors 20 ms, 10 ms dead. o: knobs, constants, bench, piLag as for flightBench.
+function realDrone(o = {}) {
+  const G = flightBench({ piLag: 0.015, ...o, bench: { mass: 0.42, inertia: [0.00071, 0.00117, 0.00223], lag: 0.02, gyroNoise: 0.01, ...(o.bench || {}) } });
+  const q = [], step = G.B.drone.step; G.B.drone.step = function (us, dt) { q.push(us.slice()); step.call(this, q.length > 10 ? q.shift() : us.map(() => 1000), dt); };
+  G.set({ kp: 0.16, ki: 0.1, kd: 0.04, gyroHz: 68, dHz: 59, ...(o.knobs || {}) }); return G;
+}
+// It, standing on its feet: the weight cog [m ahead, left] off the middle, on a ramp [degrees it rises ahead, left],
+// each motor's power (1: as the others)
+const onFeet = ({ cog = [0, 0], ramp = [0, 0], power = [1, 1, 1, 1], grip = 0.6, ...o } = {}) => realDrone({ ...o, bench: { legs: { x: 0.06, y: 0.06, h: 0.05, grip }, cog, ramp,
+  motors: BENCH_DEFAULT.motors.map((m, i) => ({ ...m, power: power[i] })), ...(o.bench || {}) } });
 // The rangefinder reading wrongly from now on: fn(the true range, s since now) → what it says (0: nothing), 10 times a
 // second as the real one; between, its last reading stays.
 function rangeFault(B, fn) {
@@ -95,7 +106,7 @@ function piLag(B, lag) {
 }
 const fmtV = v => ArrayBuffer.isView(v) || (v && typeof v === 'object' && !Array.isArray(v)) ? (v.length === 1 || Object.keys(v).length === 1 ? fmtV(v[0]) : fmtV(Array.from(Object.values(v)))) : Array.isArray(v) ? '[' + v.map(fmtV).join(', ') + ']' : typeof v === 'number' ? (Math.abs(v) >= 100 || Number.isInteger(v) ? String(Math.round(v * 100) / 100) : v.toFixed(3)) : JSON.stringify(v);
 
-if (typeof module !== 'undefined') module.exports = { rangeFault, roughAir, frameGate, cameraTurned, flightBench, D };
+if (typeof module !== 'undefined') module.exports = { realDrone, onFeet, rangeFault, roughAir, frameGate, cameraTurned, flightBench, D };
 
 if (require.main === module) {
   const F = flightBench();

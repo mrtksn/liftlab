@@ -497,7 +497,7 @@ function fvGeometry() {
   const ms = actuators(); if (!ms.length || !model) return null;
   const c0 = model.c, motors = ms.map((c, i) => {
     const P = rotorNow(c, restAngle), r = sub(P.p, c0);
-    return { i, name: c.name || 'M' + (i + 1), r, F: c.tmax * Math.max(0, P.d[2]), cw: spinOf(c) * P.d[2] < 0 };
+    return { i, name: c.name || 'M' + (i + 1), r, F: c.tmax * Math.max(0, P.d[2]), bend: curveHat(c), cw: spinOf(c) * P.d[2] < 0 };
   });
   const imu = fvImu(), reach = Math.max(0.02, ...motors.map(m => Math.hypot(m.r[0], m.r[1]))), up = motors.reduce((a, m) => a + m.F, 0);
   return { motors, reach, m: model.m, imu: imu ? sub(imu.pos, c0) : null, hover: up > 0 ? model.m * G / up : null };
@@ -509,7 +509,8 @@ function fvCog(g, x, y, r, color, ring) {
   for (const a of [0, Math.PI]) { g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, a - Math.PI / 2, a); g.closePath(); g.fill(); }
   g.lineWidth = 1.5; g.strokeStyle = color; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.stroke(); g.restore();
 }
-function fvDrawAirframe(cv, geo, u) {
+const FV_COG_ZOOM = 4;
+function fvDrawAirframe(cv, geo, u, at) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return [];
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
@@ -550,7 +551,11 @@ function fvDrawAirframe(cv, geo, u) {
     hits.push({ i, x, y, r: rDisc });
   });
   if (geo.imu) { const [x, y] = P(geo.imu); g.strokeStyle = muted; g.lineWidth = 1.25; g.strokeRect(x - 4, y - 4, 8, 8); }
-  fvCog(g, cx, cy, 6, fvCss('--ink-2', ink), panel);
+  if (at) {   // where the weight really sits, drawn FV_COG_ZOOM times as far off as it is: a few millimetres wouldn't show
+    const z = Math.min(FV_COG_ZOOM * s, 0.6 * geo.reach * s / Math.max(1e-6, Math.hypot(at[0], at[1]))), x = cx - at[1] * z, y = cy - at[0] * z;
+    g.strokeStyle = muted; g.lineWidth = 1.25; g.beginPath(); g.moveTo(cx - 4, cy); g.lineTo(cx + 4, cy); g.moveTo(cx, cy - 4); g.lineTo(cx, cy + 4); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke();
+    fvCog(g, x, y, 6, fvCss('--accent', ink), panel);
+  } else fvCog(g, cx, cy, 6, fvCss('--ink-2', ink), panel);
   const len = fvNiceLen(geo.reach * 0.5), px = len * s;
   g.strokeStyle = muted; g.fillStyle = muted; g.lineWidth = 1.25; g.lineCap = 'butt';
   g.beginPath(); g.moveTo(10, H - 10); g.lineTo(10 + px, H - 10); g.moveTo(10, H - 14); g.lineTo(10, H - 6); g.moveTo(10 + px, H - 14); g.lineTo(10 + px, H - 6); g.stroke();
@@ -562,20 +567,30 @@ function fvAirframeNode() {
   const cv = el('canvas', { class: 'fv-airframe', id: 'fvAirframe', role: 'img', 'aria-label': 'Airframe and motor spin directions viewed from above' });
   cv.addEventListener('click', e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, h = FV.hits.find(q => Math.hypot(q.x - x, q.y - y) <= q.r); FV.sel = h ? (FV.sel === h.i ? -1 : h.i) : -1; });
   return el('section', { class: 'gs-instrument fv-airframe-box' }, el('h3', { text: 'Airframe' }), cv,
-    el('div', { class: 'lab-cog-legend' }, el('span', {}, el('i', { style: '--c:var(--ink-2)' }), 'centre of mass (the design\'s)'), el('span', {}, el('s'), 'IMU')),
+    el('div', { class: 'lab-cog-legend' },
+      el('span', { class: 'fv-cog-flown', title: 'Where the motors say the weight sits, from the last flight. A weak motor or propeller shows here too.' }, el('i', { style: '--c:var(--accent)' }), `centre of mass in flight (offset ×${FV_COG_ZOOM})`),
+      el('span', { class: 'fv-cog-design' }, el('i', { style: '--c:var(--ink-2)' }), 'centre of mass (the design\'s)'), el('span', { class: 'fv-cog-cross' }, el('u', { text: '+' }), 'the design\'s'), el('span', {}, el('s'), 'IMU')),
     el('dl', { class: 'lab-facts', id: 'fvFacts' }));
 }
 let fvGeoKey = '', fvGeo = null;
+const fvBalance = new Balance();
+function fvGeoNow() {
+  const key = JSON.stringify([actuators().map(c => [c.pos, c.tmax, c.spin, c.tilt, c.az, c.push, c.name]), model && model.c, model && model.m]);
+  if (key !== fvGeoKey) { fvGeoKey = key; fvGeo = fvGeometry(); fvBalance.reset(); }
+  return fvGeo;
+}
+// (every reading counts, the gauge in sight or not; another source, another drone)
+TELEMETRY.listeners.add(s => { if (!s) fvBalance.reset(); else if (s.motors && fvGeoNow()) fvBalance.add(s.time, fvGeo.motors, s.motors, balanceFlying(s), s.gyro); });
 function fvAirframeFrame() {
   const cv = document.getElementById('fvAirframe'); if (!cv || !cv.offsetParent) return;
-  const key = JSON.stringify([actuators().map(c => [c.pos, c.tmax, c.spin, c.tilt, c.az, c.push, c.name]), model && model.c, model && model.m]);
-  if (key !== fvGeoKey) { fvGeoKey = key; fvGeo = fvGeometry(); }
+  fvGeoNow();
   // the motors' commands (0–1) from whichever source shows: the simulator's or the drone's telemetry
   const smp = TELEMETRY.sample, u = smp && (!TELEMETRY.source.live || telemetryAge() < 1) ? smp.motors : null;   // (a real drone's go stale; a paused simulation's stay)
-  FV.hits = fvDrawAirframe(cv, fvGeo, u);
+  const at = fvBalance.at; FV.hits = fvDrawAirframe(cv, fvGeo, u, at);
+  cv.closest('section').classList.toggle('cog-flown', !!at);
   const dl = document.getElementById('fvFacts'), G0 = fvGeo;
   if (dl) syncKv(dl, G0 ? [['Mass', `${(G0.m * 1000).toFixed(0)} g`], ['Span', `${(G0.reach * 200).toFixed(1)} cm`], ['Hover needs', G0.hover ? `${(G0.hover * 100).toFixed(0)}% of full thrust` : '–'],
-    ['Spin', G0.motors.map(m => `${m.name.length > 6 ? 'M' + (m.i + 1) : m.name} ${m.cw ? 'CW' : 'CCW'}`).join(' · ')]] : []);
+    ...(at ? [['Weight sits', balanceSays(at)]] : []), ['Spin', G0.motors.map(m => `${m.name.length > 6 ? 'M' + (m.i + 1) : m.name} ${m.cw ? 'CW' : 'CCW'}`).join(' · ')]] : []);
 }
 
 /* ── each frame ── */

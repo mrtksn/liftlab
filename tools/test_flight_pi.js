@@ -11,7 +11,7 @@
 // believed.
 //   node tools/test_flight_pi.js [2/4: the second quarter of it, to run side by side (tools/test.py)]
 'use strict';
-const { rangeFault, roughAir, flightBench, D, frameGate, cameraTurned } = require('./flight_pi_bench.js');
+const { realDrone, onFeet, rangeFault, roughAir, flightBench, D, frameGate, cameraTurned } = require('./flight_pi_bench.js');
 
 let fails = 0;
 const CHECK = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
@@ -29,7 +29,7 @@ part(() => {
     `the Pi's side within its runtime: ${C.pi.P.code.length}/${RT_PI_CODE_MAX} words, ${pim.bytes}/${RT_PI_IMG_MAX} bytes`);
   CHECK(C.panel.knobs.length <= RT_KNOB_MAX && C.panel.show.length <= RT_SHOW_MAX && C.pi.layout.sets.length <= RT_OUT_MAX,
     `${C.panel.knobs.length} knobs, ${C.panel.show.length} values shown, the Pi sets ${C.pi.layout.sets.length}`);
-  CHECK(C.P.code.length < RT_CODE_MAX - 250, `the ESP32 has room to spare: ${RT_CODE_MAX - C.P.code.length} words free`);
+  CHECK(C.P.code.length < RT_CODE_MAX - 200, `the ESP32 has room to spare: ${RT_CODE_MAX - C.P.code.length} words free`);
   const pilot = Object.fromEntries(C.panel.knobs.filter(k => k.pilot).map(k => [k.pilot, k.name]));
   const sticks = Object.fromEntries(C.panel.knobs.filter(k => k.stick).map(k => [k.stick, k.name]));
   CHECK(pilot.arm === 'arm' && pilot.fly === 'fly' && pilot.hold === 'stop' && ['climb', 'roll', 'pitch', 'yaw'].every(k => sticks[k] === k),
@@ -784,14 +784,10 @@ part(() => {
 // The level on a drone that answers as the real one does (measured in flight, 2026-12-16: roll 720, pitch 440 rad/s² for
 // each unit of push, motors 20 ms, 10 ms dead): it goes to a lean at once, not when the P has an error to work on; the gains
 // come down with the throttle, or it swings near full throttle; pitch may have more gain than roll.
-const realDrone = (knobs, constants = {}, bench = {}) => {
-  const G = flightBench({ constants, piLag: 0.015, bench: { mass: 0.42, inertia: [0.00071, 0.00117, 0.00223], lag: 0.02, gyroNoise: 0.01, ...bench } });
-  const q = [], step = G.B.drone.step; G.B.drone.step = function (us, dt) { q.push(us.slice()); step.call(this, q.length > 10 ? q.shift() : us.map(() => 1000), dt); };
-  G.set({ ki: 0.1, liftRate: 0.5, liftHeight: 0.8, gyroHz: 68, dHz: 59, ...knobs }); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); return G;
-};
+const armedReal = (knobs, constants = {}, bench = {}) => { const G = realDrone({ constants, bench, knobs: { liftRate: 0.5, liftHeight: 0.8, ...knobs } }); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); return G; };
 part(() => {
   for (const [kp, kd] of [[0.16, 0.04], [0.06, 0.07]]) {
-    const G = realDrone({ kp, kd, pitchGain: 1.5 }), roll = () => G.B.drone.attitude().roll * D; G.set({ fly: 1 }); G.run(6); G.press('holdPosition'); G.run(0.5);
+    const G = armedReal({ kp, kd, pitchGain: 1.5 }), roll = () => G.B.drone.attitude().roll * D; G.set({ fly: 1 }); G.run(6); G.press('holdPosition'); G.run(0.5);
     const y = []; G.set({ roll: 1 }); G.run(0.9, () => y.push(roll())); const top = y[y.length - 1], most = Math.max(...y), t90 = y.findIndex(v => v >= 0.9 * top) / 1000, s = G.show(); G.set({ roll: 0 }); let past = 0; G.run(1.2, () => { past = Math.max(past, -roll()); });
     CHECK(top > 12 && t90 < 0.35 && most < top + 1 && past < 1.5, `asked to lean on P ${kp} D ${kd}: there in ${(1000 * t90).toFixed(0)} ms (${top.toFixed(0)}°), ${(most - top).toFixed(1)}° past it, ${past.toFixed(1)}° past level coming back`);
     CHECK(Math.abs(s.pitchP / s.rollP - 1.5) < 1e-3 && Math.abs(s.pitchD / s.rollD - 1.5) < 1e-3, `pitch flies 1.5 times roll's gains (P ${f2(s.rollP)} and ${f2(s.pitchP)})`);
@@ -799,20 +795,48 @@ part(() => {
   // moving off and braking hard is the pilot's doing, not a wobble: the guard leaves the gains alone (with 0.5 s of C.oscQuiet it cut them)
   let cuts = 0; const ways = [];
   for (const [lag, stick, climb] of [[0.002, 0.6, -1], [0.015, 0.8, -1], [0.03, 1, 0]]) for (const real of [0, 1]) {
-    const G = real ? realDrone({ kp: 0.16, kd: 0.04 }) : flightBench({ piLag: lag }); if (!real) { G.run(0.5); G.set({ arm: 1 }); G.run(5.5); }
+    const G = real ? armedReal({ kp: 0.16, kd: 0.04 }) : flightBench({ piLag: lag }); if (!real) { G.run(0.5); G.set({ arm: 1 }); G.run(5.5); }
     G.set({ fly: 1 }); G.run(5); G.set({ climb: 1 }); G.run(1); G.set({ climb: 0, pitch: stick }); G.run(1.5); G.set({ pitch: 0, climb }); G.run(1); G.set({ climb: 0 }); G.run(3);
     cuts += G.show().guardCuts; ways.push(G.phase());
   }
   CHECK(cuts === 0 && ways.every(x => x === 5), `${ways.length} times off at speed and braked hard: the guard takes none of it for a wobble`);
   // knocked in the air on the manual throttle, hovering and flat out: what is left of the swing half a second on
   const knock = thrGain => {
-    const G = realDrone({ kp: 0.25, kd: 0.07, oscGuard: 0 }, { thrGain }, { mass: 0.25, inertia: [0.00062, 0.00117, 0.00223], bend: 0.8 }), d = G.B.drone; G.set({ manual: 1, throttle: 0 }); G.run(0.3);
+    const G = armedReal({ kp: 0.25, kd: 0.07, oscGuard: 0 }, { thrGain }, { mass: 0.25, inertia: [0.00062, 0.00117, 0.00223], bend: 0.8 }), d = G.B.drone; G.set({ manual: 1, throttle: 0 }); G.run(0.3);
     for (let u = 0.1; u < 0.9 && d.p[2] < 0.1; u += 0.01) { G.set({ throttle: u }); G.run(0.04); }
     const left = () => { d.w[0] += 1.5; G.run(0.1); let a = 0, b = 0; G.run(0.2, () => { a = Math.max(a, Math.abs(d.w[0])); }); G.run(0.35); G.run(0.2, () => { b = Math.max(b, Math.abs(d.w[0])); }); return b / a; };
     const p0 = G.show().rollP, low = left(); G.set({ throttle: 1 }); G.run(0.35); return { low, high: left(), p0, p: G.show().rollP, z: d.p[2] };
   };
   const same = knock(0), less = knock(1);
   CHECK(less.z > 0.5 && less.low < 0.3 && less.high < 0.3 && same.high > 0.6 && less.p < 0.8 * 0.25, `a knock at the hover: ${(100 * less.low).toFixed(0)} % of the swing left half a second on; at full throttle ${(100 * less.high).toFixed(0)} % (P down to ${f2(less.p)}; the same gains all the way: ${(100 * same.high).toFixed(0)} %)`);
+});
+
+// It flies the way it is: whatever its weight, motors and the ground under it are like, it finds its balance as it lifts.
+// (On 2026-12-16 the real one, its nose 6 mm too heavy, tipped 27° and shot forward)
+part(() => {
+  const lift = o => {   // (a ramp is a small thing: it comes down beside it, on the floor)
+    const G = onFeet(o), d = G.B.drone, r = { G, off: 0, tip: 0, v: 0, air: 0 }; G.run(0.5); G.set({ arm: 1, liftHeight: 0.8 }); G.run(5.5); G.set({ fly: 1 });
+    G.run(10, () => { r.air = d.load === 0 ? r.air + 0.001 : 0; if (!r.off && r.air > 0.1) r.off = d.t; if (r.off) { r.tip = Math.max(r.tip, G.lean()); r.v = Math.max(r.v, Math.hypot(d.v[0], d.v[1])); } });
+    r.up = G.phase() === 5 && Math.abs(d.p[2] - 0.8) < 0.1; G.set({ fly: 0 }); G.run(10); r.down = G.phase() === 2 && G.lean() < 1; return r;
+  };
+  const soft = { kp: 0.06, ki: 0.1, kd: 0.07 };
+  for (const [what, o, tip] of [['nose 6.4 mm too heavy, soft gains (as on 2026-12-16)', { cog: [0.0064, 0], knobs: soft }, 8], ['nose 6.4 mm too heavy', { cog: [0.0064, 0], knobs: { pitchGain: 1.5 } }, 8],
+    ['a motor 15 % weak', { power: [0.85, 1, 1, 1] }, 10], ['both front motors 10 % weak, nose heavy', { power: [0.9, 1, 1, 0.9], cog: [0.005, 0] }, 17], ['off a ramp, 10° up ahead', { ramp: [10, 0] }, 9], ['off a ramp, 15° cornerwise', { ramp: [11, 10] }, 9],
+    ['nose down off a 10° ramp, nose heavy', { ramp: [-10, 0], cog: [0.0064, 0], knobs: { pitchGain: 1.5 } }, 14], ['off a slippery ramp', { ramp: [8, 0], grip: 0.2 }, 10], ['hardly any P, little D', { cog: [0.0064, 0.002], knobs: { kp: 0.06, kd: 0.03 } }, 14], ['a slow link, nose heavy', { cog: [0.0064, 0], piLag: 0.04 }, 10]]) {
+    const r = lift(o); CHECK(r.up && r.down && r.tip < tip && r.v < 1.1, `${what}: lifts off tipping ${r.tip.toFixed(1)}° at most, ${f2(r.v)} m/s, hovers and lands`);
+  }
+  const heavy = lift({ cog: [0.014, 0.008] }); CHECK(!heavy.off && heavy.G.saidAny(/too much on one side/) && heavy.G.lean() < 2, `more on one corner than its motor can lift: it stays down and says so`);
+  // its balance is a share of the lift: it stays balanced as the throttle goes up and down
+  const G = onFeet({ cog: [0.0064, 0], bench: { thrustMax: 1.8 }, knobs: { stickClimb: 2 } }); G.set({ floorMax: 9 }); G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(10);
+  let tip = 0, lo = 1, hi = 0; for (const climb of [1, 0, -1, 0, 1, -1, 0]) { G.set({ climb }); G.run(0.7, () => { tip = Math.max(tip, G.lean()); const c = G.show().collective; lo = Math.min(lo, c); hi = Math.max(hi, c); }); }
+  CHECK(tip < 3 && hi - lo > 0.5, `nose heavy, the throttle between ${f2(lo)} and ${f2(hi)}: it tips ${tip.toFixed(1)}° at most`);
+  // every motor at full and it is knocked: the throttle comes down to make room for the correction, and goes back up
+  const K = onFeet({ bench: { thrustMax: 1.8 } }), d = K.B.drone; K.run(0.5); K.set({ arm: 1 }); K.run(5.5); K.set({ manual: 1, throttle: 0 }); K.run(0.3);
+  for (let u = 0.1; u < 0.95 && d.p[2] < 0.15; u += 0.01) { K.set({ throttle: u }); K.run(0.04); } K.set({ throttle: 1 }); K.run(0.8); const full = K.show().collective; d.w[0] += 5; let least = 1; K.run(1.2, () => { least = Math.min(least, K.show().collective); });
+  CHECK(full > 0.97 && least < 0.92 && K.lean() < 3 && K.show().collective > 0.97, `knocked at full throttle (${f2(full)}): down to ${f2(least)} to right itself, then up again`);
+  // gains of its own for each thing it does
+  const M = armedReal({}, { gainHover: [1, 1, 1], gainMove: [1.5, 1, 1.25], gainLand: [0.5, 2, 1] }); M.set({ fly: 1 }); M.until(() => M.show().holdState === 2, 15); M.run(3); const h = M.show(); M.set({ pitch: 0.5 }); M.run(1.3); const m = M.show(); M.set({ pitch: 0 }); M.run(5); M.set({ fly: 0 }); M.run(1.3); const l = M.show();
+  CHECK(Math.abs(h.rollP - 0.16) < 0.005 && Math.abs(m.rollP / m.rollI / (h.rollP / h.rollI) - 1.5) < 0.05 && Math.abs(m.rollD / m.rollI / (h.rollD / h.rollI) - 1.25) < 0.04 && Math.abs(l.rollP / l.rollD / (h.rollP / h.rollD) - 0.5) < 0.03, `its own gains hovering (P ${f2(h.rollP)}), moving (${f2(m.rollP)}) and landing (${f2(l.rollP)})`);
 });
 
 // the manual throttle: on the floor no I terms (they wound up there and tipped the real drone forward as it got

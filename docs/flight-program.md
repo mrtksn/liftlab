@@ -183,7 +183,7 @@ Returning to armed idle commands idle on all four outputs in the same step of th
 The Pi tells the ESP32 what to do with the motors through two knobs:
 - `cmd`:
   - 0 stopped
-  - 2 lifting off (level held, no I terms)
+  - 2 lifting off (level held; the I terms once it has come loose)
   - 3 flying (level held, at the collective `col`)
   - 4 plus a base-3 digit for each motor (motor 1 the lowest digit): 0 stop pulse, 1 `idle`, 2 `col`. This is
     arming, idling and the motor test. 4 is all stopped, 44 all at `col`.
@@ -333,8 +333,8 @@ The ToF reads nothing under `rangeMin` (0.5 m). The camera's flow is poor close 
 metre is flown on the IMU alone:
 
 1. **Spool.** The throttle jumps to just under the hover: `spoolThr` (30 %) the first time, `spoolFrac` (75 %) of
-   the hover learned last time after that. Then it rises at `liftRate` a second. Level is held, with no I terms
-   yet, so a tilted floor doesn't wind them up.
+   the hover learned last time after that. Then it rises at `liftRate` a second. Level is held, with no I
+   terms while it just stands there (a tilted floor would wind them up); once it comes loose it finds its balance ([staying level](#staying-level)).
 2. **Off the ground.** It has risen once the height on the accelerometer passes `liftH` (4 cm) and the climb rate
    passes `liftV` (0.12 m/s). The hover throttle is learned from that moment, and goes on being learned in flight (`hoverLearn`). The throttle that lifted it, less what
    was added during the rise (`liftLag`), corrected for the upward acceleration, is the hover. With no rise by
@@ -359,17 +359,40 @@ overshoot (0.79 m, climbing at most 0.45 m/s). The second lift-off is quicker (a
 ## Staying level
 
 The ESP32 keeps it level with P, I and D (Tuning, Level). Too much of them swings, whatever the drone is doing, because the
-motors answer late. So the gains don't go up for a manoeuvre: that would only swing in the manoeuvre. Three things instead:
+motors answer late. What else it does:
 
 | | what it does | set it |
 |---|---|---|
 | a lean asked for | goes there at `leanQuick` (1/s), and the D works against the turn it has beyond that one: the motors are pushed at once. It goes round no loop, so it makes no swing | constant `leanQuick`, 20 |
-| near full throttle | a motor answers more there: the gains come down as the throttle goes past the hover's | constants `thrGain` (0: off), `thrLeast` |
+| near full throttle | a motor answers more there: the gains come down as the throttle goes past the hover's (once it has hovered `hoverLearn` s and knows it) | constants `thrGain` (0: off), `thrLeast` |
+| an uneven weight, a weak motor | the I finds the balance, as a **share of the lift**: a weight off the middle takes as much more from the motors on its side as all of them carry. So it stays right as the throttle goes up and down | slider I |
+| no room left | at full throttle the throttle comes down by what the correction needs, then goes back up: level comes before height | |
+| each thing it does | its own P, I and D, as multiples of the sliders': hovering, moving (a stick, a command, braking), landing | constants `gainHover`, `gainMove`, `gainLand`: [P, I, D] |
 | pitch | roll's gains times this: the axis that is heavier to turn takes more | slider **Pitch, times roll** |
 
 On the bench set up as the real drone (measured in flight, 2026-12-16), with P 0.16 and D 0.04: a 15° lean takes 0.17 s
 (0.55 s before), and it wanders less in a draught. At full throttle a knock is gone in half a second, where the same gains
 all the way keep swinging. Auto-tune's gains are its own for each axis: **Pitch, times roll** leaves them alone.
+
+**Lifting off it finds its balance, the way it is.** The throttle goes up steadily (`liftRate`), and the low side gets more of
+it. Nothing is learned while it just stands there: that would only wind up against the ground. Once it has come loose (it leans
+`looseBy` from how it stood), a strong I finds the push that keeps it level, until `liftGainFor` s after it is off the ground,
+and fades over as long again. P is then at least `liftP` (6) times D, and I at least `liftI` (6) times that: from the D, which is what keeps it calm, so soft sliders
+lift off well too. Until it holds its place it brakes the speed its leaning gave it (`liftBrake`).
+
+On the bench, on feet, set up as the real drone:
+
+| | before | now |
+|---|---|---|
+| nose 6.4 mm too heavy, P 0.06 (the flight of 2026-12-16, 13:29) | tips 33°, 8 m/s | 5°, 0.3 m/s |
+| a motor 15 % weak | 16°, 4 m/s | 5°, 0.5 m/s |
+| off a ramp, 10° | 12°, 0.9 m/s | 4°, 0.5 m/s |
+| nose 6.4 mm too heavy, the throttle up and down hard | 10° | 2° |
+
+Where the weight really sits shows on Ground → Telemetry → **Airframe** (`js/balance.js`): the middle of the motors' thrusts while
+it flies, also in a flight log played again. It moves from flight to flight when the battery does; a weak motor shows there too.
+
+What it can't do: lift a corner that needs more than its motor has. It then stays down and says so ("too much on one side?").
 
 That drone wobbled on roll 7.7 times a second with P 0.25 and D 0.08. The D did it: a swing of 5 a second or more wants less D.
 
@@ -479,6 +502,7 @@ I kept, level all the while.
 - position hold with late, noisy frames and a draught (`roughAir`), also with slow motors, a slow link and auto-tuned gains
 - the camera held up as on a real flight, gone, back, or mounted 90° off (`frameGate`, `cameraTurned`)
 - the sticks at full, with a low agility, and on soft level gains
+- its lift-off on its feet: heavy on one side, with weak motors, off ramps, on soft gains and a slow link
 - a drone that answers as the real one: how soon it leans, pitch's own gain, a knock at the hover and at full throttle
 - a cable that carries half its weight at lift-off
 - a 15 ms delay each way between the Pi and the ESP32 (`flightBench({ piLag })`)

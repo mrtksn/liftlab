@@ -24,6 +24,9 @@ const BENCH_DEFAULT = {
   esc: { min: 1000, max: 2000, armS: 1.0 },   // [µs]; an ESC runs only after armS seconds at its minimum pulse
   imu: [1, 0, 0, 0, 1, 0, 0, 0, 1],   // the chip's axes from the body's (row by row): chip = M · body
   gyroNoise: 0.003, accNoise: 0.05, gyroBias: [0.002, -0.001, 0.0005],   // [rad/s], [m/s²], [rad/s]
+  // (c.legs { x, y, h, grip }: it stands on four feet, so far ahead and to the side of the motors' middle and so far below
+  // [m], that grip (0.6 of the load); left out, the ground holds it level. With feet: ramp [ahead, left], the wedge it
+  // starts on [degrees]. cog [ahead, left]: the weight off the motors' middle [m]. A motor's power: 1, or what it has left)
   baroNoise: 0.32, baroDrift: 0.05,   // [m] one reading's (the GY-87's as measured, 2026-12-16); [m in a second] how it wanders
   boxes: [],                          // what stands on the floor: { x, y, w, d, h } [m], its middle, along x, along y, its height
   mag: null,                          // a compass: { field: [x, y, z] the earth's [µT, the room's axes: x north-ish, z up], noise [µT], hz }
@@ -67,12 +70,42 @@ class BenchDrone {
     this.t = 0; this.baroT = 0; this.baroOff = 0; this.seed2 = 7; this.baro = null; this.baroNew = 0; this.ropeTaut = 0;
     this.flowT = -1; this.flow = new Array(12).fill(0); this.saw = [0, 0, 0]; this.grew = this.zoom = 0;
     this.magT = -1; this.mag = null; this.magAdd = [0, 0, 0];   // (magAdd: a disturbance in the drone's axes [µT], for tests)
-    benchSeed = 1;
+    benchSeed = 1; this.load = 0; if (this.cfg.legs) this.stand();
   }
   // (the barometer's wander and the camera's growth have their own noise: the other sensors' stays as it was without them)
   gauss2() { const r = () => (this.seed2 = ((this.seed2 ?? 7) * 1664525 + 1013904223) >>> 0) / 4294967296; return Math.sqrt(-2 * Math.log(r() + 1e-10)) * Math.cos(2 * Math.PI * r()); }
   // The floor's height at a place: the top of a box there, else 0
   floor(x, y) { let h = 0; for (const b of this.cfg.boxes || []) if (Math.abs(x - b.x) <= b.w / 2 && Math.abs(y - b.y) <= b.d / 2) h = Math.max(h, b.h); return h; }
+  // Its feet [m, from the weight's middle] and the motors seen from there: the weight sits c.cog [ahead, left] of the motors' middle
+  feet() { const c = this.cfg, L = c.legs, o = c.cog || [0, 0]; return [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => [a * L.x - o[0], b * L.y - o[1], -L.h]); }
+  // The ground under a foot: the boxes, or the wedge it starts on (c.ramp [ahead, left], degrees it rises that way; 0.3 m
+  // across, its lowest corner on the floor)
+  ground(x, y) {
+    const r = this.cfg.ramp, h = this.floor(x, y); if (!r || Math.abs(x) > 0.15 || Math.abs(y) > 0.15) return h;
+    const a = Math.tan(r[0] / 57.29578), b = Math.tan(r[1] / 57.29578); return Math.max(h, 0.15 * (Math.abs(a) + Math.abs(b)) + a * x + b * y);
+  }
+  // Set down on its feet, along the ramp
+  stand() {
+    const r = this.cfg.ramp || [0, 0]; this.q = bq.norm(bq.euler(Math.atan(Math.tan(r[1] / 57.29578)), -Math.atan(Math.tan(r[0] / 57.29578)), 0));
+    const R = bq.mat(this.q), low = this.feet().map(f => { const a = m3vb(R, f); return this.ground(a[0], a[1]) - a[2]; });
+    this.p[2] = Math.max(...low); this.grip = [null, null, null, null];
+  }
+  // What the ground does to its feet (c.legs): a stiff spring under each that touches, and grip up to c.legs.grip of the
+  // load. Adds to acc and tau: it tips about the feet that still stand while the others are off the ground.
+  stands(R, acc, tau) {
+    const c = this.cfg, k = 1500, kd = 20, kt = 1500, mu = c.legs.grip ?? 0.6; this.load = 0;
+    this.feet().forEach((f, i) => {
+      const at = m3vb(R, f), wr = m3vb(R, [this.w[1] * f[2] - this.w[2] * f[1], this.w[2] * f[0] - this.w[0] * f[2], this.w[0] * f[1] - this.w[1] * f[0]]);
+      const x = [this.p[0] + at[0], this.p[1] + at[1], this.p[2] + at[2]], v = [this.v[0] + wr[0], this.v[1] + wr[1], this.v[2] + wr[2]];
+      const deep = this.ground(x[0], x[1]) - x[2]; if (deep <= 0) { this.grip[i] = null; return; }
+      const N = Math.max(0, k * deep - kd * v[2]); this.load += N;
+      // (grip: it holds where it stands, and slides once that takes more than the load allows)
+      const g = this.grip[i] || (this.grip[i] = [x[0], x[1]]); const F = [-kt * (x[0] - g[0]) - 8 * v[0], -kt * (x[1] - g[1]) - 8 * v[1], N];
+      const pull = Math.hypot(F[0], F[1]); if (pull > mu * N) { const s = mu * N / pull; F[0] *= s; F[1] *= s; g[0] = x[0] + F[0] / kt; g[1] = x[1] + F[1] / kt; }
+      for (let j = 0; j < 3; j++) acc[j] += F[j] / c.mass;
+      const b = m3tvb(R, F); tau[0] += f[1] * b[2] - f[2] * b[1]; tau[1] += f[2] * b[0] - f[0] * b[2]; tau[2] += f[0] * b[1] - f[1] * b[0];
+    });
+  }
   // Where the camera and the rangefinder look: how far along the beam straight out of its belly to what is there [m]
   beam(R) {
     const p = this.p, top = p[2] / Math.max(0.1, R[8]); let far = top;
@@ -85,7 +118,7 @@ class BenchDrone {
   // The outputs for this step (µs per channel; missing: no pulse), then dt of physics.
   step(us, dt) {
     const c = this.cfg, g = 9.81, n = c.motors.length;
-    let F = 0; const tau = [0, 0, 0];
+    let F = 0; const tau = [0, 0, 0], cog = c.cog || [0, 0];
     for (let i = 0; i < n; i++) {
       const u0 = us[i]; this.us[i] = u0 ?? 0;
       // an ESC runs once it has had its minimum pulse for armS (and forgets that without pulses)
@@ -93,11 +126,12 @@ class BenchDrone {
       else if (u0 <= c.esc.min + 25) this.escArm[i] += dt;
       const armed = this.escArm[i] >= c.esc.armS;
       const u = armed ? Math.min(1, Math.max(0, (u0 - c.esc.min) / (c.esc.max - c.esc.min))) : 0;
-      const Tw = c.thrustMax * ((1 - c.bend) * u + c.bend * u * u);
+      const Tw = c.thrustMax * (c.motors[i].power ?? 1) * ((1 - c.bend) * u + c.bend * u * u);
       this.T[i] += (Tw - this.T[i]) * Math.min(1, dt / c.lag);
       const m = c.motors[i], T = this.T[i];
-      F += T; tau[0] += m.y * T; tau[1] -= m.x * T; tau[2] += m.s * c.yawDrag * T;
+      F += T; tau[0] += (m.y - cog[1]) * T; tau[1] -= (m.x - cog[0]) * T; tau[2] += m.s * c.yawDrag * T;
     }
+    const push = [0, 0, 0]; if (c.legs) this.stands(bq.mat(this.q), push, tau);
     const J = c.inertia, w = this.w;
     const Jw = [J[0] * w[0], J[1] * w[1], J[2] * w[2]];
     const gyro = [w[1] * Jw[2] - w[2] * Jw[1], w[2] * Jw[0] - w[0] * Jw[2], w[0] * Jw[1] - w[1] * Jw[0]];
@@ -105,6 +139,7 @@ class BenchDrone {
     this.q = bq.norm(this.q.map((x, i) => x + 0.5 * bq.mul(this.q, [0, ...this.w])[i] * dt));
     const R = bq.mat(this.q), up = m3vb(R, [0, 0, F / c.mass]);
     const acc = [up[0] - 0.1 * this.v[0] / c.mass, up[1] - 0.1 * this.v[1] / c.mass, up[2] - g - 0.1 * this.v[2] / c.mass];
+    for (let k = 0; k < 3; k++) acc[k] += push[k];
     // the rope: from the ground under where it started, no further than its length
     this.ropeTaut = 0;
     if (c.rope && c.rope.on) {
@@ -118,9 +153,9 @@ class BenchDrone {
     }
     const v0 = this.v.slice();
     for (let k = 0; k < 3; k++) { this.v[k] += acc[k] * dt; this.p[k] += this.v[k] * dt; }
-    // the ground: it stands on it, level, until the thrust lifts it
+    // the ground: it stands on it, level, until the thrust lifts it (with c.legs: on its feet, above)
     const floor = this.floor(this.p[0], this.p[1]);
-    if (this.p[2] <= floor) {
+    if (!c.legs && this.p[2] <= floor) {
       this.p[2] = floor; if (this.v[2] < 0) this.v[2] = 0;
       if (F < c.mass * g) {
         this.v[0] *= 1 - Math.min(1, 20 * dt); this.v[1] *= 1 - Math.min(1, 20 * dt);
