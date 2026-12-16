@@ -151,7 +151,7 @@ class BenchDrone {
       const saw = this.saw[2] > 0 ? this.saw : [0, 0, 1];
       this.saw = [0, 0, 0]; this.zoom = saw[2] ? this.grew / saw[2] + (c.zoomNoise ?? 0.03) * this.gauss2() : 0; this.grew = 0;
       this.flow = c.flow && range >= (c.flow.minRange ?? 0.05) && range <= 2.5 && R[8] > 0
-        ? [1, this.t, saw[0] / saw[2], saw[1] / saw[2], ...gyro, 0, 0, 0, range, c.flow.quality ?? 1]
+        ? [1, this.t, saw[0] / saw[2] + (c.flow.creep?.[0] || 0), saw[1] / saw[2] + (c.flow.creep?.[1] || 0), ...gyro, 0, 0, 0, range, c.flow.quality ?? 1]
         : new Array(12).fill(0);
     }
     // The compass, as the flight controller gives it: the drone's axes [µT], hz times a second (between, the last one)

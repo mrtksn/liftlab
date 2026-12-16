@@ -2,7 +2,7 @@
 // The links between the ground and the drone's Pi. The design has a list of them (computers().links), first the one
 // to use when several are up: each carries the same things (runner/link), so the drone flies over whichever is there.
 // What a slow one carries is its own choice: how often the telemetry comes (hz, 0: as it's made), the program's log
-// lines (logs), and programs and flight logs (files). Commands and the panel's knobs always go, before the rest.
+// lines (logs), programs and flight logs (files), and the downward camera's pictures (pictures, over Wi-Fi: space.js). Commands and the panel's knobs always go, before the rest.
 // LiftLab's own list: defaults/settings.json. Ground → Links shows and edits it.
 //
 //   port     the radio's port on the drone's Pi (the nRF24L01: its SPI device, and ce its CE GPIO)
@@ -40,7 +40,7 @@ function fixLinks(list) {
   const was = Array.isArray(list) ? list.filter(l => l && LINK_KINDS[l.kind]) : [], kinds = [...new Set([...was, ...LINKS_DEFAULT].map(l => l.kind))];
   return kinds.map(kind => {
     const d = LINKS_DEFAULT.find(l => l.kind === kind), o = was.find(l => l.kind === kind) || {}, out = { ...d };
-    for (const k of ['on', 'logs', 'files']) if (typeof o[k] === 'boolean') out[k] = o[k];
+    for (const k of ['on', 'logs', 'files', 'pictures']) if (k in d && typeof o[k] === 'boolean') out[k] = o[k];
     if (LINK_HZ.some(([v]) => v === o.hz)) out.hz = o.hz;
     for (const s of LINK_KINDS[kind].settings) if (s.options.some(([v]) => v === +o[s.key])) out[s.key] = +o[s.key];
     for (const k of ['port', 'ground']) if (k in d && linkPortOk(o[k])) out[k] = o[k];

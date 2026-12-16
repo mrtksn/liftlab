@@ -4,7 +4,7 @@
 require('./lib.js');
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { flightBench } = require('./flight_pi_bench.js');
-vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'space.js'), 'utf8'), { filename: 'space.js' });
+for (const f of ['floor-match.js', 'space.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const { spaceNew, spaceStep, spaceBack, spaceCut, spacePi, heightNow } = vm.runInThisContext('({ spaceNew, spaceStep, spaceBack, spaceCut, spacePi, heightNow })');
 let bad = 0; const CHECK = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) bad++; };
 

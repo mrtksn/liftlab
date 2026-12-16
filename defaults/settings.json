@@ -17,7 +17,7 @@
     { "label": "Compare", "act": "compare" }
   ],
   "links": [
-    { "kind": "wifi", "on": true, "hz": 0, "logs": true, "files": true },
+    { "kind": "wifi", "on": true, "hz": 0, "logs": true, "files": true, "pictures": true },
     { "kind": "elrs", "on": false, "hz": 5, "logs": false, "files": false, "rate": 250, "ratio": 4, "power": 100, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
     { "kind": "espnow", "on": false, "hz": 25, "logs": true, "files": true, "channel": 1, "lr": 0, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
     { "kind": "ble", "on": false, "hz": 10, "logs": true, "files": true, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },

@@ -35,7 +35,7 @@ Times are in seconds from the log's start, as the Pi heard each thing.
 
 **Replay** plays a log in the simulator, with the bar over the view to pause and jump. It disconnects from the drone first.
 
-- **As it flew:** the 3D drone, airframe, gauges, charts, the Control tab and the camera's picture show the log.
+- **As it flew:** the 3D drone, airframe, gauges, charts, the Control tab and the camera's picture show the log; Surroundings stitches the floor from the pictures, as it does live.
   The attitude is reckoned as on the live link. The height is the rangefinder's, or the barometer's where that reads
   nothing. The position is integrated from the flow camera, so it drifts; without good flow it stays where it was.
 - **Fly its inputs:** the simulated drone gets the same switches, sliders, buttons, Run and Stop at the same moments,

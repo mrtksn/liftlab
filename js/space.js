@@ -71,22 +71,94 @@ function heightNow(s) {
   return s?.baro ?? s?.height;
 }
 
+// Where the drone was at a moment (ms of the pictures' clock), from the samples kept around it; null: not known well enough
+function spacePose(s, ms) {
+  const m = s.goals?.map, a = s.attitude, D = Math.PI / 180; if (!m || !a || !(m.x !== 0 || m.y !== 0 || m.above !== 0)) return null;
+  const r = (a.roll || 0) * D, p = (a.pitch || 0) * D, g = s.gyro || [0, 0, 0], v = s.goals.speed;
+  const yaw = (m.yaw ?? a.yaw ?? 0) * D, h = s.goals.hold === undefined || s.goals.hold === 2 ? s.goals.place : null, c = Math.cos(yaw), q = Math.sin(yaw);
+  return { ms, t: ms / 1000, spot: h ? [m.x - c * h.forward + q * h.left, m.y - q * h.forward - c * h.left] : null, x: m.x, y: m.y, above: m.above, floor: m.floor, even: Math.abs(m.near - m.floor) < 0.1 && m.seen > 0, yaw, up: [-Math.sin(p), Math.cos(p) * Math.sin(r)], turn: Math.hypot(...g) * D, speed: v ? Math.hypot(v.forward, v.left) : 0 };
+}
+function spaceAt(ring, ms) {
+  const after = (a, b) => (a - b) | 0; let k = ring.length - 1; if (k < 1 || after(ring[k].ms, ms) < 0) return null;
+  while (k > 0 && after(ring[k].ms, ms) > 0) k--;
+  const A = ring[k], B = ring[k + 1] || A, gap = after(B.ms, A.ms); if (after(ms, A.ms) < 0 || gap > 250) return null;
+  const u = gap > 0 ? after(ms, A.ms) / gap : 0, mix = (a, b) => a + (b - a) * u, turn = Math.atan2(Math.sin(B.yaw - A.yaw), Math.cos(B.yaw - A.yaw));
+  if (Math.hypot(B.x - A.x, B.y - A.y) > 0.6) return null;   // (its map was put right meanwhile, or it started again)
+  return { t: ms / 1000, spot: B.spot, x: mix(A.x, B.x), y: mix(A.y, B.y), above: mix(A.above, B.above), floor: B.floor, even: A.even && B.even, yaw: A.yaw + turn * u, up: [mix(A.up[0], B.up[0]), mix(A.up[1], B.up[1])], turn: Math.max(A.turn, B.turn), speed: Math.max(A.speed, B.speed) };
+}
+
 /* ── the page's: the drone connected, or the simulated one ── */
-const SPACE_NOW = { P: spaceNew(), asked: 0, deaf: false };   // deaf: the Pi's software is older than `space`
+const SPACE_NOW = { P: spaceNew(), asked: 0, deaf: false, F: floorNew(), ring: [], pics: [], part: null, says: null, saysT: -1e9 };   // deaf: the Pi's software is older than `space`. F: the stitched floor (floor-match.js)
+const SPACE_PIC = { w: 80, hz: 3 };   // (four datagrams each: on a Wi-Fi that loses some, small ones arrive whole; they match as well as ones twice as wide)
+// The pictures, live, for as long as a page asks (runner/pi/cam_live.h): said with each hello, when the link is to carry them
+const spaceWatch = () => { if (DL.info?.flags & 256 && dlLink().pictures) dlRaw(new Uint8Array([0x76, SPACE_PIC.hz, SPACE_PIC.w, 0])); };
+// A piece of a picture ('V'): the whole of it once all are here; one with a piece lost is left
+function spacePiece(b, dv) {
+  if (b.length < 13) return; const k = b[1], n = b[2], ms = dv.getUint32(4, true), id = dv.getUint32(8, true); let W = SPACE_NOW.part;
+  if (!W || W.id !== id || W.n !== n) W = SPACE_NOW.part = { id, n, got: 0, d: [] };
+  if (!W.d[k]) { W.d[k] = b.slice(12); W.got++; } if (W.got < n) return;
+  SPACE_NOW.part = null; const all = new Uint8Array(W.d.reduce((a, d) => a + d.length, 0)); let at = 0; for (const d of W.d) { all.set(d, at); at += d.length; }
+  const v = new DataView(all.buffer), w = v.getUint16(0, true), h = v.getUint16(2, true), f = i => v.getFloat32(4 + 4 * i, true); if (!w || !h || all.length !== 52 + w * h) return;
+  spacePicture({ w, h, level: f(2), rad: [f(3), f(4)], M: [f(5), f(6), f(7), f(8)], pos: [f(9), f(10), f(11)], grey: all.subarray(52) }, ms);
+}
+// A picture taken at ms: matched once the telemetry of that moment is here
+function spacePicture(p, ms) { const Q = SPACE_NOW.pics; Q.push({ p, ms }); if (Q.length > 4) Q.shift(); spaceLook(); }
+// The gauge's word on it, while pictures come
+function spaceMatch() {
+  const r = SPACE_NOW.says; if (!r || performance.now() / 1000 - SPACE_NOW.saysT > 5) return undefined;
+  return r.what === 'match' ? `±${Math.round(100 * r.sure)} cm` : { new: 'New floor', plain: 'Plain floor', unsure: 'Unsure', moving: 'Too quick', high: 'Too high or low', uneven: 'Uneven floor' }[r.what];
+}
+function spaceLook() {
+  const N = SPACE_NOW, last = N.ring[N.ring.length - 1];
+  while (N.pics.length && last && ((last.ms - N.pics[0].ms) | 0) >= 0) {
+    const { p, ms } = N.pics.shift(), A = spaceAt(N.ring, ms); if (!A) continue;
+    const r = A.even ? floorStep(N.F, p, A) : { what: 'uneven' }; N.says = r; N.saysT = performance.now() / 1000;
+    const fix = floorFix(N.F, r, A.t); if (fix && !TELEMETRY.source.log) spaceSay(`space fix ${fix.x.toFixed(3)} ${fix.y.toFixed(3)} 0 ${fix.sure.toFixed(3)}`);
+  }
+}
 function spaceSay(line) {
   if (typeof droneOn === 'function' && droneOn()) { if (!SPACE_NOW.deaf && dlCommand(line)) SPACE_NOW.asked++; return; }
-  const pi = brt?.rt?.pi; if (pi) { const v = line.split(' ').slice(2).map(Number); for (let i = 0; i + 2 < v.length; i += 3) (pi.tiles ||= []).push(v.slice(i, i + 3)); }
+  const pi = brt?.rt?.pi; if (pi) { const v = line.split(' ').slice(2).map(Number); if (line.startsWith('space fix')) pi.fix = v; else for (let i = 0; i + 2 < v.length; i += 3) (pi.tiles ||= []).push(v.slice(i, i + 3)); }
 }
 // Its answers, kept from the card's list: true when it was one
 function spaceHears(reply) {
-  if (/^space: \d+ pieces of floor taken/.test(reply)) return true;
+  if (/^space: (\d+ pieces of floor taken|fix taken)/.test(reply)) return true;
   if (!SPACE_NOW.asked || !reply.startsWith('? status')) return false;
   SPACE_NOW.asked = 0; SPACE_NOW.deaf = true; return true;
 }
+// The simulated drone's camera: the world from where its flow sensor sits, small and grey as dfb_flow makes it, with a grain
+// on it (the world's own floor is plain; as much of it as the world's setting Floor texture says)
+const SPACE_SIM = { rt: null, cam: null, next: 0, d: null };
+function spaceGrain(x, y) {
+  const H = (i, j, k) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) + k * 974711 | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+  const N = (x, y, k) => { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), w = b * b * (3 - 2 * b); return (H(i, j, k) * (1 - u) + H(i + 1, j, k) * u) * (1 - w) + (H(i, j + 1, k) * (1 - u) + H(i + 1, j + 1, k) * u) * w - 0.5; };
+  return N(x / 0.05, y / 0.05, 1) + 0.8 * N(x / 0.17, y / 0.17, 2);
+}
+function spaceSimPicture(s) {
+  const X = SPACE_SIM, F = typeof est !== 'undefined' && est.drv?.flow; if (s.time < X.next - 1) X.next = 0;
+  if (!F || s.time < X.next || typeof renderer === 'undefined' || !SPACE_NOW.P.up) return; X.next = s.time + 1 / SPACE_PIC.hz;
+  const w = SPACE_PIC.w, h = w * 3 / 4, rad = 1.6 / w, { ps, Rs } = sensorSpot(F.c), M = knownMount(F.c), n = w * h;
+  if (!X.rt) { X.rt = new THREE.WebGLRenderTarget(w, h); X.cam = new THREE.PerspectiveCamera(2 * Math.atan(h / 2 * rad) * 180 / Math.PI, w / h, 0.01, 60); X.d = new Uint8Array(4 * n); }
+  const C = X.cam, col = k => new THREE.Vector3(Rs[k], Rs[3 + k], Rs[6 + k]), was = drone.visible, seed = SPACE_SIM.seed = (SPACE_SIM.seed || 1) + 1 | 0;
+  C.position.set(...ps); C.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(col(0), col(1), col(2))); C.updateMatrixWorld();
+  onboardHideAids(true); drone.visible = false;
+  try { renderer.setRenderTarget(X.rt); renderer.clear(); renderer.render(scene, C); renderer.readRenderTargetPixels(X.rt, 0, 0, w, h, X.d); } finally { renderer.setRenderTarget(null); drone.visible = was; onboardHideAids(false); }
+  const grey = new Uint8Array(n), far = F.range > 0 ? F.range : 1, r = seed * 2654435761 >>> 0; let q = r || 1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const k = 4 * ((h - 1 - y) * w + x), a = (x + 0.5 - w / 2) * rad, b = (h / 2 - y - 0.5) * rad, dz = Rs[6] * a + Rs[7] * b - Rs[8], t = dz < -0.1 ? -far * Rs[8] / dz : 0;
+    q = Math.imul(q, 1664525) + 1013904223 >>> 0;
+    const g = (X.d[k] + 2 * X.d[k + 1] + X.d[k + 2]) / 4 * (1 + 0.6 * envr.texture * spaceGrain(ps[0] + t * (Rs[0] * a + Rs[1] * b - Rs[2]), ps[1] + t * (Rs[3] * a + Rs[4] * b - Rs[5]))) * Math.min(1, envr.light) + 6 * (q / 4294967296 - 0.5);
+    grey[y * w + x] = Math.max(0, Math.min(255, g));
+  }
+  spacePicture({ w, h, level: 1, rad: [rad, rad], M: [M[0], M[1], M[3], M[4]], pos: F.c.pos || [0, 0, 0], grey }, Math.round(s.time * 1000));
+}
 if (typeof TELEMETRY !== 'undefined') TELEMETRY.listeners.add(s => {
-  if (!s) { SPACE_NOW.P = spaceNew(); SPACE_NOW.asked = 0; SPACE_NOW.deaf = false; return; }
-  const C = rtNow()?.C, pi = spacePi(C?.constants), P = spaceStep(SPACE_NOW.P, s, pi);
+  const N = SPACE_NOW; if (!s) { Object.assign(N, { P: spaceNew(), asked: 0, deaf: false, F: floorNew(), ring: [], pics: [], part: null, says: null }); return; }
+  const C = rtNow()?.C, pi = spacePi(C?.constants), was = N.P.up, P = spaceStep(N.P, s, pi);
+  if (P.up && !was) { N.F = floorNew(); N.ring.length = N.pics.length = 0; }   // (another start, another floor)
+  const A = spacePose(s, s.ms ?? Math.round(s.time * 1000)); if (A) { N.ring.push(A); if (N.ring.length > 300) N.ring.splice(0, 100); spaceLook(); }
+  if (TELEMETRY.source === TELEMETRY_SIM) spaceSimPicture(s);
   if (TELEMETRY.source.log || s.time - P.sendT < SPACE.every) return;   // (a log replayed: nobody to tell)
   P.sendT = s.time; for (const l of spaceBack(P, s.time, pi)) spaceSay(l);
 });
-if (typeof module !== 'undefined') module.exports = { SPACE, spaceNew, spaceStep, spaceBack, spaceCut, spacePi, heightNow };
+if (typeof module !== 'undefined') module.exports = { spacePose, spaceAt, SPACE, spaceNew, spaceStep, spaceBack, spaceCut, spacePi, heightNow };

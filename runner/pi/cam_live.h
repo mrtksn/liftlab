@@ -1,0 +1,60 @@
+/*
+ * The downward camera's pictures to the page that listens, live: small grey ones (dfb_flow's, as the flight log gets them),
+ * a few a second. LiftLab stitches the floor from them and sends back where the drone is in it (js/floor-match.js, space_in.h).
+ * Nothing is made or sent unless a page asks, and what doesn't go out at once is dropped: the flight comes first.
+ *
+ * Datagrams on the lab port (lab_tap.h), little-endian:
+ *   to the Pi     'v' HZ W(u16)                  pictures W wide [px], HZ a second, for the next LAB_HOLD s (say it every second); HZ 0: no more
+ *   from the Pi   'V' K N 0 MS FRAME(u32) DATA   piece K of the N of picture FRAME, taken at MS (u32: this computer's clock, as the
+ *                                                records' of 'b'). DATA, put together: u16 w, u16 h; f32 exposure [ms], gain, how much
+ *                                                brightened, rad across and up a pixel at its middle (across < 0: mirrored), the
+ *                                                camera's mount (4: picture right and up → the drone's forward and left; its lens's scale in
+ *                                                it), its place on the drone (3) [m]; then w × h grey bytes, the top row first
+ *
+ * While the flight log keeps pictures too, they are the log's size. Include after lab_tap.h and flow_in.h. runner/pi/test_cam_live.c checks it.
+ */
+#ifndef PI_CAM_LIVE_H
+#define PI_CAM_LIVE_H
+#include <netinet/in.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/socket.h>
+
+#define CAM_LIVE_HZ 10                  /* at most, a second */
+#define CAM_LIVE_W 160                  /* [px] at most */
+#define CAM_LIVE_HEAD 52                /* [bytes] before the grey */
+#define CAM_LIVE_PIECE 1360             /* [bytes] of a picture in a datagram */
+
+typedef struct { int hz, w; double t, next; struct sockaddr_in to; uint8_t d[CAM_LIVE_HEAD + 320 * 240]; unsigned long sent, lost; } cam_live;
+
+/* A page's 'v'. */
+static void cam_live_msg(cam_live *C, const struct sockaddr_in *from, const uint8_t *d, int n, double t) {
+  if (n < 4) return;
+  const int w = d[2] | d[3] << 8;
+  C->hz = d[1] > CAM_LIVE_HZ ? CAM_LIVE_HZ : d[1]; C->w = (w < 32 ? 32 : w > CAM_LIVE_W ? CAM_LIVE_W : w) & ~7; C->to = *from; C->t = t;
+}
+static int cam_live_on(const cam_live *C, double t) { return C->hz > 0 && C->t > 0 && t - C->t < 3.0; }
+/* What to ask dfb_flow for: the live ones' and the flight log's (its width, 0: none). 1, or 0: nothing wanted. */
+static int cam_live_ask(const cam_live *C, double t, int log_w, int log_hz, int *w, int *hz) {
+  const int on = cam_live_on(C, t); if (!on && log_w <= 0) return 0;
+  *w = log_w > 0 ? log_w : C->w; *hz = log_w > 0 ? log_hz : 0; if (on && C->hz > *hz) *hz = C->hz;
+  return 1;
+}
+/* A picture came (flight_log.h FLOG_PIC's payload, taken at pt): to the page, if it is time for one. raw_rad: rad per pixel of the
+ * camera's own raw_w wide picture; M: the mount's 2 × 2. The datagrams sent. */
+static int cam_live_picture(cam_live *C, int fd, const uint8_t *p, uint32_t n, double pt, double t, float raw_rad, int raw_w, int mirror, const float M[4], const float pos[3]) {
+  if (n < 20 || !cam_live_on(C, t) || fd < 0 || t + 0.3 / C->hz < C->next) return 0;
+  uint16_t wh[2]; uint32_t frame; memcpy(wh, p, 4); memcpy(&frame, p + 4, 4);
+  const uint32_t g = (uint32_t)wh[0] * wh[1]; if (!g || n != 20 + g || CAM_LIVE_HEAD + g > sizeof C->d) return 0;
+  C->next = C->next + 1.0 / C->hz > t ? C->next + 1.0 / C->hz : t + 1.0 / C->hz;
+  const float rad = raw_rad * (float)raw_w / (float)wh[0], f[9] = { mirror ? -rad : rad, rad, M[0], M[1], M[2], M[3], pos[0], pos[1], pos[2] };
+  memcpy(C->d, wh, 4); memcpy(C->d + 4, p + 8, 12); memcpy(C->d + 16, f, sizeof f); memcpy(C->d + CAM_LIVE_HEAD, p + 20, g);
+  const uint32_t all = CAM_LIVE_HEAD + g, N = (all + CAM_LIVE_PIECE - 1) / CAM_LIVE_PIECE, ms = (uint32_t)(uint64_t)(pt * 1000.0);
+  for (uint32_t k = 0; k < N; k++) {
+    uint8_t m[12 + CAM_LIVE_PIECE] = { 'V', (uint8_t)k, (uint8_t)N, 0 }; const uint32_t at = k * CAM_LIVE_PIECE, c = all - at < CAM_LIVE_PIECE ? all - at : CAM_LIVE_PIECE;
+    memcpy(m + 4, &ms, 4); memcpy(m + 8, &frame, 4); memcpy(m + 12, C->d + at, c);
+    if (sendto(fd, m, 12 + c, MSG_DONTWAIT, (const struct sockaddr *)&C->to, sizeof C->to) < 0) { C->lost++; return (int)k; }   /* (the rest of it is no use without this piece) */
+  }
+  C->sent++; return (int)N;
+}
+#endif

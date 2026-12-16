@@ -55,6 +55,14 @@ async function flParse(b, slice = flSlicer()) {
 }
 const flText = (b, at, n) => new TextDecoder().decode(b.subarray(at, at + n));
 const flPic = (L, p) => L.bytes.subarray(p.at, p.at + p.w * p.h);
+// How its camera was mounted [picture's right and up → forward, right and up → left], from the rates logged both as the
+// camera saw them and turned to the drone; null: they say too little
+function flCamera(L) {
+  let xx = 0, xy = 0, yy = 0; const a = [0, 0, 0, 0];
+  for (const f of L.flow.v) { const [x, y, , F, l] = [f[2], f[3], 0, f[5], f[6]]; if (!Number.isFinite(x + y + F + l)) continue; xx += x * x; xy += x * y; yy += y * y; a[0] += F * x; a[1] += F * y; a[2] += l * x; a[3] += l * y; }
+  const d = xx * yy - xy * xy; if (!(d > 1e-9)) return null;
+  return [(a[0] * yy - a[1] * xy) / d, (a[1] * xx - a[0] * xy) / d, (a[2] * yy - a[3] * xy) / d, (a[3] * xx - a[2] * xy) / d];
+}
 // The index of the last of times t at or before x (−1: none)
 function flAt(t, x) { let a = 0, b = t.length; while (a < b) { const m = (a + b) >> 1; if (t[m] <= x) a = m + 1; else b = m; } return a - 1; }
 // { 1: {volts, amps, mah}, … } by the monitor's channel, with its pack's name
@@ -217,4 +225,4 @@ async function flOpenFile(b) {
   return { bytes: f['flight.liftlog'], meta: { ...meta, began: meta.began ? Date.parse(meta.began) || 0 : 0, program: program && program.files ? program : null } };
 }
 
-if (typeof module !== 'undefined') module.exports = { flParse, flPower, flWords, flRuns, flAt, flPic, flFiles, flZip, flUnzip, flOpenFile, flPng, flCrc, flDeflate, flInflate, FLR, FL_T };
+if (typeof module !== 'undefined') module.exports = { flParse, flPower, flWords, flRuns, flAt, flPic, flCamera, flFiles, flZip, flUnzip, flOpenFile, flPng, flCrc, flDeflate, flInflate, FLR, FL_T };

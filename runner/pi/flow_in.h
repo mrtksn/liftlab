@@ -33,6 +33,7 @@ typedef struct { double t; float dt, f[2], q, zoom; int have_zoom; } flow_readin
 typedef struct {
   flow_reading last; double t_rx, t_first; long n, n_good;
   float exp_ms, gain, mean, proc, tex, resid; float rad_px;   /* (as dfb_flow reports them) */
+  int raw_w, mirror;                     /* the camera's own picture's width [px] (640 from a dfb_flow that doesn't say), and whether it comes mirrored */
   double gt[FLOW_GYRO_N]; float gw[FLOW_GYRO_N][3]; int gn, gi; double t_nav;
   flow_reading pend[FLOW_PEND_N]; int pn;
   int cal_on; long cal_n; float cal_wmax; int have_R; float R[9];   /* the IMU's mount: board → body */

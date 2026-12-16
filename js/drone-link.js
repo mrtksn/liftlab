@@ -200,6 +200,7 @@ async function dlAwake() {
 function dlHello() {
   const { hz, logs } = dlLink();
   dlRaw(tkHello(hz, (logs ? 0 : 1) | (dlWantsSensors() ? 2 : 0), DL.info, DL.rt?.C.panel));   // (with the values chosen: telemetry-keep.js)
+  spaceWatch();
   // The existing Pi command reports all monitored packs. Leave program upload and control on their own path.
   if (DL.rt?.tel && (!DL.U || DL.U.done) && (!DL.UP || DL.UP.done) && !(hz && hz <= 5 && dlNow() - (DL.powerT || 0) < 5)) DL.powerT = dlNow(), dlRaw(JSON.stringify({ command: 'power' }));
 }
@@ -229,6 +230,7 @@ function dlFrom(buf) {
   }
   if (b[0] === 0x5A) { DL.sleep = rtSleepFrom(b) || DL.sleep; DL.piT = dlNow(); return; }
   if (b[0] === 0x6d && b.length >= 12) { dlMissing(dv.getUint32(4, true), dv.getUint32(8, true), b.subarray(12)); return; }
+  if (b[0] === 0x56) { spacePiece(b, dv); return; }   // (the camera, live: space.js)
   if (b[0] === 0x6C || b[0] === 0x4C) { if (typeof flogFrom === 'function') flogFrom(b, buf); DL.piT = dlNow(); return; }   // (the flight logs: flight-log-ui.js)
   if (b[0] !== 0x62) return;
   DL.piT = dlNow();
@@ -404,7 +406,7 @@ function dlSample(f) {
   const motors = dlMotorU(f);
   const pi = R.piSense && dlNow() - R.piSense.at < 0.5 ? R.piSense : {};   // (the Pi's rangefinder, else the ESP32's own)
   telemetryPublish(DL_TELEMETRY, {
-    time: f[DL_T.TIME],
+    time: f[DL_T.TIME], ms: R.relayMs,   // (ms: the Pi's clock, as its pictures are stamped)
     attitude: dlAttitude(R, f, s, show, motors.every(u => !(u > 0))),
     gyro: Array.from(s.subarray(1, 4), x => x * R2), accel: Array.from(s.subarray(4, 7)),
     mag: s[8] ? Array.from(s.subarray(9, 12)) : undefined,

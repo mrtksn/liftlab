@@ -17,7 +17,7 @@ try{
   cam.on('message',m=>{const x=/^pic (\d+) (\d+)/.exec(m.toString());if(x){picW=+x[1];picHz=+x[2];picUntil=Date.now()+3000;}});
   const mono=()=>Number(process.hrtime.bigint())/1e9;
   const camT=setInterval(()=>{
-    frame++;cam.send(`flow ${mono().toFixed(6)} 0.033 0.02 -0.01 0.9`,14595,'127.0.0.1');
+    frame++;cam.send(`flow ${mono().toFixed(6)} 0.033 0.02 -0.01 0.9 0 0 8 2 90 0.1 0.1 3 ${frame} 0.0025 0 0 640`,14595,'127.0.0.1');
     if(Date.now()<picUntil&&Date.now()-lastPic>1000/picHz-10){lastPic=Date.now();const w=picW,h=w*3/4,b=Buffer.alloc(32+w*h);b.write('pic1');b.writeDoubleLE(mono(),4);b.writeUInt16LE(w,12);b.writeUInt16LE(h,14);b.writeUInt32LE(frame,16);b.writeFloatLE(8,20);b.writeFloatLE(2,24);b.writeFloatLE(1.5,28);for(let i=0;i<w*h;i++)b[32+i]=(i%w)*3&255;cam.send(b,14595,'127.0.0.1');}
   },33);kids.camT=camT;
   browser=await launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -30,6 +30,8 @@ try{
   await go(async()=>{const p=await fetch('/defaults/programs/flight-pi.json').then(r=>r.json());setSoftware({files:p.files,panel:p.panel,constants:p.constants},'test');UI_PANELS.select('flight');});
   await page.waitForTimeout(600);assert.match(await page.locator('#flogNote').textContent(),/Connect to the drone/);await shot('1-off');
   await go(()=>dlConnect('ws://127.0.0.1:14581/lab'));await page.waitForFunction(()=>DL.rt&&DL.rt.tel&&FLOG.st,null,{timeout:8000});ok('connected: the Pi says what it keeps');
+  {const p=await go(async()=>{const was=spacePicture;return new Promise((ok,no)=>{const t=setTimeout(()=>no(new Error('no live picture: '+JSON.stringify({flags:DL.info?.flags,link:dlLink()}))),8000);window.spacePicture=(p,ms)=>{clearTimeout(t);window.spacePicture=was;ok({w:p.w,h:p.h,rad:p.rad,M:p.M,ms:ms-DL.rt.relayMs,row:[...p.grey.slice(80,84)]});};});});
+   assert(p.w===80&&p.h===60&&Math.abs(p.rad[1]-0.02)<1e-5&&p.M.length===4&&Math.abs(p.ms)<1500&&p.row.join()==='0,3,6,9',JSON.stringify(p));ok('the camera\'s pictures come live, on the telemetry\'s clock');}
   assert.strictEqual(await page.locator('#flogMb').inputValue(),'10');
   await page.locator('#flogMb').selectOption('20');await page.locator('#flogW').selectOption('80');await page.locator('#flogHz').selectOption('5');
   await page.waitForFunction(()=>FLOG.st.max===20*1048576&&FLOG.st.w===80&&FLOG.st.hz===5&&FLOG.st.camera);ok('the size and the camera as set here');

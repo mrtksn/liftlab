@@ -19,6 +19,10 @@ Its ESP32 side (`tick`, at 1 kHz) does these:
   compass pulls by how much it is to be believed, on its own readings, whatever the camera sees, so it holds the
   heading at lift-off too: not at all once the field's size or slant has moved from the start, or it disagrees with
   the gyro by more than drift could (`compassFar`). It also learns the gyro's yaw bias as it warms up.
+- the gyro's offset, learnt at rest with the motors off: its mean over the last `biasFor` seconds. Hanging on a rope the
+  drone turns slowly, and the gyro alone can't tell that from an offset (the real one learnt 1.3°/s so, and its heading
+  was 34° off after 26 s). The compass can: what it turned meanwhile is taken back. Indoors it wanders about 2° itself,
+  so leave the drone 20 s at rest before arming.
 - auto-tune's relays: they push the drone and measure its swings at 1 kHz. The Pi sees the gyro only 100 times a
   second, too few to time the pushes or see a swing's third harmonic, which the model needs.
 - safety: it stops the motors on its own (below), and lands by itself if the Pi goes quiet in flight
@@ -296,16 +300,33 @@ The Pi flies on its own map. A base (LiftLab on the Mac) has room for more, and 
 | command | what |
 |---|---|
 | `space floor X Y Z …` | the floor's height at these places, up to 40 a line. Fills only what the drone doesn't know |
-| `space fix X Y Z SURE` | how far it is from where it thinks, and one sigma [m]. Moves its map, not the drone |
+| `space fix X Y Z SURE` | how far it is from where it thinks, in its map's axes, and one sigma [m]; Z 0: the height isn't said. Its map moves, and it flies back to the spot it holds at `fixPull` (0.15 m/s). Further than `fixMost` (1 m) isn't believed |
 | `space` | what came so far |
 
 LiftLab (`js/space.js`) keeps the whole flight's floor in 10 cm squares and sends back what the drone forgot as it comes near it
-again. Nothing sends `space fix` yet: that is for matching the camera's pictures against the stitched floor, on the Mac.
+again.
+
+It also stitches the floor from the downward camera's pictures and reads the drone's drift off it (`js/floor-match.js`):
+
+1. Over Wi-Fi the Pi sends small grey pictures while a page asks (80 × 60, 3 a second, 15 KB/s: `runner/pi/cam_live.h`). The tick
+   **Floor pictures** in Ground → Links turns them off.
+2. Each is laid flat on the floor, at the place, height, lean and heading the drone had when it was taken.
+3. It is compared with the floor stitched before, shifted up to 0.1 to 0.8 m (more the longer nothing matched) and turned up to 6°. Light and shade are taken out first.
+   A match counts only where it is clearly better than anywhere else: a plain floor or planks all alike give none. Among tiles all
+   alike the nearest one is taken while the drift can only be small.
+4. Two matches that agree become a `space fix`, at most one every 0.7 s.
+
+What is sewn in first stays, so a hover keeps to where it began. A heading that drifts is followed too, and the fixes are sent in the
+drone's own, turned axes. What is in the picture wherever it flies (a leg, a power cable) is learnt on each flight and left out.
+
+The stitched floor is as good as it is flat: things standing on it shift as the drone moves, and count as noise. Without Wi-Fi, or
+with too little to see, the drone holds by the camera's flow alone, as before.
 
 ### The gauge
 
-Ground → Telemetry → **Surroundings**: from above, the floor it has seen (grey level with the start, warm higher, blue lower), the drone and its
-target; below, the same from the side along its nose, with the target height and, in green, where the limits let it fly.
+Ground → Telemetry → **Surroundings**: from above, the floor it has seen (its picture; grey level with the start, warm higher, blue lower), the drone and its
+target; below, the same from the side along its nose, with the target height and, in green, where the limits let it fly. **Floor match** says how sure the last
+match is, or why there is none.
 
 ## Lift-off
 

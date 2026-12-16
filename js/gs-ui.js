@@ -39,7 +39,7 @@ function buildGs() {
   // The real-drone action keeps its bound handlers and focus across rebuilds.
   for (const child of [...pane.children]) if (child.id !== 'liveConnectSec') child.remove();
   const W = GS_UI.w = { mode: GSW.badge(), horizon: GSW.horizon(), tape: GSW.tape(),
-    hold: GSW.badge(), spot: GSW.spot(), facts: GSW.facts([['floor', 'Above floor'], ['start', 'Above start'], ['baro', 'Barometer'], ['off', 'Off by'], ['speed', 'Speed'], ['quality', 'Camera']]), side: GSW.side() };
+    hold: GSW.badge(), spot: GSW.spot(), facts: GSW.facts([['floor', 'Above floor'], ['start', 'Above start'], ['baro', 'Barometer'], ['off', 'Off by'], ['speed', 'Speed'], ['quality', 'Camera'], ['match', 'Floor match']]), side: GSW.side() };
   GS_UI.keys = [GSW.key(), GSW.key()];
   const pins = gsPins.get(), pinned = el('div', { class: 'gs-pinned', id: 'gsPinned' }), instruments = el('div', { class: 'gs-instruments' });
   const place = (section, title) => {   // its heading with its pin, then where it goes: the top strip or the list
@@ -74,7 +74,7 @@ function linkRow(l, i, n) {
     return UI.field({ label, class: 'gs-sel gs-port' }, x);
   };
   const more = UI.details({ class: 'gs-link-more', title: 'Settings', open: linkOpen.has(l.kind) },
-    el('div', { class: 'gs-row' }, pick('hz', 'Telemetry', LINK_HZ), tick('logs', 'Program logs'), tick('files', 'Programs and flight logs')),
+    el('div', { class: 'gs-row' }, pick('hz', 'Telemetry', LINK_HZ), tick('logs', 'Program logs'), tick('files', 'Programs and flight logs'), 'pictures' in l ? tick('pictures', 'Floor pictures') : null),
     K.settings.length ? el('div', { class: 'gs-row' }, ...K.settings.map(s => pick(s.key, s.label, s.options))) : null,
     K.ends ? el('div', { class: 'gs-row' }, port('port', `${K.ends[0]}, on the drone's Pi`), 'ce' in l ? pick('ce', 'CE pin', boardGpio((boardOf('nav') || {}).kind).map(p => [p, 'GPIO ' + p])) : null, port('ground', `${K.ends[1]}, on this computer`)) : null,
     'broker' in l ? el('div', { class: 'gs-row' }, port('broker', 'Broker', linkBrokerOk, 95)) : null,
@@ -129,9 +129,9 @@ function renderGs(force) {
     if (g && (g.hold !== undefined || g.place)) {
       const cm = x => x < 1 ? `${Math.round(x * 100)} cm` : `${x.toFixed(2)} m`;
       W.hold.set(g.hold === undefined ? 'Holding' : RT_HOLD[g.hold] ?? String(g.hold), at, ['', 'warn', 'good', 'bad', 'bad'][g.hold ?? 2] || '');
-      W.spot.set(g, g.place ? gsWay(sample) : [], at, P);
+      W.spot.set(g, g.place ? gsWay(sample) : [], at, P, P && SPACE_NOW.F);
       W.facts.set({ floor: met(m ? m.above - m.floor : g.height ?? (g.range > 0 ? g.range : undefined)), start: met(m?.above), baro: met(P && P.baro0 != null ? P.baro - P.baro0 : undefined), off: g.place && cm(Math.hypot(g.place.forward, g.place.left)), speed: g.speed && `${Math.hypot(g.speed.forward, g.speed.left).toFixed(2)} m/s`,
-        quality: g.quality === undefined ? undefined : `${Math.round(g.quality * 100)} %` }, at);
+        quality: g.quality === undefined ? undefined : `${Math.round(g.quality * 100)} %`, match: m && spaceMatch() }, at);
     }
     if (sample.attitude) {
       const { roll, pitch, yaw } = sample.attitude;

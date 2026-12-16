@@ -134,34 +134,51 @@ const GSW = (() => {
   // came (trail, newest last), and an arrow to where its speed takes it in 2 s (as the tape's). The outer mark is the
   // heading it wants. The rings are sized to fit. g: { place: { forward, left }, speed, turn [deg, + right] }, or null: it
   // holds no place, so there is nothing to draw but the rings. P: the space around it (space.js), or null: the floor it has
-  // seen, coloured by its height from where it lifted off; with no place held, the drone is in the middle.
+  // seen, coloured by its height from where it lifted off; with no place held, the drone is in the middle. F: that floor as its
+  // camera's pictures were stitched (floor-match.js), or null.
   // The floor's colour by its height from where it lifted off: level grey, higher warm, lower cool, stronger the further
   const floorInks = () => {   // (solid: squares overlap by a hair; the theme's colours read once a drawing)
     const on = tok('--panel-2'), C = { level: tok('--muted'), up: tok('--warn'), down: tok('--accent') };
     const mix = (k, a) => `color-mix(in srgb, ${C[k]} ${Math.round(100 * a)}%, ${on})`;
     return z => Math.abs(z) < 0.06 ? mix('level', 0.24) : mix(z > 0 ? 'up' : 'down', 0.3 + 0.5 * Math.min(1, Math.abs(z) / 0.8));
   };
+  // A tile of the stitched floor as a picture, its grey stretched so the whole is about mid-grey; kept until it changes
+  function floorTint(F) { let a = 0, n = 0; for (const T of F.T.values()) for (let k = 0; k < T.n.length; k += 5) if (T.n[k]) { a += T.g[k]; n++; } return n ? 120 / Math.max(20, a / n) : 1; }
+  function floorPicture(T, tint) {
+    if (T.cv && !T.dirty && Math.abs(T.tint / tint - 1) < 0.08) return T.cv;
+    const N = FLOOR.tile, cv = T.cv || (T.cv = mk('canvas')), g = (cv.width = cv.height = N, cv.getContext('2d')), im = g.createImageData(N, N);
+    for (let k = 0; k < N * N; k++) if (T.n[k]) { im.data[4 * k] = im.data[4 * k + 1] = im.data[4 * k + 2] = Math.min(255, T.g[k] * tint); im.data[4 * k + 3] = 255; }
+    g.putImageData(im, 0, 0); T.dirty = false; T.tint = tint; return cv;
+  }
   const SPANS = [0.25, 0.5, 1, 2, 5, 10, 20, 50];
   function spot() {
     const el = mk('div', 'w-spot'), cv = mk('canvas');
     cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'No position'); el.append(cv);
-    let g = null, trail = [], t = null, stale = false, P = null;
+    let g = null, trail = [], t = null, stale = false, P = null, F = null;
     const draw = () => {
       const { c, W, H } = fit(cv); if (!W) return;
       const A = !stale && P && P.at, held = !!(g && g.place), here = held ? g.place : { forward: 0, left: 0 };
       const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 1, r = R - 13, on = g && (held || A) && !stale;
       const ink = tok('--ink'), muted = tok('--muted'), edge = tok('--line-strong'), goal = tok('--goal'), mark = tok('--bad');
-      const far = on ? Math.max(A ? 1 : 0, Math.hypot(here.forward, here.left), ...trail.map(p => Math.hypot(p[0], p[1]))) : 0;
+      const far = on ? Math.max(A ? 0.85 : 0, Math.hypot(here.forward, here.left), ...trail.map(p => Math.hypot(p[0], p[1]))) : 0;
       const span = SPANS.find(s => far <= 0.9 * s) ?? SPANS[SPANS.length - 1], k = r / span, at = (f, l) => [cx - l * k, cy - f * k];
       c.lineJoin = c.lineCap = 'round';
       c.fillStyle = tok('--panel'); c.strokeStyle = edge; c.lineWidth = 1; c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.fill(); c.stroke();
       c.fillStyle = tok('--panel-2'); c.beginPath(); c.arc(cx, cy, r, 0, 2 * Math.PI); c.fill(); c.stroke();
       if (A) {   // the floor
         const cs = Math.cos(A.yaw), sn = Math.sin(A.yaw), w = SPACE.cell * k, ink = floorInks(); c.save(); c.beginPath(); c.arc(cx, cy, r, 0, 2 * Math.PI); c.clip();
-        for (const o of P.cells.values()) {
+        const squares = over => { for (const o of P.cells.values()) {
+          if (over && Math.abs(o.z) < 0.06) continue;   // (over the picture: only what isn't level)
           const dx = (o.i + 0.5) * SPACE.cell - A.x, dy = (o.j + 0.5) * SPACE.cell - A.y, [x, y] = at(here.forward + cs * dx + sn * dy, here.left - sn * dx + cs * dy);
           if (Math.hypot(x - cx, y - cy) > r + w) continue;
           c.save(); c.translate(x, y); c.rotate(A.yaw); c.fillStyle = ink(o.z); c.fillRect(-w / 2 - 0.5, -w / 2 - 0.5, w + 1, w + 1); c.restore();
+        } };
+        squares(false);
+        if (F && F.T.size) {
+          const q = FLOOR.cell, N = FLOOR.tile, tint = floorTint(F), [fx, fy] = floorPlace(F, A.x, A.y), cs = Math.cos(A.yaw + F.yaw), sn = Math.sin(A.yaw + F.yaw); c.save();
+          c.transform(k * sn * q, -k * cs * q, -k * cs * q, -k * sn * q, cx - k * (here.left + sn * fx - cs * fy), cy - k * (here.forward - cs * fx - sn * fy));
+          for (const T of F.T.values()) c.drawImage(floorPicture(T, tint), T.a * N, T.b * N, N + 0.3, N + 0.3);
+          c.restore(); c.globalAlpha = 0.4; squares(true); c.globalAlpha = 1;
         }
         c.restore();
       }
@@ -196,7 +213,7 @@ const GSW = (() => {
       }
       if (cv.getAttribute('aria-label') !== label) cv.setAttribute('aria-label', label);
     };
-    return { el, set(goals, way, at, space) { g = goals; trail = way || []; t = at; P = space || null; draw(); }, age(now) { const s = staleness(el, t, now) > 5; if (s !== stale) { stale = s; draw(); } }, draw };
+    return { el, set(goals, way, at, space, floor) { g = goals; trail = way || []; t = at; P = space || null; F = floor || null; draw(); }, age(now) { const s = staleness(el, t, now) > 5; if (s !== stale) { stale = s; draw(); } }, draw };
   }
   // The same from the side, along its nose (ahead to the right): the floor under it and ahead of it, the drone at its
   // height, the height it wants, and between which heights it may fly (limits: { min, max } above the floor [m]; they

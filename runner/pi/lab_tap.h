@@ -50,7 +50,8 @@
  *                                      frame of all 64 knobs goes through (49 before: 200 bytes). 32: it keeps flight
  *                                      logs (flight_log.h: the datagrams 'l' and 'L'). 64: it puts the ESP32 to sleep
  *                                      while no program runs ('z'; its state comes as 'Z', with each 'i' and as it
- *                                      changes). 128: it takes 'h' 2, the telemetry's values chosen.
+ *                                      changes). 128: it takes 'h' 2, the telemetry's values chosen. 256: it sends the
+ *                                      camera's pictures live (cam_live.h: 'v' and 'V').
  *     'm' 0 0 0 ID TOTAL BITS          the pieces of that image here, bit k of byte k/8: piece k
  *     'b' N 0 0 RECORDS                N records, each TYPE (u8), 0, LENGTH (u16), MS (u32: this computer's clock in ms,
  *                                      it wraps), the payload, zeros to a multiple of 4. TYPE: the ESP32's frames as
@@ -130,6 +131,7 @@ static int (*lab_pi_ctl)(const uint8_t *p, uint32_t n);   /* 1: for the Pi alone
 static void (*lab_pi_unload)(void);
 /* The flight log (flight_log.h), when dfb_pi keeps one: each record made here (whether or not a page listens), and its datagrams. */
 static void (*lab_log)(int type, const void *p, uint32_t n, double t);
+static void (*lab_cam_msg)(const struct sockaddr_in *from, const uint8_t *d, int n, double t);   /* the camera's pictures live (cam_live.h) */
 static void (*lab_log_msg)(int fd, const struct sockaddr_in *from, const uint8_t *d, int n, double t);
 
 /* The ESP32's light sleep (esp_sleep.h), when dfb_pi switches it: whether a datagram has to wait for it to wake (d, fresh:
@@ -267,7 +269,7 @@ static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, cons
   if (d[0] == 'h') {
     if (lab_locked(T, t) && !lab_same(&T->lock, from)) {
       uint8_t r[20] = { 'i', 1, (uint8_t)T->telemetry_hz, (uint8_t)T->quiet_logs };
-      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | 128u | (lab_log_msg ? 32u : 0u) | (lab_sleep_state ? 64u : 0u) | (T->uart ? 1u : 0u) };
+      uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | 128u | (lab_log_msg ? 32u : 0u) | (lab_sleep_state ? 64u : 0u) | (lab_cam_msg ? 256u : 0u) | (T->uart ? 1u : 0u) };
       memcpy(r + 4, v, sizeof v); sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)from, sizeof *from);
       return;
     }
@@ -288,7 +290,7 @@ static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, cons
       lab_say(T, t, "the Pi's control screen went quiet: the controls are the page's again");
     }
     uint8_t r[20] = { 'i', 1, (uint8_t)hz, (uint8_t)quiet };
-    uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | 128u | (lab_log_msg ? 32u : 0u) | (lab_sleep_state ? 64u : 0u) | (T->uart ? 1u : 0u) };
+    uint32_t v[4] = { LAB_PIECE, LAB_IMG_MAX, T->baud, 2u | 4u | 8u | 16u | 128u | (lab_log_msg ? 32u : 0u) | (lab_sleep_state ? 64u : 0u) | (lab_cam_msg ? 256u : 0u) | (T->uart ? 1u : 0u) };
     memcpy(r + 4, v, sizeof v);
     sendto(T->fd, r, sizeof r, MSG_DONTWAIT, (struct sockaddr *)from, sizeof *from);
     if (lab_sleep_state) lab_sleep_tell(T, from, t);
@@ -339,6 +341,8 @@ static void lab_datagram(lab_tap *T, int link, const uint8_t *d, ssize_t n, cons
     memset(T->got, 0, sizeof T->got); T->total = 0;      /* (the same image again is a new send) */
   } else if (d[0] == 'l') {
     if (lab_log_msg) lab_log_msg(T->fd, from, d, (int)n, t);
+  } else if (d[0] == 'v') {
+    if (lab_cam_msg && (lab_same(&T->to, from) || (lab_watching(T, t) && lab_same(&T->watch, from)))) lab_cam_msg(from, d, (int)n, t);
   } else if (d[0] == 'z') {
     if (lab_sleep_ask) { lab_sleep_ask(d, (uint32_t)n, t); lab_sleep_tell(T, from, t); }
   } else if (d[0] == 's') {

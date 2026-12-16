@@ -9,15 +9,16 @@
  * pixel. Its own auto-exposure keeps the patch bright enough with a short shutter (blur would smear the texture).
  *
  * Each frame (with --send) it sends one text datagram:
- *   flow T DT FX FY Q DX DY EXP GAIN MEAN TEX RESID PROC SEQ RADPX MIRROR ZOOM
+ *   flow T DT FX FY Q DX DY EXP GAIN MEAN TEX RESID PROC SEQ RADPX MIRROR ZOOM W
  * T: the middle of the patch's exposure [s, CLOCK_MONOTONIC: the same clock dfb_pi keeps]; DT: since the frame before
  * [s]; FX FY: the floor's angular rate across the picture, camera axes (x right, y up in the picture; the camera looks
  * along its −Z) [rad/s]: the navigation's flow input; Q: quality 0–1; DX DY: the shift [raw px]; EXP [ms], GAIN [×],
  * MEAN [0–255]: the exposure; TEX, RESID: the flow core's texture and residual; PROC: time spent on this frame [ms];
  * SEQ: the camera's frame number (a jump is a dropped frame); RADPX, MIRROR: the lens settings it used; ZOOM: how fast
- * the picture grows [1/s]: the camera comes nearer to the floor by that part of its distance a second.
+ * the picture grows [1/s]: the camera comes nearer to the floor by that part of its distance a second; W: the camera's
+ * picture's width [px] (RADPX is one of those).
  *
- * While dfb_pi keeps a flight log with pictures in it, it answers these datagrams with "pic WIDTH HZ" once a second, and
+ * While dfb_pi keeps a flight log with pictures in it, or a page wants them live (cam_live.h), it answers these datagrams with "pic WIDTH HZ" once a second, and
  * gets the whole view as small grey pictures (frame_out.h frame_out_grey): "pic1", then FLOG_PIC's head and bytes, with
  * the picture's time first (f64, CLOCK_MONOTONIC).
  *
@@ -340,8 +341,8 @@ int main(int argc, char **argv) {
       double fx = r.dx * k * (mirror ? -1 : 1), fy = -r.dy * k;
       if (r.q > 0) good++;
       char line[256];
-      int n = snprintf(line, sizeof line, "flow %.4f %.4f %.4f %.4f %.2f %.3f %.3f %.2f %.1f %d %.3f %.3f %.2f %u %.6f %d %.5f",
-                       t_mid, dt, fx, fy, r.q, r.dx * bin, r.dy * bin, exp_used * C.line_s * 1e3, (double)gain_used / GAIN_UNIT, mean, r.texture, r.resid, proc, seq, rad_px, mirror, r.zoom / dt);
+      int n = snprintf(line, sizeof line, "flow %.4f %.4f %.4f %.4f %.2f %.3f %.3f %.2f %.1f %d %.3f %.3f %.2f %u %.6f %d %.5f %d",
+                       t_mid, dt, fx, fy, r.q, r.dx * bin, r.dy * bin, exp_used * C.line_s * 1e3, (double)gain_used / GAIN_UNIT, mean, r.texture, r.resid, proc, seq, rad_px, mirror, r.zoom / dt, W);
       if (us >= 0) sendto(us, line, (size_t)n, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
       if (every && frames % every == 0) { puts(line); fflush(stdout); }
     }

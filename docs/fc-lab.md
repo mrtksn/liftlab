@@ -77,7 +77,7 @@ fc-ide.html ──WebSocket──▶ wifi_bridge.py (this computer) ──UDP, W
 
 `runner/pi/lab_tap.h` documents the protocol: hello and stream, program pieces with an upload ID, the missing-pieces
 answer, and batched records (RT_TEL, RT_LOG, RT_TRACE, the ESP32's words, the Pi's program's PI_TEL, PI_LOG,
-PI_WHY). Inside LiftLab the simulator speaks the same records to the lab (`js/fc-lab-host.js`).
+PI_WHY), and the camera's live pictures (`cam_live.h`). Inside LiftLab the simulator speaks the same records to the lab (`js/fc-lab-host.js`).
 
 Like the command port, the lab port is unauthenticated: anyone on the drone's network can read its telemetry and send
 it programs. Keep the drone on a network you trust, or start `dfb_pi` with `--lab-port 0`.

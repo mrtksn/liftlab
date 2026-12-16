@@ -121,7 +121,7 @@ function logReplayFrame(dt) {
   const home = X.kept.home ||= spawnAt ? spawnAt.slice() : [0, 0, 0];
   S.p = [home[0] + mix(P.x), home[1] + mix(P.y), home[2] + mix(P.h)]; S.v = span > 0 ? [(P.x[n] - P.x[k]) / span, (P.y[n] - P.y[k]) / span, (P.h[n] - P.h[k]) / span] : [0, 0, 0]; S.w = [0, 0, 0];
   const m = L.fc.v[k] ? logMotorU(E, L.fc.v[k]) : []; actuators().forEach((c, j) => { const a = act.get(c.id); if (a) { const x = m[j] || 0; a.u = a.v = x; a.T = a.Tcmd = x * x * c.tmax; a.Omega = x * 900; } });
-  logPicture();
+  logPicture(); logFloor(L);
 }
 function logTrail(P, k) { const h = logReplay.kept.home ||= spawnAt ? spawnAt.slice() : [0, 0, 0]; trail.push([h[0] + P.x[k], h[1] + P.y[k], h[2] + P.h[k]]); if (trail.length > 6000) trail.shift(); }
 // A row as the charts and the gauges take it (telemetry.js)
@@ -153,6 +153,13 @@ function logReplayView() {
   if (!E.C) missing.push(E.meta.program ? 'Its program doesn\'t compile: values unnamed.' : 'No program in it: values unnamed.');
   missing.push(!P.ranged ? 'Height: barometer.' : 'Height: rangefinder.', !E.L.flow.v.length ? 'Position: unknown (no flow camera).' : P.flown < 0.5 ? '' : seen < 5 ? 'Position: unknown (flow too poor).' : `Position: flow camera, ${seen}% of the flight.`);
   box.replaceChildren(el('h3', { text: 'Playing: ' + E.name }), ...(pics.length ? [el('canvas', { class: 'flog-pic', id: 'flogPic', width: pics[0].w, height: pics[0].h, role: 'img', 'aria-label': 'The downward camera' }), el('p', { class: 'hint steady', id: 'flogPicSays' })] : []), el('p', { class: 'hint', text: missing.join(' ') })); logReplay.shown.pic = -1;
+}
+// The floor stitched from its pictures, as it would have been live (space.js; nobody is told)
+function logFloor(L) {
+  const X = logReplay, k = flAt(X.E.picT, X.t), p = L.pics[k]; if (!p || k === X.shown.floor) return; const was = X.shown.floorT; X.shown.floor = k;
+  if (was != null && p.t >= was && p.t - was < 0.9 / SPACE_PIC.hz) return; X.shown.floorT = p.t;
+  const M = X.E.camera ??= flCamera(L) || false, f = L.flow.v[Math.max(0, flAt(L.flow.t, p.t))], lens = f && f[13] > 0 ? f[13] : 0; if (!lens || !M) return;   // [rad] a pixel of the camera's 640 across
+  spacePicture({ w: p.w, h: p.h, level: p.level, rad: [lens * 640 / p.w, lens * 640 / p.w], M, pos: L.mount ? L.mount.slice(1) : [0, 0, 0], grey: flPic(L, p) }, Math.round(p.t * 1000));
 }
 function logPicture() {
   const X = logReplay, E = X.E, k = flAt(E.picT, X.t), cv = E.L.pics.length ? document.getElementById('flogPic') : null; if (!cv || k === X.shown.pic || !cv.offsetParent) return; X.shown.pic = k;

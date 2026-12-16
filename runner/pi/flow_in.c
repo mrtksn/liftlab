@@ -46,13 +46,13 @@ static void accumulate(flow_in *FI, const flow_reading *r) {
 }
 
 int flow_in_reading(flow_in *FI, const char *s, double t) {
-  flow_reading r; float dx, dy, tex, res, radpx = 0; int mean = 0, mir = 0; unsigned seq;
+  flow_reading r; float dx, dy, tex, res, radpx = 0; int mean = 0, mir = 0, rw = 0; unsigned seq;
   if (strncmp(s, "flow ", 5)) return 0;
-  int n = sscanf(s + 5, "%lf %f %f %f %f %f %f %f %f %d %f %f %f %u %f %d %f", &r.t, &r.dt, &r.f[0], &r.f[1], &r.q, &dx, &dy, &FI->exp_ms, &FI->gain, &mean, &tex, &res, &FI->proc, &seq, &radpx, &mir, &r.zoom);
+  int n = sscanf(s + 5, "%lf %f %f %f %f %f %f %f %f %d %f %f %f %u %f %d %f %d", &r.t, &r.dt, &r.f[0], &r.f[1], &r.q, &dx, &dy, &FI->exp_ms, &FI->gain, &mean, &tex, &res, &FI->proc, &seq, &radpx, &mir, &r.zoom, &rw);
   if (n < 5) return 0;
   r.have_zoom = n >= 17 && r.q > 0; if (!r.have_zoom) r.zoom = 0;
   FI->last = r; FI->t_rx = t; FI->mean = (float)mean; if (n >= 12) { FI->tex = tex; FI->resid = res; } if (radpx > 0) FI->rad_px = radpx;
-  (void)mir;
+  FI->mirror = n >= 16 && mir; FI->raw_w = n >= 18 && rw > 0 ? rw : 640;
   if (!FI->n++) FI->t_first = t;
   if (r.q > 0) FI->n_good++;
   if (FI->cal_on && r.q >= 0.3f && r.dt > 0 && r.dt < 0.1) {      /* (waits for the gyro after it: the latest delay tried) */

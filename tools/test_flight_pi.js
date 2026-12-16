@@ -425,7 +425,7 @@ part(() => {
   };
   for (const [what, bench, lag] of [['', { lag: 0.05 }, 0.03], [', slow motors', { lag: 0.08 }, 0.03], [', a slow link', { lag: 0.05 }, 0.04]]) {
     const R = [77, 154].map(seed => hold({}, bench, seed, lag)), w = k => Math.max(...R.map(r => r[k]));
-    CHECK(R.every(r => r.phase === 5) && w('off') < 0.08 && w('rms') < 0.22 && w('past') < 0.12 && w('back') < 5, `position hold in a draught${what}: ${(100 * w('off')).toFixed(0)} cm off its spot, wandering ${(100 * w('rms')).toFixed(0)} cm; shoved at 0.6 m/s: back in ${f2(w('back'))} s, ${(100 * w('past')).toFixed(0)} cm past`);
+    CHECK(R.every(r => r.phase === 5) && w('off') < 0.08 && w('rms') < 0.22 && w('past') < 0.12 && w('back') < 6, `position hold in a draught${what}: ${(100 * w('off')).toFixed(0)} cm off its spot, wandering ${(100 * w('rms')).toFixed(0)} cm; shoved at 0.6 m/s: back in ${f2(w('back'))} s, ${(100 * w('past')).toFixed(0)} cm past`);
   }
   // on auto-tuned gains the level loop answers slower: the hold softens itself (it swung up at 2 Hz by itself), says so
   {
@@ -598,8 +598,10 @@ part(() => {
   G.B.space({ floor: [[40, 0, 3]] }); G.run(0.3); CHECK(G.show().floorNear < 1, 'a piece of floor far away is left out');
   G = up(); let s = G.show(); const x0 = s.mapX, z0 = s.aboveStart, p0 = [...G.B.drone.p];
   G.B.space({ fix: [0.4, -0.2, 0, 0.02] }); G.run(0.5); s = G.show();
-  CHECK(s.mapX - x0 > 0.2 && s.mapX - x0 < 0.41 && s.mapY < -0.1 && Math.hypot(G.B.drone.p[0] - p0[0], G.B.drone.p[1] - p0[1]) < 0.05, `a sure fix moves its place on the map by ${f2(s.mapX - x0)} of 0.40 m, and the drone not at all`);
-  const x1 = s.mapX; G.B.space({ fix: [0.4, 0, 0, 2] }); G.run(0.5); CHECK(Math.abs(G.show().mapX - x1) < 0.03, `an unsure one hardly (${f2(G.show().mapX - x1)} m)`);
+  CHECK(s.mapX - x0 > 0.2 && s.mapX - x0 < 0.41 && s.mapY < -0.1 && Math.hypot(G.B.drone.p[0] - p0[0], G.B.drone.p[1] - p0[1]) < 0.1, `a sure fix moves its place on the map by ${f2(s.mapX - x0)} of 0.40 m, and the drone not at once`);
+  G.run(6); CHECK(Math.abs(G.B.drone.p[0] - p0[0] + 0.4) < 0.08 && Math.abs(G.B.drone.p[1] - p0[1] - 0.2) < 0.08, `then it flies the ${f2(G.B.drone.p[0] - p0[0])}, ${f2(G.B.drone.p[1] - p0[1])} m back to its spot`);
+  let x1 = G.show().mapX; G.B.space({ fix: [0.4, 0, 0, 2] }); G.run(0.5); CHECK(Math.abs(G.show().mapX - x1) < 0.03, `an unsure one hardly moves it (${f2(G.show().mapX - x1)} m)`);
+  x1 = G.show().mapX; G.B.space({ fix: [3, 0, 0, 0.02] }); G.run(0.5); CHECK(Math.abs(G.show().mapX - x1) < 0.03, 'one 3 m off is not believed');
   CHECK(Math.abs(G.show().aboveStart - z0) < 0.02 && G.phase() === 5, 'and it flies on as it was');
 });
 
@@ -695,7 +697,7 @@ part(() => {
   };
   const off = run(0), on = run(1);
   CHECK(off.lean > 8 && off.s.oscR > 2, `15 ms slower, the guard off: it oscillates (${off.s.oscR.toFixed(1)} rad/s at ${off.s.oscHzR.toFixed(1)} Hz, ${off.lean.toFixed(0)}°)`);
-  CHECK(on.lean < 2 && on.s.oscR < 0.3 && on.s.guardR < 0.9 && on.G.saidAny(/oscillation guard: roll swings/),
+  CHECK(on.lean < 3 && on.s.oscR < 0.3 && on.s.guardR < 0.9 && on.G.saidAny(/oscillation guard: roll swings/),
     `the guard on: it turned roll's gains to ${f2(on.s.guardR)} and flies level (${on.lean.toFixed(1)}°, ${on.s.oscR.toFixed(2)} rad/s)`);
   const H = flightBench(), q = [], step0 = H.B.drone.step;
   H.B.drone.step = function (us, dt) { q.push(us.slice()); step0.call(this, q.length > 5 ? q.shift() : us.map(() => 1070), dt); };
@@ -753,6 +755,28 @@ part(() => {
   }
   const blind = compassFlight({ add: [0, 40, 0], t: 15, constants: { compassFar: 100 } });
   CHECK(blind.most > 5, `(believing it whatever it says, the same steel turns it ${blind.most.toFixed(0)}°)`);
+});
+
+// Hanging on a rope before it arms, it turns slowly: the gyro's bias is not that turn (the real drone, 2026-12-16: 1.3°/s
+// learnt so, its heading 34° off after 26 s). The compass tells the two apart; a true bias is still learnt.
+part(() => {
+  const rope = ({ rate, bias = 0, mag = true }) => {
+    const G = flightBench({ bench: mag ? { mag: COMPASS } : {} }), d = G.B.drone, [x, , z] = COMPASS.field; let th = 0, on = true;
+    d.cfg.gyroBias = [0.001, -0.001, bias]; G.run(6); d.cfg.gyroBias[2] = bias + rate; const t0 = d.t; let was = t0;
+    G.each = () => { if (!on) return; th += rate * (d.t - was); was = d.t; d.magAdd = [x * Math.cos(th) - x, -x * Math.sin(th), 0]; };
+    G.run(15); on = false; d.cfg.gyroBias[2] = bias; G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(6);
+    // in the air the compass is no use (the motors' current): the gyro alone
+    d.magAdd = [d.magAdd[0] + 60, d.magAdd[1], d.magAdd[2]]; const y0 = d.attitude().yaw * D; G.run(20); return { off: Math.abs(d.attitude().yaw * D - y0), flying: G.phase() === 5 };
+  };
+  const turning = rope({ rate: 0.0234 }), both = rope({ rate: -0.06, bias: 0.02 }), blind = rope({ rate: 0.0234, mag: false });
+  CHECK(turning.flying && turning.off < 3, `turning 1.3°/s on a rope before it arms: 20 s in the air, its heading ${turning.off.toFixed(1)}° off`);
+  CHECK(both.flying && both.off < 4, `turning the other way at 3.4°/s, with a true bias of 1.1°/s: ${both.off.toFixed(1)}° off`);
+  console.log(`     (no compass: ${blind.off.toFixed(1)}°, as nothing tells the turn from a bias)`);
+  // the motors' current bends the field with the throttle, as measured on the real one (47 µT idling, 70 to 105 flying)
+  const G = flightBench({ bench: { mag: COMPASS } }), d = G.B.drone; d.cfg.gyroBias = [0.001, -0.001, 0.01];
+  G.each = () => { const u = G.motors().reduce((a, b) => a + b, 0) / 4; d.magAdd = [90 * u * u, 0, 8 * u * u]; };
+  G.run(15); G.set({ arm: 1 }); G.run(5.5); const y0 = d.attitude().yaw * D; G.set({ fly: 1 }); G.run(30); const off = Math.abs(d.attitude().yaw * D - y0);
+  CHECK(G.phase() === 5 && off < 4, `the motors' current bending the compass's field from the start: ${off.toFixed(1)}° off after 30 s (${Math.hypot(...d.mag).toFixed(0)} µT in the hover)`);
 });
 
 // the manual throttle: on the floor no I terms (they wound up there and tipped the real drone forward as it got

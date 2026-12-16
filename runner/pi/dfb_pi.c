@@ -119,7 +119,10 @@ static int flow_mount_load(flow_mount *M, const char *path, char *why, int wn) {
 #include "pi_rt.h"     /* the project's pi(): the Pi's own program, beside the ESP32's tick */
 #include "esp_sleep.h"  /* the ESP32's light sleep while no program runs */
 #include "flight_log.h" /* the flight log: what crosses here, in this computer's memory, for LiftLab to take down */
+#include "cam_live.h"   /* the camera's pictures to the page, live */
 static pi_rt PIR;
+static cam_live CAML;
+static void cam_msg(const struct sockaddr_in *from, const uint8_t *d, int n, double t) { cam_live_msg(&CAML, from, d, n, t); }
 /* The Pi's program kept for its next start, as the ESP32 keeps its own: pi-program.bin in this folder (the suite's
  * design/; --keep-pi FILE elsewhere, - not at all): 'DFPP', u32 image bytes, u32 layout bytes, the image, the layout,
  * its CRC-32. Written when one loads, gone when the page takes it away; loaded at start, panicked until Run. */
@@ -403,7 +406,7 @@ int main(int argc, char **argv) {
   if (link < 0) return quit_asked ? 0 : 1;
   int udp = open_command(port); double udp_t = now_s() + 1;
   static lab_tap LAB; lab_open(&LAB, lab_port, (uint32_t)baud, 1); tx_tap = log_tx_tap;
-  flog_init(&FLOG, log_mb); lab_log = log_record; lab_log_msg = log_msg;
+  flog_init(&FLOG, log_mb); lab_log = log_record; lab_log_msg = log_msg; lab_cam_msg = cam_msg;
   lab_pi_load = pir_load; lab_pi_knobs = pir_knobs; lab_pi_ctl = pir_ctl; lab_pi_unload = pir_unload;
   pir_keep_load();
   esl_init(&ESL, strcmp(pi_keep, "-") ? "esp-sleep.txt" : 0, baud, now_s()); esl_fd = link; tx_gate = slp_gate;
@@ -488,14 +491,14 @@ int main(int argc, char **argv) {
       }
     }
     {   /* the flight log: a run begins and ends one; meanwhile the power monitor is asked, and the camera for its pictures */
-      static int was_on; static double cam_t;
+      static int was_on, cam_was; static double cam_t; int cw, chz;
       const unsigned fl = PIR.fc_n ? (unsigned)PIR.fc[RT_T_FLAGS] : 0;
       flog_poll(&FLOG, LAB.fd, PIR.fc_n && t - PIR.fc_t < 1 && (fl & RT_F_PROGRAM) && !(fl & (RT_F_PANIC | RT_F_STOPPED)), t);
       if (FLOG.on && !was_on) { const float m[4] = { (float)FM.have, FM.pos[0], FM.pos[1], FM.pos[2] }; flog_put(&FLOG, FLOG_MOUNT, m, sizeof m, t); printf("flight log %u: writing\n", (unsigned)FLOG.ids); }
       if (!FLOG.on && was_on) printf("flight log %u: done\n", (unsigned)FLOG.ids);
       was_on = FLOG.on;
       if (FLOG.on) pw_asked = t;
-      if (FLOG.on && FLOG.pic_w && cam_from.sin_port && t - cam_t >= 1) { char ask[32]; const int k = snprintf(ask, sizeof ask, "pic %d %d", FLOG.pic_w, FLOG.pic_hz); cam_t = t; sendto(udp, ask, (size_t)k, MSG_DONTWAIT, (struct sockaddr *)&cam_from, sizeof cam_from); }
+      if (cam_from.sin_port && cam_live_ask(&CAML, t, FLOG.on ? FLOG.pic_w : 0, FLOG.pic_hz, &cw, &chz) && (t - cam_t >= 1 || cw * 100 + chz != cam_was)) { char ask[32]; const int k = snprintf(ask, sizeof ask, "pic %d %d", cw, chz); cam_was = cw * 100 + chz; cam_t = t; sendto(udp, ask, (size_t)k, MSG_DONTWAIT, (struct sockaddr *)&cam_from, sizeof cam_from); }
     }
     if (esl_up(&ESL) && t - pw_asked < 5 && t >= pw_next && pw_tries < 6) { pw_next = t + 0.5; setting_send(link, "power"); if (pw_t < 0) pw_tries++; }   /* (the ESP32's power monitor while someone asks) */
 
@@ -508,7 +511,13 @@ int main(int argc, char **argv) {
       if (n <= 0) continue;
       if (k == 2 && n > 32 && !memcmp(dg, "pic1", 4)) {              /* a picture for the flight log (dfb_flow), from this computer only */
         double pt; memcpy(&pt, dg + 4, 8); if (!(pt <= t && pt > t - 1)) pt = t;   /* (its own time, unless that can't be) */
-        if (from.sin_addr.s_addr == cam_from.sin_addr.s_addr && from.sin_port == cam_from.sin_port) flog_put(&FLOG, FLOG_PIC, dg + 12, (uint32_t)n - 12, pt);
+        if (from.sin_addr.s_addr == cam_from.sin_addr.s_addr && from.sin_port == cam_from.sin_port) {
+          static double log_next; const double each = 1.0 / (FLOG.pic_hz > 0 ? FLOG.pic_hz : 1);   /* (the log's at its own pace, whatever the page watches at) */
+          uint16_t w0; memcpy(&w0, dg + 12, 2);
+          if (FLOG.on && w0 == FLOG.pic_w && (pt >= log_next - 0.3 * each || log_next > pt + 2 * each)) { log_next = log_next + each > pt && log_next < pt + each ? log_next + each : pt + each; flog_put(&FLOG, FLOG_PIC, dg + 12, (uint32_t)n - 12, pt); }
+          const float m4[4] = { FM.R[0], FM.R[1], FM.R[3], FM.R[4] };
+          if (FM.have && FI.rad_px > 0) cam_live_picture(&CAML, LAB.fd, (const uint8_t *)dg + 12, (uint32_t)n - 12, pt, t, FI.rad_px, FI.raw_w, FI.mirror, m4, FM.pos);
+        }
         continue;
       }
       have += (int)n; buf[have] = 0;
