@@ -32,7 +32,7 @@ function swKnobRow(R, k) {
   } else {
     // a button: one command a press; it goes down, then says it went
     ctl = UI.button({ class: 'rt-press', type: 'button', 'aria-label': k.label, title: `${k.label}: a button, one command a press` }, el('span', { class: 'rt-press-lbl', text: 'Press' }));
-    ctl.addEventListener('click', () => { runtimeKnob(k.name, 1); swPressShow(ctl); swKnobLog(`${k.label}: pressed`); });
+    ctl.addEventListener('click', () => { runtimeKnob(k.name, 1); swPressShow(ctl, k.ack); swKnobLog(`${k.label}: pressed`); });
   }
   ctl.dataset.knob = k.name; ctl.dataset.kind = k.kind; ctl.dataset.digits = swDigits(k);
   // (beside it: saved, or changed with Save; program-tuning.js knobKeepMark. A place kept for those that never keep)
@@ -43,15 +43,16 @@ function swKnobRow(R, k) {
 function swKnobsSync(root, R) {
   for (const ctl of root.querySelectorAll('[data-knob]')) {
     const v = R.knobs[ctl.dataset.knob];
+    { const row = ctl.closest('.rt-knob'); if (row && typeof pressState === 'function') ackMark(row, row.querySelector('.rt-name'), pressState(ctl.dataset.knob)); }
     if (ctl.dataset.kind === 'switch') swSwitchShow(ctl, v);
     else if (ctl.dataset.kind === 'slider' && document.activeElement !== ctl && v !== undefined && +ctl.value !== +v) { ctl.value = v; setText(ctl.parentNode.querySelector('.rt-v'), (+v).toFixed(+ctl.dataset.digits)); }
   }
 }
 // A press, shown: down for a moment, then "Sent" (to the drone or the simulator) for a second
-function swPressShow(b) {
+function swPressShow(b, ack) {   // (one that must be answered says so itself: ack-ui.js)
   const L = b.querySelector('.rt-press-lbl'); clearTimeout(b._t); clearTimeout(b._t2);
-  b.classList.add('is-down', 'is-sent'); L.textContent = typeof droneOn === 'function' && droneOn() ? 'Sent to the drone' : 'Sent';
-  b._t = setTimeout(() => b.classList.remove('is-down'), 160);
+  b.classList.add('is-down'); b._t = setTimeout(() => b.classList.remove('is-down'), 160); if (ack) return;
+  b.classList.add('is-sent'); L.textContent = typeof droneOn === 'function' && droneOn() ? 'Sent to the drone' : 'Sent';
   b._t2 = setTimeout(() => { b.classList.remove('is-sent'); L.textContent = 'Press'; }, 1100);
 }
 function swSwitchShow(b, on) {

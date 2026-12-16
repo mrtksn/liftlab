@@ -28,7 +28,7 @@ source and build on the Pi: LiftLab's install guide for the Pi (Computers → th
 commands, and the one line that makes this design's `dfb_pi` the **flight** program:
 
 ```sh
-liftlab add flight --workdir design --boot yes --priority 20 --probe "dfb_pi 14560" --command 'bin/dfb_pi --nav drone.dnc ...'
+liftlab add flight --workdir design --boot yes --priority 40 --probe "dfb_pi 14560" --command 'bin/dfb_pi --nav drone.dnc ...'
 ```
 
 `install.sh` also moves in an earlier setup: `~/dfb` (the design, `dfb_pi`, the source) and its `dfb.service` become
@@ -137,13 +137,22 @@ The same as commands, for scripts or a quick look:
 ## Programs
 
 Each `[section]` of `liftlab.conf` (see `liftlab.conf.example`) is a systemd service, `liftlab-NAME`: started at
-boot when `boot = yes`, started again when it stops (`restart`). `conflicts` names programs that can't run beside it:
+boot when `boot = yes`, started again when it stops (`restart`), however often. `conflicts` names programs that can't run beside it:
 the bench panel and `dfb_pi` both need the serial port, so starting one stops the other.
 
 `priority` (1 to 49) puts a program before all those without one, the system's own too (real-time, `SCHED_FIFO`), the
-higher first. The order on the drone: the ESP32 keeps it level and lands it by itself if the Pi goes quiet; `flight` 20;
-the camera, `flow`, 10: it never holds the flight up, and nothing else holds the camera up. Without one a chore of
-the system's made the camera's readings 80 to 220 ms late.
+higher first. The order on the drone: the ESP32 keeps it level and lands it by itself if the Pi goes quiet; `flight` 40;
+the camera, `flow`, 30 (a desktop's sound threads have 20): it never holds the flight up, and nothing else holds the
+camera up. Without one a chore of the system's made the camera's readings 80 to 220 ms late. A program with a priority
+also stays in memory, and isn't the one the Pi ends when memory runs out.
+
+While the drone's program runs, `liftlab` (the panel, the commands, `apply`, `tools/deploy_pi.sh`) stops and restarts
+nothing the flight needs, nor does starting a program that conflicts with it: Stop motors first, or `--force`. The same when `dfb_pi` is on but doesn't answer. Two commands at once wait for each other.
+
+A fault is waited out, not restarted from: `dfb_pi` waits for a serial port another program has, and after a UART that
+takes nothing for 40 ms drops what waited and goes on (`status`: "the UART stalled"); `dfb_flow` waits for its camera
+(a minute after power-on) and opens it again when its frames stop. Files are written beside the flight's loop, and
+`file` is refused while the drone's program runs.
 
 Nothing watches them in the background: on the Pi Zero's one core, asking systemd for their state takes about a second,
 and the flow camera's readings come late meanwhile. `liftlab` and `liftlab status` look when you ask.

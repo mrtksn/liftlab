@@ -6,9 +6,9 @@
 set -e
 cd "$(dirname "$0")"
 ${CC:-cc} -O2 -Wall -Wextra -Wno-unused-parameter -DRT_OUT_CAP=32 -I.. -I../fc -o dfb_pi \
-  dfb_pi.c serial_baud.c flow_in.c range_tof250.c ../fc/rt_core.c ../fc/file_rx.c ../rn.c ../rn_link.c -lm
+  dfb_pi.c serial_baud.c flow_in.c range_tof250.c ../fc/rt_core.c ../fc/file_rx.c ../rn.c ../rn_link.c -lm -lpthread
 echo "built dfb_pi"
 # the downward camera's optical flow (dfb_flow.c, fc/flow_core.c): Linux only (V4L2)
 if [ "$(uname)" = Linux ] || [ -n "$CC" ]; then
-  ${CC:-cc} -O2 -Wall -Wextra -I../fc -o dfb_flow dfb_flow.c frame_out.c ../fc/flow_core.c -lm && echo "built dfb_flow"
+  ${CC:-cc} -O2 -Wall -Wextra -I../fc -o dfb_flow dfb_flow.c frame_out.c ../fc/flow_core.c -lm -lpthread && echo "built dfb_flow"
 fi

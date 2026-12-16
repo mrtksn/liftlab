@@ -8,17 +8,20 @@ let fails = 0; const CHECK = (ok, what) => { console.log(`${ok ? '  ok  ' : '  F
 
 let tick = null, now = 0;
 const W = { on: true, arm: 0, st: ['Running', ''], pi: null, phase: 0, prog: [true, ''], ran: 0, said: [], imu: 1, logs: true };
+const K = [{ name: 'arm', label: 'Arm', kind: 'switch', pilot: 'arm' }, { name: 'fly', label: 'Take off (off: land)', kind: 'switch', pilot: 'fly' }, { name: 'forward', label: 'Forward', kind: 'button' }];
 const ctx = {
   console, setInterval: f => { tick = f; return 0; }, performance: { now: () => now },
-  droneOn: () => W.on, rtPilotKnob: () => ({}), rtPilotOn: () => W.arm > 0.5, rtPilotDo: () => { W.arm = W.arm > 0.5 ? 0 : 1; },
+  droneOn: () => W.on, rtPilotKnob: () => ({ k: K[0] }), rtPilotOn: () => W.arm > 0.5, rtPilotDo: () => { W.arm = W.arm > 0.5 ? 0 : 1; },
   runtimeState: () => W.st, dlPiState: () => W.pi, dlPiShow: () => W.phase, dlProgLine: () => W.prog,
-  runtimeCtl: c => { if (c === 'run') W.ran++; }, DL: { rt: { logs: [], get tel() { const f = new Float32Array(40); f[11 + 7] = W.imu; return f; } }, telT: 0 },
+  runtimeCtl: c => { if (c === 'run') W.ran++; }, DL: { rt: { C: { panel: { knobs: K } }, logs: [], get tel() { const f = new Float32Array(40); f[11 + 7] = W.imu; return f; } }, telT: 0 },
   dlNow: () => 0, dlFresh: () => 1, DL_T: { S: 11 }, dlLink: () => ({ logs: W.logs }),
   liftlabConsole: { write: (lvl, src, t) => W.said.push(`${lvl} ${src}: ${t}`) },
 };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'drone-arm.js'), 'utf8') + '\nthis.T = { ARM, droneWaits, armTaken };', ctx);
+const src = f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8');
+vm.runInContext(src('drone-press.js'), ctx);
+vm.runInContext(src('drone-arm.js') + '\nthis.T = { ARM, droneWaits, armTaken, mark: () => pressState("arm")?.s || "", stop: () => { pressWant("stop"); } };', ctx);
 const { droneWaits, armTaken } = ctx.T;
 const run = s => { for (let t = 0; t < s; t += 0.2) { now += 200; tick(); } };
 const log = text => ctx.DL.rt.logs.push({ text });
@@ -87,6 +90,16 @@ CHECK(W.arm === 1 && !W.said.some(s => /Not armed/.test(s)), 'taken over while a
 fresh(); W.arm = 0; run(0.4); W.arm = 1; run(0.2); log('arm refused: calibrate first'); run(0.4);
 CHECK(W.arm === 0, 'after it, a press is a press again: refused, back off');
 W.arm = 0; run(0.4); now += 9000;
+
+// Take off pressed right after Arm: its refusal is not Arm's
+fresh(); W.arm = 1; run(0.2); log('take off refused: still arming. Press it again once armed'); log('command refused: fly first (Arm, then Take off)'); run(0.4);
+CHECK(W.arm === 1 && ctx.T.mark() === 'wait' && !W.said.length, 'Take off refused while it arms: Arm stays on, still waiting for its own answer');
+log('arming: Sequential ON, one motor after another'); run(0.4); CHECK(W.arm === 1 && ctx.T.mark() === 'ok', 'then its answer: a tick');
+W.arm = 0; run(0.4);
+// Stop while Arm still waits for the program to start: it must not arm afterwards
+fresh(); W.st = ['Halted', 'x']; W.arm = 1; run(0.4); CHECK(W.ran === 1 && W.arm === 0 && ctx.T.mark() === 'wait', 'Arm waits for the program to start');
+ctx.T.stop(); W.st = ['Running', '']; run(3); CHECK(W.arm === 0 && ctx.T.mark() === '', 'Stop meanwhile: it never arms, even if the program then runs');
+now += 9000;
 
 W.st = ['Halted', 'panic: the knobs stopped coming (no link for 0.5 s)'];
 CHECK(JSON.stringify(droneWaits()) === JSON.stringify(['Halted', 'panic: the knobs stopped coming (no link for 0.5 s). Arm or Run clears it', 'bad']), 'banner: halted, and why');

@@ -530,6 +530,7 @@ $('#tileBatt').addEventListener('click', fvOpenPower);
 function simWaits() {   // [title, why, tone], or null
   if (droneOn()) return typeof droneWaits === 'function' ? droneWaits() : null;
   if (S.crashed) return null;
+  if (typeof ARM !== 'undefined' && ARM.note && performance.now() < ARM.note.until) return ARM.note.w;   // (a press refused: drone-press.js)
   if (!cargo.power) { const why = powerWhy(); return ['No power', why === 'the battery is off the drone' ? 'The battery is off the drone. Reset (R) to start again.' : why === 'no battery on the drone' ? 'No battery on the drone: add one (Airframe → Add a part → Battery).' : 'The battery isn\'t connected: connect it in Computers.', 'bad']; }
   if (!brt.ready) return !brt.err || /^starting/.test(brt.err) ? ['Starting up', 'Loading the flight program', ''] : ['Can\'t start', brt.err, 'bad'];
   const [state, why] = runtimeState() || ['Error', brt.err];
@@ -544,7 +545,7 @@ function renderLaunch() {
   const box = $('#liftoff'), W = editMode ? null : simWaits();
   box.hidden = !W; if (!W) return;
   setText($('#liftoffTitle'), W[0]); setText($('#liftoffSub'), W[1]);
-  for (const t of ['warn', 'bad']) box.classList.toggle(t, W[2] === t);
+  for (const t of ['warn', 'bad', 'good']) box.classList.toggle(t, W[2] === t);
 }
 // The status strip on top of the readouts: four tiles that are always there (so nothing below moves), and one line of
 // warnings. Tones: good, warn, bad, or none.

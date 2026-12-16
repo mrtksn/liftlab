@@ -12,11 +12,17 @@ const ARM_WAIT = 3;     // [s] for the drone's word on an Arm
 const ARM_START = 8;    // [s] for its programs to run after Run
 const ARM_SHOW = 8;     // [s] a note stays on screen
 
+// Its control shows it waits, a tick, or why not (drone-press.js)
+function armMark(s, why) { const p = rtPilotKnob('arm'); if (p?.k && typeof pressMark === 'function') pressMark(p.k.name, s, why); }
 function armNote(title, why, tone = 'bad') {
   ARM.note = { w: [title, why, tone], until: performance.now() + ARM_SHOW * 1000 };
+  armMark('no', why);
   globalThis.liftlabConsole?.write(tone === 'bad' ? 'error' : 'warning', 'Arm', `${title}: ${why}`);
 }
-function armOff() { if (rtPilotOn('arm')) rtPilotDo('arm'); ARM.was = false; }
+function armOff() {
+  if (rtPilotOn('arm')) { rtPilotDo('arm'); if (typeof LAB !== 'undefined') LAB.frame?.contentWindow?.fcIde?.knobIs?.(rtPilotKnob('arm').k.name, 0); }   // (its switch in the FC lab too)
+  ARM.was = false;
+}
 // Whether the flight controller reads its IMU: false when it says it doesn't, null when unknown (left out of the telemetry)
 function armImuOk() { const f = DL.rt?.tel, v = f && dlNow() - DL.telT < dlFresh() ? f[DL_T.S + 7] : NaN; return Number.isFinite(v) ? v > 0.5 : null; }
 const ARM_NO_IMU = 'the flight controller reads no IMU: check its wiring (SDA, SCL, 3.3 V, ground)';
@@ -26,11 +32,14 @@ const armRuns = () => runtimeState()?.[0] === 'Running' && !dlPiState();
 function armGo() {
   const L = DL.rt?.logs || [];
   if (!rtPilotOn('arm')) rtPilotDo('arm');
+  armMark('wait');
   Object.assign(ARM, { was: true, wait: true, t: performance.now(), last: L[L.length - 1] || null, start: 0 });
 }
 // The switch was taken over from a flying drone (dlTakeOver): no press. Nothing is waited for, so no late or missing
 // word from the drone can turn it off and stop the motors.
 function armTaken() { Object.assign(ARM, { was: !!rtPilotOn('arm'), wait: false, start: 0 }); }
+// Stop: an Arm still waiting for the program to start must not come after it
+function armDrop() { if (ARM.start || ARM.wait) armMark(''); Object.assign(ARM, { was: false, wait: false, start: 0 }); }
 function armPressed() {
   Object.assign(ARM, { wait: false, start: 0, note: null });
   const st = runtimeState(), pi = dlPiState();
@@ -41,14 +50,15 @@ function armPressed() {
   if (armImuOk() === false) return stop(ARM_NO_IMU);
   if (armRuns()) return armGo();
   // held: Arm waits off while Run starts them
-  armOff(); ARM.start = performance.now();
+  armOff(); armMark('wait'); ARM.start = performance.now();
   globalThis.liftlabConsole?.write('info', 'Arm', `Run first (${st[0] !== 'Running' ? `${st[0]}: ${st[1]}` : `${pi[0]}: ${pi[1]}`})`);
   runtimeCtl('run');
 }
 // What the drone said since the press: the program's refusal, or that it arms (its log, or the Pi's phase)
 function armHeard() {
   const L = DL.rt?.logs || [], i = L.indexOf(ARM.last), since = (ARM.last && i < 0 ? L.slice(-10) : L.slice(i + 1)).map(l => l.text);   // (the last line gone: the log was trimmed meanwhile)
-  const refused = since.find(t => /refused|can't|cannot/i.test(t));
+  const K = DL.rt?.C?.panel?.knobs || [], arm = rtPilotKnob('arm')?.k;   // (another control's refusal isn't Arm's: "take off refused: still arming")
+  const refused = since.find(t => /refused|can't|cannot/i.test(t) && pressFor(t, arm, K));
   if (refused) return { refused: refused.replace(/^arm refused:\s*/, '') };
   return since.some(t => /^arm(ing|ed)\b/i.test(t)) || dlPiShow('phase') >= 1 ? { ok: true } : null;
 }
@@ -66,7 +76,7 @@ function armHeard() {
     }
     if (!ARM.wait) return;
     const h = armHeard();
-    if (!on || h?.ok) ARM.wait = false;
+    if (!on || h?.ok) { ARM.wait = false; armMark(on ? 'ok' : ''); }
     else if (h?.refused) { ARM.wait = false; armOff(); armNote('Not armed', h.refused, 'warn'); }
     else if (performance.now() - ARM.t > ARM_WAIT * 1000) {
       ARM.wait = false; armOff();

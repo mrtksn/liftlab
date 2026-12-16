@@ -38,13 +38,14 @@ try{
   await go(()=>{for(const id of FLOG.st.logs.map(l=>l.id))flogAsk(()=>flogSend(4,0,0,0),s=>!s.logs.some(l=>!l.live));});
   await go(()=>dlRun());await page.waitForFunction(()=>FLOG.st.on&&FLOG.st.logs.some(l=>l.live),null,{timeout:8000});ok('Run starts a log by itself');
   await page.waitForTimeout(1500);await go(()=>{rtNow().knobs.throttle=0.4;rtNow().knobs.climb=0.1;});await page.waitForTimeout(3000);await shot('2-writing');
-  await go(()=>{rtNow().knobs.arm=1;});await page.waitForTimeout(700);assert(await page.locator('#flogDroneList .flog-log button').first().isDisabled(),'no download while armed');await go(()=>{rtNow().knobs.arm=0;});
+  assert(await go(()=>{rtNow().knobs.arm=1;flogRender();return document.querySelector('#flogDroneList .flog-log button').disabled;}),'no download while armed');await go(()=>{rtNow().knobs.arm=0;});
   await go(()=>dlStop());await page.waitForFunction(()=>!FLOG.st.on&&FLOG.st.logs.length&&!FLOG.st.logs.some(l=>l.live),null,{timeout:9000});ok('and it ends by itself after Stop');
   await page.waitForFunction(()=>FLOG.note&&FLOG.st.note===FLOG.note.id,null,{timeout:8000});await page.waitForTimeout(700);
   assert(await go(()=>FLOG.st.logs.at(-1).note===FLOG.st.note),'the log names its program');
   // Down, as a zip; the knobs go on meanwhile
+  await go(()=>{delete window.showSaveFilePicker;delete Window.prototype.showSaveFilePicker;});   // (no dialog of the browser's: a plain download)
   const seq0=await go(()=>[DL.seq,performance.now()]);
-  const dl=page.waitForEvent('download',{timeout:30000});await page.locator('#flogDroneList .flog-log').first().getByRole('button',{name:'Download'}).click();
+  const dl=page.waitForEvent('download',{timeout:30000});await page.locator('#flogDroneList .flog-log').first().getByRole('button',{name:'Download'}).click();await page.waitForFunction(()=>FLOG.pages.length&&!FLOG.busy,null,{timeout:30000});await page.locator('#flogPageList .flog-log').first().getByRole('button',{name:'Save'}).click();
   const file=path.join(dir,'log.zip');const D=await dl.catch(async e=>{throw new Error(e.message+' '+await go(()=>JSON.stringify([FLOG.say,FLOG.busy,flogWait()])));});await D.saveAs(file);assert.match(D.suggestedFilename(),/^flight-\d{4}-\d\d-\d\d-\d{6}\.zip$/);
   const [rate,L]=await go(([s,t])=>[(DL.seq-s)/((performance.now()-t)/1000),(E=>({rows:E.L.fc.v.length,odd:E.L.odd,pi:E.L.pi.v.length,flow:E.L.flow.v.length,pics:E.L.pics.length,seconds:E.L.seconds,named:!!E.C,bytes:E.L.bytes.length}))(FLOG.pages[0])],seq0);
   assert(L.rows>200&&L.odd===0&&L.pi>200&&L.flow>80&&L.pics>=15&&L.named,JSON.stringify(L));ok(`downloaded: ${JSON.stringify(L)}, ${(fs.statSync(file).size/1024).toFixed(0)} KB; knobs ${rate.toFixed(0)} a second meanwhile`);assert(rate>15);

@@ -38,7 +38,7 @@ add('driver_presets_sync', 'python3 tools/sync_driver_presets.py --check', ['too
 add('build_pi', 'sh runner/pi/build.sh', cost=3)
 
 for n in ('room_route hardware_wiring sensor_cal flow_cal compass_cal drone_attitude board_pinouts power_packs agent_hardware '
-          'driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words drone_upload drone_arm drone_compare types sensor_models').split():
+          'driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words drone_upload drone_arm drone_press drone_compare types sensor_models').split():
     node('test_' + n)
 for n, cost in (('fly_commands', 3), ('fly_to', 3), ('drone_follow', 3), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
 PARTS = 4
@@ -54,6 +54,9 @@ c('flow_in', 'runner/pi/test_flow_in.c runner/pi/flow_in.c', UB)
 c('frame_out', 'runner/pi/test_frame_out.c runner/pi/frame_out.c', ASAN)
 c('gyro_zero', 'tools/test_gyro_zero.c', f'{UB} -Irunner/fc')
 c('range_tof250', 'runner/pi/test_range_tof250.c', f'{ASAN} -Irunner/fc')
+c('steady', 'runner/pi/test_steady.c', f'{ASAN} -pthread', args='$T')
+c('steady_threads', 'runner/pi/test_steady.c', '-fsanitize=thread -pthread', args='$T')
+if sys.platform.startswith('linux'): c('dfb_flow', 'runner/pi/test_dfb_flow.c runner/pi/frame_out.c runner/fc/flow_core.c', f'{NOUNUSED} -Wno-unused-result -O1 -pthread -Irunner/fc')   # (V4L2: Linux's headers)
 c('serial_tx', 'runner/pi/test_serial_tx.c runner/rn_link.c', f'{ASAN} -Irunner')
 c('esp_sleep', 'runner/pi/test_esp_sleep.c runner/rn_link.c', f'{NOUNUSED} {ASAN} {FC}')
 c('lab_keep', 'runner/pi/test_lab_keep.c runner/rn_link.c runner/rn.c', f'{NOUNUSED} -Wno-unused-function -DRT_OUT_CAP=32 {UB} {FC}', args='$T/lab_keep.dump')
@@ -78,6 +81,8 @@ c('rt', 'runner/fc/test_rt.c ' + RT, f'{NOUNUSED} {ASAN} {FC}', '$T', after=['rt
 c('rt_pi', 'runner/fc/test_rt.c ' + RT, f'{NOUNUSED} {ASAN} -DRT_OUT_CAP=32 {FC}', '$T', after=['rt_program'], cost=2)
 add('rt_lab', '${CC:-cc} -O2 -DRT_OUT_CAP=32 ' + FC + f' runner/pi/test_rt_lab.c {RT} runner/rn_link.c -lm -lutil -o $T/rt_lab.bin && $T/rt_lab.bin $T/rt_test.rnp runner/pi/dfb_pi',
     after=['rt_program', 'build_pi'], cost=30)
+add('dfb_steady', '${CC:-cc} -Wall -Wextra -Werror ' + FC + ' runner/pi/test_dfb_steady.c runner/rn_link.c runner/rn.c -lm -lutil -o $T/dfb_steady.bin && $T/dfb_steady.bin runner/pi/dfb_pi',
+    after=['build_pi'], cost=14)   # (a stalled UART, another program on its port: it goes on)
 add('link_watch', '${CC:-cc} -Wall -Wextra -Werror ' + FC + ' runner/pi/test_link_watch.c runner/rn_link.c runner/rn.c -lm -lutil -o $T/link_watch.bin && $T/link_watch.bin runner/pi/dfb_pi',
     after=['build_pi'], cost=3)   # (a deaf port opened again)
 node('test_code_drivers', '$T')   # (drivers in code: leaves what they did on the bus for the C replay)

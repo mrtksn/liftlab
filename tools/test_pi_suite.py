@@ -59,9 +59,11 @@ def main():
     ub = m.unit_text(sv['bench'], 'pilot', all_names=['flight', 'bench'])
     assert 'Conflicts=liftlab-flight.service' in ub and 'Restart=on-failure' in ub and ('ExecStart=/' in ub), ub
     assert m.sd_quote('a b') == '"a b"' and m.sd_quote('50%') == '50%%' and m.sd_quote('$HOME') == '$$HOME' and m.sd_quote('x"y') == '"x\\"y"'
-    assert 'CPUScheduling' not in u
+    assert 'RestartSec=5' in u
+    assert 'CPUScheduling' not in u and 'OOMScoreAdjust' not in u and 'StartLimitIntervalSec=0' in u.split('[Service]')[0]
     cp = m.read_conf(); cp['flight']['priority'] = '20'
     assert 'CPUSchedulingPolicy=fifo\nCPUSchedulingPriority=20' in m.unit_text(m.services(cp)[0], 'pilot')
+    assert 'OOMScoreAdjust=-900' in m.unit_text(m.services(cp)[0], 'pilot')
     for wrong in ('0', '50', 'high'):
         cp['flight']['priority'] = wrong
         try: m.services(cp); raise AssertionError('priority ' + wrong + ' taken')
@@ -83,6 +85,46 @@ def main():
     m.set_boot('bench', True)
     assert 'boot = yes' in (root / 'liftlab.conf').read_text().split('[bench]')[1] and st['liftlab-bench.service']['UnitFileState'] == 'enabled'
     print('apply: written, enabled and started once; nothing the second time; stopped by hand stays stopped; stale units removed; boot on')
+
+    # while the drone's program runs: nothing the flight needs stops, whoever asks
+    esp = ['program running']; real_probe = m.probe
+    m.probe = lambda s, timeout=0.4: m.dfb_status(f"the ESP32 runtime {esp[0]}; telemetry age 0.02 s; step 5, loop 90 us") if s.probe.startswith('dfb_pi') else None
+    cp = m.read_conf(); cp['flow'] = {'command': 'bin/dfb_flow', 'boot': 'yes', 'priority': '30'}; cp['link'] = {'command': 'bin/dfb_link air', 'boot': 'yes'}; cp['bench']['boot'] = 'no'; m.write_conf(cp)
+    st['liftlab-bench.service']['ActiveState'] = 'inactive'; m.apply(quiet=True); m.cmd_ctl('start', 'flight')
+    active = lambda: sorted(u[8:-8] for u, x in st.items() if x['ActiveState'] == 'active')
+    assert active() == ['flight', 'flow', 'link'], active()
+    def refused(f):
+        n = len(calls)
+        try: f(); return False
+        except RuntimeError as e: assert 'Stop motors first' in str(e), e; return not [c for c in calls[n:] if c[0] != 'systemctl' or c[1] in ('start', 'stop', 'restart', 'disable')]
+    for what, f in (('stop flight', lambda: m.cmd_ctl('stop', 'flight')), ('restart the camera', lambda: m.cmd_ctl('restart', 'flow')), ('start bench (it would stop flight)', lambda: m.cmd_ctl('start', 'bench')),
+                    ('stop all', lambda: m.cmd_ctl('stop', 'all')), ('reboot', lambda: m.computer('reboot')), ('remove flight', lambda: m.cmd_remove('flight'))): assert refused(f), what
+    assert 'flight' in m.read_conf()
+    # dfb_pi on but silent: it may be flying
+    P0 = m.probe; m.probe = lambda s, timeout=0.4: {'ok': False, 'text': m.NO_STATUS} if s.probe.startswith('dfb_pi') else None
+    try: m.cmd_ctl('stop', 'flight'); assert False, 'stopped a flight program that does not answer'
+    except RuntimeError as e: assert 'may be flying' in str(e) and '--force' in str(e), e
+    late = [0]
+    def slow(s, timeout=0.4): late[0] += 1; return {'ok': False, 'text': m.NO_STATUS} if late[0] < 3 else P0(s)
+    m.probe = slow; assert refused(lambda: m.cmd_ctl('stop', 'flight')) and late[0] == 3, 'a late answer is an answer'
+    m.probe = P0
+    # two commands at once: one after the other
+    import threading, time
+    inside = [0, 0]; S0 = m.systemctl
+    def slowly(*a, **k):
+        if a[0] == 'start': inside[0] += 1; inside[1] = max(inside[1], inside[0]); time.sleep(0.1); inside[0] -= 1
+        return S0(*a, **k)
+    m.systemctl = slowly; T = [threading.Thread(target=lambda: m.cmd_ctl('start', 'link')) for _ in range(4)]
+    for t in T: t.start()
+    for t in T: t.join()
+    m.systemctl = S0; assert inside[1] == 1, f'{inside[1]} at once'
+    m.cmd_ctl('restart', 'link'); m.cmd_ctl('start', 'all'); assert active() == ['flight', 'flow', 'link'], 'what the flight does not need restarts; all: without bench, which would stop flight'
+    cp = m.read_conf(); cp['flow']['command'] = 'bin/dfb_flow --fps 20'; m.write_conf(cp); assert refused(lambda: m.apply(quiet=True)), 'a changed setting'
+    was = dict(cp['flight']); cp.remove_section('flight'); m.write_conf(cp); assert refused(lambda: m.apply(quiet=True)), 'flight taken out by hand'
+    cp['flight'] = was; m.write_conf(cp); assert 'flow: restarted (its unit changed)' in m.apply(quiet=True, force=True), 'forced'
+    esp[0] = 'outputs held'; m.cmd_ctl('restart', 'flight'); m.cmd_ctl('start', 'bench'); assert 'bench' in active(), 'stopped motors: as asked'
+    m.cmd_ctl('stop', 'bench'); cp = m.read_conf(); cp.remove_section('flow'); cp.remove_section('link'); m.write_conf(cp); m.apply(quiet=True); m.probe = real_probe
+    print("while the drone's program runs: stop, restart, a conflicting start, apply, remove, reboot refused; --force; not for the rest")
 
     # migrate: from ~/dfb and dfb.service and ~/liftlab-bench, into the folder; nothing deleted
     home = tmp / 'home'; (home / 'dfb' / 'runner' / 'pi').mkdir(parents=True); (home / 'liftlab-bench').mkdir()
@@ -106,7 +148,9 @@ def main():
 
     # the flight first, then the camera (which was niced); a priority someone set stays
     c2 = m2.read_conf(); c2['flow'] = {'command': 'nice -n 10 bin/dfb_flow --send 127.0.0.1:14560', 'boot': 'yes'}; del c2['flight']['priority']; m2.write_conf(c2); m2.cmd_migrate(home=home, old_unit=old)
-    c2 = m2.read_conf(); assert c2['flight']['priority'] == '20' and c2['flow']['priority'] == '10' and c2['flow']['command'] == 'bin/dfb_flow --send 127.0.0.1:14560', dict(c2['flow'])
+    c2 = m2.read_conf(); assert c2['flight']['priority'] == '40' and c2['flow']['priority'] == '30' and c2['flow']['command'] == 'bin/dfb_flow --send 127.0.0.1:14560', dict(c2['flow'])
+    c2['flight']['priority'] = '20'; c2['flow']['priority'] = '7'; m2.write_conf(c2); m2.cmd_migrate(home=home, old_unit=old); c2 = m2.read_conf()
+    assert c2['flight']['priority'] == '40' and c2['flow']['priority'] == '7', 'the first 20 moves up; another stays'
     c2['flow']['priority'] = ''; m2.write_conf(c2); assert m2.cmd_migrate(home=home, old_unit=old) == [] and m2.read_conf()['flow']['priority'] == ''
     c2 = m2.read_conf(); c2.remove_section('flow'); m2.write_conf(c2)
 

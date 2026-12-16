@@ -67,7 +67,7 @@ try{
   await slider.evaluate(n=>{n.value=+n.min+(n.max-n.min)*.75;n.dispatchEvent(new Event('input',{bubbles:true}));});const v=+await slider.inputValue();
   await page.locator(`#paneTuning [data-keep="${kn}"]`).click();await page.waitForTimeout(400);
   assert.deepStrictEqual(await lab(()=>[DL.U===__U,DL.prog.key===dlKey(softwareOf().project)]),[true,true],'Keep sent something, or the drone no longer counts as running the design\'s');
-  assert(Math.abs(await page.evaluate(n=>JSON.parse(softwareOf().project.panel).knobs.find(k=>k.name===n).value,kn)-v)<1e-9);
+  const kept=await page.evaluate(n=>[JSON.parse(softwareOf().project.panel).knobs.find(k=>k.name===n).value,DL.rt.knobs[n]],kn);assert(Math.abs(kept[0]-v)<1e-9,`${kn}: ${v} kept as ${kept[0]}, the knob at ${kept[1]}`);
   assert.strictEqual(await page.locator(`#paneTuning [data-keep="${kn}"]`).getAttribute('data-state'),'saved','the drone\'s copy doesn\'t start there: still says Save');assert.strictEqual(+await slider.inputValue(),v);
   await page.locator('#tuneFind').fill('keptprobe');await page.locator('#tuneC-keptProbe').fill('2.5');await page.locator('#tuneSave').waitFor();
   assert.strictEqual(await page.locator('#tuneSave').textContent(),'Save and send');

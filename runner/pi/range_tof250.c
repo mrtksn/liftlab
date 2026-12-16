@@ -14,6 +14,8 @@
 #include <linux/i2c-dev.h>
 #else
 #define I2C_SLAVE 0x0703
+#define I2C_TIMEOUT 0x0702
+#define I2C_RETRIES 0x0701
 #endif
 
 int tof250_parse(tof250_pi *T, const char *spec) {
@@ -46,6 +48,7 @@ void tof250_poll(tof250_pi *T, double t) {
     T->t_try = t + 1.0;
     T->fd = open(T->dev, O_RDWR);
     if (T->fd < 0) { fail(T, t, "can't open the bus"); return; }
+    ioctl(T->fd, I2C_TIMEOUT, 2UL); ioctl(T->fd, I2C_RETRIES, 0UL);   /* (a wire that hangs holds the loop 20 ms, not the kernel's second) */
     if (ioctl(T->fd, I2C_SLAVE, T->addr) < 0) { fail(T, t, "can't address it"); close(T->fd); T->fd = -1; return; }
   }
   if (T->phase == 0) {

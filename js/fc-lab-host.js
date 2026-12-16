@@ -43,10 +43,11 @@ function labSend(b) {
   if (b[0] !== 0x66 || !R) return true;
   const dv = new DataView(b.buffer, b.byteOffset + 4, b.length - 4);
   if (b[1] === 16) {   // the knobs, in the panel's order, after a sequence number
+    const D = R.ideDown ||= {};   // (a press is a few of its frames: one here, not one each)
     R.C.panel.knobs.forEach((k, i) => {
       if (8 + 4 * i > dv.byteLength || k.kind === 'pi') return;
       const v = dv.getFloat32(4 + 4 * i, true);
-      if (k.kind === 'button') { if (v > 0.5) R.pulses.add(k.name); } else R.knobs[k.name] = v;
+      if (k.kind === 'button') { if (v > 0.5 && !D[k.name]) R.pulses.add(k.name); D[k.name] = v > 0.5; } else R.knobs[k.name] = v;
     });
   } else if (b[1] === 17) {
     const cmd = dv.getUint32(0, true), arg = dv.byteLength >= 8 ? dv.getUint32(4, true) : 0;
@@ -142,6 +143,7 @@ window.liftlabLab = {
   // (connected: what was sent to the drone becomes the design's, and the simulator, waiting behind the drone, takes it at the disconnect)
   save(p) { if(!LAB.id)return false;setSoftware(p, 'software', droneOn()); return !!softwareOf(); },
   starter() { const sw = LAB.id ? designStarter() : null; return sw ? sw.project : null; },   // (what this design's motors need: one of Reset to defaults' choices)
+  ack: name => typeof pressState === 'function' ? pressState(name) : null,   // (what came of a control's press: drone-press.js)
   linked(p) { return LAB.id ? rtFromDesign(p, designValues()) : p; },   // (a default or a file, with this design's motor pulses and battery limit)
   takes(p) { return LAB.id ? designGiven(p) : {}; },   // (what saving it changes in the design's settings)
   // the Save beside a knob of the lab's panel: where it stands becomes where the design's program starts it, and the drone's
@@ -162,6 +164,7 @@ window.liftlabLab = {
       agent.cur = th.id; aiUi.view = 'chat'; agentRender(); agentAsk(text, { thread: th }); return true;
     },
   },
+  simKnobs: () => (brt.rt ? { ...brt.rt.knobs } : {}),   // (where the simulator's controls stand: the lab takes them as it opens)
   link: { open: ()=>labOpen()&&!!LAB.id&&!droneOn(), send: labSend, on(fn) { LAB.cb = fn; } },
   // the real drone, through LiftLab's one link (drone-link.js): what the lab sends goes through it, what it hears comes here
   drone: { open: () => droneOn(), takes: n => dlTakes(n), fresh: s => dlFresh(s), send: b => dlFromIde(b), on(fn) { DL.ide = fn; }, knobs: () => (DL.rt ? { ...DL.rt.knobs } : {}), sent: snap => dlSent(snap) },

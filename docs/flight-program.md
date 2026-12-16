@@ -127,6 +127,9 @@ while the ESP32 reads no IMU. A refusal, a program that can't run, or no answer 
 view and the console say so, and the switch goes back off. While connected, the banner also says when a program on the drone is halted,
 and why (`js/drone-arm.js`).
 
+Every command must be answered (`"ack": true`, [fc-runtime.md](fc-runtime.md)): what can't be done now is refused, with
+why, on the control itself. **Take off** while it still arms is refused and goes back off; it is never remembered.
+
 ## The phases
 
 `phase` (the Pi's) shows where it is:

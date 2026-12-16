@@ -8,8 +8,8 @@
 #include <unistd.h>
 /* Include after the monotonic now_s() clock helper. */
 /* Preserve frame boundaries over nonblocking short writes. A stalled UART must
- * not replay old flight commands: quit and let the core's independent watchdog
- * act. */
+ * not replay old flight commands: tx_failed, and what waited is dropped
+ * (tx_reset) before anything new goes. */
 static uint8_t tx_queue[8192];
 static size_t tx_len;
 static double tx_since;                              /* since when the queue hasn't been empty */
@@ -28,9 +28,31 @@ static unsigned tx_dropped;                          /* frames dropped while it 
 static void (*tx_tap)(const uint8_t *frame, uint32_t n);
 /* Each whole frame before it is queued: 1 when it was taken (the ESP32 sleeps: esp_sleep.h holds it), 0 to send it. */
 static int (*tx_gate)(const uint8_t *frame, uint32_t n);
+/* After tx_failed: what waited is forgotten, and it goes on after TX_QUIET_S of silence: the ESP32 takes what comes as
+ * the rest of a frame that broke off, until nothing has come for 50 ms (fc/esp32/main/flight.c). Frames sent in that
+ * time wait and go first: a Stop isn't lost. */
+#define TX_QUIET_S .06
+static double tx_quiet;
+static inline void tx_reset(void) {
+  tx_quiet = now_s() + TX_QUIET_S;
+  tx_len = 0;
+  tx_since = 0;
+  tx_catch = 0;
+  tx_big = NULL;
+  tx_big_after = 0;
+  tx_failed = 0;
+}
 static void flush_link(int fd) {
   if (tx_failed)
     return;
+  if (tx_quiet > 0) {
+    if (now_s() < tx_quiet)
+      return;
+    tx_quiet = 0;
+    if (tx_len)
+      tx_since = now_s();
+    tx_big_moved = now_s();
+  }
   for (;;) {
     const uint8_t *p = tx_queue;
     size_t n = tx_big ? tx_big_after : tx_len;

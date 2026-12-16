@@ -572,8 +572,8 @@ function piGuide(t, K) {
     if (files.length) cmds.files.code.textContent = await pastePack(files, 'liftlab restart flight 2>/dev/null; true', '~/liftlab/design');
     const args = [...(v('link') && v('link') !== '/dev/serial0' ? ['--link ' + v('link')] : []), ...(flowCam ? ['--nav drone.dnc'] : []), ...(tofPi ? ['--range tof250:/dev/i2c-1:0x' + tofAddr.toString(16)] : [])].join(' ');
     cmds.run.code.textContent = `liftlab stop flight 2>/dev/null; cd ~/liftlab/design && ../bin/dfb_pi ${args}`;
-    cmds.svc.code.textContent = `liftlab add flight --workdir design --boot yes --priority 20 --probe "dfb_pi ${LL_DEFAULTS.site.drone.commandPort}" --command ${shq('bin/dfb_pi ' + args)}`
-      + (flowCam ? `\nliftlab add flow --boot yes --priority 10 --command ${shq('bin/dfb_flow ' + flowArgs)}    # the camera's flow` : '');
+    cmds.svc.code.textContent = `liftlab add flight --workdir design --boot yes --priority 40 --probe "dfb_pi ${LL_DEFAULTS.site.drone.commandPort}" --command ${shq('bin/dfb_pi ' + args)}`
+      + (flowCam ? `\nliftlab add flow --boot yes --priority 30 --command ${shq('bin/dfb_flow ' + flowArgs)}    # the camera's flow` : '');
   };
   refresh();
   return out;

@@ -177,7 +177,7 @@ function fcFormMake(api) {
     } else if (kind === 'button') range.push(el('span', { class: 'fm-muted', text: '1 while it\'s pressed' }));
     if (kind === 'pi') range.push(el('span', { class: 'fm-muted', text: 'the Pi\'s program sets it' }));
     // what else it is: shown as words when folded
-    const more = [k.stick && `stick: ${STICK[k.stick] || k.stick}`, k.test && `motor test: ${k.test}`, k.pilot && `pilot: ${PILOT[k.pilot] || k.pilot}`, k.filter && `filter: ${FILTER[k.filter] || k.filter}`, kind === 'slider' && k.keep === false && 'starts at its value every time'].filter(Boolean);
+    const more = [k.ack && 'must be answered', k.stick && `stick: ${STICK[k.stick] || k.stick}`, k.test && `motor test: ${k.test}`, k.pilot && `pilot: ${PILOT[k.pilot] || k.pilot}`, k.filter && `filter: ${FILTER[k.filter] || k.filter}`, kind === 'slider' && k.keep === false && 'starts at its value every time'].filter(Boolean);
     const n = U.K.get(k.name) || 0;
     const row = el('div', { class: 'fm-row fm-knob' + (on ? ' open' : ''), 'data-knob': k.name },
       nameField(`${f}.name`, k.name, v => edit('', ['panel', 'files'], () => { const files = renameIn('knobs', k.name, v); k.name = v; return files; }, true), v => K.some(x => x.name === v)),
@@ -187,7 +187,7 @@ function fcFormMake(api) {
       select(`${f}.tag`, k.tag ?? '', tagOptions(), v => set('', () => { if (v) k.tag = v; else delete k.tag; }, true)),
       el('span', { class: 'fm-acts' },
         el('span', { class: 'fm-uses' + (n ? '' : ' none'), text: usesText(n), title: n ? `The functions read knobs.${k.name} in ${n} place${n === 1 ? '' : 's'}` : `No function reads knobs.${k.name}` }),
-        kind === 'slider' || kind === 'switch' || kind === 'button' ? mini(on ? '▴' : '⋯', on ? 'Fewer settings' : 'More settings: stick, motor test, pilot control, filter', () => { if (on) opened.delete(i); else opened.add(i); render(); }, { 'aria-expanded': String(on) }) : null,
+        kind === 'slider' || kind === 'switch' || kind === 'button' ? mini(on ? '▴' : '⋯', on ? 'Fewer settings' : 'More settings: must be answered, stick, motor test, pilot control, filter', () => { if (on) opened.delete(i); else opened.add(i); render(); }, { 'aria-expanded': String(on) }) : null,
         mini('↑', 'Move up (the knobs\' order is the program\'s)', () => move(i, -1)),
         mini('↓', 'Move down', () => move(i, 1)),
         mini('×', `Delete ${k.name}`, () => {
@@ -195,7 +195,7 @@ function fcFormMake(api) {
           opened.clear(); set('', () => { K.splice(i, 1); }, true);
         })));
     if (!on) return row;
-    const adv = [];
+    const adv = [check(`${f}.ack`, k.ack === true, v => set('', () => { if (v) k.ack = true; else delete k.ack; }), 'must be answered', 'It shows that it waits until the program logs a line about it, then ✓; or ✕ and why: on "NAME refused: why", or with no answer')];
     if (kind === 'slider') adv.push(
       lab('stick', select(`${f}.stick`, k.stick ?? '', { '': '(none)', ...STICK }, v => set('', () => { if (v) k.stick = v; else delete k.stick; }), { title: 'The pilot\'s keys and pads move it' })),
       lab('motor test', select(`${f}.test`, k.test ?? '', { '': '(no)', motor: 'which motor', throttle: 'its throttle' }, v => set('', () => { if (v) k.test = v; else delete k.test; }), { title: 'LiftLab\'s motor test holds it' })),
@@ -208,7 +208,7 @@ function fcFormMake(api) {
   function kindTo(k, v) {
     const was = kindOf(k); if (was === v) return false;
     const drop = (...a) => a.forEach(x => delete k[x]);
-    if (v === 'pi') { drop('kind', 'step', 'stick', 'test', 'keep', 'pilot', 'filter'); k.from = 'pi'; return; }
+    if (v === 'pi') { drop('kind', 'step', 'stick', 'test', 'keep', 'pilot', 'filter', 'ack'); k.from = 'pi'; return; }
     if (k.from === 'pi') delete k.from;
     k.kind = v;
     if (v !== 'slider') drop('min', 'max', 'step', 'stick', 'test');

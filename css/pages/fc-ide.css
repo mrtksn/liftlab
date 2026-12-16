@@ -149,6 +149,8 @@ button.ide-keep[data-state="changed"] { background: var(--accent); border: 1px s
 button.ide-keep[data-state="changed"]:hover { filter: brightness(1.08); }
 .ide-knob.is-changed .val { color: var(--accent); }
 .ide-knob .nm { font-family: var(--f-mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.ide-knob[data-ack] .nm { position: relative; padding-right: 20px; }
+.ide-knob .ack { position: absolute; right: 0; top: 0; margin: 0; }
 .ide-knob .val { font-family: var(--f-mono); text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .ide-knob input[type="range"] { width: 100%; }
 .ide-outs { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-4); }

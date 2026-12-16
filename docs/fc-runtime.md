@@ -436,9 +436,18 @@ button) is what the drone card's Arm and Take off, and LiftLab's Hold (Space) an
 simulator and on the drone over the drone link (`rtPilotKnob` in `js/software.js`). Without an arm or fly knob, those
 buttons can't fly the program. Without a home knob, Home flies the simulated drone back over where it started by
 moving the program's own sticks (`flyHome` in `js/fly-to.js`). A role
-is on one knob at most. The card's Arm runs a program that is loaded but not running. A line the program logs
-within 0.7 s of a press that says it refused (or "can't", or "first") shows on the card. `defaults/programs/flight-pi.json`
+is on one knob at most. The card's Arm runs a program that is loaded but not running. `defaults/programs/flight-pi.json`
 uses all of them but Home: see [flight-program.md](flight-program.md).
+
+**Controls that must be answered**: `"ack": true` on a switch, a button or a slider (arm and fly always have it). From
+the press until the program answers, the control shows a ring; then a tick, or a cross and why under it. The same in
+the Control and Tuning tabs, on the drone card and in the FC lab (`js/drone-press.js`, `js/ack-ui.js`), in the
+simulator and on the drone. The program answers with a log line that names the control by its name or label
+(`log('position hold on')`), or `log('NAME refused: why')`. A drone that doesn't get the press, or a program that
+says nothing within 3 s (longer on a slow link), is an error too: "it didn't reach the drone", "no answer from the
+program". A switch that failed goes back off, so it can't act later, unless it is a setting (`"keep": true`). On the
+drone a button, with ack or not, stays pressed until the telemetry shows that its program took it, and is one press to
+the program; Run and Stop are sent again until the telemetry shows them.
 
 **Values to keep**: a program's `log` line with a label ending "put these into the constants: NAME", then a value,
 then more "NAME" labels and values, asks LiftLab to keep those values (`rtKeepConstants` in `js/software.js`). They go

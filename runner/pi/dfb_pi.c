@@ -5,6 +5,8 @@
  * both loaded from the IDE (fc-ide.html) through this program's lab port. This program is the plumbing between them:
  *   - the serial link to the ESP32 (rn_link.h, --link /dev/serial0 --baud 921600): its runtime's telemetry, logs and
  *     traces in, the IDE's programs, knobs and commands out (lab_tap.h: UDP port 14562, wifi_bridge.py's /lab).
+ *     It is this program's alone while it runs: with another program on it (the motor bench panel), this waits. A UART
+ *     that takes nothing for 40 ms: what waited is dropped (old commands are never sent late) and it goes on.
  *     No telemetry for --link-watch seconds (10) while the ESP32 isn't asleep: the port is closed and opened again,
  *     and the log says what came meanwhile (bytes, frames, damaged ones). A Pi booted 2026-12-12 heard nothing for
  *     13 minutes while the ESP32 sent at full rate; a new open heard it at once;
@@ -36,6 +38,7 @@
 #include "rn.h"
 #include "rn_link.h"
 #include "rt_core.h"
+#include "steady.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -60,6 +63,7 @@ static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t
 static int open_serial(const char *dev, int baud) {
   int fd = open(dev, O_RDWR | O_NOCTTY | O_NONBLOCK);
   if (fd < 0) { perror(dev); return -1; }
+  if (steady_alone(fd)) { close(fd); errno = EBUSY; return -1; }
   struct termios t; tcgetattr(fd, &t); cfmakeraw(&t);
   speed_t sp = B115200; int standard = baud == 115200;
 #ifdef B230400
@@ -83,6 +87,7 @@ static int open_serial(const char *dev, int baud) {
 /* The port closed and opened again, on the same descriptor (everything holds that number). Closed first, so the
  * driver starts the UART anew. Can't open: /dev/null keeps the number until the next try. 0, or -1. */
 static int reopen_serial(int fd, const char *dev, int baud) {
+  tcflush(fd, TCIOFLUSH);   /* (closing waits for what is still to go, up to 30 s on a UART that takes nothing) */
   close(fd);
   int nfd = open_serial(dev, baud), ok = nfd >= 0;
   if (!ok) nfd = open("/dev/null", O_RDWR);
@@ -123,11 +128,7 @@ static void pir_keep(const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_
   const uint32_t h[3] = { 0x50504644u, n, ln }; uint8_t *b = malloc(12 + n + ln + 4); if (!b) return;
   memcpy(b, h, 12); memcpy(b + 12, img, n); memcpy(b + 12 + n, lay, ln);
   const uint32_t crc = rn_crc32(b, 12 + n + ln); memcpy(b + 12 + n + ln, &crc, 4);
-  char tmp[512]; snprintf(tmp, sizeof tmp, "%s.part", pi_keep);
-  FILE *f = fopen(tmp, "wb"); int ok = f && fwrite(b, 1, 16 + n + ln, f) == 16 + n + ln; ok = f && !fflush(f) && !fsync(fileno(f)) && ok;
-  if (f) fclose(f);
-  if (!ok || rename(tmp, pi_keep)) { remove(tmp); printf("couldn't keep the Pi's program in %s\n", pi_keep); }
-  free(b);
+  steady_put(pi_keep, b, 16 + n + ln);
 }
 static void pir_keep_load(void) {
   if (!strcmp(pi_keep, "-")) return;
@@ -144,7 +145,7 @@ static int pir_load(const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_t
 }
 static int pir_knobs(int link, const uint8_t *p, uint32_t n, uint64_t src, double t) { return pi_rt_knobs(&PIR, link, p, n, src, t); }
 static int pir_ctl(const uint8_t *p, uint32_t n) { return pi_rt_ctl(&PIR, p, n); }
-static void pir_unload(void) { pi_rt_unload(&PIR); if (strcmp(pi_keep, "-")) remove(pi_keep); }
+static void pir_unload(void) { pi_rt_unload(&PIR); if (strcmp(pi_keep, "-")) steady_put(pi_keep, NULL, 0); }
 
 /* The ESP32's light sleep (esp_sleep.h): its hooks in the link (serial_tx.h) and the lab port (lab_tap.h). */
 static esp_sleep ESL; static int esl_fd;
@@ -240,10 +241,11 @@ static int file_here(const char *name, uint32_t *size, uint32_t *crc) {
   uint32_t n; uint8_t *b = file_load(name, &n); if (!b) return 0;
   *size = n; *crc = rn_crc32(b, n); free(b); return 1;
 }
-static int file_put(const char *name, const uint8_t *b, uint32_t n, char *why, int wn) {
+/* sync: on the card before this returns (the loop waits: never while the drone's program runs) */
+static int file_put(const char *name, const uint8_t *b, uint32_t n, int sync, char *why, int wn) {
   char part[64], old[64]; snprintf(part, sizeof part, "%s.part", name); snprintf(old, sizeof old, "%s.old", name);
   FILE *f = fopen(part, "wb");
-  if (!f || fwrite(b, 1, n, f) != n || fflush(f) || fsync(fileno(f))) { snprintf(why, (size_t)wn, "%s", strerror(errno)); if (f) fclose(f); remove(part); return -1; }
+  if (!f || fwrite(b, 1, n, f) != n || fflush(f) || (sync && fsync(fileno(f)))) { snprintf(why, (size_t)wn, "%s", strerror(errno)); if (f) fclose(f); remove(part); return -1; }
   fclose(f);
   if (!access(name, F_OK) && rename(name, old)) { snprintf(why, (size_t)wn, "%s", strerror(errno)); remove(part); return -1; }
   if (rename(part, name)) { snprintf(why, (size_t)wn, "%s", strerror(errno)); return -1; }
@@ -255,10 +257,11 @@ static int design_line(const char *s, int running, double t, char *reply, int rn
   if (file_rx_begins(s, name, &size, &crc) && file_rx_name_ok(name) && file_here(name, &hs, &hc) && hs == size && hc == crc && crc != CRC32_RESIDUE) {
     FRX.active = 0; snprintf(reply, (size_t)rn, "file %s: the same is here already", name); return 1;
   }
+  if (running && !strncmp(s, "file ", 5)) { FRX.active = 0; snprintf(reply, (size_t)rn, "file: not while the ESP32's program runs (Stop motors first)"); return 1; }
   int r = file_rx_line(&FRX, s, reply, rn);
   if (r == 2) {
     char why[96];
-    if (file_put(FRX.name, FRX.buf, FRX.size, why, sizeof why)) snprintf(reply, (size_t)rn, "file %s: couldn't write it: %s", FRX.name, why);
+    if (file_put(FRX.name, FRX.buf, FRX.size, 1, why, sizeof why)) snprintf(reply, (size_t)rn, "file %s: couldn't write it: %s", FRX.name, why);
     else snprintf(reply, (size_t)rn, "file %s: saved, %u bytes", FRX.name, (unsigned)FRX.size);
     return 1;
   }
@@ -347,7 +350,18 @@ static void log_from_esp(int type, const uint8_t *p, uint32_t n, double t) {
 
 /* What came over the link (the watch above the main loop's read): all of it, and at the watch's last mark. */
 static unsigned long lk_bytes, lk_good, lk_bad, lk_at[3], lk_last[3]; static double lk_win, lk_last_dt; static unsigned lk_reopens;
+static unsigned lk_stalls; static double lk_stall_t = -1e9, lk_stall_open = -1e9, lk_stall_said = -1e9;   /* the UART took nothing */
 static void lk_mark(void) { lk_at[0] = lk_bytes; lk_at[1] = lk_good; lk_at[2] = lk_bad; }
+
+/* The command port, or −1 (asked for again each second: the camera's readings come to it). */
+static int open_command(int port) {
+  static int said; int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
+  if (fd >= 0 && !bind(fd, (struct sockaddr *)&a, sizeof a)) { if (said) printf("commands: UDP port %d is here now\n", port); said = 0; fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK); return fd; }
+  if (!said) { said = 1; printf("commands: UDP port %d: %s (another dfb_pi?); trying on\n", port, strerror(errno)); }
+  if (fd >= 0) close(fd);
+  return -1;
+}
 
 int main(int argc, char **argv) {
   int survey_fd = socket(AF_INET, SOCK_DGRAM, 0);   /* Room Survey's tap: never blocks the loop */
@@ -378,22 +392,27 @@ int main(int argc, char **argv) {
   if (nav_path) { char why[160]; if (flow_mount_load(&FM, nav_path, why, sizeof why)) { fprintf(stderr, "%s\n", why); return 1; } }
 
   setvbuf(stdout, NULL, _IOLBF, 0);   /* a line at a time, also into a pipe or a log file */
-  int link = open_serial(link_dev, baud); if (link < 0) return 1;
-  int udp = socket(AF_INET, SOCK_DGRAM, 0);
-  struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
-  if (udp >= 0 && bind(udp, (struct sockaddr *)&addr, sizeof addr)) { perror("udp"); close(udp); udp = -1; }
+  signal(SIGTERM, on_quit); signal(SIGINT, on_quit);
+  steady_words(); steady_files(); esl_put = steady_put;
+  int link = open_serial(link_dev, baud);
+  if (link < 0 && errno == EBUSY) {   /* (another program has it: this one's turn comes when that one stops) */
+    printf("link: another program has %s (the motor bench panel?): waiting for it\n", link_dev);
+    while (link < 0 && errno == EBUSY && !quit_asked) { sleep(1); link = open_serial(link_dev, baud); }
+  }
+  if (link < 0) return quit_asked ? 0 : 1;
+  int udp = open_command(port); double udp_t = now_s() + 1;
   static lab_tap LAB; lab_open(&LAB, lab_port, (uint32_t)baud, 1); tx_tap = log_tx_tap;
   flog_init(&FLOG, log_mb); lab_log = log_record; lab_log_msg = log_msg;
   lab_pi_load = pir_load; lab_pi_knobs = pir_knobs; lab_pi_ctl = pir_ctl; lab_pi_unload = pir_unload;
   pir_keep_load();
   esl_init(&ESL, strcmp(pi_keep, "-") ? "esp-sleep.txt" : 0, baud, now_s()); esl_fd = link; tx_gate = slp_gate;
   lab_waits = slp_waits; lab_asleep = slp_asleep; lab_sleep_ask = slp_ask; lab_sleep_state = slp_state; lab_sleep_changes = slp_changes;
-  signal(SIGTERM, on_quit); signal(SIGINT, on_quit);
   fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
   printf("dfb_pi: the ESP32's runtime on %s at %d baud; commands on stdin%s; FC lab %s; flow camera %s; rangefinder %s\n",
          link_dev, baud, udp >= 0 ? " and UDP" : "", LAB.fd >= 0 ? "on its UDP port" : "off",
          FM.have ? "mounted (from the navigation file)" : nav_path ? "not in the design (or not looking down)" : "unknown (no --nav)", range_spec ? range_spec : "none");
   if (LAB.fd >= 0) printf("FC lab: UDP port %d (fc-ide.html through wifi_bridge.py)\n", lab_port);
+  steady_memory();   /* (last: all of it is there now) */
 
   static uint8_t rxbuf[9216]; rn_link L; rn_link_init(&L, rxbuf, sizeof rxbuf);   /* (the runtime's traces are up to 8 KB) */
   static char esp_said[160]; double esp_said_t = -1e9;   /* what the ESP32 said last (an event or a report): status shows it */
@@ -402,7 +421,7 @@ int main(int argc, char **argv) {
   static char pw_said[400]; double pw_t = -1e9, pw_asked = -1e9, pw_next = 0; int pw_tries = 0;   /* the power monitor: its last answer, who wants it, and asks unanswered (an older firmware never answers "power": 6 and it stops) */
   static flow_in FI; flow_in_init(&FI);   /* the downward camera's optical flow: dfb_flow's readings to the command port (flow_in.h) */
   static struct sockaddr_in cam_from;    /* where dfb_flow's readings come from: asked there for the flight log's pictures */
-  int in_fd = 0; lk_win = now_s();
+  int in_fd = 0; double lab_t = now_s() + 1; lk_win = now_s();
   for (;;) {
     struct pollfd pf[3] = { { link, POLLIN, 0 }, { in_fd, POLLIN, 0 }, { udp, POLLIN, 0 } };
     {   /* one pass every LOOP_MIN_S at most: at 921600 baud the ESP32's bytes are nearly always there; between passes
@@ -423,12 +442,21 @@ int main(int argc, char **argv) {
         sendto(survey_fd, rp, sizeof rp, MSG_DONTWAIT, (struct sockaddr *)&ra, sizeof ra);
       } }
     flush_link(link);
-    if (tx_failed) { fprintf(stderr, "link: the UART takes nothing; stopping (the service starts it again)\n"); return 1; }
+    if (tx_failed) {   /* the UART takes nothing: what waited is dropped and it goes on (it once stopped here, and took the Pi's program with it, in flight too) */
+      const int program = LAB.sending; tx_reset(); LAB.sending = 0; tcflush(link, TCOFLUSH); lk_stalls++;
+      if (program) lab_say(&LAB, t, "program: the link to the ESP32 stalled while it went: send it again");
+      if (t - lk_stall_t < 2 && t - lk_stall_open > 2) { reopen_serial(link, link_dev, baud); lk_stall_open = t; }   /* (again: the port anew) */
+      if (t - lk_stall_said > 5) { lk_stall_said = t; printf("link: the UART took nothing for 40 ms: what waited was dropped (%u times so far)\n", lk_stalls); }
+      lk_stall_t = t;
+    }
+    steady_poll();
+    if (udp < 0 && t >= udp_t) { udp_t = t + 1; udp = open_command(port); }
+    if (LAB.fd < 0 && lab_port > 0 && t >= lab_t) { lab_t = t + 1; lab_open(&LAB, lab_port, (uint32_t)baud, 1); }
     slp_poll(link, tx_big || LAB.sending || wq_at < wq_n || ro_until >= 0, t);
     lab_poll(&LAB, link, t);
     if (quit_asked) {                                      /* stopping: the ESP32 awake first (nobody else would wake it) */
       static double q_t = -1; if (q_t < 0) q_t = t;
-      esl_need(&ESL, t); if (esl_up(&ESL) || t - q_t > 2.5) { flush_link(link); return 0; }
+      esl_need(&ESL, t); if (esl_up(&ESL) || t - q_t > 2.5) { flush_link(link); steady_done(3); tcflush(link, TCIOFLUSH); return 0; }
     }
     if (PIR.ready && t >= PIR.next) {   /* the Pi's program, at its rate; the camera's stamp is used only here */
       static rt_pi_in PI_IN; static double flow_seen = -1; rt_pi_in *I = &PI_IN;
@@ -512,6 +540,7 @@ int main(int argc, char **argv) {
               if (lk_reopens) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; port opened again %u times; in its last %.0f s: %lu bytes, %lu frames, %lu damaged", lk_reopens, lk_last_dt, lk_last[0], lk_last[1], lk_last[2]);
               else kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; in %.0f s: %lu bytes, %lu frames, %lu damaged", t - lk_win, lk_bytes - lk_at[0], lk_good - lk_at[1], lk_bad - lk_at[2]);
             }
+            if (lk_stalls && kk < (int)sizeof reply) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; the UART stalled %u times", lk_stalls);
             if (lk_bad && kk < (int)sizeof reply) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; %lu damaged frames from the ESP32 in all", lk_bad);
             if (kk < (int)sizeof reply) kk += snprintf(reply + kk, sizeof reply - (size_t)kk, "; the Pi's program: %s", !PIR.ready ? "none" : PIR.R.why[0] ? PIR.R.why : "loaded");
             if (kk < (int)sizeof reply && lab_listening(&LAB, t))   /* (who has the lab port: liftlab's control screen leaves a page alone) */
@@ -552,13 +581,13 @@ int main(int argc, char **argv) {
     if (ro_until >= 0 && t >= ro_until) {                  /* readout: what the ESP32 said, kept */
       char e[200], why[96]; ro_until = -1;
       if (!ro_n) snprintf(e, sizeof e, "readout: no answer from the ESP32 (is it connected to the Pi?)");
-      else if (file_put("esp32.txt", (const uint8_t *)ro_buf, (uint32_t)ro_n, why, sizeof why)) snprintf(e, sizeof e, "readout: couldn't write esp32.txt: %s", why);
+      else if (file_put("esp32.txt", (const uint8_t *)ro_buf, (uint32_t)ro_n, 0, why, sizeof why)) snprintf(e, sizeof e, "readout: couldn't write esp32.txt: %s", why);
       else snprintf(e, sizeof e, "readout: esp32.txt %d %08x", ro_n, (unsigned)rn_crc32((const uint8_t *)ro_buf, (uint32_t)ro_n));
       printf("%s\n", e);
       if (ro_k != 1 && ro_tl && udp >= 0) sendto(udp, e, strlen(e), 0, (struct sockaddr *)&ro_to, ro_tl);   /* (to who asked: LiftLab's Compare waits for it) */
     }
     if (restart_t >= 0) esl_need(&ESL, t);
-    if (restart_t >= 0 && t - restart_t > 1 && (esl_up(&ESL) || t - restart_t > 4)) { printf("restart: asked for; stopping (the service starts it again)\n"); fflush(stdout); exit(75); }   /* (75: a failure to systemd, so restart = on-failure starts it too) */
+    if (restart_t >= 0 && t - restart_t > 1 && (esl_up(&ESL) || t - restart_t > 4)) { printf("restart: asked for; stopping (the service starts it again)\n"); fflush(stdout); steady_done(3); tcflush(link, TCIOFLUSH); exit(75); }   /* (75: a failure to systemd, so restart = on-failure starts it too) */
 
     {   /* the link's watch: no telemetry this long while it isn't asleep, and the port is opened again (--link-watch) */
       static int tries;   /* this time's */

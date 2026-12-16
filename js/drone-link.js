@@ -14,7 +14,7 @@
 // last sent (the FC lab's 'sent', one for both); the FC lab's Send changes to the drone puts the design's on it.
 
 const DL_SITE = LL_DEFAULTS.site, DL_URL = `ws://${DL_SITE.bridge.host}:${DL_SITE.bridge.port}/lab`, DL_PRESS_FRAMES = 3;
-const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 }, DL_SN = 21, DL_KEPT = 64;   // (rt_core.h's telemetry)
+const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 }, DL_KNOB_SEQ = 7, DL_SN = 21, DL_KEPT = 64;   // (rt_core.h's telemetry)
 const DL = { ws: null, up: false, url: '', to: '', rt: null, prog: null, ide: null, info: null, piT: -1, telT: -1, flightT: -1,
   seq: 0, timers: [], U: null, UP: null, wasRunning: false, whyEvT: 0, say: '', sayBad: false, said: [], saidN: 0 };
 // The link in use (link.js): the bridge says which when the link program runs, else it's Wi-Fi
@@ -75,7 +75,7 @@ function dlTakeOver(R, values) {
   if (R.tookOver || !R.tel) return;
   R.tookOver = true;
   if (DL.prog && DL.prog.id === (R.tel[DL_T.PROG] | 0) && rtAdoptKnobs(DL.prog.C.panel, R.knobs, values)) {
-    R.sticks = null;
+    R.sticks = null; pressFresh();
     if (typeof armTaken === 'function') armTaken();
     if (typeof LAB !== 'undefined') LAB.frame?.contentWindow?.fcIde?.droneIs?.();
     if (typeof syncPilotButtons === 'function') syncPilotButtons();
@@ -95,7 +95,7 @@ function dlScreen(R, v) {
 }
 function dlLoadSent() { let s = null; try { s = JSON.parse(localStorage.getItem('fcide.sent') || 'null'); } catch (e) {} return dlProgFrom(s); }
 // Its knobs made safe (rtSafeKnobs): fresh for a new program, else what the person set stays
-function dlSafeKnobs(C, cur) { return rtSafeKnobs(C.panel, cur); }
+function dlSafeKnobs(C, cur) { pressFresh(); return rtSafeKnobs(C.panel, cur); }
 function dlUse(prog) {
   DL.prog = prog; const R = DL.rt; if (!R) return;
   const same = prog && R.C && R.C.panel && JSON.stringify(R.C.panel.knobs) === JSON.stringify(prog.C.panel.knobs);   // (the same knobs: what the person set stays)
@@ -209,17 +209,15 @@ function dlCtl(cmd, arg) { const b = new ArrayBuffer(arg != null ? 8 : 4), dv = 
 function dlKnobs() {
   const R = DL.rt; if (!R || !R.tel || R.screen) return;   // (not before it's known which program the drone runs: see dlTakeOver; nor while the Pi's screen has them)
   if (DL.prog && typeof pilotSticks === 'function') pilotSticks(R, 0.05);
-  // A press is 1 in three frames in a row (150 ms; more on a slow link), not one: Wi-Fi loses a datagram now and then, and a press lost
-  // with it would do nothing. Programs take a button's rise (0 to 1), so they see one press either way.
-  const P = R.pressN ||= {}; for (const n of R.pulses) P[n] = dlPressFrames(); R.pulses.clear();
-  const v = R.C.panel.knobs.map(k => k.kind === 'button' ? (P[k.name] > 0 ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
-  for (const n in P) if (--P[n] <= 0) delete P[n];
+  // A press is 1 in three frames in a row at least (150 ms; more on a slow link) and until the drone has it: Wi-Fi loses
+  // datagrams. Programs take a button's rise (0 to 1), so they see one press (drone-press.js).
+  const down = pressFrame(R), v = R.C.panel.knobs.map(k => k.kind === 'button' ? down(k.name) : +(R.knobs[k.name] ?? k.value));
   const b = new ArrayBuffer(4 + 4 * v.length), dv = new DataView(b); dv.setUint32(0, ++DL.seq >>> 0, true); v.forEach((x, i) => dv.setFloat32(4 + 4 * i, x, true));
-  dlFrame(16, new Uint8Array(b));
+  dlFrame(16, new Uint8Array(b)); pressSent(R, v, DL.seq);
 }
 // Stop: every motor at its stop pulse (the runtime's panic); the switches off, the throttle down
-function dlStop() { if (!droneOn()) return; rtExpect('Ready'); dlCtl(1); if (DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C, DL.rt.knobs); dlRender(); }
-function dlRun() { rtExpect('Running'); const f = DL.rt && DL.rt.tel; if (f && ((f[DL_T.FLAGS] | 0) & 2)) dlCtl(3); dlCtl(2); }
+function dlStop() { if (!droneOn()) return; rtExpect('Ready'); dlCtl(1); pressWant('stop'); if (DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C, DL.rt.knobs); dlRender(); }
+function dlRun() { rtExpect('Running'); const f = DL.rt && DL.rt.tel; if (f && ((f[DL_T.FLAGS] | 0) & 2)) dlCtl(3); dlCtl(2); pressWant('run'); }
 
 /* ── what it says (lab_tap.h's batches) ── */
 function dlFrom(buf) {
@@ -525,12 +523,15 @@ function dlFromIde(b) {
     if (typeof labOpen === 'function' && !labOpen()) return true;   // (the lab closed: LiftLab's panel has the knobs)
     const R = DL.rt, n = (b.length - 8) >> 2, ks = R.C.panel.knobs;
     if (n === ks.length) {
-      const dv = new DataView(b.buffer, b.byteOffset, b.length);
-      ks.forEach((k, i) => { if (k.kind === 'pi') return; const v = dv.getFloat32(8 + 4 * i, true); if (k.kind === 'button') { if (v > 0.5) R.pulses.add(k.name); } else R.knobs[k.name] = v; });
+      const dv = new DataView(b.buffer, b.byteOffset, b.length), D = R.ideDown ||= {};   // (a press is a few of its frames: one here)
+      ks.forEach((k, i) => { if (k.kind === 'pi') return; const v = dv.getFloat32(8 + 4 * i, true); if (k.kind === 'button') { if (v > 0.5 && !D[k.name]) R.pulses.add(k.name); D[k.name] = v > 0.5; } else R.knobs[k.name] = v; });
     }
     return true;
   }
-  if (b[0] === 0x66 && b[1] === 17 && b.length >= 8 && new DataView(b.buffer, b.byteOffset + 4, 4).getUint32(0, true) === 1 && DL.rt) DL.rt.knobs = dlSafeKnobs(DL.rt.C, DL.rt.knobs);
+  if (b[0] === 0x66 && b[1] === 17 && b.length >= 8 && DL.rt) {   // (Stop and Run: until the drone has them)
+    const cmd = new DataView(b.buffer, b.byteOffset + 4, 4).getUint32(0, true); if (cmd === 1) { dlStop(); return true; }
+    if (cmd === 2) pressWant('run');
+  }
   return dlRaw(b);
 }
 

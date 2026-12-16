@@ -198,3 +198,17 @@ select.pending{border-color:var(--warn);border-style:dashed}
 .sleep-state::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--space-5); border-radius: 50%; background: var(--muted); }
 .sleep-state[data-state="awake"]::before { background: var(--good); }
 .sleep-why { margin: 0; color: var(--muted); font-size: var(--text-xs); }
+/* A control that must be answered (js/ack-ui.js): it waits (a ring), it was acknowledged (a tick), or not (a cross, why) */
+.ack{display:inline-block;width:14px;height:14px;margin-left:var(--space-6);vertical-align:-2px;position:relative}
+.ack[hidden],.ack-why[hidden]{display:none}
+[data-ack="wait"] .ack,.btn[data-ack="wait"]::after{border:2px solid var(--line-strong);border-top-color:var(--accent);border-radius:50%;animation:ack-turn .7s linear infinite}
+[data-ack="ok"] .ack::before,.btn[data-ack="ok"]::after{content:'✓';color:var(--good);font-weight:700;line-height:14px}
+[data-ack="no"] .ack::before,.btn[data-ack="no"]::after{content:'✕';color:var(--bad);font-weight:700;line-height:14px}
+.btn[data-ack]::after{content:'';display:inline-block;width:12px;height:12px;margin-left:var(--space-6);vertical-align:-2px;box-sizing:border-box}
+.btn[data-ack="ok"]::after{content:'✓'}.btn[data-ack="no"]::after{content:'✕'}
+.btn[data-ack="no"],[data-ack="no"] .rt-press,[data-ack="no"] .rt-switch{border-color:var(--bad)}
+[data-ack="wait"] .rt-press,[data-ack="wait"] .rt-switch{border-color:var(--accent)}
+[data-ack="ok"] .rt-press,[data-ack="ok"] .rt-switch{border-color:var(--good)}
+.ack-why{grid-column:1 / -1;color:var(--bad);font-size:var(--text-xs)}
+@keyframes ack-turn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){[data-ack="wait"] .ack,.btn[data-ack="wait"]::after{animation-duration:2.4s}}

@@ -9,7 +9,8 @@
 #   probe        how to ask it how it is: "dfb_pi PORT" (dfb_pi's status over UDP: the ESP32's runtime, the Pi's
 #                program, the power monitor) or "tcp PORT" (something answers there)
 #   conflicts    programs that can't run beside it (one serial port): starting it stops them
-#   priority     1 to 49: it runs before every program without one, the higher first (flight 20, the camera 10)
+#   priority     1 to 49: it runs before every program without one, the higher first (flight 40, the camera 30); it stays in
+#                memory, and isn't what ends when the Pi runs out of it
 #   user         who it runs as (default: the owner of this folder, or [liftlab] user =)
 #
 # LiftLab's install guide (the Pi's Install / export…) gives the [flight] command for this design.
@@ -19,7 +20,7 @@ description = dfb_pi: the drone's companion beside the ESP32's runtime (the FC l
 command = bin/dfb_pi --link /dev/serial0 --nav drone.dnc
 workdir = design
 boot = yes
-priority = 20
+priority = 40
 probe = dfb_pi 14560
 
 [link]
@@ -39,5 +40,5 @@ boot = yes
 # [flow]
 # description = the downward camera's optical flow, to flight's command port (dfb_pi: flow, flowcal)
 # command = bin/dfb_flow --send 127.0.0.1:14560 --rad-px 0.0040 --frames 14682
-# priority = 10
+# priority = 30
 # boot = no

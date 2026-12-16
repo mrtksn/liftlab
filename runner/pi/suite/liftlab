@@ -15,7 +15,8 @@ boot = yes, started again if it stops (restart). Over SSH:
   ssh -t pi@raspberrypi.local liftlab          the panel: every program's state and health, the computer's, logs, keys
   liftlab status [--json]                      the same, once, as text
   liftlab check                                problems only; exit status 1 if any (for scripts)
-  liftlab start|stop|restart NAME|all
+  liftlab start|stop|restart NAME|all          while the drone's program runs, nothing the flight needs is stopped (nor by
+                                               apply, or by starting a program it conflicts with): --force does it anyway
   liftlab enable|disable NAME                  start at boot or not (writes liftlab.conf, then apply)
   liftlab logs NAME [-f] [-n 100]
   liftlab add NAME --command "bin/prog ARGS" [--boot yes] [--workdir design] [--probe "dfb_pi 14560"] [--conflicts NAME]
@@ -37,7 +38,7 @@ Health: the programs (running, restarts, a probe: dfb_pi's status over UDP, or a
 (the Pi's under-voltage and throttling flags), temperature, memory, disk, Wi-Fi. Starting and stopping use sudo
 (systemctl); reading needs none. Python 3 alone.
 """
-import argparse, configparser, json, os, re, shlex, shutil, socket, subprocess, sys, time
+import argparse, configparser, contextlib, fcntl, json, os, re, shlex, shutil, socket, subprocess, sys, threading, time
 from pathlib import Path
 
 ROOT = Path(os.environ.get('LIFTLAB_HOME') or Path(os.path.realpath(__file__)).parent)
@@ -131,6 +132,7 @@ def unit_text(s, user, root=None, all_names=()):
         '[Unit]',
         f'Description=LiftLab: {s.name}' + (f' ({s.description})' if s.description else ''),
         'After=network.target',
+        'StartLimitIntervalSec=0',   # (started again however often: systemd gives up on a program that stopped five times in ten seconds)
         *( [f'Conflicts={conflicts}'] if conflicts else [] ),
         '',
         '[Service]',
@@ -139,10 +141,11 @@ def unit_text(s, user, root=None, all_names=()):
         f'WorkingDirectory={workdir(s, root)}',
         f'ExecStart={exec_start(s, root)}',
         f'Restart={s.restart}',
-        'RestartSec=2',
+        f'RestartSec={2 if s.priority else 5}',   # (one that can't start must not keep the flight's computer busy)
         # (before everything without one, the system's own programs too; 49 at most: the kernel's drivers run at 50)
         *( ['CPUSchedulingPolicy=fifo', f'CPUSchedulingPriority={int(s.priority)}'] if s.priority else [] ),
-        'LimitMEMLOCK=infinity',   # (dfb_pi's flight log stays in memory: never in a swap file)
+        'LimitMEMLOCK=infinity',   # (they stay in memory: never in a swap file)
+        *( ['OOMScoreAdjust=-900'] if s.priority else [] ),   # (short of memory, the Pi ends something else)
         'Environment=PYTHONUNBUFFERED=1',
         f'Environment=LIFTLAB_HOME={Path(root or ROOT)}',
         '',
@@ -162,10 +165,68 @@ def sudo(argv, check=True, input=None):
 
 def systemctl(*args, check=True): return sudo(['systemctl', *args], check=check)
 
-def apply(quiet=False):
+def drone_runs(svcs):
+    """Whether the drone's program runs (dfb_pi says so): its motors may turn. 'silent': dfb_pi is on and doesn't
+    answer, so nobody knows (a loaded Pi answers late: it gets three seconds)."""
+    silent = False
+    for s in (x for x in svcs if dfb_port(x) is not None):
+        for wait in (0.5, 1, 1.5):
+            p = probe(s, wait) or {}
+            if p.get('text') != NO_STATUS: break
+            if unit_state([s]).get(s.unit, {}).get('ActiveState') != 'active': break
+        else: silent = True
+        if (p.get('esp32') or '').endswith('program running'): return True
+    return 'silent' if silent else False
+
+def flies(s): return bool(s.priority) or dfb_port(s) is not None    # (the flight needs it)
+
+def keep_flying(stopping, svcs, force=False):
+    """While the drone's program runs, nothing the flight needs is stopped or restarted: not by hand, not by another
+    program that can't run beside it, not by a changed setting."""
+    hit = [s.name for s in stopping if flies(s)]
+    runs = drone_runs(svcs) if hit and not force else False
+    if runs: raise RuntimeError(f"{', '.join(hit)} stays: " + ("the drone's program runs. Stop motors first, or --force" if runs != 'silent' else "dfb_pi doesn't answer, the drone may be flying. --force if it isn't"))
+
+def stopped_by(starting, svcs):
+    """The programs that starting these stops: they can't run beside each other."""
+    names = {s.name for s in starting}
+    return [s for s in svcs if s.name not in names and any(s.name in x.conflicts or x.name in s.conflicts for x in starting)]
+
+def running(svcs):
+    st = unit_state(svcs)
+    return [s for s in svcs if st.get(s.unit, {}).get('ActiveState') == 'active']
+
+@contextlib.contextmanager
+def alone():
+    """One change of the programs at a time: two at once (a restart and a start of another) end each other's work."""
+    if getattr(HOLDS, 'it', False): yield; return
+    fd = os.open(ROOT, os.O_RDONLY)                                  # (the folder itself: nothing to leave behind)
+    try: fcntl.flock(fd, fcntl.LOCK_EX); HOLDS.it = True; yield
+    finally: HOLDS.it = False; os.close(fd)
+HOLDS = threading.local()
+
+@alone()
+def ctl(verb, what, svcs, force=False):
+    """start, stop or restart these programs (what: all of them, or one), unless the flight needs what that stops."""
+    if verb != 'stop' and len(what) > 1:                             # (all: without those that would stop another of them)
+        on = [s for s in what if s.boot] or what
+        what = [s for s in what if s in on or not any(s.name in x.conflicts or x.name in s.conflicts for x in on)]
+    keep_flying((what if verb != 'start' else []) + (running(stopped_by(what, svcs)) if verb != 'stop' else []), svcs, force)
+    for s in what: systemctl(verb, s.unit)
+    return what
+
+@alone()
+def apply(quiet=False, force=False):
     """liftlab.conf to systemd: each program's unit written (when it changed), the ones no longer there removed, boot
-    on or off as set. Running programs keep running; a changed one is restarted."""
+    on or off as set. Running programs keep running; a changed one is restarted (while the drone's program runs: nothing
+    is changed, if that would stop something the flight needs)."""
     cp = read_conf(); svcs = services(cp); user = run_user(cp); names = [s.name for s in svcs]
+    existing = [p.name for p in UNIT_DIR.glob(PREFIX + '*.service')] if UNIT_DIR.exists() else []
+    gone = [u for u in existing if u[len(PREFIX):-len('.service')] not in names]
+    if not force:
+        read_unit = lambda u: (UNIT_DIR / u).read_text() if u in existing else None
+        was = [Service(u[len(PREFIX):-len('.service')], {'probe': 'dfb_pi 14560'}) for u in gone if 'dfb_pi' in (read_unit(u) or '')]
+        keep_flying(running([s for s in svcs if read_unit(s.unit) != unit_text(s, user, all_names=names)] + was), svcs + was)
     said = []
     changed = []
     for s in svcs:
@@ -173,10 +234,7 @@ def apply(quiet=False):
         old = path.read_text() if path.exists() else None
         if old != text:
             sudo(['tee', str(path)], input=text); changed.append(s); said.append(f'{s.unit}: written')
-    existing = [p.name for p in UNIT_DIR.glob(PREFIX + '*.service')] if UNIT_DIR.exists() else []
-    for u in existing:
-        if u[len(PREFIX):-len('.service')] not in names:
-            systemctl('disable', '--now', u, check=False); sudo(['rm', '-f', str(UNIT_DIR / u)]); said.append(f'{u}: removed')
+    for u in gone: systemctl('disable', '--now', u, check=False); sudo(['rm', '-f', str(UNIT_DIR / u)]); said.append(f'{u}: removed')
     systemctl('daemon-reload')
     for s in svcs:
         st = unit_state([s]).get(s.unit, {})
@@ -292,6 +350,7 @@ def system():
         'power_raw': raw, 'power': flags, 'wifi': wifi(),
     }
 
+NO_STATUS = 'no answer to status'
 def probe(s, timeout=0.4):
     """A program's own answer: 'dfb_pi PORT' asks dfb_pi for its status over UDP; 'tcp PORT' checks a port answers."""
     if not s.probe: return None
@@ -305,7 +364,7 @@ def probe(s, timeout=0.4):
         try:
             u.sendto(b'status', ('127.0.0.1', port)); txt = u.recv(2048).decode('utf-8', 'replace').strip()
         except Exception:
-            return {'ok': False, 'text': 'no answer to status'}
+            return {'ok': False, 'text': NO_STATUS}
         finally:
             u.close()
         return dfb_status(txt)
@@ -962,9 +1021,14 @@ def pick(name, svcs):
         if s.name == name: return [s]
     raise SystemExit(f'no program "{name}" in liftlab.conf ({", ".join(s.name for s in svcs) or "none yet"})')
 
-def cmd_ctl(verb, name):
-    for s in pick(name, services()):
-        systemctl(verb, s.unit); print(f'{s.name}: {verb}ed' if verb != 'stop' else f'{s.name}: stopped')
+def cmd_ctl(verb, name, force=False):
+    svcs = services()
+    for s in ctl(verb, pick(name, svcs), svcs, force): print(f'{s.name}: {verb}ed' if verb != 'stop' else f'{s.name}: stopped')
+
+def cmd_do(verb, name): svcs = services(); ctl(verb, pick(name, svcs), svcs)
+
+def computer(verb):
+    svcs = services(); keep_flying([s for s in svcs if flies(s)], svcs); systemctl(verb)
 
 def set_boot(name, on):
     cp = read_conf(); pick(name, services(cp))
@@ -981,7 +1045,8 @@ def cmd_add(a):
     write_conf(cp); apply()
 
 def cmd_remove(name):
-    cp = read_conf(); pick(name, services(cp)); cp.remove_section(name); write_conf(cp); apply()
+    cp = read_conf(); svcs = services(cp); keep_flying(running(pick(name, svcs)), svcs)
+    cp.remove_section(name); write_conf(cp); apply()
 
 def cmd_logs(name, follow, n):
     s = pick(name, services())[0]
@@ -1061,8 +1126,8 @@ def cmd_migrate(home=None, old_unit=None):
         if cp[name].get('command', '').startswith('./liftlab watch'): cp.remove_section(name); said.append(f'[{name}] removed (liftlab status says what is wrong now)')
     for name in cp.sections():                                       # (the flight first, then the camera: nothing else holds them up)
         argv = shlex.split(cp[name].get('command', '')); bare = argv[3:] if argv[:2] == ['nice', '-n'] else argv
-        p = {'dfb_pi': '20', 'dfb_flow': '10'}.get(Path(bare[0]).name) if bare else None
-        if p and 'priority' not in cp[name]:
+        p, was = {'dfb_pi': ('40', '20'), 'dfb_flow': ('30', '10')}.get(Path(bare[0]).name, (None, None)) if bare else (None, None)
+        if p and cp[name].get('priority', was) == was:               # (20 and 10 the first time: the desktop's sound threads have 20 too)
             cp[name]['priority'] = p; cp[name]['command'] = ' '.join(shlex.quote(x) for x in bare); said.append(f'[{name}] priority {p}')
     write_conf(cp)
     if old_unit.exists() and old_unit.parent == UNIT_DIR:
@@ -1245,9 +1310,9 @@ def panel():
             elif c in (curses.KEY_UP, ord('k')): sel -= 1
             elif c in (curses.KEY_DOWN, ord('j')): sel += 1
             elif c == ord('?'): S['msg'] = 'Enter: a dfb_pi program\'s controls (telemetry, Run, the motor test); s start, x stop, r restart the program; b: start it at boot or not; l: its whole log; : a command to dfb_pi (status, power, esp32 LINE ...); a: write liftlab.conf to systemd; R reboots, P powers off this computer'
-            elif p and c == ord('s'): act(f"starting {p['name']}", lambda u=p['unit'], n=p['name']: (systemctl('start', u), f'{n}: started')[1])
-            elif p and c == ord('x'): act(f"stopping {p['name']}", lambda u=p['unit'], n=p['name']: (systemctl('stop', u), f'{n}: stopped')[1])
-            elif p and c == ord('r'): act(f"restarting {p['name']}", lambda u=p['unit'], n=p['name']: (systemctl('restart', u), f'{n}: restarted')[1])
+            elif p and c == ord('s'): act(f"starting {p['name']}", lambda n=p['name']: (cmd_do('start', n), f'{n}: started')[1])
+            elif p and c == ord('x'): act(f"stopping {p['name']}", lambda n=p['name']: (cmd_do('stop', n), f'{n}: stopped')[1])
+            elif p and c == ord('r'): act(f"restarting {p['name']}", lambda n=p['name']: (cmd_do('restart', n), f'{n}: restarted')[1])
             elif p and c == ord('b'): act(f"boot setting of {p['name']}", lambda n=p['name'], b=p['boot']: (set_boot(n, not b), f"{n}: {'not ' if b else ''}started at boot from now on")[1])
             elif p and c == ord('l'): logs_full = True; scroll = 0
             elif p and c in (10, 13, curses.KEY_ENTER):
@@ -1263,8 +1328,8 @@ def panel():
                     t = prompt(scr, f"{p['name']} (dfb_pi) > ")
                     if t: r = dfb_send(port, t); S['msg'] = f'{t}: ' + (r if r is not None else 'no answer')
             elif c == ord('a'): act('applying liftlab.conf', lambda: '; '.join(apply(quiet=True)) or 'nothing to change')
-            elif c == ord('R') and ask(scr, 'Reboot this computer? The drone loses its companion until it is back.'): act('rebooting', lambda: (systemctl('reboot'), 'rebooting')[1])
-            elif c == ord('P') and ask(scr, 'Power this computer off? It comes back only when its power is cycled.'): act('powering off', lambda: (systemctl('poweroff'), 'powering off')[1])
+            elif c == ord('R') and ask(scr, 'Reboot this computer? The drone loses its companion until it is back.'): act('rebooting', lambda: (computer('reboot'), 'rebooting')[1])
+            elif c == ord('P') and ask(scr, 'Power this computer off? It comes back only when its power is cycled.'): act('powering off', lambda: (computer('poweroff'), 'powering off')[1])
 
     try: curses.wrapper(main)
     except KeyboardInterrupt: pass
@@ -1276,12 +1341,14 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd')
     p = sub.add_parser('status'); p.add_argument('--json', action='store_true')
     sub.add_parser('check')
-    for v in ('start', 'stop', 'restart', 'enable', 'disable'): sub.add_parser(v).add_argument('name')
+    for v in ('start', 'stop', 'restart', 'enable', 'disable'):
+        p = sub.add_parser(v); p.add_argument('name')
+        if v in ('start', 'stop', 'restart'): p.add_argument('--force', action='store_true')
     p = sub.add_parser('logs'); p.add_argument('name'); p.add_argument('-f', action='store_true'); p.add_argument('-n', type=int, default=100)
     p = sub.add_parser('add'); p.add_argument('name')
     for k in FIELDS: p.add_argument('--' + k)
     sub.add_parser('remove').add_argument('name')
-    sub.add_parser('apply'); sub.add_parser('build'); sub.add_parser('migrate'); sub.add_parser('panel')
+    sub.add_parser('apply').add_argument('--force', action='store_true'); sub.add_parser('build'); sub.add_parser('migrate'); sub.add_parser('panel')
     p = sub.add_parser('send'); p.add_argument('name'); p.add_argument('text', nargs='+')
     sub.add_parser('control').add_argument('name', nargs='?')
     p = sub.add_parser('power'); p.add_argument('name', nargs='?'); p.add_argument('--every', type=float, default=0.2); p.add_argument('--csv'); p.add_argument('--seconds', type=float)
@@ -1298,12 +1365,12 @@ def main(argv=None):
             for l, t in pr: print(('ALARM: ' if l == 2 else 'warning: ') + t)
             if not pr: print('no problems')
             return 1 if pr else 0
-        elif a.cmd in ('start', 'stop', 'restart'): cmd_ctl(a.cmd, a.name)
+        elif a.cmd in ('start', 'stop', 'restart'): cmd_ctl(a.cmd, a.name, a.force)
         elif a.cmd in ('enable', 'disable'): set_boot(a.name, a.cmd == 'enable')
         elif a.cmd == 'logs': cmd_logs(a.name, a.f, a.n)
         elif a.cmd == 'add': cmd_add(a)
         elif a.cmd == 'remove': cmd_remove(a.name)
-        elif a.cmd == 'apply': apply()
+        elif a.cmd == 'apply': apply(force=a.force)
         elif a.cmd == 'build': cmd_build()
         elif a.cmd == 'migrate': cmd_migrate(); apply()
         elif a.cmd == 'power': cmd_power(a.name, a.every, a.csv, a.seconds)

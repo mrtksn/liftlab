@@ -35,11 +35,16 @@
  *   --frames PORT   every Nth whole frame as a small colour picture, to a reader on 127.0.0.1:PORT (frame_out.h: Room
  *                   Survey records the floor through it, survey/pi_drone_camera.py); --frames-every N (10)
  *
+ * The camera comes a minute after the Pi's power, can be taken by another program, and can stop sending: with --send
+ * this waits for it and opens it anew, saying so once, instead of stopping (a program that keeps starting again costs
+ * the flight more than one that waits). Without --send (--bench, --save by hand) it stops and says why.
+ *
  * Build: sh runner/pi/build.sh (with dfb_pi), or zig through tools/build_pi_cross.sh.
  */
 #define _DEFAULT_SOURCE
 #include "flow_core.h"
 #include "frame_out.h"
+#include "steady.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -49,6 +54,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -103,7 +109,93 @@ static void usage(void) {
 }
 
 #define NBUF 4
+#define GAIN_UNIT 16   /* analogue gain code for ×1 (the ov5647 and most Omnivision sensors) */
 static flow_state F;
+
+/* The camera: the sensor's controls and the frames. */
+typedef struct {
+  int sd, fd, n, streaming; void *mem[NBUF]; size_t mlen[NBUF];
+  int raw10, bpl; unsigned pf; double line_s, fps;
+  int exp_cap, gain_cap, ex_lo, g_lo, exp_l, gain;
+  char why[200], said[200];               /* why it didn't open; the last one said */
+} camera;
+static void cam_close(camera *C) {
+  enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+  if (C->streaming) xioctl(C->fd, VIDIOC_STREAMOFF, &type);
+  for (int i = 0; i < C->n; i++) munmap(C->mem[i], C->mlen[i]);
+  if (C->fd >= 0) close(C->fd);
+  if (C->sd >= 0) close(C->sd);
+  C->fd = C->sd = -1; C->n = C->streaming = 0;
+}
+static int cam_no(camera *C, const char *f, ...) __attribute__((format(printf, 2, 3)));
+static int cam_no(camera *C, const char *f, ...) {
+  va_list a; va_start(a, f); vsnprintf(C->why, sizeof C->why, f, a); va_end(a);
+  cam_close(C); return -1;
+}
+/* Open it and start the frames: 0, or −1 and why. */
+static int cam_open(camera *C, const char *dev, const char *subdev, int W, int H, double fps, double exp_max_ms, double gain_max) {
+  /* the sensor: its mode, and the controls the exposure needs */
+  const int sd = C->sd = open(subdev, O_RDWR);
+  if (sd < 0) { return cam_no(C, "%s: %s (the camera's sensor; is the camera enabled?)", subdev, strerror(errno)); }
+  struct v4l2_subdev_format sf = { .which = V4L2_SUBDEV_FORMAT_ACTIVE, .pad = 0 };
+  if (xioctl(sd, VIDIOC_SUBDEV_G_FMT, &sf) < 0) { return cam_no(C, "%s: no format: %s", subdev, strerror(errno)); }
+  sf.format.width = (unsigned)W; sf.format.height = (unsigned)H;
+  if (xioctl(sd, VIDIOC_SUBDEV_S_FMT, &sf) < 0 || (int)sf.format.width != W || (int)sf.format.height != H) {
+    return cam_no(C, "the sensor has no %dx%d mode (it offered %ux%u)", W, H, sf.format.width, sf.format.height); }
+  int raw10 = 0; const unsigned pf = pixfmt_for(sf.format.code, &raw10);
+  if (!pf) { return cam_no(C, "the sensor sends bus code 0x%x: not a Bayer format this program reads", sf.format.code); }
+  C->raw10 = raw10; C->pf = pf;
+  int vb_lo, vb_hi, ex_lo, ex_hi, g_lo, g_hi; long long hblank = 0, vblank = 0, prate = 0;
+  get_ctrl(sd, V4L2_CID_HBLANK, &hblank); get_ctrl(sd, V4L2_CID_PIXEL_RATE, &prate);
+  if (ctrl_range(sd, V4L2_CID_VBLANK, &vb_lo, &vb_hi) == 0) {   /* the frame rate: the blank lines after each frame */
+    int vb = prate > 0 && fps > 0 ? (int)((double)prate / ((double)(W + hblank) * fps)) - H : vb_lo;
+    set_ctrl(sd, V4L2_CID_VBLANK, vb < vb_lo ? vb_lo : vb > vb_hi ? vb_hi : vb);
+  }
+  if (ctrl_range(sd, V4L2_CID_EXPOSURE, &ex_lo, &ex_hi) || ctrl_range(sd, V4L2_CID_ANALOGUE_GAIN, &g_lo, &g_hi)) {
+    return cam_no(C, "the sensor has no exposure or gain control"); }
+  get_ctrl(sd, V4L2_CID_VBLANK, &vblank);
+  const double line_s = C->line_s = prate > 0 ? (double)(W + hblank) / (double)prate : 1.0 / (60.0 * (H + 24));
+  const int frame_lines = H + (int)vblank;
+  C->fps = 1.0 / (line_s * frame_lines);
+  int exp_cap = (int)(exp_max_ms * 1e-3 / line_s); if (exp_cap > frame_lines - 4) exp_cap = frame_lines - 4; if (exp_cap > ex_hi) exp_cap = ex_hi; if (exp_cap < ex_lo) exp_cap = ex_lo;
+  int gain_cap = (int)(gain_max * GAIN_UNIT); if (gain_cap > g_hi) gain_cap = g_hi; if (gain_cap < g_lo) gain_cap = g_lo;
+  C->exp_cap = exp_cap; C->gain_cap = gain_cap; C->ex_lo = ex_lo; C->g_lo = g_lo;
+  C->exp_l = exp_cap; C->gain = GAIN_UNIT * 4 < gain_cap ? GAIN_UNIT * 4 : gain_cap;
+  set_ctrl(sd, V4L2_CID_EXPOSURE, C->exp_l); set_ctrl(sd, V4L2_CID_ANALOGUE_GAIN, C->gain);
+
+  /* the frames: the sensor's raw Bayer, straight into memory */
+  const int fd = C->fd = open(dev, O_RDWR | O_NONBLOCK);
+  if (fd < 0) { return cam_no(C, "%s: %s", dev, strerror(errno)); }
+  struct v4l2_format fmt = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE };
+  fmt.fmt.pix.width = (unsigned)W; fmt.fmt.pix.height = (unsigned)H; fmt.fmt.pix.pixelformat = pf; fmt.fmt.pix.field = V4L2_FIELD_NONE;
+  if (xioctl(fd, VIDIOC_S_FMT, &fmt) < 0 || fmt.fmt.pix.pixelformat != pf) { return cam_no(C, "%s won't take the sensor's format: %s", dev, strerror(errno)); }
+  C->bpl = (int)fmt.fmt.pix.bytesperline;
+  struct v4l2_requestbuffers rb = { .count = NBUF, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
+  if (xioctl(fd, VIDIOC_REQBUFS, &rb) < 0 || rb.count < 2) { return cam_no(C, "no frame buffers: %s (is another program using the camera?)", strerror(errno)); }
+  for (unsigned i = 0; i < rb.count && i < NBUF; i++) {
+    struct v4l2_buffer b = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP, .index = i };
+    if (xioctl(fd, VIDIOC_QUERYBUF, &b) < 0) { return cam_no(C, "QUERYBUF: %s", strerror(errno)); }
+    void *m = mmap(NULL, b.length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, b.m.offset);
+    if (m == MAP_FAILED) { return cam_no(C, "mmap: %s", strerror(errno)); }
+    C->mem[i] = m; C->mlen[i] = b.length; C->n = (int)i + 1;
+    if (xioctl(fd, VIDIOC_QBUF, &b) < 0) { return cam_no(C, "QBUF: %s", strerror(errno)); }
+  }
+  enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+  if (xioctl(fd, VIDIOC_STREAMON, &type) < 0) { return cam_no(C, "the camera won't start: %s", strerror(errno)); }
+  C->streaming = 1; C->said[0] = 0; return 0;
+}
+
+/* Until it opens (serving), or one try: 0, or −1. What keeps it from opening is said when it changes. */
+static int cam_wait(camera *C, const char *dev, const char *subdev, int W, int H, double fps, double exp_max_ms, double gain_max, int serving) {
+  const double t0 = now(); int waited = 0;
+  while (!stop) {
+    if (!cam_open(C, dev, subdev, W, H, fps, exp_max_ms, gain_max)) { if (waited) fprintf(stderr, "dfb_flow: the camera is here, after %.0f s\n", now() - t0); return 0; }
+    if (strcmp(C->why, C->said)) { snprintf(C->said, sizeof C->said, "%s", C->why); fprintf(stderr, "dfb_flow: %s%s\n", C->why, serving ? "; waiting for it" : ""); }
+    if (!serving) return -1;
+    waited = 1; poll(NULL, 0, 1000);
+  }
+  return -1;
+}
 
 int main(int argc, char **argv) {
   const char *dev = "/dev/video0", *subdev = "/dev/v4l-subdev0", *send_to = NULL, *save_dir = NULL;
@@ -142,77 +234,31 @@ int main(int argc, char **argv) {
   if (x0 < 0 || y0 < 0 || x0 + crop > W || y0 + crop > H) { fprintf(stderr, "dfb_flow: the patch (%d px around %d,%d) leaves the %dx%d frame\n", crop, cx, cy, W, H); return 2; }
   if (flow_init(&F, patch, levels, iters)) { fprintf(stderr, "dfb_flow: --patch %d with --levels %d doesn't fit (patch up to %d, its coarsest level 8 px or more)\n", patch, levels, FLOW_MAX_N); return 2; }
 
-  /* the sensor: its mode, and the controls the exposure needs */
-  int sd = open(subdev, O_RDWR);
-  if (sd < 0) { fprintf(stderr, "dfb_flow: %s: %s (the camera's sensor; is the camera enabled?)\n", subdev, strerror(errno)); return 1; }
-  struct v4l2_subdev_format sf = { .which = V4L2_SUBDEV_FORMAT_ACTIVE, .pad = 0 };
-  if (xioctl(sd, VIDIOC_SUBDEV_G_FMT, &sf) < 0) { fprintf(stderr, "dfb_flow: %s: no format: %s\n", subdev, strerror(errno)); return 1; }
-  sf.format.width = (unsigned)W; sf.format.height = (unsigned)H;
-  if (xioctl(sd, VIDIOC_SUBDEV_S_FMT, &sf) < 0 || (int)sf.format.width != W || (int)sf.format.height != H) {
-    fprintf(stderr, "dfb_flow: the sensor has no %dx%d mode (it offered %ux%u)\n", W, H, sf.format.width, sf.format.height); return 1; }
-  int raw10 = 0; unsigned pf = pixfmt_for(sf.format.code, &raw10);
-  if (!pf) { fprintf(stderr, "dfb_flow: the sensor sends bus code 0x%x: not a Bayer format this program reads\n", sf.format.code); return 1; }
-  int vb_lo, vb_hi, ex_lo, ex_hi, g_lo, g_hi; long long hblank = 0, vblank = 0, prate = 0;
-  get_ctrl(sd, V4L2_CID_HBLANK, &hblank); get_ctrl(sd, V4L2_CID_PIXEL_RATE, &prate);
-  if (ctrl_range(sd, V4L2_CID_VBLANK, &vb_lo, &vb_hi) == 0) {   /* the frame rate: the blank lines after each frame */
-    int vb = prate > 0 && fps > 0 ? (int)((double)prate / ((double)(W + hblank) * fps)) - H : vb_lo;
-    set_ctrl(sd, V4L2_CID_VBLANK, vb < vb_lo ? vb_lo : vb > vb_hi ? vb_hi : vb);
-  }
-  if (ctrl_range(sd, V4L2_CID_EXPOSURE, &ex_lo, &ex_hi) || ctrl_range(sd, V4L2_CID_ANALOGUE_GAIN, &g_lo, &g_hi)) {
-    fprintf(stderr, "dfb_flow: the sensor has no exposure or gain control\n"); return 1; }
-  get_ctrl(sd, V4L2_CID_VBLANK, &vblank);
-  double line_s = prate > 0 ? (double)(W + hblank) / (double)prate : 1.0 / (60.0 * (H + 24));
-  int frame_lines = H + (int)vblank;
-  double fps_sensor = 1.0 / (line_s * frame_lines);
-  int gain_unit = 16;                                        /* analogue gain code for ×1 (the ov5647 and most Omnivision sensors) */
-  int exp_cap = (int)(exp_max_ms * 1e-3 / line_s); if (exp_cap > frame_lines - 4) exp_cap = frame_lines - 4; if (exp_cap > ex_hi) exp_cap = ex_hi; if (exp_cap < ex_lo) exp_cap = ex_lo;
-  int gain_cap = (int)(gain_max * gain_unit); if (gain_cap > g_hi) gain_cap = g_hi; if (gain_cap < g_lo) gain_cap = g_lo;
-  int exp_l = exp_cap, gain = gain_unit * 4 < gain_cap ? gain_unit * 4 : gain_cap;
-  set_ctrl(sd, V4L2_CID_EXPOSURE, exp_l); set_ctrl(sd, V4L2_CID_ANALOGUE_GAIN, gain);
-
-  /* the frames: the sensor's raw Bayer, straight into memory */
-  int fd = open(dev, O_RDWR | O_NONBLOCK);
-  if (fd < 0) { fprintf(stderr, "dfb_flow: %s: %s\n", dev, strerror(errno)); return 1; }
-  struct v4l2_format fmt = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE };
-  fmt.fmt.pix.width = (unsigned)W; fmt.fmt.pix.height = (unsigned)H; fmt.fmt.pix.pixelformat = pf; fmt.fmt.pix.field = V4L2_FIELD_NONE;
-  if (xioctl(fd, VIDIOC_S_FMT, &fmt) < 0 || fmt.fmt.pix.pixelformat != pf) { fprintf(stderr, "dfb_flow: %s won't take the sensor's format: %s\n", dev, strerror(errno)); return 1; }
-  int bpl = (int)fmt.fmt.pix.bytesperline;
-  struct v4l2_requestbuffers rb = { .count = NBUF, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
-  if (xioctl(fd, VIDIOC_REQBUFS, &rb) < 0 || rb.count < 2) { fprintf(stderr, "dfb_flow: no frame buffers: %s (is another program using the camera?)\n", strerror(errno)); return 1; }
-  void *mem[NBUF]; size_t mlen[NBUF];
-  for (unsigned i = 0; i < rb.count; i++) {
-    struct v4l2_buffer b = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP, .index = i };
-    if (xioctl(fd, VIDIOC_QUERYBUF, &b) < 0) { perror("dfb_flow: QUERYBUF"); return 1; }
-    mlen[i] = b.length; mem[i] = mmap(NULL, b.length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, b.m.offset);
-    if (mem[i] == MAP_FAILED) { perror("dfb_flow: mmap"); return 1; }
-    if (xioctl(fd, VIDIOC_QBUF, &b) < 0) { perror("dfb_flow: QBUF"); return 1; }
-  }
-  enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-  if (xioctl(fd, VIDIOC_STREAMON, &type) < 0) { fprintf(stderr, "dfb_flow: the camera won't start: %s\n", strerror(errno)); return 1; }
-
   int us = -1; struct sockaddr_in to; memset(&to, 0, sizeof to);
   if (send_to) {
     char host[64]; int port = 0;
     if (sscanf(send_to, "%63[^:]:%d", host, &port) != 2 || inet_pton(AF_INET, host, &to.sin_addr) != 1) { fprintf(stderr, "dfb_flow: --send HOST:PORT (an IPv4 address)\n"); return 2; }
     to.sin_family = AF_INET; to.sin_port = htons((uint16_t)port); us = socket(AF_INET, SOCK_DGRAM, 0);
   }
-  signal(SIGINT, on_signal); signal(SIGTERM, on_signal);
+  signal(SIGINT, on_signal); signal(SIGTERM, on_signal); steady_words();
+  camera C = { .sd = -1, .fd = -1 };
+  if (cam_wait(&C, dev, subdev, W, H, fps, exp_max_ms, gain_max, us >= 0)) return !stop;
   fprintf(stderr, "dfb_flow: %s %dx%d %s at %.1f fps; patch %d px around (%d,%d) binned %d → %d px (%.1f° wide at %.4f rad/px); exposure up to %.1f ms, gain up to ×%.0f%s\n",
-          dev, W, H, raw10 ? "raw10" : "raw8", fps_sensor, crop, cx, cy, bin, patch, crop * rad_px * 57.2958, rad_px, exp_cap * line_s * 1e3, (double)gain_cap / gain_unit, send_to ? "" : " (not sending: no --send)");
+          dev, W, H, C.raw10 ? "raw10" : "raw8", C.fps, crop, cx, cy, bin, patch, crop * rad_px * 57.2958, rad_px, C.exp_cap * C.line_s * 1e3, (double)C.gain_cap / GAIN_UNIT, send_to ? "" : " (not sending: no --send)");
 
   static uint8_t img[FLOW_MAX_N * FLOW_MAX_N];
   /* the patch's rows are copied out of the frame first, whole: the frame buffers are uncached (the camera writes
    * them), where reading byte by byte is many times slower than one sequential copy */
-  int cbpl = raw10 ? crop / 4 * 5 : crop, xoff = raw10 ? x0 / 4 * 5 : x0;
+  int cbpl = C.raw10 ? crop / 4 * 5 : crop, xoff = C.raw10 ? x0 / 4 * 5 : x0;
   uint8_t *rows = malloc((size_t)cbpl * (size_t)crop);
   if (!rows) { fprintf(stderr, "dfb_flow: out of memory\n"); return 1; }
   /* the pictures for a reader (--frames): the whole frame copied out, then each 2x2 block one RGB pixel */
   frame_out FO; memset(&FO, 0, sizeof FO); FO.fd = FO.listen_fd = -1; uint8_t *whole = NULL, *pic = NULL; int order = 0;
   if (frames_port > 0) {
     if (frames_every < 1) frames_every = 1;
-    order = pf == V4L2_PIX_FMT_SBGGR10P || pf == V4L2_PIX_FMT_SBGGR8 ? FO_BGGR : pf == V4L2_PIX_FMT_SGBRG10P || pf == V4L2_PIX_FMT_SGBRG8 ? FO_GBRG
-          : pf == V4L2_PIX_FMT_SGRBG10P || pf == V4L2_PIX_FMT_SGRBG8 ? FO_GRBG : FO_RGGB;
-    whole = malloc((size_t)bpl * (size_t)H); pic = malloc((size_t)(W / 2) * (size_t)(H / 2) * 3);
+    order = C.pf == V4L2_PIX_FMT_SBGGR10P || C.pf == V4L2_PIX_FMT_SBGGR8 ? FO_BGGR : C.pf == V4L2_PIX_FMT_SGBRG10P || C.pf == V4L2_PIX_FMT_SGBRG8 ? FO_GBRG
+          : C.pf == V4L2_PIX_FMT_SGRBG10P || C.pf == V4L2_PIX_FMT_SGRBG8 ? FO_GRBG : FO_RGGB;
+    whole = malloc((size_t)C.bpl * (size_t)H); pic = malloc((size_t)(W / 2) * (size_t)(H / 2) * 3);
     if (!whole || !pic || frame_out_open(&FO, frames_port)) { fprintf(stderr, "dfb_flow: --frames %d: %s\n", frames_port, whole && pic ? strerror(errno) : "out of memory"); return 1; }
     fprintf(stderr, "dfb_flow: pictures (%dx%d, every %d frames) to a reader on 127.0.0.1:%d\n", W / 2, H / 2, frames_every, frames_port);
   }
@@ -221,40 +267,50 @@ int main(int argc, char **argv) {
   double copy_sum = 0, bin_sum = 0, flow_sum = 0;
   double t_prev = 0, t0 = now(), proc_sum = 0, proc_max = 0, bench_end = bench > 0 ? t0 + bench : 0; long frames = 0, drops = 0, good = 0;
   unsigned seq_prev = 0; int have_seq = 0, ae_wait = 0, saved = 0;
-  struct rusage ru0; getrusage(RUSAGE_SELF, &ru0);
+  struct rusage ru0; getrusage(RUSAGE_SELF, &ru0); const camera C0 = C; int reopened = 0, fail = 0; double lost_said = -1e9;
+  steady_memory();
   while (!stop) {
-    struct pollfd p = { fd, POLLIN, 0 };
+    struct pollfd p = { C.fd, POLLIN, 0 };
     int pr = poll(&p, 1, 1000);
-    if (pr == 0) { fprintf(stderr, "dfb_flow: no frame for a second\n"); continue; }
-    if (pr < 0) { if (errno == EINTR) continue; perror("dfb_flow: poll"); break; }
+    if (pr < 0 && errno == EINTR) continue;
+    const char *lost = pr == 0 ? "no frame for a second" : pr < 0 || (p.revents & (POLLERR | POLLHUP | POLLNVAL)) ? "the camera stopped" : NULL;
     struct v4l2_buffer b = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
-    if (xioctl(fd, VIDIOC_DQBUF, &b) < 0) { if (errno == EAGAIN) continue; perror("dfb_flow: DQBUF"); break; }
+    if (!lost && xioctl(C.fd, VIDIOC_DQBUF, &b) < 0) { if (errno == EAGAIN) continue; lost = "the camera gave an error"; }
+    if (!lost && b.index >= (unsigned)C.n) continue;
+    if (lost) {   /* anew (after a second: a camera that fails at once doesn't keep the CPU) */
+      reopened++; if (now() - lost_said > 30) { lost_said = now(); fprintf(stderr, "dfb_flow: %s: opening it again (%d times so far)\n", lost, reopened); }
+      cam_close(&C); if (pr) poll(NULL, 0, 1000);
+      if (cam_wait(&C, dev, subdev, W, H, fps, exp_max_ms, gain_max, us >= 0)) { if (!stop) fail = 1; break; }
+      flow_reset(&F); have_seq = 0; t_prev = 0; ae_wait = 0;
+      if (C.bpl != C0.bpl || C.raw10 != C0.raw10 || C.pf != C0.pf) { fprintf(stderr, "dfb_flow: another camera: starting again\n"); fail = 1; break; }
+      continue;
+    }
     double tp = now(), c0 = cpu_now();
     /* the patch's exposure middle: the frame starts at its timestamp, the patch's middle row is read out (its exposure
      * ending) row × line time later */
     double ts = b.timestamp.tv_sec + b.timestamp.tv_usec * 1e-6;
-    double t_mid = ts + cy * line_s - exp_l * line_s * 0.5;
+    double t_mid = ts + cy * C.line_s - C.exp_l * C.line_s * 0.5;
     if (have_seq && b.sequence != seq_prev + 1) { drops += (long)(b.sequence - seq_prev - 1); if (b.sequence - seq_prev > 3) flow_reset(&F); }
     seq_prev = b.sequence; have_seq = 1;
-    for (int j = 0; j < crop; j++) memcpy(rows + (size_t)j * cbpl, (const uint8_t *)mem[b.index] + (size_t)(y0 + j) * bpl + xoff, (size_t)cbpl);
-    unsigned seq = b.sequence; int exp_used = exp_l, gain_used = gain;
+    for (int j = 0; j < crop; j++) memcpy(rows + (size_t)j * cbpl, (const uint8_t *)C.mem[b.index] + (size_t)(y0 + j) * C.bpl + xoff, (size_t)cbpl);
+    unsigned seq = b.sequence; int exp_used = C.exp_l, gain_used = C.gain;
     if (us >= 0) { char ask[32]; ssize_t k; while ((k = recv(us, ask, sizeof ask - 1, MSG_DONTWAIT)) > 0) { ask[k] = 0; if (sscanf(ask, "pic %d %d", &lp_w, &lp_hz) == 2) lp_until = tp + 3; } }
     if (tp < lp_until && tp >= lp_next && lp_w > 0 && lp_w <= 320 && lp_hz > 0 && H * lp_w / W <= 240) {
-      const int lh = H * lp_w / W; uint16_t wh[2] = { (uint16_t)lp_w, (uint16_t)lh }; uint32_t sq = seq; float e[3] = { (float)(exp_used * line_s * 1e3), (float)gain_used / (float)gain_unit, lp_level };
+      const int lh = H * lp_w / W; uint16_t wh[2] = { (uint16_t)lp_w, (uint16_t)lh }; uint32_t sq = seq; float e[3] = { (float)(exp_used * C.line_s * 1e3), (float)gain_used / (float)GAIN_UNIT, lp_level };
       lp_next = lp_next + 1.0 / lp_hz > tp ? lp_next + 1.0 / lp_hz : tp + 0.5 / lp_hz;   /* (on the asked pace, whatever the camera's) */
-      if (!frame_out_grey(lp + 32, lp_w, lh, mem[b.index], bpl, W, H, raw10, &lp_level)) {
+      if (!frame_out_grey(lp + 32, lp_w, lh, C.mem[b.index], C.bpl, W, H, C.raw10, &lp_level)) {
         memcpy(lp, "pic1", 4); memcpy(lp + 4, &ts, 8); memcpy(lp + 12, wh, 4); memcpy(lp + 16, &sq, 4); memcpy(lp + 20, e, 12);
         sendto(us, lp, 32 + (size_t)lp_w * (size_t)lh, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
       }
     }
     int picture = whole && seq % (unsigned)frames_every == 0 && frame_out_wanted(&FO);   /* (only while a reader is there) */
-    if (picture) memcpy(whole, mem[b.index], (size_t)bpl * (size_t)H);
+    if (picture) memcpy(whole, C.mem[b.index], (size_t)C.bpl * (size_t)H);
     uint64_t t_ns = (uint64_t)b.timestamp.tv_sec * 1000000000ull + (uint64_t)b.timestamp.tv_usec * 1000ull;
-    xioctl(fd, VIDIOC_QBUF, &b);
-    if (picture) { frame_out_rgb(pic, whole, bpl, W, H, raw10, order); frame_out_balance(&FO, pic, W / 2, H / 2);
-      frame_out_send(&FO, pic, W / 2, H / 2, t_ns, seq, (uint32_t)(exp_used * line_s * 1e6), (uint32_t)(100.0 * gain_used / gain_unit)); }
+    xioctl(C.fd, VIDIOC_QBUF, &b);
+    if (picture) { frame_out_rgb(pic, whole, C.bpl, W, H, C.raw10, order); frame_out_balance(&FO, pic, W / 2, H / 2);
+      frame_out_send(&FO, pic, W / 2, H / 2, t_ns, seq, (uint32_t)(exp_used * C.line_s * 1e6), (uint32_t)(100.0 * gain_used / GAIN_UNIT)); }
     double tc = cpu_now();
-    int mean = flow_bin_bayer(rows, cbpl, raw10, 0, 0, patch, bin, img);
+    int mean = flow_bin_bayer(rows, cbpl, C.raw10, 0, 0, patch, bin, img);
     double tb = cpu_now();
     flow_result r; int have = flow_frame(&F, img, patch, &r);
     double tf = cpu_now(); copy_sum += tc - c0; bin_sum += tb - tc; flow_sum += tf - tb;
@@ -264,11 +320,11 @@ int main(int argc, char **argv) {
     if (ae_wait > 0) ae_wait--;
     else if (mean < bright * 0.85 || mean > bright * 1.15) {
       double ratio = bright / (mean < 2 ? 2 : mean); if (ratio > 3) ratio = 3; if (ratio < 0.33) ratio = 0.33;
-      double total = (double)exp_l * gain * sqrt(ratio);
-      int e2 = (int)(total / gain_unit); if (e2 > exp_cap) e2 = exp_cap; if (e2 < ex_lo) e2 = ex_lo;
-      int g2 = (int)(total / e2 + 0.5); if (g2 > gain_cap) g2 = gain_cap; if (g2 < g_lo) g2 = g_lo; if (g2 < gain_unit && e2 < exp_cap) g2 = gain_unit;
-      if (e2 != exp_l) { set_ctrl(sd, V4L2_CID_EXPOSURE, e2); exp_l = e2; ae_wait = 3; }
-      if (g2 != gain) { set_ctrl(sd, V4L2_CID_ANALOGUE_GAIN, g2); gain = g2; ae_wait = 3; }
+      double total = (double)C.exp_l * C.gain * sqrt(ratio);
+      int e2 = (int)(total / GAIN_UNIT); if (e2 > C.exp_cap) e2 = C.exp_cap; if (e2 < C.ex_lo) e2 = C.ex_lo;
+      int g2 = (int)(total / e2 + 0.5); if (g2 > C.gain_cap) g2 = C.gain_cap; if (g2 < C.g_lo) g2 = C.g_lo; if (g2 < GAIN_UNIT && e2 < C.exp_cap) g2 = GAIN_UNIT;
+      if (e2 != C.exp_l) { set_ctrl(C.sd, V4L2_CID_EXPOSURE, e2); C.exp_l = e2; ae_wait = 3; }
+      if (g2 != C.gain) { set_ctrl(C.sd, V4L2_CID_ANALOGUE_GAIN, g2); C.gain = g2; ae_wait = 3; }
     }
     if (save_dir && saved < save_n) {
       char path[512]; snprintf(path, sizeof path, "%s/flow%04d.pgm", save_dir, saved++);
@@ -282,8 +338,8 @@ int main(int argc, char **argv) {
       if (r.q > 0) good++;
       char line[256];
       int n = snprintf(line, sizeof line, "flow %.4f %.4f %.4f %.4f %.2f %.3f %.3f %.2f %.1f %d %.3f %.3f %.2f %u %.6f %d",
-                       t_mid, dt, fx, fy, r.q, r.dx * bin, r.dy * bin, exp_used * line_s * 1e3, (double)gain_used / gain_unit, mean, r.texture, r.resid, proc, seq, rad_px, mirror);
-      if (us >= 0) sendto(us, line, (size_t)n, 0, (struct sockaddr *)&to, sizeof to);
+                       t_mid, dt, fx, fy, r.q, r.dx * bin, r.dy * bin, exp_used * C.line_s * 1e3, (double)gain_used / GAIN_UNIT, mean, r.texture, r.resid, proc, seq, rad_px, mirror);
+      if (us >= 0) sendto(us, line, (size_t)n, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
       if (every && frames % every == 0) { puts(line); fflush(stdout); }
     }
     if (bench_end && now() > bench_end) break;
@@ -293,6 +349,7 @@ int main(int argc, char **argv) {
   double fn = frames ? (double)frames : 1;
   fprintf(stderr, "dfb_flow: %ld frames in %.1f s (%.1f fps, %ld dropped), %.0f%% with a reading; %.2f ms a frame (most %.2f: CPU: copy %.2f, bin %.2f, flow %.2f), %.0f%% of the CPU\n",
           frames, el, frames / el, drops, 100.0 * good / fn, proc_sum / fn, proc_max, copy_sum * 1e3 / fn, bin_sum * 1e3 / fn, flow_sum * 1e3 / fn, 100 * cpu / el);
-  xioctl(fd, VIDIOC_STREAMOFF, &type);
-  return 0;
+  if (reopened) fprintf(stderr, "dfb_flow: the camera was opened again %d times\n", reopened);
+  cam_close(&C);
+  return fail;
 }

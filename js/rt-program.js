@@ -334,7 +334,7 @@ function rtSamples(parts) {
   return { name: m[1], rate: Math.round(v[0].value), first: v[1].value, values: Array.from(x) };
 }
 
-// The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value, stick, test, keep, pilot }], show: [names] }.
+// The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value, stick, test, keep, pilot, ack }], show: [names] }.
 function rtPanel(panel) {
   const p = typeof panel === 'string' ? JSON.parse(panel || '{}') : (panel || {});
   const knobs = [], show = [], seen = new Set(), tags = rtTags(p.tags);
@@ -360,11 +360,12 @@ function rtPanel(panel) {
     if (k.stick != null && (kind !== 'slider' || !RT_STICKS.includes(k.stick))) throw new Error(`panel: knob ${k.name}: stick is one of ${RT_STICKS.join(', ')}, on a slider (the pilot's keys and pads move it)`);
     if (k.test != null && (kind !== 'slider' || !['motor', 'throttle'].includes(k.test))) throw new Error(`panel: knob ${k.name}: test is "motor" (which: 1 the first, one past the last all of them) or "throttle", on a slider (LiftLab's motor test holds it)`);
     if (k.keep != null && (!(kind === 'switch' || kind === 'slider') || typeof k.keep !== 'boolean')) throw new Error(`panel: knob ${k.name}: keep is true or false, on a switch (true: a setting that Stop leaves as it is) or a slider (false: it starts from its value every time, and isn't kept)`);
+    if (k.ack != null && typeof k.ack !== 'boolean') throw new Error(`panel: knob ${k.name}: ack is true: the program must answer it (a log line about it, or "${k.name} refused: why")`);
     if (k.pilot != null && RT_PILOT[k.pilot] !== kind) throw new Error(`panel: knob ${k.name}: pilot is ${Object.entries(RT_PILOT).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: the simulator's control that works it`);
     if (k.pilot != null && knobs.some(x => x.pilot === k.pilot)) throw new Error(`panel: two knobs have pilot "${k.pilot}"`);
     if (k.filter != null && RT_FILTERS[k.filter] !== kind) throw new Error(`panel: knob ${k.name}: filter is ${Object.entries(RT_FILTERS).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: what it does to the gyro, for LiftLab's picture of it`);
     if (k.filter != null && knobs.some(x => x.filter === k.filter)) throw new Error(`panel: two knobs have filter "${k.filter}"`);
-    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(typeof k.keep === 'boolean' && (k.keep || kind === 'slider') ? { keep: k.keep } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
+    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(typeof k.keep === 'boolean' && (k.keep || kind === 'slider') ? { keep: k.keep } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.ack ? { ack: true } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
   }
   const pi = { show: [], hz: RT_PI_HZ, cover: null };
   if (p.pi != null) {

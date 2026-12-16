@@ -153,6 +153,36 @@ part(() => {
     'a stale IMU: the ESP32 never starts a motor and says why, and the Pi disarms');
 });
 
+// Every press that can't be done is answered: "... refused: why" (LiftLab says it and turns the switch back off)
+part(() => {
+  const B = flightBench();
+  B.run(0.5);
+  const tap = (name, why, what, left = name) => {
+    B.mark(); B.set({ [name]: 1 }); B.run(0.1);
+    CHECK(B.saidAny(why), what);
+    B.set({ [left]: 0 }); B.run(0.1);
+  };
+  tap('fly', /take off refused: first Arm/, 'Take off, disarmed: refused, and said');
+  tap('manual', /manual refused: only once armed/, 'Manual, disarmed: refused');
+  for (const b of ['stop', 'turn', 'forward', 'sideways']) tap(b, /command refused: fly first/, `${b}, not flying: refused`);
+  tap('holdPosition', /hold refused: fly first/, 'Hold position, not flying: refused');
+  tap('autotune', /autotune refused: fly first/, 'Auto-tune, not flying: refused');
+  tap('setNose', /nose up refused/, 'Set nose up before Set level: refused');
+  B.set({ arm: 1 }); B.run(0.3);
+  tap('fly', /take off refused: still arming/, 'Take off while it arms: refused, and said');
+  tap('manual', /manual refused: still arming/, 'Manual while it arms: refused');
+  tap('setLevel', /calibration refused/, 'Set level while it arms: refused');
+  for (let k = 0; k < 100 && B.phase() === 1; k++) B.run(0.1);
+  CHECK(B.phase() === 2, 'armed');
+  B.mark(); B.run(1); CHECK(B.phase() === 2 && !B.saidAny(/refused/), 'nothing queued from the refused presses');
+  B.set({ manual: 1 }); B.run(0.1);
+  tap('fly', /take off refused: first Arm, with Manual off/, 'Take off on the manual throttle: refused');
+  CHECK(B.phase() === 7, 'it stays on the manual throttle'); B.set({ manual: 0 }); B.run(0.1);
+  B.mark(); B.set({ fly: 1 }); B.run(0.05);
+  CHECK(B.phase() === 3 && B.saidAny(/lifting off/) && !B.saidAny(/refused/), 'armed: Take off lifts off');
+  tap('manual', /manual refused/, 'Manual in flight: refused'); CHECK(B.phase() >= 3, 'and it flies on');
+});
+
 // Longer ramps must extend the sequence. Changing the switch takes effect on the next arm.
 part(() => {
   const B = flightBench({ constants: { armUp: 0.7, armDown: 0.5, armWait: 0.4 } });

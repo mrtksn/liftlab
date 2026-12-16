@@ -451,13 +451,14 @@ function knobsFor(panel) {
       ctl = el('button', { class: 'rt-press', type: 'button', title: `${k.label}: a button, one command a press` }, lbl);
       ctl.addEventListener('click', () => {
         pulses[target].add(k.name); knobLog(`${k.label}: pressed`);
-        clearTimeout(ctl._t); clearTimeout(ctl._t2); ctl.classList.add('is-down', 'is-sent'); lbl.textContent = target === 'drone' ? 'Sent to the drone' : 'Sent';
-        ctl._t = setTimeout(() => ctl.classList.remove('is-down'), 160); ctl._t2 = setTimeout(() => { ctl.classList.remove('is-sent'); lbl.textContent = 'Press'; }, 1100);
+        clearTimeout(ctl._t); clearTimeout(ctl._t2); ctl.classList.add('is-down'); ctl._t = setTimeout(() => ctl.classList.remove('is-down'), 160); if (k.ack && LL && target !== 'bench') return;   // (it says what came of it: ack-ui.js)
+        ctl.classList.add('is-sent'); lbl.textContent = target === 'drone' ? 'Sent to the drone' : 'Sent';
+        ctl._t2 = setTimeout(() => { ctl.classList.remove('is-sent'); lbl.textContent = 'Press'; }, 1100);
       });
       setText(val, 'once'); val.classList.add('rt-kind');
     }
     if (k.kind === 'slider') show();
-    box.append(el('div', { class: 'ide-knob' }, el('span', { class: 'nm', text: k.label, title: k.name }), ctl, val, keepMark(k)));
+    box.append(el('div', { class: 'ide-knob', 'data-knob-row': k.name }, el('span', { class: 'nm', text: k.label, title: k.name }), ctl, val, keepMark(k)));
   } }
   knobMarks();
 }
@@ -469,6 +470,11 @@ function keepMark(k) {
   const b = el('button', { class: 'ide-keep', type: 'button', 'data-keep': k.name, 'data-state': '' }, el('span', { class: 'ide-keep-lbl' }));
   b.addEventListener('click', () => { if (b.dataset.state === 'changed') knobSave(k); });
   b._k = k; return b;
+}
+// What came of each control (LiftLab watches it: drone-press.js, ack-ui.js)
+function knobAcks() {
+  if (!LL?.ack) return;
+  for (const row of $('knobs').querySelectorAll('[data-knob-row]')) ackMark(row, row.querySelector('.nm'), target === 'bench' ? null : LL.ack(row.dataset.knobRow));
 }
 function knobMarks() {
   const V = knobVal[target];
@@ -688,7 +694,13 @@ loadSent();
 function designIs(dp) {
   const snap = dp ? { files: { ...dp.files }, panel: dp.panel, constants: dp.constants } : null, C = snap && rtCompile(snap);
   REM.sim.snap = snap; REM.sim.build = C && !C.errors.length ? { C, files: snap.files, panel: C.panel } : null;
-  if (target === 'sim') { sentSnap = REM.sim.snap; sentBuild = REM.sim.build; knobVal.sim = {}; knobsFor(sentBuild ? sentBuild.panel : build && build.C.panel); }
+  if (target === 'sim') { sentSnap = REM.sim.snap; sentBuild = REM.sim.build; knobVal.sim = simKnobs(); knobsFor(sentBuild ? sentBuild.panel : build && build.C.panel); }
+}
+// The simulator's controls where they stand: starting from the panel's own would switch Arm off under a flying drone
+function simKnobs() {
+  const at = LL?.simKnobs?.() || {}, P = REM.sim.build?.panel, V = {};
+  for (const k of P ? P.knobs : []) if (k.kind !== 'button' && k.kind !== 'pi' && Number.isFinite(at[k.name])) V[k.name] = at[k.name];
+  return V;
 }
 function connect() {
   if (ws) { ws.close(); return; }
@@ -1283,7 +1295,7 @@ $('espForm').addEventListener('submit', e => { e.preventDefault(); const v = $('
 setTarget(target); open(cur); compile(); dock('console'); setTarget(target);
 sys(LL ? 'FC lab follows the drone selected in LiftLab. The header shows whether it is simulated or connected to hardware.'
   : 'the FC lab: write tick and your functions, Load on the bench to try them on a simulated drone, then Send changes to the drone.');
-setInterval(refresh, 100);
+setInterval(refresh, 100); setInterval(knobAcks, 100);
 // The defaults, as they come: the library's, and the starter where there is no program yet
 rtDefaults().then(d => {
   DEF = d; libList(); if (designKey(P0) !== designKey(RT_BLANK)) return;
@@ -1304,6 +1316,13 @@ function droneIs() {
   if (!LL || !LL.drone) return;
   loadSent(); knobVal.drone = LL.drone.knobs();
   if (target === 'drone') knobsFor(sentBuild ? sentBuild.panel : build && build.C.panel);
+}
+// A switch set by LiftLab (a refused one back off: drone-press.js): here too, or the next knob frame would put it back
+function knobIs(name, v) {
+  if (!LL) return;
+  knobVal[target][name] = v;
+  const b = $('knobs').querySelector(`[data-knob-row="${name}"] .rt-switch`);
+  if (b) { b.setAttribute('aria-pressed', String(!!v)); b.querySelector('.rt-switch-lbl').textContent = v ? 'On' : 'Off'; }
 }
 // LiftLab's AI agent (agent-program.js), when the lab is open: the project here (with what isn't saved), changes to it as
 // a person's edits are (they show, Discard takes them back), saving it to the design
@@ -1361,7 +1380,7 @@ function chatStart() {
   addEventListener('resize', chatPlace); setInterval(chatTick, 400);
 }
 if (LL && LL.ai) chatStart();
-window.fcIde = { syncTarget, droneIs, panic: panicAll, P0: () => P0, B: () => B0, compile, D: () => D, traces: () => traces, con: liftlabConsole.rows, goTo, design, setTarget,
+window.fcIde = { syncTarget, droneIs, knobIs, panic: panicAll, P0: () => P0, B: () => B0, compile, D: () => D, traces: () => traces, con: liftlabConsole.rows, goTo, design, setTarget,
   agentEdit, aiAgain, saveDesign: () => { const b = compile(); if (!b) return false; saveToDesign(); return true; },
   status: () => ({ file: cur, sending: !!U && !U.done, unsaved: designKey(projPart(P0)) !== designKey(LL ? LL.project() : null), target, problems: problems.slice() }) };
 })();

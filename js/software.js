@@ -223,6 +223,7 @@ function runtimeStep(dt, coreB) {
   { const dv = typeof devFloats === 'function' ? devFloats(R.C.devs).slice(0, RT_DEV_MAX) : []; io[31] = dv.length; io.set(dv, 40 + RT_OUT_MAX); }   // s.dev (board_wasm.c RTIO_DEV)
   // the knobs, as the page sets them (a button is pressed for one loop)
   if (typeof pilotSticks === 'function' && !S.crashed) pilotSticks(R, ldt);   // (the pilot's keys and pads on its stick sliders)
+  if (R.pulses.size && typeof pressSim === 'function') pressSim(R);
   const kv = R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
   if (R.pi) {
     // The Pi's program runs at its own rate, not every loop: a press stays down until its next step, for both

@@ -100,8 +100,7 @@ function cardExplain(b) {
   const r = cardRoute(b), k = CARD_KINDS[r.kind];
   return `${b.label}: ${k.one}, ${k.how} ${cardRouteTo(r)}. ${r.what.charAt(0).toUpperCase() + r.what.slice(1)}.${b.confirm ? ' Press twice.' : ''}`;
 }
-const CARD_SAYS_MS = 700;   // (time for the program's answer to come back down the link)
-// The program's own: its switch flipped, its button pressed (it says what it did, or why not, in its log). Take off
+// The program's own: its switch flipped, its button pressed. Take off
 // waits for Arm, as the simulator's.
 function cardProgPress(act) {
   if (act === 'fly' && !cardSwitchOn('fly') && cardProg('arm') && !rtPilotOn('arm')) return 'arm first';
@@ -112,15 +111,7 @@ function cardProgPress(act) {
     if (st[0] === 'Error' || st[0] === 'No program') return `the program can't run: ${st[1]}`;
     if (st[0] !== 'Running') runtimeCtl('run');
   }
-  const logs = P.R.logs || [], last = logs[logs.length - 1]; rtPilotDo(act);
-  // what the program says to it (an arming refused: calibrate first, not level …) comes onto the card
-  setTimeout(() => {
-    const L = P.R.logs || [], since = L.slice(L.indexOf(last) + 1);   // (the lines since the press; last: none before it, -1: all)
-    const said = since.map(l => l.text).find(t => /refused|can't|cannot|first/i.test(t));
-    if (!said) return;
-    if (act === 'arm' && rtPilotOn('arm')) rtPilotDo('arm');   // (refused: the switch back off, as it is)
-    cardNote(said, 'bad'); cardRender(true);
-  }, CARD_SAYS_MS);
+  rtPilotDo(act);   // (what comes of it: drone-press.js)
   return '';
 }
 // A line for the drone's Pi. '' when it went.
@@ -370,6 +361,8 @@ function cardRenderButtons() {
     if (b.act === 'arm' || b.act === 'fly') x.setAttribute('aria-pressed', String(on));
     const asking = card.ask && card.ask.i === i;
     x.classList.toggle('is-asking', !!asking);
+    const pk = cardProg(b.act) || (b.act === 'knob' ? cardKnob(b) : null), ack = pk && pressState(pk.k.name);
+    if (ack) x.dataset.ack = ack.s; else delete x.dataset.ack;
     setText(x, asking ? `${b.label}? Again` : b.act === 'upload' && cardUp.on ? 'Stop sending' : on && b.on ? b.on : b.label);
   });
 }

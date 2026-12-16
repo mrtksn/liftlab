@@ -41,7 +41,7 @@ try{
   await page.click('#fileList li:has-text("constants")');await page.waitForSelector('.fm-const');
   // a constant: its value, a list's item, renamed (the functions, its group and the design's link follow), deleted
   await page.fill('[data-const=turnRate] .fm-n','75');
-  assert.strictEqual((await P()).constants,was.constants.replace('"turnRate": 60','"turnRate": 75'));
+  assert.strictEqual((await P()).constants.trimEnd(),was.constants.replace(/"turnRate": [\d.]+/,'"turnRate": 75').trimEnd());
   await page.fill('[data-const=levelZ] .fm-n >> nth=1','-0.5');assert.strictEqual(JSON.parse((await P()).constants).levelZ[1],-0.5);
   await page.fill('[data-const=levelZ] .fm-n >> nth=1','x');assert.strictEqual(JSON.parse((await P()).constants).levelZ[1],-0.5,'not a number: not written');
   assert(await page.evaluate(()=>document.querySelector('[data-const=levelZ] .fm-n:nth-child(2)').classList.contains('bad')));

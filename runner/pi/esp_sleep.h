@@ -25,6 +25,7 @@
 #define PI_ESP_SLEEP_H
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "rn_link.h"
 #include "rt_core.h"
@@ -69,8 +70,11 @@ static void esl_init(esp_sleep *E, const char *file, int baud, double t) {
   if (n >= 1) E->autosleep = strcmp(w, "off") != 0;
   if (n == 2 && s >= ESL_AFTER_MIN && s <= ESL_AFTER_MAX) E->after_s = s;
 }
+/* dfb_pi's writer beside its loop (steady.h), or NULL: written here. */
+static void (*esl_put)(const char *name, uint8_t *d, uint32_t n);
 static int esl_keep(const esp_sleep *E) {
   if (!E->file) return 0;
+  if (esl_put) { char *w = malloc(16); if (!w) return -1; esl_put(E->file, (uint8_t *)w, (uint32_t)snprintf(w, 16, "%s %d\n", E->autosleep ? "on" : "off", E->after_s)); return 0; }
   char tmp[512]; snprintf(tmp, sizeof tmp, "%s.part", E->file);
   FILE *f = fopen(tmp, "w"); int ok = f && fprintf(f, "%s %d\n", E->autosleep ? "on" : "off", E->after_s) > 0;
   if (f && fclose(f)) ok = 0;
