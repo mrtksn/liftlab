@@ -24,6 +24,16 @@
 #include <unistd.h>
 static int fails;
 #define CHECK(ok, ...) do { int ok_ = !!(ok); printf("%s ", ok_ ? "  ok  " : "  FAIL"); printf(__VA_ARGS__); printf("\n"); if (!ok_) fails++; } while (0)
+/* The UART takes nothing (1), or goes on (0). Linux's pseudo-terminal swallows far more than a UART before it is full:
+ * there its output is stopped, as a UART's is by flow control. */
+static char uart_name[64];
+static void stall(int on) {
+#ifdef __linux__
+  int f = open(uart_name, O_RDWR | O_NOCTTY | O_NONBLOCK); if (f < 0 || tcflow(f, on ? TCOOFF : TCOON)) perror("tcflow"); if (f >= 0) close(f);
+#else
+  (void)on;
+#endif
+}
 static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 enum { PORT = 14597, LAB = 14598 };
 static pid_t child; static char log_[32768]; static int log_n, out_fd, cmd, lab, mfd;
@@ -72,7 +82,7 @@ int main(int argc, char **argv) {
   char r[2000]; CHECK(strstr(log_, "commands: UDP port"), "its command port taken: said");
   close(taken); run(1.6, 1); ask("status", r, sizeof r); CHECK(strstr(r, "telemetry"), "free again: commands are heard (%.60s)", r);
 
-  const uint32_t before = seq; run(1.5, 0); CHECK(alive(), "the UART takes nothing for 1.5 s: it doesn't stop");
+  snprintf(uart_name, sizeof uart_name, "%s", name); const uint32_t before = seq; stall(1); run(1.5, 0); stall(0); CHECK(alive(), "the UART takes nothing for 1.5 s: it doesn't stop");
   CHECK(strstr(log_, "the UART took nothing"), "and says so");
   n_in = 0; const double t0 = now_s(); while (!n_in && now_s() - t0 < 1) run(0.005, 1);
   const uint32_t first = oldest; run(0.5, 1);
@@ -83,7 +93,7 @@ int main(int argc, char **argv) {
   running = 1; run(0.5, 1); ask("file x.txt 3 00000000", r, sizeof r); CHECK(strstr(r, "Stop motors first"), "a file while the drone's program runs: refused (%s)", r);
   running = 0; run(0.5, 1); ask("file x.txt 3 00000000", r, sizeof r); CHECK(r[0] && !strstr(r, "Stop motors"), "stopped: taken (%s)", r);
 
-  kill(child, SIGTERM); int st = 0; const double q = now_s(); while (waitpid(child, &st, WNOHANG) == 0 && now_s() - q < 6) run(0.01, 0);
+  stall(1); kill(child, SIGTERM); int st = 0; const double q = now_s(); while (waitpid(child, &st, WNOHANG) == 0 && now_s() - q < 6) run(0.01, 0);
   CHECK(WIFEXITED(st) && now_s() - q < 4, "asked to stop while the UART takes nothing: it stops (%.1f s)", now_s() - q);
   if (fails) printf("--- dfb_pi said:\n%s\n", log_);
   printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails != 0;

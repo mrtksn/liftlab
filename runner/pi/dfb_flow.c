@@ -41,7 +41,9 @@
  *
  * Build: sh runner/pi/build.sh (with dfb_pi), or zig through tools/build_pi_cross.sh.
  */
+#ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE
+#endif
 #include "flow_core.h"
 #include "frame_out.h"
 #include "steady.h"
