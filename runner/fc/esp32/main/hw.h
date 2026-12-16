@@ -151,8 +151,10 @@ typedef struct {
 } hw_sensors;
 int hw_sensors_init(const hw_config *c, hw_sensors *s, char *log, int logn);
 /* One IMU sample in the sensor's axes (rad/s, m/s²). Returns 0 or an error. */
-/* 0 a reading; HW_NONE none yet (a driver in code that hasn't one: not a failure); else it failed */
+/* 0 a reading; HW_NONE none yet (a driver in code that hasn't one: not a failure); HW_ASLEEP it answers,
+ * but lost its settings (its power dipped) and measures nothing; else it failed */
 #define HW_NONE 1
+#define HW_ASLEEP -2
 int hw_imu_read(hw_imu *m);
 /* Barometer: start/finish a reading; height [m] above where it was switched on. Returns 1 when a new one came. */
 int hw_baro_read(float *alt);

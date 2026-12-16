@@ -63,6 +63,7 @@ c('serial_tx', 'runner/pi/test_serial_tx.c runner/rn_link.c', f'{ASAN} -Irunner'
 c('esp_sleep', 'runner/pi/test_esp_sleep.c runner/rn_link.c', f'{NOUNUSED} {ASAN} {FC}')
 c('lab_keep', 'runner/pi/test_lab_keep.c runner/rn_link.c runner/rn.c', f'{NOUNUSED} -Wno-unused-function -DRT_OUT_CAP=32 {UB} {FC}', args='$T/lab_keep.dump')
 c('accel_readout', 'tools/test_accel_readout.c', UB)
+c('bus_gate', 'tools/test_bus_gate.c', UB)
 c('sensor_drivers', 'tools/test_sensor_drivers.c', f'{UB} -Irunner/fc -Irunner', cost=2)
 
 # the drone link (runner/link): its protocol, the radios, and all of it from the page's bridge to a stand-in dfb_pi

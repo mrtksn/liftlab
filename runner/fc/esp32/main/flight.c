@@ -242,12 +242,15 @@ static void sensor_task(void *arg) {
   int period = 1000 / HW.rate_hz; if (period < 1) period = 1;
   if ((SENS.imu == 1 || SENS.imu == 3) && !gyro_offset()) gyro_offset_saved();
   /* An IMU that stops answering (a voltage dip resets it, motor noise wedges the bus) is set up again: first after
-   * 10 ms without a reading, then less and less often, to every 2 s. What it found is said the first time and every
-   * 30 s while it lasts. */
-  int fail_ms = 0, next_try_ms = 10, tries = 0; int64_t said_us = -60000000;
+   * 10 ms without a reading, then less and less often, to every 2 s; at once when it answers but sleeps (bus_gate.h).
+   * What it found is said the first time and every 30 s while it lasts. */
+  imu_watch watch = { 0 }; int64_t said_us = -60000000, said_up = -60000000;
   int code_imu_up = 0;   /* an IMU with its driver in code has read: its gyro offset is measured then (it may come later) */
   TickType_t last = xTaskGetTickCount(); int tb = 0, tm = 0; float mag[3] = { 0 }; int64_t mag_us = -1000000;
   for (;;) {
+    /* Late by more than a period: the passes missed are gone. Made up for one after another, they'd leave the link's
+     * task (below this one, on this core) no time at all. */
+    { const TickType_t t = xTaskGetTickCount(); if (t - last > (TickType_t)period) last = t; }
     vTaskDelayUntil(&last, period);
     if (nap_on) {
       nap_sensor = 1; while (nap_on) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -258,19 +261,14 @@ static void sensor_task(void *arg) {
     int64_t us = esp_timer_get_time();
     const int ir = hw_imu_read(&m); int ok = ir == 0;
     if (!ok) memset(&m, 0, sizeof m);          /* a failed read: no gyro this sample */
-    if (ok) { if (SENS.imu == 4 && !code_imu_up) { code_imu_up = 1; if (RT && RT->panic && !gyro_offset()) { gyro_offset_saved(); } last = xTaskGetTickCount(); } fail_ms = 0; next_try_ms = 10; tries = 0; }
+    if (ok) { if (SENS.imu == 4 && !code_imu_up) { code_imu_up = 1; if (RT && RT->panic && !gyro_offset()) { gyro_offset_saved(); } } imu_watch_due(&watch, us, IMU_READS); }
     else if (ir == HW_NONE) { }                 /* (a driver in code with no reading yet: not a failure) */
-    else if (HW.imu_driver >= 0 && (fail_ms += period) >= next_try_ms) {
+    else if (HW.imu_driver >= 0 && imu_watch_due(&watch, us, ir == HW_ASLEEP ? IMU_ASLEEP : IMU_SILENT)) {
       const int was = SENS.imu; char t[80];
       if (hw_imu_recover(&SENS, t, sizeof t) == 0) {
-        imu_recoveries++; post(t); fail_ms = 0; next_try_ms = 10; tries = 0;
+        imu_recoveries++; if (us - said_up > 1000000) { said_up = us; post(t); }   /* (a loose wire: many a second) */
         if (!was && (SENS.imu == 1 || SENS.imu == 3) && RT && RT->panic && !gyro_offset()) gyro_offset_saved();   /* (found only now: its offset, on the ground) */
-        last = xTaskGetTickCount();
-      } else {
-        static const int wait_ms[] = { 40, 100, 250, 500, 1000, 2000 };
-        next_try_ms = fail_ms + wait_ms[tries < 5 ? tries : 5]; tries++;
-        if (us - said_us > 30000000) { said_us = us; post(t); }
-      }
+      } else if (us - said_us > 30000000) { said_us = us; post(t); }
     }
     float a; int nb = 0;
     if (SENS.baro == 2 || SENS.baro == 3 || SENS.baro == 4) nb = hw_baro_read(&a); else if ((tb += period) >= 40) { tb = 0; nb = hw_baro_read(&a); }
@@ -326,7 +324,9 @@ static void rt_task(void *arg) {
   int have_flow = 0;
   float alt = 0; int have_alt = 0; int dev_mismatch = 0;
   for (;;) {
-    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));      /* the sensor task wakes us with a fresh sample */
+    /* The sensor task wakes us with a fresh sample. Held up, it doesn't hold us up: a step without one after 3 periods
+     * (the most dt says, below). */
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(3000 / HW.rate_hz > 2 ? 3000 / HW.rate_hz : 2));
     if (nap_on) {                                    /* asleep: every line low; then the safe values again, at once */
       hw_outputs_hush(); nap_rt = 1;
       while (nap_on) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);

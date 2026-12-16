@@ -4,6 +4,7 @@
 #include "esp_board.h"
 #include "bmp180.h"
 #include "esp_timer.h"
+#include "esp_log.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +44,7 @@ int hw_save(const hw_config *c) {
 #include "tof250.h"
 #include "ina.h"
 #include "qmc7983.h"
+#include "bus_gate.h"
 static i2c_master_bus_handle_t imu_i2c_bus;
 static i2c_master_dev_handle_t imu_dev, baro_dev, mag_dev, tof_dev, pmon_dev;
 static hw_config sensor_config;
@@ -57,14 +59,38 @@ static int mag_misses;                         /* QMC7983 reads in a row that fa
 static uint8_t mag_at;                         /* its address */
 static float gyro_bias[3];
 static float acc_gain = 1;   /* the accelerometer's gain: makes it read 1 g at rest (hw_acc_calibrate) */
-static int wr(i2c_master_dev_handle_t d, uint8_t reg, uint8_t v) { uint8_t b[2] = { reg, v }; return i2c_master_transmit(d, b, 2, 5) == ESP_OK ? 0 : -1; }
-static int rd(i2c_master_dev_handle_t d, uint8_t reg, uint8_t *buf, int n) { return i2c_master_transmit_receive(d, &reg, 1, buf, (size_t)n, 5) == ESP_OK ? 0 : -1; }
 static i2c_master_dev_handle_t dev_at[128];   /* one handle an address: looking for the IMU again doesn't add more */
+/* Each chip's gate (bus_gate.h): one that doesn't answer isn't asked all the time. The IMU's opens again soonest. */
+static struct { i2c_master_dev_handle_t d; bus_gate g; } gates[12];
+static bus_gate *gate_of(i2c_master_dev_handle_t d) {
+  for (unsigned i = 0; i < sizeof gates / sizeof gates[0] && gates[i].d; i++) if (gates[i].d == d) return &gates[i].g;
+  return NULL;
+}
+static void gate_add(i2c_master_dev_handle_t d) {
+  for (unsigned i = 0; i < sizeof gates / sizeof gates[0]; i++) if (!gates[i].d) { gates[i].d = d; gates[i].g = (bus_gate){ .cap = 160000 }; return; }
+}
+static void gate_open(i2c_master_dev_handle_t d) { bus_gate *g = gate_of(d); if (g) bus_gate_reset(g); }
+static void gates_open(void) { for (unsigned i = 0; i < sizeof gates / sizeof gates[0]; i++) bus_gate_reset(&gates[i].g); }
+static void gate_cap(i2c_master_dev_handle_t d, int64_t cap) { bus_gate *g = gate_of(d); if (g) g->cap = cap; }
+/* One transfer, 2 ms at most (14 bytes take 0.4 ms); none while the chip's gate is shut. */
+static int wr(i2c_master_dev_handle_t d, uint8_t reg, uint8_t v) {
+  bus_gate *g = gate_of(d); if (g && !bus_gate_open(g, esp_timer_get_time())) return -1;
+  const uint8_t b[2] = { reg, v }; const int ok = i2c_master_transmit(d, b, 2, 2) == ESP_OK;
+  if (g) bus_gate_said(g, esp_timer_get_time(), ok);
+  return ok ? 0 : -1;
+}
+static int rd(i2c_master_dev_handle_t d, uint8_t reg, uint8_t *buf, int n) {
+  bus_gate *g = gate_of(d); if (g && !bus_gate_open(g, esp_timer_get_time())) return -1;
+  const int ok = i2c_master_transmit_receive(d, &reg, 1, buf, (size_t)n, 2) == ESP_OK;
+  if (g) bus_gate_said(g, esp_timer_get_time(), ok);
+  return ok ? 0 : -1;
+}
 static i2c_master_dev_handle_t add(uint8_t addr) {
   if (addr > 127) return NULL;
   if (dev_at[addr]) return dev_at[addr];
   i2c_device_config_t dc = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = addr, .scl_speed_hz = 400000 };
   i2c_master_dev_handle_t d = NULL; if (i2c_master_bus_add_device(imu_i2c_bus, &dc, &d) != ESP_OK) return NULL;
+  gate_add(d);
   return dev_at[addr] = d;
 }
 /* A chip cut off mid-byte (the ESP32 reset, or a voltage dip) can hold SDA low for good: nothing on the bus answers
@@ -167,7 +193,7 @@ static int imu_detect(const hw_config *c, hw_sensors *s, char *log, int logn) {
   int k = 0;
   #define LOG(...) do { if (log && k < logn) { int w_ = snprintf(log + k, (size_t)(logn - k), __VA_ARGS__); if (w_ > 0) k += w_ < logn - k ? w_ : logn - k; } } while (0)
   if (c->imu_driver == 4) { if (code_restart) { code_restart(HW_CODE_IMU); } imu_kind = 4; s->imu = 4; snprintf(s->imu_name, sizeof s->imu_name, "driver in code at 0x%02x", c->imu_addr); }
-  if(c->imu_driver==3 && !custom_imu_init(c->imu_addr)) { custom_imu=1;imu_kind=3;s->imu=3;snprintf(s->imu_name,sizeof s->imu_name,"custom C at 0x%02x",c->imu_addr); }
+  if(c->imu_driver==3 && !custom_imu_init(c->imu_addr)) { custom_imu=1;imu_kind=3;s->imu=3;gate_cap(add(c->imu_addr?c->imu_addr:0x68),20000);snprintf(s->imu_name,sizeof s->imu_name,"custom C at 0x%02x",c->imu_addr); }
   /* The IMU: an MPU-6050 family chip at 0x68/0x69 (MPU-6050, MPU-6500, MPU-9250), else a LIS3DH at 0x18/0x19. */
   for (uint8_t a = 0x68; a <= 0x69 && !imu_kind && (c->imu_driver==0 || c->imu_driver==1); a++) {
     if(c->imu_addr && c->imu_addr!=a) continue;
@@ -179,7 +205,7 @@ static int imu_detect(const hw_config *c, hw_sensors *s, char *log, int logn) {
     const int e = mpu_setup(d, who, 1);
     if (e < 0) { LOG("%s at 0x%02x didn't take its settings; ", nm, a); continue; }
     if (e > 0) LOG("MPU bypass failed; ");
-    imu_dev = d; imu_kind = 1; imu_at = a; imu_who = who; s->imu = 1; snprintf(s->imu_name, sizeof s->imu_name, "%s at 0x%02x", nm, a);
+    gate_cap(d, 20000); imu_dev = d; imu_kind = 1; imu_at = a; imu_who = who; s->imu = 1; snprintf(s->imu_name, sizeof s->imu_name, "%s at 0x%02x", nm, a);
   }
   for (uint8_t a = 0x18; a <= 0x19 && !imu_kind && (c->imu_driver==0 || c->imu_driver==2); a++) {
     if(c->imu_addr && c->imu_addr!=a) continue;
@@ -187,7 +213,7 @@ static int imu_detect(const hw_config *c, hw_sensors *s, char *log, int logn) {
     i2c_master_dev_handle_t d = add(a); uint8_t who = 0;
     if (!d || rd(d, 0x0F, &who, 1) || who != 0x33) continue;
     if (lis_setup(d)) { LOG("LIS3DH didn't take its settings; "); continue; }
-    imu_dev = d; imu_kind = 2; imu_at = a; s->imu = 2; snprintf(s->imu_name, sizeof s->imu_name, "LIS3DH at 0x%02x (no gyro)", a);
+    gate_cap(d, 20000); imu_dev = d; imu_kind = 2; imu_at = a; s->imu = 2; snprintf(s->imu_name, sizeof s->imu_name, "LIS3DH at 0x%02x (no gyro)", a);
   }
   if (!imu_kind && c->imu_driver >= 0) LOG("no IMU found on I2C (SDA %d, SCL %d); ", c->sda, c->scl);
   #undef LOG
@@ -196,6 +222,9 @@ static int imu_detect(const hw_config *c, hw_sensors *s, char *log, int logn) {
 
 /* ── the bus, and the IMU's supply (imu_power=, hw.h) ── */
 static int bus_start(const hw_config *c) {
+  /* The driver prints several lines for every failed transfer, a byte at a time, from the sensor task: milliseconds
+   * each. A chip that doesn't answer is said here, once (hw_imu_recover). */
+  esp_log_level_set("i2c.master", ESP_LOG_NONE);
   i2c_unstick(c->sda, c->scl);
   i2c_master_bus_config_t bcfg = { .i2c_port = I2C_NUM_0, .sda_io_num = c->sda, .scl_io_num = c->scl, .clk_source = I2C_CLK_SRC_DEFAULT,
                                    .glitch_ignore_cnt = 7, .flags.enable_internal_pullup = true };
@@ -203,7 +232,7 @@ static int bus_start(const hw_config *c) {
 }
 static void bus_stop(void) {   /* every device off it, then the bus: what was found is looked for again after */
   for (int a = 0; a < 128; a++) if (dev_at[a]) i2c_master_bus_rm_device(dev_at[a]);
-  memset(dev_at, 0, sizeof dev_at); memset(custom_devices, 0, sizeof custom_devices);
+  memset(gates, 0, sizeof gates); memset(dev_at, 0, sizeof dev_at); memset(custom_devices, 0, sizeof custom_devices);
   imu_dev = baro_dev = mag_dev = tof_dev = pmon_dev = NULL;
   if (imu_i2c_bus) i2c_del_master_bus(imu_i2c_bus);
   imu_i2c_bus = NULL;
@@ -385,7 +414,8 @@ static int imu_read_raw(hw_imu *m) {
      * temperature change every sample, so 25 the same in a row is a chip that stopped. */
     static uint8_t last[14]; static int same;
     int z = 1, f = 1; for (int i = 0; i < 6; i++) { z &= b[i] == 0; } for (int i = 0; i < 14; i++) f &= b[i] == 0xFF;
-    if (z || f) return -1;
+    if (z) return HW_ASLEEP;
+    if (f) return -1;
     if (!memcmp(b, last, sizeof last)) { if (++same >= 25) return -1; } else { same = 0; memcpy(last, b, sizeof last); }
     const float ka = 8 * G / 32768.0f, kg = 2000.0f * (float)M_PI / 180.0f / 32768.0f;
     for (int i = 0; i < 3; i++) {
@@ -408,6 +438,7 @@ float hw_acc_gain(void) { return acc_gain; }
 /* the I2C steps: the bus reset, then the IMU set up again (its registers, else a chip reset), else looked for again */
 static int imu_recover_bus(hw_sensors *s, char *msg, int n) {
   i2c_master_bus_reset(imu_i2c_bus);   /* clocks out a chip holding SDA, and the ESP32's I2C unit starts again */
+  gates_open();                        /* every chip gets asked afresh */
   if (imu_kind == 1) {
     uint8_t who = 0;
     if (rd(imu_dev, 0x75, &who, 1)) { snprintf(msg, n, "IMU at 0x%02x doesn't answer (bus reset): check SDA/SCL, 3.3 V, ground", imu_at); return -1; }
@@ -508,7 +539,7 @@ int hw_mag_read(float mag[3]) {
   else if(mag_kind==2) {
     uint8_t b[LB_QMC7983_READ];
     /* late reads (the loop held up) make it NACK a while: every 10th miss (~100 ms) it's probed and started again */
-    if(rd(mag_dev,0,b,sizeof b)) { if(++mag_misses%10==0 && i2c_master_probe(imu_i2c_bus,mag_at,5)==ESP_OK) qmc7983_start(mag_dev); return 0; }
+    if(rd(mag_dev,0,b,sizeof b)) { if(++mag_misses%10==0 && i2c_master_probe(imu_i2c_bus,mag_at,2)==ESP_OK) { gate_open(mag_dev); qmc7983_start(mag_dev); } return 0; }
     mag_misses=0;
     const int r=lb_qmc7983_field(b,raw);
     if(r<0) qmc7983_start(mag_dev);   /* back in standby on its own */
