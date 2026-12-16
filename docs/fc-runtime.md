@@ -159,7 +159,7 @@ to …`), and so does the status line `runtime size: 7168 words of steps, 2048 n
 64 knobs; esp32s3, PSRAM 0 KB`. The IDE and LiftLab's drone link read that line and check a program against the drone's own size
 when they send it. A board that hasn't said its size runs an older firmware, so it gets the small size. As a program
 compiles it is checked against the large size, and the IDE's bench runs it with that size too. An image is about 5
-bytes for each word of steps (the constants and the self-test come with it). The Pi passes on programs up to 128 KB
+bytes for each word of steps (the constants and the self-test come with it). The Pi passes on programs up to 256 KB
 (`runner/pi/lab_tap.h`): its own program may be that big, an ESP32's is checked against its own size.
 
 **Knobs and shown values.** A panel may have up to 64 knobs (`RT_KNOB_MAX` in `runner/fc/rt_core.h`). A `dfb_pi` from before
@@ -363,9 +363,12 @@ The panel says which knobs it sets and what it shows:
   It also holds its heading on the gyro alone (no compass: `yaw` shows how far it has turned since Start hover)
   and tunes its own roll and pitch gains in flight (**Auto-tune**): see [autotune.md](autotune.md). It flies by
   commands too (turn, forward/back, sideways, each replaceable on its own): see [fly-commands.md](fly-commands.md).
-- Limits: 8192 floats of memory, 16384 words of code, a 128 KB image (`RT_PI_*` in `js/rt-program.js`, `LAB_IMG_MAX` in
+  Also `zoom` (optional: how fast the camera's picture grows, 1/s), `fix` (optional: `x`, `y`, `z`, `sure`) and `tile`
+  (optional: `x`, `y`, `z`), from a base's `space` commands ([flight-program.md](flight-program.md#what-the-ground-adds)), for
+  one step each. A program that reads one of the three needs a `dfb_pi` from 2026-12-16; an older one refuses it.
+- Limits: 8192 floats of memory, 32768 words of code, a 256 KB image (`RT_PI_*` in `js/rt-program.js`, `LAB_IMG_MAX` in
   `runner/pi/lab_tap.h`: room for the most code, ~4.5 bytes a word, with its self-test). A `dfb_pi` from before
-  2026-12-10 takes 64 KB, from before 2026-12-05 40 KB; it says which in its hello reply, and the FC lab and LiftLab
+  2026-12-16 takes 128 KB and 16384 words, from before 2026-12-10 64 KB, from before 2026-12-05 40 KB; it says which in its hello reply, and the FC lab and LiftLab
   send nothing bigger (deploy the Pi). It sets up to 32 knobs (`RT_PI_OUT_MAX`). Up to 16, its `out` is a list of 16, as
   `tick`'s, and any `dfb_pi` runs it. Over 16, its `out` is a list of 32. Only a `dfb_pi` built with room for it
   (`runner/pi/build.sh`, `-DRT_OUT_CAP=32`, from 2026-12-09) takes that; an older one refuses it ("its layout isn't
@@ -553,10 +556,11 @@ estimate the view is wrong the same way. The purple marker is the spot it holds.
 (the simulator beside the link) and Disconnect give the simulated drone back as it was.
 
 **What the gauges read.** They take the program's shown values by these names (`RT_GOALS` in `js/rt-program.js`), the ESP32's
-or the Pi's: `holdState` (0 off, 1 waiting, 2 holding, 3 lost), `forwardM` and `leftM` (the drone minus its spot, in the
+or the Pi's: `holdState` (0 off, 1 waiting, 2 holding, 3 lost, 4 the camera is turned from where the design has it), `forwardM` and `leftM` (the drone minus its spot, in the
 drone's axes, m), `speedFwd` and `speedLeft` (m/s), `rollGoal` and `pitchGoal` (°, the lean asked for), `height` and
 `heightGoal` (m), `heading` and `headingGoal` (°, + right), `moveFwd` and `moveRight` (m/s, the spot itself moving),
-`flowQuality` and `flowRange`.
+`flowQuality` and `flowRange`; `mapX`, `mapY`, `aboveStart`, `floorAt`, `floorNear` and `floorSeen` (where it has itself and the floor, m:
+[the space around it](flight-program.md#the-space-around-it)). With those the 3D view takes its place from them, not from the speed.
 Whatever a program doesn't show, the gauge leaves out; with no `rollGoal` it takes the Pi's `leanRoll` and `leanPitch`
 while holding. A program that uses other names says so in its panel: `"goals": { "roll": "myRoll", "pitch": "myPitch" }`.
 

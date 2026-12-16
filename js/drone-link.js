@@ -152,7 +152,7 @@ function dlConnect(url) {
         const m = JSON.parse(ev.data);
         if (m.lab) DL.to = m.lab;
         if (m.links !== undefined) { const was = DL.links?.use; DL.links = m.links; if (m.links?.use !== was) dlHello(); }
-        if (typeof m.reply === 'string') { dlPowerReport(m.reply); if (!m.reply.startsWith('power:')) dlSaid(m.reply); }   // (power: this page's own, each second)
+        if (typeof m.reply === 'string') { dlPowerReport(m.reply); if (!m.reply.startsWith('power:') && !spaceHears(m.reply)) dlSaid(m.reply); }   // (power: this page's own, each second)
       } catch (e) {}
       return;
     }
@@ -458,7 +458,7 @@ function dlSendProgram(snap, why) {
   { const why = dlFilesWhy(); if (why) return why; }
   const prog = dlProgFrom(snap); if (!prog || !prog.id) return 'it doesn\'t compile, or is too big';
   { const why = rtKnobCapWhy(prog.C.panel, DL.info); if (why) return why; }
-  let pi = null; if (prog.C.pi) { const pm = rtPiImage(prog.C); if (pm.tooBig) return 'its Pi program is too big'; const why = rtPiCapWhy(pm.bytes, DL.info && DL.info.cap); if (why) return why; pi = pm.img; }
+  let pi = null; if (prog.C.pi) { const pm = rtPiImage(prog.C); if (pm.tooBig) return 'its Pi program is too big'; const why = rtPiCapWhy(pm, DL.info && DL.info.cap); if (why) return why; pi = pm.img; }
   const img = rtImage(prog.C).img, dv = typeof rtDriversImage === 'function' ? rtDriversImage() : { img: null, errors: [] };   // (the drone's drivers in code go with it)
   if (dv.errors.length) return dv.errors[0].file + ': ' + dv.errors[0].reason;
   { const why = rtDriversWhy(dv.img, DL.size); if (why) return why; }

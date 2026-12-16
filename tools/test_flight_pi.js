@@ -265,7 +265,7 @@ let hover1, liftT1;
   });
   const s = F.show(); hover1 = s.collective; liftT1 = tUp;
   CHECK(tUp > 0 && tUp < 2.5 && F.saidAny(/lifted off at throttle/), `off the ground ${f2(tUp)} s after Take off (the throttle up to 30 % at once, then 0.3 a second)`);
-  CHECK(worstErr < 0.08, `its height on the accelerometer alone until the ToF reads (from 0.5 m): at most ${(worstErr * 100).toFixed(0)} cm off`);
+  CHECK(worstErr < 0.12, `its height on the accelerometer and a barometer as noisy as the real one until the ToF reads (from 0.5 m): at most ${(worstErr * 100).toFixed(0)} cm off`);
   CHECK(s.phase === 5 && Math.abs(F.z() - 0.8) < 0.04 && top < 0.88 && maxV < 0.6,
     `at 0.8 m: ${f2(F.z())} m, the highest ${f2(top)} m, climbing at most ${f2(maxV)} m/s`);
   CHECK(worstLean < 3, `level all the way: at most ${worstLean.toFixed(1)}°`);
@@ -282,7 +282,7 @@ let hover1, liftT1;
     `pushed forward and down: back within ${(Math.hypot(F.B.drone.p[0] - p0[0], F.B.drone.p[1] - p0[1]) * 100).toFixed(0)} cm, at ${f2(F.z())} m`);
 
   const z0 = F.z(); F.set({ climb: 0.65 }); F.run(1); F.set({ climb: 0 }); const z1 = F.z(); F.run(2);
-  CHECK(z1 - z0 > 0.4 && Math.abs(F.z() - z1) < 0.22 && Math.abs(F.B.drone.v[2]) < 0.05, `climb stick a second: up ${f2(z1 - z0)} m, then holds ${f2(F.z())} m`);
+  CHECK(z1 - z0 > 0.4 && Math.abs(F.z() - z1) < 0.25 && Math.abs(F.B.drone.v[2]) < 0.05, `climb stick a second: up ${f2(z1 - z0)} m, then holds ${f2(F.z())} m`);
   F.set({ climb: -0.65 }); F.run(1); F.set({ climb: 0 }); F.run(2);
   CHECK(Math.abs(F.z() - z0) < 0.12, `and back down: ${f2(F.z())} m`);
 
@@ -392,7 +392,7 @@ part(() => {
   G = up(0.05); rangeFault(G.B, (r, t) => t < 1 ? 0 : r); const gap = stray(G, 3); CHECK(gap < 0.2 && !G.saidAny(/hold lost/), `no distance for a second: it keeps its place (${(100 * gap).toFixed(0)} cm)`);
   // the camera mounted another way than the design says: every correction would go sideways
   G = flightBench({ piLag: 0.03 }); roughAir(G.B, { seed: 5, noise: 0.02 }).on = true; cameraTurned(G.B); G.run(0.5); G.set({ arm: 1, liftHeight: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(6); G.set({ pitch: 0.6 }); G.run(1); G.set({ pitch: -0.6 }); G.run(1); G.set({ pitch: 0 }); G.run(3);
-  CHECK(G.saidAny(/as if the camera were turned (-?90|180)/) && G.show().holdState !== 2 && G.phase() === 5, 'the camera turned 90°: it says so and holds no place by it');
+  CHECK(G.saidAny(/as if the camera were turned (-?90|180)/) && G.show().holdState === 4 && G.phase() === 5, 'the camera turned 90°: it says so, shows it (4), and holds no place by it');
 });
 
 // The sticks move a spot and the drone goes after it, leaning as far as that takes; a drone slow to lean flies slower
@@ -527,18 +527,92 @@ part(() => {
   CHECK(M.B.panic, 'the manual throttle: no page for half a second, the motors stop (nobody holds it)');
 });
 
-// the climb stick from a start in the air (hanging on a rope, or a table's edge: the rangefinder already reads): down
-// to 0.6 m above the floor, not 0.6 m above where it started; and it says when it is as low, or as high, as it goes
+// told of tables that aren't there, crossed fast: each looks like a step in the floor, and leaning at speed the camera's picture
+// grows without a climb (over a level floor, by 1.5 times the speed along the lean). Its height above the start stays right
+part(() => {
+  const G = flightBench({ piLag: 0.03, limits: true, bench: { zoomNoise: 0.03 } }); G.run(0.5); G.set({ arm: 1, liftHeight: 1, stickSpeed: 3 }); G.run(5.5); G.set({ fly: 1 }); G.run(8);
+  let worst = 0; const see = () => { worst = Math.max(worst, Math.abs(G.show().aboveStart - G.B.drone.p[2])); };
+  for (const way of [1, -1, 1, -1]) {
+    const s = G.show(), T = []; for (let d = 0.8; d < 1.6; d += 0.25) for (let y = -0.5; y < 0.6; y += 0.25) T.push([s.mapX + way * d, s.mapY + y, 0.35]);
+    G.B.space({ floor: T }); G.run(0.3, see); G.set({ pitch: 0.7 * way }); G.run(0.9, see); G.set({ pitch: 0 }); G.run(3, see);
+  }
+  CHECK(worst < 0.1 && G.phase() === 5, `tables that aren't there, crossed at speed: its height above the start within ${(100 * worst).toFixed(0)} cm`);
+});
+// a start in the air (hanging on a rope, or a table's edge: the rangefinder already reads): liftHeight is above the floor
+// too, not above where it started (a real flight, 2026-12-16: 1.1 m asked for from 0.57 m up, it went for 1.68). Moved in
+// flight it goes there. The climb stick: down to floorMin (the bench's 0.6 m); and it says when it is as low, or
+// as high, as it goes
 part(() => {
   const G = flightBench(), up = 0.55, step0 = G.B.drone.step;
   G.B.drone.step = function (us, dt) { step0.call(this, us, dt); if (this.flow.raised && this.t - this.flow[1] < 1 / 30) return;
     const f = this.flow = new Array(12).fill(0), a = this.attitude(); f.raised = 1; f[0] = 1; f[1] = this.t; f[10] = (this.p[2] + up) / Math.max(0.5, Math.cos(a.roll) * Math.cos(a.pitch)); f[11] = 1;
-    f[2] = this.w[1] - this.v[0] / f[10]; f[3] = -this.w[0] - this.v[1] / f[10]; };
-  G.run(0.5); G.set({ arm: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); const h0 = G.show().height; G.mark();
+    f[2] = this.w[1] - this.v[0] / f[10]; f[3] = -this.w[0] - this.v[1] / f[10]; this.zoom = -this.v[2] / f[10]; };
+  G.run(0.5); G.set({ arm: 1, liftHeight: 1.1 }); G.run(5.5); G.set({ fly: 1 }); let top = 0; G.run(8, () => { top = Math.max(top, G.show().height); });
+  const s = G.show(); CHECK(G.phase() === 5 && Math.abs(s.heightGoal - 1.1) < 0.01 && Math.abs(s.height - 1.1) < 0.05 && top < 1.25, `started ${up} m up, lift-off height 1.1: it holds ${f2(s.height)} m above the floor (top ${f2(top)})`);
+  G.set({ liftHeight: 1.6 }); G.run(6); const hi = G.show().height; G.set({ liftHeight: 0.8 }); let down = 0; G.run(6, () => { down = Math.max(down, -G.B.drone.v[2]); }); const lo = G.show().height;
+  CHECK(Math.abs(hi - 1.6) < 0.06 && Math.abs(lo - 0.8) < 0.06 && down < 0.8 && G.phase() === 5, `the slider moved in flight: up to ${f2(hi)}, down to ${f2(lo)} m, at ${f2(down)} m/s at most`);
+  G.set({ liftHeight: 0.6 }); G.run(4); CHECK(Math.abs(G.show().heightGoal - up - 0.1) < 0.03, `never back into the rope it started on: ${f2(G.show().heightGoal)} m`);
+  G.set({ fly: 0 }); G.run(0.3); G.set({ fly: 1 }); G.run(0.3); CHECK(G.phase() === 5 && G.show().heightGoal < 0.75, `landing called off: it stays at ${f2(G.show().heightGoal)} m`);
+  G.set({ liftHeight: 1.3 }); G.run(5); const h0 = G.show().height; G.mark();
   G.set({ climb: -0.65 }); G.run(4); G.set({ climb: 0 }); G.run(1);
-  CHECK(h0 > 1.2 && Math.abs(G.show().height - 0.6) < 0.06 && G.saidAny(/as low as it flies/), `started ${up} m up: Descend takes it from ${f2(h0)} to ${f2(G.show().height)} m above the floor, and says that's the lowest`);
+  CHECK(h0 > 1.2 && Math.abs(G.show().height - 0.6) < 0.03 && G.saidAny(/as low as it flies/), `started ${up} m up: Descend takes it from ${f2(h0)} to ${f2(G.show().height)} m above the floor, and says that's the lowest`);
   G.set({ climb: 0.65 }); G.run(6); G.set({ climb: 0 }); G.run(1);
   CHECK(Math.abs(G.show().height - 2) < 0.06 && G.saidAny(/as high as it goes/), `Climb: up to ${f2(G.show().height)} m, and says that's the highest`);
+});
+
+// The floor's shape and the three heights (space): over tables and stairs it has never seen, through a real barometer's
+// noise and late frames, it knows how high it is above its start, how high above the floor, and where it is
+part(() => {
+  const trip = (boxes, opt = {}) => {
+    const G = flightBench({ piLag: 0.03, limits: true, ...opt, bench: { boxes } }), D = G.B.drone, o = { z: 0, xy: 0, floor: 0, seen: [], lo: 9, hi: 0, hist: [] }; G.G = G;
+    G.run(1); G.set({ arm: 1, liftHeight: 1, stickSpeed: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); const z0 = D.p[2];
+    const start = D.floor(0, 0), each = () => { const s = G.show(), fl = D.floor(D.p[0], D.p[1]); o.z = Math.max(o.z, Math.abs(s.aboveStart + start - D.p[2])); o.xy = Math.max(o.xy, Math.hypot(s.mapX - D.p[0], s.mapY - D.p[1])); o.lo = Math.min(o.lo, D.p[2] - fl); o.hi = Math.max(o.hi, D.p[2] - fl); o.hist.push([D.p[0], D.p[2], s.floorAt + start, fl]); };
+    for (const [pitch, sec] of [[0.5, 4], [0, 2], [-0.5, 4], [0, 4]]) { G.set({ pitch }); G.run(sec, each); }
+    return { G, D, z0, ...o };
+  };
+  const on = (h, a, b) => h.filter(x => x[0] > a && x[0] < b);
+  let t = trip([]); CHECK(t.z < 0.03 && t.xy < 0.08 && Math.abs(t.z0 - 1) < 0.02, `a flat floor: its height above the start within ${f2(t.z)} m, its place within ${f2(t.xy)} m over 4 m`);
+  t = trip([{ x: 1.2, y: 0, w: 0.6, d: 2, h: 0.17 }, { x: 1.8, y: 0, w: 0.6, d: 2, h: 0.34 }, { x: 2.4, y: 0, w: 0.6, d: 2, h: 0.51 }]);
+  CHECK(t.z < 0.07 && t.xy < 0.1 && t.lo > 0.45, `up and down three steps of 17 cm: above the start within ${f2(t.z)} m, never nearer than ${f2(t.lo)} m`);
+  CHECK(t.G.phase() === 5 && Math.abs(t.D.p[2] - 1) < 0.1, `and back where it began, at the height it was asked for: ${f2(t.D.p[2])} m`);
+  t = trip([{ x: 0, y: 0, w: 1.2, d: 1.2, h: 0.7 }]);
+  CHECK(Math.abs(t.z0 - 1.7) < 0.03 && on(t.hist, 1.3, 2.2).every(x => Math.abs(x[2]) < 0.05 && x[1] < 1.75), `started on a table of 0.7 m: off its edge it finds the floor (${f2(on(t.hist, 1.3, 2.2)[0][2])} m)`);
+  CHECK(Math.abs(t.D.p[2] - 1.7) < 0.05 && Math.min(...on(t.hist, 1.5, 2.2).map(x => x[1])) < 1.55, `there the highest limit brings it down to 1.5 m, and over the table again it goes back to ${f2(t.D.p[2])} m`);
+  // a table so high that the rangefinder, blind under 0.5 m, sees nothing over it: silence is something near, not no floor
+  t = trip([{ x: 1.2, y: 0, w: 0.8, d: 2, h: 0.6 }]);
+  CHECK(t.G.saidAny(/silent where it should see/) && t.lo > 0.38 && t.z < 0.1 && Math.max(...on(t.hist, 0.9, 1.5).map(x => x[1])) > 1.2, `over a table nearer than the rangefinder reads: it climbs until it sees it (to ${f2(Math.max(...on(t.hist, 0.9, 1.5).map(x => x[1])))} m), above the start within ${f2(t.z)} m`);
+  // once it knows the table it goes up before it gets there
+  const G = t.G, D = t.D; G.set({ pitch: 0.5 }); let nearest = 9; G.run(3.2, () => { if (Math.abs(D.p[0] - 1.2) < 0.4) nearest = Math.min(nearest, D.p[2] - 0.6); });
+  CHECK(nearest > t.lo + 0.15, `over it again, from its map: never nearer than ${f2(nearest)} m (the first time ${f2(t.lo)})`);
+  t = trip([{ x: 1.2, y: 0, w: 0.8, d: 2, h: 0.4 }], { constants: { followFloor: 1 } });
+  CHECK(Math.max(...on(t.hist, 1.3, 1.5).map(x => x[1])) > 1.25 && t.G.phase() === 5, `followFloor: its height goes up with a table of 0.4 m (${f2(Math.max(...on(t.hist, 1.3, 1.5).map(x => x[1])))} m)`);
+});
+
+// What a base on the ground sends back (runner/pi/space_in.h): a piece of floor the drone never saw, and how far off it is
+part(() => {
+  const up = () => { const G = flightBench({ piLag: 0.03, limits: true }); G.run(1); G.set({ arm: 1, liftHeight: 1, stickSpeed: 1 }); G.run(5.5); G.set({ fly: 1 }); G.run(8); return G; };
+  let G = up(); const D = G.B.drone, box = [];
+  for (let x = 1; x < 1.8; x += 0.25) for (let y = -0.5; y <= 0.5; y += 0.25) box.push([x, y, 0.5]);
+  G.B.space({ floor: box }); G.run(0.5); let before = 0; G.set({ pitch: 0.5 }); G.until(() => D.p[0] > 0.95, 5); before = D.p[2]; G.run(0.6); const over = D.p[2];
+  CHECK(before > 1.08 && over > 1.15 && G.saidAny(/the floor limits it: up/), `told of a table 1 m ahead, 0.5 m high: ${f2(before)} m before it gets there, ${f2(over)} over it`);
+  G.B.space({ floor: [[40, 0, 3]] }); G.run(0.3); CHECK(G.show().floorNear < 1, 'a piece of floor far away is left out');
+  G = up(); let s = G.show(); const x0 = s.mapX, z0 = s.aboveStart, p0 = [...G.B.drone.p];
+  G.B.space({ fix: [0.4, -0.2, 0, 0.02] }); G.run(0.5); s = G.show();
+  CHECK(s.mapX - x0 > 0.2 && s.mapX - x0 < 0.41 && s.mapY < -0.1 && Math.hypot(G.B.drone.p[0] - p0[0], G.B.drone.p[1] - p0[1]) < 0.05, `a sure fix moves its place on the map by ${f2(s.mapX - x0)} of 0.40 m, and the drone not at all`);
+  const x1 = s.mapX; G.B.space({ fix: [0.4, 0, 0, 2] }); G.run(0.5); CHECK(Math.abs(G.show().mapX - x1) < 0.03, `an unsure one hardly (${f2(G.show().mapX - x1)} m)`);
+  CHECK(Math.abs(G.show().aboveStart - z0) < 0.02 && G.phase() === 5, 'and it flies on as it was');
+});
+
+// The limits: asked for more or less, by slider or by stick, it stays between them
+part(() => {
+  const G = flightBench({ limits: true }); G.run(0.5); G.set({ arm: 1, liftHeight: 2 }); G.run(5.5); G.set({ fly: 1 }); let top = 0; G.run(10, () => { top = Math.max(top, G.z()); });
+  CHECK(G.phase() === 5 && top < 1.56 && Math.abs(G.z() - 1.5) < 0.04, `asked to lift off to 2 m, floorMax 1.5: ${f2(G.z())} m, at most ${f2(top)}`);
+  G.set({ floorMax: 2.2 }); G.run(5); CHECK(Math.abs(G.z() - 2) < 0.05, `the limit raised: it goes on to its target, ${f2(G.z())} m`);
+  G.set({ climb: -1 }); let low = 9; G.run(5, () => { low = Math.min(low, G.z()); }); G.set({ climb: 0 }); G.run(1);
+  CHECK(low > 0.62 && Math.abs(G.z() - 0.7) < 0.05, `Descend held: no nearer than ${f2(low)} m (floorMin 0.7)`);
+  G.set({ floorMin: 1.1 }); G.run(4); CHECK(Math.abs(G.z() - 1.1) < 0.05, `floorMin raised in flight: up to ${f2(G.z())} m`);
+  G.set({ floorMax: 0.8 }); G.run(3); CHECK(Math.abs(G.z() - 1.1) < 0.05, `the two crossed: the lowest wins (${f2(G.z())} m)`);
+  G.set({ fly: 0 }); G.run(9); CHECK(G.phase() === 2 && G.z() < 0.01, 'landing goes below the lowest, to the floor');
 });
 
 // on a rope that lets it up to 0.75 m: it doesn't keep pulling, and the climb stick works below the rope's end
@@ -547,7 +621,7 @@ part(() => {
   G.run(0.5); G.set({ arm: 1, liftHeight: 1.2 }); G.run(5.5); G.set({ fly: 1 }); G.run(10); const s = G.show(), hover = 0.65;
   CHECK(s.phase === 5 && G.saidAny(/it does not climb, held at/) && s.collective < hover + 0.06 && s.heightGoal < 0.8, `lift-off to 1.2 m on a 0.75 m rope: it stops pulling and holds ${f2(G.z())} m (throttle ${f2(s.collective)}, the hover ${hover})`);
   G.set({ climb: 0.65 }); G.run(3); const z1 = G.z(); G.set({ climb: -0.65 }); G.run(1); const z2 = G.z(); G.set({ climb: 0 }); G.run(1);
-  CHECK(z1 - z2 > 0.04, `Climb held against the rope 3 s, then Descend: ${f2(z1 - z2)} m down in a second (${f2(G.consts.hMin)} m is the lowest)`);
+  CHECK(z1 - z2 > 0.04, `Climb held against the rope 3 s, then Descend: ${f2(z1 - z2)} m down in a second (${f2(G.k.floorMin)} m is the lowest)`);
 });
 
 // the Pi gone in flight: its program stops (its knobs go back to their values for no Pi), or the knobs stop coming

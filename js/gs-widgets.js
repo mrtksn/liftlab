@@ -133,22 +133,39 @@ const GSW = (() => {
   // The place it holds, from above, its nose up: the target in the middle, the drone where it thinks it is, the way it
   // came (trail, newest last), and an arrow to where its speed takes it in 2 s (as the tape's). The outer mark is the
   // heading it wants. The rings are sized to fit. g: { place: { forward, left }, speed, turn [deg, + right] }, or null: it
-  // holds no place, so there is nothing to draw but the rings.
+  // holds no place, so there is nothing to draw but the rings. P: the space around it (space.js), or null: the floor it has
+  // seen, coloured by its height from where it lifted off; with no place held, the drone is in the middle.
+  // The floor's colour by its height from where it lifted off: level grey, higher warm, lower cool, stronger the further
+  const floorInks = () => {   // (solid: squares overlap by a hair; the theme's colours read once a drawing)
+    const on = tok('--panel-2'), C = { level: tok('--muted'), up: tok('--warn'), down: tok('--accent') };
+    const mix = (k, a) => `color-mix(in srgb, ${C[k]} ${Math.round(100 * a)}%, ${on})`;
+    return z => Math.abs(z) < 0.06 ? mix('level', 0.24) : mix(z > 0 ? 'up' : 'down', 0.3 + 0.5 * Math.min(1, Math.abs(z) / 0.8));
+  };
   const SPANS = [0.25, 0.5, 1, 2, 5, 10, 20, 50];
   function spot() {
     const el = mk('div', 'w-spot'), cv = mk('canvas');
     cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'No position'); el.append(cv);
-    let g = null, trail = [], t = null, stale = false;
+    let g = null, trail = [], t = null, stale = false, P = null;
     const draw = () => {
       const { c, W, H } = fit(cv); if (!W) return;
-      const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 1, r = R - 13, on = g && g.place && !stale;
+      const A = !stale && P && P.at, held = !!(g && g.place), here = held ? g.place : { forward: 0, left: 0 };
+      const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 1, r = R - 13, on = g && (held || A) && !stale;
       const ink = tok('--ink'), muted = tok('--muted'), edge = tok('--line-strong'), goal = tok('--goal'), mark = tok('--bad');
-      const far = on ? Math.max(Math.hypot(g.place.forward, g.place.left), ...trail.map(p => Math.hypot(p[0], p[1]))) : 0;
+      const far = on ? Math.max(A ? 1 : 0, Math.hypot(here.forward, here.left), ...trail.map(p => Math.hypot(p[0], p[1]))) : 0;
       const span = SPANS.find(s => far <= 0.9 * s) ?? SPANS[SPANS.length - 1], k = r / span, at = (f, l) => [cx - l * k, cy - f * k];
       c.lineJoin = c.lineCap = 'round';
       c.fillStyle = tok('--panel'); c.strokeStyle = edge; c.lineWidth = 1; c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.fill(); c.stroke();
       c.fillStyle = tok('--panel-2'); c.beginPath(); c.arc(cx, cy, r, 0, 2 * Math.PI); c.fill(); c.stroke();
-      c.beginPath(); c.arc(cx, cy, r / 2, 0, 2 * Math.PI); c.moveTo(cx - r, cy); c.lineTo(cx + r, cy); c.moveTo(cx, cy - r); c.lineTo(cx, cy + r); c.strokeStyle = tok('--line'); c.stroke();
+      if (A) {   // the floor
+        const cs = Math.cos(A.yaw), sn = Math.sin(A.yaw), w = SPACE.cell * k, ink = floorInks(); c.save(); c.beginPath(); c.arc(cx, cy, r, 0, 2 * Math.PI); c.clip();
+        for (const o of P.cells.values()) {
+          const dx = (o.i + 0.5) * SPACE.cell - A.x, dy = (o.j + 0.5) * SPACE.cell - A.y, [x, y] = at(here.forward + cs * dx + sn * dy, here.left - sn * dx + cs * dy);
+          if (Math.hypot(x - cx, y - cy) > r + w) continue;
+          c.save(); c.translate(x, y); c.rotate(A.yaw); c.fillStyle = ink(o.z); c.fillRect(-w / 2 - 0.5, -w / 2 - 0.5, w + 1, w + 1); c.restore();
+        }
+        c.restore();
+      }
+      c.lineWidth = 1; c.beginPath(); c.arc(cx, cy, r / 2, 0, 2 * Math.PI); c.moveTo(cx - r, cy); c.lineTo(cx + r, cy); c.moveTo(cx, cy - r); c.lineTo(cx, cy + r); c.strokeStyle = tok('--line'); c.stroke();
       c.strokeStyle = ink; c.lineWidth = 2.5; c.beginPath(); c.moveTo(cx, cy - r - 2); c.lineTo(cx, cy - R + 2); c.stroke();   // (the nose)
       let label = 'No position';
       if (on) {
@@ -160,25 +177,64 @@ const GSW = (() => {
         c.strokeStyle = mark; c.lineWidth = 1.5;
         trail.forEach((p, i) => { if (!i) return; c.globalAlpha = 0.1 + 0.5 * i / trail.length; c.beginPath(); c.moveTo(...at(...trail[i - 1])); c.lineTo(...at(...p)); c.stroke(); }); c.globalAlpha = 1;
         // the target
-        c.strokeStyle = goal; c.lineWidth = 2.5; c.beginPath(); c.arc(cx, cy, 8, 0, 2 * Math.PI); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(cx + 5 * x, cy + 5 * y); c.lineTo(cx + 12 * x, cy + 12 * y); } c.stroke();
+        if (held) { c.strokeStyle = goal; c.lineWidth = 2.5; c.beginPath(); c.arc(cx, cy, 8, 0, 2 * Math.PI); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(cx + 5 * x, cy + 5 * y); c.lineTo(cx + 12 * x, cy + 12 * y); } c.stroke(); }
         // the drone, and round it how unsure it is of that (a wider haze: it flies on what it last knew)
-        const [x, y] = at(g.place.forward, g.place.left), v = g.speed, haze = Number.isFinite(g.sure) ? Math.max(0, Math.min(1, 1.15 * (1 - g.sure) - 0.15)) : 0;
+        const [x, y] = at(here.forward, here.left), v = g.speed, haze = Number.isFinite(g.sure) ? Math.max(0, Math.min(1, 1.15 * (1 - g.sure) - 0.15)) : 0;
         if (haze > 0) { c.globalAlpha = 0.22; c.fillStyle = mark; c.beginPath(); c.arc(x, y, 10 + 0.5 * r * haze, 0, 2 * Math.PI); c.fill(); c.globalAlpha = 1; }
         if (v && Math.hypot(v.forward, v.left) > 0.03) {
-          const [x1, y1] = at(g.place.forward + 2 * v.forward, g.place.left + 2 * v.left), q = Math.atan2(y1 - y, x1 - x), b = (x - cx) * Math.cos(q) + (y - cy) * Math.sin(q), far = (x - cx) ** 2 + (y - cy) ** 2,
+          const [x1, y1] = at(here.forward + 2 * v.forward, here.left + 2 * v.left), q = Math.atan2(y1 - y, x1 - x), b = (x - cx) * Math.cos(q) + (y - cy) * Math.sin(q), far = (x - cx) ** 2 + (y - cy) ** 2,
             n = Math.min(Math.hypot(x1 - x, y1 - y), Math.sqrt(Math.max(0, b * b + (r - 2) ** 2 - far)) - b);   // (no further than the rim)
           if (n > 14) { c.save(); c.translate(x, y); c.rotate(q); c.strokeStyle = c.fillStyle = tok('--accent'); c.lineWidth = 2.5; c.beginPath(); c.moveTo(0, 0); c.lineTo(n - 6, 0); c.stroke(); c.beginPath(); c.moveTo(n, 0); c.lineTo(n - 7, -4.5); c.lineTo(n - 7, 4.5); c.closePath(); c.fill(); c.restore(); }
         }
         c.fillStyle = mark; c.strokeStyle = tok('--panel'); c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y - 9); c.lineTo(x + 7, y + 7); c.lineTo(x, y + 3); c.lineTo(x - 7, y + 7); c.closePath(); c.fill(); c.stroke();
         c.restore();
         const way = (n, a, b) => `${Math.abs(n).toFixed(2)} m ${n < 0 ? b : a}`;
-        label = `${way(g.place.forward, 'ahead of', 'behind')} and ${way(g.place.left, 'left of', 'right of')} the target`;
+        label = !held ? 'No place held' : `${way(g.place.forward, 'ahead of', 'behind')} and ${way(g.place.left, 'left of', 'right of')} the target`;
         if (v) label += `, moving ${Math.hypot(v.forward, v.left).toFixed(2)} m/s`;
         if (Number.isFinite(g.sure)) label += `, ${Math.round(100 * g.sure)} % sure`;
+        if (A && P.cells.size) { const z = [...P.cells.values()].map(o => o.z), m = x => x.toFixed(2); label += `; floor seen from ${m(Math.min(...z))} to ${m(Math.max(...z))} m`; }
       }
       if (cv.getAttribute('aria-label') !== label) cv.setAttribute('aria-label', label);
     };
-    return { el, set(goals, way, at) { g = goals; trail = way || []; t = at; draw(); }, age(now) { const s = staleness(el, t, now) > 5; if (s !== stale) { stale = s; draw(); } }, draw };
+    return { el, set(goals, way, at, space) { g = goals; trail = way || []; t = at; P = space || null; draw(); }, age(now) { const s = staleness(el, t, now) > 5; if (s !== stale) { stale = s; draw(); } }, draw };
+  }
+  // The same from the side, along its nose (ahead to the right): the floor under it and ahead of it, the drone at its
+  // height, the height it wants, and between which heights it may fly (limits: { min, max } above the floor [m]; they
+  // follow it). Where it lifted off is the thin line.
+  function side() {
+    const el = mk('div', 'w-side'), cv = mk('canvas'), half = 2;
+    cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'No height'); el.append(cv);
+    let P = null, g = null, lim = null, t = null, stale = false;
+    const draw = () => {
+      const { c, W, H } = fit(cv); if (!W) return;
+      const A = !stale && P && P.at, muted = tok('--muted'), font = '10px ' + tok('--f-mono');
+      c.fillStyle = tok('--panel-2'); c.strokeStyle = tok('--line-strong'); c.lineWidth = 1; c.beginPath(); c.roundRect(0.5, 0.5, W - 1, H - 1, 6); c.fill(); c.stroke();
+      if (!A) { cv.setAttribute('aria-label', 'No height'); return; }
+      const cut = spaceCut(P, half), seen = cut.filter(x => x[1] != null).map(x => x[1]), floor = A.floor, want = Number.isFinite(g?.climb) ? A.z + g.climb : null;
+      const zs = [...seen, floor, 0, A.z, want ?? A.z, ...(lim ? [floor + lim.max] : [])], lo = Math.min(...zs) - 0.12, hi = Math.max(...zs, lo + 1.2) + 0.15;
+      const X = f => W / 2 + f * (W / 2) / half, Y = z => H - 4 - (z - lo) * (H - 8) / (hi - lo), w = SPACE.cell * (W / 2) / half;
+      c.save(); c.beginPath(); c.roundRect(1, 1, W - 2, H - 2, 5); c.clip();
+      const earth = `color-mix(in srgb, ${muted} 45%, ${tok('--panel-2')})`, band = tok('--good-soft'), top = tok('--ink');
+      for (const [f, z] of cut) {   // each piece of floor, and over it where it may fly (what lies ahead isn't known: only what it has seen)
+        if (z == null) continue; const x = X(f) - w / 2;
+        if (lim) { c.fillStyle = band; c.fillRect(x, Y(z + lim.max), w + 0.5, Y(z + lim.min) - Y(z + lim.max)); }
+        c.fillStyle = earth; c.fillRect(x, Y(z), w + 0.5, H - Y(z)); c.fillStyle = top; c.fillRect(x, Y(z) - 1, w + 0.5, 2);
+      }
+      c.strokeStyle = muted; c.lineWidth = 1; c.setLineDash([2, 4]); c.beginPath(); c.moveTo(0, Y(0)); c.lineTo(W, Y(0)); c.stroke(); c.setLineDash([]);
+      c.font = font; c.textBaseline = 'bottom'; c.fillStyle = muted; c.textAlign = 'left'; c.fillText('start', 6, Y(0) - 2);
+      if (want != null) {
+        const y = Y(want); c.strokeStyle = c.fillStyle = tok('--goal'); c.lineWidth = 2; c.setLineDash([6, 4]); c.beginPath(); c.moveTo(W / 2 - 46, y); c.lineTo(W / 2 + 46, y); c.stroke(); c.setLineDash([]);
+        c.beginPath(); c.moveTo(W / 2 + 46, y); c.lineTo(W / 2 + 54, y - 5); c.lineTo(W / 2 + 54, y + 5); c.closePath(); c.fill();
+      }
+      // the drone over the floor, and how far that is
+      const x = W / 2, y = Y(A.z), y0 = Y(floor); c.strokeStyle = tok('--ink'); c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y + 5); c.lineTo(x, y0); c.stroke();
+      c.fillStyle = tok('--bad'); c.strokeStyle = tok('--panel'); c.lineWidth = 1; c.beginPath(); c.moveTo(x + 12, y); c.lineTo(x - 9, y - 6); c.lineTo(x - 9, y + 6); c.closePath(); c.fill(); c.stroke();
+      if (y0 - y > 24) { const s = `${(A.z - floor).toFixed(2)} m`; c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '600 11px ' + tok('--f-mono'); c.lineWidth = 3; c.strokeStyle = tok('--panel-2'); c.strokeText(s, x + 6, (y + y0) / 2 + 3); c.fillStyle = tok('--ink'); c.fillText(s, x + 6, (y + y0) / 2 + 3); }
+      c.restore();
+      const label = `${(A.z - floor).toFixed(2)} m above the floor, ${A.z.toFixed(2)} m above the start${want != null ? `, target ${(want - floor).toFixed(2)} m` : ''}${lim ? `, limits ${lim.min.toFixed(2)} to ${lim.max.toFixed(2)} m` : ''}${A.seen ? '' : '; the rangefinder sees no floor'}`;
+      if (cv.getAttribute('aria-label') !== label) cv.setAttribute('aria-label', label);
+    };
+    return { el, set(space, goals, limits, at) { P = space; g = goals; lim = limits; t = at; draw(); }, age(now) { const s = staleness(el, t, now) > 5; if (s !== stale) { stale = s; draw(); } }, draw };
   }
   // A few numbers by name, one above the other: [[key, label], …]; set({ key: text }), '—' for one not given.
   function facts(list) {
@@ -188,5 +244,5 @@ const GSW = (() => {
   }
   // What the colours are: the drone, and where it is to be
   function key() { const el = mk('span', 'w-key'); el.append(mk('i', 'is-now'), mk('span', '', 'Drone'), mk('i', 'is-goal'), mk('span', '', 'Target')); return el; }
-  return { badge, horizon, tape, spot, facts, key };
+  return { badge, horizon, tape, spot, side, facts, key };
 })();

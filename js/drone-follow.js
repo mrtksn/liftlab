@@ -6,7 +6,7 @@
 // target marker is the spot it holds. Run flies the simulation again, from where that was; Pause follows again.
 const FOLLOW = { tau: 0.06, fast: 4, gap: 0.5 };   // how softly the view goes from one reading to the next [s]; a faster move of the place is the spot's jump, not the drone's [m/s]; the longest time between readings it goes on over [s]
 const follow = { on: false, drone: null, kept: null, p: null, trail: [], at: null };
-const followNew = () => ({ t: null, x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, off: null, spot: null, want: null, q: null, motors: null, range: undefined, floor: null, baro0: null });
+const followNew = () => ({ t: null, x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, off: null, spot: null, want: null, q: null, motors: null, range: undefined, floor: null, baro0: null, map: null, base: 0 });
 // Whether the drone now installed is the one that follows
 const followOn = () => follow.on && fleet.active === follow.drone;
 
@@ -16,18 +16,25 @@ function followStep(F, s) {
   const yaw = (a?.yaw || 0) * D2R, c = Math.cos(yaw), z = Math.sin(yaw), world = p => [c * p.forward - z * p.left, z * p.forward + c * p.left];
   if (a) F.q = eulerQuat({ roll: a.roll * D2R, pitch: a.pitch * D2R, yaw });
   F.motors = s.motors; F.range = s.range;
-  // its place: its own speed, or (a program that doesn't show it) how its offset from the spot changes
-  let v = [0, 0];
+  // its place: where it has itself on its own map (rtGoals' map), from where that was when it began: exact through gaps in
+  // the telemetry. Else its own speed, or (a program that doesn't show it) how its offset from the spot changes
+  let v = [0, 0]; const m = g.map;
+  if (m) {
+    const d = yaw - (m.yaw ?? yaw / D2R) * D2R, cd = Math.cos(d), sd = Math.sin(d), at = [cd * m.x - sd * m.y, sd * m.x + cd * m.y], on = m.x !== 0 || m.y !== 0 || m.above !== 0;
+    if (!F.map || (F.map.on && !on)) F.map = { x: F.x - at[0], y: F.y - at[1] };   // (begun, or landed: the next flight starts from here)
+    F.map.on = on; F.x = F.map.x + at[0]; F.y = F.map.y + at[1]; if (g.speed) v = world(g.speed);
+  } else F.map = null;
   if (g.place) {
     const off = world(g.place);
     if (g.speed) v = world(g.speed);
     else if (F.off && dt > 0) { const m = world(g.spot || { forward: 0, left: 0 }), d = [0, 1].map(k => (off[k] - F.off[k]) / dt + m[k]); if (Math.hypot(...d) < FOLLOW.fast) v = d; }
-    F.x += v[0] * dt; F.y += v[1] * dt; F.off = off; F.spot = [F.x - off[0], F.y - off[1]];
+    if (!m) { F.x += v[0] * dt; F.y += v[1] * dt; } F.off = off; F.spot = [F.x - off[0], F.y - off[1]];
   } else F.off = F.spot = null;
   F.vx = v[0]; F.vy = v[1];
   // its height: the program's, else the rangefinder's beam upright, else the barometer from there
   const was = F.h, up = a ? Math.cos(a.roll * D2R) * Math.cos(a.pitch * D2R) : 1;
-  if (g.height !== undefined) F.h = g.height;
+  if (m) { if (!F.map.on) F.base = -m.floor; F.h = m.above + F.base; }   // (above where it lifted off; hanging there, above the floor)
+  else if (g.height !== undefined) F.h = g.height;
   else if (s.range > 0) {
     const h = s.range * up; if (h < 0.4 && !s.motors?.some(u => u > 0)) F.floor = h;   // (standing: how high the sensor sits)
     F.h = h - (F.floor ?? 0); F.baro0 = Number.isFinite(s.baro) ? s.baro - F.h : null;

@@ -9,7 +9,7 @@ const D = 180 / Math.PI;
 const PROJ = process.env.FLIGHT_PROJECT || path.join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json');
 
 // A flight on the bench. opt: constants { name: value } to change, bench { field: value } to change (the bench file's,
-// rope off unless given), calibrated (default true: the level kept in the constants), project (another file than the default).
+// rope off unless given), calibrated (default true: the level kept in the constants), limits (true: the program's own floorMin and floorMax), project (another file than the default).
 function flightBench(opt = {}) {
   const proj = JSON.parse(fs.readFileSync(opt.project || PROJ, 'utf8'));
   const consts = { ...JSON.parse(proj.constants), ...(opt.calibrated === false ? {} : { levelZ: [0, 0, 1], levelX: [1, 0, 0] }), ...(opt.constants || {}) };
@@ -20,7 +20,8 @@ function flightBench(opt = {}) {
   const B = new FcBench(benchConfig(bench)); B.load(C, proj.files); B.run.traces = B.piRun.traces = false; B.ctl('clear');
   if (opt.piLag) piLag(B, opt.piLag);
   const names = C.panel.knobs.map(k => k.name), def = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
-  const F = { B, C, proj, consts, k: {}, logs: 0, each: null };
+  // (the height limits out of the way, unless opt.limits: most of these flights are about something else)
+  const F = { B, C, proj, consts, k: opt.limits ? {} : { floorMin: 0.6, floorMax: 2 }, logs: 0, each: null };
   const fcShow = C.panel.show, piShow = C.panel.pi.show, phaseAt = piShow.indexOf('phase');
   F.show = () => { const o = {}; for (let i = 0; i < fcShow.length; i++) o[fcShow[i]] = +B.show[i]; for (let i = 0; i < piShow.length; i++) o[piShow[i]] = +(B.pi.show[i] ?? 0); return o; };
   F.page = true;   // false: the page went quiet

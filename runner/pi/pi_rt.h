@@ -27,7 +27,7 @@
 #include "rt_core.h"
 
 #define PI_RT_ARENA 8192        /* [floats] js/rt-program.js RT_PI_ARENA_MAX */
-#define PI_RT_CODE 16384        /* [words] RT_PI_CODE_MAX */
+#define PI_RT_CODE 32768        /* [words] RT_PI_CODE_MAX */
 #define PI_RT_FRESH 0.15        /* [s] the IDE's knobs are fresh this long (it sends 20 a second): the Pi sends its own frames only meanwhile */
 #define PI_RT_LETGO 0.3         /* [s] after this long without the IDE, covering, its sticks are let go (a short gap doesn't touch them) */
 #define PI_RT_HB 0.5f           /* [s] without the IDE's knobs this long, the Pi's program panics (not while covering) */

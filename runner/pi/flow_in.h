@@ -28,7 +28,7 @@
 #define FLOW_LAGS 41                     /* delays tried: −80 … +80 ms */
 #define FLOW_LAG_STEP 0.004
 
-typedef struct { double t; float dt, f[2], q; } flow_reading;
+typedef struct { double t; float dt, f[2], q, zoom; int have_zoom; } flow_reading;   /* zoom: how fast the picture grows [1/s] (an older dfb_flow doesn't say) */
 
 typedef struct {
   flow_reading last; double t_rx, t_first; long n, n_good;

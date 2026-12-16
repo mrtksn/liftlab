@@ -21,16 +21,20 @@ static void make_floor(void) {
     wkx[i] = 6.2831853f / lam * cosf(ang); wky[i] = 6.2831853f / lam * sinf(ang); wph[i] = 6.2831853f * rnd(); wa[i] = 0.5f + rnd();
   }
 }
+/* grown by G and turned by A about the picture's middle first (growth 0.01: 1 % nearer) */
+static float grow, turned;
 /* the floor seen with its texture moved by (sx, sy): what was at (x, y) is at (x + sx, y + sy) */
 static void draw(uint8_t *img, int n, float sx, float sy, float gain, float offset, float noise, float contrast) {
   for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
-    float X = x - sx, Y = y - sy, s = 0;
+    float X = x - sx, Y = y - sy, s = 0, c = 0.5f * (n - 1);
+    if (grow != 0 || turned != 0) { const float u = (X - c) / (1 + grow), v = (Y - c) / (1 + grow); X = c + cosf(turned) * u + sinf(turned) * v; Y = c - sinf(turned) * u + cosf(turned) * v; }
     for (int i = 0; i < NW; i++) s += wa[i] * sinf(wkx[i] * X + wky[i] * Y + wph[i]);
     float v = offset + gain * (128 + contrast * 12 * s) + noise * gauss();
     img[y * n + x] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5f);
   }
 }
 
+float next_grow, next_turn;
 static flow_state F;
 static uint8_t a[FLOW_MAX_N * FLOW_MAX_N], b[FLOW_MAX_N * FLOW_MAX_N];
 
@@ -38,7 +42,7 @@ static flow_result pair(int n, float sx, float sy, float gain2, float off2, floa
   flow_result r; memset(&r, 0, sizeof r);
   flow_reset(&F);
   draw(a, n, 0, 0, 1, 0, noise, contrast); flow_frame(&F, a, n, &r);
-  draw(b, n, sx, sy, gain2, off2, noise, contrast);
+  extern float next_grow, next_turn; grow = next_grow; turned = next_turn; draw(b, n, sx, sy, gain2, off2, noise, contrast); grow = turned = 0;
   if (!flow_frame(&F, b, n, &r)) { fails++; printf("FAIL: no result on the second frame\n"); }
   return r;
 }
@@ -72,6 +76,16 @@ int main(void) {
     for (int i = 0; i < n * n; i++) b[i] = (uint8_t)(rnd() * 255);
     flow_frame(&F, b, n, &r);
     CHECK(r.q < 0.1f, "n=%d unrelated pictures: q %.2f resid %.3f", n, r.q, r.resid);
+    /* climbing and sinking: how much the picture grew, whatever it moves and turns meanwhile (0.4 %: 0.12 m/s at 1 m, 30 a second) */
+    float zs[][4] = { { 0, 0, 0, 0 }, { 0.004f, 0, 0, 0 }, { -0.004f, 0, 1.3f, -0.6f }, { 0.015f, 0.01f, -2.2f, 1.4f }, { -0.02f, -0.02f, 3.4f, 2.1f }, { 0, 0.03f, 0.5f, 0.5f } };
+    for (int k = 0; k < 6; k++) {
+      next_grow = zs[k][0]; next_turn = zs[k][1]; flow_result z = pair(n, zs[k][2], zs[k][3], 0.9f, 4, 2, 1); next_grow = next_turn = 0;
+      /* (big ones read somewhat small: the finest texture moved too far at the edge; more so in a bigger patch) */
+      const float e = 0.0008f + (n == 64 ? 0.12f : 0.35f) * fmaxf(fabsf(zs[k][0]), fabsf(zs[k][1]));
+      CHECK(z.q > 0.5f && fabsf(z.zoom - zs[k][0]) < e && fabsf(z.turn - zs[k][1]) < e, "n=%d grown by %.4f, turned %.3f: got %.4f, %.4f (q %.2f)", n, zs[k][0], zs[k][1], z.zoom, z.turn, z.q);
+      if (k == 2) printf("n=%d grown by %.4f while it moves: %.4f\n", n, zs[k][0], z.zoom);
+    }
+    { double ss = 0; for (int k = 0; k < 60; k++) { flow_result z = pair(n, 0.3f, 0.1f, 1, 0, 4, 0.6f); ss += z.zoom * z.zoom; } printf("n=%d a still, noisy picture: the growth within %.5f a frame (%.3f m/s at 1 m, 30 a second)\n", n, sqrt(ss / 60), 30 * sqrt(ss / 60)); }
     /* a steady glide: frame after frame, each step's shift starts from the last (constant velocity), faster than the
      * pyramid alone would follow */
     flow_reset(&F); float v[2] = { 9.0f, -6.5f }; int bad = 0;

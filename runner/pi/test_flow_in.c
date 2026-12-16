@@ -59,6 +59,10 @@ int main(void) {
   static flow_in FI; flow_in_init(&FI); char reply[1000];
   CHECK(flow_in_command(&FI, "flow", 0, reply, sizeof reply) && strstr(reply, "no readings"), "flow with nothing: %s", reply);
   CHECK(!flow_in_command(&FI, "flowers", 0, reply, sizeof reply) && !flow_in_reading(&FI, "fly", 0), "other commands left alone");
+  {   /* how fast the picture grows: from a camera that says it, with a good picture only */
+    CHECK(flow_in_reading(&FI, "flow 1.0 0.0333 0.01 -0.02 0.80 0 0 4.0 16 60 0.1 0.1 3.0 7 0.004000 0 -0.25000", 1) && FI.last.have_zoom && FI.last.zoom == -0.25f, "the growth: %d %.3f", FI.last.have_zoom, FI.last.zoom);
+    CHECK(flow_in_reading(&FI, "flow 1.1 0.0333 0 0 0.00 0 0 4.0 16 60 0.1 0.1 3.0 8 0.004000 0 0.5", 1) && !FI.last.have_zoom && FI.last.zoom == 0, "the growth from a bad picture");
+    CHECK(flow_in_reading(&FI, "flow 1.2 0.0333 0.01 -0.02 0.80 0 0 4.0 16 60 0.1 0.1 3.0 9 0.004000 0", 1) && !FI.last.have_zoom, "an older camera program"); flow_in_init(&FI); }
   {   /* held still: the readings don't count (they say nothing about the lens) */
     flow_in_command(&FI, "flowcal start", 0, reply, sizeof reply); float w0[3] = { 0.02f, -0.01f, 0 }; char line[200];
     for (int i = 0; i < 300; i++) { double t = i * 0.01; flow_in_gyro(&FI, t, w0); if (i % 2) { snprintf(line, sizeof line, "flow %.4f 0.0200 0.01 -0.02 0.9", t - 0.03); flow_in_reading(&FI, line, t); } }

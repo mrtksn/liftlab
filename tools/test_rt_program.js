@@ -232,8 +232,18 @@ CHECK(rtPiOutList(PC.panel) === RT_OUT_MAX, 'one setting 16 or fewer keeps a lis
   CHECK(!r.error && r.out.length === 20 && r.out[19] === 19.5 && r.show[0] === 7 && r.panic === false,
     `the simulator's runner reads its 20 values and its show: ${JSON.stringify(r.error || [r.out[0], r.out[19], r.show[0]])}`); }
 fs.writeFileSync(path.join(outDir, 'rt_pi_wide.rnp'), rtPiImage(WC).img);
+// What came to pi's s later (the camera's growth, a base's fixes and floor): only a program that reads one of them has
+// them, behind the show values' whole room; the others stay as an older Pi takes them.
+{ const M = rtCompile({ ...piProject, files: { ...piProject.files, pi: `function pi(st, s, knobs, dt) {
+  let z = -1, x = s.fc.show.${piProject.panel.show[1]};
+  if (s.zoom != null) z = s.zoom;
+  if (s.fix != null) x += 10 * s.fix.x + s.fix.sure;
+  if (s.tile != null) x += 100 * s.tile.z;
+  return { out: [z, x], show: { n: 1 }, panic: 0 };\n}` } });
+  CHECK(!M.errors.length && tsize(M.pi.P.fns.pi.args[1].t) === RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE, `a pi that reads s.zoom, s.fix or s.tile: ${M.errors.length ? JSON.stringify(M.errors) : tsize(M.pi.P.fns.pi.args[1].t) + ' floats'}`);
+  if (!M.errors.length) fs.writeFileSync(path.join(outDir, 'rt_pi_more.rnp'), rtPiImage(M).img); }
 // A Pi program near its most code (RT_PI_CODE_MAX): its image is bigger than a dfb_pi from before took (64 KB) and fits
-// the 128 KB it takes now (RT_PI_IMG_MAX, lab_tap.h LAB_IMG_MAX), self-test and all; runner/pi/test_rt_lab.c sends it
+// the 256 KB it takes now (RT_PI_IMG_MAX, lab_tap.h LAB_IMG_MAX), self-test and all; runner/pi/test_rt_lab.c sends it
 // through dfb_pi. Same panel as rt_pi.rnp (lean, aux), so the same layout loads it.
 const bigPi = n => { const L = []; for (let i = 0; i < n; i++) L.push(`  ${'abcd'[i % 4]} = ${'abcd'[i % 4]} * ${(0.9 + (i % 7) * 0.01).toFixed(2)} + s.fc.show.u * ${(0.01 * (1 + i % 5)).toFixed(2)};`);
   return { ...piProject, files: { ...piProject.files, pi: `function pi(st, s, knobs, dt) {\n  let a = 0, b = 0, c = 0, d = 0;\n${L.join('\n')}\n  return { out: [knobs.throttle, (a + b + c + d) * 0], show: { n: 1 }, panic: 0 };\n}` } }; };
@@ -244,8 +254,9 @@ CHECK(!BPC.errors.length && BPC.pi.P.code.length > RT_PI_CODE_MAX - 400 && BPC.p
   `a Pi program of ${BPC.pi ? BPC.pi.P.code.length : '?'} words (it takes ${RT_PI_CODE_MAX}) makes a ${bpim ? bpim.bytes : '?'}-byte image: over 64 KB, within ${RT_PI_IMG_MAX} (${bpim ? bpim.tests : '?'} self-test): ` + JSON.stringify(BPC.errors[0] || ''));
 fs.writeFileSync(path.join(outDir, 'rt_pi_big.rnp'), bpim.img);
 // a Pi whose dfb_pi takes less (its hello reply says how much): the pages won't send it
-CHECK(/takes 65,536: update the Pi.s software/.test(rtPiCapWhy(bpim.bytes, 65536)) && rtPiCapWhy(bpim.bytes, 128 * 1024) === '' && rtPiCapWhy(bpim.bytes, 0) === '',
-  'an image bigger than an older dfb_pi takes is refused before it goes, with what to do: ' + rtPiCapWhy(bpim.bytes, 65536));
+CHECK(/takes 65,536: update the Pi.s software/.test(rtPiCapWhy(bpim, 65536)) && rtPiCapWhy(bpim, RT_PI_IMG_MAX) === '' && rtPiCapWhy(bpim, 0) === ''
+  && /words, and the Pi.s software takes 16,384: update/.test(rtPiCapWhy({ bytes: 70000, words: 16385 }, 128 * 1024)) && rtPiCapWhy({ bytes: 70000, words: 16384 }, 128 * 1024) === '',
+  'an image bigger than an older dfb_pi takes is refused before it goes, with what to do: ' + rtPiCapWhy(bpim, 65536));
 let tooMany = ''; try { rtPanel({ knobs: Array.from({ length: 33 }, (_, i) => ({ name: 'x' + i, from: 'pi' })) }); } catch (e) { tooMany = e.message; }
 CHECK(/at most 32/.test(tooMany), 'a panel with 33 knobs from the Pi is refused: ' + tooMany);
 const badPi = rtCompile({ ...piProject, files: { ...piProject.files, pi: 'function pi(st, s, knobs, dt) { return { out: [s.nope], show: { n: 0 }, panic: 0 }; }' } });

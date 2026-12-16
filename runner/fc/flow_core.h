@@ -7,6 +7,9 @@
  * them to a fraction of a pixel. Each picture is made zero-mean and unit-spread first, so the camera's exposure
  * changing (or a lamp flickering) between frames is not taken for movement.
  *
+ * What the shift leaves over tells two more things, for one more pass over the patch: how much the picture grew (the
+ * camera came nearer by that part of its distance) and how far it turned.
+ *
  * The answer is in pixels of the patch, along the picture's x (right) and y (down): a point of the floor that was at
  * (x, y) is at (x + dx, y + dy) now. Turning that into angular rates in the camera's axes (what the navigation's
  * flowVelocity takes) is the caller's: it knows the lens (radians per pixel) and how long passed.
@@ -25,6 +28,8 @@ typedef struct {
   float dx, dy;                          /* the shift [patch px] */
   float q;                               /* quality 0–1 (0: no reading) */
   float texture;                         /* the patch's texture: smallest eigenvalue of its gradient matrix per pixel */
+  float zoom, turn;                      /* how much larger the picture got since the frame before (0.01: 1 %; nearer), and how far it
+                                          * turned [rad, x towards y]: from what the shift leaves over. 0 without a reading */
   float resid;                           /* what's left after the shift: mean squared difference (0 perfect, ~2 unrelated) */
   int iters;                             /* iterations used, all levels */
 } flow_result;

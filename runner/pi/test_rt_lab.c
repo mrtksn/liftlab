@@ -125,7 +125,7 @@ int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
   static uint8_t img[48 * 1024]; uint32_t total = 0;
   static uint8_t pimg[48 * 1024]; uint32_t ptotal = 0;
-  static uint8_t bimg[128 * 1024]; uint32_t btotal = 0;   /* rt_pi_big.rnp: a Pi program over 64 KB (what a dfb_pi took before 2026-12-10) */
+  static uint8_t bimg[256 * 1024]; uint32_t btotal = 0;   /* rt_pi_big.rnp: a Pi program over 64 KB (what a dfb_pi took before 2026-12-10) */
   if (!serve) {
     FILE *f = fopen(argv[1], "rb"); if (!f) { perror(argv[1]); return 2; } total = (uint32_t)fread(img, 1, sizeof img, f); fclose(f);
     char pp[600]; snprintf(pp, sizeof pp, "%s", argv[1]); char *sl = strrchr(pp, '/'); snprintf(sl ? sl + 1 : pp, sizeof pp - (size_t)(sl ? sl + 1 - pp : 0), "rt_pi.rnp");
@@ -320,9 +320,9 @@ int main(int argc, char **argv) {
         else if (el - phase_t > 2) phase = big_tries < 2 ? 20 : 22;   /* (once more, if a piece got lost) */
       } break;
       /* one bigger than it takes: refused, saying how much it takes */
-      case 22: { uint8_t g[12] = { 'g', 1 }; uint32_t id = 10, over = 128 * 1024 + 1; memcpy(g + 4, &id, 4); memcpy(g + 8, &over, 4); lab_send(g, 12); phase = 23; phase_t = el; } break;
-      case 23: if (heard("is more than this Pi takes (131072)") || el - phase_t > 2) {
-        ok_pi_cap = heard("131073 bytes is more than this Pi takes (131072)");
+      case 22: { uint8_t g[12] = { 'g', 1 }; uint32_t id = 10, over = 256 * 1024 + 1; memcpy(g + 4, &id, 4); memcpy(g + 8, &over, 4); lab_send(g, 12); phase = 23; phase_t = el; } break;
+      case 23: if (heard("is more than this Pi takes (262144)") || el - phase_t > 2) {
+        ok_pi_cap = heard("262145 bytes is more than this Pi takes (262144)");
         ok_no_ask = ok_pi_big && !heard_since(big_said, "asked for panic");   /* (after an unload, a fresh runtime: no old panic ask carried over) */
         uint8_t g[12] = { 'g', 1 }; lab_send(g, 12);   /* (no Pi program again) */
         phase = 24; phase_t = el;
@@ -391,7 +391,7 @@ int main(int argc, char **argv) {
   CHECK(ok_pi_panic, "the Pi's program asks for panic: the ESP32 panics, and says the Pi asked");
   CHECK(ok_pi_only, "a stop for the Pi alone: its knobs go back to their values, the ESP32 flies on");
   CHECK(ok_pi_big, "a Pi program of %u bytes (over the 64 KB a dfb_pi took before) goes up and loads", (unsigned)btotal);
-  CHECK(ok_pi_cap, "one bigger than 128 KB is refused, saying how much this Pi takes");
+  CHECK(ok_pi_cap, "one bigger than 256 KB is refused, saying how much this Pi takes");
   CHECK(ok_no_ask, "a Pi program loaded after one that asked for panic was taken away doesn't seem to ask too");
   CHECK(ok_wide && ok_wide_pi, "all 64 knobs a panel may have reach the ESP32, without a Pi program and with one");
   CHECK(ok_again, "asked again about the program it has just loaded, it says so again");

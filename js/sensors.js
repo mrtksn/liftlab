@@ -117,7 +117,9 @@ function measure(c, rt, dt) {
     const f = isFinite(d) && d > 0.01 ? [w[1] - v[0] / d, -w[0] - v[1] / d] : [w[1], -w[0]];
     const q = isFinite(d) ? envr.texture * envr.light * clamp(1.25 - d / 8, 0, 1) : 0;   // image quality: texture, light, height
     const fl = flowModel(f, q, { noise: c.noise, scale: c.scale, maxRate: c.maxRate }, rt.st, dt);
-    return { flow: [fl[0], fl[1]], q: fl[2], range: rangeModel(d, { noise: c.rangeNoise, minRange: c.minRange, maxRange: c.maxRange }, rt.st) };
+    // how fast the picture grows [1/s], over a level floor: coming nearer, and, leaning, gliding over it
+    const up = m3v(RsT, [0, 0, 1]), zoom = isFinite(d) && d > 0.01 ? (0.5 * (v[0] * up[0] + v[1] * up[1]) - v[2] * up[2]) / (d * Math.max(0.1, up[2])) : 0;
+    return { zoom, flow: [fl[0], fl[1]], q: fl[2], range: rangeModel(d, { noise: c.rangeNoise, minRange: c.minRange, maxRange: c.maxRange }, rt.st) };
   }
   if (c.kind === 'baro') {
     const wash = envr.sensorEffects ? nrm(wakeVelocity(P, S.rotors || [], flightAtmosphere().rho)) : 0;
@@ -193,7 +195,7 @@ function readSensors() {
     // height it fused); a frame below quality 0.2 gives the height only
     const L = sens.get(flow.id).latest, tof = ready('tof').find(c => wiredTo(c) === wiredTo(flow));
     const range = tof ? sens.get(tof.id).latest.range : L.range, q = L.q >= 0.2 ? L.q : 0;
-    drv.flow = range > 0 || q > 0 ? { c: flow, flow: L.flow, range: range > 0 ? range : -1, q, ts: sens.get(flow.id).ts } : null;
+    drv.flow = range > 0 || q > 0 ? { c: flow, flow: L.flow, zoom: L.zoom, range: range > 0 ? range : -1, q, ts: sens.get(flow.id).ts } : null;
     est.flowState = !(range > 0) ? (q > 0 ? 'tracking, above the rangefinder' : 'out of range') : q > 0 ? 'tracking' : 'range only';
   }
   else drv.flow = null;

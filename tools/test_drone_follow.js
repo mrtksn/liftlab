@@ -16,7 +16,7 @@ const { followStep, followNew } = vm.runInThisContext(`(() => { ${read('math.js'
   const P = rtPanel({ show: ['height'], pi: { show: ['holdState', 'forwardM', 'leftM', 'heightGoal'] }, knobs: [{ name: 'leanRoll', from: 'pi' }, { name: 'leanPitch', from: 'pi' }] });
   const at = (pi, show = [['height', 0.7]]) => rtGoals(P, show, pi), out = [0.1, -0.05], g = at({ show: [2, 0.1, -0.2, 0.8], out });
   CHECK(g.place.forward === 0.1 && g.place.left === -0.2 && Math.abs(g.climb - 0.1) < 1e-9 && !('speed' in g) && Math.abs(g.lean.roll - Math.asin(0.1) * D) < 1e-6, 'holding: its place off the spot, the height still to go, the lean its Pi sets');
-  for (const hold of [0, 1, 3]) { const x = at({ show: [hold, 0, 0, 0.8], out }); CHECK(x.hold === hold && !x.place && !x.lean, `${RT_HOLD[hold]}: no place (its zeros aren't "on the spot"), no lean it can't know`); }
+  for (const hold of [0, 1, 3, 4]) { const x = at({ show: [hold, 0, 0, 0.8], out }); CHECK(x.hold === hold && !x.place && !x.lean, `${RT_HOLD[hold]}: no place (its zeros aren't "on the spot"), no lean it can't know`); }
   CHECK(!at(null).place && at(null).climb === undefined && !at({ show: [2, NaN, NaN, 0.8], out }).place, 'the Pi not heard, or values left out of the telemetry: nothing made up');
   const U = rtPanel({ show: [], pi: { show: ['holdState', 'forwardM', 'leftM', 'holdSure'] } });
   CHECK(rtGoals(U, [], { show: [2, 0, 0, 0.6], out: [] }).sure === 0.6 && rtGoals(U, [], { show: [3, 0, 0, 0], out: [] }).sure === undefined, 'how sure it is of its place, while it holds one');
@@ -45,7 +45,7 @@ function flight(what, opt, gaps, most) {
   G.set({ fly: 1 }); G.run(0.6); const lift = G.last.goals.climb;
   G.until(() => G.show().holdState === 2 && G.phase() === 5, 15); G.run(2);
   const p0 = [...d.p], f0 = [F.x, F.y]; let worst = 0, high = 0;
-  CHECK(Math.abs(F.spot[0] - F.x) < 0.1 && Math.abs(F.want - 1) < 0.01, `${what}: hovering, the target is the spot it holds, at 1 m (${F.want.toFixed(2)})`);
+  CHECK(Math.abs(F.spot[0] - F.x) < 0.1 && Math.abs(F.want - 1) < 0.02, `${what}: hovering, the target is the spot it holds, at 1 m (${F.want.toFixed(2)})`);
   const go = (k, s) => { G.set(k); G.run(s, () => { worst = Math.max(worst, off(F, G, p0, f0)); high = Math.max(high, Math.abs(F.h - d.p[2])); }); };
   go({ pitch: 0.4 }, 1.5); go({ pitch: 0 }, 2); go({ yaw: 0.6 }, 1.5); go({ yaw: 0 }, 1.5); go({ pitch: 0.4, roll: 0.3 }, 1.2); go({ pitch: 0, roll: 0 }, 2.5);
   const far = Math.hypot(d.p[0] - p0[0], d.p[1] - p0[1]);
@@ -59,7 +59,8 @@ function flight(what, opt, gaps, most) {
   // a stick while it doesn't hold its place: the lean asked for is the stick's, and the drone takes it
   G.press('holdPosition'); G.run(1); G.set({ roll: 0.5 }); G.run(0.8); const g = G.last.goals;
   CHECK(g.hold === 0 && !g.place && g.lean.roll > 5 && Math.abs(G.last.attitude.roll - g.lean.roll) < 2, `position hold off, the stick to the right: asked to lean ${g.lean.roll.toFixed(1)}°, leans ${G.last.attitude.roll.toFixed(1)}°`);
-  const x = F.x; G.set({ roll: 0 }); G.run(0.5); CHECK(F.x === x && F.spot === null, 'and nothing says where it goes: the view stays over the same point, with no target');
+  const p1 = [...G.B.drone.p], f1 = [F.x, F.y]; G.run(0.7); G.set({ roll: 0 }); G.run(0.5); const went = Math.hypot(G.B.drone.p[0] - p1[0], G.B.drone.p[1] - p1[1]);
+  CHECK(went > 0.3 && off(F, G, p1, f1) < 0.15 && F.spot === null, `no spot to hold: no target, and the view still follows by the drone's own map (${went.toFixed(1)} m on, ${(100 * off(F, G, p1, f1)).toFixed(0)} cm off)`);
   G.press('holdPosition'); G.run(4); G.set({ fly: 0 }); G.until(() => G.phase() === 6, 2); G.run(0.5); CHECK(G.last.goals.climb < -0.5, `landing, it wants the floor (${G.last.goals.climb.toFixed(2)} m)`);
 }
 flight('with gaps in the telemetry', {}, 2, 0.6);

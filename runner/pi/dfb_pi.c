@@ -38,6 +38,7 @@
 #include "rn.h"
 #include "rn_link.h"
 #include "rt_core.h"
+#include "space_in.h"
 #include "steady.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -419,6 +420,7 @@ int main(int argc, char **argv) {
   static char ro_buf[4096]; int ro_n = 0; double ro_until = -1;   /* readout: the ESP32's answer, gathered for esp32.txt */
   struct sockaddr_in ro_to; socklen_t ro_tl = 0; int ro_k = 0;     /* (and who asked: the answer goes back to them) */
   static char pw_said[400]; double pw_t = -1e9, pw_asked = -1e9, pw_next = 0; int pw_tries = 0;   /* the power monitor: its last answer, who wants it, and asks unanswered (an older firmware never answers "power": 6 and it stops) */
+  static space_in SPACE;                   /* what a base on the ground knows of the space around it, for the Pi's program (space_in.h) */
   static flow_in FI; flow_in_init(&FI);   /* the downward camera's optical flow: dfb_flow's readings to the command port (flow_in.h) */
   static struct sockaddr_in cam_from;    /* where dfb_flow's readings come from: asked there for the flight log's pictures */
   int in_fd = 0; double lab_t = now_s() + 1; lk_win = now_s();
@@ -467,6 +469,8 @@ int main(int argc, char **argv) {
         I->flow_q = fr->q; I->flow_age = (float)(t - fr->t); I->flow_new = fr->t != flow_seen; flow_seen = fr->t;
         memcpy(I->flow_off, FM.pos, sizeof I->flow_off);
       }
+      I->have_zoom = I->have_flow && fr->have_zoom; I->zoom = fr->zoom;
+      space_step(&SPACE, I);
       float rg = 0, ra = 0; I->have_range = tof250_latest(&RF, t, 0.3, &rg, &ra) && rg > 0; I->range = I->have_range ? rg : 0;
       I->flow_range = I->have_range ? rg : 0;
       pi_rt_step(&PIR, link, &LAB, I, t);
@@ -527,7 +531,7 @@ int main(int argc, char **argv) {
           const unsigned flags = PIR.fc_n ? (unsigned)PIR.fc[RT_T_FLAGS] : 0;
           const int fresh = PIR.fc_n && t - PIR.fc_t < 1, running = fresh && (flags & RT_F_PROGRAM) && !(flags & (RT_F_PANIC | RT_F_STOPPED));
           if (!strncmp(s, "file ", 5) || !strncmp(s, "flowcal", 7)) esl_need(&ESL, t);   /* (an upload; the camera's calibration reads its gyro) */
-          if (slp_line(s, t, reply, (int)sizeof reply) || design_line(s, running, t, reply, (int)sizeof reply) || flow_in_command(&FI, s, t, reply, (int)sizeof reply)) {
+          if (slp_line(s, t, reply, (int)sizeof reply) || design_line(s, running, t, reply, (int)sizeof reply) || flow_in_command(&FI, s, t, reply, (int)sizeof reply) || space_line(&SPACE, s, t, reply, (int)sizeof reply)) {
           } else if (!strcmp(s, "status")) {
             int kk = snprintf(reply, sizeof reply, "the ESP32 runtime %s", ESL.state == ESL_ASLEEP || ESL.state == ESL_GOING ? "asleep" : ESL.state == ESL_WAKING && PIR.fc_n ? "waking" : !PIR.fc_n ? "not heard yet" : !fresh ? "telemetry stale" : !(flags & RT_F_PROGRAM) ? "online without a program" :
                               flags & RT_F_STOPPED ? "program stopped" : flags & RT_F_PANIC ? "outputs held" : "program running");
@@ -564,7 +568,7 @@ int main(int argc, char **argv) {
             if (strlen(line) > 126) snprintf(reply, sizeof reply, "esp32 LINE: a settings line of at most 126 characters");
             else if (!strcmp(line, "reboot") && running) snprintf(reply, sizeof reply, "esp32 reboot: not while its program runs (Stop it in the IDE first)");
             else { setting_send(link, line); snprintf(reply, sizeof reply, "to the ESP32: %s (its answer: status, or the log)", line); }
-          } else snprintf(reply, sizeof reply, "? status | power | sleep | wake | autosleep on/off/SECONDS | height | flow | flowcal | esp32 LINE | readout | wiring | restart | fget NAME");
+          } else snprintf(reply, sizeof reply, "? status | power | sleep | wake | autosleep on/off/SECONDS | height | flow | flowcal | space | esp32 LINE | readout | wiring | restart | fget NAME");
           if (k == 1) printf("%s\n", reply);
           else if (*reply) sendto(udp, reply, strlen(reply), 0, (struct sockaddr *)&from, fl);
         }

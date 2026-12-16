@@ -24,7 +24,8 @@ const BENCH_DEFAULT = {
   esc: { min: 1000, max: 2000, armS: 1.0 },   // [µs]; an ESC runs only after armS seconds at its minimum pulse
   imu: [1, 0, 0, 0, 1, 0, 0, 0, 1],   // the chip's axes from the body's (row by row): chip = M · body
   gyroNoise: 0.003, accNoise: 0.05, gyroBias: [0.002, -0.001, 0.0005],   // [rad/s], [m/s²], [rad/s]
-  baroNoise: 0.05,                    // [m]
+  baroNoise: 0.32, baroDrift: 0.05,   // [m] one reading's (the GY-87's as measured, 2026-12-16); [m in a second] how it wanders
+  boxes: [],                          // what stands on the floor: { x, y, w, d, h } [m], its middle, along x, along y, its height
   mag: null,                          // a compass: { field: [x, y, z] the earth's [µT, the room's axes: x north-ish, z up], noise [µT], hz }
   vbatt: 11.6,                        // [V]
   rope: { on: true, length: 0.4, stiff: 80, damp: 4 },   // [m] from a point on the ground under it: it can't go further (a stretchy rope: N/m, N s/m)
@@ -63,10 +64,23 @@ class BenchDrone {
     const n = this.cfg.motors.length;
     this.p = [0, 0, 0]; this.v = [0, 0, 0]; this.q = [1, 0, 0, 0]; this.w = [0, 0, 0]; this.a = [0, 0, 0];
     this.T = new Array(n).fill(0); this.escArm = new Array(n).fill(0); this.us = new Array(n).fill(0);
-    this.t = 0; this.baroT = 0; this.baro = null; this.baroNew = 0; this.ropeTaut = 0;
-    this.flowT = -1; this.flow = new Array(12).fill(0); this.saw = [0, 0, 0];
+    this.t = 0; this.baroT = 0; this.baroOff = 0; this.seed2 = 7; this.baro = null; this.baroNew = 0; this.ropeTaut = 0;
+    this.flowT = -1; this.flow = new Array(12).fill(0); this.saw = [0, 0, 0]; this.grew = this.zoom = 0;
     this.magT = -1; this.mag = null; this.magAdd = [0, 0, 0];   // (magAdd: a disturbance in the drone's axes [µT], for tests)
     benchSeed = 1;
+  }
+  // (the barometer's wander and the camera's growth have their own noise: the other sensors' stays as it was without them)
+  gauss2() { const r = () => (this.seed2 = ((this.seed2 ?? 7) * 1664525 + 1013904223) >>> 0) / 4294967296; return Math.sqrt(-2 * Math.log(r() + 1e-10)) * Math.cos(2 * Math.PI * r()); }
+  // The floor's height at a place: the top of a box there, else 0
+  floor(x, y) { let h = 0; for (const b of this.cfg.boxes || []) if (Math.abs(x - b.x) <= b.w / 2 && Math.abs(y - b.y) <= b.d / 2) h = Math.max(h, b.h); return h; }
+  // Where the camera and the rangefinder look: how far along the beam straight out of its belly to what is there [m]
+  beam(R) {
+    const p = this.p, top = p[2] / Math.max(0.1, R[8]); let far = top;
+    for (const b of this.cfg.boxes || []) {
+      const t = (p[2] - b.h) / Math.max(0.1, R[8]); if (t < 0) continue;
+      if (Math.abs(p[0] - R[2] * t - b.x) <= b.w / 2 && Math.abs(p[1] - R[5] * t - b.y) <= b.d / 2) far = Math.min(far, t);
+    }
+    return far;
   }
   // The outputs for this step (µs per channel; missing: no pulse), then dt of physics.
   step(us, dt) {
@@ -105,8 +119,9 @@ class BenchDrone {
     const v0 = this.v.slice();
     for (let k = 0; k < 3; k++) { this.v[k] += acc[k] * dt; this.p[k] += this.v[k] * dt; }
     // the ground: it stands on it, level, until the thrust lifts it
-    if (this.p[2] <= 0) {
-      this.p[2] = 0; if (this.v[2] < 0) this.v[2] = 0;
+    const floor = this.floor(this.p[0], this.p[1]);
+    if (this.p[2] <= floor) {
+      this.p[2] = floor; if (this.v[2] < 0) this.v[2] = 0;
       if (F < c.mass * g) {
         this.v[0] *= 1 - Math.min(1, 20 * dt); this.v[1] *= 1 - Math.min(1, 20 * dt);
         const yaw = Math.atan2(R[3], R[0]); this.q = bq.euler(0, 0, yaw); this.w = [0, 0, 0];
@@ -115,10 +130,10 @@ class BenchDrone {
     this.a = this.v.map((x, k) => (x - v0[k]) / dt);
     this.t += dt;
     // what the camera sees go by (sensors): a frame's flow is how far the picture moved since the one before
-    const seen = m3tvb(R, this.v), far = Math.max(0.05, this.p[2] / Math.max(0.1, R[8]));
-    this.saw[0] += (this.w[1] - seen[0] / far) * dt; this.saw[1] += (-this.w[0] - seen[1] / far) * dt; this.saw[2] += dt;
+    const seen = m3tvb(R, this.v), far = Math.max(0.05, this.beam(R));
+    this.saw[0] += (this.w[1] - seen[0] / far) * dt; this.saw[1] += (-this.w[0] - seen[1] / far) * dt; this.saw[2] += dt; this.grew += (0.5 * (seen[0] * R[6] + seen[1] * R[7]) - seen[2] * R[8]) / (far * Math.max(0.1, R[8])) * dt;   // (the floor is level: leaning, its far side is further, and gliding over it grows the picture too)
     this.baroNew = 0;
-    if (this.t - this.baroT >= 0.04) { this.baroT = this.t; this.baro = 100 + this.p[2] + c.baroNoise * gaussB(); this.baroNew = 1; }
+    if (this.t - this.baroT >= 0.04) { this.baroT = this.t; this.baroOff += (c.baroDrift || 0) * 0.2 * this.gauss2(); this.baro = 100 + this.p[2] + this.baroOff + c.baroNoise * gaussB(); this.baroNew = 1; }
   }
   // s, as the runtime fills it (fc/rt_core.c fill_s): the chip's axes
   sensors(panic, outputs) {
@@ -132,9 +147,9 @@ class BenchDrone {
     // to 2.5 m.
     if (this.t - this.flowT >= 1 / 30) {
       this.flowT = this.t;
-      const range = this.p[2] / R[8];
+      const range = this.beam(R);
       const saw = this.saw[2] > 0 ? this.saw : [0, 0, 1];
-      this.saw = [0, 0, 0];
+      this.saw = [0, 0, 0]; this.zoom = saw[2] ? this.grew / saw[2] + (c.zoomNoise ?? 0.03) * this.gauss2() : 0; this.grew = 0;
       this.flow = c.flow && range >= (c.flow.minRange ?? 0.05) && range <= 2.5 && R[8] > 0
         ? [1, this.t, saw[0] / saw[2], saw[1] / saw[2], ...gyro, 0, 0, 0, range, c.flow.quality ?? 1]
         : new Array(12).fill(0);
@@ -173,6 +188,7 @@ class BenchRun {
   // key: 'tick' (the flight controller's) or 'pi' (the Pi's)
   constructor(C, files, key = 'tick') {
     this.C = C; this.key = key; this.P = key === 'pi' ? C.pi.P : C.P; this.f = this.P.fns[key]; this.A = rnArena(this.P); this.lines = benchLines(C, files, key);
+    this.more = key === 'pi' && tsize(this.f.args[1].t) > RT_PI_S_BASE + RT_SHOW_MAX;
     this.nKnobs = tsize(this.f.args[2].t); this.nShow = key === 'pi' ? C.panel.pi.show.length : C.panel.show.length;
     this.list = key === 'pi' ? rtPiOutList(C.panel) : RT_OUT_MAX;   // (the size of its out list)
     this.stopped = 0; this.paused = null; this.rec = null;
@@ -225,8 +241,11 @@ class FcBench {
     this.cur = null; if (this.run) this.run.restart();
     this.piReset();
   }
+  // A base's advice, as dfb_pi's `space` takes it: fix [x, y, z, sure], floor [[x, y, z], …]
+  space({ fix, floor }) { if (fix) this.fix = fix; if (floor) this.tiles.push(...floor); }
   // The Pi's program: its state, as the Pi's runtime keeps it (runner/pi/pi_rt.h)
   piReset() {
+    this.fix = null; this.tiles = [];
     const L = this.piRun ? this.piRun.C.pi.layout : null;
     this.pi = { panic: true, why: this.piRun ? 'program loaded: Ready until you press Run' : 'no program', next: 0, step: 0, flowT: -1,
                 out: L ? L.sets.map(x => x.safe) : [], show: [], stopped: 0 };
@@ -271,6 +290,10 @@ class FcBench {
     knobs = this.knobs;
     const s = [d.t, age, P.panic ? 1 : 0, ...flow, f[0] ? 1 : 0, f[0] ? f[10] : 0,
                0, this.panic ? 1 : 0, this.panic || !this.run || this.run.stopped ? 0 : 1, ...s0.slice(1, 4), ...s0.slice(4, 7), ...fcShow];
+    if (R.more) {   // (zoom, and what a base sent: space_in.h)
+      const fix = this.fix, tile = this.tiles.shift(); this.fix = null;
+      s.push(...new Array(RT_SHOW_MAX - fcShow.length).fill(0), f[0] ? 1 : 0, f[0] ? d.zoom : 0, ...(fix ? [1, ...fix] : [0, 0, 0, 0, 0]), ...(tile ? [1, ...tile] : [0, 0, 0, 0]));
+    }
     const recs = [], res = R.run(s, knobs, dt, recs);
     if (res === 'paused') { R.paused = null; return; }   // (breakpoints stop the flight controller's program only)
     for (const r of recs) if (r.kind === 0) this.logs.push({ step: P.step, t: d.t, site: r.site, vals: r.vals, pi: true });

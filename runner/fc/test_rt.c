@@ -167,6 +167,27 @@ int main(int argc, char **argv) {
 #endif
     free(pimg); }
 
+  /* One that reads what came later (RT_PI_S_MORE): the Pi's build gives it, right behind the show values' room; another
+   * refuses it. */
+  { uint32_t pl; uint8_t *pimg = slurp(dir, "rt_pi_more.rnp", &pl);
+    static rt_core Q; static float b0[8192], b1[8192]; static int32_t d0[16384], d1[16384];
+    float *pa[2] = { b0, b1 }; int32_t *pc[2] = { d0, d1 };
+    rt_init(&Q, pa, 8192, pc, 16384); Q.pi = 1; Q.period_s = 0.02f;
+#if RT_OUT_CAP >= RT_PI_OUT_MAX
+    Q.n_out = 2; for (int i = 0; i < 2; i++) { Q.lo[i] = -1000; Q.hi[i] = 1000; }
+    CHECK(rt_load(&Q, pimg, pl, why, sizeof why) == 0, "the Pi's runtime loads a program that reads s.zoom, s.fix, s.tile: %s", why);
+    rt_pi_in I; memset(&I, 0, sizeof I); I.fc_running = 1; I.fc_nshow = 2; I.fc_show[1] = 0.5f; float kv[4] = { 0, 0, 0, 0 }; double pt = 0.02; I.t = (float)pt;
+    rt_knobs(&Q, 1, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f); rt_ctl(&Q, RT_CTL_CLEAR, 0);
+    pt += 0.02; I.t = (float)pt; rt_knobs(&Q, 2, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f);
+    CHECK(!Q.panic && Q.out[0] == -1 && Q.out[1] == 0.5f, "none of them: null (%.2f, %.2f; %s)", Q.out[0], Q.out[1], Q.why);
+    I.have_zoom = 1; I.zoom = -0.25f; I.have_fix = 1; I.fix[0] = 0.3f; I.fix[3] = 0.125f; I.have_tile = 1; I.tile[2] = 0.5f;
+    pt += 0.02; I.t = (float)pt; rt_knobs(&Q, 3, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f);
+    CHECK(Q.out[0] == -0.25f && fabsf(Q.out[1] - 53.625f) < 1e-4f, "zoom %.2f, fix and tile where they belong (%.3f)", Q.out[0], Q.out[1]);
+#else
+    CHECK(rt_load(&Q, pimg, pl, why, sizeof why) != 0 && strstr(why, "another version"), "built without room for them, it refuses: %s", why);
+#endif
+    free(pimg); }
+
   /* How big a program can be: rt_big.rnp (~6000 words) loads into a runtime of the S3's size (fc/esp32/main/flight.c
    * RT_SIZES[0]: 7168 words, 2048 floats) and runs; one of the smallest size (an older firmware's: 3072, 1024) refuses it. */
   { uint32_t bl; uint8_t *bimg = slurp(dir, "rt_big.rnp", &bl);

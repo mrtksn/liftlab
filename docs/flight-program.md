@@ -6,6 +6,7 @@ the drone level and safe.
 Its Pi side (`pi`, at 100 Hz) does these:
 - arms the motors, one after another or together, and runs the motor test (`flightPi`)
 - lifts off to a set height, on the accelerometer until the ToF can read, holds that height, and lands (`climb`)
+- keeps the space around it: where it is, how high, and the floor's shape (`space`, [below](#the-space-around-it))
 - holds the drone's place on the camera's flow
 - moves it by the sticks and by commands ([fly-commands.md](fly-commands.md))
 - tunes its gains ([autotune.md](autotune.md))
@@ -38,7 +39,7 @@ The drone card and the flight keys reach the program. These panel knobs carry a 
 | **Sequential arming** | `sequential` (switch, defaults on) | On starts outputs 1 through 4 in order. Off starts all four together. Arm samples this setting once per attempt |
 | drone card **Take off / Land** | `fly` (switch) | on: lifts off to `liftHeight`. Off: lands, then idles |
 | **Hold** (Space), the card's Hold | `stop` (button) | ends any command and holds where it is |
-| W / S (Climb, Descend) | `climb` (stick) | a climb rate, up to the slider `stickClimb` (2 m/s) at full stick; the height stays where it comes to rest. From `hMin` (0.6 m) above the floor to `hMax` (2 m), slowing near either; it says when it is at one |
+| W / S (Climb, Descend) | `climb` (stick) | a climb rate, up to the slider `stickClimb` (2 m/s) at full stick; the height stays where it comes to rest. Between the [limits](#the-limits) `floorMin` and `floorMax`, slowing near either; it says when it is at one |
 | the move keys and pad | `roll`, `pitch` (sticks) | while the Pi holds its place: move the hold point at up to the slider `stickSpeed` (4 m/s), and the drone goes after it, leaning up to the slider `stickTilt` (30°), as hard as the slider `agility` says; let go, it brakes and holds there. Otherwise they lean it, up to `stickLean` (14°) and `stickTilt` |
 | the turn keys and pad | `yaw` (stick) | turns it, up to the slider `stickTurn` (90°/s), then holds the new heading |
 
@@ -71,7 +72,9 @@ On the Manual throttle the climb keys do nothing: the throttle slider flies it.
 The flight controls (Arm, Take off, the throttle, the moves, calibration, the motor test) are in the **Control** tab on
 the right. What you tune is in the **Tuning** tab on the left, by what it is for, with every constant and what it does:
 - **gyro low-pass, D low-pass, notch**: the [filters](#filters)
-- **lift-off height** `liftHeight`: 0.6 to 2 m, 0.8 by default
+- **lift-off height** `liftHeight`: 0.6 to 2 m above the floor, 0.8 by default. Moved in flight, the drone goes there. Started in
+  the air (hanging on a rope), it is still above the floor, but at least 10 cm over where it started
+- **never closer to the floor** `floorMin` (0.7 m) and **never further above the floor** `floorMax` (1.5 m): the [limits](#the-limits)
 - **lift-off throttle rate** `liftRate`: how fast the throttle rises while it waits to leave the ground, from 0.05 to 1 a second, 0.3 by default
 - **P, I, D**: the level
 - **hold P, hold I, hold D**: the place ([below](#holding-its-place))
@@ -247,8 +250,62 @@ and the drone fell or, correcting, shot up.
 
 Asked to climb and not moving for `heldAfter` (1.5 s), it takes itself for held: it says so, stops pulling, and holds
 the height it has. Without that it would wind its throttle up against the rope, and Descend would take seconds to
-answer. Started hanging where the rangefinder already reads (over 0.5 m), its lowest height is `hMin` above the floor,
+answer. Started hanging where the rangefinder already reads (over 0.5 m), its lowest height is `floorMin` above the floor,
 not above where it started. A rope that keeps it under 0.5 m keeps the rangefinder blind: it lands after `blindLand`.
+
+## The space around it
+
+The Pi keeps a small model of where the drone is and what the floor is like (`space`, in the flight program). Every height and limit is taken from it.
+
+**Three heights**, never mixed:
+
+| name | from | shown as |
+|---|---|---|
+| above floor | the floor right under it | `height` |
+| above start | where it lifted off | `aboveStart` |
+| barometer | the air's pressure, from where it stood | the gauge's Barometer |
+
+The floor under it (`floorAt`) is above start minus above floor. Over a table the first stays and the second drops.
+
+**What corrects what.** Each has its own weakness, and is weighted by it:
+- the accelerometer (with the ESP32's estimate) carries the height from one reading to the next; it drifts
+- the ToF is right to a centimetre or two, but of the floor, not the height: a jump of over `floorStep` (12 cm) that nothing else
+  felt is another floor, not a climb
+- the barometer knows no floor, so it tells a climb from a step; it wanders and is noisy, so it weighs little (`baroW`)
+- the camera: the picture grows as the floor comes nearer (`s.zoom`, from the same frames as the flow). Times the distance that is
+  the climb rate. It counts where the ToF is silent, and just after a step
+  (leaning, gliding over the floor grows the picture too, by 1.5 times the speed along the lean: that is taken out)
+
+**The floor's map**: 16 by 16 squares of `mapCell` (0.25 m) that move along with the drone, each kept `mapKeep` (120 s). 0, 0, 0 is
+where it lifted off, x ahead and y left as it faced then. `floorNear` is the highest floor around it and up to `mapAhead` (0.6 s) ahead.
+
+### The limits
+
+`floorMin` and `floorMax` hold in flight whatever the target is: the lift-off height, the climb stick, a command. The target
+stays yours; the drone flies as close to it as the limits let it, and says "the floor limits it". `floorMin` counts from the highest
+floor near it, so it climbs before it is over a table it knows. `floorMax` counts from the floor under it. If both can't be kept, the
+lower height wins. Landing goes below `floorMin`. With `followFloor` 1 the target is kept above the floor, otherwise above the start.
+
+It only looks down. A table it has never been over, and that no one told it of, it sees once it is over it: until then it may be
+nearer than `floorMin`. Too near for the ToF to read (silent over floor it doesn't know), it climbs, never past `floorMax`.
+
+### What the ground adds
+
+The Pi flies on its own map. A base (LiftLab on the Mac) has room for more, and sends back results as text commands to `dfb_pi`:
+
+| command | what |
+|---|---|
+| `space floor X Y Z …` | the floor's height at these places, up to 40 a line. Fills only what the drone doesn't know |
+| `space fix X Y Z SURE` | how far it is from where it thinks, and one sigma [m]. Moves its map, not the drone |
+| `space` | what came so far |
+
+LiftLab (`js/space.js`) keeps the whole flight's floor in 10 cm squares and sends back what the drone forgot as it comes near it
+again. Nothing sends `space fix` yet: that is for matching the camera's pictures against the stitched floor, on the Mac.
+
+### The gauge
+
+Ground → Telemetry → **Surroundings**: from above, the floor it has seen (grey level with the start, warm higher, blue lower), the drone and its
+target; below, the same from the side along its nose, with the target height and, in green, where the limits let it fly.
 
 ## Lift-off
 
@@ -307,11 +364,11 @@ an estimate of its own, and of how far off that may be (`flowSpeed`, `flowCorrec
 - It holds more softly the less sure it is, and gives its place up (`holdState` 3, "position hold lost") once its speed may be
   off by `unsure` (0.35 m/s). Sure again, it holds where it then is.
 
-`holdSure` (1 sure, 0 lost) is the haze round the drone on the Position gauge.
+`holdSure` (1 sure, 0 lost) is the haze round the drone on the Surroundings gauge.
 
 It also watches that the picture moves the way the gyro turns (`flowAxes`). When that says the camera is turned a quarter or
 a half from where the design has it, every correction would go sideways: it doesn't hold, and says "the picture moves as if
-the camera were turned 90 deg". Then measure it again: Computers → Calibration, and Send.
+the camera were turned 90 deg" (the gauge: Camera turned, `holdState` 4). Then measure it again: Computers → Calibration, and Send.
 
 The hold can be only as firm as the level loop under it can follow. Where the level's P over its D is low (auto-tuned
 gains often), the hold's D flies at no more than `holdLevel` (0.42) of that, with P and I down along; the console then says
@@ -320,7 +377,7 @@ gains often), the hold's D flies at no more than `holdLevel` (0.42) of that, wit
 On the bench, with late and noisy frames, a level 1.2° off and a draught, it wanders 18 cm and stands 5 cm off its spot, and
 a shove of 0.6 m/s is gone in 1.5 s. Before 2026-12-10 (P 1.5, D 2, no I) that was 26 cm, 27 cm and 5.1 s.
 
-**When it drifts**, look at Ground → Telemetry → Position (and the purple target on the Flight gauge):
+**When it drifts**, look at Ground → Telemetry → Surroundings (and the purple target on the Flight gauge):
 
 | the gauge | the drone | so |
 |---|---|---|
@@ -329,6 +386,7 @@ a shove of 0.6 m/s is gone in 1.5 s. Before 2026-12-10 (P 1.5, D 2, no I) that w
 | about 0.5 m off and staying | drifts | the hold can't keep up. Past `leash` (0.5 m an axis) the spot is dragged along. Is the lean at its most? A draught, a level that is off, or `holdLean` |
 | off the target, the lean target level or the wrong way | drifts | the camera's axes or the level |
 | Waiting, Lost or Off | drifts | it holds no place: see Camera and Range |
+| Camera turned | drifts | the camera sits otherwise than the design says: Computers → Calibration, the flow step, then Upload |
 
 The Pi shows for it `rollGoal` and `pitchGoal` (the lean asked for, °), `speedFwd` and `speedLeft` (its own speed, m/s), beside
 `forwardM`, `leftM` and `heightGoal` (where it is going: the lift height while climbing, the floor while landing).

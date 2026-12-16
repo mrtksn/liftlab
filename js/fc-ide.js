@@ -858,7 +858,7 @@ function send() {
   if (dv.errors.length) { sys(dv.errors[0].file + ': ' + dv.errors[0].reason, true); return; }
   const up = rtUpload(build.img, dv.img);   // (the program, and the drone's drivers in code)
   { const why = rtTooBig(build.C, { bytes: up.length }, D.size) || rtDriversWhy(dv.img, D.size); if (why) { if (!D.size) askStatus(); sys(why, true); return; } }
-  { const why = build.piImg ? rtPiCapWhy(build.piBytes, D.info && D.info.cap) : ''; if (why) { sys(why, true); return; } }   // (before the ESP32's half goes)
+  { const why = build.piImg ? rtPiCapWhy({ bytes: build.piBytes, words: build.C.pi.P.code.length }, D.info && D.info.cap) : ''; if (why) { sys(why, true); return; } }   // (before the ESP32's half goes)
   { const why = rtKnobCapWhy(build.C.panel, D.info); if (why) { sys(why, true); return; } }
   const live = D.tel && !((D.tel[T.FLAGS] | 0) & 1);
   if (live && !confirm('The drone\'s program is running: its motors may be turning.\nThe new one runs beside it for a second, then takes over.\n\nSend it now?')) return;

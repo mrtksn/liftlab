@@ -22,10 +22,11 @@ const RT_IMG_MAX = RT_SIZES[0].img, RT_ARENA_MAX = RT_SIZES[0].arena, RT_CODE_MA
 const RT_STATE_MAX = 16;         // memory fields the ESP32's loader keeps by name (rn.h RN_STATE_MAX): more go as one block
 // The Pi's program (runner/pi/pi_rt.h): it has more room, and runs at the panel's pi.hz.
 // The image: lab_tap.h LAB_IMG_MAX, room for the most code (~4.5 bytes a word) and its self-test. A dfb_pi from before
-// 2026-12-10 takes 64 KB, from before 2026-12-05 40 KB: it says which in its hello reply, and the pages send nothing
+// 2026-12-16 takes 128 KB and 16384 words, from before 2026-12-10 64 KB, from before 2026-12-05 40 KB: it says which in its hello reply, and the pages send nothing
 // bigger (rtPiCapWhy).
-const RT_PI_ARENA_MAX = 8192, RT_PI_CODE_MAX = 16384, RT_PI_IMG_MAX = 128 * 1024;
-// Why a Pi image of bytes can't go to a Pi whose dfb_pi takes cap bytes (its hello reply; 0: not heard yet), or ''
+const RT_PI_ARENA_MAX = 8192, RT_PI_CODE_MAX = 32768, RT_PI_IMG_MAX = 256 * 1024;
+// Why a Pi image (rtPiImage's bytes and words) can't go to a Pi whose dfb_pi takes cap bytes (its hello reply; 0: not
+// heard yet), or ''
 const RT_PI_UPDATE = 'update the Pi\'s software (Computers → Install, or tools/deploy_pi.sh)';
 // The ESP32's and the Pi's words (rt_core.c, pi_rt.h), as the page says them: they say "panic" for every stop, "knobs" for
 // the controls.
@@ -45,7 +46,10 @@ function rtSay(w) {
     .replace(/\(still panicked: clear to send its outputs\)/, '(Ready: Run sends its outputs)')
     .replace(/restarted from a fresh memory \(still panicked: clear to send its outputs\)/, 'restarted from a fresh memory: Ready');
 }
-const rtPiCapWhy = (bytes, cap) => cap && bytes > cap ? `the Pi's program is ${bytes.toLocaleString()} bytes, and the Pi's software takes ${cap.toLocaleString()}: ${RT_PI_UPDATE} and send again` : '';
+const rtPiCapWhy = ({ bytes, words }, cap) => {
+  const most = cap && cap <= 128 * 1024 ? 16384 : RT_PI_CODE_MAX, no = (n, unit, max) => `the Pi's program is ${n.toLocaleString()} ${unit}, and the Pi's software takes ${max.toLocaleString()}: ${RT_PI_UPDATE} and send again`;
+  return cap && bytes > cap ? no(bytes, 'bytes', cap) : words > most ? no(words, 'words', most) : '';
+};
 const RT_PI_HZ = 100, RT_PI_HZ_MAX = 500;
 // What tick gets as `s`, in this order (rt_core.h rt_sensors: the C fills these floats).
 const RT_S_FIELDS = (() => {
@@ -556,14 +560,16 @@ const RT_GOALS = {
   roll: 'rollGoal', pitch: 'pitchGoal',               // the lean asked for [deg], as attitude
   heightNow: 'height', height: 'heightGoal',          // [m], both from the same floor
   headingNow: 'heading', heading: 'headingGoal',      // [deg], both from the same start
+  mapX: 'mapX', mapY: 'mapY', above: 'aboveStart',    // where it is from where it lifted off [m]: ahead and left as it faced then, up
+  floor: 'floorAt', near: 'floorNear', seen: 'floorSeen',   // the floor under it and the highest near it, from there too [m]; 1: the rangefinder sees it
 };
-const RT_HOLD = ['Off', 'Waiting', 'Holding', 'Lost'];
+const RT_HOLD = ['Off', 'Waiting', 'Holding', 'Lost', 'Camera turned'];   // (4: mounted otherwise than the design says, so it won't hold by it)
 // Whether a panel's program holds a place: there is a spot to draw
 const rtHoldsPlace = panel => { const has = k => { const n = panel?.goals?.[k] ?? RT_GOALS[k]; return !!panel && (panel.show.includes(n) || !!panel.pi?.show.includes(n)); }; return has('forward') && has('left'); };
 // show: what tick shows, [[name, value]…]; pi: { show, out }, the Pi program's values in the panel's order (null: not
 // heard, or it doesn't run). → { hold, place: { forward, left }, speed: { forward, left }, spot: { forward, left },
 // sure, quality, range, lean: { roll, pitch }, climb (the height wanted less its own) and height, turn (the heading wanted
-// less its own) }, each only when known. The place means nothing unless it holds (hold 2, or it doesn't say).
+// less its own), map: { x, y, above, floor, near, seen, yaw } }, each only when known. The place means nothing unless it holds (hold 2, or it doesn't say).
 function rtGoals(panel, show, pi) {
   const v = new Map(show || []); if (pi) panel.pi.show.forEach((n, i) => v.set(n, pi.show[i]));
   const at = k => { const x = v.get(panel.goals?.[k] ?? RT_GOALS[k]); return Number.isFinite(x) ? x : undefined; };
@@ -576,6 +582,10 @@ function rtGoals(panel, show, pi) {
     if (pair(at('speedForward'), at('speedLeft'))) G.speed = { forward: at('speedForward'), left: at('speedLeft') };
     set('sure', at('sure'));
     if (pair(at('spotForward'), at('spotRight'))) G.spot = { forward: at('spotForward'), left: -at('spotRight') };
+  }
+  if (pair(at('mapX'), at('mapY')) && pair(at('above'), at('floor'))) {
+    G.map = { x: at('mapX'), y: at('mapY'), above: at('above'), floor: at('floor'), near: at('near') ?? at('floor'), seen: at('seen') ?? 1 };
+    if (at('headingNow') !== undefined) G.map.yaw = -at('headingNow');
   }
   if (pair(at('roll'), at('pitch'))) G.lean = { roll: at('roll'), pitch: at('pitch') };
   else if (pi && G.hold === 2) {   // (a flight program from before it showed the lean: what its Pi asks for; holding, the sticks add nothing)
@@ -613,19 +623,23 @@ function rtSig(panel, withFlow = false, devs = null) {
 }
 // pi's signature: pi(st, s, knobs, dt) → { out: the knobs it sets, in the panel's order; show; panic } (rt_core.h
 // RT_PI_S_BASE: s's floats in this order, then the flight controller's show values).
-function rtPiSig(panel) {
-  const { num, list, rec, state, arr, opt } = RT, V3 = arr(num, 3);
+// more: with what came later (zoom, fix, tile), for a program that reads one of them: after the show values, whose room
+// is then whole, so that a runtime can tell the two apart by their size.
+function rtPiSig(panel, more = false) {
+  const { num, list, rec, state, arr, opt } = RT, V3 = arr(num, 3), spare = RT_SHOW_MAX - panel.show.length;
   const flow = opt(rec({ rate: arr(num, 2), range: num, quality: num, offset: V3, age: num, fresh: num }));
   const fc = rec({ age: num, panic: num, running: num, gyro: V3, acc: V3, show: rec(Object.fromEntries(panel.show.map(n => [n, num]))) });
-  const sensors = rec({ t: num, linkAge: num, panic: num, flow, range: opt(num), fc });
+  const sensors = rec({ t: num, linkAge: num, panic: num, flow, range: opt(num), fc,
+    ...(more ? { ...(spare ? { spare: arr(num, spare) } : {}), zoom: opt(num), fix: opt(rec({ x: num, y: num, z: num, sure: num })), tile: opt(rec({ x: num, y: num, z: num })) } : {}) });
   const knobs = rec(Object.fromEntries(panel.knobs.map(k => [k.name, num])));
   const show = rec(Object.fromEntries(panel.pi.show.map(n => [n, num])));
   return { names: ['st', 's', 'knobs', 'dt'], args: [state(), sensors, knobs, num], ret: rec({ out: list(num, rtPiOutList(panel)), show, panic: num }) };
 }
-const RT_PI_S_BASE = 24;   // (rt_core.h)
+const RT_PI_S_BASE = 24, RT_PI_S_MORE = 11;   // (rt_core.h)
 function rtPiSampleS(panel) {
   return { t: 1, linkAge: 0.05, panic: 0, flow: { rate: [0.01, -0.02], range: 0.6, quality: 0.9, offset: [0, 0, -0.02], age: 0.01, fresh: 1 }, range: 0.6,
-           fc: { age: 0.01, panic: 0, running: 1, gyro: [0.001, -0.002, 0.0005], acc: [0.05, -0.03, 9.79], show: Object.fromEntries(panel.show.map(n => [n, 0])) } };
+           fc: { age: 0.01, panic: 0, running: 1, gyro: [0.001, -0.002, 0.0005], acc: [0.05, -0.03, 9.79], show: Object.fromEntries(panel.show.map(n => [n, 0])) },
+           spare: new Array(RT_SHOW_MAX - panel.show.length).fill(0), zoom: 0.01, fix: null, tile: null };
 }
 // What the Pi needs to run it (lab_tap.h 'g' to the Pi): its rate, and the knobs it sets: where each is among the
 // flight controller's knobs, its value while the Pi's program isn't running, its limits.
@@ -701,9 +715,10 @@ function rtCompile(project, opts = {}) {
   try { rnVerify(P); } catch (e) { return { errors: [{ file: 'tick', line: null, reason: e.message }], panel }; }
   if (P.arenaSize > RT_ARENA_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program needs ${P.arenaSize} numbers of memory; an ESP32's runtime has room for ${RT_ARENA_MAX} at most (fewer or shorter lists)` }], panel };
   if (P.code.length > RT_CODE_MAX) return { errors: [{ file: 'tick', line: null, reason: `the program is ${P.code.length} words of steps; an ESP32's runtime takes ${RT_CODE_MAX} at most (a function called in many places is copied into each)` }], panel };
-  const out = { P, panel, layout: rtLayout(panel, withFlow, devs), devs, errors: [], sites: P.sites, debug };
+  const out = { P, panel, constants: constants || {}, layout: rtLayout(panel, withFlow, devs), devs, errors: [], sites: P.sites, debug };
   if (files.pi != null) {   // the Pi's program: the same functions, its own entry
-    const Q = rnCompileAll({ pi: files.pi }, { pi: rtPiSig(panel) }, { files: helpers, consts: { C: constants || {} }, debug });
+    const pi = more => rnCompileAll({ pi: files.pi }, { pi: rtPiSig(panel, more) }, { files: helpers, consts: { C: constants || {} }, debug });
+    let Q = pi(false); if (['zoom', 'fix', 'tile'].some(f => lacks(Q, f))) Q = pi(true);   // (as the oldest Pi that runs it takes it)
     for (const [key, msg] of Object.entries(Q.errors)) { const w = Q.where[key] || {}; errors.push({ file: w.file || key, line: w.line ?? null, reason: w.reason || msg }); }
     if (errors.length) return { errors, panel };
     try { rnVerify(Q); } catch (e) { return { errors: [{ file: 'pi', line: null, reason: e.message }], panel }; }
@@ -725,7 +740,7 @@ function rtPiImage(C, opts = {}) {
   let img = rnImage(P, { keys: ['pi'], tests, packState: RT_STATE_MAX });
   // (a program that fits without its self-test goes without it)
   if (img.length > RT_PI_IMG_MAX && tests.length) { tests = []; img = rnImage(P, { keys: ['pi'], tests, packState: RT_STATE_MAX }); }
-  return { img, bytes: img.length, tooBig: img.length > RT_PI_IMG_MAX, steps: P.fns.pi.maxSteps, tests: tests.length };
+  return { img, bytes: img.length, words: P.code.length, tooBig: img.length > RT_PI_IMG_MAX, steps: P.fns.pi.maxSteps, tests: tests.length };
 }
 // A program's id, as the runtime reckons it from the image it loads (rt_core.c rt_image_id): its FNV-1a hash folded to
 // 24 bits, never 0. The ESP32 reports its program's (telemetry PROG), so a page can tell whether it is the design's.
@@ -838,6 +853,8 @@ const RT_S_DOC = {
   flow: 'the camera\'s flow from the Pi, or null', 'flow.stamp': 's, the camera interval on the program\'s clock', 'flow.rate': 'rad/s, forward and left',
   'flow.gyro': 'rad/s, the chip\'s gyro over the same interval', 'flow.offset': 'm, the camera from the IMU', 'flow.range': 'm, the height it measured with',
   'flow.quality': '0–1', 'flow.age': 's since this reading', 'flow.fresh': '1: a new reading',
+  zoom: '1/s, how fast the camera\'s picture grows (nearer by that part of its distance a second), or null', fix: 'how far off its place is, from a base on the ground: on one step, else null', 'fix.x': 'm', 'fix.y': 'm', 'fix.z': 'm', 'fix.sure': 'm, one sigma',
+  tile: 'a piece of floor a base knows: on one step, else null', 'tile.x': 'm', 'tile.y': 'm', 'tile.z': 'm, its height', spare: 'nothing (room for more show values)',
   fc: 'the flight controller, from its telemetry', 'fc.age': 's since its telemetry', 'fc.panic': '1: its outputs held safe', 'fc.running': '1: its program runs',
   'fc.gyro': 'rad/s', 'fc.acc': 'm/s²', 'fc.show': 'the values tick shows, by name',
 };
@@ -866,7 +883,7 @@ function rtContext(project, file, opts = {}) {
   let consts = {}; try { consts = typeof project.constants === 'string' ? JSON.parse(project.constants || '{}') : project.constants || {}; } catch (e) {}
   const files = project.files || {}, groups = [], grp = (name, rows) => { if (rows.length) groups.push([name, rows]); };
   if ((file === 'tick' || file === 'pi') && panel) {
-    const devs = file === 'pi' ? [] : rtDevicesNow(), sig = file === 'pi' ? rtPiSig(panel) : rtSig(panel, true, devs.length ? devs : null), rows = [['st', 'memory between loops: if (st.x == null) st.x = 0', 'st.']];
+    const devs = file === 'pi' ? [] : rtDevicesNow(), sig = file === 'pi' ? rtPiSig(panel, true) : rtSig(panel, true, devs.length ? devs : null), rows = [['st', 'memory between loops: if (st.x == null) st.x = 0', 'st.']];
     for (const [path, ts] of rtCtxFields('s', sig.args[1], [])) if (path !== 's') rows.push([path, (RT_S_DOC[path.slice(2)] ? RT_S_DOC[path.slice(2)] + ' · ' : '') + ts]);
     for (const k of panel.knobs) rows.push(['knobs.' + k.name, `${k.label !== k.name ? k.label + ' · ' : ''}${k.kind === 'slider' || k.kind === 'pi' ? `${rtFmt(k.min)} to ${rtFmt(k.max)}` : k.kind === 'switch' ? '0 or 1' : '1 while pressed'}${k.from === 'pi' ? ', the Pi sets it' : ''}`]);
     rows.push(['dt', 's since the last call']);
@@ -922,4 +939,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_S_MORE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

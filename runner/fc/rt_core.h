@@ -34,9 +34,13 @@
 /* The Pi's program (docs/fc-runtime.md, "Two computers"): pi(st, s, knobs, dt) → { out, show, panic }, its outputs the
  * knobs it sets on the flight controller. Its s (js/rt-program.js RT_PI_S_FIELDS): t, linkAge, panic, flow (opt: rate
  * [2], range, quality, offset [3], age, fresh), range (opt), fc { age, panic, running, gyro [3], acc [3], show {…} }:
- * RT_PI_S_BASE floats, then the flight controller's show values the program reads. */
+ * RT_PI_S_BASE floats, then the flight controller's show values the program reads. A program that reads one of the fields
+ * after them (zoom, fix, tile) has the show values' room whole (RT_SHOW_MAX) and then RT_PI_S_MORE floats: a Pi from before
+ * these refuses it, and one that has them still runs the older programs. */
 #define RT_PI_S_BASE 24
-#define RT_SIN_MAX 64           /* [floats] s, either kind */
+#define RT_PI_S_MORE 11          /* zoom (opt), fix (opt: x, y, z, sure), tile (opt: x, y, z) */
+#define RT_SIN_MAX 64           /* [floats] tick's s */
+#define RT_SIN_CAP (RT_OUT_CAP >= RT_PI_OUT_MAX ? RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE : RT_SIN_MAX)   /* s's room: the Pi's build has more */
 #define RT_DEV_MAX (RT_SIN_MAX - RT_S_N)   /* [floats] s.dev, after RT_S_N: what the design's own devices give (js/rt-program.js
                                  * rtDevSig: each an opt record, a flag and its outputs). A board with no driver for them
                                  * leaves n_dev 0: every device reads null. */
@@ -74,6 +78,8 @@ typedef struct {
   int have_range; float range;
   float fc_age; int fc_panic, fc_running; float fc_gyro[3], fc_acc[3];   /* the flight controller's telemetry (its chip's axes) */
   int fc_nshow; float fc_show[RT_SHOW_MAX];
+  int have_zoom; float zoom;                                             /* how fast the camera's picture grows [1/s] */
+  int have_fix; float fix[4]; int have_tile; float tile[3];              /* from a base on the ground (pi/space_in.h), for this step only */
 } rt_pi_in;
 
 typedef struct {
@@ -96,7 +102,7 @@ typedef struct {
   int panic, stopped; char why[96]; volatile uint32_t why_n;
   float knobs[RT_KNOB_MAX]; int n_knobs; uint32_t knob_seq; double knob_t;
   double t; uint32_t step; int32_t steps;   /* the last tick's steps */
-  float s[RT_SIN_MAX]; float out[RT_OUT_CAP]; uint32_t asked;   /* asked: times the program returned panic: 1 */ float show[RT_SHOW_MAX]; int n_show;
+  float s[RT_SIN_CAP]; float out[RT_OUT_CAP]; uint32_t asked;   /* asked: times the program returned panic: 1 */ float show[RT_SHOW_MAX]; int n_show;
   int late_n; float took_us;
   /* log() lines: records [u32 step][u16 site][u16 floats][floats] in a ring */
   uint8_t logb[RT_LOG_CAP]; volatile uint32_t log_w, log_r; uint32_t log_drop;

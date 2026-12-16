@@ -297,7 +297,7 @@ function cardRender(force) {
   else { setText(st, S.crashed ? 'crashed' : state ? state[0].toLowerCase() : brt.err || 'starting'); st.dataset.tone = S.crashed ? 'bad' : ''; }
   if (card.fold) { if (card.pos) cardPlace(); return; }
   const bits = [];
-  const arm = cardProg('arm'), h = v && (v.baro ?? v.height);
+  const arm = cardProg('arm'), h = heightNow(v);
   if (D) bits.push(state ? state[0] : 'no word from it yet');
   if (arm) bits.push(`Arm ${rtPilotOn('arm') ? 'on' : 'off'}`);
   if (v?.battery) bits.push(`${v.battery.volts.toFixed(1)} V`);

@@ -61,6 +61,36 @@ static int lk(const float *T, const float *I, int m, int iters, float d[2], floa
   return 0;
 }
 
+/* What one shift can't explain: the picture growing (z[0]) and turning (z[1]) about the patch's middle. One step of the
+ * same least squares with four unknowns (the shift too: else texture on one side only is taken for growth), from the
+ * shift found: between two frames these are a small part of a pixel per pixel. Leaves z alone if it can't tell. */
+static void zoom_turn(const float *T, const float *I, int m, const float d[2], float z[2]) {
+  int ix = (int)floorf(d[0]), iy = (int)floorf(d[1]); float fx = d[0] - ix, fy = d[1] - iy, c = 0.5f * (m - 1);
+  float w00 = (1 - fx) * (1 - fy), w01 = fx * (1 - fy), w10 = (1 - fx) * fy, w11 = fx * fy;
+  int x0 = ix < 0 ? 1 - ix : 1, x1 = (m - 2 - ix < m - 2 ? m - 2 - ix : m - 2);
+  int y0 = iy < 0 ? 1 - iy : 1, y1 = (m - 2 - iy < m - 2 ? m - 2 - iy : m - 2);
+  float H[4][5]; memset(H, 0, sizeof H);
+  for (int y = y0; y <= y1; y++) {
+    const float *t = T + y * m, *r = I + (y + iy) * m + ix; const float Y = (y - c) / c;
+    for (int x = x0; x <= x1; x++) {
+      const float X = (x - c) / c, gx = 0.5f * (t[x + 1] - t[x - 1]), gy = 0.5f * (t[x + m] - t[x - m]);
+      const float e = w00 * r[x] + w01 * r[x + 1] + w10 * r[x + m] + w11 * r[x + m + 1] - t[x];
+      const float s = gx * X + gy * Y, a = gy * X - gx * Y;
+      H[0][0] += gx * gx; H[0][1] += gx * gy; H[0][2] += gx * s; H[0][3] += gx * a; H[0][4] -= gx * e;
+      H[1][1] += gy * gy; H[1][2] += gy * s; H[1][3] += gy * a; H[1][4] -= gy * e;
+      H[2][2] += s * s; H[2][3] += s * a; H[2][4] -= s * e; H[3][3] += a * a; H[3][4] -= a * e;
+    }
+  }
+  for (int i = 1; i < 4; i++) for (int j = 0; j < i; j++) H[i][j] = H[j][i];
+  const float tr = H[0][0] + H[1][1];
+  for (int i = 0; i < 4; i++) {                        /* (symmetric and positive: no pivoting) */
+    if (H[i][i] <= 1e-4f * tr) return;
+    for (int k = i + 1; k < 4; k++) { const float f = H[k][i] / H[i][i]; for (int j = i; j < 5; j++) H[k][j] -= f * H[i][j]; }
+  }
+  const float turn = H[3][4] / H[3][3], zoom = (H[2][4] - H[2][3] * turn) / H[2][2];
+  z[0] = zoom / c; z[1] = turn / c;
+}
+
 int flow_frame(flow_state *F, const uint8_t *img, int stride, flow_result *r) {
   int c = F->cur ^ 1; F->cur = c;
   pyramid(F, img, stride, F->img[c]);
@@ -82,7 +112,7 @@ int flow_frame(flow_state *F, const uint8_t *img, int stride, flow_result *r) {
   float qt = tex < F->min_texture ? 0 : fminf(1, tex / (4 * F->min_texture));
   float qm = fminf(1, fmaxf(0, 1 - res));
   r->q = qt * qm;
-  if (r->q > 0) { F->pred[0] = d[0]; F->pred[1] = d[1]; } else F->pred[0] = F->pred[1] = 0;
+  if (r->q > 0) { float z[2] = { 0, 0 }; zoom_turn(F->img[p][0], F->img[c][0], F->n, d, z); r->zoom = z[0]; r->turn = z[1]; F->pred[0] = d[0]; F->pred[1] = d[1]; } else F->pred[0] = F->pred[1] = 0;
   return 1;
 }
 

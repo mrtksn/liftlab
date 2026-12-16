@@ -79,10 +79,10 @@
 
 #define LAB_PORT 14562
 #define LAB_PIECE 1024                  /* [bytes] a program piece */
-#define LAB_IMG_MAX (128 * 1024)        /* [bytes] the largest program: the Pi's (js/rt-program.js RT_PI_IMG_MAX), room for
+#define LAB_IMG_MAX (256 * 1024)        /* [bytes] the largest program: the Pi's (js/rt-program.js RT_PI_IMG_MAX), room for
                                          * its most code (pi_rt.h PI_RT_CODE, ~4.5 bytes a word) with its self-test; an
                                          * ESP32 checks its own against what it takes (flight.c RT_SIZES: 40 KB on an S3).
-                                         * The page reads it from 'i' (v[1]) and sends nothing bigger: 64 KB before 2026-12-10 */
+                                         * The page reads it from 'i' (v[1]) and sends nothing bigger: 128 KB (and 16384 words) before 2026-12-16, 64 KB before 2026-12-10 */
 #define LAB_FRAME_MAX 260               /* [bytes] an 'f' payload at most: u32 and the 64 knobs a panel may have (rt_core.h RT_KNOB_MAX) */
 #define LAB_DGRAM 1400                  /* [bytes] a datagram at most (one Wi-Fi frame) */
 #define LAB_HOLD 3.0                    /* [s] the stream goes on this long after a hello */

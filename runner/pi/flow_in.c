@@ -48,8 +48,9 @@ static void accumulate(flow_in *FI, const flow_reading *r) {
 int flow_in_reading(flow_in *FI, const char *s, double t) {
   flow_reading r; float dx, dy, tex, res, radpx = 0; int mean = 0, mir = 0; unsigned seq;
   if (strncmp(s, "flow ", 5)) return 0;
-  int n = sscanf(s + 5, "%lf %f %f %f %f %f %f %f %f %d %f %f %f %u %f %d", &r.t, &r.dt, &r.f[0], &r.f[1], &r.q, &dx, &dy, &FI->exp_ms, &FI->gain, &mean, &tex, &res, &FI->proc, &seq, &radpx, &mir);
+  int n = sscanf(s + 5, "%lf %f %f %f %f %f %f %f %f %d %f %f %f %u %f %d %f", &r.t, &r.dt, &r.f[0], &r.f[1], &r.q, &dx, &dy, &FI->exp_ms, &FI->gain, &mean, &tex, &res, &FI->proc, &seq, &radpx, &mir, &r.zoom);
   if (n < 5) return 0;
+  r.have_zoom = n >= 17 && r.q > 0; if (!r.have_zoom) r.zoom = 0;
   FI->last = r; FI->t_rx = t; FI->mean = (float)mean; if (n >= 12) { FI->tex = tex; FI->resid = res; } if (radpx > 0) FI->rad_px = radpx;
   (void)mir;
   if (!FI->n++) FI->t_first = t;
