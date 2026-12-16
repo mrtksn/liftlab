@@ -57,6 +57,7 @@
 #include "esp_board.h"
 #include "accel_readout.h"
 #include "gyro_zero.h"
+#include "bus_gate.h"
 
 /* How big a program the runtime takes (docs/fc-runtime.md, "How big a program can be"): at start it takes the largest
  * of these its heap allows with RT_SPARE left over (and room for a copy of an image, kept for the next start), and says
