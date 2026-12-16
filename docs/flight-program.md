@@ -64,9 +64,8 @@ They start from the panel's `value` each time the page opens. The **Save** besid
 Anything else that flies it (a handset with real sticks) sets the same knobs: `roll`, `pitch`, `yaw` and `climb`, from −1
 to 1, as far as the stick is pushed, and these five. A stick counts from its dead middle (`stickDead`), so a little of it is slow whatever the full speed is.
 
-**Still tame?** Look at the level gains first (Tuning, P over D): they decide how fast it takes on a lean. With P 0.06 and
-D 0.07 that is about a second, and no stick setting makes up for it: run **Auto-tune** in the hover. Until then the program
-flies such a drone slower (P over D under `quickFull`, 2 a second), so that it can still stop.
+**Still tame?** Soft level gains no longer slow it: a lean asked for is pushed at once ([below](#staying-level)). Raise
+`agility`, then `stickTilt`. A hover that needs most of the throttle has little left to lean with: that is weight or the pack.
 
 The faster it moves, the harder the floor is for the camera to follow: raise `stickSpeed` a step at a time. With tracking
 lost (`holdState` 3) the sticks lean it, nothing limits its speed, and let go it levels but coasts until the camera has the floor again.
@@ -357,6 +356,23 @@ without a height reading and lands on the accelerometer. Tilting past `tiltAbort
 On the bench with the default settings, it leaves the ground about 1.5 s after Take off and reaches 0.8 m without
 overshoot (0.79 m, climbing at most 0.45 m/s). The second lift-off is quicker (about 1.1 s).
 
+## Staying level
+
+The ESP32 keeps it level with P, I and D (Tuning, Level). Too much of them swings, whatever the drone is doing, because the
+motors answer late. So the gains don't go up for a manoeuvre: that would only swing in the manoeuvre. Three things instead:
+
+| | what it does | set it |
+|---|---|---|
+| a lean asked for | goes there at `leanQuick` (1/s), and the D works against the turn it has beyond that one: the motors are pushed at once. It goes round no loop, so it makes no swing | constant `leanQuick`, 20 |
+| near full throttle | a motor answers more there: the gains come down as the throttle goes past the hover's | constants `thrGain` (0: off), `thrLeast` |
+| pitch | roll's gains times this: the axis that is heavier to turn takes more | slider **Pitch, times roll** |
+
+On the bench set up as the real drone (measured in flight, 2026-12-16), with P 0.16 and D 0.04: a 15° lean takes 0.17 s
+(0.55 s before), and it wanders less in a draught. At full throttle a knock is gone in half a second, where the same gains
+all the way keep swinging. Auto-tune's gains are its own for each axis: **Pitch, times roll** leaves them alone.
+
+That drone wobbled on roll 7.7 times a second with P 0.25 and D 0.08. The D did it: a swing of 5 a second or more wants less D.
+
 ## Holding its place
 
 The Pi holds the drone over one spot on the downward camera's picture (`pi`). Its own P, I and D are sliders, read all the
@@ -391,12 +407,12 @@ It also watches that the picture moves the way the gyro turns (`flowAxes`). When
 a half from where the design has it, every correction would go sideways: it doesn't hold, and says "the picture moves as if
 the camera were turned 90 deg" (the gauge: Camera turned, `holdState` 4). Then measure it again: Computers → Calibration, and Send.
 
-The hold can be only as firm as the level loop under it can follow. Where the level's P over its D is low (auto-tuned
-gains often), the hold's D flies at no more than `holdLevel` (0.42) of that, with P and I down along; the console then says
+The hold can be only as firm as the level loop under it can follow: the level's P over its D, or 0.28 of `leanQuick` where
+that is more. Where it is low (auto-tuned gains often), the hold's D flies at no more than `holdLevel` (0.42) of that, with P and I down along; the console then says
 "position hold: softer than its sliders". While auto-tune swings the drone, the hold is at most `tuneHoldP` and `tuneHoldD`.
 
 On the bench, with late and noisy frames, a level 1.2° off and a draught, it wanders 18 cm and stands 5 cm off its spot, and
-a shove of 0.6 m/s is gone in 1.5 s. Before 2026-12-10 (P 1.5, D 2, no I) that was 26 cm, 27 cm and 5.1 s.
+a shove of 0.6 m/s is gone in 1.5 to 4.5 s, as the draught left it. Before 2026-12-10 (P 1.5, D 2, no I) that was 26 cm, 27 cm and 5.1 s.
 
 **When it drifts**, look at Ground → Telemetry → Surroundings (and the purple target on the Flight gauge):
 
@@ -431,7 +447,7 @@ calm, the gains creep back at `oscBack` a second. They return only to just under
 ceiling that itself lifts very slowly (`oscRelax`). A gust is forgotten; a real oscillation isn't flown into again
 straight away. Disarmed, it forgets its cuts: each flight starts from the gains as given.
 
-It leaves an axis alone while a stick moves it (and half a second after), during auto-tune, and on the ground. The
+It leaves an axis alone while a stick moves it (and `oscQuiet`, 1.2 s, after: braking hard is no wobble), during auto-tune, and on the ground. The
 Pi shows how far each axis's gains are down (`guardR`, `guardP`: P or D, whichever it cut further) and the number of cuts (`guardCuts`), and logs each cut with the
 swing and the new scales. The gains go to the ESP32 as auto-tune's do (`rollP` … `pitchD`). Switch the
 guard off to fly the sliders' gains as they are.
@@ -462,7 +478,8 @@ I kept, level all the while.
 - the rangefinder wrong, gone, or over a box or a table's edge (`rangeFault`)
 - position hold with late, noisy frames and a draught (`roughAir`), also with slow motors, a slow link and auto-tuned gains
 - the camera held up as on a real flight, gone, back, or mounted 90° off (`frameGate`, `cameraTurned`)
-- the sticks at full, with a low agility, and on level gains that lean it slowly
+- the sticks at full, with a low agility, and on soft level gains
+- a drone that answers as the real one: how soon it leans, pitch's own gain, a knock at the hover and at full throttle
 - a cable that carries half its weight at lift-off
 - a 15 ms delay each way between the Pi and the ESP32 (`flightBench({ piLag })`)
 - auto-tune, with and without that delay
