@@ -7,7 +7,8 @@
  * (the suite's unit: LimitMEMLOCK), so they don't reach a swap file either.
  *
  * A log starts and stops by the page (Record, Stop), and with auto_on by itself: from the ESP32's program running (its
- * outputs live) to FLOG_AFTER seconds after it stopped (what a crash looked like is in it).
+ * outputs live) to FLOG_AFTER seconds after it stopped (what a crash looked like is in it). One begun by hand ends with
+ * the run in it too.
  *
  * A log's bytes are records, each: TYPE (u8), FLAGS (u8), LENGTH (u16), TIME (u32: 0.1 ms since the log began), then
  * LENGTH bytes. TYPE: the link's and the tap's own (RT_TEL, RT_LOG, EVENT, REPORT, LAB_TEXT, LAB_PI_TEL, LAB_PI_LOG,
@@ -279,7 +280,7 @@ static void flog_serve(flog *F, int fd) {
 /* Each pass: running, the ESP32's program runs, its outputs live (as its fresh telemetry says). */
 static void flog_poll(flog *F, int fd, int running, double t) {
   if (running) { if (!F->was_run && F->auto_on) flog_start(F, t, 0); F->was_run = 1; F->run_t = t; }
-  else if (F->was_run && t - F->run_t > FLOG_AFTER) { F->was_run = 0; if (F->on && !F->by_hand) flog_stop(F); }
+  else if (F->was_run && t - F->run_t > FLOG_AFTER) { F->was_run = 0; if (F->on) flog_stop(F); }   /* (one begun by hand too: running on, it would roll the flight away) */
   if (F->on && F->log[F->n - 1].end > 0xF0000000u) { const int h = F->by_hand; flog_stop(F); flog_start(F, t, h); }   /* (offsets are 32 bits) */
   if (F->on && t - F->rate_t >= 2) { F->rate = (float)((double)(F->wrote - F->rate_b) / (t - F->rate_t)); F->rate_b = F->wrote; F->rate_t = t; }
   if (fd >= 0) flog_serve(F, fd);

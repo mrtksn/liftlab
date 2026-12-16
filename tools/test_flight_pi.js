@@ -815,15 +815,19 @@ part(() => {
 // (On 2026-12-16 the real one, its nose 6 mm too heavy, tipped 27° and shot forward)
 part(() => {
   const lift = o => {   // (a ramp is a small thing: it comes down beside it, on the floor)
-    const G = onFeet(o), d = G.B.drone, r = { G, off: 0, tip: 0, v: 0, air: 0 }; G.run(0.5); G.set({ arm: 1, liftHeight: 0.8 }); G.run(5.5); G.set({ fly: 1 });
-    G.run(10, () => { r.air = d.load === 0 ? r.air + 0.001 : 0; if (!r.off && r.air > 0.1) r.off = d.t; if (r.off) { r.tip = Math.max(r.tip, G.lean()); r.v = Math.max(r.v, Math.hypot(d.v[0], d.v[1])); } });
-    r.up = G.phase() === 5 && Math.abs(d.p[2] - 0.8) < 0.1; G.set({ fly: 0 }); G.run(10); r.down = G.phase() === 2 && G.lean() < 1; return r;
+    const G = onFeet(o), d = G.B.drone, r = { G, off: 0, tip: 0, v: 0, air: 0, back: 0 }; G.run(o.rocks ? 6 : 0.5); G.set({ arm: 1, liftHeight: 0.8 }); G.run(5.5); G.set({ fly: 1 });
+    G.run(10, () => { r.air = d.load === 0 ? r.air + 0.001 : 0; if (!r.off && r.air > 0.1) r.off = d.t; if (r.off) { r.tip = Math.max(r.tip, G.lean()); r.v = Math.max(r.v, Math.hypot(d.v[0], d.v[1])); r.back = Math.min(r.back, d.v[0]); } });
+    r.up = G.phase() === 5 && Math.abs(d.p[2] - 0.8) < 0.1; G.set({ fly: 0 }); G.run(10); r.down = G.phase() === 2 && G.lean() < 1 + 1.2 * (o.rocks || 0); return r;
   };
   const soft = { kp: 0.06, ki: 0.1, kd: 0.07 };
   for (const [what, o, tip] of [['nose 6.4 mm too heavy, soft gains (as on 2026-12-16)', { cog: [0.0064, 0], knobs: soft }, 8], ['nose 6.4 mm too heavy', { cog: [0.0064, 0], knobs: { pitchGain: 1.5 } }, 8],
     ['a motor 15 % weak', { power: [0.85, 1, 1, 1] }, 10], ['both front motors 10 % weak, nose heavy', { power: [0.9, 1, 1, 0.9], cog: [0.005, 0] }, 17], ['off a ramp, 10° up ahead', { ramp: [10, 0] }, 9], ['off a ramp, 15° cornerwise', { ramp: [11, 10] }, 9],
     ['nose down off a 10° ramp, nose heavy', { ramp: [-10, 0], cog: [0.0064, 0], knobs: { pitchGain: 1.5 } }, 14], ['off a slippery ramp', { ramp: [8, 0], grip: 0.2 }, 10], ['hardly any P, little D', { cog: [0.0064, 0.002], knobs: { kp: 0.06, kd: 0.03 } }, 14], ['a slow link, nose heavy', { cog: [0.0064, 0], piLag: 0.04 }, 10]]) {
     const r = lift(o); CHECK(r.up && r.down && r.tip < tip && r.v < 1.1, `${what}: lifts off tipping ${r.tip.toFixed(1)}° at most, ${f2(r.v)} m/s, hovers and lands`);
+  }
+  // it stands rocked 4° nose down on its feet (as the real one, 2026-12-16): no kick past level that sends it backwards
+  for (const cog of [[0.001, 0], [0.003, 0.003], [0.0064, 0]]) {
+    const r = lift({ rocks: 4, cog, knobs: { pitchGain: 1.5 } }); CHECK(r.up && r.down && r.tip < 5 && r.v < 0.3 && r.back > -0.1, `rocking on its feet, the weight ${(1000 * cog[0]).toFixed(1)} mm ahead: off tipping ${r.tip.toFixed(1)}°, ${f2(-r.back)} m/s backwards at most`);
   }
   const heavy = lift({ cog: [0.014, 0.008] }); CHECK(!heavy.off && heavy.G.saidAny(/too much on one side/) && heavy.G.lean() < 2, `more on one corner than its motor can lift: it stays down and says so`);
   // its balance is a share of the lift: it stays balanced as the throttle goes up and down
@@ -837,6 +841,18 @@ part(() => {
   // gains of its own for each thing it does
   const M = armedReal({}, { gainHover: [1, 1, 1], gainMove: [1.5, 1, 1.25], gainLand: [0.5, 2, 1] }); M.set({ fly: 1 }); M.until(() => M.show().holdState === 2, 15); M.run(3); const h = M.show(); M.set({ pitch: 0.5 }); M.run(1.3); const m = M.show(); M.set({ pitch: 0 }); M.run(5); M.set({ fly: 0 }); M.run(1.3); const l = M.show();
   CHECK(Math.abs(h.rollP - 0.16) < 0.005 && Math.abs(m.rollP / m.rollI / (h.rollP / h.rollI) - 1.5) < 0.05 && Math.abs(m.rollD / m.rollI / (h.rollD / h.rollI) - 1.25) < 0.04 && Math.abs(l.rollP / l.rollD / (h.rollP / h.rollD) - 0.5) < 0.03, `its own gains hovering (P ${f2(h.rollP)}), moving (${f2(m.rollP)}) and landing (${f2(l.rollP)})`);
+});
+
+// The IMU dropping out (a loose wire; on 2026-12-16 it did as the motors spun up, 2 s before it flew): not up with it, and
+// down when it starts in the air
+part(() => {
+  const rig = () => { const G = realDrone({}), d = G.B.drone, was = d.sensors, r = { G, on: false };   // (on: 8 ms without a reading, 12 times a second)
+    d.sensors = function (...a) { const s = was.apply(this, a); if (r.on && this.t % 0.08 < 0.008) { for (let i = 1; i < 8; i++) s[i] = 0; } return s; }; G.run(0.5); return r; };
+  const A = rig(); A.on = true; A.G.run(0.5); A.G.set({ arm: 1 }); A.G.run(1); CHECK(A.G.phase() === 0 && A.G.saidAny(/arm refused: the IMU drops out/), 'the IMU drops out: it does not arm, and says why');
+  const B = rig(); B.G.set({ arm: 1 }); B.G.run(5.5); B.on = true; B.G.run(0.3); B.on = false; B.G.set({ fly: 1 }); B.G.run(1); const no = B.G.phase() === 2 && B.G.saidAny(/take off refused: the IMU drops out/);
+  B.G.set({ fly: 0 }); B.G.run(5); B.G.set({ fly: 1 }); B.G.run(6); CHECK(no && B.G.phase() >= 4, 'it did as the motors idled: no take-off, until it has answered for 5 s');
+  const C = rig(); C.G.set({ arm: 1 }); C.G.run(5.5); C.G.set({ fly: 1 }); C.G.run(0.6); C.on = true; C.G.run(1); CHECK(C.G.phase() === 2 && C.G.z() < 0.05 && C.G.saidAny(/lift-off stopped: the IMU drops out/), 'while it lifts off: back to idle');
+  const E = rig(); E.G.set({ arm: 1 }); E.G.run(5.5); E.G.set({ fly: 1 }); E.G.run(8); const up = E.G.z(); E.on = true; let tip = 0; E.G.run(10, () => { tip = Math.max(tip, E.G.lean()); }); CHECK(up > 0.5 && E.G.phase() === 2 && E.G.saidAny(/landing: the IMU drops out/) && tip < 8, `in the air: it lands (${tip.toFixed(1)}° at most)`);
 });
 
 // the manual throttle: on the floor no I terms (they wound up there and tipped the real drone forward as it got

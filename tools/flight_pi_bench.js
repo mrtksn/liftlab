@@ -49,7 +49,9 @@ function realDrone(o = {}) {
 }
 // It, standing on its feet: the weight cog [m ahead, left] off the middle, on a ramp [degrees it rises ahead, left],
 // each motor's power (1: as the others)
-const onFeet = ({ cog = [0, 0], ramp = [0, 0], power = [1, 1, 1, 1], grip = 0.6, ...o } = {}) => realDrone({ ...o, bench: { legs: { x: 0.06, y: 0.06, h: 0.05, grip }, cog, ramp,
+// (rocks: degrees it rocks ahead and back, on a belly that reaches lower than its feet)
+const onFeet = ({ cog = [0, 0], ramp = [0, 0], power = [1, 1, 1, 1], grip = 0.6, rocks = 0, ...o } = {}) => realDrone({ ...o, bench: { legs: { x: 0.06, y: 0.06, h: 0.05, grip,
+  ...(rocks ? { feet: [[1, 1], [0, 1], [-1, 1], [-1, -1], [0, -1], [1, -1]].map(([a, b]) => [a * 0.06, b * 0.06, 0.05 + (a ? 0 : 0.06 * Math.tan(rocks / D))]) } : {}) }, cog, ramp,
   motors: BENCH_DEFAULT.motors.map((m, i) => ({ ...m, power: power[i] })), ...(o.bench || {}) } });
 // The rangefinder reading wrongly from now on: fn(the true range, s since now) → what it says (0: nothing), 10 times a
 // second as the real one; between, its last reading stays.

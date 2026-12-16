@@ -76,6 +76,7 @@ int main(void) {
   static uint8_t pic[2 * 2 + 16 + 160 * 120]; for (size_t q = 0; q < sizeof pic; q++) pic[q] = (uint8_t)(q * 3);
   for (int i = 0; i < 1000; i++) { want(i, v, 70); flog_floats(&F, 0, 0x8B, v, 70, 100 + i * 0.01 + 1e-5); if (i % 20 == 0) flog_put(&F, FLOG_PIC, pic, sizeof pic, 100 + i * 0.01); flog_poll(&F, srv, 1, 100 + i * 0.01); }
   t = 110; flog_poll(&F, srv, 0, t + 2); CHECK(F.on, "goes on after the program stopped"); flog_poll(&F, srv, 0, t + 3.1); CHECK(!F.on && F.n == 1, "ends");
+  { static flog H; flog_init(&H, 8); flog_start(&H, 1, 1); flog_poll(&H, -1, 0, 9); CHECK(H.on, "begun by hand, nothing has run: goes on"); flog_poll(&H, -1, 1, 10); flog_poll(&H, -1, 0, 12); CHECK(H.on, "still"); flog_poll(&H, -1, 0, 13.2); CHECK(!H.on, "ends after the run, as the others"); }
   ask3(&F, 0, 0, 0, 120); int n = hear(b, sizeof b);
   CHECK(n == 48 + 28 && b[0] == 'l' && b[3] == 1, "the status: %d bytes, %d logs", n, b[3]);
   float ago, len; memcpy(&ago, b + 60, 4); memcpy(&len, b + 64, 4);

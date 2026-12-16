@@ -378,7 +378,9 @@ all the way keep swinging. Auto-tune's gains are its own for each axis: **Pitch,
 it. Nothing is learned while it just stands there: that would only wind up against the ground. Once it has come loose (it leans
 `looseBy` from how it stood), a strong I finds the push that keeps it level, until `liftGainFor` s after it is off the ground,
 and fades over as long again. P is then at least `liftP` (6) times D, and I at least `liftI` (6) times that: from the D, which is what keeps it calm, so soft sliders
-lift off well too. Until it holds its place it brakes the speed its leaning gave it (`liftBrake`).
+lift off well too. It goes to level from how it stood, within `looseTau` (0.4 s): asked for level at once, a drone that rocks on
+its feet swings past it as it lifts, and sets off backwards (14:15 on 2026-12-16). Standing over `standLean` off level it is on a
+slope, and goes to level at once. Until it holds its place it brakes the speed its leaning gave it (`liftBrake`).
 
 On the bench, on feet, set up as the real drone:
 
@@ -388,9 +390,13 @@ On the bench, on feet, set up as the real drone:
 | a motor 15 % weak | 16°, 4 m/s | 5°, 0.5 m/s |
 | off a ramp, 10° | 12°, 0.9 m/s | 4°, 0.5 m/s |
 | nose 6.4 mm too heavy, the throttle up and down hard | 10° | 2° |
+| rocking 4° on its feet | 0.22 m/s backwards | 0.06 m/s |
 
 Where the weight really sits shows on Ground → Telemetry → **Airframe** (`js/balance.js`): the middle of the motors' thrusts while
 it flies, also in a flight log played again. It moves from flight to flight when the battery does; a weak motor shows there too.
+
+**The IMU drops out?** A loose wire fails a reading now and then, more so once the motors shake it. The Pi sees each one: no Arm or
+Take off until `imuCalm` (5 s) after the last, and more than `imuDrops` (2) within about a second stop a lift-off, or land it.
 
 What it can't do: lift a corner that needs more than its motor has. It then stays down and says so ("too much on one side?").
 

@@ -5,7 +5,8 @@ The drone's Pi (`dfb_pi`) records each flight in its memory, and LiftLab takes t
 - **What's in it:** the flight controller's telemetry (sensors, outputs, what the program shows), every knob, the Pi's
   program, the flow camera's readings, the Pi's rangefinder, the power monitor, log lines, messages and commands. The
   camera's pictures too if turned on: grey, 80 × 60 or 160 × 120, 1 to 10 a second.
-- **When:** each run is logged by itself, from Run until 3 s after it stops (Log every run), or by hand (Record now).
+- **When:** each run is logged by itself, from Run until 3 s after it stops (Log every run), or by hand (Record now: until you stop it, or
+  3 s after the run in it stops, so what follows doesn't roll the flight away).
 - **Where:** in the Pi's memory only, never on the SD card and never in swap. Switching the drone off or restarting
   `dfb_pi` empties it, so download first.
 - **How much:** 10 MB unless set otherwise (Max size, up to 200 MB). When it's full the oldest part rolls off. The card

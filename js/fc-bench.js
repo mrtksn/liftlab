@@ -25,7 +25,7 @@ const BENCH_DEFAULT = {
   imu: [1, 0, 0, 0, 1, 0, 0, 0, 1],   // the chip's axes from the body's (row by row): chip = M · body
   gyroNoise: 0.003, accNoise: 0.05, gyroBias: [0.002, -0.001, 0.0005],   // [rad/s], [m/s²], [rad/s]
   // (c.legs { x, y, h, grip }: it stands on four feet, so far ahead and to the side of the motors' middle and so far below
-  // [m], that grip (0.6 of the load); left out, the ground holds it level. With feet: ramp [ahead, left], the wedge it
+  // [m], that grip (0.6 of the load); or on legs.feet, [ahead, left, below] each: uneven ones rock; left out, the ground holds it level. With feet: ramp [ahead, left], the wedge it
   // starts on [degrees]. cog [ahead, left]: the weight off the motors' middle [m]. A motor's power: 1, or what it has left)
   baroNoise: 0.32, baroDrift: 0.05,   // [m] one reading's (the GY-87's as measured, 2026-12-16); [m in a second] how it wanders
   boxes: [],                          // what stands on the floor: { x, y, w, d, h } [m], its middle, along x, along y, its height
@@ -77,7 +77,7 @@ class BenchDrone {
   // The floor's height at a place: the top of a box there, else 0
   floor(x, y) { let h = 0; for (const b of this.cfg.boxes || []) if (Math.abs(x - b.x) <= b.w / 2 && Math.abs(y - b.y) <= b.d / 2) h = Math.max(h, b.h); return h; }
   // Its feet [m, from the weight's middle] and the motors seen from there: the weight sits c.cog [ahead, left] of the motors' middle
-  feet() { const c = this.cfg, L = c.legs, o = c.cog || [0, 0]; return [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => [a * L.x - o[0], b * L.y - o[1], -L.h]); }
+  feet() { const c = this.cfg, L = c.legs, o = c.cog || [0, 0]; return (L.feet || [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => [a * L.x, b * L.y, L.h])).map(([x, y, h]) => [x - o[0], y - o[1], -h]); }
   // The ground under a foot: the boxes, or the wedge it starts on (c.ramp [ahead, left], degrees it rises that way; 0.3 m
   // across, its lowest corner on the floor)
   ground(x, y) {
@@ -88,7 +88,11 @@ class BenchDrone {
   stand() {
     const r = this.cfg.ramp || [0, 0]; this.q = bq.norm(bq.euler(Math.atan(Math.tan(r[1] / 57.29578)), -Math.atan(Math.tan(r[0] / 57.29578)), 0));
     const R = bq.mat(this.q), low = this.feet().map(f => { const a = m3vb(R, f); return this.ground(a[0], a[1]) - a[2]; });
-    this.p[2] = Math.max(...low); this.grip = [null, null, null, null];
+    this.p[2] = Math.max(...low); this.grip = this.feet().map(() => null);
+    if (this.cfg.legs.feet && !this.settled) {   // (uneven ones: it comes to rest on some of them, before anything starts)
+      this.settled = true; for (let i = 0; i < 3000; i++) { this.step([], 0.001); if (i < 2000) this.w = this.w.map(x => 0.98 * x); }
+      const { q, p } = this; this.reset(); this.settled = false; this.q = q; this.p = [0, 0, p[2]];
+    }
   }
   // What the ground does to its feet (c.legs): a stiff spring under each that touches, and grip up to c.legs.grip of the
   // load. Adds to acc and tau: it tips about the feet that still stand while the others are off the ground.
