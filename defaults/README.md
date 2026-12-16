@@ -7,7 +7,7 @@ own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs eve
 | File | What is in it |
 |---|---|
 | `index.json` | The lists: programs, layouts (in the order the menu shows them), the functions a new program starts with |
-| `programs/*.json` | Flight programs, as the FC lab exports them |
+| `programs/*.json` | Flight programs, as the FC lab's Save exports them. The list's `name` and `about` are what Load shows; `fresh` (Blank) keeps nothing of the person's unless they tick it |
 | `layouts/*.json` | Drones to start from. `comps` is the list of parts as a design file has it; `esc` names an ESC type in `hardware.json`; `wiring` gives a part's chip, by the part's `id` |
 | `hardware.json` | ESC types: signal rate [Hz], pulses [µs], cells |
 | `types/index.json`, `types/boards/*.json`, `types/sensors/*.json` | The board and sensor types: what each is, its pins, settings, drivers and calibrations ([docs/types.md](../docs/types.md)). Your own are made in Computers → + Add → Device library… |

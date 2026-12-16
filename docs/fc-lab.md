@@ -47,18 +47,22 @@ stays; the whole program can go from the design (Computers → Flight software �
 the edits are kept as they're made; they become the design's when saved, and opening the lab after the design
 changed (another design, an Undo) takes the design's program, asking first if there are edits not saved.
 
-**Reset to defaults…** (beside Export) puts one of LiftLab's default programs in place of this one. You pick which; the one
-closest to yours is picked to start with. The dialog lists what is replaced, removed and kept, and nothing changes until
-you press Reset. *Keep my values* (on) keeps the constants' values (calibration, ESCs, arming) and the sliders' starting
-values; *Keep functions of my own* (on) keeps the functions the default doesn't have. Edits in functions it replaces are
-lost: Export a copy first. The drone keeps its program until you send this one.
+**Save…** keeps the program as a preset of yours, under a name, or exports it as a file. Presets stay in this browser and
+are there for all your drones; saving under a name you have replaces that one. To move one to another computer, export it.
 
-**Start over…** (the starter, nothing kept) and **Replace from file…** open the same window. With a design, the program gets
+**Load…** puts another program in place of this one: a preset of yours, a file, or one of LiftLab's. The one closest to
+yours is picked to start with. The window lists what is replaced, removed and kept, and nothing changes until you press
+Load. *Keep my values* keeps the constants' values (calibration, ESCs, arming) and the sliders' starting values; *Keep
+functions of my own* keeps the functions the new one doesn't have. Both start on for LiftLab's programs, and off for
+Blank and for your own presets and files, which bring their own values. Edits in functions it replaces are lost: *Save
+mine first*. The drone keeps its program until you send this one.
+
+With a design, the program gets
 that design's motor pulses and battery limit: they are one value, in both (the panel's `"design"`:
 `{ "escMin": "esc.min", … , "awayVolts": "battery.low" }`), so changing either changes the other.
 
 The defaults are a collection of files, `defaults/` ([what is in it](../defaults/README.md)): `index.json` lists the programs (`defaults/programs/ID.json`, the same
-files Export makes), says which one a new project starts from, and has the functions the library and `pi` start with.
+files Save exports), says which one a new project starts from, and has the functions the library and `pi` start with.
 To ship another default, add its file and a line in the index. If the program in the lab never reads Arm or Take off,
 the Control tab and the Problems list say so.
 

@@ -19,7 +19,7 @@ const LL = (() => { try { const p = window.parent; return p !== window && p.lift
 // Keep the draft and editor position with the drone, even across a page reload.
 const owner=LL?.selectedId?.();
 const draftScope=owner?'fcide.ll.'+owner+'.':'fcide.ll.';
-const SK = k => (LL && ['project', 'file', 'bp', 'target', 'base'].includes(k) ? draftScope : 'fcide.') + k;   // (the drone's last program, 'sent', is one for both)
+const SK = k => (LL && ['project', 'file', 'bp', 'target', 'base', 'name'].includes(k) ? draftScope : 'fcide.') + k;   // (the drone's last program, 'sent', is one for both)
 const store = { get: (k, d) => { try { const v = localStorage.getItem(SK(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set: (k, v) => { try { localStorage.setItem(SK(k), JSON.stringify(v)); } catch {} } };
 const setText = (e, s) => { if (e.textContent !== s) e.textContent = s; };
@@ -1156,64 +1156,121 @@ $('wsUrl').value = store.get('url', `ws://${LL_DEFAULTS.site.bridge.host}:${LL_D
 $('connForm').addEventListener('submit', e => { e.preventDefault(); connect(); });
 for (const b of $('targetSeg').children) b.addEventListener('click', () => setTarget(b.dataset.t));
 $('newFn').addEventListener('click', newFn);
-function exportProject() { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(P0, null, 2)], { type: 'application/json' })), download: 'flight-program.json' }); a.click(); }
-$('exportBtn').addEventListener('click', exportProject);
 if (LL && LL.remove) {
 }
-$('importIn').addEventListener('change', async e => {
-  const f = e.target.files[0]; if (!f) return; let p;
-  try { p = JSON.parse(await f.text()); if (!p.files || !p.files.tick) throw new Error('it isn\'t a flight program (no tick in it)'); }
-  catch (err) { sys(`${f.name}: ${err.message}`, true); p = null; }
-  e.target.value = '';
-  if (p) replaceAsk({ title: 'Replace from file', go: 'Replace', keep: false, list: [{ id: 'file', name: f.name, about: `${Object.keys(p.files).length} functions, from your file.`, project: linked(p) }], pick: 0, done: `opened ${f.name}` });
-});
-// A default or a file, with the motor pulses and the battery limit of the design it goes into
+// A program from elsewhere, with the motor pulses and the battery limit of the design it goes into
 const linked = p => LL?.linked ? LL.linked(p) : p;
-// Reset to defaults: the person picks one of LiftLab's defaults, sees what changes and what stays, and confirms.
-// (the design's own starter too, which LiftLab works out from its motors)
-async function resetList() {
-  const d = await rtDefaults(), own = LL?.starter?.(), list = d.programs.map(p => ({ ...p, project: linked(p.project) }));
-  if (own) list.splice(list.findIndex(p => p.id === d.starter), list.some(p => p.id === d.starter) ? 1 : 0, { id: 'design-starter', name: 'This drone\'s starter', about: 'The sticks go straight to its motors, no control: yours to write.', project: own });
-  return list;
+const LOAD_NAMES = { 'esc.stop': 'stop pulse', 'esc.min': 'start pulse', 'esc.max': 'full-throttle pulse', 'battery.low': 'low battery limit' };
+const fnCount = p => { const n = Object.keys(p.files).length; return `${n} function${n === 1 ? '' : 's'}`; };
+
+/* ── Load: another program in place of this one ── */
+// The list: the person's own presets (program-shelf.js), a file they opened, LiftLab's (defaults/, with the starter it
+// works out from this design's motors in place of the plain one). One is picked, it says what changes, and Load does it.
+// list: [{ id, name, about, project, kind: 'own' | 'file' | 'default', fresh: nothing of yours stays at first }];
+// touched: the person set the ticks, so they stay as they are for whatever is picked
+const LOAD = { list: [], pick: null, r: null, of: null, touched: false };
+const LOAD_KINDS = [['own', 'Yours'], ['file', 'From a file'], ['default', 'LiftLab\'s']];
+async function loadOwn() {
+  const when = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return (await PROGRAM_SHELF.list()).map(p => ({ id: p.id, name: p.name, about: `Saved ${when(p.saved)} · ${fnCount(p.project)}`, project: linked(p.project), kind: 'own' }));
 }
-const RESET_NAMES = { 'esc.stop': 'stop pulse', 'esc.min': 'start pulse', 'esc.max': 'full-throttle pulse', 'battery.low': 'low battery limit' };
-async function defaultsAsk(o) {
-  let list; try { list = await resetList(); } catch (e) { return sys(`${o.title}: LiftLab's defaults didn't load (${e.message}). Nothing changed.`, true); }
-  replaceAsk({ ...o, list, pick: o.starter ? list.findIndex(p => p.id === 'design-starter' || p.id === DEF?.starter) : list.indexOf(rtMadeFrom(P0, list)), like: rtMadeFrom(P0, list) });
+async function loadDefaults() {
+  const d = await rtDefaults(true), own = LL?.starter?.(), list = d.programs.map(p => ({ ...p, project: linked(p.project), kind: 'default' })), at = list.findIndex(p => p.id === d.starter);
+  if (own) list.splice(at < 0 ? list.length : at, at < 0 ? 0 : 1, { id: 'design-starter', name: 'This drone\'s starter', about: 'The sticks go straight to its motors, no control: yours to write.', project: own, kind: 'default' });
+  DEF = d; return list;
 }
-const resetAsk = () => defaultsAsk({ title: 'Reset to defaults', go: 'Reset', keep: true });
-// list: what it can be, the one picked first (pick, its place); keep: whether the person's values and functions stay at first
-function replaceAsk({ title, go, keep: keeps, list, pick: at, like, done }) {
-  const dlg = $('resetDlg'), box = $('resetList'); let pick = list[at] || null, r = null, of = null;
-  $('resetTitle').textContent = title; $('resetGo').textContent = go;
-  const show = () => {
-    const keep = { values: $('resetValues').checked, own: $('resetOwn').checked }; r = null; of = P0; let err = '';
-    if (pick) try { r = rtResetProject(P0, pick.project, list.filter(p => p !== pick).map(p => p.project), keep); } catch (e) { err = `The panel or the constants don't read (${e.message}). Untick "Keep my values", or mend them first.`; }
-    if (pick && !r && !keep.values) try { r = rtResetProject({ ...P0, panel: '{}', constants: '{}' }, pick.project, [], keep); err = ''; } catch (e) { err = e.message; }
-    const li = (k, names, bad) => names ? el('li', { class: bad ? 'bad' : null }, el('b', { text: k + ' ' }), names) : null, some = a => a.join(', ');
-    $('resetWhat').replaceChildren(...(!pick ? [el('li', { text: 'Pick a default.' })] : err ? [el('li', { class: 'bad', text: err })] : r.same ? [el('li', { text: 'Your project is the same already.' })] : [
-      li('Replaced:', some(r.functions), true), li('Removed:', some(r.gone), true), li('Kept, yours:', some(r.own)),
-      li('Panel:', r.panel ? 'the new one\'s' : ''), li('New constants:', some(r.added)), li('Constants removed:', some(r.dropped), true), li('Values reset:', some(r.values), true),
-      li('Bench drone:', r.bench && !LL ? 'the new one\'s' : ''),
-      li('Settings of the design:', LL?.takes ? Object.entries(LL.takes(r.project)).map(([k, v]) => `${RESET_NAMES[k]} becomes ${+v.toFixed(2)}${k === 'battery.low' ? ' V' : ' µs'}`).join(', ') : '', true)]).filter(Boolean));
-    $('resetLost').hidden = !(r && !r.same && r.functions.length); $('resetCal').hidden = keep.values || !r?.values.length;
-    $('resetOwnRow').hidden = !pick || !Object.keys(P0.files).some(n => !(n in pick.project.files));
-    $('resetGo').disabled = !r || r.same;
+function loadSay(text) { $('loadSay').textContent = text; $('loadSay').hidden = !text; }
+async function loadAsk() {
+  const [own, ours] = await Promise.allSettled([loadOwn(), loadDefaults()]), no = [];
+  if (own.status === 'rejected') no.push(`Your presets can't be read in this browser (${own.reason.message}).`);
+  if (ours.status === 'rejected') no.push(`LiftLab's programs didn't load (${ours.reason.message}).`);
+  if ($('loadDlg').open) return;
+  LOAD.list = [...(own.value || []), ...(ours.value || [])]; LOAD.pick = rtMadeFrom(P0, LOAD.list); LOAD.touched = false;
+  loadSay(no.join(' ')); loadList(); $('loadDlg').showModal();
+  $('loadList').querySelector('input:checked')?.scrollIntoView({ block: 'nearest' });
+}
+function loadList() {
+  const like = rtMadeFrom(P0, LOAD.list), is = like && rtSame(Object.entries(like.project.files).sort(), Object.entries(P0.files).sort());
+  const row = p => {
+    const i = el('input', { type: 'radio', name: 'loadPick', value: p.id }); i.checked = p === LOAD.pick; i.addEventListener('change', () => { LOAD.pick = p; loadShow(); });
+    const opt = el('label', { class: 'ide-prog-opt' }, i, el('span', {}, el('b', { text: p.name }), p === like ? el('em', { text: is ? 'what you have' : 'closest to yours' }) : null, el('small', { text: p.about })));
+    if (p.kind !== 'own') return opt;
+    // (pressed twice: the first asks)
+    const del = el('button', { class: 'btn lab-mini ide-prog-del', type: 'button', text: 'Delete', 'aria-label': `Delete ${p.name}` });
+    const calm = () => { delete del.dataset.sure; del.textContent = 'Delete'; del.setAttribute('aria-label', `Delete ${p.name}`); };
+    del.addEventListener('blur', calm);
+    del.addEventListener('click', async () => {
+      if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Delete it?'; del.setAttribute('aria-label', `Delete ${p.name} for good?`); return; }
+      try { await PROGRAM_SHELF.drop(p.id); } catch (e) { loadSay(`Not deleted: ${e.message}`); return; }
+      LOAD.list = LOAD.list.filter(x => x !== p); if (LOAD.pick === p) LOAD.pick = rtMadeFrom(P0, LOAD.list); loadList(); $('loadCancel').focus(); sys(`deleted the preset ${p.name}`);
+    });
+    return el('div', { class: 'ide-prog-row' }, opt, del);
   };
-  $('resetValues').checked = $('resetOwn').checked = keeps;
-  box.replaceChildren(...list.map(p => { const i = el('input', { type: 'radio', name: 'resetPick', value: p.id }); i.checked = p === pick; i.addEventListener('change', () => { pick = p; show(); });
-    return el('label', { class: 'ide-reset-opt' }, i, el('span', {}, el('b', { text: p.name }), p === like ? el('em', { text: 'closest to yours' }) : null, el('small', { text: p.about }))); }));
-  $('resetValues').onchange = $('resetOwn').onchange = show; $('resetExport').onclick = exportProject;
-  $('resetGo').onclick = () => {
-    if (!r || r.same) return;
-    if (of !== P0) { show(); return; }   // (the project changed under the dialog, in another tab: shown again first)
-    P0 = r.project; saved(); open(P0.files[cur] != null || SPECIAL[cur] ? cur : 'tick'); compile(); dlg.close();
-    sys(`${done || `reset to ${pick.name}`}. ${LL ? 'Save it to the design, or send it to the drone, to fly it' : 'Send it to fly it'}: the drone still has what it had.`);
-  };
-  show(); dlg.showModal();
+  const groups = LOAD_KINDS.map(([kind, title]) => [title, LOAD.list.filter(p => p.kind === kind)]).filter(([, l]) => l.length);
+  $('loadList').replaceChildren(...groups.flatMap(([title, l]) => [...(groups.length > 1 ? [el('h3', { text: title })] : []), ...l.map(row)]));
+  loadShow();
 }
-$('resetProj').addEventListener('click', resetAsk); $('resetCancel').addEventListener('click', () => $('resetDlg').close());
-$('newProj').addEventListener('click', () => defaultsAsk({ title: 'Start over', go: 'Start over', keep: false, starter: true }));
+// What loading the one picked does to the program here
+function loadShow() {
+  const pick = LOAD.pick;
+  // (a preset or a file of the person's brings its own values; LiftLab's take the drone's)
+  if (!LOAD.touched) $('loadValues').checked = $('loadOwn').checked = !!pick && pick.kind === 'default' && !pick.fresh;
+  const keep = { values: $('loadValues').checked, own: $('loadOwn').checked }; let r = null, err = '';
+  if (pick) try { r = rtResetProject(P0, pick.project, LOAD.list.filter(p => p !== pick && p.kind === 'default').map(p => p.project), keep); } catch (e) { err = `The panel or the constants don't read (${e.message}). Untick "Keep my values", or mend them first.`; }
+  if (pick && !r && !keep.values) try { r = rtResetProject({ ...P0, panel: '{}', constants: '{}' }, pick.project, [], keep); err = ''; } catch (e) { err = `This program doesn't read: ${e.message}`; }
+  LOAD.r = r; LOAD.of = P0;
+  const li = (k, names, bad) => names ? el('li', { class: bad ? 'bad' : null }, el('b', { text: k + ' ' }), names) : null, some = a => a.join(', ');
+  $('loadWhat').replaceChildren(...(!pick ? [el('li', { text: 'Pick a program.' })] : err ? [el('li', { class: 'bad', text: err })] : r.same ? [el('li', { text: 'Nothing: you have it already.' })] : [
+    li('Functions, new or changed:', some(r.functions), true), li('Removed:', some(r.gone), true), li('Kept, yours:', some(r.own)),
+    li('Panel:', r.panel ? 'the new one\'s' : ''), li('New constants:', some(r.added)), li('Constants removed:', some(r.dropped), true), li('Values changed:', some(r.values), true),
+    li('Bench drone:', r.bench && !LL ? 'the new one\'s' : ''),
+    li('Settings of the design:', LL?.takes ? Object.entries(LL.takes(r.project)).map(([k, v]) => `${LOAD_NAMES[k]} becomes ${+v.toFixed(2)}${k === 'battery.low' ? ' V' : ' µs'}`).join(', ') : '', true)]).filter(Boolean));
+  $('loadCal').hidden = keep.values || !r || !(r.values.length || r.dropped.length);
+  $('loadCal').textContent = pick?.kind === 'default' ? 'Your calibration and arming values go: calibrate the drone before it flies.' : 'The calibration and arming values become this program\'s. From another drone? Calibrate before it flies.';
+  $('loadOwnRow').hidden = !pick || !Object.keys(P0.files).some(n => !(n in pick.project.files));
+  $('loadGo').disabled = !r || r.same;
+}
+function loadDo() {
+  const { pick, r } = LOAD; if (!r || r.same) return;
+  if (LOAD.of !== P0) { loadList(); return; }   // (the project changed under the dialog, in another tab: shown again first)
+  P0 = r.project; store.set('name', pick.kind === 'default' ? '' : pick.name); saved(); open(P0.files[cur] != null || SPECIAL[cur] ? cur : 'tick'); compile(); $('loadDlg').close();
+  sys(`loaded ${pick.name}. ${LL ? 'Save it to the design, or send it to the drone, to fly it' : 'Send it to fly it'}: the drone still has what it had.`);
+}
+async function loadFromFile(f) {
+  let p; try { p = JSON.parse(await f.text()); if (!p || !p.files || typeof p.files.tick !== 'string') throw new Error('it isn\'t a flight program (no tick in it)'); } catch (e) { loadSay(`${f.name}: ${e.message}`); return; }
+  loadSay(''); p = { ...p, panel: rtText(p.panel), constants: rtText(p.constants) };
+  const it = { id: 'file', name: f.name.replace(/\.json$/i, ''), about: fnCount(p), project: linked(p), kind: 'file' };
+  LOAD.list = [...LOAD.list.filter(x => x.kind !== 'file'), it]; LOAD.pick = it; loadList(); $('loadList').querySelector('input:checked').scrollIntoView({ block: 'nearest' });
+}
+$('loadBtn').addEventListener('click', loadAsk); $('loadGo').addEventListener('click', loadDo); $('loadCancel').addEventListener('click', () => $('loadDlg').close());
+for (const id of ['loadValues', 'loadOwn']) $(id).addEventListener('change', () => { LOAD.touched = true; loadShow(); });
+$('importIn').addEventListener('change', async e => { const f = e.target.files[0]; if (f) await loadFromFile(f); e.target.value = ''; });
+
+/* ── Save: this program as a preset, or a file ── */
+let saveNames = [];   // (the presets there are, by name)
+async function saveAsk() {
+  try { saveNames = (await PROGRAM_SHELF.list()).map(p => p.name); } catch (e) { saveNames = []; }
+  if ($('saveDlg').open) return;
+  $('saveName').value = store.get('name', '') || ''; saveShow(); $('saveDlg').showModal(); $('saveName').focus(); $('saveName').select();
+}
+const saveNamed = () => $('saveName').value.trim().replace(/\s+/g, ' ');
+function saveShow() {
+  const n = saveNamed().toLowerCase(), ours = (DEF?.programs || []).some(p => p.name.toLowerCase() === n), there = saveNames.some(x => x.toLowerCase() === n);
+  $('saveGo').disabled = !n || ours; $('saveGo').textContent = there ? 'Replace preset' : 'Save preset';
+  setText($('saveSay'), ours ? 'One of LiftLab\'s is called that. Pick another name.' : there ? 'You have a preset of this name: this one takes its place.' : 'A preset is kept in this browser, for all your drones. A file goes anywhere.');
+}
+async function savePreset() {
+  const name = saveNamed(); if ($('saveGo').disabled) return;
+  try { await PROGRAM_SHELF.put(name, P0); } catch (e) { setText($('saveSay'), `Not saved: ${e.message}. Export it as a file.`); return; }
+  store.set('name', name); $('saveDlg').close(); sys(`saved the preset ${name}`);
+  if ($('loadDlg').open) try { const was = LOAD.pick?.id; LOAD.list = [...await loadOwn(), ...LOAD.list.filter(p => p.kind !== 'own')]; LOAD.pick = LOAD.list.find(p => p.id === was) || null; loadList(); } catch (e) { loadSay(e.message); }
+}
+function saveFile() {
+  const file = (saveNamed().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'flight-program') + '.json', url = URL.createObjectURL(new Blob([JSON.stringify(P0, null, 2)], { type: 'application/json' }));
+  el('a', { href: url, download: file }).click(); setTimeout(() => URL.revokeObjectURL(url), 10000); $('saveDlg').close(); sys(`exported ${file}`);
+}
+$('saveBtn').addEventListener('click', saveAsk); $('loadSave').addEventListener('click', saveAsk); $('saveName').addEventListener('input', saveShow);
+$('saveForm').addEventListener('submit', e => { e.preventDefault(); savePreset(); }); $('saveFile').addEventListener('click', saveFile); $('saveCancel').addEventListener('click', () => $('saveDlg').close());
 const ta = $('code');
 ta.addEventListener('input', onCode);
 ta.addEventListener('scroll', () => { $('gutter').scrollTop = ta.scrollTop; highlight(); });
@@ -1245,7 +1302,7 @@ $('resetBtn').addEventListener('click', () => { if (!B0) return; benchPlay(false
 $('panicBtn').addEventListener('click', () => { knobLog('Stop motors'); panicAll(); });
 $('clearBtn').addEventListener('click', () => { knobLog('Run'); clearPanic(); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); if ($('resetDlg').open) $('resetDlg').close(); panicAll(); }   // (Esc stops the motors whatever is open)
+  if (e.key === 'Escape') { e.preventDefault(); ($('saveDlg').open ? $('saveDlg') : $('loadDlg')).close(); panicAll(); }   // (Esc stops the motors whatever is open)
   else if (e.key === 'F8') { e.preventDefault(); if (target === 'bench') $('playBtn').click(); }
   else if (e.key === 'F10') { e.preventDefault(); stepLine(); }
 });

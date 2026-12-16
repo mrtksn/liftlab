@@ -142,7 +142,7 @@ window.liftlabLab = {
   drivers() { return typeof rtDriversImage === 'function' ? rtDriversImage() : { img: null, bytes: 0, errors: [] }; },   // (the drone's drivers in code: they go with the program)
   // (connected: what was sent to the drone becomes the design's, and the simulator, waiting behind the drone, takes it at the disconnect)
   save(p) { if(!LAB.id)return false;setSoftware(p, 'software', droneOn()); return !!softwareOf(); },
-  starter() { const sw = LAB.id ? designStarter() : null; return sw ? sw.project : null; },   // (what this design's motors need: one of Reset to defaults' choices)
+  starter() { const sw = LAB.id ? designStarter() : null; return sw ? sw.project : null; },   // (what this design's motors need: one of Load's choices)
   ack: name => typeof pressState === 'function' ? pressState(name) : null,   // (what came of a control's press: drone-press.js)
   linked(p) { return LAB.id ? rtFromDesign(p, designValues()) : p; },   // (a default or a file, with this design's motor pulses and battery limit)
   takes(p) { return LAB.id ? designGiven(p) : {}; },   // (what saving it changes in the design's settings)

@@ -3,6 +3,9 @@
 `defaults/programs/flight-pi.json` flies the drone from LiftLab's controls. The Pi flies the flight; the ESP32 keeps
 the drone level and safe.
 
+Load in the FC lab lists it as *Flight program, self-tuning*. *Flight program* (`flight-pi-hand.json`) is the one before
+it, as flown on 16 December 2026: its filters are sliders you set, and it stays as it is.
+
 Its Pi side (`pi`, at 100 Hz) does these:
 - arms the motors, one after another or together, and runs the motor test (`flightPi`)
 - lifts off to a set height, on the accelerometer until the ToF can read, holds that height, and lands (`climb`)

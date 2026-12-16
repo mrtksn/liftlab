@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="css/base.css?v=4cf85ba9ee">
 <link rel="stylesheet" href="css/components.css?v=116a853968">
 <link rel="stylesheet" href="css/pages/fc-lab.css?v=99e806a281">
-<link rel="stylesheet" href="css/pages/fc-ide.css?v=587bb790b1">
+<link rel="stylesheet" href="css/pages/fc-ide.css?v=5e7b4c6bac">
 <link rel="stylesheet" href="css/ai-chat.css?v=53a840976a">
 <link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
 <script src="js/app-console.js?v=9eecc56944"></script>
@@ -19,7 +19,7 @@
 <body>
 <!-- Always in sight: where the program runs, what the runtime is doing, and the way to stop it. -->
 <header class="lab-top ide-top">
-  <div class="lab-brand"><a href="index.html" class="lab-home" title="Back to LiftLab">LiftLab</a><h1>FC lab</h1><small class="app-build" data-liftlab-build>Build 8858a3bafb</small></div>
+  <div class="lab-brand"><a href="index.html" class="lab-home" title="Back to LiftLab">LiftLab</a><h1>FC lab</h1><small class="app-build" data-liftlab-build>Build 1a304e591f</small></div>
   <div class="ide-grp" role="group" aria-labelledby="grpRuns"><span class="ide-grp-k" id="grpRuns">Runs on</span>
     <div class="ide-grp-row">
       <div class="seg ide-target" id="targetSeg" role="group" aria-label="Where the program runs">
@@ -60,10 +60,8 @@
       <ul class="ide-files" id="fileList" role="listbox" aria-label="Files"></ul>
       <p class="ide-build" id="buildInfo"></p>
       <div class="ide-proj-actions">
-        <button class="btn lab-mini" id="exportBtn" type="button" title="Save the project as a .json file">Export</button>
-        <label class="btn lab-mini ide-import" title="Put a saved project (.json) in place of this one. It shows what changes and asks first.">Replace from file…<input type="file" id="importIn" accept=".json,application/json" hidden></label>
-        <button class="btn lab-mini" id="resetProj" type="button" title="Put one of LiftLab's default programs in place of this one. It shows what changes and asks first.">Reset to defaults…</button>
-        <button class="btn lab-mini" id="newProj" type="button" title="Put the plain starter in place of this project, keeping nothing. It shows what changes and asks first.">Start over…</button>
+        <button class="btn lab-mini" id="loadBtn" type="button" title="Another program in place of this one: LiftLab's, yours or a file. It shows what changes first.">Load…</button>
+        <button class="btn lab-mini" id="saveBtn" type="button" title="Keep this program as a preset of yours, or export it as a file">Save…</button>
       </div>
     </section>
     <section class="lab-card" id="libCard">
@@ -199,22 +197,36 @@
 </main>
 
 <!-- LiftLab's AI agent over the code, as in Botwire: a composer that opens into the whole chat -->
-<!-- Another program in place of this one (Reset to defaults, Start over, Replace from file): which, what changes, what stays -->
-<dialog class="ide-reset" id="resetDlg" aria-labelledby="resetTitle">
-  <h2 id="resetTitle">Reset to defaults</h2>
-  <div class="ide-reset-list" id="resetList" role="radiogroup" aria-label="LiftLab's defaults"></div>
-  <label class="ide-reset-keep"><input type="checkbox" id="resetValues" checked> Keep my values (calibration, arming, sliders)</label>
-  <label class="ide-reset-keep" id="resetOwnRow"><input type="checkbox" id="resetOwn" checked> Keep functions of my own</label>
+<!-- Another program in place of this one: LiftLab's, the person's own (program-shelf.js) or a file; what changes, what stays -->
+<dialog class="ide-prog" id="loadDlg" aria-labelledby="loadTitle">
+  <h2 id="loadTitle">Load a program</h2>
+  <div class="ide-prog-list" id="loadList" role="radiogroup" aria-labelledby="loadTitle"></div>
+  <label class="btn lab-mini ide-import" id="loadFile">From a file…<input type="file" id="importIn" class="sr-only" accept=".json,application/json"></label>
+  <p class="bad" id="loadSay" role="status" hidden></p>
+  <label class="ide-prog-keep"><input type="checkbox" id="loadValues"> Keep my values (calibration, arming, sliders)</label>
+  <label class="ide-prog-keep" id="loadOwnRow"><input type="checkbox" id="loadOwn"> Keep functions of my own</label>
   <h3>What changes</h3>
-  <ul class="ide-reset-what" id="resetWhat" aria-live="polite"></ul>
-  <p class="bad" id="resetCal" hidden>The calibration and arming values go too: calibrate the drone again before it flies.</p>
-  <p id="resetLost" hidden>Your edits in the replaced functions are lost. Export a copy to keep them.</p>
+  <ul class="ide-prog-what" id="loadWhat" aria-live="polite"></ul>
+  <p class="bad" id="loadCal" hidden></p>
   <p>The drone keeps its program until you send this one.</p>
-  <div class="ide-reset-btns">
-    <button class="btn" id="resetExport" type="button">Export a copy</button><span class="lab-spacer"></span>
-    <button class="btn" id="resetCancel" type="button" autofocus>Cancel</button>
-    <button class="btn danger" id="resetGo" type="button">Reset</button>
+  <div class="ide-prog-btns">
+    <button class="btn" id="loadSave" type="button" title="Keep the program you have now, before another takes its place">Save mine first…</button><span class="lab-spacer"></span>
+    <button class="btn" id="loadCancel" type="button" autofocus>Cancel</button>
+    <button class="btn primary" id="loadGo" type="button">Load</button>
   </div>
+</dialog>
+<!-- This program, kept: a preset in this browser, or a file -->
+<dialog class="ide-prog" id="saveDlg" aria-labelledby="saveTitle">
+  <form id="saveForm">
+    <h2 id="saveTitle">Save this program</h2>
+    <label class="ide-prog-name">Name <input type="text" id="saveName" maxlength="60" autocomplete="off" spellcheck="false"></label>
+    <p id="saveSay" role="status">A preset is kept in this browser, for all your drones. A file goes anywhere.</p>
+    <div class="ide-prog-btns">
+      <button class="btn" id="saveFile" type="button">Export as a file</button><span class="lab-spacer"></span>
+      <button class="btn" id="saveCancel" type="button">Cancel</button>
+      <button class="btn primary" id="saveGo" type="submit">Save preset</button>
+    </div>
+  </form>
 </dialog>
 
 <section class="ide-chat" id="aiFloat" aria-label="AI agent" hidden>
@@ -238,12 +250,13 @@
 <script src="js/rn-ops.js?v=834d018163"></script>
 <script src="js/rn-compile.js?v=841862ab96"></script>
 <script src="js/rn-vm.js?v=1a891cabd3"></script>
-<script src="js/rt-program.js?v=6aab1a4c9c"></script>
+<script src="js/rt-program.js?v=bc2393e04a"></script>
 <script src="js/sleep-ui.js?v=fdcbe93a67"></script>
 <script src="js/fc-bench.js?v=ee26c9b3db"></script>
 <script src="js/bg-timer.js?v=5ad5a60b2c"></script>
 <script src="js/ack-ui.js?v=3e280a5dc0"></script>
+<script src="js/program-shelf.js?v=41357729f5"></script>
 <script src="js/fc-ide-form.js?v=e248561851"></script>
-<script src="js/fc-ide.js?v=96dfe6bf17"></script>
+<script src="js/fc-ide.js?v=25b446b752"></script>
 </body>
 </html>

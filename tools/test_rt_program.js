@@ -209,8 +209,12 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
   CHECK(rtLikeness(old, hold) > rtLikeness(old, flight) && rtMadeFrom(old, all).id === 'flight-pi', 'an older flight program is brought up to the flight program');
   const mix = rtResetProject(old, hold).project; CHECK(!rtCompile(mix).errors.length && /Arm and .*nothing/.test(rtDeadWhy(mix.files, rtPanel(mix.panel))), 'the mix: it compiles, and LiftLab says that its Arm does nothing: ' + rtDeadWhy(mix.files, rtPanel(mix.panel)));
   const u = rtResetProject(mix, flight, [hold, by('position-hold')]), K = JSON.parse(u.project.constants), errs = rtCompile(u.project).errors;
-  CHECK(rtMadeFrom(mix, all).id === 'flight-pi' && u.gone.join() === 'hover' && Object.keys(u.project.files).sort().join() === Object.keys(flight.files).sort().join() && Object.keys(flight.files).every(n => u.project.files[n] === flight.files[n]) && !errs.length, 'the mix, updated, is the flight program again ' + JSON.stringify(errs));
+  CHECK(/^flight-pi/.test(rtMadeFrom(mix, all).id) && u.gone.join() === 'hover' && Object.keys(u.project.files).sort().join() === Object.keys(flight.files).sort().join() && Object.keys(flight.files).every(n => u.project.files[n] === flight.files[n]) && !errs.length, 'the mix, updated, is the flight program again ' + JSON.stringify(errs));
   CHECK(K.levelZ[0] === 0.01 && K.idle === 0.2 && K.armPeak === 1.3 && JSON.parse(u.project.panel).knobs.map(k => k.name).join() === JSON.parse(flight.panel).knobs.map(k => k.name).join(), 'with the drone\'s calibration and arming, and only its own knobs');
+  // two presets of the same program, one changed: the nearer one. Nothing like any of them: none, Blank neither
+  const mineToo = { ...flight, files: { ...flight.files, climb: 'function climb(st, knobs, dt) { return 0; }' } }, list = [...all, { id: 'mine', project: mineToo }];
+  CHECK(rtMadeFrom(mineToo, list).id === 'mine' && rtMadeFrom(flight, [list[list.length - 1], ...all]).id === 'flight-pi', 'of two presets of one program, the one it is');
+  CHECK(rtMadeFrom({ files: { tick: '', a: '', b: '', c: '', d: '', e: '', f: '' }, panel: '{}' }, all) === null, 'a program of your own looks like none of them');
   // without keeping: the default exactly, with none of the project's own
   const z = rtResetProject(mix, flight, [], { values: false, own: false }), plain = p => JSON.stringify([Object.entries(p.files).sort(), JSON.parse(p.panel), JSON.parse(p.constants)]);
   CHECK(rtResetProject(flight, flight, [], { values: false, own: false }).same && plain(z.project) === plain(flight) && z.values.includes('levelZ') && z.gone.join() === 'hover', 'reset keeping nothing: the default exactly, and it says which values go');

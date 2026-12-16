@@ -2,8 +2,13 @@
   "programs": [
     {
       "id": "flight-pi",
+      "name": "Flight program, self-tuning",
+      "about": "Takes off, flies and lands from LiftLab's controls, and tunes its own filters in flight. The Pi flies, the ESP32 levels."
+    },
+    {
+      "id": "flight-pi-hand",
       "name": "Flight program",
-      "about": "Takes off, flies and lands from LiftLab's controls. The Pi flies, the ESP32 levels."
+      "about": "The one before it: the filters are sliders you set. As flown on 16 December 2026."
     },
     {
       "id": "position-hold-pi",
@@ -19,6 +24,12 @@
       "id": "starter",
       "name": "Starter",
       "about": "An arm switch and a throttle, no control: yours to write."
+    },
+    {
+      "id": "blank",
+      "name": "Blank",
+      "about": "Nothing in it, and nothing of yours kept. The motors stay stopped.",
+      "fresh": true
     }
   ],
   "starter": "starter",

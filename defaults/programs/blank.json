@@ -1,0 +1,7 @@
+{
+  "files": {
+    "tick": "function tick(st, s, knobs, dt) {\n  return { out: [], show: {}, panic: 0 };\n}\n"
+  },
+  "panel": "{ \"knobs\": [], \"show\": [] }\n",
+  "constants": "{}\n"
+}

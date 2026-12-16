@@ -470,8 +470,10 @@ function rtAdoptKnobs(panel, knobs, values) {
    defaults/index.json lists the programs ({ id, name, about }: defaults/programs/ID.json, as the FC lab exports them),
    which of them a new project starts from (starter), the functions a new library and a new pi() start with, and the
    names older versions of the programs used (oldTags). To ship another program: its file, and a line in the index. */
+// fresh: asked again, not what came when the page opened (a page open for hours loaded the programs of then)
 let rtDefaultsComing = null;
-function rtDefaults() {
+function rtDefaults(fresh = false) {
+  if (fresh) rtDefaultsComing = null;
   const get = async f => { const r = await fetch(`defaults/${f}`, { cache: 'no-cache' }); if (!r.ok) throw new Error(`defaults/${f}: ${r.status}`); return r.json(); };
   return rtDefaultsComing ||= get('index.json').then(async ix => ({ ...ix, programs: await Promise.all(ix.programs.map(async p => ({ ...p, project: await get(`programs/${p.id}.json`) }))) }))
     .catch(e => { rtDefaultsComing = null; throw e; });   // (all of them or none; asked again the next time)
@@ -486,11 +488,13 @@ function rtLikeness(mine, ex) {
 }
 // Which of the defaults (rtDefaults' programs) a project looks made from, or null: of those it has most of, the one with
 // the least between them both ways. (What the project has and the default lacks counts too: the flight program holds
-// nearly all of position-hold-pi.) Only a suggestion: the person picks.
+// nearly all of position-hold-pi.) As near by name, the one with more of its functions as they are: a person's own
+// presets are often the same program, changed. Only a suggestion: the person picks.
 function rtMadeFrom(mine, programs) {
   const names = p => { let k = []; try { k = JSON.parse(rtText(p.panel)).knobs || []; } catch (e) { /* (no knobs) */ } return [...Object.keys(p.files).map(n => 'f ' + n), ...k.map(x => 'k ' + x.name)]; };
   const a = names(mine), both = p => { const b = names(p); return 2 * b.filter(n => a.includes(n)).length / (a.length + b.length || 1); };
-  let best = null, like = 0; for (const d of programs) if (rtLikeness(mine, d.project) >= 0.6 && both(d.project) > like) { best = d; like = both(d.project); }
+  const same = p => Object.keys(p.files).filter(n => p.files[n] === mine.files[n]).length;
+  let best = null, like = [0.3, 0]; for (const d of programs) { const l = [both(d.project), same(d.project)]; if (rtLikeness(mine, d.project) >= 0.6 && (l[0] > like[0] || (l[0] === like[0] && l[1] > like[1]))) { best = d; like = l; } }
   return best;
 }
 // A function's code without its comments and what is in quotes; the functions tick and pi get to, by name.
@@ -504,7 +508,7 @@ function rtReached(files) {
 // nothing would say so. In words, or ''.
 function rtDeadWhy(files, panel) {
   const code = [...rtReached(files)].map(n => rtBare(files[n])).join('\n'), dead = (panel?.knobs || []).filter(k => k.pilot && !new RegExp(`\\b${k.name}\\b`).test(code)).map(k => k.label || k.name);
-  return dead.length ? `${dead.join(' and ')} ${dead.length > 1 ? 'do' : 'does'} nothing: this program never reads ${dead.length > 1 ? 'them' : 'it'}. Use Reset to defaults in the FC lab, then send it` : '';
+  return dead.length ? `${dead.join(' and ')} ${dead.length > 1 ? 'do' : 'does'} nothing: this program never reads ${dead.length > 1 ? 'them' : 'it'}. In the FC lab, Load a flight program, then send it` : '';
 }
 // The project set back to a default (ex). keep.values: the constants' values (its calibration, its ESCs, its arming) and
 // the knobs' starting values stay. keep.own: functions the default doesn't have stay, but for those of LiftLab's other

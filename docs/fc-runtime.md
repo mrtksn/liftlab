@@ -261,8 +261,8 @@ the ESP32's is checked against.
 ## The IDE
 
 - **Project** (left): `tick`, your functions (**+ Function**; ✎ renames it and its calls, × deletes it), and the
-  settings files: `panel`, `constants`, `bench drone`. **Export** and **Import** save and open the project as JSON;
-  the page also keeps it.
+  settings files: `panel`, `constants`, `bench drone`. **Save…** keeps the project as a preset or a
+  JSON file, **Load…** opens one ([fc-lab.md](fc-lab.md)); the page also keeps what you have.
 - **Editor**: errors show as you type (the line in red, the reason under the editor, all of them in **Problems**).
   ⌘↵ checks, ⌘⇧↵ runs or sends, Tab indents. Click a line number for a breakpoint (on the bench).
 - **Usage** (right, at the top): what the program takes of the ESP32 and of the Pi, against what they have room for.
