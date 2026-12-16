@@ -51,7 +51,12 @@
 #define RT_LATE_N 10            /* ticks late in a row that panic */
 
 /* RT_CTL_PANIC's argument: 1 the Pi's program asked (pi_rt.h), else the IDE */
-enum { RT_CTL_PANIC = 1, RT_CTL_CLEAR = 2, RT_CTL_RESTART = 3, RT_CTL_TRACE = 4, RT_CTL_TRIG = 5, RT_CTL_STOP = 6 };
+enum { RT_CTL_PANIC = 1, RT_CTL_CLEAR = 2, RT_CTL_RESTART = 3, RT_CTL_TRACE = 4, RT_CTL_TRIG = 5, RT_CTL_STOP = 6,
+       RT_CTL_COVER = 7 };
+/* RT_CTL_COVER's argument: which of the program's show values (<< 24) and the values that say it flies (bit v: v, up to
+ * 23). While it says so, a quiet link and slow ticks don't stop the outputs: the program sees the link's age and comes
+ * down by itself. For RT_ALONE_S without the link at most. The Pi says it again every second (pi_rt.h); 0: no cover. */
+#define RT_ALONE_S 120.0
 /* telemetry flags */
 enum { RT_F_PANIC = 1, RT_F_STOPPED = 2, RT_F_PROGRAM = 4, RT_F_SHADOW = 8, RT_F_TRIG = 16, RT_F_FLOW = 32, RT_F_KEPT = 64 };
 /* RT_T_PROG: the running program's id, rt_image_id of its image (0: none); RT_F_KEPT: it is the one the board keeps
@@ -104,6 +109,7 @@ typedef struct {
   double t; uint32_t step; int32_t steps;   /* the last tick's steps */
   float s[RT_SIN_CAP]; float out[RT_OUT_CAP]; uint32_t asked;   /* asked: times the program returned panic: 1 */ float show[RT_SHOW_MAX]; int n_show;
   int late_n; float took_us;
+  uint32_t cover; int alone;   /* RT_CTL_COVER's argument; that it flies on without the link */
   /* log() lines: records [u32 step][u16 site][u16 floats][floats] in a ring */
   uint8_t logb[RT_LOG_CAP]; volatile uint32_t log_w, log_r; uint32_t log_drop;
   float tok[RT_SITES]; double tok_t[RT_SITES];
@@ -128,7 +134,7 @@ void rt_ctl(rt_core *R, int cmd, int arg);
 void rt_step(rt_core *R, const rt_sensors *S, float dt);
 /* The same, for the Pi's program. */
 void rt_step_pi(rt_core *R, const rt_pi_in *I, float dt);
-/* How long the last step took [s]: ten in a row slower than two periods panic. */
+/* How long the last step took [s]: ten in a row slower than two periods panic (flying, RT_CTL_COVER: only said). */
 void rt_took(rt_core *R, float took_s);
 int rt_tel(const rt_core *R, float *o);
 /* The log lines waiting: copies whole records into buf (at most cap bytes), returns the bytes. */

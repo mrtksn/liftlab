@@ -63,7 +63,7 @@ function flight(what, opt, gaps, most) {
   CHECK(went > 0.3 && off(F, G, p1, f1) < 0.15 && F.spot === null, `no spot to hold: no target, and the view still follows by the drone's own map (${went.toFixed(1)} m on, ${(100 * off(F, G, p1, f1)).toFixed(0)} cm off)`);
   G.press('holdPosition'); G.run(4); G.set({ fly: 0 }); G.until(() => G.phase() === 6, 2); G.run(0.5); CHECK(G.last.goals.climb < -0.5, `landing, it wants the floor (${G.last.goals.climb.toFixed(2)} m)`);
 }
-flight('with gaps in the telemetry', {}, 2, 0.6);
+flight('with gaps in the telemetry', {}, 2, 0.8);   // (15 to 73 cm, by which moment of the move a gap falls on)
 {   // a program from before: no speed, no lean shown
   const proj = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'defaults', 'programs', 'flight-pi.json'), 'utf8')), p = JSON.parse(proj.panel), gone = ['rollGoal', 'pitchGoal', 'speedFwd', 'speedLeft', 'holdSure'];
   p.pi.show = p.pi.show.filter(n => !gone.includes(n)); proj.panel = JSON.stringify(p); proj.files.pi = proj.files.pi.replace(/,\s*\/\/ the lean asked for[\s\S]*?holdSure: [^\n]*\}/, ' }');

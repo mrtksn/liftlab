@@ -138,7 +138,7 @@ int main(int argc, char **argv) {
     char pp[600]; snprintf(pp, sizeof pp, "%s", argv[1]); char *sl = strrchr(pp, '/'); snprintf(sl ? sl + 1 : pp, sizeof pp - (size_t)(sl ? sl + 1 - pp : 0), k ? "rt_pi_cover.lay" : "rt_pi_cover.rnp");
     FILE *f = fopen(pp, "rb"); if (!f) { perror(pp); return 2; } if (k) clen = (uint32_t)fread(clay, 1, sizeof clay, f); else ctotal = (uint32_t)fread(cimg, 1, sizeof cimg, f); fclose(f);
   }
-  int ok_wide = 0, ok_wide_pi = 0, ok_again = 0, again_at = 0; double again_t = 0; int ok_take = 0, ok_taken = 0; float page_thr = -1; int ok_cov_load = 0, ok_cov_on = 0, ok_cov_back = 0, ok_cov_end = 0, cov_gap_ok = 1; double cov_end = 0; float cov_age = 0;
+  int ok_wide = 0, ok_wide_pi = 0, ok_again = 0, again_at = 0; double again_t = 0; int ok_take = 0, ok_taken = 0; float page_thr = -1; int ok_cov_load = 0, ok_cov_on = 0, ok_cov_back = 0, ok_cov_end = 0, cov_gap_ok = 1; int ok_cov_fc = 0; double cov_end = 0; float cov_age = 0;
   /* the fake ESP32: the runtime, four ESCs */
   static rt_core R; static float a0[8192], a1[8192]; static int32_t c0[16384], c1[16384];
   float *arenas[2] = { a0, a1 }; int32_t *codes[2] = { c0, c1 };
@@ -333,7 +333,7 @@ int main(int argc, char **argv) {
         uint8_t g[12 + 512] = { 'g', 1 }; uint32_t id = 11; memcpy(g + 4, &id, 4); memcpy(g + 8, &ctotal, 4); memcpy(g + 12, clay, clen); big_said = said_n; lab_send(g, 12 + clen); phase = 25; phase_t = el;
       } break;
       case 25: if (heard_since(big_said, "bytes loaded") && el - phase_t > 0.3) { ok_cov_load = 1; uint32_t c = RT_CTL_CLEAR; lab_frame(RN_LINK_RT_CTL, &c, 4); phase = 26; phase_t = el; } else if (el - phase_t > 3) { knobs_on = 0; phase = 7; phase_t = el; } break;
-      case 26: if (el - phase_t > 0.5) { ok_cov_load = ok_cov_load && !R.panic && esp_k[0] == 1 && esp_k[2] == 1; knobs_on = 0; phase = 27; phase_t = el; } break;
+      case 26: if (el - phase_t > 1.5) { ok_cov_fc = R.cover == ((1u << 24) | 128u); ok_cov_load = ok_cov_load && !R.panic && esp_k[0] == 1 && esp_k[2] == 1; knobs_on = 0; phase = 27; phase_t = el; } break;
       case 27:
         if (R.panic) cov_gap_ok = 0;
         if (el - phase_t > 1.2) {
@@ -396,6 +396,7 @@ int main(int argc, char **argv) {
   CHECK(ok_wide && ok_wide_pi, "all 64 knobs a panel may have reach the ESP32, without a Pi program and with one");
   CHECK(ok_again, "asked again about the program it has just loaded, it says so again");
   CHECK(ok_cov_load, "a Pi program with a cover loads, with the layout the page sends");
+  CHECK(ok_cov_fc, "and the Pi tells the ESP32 which of its own values say it flies");
   CHECK(ok_cov_on, "the page quiet in flight: the ESP32 flies on, the button let go, the throttle as it was (the Pi's program sees %.2f s)", cov_age);
   CHECK(ok_cov_back, "the page back: its knobs again, nothing stopped");
   CHECK(ok_take, "another page while it flies: the throttle stays as the drone has it, and the page is told");

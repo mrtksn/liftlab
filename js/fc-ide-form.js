@@ -283,12 +283,19 @@ function fcFormMake(api) {
     const set = (key, fn, again) => edit(key, ['panel'], () => { if (!isObj(p.pi)) p.pi = {}; return fn(p.pi); }, again);
     const body = [el('div', { class: 'fm-in fm-block' }, el('span', { text: 'values its program shows' }), chips('pi.show', list, a => set('', q => { q.show = a; }, true), RT_SHOW_MAX)),
       el('div', { class: 'fm-line' }, lab('runs', numField('pi.hz', pi.hz, v => set('pi.hz', q => { if (v == null) delete q.hz; else q.hz = v; }), { placeholder: String(RT_PI_HZ), title: `1 to ${RT_PI_HZ_MAX}` })), el('span', { class: 'fm-muted', text: 'times a second' }))];
-    body.push(el('div', { class: 'fm-line' }, check('pi.cover', !!cov, v => set('', q => { if (v) q.cover = { show: list[0] || '', is: [] }; else delete q.cover; }, true), 'Flies on without the page',
+    body.push(el('div', { class: 'fm-line' }, check('pi.cover', !!cov, v => set('', q => { if (v) q.cover = { show: list[0] || '', is: [] }; else { delete q.cover; delete p.cover; } }, true), 'Flies on without the page',
       'While one of the Pi program\'s values is one of these, it flies on when the page goes away; otherwise a quiet link stops the motors after half a second')));
     if (cov) body.push(el('div', { class: 'fm-line fm-indent' },
       lab('while', select('pi.cover.show', cov.show ?? '', { ...(list.includes(cov.show) ? {} : { [cov.show ?? '']: cov.show || '(pick one)' }), ...Object.fromEntries(list.map(n => [n, n])) }, v => set('', q => { q.cover.show = v; }))),
       lab('is one of', text('pi.cover.is', (cov.is || []).join(', '), v => { const a = v.split(/[\s,]+/).filter(Boolean).map(Number); if (!a.length || !a.every(x => Number.isInteger(x) && x >= 0 && x < 32)) return false; set('pi.cover.is', q => { q.cover.is = a; }); }, { class: 'fm-wide', placeholder: '3, 4, 5', title: 'Whole numbers from 0 to 31' })),
       lab('for at most', numField('pi.cover.seconds', cov.seconds, v => set('pi.cover.seconds', q => { if (v == null) delete q.cover.seconds; else q.cover.seconds = v; }), { placeholder: '∞', title: 'Seconds, to 120; left out: as long as it flies' })), el('span', { class: 'fm-muted', text: 's' })));
+    // the ESP32's own (cover): its program flies on without the Pi
+    const own = isObj(p.cover) ? p.cover : null, has = Array.isArray(p.show) ? p.show : [];
+    if (cov) body.push(el('div', { class: 'fm-line' }, check('cover', !!own, v => set('', () => { if (v) p.cover = { show: has[0] || '', is: [] }; else delete p.cover; }, true), 'The ESP32 flies on without the Pi',
+      'While one of tick\'s values is one of these, a quiet link doesn\'t stop the motors: its program sees s.linkAge, and should come down by itself')));
+    if (cov && own) body.push(el('div', { class: 'fm-line fm-indent' },
+      lab('while', select('cover.show', own.show ?? '', { ...(has.includes(own.show) ? {} : { [own.show ?? '']: own.show || '(pick one)' }), ...Object.fromEntries(has.map(n => [n, n])) }, v => set('', () => { p.cover.show = v; }))),
+      lab('is one of', text('cover.is', (own.is || []).join(', '), v => { const a = v.split(/[\s,]+/).filter(Boolean).map(Number); if (!a.length || !a.every(x => Number.isInteger(x) && x >= 0 && x < 24)) return false; set('cover.is', () => { p.cover.is = a; }); }, { class: 'fm-wide', placeholder: '3, 4, 6', title: 'Whole numbers from 0 to 23' }))));
     return sec('p.pi', 'The Pi\'s program', 'What pi shows, and how often it runs', body);
   }
   function attitudeSec() {

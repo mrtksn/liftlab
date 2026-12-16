@@ -19,6 +19,9 @@ try{
   const P=()=>page.evaluate(()=>{const p=fcIde.P0();return {panel:p.panel,constants:p.constants,files:JSON.stringify(p.files)};});
   const was=await P();
   assert.strictEqual(await page.evaluate(()=>document.querySelector('#viewSeg [data-v=form]').getAttribute('aria-pressed')),'true','the panel opens as a form');
+  // the ESP32's own cover: shown, off and on
+  const own=()=>page.locator('[data-f=cover]');assert(await own().isChecked(),'the ESP32 flies on without the Pi');await own().click();assert.strictEqual(JSON.parse((await P()).panel).cover,undefined);
+  await page.evaluate(p=>{const q=JSON.parse(localStorage.getItem('fcide.project'));q.panel=p;localStorage.setItem('fcide.project',JSON.stringify(q));},was.panel);await page.reload();await page.waitForFunction(()=>window.fcIde&&document.querySelectorAll('.fm-knob[data-knob]').length>0);
   // a knob renamed: the functions follow, the rest of the panel as it was
   const uses=(was.files.match(/knobs\.fwdSpeed\b/g)||[]).length;assert(uses>0);
   await page.fill('[data-knob=fwdSpeed] .fm-name','fwdRate');await page.keyboard.press('Enter');

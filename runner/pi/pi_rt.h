@@ -32,6 +32,7 @@
 #define PI_RT_LETGO 0.3         /* [s] after this long without the IDE, covering, its sticks are let go (a short gap doesn't touch them) */
 #define PI_RT_HB 0.5f           /* [s] without the IDE's knobs this long, the Pi's program panics (not while covering) */
 #define PI_RT_COVER_MAX 120     /* [s] js/rt-program.js RT_COVER_MAX */
+#define PI_RT_DOWN 120.0        /* [s] its program stopped in flight: its frames go on this long, with their panel values, for the ESP32 to come down by itself */
 #define PI_RT_TEL_HZ 50.0       /* its telemetry to the page */
 #define PI_RT_ONLY 2            /* RT_CTL's argument: this command is for the Pi's program, not the ESP32's */
 #define LAB_PI_WHY 0xA6
@@ -39,7 +40,8 @@
 /* The layout after 'g' 1 0 0 ID TOTAL, little-endian: f32 hz, u32 knobs (the flight controller's), u32 n (the knobs
  * this program sets, ≤ RT_PI_OUT_MAX; over RT_OUT_MAX, its out list holds RT_PI_OUT_MAX), then n of: u32 index among the knobs, f32 its value while the program isn't
  * running, f32 lo, f32 hi. Then, when the panel has pi.cover: f32 seconds (0: no limit), u32 which of the program's show values, u32 the
- * values (bit v: v) that say it flies, u32 m, then m of: u32 index among the knobs, f32 its value let go. */
+ * values (bit v: v) that say it flies, u32 m, then m of: u32 index among the knobs, f32 its value let go. Then, when the
+ * panel has a cover for the ESP32 too: u32 what RT_CTL_COVER tells it (rt_core.h), said again every second. */
 #define PI_RT_LAYOUT(n) (12 + 16 * (n))
 #define PI_RT_COVER(m) (16 + 8 * (m))
 
@@ -53,6 +55,7 @@ typedef struct {
   uint64_t src; int n_keep, n_first; float keep[RT_KNOB_MAX], first[RT_KNOB_MAX]; uint8_t mine[RT_KNOB_MAX]; double keep_t;
                                                          /* whose knobs these are; a new page's while it flies: the drone's knobs, what the page sent first, the ones it has taken over */
   int n_rest, rest_i[RT_KNOB_MAX]; float rest_v[RT_KNOB_MAX]; int letgo, covered;   /* the knobs let go; that they are, that it covers */
+  uint32_t fc_cov; double cov_t, air_t;                  /* RT_CTL_COVER's argument (0: none), last sent; when the program last flew (0: it hasn't) */
   uint32_t sent;                                         /* knob frames this sent to the ESP32 */
 } pi_rt;
 
@@ -91,6 +94,7 @@ static int pi_rt_load(pi_rt *P, const uint8_t *img, uint32_t n, const uint8_t *l
     P->R.out[i] = P->R.safe[i];
   }
   P->cov = ln > PI_RT_LAYOUT(ns); P->cov_s = cs; P->cov_at = P->cov ? (int)pi_rt_u32(c + 4) : 0; P->cov_is = P->cov ? pi_rt_u32(c + 8) : 0; P->n_rest = (int)m; P->letgo = P->covered = 0; P->n_keep = 0;
+  P->fc_cov = P->cov && ln >= PI_RT_LAYOUT(ns) + PI_RT_COVER(m) + 4 ? pi_rt_u32(c + PI_RT_COVER(m)) : 0; P->cov_t = P->air_t = 0;
   for (uint32_t i = 0; i < m; i++) { P->rest_i[i] = (int)pi_rt_u32(c + 16 + 8 * i); P->rest_v[i] = pi_rt_f32(c + 20 + 8 * i); }
   return 0;
 }
@@ -194,7 +198,12 @@ static void pi_rt_step(pi_rt *P, int link, lab_tap *T, rt_pi_in *I, double t) {
     uint32_t c[2] = { RT_CTL_PANIC, 1 }; send_frame(link, RN_LINK_RT_CTL, c, 8);
     lab_say(T, t, "pi: its program asked for panic: the flight controller is told to panic too");
   }
-  if (P->n_ide && (t - P->ide_t < PI_RT_FRESH || pi_rt_cover(P, t))) { uint8_t b[4 + 4 * RT_KNOB_MAX]; send_frame(link, RN_LINK_RT_IN, b, pi_rt_frame(P, b)); P->sent++; }
+  /* (its program stopped in flight, the page gone too: the frames go on, so that the ESP32's link watch doesn't drop it) */
+  if (pi_rt_flies(P)) P->air_t = t;
+  else if (!P->R.panic && !P->R.stopped) P->air_t = 0;
+  const int down = P->air_t > 0 && t - P->air_t < PI_RT_DOWN;
+  if (P->fc_cov && !P->R.panic && t - P->cov_t >= 1) { P->cov_t = t; uint32_t c[2] = { RT_CTL_COVER, P->fc_cov }; send_frame(link, RN_LINK_RT_CTL, c, 8); }
+  if (P->n_ide && (t - P->ide_t < PI_RT_FRESH || pi_rt_cover(P, t) || down)) { uint8_t b[4 + 4 * RT_KNOB_MAX]; send_frame(link, RN_LINK_RT_IN, b, pi_rt_frame(P, b)); P->sent++; }
   /* to the page */
   if (P->n_keep && t - P->keep_t >= 0.2) { P->keep_t = t; lab_record(T, LAB_PI_KNOBS, P->keep, (uint32_t)P->n_keep * 4, t, 1); }
   if (P->R.why_n != P->why_n) { P->why_n = P->R.why_n; lab_record(T, LAB_PI_WHY, P->R.why, (uint32_t)strlen(P->R.why), t, 1); printf("pi: %s\n", P->R.why); fflush(stdout); }

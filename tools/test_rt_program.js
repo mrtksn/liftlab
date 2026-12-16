@@ -142,13 +142,13 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
 // quiet 1.5 s, and passes on what it sees (lean: the Arm knob, a button here, so let go; aux: the link's age). Its
 // layout as the page sends it goes beside it.
 {
-  const cover = { show: 'phase', is: [4, 5] }, panel = pi => ({ ...piProject.panel, knobs: [{ name: 'arm', kind: 'button' }, ...piProject.panel.knobs.slice(1)], pi: { show: ['n', 'phase'], hz: 50, ...pi } });
+  const cover = { show: 'phase', is: [4, 5] }, panel = pi => ({ ...piProject.panel, knobs: [{ name: 'arm', kind: 'button' }, ...piProject.panel.knobs.slice(1)], pi: { show: ['n', 'phase'], hz: 50, ...pi }, cover: pi.cover && { show: 'u', is: [7] } });
   const KC = rtCompile({ ...piProject, panel: panel({ cover }), files: { ...piProject.files, pi: `function pi(st, s, knobs, dt) {
   return { out: [knobs.arm, s.linkAge], show: { n: 1, phase: s.linkAge < 1.5 ? 5 : 0 }, panic: 0 };
 }` } });
   const L = KC.pi?.layout, b = L && rtPiLayoutBytes(L), dv = b && new DataView(b.buffer);
-  CHECK(!KC.errors.length && b.length === 12 + 32 + 16 + 8 && dv.getFloat32(44, true) === 0 && dv.getUint32(48, true) === 1 && dv.getUint32(52, true) === 0x30 && dv.getUint32(56, true) === 1 && dv.getUint32(60, true) === 0,
-    'pi.cover goes after the layout: no limit, while show value 1 is 4 or 5, the button let go: ' + JSON.stringify(L && L.cover));
+  CHECK(!KC.errors.length && b.length === 12 + 32 + 16 + 8 + 4 && dv.getUint32(68, true) === ((1 << 24) | 128) && dv.getFloat32(44, true) === 0 && dv.getUint32(48, true) === 1 && dv.getUint32(52, true) === 0x30 && dv.getUint32(56, true) === 1 && dv.getUint32(60, true) === 0,
+    'pi.cover goes after the layout: no limit, while show value 1 is 4 or 5, the button let go; then the ESP32\'s own cover: ' + JSON.stringify(L && L.cover));
   CHECK(rtPanel(panel({ cover: { ...cover, seconds: 20 } })).pi.cover.seconds === 20, 'or a limit, in seconds');
   { const ks = { throttle: 0.1 }, KP = KC.panel; CHECK(rtAdoptKnobs(KP, ks, new Float32Array([1, 0.5, 0.25, 0])) && ks.throttle === 0.5 && !('arm' in ks) && !rtAdoptKnobs(KP, ks, [1, 2]), 'a flying drone\'s knobs taken over by name, the buttons not, another panel\'s refused'); }
   CHECK(rtPiLayoutBytes(PC.pi.layout).length === 12 + 32, 'without it, the layout is as it was');
@@ -156,6 +156,10 @@ fs.writeFileSync(path.join(outDir, 'rt_pi.rnp'), pim.img);
   for (const [c, why] of [[{ ...cover, show: 'nope' }, /show is one of pi.show/], [{ ...cover, is: [40] }, /whole numbers/], [{ ...cover, is: [] }, /whole numbers/], [{ ...cover, seconds: 500 }, /seconds/], [3, /pi.cover is/]]) {
     let said = ''; try { rtPanel(panel({ cover: c })); } catch (e) { said = e.message; }
     CHECK(why.test(said), 'a cover that is not one is refused: ' + said);
+  }
+  for (const [c, why] of [[{ show: 'nope', is: [1] }, /show is one of show/], [{ show: 'u', is: [24] }, /whole numbers/], [3, /cover is/]]) {
+    let said = ''; try { rtPanel({ ...panel({ cover }), cover: c }); } catch (e) { said = e.message; }
+    CHECK(why.test(said), 'nor is the ESP32\'s: ' + said);
   }
 }
 {

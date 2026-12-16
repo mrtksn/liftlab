@@ -316,6 +316,9 @@ class FcBench {
     const R = this.piRun, P = this.pi, L = R.C.pi.layout, d = this.drone;
     if (d.t + 1e-9 < P.next) return;
     const dt = 1 / L.hz; P.next = (P.next || d.t) + dt; P.step++;
+    // (its program stopped in flight: its frames go on, for the ESP32 to come down by itself: pi_rt.h PI_RT_DOWN)
+    if (this.covering()) P.air = true;
+    else if (!P.panic && !P.stopped) P.air = false;
     if (P.stopped) return;
     const f = d.flow, s0 = this.cur.s, fresh = f[0] && f[1] !== P.flowT;
     if (f[0]) P.flowT = f[1];
@@ -346,20 +349,26 @@ class FcBench {
     const P = this.pi, c = this.piRun && this.piRun.C.pi.layout.cover;
     return !!c && !P.panic && !P.stopped && (!c.seconds || this.drone.t - this.pageT <= c.seconds) && c.is.includes(P.show[c.at]);
   }
+  // Whether the ESP32's program flies on without the link (rt_core.c flies)
+  fcCovers() {
+    const c = this.piRun && this.piRun.C.pi.layout.fc;
+    return !!c && !!this.run && !this.run.stopped && this.drone.t - this.fcT < 120 && c.is.includes(this.show[c.at]);
+  }
   // One loop (or the rest of one, from a breakpoint). knobs: the page's, or null: nothing from the page (the link gone). Returns 'paused' if it stopped at a breakpoint.
   tick(knobs) {
     const c = this.cfg, dt = 1 / c.rate, R = this.run;
     if (!this.cur) {
       this.step++;
       const t = this.drone.t;
-      if (knobs) { this.knobs = Array.from(knobs); this.pageT = this.fcT = t; }
-      else if (this.piRun && (t - this.pageT < 0.15 || this.covering())) this.fcT = t;   // (the Pi's own frames go on)
-      if (t - this.fcT > BENCH_HB && !this.panic) { this.panic = true; this.why = 'panic: the knobs stopped coming'; }
+      if (knobs) { this.knobs = Array.from(knobs); this.pageT = t; if (!this.piOff) this.fcT = t; }
+      else if (this.piRun && !this.piOff && (t - this.pageT < 0.15 || this.covering() || this.pi.air)) this.fcT = t;   // (the Pi's own frames go on)
+      if (t - this.fcT > BENCH_HB && !this.panic && !this.fcCovers()) { this.panic = true; this.why = 'panic: the knobs stopped coming'; }
       this.cur = { step: this.step, t: this.drone.t, recs: [], s: this.drone.sensors(this.panic, c.motors.length) };
+      this.cur.s[19] = Math.max(this.cur.s[19], t - this.fcT);   // (s.linkAge)
     }
     let res = null;
     knobs = this.knobs;
-    if (this.piRun && !this.cur.piDone) {   // the Pi first: what it sets goes into the knobs (dfb_pi puts them into the frames it relays)
+    if (this.piRun && !this.piOff && !this.cur.piDone) {   // the Pi first: what it sets goes into the knobs (dfb_pi puts them into the frames it relays)
       this.piTick(knobs); this.cur.piDone = true;
     }
     if (this.piRun) { knobs = knobs.slice(); this.piRun.C.pi.layout.sets.forEach((x, i) => { knobs[x.index] = this.pi.out[i]; }); }

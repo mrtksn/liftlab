@@ -220,9 +220,16 @@ centre, a brushed motor's 0. It latches. It is set by:
 
 - the IDE: **Panic** (or Esc), any time;
 - the link going quiet: no knob frame for `rt_hb` seconds (0.5 by default; `rt_hb=0` turns it off). A Pi program can
-  keep the frames coming while it flies (`pi.cover`, [Two computers](#two-computers-the-pis-program));
+  keep the frames coming while it flies (`pi.cover`, [Two computers](#two-computers-the-pis-program)). In flight it needn't
+  stop it at all: `cover`, below;
 - the program: a trap (a list overrun, a step limit), a result that isn't a finite number, `panic: 1`, or a `tick`
   slower than two loop periods ten times in a row.
+
+**In the air** a quiet link shouldn't drop it. The panel says when the ESP32's program flies: `"cover": { "show": "mode", "is": [3, 4, 5, 6] }`
+(one of `show`, whole numbers under 24; it needs `pi.cover` too). While that value is one of `is`, a quiet link and slow ticks are
+only said ("it flies, the program goes on"), for 120 s at most. The program sees `s.linkAge` and should come down by itself. The
+Pi tells the ESP32 (`RT_CTL_COVER`, every second); firmware from before 2026-12-16 ignores it and stops the motors. When the Pi's own program
+fails in flight, the Pi goes on sending its frames, with the panel's values, for as long.
 
 While panicked the program goes on running (unless it trapped) with `s.panic = 1`, so the sensors, the console and
 the charts carry on; its outputs aren't sent. **Clear** in the IDE ends it, if a program is loaded and running. A
@@ -377,7 +384,7 @@ The panel says which knobs it sets and what it shows:
 **On the drone**, the IDE sends the Pi's program after the ESP32's has started: `'g'` with target 1 on the lab port
 (`lab_tap.h`), the image, then its layout (f32 hz, u32 the panel's knob count, u32 n, then n of u32 knob index, f32
 value while not running, f32 lo, f32 hi; with a cover then f32 seconds (0: no limit), u32 which show value, u32 its values as bits,
-u32 m, then m of u32 knob index, f32 its value let go). `'g'` 1 with total 0 unloads it. `dfb_pi` then puts its values into every
+u32 m, then m of u32 knob index, f32 its value let go; with the ESP32's `cover` then u32: which show value << 24, its values as bits). `'g'` 1 with total 0 unloads it. `dfb_pi` then puts its values into every
 knob frame on its way to the ESP32 (`RN_LINK_RT_IN`): the IDE's as they come, and its own between them at its rate
 while the IDE's knobs are fresh (0.15 s): the IDE stays the link watch, and the ESP32 doesn't change.
 

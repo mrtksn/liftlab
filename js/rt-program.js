@@ -429,9 +429,11 @@ function rtPanel(panel) {
     if (typeof p.design !== 'object' || Array.isArray(p.design)) throw new Error('panel: design is { "a constant": one of ' + Object.keys(RT_DESIGN).map(k => `"${k}"`).join(', ') + ' }');
     for (const [n, k] of Object.entries(p.design)) if (!Object.hasOwn(RT_DESIGN, k)) throw new Error(`panel: design: ${n}: ${JSON.stringify(k)} isn't one of ${Object.keys(RT_DESIGN).join(', ')}`);
   }
+  const cover = p.cover != null ? rtFcCover(p.cover, show) : null;
+  if (cover && !pi.cover) throw new Error('panel: cover needs pi.cover: the Pi tells the ESP32 about it');
   const piSets = knobs.filter(k => k.from === 'pi').length;
   if (piSets > RT_PI_OUT_MAX) throw new Error(`panel: ${piSets} knobs "from": "pi"; the Pi's program sets at most ${RT_PI_OUT_MAX}`);
-  return { tags, knobs, show, pi, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}), ...(filtered ? { filtered } : {}), ...(goals ? { goals } : {}) };
+  return { tags, knobs, show, pi, cover, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}), ...(filtered ? { filtered } : {}), ...(goals ? { goals } : {}) };
 }
 
 // pi.cover: while one of the Pi program's own values (show) is one of these (is), the program is flying, and it flies on
@@ -440,6 +442,15 @@ function rtPanel(panel) {
 // A page that connects meanwhile takes over its knobs as they are there (rtAdoptKnobs).
 // Without it, or at any other time, a quiet link stops the motors after half a second, as ever.
 const RT_COVER_MAX = 120;   // [s]
+// cover, the same for the ESP32: while one of its own program's values (show) is one of these, a quiet link or slow ticks
+// don't stop the motors. Its program sees the link's age (s.linkAge) and comes down by itself. (rt_core.h RT_CTL_COVER;
+// the Pi sends it every second. An older ESP32 doesn't know it, and stops them after half a second, as ever.)
+function rtFcCover(c, show) {
+  if (typeof c !== 'object' || Array.isArray(c)) throw new Error('panel: cover is { "show": a name of show, "is": [its values while it flies] }');
+  if (!show.includes(c.show)) throw new Error(`panel: cover: show is one of show (${JSON.stringify(c.show)} isn't)`);
+  if (!Array.isArray(c.is) || !c.is.length || !c.is.every(v => Number.isInteger(v) && v >= 0 && v < 24)) throw new Error('panel: cover: is lists whole numbers from 0 to 23');
+  return { show: c.show, is: [...c.is] };
+}
 function rtCover(c, show) {
   if (typeof c !== 'object' || Array.isArray(c)) throw new Error('panel: pi.cover is { "show": a name of pi.show, "is": [its values while it flies], "seconds": how long at most (left out: as long as it flies) }');
   if (!show.includes(c.show)) throw new Error(`panel: pi.cover: show is one of pi.show (${JSON.stringify(c.show)} isn't)`);
@@ -646,7 +657,8 @@ function rtPiSampleS(panel) {
 function rtPiLayout(panel) {
   return { hz: panel.pi.hz, nKnobs: panel.knobs.length,
            sets: panel.knobs.map((k, i) => ({ k, i })).filter(x => x.k.from === 'pi').map(({ k, i }) => ({ name: k.name, index: i, safe: k.value, lo: k.min, hi: k.max })),
-           cover: panel.pi.cover ? { at: panel.pi.show.indexOf(panel.pi.cover.show), is: panel.pi.cover.is, seconds: panel.pi.cover.seconds, rest: rtPiRest(panel) } : null };
+           cover: panel.pi.cover ? { at: panel.pi.show.indexOf(panel.pi.cover.show), is: panel.pi.cover.is, seconds: panel.pi.cover.seconds, rest: rtPiRest(panel) } : null,
+           ...(panel.cover ? { fc: { at: panel.show.indexOf(panel.cover.show), is: panel.cover.is } } : {}) };
 }
 // The knobs that are in the person's hand, let go: the sticks that spring back in their middle, the buttons up, the
 // motor test off. The switches, the settings and the throttle stay as they were.
@@ -656,12 +668,13 @@ function rtPiRest(panel) {
 }
 // That as the Pi reads it (pi_rt.h PI_RT_LAYOUT): a dfb_pi from before cover reads the first part and ignores the rest.
 function rtPiLayoutBytes(L) {
-  const c = L.cover, n = 12 + 16 * L.sets.length, dv = new DataView(new ArrayBuffer(n + (c ? 16 + 8 * c.rest.length : 0)));
+  const c = L.cover, n = 12 + 16 * L.sets.length, dv = new DataView(new ArrayBuffer(n + (c ? 16 + 8 * c.rest.length + (L.fc ? 4 : 0) : 0)));
   dv.setFloat32(0, L.hz, true); dv.setUint32(4, L.nKnobs, true); dv.setUint32(8, L.sets.length, true);
   L.sets.forEach((x, i) => { dv.setUint32(12 + 16 * i, x.index, true); dv.setFloat32(16 + 16 * i, x.safe, true); dv.setFloat32(20 + 16 * i, x.lo, true); dv.setFloat32(24 + 16 * i, x.hi, true); });
   if (c) {
     dv.setFloat32(n, c.seconds, true); dv.setUint32(n + 4, c.at, true); dv.setUint32(n + 8, c.is.reduce((m, v) => (m | (1 << v)) >>> 0, 0), true); dv.setUint32(n + 12, c.rest.length, true);
     c.rest.forEach((x, i) => { dv.setUint32(n + 16 + 8 * i, x.index, true); dv.setFloat32(n + 20 + 8 * i, x.value, true); });
+    if (L.fc) dv.setUint32(n + 16 + 8 * c.rest.length, ((L.fc.at << 24) | L.fc.is.reduce((m, v) => m | (1 << v), 0)) >>> 0, true);
   }
   return new Uint8Array(dv.buffer);
 }

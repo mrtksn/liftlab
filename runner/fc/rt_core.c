@@ -142,6 +142,7 @@ void rt_ctl(rt_core *R, int cmd, int arg) {
       if (R->act >= 0 && !R->stopped) { R->stopped = 1; panic(R, "stopped from the IDE%s", 0, 0); } break;
     case RT_CTL_TRACE: R->tr_left = arg < 1 ? 1 : arg > 100 ? 100 : arg; break;
     case RT_CTL_TRIG: R->tr_armed = arg != 0; break;
+    case RT_CTL_COVER: R->cover = (uint32_t)arg; break;
   }
 }
 
@@ -275,6 +276,13 @@ static const char *run(rt_core *R, int k, float dt, int debug, float *out, int *
   return 0;
 }
 
+/* Whether the program flies, by what it showed last (RT_CTL_COVER), and runs. */
+static int flies(const rt_core *R) {
+  const int at = (int)(R->cover >> 24);
+  if (!(R->cover & 0xffffffu) || R->act < 0 || R->panic || R->stopped || at >= R->n_show) return 0;
+  const float v = R->show[at]; const int k = v >= 0 && v < 24 ? (int)v : -1;
+  return k >= 0 && (float)k == v && (R->cover >> k & 1u);
+}
 static void step_begin(rt_core *R, double t) {
   R->t = t; R->step++;
   /* a program the link loaded */
@@ -283,14 +291,17 @@ static void step_begin(rt_core *R, double t) {
     RT_FENCE();
     const int s = pend - 1; R->pending = 0;
     if (R->act < 0 || R->stopped) {
-      R->act = s; R->cand = -1; R->stopped = 0; R->prog_id = R->img_id[s];
+      R->act = s; R->cand = -1; R->stopped = 0; R->prog_id = R->img_id[s]; R->cover = 0;
       say(R, R->panic ? "program started (still panicked: clear to send its outputs)%s" : "program started%s", 0, 0);
     } else {
       rn_transfer(&R->P[s], &R->P[R->act]); R->cand = s; R->shadow_t = 0;
       say(R, "the new program runs beside this one for a moment%s", 0, 0);
     }
   }
-  if (!R->panic && R->hb_s > 0 && R->t - R->knob_t > R->hb_s) panic(R, "panic%s: the knobs stopped coming (no link for %.1f s)", 0, R->t - R->knob_t);
+  const double quiet = R->t - R->knob_t; const int lost = !R->panic && R->hb_s > 0 && quiet > R->hb_s, alone = lost && quiet < RT_ALONE_S && flies(R);
+  if (alone && !R->alone) say(R, "no link for %s%.1f s: it flies, the program goes on", "", quiet);
+  R->alone = alone;
+  if (lost && !alone) panic(R, "panic%s: the knobs stopped coming (no link for %.1f s)", 0, R->t - R->knob_t);
 }
 static void step_body(rt_core *R, float dt);
 void rt_step(rt_core *R, const rt_sensors *S, float dt) { step_begin(R, S->t); fill_s(R, S); step_body(R, dt); }
@@ -328,7 +339,7 @@ static void step_body(rt_core *R, float dt) {
     const char *bad = run(R, R->cand, dt, 0, o2, &n2, s2, &ns2, &wp2);
     if (bad) { say(R, "the new program was rejected: %s (the old one runs on)", bad, 0); R->cand = -1; }
     else if ((R->shadow_t += dt) >= R->shadow_s) {
-      R->act = R->cand; R->cand = -1; R->prog_id = R->img_id[R->act]; say(R, "swapped: the new program runs%s", 0, 0);
+      R->act = R->cand; R->cand = -1; R->prog_id = R->img_id[R->act]; R->cover = 0; say(R, "swapped: the new program runs%s", 0, 0);
     }
   }
   /* the outputs */
@@ -341,7 +352,10 @@ static void step_body(rt_core *R, float dt) {
 
 void rt_took(rt_core *R, float took_s) {
   R->took_us = took_s * 1e6f;
-  if (took_s > 2 * R->period_s) { if (++R->late_n >= RT_LATE_N) panic(R, "panic%s: tick is too slow for the loop (%.0f us)", 0, took_s * 1e6); }
+  if (took_s > 2 * R->period_s) {
+    if (++R->late_n >= RT_LATE_N && flies(R)) { if (R->late_n == RT_LATE_N) say(R, "tick is too slow for the loop%s (%.0f us): it flies, the program goes on", "", took_s * 1e6); }
+    else if (R->late_n >= RT_LATE_N) panic(R, "panic%s: tick is too slow for the loop (%.0f us)", 0, took_s * 1e6);
+  }
   else R->late_n = 0;
 }
 

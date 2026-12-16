@@ -150,7 +150,7 @@ why, on the control itself. **Take off** while it still arms is refused and goes
 | 5 | flying | holds its height. The sticks fly it; with none, the Pi holds its place |
 | 6 | landing | down at `landSpeed` (0.35 m/s). Below `landSlowH`, or with no ToF reading, at `landSlow` (0.2 m/s). Back to 2 once it stands |
 | 7 | manual | the Manual throttle switch, from 2 |
-| 8 | the ESP32 lands it | the Pi lost sight of the ESP32 in flight (no telemetry for `fcStale`, 0.1 s), or the ESP32 lost the Pi. Back to 0 once it is down |
+| 8 | the ESP32 brings it down | the Pi lost sight of the ESP32 in flight (no telemetry for `fcQuiet`). Back in sight, it flies on. Back to 0 once it is down |
 
 The pulses `escStop`, `escMin` and `escMax` are the design's ESC settings (Computers → ESC configuration): changed in either place, both have them. Zero throttle sends the stop pulse, including during the initial hold and on unselected motors. Positive throttle uses the running range. The normalized motor graph displays both stop and the bottom of the running range as zero. Check the raw output pulses when diagnosing unexpected rotation.
 
@@ -171,7 +171,7 @@ Arming is refused, with the reason in the console and on the banner over the 3D 
 - Motor Test selected
 - the ESP32 not running its program, or no telemetry from it
 
-Panic, an output count other than four, or an IMU sample older than 50 ms: the ESP32 never starts a motor and says
+Panic, an output count other than the mixer's, or no IMU: the ESP32 never starts a motor and says
 why ("motors stopped: …"), and the Pi disarms ("the flight controller stopped the motors").
 
 Wait for armed idle before switching on **Take off** or **Manual**. If you switched either on during startup, turn it off and select it again after idle. Keep the other switch off. Manual checks the throttle when you select it. If the slider is above idle, lower it and switch Manual off and on again.
@@ -193,19 +193,29 @@ The Pi tells the ESP32 what to do with the motors through two knobs:
 The Pi sets 16 knobs, so any `dfb_pi` runs it (a newer one takes up to 32: [fc-runtime.md](fc-runtime.md)). Its gains go as `rollP` … `pitchD`; 0 means the sliders fly.
 Auto-tune's pushes are `tunePushR` and `tunePushP`; over 0, the relays swing.
 
-The ESP32 stops the motors at once, whatever the Pi asks, on any of these:
-- the Arm switch off. A held Motor Test is the exception, and its throttle is capped at the test slider's.
-- a panic, or not 4 outputs
-- the IMU quiet
-- tipping over: past `tiltAbort` for 0.1 s on the ground, past `crashTilt` for `crashTime` in flight
+## What stops the motors
 
-Stopped like that, it stays stopped until the Pi has seen it and asked for 0.
+A drone that falls is a broken drone. So what stops the motors depends on where it is.
 
-In flight it lands by itself if the Pi's program stops. It would also do so when the knobs stop coming for `linkLost`
-(0.5 s: the Pi itself, or its wire, gone), but the ESP32's own link watch (`rt_hb`, 0.5 s by default) stops the motors
-at that same moment: only with a longer `rt_hb` does it get to land. It holds level, comes down at `landSlow` on its own height estimate and the throttle it
-hovered on (`colTau`), and stops the motors once it is down. On the ground the same loss just stops the motors. Arm
-off still stops them at once while it lands itself.
+| | on the ground | in the air |
+|---|---|---|
+| Arm off, Stop (Esc), the program failing | stops | stops |
+| tipped over | past `tiltAbort` (29°) for `tipTime` (0.1 s) | only lying past `downTilt` (69°) and not turning for `downFor` (1 s): it is down |
+| no IMU | after `imuLost` (0.05 s) | after `imuFly` (3 s); it sinks gently meanwhile ([below](#staying-level)) |
+| no Pi | after `linkLost` (0.5 s) | never: it comes down by itself, and flies on when the Pi is back |
+| the page quiet | after half a second | never ([below](#when-the-page-goes-quiet)) |
+| can't lift | after `liftGiveUp` (1.5 s) at full throttle, back to idle | never: it pulls on. Pulled back down to the ground, it idles after `heldDown` (5 s) |
+| no height reading | never | never: it flies on the barometer |
+
+A held Motor Test is the one exception to Arm off, and its throttle is capped at the test slider's. Stopped on the ground,
+it stays stopped until the Pi has seen it and asked for 0.
+
+Coming down by itself, the ESP32 holds it level, at `landSlow` on its own height estimate and the throttle it hovered on
+(`colTau`), and stops the motors once it is down.
+
+That the Pi's silence doesn't stop it in the air needs the runtime to know that it flies: the panel's `cover`
+([fc-runtime.md](fc-runtime.md#panic)), and firmware from 2026-12-16 on. Older firmware stops the motors after `rt_hb`
+(0.5 s) without a word from the Pi.
 
 `mode` (the ESP32's) shows its side: 0 stopped, 2 motors on the ground, 3 lifting off, 4 flying, 6 landing by itself.
 
@@ -225,12 +235,11 @@ hovers where it is, for as long as it takes: the panel's `pi.cover`
   for your pack, 0 never) for `awayLowFor` (3 s), so that it comes down before the pack gives out. That needs something that
   measures the pack (`volts` shows it, 0: nothing does); without it, it hovers until the pack is empty and falls.
 - `awayLand` (0: never) lands it after that many seconds without the page.
-- During lift-off, before it has risen, it goes back to idle and stops. On the ground, and on the Manual throttle, a quiet
-  page stops the motors after about half a second.
+- During lift-off, before it has risen, it goes back to idle and stops. On the ground a quiet
+  page stops the motors after about half a second. On the Manual throttle in the air it comes down by itself.
 
 It holds its place on the downward camera's flow, which can't see where it started: it wanders slowly (about 0.3 m in
-200 s in the simulator). Where the camera can't see the floor well it only holds level and height, and drifts. With no height
-reading for `blindLand` s it lands, as ever.
+200 s in the simulator). Where the camera can't see the floor well it only holds level and height, and drifts.
 
 So closing the page or pulling the Wi-Fi doesn't stop a flying drone. Take off (off), Stop, Esc and Arm off do, while a page
 reaches the Pi.
@@ -240,21 +249,37 @@ reaches the Pi.
 The ToF can read wrongly for a moment, stop for a moment, or look at a chair instead of the floor. The height comes from it,
 the climb rate from the accelerometer:
 
-- A reading more than `rangeJump` (0.2 m) from where the accelerometer says the drone is doesn't count, until they have
-  said so for `rangeSure` (0.8 s). Then it is another floor: the height is from there on above that one, and the height it holds
+- It counts from `tofMin` (0.2 m). Closer, it reads the drone's own feet, or noise.
+- A reading more than `rangeStray` (0.12 m) from where the accelerometer says the drone is doesn't count until they have
+  said so for `rangeSoon` (0.25 s), one over `rangeJump` (0.2 m) for `rangeSure` (0.8 s). Then it is another floor: the height is from there on above that one, and the height it holds
   moves along, so the drone stays where it is. The console says "the rangefinder reads another floor (or wrongly)".
 - No reading moves the climb rate by more than `rangePull` (0.06 m) off would.
 - The height control takes the throttle down by at most what `pushDown` (4 m/s²) needs, about 40 % of the hover.
+
+- **Silent**, the barometer carries the height (`baroW`): it wanders by decimetres, and the drone with it. Silent over floor it doesn't
+  know, it climbs to see again, for `hushMost` (3 s) at most. It says so after `blindSay` (4 s) and flies on.
+- **Stuck or covered** (the cargo in front of it): at lift-off, a reading that stays what it was standing means "still on the ground",
+  until the barometer says it is `baroUp` (0.4 m) up. Then the barometer flies it.
+
+On the bench, with the accelerometer off by 0.6 m/s² as well: the sensor stuck at 8 cm, it goes up to 2.8 m at worst and comes back to 1.2; covered in
+flight, 1.8 and 0.9; none at all, 1.8 and 1.1 (asked for 0.8 m).
 
 Until 2026-12-10 half a second of readings 0.6 m too far was taken for a fast climb: the throttle went to 60 % of the hover,
 and the drone fell or, correcting, shot up.
 
 ## On a rope
 
-Asked to climb and not moving for `heldAfter` (1.5 s), it takes itself for held: it says so, stops pulling, and holds
-the height it has. Without that it would wind its throttle up against the rope, and Descend would take seconds to
-answer. Started hanging where the rangefinder already reads (over 0.5 m), its lowest height is `floorMin` above the floor,
-not above where it started. A rope that keeps it under 0.5 m keeps the rangefinder blind: it lands after `blindLand`.
+Held down by a rope, a cable's weight or a load, it **pulls on and stays up**, as high as that lets it:
+
+- Asked to climb and not climbing for `heldAfter` (1.5 s), it says "something holds it down". It pulls with up to `heldMost` (85 %) of the
+  throttle, so that the motors keep some to level it with; with all of it while it sinks.
+- It lets go: the throttle goes back to what it was before, so it doesn't shoot up.
+- More than it can carry: full throttle all the way down, and idle once it has stood there for `heldDown` (5 s).
+- Descend and Take off (off) work as always.
+
+Started hanging where the rangefinder already reads, its lowest height is `floorMin` above the floor, not above where it started.
+
+Until 2026-12-16 it took being held under 0.5 m for having lost its height, landed, and idled in the air.
 
 ## The space around it
 
@@ -290,7 +315,7 @@ floor near it, so it climbs before it is over a table it knows. `floorMax` count
 lower height wins. Landing goes below `floorMin`. With `followFloor` 1 the target is kept above the floor, otherwise above the start.
 
 It only looks down. A table it has never been over, and that no one told it of, it sees once it is over it: until then it may be
-nearer than `floorMin`. Too near for the ToF to read (silent over floor it doesn't know), it climbs, never past `floorMax`.
+nearer than `floorMin`. Too near for the ToF to read (silent over floor it doesn't know), it climbs, never past `floorMax`, for `hushMost` (3 s) at most.
 
 ### What the ground adds
 
@@ -329,8 +354,8 @@ match is, or why there is none.
 
 ## Lift-off
 
-The ToF reads nothing under `rangeMin` (0.5 m). The camera's flow is poor close to the floor. So the first half
-metre is flown on the IMU alone:
+The ToF says nothing useful under `tofMin` (0.2 m). The camera's flow is poor close to the floor. So the first 20 cm
+are flown on the IMU and the barometer:
 
 1. **Spool.** The throttle jumps to just under the hover: `spoolThr` (30 %) the first time, `spoolFrac` (75 %) of
    the hover learned last time after that. Then it rises at `liftRate` a second. Level is held, with no I
@@ -341,17 +366,17 @@ metre is flown on the IMU alone:
    `thrMax` (95 %) after `liftGiveUp` (1.5 s), it says "no lift-off" and goes back to idle.
 3. **Climb.** The climb runs on the hover just learned: height → climb rate → acceleration → throttle. Its height
    comes from the accelerometer along up, integrated from the ground. While standing it learned the accelerometer's
-   offset, at idle, so the motors' shaking is in it. It can't sink below where it stood. The barometer bounds the
+   offset, at idle, so the motors' shaking is in it. Their pull shifts it: while the ToF still
+   reads just what it did standing, it goes on learning. It can't sink below where it stood. The barometer bounds the
    drift, gently.
-4. **The ToF takes over.** The first good reading (over 0.5 m, tilt-corrected, delay-compensated) snaps the height
-   to it. For `rangeFast` (0.5 s) after that it is pulled hard (`hWFast`), then normally (`hW`). A reading far from
-   the estimate (`rangeJump`) is doubted until a few agree. The camera's flow needs a range too: the Pi's position
+4. **The ToF takes over.** The first good reading (over 0.2 m, tilt-corrected, delay-compensated) is the height
+   from there on. For `rangeFast` (0.5 s) after that it is pulled hard (`hWFast`), then normally (`hW`). A reading far from
+   the estimate (`rangeStray`) is doubted until a few agree. The camera's flow needs a range too: the Pi's position
    hold starts `holdAfter` (1 s) after the flow is good, at `minHeight` and up (`autoHold`).
 
 The sticks work all the way up. A drift seen during lift-off can be flown out with the move keys: until the Pi holds,
-they lean the drone directly. If the ToF never reads, or stops reading in flight, it says so after `blindLand` (4 s)
-without a height reading and lands on the accelerometer. Tilting past `tiltAbort` (29°) before it is off the ground
-(a leg caught, a motor not spinning) stops the motors. In flight the limit is `crashTilt` (57°) held for `crashTime`.
+they lean the drone directly. If the ToF never reads, or stops reading in flight, it says so after `blindSay` (4 s) and
+flies on ([above](#when-the-rangefinder-is-wrong)). What stops the motors meanwhile: [the table](#what-stops-the-motors).
 
 On the bench with the default settings, it leaves the ground about 1.5 s after Take off and reaches 0.8 m without
 overshoot (0.79 m, climbing at most 0.45 m/s). The second lift-off is quicker (about 1.1 s).
@@ -395,8 +420,12 @@ On the bench, on feet, set up as the real drone:
 Where the weight really sits shows on Ground → Telemetry → **Airframe** (`js/balance.js`): the middle of the motors' thrusts while
 it flies, also in a flight log played again. It moves from flight to flight when the battery does; a weak motor shows there too.
 
-**The IMU drops out?** A loose wire fails a reading now and then, more so once the motors shake it. The Pi sees each one: no Arm or
-Take off until `imuCalm` (5 s) after the last, and more than `imuDrops` (2) within about a second stop a lift-off, or land it.
+**The IMU drops out?** A loose wire fails a reading now and then, more so once the motors shake it.
+- On the ground: no Arm if it hasn't answered for `imuSure` (1 s), no Take off if more than `imuMiss` (2; 0: it never refuses) readings were missed since Arm.
+- In the air it flies on. For `imuHold` (0.02 s) it goes on pushing as it did, then it keeps the balance it had, until the next reading.
+- Silent for `imuDeaf` (0.1 s), it goes gently down on `imuSink` (92 %) of its throttle, and flies on as soon as it answers. After `imuFly` (3 s) the motors stop.
+
+On the bench, nose heavy and a motor weak: 300 ms without it tips it under 1°; gone for good at 0.8 m, it lands at 1.2 m/s (the motors off: 3.9).
 
 What it can't do: lift a corner that needs more than its motor has. It then stays down and says so ("too much on one side?").
 
@@ -487,23 +516,23 @@ I kept, level all the while.
 
 ## Testing it
 
-`node tools/test_flight_pi.js` flies it on the bench (`tools/flight_pi_bench.js`, with a ToF that reads only from
-0.5 m). It checks:
+`node tools/test_flight_pi.js` flies it on the bench (`tools/flight_pi_bench.js`, with a ToF that reads from
+0.12 m). It checks:
 - the sizes, and that the Pi sets at most 16 knobs
 - the motor test
 - calibration and arming refusals, and an Arm that comes with Run
 - each idle transition within one step of the Pi, never through a stop pulse
-- a stale IMU (the ESP32 never starts a motor)
+- a stale IMU (the ESP32 never starts a motor), and one that drops out in the air, for a moment or for good
 - the arming order and levels
 - lift-off, hold and the four sticks
 - the page quiet: short and long gaps, during lift-off, on the ground, on the manual throttle
-- a rope that holds it down, and a start in the air
+- a rope, a cable or a load that holds it down, and lets go; a start in the air
 - landing and a second lift-off
 - Arm off in flight
 - a drift corrected during lift-off
 - a drone too heavy to lift
-- no ToF at all
-- the Pi's program stopping, and the knobs stopping, in flight: the ESP32 lands by itself
+- no ToF at all, one that is stuck or covered, and the 14:39 flight's
+- the Pi's program stopping, and the knobs stopping, in flight, and the Pi dead: the ESP32 comes down by itself, and flies on when it is back
 - the rangefinder wrong, gone, or over a box or a table's edge (`rangeFault`)
 - position hold with late, noisy frames and a draught (`roughAir`), also with slow motors, a slow link and auto-tuned gains
 - the camera held up as on a real flight, gone, back, or mounted 90° off (`frameGate`, `cameraTurned`)

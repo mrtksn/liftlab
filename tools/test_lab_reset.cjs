@@ -31,7 +31,7 @@ try{
   await ask();await lab.click('#resetGo');await lab.waitForFunction(()=>JSON.parse(fcIde.P0().constants).awayLand===0);
   const r=await lab.evaluate(()=>({C:JSON.parse(fcIde.P0().constants),P:JSON.parse(fcIde.P0().panel),climb:fcIde.P0().files.climb,errors:rtCompile(fcIde.P0()).errors}));
   assert.deepStrictEqual([r.C.idle,r.C.armPeak,r.C.levelZ[0],r.C.stickLeash,'padSpeed' in r.C],[.2,1.3,.01,.2,false]);
-  assert(/heldAfter/.test(r.climb)&&r.P.pi.cover&&!r.errors.length,'the new functions and panel, and it compiles: '+JSON.stringify(r.errors));
+  assert(/heldAfter/.test(r.climb)&&r.P.pi.cover&&r.P.cover&&!r.errors.length,'the new functions and panel, and it compiles: '+JSON.stringify(r.errors));
   await ask();d=await dlg();assert(!d.go&&/already/.test(d.what),'reset once: nothing more to change: '+d.what);
   // the values too: it says so, and that the calibration goes
   await lab.click('#resetValues');d=await dlg();assert(d.go&&d.cal&&/Values reset: .*levelZ/.test(d.what),'it says which values go: '+d.what);
