@@ -544,6 +544,7 @@ button.tile:focus-visible{outline:var(--focus-width) solid var(--accent);outline
 .scal-pose-h small{color:var(--muted);flex:1}
 .scal-pose .hint{margin:var(--space-4) 0 0}
 .scal-got{font-family:var(--f-mono);font-size:var(--text-xs)}
+.cal-level{margin:var(--space-8) 0}
 .cal-step small.is-done{color:var(--good)}
 .cal-step small.is-bad{color:var(--warn)}
 .mcal-spin{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8) var(--space-14);margin:var(--space-8) 0}

@@ -36,6 +36,12 @@ const Calibration = (() => {
     const x = unit(f), y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
     return [...x, ...y, ...z];
   }
+  // The mount with the drone standing level as it is now, its front where it was: M the mount so far, acc [any unit] the
+  // accelerometer in the board's axes. null if that is so far off (45°) that the front can't be told.
+  function leveled(M, acc) {
+    if (!(tilt(M, acc) < 45)) return null;
+    const n = Math.hypot(...acc); return programMount({ levelZ: acc.map(x => x / n), levelX: M.slice(0, 3) });
+  }
   // The angle between two mounts [°]
   const between = (A, B) => Math.acos(Math.max(-1, Math.min(1, (A.reduce((t, x, i) => t + x * B[i], 0) - 1) / 2))) * 180 / Math.PI;
   // How far from level the design thinks the drone is [°], from the accelerometer in the board's axes
@@ -65,5 +71,5 @@ const Calibration = (() => {
   // What a place is called
   const place = m => { const r = Math.hypot(m.x, m.y) || 1, f = m.x / r > 0.38 ? 'front' : m.x / r < -0.38 ? 'rear' : '', s = m.y / r > 0.38 ? 'left' : m.y / r < -0.38 ? 'right' : ''; return [f, s].filter(Boolean).join(' ') || 'middle'; };
 
-  return { programMount, between, tilt, withConstants, levelValues, withBenchMount, motors, quad, place, transpose: T };
+  return { programMount, leveled, between, tilt, withConstants, levelValues, withBenchMount, motors, quad, place, transpose: T };
 })();

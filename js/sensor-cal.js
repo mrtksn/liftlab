@@ -143,16 +143,17 @@ const SensorCal = (() => {
   const raw = (acc, K) => acc.map((x, i) => x / (K.scale[i] * K.gain) + K.bias[i]);
   // The last HOLD seconds of samples ({ t [s], acc, gyro }, oldest first) as a pose: { acc, ready, steady, span }. The
   // hand's sway averages out; what may not be is turning on (the two halves apart), or shaking hard.
-  const HOLD = D.hold, HAND = { gyro: D.handTurn, acc: D.handShake, drift: D.handDrift };   // [s], [rad/s] and [m/s²] rms, [°]
-  function hold(samples) {
-    const end = samples.length ? samples[samples.length - 1].t : 0, w = samples.filter(q => end - q.t <= HOLD), n = w.length;
+  const HAND = { hold: D.hold, gyro: D.handTurn, acc: D.handShake, drift: D.handDrift }, HOLD = HAND.hold;   // [s], [rad/s] and [m/s²] rms, [°]
+  const STAND = { hold: D.stand, gyro: D.standTurn, acc: D.standShake, drift: D.standDrift };   // (the same, standing by itself)
+  function hold(samples, L = HAND) {
+    const end = samples.length ? samples[samples.length - 1].t : 0, w = samples.filter(q => end - q.t <= L.hold), n = w.length;
     if (n < 5) return { acc: null, ready: false, steady: true, span: 0 };
     const mean = (a, k) => [0, 1, 2].map(i => a.reduce((t, q) => t + q[k][i], 0) / a.length);
     const rms = (k, m) => Math.sqrt(w.reduce((t, q) => t + q[k].reduce((u, x, i) => u + (x - m[i]) ** 2, 0), 0) / n);
     const acc = mean(w, 'acc'), span = end - w[0].t, h = n >> 1, a = unit3(mean(w.slice(0, h), 'acc')), b = unit3(mean(w.slice(h), 'acc'));
-    const steady = rms('gyro', [0, 0, 0]) < HAND.gyro && rms('acc', acc) < HAND.acc && Math.acos(Math.max(-1, Math.min(1, dot3(a, b)))) * R2D < HAND.drift;
-    return { acc, steady, span, ready: steady && span >= HOLD * 0.9 };
+    const steady = rms('gyro', [0, 0, 0]) < L.gyro && rms('acc', acc) < L.acc && Math.acos(Math.max(-1, Math.min(1, dot3(a, b)))) * R2D < L.drift;
+    return { acc, steady, span, ready: steady && span >= L.hold * 0.9 };
   }
-  return { POSES, MIN_TILT, MAX_RES, HOLD, parseAnswer, parseShow, raw, hold, fitAccel, solve, check };
+  return { POSES, MIN_TILT, MAX_RES, HOLD, STAND, parseAnswer, parseShow, raw, hold, fitAccel, solve, check };
 })();
 if (typeof module !== 'undefined') module.exports = SensorCal;

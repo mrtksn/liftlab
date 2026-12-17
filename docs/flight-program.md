@@ -140,6 +140,9 @@ by itself: disarmed and still, press **Set level** on level ground, then lift th
 to it with them in its constants (the console says "keeping levelZ … on the drone"). The ESP32 keeps that program in
 flash, so the calibration lasts through restarts and reboots. The FC lab project gets the same constants.
 
+When only the level is off (the IMU board shifted), **Set as leveled** in Tuning → Calibration sets it in one press
+(docs/hardware-wiring.md).
+
 It changes only when you calibrate again. **Set level** on its own changes nothing yet: the calibration it has
 flies on until **Set nose up** completes the new one. A drone that was never calibrated refuses to arm with
 "calibrate first" (`phase` −2 or −1).

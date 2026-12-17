@@ -21,9 +21,10 @@ function calToProgram(values, mount) {
   return said + (r.drone === 'sent' ? ' and the one on the drone' : `; not on the drone yet (${r.drone}): send it from the FC lab`);
 }
 // The IMU's mount (board → body), with its offsets and gains if they were measured. What else took it, or ''.
-function calSetMount(M, cal, fromProgram) {
+// from: the mount it was measured from, its front the same: what is against the front stays, unless the design had another.
+function calSetMount(M, cal, fromProgram, from) {
   const c = scalImu(); if (!c) return '';
-  const moved = !c.known || Calibration.between(knownMount(c), M) > 5;
+  const moved = !c.known || Calibration.between(knownMount(c), from || M) > 5;
   c.mount = eulerFromR(m3m(m3T(poseOf(c, restAngle).R), M)).map(x => +x.toFixed(2) || 0); c.known = true;
   edited(c, 'mount');
   editWiring(w => {
@@ -113,7 +114,7 @@ const calFlow = () => { const C = computers(); return sensorsOf('flow').find(c =
 const calWhen = t => t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
 // Each step's state: [text, done, trouble]
 function calState() {
-  const P = computers().wiring?.parts || {}, imu = scalImu(), flow = calFlow(), mag = calCompass(), ms = actuators(), apart = imu ? fcalApart() : 0;
+  const P = computers().wiring?.parts || {}, imu = scalImu(), flow = calFlow(), mag = calCompass(), ms = actuators(), apart = imu && !levelTry() ? fcalApart() : 0;   // (a level being tried: it is apart until Save)
   const imuAt = imu && (P[imu.id]?.cal?.at || P[imu.id]?.mountAt), spots = ms.length > 1 && ms.every(m => P[m.id]?.spotAt), turn = flow && P[flow.id]?.turnAt;
   return {
     imu: !imu ? ['no IMU'] : apart ? [`${apart.toFixed(0)}° off the program's`, false, true] : imuAt ? ['✓ ' + calWhen(imuAt), true] : ['not measured'],
@@ -135,7 +136,7 @@ function calSectionEl() {
   CAL.cards = new Map();
   CAL.sec = UI.section({ class: 'sec', id: 'calSec' }, el('h2', {}, document.createTextNode('Calibration '), el('small', { id: 'calSecCount' })),
     el('p', { class: 'hint', text: 'Measure the drone instead of typing it in. Results go into the design, its program and the simulator. In order.' }),
-    el('div', { id: 'calCards' }), el('div', { id: 'calProgram' }), el('div', { id: 'calUpload' }),
+    levelEl(), el('div', { id: 'calCards' }), el('div', { id: 'calProgram' }), el('div', { id: 'calUpload' }),
     UI.details({ class: 'fold', title: [el('span', { text: 'What still needs a ruler and a scale' })] },
       el('p', { class: 'hint', text: 'Turning the drone by hand shows directions exactly, but not distances: a part 2 cm further out changes the readings less than the hand\'s own sway. So the motors\' spacing, where the sensors sit and the weight stay in Airframe, measured with a ruler and a scale.' })));
   return CAL.sec;
@@ -163,7 +164,7 @@ function calCardsSync() {
 }
 function calRender() {
   if (!$('#calUpload')) return;
-  calCardsSync();
+  calCardsSync(); levelRender();
   for (const x of CAL.cards.values()) {
     const S = x.proc ? x.proc.state() : x.state();
     setText(x.sum, S[0]); x.sum.classList.toggle('is-done', !!S[1]); x.sum.classList.toggle('is-bad', !!S[2]);

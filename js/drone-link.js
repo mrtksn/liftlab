@@ -453,8 +453,8 @@ function dlMissing(id, total, bits) { const P = DL.UP; if (P && !P.done && id ==
 // Why the link in use doesn't take programs and flight logs, or ''
 const dlFilesWhy = () => dlLink().files ? '' : `${LINK_KINDS[dlLink().kind].label} is set not to carry programs and flight logs (Ground → Links)`;
 // A program onto the drone from this page (the FC lab sends its own): snap, the project to send; why, what the
-// console says it was for. '' when it started, else why not. The ESP32 keeps it in flash (and the Pi its part).
-function dlSendProgram(snap, why) {
+// console says it was for; apart: not into the design (level-set.js). '' when it started, else why not. The ESP32 keeps it in flash (and the Pi its part).
+function dlSendProgram(snap, why, apart) {
   if (!droneOn()) return 'not connected to the drone';
   if (DL.U && !DL.U.done) return 'a program is still on its way';
   { const why = dlFilesWhy(); if (why) return why; }
@@ -467,7 +467,7 @@ function dlSendProgram(snap, why) {
   const up = rtUpload(img, dv.img); if (DL.size && up.length > DL.size.img) return `the program and its drivers are ${up.length} bytes; this ESP32 takes ${DL.size.img}`;
   const f = DL.rt && DL.rt.tel;
   DL.U = { id: (Math.random() * 0xffffffff) >>> 0, img: up, piece: (DL.info && DL.info.piece) || 1024, tries: 0, done: false, t: dlNow(),
-           snap, C: prog.C, pi, prog: prog.id, prog0: f ? f[DL_T.PROG] | 0 : 0, why };
+           snap, C: prog.C, pi, prog: prog.id, prog0: f ? f[DL_T.PROG] | 0 : 0, why, apart };
   dlPieces(null); dlGo();
   const U = DL.U; U.takes = dlTakes(U.img.length);
   U.timer = setInterval(() => {
@@ -486,12 +486,12 @@ function dlKeepInDesign(snap) {
   try { if (localStorage.getItem(`fcide.ll.${id}.base`) !== null) localStorage.setItem(`fcide.ll.${id}.base`, JSON.stringify(dlKey(snap))); } catch (e) {}
   globalThis.liftlabConsole?.write('info', 'Drone link', 'saved to the design too: the simulator flies it after you disconnect');
 }
-function dlTook(U) { if (U.took) return; U.took = true; dlSent(U.snap); dlKeepInDesign(U.snap); }
+function dlTook(U) { if (U.took) return; U.took = true; dlSent(U.snap); if (!U.apart) dlKeepInDesign(U.snap); }
 // It runs the program sent: LiftLab drives it, and the Pi's part follows
 function dlUploadRuns(U) {
   dlTook(U);
   U.done = true; clearInterval(U.timer); DL.say = 'the drone has the program: Run when ready'; DL.sayBad = false;
-  if (U.why) globalThis.liftlabConsole?.write('info', 'Drone link', `${U.why}: the drone has it, kept through a restart`);
+  if (U.why) globalThis.liftlabConsole?.write('info', 'Drone link', `${U.why}: the drone has it${U.apart ? '' : ', kept through a restart'}`);
   setTimeout(() => dlSendPi(U), 100);
 }
 function dlUploadHears(type, s) {

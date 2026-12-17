@@ -118,6 +118,15 @@ firmware with wiring version 20.
 
 ### Motors, optical flow and the compass
 
+**Set as leveled**, at the top of **Tuning → Calibration**, is the quick one: stand the drone on something flat, motors
+off, and press it. The way it stands is its level at once (the program on the drone, both parts, goes back onto it with
+the new `levelZ` and `levelX`); its front and the accelerometer's calibration stay. The level is the drone's body's, so on
+a slope the flight program knows how far it leans and levels itself as it lifts off. **Save** puts it into the design and
+keeps it on the drone, through restarts. **Cancel** goes back to the level from before, and so does a restart of the drone
+before Save: the ESP32 has the new one in its flash by then, so it is LiftLab that puts the old one back once it is
+connected. It needs a program that knows its front already (step 1 done once), and a level less than 45° from the one it
+had. (`js/level-set.js`; `tools/test_level_set.cjs`)
+
 **Tuning → Calibration** has four steps, in order. The front is the side lifted in step 1, for all of them.
 
 1. **Which way is up and forward**: the sensor calibration above.
