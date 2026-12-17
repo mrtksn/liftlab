@@ -32,6 +32,7 @@ function calSetMount(M, cal, fromProgram, from) {
     if (moved) for (const f of sensorsOf('flow')) if (w.parts[f.id]) delete w.parts[f.id].turnAt;   // (its angle is against the front: measure it again)
   }, c.id);
   const said = fromProgram ? '' : calToProgram(Calibration.levelValues(M), M);
+  if (!fromProgram && droneOn()) levelFollow();   // (it flies by it only from a fresh memory: level-set.js)
   calRender(); return said;
 }
 // The program on the drone calibrated itself (Set level, Set nose up): the design's IMU sits that way too (software.js)

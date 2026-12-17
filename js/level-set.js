@@ -47,11 +47,38 @@ async function levelSend(snap, id, why) {
   const pi0 = DL.UP, no = dlSendProgram(snap, why, true); if (no) return no;
   const U = DL.U; await levelWait(() => U.done, 60);
   if (!await levelWait(() => levelOn() === id, 3)) return DL.sayBad ? DL.say : 'the drone didn\'t take it';
-  if (!U.pi) return '';
+  if (!U.pi) return levelFresh(snap);
   const n0 = DL.saidN; let said = '';
   await levelWait(() => { if (!said) { const k = Math.min(DL.said.length, DL.saidN - n0); said = DL.said.slice(DL.said.length - k).findLast(s => /^pi program:/.test(s)) || ''; } return said || (DL.UP && DL.UP !== pi0 && DL.UP.done); }, 15);
   if (!(DL.UP && DL.UP !== pi0 && DL.UP.done)) return 'the Pi didn\'t take its part';
-  return /^pi program: (?!\d+ bytes loaded)/.test(said) ? said : '';
+  return /^pi program: (?!\d+ bytes loaded)/.test(said) ? said : levelFresh(snap);
+}
+// A program sent takes over the memory of the one before, and the level is in it: only a fresh memory takes the level of
+// its constants (RT_CTL_RESTART, both parts; on the ground, the motors off). Then the lean the drone itself shows must be
+// what its accelerometer says against that level: '' once it is, else what went wrong.
+function levelOff(snap) {   // how far apart the two are now [°], or null: it shows none
+  const f = levelTel(), R = DL.rt, M = Calibration.programMount(snap.constants), map = R?.C.panel.attitude; if (!f || !M || !map) return null;
+  const at = DL_T.S + DL_SN + (f[DL_T.NOUT] | 0), its = rtShownAttitude(R.C.panel.show.map((n, i) => [n, f[at + i]]), map); if (!its) return null;
+  const r = its.roll / R2D, p = its.pitch / R2D, a = m3v(M, Array.from(f.subarray(DL_T.S + 4, DL_T.S + 7))), n = Math.hypot(...a);
+  return Math.acos(clamp((-Math.sin(p) * a[0] + Math.cos(p) * Math.sin(r) * a[1] + Math.cos(p) * Math.cos(r) * a[2]) / n, -1, 1)) * R2D;
+}
+async function levelFresh(snap) {
+  const shows = !!DL.rt.C.panel.attitude && !!Calibration.programMount(snap.constants); let off = null;
+  for (let k = 0; k < 4; k++) {   // (one frame: it may be lost)
+    if (levelSpins()) return 'the motors are on';
+    const t = dlNow(); dlCtl(3);
+    if (!shows) { await levelWait(() => false, 0.2); if (k) return ''; continue; }
+    if (await levelWait(() => { if (DL.telT < t + 0.3) return false; off = levelOff(snap); return off != null && off < 1.5; }, 2)) return '';
+  }
+  return off == null ? 'the drone shows no lean' : `the drone shows a lean ${off.toFixed(0)}° off it`;
+}
+// After a calibration elsewhere put a level on the drone (calibration-ui.js calSetMount)
+async function levelFollow() {
+  const U = DL.U, pi0 = DL.UP; if (!U || U.done) return;
+  await levelWait(() => U.done, 60); if (levelOn() !== U.prog) return;
+  if (U.pi) await levelWait(() => DL.UP && DL.UP !== pi0 && DL.UP.done, 15);
+  const no = await levelFresh(U.snap);
+  if (no) globalThis.liftlabConsole?.write('warning', 'Calibration', `the drone doesn't fly by the new level yet: ${no}. Restart the ESP32 before you fly`);
 }
 // A second of the drone standing still, from its telemetry (as its program reads it): { acc [m/s²] } or { why }
 async function levelRead() {
@@ -83,8 +110,8 @@ const levelSet = () => levelDo('set', async () => {
     levelKeep({ id: prog.id, was, wasId, M, M0, from, design: liftlabLab.selectedId(), t: DL.rt.tel[DL_T.TIME] });   // (before it goes: the page may close meanwhile)
     const no = await levelSend(snap, prog.id, 'a new level, not saved yet');
     if (no) { if (levelOn() !== prog.id) levelKeep(before); return [`${levelOn() === prog.id ? 'Only partly set' : 'Not set'}: ${no}.`, 'bad']; }
-  }
-  return ['', ''];
+  } else { const no = await levelFresh(snap); if (no) return [`Not set: ${no}.`, 'bad']; }   // (the program has it already; its memory may not)
+  return levelTry() ? ['', ''] : ['Leveled, as it was saved.', 'good'];
 });
 // The program from before the try
 async function levelUndo(r, why) {
