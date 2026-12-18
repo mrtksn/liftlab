@@ -4,7 +4,7 @@
 function initSectionNavigation(root){
   if(root.dataset.sectionNav)return;root.dataset.sectionNav='1';
   const tabs=root.querySelector(':scope > .tabs'),panes=()=>[...root.querySelectorAll(':scope > [role="tabpanel"]')];
-  const nav=el('nav',{class:'section-nav','aria-label':'Sections in this tab'}),menu=UI.details({class:'section-jump',title:''}),summary=menu.querySelector('summary'),links=el('div',{class:'section-links'}),current=el('span',{class:'section-current'}),previous=el('a',{class:'section-neighbor section-previous'}),next=el('a',{class:'section-neighbor section-next'});
+  const nav=el('nav',{class:'section-nav','aria-label':'Sections in this tab'}),menu=UI.details({class:'section-jump',title:''}),summary=menu.querySelector('summary'),links=el('div',{class:'section-links ui-pop'}),current=el('span',{class:'section-current'}),previous=el('a',{class:'section-neighbor section-previous'}),next=el('a',{class:'section-neighbor section-next'});
   summary.append(current);menu.append(links);nav.append(previous,menu,next);tabs.after(nav);
   let sections=[],activePane=null,activeIndex=0,frame=0,nextId=0,refreshNeeded=true;
   const headingSelector='.sec > h2, .hw-group > h3, .ai-view h2, .ai-view h3';

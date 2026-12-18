@@ -59,8 +59,8 @@ function seedSnapsRender() {
     const what = `${({ open: 'Open field', parkour: 'Parkour city', city: 'Full-scale city' })[s.terrain?.kind] || ''} · wind ${(+s.environment?.wind || 0).toFixed(1)} m/s · turbulence ${(+s.environment?.turb || 0).toFixed(2)}`;
     return el('li', { class: 'seed-snap' },
       el('span', { class: 'seed-snap-name' }, el('b', { text: s.name }), el('small', { text: what })),
-      UI.button({ class: 'btn btn-sm', title: 'Use these seeds, map layout and environment, and start every flight again', onclick: () => seedSnapLoad(i) }, 'Load'),
-      UI.button({ class: 'btn icon btn-sm', 'aria-label': 'Delete ' + s.name, title: 'Delete', onclick: () => { seedSnaps.splice(i, 1); saveList(SEEDS_LS, seedSnaps); seedSnapsRender(); } }, '×'));
+      UI.button({ class: 'btn sm', title: 'Use these seeds, map layout and environment, and start every flight again', onclick: () => seedSnapLoad(i) }, 'Load'),
+      UI.button({ class: 'btn icon sm', 'aria-label': 'Delete ' + s.name, title: 'Delete', onclick: () => { seedSnaps.splice(i, 1); saveList(SEEDS_LS, seedSnaps); seedSnapsRender(); } }, '×'));
   }));
   $('#seedSnapsEmpty').hidden = seedSnaps.length > 0;
 }

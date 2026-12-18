@@ -28,7 +28,7 @@ function cargoBarBuild() {
   ls.forEach((l, i) => {
     const b = UI.button( { type: 'button', class: 'btn cargo-btn', 'data-latch': String(i) },
       el('span', { class: 'cg-name', text: l.name }), el('span', { class: 'cg-state' }),
-      el('span', { class: 'cg-meter', 'aria-hidden': 'true' }, el('i')), el('kbd', { text: 'G' }));
+      el('span', { class: 'cg-meter ui-meter', 'aria-hidden': 'true' }, el('i')), el('kbd', { text: 'G' }));
     b.addEventListener('mousedown', e => e.preventDefault());   // (the keyboard stays with the view)
     b.addEventListener('click', () => userAction('cargo', i));
     box.append(b);

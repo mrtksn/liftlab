@@ -1,6 +1,6 @@
 # LiftLab
 
-Repository: [mrtksn/liftlab](https://github.com/mrtksn/liftlab). Live at <https://mrtksn.github.io/liftlab/>.
+Repository: [mrtksn/liftlab](https://github.com/mrtksn/liftlab). Live at <https://liftlab.fly/app> (and <https://mrtksn.github.io/liftlab/>).
 
 Design a drone, fly it in a 3D simulator, and fly the real one with the same program. You attach motors, servo joints, rigid masses, masses on cables and sensors, anything on anything; the airframe check says whether the layout can hover and how much control is left on each axis. A **program** in C-like formulas flies it. The simulator runs that program through the same runtime as the drone's ESP32 and Raspberry Pi.
 

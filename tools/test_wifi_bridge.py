@@ -53,8 +53,8 @@ def main():
     threading.Thread(target=B.serve_forever, daemon=True).start()
     try:
         # origins, and the one path
-        assert W.origin_ok('https://mrtksn.github.io') and W.origin_ok('http://localhost:8765') and W.origin_ok('http://127.0.0.1') and W.origin_ok('null')
-        assert not W.origin_ok('https://evil.example') and not W.origin_ok('http://localhost.evil.example') and not W.origin_ok(None)
+        assert W.origin_ok('https://liftlab.fly') and W.origin_ok('https://mrtksn.github.io') and W.origin_ok('http://localhost:8765') and W.origin_ok('http://127.0.0.1') and W.origin_ok('null')
+        assert not W.origin_ok('https://evil.example') and not W.origin_ok('https://liftlab.fly.evil.example') and not W.origin_ok('http://localhost.evil.example') and not W.origin_ok(None)
         for origin in ('https://evil.example', None): _, st = ws_connect(B.port, origin, '/lab'); assert ' 403 ' in st, st
         _, st = ws_connect(B.port); assert ' 101 ' not in st, st
         print('origins: LiftLab, local pages and --origin allowed; others, and other paths, refused')

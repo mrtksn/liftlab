@@ -177,7 +177,7 @@ function recordDisplay(host,data,config={},save=()=>{}){
     [xmin,xmax]=bounds('x',xmin,xmax);[ymin,ymax]=bounds('y',ymin,ymax);
     if(xmin>xmax||ymin>ymax){content.textContent='Each axis minimum must be below its maximum.';return;}
     const ctx=plot.getContext('2d');ctx.save();ctx.beginPath();ctx.rect(64,10,728,125);ctx.clip();
-    ctx.strokeStyle=ctx.fillStyle=tone('--accent');ctx.lineWidth=2;ctx.beginPath();
+    ctx.strokeStyle=ctx.fillStyle=tone('--mark');ctx.lineWidth=2;ctx.beginPath();
     let connected=false;
     for(const [a,b] of xy){
       if(!Number.isFinite(a)||!Number.isFinite(b)){connected=false;continue;}

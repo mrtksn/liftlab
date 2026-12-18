@@ -97,7 +97,7 @@ function renderCompassCal() {
   if (ccal.msg) box.append(el('p', { class: 'ui-status' + (ccal.tone ? ' ' + (ccal.tone === 'ok' ? 'good' : ccal.tone) : ''), role: 'status', text: ccal.msg }));
   if (r && Number.isFinite(r.after)) {
     const row = (k, v) => el('tr', {}, el('th', { text: k }), el('td', { text: v }));
-    box.append(el('table', { class: 'ccal-res' },
+    box.append(el('table', { class: 'ccal-res ui-table' },
       row('Headings off the gyro', `${r.before.toFixed(1)}° → ${r.after.toFixed(1)}°`),
       row('The drone\'s own field', `${Math.hypot(...r.centre).toFixed(1)} µT`),
       row('Tilted against the design', `${r.tilt.toFixed(1)}°`),

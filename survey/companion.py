@@ -1,13 +1,13 @@
 """Which web pages may use this computer's survey server (server.py, LiftLab's companion).
 
 The server listens on 127.0.0.1 only. Pages it serves itself use it, as do LiftLab's site (its Room Survey dialog
-loads survey/index.html from GitHub Pages and names this server with ?companion=), LiftLab from a local web server
+loads survey/index.html from its own address and names this server with ?companion=), LiftLab from a local web server
 (http://localhost or 127.0.0.1, any port), and any origin added with --origin. Other sites get no CORS headers, so a
 browser keeps them from reading anything, and their POSTs are refused. A page opened as a file (Origin "null") is not
 accepted: sandboxed frames on any site send that origin too.
 """
 
-LIFTLAB_ORIGINS = ("https://mrtksn.github.io",)
+LIFTLAB_ORIGINS = ("https://liftlab.fly", "https://mrtksn.github.io")
 LOCAL_HOSTS = ("http://localhost", "http://127.0.0.1", "http://[::1]")
 
 

@@ -2,6 +2,10 @@
 
 LiftLab uses native DOM components in `js/ui-components.js`. Both tab bars are instances of one component, configured in `js/ui-shell.js`. Feature modules supply content and callbacks; components own labeling and common interaction. CSS components own appearance. Simulation, formulas, board runtime and agent tools remain separate.
 
+The look is liftlab.fly's, which comes from appwared.com: black and white with greys between, the system's font, square corners, hairlines, no shadows, sentence case, weight 500 at most. The interface has no colour of its own, so a colour always means something: a force, a part, a source, a state. Light and dark follow the system.
+
+**To change how something looks everywhere, change it once:** a colour, size or corner in `css/tokens.css`, a button, field, menu or notice in `css/components.css`. Open `tools/components.html` to see every component in every state, in light and dark.
+
 No React, Tailwind or bundler is required. Native controls preserve browser keyboard behavior, while live readouts update existing nodes instead of rebuilding a component tree.
 
 ## Where to change the design
@@ -10,7 +14,11 @@ No React, Tailwind or bundler is required. Native controls preserve browser keyb
 |---|---|
 | `css/tokens.css` | Both palettes, semantic colors, fonts, type sizes, spacing/density, radii and focus settings |
 | `css/base.css` | Document defaults and resets |
-| `css/components.css` | Shared tabs, buttons, segmented controls, fields, cards, menus, disclosures and status styles |
+| `css/components.css` | The component library: each component drawn once (below) |
+| `css/charts.css` | Charts, the airframe from above and the motor test, for the Flight tab and the FC lab |
+| `css/pages/` | The FC lab's own layout and the console |
+| `tools/components.html` | The gallery: every component, in its states |
+| `tools/test_design_tokens.js` | The check: no colour, type size, corner or shadow outside the tokens, no unknown token, no component missing from the gallery |
 | `css/features.css` | Simulator layouts and feature states, including pilot pads, formula editors and wiring overview |
 | `css/layout.css` | Responsive arrangements and reduced-motion rules |
 | `css/style.css` | Entry point importing these files in order |
@@ -18,9 +26,29 @@ No React, Tailwind or bundler is required. Native controls preserve browser keyb
 | `js/ui-shell.js` | Editor/readout tab data and feature callbacks |
 | `js/section-nav.js` | Shared section navigation for both scrolling panels |
 
-Change `--palette-accent-light` and `--palette-accent-dark` to recolor selection, primary actions and focus throughout the app. Change radius and font tokens to restyle common elements. `--density` scales spacing; fixed dimensions for the 3D view and flight pads stay in layout rules. Source badges and 3D visualization colors also use theme tokens. Keep palette literals in the token file and reference semantic variables elsewhere.
+Each colour is a pair, `--palette-NAME-light` and `--palette-NAME-dark`, used as `--NAME`. `--accent` is the interface's black (white in the dark): primary actions, the chosen one. `--mark` is the blue of what is picked or aimed at in the 3D view and the charts, `--thrust` the force. Change radius and font tokens to restyle common elements. `--density` scales spacing; fixed dimensions for the 3D view and flight pads stay in layout rules. Source badges and 3D visualization colors also use theme tokens. Keep palette literals in the token file and reference semantic variables elsewhere.
 
 The system theme is automatic. A host can set `data-theme="light"` or `data-theme="dark"` on the document root to override it; removing the attribute restores system behavior.
+
+## The components
+
+An element has its component's class and, beside it, its feature's: `class="dock-menu ui-pop"`. The component draws it, the feature places it.
+
+| For | Class |
+|---|---|
+| Button | `.btn` with `.primary`, `.danger`, `.sm`, `.xs`, `.icon`, `.tog` (on/off); `.icon-btn`, `.ui-link` |
+| One of a few | `.seg` with `-sm`, `-xs`, `-fill`, `-speed`, `-text`; `.ui-option` for a row |
+| Tabs | `.ui-tabs` / `.ui-tab`, `.lab-tabs` |
+| Text | `.ui-heading`, `.ui-label`, `.hint`, `.steady` (keeps its room while its words change) |
+| Fields | `.ui-field`, `.ui-control`, `.field` (a number with its slider), `.check`, `.code`, `.ui-output` |
+| Frames | `.panel`, `.sec`, `.ui-card`, `.fold` (opens with +) |
+| What floats | `.ui-pop` (a menu) with `.ui-menu-head` and `.ui-menu-item`, `.ui-float` (over the view), `.ui-dialog` |
+| Marks | `.ui-tag` (a kind; its colour in `--tag`), `.ui-chip`, `.count`, `.ui-dot`, `.ui-meter` |
+| Lists | `.kv`, `.ui-table` |
+| Notes | `.ui-notice` and `.ui-status` with `.good`, `.warn`, `.bad` |
+| The program's controls | `.rt-press`, `.ui-switch`, `.ui-keep`, `.ack` |
+
+A new component goes in `css/components.css` and in the gallery. `tools/esc-control` and `tools/pi-bench` are pages with their own servers; their styles repeat the tokens they need.
 
 ## Component patterns
 

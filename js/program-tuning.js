@@ -154,7 +154,7 @@ function knobSaveAt(k, value) {
 }
 // Its indicator, beside the control (software-ui.js swKnobRow): saved (where the program starts it) or changed, with Save
 function knobKeepMark(k) {
-  const b = UI.button({ class: 'rt-keep', type: 'button', 'data-keep': k.name, 'data-state': 'saved' }, el('span', { class: 'rt-keep-lbl', text: 'Saved' }));
+  const b = UI.button({ class: 'rt-keep ui-keep', type: 'button', 'data-keep': k.name, 'data-state': 'saved' }, el('span', { class: 'rt-keep-lbl', text: 'Saved' }));
   b.addEventListener('click', () => { if (b.dataset.state === 'changed') knobSave(k.name); });
   return b;
 }
@@ -222,9 +222,9 @@ function tuningFilters(R) {
 const STEADY_HZ = [30, 160], STEADY_NOISE = 0.4;
 function tuningSteadyBuild() {
   const cell = (k, what) => el('td', { 'data-at': k + what });
-  const bar = (k, what, ...over) => el('td', {}, el('span', { class: 'tune-bar-in', 'data-at': k + what }, el('i', {}), ...over), el('output', { 'data-at': k + what + 'Say' }));
+  const bar = (k, what, ...over) => el('td', {}, el('span', { class: 'tune-bar-in ui-meter', 'data-at': k + what }, el('i', {}), ...over), el('output', { 'data-at': k + what + 'Say' }));
   return el('div', { class: 'tune-steady', id: 'tuneSteady' },
-    el('div', { class: 'tune-steady-hz' }, el('span', { text: 'Low-pass' }), el('span', { class: 'tune-bar-in', 'data-at': 'hz' }, el('i', {})), el('output', { 'data-at': 'hzSay' })),
+    el('div', { class: 'tune-steady-hz' }, el('span', { text: 'Low-pass' }), el('span', { class: 'tune-bar-in ui-meter', 'data-at': 'hz' }, el('i', {})), el('output', { 'data-at': 'hzSay' })),
     el('table', {}, el('thead', {}, el('tr', {}, el('th', {}), el('th', { scope: 'col', text: 'Noise', title: 'How much the gyro shakes [rad/s]: raw, and after the filters' }), el('th', { scope: 'col', text: 'Answers in', title: 'From a push of the motors to the turn, and how surely that is known' }), el('th', { scope: 'col', text: 'Gains', title: 'What that delay leaves of the sliders\' P, I and D' }))),
       el('tbody', {}, ...['Roll', 'Pitch'].map((n, k) => el('tr', {}, el('th', { scope: 'row', text: n }), bar(k, 'noise', el('b', {})), cell(k, 'late'), bar(k, 'cap'))))));
 }
@@ -271,18 +271,18 @@ function tuningFigure(R, now) {
   g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = css('--muted');
   for (const f of [100, 200, 300, 400]) g.fillText(String(f), X(f), H - 5); g.textAlign = 'right'; g.fillText('Hz', W - P.r, H - 5);
   // the notch: the band it takes out
-  if (F.notch >= 50) { const w = F.width ?? 50; g.fillStyle = css('--accent-soft'); g.fillRect(X(Math.max(0, F.notch - w / 2)), P.t, w / 500 * pw, ph); }
+  if (F.notch >= 50) { const w = F.width ?? 50; g.fillStyle = css('--line'); g.fillRect(X(Math.max(0, F.notch - w / 2)), P.t, w / 500 * pw, ph); }
   const line = (of, color, dash) => { g.strokeStyle = css(color); g.lineWidth = 1.75; g.setLineDash(dash || []); g.lineJoin = 'round'; g.beginPath(); ids.forEach((i, n) => { const y = Y(S.size[i] * of(S.hz[i])); if (n) g.lineTo(X(S.hz[i]), y); else g.moveTo(X(S.hz[i]), y); }); g.stroke(); g.setLineDash([]); };
   document.getElementById('tuneVibD').hidden = !D;
   const say = document.getElementById('tuneVibSay'), at = document.getElementById('tuneVibAt'), todo = document.getElementById('tuneVibDo');
   const late = GyroSpectrum.delay(F, rate), lateD = GyroSpectrum.delay(F, rate, true), cost = (follows ? live ? `The notch follows the motors: it is at ${live.toFixed(0)} Hz now. ` : 'The notch follows the motors while the program runs. ' : '') + `The filters make the answer ${late.toFixed(1)} ms late${D ? `, D ${lateD.toFixed(1)} ms` : ''}.`;
   if (!S) { setText(at, ''); setText(say, (recording ? 'Recording… ' : TUNE_UI.rec ? 'Too much of the recording was lost on the link: record again. ' : 'Press Record vibration in a steady hover, or with a motor test running: two seconds, and nothing changes in the flight. ') + cost); todo.textContent = ''; todo.dataset.key = ''; return; }
-  line(() => 1, '--muted'); line(f => GyroSpectrum.left(F, f, rate), '--accent'); if (D) line(f => GyroSpectrum.left(F, f, rate, true), '--ink', [4, 3]);
+  line(() => 1, '--muted'); line(f => GyroSpectrum.left(F, f, rate), '--mark'); if (D) line(f => GyroSpectrum.left(F, f, rate, true), '--ink', [4, 3]);
   const p = GyroSpectrum.peak(S), near = f => ids.reduce((a, i) => Math.abs(S.hz[i] - f) < Math.abs(S.hz[a] - f) ? i : a, ids[0]), says = i => { const f = S.hz[i], v = S.size[i]; return `${f.toFixed(0)} Hz: ${v.toFixed(1)} °/s, ${(v * GyroSpectrum.left(F, f, rate)).toFixed(1)} after the filters${D ? `, ${(v * GyroSpectrum.left(F, f, rate, true)).toFixed(1)} for D` : ''}`; };
   const i = TUNE_UI.hover != null ? near(TUNE_UI.hover) : null;
   if (i != null) {
     const x = Math.round(X(S.hz[i])) + 0.5; g.strokeStyle = css('--ink-2'); g.lineWidth = 1; g.globalAlpha = 0.6; g.beginPath(); g.moveTo(x, P.t); g.lineTo(x, P.t + ph); g.stroke(); g.globalAlpha = 1;
-    for (const [v, c] of [[S.size[i], '--muted'], [S.size[i] * GyroSpectrum.left(F, S.hz[i], rate), '--accent']]) { g.beginPath(); g.arc(x, Y(v), 4, 0, 2 * Math.PI); g.fillStyle = css(c); g.fill(); g.lineWidth = 2; g.strokeStyle = css('--panel'); g.stroke(); }
+    for (const [v, c] of [[S.size[i], '--muted'], [S.size[i] * GyroSpectrum.left(F, S.hz[i], rate), '--mark']]) { g.beginPath(); g.arc(x, Y(v), 4, 0, 2 * Math.PI); g.fillStyle = css(c); g.fill(); g.lineWidth = 2; g.strokeStyle = css('--panel'); g.stroke(); }
   }
   setText(at, i != null ? says(i) : p ? says(near(p.hz)) : `°/s, recorded on ${TUNE_UI.recFrom}`);
   const left = p ? p.size * GyroSpectrum.left(F, p.hz, rate) : 0, gone = p && left < p.size * 0.15;

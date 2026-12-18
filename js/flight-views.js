@@ -195,7 +195,7 @@ function fvBuildCharts() {
     const c = { ...d, card, canvas, note, lock: null, range: null };
     if (d.views) {   // (Raw | Filtered | Both: which of the gyro's readings)
       const seg = el('span', { class: 'fv-views', role: 'group', 'aria-label': d.title + ': which readings' });
-      for (const v of d.views) seg.append(el('button', { type: 'button', class: 'lab-scale', 'aria-pressed': String(FV.gyroView === v), text: v[0].toUpperCase() + v.slice(1), onclick: () => { FV.gyroView = v; fvStore.set('gyroView', v); fvBuildCharts(); } }));
+      for (const v of d.views) seg.append(el('button', { type: 'button', class: 'lab-scale ui-chip', 'aria-pressed': String(FV.gyroView === v), text: v[0].toUpperCase() + v.slice(1), onclick: () => { FV.gyroView = v; fvStore.set('gyroView', v); fvBuildCharts(); } }));
       tools.prepend(seg);
     }
     fvScaleControls(c, tools);
@@ -232,7 +232,7 @@ function fvScaleControls(c, tools) {
   const loIn = num(c.lock && c.lock[0]), hiIn = num(c.lock && c.lock[1]);
   loIn.setAttribute('aria-label', c.title + ': bottom of the scale'); hiIn.setAttribute('aria-label', c.title + ': top of the scale');
   const range = el('span', { class: 'lab-scale-range' }, loIn, el('span', { class: 'to', text: '…' }), hiIn);
-  const btn = el('button', { type: 'button', class: 'lab-scale', title: 'Auto: the scale fits what is shown. Fixed: a range you set, and what is beyond it is cut off.' });
+  const btn = el('button', { type: 'button', class: 'lab-scale ui-chip', title: 'Auto: the scale fits what is shown. Fixed: a range you set, and what is beyond it is cut off.' });
   const save = () => { const L = fvStore.get('scale', {}); if (c.lock) L[c.id] = c.lock; else delete L[c.id]; fvStore.set('scale', L); };
   const show = () => { btn.setAttribute('aria-pressed', String(!c.lock)); btn.textContent = c.lock ? 'Fixed' : 'Auto'; range.hidden = !c.lock; if (c.lock) { loIn.value = String(+c.lock[0].toPrecision(4)); hiIn.value = String(+c.lock[1].toPrecision(4)); } };
   btn.addEventListener('click', () => {
@@ -311,9 +311,9 @@ function fvDrawChart(c, t1) {
   g.globalAlpha = 1; g.setLineDash([]); g.restore();
   if (c.marks) for (const m of FV.marks) {   // (a filter changed here)
     if (m.t < t0 || m.t > t1) continue;
-    const x = Math.round(X(m.t)) + 0.5; g.strokeStyle = fvCss('--accent'); g.lineWidth = 1; g.setLineDash([3, 3]);
+    const x = Math.round(X(m.t)) + 0.5; g.strokeStyle = fvCss('--mark'); g.lineWidth = 1; g.setLineDash([3, 3]);
     g.beginPath(); g.moveTo(x, FV_PAD.t); g.lineTo(x, FV_PAD.t + ph); g.stroke(); g.setLineDash([]);
-    g.fillStyle = fvCss('--accent'); g.font = `10px ${fvCss('--f-mono', 'monospace')}`; g.textAlign = x > W - 90 ? 'right' : 'left'; g.fillText(m.text, x + (x > W - 90 ? -4 : 4), FV_PAD.t + 10);
+    g.fillStyle = fvCss('--mark'); g.font = `10px ${fvCss('--f-mono', 'monospace')}`; g.textAlign = x > W - 90 ? 'right' : 'left'; g.fillText(m.text, x + (x > W - 90 ? -4 : 4), FV_PAD.t + 10);
   }
   if (FV.hoverT != null && FV.hoverT >= t0 && FV.hoverT <= t1) {   // the crosshair: every chart, each trace's value there
     const x = Math.round(X(FV.hoverT)) + 0.5; g.strokeStyle = fvCss('--ink-2'); g.lineWidth = 1; g.globalAlpha = 0.6;
@@ -468,7 +468,7 @@ function fvTestSection() {
   const thr = el('input', { type: 'range', id: 'fvTestThr', min: 0, max: 1, step: LL_DEFAULTS.settings.motorTest.step, value: fvStore.get('testThr', LL_DEFAULTS.settings.motorTest.throttle), 'aria-label': 'Motor test throttle' }), val = el('span', { class: 'rt-v' });
   const showThr = () => { val.textContent = Math.round(+thr.value * 100) + '%'; fvStore.set('testThr', +thr.value); }; thr.addEventListener('input', showThr); showThr();
   const keepSw = UI.button({ class: 'rt-switch', type: 'button', id: 'fvTestKeep', 'aria-label': 'Keep running' },
-    el('span', { class: 'rt-switch-track', 'aria-hidden': 'true' }, el('i')), el('span', { class: 'rt-switch-lbl' }));
+    el('span', { class: 'rt-switch-track ui-switch', 'aria-hidden': 'true' }, el('i')), el('span', { class: 'rt-switch-lbl' }));
   keepSw.addEventListener('click', () => { const on = !fvStore.get('testKeep', false); if (FV.test != null) fvTestStop(`${fvTestName(FV.test)} stopped.`); fvStore.set('testKeep', on); fvTestShow(); });
   const btns = el('div', { class: 'lab-motor-btns' });
   const hold = (b, i) => {
@@ -554,7 +554,7 @@ function fvDrawAirframe(cv, geo, u, at) {
   if (at) {   // where the weight really sits, drawn FV_COG_ZOOM times as far off as it is: a few millimetres wouldn't show
     const z = Math.min(FV_COG_ZOOM * s, 0.6 * geo.reach * s / Math.max(1e-6, Math.hypot(at[0], at[1]))), x = cx - at[1] * z, y = cy - at[0] * z;
     g.strokeStyle = muted; g.lineWidth = 1.25; g.beginPath(); g.moveTo(cx - 4, cy); g.lineTo(cx + 4, cy); g.moveTo(cx, cy - 4); g.lineTo(cx, cy + 4); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke();
-    fvCog(g, x, y, 6, fvCss('--accent', ink), panel);
+    fvCog(g, x, y, 6, fvCss('--mark', ink), panel);
   } else fvCog(g, cx, cy, 6, fvCss('--ink-2', ink), panel);
   const len = fvNiceLen(geo.reach * 0.5), px = len * s;
   g.strokeStyle = muted; g.fillStyle = muted; g.lineWidth = 1.25; g.lineCap = 'butt';
@@ -568,7 +568,7 @@ function fvAirframeNode() {
   cv.addEventListener('click', e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, h = FV.hits.find(q => Math.hypot(q.x - x, q.y - y) <= q.r); FV.sel = h ? (FV.sel === h.i ? -1 : h.i) : -1; });
   return el('section', { class: 'gs-instrument fv-airframe-box' }, el('h3', { text: 'Airframe' }), cv,
     el('div', { class: 'lab-cog-legend' },
-      el('span', { class: 'fv-cog-flown', title: 'Where the motors say the weight sits, from the last flight. A weak motor or propeller shows here too.' }, el('i', { style: '--c:var(--accent)' }), `centre of mass in flight (offset ×${FV_COG_ZOOM})`),
+      el('span', { class: 'fv-cog-flown', title: 'Where the motors say the weight sits, from the last flight. A weak motor or propeller shows here too.' }, el('i', { style: '--c:var(--mark)' }), `centre of mass in flight (offset ×${FV_COG_ZOOM})`),
       el('span', { class: 'fv-cog-design' }, el('i', { style: '--c:var(--ink-2)' }), 'centre of mass (the design\'s)'), el('span', { class: 'fv-cog-cross' }, el('u', { text: '+' }), 'the design\'s'), el('span', {}, el('s'), 'IMU')),
     el('dl', { class: 'lab-facts', id: 'fvFacts' }));
 }

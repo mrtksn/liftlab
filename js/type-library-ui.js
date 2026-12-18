@@ -9,7 +9,7 @@ const TLIB_KINDS = { boards: 'board', sensors: 'sensor' };
 function typeLibraryOpen() {
   let d = $('#typeLibDlg');
   if (!d) {
-    d = el('dialog', { id: 'typeLibDlg', class: 'ask parts-dialog type-lib', 'aria-labelledby': 'typeLibTitle' }); document.body.append(d);
+    d = el('dialog', { id: 'typeLibDlg', class: 'ask ui-dialog parts-dialog type-lib', 'aria-labelledby': 'typeLibTitle' }); document.body.append(d);
     d.addEventListener('close', () => { TLIB.adopt = null; });
   }
   TLIB.draft = null; TLIB.adopt = null; TLIB.q = ''; typeLibraryRender(); if (!d.open) d.showModal();
@@ -149,7 +149,7 @@ function typeEditorView() {
   });
   return [el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'typeLibTitle', text: TLIB.base ? TLIB.base + ': your own copy' : (TLIB.isNew ? 'New ' : 'Edit ') + what + ' type' }),
       el('div', { class: 'hrow' }, UI.button({ class: 'btn', id: 'typeCancel', onclick: () => { TLIB.draft = null; if (TLIB.adopt != null) { TLIB.adopt = null; $('#typeLibDlg').close(); } else typeLibraryRender(); } }, 'Cancel'), save)),
-    errs.length ? el('div', { class: 'dissues', role: 'status' }, ...errs.map(m => el('p', { class: 'dissue bad', text: m }))) : null,
+    errs.length ? el('div', { class: 'dissues', role: 'status' }, ...errs.map(m => el('p', { class: 'dissue ui-notice bad', text: m }))) : null,
     el('p', { class: 'hint', text: 'id ' + t.id + (TLIB.base ? ' · the built-in ' + TLIB.base + ' stays as it is' : TLIB.isNew ? '' : ' · parts using it follow your changes; their own values stay') }),
     ...form,
     UI.details({ title: 'Definition (JSON)', class: 'fold', open: !!TLIB.jsonOpen, onToggle: o => { TLIB.jsonOpen = o; } }, json,
@@ -180,7 +180,7 @@ function sensorTypeForm(t, common, size) {
     el('div', { class: 'subgrid' }, tNum('tlib-mass', 'Mass', () => t.mass, v => { t.mass = v; }, 1000, 'g'),
       ...[0, 1, 2].map(i => tNum('tlib-size' + i, 'XYZ'[i], () => size[i], v => { t.body.size = size.slice(); t.body.size[i] = v; }, 1000, 'mm'))),
     el('h3', { text: 'Settings' }),
-    el('table', { class: 'tlib-table' }, el('thead', {}, el('tr', {}, ...['Setting', 'Default', 'Min', 'Max', '', 'In view'].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
+    el('table', { class: 'tlib-table ui-table' }, el('thead', {}, el('tr', {}, ...['Setting', 'Default', 'Min', 'Max', '', 'In view'].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
     el('h3', { text: 'Pins' }), sensorPinsTable(t),
     el('h3', { text: 'Model' }), ...sensorModelForm(t),
     ...(DRIVER_KINDS.includes(t.kind) ? [el('h3', { text: 'Drivers' }), ...sensorDriversForm(t)] : []),
@@ -227,7 +227,7 @@ function sensorModelForm(t) {
       sz.addEventListener('change', () => setOut(L => { const n = +sz.value; L[i][1] = { ...L[i][1] }; if (n > 1) L[i][1].size = n; else delete L[i][1].size; }));
       return el('tr', {}, el('td', {}, nm), el('td', {}, un), el('td', {}, sz), el('td', {}, UI.button({ class: 'btn sm', 'aria-label': 'Remove ' + k, text: '×', onclick: () => setOut(L => { L.splice(i, 1); }) })));
     });
-    out.push(el('table', { class: 'tlib-table' }, el('thead', {}, el('tr', {}, ...['Output', 'Unit', '', ''].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
+    out.push(el('table', { class: 'tlib-table ui-table' }, el('thead', {}, el('tr', {}, ...['Output', 'Unit', '', ''].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
       el('div', { class: 'hrow' }, UI.button({ class: 'btn sm', id: 'tlib-out-add', text: '+ Output', onclick: () => setOut(L => { let n = 1; while (L.some(([k]) => k === 'out' + n)) n++; L.push(['out' + n, { unit: '' }]); }) })),
       el('p', { class: 'hint', text: 'On the flight controller, a program reads them as s.dev.<part name>.<output> (null until it has a reading).' }));
   }
@@ -309,7 +309,7 @@ function sensorPinsTable(t) {
     return el('tr', {}, el('td', {}, name), el('td', {}, role), el('td', {}, opt), el('td', {}, rm));
   });
   const add = UI.button({ class: 'btn sm', id: 'tlib-pin-add', text: '+ Pin', onclick: () => set(ps => { let n = 1; while (ps.some(x => x.name === 'IO' + n)) n++; ps.push({ name: 'IO' + n, role: 'in', optional: true }); }) });
-  return el('div', {}, el('table', { class: 'tlib-table' }, el('thead', {}, el('tr', {}, ...['Pin', 'Does', 'Optional', ''].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
+  return el('div', {}, el('table', { class: 'tlib-table ui-table' }, el('thead', {}, el('tr', {}, ...['Pin', 'Does', 'Optional', ''].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)),
     el('div', { class: 'hrow' }, add), el('p', { class: 'hint', text: 'Bus and supply pins follow the board. An input, output or analog pin is wired to a GPIO on the part\'s card.' }));
 }
 function boardTypeForm(t, common, size) {

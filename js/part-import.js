@@ -71,7 +71,7 @@ function partDraftRefresh() {
   c.pos = partImport.context === 'world' ? [cam.target.x,cam.target.y,c.size[2]/2] : [cReach + c.size[0] / 2 + .1, 0, 0]; g.position.set(...c.pos); (partImport.context === 'world' ? scene : drone).add(g); partImport.preview = g;
   partImport.solid = collisionVisual(c.model.collision,c.model.triangles,partBoxes(c)); partImport.solid.visible = partImport.phase !== 'import' && partImport.showSolid; g.add(partImport.solid);
   const mark = (pos, color) => { const m = new THREE.Mesh(new THREE.SphereGeometry(Math.max(.004, Math.max(...c.size) * .02), 12, 8), new THREE.MeshBasicMaterial({ color, depthTest: false })); m.userData.noPick = true; m.position.set(...pos); m.renderOrder = 30; g.add(m); };
-  if(partImport.phase !== 'import'){mark(partCog(c), colorOf('--grav')); for (const p of partPoints(c)) mark(p.pos, colorOf('--accent'));}
+  if(partImport.phase !== 'import'){mark(partCog(c), colorOf('--grav')); for (const p of partPoints(c)) mark(p.pos, colorOf('--mark'));}
   if ($('#partImportDims')) $('#partImportDims').textContent = c.size.map(v => v.toFixed(3)).join(' × ') + ' m · ' + (c.model.collision==='mesh' ? c.model.triangles.length/9+' collision triangles' : c.model.boxes.length + ' solid boxes · ' + WORLD_OBJ_DETAIL[c.model.detail].label);
   if ($('#partImportMass')) $('#partImportMass').value = +c.mass.toFixed(4);
   partImport.panel.querySelectorAll('[data-solid-detail]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.solidDetail === c.model.detail)));
@@ -91,8 +91,8 @@ async function partImportDetail(detail) {
 }
 function partImportPanel() {
   const c = partImport.draft;
-  const panel = partImport.panel = el('aside', { class: 'view-overlay part-import-panel', 'aria-label': partImport.hints?.newWorld?'Create survey world':partImport.phase==='import'?'Import object model':'Object copy properties' });
-  panel.append(el('div', { class: 'dialog-toolbar' }, el('h2', { text: partImport.hints?.newWorld ? 'New survey world' : partImport.phase === 'import' ? 'Import to object library' : partImport.editId ? 'Edit object copy' : 'Use object on drone' }), UI.button({ class: 'btn btn-sm', id: 'partImportCancel', onclick: partImportCancel }, 'Cancel')));
+  const panel = partImport.panel = el('aside', { class: 'view-overlay ui-float part-import-panel', 'aria-label': partImport.hints?.newWorld?'Create survey world':partImport.phase==='import'?'Import object model':'Object copy properties' });
+  panel.append(el('div', { class: 'dialog-toolbar' }, el('h2', { text: partImport.hints?.newWorld ? 'New survey world' : partImport.phase === 'import' ? 'Import to object library' : partImport.editId ? 'Edit object copy' : 'Use object on drone' }), UI.button({ class: 'btn sm', id: 'partImportCancel', onclick: partImportCancel }, 'Cancel')));
   if (!c) { panel.append(el('p', { class: 'hint', text: 'Reading and making the model solid…' })); $('.view').append(panel); return; }
   if(partImport.phase === 'import'){objectImportFields(panel,c);$('.view').append(panel);return;}
   const name = UI.input({ type: 'text', id: 'partImportName', value: c.name, maxlength: 60 }); name.addEventListener('input', () => { c.name = name.value.trim() || 'Object'; });
@@ -121,12 +121,12 @@ function partImportRenderVectors() {
   const own = UI.select({ id: 'partImportSelf' }, el('option', { value: '', text: 'Drawing origin' }), ...partPoints(c).map(p => el('option', { value: p.id, text: p.name })));
   own.value = c.selfPoint || ''; own.addEventListener('change', () => { c.selfPoint = own.value || null; });
   box.replaceChildren(el('span', { class: 'lbl', text: 'Center of mass (m)' }), partVecInputs('partImportCog', 'Center of mass', partCog(c), (k, v) => { c.cog[k] = v; partDraftRefresh(); }),
-    UI.button({ class: 'btn btn-sm', onclick: () => { partImport.pick = 'cog'; $('#partImportPick').textContent = 'Click a surface of the preview to place its center of mass. Use XYZ for interior points.'; } }, 'Pick center on object'),
+    UI.button({ class: 'btn sm', onclick: () => { partImport.pick = 'cog'; $('#partImportPick').textContent = 'Click a surface of the preview to place its center of mass. Use XYZ for interior points.'; } }, 'Pick center on object'),
     ...partPoints(c).map(p => el('div', { class: 'part-point' },
       (() => { const n = UI.input({ type: 'text', value: p.name, maxlength: 60, 'aria-label': 'Attachment point name' }); n.addEventListener('change', () => { p.name = n.value.trim() || 'Point'; partImportRenderVectors(); }); return n; })(),
       partVecInputs('partImportPoint-' + p.id + '-', 'Attachment ' + p.name, p.pos, (k, v) => { p.pos[k] = v; partDraftRefresh(); }),
-      el('div', { class: 'hrow' }, UI.button({ class: 'btn btn-sm', onclick: () => { partImport.pick = p.id; $('#partImportPick').textContent = 'Click a surface of the preview for ' + p.name + '.'; } }, 'Pick on object'), UI.button({ class: 'btn btn-sm', onclick: () => { c.points = c.points.filter(x => x !== p); if (c.selfPoint === p.id) c.selfPoint = null; partImportRenderVectors(); partDraftRefresh(); } }, 'Remove point')))),
-    UI.button({ class: 'btn btn-sm', id: 'partImportPointAdd', onclick: () => { c.points.push({ id: newObjId('p'), name: 'Point ' + (c.points.length + 1), pos: [0, 0, 0] }); partImportRenderVectors(); partDraftRefresh(); } }, 'Add attachment point'),
+      el('div', { class: 'hrow' }, UI.button({ class: 'btn sm', onclick: () => { partImport.pick = p.id; $('#partImportPick').textContent = 'Click a surface of the preview for ' + p.name + '.'; } }, 'Pick on object'), UI.button({ class: 'btn sm', onclick: () => { c.points = c.points.filter(x => x !== p); if (c.selfPoint === p.id) c.selfPoint = null; partImportRenderVectors(); partDraftRefresh(); } }, 'Remove point')))),
+    UI.button({ class: 'btn sm', id: 'partImportPointAdd', onclick: () => { c.points.push({ id: newObjId('p'), name: 'Point ' + (c.points.length + 1), pos: [0, 0, 0] }); partImportRenderVectors(); partDraftRefresh(); } }, 'Add attachment point'),
     UI.field({ label: 'Mount object by' }, own), el('p', { class: 'hint', id: 'partImportPick', role: 'status' }));
 }
 function partImportEnd() {

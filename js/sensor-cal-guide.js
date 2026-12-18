@@ -47,7 +47,7 @@ function scalGArrow(p, m) {
     if (scalG.arrow) { scene.remove(scalG.arrow); scalG.arrow.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
     scalG.arrow = null; scalG.arrowFor = key;
     if (!p) return;
-    const R = scalGReach() * 1.25, g = new THREE.Group(), col = new THREE.Color(tok('--accent') || '#2f6fed');
+    const R = scalGReach() * 1.25, g = new THREE.Group(), col = new THREE.Color(tok('--mark') || '#2f6fed');
     const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthTest: false });
     if (m && m.axis) {
       const n = 40, pts = [], th = m.deg * D2R;
@@ -186,7 +186,7 @@ function scalGRender() {
   let box = scalG.box;
   if (!box) {
     const host = (typeof vpEl !== 'undefined' && vpEl.parentElement) || document.body;
-    box = scalG.box = el('section', { class: 'scal-guide', id: 'scalGuide', 'aria-label': 'Guided sensor calibration', hidden: true });
+    box = scalG.box = el('section', { class: 'scal-guide ui-float', id: 'scalGuide', 'aria-label': 'Guided sensor calibration', hidden: true });
     host.append(box);
   }
   const p = scalGPose(), n = SensorCal.POSES.length;

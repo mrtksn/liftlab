@@ -48,15 +48,16 @@ const roomNavigation = (() => {
   function draw() {
     const [nx,ny]=grid.n, z=Number(slice.value), w=canvas.width/nx, h=canvas.height/ny;
     get('Height').textContent=(grid.origin[2]+(z+0.5)*grid.res).toFixed(2)+' m';
+    const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim(), room=['--panel','--line-strong','--muted','--bad'].map(css);   // (free to fly, then the cells' states)
     for (let y=0;y<ny;y++) for (let x=0;x<nx;x++) {
       const i=x+nx*(y+ny*z);
-      ctx.fillStyle=planner.free[i]?'#d6e7ed':['#17212d','#687888','#ac4747'][grid.cells[i]];
+      ctx.fillStyle=planner.free[i]?room[0]:room[1+grid.cells[i]];
       ctx.fillRect(x*w,(ny-1-y)*h,Math.ceil(w),Math.ceil(h));
     }
     const pos=i=>{const [x,y,k]=planner.xyz(i);return [(x+.5)*w,(ny-y-.5)*h,k];};
     if (route) for (let j=1;j<route.turns.length;j++) {
       const [x,y,k]=pos(route.turns[j-1]), [u,v,l]=pos(route.turns[j]);
-      ctx.strokeStyle='#007e60'; ctx.lineWidth=4; ctx.setLineDash(k===z && l===z?[]:[6,5]);
+      ctx.strokeStyle=css('--mark'); ctx.lineWidth=4; ctx.setLineDash(k===z && l===z?[]:[6,5]);
       ctx.beginPath();
       if (k!==l) ctx.arc(x,y,6,0,2*Math.PI);
       else {ctx.moveTo(x,y);ctx.lineTo(u,v);}
@@ -64,15 +65,15 @@ const roomNavigation = (() => {
     }
     points.forEach((i,j)=>{
       const [x,y,k]=pos(i);
-      ctx.fillStyle=k===z?'#084fab':'#545084';
+      ctx.fillStyle=css(k===z?'--ink':'--ink-2');
       ctx.beginPath();ctx.arc(x,y,12,0,2*Math.PI);ctx.fill();
-      ctx.fillStyle='white';ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillText('AB'[j],x,y+5);
+      ctx.fillStyle=css('--bg');ctx.font='500 15px '+css('--f-body');ctx.textAlign='center';ctx.fillText('AB'[j],x,y+5);
     });
     if (version!=null && owner===fleet.active) {
       const i=marker=routeCell(grid,S.p);
       if (i>=0) {
         const [x,y,k]=pos(i);
-        ctx.setLineDash([]);ctx.strokeStyle=k===z?'#ef9715':'#916947';ctx.lineWidth=3;
+        ctx.setLineDash([]);ctx.strokeStyle=css(k===z?'--warn':'--muted');ctx.lineWidth=3;
         ctx.beginPath();ctx.arc(x,y,15,0,2*Math.PI);ctx.stroke();
       }
     }

@@ -14,7 +14,7 @@
   .hud-tl{top:44px}
   .crash,.liftoff{bottom:232px}
   .pad{grid-template-columns:repeat(3,34px);grid-template-rows:repeat(3,34px);gap:var(--space-2)}
-  .pad-cap{font-size:8.5px}
+  .pad-cap{font-size:var(--text-2xs)}
   .pk kbd{display:none}
   .pilot-acts kbd{display:none}
   .legend{display:none}
@@ -32,7 +32,7 @@
   .hgroup{border-left:0;padding-inline:0}
 }
 @media (max-width:480px){
-  .brand h1{font-size:21px}
+  .brand h1{font-size:var(--text-heading)}
 }
 @media (prefers-reduced-motion: reduce){ *{transition:none!important} .poke.full .poke-lbl,.poke.fired,.crash{animation:none} .poke.charging{transform:none} }
 @media (max-width:600px){
@@ -41,4 +41,4 @@
 }
 @media (prefers-reduced-motion:reduce){.ui-tab.busy::after,.ai-typing i{animation:none}}
 /* a touch screen has no keys: no Keys button, no key hints */
-@media (hover:none) and (pointer:coarse){ #tKeys,#kbdHint,.pk kbd,.pilot-acts kbd{display:none!important} }
+@media (hover:none) and (pointer:coarse){ #tKeys,#kbdHint,.pk kbd,.pilot-acts kbd,.hdr-stop kbd{display:none!important} }

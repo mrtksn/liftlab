@@ -27,7 +27,7 @@ function tone(name){
   // Node cards and their eye toggles are drawn by the graph itself, not as buttons.
   const own=n=>n.closest('.node-card,.node-visible');
   const mark=n=>{
-    if(n.tagName==='BUTTON'){if(!own(n))n.classList.add('btn','btn-sm','ui-button');}
+    if(n.tagName==='BUTTON'){if(!own(n))n.classList.add('btn','sm','ui-button');}
     else if(/^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName))n.classList.add('ui-control');
     else if(n.tagName==='DETAILS')n.classList.add('ui-disclosure');
   };

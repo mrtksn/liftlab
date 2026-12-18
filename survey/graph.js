@@ -929,8 +929,8 @@ function renderShown(){
         row(route,swatch('background:linear-gradient(90deg,'+tone('--good')+','+tone('--warn')+')'),'Dots: each pose, coloured by its frame from the first recorded frame to the last.');
         row(route,swatch('background:'+tone('--good')+';border-radius:50%'),(parseInt(first.frame)===0?'Start':'First pose')+': frame '+parseInt(first.frame)+'. '+
           (parseInt(last.frame)===state?.frames-1?'Finish':'Last pose')+': frame '+parseInt(last.frame)+'.');
-        row(route,swatch('border:2px solid '+tone('--accent')+';border-radius:50%'),'Ring: the replay frame’s pose, in its segment’s colour when estimated.');
-        if(estimate?.xyz)row(route,swatch('background:'+tone('--accent')+';border-radius:50%'),'Arrow: the camera located live against this map (tracking).');
+        row(route,swatch('border:2px solid '+tone('--mark')+';border-radius:50%'),'Ring: the replay frame’s pose, in its segment’s colour when estimated.');
+        if(estimate?.xyz)row(route,swatch('background:'+tone('--mark')+';border-radius:50%'),'Arrow: the camera located live against this map (tracking).');
         box.append(route);
       }
       if(l.line?.length&&l!==followed)row(box,swatch('border-top:2px solid '+tone('--good')),'A line through '+count(l.line.length)+' positions.');
@@ -941,7 +941,7 @@ function renderShown(){
   // The timeline: what each frame's colour means, for the path the replay follows.
   key.replaceChildren();
   if(timeline.length){
-    const parts=[[timelineTone({}),'given pose'],[tone('--accent'),'pose recovered or aligned later'],
+    const parts=[[timelineTone({}),'given pose'],[tone('--mark'),'pose recovered or aligned later'],
       [routeStyles.interpolated.color,'filled'],[routeStyles.extrapolated.color,'extended'],[tone('--line-strong'),'no pose']];
     key.append('Timeline: ');
     for(const [c,label] of parts){const s=document.createElement('span');s.className='shown-key';s.append(swatch('background:'+c),label);key.append(s);}

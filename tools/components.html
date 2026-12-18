@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiftLab components</title>
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="stylesheet" href="../css/style.css">
+<!-- Every component of css/components.css, in its states. tools/test_design_tokens.js checks none is missing. -->
+<style>
+html,body{height:auto}
+body{max-width:1080px;margin:0 auto;padding:var(--space-24) var(--space-20) 80px}
+header{display:flex;align-items:center;gap:var(--space-16);margin-bottom:var(--space-40)}
+header .ui-logo{height:28px}
+header .seg{margin-left:auto}
+main>section{display:grid;grid-template-columns:160px minmax(0,1fr);gap:var(--space-8) var(--space-32);border-top:1px solid var(--line);padding:var(--space-20) 0}
+main h2{margin:0;font-size:var(--text-base)}
+main h2 code{display:block;margin-top:var(--space-4);font-size:var(--text-xs);font-weight:400;color:var(--muted);letter-spacing:0;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-12)}
+.col{display:flex;flex-direction:column;gap:var(--space-12);max-width:420px}
+.still{position:static;display:flex;max-width:280px}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:var(--space-12)}
+.sw div{font-size:var(--text-xs);color:var(--muted)}
+.sw i{display:block;height:32px;border:1px solid var(--line);margin-bottom:var(--space-4)}
+@media(max-width:640px){main>section{grid-template-columns:1fr}}
+</style>
+<header>
+  <svg class="ui-logo" role="img" aria-label="LiftLab" viewBox="0 0 857 211"><path fill-rule="evenodd" d="M0 207V15A15 15 0 0 1 15 0H35V175H120V207ZM146 207V67A15 15 0 0 1 161 52H181V207ZM146 35V15A15 15 0 0 1 161 0H181V35ZM220 207V83H198V67A15 15 0 0 1 213 52H220V47C220 16 237 0 268 0H293V31H273C260 31 255 36 255 48V52H316V25A15 15 0 0 1 331 10H351V52H388V83H351V154C351 170 357 176 371 176H388V207H365C332 207 316 191 316 158V83H255V207ZM414 207V15A15 15 0 0 1 429 0H449V175H534V207ZM555 91C563 62 587 47 619 47C663 47 685 67 685 109V207H655V187C643 203 626 211 602 211C569 211 549 192 549 163C549 135 567 121 600 114C617 110 633 108 652 105C651 87 640 79 620 79C607 79 599 82 592 89C586 95 580 98 573 96ZM652 133C635 136 621 138 609 141C591 145 583 152 583 163C583 176 592 184 609 184C635 184 652 167 652 143ZM712 207V15A15 15 0 0 1 727 0H747V61C757 52 770 47 786 47C830 47 857 83 857 129C857 175 830 211 786 211C769 211 756 206 743 194V207ZM782 79C756 79 743 98 743 129C743 160 756 180 782 180C807 180 822 160 822 129C822 98 807 79 782 79Z"/></svg>
+  <span class="app-build">components</span>
+  <div class="seg seg-sm" role="group" aria-label="Theme" id="theme"><button aria-pressed="true" value="">System</button><button aria-pressed="false" value="light">Light</button><button aria-pressed="false" value="dark">Dark</button></div>
+</header>
+<main>
+<section><h2>Colour<code>css/tokens.css</code></h2><div class="sw" id="colours"></div></section>
+<section><h2>Type<code>--text-2xs … --text-title</code></h2><div class="col" id="type"></div></section>
+<section><h2>Heading, label, hint<code>.ui-heading .ui-label .lbl .hint .unit .steady .steady.one .sr-only</code></h2><div class="col">
+  <h3 class="ui-heading">Motor test</h3><span class="ui-label">Design</span><span class="lbl">Simulation</span>
+  <p class="hint">Disarmed only. Hold a motor's button and it spins.</p><p class="hint good">Every motor answered</p><p class="hint warn">The battery is low</p><p class="hint bad">No signal</p>
+  <p class="hint steady">A line whose words change keeps its room.</p><p class="hint steady one">One line.</p><span><span class="unit">m/s</span><span class="sr-only">metres a second</span></span></div></section>
+<section><h2>Button<code>.btn .primary .danger .sm .xs .icon .tog .ui-button</code></h2><div class="col"><div class="row">
+  <button class="btn ui-button">Save as…</button><button class="btn primary">Upload</button><button class="btn danger">Delete board</button><button class="btn" disabled>Undo</button><button class="btn primary" disabled>Save</button></div><div class="row">
+  <button class="btn sm">Export</button><button class="btn xs">Clear</button><button class="btn icon" aria-label="Play"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg></button><button class="btn icon primary" aria-label="Play"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg></button>
+  <button class="btn tog" aria-pressed="true">Follow</button><button class="btn tog" aria-pressed="false">Chase</button></div></div></section>
+<section><h2>Icon button, link<code>.icon-btn .ui-link</code></h2><div class="row"><button class="icon-btn" aria-label="Remove">×</button><button class="icon-btn armed">Remove?</button><button class="ui-link">Manage designs</button></div></section>
+<section><h2>Segments<code>.seg .seg-sm .seg-xs .seg-speed .seg-fill .seg-text</code></h2><div class="col">
+  <div class="seg"><button aria-pressed="true">Parts</button><button aria-pressed="false">Wiring</button><button aria-disabled="true">Off</button></div>
+  <div class="seg seg-sm"><button aria-pressed="false">Gentle</button><button aria-pressed="true">Normal</button><button aria-pressed="false">Sport</button></div>
+  <div class="seg seg-xs"><button aria-pressed="true">Persp</button><button aria-pressed="false">Ortho</button></div>
+  <div class="seg seg-speed"><button aria-pressed="false">0.5x</button><button aria-pressed="true">1x</button></div>
+  <div class="seg seg-fill"><button aria-pressed="true">Auto</button><button aria-pressed="false">Phone</button><button aria-pressed="false">Full</button></div>
+  <div class="seg seg-text"><button aria-pressed="true">Simulator</button><button aria-pressed="false">FC lab</button></div></div></section>
+<section><h2>Tabs<code>.ui-tabs .ui-tab .ui-tab__icon .lab-tabs</code></h2><div class="col">
+  <div class="ui-tabs" role="tablist"><button class="ui-tab" role="tab" aria-selected="true"><span class="ui-tab__icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M1 8h3l2-5 3 10 2-5h4"/></svg></span><span>Flight</span></button><button class="ui-tab" role="tab" aria-selected="false"><span class="ui-tab__icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5.5"/></svg></span><span>Health</span></button></div>
+  <div class="lab-tabs" role="tablist"><button role="tab" aria-selected="true">Console</button><button role="tab" aria-selected="false">Problems <span class="n">2</span></button></div></div></section>
+<section><h2>Fields<code>.ui-field .ui-field__label .ui-field__hint .ui-field--inline .ui-control .check</code></h2><div class="col">
+  <label class="ui-field"><span class="ui-field__label">Name</span><input class="ui-control" value="Flight controller"><small class="hint ui-field__hint">Shown on its row.</small></label>
+  <label class="ui-field ui-field--inline"><span class="ui-field__label">Board</span><select class="ui-control"><option>ESP32</option><option>Pi Zero</option></select></label>
+  <label class="ui-field"><span class="ui-field__label">Filter</span><input class="ui-control" placeholder="Find a setting"></label>
+  <label class="check"><input type="checkbox" class="ui-control" checked> Assume a level camera</label></div></section>
+<section><h2>Number and slider<code>.field .stack .numwrap .num .ends .clampnote .field-why .off .subgrid</code></h2><div class="col">
+  <div class="field"><label>Mass</label><span class="numwrap"><input class="num" value="0.45"><span class="unit">kg</span></span><input type="range" value="30"></div>
+  <div class="field"><label>Turbulence</label><span class="numwrap"><span class="clampnote">at most 1</span><input class="num" value="0.3"><span class="unit"></span></span><input type="range" value="30"><div class="ends"><span>still air</span><span>gusty</span></div></div>
+  <div class="field off"><label>Throttle</label><span class="numwrap"><input class="num" value="10" disabled><span class="unit">%</span></span><input type="range" value="10" disabled><span class="field-why">The drone is armed</span></div>
+  <div class="field stack subgrid"><label>Shape</label><select><option>Box</option></select></div></div></section>
+<section><h2>Code, output<code>.code .ui-output</code></h2><div class="col"><textarea class="code" rows="2">return clamp(u, 0, 1);</textarea><textarea class="code dirty" rows="1">return u;</textarea><textarea class="code ok" rows="1">return u;</textarea><pre class="ui-output">connected at 921600
+flash: 100%</pre></div></section>
+<section><h2>Panel, section, card<code>.panel .ftabs .sec .info-btn .info-more .ui-card</code></h2><div class="col">
+  <div class="panel"><div class="ftabs" hidden></div><div class="sec show-info"><h2>Parts <button class="info-btn" aria-expanded="true">i</button><small>4 motors</small></h2><p class="hint info-more">Its longer explanation.</p><button class="btn" style="align-self:start">+ Add a part</button></div><div class="sec"><h2>Flight physics</h2></div></div>
+  <div class="ui-card" style="padding:var(--space-12)">A card</div></div></section>
+<section><h2>Disclosure<code>.fold .fold.sub .ui-disclosure .ui-disclosure__trigger .ui-disclosure__body</code></h2><div class="col">
+  <details class="fold ui-disclosure" style="margin:0;padding-inline:0"><summary class="ui-disclosure__trigger"><span>Setup and installation</span><small>3 steps</small></summary><p class="hint ui-disclosure__body">Its contents.</p></details>
+  <details class="fold sub" open><summary>Centre of mass</summary><p class="hint">Its contents.</p></details></div></section>
+<section><h2>Menu<code>.ui-pop .ui-menu-head .ui-menu-item .mb .mb-btn .mb-caret .mb-menu .mb-item .mb-hint</code></h2><div class="col">
+  <span class="mb"><button class="btn mb-btn">Actions <span class="mb-caret">▾</span></button></span>
+  <div class="ui-pop mb-menu still"><div class="ui-menu-head">Layouts</div><button class="ui-menu-item cur">Quad X</button><button class="ui-menu-item mb-item"><span>Blank</span><span class="mb-hint">opens the editor</span></button><button class="ui-menu-item" disabled>Unavailable</button></div></div></section>
+<section><h2>Dialog, panel over the view<code>.ui-dialog .ui-dialog-title .dialog-toolbar .ui-float</code></h2><div class="col">
+  <button class="btn" id="open" style="align-self:start">Open a dialog</button><dialog class="ui-dialog" id="dialog"><div class="dialog-toolbar"><h2 class="ui-dialog-title">Save the changes?</h2></div><p class="hint">They are kept with the design.</p><form method="dialog" class="row" style="margin-top:var(--space-16)"><button class="btn primary">Save</button><button class="btn">Cancel</button></form></dialog>
+  <div class="ui-float" style="padding:var(--space-8) var(--space-12)">Waiting for Run</div></div></section>
+<section><h2>Tag, chip, count, dot<code>.ui-tag .tag-hidden .ui-chip .chips .count .ui-dot</code></h2><div class="col"><div class="row"><span class="ui-tag" style="--tag:var(--thrust)">Motor</span><span class="ui-tag" style="--tag:var(--sensor)">Sensor</span></div>
+  <div class="chips"><span class="ui-chip">Ready</span><span class="ui-chip good">Tracking</span><span class="ui-chip warn">Drifts</span><span class="ui-chip bad">No answer</span><button class="ui-chip">auto</button><span class="ui-chip tag-hidden">hidden</span></div>
+  <div class="row"><span class="count">3</span><span class="count bad">2</span><i class="ui-dot"></i><i class="ui-dot good"></i><i class="ui-dot warn"></i><i class="ui-dot bad"></i></div></div></section>
+<section><h2>Meter<code>.ui-meter progress</code></h2><div class="col"><span class="ui-meter"><i style="width:64%"></i></span><span class="ui-meter"><b style="width:90%;background:var(--warn)"></b></span><progress max="100" value="40"></progress></div></section>
+<section><h2>Lists<code>.kv .ui-table .ui-option</code></h2><div class="col"><dl class="kv"><dt>Battery power</dt><dd>9.7 W</dd><dt>Hover needs</dt><dd>36%</dd></dl>
+  <table class="ui-table"><tr><th>Pin</th><th>Wire</th></tr><tr><td>GPIO 18</td><td>Motor 1</td></tr><tr><td>GPIO 22</td><td>Motor 2</td></tr></table>
+  <button class="ui-option" aria-pressed="true">OpenAI</button><button class="ui-option" aria-pressed="false">Ollama <small>on this computer</small></button></div></section>
+<section><h2>Notice, status<code>.ui-notice .ui-status</code></h2><div class="col"><p class="ui-notice">Props off before you upload.</p><p class="ui-notice warn">The compass isn't calibrated.</p><p class="ui-notice bad">Two wires share GPIO 18.</p><p class="ui-notice good">Installed.</p>
+  <span class="ui-status">Saved</span><span class="ui-status good">Connected</span><span class="ui-status warn">Weak link</span><span class="ui-status bad">Connection lost</span></div></section>
+<section><h2>Switch, key, keep<code>.rt-press .rt-switch .ui-switch .rt-kind .ui-keep</code></h2><div class="col">
+  <button class="rt-press">Hold here</button><button class="rt-press is-down">Hold here</button><button class="rt-press is-sent">Hold here</button>
+  <div class="row"><button class="rt-switch" aria-pressed="true"><span class="ui-switch"><i></i></span>On</button><button class="rt-switch" aria-pressed="false"><span class="ui-switch"><i></i></span>Off</button><span class="rt-kind">switch</span><button class="ui-keep" data-state="saved">Saved</button><button class="ui-keep" data-state="changed">Save</button></div></div></section>
+<section><h2>Answered<code>.ack .ack-why</code></h2><div class="row"><span data-ack="wait">Arm<i class="ack"></i></span><span data-ack="ok">Arm<i class="ack"></i></span><span data-ack="no">Arm<i class="ack"></i> <span class="ack-why">not on the ground</span></span><button class="btn" data-ack="ok">Set</button></div></section>
+<section><h2>Sleep<code>.sleep-row .sleep-state .sleep-why</code></h2><div class="sleep-row"><div><span class="sleep-state" data-state="awake">Awake</span><button class="btn">Sleep</button></div><p class="sleep-why">It wakes when you connect.</p></div></section>
+<section><h2>Logo<code>.ui-logo .app-build img/</code></h2><div class="row"><img src="../img/logo.svg" alt="LiftLab" height="24" style="background:#fff;padding:4px"><img src="../img/mark.svg" alt="LiftLab's mark" height="32"><span class="app-build">Build</span></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+$('theme').onclick=e=>{ if(!e.target.matches('button'))return; for(const b of $('theme').children)b.setAttribute('aria-pressed',b===e.target); const v=e.target.value; v?document.documentElement.dataset.theme=v:delete document.documentElement.dataset.theme; };
+$('open').onclick=()=>$('dialog').showModal();
+$('colours').innerHTML='bg panel-2 ink ink-2 muted line line-strong good warn bad thrust lift drag grav torque wind cable sensor s1 s2 s3 s4 s5 s6 s7 s8'.split(' ').map(n=>`<div><i style="background:var(--${n})"></i>--${n}</div>`).join('');
+$('type').innerHTML='title heading xl lg base label sm xs 2xs'.split(' ').map(n=>`<span style="font-size:var(--text-${n})">--text-${n}</span>`).join('');
+</script>
+</html>

@@ -104,7 +104,7 @@ function surveyModel(data) {
   }
 
   // Paths, as segments (the OBJ reader draws a line's vertices in pairs)
-  const accent = colorOf('--accent').toArray();
+  const accent = colorOf('--mark').toArray();
   let pathCount = 0;
   for (const line of paths) {
     const pts = Array.isArray(line) ? line.filter(point) : [];

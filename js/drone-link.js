@@ -561,7 +561,7 @@ function dlOpen() {
       dlDlg.close(); dlConnect(u);
     });
     cancel.addEventListener('click', () => dlDlg.close());
-    dlDlg = el('dialog', { class: 'ask live-dlg', id: 'droneDlg', 'aria-labelledby': 'droneDlgT' },
+    dlDlg = el('dialog', { class: 'ask ui-dialog live-dlg', id: 'droneDlg', 'aria-labelledby': 'droneDlgT' },
       el('h2', { id: 'droneDlgT', text: 'Connect to the drone' }),
       el('p', { text: 'One link for everything: its program and controls, the motor test, the charts and the FC lab. The simulation pauses while you\'re connected.' }),
       el('div', { class: 'live-wifi' },

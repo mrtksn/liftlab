@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Bring your drones · LiftLab</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/tokens.css?v=566df07344">
+<link rel="stylesheet" href="css/base.css?v=f8e028b3d1">
+<link rel="stylesheet" href="css/components.css?v=15df0b5760">
+<style>
+main{max-width:480px;margin:0 auto;padding:var(--space-40) var(--space-20);display:flex;flex-direction:column;gap:var(--space-20)}
+main .ui-logo{height:var(--logo-h)}
+h1{margin:var(--space-16) 0 0;font-size:var(--text-title)} p,ul{margin:0} ul{padding:0;list-style:none} li{padding:var(--space-8) 0;border-bottom:1px solid var(--line)} li:first-child{border-top:1px solid var(--line)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-8)} a.btn{text-decoration:none}
+</style>
+</head>
+<body>
+<!-- Puts everything LiftLab kept at another address, or in a file, in this browser at this address (js/move-data.js). -->
+<main>
+  <a href="./" aria-label="LiftLab"><svg class="ui-logo" viewBox="0 0 857 211" aria-hidden="true" style="color:var(--ink)"><path fill-rule="evenodd" d="M0 207V15A15 15 0 0 1 15 0H35V175H120V207ZM146 207V67A15 15 0 0 1 161 52H181V207ZM146 35V15A15 15 0 0 1 161 0H181V35ZM220 207V83H198V67A15 15 0 0 1 213 52H220V47C220 16 237 0 268 0H293V31H273C260 31 255 36 255 48V52H316V25A15 15 0 0 1 331 10H351V52H388V83H351V154C351 170 357 176 371 176H388V207H365C332 207 316 191 316 158V83H255V207ZM414 207V15A15 15 0 0 1 429 0H449V175H534V207ZM555 91C563 62 587 47 619 47C663 47 685 67 685 109V207H655V187C643 203 626 211 602 211C569 211 549 192 549 163C549 135 567 121 600 114C617 110 633 108 652 105C651 87 640 79 620 79C607 79 599 82 592 89C586 95 580 98 573 96ZM652 133C635 136 621 138 609 141C591 145 583 152 583 163C583 176 592 184 609 184C635 184 652 167 652 143ZM712 207V15A15 15 0 0 1 727 0H747V61C757 52 770 47 786 47C830 47 857 83 857 129C857 175 830 211 786 211C769 211 756 206 743 194V207ZM782 79C756 79 743 98 743 129C743 160 756 180 782 180C807 180 822 160 822 129C822 98 807 79 782 79Z"/></svg></a>
+  <h1>Bring your drones</h1>
+  <p id="what" role="status">Looking for them…</p>
+  <ul id="list" hidden></ul>
+  <p class="ui-notice warn" id="here" hidden></p>
+  <div class="row"><button class="btn primary" id="put" type="button" hidden>Put them here</button><a class="btn primary" id="go" href="./" hidden>Open LiftLab</a><button class="btn" id="keep" type="button" hidden>Save what's here to a file</button><button class="btn" id="pick" type="button">Open a file…</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+</main>
+<script src="js/defaults-data.js?v=0af0f1bd70"></script>
+<script src="js/move-data.js?v=5cd07ad675"></script>
+<script>
+const $ = id => document.getElementById(id), say = t => { $('what').textContent = t; };
+let got = null;
+async function offer(b) {
+  if (!MOVE.fits(b)) { say('This isn\'t a file of everything from LiftLab.'); return; }
+  got = b; const now = MOVE.holds(await MOVE.gather()), all = MOVE.holds(b);
+  say(`From ${b.from === location.origin ? 'this address' : String(b.from).replace(/^https?:\/\//, '')}, ${new Date(b.when).toLocaleString()}`);
+  $('list').replaceChildren(...(all.length ? all : ['Only settings']).map(t => Object.assign(document.createElement('li'), { textContent: t }))); $('list').hidden = false;
+  $('here').hidden = $('keep').hidden = !now.length; $('here').textContent = `This replaces what is here now: ${now.join(', ')}.`;
+  $('put').hidden = false; $('go').hidden = true;
+}
+$('put').onclick = async () => {
+  $('put').disabled = true;
+  try {
+    if (await MOVE.openElsewhere()) { say('LiftLab is open in another tab at this address. Close it, then press again.'); return; }
+    await MOVE.put(got); say('They are here. The other copy is as it was.'); $('here').hidden = $('keep').hidden = $('put').hidden = $('pick').hidden = true; $('go').hidden = false;
+  } catch (e) { say(`It could not be done: ${e.message}`); } finally { $('put').disabled = false; }
+};
+$('keep').onclick = () => MOVE.toFile();
+$('pick').onclick = () => $('file').click();
+$('file').onchange = async () => { const f = $('file').files[0]; $('file').value = ''; if (!f) return; try { await offer(MOVE.unpack(JSON.parse(await f.text()))); } catch (e) { say(`${f.name} isn't a file of everything from LiftLab.`); } };
+// Opened by LiftLab at another address: it's told this page is ready, and answers with the bundle.
+const froms = [MOVE.site.url, ...(MOVE.site.oldUrls || [])].map(u => new URL(u).origin);
+const none = () => { if (!got) say('In LiftLab, open Airframe → Import / export and save everything to a file. Then open that file here.'); };
+if (window.opener) {
+  addEventListener('message', e => { if (e.source === window.opener && froms.includes(e.origin) && !got) offer(e.data); });
+  let n = 0; const ask = setInterval(() => { if (got || ++n > 20) { clearInterval(ask); none(); return; } for (const o of froms) window.opener.postMessage('liftlab: ready', o); }, 300);
+} else none();
+</script>
+</body>
+</html>

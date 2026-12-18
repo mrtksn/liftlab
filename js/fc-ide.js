@@ -149,7 +149,7 @@ function compile() {
 function usageMeter(label, used, max, unit, why) {
   const f = used / max, tone = f > 1 ? 'bad' : f > 0.95 ? 'warn' : 'good';
   return el('div', { class: 'sw-meter', 'data-tone': tone, title: why }, el('span', { class: 'sw-meter-name', text: label }), el('span', { class: 'sw-meter-val', text: `${used.toLocaleString()} / ${max.toLocaleString()} ${unit}` }),
-    el('span', { class: 'sw-meter-bar', 'aria-hidden': 'true' }, el('i', { style: `width:${Math.min(100, f * 100).toFixed(1)}%` })));
+    el('span', { class: 'sw-meter-bar ui-meter', 'aria-hidden': 'true' }, el('i', { style: `width:${Math.min(100, f * 100).toFixed(1)}%` })));
 }
 function usageShow() {
   const box = $('usage'); box.textContent = '';
@@ -427,7 +427,7 @@ function knobsFor(panel) {
   if (!panel) { box.append(el('p', { class: 'lab-muted lab-small', text: 'Compile the project to see its panel.' })); return; }
   if (!panel.tags.length && !RT_KNOWN.n) rtTagsLoad().then(() => { if (RT_KNOWN.n && knobPanel === panel) knobsFor(panel); });   // (a program without tags: LiftLab's)
   const V = knobVal[target];
-  for (const G of rtTagged(panel, {})) { if (panel.tags.length || RT_KNOWN.n) box.append(el('h3', { class: 'ide-tag', text: G.name })); for (const k of G.knobs) {
+  for (const G of rtTagged(panel, {})) { if (panel.tags.length || RT_KNOWN.n) box.append(el('h3', { class: 'ide-tag ui-label', text: G.name })); for (const k of G.knobs) {
     if (V[k.name] == null) V[k.name] = k.value;
     const val = el('span', { class: 'val' });
     const show = () => setText(val, k.kind === 'slider' ? (+V[k.name]).toFixed(k.step < 0.01 ? 3 : 2) : V[k.name] ? 'on' : 'off');
@@ -442,7 +442,7 @@ function knobsFor(panel) {
     } else if (k.kind === 'switch') {
       // a switch: stays as set; a lit track and On, or Off
       const lbl = el('span', { class: 'rt-switch-lbl', text: V[k.name] ? 'On' : 'Off' });
-      ctl = el('button', { class: 'rt-switch', type: 'button', 'aria-pressed': String(!!V[k.name]), title: `${k.label}: a switch, on until you switch it off` }, el('span', { class: 'rt-switch-track', 'aria-hidden': 'true' }, el('i')), lbl);
+      ctl = el('button', { class: 'rt-switch', type: 'button', 'aria-pressed': String(!!V[k.name]), title: `${k.label}: a switch, on until you switch it off` }, el('span', { class: 'rt-switch-track ui-switch', 'aria-hidden': 'true' }, el('i')), lbl);
       ctl.addEventListener('click', () => { V[k.name] = V[k.name] ? 0 : 1; ctl.setAttribute('aria-pressed', String(!!V[k.name])); lbl.textContent = V[k.name] ? 'On' : 'Off'; knobLog(`${k.label}: switched ${V[k.name] ? 'on' : 'off'}`); knobMarks(); });
       setText(val, 'switch'); val.classList.add('rt-kind');
     } else {
@@ -466,8 +466,8 @@ function knobsFor(panel) {
 // program starts it, Save once it has moved. Save makes where it stands the start: in the project here and in what it's
 // compared with (the drone's copy, the bench's, inside LiftLab the design's, through liftlabLab.saveKnob): nothing is sent.
 function keepMark(k) {
-  if (!rtKnobKeepable(k)) return el('span', { class: 'ide-keep', 'data-state': 'none', 'aria-hidden': 'true' });
-  const b = el('button', { class: 'ide-keep', type: 'button', 'data-keep': k.name, 'data-state': '' }, el('span', { class: 'ide-keep-lbl' }));
+  if (!rtKnobKeepable(k)) return el('span', { class: 'ide-keep ui-keep', 'data-state': 'none', 'aria-hidden': 'true' });
+  const b = el('button', { class: 'ide-keep ui-keep', type: 'button', 'data-keep': k.name, 'data-state': '' }, el('span', { class: 'ide-keep-lbl' }));
   b.addEventListener('click', () => { if (b.dataset.state === 'changed') knobSave(k); });
   b._k = k; return b;
 }
@@ -663,7 +663,7 @@ function benchView() {
     if (cfg.rope && cfg.rope.on) { g.setLineDash(d.ropeTaut ? [] : [3, 3]); g.strokeStyle = css('--muted'); g.beginPath(); g.moveTo(x0, gy); g.lineTo(x, y); g.stroke(); g.setLineDash([]); }
     g.save(); g.translate(x, y); g.rotate(v.ang);
     const L = span * scale; g.strokeStyle = css('--ink'); g.lineWidth = 3; g.beginPath(); g.moveTo(-L, 0); g.lineTo(L, 0); g.stroke();
-    g.fillStyle = css('--accent'); for (const s of [-1, 1]) { g.fillRect(s * L - 5, -4, 10, 4); }
+    g.fillStyle = css('--thrust'); for (const s of [-1, 1]) { g.fillRect(s * L - 5, -4, 10, 4); }
     g.restore();
     g.fillStyle = css('--muted'); g.textAlign = 'center'; g.fillText(v.title, x0, H - 3);
   }
@@ -1048,7 +1048,7 @@ function pills() {
   const pi = nowS() - D.piT < fresh(3), rt = nowS() - D.telT < fresh(), fl = nowS() - D.flightT < 2;
   const nap = asleep(), key = [D.bridge, pi, rt, fl, nap].join();   // (rebuilt only when it changes: a button rebuilt under the mouse never gets its click)
   if (key === pillsKey) return; pillsKey = key; P.textContent = '';
-  const pill = (t, cls, title) => el('span', { class: 'lab-pill ' + cls, title: title || '', text: t });
+  const pill = (t, cls, title) => el('span', { class: 'lab-pill ui-chip ' + cls, title: title || '', text: t });
   P.append(pill('Bridge', D.bridge ? 'good' : 'bad'), el('span', { class: 'sep', text: '→' }), pill('Pi', pi ? 'good' : D.bridge ? 'bad' : ''), el('span', { class: 'sep', text: '→' }),
     pill(nap ? 'ESP32 asleep' : rt ? 'ESP32 runtime' : fl ? 'ESP32: old firmware' : 'ESP32', nap ? '' : rt ? 'good' : fl ? 'warn' : pi ? 'bad' : '', rt ? '' : fl ? 'It runs the flight firmware from before the runtime: flash the new firmware (LiftLab\'s installer, over USB)' : ''));
 }
@@ -1193,10 +1193,10 @@ function loadList() {
   const like = rtMadeFrom(P0, LOAD.list), is = like && rtSame(Object.entries(like.project.files).sort(), Object.entries(P0.files).sort());
   const row = p => {
     const i = el('input', { type: 'radio', name: 'loadPick', value: p.id }); i.checked = p === LOAD.pick; i.addEventListener('change', () => { LOAD.pick = p; loadShow(); });
-    const opt = el('label', { class: 'ide-prog-opt' }, i, el('span', {}, el('b', { text: p.name }), p === like ? el('em', { text: is ? 'what you have' : 'closest to yours' }) : null, el('small', { text: p.about })));
+    const opt = el('label', { class: 'ide-prog-opt ui-option' }, i, el('span', {}, el('b', { text: p.name }), p === like ? el('em', { text: is ? 'what you have' : 'closest to yours' }) : null, el('small', { text: p.about })));
     if (p.kind !== 'own') return opt;
     // (pressed twice: the first asks)
-    const del = el('button', { class: 'btn lab-mini ide-prog-del', type: 'button', text: 'Delete', 'aria-label': `Delete ${p.name}` });
+    const del = el('button', { class: 'btn xs ide-prog-del', type: 'button', text: 'Delete', 'aria-label': `Delete ${p.name}` });
     const calm = () => { delete del.dataset.sure; del.textContent = 'Delete'; del.setAttribute('aria-label', `Delete ${p.name}`); };
     del.addEventListener('blur', calm);
     del.addEventListener('click', async () => {

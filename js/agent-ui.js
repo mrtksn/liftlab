@@ -43,7 +43,7 @@ function connView() {
     el('p', { text: 'An agent that can build and fly the simulated drone, read, write and try the flight controller\'s program (here and in the FC lab), configure boards and wiring, and edit sensor driver source. Triggers can call it when something happens. Any OpenAI-compatible chat API works; pick a model that can call tools.' })));
   const ep = el('div', { class: 'ai-eps', role: 'radiogroup', 'aria-label': 'Provider' });
   for (const [k, X] of Object.entries(AGENT_ENDPOINTS)) {
-    const b = UI.button( { type: 'button', class: 'ai-ep', role: 'radio', 'aria-checked': String(k === D.endpoint), text: X.label.replace(' (this computer)', ''), title: X.label });
+    const b = UI.button( { type: 'button', class: 'ai-ep ui-option', role: 'radio', 'aria-checked': String(k === D.endpoint), text: X.label.replace(' (this computer)', ''), title: X.label });
     if (X.noKey) b.append(el('small', { text: 'on this computer' }));
     b.addEventListener('click', () => { D.endpoint = k; if (X.url) D.url = X.url; else if (k === 'custom') D.url = ''; D.model = X.model || ''; aiUi.models = []; aiUi.msg = ''; agentRender(); });
     ep.append(b);
@@ -86,7 +86,7 @@ function connView() {
 
 /* ───────── the thread list ───────── */
 function topBar(left, title, right) { return el('div', { class: 'ai-top' }, left, el('div', { class: 'ai-top-t' }, title), right); }
-function modelChip() { return el('span', { class: 'ai-chip', title: `${epLabel()} · ${agent.cfg.url}`, text: agent.cfg.model }); }
+function modelChip() { return el('span', { class: 'ai-chip ui-chip', title: `${epLabel()} · ${agent.cfg.url}`, text: agent.cfg.model }); }
 function listView() {
   const box = el('div', { class: 'ai-view' });
   box.append(topBar(null, el('div', {}, el('b', { text: 'AI agent' }), el('div', { class: 'ai-sub' }, modelChip(), el('span', { id: 'aiUse' }))),
@@ -99,7 +99,7 @@ function listView() {
   if (!chats.length) list.append(el('p', { class: 'hint ai-none', text: 'No chats yet.' }));
   for (const t of chats) list.append(threadRow(t, t.title, `${ago(t.updated)}${t.tokens.in ? ' · ' + kfmt(t.tokens.in + t.tokens.out) + ' tokens' : ''}`));
   list.append(el('div', { class: 'ai-group' }, el('span', { class: 'lbl', text: 'Triggers' }),
-    UI.button( { class: 'ai-link', type: 'button', id: 'aiNewTrig', text: '+ New trigger', onclick: () => {
+    UI.button( { class: 'ai-link ui-link', type: 'button', id: 'aiNewTrig', text: '+ New trigger', onclick: () => {
       if (agent.triggers.length >= 12) return;
       const T = { id: 't' + Date.now().toString(36), kind: 'crash', value: null, expr: TRIGGER_KINDS.expr.expr, msg: 'Find out why and suggest a fix.', gap: 10, keepFlying: false, on: true, fired: 0, last: -1e9, was: false };
       agent.triggers.push(T); agentSave(); const th = threadForTrigger(T); agentSaveThreads(); agent.cur = th.id; aiUi.view = 'chat'; aiUi.trigOpen = true; agentRender(); } })));
@@ -193,15 +193,15 @@ function agentRenderFeed(th) {
   if (!th.feed.length) {
     if (th.kind === 'trigger') F.append(el('p', { class: 'ai-empty', text: 'Nothing yet. When it fires, what it sent and what the AI did shows here, and you can carry on the conversation.' }));
     else F.append(el('div', { class: 'ai-empty' }, el('p', { text: 'What should it do? For example:' }),
-      ...(AI_HOST.el ? AI_SUGGEST_LAB : AI_SUGGEST).map(s => UI.button( { type: 'button', class: 'ai-suggest', text: s, onclick: () => { const i = aiQ('#aiInput'); if (i) { i.value = s; i.focus(); } } }))));
+      ...(AI_HOST.el ? AI_SUGGEST_LAB : AI_SUGGEST).map(s => UI.button( { type: 'button', class: 'ai-suggest ui-chip', text: s, onclick: () => { const i = aiQ('#aiInput'); if (i) { i.value = s; i.focus(); } } }))));
   }
   for (const it of th.feed) {
     if (it.who === 'tool') {
       let a = {}; try { a = JSON.parse(it.args || '{}'); } catch (e) {}
       const d = UI.details({ class: 'ai-tool' + (it.bad ? ' bad' : ''), title: [el('span', { class: 'ai-gear', 'aria-hidden': 'true', text: it.text === '…' ? '◌' : it.bad ? '✕' : '✓' }), (AI_DESC[it.name] ? AI_DESC[it.name](a) : it.name)] });
-      if (it.name === 'set_formula' && a.code) d.append(el('pre', { class: 'ai-pre', text: a.code }));
-      else if (it.args && it.args !== '{}') d.append(el('pre', { class: 'ai-pre', text: it.args }));
-      d.append(el('pre', { class: 'ai-pre out', text: it.text }));
+      if (it.name === 'set_formula' && a.code) d.append(el('pre', { class: 'ai-pre ui-output', text: a.code }));
+      else if (it.args && it.args !== '{}') d.append(el('pre', { class: 'ai-pre ui-output', text: it.args }));
+      d.append(el('pre', { class: 'ai-pre ui-output out', text: it.text }));
       if (it.img) d.append(el('img', { class: 'ai-img', src: it.img, alt: 'What it saw: the 3D view' }));
       F.append(d);
       if (it.confirm) F.append(el('div', { class: 'ai-ask' }, el('span', { text: it.confirm.text }),
@@ -212,7 +212,7 @@ function agentRenderFeed(th) {
       continue;
     }
     if (it.who === 'cont') {   // stopped at the limit (or the budget): carry on, or leave it
-      const box = el('div', { class: 'ai-cont' }, el('span', { text: it.text + (it.used ? '' : it.budget ? ' Allow more and carry on?' : ' Carry on, or stop here?') }));
+      const box = el('div', { class: 'ai-cont ui-notice' }, el('span', { text: it.text + (it.used ? '' : it.budget ? ' Allow more and carry on?' : ' Carry on, or stop here?') }));
       if (!it.used) box.append(
         UI.button( { class: 'btn primary', type: 'button', text: it.budget ? `Allow ${agent.cfg.budget} more and continue` : 'Continue', disabled: agent.busy ? '' : null, onclick: () => {
           if (agent.busy) return; it.used = true; if (it.budget) { agent.cfg.budget += agent.cfg.budget; agentSave(); }

@@ -98,7 +98,7 @@ function tkSave() {
 /* ── Control → Telemetry ── */
 // The card: a switch for each group of values, how much is chosen, the rate that comes, Save. R: the runtime shown
 function tkCard(R) {
-  const panel = R?.C?.panel, off = tkOff(), box = el('div', { class: 'tk' });
+  const panel = R?.C?.panel, off = tkOff(), box = el('div', { class: 'tk ui-label' });
   const row = (id, label, about) => {
     const cb = el('input', { type: 'checkbox', 'data-tk': id }); cb.checked = !off.has(id);
     cb.addEventListener('change', () => { tkSet(id, cb.checked); tkSync(); });
@@ -111,7 +111,7 @@ function tkCard(R) {
     part('The ESP32\'s program', row('out', 'Outputs', 'what it sends the motors: the Motor commands chart'), ...show.map(n => row('show:' + n, n))),
     panel?.pi ? part('The Pi\'s program', row('pi.s', 'Its sensors', 'the flow camera and rangefinder as it reads them'), row('pi.out', 'What it sets', 'the knobs it sets on the ESP32'), ...pShow.map(n => row('pi.show:' + n, n))) : null,
   ].filter(Boolean));
-  const keep = UI.button({ class: 'rt-keep', type: 'button', id: 'tkSave', 'data-state': 'saved' }, el('span', { class: 'rt-keep-lbl', text: 'Saved' }));
+  const keep = UI.button({ class: 'rt-keep ui-keep', type: 'button', id: 'tkSave', 'data-state': 'saved' }, el('span', { class: 'rt-keep-lbl', text: 'Saved' }));
   keep.addEventListener('click', () => { if (!tkIsSaved()) { tkSave(); tkSync(); } });
   const all = UI.button({ class: 'btn', type: 'button', text: 'All' }), none = UI.button({ class: 'btn', type: 'button', text: 'None of the shown' });
   all.addEventListener('click', () => { TK.off = new Set(['']); tkSet('', true); box.querySelectorAll('[data-tk]').forEach(c => { c.checked = true; }); tkSync(); });

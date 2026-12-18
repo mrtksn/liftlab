@@ -52,7 +52,7 @@ const anyBroken = () => [...hs.values()].some(s => s.loss > 0.004 || s.dead || s
 function healthRow(key, name, menu) {
   const bar = el('i'), temp = el('span', { class: 'h-temp' }), state = el('span', { class: 'h-state' }), sub = el('span', { class: 'h-sub' });
   const dot = el('i', { class: 'h-dot' });
-  const row = el('div', { class: 'h-row' }, el('span', { class: 'h-name', title: 'Its true temperature and state (simulated)' }, dot, name), el('span', { class: 'h-bar', title: 'Temperature, up to its limit' }, bar), temp, state, menu || el('span'), sub);
+  const row = el('div', { class: 'h-row' }, el('span', { class: 'h-name', title: 'Its true temperature and state (simulated)' }, dot, name), el('span', { class: 'h-bar ui-meter', title: 'Temperature, up to its limit' }, bar), temp, state, menu || el('span'), sub);
   HEALTH.rows.set(key, { row, bar, temp, state, sub, dot });
   return row;
 }
@@ -64,7 +64,7 @@ function buildHealth1() {
   const how = UI.details({ class: 'h-how', title: 'How to read this' },
     el('p', { class: 'hint', text: 'Each row is a part: the dot and the words are its true state (simulated), the bar its temperature up to its limit; the line under it, what the drone\'s own sensors read. Break a part to see what your program does.' }));
   box.append(el('div', { class: 'h-top' }, el('span', { class: 'h-count', id: 'hCount' }), repair), how);
-  const list = el('div', { class: 'h-list' }), group = t => list.append(el('span', { class: 'h-group', text: t }));
+  const list = el('div', { class: 'h-list' }), group = t => list.append(el('span', { class: 'h-group ui-label', text: t }));
   if (actuators().length) group('Motors');
   for (const c of actuators()) list.append(healthRow(c.id, c.name, breakMenu([['stop', 'Stop it'], ['loss', `Lose ${c.failLoss ?? 50}% thrust`], ['prop', 'Break its prop']], v => breakDevice(c, v), 'Break ' + c.name, c.id)));
   if (joints().length) group('Servos');

@@ -31,7 +31,7 @@ function partPhysicalView() {
   if (partMarksOwner !== c || partMarks.children.length !== count) {
     for (const m of partMarks.children) m.material.dispose(); disposeGroup(partMarks); partMarksOwner = c;
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(.006, 12, 8), new THREE.MeshBasicMaterial({ color: colorOf(i === 0 && c.type !== 'hang' ? '--grav' : '--accent'), depthTest: false })); m.renderOrder = 35; partMarks.add(m);
+      const m = new THREE.Mesh(new THREE.SphereGeometry(.006, 12, 8), new THREE.MeshBasicMaterial({ color: colorOf(i === 0 && c.type !== 'hang' ? '--grav' : '--mark'), depthTest: false })); m.renderOrder = 35; partMarks.add(m);
     }
   }
   const places = [...(c.type === 'hang' ? [] : [partMassRest(c)]), ...points.map(p => partPointRest(c, p.id))];
@@ -66,7 +66,7 @@ function partMassFields(c, frame = false) {
   if (c.type !== 'hang') {
     box.append(el('p', { class: 'hint', text: frame ? 'Center of mass: metres from the hub in the drone’s body axes. Frame mounting points use those same axes.' : c.type === 'link' ? 'Center of mass: offset from the rod’s middle in its own axes (X along the rod).' : 'Center of mass: offset from the part’s drawing origin, in metres in its own axes. Moving this does not move its shape.' }),
       partVecInputs('part-cog-' + key + '-', 'Center of mass', partCog(c), (k, v) => { c.cog = partCog(c).slice(); c.cog[k] = v; changed('cog'); }));
-    if (!frame) box.append(UI.button({ class: 'btn btn-sm', onclick: () => partPickBegin(c, 'cog') }, 'Pick center on part'));
+    if (!frame) box.append(UI.button({ class: 'btn sm', onclick: () => partPickBegin(c, 'cog') }, 'Pick center on part'));
   } else return UI.details({ title: 'Center of mass', class: 'fold sub' }, el('p', { class: 'hint', text: 'A cable mass is a point mass: its center of mass is the hanging ball. Its position fields set the cable’s attachment. Mount other parts on rigid masses.' }));
   const points = el('div', { class: 'part-point-list' });
   const render = () => {
@@ -80,13 +80,13 @@ function partMassFields(c, frame = false) {
           const pos = partPoints(c).find(x => x.id === p.id).pos.slice(); pos[k] = v; partMovePoint(c, p.id, pos, frame);
           changed('points');
         }),
-        ...(!frame ? [UI.button({ class: 'btn btn-sm', onclick: () => partPickBegin(c, p.id) }, 'Pick on part')] : []),
-        UI.button({ class: 'btn btn-sm', disabled: used || undefined, title: used ? 'This point is in use; choose another mounting point before removing it' : 'Remove this attachment point', onclick: () => { materialize(); c.points = c.points.filter(x => x.id !== p.id); changed('points'); render(); } }, 'Remove point'));
+        ...(!frame ? [UI.button({ class: 'btn sm', onclick: () => partPickBegin(c, p.id) }, 'Pick on part')] : []),
+        UI.button({ class: 'btn sm', disabled: used || undefined, title: used ? 'This point is in use; choose another mounting point before removing it' : 'Remove this attachment point', onclick: () => { materialize(); c.points = c.points.filter(x => x.id !== p.id); changed('points'); render(); } }, 'Remove point'));
     }));
   };
   render();
   box.append(el('p', { class: 'hint', text: 'Named mounting points: other parts can attach here. Coordinates are local metres from this part’s drawing origin. Each part has one parent; multiple children may use its points.' }), points,
-    UI.button({ class: 'btn btn-sm', id: 'part-point-add-' + key, onclick: () => {
+    UI.button({ class: 'btn sm', id: 'part-point-add-' + key, onclick: () => {
       c.points = partPoints(c).map(p => ({ ...p, pos: p.pos.slice() }));
       c.points.push({ id: newObjId('p'), name: 'Point ' + (c.points.length + 1), pos: [0, 0, 0] }); changed('points'); render();
     } }, 'Add attachment point'));
@@ -104,7 +104,7 @@ function partModelFields(c) {
   return el('div', { class: 'part-model-fields' }, UI.button({class:'btn primary',id:'objectEditCopy-'+c.id,onclick:()=>objectUseStart(objectAsset(c),'drone',c)},'Edit object copy…'), UI.field({ label: 'Category' }, category), length.node,
     el('p', { class: 'hint', text: c.size.map(v => v.toFixed(3)).join(' × ') + ' m · ' + c.model.boxes.length + ' solid boxes. Size changes keep the chosen weight.' }),
     el('p', { class: 'hint', text: 'Rotation about X, Y and Z (degrees)' }), rotation,
-    UI.button({ class: 'btn btn-sm', onclick: async () => { designNote(await objectLibrarySaveCopy(c) ? 'Saved drone use defaults in Object library.' : 'This browser could not save the reusable part. Export the design to keep it.'); } }, 'Save drone use defaults'));
+    UI.button({ class: 'btn sm', onclick: async () => { designNote(await objectLibrarySaveCopy(c) ? 'Saved drone use defaults in Object library.' : 'This browser could not save the reusable part. Export the design to keep it.'); } }, 'Save drone use defaults'));
 }
 function partOwnMountField(c) {
   const points = partPoints(c); if (!points.length) return null;

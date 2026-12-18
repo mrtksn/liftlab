@@ -16,7 +16,7 @@ const GSW = (() => {
 
   // A word in a pill (the flight mode).
   function badge() {
-    const el = mk('span', 'w-badge', '—'); let t = null;
+    const el = mk('span', 'w-badge ui-chip', '—'); let t = null;
     return { el, set(text, at, tone) { t = at; txt(el, text); el.dataset.tone = tone || ''; }, age(now) { if (staleness(el, t, now) > 5) txt(el, 'NO DATA'); } };
   }
   // The attitude, round as on a panel: the ball (sky and ground) turns and slides with roll and pitch behind the
@@ -31,7 +31,7 @@ const GSW = (() => {
     const draw = () => {
       const { c, W, H } = fit(cv); if (!W) return;
       const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 1, r = R - 13;   // the rim, the ball inside it
-      const sky = stale ? tok('--panel-2') : tok('--accent-soft'), ground = stale ? tok('--line') : tok('--warn-soft');
+      const sky = stale ? tok('--panel-2') : tok('--sky'), ground = stale ? tok('--line') : tok('--ground');
       const ink = tok('--ink'), muted = tok('--muted'), mark = tok('--bad'), rim = tok('--panel'), edge = tok('--line-strong');
       const roll = a && !stale ? a.roll : 0, pitch = a && !stale ? a.pitch : 0, ppr = r / 0.7;   // pixels per radian of pitch (±40° fills the ball)
       // the rim and its bank scale (0, 10, 20, 30, 45, 60° each way), fixed
@@ -102,7 +102,7 @@ const GSW = (() => {
       }
       c.restore();
       if (ok && vz != null && fresh(tv) && Math.abs(vz) > 0.05) {   // the climb: where it'll be in 2 s
-        const y1 = clamp(Y(hv + 2 * vz), 4, H - 4), col = tok('--accent'), dir = Math.sign(mid - y1);
+        const y1 = clamp(Y(hv + 2 * vz), 4, H - 4), col = tok('--mark'), dir = Math.sign(mid - y1);
         c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 3; c.beginPath(); c.moveTo(x0 + 6, mid); c.lineTo(x0 + 6, y1 + 5 * dir); c.stroke();
         c.beginPath(); c.moveTo(x0 + 6, y1); c.lineTo(x0 + 1, y1 + 7 * dir); c.lineTo(x0 + 11, y1 + 7 * dir); c.closePath(); c.fill();
       }
@@ -138,7 +138,7 @@ const GSW = (() => {
   // camera's pictures were stitched (floor-match.js), or null.
   // The floor's colour by its height from where it lifted off: level grey, higher warm, lower cool, stronger the further
   const floorInks = () => {   // (solid: squares overlap by a hair; the theme's colours read once a drawing)
-    const on = tok('--panel-2'), C = { level: tok('--muted'), up: tok('--warn'), down: tok('--accent') };
+    const on = tok('--panel-2'), C = { level: tok('--muted'), up: tok('--warn'), down: tok('--mark') };
     const mix = (k, a) => `color-mix(in srgb, ${C[k]} ${Math.round(100 * a)}%, ${on})`;
     return z => Math.abs(z) < 0.06 ? mix('level', 0.24) : mix(z > 0 ? 'up' : 'down', 0.3 + 0.5 * Math.min(1, Math.abs(z) / 0.8));
   };
@@ -201,7 +201,7 @@ const GSW = (() => {
         if (v && Math.hypot(v.forward, v.left) > 0.03) {
           const [x1, y1] = at(here.forward + 2 * v.forward, here.left + 2 * v.left), q = Math.atan2(y1 - y, x1 - x), b = (x - cx) * Math.cos(q) + (y - cy) * Math.sin(q), far = (x - cx) ** 2 + (y - cy) ** 2,
             n = Math.min(Math.hypot(x1 - x, y1 - y), Math.sqrt(Math.max(0, b * b + (r - 2) ** 2 - far)) - b);   // (no further than the rim)
-          if (n > 14) { c.save(); c.translate(x, y); c.rotate(q); c.strokeStyle = c.fillStyle = tok('--accent'); c.lineWidth = 2.5; c.beginPath(); c.moveTo(0, 0); c.lineTo(n - 6, 0); c.stroke(); c.beginPath(); c.moveTo(n, 0); c.lineTo(n - 7, -4.5); c.lineTo(n - 7, 4.5); c.closePath(); c.fill(); c.restore(); }
+          if (n > 14) { c.save(); c.translate(x, y); c.rotate(q); c.strokeStyle = c.fillStyle = tok('--mark'); c.lineWidth = 2.5; c.beginPath(); c.moveTo(0, 0); c.lineTo(n - 6, 0); c.stroke(); c.beginPath(); c.moveTo(n, 0); c.lineTo(n - 7, -4.5); c.lineTo(n - 7, 4.5); c.closePath(); c.fill(); c.restore(); }
         }
         c.fillStyle = mark; c.strokeStyle = tok('--panel'); c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y - 9); c.lineTo(x + 7, y + 7); c.lineTo(x, y + 3); c.lineTo(x - 7, y + 7); c.closePath(); c.fill(); c.stroke();
         c.restore();

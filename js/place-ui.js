@@ -37,10 +37,10 @@ function closePlace() { if (placeMenu) { placeMenu.node.remove(); placeMenu.btn.
 function openPlace(btn, type, add = place => addComp(type, place)) {
   const again = placeMenu && placeMenu.btn === btn; closePlace(); if (again) return;
   const word = KIND_WORD[type] || (sensorType(type) || {}).word || type, ins = INSERTABLE.has(type);
-  const box = el('div', { class: 'place-menu', role: 'menu', 'aria-label': 'Where to add the ' + word });
-  box.append(el('div', { class: 'place-head', text: `Where does the ${word} go?` }));
+  const box = el('div', { class: 'place-menu ui-pop', role: 'menu', 'aria-label': 'Where to add the ' + word });
+  box.append(el('div', { class: 'place-head ui-menu-head', text: `Where does the ${word} go?` }));
   const pick = (label, place, depth, cls) => {
-    const b = UI.button( { class: 'place-opt' + (cls ? ' ' + cls : ''), type: 'button', role: 'menuitem', style: `padding-left:${10 + 16 * depth}px` });
+    const b = UI.button( { class: 'place-opt ui-menu-item' + (cls ? ' ' + cls : ''), type: 'button', role: 'menuitem', style: `padding-left:${10 + 16 * depth}px` });
     b.innerHTML = label;
     b.addEventListener('click', () => { closePlace(); add(place); });
     box.append(b);

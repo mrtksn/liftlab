@@ -21,7 +21,7 @@ const routeStyles={
 };
 // The timeline's colour for a frame: how its pose was made, else none.
 function timelineTone(pose,estimate=estimateOf(pose)){
-  return estimate?routeStyles[estimate].color:pose?(pose.method?tone('--accent'):tone('--good')):tone('--line-strong');
+  return estimate?routeStyles[estimate].color:pose?(pose.method?tone('--mark'):tone('--good')):tone('--line-strong');
 }
 // A colour between two theme colours (hex), t from 0 to 1: the route's pose dots, by time along the walk.
 function mixTone(a,b,t){
@@ -451,7 +451,7 @@ function draw() {
   if(!camera && estimate?.xyz && viewBindings().some(p=>p.type==='Camera map')){
     const a=project(estimate.xyz), v=estimate.rotation.map(row=>row[2]);
     const b=project(estimate.xyz.map((x,i)=>x+v[i]*extent*.10));
-    ctx.strokeStyle=ctx.fillStyle=tone('--accent');ctx.lineWidth=3;
+    ctx.strokeStyle=ctx.fillStyle=tone('--mark');ctx.lineWidth=3;
     ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();
     ctx.beginPath();ctx.arc(...a,6,0,Math.PI*2);ctx.fill();
   }
@@ -501,7 +501,7 @@ function draw() {
   const selectedScreen=selected&&project(selected.xyz);
   if(selectedScreen){
     const [x,y]=selectedScreen, estimate=estimateOf(selected);
-    ctx.strokeStyle=estimate?routeStyles[estimate].color:tone('--accent');
+    ctx.strokeStyle=estimate?routeStyles[estimate].color:tone('--mark');
     ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y,9,0,Math.PI*2);ctx.stroke();
   }
 }
@@ -1234,7 +1234,7 @@ function drawTimeline(){
     g.fillStyle=timelineTone(pose,estimate);
     g.fillRect(x(frame.ms),3,2,7);
   }
-  g.fillStyle=tone('--accent');g.fillRect(x(timeline[cursor].ms)-1,0,3,13);
+  g.fillStyle=tone('--mark');g.fillRect(x(timeline[cursor].ms)-1,0,3,13);
 }
 new ResizeObserver(drawTimeline).observe($('timelinePlot'));
 function replaySnapshot(){

@@ -83,7 +83,7 @@ function worldObjectPicker(){
   entries.sort((a,b)=>collator.compare(a.label,b.label));
   const select=UI.select({id:'worldObjectPicker','aria-label':'World object',disabled:!entries.length||undefined});
   const search=UI.input({type:'search',placeholder:'Filter by name or position','aria-label':'Filter world objects',hidden:true});
-  const filter=UI.button({class:'btn btn-sm','aria-expanded':'false',onclick:()=>{
+  const filter=UI.button({class:'btn sm','aria-expanded':'false',onclick:()=>{
     search.hidden=!search.hidden;
     filter.setAttribute('aria-expanded',String(!search.hidden));
     search.value='';populate();
@@ -162,7 +162,7 @@ function solidShapeControls({ detail, shown, id, onDetail, onShown, disabled = f
     el('label', { class: 'world-obj-chk' }, checkbox, ' Show the solid shape'));
 }
 function worldObjCollisionFields(o) {
-  const button=(label,onclick)=>UI.button({class:'btn btn-sm',onclick},label);
+  const button=(label,onclick)=>UI.button({class:'btn sm',onclick},label);
   const hint=text=>el('p',{class:'hint',text});
   const refresh=()=>{worldEditSolidShown(o);worldEditChanged();worldEditRender();};
   const rebuild=(mode=o.collision,detail=o.detail)=>{
@@ -303,9 +303,9 @@ function worldObjFields(o) {
     wedit.page==='Animation'?worldMotionFields(o):null,
     ...notes.map(t => el('p', { class: 'hint world-obj-note', text: t })),
     el('div', { class: 'hrow world-obj-acts' },
-      UI.button({ class: 'btn btn-sm', title: 'Place the object on the ground', onclick: () => { o.pos[2] -= editorBounds(o).lo[2]; worldEditMoved(o); worldEditChanged(); worldEditRender(); } }, 'Place on ground'),
-      UI.button({ class: 'btn btn-sm', title: 'Another one beside it', onclick: () => { const c = worldObjDuplicate(o); worldEditChanged(); worldEditSelect(c.id); } }, 'Duplicate'),
-      UI.button({ class: 'btn btn-sm', id: 'worldObjRemove', title: 'Take it out of the world', onclick: () => { if (!confirm(o.cityKey?`Restore the original city block and discard edits to ${o.name}?`:`Remove ${o.name} from the world?`)) return; worldObjRemove(o); worldEditChanged(); worldEditSelect(null); } }, o.cityKey?'Restore city block':'Remove')));
+      UI.button({ class: 'btn sm', title: 'Place the object on the ground', onclick: () => { o.pos[2] -= editorBounds(o).lo[2]; worldEditMoved(o); worldEditChanged(); worldEditRender(); } }, 'Place on ground'),
+      UI.button({ class: 'btn sm', title: 'Another one beside it', onclick: () => { const c = worldObjDuplicate(o); worldEditChanged(); worldEditSelect(c.id); } }, 'Duplicate'),
+      UI.button({ class: 'btn sm', id: 'worldObjRemove', title: 'Take it out of the world', onclick: () => { if (!confirm(o.cityKey?`Restore the original city block and discard edits to ${o.name}?`:`Remove ${o.name} from the world?`)) return; worldObjRemove(o); worldEditChanged(); worldEditSelect(null); } }, o.cityKey?'Restore city block':'Remove')));
 }
 function worldEditMoved(o) { if(o.animation){worldMotionApply(o,0);worldMotionGuides();}else placeGroup(o); worldObjectsChanged(); if (solidVis) solidVis.position.set(...o.pos); }
 function worldEditSolidShown(o) { worldObjShowSolid(wedit.showSolid && wedit.sel === o.id ? o : null); }

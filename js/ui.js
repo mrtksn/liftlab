@@ -311,7 +311,7 @@ function compCard(c, opt) {
     return card;
   }
   const open = openSet.has(c.id);
-  const head = UI.button( { class: 'comp-head', type: 'button', 'aria-expanded': String(open), 'data-focus-key': 'head-' + c.id }, el('span', { class: 'tag tag-' + c.type, text: tagOf(c) }), el('span', { class: 'comp-name', text: c.name }), el('span', { class: 'comp-sum', text: summary(c) }));
+  const head = UI.button( { class: 'comp-head', type: 'button', 'aria-expanded': String(open), 'data-focus-key': 'head-' + c.id }, el('span', { class: 'tag ui-tag tag-' + c.type, text: tagOf(c) }), el('span', { class: 'comp-name', text: c.name }), el('span', { class: 'comp-sum', text: summary(c) }));
   const del = UI.button( { class: 'icon-btn', type: 'button', 'aria-label': 'Remove ' + c.name, title: 'Remove', text: '×', 'data-focus-key': 'del-' + c.id });
   del.addEventListener('click', () => {   // parts on a removed joint move to what the joint was on
     for (const x of cfg.comps) if (x.parent === c.id) x.parent = c.parent ?? null;
@@ -356,7 +356,7 @@ function renderComps1() {
   // onto a servo or rod to attach it there, or onto Frame to take it off.
   const fOpen = openSet.has('frame');
   const fHead = UI.button({ class: 'comp-head', type: 'button', 'aria-expanded': String(fOpen), 'data-focus-key': 'head-frame', id: 'frameHead', title: 'The frame: its shape, size and mass. Drop a part here to take it off a servo or rod.' },
-    el('span', { class: 'tag tag-frame', text: 'Frame' }), el('span', { class: 'comp-name', text: frameWing() ? 'Frame (wing)' : 'Frame' }), el('span', { class: 'comp-sum', id: 'frameSum', text: frameSummary() }));
+    el('span', { class: 'tag ui-tag tag-frame', text: 'Frame' }), el('span', { class: 'comp-name', text: frameWing() ? 'Frame (wing)' : 'Frame' }), el('span', { class: 'comp-sum', id: 'frameSum', text: frameSummary() }));
   fHead.addEventListener('click', () => { const open = openSet.has('frame'); openSet.clear(); if (!open) openSet.add('frame'); renderComps(); });
   frameShapeBox.hidden = !fOpen;
   const frameRow = UI.card({ class: 'comp frame-card' + (fOpen ? ' open' : ''), 'data-drop': 'frame' }, el('div', { class: 'comp-top' }, fHead), frameShapeBox);
@@ -373,7 +373,7 @@ function renderComps1() {
   if (elec.length) {
     const g = elec.reduce((m, c) => m + (c.mass || 0), 0), names = elec.slice(0, 4).map(c => c.name).join(', ') + (elec.length > 4 ? '…' : '');
     const go = UI.button({ class: 'comp-head elec-link', type: 'button', id: 'elecLink', title: 'Boards, batteries, sensors and wiring are managed in the Computers tab' },
-      el('span', { class: 'tag tag-sensor', text: 'Elec' }), el('span', { class: 'comp-name', text: elec.length + ' electronic part' + (elec.length === 1 ? '' : 's') + ' → Computers' }), el('span', { class: 'comp-sum', text: Math.round(g * 1000) + ' g · ' + names }));
+      el('span', { class: 'tag ui-tag tag-sensor', text: 'Elec' }), el('span', { class: 'comp-name', text: elec.length + ' electronic part' + (elec.length === 1 ? '' : 's') + ' → Computers' }), el('span', { class: 'comp-sum', text: Math.round(g * 1000) + ' g · ' + names }));
     go.addEventListener('click', () => { if (typeof compFocus === 'function') { bench.want = true; UI_PANELS.select('form'); } });
     L.append(UI.card({ class: 'comp elec-row' }, el('div', { class: 'comp-top' }, go)));
   }
@@ -451,12 +451,12 @@ function buildActRows() {
   const acts = actuators(); if (!acts.length) { box.append(el('p', { class: 'hint', text: 'No actuators attached.' })); return; }
   for (const c of acts) {
     const fill = el('div', { class: 'fill' }), mk = el('div', { class: 'act' }); const val = el('span', { class: 'av' });
-    box.append(el('div', { class: 'arow' }, el('span', { class: 'an', text: c.name, title: c.name }), el('div', { class: 'tbar' }, fill, mk), val));
+    box.append(el('div', { class: 'arow' }, el('span', { class: 'an', text: c.name, title: c.name }), el('div', { class: 'tbar ui-meter' }, fill, mk), val));
     actRows.set(c.id, { fill, mk, val });
   }
   for (const j of joints()) {   // servo joints: where the angle sits in its range (middle = 0°)
     const mk = el('div', { class: 'act' }), cmd = el('div', { class: 'act cmd' }); const val = el('span', { class: 'av' });
-    box.append(el('div', { class: 'arow jrow' }, el('span', { class: 'an', text: j.name, title: j.name }), el('div', { class: 'tbar jbar' }, cmd, mk), val));
+    box.append(el('div', { class: 'arow jrow' }, el('span', { class: 'an', text: j.name, title: j.name }), el('div', { class: 'tbar ui-meter jbar' }, cmd, mk), val));
     actRows.set(j.id, { mk, cmd, val, joint: true });
   }
 }

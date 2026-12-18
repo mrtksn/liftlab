@@ -3,5 +3,11 @@
 [hidden]{display:none!important}
 body{margin:0}
 html,body{height:100%}
-body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:var(--text-base);line-height:1.45}
-button,select,input{font:inherit;color:inherit}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:var(--text-base);line-height:var(--leading);-webkit-font-smoothing:antialiased}
+button,select,input,textarea{font:inherit;color:inherit}
+h1,h2,h3,h4{font-weight:var(--weight-strong);letter-spacing:var(--tracking-heading);line-height:1.2}
+b,strong,th,summary{font-weight:var(--weight-strong)}
+code,kbd,pre{font-family:var(--f-mono)}
+::selection{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:var(--focus-width) solid var(--ink);outline-offset:var(--focus-offset)}

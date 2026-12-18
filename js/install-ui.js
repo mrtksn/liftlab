@@ -180,8 +180,8 @@ function espGuide(t) {
     out.push(UI.field({ label: 'Board', hint: 'Bluetooth LE needs an S3 or C3.' }, chip),
       instPara('It carries the link and nothing else. The link program sets its channel and phrase each time it starts, so there is nothing to set up on it.'));
   } else {
-    if (!t.tasks.includes('core')) out.push(el('p', { class: 'inst-note', text: 'This board doesn\'t run the flight program: give it that duty first.' }));
-    out.push(el('p', { class: 'inst-note', text: `${profile.label}: ${profile.outputs} motor and servo outputs in all. Its console is UART0 (a USB-to-UART adapter); the chip's own USB can flash it, but doesn't carry the console. Check the module's schematic before wiring.` }),
+    if (!t.tasks.includes('core')) out.push(el('p', { class: 'inst-note ui-notice', text: 'This board doesn\'t run the flight program: give it that duty first.' }));
+    out.push(el('p', { class: 'inst-note ui-notice', text: `${profile.label}: ${profile.outputs} motor and servo outputs in all. Its console is UART0 (a USB-to-UART adapter); the chip's own USB can flash it, but doesn't carry the console. Check the module's schematic before wiring.` }),
       instPara('What goes on it: the software that reads the sensors, runs the flight program and drives the outputs, and then its wiring. The program itself comes from the FC lab, through the Pi.'));
   }
   out.push(el('div', { class: 'inst-safety' }, el('b', { text: 'Before you plug it in' }), el('ul', {},
@@ -203,7 +203,7 @@ function espGuide(t) {
     el('div', { class: 'inst-row' }, go, pickBtn, pick), erase, prog, msg));
   if (!radio) out.push(espDesign(t));
   // the board's messages
-  const con = el('pre', { class: 'inst-console', id: 'instConsole', 'aria-live': 'polite' });
+  const con = el('pre', { class: 'inst-console ui-output', id: 'instConsole', 'aria-live': 'polite' });
   const fwLine = UI.status({ class: 'hint inst-fw', id: 'instFw', role: 'status' });
   const line = UI.input( { type: 'text', id: 'instLine', placeholder: radio ? 'show, version' : 'A setting: show, scan, version, set baud=921600, save, reboot…', 'aria-label': 'Send a line to the board', spellcheck: 'false', autocomplete: 'off' });
   const send = UI.button( { class: 'btn', type: 'button', text: 'Send' });
@@ -243,7 +243,7 @@ function espDesign(t) {
   const sendWire = UI.button( { class: 'btn primary', type: 'button', id: 'instSendWire', text: 'Send hardware settings (it restarts)' });
   sendWire.addEventListener('click', () => espSendWiring(mp.value, sp.value, msg));
   const kids = [
-    ...(wiring.motorConfigs.some(m=>m.driver==='brushed')?[el('p',{class:'inst-note',text:'For MOSFET motors, keep motor power disconnected until these saved driver settings have been sent and the board has restarted. A fresh board drives no motor pin, but a board that still has older saved wiring keeps sending ESC pulses on its pins, which are not a stopped MOSFET signal.'})]:[]),
+    ...(wiring.motorConfigs.some(m=>m.driver==='brushed')?[el('p',{class:'inst-note ui-notice',text:'For MOSFET motors, keep motor power disconnected until these saved driver settings have been sent and the board has restarted. A fresh board drives no motor pin, but a board that still has older saved wiring keeps sending ESC pulses on its pins, which are not a stopped MOSFET signal.'})]:[]),
     instPara('Once the firmware is on, send the wiring and let it restart. Use the UART0 USB-to-serial connection. The board keeps it: send it again when the wiring changes. Its outputs stay at their safe values until the FC lab sends a program and you press Run.'),
     instPara(`Battery ADC: ${wiring.bus.batteryPin<0?'not connected':'GPIO '+wiring.bus.batteryPin+' · divider '+wiring.bus.batteryDivider}.`),
     instPara(`<b>Wiring:</b> which GPIO each ESC signal and servo is on, in the airframe's order. I²C is GPIO ${wiring.bus.sda}, ${wiring.bus.scl}. Change these assignments in the board and device cards in <b>Computers</b>. The defaults avoid the pins that upset booting; the ones it can drive are ${profile.pins.join(', ')}.`),
@@ -251,14 +251,14 @@ function espDesign(t) {
     el('div', { class: 'inst-row' }, sendWire),
   ];
   if(Object.values(wiring.sensors).some(s=>s.driver==='custom')) { const ack=UI.input({type:'checkbox',id:'instCustomBuilt'});ack.addEventListener('change',()=>{INST.customFirmware=ack.checked;});kids.push(el('label',{class:'check'},ack,'This board already runs firmware rebuilt with this design’s custom C driver')); }
-  for(const text of [...wiring.errors,...wiring.warnings]) kids.push(el('p',{class:'inst-note',text}));
+  for(const text of [...wiring.errors,...wiring.warnings]) kids.push(el('p',{class:'inst-note ui-notice',text}));
   kids.push(msg);
   return instStep(2, 'Send its wiring', ...kids);
 }
 function espManual(t, radio, fwName) {
   const profile = instProfile(t);
   const dir = FW_DIR + profile.chip + '-' + fwName + '/', app = radio ? 'dfb_radio.bin' : 'dfb_flight.bin', src = radio ? 'runner/link/esp32' : 'runner/fc/esp32';
-  const files = el('table', { class: 'inst-files' }, el('tbody', {},
+  const files = el('table', { class: 'inst-files ui-table' }, el('tbody', {},
     ...[['bootloader.bin', '0x' + profile.boot.toString(16), 'Espressif\'s second-stage bootloader: starts the firmware.'],
       ['partition-table.bin', '0x8000', 'How the flash is divided: settings storage (nvs, at 0x9000, where the wiring is kept), and the app.'],
       [app, '0x10000', radio ? 'The radio itself.' : 'The flight controller itself: what runs the program (rt_core.c), the sensors, ESCs, servos and the link.']]
@@ -524,7 +524,7 @@ function piGuide(t, K) {
   const gpioLink=v('link')==='/dev/serial0',gpioSerial=gpioLink;
   out.push(instStep(1, 'Wire it to the flight controller',
     gpioLink ? instPara(core ? `To <b>${core.name}</b> (${BOARD_KINDS[core.kind].label}), on its UART0 pins. Both sides are 3.3 V: no level shifter.` : 'To the flight controller’s UART0 pins.') : instPara(`Connect the flight controller to the Pi with a USB serial cable. The saved link is <code>${v('link')}</code>; this connection uses no Pi GPIO.`),
-    ...(gpioLink ? [el('table', { class: 'inst-files' }, el('tbody', {},
+    ...(gpioLink ? [el('table', { class: 'inst-files ui-table' }, el('tbody', {},
       el('tr', {}, el('td', { text: 'Pi pin 8 (GPIO 14, TX)' }), el('td', { text: '→' }), el('td', { text: `Flight controller GPIO ${linkPins[1]} (RX${fl && fl.own ? '1' : '0'})` })),
       el('tr', {}, el('td', { text: 'Pi pin 10 (GPIO 15, RX)' }), el('td', { text: '←' }), el('td', { text: `Flight controller GPIO ${linkPins[0]} (TX${fl && fl.own ? '1' : '0'})` })),
       el('tr', {}, el('td', { text: 'Pi pin 6 (GND)' }), el('td', { text: '—' }), el('td', { text: 'ESP32 GND' })))),

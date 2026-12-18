@@ -257,7 +257,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     reset: '<path d="M3.2 6.3A5 5 0 1 1 3 9.6"/><path d="M2.4 3v3.6H6"/>',
     tick: '<path d="m3.5 8.2 3 3 6-6.4"/>',
   };
-  const menu = el('div', { class: 'dock-menu', role: 'menu', popover: 'auto', 'aria-label': 'Panel' });
+  const menu = el('div', { class: 'dock-menu ui-pop', role: 'menu', popover: 'auto', 'aria-label': 'Panel' });
   document.body.append(menu);
   let menuBtn = null;
   menu.addEventListener('toggle', e => { menuBtn?.setAttribute('aria-expanded', String(e.newState === 'open')); if (e.newState === 'closed' && menu.contains(document.activeElement)) menuBtn?.focus(); });
@@ -268,20 +268,20 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
   });
   function menuItems(id) {
     const i = state.cols.indexOf(id), P = state.panels[id], last = shownCount() < 2;
-    const item = (attrs, ...kids) => UI.button({ class: 'dock-menu-item', role: 'menuitem', ...attrs }, ...kids);
+    const item = (attrs, ...kids) => UI.button({ class: 'dock-menu-item ui-menu-item', role: 'menuitem', ...attrs }, ...kids);
     const tabRow = (k, on) => { const t = byKey.get(k), lock = on && last;
       return item({ role: 'menuitemcheckbox', 'aria-checked': String(on), disabled: lock ? '' : null, 'data-tab': k,
         title: lock ? 'The last tab shown' : on ? 'Hide ' + t.label : 'Show ' + t.label + ' in this panel',
         onclick: () => { const at = k; if (on) hideTab(k); else showTab(k, id); refreshMenu(id, at); } },
         el('span', { class: 'dock-check', html: svg(ICON.tick, 2) }), el('span', { class: 'dock-menu-icon', html: t.icon || '' }), t.label); };
-    const out = [el('div', { class: 'dock-menu-head', text: 'Tabs' }), ...P.tabs.map(k => tabRow(k, true))];
-    if (state.hidden.length) out.push(el('div', { class: 'dock-menu-head', text: 'Hidden' }), ...state.hidden.map(k => tabRow(k, false)));
+    const out = [el('div', { class: 'dock-menu-head ui-menu-head', text: 'Tabs' }), ...P.tabs.map(k => tabRow(k, true))];
+    if (state.hidden.length) out.push(el('div', { class: 'dock-menu-head ui-menu-head', text: 'Hidden' }), ...state.hidden.map(k => tabRow(k, false)));
     const go = fn => () => { menu.hidePopover(); fn(); };
     out.push(el('hr', { class: 'dock-menu-sep' }),
       item({ title: 'This panel one place to the left', disabled: i > 0 ? null : '', onclick: go(() => movePanel(id, -1)) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.left) }), 'Move left'),
       item({ title: 'This panel one place to the right', disabled: i < state.cols.length - 1 ? null : '', onclick: go(() => movePanel(id, 1)) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.right) }), 'Move right'),
-      item({ role: 'menuitemcheckbox', 'aria-checked': String(state.float.on), class: 'dock-menu-item dock-menu-switch', title: 'The 3D view in a small window over the panels',
-        onclick: () => { setFloat(!state.float.on); refreshMenu(id, 'float'); } }, el('span', { text: 'Float 3D view' }), el('span', { class: 'dock-switch', 'aria-hidden': 'true' }, el('i'))),
+      item({ role: 'menuitemcheckbox', 'aria-checked': String(state.float.on), class: 'dock-menu-item ui-menu-item dock-menu-switch', title: 'The 3D view in a small window over the panels',
+        onclick: () => { setFloat(!state.float.on); refreshMenu(id, 'float'); } }, el('span', { text: 'Float 3D view' }), el('span', { class: 'dock-switch ui-switch', 'aria-hidden': 'true' }, el('i'))),
       el('hr', { class: 'dock-menu-sep' }),
       item({ title: 'The panels and tabs as they start, every tab shown, the 3D view docked', disabled: isStart() && !state.float.on ? '' : null, onclick: go(reset) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.reset) }), 'Reset workspace'));
     return out;

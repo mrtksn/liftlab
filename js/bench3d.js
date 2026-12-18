@@ -480,7 +480,7 @@ function benchRebuild() {
     }
   }
   if (!bench.hoverBox) { bench.hoverBox = new THREE.Box3Helper(new THREE.Box3(), 0xffffff); bench.hoverBox.material.depthTest = false; bench.hoverBox.renderOrder = 19; bench.hoverBox.visible = false; scene.add(bench.hoverBox); }
-  bench.hoverBox.material.color = colorOf('--accent');
+  bench.hoverBox.material.color = colorOf('--mark');
   if (bench.layer) bench.layer.textContent = ''; bench.labels = [];
 }
 // The exploded places: each electronic part moved out from the hub, then pushed apart until none overlaps another or
@@ -715,7 +715,7 @@ function benchLeader() {
 
 function benchRibbonView(w) {
   const a=bench.items.get(w.a.key), b=bench.items.get(w.b.key);
-  const dialog=el('dialog',{class:'trace-dialog','aria-label':'Board view'});
+  const dialog=el('dialog',{class:'trace-dialog ui-dialog','aria-label':'Board view'});
   const drawing=el('div',{html:`<svg viewBox="0 0 720 220" role="img" aria-label="Camera ports joined by a flat ribbon">
     <rect x="24" y="44" width="288" height="132" rx="13" fill="#246342"/>
     <rect x="41" y="57" width="247" height="17" rx="4" fill="#17232c"/>
@@ -767,7 +767,7 @@ function benchBoardView(selected) {
     const key='liftlab.boardOrientation:'+JSON.stringify([fleet.selected?.id,it.board?.id,model?.id]);
     return {it,model,pins,height,orientation:model && diagramOrientation(key)};
   });
-  const dialog=el('dialog',{class:'trace-dialog','aria-label':'Board view'});
+  const dialog=el('dialog',{class:'trace-dialog ui-dialog','aria-label':'Board view'});
   const summary=el('p',{'aria-live':'polite'}), plane=el('div',{class:'trace-plane'});
   const drawing=el('div',{}), controls=el('nav',{'aria-label':'Connections between these parts'});
   const head=el('header',{class:'trace-head'}), notes=el('details',{},el('summary',{text:'How to orient the boards'}));
@@ -884,13 +884,13 @@ function benchBoardView(selected) {
         if(others.length)shared.push(it.name+' shares this pad with '+others.join(', ')+'.');
       });
       guide.textContent='Common ground · Choose any highlighted GND pad, including one already in use. This moves only this wire and reserves no GPIO.'+(draft.value!==editing.value?' · Unsaved':'');
-      if(shared.length)guide.append(el('p',{class:'gpio-impact',text:shared.join(' ')}));
+      if(shared.length)guide.append(el('p',{class:'gpio-impact ui-notice',text:shared.join(' ')}));
     }else if(editing)guide.append(gpioGuide(editing,draft.value,draft.design));
     else guide.textContent='Select a signal connection or a wired GPIO to edit it.';
     const U=w.view.kind==='link'&&['tx','rx'].includes(w.kind)&&boards.map(b=>b.it.board&&(boardLinux(b.it.board.kind)||{}).uart).find(Boolean);
     if(U){   // a Linux board's serial port is its type's, not a choice
       const pinOf=(b,g)=>{const s=typeof boardGpioName==='function'&&boardGpioName(computers(),b,g);const m=/pin (\d+)/.exec(s||'');return m?' (pin '+m[1]+')':'';},B=boards.find(b=>b.it.board&&boardLinux(b.it.board.kind)).it.board;
-      guide.append(el('p',{class:'gpio-impact',text:B.name+'\'s UART is fixed for '+U.port+' in LiftLab. TX uses GPIO '+U.tx+pinOf(B,U.tx)+' and RX uses GPIO '+U.rx+pinOf(B,U.rx)+'.'}));
+      guide.append(el('p',{class:'gpio-impact ui-notice',text:B.name+'\'s UART is fixed for '+U.port+' in LiftLab. TX uses GPIO '+U.tx+pinOf(B,U.tx)+' and RX uses GPIO '+U.rx+pinOf(B,U.rx)+'.'}));
     }
     const vertical=plate.turns%2===1;
     let reversed=plate.swapped;
@@ -913,7 +913,7 @@ function benchBoardView(selected) {
       Math.max(292,...layout.map(b=>b.height+62),100+wires.length*82);
     const minWidth=width*700/820;
     sheet.style.minWidth=minWidth+'px';
-    dialog.style.width='min('+Math.max(vertical?700:940,Math.ceil(minWidth)+40)+'px, 95vw)';
+    dialog.style.width='min('+Math.max(vertical?700:940,Math.ceil(minWidth)+44)+'px, 95vw)';
     head.style.gridTemplateColumns=vertical?'1fr 1fr':widths[0]+'fr 380fr '+widths[1]+'fr';
     plane.style.setProperty('--trace-card-left',100*cardLeft/width+'%');
     plane.style.setProperty('--trace-card-width',100*cardWidth/width+'%');

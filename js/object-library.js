@@ -48,12 +48,12 @@ async function objectLibrarySaveCopy(c) {
 function objectLibraryOpen(context) {
   if(partImport.active||!objectLibrary.ready)return;objectImportContext=context;
   $('#objectLibraryDlg')?.remove();
-  const dlg=el('dialog',{id:'objectLibraryDlg',class:'ask parts-dialog','aria-labelledby':'objectLibraryTitle'});
+  const dlg=el('dialog',{id:'objectLibraryDlg',class:'ask ui-dialog parts-dialog','aria-labelledby':'objectLibraryTitle'});
   const status=el('p',{class:'hint',role:'status'}),list=el('div',{class:'object-library-list'});
   const render=()=>list.replaceChildren(...objectLibrary.list.map(asset=>el('div',{class:'object-library-entry'},
     el('div',{},el('strong',{text:asset.name}),el('p',{class:'hint',text:asset.rawSize.map(v=>(v*asset.scale).toFixed(3)).join(' × ')+' m · shared model'})),
     el('div',{class:'hrow'},UI.button({class:'btn primary','data-object-use':asset.id,onclick:()=>{dlg.close();objectUseStart(asset,context);}},context==='world'?'Place in world':'Use on drone'),
-      UI.button({class:'btn btn-sm','data-object-edit':asset.id,onclick:()=>{dlg.close();objectAssetEdit(asset,context);}},'Import settings'),
+      UI.button({class:'btn sm','data-object-edit':asset.id,onclick:()=>{dlg.close();objectAssetEdit(asset,context);}},'Import settings'),
       UI.button({class:'btn icon','aria-label':'Remove library object '+asset.name,onclick:async()=>{try{await objectLibraryDb('readwrite',s=>s.put({id:asset.id,deleted:true}));objectLibrary.list=objectLibrary.list.filter(a=>a!==asset);objectLibrary.deleted.add(asset.id);try{localStorage.setItem('liftlab-object-library-removed',JSON.stringify([...objectLibrary.deleted]));}catch(_){}render();}catch(e){status.textContent='Could not remove entry: '+e.message;}}},'×')))));
   dlg.append(el('div',{class:'dialog-toolbar'},el('h2',{id:'objectLibraryTitle',text:'Object library'}),UI.button({class:'btn',onclick:()=>dlg.close()},'Close')),
     el('p',{class:'hint',text:'Import a model once, then place independent copies in the world or on a drone. Removing a library entry keeps existing copies and their files.'}),

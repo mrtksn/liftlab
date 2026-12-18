@@ -38,7 +38,7 @@ const scene = new THREE.Scene();
 const perspCam = new THREE.PerspectiveCamera(42, 1, 0.02, 200); perspCam.up.set(0, 0, 1);
 const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -60, 260); orthoCam.up.set(0, 0, 1);
 let camera = perspCam;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 0.85));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x707070, 0.85));
 { const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(3, -4, 6); scene.add(sun); }
 let grid = null; let drone = new THREE.Group(); scene.add(drone);
 let worldFx = new THREE.Group(); scene.add(worldFx);
@@ -83,14 +83,14 @@ function buildMaterials() {
     frame: new THREE.MeshStandardMaterial({ color: colorOf('--frame'), roughness: 0.6, metalness: 0.2 }),
     motor: new THREE.MeshStandardMaterial({ color: colorOf('--frame'), roughness: 0.4, metalness: 0.5 }),
     servo: new THREE.MeshStandardMaterial({ color: colorOf('--mass'), roughness: 0.6 }),
-    prop: new THREE.MeshBasicMaterial({ color: colorOf('--accent'), transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }),
+    prop: new THREE.MeshBasicMaterial({ color: colorOf('--thrust'), transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }),
     mass: new THREE.MeshStandardMaterial({ color: colorOf('--mass'), roughness: 0.7 }),
     massUnknown: new THREE.MeshStandardMaterial({ color: colorOf('--mass'), roughness: 0.7, transparent: true, opacity: 0.55 }),
     cable: new THREE.LineBasicMaterial({ color: colorOf('--cable') }),
     payload: new THREE.MeshStandardMaterial({ color: colorOf('--cable'), roughness: 0.5 }),
     ink: new THREE.MeshBasicMaterial({ color: colorOf('--ink') }),
     ring: new THREE.LineDashedMaterial({ color: colorOf('--ink-2'), dashSize: 0.012, gapSize: 0.01 }),
-    sp: new THREE.LineBasicMaterial({ color: colorOf('--accent'), transparent: true, opacity: 0.7 }),
+    sp: new THREE.LineBasicMaterial({ color: colorOf('--mark'), transparent: true, opacity: 0.7 }),
     trail: new THREE.LineBasicMaterial({ color: colorOf('--muted'), transparent: true, opacity: 0.6 }),
     beam: new THREE.LineDashedMaterial({ color: colorOf('--sensor'), dashSize: 0.03, gapSize: 0.02 }),
     wake: new THREE.MeshBasicMaterial({ color: colorOf('--wind'), transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }),
@@ -307,8 +307,8 @@ function rebuildDrone() {
       const disc = new THREE.Mesh(new THREE.CircleGeometry(pr, 32), mats.prop.clone()); disc.position.z = 0.02; axis.add(disc);
       const sm = spinMarks(pr, c.spin); sm.userData.noPick = true; axis.add(sm);
       // The group's Z runs along the shaft to the prop. A puller's thrust points that way, a pusher's back past the motor.
-      const arrow = c.push ? new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, -0.017), 0.1, colorOf('--accent'), 0.03, 0.018)
-        : new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0.02), 0.1, colorOf('--accent'), 0.03, 0.018);
+      const arrow = c.push ? new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, -0.017), 0.1, colorOf('--thrust'), 0.03, 0.018)
+        : new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0.02), 0.1, colorOf('--thrust'), 0.03, 0.018);
       arrow.userData.noPick = true; axis.add(arrow);
       const wake = new THREE.Mesh(new THREE.CylinderGeometry(0.71 * pr, pr, 3 * pr, 24, 1, true).rotateX(Math.PI / 2), mats.wake.clone());
       wake.position.z = 0.02 - 1.5 * pr; if (c.push) { wake.scale.z = -1; wake.position.z = 0.02 + 1.5 * pr; }   // the wake: behind the disc, past the motor for a puller, away from it for a pusher

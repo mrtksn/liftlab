@@ -72,7 +72,8 @@
   });
   await test('Theme tokens resolve across controls, cards and tabs in light and dark',()=>{
     const swatch=el('span',{style:'color:var(--accent)',text:'Accent token'});
-    const card=UI.card({},UI.button({class:'btn primary',text:'Primary'}),swatch);fixtures.append(card);
+    const card=UI.card({},UI.button({class:'btn primary',text:'Primary',style:'transition:none'}),swatch);   // (its colour as it ends, not on its way)
+   fixtures.append(card);
     for(const theme of ['light','dark']) {
       document.documentElement.dataset.theme=theme;
       const tokens=getComputedStyle(document.documentElement),button=getComputedStyle(card.firstChild);

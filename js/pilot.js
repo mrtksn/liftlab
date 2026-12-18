@@ -36,8 +36,8 @@ function setKeyLayout(k, store = true) {
     for (const c of ['fwd', 'back']) (intuitive ? altPad : movePad).append(document.querySelector(`[data-ctrl="${c}"]`));
     altPad.setAttribute('aria-label', intuitive ? 'Forward/back and heading' : 'Altitude and heading');
     movePad.setAttribute('aria-label', intuitive ? 'Altitude and lateral movement' : 'Move');
-    altPad.querySelector('.pad-cap').innerHTML = intuitive ? 'MOVE<br>TURN' : 'ALT<br>TURN';
-    movePad.querySelector('.pad-cap').innerHTML = intuitive ? 'ALT<br>MOVE' : 'MOVE';
+    altPad.querySelector('.pad-cap').innerHTML = intuitive ? 'Move<br>Turn' : 'Alt<br>Turn';
+    movePad.querySelector('.pad-cap').innerHTML = intuitive ? 'Alt<br>Move' : 'Move';
   }
   // Game and Intuitive put W A S D on the left, with the arrows on the right.
   document.querySelectorAll('[data-ctrl]').forEach(b => { const c = b.dataset.ctrl, kb = b.querySelector('kbd'); if (kb) kb.textContent = keyOf(c); b.setAttribute('aria-label', `${CTRL_NAMES[c]} (${keyOf(c)})`); });
@@ -104,7 +104,7 @@ function pilotSpeedsOpen() { pilotSpeedsDraw(); const d = $('#speedsDlg'); if (!
 function pilotSpeedsDraw() {
   const fields = Object.entries(PILOT_FIELDS), box = $('#speedsBody'); box.textContent = '';
   setText($('#speedsWhat'), 'How far a key moves the program\'s sticks. What a full stick asks for is in the program: Tuning, Stick strength.');
-  box.append(el('table', { class: 'speeds-tab' }, el('thead', {}, el('tr', {}, el('th', {}), ...fields.map(([, [n, u]]) => el('th', { scope: 'col', text: `${n} [${u}]` })))),
+  box.append(el('table', { class: 'speeds-tab ui-table' }, el('thead', {}, el('tr', {}, el('th', {}), ...fields.map(([, [n, u]]) => el('th', { scope: 'col', text: `${n} [${u}]` })))),
     el('tbody', {}, ...Object.entries(PILOT_LEVELS).map(([k, L]) => el('tr', {}, el('th', { scope: 'row', text: L.label }), ...fields.map(([f, [n, u, lo, hi]]) => {
       const pct = u === '%' ? 100 : 1, i = UI.input({ type: 'number', min: lo * pct, max: hi * pct, step: 'any', value: +(pilotSpeed(k)[f] * pct).toFixed(3), 'aria-label': `${L.label}: ${n} [${u}]`, 'data-speed': k + '.' + f });
       i.addEventListener('change', () => {

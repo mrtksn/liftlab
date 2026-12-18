@@ -333,7 +333,7 @@ function gpioGuide(field,value,C=computers()){
     el('div',{class:'gpio-summary'},el('strong',{text:signal}),
       el('div',{class:'gpio-route'},pin(field.value),changed?'→':null,changed?pin(value):null,
         changed?el('small',{class:'gpio-unsaved',text:'Unsaved'}):null)),
-    impact?el('p',{class:'gpio-impact',text:impact}):null,
+    impact?el('p',{class:'gpio-impact ui-notice',text:impact}):null,
     el('div',{class:'gpio-key'},...['Current','Available','Taken','Unavailable'].map(text=>el('span',{'data-state':text.toLowerCase(),text:text==='Current'&&changed?'Preview':text}))),
     el('output',{class:'gpio-status',role:'alert'}));
 }
@@ -369,7 +369,7 @@ function gpioDraft(dialog,redraw,onSave){
   }
   function leave(){
     if(!changes.size)return dialog.close();
-    const prompt=el('dialog',{class:'gpio-confirm','aria-label':'Unsaved wiring changes'},
+    const prompt=el('dialog',{class:'gpio-confirm ui-dialog','aria-label':'Unsaved wiring changes'},
       el('strong',{text:'Save wiring changes?'}),
       ...[...changes.values()].map(({field:f,value:n})=>el('p',{text:f.ground?'Ground pads · '+f.label:f.label+' · '+gpioName(f.value)+' → '+gpioName(n)})));
     const action=(text,fn,cls='')=>el('button',{type:'button',class:'btn '+cls,text,onclick:()=>{prompt.close();fn();}});
@@ -410,7 +410,7 @@ function fitGpioLabels(scroll){
 function openGpioPicker(field,fields=[field],afterMove){
   const C=computers(),b=gpioBoard(C,field.board);
   if(!b)return;
-  const dialog=el('dialog',{class:'trace-dialog gpio-picker','aria-label':'Edit wiring'});
+  const dialog=el('dialog',{class:'trace-dialog ui-dialog gpio-picker','aria-label':'Edit wiring'});
   const draft=gpioDraft(dialog,draw,afterMove),body=el('section',{});
   draft.switchField=f=>{draft.begin(f);draw();};
   const model=boardModel(C,b),shown=new Set(modelPins(model).map(p=>p.gpio));
@@ -470,7 +470,7 @@ function driverManager(c){
   const rows=Object.entries(defs).filter(([id])=>id!=='none').map(([id,d])=>{
     const on=p.driver===id,code=typeof d.code==='string';
     const view=code?UI.details({class:'fold drv-code',title:'Code'},Object.assign(UI.textarea({class:'code',id:'drvcode-'+c.id+'-'+id,rows:12,readonly:'readonly',spellcheck:'false','aria-label':d.label+' code'}),{value:d.code})):null;
-    return el('div',{class:'drv-row'+(on?' on':''),'data-driver':id},
+    return el('div',{class:'drv-row ui-option'+(on?' on':''),'data-driver':id},
       el('div',{class:'drv-head'},el('strong',{text:d.label.replace(/ · code$/,'')}),el('span',{class:'drv-what',text:DRIVER_WHAT(id,d)}),
         el('span',{class:'hrow'},on?el('span',{class:'drv-on',text:'In use'}):UI.button({class:'btn sm','data-drv-use':id,'aria-label':'Use '+d.label,onclick:()=>sensorUseDriver(c,id)},'Use'),
           code?UI.button({class:'btn sm','data-drv-edit':id,title:mine?'Change it in the type':'Your own copy of this type, with this driver to change',onclick:()=>driverEditIn(c,id)},mine?'Edit':'Edit a copy'):null)),

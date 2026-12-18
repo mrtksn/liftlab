@@ -254,7 +254,7 @@ function dcRender() {
   const rows = R.settings, differ = rows.filter(r => r.state === 'differ'), takeable = differ.filter(r => r.take);
   const val = v => v == null ? '—' : String(v);
   const table = list => {
-    const t = el('table', { class: 'dc-table' }); t.append(el('tr', {}, el('th', { text: 'Setting' }), el('th', { text: 'Design' }), el('th', { text: 'Drone' }), el('th', { text: '' })));
+    const t = el('table', { class: 'dc-table ui-table' }); t.append(el('tr', {}, el('th', { text: 'Setting' }), el('th', { text: 'Design' }), el('th', { text: 'Drone' }), el('th', { text: '' })));
     for (const r of list) {
       const tr = el('tr', { class: 'dc-' + r.state }, el('td', { text: r.label, title: r.key }), el('td', { text: val(r.design) }), el('td', { text: val(r.drone) }));
       const td = el('td');
@@ -275,7 +275,7 @@ function dcRender() {
   rest('secret', 'Not shown by the drone (passwords and phrases)');
   rest('same', 'The same');
   body.append(el('h3', { text: 'The Pi\'s files' }));
-  const ft = el('table', { class: 'dc-table' }); ft.append(el('tr', {}, el('th', { text: 'File' }), el('th', { text: 'Design' }), el('th', { text: 'Drone' }), el('th', { text: '' })));
+  const ft = el('table', { class: 'dc-table ui-table' }); ft.append(el('tr', {}, el('th', { text: 'File' }), el('th', { text: 'Design' }), el('th', { text: 'Drone' }), el('th', { text: '' })));
   const fs = { same: 'the same', differ: 'different', missing: 'not on the Pi', none: '—', drone: 'only on the Pi' };
   for (const f of R.files) {
     ft.append(el('tr', { class: 'dc-' + (f.state === 'same' || f.state === 'none' ? 'same' : 'differ') }, el('td', { text: f.name }), el('td', { text: f.design == null ? '—' : `${f.design} B` }), el('td', { text: f.drone == null ? '—' : `${f.drone} B` }), el('td', { text: fs[f.state] })));

@@ -277,10 +277,10 @@ function worldObjectsTheme() {
   if (!worldObjMats) worldObjMats = {
     plain: new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0.05 }),
     fade: new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, transparent: true, opacity: 0.14, depthWrite: false }),
-    solidWire: new THREE.LineBasicMaterial({color:colorOf('--accent'),transparent:true,opacity:.7,depthWrite:false}),
-    solid: new THREE.MeshBasicMaterial({ color: colorOf('--accent'), transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
+    solidWire: new THREE.LineBasicMaterial({color:colorOf('--mark'),transparent:true,opacity:.7,depthWrite:false}),
+    solid: new THREE.MeshBasicMaterial({ color: colorOf('--mark'), transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
   };
-  worldObjMats.plain.color.copy(c); worldObjMats.fade.color.copy(c); worldObjMats.solid.color.copy(colorOf('--accent'));worldObjMats.solidWire.color.copy(colorOf('--accent'));
+  worldObjMats.plain.color.copy(c); worldObjMats.fade.color.copy(c); worldObjMats.solid.color.copy(colorOf('--mark'));worldObjMats.solidWire.color.copy(colorOf('--mark'));
 }
 // Objects between the camera and what it looks at turn see-through, as buildings do (view3d.js updateCity).
 function worldObjectsFade(c, rays) {

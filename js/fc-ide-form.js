@@ -158,7 +158,7 @@ function fcFormMake(api) {
     }, true);
     return sec('p.groups', 'Groups', 'Where the knobs and the constants show in LiftLab, and under what heading', [
       T.length ? el('div', { class: 'fm-row fm-tag fm-head' }, ...['Name', 'Shown in', 'What it is for', '', ''].map(t => el('span', { text: t }))) : el('p', { class: 'fm-muted', text: 'No groups: LiftLab puts the knobs in the Control tab and the constants under Constants.' }),
-      ...rows], el('button', { type: 'button', class: 'btn lab-mini', onclick: add }, '+ Group'));
+      ...rows], el('button', { type: 'button', class: 'btn xs', onclick: add }, '+ Group'));
   }
 
   function knobRow(k, i, U) {
@@ -183,7 +183,7 @@ function fcFormMake(api) {
       nameField(`${f}.name`, k.name, v => edit('', ['panel', 'files'], () => { const files = renameIn('knobs', k.name, v); k.name = v; return files; }, true), v => K.some(x => x.name === v)),
       text(`${f}.label`, k.label, v => set(`${f}.label`, () => { if (v.trim()) k.label = v; else delete k.label; }), { placeholder: k.name, 'aria-label': 'Its label' }),
       select(`${f}.kind`, kind, KINDS, v => set('', () => kindTo(k, v), true)),
-      el('span', { class: 'fm-fields' }, ...range, ...(more.length && !on ? [el('span', { class: 'fm-badges' }, ...more.map(t => el('span', { class: 'fm-badge', text: t })))] : [])),
+      el('span', { class: 'fm-fields' }, ...range, ...(more.length && !on ? [el('span', { class: 'fm-badges' }, ...more.map(t => el('span', { class: 'fm-badge ui-chip', text: t })))] : [])),
       select(`${f}.tag`, k.tag ?? '', tagOptions(), v => set('', () => { if (v) k.tag = v; else delete k.tag; }, true)),
       el('span', { class: 'fm-acts' },
         el('span', { class: 'fm-uses' + (n ? '' : ' none'), text: usesText(n), title: n ? `The functions read knobs.${k.name} in ${n} place${n === 1 ? '' : 's'}` : `No function reads knobs.${k.name}` }),
@@ -233,7 +233,7 @@ function fcFormMake(api) {
       const shown = idx.filter(i => matches(K[i].name, K[i].label, g.name));
       if (!shown.length && (find || !g.name && !idx.length)) continue;
       out.push(el('div', { class: 'fm-sub' }, el('strong', { text: g.name || (T.length ? 'In no group' : 'Knobs') }), g.sub ? el('span', { class: 'fm-muted', text: g.sub }) : null,
-        el('span', { class: 'lab-spacer' }), el('button', { type: 'button', class: 'btn lab-mini', onclick: () => addKnob(g.name) }, '+ Knob')));
+        el('span', { class: 'lab-spacer' }), el('button', { type: 'button', class: 'btn xs', onclick: () => addKnob(g.name) }, '+ Knob')));
       if (!shown.length) out.push(el('p', { class: 'fm-muted fm-empty', text: 'No knobs.' }));
       for (const i of shown) out.push(knobRow(K[i], i, U));
     }
@@ -326,7 +326,7 @@ function fcFormMake(api) {
       mini('×', `Unlink ${n}`, () => set(q => { delete q[n]; if (!Object.keys(q).length) delete p.design; }))));
     const free = names.filter(n => !Object.hasOwn(d, n));
     return sec('p.design', 'The design\'s settings', 'Constants that are one of the design\'s own settings: changing either changes both', [...rows,
-      free.length ? el('button', { type: 'button', class: 'btn lab-mini', onclick: () => set(q => { q[free[0]] = Object.keys(RT_DESIGN).find(k => !Object.values(q).includes(k)) || Object.keys(RT_DESIGN)[0]; }) }, '+ Link a constant') : null]);
+      free.length ? el('button', { type: 'button', class: 'btn xs', onclick: () => set(q => { q[free[0]] = Object.keys(RT_DESIGN).find(k => !Object.values(q).includes(k)) || Object.keys(RT_DESIGN)[0]; }) }, '+ Link a constant') : null]);
   }
 
   /* ── the constants ── */
@@ -362,7 +362,7 @@ function fcFormMake(api) {
           const to = T.find(x => x.name === v); if (to) tagConsts(to)[n] = a;
         }, true)) : el('span'),
         el('span', { class: 'fm-acts' },
-          Object.hasOwn(d, n) ? el('span', { class: 'fm-badge', text: 'the design\'s', title: `${RT_DESIGN[d[n]] || d[n]}: one value, kept in the design and in the program alike` }) : null,
+          Object.hasOwn(d, n) ? el('span', { class: 'fm-badge ui-chip', text: 'the design\'s', title: `${RT_DESIGN[d[n]] || d[n]}: one value, kept in the design and in the program alike` }) : null,
           el('span', { class: 'fm-uses' + (uses_ ? '' : ' none'), text: usesText(uses_), title: uses_ ? `The functions read C.${n} in ${uses_} place${uses_ === 1 ? '' : 's'}` : `No function reads C.${n}` }),
           mini('×', `Delete ${n}`, () => {
             if (uses_ && !confirm(`Delete the constant ${n}?\n\nThe functions read C.${n} in ${uses_} place${uses_ === 1 ? '' : 's'}: they won't compile until changed.`)) return;
@@ -388,8 +388,8 @@ function fcFormMake(api) {
           missing.length ? el('p', { class: 'fm-muted fm-empty', text: `The group lists ${missing.join(', ')}, which ${missing.length === 1 ? 'isn\'t a constant' : 'aren\'t constants'}.` }) : null],
         null, [el('span', { class: 'lab-spacer' }), subBtn('+ Constant', () => add(t))]));
     }
-    if (!names.length) out.push(el('p', { class: 'fm-muted', text: 'No constants yet.' }), el('button', { type: 'button', class: 'btn lab-mini', onclick: () => add(null) }, '+ Constant'));
-    if (!M.panel) out.unshift(el('p', { class: 'fm-note bad', text: `The panel doesn't read (${bad.panel}), so the constants are shown without their groups.` }));
+    if (!names.length) out.push(el('p', { class: 'fm-muted', text: 'No constants yet.' }), el('button', { type: 'button', class: 'btn xs', onclick: () => add(null) }, '+ Constant'));
+    if (!M.panel) out.unshift(el('p', { class: 'fm-note ui-notice bad', text: `The panel doesn't read (${bad.panel}), so the constants are shown without their groups.` }));
     return out;
   }
 
@@ -403,7 +403,7 @@ function fcFormMake(api) {
     return d;
   }
   // (a button in a summary: it does its own thing, the section stays as it is)
-  const subBtn = (txt, fn) => el('button', { type: 'button', class: 'btn lab-mini', onclick: e => { e.preventDefault(); fn(); } }, txt);
+  const subBtn = (txt, fn) => el('button', { type: 'button', class: 'btn xs', onclick: e => { e.preventDefault(); fn(); } }, txt);
   let focusNext = null;
   function render() {
     if (!part) return;
@@ -416,12 +416,12 @@ function fcFormMake(api) {
     findIn.addEventListener('input', () => { find = findIn.value.trim().toLowerCase(); render(); });
     const C = M.constants, summary = part === 'panel' ? (M.panel ? `${knobs().length} knobs · ${tags().length} groups · ${(M.panel.show || []).length} values shown` : '') : C ? `${Object.keys(C).length} constants` : '';
     host.append(el('div', { class: 'fm-bar' }, findIn, el('span', { class: 'fm-muted', text: summary }), el('span', { class: 'lab-spacer' }),
-      el('button', { type: 'button', class: 'btn lab-mini', 'data-undo': '', title: 'Undo (⌘Z)', onclick: undo }, 'Undo'),
-      el('button', { type: 'button', class: 'btn lab-mini', 'data-redo': '', title: 'Redo (⇧⌘Z)', onclick: redoIt }, 'Redo')),
+      el('button', { type: 'button', class: 'btn xs', 'data-undo': '', title: 'Undo (⌘Z)', onclick: undo }, 'Undo'),
+      el('button', { type: 'button', class: 'btn xs', 'data-redo': '', title: 'Redo (⇧⌘Z)', onclick: redoIt }, 'Redo')),
       el('div', { class: 'fm-problems', 'data-problems': '' }));
     const body = el('div', { class: 'fm-body' });
-    if (bad[part]) body.append(el('div', { class: 'fm-note bad' }, el('p', { text: `The ${part} isn't JSON the form can read: ${bad[part]}.` }),
-      el('button', { type: 'button', class: 'btn lab-mini', onclick: api.toCode }, 'Mend it in Code')));
+    if (bad[part]) body.append(el('div', { class: 'fm-note ui-notice bad' }, el('p', { text: `The ${part} isn't JSON the form can read: ${bad[part]}.` }),
+      el('button', { type: 'button', class: 'btn xs', onclick: api.toCode }, 'Mend it in Code')));
     else {
       const U = uses();
       if (part === 'panel') body.append(groupsSec(), knobsSec(U), showSec(), piSec() || '', attitudeSec(), designSec());

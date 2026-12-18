@@ -27,7 +27,7 @@ function swKnobRow(R, k) {
   } else if (k.kind === 'switch') {
     // a switch: stays as set; its look says which (a lit track and On, or Off)
     ctl = UI.button({ class: 'rt-switch', type: 'button', 'aria-pressed': String(!!R.knobs[k.name]), 'aria-label': k.label, title: `${k.label}: a switch, on until you switch it off` },
-      el('span', { class: 'rt-switch-track', 'aria-hidden': 'true' }, el('i')), el('span', { class: 'rt-switch-lbl', text: R.knobs[k.name] ? 'On' : 'Off' }));
+      el('span', { class: 'rt-switch-track ui-switch', 'aria-hidden': 'true' }, el('i')), el('span', { class: 'rt-switch-lbl', text: R.knobs[k.name] ? 'On' : 'Off' }));
     ctl.addEventListener('click', () => { const on = rtNow()?.knobs[k.name] ? 0 : 1; runtimeKnob(k.name, on); swSwitchShow(ctl, on); swKnobLog(`${k.label}: switched ${on ? 'on' : 'off'}`); });
   } else {
     // a button: one command a press; it goes down, then says it went
@@ -36,7 +36,7 @@ function swKnobRow(R, k) {
   }
   ctl.dataset.knob = k.name; ctl.dataset.kind = k.kind; ctl.dataset.digits = swDigits(k);
   // (beside it: saved, or changed with Save; program-tuning.js knobKeepMark. A place kept for those that never keep)
-  const mark = knobKeepable(k) ? knobKeepMark(k) : el('span', { class: 'rt-keep', 'data-state': 'none', 'aria-hidden': 'true' });
+  const mark = knobKeepable(k) ? knobKeepMark(k) : el('span', { class: 'rt-keep ui-keep', 'data-state': 'none', 'aria-hidden': 'true' });
   return el('div', { class: 'rt-knob', 'data-kind': k.kind, 'data-find': `${k.name} ${k.label}`.toLowerCase(), title: about }, el('span', { class: 'rt-name', text: k.label }), ...(k.kind === 'slider' ? [val] : [ctl]), mark, ...(k.kind === 'slider' ? [ctl] : []));
 }
 // The knobs as they are (something else may set them: a preset, a test, the page's pilot)
@@ -124,7 +124,7 @@ function swPanelBuild(host, R) {
     if (g.tab !== 'control') continue;
     host.append(swGroup('control', g.name, !/^(Motor test|Calibration)$/.test(g.name), ...(g.about ? [el('p', { class: 'hint', text: g.about })] : []), el('div', { class: 'rt-knobs' }, ...g.knobs.map(k => swKnobRow(R, k)))));
   }
-  const says = swGroup('control', 'What it says', false, el('p', { class: 'hint', text: 'The values the program shows, and its last log lines (all of them: Console, at the top).' }), el('dl', { class: 'rt-show', id: 'rtShow' }), el('pre', { class: 'rt-log', id: 'rtLog' }));
+  const says = swGroup('control', 'What it says', false, el('p', { class: 'hint', text: 'The values the program shows, and its last log lines (all of them: Console, at the top).' }), el('dl', { class: 'rt-show', id: 'rtShow' }), el('pre', { class: 'rt-log ui-output', id: 'rtLog' }));
   says.id = 'rtSays'; host.append(says);
   if (R.drone || R.C.pi || R.C.panel.show.length) host.append(swGroup('control', 'Telemetry', false, ...tkCard(R)));   // (which values come from the drone: telemetry-keep.js)
 }

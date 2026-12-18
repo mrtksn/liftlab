@@ -19,6 +19,7 @@ class OriginTests(unittest.TestCase):
         for origin in (None, "", "null", "https://evil.example", "http://localhost.evil.example",
                        "http://localhost:80x", "https://mrtksn.github.io.evil.example", "https://localhost:8000"):
             self.assertFalse(companion.origin_ok(origin, OWN), origin)
+        self.assertTrue(companion.origin_ok("https://liftlab.fly", OWN))
         self.assertTrue(companion.origin_ok("https://lab.example", OWN, ("https://lab.example",)))
 
     def test_headers(self):

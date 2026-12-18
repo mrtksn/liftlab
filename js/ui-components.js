@@ -39,7 +39,7 @@ function syncChips(box, list) {
     }
     n._go = c.go || null;
     if (n._src !== c.src) { n.firstChild.replaceWith(srcDot(c.src)); n._src = c.src; }
-    const cls = 'chip' + (c.go ? ' ui-button' : '') + (c.tone ? ' ' + c.tone : ''); if (n.className !== cls) n.className = cls;
+    const cls = 'chip ui-chip' + (c.go ? ' ui-button' : '') + (c.tone ? ' ' + c.tone : ''); if (n.className !== cls) n.className = cls;
     if (n.lastChild.data !== c.text) n.lastChild.data = c.text;
     if (n === at) at = at.nextSibling; else box.insertBefore(n, at);
   }
@@ -62,7 +62,7 @@ let openMenuClose = null;
 function menuButton(o) {
   const btn = UI.button( { type: 'button', class: 'btn mb-btn' + (o.cls ? ' ' + o.cls : ''), 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': o.label || null, title: o.title || null, 'data-focus-key': o.key || null },
     el('span', { text: o.text }), el('span', { class: 'mb-caret', 'aria-hidden': 'true', text: '▾' }));
-  const menu = el('div', { class: 'mb-menu' + (o.align === 'left' ? ' left' : ''), role: 'menu', 'aria-label': o.label || o.text });
+  const menu = el('div', { class: 'mb-menu ui-pop' + (o.align === 'left' ? ' left' : ''), role: 'menu', 'aria-label': o.label || o.text });
   menu.hidden = true;
   const wrap = el('span', { class: 'mb' }, btn, menu);
   const live = () => [...menu.querySelectorAll('[role=menuitem]:not([aria-disabled="true"])')];
@@ -75,8 +75,8 @@ function menuButton(o) {
     if (openMenuClose && openMenuClose !== close) openMenuClose(false);
     menu.textContent = ''; let grp = null;
     for (const it of o.items()) {
-      if (it.group && it.group !== grp) { grp = it.group; menu.append(el('div', { class: 'mb-grp', role: 'presentation', text: grp })); }
-      const b = UI.button( { type: 'button', role: 'menuitem', tabindex: '-1', class: 'mb-item' + (it.cur ? ' cur' : '') }, el('span', { text: it.label }), it.hint ? el('span', { class: 'mb-hint', text: it.hint }) : null);
+      if (it.group && it.group !== grp) { grp = it.group; menu.append(el('div', { class: 'mb-grp ui-menu-head', role: 'presentation', text: grp })); }
+      const b = UI.button( { type: 'button', role: 'menuitem', tabindex: '-1', class: 'mb-item ui-menu-item' + (it.cur ? ' cur' : '') }, el('span', { text: it.label }), it.hint ? el('span', { class: 'mb-hint', text: it.hint }) : null);
       if (it.disabled) b.setAttribute('aria-disabled', 'true');
       b.addEventListener('click', () => { if (it.disabled) return; close(true); o.onPick(it.value); });
       menu.append(b);
@@ -148,7 +148,7 @@ function numField(id, d, get, set) {
   if (ends) rng.setAttribute('aria-describedby', id + '-ends');
   // (a trait the flight program is never told, marked "· hidden" in its label: a badge)
   const hid = / · hidden$/.test(d.label), lab = el('label', { for: id, text: hid ? d.label.slice(0, -9) : d.label });
-  if (hid) lab.append(el('span', { class: 'tag-hidden', title: 'The flight program is never told this: how the real part differs, for it to learn', text: 'hidden' }));
+  if (hid) lab.append(el('span', { class: 'tag-hidden ui-chip', title: 'The flight program is never told this: how the real part differs, for it to learn', text: 'hidden' }));
   const node = el('div', { class: 'field' }, lab, el('span', { class: 'numwrap' }, note, num, el('span', { class: 'unit', text: d.u })), rng, ends, why);
   // switched off (not used here), with the reason under it
   const setOff = (off, txt = '') => { off = !!off; if (num.disabled === off && why.textContent === (off ? txt : '')) return; node.classList.toggle('off', off); num.disabled = rng.disabled = off; setText(why, off ? txt : ''); };
@@ -272,7 +272,7 @@ const MORE = { scope: null, lent: [], obs: null, snap: null, undoI: -1 };
 function moreDialog() {
   let d = document.getElementById('moreDlg'); if (d) return d;
   const body = el('div', { id: 'moreDlgBody' });
-  d = el('dialog', { id: 'moreDlg', class: 'ask parts-dialog more-dialog', 'aria-labelledby': 'moreDlgTitle' },
+  d = el('dialog', { id: 'moreDlg', class: 'ask ui-dialog parts-dialog more-dialog', 'aria-labelledby': 'moreDlgTitle' },
     el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'moreDlgTitle' }), el('div', { class: 'dialog-actions' },
       UI.button({ class: 'btn', id: 'moreDlgCancel', title: 'Put back what was changed here', onclick: () => moreClose(false) }, 'Cancel'),
       UI.button({ class: 'btn primary', id: 'moreDlgSave', onclick: () => moreClose(true) }, 'Save'))), body);
@@ -344,7 +344,7 @@ function moreSync() {
 function moreOpen(title, scope) {
   const d = moreDialog(); moreGiveBack();
   const h = document.getElementById('moreDlgTitle');   // title: text, or { tag, name }: the kind of part, muted, then its name
-  if (title && typeof title === 'object') h.replaceChildren(el('span', { class: 'more-tag', text: title.tag }), document.createTextNode(title.name)); else h.textContent = title;
+  if (title && typeof title === 'object') h.replaceChildren(el('span', { class: 'more-tag ui-label', text: title.tag }), document.createTextNode(title.name)); else h.textContent = title;
   MORE.scope = scope;
   if (!d.open) { MORE.snap = typeof designSnap === 'function' ? designSnap() : null; MORE.undoI = typeof undo !== 'undefined' ? undo.i : -1; d.showModal(); }
   moreSync();

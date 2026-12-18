@@ -33,7 +33,7 @@ def reference(match):
     version=hashlib.sha256(content).hexdigest()[:10]
     return match[1]+path+'?v='+version+match[3]
 stamp=lambda t:re.sub(r'((?:src|href)=")((?:js|css)/[^"?]+)(?:\?[^\"]*)?(\")',reference,t)
-pages={p:p.read_text() for p in [index, root/'fc-lab.html', root/'fc-ide.html'] if p.exists()}
+pages={p:p.read_text() for p in [index, root/'fc-lab.html', root/'fc-ide.html', root/'move.html'] if p.exists()}
 stamped={p:stamp(t) for p,t in pages.items()}
 
 # Include the HTML and its versioned assets. Use a fixed placeholder where the ID itself is displayed

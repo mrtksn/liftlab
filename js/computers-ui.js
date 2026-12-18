@@ -7,7 +7,7 @@
 const COMP = { built: false };
 function computerDialog(id, title) {
   const body=el('div',{class:'computer-detail',id:id+'Body'}),close=UI.button({class:'btn',text:'Close',onclick:()=>$('#'+id).close()});
-  const dialog=el('dialog',{class:'ask computer-dialog',id,'aria-labelledby':id+'Title'},el('div',{class:'dialog-toolbar'},el('h2',{id:id+'Title',text:title}),el('div',{class:'dialog-actions'},UI.button({class:'btn sm',id:id+'Undo',text:'↶ Undo','data-design-history':'undo'}),UI.button({class:'btn sm',id:id+'Redo',text:'↷ Redo','data-design-history':'redo'}),close)),body);
+  const dialog=el('dialog',{class:'ask ui-dialog computer-dialog',id,'aria-labelledby':id+'Title'},el('div',{class:'dialog-toolbar'},el('h2',{id:id+'Title',text:title}),el('div',{class:'dialog-actions'},UI.button({class:'btn sm',id:id+'Undo',text:'↶ Undo','data-design-history':'undo'}),UI.button({class:'btn sm',id:id+'Redo',text:'↷ Redo','data-design-history':'redo'}),close)),body);
   return {dialog,body};
 }
 function buildComputers() {
@@ -61,7 +61,7 @@ const viewKey=v=>v?v.kind+':'+(v.id??''):'';
 const sameView=(a,b)=>viewKey(a)===viewKey(b);
 function crow(view,attrs,tag,tagCls,name,sum,flag){
   const open=sameView(COMP.focus,view);
-  const head=UI.button({class:'comp-head',type:'button','aria-expanded':String(open),'data-focus-key':'crow-'+viewKey(view)},el('span',{class:'tag '+tagCls,text:tag}),el('span',{class:'comp-name',text:name}),el('span',{class:'comp-sum',text:sum}));
+  const head=UI.button({class:'comp-head',type:'button','aria-expanded':String(open),'data-focus-key':'crow-'+viewKey(view)},el('span',{class:'tag ui-tag '+tagCls,text:tag}),el('span',{class:'comp-name',text:name}),el('span',{class:'comp-sum',text:sum}));
   head.addEventListener('click',()=>compFocus(open?null:view));
   return UI.card({class:'comp crow'+(open?' open sel':'')+(flag?' '+flag:''),'data-ckey':viewKey(view),...attrs},el('div',{class:'comp-top'},head));
 }
@@ -137,10 +137,10 @@ function compAddPick(v){
 // Each control appears once: a board is chosen in one place, a part's physical properties in one place.
 const dfacts=(...pairs)=>el('dl',{class:'dfacts'},...pairs.filter(Boolean).map(([k,v,cls])=>el('div',{class:'dfact'+(cls?' '+cls:'')},el('dt',{text:k}),el('dd',{text:v}))));
 const dlead=text=>el('p',{class:'dlead',text});
-const dsec=(title,...kids)=>el('section',{class:'dsec'},el('h3',{class:'dsec-h',text:title}),...kids.filter(Boolean));
+const dsec=(title,...kids)=>el('section',{class:'dsec'},el('h3',{class:'dsec-h ui-heading',text:title}),...kids.filter(Boolean));
 const dfold=(key,title,...kids)=>UI.details({class:'dsec dfold',title,open:HW_UI.open.has('d:'+key),onToggle:o=>{o?HW_UI.open.add('d:'+key):HW_UI.open.delete('d:'+key);}},...kids.filter(Boolean));
 const dactions=(...b)=>el('div',{class:'dactions'},...b.filter(Boolean));
-const dissues=(errors=[],warnings=[])=>errors.length||warnings.length?el('div',{class:'dissues',role:'status'},...errors.map(m=>el('p',{class:'dissue bad',text:m})),...warnings.map(m=>el('p',{class:'dissue',text:m}))):null;
+const dissues=(errors=[],warnings=[])=>errors.length||warnings.length?el('div',{class:'dissues',role:'status'},...errors.map(m=>el('p',{class:'dissue ui-notice bad',text:m})),...warnings.map(m=>el('p',{class:'dissue ui-notice',text:m}))):null;
 const ddanger=(...kids)=>el('div',{class:'ddanger'},...kids.filter(Boolean));
 const mm=v=>Math.round(v*1000);
 const put=(box,...kids)=>box.append(...kids.filter(Boolean));
@@ -158,8 +158,8 @@ function mounted(selector){const tmp=el('div',{});mountHardware(tmp,selector);re
 // One choice of board, as a list of buttons (the duties, the radio): the one in use pressed, Not assigned last.
 function choiceList(current,boards,apply,none='Not assigned'){
   const list=el('div',{class:'choice-list',role:'group'});
-  for(const b of boards)list.append(UI.button({class:'choice','aria-pressed':String(current?.id===b.id),'data-assign-board':b.id,onclick:()=>{if(current?.id!==b.id)apply(b.id);}},el('b',{text:b.name}),el('span',{text:BOARD_KINDS[b.kind].label})));
-  if(none)list.append(UI.button({class:'choice','aria-pressed':String(!current),'data-remove-assignment':'',onclick:()=>{if(current)apply(null);}},el('b',{text:none}),el('span',{text:'nothing runs it'})));
+  for(const b of boards)list.append(UI.button({class:'choice ui-option','aria-pressed':String(current?.id===b.id),'data-assign-board':b.id,onclick:()=>{if(current?.id!==b.id)apply(b.id);}},el('b',{text:b.name}),el('span',{text:BOARD_KINDS[b.kind].label})));
+  if(none)list.append(UI.button({class:'choice ui-option','aria-pressed':String(!current),'data-remove-assignment':'',onclick:()=>{if(current)apply(null);}},el('b',{text:none}),el('span',{text:'nothing runs it'})));
   return boards.length?list:el('div',{},list,el('p',{class:'hint',text:'No board can run it yet: add one with + Add.'}));
 }
 // Wires as rows: a colour for what it carries, where it goes; hover picks it out in the view, a click opens Board view.
@@ -473,7 +473,7 @@ function renderDetailInto(view,box,setTitle,close){
   const only=K.mcu&&C.boards.filter(x=>BOARD_KINDS[x.kind].mcu).length===1;
   const blocked=C.boards.length<2?'Keep at least one onboard board.':only?'Add another microcontroller before deleting the last one.':'';
   const danger=ddanger(UI.button({class:'btn sm danger',id:'bdel-'+b.id,text:'Delete board',disabled:blocked?'disabled':null,title:blocked,onclick:()=>{COMP.confirm=b.id;renderHardware();renderComputerDetail();}}),blocked?el('span',{class:'hint',text:blocked}):null);
-  if(COMP.confirm===b.id)danger.append(el('div',{class:'computer-confirm',role:'alert'},el('p',{text:'Delete “'+b.name+'”? Its duties and device connections go with it.'}),UI.button({class:'btn sm',text:'Cancel',onclick:()=>{COMP.confirm=null;renderHardware();renderComputerDetail();}}),UI.button({class:'btn sm danger',id:'boardDeleteConfirm',text:'Delete board',onclick:()=>{
+  if(COMP.confirm===b.id)danger.append(el('div',{class:'computer-confirm ui-notice',role:'alert'},el('p',{text:'Delete “'+b.name+'”? Its duties and device connections go with it.'}),UI.button({class:'btn sm',text:'Cancel',onclick:()=>{COMP.confirm=null;renderHardware();renderComputerDetail();}}),UI.button({class:'btn sm danger',id:'boardDeleteConfirm',text:'Delete board',onclick:()=>{
     const D=JSON.parse(JSON.stringify(computers()));D.boards=D.boards.filter(x=>x.id!==b.id);if(b.tasks.includes('core'))D.unassignedCore=true;
     if(D.wiring){delete D.wiring.boards?.[b.id];for(const p of Object.values(D.wiring.parts||{}))if(p.board===b.id){p.board=null;p.pin=-1;}}
     COMP.focus=null;setComputers(D,'remove');benchFocus(null);

@@ -176,13 +176,13 @@ function flogCard() {
   const sec = document.getElementById('flogSec'); if (!sec || sec.dataset.built) return sec; sec.dataset.built = '1';
   const opts = (id, label, list, on) => { const s = el('select', { id, 'aria-label': label }, ...list.map(([v, t]) => el('option', { value: v, text: t }))); s.addEventListener('change', () => on(+s.value)); return s; };
   const row = (label, ...c) => el('div', { class: 'flog-row' }, el('span', { class: 'flog-l', text: label }), ...c);
-  const auto = UI.button({ class: 'rt-switch', type: 'button', id: 'flogAuto', 'aria-label': 'Log every run by itself' }, el('span', { class: 'rt-switch-track', 'aria-hidden': 'true' }, el('i')), el('span', { class: 'rt-switch-lbl' }));
+  const auto = UI.button({ class: 'rt-switch', type: 'button', id: 'flogAuto', 'aria-label': 'Log every run by itself' }, el('span', { class: 'rt-switch-track ui-switch', 'aria-hidden': 'true' }, el('i')), el('span', { class: 'rt-switch-lbl' }));
   auto.addEventListener('click', () => flogSetPrefs({ auto: !flogPrefs().auto }));
   const rec = UI.button({ class: 'btn rec-btn', type: 'button', id: 'flogRec' }, el('span', { class: 'rec-dot', 'aria-hidden': 'true' }), el('span', { id: 'flogRecLbl', text: 'Record now' }));
   rec.addEventListener('click', () => { const on = !!FLOG.st?.on; flogAsk(() => flogSend(on ? 3 : 2), st => st.on !== on); });
   const file = el('input', { type: 'file', id: 'flogFile', accept: '.zip,.liftlog,application/zip', hidden: '' }); file.addEventListener('change', () => { const f = file.files[0]; file.value = ''; if (f) flogOpen(f); });
   const open = UI.button({ class: 'btn', type: 'button', id: 'flogOpen', text: 'Open a log…', title: 'A zip this card made: plays it in the simulator' }); open.addEventListener('click', () => file.click());
-  const clear = UI.button({ class: 'btn btn-sm', type: 'button', id: 'flogClear', text: 'Clear', title: 'Empty the drone\'s memory of logs' }); clear.addEventListener('click', () => { if (confirm('Delete every flight log in the drone\'s memory?')) flogAsk(() => flogSend(4, 0, 0, 0), st => !st.logs.some(l => !l.live)); });
+  const clear = UI.button({ class: 'btn sm', type: 'button', id: 'flogClear', text: 'Clear', title: 'Empty the drone\'s memory of logs' }); clear.addEventListener('click', () => { if (confirm('Delete every flight log in the drone\'s memory?')) flogAsk(() => flogSend(4, 0, 0, 0), st => !st.logs.some(l => !l.live)); });
   sec.append(el('h2', {}, 'Flight log ', el('small', { id: 'flogState' })),
     el('p', { class: 'tune-note', id: 'flogNote', role: 'status' }),
     el('div', { id: 'flogDrone' }, el('div', { class: 'design-actions' }, rec),
@@ -201,7 +201,7 @@ function flogList(ul, rows, empty) {
   if (!rows.length) { if (!have.has('none')) ul.append(el('li', { class: 'flog-none', 'data-key': 'none', text: empty })); else ul.append(have.get('none')); return; }
   rows.forEach((r, i) => {
     let n = have.get(r.key);
-    if (!n) { n = el('li', { class: 'flog-log', 'data-key': r.key }, el('span', { class: 'flog-what' }, el('b'), el('small')), ...r.acts.map(([label], k) => { const b = UI.button({ class: 'btn btn-sm' + (label === '×' ? ' icon' : ''), type: 'button', text: label }); b.addEventListener('click', () => n._acts[k][2]()); return b; })); }
+    if (!n) { n = el('li', { class: 'flog-log', 'data-key': r.key }, el('span', { class: 'flog-what' }, el('b'), el('small')), ...r.acts.map(([label], k) => { const b = UI.button({ class: 'btn sm' + (label === '×' ? ' icon' : ''), type: 'button', text: label }); b.addEventListener('click', () => n._acts[k][2]()); return b; })); }
     n._acts = r.acts; setText(n.querySelector('b'), r.title); setText(n.querySelector('small'), r.sub);
     n.querySelectorAll('button').forEach((b, k) => { const [label, title, , why] = r.acts[k]; setText(b, label); b.disabled = !!why; b.title = why || title; if (label === '×') b.setAttribute('aria-label', title); });
     if (ul.children[i] !== n) ul.insertBefore(n, ul.children[i] || null);

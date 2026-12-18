@@ -91,7 +91,7 @@ function updateOpticsPreview() {
     state.key=key;
     if (!c) { state.label.hidden=true; return; }
     if (!state.label) {
-      state.label=el('div',{class:'optics-preview'});
+      state.label=el('div',{class:'optics-preview ui-float'});
       $('.view').append(state.label);
     }
     state.group=new THREE.Group(); state.group.userData.noPick=true;

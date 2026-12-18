@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>LiftLab</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="css/style.css?v=e639658b3d">
-<link rel="stylesheet" href="css/pages/app-console.css?v=03eb18fc72">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="stylesheet" href="css/style.css?v=1ffe5efb45">
+<link rel="stylesheet" href="css/pages/app-console.css?v=eac170e314">
 <script src="js/app-console.js?v=9eecc56944"></script>
 <script src="js/freeze-log.js?v=5ca65d5b9f"></script>
 </head>
@@ -17,12 +17,11 @@
   <header class="bar" id="topBar">
     <div class="shared-header">
     <div class="brand">
-      <div class="brand-title"><h1>LiftLab</h1><small class="app-build" data-liftlab-build>Build 2f8da58b3a</small>
-        <div class="seg view-tabs" role="group" aria-label="View">
+      <div class="brand-title"><h1 aria-label="LiftLab"><svg class="ui-logo" viewBox="0 0 857 211" aria-hidden="true"><path fill-rule="evenodd" d="M0 207V15A15 15 0 0 1 15 0H35V175H120V207ZM146 207V67A15 15 0 0 1 161 52H181V207ZM146 35V15A15 15 0 0 1 161 0H181V35ZM220 207V83H198V67A15 15 0 0 1 213 52H220V47C220 16 237 0 268 0H293V31H273C260 31 255 36 255 48V52H316V25A15 15 0 0 1 331 10H351V52H388V83H351V154C351 170 357 176 371 176H388V207H365C332 207 316 191 316 158V83H255V207ZM414 207V15A15 15 0 0 1 429 0H449V175H534V207ZM555 91C563 62 587 47 619 47C663 47 685 67 685 109V207H655V187C643 203 626 211 602 211C569 211 549 192 549 163C549 135 567 121 600 114C617 110 633 108 652 105C651 87 640 79 620 79C607 79 599 82 592 89C586 95 580 98 573 96ZM652 133C635 136 621 138 609 141C591 145 583 152 583 163C583 176 592 184 609 184C635 184 652 167 652 143ZM712 207V15A15 15 0 0 1 727 0H747V61C757 52 770 47 786 47C830 47 857 83 857 129C857 175 830 211 786 211C769 211 756 206 743 194V207ZM782 79C756 79 743 98 743 129C743 160 756 180 782 180C807 180 822 160 822 129C822 98 807 79 782 79Z"/></svg></h1><small class="app-build" data-liftlab-build>Build 4eb1000000</small>
+        <div class="seg seg-text view-tabs" role="group" aria-label="View">
           <button type="button" id="viewSim" aria-pressed="true" title="The simulator: the 3D view, the drone and its panels">Simulator</button><button type="button" id="viewLab" aria-pressed="false" title="The FC lab: the design's program, to edit, send and run (the simulator carries on behind it)">FC lab</button>
         </div>
       </div>
-      <span>multibody physics · your flight program · flight envelope</span>
     </div>
       <div class="shared-drone">
         <label for="droneSelect">Drone</label>
@@ -85,10 +84,10 @@
     </div>
 
   </header>
-  <dialog id="appConsole" class="app-console-dialog" aria-labelledby="appConsoleTitle">
+  <dialog id="appConsole" class="app-console-dialog ui-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build 2f8da58b3a</small>
+      <small class="app-build" data-liftlab-build>Build 4eb1000000</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -110,7 +109,7 @@
           <button class="btn" id="designSaveAs" type="button" aria-haspopup="dialog">Save as…</button>
           <button class="btn" id="designFiles" type="button" aria-haspopup="dialog">Import / export…</button>
         </div>
-        <button class="design-manage" id="designManage" type="button" aria-haspopup="dialog">Manage designs <span id="designsCount"></span></button>
+        <button class="design-manage ui-link" id="designManage" type="button" aria-haspopup="dialog">Manage designs <span id="designsCount"></span></button>
         <p class="note" id="designNote" role="status" hidden></p>
       </section>
       <section class="sec" id="partsSec">
@@ -133,10 +132,10 @@
             <details class="fold"><summary>Setup and installation</summary>
               <p id="setupMac">Open survey/Room Survey.command in your updated LiftLab checkout. Connect the downward camera in Room Survey, then refresh sources here.</p>
               <div id="setupPi" hidden><p>Disconnect Room Survey from the camera first. In the LiftLab checkout on the Mac, replace the SSH destination below with yours.</p>
-              <pre style="white-space:pre-wrap;overflow-wrap:anywhere">sh survey/install-navigation.sh pi@raspberrypi.local
+              <pre class="ui-output wrap">sh survey/install-navigation.sh pi@raspberrypi.local
 ssh -L 8780:127.0.0.1:8780 pi@raspberrypi.local</pre>
               <p>In that Pi shell, run these commands. Keep it open. The flow camera must stream frames on 14682 and the companion must supply range on 14683.</p>
-              <pre style="white-space:pre-wrap;overflow-wrap:anywhere">sudo apt install python3-opencv python3-numpy
+              <pre class="ui-output wrap">sudo apt install python3-opencv python3-numpy
 cd ~/liftlab-navigation
 nice -n 10 python3 pi_navigation.py</pre></div>
             </details>
@@ -144,15 +143,15 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           <section class="sec" id="floorMapping">
             <h2>Floor map</h2>
             <p class="hint">Map a flat, textured floor. Hold the camera at a steady height to begin. Corrections apply to this map only.</p>
-            <div class="hrow"><button class="btn btn-sm" id="floorConnect">Room Survey…</button>
-              <button class="btn btn-sm" id="floorRefresh">Refresh sources</button></div>
+            <div class="hrow"><button class="btn sm" id="floorConnect">Room Survey…</button>
+              <button class="btn sm" id="floorRefresh">Refresh sources</button></div>
             <label>Pictures <select id="floorWalk"><option value="">Live downward camera</option></select></label>
             <label>Landmarks <select id="floorMap"><option value="">Build a new map</option></select></label>
             <label><input type="checkbox" id="floorLevel" checked> Assume a level camera when attitude is missing</label>
             <p class="hint">The current Pi companion supplies range without attitude. Keep the camera level in this mode. Image matches estimate turns.</p>
-            <div class="hrow"><button class="btn btn-sm primary" id="floorStart">Start mapping</button>
-              <button class="btn btn-sm" id="floorPause" disabled>Pause</button>
-              <button class="btn btn-sm" id="floorSave" disabled>Save map</button></div>
+            <div class="hrow"><button class="btn sm primary" id="floorStart">Start mapping</button>
+              <button class="btn sm" id="floorPause" disabled>Pause</button>
+              <button class="btn sm" id="floorSave" disabled>Save map</button></div>
             <p class="hint" id="floorStatus" role="status">Open Room Survey to connect the drone camera, or refresh sources to replay a walk.</p>
             <img id="floorImage" hidden alt="Floor mosaic with the camera track in amber and last matched position in white" style="width:100%">
             <p class="hint" id="floorStats"></p>
@@ -162,21 +161,21 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <div id="navSimPane" hidden>
           <section class="sec"><h2>Route planner</h2>
             <p class="hint">Plan on a snapshot. World uses collision geometry only. For a recorded walk, open the Navigation map output from Room Survey. Imported files use survey coordinates and support preview and export.</p>
-            <div class="hrow"><button class="btn btn-sm" id="routeWorld">Use World</button>
-              <button class="btn btn-sm" id="routeOpen">Open map.dmp…</button>
+            <div class="hrow"><button class="btn sm" id="routeWorld">Use World</button>
+              <button class="btn sm" id="routeOpen">Open map.dmp…</button>
               <input hidden type="file" id="routeFile" accept=".dmp"></div>
             <p class="hint" id="routeSource"></p>
             <div id="routePanel" hidden>
               <label>Height <output id="routeHeight"></output><input type="range" min="0" step="1" id="routeSlice" style="width:100%"></label>
               <canvas id="routeCanvas" width="480" height="480" style="width:100%;cursor:crosshair" aria-label="Room slice, positive Y up. Select start and destination."></canvas>
               <p class="hint">The amber ring marks the simulated drone on World maps. Light cells are clear. Grey lacks clearance, red is occupied and dark is unknown. Pick A, then B. Change height between picks to climb or descend. Dashed lines lie on another level.</p>
-              <button class="btn btn-sm" id="routeHere">Start at drone</button>
-              <button class="btn btn-sm" id="routeClear">Clear points</button>
-              <button class="btn btn-sm" id="routeSave" disabled>Save route JSON</button>
+              <button class="btn sm" id="routeHere">Start at drone</button>
+              <button class="btn sm" id="routeClear">Clear points</button>
+              <button class="btn sm" id="routeSave" disabled>Save route JSON</button>
             </div>
             <p class="hint" role="status" id="routeStatus"></p>
-            <div class="hrow"><button class="btn btn-sm primary" id="routeFly" disabled>Follow in simulator</button>
-              <button class="btn btn-sm" id="routeStop" disabled>Stop route</button></div>
+            <div class="hrow"><button class="btn sm primary" id="routeFly" disabled>Follow in simulator</button>
+              <button class="btn sm" id="routeStop" disabled>Stop route</button></div>
             <p class="hint" id="routeFlight" role="status"></p>
           </section>
         </div>
@@ -196,7 +195,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
     <section class="view" aria-label="3D view">
       <div id="viewport"></div>
       <div id="droneHover" class="drone-hover" hidden></div>
-      <aside id="worldPanel" class="view-overlay world-panel" aria-label="World settings" hidden>
+      <aside id="worldPanel" class="view-overlay ui-float world-panel" aria-label="World settings" hidden>
         <div id="worldEditBar" hidden>
           <div class="we-heading"><strong>World editor</strong><button class="btn primary" type="button" id="worldEditDone">Done</button></div>
           <div class="we-tools" role="group" aria-label="Viewport tools">
@@ -214,12 +213,12 @@ nice -n 10 python3 pi_navigation.py</pre></div>
             <p class="hint">Save the layout, objects, seeds and environment. Saved maps appear in the World selector above. Switching maps starts every flight again.</p>
             <div class="hrow map-save">
               <input type="text" id="mapName" maxlength="60" placeholder="Name this map" aria-label="Map name">
-              <button class="btn btn-sm" id="mapSave" type="button" title="Save in this browser. Keep the current name to update it; use a new name to save another map.">Save map</button>
+              <button class="btn sm" id="mapSave" type="button" title="Save in this browser. Keep the current name to update it; use a new name to save another map.">Save map</button>
             </div>
             <div class="hrow map-actions">
-              <button class="btn btn-sm" id="mapExport" type="button">Export map…</button>
-              <button class="btn btn-sm" id="mapImport" type="button">Import map…</button>
-              <button class="btn btn-sm" id="mapDelete" type="button" disabled>Delete saved map</button>
+              <button class="btn sm" id="mapExport" type="button">Export map…</button>
+              <button class="btn sm" id="mapImport" type="button">Import map…</button>
+              <button class="btn sm" id="mapDelete" type="button" disabled>Delete saved map</button>
               <input type="file" id="mapFile" accept=".json,.liftlab-map" hidden>
             </div>
             <p class="hint">Map files include available 3D models and textures. Drone designs stay in the simulation.</p>
@@ -233,11 +232,11 @@ nice -n 10 python3 pi_navigation.py</pre></div>
             <p class="hint">Everything random comes from these: the same seeds give the same flight after every reset. Recordings replay over the seeds they were made with.</p>
             <div class="seed-fields" id="seedFields"></div>
             <div class="hrow seed-acts">
-              <button class="btn btn-sm" id="seedRandom" type="button" title="New seeds for everything, a new city among them; every flight starts again">Random world</button>
+              <button class="btn sm" id="seedRandom" type="button" title="New seeds for everything, a new city among them; every flight starts again">Random world</button>
             </div>
             <div class="hrow seed-save">
               <input type="text" id="seedName" maxlength="60" placeholder="Name these seeds" aria-label="Name for the saved seeds">
-              <button class="btn btn-sm" id="seedSave" type="button" title="Keep these seeds with the map layout and environment, to come back to">Save seeds</button>
+              <button class="btn sm" id="seedSave" type="button" title="Keep these seeds with the map layout and environment, to come back to">Save seeds</button>
             </div>
             <p class="hint" id="seedSnapsEmpty">Saved seed sets appear here. Use Save map above to include objects.</p>
             <ul class="seed-snaps" id="seedSnaps"></ul>
@@ -253,7 +252,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <span id="hudTq"></span>
         <span id="hudWing"></span>
         <div class="legend" id="legend">
-          <span class="key" data-layer="thrust"><i class="sw" style="background:var(--accent)"></i>thrust</span>
+          <span class="key" data-layer="thrust"><i class="sw" style="background:var(--thrust)"></i>thrust</span>
           <span class="key"><i class="sw" style="background:var(--cable)"></i>cable</span>
           <span class="key" data-layer="weight"><i class="sw" style="background:var(--grav)"></i>weight</span>
           <span class="key" data-layer="torque"><i class="sw" style="background:var(--torque)"></i>torque</span>
@@ -275,11 +274,11 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <button class="btn snd-btn float-btn" type="button" id="tFloat" aria-pressed="false" aria-label="Float the 3D view" title="Float the 3D view: a small window over the panels, which take the whole width"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><rect x="8" y="8.5" width="5" height="3.5" rx=".6" fill="currentColor"/></svg></button>
         <div class="show-wrap">
           <button class="btn" type="button" id="tShow" aria-expanded="false" aria-controls="showMenu" title="Choose what the view draws: forces, torque, trail, grid… (Q toggles torque)">Show <span aria-hidden="true">▾</span></button>
-          <div class="show-menu" id="showMenu" role="group" aria-label="What the view shows" hidden></div>
+          <div class="show-menu ui-pop" id="showMenu" role="group" aria-label="What the view shows" hidden></div>
         </div>
         <div class="show-wrap">
           <button class="btn" type="button" id="tKeys" aria-expanded="false" aria-controls="keysPop" title="Keyboard shortcuts">Keys <span aria-hidden="true">?</span></button>
-          <div class="show-menu keys-pop" id="keysPop" role="dialog" aria-label="Keyboard shortcuts" hidden>
+          <div class="show-menu ui-pop keys-pop" id="keysPop" role="dialog" aria-label="Keyboard shortcuts" hidden>
             <p>The keys work while the cursor isn't in a field or on a control that uses the key itself: click the 3D view first.</p>
             <div class="show-grp"><span class="lbl" id="keyLayLbl">Layout</span>
               <div class="seg seg-sm" role="group" aria-labelledby="keyLayLbl">
@@ -319,7 +318,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           </div>
         </div>
         </div>
-        <div class="view-box" role="group" aria-label="View">
+        <div class="view-box ui-float" role="group" aria-label="View">
           <canvas id="triad" width="76" height="76" aria-label="Orientation: click an axis end to look from that side (numpad 1, 3, 7; Ctrl for the opposite side)"></canvas>
           <div class="view-btns">
             <div class="seg seg-xs" role="group" aria-label="Projection">
@@ -335,7 +334,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           </div>
         </div>
       </div>
-      <div class="edit-bar" id="editBar" role="status" hidden>
+      <div class="edit-bar ui-float" id="editBar" role="status" hidden>
         <b>Editing</b>
         <span id="editMsg"></span>
         <span class="edit-tools" id="editTools" hidden></span>
@@ -343,7 +342,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <button class="btn" type="button" id="redoBtn2" title="Redo (Ctrl+Shift+Z or ⌘⇧Z)">Redo</button>
         <button class="btn primary" type="button" id="editDone">Done</button>
       </div>
-      <div class="edit-bar bench-bar" id="benchBar" role="status" hidden>
+      <div class="edit-bar ui-float bench-bar" id="benchBar" role="status" hidden>
         <b>Computers</b>
         <span id="benchMsg"></span>
         <div class="seg" role="group" aria-label="Show">
@@ -357,7 +356,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <div class="pad" role="group" aria-label="Altitude and heading">
           <button type="button" class="pk p-up" data-ctrl="up" aria-pressed="false" aria-label="Climb (W)"><span class="gl">▲</span><kbd>W</kbd></button>
           <button type="button" class="pk p-left" data-ctrl="yawL" aria-pressed="false" aria-label="Turn left (A)"><span class="gl">↺</span><kbd>A</kbd></button>
-          <span class="pad-cap" aria-hidden="true">ALT<br>TURN</span>
+          <span class="pad-cap" aria-hidden="true">Alt<br>Turn</span>
           <button type="button" class="pk p-right" data-ctrl="yawR" aria-pressed="false" aria-label="Turn right (D)"><span class="gl">↻</span><kbd>D</kbd></button>
           <button type="button" class="pk p-down" data-ctrl="down" aria-pressed="false" aria-label="Descend (S)"><span class="gl">▼</span><kbd>S</kbd></button>
         </div>
@@ -380,7 +379,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
             <button type="button" class="btn rp-open" id="replayBtn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.6v10.8a.6.6 0 0 0 .9.5l8.3-5.4a.6.6 0 0 0 0-1L5.4 2.1a.6.6 0 0 0-.9.5z"/></svg>Replay</button>
             <span class="rp-say" id="rpSay" role="status"></span>
           </div>
-          <div class="rp-bar" id="rpBar" role="group" aria-label="Replay" hidden>
+          <div class="rp-bar ui-float" id="rpBar" role="group" aria-label="Replay" hidden>
             <div class="rp-top">
               <button type="button" class="btn icon" id="rpRestart" aria-label="Restart" title="Start the world and the replay again from the beginning">
                 <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.6" width="2" height="10.8" rx=".8"/><path d="M13.5 2.6v10.8a.6.6 0 0 1-.9.5L5.6 8.5a.6.6 0 0 1 0-1l7-5.4a.6.6 0 0 1 .9.5z"/></svg>
@@ -409,16 +408,16 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <div class="pad" role="group" aria-label="Move">
           <button type="button" class="pk p-up" data-ctrl="fwd" aria-pressed="false" aria-label="Forward (up arrow)"><span class="gl">▲</span><kbd>↑</kbd></button>
           <button type="button" class="pk p-left" data-ctrl="left" aria-pressed="false" aria-label="Left (left arrow)"><span class="gl">◀</span><kbd>←</kbd></button>
-          <span class="pad-cap" aria-hidden="true">MOVE</span>
+          <span class="pad-cap" aria-hidden="true">Move</span>
           <button type="button" class="pk p-right" data-ctrl="right" aria-pressed="false" aria-label="Right (right arrow)"><span class="gl">▶</span><kbd>→</kbd></button>
           <button type="button" class="pk p-down" data-ctrl="back" aria-pressed="false" aria-label="Back (down arrow)"><span class="gl">▼</span><kbd>↓</kbd></button>
         </div>
       </div>
-      <div class="liftoff" id="liftoff" role="status" aria-live="polite" hidden>
+      <div class="liftoff ui-float" id="liftoff" role="status" aria-live="polite" hidden>
         <div class="liftoff-title" id="liftoffTitle"></div>
         <div class="liftoff-sub" id="liftoffSub"></div>
       </div>
-      <div class="live-bar drone-card" id="liveBar" role="region" aria-label="The drone" hidden>
+      <div class="live-bar ui-float drone-card" id="liveBar" role="region" aria-label="The drone" hidden>
         <div class="live-head card-head" id="cardHead" title="Drag to move the card">
           <span class="live-dot" aria-hidden="true"></span><b id="cardKind">Sim</b><span id="liveName"></span><span class="live-state" id="liveState" role="status"></span>
           <button class="card-ic" type="button" id="cardEdit" aria-pressed="false" title="Edit the buttons" aria-label="Edit the buttons"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.3 2.3a1.6 1.6 0 0 1 2.3 2.3L5.9 12.3 2.8 13.2l.9-3.1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
@@ -426,7 +425,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         </div>
         <div class="card-body" id="cardBody">
           <div class="live-read" id="liveRead"></div>
-          <div class="live-alert" id="liveAlert" role="alert" hidden></div>
+          <div class="live-alert ui-notice" id="liveAlert" role="alert" hidden></div>
           <div class="live-unsent" id="liveUnsent" hidden></div>
           <div class="live-btns" id="cardBtns"></div>
           <form class="card-cmd" id="cardCmd" autocomplete="off">
@@ -439,7 +438,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           <div class="card-editor" id="cardEditor" hidden></div>
         </div>
       </div>
-      <dialog class="ask" id="newWorldDlg" aria-labelledby="newWorldTitle">
+      <dialog class="ask ui-dialog" id="newWorldDlg" aria-labelledby="newWorldTitle">
         <h2 id="newWorldTitle">New world</h2>
         <form id="blankWorld">
           <h3>Start from scratch</h3>
@@ -456,13 +455,13 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <p id="surveyStatus" role="status"></p>
         <form method="dialog"><button class="btn">Cancel</button></form>
       </dialog>
-      <dialog class="ask survey-dlg" id="surveyDlg" aria-labelledby="surveyTitle">
+      <dialog class="ask ui-dialog survey-dlg" id="surveyDlg" aria-labelledby="surveyTitle">
         <div class="survey-head">
           <h2 id="surveyTitle">Room Survey</h2>
           <label class="survey-addr">Survey server <input type="text" id="surveyAddr" spellcheck="false" autocomplete="off" aria-describedby="surveyLink"></label>
           <span class="hint" id="surveyLink" role="status"></span>
-          <a class="btn btn-sm" id="surveyTab" target="_blank" rel="noopener" hidden>Open in a tab ↗</a>
-          <button class="btn btn-sm" type="button" id="surveyClose">Close</button>
+          <a class="btn sm" id="surveyTab" target="_blank" rel="noopener" hidden>Open in a tab ↗</a>
+          <button class="btn sm" type="button" id="surveyClose">Close</button>
         </div>
         <div class="survey-help" id="surveyHelp" hidden>
           <p>The survey's camera capture and processing run in the survey server, a Python program on this computer. In this repository's folder, open <code>survey/Room Survey.command</code>, or in a terminal:</p>
@@ -472,12 +471,12 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         </div>
         <iframe class="survey-frame" id="surveyFrame" title="Room Survey workspace" hidden></iframe>
       </dialog>
-      <div class="crash" id="crash" role="alert" hidden>
+      <div class="crash ui-float" id="crash" role="alert" hidden>
         <b>Crashed</b>
         <span id="crashWhy"></span>
         <button class="btn" type="button" id="crashReset" title="Start the flight again (R)"><span id="crashResetLbl">Reset</span> <kbd>R</kbd></button>
       </div>
-      <dialog class="ask share-dlg" id="shareDlg" aria-labelledby="shareTitle">
+      <dialog class="ask ui-dialog share-dlg" id="shareDlg" aria-labelledby="shareTitle">
         <div class="share-out">
         <h2 id="shareTitle">Share “<span id="shareName"></span>”</h2>
         <p>The whole design (the airframe, its computers and its program) travels inside the link. Nothing is stored anywhere: the page that opens the link unpacks it.</p>
@@ -492,21 +491,21 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <p class="hint" id="shareOpenMsg" role="status"></p>
         <div class="ask-btns"><button class="btn" type="button" id="shareClose">Close</button><button class="btn primary" type="button" id="shareOpen">Open it</button></div>
       </dialog>
-      <dialog class="ask install-dlg" id="installDlg" aria-labelledby="installTitle">
+      <dialog class="ask ui-dialog install-dlg" id="installDlg" aria-labelledby="installTitle">
         <div class="dialog-toolbar"><h2 id="installTitle" tabindex="-1">Install</h2><div class="dialog-actions"><button class="btn sm" type="button" data-design-history="undo">↶ Undo</button><button class="btn sm" type="button" data-design-history="redo">↷ Redo</button><button class="btn" type="button" id="installClose">Close</button></div></div>
         <p class="hint" id="installSub"></p>
         <div id="installBody"></div>
       </dialog>
-      <dialog class="ask install-dlg compare-dlg" id="compareDlg" aria-labelledby="compareTitle">
+      <dialog class="ask ui-dialog install-dlg compare-dlg" id="compareDlg" aria-labelledby="compareTitle">
         <div class="dialog-toolbar"><h2 id="compareTitle" tabindex="-1">Compare with the drone</h2><div class="dialog-actions"><button class="btn sm" type="button" data-design-history="undo">↶ Undo</button><button class="btn sm" type="button" data-design-history="redo">↷ Redo</button><button class="btn" type="button" id="compareClose">Close</button></div></div>
         <p class="hint" id="compareSub"></p>
         <div id="compareBody"></div>
       </dialog>
-      <dialog class="ask install-dlg upload-dlg" id="uploadDlg" aria-labelledby="uploadTitle">
+      <dialog class="ask ui-dialog install-dlg upload-dlg" id="uploadDlg" aria-labelledby="uploadTitle">
         <div class="dialog-toolbar"><h2 id="uploadTitle" tabindex="-1">Upload to the drone</h2><div class="dialog-actions"><button class="btn" type="button" id="uploadClose">Close</button></div></div>
         <div id="uploadBody"></div>
       </dialog>
-      <dialog class="ask design-dialog" id="designSaveDlg" aria-labelledby="designSaveTitle">
+      <dialog class="ask ui-dialog design-dialog" id="designSaveDlg" aria-labelledby="designSaveTitle">
         <form id="designSaveForm">
           <div class="dialog-toolbar"><h2 id="designSaveTitle">Save design as</h2><div class="dialog-actions"><button class="btn sm" type="button" data-design-history="undo">↶ Undo</button><button class="btn sm" type="button" data-design-history="redo">↷ Redo</button><button class="btn" type="button" data-close-dialog>Close</button></div></div>
           <p>Keep a new copy of this drone, including its parts, computers and tuning.</p>
@@ -515,7 +514,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           <div class="ask-btns"><button class="btn" type="button" data-close-dialog>Cancel</button><button class="btn primary" id="designSave" type="submit">Save design</button></div>
         </form>
       </dialog>
-      <dialog class="ask design-dialog" id="designFilesDlg" aria-labelledby="designFilesTitle">
+      <dialog class="ask ui-dialog design-dialog" id="designFilesDlg" aria-labelledby="designFilesTitle">
         <div class="dialog-toolbar"><h2 id="designFilesTitle">Import / export</h2><div class="dialog-actions"><button class="btn sm" type="button" data-design-history="undo">↶ Undo</button><button class="btn sm" type="button" data-design-history="redo">↷ Redo</button><button class="btn" type="button" data-close-dialog>Close</button></div></div>
         <p>Open a design from a JSON file, or download a copy of the current design.</p>
         <div class="design-actions">
@@ -524,20 +523,28 @@ nice -n 10 python3 pi_navigation.py</pre></div>
           <input type="file" id="designFile" accept=".json,application/json" hidden>
         </div>
         <p class="note" data-design-note role="status" hidden></p>
+        <h3 class="ui-heading">Everything in this browser</h3>
+        <p>Drones, saved designs, worlds, maps and programs. An AI provider's key is not included.</p>
+        <div class="design-actions">
+          <button class="btn primary" id="moveTo" type="button" hidden></button>
+          <button class="btn" id="moveFile" type="button">Save to a file</button>
+          <a class="btn" href="move.html">Restore from a file…</a>
+        </div>
+        <p class="hint" id="moveNote" role="status" hidden></p>
       </dialog>
-      <dialog class="ask speeds-dlg" id="speedsDlg" aria-labelledby="speedsTitle">
+      <dialog class="ask ui-dialog speeds-dlg" id="speedsDlg" aria-labelledby="speedsTitle">
         <h2 id="speedsTitle">Speeds</h2>
         <p id="speedsWhat"></p>
         <div id="speedsBody"></div>
         <div class="ask-btns"><button class="btn" type="button" id="speedsReset">Reset speeds</button><button class="btn primary" type="button" id="speedsClose">Done</button></div>
       </dialog>
-      <dialog class="ask design-dialog" id="designManageDlg" aria-labelledby="designManageTitle">
+      <dialog class="ask ui-dialog design-dialog" id="designManageDlg" aria-labelledby="designManageTitle">
         <div class="dialog-toolbar"><h2 id="designManageTitle">Saved designs <small id="designLibraryCount"></small></h2><div class="dialog-actions"><button class="btn sm" type="button" data-design-history="undo">↶ Undo</button><button class="btn sm" type="button" data-design-history="redo">↷ Redo</button><button class="btn" type="button" data-close-dialog>Close</button></div></div>
         <div class="designs" id="designList"></div>
         <p class="hint" id="designWhere"></p>
         <p class="note" data-design-note role="status" hidden></p>
       </dialog>
-      <dialog class="ask parts-dialog" id="addPartDlg" aria-labelledby="addPartTitle">
+      <dialog class="ask ui-dialog parts-dialog" id="addPartDlg" aria-labelledby="addPartTitle">
         <div class="dialog-toolbar"><h2 id="addPartTitle">Add a part</h2><div class="dialog-actions"><button class="btn sm" type="button" data-design-history="undo">↶ Undo</button><button class="btn sm" type="button" data-design-history="redo">↷ Redo</button><button class="btn" type="button" data-close-dialog>Close</button></div></div>
         <p>Choose a part, then choose where to attach it.</p>
         <div class="part-import-action">
@@ -564,7 +571,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         </section>
         <div class="ask-btns"><button class="btn" type="button" data-close-dialog>Cancel</button></div>
       </dialog>
-      <dialog class="ask" id="saveAsk" aria-labelledby="saveAskTitle">
+      <dialog class="ask ui-dialog" id="saveAsk" aria-labelledby="saveAskTitle">
         <form method="dialog">
           <h2 id="saveAskTitle">Save this airframe first?</h2>
           <p id="saveAskWhy"></p>
@@ -583,10 +590,10 @@ nice -n 10 python3 pi_navigation.py</pre></div>
         <section class="sec status" id="statusSec">
           <h2>Status</h2>
           <div class="tiles">
-            <div class="tile" id="tileAir" role="status"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 4 4.5v5c0 4 2.6 6.6 6 8 3.4-1.4 6-4 6-8v-5z"/><path d="m7.2 10 2 2 3.8-4"/></svg><span class="tk">Airframe</span><b class="tv" id="airT">…</b><span class="ts" id="envSpace"></span></div>
-            <div class="tile" id="tileFly" role="status"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="5" r="2.6"/><circle cx="15" cy="5" r="2.6"/><circle cx="5" cy="15" r="2.6"/><circle cx="15" cy="15" r="2.6"/><path d="M7 7l2 2m4-2-2 2m-4 4 2-2m4 2-2-2"/><rect x="8.6" y="8.6" width="2.8" height="2.8" rx=".6"/></svg><span class="tk">Flight</span><b class="tv" id="flyT">…</b><span class="ts" id="flySub"></span></div>
-            <button type="button" class="tile" id="tileBatt" aria-controls="fvChartsSec" title="Open Motors &amp; power"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5.5" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="16.4" y="8.3" width="1.8" height="3.4" rx=".6" fill="currentColor"/><rect id="battFill" x="3.6" y="7.1" width="10.8" height="5.8" rx="1" fill="currentColor" opacity=".55"/></svg><span class="tk">Battery</span><b class="tv" id="battT">…</b><span class="ts" id="battSub"></span></button>
-            <button class="tile" id="tileCode" type="button" title="The design's program: open Tuning"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7 6-4 4 4 4m6-8 4 4-4 4m-1.8-10-2.4 12"/></svg><span class="tk">Program</span><b class="tv" id="codeT">…</b><span class="ts" id="codeSub"></span></button>
+            <div class="tile" id="tileAir" role="status"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 4 4.5v5c0 4 2.6 6.6 6 8 3.4-1.4 6-4 6-8v-5z"/><path d="m7.2 10 2 2 3.8-4"/></svg><span class="tk ui-label">Airframe</span><b class="tv" id="airT">…</b><span class="ts" id="envSpace"></span></div>
+            <div class="tile" id="tileFly" role="status"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="5" r="2.6"/><circle cx="15" cy="5" r="2.6"/><circle cx="5" cy="15" r="2.6"/><circle cx="15" cy="15" r="2.6"/><path d="M7 7l2 2m4-2-2 2m-4 4 2-2m4 2-2-2"/><rect x="8.6" y="8.6" width="2.8" height="2.8" rx=".6"/></svg><span class="tk ui-label">Flight</span><b class="tv" id="flyT">…</b><span class="ts" id="flySub"></span></div>
+            <button type="button" class="tile" id="tileBatt" aria-controls="fvChartsSec" title="Open Motors &amp; power"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5.5" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="16.4" y="8.3" width="1.8" height="3.4" rx=".6" fill="currentColor"/><rect id="battFill" x="3.6" y="7.1" width="10.8" height="5.8" rx="1" fill="currentColor" opacity=".55"/></svg><span class="tk ui-label">Battery</span><b class="tv" id="battT">…</b><span class="ts" id="battSub"></span></button>
+            <button class="tile" id="tileCode" type="button" title="The design's program: open Tuning"><svg class="ti" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7 6-4 4 4 4m6-8 4 4-4 4m-1.8-10-2.4 12"/></svg><span class="tk ui-label">Program</span><b class="tv" id="codeT">…</b><span class="ts" id="codeSub"></span></button>
           </div>
           <p class="alerts" id="liveAlerts" role="status"></p>
         </section>
@@ -632,10 +639,10 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/defaults-data.js?v=4161ed502d"></script>
+<script src="js/defaults-data.js?v=0af0f1bd70"></script>
 <script src="js/types.js?v=a021e31291"></script>
-<script src="js/ui-components.js?v=4edba35378"></script>
-<script src="js/dock.js?v=4ba8f748e7"></script>
+<script src="js/ui-components.js?v=fa357764b1"></script>
+<script src="js/dock.js?v=d043a87767"></script>
 <script src="js/ui-shell.js?v=5359fe069d"></script>
 <script src="js/math.js?v=867c45b4c4"></script>
 <script src="js/sources.js?v=66f00f643e"></script>
@@ -657,61 +664,62 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/multibody.js?v=473540fe11"></script>
 <script src="js/cargo.js?v=e147b21c4b"></script>
 <script src="js/sensors.js?v=86deb89818"></script>
-<script src="js/world-fields.js?v=2eff892f72"></script>
+<script src="js/world-fields.js?v=c2bafc6bdf"></script>
 <script src="js/sensor-models.js?v=c70d272037"></script>
 <script src="js/sensor-drivers.js?v=42643c66eb"></script>
 <script src="js/health.js?v=150b524db4"></script>
 <script src="js/design-stats.js?v=900c9535f9"></script>
-<script src="js/view3d.js?v=28cb3fb4b0"></script>
+<script src="js/view3d.js?v=d0671f5a30"></script>
 <script src="js/onboard-cam.js?v=4bfe1e0b9a"></script>
-<script src="js/pilot.js?v=82dbcdcfc6"></script>
-<script src="js/computers-ui.js?v=39809d91e9"></script>
-<script src="js/type-library-ui.js?v=04f219b1c7"></script>
+<script src="js/pilot.js?v=69ac111fa5"></script>
+<script src="js/computers-ui.js?v=3d995f501b"></script>
+<script src="js/type-library-ui.js?v=25c56f9b1a"></script>
 <script src="js/gyro-spectrum.js?v=42bdaafe99"></script>
 <script src="js/ack-ui.js?v=3e280a5dc0"></script>
-<script src="js/software-ui.js?v=8ead12d584"></script>
-<script src="js/program-tuning.js?v=a4b5f5954a"></script>
+<script src="js/software-ui.js?v=188822973f"></script>
+<script src="js/program-tuning.js?v=05d65a6fd0"></script>
 <script src="js/balance.js?v=b354e3f390"></script>
-<script src="js/flight-views.js?v=2e3831f272"></script>
+<script src="js/flight-views.js?v=d3a43e4bab"></script>
 <script src="js/fc-lab-host.js?v=065ef7fe30"></script>
 <script src="js/bg-timer.js?v=5ad5a60b2c"></script>
-<script src="js/drone-link.js?v=747a37e14c"></script>
-<script src="js/telemetry-keep.js?v=34d35c9a52"></script>
-<script src="js/ui.js?v=4eef7d551e"></script>
-<script src="js/place-ui.js?v=0fe4f190c4"></script>
-<script src="js/cargo-ui.js?v=0407eecbea"></script>
+<script src="js/drone-link.js?v=aca0e54895"></script>
+<script src="js/telemetry-keep.js?v=f3a4b06e63"></script>
+<script src="js/ui.js?v=3acbc635cb"></script>
+<script src="js/place-ui.js?v=83c7cdc1cd"></script>
+<script src="js/cargo-ui.js?v=bda51bb6ff"></script>
 <script src="js/flight-physics-ui.js?v=25480d5eed"></script>
-<script src="js/health-ui.js?v=7ce1d9a54f"></script>
+<script src="js/health-ui.js?v=8f9880b095"></script>
 <script src="js/sensor-cal.js?v=83cec23295"></script>
 <script src="js/cal-protocol.js?v=34a195798d"></script>
 <script src="js/sensor-cal-ui.js?v=7e48c9a476"></script>
-<script src="js/sensor-cal-guide.js?v=3b8f2c28c5"></script>
+<script src="js/sensor-cal-guide.js?v=b8c302f712"></script>
 <script src="js/calibration.js?v=5bff0a2516"></script>
 <script src="js/flow-cal.js?v=3c18d9824e"></script>
 <script src="js/flow-cal-ui.js?v=a6ac4b6cbc"></script>
 <script src="js/compass-cal.js?v=59015b61a8"></script>
-<script src="js/compass-cal-ui.js?v=299622e350"></script>
+<script src="js/compass-cal-ui.js?v=32d0474a0e"></script>
 <script src="js/level-set.js?v=632420148e"></script>
 <script src="js/calibration-ui.js?v=3e6a3d2027"></script>
 <script src="js/designs.js?v=50de18baf2"></script>
+<script src="js/move-data.js?v=5cd07ad675"></script>
 <script src="js/share.js?v=ebf7cacac4"></script>
 <script src="js/board-hardware.js?v=856cf76345"></script>
 <script src="js/link.js?v=fff07dfc4f"></script>
 <script src="js/hardware.js?v=7ccd9cf7f8"></script>
 <script src="js/driver-presets.js?v=8622b684c1"></script>
 <script src="js/board-pinouts.js?v=dac98cfcc9"></script>
-<script src="js/hardware-ui.js?v=b466118f0e"></script>
-<script src="js/install-ui.js?v=be92daae64"></script>
-<script src="js/editor.js?v=47b2e0de79"></script>
-<script src="js/bench3d.js?v=63953a723d"></script>
-<script src="js/optics-preview.js?v=763e909bc5"></script>
+<script src="js/hardware-ui.js?v=486126455c"></script>
+<script src="js/install-ui.js?v=de34ae2606"></script>
+<script src="js/editor.js?v=b11693a8d9"></script>
+<script src="js/bench3d.js?v=a3d98b7d8d"></script>
+<script src="js/optics-preview.js?v=9c7c11ca65"></script>
 <script src="js/board-wasm.js?v=3f364f3a49"></script>
 <script src="js/boards.js?v=9b8b87a537"></script>
 <script src="js/floor-match.js?v=4023722b3e"></script>
 <script src="js/space.js?v=5640968f87"></script>
-<script src="js/gs-widgets.js?v=b5788bdce8"></script>
+<script src="js/gs-widgets.js?v=18b42035b2"></script>
 <script src="js/drone-card.js?v=0846dca251"></script>
-<script src="js/drone-compare.js?v=55b6baf5a4"></script>
+<script src="js/drone-compare.js?v=4c568b516d"></script>
 <script src="js/drone-upload.js?v=1f58cab57c"></script>
 <script src="js/drone-arm.js?v=56655d7367"></script>
 <script src="js/drone-press.js?v=afd8b759f4"></script>
@@ -725,31 +733,31 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/vendor/marked-18.1.0.umd.js?v=f424dcb508"></script>
 <script src="js/vendor/dompurify-3.4.16.min.js?v=2c90a9b46d"></script>
 <script src="js/chat-markdown.js?v=5af3250f82"></script>
-<script src="js/agent-ui.js?v=cf85fe29af"></script>
+<script src="js/agent-ui.js?v=62ddc5511e"></script>
 <script src="js/audio.js?v=9deb375db6"></script>
 <script src="js/drone-context.js?v=d5b916789e"></script>
-<script src="js/fleet.js?v=b3f42dca54"></script>
+<script src="js/fleet.js?v=11b2b9c77d"></script>
 <script src="js/fleet-collisions.js?v=0f07b736ea"></script>
-<script src="js/room-survey.js?v=ff5813da7e"></script>
+<script src="js/room-survey.js?v=ab34605242"></script>
 <script src="js/room-route.js?v=b04d13c472"></script>
 <script src="js/fly-to.js?v=01bf231579"></script>
 <script src="js/floor-map-ui.js?v=45cda68103"></script>
-<script src="js/room-route-ui.js?v=389b8ef072"></script>
-<script src="js/world-objects.js?v=47695ddf55"></script>
-<script src="js/world-animation.js?v=5c6b22ada7"></script>
-<script src="js/world-animation-audio.js?v=a171c6b161"></script>
-<script src="js/world-edit.js?v=b124547b08"></script>
+<script src="js/room-route-ui.js?v=4732f67df5"></script>
+<script src="js/world-objects.js?v=466d1a88b0"></script>
+<script src="js/world-animation.js?v=a1d8770b35"></script>
+<script src="js/world-animation-audio.js?v=8f584f1449"></script>
+<script src="js/world-edit.js?v=62e17223a4"></script>
 <script src="js/flight-log.js?v=b1eaa21d06"></script>
-<script src="js/log-replay.js?v=150b6dff72"></script>
+<script src="js/log-replay.js?v=0559c7d1ad"></script>
 <script src="js/drone-follow.js?v=e55a0656ec"></script>
-<script src="js/flight-log-ui.js?v=5aa88bc82b"></script>
-<script src="js/replay.js?v=29b3cb27dd"></script>
+<script src="js/flight-log-ui.js?v=6a66a83b7b"></script>
+<script src="js/replay.js?v=9669509d26"></script>
 <script src="js/maps.js?v=b221cabb52"></script>
-<script src="js/part-import.js?v=6a3278a095"></script>
-<script src="js/object-library.js?v=3dc371e0d0"></script>
-<script src="js/part-edit-ui.js?v=3bf10977ce"></script>
+<script src="js/part-import.js?v=33e1d3164f"></script>
+<script src="js/object-library.js?v=021eb9f764"></script>
+<script src="js/part-edit-ui.js?v=36a40c3e7a"></script>
 <script>boot();</script>
-<script src="js/section-nav.js?v=bd3624b26c"></script>
+<script src="js/section-nav.js?v=32d7e7ea83"></script>
 <script>{ const at = LL_DEFAULTS.site.visitorCounter; if (at) { const s = document.createElement("script"); s.async = true; s.dataset.goatcounter = at; s.src = "//gc.zgo.at/count.js"; document.body.append(s); } }</script>
 </body>
 </html>

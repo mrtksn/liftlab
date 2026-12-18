@@ -75,11 +75,11 @@ function renderWorldFields() {
     const errs = worldFieldErrors(f, list);
     return el('div', { class: 'wf-row' }, inp('name', 'Name', 'wf-name', 24), inp('unit', 'Unit', 'wf-unit', 12), inp('expr', 'Value or formula', 'wf-expr', 400),
       UI.button({ class: 'btn sm', 'aria-label': 'Remove ' + (f.name || 'field'), text: '×', onclick: () => worldFieldsSet(L => { L.splice(i, 1); }) }),
-      errs.length ? el('p', { class: 'dissue bad wf-err', text: errs.join(' · ') }) : null);
+      errs.length ? el('p', { class: 'dissue ui-notice bad wf-err', text: errs.join(' · ') }) : null);
   });
   const missing = worldFieldsMissing();
   box.replaceChildren(...rows,
-    ...[...missing].map(([n, who]) => el('p', { class: 'dissue', text: `${who} reads ${n}: add it` })),
+    ...[...missing].map(([n, who]) => el('p', { class: 'dissue ui-notice', text: `${who} reads ${n}: add it` })),
     el('div', { class: 'hrow' }, UI.button({ class: 'btn sm', id: 'wfAdd', text: '+ Field',
       onclick: () => worldFieldsSet(L => { const n = [...missing.keys()].find(k => !L.some(f => f.name === k)); let k = 1; while (L.some(f => f.name === 'field' + k)) k++; L.push({ name: n || 'field' + k, unit: '', expr: '0' }); }) })),
     el('p', { class: 'hint', text: 'A number, or a formula of x, y, z (m) and t (s): 50 + 10 * Math.sin(t / 60). Sensors read them where they are.' }));

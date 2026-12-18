@@ -1,7 +1,8 @@
 /* Style entry point. Theme -> defaults -> components -> feature layouts -> responsive. */
-@import url("tokens.css?v=522e594a53");
-@import url("base.css?v=4cf85ba9ee");
-@import url("components.css?v=116a853968");
-@import url("features.css?v=4f8de6c5b4");
-@import url("ai-chat.css?v=53a840976a");
-@import url("layout.css?v=8a6671461a");
+@import url("tokens.css?v=566df07344");
+@import url("base.css?v=f8e028b3d1");
+@import url("components.css?v=15df0b5760");
+@import url("charts.css?v=534abc673e");
+@import url("features.css?v=440c7e6d0e");
+@import url("ai-chat.css?v=e4e2d001f5");
+@import url("layout.css?v=eea8e41c44");

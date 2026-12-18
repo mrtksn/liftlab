@@ -61,7 +61,7 @@ function buildGizmo() {
   }
   scene.add(travelG);
   if (!hoverBox) { hoverBox = new THREE.Box3Helper(new THREE.Box3(), 0xffffff); hoverBox.visible = false; scene.add(hoverBox); selBox = new THREE.Box3Helper(new THREE.Box3(), 0xffffff); selBox.visible = false; scene.add(selBox); }
-  hoverBox.material.color = colorOf('--ink-2'); selBox.material.color = colorOf('--accent');
+  hoverBox.material.color = colorOf('--ink-2'); selBox.material.color = colorOf('--mark');
   hoverBox.material.depthTest = false; selBox.material.depthTest = false; hoverBox.renderOrder = selBox.renderOrder = 19;
 }
 
@@ -134,7 +134,7 @@ function renderEditTools(c) {
   const changed = key => { edited(c, key); refreshCard(c); updateEditMsg(); };
   const cur = swingPreset(c), w = swingOf(c);
   const btn = (text, title, on) => { const b = UI.button( { class: 'btn', type: 'button', title, 'aria-label': title, text }); b.addEventListener('click', on); return b; };
-  const row = (label, ...kids) => el('div', { class: 'st-row' }, el('span', { class: 'st-lab', text: label }), el('div', { class: 'st-ctl' }, ...kids));
+  const row = (label, ...kids) => el('div', { class: 'st-row' }, el('span', { class: 'st-lab ui-label', text: label }), el('div', { class: 'st-ctl' }, ...kids));
 
   const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Swing direction' });
   for (const o of swingPresets(c)) {
