@@ -51,16 +51,22 @@ try{
   }),[true,true,true,true]);
   console.log(await page.evaluate(async()=>{
     running=false;setTerrain('open',1);terrainSetObjectBoxes([]);await testLift('quadx');
+    const is=n=>flyShow(brt.rt,n),here=()=>{tabNavigation.click();routeWorld.click();routeHere.click();return routeStatus.textContent;};
+    await testFly(25,()=>is('holdState')===2);const climbing=[is('phase'),S.p[2],here()];
+    if(climbing[0]!==4||!/still climbing/i.test(climbing[2]))throw Error('a route may start in the climb: '+climbing);
     if(!await testFly(25,()=>!flyToUnavailable()))throw Error('no hover: '+flyToUnavailable());
     // a wall too tall to climb over: the route goes round it
     terrainSetObjectBoxes([{lo:[1,-1,0],hi:[1.2,.4,4],what:'Test wall'}]);
-    tabNavigation.click();routeWorld.click();routeHere.click();routeCanvas.scrollIntoView();
+    here();routeCanvas.scrollIntoView();
     const r=routeCanvas.getBoundingClientRect();routeCanvas.dispatchEvent(new MouseEvent('click',{clientX:r.left+.7*r.width,clientY:r.top+.5*r.height}));
     const before=[S.p.slice(),routeStatus.textContent,routeFlight.textContent];routeFly.click();const run=fleet.selected.routeRun,long=+/· ([\d.]+) m ·/.exec(before[1])?.[1];
     if(!run||!(long>2.2))throw Error('expected a way round: '+before);
     await testFly(60,()=>!fleet.selected.routeRun||S.crashed);
     if(S.crashed||!/reached/i.test(fleet.selected.routeMessage))throw Error(JSON.stringify({before,after:S.p,crash:S.crashed,say:fleet.selected.routeMessage}));
-    return {before,after:S.p.map(x=>+x.toFixed(2)),say:fleet.selected.routeMessage};
+    const say=fleet.selected.routeMessage,after=S.p.map(x=>+x.toFixed(2));
+    terrainSetObjectBoxes([{lo:[S.p[0]+.4,S.p[1]-1,0],hi:[S.p[0]+.6,S.p[1]+1,4],what:'Close wall'}]);const close=here();
+    if(!/too close/i.test(close))throw Error('a start beside a wall: '+close);
+    return {climbing,before,after,say,close};
   }));
   assert.deepEqual(errors,[]);
 }finally{await browser?.close();server.close();}})().catch(e=>{console.error(e);process.exitCode=1});

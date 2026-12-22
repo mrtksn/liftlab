@@ -14,7 +14,10 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/fly-to.js'), 'utf8')
 const go = sec => { for (let i = 0; i < sec / 0.02 && d.routeRun; i++) { ctx.stepFlyTo(0.02); ctx.pilotSticks(rt, 0.02); F.run(0.02); } ctx.pilotSticks(rt, 0.02); };
 const off = p => Math.hypot(...p.map((v, k) => v - B.drone.p[k])), at = () => [...B.drone.p].map(v => v.toFixed(2)).join(', ');
 CHECK(/Take off/.test(ctx.flyTo(1, 0, 1)), 'on the ground: take off first');
-F.run(0.5); F.set({ sequential: 0, arm: 1 }); F.until(() => F.phase() === 2, 10); F.set({ fly: 1 }); F.until(() => F.show().holdState === 2 && F.phase() === 5, 20); F.run(1);
+F.run(0.5); F.set({ sequential: 0, arm: 1 }); F.until(() => F.phase() === 2, 10); F.set({ fly: 1 }); F.until(() => F.show().holdState === 2, 20);
+CHECK(F.phase() === 4 && /climbing/.test(ctx.flyToUnavailable()), `holding its place, still climbing (${at()}): no setting off from there: ${ctx.flyToUnavailable()}`);
+ctx.flyTo(0.5, 0, F.z()); go(0.1); CHECK(F.phase() === 4 && !!d.routeRun, `but a target of its own is flown to: ${d.routeMessage || 'on its way'}`); ctx.endFlyTo(''); go(0);
+F.until(() => F.phase() === 5, 20); CHECK(ctx.flyToUnavailable() === '', `at its height: ${at()}`); F.run(1);
 CHECK(ctx.flyTo(1.5, -1, 1.3, 90 * D2R) === '', 'holding: it goes'); go(60);
 CHECK(/^Target reached/.test(d.routeMessage) && off([1.5, -1, 1.3]) < 0.12 && Math.abs(B.drone.attitude().yaw - Math.PI / 2) < 0.1, `a target, its height and heading: ${d.routeMessage} at ${at()} facing ${(B.drone.attitude().yaw / D2R).toFixed(0)}°`);
 F.run(3); CHECK(off([1.5, -1, 1.3]) < 0.15, `and stays there: ${at()}`);

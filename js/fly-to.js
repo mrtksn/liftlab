@@ -35,17 +35,21 @@ function worldGrid(p0) {
 function flyStick(R, role) { return R.C.panel.knobs.find(k => k.stick === role); }
 // The simulated drone's program can be flown to a point: position hold, with sticks to move it
 const flyToFits = R => !!(R && R.pi && flyStick(R, 'roll') && flyStick(R, 'pitch') && R.C.panel.pi.show.includes('holdState'));
-// Why it can't fly to a point now ('' when it can)
-function flyToUnavailable() {
+const flyShow = (R, name) => R.pi.show[R.C.panel.pi.show.indexOf(name)];   // (undefined: the program has no such value)
+// Why it isn't holding its place ('' when it is): what flying to a point needs, all the way there
+function flyToLost() {
   if (droneOn()) return 'Only the simulated drone flies to a point: disconnect from the drone first.';
   const R = brt.rt;
   if (S.crashed || !R) return 'The simulated drone isn\'t flying.';
   if (!flyToFits(R)) return 'This program has no position hold with sticks to move it. LiftLab\'s flight program has.';
-  if (R.pi.panic || R.pi.stopped || R.pi.show[R.C.panel.pi.show.indexOf('holdState')] !== 2) return 'Take off first, and wait until it holds its position.';
+  if (R.pi.panic || R.pi.stopped || flyShow(R, 'holdState') !== 2) return 'Take off first, and wait until it holds its position.';
   return '';
 }
+// Why it can't set off from where it is ('' when it can): it holds its place before its take-off is over (phase 4), and
+// where it is then is not where it will be.
+function flyToUnavailable() { return flyToLost() || (flyShow(brt.rt, 'phase') === 4 ? 'Still climbing: wait until it holds its height.' : ''); }
 function flyStart(points, what, map) {
-  const why = flyToUnavailable(); if (why) return why;
+  const why = flyToLost(); if (why) return why;
   Object.assign(fleet.active, { routeRun: { points, what, map, R: brt.rt, index: 0, t: 0, settled: 0 }, routeMessage: '' });
   return '';
 }
@@ -68,7 +72,7 @@ function stepFlyTo(dt) {
   if (R !== brt.rt) return endFlyTo('Stopped: the flight started again.');
   if (map && (map.version !== roomWorldVersion() || map.radius !== routeRadius())) return endFlyTo('Route stopped after a change to the map.');
   if (pilot.held.size) return endFlyTo('You took over.');
-  const why = flyToUnavailable(); if (why) return endFlyTo('Stopped: it no longer holds its position.');
+  const why = flyToLost(); if (why) return endFlyTo('Stopped: it no longer holds its position.');
   if (map && !(map.planner.trackingFree || map.planner.free)[routeCell(map.grid, S.p)]) return endFlyTo('Stopped outside the planned clearance.');
   const to = run.points[run.index], e = to.p.map((v, k) => v - S.p[k]), far = Math.hypot(e[0], e[1]);
   const Q = qmat(S.q), yaw = Math.atan2(Q[3], Q[0]), turn = to.yaw == null ? 0 : Math.atan2(Math.sin(to.yaw - yaw), Math.cos(to.yaw - yaw));

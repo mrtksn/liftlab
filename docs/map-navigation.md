@@ -25,7 +25,7 @@ Snapshots, height selection and routes stay with
 the drone while switching in this session. Reloading the page clears them. Room Survey capture and adding
 geometry to the shared scene are available from World → New.
 
-With the drone hovering, choose **Use World**, then **Start at drone**, pick B and press
+With the drone hovering at its height (not still climbing), choose **Use World**, then **Start at drone**, pick B and press
 **Follow in simulator**. The orange ring tracks the drone. **Stop route** cancels following. Switching drones,
 resetting, losing required position hold or leaving clear cells also stops the route. Stopping does not guarantee
 that the drone can hold its position. Keep watching the flight.

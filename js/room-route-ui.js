@@ -115,7 +115,9 @@ const roomNavigation = (() => {
   get('Clear').onclick=clear;
   get('Here').onclick=()=>{
     const i=routeCell(grid,S.p);
-    if (!planner.free[i]) return say('The drone is outside clear space. Hover inside the map first.');
+    if (i<0) return say('The drone is outside the map: choose Use World again.');
+    if (brt.rt?.pi && flyShow(brt.rt,'phase')===4) return say(flyToUnavailable());
+    if (!planner.free[i]) return say('Too close to start here: a route needs '+(radius+trackingMargin).toFixed(2)+' m clear on every side, the floor too.');
     clear();slice.value=planner.xyz(i)[2];pick(i);
   };
   get('Fly').onclick=()=>{
