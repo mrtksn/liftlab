@@ -6,13 +6,14 @@
 // tells the page where that server is. Only this computer's addresses: the page shows and runs what the server sends.
 //
 // Survey data reaches the World one way, as a model in the World editor's object import (js/object-library.js):
-// from the survey viewer's Create world (a 'liftlab-survey-scene' message from the frame), or from a saved survey
+// from the survey page's Create world (a 'liftlab-survey-scene' message from the frame), or from a saved survey
 // map file (survey.json, format liftlab-room-survey-v1). surveyModel() turns either into one Z-up OBJ.
 
 // Turn survey data into a World object import. data: {name, units ('m' | 'relative'), levelled, scale (an output's
 // ToF estimate, for a map without metres), polygons [{outer, holes}], points [[x, y, z, r, g, b]], paths [[[x, y, z]…]],
 // viewpoints [[x, y, z]…]}. Resolves to {ok, text}: what happened, for the survey page or the World panel to show.
-async function surveyToWorld(data) {
+// made() is called once the world exists: the import opens first, and can still be cancelled.
+async function surveyToWorld(data, made) {
   try {
     const room = surveyModel(data);
     $("#surveyDlg").close();
@@ -25,12 +26,13 @@ async function surveyToWorld(data) {
     const parts = [[room.triangles, 'triangle'], [room.points, 'point'], [room.paths, 'path']].filter(([n]) => n)
       .map(([n, what]) => n.toLocaleString() + ' ' + what + (n === 1 ? '' : 's'));
     const said = wedit.say, started = await objectImportStart([file], 'world', {
-      newWorld: true, up: 'z', units: room.metres ? 'm' : 'custom', scale: room.scale?.k, worldCollision: room.triangles ? 'mesh' : 'boxes',
+      newWorld: true, made, up: 'z', units: room.metres ? 'm' : 'custom', scale: room.scale?.k, worldCollision: room.triangles ? 'mesh' : 'boxes',
       say: parts.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' from the survey' +
         (room.triangles ? '' : ' (no surfaces, so nothing to collide with)') + '. ' +
+        (room.strays ? room.strays.toLocaleString() + ' stray point' + (room.strays === 1 ? '' : 's') + ' left out. ' : '') +
         (room.metres ? 'Measured in metres from the range sensor.' : room.scale ? room.scale.text
           : 'Relative scale: set the room\'s longest side.') +
-        (room.levelled ? '' : ' The map isn\'t levelled: level it under Survey leveling, or turn the placed copy.'),
+        (room.levelled ? '' : ' The map isn\'t levelled: level it in Room Survey, or turn the placed copy.'),
     });
     // It says why it failed in the World editor's message; without a new message, it couldn't start.
     if (!started) throw Error(wedit.say !== said && wedit.say ? wedit.say : 'Another import or edit is open in LiftLab.');
@@ -94,7 +96,8 @@ function surveyModel(data) {
   if (faces.length) { out.push('o surfaces'); for (const p of surfaceVerts) vertex(p, [1, 1, 1]); out.push(...faces); }
 
   // Points
-  const kept = points.filter(point), plain = colorOf('--muted').toArray();
+  const given = points.filter(point), kept = nearRoom(given, [...surfaceVerts, ...paths.flat().filter(point)]);
+  const plain = colorOf('--muted').toArray();
   if (kept.length) {
     out.push('o points');
     const first = next;
@@ -115,9 +118,21 @@ function surveyModel(data) {
     for (let i = first; i + 1 < next; i++) out.push('l ' + i + ' ' + (i + 1));
   }
   if (!faces.length && !kept.length && !pathCount) throw Error('The surfaces have no area.');
-  const name = (typeof data.name === 'string' && data.name.trim() ? data.name.trim() : 'Room survey').replace(/[^\w .·()+-]+/g, ' ').slice(0, 60);
-  return { name, obj: out.join('\n') + '\n', triangles: faces.length, points: kept.length, paths: pathCount,
+  const name = (typeof data.name === 'string' && data.name.trim() ? data.name.trim() : 'Room survey').replace(/[^\p{L}\p{N}_ .,:·()+-]+/gu, ' ').slice(0, 60);
+  return { name, obj: out.join('\n') + '\n', triangles: faces.length, points: kept.length, strays: given.length - kept.length, paths: pathCount,
     metres: data.units === 'm', levelled: !!data.levelled, scale: data.units === 'm' ? null : surveyScale(data.scale) };
+}
+
+// The points without the few strays far off that would stretch the room (and lift its floor off the ground): the ones
+// outside the middle 98% on some axis that are also well away from the surfaces and the walk (`room`).
+function nearRoom(points, room) {
+  if (points.length < 100) return points;
+  const box = [0, 1, 2].map(k => {
+    const sorted = points.map(p => p[k]).sort((a, b) => a - b), skip = Math.floor(sorted.length * .01);
+    return room.reduce(([lo, hi], p) => [Math.min(lo, p[k]), Math.max(hi, p[k])], [sorted[skip], sorted[sorted.length - 1 - skip]]);
+  });
+  const margin = .1 * Math.max(...box.map(([lo, hi]) => hi - lo));
+  return points.filter(p => box.every(([lo, hi], k) => p[k] >= lo - margin && p[k] <= hi + margin));
 }
 
 // The nearest of a set of points to a query, found in a uniform grid of about one point per cell (exact).
@@ -160,65 +175,54 @@ function surveyScale(s) {
     (hits !== null && of !== null ? ' on ' + hits + ' of ' + of + ' held-out beams' : '') + '. Change the longest side if it looks wrong.' };
 }
 
-// The World panel's Room survey section: the workspace, and a saved survey map file brought in as a World object.
+// Room Survey's window, and a saved survey map file brought in as a World object. The page in the frame has its own bar
+// (where you are, the camera, Setup with the server's address, Close) and says itself when the server isn't running.
+// The dialog's title and Close only stand in until the page says it is there (liftlab-survey-ready).
 (() => {
   const KEY = 'liftlab.survey.companion', DEFAULT = 'http://127.0.0.1:8779';   // survey/server.py's default --port
   const byId = id => document.getElementById(id);
-  const dlg = byId('surveyDlg'), addr = byId('surveyAddr'), frame = byId('surveyFrame'), help = byId('surveyHelp');
-  const link = byId('surveyLink'), tab = byId('surveyTab'), why = byId('surveyWhy'), status = byId('surveyStatus');
-  let generation = 0;
+  const dlg = byId('surveyDlg'), frame = byId('surveyFrame'), status = byId('surveyStatus');
+  let ready = false, wanted = null;
   const companionOrigin = text => {
     try {
       const u = new URL(text);
       return u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) && !u.username && !u.password ? u.origin : '';
     } catch { return ''; }
   };
-  const saved = () => { try { return localStorage.getItem(KEY) || DEFAULT; } catch { return DEFAULT; } };
-  window.surveyCompanionOrigin = () => companionOrigin(saved());
-  function problem(text) {
-    frame.hidden = true; tab.hidden = true; help.hidden = false;
-    why.textContent = text; link.textContent = 'Not connected';
-  }
-  async function connect() {
-    const g = ++generation, base = companionOrigin(addr.value.trim());
-    if (!base) return problem('The survey server runs on this computer: http://127.0.0.1:PORT or http://localhost:PORT.');
-    addr.value = base;
-    try { localStorage.setItem(KEY, base); } catch {}
-    if (location.protocol === 'file:')
-      return problem('This page is opened as a file, and the survey server only answers pages from a web address. Open LiftLab from its site, or from a local server (python3 -m http.server in its folder, then http://localhost:8000).');
-    link.textContent = 'Connecting to ' + base + '…';
-    try {
-      const r = await fetch(base + '/state', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-      if (!r.ok) throw Error('The survey server at ' + base + ' answered ' + r.status + '.');
-      await r.json();
-    } catch (e) {
-      if (g !== generation) return;
-      return problem(e instanceof TypeError || e.name === 'TimeoutError'
-        ? 'No survey server answered at ' + base + '. If it is running, the browser may be asking whether this site can reach devices on your local network, or the server may not accept this page (' + location.origin + '): start it with --origin ' + location.origin + '.'
-        : e.message);
-    }
-    if (g !== generation) return;
-    const src = new URL('survey/index.html?' + new URLSearchParams({ companion: base }), location.href).href;
-    if (frame.src !== src) frame.src = src;
-    frame.hidden = false; help.hidden = true; tab.href = src; tab.hidden = false;
-    link.textContent = 'Connected to ' + base;
-  }
-  byId('surveyWorkspace').onclick = () => {
+  const address = () => { let kept = ''; try { kept = companionOrigin(localStorage.getItem(KEY)); } catch {} return kept || DEFAULT; };
+  window.surveyCompanionOrigin = address;
+  const tell = message => frame.contentWindow.postMessage(message, location.origin);
+  // Open it where it was left; {setup: 'camera'} opens that part of its Setup.
+  window.openRoomSurvey = ({ setup = null } = {}) => {
     byId('newWorldDlg').close();
-    if (!addr.value) addr.value = saved();
     if (!dlg.open) dlg.showModal();
-    connect();
+    const v = document.querySelector('[data-liftlab-build]')?.textContent.replace(/^Build\s*/, '') || '';   // (never a cached older page)
+    const src = new URL('survey/index.html?' + new URLSearchParams({ companion: address(), v }), location.href).href;
+    if (frame.src !== src) { ready = false; dlg.removeAttribute('data-ready'); frame.src = src; }
+    if (setup && ready) tell({ type: 'liftlab-survey-setup', part: setup }); else wanted = setup;
+    frame.focus();
   };
-  addr.onchange = connect;
-  addr.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); connect(); } };
-  byId('surveyRetry').onclick = connect;
+  byId('surveyWorkspace').onclick = () => openRoomSurvey();
   byId('surveyClose').onclick = () => dlg.close();
+  // Esc goes back one level in the page, which closes the window at its first screen. It stays in this window: the World
+  // editor behind it takes Esc too.
+  const back = e => { if (ready) { e.preventDefault(); tell({ type: 'liftlab-survey-back' }); } };
+  dlg.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); back(e); } });
+  dlg.addEventListener('cancel', back);
+  addEventListener('message', e => {
+    if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
+    if (e.data?.type === 'liftlab-survey-close') dlg.close();
+    if (e.data?.type !== 'liftlab-survey-ready') return;
+    ready = true; dlg.setAttribute('data-ready', ''); frame.focus();
+    if (wanted) { tell({ type: 'liftlab-survey-setup', part: wanted }); wanted = null; }
+  });
 
-  // Create world from the survey viewer: only from this page's own frame.
+  // Create world from the survey page: only from this page's own frame. It hears again once the world exists.
   addEventListener('message', async e => {
     if (e.origin !== location.origin || e.source !== frame.contentWindow || e.data?.type !== 'liftlab-survey-scene') return;
-    const { ok, text } = await surveyToWorld(e.data);
-    e.source.postMessage({ type: 'liftlab-survey-reply', id: e.data.id, ok, text }, location.origin);
+    const page = e.source, { id, room } = e.data;
+    const { ok, text } = await surveyToWorld(e.data, () => page.postMessage({ type: 'liftlab-survey-made', room }, location.origin));
+    page.postMessage({ type: 'liftlab-survey-reply', id, ok, text }, location.origin);
   });
 
   // A saved survey map (the survey page's map download): its landmarks and camera path.
@@ -230,7 +234,7 @@ function surveyScale(s) {
     try {
       const s = JSON.parse(await file.text());
       if (s.format !== 'liftlab-room-survey-v1' || !Array.isArray(s.points) || !Array.isArray(s.poses))
-        throw Error('Choose a survey map: the Room Survey page’s map download (survey.json).');
+        throw Error('Choose a survey map: the Map file from a room’s Download menu in Room Survey.');
       const path = s.poses.map(p => p?.xyz).filter(Array.isArray);
       const { text } = await surveyToWorld({ name: ['Camera map', s.run].filter(Boolean).join(' · '), units: s.units,
         levelled: !!s.gravity_aligned, points: s.points, paths: [path], viewpoints: path });

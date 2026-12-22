@@ -1,6 +1,11 @@
 {
  "name": "Photo landmarks",
  "description": "The camera map: registered camera path and triangulated landmarks.",
+ "result": {
+  "label": "Points",
+  "about": "What the camera saw, as coloured points",
+  "order": 1
+ },
  "controls": [],
  "graph": {
   "nodes": [

@@ -40,7 +40,7 @@ try{
   assert(await page.evaluate(()=>!maps.current&&worldObjects.list.length===0));
   await page.evaluate(()=>worldEditSet(false));
 
-  // The frame posts, as the survey page does (survey/graph.js sendToWorld); replies come back to it.
+  // The frame posts, as the survey page does (survey/graph.js sendWorld); replies come back to it.
   const send=data=>page.evaluate(data=>new Promise(resolve=>{
     const w=document.getElementById('surveyFrame').contentWindow;
     w.addEventListener('message',e=>{if(e.data?.type==='liftlab-survey-reply')resolve(e.data);},{once:true});
@@ -55,7 +55,8 @@ try{
   await page.evaluate(r=>postMessage(r,location.origin),room);await page.waitForTimeout(200);
   assert(await page.evaluate(()=>!partImport.active),'a message from the page itself must not import');
 
-  reply=await send(room);
+  await page.evaluate(()=>{window.made=[];document.getElementById('surveyFrame').contentWindow.addEventListener('message',e=>{if(e.data?.type==='liftlab-survey-made')made.push(e.data.room);});});
+  reply=await send({...room,room:'walk-1'});
   assert(reply.ok,reply.text);
   await page.waitForFunction(()=>partImport.active&&partImport.draft&&!partImport.busy);
   let r=await page.evaluate(()=>{const c=partImport.draft;return {world:wedit.on,selected:!!fleet.selected,context:partImport.context,up:c.model.up,units:c.model.units,
@@ -86,8 +87,11 @@ try{
   const busy=await send({...room,id:'t1b'});
   assert(!busy.ok&&/Another import or edit is open/.test(busy.text),JSON.stringify(busy));
 
+  assert.deepStrictEqual(await page.evaluate(()=>made),[],'the world is not made before Create world');
   await page.click('#objectImportSave');
   await page.waitForFunction(()=>maps.current&&!maps.busy&&worldObjects.list[0]?.collision==='mesh');
+  await page.waitForFunction(()=>made.length);
+  assert.deepStrictEqual(await page.evaluate(()=>made),['walk-1']);
   const first=await page.evaluate(()=>maps.current);
   assert(await page.evaluate(()=>terrain.kind==='open'&&worldObjects.list.length===1));
 
@@ -126,6 +130,17 @@ try{
   await page.evaluate(()=>worldEditSet(false));
   reply=await send({...room,id:'t6',polygons:[],points:[],paths:[]});
   assert(!reply.ok&&/nothing to send/.test(reply.text),reply.text);
+
+  // A few points far off don't stretch the room: they are left out, and it says so.
+  const cloud=Array.from({length:300},(_,i)=>[W*((i*37)%100)/99,D*((i*61)%100)/99,H*((i*17)%100)/99,90,90,90]);
+  await page.evaluate(()=>worldEditSet(false));
+  reply=await send({...room,id:'t7',name:'Küche, 22 Nov, 10:00',points:[...cloud,[40,1,1,0,0,0],[1,1,-60,0,0,0]]});assert(reply.ok,reply.text);
+  await page.waitForFunction(()=>partImport.active&&partImport.draft&&!partImport.busy);
+  r=await page.evaluate(()=>({name:partImport.draft.name,size:partImport.draft.model.rawSize,say:$('#objectImportSay').textContent}));
+  [W,D,H].forEach((v,i)=>assert(Math.abs(r.size[i]-v)<1e-6,'size with stray points '+r.size));
+  assert(/ 300 points .*2 stray points left out\./.test(r.say),r.say);
+  assert.strictEqual(r.name,'Küche, 22 Nov, 10:00');
+  await page.evaluate(()=>{partImportCancel();worldEditSet(false);});
 
   // A map without metres, sized from the ToF estimate the output carried; a measured map ignores one.
   await page.evaluate(()=>worldEditSet(false));

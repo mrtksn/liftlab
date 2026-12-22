@@ -1,13 +1,10 @@
 'use strict';
+// The room in 3D, the timeline and the inspecting tools. graph.js makes what is drawn; app.js is the screens around it.
 const $ = id => document.getElementById(id);
-// Links the browser follows itself: the map download on the companion, and the checkerboard page beside this one.
-$('download').href=API+'/survey.json?download=1';
-$('targetLink').href='target.html'+location.search;
 let state, version = -1, model, active = false, yaw = -.38, pitch = .42, zoom = 1;
 let replayMark=null, orbitPerspective=false;
 let droneView=false, droneZoom=1, droneYaw=0, dronePitch=0;
 let posesByFrame=new Map();
-let lastSourceWalk=null;
 let timeline=[], timelineRun, replay=false, cursor=0, animation=0, displayedFrame;
 let routeSegments=[];
 // How the viewer draws a route segment, by how its poses were made (see replay-path.js), and how it says so.
@@ -21,7 +18,7 @@ const routeStyles={
 };
 // The timeline's colour for a frame: how its pose was made, else none.
 function timelineTone(pose,estimate=estimateOf(pose)){
-  return estimate?routeStyles[estimate].color:pose?(pose.method?tone('--mark'):tone('--good')):tone('--line-strong');
+  return estimate?routeStyles[estimate].color:pose?tone('--good'):tone('--line-strong');
 }
 // A colour between two theme colours (hex), t from 0 to 1: the route's pose dots, by time along the walk.
 function mixTone(a,b,t){
@@ -41,23 +38,46 @@ const dot3=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
 const columns=m=>m[0].map((_,i)=>m.map(row=>row[i]));
 const multiply=(a,b)=>a.map(row=>columns(b).map(col=>dot3(row,col)));
 let correction=identityLevel(),editingLevel=false,ringAxes=null,ringDrag=null;
+// A level set by hand belongs to the room: the server keeps it (rooms.py). One kept in this browser by the page before
+// this one moves there the first time its room opens.
 const levelKey=m=>'room-survey-level:'+m.run+':'+(m.feature_index||'preview');
+const isRotation=m=>Array.isArray(m)&&m.length===3&&m.every(r=>Array.isArray(r)&&r.length===3&&r.every(Number.isFinite));
+const isLevelled=m=>m.some((r,i)=>r.some((v,j)=>Math.abs(v-(i===j?1:0))>1e-9));
 function loadCorrection(m){
-  correction=identityLevel();
+  correction=isRotation(m?.level_by_hand)?m.level_by_hand:identityLevel();
+  if(!m||m.level_by_hand)return;
   try{
-    const saved=m&&JSON.parse(localStorage.getItem(levelKey(m)));
-    if(Array.isArray(saved)&&saved.length===3&&saved.every(r=>Array.isArray(r)&&r.length===3&&r.every(Number.isFinite)))correction=saved;
+    const kept=JSON.parse(localStorage.getItem(levelKey(m)));
+    if(!isRotation(kept)||!isLevelled(kept))return;
+    correction=kept;
+    if(!state.recording&&!roomOf(m.run)?.building)
+      act('level',{name:m.run,rotation:kept}).then(ok=>{if(ok)localStorage.removeItem(levelKey(m));});
   }catch{}
 }
-function saveCorrection(){
-  if(model)localStorage.setItem(levelKey(model),JSON.stringify(correction));
-}
-function editOrientation(on){
+let levelBefore=null;
+function editOrientation(on,keep=true){
+  if(on===editingLevel)return;
   editingLevel=on;
   $('levelRings').toggleAttribute('hidden',!on);$('levelTools').hidden=!on;
-  $('editLevel').setAttribute('aria-pressed',on);
-  if(on){droneView=false;updateViewControls();}
+  if(on){
+    levelBefore=correction;setDroneView(false);
+    viewBefore=[yaw,pitch,orbitPerspective];levelFrom('front');
+  }else{
+    if(!droneView)[yaw,pitch,orbitPerspective]=viewBefore;
+    fitMapView();
+  }
+  if(!on&&!keep)correction=levelBefore;
+  else if(!on&&model&&JSON.stringify(correction)!==JSON.stringify(levelBefore)){
+    model.level_by_hand=isLevelled(correction)?correction:null;
+    act('level',{name:model.run,rotation:model.level_by_hand});
+  }
   draw();
+}
+// Levelling is done from the side, where the floor is a line: from the front, then from its side.
+let viewBefore=[0,0,false];
+function levelFrom(side){
+  orbitPerspective=false;setOverview(...presets[side]);
+  for(const name of ['front','side'])$('level'+(name==='front'?'Front':'Side')).setAttribute('aria-pressed',name===side);
 }
 function rotateLevel(axis,angle,base){
   const r=identityLevel(),j=(axis+1)%3,k=(axis+2)%3;
@@ -74,7 +94,7 @@ const rings=['--ax-x','--ax-y','--ax-z'].map((color,axis)=>{
   $('levelRings').append(ring);
   ring.onkeydown=e=>{
     if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
-    e.preventDefault();rotateLevel(axis,(['ArrowRight','ArrowUp'].includes(e.key)?1:-1)*Math.PI/180,correction);saveCorrection();
+    e.preventDefault();rotateLevel(axis,(['ArrowRight','ArrowUp'].includes(e.key)?1:-1)*Math.PI/180,correction);
   };
   ring.onpointerdown=e=>{
     if(e.button!==0||!ringAxes)return;
@@ -92,7 +112,7 @@ const rings=['--ax-x','--ax-y','--ax-z'].map((color,axis)=>{
     const d=ringDrag;if(!d||d.id!==e.pointerId)return;
     rotateLevel(axis,((e.clientX-d.x)*d.dx+(e.clientY-d.y)*d.dy)/(76*d.scale),d.base);
   };
-  ring.onpointerup=ring.onpointercancel=ring.onlostpointercapture=()=>{if(ringDrag){ringDrag=null;saveCorrection();}};
+  ring.onpointerup=ring.onpointercancel=ring.onlostpointercapture=()=>{ringDrag=null;};
   return ring;
 });
 function ringCurve(axis,axes){
@@ -102,9 +122,11 @@ function ringCurve(axis,axes){
     return axes.slice(0,2).map(row=>76*(row[j]*Math.cos(t)+row[k]*Math.sin(t)));
   });
 }
-$('editLevel').onclick=()=>editOrientation(!editingLevel);
 $('levelDone').onclick=()=>editOrientation(false);
-$('levelUndo').onclick=()=>{correction=identityLevel();saveCorrection();draw();};
+$('levelCancel').onclick=()=>editOrientation(false,false);
+$('levelFront').onclick=()=>levelFrom('front');
+$('levelSide').onclick=()=>levelFrom('side');
+$('levelUndo').onclick=()=>{correction=identityLevel();draw();};
 
 // The path the viewer follows in replay and draws as a route, from its connected layers only: a replay path (poses that
 // say how they were made, from the Replay path node), else another camera path, else a camera map's poses.
@@ -113,6 +135,8 @@ function displayedLayer(){
   return layers.find(l=>l.poses.some(p=>p.source))||layers.find(l=>l.type==='Camera path')||layers.find(l=>l.type==='Camera map')||null;
 }
 function displayedPoses(){return displayedLayer()?.poses||[];}
+// Where the camera was at each photo: as the viewer draws it, else as the room's map has it.
+function knownPoses(){const shown=displayedPoses();return shown.length||!model||model.run!==timelineRun?shown:model.poses;}
 // A pose's kind of estimate, or '' for a given (mapped) pose.
 const estimateOf=pose=>pose?.source&&pose.source!=='mapped'?(pose.source==='held'?'extrapolated':pose.source):'';
 // Route segments between consecutive poses: styled by the estimated end (routeStyles), or as a jump when given poses
@@ -321,7 +345,6 @@ function draw() {
   canvas.width=w*d; canvas.height=h*d; ctx.setTransform(d,0,0,d,0,0);
   const status=$('droneStatus');
   status.hidden=true;
-  $('vertexKey').hidden=true;
   $('recenterDrone').hidden=!droneView || (!droneYaw && !dronePitch);
   viewerFrames();
   if (!model&&!graphLayers().length) return;
@@ -339,9 +362,9 @@ function draw() {
     {axes:orbitAxes,xyz:centre.map((v,i)=>v-orbitAxes[2][i]*focal/scale)}:null;
   const axes=camera?.axes||orbitAxes;
   updateAxisGizmo(droneView?multiply(axes,columns(correction)):worldAxes);
-  if(droneView&&!displayedPoses().length){droneView=false;updateViewControls();draw();return;}
+  if(droneView&&!posesByFrame.size){setDroneView(false);return;}
   if(droneView && !camera){
-    status.textContent='Camera pose unavailable for this frame';
+    status.textContent='No position here';
     status.hidden=false;
     return;
   }
@@ -368,7 +391,7 @@ function draw() {
   const args=[ctx,w,h,camera?.xyz||centre,axes,origin,camera?focal:scale,!!camera,near];
   viewerFrames();
   const layers=graphLayers();
-  $('mapempty').hidden=!!model||layers.length>0;
+  $('mapempty').hidden=layers.length>0||scene.feeds.length>0||scene.replayViews.length>0;
   const clouds=layers.filter(item=>item.points);
   const projected=[];
   for(const layer of layers){
@@ -435,7 +458,6 @@ function draw() {
     });
     ctx.fillStyle=tone('--ink');
     for(const [x,y] of vertices)ctx.fillRect(x-2,y-2,4,4);
-    $('vertexKey').hidden=!visibility?.members.size;
   }
   for(const layer of layers)if(layer.line&&layer!==displayedLayer()){   // (the followed path is drawn as the route)
     ctx.beginPath();ctx.strokeStyle=tone('--good');ctx.lineWidth=2;
@@ -451,12 +473,12 @@ function draw() {
   if(!camera && estimate?.xyz && viewBindings().some(p=>p.type==='Camera map')){
     const a=project(estimate.xyz), v=estimate.rotation.map(row=>row[2]);
     const b=project(estimate.xyz.map((x,i)=>x+v[i]*extent*.10));
-    ctx.strokeStyle=ctx.fillStyle=tone('--mark');ctx.lineWidth=3;
+    ctx.strokeStyle=ctx.fillStyle=tone(estimate.lost?'--bad':'--mark');ctx.lineWidth=3;
     ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();
     ctx.beginPath();ctx.arc(...a,6,0,Math.PI*2);ctx.fill();
   }
   const gaussian=!!activeGaussian;
-  if(gaussian && $('tofEvidenceToggle').checked)drawTofEvidence(project,cameraPoint,projectCamera,camera,near);
+  if(gaussian && !$('tofEvidence').hidden && $('tofEvidence').open)drawTofEvidence(project,cameraPoint,projectCamera,camera,near);
   if(gaussian && !camera)drawClearanceEnvelope(project,scale);
   if(!$('route').checked||!displayedPoses().length)return;
   ctx.lineWidth=2;
@@ -481,7 +503,7 @@ function draw() {
     if(!screen)continue;
     const [x,y]=screen;
     const fraction=parseInt(p.frame)/Math.max(1,(state?.frames||1)-1);
-    ctx.fillStyle=mixTone('--good','--warn',fraction);
+    ctx.fillStyle=p.source==='extrapolated'?routeStyles.extrapolated.color:mixTone('--good','--warn',fraction);
     ctx.fillRect(x-2,y-2,4,4);
   }
   const poses=displayedPoses(), first=poses[0], last=poses.at(-1);
@@ -495,8 +517,9 @@ function draw() {
     const ty=Math.min(h-5,Math.max(13,y+(below?17:-10)));
     ctx.strokeStyle=tone('--viewport');ctx.lineWidth=4;ctx.strokeText(label,tx,ty);ctx.fillText(label,tx,ty);
   };
-  marker(first,parseInt(first.frame)===0?'Start':'First mapped pose',tone('--good'));
-  marker(last,parseInt(last.frame)===state.frames-1?'Finish':state.recording?'Latest pose':'Last mapped pose',tone('--warn'),true);
+  // (while recording, the arrow is where the camera is now)
+  if(!state.recording)marker(first,parseInt(first.frame)===0?'Start':'First position',tone('--good'));
+  if(!state.recording)marker(last,parseInt(last.frame)===state.frames-1?'Finish':'Last position',tone('--warn'),true);
   const replayId=timeline[cursor]?.id, selected=!droneView&&replay&&posesByFrame.get(replayId);
   const selectedScreen=selected&&project(selected.xyz);
   if(selectedScreen){
@@ -506,10 +529,10 @@ function draw() {
   }
 }
 function fitMapView(){
-  if(!canvas.clientWidth||!canvas.clientHeight)return;
+  if(!canvas.clientWidth||!canvas.clientHeight)return false;
   const samples=[];
   for(const layer of graphLayers()){
-    if(layer.line)for(const point of layer.line)samples.push(point);
+    if(layer.line&&!layer.poses)for(const point of layer.line)samples.push(point);
     if(layer.points?.length){
       for(let i=0;i<layer.points.length;i+=Math.max(1,Math.floor(layer.points.length/2000)))samples.push(layer.points[i]);
     }
@@ -517,13 +540,19 @@ function fitMapView(){
     if(layer.solid)for(const v of layer.solid.vertices)samples.push(v);
     if(layer.splats)for(let i=0;i<layer.splats.xyz.length;i+=3*Math.max(1,Math.floor(layer.splats.order.length/2000)))samples.push(layer.splats.xyz.subarray(i,i+3));
   }
-  for(const pose of displayedPoses())samples.push(pose.xyz);
-  if(!samples.length) return;
-  const min=[Infinity,Infinity,Infinity], max=min.map(n=>-n);
-  for(const p of samples) for(let i=0;i<3;i++){min[i]=Math.min(min[i],p[i]);max[i]=Math.max(max[i],p[i]);}
+  // (an end extended from the last speed is a guess that can run far off)
+  for(const pose of displayedPoses())if(pose.source!=='extrapolated')samples.push(pose.xyz);
+  if(!samples.length) return false;
+  // The room without its few stray points: those beyond the middle 98% on any axis don't decide the view.
+  const min=[],max=[];
+  for(let i=0;i<3;i++){
+    const sorted=samples.map(p=>p[i]).sort((a,b)=>a-b),skip=Math.floor(sorted.length*.01);
+    min[i]=sorted[skip];max[i]=sorted[sorted.length-1-skip];
+  }
   centre=min.map((n,i)=>(n+max[i])/2);
   let halfWidth=0,halfHeight=0;
   for(const p of samples){
+    if(p.length>=3&&[0,1,2].some(i=>p[i]<min[i]||p[i]>max[i]))continue;
     const x=p[0]-centre[0],y=p[1]-centre[1],z=p[2]-centre[2];
     halfWidth=Math.max(halfWidth,Math.abs(x*Math.cos(yaw)-y*Math.sin(yaw)));
     halfHeight=Math.max(halfHeight,Math.abs(z*Math.cos(pitch)+(x*Math.sin(yaw)+y*Math.cos(yaw))*Math.sin(pitch)));
@@ -532,31 +561,38 @@ function fitMapView(){
   extent=Math.max(1e-5,2.2*Math.min(w,h)*Math.max(halfWidth/w,halfHeight/h));
   zoom=1;
   panX=panY=0;
+  return true;
 }
 function showMap(m) {
   const sameMap=m && model && m.run===model.run && m.units===model.units &&
     m.feature_index && m.feature_index===model.feature_index;
-  if(!sameMap){loadCorrection(m);editingLevel=false;$('levelRings').setAttribute('hidden','');$('levelTools').hidden=true;$('editLevel').setAttribute('aria-pressed',false);}
-  const walkChanged=m?.run!==model?.run;
+  if(!sameMap){loadCorrection(m);if(editingLevel)editOrientation(false,false);}
+  const walkChanged=m?.run!==model?.run, live=!!state?.recording;
   model=m;
-  posesByFrame=new Map(displayedPoses().map(p=>[p.frame,p]));
+  // While a walk is recorded there is no pipeline: its live map is drawn as it is.
+  if(live)scene={layers:m?[{type:'Camera map',source:'live',port:'map',points:m.points,poses:m.poses}]:[],feeds:[],replayViews:[],panels:[]};
+  posesByFrame=new Map(knownPoses().map(p=>[p.frame,p]));
   updateViewControls();
   updateGaps();
   updateReplayRoute();
   $('estimate').disabled=$('continuous').disabled=!m;
-  const label=m ? 'Frames '+parseInt(m.poses[0].frame)+'–'+parseInt(m.poses.at(-1).frame)+' · '+state.frames+' saved' : '';
-  $('coverage').textContent=label; $('mapempty').hidden=!!m;
-  $('poses').textContent=m ? (m.registered_views??m.poses.length)+' / '+m.views : '—';
-  $('points').textContent=m ? m.points.length.toLocaleString() : '—';
-  $('residual').textContent=m ? m.mean_error_px+' px' : '—';
-  $('units').textContent=m?.units==='m'?(m.reference?'Measured baseline · m':m.tof_scale?'ToF scale estimate · m':'Measured scale · m'):'Relative scale';
-  if(m?.level_status)$('units').textContent+=' · '+m.level_status;
-  if(m?.gravity_aligned) $('units').textContent+=m.up_fit?' · IMU levelled ±'+m.up_fit.uncertainty_deg+'°':' · IMU aligned';
-  if(!sameMap)fitMapView();
-  // Another walk opens its preset; a rebuilt map of the same walk keeps the graph being edited.
-  if(m && walkChanged)restorePipeline(m.run);
-  else if(m && !sameMap && !pipelineRunning)runQuiet(viewerNode());
+  renderNumbers();
+  if(live){if(!sameMap)fitMapView();}
+  else{
+    // Another walk opens its result; a rebuilt map of the same walk keeps the graph being edited.
+    if(walkChanged)restorePipeline(state.run);
+    else if(m && !pipelineRunning)refreshPipeline(sameMap);
+  }
   draw();
+}
+function renderNumbers(){
+  const m=model,rows=!m?[['Photos',(state?.frames||0).toLocaleString()]]:[['Photos',state.frames.toLocaleString()],
+    ['Placed in the map',(m.registered_views??m.poses.length)+' / '+m.views],['Positions with recovered ones',m.poses.length.toLocaleString()],
+    ['3D landmarks',m.points.length.toLocaleString()],['Reprojection error',m.mean_error_px+' px'],
+    ['Size',m.units==='m'?(m.reference?'metres, from the marked distance':m.tof_scale?'metres, from the distance sensor':'metres'):'relative'],
+    ['Level',isLevelled(correction)?'by hand':m.gravity_aligned?'IMU'+(m.up_fit?' ±'+m.up_fit.uncertainty_deg+'°':''):m.level_status||'not level'],
+    ['Walk',m.run]];
+  $('numbers').replaceChildren(...rows.flatMap(([k,v])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;return [a,b];}));
 }
 canvas.onpointerdown=e=>{
   if(e.button!==0 || drag || (droneView && !droneCamera()))return;
@@ -575,6 +611,7 @@ canvas.onpointermove=e=>{
     panX+=dx;
     panY+=dy;
   }else{
+    $('mapHelp').hidden=true;
     yaw+=dx*.008;
     pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,pitch+dy*.008));
   }
@@ -591,138 +628,60 @@ canvas.onwheel=e=>{
   draw();
 };
 new ResizeObserver(draw).observe(canvas);
-async function update() {
+// What the server says, twice a second (app.js polls) and after every action. A room's recording and map are read when
+// its screen shows them (app.js mapWanted): the list of rooms never waits for them.
+let updating=null;
+function update(){return updating??=readState().finally(()=>{updating=null;});}
+async function refresh(){if(updating)await updating.catch(()=>{});return update();}
+async function readState(){
   const s=await (await fetch(API+'/state')).json(); state=s;
-  $('connection').textContent=s.connection; $('connection').classList.toggle('live',s.fresh);
-  const connected=['Live','Connecting'].includes(s.connection);
-  $('connect').textContent=connected?'Disconnect':'Connect camera'; $('connect').disabled=s.recording;
-  $('record').textContent=s.recording?'Finish walk':'Start walk'; $('record').disabled=!s.recording&&!s.fresh;
-  $('record').classList.toggle('recording',s.recording);
-  { const f=s.droneFixes||{}, b=$('droneFixes'), out=$('droneFixesStatus');   // live fixes for the drone (drone_fixes.py)
-    b.textContent=f.on?'Stop fixes':'Fixes to the drone'; b.disabled=!f.on&&!(s.fresh&&s.hasMap&&!s.recording);
-    out.textContent=!f.on?'':`Fixes in ${f.walk}'s map: ${f.located} of ${f.tried} pictures placed, ${f.sent} sent · ${f.status||'waiting for a picture'}`
-      +(f.xyz?` · at ${f.xyz.join(', ')} m, turn ${f.psiDeg}°, ${f.inliers} landmarks`:''); }
-  let recordStatus = 'Ready to record';
-  if(s.recording) recordStatus = 'Recording in progress';
-  else if(!s.fresh) recordStatus = connected?'Waiting for live camera frames':'Connect the camera to record';
-  if(s.busy) recordStatus += s.fresh&&!s.recording
-    ? ' · You can start a walk while the map rebuilds'
-    : ' · Reconstruction running in the background';
-  if($('recordStatus').textContent!==recordStatus) $('recordStatus').textContent=recordStatus;
-  updateCamera();
-
-  const size=s.camera?s.camera.join(' × '):'';
-  if(!replay) $('rate').textContent=s.fresh?s.fps+' fps · '+size+' · '+(s.tofRaw==null?'ToF unavailable':'ToF '+s.tofRaw+' raw (~cm)')+(s.tofHz==null?'':' · '+s.tofHz+' ToF reads/s ('+s.tofValidPercent+'% valid)')+' · IMU '+(s.motionFresh?'live':'unavailable'):'OV5647 · 640 × 480';
-  $('frames').textContent=s.frames.toLocaleString(); $('walk').textContent=s.run||'No walk selected';
-  $('captureWarning').hidden=!s.fresh||s.motionFresh;
-  $('message').textContent=s.message; $('samples').textContent=s.samples+' views'; $('lens').textContent=s.calibrated?'Calibrated':'Self-estimate available';
-  $('download').hidden=!s.hasMap;
-  updatePipelineButton();
-  $('load').disabled=s.busy||s.recording; $('sample').disabled=!s.fresh||s.recording;
-  $('calibrate').disabled=s.samples<12||s.recording;
-  const replayPose=replay && !s.busy && model?.run===s.run && model.poses.some(p=>p.frame===timeline[cursor]?.id);
-  if(replayMark?.run!==s.run || s.recording) replayMark=null;
-  $('markA').disabled=!s.recording && !replayPose;
-  $('markB').disabled=s.recording?!s.refs.A:(!replayPose || !replayMark || replayMark.frame===timeline[cursor]?.id);
-  $('refs').textContent=[s.refs.A&&'A saved',s.refs.B&&'B saved'].filter(Boolean).join(' · ');
-  if(replayMark) $('refs').textContent='A · frame '+parseInt(replayMark.frame);
+  screenState(s);
+  if(!mapWanted())return;
   const run=s.recording?null:s.run;
   if(run!==timelineRun){
     pauseReplay();
     clearGapEvidence();
     const response=run&&await fetch(API+'/timeline?'+new URLSearchParams({run}));
-    timeline=response?.ok?await response.json():[];
+    if(response&&!response.ok)return;                      // (another walk was opened meanwhile: the next read has it)
+    timeline=response?await response.json():[];
     timelineRun=run; displayedFrame=null; cursor=0;
     updateGaps();
     updateReplayRoute();
     $('timeline').max=timeline.at(-1)?.ms||0;
     $('timeline').value=0;
     replay=timeline.length>0;
-    $('cameraMode').disabled=!timeline.length;
     refreshReplay();
   }
-  if(s.fresh&&!replay&&!$('framesStep').dataset.live){$('framesStep').open=true;$('framesStep').dataset.live='1';}
-  if(!s.fresh||replay)delete $('framesStep').dataset.live;
   if(s.version!==version) {
     const m=s.hasMap?await(await fetch(API+'/survey.json')).json():null;
+    if(m&&m.run!==s.run)return;
     resetTracking(); showMap(m); version=s.version;
-    if(!m&&run&&lastSourceWalk!==run)restorePipeline(run);
-    lastSourceWalk=run;
     refreshReplay();
-    const list=await(await fetch(API+'/runs')).json(), old=$('runs').value;
-    $('runs').replaceChildren(...list.map(n=>new Option(n,n)));
-    $('runs').value=list.includes(old)?old:(s.run||list[0]||'');
   }
-  updateWalkActions();
+  updatePipelineButton();
+  showFollowed(s);
 }
+// Do something on the server; what went wrong is said under the bar. Resolves to its answer, or null.
 async function act(key,body={}) {
-  if(active)return; active=true;
+  if(active){await active;}
+  let done;active=new Promise(resolve=>{done=resolve;});
   try{
     const r=await fetch(API+'/'+key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const v=await r.json(); if(!r.ok)throw Error(v.error);
-    $('error').textContent=''; await update();
-  }catch(e){$('error').textContent=e.message;}finally{active=false;}
+    problem(''); await refresh();
+    return v;
+  }catch(e){problem(e instanceof TypeError?'The survey server didn\'t answer.':e.message);return null;}
+  finally{active=false;done();}
 }
-$('connect').onclick=()=>act(['Live','Connecting'].includes(state.connection)?'disconnect':'connect');
-$('droneFixes').onclick=()=>act('drone-fixes',{on:!(state.droneFixes&&state.droneFixes.on)});
-$('levelStart').onchange=()=>{$('mountAngles').hidden=!$('levelStart').checked;};
-for(const id of ['mountPitch','mountRoll']){
-  const saved=localStorage.getItem('room-survey-'+id);
-  if(saved!==null)$(id).value=saved;
+// The camera on the live map, while recording: where it was last placed, red once the picture stops matching.
+function showFollowed(s){
+  if(!s.recording)return;
+  const f=s.following,next=f?.xyz?{xyz:f.xyz,rotation:f.rotation,lost:f.state==='lost'}:null;
+  if(JSON.stringify(next)!==JSON.stringify(estimate)){estimate=next;draw();}
 }
-$('record').onclick=()=>{
-  if(state.recording)return act('stop');
-  if(!$('levelStart').checked)return act('start');
-  for(const id of ['mountPitch','mountRoll']){
-    if(!$(id).reportValidity())return;
-    localStorage.setItem('room-survey-'+id,$(id).value);
-  }
-  return act('start',{level:{pitch:$('mountPitch').valueAsNumber,roll:$('mountRoll').valueAsNumber}});
-};
-$('markA').onclick=()=>{
-  if(state.recording) return act('A');
-  replayMark={run:state.run,frame:timeline[cursor].id};
-  $('refs').textContent='A · frame '+parseInt(replayMark.frame);
-};
-$('markB').onclick=()=>{
-  const metres=$('metres').value;
-  if(state.recording) return act('B',{metres});
-  if(replayMark) return act('replay-baseline',{run:replayMark.run,A:replayMark.frame,B:timeline[cursor].id,metres});
-};
-$('load').onclick=()=>act('load',{name:$('runs').value});
-function updateWalkActions(){
-  const name=$('runs').value;
-  const unfinished=(name===state?.run&&state.recording)||state?.buildingWalks?.includes(name);
-  $('archive').disabled=$('deleteWalk').disabled=!name||unfinished;
-  $('load').disabled=!name||state?.recording||state?.busy;
-}
-$('runs').onchange=updateWalkActions;
-$('archive').onclick=()=>{
-  const link=document.createElement('a');
-  link.href=API+'/walk.zip?'+new URLSearchParams({run:$('runs').value});
-  link.download=$('runs').value+'.zip';
-  link.click();
-};
-$('deleteWalk').onclick=()=>{
-  const name=$('runs').value;
-  if(confirm('Move walk '+name+' and all its files to survey trash?')){
-    act('delete',{name});
-  }
-};
-for(const id of ['sample','calibrate']) $(id).onclick=()=>act(id);
-$('reset').onclick=()=>act('reset-samples');
-const preview=$('preview');
-let previewPending=false;
-preview.onload=preview.onerror=()=>{previewPending=false;};
-setInterval(()=>{
-  if(!replay && state?.fresh && !document.hidden && !previewPending) {
-    previewPending=true; preview.src=API+'/preview.jpg?t='+Date.now();
-  }
-},125);
-async function poll(){try{if(!active)await update();}catch(e){$('connection').textContent='Dashboard offline';$('record').disabled=true;$('recordStatus').textContent='Dashboard offline';}finally{setTimeout(poll,450);}}
 function resetTracking(){
-  generation++;tracking=false;estimate=null;$('continuous').textContent='Start tracking';
-  $('matches').hidden=true;$('tracking').textContent='Choose live tracking or inspect a recorded frame.';draw();
+  generation++;tracking=false;estimate=null;$('continuous').textContent='Keep finding';
+  $('matches').hidden=true;$('tracking').textContent='';draw();
 }
 async function locate(){
   if(estimating||!state||!model)return;
@@ -731,16 +690,16 @@ async function locate(){
     const r=await fetch(API+'/locate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
       run:state.run,source,frame:parseInt(timeline[cursor]?.id),minimum:+$('minimum').value})});
     const q=await r.json();if(token!==generation)return;
-    if(!r.ok||q.version!==version)throw Error(q.error||'Map changed');
+    if(!r.ok||q.version!==version)throw Error(q.error||'The map changed');
     const img=new Image();img.src='data:image/jpeg;base64,'+q.image;await img.decode();if(token!==generation)return;
     estimate=q;draw();const el=$('matches');el.width=img.naturalWidth;el.height=img.naturalHeight;
     const c=el.getContext('2d');el.hidden=false;c.drawImage(img,0,0);
     c.fillStyle=tone('--good');for(const [x,y] of q.pixels||[])c.fillRect(x-2,y-2,4,4);
-    $('tracking').textContent=q.status+' · '+q.inliers+' inliers / '+q.matches+' matches · '+(source==='live'?'camera '+(q.stamp/1e6).toFixed(2)+' s':'frame '+q.stamp);
+    $('tracking').textContent=q.status+': '+q.inliers+' of '+q.matches+' matches agree';
   }catch(e){if(token===generation){resetTracking();$('tracking').textContent=e.message;}}
   finally{estimating=false;}
 }
-$('estimate').onclick=locate;$('continuous').onclick=()=>{tracking=!tracking;$('continuous').textContent=tracking?'Pause tracking':'Start tracking';if(tracking)locate();};
+$('estimate').onclick=locate;$('continuous').onclick=()=>{tracking=!tracking;$('continuous').textContent=tracking?'Stop':'Keep finding';if(tracking)locate();};
 setInterval(()=>{if(tracking&&!document.hidden)locate();},750);
 $('source').onchange=resetTracking;
 // Files of the Gaussian map the viewer shows, including non-default training variants.
@@ -772,7 +731,7 @@ function syncClearance(){
   const info=$('clearanceReading');
   if(radius===null){info.textContent='Enter a positive body radius and a nonnegative margin within the shown limits.';return;}
   const row=clearanceReport.frames[frame.id], result=clearanceStates[clearanceState(row,radius)];
-  let detail='Frame '+parseInt(frame.id)+' · '+(frame.ms/1000).toFixed(2)+' s · '+result.label;
+  let detail=clock(frame.ms/1000)+' · '+result.label;
   if(row){
     detail+=' · '+row.pose+' pose · nearest occupied cell '+
       (row.obstacle_m===null?'unavailable':Math.round(row.obstacle_m*100)+' cm')+
@@ -820,7 +779,7 @@ async function refreshClearance(){
     const response=await fetch(key);
     if(clearanceKey!==key)return;
     if(response.status===404){
-      status.textContent='Run the Walk clearance node to build it.';return;
+      status.textContent='Build Free space first.';return;
     }
     if(!response.ok)throw Error('Could not load clearance data.');
     const data=await response.json();
@@ -847,7 +806,7 @@ function drawClearanceEnvelope(project,screenScale){
   ctx.beginPath();ctx.arc(point[0],point[1],Math.max(4,radius*screenScale/clearanceReport.scale),0,2*Math.PI);
   ctx.fill();ctx.stroke();ctx.restore();
 }
-$('clearancePanel').ontoggle=()=>{refreshClearance();draw();};
+$('clearancePanel').ontoggle=()=>{refreshClearance();paintClearanceTrack();draw();};
 for(const id of ['bodyRadius','clearanceMargin'])$(id).oninput=()=>{paintClearanceTrack();draw();};
 $('clearanceSeek').oninput=()=>{pauseReplay();replay=true;seek($('clearanceSeek').valueAsNumber);};
 new ResizeObserver(paintClearanceTrack).observe($('clearancePlot'));
@@ -881,8 +840,7 @@ function syncTofReading(){
 }
 
 async function refreshTofEvidence(){
-  const enabled=model && activeGaussian && $('tofEvidenceToggle').checked;
-  $('tofEvidencePanel').hidden=!enabled;
+  const enabled=model && activeGaussian && $('tofEvidence').open;
   const key=enabled?gaussianUrl('tof-evidence.json')+'&'+new URLSearchParams({mesh:activeMesh||'mesh-v1',version:state.version}):'';
   if(evidenceKey===key)return;
   evidenceKey=key;
@@ -958,7 +916,7 @@ function stepTofReading(forward){
     (shownRays.findLast(r=>r.frame<id)||shownRays.at(-1));
   if(row)jumpToTofFrame(row.frame);
 }
-$('tofEvidenceToggle').onchange=()=>{refreshTofEvidence();draw();};
+$('tofEvidence').ontoggle=()=>{refreshTofEvidence();draw();};
 $('tofRayFilter').onchange=selectTofRays;
 $('tofRayFrame').onchange=()=>jumpToTofFrame($('tofRayFrame').value);
 $('tofPrev').onclick=()=>stepTofReading(false);
@@ -972,32 +930,24 @@ function gaussianPair(){
   $('gaussianRender').src=gaussianUrl('renders/'+frame.replace('.jpg','.png'));
 }
 function updateViewControls(){
-  $('droneView').disabled=!model || !timeline.length;
-  if($('droneView').disabled)droneView=false;
-  $('droneView').setAttribute('aria-pressed',droneView);
-  $('mapHelp').textContent=droneView?'Drag to look around · scrub the timeline to move · scroll to zoom':
-    'Drag to orbit · ⌘ or ⌥ + drag to pan · scroll to zoom';
+  const none=!model||!timeline.length;
+  if(none)droneView=false;
+  $('viewCamera').disabled=none;
+  $('viewOrbit').setAttribute('aria-pressed',!droneView);$('viewCamera').setAttribute('aria-pressed',droneView);
+  $('mapHelp').textContent=droneView?'Drag to look around':'Drag to turn, ⌘ drag to move, scroll to zoom';
 }
-
-function setEnlarged(enlarged){
-  const views=$('views');
-  views.classList.toggle('enlarged',enlarged);
-  draw();
-  $('enlarge').textContent=enlarged?'Collapse':'Enlarge';
-  $('enlarge').setAttribute('aria-expanded',enlarged);
-}
-
-$('enlarge').onclick=()=>setEnlarged(!$('views').classList.contains('enlarged'));
-$('droneView').onclick=()=>{
-  droneView=!droneView;
-  if(droneView){
-    if(editingLevel)editOrientation(false);
-    replay=true;
-    droneZoom=1;
-    droneYaw=dronePitch=0;
+// Orbit the room, or stand where the camera stood at the timeline's photo.
+function setDroneView(on){
+  if(on===droneView)return;
+  droneView=on;
+  if(on){
+    if(editingLevel)editOrientation(false,false);
+    replay=true;droneZoom=1;droneYaw=dronePitch=0;
   }
   refreshReplay();
-};
+}
+$('viewOrbit').onclick=()=>setDroneView(false);
+$('viewCamera').onclick=()=>setDroneView(true);
 $('recenterDrone').onclick=()=>{
   droneYaw=dronePitch=0;
   draw();
@@ -1012,7 +962,7 @@ function setOverview(angle,pitchAngle){
 }
 const presets={top:[0,Math.PI/2],bottom:[0,-Math.PI/2],front:[Math.PI,0],
   back:[0,0],side:[-Math.PI/2,0],left:[Math.PI/2,0],iso:[-Math.PI/4,Math.asin(1/Math.sqrt(3))]};
-for(const name of ['top','front','side','iso'])$(name).onclick=()=>setOverview(...presets[name]);
+$('resetView').onclick=()=>setOverview(...presets.iso);
 for(const name of ['persp','ortho'])$(name).onclick=()=>{
   droneView=false;orbitPerspective=name==='persp';updateViewControls();draw();
 };
@@ -1048,7 +998,7 @@ function updateAxisGizmo(axes){
   });
 }
 $('range').onclick=async()=>{try{const r=await fetch(API+'/range',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({address:Number($('address').value)})});
-const q=await r.json();$('reading').textContent=r.ok?'Raw reading '+q.raw:q.error;}catch(e){$('reading').textContent=e.message;}};
+const q=await r.json();$('reading').textContent=r.ok?'Raw reading '+q.raw+' (about cm). Check it against a wall you have measured.':q.error;}catch(e){$('reading').textContent=e.message;}};
 $('balloonCut').oninput=()=>{
   const percent=$('balloonCut').value;
   $('balloonCutValue').value=percent+'%';
@@ -1087,7 +1037,7 @@ function shownPatches(layer){
   });
 }
 function refreshDisplayedPath(){
-  posesByFrame=new Map(displayedPoses().map(p=>[p.frame,p]));
+  posesByFrame=new Map(knownPoses().map(p=>[p.frame,p]));
   updateReplayRoute();updateGaps();refreshReplay();
 }
 function comparisonUrl(method,frame){
@@ -1097,7 +1047,7 @@ function comparisonUrl(method,frame){
 }
 function refreshComparison(frame){
   const enabled=replay&&$('compareFrames').checked;
-  $('leftSourceLabel').textContent=enabled?'Left':'Frame view';
+  $('leftSourceLabel').textContent=enabled?'Left':'Show';
   for(const id of ['comparisonRight','wipe','wipeLine','rightChoice'])$(id).hidden=!enabled;
   if(!enabled||!frame||!depthQuery().index){rightKey='';return;}
   const url=comparisonUrl($('rightSource').value,frame.id);
@@ -1158,33 +1108,32 @@ async function refreshProfile(){
 $('profilePanel').ontoggle=refreshProfile;
 let depthStatusKey='', depthPollTime=0, frameDepthStatus={};
 function depthQuery(){
-  return {run:timelineRun||'',index:model?.run===timelineRun ? model.feature_index||'' : '',method:$('frameMethod').value};
+  return {run:timelineRun||'',index:model?.run===timelineRun ? model.feature_index||'' : '',method:$('frameMethod').value||'photo'};   // (until the methods are read, the photo)
 }
 function describeFrameDepth(){
   const {method,index}=depthQuery(), info=$('frameDepthStatus'), build=$('buildFrameDepth');
   const timing=frameDepthStatus.timing||frameDepthStatus.benchmark;
-  $('depthTiming').textContent=method==='photo'?'':timing?(frameDepthStatus.benchmark&&!frameDepthStatus.timing?'Benchmark · '+timing.frames+' frames · ':'Build · ')+timingText(timing):'Build timing unavailable for this archive';
+  $('depthTiming').textContent=method==='photo'||!timing?'':(frameDepthStatus.benchmark&&!frameDepthStatus.timing?'Benchmark · '+timing.frames+' photos · ':'')+timingText(timing);
   if(method==='photo'){
     const results=Object.values(frameDepthStatus);
     const available=results.filter(row=>row.available);
     const missing=available.some(row=>!row.complete&&!row.running);
     build.hidden=!index||!missing;
     build.disabled=!!state?.busy;
-    build.textContent='Generate missing depth maps';
+    build.textContent='Make the missing depth';
     const running=Object.keys(frameDepthStatus).filter(key=>frameDepthStatus[key].running).map(key=>
       Array.from($('frameMethod').options).find(option=>option.value===key)?.text);
-    info.textContent=results.length ? available.filter(row=>row.complete).length+' / '+available.length+' depth methods ready'+
-      (running.length?' · Processing '+running.join(', '):'')+
-      (frameDepthStatus.gaussian?.available?'':' · Gaussian depth needs trained splats') : '';
+    info.textContent=results.length ? available.filter(row=>row.complete).length+' of '+available.length+' depth methods ready'+
+      (running.length?', making '+running.join(', '):'') : '';
     return;
   }
-  build.textContent='Generate all frames';
+  build.textContent='Make depth for every photo';
   build.hidden=!index||frameDepthStatus.saved===timeline.length;
   build.disabled=!!state?.busy||frameDepthStatus.running||frameDepthStatus.available===false;
   const scale=method==='apple'?'Estimated metres · yellow near, purple 8 m+':'Relative depth · colours scaled per frame';
   const pose=frameDepthStatus.poses?.[timeline[cursor]?.id];
-  info.textContent=method==='photo'?'':!index?'Build the camera map to enable frame depth':
-    [scale,frameDepthStatus.saved==null?'':frameDepthStatus.saved+' / '+timeline.length+' ready',pose,frameDepthStatus.running?'Processing':'',frameDepthStatus.available===false?'Train the Gaussian map first':method==='gaussian'?'Black = no surface depth':''].filter(Boolean).join(' · ');
+  info.textContent=!index?'Build the map first':
+    [scale,frameDepthStatus.saved==null?'':frameDepthStatus.saved+' / '+timeline.length+' ready',pose,frameDepthStatus.running?'Working':'',frameDepthStatus.available===false?'Build Photoreal first':method==='gaussian'?'Black: no surface':''].filter(Boolean).join(' · ');
 }
 async function pollFrameDepth(){
   const query=depthQuery(), key=new URLSearchParams(query).toString();
@@ -1207,34 +1156,45 @@ $('frameMethod').onchange=()=>{displayedFrame=null;refreshReplay();};
 $('buildFrameDepth').onclick=()=>{const query=depthQuery();return act('build-frame-depth',{...query,method:query.method==='photo'?'all':query.method});};
 $('replayImage').onerror=()=>{if(replay){$('replayImage').style.visibility='hidden';$('depthMissing').hidden=false;}};
 $('replayImage').onload=()=>{$('replayImage').style.visibility='';$('depthMissing').hidden=true;};
+const inspectingDepth=()=>!$('inspectPanel').hidden&&$('depthPanel').open;
+$('depthPanel').ontoggle=()=>{
+  setPhotoSize($('depthPanel').open);
+  if(!$('depthPanel').open){$('frameMethod').value='photo';$('compareFrames').checked=false;}   // (closed, the photo is a photo again)
+  displayedFrame=null;refreshReplay();
+};
 function updateCamera(){
-  
-  $('cameraTitle').textContent=replay?($('pipeline').dataset.inspect==='depth'?'Depth preview':'Recorded frame'):'Live camera';
-  const depthPreview=$('pipeline').dataset.inspect==='depth';
-  $('frameControls').hidden=!replay||!depthPreview;
   refreshComparison(timeline[cursor]);
-  if(replay&&depthPreview){pollFrameDepth();refreshProfile();}
-  else $('depthMissing').hidden=true;
-  $('cameraMode').textContent=replay?'Show live camera':'Review walk';
-  $('replayPanel').hidden=!replay;
-  $('replayImage').hidden=!replay;
-  $('preview').hidden=replay||!state?.fresh;
-  $('cameraempty').hidden=replay||!!state?.fresh;
+  if(replay&&inspectingDepth()){pollFrameDepth();refreshProfile();}
+  $('replayPanel').hidden=$('photoInset').hidden=!replay;
 }
+function setPhotoSize(large){
+  $('photoInset').classList.toggle('large',large);
+  $('photoSize').setAttribute('aria-pressed',large);$('photoSize').textContent=large?'Smaller':'Larger';
+}
+$('photoSize').onclick=()=>setPhotoSize(!$('photoInset').classList.contains('large'));
+$('replayImage').onclick=$('photoSize').onclick;
+let timelineMarks=[];                                     // [{ms, label}]: the two ends of a distance (app.js)
 function drawTimeline(){
-  const plot=$('timelinePlot'), width=plot.clientWidth;
+  const plot=$('timelinePlot'), width=plot.clientWidth, height=plot.clientHeight;
   if(!width||!timeline.length)return;
   const d=devicePixelRatio;
-  plot.width=width*d;plot.height=13*d;
+  plot.width=width*d;plot.height=height*d;
   const g=plot.getContext('2d');g.scale(d,d);
   const duration=Math.max(1,timeline.at(-1).ms);
-  const x=ms=>2+ms/duration*(width-4);
-  for(const frame of timeline){
-    const pose=posesByFrame.get(frame.id),estimate=estimateOf(pose);
-    g.fillStyle=timelineTone(pose,estimate);
-    g.fillRect(x(frame.ms),3,2,7);
+  const x=ms=>ms/duration*width;
+  // Each photo colours the time until the next one, so the line has no holes that mean nothing.
+  for(const [i,frame] of timeline.entries()){
+    const pose=posesByFrame.get(frame.id),left=x(frame.ms),right=i+1<timeline.length?x(timeline[i+1].ms):width;
+    g.fillStyle=timelineTone(pose,estimateOf(pose));
+    g.fillRect(left,height/2-3,Math.max(1,right-left+.5),6);
   }
-  g.fillStyle=tone('--mark');g.fillRect(x(timeline[cursor].ms)-1,0,3,13);
+  g.font='11px system-ui';g.textAlign='center';g.textBaseline='top';
+  for(const mark of timelineMarks){
+    const at=Math.min(width-6,Math.max(6,x(mark.ms)));
+    g.fillStyle=tone('--ink');g.fillRect(at-1,2,2,height-4);g.fillText(mark.label,at+(at>width-14?-8:8),0);
+  }
+  const at=Math.min(width-1.5,Math.max(1.5,x(timeline[cursor].ms)));
+  g.fillStyle=tone('--ink');g.fillRect(at-1.5,0,3,height);
 }
 new ResizeObserver(drawTimeline).observe($('timelinePlot'));
 function replaySnapshot(){
@@ -1268,21 +1228,19 @@ function refreshReplay(){
       $('depthMissing').hidden=false;
     }
   }
-  const seconds=ms=>(ms/1000).toFixed(2)+' s';
-  $('frameNo').textContent=seconds(frame.ms)+' / '+seconds(timeline.at(-1).ms)+' · Frame '+parseInt(frame.id);
-  $('rate').textContent='Recorded · '+(frame.tof_m!=null?'ToF '+frame.tof_m.toFixed(2)+' m':'ToF unavailable')+
-    ' · '+(frame.gyro?'IMU paired':'No paired IMU');
+  const now=clock(frame.ms/1000);
+  $('frameNo').textContent=now+' / '+clock(timeline.at(-1).ms/1000);
+  $('timeline').setAttribute('aria-valuetext',now);
   const shown=posesByFrame.get(frame.id), hasPose=!estimateOf(shown)&&shown;
+  $('photoTime').textContent='Photo at '+now;
+  $('photoTime').title='Photo '+parseInt(frame.id)+(frame.tof_m!=null?', distance '+frame.tof_m.toFixed(2)+' m':', no distance reading')+(frame.gyro?'':', no motion reading');
   $('timelineStatus').textContent=estimateOf(shown)?routeSource[shown.source]:hasPose
-    ? (hasPose.method==='depth_track'?'Pose estimated from depth-image matches':hasPose.method==='aligned_window'?'Pose aligned from overlapping views':hasPose.method?'Pose recovered from nearby frames':'Pose registered in the map')
-    : model?.sampled_frames?.includes(frame.id)
-      ? 'Unmapped · sampled but pose unresolved in the main map'
-      : 'Unmapped · outside the initial sample and no recovery passed';
-  const visual=!!model;
-  $('gapPicker').hidden=!visual||!gapRanges.length;
-  $('inspectGap').hidden=!visual||!!hasPose||!model?.feature_index;
-  $('inspectGap').disabled=!!state?.busy;
-  if(!visual) $('timelineStatus').textContent='Sensor-only view';
+    ? (hasPose.method==='depth_track'?'This photo was placed from depth':hasPose.method==='aligned_window'?'This photo was placed with its neighbours':hasPose.method?'This photo was placed from nearby ones':'This photo is in the map')
+    : !model?'':model.sampled_frames?.includes(frame.id)
+      ? 'This photo was tried and didn\'t fit the map'
+      : 'This photo has no position';
+  $('inspectGap').disabled=!model?.feature_index||!!hasPose||!!roomOf(state?.run)?.building;
+  sizeMoved();
   drawTimeline();draw();
 }
 function seek(ms){
@@ -1298,20 +1256,18 @@ function seek(ms){
   refreshReplay();
 }
 function pauseReplay(){
-  cancelAnimationFrame(animation);animation=0;$('play').textContent='Play';
+  cancelAnimationFrame(animation);animation=0;$('play').classList.remove('playing');$('play').setAttribute('aria-label','Play');
 }
 $('timeline').oninput=()=>{pauseReplay();seek(+$('timeline').value);};
 function jumpToEndpoint(frame){
   pauseReplay();
   seek(frame.ms);
 }
-$('first').onclick=()=>jumpToEndpoint(timeline[0]);
-$('last').onclick=()=>jumpToEndpoint(timeline.at(-1));
 $('play').onclick=()=>{
   if(animation){pauseReplay();return;}
   if(cursor===timeline.length-1)seek(0);
   const begin=performance.now()-timeline[cursor].ms;
-  $('play').textContent='Pause';
+  $('play').classList.add('playing');$('play').setAttribute('aria-label','Pause');
   const tick=now=>{
     const end=timeline.at(-1).ms;
     const ms=Math.min(end,now-begin);
@@ -1321,10 +1277,8 @@ $('play').onclick=()=>{
   };
   animation=requestAnimationFrame(tick);
 };
-$('cameraMode').onclick=()=>{
-  $('framesStep').open=true;pauseReplay();replay=!replay;if(!replay)droneView=false;refreshReplay();};
 function updateGaps(){
-  const mapped=new Set(displayedPoses().filter(p=>!estimateOf(p)).map(p=>p.frame));
+  const mapped=new Set(knownPoses().filter(p=>!estimateOf(p)).map(p=>p.frame));
   gapRanges=[];
   if(model){
     let start=null;
@@ -1336,12 +1290,18 @@ function updateGaps(){
       }else if(start===null)start=i;
     }
   }
-  $('gaps').replaceChildren(new Option('Jump to a gap',''),...gapRanges.map(gap=>
-    new Option((gap.first.ms/1000).toFixed(1)+'–'+(gap.last.ms/1000).toFixed(1)+' s · '+gap.count+' frames',gap.first.ms)));
+  $('nextGap').hidden=!gapRanges.length;
+  $('gapCount').textContent=gapRanges.length||'';
+  $('gapList').replaceChildren(...gapRanges.map(gap=>{
+    const row=document.createElement('button'),time=document.createElement('span'),count=document.createElement('small');
+    row.type='button';row.className='row';time.textContent=clock(gap.first.ms/1000)+' to '+clock(gap.last.ms/1000);
+    count.textContent=gap.count+' photos';row.append(time,count);
+    row.onclick=()=>{pauseReplay();seek(gap.first.ms);};return row;
+  }));
 }
-$('gaps').onchange=()=>{
-  if($('gaps').value==='')return;
-  pauseReplay();seek(+$('gaps').value);$('gaps').value='';
+$('nextGap').onclick=()=>{
+  const now=timeline[cursor].ms,next=gapRanges.find(gap=>gap.first.ms>now)||gapRanges[0];
+  pauseReplay();seek(next.first.ms);
 };
 function clearGapEvidence(){
   gapRequest++;
@@ -1349,17 +1309,14 @@ function clearGapEvidence(){
 }
 $('inspectGap').onclick=async()=>{
   const token=++gapRequest, frame=parseInt(timeline[cursor].id);
-  const output=$('gapEvidence');output.hidden=false;output.textContent='Checking this frame against the saved map…';
+  const output=$('gapEvidence');output.hidden=false;output.textContent='Checking…';
   try{
     const response=await fetch(API+'/locate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
       run:state.run,source:'replay',frame,minimum:12})});
     const data=await response.json();
     if(!response.ok)throw Error(data.error);
     if(token!==gapRequest)return;
-    const detail=data.matches<12
-      ? data.matches+' candidate matches · need 12 to try a pose'
-      : data.inliers+' geometric inliers / '+data.matches+' candidate matches · '+
-        (data.status==='Located'?'Independent pose check passed':'Pose check failed');
-    output.textContent='Frame '+frame+' · '+detail;
+    output.textContent=data.matches<12?data.matches+' matches with the map: 12 are needed to try a position'
+      :data.inliers+' of '+data.matches+' matches agree: '+(data.status==='Located'?'it can be placed':'not enough to place it');
   }catch(e){if(token===gapRequest)output.textContent=e.message;}
 };

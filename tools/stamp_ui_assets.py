@@ -33,15 +33,23 @@ def reference(match):
     version=hashlib.sha256(content).hexdigest()[:10]
     return match[1]+path+'?v='+version+match[3]
 stamp=lambda t:re.sub(r'((?:src|href)=")((?:js|css)/[^"?]+)(?:\?[^\"]*)?(\")',reference,t)
+# Room Survey's pages (survey/) name their own files, and LiftLab's stylesheets, from their folder.
+def survey_reference(match):
+    version=hashlib.sha256((root/'survey'/match[2]).read_bytes()).hexdigest()[:10]
+    return match[1]+match[2]+'?v='+version+match[3]
+survey_stamp=lambda t:re.sub(r'((?:src|href)=")([^":?]+\.(?:js|css))(?:\?[^\"]*)?(\")',survey_reference,t)
 pages={p:p.read_text() for p in [index, root/'fc-lab.html', root/'fc-ide.html', root/'move.html'] if p.exists()}
 stamped={p:stamp(t) for p,t in pages.items()}
+survey={p:p.read_text() for p in [root/'survey/index.html', root/'survey/target.html'] if p.exists()}
+pages.update(survey)
+stamped.update({p:survey_stamp(t) for p,t in survey.items()})
 
 # Include the HTML and its versioned assets. Use a fixed placeholder where the ID itself is displayed
 # so stamping the same build again yields the same ID.
 build_label = re.compile(r'(<small\b[^>]*\bdata-liftlab-build>)[^<]*(</small>)')
 digest = hashlib.sha256()
 for page, content in stamped.items():
-    digest.update(page.name.encode('utf-8') + b'\0')
+    digest.update(str(page.relative_to(root)).encode('utf-8') + b'\0')
     digest.update(build_label.sub(r'\g<1>Build\g<2>', content).encode('utf-8') + b'\0')
 build_id = digest.hexdigest()[:10]
 stamped = {

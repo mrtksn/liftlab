@@ -14,7 +14,14 @@
 
 let catalog={operators:[],types:{},compatible:{},depth_methods:[]};
 const operatorsById=new Map();
-const catalogReady=fetch(API+'/operators').then(r=>r.json()).then(c=>{
+// (the server may start after the page: ask until it answers)
+async function readCatalog(){
+  for(;;){
+    try{const r=await fetch(API+'/operators');if(r.ok)return await r.json();}catch{}
+    await new Promise(done=>setTimeout(done,500));
+  }
+}
+const catalogReady=readCatalog().then(c=>{
   catalog=c;
   for(const op of c.operators)operatorsById.set(op.id,op);
   const frames=[['photo','Recorded photo'],...c.depth_methods.map(m=>[m.id,m.label])];
@@ -204,7 +211,7 @@ function edited(){
   $('runTrace').hidden=true;
   $('pipelinePreset').value='';$('presetStatus').textContent='Edited';
   if(state?.run)localStorage.removeItem('room-survey-active-preset-'+state.run);
-  renderGraph();
+  renderGraph();renderRoom();
 }
 $('undoGraph').onclick=()=>{
   if(!undoStack.length)return;
@@ -221,7 +228,7 @@ function candidates(source){
   const offered=outputPorts(source).map(p=>p.types[0]);
   const list=[];
   for(const op of operatorsById.values()){
-    if(op.id==='walk')continue;
+    if(op.id==='walk'||op.hidden)continue;
     if(['code','viewer'].includes(op.id)){if(offered.length||op.id==='viewer')list.push(op);continue;}
     if(op.inputs.some(p=>offered.some(t=>accepts(p.types,t))))list.push(op);
   }
@@ -291,7 +298,7 @@ function renderGraph(){
     card.dataset.state=result?.error?'error':result?.key===safeKey(n)?'done':'';
     title.textContent=nodeLabel(n);
     sub.textContent=n.op==='viewer'?(n.id===graph.viewer?'Active viewer':'Viewer'):outputPorts(n).map(p=>p.types[0]).join(' · ');
-    card.append(title,sub);card.onclick=()=>selectNode(n);
+    sub.title=sub.textContent;card.append(title,sub);card.onclick=()=>selectNode(n);
     cards.append(card);
   }
   for(const n of graph.nodes)for(const c of connections(n)){
@@ -543,7 +550,7 @@ async function callOperator(node,params,progress){
 // Work an operator asks the browser to do before it can finish.
 const browserRequests={
   'depth-predictions':(request,progress)=>new Promise((resolve,reject)=>{
-    progress('Preparing the local depth model · first use downloads about 38 MB');
+    progress('Preparing the depth model: the first time downloads about 38 MB');
     const worker=new Worker('depth-worker.js?'+new URLSearchParams({companion:API||location.origin}),{type:'module'});
     activeWorker=worker;
     worker.onerror=e=>{worker.terminate();reject(Error(e.message||'The local depth runtime could not load.'));};
@@ -709,7 +716,7 @@ async function viewerScene(node,program,onLog){
   }
   return scene;
 }
-let scene={layers:[],feeds:[],replayViews:[],panels:[]},sceneTicket=0;
+let scene={layers:[],feeds:[],replayViews:[],panels:[]},sceneTicket=0,fittedMap='';
 async function showScene(node,built){
   const ticket=++sceneTicket,layers=[],feeds=[],panels=[];
   for(const b of built.bindings){
@@ -727,7 +734,11 @@ async function showScene(node,built){
   $('viewerOutput').textContent=[...new Set([...layers,...feeds].map(l=>l.type)),...(built.replayViews.length?['Frame comparison']:[])].join(' + ')||'Nothing connected';
   $('viewerFrames').dataset.key='';
   $('surfaceTimeControl').hidden=!layers.some(l=>l.mesh?.patches?.some(p=>p.first!=null));
-  showTypePanels(panels);refreshDisplayedPath();fitMapView();draw();updateSendWorld();
+  showTypePanels(panels);refreshDisplayedPath();
+  // Another map is fitted to the view; another result of the same map stays where you were looking.
+  const map=[model?.run,model?.feature_index].join('/');
+  if(fittedMap!==map&&fitMapView())fittedMap=map;
+  draw();renderRoom();
 }
 async function refreshViewer(){
   const view=viewerNode();
@@ -749,25 +760,27 @@ const typePanels={
   gaussian:{element:'gaussianPanel',show:({output})=>{activeGaussian=output;loadGaussianReport();}},
   clearance:{element:'clearancePanel',show:({output})=>{activeGaussian=output;refreshClearance();}},
   lingbot:{element:'lingbotPanel',show:({output})=>showLingbot(output)},
-  mesh:{element:'balloonCutControl',show:({output})=>{$('balloonCutControl').hidden=!output.summary?.heightRange;if(output.mesh)activeMesh=output.mesh;}},
+  mesh:{element:'balloonCutControl',show:({output})=>{
+    $('balloonCutControl').hidden=!output.summary?.heightRange;
+    if(output.mesh){activeMesh=output.mesh;activeGaussian??=output;}}},
 };
 function showTypePanels(panels){
   activeGaussian=null;activeMesh=null;
   for(const [name,p] of Object.entries(typePanels))$(p.element).hidden=!panels.some(x=>x.panel===name);
-  $('typePanels').hidden=!panels.some(x=>typePanels[x.panel]);
   for(const panel of panels)typePanels[panel.panel]?.show(panel);
   if(!panels.some(p=>p.panel==='lingbot'))showLingbot(null);
-  refreshTofEvidence();
+  $('tofEvidence').hidden=!activeMesh;
+  refreshTofEvidence();refreshClearance();
 }
 async function loadGaussianReport(){
   const output=activeGaussian;
-  $('gaussianStatus').textContent='Opening Gaussian map…';
+  $('gaussianStatus').textContent='Opening…';
   try{
     const report=await fetchJson(gaussianUrl('report.json'));
     if(output!==activeGaussian)return;
     $('gaussianTestFrame').replaceChildren(...report.evaluation.map(e=>new Option(parseInt(e.frame)+' · '+e.psnr_db+' dB',e.frame)));
     gaussianPair();$('gaussianEval').hidden=false;
-    $('gaussianStatus').textContent=report.train_views+' training views · '+report.test_views+' withheld · '+report.mean_psnr_db+' dB PSNR'+(report.steps?' · '+report.steps+' steps':'');
+    $('gaussianStatus').textContent=report.mean_psnr_db+' dB on '+report.test_views+' photos kept out of training, '+report.train_views+' trained on'+(report.steps?', '+report.steps+' steps':'');
     $('gaussianDownload').href=gaussianUrl('gaussians.ply');$('gaussianDownload').download='gaussians.ply';$('gaussianDownload').hidden=false;
   }catch(e){$('gaussianStatus').textContent=e.message;}
 }
@@ -786,9 +799,7 @@ function viewerFrames(){
   const panel=$('viewerFrames'),key=JSON.stringify([scene.feeds.map(f=>[f.node,f.port,f.type]),timelineRun,scene.replayViews.length,
     scene.feeds.some(f=>isImageType(f.type))?cursor:null]);
   const spatial=scene.layers.length>0;
-  $('mapPanel').classList.toggle('frames-only',!spatial&&(scene.feeds.length>0||scene.replayViews.length>0));
-  $('mapPanel').classList.toggle('has-path',scene.layers.some(l=>l.poses));
-  $('mapPanel').classList.toggle('has-points',scene.layers.some(l=>l.points));
+  $('stage').classList.toggle('frames-only',!spatial&&(scene.feeds.length>0||scene.replayViews.length>0));
   if(panel.dataset.key===key){for(const u of panel.replayUpdates||[])u();return;}
   panel.dataset.key=key;panel.replaceChildren();panel.hidden=!scene.feeds.length&&!scene.replayViews.length;
   panel.replayUpdates=scene.replayViews.map(v=>{const s=document.createElement('section');panel.append(s);const u=mountReplayFrames(s,v);u();return u;});
@@ -887,79 +898,62 @@ function consoleLine([label,...values]){
 }
 
 // What the viewer shows -------------------------------------------------------------------------
-// Every drawn layer with where it comes from (node · port · type), how much it holds, how it is drawn, and its data;
-// the route the replay follows and what each of its marks means; and the timeline's colours. Nothing is drawn that
-// isn't listed here.
+// Every drawn layer (which step it comes from, how much it holds, its data) and what the route's marks mean. Nothing is
+// drawn that isn't listed here (Inspect, What's drawn); under the timeline, what its colours mean.
 function renderShown(){
-  const host=$('shownList'),key=$('timelineKey');
+  const host=$('shownList');
   const swatch=(css,title='')=>{const i=document.createElement('i');i.className='swatch';i.style.cssText=css;if(title)i.title=title;return i;};
-  const line=kind=>swatch('border-top:2px '+(routeStyles[kind].dash.length?routeStyles[kind].dash[0]>2?'dashed':'dotted':'solid')+' '+routeStyles[kind].color);
+  const line=kind=>swatch('height:0;border-top:2px '+(routeStyles[kind].dash.length?routeStyles[kind].dash[0]>2?'dashed':'dotted':'solid')+' '+routeStyles[kind].color);
   const row=(parent,mark,text)=>{const p=document.createElement('div');p.className='shown-rule';if(mark)p.append(mark);p.append(text);parent.append(p);return p;};
   host.replaceChildren();
   const layers=scene.layers,followed=displayedLayer(),poses=displayedPoses(),count=n=>n.toLocaleString();
-  host.hidden=!layers.length;
-  if(layers.length){
-    const title=document.createElement('strong');title.textContent='Shown';host.append(title);
-    const surfaces=layers.some(l=>l.mesh?.patches?.length||l.solid);
-    for(const l of layers){
-      const box=document.createElement('div');box.className='shown-layer';
-      const head=document.createElement('div');head.className='shown-head';
-      const plot=l.type==='Plot';
-      head.textContent=plot?'Drawn by the viewer’s code · '+nodeLabel(nodeById(l.source)):nodeLabel(nodeById(l.source))+' · '+l.port+' · '+l.type;
-      box.append(head);
-      if(l.points?.length)row(box,swatch('background:'+tone('--ink-2')+';border-radius:50%;width:5px;height:5px'),
-        count(l.points.length)+' points, in their recorded colours'+(surfaces?'. Behind a surface: hidden. Fitted by a surface: drawn larger, in ink.':'.'));
-      if(l.splats)row(box,swatch('background:'+tone('--muted')+';border-radius:50%'),
-        count(l.splats.order.length)+' splats, blended by their opacity (fainter than 1/255: not drawn).');
-      if(l.mesh?.patches?.length){
-        const shown=shownPatches(l).length;
-        row(box,swatch('background:'+tone('--line-strong')),count(shown)+' of '+count(l.mesh.patches.length)+' surface patches shown, shaded by distance'+
-          (l.cut?'; above the height cut: hidden':'')+(l.mesh.patches.some(p=>p.first!=null)&&replay&&$('surfaceTime').checked?'; during replay: those built by the frame':'')+'.');
-      }
-      if(l.solid)row(box,swatch('background:'+tone('--line-strong')),count(l.solid.indices.length/3)+' triangles, shaded by distance.');
-      if(l.poses?.length&&l!==followed)row(box,null,count(l.poses.length)+' poses (the route follows '+nodeLabel(nodeById(followed?.source))+').');
-      if(l===followed&&poses.length){
-        const route=document.createElement('div');route.className='shown-route';
-        row(route,null,'Route: '+count(poses.length)+' poses, in frame order. The replay and Drone view follow them'+($('route').checked?'.':' (hidden: Path is off).'));
-        const by=kind=>routeSegments.filter(s=>s.kind===kind).length;
-        const meaning={mapped:'consecutive recorded frames, both poses given',jump:'given poses with unmapped frames between them; nothing estimated',
-          interpolated:'frames filled on a straight line (Replay path: Fill unmapped stretches)',extrapolated:'frames extended from the speed at an end of the walk (Replay path: Extend)'};
-        for(const kind of Object.keys(routeStyles))if(by(kind))row(route,line(kind),count(by(kind))+' '+(by(kind)===1?'segment':'segments')+': '+meaning[kind]+'.');
-        const first=poses[0],last=poses.at(-1);
-        row(route,swatch('background:linear-gradient(90deg,'+tone('--good')+','+tone('--warn')+')'),'Dots: each pose, coloured by its frame from the first recorded frame to the last.');
-        row(route,swatch('background:'+tone('--good')+';border-radius:50%'),(parseInt(first.frame)===0?'Start':'First pose')+': frame '+parseInt(first.frame)+'. '+
-          (parseInt(last.frame)===state?.frames-1?'Finish':'Last pose')+': frame '+parseInt(last.frame)+'.');
-        row(route,swatch('border:2px solid '+tone('--mark')+';border-radius:50%'),'Ring: the replay frame’s pose, in its segment’s colour when estimated.');
-        if(estimate?.xyz)row(route,swatch('background:'+tone('--mark')+';border-radius:50%'),'Arrow: the camera located live against this map (tracking).');
-        box.append(route);
-      }
-      if(l.line?.length&&l!==followed)row(box,swatch('border-top:2px solid '+tone('--good')),'A line through '+count(l.line.length)+' positions.');
-      if(!plot&&l.output)box.append(dataView('view:'+l.source+':'+l.port,'Data',l.type,()=>l.output,()=>'No data.'));
-      host.append(box);
+  const surfaces=layers.some(l=>l.mesh?.patches?.length||l.solid);
+  for(const l of layers){
+    const box=document.createElement('div');box.className='shown-layer';
+    const head=document.createElement('div');head.className='shown-head';
+    const plot=l.type==='Plot',live=l.source==='live';
+    head.textContent=live?'Live map':plot?'Drawn by code · '+nodeLabel(nodeById(l.source)):nodeLabel(nodeById(l.source))+' · '+l.type;
+    box.append(head);
+    if(l.points?.length)row(box,swatch('background:'+tone('--ink-2')+';border-radius:50%;width:5px;height:5px'),
+      count(l.points.length)+' points, as recorded'+(surfaces?'; larger where a surface uses them':''));
+    if(l.splats)row(box,swatch('background:'+tone('--muted')+';border-radius:50%'),count(l.splats.order.length)+' splats');
+    if(l.mesh?.patches?.length){
+      const shown=shownPatches(l).length,all=l.mesh.patches.length;
+      row(box,swatch('background:'+tone('--line-strong')),(shown===all?'':count(shown)+' of ')+count(all)+' surface patches'+(l.cut?', cut from the top':''));
     }
+    if(l.solid)row(box,swatch('background:'+tone('--line-strong')),count(l.solid.indices.length/3)+' triangles');
+    if(l===followed&&poses.length){
+      const by=kind=>routeSegments.filter(s=>s.kind===kind).length;
+      const meaning={mapped:'the walk, between mapped photos',jump:'unmapped, nothing filled in',
+        interpolated:'filled in, a straight line',extrapolated:'extended from the last speed'};
+      row(box,swatch('background:linear-gradient(90deg,'+tone('--good')+','+tone('--warn')+')'),count(poses.length)+' positions, start to finish');
+      for(const kind of Object.keys(routeStyles))if(by(kind))row(box,line(kind),meaning[kind]);
+      row(box,swatch('border:2px solid '+tone('--mark')+';border-radius:50%;width:10px;height:10px'),'the timeline\'s photo');
+      if(estimate?.xyz)row(box,swatch('background:'+tone('--mark')+';border-radius:50%;width:10px;height:10px'),'the photo found in the map');
+    }else if(l.poses?.length)row(box,null,count(l.poses.length)+' positions');
+    if(l.line?.length&&l!==followed)row(box,swatch('height:0;border-top:2px solid '+tone('--good')),'a line through '+count(l.line.length)+' positions');
+    if(!plot&&l.output)box.append(dataView('view:'+l.source+':'+l.port,'Data',l.type,()=>l.output,()=>'No data.'));
+    host.append(box);
   }
-  // The timeline: what each frame's colour means, for the path the replay follows.
-  key.replaceChildren();
-  if(timeline.length){
-    const parts=[[timelineTone({}),'given pose'],[tone('--mark'),'pose recovered or aligned later'],
-      [routeStyles.interpolated.color,'filled'],[routeStyles.extrapolated.color,'extended'],[tone('--line-strong'),'no pose']];
-    key.append('Timeline: ');
-    for(const [c,label] of parts){const s=document.createElement('span');s.className='shown-key';s.append(swatch('background:'+c),label);key.append(s);}
-    key.append(followed?' · from '+nodeLabel(nodeById(followed.source)):' · nothing connected gives poses');
-  }
+  // The timeline's colours: only the ones this walk has.
+  const kinds=new Set(timeline.map(f=>{const pose=posesByFrame.get(f.id);return estimateOf(pose)||(pose?'mapped':'none');}));
+  const parts=[['mapped','mapped',timelineTone({})],['interpolated','filled in',routeStyles.interpolated.color],
+    ['extrapolated','extended',routeStyles.extrapolated.color],['none','no position',tone('--line-strong')]];
+  $('timelineKey').replaceChildren(...parts.filter(([kind])=>kinds.has(kind)).map(([,label,color])=>{
+    const s=document.createElement('span');s.className='shown-key';s.append(swatch('background:'+color),label);return s;}));
 }
 
 // Create world ---------------------------------------------------------------------------------
-// Inside LiftLab (its Room Survey dialog, which shares this page's origin), the viewer's button sends what the viewer
+// Inside LiftLab (its Room Survey dialog, which shares this page's origin), Create world (app.js) sends what the viewer
 // shows to LiftLab's World editor as one model: surfaces (meshes, polygons, triangles), points (landmarks, depth
 // points, splat centres, with their colours) and paths (camera paths). It goes as the view shows it: the map's
-// levelling plus any Survey leveling correction, Z up, with the walk's camera positions so LiftLab can face each
+// levelling plus the level set by hand, Z up, with the walk's camera positions so LiftLab can face each
 // triangle toward the side the camera saw. A map without a scale sends an output's own estimate when one has it
 // (output.scale, e.g. the Gaussian mesh's ToF check).
 function liftlabWindow(){try{return parent!==window&&parent.location.origin===location.origin?parent:null;}catch{return null;}}
 function viewerScenePayload(){
   const level=v=>correction.map(r=>r[0]*v[0]+r[1]*v[1]+r[2]*v[2]);
-  const corrected=correction.some((r,i)=>r.some((v,j)=>Math.abs(v-(i===j?1:0))>1e-9));
+  const corrected=isLevelled(correction);
   const polygons=[],points=[],paths=[],viewpoints=[];let scale=null;
   const path=poses=>{const line=poses.filter(p=>Array.isArray(p?.xyz)).map(p=>level(p.xyz));if(line.length>1)paths.push(line);viewpoints.push(...line);};
   for(const l of scene.layers){
@@ -977,28 +971,23 @@ function viewerScenePayload(){
   // Faces turn toward the camera positions; with no path shown, those of the camera map in view.
   if(!viewpoints.length)for(const l of scene.layers)for(const p of l.poses||[])if(Array.isArray(p.xyz))viewpoints.push(level(p.xyz));
   const units=model?.units||'relative';
-  const shown=[...new Set(scene.layers.map(l=>l.type==='Plot'?$('viewerName').textContent:nodeLabel(nodeById(l.source))))].join(' + ');
-  return {name:[shown,state?.run].filter(Boolean).join(' · '),units,levelled:!!model?.gravity_aligned||corrected,
+  return {room:state?.run,name:roomName(roomOf(state?.run)),units,levelled:!!model?.gravity_aligned||corrected,
     scale:units==='m'?null:scale,polygons,points,paths,viewpoints};
 }
-function updateSendWorld(){
-  const button=$('sendWorld'),host=liftlabWindow();
-  button.hidden=!host;
-  button.disabled=!scene.layers.some(l=>l.mesh?.patches?.length||l.solid||l.points?.length||l.splats||l.line?.length||l.poses?.length);
-  button.title=button.disabled?'Connect something spatial to the viewer: surfaces, points, splats or a path.':'Create a separate LiftLab world from the visible layers';
+// Resolves to LiftLab's answer {ok, text}.
+function sendWorld(){
+  const host=liftlabWindow();
+  if(!host)return Promise.resolve({ok:false,text:'Open Room Survey from LiftLab to create a world.'});
+  return new Promise(resolve=>{
+    const id=String(Date.now())+Math.random();
+    const reply=({source,data})=>{
+      if(source!==host||data?.type!=='liftlab-survey-reply'||data.id!==id)return;
+      removeEventListener('message',reply);resolve({ok:!!data.ok,text:data.text});
+    };
+    addEventListener('message',reply);
+    host.postMessage({type:'liftlab-survey-scene',id,...viewerScenePayload()},location.origin);
+  });
 }
-$('sendWorld').onclick=()=>{
-  const host=liftlabWindow(),say=$('sendWorldSay'),button=$('sendWorld');
-  if(!host)return;
-  const id=String(Date.now())+Math.random();
-  const reply=({source,data})=>{
-    if(source!==host||data?.type!=='liftlab-survey-reply'||data.id!==id)return;
-    removeEventListener('message',reply);say.textContent=data.text;button.disabled=false;
-  };
-  addEventListener('message',reply);button.disabled=true;say.hidden=false;say.textContent='Sending to LiftLab…';
-  host.postMessage({type:'liftlab-survey-scene',id,...viewerScenePayload()},location.origin);
-};
-updateSendWorld();
 
 // Presets ---------------------------------------------------------------------------------------
 let presetList=[];
@@ -1012,26 +1001,51 @@ function openPreset(source){
   preset=structuredClone(source);
   preset.values??={};preset.controls??=[];
   graph=preset.graph;graph.nodes??=[];
+  // A preset that leaves the map's settings alone takes the ones this room's map was built with (rooms.py steps()).
+  for(const n of graph.nodes)if(opOf(n)?.keeps_map&&model?.map_settings){
+    const own=new Set([...Object.keys(n.settings||{}),...(n.controls||[]).map(c=>c.key)]);
+    for(const p of opOf(n).params){
+      const built=model.map_settings[p.key];
+      if(!own.has(p.key)&&built!==undefined&&built!==p.default)(n.settings??={})[p.key]=built;
+    }
+  }
   undoStack.length=0;$('undoGraph').disabled=true;results.clear();
   $('presetName').value=source.editable?source.name:'';
   $('presetDescription').textContent=source.description||'';
   $('deletePreset').hidden=!source.editable;
   renderPresetControls();
   inspectNode(currentNode());
-  scene={layers:[],feeds:[],replayViews:[],panels:[]};showTypePanels([]);draw();
+  sceneTicket++;scene={layers:[],feeds:[],replayViews:[],panels:[]};showTypePanels([]);refreshDisplayedPath();draw();
 }
+// What a room opens on: the result you last had open in it, else its surfaces if they are built, else the first ready one.
 async function restorePipeline(run){
-  await catalogReady;await loadPresets();
-  const name=localStorage.getItem('room-survey-active-preset-'+run);
-  const saved=presetList.find(p=>p.name===name)||presetList.find(p=>p.default)||presetList[0];
-  if(!saved)return;
-  $('pipelinePreset').value=saved.name;openPreset(saved);
-  // Show what is already built without starting new work.
+  await catalogReady;
+  if(!run){preset=graph=null;scene={layers:[],feeds:[],replayViews:[],panels:[]};showTypePanels([]);draw();return;}
+  await Promise.all([loadPresets(),readRooms()]);
+  if(state?.run!==run)return;
+  const name=localStorage.getItem('room-survey-active-preset-'+run),rows=roomOf(run)?.results||[];
+  const ready=rows.find(r=>r.next&&r.state==='ready')||rows.find(r=>r.state==='ready');
+  const saved=presetList.find(p=>p.name===name)||presetList.find(p=>p.name===ready?.preset)||presetList.find(p=>p.default)||presetList[0];
+  if(saved)await showPreset(saved.name,false);
+}
+// Open a preset and show what is already built of it, without starting new work.
+async function showPreset(name,remember=true){
+  const p=presetList.find(p=>p.name===name);
+  if(!p)return;
+  if(remember&&state?.run)localStorage.setItem('room-survey-active-preset-'+state.run,p.name);
+  $('pipelinePreset').value=p.name;$('presetStatus').textContent='';
+  openPreset(p);renderRoom();
   if(state?.hasMap)await runQuiet(viewerNode());
+}
+// The room's map or results changed on the server: read again what the viewer is missing.
+function refreshPipeline(sameMap){
+  const view=viewerNode();
+  if(view&&(!sameMap||connections(view).some(c=>!results.get(c.link.node)?.outputs?.[c.link.port])))return runQuiet(view);
 }
 // Collect outputs that exist already; operators that would start a job stop here.
 async function runQuiet(target){
   if(!target)return;
+  const mine=graph,run=state?.run;
   try{
     for(const node of executionOrder(target)){
       if(node.op==='viewer')continue;
@@ -1042,18 +1056,15 @@ async function runQuiet(target){
       const settings=resolveSettings(node),inputs={};
       for(const c of connections(node))inputs[c.name]=await refOf(nodeById(c.link.node));
       const reply=await postJson(API+'/operator',{run:state.run,op:node.op,params:Object.fromEntries(op.params.map(p=>[p.key,settings[p.key]])),inputs,peek:true});
+      if(graph!==mine||state.run!==run)return;
       if(!reply.outputs)break;
       results.set(node.id,{key:nodeKey(node),outputs:reply.outputs});
     }
   }catch{}
+  if(graph!==mine||state.run!==run)return;
   renderGraph();await refreshViewer();inspectNode(currentNode());
 }
-$('pipelinePreset').onchange=()=>{
-  const p=presetList.find(p=>p.name===$('pipelinePreset').value);
-  if(!p)return;
-  if(state?.run)localStorage.setItem('room-survey-active-preset-'+state.run,p.name);
-  $('presetStatus').textContent='';openPreset(p);if(state?.hasMap)runQuiet(viewerNode());
-};
+$('pipelinePreset').onchange=()=>showPreset($('pipelinePreset').value);
 $('savePreset').onclick=async()=>{
   const name=$('presetName').value.trim();
   if(!name){$('presetStatus').textContent='Enter a preset name.';$('presetName').focus();return;}
@@ -1071,31 +1082,3 @@ $('deletePreset').onclick=async()=>{
   try{await postJson(API+'/delete-preset',{name});await loadPresets();$('presetStatus').textContent='Deleted';$('deletePreset').hidden=true;}
   catch(e){$('presetStatus').textContent=e.message;}
 };
-
-// Device and recording settings: how this Mac drives the camera, sensors and live map.
-async function renderDeviceSettings(){
-  const host=$('deviceForm');
-  try{
-    const {params,values}=await fetchJson(API+'/device-settings'),groups=new Map();
-    for(const c of params){if(!groups.has(c.group))groups.set(c.group,[]);groups.get(c.group).push(c);}
-    const parts=[];
-    for(const [title,controls] of groups){
-      const heading=document.createElement('strong'),grid=document.createElement('div');
-      heading.textContent=title;grid.className='settings-grid';
-      for(const c of controls)grid.append(settingRow(c,values,controlInput(c,values[c.key],v=>{values[c.key]=c.kind==='choice'&&typeof c.default==='number'?Number(v):v;}),c.help?'':''));
-      parts.push(heading,grid);
-    }
-    const bar=document.createElement('div'),save=document.createElement('button');
-    bar.className='controls';save.type='button';save.textContent='Save device settings';
-    save.onclick=async()=>{await act('device-settings',{values});if(!$('error').textContent)renderDeviceSettings();};
-    bar.append(save);host.replaceChildren(...parts,bar);host.className='node-settings';
-  }catch(e){host.textContent=e.message;}
-}
-$('deviceSetup').ontoggle=()=>{if($('deviceSetup').open)renderDeviceSettings();};
-// The range probe offers the addresses the device settings allow, starting at the configured one.
-fetchJson(API+'/device-settings').then(({params,values})=>{
-  const spec=params.find(p=>p.key==='tof_address');
-  $('address').replaceChildren(...spec.options.map(([v,t])=>new Option(t,v)));$('address').value=values.tof_address;
-}).catch(()=>{});
-
-poll();

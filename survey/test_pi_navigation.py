@@ -38,7 +38,7 @@ class ServiceTest(unittest.TestCase):
                     t=(i+1)*10**9
                     udp.sendto(RANGE.pack(t,t,104),udp.getsockname())
                     conn.sendall(FRAME.pack(b'DFF1',320,240,t,i,0,0,len(rgb))+rgb)
-                    for _ in range(100):
+                    for _ in range(1000):                  # (as long as a busy computer needs; it goes on as soon as it's there)
                         if camera.tof and camera.tof[0]==t and len(camera.floor_ranges)>i:
                             break
                         time.sleep(.01)

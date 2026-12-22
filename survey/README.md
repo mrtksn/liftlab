@@ -1,40 +1,65 @@
 # Handheld room survey
 
-Open **Room Survey.command** on the Mac, then **Connect camera**. The local dashboard uses SSH to run the camera sender on the Pi. The default host is `pi@raspberrypi.local`; the Pi needs Picamera2 and its hardware MJPEG encoder. A cold start on the original Zero can take a minute. The Pi stamps and compresses 640 × 480 frames at a target of 8 fps. The Mac saves the received JPEGs and camera-relative microsecond timestamps under LiftLab's `captures/room-surveys/<walk>/` (the repository root's `captures/`, not inside `survey/`). A network interruption ends the recording and schedules a final reconstruction of the received frames.
+Walk a room with the camera and it becomes a 3D map, and from that a World to fly in.
 
-The Pi rotates the image 180° before JPEG encoding to compensate for the inverted camera mount. Preview, calibration and new recordings share that orientation.
+Open **Room Survey.command** on the Mac: it starts the survey server, which drives the camera and does the processing. The page is the same in LiftLab (**World → New → Room Survey…**) and on its own at http://127.0.0.1:8779.
 
-1. Check the preview for focus and useful texture. For a measured lens model, open **Fisheye calibration** and its checkerboard on a flat display or paper. Collect at least 12 different board poses, cover the centre and edges, and click **Fit lens**. The fit applies to this lens, crop, orientation and resolution. Without it, COLMAP estimates a shared fisheye model from the walk. Rebuild a walk recorded in the same orientation after calibration if needed.
-2. Carry the drone by hand with the motors off. Start level so the first registered camera gives the map an approximate up direction. Click **Start walk**, move sideways in a slow arc, keep overlapping objects visible and revisit the starting view. Avoid pointing exclusively at a blank wall or rotating on the spot.
-3. For metric scale, mark A and B while the camera centre rests at each of two measured positions, then enter their separation in metres before pressing **Mark B**. A second person can click the buttons or use two fixed resting spots. The dashboard reports metres when both exact frames register together. Check a second measured distance independently. Without scale, the path and landmarks have relative units.
-4. Watch the raw frame count and reconstruction stages, then **Finish walk**. The first reconstruction starts after 12 candidate views, normally around six seconds of capture. Each update is a batch estimate and can revise earlier positions. The Mac samples approximately two views per second, selecting up to 160 distributed views plus the marked frames. For longer runs it also proposes visually similar distant frames and uses available attitude, range and barometric height to propose additional matches. Each match must pass visual geometric verification. Drag the plot to orbit and scroll to zoom.
-5. **Map JSON for LiftLab** exports the walk’s single map. Gaps in registered views are shown as breaks in the path. In LiftLab, choose **World → New → Open survey file**, check the scale and choose **Create world**. The saved world includes the trajectory and coloured landmarks. Collision and free-space estimation require additional geometry.
+| Screen | For |
+| --- | --- |
+| **Rooms** | Every recording, by its photo and next step. ⋯ renames it, downloads it (all its files, with the original photos) or moves it to the trash (with Undo) |
+| **Record** | The camera's picture, the map growing, and one button |
+| **Room** | The room in 3D, its timeline, and a panel: the next step, the results, using it, fixing it |
+| **Pipeline** | *How it's made* on a result: the graph behind it, editable |
+| **Setup** | The camera, its lens, the sensors, the mount, the live map and the server's address |
 
-Use **Download walk ZIP** to export the walk selected in the dropdown, including the original JPEGs and all files in its folder. **Delete walk…** moves that folder into `.trash` under the survey output directory after confirmation. To recover it, move the folder back into the survey output directory and give it its original name.
+Esc, or the bar's ‹, goes back one level.
 
-A failed solve leaves the last successful snapshot available and reports the failure. Frame filenames in `survey.json` correspond to `timestamps.csv`. The reprojection error is a pixel fit diagnostic. Ground-truth accuracy requires independent measurements. The current prototype runs structure from motion on the Mac. The Pi reads camera and ToF data and listens on loopback UDP port 14681 for flight telemetry.
+1. **New survey.** The camera connects by itself, over SSH to the drone's Pi (`pi@raspberrypi.local` unless Setup says otherwise), and keeps trying while it can't. The Pi needs Picamera2 and its hardware MJPEG encoder; a cold start on the original Zero can take a minute. It sends 640 × 480 pictures, eight a second, turned 180° for the inverted mount.
+2. **Record.** Motors off, drone in hand. Move sideways in a slow arc, keep overlapping things in view and come back to where you started; don't point only at a blank wall or turn on the spot. The first map comes after 12 views, about six seconds. Green squares are what the picture shares with the walk.
+   **Lost** means the picture hasn't matched the walk for 1.5 s (`follow.py`): the map will have a gap there unless you go back to the photo it shows. It misses some gaps and is sometimes slow to see it is back. On four recorded walks it was on for 95, 83, 73 and 7 % of the time that ended up unmapped, and for 3–28 % of the mapped time.
+   **Mark a distance** gives the map its true size: mark one end, walk straight to the other, mark it, enter the metres. **Start on a level surface** levels it from the first two seconds, held still (needs the mount angles in Setup).
+3. **Finish**, or the camera dropping, saves the walk, and its full map builds whether or not the page is open.
+4. **Next step** says what the room still needs, in this order: its map, its size, its level, its surfaces, its world. The rest can be done in any order.
+
+| Result | What it is | Needs |
+| --- | --- | --- |
+| **Points** | What the camera saw, as coloured points | |
+| **Surfaces** | Walls, floor and furniture, to collide with | the size |
+| **Photoreal** | The room as it looks (Gaussian splats) | [Brush](#gaussian-mapping) |
+| **Mesh** | One solid surface | Photoreal |
+| **Free space** | Where the drone fits | Photoreal, a scale |
+
+Each is a preset file with a `result` entry (`presets/`: label, about, order, and `next` for the one Next step suggests), so another preset can be a result too.
+
+**Size** (Fix) marks two moments on the timeline and the metres between them, for a walk without a marked distance; the map is built again at that size. A map can also get its size from the distance sensor. Without one, its units are relative. **Level** turns the room by hand; otherwise the drone's sensors level it, and the panel shows how closely (±).
+
+The timeline is green where the walk is mapped, amber where a gap was filled in between mapped photos, purple where an end was extended from the last speed. **Inspect** has the tools to check a room: Photo and depth, Gaps, Find a photo in the map, What's drawn, Numbers, and one for each kind of result shown.
+
+Walks are saved in LiftLab's `captures/room-surveys/<walk>/` (the repository root's, not inside `survey/`): the photos, `timestamps.csv` with their times on the camera's clock, the sensors' readings, `survey.json` (the map) and `walk.json` (name, level set by hand, whether its world is in LiftLab). The trash is `.trash` beside them. A failed build says why in the room and leaves the last map in place. The reprojection error under Numbers is how well the pixels fit, not how true the map is: that needs a second measured distance.
 
 ## Processing pipeline
 
-The pipeline panel draws and runs a graph described entirely as data. Nothing in the page names a method.
+**How it's made** on a result opens the graph behind it. It is described entirely as data: nothing in the page names a method.
 
 - **Operators** (`operators.py`) are the processing steps the Mac can run: camera map, depth models, backprojection, landmark and depth surfaces, AI depth planes, Gaussian map, Gaussian mesh, walk clearance and LingBot-Map. Each declares typed inputs and outputs and its parameters, with the control to draw for each (number, whole number, checkbox, choice), its range, default and help. Choice options come from the modules that implement them. `GET /operators` returns the catalogue. `POST /operator` runs one: it returns outputs, reports a background job as pending, or asks the browser for work it does there (depth predictions for AI depth planes). Results built with non-default settings, such as Gaussian training steps, are kept beside the default ones.
 - **Nodes** are an operator, its input connections and its settings. A node can override its operator's controls by key (label, default, range, options, help, hidden). Code nodes declare their own ports, output type and controls, and read the values as `settings`. Any operator node can carry code that calls `runNative(settings)` and edits its first output.
 - **Presets** are JSON files: built-ins in `presets/`, yours in `presets/user/` (Save preset). A preset can define its own controls (checkbox, choice, number, button). A node setting follows one when it holds `{"var": "key"}`; in the inspector, choose “New preset control” beside any setting to create and bind one. A button control runs the pipeline to the node named in `run`. Choice controls can take their options from an operator parameter with `options_from`.
 - **Viewer** nodes choose which outputs the 3D view and the frame panel show. Panels for Gaussian maps, clearance and LingBot results appear when the viewer shows that data type.
 
-**Seeing where data comes from.** Each node shows its **Inputs** and **Outputs** with their data (Data in, Data out), its settings, and its **Source code**: the operator function, the helpers and server methods it calls and the modules they use, read from the server as it runs. Under the viewer, **Shown** lists every drawn layer with its node, port and type, how much it holds, how it is drawn and its data, and what each route mark and timeline colour means. The viewer draws only connected data: the route is the **Replay path** node's output (one pose per recorded frame, each saying whether it was given, filled between poses, or extended at an end, by the node's settings). The Gaussian mesh and splat fit take every number that shapes their result as settings; a mesh built with other settings goes in its own folder (`mesh-v1-<hash>`).
+**Seeing where data comes from.** Each node shows its **Inputs** and **Outputs** with their data (Data in, Data out), its settings, and its **Source code**: the operator function, the helpers and server methods it calls and the modules they use, read from the server as it runs. **What's drawn** (Inspect) lists every drawn layer with its node, port and type, how much it holds, how it is drawn and its data, and what each route mark and timeline colour means. The viewer draws only connected data: the route is the **Replay path** node's output (one pose per recorded frame, each saying whether it was given, filled between poses, or extended at an end, by the node's settings). The Gaussian mesh and splat fit take every number that shapes their result as settings; a mesh built with other settings goes in its own folder (`mesh-v1-<hash>`).
 
 Opening a preset collects outputs that already exist and stops at the first node that would start new work. Run to node builds the selected node and everything it needs.
 
 Data types (`TYPES` in `operators.py`) declare how they are displayed (map, points, polygons, splats, frames, table, …) and which tool panel goes with them, so a new operator that produces an existing kind of data needs no dashboard change. Thresholds the processing used to fix — ToF scale checks, up-axis limits, frame recovery and gap repair, cloud-plane support, clearance grid and pose gaps — are operator settings with the previous values as defaults.
 
-**The drone's own camera.** In Device and recording, *Camera: the drone's downward camera* records through the drone's
+**The drone's own camera.** In Setup → Camera, *The drone's downward camera* records through the drone's
 flow program instead of Picamera2 (`pi_drone_camera.py` over SSH; `dfb_flow --frames`, docs/pi-suite.md): every tenth
 frame, 320 × 240, balanced on the drone, three a second, with its flight telemetry and ToF readings, while the
 drone's programs run. Give it a lens calibration file of its own (its pictures are smaller and unprocessed).
 
-**Device and recording** (beside Survey leveling) holds how this Mac drives the hardware, saved as `device.json` in the survey folder: Pi SSH destination, image size, frame rate, JPEG bitrate, 180° rotation, lens calibration file, ToF I²C address and poll rate, telemetry UDP port, live-map view spacing and limits, and the calibration checkerboard size (the printable target follows it). `--pi` on the command line still overrides the destination. Camera and sensor changes apply on the next Connect camera.
+**Setup** holds how this Mac drives the hardware, saved as `device.json` in the survey folder: the Pi's SSH destination, image size, frame rate, JPEG bitrate, 180° rotation, the lens calibration file and checkerboard size (the printable target follows it), ToF I²C address and poll rate, telemetry UDP port, and the live map's view spacing and limits. `--pi` on the command line still overrides the destination. Camera and sensor changes apply the next time it connects.
+
+**Lens.** Without a calibration, COLMAP estimates a shared fisheye model from the walk. To measure it, open the checkerboard in Setup → Lens on a flat display or paper, add at least 12 sharp views of it at different tilts and distances, out to the edges, then fit. The fit is for this lens, crop, orientation and resolution.
 
 ## Live photographic floor map
 
@@ -45,8 +70,8 @@ works without that stream. The photographic map is separate from the 3D clearanc
 
 ## A map for the drone
 
-Two pipeline nodes (group **Drone**) take a walk's free and occupied space to the drone's navigation
-(docs/map-navigation.md):
+A pipeline node (group **Drone**) turns a walk's free and occupied space into a map for navigation
+([docs/map-navigation.md](../docs/map-navigation.md)):
 
 - **Navigation map** (from **Walk clearance**): the clearance grid merged into the drone's cells (8 cm by default,
   coarser if the map wouldn't fit the drone: 450 000 cells, 32 KB). A merged cell is occupied if any of its cells is,
@@ -54,25 +79,20 @@ Two pipeline nodes (group **Drone**) take a walk's free and occupied space to th
   walk saw the room's surfaces (the clearance grid only calls a cell free where two views saw through it). It writes
   `map.dmp` (`nav_map.py`, the format of `runner/fc/map_core.h`) beside the clearance grid, with a download link, and
   warns when the walk's map isn't levelled from the IMU.
-- **Send to the drone**: sends the map to the Pi's command port over the Wi-Fi (dfb_pi, UDP 14560, the Pi from Device
-  and recording), with the guard's radius and where the drone is: where the walk started (begin the walk with the
-  drone at its take-off spot), or on the floor below it, facing the way the walk's camera first looked (90°, the map's
-  +Y) unless set otherwise. It runs only when asked (opening a preset doesn't send). The drone's answers come back.
 
-**Fixes to the drone** (beside Connect camera): with the drone's own camera connected and a walk open whose map is in
-metres, each live picture is located in that walk's map (`localize.py`) and sent to the drone as `mapfix`
-(`drone_fixes.py`): where its hub is, and the turn from the map's axes to its flight core's heading (the camera's turn
-on the drone, Device and recording → *The drone's camera turned on it*, from flowcal; the flight core's attitude from
-its telemetry at the picture's moment). For a walk recorded through the drone's camera held level at flight height
-the ToF hardly changes, so lower *Smallest spread of ToF distances* (0.1 m) for the walk to get its scale; and with
-its 320 × 240 pictures, *Use every Nth frame* 1 and *Focal length guess* about 200 px.
+Nothing on the drone reads the map yet: the wall guard and map position went with LiftLab's own flight control, and
+the flight program doesn't have them. Until it does, the page doesn't offer the two parts that sent to it. Their code
+is kept: the hidden **Send to the drone** node (`operators.py`), which sends the map to the Pi's command port with the
+guard's radius and where the drone is, and **Fixes to the drone** (`drone_fixes.py`, action `drone-fixes`), which
+locates each live picture in the open walk's map and sends the drone where it is.
 
-Placed by hand, the drone carries its position on its flow camera, and its guard leaves it more room the further it
-flies (15 % of the distance) until live fixes come.
+For a walk recorded through the drone's camera held level at flight height the ToF hardly changes, so lower *Smallest
+spread of ToF distances* (0.1 m) in its Pipeline for the walk to get its scale; and with its 320 × 240 pictures, *Use
+every Nth frame* 1 and *Focal length guess* about 200 px.
 
 ## Frame depth replay
 
-Open a saved walk and use **Frame view** above the recorded image to switch between the original photo and four depth sources. The shared timeline selects the same frame in both views. The original photo includes the full fisheye field of view. All four depth previews use the central rectified camera view. In **Reconstruction**, select a method to see its build and display controls.
+**Inspect → Photo and depth** switches the photo on the timeline between the recorded one and four depth sources. The original photo includes the full fisheye field of view. All four depth previews use the central rectified camera view.
 
 | Frame source | What the colours show |
 | --- | --- |
@@ -81,23 +101,23 @@ Open a saved walk and use **Frame view** above the recorded image to switch betw
 | LingBot-Map | Relative depth for each image in a 48-frame group with up to four preceding context frames. Scale can vary between groups. |
 | Gaussian rendered depth | Visible surface depth rendered from the saved splats. The selected frame indicates a saved, interpolated or nearest camera pose. Black pixels have no usable surface depth. |
 
-In **Recorded photo**, **Generate missing depth maps** queues all available methods that still need processing. **Generate all frames** computes the selected method for every recorded JPEG in a finished walk with a camera map. Gaussian depth also requires a trained Gaussian map. Relative previews stretch the colour scale for each frame. The numeric arrays retain the model values. The walk ZIP includes those arrays under `frame-depth-v1-<camera index>/<method>/<frame>.npy`. Models and inference stay on the Mac. This setup uses the existing LingBot Python environment and model caches under `~/Library/Caches/RoomSurvey`.
+With the recorded photo selected, **Make the missing depth** queues all available methods that still need processing; with a method selected, **Make depth for every photo** computes that one for every recorded JPEG of a finished walk with a map. Gaussian depth also requires a trained Gaussian map. Relative previews stretch the colour scale for each frame. The numeric arrays retain the model values. The walk ZIP includes those arrays under `frame-depth-v1-<camera index>/<method>/<frame>.npy`. Models and inference stay on the Mac. This setup uses the existing LingBot Python environment and model caches under `~/Library/Caches/RoomSurvey`.
 
-**Compare** gives the left and right sides independent sources. The divider supports dragging, arrow keys, Home and End. When a photo is compared, replay uses the rectified crop to align it with the depth pixels.
+**Compare with** gives the left and right sides independent sources. The divider supports dragging, arrow keys, Home and End. When a photo is compared, replay uses the rectified crop to align it with the depth pixels.
 
-Choose an **Image set** under **Reconstruction**. Recorded photos use the existing reconstruction methods. A depth source backprojects the numerical arrays into the saved camera poses and uses the recorded colours. Depth Anything fits inverse-depth scale and offset against tracked landmarks. LingBot aligns its scale with landmark depth, as does Apple when the saved walk has relative scale. Only oriented frames with usable depth and points supported by at least two views contribute. Gaussian depth reprojects the trained splats. This point cloud is a visualization in the existing camera coordinate system.
+The Pipeline preset **Depth points** backprojects the numerical arrays into the saved camera poses and uses the recorded colours. Depth Anything fits inverse-depth scale and offset against tracked landmarks. LingBot aligns its scale with landmark depth, as does Apple when the saved walk has relative scale. Only oriented frames with usable depth and points supported by at least two views contribute. Gaussian depth reprojects the trained splats. This point cloud is a visualization in the existing camera coordinate system.
 
-**Processing times** shows the machine's measured wall time, average time per processed frame and throughput. New builds save stage timings with the depth archive. For the original walks the dashboard labels the 24-frame benchmark separately. The depth-cloud report times reading, projection and fusion after depth maps are available.
+**Processing times** shows the machine's measured wall time, average time per processed frame and throughput. New builds save stage timings with the depth archive. For the original walks the page labels the 24-frame benchmark separately. The depth-cloud report times reading, projection and fusion after depth maps are available.
 
 ### Surfaces from depth points
 
-In **Reconstruction**, choose a depth **Image set**, select a **Surface method**, then click **Generate surfaces**. The **Surfaces** and **Depth points** switches control their visibility independently. **Planar regions** fits bounded polygons for walls and other flat areas. **Voxel envelope** wraps clusters of observed points in a simplified triangle mesh. Its thickness depends on the voxel size.
+The Pipeline preset **Depth surfaces** builds surfaces from a depth model's points: choose the depth model and the **Surface method**, then **Run to node**. **Planar regions** fits bounded polygons for walls and other flat areas. **Voxel envelope** wraps clusters of observed points in a simplified triangle mesh. Its thickness depends on the voxel size.
 
 **Include ToF returns** is available in metric walks. It pairs range readings with oriented camera poses, uses the measured sensor mount when present, and adds endpoints within two voxel widths of the depth cloud. The result reports accepted and paired returns and identifies a camera-axis approximation. Gaps without supporting observations remain uncertain. Each source, method and ToF setting has a separate cached result in the walk ZIP. Surface method labels and builders are registered in `depth_surfaces.METHODS`.
 
 ## Range measurements
 
-The mounted TOF250 responds at 7-bit address 0x52. Start walk saves one row per JPEG in timestamps.csv, including camera-relative microseconds, the Pi monotonic time of the encoder callback, the time the range register read completed, and the raw reading. A blank range field means the read failed. New walks also save range.csv, with register reads polled independently at a target of 60 Hz, timestamped before and after each transaction on the Pi. The camera CSV pairs each encoder callback with the most recent completed read within 80 ms. Older walks sampled at JPEG output time. Read timing does not establish the sensor’s internal measurement cadence or hardware synchronization with camera exposure. Median readings were 52 at 50 cm and 104 at 100 cm. Values are kept raw for replay. The tilted sensor measures along its viewing direction. The mapper estimates metric scale from compact, depth-consistent landmark patches near the optical axis when the available ranges span multiple distances and withheld views agree. This estimate assumes a nearly parallel camera and range beam. The map uses relative scale when the range check fails.
+The mounted TOF250 responds at 7-bit address 0x52. A recording saves one row per JPEG in timestamps.csv, including camera-relative microseconds, the Pi monotonic time of the encoder callback, the time the range register read completed, and the raw reading. A blank range field means the read failed. New walks also save range.csv, with register reads polled independently at a target of 60 Hz, timestamped before and after each transaction on the Pi. The camera CSV pairs each encoder callback with the most recent completed read within 80 ms. Older walks sampled at JPEG output time. Read timing does not establish the sensor’s internal measurement cadence or hardware synchronization with camera exposure. Median readings were 52 at 50 cm and 104 at 100 cm. Values are kept raw for replay. The tilted sensor measures along its viewing direction. The mapper estimates metric scale from compact, depth-consistent landmark patches near the optical axis when the available ranges span multiple distances and withheld views agree. This estimate assumes a nearly parallel camera and range beam. The map uses relative scale when the range check fails.
 
 With the survey-enabled Linux companion running, the Mac saves the ESP32 attitude quaternion, body-frame specific force and angular rate, height, vertical speed and validity in motion.csv. Times are Pi UART receipt times. Reconstruction associates observations with encoder callbacks, and can orient the map to gravity from consistent rotations about multiple axes. A held-out rotation check rejects weak fits. Walks that turn mostly about the vertical are levelled instead from the IMU up direction of each mapped view: the fit also estimates the camera-to-IMU mount, so a remounted board needs no setting. It keeps the first camera's heading as +Y, and reports its uncertainty, held-out error and the fitted camera pitch under up_fit in survey.json. It rejects fits that withheld views contradict or that leave up uncertain by more than 10°. A recorded level start takes precedence over both. Raw inertial samples remain available for replay. These steps do not integrate acceleration to fill translation gaps.
 
@@ -113,23 +133,27 @@ cd survey
 ../.venv/bin/python -m unittest discover
 ```
 
-The dashboard binds to loopback on port 8779. SSH authentication must already work without an interactive password prompt. Camera diagnostics are in `../captures/room-surveys/camera.log`. **Disconnect** releases the camera.
+The server binds to loopback on port 8779. SSH authentication must already work without an interactive password prompt. Camera diagnostics are in `../captures/room-surveys/camera.log`. **Disconnect** (Setup → Camera) releases the camera.
+
+From the repository root, `python3 tools/test.py survey` runs the same tests side by side, and `python3 tools/test.py` those a change can have touched. `node tools/test_survey_page.cjs` walks the page itself in LiftLab, and `node tools/test_room_survey.cjs` a room into a World; both need Chrome.
 
 To compare the same recorded frames on the two computers, run `../.venv/bin/python track_bench.py ../captures/room-surveys/<walk>` from `survey/`. This streams the first 48 downsampled grayscale frames to a temporary NumPy process over SSH. It measures the compute time of spatially distributed 7 × 7 patch matches at 160 × 120. Capture, decoding, transport, pose estimation and reconstruction are outside this timing measurement. Compare the patch counts and the 95th-percentile time with the camera interval.
 
 ## Second handheld pass
 
-Open the indexed walk and use **Localize in this walk → Start tracking**. An estimate matches SIFT features to triangulated landmarks and solves the fisheye camera pose on the Mac. The match image and counts refer to the same sampled frame. The blue map marker and direction line appear when the solver has enough geometrically consistent matches spread across the image. Choose **Recorded frame** to scrub the original sequence, change **Minimum inliers** to compare rejection rates, and switch the map layers or top view to inspect the result. A new walk records a separate map. Use tracking on the saved map for a second-pass localization experiment.
+In a room, **Inspect → Find a photo in the map** finds where a photo was taken: **Find** once, or **Keep finding** as the picture changes. An estimate matches SIFT features to triangulated landmarks and solves the fisheye camera pose on the Mac. The match image and counts refer to the same sampled frame. The blue map marker and direction line appear when the solver has enough geometrically consistent matches spread across the image. Choose the photo on the timeline or the live camera, and change **Matches needed** to compare rejection rates. A new walk records a separate map: use the live camera on the saved one for a second-pass localization experiment.
 
-The HCJ six-pin TOF250 probe uses the Pi Zero header I²C bus 1, with SDA on physical pin 3 (BCM2), SCL on pin 5 (BCM3), and a shared ground. Confirm the sensor variant, pin numbering and logic levels before connecting. The PDF lists 5 V communication levels. Use a bidirectional I²C level shifter when using 5 V sensor-side pull-ups. Mount the optical window beside the camera facing forward and measure their offset. **Read sensor** shows the current paired reading when streaming or probes the register when offline. Compare raw readings with measured ranges before assigning units. The probe is separate from the pose solver and occupancy mapping.
+The HCJ six-pin TOF250 probe uses the Pi Zero header I²C bus 1, with SDA on physical pin 3 (BCM2), SCL on pin 5 (BCM3), and a shared ground. Confirm the sensor variant, pin numbering and logic levels before connecting. The PDF lists 5 V communication levels. Use a bidirectional I²C level shifter when using 5 V sensor-side pull-ups. Mount the optical window beside the camera facing forward and measure their offset. **Read** (Setup → Distance and motion) shows the current paired reading when streaming or probes the register when offline. Compare raw readings with measured ranges before assigning units. The probe is separate from the pose solver and occupancy mapping.
 
 ## LiftLab integration
 
-In LiftLab, **World → New → Room Survey…** opens this page in a full-size dialog. LiftLab serves the page itself (`survey/index.html`, from its site or a local server) and names the companion, this server, with `?companion=http://127.0.0.1:8779`; the dialog's address field changes it, and **Open in a tab** opens the same page on its own. Every request the page makes goes to that address (`api.js`). Opened from the server itself, the page uses its own address.
+In LiftLab, **World → New → Room Survey…** opens this page in a window of its own (`js/room-survey.js`). LiftLab serves the page itself (`survey/index.html`, from its site or a local server) and names the companion, this server, with `?companion=http://127.0.0.1:8779`; **Setup → Survey server** changes the address or opens the page in a tab. Every request the page makes goes to that address (`api.js`). Opened from the server itself, the page uses its own address. While the server isn't running the page says how to start it, and carries on by itself once it is.
 
-**Create world.** In the dialog, the viewer's **Create world** button sends what the viewer shows to LiftLab's World editor as one model: surfaces (the Gaussian surface mesh, depth or landmark surfaces, triangles) collide; points (landmarks, depth points, splat centres, in their colours) and paths (camera paths) are drawn. It goes as the viewer shows it, Z up: levelled with the map's IMU levelling plus any **Survey leveling** correction, in metres when the map has a ToF scale; otherwise at an output's own ToF estimate when it has one (the Gaussian mesh casts the paired ToF beams into itself, and the import note says how well that held on held-out beams), or at a size you set. Each triangle faces the walk (the side the camera saw, so a room shows from inside and you can look in from outside). Confirm **Create world** to save a separate world in the selector. Scans with surfaces collide with their triangles (**Follows model**). A world object takes up to 100,000 triangles and 500,000 points.
+The window and the page talk in messages, both ways only between this page and its own frame: the page says it is there (`liftlab-survey-ready`: its bar replaces the window's), asks to close, and sends a room (`liftlab-survey-scene`); LiftLab passes on Esc (`liftlab-survey-back`), opens a part of Setup (`liftlab-survey-setup`), and says when the room's world exists (`liftlab-survey-made`).
 
-The page uses LiftLab's design system: its tokens and components (`../css/tokens.css`, `base.css`, `components.css`, which the server also serves at `/css/`) and `look.js`, which gives the page's controls LiftLab's component classes and, inside LiftLab, follows its theme and drops the page's own header.
+**Create world.** It sends what the view shows to LiftLab's World editor as one model, building the room's surfaces first when nothing solid is shown: surfaces (the Gaussian surface mesh, depth or landmark surfaces, triangles) collide; points (landmarks, depth points, splat centres, in their colours) and paths (camera paths) are drawn. It goes as the viewer shows it, Z up: levelled by the sensors plus the level set by hand, in metres when the map has a ToF scale; otherwise at an output's own ToF estimate when it has one (the Gaussian mesh casts the paired ToF beams into itself, and the import note says how well that held on held-out beams), or at a size you set. Each triangle faces the walk (the side the camera saw, so a room shows from inside and you can look in from outside). Points far outside the room (beyond the middle 98 % of them, and well away from its surfaces and the walk) are left out, and the import says how many. Confirm **Create world** to save a separate world in the selector. Scans with surfaces collide with their triangles (**Follows model**). A world object takes up to 100,000 triangles and 500,000 points.
+
+The page uses LiftLab's design system: its tokens and components (`../css/tokens.css`, `base.css`, `components.css`, which the server also serves at `/css/`) and `look.js`, which gives the page's controls LiftLab's component classes and, inside LiftLab, follows its theme.
 
 The server listens on 127.0.0.1 only and answers pages it serves, LiftLab's site (`https://liftlab.fly`, `https://mrtksn.github.io`) and pages from a local web server (`http://localhost` or `127.0.0.1`, any port). For another page, start it with `--origin URL` (repeatable). Other sites get no CORS headers and their POSTs are refused; requests naming another host are refused, against DNS rebinding. A LiftLab opened as a file can't use it: browsers send the origin `null`, which sandboxed frames on any site also send. Chrome may ask once whether LiftLab's site may reach devices on your local network: allow it.
 
@@ -139,13 +163,13 @@ Pass `--output /path/to/room-surveys` to open another capture directory. Capture
 
 ## Surface growth
 
-Enable **Surfaces** to inspect the mesh grown from the saved landmark observations. Select **Follow replay** to scrub through the faces as they form and change. Each registered view supplies a camera origin and landmark IDs. Within one frame the nearest observations are processed first. An isolated point starts a zero-area seed. A second point can form an edge. A third non-collinear point can form a triangle. An uncovered landmark can extend the nearest eligible boundary when its 3D distance to the closed edge segment fits the growth distance. A landmark near the middle of an edge can attach even when both endpoints are farther away. Unattached seeds are reconsidered as edges and faces change around them. A ray hitting an existing face before its target defers that observation. Later views can retry the same landmark.
+**Surfaces** is the mesh grown from the saved landmark observations. **Inspect → What's drawn → Only what was built by the timeline's photo** scrubs through the faces as they form and change. Each registered view supplies a camera origin and landmark IDs. Within one frame the nearest observations are processed first. An isolated point starts a zero-area seed. A second point can form an edge. A third non-collinear point can form a triangle. An uncovered landmark can extend the nearest eligible boundary when its 3D distance to the closed edge segment fits the growth distance. A landmark near the middle of an edge can attach even when both endpoints are farther away. Unattached seeds are reconsidered as edges and faces change around them. A ray hitting an existing face before its target defers that observation. Later views can retry the same landmark.
 
-Change **Growth distance (cm)** and click **Rebuild surfaces** to regenerate the mesh from the saved landmarks. The default is 20 cm and each walk saves its own setting. A resulting triangle side can be longer than the growth distance. The limit uses the walk’s measured baseline or validated ToF scale. Hold Command or Option while dragging the reconstruction to pan. For a relative-scale walk, use **Metric scale** to mark two mapped replay frames with a known camera separation. The surface readout counts triangles, single seeds, open pairs and landmarks still occluded. The landmark layer and walk export include deferred points.
+In its Pipeline, change **Distance** and press **Build surfaces** to regenerate the mesh from the saved landmarks. The default is 20 cm and each walk saves its own setting. A resulting triangle side can be longer than the growth distance. The limit uses the walk’s measured baseline or validated ToF scale. Hold Command or Option while dragging the view to pan. A walk without a size needs **Set size** first. The surface readout counts triangles, single seeds, open pairs and landmarks still occluded. The landmark layer and walk export include deferred points.
 
 ### Gaussian mapping
 
-Open a finished walk and choose **Reconstruction method → Gaussian mapping**. **Build Gaussian map** trains locally on the Mac. Use **Display** to switch between colored triangulated points and Gaussian splats. **Compare withheld images** shows the rectified camera image and the trained rendering at its registered pose. The PLY download follows the selected display.
+This is the **Photoreal** result; building it trains locally on the Mac. **Inspect → Photoreal quality** shows a photo kept out of training beside the trained rendering at its registered pose. **Download** has the PLY.
 
 The trainer uses the saved calibration to rectify the fisheye images. It selects registered cameras with full rotations, reserves every tenth view starting at the fifth for evaluation, and triangulates tracks independently in the two neighboring training views. Tracks must agree on depth and pass forward/backward image tracking, parallax and reprojection checks. These points and the original landmarks initialize 1,500 steps of Brush training. Scale and alignment come from the saved map. This experiment holds images out of Gaussian training. The underlying camera reconstruction used the original walk. The model describes appearance in observed regions and does not measure obstacle clearance.
 
@@ -159,9 +183,9 @@ For an installation of [the authors’ code](https://github.com/MoyangLi00/DROID
 
 ### LingBot-Map on Apple Silicon
 
-In a finished camera walk choose **Reconstruction method → LingBot-Map (Apple Metal)**. Build once per saved calibration. Orbit and zoom the point cloud and scrub its walk replay. The blue line connects predicted camera positions. Inference takes rectified RGB images and estimates a trajectory in its own relative coordinates. It uses every eighth image plus the finish, including images without registered camera poses. ToF and inertial streams are available in the recording and are independent of this estimate.
+Run the Pipeline preset **LingBot-Map** on a finished walk, once per saved calibration. The blue line connects predicted camera positions. Inference takes rectified RGB images and estimates a trajectory in its own relative coordinates. It uses every eighth image plus the finish, including images without registered camera poses. ToF and inertial streams are available in the recording and are independent of this estimate.
 
-The tested runtime is arm64 Python 3.11, torch 2.8.0 and torchvision 0.23.0. The dashboard expects the following local layout under `~/Library/Caches/RoomSurvey/lingbot`:
+The tested runtime is arm64 Python 3.11, torch 2.8.0 and torchvision 0.23.0. The server expects the following local layout under `~/Library/Caches/RoomSurvey/lingbot`:
 
 - `source/` is [LingBot-Map](https://github.com/Robbyant/lingbot-map) at `b9dd1b1de535e6d36e777fb42b8433c781bfd783`.
 - `lingbot-map.pt` is the [balanced pretrained checkpoint](https://huggingface.co/robbyant/lingbot-map).
@@ -171,17 +195,17 @@ The runner uses native PyTorch attention at 224 × 168, two initialization frame
 
 ## Gaussian surface mesh
 
-Open a finished walk and choose **Gaussian mapping**. Under **Display**, choose **Surface mesh** or **Splats + mesh overlay**. Click **Extract mesh** on the first use. Both views support orbit and drone replay. **Download PLY** in either mesh mode exports indexed triangles in the same coordinates and units as the saved splats.
+This is the **Mesh** result. Its PLY (**Download**) has indexed triangles in the same coordinates and units as the saved splats.
 
 Extraction runs locally on the Mac CPU and reuses the trained Brush PLY. Up to 120 registered camera poses render visibility-weighted depth. Each accepted return needs agreement from two other views with parallax. Truncated signed-distance fusion, masked Marching Cubes, connected plane fitting and quadric simplification produce the mesh. Openings in the mesh indicate missing surface evidence. Wall and furniture orientation comes from the fitted geometry.
 
 The range check uses valid ToF readings paired within 80 ms of a camera callback, counts first mesh hits, and reports the median and 80th-percentile range differences. For relative maps, alternating eligible frames estimate a provisional scale for the check. Remaining frames measure agreement. The exported coordinates stay in the original map units. A metric map can itself have a ToF-derived scale. For a measured mount, place `tof-extrinsics.json` in the walk directory before extraction with `direction` (a 3-vector) and `origin_m` (a 3-vector in metres), both in rectified camera coordinates, right/down/forward. With no mount file, the check assumes a beam through the camera centre. A nonzero measured offset requires a metric map. The walk's Gaussian artifact folder contains the mesh and its JSON report under `mesh-v1/`.
 
-Under **Gaussian mapping**, enable **Show ToF evidence** to inspect returns on the saved mesh. **Validation misses** isolates reserved frames whose beam misses every triangle. Select a frame or use **Next reading** to see the recorded photo, measured endpoint and first mesh intersection. **All paired readings** includes the independent split used to fit provisional scale on relative walks. The markers show sightlines from registered poses and are drawn over the mesh for inspection.
+With the mesh shown, **Inspect → Distance readings** draws the returns on it. **Validation misses** isolates reserved frames whose beam misses every triangle. Select a photo or use **Next** to see the recorded photo, measured endpoint and first mesh intersection. **All paired readings** includes the independent split used to fit provisional scale on relative walks. The markers show sightlines from registered poses and are drawn over the mesh for inspection.
 
 ### Walk clearance
 
-Open a saved walk, choose **Gaussian mapping → Walk clearance**, and build the clearance map after training the splats. Scrub the colored strip or the main replay. Set the camera-centered enclosing radius (including propellers) and an extra margin. The strip reports a result at each frame with a supported pose. Radius changes reuse the saved grid.
+This is the **Free space** result. **Inspect → Clearance** has a coloured strip of the walk to scrub, the camera-centred enclosing radius (including propellers) and an extra margin. The strip reports a result at each frame with a supported pose. Radius changes reuse the saved grid.
 
 The Mac integrates multi-view-consistent rendered depths and timestamped ToF returns in a metric voxel grid around the walk. Ranges use the independent log when present, otherwise the frame-paired measurements. Short gaps between registered poses use bounded position and rotation interpolation. Longer gaps keep their unknown pose. Cells near rays from two viewpoint groups can count as observed free, and range or depth endpoints count as occupied. The report distinguishes overlap with an occupied cell, overlap with unknown space, and a sphere contained in observed free cells. These are recorded-frame estimates. Between-frame clearance and current room conditions require separate checks.
 

@@ -30,6 +30,7 @@ from cloud_planes import METHOD as PLANE_METHOD, build_planes
 from cloth_surfaces import METHOD as CLOTH_METHOD, build_cloth
 
 
+import cv2
 import numpy as np
 import pycolmap as sfm
 from localize import Locator
@@ -37,8 +38,10 @@ import drone_fixes
 import floor_map
 from calibration import corners, solve
 from reconstruct import atomic_json, build, recover_gaps
+import follow
 import node_params
 import operators
+import rooms
 from node_params import (CAMERA_MAP_PARAMS, DEVICE_PARAMS, SENSOR_PARAMS, default_sensor_settings, device_settings,
                          pairing_ns, sensor_settings, tof_metres)
 
@@ -125,19 +128,26 @@ class Survey:
         self.count = 0
         self.building = None
         self.build_queue = deque()
+        self.progress = {}                # what each room's work last said: {walk: {message, fraction, failed}}
+        self.live_building = False        # (the live map has its own turn: a room being built never holds it up)
+        self.follower = self.following = None
+        self.follow_event = threading.Event()
+        threading.Thread(target=self.follow_worker, daemon=True).start()
         self.keys = []
         self.locator_key = self.locator = None
         self.locator_lock = threading.Lock()
         self.samples = []
         self.stamp = self.arrival = self.rate = 0
+        self.recording_from = None        # the recording's first picture, on the camera's clock
         self.refs = {}
-        self.version = 0
+        self.version = self.notes_version = 0
         self.next_build = self.device["live_first_build"]
         self.live_sensors = default_sensor_settings(root)
         self.floor_maps = floor_map.Sessions()
         self.floor_ranges = deque(maxlen=256)
         self.operator_jobs = {}
         self.presets = HERE / "presets"
+        self.rooms = rooms.Rooms(self)
 
     @property
     def pi(self):
@@ -154,6 +164,32 @@ class Survey:
     @property
     def busy(self):
         return self.building is not None
+
+    def working(self, run):
+        """Whether this walk is being built, or is waiting to be."""
+        return run == self.building or any(run == job[0] for job in self.build_queue)
+
+    def say(self, run, message, failed=False):
+        """What a walk's work is doing: on its room, and as the page's message while it is the open one."""
+        with self.lock:
+            self.progress[run.name] = dict(message=message, fraction=rooms.fraction(message), failed=failed)
+            self.notes_version += 1
+            if self.run == run:
+                self.message = message
+
+    def changed(self, run=None):
+        """Something of a walk's was built or noted: the page reads the open walk's map again, or only its list."""
+        with self.lock:
+            if run is not None and self.run == run:
+                self.version += 1
+            else:
+                self.notes_version += 1
+
+    def model(self, run):
+        try:
+            return json.loads((run/"survey.json").read_bytes())
+        except FileNotFoundError:
+            return None
 
     def connect(self):
         if self.process:
@@ -173,6 +209,14 @@ class Survey:
         p.stdin.close()
         threading.Thread(target=self.capture, args=(p,), daemon=True).start()
 
+    def camera_said(self):
+        """The last thing the camera's connection printed: why it ended."""
+        try:
+            lines = [line.strip() for line in (self.root/"camera.log").read_text(errors="replace").splitlines()]
+        except OSError:
+            return ""
+        return next((line for line in reversed(lines) if line), "")[:200]
+
     def sender_args(self):
         d = self.device
         if d["camera_source"] == "drone":                # (the drone's camera: its pictures, telemetry and ranges as they come)
@@ -185,7 +229,7 @@ class Survey:
         return (self.device["board_columns"], self.device["board_rows"])
 
     def capture(self, p):
-        reason = "Camera connection ended"
+        reason = ""
         try:
             while header := p.stdout.read(HEADER.size):
                 magic, stamp, size = HEADER.unpack(header)
@@ -248,6 +292,7 @@ class Survey:
                                                      for start,end,raw in ranging)
                             self.range_log.flush()
                         self.save_frame(data, stamp)
+                        self.follow_event.set()
         except Exception as exc:
             reason = str(exc)
         finally:
@@ -257,7 +302,7 @@ class Survey:
             with self.lock:
                 if self.process is p:
                     self.process = self.latest = None
-                    self.connection = reason + " · see camera.log"
+                    self.connection = reason or self.camera_said() or "The camera stopped sending"
                     if self.log:
                         self.stop()
 
@@ -270,10 +315,12 @@ class Survey:
         self.log.write(",".join(map(str,[name,stamp,*fields]))+"\n")
         self.log.flush()
         self.count += 1
+        if self.recording_from is None:
+            self.recording_from = stamp
         if not self.keys or stamp - self.last_key >= self.view_interval_us:
             self.keys.append(name)
             self.last_key = stamp
-            if len(self.keys) >= self.next_build and not self.busy:
+            if len(self.keys) >= self.next_build and not self.live_building:
                 self.next_build = len(self.keys) + max(16, len(self.keys)//2)
                 self.schedule()
 
@@ -301,22 +348,75 @@ class Survey:
         self.motion_log.write("pi_uart_monotonic_s,fc_time_mod_s,fc_state,flags,qw,qx,qy,qz,ax_m_s2,ay_m_s2,az_m_s2,gx_rad_s,gy_rad_s,gz_rad_s,battery_v,height_m,vz_m_s,height_valid\n")
         self.range_log = (self.run / "range.csv").open("w")
         self.range_log.write("pi_read_start_ns,pi_read_end_ns,tof_raw\n")
+        self.recording_from = None
         self.keys, self.refs, self.count, self.next_build = [], {}, 0, self.device["live_first_build"]
         self.message = "Collecting overlapping views"
         self.version += 1
+        self.follower = follow.Follower(self.focal())
+        self.following = None
+
+    def focal(self):
+        """The lens's focal length in pixels: from its calibration, else the map solver's first guess."""
+        try:
+            return float(json.loads((self.run/"calibration.json").read_text())["params"][0])
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return node_params.defaults(CAMERA_MAP_PARAMS)["focal_guess_px"]
+
+    def follow_worker(self):
+        """Watch the newest picture of the recording: does it still match the walk, and where on the live map is it?"""
+        located = 0
+        while True:
+            self.follow_event.wait()
+            self.follow_event.clear()
+            with self.lock:
+                follower, run, jpeg, stamp, version = self.follower, self.run, self.latest, self.stamp, self.version
+                recording = bool(self.log)
+            if not follower or not recording or not jpeg:
+                continue
+            try:
+                ok = follower.see(stamp/1e6, jpeg)
+                seen = dict(lost=not ok, matches=len(follower.pixels), pixels=follower.pixels.round().astype(int).tolist()[:400])
+                with self.lock:
+                    before = self.following or {}
+                    seen["since"] = before["since"] if before.get("lost") == seen["lost"] else time.monotonic()
+                    for key in ("xyz", "rotation"):
+                        if ok and key in before:
+                            seen[key] = before[key]
+                    if self.follower is follower:
+                        self.following = seen
+                if ok and time.monotonic()-located > 1 and (run/"survey.json").is_file():
+                    located = time.monotonic()
+                    place = self.place(run, version, jpeg, 12)
+                    with self.lock:
+                        if self.follower is follower and self.following and place["status"] == "Located":
+                            self.following = dict(self.following, xyz=place["xyz"], rotation=place["rotation"])
+            except (ValueError, OSError, KeyError, cv2.error):
+                pass                                   # (one unreadable picture, or a map being replaced: the next one says)
+            time.sleep(.15)                            # (leaves the live map its share of this Mac)
 
     def mark(self, label, distance=None):
-        if not self.log or not self.count or time.monotonic()-self.arrival > 2:
-            raise ValueError("A reference requires an active recording with fresh frames.")
-        if label == "B":
-            if "A" not in self.refs or not distance or not math.isfinite(distance) or distance <= 0:
-                raise ValueError("Mark A first and enter a positive measured distance in metres.")
-            if self.refs["A"] == f"{self.count-1:07}.jpg":
-                raise ValueError("Move to the second measured position before marking B.")
-            self.refs["metres"] = distance
-        else:
+        """Two ends of a measured distance. Each end is the picture at the press; the metres can follow later."""
+        if label == "cancel":
             self.refs = {}
-        self.refs[label] = f"{self.count-1:07}.jpg"
+            if self.run and self.log:
+                (self.run/"reference.json").unlink(missing_ok=True)
+            return
+        if not self.log or not self.count or (label != "metres" and time.monotonic()-self.arrival > 2):
+            raise ValueError("Marking a distance needs a recording with fresh pictures.")
+        frame, refs = f"{self.count-1:07}.jpg", dict(self.refs)
+        if label == "A":
+            refs = {"A": frame}
+        elif "A" not in refs or (label == "metres" and "B" not in refs):
+            raise ValueError("Mark both ends first.")
+        elif label == "B":
+            if refs["A"] == frame:
+                raise ValueError("Move to the other end first.")
+            refs = {"A": refs["A"], "B": frame}
+        if label == "metres" or distance:
+            if not distance or not math.isfinite(distance) or distance <= 0:
+                raise ValueError("Enter the distance in metres.")
+            refs["metres"] = distance
+        self.refs = refs
         atomic_json(self.run / "reference.json", self.refs)
 
     def stop(self):
@@ -328,27 +428,35 @@ class Survey:
                 self.range_log.close()
                 self.range_log = None
             self.log.close()
-            self.log = None
+            self.log = self.follower = self.following = None
+            self.version += 1
             self.schedule()
 
-    def schedule(self, streams=STREAMS, params=None):
+    def schedule(self, streams=STREAMS, params=None, run=None):
+        """Build a walk's map: the live one while it records, the finished one after."""
+        run = run or self.run
         params = node_params.validate(CAMERA_MAP_PARAMS, params)
-        if len(self.keys) < 4:
-            self.message = "Need at least four overlapping views from different positions."
-            return
-        if self.log:
+        live = bool(self.log) and run == self.run
+        if live:
             candidates, limit = self.keys, self.device["live_max_views"]
         else:
             # Denser overlap for turns and doorways on the final reconstruction.
-            frames = sorted(p.name for p in (self.run/"frames").glob("*.jpg"))
+            frames = sorted(p.name for p in (run/"frames").glob("*.jpg"))
             candidates = sorted(set(frames[::params["frame_stride"]] + frames[-1:]))
             limit = params["max_views"]
+        if len(candidates) < 4:
+            self.say(run, "Too short for a map: it needs at least four overlapping views from different places.", failed=True)
+            return
+        refs = self.refs.copy() if run == self.run else rooms.marks(run)
         selected = [candidates[i] for i in np.linspace(0,len(candidates)-1,min(len(candidates),limit),dtype=int)]
-        names = sorted(set(selected + [self.refs[k] for k in ("A","B") if k in self.refs]))
-        self.build_queue.append((self.run, names, self.refs.copy(), not self.log, streams, params))
-        if self.busy:
-            self.message = "Recording saved · reconstruction queued"
-        else:
+        names = sorted(set(selected + [refs[k] for k in ("A","B") if k in refs]))
+        if live:
+            self.live_building = True
+            threading.Thread(target=self.map, args=(run, names, refs, False, streams, params), daemon=True).start()
+            return
+        self.build_queue.append((run, names, refs, True, streams, params))
+        self.say(run, "Waiting for another room to finish" if self.busy else "Starting the map")
+        if not self.busy:
             self.start_next_build()
 
     def start_next_build(self):
@@ -358,15 +466,13 @@ class Survey:
 
     def map(self, run, names, refs, recover=False, streams=STREAMS, params=None):
         def report(message):
-            with self.lock:
-                if self.run == run:
-                    self.message = message
+            self.say(run, message)
         try:
             model = build(run, names, report, recover=recover, streams=streams, params=params)
             if recover and model["params"]["recover_gaps"]:
                 recover_gaps(run, model, report)
             positions = {p["frame"]:np.array(p["xyz"]) for p in model["poses"]}
-            if all(refs.get(k) in positions for k in ("A","B")):
+            if refs.get("metres") and all(refs.get(k) in positions for k in ("A","B")):
                 baseline = np.linalg.norm(positions[refs["A"]] - positions[refs["B"]])
                 if baseline > 1e-5:
                     scale = refs["metres"] / baseline
@@ -386,6 +492,8 @@ class Survey:
                 distance = mesh.get("growth_distance_m", mesh.get("max_edge_m", MAX_EDGE))
                 model["surfaces"] = surface_mesh(run, model, mesh.get("method"), distance)
             model["run"] = run.name
+            if not recover:
+                model["live"] = True                    # (only what the walk showed while recording: the full map replaces it)
             if recover and previous.get("feature_index"):
                 prior_index = previous["feature_index"]
                 if (gaussian_map.artifact_dir(run,prior_index)/"gaussians.ply").is_file():
@@ -393,17 +501,23 @@ class Survey:
                     gaussian_map.build(run, model, gaussian_map.artifact_dir(run,model["feature_index"]),
                                        os.getenv("ROOM_SURVEY_BRUSH"))
                 atomic_json(run/"previous-photo-map.json",previous)
-            atomic_json(path, model)
             with self.lock:
-                if self.run == run:
-                    self.version += 1
+                # A live map that comes after the walk was finished is dropped: the finished one is on its way.
+                if not recover and not (self.log and self.run == run):
+                    return
+                atomic_json(path, model)
+                self.changed(run)
             registered = model["registered_views"]
             recovered = len(model["poses"]) - registered
             report(f"Registered {registered} of {len(names)} sampled views · {recovered} additional poses recovered")
         except Exception as exc:
-            report(str(exc))
+            if recover:
+                self.say(run, str(exc) or type(exc).__name__, failed=True)
         finally:
-            self.finish_build()
+            if recover:
+                self.finish_build()
+            else:
+                self.live_building = False
 
     def finish_build(self):
         with self.lock:
@@ -416,15 +530,11 @@ class Survey:
             mesh = surface_mesh(run, model, method, distance, settings)
             model["surfaces"] = mesh
             atomic_json(run / "survey.json", model)
-            with self.lock:
-                if self.run == run:
-                    self.version += 1
-                    unit = "polygons" if method in (PLANE_METHOD, ai_surfaces.METHOD) else "triangles"
-                    self.message = f"Surfaces rebuilt · {len(mesh['patches']):,} {unit}"
+            self.changed(run)
+            unit = "polygons" if method in (PLANE_METHOD, ai_surfaces.METHOD) else "triangles"
+            self.say(run, f"Surfaces rebuilt · {len(mesh['patches']):,} {unit}")
         except Exception as exc:
-            with self.lock:
-                if self.run == run:
-                    self.message = f"Surface rebuild failed · {exc}"
+            self.say(run, f"Surface rebuild failed · {exc}", failed=True)
         finally:
             self.finish_build()
 
@@ -434,58 +544,46 @@ class Survey:
         try:
             for method in methods:
                 label = replay_depth.LABELS[method]
-                with self.lock:
-                    if self.run == run:
-                        self.message = f"Generating {label} depth for every saved frame"
+                self.say(run, f"Generating {label} depth for every saved frame")
                 try:
                     replay_depth.build(run, method, index)
                     finished.append(label)
                 except Exception as exc:
                     errors.append(f"{label}: {exc}")
         finally:
-            with self.lock:
-                if self.run == run:
-                    parts = (["Depth ready · " + ", ".join(finished)] if finished else []) + errors
-                    self.message = " · ".join(parts)
-                self.finish_build()
+            parts = (["Depth ready · " + ", ".join(finished)] if finished else []) + errors
+            self.say(run, " · ".join(parts), failed=bool(errors))
+            self.finish_build()
 
     def train_gaussians(self, run, model, target, steps=1500, dense_seed=True):
         try:
             result = gaussian_map.build(run, model, target, os.getenv("ROOM_SURVEY_BRUSH"), steps, dense_seed)
-            message = f"Gaussian map ready · {result['test_views']} evaluation images"
+            self.say(run, f"Gaussian map ready · {result['test_views']} evaluation images")
         except Exception as exc:
-            message = f"Gaussian mapping failed · {exc}"
+            self.say(run, f"Gaussian mapping failed · {exc}", failed=True)
         finally:
-            with self.lock:
-                if self.run == run:
-                    self.message = message
-                    self.version += 1
-                self.finish_build()
+            self.changed(run)
+            self.finish_build()
 
     def build_gaussian_geometry(self, run, model, root, clearance_map, params=None):
         def progress(message):
-            with self.lock:
-                if self.run == run:
-                    self.message = message
+            self.say(run, message)
 
         try:
             if clearance_map:
                 import clearance
                 result = clearance.build(run, model, root, progress, params)
-                message = f"Walk clearance ready · {len(result['frames'])} located frames"
+                progress(f"Walk clearance ready · {len(result['frames'])} located frames")
             else:
                 import gaussian_mesh
                 result = gaussian_mesh.build(run, model, root, progress, params)
-                message = f"Gaussian mesh ready · {result['triangles']:,} triangles"
+                progress(f"Gaussian mesh ready · {result['triangles']:,} triangles")
         except Exception as exc:
             label = "Walk clearance" if clearance_map else "Gaussian mesh"
-            message = f"{label} failed · {exc}"
+            self.say(run, f"{label} failed · {exc}", failed=True)
         finally:
-            with self.lock:
-                if self.run == run:
-                    self.message = message
-                    self.version += 1
-                self.finish_build()
+            self.changed(run)
+            self.finish_build()
 
     def train_lingbot(self, run, model, target, stride=8):
         try:
@@ -500,26 +598,26 @@ class Survey:
                 if proc.returncode:
                     raise ValueError(proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else "Inference exited early")
                 (stage/"result").rename(target)
-            message = "LingBot-Map reconstruction ready"
+            self.say(run, "LingBot-Map reconstruction ready")
         except Exception as exc:
-            message = f"LingBot-Map failed · {exc}"
+            self.say(run, f"LingBot-Map failed · {exc}", failed=True)
         finally:
-            with self.lock:
-                if self.run == run:
-                    self.message = message
-                    self.version += 1
-                self.finish_build()
+            self.changed(run)
+            self.finish_build()
 
     def runs(self):
         return sorted((p.name for p in self.root.iterdir()
                        if not p.name.startswith(".") and not p.is_symlink()
                        and (p/"timestamps.csv").is_file()), reverse=True)
 
-    def finished_walk(self, name):
+    def saved_walk(self, name):
         if name not in self.runs():
             raise ValueError("Select a saved walk.")
-        run = self.root / name
-        if (run == self.run and self.log) or run == self.building or any(run == job[0] for job in self.build_queue):
+        return self.root / name
+
+    def finished_walk(self, name):
+        run = self.saved_walk(name)
+        if (run == self.run and self.log) or self.working(run) or name in self.rooms.builder.wanted:
             raise ValueError("Wait for this walk to finish.")
         return run
 
@@ -527,7 +625,9 @@ class Survey:
         run = self.finished_walk(name)
         trash = self.root / ".trash"
         trash.mkdir(exist_ok=True)
-        run.rename(trash / f"{name}-{uuid.uuid4().hex[:8]}")
+        trashed = trash / f"{name}-{uuid.uuid4().hex[:8]}"
+        run.rename(trashed)
+        self.progress.pop(name, None)
         if self.run == run:
             self.run = None
             self.count = 0
@@ -536,10 +636,25 @@ class Survey:
             self.locator_key = None
         self.version += 1
         self.message = f"Moved {name} to survey trash"
+        return trashed.name
+
+    def restore(self, trashed):
+        """Take a walk back out of the trash."""
+        folder = self.root/".trash"/str(trashed)
+        name = str(trashed)[:-9]
+        if not re.fullmatch(r"[A-Za-z0-9_.\-]+-[0-9a-f]{8}", str(trashed)) or not (folder/"timestamps.csv").is_file():
+            raise ValueError("That walk is no longer in the trash.")
+        if (self.root/name).exists():
+            raise ValueError("A walk with that name is already there.")
+        folder.rename(self.root/name)
+        self.version += 1
+        self.message = f"Took {name} back from the trash"
 
     def load(self, name):
-        if self.log or self.busy or name not in self.runs():
-            raise ValueError("Select a saved walk after the current run finishes.")
+        if self.log:
+            raise ValueError("Finish the recording to open another room.")
+        if name not in self.runs():
+            raise ValueError("Select a saved walk.")
         self.run = self.root / name
         self.keys = []
         self.count = 0
@@ -555,10 +670,16 @@ class Survey:
         ref = self.run/"reference.json"
         self.refs = json.loads(ref.read_text()) if ref.exists() else {}
         self.version += 1
-        self.message = "Opened saved walk"
+        self.message = (self.progress.get(name) or {}).get("message", "") if self.working(self.run) else "Opened saved walk"
 
     def state(self):
         fresh = bool(self.latest and time.monotonic()-self.arrival < 3)
+        following = None
+        if self.log:
+            f = self.following
+            following = dict(state="starting") if not f else dict(
+                {k: v for k, v in f.items() if k not in ("lost", "since")}, state="lost" if f["lost"] else "following",
+                seconds=round(time.monotonic()-f["since"], 1))
         elapsed = (self.range_stats[-1][0]-self.range_stats[0][0])*1e-9 if len(self.range_stats)>1 else 0
         return dict(connection=self.connection, fresh=fresh,
                     tofHz=round((len(self.range_stats)-1)/elapsed,1) if fresh and elapsed else None,
@@ -568,11 +689,13 @@ class Survey:
                     tofRaw=self.tof[-1] if self.tof and self.tof[-1] >= 0 else None,
                     fps=round(self.rate,1), recording=bool(self.log), run=self.run.name if self.run else None,
                     frames=self.count, keys=len(self.keys), busy=self.busy, message=self.message,
+                    seconds=round((self.stamp-self.recording_from)/1e6, 1) if self.log and self.recording_from else 0,
+                    following=following, firstMap=self.device["live_first_build"],
                     hasPreviousMap=bool(self.run and (self.run/"previous-photo-map.json").is_file()),
                     buildingWalks=([self.building.name] if self.building else []) +
                                   [job[0].name for job in self.build_queue],
                     camera=[self.device["camera_width"], self.device["camera_height"]],
-                    version=self.version, refs=self.refs, samples=len(self.samples), calibrated=self.calib.exists(),
+                    version=self.version, notesVersion=self.notes_version, refs=self.refs, samples=len(self.samples), calibrated=self.calib.exists(),
                     hasMap=bool(self.run and (self.run/"survey.json").exists()),
                     droneFixes=self.fix_state())
 
@@ -617,10 +740,22 @@ class Survey:
         self.fix_walk = self.run.name
         self.message = f"Fixes to the drone: its pictures placed in {self.run.name}'s map"
 
+    def place(self, run, version, jpeg, minimum):
+        """Where on a walk's saved map a picture was taken."""
+        with self.locator_lock:
+            key = (run,version)
+            if self.locator_key != key:
+                model = json.loads((run/"survey.json").read_text())
+                if not model.get("feature_index"):
+                    raise ValueError("Use Rebuild to index this older walk.")
+                self.locator = Locator(run, model)
+                self.locator_key = key
+            return self.locator.locate(jpeg, minimum)
+
     def locate(self, body):
         with self.lock:
             run = self.run
-            if not run or self.busy or self.log or not (run/"survey.json").exists():
+            if not run or self.working(run) or self.log or not (run/"survey.json").exists():
                 raise ValueError("Open a finished reference walk first.")
             if body.get("run") != run.name:
                 raise ValueError("Reference walk changed.")
@@ -638,15 +773,7 @@ class Survey:
                 jpeg = (run/"frames"/f"{frame:07}.jpg").read_bytes()
             else:
                 raise ValueError("Choose live camera or replay.")
-        with self.locator_lock:
-            key = (run,version)
-            if self.locator_key != key:
-                model = json.loads((run/"survey.json").read_text())
-                if not model.get("feature_index"):
-                    raise ValueError("Use Rebuild to index this older walk.")
-                self.locator = Locator(run, model)
-                self.locator_key = key
-            result = self.locator.locate(jpeg,max(8,min(100,int(body.get("minimum",12)))))
+        result = self.place(run, version, jpeg, max(8,min(100,int(body.get("minimum",12)))))
         return dict(result,run=run.name,version=version,source=source,stamp=stamp,
                     image=base64.b64encode(jpeg).decode())
 
@@ -673,9 +800,29 @@ class Survey:
             if proc.returncode:
                 raise ValueError(proc.stderr.decode(errors="replace").strip().splitlines()[-1] if proc.stderr else "Range probe failed")
             return json.loads(proc.stdout)
+        extra = {}
         with self.lock:
             if action == "connect":
                 self.connect()
+            elif action == "rename":
+                rooms.rename(self.saved_walk(body["name"]), body.get("title"))
+                self.changed()
+            elif action == "restore":
+                self.restore(body["trashed"])
+            elif action == "level":
+                run = self.finished_walk(body["name"])
+                rooms.set_level(run, (self.model(run) or {}).get("feature_index"), body.get("rotation"))
+                self.changed()
+            elif action == "world-sent":
+                run = self.saved_walk(body["name"])
+                rooms.note(run, world=(self.model(run) or {}).get("feature_index"))
+                self.changed()
+            elif action == "build-result":
+                run = self.finished_walk(body["name"])
+                preset = next((p for p in list_presets(self.presets) if p["name"] == body.get("preset")), None)
+                if not preset or not preset.get("result"):
+                    raise ValueError("Unknown result.")
+                self.rooms.builder.start(run, preset)
             elif action == "disconnect":
                 if self.log:
                     self.stop()
@@ -687,15 +834,17 @@ class Survey:
                 self.start(body.get("level"))
             elif action == "stop":
                 self.stop()
-            elif action in ("A","B"):
+            elif action in ("A","B","metres"):
                 self.mark(action,float(body.get("metres") or 0))
+            elif action == "cancel-marks":
+                self.mark("cancel")
             elif action == "load":
                 self.load(body["name"])
             elif action == "delete":
-                self.delete(body["name"])
+                extra["trashed"] = self.delete(body["name"])
             elif action == "replay-baseline":
-                if self.busy or self.log or not self.run or self.run.name != body.get("run"):
-                    raise ValueError("Select a finished walk first.")
+                if self.log or not self.run or self.run.name != body.get("run") or self.working(self.run):
+                    raise ValueError("Wait for this walk to finish.")
                 model = json.loads((self.run/"survey.json").read_bytes())
                 positions = {p["frame"]: np.asarray(p["xyz"]) for p in model["poses"]}
                 a, b = body.get("A"), body.get("B")
@@ -764,7 +913,7 @@ class Survey:
                 self.message = f"Calibration saved · {calibration['rms_px']:.2f} px RMS"
             else:
                 raise ValueError("Unknown command")
-            return self.state()
+            return dict(self.state(), **extra)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -849,7 +998,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(b"Local dashboard required", "text/plain", 403)
         url = urlsplit(self.path)
         path = url.path
-        files = {"/":"index.html","/index.html":"index.html","/api.js":"api.js","/look.js":"look.js","/replay-path.js":"replay-path.js","/target.html":"target.html","/ui.js":"ui.js","/pipeline-data.js":"pipeline-data.js","/graph.js":"graph.js","/gaussian-mesh-view.js":"gaussian-mesh-view.js","/gaussian-view.js":"gaussian-view.js","/depth-worker.js":"depth-worker.js","/ui.css":"ui.css","/target":"target.html"}
+        files = {"/":"index.html","/index.html":"index.html","/api.js":"api.js","/app.js":"app.js","/look.js":"look.js","/replay-path.js":"replay-path.js","/target.html":"target.html","/ui.js":"ui.js","/pipeline-data.js":"pipeline-data.js","/graph.js":"graph.js","/gaussian-mesh-view.js":"gaussian-mesh-view.js","/gaussian-view.js":"gaussian-view.js","/depth-worker.js":"depth-worker.js","/ui.css":"ui.css","/target":"target.html"}
         if path in files:
             p = HERE / files[path]
             return self.send(p.read_bytes(), {".html":"text/html; charset=utf-8",".css":"text/css",".js":"text/javascript"}[p.suffix])
@@ -893,7 +1042,7 @@ class Handler(BaseHTTPRequestHandler):
                     evidence = saved_range_evidence(run, model, root/chosen/"mesh.ply")
                     return self.send(json.dumps(evidence, allow_nan=False).encode(), "application/json")
                 except FileNotFoundError:
-                    return self.send(b"Extract the Gaussian mesh first.", "text/plain", 404)
+                    return self.send(b"Build Mesh first.", "text/plain", 404)
                 except (ValueError, KeyError, OSError, ImportError) as exc:
                     return self.send(str(exc).encode(), "text/plain", 400)
             if allowed:
@@ -997,6 +1146,17 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,OSError,KeyError):
                     pass
             return self.send(b"Depth view unavailable","text/plain",404)
+        if path == "/rooms":
+            return self.send(json.dumps(survey.rooms.list(list_presets(survey.presets)), allow_nan=False).encode(),
+                             "application/json")
+        if path == "/photo.jpg":
+            name = parse_qs(url.query).get("run", [""])[0]
+            if name in survey.runs():
+                run = survey.root/name
+                chosen = rooms.photo(run, survey.model(run))
+                if chosen:
+                    return self.send(chosen.read_bytes(), "image/jpeg")
+            return self.send(b"No photo", "text/plain", 404)
         if path == "/walk.zip":
             return self.download_walk(parse_qs(url.query).get("run", [""])[0])
         if path in ("/timeline", "/recording-tables", "/sensor-settings", "/recorded.jpg"):
@@ -1028,10 +1188,15 @@ class Handler(BaseHTTPRequestHandler):
                 data, mime, code = json.dumps(survey.runs()).encode(), "application/json", 200
             elif path == "/preview.jpg" and survey.latest:
                 data, mime, code = survey.latest, "image/jpeg", 200
+            elif path == "/followed.jpg" and survey.follower and survey.follower.last_picture:
+                data, mime, code = survey.follower.last_picture, "image/jpeg", 200
             elif path == "/survey.json" and survey.run and (survey.run/"survey.json").exists():
                 model = json.loads((survey.run/"survey.json").read_bytes())
                 model.pop("submaps", None)
                 model.pop("components", None)
+                if "download" not in parse_qs(url.query):
+                    model["map_settings"] = operators.map_settings(model)
+                    model["level_by_hand"] = (rooms.notes(survey.run).get("level") or {}).get(model.get("feature_index"))
                 data, mime, code = json.dumps(model).encode(), "application/json", 200
                 if "download" in parse_qs(url.query):
                     filename = "room-survey.json"

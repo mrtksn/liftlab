@@ -1,94 +1,200 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Room survey · LiftLab</title>
+<title>Room Survey · LiftLab</title>
 <link rel="icon" href="../favicon.ico" sizes="any">
 <link rel="icon" href="../img/mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
-<link rel="stylesheet" href="../css/tokens.css"><link rel="stylesheet" href="../css/base.css"><link rel="stylesheet" href="../css/components.css">
-<link rel="stylesheet" href="ui.css"></head><body>
-<header><a class="brand" href="../index.html" aria-label="LiftLab"><svg class="ui-logo" viewBox="0 0 857 211" aria-hidden="true"><path fill-rule="evenodd" d="M0 207V15A15 15 0 0 1 15 0H35V175H120V207ZM146 207V67A15 15 0 0 1 161 52H181V207ZM146 35V15A15 15 0 0 1 161 0H181V35ZM220 207V83H198V67A15 15 0 0 1 213 52H220V47C220 16 237 0 268 0H293V31H273C260 31 255 36 255 48V52H316V25A15 15 0 0 1 331 10H351V52H388V83H351V154C351 170 357 176 371 176H388V207H365C332 207 316 191 316 158V83H255V207ZM414 207V15A15 15 0 0 1 429 0H449V175H534V207ZM555 91C563 62 587 47 619 47C663 47 685 67 685 109V207H655V187C643 203 626 211 602 211C569 211 549 192 549 163C549 135 567 121 600 114C617 110 633 108 652 105C651 87 640 79 620 79C607 79 599 82 592 89C586 95 580 98 573 96ZM652 133C635 136 621 138 609 141C591 145 583 152 583 163C583 176 592 184 609 184C635 184 652 167 652 143ZM712 207V15A15 15 0 0 1 727 0H747V61C757 52 770 47 786 47C830 47 857 83 857 129C857 175 830 211 786 211C769 211 756 206 743 194V207ZM782 79C756 79 743 98 743 129C743 160 756 180 782 180C807 180 822 160 822 129C822 98 807 79 782 79Z"/></svg></a><span class="divider"></span>Perception <span class="status" id="connection">Connecting to dashboard…</span></header>
-<main><div class="heading"><div><h1>Room survey</h1><p>Handheld fisheye mapping</p></div><div class="capture-controls"><div class="controls"><button id="connect">Connect camera</button><button id="record" class="primary" aria-describedby="recordStatus" disabled>Start walk</button><button id="cameraMode" disabled>Review walk</button><button id="droneFixes" disabled title="The drone's pictures, live, placed in the opened walk's map: where it is, sent to its navigation (mapfix)">Fixes to the drone</button></div><p class="hint" id="droneFixesStatus" role="status"></p><details id="levelSetup"><summary>Survey leveling</summary><label><input id="levelStart" type="checkbox"> Start on a level surface</label>
-<div id="mountAngles" hidden><label>Camera pitch down (°) <input id="mountPitch" type="number" min="-180" max="180" step="any" required></label> <label>Camera roll (°) <input id="mountRoll" type="number" min="-180" max="180" step="any" value="0" required></label><p>Set the measured mount angles and hold the airframe level for the first two seconds.</p></div></details><details id="deviceSetup"><summary>Device and recording</summary><div id="deviceForm"></div></details><p id="recordStatus" role="status">Checking camera…</p></div></div>
-<div id="error" role="alert"></div>
-<p id="captureWarning" class="muted" hidden>Live IMU unavailable. A new walk will have gaps in its motion log.</p>
-<section class="walkbar"><div class="controls"><select id="runs" aria-label="Saved walks"></select><button id="load">Open walk</button><button id="archive" disabled>Download walk ZIP</button><button id="deleteWalk" disabled>Delete walk…</button><a id="download" href="" download="room-survey.json" hidden>Map JSON for LiftLab ↓</a></div></section>
-<section id="replayPanel" class="replay" hidden>
-<div class="controls replayhead"><h2>Walk replay</h2><button id="play">Play</button><button id="first" aria-label="Go to start">Start</button><button id="last" aria-label="Go to finish">Finish</button><output id="frameNo"></output></div>
-<label class="timeline-label" for="timeline">Recording time</label><input type="range" id="timeline" min="0" value="0" step="1">
-<canvas id="timelinePlot" aria-label="Recorded time, mapped poses, and estimated path gaps"></canvas><p id="timelineKey" class="hint"></p>
-<div class="controls gap-tools"><span id="timelineStatus" class="muted"></span><label id="gapPicker" hidden>Unmapped stretch <select id="gaps"><option value="">Jump to a gap</option></select></label><button id="inspectGap" hidden>Check landmark matches</button></div>
-<p id="gapEvidence" class="muted" role="status" hidden></p>
+<link rel="stylesheet" href="../css/tokens.css?v=566df07344"><link rel="stylesheet" href="../css/base.css?v=f8e028b3d1"><link rel="stylesheet" href="../css/components.css?v=15df0b5760">
+<link rel="stylesheet" href="ui.css?v=167e137689"></head><body data-screen="start">
+<!-- Three screens (app.js): Rooms, Record, Room. Pipeline is the room with its editor open; Setup is a sheet over any. -->
+<header id="bar">
+  <button type="button" id="barBack" class="ui-link" hidden></button>
+  <h1 id="barTitle">Room Survey</h1>
+  <span id="barMeta" class="ui-label"></span>
+  <span class="bar-gap"></span>
+  <button type="button" id="barRecording" class="ui-chip" hidden><i class="ui-dot bad"></i><span id="barTime"></span></button>
+  <button type="button" id="barCamera" class="ui-chip"><i class="ui-dot"></i><span>Camera off</span></button>
+  <button type="button" id="barSetup" class="btn sm">Setup</button>
+  <button type="button" id="barClose" class="btn sm" hidden>Close</button>
+</header>
+<div id="error" role="alert" hidden><span></span><button type="button" class="ui-link" aria-label="Dismiss">✕</button></div>
 
+<main>
+<section id="offlineScreen" aria-labelledby="offlineTitle">
+  <h2 id="offlineTitle">Start the survey server</h2>
+  <p>It runs the camera and the processing on this computer. Open <code>survey/Room Survey.command</code>, or in a terminal:</p>
+  <div class="command"><pre class="ui-output" id="offlineCommand">cd survey &amp;&amp; ../.venv/bin/python server.py</pre><button type="button" class="btn sm" id="offlineCopy">Copy</button></div>
+  <p class="hint" role="status"><i class="waiting"></i> <span id="offlineSay"></span></p>
+  <details class="fold sub"><summary>It is running</summary><p class="hint" id="offlineWhy"></p><button type="button" class="btn sm" id="offlineAddress">Server address</button></details>
 </section>
-<section class="replay frames-section"><details id="framesStep"><summary>Frames <small id="sourceSummary"></small></summary><div class="controls map-controls"></div><div id="frameStage"><section id="cameraPanel"><div class="panelhead"><h2 id="cameraTitle">Camera</h2><span id="rate">Camera</span></div><div id="frameControls" class="map-controls" hidden><label hidden><span id="leftSourceLabel">Preview</span> <select id="frameMethod"><option value="photo">Recorded photo</option><option value="anything">Depth Anything V2</option><option value="apple">Apple Depth Pro 2</option><option value="lingbot">LingBot-Map depth</option><option value="gaussian">Gaussian rendered depth</option></select></label> <label><input type="checkbox" id="compareFrames"> Compare</label> <label id="rightChoice" hidden>Right <select id="rightSource"></select></label> <button id="buildFrameDepth" type="button" hidden>Generate all frames</button><small id="frameDepthStatus"></small><small id="depthTiming"></small><details id="profilePanel"><summary>Processing times</summary><div id="timingTable"></div></details></div><div class="imagebox"><div id="comparisonRight" hidden><img id="rightPhoto" crossorigin="anonymous" alt="Right comparison frame"><span id="rightMissing" hidden>Right frame unavailable</span></div><input type="range" id="wipe" min="0" max="100" value="50" aria-label="Comparison divider" hidden><span id="wipeLine" hidden aria-hidden="true"></span><span id="depthMissing" hidden>Depth unavailable for this frame</span><img id="replayImage" crossorigin="anonymous" alt="Recorded camera frame" hidden><img id="preview" crossorigin="anonymous" alt="Live fisheye camera preview" hidden><span id="cameraempty">Waiting for the Pi camera</span></div></section>
-</div></details></section>
-<section id="pipeline" class="replay">
-<div class="controls replayhead"><h2>Processing pipeline</h2><label>Preset <select id="pipelinePreset"></select></label><input id="presetName" aria-label="Preset name" placeholder="Preset name" maxlength="64"><button id="savePreset">Save preset</button><button id="deletePreset" hidden>Delete preset</button><button id="runPipeline" class="primary" disabled>Run to node</button><small id="pipelineProgress" role="status"></small><small id="presetStatus"></small></div>
-<p id="presetDescription" class="muted"></p>
-<div id="presetControls" class="node-settings" hidden></div>
-<div class="node-scroll" tabindex="0" aria-label="Processing graph"><div id="nodeBoard"><svg id="nodeWires" aria-hidden="true"></svg><div id="nodeCards"></div></div></div>
-<div id="nodeInspector" class="controls"><strong id="nodeTitle"></strong><small id="nodeOp" class="muted"></small><label id="appendLabel">Add after this <select id="nodeType"></select></label><button id="addNode">Add node</button><button id="undoGraph" disabled>Undo</button><button id="removeNode">Remove node</button></div>
-<p id="nodeDescription" class="muted"></p>
-<div class="node-ports"><div id="nodeWiring"></div><div id="nodeOutputs"></div></div>
-<div id="nodeSettings" class="node-settings" hidden></div>
-<details id="sourcePanel"><summary>Source code <small class="muted">what this node runs, read-only</small></summary><div id="sourceList"></div></details>
-<details id="codePanel"><summary>Node code</summary>
-<div class="controls" id="codeControls"><label>Name <input id="codeTitle" maxlength="64"></label><label>Output type <select id="codeOut"></select></label></div>
-<label><input type="checkbox" id="bindReplay"> Pass walk replay cursor to this node</label> <small id="codeCursor"></small><pre id="codeSchema"></pre><textarea id="nodeProgram" rows="9" spellcheck="false" aria-label="Node JavaScript"></textarea>
-<div class="controls"><small>Run the draft, or select an expression to inspect it. Use console.log() for local variables.</small><button id="codeRun" type="button">Run code</button><button id="codeApply" type="button">Apply code</button><span role="status" id="codeMessage"></span></div><div id="codeConsole" aria-live="polite" style="white-space:pre-wrap;max-height:24em;overflow:auto" hidden></div></details>
-<details id="controlsPanel"><summary>Controls as JSON</summary><p class="muted">This node's controls override the operator's by key (label, default, min, max, options, help, hidden); code and viewer nodes can add their own. Preset controls are shared variables: bind a node setting to one with {"var": "key"}, or use a control of kind "button" with "run": node id.</p>
-<label>This node <textarea id="controlsJson" rows="6" spellcheck="false"></textarea></label><label>Preset <textarea id="presetControlsJson" rows="6" spellcheck="false"></textarea></label>
-<div class="controls"><button id="applyControls" type="button">Apply controls</button><small id="controlsMessage" role="status"></small></div></details>
-<details id="runTrace" hidden><summary>Last run</summary><pre id="runTraceData"></pre></details>
-<div id="typePanels" class="map-controls" hidden><div id="gaussianPanel" class="map-controls" hidden>
-  <div class="controls">
-  <a id="gaussianDownload" hidden>Download PLY</a></div>
-  <p id="gaussianStatus" class="muted" role="status"></p>
-  <label><input type="checkbox" id="tofEvidenceToggle"> Show ToF evidence</label>
-  <div id="tofEvidencePanel" hidden>
-    <p id="tofEvidenceStatus" class="muted" role="status"></p>
-    <div id="tofEvidenceControls" class="controls" hidden>
-      <label>Rays <select id="tofRayFilter"><option value="validation">Validation readings</option><option value="miss">Validation misses</option><option value="all">All paired readings</option></select></label>
-      <label>Replay frame <select id="tofRayFrame"></select></label>
-      <button id="tofPrev" type="button">Previous reading</button><button id="tofNext" type="button">Next reading</button>
-    </div>
-    <small id="tofRayDetail"></small>
+
+<section id="roomsScreen" aria-labelledby="roomsTitle">
+  <div class="rooms-head"><h2 id="roomsTitle">Rooms</h2><button type="button" class="btn primary" id="newSurvey">New survey</button></div>
+  <p id="roomsEmpty" hidden>Walk a room with the camera and it becomes a 3D map here.</p>
+  <div id="roomCards"></div>
+</section>
+
+<section id="recordScreen" aria-label="Record">
+  <div class="record-photo">
+    <img id="preview" crossorigin="anonymous" alt="Live camera" hidden><canvas id="previewMarks" aria-hidden="true"></canvas>
+    <div id="cameraWait" role="status"><strong></strong><span></span><button type="button" class="btn sm" hidden>Setup</button></div>
+    <div id="lost" role="alert" hidden><img id="lostView" crossorigin="anonymous" alt="The last view that matched"><div><strong>Lost</strong><span>Walk back until you see this again</span></div></div>
   </div>
-  
-  <details id="gaussianEval" hidden><summary>Compare withheld images</summary><label>Frame <select id="gaussianTestFrame"></select></label>
-    <div class="controls"><figure><img width="192" id="gaussianPhoto" crossorigin="anonymous" alt="Rectified recording"><figcaption>Recorded</figcaption></figure>
-    <figure><img width="192" id="gaussianRender" crossorigin="anonymous" alt="Gaussian rendering"><figcaption>Rendered</figcaption></figure></div>
-  </details>
-</div><details id="clearancePanel"><summary>Walk clearance</summary>
-    <p id="clearanceStatus" class="muted" role="status"></p>
-    
-    <div id="clearanceControls" hidden>
-      <div class="controls">
-        <label>Body radius (cm) <input type="number" min="1" max="200" step="any" value="15" id="bodyRadius"></label>
-        <label>Extra margin (cm) <input type="number" min="0" max="100" step="any" value="5" id="clearanceMargin"></label>
+  <div class="record-side">
+    <div class="record-map"><div class="side-head"><span class="ui-label">Live map</span><span id="followState" role="status"></span></div><div id="liveMapSlot"></div></div>
+    <div id="checks" aria-label="Checks"></div>
+  </div>
+  <div class="record-bar">
+    <div class="record-now"><span id="recordNow" role="timer"></span><label class="check" id="levelStartRow" title="Set the drone on a level surface and keep it still for the first two seconds"><input id="levelStart" type="checkbox"> Start on a level surface</label></div>
+    <button type="button" id="record" class="btn primary" disabled>Record</button>
+    <div class="record-mark" id="markDistance"></div>
+  </div>
+</section>
+
+<section id="roomScreen" aria-label="Room">
+  <div id="pipeline" aria-label="Pipeline">
+    <div class="controls"><label>Preset <select id="pipelinePreset"></select></label><input id="presetName" aria-label="Preset name" placeholder="Preset name" maxlength="64"><button id="savePreset">Save preset</button><button id="deletePreset" hidden>Delete preset</button><button id="runPipeline" class="primary" disabled>Run to node</button></div>
+    <p id="pipelineSay" class="hint"><span id="pipelineProgress" role="status"></span> <span id="presetStatus" role="status"></span></p>
+    <p id="presetDescription" class="muted"></p>
+    <div id="presetControls" class="node-settings" hidden></div>
+    <div class="node-scroll" tabindex="0" aria-label="Processing graph"><div id="nodeBoard"><svg id="nodeWires" aria-hidden="true"></svg><div id="nodeCards"></div></div></div>
+    <div id="nodeInspector" class="controls"><strong id="nodeTitle"></strong><small id="nodeOp" class="muted"></small><label id="appendLabel">Add after this <select id="nodeType"></select></label><button id="addNode">Add node</button><button id="undoGraph" disabled>Undo</button><button id="removeNode">Remove node</button></div>
+    <p id="nodeDescription" class="muted"></p>
+    <div class="node-ports"><div id="nodeWiring"></div><div id="nodeOutputs"></div></div>
+    <div id="nodeSettings" class="node-settings" hidden></div>
+    <details id="sourcePanel" class="fold"><summary>Source code <small>what this node runs, read-only</small></summary><div id="sourceList"></div></details>
+    <details id="codePanel" class="fold"><summary>Node code</summary>
+      <div class="controls" id="codeControls"><label>Name <input id="codeTitle" maxlength="64"></label><label>Output type <select id="codeOut"></select></label></div>
+      <label><input type="checkbox" id="bindReplay"> Pass the timeline's cursor to this node</label> <small id="codeCursor"></small><pre id="codeSchema" class="ui-output"></pre><textarea id="nodeProgram" class="code" rows="9" spellcheck="false" aria-label="Node JavaScript"></textarea>
+      <div class="controls"><small>Run the draft, or select an expression to inspect it. Use console.log() for local variables.</small><button id="codeRun" type="button">Run code</button><button id="codeApply" type="button">Apply code</button><span role="status" id="codeMessage"></span></div><div id="codeConsole" aria-live="polite" hidden></div></details>
+    <details id="controlsPanel" class="fold"><summary>Controls as JSON</summary><p class="muted">This node's controls override the operator's by key (label, default, min, max, options, help, hidden); code and viewer nodes can add their own. Preset controls are shared variables: bind a node setting to one with {"var": "key"}, or use a control of kind "button" with "run": node id.</p>
+      <label>This node <textarea id="controlsJson" class="code" rows="6" spellcheck="false"></textarea></label><label>Preset <textarea id="presetControlsJson" class="code" rows="6" spellcheck="false"></textarea></label>
+      <div class="controls"><button id="applyControls" type="button">Apply controls</button><small id="controlsMessage" role="status"></small></div></details>
+    <details id="runTrace" class="fold" hidden><summary>Last run</summary><pre id="runTraceData" class="ui-output"></pre></details>
+  </div>
+
+  <div id="stage">
+    <div class="stage-head"><strong id="viewerName"></strong> <span id="viewerOutput" class="ui-label" role="status"></span></div>
+    <div class="stage-view"><div id="viewerFrames" hidden></div>
+    <div id="roomMapSlot"><div id="mapViewport" class="mapbox">
+      <canvas id="map" aria-label="The room in 3D: drag to orbit, command and drag to pan, scroll to zoom"></canvas>
+      <iframe id="lingbotView" title="LingBot-Map reconstruction" hidden></iframe>
+      <div id="mapempty" role="status"></div>
+      <div class="view-tools"><div class="seg seg-sm" role="group" aria-label="View"><button type="button" id="viewOrbit" aria-pressed="true">Orbit</button><button type="button" id="viewCamera" aria-pressed="false">Camera</button></div></div>
+      <button type="button" id="inspectOpen" class="tog" aria-pressed="false" aria-controls="inspectPanel">Inspect</button>
+      <div id="viewNav" role="group" aria-label="Look from"><svg id="axisGizmo" viewBox="0 0 84 84" aria-label="Snap the view to an axis"></svg>
+        <div class="seg seg-xs" role="group" aria-label="Projection"><button type="button" id="persp" title="Perspective">Persp</button><button type="button" id="ortho" title="Orthographic">Ortho</button></div><button type="button" class="ui-link" id="resetView">Reset view</button></div>
+      <svg id="levelRings" viewBox="-100 -100 200 200" aria-label="Turn the room about each axis" hidden></svg>
+      <div id="levelTools" class="ui-float" hidden><span>Drag a ring until the floor is flat</span><div class="seg seg-xs" role="group" aria-label="Look from"><button type="button" id="levelFront">Front</button><button type="button" id="levelSide">Side</button></div><button id="levelUndo" type="button">Reset</button><button id="levelCancel" type="button">Cancel</button><button id="levelDone" type="button" class="primary">Done</button></div>
+      <button type="button" id="recenterDrone" hidden>Look ahead</button><span id="droneStatus" hidden></span><span id="mapHelp"></span>
+    </div></div>
+    <figure id="photoInset" hidden>
+      <div class="imagebox" id="imagebox"><div id="comparisonRight" hidden><img id="rightPhoto" crossorigin="anonymous" alt="Right side of the comparison"><span id="rightMissing" hidden>Not available</span></div><input type="range" id="wipe" min="0" max="100" value="50" aria-label="Comparison divider" hidden><span id="wipeLine" hidden aria-hidden="true"></span><span id="depthMissing" hidden>No depth for this photo</span><img id="replayImage" crossorigin="anonymous" alt="Recorded photo"></div>
+      <figcaption><span id="photoTime"></span><button type="button" class="ui-link" id="photoSize" aria-pressed="false">Larger</button></figcaption>
+    </figure></div>
+    <div id="replayPanel" hidden>
+      <button type="button" id="play" class="icon" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2l10 6-10 6z"/><path class="i-pause" d="M3 2h4v12H3zM9 2h4v12H9z"/></svg></button>
+      <div class="track"><canvas id="timelinePlot" aria-hidden="true"></canvas><input type="range" id="timeline" min="0" value="0" step="1" aria-label="Recording time"></div>
+      <output id="frameNo"></output>
+      <div class="timeline-foot"><div id="timelineKey"></div><button type="button" class="ui-link" id="nextGap" hidden>Next gap ›</button></div>
+    </div>
+  </div>
+
+  <aside id="roomPanel" aria-label="This room">
+    <section class="sec" id="nextStep" aria-live="polite"></section>
+    <section class="sec"><h2>Results</h2><div id="resultList"></div></section>
+    <section class="sec"><h2>Use</h2><div class="use-row"><button type="button" id="createWorld">Create world</button><div class="mb"><button type="button" id="downloads" aria-haspopup="menu" aria-expanded="false" class="mb-btn">Download <i class="mb-caret"></i></button></div></div><div id="worldSay" role="status" hidden></div></section>
+    <section class="sec"><h2>Fix</h2><div class="rows"><button type="button" class="row" id="fixSize"><span>Size</span><small></small></button><button type="button" class="row" id="fixLevel"><span>Level</span><small></small></button></div><p class="hint" id="levelSay" hidden></p></section>
+  </aside>
+
+  <aside id="sizePanel" aria-labelledby="sizeTitle" hidden>
+    <section class="sec"><h2 id="sizeTitle">Set the size</h2>
+      <p class="hint">Find two moments on the timeline where you know how far the camera moved, in a straight line.</p>
+      <div class="size-mark"><button type="button" id="sizeA">Mark one end</button><output id="sizeAt"></output></div>
+      <div class="size-mark"><button type="button" id="sizeB">Mark the other</button><output id="sizeBt"></output></div>
+      <label class="size-mark" id="sizeMetresRow">Metres apart <input id="sizeMetres" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
+      <p class="hint warn" id="sizeSay" role="status"></p>
+      <div class="use-row"><button type="button" class="primary" id="sizeSet">Set size</button><button type="button" id="sizeCancel">Cancel</button></div>
+      <p class="hint">The map is built again at its true size.</p></section>
+  </aside>
+
+  <aside id="inspectPanel" aria-label="Inspect" hidden>
+    <div class="side-head sec"><h2>Inspect</h2><button type="button" class="ui-link" id="inspectClose">Close</button></div>
+    <div class="folds">
+    <details class="fold" id="depthPanel"><summary>Photo and depth</summary>
+      <div class="field-row"><label for="frameMethod" id="leftSourceLabel">Show</label><select id="frameMethod"></select></div>
+      <label class="check"><input type="checkbox" id="compareFrames"> Compare with</label>
+      <div class="field-row" id="rightChoice" hidden><label for="rightSource">Right</label><select id="rightSource"></select></div>
+      <p class="hint" id="frameDepthStatus"></p><p class="hint" id="depthTiming"></p><button id="buildFrameDepth" type="button" hidden>Make depth for every photo</button>
+      <details class="fold sub" id="profilePanel"><summary>Processing times</summary><div id="timingTable"></div></details>
+    </details>
+    <details class="fold" id="gapsPanel"><summary>Gaps <small id="gapCount"></small></summary>
+      <p class="hint" id="timelineStatus"></p>
+      <div id="gapList" class="rows"></div>
+      <button id="inspectGap" type="button">Check this photo against the map</button><p id="gapEvidence" class="hint" role="status" hidden></p>
+    </details>
+    <details class="fold" id="posePanel"><summary>Find a photo in the map</summary>
+      <p class="hint">Green dots matched. The blue arrow in 3D is where the camera was.</p>
+      <div class="field-row"><label for="source">Photo</label><select id="source"><option value="replay">On the timeline</option><option value="live">Live camera</option></select></div>
+      <div class="field-row"><label for="minimum">Matches needed</label><input id="minimum" type="number" min="8" max="100" value="12"></div>
+      <div class="use-row"><button id="estimate" type="button">Find</button><button id="continuous" type="button">Keep finding</button></div>
+      <p id="tracking" class="hint" role="status"></p><canvas id="matches" hidden aria-label="The photo with its matches"></canvas>
+    </details>
+    <details class="fold" id="gaussianPanel" hidden><summary>Photoreal quality</summary>
+      <p id="gaussianStatus" class="hint" role="status"></p>
+      <div id="gaussianEval" hidden><div class="field-row"><label for="gaussianTestFrame">Photo kept out of training</label><select id="gaussianTestFrame"></select></div>
+        <div class="pair"><figure><img id="gaussianPhoto" crossorigin="anonymous" alt="Recorded"><figcaption>Recorded</figcaption></figure><figure><img id="gaussianRender" crossorigin="anonymous" alt="Rendered"><figcaption>Rendered</figcaption></figure></div></div>
+      <a id="gaussianDownload" hidden>Download PLY</a>
+    </details>
+    <details class="fold" id="tofEvidence" hidden><summary>Distance readings</summary>
+      <p id="tofEvidenceStatus" class="hint" role="status"></p>
+      <div id="tofEvidenceControls" hidden>
+        <div class="field-row"><label for="tofRayFilter">Rays</label><select id="tofRayFilter"><option value="validation">Validation readings</option><option value="miss">Validation misses</option><option value="all">All paired readings</option></select></div>
+        <div class="field-row"><label for="tofRayFrame">Photo</label><select id="tofRayFrame"></select></div>
+        <div class="use-row"><button id="tofPrev" type="button">Previous</button><button id="tofNext" type="button">Next</button></div></div>
+      <p class="hint" id="tofRayDetail"></p>
+    </details>
+    <details class="fold" id="clearancePanel" hidden><summary>Clearance</summary>
+      <p id="clearanceStatus" class="hint" role="status"></p>
+      <div id="clearanceControls" hidden>
+        <div class="field-row"><label for="bodyRadius">Body radius (cm)</label><input type="number" min="1" max="200" step="any" value="15" id="bodyRadius"></div>
+        <div class="field-row"><label for="clearanceMargin">Extra margin (cm)</label><input type="number" min="0" max="100" step="any" value="5" id="clearanceMargin"></div>
+        <p class="hint">From the camera to the farthest propeller tip or body part.</p>
+        <div id="clearanceTrack"><canvas id="clearancePlot" aria-hidden="true"></canvas><input type="range" min="0" step="1" value="0" id="clearanceSeek" aria-label="Clearance along the walk"></div>
+        <div id="clearanceCounts" class="controls"></div><p class="hint" id="clearanceReading"></p>
         <a id="clearanceGrid" download="clearance-grid.npz">Download grid</a>
       </div>
-      <p class="muted">Measure from the camera to the farthest propeller tip or body part. The test uses a sphere at each recorded position.</p>
-      <label for="clearanceSeek">Clearance along walk</label>
-      <div id="clearanceTrack"><canvas id="clearancePlot" aria-hidden="true"></canvas><input type="range" min="0" step="1" value="0" id="clearanceSeek"></div>
-      <div id="clearanceCounts" class="controls"></div><p id="clearanceReading"></p>
+    </details>
+    <details class="fold" id="lingbotPanel" hidden><summary>LingBot-Map</summary><p class="hint" id="lingbotStatus" role="status"></p><a id="lingbotCloud" download="cloud.ply" hidden>Download point cloud</a></details>
+    <details class="fold" id="drawnPanel" open><summary>What's drawn</summary>
+      <label class="check"><input type="checkbox" id="route" checked> The walk's path</label>
+      <label class="check" id="surfaceTimeControl" hidden><input type="checkbox" id="surfaceTime"> Only what was built by the timeline's photo</label>
+      <div id="balloonCutControl" class="field-row" hidden><label for="balloonCut">Cut from the top</label><input type="range" id="balloonCut" min="0" max="95" value="40" aria-valuetext="40 percent of the height"><output id="balloonCutValue" for="balloonCut">40%</output></div>
+      <div id="shownList" class="shown"></div>
+    </details>
+    <details class="fold" id="numbersPanel"><summary>Numbers</summary><dl class="kv" id="numbers"></dl></details>
     </div>
-  </details><div id="lingbotPanel" class="map-controls" hidden><span id="lingbotStatus" role="status"></span>
- <a id="lingbotCloud" download="cloud.ply" hidden>Download point cloud</a></div><div class="controls" id="balloonCutControl" hidden><label>Cut from top <input type="range" id="balloonCut" min="0" max="95" value="40" aria-valuetext="40 percent of balloon height"></label> <output id="balloonCutValue" for="balloonCut">40%</output></div></div>
+  </aside>
 </section>
-<div id="views" class="views"><section id="mapPanel"><div class="panelhead"><h2 id="viewerName">Reconstruction</h2><small id="viewerOutput" role="status"></small><div class="controls"><span id="units">Relative scale</span><button type="button" id="enlarge" aria-controls="views" aria-expanded="false">Enlarge</button><button type="button" id="sendWorld" class="primary" hidden disabled>Create world</button></div></div><p id="sendWorldSay" class="hint" role="status" hidden></p><div id="viewerFrames" hidden></div><div id="mapViewport" class="mapbox"><iframe id="lingbotView" title="LingBot-Map reconstruction" style="position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--viewport);z-index:1" hidden></iframe><div id="viewNav" aria-label="Reconstruction view controls" role="group" hidden>
-<svg id="axisGizmo" viewBox="0 0 84 84" aria-label="Snap view to a world axis"></svg>
-<div class="view-buttons"><button id="persp" title="Perspective projection">Persp</button><button id="ortho" title="Orthographic projection">Ortho</button><button id="top">Top</button><button id="front">Front</button><button id="side">Side</button><button id="iso">Iso</button></div></div><svg id="levelRings" viewBox="-100 -100 200 200" aria-label="Map orientation rotation rings" hidden></svg><div id="levelTools" hidden><span>Rotate map</span><button id="levelUndo" type="button">Reset correction</button><button id="levelDone" type="button">Done</button></div><canvas id="map" aria-label="Orbitable 3D landmarks and camera trajectory"></canvas><button type="button" id="recenterDrone" hidden>Re-center</button><span id="droneStatus" hidden></span><span id="mapempty">Landmarks appear after overlapping views register.</span></div><div class="legend"><span id="vertexKey" hidden>Surface vertices</span> <span id="mapHelp">Drag to orbit · ⌘ or ⌥ + drag to pan · scroll to zoom</span></div><div id="shownList" class="shown" aria-label="What the viewer shows" hidden></div><div class="controls map-controls"><label id="surfaceTimeControl" hidden><input type="checkbox" id="surfaceTime"> Follow replay</label><label><input type="checkbox" id="route" checked> Path</label><button id="editLevel" type="button" aria-pressed="false">Correct orientation</button><button id="droneView" type="button" aria-pressed="false" disabled>Drone view</button><span id="coverage"></span></div></section></div>
+</main>
 
-<div class="metrics"><div><small>Saved frames</small><strong id="frames">0</strong></div><div><small>Registered views</small><strong id="poses">—</strong></div><div><small>3D landmarks</small><strong id="points">—</strong></div><div><small>Reprojection error</small><strong id="residual">—</strong></div></div>
-<div class="progress" role="status"><b id="walk">No walk selected</b><span id="message">Ready</span></div>
-<details class="lab" id="posePanel"><summary>Pose estimation</summary>
-<p>Match a new view against the saved landmarks. The blue arrow shows the estimated camera direction. Green dots are matches accepted by the pose solver.</p>
-<div class="controls"><label>Image <select id="source"><option value="live">Live camera</option><option value="replay">Timeline frame</option></select></label><label>Minimum inliers <input id="minimum" type="number" min="8" max="100" value="12"></label><button id="estimate">Estimate pose</button><button id="continuous">Start tracking</button></div>
-
-<p id="tracking" role="status">Choose live tracking or inspect a recorded frame.</p><canvas id="matches" hidden aria-label="Analyzed image with accepted landmark matches"></canvas></details>
-<details><summary>TOF250 range probe</summary><p>Read one raw sample from the Pi header bus. Verify units against a measured wall distance before using readings for clearance.</p><div class="controls"><label>7-bit address <select id="address"></select></label><button id="range">Read sensor</button><output id="reading"></output></div></details>
-<details><summary>Metric scale</summary><p>During recording, mark two camera positions a measured distance apart. In replay, scrub to a mapped frame and mark A, then scrub to B, enter the measured straight-line separation in metres, and mark B to rebuild.</p><div class="controls"><button id="markA">Mark A</button><label>Separation (m) <input id="metres" type="number" min="0.01" step="0.01" placeholder="1.00"></label><button id="markB">Mark B</button><span id="refs"></span></div></details>
-<details><summary>Fisheye calibration <span id="lens"></span></summary><p>Open the target on a flat screen or print it. Keep the white margin visible. Collect at least 12 sharp views at different tilts, distances and positions, including the edges. You can also record now and rebuild after calibration.</p><div class="controls"><a id="targetLink" href="target.html" target="_blank">Open checkerboard ↗</a><button id="sample">Add board view</button><span id="samples">0 views</span><button id="calibrate">Fit lens</button><button id="reset">Clear samples</button></div></details>
-
-</main><script src="api.js"></script><script src="look.js"></script><script src="replay-path.js"></script><script src="gaussian-mesh-view.js"></script><script src="gaussian-view.js"></script><script src="pipeline-data.js"></script><script src="ui.js"></script><script src="graph.js"></script></body></html>
+<dialog id="setup" class="ui-dialog" aria-labelledby="setupTitle">
+  <div class="side-head"><h2 id="setupTitle">Setup</h2><button type="button" class="btn sm" id="setupClose">Close</button></div>
+  <p class="hint" id="setupSay" role="status"></p>
+  <div class="folds">
+  <details class="fold" id="setup-camera"><summary>Camera <small></small></summary><div class="use-row"><button type="button" id="connect">Connect</button><span class="hint" id="connectSay" role="status"></span></div><div data-groups="Connection,Camera"></div></details>
+  <details class="fold" id="setup-lens"><summary>Lens <small></small></summary>
+    <p class="hint">Without a calibration the map estimates the lens itself. To measure it, show the checkerboard to the camera: 12 or more sharp views, at different tilts and distances, out to the edges.</p>
+    <div class="use-row"><a class="btn sm" id="targetLink" target="_blank" rel="noopener">Open checkerboard ↗</a><button id="sample" type="button">Add this view</button><span id="samples" class="hint"></span></div>
+    <div class="use-row"><button id="calibrate" type="button">Fit the lens</button><button id="reset" type="button">Clear views</button></div><div data-groups="Calibration"></div></details>
+  <details class="fold" id="setup-sensors"><summary>Distance and motion <small></small></summary><div data-groups="Sensors"></div>
+    <div class="field-row"><label for="address">Read the distance sensor at</label><select id="address"></select><button id="range" type="button">Read</button></div><p class="hint" id="reading" role="status"></p></details>
+  <details class="fold" id="setup-mount"><summary>Mount angles <small></small></summary><p class="hint">How the camera sits on the drone, for walks that start on a level surface.</p>
+    <div class="field-row"><label for="mountPitch">Pitch down (°)</label><input id="mountPitch" type="number" min="-180" max="180" step="any"></div>
+    <div class="field-row"><label for="mountRoll">Roll (°)</label><input id="mountRoll" type="number" min="-180" max="180" step="any" value="0"></div></details>
+  <details class="fold" id="setup-map"><summary>Live map</summary><div data-groups="*"></div></details>
+  <details class="fold" id="setup-server"><summary>Survey server <small></small></summary><div class="field-row"><label for="serverAddress">Address</label><input id="serverAddress" type="text" spellcheck="false" autocomplete="off"></div><p class="hint" id="serverSay" role="status"></p><a class="btn sm" id="serverTab" target="_blank" rel="noopener" href="index.html" hidden>Open Room Survey in a tab ↗</a></details>
+  </div>
+</dialog>
+<div id="toast" class="ui-float" role="status" hidden><span></span><button type="button" class="ui-link"></button></div>
+<script src="api.js?v=f2bf3a5edf"></script><script src="look.js?v=99c4b9a164"></script><script src="replay-path.js?v=5795eb7715"></script><script src="gaussian-mesh-view.js?v=1f3530380a"></script><script src="gaussian-view.js?v=f9a3d2b84e"></script><script src="pipeline-data.js?v=a0da0d4d4f"></script><script src="ui.js?v=7aea310d2a"></script><script src="graph.js?v=6548f01f0e"></script><script src="app.js?v=4b5938e189"></script></body></html>

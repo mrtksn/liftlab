@@ -121,7 +121,7 @@ const floorMappingUI = (() => {
     } catch(e) { failed(s,e); }
     finally { s.busy=false;if (s===state) render(); }
   }
-  get('Connect').onclick=()=>document.getElementById('surveyWorkspace').click();
+  get('Connect').onclick=()=>openRoomSurvey({setup:'camera'});
   get('Refresh').onclick=()=>action('list');
   get('Start').onclick=()=>action('start');
   get('Save').onclick=()=>{pause(state);action('save');};

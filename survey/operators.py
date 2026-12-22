@@ -106,10 +106,12 @@ class Pending(Exception):
 
 
 class Context:
-    def __init__(self, survey, operator, body):
+    """One request. It runs on the open walk, or on the finished walk `run` when the server itself asks (rooms.py)."""
+
+    def __init__(self, survey, operator, body, run=None, model=None):
         self.survey, self.operator = survey, operator
-        self.run = survey.run
-        if not self.run or survey.log or body.get("run") != self.run.name:
+        self.run = run or survey.run
+        if not run and (not self.run or survey.log or body.get("run") != self.run.name):
             raise ValueError("Open a finished walk.")
         self.params = validate(operator["params"], body.get("params"))
         self.inputs = body.get("inputs") or {}
@@ -120,7 +122,7 @@ class Context:
             if not p.get("optional") and p["name"] not in self.inputs:
                 raise ValueError(f"Connect {p['name']} ({' or '.join(p['types'])}).")
         path = self.run / "survey.json"
-        self.model = json.loads(path.read_bytes()) if path.is_file() else None
+        self.model = model or (json.loads(path.read_bytes()) if path.is_file() else None)
 
     def ref(self, name):
         value = self.inputs.get(name)
@@ -136,7 +138,10 @@ class Context:
         return self.model
 
     def key(self):
-        return json.dumps([self.operator["id"], self.params, self.inputs], sort_keys=True, default=str)
+        return json.dumps([self.run.name, self.operator["id"], self.params, self.inputs], sort_keys=True, default=str)
+
+    def failure(self, otherwise):
+        return (self.survey.progress.get(self.run.name) or {}).get("message") or otherwise
 
     def start(self, message, target, *args):
         """Run a background job for this request, or report the result of the last one."""
@@ -149,10 +154,10 @@ class Context:
             jobs = survey.operator_jobs
             if jobs.pop(key, None) == "started":
                 # The job finished without producing this output.
-                raise ValueError(survey.message or f"{self.operator['label']} failed.")
+                raise ValueError(self.failure(f"{self.operator['label']} failed."))
             jobs[key] = "started"
             survey.building = self.run
-            survey.message = message
+            survey.say(self.run, message)
             threading.Thread(target=target, args=args, daemon=True).start()
         raise Pending(message)
 
@@ -164,13 +169,13 @@ class Context:
             if survey.busy or survey.build_queue:
                 raise Pending(survey.message)
             if survey.operator_jobs.pop(key, None) == "started":
-                raise ValueError(survey.message or "Camera map failed.")
+                raise ValueError(self.failure("Camera map failed."))
             survey.operator_jobs[key] = "started"
-            survey.schedule(streams, params)
+            survey.schedule(streams, params, self.run)
             if not survey.busy:
                 survey.operator_jobs.pop(key, None)
-                raise ValueError(survey.message)
-        raise Pending(survey.message)
+                raise ValueError(self.failure("Camera map failed."))
+        raise Pending(self.failure("Building the camera map"))
 
 
 def variant(params, schema):
@@ -201,12 +206,19 @@ STREAM_PARAMS = tuple(flag("stream_" + key, STREAM_LABELS[key], True, group="Inp
 CAMERA_KEYS = tuple(p["key"] for p in CAMERA_MAP_PARAMS)
 
 
+def map_settings(model):
+    """The camera-map parameters a saved map was built with."""
+    streams = model.get("streams", STREAMS)
+    return {**defaults(CAMERA_MAP_PARAMS), **(model.get("params") or {}),
+            **{p["key"]: p["key"].removeprefix("stream_") in streams for p in STREAM_PARAMS}}
+
+
 def run_camera_map(ctx):
     streams = ("camera",) + tuple(k for k in STREAMS if k != "camera" and ctx.params["stream_" + k])
     params = {k: ctx.params[k] for k in CAMERA_KEYS}
     model = ctx.model
     saved = {**defaults(CAMERA_MAP_PARAMS), **(model or {}).get("params", {})}
-    if model and model.get("feature_index") and sorted(model.get("streams", STREAMS)) == sorted(streams) and saved == params:
+    if model and not model.get("live") and model.get("feature_index") and sorted(model.get("streams", STREAMS)) == sorted(streams) and saved == params:
         return dict(map=dict(index=model["feature_index"], url=f"/survey.json?run={ctx.run.name}"))
     ctx.schedule_map(streams, params)
 
@@ -282,11 +294,13 @@ def surface_mesh_output(model, method, distance, extra=None):
 
 def run_landmark_surfaces(ctx):
     model, method, distance = ctx.map(), ctx.params["method"], ctx.params["distance_cm"]/100
+    if model["units"] != "m":                          # (a map without metres is saved with an empty mesh)
+        raise ValueError("Surface growth needs metric scale, and seed methods need landmark tracks.")
     extra = {"min_support": ctx.params["min_support"]} if method == cloud_planes.METHOD else {}
     done = surface_mesh_output(model, method, distance, extra)
     if done:
         return done
-    if model["units"] != "m" or (method != cloud_planes.METHOD and not model.get("landmark_views")):
+    if method != cloud_planes.METHOD and not model.get("landmark_views"):
         raise ValueError("Surface growth needs metric scale, and seed methods need landmark tracks.")
     ctx.start("Rebuilding surfaces from saved landmarks", ctx.survey.rebuild_surfaces, ctx.run, model, distance, method,
               {"min_support": ctx.params["min_support"]} if method == cloud_planes.METHOD else {})
@@ -313,6 +327,27 @@ def run_ai_planes(ctx):
               ai_surfaces.METHOD)
 
 
+# What an operator can't run without, checked before it is offered: {id, label, help}, or None when it can run.
+def needs_map(ctx):
+    if not ctx.model or not ctx.model.get("feature_index"):
+        return dict(id="map", label="Needs the map", help="Build the map first.")
+
+
+def needs_size(ctx):
+    if ctx.model and ctx.model["units"] != "m":
+        return dict(id="size", label="Needs the size", help="Surfaces grow a set distance from each point, so the "
+                                                             "room's true size has to be set first.")
+
+
+def needs_brush(ctx):
+    if not gaussian_map.brush_path():
+        return dict(id="brush", label="Needs Brush",
+                    help="Brush v0.3.0 trains it, and it isn't on this Mac. Put its brush_app in " +
+                         str(gaussian_map.BRUSH_CACHE.parent).replace(str(Path.home()), "~") +
+                         ", or set ROOM_SURVEY_BRUSH to where it is.",
+                    url="https://github.com/ArthurBrussee/brush/releases/tag/v0.3.0")
+
+
 GAUSSIAN_PARAMS = (number("steps", "Training steps", 1500, 50, 100000, kind="int"),
                    flag("dense_seed", "Seed from dense depth points", True,
                         help="Off: seed only from the sparse camera-map landmarks."))
@@ -329,8 +364,8 @@ def run_gaussian_map(ctx):
     suffix = variant(ctx.params, GAUSSIAN_PARAMS)
     root = gaussian_map.artifact_dir(ctx.run, index, suffix)
     if (root/"gaussians.ply").is_file():
-        return dict(splats=dict(url=artifact("/gaussian-artifact", ctx.run, index, "gaussians.ply", variant=suffix),
-                                format="splat-ply", index=index, variant=suffix))
+        url = artifact("/gaussian-artifact", ctx.run, index, "gaussians.ply", variant=suffix)
+        return dict(splats=dict(url=url, format="splat-ply", index=index, variant=suffix, download=[dict(kind="PLY", url=url)]))
     ctx.start(f"Training Gaussian splats for {ctx.params['steps']} steps on this Mac", ctx.survey.train_gaussians,
               ctx.run, ctx.model, root, ctx.params["steps"], ctx.params["dense_seed"])
 
@@ -367,6 +402,7 @@ def run_gaussian_mesh(ctx):
         mesh = dict(url=artifact("/gaussian-artifact", ctx.run, index, name + "/mesh.ply", variant=suffix),
                     report=artifact("/gaussian-artifact", ctx.run, index, name + "/report.json", variant=suffix),
                     format="mesh-ply", index=index, variant=suffix, mesh=name)
+        mesh["download"] = [dict(kind="PLY", url=mesh["url"])]
         scale = range_scale(report, ctx.model.get("units"))
         if scale:
             mesh["scale"] = scale
@@ -385,7 +421,9 @@ def run_clearance(ctx):
         index = ctx.model["feature_index"]
         return dict(clearance=dict(url=artifact("/gaussian-artifact", ctx.run, index, "clearance-v1/report.json",
                                                 variant=suffix, clearance=folder.name),
-                                   index=index, variant=suffix, clearance=folder.name))
+                                   index=index, variant=suffix, clearance=folder.name,
+                                   download=[dict(kind="grid, NPZ", url=artifact("/gaussian-artifact", ctx.run, index,
+                                                  "clearance-v1/grid.npz", variant=suffix, clearance=folder.name))]))
     ctx.start("Opening trained Gaussian splats", ctx.survey.build_gaussian_geometry, ctx.run, ctx.model, root, True,
               ctx.params)
 
@@ -545,7 +583,7 @@ OPERATORS = [
     dict(id="camera-map", label="Camera map", group="Mapping",
          inputs=[port("photos", "Recorded photos"), port("telemetry", "Telemetry", optional=True)],
          outputs=[port("map", "Camera map")], params=[*STREAM_PARAMS, *CAMERA_MAP_PARAMS],
-         run=run_camera_map, description="Structure from motion with COLMAP, levelled and scaled from the sensors."),
+         run=run_camera_map, keeps_map=True, description="Structure from motion with COLMAP, levelled and scaled from the sensors."),
     dict(id="depth", label="Estimate depth", group="Depth",
          inputs=[port("photos", "Recorded photos"), port("map", "Camera map")], outputs=[port("depth", "Depth frames")],
          params=[choice("model", "Depth model", DEPTH_MODELS)], run=run_depth,
@@ -567,7 +605,7 @@ OPERATORS = [
                         label_by=dict(param="method", labels={m.METHOD: m.DISTANCE_LABEL for m in SURFACE_MODULES})),
                  number("min_support", "Fewest landmarks per plane", cloud_planes.MIN_SUPPORT, 3, 10000, kind="int",
                         when=dict(param="method", values=[cloud_planes.METHOD]))],
-         run=run_landmark_surfaces, description="Surfaces grown from the camera map's landmarks. Needs metric scale."),
+         run=run_landmark_surfaces, needs=(needs_map, needs_size), description="Surfaces grown from the camera map's landmarks. Needs metric scale."),
     dict(id="ai-depth-planes", label=ai_surfaces.LABEL, group="Surfaces",
          inputs=[port("map", "Camera map"), port("photos", "Recorded photos")], outputs=[port("mesh", "Polygon mesh")],
          params=[number("distance_cm", ai_surfaces.DISTANCE_LABEL, 20, .1, 1000, "cm"),
@@ -587,6 +625,7 @@ OPERATORS = [
     dict(id="gaussian-map", label="Gaussian map", group="Gaussians",
          inputs=[port("map", "Camera map"), port("photos", "Recorded photos")],
          outputs=[port("splats", "Trained Gaussian map")], params=list(GAUSSIAN_PARAMS), run=run_gaussian_map,
+         needs=(needs_map, needs_brush),
          description="Brush trains 3D Gaussian splats from the registered photos."),
     dict(id="gaussian-mesh", label="Gaussian surface mesh", group="Gaussians",
          inputs=[port("splats", "Trained Gaussian map")], outputs=[port("mesh", "Polygon mesh")], params=list(_gaussian_mesh.PARAMS),
@@ -600,7 +639,7 @@ OPERATORS = [
          run=run_navigation_map,
          description="The walk's free and occupied space as the drone's map (map.dmp): merged into the drone's cells, "
                      "occupied wherever any part was."),
-    dict(id="send-to-drone", label="Send to the drone", group="Drone",
+    dict(id="send-to-drone", label="Send to the drone", group="Drone", hidden=True,   # (nothing on the drone reads it yet)
          inputs=[port("navmap", "Navigation map")], outputs=[port("answers", "JSON records")], params=list(_nav_map.SEND_PARAMS),
          run=run_send_to_drone,
          description="The map to the drone's Pi over the Wi-Fi (dfb_pi's command port), with the guard's radius and where "
@@ -703,16 +742,16 @@ def source_text(file, name=None):
 
 
 def catalog():
-    public = [{**{k: v for k, v in o.items() if k != "run"}, "sources": sources(o)} for o in OPERATORS]
+    public = [{**{k: v for k, v in o.items() if k not in ("run", "needs")}, "sources": sources(o)} for o in OPERATORS]
     depth = [dict(id=k, label=v, units=replay_depth.UNITS[k]) for k, v in replay_depth.LABELS.items()]
     return dict(operators=public, types=TYPES, compatible=COMPATIBLE, depth_methods=depth)
 
 
-def execute(survey, body):
+def execute(survey, body, run=None, model=None):
     operator = OPERATORS_BY_ID.get(body.get("op"))
     if not operator or "run" not in operator:
         raise ValueError("Unknown server operator.")
-    ctx = Context(survey, operator, body)
+    ctx = Context(survey, operator, body, run, model)
     try:
         result = operator["run"](ctx)
     except Pending as pending:

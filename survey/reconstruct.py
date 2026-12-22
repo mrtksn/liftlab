@@ -82,7 +82,20 @@ def build(run, names, report, *, recover=False, index=True, streams=STREAMS, par
         out = work / "models"
         out.mkdir()
         report("Solving camera positions and triangulating landmarks")
-        models = sfm.incremental_mapping(database, image_path, out, options)
+        placed, most = 0, 0
+
+        def started():
+            nonlocal placed
+            placed = 2
+
+        def another():                                  # (it may start over from another pair: the count never goes back)
+            nonlocal placed, most
+            placed += 1
+            if placed > most:
+                most = min(placed, len(names))
+                report(f"Placing views · {most}/{len(names)}")
+        models = sfm.incremental_mapping(database, image_path, out, options, initial_image_pair_callback=started,
+                                         next_image_callback=another)
         if not models:
             raise ValueError("No connected reconstruction yet. Move sideways past textured objects with overlapping views.")
         model = max(models.values(), key=lambda m: (m.num_reg_images(), m.num_points3D()))

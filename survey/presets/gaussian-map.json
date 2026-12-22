@@ -1,6 +1,11 @@
 {
  "name": "Gaussian map",
  "description": "Brush trains Gaussian splats from the registered photos.",
+ "result": {
+  "label": "Photoreal",
+  "about": "The room as it looks",
+  "order": 3
+ },
  "controls": [
   {
    "key": "steps",
@@ -32,6 +37,20 @@
     }
    },
    {
+    "id": "route",
+    "op": "replay-path",
+    "inputs": {
+     "poses": {
+      "node": "map",
+      "port": "map"
+     },
+     "frames": {
+      "node": "walk",
+      "port": "telemetry"
+     }
+    }
+   },
+   {
     "id": "splats",
     "op": "gaussian-map",
     "inputs": {
@@ -57,6 +76,10 @@
      {
       "node": "splats",
       "port": "splats"
+     },
+     {
+      "node": "route",
+      "port": "path"
      }
     ]
    }

@@ -2,7 +2,7 @@
 // LiftLab's look for the survey page: its tokens and components (../css/tokens.css, base.css, components.css; see
 // docs/ui-design-system.md) style the page, and this marks the controls the page makes, now and later, with the
 // component classes LiftLab's own UI.hydrate gives its controls (buttons as .btn.btn-sm, fields as .ui-control). Inside
-// LiftLab's Room Survey dialog the page drops its own header and follows LiftLab's theme (its data-theme), and
+// LiftLab's Room Survey dialog the page follows LiftLab's theme (its data-theme), and
 // tone(name) reads a theme colour for the canvases, redrawn when the theme changes.
 const tones=new Map();
 function tone(name){
@@ -24,8 +24,8 @@ function tone(name){
   }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',changed);
 
-  // Node cards and their eye toggles are drawn by the graph itself, not as buttons.
-  const own=n=>n.closest('.node-card,.node-visible');
+  // Buttons with a look of their own: node cards, rows, links, menu items, segments.
+  const own=n=>n.closest('.node-card,.seg')||n.matches('.ui-link,.ui-chip,.ui-menu-item,.row,.room-open');
   const mark=n=>{
     if(n.tagName==='BUTTON'){if(!own(n))n.classList.add('btn','sm','ui-button');}
     else if(/^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName))n.classList.add('ui-control');

@@ -242,6 +242,7 @@ async function createSurveyWorld(c,generation){
   const room={id:newObjId('o'),fileId:asset.fileId,name:asset.name,pos:[0,0,0],yaw:0,
     scale:asset.scale,units:asset.units,up:asset.up,detail:'medium',collision:partImport.hints.worldCollision,size,boxes:[]};
   let objects;
+  const made=partImport.hints.made;
   objGroup(room);
   try {
     showModel(room,base);
@@ -249,7 +250,7 @@ async function createSurveyWorld(c,generation){
     objects=worldObjectsSnapshot([room]);
   } finally { disposeObj(room); }
   partImportEnd();
-  try { await createWorld(room.name,objects,[rec]); }
+  try { await createWorld(room.name,objects,[rec]); made?.(); }
   catch(e){worldEditSay(e.message);mapSay(e.message);}
 }
 

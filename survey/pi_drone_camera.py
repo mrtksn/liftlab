@@ -1,4 +1,4 @@
-"""Sent over SSH to the drone's Pi, in place of pi_camera.py (Device and recording: the camera "The drone's downward
+"""Sent over SSH to the drone's Pi, in place of pi_camera.py (Setup: the camera "The drone's downward
 camera, while it flies"). stdout contains the same timestamped JPEG packets.
 
 The pictures come from the drone's own programs, which keep running: dfb_flow's (runner/pi/frame_out.h, its --frames

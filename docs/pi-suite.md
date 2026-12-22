@@ -174,7 +174,7 @@ as numbers (`runner/pi/flow_in.h`).
 
 With `--frames 14682` it also serves every tenth frame (`--frames-every`) as a small balanced colour picture, 320 × 240,
 to a reader on the Pi's own port 14682 (`runner/pi/frame_out.h`); `dfb_pi` sends each ToF reading to port 14683 (the IMU
-tap on 14681 is gone with the old flight stack). Room Survey records walks through these (Device and recording → Camera: the drone's
+tap on 14681 is gone with the old flight stack). Room Survey records walks through these (Setup → Camera: the drone's
 downward camera; `survey/pi_drone_camera.py`), so nothing on the drone stops for a survey. Nothing is made while no one
 reads; a reader costs about 15 % of a Pi Zero (compressing three pictures a second).
 

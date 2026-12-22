@@ -19,6 +19,12 @@ K = np.array([[FOCAL, 0, (WIDTH-1)/2], [0, FOCAL, (HEIGHT-1)/2], [0, 0, 1.]])
 BRUSH_CACHE = Path.home() / 'Library/Caches/RoomSurvey/brush-v0.3.0/brush_app'
 
 
+def brush_path(chosen=None):
+    """Where the Brush trainer is on this computer, else None."""
+    brush = chosen or os.getenv('ROOM_SURVEY_BRUSH') or shutil.which('brush_app') or str(BRUSH_CACHE)
+    return brush if Path(brush).is_file() else None
+
+
 def artifact_dir(run, index, variant=''):
     """Splats trained with non-default settings live beside the default ones."""
     return run / ('gaussian-v1-' + index_path(run,index).stem + (f'-{variant}' if variant else ''))
@@ -172,8 +178,8 @@ def prepare_brush(run, model, dest, dense_seed=True):
 def build(run, model, dest, brush=None, steps=1500, dense_seed=True):
     if dest.exists() or steps < 1:
         raise ValueError('Choose a new output directory and a positive training step count')
-    brush = brush or shutil.which('brush_app') or str(BRUSH_CACHE)
-    if not Path(brush).is_file():
+    brush = brush_path(brush)
+    if not brush:
         raise ValueError('Install Brush 0.3.0 or set ROOM_SURVEY_BRUSH')
     # Publish only complete training runs, including on cancellation or a failed GPU job.
     with tempfile.TemporaryDirectory(dir=dest.parent,prefix='.gaussian-') as tmp:

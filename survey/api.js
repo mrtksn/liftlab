@@ -4,7 +4,12 @@
 // ?companion=http://127.0.0.1:PORT. Only this computer's addresses are accepted, since the page shows and runs what
 // the companion sends.
 const API=(()=>{
-  const named=new URLSearchParams(location.search).get('companion');
+  let named=new URLSearchParams(location.search).get('companion');
+  // LiftLab's own copy of the page, opened by itself: the server LiftLab last used, else the default one.
+  if(!named&&/\/survey\/(index\.html)?$/.test(location.pathname)){
+    try{named=localStorage.getItem('liftlab.survey.companion');}catch{}
+    named||='http://127.0.0.1:8779';
+  }
   if(!named)return '';
   return companionOrigin(named)||'http://invalid.companion';
 })();

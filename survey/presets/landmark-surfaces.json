@@ -1,6 +1,12 @@
 {
  "name": "Landmark surfaces",
  "description": "Surfaces grown from the camera map's landmarks. Pick the method and distance here.",
+ "result": {
+  "label": "Surfaces",
+  "about": "The walls, the floor and the furniture, to collide with",
+  "order": 2,
+  "next": true
+ },
  "controls": [
   {
    "key": "method",
