@@ -554,13 +554,21 @@ function setTile(id, value, sub, tone, title) {
   setText(t.querySelector('.tv'), value); setText(t.querySelector('.ts'), sub);
   if (title != null && t.title !== title) t.title = title;
 }
+// The readouts, top left: a click on the word over them (Simulated, Real drone) folds them down to it, and back. Kept in this browser.
+const HUD_LS = 'liftlab.hud-folded';
+function hudFold(on) {
+  const tl = $('.hud-tl'), b = $('#hudFold'); if (on !== undefined) { tl.classList.toggle('is-folded', on); try { localStorage.setItem(HUD_LS, on ? '1' : ''); } catch (e) {} }
+  const folded = tl.classList.contains('is-folded'); b.setAttribute('aria-expanded', String(!folded)); b.title = `${(SRC[b.dataset.src] || [])[1] || ''} Click to ${folded ? 'show' : 'hide'} the readouts.`.trim();
+}
+{ let on = false; try { on = localStorage.getItem(HUD_LS) === '1'; } catch (e) {} if (on) $('.hud-tl').classList.add('is-folded'); hudFold(); }
+$('#hudFold').addEventListener('click', e => { hudFold(!$('.hud-tl').classList.contains('is-folded')); if (e.detail) e.currentTarget.blur(); });   // (a click doesn't keep the keyboard: Space still flies)
 function updateLive() {
   if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected) {
     setText($('#hudTime'), `t ${fleet.time.toFixed(1)} s · ${running ? 'running' : simPausedWord()} · ${fleet.drones.length} drones`);
     syncSp(); return;
   }
   renderDesignHud();
-  { const tag = $('.hud-src'), k = follow.on ? 'real' : 'sim'; if (tag.dataset.src !== k) { tag.dataset.src = k; tag.replaceChildren(srcTags([k])); } }   // (whose pose the view shows)
+  { const tag = $('.hud-src'), k = follow.on ? 'real' : 'sim'; if (tag.dataset.src !== k) { tag.dataset.src = k; tag.replaceChildren(srcTags([k])); hudFold(); } }   // (whose pose the view shows)
   renderFlightPhysics();
   {   // flight
     const W = simWaits(), up = S.p[2] - spawnAt[2];

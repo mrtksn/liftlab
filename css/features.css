@@ -87,9 +87,12 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 #viewport canvas{display:block;width:100%;height:100%}
 .hud{position:absolute;pointer-events:none;font-family:var(--f-mono);font-size:var(--text-xs);color:var(--ink-2)}
 .hud-tl{top:10px;left:12px;display:flex;flex-direction:column;gap:var(--space-3)}
-/* over a sky (daylight.js) the words need something behind them: a veil of the theme's own, blurred */
-.view[data-sky] :is(.hud-tl:not(.bare),.onboard-bar,.kbd-hint,.rp-say:not(:empty),.vb-label){color:var(--ink);background:color-mix(in srgb,var(--panel) 68%,transparent);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
-.view[data-sky] .hud-tl{top:4px;left:4px;padding:var(--space-6) var(--space-8)}
+/* over a sky (daylight.js) the readouts have no box: they and the colour key are light with a soft dark edge, as subtitles are,
+   to read on a sky, a wall or snow in either theme. The small labels have a veil of the theme's own, blurred */
+.view[data-sky] .hud-tl{--ink:var(--palette-ink-dark);--ink-2:var(--palette-ink-2-dark);--muted:var(--palette-muted-dark);--thrust:var(--palette-thrust-dark);--lift:var(--palette-lift-dark);--drag:var(--palette-drag-dark);--grav:var(--palette-grav-dark);--torque:var(--palette-torque-dark);--wind:var(--palette-wind-dark);--cable:var(--palette-cable-dark);--sensor:var(--palette-sensor-dark);--ax-x:var(--palette-ax-x-dark);--good:var(--palette-good-dark);--warn:var(--palette-warn-dark);--bad:var(--palette-bad-dark);--src-sim:var(--palette-src-sim-dark);--src-tlm:var(--palette-src-tlm-dark);--edge:var(--palette-viewport-dark);color:var(--ink);text-shadow:0 0 1px var(--edge),0 0 2px var(--edge),0 0 4px var(--edge),0 0 8px var(--edge)}
+.view[data-sky] .hud-tl .key>i{filter:drop-shadow(0 0 1px var(--edge)) drop-shadow(0 0 2px var(--edge))}
+.view[data-sky] .hud-src .src i{box-shadow:0 0 0 1px var(--edge)}
+.view[data-sky] :is(.onboard-bar,.kbd-hint,.rp-say:not(:empty),.vb-label){color:var(--ink);background:color-mix(in srgb,var(--panel) 68%,transparent);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
 .view[data-sky] :is(.kbd-hint,.rp-say:not(:empty)){padding:var(--space-1) var(--space-6)}
 .view.editing #hudTq,.view.editing #hudWing{display:none}
 .hud-tr{font-family:var(--f-body);top:8px;right:8px;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-6);max-width:calc(100% - 16px)}
@@ -483,7 +486,11 @@ body.fclab-open .set-panel{display:none}   /* (there again as it was, back in th
 .src-legend dd{margin:0}
 .h-sub .src-part{white-space:normal}
 .h-sub .src-part + .src-part{margin-left:var(--space-10)}
-.hud .hud-src{margin-bottom:var(--space-2)}
+/* whose pose the view shows, and the switch of the readouts under it: folded, it is all there is (ui.js) */
+.hud-src{align-self:flex-start;margin:calc(-1*var(--space-6)) calc(-1*var(--space-8)) calc(-1*var(--space-4));padding:var(--space-6) var(--space-8);border:0;background:none;color:inherit;font:inherit;text-shadow:inherit;cursor:pointer;pointer-events:auto}
+.hud-src .src{cursor:inherit;pointer-events:none}
+.hud-src:hover .src{text-decoration:underline;text-underline-offset:3px}
+.hud-tl.is-folded>:not(.hud-src){display:none}
 .w-log li[data-tone="good"]{color:var(--good)}
 .w-log li.muted{color:var(--muted)}
 .hud-tr .btn[aria-expanded="true"]{border-color:var(--accent)}
