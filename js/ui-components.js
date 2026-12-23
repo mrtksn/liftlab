@@ -251,6 +251,43 @@ const UI = (() => {
     for(const {item,trigger,pane} of entries){const selected=item.key===active;trigger.setAttribute('aria-selected',String(selected));trigger.tabIndex=selected?0:-1;pane.hidden=!selected;}
     return {root,select,restore,get active(){return active;}};
   };
+  // A guide: its steps listed, one of them on screen, Back and Next under it. A step with an action of its own (its main
+  // button) keeps Next plain until that's done; one without is done when you go on from it.
+  // items: [{ key, label, title, action, body: [nodes] }]; onChange(key, done keys) after every move or tick.
+  const steps = ({label, items, current, done=[], finish='Done', onFinish, onChange}) => {
+    const ticked = new Set(done.filter(k => items.some(i => i.key === k))); let at = Math.max(0, items.findIndex(i => i.key === current)), held = false;
+    const back = button({class:'btn', text:'Back', onclick:()=>go(items[at-1].key)}), next = button({class:'btn', onclick:()=>{
+      if (!items[at].action) ticked.add(items[at].key);
+      if (at < items.length-1) go(items[at+1].key); else { render(); onChange?.(items[at].key,[...ticked]); onFinish?.(); }
+    }});
+    const note = el('p', {class:'ui-status ui-steps__note', role:'status'});
+    const marks = items.map((item,i) => button({class:'ui-step', onclick:()=>go(item.key)}, el('span',{class:'ui-step__n','aria-hidden':'true',text:String(i+1)}), el('span',{class:'ui-step__label',text:item.label}), el('span',{class:'sr-only ui-step__state'})));
+    const heads = items.map(item => el('h3', {tabindex:'-1', id:'ui-step-'+(++nextId), text:item.title}));
+    const panes = items.map((item,i) => el('section', {class:'ui-steps__pane','data-step':item.key,'aria-labelledby':heads[i].id}, heads[i], ...item.body));
+    const body = el('div', {class:'ui-steps__body'}, ...panes);
+    const node = el('div', {class:'ui-steps'}, el('ol', {class:'ui-steps__list','aria-label':label}, ...marks.map(m=>el('li',{},m))), body, el('div', {class:'ui-steps__foot'}, back, note, next));
+    function render() {
+      items.forEach((item,i) => {
+        const on = i === at, ok = ticked.has(item.key), m = marks[i];
+        panes[i].hidden = !on; m.classList.toggle('done', ok); m.disabled = held && !on;
+        if (on) m.setAttribute('aria-current','step'); else m.removeAttribute('aria-current');
+        setText(m.lastChild, ok ? ' (done)' : '');
+      });
+      back.hidden = at === 0; back.disabled = next.disabled = held;
+      next.textContent = at < items.length-1 ? 'Next: '+items[at+1].label : finish;
+      next.classList.toggle('primary', !items[at].action || ticked.has(items[at].key));
+    }
+    function go(key, focus=true) {
+      const i = items.findIndex(x => x.key === key); if (i < 0 || held) return;
+      at = i; note.textContent = ''; render(); body.scrollTop = 0; if (focus) heads[i].focus({preventScroll:true});
+      onChange?.(key,[...ticked]);
+    }
+    render();
+    return {node, go, get current(){return items[at].key;},
+      tick:(key,ok=true)=>{ if (ticked.has(key) === ok) return; ok ? ticked.add(key) : ticked.delete(key); render(); onChange?.(items[at].key,[...ticked]); },
+      hold:yes=>{ yes = !!yes; if (held === yes) return; held = yes; if (!yes) note.textContent = ''; render(); },   // (while something runs that a move would hide)
+      say:text=>{ note.textContent = text; }};
+  };
   const hydrate = root => {
     for(const node of root.querySelectorAll('button,input,select,textarea,details,.sec')) {
       if(node.tagName==='BUTTON')node.classList.add('ui-button');
@@ -259,7 +296,7 @@ const UI = (() => {
       else node.classList.add('ui-section');
     }
   };
-  return Object.freeze({button,field,choice,card,section,status,details,bindDisclosure,tabs,hydrate,
+  return Object.freeze({button,field,choice,card,section,status,details,bindDisclosure,tabs,steps,hydrate,
     input:(attrs,...kids)=>control('input',attrs,...kids),select:(attrs,...kids)=>control('select',attrs,...kids),textarea:(attrs,...kids)=>control('textarea',attrs,...kids)});
 })();
 

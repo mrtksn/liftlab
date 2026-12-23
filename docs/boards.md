@@ -24,7 +24,7 @@ The flight firmware runs the design's program (its `tick`) and drives PWM ESCs, 
 
 ## Connections
 
-The provided firmware uses UART0, not native USB Serial/JTAG, for its live console/design link. Use the board’s USB-to-UART connector (CP210x/CH340/FTDI) or an external 3.3 V USB-to-UART adapter. A native USB connector can flash S3/C3, but after flashing select the UART adapter to send the design. A board with only native USB needs that adapter for the running firmware.
+The firmware takes its settings over the board's USB-to-UART connector (CP210x/CH340/FTDI), an external 3.3 V USB-to-UART adapter, or, on an S3 or C3, the chip's own USB port. Any of them also flashes it. Programs don't go over USB: the FC lab sends them through the Pi.
 
 | Chip | UART0 TX → adapter/Pi RX | UART0 RX ← adapter/Pi TX | Default I2C SDA, SCL | Suggested motor pins |
 | --- | --- | --- | --- | --- |
@@ -37,8 +37,6 @@ Connect grounds. Do not drive UART pins from a USB adapter and Pi at the same ti
 A freshly flashed board (or one whose saved wiring was refused) drives **no** motor or servo pin: the suggested pins above are only offered by the installer and printed at power-on. Nothing is driven until `motors=`/`servos=` are sent, saved and the board restarts. A board flashed with firmware from before this change keeps whatever wiring it saved, including the old default ESC pulses on the suggested pins (1000 µs at 400 Hz: a 40% duty cycle on an H-bridge or MOSFET input).
 
 **Which build, which chips.** `version` makes a board answer `firmware COMMIT CHIP ROLE`; the install dialog asks on Connect and compares it with the page's `firmware/manifest.json` (same build, another build, another chip or role, or firmware from before version reporting). `scan` (flight firmware, disarmed) lists every address answering on the sensors' I²C bus with what usually sits there: 0x1E is an HMC5883L, 0x0D a QMC5883L (no driver yet), 0x68/0x69 the MPU-6050 family, 0x76/0x77 BMP280/BMP180. A GY-87's compass answers only once the IMU driver has turned the MPU's bypass on.
-
-**Watching a board in the 3D view.** In the install dialog's step 3, **Show it in the 3D view** pauses the simulation and makes the drone follow the connected flight board's telemetry (attitude, and height with a barometer) over the same USB cable, on any ESP32 (no Bluetooth needed). It only watches: nothing is sent. The bar over the view has **Console** (back to the dialog, same connection) and **Stop**; Run, Disconnect or unplugging ends it too. The roll/pitch/yaw signs follow the Bluetooth live view's and are not yet confirmed against a physical board.
 
 **Acceleration readings (requires rebuilt flight firmware; absent from build 038dec0).** In step 3's console, connect and send `accel` while disarmed. It reports the latest successful sample's X/Y/Z acceleration in m/s², vector magnitude in g and age, in the physical sensor's axes. Gravity is included: stationary magnitude should be approximately 1 g; turning the board changes the axis components. LIS3DH works without a gyro or an uploaded airframe. No new I²C transaction is made by the command; missing, failed, nonfinite or older-than-100-ms samples report an error. Send the command again for another sample. It does not update the 3D attitude estimator, which needs a gyro.
 

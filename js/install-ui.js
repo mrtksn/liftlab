@@ -7,7 +7,7 @@
 
 const FW_DIR = 'firmware/';
 const LK = { PROGRAM: 1, STATUS: 2, SETTING: 5, EVENT: 0x81, REPORT: 0x82 };
-const INST = { target: null, conn: null, connTarget: null, busy: false, preparing: false, fw: null, files: null, log: [], board: null };
+const INST = { target: null, guide: null, conn: null, connWhy: '', connTarget: null, busy: false, preparing: false, fw: null, files: null, log: [], board: null };
 const instPref = (k, d) => { try { return localStorage.getItem('dfb.install.' + k) ?? d; } catch (e) { return d; } };
 const instSave = (k, v) => { try { localStorage.setItem('dfb.install.' + k, v); } catch (e) {} };
 
@@ -120,95 +120,168 @@ function instDownload(f) {
   a.download = designBase() + f.name.slice(f.name.lastIndexOf('.')); document.body.append(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
-const instMsg = (n, text, cls) => { if (!n) return; n.textContent = text; n.className = 'ui-status hint inst-msg' + (cls ? ' ' + cls : ''); };
+const instMsg = (n, text, cls) => { if (!n) return; n.textContent = text; n.className = 'ui-status inst-msg' + (cls ? ' ' + cls : ''); };
 const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
 async function sha256hex(bytes) { const h = await crypto.subtle.digest('SHA-256', bytes); return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, '0')).join(''); }
 
-/* ───────── the dialog ───────── */
-function cmdBox(text, label) {
+/* ───────── the dialog: a guide, one step on screen (UI.steps) ───────── */
+// Each step says one thing to do and has the one button or command that does it. What only some people need (it can't
+// connect, options, doing it by hand) is folded under it, named by what it's for.
+// A command to copy, under where it's typed: 'pi', 'here' (this computer), or 'repo' (this computer, in LiftLab's folder).
+const CMD_WHERE = { pi: 'On the Pi', here: 'On this computer', repo: 'On this computer, in LiftLab\'s folder' };
+function cmdBox(text, label, where = 'here') {
   const code = el('code', { text });
-  const copy = UI.button( { class: 'btn', type: 'button', text: 'Copy', 'aria-label': 'Copy ' + (label || 'the command') });
+  const copy = UI.button( { class: 'btn xs', type: 'button', text: 'Copy', 'aria-label': 'Copy ' + (label || 'the command') });
   copy.addEventListener('click', async () => {
     let ok = false; try { await navigator.clipboard.writeText(code.textContent); ok = true; } catch (e) {
       const r = document.createRange(); r.selectNodeContents(code); const s = getSelection(); s.removeAllRanges(); s.addRange(r); try { ok = document.execCommand('copy'); } catch (x) {}
     }
     copy.textContent = ok ? 'Copied' : 'Select and copy'; setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
   });
-  const box = el('div', { class: 'cmd' }, el('pre', {}, code), copy); box.code = code; return box;
+  const box = el('div', { class: 'cmd' }, el('div', { class: 'cmd-bar' }, el('span', { text: CMD_WHERE[where] }), copy), el('pre', {}, code)); box.code = code; return box;
 }
-const instStep = (n, title, ...kids) => UI.section( { class: 'inst-step' }, el('h3', {}, el('span', { class: 'inst-n', text: String(n) }), title), ...kids);
-const instPara = (html, cls) => el('p', { class: cls || '', html });
+const instLead = html => el('p', { class: 'inst-lead', html });
+const instHint = html => el('p', { class: 'hint', html });
+const instNote = (text, tone) => el('p', { class: 'ui-notice' + (tone ? ' ' + tone : ''), text });
+const instList = (...items) => el('ul', { class: 'inst-list' }, ...items.map(x => typeof x === 'string' ? el('li', { html: x }) : el('li', {}, x)));
+const instFold = (title, attrs, ...kids) => UI.details({ class: 'fold', title, ...attrs }, ...kids);
+const instFolds = (...folds) => el('div', { class: 'inst-folds' }, ...folds);
 
-function installHistoryLocked(){return !!(INST.busy||INST.preparing||INST.conn);}
+// While something runs on the board (a write, the wiring, a port being opened) the guide stays on its step.
+const instLock = () => { if (INST.guide) INST.guide.hold(INST.busy || INST.preparing); };
 async function installPreparation(run){
-  INST.preparing=true;renderUndo();
-  try{return await run();}finally{INST.preparing=false;renderUndo();}
+  INST.preparing=true;instLock();
+  try{return await run();}finally{INST.preparing=false;instLock();}
 }
-function installHistory(action){
-  if(installHistoryLocked())return;
-  const id=INST.target==='radio'?'radio':INST.target?.id;
-  (action==='undo'?undoStep:redoStep)();
-  const target=id==='radio'?'radio':computers().boards.find(b=>b.id===id);
-  if(target)openInstall(target);else closeInstall();
-}
+// Where a Pi's guide was left (its steps are done over a while, with a restart in between): kept for this design's board
+const instPlaceKey = t => `at.${designBase()}.${t.id}`;
+function instPlace(t) { try { return JSON.parse(instPref(instPlaceKey(t), '{}')) || {}; } catch (e) { return {}; } }
 function openInstall(target) {
   if (INST.conn && INST.connTarget !== target) { INST.conn.close(); INST.conn = null; INST.board = null; }
-  INST.target = target; renderUndo();
-  const dlg = $('#installDlg'), kind = instKind(target), K = BOARD_KINDS[kind];
+  const again = INST.guide && INST.target === target && $('#installDlg').open ? { at: INST.guide.current } : null;
+  INST.target = target; INST.guide = null; INST.connWhy = '';
+  const dlg = $('#installDlg'), kind = instKind(target), K = BOARD_KINDS[kind], body = $('#installBody');
   setText($('#installTitle'), `Install: ${instName(target)}`);
-  setText($('#installSub'), target === 'radio' ? 'One at each end of the link, on USB' : `${K.label} · runs ${target.tasks.map(t => TASKS[t].label).join(', ') || 'nothing yet'}`);
-  const body = $('#installBody'); body.textContent = '';
-  body.append(...(K.mcu ? espGuide(target) : piGuide(target, K)));
+  setText($('#installSub'), target === 'radio' ? 'One at each end of the link' : `${K.label} · runs ${target.tasks.map(t => TASKS[t].label).join(', ') || 'nothing yet'}`);
+  const wrong = !K.mcu && boardWiringPlan(target).errors;
+  if (wrong && wrong.length) body.replaceChildren(el('div', { class: 'inst-wrong' }, instLead('This board\'s connections need fixing first, on its card in <b>Computers</b>.'), ...wrong.map(text => instNote(text, 'bad'))));
+  else {
+    const place = again || (K.mcu ? {} : instPlace(target));
+    INST.guide = UI.steps({ label: 'Steps', items: K.mcu ? espGuide(target) : piGuide(target, K), current: place.at, done: place.done, onFinish: closeInstall,
+      onChange: (at, done) => {
+        if (!K.mcu) instSave(instPlaceKey(target), JSON.stringify({ at, done }));
+        else if (at === 'check' && INST.port && !INST.conn && !INST.busy && !INST.preparing) espConnect();   // (the port is known: no question to ask)
+      } });
+    body.replaceChildren(INST.guide.node);
+  }
   if (!dlg.open) dlg.showModal();
-  dlg.scrollTop = 0; $('#installTitle').focus();   // start at the top, not at its first input
-  instFwRender();                                   // (now that its line is in the page: the build the connected board runs)
+  $('#installTitle').focus();                       // (not its first input)
+  if (K.mcu) instConnUi();                          // (now that it's in the page: the connected board's build)
 }
 function closeInstall() {
-  if (INST.busy||INST.preparing) { instMsg($('#installBusy')||$('#installSub'), 'Wait until the current board operation finishes.', 'bad'); return; }
+  if (INST.busy||INST.preparing) { INST.guide?.say('Wait until the board is done.'); return; }
   if (INST.conn) { INST.conn.close(); INST.conn = null; INST.board = null; }
   $('#installDlg').close();
 }
 
 /* ───────── ESP32 ───────── */
+const INST_NO_USB = 'This browser can\'t reach USB ports. Open LiftLab in Chrome or Edge on a computer.';
 function espGuide(t) {
-  const radio = t === 'radio', fwName = radio ? 'radio' : 'flight', profile = instProfile(t);
   INST.files = null; INST.customFirmware = false;
-  const out = [];
-  if (radio) {
+  if (!(INST.conn && INST.connTarget === t)) INST.log = [];
+  return [espPlugStep(t), espFirmwareStep(t), ...(t === 'radio' ? [] : [espWiringStep(t)]), espCheckStep(t)];
+}
+function espPlugStep(t) {
+  const step = (...body) => ({ key: 'plug', label: 'Plug in', title: 'Plug it in', body });
+  const noUsb = 'serial' in navigator ? null : instNote(INST_NO_USB, 'warn'), cable = '<b>Connect the board to this computer</b> with a USB cable that carries data. Some only charge.';
+  if (t === 'radio') {
     const chip = UI.select({ id: 'instRadioKind' }, ...Object.entries(ESP_PROFILES).map(([k, P]) => el('option', { value: k, text: P.label }))); chip.value = instKind(t);
     chip.addEventListener('change', () => { instSave('radioKind', chip.value); openInstall('radio'); });
-    out.push(UI.field({ label: 'Board', hint: 'Bluetooth LE needs an S3 or C3.' }, chip),
-      instPara('It carries the link and nothing else. The link program sets its channel and phrase each time it starts, so there is nothing to set up on it.'));
-  } else {
-    if (!t.tasks.includes('core')) out.push(el('p', { class: 'inst-note ui-notice', text: 'This board doesn\'t run the flight program: give it that duty first.' }));
-    out.push(el('p', { class: 'inst-note ui-notice', text: `${profile.label}: ${profile.outputs} motor and servo outputs in all. Its console is UART0 (a USB-to-UART adapter); the chip's own USB can flash it, but doesn't carry the console. Check the module's schematic before wiring.` }),
-      instPara('What goes on it: the software that reads the sensors, runs the flight program and drives the outputs, and then its wiring. The program itself comes from the FC lab, through the Pi.'));
+    return step(...[noUsb].filter(Boolean), UI.field({ label: 'Board', hint: 'Bluetooth LE needs an S3 or C3.', class: 'inst-field' }, chip), instLead(cable), instHint('There is nothing to set up on it: the link program gives it its channel and phrase.'));
   }
-  out.push(el('div', { class: 'inst-safety' }, el('b', { text: 'Before you plug it in' }), el('ul', {},
-    el('li', { text: 'Props off. A freshly flashed board drives no motor or servo pin until the wiring is sent, but a wrong pin in the wiring can still spin a motor.' }),
-    el('li', { text: 'Battery unplugged (or the ESCs\' 5 V wire off the board) while the USB cable is in: two supplies can push current back into your computer.' }),
-    el('li', { text: 'A USB cable that carries data (some only charge). Chrome or Edge on a computer.' }))));
-  const serialOk = 'serial' in navigator;
-  // 1: firmware
-  const prog = el('progress', { max: 1, value: 0, hidden: '' }), msg = UI.status( { class: 'hint inst-msg', id: 'installBusy', role: 'status' });
-  const erase = el('label', { class: 'check' }, UI.input( { type: 'checkbox', id: 'instErase' }), 'Erase the whole board first (forgets the wiring it saved)');
-  const go = UI.button( { class: 'btn primary', type: 'button', id: 'instFlash', text: 'Install now over USB' });
-  const pick = UI.input( { type: 'file', multiple: '', accept: '.bin', hidden: '', id: 'instFiles' });
-  const pickBtn = UI.button( { class: 'btn', type: 'button', text: 'Use firmware files from this computer…', title: `The three .bin files from firmware/${profile.chip}-${fwName}/` });
-  pickBtn.addEventListener('click', () => pick.click());
-  pick.addEventListener('change', () => { INST.files = [...pick.files]; instMsg(msg, INST.files.length ? `Using ${INST.files.map(f => f.name).join(', ')}.` : ''); });
+  const mosfet = boardWiringPlan(t).motorConfigs.some(m => m.driver === 'brushed');
+  return step(...[noUsb, t.tasks.includes('core') ? null : instNote('This board doesn\'t run the flight program. Give it that duty first, on its card in Computers.', 'warn')].filter(Boolean),
+    el('ol', { class: 'inst-list inst-do' }, ...['<b>Take the propellers off.</b> A wrong pin in the wiring can spin a motor.',
+      '<b>Unplug the battery</b>, or take the ESCs\' 5 V wire off the board. Two supplies at once can push current into your computer.',
+      ...(mosfet ? ['<b>Keep the motors\' power off</b> until the wiring is sent. Wiring the board saved earlier can turn MOSFET motors on.'] : []), cable].map(html => el('li', { html }))));
+}
+function espFirmwareStep(t) {
+  const radio = t === 'radio', fwName = radio ? 'radio' : 'flight', profile = instProfile(t);
+  const prog = el('progress', { max: 1, value: 0, hidden: '', 'aria-label': 'Writing the firmware' }), msg = UI.status( { class: 'inst-msg', id: 'installBusy' });
+  const go = UI.button( { class: 'btn primary', id: 'instFlash', text: 'Install over USB' });
   go.addEventListener('click', () => espFlash(fwName, profile, prog, msg));
-  if (!serialOk) { go.disabled = true; instMsg(msg, 'This browser can\'t reach USB ports: use Chrome or Edge on a computer (not a phone or tablet, not Safari or Firefox), or install by hand (below).', 'bad'); }
-  out.push(instStep(1, 'Install the firmware', instPara(`Plug the board in, press <b>Install now over USB</b> and pick its port (<i>CP2102</i>, <i>CH340</i> or <i>USB Serial</i>). It takes about half a minute. If it can't connect, hold the board's <b>BOOT</b> button while you press Install now over USB, and let go once it starts writing.`),
-    el('div', { class: 'inst-row' }, go, pickBtn, pick), erase, prog, msg));
-  if (!radio) out.push(espDesign(t));
-  // the board's messages
-  const con = el('pre', { class: 'inst-console ui-output', id: 'instConsole', 'aria-live': 'polite' });
-  const fwLine = UI.status({ class: 'hint inst-fw', id: 'instFw', role: 'status' });
-  const line = UI.input( { type: 'text', id: 'instLine', placeholder: radio ? 'show, version' : 'A setting: show, scan, version, set baud=921600, save, reboot…', 'aria-label': 'Send a line to the board', spellcheck: 'false', autocomplete: 'off' });
-  const send = UI.button( { class: 'btn', type: 'button', text: 'Send' });
+  if (!('serial' in navigator)) { go.disabled = true; instMsg(msg, INST_NO_USB, 'bad'); }
+  const pick = UI.input( { type: 'file', multiple: '', accept: '.bin', hidden: '', id: 'instFiles' }), picked = UI.status({ class: 'inst-msg' });
+  const pickBtn = UI.button( { class: 'btn sm', text: 'Use firmware files from this computer…', title: `The three .bin files from firmware/${profile.chip}-${fwName}/` });
+  pickBtn.addEventListener('click', () => pick.click());
+  pick.addEventListener('change', () => { INST.files = [...pick.files]; instMsg(picked, INST.files.length ? `It will write ${INST.files.map(f => f.name).join(', ')}.` : ''); });
+  return { key: 'firmware', label: 'Firmware', title: 'Install the firmware', action: true, body: [
+    instLead('Press the button and pick the board\'s port: <i>CP2102</i>, <i>CH340</i> or <i>USB Serial</i>. It takes about half a minute.'),
+    el('div', { class: 'inst-row' }, go), prog, msg,
+    instFolds(
+      instFold('It can\'t connect', { id: 'instTrouble' }, instList(
+        'Hold the board\'s <b>BOOT</b> button while you press Install over USB. Let go once it starts writing.',
+        'Try another USB cable, or the board\'s other USB port if it has two.',
+        'Close whatever else uses the port, such as Arduino or a serial monitor.',
+        UI.button({ class: 'ui-link', text: 'See what the board said', onclick: () => instShowMessages() }))),
+      instFold('Options', {}, el('label', { class: 'check' }, UI.input( { type: 'checkbox', id: 'instErase' }), 'Erase the whole board first. It forgets its saved wiring.'),
+        el('div', { class: 'inst-row' }, pickBtn, pick), picked),
+      espByHand(profile, radio, fwName))] };
+}
+function espByHand(profile, radio, fwName) {
+  const dir = FW_DIR + profile.chip + '-' + fwName + '/', app = radio ? 'dfb_radio.bin' : 'dfb_flight.bin', src = radio ? 'runner/link/esp32' : 'runner/fc/esp32';
+  const files = el('table', { class: 'inst-files ui-table' }, el('tbody', {},
+    ...[['bootloader.bin', '0x' + profile.boot.toString(16), 'Starts the firmware'],
+      ['partition-table.bin', '0x8000', 'How the flash is divided. The wiring is kept at 0x9000'],
+      [app, '0x10000', radio ? 'The radio' : 'The flight controller\'s software']]
+      .map(([f, at, what]) => el('tr', {}, el('td', {}, el('a', { href: dir + f, download: f, text: f })), el('td', { class: 'mono', text: at }), el('td', { text: what })))));
+  return instFold('By hand, with esptool', {},
+    instHint('Needs Espressif\'s esptool: <code>pip install esptool</code>. <code>PORT</code> is the board\'s port: <code>/dev/cu.usbserial-…</code> on a Mac, <code>/dev/ttyUSB0</code> on Linux, <code>COM3</code> or similar on Windows.'),
+    cmdBox(`cd ${dir}\nesptool.py --chip ${profile.chip} -p PORT -b 460800 write_flash @flash_args`, 'the flash command', 'repo'),
+    instHint('It keeps what the board saved. To forget that too, first run <code>esptool.py -p PORT erase_flash</code>. The files, and where each is written:'), files,
+    instHint('To build them yourself, with ESP-IDF 5.x:'),
+    cmdBox(`cd ${src}\nidf.py set-target ${profile.chip}\nidf.py -p PORT build flash monitor`, 'the build command', 'repo'));
+}
+function espWiringStep(t) {
+  const wiring = boardWiringPlan(t), { bus } = wiring, msg = UI.status( { class: 'inst-msg' });
+  const pin = n => Number.isInteger(n) && n >= 0 ? el('td', { text: 'GPIO ' + n }) : el('td', { class: 'bad', text: 'no pin: it won\'t arm' });
+  const row = (name, at, how) => el('tr', {}, el('th', { scope: 'row', text: name }), typeof at === 'string' ? el('td', { text: at }) : pin(at), el('td', { text: how }));
+  const map = el('table', { class: 'inst-map ui-table' }, el('tbody', {},
+    ...actuators().map((c, i) => row(c.name, wiring.motors[i], wiring.motorConfigs[i]?.driver === 'brushed' ? `MOSFET, ${bus.brushedHz} Hz, at most ${wiring.motorConfigs[i].maxDuty}%` : 'PWM ESC')),
+    ...joints().map((j, i) => row(j.name, wiring.servos[i], 'Servo')),
+    row('Sensors', `GPIO ${bus.sda} and ${bus.scl}`, 'I²C: SDA and SCL'),
+    ...(bus.fcLinkTx >= 0 && bus.fcLinkRx >= 0 ? [row('Pi', `GPIO ${bus.fcLinkTx} and ${bus.fcLinkRx}`, 'Serial: TX and RX')] : []),
+    ...(bus.batteryPin >= 0 ? [row('Battery voltage', bus.batteryPin, `Divider ${bus.batteryDivider}`)] : [])));
+  const send = UI.button( { class: 'btn primary', id: 'instSendWire', text: 'Send wiring' });
+  send.addEventListener('click', async () => {
+    if (!await espConnect()) { instMsg(msg, INST.connWhy || 'Not connected: plug the board in and pick its port.', 'bad'); return; }
+    await installPreparation(() => espSendWiring(wiring.motors.join(','), wiring.servos.join(','), msg));   // (all its lines are one job)
+  });
+  let ack = null;
+  if (Object.values(wiring.sensors).some(s => s.driver === 'custom')) {
+    const box = UI.input({ type: 'checkbox', id: 'instCustomBuilt' }); box.checked = INST.customFirmware;
+    box.addEventListener('change', () => { INST.customFirmware = box.checked; });
+    ack = el('label', { class: 'check' }, box, 'This board runs firmware rebuilt with this design\'s custom C driver');
+  }
+  send.disabled = !('serial' in navigator) || !!wiring.errors.length;
+  if (!('serial' in navigator)) instMsg(msg, INST_NO_USB, 'bad');
+  return { key: 'wiring', label: 'Wiring', title: 'Send its wiring', action: true, body: [
+    instLead('This tells the board which pin each part is on. It saves it and restarts. Send it again whenever the wiring changes.'),
+    ...wiring.errors.map(text => instNote(text, 'bad')), ...wiring.warnings.map(text => instNote(text, 'warn')),
+    map, instHint('A pin is wrong? Close this and change it on the part\'s card in Computers.'),
+    ...(ack ? [ack] : []), el('div', { class: 'inst-row' }, send), msg,
+    instFolds(instFold('By hand, through the Pi', {},
+      instHint('The Pi passes each line on to the ESP32. <code>liftlab logs flight</code> shows its answers.'),
+      cmdBox(`${hardwareSettings(wiring).map(line => 'liftlab send flight esp32 ' + shq(line)).join('\n')}\nliftlab send flight esp32 save\nliftlab send flight esp32 reboot`, 'the liftlab commands', 'pi'),
+      instHint('Or put the settings in <code>~/liftlab/design/wiring.txt</code>, one a line, and run <code>liftlab send flight wiring</code>.')))] };
+}
+function espCheckStep(t) {
+  const radio = t === 'radio', serialOk = 'serial' in navigator;
+  const con = el('pre', { class: 'inst-console ui-output', id: 'instConsole', 'aria-live': 'polite', 'aria-label': 'What the board says' });
+  const line = UI.input( { type: 'text', id: 'instLine', placeholder: 'show', 'aria-label': 'Send a line to the board', spellcheck: 'false', autocomplete: 'off' });
+  const send = UI.button( { class: 'btn', text: 'Send' });
   const baud = UI.select( { id: 'instBaud', 'aria-label': 'Speed' }, ...(radio ? [115200] : [921600, 460800, 230400, 115200]).map(b => el('option', { value: b, text: b + ' baud' })));
-  const conn = UI.button( { class: 'btn', type: 'button', id: 'instConn', text: 'Connect' });
+  const conn = UI.button( { class: 'btn primary', id: 'instConn', text: 'Connect' });
   conn.addEventListener('click', async () => { if (INST.conn) { await INST.conn.close(); INST.conn = null; INST.board = null; instConnUi(); } else await espConnect(); });
   const sendLine = async () => {
     const s = line.value.trim(); if (!s) return;
@@ -219,63 +292,20 @@ function espGuide(t) {
     line.value = '';
   };
   send.addEventListener('click', sendLine); line.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendLine(); } });
-  if (!serialOk) [conn, send, line, view].forEach(x => { if (x) x.disabled = true; });
-  out.push(instStep(radio ? 2 : 3, 'Its messages', instPara(radio ? 'What it says over USB, while no link program uses it.' : `What it says over USB: its events, and twice a second what it's doing. Settings are typed without <code>set</code> or with it: <code>motors=${profile.motors.slice(0,4).join(',')}</code>, then <code>save</code> and <code>reboot</code>; <code>status</code> and <code>show</code> say where it is, <code>scan</code> which I²C addresses answer (which compass chip a module really has), <code>version</code> which firmware build it runs.`),
-    el('div', { class: 'inst-row' }, conn, baud), fwLine, con, el('div', { class: 'inst-row inst-line' }, line, send)));
-  out.push(espManual(t, radio, fwName));
-  if (INST.conn && INST.connTarget === t) { for (const [s, k] of INST.log) con.append(el('span', { class: k || '', text: s + '\n' })); requestAnimationFrame(() => { con.scrollTop = con.scrollHeight; }); }   // (back from the 3D view: the same cable, its messages so far)
-  else INST.log = [];
-  instConnUi();
-  return out;
+  if (!serialOk) [conn, send, line].forEach(x => { x.disabled = true; });
+  for (const [s, k] of INST.log) con.append(el('span', { class: k || '', text: s + '\n' }));   // (the guide opened again on the same cable: its messages so far)
+  const words = radio ? [['show', 'its settings'], ['version', 'its firmware']]
+    : [['show', 'its settings'], ['status', 'what it\'s doing'], ['scan', 'which I²C addresses answer'], ['version', 'its firmware'], ['motors=' + instProfile(t).motors.slice(0, 4).join(','), 'a setting; then save, and reboot']];
+  return { key: 'check', label: 'Check', title: 'Check it', action: true, body: [
+    instLead('Connect, and the board says which firmware it runs.'),
+    ...(serialOk ? [] : [instNote(INST_NO_USB, 'warn')]),
+    el('div', { class: 'inst-row' }, conn), UI.status({ class: 'inst-msg', id: 'instFw' }),
+    instHint(radio ? 'Then plug it into the computer or the Pi at its end of the link.' : 'Then unplug it from this computer and wire it to the Pi. The flight program comes from the FC lab, through the Pi. Until you press Run there, the motors stay stopped.'),
+    instFolds(instFold('Messages and settings', { id: 'instMessages', onToggle: open => { if (open) con.scrollTop = con.scrollHeight; } }, con,
+      el('div', { class: 'inst-row inst-line' }, line, send, baud),
+      el('dl', { class: 'inst-words' }, ...words.flatMap(([w, what]) => [el('dt', {}, el('code', { text: w })), el('dd', { text: what })]))))] };
 }
-function espDesign(t) {
-  const profile = instProfile(t), wiring = boardWiringPlan(t);
-  const acts = actuators(), js = joints(), msg = UI.status( { class: 'hint inst-msg', role: 'status' });
-  const mp = UI.input( { type: 'text', id: 'instMotors', value: wiring.motors.join(','), readonly: 'readonly', spellcheck: 'false', 'aria-label': 'Motor pins' });
-  const sp = UI.input( { type: 'text', id: 'instServos', value: wiring.servos.join(','), readonly: 'readonly', spellcheck: 'false', 'aria-label': 'Servo pins' });
-  const map = el('ol', { class: 'inst-map' });
-  const redraw = () => {
-    map.textContent = ''; const m = mp.value.split(/[,\s]+/).filter(Boolean), s = sp.value.split(/[,\s]+/).filter(Boolean);
-    acts.forEach((c, i) => map.append(el('li', {}, el('b', { text: c.name }), ` → GPIO ${m[i] ?? '?'} · ${wiring.motorConfigs[i]?.driver==='brushed'?'MOSFET, '+wiring.bus.brushedHz+' Hz, max '+wiring.motorConfigs[i].maxDuty+'%':'PWM ESC'}`, m[i] == null ? el('span', { class: 'bad', text: ' (no pin: it won\'t arm)' }) : null)));
-    js.forEach((j, i) => map.append(el('li', {}, el('b', { text: j.name }), ` (servo) → GPIO ${s[i] ?? '?'}`, s[i] == null ? el('span', { class: 'bad', text: ' (no pin: it won\'t arm)' }) : null)));
-  };
-  mp.addEventListener('input', redraw); sp.addEventListener('input', redraw); redraw();
-  const sendWire = UI.button( { class: 'btn primary', type: 'button', id: 'instSendWire', text: 'Send hardware settings (it restarts)' });
-  sendWire.addEventListener('click', () => espSendWiring(mp.value, sp.value, msg));
-  const kids = [
-    ...(wiring.motorConfigs.some(m=>m.driver==='brushed')?[el('p',{class:'inst-note ui-notice',text:'For MOSFET motors, keep motor power disconnected until these saved driver settings have been sent and the board has restarted. A fresh board drives no motor pin, but a board that still has older saved wiring keeps sending ESC pulses on its pins, which are not a stopped MOSFET signal.'})]:[]),
-    instPara('Once the firmware is on, send the wiring and let it restart. Use the UART0 USB-to-serial connection. The board keeps it: send it again when the wiring changes. Its outputs stay at their safe values until the FC lab sends a program and you press Run.'),
-    instPara(`Battery ADC: ${wiring.bus.batteryPin<0?'not connected':'GPIO '+wiring.bus.batteryPin+' · divider '+wiring.bus.batteryDivider}.`),
-    instPara(`<b>Wiring:</b> which GPIO each ESC signal and servo is on, in the airframe's order. I²C is GPIO ${wiring.bus.sda}, ${wiring.bus.scl}. Change these assignments in the board and device cards in <b>Computers</b>. The defaults avoid the pins that upset booting; the ones it can drive are ${profile.pins.join(', ')}.`),
-    el('div', { class: 'inst-pins' }, el('label', {}, el('span', { text: 'Motors' }), mp), js.length ? el('label', {}, el('span', { text: 'Servos' }), sp) : null), map,
-    el('div', { class: 'inst-row' }, sendWire),
-  ];
-  if(Object.values(wiring.sensors).some(s=>s.driver==='custom')) { const ack=UI.input({type:'checkbox',id:'instCustomBuilt'});ack.addEventListener('change',()=>{INST.customFirmware=ack.checked;});kids.push(el('label',{class:'check'},ack,'This board already runs firmware rebuilt with this design’s custom C driver')); }
-  for(const text of [...wiring.errors,...wiring.warnings]) kids.push(el('p',{class:'inst-note ui-notice',text}));
-  kids.push(msg);
-  return instStep(2, 'Send its wiring', ...kids);
-}
-function espManual(t, radio, fwName) {
-  const profile = instProfile(t);
-  const dir = FW_DIR + profile.chip + '-' + fwName + '/', app = radio ? 'dfb_radio.bin' : 'dfb_flight.bin', src = radio ? 'runner/link/esp32' : 'runner/fc/esp32';
-  const files = el('table', { class: 'inst-files ui-table' }, el('tbody', {},
-    ...[['bootloader.bin', '0x' + profile.boot.toString(16), 'Espressif\'s second-stage bootloader: starts the firmware.'],
-      ['partition-table.bin', '0x8000', 'How the flash is divided: settings storage (nvs, at 0x9000, where the wiring is kept), and the app.'],
-      [app, '0x10000', radio ? 'The radio itself.' : 'The flight controller itself: what runs the program (rt_core.c), the sensors, ESCs, servos and the link.']]
-      .map(([f, at, what]) => el('tr', {}, el('td', {}, el('a', { href: dir + f, download: f, text: f })), el('td', { class: 'mono', text: at }), el('td', { text: what })))));
-  const kids = [instPara(`The firmware is three files, each written at its own place in the board's flash (<code>firmware/${profile.chip}-${fwName}/</code>):`), files];
-  const port = 'PORT';
-  kids.push(instPara(`With Espressif's esptool (<code>pip install esptool</code>), in that folder. <code>${port}</code> is the board's port: <code>/dev/ttyUSB0</code> on Linux, <code>/dev/cu.usbserial-…</code> or <code>/dev/cu.SLAB_USBtoUART</code> on a Mac, <code>COM3</code> or similar on Windows:`),
-    cmdBox(`esptool.py --chip ${profile.chip} -p ${port} -b 460800 write_flash @flash_args`, 'the flash command'),
-    instPara('That keeps what the board saved. For a clean start, first <code>esptool.py -p PORT erase_flash</code>. To build it yourself instead (ESP-IDF 5.x):', 'hint'),
-    cmdBox(`cd ${src}\nidf.py set-target ${profile.chip}\nidf.py -p ${port} build flash monitor`, 'the build command'));
-  if (!radio) {
-    kids.push(instPara('The wiring by hand, from the drone\'s Pi (its <code>flight</code> program passes each line on to the ESP32 and logs its answer: <code>liftlab logs flight</code>):'),
-      cmdBox(`${hardwareSettings(boardWiringPlan(t)).map(line => 'liftlab send flight esp32 ' + line).join('\n')}\nliftlab send flight esp32 save\nliftlab send flight esp32 reboot`, 'the liftlab commands'),
-      instPara('Or put them in <code>~/liftlab/design/wiring.txt</code> (one per line) and <code>liftlab send flight wiring</code>: it sends them all, then save. Then the program: the FC lab, connected to the drone.', 'hint'));
-  } else kids.push(instPara('Its settings can also be typed in any serial terminal at 115200 baud (<code>screen PORT 115200</code>, the Arduino serial monitor).', 'hint'));
-  return UI.details({ class: 'inst-manual', title: 'What the files are, and doing it by hand' }, ...kids);
-}
+function instShowMessages() { INST.guide?.go('check'); const f = $('#instMessages'); if (f) f.open = true; }
 
 const instLogRender = { pending: [], console: null, timer: null };
 function instLogFlush() {
@@ -301,9 +331,9 @@ function instLog(s, cls) {
   if (instLogRender.timer === null) instLogRender.timer = setTimeout(instLogFlush, 100);
 }
 function instConnUi() {
-  renderUndo();
+  instLock();
   const c = $('#instConn'); if (!c) return;
-  c.textContent = INST.conn ? 'Disconnect' : 'Connect'; const b = $('#instBaud'); if (b) b.disabled = !!INST.conn;
+  c.textContent = INST.conn ? 'Disconnect' : 'Connect'; c.classList.toggle('primary', !INST.conn); const b = $('#instBaud'); if (b) b.disabled = !!INST.conn;
   instFwRender();
 }
 /* ───────── which build the board runs ───────── */
@@ -321,30 +351,35 @@ function instFwLine(s) {
 }
 async function instAskVersion(c) {
   if (!c) return;
+  let heard = false;
   for (let k = 0; k < 2 && INST.conn === c && !INST.board; k++) {
     if (k) await new Promise(r => setTimeout(r, 2500));                 // (just restarted: its link starts after the boot log)
     if (INST.conn !== c || INST.board) return;
     const w = c.waitFor(s => /^firmware |^expected key=value|^unknown \(/.test(s), 1500);
     try { await c.write(dfFrame(LK.SETTING, 'version')); } catch (e) { return; }
-    const r = await w;
+    const r = await w; if (r) heard = true;
     if (r && !/^firmware /.test(r)) { INST.board = { old: true }; instFwRender(); return; }
   }
+  if (!heard && INST.conn === c && !INST.board) { INST.board = { silent: true }; instFwRender(); }
 }
 async function instFwRender() {
   const p = $('#instFw'); if (!p) return;
-  const b = INST.conn && INST.connTarget === INST.target ? INST.board : null;
-  if (!b) { instMsg(p, ''); return; }
-  const man = await fwManifest(); if ($('#instFw') !== p) return;
+  const on = INST.conn && INST.connTarget === INST.target, b = on ? INST.board : null;
+  if (!b) { instMsg(p, on ? 'Connected. Asking which firmware it runs…' : INST.connWhy, on ? '' : 'bad'); return; }
+  const man = await fwManifest(); if ($('#instFw') !== p || INST.board !== b) return;
   const t = INST.target, profile = instProfile(t), role = t === 'radio' ? 'radio' : 'flight', page = man && man.commit;
-  if (b.old) { instMsg(p, `This board runs firmware from before version reporting: older than this page's${page ? ` (${page}, built ${man.built})` : ''}. Install now (step 1) to update it.`, 'bad'); return; }
-  const base = x => String(x).split(/[+-]/)[0];
-  const what = `Firmware on the board: ${b.commit} (${b.chip}, ${b.role}).`;
-  if (b.chip !== profile.chip) instMsg(p, `${what} This design says ${profile.label} (${profile.chip}): pick the board's real chip in Computers, or plug in the right board.`, 'bad');
-  else if (b.role !== role) instMsg(p, `${what} This board is set up as the ${b.role === 'radio' ? 'ESP32 radio' : 'flight controller'}: Install now (step 1) puts the right firmware on it.`, 'bad');
-  else if (!page) instMsg(p, `${what} This page's firmware/manifest.json didn't load, so it can't be compared.`, '');
-  else if (b.commit === page) instMsg(p, `${what} The same build as this page's (built ${man.built}).`, 'good');
-  else if (base(b.commit) === base(page)) instMsg(p, `${what} This page's is ${page}: the same commit, but one of them was built with local changes. Install now to be sure.`, 'bad');
-  else instMsg(p, `${what} This page's is ${page} (built ${man.built}): a different build. Install now (step 1) to run the one this page was made for.`, 'bad');
+  const base = x => String(x).split(/[+-]/)[0], roles = { radio: 'an ESP32 radio', flight: 'a flight controller' };
+  // [what to say, tone]: 'good' ticks the step
+  const [text, tone] = b.silent ? ['Connected, but it doesn\'t say which firmware it runs. Install the firmware (step 2), or try another speed under Messages and settings.', 'bad']
+    : b.old ? [`It answers, with firmware older than this page's${page ? ` (${page}, built ${man.built})` : ''}. Install the firmware again (step 2).`, 'bad']
+    : b.chip !== profile.chip ? [`This board is an ${b.chip}, but the design says ${profile.label}. Plug in the right board, or change its kind in Computers.`, 'bad']
+    : b.role !== role ? [`This board has the software of ${roles[b.role]}. Install the firmware (step 2) to make it ${roles[role]}.`, 'bad']
+    : !page ? [`It answers, with firmware ${b.commit}. This page's own version didn't load, so they can't be compared.`, '']
+    : b.commit === page ? [`It answers, with this page's firmware (${page}, built ${man.built}).`, 'good']
+    : base(b.commit) === base(page) ? [`It answers, with firmware ${b.commit}. This page's is ${page}, and one of the two was built with local changes. Install it again (step 2) to be sure.`, 'warn']
+    : [`It answers, with firmware ${b.commit}. This page's is ${page} (built ${man.built}). Install it (step 2) to run the one this page was made for.`, 'warn'];
+  instMsg(p, text, tone);
+  INST.guide?.tick('check', tone === 'good'); if (tone === 'good') INST.guide?.tick('firmware');
 }
 // Opens the board's port for the link (asking which one, the first time). Returns false if it couldn't.
 async function espConnect(){
@@ -355,10 +390,11 @@ async function espConnectPrepared() {
   if (INST.conn) return true;
   if (!('serial' in navigator)) return false;
   let port = INST.port;
+  INST.connWhy = ''; instFwRender();
   try { if (!port) port = INST.port = await navigator.serial.requestPort(); } catch (e) { return false; }
   const baud = +($('#instBaud') ? $('#instBaud').value : 921600);
   const c = new BoardConn(port, { text: (s, k) => { instLog(s, k); instFwLine(s); } });
-  try { await c.open(baud); } catch (e) { instLog('Couldn\'t open the port: ' + e.message + (/already open|in use/i.test(e.message) ? ' (another program has it: close it there)' : ''), 'bad'); INST.port = null; return false; }
+  try { await c.open(baud); } catch (e) { INST.connWhy = 'Couldn\'t open the port: ' + e.message + (/already open|in use/i.test(e.message) ? ' (another program has it: close it there)' : ''); instLog(INST.connWhy, 'bad'); instFwRender(); INST.port = null; return false; }
   INST.conn = c; INST.connTarget = INST.target; INST.board = null; instConnUi(); instLog(`connected at ${baud} baud`, 'me');
   instAskVersion(c);
   return true;
@@ -366,10 +402,10 @@ async function espConnectPrepared() {
 async function espSend(bytes, until, ms, msg, what) {
   if (INST.busy) return null;
   if (!await espConnect()) { instMsg(msg, 'Not connected: plug the board in and pick its port.', 'bad'); return null; }
-  INST.busy = true; renderUndo(); instMsg(msg, what + '…');
+  INST.busy = true; instLock(); instMsg(msg, what + '…');
   try { const w = INST.conn.waitFor(until, ms); await INST.conn.write(bytes); return await w; }
   catch (e) { instMsg(msg, 'Couldn\'t send it: ' + e.message, 'bad'); return null; }
-  finally { INST.busy = false; renderUndo(); }
+  finally { INST.busy = false; instLock(); }
 }
 // ESP-IDF's log lines ("I (274) heap_init: …", coloured or not): the board starting, never an answer
 const INST_BOOT_LINE = /^(?:\x1b?\[[\d;]*m)?[IWEDV] \(\d+\) /;
@@ -397,8 +433,8 @@ async function espSendWiring(motors, servos, msg) {
   if (!sv || !/saved/.test(sv)) { instMsg(msg, 'It didn\'t save: ' + (sv || 'no answer'), 'bad'); return; }
   const reboot = await espSend(dfFrame(LK.SETTING, 'reboot'), s => /rebooting/.test(s), 2000, msg, 'Restarting it');
   if (reboot !== 'rebooting') { instMsg(msg, 'Wiring saved, but restart was not confirmed: ' + (reboot || 'no answer'), 'bad'); return; }
-  instMsg(msg, 'Saved: it restarted on the new wiring. Check it with show (below).', 'good');
-  INST.board = null; const c = INST.conn; setTimeout(() => instAskVersion(c), 1500);
+  instMsg(msg, 'Saved. The board restarted on the new wiring.', 'good'); INST.guide?.tick('wiring');
+  INST.board = null; instFwRender(); const c = INST.conn; setTimeout(() => instAskVersion(c), 1500);
 }
 /* ───────── flashing ───────── */
 function loadEsptool() {
@@ -424,7 +460,7 @@ async function firmwareParts(name, profile) {
   }
   let man;
   try { const r = await fetch(FW_DIR + 'manifest.json', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); man = await r.json(); }
-  catch (e) { throw new Error(location.protocol === 'file:' ? 'the page is opened as a file, so it can\'t read its firmware folder: open it from a web address (python3 -m http.server in its folder, then http://localhost:8000), or use “firmware files from this computer”' : 'couldn\'t load firmware/manifest.json'); }
+  catch (e) { throw new Error(location.protocol === 'file:' ? 'the page is opened as a file, so it can\'t read its firmware folder: open it from a web address (python3 -m http.server in its folder, then http://localhost:8000), or use firmware files from this computer (Options)' : 'couldn\'t load firmware/manifest.json'); }
   const fw = man.targets && man.targets[profile.chip] && man.targets[profile.chip].firmware[name], parts = [];
   if (!fw) throw new Error('No firmware bundle for ' + profile.label + ': rebuild tools/build_firmware.sh');
   for (const [addr, f] of fw.parts) {
@@ -448,7 +484,7 @@ async function espFlashPrepared(name, profile, prog, msg) {
   if (INST.conn) { await INST.conn.close(); INST.conn = null; instConnUi(); }
   let port = INST.port;
   try { if (!port) port = await navigator.serial.requestPort(); } catch (e) { instMsg(msg, 'No port picked.', ''); return; }
-  INST.port = port; INST.busy = true; renderUndo(); prog.hidden = false; prog.value = 0; $('#instFlash').disabled = true;
+  INST.port = port; INST.busy = true; instLock(); prog.hidden = false; prog.value = 0; $('#instFlash').disabled = true;
   const say = s => { instMsg(msg, s); instLog(s, 'me'); };
   const term = { clean() {}, writeLine: s => instLog(s), write: s => instLog(s) };
   let transport = null;
@@ -469,29 +505,20 @@ async function espFlashPrepared(name, profile, prog, msg) {
     prog.value = 1;
     INST.customFirmware = !!(INST.files && INST.files.length);
     await loader.after('hard_reset');
-    say('Installed and checked: the board restarted on the new firmware.' + (name === 'flight' ? ' Now send it its wiring (step 2). Its motor and servo pins stay off until then.' : ' Now connect and set up its wiring (step 2).'));
-    INST.board = null; instFwRender();
-    msg.className = 'ui-status hint inst-msg good';
+    say('Installed and checked. The board restarted on it.' + (name === 'flight' ? ' Its motor and servo pins stay off until it has its wiring.' : ''));
+    INST.board = null; instFwRender(); INST.guide?.tick('firmware');
+    msg.className = 'ui-status inst-msg good';
   } catch (e) {
     const m = String(e && e.message || e);
-    instMsg(msg, 'It didn\'t install: ' + m + (/timed? ?out|Failed to connect|sync/i.test(m) ? '. Hold the BOOT button while you press Install now over USB, try another cable, or close anything else using the port (Arduino, a serial monitor).' : '.'), 'bad');
+    instMsg(msg, 'It didn\'t install: ' + m.replace(/\.$/, '') + '.', 'bad'); const help = $('#instTrouble'); if (help) help.open = true;
     instLog('error: ' + m, 'bad');
   } finally {
     try { if (transport) await transport.disconnect(); } catch (e) {}
-    INST.busy = false; renderUndo(); $('#instFlash').disabled = false;
+    INST.busy = false; instLock(); $('#instFlash').disabled = false;
   }
 }
 
 /* ───────── Raspberry Pi ───────── */
-function piInputs(fields, onChange) {
-  const box = el('div', { class: 'inst-pins' });
-  for (const [k, label, def, hint, owned] of fields) {
-    const inp = UI.input( { type: 'text', value: owned?def:instPref(k, def), readonly:owned?'readonly':null, spellcheck: 'false', autocomplete: 'off', 'aria-label': label, title: hint || '' });
-    inp.addEventListener('input', () => { instSave(k, inp.value.trim()); onChange(); });
-    box.append(el('label', {}, el('span', { text: label }), inp));
-  }
-  return box;
-}
 // The design's files as one block to paste into the Pi's terminal: each file in base64, checked with its SHA-256.
 async function pastePack(files, after, dir = '~/dfb') {
   const lines = [`mkdir -p ${dir} && cd ${dir}`];
@@ -503,80 +530,100 @@ async function pastePack(files, after, dir = '~/dfb') {
   return lines.join('\n');
 }
 function piGuide(t, K) {
-  const plan=boardWiringPlan(t);
-  if(plan.errors.length)return [instStep(1,'Fix hardware connections',instPara('Change the connections in the Computers board and device details before installing.'),...plan.errors.map(text=>el('p',{class:'bad',text})))];
-  const tasks = t.tasks;
-  const core = boardOf('core'), fl = core && fcLinkPins(computers(), core), linkPins = fl ? [fl.tx, fl.rx] : [1,3], bt = !!(boardLinux(t.kind) || {}).bluetooth;   // (its type says whether it has Bluetooth, which takes the UART)
+  const C = computers(), tasks = t.tasks, site = LL_DEFAULTS.site;
+  const core = boardOf('core'), fl = core && fcLinkPins(C, core), linkPins = fl ? [fl.tx, fl.rx] : [1, 3], fcName = core ? core.name : 'Flight controller';
   // the downward camera's flow (dfb_flow) and a rangefinder on this Pi's I²C (dfb_pi --range): the navigation's flow reference
-  const flowCam = tasks.includes('nav') && sensorsOf('flow').find(c => wiredTo(c) === t && hardwarePart(computers(), c, cfg.comps).driver === 'picam');
-  const tofPi = tasks.includes('nav') && sensorsOf('tof').find(c => wiredTo(c) === t), tofAddr = tofPi ? hardwarePart(computers(), tofPi, cfg.comps).address || 0x52 : 0;
-  const flowArgs = flowCam ? (w => `--send 127.0.0.1:${LL_DEFAULTS.site.drone.commandPort} --fps ${w.fps ?? 30} --rad-px ${w.radPx ?? 0.004}${w.mirror ? ' --mirror' : ''} --frames 14682`)(hardwarePart(computers(), flowCam, cfg.comps)) : '';
-  const fields = [['host', 'Pi (user@address)', LL_DEFAULTS.site.drone.login, 'What you type after ssh']];
-  fields.push(['link', 'Link to the ESP32', hardwareBus(computers(), t).linkPort || '/dev/serial0', 'Change the serial connection in the Computers board and device details',true]);
-  const need = flowCam ? [cardDnc] : [];   // (drone.dnc: the flow camera's mount; the program itself comes from the FC lab)
-  const cmds = {};
-  const out = [];
-  out.push(instPara(`The Pi runs <code>dfb_pi</code>, LiftLab's software for the Pi: the FC lab loads and steers the ESP32's program through it (UDP port ${LL_DEFAULTS.site.drone.labPort}), the project's own <code>pi()</code> program${flowCam ? ', and the downward camera\'s flow' : ''}${tofPi ? ' and the rangefinder' : ''}. Nothing about flying is in it: that is the project's program. Everything for the drone lives in one folder on it, <code>~/liftlab</code> (the program, this design's files, the source), with a control panel: <code>liftlab</code>. You need Raspberry Pi OS (Lite is fine) with its network and SSH working: everything below is typed into <code>ssh ${'<span class="inst-host"></span>'}</code>, except where it says your computer.`));
-  const inputs = piInputs(fields, () => refresh());
-  out.push(el('div', { class: 'inst-safety' }, el('b', { text: 'Your Pi' }), inputs));
-  const v = k => {const f=fields.find(f=>f[0]===k)||[];return f[4]?f[2]:instPref(k,f[2]||'');};
-  // The saved connection determines the wiring and which Pi interfaces need enabling.
-  const gpioLink=v('link')==='/dev/serial0',gpioSerial=gpioLink;
-  out.push(instStep(1, 'Wire it to the flight controller',
-    gpioLink ? instPara(core ? `To <b>${core.name}</b> (${BOARD_KINDS[core.kind].label}), on its UART0 pins. Both sides are 3.3 V: no level shifter.` : 'To the flight controller’s UART0 pins.') : instPara(`Connect the flight controller to the Pi with a USB serial cable. The saved link is <code>${v('link')}</code>; this connection uses no Pi GPIO.`),
-    ...(gpioLink ? [el('table', { class: 'inst-files ui-table' }, el('tbody', {},
-      el('tr', {}, el('td', { text: 'Pi pin 8 (GPIO 14, TX)' }), el('td', { text: '→' }), el('td', { text: `Flight controller GPIO ${linkPins[1]} (RX${fl && fl.own ? '1' : '0'})` })),
-      el('tr', {}, el('td', { text: 'Pi pin 10 (GPIO 15, RX)' }), el('td', { text: '←' }), el('td', { text: `Flight controller GPIO ${linkPins[0]} (TX${fl && fl.own ? '1' : '0'})` })),
-      el('tr', {}, el('td', { text: 'Pi pin 6 (GND)' }), el('td', { text: '—' }), el('td', { text: 'ESP32 GND' })))),
-      instPara('These are also connected to the ESP32’s USB serial adapter: unplug that USB cable while the Pi is wired here. A USB serial connection instead can be selected in the Computers board and device details.', 'hint')] : [])));
-  cmds.serial = cmdBox('', 'the interface setup commands');
-  out.push(instStep(2, 'Prepare its interfaces', instPara(gpioSerial ? 'Free the Pi GPIO UART from the login console and Bluetooth, grant GPIO/serial access, then restart.' : 'Grant GPIO/USB serial access, then restart. The saved USB connections do not need the Pi GPIO UART.'), cmds.serial));
-  cmds.copy = cmdBox('', 'the copy command'); cmds.clone = cmdBox('', 'the clone command');
-  cmds.deploy = cmdBox('', 'the deploy command');
-  out.push(instStep(3, 'Copy the source code to it', instPara('<b>On your computer</b>, in this repository\'s folder (where <code>index.html</code> is). With <a href="https://ziglang.org" target="_blank" rel="noopener">zig</a> there (<code>brew install zig</code>), this builds the Pi\'s software on your computer in seconds, copies it with the source, and does step 4 too:'), cmds.deploy,
-    instPara('Or copy only the source, and build on the Pi (step 4):', 'hint'), cmds.copy,
-    instPara('Or, if the Pi can reach the repository itself (a private one needs your GitHub login on the Pi):', 'hint'), cmds.clone));
-  cmds.build = cmdBox('', 'the build commands');
-  out.push(instStep(4, 'Set up its folder and build it', instPara('The compiler first (it may already be there). Then <code>install.sh</code> sets up <code>~/liftlab</code> and the panel (an earlier <code>~/dfb</code> setup moves in), and <code>liftlab build</code> builds it: a few minutes on a Pi Zero. It ends with <code>bin/dfb_pi updated</code>.'), cmds.build));
-  cmds.files = cmdBox('', 'the design files block');
-  const dmsg = UI.status( { class: 'hint inst-msg', role: 'status' });
-  const dl = el('div', { class: 'inst-row' }, ...need.map(w => UI.button( { class: 'btn', type: 'button', text: `${designBase()}.dnc`, title: 'Download it', onclick: () => instDownload(w()) })));
-  out.push(instStep(5, 'Put this design on it', instPara(need.length ? 'One block with the file inside it: paste it into the Pi\'s terminal. It writes it to <code>~/liftlab/design</code> and checks it arrived whole (<code>OK</code>). <code>drone.dnc</code>: where the flow camera sits and which way it looks.' : 'Nothing to copy for this design: the program comes from the FC lab, through the Pi, each time you send it.'), ...(need.length ? [cmds.files] : []),
-    ...(need.length ? [instPara('Do this again whenever the camera moves. Or download it and copy it across with <code>scp</code>, renamed to <code>drone.dnc</code>:', 'hint'), dl, dmsg] : [])));
-  cmds.run = cmdBox('', 'the run command');
-  out.push(instStep(6, 'Try it', instPara('With the flight controller on (props off). It says what it found and takes commands as you type: <code>status</code> (the ESP32\'s state, the Pi\'s program), <code>power</code>, <code>height</code>, <code>esp32 show</code>. Ctrl+C stops it. (If it already runs as a service, step 7, it\'s stopped first: one program on the port at a time.)'), cmds.run));
-  cmds.svc = cmdBox('', 'the service command');
-  out.push(instStep(7, 'Start it at power-up', instPara('One command: it becomes the <b>flight</b> program of the Pi\'s LiftLab folder, started when the Pi boots and again if it ever stops, with a health monitor beside it. Its commands then come over UDP (port ' + LL_DEFAULTS.site.drone.commandPort + ') instead of the keyboard.'), cmds.svc,
-    instPara('The control panel, from your computer: <code>ssh -t <span class="inst-host"></span> liftlab</code>. It shows each program (running, restarts, memory, what it says about the ESP32 and the Pi\'s program), the Pi itself (power: under-voltage, temperature, Wi-Fi, memory, disk) and the logs; its keys start, stop and restart them, and set which start at boot. The same as commands: <code>liftlab status</code>, <code>liftlab restart flight</code>, <code>liftlab logs flight -f</code>, <code>liftlab check</code>. After a new design (step 5) or new code (steps 3 and 4): <code>liftlab restart flight</code>.', 'hint')));
-  out.push(UI.details({ class: 'inst-manual', title: 'Good to know' },
-    instPara('<b>Power.</b> Cutting the drone\'s battery cuts the Pi without warning, which can damage what it was writing on the SD card. LiftLab writes only when told to (a file from LiftLab, <code>readout</code>); shut down cleanly after landing. A read-only overlay (<code>sudo raspi-config</code> → Performance → Overlay file system) protects the card; turn it off to change the design.'),
-    instPara('<b>Boot time.</b> A Pi Zero takes 20–30 s to start. Until the FC lab connects through it and you press Run, the outputs stay at their safe values.'),
-    instPara('<b>Where things are.</b> <code>~/liftlab</code>: <code>liftlab</code> (the panel), <code>liftlab.conf</code> (its programs: what each runs, at boot or not, how to ask it how it is), <code>bin/dfb_pi</code>, <code>design/</code> (this design\'s files), <code>src/runner</code> (the source). Each program is a systemd service, <code>liftlab-NAME</code>, written from <code>liftlab.conf</code> by <code>liftlab apply</code>. <code>liftlab send flight esp32 show</code> asks the ESP32 for its settings.')));
-  const refresh = async () => {
-    const host = v('host') || LL_DEFAULTS.site.drone.login;
-    out[0].querySelectorAll('.inst-host').forEach(n => { n.textContent = host; });
-    cmds.serial.code.textContent = [
-      ...(gpioSerial ? [
-        'sudo raspi-config nonint do_serial_cons 1    # no login console on it',
-        'sudo raspi-config nonint do_serial_hw 0      # the port itself on',
-        'CFG=/boot/firmware/config.txt; [ -f $CFG ] || CFG=/boot/config.txt',
-        'grep -q "^dtoverlay=disable-bt" $CFG || echo "dtoverlay=disable-bt" | sudo tee -a $CFG    # Bluetooth off the port' + (bt ? '' : ' (nothing to do on a Zero without W)'),
-        'sudo systemctl disable hciuart 2>/dev/null; true'] : []),
-      'sudo usermod -aG dialout,gpio $USER',
-      'sudo reboot'].join('\n');
-    cmds.deploy.code.textContent = `sh tools/deploy_pi.sh ${host}`;
-    cmds.copy.code.textContent = `ssh ${host} "mkdir -p ~/liftlab/src"\nscp -r runner ${host}:~/liftlab/src/`;
-    cmds.clone.code.textContent = `git clone --depth 1 ${LL_DEFAULTS.site.repository} ~/liftlab/src`;
-    cmds.build.code.textContent = 'sudo apt update && sudo apt install -y build-essential python3\nsh ~/liftlab/src/runner/pi/suite/install.sh\nliftlab build';
-    let files = []; try { files = need.map(w => w()); } catch (e) { cmds.files.code.textContent = '# This design can\'t be exported: ' + e.message; }
-    if (files.length) cmds.files.code.textContent = await pastePack(files, 'liftlab restart flight 2>/dev/null; true', '~/liftlab/design');
-    const args = [...(v('link') && v('link') !== '/dev/serial0' ? ['--link ' + v('link')] : []), ...(flowCam ? ['--nav drone.dnc'] : []), ...(tofPi ? ['--range tof250:/dev/i2c-1:0x' + tofAddr.toString(16)] : [])].join(' ');
-    cmds.run.code.textContent = `liftlab stop flight 2>/dev/null; cd ~/liftlab/design && ../bin/dfb_pi ${args}`;
-    cmds.svc.code.textContent = `liftlab add flight --workdir design --boot yes --priority 40 --probe "dfb_pi ${LL_DEFAULTS.site.drone.commandPort}" --command ${shq('bin/dfb_pi ' + args)}`
-      + (flowCam ? `\nliftlab add flow --boot yes --priority 30 --command ${shq('bin/dfb_flow ' + flowArgs)}    # the camera's flow` : '');
-  };
-  refresh();
-  return out;
+  const flowCam = tasks.includes('nav') && sensorsOf('flow').find(c => wiredTo(c) === t && hardwarePart(C, c, cfg.comps).driver === 'picam');
+  const tofPi = tasks.includes('nav') && sensorsOf('tof').find(c => wiredTo(c) === t), tofAddr = tofPi ? hardwarePart(C, tofPi, cfg.comps).address || 0x52 : 0;
+  const flowArgs = flowCam ? (w => `--send 127.0.0.1:${site.drone.commandPort} --fps ${w.fps ?? 30} --rad-px ${w.radPx ?? 0.004}${w.mirror ? ' --mirror' : ''} --frames 14682`)(hardwarePart(C, flowCam, cfg.comps)) : '';
+  const link = hardwareBus(C, t).linkPort || '/dev/serial0', gpioLink = link === '/dev/serial0';   // (the saved connection: which wires, and which of the Pi's ports need opening)
+  const args = [...(gpioLink ? [] : ['--link ' + link]), ...(flowCam ? ['--nav drone.dnc'] : []), ...(tofPi ? ['--range tof250:/dev/i2c-1:0x' + tofAddr.toString(16)] : [])].join(' ');
+  // Commands that name the Pi: written again as its address is typed
+  const host = () => instPref('host', site.drone.login) || site.drone.login, named = [];
+  const forHost = (make, label, where) => { const box = cmdBox(make(host()), label, where); named.push(() => { box.code.textContent = make(host()); }); return box; };
+
+  const wires = { key: 'wires', label: 'Wires', title: 'Wire it to the flight controller', body: gpioLink ? [
+    instLead('Three wires, with the power off. Both sides are 3.3 V, so they connect directly.'),
+    el('table', { class: 'inst-wires ui-table' }, el('thead', {}, el('tr', {}, el('th', { scope: 'col', text: t.name }), el('th', {}), el('th', { scope: 'col', text: fcName }))), el('tbody', {},
+      ...[['Pin 8 · GPIO 14 (TX)', '→', `GPIO ${linkPins[1]} (RX)`], ['Pin 10 · GPIO 15 (RX)', '←', `GPIO ${linkPins[0]} (TX)`], ['Pin 6 · GND', '–', 'GND']].map(r => el('tr', {}, ...r.map(text => el('td', { text })))))),
+    ...(fl && fl.own ? [] : [instNote('The ESP32 shares these pins with its USB port. Unplug its USB cable while the Pi is wired here.', 'warn')]),
+    instHint('For other pins, or a USB cable instead, change the link on the board\'s card in Computers.')]
+    : [instLead(`Connect the flight controller to the Pi with a USB serial cable. The Pi expects it at <code>${link}</code>.`), instHint('To use the Pi\'s own pins instead, change the link on the board\'s card in Computers.')] };
+
+  const address = UI.input({ type: 'text', id: 'instHost', value: host(), spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off' });
+  address.addEventListener('input', () => { instSave('host', address.value.trim()); named.forEach(f => f()); });
+  const login = { key: 'login', label: 'Log in', title: 'Log in to the Pi', body: [
+    UI.field({ label: 'The Pi\'s user and address', class: 'inst-field' }, address),
+    forHost(h => 'ssh ' + h, 'the login command', 'here'),
+    instHint('Leave that terminal open. Commands marked <b>On the Pi</b> are typed there.'),
+    instFolds(instFold('It doesn\'t answer', {}, instList(
+      'The Pi needs Raspberry Pi OS (Lite is fine) with Wi-Fi and SSH on. Raspberry Pi Imager sets both when it writes the card.',
+      'This computer has to be on the same network.',
+      'A Pi Zero takes 20 to 30 seconds to start.',
+      'Try its IP address instead of its name, such as <code>pi@192.168.1.20</code>.')))] };
+
+  const prepare = { key: 'prepare', label: 'Prepare', title: 'Prepare the Pi', body: [
+    instLead(gpioLink ? 'Once only. This gives its serial port to the flight controller, then restarts it.' : 'Once only. This lets your user reach the USB serial port, then restarts the Pi.'),
+    cmdBox([...(gpioLink ? ['sudo raspi-config nonint do_serial_cons 1', 'sudo raspi-config nonint do_serial_hw 0', 'CFG=/boot/firmware/config.txt; [ -f $CFG ] || CFG=/boot/config.txt',
+      'grep -q "^dtoverlay=disable-bt" $CFG || echo "dtoverlay=disable-bt" | sudo tee -a $CFG', 'sudo systemctl disable hciuart 2>/dev/null; true'] : []),
+      'sudo usermod -aG dialout,gpio $USER', 'sudo reboot'].join('\n'), 'the setup commands', 'pi'),
+    instHint('Wait half a minute, then log in again.'),
+    ...(gpioLink ? [instFolds(instFold('What this changes', {}, instList(
+      'The login console leaves the serial port, and the port itself is turned on.',
+      'Bluetooth is turned off, because it uses the same port. A Zero without W has none, so nothing changes there.',
+      'Your user may use the serial port and the pins.')))] : [])] };
+
+  // Built on this computer (one command, zig) or on the Pi
+  const ways = { here: el('div', { class: 'inst-way' },
+    instLead('One command builds it here, copies it to the Pi and sets it up. Run it again to update the Pi.'),
+    forHost(h => `sh tools/deploy_pi.sh ${h}`, 'the deploy command', 'repo'),
+    instFolds(instFold('First time on this computer', {},
+      instHint('It needs LiftLab\'s folder and the <a href="https://ziglang.org" target="_blank" rel="noopener">zig</a> compiler. On a Mac:'),
+      cmdBox(`brew install zig\ngit clone --depth 1 ${site.repository} liftlab\ncd liftlab`, 'the commands to get LiftLab\'s folder', 'here')))),
+  pi: el('div', { class: 'inst-way' },
+    instLead('Copy the source over, then build it there. That takes a few minutes on a Pi Zero.'),
+    forHost(h => `ssh ${h} "mkdir -p ~/liftlab/src"\nscp -r runner ${h}:~/liftlab/src/`, 'the copy command', 'repo'),
+    cmdBox('sudo apt update && sudo apt install -y build-essential python3\nsh ~/liftlab/src/runner/pi/suite/install.sh\nliftlab build', 'the build commands', 'pi'),
+    instHint('It ends with <code>bin/dfb_pi updated</code>.'),
+    instFolds(instFold('Get the source from the repository instead', {},
+      instHint('In place of the first command, if the Pi can reach it. A private one needs your GitHub login on the Pi.'),
+      cmdBox(`git clone --depth 1 ${site.repository} ~/liftlab/src`, 'the clone command', 'pi')))) };
+  const seg = el('div', { class: 'seg seg-sm', role: 'group', 'aria-label': 'Where it is built' });
+  const choose = w => { for (const k in ways) ways[k].hidden = k !== w; for (const b of seg.children) b.setAttribute('aria-pressed', String(b.value === w)); };
+  for (const [value, text] of [['here', 'Build on this computer'], ['pi', 'Build on the Pi']]) seg.append(UI.button({ value, text, onclick: () => { instSave('piBuild', value); choose(value); } }));
+  choose(instPref('piBuild', 'here') === 'pi' ? 'pi' : 'here');
+  const software = { key: 'software', label: 'Software', title: 'Put LiftLab\'s software on it', body: [el('div', { class: 'inst-row' }, seg), ways.here, ways.pi] };
+
+  // drone.dnc: the flow camera's mount; the program itself comes from the FC lab, so a design without that camera has no file to copy
+  const camera = flowCam && (() => {
+    const box = cmdBox('', 'the camera file block', 'pi'), msg = UI.status({ class: 'inst-msg' }), file = `${designBase()}.dnc`;
+    const save = UI.button({ class: 'btn sm', text: `Download ${file}`, onclick: () => instDownload(cardDnc()) });
+    (async () => { try { box.code.textContent = await pastePack([cardDnc()], 'liftlab restart flight 2>/dev/null; true', '~/liftlab/design'); } catch (e) { box.hidden = true; save.disabled = true; instMsg(msg, 'This design can\'t be exported: ' + e.message, 'bad'); } })();
+    return { key: 'camera', label: 'Camera', title: 'Tell it where the camera is', body: [
+      instLead('Paste this block: it holds the flow camera\'s place and direction. Do it again whenever the camera moves.'), box, msg,
+      instHint('It should answer <code>drone.dnc: OK</code>.'),
+      instFolds(instFold('Copy it as a file instead', {}, el('div', { class: 'inst-row' }, save), forHost(h => `scp ~/Downloads/${shq(file)} ${h}:~/liftlab/design/drone.dnc`, 'the file copy command', 'here')))] };
+  })();
+
+  const start = { key: 'start', label: 'Start', title: 'Start it', body: [
+    instLead('This runs it now, at every power-up, and again if it ever stops.'),
+    cmdBox(`liftlab add flight --workdir design --boot yes --priority 40 --probe "dfb_pi ${site.drone.commandPort}" --command ${shq(('bin/dfb_pi ' + args).trim())}`
+      + (flowCam ? `\nliftlab add flow --boot yes --priority 30 --command ${shq('bin/dfb_flow ' + flowArgs)}` : ''), 'the start command', 'pi'),
+    ...(flowCam ? [instHint('<b>flight</b> talks to the ESP32 and to LiftLab. <b>flow</b> reads the camera.')] : [])] };
+
+  const words = [['liftlab status', 'everything at a glance'], ['liftlab check', 'only what\'s wrong'], ['liftlab restart flight', 'start the program again'], ['liftlab logs flight -f', 'what it says, as it says it'], ['liftlab send flight esp32 show', 'the ESP32\'s settings']];
+  const check = { key: 'check', label: 'Check', title: 'Check it', body: [
+    instLead('With the flight controller on and the propellers off, open the Pi\'s control panel. <b>flight</b> should be running, with the ESP32 answering.'),
+    forHost(h => `ssh -t ${h} liftlab`, 'the panel command', 'here'),
+    instHint('Then press Connect to drone here, and send the flight program from the FC lab.'),
+    instFolds(
+      instFold('It isn\'t running, or the ESP32 doesn\'t answer', {}, instHint('Run it by hand to see what it finds. Type <code>status</code> or <code>esp32 show</code> into it. Ctrl+C stops it.'),
+        cmdBox(`liftlab stop flight 2>/dev/null; cd ~/liftlab/design && ../bin/dfb_pi ${args}`.trim(), 'the command to run it by hand', 'pi'), instHint('Afterwards, <code>liftlab start flight</code> runs it as before.')),
+      instFold('Useful commands', {}, el('dl', { class: 'inst-words' }, ...words.flatMap(([w, what]) => [el('dt', {}, el('code', { text: w })), el('dd', { text: what })]))),
+      instFold('Switching it off', {}, instHint('Cutting the power can damage the card if the Pi is writing. Shut it down first: <code>sudo poweroff</code>. For full protection make the card read-only with <code>sudo raspi-config</code> → Performance → Overlay file system, and turn that off to change anything.')),
+      instFold('Where things are', {}, el('dl', { class: 'inst-words' }, ...[['~/liftlab/liftlab.conf', 'its programs, and what each runs'], ['~/liftlab/design/', 'this design\'s files'], ['~/liftlab/bin/', 'the built programs'], ['~/liftlab/src/', 'the source']].flatMap(([w, what]) => [el('dt', {}, el('code', { text: w })), el('dd', { text: what })])),
+        instHint('After editing <code>liftlab.conf</code>, run <code>liftlab apply</code>.')))] };
+  return [wires, login, prepare, software, ...(camera ? [camera] : []), start, check];
 }
 $('#installClose').addEventListener('click', closeInstall);
 $('#installDlg').addEventListener('cancel', e => { e.preventDefault(); closeInstall(); });
