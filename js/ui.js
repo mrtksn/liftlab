@@ -533,12 +533,12 @@ function simWaits() {   // [title, why, tone], or null
   if (typeof ARM !== 'undefined' && ARM.note && performance.now() < ARM.note.until) return ARM.note.w;   // (a press refused: drone-press.js)
   if (!cargo.power) { const why = powerWhy(); return ['No power', why === 'the battery is off the drone' ? 'The battery is off the drone. Reset (R) to start again.' : why === 'no battery on the drone' ? 'No battery on the drone: add one (Airframe → Add a part → Battery).' : 'The battery isn\'t connected: connect it in Computers.', 'bad']; }
   if (!brt.ready) return !brt.err || /^starting/.test(brt.err) ? ['Starting up', 'Loading the flight program', ''] : ['Can\'t start', brt.err, 'bad'];
-  const [state, why] = runtimeState() || ['Error', brt.err], at = act => vbHas(act) ? 'on the view or in Control' : 'in Control';
-  if (state === 'Ready') return ['Waiting for Run', vbHas('arm') && rtPilotKnob('arm') ? 'Press Arm, or Run in Control' : 'Press Run (Control, on the right) to enable simulated motor outputs', ''];
+  const [state, why] = runtimeState() || ['Error', brt.err], at = act => vbHas(act) ? 'on the view or in Control' : 'in Control', its = role => rtLabel(rtPilotKnob(role).k);
+  if (state === 'Ready') return ['Waiting for Run', vbHas('arm') && rtPilotKnob('arm') ? `Press ${its('arm')}, or Run in Control` : 'Press Run (Control, on the right) to enable simulated motor outputs', ''];
   if (state !== 'Running') return [state === 'Error' ? 'Flight program error' : state, why, 'bad'];
   if (brt.rt?.escWhy) return ['Waiting for ESCs', brt.rt.escWhy, 'warn'];
-  if (rtPilotKnob('arm')?.k.kind === 'switch' && !rtPilotOn('arm')) return ['Waiting for Arm', `Press Arm, ${at('arm')}`, ''];
-  if (rtPilotKnob('fly')?.k.kind === 'switch' && !rtPilotOn('fly')) return pressPhase(brt.rt) === 1 ? ['Arming', 'The motors start. Then Take off', ''] : ['Ready to take off', `Press Take off, ${at('fly')}`, ''];
+  if (rtPilotKnob('arm')?.k.kind === 'switch' && !rtPilotOn('arm')) return [`Waiting for ${its('arm')}`, `Press ${its('arm')}, ${at('arm')}`, ''];
+  if (rtPilotKnob('fly')?.k.kind === 'switch' && !rtPilotOn('fly')) return pressPhase(brt.rt) === 1 ? ['Arming', `The motors start. Then ${its('fly')}`, ''] : ['Ready to take off', `Press ${its('fly')}, ${at('fly')}`, ''];
   return null;
 }
 function renderLaunch() {

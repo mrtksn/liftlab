@@ -92,7 +92,7 @@ function vbUse(items, w = 0) {   // a whole set: a preset's (null: LiftLab's own
 // A new button: in the middle of the view, clear of the others there
 function vbAdd(act) {
   const F = vbFn(act); if (!F) return; if (!vb.edit) vbEditSet(true);
-  const w = F.stick ? 42 : F.bare ? 36 : F.still ? 64 : VB_DEF.size.w, h = F.stick ? 42 : F.still ? 20 : VB_DEF.size.h; let y = 0;
+  const w = F.stick ? VB_DEF.size.stick : F.bare ? 36 : F.still ? 64 : VB_DEF.size.w, h = F.stick ? VB_DEF.size.stick : F.still ? 20 : VB_DEF.size.h; let y = 0;
   while (vbItems().some(x => x.at === 'mc' && Math.abs(x.y - y) < 10 && Math.abs(x.x) < 40)) y += 40;
   let id = ''; const ids = new Set(vbItems().map(x => x.id)); for (let i = 1; !id; i++) if (!ids.has('vb' + i) && !document.getElementById('vb' + i)) id = 'vb' + i;
   vb.sel = id; vbChange(list => [...list, { id, act, at: 'mc', x: 0, y, w, h, ...(act === 'cmd' ? { cmd: 'status', name: 'Status' } : {}) }]);
@@ -108,6 +108,7 @@ function vbEditSet(on) {
 document.addEventListener('docklayout', () => { if (vb.edit && worldTabOn()) vbEditSet(false); });
 document.addEventListener('viewbuttons', () => { if (vb.edit) for (const [k, n] of vb.nodes) n.classList.toggle('is-sel', k === vb.sel); });
 document.addEventListener('viewplaced', () => vsGrips());
+document.addEventListener('viewprogram', () => { if (vsTabs.active !== 'view') vsDraw(); });
 
 /* ───────── on the view: dragged, sized ───────── */
 const vsIn = r => { const b = vbLayer().getBoundingClientRect(); return { x: r.left - b.left, y: r.top - b.top, w: r.width, h: r.height }; };
@@ -183,7 +184,7 @@ $('.view').addEventListener('pointerdown', e => {
 // Keys while editing: the arrows move the chosen one, Delete removes it, Escape lets go, then ends
 addEventListener('keydown', e => {
   if (vs.key) { vsKeyTake(e); return; }
-  if (vsPanel.hidden || document.querySelector('dialog[open]')) return;
+  if (vsPanel.hidden || labOpen() || document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (vb.edit && vb.sel) vbSelect(null); else if (vb.edit) vbEditSet(false); else { vsOpen(false); $('#tSettings').focus(); } return; }
   if (!vb.edit || typingIn(e.target)) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)) { e.preventDefault(); e.stopPropagation(); vsStep(e.shiftKey || e.key.toLowerCase() === 'y' ? 1 : -1); return; }
@@ -196,12 +197,19 @@ addEventListener('keydown', e => {
 
 /* ───────── Buttons: the presets, the list, one button's settings ───────── */
 function vbOptions(sel, act) {
-  const groups = {}, add = a => { const F = vbFn(a); if (F) (groups[F.group] ||= []).push([a, F.word || F.name]); };
-  Object.keys(VB_FN).forEach(add); Object.keys(PILOT_LEVELS).forEach(k => add('level:' + k)); ['0.25', '0.5', '1'].forEach(v => add('speed:' + v)); Object.keys(VB_VIEWS).forEach(k => add('view:' + k)); LAYERS.forEach(L => add('layer:' + L.key));
-  for (const k of rtNow()?.C?.panel.knobs || []) if (k.kind !== 'pi' && !k.stick && !k.test && !['arm', 'fly', 'hold', 'home'].includes(k.pilot)) add('knob:' + k.name);
-  if (act && !Object.values(groups).flat().some(([a]) => a === act)) add(act);
-  for (const g in VB_GROUPS) if (groups[g]) sel.append(el('optgroup', { label: VB_GROUPS[g] }, ...groups[g].map(([v, t]) => el('option', { value: v, text: t }))));
-  return sel;
+  const groups = vbActions(), opt = a => el('option', { value: a, text: vbWord(a) });
+  if (act && !groups.some(([, acts]) => acts.includes(act))) groups.unshift(['Not in this program', [act]]);
+  sel.append(...groups.map(([g, acts]) => el('optgroup', { label: g }, ...acts.map(opt)))); return sel;
+}
+// Where the program has it: its control on the panel, and the functions that read it. Each opens the FC lab there.
+function vsPlaces(F) {
+  const files = liftlabLab.project()?.files; if (!F.knobs?.length || !files) return null;
+  const go = (text, title, at) => UI.button({ class: 'ui-link mono', 'data-lab': at.knob || at.file, title, text, onclick: () => openFcLab(at) });
+  const row = (name, list) => list.length ? el('div', {}, name, ...list.flatMap((n, i) => i ? [', ', n] : [' ', n])) : null, read = new Map();
+  for (const k of F.knobs) for (const p of vbPlaces(files, k.name)) if (!read.has(p.file)) read.set(p.file, p);
+  return el('div', { class: 'set-places' }, el('span', { class: 'ui-field__label', text: 'In the FC lab' }), el('div', {},
+    row('Control', F.knobs.map(k => go(k.name, `${k.label}: its control on the program's panel`, { knob: k.name }))),
+    row('Read by', [...read.values()].map(p => go(p.file, `${p.file}, line ${p.line}`, p))) || el('div', { text: 'No function reads it: it does nothing' })));
 }
 const vsSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const vsTitle = x => { const F = vbFn(x.act), w = F.still && !x.name && vbAround(x) ? `Label: ${vbAround(x).replace('\n', ', ')}` : F.word || F.name; return x.name && x.name !== w ? `${x.name} · ${w}` : w; };
@@ -242,11 +250,13 @@ function vsOne(p, x) {
   const check = (id, label, on, then) => { const i = UI.input({ type: 'checkbox', id }); i.checked = on; i.addEventListener('change', () => then(i.checked)); return el('label', { class: 'set-check', for: id }, i, label); };
   p.append(vsBar(), el('div', { class: 'set-one' }, UI.button({ class: 'ui-link', id: 'vbBack', text: '‹ All buttons', onclick: () => vbSelect(null) })));
   p.append(UI.field({ label: 'Does', layout: 'row' }, (() => { const c = vbOptions(UI.select({ id: 'vbAct' }), x.act); c.value = x.act; c.addEventListener('change', () => { const act = c.value; set({ act, to: undefined, cmd: act === 'cmd' ? 'status' : undefined, on: undefined, confirm: undefined }); }); return c; })()));
+  const places = vsPlaces(F); if (places) p.append(places);
   const why = vbGone(x); if (why) p.append(el('p', { class: 'hint warn', text: `Not on the view now: ${why}.` }));
   if (x.act === 'cmd') p.append(text('vbCmd', 'Text it sends', x.cmd, 'status', v => ({ cmd: v }), { maxlength: 400, class: 'mono', spellcheck: 'false' }));
-  if (F.knob?.kind === 'slider') p.append(vsNum('vbTo', `Sets it to (${rtFmt(F.knob.min)} to ${rtFmt(F.knob.max)})`, vbTo(x, F.knob), v => set({ to: clamp(v, F.knob.min, F.knob.max) }, { key: 'to' + x.id, quiet: true }), { step: 'any' }));
+  const slider = !F.stick && F.knobs?.[0]?.kind === 'slider' && F.knobs[0];
+  if (slider) p.append(vsNum('vbTo', `Sets it to (${rtFmt(slider.min)} to ${rtFmt(slider.max)})`, vbTo(x, slider), v => set({ to: clamp(v, slider.min, slider.max) }, { key: 'to' + x.id, quiet: true }), { step: 'any' }));
   p.append(text('vbName', 'Title', x.name, F.still ? 'What the sticks around it do' : F.icon && F.bare ? 'The icon alone' : F.name, v => ({ name: v === '' ? undefined : v })));
-  if (F.named) p.append(text('vbOn', 'Title while on', x.on, F.named, v => ({ on: v === '' ? undefined : v })));
+  if (F.named || (F.knobs && F.on && !F.stick && !F.choice)) p.append(text('vbOn', 'Title while on', x.on, F.named || F.name, v => ({ on: v === '' ? undefined : v })));
   if (!F.still && x.act !== 'cmd') p.append(UI.field({ label: 'Key', layout: 'row', class: 'set-keyrow' }, el('span', {}, vsKeyBtn(x.act))));
   p.append(UI.field({ label: 'Shape', layout: 'row' }, vsSeg('Shape', Object.entries(VB_SHAPES).map(([k, n]) => UI.button({ 'data-shape-is': k, 'aria-pressed': String((x.shape || 'square') === k), text: n, onclick: () => { const w = Math.max(x.w, x.h); set({ shape: k === 'square' ? undefined : k, ...(k === 'circle' && x.at !== 'bar' ? { w, h: w } : {}) }); } })))));
   const free = UI.input({ type: 'color', id: 'vbColor', value: x.color?.[0] === '#' ? x.color : '#7755cc', 'aria-label': 'Any colour', title: 'Any colour' }); free.addEventListener('input', () => set({ color: free.value }, { key: 'color' + x.id, quiet: true })); free.addEventListener('change', () => vsDraw());
@@ -279,15 +289,16 @@ function vsKeyTake(e) {
   vs.key = null; const lost = keySet(act, none ? null : e.code); vsPush(); vsDraw(); vs.said = lost ? `${lost} had that key: it has none now.` : ''; const n = $('#keySaid'); if (n) n.textContent = vs.said;
 }
 document.addEventListener('pointerdown', e => { if (vs.key && !e.target.closest('.set-key')) vsKeyStop(); });
-const VS_KEYS = [['Flying', ['fwd', 'back', 'left', 'right', 'up', 'down', 'yawL', 'yawR', 'arm', 'fly', 'hold', 'home', 'latch', 'stop', 'level:gentle', 'level:normal', 'level:sport', 'poke']], ['Simulation', ['pause', 'reset', 'record']], ['View', ['follow', 'chase', 'center', 'torque', 'sound', 'proj', 'nextview']], ['Building', ['edit']]];
+// (Flying: what the program has of the configuration's "flight", then LiftLab's)
+const vsKeyGroups = () => [['Flying', [...Object.keys(VB_DEF.flight).filter(a => !vbFn(a).gone?.()), 'latch', 'stop', ...Object.keys(PILOT_LEVELS).map(k => 'level:' + k), 'poke']], ['Simulation', ['pause', 'reset', 'record']], ['View', ['follow', 'chase', 'center', 'torque', 'sound', 'proj', 'nextview']], ['Building', ['edit']]];
 function vsKeys() {
   const p = $('#setPaneKeys'), top = p.parentElement.scrollTop; p.textContent = '';
-  const listed = new Set(VS_KEYS.flatMap(g => g[1])), yours = keyActs().filter(a => !listed.has(a) && keyCode(a) && vbFn(a));
+  const groups = vsKeyGroups(), listed = new Set(groups.flatMap(g => g[1])), yours = keyActs().filter(a => !listed.has(a) && !VB_DEF.flight[a] && keyCode(a) && vbFn(a));
   const row = a => [el('dt', {}, vsKeyBtn(a)), el('dd', { text: vbWord(a), title: vbFn(a).what })], fixed = (keys, text) => [el('dt', {}, ...keys.map(k => el('kbd', { text: k }))), el('dd', { text })];
   p.append(el('p', { class: 'hint', text: 'Click a key to change it. They work while the cursor isn\'t in a field: click the 3D view first.' }),
     vsGroup('Sticks', vsSeg('Sticks', Object.entries(VB_DEF.keyPresets).map(([k, P]) => UI.button({ 'data-keys': k, 'aria-pressed': String(keyLayout === k), title: P.about, text: P.label, onclick: () => { if (!vs.hist.length) vsPush(); setKeyLayout(k); vsPush(); vsDraw(); } }))), keyLayout === 'custom' ? el('span', { class: 'hint', text: 'Your own keys' }) : null),
     el('p', { class: 'hint', id: 'keySaid', role: 'status', text: vs.said || '' }));
-  for (const [g, acts] of [...VS_KEYS, ...(yours.length ? [['Your buttons', yours]] : [])]) p.append(vsGroup(g, el('dl', { class: 'set-keys' }, ...acts.flatMap(row),
+  for (const [g, acts] of [...groups, ...(yours.length ? [['Your buttons', yours]] : [])]) p.append(vsGroup(g, el('dl', { class: 'set-keys' }, ...acts.flatMap(row),
     ...(g === 'View' ? [...fixed(['Num 7', '1', '3', '0'], 'from above, the front, the right, isometric (with Ctrl: the opposite side)'), ...fixed(['Num 5'], 'perspective, orthographic')] : []),
     ...(g === 'Building' ? [...fixed(['Esc'], 'let go of the part, then leave edit mode'), ...fixed(['Ctrl', 'Z'], 'undo (⌘ Z on a Mac)'), ...fixed(['Ctrl', 'Shift', 'Z'], 'redo (or Ctrl Y)')] : []))));
   p.append(el('div', { class: 'set-line set-end' }, UI.button({ class: 'btn', id: 'keysReset', text: 'Reset keys', title: 'Every key as LiftLab has it', onclick: () => { if (!vs.hist.length) vsPush(); vb.keys = {}; setKeyLayout('handset'); vsPush(); vs.said = ''; vsDraw(); } })));

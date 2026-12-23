@@ -257,6 +257,11 @@ function goTo(key, line) {
   ta.focus(); ta.setSelectionRange(at, at + (lines[line - 1] || '').length);
   ta.scrollTop = Math.max(0, (line - 4) * 20); gutter(); highlight();
 }
+// A control on the panel: its row in the form, or its line in the JSON
+function showKnob(name) {
+  open('#panel'); if (formOn()) { FORM.knob(name); return; }
+  const line = P0.panel.split('\n').findIndex(l => new RegExp(`"name"\\s*:\\s*"${name}"`).test(l)); goTo('#panel', line + 1);
+}
 function newFn() {
   const name = (prompt('The new function\'s name (letters, digits and _, not starting with a digit):', '') || '').trim();
   if (!name) return;
@@ -1437,7 +1442,7 @@ function chatStart() {
   addEventListener('resize', chatPlace); setInterval(chatTick, 400);
 }
 if (LL && LL.ai) chatStart();
-window.fcIde = { syncTarget, droneIs, knobIs, panic: panicAll, P0: () => P0, B: () => B0, compile, D: () => D, traces: () => traces, con: liftlabConsole.rows, goTo, design, setTarget,
+window.fcIde = { syncTarget, droneIs, knobIs, panic: panicAll, P0: () => P0, B: () => B0, compile, D: () => D, traces: () => traces, con: liftlabConsole.rows, goTo, showKnob, design, setTarget,
   agentEdit, aiAgain, saveDesign: () => { const b = compile(); if (!b) return false; saveToDesign(); return true; },
   status: () => ({ file: cur, sending: !!U && !U.done, unsaved: designKey(projPart(P0)) !== designKey(LL ? LL.project() : null), target, problems: problems.slice() }) };
 })();

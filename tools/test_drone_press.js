@@ -23,6 +23,7 @@ function world(onDrone) {
     dlNow: () => now, dlFresh: (s = 1.5) => s, dlPace: () => ({}), dlPressFrames: () => 3, droneOn: () => W.on, rtNow: () => R, runtimeState: () => W.st, dlAsleep: () => false, dlPiShow: () => W.phase,
     dlCtl: c => { W.ctl.push(c); if (W.up && W.takes) W.flags = c === 1 ? 5 : c === 2 ? 4 : W.flags; }, armDrop: () => { W.dropped = true; }, liftlabConsole: { write: (l, s, t) => W.said.push(t) } };
   ctx.globalThis = ctx; vm.createContext(ctx);
+  vm.runInContext(js('rt-program.js').match(/^const rtLabel = .*$/m)[0], ctx);
   vm.runInContext(js('drone-press.js') + '\nthis.P = { PRESS, pressState, pressFrame, pressSent, pressSim, pressWant, pressFresh, pressHeard };', ctx);
   const P = ctx.P, log = text => R.logs.push({ text }), was = {};
   const gets = v => K.forEach((k, i) => { if (v[i] !== was[k.name]) { const w0 = was[k.name]; was[k.name] = v[i]; if (w0 !== undefined) { if (k.kind === 'button' && v[i]) W.rises[k.name] = (W.rises[k.name] || 0) + 1; W.program(k.name, v[i], log); } } });

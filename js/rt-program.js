@@ -338,6 +338,8 @@ function rtSamples(parts) {
   return { name: m[1], rate: Math.round(v[0].value), first: v[1].value, values: Array.from(x) };
 }
 
+// A control's name on a button and in a message: its label, without what is in brackets
+const rtLabel = k => { const s = (k.label || k.name).replace(/\s*\(.*/, '') || k.name; return s.charAt(0).toUpperCase() + s.slice(1); };
 // The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value, stick, test, keep, pilot, ack }], show: [names] }.
 function rtPanel(panel) {
   const p = typeof panel === 'string' ? JSON.parse(panel || '{}') : (panel || {});
@@ -956,4 +958,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_S_MORE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtLabel, rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_S_MORE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

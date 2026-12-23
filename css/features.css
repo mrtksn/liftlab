@@ -129,6 +129,9 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 .set-pane .ui-field--row>.num{width:80px}
 .set-pane .ui-field--row>.seg{justify-self:start}
 .set-pane .ui-field--row>.seg button{padding-inline:var(--space-7)}
+.set-places{display:grid;grid-template-columns:92px minmax(0,1fr);gap:var(--space-8);color:var(--ink-2)}
+.set-places .ui-link{text-decoration:underline;text-underline-offset:.2em}
+body.fclab-open .set-panel{display:none}   /* (there again as it was, back in the Simulator) */
 .set-colors{display:flex;flex-wrap:wrap;gap:var(--space-5)}
 .set-color,.set-free{width:22px;height:22px;padding:0;border:1px solid var(--line-strong);background:linear-gradient(to top left,transparent calc(50% - 1px),var(--bad) calc(50% - 1px),var(--bad) calc(50% + 1px),transparent calc(50% + 1px))}
 .set-color[aria-pressed=true],.set-free.is-on{outline:2px solid var(--mark);outline-offset:1px}

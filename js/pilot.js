@@ -25,15 +25,15 @@ function pilotStep(dt) { if (fleet.active) stepFlyTo(dt); }
 // keeps its value until a key moves it again.
 const STICK_THROTTLE_RATE = LL_DEFAULTS.settings.throttleKeyRate;   // [of the range a second]
 function pilotSticks(R, dt) {
-  if (!R.sticks) R.sticks = R.C.panel.knobs.filter(k => k.stick).map(k => ({ k, was: null }));
+  // (acts: what moves it while held, and which way: the configuration's "flight", defaults/view-buttons.json)
+  if (!R.sticks) R.sticks = R.C.panel.knobs.filter(k => k.stick).map(k => ({ k, was: null, acts: Object.entries(LL_DEFAULTS.viewButtons.flight).filter(([, D]) => D.stick?.includes(k.stick)) }));
   if (!R.sticks.length) return;
   if (R.auto) { for (const x of R.sticks) if (R.auto[x.k.stick] != null) { const k = x.k; R.knobs[k.name] = x.was = (k.min + k.max) / 2 + R.auto[k.stick] * (k.max - k.min) / 2; } return; }   // (fly-to.js has them)
-  const h = c => isHeld(c) ? 1 : 0, reach = pilotSpeed(pilot.level).stick;
-  const climb = h('up') - h('down'), want = { roll: h('right') - h('left'), pitch: h('fwd') - h('back'), yaw: h('yawR') - h('yawL'), climb };
+  const reach = pilotSpeed(pilot.level).stick;
   for (const x of R.sticks) {
-    const k = x.k, span = k.max - k.min;
-    if (k.stick === 'throttle') { if (climb) R.knobs[k.name] = clamp((R.knobs[k.name] ?? k.value) + climb * STICK_THROTTLE_RATE * span * dt, k.min, k.max); continue; }
-    const v = (k.min + k.max) / 2 + want[k.stick] * reach * span / 2;
+    const k = x.k, span = k.max - k.min, want = clamp(x.acts.reduce((n, [c, D]) => n + (isHeld(c) ? D.way : 0), 0), -1, 1);
+    if (k.stick === 'throttle') { if (want) R.knobs[k.name] = clamp((R.knobs[k.name] ?? k.value) + want * STICK_THROTTLE_RATE * span * dt, k.min, k.max); continue; }
+    const v = (k.min + k.max) / 2 + want * reach * span / 2;
     if (v !== x.was) { R.knobs[k.name] = v; x.was = v; }
   }
 }

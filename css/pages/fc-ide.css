@@ -287,6 +287,7 @@ body.in-liftlab .ide-state{margin-left:auto}
 /* the rows: one grid each, the header's columns over them */
 .fm-row { display: grid; gap: var(--space-6); align-items: center; padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); }
 .fm-row:not(.fm-head):hover { background: var(--panel-2); }
+.fm-row.at { box-shadow: inset 3px 0 0 var(--mark); background: var(--panel-2); }
 .fm-row.bad { box-shadow: inset 3px 0 0 var(--bad); background: color-mix(in srgb, var(--bad) 7%, transparent); }
 .fm-head { font-size: var(--text-2xs); color: var(--muted); padding-bottom: 0; }
 .fm-tag { grid-template-columns: minmax(120px, 1fr) 120px minmax(160px, 3fr) 150px auto; }

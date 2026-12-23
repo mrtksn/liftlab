@@ -23,9 +23,27 @@ Nothing about them is fixed. What LiftLab starts with is a preset in [defaults/v
 
 ## What it can do
 
-`up` `down` `yawL` `yawR` `fwd` `back` `left` `right` (the sticks, while held), `arm`, `fly`, `hold`, `home`, `run`, `stop`, `latch`, `level:gentle|normal|sport`, `speeds`, `pause`, `reset`, `poke`, `record`, `replay`, `speed:0.5`, `edit`, `follow`, `chase`, `center`, `proj`, `nextview`, `view:top|front|right|iso`, `sound`, `float`, `torque`, `layer:KEY` (one thing the view draws), `knob:NAME` (a control of the program's panel), `cmd` (text to the drone's Pi) and `label` (text only; without a name it says what the sticks around it do).
+**What the flight program does.** The program's panel (the FC lab's Panel) says which controls there are, their names and their groups; LiftLab has none of them written in. A button works one by its name (`knob:NAME`: a button is pressed, a switch turned, a slider set to `to`), or by its part in flying, so that it fits every program:
 
-A function is an entry of `VB_FN`; a button whose function isn't there now (the program has no Arm, no drone is connected) hides, and while the buttons are edited it shows dimmed with the reason.
+- The sticks, while held: the panel's sliders with a `stick`.
+- `arm`, `fly`, `hold`, `home`: the control the panel marks with that `pilot`, whatever its name.
+
+Both are in the configuration's `flight`, where more can be added:
+
+| Field | |
+|---|---|
+| `stick`, `way` | The sticks it moves, and which way (-1 to 1) |
+| `pilot` | The panel's `pilot` it stands for. Its title is the program's label |
+| `title`, `name`, `axis`, `about` | Its title, its name in lists, what a label beside it says, what it does |
+| `on`, `confirm` | Its title while on; when it is pressed twice |
+| `runs`, `after` | It runs the program first; what must be on before it |
+| `else` | `flyTo`: the simulated drone is flown there when the program can't |
+
+Under **Does**, a button's settings link to its control on the panel and to the functions that read it, in the FC lab.
+
+**LiftLab's own** (`VB_FN`): `run`, `stop`, `latch`, `cmd` (text to the drone's Pi), `level:NAME` (`speeds` in `defaults/settings.json`), `speeds`, `pause`, `reset`, `poke`, `record`, `replay`, `speed:0.5`, `edit`, `follow`, `chase`, `center`, `proj`, `nextview`, `view:top|front|right|iso`, `sound`, `float`, `torque`, `layer:KEY` (one thing the view draws) and `label` (text only; without a name it says what the sticks around it do).
+
+A button whose function isn't there now (the program has no Arm, no drone is connected) hides, and while the buttons are edited it shows dimmed with the reason.
 
 ## Room
 

@@ -4,7 +4,9 @@
 // docs/view-buttons.md
 //
 // A button: { id, act, at, x, y, w, h, name, on, shape, color, confirm, hint, icon, cmd, to }
-//   act     what it does: a key of VB_FN, or one with a part of its own: "knob:setLevel", "level:sport", "view:top"
+//   act     what it does: one of LiftLab's own (VB_FN), one with a part of its own ("level:sport", "view:top"), a control
+//           of the flight program by its name ("knob:setLevel"), or by its part in flying, whatever the program calls it
+//           ("arm", "up": the configuration's "flight")
 //   at      where it hangs: "bar" (the row at the top right, in the list's order), or an edge or corner of the view: t, m
 //           or b, then l, c or r. x and y are from there [px] (from the middle: of the button's own middle), so a
 //           button keeps its place as the view changes size
@@ -31,24 +33,19 @@ const VB_ICON = {
   float: '<svg viewBox="0 0 16 16" aria-hidden="true" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none"/><rect x="8" y="8.5" width="5" height="3.5" rx=".6"/></svg>',
   rec: '<span class="rec-dot"></span>',
 };
-const VB_GROUPS = { stick: 'Sticks (while held)', flight: 'Flight', level: 'How far the keys go', knob: 'The program\'s controls', sim: 'Simulation', view: '3D view', layer: 'What the view shows', other: 'Other' };
+const VB_GROUPS = { drone: 'Drone', level: 'How far the keys go', sim: 'Simulation', view: '3D view', layer: 'What the view shows', other: 'Other' };
 // Each: name (its title), word (its name in a list, where the title alone doesn't say), what (what it does), group.
 //   down(src), up(src, fire)   held; or press(item), once.   on(): it is on (a switch); named: the title says it, `on` its title then
+//   knobs: the program's controls it works; stick: held, one of the sticks; choice: one of several, on while it is the one
 //   gone(): why it isn't there now ('' when it is).   any: without a drone selected too; always: while a design is edited too
 //   icon(on), bare: the icon alone; text(): a title that changes; tip(): what it does, now
+// LiftLab's own. What the flight program does isn't here: vbFlightFn, vbKnobFn
 const VB_FN = {};
-for (const [k, name, word, what] of [['up', '▲', 'Climb', 'Climbs'], ['down', '▼', 'Descend', 'Descends'], ['yawL', '↺', 'Turn left', 'Turns left'], ['yawR', '↻', 'Turn right', 'Turns right'],
-  ['fwd', '▲', 'Forward', 'Flies forward'], ['back', '▼', 'Back', 'Flies back'], ['left', '◀', 'Left', 'Flies left'], ['right', '▶', 'Right', 'Flies right']])
-  VB_FN[k] = { name, word, what: what + ' while held', group: 'stick', stick: true, on: () => isHeld(k), down: src => press(k, src), up: src => release(k, src) };
 Object.assign(VB_FN, {
-  arm: { name: 'Arm', named: 'Armed', what: 'The program\'s Arm: the motors may turn. Again: they stop', group: 'flight', confirm: 'drone', on: () => rtPilotOn('arm'), gone: () => vbNoKnob('arm'), press: () => vbProg('arm') },
-  fly: { name: 'Take off', named: 'Land', what: 'The program\'s Take off. Again: it lands', group: 'flight', confirm: 'drone', on: () => rtPilotOn('fly'), gone: () => vbNoKnob('fly'), press: () => vbProg('fly') },
-  hold: { name: 'Hold here', what: 'Stop moving and hover here. The motors keep running', group: 'flight', gone: () => vbNoKnob('hold'), press: () => userAction('hold') },
-  home: { name: 'Home', what: 'Fly back to the start point', group: 'flight', gone: () => rtPilotKnob('home') || (!droneOn() && flyToFits(brt.rt)) ? '' : vbNoKnob('home'), press: () => userAction('home') },
-  run: { name: 'Run', what: 'Runs the flight program: its outputs go to the motors', group: 'flight', press: () => vbCtl('run') },
-  stop: { name: 'Stop motors', what: 'Every motor stops now, in flight too', group: 'flight', press: () => hdrStop() },
-  speeds: { name: '⚙', word: 'Set how far the keys go', what: 'Sets how far Gentle, Normal and Sport go, for this design', group: 'level', press: () => pilotSpeedsOpen() },
-  latch: { name: 'Latch', what: 'The chosen latch: drop what it holds, or grab what\'s in reach', group: 'flight', gone: () => latches().length ? '' : 'the design has no latch', press: () => cargoKey() },
+  run: { name: 'Run', what: 'Runs the flight program: its outputs go to the motors', group: 'drone', press: () => vbCtl('run') },
+  stop: { name: 'Stop motors', what: 'Every motor stops now, in flight too', group: 'drone', press: () => hdrStop() },
+  speeds: { name: '⚙', word: 'Set how far the keys go', what: 'Sets how far Gentle, Normal and Sport go, for this design', group: 'level', gone: () => vbNoSticks(), press: () => pilotSpeedsOpen() },
+  latch: { name: 'Latch', what: 'The chosen latch: drop what it holds, or grab what\'s in reach', group: 'drone', gone: () => latches().length ? '' : 'the design has no latch', press: () => cargoKey() },
   pause: { name: 'Run or pause', icon: () => VB_ICON[running ? 'pause' : 'play'], bare: true, what: 'Runs and pauses the simulation', group: 'sim', any: true, always: true, press: () => simToggle(),
     tip: () => (running ? 'Pause' : 'Run') , more: () => droneOn() ? 'The simulation is paused while connected: the 3D view, the battery tile, the Flight charts and Ground use the drone’s readings.' : '' },
   reset: { name: 'Reset', icon: () => VB_ICON.reset, bare: true, what: 'Starts the selected drone\'s flight again. Held: every drone\'s', group: 'sim', any: true, always: true, down: () => resetDown(), up: (src, fire) => resetUp(fire, false),
@@ -67,50 +64,88 @@ Object.assign(VB_FN, {
   proj: { name: 'Ortho', what: 'Without foreshortening (orthographic), or with (perspective)', group: 'view', any: true, always: true, on: () => camera.isOrthographicCamera, press: () => setProjection(camera.isOrthographicCamera ? 'persp' : 'ortho') },
   nextview: { name: 'Next view', what: 'Steps through Top, Front, Side and Iso', group: 'view', any: true, always: true, press: () => viewNext() },
   torque: { name: 'Torque', what: 'The torque arrows', group: 'layer', any: true, always: true, on: () => view.rtorque || view.ntorque, press: () => toggleTorque() },
-  cmd: { name: 'Command', what: 'Sends a line of text to the drone\'s Pi', group: 'other', confirm: 'drone', gone: () => cardDrone() ? '' : 'shown while the drone is connected', press: x => vbCommand(x.cmd) },
+  cmd: { name: 'Command', what: 'Sends a line of text to the drone\'s Pi', group: 'drone', confirm: 'drone', gone: () => cardDrone() ? '' : 'shown while the drone is connected', press: x => vbCommand(x.cmd) },
   label: { name: '', word: 'Label', what: 'Text, no button. Without a name of its own it says what the sticks around it do', group: 'other', still: true },
 });
 const VB_VIEWS = { top: ['Top', 'From above'], front: ['Front', 'From the front'], right: ['Side', 'From the right side'], iso: ['Iso', 'Isometric, from front-right and above'] };
 const vbMade = new Map();   // the ones with a part of their own, made once
 function vbFn(act) {
   if (Object.hasOwn(VB_FN, act)) return VB_FN[act];
+  const P = vbPanel(); if (vb.panel !== P) { vb.panel = P; vbMade.clear(); }   // (another program: its controls)
+  if (Object.hasOwn(VB_DEF.flight, act)) { if (!vbMade.has(act)) vbMade.set(act, vbFlightFn(act, VB_DEF.flight[act])); return vbMade.get(act); }
   const i = act.indexOf(':'), kind = act.slice(0, i), of = act.slice(i + 1); if (i < 1 || !of) return null;
   if (vbMade.has(act)) return vbMade.get(act);
   let F = null;
-  if (kind === 'level' && PILOT_LEVELS[of]) F = { name: PILOT_LEVELS[of].label, choice: true, group: 'level', what: 'How far the keys move the sticks', on: () => pilot.level === of, press: () => userAction('level', of), tip: () => `The keys move the sticks to ${Math.round(pilotSpeed(of).stick * 100)}%` };
+  if (kind === 'level' && PILOT_LEVELS[of]) F = { name: PILOT_LEVELS[of].label, choice: true, group: 'level', gone: () => vbNoSticks(), what: 'How far the keys move the sticks', on: () => pilot.level === of, press: () => userAction('level', of), tip: () => `The keys move the sticks to ${Math.round(pilotSpeed(of).stick * 100)}%` };
   else if (kind === 'speed' && +of > 0 && +of <= 8) F = { name: of + 'x', word: 'Speed ' + of + 'x', choice: true, group: 'sim', any: true, always: true, what: `The simulation at ${of === '1' ? 'real time' : of + ' of real time'}`, on: () => speed === +of, press: () => setSpeed(+of) };
   else if (kind === 'view' && VB_VIEWS[of]) F = { name: VB_VIEWS[of][0], word: VB_VIEWS[of][0] + ' view', group: 'view', any: true, always: true, what: VB_VIEWS[of][1], press: () => snapView(of) };
   else if (kind === 'layer' && LAYERS.some(L => L.key === of)) { const L = LAYERS.find(L => L.key === of); F = { name: L.label, group: 'layer', any: true, always: true, what: L.tip, on: () => view[of], press: () => setLayers({ [of]: !view[of] }) }; }
-  else if (kind === 'knob') return vbKnobFn(of);   // (it goes with the program shown: not kept)
+  else if (kind === 'knob') F = vbKnobFn(of);
   if (F) vbMade.set(act, F);
   return F;
 }
-// A control of the program's panel, by its name: a button is pressed, a switch turned, a slider set to `to`
-const vbKnobOf = name => rtNow()?.C?.panel.knobs.find(k => k.name === name && k.kind !== 'pi') || null;
+/* ───────── the flight program's ───────── */
+// Which controls there are is the program's to say: its panel (the FC lab's Panel) has them, their names, their groups,
+// which of them are the sticks and which is its Arm. Before it runs, as the design has it.
+function vbPanel() {
+  const R = rtNow(); if (R?.C?.panel) return R.C.panel;
+  const src = softwareOf()?.project?.panel ?? null;
+  if (vb.src !== src) { vb.src = src; vb.parsed = null; if (src) try { vb.parsed = rtPanel(src); } catch (e) {} }
+  return vb.parsed;
+}
+const vbKnobs = () => (vbPanel()?.knobs || []).filter(k => k.kind !== 'pi');
+const vbCap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const vbNone = what => vbPanel() ? `the program has no ${what}` : 'the drone has no flight program';
+const vbNoSticks = () => vbKnobs().some(k => k.stick) ? '' : vbNone('sticks');
+const vbNow = k => +(rtNow()?.knobs?.[k.name] ?? k.value);
+// Its sticks, and the controls it marks as its Arm, Take off...: the configuration's "flight" (docs/view-buttons.md) says
+// what LiftLab adds to them, by their part and not by their name, so a button fits every program
+function vbFlightFn(act, D) {
+  const knobs = vbKnobs().filter(k => D.stick ? D.stick.includes(k.stick) : k.pilot === D.pilot), k = knobs[0], name = !D.stick && k ? rtLabel(k) : D.name || vbCap(act);
+  if (D.stick) return { name: D.title || name, word: name, axis: D.axis, what: `${D.about || name} while held`, group: 'program', stick: true, knobs, gone: () => k ? '' : vbNone('such stick'), on: () => isHeld(act), down: src => press(act, src), up: src => release(act, src) };
+  return { name, named: D.on, what: D.about || `The program's ${name}`, group: k ? 'program' : 'drone', confirm: D.confirm, knobs, gone: () => k || (D.else === 'flyTo' && !droneOn() && flyToFits(brt.rt)) ? '' : vbNone(name),
+    ...(k?.kind === 'switch' || D.on ? { on: () => rtPilotOn(D.pilot) } : {}), press: () => Object.hasOwn(USER_ACTIONS, act) ? userAction(act) : vbProg(act) };
+}
+// Any other, by its name: a button is pressed, a switch turned, a slider set to `to`
 function vbKnobFn(name) {
-  const k = vbKnobOf(name), R = k && rtNow(), was = () => +(R.knobs[k.name] ?? k.value);
-  if (!k) return { name, group: 'knob', what: `The program's ${name}`, gone: () => 'the program has no such control', press() {} };
-  const F = { name: k.label.replace(/\s*\(.*/, ''), word: k.label, group: 'knob', knob: k, what: `The program's ${k.label}` };
-  if (k.kind === 'slider') return { ...F, choice: true, what: `Sets the program's ${k.label}`, on: x => Math.abs(was() - vbTo(x, k)) < 1e-9, press: x => vbKnobSet(k, vbTo(x, k), `set to ${rtFmt(vbTo(x, k))}`) };
-  if (k.kind === 'switch') return { ...F, on: () => was() > 0.5, press: () => { const on = was() > 0.5; vbKnobSet(k, on ? 0 : 1, `switched ${on ? 'off' : 'on'}`); } };
+  const k = vbKnobs().find(k => k.name === name); if (!k) return { name, group: 'program', what: `The program's ${name}`, knobs: [], gone: () => vbNone(name), press() {} };
+  const F = { name: rtLabel(k), word: vbCap(k.label), group: 'program', knobs: [k], what: `The program's ${k.label}` };
+  if (k.kind === 'slider') return { ...F, choice: true, what: `Sets the program's ${k.label}`, on: x => Math.abs(vbNow(k) - vbTo(x, k)) < 1e-9, press: x => vbKnobSet(k, vbTo(x, k), `set to ${rtFmt(vbTo(x, k))}`) };
+  if (k.kind === 'switch') return { ...F, on: () => vbNow(k) > 0.5, press: () => { const on = vbNow(k) > 0.5; vbKnobSet(k, on ? 0 : 1, `switched ${on ? 'off' : 'on'}`); } };
   return { ...F, press: () => vbKnobSet(k, 1, 'pressed') };
 }
+// Everything a button can do, in groups: the program's controls in the program's own groups, then LiftLab's
+function vbActions() {
+  const P = vbPanel(), seen = new Set(), rank = { control: 0, tuning: 1, lab: 2 }, out = [];
+  const add = (g, acts) => { const list = acts.filter(a => !seen.has(a) && vbFn(a) && seen.add(a)); if (list.length) out.push([g, list]); };
+  const of = k => { const own = Object.keys(VB_DEF.flight).filter(a => { const D = VB_DEF.flight[a]; return D.stick ? D.stick.includes(k.stick) : k.pilot && D.pilot === k.pilot; }); return own.length ? own : ['knob:' + k.name]; };
+  if (P) for (const G of rtTagged(P, {}).sort((a, b) => (rank[a.tab] ?? 0) - (rank[b.tab] ?? 0))) add(G.name ? `Program · ${G.name}` : 'Program', G.knobs.filter(k => k.kind !== 'pi' && !k.test).flatMap(of));
+  const mine = [...Object.keys(VB_FN), ...Object.keys(VB_DEF.flight).filter(a => !vbFn(a).gone?.()), ...Object.keys(PILOT_LEVELS).map(k => 'level:' + k), ...['0.25', '0.5', '1'].map(v => 'speed:' + v), ...Object.keys(VB_VIEWS).map(k => 'view:' + k), ...LAYERS.map(L => 'layer:' + L.key)];
+  for (const g in VB_GROUPS) add(VB_GROUPS[g], mine.filter(a => vbFn(a)?.group === g));
+  return out;
+}
+// Where a control is read: the program's functions that tick and pi get to, each with its first line. [{ file, line }]
+function vbPlaces(files, name) {
+  const re = new RegExp(`\\bknobs\\.${name}(?![\\w$])`), out = [];
+  for (const file of rtReached(files)) { const line = rtBare(files[file].replace(/\/\*[\s\S]*?\*\//g, c => c.replace(/[^\n]/g, ' '))).split('\n').findIndex(l => re.test(l)); if (line >= 0) out.push({ file, line: line + 1 }); }
+  return out;
+}
 const vbTo = (x, k) => clamp(Number.isFinite(x?.to) ? x.to : k.value, k.min, k.max);
-const vbNoKnob = role => rtPilotKnob(role) ? '' : 'the program has no such control';
 // To the real drone, or the simulator's: there it is an input, which a recording keeps
 function vbKnobSet(k, v, did) {
   swKnobLog(`${k.label}: ${did}`); if (droneOn()) runtimeKnob(k.name, v); else userAction('knobs', { [k.name]: v });
 }
 function vbCtl(what) { swKnobLog(what === 'run' ? 'Run' : 'Stop motors'); if (droneOn()) runtimeCtl(what); else { userAction(what); if (what === 'run') vbSimOn(); } }
 const vbSimOn = () => { if (!running && !logReplayOn()) simToggle(); };   // (a paused simulation would do nothing about it)
-// The program's Arm and Take off. Arm runs the program first, as it must be; Take off waits for Arm.
-function vbProg(role) {
-  const p = rtPilotKnob(role); if (!p) return;
-  if (droneOn()) { swKnobLog(`${pressLabel(p.k)}: ${rtPilotOn(role) ? 'off' : 'on'}`); const why = cardProgPress(role); if (why) pressNote(pressLabel(p.k), why, 'warn'); return; }
-  const on = rtPilotOn(role), st = runtimeState();
-  if (!on && role === 'fly' && rtPilotKnob('arm') && !rtPilotOn('arm')) { pressNote('Take off', 'Arm first', 'warn'); return; }
-  if (!on && role === 'arm' && st) {
-    if (st[0] === 'Error' || st[0] === 'No program') { pressNote('Arm', `the program can't run: ${st[1]}`, 'bad'); return; }
+// The program's Arm, Take off... as the configuration says: "runs", it runs the program first; "after", what must be on
+// before it. To the real drone as the drone's card does it.
+function vbProg(act) {
+  const D = VB_DEF.flight[act], p = rtPilotKnob(D.pilot), name = vbFn(act).name; if (!p) return;
+  const on = rtPilotOn(D.pilot), st = runtimeState(), first = D.after && VB_DEF.flight[D.after];
+  if (droneOn()) { swKnobLog(`${name}: ${on ? 'off' : 'on'}`); const why = cardProgPress(D.pilot); if (why) pressNote(name, why, 'warn'); return; }
+  if (!on && first && rtPilotKnob(first.pilot) && !rtPilotOn(first.pilot)) { pressNote(name, `${vbFn(D.after).name} first`, 'warn'); return; }
+  if (!on && D.runs && st) {
+    if (st[0] === 'Error' || st[0] === 'No program') { pressNote(name, `the program can't run: ${st[1]}`, 'bad'); return; }
     if (st[0] !== 'Running') userAction('run');
   }
   p.R.launch = null; vbKnobSet(p.k, p.k.kind === 'button' ? 1 : on ? p.k.min : p.k.max, p.k.kind === 'button' ? 'pressed' : `switched ${on ? 'off' : 'on'}`);
@@ -213,12 +248,11 @@ const vbWord = act => { const F = vbFn(act); return F ? F.word || F.name : act; 
 const vbCond = x => x.confirm || vbFn(x.act)?.confirm || 'never';
 const vbConfirms = x => vbCond(x) === 'always' || (vbCond(x) === 'drone' && droneOn());
 // What a label without a name says: what the sticks beside it do, up and down first ("Alt, Turn")
-const VB_AXIS = { up: 'Alt', down: 'Alt', fwd: 'Move', back: 'Move', yawL: 'Turn', yawR: 'Turn', left: 'Move', right: 'Move' };
 function vbAround(x) {
   const P = vb.rects; if (!P?.has(x.id)) return ''; const at = P.get(x.id), cx = at.x + at.w / 2, cy = at.y + at.h / 2, out = [[], []];
   for (const o of vbItems()) {
-    const r = VB_AXIS[o.act] && P.get(o.id); if (!r) continue; const dx = Math.abs(r.x + r.w / 2 - cx), dy = Math.abs(r.y + r.h / 2 - cy);
-    if (Math.max(dx - r.w / 2 - at.w / 2, dy - r.h / 2 - at.h / 2) < 14 && Math.min(dx, dy) < 14) out[dx < dy ? 0 : 1].push(VB_AXIS[o.act]);
+    const axis = vbFn(o.act)?.axis, r = axis && P.get(o.id); if (!r) continue; const dx = Math.abs(r.x + r.w / 2 - cx), dy = Math.abs(r.y + r.h / 2 - cy);
+    if (Math.max(dx - r.w / 2 - at.w / 2, dy - r.h / 2 - at.h / 2) < 14 && Math.min(dx, dy) < 14) out[dx < dy ? 0 : 1].push(axis);
   }
   return [...new Set([...out[0], ...out[1]])].join('\n');
 }
@@ -286,18 +320,19 @@ function vbSync() {
     const name = x.name ?? (icon && F.bare ? '' : F.name), key = x.hint ?? (x.at !== 'bar' && !F.choice) ? keyOf(x.act) : '';
     const word = x.name || (F.stick ? F.word : F.name), label = live && F.label ? F.label() : word;
     if (F.on) n.setAttribute('aria-pressed', String(on));
-    n.classList.toggle('tog', !!F.on && !F.named && !F.choice && !F.stick && !icon); n.classList.toggle('is-on', on); n.classList.toggle('is-asking', !!asking);
+    n.classList.toggle('tog', !!F.on && !F.named && !x.on && !F.choice && !F.stick && !icon); n.classList.toggle('is-on', on); n.classList.toggle('is-asking', !!asking);
     n.classList.toggle('icon-only', !!icon && !name);
     const ic = n.children[0], tx = n.children[1], kb = n.children[2];
     if ((ic.dataset.is || '') !== (icon || '')) { ic.innerHTML = icon || ''; ic.dataset.is = icon || ''; } ic.hidden = !icon;
-    setText(tx, asking ? `${name || word}? Again` : live && x.name === undefined && F.text?.() || (on && F.named ? x.on || (x.name === undefined ? F.named : x.name) : name)); tx.hidden = !tx.textContent;
+    setText(tx, asking ? `${name || word}? Again` : live && x.name === undefined && F.text?.() || (on && x.on || (on && F.named && x.name === undefined ? F.named : name))); tx.hidden = !tx.textContent;
     setText(kb, key); kb.hidden = !key || !!asking;
     n.disabled = live && !vb.edit && !!F.off?.();
     const tip = `${live && F.tip?.() || F.what}${keyOf(x.act) ? ` (${keyOf(x.act)})` : ''}`, more = live && F.more?.();
     const title = vb.edit ? (gone ? `${word}: ${gone}` : word) : tip + (more ? '\n' + more : ''); if (n.title !== title) n.title = title;
     if (F.stick || label !== tx.textContent) n.setAttribute('aria-label', F.stick && keyOf(x.act) ? `${label} (${keyOf(x.act)})` : label); else n.removeAttribute('aria-label');
-    const k = F.knob || (F.group === 'flight' && rtPilotKnob(x.act)?.k), ack = live && k && pressState(k.name); if (ack) n.dataset.ack = ack.s; else delete n.dataset.ack;
+    const k = !F.stick && F.knobs?.[0], ack = live && k && pressState(k.name); if (ack) n.dataset.ack = ack.s; else delete n.dataset.ack;
   }
+  if (vb.shown !== vb.panel) { vb.shown = vb.panel; document.dispatchEvent(new Event('viewprogram')); }   // (Settings lists the program's controls)
   if (moved) vbPlace();
 }
 
@@ -359,7 +394,8 @@ function vbPlace() {
 function vbPress(x, n) {
   const F = vbFn(x.act); if (!F?.press || F.off?.() || vbGone(x)) return;
   const now = performance.now();
-  const off = F.named && F.on?.() && !(x.act === 'arm' && rtPilotOn('fly'));   // (disarming on the ground, landing: not asked. Disarming in flight stops the motors there)
+  // (off again: not asked, unless what comes after it is still on. Landing isn't; disarming in flight stops the motors there)
+  const off = !F.choice && F.on?.(x) && !Object.keys(VB_DEF.flight).some(a => VB_DEF.flight[a].after === x.act && vbFn(a).on?.());
   if (vbConfirms(x) && !off && !(vb.ask?.id === (x.id || x.act) && now < vb.ask.until)) { vb.ask = { id: x.id || x.act, until: now + 3000 }; if (!n) pressNote(`${x.name || vbWord(x.act)}?`, 'press again', 'warn', false); vbSync(); return; }
   vb.ask = null; F.press(x); vbSync();
 }

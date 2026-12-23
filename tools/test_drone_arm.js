@@ -20,6 +20,7 @@ const ctx = {
 ctx.globalThis = ctx;
 vm.createContext(ctx);
 const src = f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8');
+vm.runInContext(src('rt-program.js').match(/^const rtLabel = .*$/m)[0], ctx);
 vm.runInContext(src('drone-press.js'), ctx);
 vm.runInContext(src('drone-arm.js') + '\nthis.T = { ARM, droneWaits, armTaken, mark: () => pressState("arm")?.s || "", stop: () => { pressWant("stop"); } };', ctx);
 const { droneWaits, armTaken } = ctx.T;

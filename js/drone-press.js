@@ -83,13 +83,12 @@ function pressOff(name) {
   if (typeof LAB !== 'undefined') LAB.frame?.contentWindow?.fcIde?.knobIs?.(name, R.knobs[name]);
   if (typeof syncPilotButtons === 'function') syncPilotButtons();
 }
-const pressLabel = k => k.pilot === 'fly' ? 'Take off' : k.pilot === 'arm' ? 'Arm' : (k.label || k.name).replace(/\s*\(.*/, '');
 const pressSince = (logs, last) => { const i = logs.indexOf(last); return last && i < 0 ? logs.slice(-10) : logs.slice(i + 1); };   // (the last line gone: the log was trimmed meanwhile)
 const PRESS_NO = /\brefused\b|still arming|can't|cannot|\bfly first\b/i;
 const pressWords = s => String(s).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/-/g, '').match(/[a-z]{4,}/g) || [];
 // Whether a line is about this control: they share a word ("take off refused", "position hold on", "turn 90 deg")
 function pressAbout(text, k) {
-  const of = /^\s*([\w\- ]+?) refused/i.exec(text)?.[1], at = pressWords(of || text), names = pressWords(pressLabel(k) + ' ' + k.name);
+  const of = /^\s*([\w\- ]+?) refused/i.exec(text)?.[1], at = pressWords(of || text), names = pressWords(rtLabel(k) + ' ' + k.name);
   return (of && /^(command|move)$/i.test(of) && k.kind === 'button') || at.some(a => names.some(b => a.startsWith(b) || b.startsWith(a)));
 }
 // Whether a refusal is this control's: it names it, or none of the others ("calibration refused")
@@ -114,7 +113,7 @@ function pressCame(R, w) {
   return since.some(t => word?.test(t) || pressAbout(t, k)) ? { ok: true } : null;
 }
 function pressFailed(R, w, why) {
-  const label = pressLabel(w.k), off = w.on && w.k.kind === 'switch' && !w.k.keep;   // (a switch that drives: back off)
+  const label = rtLabel(w.k), off = w.on && w.k.kind === 'switch' && !w.k.keep;   // (a switch that drives: back off)
   if (off) pressOff(w.k.name);
   pressMark(w.k.name, 'no', why); return label;
 }

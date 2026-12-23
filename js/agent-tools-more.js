@@ -7,7 +7,7 @@
 
 const rnd = (x, d = 3) => (typeof x === 'number' && isFinite(x) ? +x.toFixed(d) : x);
 const rndA = (a, d = 3) => (Array.isArray(a) ? a.map(x => rnd(x, d)) : a);
-const CTRLS = ['fwd', 'back', 'left', 'right', 'up', 'down', 'yawL', 'yawR'];
+const CTRLS = Object.keys(LL_DEFAULTS.viewButtons.flight).filter(a => LL_DEFAULTS.viewButtons.flight[a].stick);
 
 Object.assign(AGENT_TOOLS, {
   get_health: { desc: 'Every motor, servo and the battery: the true state (working, stopped, prop broken, thrust lost, jammed, limp; cut, cells lost), the temperature and its limit, what the drone\'s sensors read, and what happened.',

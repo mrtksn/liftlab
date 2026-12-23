@@ -96,10 +96,12 @@ function mountLab(at){
     if(frame!==LAB.frame)return;
     const ide=frame.contentWindow.fcIde;
     ide?.syncTarget();
-    if(at?.file)ide?.goTo(at.file,at.line||0);
+    labGoTo(ide,at);
   },{once:true});
   LAB.box.replaceChildren(frame);
 }
+// at: a function's line ({ file, line }), or a control on the program's panel ({ knob })
+function labGoTo(ide,at){if(at?.knob)ide?.showKnob(at.knob);else if(at?.file)ide?.goTo(at.file,at.line||0);}
 function openFcLab(at) {
   if (!worldTabSet(false)) return;
   if (!LAB.box) {
@@ -113,7 +115,7 @@ function openFcLab(at) {
   else {
     const ide=LAB.frame.contentWindow.fcIde;
     ide?.design(liftlabLab.project());ide?.droneIs();ide?.syncTarget();
-    if(at?.file)ide?.goTo(at.file,at.line||0);
+    labGoTo(ide,at);
     ide?.aiAgain();
   }
   brt.tap=[];brt.piTap=[];LAB.R=null;

@@ -453,6 +453,11 @@ function fcFormMake(api) {
     refresh() { if (part) { parse(); render(); } },
     problems: paint,
     find() { host.querySelector('.fm-find')?.focus(); },
+    knob(name) {   // its row, open, in sight
+      const i = knobs().findIndex(k => k.name === name); if (i < 0) return;
+      find = ''; closed.delete('p.knobs'); opened.clear(); opened.add(i); render(); const r = host.querySelector(`[data-knob="${CSS.escape(name)}"]`); if (!r) return;
+      r.scrollIntoView({ block: 'center' }); r.classList.add('at'); r.querySelector('input')?.focus({ preventScroll: true });
+    },
     hide() { part = null; host.textContent = ''; },
   };
 }

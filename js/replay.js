@@ -10,7 +10,8 @@
 // Inputs of your own during a replay end it, and you fly on from there.
 
 const SEEDS_LS = 'liftlab-seed-snapshots-v1', REC_LS = 'liftlab-recordings-v1';
-const REPLAY_CTRLS = ['fwd', 'back', 'left', 'right', 'up', 'down', 'yawL', 'yawR'];
+// The sticks' buttons as a take keeps them, a bit each: the first eight stay in this order, others come after them
+const REPLAY_CTRLS = [...new Set(['fwd', 'back', 'left', 'right', 'up', 'down', 'yawL', 'yawR', ...Object.keys(LL_DEFAULTS.viewButtons.flight).filter(a => LL_DEFAULTS.viewButtons.flight[a].stick)])];
 const SEED_FIELDS = [['city', 'City layout'], ['noise', 'Sensor noise'], ['air', 'Gusts, eddies and pokes'], ['parts', 'Motor and prop differences'], ['radio', 'Radio links']];
 const loadList = k => { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
 const saveList = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { fleetNotice('This browser could not keep it: ' + e.message); return false; } };

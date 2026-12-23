@@ -119,6 +119,94 @@
       ]
     }
   },
+  "flight": {
+    "up": {
+      "stick": [
+        "climb",
+        "throttle"
+      ],
+      "way": 1,
+      "title": "▲",
+      "name": "Climb",
+      "axis": "Alt",
+      "about": "Climbs"
+    },
+    "down": {
+      "stick": [
+        "climb",
+        "throttle"
+      ],
+      "way": -1,
+      "title": "▼",
+      "name": "Descend",
+      "axis": "Alt",
+      "about": "Descends"
+    },
+    "yawL": {
+      "stick": [
+        "yaw"
+      ],
+      "way": -1,
+      "title": "↺",
+      "name": "Turn left",
+      "axis": "Turn",
+      "about": "Turns left"
+    },
+    "yawR": {
+      "stick": [
+        "yaw"
+      ],
+      "way": 1,
+      "title": "↻",
+      "name": "Turn right",
+      "axis": "Turn",
+      "about": "Turns right"
+    },
+    "fwd": {
+      "stick": [
+        "pitch"
+      ],
+      "way": 1,
+      "title": "▲",
+      "name": "Forward",
+      "axis": "Move",
+      "about": "Flies forward"
+    },
+    "back": {
+      "stick": [
+        "pitch"
+      ],
+      "way": -1,
+      "title": "▼",
+      "name": "Back",
+      "axis": "Move",
+      "about": "Flies back"
+    },
+    "left": {
+      "stick": [
+        "roll"
+      ],
+      "way": -1,
+      "title": "◀",
+      "name": "Left",
+      "axis": "Move",
+      "about": "Flies left"
+    },
+    "right": {
+      "stick": [
+        "roll"
+      ],
+      "way": 1,
+      "title": "▶",
+      "name": "Right",
+      "axis": "Move",
+      "about": "Flies right"
+    },
+    "arm": {"pilot": "arm", "on": "Armed", "confirm": "drone", "runs": true, "about": "The motors may turn. Again: they stop"},
+    "fly": {"pilot": "fly", "on": "Land", "confirm": "drone", "after": "arm", "about": "Takes off. Again: it lands"},
+    "hold": {"pilot": "hold", "about": "Stop moving and hover here. The motors keep running"},
+    "home": {"pilot": "home", "name": "Home", "else": "flyTo", "about": "Fly back to the start point"}
+  },
   "keyPresets": {
     "handset": {
       "label": "Handset",
@@ -147,5 +235,5 @@
     {"name": "Pink", "value": "torque"},
     {"name": "Purple", "value": "goal"}
   ],
-  "size": {"w": 96, "h": 32}
+  "size": {"w": 96, "h": 32, "stick": 42}
 }

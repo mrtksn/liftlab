@@ -46,12 +46,24 @@ try{
   await page.click('#setTabButtons');await page.click('.set-preset >> text=Standard');assert.strictEqual(await page.evaluate(()=>vb.own.full===null&&vbItems().length),start,'back to the preset');
   await page.evaluate(()=>setUiMode('phone'));assert.notStrictEqual(await page.evaluate(()=>vbItems().length),start,'the phone layout has its own');await page.close();};
 
+ // What flies the drone is the program's: its controls, by its names and in its groups; each leads to its place in the FC lab
+ const program=async()=>{const page=await open(1440,900),use=(file,label)=>page.evaluate(async([file,label])=>{const p=await(await fetch('/defaults/programs/'+file+'.json')).json(),P=JSON.parse(p.panel||'{}');if(label)P.knobs.find(k=>k.pilot==='arm').label=label;setSoftware({files:p.files,panel:JSON.stringify(P),constants:p.constants},'t');while(brt.rt?.C?.panel?.knobs?.length!==(P.knobs||[]).length)await new Promise(r=>setTimeout(r,30));vbSync();},[file,label]);
+  const shown=id=>page.evaluate(id=>!$('#'+id).hidden,id),groups=()=>page.evaluate(()=>Object.fromEntries(vbActions().map(([g,a])=>[g,a])));
+  let g=await groups();assert(g['Program · Flight'].includes('arm')&&g['Program · Flight'].includes('knob:manual')&&g['Program · Sticks'].includes('up')&&g['Program · Moves'].includes('knob:turn'),'in the program\'s groups');assert(!g.Drone.includes('arm'));
+  await page.click('#tSettings');await page.click('#setTabButtons');await page.click('#vbEdit');await page.evaluate(()=>vbSelect('armBtn'));
+  await page.click('.set-places [data-lab=arm]');await page.waitForFunction(()=>LAB.frame?.contentDocument?.querySelector('.fm-row.at')?.dataset.knob==='arm');
+  await page.click('#viewSim');await page.click('.set-places [data-lab=flightPi]');assert(await page.evaluate(()=>{const c=LAB.frame.contentDocument.getElementById('code');return LAB.frame.contentWindow.fcIde.status().file==='flightPi'&&/knobs\.arm/.test(c.value.slice(c.selectionStart,c.selectionEnd));}),'the line that reads it');
+  await page.click('#viewSim');assert(await page.evaluate(()=>vb.edit&&vb.sel==='armBtn'),'and back as it was');await page.evaluate(()=>{vbEditSet(false);vsOpen(false);});
+  await use('flight-pi','Motors on');assert.strictEqual(await text(page,'armBtn'),'Motors on','its own name');
+  await use('position-hold-pi');g=await groups();assert(g['Program · Flight'].includes('knob:startHover')&&!Object.values(g).flat().includes('arm'),'another program, other controls');
+  for(const id of ['armBtn','flyBtn','padLUp','sportBtn'])assert(!await shown(id),id+' has nothing to work');assert(await shown('runBtn')&&await shown('recBtn'));await page.close();};
+
  // Every preset, at every size: all inside the view, none over another
  const sizes=async()=>{const page=await open(1920,1080);for(const [w,h] of [[1920,1080],[1366,768],[1000,800],[700,900],[390,844],[360,640]]){await page.setViewportSize({width:w,height:h});await page.waitForTimeout(150);
   const bad=await page.evaluate(()=>Object.keys(VB_DEF.presets).flatMap(k=>{vbUse(k===VB_DEF.start?null:vbPreset(k));vbPlace();const W=vbLayer().clientWidth,H=vbLayer().clientHeight,R=[...vb.rects],out=[];if(!W)return [];R.forEach(([a,r],i)=>{if(r.x<0||r.y<0||r.x+r.w>W||r.y+r.h>H)out.push(k+' '+a+' outside');for(const [b,q] of R.slice(i+1))if(r.x<q.x+q.w-1.5&&q.x<r.x+r.w-1.5&&r.y<q.y+q.h-1.5&&q.y<r.y+r.h-1.5)out.push(k+' '+a+' over '+b);});return out;}));
   assert.deepStrictEqual(bad,[],w+'x'+h);}await page.close();};
 
- await Promise.all([flight(),editing(),sizes()]);assert.deepStrictEqual(errors,[]);
- console.log('ok   Arm, Take off and Land from the view (twice for the real drone); buttons moved, sized, shaped, named, added, removed, undone, kept; keys; every preset fits six sizes');
+ await Promise.all([flight(),editing(),sizes()]);await program();assert.deepStrictEqual(errors,[]);
+ console.log('ok   Arm, Take off and Land from the view (twice for the real drone); buttons moved, sized, shaped, named, added, removed, undone, kept; keys; the program\'s controls and their place in the FC lab; every preset fits six sizes');
 }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
