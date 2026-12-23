@@ -95,7 +95,7 @@ function flyWay(a, b) {
     if (!short) break;
   }
   if (!best) return `Too close to things to set off from here: it needs ${M.radius.toFixed(2)} m clear on every side.`;
-  const { w, P, start, goal, short, aside } = best; if (start === goal && short > 0.3) return 'There is no way there that the drone fits through.';
+  const { w, P, start, goal, short, aside } = best; if (start === goal && aside > 0.3) return `It is as near as it gets: it doesn't fit through from here, ${aside.toFixed(1)} m short.`;
   const way = P.plan(start, goal), points = way.waypoints.slice(start === at ? 1 : 0); if (!short) { points.pop(); points.push(b.slice()); }
   return { points, speed: w.speed, map: { grid, free: M.free, clear: M.clear, dear: M.dear, version: M.version, radius: M.radius }, short, aside };
 }

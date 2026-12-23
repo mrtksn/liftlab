@@ -295,9 +295,16 @@ function meshRayInside(mesh,p) {
   if(!mesh.closed||p.some((v,k)=>v<=mesh.lo[k]||v>=mesh.hi[k]))return false;
   return meshCrossings(mesh,p,unit([1,.37139,.21713]))%2===1;
 }
-function meshContact(p,r,mesh,prev) {
+// memo: what a contact point remembers from step to step, { mesh, p, room }: at p it was outside, with nothing nearer than
+// `room`. As long as it stays in that ball there is nothing to look for, and most of a drone's points do.
+function meshContact(p,r,mesh,prev,memo) {
+  if(memo){
+    const within=q=>Math.hypot(q[0]-memo.p[0],q[1]-memo.p[1],q[2]-memo.p[2]);
+    if(memo.mesh===mesh&&within(p)+r<memo.room&&(!prev||within(prev)<memo.room))return null;
+    if((!prev||nrm(sub(p,prev))<.1)&&meshClear(mesh,p,r+.1)){memo.mesh=mesh;memo.p=p;memo.room=r+.1;return null;}
+  }
   if(meshClear(mesh,p,Math.max(r,prev?nrm(sub(p,prev)):0)))return null;   // (nor on its way here)
-  const inside=meshInside(mesh,p),x=p[0],y=p[1],z=p[2];let best=null,distance=inside?Infinity:r;
+  const inside=meshInside(mesh,p),x=p[0],y=p[1],z=p[2];let best=null,distance=inside?Infinity:memo?r+.04:r;
   const {list,box,next,from,to,edge}=meshFlat(mesh);
   const gap=(a,i)=>{i*=6;const u=Math.max(a[i]-x,0,x-a[i+3]),v=Math.max(a[i+1]-y,0,y-a[i+4]),w=Math.max(a[i+2]-z,0,z-a[i+5]);return u*u+v*v+w*w;};   // (squared)
   const near=g=>g<=distance*distance*(1+1e-12);
@@ -312,7 +319,7 @@ function meshContact(p,r,mesh,prev) {
   let inThere;const wasInside=()=>inThere??=mesh.closed&&meshInside(mesh,prev);
   if(prev){const travel=sub(p,prev),length=nrm(travel);if(length>1e-9&&distance<=length*(1+1e-9)){   // (a surface farther off than it came is not one it went through)
     const hit=meshRayHits(mesh,prev,scl(travel,1/length),length)[0];if(hit&&hit.distance>1e-8&&!wasInside()){let n=unit(crs(sub(hit.v[1],hit.v[0]),sub(hit.v[2],hit.v[0])));if(dot(n,travel)>0)n=scl(n,-1);return {depth:Math.max(0,r-dot(sub(p,add(prev,scl(travel,hit.distance/length))),n)),n};}}}
-  if(!best || (!inside && distance>=r))return null;
+  if(!best || (!inside && distance>=r)){if(memo&&!inside){memo.mesh=mesh;memo.p=p;memo.room=distance;}return null;}
   let n=distance>1e-9?unit(sub(inside?best.q:p,inside?p:best.q)):unit(crs(sub(best.v[1],best.v[0]),sub(best.v[2],best.v[0])));
   if(!inside&&prev&&dot(n,sub(prev,best.q))<0&&!wasInside())n=scl(n,-1);   // (inside a solid, or just out of it, the nearest face is the way out wherever it was a moment ago)
   return {depth:inside?r+distance:r-distance,n};

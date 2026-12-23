@@ -60,4 +60,18 @@ for(let i=0;i<4000;i++){
   assert.equal(!!a,!!b,'contact at '+p);if(a){touched++;assert(Math.abs(a.depth-b.depth)<1e-9&&nrm(sub(a.n,b.n))<1e-9,'contact at '+p);}
 }
 assert(touched>500);
+// Nor does what a point remembers: wandering by the surface slowly and fast, resting, thrown elsewhere, from one mesh to
+// another. A point that rests near a surface and touches nothing asks for nothing.
+const other=G.collisionMesh(box([0,0,0],[2,3,1],8));touched=0;
+for(let w=0;w<60;w++){
+  const memo={},step=[0,.0005,.01,.08][w%4],r=w%3?0:.03;let p=[.15+(rnd()-.5)*.3,.2+rnd()*2.6,.2+rnd()*2],was;
+  for(let s=0;s<80;s++){
+    const m=s%40>35?other:mesh,a=G.meshContact(p,r,m,was,memo),b=G.meshContact(p,r,m,was);
+    assert.equal(!!a,!!b,'remembered at '+p);if(a){touched++;assert(Math.abs(a.depth-b.depth)<1e-9&&nrm(sub(a.n,b.n))<1e-9,'remembered at '+p);}
+    was=p;p=p.map(v=>v+(rnd()-.5)*step);if(rnd()<.02){p=p.map(v=>v+(rnd()-.5)*.6);if(rnd()<.5)was=undefined;}
+  }
+}
+assert(touched>300,'touched '+touched);
+{const memo={},p=[.22,1.4,1.2],real=G.meshInside;let asked=0;G.meshInside=(...a)=>{asked++;return real(...a);};
+ for(let s=0;s<50;s++)assert.equal(G.meshContact(p,0,mesh,p,memo),null);G.meshInside=real;assert(asked<=1,'asked '+asked);}
 console.log('Mesh contacts passed');

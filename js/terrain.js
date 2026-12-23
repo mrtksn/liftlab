@@ -158,13 +158,13 @@ const insideBox = (p, b) => b.body ? insideBox(m3v(b.pose.RT,sub(p,b.pose.origin
 // A sphere of radius r at p against box b: how deep it is and which way is out. Inside the box, the way out
 // is back through the face it came in by (from `prev`, where it was a moment ago), so a fast part pushed
 // deep into a thin slab still comes out the side it hit, never through the far side.
-function boxContact(p, r, b, prev) {
+function boxContact(p, r, b, prev, memo) {
   if(b.body){
     const local=m3v(b.pose.RT,sub(p,b.pose.origin)),old=b.previousPose||b.pose;
-    const c=boxContact(local,r,b.body,prev&&m3v(old.RT,sub(prev,old.origin)));
+    const c=boxContact(local,r,b.body,prev&&m3v(old.RT,sub(prev,old.origin)),memo);
     if(c){c.n=m3v(b.pose.R,c.n);c.velocity=add(b.pose.v,crs(b.pose.w,sub(p,b.pose.pivot)));c.obj=b.obj;}return c;
   }
-  if (b.mesh) return meshContact(sub(p,b.origin), r, b.mesh, prev && sub(prev,b.origin));
+  if (b.mesh) return meshContact(sub(p,b.origin), r, b.mesh, prev && sub(prev,b.origin), memo);
   const q = [clamp(p[0], b.lo[0], b.hi[0]), clamp(p[1], b.lo[1], b.hi[1]), clamp(p[2], b.lo[2], b.hi[2])];
   const d = sub(p, q), dl = nrm(d);
   if (dl > 1e-9) return dl < r ? { depth: r - dl, n: scl(d, 1 / dl) } : null;
@@ -179,11 +179,12 @@ function boxContact(p, r, b, prev) {
   const i = n.findIndex(x => x !== 0);
   return { depth: (n[i] < 0 ? p[i] - b.lo[i] : b.hi[i] - p[i]) + r, n };
 }
-// Every surface a sphere at p touches: the ground and nearby boxes.
-function terrainContacts(p, r, near, prev) {
-  const out = [];
+// Every surface a sphere at p touches: the ground and nearby boxes. of: whose contact point it is, the same one every step
+const contactMemo = new WeakMap();
+function terrainContacts(p, r, near, prev, of) {
+  const out = []; let memo; if (of && near.length) { memo = contactMemo.get(of); if (!memo) contactMemo.set(of, memo = {}); }
   if (p[2] < r) out.push({ depth: r - p[2], n: [0, 0, 1], what: 'the ground', ground: true });
-  for (const b of near) { const c = boxContact(p, r, b, prev); if (c) { c.what = b.what; out.push(c); } }
+  for (const b of near) { const c = boxContact(p, r, b, prev, memo); if (c) { c.what = b.what; out.push(c); } }
   return out;
 }
 const solidAt = (p, near) => p[2] < 0 ? 'the ground' : (near.find(b => insideBox(p, b)) || {}).what || null;

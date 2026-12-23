@@ -432,7 +432,7 @@ function dynamics(dt) {
     if (pt.b >= N) continue;
     const P = posed(pt.b, pt.rest), pw = toWorld(P);
     if (pw[2] >= pt.r && !near.length) { pt.prev = pw; continue; }
-    const hits = terrainContacts(pw, pt.r, near, pt.prev); pt.prev = pw; if (!hits.length) continue;
+    const hits = terrainContacts(pw, pt.r, near, pt.prev, pt); pt.prev = pw; if (!hits.length) continue;
     const vel = velW(pt.b, P);
     for (const h of hits) touching.push({ pt, P, vel, h });
   }
