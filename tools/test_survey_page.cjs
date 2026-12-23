@@ -16,7 +16,7 @@ const HALL='20261121-090000-aaaaa',KITCHEN='20261122-100049-bbbbb';
   fs.writeFileSync(path.join(bin,'ssh'),'#!/bin/sh\necho "ssh: connect to host drone.local port 22: Host is down" >&2\nexit 255\n',{mode:0o755});
   execFileSync(python,['-B','-c',`import sys, test_rooms as t
 t.make_walk(sys.argv[1], "${HALL}", units="relative")
-t.make_walk(sys.argv[1], "${KITCHEN}", units="m", gravity_aligned=True, surfaces=t.SURFACES)`,rooms],{cwd:survey});
+t.write_surfaces(t.make_walk(sys.argv[1], "${KITCHEN}", units="m", gravity_aligned=True))`,rooms],{cwd:survey});
   const port=await new Promise(done=>{const s=net.createServer().listen(0,'127.0.0.1',()=>{const {port}=s.address();s.close(()=>done(port));});});
   const site=serve();await new Promise(done=>site.listen(0,'127.0.0.1',done));
   let browser,server;
@@ -43,7 +43,7 @@ t.make_walk(sys.argv[1], "${KITCHEN}", units="m", gravity_aligned=True, surfaces
     const cards=await frame.$$eval('#roomCards > *',list=>list.map(c=>c.innerText.replace(/[\s⋯]+/g,' ').trim()));
     assert.strictEqual(cards.length,2);
     assert(/^22 Nov, 10:00 0:01, 75% mapped Next: create its world/.test(cards[0]),cards[0]);
-    assert(/^21 Nov, 09:00 .*Next: set its size/.test(cards[1]),cards[1]);
+    assert(/^21 Nov, 09:00 .*Next: (build surfaces|surfaces: needs the depth model)$/.test(cards[1]),cards[1]);   // (as this computer has the model or not)
     await frame.waitForFunction(()=>[...document.querySelectorAll('.room-open img')].every(i=>i.complete&&i.naturalWidth));
 
     // Rename, from its menu.
@@ -60,17 +60,22 @@ t.make_walk(sys.argv[1], "${KITCHEN}", units="m", gravity_aligned=True, surfaces
     await frame.waitForFunction(()=>document.querySelectorAll('.room-open').length===2);
     assert(fs.existsSync(path.join(rooms,HALL,'survey.json')));
 
-    // A room without metres: its size is next, and what needs it says so.
+    // A room without surfaces: they are next, also without a size or a level; what they need is said, not skipped.
     const at=()=>frame.evaluate(()=>location.hash),esc=async want=>{await page.keyboard.press('Escape');await frame.waitForFunction(h=>location.hash===h,want);};
     await frame.locator('.room-open').nth(1).click();
-    await frame.locator('#nextStep',{hasText:'Set the size'}).waitFor();
-    await frame.locator('#resultList',{hasText:'Needs the size'}).waitFor();
+    await frame.locator('#nextStep',{hasText:'Build surfaces'}).waitFor();
+    if(/needs the depth model/.test(cards[1])){
+      await frame.locator('#nextStep',{hasText:'survey/requirements.txt'}).waitFor();
+      assert.strictEqual(await frame.locator('#nextStep button').count(),0);
+      await frame.locator('#resultList',{hasText:'Needs the depth model'}).waitFor();
+    }
+    assert.strictEqual(await frame.locator('#fixSize').innerText().then(t=>/Not set/.test(t)),true);
     await esc('#rooms');
 
     // The other has everything: from its pipeline, Esc goes back one level at a time.
     await frame.locator('.room-open').first().click();
     await frame.locator('#nextStep',{hasText:'Create the world'}).waitFor();
-    await frame.waitForFunction(()=>scene.layers.some(l=>l.mesh?.patches?.length));
+    await frame.waitForFunction(()=>scene.layers.some(l=>l.solid?.closed));
     await frame.getByText("How it's made").first().click();
     await frame.waitForSelector('.node-card');
     assert.strictEqual(await at(),`#room=${KITCHEN}/pipeline`);

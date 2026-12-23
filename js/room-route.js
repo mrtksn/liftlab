@@ -31,22 +31,22 @@ function roomPlanner({res,origin,n,cells}, radius) {
   const stride = [1,n[0],n[0]*n[1]], size = cells.length;
   const xyz = i => stride.map((s,k)=>Math.floor(i/s)%n[k]);
   const metres = i => xyz(i).map((v,k)=>origin[k]+(v+0.5)*res);
-  // Conservative cube around the hub. Three sliding minima erode free space
-  // in linear time. Unknown and the exterior both count as blocked.
-  const pad = Math.floor(radius/res+0.5);
-  let free = Uint8Array.from(cells,v=>v===1);
+  // A ball around the hub: however the drone tilts or turns, its farthest prop tip stays in it. Clear is a cell whose
+  // centre is at least `radius` from every cell that isn't known free (the whole of that cell; outside the map too).
+  // The squared distance adds up axis by axis, so three passes find it.
+  const need = (radius/res)**2 - 1e-6, reach = Math.floor(radius/res+0.5), step = Float32Array.from({length:reach+1},(_,j)=>j&&(j-0.5)**2);
+  let far = Float32Array.from(cells,v=>v===1?1e9:0);
   for (let k=0;k<3;k++) {
-    const s=stride[k], len=n[k], next=new Uint8Array(size);
-    for (let base=0;base<size;base+=len*s) for (let a=base;a<base+s;a++) {
-      let count=0;
-      for (let j=0;j<len;j++) {
-        count+=free[a+j*s];
-        if (j>2*pad) count-=free[a+(j-2*pad-1)*s];
-        if (count===2*pad+1) next[a+(j-pad)*s]=1;
-      }
+    const s=stride[k], len=n[k], next=new Float32Array(size);
+    for (let base=0;base<size;base+=len*s) for (let a=base;a<base+s;a++) for (let j=0;j<len;j++) {
+      let least=far[a+j*s];
+      for (let q=1;q<=reach && step[q]<least;q++)
+        least=Math.min(least,(j<q?0:far[a+(j-q)*s])+step[q],(j+q>=len?0:far[a+(j+q)*s])+step[q]);
+      next[a+j*s]=least;
     }
-    free=next;
+    far=next;
   }
+  const free = Uint8Array.from(far,(v,i)=>cells[i]===1&&v>=need?1:0);
 
   // Six face neighbours keep the swept envelope inside checked cells.
   // Manhattan distance is consistent, so each cell is expanded at most once.

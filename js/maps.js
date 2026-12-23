@@ -51,6 +51,7 @@ async function mapTask(fn) {
   finally { maps.busy = false; mapUiSync(); worldEditRender(); }
 }
 async function mapCollect(name) {
+  await Promise.all(worldObjects.list.map(o => o.reading));   // (a big mesh's surface comes with its file)
   const world = mapSnapshot(), files = [];
   for (const id of new Set(world.objects.map(o => o.fileId))) {
     const rec = worldObjects.files.get(id) || await worldFileGet(id);
@@ -239,7 +240,10 @@ async function createSurveyWorld(c,generation){
   const asset=objectAsset(c), rec=worldObjects.files.get(asset.fileId);
   const {base,size}=standModel(await parseModel(rec),asset.up);
   if(generation!==partImport.generation){disposeGroup(base);return;}
-  const room={id:newObjId('o'),fileId:asset.fileId,name:asset.name,pos:[0,0,0],yaw:0,
+  // Flights start at the world's origin: the room stands with its take-off place there, its floor just over the ground.
+  const start=asset.up==='z'&&partImport.hints.start, moved=base.children[0].position.toArray();
+  const pos=start?start.map((v,k)=>-(v+moved[k])*asset.scale+(k===2?.01:0)):[0,0,0];
+  const room={id:newObjId('o'),fileId:asset.fileId,name:asset.name,pos,yaw:0,
     scale:asset.scale,units:asset.units,up:asset.up,detail:'medium',collision:partImport.hints.worldCollision,size,boxes:[]};
   let objects;
   const made=partImport.hints.made;

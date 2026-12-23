@@ -130,12 +130,32 @@ function validateCollisionGeometry(mode, triangles) {
   if (triangles != null && (!Array.isArray(triangles) || !triangles.length || triangles.length % 9 || triangles.length > MESH_MAX_TRIANGLES * 9 || !triangles.every(v => Number.isFinite(v) && Math.abs(v) <= 1e6))) throw new Error('Invalid collision mesh');
   if (mode === 'mesh' && !triangles?.length) throw new Error('Collision mesh is missing');
 }
+// Whether a mesh has an inside: every edge joins two triangles, or an even number where parts of it touch. Not where two
+// triangles leave an edge the same way: they lie on each other (a sheet drawn from both sides), and a ray counts them once.
+const meshCorner = p => p.map(x => x.toPrecision(9)).join(), meshEdge = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+function meshClosed(edges, triangles) {
+  const touching = new Map();
+  for (const [key, count] of edges) if (count !== 2) { if (count % 2) return false; touching.set(key, []); }
+  if (touching.size) for (let i = 0; i < triangles.length; i += 9) {
+    const v = [0, 3, 6].map(k => triangles.slice(i + k, i + k + 3)), keys = v.map(meshCorner);
+    if (new Set(keys).size === 3) for (let k = 0; k < 3; k++) {
+      const ways = touching.get(meshEdge(keys[k], keys[(k + 1) % 3])); if (!ways) continue;
+      const along = unit(sub(v[(k + 1) % 3], v[k])), out = sub(v[(k + 2) % 3], v[k]), way = sub(out, scl(along, dot(out, along))), length = nrm(way);
+      if (length < 1e-12) continue;
+      const n = scl(way, 1 / length); if (ways.some(w => nrm(sub(w, n)) < 1e-4)) return false; ways.push(n);
+    }
+  }
+  return true;
+}
 const meshCache = new WeakMap();
 function collisionMesh(triangles) {
   if (meshCache.has(triangles)) return meshCache.get(triangles);
   const tris = [];
+  const edges = new Map();   // (how many triangles each edge joins: every one counts, a sliver too thin to touch as well)
   for (let i = 0; i < triangles.length; i += 9) {
     const v = [triangles.slice(i, i + 3), triangles.slice(i + 3, i + 6), triangles.slice(i + 6, i + 9)];
+    const keys = v.map(meshCorner);
+    if (new Set(keys).size === 3) for (let k = 0; k < 3; k++) { const key = meshEdge(keys[k], keys[(k + 1) % 3]); edges.set(key, (edges.get(key) || 0) + 1); }
     if (nrm(crs(sub(v[1], v[0]), sub(v[2], v[0]))) < 1e-12) continue;
     tris.push({ v, lo: [0,1,2].map(k => Math.min(...v.map(p => p[k]))), hi: [0,1,2].map(k => Math.max(...v.map(p => p[k]))) });
   }
@@ -145,8 +165,7 @@ function collisionMesh(triangles) {
     const span = sub(hi,lo), axis = span.indexOf(Math.max(...span)); list.sort((a,b) => a.lo[axis]+a.hi[axis]-b.lo[axis]-b.hi[axis]);
     const mid = list.length >> 1; return {lo,hi,left:build(list.slice(0,mid)),right:build(list.slice(mid))};
   };
-  const edges=new Map();for(const t of tris){const keys=t.v.map(p=>p.map(v=>v.toPrecision(9)).join());for(let k=0;k<3;k++){const a=keys[k],b=keys[(k+1)%3],key=a<b?a+'|'+b:b+'|'+a;edges.set(key,(edges.get(key)||0)+1);}}
-  const mesh = tris.length ? build(tris) : {lo:[0,0,0],hi:[0,0,0],tris:[]}; mesh.closed=tris.length>=4&&[...edges.values()].every(count=>count===2);meshCache.set(triangles,mesh); return mesh;
+  const mesh = tris.length ? build(tris) : {lo:[0,0,0],hi:[0,0,0],tris:[]}; mesh.closed=tris.length>=4&&meshClosed(edges,triangles);meshCache.set(triangles,mesh); return mesh;
 }
 function meshCandidates(mesh, p, r, visit) {
   const distance = b => Math.hypot(...p.map((v,k) => Math.max(b.lo[k]-v,0,v-b.hi[k])));
@@ -170,30 +189,109 @@ function triangleRay(o,d,v) {
 }
 function meshRayHits(mesh,o,d,max=Infinity) {
   const hits=[];
-  const walk=b=>{
+  const meets=b=>{
     let lo=0,hi=max;
-    for(let k=0;k<3;k++){if(Math.abs(d[k])<1e-12){if(o[k]<b.lo[k]||o[k]>b.hi[k])return;}else{let a=(b.lo[k]-o[k])/d[k],z=(b.hi[k]-o[k])/d[k];if(a>z)[a,z]=[z,a];lo=Math.max(lo,a);hi=Math.min(hi,z);if(lo>hi)return;}}
+    for(let k=0;k<3;k++){
+      if(Math.abs(d[k])<1e-12){if(o[k]<b.lo[k]||o[k]>b.hi[k])return false;continue;}
+      const a=(b.lo[k]-o[k])/d[k],z=(b.hi[k]-o[k])/d[k];
+      if(a<z){if(a>lo)lo=a;if(z<hi)hi=z;}else{if(z>lo)lo=z;if(a<hi)hi=a;}
+      if(lo>hi)return false;
+    }
+    return true;
+  };
+  const walk=b=>{
+    if(!meets(b))return;
     if(b.tris)for(const t of b.tris){const distance=triangleRay(o,d,t.v);if(Number.isFinite(distance)&&distance<=max)hits.push({distance,v:t.v});}else{walk(b.left);walk(b.right);}
   };walk(mesh);return hits.sort((a,b)=>a.distance-b.distance);
 }
+// Where a big mesh's surface is, in cells: a drone in a surveyed room is nowhere near most of its tens of thousands of
+// triangles. A cell the surface may pass through is 2; the others are open (0) or inside the solid (1) as a whole, so one
+// ray settles all that hang together. For a cell the surface is in, `to` is the nearest settled one: whether a point there
+// is inside takes only the way to that cell. Small meshes do without (null).
+const MESH_CELLS = { from: 400, across: 96 };   // triangles a mesh has to have; cells along its longest side
+function meshCells(mesh) {
+  if (mesh.cells !== undefined) return mesh.cells;
+  let count = 0; const tris = [], walk = b => { if (b.tris) { count += b.tris.length; tris.push(b.tris); } else { walk(b.left); walk(b.right); } }; walk(mesh);
+  if (count < MESH_CELLS.from) return mesh.cells = null;
+  const res = Math.max(...sub(mesh.hi, mesh.lo)) / MESH_CELLS.across, n = [0, 1, 2].map(k => Math.floor((mesh.hi[k] - mesh.lo[k]) / res) + 1), at = new Uint8Array(n[0] * n[1] * n[2]).fill(3);
+  const cell = (v, k) => Math.max(0, Math.min(n[k] - 1, Math.floor((v - mesh.lo[k]) / res)));
+  for (const list of tris) for (const t of list) {
+    const lo = t.lo.map((v, k) => cell(v - 1e-6, k)), hi = t.hi.map((v, k) => cell(v + 1e-6, k));
+    for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) for (let x = lo[0]; x <= hi[0]; x++) at[x + n[0] * (y + n[1] * z)] = 2;
+  }
+  const row = n[0], layer = n[0] * n[1], centre = i => [i % row, Math.floor(i / row) % n[1], Math.floor(i / layer)].map((v, k) => mesh.lo[k] + (v + 0.5) * res);
+  const around = (j, visit) => {
+    const a = j % row, b = Math.floor(j / row) % n[1], c = Math.floor(j / layer);
+    if (a > 0) visit(j - 1); if (a < row - 1) visit(j + 1); if (b > 0) visit(j - row); if (b < n[1] - 1) visit(j + row); if (c > 0) visit(j - layer); if (c < n[2] - 1) visit(j + layer);
+  };
+  const to = new Int32Array(at.length).fill(-1); let edge = [];
+  for (let i = 0; i < at.length; i++) if (at[i] === 3) {   // (3: not settled yet)
+    const kind = meshRayInside(mesh, centre(i)) ? 1 : 0, queue = [i]; at[i] = kind;
+    while (queue.length) around(queue.pop(), j => { if (at[j] === 3) { at[j] = kind; queue.push(j); } });
+  }
+  for (let i = 0; i < at.length; i++) if (at[i] < 2) { to[i] = i; around(i, j => { if (at[j] === 2 && edge.at(-1) !== i) edge.push(i); }); }
+  while (edge.length) { const next = []; for (const i of edge) around(i, j => { if (to[j] < 0) { to[j] = to[i]; next.push(j); } }); edge = next; }
+  return mesh.cells = { at, n, res, to, centre };
+}
+// Whether the solid shuts in the space inside it, so that nothing in there gets out (a surveyed room; not a house with an open door)
+function meshShuts(mesh) {
+  const g = mesh.closed && meshCells(mesh); if (!g) return false;
+  if (g.shuts === undefined) {
+    const [nx, ny, nz] = g.n; g.shuts = true;
+    for (let i = 0; i < g.at.length && g.shuts; i++) if (!g.at[i]) { const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny)); if (!x || !y || !z || x === nx - 1 || y === ny - 1 || z === nz - 1) g.shuts = false; }
+  }
+  return g.shuts;
+}
+// True when no surface comes within r of p, and p isn't in the solid.
+function meshClear(mesh, p, r) {
+  const g = meshCells(mesh); if (!g) return false;
+  const lo = [0, 0, 0], hi = [0, 0, 0];
+  for (let k = 0; k < 3; k++) {
+    lo[k] = Math.floor((p[k] - r - mesh.lo[k]) / g.res); hi[k] = Math.floor((p[k] + r - mesh.lo[k]) / g.res);
+    if (hi[k] < 0 || lo[k] >= g.n[k]) return true;   // (beyond it)
+    if (hi[k] - lo[k] > 4) return false;             // (a big reach: not worth it)
+    lo[k] = Math.max(0, lo[k]); hi[k] = Math.min(g.n[k] - 1, hi[k]);
+  }
+  for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) for (let x = lo[0]; x <= hi[0]; x++) if (g.at[x + g.n[0] * (y + g.n[1] * z)]) return false;
+  return true;
+}
 function meshInside(mesh,p) {
+  if(!mesh.closed||p[0]<=mesh.lo[0]||p[0]>=mesh.hi[0]||p[1]<=mesh.lo[1]||p[1]>=mesh.hi[1]||p[2]<=mesh.lo[2]||p[2]>=mesh.hi[2])return false;
+  const g=meshCells(mesh);if(!g)return meshRayInside(mesh,p);
+  const i=Math.floor((p[0]-mesh.lo[0])/g.res)+g.n[0]*(Math.floor((p[1]-mesh.lo[1])/g.res)+g.n[1]*Math.floor((p[2]-mesh.lo[2])/g.res)),to=g.to[i];
+  if(g.at[i]<2)return g.at[i]===1;
+  if(to<0)return meshRayInside(mesh,p);   // (surface everywhere)
+  const way=sub(g.centre(to),p),length=nrm(way);
+  return meshCrossings(mesh,p,scl(way,1/length),length)%2?g.at[to]===0:g.at[to]===1;
+}
+// How many times a ray goes through the surface (where triangles meet counts once)
+function meshCrossings(mesh,o,d,max) {
+  let count=0,last=-Infinity;
+  for(const h of meshRayHits(mesh,o,d,max))if(h.distance>1e-8&&h.distance-last>1e-7){count++;last=h.distance;}
+  return count;
+}
+function meshRayInside(mesh,p) {
   if(!mesh.closed||p.some((v,k)=>v<=mesh.lo[k]||v>=mesh.hi[k]))return false;
-  const hits=meshRayHits(mesh,p,unit([1,.37139,.21713]));let count=0,last=-Infinity;
-  for(const h of hits)if(h.distance>1e-8&&h.distance-last>1e-7){count++;last=h.distance;}
-  return !!(count%2);
+  return meshCrossings(mesh,p,unit([1,.37139,.21713]))%2===1;
 }
 function meshContact(p,r,mesh,prev) {
-  const inside=meshInside(mesh,p);let best=null,distance=inside?Infinity:r;
+  if(meshClear(mesh,p,Math.max(r,prev?nrm(sub(p,prev)):0)))return null;   // (nor on its way here)
+  const inside=meshInside(mesh,p),x=p[0],y=p[1],z=p[2];let best=null,distance=inside?Infinity:r;
+  const gap=b=>{const lo=b.lo,hi=b.hi,u=Math.max(lo[0]-x,0,x-hi[0]),v=Math.max(lo[1]-y,0,y-hi[1]),w=Math.max(lo[2]-z,0,z-hi[2]);return u*u+v*v+w*w;};   // (squared)
+  const near=g=>g<=distance*distance*(1+1e-12);
   const nearest=b=>{
-    const gap=Math.hypot(...p.map((v,k)=>Math.max(b.lo[k]-v,0,v-b.hi[k])));if(gap>distance)return;
-    if(b.tris)for(const t of b.tris){const q=triangleClosest(p,t.v),d=nrm(sub(p,q));if(d<=distance){distance=d;best={q,v:t.v};}}
-    else {const mid=b.left.lo.map((v,k)=>(v+b.left.hi[k])/2),first=nrm(sub(p,mid))<nrm(sub(p,b.right.lo));nearest(first?b.left:b.right);nearest(first?b.right:b.left);}
-  };nearest(mesh);
-  // Previous-position crossing handles thin/open surfaces and prevents escaping through the far face.
-  if(prev){const travel=sub(p,prev),length=nrm(travel);if(length>1e-9){const hit=meshRayHits(mesh,prev,scl(travel,1/length),length)[0];if(hit&&hit.distance>1e-8){let n=unit(crs(sub(hit.v[1],hit.v[0]),sub(hit.v[2],hit.v[0])));if(dot(n,travel)>0)n=scl(n,-1);return {depth:Math.max(0,r-dot(sub(p,add(prev,scl(travel,hit.distance/length))),n)),n};}}}
+    if(b.tris){for(const t of b.tris)if(near(gap(t))){const q=triangleClosest(p,t.v),d=nrm(sub(p,q));if(d<=distance){distance=d;best={q,v:t.v};}}return;}
+    const l=gap(b.left),r=gap(b.right),first=l<=r;
+    if(near(first?l:r))nearest(first?b.left:b.right);
+    if(near(first?r:l))nearest(first?b.right:b.left);
+  };if(near(gap(mesh)))nearest(mesh);
+  // Previous-position crossing handles thin/open surfaces and prevents escaping through the far face. A part on its way
+  // out of a solid crosses its face too: that is no hit.
+  let inThere;const wasInside=()=>inThere??=mesh.closed&&meshInside(mesh,prev);
+  if(prev){const travel=sub(p,prev),length=nrm(travel);if(length>1e-9){const hit=meshRayHits(mesh,prev,scl(travel,1/length),length)[0];if(hit&&hit.distance>1e-8&&!wasInside()){let n=unit(crs(sub(hit.v[1],hit.v[0]),sub(hit.v[2],hit.v[0])));if(dot(n,travel)>0)n=scl(n,-1);return {depth:Math.max(0,r-dot(sub(p,add(prev,scl(travel,hit.distance/length))),n)),n};}}}
   if(!best || (!inside && distance>=r))return null;
   let n=distance>1e-9?unit(sub(inside?best.q:p,inside?p:best.q)):unit(crs(sub(best.v[1],best.v[0]),sub(best.v[2],best.v[0])));
-  if(prev&&dot(n,sub(prev,best.q))<0)n=scl(n,-1);
+  if(!inside&&prev&&dot(n,sub(prev,best.q))<0&&!wasInside())n=scl(n,-1);   // (inside a solid, or just out of it, the nearest face is the way out wherever it was a moment ago)
   return {depth:inside?r+distance:r-distance,n};
 }
 function partMeshContacts(c) {

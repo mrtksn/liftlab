@@ -10,8 +10,9 @@
 // map file (survey.json, format liftlab-room-survey-v1). surveyModel() turns either into one Z-up OBJ.
 
 // Turn survey data into a World object import. data: {name, units ('m' | 'relative'), levelled, scale (an output's
-// ToF estimate, for a map without metres), polygons [{outer, holes}], points [[x, y, z, r, g, b]], paths [[[x, y, z]…]],
-// viewpoints [[x, y, z]…]}. Resolves to {ok, text}: what happened, for the survey page or the World panel to show.
+// ToF estimate, for a map without metres), shell (a closed room: {vertices [[x, y, z]…], faces [[a, b, c]…] turned
+// inward, those the camera saw first, seen: how many, colours [[r, g, b]…]?, start [x, y, z]? the place on its floor to take off}), polygons [{outer, holes}],
+// points [[x, y, z, r, g, b]], paths [[[x, y, z]…]], viewpoints [[x, y, z]…]}. Resolves to {ok, text}: what happened, for the survey page or the World panel to show.
 // made() is called once the world exists: the import opens first, and can still be cancelled.
 async function surveyToWorld(data, made) {
   try {
@@ -26,9 +27,10 @@ async function surveyToWorld(data, made) {
     const parts = [[room.triangles, 'triangle'], [room.points, 'point'], [room.paths, 'path']].filter(([n]) => n)
       .map(([n, what]) => n.toLocaleString() + ' ' + what + (n === 1 ? '' : 's'));
     const said = wedit.say, started = await objectImportStart([file], 'world', {
-      newWorld: true, made, up: 'z', units: room.metres ? 'm' : 'custom', scale: room.scale?.k, worldCollision: room.triangles ? 'mesh' : 'boxes',
+      newWorld: true, made, up: 'z', units: room.metres ? 'm' : 'custom', scale: room.scale?.k, worldCollision: room.triangles ? 'mesh' : 'boxes', start: room.start,
       say: parts.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' from the survey' +
         (room.triangles ? '' : ' (no surfaces, so nothing to collide with)') + '. ' +
+        (room.inside ? 'Inside, the room is ' + room.inside.map(v => v.toFixed(1)).join(' × ') + ' m; the size here has its outer walls too. ' : '') +
         (room.strays ? room.strays.toLocaleString() + ' stray point' + (room.strays === 1 ? '' : 's') + ' left out. ' : '') +
         (room.metres ? 'Measured in metres from the range sensor.' : room.scale ? room.scale.text
           : 'Relative scale: set the room\'s longest side.') +
@@ -43,16 +45,28 @@ async function surveyToWorld(data, made) {
 // What the survey showed as one OBJ model, Z up, map coordinates already levelled:
 //   surfaces  polygons (outer ring and holes) triangulated, each triangle facing the nearest walk position, since
 //             that's the side the camera saw (and LiftLab draws front faces);
+//   shell     as it is, in its colours, what nobody saw of it faint (UNSEEN), with a box around it that is solid but not drawn (OUTSIDE): what is between
+//             the two is the room's walls, floor and furniture, and the space inside is free;
 //   points    [x, y, z, r, g, b] (0–255) as an OBJ point cloud with vertex colours (none given: the theme's muted ink);
 //   paths     polylines (camera paths), in the accent colour.
 // A world object takes MESH_MAX_TRIANGLES triangles at most; the import checks the file's size. Throws on anything
 // malformed.
+const UNSEEN = 'unseen-faint', OUTSIDE = 'outside-colonly', WALL = 0.15;   // [m] the box around a closed room is this far outside it (thicker than a route's cells, fly-to.js worldGrid)
+function surveyShell(shell) {
+  const { vertices, faces, colours, start } = shell, row = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+  if (!Array.isArray(vertices) || vertices.length < 4 || !vertices.every(row) || !Array.isArray(faces) || faces.length < 4 ||
+    !faces.every(f => row(f) && f.every(i => Number.isInteger(i) && i >= 0 && i < vertices.length)) ||
+    (colours && !(Array.isArray(colours) && colours.length === vertices.length && colours.every(row))) || (start && !row(start)))
+    throw Error('The survey sent a malformed room.');
+  const lo = [0, 1, 2].map(k => vertices.reduce((m, p) => Math.min(m, p[k]), Infinity)), hi = [0, 1, 2].map(k => vertices.reduce((m, p) => Math.max(m, p[k]), -Infinity));
+  return { lo, hi };
+}
 function surveyModel(data) {
   const point = p => Array.isArray(p) && p.length >= 3 && p.slice(0, 3).every(Number.isFinite);
   const list = a => a === undefined ? [] : Array.isArray(a) ? a : null;
   const polygons = list(data.polygons), points = list(data.points), paths = list(data.paths);
   if (!polygons || !points || !paths) throw Error('The survey sent malformed data.');
-  if (!polygons.length && !points.length && !paths.length) throw Error('The viewer shows nothing to send.');
+  if (!data.shell && !polygons.length && !points.length && !paths.length) throw Error('The viewer shows nothing to send.');
   const nearest = nearestPoint(Array.isArray(data.viewpoints) ? data.viewpoints.filter(point) : []);
   const out = ['# LiftLab room survey'], colour = c => c.map(v => +v.toFixed(3)).join(' ');
   let next = 1;
@@ -91,12 +105,28 @@ function surveyModel(data) {
     const all = [outer, ...holes].flat();
     for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(flat(outer), holes.map(flat))) face(all[i], all[j], all[k]);
   }
-  if (faces.length > MESH_MAX_TRIANGLES)
-    throw Error(faces.length.toLocaleString() + ' triangles: a world object takes ' + MESH_MAX_TRIANGLES.toLocaleString() + ' at most. Simplify the surface in the survey first.');
+  const sized = data.units === 'm' ? null : surveyScale(data.scale), metres = data.units === 'm' ? 1 : sized?.k;   // [m] in one of its units, if it is known
+  const shell = data.shell ? surveyShell(data.shell) : null, shellFaces = shell ? data.shell.faces.length : 0;
+  if (faces.length + shellFaces + 12 > MESH_MAX_TRIANGLES)
+    throw Error((faces.length + shellFaces).toLocaleString() + ' triangles: a world object takes ' + MESH_MAX_TRIANGLES.toLocaleString() + ' at most. Simplify the surface in the survey first.');
   if (faces.length) { out.push('o surfaces'); for (const p of surfaceVerts) vertex(p, [1, 1, 1]); out.push(...faces); }
 
+  // The closed room, and the box around it
+  if (shell) {
+    const { vertices, faces: sides, colours } = data.shell, { lo, hi } = shell;
+    out.push('o room');
+    const first = next, put = (first, f) => out.push('f ' + f.map(i => first + i).join(' '));
+    vertices.forEach((p, i) => vertex(p, (colours?.[i] || [255, 255, 255]).map(v => v / 255)));
+    const seen = Number.isInteger(data.shell.seen) ? data.shell.seen : sides.length;
+    sides.forEach((f, i) => { if (i === seen) out.push('o ' + UNSEEN); put(first, f); });
+    const wall = metres ? WALL / metres : Math.max(...hi.map((v, k) => v - lo[k])) * .03, corner = next;
+    out.push('o ' + OUTSIDE);
+    for (let i = 0; i < 8; i++) vertex([0, 1, 2].map(k => i >> k & 1 ? hi[k] + wall : lo[k] - wall), [1, 1, 1]);
+    for (const [a, b, c, d] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]) { put(corner, [a, b, c]); put(corner, [a, c, d]); }
+  }
+
   // Points
-  const given = points.filter(point), kept = nearRoom(given, [...surfaceVerts, ...paths.flat().filter(point)]);
+  const given = points.filter(point), kept = nearRoom(given, [...surfaceVerts, ...(shell ? [shell.lo, shell.hi] : []), ...paths.flat().filter(point)]);
   const plain = colorOf('--muted').toArray();
   if (kept.length) {
     out.push('o points');
@@ -117,10 +147,11 @@ function surveyModel(data) {
     for (const p of pts) vertex(p, accent);
     for (let i = first; i + 1 < next; i++) out.push('l ' + i + ' ' + (i + 1));
   }
-  if (!faces.length && !kept.length && !pathCount) throw Error('The surfaces have no area.');
+  if (!shellFaces && !faces.length && !kept.length && !pathCount) throw Error('The surfaces have no area.');
   const name = (typeof data.name === 'string' && data.name.trim() ? data.name.trim() : 'Room survey').replace(/[^\p{L}\p{N}_ .,:·()+-]+/gu, ' ').slice(0, 60);
-  return { name, obj: out.join('\n') + '\n', triangles: faces.length, points: kept.length, strays: given.length - kept.length, paths: pathCount,
-    metres: data.units === 'm', levelled: !!data.levelled, scale: data.units === 'm' ? null : surveyScale(data.scale) };
+  return { name, obj: out.join('\n') + '\n', triangles: faces.length + shellFaces, start: data.shell?.start || null,
+    inside: shell && metres ? shell.hi.map((v, k) => (v - shell.lo[k]) * metres) : null, points: kept.length, strays: given.length - kept.length, paths: pathCount,
+    metres: data.units === 'm', levelled: !!data.levelled, scale: sized };
 }
 
 // The points without the few strays far off that would stretch the room (and lift its floor off the ground): the ones

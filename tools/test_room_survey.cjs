@@ -3,7 +3,7 @@
 // Room Survey → World: a surface the survey page posts from LiftLab's Room Survey dialog becomes an object library
 // import in the World editor (js/room-survey.js), faces turned toward the walk, and placed copies collide with it.
 const assert=require('assert');
-const {serve,launch}=require('./browser.cjs');
+const {serve,launch,flying}=require('./browser.cjs');
 const types={'.js':'application/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.wasm':'application/wasm'};
 const server=serve();
 
@@ -26,7 +26,7 @@ try{
   browser=await launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const page=await (await browser.newContext({viewport:{width:1600,height:1000}})).newPage(),errors=[];
   page.on('pageerror',e=>{errors.push(e.stack);console.error(e.stack);});
-  await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
+  await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());await page.addInitScript(flying);
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&objectLibrary.ready);
 
@@ -159,6 +159,66 @@ try{
   assert(r.scale===1&&/set the room's longest side/.test(r.say),JSON.stringify(r));
   await page.evaluate(()=>{partImportCancel();worldEditSet(false);});
 
+  // A closed room, as the survey's surfaces are: solid all round, a flight inside starts where it said, and its size is
+  // the inside's. A crate stands in it. Drawn from inside only, so it never fades; what nobody saw is faint.
+  const shellOf=(lo,hi,n,crate)=>{
+    const vertices=[],faces=[],ids=new Map(),id=q=>{const k=q.map(x=>x.toFixed(5)).join();if(!ids.has(k)){ids.set(k,vertices.length);vertices.push(q);}return ids.get(k);};
+    const side=(lo,hi,n,inward)=>{for(let k=0;k<3;k++)for(const s of [0,1])for(let i=0;i<n;i++)for(let j=0;j<n;j++){
+      const u=(k+1)%3,v=(k+2)%3,c=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([a,b])=>{const q=[0,0,0];q[k]=s?hi[k]:lo[k];q[u]=lo[u]+(hi[u]-lo[u])*a/n;q[v]=lo[v]+(hi[v]-lo[v])*b/n;return id(q);});
+      if(!s!==inward)c.reverse();faces.push([c[0],c[1],c[2]],[c[0],c[2],c[3]]);}};
+    side(lo,hi,n,true);side(crate[0],crate[1],2,false);
+    return {vertices,faces,seen:faces.length-100,colours:vertices.map(()=>[180,120,90]),start:[1.2,1.5,0]};
+  };
+  const shell=shellOf([0,0,0],[6,4,2.5],14,[[2.6,.01,.01],[3.2,2.2,2.3]]);
+  assert.strictEqual((await send({...room,id:'s0',polygons:[],points:[],paths:[],shell:{...shell,faces:[[0,1,99999]]}})).ok,false);
+  reply=await send({...room,id:'s1',room:'walk-2',name:'Closed room',polygons:[],points:[],paths:[],shell});assert(reply.ok,reply.text);
+  await page.waitForFunction(()=>partImport.active&&partImport.draft&&!partImport.busy);
+  r=await page.evaluate(()=>({say:$('#objectImportSay').textContent,size:partImport.draft.model.rawSize}));
+  assert(/^2,400 triangles from the survey\. Inside, the room is 6\.0 × 4\.0 × 2\.5 m;/.test(r.say),r.say);
+  [6.3,4.3,2.8].forEach((v,i)=>assert(Math.abs(r.size[i]-v)<1e-5,'outer size '+r.size));
+  await page.click('#objectImportSave');
+  await page.waitForFunction(()=>made.includes('walk-2')&&!maps.busy&&worldObjects.list[0]?.collision==='mesh'&&worldObjects.list[0].base);
+  const solid=()=>page.evaluate(()=>{
+    const o=worldObjects.list[0],b=terrain.boxes.find(b=>b.mesh),at=p=>!!solidAt(p,terrainNear(p,.5)),kinds={};
+    o.base.traverse(m=>{if(m.isMesh)kinds[m.name]=[m.visible,m.material===worldObjMats.fade];});
+    return {closed:b.mesh.closed,shut:meshShuts(b.mesh),floor:+surfaceBelow([0,0,1]).toFixed(3),start:at([0,0,.8]),crate:at([1.7,-.5,1]),behind:at([4.9,0,1]),over:at([0,0,2.6]),
+      wall:+terrainRay([0,0,1],[-1,0,0],9).toFixed(3),kinds};});
+  const before=await solid();
+  assert.deepStrictEqual({...before,kinds:0},{closed:true,shut:true,floor:.01,start:false,crate:true,behind:true,over:true,wall:1.2,kinds:0});
+  assert.strictEqual(before.kinds['outside-colonly']?.[0],false,JSON.stringify(before.kinds));
+  assert.deepStrictEqual([before.kinds['unseen-faint'],before.kinds.room],[[true,true],[true,false]]);
+
+  // It is kept over a reload without its triangles in the browser's small storage, and is as solid as before.
+  await page.evaluate(()=>{worldEditSet(false);fleetSave();});
+  const lean=await page.evaluate(()=>JSON.parse(localStorage.getItem(FLEET_LS)).objects[0]);
+  assert(lean.fromFile&&!lean.triangles);
+  await page.reload();
+  await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&maps.ready&&brt.ready&&worldObjects.list[0]&&!worldObjects.list[0].loading);
+  assert.deepStrictEqual(await solid(),before);
+
+  // In flight: up from there, a route round the crate, and the wall is where it stops.
+  r=await page.evaluate(async()=>{
+    running=false;fleetSelect(fleet.drones[0].id);doReset();await testLift('quadx');
+    if(!await testFly(25,()=>!flyToUnavailable()||S.crashed)||S.crashed)throw Error('no hover: '+(S.crashed||flyToUnavailable()));
+    const mesh=terrain.boxes.find(b=>b.mesh),up=S.p.slice(),grid=worldGrid(S.p),radius=routeRadius(),plan=roomPlanner(grid,radius+.22);plan.trackingFree=roomPlanner(grid,radius).free;
+    const eye=[up[0]-3,up[1]-3,3],to=sub(up,eye);worldObjectsFade(eye,[{d:unit(to),L:nrm(to)}]);const faded=!!worldObjects.list[0].faded;
+    const route=plan.plan(routeCell(grid,S.p),routeCell(grid,[4,.4,S.p[2]])),why=startRoomFlight(grid,plan,route,roomWorldVersion(),radius);
+    let least=9;if(why)throw Error(why);
+    await testFly(60,()=>{const c=meshContact(sub(S.p,mesh.origin),2,mesh.mesh);if(c)least=Math.min(least,2-c.depth);return !fleet.selected.routeRun||S.crashed;});
+    const there=S.p.slice(),said=fleet.selected.routeMessage,crashed=S.crashed;let through=false;
+    flyTo(S.p[0]+3,S.p[1],S.p[2],null,'Through the wall');
+    await testFly(8,()=>through=S.p[0]>4.85||!!meshInside(mesh.mesh,sub(S.p,mesh.origin)));
+    return {up,faded,cells:[grid.res,grid.n],distance:route.distance,there,said,crashed,least,through,end:S.p.slice()};
+  });
+  assert(!r.faded&&r.cells[0]<.07&&r.cells[1][0]*r.cells[0]<6.5,JSON.stringify(r));
+  assert(!r.crashed&&/reached/i.test(r.said)&&Math.hypot(r.there[0]-4,r.there[1]-.4)<.3&&r.distance>4.5&&r.least>.4,JSON.stringify(r));
+  assert(!r.through&&r.end[0]<4.8,JSON.stringify(r));
+
+  // A second drone stands on the room's floor too, not on its roof or in its wall.
+  r=await page.evaluate(()=>{running=false;const d=fleetCreate('quadx');fleetSelect(d.id);doReset();const p=S.p.slice(),near=terrainNear(p,.5),solid=solidAt(add(p,[0,0,.1]),near);fleetRemove(d.id);return {p,solid};});
+  assert(r.p[2]<.2&&r.p[0]>-1.2&&r.p[0]<4.8&&!r.solid,JSON.stringify(r));
+  await page.evaluate(()=>{fleetSelect(null);window.made=[];});
+
   // Too many triangles for a world object: refused with the reason.
   const many={...room,id:'t2',polygons:Array.from({length:100001},(_,i)=>({outer:[[i,0,0],[i+1,0,0],[i,1,0]]}))};
   reply=await send(many);
@@ -174,5 +234,5 @@ try{
   await page.selectOption('#terrainSel',first);
   await page.waitForFunction(()=>!maps.busy&&worldObjects.list[0]?.collision==='mesh');
   assert.deepStrictEqual(errors,[]);
-  console.log('Room survey to World: surfaces, points and paths, orientation, doorway, mesh collision, ToF size and refusals passed');
+  console.log('Room survey to World: surfaces, points and paths, orientation, doorway, mesh collision, ToF size, a closed room (kept over a reload, a route and a wall in it) and refusals passed');
 }catch(e){console.error(e);process.exitCode=1;}finally{await browser?.close();server.close();}})();

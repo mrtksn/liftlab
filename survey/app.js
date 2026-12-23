@@ -257,6 +257,7 @@ function nextWords(room){
     size:{card:'set its size',name:'Set the size',why:(room.unused.size?'The '+room.unused.size+' m you marked is where the map has a gap. ':'')+'Mark two places and how far the camera moved between them.',button:'Set size'},
     level:{card:'level it',name:'Level the room',why:'Turn it until the floor is flat.',button:'Level'},
     result:{card:'build '+(step.label||'').toLowerCase(),name:'Build '+(step.label||'').toLowerCase(),why:step.about+'.',button:'Build'},
+    needs:{card:(step.label+': '+step.needs).toLowerCase(),name:'Build '+(step.label||'').toLowerCase(),why:step.help},
     world:{card:'create its world',name:'Create the world',why:liftlab?'To fly in this room in the simulator.':'Open Room Survey from LiftLab to fly in this room in the simulator.',button:liftlab?'Create world':''}
   }[step.id];
 }
@@ -450,7 +451,7 @@ function build(row){
 function needsAction(row){
   const help=row.needs.help;
   return row.needs.id==='size'?{help,label:'Set size',act:()=>setSize(true)}:row.needs.id==='map'?{help,label:'Build the map',act:()=>build(row)}
-    :row.needs.id==='pipeline'?{help,label:'How it\'s made',act:()=>howItsMade(row)}:{help,href:row.needs.url,label:'Get '+row.needs.label.replace(/^Needs /,'')+' ↗'};
+    :row.needs.id==='pipeline'?{help,label:'How it\'s made',act:()=>howItsMade(row)}:!row.needs.url?{help}:{help,href:row.needs.url,label:'Get '+row.needs.label.replace(/^Needs /,'')+' ↗'};
 }
 async function howItsMade(row){
   if(row&&shownPreset()!==row.preset)await showPreset(row.preset);
@@ -486,15 +487,15 @@ function renderRoom(){
     else if(open){
       const need=r.state==='needs'?needsAction(r):null;
       row.append(make('div',{class:'result-more'},make('span',{class:'hint'},need?need.help:r.about+'.'),
-        make('div',{class:'use-row'},need?need.href?make('a',{class:'btn sm',href:need.href,target:'_blank',rel:'noopener'},need.label):make('button',{type:'button',disabled:!!b,onclick:need.act},need.label)
+        make('div',{class:'use-row'},need?!need.label?null:need.href?make('a',{class:'btn sm',href:need.href,target:'_blank',rel:'noopener'},need.label):make('button',{type:'button',disabled:!!b,onclick:need.act},need.label)
           :make('button',{type:'button',class:'primary',disabled:!!b,title:b?'After what is being built':'',onclick:()=>build(r)},'Build'),need?null:made())));
     }
     return row;
   }));
   $('createWorld').disabled=!embedded||!!b||!room.map;
   $('createWorld').title=embedded?'A LiftLab world from this room':'Open Room Survey from LiftLab to create a world';
-  $('fixSize').lastElementChild.textContent=room.metres?'In metres':'Not set';
-  $('fixLevel').lastElementChild.textContent=!room.level?'Not level':room.level.by==='hand'?'By hand':room.level.by==='start'?'Level start':room.level.deg!=null?'±'+room.level.deg+'°':'Level';
+  $('fixSize').lastElementChild.textContent=room.metres?'In metres':room.size?'From the range sensor':'Not set';
+  $('fixLevel').lastElementChild.textContent=!room.level?'Not level':room.level.by==='hand'?'By hand':room.level.by==='floor'?'The floor':room.level.by==='start'?'Level start':room.level.deg!=null?'±'+room.level.deg+'°':'Level';
   $('levelSay').hidden=!room.unused.start||room.level?.by==='hand';
   $('levelSay').textContent='Level start not used: '+room.unused.start+'.';
   $('fixSize').disabled=$('fixLevel').disabled=!room.map||!!b;

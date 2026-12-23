@@ -203,7 +203,7 @@ function fleetSnapshot() {
 }
 function fleetSave() {
   if (!fleet.ready || fleet.restoring) return;
-  try { localStorage.setItem(FLEET_LS,JSON.stringify(fleetSnapshot())); } catch (e) { fleetNotice(`The world could not be saved in this browser (${e.message}). Save important designs to files.`); }
+  try { const s=fleetSnapshot();localStorage.setItem(FLEET_LS,JSON.stringify({...s,objects:worldObjectsLean(s.objects)})); } catch (e) { fleetNotice(`The world could not be saved in this browser (${e.message}). Save important designs to files.`); }
 }
 function fleetInit() {
   const d = {id:'drone-1',name:designs.name || PRESETS[designs.preset]?.label.replace(/\s*\(.*\)\s*$/,'') || 'Drone 1',state:captureDroneState(),graphics:captureDroneGraphics(),agentMemory:{rec:agent.rec,recNext:agent.recNext,recLast:agent.recLast},chat:agent.cur};

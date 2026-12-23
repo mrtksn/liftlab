@@ -669,7 +669,7 @@ async function load(output,type){
 // Geometry the 3D view draws for one output.
 async function layerFor(output,type){
   if(output.format==='splat-ply'){const splats=new GaussianView();splats.load(await fetchBuffer(output.url),false);return {splats};}
-  if(output.format==='mesh-ply'){const solid=new GaussianMeshView();solid.load(await fetchBuffer(output.url));return {solid};}
+  if(output.format==='mesh-ply'){const solid=new GaussianMeshView(output.closed,output.seen);solid.load(await fetchBuffer(output.url));return {solid};}
   const value=await materialize(output,type),kind=displayOf(type);
   if(kind==='map')return {points:value.points,poses:value.poses};
   if(kind==='path')return {line:value.map(p=>p.xyz),poses:value};
@@ -921,7 +921,7 @@ function renderShown(){
       const shown=shownPatches(l).length,all=l.mesh.patches.length;
       row(box,swatch('background:'+tone('--line-strong')),(shown===all?'':count(shown)+' of ')+count(all)+' surface patches'+(l.cut?', cut from the top':''));
     }
-    if(l.solid)row(box,swatch('background:'+tone('--line-strong')),count(l.solid.indices.length/3)+' triangles');
+    if(l.solid)row(box,swatch('background:'+tone('--line-strong')),count(l.solid.indices.length/3)+' triangles'+(l.solid.closed?', faint where nobody looked':''));
     if(l===followed&&poses.length){
       const by=kind=>routeSegments.filter(s=>s.kind===kind).length;
       const meaning={mapped:'the walk, between mapped photos',jump:'unmapped, nothing filled in',
@@ -949,17 +949,23 @@ function renderShown(){
 // points, splat centres, with their colours) and paths (camera paths). It goes as the view shows it: the map's
 // levelling plus the level set by hand, Z up, with the walk's camera positions so LiftLab can face each
 // triangle toward the side the camera saw. A map without a scale sends an output's own estimate when one has it
-// (output.scale, e.g. the Gaussian mesh's ToF check).
+// (output.scale, e.g. the Gaussian mesh's ToF check). A closed shell (output.closed) goes whole, as it is: its faces turned
+// inward, its colours, and where on the floor to take off.
 function liftlabWindow(){try{return parent!==window&&parent.location.origin===location.origin?parent:null;}catch{return null;}}
 function viewerScenePayload(){
   const level=v=>correction.map(r=>r[0]*v[0]+r[1]*v[1]+r[2]*v[2]);
   const corrected=isLevelled(correction);
-  const polygons=[],points=[],paths=[],viewpoints=[];let scale=null;
+  const polygons=[],points=[],paths=[],viewpoints=[];let scale=null,shell=null;
   const path=poses=>{const line=poses.filter(p=>Array.isArray(p?.xyz)).map(p=>level(p.xyz));if(line.length>1)paths.push(line);viewpoints.push(...line);};
   for(const l of scene.layers){
     if(l.output?.scale&&!scale)scale=l.output.scale;
     for(const {outer,holes} of shownPatches(l))polygons.push({outer:outer.map(level),holes:holes.map(h=>h.map(level))});
-    if(l.solid)for(let i=0;i+2<l.solid.indices.length;i+=3)polygons.push({outer:[0,1,2].map(k=>level(l.solid.vertices[l.solid.indices[i+k]]))});
+    if(l.solid?.closed&&!shell){
+      const {vertices,indices,colours}=l.solid,start=l.output?.start;
+      shell={vertices:vertices.map(level),faces:Array.from({length:indices.length/3},(_,i)=>[...indices.subarray(3*i,3*i+3)]),
+        seen:Math.min(l.solid.seen,indices.length/3),
+        colours:colours?Array.from({length:vertices.length},(_,i)=>[...colours.subarray(3*i,3*i+3)]):null,start:start?level(start):null};
+    }else if(l.solid)for(let i=0;i+2<l.solid.indices.length;i+=3)polygons.push({outer:[0,1,2].map(k=>level(l.solid.vertices[l.solid.indices[i+k]]))});
     for(const p of l.points||[])points.push([...level(p),...p.slice(3,6)]);
     if(l.splats){
       const a=l.splats.attributes,n=l.splats.order.length;
@@ -972,7 +978,7 @@ function viewerScenePayload(){
   if(!viewpoints.length)for(const l of scene.layers)for(const p of l.poses||[])if(Array.isArray(p.xyz))viewpoints.push(level(p.xyz));
   const units=model?.units||'relative';
   return {room:state?.run,name:roomName(roomOf(state?.run)),units,levelled:!!model?.gravity_aligned||corrected,
-    scale:units==='m'?null:scale,polygons,points,paths,viewpoints};
+    scale:units==='m'?null:scale,shell,polygons,points,paths,viewpoints};
 }
 // Resolves to LiftLab's answer {ok, text}.
 function sendWorld(){

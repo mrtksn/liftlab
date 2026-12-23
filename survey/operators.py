@@ -23,6 +23,7 @@ import cloud_planes
 import depth_surfaces
 import gaussian_map
 import replay_depth
+import room_surfaces
 import seed_surfaces
 from fusion import STREAMS, STREAM_LABELS
 from node_params import CAMERA_MAP_PARAMS, SENSOR_PARAMS, defaults, validate
@@ -224,6 +225,15 @@ def run_camera_map(ctx):
 
 
 DEPTH_MODELS = [(k, v) for k, v in replay_depth.LABELS.items() if k != "gaussian"]
+DEPTH_READY = ("anything", "apple")                    # what "saved" takes, in this order; the first is made when none is
+
+
+def depth_choice(ctx, method):
+    """The depth model a step uses: the one it names, or for "saved" one this walk already has every photo of."""
+    if method != "saved":
+        return method
+    have = replay_depth.inventory(ctx.run, ctx.map()["feature_index"])
+    return next((m for m in DEPTH_READY if have[m]["complete"]), DEPTH_READY[0])
 
 
 def depth_frames(ctx, method):
@@ -242,7 +252,7 @@ def depth_frames(ctx, method):
 
 
 def run_depth(ctx):
-    return depth_frames(ctx, ctx.params["model"])
+    return depth_frames(ctx, depth_choice(ctx, ctx.params["model"]))
 
 
 def run_gaussian_depth(ctx):
@@ -252,13 +262,13 @@ def run_gaussian_depth(ctx):
     return depth_frames(ctx, "gaussian")
 
 
-def depth_method(ref):
+def depth_method(ctx, ref):
     if not ref:
         raise ValueError("Connect depth frames from a depth operator.")
     if ref["op"] == "gaussian-depth":
         return "gaussian"
     if ref["op"] == "depth":
-        return validate(OPERATORS_BY_ID["depth"]["params"], ref.get("params"))["model"]
+        return depth_choice(ctx, validate(OPERATORS_BY_ID["depth"]["params"], ref.get("params"))["model"])
     raise ValueError("Backprojection reads saved depth frames: connect a depth operator directly.")
 
 
@@ -266,7 +276,7 @@ def run_backproject(ctx):
     import depth_cloud
     if ctx.body.get("peek"):
         raise Pending("Not built yet")
-    method = depth_method(ctx.ref("depth"))
+    method = depth_method(ctx, ctx.ref("depth"))
     index = ctx.map()["feature_index"]
     trained, path = ctx.params["trained"], ctx.params["regenerate_path"]
     if trained and method != "anything":
@@ -339,6 +349,12 @@ def needs_size(ctx):
                                                              "room's true size has to be set first.")
 
 
+def needs_depth(ctx):
+    method = depth_choice(ctx, ctx.params["model"])
+    if not replay_depth.inventory(ctx.run, ctx.model["feature_index"])[method]["complete"] and not replay_depth.runtime(method):
+        return dict(id="depth", label="Needs the depth model", help=replay_depth.missing(method))
+
+
 def needs_brush(ctx):
     if not gaussian_map.brush_path():
         return dict(id="brush", label="Needs Brush",
@@ -409,6 +425,23 @@ def run_gaussian_mesh(ctx):
         return dict(mesh=mesh)
     ctx.start("Opening trained Gaussian splats", ctx.survey.build_gaussian_geometry, ctx.run, ctx.model, root, False,
               ctx.params)
+
+
+def run_room_surfaces(ctx):
+    model, method = ctx.map(), depth_method(ctx, ctx.ref("depth"))
+    folder = room_surfaces.artifact_dir(ctx.run, model, method, ctx.params)
+    if (folder/"report.json").is_file():
+        report = json.loads((folder/"report.json").read_text())
+        file = lambda name: artifact("/surfaces-artifact", ctx.run, model["feature_index"], name, surfaces=folder.name)
+        mesh = dict(url=file("mesh.ply"), report=file("report.json"), format="mesh-ply", index=model["feature_index"],
+                    closed=report["closed"], seen=report["seen"], start=report["start"], download=[dict(kind="PLY", url=file("mesh.ply"))])
+        scale = range_scale(folder/"report.json", model.get("units"))
+        if scale:
+            mesh["scale"] = scale
+        return dict(mesh=mesh)
+    if not replay_depth.inventory(ctx.run, model["feature_index"])[method]["complete"]:
+        raise ValueError("Run the depth step first.")
+    ctx.start("Surfaces · opening the photos' depth", ctx.survey.build_room_surfaces, ctx.run, model, method, ctx.params)
 
 
 def run_clearance(ctx):
@@ -562,7 +595,7 @@ def run_depth_surfaces(ctx):
     ref, points = ctx.ref("points"), ctx.data("points")
     if ref and ref["op"] == "backproject":
         settings = validate(OPERATORS_BY_ID["backproject"]["params"], ref.get("params"))
-        mesh = depth_surfaces.build(ctx.run, model["feature_index"], depth_method((ref.get("inputs") or {}).get("depth")),
+        mesh = depth_surfaces.build(ctx.run, model["feature_index"], depth_method(ctx, (ref.get("inputs") or {}).get("depth")),
                                     p["method"], p["tof"], p["detail"], p["reach"],
                                     saved_only=not settings["regenerate_path"], trained=settings["trained"])
     elif isinstance(points, list):
@@ -586,7 +619,8 @@ OPERATORS = [
          run=run_camera_map, keeps_map=True, description="Structure from motion with COLMAP, levelled and scaled from the sensors."),
     dict(id="depth", label="Estimate depth", group="Depth",
          inputs=[port("photos", "Recorded photos"), port("map", "Camera map")], outputs=[port("depth", "Depth frames")],
-         params=[choice("model", "Depth model", DEPTH_MODELS)], run=run_depth,
+         params=[choice("model", "Depth model", [*DEPTH_MODELS, ("saved", "Whichever is saved, else Depth Anything V2")])],
+         run=run_depth, needs=(needs_map, needs_depth),
          description="Monocular depth for every saved frame, rectified with the camera map's lens."),
     dict(id="gaussian-depth", label="Render Gaussian depth", group="Depth",
          inputs=[port("splats", "Trained Gaussian map"), port("map", "Camera map")],
@@ -598,6 +632,11 @@ OPERATORS = [
                       help="Depth Anything V2 only: fits a correction against the map's landmarks."),
                  flag("regenerate_path", "Regenerate the camera path from depth")],
          run=run_backproject),
+    dict(id="room-surfaces", label="Room surfaces", group="Surfaces",
+         inputs=[port("depth", "Depth frames"), port("map", "Camera map")], outputs=[port("mesh", "Polygon mesh")],
+         params=list(room_surfaces.PARAMS), run=run_room_surfaces, needs=(needs_map,),
+         description="Every photo's depth laid on the map's landmarks and fused into one closed shell: floor, walls and "
+                     "furniture, solid behind. Finds the floor, so the map needs no level and no size."),
     dict(id="landmark-surfaces", label="Landmark surfaces", group="Surfaces", inputs=[port("map", "Camera map")],
          outputs=[port("mesh", "Polygon mesh")],
          params=[choice("method", "Method", [(m.METHOD, m.LABEL) for m in SURFACE_MODULES]),

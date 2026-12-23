@@ -38,13 +38,14 @@ const dot3=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
 const columns=m=>m[0].map((_,i)=>m.map(row=>row[i]));
 const multiply=(a,b)=>a.map(row=>columns(b).map(col=>dot3(row,col)));
 let correction=identityLevel(),editingLevel=false,ringAxes=null,ringDrag=null;
+// The room's level is the one set by hand, else its floor's, which its surfaces found, else the map's own.
 // A level set by hand belongs to the room: the server keeps it (rooms.py). One kept in this browser by the page before
 // this one moves there the first time its room opens.
 const levelKey=m=>'room-survey-level:'+m.run+':'+(m.feature_index||'preview');
 const isRotation=m=>Array.isArray(m)&&m.length===3&&m.every(r=>Array.isArray(r)&&r.length===3&&r.every(Number.isFinite));
 const isLevelled=m=>m.some((r,i)=>r.some((v,j)=>Math.abs(v-(i===j?1:0))>1e-9));
 function loadCorrection(m){
-  correction=isRotation(m?.level_by_hand)?m.level_by_hand:identityLevel();
+  correction=[m?.level_by_hand,m?.level_by_floor].find(isRotation)||identityLevel();
   if(!m||m.level_by_hand)return;
   try{
     const kept=JSON.parse(localStorage.getItem(levelKey(m)));
@@ -69,6 +70,7 @@ function editOrientation(on,keep=true){
   if(!on&&!keep)correction=levelBefore;
   else if(!on&&model&&JSON.stringify(correction)!==JSON.stringify(levelBefore)){
     model.level_by_hand=isLevelled(correction)?correction:null;
+    if(!model.level_by_hand)loadCorrection(model);           // (undone: back to the floor's, or the map's own)
     act('level',{name:model.run,rotation:model.level_by_hand});
   }
   draw();
@@ -567,6 +569,7 @@ function showMap(m) {
   const sameMap=m && model && m.run===model.run && m.units===model.units &&
     m.feature_index && m.feature_index===model.feature_index;
   if(!sameMap){loadCorrection(m);if(editingLevel)editOrientation(false,false);}
+  else if(!editingLevel&&JSON.stringify(m.level_by_floor)!==JSON.stringify(model.level_by_floor))loadCorrection(m);   // (its surfaces found the floor)
   const walkChanged=m?.run!==model?.run, live=!!state?.recording;
   model=m;
   // While a walk is recorded there is no pipeline: its live map is drawn as it is.
@@ -590,7 +593,7 @@ function renderNumbers(){
     ['Placed in the map',(m.registered_views??m.poses.length)+' / '+m.views],['Positions with recovered ones',m.poses.length.toLocaleString()],
     ['3D landmarks',m.points.length.toLocaleString()],['Reprojection error',m.mean_error_px+' px'],
     ['Size',m.units==='m'?(m.reference?'metres, from the marked distance':m.tof_scale?'metres, from the distance sensor':'metres'):'relative'],
-    ['Level',isLevelled(correction)?'by hand':m.gravity_aligned?'IMU'+(m.up_fit?' ±'+m.up_fit.uncertainty_deg+'°':''):m.level_status||'not level'],
+    ['Level',m.level_by_hand?'by hand':m.level_by_floor?'the floor':isLevelled(correction)?'by hand':m.gravity_aligned?'IMU'+(m.up_fit?' ±'+m.up_fit.uncertainty_deg+'°':''):m.level_status||'not level'],
     ['Walk',m.run]];
   $('numbers').replaceChildren(...rows.flatMap(([k,v])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;return [a,b];}));
 }

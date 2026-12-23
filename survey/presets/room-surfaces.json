@@ -1,0 +1,140 @@
+{
+ "name": "Room surfaces",
+ "description": "The floor, the walls and the furniture as one closed shell, from every photo's depth.",
+ "result": {
+  "label": "Surfaces",
+  "about": "The floor, the walls and the furniture, to collide with",
+  "order": 2,
+  "next": true
+ },
+ "controls": [
+  {
+   "key": "model",
+   "label": "Depth from",
+   "kind": "choice",
+   "default": "saved",
+   "options_from": {
+    "op": "depth",
+    "param": "model"
+   }
+  },
+  {
+   "key": "cell",
+   "label": "Detail",
+   "unit": "cm",
+   "kind": "number",
+   "default": 5,
+   "min": 2,
+   "max": 25
+  },
+  {
+   "key": "unseen",
+   "label": "Space nobody looked at",
+   "kind": "choice",
+   "options_from": {
+    "op": "room-surfaces",
+    "param": "unseen"
+   }
+  },
+  {
+   "key": "build",
+   "label": "Surfaces",
+   "kind": "button",
+   "button": "Build surfaces",
+   "run": "surfaces"
+  }
+ ],
+ "graph": {
+  "nodes": [
+   {
+    "id": "walk",
+    "op": "walk"
+   },
+   {
+    "id": "map",
+    "op": "camera-map",
+    "inputs": {
+     "photos": {
+      "node": "walk",
+      "port": "photos"
+     },
+     "telemetry": {
+      "node": "walk",
+      "port": "telemetry"
+     }
+    }
+   },
+   {
+    "id": "route",
+    "op": "replay-path",
+    "inputs": {
+     "poses": {
+      "node": "map",
+      "port": "map"
+     },
+     "frames": {
+      "node": "walk",
+      "port": "telemetry"
+     }
+    }
+   },
+   {
+    "id": "depth",
+    "op": "depth",
+    "inputs": {
+     "photos": {
+      "node": "walk",
+      "port": "photos"
+     },
+     "map": {
+      "node": "map",
+      "port": "map"
+     }
+    },
+    "settings": {
+     "model": {
+      "var": "model"
+     }
+    }
+   },
+   {
+    "id": "surfaces",
+    "op": "room-surfaces",
+    "inputs": {
+     "depth": {
+      "node": "depth",
+      "port": "depth"
+     },
+     "map": {
+      "node": "map",
+      "port": "map"
+     }
+    },
+    "settings": {
+     "cell_cm": {
+      "var": "cell"
+     },
+     "unseen": {
+      "var": "unseen"
+     }
+    }
+   },
+   {
+    "id": "view",
+    "op": "viewer",
+    "inputs": [
+     {
+      "node": "surfaces",
+      "port": "mesh"
+     },
+     {
+      "node": "route",
+      "port": "path"
+     }
+    ]
+   }
+  ],
+  "selected": "surfaces",
+  "viewer": "view"
+ }
+}

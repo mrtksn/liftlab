@@ -4,8 +4,11 @@
 
 Select a drone and open **Navigation → Route planner** in the left sidebar. Choose **Use World** for collision geometry around the simulated
 drone, or **Open map.dmp** for Room Survey's
-**Walk clearance → Navigation map** output. A visual point cloud alone does not establish clearance. Prefer the
-survey grid when the imported World object lacks collision geometry.
+**Walk clearance → Navigation map** output. A surveyed room has collision geometry when its **Surfaces** were built
+before its World was created; a World of points only has none, and routes go straight through it.
+
+The World is mapped 6 m around the drone and 4 m up (`routeMap` in `defaults/settings.json`). Shut in a room, only the
+room is mapped, in finer cells.
 
 Pick a height and click a light cell for A. Pick B on the same or another level. The preview projects the route
 onto the slice, with dashed segments on other levels and rings for vertical moves. Save route JSON exports
@@ -13,9 +16,8 @@ turns in metres in the source map's XYZ frame, Z up. Refresh the snapshot by sel
 changing the room, drone, margin or camera observations.
 
 The browser runs 3D A* on six face neighbours, minimizing grid distance. It requires known free cells throughout
-a cube around the hub using the drone's reach (its farthest prop tip) plus a margin. This can reject tight
-diagonal passages. Clearance is only as reliable as the source cells, which may miss thin surfaces or merge
-unknown space. World routes reserve another 22 cm for tracking error during planning. The stop check uses
+a ball around the hub: the drone's reach (its farthest prop tip) plus a margin. Every cell a surface touches counts as
+taken. Clearance is only as reliable as the source cells, which may miss thin things or merge unknown space. World routes reserve another 22 cm for tracking error during planning. The stop check uses
 the full prop radius estimate plus the configured margin. This fixed allowance is experimental. There is no
 dynamic replanning.
 

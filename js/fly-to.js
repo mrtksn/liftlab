@@ -19,11 +19,17 @@ function routeRadius() {
 }
 // The World around p0 as cells (0 unknown, 1 free, 2 occupied), as a Room Survey map
 function worldGrid(p0) {
-  const { extent, height } = ROUTE_MAP, size = [2 * extent, 2 * extent, height], res = Math.max(0.05, Math.ceil(Math.cbrt(size[0] * size[1] * size[2] / 450000) * 100) / 100);
-  const n = size.map(s => Math.max(1, Math.round(s / res))), origin = [p0[0] - n[0] * res / 2, p0[1] - n[1] * res / 2, 0], cells = new Uint8Array(n[0] * n[1] * n[2]).fill(1);
+  const { extent, height } = ROUTE_MAP, from = [p0[0] - extent, p0[1] - extent, 0], to = [p0[0] + extent, p0[1] + extent, height];
+  // Shut in a room, only the room is mapped: the same number of cells shows it finer.
+  const room = terrainNear(p0, 0).find(b => meshShuts(b.mesh || b.body?.mesh || {}) && !insideBox(p0, b));
+  if (room) for (let k = 0; k < 3; k++) { from[k] = Math.max(from[k], room.lo[k]); to[k] = Math.min(to[k], room.hi[k]); }
+  const size = sub(to, from), res = Math.max(0.05, Math.ceil(Math.cbrt(size[0] * size[1] * size[2] / 450000) * 100) / 100);
+  const n = size.map(s => Math.max(1, Math.round(s / res))), origin = from.map((v, k) => k === 2 ? v : v + (size[k] - n[k] * res) / 2), cells = new Uint8Array(n[0] * n[1] * n[2]).fill(1);
   const at = (v, k) => Math.max(0, Math.min(n[k] - 1, v));
-  for (const b of terrainNear([p0[0], p0[1], height / 2], Math.hypot(extent, extent, height) + 1)) {
+  for (const b of terrainNear(scl(add(from, to), 0.5), nrm(size) / 2 + 1)) {
     if ([0, 1, 2].some(k => b.hi[k] <= origin[k] || b.lo[k] >= origin[k] + n[k] * res)) continue;
+    if (b.mesh) meshTouches(b, res, p => { const i = p.map((v, k) => Math.floor((v - origin[k]) / res)); if (i.every((v, k) => v >= 0 && v < n[k])) cells[i[0] + n[0] * (i[1] + n[1] * i[2])] = 2; });
+    if (b.mesh && !b.mesh.closed) continue;   // (an open surface has no inside)
     const lo = [0, 1, 2].map(k => at(Math.floor((b.lo[k] - origin[k]) / res), k)), hi = [0, 1, 2].map(k => at(Math.ceil((b.hi[k] - origin[k]) / res) - 1, k));
     for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) for (let x = lo[0]; x <= hi[0]; x++) {
       if ((b.body || b.mesh) && !insideBox([origin[0] + (x + 0.5) * res, origin[1] + (y + 0.5) * res, origin[2] + (z + 0.5) * res], b)) continue;   // (a turned or meshed object: its cells by their centres)
@@ -31,6 +37,17 @@ function worldGrid(p0) {
     }
   }
   return { cells, res, n, origin };
+}
+// Points over a mesh's surface, closer together than its cells are wide: what it touches is taken, however thin
+function meshTouches(b, res, visit) {
+  const walk = m => {
+    if (!m.tris) { walk(m.left); walk(m.right); return; }
+    for (const { v } of m.tris) {
+      const u = sub(v[1], v[0]), w = sub(v[2], v[0]), steps = Math.max(1, Math.ceil(Math.max(nrm(u), nrm(w), nrm(sub(w, u))) / (res * 0.6)));
+      for (let i = 0; i <= steps; i++) for (let j = 0; j <= steps - i; j++) visit(add(b.origin, add(v[0], add(scl(u, i / steps), scl(w, j / steps)))));
+    }
+  };
+  walk(b.mesh);
 }
 function flyStick(R, role) { return R.C.panel.knobs.find(k => k.stick === role); }
 // The simulated drone's program can be flown to a point: position hold, with sticks to move it

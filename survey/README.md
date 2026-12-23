@@ -19,19 +19,19 @@ Esc, or the bar's ‹, goes back one level.
    **Lost** means the picture hasn't matched the walk for 1.5 s (`follow.py`): the map will have a gap there unless you go back to the photo it shows. It misses some gaps and is sometimes slow to see it is back. On four recorded walks it was on for 95, 83, 73 and 7 % of the time that ended up unmapped, and for 3–28 % of the mapped time.
    **Mark a distance** gives the map its true size: mark one end, walk straight to the other, mark it, enter the metres. **Start on a level surface** levels it from the first two seconds, held still (needs the mount angles in Setup).
 3. **Finish**, or the camera dropping, saves the walk, and its full map builds whether or not the page is open.
-4. **Next step** says what the room still needs, in this order: its map, its size, its level, its surfaces, its world. The rest can be done in any order.
+4. **Next step** says what the room still needs, in this order: its map, its surfaces, its size and level when the surfaces didn't find them, its world. The rest can be done in any order.
 
 | Result | What it is | Needs |
 | --- | --- | --- |
 | **Points** | What the camera saw, as coloured points | |
-| **Surfaces** | Walls, floor and furniture, to collide with | the size |
+| **Surfaces** | Walls, floor and furniture, to collide with | [a depth model](#surfaces) |
 | **Photoreal** | The room as it looks (Gaussian splats) | [Brush](#gaussian-mapping) |
 | **Mesh** | One solid surface | Photoreal |
 | **Free space** | Where the drone fits | Photoreal, a scale |
 
 Each is a preset file with a `result` entry (`presets/`: label, about, order, and `next` for the one Next step suggests), so another preset can be a result too.
 
-**Size** (Fix) marks two moments on the timeline and the metres between them, for a walk without a marked distance; the map is built again at that size. A map can also get its size from the distance sensor. Without one, its units are relative. **Level** turns the room by hand; otherwise the drone's sensors level it, and the panel shows how closely (±).
+**Size** (Fix) marks two moments on the timeline and the metres between them, for a walk without a marked distance; the map is built again at that size. A map can also get its size from the distance sensor. Without one, its units are relative, and the surfaces measure a size when the walk has range readings. **Level** turns the room by hand; otherwise the floor its surfaces found levels it, or the drone's sensors, and the panel says which (with the sensors' ±).
 
 The timeline is green where the walk is mapped, amber where a gap was filled in between mapped photos, purple where an end was extended from the last speed. **Inspect** has the tools to check a room: Photo and depth, Gaps, Find a photo in the map, What's drawn, Numbers, and one for each kind of result shown.
 
@@ -64,8 +64,7 @@ drone's programs run. Give it a lens calibration file of its own (its pictures a
 ## Live photographic floor map
 
 LiftLab's **Navigation → Camera localization → Floor map** uses this server for live stitching, recorded walk replay
-and matching against saved landmarks. See [setup and limitations](../docs/map-navigation.md#downward-camera-floor-map).
-The programmable Pi companion supplies range but no legacy attitude stream. The optional level-camera mode
+and matching against saved landmarks. The programmable Pi companion supplies range but no legacy attitude stream. The optional level-camera mode
 works without that stream. The photographic map is separate from the 3D clearance grid below.
 
 ## A map for the drone
@@ -90,6 +89,21 @@ For a walk recorded through the drone's camera held level at flight height the T
 spread of ToF distances* (0.1 m) in its Pipeline for the walk to get its scale; and with its 320 × 240 pictures, *Use
 every Nth frame* 1 and *Focal length guess* about 200 px.
 
+## Surfaces
+
+**Surfaces** (`room_surfaces.py`) are the room to fly in: one closed shell of the floor, the walls and the furniture, from the depth of every photo.
+
+1. Each photo's depth is laid onto the landmarks it sees, with a smooth correction over the picture. On landmarks kept out of the fit it was 2.0–2.2 % off on three recorded walks (4–5.6 % before the correction).
+2. The floor is found, and levels the map.
+3. The photos vote on 5 cm cells. A cell is free where photos looked through it and it hangs together with the walk. **Space nobody looked at** is solid, so a route never goes there; only what lies over open space is open, up to **Room height**, since a camera held level sees little above it.
+4. The shell is drawn in the photos' colours, faint where nobody looked.
+
+It needs no size and no level. With range readings it measures the size, and Size says **From the range sensor**; the import note says how well that held on readings kept out of it. It also picks where flights start: flat floor with the most room around and over it.
+
+**Depth from** picks the model: whichever the walk already has every photo of, else Depth Anything V2 Small. That one runs on this Mac with onnxruntime, which `requirements.txt` installs, and fetches its model once (27 MB, from Hugging Face, checked against a known hash). The first build of a walk works through every photo, about 7 a second. Until it is there, Next step says so.
+
+What to expect: thin things (cables, chair legs), glass and mirrors can be missing, and edges are a few centimetres off. Leave the drone a margin.
+
 ## Frame depth replay
 
 **Inspect → Photo and depth** switches the photo on the timeline between the recorded one and four depth sources. The original photo includes the full fisheye field of view. All four depth previews use the central rectified camera view.
@@ -101,7 +115,7 @@ every Nth frame* 1 and *Focal length guess* about 200 px.
 | LingBot-Map | Relative depth for each image in a 48-frame group with up to four preceding context frames. Scale can vary between groups. |
 | Gaussian rendered depth | Visible surface depth rendered from the saved splats. The selected frame indicates a saved, interpolated or nearest camera pose. Black pixels have no usable surface depth. |
 
-With the recorded photo selected, **Make the missing depth** queues all available methods that still need processing; with a method selected, **Make depth for every photo** computes that one for every recorded JPEG of a finished walk with a map. Gaussian depth also requires a trained Gaussian map. Relative previews stretch the colour scale for each frame. The numeric arrays retain the model values. The walk ZIP includes those arrays under `frame-depth-v1-<camera index>/<method>/<frame>.npy`. Models and inference stay on the Mac. This setup uses the existing LingBot Python environment and model caches under `~/Library/Caches/RoomSurvey`.
+With the recorded photo selected, **Make the missing depth** queues all available methods that still need processing; with a method selected, **Make depth for every photo** computes that one for every recorded JPEG of a finished walk with a map. Gaussian depth also requires a trained Gaussian map. Relative previews stretch the colour scale for each frame. The numeric arrays retain the model values. The walk ZIP includes those arrays under `frame-depth-v1-<camera index>/<method>/<frame>.npy`. Models and inference stay on the Mac. Depth Anything runs in the survey's own Python environment; the others use the LingBot environment. Models are kept under `~/Library/Caches/RoomSurvey`.
 
 **Compare with** gives the left and right sides independent sources. The divider supports dragging, arrow keys, Home and End. When a photo is compared, replay uses the rectified crop to align it with the depth pixels.
 
@@ -151,7 +165,7 @@ In LiftLab, **World → New → Room Survey…** opens this page in a window of 
 
 The window and the page talk in messages, both ways only between this page and its own frame: the page says it is there (`liftlab-survey-ready`: its bar replaces the window's), asks to close, and sends a room (`liftlab-survey-scene`); LiftLab passes on Esc (`liftlab-survey-back`), opens a part of Setup (`liftlab-survey-setup`), and says when the room's world exists (`liftlab-survey-made`).
 
-**Create world.** It sends what the view shows to LiftLab's World editor as one model, building the room's surfaces first when nothing solid is shown: surfaces (the Gaussian surface mesh, depth or landmark surfaces, triangles) collide; points (landmarks, depth points, splat centres, in their colours) and paths (camera paths) are drawn. It goes as the viewer shows it, Z up: levelled by the sensors plus the level set by hand, in metres when the map has a ToF scale; otherwise at an output's own ToF estimate when it has one (the Gaussian mesh casts the paired ToF beams into itself, and the import note says how well that held on held-out beams), or at a size you set. Each triangle faces the walk (the side the camera saw, so a room shows from inside and you can look in from outside). Points far outside the room (beyond the middle 98 % of them, and well away from its surfaces and the walk) are left out, and the import says how many. Confirm **Create world** to save a separate world in the selector. Scans with surfaces collide with their triangles (**Follows model**). A world object takes up to 100,000 triangles and 500,000 points.
+**Create world.** It sends what the view shows to LiftLab's World editor as one model, building the room's surfaces first when nothing solid is shown: surfaces (the room's, the Gaussian surface mesh, depth or landmark surfaces, triangles) collide; points (landmarks, depth points, splat centres, in their colours) and paths (camera paths) are drawn. It goes as the viewer shows it, Z up: levelled by the sensors plus the level set by hand, in metres when the map has a ToF scale; otherwise at an output's own ToF estimate when it has one (the Gaussian mesh casts the paired ToF beams into itself, and the import note says how well that held on held-out beams), or at a size you set. Each triangle faces the walk (the side the camera saw, so a room shows from inside and you can look in from outside). Points far outside the room (beyond the middle 98 % of them, and well away from its surfaces and the walk) are left out, and the import says how many. Confirm **Create world** to save a separate world in the selector. Scans with surfaces collide with their triangles (**Follows model**). The room's own surfaces are solid behind as well: the shell comes with an outer box that isn't drawn, flights start on its clearest floor, and a route through it stays off everything. A world made before the surfaces were built has to be created again. A world object takes up to 100,000 triangles and 500,000 points.
 
 The page uses LiftLab's design system: its tokens and components (`../css/tokens.css`, `base.css`, `components.css`, which the server also serves at `/css/`) and `look.js`, which gives the page's controls LiftLab's component classes and, inside LiftLab, follows its theme.
 
@@ -163,9 +177,9 @@ Pass `--output /path/to/room-surveys` to open another capture directory. Capture
 
 ## Surface growth
 
-**Surfaces** is the mesh grown from the saved landmark observations. **Inspect → What's drawn → Only what was built by the timeline's photo** scrubs through the faces as they form and change. Each registered view supplies a camera origin and landmark IDs. Within one frame the nearest observations are processed first. An isolated point starts a zero-area seed. A second point can form an edge. A third non-collinear point can form a triangle. An uncovered landmark can extend the nearest eligible boundary when its 3D distance to the closed edge segment fits the growth distance. A landmark near the middle of an edge can attach even when both endpoints are farther away. Unattached seeds are reconsidered as edges and faces change around them. A ray hitting an existing face before its target defers that observation. Later views can retry the same landmark.
+The Pipeline preset **Landmark surfaces** grows a mesh from the saved landmark observations alone. **Inspect → What's drawn → Only what was built by the timeline's photo** scrubs through the faces as they form and change. Each registered view supplies a camera origin and landmark IDs. Within one frame the nearest observations are processed first. An isolated point starts a zero-area seed. A second point can form an edge. A third non-collinear point can form a triangle. An uncovered landmark can extend the nearest eligible boundary when its 3D distance to the closed edge segment fits the growth distance. A landmark near the middle of an edge can attach even when both endpoints are farther away. Unattached seeds are reconsidered as edges and faces change around them. A ray hitting an existing face before its target defers that observation. Later views can retry the same landmark.
 
-In its Pipeline, change **Distance** and press **Build surfaces** to regenerate the mesh from the saved landmarks. The default is 20 cm and each walk saves its own setting. A resulting triangle side can be longer than the growth distance. The limit uses the walk’s measured baseline or validated ToF scale. Hold Command or Option while dragging the view to pan. A walk without a size needs **Set size** first. The surface readout counts triangles, single seeds, open pairs and landmarks still occluded. The landmark layer and walk export include deferred points.
+Change **Distance** and press **Build surfaces** to regenerate the mesh from the saved landmarks. The default is 20 cm and each walk saves its own setting. A resulting triangle side can be longer than the growth distance. The limit uses the walk’s measured baseline or validated ToF scale. Hold Command or Option while dragging the view to pan. A walk without a size needs **Set size** first. The surface readout counts triangles, single seeds, open pairs and landmarks still occluded. The landmark layer and walk export include deferred points.
 
 ### Gaussian mapping
 

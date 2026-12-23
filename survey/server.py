@@ -546,7 +546,7 @@ class Survey:
                 label = replay_depth.LABELS[method]
                 self.say(run, f"Generating {label} depth for every saved frame")
                 try:
-                    replay_depth.build(run, method, index)
+                    replay_depth.build(run, method, index, lambda message: self.say(run, message))
                     finished.append(label)
                 except Exception as exc:
                     errors.append(f"{label}: {exc}")
@@ -581,6 +581,18 @@ class Survey:
         except Exception as exc:
             label = "Walk clearance" if clearance_map else "Gaussian mesh"
             self.say(run, f"{label} failed · {exc}", failed=True)
+        finally:
+            self.changed(run)
+            self.finish_build()
+
+    def build_room_surfaces(self, run, model, method, params):
+        try:
+            import room_surfaces
+            report = room_surfaces.build(run, model, method, lambda message: self.say(run, message), params)
+            rooms.set_floor(run, model, report["level"])
+            self.say(run, f"Surfaces ready · {report['triangles']:,} triangles from {report['photos']} photos")
+        except Exception as exc:
+            self.say(run, f"Surfaces failed · {exc}", failed=True)
         finally:
             self.changed(run)
             self.finish_build()
@@ -815,7 +827,7 @@ class Survey:
                 self.changed()
             elif action == "world-sent":
                 run = self.saved_walk(body["name"])
-                rooms.note(run, world=(self.model(run) or {}).get("feature_index"))
+                self.rooms.sent(run, list_presets(self.presets))
                 self.changed()
             elif action == "build-result":
                 run = self.finished_walk(body["name"])
@@ -1005,6 +1017,16 @@ class Handler(BaseHTTPRequestHandler):
         # LiftLab's tokens and components, which the page shares (../css/ beside survey/, as on LiftLab's site).
         if path in ("/css/tokens.css", "/css/base.css", "/css/components.css"):
             return self.send((HERE.parent/"css"/path.removeprefix("/css/")).read_bytes(), "text/css")
+        if path == "/surfaces-artifact":
+            query = {k: v[0] for k, v in parse_qs(url.query).items()}
+            with survey.lock:
+                run = survey.run if survey.run and not survey.log and query.get("run") == survey.run.name else None
+            folder, name = query.get("surfaces", ""), query.get("file", "")
+            if run and re.fullmatch(r"room-surfaces-v1-[0-9a-z-]+", folder) and name in ("mesh.ply", "report.json") \
+                    and (run/folder/name).is_file():
+                return self.send((run/folder/name).read_bytes(), "application/json" if name == "report.json" else "application/octet-stream",
+                                 filename=None if name == "report.json" else "surfaces.ply")
+            return self.send(b"Surfaces unavailable","text/plain",404)
         if path in ("/gaussian-artifact","/lingbot-artifact"):
             query = parse_qs(url.query)
             with survey.lock:
@@ -1196,7 +1218,9 @@ class Handler(BaseHTTPRequestHandler):
                 model.pop("components", None)
                 if "download" not in parse_qs(url.query):
                     model["map_settings"] = operators.map_settings(model)
-                    model["level_by_hand"] = (rooms.notes(survey.run).get("level") or {}).get(model.get("feature_index"))
+                    saved = rooms.notes(survey.run)
+                    model["level_by_hand"] = (saved.get("level") or {}).get(model.get("feature_index"))
+                    model["level_by_floor"] = rooms.floor_level(model, saved)
                 data, mime, code = json.dumps(model).encode(), "application/json", 200
                 if "download" in parse_qs(url.query):
                     filename = "room-survey.json"

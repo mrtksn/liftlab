@@ -41,7 +41,15 @@ async function parseModel(rec) {
   if (ext === 'stl') { const geo = new THREE.STLLoader().parse(main.data); geo.computeVertexNormals(); return new THREE.Mesh(geo, worldObjMats.plain); }
   if (ext === 'obj') {
     const g = new THREE.OBJLoader().parse(new TextDecoder().decode(main.data));
-    g.traverse(o => { if (o.isMesh) { o.material = worldObjMats.plain; if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); } });   // (its .mtl isn't read)
+    g.traverse(o => {   // (its .mtl isn't read; colours given with its vertices are)
+      if (!o.isMesh) return;
+      const c = o.geometry.attributes.color;
+      o.material = c && c.array.some(v => v < 0.999) ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 }) : worldObjMats.plain;
+      if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+      // Parts that say in their name how they are drawn (a surveyed room's, room-survey.js); they are as solid as any.
+      if (/-faint$/.test(o.name)) o.material = worldObjMats.fade;
+      if (/-colonly$/.test(o.name)) o.visible = false;   // (collision only: Godot's name for it)
+    });
     // Points and lines: the reader caches materials by name only, so in a file that also has faces they get the faces'
     // mesh material, and it draws points 1 px wide. Give them their own, keeping their vertex colours.
     g.traverse(o => {
@@ -194,6 +202,7 @@ function worldObjectsChanged(structural = true) {
     if(o.animation&&structural){worldMotionApply(o,worldMotionState(o).t);}
     if(o.animation)worldMotionDraw(o);
     if(o.animation&&typeof worldMotionShapes==='function')out.push(...worldMotionShapes(o));
+    else if (o.unread) continue;   // (its surface comes with its file, in a moment)
     else if (o.collision === 'mesh' && o.triangles?.length) {const mesh=collisionMesh(o.triangles);out.push({lo:add(o.pos,mesh.lo),hi:add(o.pos,mesh.hi),mesh,origin:o.pos.slice(),what,obj:o.id});}
     else for (const b of o.boxes) out.push({ lo: add(o.pos, b.lo), hi: add(o.pos, b.hi), what, obj: o.id });
     o.wb = null;   // (the fade's cached world boxes)
@@ -282,12 +291,14 @@ function worldObjectsTheme() {
   };
   worldObjMats.plain.color.copy(c); worldObjMats.fade.color.copy(c); worldObjMats.solid.color.copy(colorOf('--mark'));worldObjMats.solidWire.color.copy(colorOf('--mark'));
 }
+// A room drawn from its inside only (a surveyed one: its outside is there to collide with): from outside you look in as it is.
+const worldObjRoom = o => !o.animation && o.collision === 'mesh' && !!o.triangles?.length && !!o.base && meshShuts(collisionMesh(o.triangles)) && (() => { let hidden = false; o.base.traverse(m => { hidden ||= m.isMesh && !m.visible; }); return hidden; })();
 // Objects between the camera and what it looks at turn see-through, as buildings do (view3d.js updateCity).
 function worldObjectsFade(c, rays) {
   for (const o of worldObjects.list) {
     if (!o.g) continue;
-    if (!o.wb) { o.wb = worldObjBounds(o); o.wb.boxes = o.animation ? worldMotionShapes(o) : o.boxes.map(b => ({ lo: add(o.pos, b.lo), hi: add(o.pos, b.hi) })); }
-    const fade = !(typeof worldEditOn === 'function' && worldEditOn()) && rays.some(r => segHitsBox(c, r.d, r.L, o.wb) && o.wb.boxes.some(b => segHitsBox(c, r.d, r.L, b)));
+    if (!o.wb) { o.wb = worldObjBounds(o); o.wb.boxes = o.animation ? worldMotionShapes(o) : o.boxes.map(b => ({ lo: add(o.pos, b.lo), hi: add(o.pos, b.hi) })); o.wb.room = worldObjRoom(o); }
+    const fade = !o.wb.room && !(typeof worldEditOn === 'function' && worldEditOn()) && rays.some(r => segHitsBox(c, r.d, r.L, o.wb) && o.wb.boxes.some(b => segHitsBox(c, r.d, r.L, b)));
     if (fade === !!o.faded) continue;
     o.faded = fade;
     o.g.traverse(m => { if (m.isMesh && m.userData.mat0) m.material = fade ? worldObjMats.fade : m.userData.mat0; });
@@ -327,19 +338,30 @@ function worldObjectsSnapshot(objects = worldObjects.list) {
   return objects.map(o => ({ id: o.id, cityKey:o.cityKey, primitiveBox:o.primitiveBox, name: o.name, fileId: o.fileId, pos: o.pos.map(x => +x.toFixed(4)), yaw: o.yaw, roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), scale: o.scale, units: o.units, up: o.up, detail: o.detail, size: o.size.map(x => +x.toFixed(5)), h: +(o.h || 0).toFixed(5), collision:o.collision || "boxes", ...(o.collision === "mesh" ? {triangles:o.triangles} : {}),
     ...(o.animation?{animation:worldMotionValidate(o.animation)}:{}), boxes: o.boxes.flatMap(b => [...b.lo, ...b.hi]).map(x => +x.toFixed(4)) }));
 }
-// Objects from a saved world: solid at once, drawn when their files have been read.
+// For the browser's own small storage (5 MB): a big mesh stays out when the file it can be read from again is kept.
+const MESH_INLINE = 2000;   // triangles
+function worldObjectsLean(list) {
+  return list.map(s => {
+    const o = worldObj(s.id), read = o?.unread || o?.base && !o.unsaved && s.collision === 'mesh' && s.triangles?.length > MESH_INLINE * 9;
+    return read ? { ...s, triangles: undefined, fromFile: true } : s;
+  });
+}
+// Objects from a saved world: solid at once (a big mesh when its file has been read), drawn when their files have been read.
 function worldObjectsRestore(list) {
   for (const o of worldObjects.list) disposeObj(o);
   worldObjects.list = [];
   for (const s of Array.isArray(list) ? list : []) {
     if (!s || typeof s.id !== 'string' || !Array.isArray(s.pos) || s.pos.length !== 3 || !s.pos.every(Number.isFinite) || !Array.isArray(s.boxes) || s.boxes.length % 6) continue;
-    try { checkBoxRefs(s);validateCollisionGeometry(s.collision,s.triangles);worldMotionValidate(s.animation); } catch (_) { continue; }
+    const unread = s.fromFile === true && s.collision === 'mesh' && !s.triangles;
+    try { checkBoxRefs(s);if(!unread)validateCollisionGeometry(s.collision,s.triangles);worldMotionValidate(s.animation); } catch (_) { continue; }
     const boxes = []; for (let i = 0; i < s.boxes.length; i += 6) boxes.push({ lo: s.boxes.slice(i, i + 3).map(Number), hi: s.boxes.slice(i + 3, i + 6).map(Number) });
     const o = { id: s.id, cityKey:s.cityKey, primitiveBox:s.primitiveBox===true||!!s.cityKey, name: String(s.name || 'Object').slice(0, 60), fileId: String(s.fileId || ''), pos: s.pos.map(Number), roll:+s.roll||0,pitch:+s.pitch||0,boxRefs:s.boxRefs?.map(r=>r.slice()),yaw: +s.yaw || 0, scale: +s.scale > 0 ? +s.scale : 1,
-      units: WORLD_OBJ_UNITS[s.units] ? s.units : 'custom', up: s.up === 'z' ? 'z' : 'y', detail: WORLD_OBJ_DETAIL[s.detail] ? s.detail : 'medium', size: Array.isArray(s.size) && s.size.length === 3 ? s.size.map(Number) : [1, 1, 1], h: +s.h || 0, boxes, collision:s.collision || "boxes", triangles:s.triangles?.slice(), animation:worldMotionValidate(s.animation) };
+      units: WORLD_OBJ_UNITS[s.units] ? s.units : 'custom', up: s.up === 'z' ? 'z' : 'y', detail: WORLD_OBJ_DETAIL[s.detail] ? s.detail : 'medium', size: Array.isArray(s.size) && s.size.length === 3 ? s.size.map(Number) : [1, 1, 1], h: +s.h || 0, boxes, collision:s.collision || "boxes", triangles:s.triangles?.slice(), unread, animation:worldMotionValidate(s.animation) };
     objGroup(o); showModel(o, null); o.missing = false; o.loading = true; worldObjects.list.push(o);
-    readModel(o).then(base => { if (worldObj(o.id) !== o) return; o.loading = false; if (base) showModel(o, base); else o.missing = true;if(o.animation)worldMotionDraw(o); o.faded = false; if (typeof worldEditRender === 'function') worldEditRender(); })
-      .catch(() => { o.loading = false; o.missing = true; if (typeof worldEditRender === 'function') worldEditRender(); });
+    // (without its file, a mesh that isn't here is its boxes, as it is drawn)
+    const arrived = () => { if (!o.unread) return; if (o.base) { placeGroup(o); o.triangles = Array.from(placedTriangles(o)); } else o.collision = 'boxes'; o.unread = false; worldObjectsChanged(); if (typeof userWorldReset === 'function') userWorldReset(); };
+    o.reading = readModel(o).then(base => { if (worldObj(o.id) !== o) return; o.loading = false; if (base) showModel(o, base); else o.missing = true; arrived();if(o.animation)worldMotionDraw(o); o.faded = false; if (typeof worldEditRender === 'function') worldEditRender(); })
+      .catch(() => { o.loading = false; o.missing = true; arrived(); if (typeof worldEditRender === 'function') worldEditRender(); });
   }
   worldObjectsChanged();
 }

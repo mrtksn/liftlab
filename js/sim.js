@@ -520,7 +520,10 @@ function resetSim() {
   S.packs = new Map();                 // the other sources' state (sourcesReset, after the power map)
   cargoReset();                        // every part back on board, the items to pick up where they're set
   buildBodies(); cPts = contactPoints();
-  const blocked = (x, y) => { for (let z = 0.3; z <= Math.max(0.3, setpoint.z) + 0.01; z += 0.4) if (terrainNear([x, y, z], cReach + 0.4).length) return true; return false; };
+  const room = cReach + 0.4, sides = Array.from({ length: 8 }, (_, k) => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4), 0]);
+  // (a mesh is in the way where it is solid or its surface is beside the drone, not everywhere in its bounds: you can start inside a room)
+  const near = (p, b) => !b.mesh || insideBox(p, b) || sides.some(d => terrainShapeRay(b, p, d, room) < Infinity);
+  const blocked = (x, y) => { for (let z = 0.3; z <= Math.max(0.3, setpoint.z) + 0.01; z += 0.4) if (terrainNear([x, y, z], room).some(b => near([x, y, z], b))) return true; return false; };
   if (terrain.boxes.length && blocked(setpoint.x, setpoint.y)) {   // a building in the way: start again at the start point, in the open
     Object.assign(setpoint, { x: 0, y: 0, z: 1.5 });
     if (typeof syncSp === 'function') syncSp();
@@ -530,7 +533,7 @@ function resetSim() {
   S.q = matToQuat(m3m(frameFrom([0, 0, 1], [cosd(setpoint.yaw), sind(setpoint.yaw), 0]), m3T(frameFrom(nb, [1, 0, 0]))));
   const R0 = qmat(S.q); let low = 0;
   for (const pt of cPts) low = Math.min(low, m3v(R0, pt.rest)[2] - (pt.r || 0));
-  S.p = [setpoint.x, setpoint.y, -low + 0.001]; spawnAt = S.p.slice();
+  S.p = [setpoint.x, setpoint.y, surfaceBelow([setpoint.x, setpoint.y, 0.3]) - low + 0.001]; spawnAt = S.p.slice();   // (a room's floor lies just over the ground)
   S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.gust = [0, 0, 0]; S.crashed = null; S.t = 0; S.steps = 0; S.tq = null; S.tqRaw = null; S.contactImpulse=null;
   pend.clear(); act.clear(); jst.clear(); syncRuntime();
   S.batt = { soc: clamp(battCfg().startSoc ?? 1, 0.02, 1) }; S.battV = batteryModel(S.batt, 0.5, 0, battParams()); S.battK = steadyX(1, S.battV) ** 2;

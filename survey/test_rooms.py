@@ -10,7 +10,10 @@ from unittest import mock
 import cv2
 import numpy as np
 
+import gaussian_map
 import operators
+import replay_depth
+import room_surfaces
 import rooms
 import server
 from node_params import defaults
@@ -47,9 +50,29 @@ def write_map(run, mapped=15, **fields):
     (run/"survey.json").write_text(json.dumps({**model, **fields}))
 
 
-SURFACES = dict(method="camera-ray-seeds-v1", units="m", growth_distance_m=.2, status="ready",
-                patches=[dict(landmarks=[0, 1, 2], vertices=[[0, 2, 0], [2, 2, 0], [2, 2, 2]]),
-                         dict(landmarks=[0, 2, 3], vertices=[[0, 2, 0], [2, 2, 2], [0, 2, 2]])])
+def write_depth(run):
+    """Every photo's depth is there, as the pipeline sees it."""
+    index = json.loads((run/"survey.json").read_text())["feature_index"]
+    folder = replay_depth.output(run, index, "anything")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder/"complete.json").write_text("{}")
+
+
+def write_surfaces(run, **report):
+    """The surfaces of the walk's map, as a build leaves them: a closed box, and the floor they found."""
+    write_depth(run)
+    model = json.loads((run/"survey.json").read_text())
+    folder = room_surfaces.artifact_dir(run, model, "anything")
+    folder.mkdir()
+    corners = np.array([[x, y, z] for z in (0, 2) for y in (0, 2) for x in (0, 2)], "f4")
+    faces = np.array([[0, 1, 2], [1, 3, 2], [4, 6, 5], [5, 6, 7], [0, 4, 1], [1, 4, 5], [2, 3, 6], [3, 7, 6], [0, 2, 4], [2, 6, 4], [1, 5, 3], [3, 5, 7]])
+    room_surfaces.write_ply(folder/"mesh.ply", corners, faces, np.full((8, 3), 90, "u1"))
+    metric = model["units"] == "m"
+    (folder/"report.json").write_text(json.dumps(dict(dict(
+        photos=9, triangles=12, units=model["units"], cell=.05, metres_per_unit=1. if metric else .4, closed=True, seen=12,
+        tof=dict(candidate_metres_per_unit=.4, candidate_error_m=dict(median=.1, p80=.3), candidate_hits=30, candidate_eligible=40),
+        level=np.eye(3).tolist(), start=[1, 1, 0], settings={}, depth="anything"), **report)))
+    rooms.set_floor(run, model, np.eye(3).tolist())
 
 
 class RoomTests(unittest.TestCase):
@@ -58,6 +81,9 @@ class RoomTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.survey = Survey(Path(folder.name), "unused")
         self.root = self.survey.root
+        # The depth model as if it were here, whatever this computer has.
+        mock.patch.object(replay_depth, "runtime", lambda method: "python").start()
+        self.addCleanup(mock.patch.stopall)
 
     def room(self, name="20261122-100049-aaaaa"):
         return next(r for r in self.survey.rooms.list(list_presets(HERE/"presets")) if r["id"] == name)
@@ -82,50 +108,79 @@ class RoomTests(unittest.TestCase):
 
         write_map(run)
         room = self.room()
-        self.assertEqual((room["mapped"], room["metres"], room["level"], room["next"]), (.75, False, None, {"id": "size"}))
-        write_map(run, units="m")
-        self.assertEqual(self.room()["next"], {"id": "level"})
-        write_map(run, units="m", gravity_aligned=True, up_fit=dict(uncertainty_deg=.5))
+        self.assertEqual((room["mapped"], room["metres"], room["level"]), (.75, False, None))
+        self.assertEqual((room["next"]["id"], room["next"]["label"]), ("result", "Surfaces"))   # (they need no size and no level)
+        self.survey.action("world-sent", {"name": run.name})
+        self.assertEqual(self.room()["next"]["id"], "result")               # (a world of its points only: not done)
+        write_surfaces(run)
         room = self.room()
-        self.assertEqual(room["level"], dict(by="sensors", deg=.5))
-        self.assertEqual((room["next"]["id"], room["next"]["label"]), ("result", "Surfaces"))
-        write_map(run, units="m", gravity_aligned=True, surfaces=SURFACES)
-        self.assertEqual(self.result("Surfaces")["state"], "ready")
-        self.assertEqual(self.room()["next"], {"id": "world"})
+        self.assertEqual((self.result("Surfaces")["state"], room["size"], room["level"]), ("ready", .4, {"by": "floor"}))
+        self.assertEqual(room["next"], {"id": "world"})
         self.survey.action("world-sent", {"name": run.name})
         self.assertIsNone(self.room()["next"])
-        write_map(run, units="m", gravity_aligned=True, surfaces=SURFACES, feature_index=INDEX.replace("0", "1"))
-        self.assertEqual(self.room()["next"], {"id": "world"})              # (another map: its world is not in LiftLab)
+        write_map(run, mapped=14, feature_index=INDEX.replace("0", "1"))
+        self.assertEqual(self.room()["next"]["id"], "result")               # (another map: its surfaces are to build again)
+        self.assertIsNone(self.room()["level"])
+
+    def test_size_and_level_are_asked_for_when_the_surfaces_did_not_find_them(self):
+        run = make_walk(self.root, units="relative")
+        write_surfaces(run, metres_per_unit=None, tof={})
+        rooms.set_floor(run, self.survey.model(run), None)
+        self.assertEqual(self.room()["next"], {"id": "size"})
+        write_map(run, units="m")
+        write_surfaces(run)
+        rooms.set_floor(run, self.survey.model(run), None)
+        self.assertEqual(self.room()["next"], {"id": "level"})
+        self.survey.action("level", {"name": run.name, "rotation": LEVEL})
+        self.assertEqual((self.room()["level"], self.room()["next"]), ({"by": "hand"}, {"id": "world"}))
+
+    def test_without_the_depth_model_the_next_step_says_so(self):
+        make_walk(self.root, units="m", gravity_aligned=True, up_fit=dict(uncertainty_deg=.5))
+        with mock.patch.object(replay_depth, "runtime", lambda method: None):
+            room = self.room()
+            self.assertEqual(room["level"], dict(by="sensors", deg=.5))
+            self.assertEqual((room["next"]["id"], room["next"]["label"]), ("needs", "Surfaces"))
+            self.assertIn("requirements.txt", room["next"]["help"])
+            with self.assertRaisesRegex(ValueError, "requirements.txt"):
+                self.survey.action("build-result", {"name": room["id"], "preset": self.result("Surfaces")["preset"]})
+        self.assertEqual(self.room()["next"]["id"], "result")
 
     def test_a_result_says_what_it_needs(self):
         make_walk(self.root, units="relative")
         self.assertEqual(self.result("Points")["state"], "ready")
-        surfaces = self.result("Surfaces")
-        self.assertEqual((surfaces["state"], surfaces["needs"]["id"], surfaces["downloads"]), ("needs", "size", []))
-        with self.assertRaisesRegex(ValueError, "size"):
-            self.survey.action("build-result", {"name": "20261122-100049-aaaaa", "preset": surfaces["preset"]})
+        mock.patch.object(gaussian_map, "brush_path", lambda: None).start()
+        free = self.result("Free space")
+        self.assertEqual((free["state"], free["needs"]["id"], free["downloads"]), ("needs", "brush", []))
+        with self.assertRaisesRegex(ValueError, "Brush"):
+            self.survey.action("build-result", {"name": "20261122-100049-aaaaa", "preset": free["preset"]})
         with self.assertRaisesRegex(ValueError, "Unknown result"):
             self.survey.action("build-result", {"name": "20261122-100049-aaaaa", "preset": "Empty pipeline"})
 
     def test_a_result_is_built_without_a_page(self):
         run = make_walk(self.root, units="m", gravity_aligned=True)
         built = []
-        def rebuild(run, model, *settings):
+        def make(run, model, views, p, progress):
             built.append(run.name)
-            write_map(run, units="m", gravity_aligned=True, surfaces=SURFACES)
-            self.survey.finish_build()
-        self.survey.rebuild_surfaces = rebuild
+            corners = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], "f4")
+            return corners, np.array([[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]]), np.full((4, 3), 90, "u1"), dict(
+                photos=9, triangles=4, units="m", cell=.05, metres_per_unit=1., tof={}, closed=True, seen=4, level=LEVEL, start=[0, 0, 0], settings=p)
         self.assertEqual(self.result("Surfaces")["state"], "build")
-        self.build("Surfaces")
+        with mock.patch.object(room_surfaces, "make", make), mock.patch.object(room_surfaces, "load_views", lambda *a: []), \
+                mock.patch.object(replay_depth, "build", lambda run, *a, **k: write_depth(run)):
+            self.build("Surfaces")
         self.assertEqual(built, [run.name])
+        self.assertEqual(self.room()["level"], {"by": "floor"})
         self.assertEqual((self.room()["building"], self.room()["failed"], self.result("Surfaces")["state"]), (None, None, "ready"))
 
     def test_a_failed_build_says_why(self):
-        make_walk(self.root, units="m", gravity_aligned=True, landmark_views={})
-        self.build("Surfaces")
+        make_walk(self.root, units="m", gravity_aligned=True)
+        def build(*settings, **more):
+            raise ValueError("The depth model stopped: out of memory")
+        with mock.patch.object(replay_depth, "build", build):
+            self.build("Surfaces")
         room = self.room()
         self.assertIsNone(room["building"])
-        self.assertIn("landmark tracks", room["failed"])
+        self.assertIn("out of memory", room["failed"])
         self.assertEqual(self.result("Surfaces")["state"], "build")         # (it can be tried again)
 
     def test_only_a_live_map_still_needs_the_full_one(self):
@@ -182,7 +237,7 @@ class RoomTests(unittest.TestCase):
         broken = make_walk(self.root, "20261123-090000-bbbbb")
         (broken/"survey.json").write_text("{")
         self.assertIn("broken", self.room(broken.name))
-        self.assertEqual(self.room()["next"], {"id": "level"})
+        self.assertEqual(self.room()["next"]["id"], "result")
 
     def test_the_photo_is_a_sharp_mapped_one(self):
         run = make_walk(self.root, units="m")

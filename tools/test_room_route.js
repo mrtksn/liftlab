@@ -24,6 +24,15 @@ const climb=p.plan(a,b);
 assert.equal(climb.distance,8);
 assert.ok(climb.waypoints.some(v=>v[2]===4.5));
 assert.ok(climb.turns.every(i=>p.free[i]));
+// The clearance is a ball: something off at a corner of the cube round it is far enough away, straight ahead it isn't.
+const open={n:[9,9,9],origin:[0,0,0],res:.1,cells:new Uint8Array(729).fill(1)},at=(x,y,z)=>x+9*(y+9*z);
+open.cells[at(7,7,7)]=2;
+assert.equal(roomPlanner(open,.35).free[at(4,4,4)],1);                 // (.43 m to the near corner of that cell)
+assert.equal(roomPlanner(open,.44).free[at(4,4,4)],0);
+open.cells[at(7,7,7)]=1;open.cells[at(7,4,4)]=2;
+assert.equal(roomPlanner(open,.35).free[at(4,4,4)],0);                 // (.25 m to its face)
+assert.equal(roomPlanner(open,.25).free[at(4,4,4)],1);
+assert.equal(roomPlanner(open,.25).free[at(1,4,4)],0);                 // (the map's edge counts as something)
 // Row and layer copies may overlap their own output.
 const bytes=Buffer.alloc(48);
 bytes.write('DFMP');bytes.writeUInt32LE(1,4);bytes.writeFloatLE(.25,8);

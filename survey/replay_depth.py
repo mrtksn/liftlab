@@ -2,6 +2,7 @@
 import argparse
 import csv
 import fcntl
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,25 @@ def output(run, index, method):
     if method not in METHODS:
         raise ValueError('Unknown depth method')
     return run/('frame-depth-v1-'+index_path(run,index).stem)/method
+
+
+def runtime(method):
+    """The Python that can run a depth model on this Mac, or None. Depth Anything V2 needs only onnxruntime
+    (requirements.txt); the others need the LingBot environment and their weights."""
+    if method == 'anything' and importlib.util.find_spec('onnxruntime'):
+        return sys.executable
+    env = CACHE/'lingbot/env/bin/python'
+    weights = {'anything': 'depth-v1/depth.onnx', 'apple': 'depth-pro-2/depthpro2-s-bgcc6f8bg3.pt',
+               'lingbot': 'lingbot/lingbot-map.pt'}.get(method)
+    return str(env) if env.is_file() and weights and (CACHE/weights).is_file() else None
+
+
+def missing(method):
+    """What to do about a model that can't run here."""
+    if method == 'anything':
+        return ("Depth Anything V2 tells how far everything in each photo is, and it isn't on this Mac. In LiftLab's folder run "
+                ".venv/bin/pip install -r survey/requirements.txt, then start the survey again.")
+    return f"{LABELS[method]} isn't on this Mac (survey/README.md, Depth models)."
 
 
 def inventory(run, index):
@@ -134,7 +154,7 @@ def gaussian_poses(run, frames, model):
         yield name, positions[i], orientation[i], source
 
 
-def build(run, method, index=None):
+def build(run, method, index=None, progress=lambda message: None):
     m=json.loads((run/'survey.json').read_bytes())
     if index and index!=m['feature_index']: raise ValueError('Camera map changed')
     dest = output(run, m['feature_index'], method)
@@ -144,10 +164,10 @@ def build(run, method, index=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError('This depth method is already processing this walk.') from None
-        return build_frames(run, m, method, dest)
+        return build_frames(run, m, method, dest, progress)
 
 
-def build_frames(run, m, method, dest):
+def build_frames(run, m, method, dest, progress=lambda message: None):
     from gaussian_map import rectified_frames, artifact_dir
     frames=sorted(p.name for p in (run/'frames').glob('[0-9]'*7+'.jpg'))
     if not frames: raise ValueError('Walk has no saved images')
@@ -166,12 +186,29 @@ def build_frames(run, m, method, dest):
             sources[name] = source
         stages['Render and save'] = time.perf_counter()-tick
     else:
+        python = runtime(method)
+        if not python:
+            raise ValueError(missing(method))
+        if method == 'anything':
+            from depth_assets import asset
+            if not (CACHE/'depth-v1/depth.onnx').is_file():
+                progress('Depth · getting Depth Anything V2 (27 MB, once)')
+            asset('depth.onnx')
+        progress('Depth · preparing the photos')
         with tempfile.TemporaryDirectory() as tmp:
             for name,img in rectified_frames(run,m,frames):
                 if not cv2.imwrite(str(Path(tmp)/Path(name).with_suffix('.png')),img):raise IOError('Cannot save rectified image')
             stages['Rectify and stage images'] = time.perf_counter()-start
             tick = time.perf_counter()
-            subprocess.run([str(CACHE/'lingbot/env/bin/python'),'-B',__file__,'--worker',tmp,str(dest),method],check=True)
+            with (Path(tmp)/'worker.log').open('w+') as log:
+                worker = subprocess.Popen([python,'-B',__file__,'--worker',tmp,str(dest),method],stdout=subprocess.DEVNULL,stderr=log)
+                while worker.poll() is None:
+                    progress(f"Depth · photo {min(len(frames), 1+len(list(dest.glob('*.npy'))))}/{len(frames)}")
+                    time.sleep(.5)
+                if worker.returncode:
+                    log.seek(0)
+                    said = log.read().strip().splitlines()
+                    raise ValueError(said[-1] if said else 'The depth model stopped early.')
             elapsed = time.perf_counter()-tick
             worker = json.loads((Path(tmp)/'worker-timing.json').read_text())
             stages['Start and stop worker'] = max(0.,elapsed-sum(worker.values()))

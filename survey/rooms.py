@@ -4,8 +4,9 @@ What a room can show comes from the presets that carry a `result` ({"label", "ab
 with one appears in every room by itself. A result is ready when every server step of its graph has its output saved,
 needs something when the first missing step says so (operators.py `needs`), and can be built otherwise.
 
-A room's own notes are in its folder's walk.json: name, a level set by hand ({feature_index: rotation}) and whether its
-world went to LiftLab (the feature_index it had).
+A room's own notes are in its folder's walk.json: name, a level set by hand ({feature_index: rotation}), the level of the
+floor its surfaces found ({map, level}) and whether its world went to LiftLab (the feature_index it had, and whether
+the room had its surfaces by then: a world made of points alone is made again once there are some).
 """
 from datetime import datetime
 import csv
@@ -17,6 +18,8 @@ import time
 
 import gaussian_map
 import operators
+import replay_depth
+import room_surfaces
 
 NOTES = "walk.json"
 NAME_LENGTH = 60
@@ -64,6 +67,17 @@ def set_level(run, index, rotation):
     if rotation is not None:
         levels[index] = rotation
     note(run, level=levels or None)
+
+
+def set_floor(run, model, rotation):
+    """The level that lays the floor flat, as the surfaces found it (None: they found no floor)."""
+    note(run, floor=dict(map=room_surfaces.map_key(model), level=rotation) if rotation else None)
+
+
+def floor_level(model, saved):
+    """The floor's level for this very map, or None."""
+    floor = saved.get("floor") or {}
+    return floor.get("level") if floor and floor.get("map") == room_surfaces.map_key(model) else None
 
 
 def marks(run):
@@ -175,6 +189,8 @@ def check(survey, run, model, preset):
                 continue                                # (a later step may need something too: said before starting)
             if node["id"] in shown:
                 for output in outputs.values():
+                    if output.get("scale"):
+                        row["scale"] = output["scale"]["metres_per_unit"]
                     row["downloads"] += [dict(d, label=f"{told['label']} ({d['kind']})") for d in output.get("download", [])]
     except (ValueError, KeyError, TypeError) as exc:
         row.update(state="needs", needs=dict(id="pipeline", label="Pipeline only", help=str(exc)))
@@ -261,9 +277,12 @@ def unused(model, marked):
 
 
 def level_of(model, saved):
-    """How a map got its level: by the drone's sensors (with their ±), from a level start, by hand, or not yet."""
+    """How a map got its level: by hand, from the floor its surfaces found, by the drone's sensors (with their ±), from a
+    level start, or not yet."""
     if (saved.get("level") or {}).get(model.get("feature_index")):
         return dict(by="hand")
+    if floor_level(model, saved):
+        return dict(by="floor")
     if model.get("gravity_aligned"):
         fit = model.get("up_fit") or {}
         return dict(by="sensors", deg=fit.get("uncertainty_deg"))
@@ -293,11 +312,12 @@ class Rooms:
                 return path.stat().st_mtime_ns
             except OSError:
                 return 0
-        built = [p for p in run.glob("gaussian-v1-*") if p.is_dir()]
+        built = [p for p in (*run.glob("gaussian-v1-*"), *run.glob(room_surfaces.VERSION + "-*"),
+                             *run.glob("frame-depth-v1-*/*")) if p.is_dir()]
         return (stamp(run), stamp(run/"survey.json"), stamp(run/NOTES), stamp(run/"reference.json"),
                 stamp(run/"timestamps.csv"), tuple(sorted((p.name, stamp(p)) for folder in built
                                                           for p in (folder, *folder.glob("*-v1*")))),
-                gaussian_map.brush_path(), json.dumps(presets, sort_keys=True))
+                gaussian_map.brush_path(), replay_depth.runtime("anything"), json.dumps(presets, sort_keys=True))
 
     def saved_part(self, run, presets):
         key = self.key(run, presets)
@@ -307,26 +327,39 @@ class Rooms:
         model, saved = self.survey.model(run), notes(run)
         made = recording(run)
         room = dict(id=run.name, name=saved.get("name"), **made, map=bool(model), marks=marks(run),
-                    results=[check(self.survey, run, model, p) for p in presets], mapped=None, metres=False, level=None,
+                    results=[check(self.survey, run, model, p) for p in presets], mapped=None, metres=False, size=None, level=None,
                     unused=unused(model, marks(run)) if model else {}, world=False, partial=bool((model or {}).get("live")))   # (its recording ended before the full map was built)
+        room["size"] = next((r["scale"] for r in room["results"] if r["next"] and r.get("scale")), None)   # [m per map unit]
         if model:
             room.update(mapped=min(1, len(model["poses"])/made["photos"]) if made["photos"] else 0,
                         metres=model.get("units") == "m", level=level_of(model, saved), index=model.get("feature_index"),
-                        world=bool(saved.get("world")) and saved["world"] == model.get("feature_index"))
+                        world=bool(saved.get("world")) and saved["world"] == model.get("feature_index")
+                        and (bool(saved.get("world_solid")) or not self.solid(room)))
         self.saved[run.name] = (key, room)
         return room
+
+    @staticmethod
+    def solid(room):
+        return any(r["next"] and r["state"] == "ready" for r in room["results"])
+
+    def sent(self, run, presets):
+        """Its world was made in LiftLab."""
+        room = self.saved_part(run, result_presets(presets))
+        note(run, world=(self.survey.model(run) or {}).get("feature_index"), world_solid=self.solid(room) or None)
 
     def next_step(self, room):
         """The first of these still open. Everything else stays possible in any order."""
         if not room["map"] or room["partial"]:
             return dict(id="map")
-        if not room["metres"]:
-            return dict(id="size")
-        if not room["level"]:
-            return dict(id="level")
         for row in room["results"]:
             if row["next"] and row["state"] == "build":
                 return dict(id="result", preset=row["preset"], label=row["label"], about=row["about"])
+            if row["next"] and row["state"] == "needs":     # (said, not skipped: a world without them has nothing to collide with)
+                return dict(id="needs", label=row["label"], needs=row["needs"]["label"], help=row["needs"]["help"])
+        if not room["metres"] and not room["size"]:         # (the surfaces measure a size and find the floor)
+            return dict(id="size")
+        if not room["level"]:
+            return dict(id="level")
         return None if room["world"] else dict(id="world")
 
     def list(self, presets):
