@@ -412,14 +412,14 @@ function dynamics(dt) {
     const Fp = add(add(add(scl(Fc, -1), gravity(c.mass, G)), payloadDrag(st.v, wv, airDensity)), wash);
     st.v = add(st.v, scl(Fp, dt / c.mass)); st.p = add(st.p, scl(st.v, dt));
     if (st.p[2] < payloadR(c)) { st.p[2] = payloadR(c); if (st.v[2] < 0) st.v[2] = 0; st.v[0] *= 0.995; st.v[1] *= 0.995; }
-    if (terrain.boxes.length) for (const h of terrainContacts(st.p, payloadR(c), terrainNear(st.p, payloadR(c) + 0.05), st.prev)) {   // a payload swung into a building
+    if (terrain.boxes.length) for (const h of terrainContacts(st.p, payloadR(c), terrainNear(st.p, payloadR(c) + 0.05), st.prev, st)) {   // a payload swung into a building
       st.p = add(st.p, scl(h.n, h.depth)); const vn = dot(sub(st.v,h.velocity||[0,0,0]), h.n); if (vn < 0) st.v = sub(st.v, scl(h.n, vn)); st.v = scl(st.v, 0.995);
     }
     st.prev = st.p.slice();
   }
   // Ground and buildings: a contact spring at every point that's inside something, along the way out
-  // (groundContact, turned to face that surface). Landing on something at more than 3 m/s is a crash;
-  // bumping into a wall isn't, but the props may not survive it (below).
+  // (groundContact, turned to face that surface). Hitting anything at more than 3 m/s is a crash;
+  // bumping into a wall slower isn't, but the props may not survive it (below).
   const near = (terrain.boxes.length ? terrainNear(S.p, cReach + 0.2 + nrm(S.v) * 0.02) : []).concat(cargoSolids(S.p, cReach + 0.2 + nrm(S.v) * 0.02, null, typeof fleet !== 'undefined' && fleet.ready));   // cable balls use the shared dynamic collision solver
   // The contact's damping (its force's share that depends on the point's speed) is applied explicitly, once a step:
   // on a light, compact airframe it can be more than one step can take (it then reverses the point's motion every
@@ -437,9 +437,10 @@ function dynamics(dt) {
     for (const h of hits) touching.push({ pt, P, vel, h });
   }
   for (const { pt, P, vel, h } of touching) {
+    if (S.struck && !S.crashed && h.n[2] > 0.3 && dot(m3v(R, nb), [0, 0, 1]) < 0.94 && !h.velocity && rotors.some(ro => hsOf(ro.c).prop)) crash(`Came down after a prop hit ${S.struck}.`);   // (leaning over 20°: not a landing on the props it has left)
     const n = h.n, t1 = Math.abs(n[2]) > 0.9 ? [1, 0, 0] : unit(crs([0, 0, 1], n)), t2 = crs(n, t1);   // the surface's own axes: on the ground, x, y, z
     const relative=sub(vel,h.velocity||[0,0,0]),vl = [dot(relative, t1), dot(relative, t2), dot(relative, n)];
-    if (n[2] > 0.7 && vl[2] < -3 && !S.crashed) crash(`Hit ${h.ground ? 'the ground' : 'the top of ' + h.what} at ${(-vl[2]).toFixed(1)} m/s.`);
+    if (vl[2] < -3 && !S.crashed) crash(`Hit ${h.ground ? 'the ground' : (n[2] > 0.7 ? 'the top of ' : '') + h.what} at ${(-vl[2]).toFixed(1)} m/s.`);
     const f = groundContact(h.depth, vl), f0 = groundContact(h.depth, [0, 0, 0]);
     const r = sub(P, cgF), axes = [t1, t2, n];
     for (let i = 0; i < 3; i++) {
@@ -539,7 +540,7 @@ function resetSim() {
   const R0 = qmat(S.q); let low = 0;
   for (const pt of cPts) low = Math.min(low, m3v(R0, pt.rest)[2] - (pt.r || 0));
   S.p = [setpoint.x, setpoint.y, surfaceBelow([setpoint.x, setpoint.y, 0.3]) - low + 0.001]; spawnAt = S.p.slice();   // (a room's floor lies just over the ground)
-  S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.gust = [0, 0, 0]; S.crashed = null; S.t = 0; S.steps = 0; S.tq = null; S.tqRaw = null; S.contactImpulse=null;
+  S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.gust = [0, 0, 0]; S.crashed = S.struck = null; S.t = 0; S.steps = 0; S.tq = null; S.tqRaw = null; S.contactImpulse=null;
   pend.clear(); act.clear(); jst.clear(); syncRuntime();
   S.batt = { soc: clamp(battCfg().startSoc ?? 1, 0.02, 1) }; S.battV = batteryModel(S.batt, 0.5, 0, battParams()); S.battK = steadyX(1, S.battV) ** 2;
   sourcesReset();                      // every other source charged again
@@ -552,15 +553,22 @@ function resetSim() {
 
 // A spinning prop that touches anything breaks. The disc's rim is checked at 16 points against the ground
 // and nearby buildings; a stopped prop just rests against things.
+const propRoom = new WeakMap();   // rotor → how near an open surface is: { p: its hub then, mesh, room [m] }
+// An open surface has no inside for the rim to be in: the disc touches it where a blade, hub to tip, goes through it.
+function propCuts(b, ro, hub, rim) {
+  const mesh = b.mesh || b.body.mesh, K = propRoom.get(ro.c); if (K && K.mesh === mesh && !b.body && nrm(sub(hub, K.p)) + ro.R < K.room) return false;
+  if (!b.body) { const near = meshNearest(mesh, sub(hub, b.origin), ro.R + 0.1), room = near ? near.d : ro.R + 0.1; propRoom.set(ro.c, { p: hub, mesh, room }); if (room > ro.R) return false; }
+  return rim.some(P => terrainShapeRay(b, hub, scl(sub(P, hub), 1 / ro.R), ro.R) < ro.R);
+}
 function propStrikes(rotors, toWorld, near) {
+  const sheets = near.filter(openMesh);
   for (const ro of rotors) {
     const s = hsOf(ro.c); if (s.prop || ro.Om * ro.R < 12) continue;   // tips slower than 12 m/s: not spinning in earnest
     const d = ro.d, e1 = unit(crs(d, Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0])), e2 = crs(d, e1);
-    for (let k = 0; k < 16; k++) {
-      const a = k * Math.PI / 8, P = add(ro.p, add(scl(e1, ro.R * Math.cos(a)), scl(e2, ro.R * Math.sin(a))));
-      const what = solidAt(toWorld(P), near);
-      if (what) { breakDevice(ro.c, 'prop', 'hit ' + what); break; }
-    }
+    const rim = Array.from({ length: 16 }, (_, k) => { const a = k * Math.PI / 8; return toWorld(add(ro.p, add(scl(e1, ro.R * Math.cos(a)), scl(e2, ro.R * Math.sin(a))))); });
+    let what = null; for (const P of rim) if ((what = solidAt(P, near))) break;
+    if (!what && sheets.length) { const hub = toWorld(ro.p); what = sheets.find(b => propCuts(b, ro, hub, rim))?.what; }
+    if (what) { breakDevice(ro.c, 'prop', 'hit ' + what); S.struck = what; }
   }
 }
 

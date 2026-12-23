@@ -10,7 +10,8 @@ const pilotSrc = fs.readFileSync(path.join(__dirname, '../js/pilot.js'), 'utf8')
 // (the map: boxes, as terrain.js has them)
 const boxes = [], maths = vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/math.js'), 'utf8') + '\n;({ sub, add, scl, dot, nrm, unit })'), { roomPlanner, roomClearance } = require('../js/room-route.js');
 const terrainNear = (p, r) => boxes.filter(b => p.every((v, k) => v > b.lo[k] - r && v < b.hi[k] + r));
-const ctx = vm.createContext({ ...maths, roomPlanner, roomClearance, terrainNear, surfaceBelow: () => 0, meshShuts: () => false, insideBox: () => false, fleet: { active: d, selected: d }, terrain: { ver: 1 }, worldObjects: { ver: 0 }, S: B.drone, spawnAt: [0, 0, 0], brt: { rt }, D2R, cfg: { comps: [{ type: "motor", pos: [0.1, 0, 0] }] },
+const terrainIndex = () => boxes, nearBox = () => true;
+const ctx = vm.createContext({ ...maths, roomPlanner, roomClearance, terrainNear, terrainIndex, nearBox, surfaceBelow: () => 0, meshShuts: () => false, insideBox: () => false, fleet: { active: d, selected: d }, terrain: { ver: 1 }, worldObjects: { ver: 0 }, S: B.drone, spawnAt: [0, 0, 0], brt: { rt }, D2R, cfg: { comps: [{ type: "motor", pos: [0.1, 0, 0] }] },
   droneOn: () => false, pilot: { held: new Map(), level: 'normal' }, pilotSpeed: () => ({ stick: 0.5 }), isHeld: () => false, clamp: (v, a, b) => Math.max(a, Math.min(b, v)), qmat: qz, STICK_THROTTLE_RATE: 0.5 });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/defaults-data.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/fly-to.js'), 'utf8') + sticks, ctx);

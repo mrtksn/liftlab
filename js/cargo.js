@@ -295,7 +295,7 @@ function looseStep(L, dt) {
   for (const pt of L.pts) {
     const rw = m3v(R, sub(pt.r, L.cm)), pw = add(L.p, rw);
     if (pw[2] > pt.rad && !L.near.length) { pt.prev = pw; continue; }
-    const hits = terrainContacts(pw, pt.rad, L.near, pt.prev); pt.prev = pw; if (!hits.length) continue;
+    const hits = terrainContacts(pw, pt.rad, L.near, pt.prev, pt); pt.prev = pw; if (!hits.length) continue;
     touching = true;
     const vel = add(L.v, crs(L.w, rw));
     for (const h of hits) {

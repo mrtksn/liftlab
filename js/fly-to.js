@@ -21,8 +21,12 @@ function routeRadius() {
   for (const c of cfg.comps) if (c.type === 'motor' && Array.isArray(c.pos)) r = Math.max(r, Math.hypot(c.pos[0], c.pos[1]) + (c.prop || 0));
   return r + ROUTE_MAP.margin;
 }
-// The closed room around a point, if it is in one
-const roomAround = p => terrainNear(p, 0).find(b => meshShuts(b.mesh || b.body?.mesh || {}) && !insideBox(p, b));
+// The closed room around a point, if it is in one: a solid that shuts it in, or the space a survey has seen (world-objects.js
+// objectRoom: solid or not where its shell ends, nobody knows what is past it)
+function roomAround(p) {
+  for (const b of terrainIndex()) { const R = b.room || (meshShuts(b.mesh || b.body?.mesh || {}) ? b : null); if (R && nearBox(p, 0, R) && !insideBox(p, R)) return R; }
+  return undefined;
+}
 // The map around p0 (and p1) as cells (0 unknown, 1 free, 2 occupied), as a Room Survey map
 function worldGrid(p0, p1 = p0) {
   const { extent, height } = ROUTE_MAP, cellFor = (a, b) => Math.max(0.05, Math.ceil(Math.cbrt((b[0] - a[0]) * (b[1] - a[1]) * (b[2] - a[2]) / ROUTE_MAP.cells) * 100) / 100);
@@ -37,7 +41,10 @@ function worldGrid(p0, p1 = p0) {
   const size = sub(to, from), res = cellFor(from, to);
   const n = size.map(s => Math.max(1, Math.round(s / res))), origin = from.map((v, k) => k === 2 ? v : v + (size[k] - n[k] * res) / 2), cells = new Uint8Array(n[0] * n[1] * n[2]).fill(1);
   const at = (v, k) => Math.max(0, Math.min(n[k] - 1, v));
-  for (const b of terrainNear(scl(add(from, to), 0.5), nrm(size) / 2 + 1)) {
+  const middle = scl(add(from, to), 0.5), reach = nrm(size) / 2 + 1, near = terrainNear(middle, reach);
+  // (a surveyed room: its whole shell, which has the surfaces that are solid in it)
+  const shells = [...new Set(terrainIndex().map(b => b.room).filter(R => R && nearBox(middle, reach, R)))];
+  for (const b of [...near.filter(b => !(b.mesh && b.room)), ...shells]) {
     if ([0, 1, 2].some(k => b.hi[k] <= origin[k] || b.lo[k] >= origin[k] + n[k] * res)) continue;
     if (b.mesh) meshTouches(b, res, p => { const i = p.map((v, k) => Math.floor((v - origin[k]) / res)); if (i.every((v, k) => v >= 0 && v < n[k])) cells[i[0] + n[0] * (i[1] + n[1] * i[2])] = 2; });
     if (b.mesh && !b.mesh.closed) continue;   // (an open surface has no inside)

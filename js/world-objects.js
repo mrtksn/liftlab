@@ -46,7 +46,7 @@ async function parseModel(rec) {
       const c = o.geometry.attributes.color;
       o.material = c && c.array.some(v => v < 0.999) ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 }) : worldObjMats.plain;
       if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
-      // Parts that say in their name how they are drawn (a surveyed room's, room-survey.js); they are as solid as any.
+      // Parts that say in their name how they are drawn (a surveyed room's, room-survey.js). What is solid: partSolid.
       if (/-faint$/.test(o.name)) o.material = worldObjMats.fade;
       if (/-colonly$/.test(o.name)) o.visible = false;   // (collision only: Godot's name for it)
     });
@@ -89,9 +89,9 @@ function guessUnits(ext, size) {   // CAD (and so STL) is mostly millimetres; an
 }
 
 /* ───────── making it solid ───────── */
-// Triangles (9 numbers each) → boxes covering every voxel the surface passes through and every voxel it closes in.
+// Triangles (9 numbers each) → boxes covering every voxel the surface passes through and (fill) every voxel it closes in.
 // cells: voxels along the longest side. Returns { boxes: [{ lo, hi }], h: the voxel size }.
-function voxelBoxes(tri, cells, pointsOnly=false) {
+function voxelBoxes(tri, cells, pointsOnly=false, fill=true) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < tri.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], tri[i + k]); hi[k] = Math.max(hi[k], tri[i + k]); }
   if (!(hi[0] >= lo[0])) return { boxes: [], h: 0 };
@@ -120,7 +120,7 @@ function voxelBoxes(tri, cells, pointsOnly=false) {
   // The inside: whatever the outside can't reach, flowing face to face from a corner. (An open surface lets it
   // in, and stays a shell.)
   const out = new Uint8Array(solid.length), stack = new Int32Array(solid.length); let sp = 0;
-  out[0] = 1; stack[sp++] = 0;
+  if (fill) { out[0] = 1; stack[sp++] = 0; } else out.fill(1);
   while (sp) {
     const c = stack[--sp], x = c % N0, y = Math.floor(c / N0) % n[1], z = Math.floor(c / N01);
     const go = (ok, j) => { if (ok && !out[j] && !solid[j]) { out[j] = 1; stack[sp++] = j; } };
@@ -160,11 +160,16 @@ function generatePointBoxes(o,detail){
   o.detail=detail;o.collision='boxes';o.boxes=r.boxes;o.h=r.h;
   o.boxRefs=o.boxes.map(b=>boxReference(o,b));worldObjectsChanged();
 }
-function placedTriangles(o) {
+// What of a model is solid, by its parts' names. A surveyed room (room-survey.js) is all the surfaces its photos saw, and
+// nothing else: where nobody looked it is drawn faint, and is not there to hit; nor is the box around it. Those close
+// the room, for finding a way in it: it stays in the space that was seen (o.shell: all of it; fly-to.js roomAround).
+const partSolid = name => !/-faint$/.test(name) && name !== OUTSIDE;
+const modelRoom = base => { let some = false; base.traverse(m => { some ||= m.isMesh && !partSolid(m.name); }); return some; };
+function placedTriangles(o, all = true) {
   const out = [], v = new THREE.Vector3(), P = o.g.position;
   o.g.updateMatrixWorld(true);
   o.base.traverse(m => {
-    if (!m.isMesh || !m.geometry || !m.geometry.attributes.position) return;
+    if (!m.isMesh || !m.geometry || !m.geometry.attributes.position || !all && !partSolid(m.name)) return;
     const A = m.geometry.attributes.position, I = m.geometry.index, n = (I ? I.count : A.count) - (I ? I.count : A.count) % 3;
     for (let k = 0; k < n; k++) { v.fromBufferAttribute(A, I ? I.getX(k) : k).applyMatrix4(m.matrixWorld); out.push(v.x - P.x, v.y - P.y, v.z - P.z); }
   });
@@ -175,9 +180,10 @@ function worldObjSolidify(o) {
   if (!o.base) return;
   placeGroup(o);
   if(o.boxRefs){o.boxes=transformedBoxes(o);worldObjectsChanged();return;}
-  const tri = placedTriangles(o), keys = Object.keys(WORLD_OBJ_DETAIL);
+  const room = modelRoom(o.base), tri = placedTriangles(o, false), keys = Object.keys(WORLD_OBJ_DETAIL);
+  o.shell = room ? Array.from(placedTriangles(o)) : undefined;
   let k = Math.max(0, keys.indexOf(o.detail)), r;
-  for (; ; k--) { r = voxelBoxes(tri, WORLD_OBJ_DETAIL[keys[k]].cells); if (r.boxes.length <= WORLD_OBJ_MAX_BOXES || k === 0) break; }
+  for (; ; k--) { r = voxelBoxes(tri, WORLD_OBJ_DETAIL[keys[k]].cells, false, !room); if (r.boxes.length <= WORLD_OBJ_MAX_BOXES || k === 0) break; }
   o.coarsened = keys[k] !== o.detail ? keys[k] : null;
   o.boxes = r.boxes; o.h = r.h;
   o.triangles = tri.length ? Array.from(tri) : undefined;   // (none: a model of only points or lines, nothing to collide with)
@@ -194,6 +200,13 @@ function worldObjBounds(o) {   // in the world, from its boxes
   for (const b of o.boxes) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], o.pos[k] + b.lo[k]); hi[k] = Math.max(hi[k], o.pos[k] + b.hi[k]); }
   return lo[0] <= hi[0] ? { lo, hi } : { lo: o.pos.slice(), hi: o.pos.slice() };
 }
+// The space a surveyed room encloses, as one closed shell: kept while it stands where it is (a drone knows its room by it)
+function objectRoom(o) {
+  if (!o.shell?.length || o.animation) return undefined;
+  const K = o.roomAt; if (K && K.of === o.shell && K.origin.every((v, k) => v === o.pos[k])) return K.shuts ? K : undefined;
+  const mesh = collisionMesh(o.shell); o.roomAt = { of: o.shell, lo: add(o.pos, mesh.lo), hi: add(o.pos, mesh.hi), mesh, origin: o.pos.slice(), what: o.name, obj: o.id, shuts: meshShuts(mesh) };
+  return o.roomAt.shuts ? o.roomAt : undefined;
+}
 // The objects' boxes into the terrain, in the world. Called whenever an object moves, turns or comes or goes.
 function worldObjectsChanged(structural = true) {
   const out = [];
@@ -203,8 +216,8 @@ function worldObjectsChanged(structural = true) {
     if(o.animation)worldMotionDraw(o);
     if(o.animation&&typeof worldMotionShapes==='function')out.push(...worldMotionShapes(o));
     else if (o.unread) continue;   // (its surface comes with its file, in a moment)
-    else if (o.collision === 'mesh' && o.triangles?.length) {const mesh=collisionMesh(o.triangles);out.push({lo:add(o.pos,mesh.lo),hi:add(o.pos,mesh.hi),mesh,origin:o.pos.slice(),what,obj:o.id});}
-    else for (const b of o.boxes) out.push({ lo: add(o.pos, b.lo), hi: add(o.pos, b.hi), what, obj: o.id });
+    else if (o.collision === 'mesh' && o.triangles?.length) {const mesh=collisionMesh(o.triangles);out.push({lo:add(o.pos,mesh.lo),hi:add(o.pos,mesh.hi),mesh,origin:o.pos.slice(),what,obj:o.id,room:objectRoom(o)});}
+    else { const room = objectRoom(o); for (const b of o.boxes) out.push({ lo: add(o.pos, b.lo), hi: add(o.pos, b.hi), what, obj: o.id, room }); }
     o.wb = null;   // (the fade's cached world boxes)
   }
   terrainSetObjectBoxes(out,new Set(worldObjects.list.map(o=>o.cityKey).filter(Boolean))); worldObjects.ver++;
@@ -292,7 +305,7 @@ function worldObjectsTheme() {
   worldObjMats.plain.color.copy(c); worldObjMats.fade.color.copy(c); worldObjMats.solid.color.copy(colorOf('--mark'));worldObjMats.solidWire.color.copy(colorOf('--mark'));
 }
 // A room drawn from its inside only (a surveyed one: its outside is there to collide with): from outside you look in as it is.
-const worldObjRoom = o => !o.animation && o.collision === 'mesh' && !!o.triangles?.length && !!o.base && meshShuts(collisionMesh(o.triangles)) && (() => { let hidden = false; o.base.traverse(m => { hidden ||= m.isMesh && !m.visible; }); return hidden; })();
+const worldObjRoom = o => !!o.base && !!objectRoom(o);
 // Objects between the camera and what it looks at turn see-through, as buildings do (view3d.js updateCity).
 function worldObjectsFade(c, rays) {
   for (const o of worldObjects.list) {
@@ -359,7 +372,7 @@ function worldObjectsRestore(list) {
       units: WORLD_OBJ_UNITS[s.units] ? s.units : 'custom', up: s.up === 'z' ? 'z' : 'y', detail: WORLD_OBJ_DETAIL[s.detail] ? s.detail : 'medium', size: Array.isArray(s.size) && s.size.length === 3 ? s.size.map(Number) : [1, 1, 1], h: +s.h || 0, boxes, collision:s.collision || "boxes", triangles:s.triangles?.slice(), unread, animation:worldMotionValidate(s.animation) };
     objGroup(o); showModel(o, null); o.missing = false; o.loading = true; worldObjects.list.push(o);
     // (without its file, a mesh that isn't here is its boxes, as it is drawn)
-    const arrived = () => { if (!o.unread) return; if (o.base) { placeGroup(o); o.triangles = Array.from(placedTriangles(o)); } else o.collision = 'boxes'; o.unread = false; worldObjectsChanged(); if (typeof userWorldReset === 'function') { fleetIntoRoom(); userWorldReset(); } };
+    const arrived = () => { const room = !!o.base && modelRoom(o.base); if (!o.unread && !room) return; const unread = o.unread; o.unread = false; if (room && !o.boxRefs) worldObjSolidify(o); else { if (!o.base) o.collision = 'boxes'; else { placeGroup(o); if (unread) o.triangles = Array.from(placedTriangles(o, false)); if (room) o.shell = Array.from(placedTriangles(o)); } worldObjectsChanged(); } if (typeof userWorldReset === 'function') { fleetIntoRoom(); userWorldReset(); } };
     o.reading = readModel(o).then(base => { if (worldObj(o.id) !== o) return; o.loading = false; if (base) showModel(o, base); else o.missing = true; arrived();if(o.animation)worldMotionDraw(o); o.faded = false; if (typeof worldEditRender === 'function') worldEditRender(); })
       .catch(() => { o.loading = false; o.missing = true; arrived(); if (typeof worldEditRender === 'function') worldEditRender(); });
   }

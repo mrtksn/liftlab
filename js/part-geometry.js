@@ -295,6 +295,50 @@ function meshRayInside(mesh,p) {
   if(!mesh.closed||p.some((v,k)=>v<=mesh.lo[k]||v>=mesh.hi[k]))return false;
   return meshCrossings(mesh,p,unit([1,.37139,.21713]))%2===1;
 }
+// The nearest of a mesh's surface to p, no farther than `most`: { q: the place, v: its triangle, d }, or null
+function meshNearest(mesh,p,most) {
+  const x=p[0],y=p[1],z=p[2],{list,box,next,from,to,edge}=meshFlat(mesh);let best=null,distance=most;
+  const gap=(a,i)=>{i*=6;const u=Math.max(a[i]-x,0,x-a[i+3]),v=Math.max(a[i+1]-y,0,y-a[i+4]),w=Math.max(a[i+2]-z,0,z-a[i+5]);return u*u+v*v+w*w;};   // (squared)
+  const near=g=>g<=distance*distance*(1+1e-12);
+  const nearest=i=>{
+    if(to[i]>=0){for(let j=from[i];j<to[i];j++)if(near(gap(edge,j))){const v=list[j].v,q=triangleClosest(p,v),d=nrm(sub(p,q));if(d<=distance){distance=d;best={q,v,d};}}return;}
+    const left=i+1,right=next[left],l=gap(box,left),r=gap(box,right),first=l<=r;
+    if(near(first?l:r))nearest(first?left:right);
+    if(near(first?r:l))nearest(first?right:left);
+  };if(near(gap(box,0)))nearest(0);
+  return best;
+}
+const faceNormal=(v,way)=>{const n=unit(crs(sub(v[1],v[0]),sub(v[2],v[0])));return dot(n,way)<0?scl(n,-1):n;};   // (the side `way` points to)
+// An open surface has no inside (a surveyed room: what its photos saw, and nothing behind it). So a point that went through
+// it remembers that: where, and which way is out. It is pushed back that way until it is out again, or has slid past the
+// surface's edge. Everything a sphere at p touches: [{ depth, n }]. memo: as for meshContact, of the same point every step.
+const SHEET_DEEP=.1;   // [m] as far behind it as a point is still held
+function sheetContacts(p,r,mesh,prev,memo) {
+  const all=memo.sheets||=new WeakMap();let K=all.get(mesh);if(!K)all.set(mesh,K={p:null,room:0,through:[]});
+  const length=prev?nrm(sub(p,prev)):0;
+  if(!K.through.length){
+    const within=q=>Math.hypot(q[0]-K.p[0],q[1]-K.p[1],q[2]-K.p[2]);
+    if(K.room&&within(p)+r<K.room&&(!prev||within(prev)<K.room))return [];
+    if(length<.1&&meshClear(mesh,p,r+.1)){K.p=p;K.room=r+.1;return [];}
+  }
+  const was=K.through,near=meshNearest(mesh,p,Math.max(r+.04,length));K.room=0;
+  K.through=was.filter(h=>{
+    if(dot(sub(p,h.q),h.n)>=0)return false;
+    const hit=meshRayHits(mesh,p,h.n,SHEET_DEEP)[0];if(!hit)return false;
+    const q=add(p,scl(h.n,hit.distance)),n=faceNormal(hit.v,h.n);if(dot(n,h.n)>.3)h.n=n;h.q=q;return true;
+  });
+  if(length>1e-9&&near&&near.d<=length*(1+1e-9)){
+    const way=scl(sub(p,prev),1/length),back=scl(way,-1);
+    for(const hit of meshRayHits(mesh,prev,way,length)){
+      const n=faceNormal(hit.v,back),q=add(prev,scl(way,hit.distance));
+      if(was.some(h=>dot(h.n,n)<-.5)||K.through.some(h=>dot(h.n,n)>.5)||dot(sub(p,q),n)>=0)continue;   // (on its way out; the same surface again; it only touched it)
+      K.through.push({n,q});
+    }
+  }
+  if(K.through.length)return K.through.map(h=>({depth:r+dot(sub(h.q,p),h.n),n:h.n}));
+  if(near&&near.d<r)return [{depth:r-near.d,n:near.d>1e-9?scl(sub(p,near.q),1/near.d):faceNormal(near.v,prev?sub(prev,p):[0,0,1])}];
+  K.p=p;K.room=near?near.d:Math.max(r+.04,length);return [];
+}
 // memo: what a contact point remembers from step to step, { mesh, p, room }: at p it was outside, with nothing nearer than
 // `room`. As long as it stays in that ball there is nothing to look for, and most of a drone's points do.
 function meshContact(p,r,mesh,prev,memo) {
@@ -304,16 +348,7 @@ function meshContact(p,r,mesh,prev,memo) {
     if((!prev||nrm(sub(p,prev))<.1)&&meshClear(mesh,p,r+.1)){memo.mesh=mesh;memo.p=p;memo.room=r+.1;return null;}
   }
   if(meshClear(mesh,p,Math.max(r,prev?nrm(sub(p,prev)):0)))return null;   // (nor on its way here)
-  const inside=meshInside(mesh,p),x=p[0],y=p[1],z=p[2];let best=null,distance=inside?Infinity:memo?r+.04:r;
-  const {list,box,next,from,to,edge}=meshFlat(mesh);
-  const gap=(a,i)=>{i*=6;const u=Math.max(a[i]-x,0,x-a[i+3]),v=Math.max(a[i+1]-y,0,y-a[i+4]),w=Math.max(a[i+2]-z,0,z-a[i+5]);return u*u+v*v+w*w;};   // (squared)
-  const near=g=>g<=distance*distance*(1+1e-12);
-  const nearest=i=>{
-    if(to[i]>=0){for(let j=from[i];j<to[i];j++)if(near(gap(edge,j))){const v=list[j].v,q=triangleClosest(p,v),d=nrm(sub(p,q));if(d<=distance){distance=d;best={q,v};}}return;}
-    const left=i+1,right=next[left],l=gap(box,left),r=gap(box,right),first=l<=r;
-    if(near(first?l:r))nearest(first?left:right);
-    if(near(first?r:l))nearest(first?right:left);
-  };if(near(gap(box,0)))nearest(0);
+  const inside=meshInside(mesh,p),best=meshNearest(mesh,p,inside?Infinity:memo?r+.04:r),distance=best?best.d:memo?r+.04:r;
   // Previous-position crossing handles thin/open surfaces and prevents escaping through the far face. A part on its way
   // out of a solid crosses its face too: that is no hit.
   let inThere;const wasInside=()=>inThere??=mesh.closed&&meshInside(mesh,prev);

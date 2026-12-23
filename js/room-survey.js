@@ -44,8 +44,8 @@ async function surveyToWorld(data, made) {
 // What the survey showed as one OBJ model, Z up, map coordinates already levelled:
 //   surfaces  polygons (outer ring and holes) triangulated, each triangle facing the nearest walk position, since
 //             that's the side the camera saw (and LiftLab draws front faces);
-//   shell     as it is, in its colours, what nobody saw of it faint (UNSEEN), with a box around it that is solid but not drawn (OUTSIDE): what is between
-//             the two is the room's walls, floor and furniture, and the space inside is free;
+//   shell     as it is, in its colours, what nobody saw of it faint (UNSEEN), with a box around it that isn't drawn (OUTSIDE).
+//             Solid is what was seen (world-objects.js partSolid); all of it together closes the space inside, for finding a way in it;
 //   points    [x, y, z, r, g, b] (0–255) as an OBJ point cloud with vertex colours (none given: the theme's muted ink);
 //   paths     polylines (camera paths), in the accent colour.
 // A map object takes MESH_MAX_TRIANGLES triangles at most; the import checks the file's size. Throws on anything

@@ -255,10 +255,10 @@ function worldCollisionRender(o){
   // Saved box-mode maps omit triangles. Inspect the source before offering mesh mode.
   let mesh=false,points=false;
   o.base.traverse(m=>{if(m.isMesh&&m.geometry.attributes.position?.count>=3)mesh=true;if(m.isPoints)points=true;});
-  const solid=[];
+  const solid=[],room=modelRoom(o.base);
   if(mesh){
     solid.push(el('div',{class:'seg seg-fill',role:'group','aria-label':'Collision geometry'},
-      ...[['mesh','Follows model'],['boxes','Filled boxes']].map(([key,label])=>UI.button({
+      ...[['mesh','Follows model'],['boxes',room?'Boxes':'Filled boxes']].map(([key,label])=>UI.button({
         'data-collision':key,'aria-pressed':String((o.collision||'boxes')===key),
         onclick:()=>{if(key!==o.collision)rebuild(key);}
       },label))));
@@ -278,7 +278,8 @@ function worldCollisionRender(o){
     if(!mesh)solid.push(worldHint('Boxes follow occupied scan cells. Sparse scans can leave gaps. The camera path is excluded.'));
   }
   if(o.coarsened)solid.push(worldHint(`${WORLD_OBJ_DETAIL[o.detail].label} would make more than ${WORLD_OBJ_MAX_BOXES} boxes: it's ${WORLD_OBJ_DETAIL[o.coarsened].label.toLowerCase()}.`));
-  if(o.collision==='mesh')solid.push(worldHint((o.triangles.length/9).toLocaleString('en-US')+' triangles. Generate boxes to edit individual shapes.'));
+  if(room)solid.push(worldHint('Solid where the photos saw a surface. The faint parts, where nobody looked, are not.'));
+  if(o.collision==='mesh')solid.push(worldHint(((o.triangles?.length||0)/9).toLocaleString('en-US')+' triangles. Generate boxes to edit individual shapes.'));
   worldFill('worldSolidBody',solid);
   if(o.collision==='mesh'){worldFill('worldBoxBody');return;}
   $('#worldBoxCount').textContent=o.boxes.length||'';
@@ -360,7 +361,7 @@ function worldTransformRender(o){
     const centre=editorPivot(o);
     const ratio=n/(Math.max(...o.size)*o.scale);o.scale*=ratio;o.units='custom';o.h*=ratio;
     o.boxes=o.boxes.map(b=>({lo:b.lo.map(v=>v*ratio),hi:b.hi.map(v=>v*ratio)}));
-    if(o.triangles)o.triangles=o.triangles.map(v=>v*ratio);
+    for(const k of ['triangles','shell'])if(o[k])o[k]=o[k].map(v=>v*ratio);
     rotateAroundCentre(o,centre);worldObjectsChanged();worldEditSolidShown(o);worldEditChanged();
     o.pos.forEach((v,i)=>{$("#worldObjPos"+i).value=+v.toFixed(4);});
     if(o.primitiveBox)o.size.forEach((v,i)=>{$('#boxDimension'+i).value=+(v*o.scale).toFixed(3);});

@@ -52,14 +52,16 @@ async function partDesignWithAssets(design) {
 function partSolidifyDraft(c, base) {
   const group = new THREE.Group(), model = partCloneModel(base); model.scale.setScalar(c.model.scale); group.add(model); group.updateMatrixWorld(true);
   const tri = [], v = new THREE.Vector3();
+  const room = modelRoom(base); let whole = 0;   // (a surveyed room: solid where its photos saw a surface)
   group.traverse(m => { if (!m.isMesh || !m.geometry?.attributes.position) return;
+    whole += (m.geometry.index || m.geometry.attributes.position).count / 3; if (!partSolid(m.name)) return;
     const a = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : a.count;
     for (let k = 0; k < n - n % 3; k++) { v.fromBufferAttribute(a, ix ? ix.getX(k) : k).applyMatrix4(m.matrixWorld); tri.push(v.x, v.y, v.z); }
   });
   disposeGroup(group);
-  if (tri.length > MESH_MAX_TRIANGLES * 9) throw new Error((tri.length / 9).toLocaleString('en-US') + ' triangles: an object takes ' + MESH_MAX_TRIANGLES.toLocaleString('en-US') + ' at most. Simplify the model first');
+  if (whole > MESH_MAX_TRIANGLES) throw new Error(Math.floor(whole).toLocaleString('en-US') + ' triangles: an object takes ' + MESH_MAX_TRIANGLES.toLocaleString('en-US') + ' at most. Simplify the model first');
   const levels = Object.keys(WORLD_OBJ_DETAIL); let level = levels.indexOf(c.model.detail), result;
-  do { result = voxelBoxes(Float32Array.from(tri), WORLD_OBJ_DETAIL[levels[level]].cells); if (result.boxes.length <= WORLD_OBJ_MAX_BOXES) break; } while (level-- > 0);
+  do { result = voxelBoxes(Float32Array.from(tri), WORLD_OBJ_DETAIL[levels[level]].cells, false, !room); if (result.boxes.length <= WORLD_OBJ_MAX_BOXES) break; } while (level-- > 0);
   // A drone part needs a solid for its mass; a world object may be only points or lines to look at (a survey's).
   if (!result.boxes.length && partImport.context !== 'world') throw new Error('The model has no solid surfaces');
   c.model.triangles=tri.length?tri:undefined; validateCollisionGeometry(c.model.collision,tri.length?tri:null);

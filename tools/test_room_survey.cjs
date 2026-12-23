@@ -159,7 +159,7 @@ try{
   assert(r.scale===1&&/set the room's longest side/.test(r.say),JSON.stringify(r));
   await page.evaluate(()=>{objectDialogClose();worldTabSet(false);});
 
-  // A closed room, as the survey's surfaces are: solid all round, a flight inside starts where it said, and its size is
+  // A closed room, as the survey's surfaces are: solid where its photos saw a surface, a flight inside starts where it said, and its size is
   // the inside's. A crate stands in it. Drawn from inside only, so it never fades; what nobody saw is faint.
   const shellOf=(lo,hi,n,crate)=>{
     const vertices=[],faces=[],ids=new Map(),id=q=>{const k=q.map(x=>x.toFixed(5)).join();if(!ids.has(k)){ids.set(k,vertices.length);vertices.push(q);}return ids.get(k);};
@@ -185,10 +185,10 @@ try{
   const solid=()=>page.evaluate(()=>{
     const o=worldObjects.list[0],b=terrain.boxes.find(b=>b.mesh),at=p=>!!solidAt(p,terrainNear(p,.5)),kinds={};
     o.base.traverse(m=>{if(m.isMesh)kinds[m.name]=[m.visible,m.material===worldObjMats.fade];});
-    return {closed:b.mesh.closed,shut:meshShuts(b.mesh),floor:+surfaceBelow([0,0,1]).toFixed(3),start:at([0,0,.8]),crate:at([1.7,-.5,1]),behind:at([4.9,0,1]),over:at([0,0,2.6]),
+    return {closed:b.mesh.closed,shut:!!objectRoom(o),triangles:[o.triangles.length/9,o.shell.length/9],floor:+surfaceBelow([0,0,1]).toFixed(3),start:at([0,0,.8]),crate:at([1.7,-.5,1]),behind:at([4.9,0,1]),over:at([0,0,2.6]),
       wall:+terrainRay([0,0,1],[-1,0,0],9).toFixed(3),kinds};});
   const before=await solid();
-  assert.deepStrictEqual({...before,kinds:0},{closed:true,shut:true,floor:.01,start:false,crate:true,behind:true,over:true,wall:1.2,kinds:0});
+  assert.deepStrictEqual({...before,kinds:0},{closed:false,shut:true,triangles:[2300,2412],floor:.01,start:false,crate:false,behind:false,over:false,wall:1.2,kinds:0});
   assert.strictEqual(before.kinds['outside-colonly']?.[0],false,JSON.stringify(before.kinds));
   assert.deepStrictEqual([before.kinds['unseen-faint'],before.kinds.room],[[true,true],[true,false]]);
 

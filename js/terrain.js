@@ -141,7 +141,7 @@ function terrainIndex() {
   for (const b of terrain.boxes) {
     if (b.obj == null || b.mesh || b.body?.mesh) { items.push(b); continue; }
     let g = groups.get(b.obj);
-    if (!g) { g = { lo: b.lo.slice(), hi: b.hi.slice(), boxes: [], obj:b.obj }; groups.set(b.obj, g); items.push(g); }
+    if (!g) { g = { lo: b.lo.slice(), hi: b.hi.slice(), boxes: [], obj:b.obj, room:b.room }; groups.set(b.obj, g); items.push(g); }
     for (let i = 0; i < 3; i++) { g.lo[i] = Math.min(g.lo[i], b.lo[i]); g.hi[i] = Math.max(g.hi[i], b.hi[i]); }
     g.boxes.push(b);
   }
@@ -179,12 +179,22 @@ function boxContact(p, r, b, prev, memo) {
   const i = n.findIndex(x => x !== 0);
   return { depth: (n[i] < 0 ? p[i] - b.lo[i] : b.hi[i] - p[i]) + r, n };
 }
+// An open mesh: a surface with nothing behind it. What touches it is asked for by a point that remembers (sheetContacts).
+const openMesh = b => { const m = b.mesh || b.body?.mesh; return !!m && !m.closed; };
+function boxSheetContacts(p, r, b, prev, memo) {
+  if (!b.body) return sheetContacts(sub(p, b.origin), r, b.mesh, prev && sub(prev, b.origin), memo);
+  const local = m3v(b.pose.RT, sub(p, b.pose.origin)), old = b.previousPose || b.pose;
+  return boxSheetContacts(local, r, b.body, prev && m3v(old.RT, sub(prev, old.origin)), memo).map(c => ({ ...c, n: m3v(b.pose.R, c.n), velocity: add(b.pose.v, crs(b.pose.w, sub(p, b.pose.pivot))), obj: b.obj }));
+}
 // Every surface a sphere at p touches: the ground and nearby boxes. of: whose contact point it is, the same one every step
 const contactMemo = new WeakMap();
 function terrainContacts(p, r, near, prev, of) {
   const out = []; let memo; if (of && near.length) { memo = contactMemo.get(of); if (!memo) contactMemo.set(of, memo = {}); }
   if (p[2] < r) out.push({ depth: r - p[2], n: [0, 0, 1], what: 'the ground', ground: true });
-  for (const b of near) { const c = boxContact(p, r, b, prev, memo); if (c) { c.what = b.what; out.push(c); } }
+  for (const b of near) {
+    if (memo && openMesh(b)) { for (const c of boxSheetContacts(p, r, b, prev, memo)) { c.what = b.what; out.push(c); } continue; }
+    const c = boxContact(p, r, b, prev, memo); if (c) { c.what = b.what; out.push(c); }
+  }
   return out;
 }
 const solidAt = (p, near) => p[2] < 0 ? 'the ground' : (near.find(b => insideBox(p, b)) || {}).what || null;
