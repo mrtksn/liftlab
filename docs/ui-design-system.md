@@ -79,7 +79,7 @@ const card = UI.card({ class: 'hw-device' }, field, save);
 
 Static HTML controls receive shared classes at bootstrap. Generated HTML fragments must call `UI.hydrate(fragment)` or use factories. Native checkbox/radio/range behavior and specialized code-editor fonts remain intact.
 
-To add a tab, add panel markup and an entry in `EDITOR_TABS` or `READOUT_TABS` (Simulator), `WORLD_TABS` or `WORLD_OBJECT_TABS` (World editor); do not write a new click/keyboard handler. Keep application state, saving, board access and formula application in feature callbacks. Component construction must not silently save an initial value over persisted state.
+To add a tab, add panel markup and an entry in `EDITOR_TABS` or `READOUT_TABS` (Simulator), `WORLD_TABS` or `WORLD_OBJECT_TABS` (Map editor); do not write a new click/keyboard handler. Keep application state, saving, board access and formula application in feature callbacks. Component construction must not silently save an initial value over persisted state.
 
 ## Verify and publish
 
@@ -104,19 +104,21 @@ Run `node tools/test_chat_design.cjs` for Markdown safety, design equations, mod
 
 ## Selected-drone UI
 
-The top dropdown and viewport selection bind both sidebars to one drone. Add airframe creates another instance. Use the same native controls and HUD for every instance; the design HUD retains its transparent flight-HUD styling. Selection rebuilds controls that capture drone-local objects and restores per-drone drafts/undo/chat context. Shared world/view controls remain shared. Ownership and callback rules are in [multi-drone architecture](multi-drone.md).
+The top dropdown and viewport selection bind both sidebars to one drone. Add airframe creates another instance. Use the same native controls and HUD for every instance; the design HUD retains its transparent flight-HUD styling. Selection rebuilds controls that capture drone-local objects and restores per-drone drafts/undo/chat context. Shared map/view controls remain shared. Ownership and callback rules are in [multi-drone architecture](multi-drone.md).
 
 ## Checkpoint and rollback
 
 The complete pre-refactor state is commit `53cf25c`, tagged `ui-before-refactor-2026-10-06`. The refactor is on `codex/ui-components`. Compare with `git diff ui-before-refactor-2026-10-06..codex/ui-components`. With a clean checkout, switching to the tag restores the original version in detached HEAD; switching back to `codex/ui-components` restores this version. Preserve subsequent local work before switching. Avoid a hard reset as a rollback shortcut.
 
-With no drone selected both drone sidebars hide and the canvas expands. The views (Simulator, FC lab, World editor) are tabs in the top bar, and a toolbar holds only what its view uses: starting a world is in the World editor's (`.world-tool`), the drone's tools in the Simulator's. The readout tabs are Flight, Health and Control, with flight targets in Control. Hover shows a craft outline/name, and an empty canvas click deselects. The existing transparent HUD is retained.
+With no drone selected both drone sidebars hide and the canvas expands. The views (Simulator, FC lab, Map editor) are tabs in the top bar, each with an icon and a name. The top row (`.shared-header`) is the same in every view and nothing in it moves between them: the logo and the views, the simulation's controls (`.sim-ctl`) in the middle, the drone, Console and Stop motors. Below 1360 px the drone goes to the row under it, below 900 px the simulation's controls do too. The second row has the design and the map, in the Simulator only. The build number is in the logo's own spot (`.logo-spot`, `.logo-build`) for a second as the page opens, then in its tooltip. `js/ui-mode.js` picks the phone or full layout in the page's head, so the bar doesn't move as the page opens. The readout tabs are Flight, Health, Control and Environment, with flight targets in Control. Hover shows a craft outline/name, and an empty canvas click deselects. The existing transparent HUD is retained.
 
-## World editor
+## Map editor
 
-The World editor uses the Simulator's dock. `makeDock` (`js/dock.js`) keeps one *space* per view: its tabs, panels, floating view and widths, under its own localStorage key. `UI_PANELS.space('sim' | 'world')` puts one on screen; `UI_PANELS.select(key)` works for a tab of either.
+The word is *map* everywhere a person reads (`tools/test_ui_words.js` checks it); `world` is only the code's name for it, in ids, classes, file names and saved data.
 
-The left panel is about the world: Objects (add, list, select), Environment (wind, air, light and ground, effects on drones, fields), Seeds (current and saved) and Map (save, file, start over). The right panel is about the selected object: Transform (name, position, rotation, size), Collision (solid shape, boxes) and Animation (motion, preview, activation, sounds). What acts on the view itself (Move & rotate, Scale, Frame, Solid shape) is in the bar over it. Section headings are static markup and only their bodies (`.world-body`) are filled by script, so pins and the section row keep working. Opening Collision shows the solid shape; leaving Animation closes the animation editor.
+The Map editor uses the Simulator's dock. `makeDock` (`js/dock.js`) keeps one *space* per view: its tabs, panels, floating view and widths, under its own localStorage key. `UI_PANELS.space('sim' | 'world')` puts one on screen; `UI_PANELS.select(key)` works for a tab of either. Tabs of two spaces can name the same pane: Environment is one pane, `#paneWorldEnvironment`, in the panel of the view on screen (`environment` in the Simulator, `world-environment` in the Map editor).
+
+The left panel is about maps: Map (the list with New… and Import…; the open map's name, Save, Save as…, Export… and Reset map), Objects (add, list, select), Environment (wind, air, light and ground, effects on drones, fields) and Seeds (current and saved). Maps and objects share one list (`worldListRender`): a tag, a name, a one-line summary, × at the end, the open or selected one marked. The right panel is about the selected object: Transform (name, position, rotation, size), Collision (solid shape, boxes) and Animation (motion, preview, activation, sounds). What acts on the view itself (Move & rotate, Scale, Frame, Solid shape) is in the bar over it, beside the open map's name. Section headings are static markup and only their bodies (`.world-body`) are filled by script, so pins and the section row keep working. Opening Collision shows the solid shape; leaving Animation closes the animation editor.
 
 On one column the selected object's panel comes first and the view stays in sight above the tabs.
 
@@ -145,4 +147,4 @@ Run `node tools/test_computer_cards.cjs` for the electronics list and the bench 
 
 Received telemetry instruments (map, flight/horizon, battery trend and motors/tasks) form the first section. The command alert stays visible with its explanation folded. A keyboard-focusable Radio link card shows the link kinds and live uplink/telemetry quality bars; a native dialog holds configuration, measured values and channel readouts. Other drones retains its stable peer list/Ping and Talk/fleet-program buttons; Settings opens fleet phrase/channel and reference details. Link log and telemetry messages come last. Keep widget aging and stable log nodes intact.
 
-Ground dialog instances survive radio resets, retain focus across body refreshes and lock selected-drone ownership. Radio/peer settings are saved world configuration outside design undo, so their headers provide Close only. `node tools/test_ground_cards.cjs` checks native controls, real telemetry and peers, fleet engagement, log controls/staleness, reset/selection/reload and desktop/phone themes; `LIVE_URL` targets deployment and `TEST_SCREENSHOTS` saves previews.
+Ground dialog instances survive radio resets, retain focus across body refreshes and lock selected-drone ownership. Radio/peer settings are saved map configuration outside design undo, so their headers provide Close only. `node tools/test_ground_cards.cjs` checks native controls, real telemetry and peers, fleet engagement, log controls/staleness, reset/selection/reload and desktop/phone themes; `LIVE_URL` targets deployment and `TEST_SCREENSHOTS` saves previews.

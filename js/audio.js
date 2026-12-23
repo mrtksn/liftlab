@@ -172,7 +172,7 @@ function setSound(on) {
   snd.on = !!on;
   if (snd.on) { sndStart(); sndResetScope(); }
   else if (snd.ctx) { worldSoundSilence(); snd.previewMaster.gain.setTargetAtTime(0,snd.ctx.currentTime,.03); snd.master.gain.setTargetAtTime(0, snd.ctx.currentTime, 0.03); setTimeout(() => { if (!snd.on && snd.ctx) snd.ctx.suspend(); }, 200); }
-  const b = $('#tSound'); b.setAttribute('aria-pressed', String(snd.on)); b.classList.toggle('on', snd.on); b.title = snd.on ? 'Sound is on: click to mute (M)' : 'Sound is off: turn it on to hear drone and world sounds (M)';
+  const b = $('#tSound'); b.setAttribute('aria-pressed', String(snd.on)); b.classList.toggle('on', snd.on); b.title = snd.on ? 'Sound is on: click to mute (M)' : 'Sound is off: turn it on to hear the drones and the map (M)';
 }
 $('#tSound').addEventListener('click', () => setSound(!snd.on));
 window.addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !typingIn(e.target) && !document.querySelector('dialog[open]')) setSound(!snd.on); });

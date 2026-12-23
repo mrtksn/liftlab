@@ -214,7 +214,7 @@ function sensorModelForm(t) {
   })));
   const fl = UI.input({ type: 'text', id: 'tlib-fields', value: fields.join(', '), placeholder: 'humidity, gas', spellcheck: 'false' });
   fl.addEventListener('change', () => setProbes(L => [...L.filter(x => !x.startsWith('field:')), ...fl.value.split(/[,\s]+/).filter(Boolean).map(f => 'field:' + f)]));
-  out.push(UI.field({ label: 'World fields it reads' }, fl));
+  out.push(UI.field({ label: 'Map fields it reads' }, fl));
   if (dev) {
     const outs = Object.entries(t.outputs || {}), setOut = fn => typeSet(d => { const L = Object.entries(d.outputs || {}); fn(L); d.outputs = Object.fromEntries(L); });
     const rows = outs.map(([k, o], i) => {

@@ -37,7 +37,7 @@ try{
  await page.waitForFunction(()=>fleet.ready && brt.ready);
  await page.evaluate(()=>{applyTerrain('open',1);running=true;renderRun();});
  await page.locator('#viewWorld').click();await page.waitForTimeout(150);
- assert(await page.evaluate(()=>wedit.on&&!running&&!$('#worldEditBar').hidden&&$('#terrainSel').closest('.bar')&&$('#terrainSel').offsetParent!==null&&!$('#worldSide').hidden&&!$('#worldObject').hidden),'World editor did not pause with its panels and the maps in the top bar');
+ assert(await page.evaluate(()=>wedit.on&&!running&&!$('#worldEditBar').hidden&&$('#terrainSel').offsetParent===null&&$('#mapList').offsetParent!==null&&!$('#worldSide').hidden&&!$('#worldObject').hidden),'Map editor did not pause with its panels and the maps in the top bar');
 
  // A Y-up GLB stands up: its 3 m along Y becomes its height.
  await page.evaluate(()=>{cam.target.set(4,0,0);});
@@ -122,24 +122,35 @@ try{
  await page.waitForFunction(()=>maps.ready);
  await page.locator('#viewWorld').click();
  await page.evaluate(()=>{envr.wind=20;envr.pressure=60000;worldSeeds.noise=7654321;for(const d of fleet.drones)Object.assign(d.state.setpoint,{x:20,y:20,z:2});syncSp();});
- await page.locator('#tabWorldMap').click();await page.locator('#mapName').fill('My flight map');await page.locator('#mapSave').click();
+ await page.locator('#tabWorldMap').click();assert(await page.evaluate(()=>$('#mapSave').disabled&&$('#mapName').disabled&&$('#mapState').textContent==='not saved'),'A built-in map can be saved over');
+ await page.locator('#mapSaveAs').click();await page.locator('#mapSaveName').fill('My flight map');await page.locator('#mapSaveForm button[type=submit]').click();
  await page.waitForFunction(()=>maps.list.length===1&&!maps.busy);
  const mapId=await page.evaluate(()=>maps.current),snapshot=await page.evaluate(()=>mapSnapshot());
  const drones=await page.evaluate(()=>({selected:fleet.selected?.id||null,running,designs:fleet.drones.map(d=>withDrone(d,designSnap)),targets:fleet.drones.map(d=>({...d.state.setpoint}))}));
  assert(await page.evaluate(id=>$('#terrainSel').value===id&&maps.list[0].files.length===3,mapId),'Saved map not available or model files missing');
  const downloadEvent=page.waitForEvent('download');await page.locator('#mapExport').click();const download=await downloadEvent;
- const portable=fs.readFileSync(await download.path()),document=JSON.parse(portable);
+ const portable=fs.readFileSync(await download.path()),document=JSON.parse(portable),portableKind=document.world.map.kind;
  assert(document.format==='liftlab-map'&&document.version===1&&document.files.length===3,'Portable export missing original models');
  assert(Buffer.from(document.files.find(f=>f.name==='tower.glb').files[0].data,'base64').equals(glbBox(1,3,1)),'Export changed original GLB bytes');
- await page.selectOption('#terrainSel','open');await page.waitForFunction(()=>!maps.busy&&worldObjects.list.length===0);
+ assert(await page.evaluate(()=>!mapChanged()),'A map just saved counts as changed');
+ await page.locator('[data-map=open]').click();await page.waitForFunction(()=>!maps.busy&&worldObjects.list.length===0);
  await page.evaluate(async()=>{for(const f of [...worldObjects.files.values()]){await worldFileDelete(f.id);}worldObjects.files.clear();});
- await page.selectOption('#terrainSel',mapId);await page.waitForFunction(()=>!maps.busy&&worldObjects.list.length===3&&worldObjects.list.every(o=>o.base&&!o.loading));
+ await page.locator('[data-map="'+mapId+'"]').click();await page.waitForFunction(()=>!maps.busy&&worldObjects.list.length===3&&worldObjects.list.every(o=>o.base&&!o.loading));
  assert.deepStrictEqual(await page.evaluate(()=>mapSnapshot()),snapshot,'Saved map did not restore layout/objects/seeds/environment');
  assert.deepStrictEqual(await page.evaluate(()=>({selected:fleet.selected?.id||null,running,designs:fleet.drones.map(d=>withDrone(d,designSnap)),targets:fleet.drones.map(d=>({...d.state.setpoint}))})),drones,'Map switch replaced drone settings or pause/selection');
  await page.locator('#mapSave').click();await page.waitForFunction(()=>!maps.busy);
  assert(await page.evaluate(()=>maps.list.length===1),'Saving current map under its name should update it');
- await page.locator('#mapName').fill('Second map');await page.locator('#mapSave').click();await page.waitForFunction(()=>!maps.busy);
- assert(await page.evaluate(()=>maps.list.length===2),'A new name should save a separate map');
+ await page.locator('#mapSaveAs').click();await page.locator('#mapSaveName').fill('Second');await page.locator('#mapSaveForm button[type=submit]').click();await page.waitForFunction(()=>!maps.busy);
+ assert(await page.evaluate(()=>maps.list.length===2),'Save as should keep a separate map');
+ // Its name changes in place, to one no other map has; leaving it with changes asks first; Reset takes them back.
+ await page.locator('#mapName').fill('My flight map');await page.locator('#mapName').press('Enter');
+ assert(await page.evaluate(()=>maps.list.length===2&&mapCurrent().name==='My flight map (2)'),'Renaming took another map\'s name');
+ await page.locator('#mapName').fill('Second map');await page.locator('#mapName').press('Enter');
+ await page.evaluate(()=>{createWorldBox([4,4,0],[1,1,1]);worldEditRender();});await page.waitForFunction(()=>$('#mapState').textContent==='unsaved changes');
+ await page.locator('[data-map=parkour]').click();await page.locator('#saveAsk button[value=cancel]').click();
+ assert(await page.evaluate(()=>mapTitle()==='Second map'&&worldObjects.list.length===4&&$('#mapList [aria-current]').dataset.map===maps.current),'Cancel did not keep the open map');
+ await page.locator('#mapReset').click();await page.waitForFunction(()=>!maps.busy&&worldObjects.list.length===3&&worldObjects.list.every(o=>o.base&&!o.loading));
+ assert(await page.evaluate(()=>!mapChanged()&&mapTitle()==='Second map'),'Reset did not bring back the saved map');
  await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>fleet.ready&&maps.ready&&worldObjects.list.every(o=>o.base&&!o.loading));
  assert(await page.evaluate(()=>maps.list.length===2&&$('#terrainSel').value===maps.current&&$('#mapName').value==='Second map'),'Map library/current choice not kept after reload');
  console.log('Maps: save/update/copy, selector, model retention, fleet preservation and reload');
@@ -165,10 +176,10 @@ try{
  }
  await cold.reload({waitUntil:'networkidle'});await cold.waitForFunction(()=>fleet.ready&&maps.ready&&worldObjects.list.length===3&&worldObjects.list.every(o=>o.base&&!o.loading));
  assert(await cold.evaluate(()=>maps.list.length===1&&$('#terrainSel').value===maps.current),'Imported map not saved for reload');
- await cold.locator('#tabWorldMap').click();await cold.locator('#mapDelete').click();await cold.waitForFunction(()=>!maps.busy&&maps.list.length===0);
- assert.strictEqual(await cold.evaluate(()=>JSON.stringify(mapSnapshot())),unchanged,'Deleting a saved map changed the active world');
+ await cold.locator('#tabWorldMap').click();await cold.locator('#mapList [aria-label^=Delete]').click();await cold.waitForFunction(()=>!maps.busy&&maps.list.length===0);
+ assert(await cold.evaluate(kind=>!worldObjects.list.length&&terrain.kind===kind&&!maps.current&&$('#mapState').textContent==='built in',portableKind),'Deleting the open map left it open');
  await cold.setViewportSize({width:390,height:844});await cold.evaluate(()=>{document.documentElement.classList.add('phone');$('.bar').classList.add('open');});
- assert(await cold.evaluate(()=>$('#terrainSel').offsetParent!==null&&document.documentElement.scrollWidth<=innerWidth+1),'Phone map selector hidden or overflowing');
+ assert(await cold.evaluate(()=>$('#mapList').offsetParent!==null&&document.documentElement.scrollWidth<=innerWidth+1),'Phone map list hidden or overflowing');
  await cold.screenshot({path:'/tmp/liftlab-maps-phone.png'});
  await page.screenshot({path:'/tmp/liftlab-maps-desktop.png'});
  await fresh.close();
@@ -210,7 +221,7 @@ try{
  await page.evaluate(async()=>{for(const o of worldObjects.list){worldObjects.files.delete(o.fileId);await worldFileDelete(o.fileId);}worldObjectsRestore(worldObjectsSnapshot());});
  await page.waitForFunction(()=>worldObjects.list.every(o=>!o.loading));
  assert(await page.evaluate(()=>worldObjects.list.every(o=>o.missing&&!o.base&&o.g.children[0].isInstancedMesh)),'Missing files should draw the solid shape');
- await page.evaluate(()=>{if(!worldTabSet(true)||!worldEditOn())throw Error('The World editor is not open');});
+ await page.evaluate(()=>{if(!worldTabSet(true)||!worldEditOn())throw Error('The Map editor is not open');});
  await page.evaluate(()=>worldEditSelect(worldObjects.list[0].id));
  assert(await page.evaluate(()=>$('#worldObjYaw').disabled&&!$('#worldObjPos0').disabled&&!!$('#worldObjBody .hint.warn')),'Missing model should allow moving only, with a note');
  // Duplicate and remove.

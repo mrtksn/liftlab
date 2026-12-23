@@ -29,8 +29,8 @@ const roomNavigation = (() => {
   function refresh() {
     if (!owner || owner!==fleet.active) return;
     const run=owner.routeRun;
-    const why=!grid?'Choose a map to plan a route.':version==null?'Survey coordinates need World alignment before flight.':
-      version!==roomWorldVersion() || radius!==routeRadius()?'Reload the snapshot after World or clearance changes.':flyToUnavailable();
+    const why=!grid?'Choose a map to plan a route.':version==null?'A survey file has coordinates of its own: preview and export only.':
+      version!==roomWorldVersion() || radius!==routeRadius()?'This map or the clearance changed: choose Use this map again.':flyToUnavailable();
     get('Fly').disabled=!!run || !route || !!why;
     get('Stop').disabled=!run;
     get('Here').disabled=version==null || !!run;
@@ -99,7 +99,7 @@ const roomNavigation = (() => {
     endFlyTo('Map unavailable.'); grid=planner=route=null; points=[]; refresh();
     get('Panel').hidden=true;get('Source').textContent='';say(e.message);
   }
-  get('World').onclick=()=>{try {load(worldGrid(S.p),'World');} catch(e){error(e);}};
+  get('Use').onclick=()=>{try {load(worldGrid(S.p),'This map');} catch(e){error(e);}};
   get('Open').onclick=()=>get('File').click();
   get('File').onchange=async e=>{
     const file=e.target.files[0]; if (!file) return;
@@ -115,7 +115,7 @@ const roomNavigation = (() => {
   get('Clear').onclick=clear;
   get('Here').onclick=()=>{
     const i=routeCell(grid,S.p);
-    if (i<0) return say('The drone is outside the map: choose Use World again.');
+    if (i<0) return say('The drone is outside the map: choose Use this map again.');
     if (brt.rt?.pi && flyShow(brt.rt,'phase')===4) return say(flyToUnavailable());
     if (!planner.free[i]) return say('Too close to start here: a route needs '+(radius+trackingMargin).toFixed(2)+' m clear on every side, the floor too.');
     clear();slice.value=planner.xyz(i)[2];pick(i);

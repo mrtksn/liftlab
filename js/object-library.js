@@ -52,11 +52,11 @@ function objectLibraryOpen(context) {
   const status=el('p',{class:'hint',role:'status'}),list=el('div',{class:'object-library-list'});
   const render=()=>list.replaceChildren(...objectLibrary.list.map(asset=>el('div',{class:'object-library-entry'},
     el('div',{},el('strong',{text:asset.name}),el('p',{class:'hint',text:asset.rawSize.map(v=>(v*asset.scale).toFixed(3)).join(' × ')+' m · shared model'})),
-    el('div',{class:'hrow'},UI.button({class:'btn primary','data-object-use':asset.id,onclick:()=>{dlg.close();objectUseStart(asset,context);}},context==='world'?'Place in world':'Use on drone'),
+    el('div',{class:'hrow'},UI.button({class:'btn primary','data-object-use':asset.id,onclick:()=>{dlg.close();objectUseStart(asset,context);}},context==='world'?'Place on the map':'Use on drone'),
       UI.button({class:'btn sm','data-object-edit':asset.id,onclick:()=>{dlg.close();objectAssetEdit(asset,context);}},'Import settings'),
       UI.button({class:'btn icon','aria-label':'Remove library object '+asset.name,onclick:async()=>{try{await objectLibraryDb('readwrite',s=>s.put({id:asset.id,deleted:true}));objectLibrary.list=objectLibrary.list.filter(a=>a!==asset);objectLibrary.deleted.add(asset.id);try{localStorage.setItem('liftlab-object-library-removed',JSON.stringify([...objectLibrary.deleted]));}catch(_){}render();}catch(e){status.textContent='Could not remove entry: '+e.message;}}},'×')))));
   dlg.append(el('div',{class:'dialog-toolbar'},el('h2',{id:'objectLibraryTitle',text:'Object library'}),UI.button({class:'btn',onclick:()=>dlg.close()},'Close')),
-    el('p',{class:'hint',text:'Import a model once, then place independent copies in the world or on a drone. Removing a library entry keeps existing copies and their files.'}),
+    el('p',{class:'hint',text:'Import a model once, then place independent copies on the map or on a drone. Removing a library entry keeps existing copies and their files.'}),
     UI.button({class:'btn primary',id:'objectLibraryImport',onclick:()=>{dlg.close();$('#partModelFile').click();}},'Import 3D object…'),list,status);
   if(!objectLibrary.list.length)status.textContent='Your imported objects will appear here.';
   document.body.append(dlg);render();dlg.showModal();
@@ -110,16 +110,16 @@ function objectImportFields(panel,c) {
   const up=UI.select({id:'objectImportUp'},el('option',{value:'y',text:'Y up'}),el('option',{value:'z',text:'Z up'}));up.value=c.model.up;
   up.addEventListener('change',async()=>{if(partImport.busy)return;const generation=partImport.generation;partImport.busy=true;
     try{c.model.up=up.value;const base=await partModelBase(c);if(generation!==partImport.generation)return;const bounds=new THREE.Box3().setFromObject(base),v=new THREE.Vector3();bounds.getSize(v);c.model.rawSize=v.toArray();partSolidifyDraft(c,base);partDraftRefresh();objectPreviewFrame(c);size.refresh();}catch(e){$('#objectImportSay').textContent=e.message;}finally{if(generation===partImport.generation)partImport.busy=false;}});
-  panel.append(el('p',{class:'hint',text:partImport.hints?.newWorld?'Check the world name, orientation and size. '+(partImport.hints.start?'Flights start on the clearest part of its floor.':'This scan will be centered in its own world.'):'Set the model name, file units, orientation and default size. Physical properties and collision geometry belong to each copy when you use it.'}),
-    UI.field({label:partImport.hints?.newWorld?'World name':'Name'},name),UI.field({label:'File units'},units),UI.field({label:'Up in file'},up),size.node,el('p',{id:'partImportDims',class:'hint'}),
-    el('p',{id:'objectImportSay',role:'status',class:'hint'}),UI.button({class:'btn primary',id:'objectImportSave',onclick:objectImportSave},partImport.hints?.newWorld?'Create world':'Save to object library'));
+  panel.append(el('p',{class:'hint',text:partImport.hints?.newMap?'Check the map name, orientation and size. '+(partImport.hints.start?'Flights start on the clearest part of its floor.':'This scan will be centered on a map of its own.'):'Set the model name, file units, orientation and default size. Physical properties and collision geometry belong to each copy when you use it.'}),
+    UI.field({label:partImport.hints?.newMap?'Map name':'Name'},name),UI.field({label:'File units'},units),UI.field({label:'Up in file'},up),size.node,el('p',{id:'partImportDims',class:'hint'}),
+    el('p',{id:'objectImportSay',role:'status',class:'hint'}),UI.button({class:'btn primary',id:'objectImportSave',onclick:objectImportSave},partImport.hints?.newMap?'Create map':'Save to object library'));
 }
 async function objectImportSave() {
   if(partImport.busy||!partImport.draft)return;const c=partImport.draft,generation=partImport.generation,context=partImport.context;
   partImport.busy=true;$('#objectImportSave').disabled=true;
-  try {if(partImport.hints?.newWorld){await createSurveyWorld(c,generation);return;}
+  try {if(partImport.hints?.newMap){if(!await createSurveyMap(c,generation)&&generation===partImport.generation){partImport.busy=false;$('#objectImportSave').disabled=false;}return;}
     const old=partImport.asset,asset={...old,...objectAsset(c)};if(partImport.hints?.worldCollision)asset.worldCollision=partImport.hints.worldCollision;await objectLibraryKeep(asset,worldObjects.files.get(c.model.fileId));if(generation!==partImport.generation)return;
-    // Library changes do not alter copies already placed in the world or on drones.
+    // Library changes do not alter copies already placed on the map or on drones.
     const wasEditing=partImport.wasEditing,wasRunning=partImport.wasRunning;partImportEnd();if(context==='drone'&&!wasEditing)setEditMode(false);if(context==='world')running=wasRunning;
     objectLibraryOpen(context);
   }catch(e){if(generation===partImport.generation){$('#objectImportSay').textContent=e.message;partImport.busy=false;$('#objectImportSave').disabled=false;}}
@@ -145,7 +145,7 @@ async function objectUseStart(asset,context,existing=null) {
 async function objectWorldUse(asset) {
   if(!wedit.on||wedit.busy||maps.busy||partImport.active)return;wedit.busy=true;fleet.pendingEdits++;worldEditSay('Preparing object copy…');worldEditRender();mapUiSync();
   try{const rec=worldObjects.files.get(asset.fileId)||await worldFileGet(asset.fileId);if(!rec)throw new Error('Original model file unavailable');
-    const {base,size}=standModel(await parseModel(rec),asset.up);if(!wedit.on){disposeGroup(base);throw new Error('World editing ended before placement');}const o={id:newObjId('o'),fileId:asset.fileId,name:asset.name,pos:[cam.target.x,cam.target.y,0],yaw:0,scale:asset.scale,units:asset.units,up:asset.up,detail:'medium',collision:asset.worldCollision==='mesh'?'mesh':'boxes',size,boxes:[]};
+    const {base,size}=standModel(await parseModel(rec),asset.up);if(!wedit.on){disposeGroup(base);throw new Error('Map editing ended before placement');}const o={id:newObjId('o'),fileId:asset.fileId,name:asset.name,pos:[cam.target.x,cam.target.y,0],yaw:0,scale:asset.scale,units:asset.units,up:asset.up,detail:'medium',collision:asset.worldCollision==='mesh'?'mesh':'boxes',size,boxes:[]};
     objGroup(o);showModel(o,base);try{worldObjSolidify(o);}catch(e){disposeObj(o);throw e;}worldObjects.list.push(o);worldObjectsChanged();worldEditChanged();wedit.busy=false;worldEditSay('');worldEditSelect(o.id);worldEditLookAt(o);
   }catch(e){worldEditSay('Could not place object: '+e.message);}finally{wedit.busy=false;fleet.pendingEdits--;worldEditRender();mapUiSync();}
 }

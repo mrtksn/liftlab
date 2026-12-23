@@ -943,9 +943,9 @@ function renderShown(){
     const s=document.createElement('span');s.className='shown-key';s.append(swatch('background:'+color),label);return s;}));
 }
 
-// Create world ---------------------------------------------------------------------------------
-// Inside LiftLab (its Room Survey dialog, which shares this page's origin), Create world (app.js) sends what the viewer
-// shows to LiftLab's World editor as one model: surfaces (meshes, polygons, triangles), points (landmarks, depth
+// Create LiftLab map ---------------------------------------------------------------------------
+// Inside LiftLab (its Room Survey dialog, which shares this page's origin), Create LiftLab map (app.js) sends what the viewer
+// shows to LiftLab's Map editor as one model: surfaces (meshes, polygons, triangles), points (landmarks, depth
 // points, splat centres, with their colours) and paths (camera paths). It goes as the view shows it: the map's
 // levelling plus the level set by hand, Z up, with the walk's camera positions so LiftLab can face each
 // triangle toward the side the camera saw. A map without a scale sends an output's own estimate when one has it
@@ -983,7 +983,7 @@ function viewerScenePayload(){
 // Resolves to LiftLab's answer {ok, text}.
 function sendWorld(){
   const host=liftlabWindow();
-  if(!host)return Promise.resolve({ok:false,text:'Open Room Survey from LiftLab to create a world.'});
+  if(!host)return Promise.resolve({ok:false,text:'Open Room Survey from LiftLab to create a map.'});
   return new Promise(resolve=>{
     const id=String(Date.now())+Math.random();
     const reply=({source,data})=>{

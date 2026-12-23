@@ -1,8 +1,9 @@
 'use strict';
-// The World editor: a tab beside Simulator and FC lab (the View tabs: fc-lab-host.js viewTabs). It has the Simulator's
-// layout, the 3D view between two panels of tabs (dock.js), with the world's tabs in them in place of the drone's
-// (ui-shell.js): the world on the left (Objects, Environment, Seeds, Map), the selected object on the right (Transform,
-// Collision, Animation). The toolbar picks the world; the bar over the view has the tools that work in it.
+// The Map editor: a tab beside Simulator and FC lab (the View tabs: fc-lab-host.js viewTabs). It has the Simulator's
+// layout, the 3D view between two panels of tabs (dock.js), with the map's tabs in them in place of the drone's
+// (ui-shell.js): the map on the left (Map: maps.js, Objects, Environment, Seeds), the selected object on the right
+// (Transform, Collision, Animation). The bar over the view names the open map and has the tools that work in the view.
+// (In the code the map is still `world`: its ids, classes and saved data would only break by following the name.)
 // The simulation pauses while you edit (as in the drone's edit mode); Run lets it carry on here, to try the wind, say,
 // with the objects held still, and leaving the tab carries on where it was.
 // The objects are picked and moved with the drone editor's handles: arrows move along one axis, squares
@@ -11,7 +12,7 @@
 // file (world-objects.js), which is made solid as it's placed. Turning an object, resizing it or changing its
 // detail makes it solid again; moving it just carries its solid shape along.
 
-// tab: the World editor is open; drone: the one selected before, back when it closes; cams: where the camera was, there
+// tab: the Map editor is open; drone: the one selected before, back when it closes; cams: where the camera was, there
 // and here; on: its objects can be edited (the tab is open and the simulation waits); showSolid: the selected object's
 // solid shape is drawn (the bar's button; always at first in the Collision tab: solidTab, and solidWas for after it)
 const wedit = { tab: false, drone: null, cams: {}, on: false, sel: null, hover: null, wasRunning: false, changed: false, tool:"move", showSolid:false, solidTab:false, solidWas:false, busy: false, say: '' };
@@ -159,7 +160,7 @@ function worldEntries(){
   const dims=size=>size.map(v=>v.toFixed(2)).join(' × ')+' m',at=p=>'('+p.map(v=>+v.toFixed(1)||0).join(', ')+')';
   const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'}),sort=list=>list.sort((a,b)=>collator.compare(a.name+a.sum,b.name+b.sum));
   return {
-    own:sort(worldObjects.list.map(o=>({id:o.id,name:o.name,tag:o.cityKey?'City':o.primitiveBox?'Box':'Model',
+    own:sort(worldObjects.list.map(o=>({id:o.id,del:{label:'Remove '+o.name,title:'Remove',run:()=>worldEditRemove(worldObj(o.id))},name:o.name,tag:o.cityKey?'City':o.primitiveBox?'Box':'Model',
       sum:dims(o.size.map(v=>v*o.scale))+' · '+at(o.pos)+(o.animation?' · animated':'')}))),
     city:sort(terrain.city.map(b=>({id:'city:'+b.cityKey,block:b,tag:'City',name:(b.what||'Block').replace(/^an? /,'').replace(/^./,c=>c.toUpperCase()),
       sum:dims(sub(b.hi,b.lo))+' · '+at(b.lo.map((v,i)=>(v+b.hi[i])/2))}))),
@@ -172,14 +173,15 @@ function worldEntryPick(e){
   worldEditLookAt(worldObj(id));
   if(e.block)document.querySelector(`#worldObjList [data-world-object="${CSS.escape(id)}"]`)?.focus({preventScroll:true});   // (its row moved up there)
 }
-// One list, built again only when something in it changed. A long one can be filtered.
-function worldListRender(box,entries,what){
-  const sig=JSON.stringify([wedit.on,wedit.sel,entries.map(e=>[e.id,e.tag,e.name,e.sum])]);
+// One list, of objects or of maps (maps.js), built again only when something in it changed. A long one can be filtered.
+// entries: {id, attrs, tag, name, sum, on: the one selected, off: can't be used now, pick(), del: {label, title, run()}?}
+function worldListRender(box,entries,what,hint='Filter by name or position'){
+  const sig=JSON.stringify(entries.map(e=>[e.id,e.tag,e.name,e.sum,e.on,e.off]));
   if(box._sig===sig)return;
   box._sig=sig;
   let find=box.querySelector('input'),list=box.querySelector('.complist'),none=box.querySelector('.hint');
   if(!list){
-    find=UI.input({type:'search',placeholder:'Filter by name or position','aria-label':'Filter '+what});
+    find=UI.input({type:'search',placeholder:hint,'aria-label':'Filter '+what});
     find.oninput=()=>filter();
     list=el('div',{class:'complist',role:'group','aria-label':what});none=worldHint('No match.');
     box.replaceChildren(find,list,none);
@@ -191,11 +193,10 @@ function worldListRender(box,entries,what){
   };
   find.hidden=entries.length<=10;find.oninput=filter;
   list.replaceChildren(...entries.map(e=>{
-    const on=e.id===wedit.sel;
-    const head=UI.button({class:'comp-head','data-world-object':e.id,'data-focus-key':'wobj-'+e.id,'aria-current':on?'true':null,disabled:!wedit.on||undefined,title:e.name+' · '+e.sum,onclick:()=>worldEntryPick(e)},
+    const head=UI.button({class:'comp-head',...e.attrs,'data-focus-key':'wobj-'+e.id,'aria-current':e.on?'true':null,disabled:e.off||undefined,title:e.name+' · '+e.sum,onclick:e.pick},
       el('span',{class:'tag ui-tag',text:e.tag}),el('span',{class:'comp-name',text:e.name}),el('span',{class:'comp-sum',text:e.sum}));
-    const del=e.block?null:UI.button({class:'icon-btn','aria-label':'Remove '+e.name,title:'Remove',text:'×','data-focus-key':'wdel-'+e.id,disabled:!wedit.on||undefined,onclick:()=>worldEditRemove(worldObj(e.id))});
-    return UI.card({class:'comp'+(on?' sel':''),'data-find':(e.name+' '+e.sum).toLowerCase()},el('div',{class:'comp-top'},head,del));
+    const del=e.del?UI.button({class:'icon-btn','aria-label':e.del.label,title:e.del.title,text:'×','data-focus-key':'wdel-'+e.id,disabled:e.off||undefined,onclick:e.del.run}):null;
+    return UI.card({class:'comp'+(e.on?' sel':''),'data-find':(e.name+' '+e.sum).toLowerCase()},el('div',{class:'comp-top'},head,del));
   }));
   filter();
 }
@@ -206,6 +207,7 @@ function worldObjectsRender(){
   $('#worldObjImport').textContent=wedit.busy?'Reading…':'Import…';
   $('#worldObjCount').textContent=own.length||'';$('#worldCityCount').textContent=city.length||'';
   $('#worldObjEmpty').hidden=own.length>0;$('#worldObjList').hidden=!own.length;$('#worldCitySec').hidden=!city.length;
+  for(const e of [...own,...city])Object.assign(e,{attrs:{'data-world-object':e.id},on:e.id===wedit.sel,off:!wedit.on,pick:()=>worldEntryPick(e)});
   const was=$('#worldObjList')._sel;$('#worldObjList')._sel=wedit.sel;
   worldListRender($('#worldObjList'),own,'Objects');worldListRender($('#worldCityList'),city,'City blocks');
   if(wedit.sel&&wedit.sel!==was&&!wedit.fromList)worldRowReveal();
@@ -219,7 +221,7 @@ function worldRowReveal(){
   if(above<0)panel.scrollTop+=above;else if(below>0)panel.scrollTop+=below;
 }
 function worldEditRemove(o){
-  if(!o||!confirm(o.cityKey?`Restore the original city block and discard edits to ${o.name}?`:`Remove ${o.name} from the world?`))return;
+  if(!o||!confirm(o.cityKey?`Restore the original city block and discard edits to ${o.name}?`:`Remove ${o.name} from the map?`))return;
   const sel=wedit.sel;
   if(worldMotionEditor.id===o.id)worldMotionClose();
   worldObjRemove(o);worldEditChanged();
@@ -298,7 +300,7 @@ function worldCollisionRender(o){
   select.value=String(i);
   select.onchange=()=>{wedit.boxIndex=+select.value;wedit.showSolid=true;worldEditSolidShown(o);worldEditRender();};
   actions.append(button('Remove box',()=>change(o.boxes.filter((_,j)=>i!==j),i-1,false)));
-  rows.push(worldHint('Click a box in the view to select it. Centre is relative to the object, along the world\'s X, Y and Z.'),select,worldAxes());
+  rows.push(worldHint('Click a box in the view to select it. Centre is relative to the object, along the map\'s X, Y and Z.'),select,worldAxes());
   for(const size of [false,true]){
     const label=size?'Size':'Centre';
     const fields=b.lo.map((lo,k)=>{
@@ -317,7 +319,7 @@ function worldCollisionRender(o){
     rows.push(worldRow(label,...fields,worldUnit('m')));
   }
   rows.push(actions);
-  if(o.boxRefs)rows.push(worldHint('Custom boxes stay aligned with world axes. Generating again replaces manual edits.'));
+  if(o.boxRefs)rows.push(worldHint('Custom boxes stay aligned with the map\'s axes. Generating again replaces manual edits.'));
   worldFill('worldBoxBody',rows);
 }
 
@@ -342,7 +344,7 @@ function worldTransformRender(o){
     ...notes.map(t => el('p', { class: 'hint warn', text: t })),
     el('div', { class: 'hrow' },
       UI.button({ class: 'btn sm', title: 'Another one beside it', onclick: () => { const c = worldObjDuplicate(o); worldEditChanged(); worldEditSelect(c.id); } }, 'Duplicate'),
-      UI.button({ class: 'btn sm', id: 'worldObjRemove', title: 'Take it out of the world', onclick: () => worldEditRemove(o) }, 'Remove'))]);
+      UI.button({ class: 'btn sm', id: 'worldObjRemove', title: 'Take it off the map', onclick: () => worldEditRemove(o) }, 'Remove'))]);
 
   const at = [0, 1, 2].map(i => num('worldObjPos' + i, 'XYZ'[i] + ' position in metres', f2(o.pos[i]), moveStep(false), v => { o.pos[i] = clamp(v, -5000, 5000); worldEditMoved(o); }));
   const turn = num('worldObjYaw', 'Turn in degrees', Math.round(o.yaw * 10) / 10, 5, v => { const centre=editorPivot(o);o.yaw = ((v % 360) + 540) % 360 - 180; rotateAroundCentre(o,centre);worldObjSolidify(o); worldEditSolidShown(o); }, { disabled: !can || undefined });

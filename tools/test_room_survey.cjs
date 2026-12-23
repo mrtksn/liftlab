@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // Room Survey → World: a surface the survey page posts from LiftLab's Room Survey dialog becomes an object library
-// import in the World editor (js/room-survey.js), faces turned toward the walk, and placed copies collide with it.
+// import in the Map editor (js/room-survey.js), faces turned toward the walk, and placed copies collide with it.
 const assert=require('assert');
 const {serve,launch,flying}=require('./browser.cjs');
 const types={'.js':'application/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.wasm':'application/wasm'};
@@ -30,12 +30,12 @@ try{
   await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&objectLibrary.ready);
 
-  await page.click('#viewWorld');await page.click('#newWorld');
+  await page.click('#viewWorld');await page.click('#newMap');
   await page.setInputFiles('#surveyFile',{name:'survey.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
     format:'liftlab-room-survey-v1',run:'file test',units:'m',points:room.points,poses:room.viewpoints.map(xyz=>({xyz}))
   }))});
   await page.waitForSelector('#objectImportSave');
-  assert.strictEqual(await page.textContent('#objectImportSave'),'Create world');
+  assert.strictEqual(await page.textContent('#objectImportSave'),'Create map');
   await page.click('#partImportCancel');
   assert(await page.evaluate(()=>!maps.current&&worldObjects.list.length===0));
   await page.evaluate(()=>worldTabSet(false));
@@ -62,7 +62,7 @@ try{
   let r=await page.evaluate(()=>{const c=partImport.draft;return {world:wedit.on,selected:!!fleet.selected,context:partImport.context,up:c.model.up,units:c.model.units,
     size:c.model.rawSize.map(v=>v*c.model.scale),say:$('#objectImportSay').textContent,name:c.name,dlg:$('#surveyDlg').open,
     obj:new TextDecoder().decode(worldObjects.files.get(c.model.fileId).files[0].data)};});
-  assert(r.world&&!r.selected&&r.context==='world'&&!r.dlg,'opens in the World editor: '+JSON.stringify({...r,obj:''}));
+  assert(r.world&&!r.selected&&r.context==='world'&&!r.dlg,'opens in the Map editor: '+JSON.stringify({...r,obj:''}));
   assert.strictEqual(r.up,'z');assert.strictEqual(r.units,'m');
   [W,D,H].forEach((v,i)=>assert(Math.abs(r.size[i]-v)<1e-6,'size '+r.size));
   assert(/triangles, 3 points and 1 path from the survey\./.test(r.say)&&/metres/.test(r.say),r.say);
@@ -87,7 +87,7 @@ try{
   const busy=await send({...room,id:'t1b'});
   assert(!busy.ok&&/Another import or edit is open/.test(busy.text),JSON.stringify(busy));
 
-  assert.deepStrictEqual(await page.evaluate(()=>made),[],'the world is not made before Create world');
+  assert.deepStrictEqual(await page.evaluate(()=>made),[],'the map is not made before Create map');
   await page.click('#objectImportSave');
   await page.waitForFunction(()=>maps.current&&!maps.busy&&worldObjects.list[0]?.collision==='mesh');
   await page.waitForFunction(()=>made.length);
@@ -176,7 +176,11 @@ try{
   r=await page.evaluate(()=>({say:$('#objectImportSay').textContent,size:partImport.draft.model.rawSize}));
   assert(/^2,400 triangles from the survey\. Inside, the room is 6\.0 × 4\.0 × 2\.5 m;/.test(r.say),r.say);
   [6.3,4.3,2.8].forEach((v,i)=>assert(Math.abs(r.size[i]-v)<1e-5,'outer size '+r.size));
-  await page.click('#objectImportSave');
+  // (the open map's boxes were changed and not saved: it asks, and stays open on Cancel)
+  const openMap=await page.evaluate(()=>maps.current);
+  await page.click('#objectImportSave');await page.locator('#saveAsk button[value=cancel]').click();
+  await page.waitForFunction(openMap=>maps.current===openMap&&partImport.active&&!partImport.busy&&!$('#objectImportSave').disabled,openMap,{timeout:5000});
+  await page.click('#objectImportSave');await page.locator('#saveAsk button[value=discard]').click();
   await page.waitForFunction(()=>made.includes('walk-2')&&!maps.busy&&worldObjects.list[0]?.collision==='mesh'&&worldObjects.list[0].base);
   const solid=()=>page.evaluate(()=>{
     const o=worldObjects.list[0],b=terrain.boxes.find(b=>b.mesh),at=p=>!!solidAt(p,terrainNear(p,.5)),kinds={};
@@ -219,20 +223,20 @@ try{
   assert(r.p[2]<.2&&r.p[0]>-1.2&&r.p[0]<4.8&&!r.solid,JSON.stringify(r));
   await page.evaluate(()=>{fleetSelect(null);window.made=[];});
 
-  // Too many triangles for a world object: refused with the reason.
+  // Too many triangles for a map object: refused with the reason.
   const many={...room,id:'t2',polygons:Array.from({length:100001},(_,i)=>({outer:[[i,0,0],[i+1,0,0],[i,1,0]]}))};
   reply=await send(many);
   assert(!reply.ok&&/100,000/.test(reply.text),reply.text);
 
   assert(await page.evaluate(first=>maps.current!==first && maps.list.find(m=>m.id===first).name!==maps.list.find(m=>m.id===maps.current).name,first));
-  await page.click('#viewWorld');await page.click('#newWorld');
-  await page.fill('#newWorldName','Empty test');
-  await page.click('#blankWorld button');
+  await page.click('#viewWorld');await page.click('#newMap');
+  await page.fill('#newMapName','Empty test');
+  await page.click('#blankMap button');
   await page.waitForFunction(()=>!maps.busy&&worldObjects.list.length===0&&terrain.kind==='open');
   await page.reload();
   await page.waitForFunction(()=>maps.ready);
-  await page.selectOption('#terrainSel',first);
+  await page.locator('#tabWorldMap').click();await page.locator('[data-map="'+first+'"]').click();
   await page.waitForFunction(()=>!maps.busy&&worldObjects.list[0]?.collision==='mesh');
   assert.deepStrictEqual(errors,[]);
-  console.log('Room survey to World: surfaces, points and paths, orientation, doorway, mesh collision, ToF size, a closed room (kept over a reload, a route and a wall in it) and refusals passed');
+  console.log('Room survey to a map: surfaces, points and paths, orientation, doorway, mesh collision, ToF size, a closed room (kept over a reload, a route and a wall in it) and refusals passed');
 }catch(e){console.error(e);process.exitCode=1;}finally{await browser?.close();server.close();}})();

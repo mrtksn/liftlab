@@ -139,12 +139,12 @@ function model(st, p, params, dt) {
     - `motion`: `gyro` (rad/s), `acc` (m/s², specific force), with the motors' vibration;
     - `magnetic`: the field, Earth's at strength 1 plus the motors';
     - `pressure`: `alt` (m), `pa`, `wash` (m/s of prop wash);
-    - `position`: `p`, `v` in the world, `sky` (0–1);
+    - `position`: `p`, `v` on the map, `sky` (0–1);
     - `ray`: m along its −z, −1 past 50 m;
     - `flow`: `rate` (rad/s), `quality`, `range`;
     - `air`: `speed` (m/s past it), `temp` (°C), `rho`;
     - `power`: the motors' pack, `volts` and `amps`;
-  - `p.field.<name>` for each `field:<name>` in `probes`: a world field (below).
+  - `p.field.<name>` for each `field:<name>` in `probes`: a map field (below).
 - `params` are the part's settings: its type's `params` that are numbers (a switch is 0 or 1).
 - It returns its outputs. An output that isn't a finite number means no reading that time.
 
@@ -239,12 +239,12 @@ against its chip, and tools/test_drv_core.c replays what they did on the bus thr
 firmware's own C drivers, which stay), and the humidity sensor's AHT20. **+ Driver in code** in the Device library
 starts one for a device, with a chip from its outputs.
 
-### World fields
+### Map fields
 
-**World editor → Environment → Fields** lists named quantities over the world: humidity, a gas, a radio signal. Each is a number or
+**Environment → Fields** (in the Simulator or the Map editor) lists named quantities over the map: humidity, a gas, a radio signal. Each is a number or
 a formula of `x`, `y`, `z` (m) and `t` (s), such as `50 + 10 * Math.sin(t / 60)`. A sensor reads one where it is by
-listing `field:<name>` in its probes. A field the world doesn't have reads 0, and the sensor's card says so. Fields
-are the world's: they are kept with it, in map files and in recordings. A new world has `humidity` at 50 %.
+listing `field:<name>` in its probes. A field the map doesn't have reads 0, and the sensor's card says so. Fields
+are the map's: they are kept with it, in map files and in recordings. A new map has `humidity` at 50 %.
 
 ## Calibration
 

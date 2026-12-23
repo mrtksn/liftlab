@@ -1,8 +1,8 @@
 # Handheld room survey
 
-Walk a room with the camera and it becomes a 3D map, and from that a World to fly in.
+Walk a room with the camera and it becomes a 3D map, and from that a LiftLab map to fly in.
 
-Open **Room Survey.command** on the Mac: it starts the survey server, which drives the camera and does the processing. The page is the same in LiftLab (**World editor → New → Room Survey…**) and on its own at http://127.0.0.1:8779.
+Open **Room Survey.command** on the Mac: it starts the survey server, which drives the camera and does the processing. The page is the same in LiftLab (**Map editor → Map → New… → Room Survey…**) and on its own at http://127.0.0.1:8779.
 
 | Screen | For |
 | --- | --- |
@@ -19,7 +19,7 @@ Esc, or the bar's ‹, goes back one level.
    **Lost** means the picture hasn't matched the walk for 1.5 s (`follow.py`): the map will have a gap there unless you go back to the photo it shows. It misses some gaps and is sometimes slow to see it is back. On four recorded walks it was on for 95, 83, 73 and 7 % of the time that ended up unmapped, and for 3–28 % of the mapped time.
    **Mark a distance** gives the map its true size: mark one end, walk straight to the other, mark it, enter the metres. **Start on a level surface** levels it from the first two seconds, held still (needs the mount angles in Setup).
 3. **Finish**, or the camera dropping, saves the walk, and its full map builds whether or not the page is open.
-4. **Next step** says what the room still needs, in this order: its map, its surfaces, its size and level when the surfaces didn't find them, its world. The rest can be done in any order.
+4. **Next step** says what the room still needs, in this order: its map, its surfaces, its size and level when the surfaces didn't find them, its LiftLab map. The rest can be done in any order.
 
 | Result | What it is | Needs |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Each is a preset file with a `result` entry (`presets/`: label, about, order, an
 
 The timeline is green where the walk is mapped, amber where a gap was filled in between mapped photos, purple where an end was extended from the last speed. **Inspect** has the tools to check a room: Photo and depth, Gaps, Find a photo in the map, What's drawn, Numbers, and one for each kind of result shown.
 
-Walks are saved in LiftLab's `captures/room-surveys/<walk>/` (the repository root's, not inside `survey/`): the photos, `timestamps.csv` with their times on the camera's clock, the sensors' readings, `survey.json` (the map) and `walk.json` (name, level set by hand, whether its world is in LiftLab). The trash is `.trash` beside them. A failed build says why in the room and leaves the last map in place. The reprojection error under Numbers is how well the pixels fit, not how true the map is: that needs a second measured distance.
+Walks are saved in LiftLab's `captures/room-surveys/<walk>/` (the repository root's, not inside `survey/`): the photos, `timestamps.csv` with their times on the camera's clock, the sensors' readings, `survey.json` (the map) and `walk.json` (name, level set by hand, whether its LiftLab map was made). The trash is `.trash` beside them. A failed build says why in the room and leaves the last map in place. The reprojection error under Numbers is how well the pixels fit, not how true the map is: that needs a second measured distance.
 
 ## Processing pipeline
 
@@ -149,7 +149,7 @@ cd survey
 
 The server binds to loopback on port 8779. SSH authentication must already work without an interactive password prompt. Camera diagnostics are in `../captures/room-surveys/camera.log`. **Disconnect** (Setup → Camera) releases the camera.
 
-From the repository root, `python3 tools/test.py survey` runs the same tests side by side, and `python3 tools/test.py` those a change can have touched. `node tools/test_survey_page.cjs` walks the page itself in LiftLab, and `node tools/test_room_survey.cjs` a room into a World; both need Chrome.
+From the repository root, `python3 tools/test.py survey` runs the same tests side by side, and `python3 tools/test.py` those a change can have touched. `node tools/test_survey_page.cjs` walks the page itself in LiftLab, and `node tools/test_room_survey.cjs` a room into a LiftLab map; both need Chrome.
 
 To compare the same recorded frames on the two computers, run `../.venv/bin/python track_bench.py ../captures/room-surveys/<walk>` from `survey/`. This streams the first 48 downsampled grayscale frames to a temporary NumPy process over SSH. It measures the compute time of spatially distributed 7 × 7 patch matches at 160 × 120. Capture, decoding, transport, pose estimation and reconstruction are outside this timing measurement. Compare the patch counts and the 95th-percentile time with the camera interval.
 
@@ -161,17 +161,17 @@ The HCJ six-pin TOF250 probe uses the Pi Zero header I²C bus 1, with SDA on phy
 
 ## LiftLab integration
 
-In LiftLab, **World editor → New → Room Survey…** opens this page in a window of its own (`js/room-survey.js`). LiftLab serves the page itself (`survey/index.html`, from its site or a local server) and names the companion, this server, with `?companion=http://127.0.0.1:8779`; **Setup → Survey server** changes the address or opens the page in a tab. Every request the page makes goes to that address (`api.js`). Opened from the server itself, the page uses its own address. While the server isn't running the page says how to start it, and carries on by itself once it is.
+In LiftLab, **Map editor → Map → New… → Room Survey…** opens this page in a window of its own (`js/room-survey.js`). LiftLab serves the page itself (`survey/index.html`, from its site or a local server) and names the companion, this server, with `?companion=http://127.0.0.1:8779`; **Setup → Survey server** changes the address or opens the page in a tab. Every request the page makes goes to that address (`api.js`). Opened from the server itself, the page uses its own address. While the server isn't running the page says how to start it, and carries on by itself once it is.
 
-The window and the page talk in messages, both ways only between this page and its own frame: the page says it is there (`liftlab-survey-ready`: its bar replaces the window's), asks to close, and sends a room (`liftlab-survey-scene`); LiftLab passes on Esc (`liftlab-survey-back`), opens a part of Setup (`liftlab-survey-setup`), and says when the room's world exists (`liftlab-survey-made`).
+The window and the page talk in messages, both ways only between this page and its own frame: the page says it is there (`liftlab-survey-ready`: its bar replaces the window's), asks to close, and sends a room (`liftlab-survey-scene`); LiftLab passes on Esc (`liftlab-survey-back`), opens a part of Setup (`liftlab-survey-setup`), and says when the room's LiftLab map exists (`liftlab-survey-made`).
 
-**Create world.** It sends what the view shows to LiftLab's World editor as one model, building the room's surfaces first when nothing solid is shown: surfaces (the room's, the Gaussian surface mesh, depth or landmark surfaces, triangles) collide; points (landmarks, depth points, splat centres, in their colours) and paths (camera paths) are drawn. It goes as the viewer shows it, Z up: levelled by the sensors plus the level set by hand, in metres when the map has a ToF scale; otherwise at an output's own ToF estimate when it has one (the Gaussian mesh casts the paired ToF beams into itself, and the import note says how well that held on held-out beams), or at a size you set. Each triangle faces the walk (the side the camera saw, so a room shows from inside and you can look in from outside). Points far outside the room (beyond the middle 98 % of them, and well away from its surfaces and the walk) are left out, and the import says how many. Confirm **Create world** to save a separate world in the selector. Scans with surfaces collide with their triangles (**Follows model**). The room's own surfaces are solid behind as well: the shell comes with an outer box that isn't drawn, flights start on its clearest floor, and a route through it stays off everything. A world made before the surfaces were built has to be created again. A world object takes up to 100,000 triangles and 500,000 points.
+**Create LiftLab map.** It sends what the view shows to LiftLab's Map editor as one model, building the room's surfaces first when nothing solid is shown: surfaces (the room's, the Gaussian surface mesh, depth or landmark surfaces, triangles) collide; points (landmarks, depth points, splat centres, in their colours) and paths (camera paths) are drawn. It goes as the viewer shows it, Z up: levelled by the sensors plus the level set by hand, in metres when the map has a ToF scale; otherwise at an output's own ToF estimate when it has one (the Gaussian mesh casts the paired ToF beams into itself, and the import note says how well that held on held-out beams), or at a size you set. Each triangle faces the walk (the side the camera saw, so a room shows from inside and you can look in from outside). Points far outside the room (beyond the middle 98 % of them, and well away from its surfaces and the walk) are left out, and the import says how many. Confirm **Create world** to save a separate world in the selector. Scans with surfaces collide with their triangles (**Follows model**). The room's own surfaces are solid behind as well: the shell comes with an outer box that isn't drawn, flights start on its clearest floor, and a route through it stays off everything. A world made before the surfaces were built has to be created again. A world object takes up to 100,000 triangles and 500,000 points.
 
 The page uses LiftLab's design system: its tokens and components (`../css/tokens.css`, `base.css`, `components.css`, which the server also serves at `/css/`) and `look.js`, which gives the page's controls LiftLab's component classes and, inside LiftLab, follows its theme.
 
 The server listens on 127.0.0.1 only and answers pages it serves, LiftLab's site (`https://liftlab.fly`, `https://mrtksn.github.io`) and pages from a local web server (`http://localhost` or `127.0.0.1`, any port). For another page, start it with `--origin URL` (repeatable). Other sites get no CORS headers and their POSTs are refused; requests naming another host are refused, against DNS rebinding. A LiftLab opened as a file can't use it: browsers send the origin `null`, which sandboxed frames on any site also send. Chrome may ask once whether LiftLab's site may reach devices on your local network: allow it.
 
-The standalone dashboard and camera stream use SSH. The optional Pi flight telemetry tap is `liftlab/telemetry-tap.patch`, a change to LiftLab's `runner/pi/dfb_pi.c`; `liftlab/room-survey.js` is the World view's survey overlay. Both move into LiftLab proper as the survey joins the page.
+The standalone dashboard and camera stream use SSH. The optional Pi flight telemetry tap is `liftlab/telemetry-tap.patch`, a change to LiftLab's `runner/pi/dfb_pi.c`; `liftlab/room-survey.js` is the map view's survey overlay. Both move into LiftLab proper as the survey joins the page.
 
 Pass `--output /path/to/room-surveys` to open another capture directory. Captures are local and excluded from Git.
 

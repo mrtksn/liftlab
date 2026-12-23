@@ -1,32 +1,32 @@
 'use strict';
-// Room Survey (survey/README.md) in LiftLab: its workspace dialog, and survey data brought into the World.
+// Room Survey (survey/README.md) in LiftLab: its workspace dialog, and survey data brought in as a map.
 //
 // The workspace is the survey's own page, survey/index.html, served with this one, in a frame. It talks to the
 // survey server (survey/server.py) on this computer, which drives the camera and runs the processing; ?companion=
 // tells the page where that server is. Only this computer's addresses: the page shows and runs what the server sends.
 //
-// Survey data reaches the World one way, as a model in the World editor's object import (js/object-library.js):
-// from the survey page's Create world (a 'liftlab-survey-scene' message from the frame), or from a saved survey
+// Survey data comes in one way, as a model in the Map editor's object import (js/object-library.js):
+// from the survey page's Create LiftLab map (a 'liftlab-survey-scene' message from the frame), or from a saved survey
 // map file (survey.json, format liftlab-room-survey-v1). surveyModel() turns either into one Z-up OBJ.
 
-// Turn survey data into a World object import. data: {name, units ('m' | 'relative'), levelled, scale (an output's
+// Turn survey data into the import of a map object. data: {name, units ('m' | 'relative'), levelled, scale (an output's
 // ToF estimate, for a map without metres), shell (a closed room: {vertices [[x, y, z]…], faces [[a, b, c]…] turned
 // inward, those the camera saw first, seen: how many, colours [[r, g, b]…]?, start [x, y, z]? the place on its floor to take off}), polygons [{outer, holes}],
-// points [[x, y, z, r, g, b]], paths [[[x, y, z]…]], viewpoints [[x, y, z]…]}. Resolves to {ok, text}: what happened, for the survey page or the World panel to show.
-// made() is called once the world exists: the import opens first, and can still be cancelled.
+// points [[x, y, z, r, g, b]], paths [[[x, y, z]…]], viewpoints [[x, y, z]…]}. Resolves to {ok, text}: what happened, for the survey page or the Map editor to show.
+// made() is called once the map exists: the import opens first, and can still be cancelled.
 async function surveyToWorld(data, made) {
   try {
     const room = surveyModel(data);
     $("#surveyDlg").close();
-    $("#newWorldDlg").close();
-    if (!worldTabSet(true)) throw Error('The World editor can\'t open now: disconnect the real drone, or finish the edit or AI task that is open, then send it again.');
+    $("#newMapDlg").close();
+    if (!worldTabSet(true)) throw Error('The Map editor can\'t open now: disconnect the real drone, or finish the edit or AI task that is open, then send it again.');
     worldEditSet(true);   // (open already, with the simulation running)
     $('#surveyDlg')?.close();
     const file = { name: room.name + '.obj', arrayBuffer: async () => new TextEncoder().encode(room.obj).buffer };
     const parts = [[room.triangles, 'triangle'], [room.points, 'point'], [room.paths, 'path']].filter(([n]) => n)
       .map(([n, what]) => n.toLocaleString() + ' ' + what + (n === 1 ? '' : 's'));
     const said = wedit.say, started = await objectImportStart([file], 'world', {
-      newWorld: true, made, up: 'z', units: room.metres ? 'm' : 'custom', scale: room.scale?.k, worldCollision: room.triangles ? 'mesh' : 'boxes', start: room.start,
+      newMap: true, made, up: 'z', units: room.metres ? 'm' : 'custom', scale: room.scale?.k, worldCollision: room.triangles ? 'mesh' : 'boxes', start: room.start,
       say: parts.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' from the survey' +
         (room.triangles ? '' : ' (no surfaces, so nothing to collide with)') + '. ' +
         (room.inside ? 'Inside, the room is ' + room.inside.map(v => v.toFixed(1)).join(' × ') + ' m; the size here has its outer walls too. ' : '') +
@@ -35,9 +35,9 @@ async function surveyToWorld(data, made) {
           : 'Relative scale: set the room\'s longest side.') +
         (room.levelled ? '' : ' The map isn\'t levelled: level it in Room Survey, or turn the placed copy.'),
     });
-    // It says why it failed in the World editor's message; without a new message, it couldn't start.
+    // It says why it failed in the Map editor's message; without a new message, it couldn't start.
     if (!started) throw Error(wedit.say !== said && wedit.say ? wedit.say : 'Another import or edit is open in LiftLab.');
-    return { ok: true, text: 'Check the size and name in LiftLab, then choose Create world.' };
+    return { ok: true, text: 'Check the size and name in LiftLab, then choose Create map.' };
   } catch (err) { return { ok: false, text: err.message }; }
 }
 
@@ -48,7 +48,7 @@ async function surveyToWorld(data, made) {
 //             the two is the room's walls, floor and furniture, and the space inside is free;
 //   points    [x, y, z, r, g, b] (0–255) as an OBJ point cloud with vertex colours (none given: the theme's muted ink);
 //   paths     polylines (camera paths), in the accent colour.
-// A world object takes MESH_MAX_TRIANGLES triangles at most; the import checks the file's size. Throws on anything
+// A map object takes MESH_MAX_TRIANGLES triangles at most; the import checks the file's size. Throws on anything
 // malformed.
 const UNSEEN = 'unseen-faint', OUTSIDE = 'outside-colonly', WALL = 0.15;   // [m] the box around a closed room is this far outside it (thicker than a route's cells, fly-to.js worldGrid)
 function surveyShell(shell) {
@@ -107,7 +107,7 @@ function surveyModel(data) {
   const sized = data.units === 'm' ? null : surveyScale(data.scale), metres = data.units === 'm' ? 1 : sized?.k;   // [m] in one of its units, if it is known
   const shell = data.shell ? surveyShell(data.shell) : null, shellFaces = shell ? data.shell.faces.length : 0;
   if (faces.length + shellFaces + 12 > MESH_MAX_TRIANGLES)
-    throw Error((faces.length + shellFaces).toLocaleString() + ' triangles: a world object takes ' + MESH_MAX_TRIANGLES.toLocaleString() + ' at most. Simplify the surface in the survey first.');
+    throw Error((faces.length + shellFaces).toLocaleString() + ' triangles: a map object takes ' + MESH_MAX_TRIANGLES.toLocaleString() + ' at most. Simplify the surface in the survey first.');
   if (faces.length) { out.push('o surfaces'); for (const p of surfaceVerts) vertex(p, [1, 1, 1]); out.push(...faces); }
 
   // The closed room, and the box around it
@@ -205,7 +205,7 @@ function surveyScale(s) {
     (hits !== null && of !== null ? ' on ' + hits + ' of ' + of + ' held-out beams' : '') + '. Change the longest side if it looks wrong.' };
 }
 
-// Room Survey's window, and a saved survey map file brought in as a World object. The page in the frame has its own bar
+// Room Survey's window, and a saved survey map file brought in as a map. The page in the frame has its own bar
 // (where you are, the camera, Setup with the server's address, Close) and says itself when the server isn't running.
 // The dialog's title and Close only stand in until the page says it is there (liftlab-survey-ready).
 (() => {
@@ -224,7 +224,7 @@ function surveyScale(s) {
   const tell = message => frame.contentWindow.postMessage(message, location.origin);
   // Open it where it was left; {setup: 'camera'} opens that part of its Setup.
   window.openRoomSurvey = ({ setup = null } = {}) => {
-    byId('newWorldDlg').close();
+    byId('newMapDlg').close();
     if (!dlg.open) dlg.showModal();
     const v = document.querySelector('[data-liftlab-build]')?.textContent.replace(/^Build\s*/, '') || '';   // (never a cached older page)
     const src = new URL('survey/index.html?' + new URLSearchParams({ companion: address(), v }), location.href).href;
@@ -234,7 +234,7 @@ function surveyScale(s) {
   };
   byId('surveyWorkspace').onclick = () => openRoomSurvey();
   byId('surveyClose').onclick = () => dlg.close();
-  // Esc goes back one level in the page, which closes the window at its first screen. It stays in this window: the World
+  // Esc goes back one level in the page, which closes the window at its first screen. It stays in this window: the Map
   // editor behind it takes Esc too.
   const back = e => { if (ready) { e.preventDefault(); tell({ type: 'liftlab-survey-back' }); } };
   dlg.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); back(e); } });
@@ -247,7 +247,7 @@ function surveyScale(s) {
     if (wanted) { tell({ type: 'liftlab-survey-setup', part: wanted }); wanted = null; }
   });
 
-  // Create world from the survey page: only from this page's own frame. It hears again once the world exists.
+  // Create LiftLab map in the survey page: only from this page's own frame. It hears again once the map exists.
   addEventListener('message', async e => {
     if (e.origin !== location.origin || e.source !== frame.contentWindow || e.data?.type !== 'liftlab-survey-scene') return;
     const page = e.source, { id, room } = e.data;

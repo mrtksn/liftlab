@@ -5,7 +5,7 @@
 // data-src="sim board" and applySrcTags() puts the tags in it; srcTag()/srcDot() make them for built content.
 
 const SRC = {
-  sim: ['Simulated', 'The simulated world itself: what really happens (true position, thrust, temperatures). A real drone can\'t know this.'],
+  sim: ['Simulated', 'The simulation itself: what really happens (true position, thrust, temperatures). A real drone can\'t know this.'],
   real: ['Real drone', 'What the real drone reports over its link: its attitude, its height, its motors, and its place as far as it knows it.'],
   sensor: ['Sensor', 'What the drone\'s simulated sensors report: the truth with each sensor\'s noise, delay and limits. This is all the drone gets.'],
   board: ['On board', 'Worked out by the drone\'s own flight code, read straight from its boards, as if a cable were plugged in. Nothing here went over the radio.'],

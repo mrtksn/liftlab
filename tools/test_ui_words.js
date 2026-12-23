@@ -44,5 +44,8 @@ CHECK(named > 30, `names looked up: ${named}`);
 const CODE = [[/\bdfb_pi\b/, 'the Pi\'s software', /<code>|`|bin\/|--probe|printf|lab_tap|\.[ch]\b/], [/panick/i, 'stopped', /^still panicked|^cleared/], [/flight core/i, 'flight control'], [/FC IDE/, 'FC lab'], [/lab port/i, 'a UDP port'],
   [/[Dd]eploy the Pi/, 'update the Pi\'s software'], [/Upload settings|Send this design|Send to drone|Run on bench/, 'Send wiring, Send changes', /^(Upload settings)$/], [/runtime firmware|the runtime's/, 'the ESP32\'s software'], [/stop pulse until/, 'stopped until']];
 for (const [f, l, s] of said) for (const [re, better, but] of CODE) if (re.test(s) && !(but && but.test(s)) && !/^js\/(agent|laws)/.test(f)) CHECK(false, `${f}:${l}: "${re.exec(s)[0]}" is the code's word (${better}): ${s.slice(0, 90)}`);
+// What drones fly in is a map, everywhere: "world" is only its name in the code (ids, classes, saved data)
+for (const f of ['survey/index.html', 'survey/app.js', 'survey/graph.js', 'survey/ui.js']) { const src = fs.readFileSync(path.join(root, f), 'utf8'); for (const [l, s] of f.endsWith('.js') ? strings(src) : src.replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, ' ')).split('\n').map((s, k) => [k + 1, s])) said.push([f, l, s]); }
+for (const [f, l, s] of said) { const m = /(?:^|[\s>"“(])([Ww]orlds?)(?=[\s.,:;?!<”")'’]|$)/.exec(s); if (m && s.trim() !== 'world') CHECK(false, `${f}:${l}: "${m[1]}" is a map: ${s.trim().slice(Math.max(0, m.index - 40), m.index + 60)}`); }
 console.log(fails ? `${fails} failed` : `ok   ${named} buttons and places named in messages, all there; none of the code's own words`);
 process.exit(fails ? 1 : 0);

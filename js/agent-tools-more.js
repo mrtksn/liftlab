@@ -82,7 +82,7 @@ Object.assign(AGENT_TOOLS, {
       const d = designs.list.find(x => x.id === a.id || x.name === a.name); if (!d) throw new Error('no such design (list them)');
       openDesign(d); return { opened: d.name, parts: cfg.comps.map(partBrief) };
     } },
-  cargo_items: { desc: 'The things to pick up in the world (when the airframe has a latch): list them, or set the whole list (up to 8): each { name, mass [kg], size [x,y,z m], at [x,y] from the start point }. They move there at the next reset.',
+  cargo_items: { desc: 'The things to pick up on the map (when the airframe has a latch): list them, or set the whole list (up to 8): each { name, mass [kg], size [x,y,z m], at [x,y] from the start point }. They move there at the next reset.',
     params: obj({ items: { type: 'array', items: { type: 'object' } } }),
     run: a => { if (a.items) { cargoWorld.items = a.items.slice(0, 8).map((it, i) => ({ name: String(it.name || 'Parcel ' + (i + 1)), mass: Math.max(0.001, +it.mass || 0.2), size: (it.size || [0.1, 0.1, 0.08]).map(v => Math.max(0.005, +v || 0.05)), at: (it.at || [1, 0]).map(v => +v || 0) })); cargoWorldSave(); if (typeof cargoItemsBuild === 'function') cargoItemsBuild(); }
       return { items: cargoWorld.items, loose_now: cargo.loose.map(L => ({ name: L.name, at: rndA(L.p), mass: rnd(L.m) })) }; } },

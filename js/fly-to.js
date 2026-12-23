@@ -70,12 +70,12 @@ function flyStart(points, what, map) {
   Object.assign(fleet.active, { routeRun: { points, what, map, R: brt.rt, index: 0, t: 0, settled: 0 }, routeMessage: '' });
   return '';
 }
-// To x, y, z [m] in the World, facing yaw [rad] (null: as it is)
+// To x, y, z [m] on the map, facing yaw [rad] (null: as it is)
 function flyTo(x, y, z, yaw = null, what = 'Target') { return flyStart([{ p: [x, y, z], yaw }], what); }
 function flyHome() { return flyTo(spawnAt[0], spawnAt[1], S.p[2], null, 'Home'); }   // (over where it started, as high as it is)
 function startRoomFlight(grid, planner, route, version, radius) {
   const why = flyToUnavailable(); if (why) return why;
-  if (version !== roomWorldVersion() || radius !== routeRadius()) return 'Reload the map after World or clearance changes.';
+  if (version !== roomWorldVersion() || radius !== routeRadius()) return 'This map or the clearance changed: choose Use this map again.';
   if (routeCell(grid, S.p) !== route.turns[0]) return 'Choose Start at drone and select a destination.';
   return flyStart(route.waypoints.map(p => ({ p, yaw: null })), 'Route', { grid, planner, version, radius });
 }

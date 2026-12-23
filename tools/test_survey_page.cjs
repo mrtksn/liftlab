@@ -2,7 +2,7 @@
 'use strict';
 // Room Survey's page in LiftLab's window, with a real survey server (survey/server.py, from .venv) on two made-up walks
 // (survey/test_rooms.py): it waits for the server, Rooms, a room's next step and results, Esc one level at a time, a
-// world created in LiftLab, rename, trash and Undo, and Record without a camera.
+// map made in LiftLab, rename, trash and Undo, and Record without a camera.
 const assert=require('assert'),fs=require('fs'),net=require('net'),os=require('os'),path=require('path');
 const {spawn,execFileSync}=require('child_process');
 const {root,serve,launch}=require('./browser.cjs');
@@ -42,7 +42,7 @@ t.write_surfaces(t.make_walk(sys.argv[1], "${KITCHEN}", units="m", gravity_align
     // Rooms: newest first, each with its photo and next step.
     const cards=await frame.$$eval('#roomCards > *',list=>list.map(c=>c.innerText.replace(/[\s⋯]+/g,' ').trim()));
     assert.strictEqual(cards.length,2);
-    assert(/^22 Nov, 10:00 0:01, 75% mapped Next: create its world/.test(cards[0]),cards[0]);
+    assert(/^22 Nov, 10:00 0:01, 75% mapped Next: create its LiftLab map/.test(cards[0]),cards[0]);
     assert(/^21 Nov, 09:00 .*Next: (build surfaces|surfaces: needs the depth model)$/.test(cards[1]),cards[1]);   // (as this computer has the model or not)
     await frame.waitForFunction(()=>[...document.querySelectorAll('.room-open img')].every(i=>i.complete&&i.naturalWidth));
 
@@ -74,7 +74,7 @@ t.write_surfaces(t.make_walk(sys.argv[1], "${KITCHEN}", units="m", gravity_align
 
     // The other has everything: from its pipeline, Esc goes back one level at a time.
     await frame.locator('.room-open').first().click();
-    await frame.locator('#nextStep',{hasText:'Create the world'}).waitFor();
+    await frame.locator('#nextStep',{hasText:'Create its LiftLab map'}).waitFor();
     await frame.waitForFunction(()=>scene.layers.some(l=>l.solid?.closed));
     await frame.getByText("How it's made").first().click();
     await frame.waitForSelector('.node-card');
@@ -84,15 +84,15 @@ t.write_surfaces(t.make_walk(sys.argv[1], "${KITCHEN}", units="m", gravity_align
     assert.strictEqual(await at(),`#room=${KITCHEN}/pipeline`,'Esc closes Setup first');
     await esc(`#room=${KITCHEN}`);
 
-    // Its world: the import opens in LiftLab; the room is done once the world is there, not before.
+    // Its LiftLab map: the import opens in LiftLab; the room is done once the map is there, not before.
     await frame.locator('#nextStep button').click();
     await page.waitForFunction(()=>!surveyDlg.open&&partImport.active&&partImport.draft&&!partImport.busy);
     assert.strictEqual(await page.evaluate(()=>partImport.draft.name),'Küche');
-    await frame.waitForFunction(()=>/Create the world/.test(document.getElementById('nextStep').innerText));
+    await frame.waitForFunction(()=>/Create its LiftLab map/.test(document.getElementById('nextStep').innerText));
     await page.click('#objectImportSave');
     await page.waitForFunction(()=>maps.current&&!maps.busy&&worldObjects.list[0]?.collision==='mesh');
     await page.evaluate(()=>openRoomSurvey());
-    await frame.locator('#nextStep',{hasText:'Its world is in LiftLab'}).waitFor();
+    await frame.locator('#nextStep',{hasText:'Its LiftLab map is made'}).waitFor();
     assert(JSON.parse(fs.readFileSync(path.join(rooms,KITCHEN,'walk.json'))).world);
 
     // Record without a camera: it says why, keeps trying, and can't start.
@@ -102,7 +102,7 @@ t.write_surfaces(t.make_walk(sys.argv[1], "${KITCHEN}", units="m", gravity_align
     assert(await frame.isDisabled('#record'));
     await esc('#rooms');
 
-    // Esc on the first screen closes the window, also with the World editor open behind it.
+    // Esc on the first screen closes the window, also with the Map editor open behind it.
     assert(await page.evaluate(()=>worldEditOn()));
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>!surveyDlg.open);
@@ -111,7 +111,7 @@ t.write_surfaces(t.make_walk(sys.argv[1], "${KITCHEN}", units="m", gravity_align
     await page.evaluate(()=>openRoomSurvey({setup:'camera'}));
     await frame.waitForSelector('#setup[open] #setup-camera[open]');
     assert.deepStrictEqual(errors,[]);
-    console.log('Room Survey in LiftLab: the server screen, Rooms, a room, Esc, its world, rename, trash and Record passed');
+    console.log('Room Survey in LiftLab: the server screen, Rooms, a room, Esc, its LiftLab map, rename, trash and Record passed');
   }catch(e){console.error(e);process.exitCode=1;}
   finally{await browser?.close();server?.kill();site.close();fs.rmSync(tmp,{recursive:true,force:true});}
 })();

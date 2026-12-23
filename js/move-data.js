@@ -32,7 +32,7 @@ const MOVE = {
     const json = k => { try { return JSON.parse(b.local[k]); } catch (e) { return null; } }, n = v => Array.isArray(v) ? v.length : 0;
     const store = (d, s) => n(b.dbs.find(x => x.name === d)?.stores.find(x => x.name === s)?.records), list = [];
     const add = (k, one, many) => { if (k) list.push(`${k} ${k === 1 ? one : many}`); };
-    add(n(json('liftlab-world-v1')?.drones), 'drone in the world', 'drones in the world'); add(n(json('drone-force-bench-v1-designs')), 'saved design', 'saved designs');
+    add(n(json('liftlab-world-v1')?.drones), 'drone on the map', 'drones on the map'); add(n(json('drone-force-bench-v1-designs')), 'saved design', 'saved designs');
     add(store('liftlab-maps', 'maps'), 'map', 'maps'); add(store('liftlab-programs', 'programs'), 'program', 'programs');
     add(store('liftlab-world-objects', 'files') + store('liftlab-world-objects', 'library'), '3D object', '3D objects'); add(n(json('dfb-agent-threads')), 'AI chat', 'AI chats');
     return list;

@@ -85,11 +85,13 @@ try{
   assert.deepStrictEqual(fish.size,[320,240]);assert.deepStrictEqual(fish.corner.slice(0,3),[0,0,0],'A 220° fisheye has no black past its lens');assert(fish.middle.slice(0,3).some(v=>v>40),'The fisheye picture is empty');assert.strictEqual(fish.saved,'equidistant');
   // No Tune tab of the old flight core's: the battery is in Computers → Power; the program's gains are in Tuning, its flight controls in Control.
   assert.strictEqual(await page.locator('#tabTune').count(),0,'The Tune tab is back');assert.strictEqual(await page.locator('#battSec').count(),0,'The battery is set twice');
-  await page.evaluate(()=>UI_PANELS.select('tuning'));const barAt=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];};return [r(document.querySelector('.brand h1')),r(document.querySelector('#topBar .view-tabs')),r(document.querySelector('#topBar [data-console-open]'))];});
+  await page.evaluate(()=>UI_PANELS.select('tuning'));const barAt=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];};return [r(document.querySelector('.brand h1')),r(document.querySelector('#topBar .view-tabs')),r(document.querySelector('#topBar [data-console-open]')),r(document.querySelector('#runBtn'))];});
+  // the build is the logo's tooltip, its number gone from the bar once the page is open
+  assert.deepStrictEqual(await page.evaluate(()=>{const s=document.querySelector('#topBar .logo-spot'),n=s.querySelector('.logo-build');return [/^Build [0-9a-f]{10}$/.test(s.title),getComputedStyle(n).opacity];}),[true,'0']);
   await page.locator('#viewLab').click();assert.strictEqual(await page.locator('#viewLab').getAttribute('aria-pressed'),'true');
   await page.waitForFunction(()=>{const f=document.querySelector('#fcLabOverlay iframe');return f&&f.contentWindow.fcIde;});
   assert(await page.evaluate(()=>LAB.frame.contentWindow.fcIde.status().target==='sim'&&LAB.frame.contentDocument.querySelector('#targetSeg').hidden));
-  assert.deepStrictEqual(await page.evaluate(()=>['.brand h1','#topBar .view-tabs','#topBar [data-console-open]'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];})),barAt);
+  assert.deepStrictEqual(await page.evaluate(()=>['.brand h1','#topBar .view-tabs','#topBar [data-console-open]','#runBtn'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [Math.round(b.x),Math.round(b.y)];})),barAt);
   assert(await page.locator('#liveBtn').isVisible()&&await page.locator('#droneSelect').isVisible());
   await page.locator('#viewSim').click();assert(await page.locator('#fcLabOverlay').isHidden());assert.strictEqual(await page.locator('#viewSim').getAttribute('aria-pressed'),'true');await page.evaluate(()=>UI_PANELS.select('air'));
   // Delayed save captures the submitted snapshot, retains later dirty edits and owns its drone.

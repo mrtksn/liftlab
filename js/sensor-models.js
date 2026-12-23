@@ -17,7 +17,7 @@ const PROBES = (() => {
     motion: [rec({ gyro: V3, acc: V3 }), 'gyro: rad/s; acc: m/s², specific force (+1 g up when still); both with the motors\' vibration'],
     magnetic: [V3, 'the magnetic field: Earth\'s (strength 1) and the motors\''],
     pressure: [rec({ alt: num, pa: num, wash: num }), 'alt: m above the ground origin; pa: air pressure; wash: m/s of prop wash over it'],
-    position: [rec({ p: V3, v: V3, sky: num }), 'p: m, v: m/s in the world (x north, y west, z up); sky: 0–1 of the sky it sees'],
+    position: [rec({ p: V3, v: V3, sky: num }), 'p: m, v: m/s on the map (x north, y west, z up); sky: 0–1 of the sky it sees'],
     ray: [num, 'm to what is along its −z (down when mounted flat), −1 past 50 m'],
     flow: [rec({ rate: arr(num, 2), quality: num, range: num }), 'rate: rad/s of the ground across its view; quality 0–1; range: m, −1 none'],
     air: [rec({ speed: V3, temp: num, rho: num }), 'speed: m/s of the air past it; temp: °C; rho: kg/m³'],
@@ -166,7 +166,7 @@ function sensorReadoutFill(n) {
   const units = Object.fromEntries(Object.entries(t.outputs || {}).map(([k, o]) => [k, (o && o.unit) || '']));
   const L = rt && rt.latest, o = L == null ? null : typeof L === 'object' && !Array.isArray(L) ? L : { [typeOutputs(t)[0][0]]: L };
   const text = m.error ? 'Model: ' + m.error : rt && rt.modelErr ? 'Model stopped: ' + rt.modelErr
-    : miss.length ? 'The world has no ' + miss.join(', ') + ' field (World editor → Environment → Fields): it reads 0'
+    : miss.length ? 'The map has no ' + miss.join(', ') + ' field (Map editor → Environment → Fields): it reads 0'
     : o ? Object.entries(o).map(([k, v]) => k + ' ' + fmt(v) + (units[k] ? ' ' + units[k] : '')).join(' · ') : 'no reading yet';
   n.classList.toggle('bad', !!(m.error || (rt && rt.modelErr)));
   if (n.textContent !== text) n.textContent = text;

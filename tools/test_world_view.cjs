@@ -26,26 +26,26 @@ try{
  await page.keyboard.press('Meta+z');await page.keyboard.press('Control+z');
  assert.deepStrictEqual(await page.evaluate(()=>({targets:fleet.drones.map(d=>({...d.state.setpoint})),undo:undo.i})),before,'World keyboard controlled retained drone');
  assert(await page.evaluate(()=>!editMode&&!poke.src&&fleet.drones.every(d=>!d.state.pilot.held.size)),'World controls left held state');
- // The world's settings are in the World editor. Restore them without replacing craft designs or their targets.
- await page.locator('#viewWorld').click();assert(await page.evaluate(()=>!$('#worldSide').hidden&&!$('#worldObject').hidden&&$('#airframe').hidden),'The World editor has no panels without a drone');
- await page.locator('#tabWorldMap').click();
+ // The world's settings are in the Map editor. Restore them without replacing craft designs or their targets.
+ await page.locator('#viewWorld').click();assert(await page.evaluate(()=>!$('#worldSide').hidden&&!$('#worldObject').hidden&&$('#airframe').hidden),'The Map editor has no panels without a drone');
+ await page.locator('#tabWorldMap').click();assert.deepStrictEqual(await page.locator('#mapList .comp-name').allTextContents(),['Open field','Parkour city','Full-scale city'],'The maps are not listed');
  const defaultsBefore=await page.evaluate(()=>({designs:fleet.drones.map(d=>withDrone(d,designSnap)),targets:fleet.drones.map(d=>({...d.state.setpoint})),selected:fleet.selected,running}));
- await page.evaluate(()=>{applyTerrain('open',42);Object.assign(envr,{wind:8,windDir:90,turb:1,spread:3,texture:0,light:0,ambient:-10,pressure:90000,sensorEffects:true,rotorSamples:1});syncSp();for(const d of fleet.drones)withDrone(d,()=>{S.t=9;});});
- await page.locator('#worldDefaults').click();
- assert.deepStrictEqual(await page.evaluate(()=>({...envr})),await page.evaluate(()=>({...DEFAULT_ENVIRONMENT})),'World defaults missed an environment setting');
+ await page.evaluate(()=>{applyTerrain('parkour',42);Object.assign(envr,{wind:8,windDir:90,turb:1,spread:3,texture:0,light:0,ambient:-10,pressure:90000,sensorEffects:true,rotorSamples:1});syncSp();for(const d of fleet.drones)withDrone(d,()=>{S.t=9;});});
+ await page.locator('#mapReset').click();
+ assert.deepStrictEqual(await page.evaluate(()=>({...envr})),await page.evaluate(()=>({...DEFAULT_ENVIRONMENT})),'Reset map missed an environment setting');
  assert(await page.evaluate(()=>terrain.kind==='parkour'&&terrain.seed===1&&$('#terrainSel').value==='parkour'&&fleet.drones.every(d=>d.state.S.t===0)),'Default terrain/respawn wrong');
  assert(await page.evaluate(()=>+$('#sp-wind-n').value===0&&+$('#sp-ambient-n').value===25&&+$('#air-pressure-n').value===101325&&!$('#flight-sensor-effects').checked&&$('#flight-rotor-samples').value==='5'),'Default fields stale');
- assert.deepStrictEqual(await page.evaluate(()=>({designs:fleet.drones.map(d=>withDrone(d,designSnap)),targets:fleet.drones.map(d=>({...d.state.setpoint})),selected:fleet.selected,running})),defaultsBefore,'World defaults replaced drone settings or selection');
+ assert.deepStrictEqual(await page.evaluate(()=>({designs:fleet.drones.map(d=>withDrone(d,designSnap)),targets:fleet.drones.map(d=>({...d.state.setpoint})),selected:fleet.selected,running})),defaultsBefore,'Reset map replaced drone settings or selection');
  await page.evaluate(()=>{for(const d of fleet.drones)withDrone(d,()=>{S.t=7;});envr.wind=3;syncSp();});
- await page.locator('#worldDefaults').click();assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===7)),'Environment defaults reset unchanged-terrain flights');
- assert(await page.evaluate(()=>{const saved=JSON.parse(localStorage.getItem('liftlab-world-v1'));return saved.terrain.kind==='parkour'&&saved.terrain.seed===1&&JSON.stringify(saved.environment)===JSON.stringify(DEFAULT_ENVIRONMENT)&&saved.selected===null;}),'World defaults not persisted');
- console.log('World defaults: all environment controls, initial terrain, preserved designs/targets/selection and environment-only flights');
+ await page.locator('#mapReset').click();assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===7)),'Environment defaults reset unchanged-terrain flights');
+ assert(await page.evaluate(()=>{const saved=JSON.parse(localStorage.getItem('liftlab-world-v1'));return saved.terrain.kind==='parkour'&&saved.terrain.seed===1&&JSON.stringify(saved.environment)===JSON.stringify(DEFAULT_ENVIRONMENT)&&saved.selected===null;}),'Reset map not persisted');
+ console.log('Reset map: all environment controls, initial terrain, preserved designs/targets/selection and environment-only flights');
  await page.locator('#tabWorldEnvironment').click();assert(await page.locator('#paneWorldMap').isHidden(),'World tabs wrong');
  await page.locator('#sp-wind-n').fill('2');await page.locator('#sp-wind-n').dispatchEvent('input');
  assert(await page.evaluate(()=>envr.wind===2&&JSON.parse(localStorage.getItem('liftlab-world-v1')).environment.wind===2),'World setting did not save');
  assert.deepStrictEqual(await page.evaluate(()=>fleet.drones.map(d=>({...d.state.setpoint}))),before.targets,'World settings changed drone targets');
  assert(await page.evaluate(i=>undo.i===i,before.undo),'World settings added retained-drone undo');
- await page.locator('#viewSim').click();assert(await page.evaluate(()=>!fleet.selected&&$('#worldSide').hidden&&$('#worldEditBar').hidden&&$('#newWorld').offsetParent===null),'Leaving the World editor selected a drone or left its tools');
+ await page.locator('#viewSim').click();assert(await page.evaluate(()=>!fleet.selected&&$('#worldSide').hidden&&$('#worldEditBar').hidden&&$('#newMap').offsetParent===null&&$('#terrainSel').offsetParent!==null),'Leaving the Map editor selected a drone or left its tools');
  await page.evaluate(()=>{envr.wind=0;save();cam.target.set(0,0,2);cam.dist=4;cam.az=.7;cam.el=1.3;fleetScene();renderer.render(scene,camera);});await page.waitForTimeout(100);
  const dronePoint=async id=>page.evaluate(id=>{
   fleetScene();renderer.render(scene,camera);const r=vpEl.getBoundingClientRect(),d=fleet.drones.find(d=>d.id===id),candidates=[];
@@ -147,7 +147,7 @@ try{
  await page.evaluate(()=>running=false);
  assert.deepStrictEqual(await page.evaluate(()=>({ids:fleet.drones.map(d=>d.id),selected:fleet.selected,wind:envr.wind})),expected,'Null selection did not persist');
  assert(await page.evaluate(()=>$('#flight-sensor-effects').checked&&$('#flight-rotor-samples').value==='1'&&+$('#air-pressure-n').value===90000),'Restored world options do not match environment');
- await page.waitForFunction(()=>worldTabOn());assert(await page.locator('#worldSide').isVisible(),'The World editor did not open again after a reload');
+ await page.waitForFunction(()=>worldTabOn());assert(await page.locator('#worldSide').isVisible(),'The Map editor did not open again after a reload');
  for(const theme of ['light','dark']){
   await page.setViewportSize({width:390,height:844});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;fleetTheme();},theme);await page.waitForTimeout(200);
   assert(await page.evaluate(async()=>{
@@ -162,6 +162,6 @@ try{
  await page.locator('#viewSim').click();await page.locator('#presetSlot .mb-btn').click();await page.getByRole('menuitem',{name:/Blank/}).click();
  assert(await page.evaluate(()=>fleet.selected&&fleet.drones.length===3&&editMode&&!$('#airframe').hidden&&$('#worldSide').hidden),'Add from world failed');
  const fixtures=await browser.newPage();await fixtures.goto('http://127.0.0.1:'+server.address().port+'/tools/test_ui_components.html');await fixtures.waitForFunction(()=>document.getElementById('testResults').textContent.includes('PASSED'));assert(await fixtures.evaluate(()=>!document.getElementById('testResults').textContent.includes('FAIL')),'UI component fixtures failed');await fixtures.close();
- assert.deepStrictEqual(errors,[]);console.log('World reload, physics/WASM, the World editor open again, add with no drone selected and phone themes; no page errors');
+ assert.deepStrictEqual(errors,[]);console.log('World reload, physics/WASM, the Map editor open again, add with no drone selected and phone themes; no page errors');
 }finally{if(browser)await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

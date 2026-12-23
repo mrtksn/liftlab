@@ -171,7 +171,7 @@ const AGENT_TOOLS = {
       const why = latchSet(a.latch, a.action === 'open' ? 0 : 1); if (why) throw new Error(why);
       return { done: a.action, latch: l.name };
     } },
-  environment: { desc: 'The world: wind [m/s], windDir (where it blows toward, deg), turb (turbulence 0…1), spread (motor and prop differences, × typical), texture (ground, for optical flow 0…1), light 0…1, ambient [°C]; terrain: open, parkour or city (changing it restarts the flight).',
+  environment: { desc: 'The map and its environment: wind [m/s], windDir (where it blows toward, deg), turb (turbulence 0…1), spread (motor and prop differences, × typical), texture (ground, for optical flow 0…1), light 0…1, ambient [°C]; terrain: open, parkour or city (changing it restarts the flight).',
     params: obj({ wind: { type: 'number' }, windDir: { type: 'number' }, turb: { type: 'number' }, spread: { type: 'number' }, texture: { type: 'number' }, light: { type: 'number' }, ambient: { type: 'number' }, terrain: { type: 'string', enum: ['open', 'parkour', 'city'] } }),
     run: a => {
       for (const [k, [lo, hi]] of Object.entries(ENV_RANGE)) if (a[k] != null) envr[k] = clamp(num(a[k], envr[k]), lo, hi);

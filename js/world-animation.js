@@ -5,7 +5,7 @@ const worldMotionEditor={id:null,playing:false,pick:false};
 function worldMotionValidate(a) {
   if(a==null)return null;
   const vec=v=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=100);
-  if(!a||!['hinge','slide'].includes(a.type)||![0,1,2].includes(a.axis)||!vec(a.pivot)||!vec(a.offset)||!vec(a.zone)||!Number.isFinite(a.angle)||Math.abs(a.angle)>360||!Number.isFinite(a.duration)||a.duration<.1||a.duration>120||!['linear','smooth'].includes(a.ease)||!['loop','button','proximity'].includes(a.mode)||!['stop','reverse','push'].includes(a.blocked)||!['waitOpen','waitClosed','delay'].every(k=>Number.isFinite(a[k])&&a[k]>=0&&a[k]<=120)||!Number.isFinite(a.radius)||a.radius<.05||a.radius>100)throw new Error('Invalid world animation');
+  if(!a||!['hinge','slide'].includes(a.type)||![0,1,2].includes(a.axis)||!vec(a.pivot)||!vec(a.offset)||!vec(a.zone)||!Number.isFinite(a.angle)||Math.abs(a.angle)>360||!Number.isFinite(a.duration)||a.duration<.1||a.duration>120||!['linear','smooth'].includes(a.ease)||!['loop','button','proximity'].includes(a.mode)||!['stop','reverse','push'].includes(a.blocked)||!['waitOpen','waitClosed','delay'].every(k=>Number.isFinite(a[k])&&a[k]>=0&&a[k]<=120)||!Number.isFinite(a.radius)||a.radius<.05||a.radius>100)throw new Error('Invalid animation');
   const out=Object.fromEntries(Object.keys(WORLD_MOTION_DEFAULT).map(k=>[k,Array.isArray(a[k])?a[k].slice():a[k]]));
   const sounds=worldSoundValidate(a.sounds);if(sounds)out.sounds=sounds;return out;
 }
@@ -130,7 +130,7 @@ function worldMotionFrame(dt){
 }
 let worldMotionControlKey='';
 function worldMotionControls(){
-  let bar=$('#worldMotionControls');if(!bar){bar=el('div',{id:'worldMotionControls',class:'world-motion-controls','aria-label':'World object controls'});$('.view').append(bar);}
+  let bar=$('#worldMotionControls');if(!bar){bar=el('div',{id:'worldMotionControls',class:'world-motion-controls','aria-label':'Map object controls'});$('.view').append(bar);}
   const objects=worldObjects.list.filter(o=>o.animation?.mode==='button'),key=objects.map(o=>o.id+o.name+worldMotionState(o).target+worldMotionState(o).blocked).join('|')+'|'+wedit.on;if(key===worldMotionControlKey)return;worldMotionControlKey=key;
   bar.hidden=!objects.length||wedit.on;bar.replaceChildren(...objects.map(o=>UI.button({class:'btn sm','data-world-motion':o.id,onclick:()=>userAction('worldMotion',[o.id,1-worldMotionState(o).target])},(worldMotionState(o).blocked?'Blocked · ':'')+(worldMotionState(o).target?'Close ':'Open ')+o.name)));
 }

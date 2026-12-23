@@ -17,9 +17,9 @@
 // costs one box test.
 
 const TERRAINS = {
-  open: { label: 'Open field', scale: 0 },
-  parkour: { label: 'Parkour city', scale: 1 },
-  city: { label: 'Full-scale city', scale: 8 },
+  open: { label: 'Open field', about: 'Flat ground, nothing in the way', scale: 0 },
+  parkour: { label: 'Parkour city', about: 'Gates, tunnels, towers to 10 m', scale: 1 },
+  city: { label: 'Full-scale city', about: 'The city at real size, towers to 80 m', scale: 8 },
 };
 const terrain = { kind: 'parkour', seed: 1, scale: 1, boxes: [], city: [], objBoxes: [], extent: 0, ver: 0 };
 

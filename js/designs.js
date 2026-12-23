@@ -215,30 +215,35 @@ async function importDesign(file) {
 }
 
 /* ───────── unsaved changes ───────── */
+// The one question before something replaces work nobody saved, the airframe's or the map's (maps.js): save it, throw it
+// away, or stay. save(name) resolves true once it's kept. Resolves true to go ahead.
+function askSaveFirst({ title, why, name, untitled, save }) {
+  const dlg = $('#saveAsk'), field = $('#saveAskName');
+  $('#saveAskTitle').textContent = title; $('#saveAskWhy').textContent = why; field.value = name; field.placeholder = untitled;
+  return new Promise(resolve => {
+    dlg.returnValue = '';
+    dlg.addEventListener('close', async () => resolve(dlg.returnValue === 'discard' || (dlg.returnValue === 'save' && !!await save((field.value || '').trim() || untitled))), { once: true });
+    dlg.showModal(); field.focus(); field.select();
+  });
+}
 // Before something replaces the airframe on screen: if it has changes nobody saved, ask to save them,
 // throw them away, or stay. Resolves true to go ahead (and runs `then`), false to stay.
-function askToSave(what, then) {
-  return new Promise(resolve => {
-    const go = () => { if (then) then(); resolve(true); };
-    const dlg = document.getElementById('saveAsk');
-    if (!designChanged() || !dlg || typeof dlg.showModal !== 'function') { go(); return; }
-    const cur = designs.cur && designs.list.find(d => d.id === designs.cur), name = $('#saveAskName');
-    $('#saveAskWhy').textContent = (cur ? `You changed “${cur.name}” since you last saved it.` : 'You changed this airframe and haven’t saved it.') + ` Opening “${what}” replaces it.`;
-    name.value = cur ? cur.name : (($('#designName').value || '').trim());
-    dlg.returnValue = '';
-    dlg.addEventListener('close', async () => {
-      const r = dlg.returnValue;
-      if (r === 'discard') { go(); return; }
-      if (r !== 'save') { resolve(false); return; }
-      let n = (name.value || '').trim() || 'Untitled design';   // never write over a different saved design from here
-      const taken = x => designs.list.some(d => d.name === x && d.id !== designs.cur);
-      if (taken(n)) { const b = n; for (let k = 2; taken(n); k++) n = `${b} (${k})`; }
-      $('#designName').value = n;
-      await saveDesign();
-      if (designs.savedSnap === designSnap()) go(); else { designNote('Couldn’t save the design, so nothing was replaced.'); resolve(false); }
-    }, { once: true });
-    dlg.showModal(); name.focus(); name.select();
-  });
+async function askToSave(what, then) {
+  if (designChanged()) {
+    const cur = designs.cur && designs.list.find(d => d.id === designs.cur);
+    if (!await askSaveFirst({ title: 'Save this airframe first?', name: cur ? cur.name : (($('#designName').value || '').trim()), untitled: 'Untitled design',
+      why: (cur ? `You changed “${cur.name}” since you last saved it.` : 'You changed this airframe and haven’t saved it.') + ` Opening “${what}” replaces it.`,
+      async save(n) {   // never write over a different saved design from here
+        const taken = x => designs.list.some(d => d.name === x && d.id !== designs.cur);
+        if (taken(n)) { const b = n; for (let k = 2; taken(n); k++) n = `${b} (${k})`; }
+        $('#designName').value = n;
+        await saveDesign();
+        if (designs.savedSnap === designSnap()) return true;
+        designNote('Couldn’t save the design, so nothing was replaced.'); return false;
+      } })) return false;
+  }
+  if (then) then();
+  return true;
 }
 
 /* ───────── panel ───────── */
@@ -261,7 +266,7 @@ function syncAirLabel() {
   const P = designs.preset && PRESETS[designs.preset], changed = designChanged();
   const sh = document.getElementById('designShare'); if (sh) { const off = !!P && !designs.name && !changed; sh.disabled = off; sh.title = off ? 'A layout as it comes: change it or open a design to share it (or open a shared one from the Layouts menu)' : 'Share this design with a link'; }
   if (typeof fleet !== 'undefined' && fleet.ready) {
-    const b = document.querySelector('#presetSlot .mb-btn'); if (b) { setText(b.querySelector('span'),'Add drone…'); b.title='Add an airframe or saved design to the shared world'; b.setAttribute('aria-label','Add drone'); }
+    const b = document.querySelector('#presetSlot .mb-btn'); if (b) { setText(b.querySelector('span'),'Add drone…'); b.title='Add an airframe or saved design to the map'; b.setAttribute('aria-label','Add drone'); }
     fleetRenderSelector(); return;
   }
   const base = designs.name || (P ? P.label.replace(/\s*\(.*\)\s*$/, '') : 'Untitled design'), txt = base + (changed ? '*' : '');

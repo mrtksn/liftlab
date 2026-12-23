@@ -13,7 +13,7 @@ try{
   await page.waitForFunction(()=>typeof brt!=='undefined' && brt.ready && typeof flightPerf!=='undefined');
 
   console.log(await page.evaluate(()=>{
-    document.getElementById('routeWorld').click();
+    document.getElementById('routeUse').click();
     return [routeSource.textContent,routeStatus.textContent,routePanel.hidden];
   }));
   const map=await page.evaluate(()=>{   // (as survey/nav_map.py writes them, every cell on its own: kind, length)
@@ -51,7 +51,7 @@ try{
   }),[true,true,true,true]);
   console.log(await page.evaluate(async()=>{
     running=false;setTerrain('open',1);terrainSetObjectBoxes([]);await testLift('quadx');
-    const is=n=>flyShow(brt.rt,n),here=()=>{tabNavigation.click();routeWorld.click();routeHere.click();return routeStatus.textContent;};
+    const is=n=>flyShow(brt.rt,n),here=()=>{tabNavigation.click();routeUse.click();routeHere.click();return routeStatus.textContent;};
     await testFly(25,()=>is('holdState')===2);const climbing=[is('phase'),S.p[2],here()];
     if(climbing[0]!==4||!/still climbing/i.test(climbing[2]))throw Error('a route may start in the climb: '+climbing);
     if(!await testFly(25,()=>!flyToUnavailable()))throw Error('no hover: '+flyToUnavailable());

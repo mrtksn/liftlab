@@ -75,17 +75,34 @@ const READOUT_TABS = [
     icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v12M10 4v12M16 4v12"/><circle cx="4" cy="12" r="1.8" fill="currentColor"/><circle cx="10" cy="7" r="1.8" fill="currentColor"/><circle cx="16" cy="11" r="1.8" fill="currentColor"/></svg>`,
     title: "Fly the program: arming, moves, sticks; headroom and mass",
   },
+  {   // (the Map editor's own: one pane, in whichever view is on screen: dock.js)
+    key: "environment",
+    id: "rtab-environment",
+    panel: "paneWorldEnvironment",
+    label: "Environment",
+    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8h9a2.3 2.3 0 1 0-2.2-3"/><path d="M2.5 11.5h12.2a2.2 2.2 0 1 1-2.1 2.9"/><path d="M2.5 15h5.5"/></svg>',
+    title: "The map's wind, air, light and fields, while you fly",
+  },
 ];
 
-// The World editor's: what the world is made of on the left, the selected object on the right (world-edit.js).
+// The Map editor's: the maps and what the open one is made of on the left (Map: maps.js), the selected object on the right
+// (world-edit.js).
 const WORLD_TABS = [
+  {
+    key: "world-map",
+    id: "tabWorldMap",
+    panel: "paneWorldMap",
+    label: "Map",
+    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 5.2 7.5 3l5 2.2L17.2 3v11.8L12.5 17l-5-2.2L2.8 17z"/><path d="M7.5 3v11.8M12.5 5.2V17"/></svg>',
+    title: "Your maps: open, make, save, share or delete them",
+  },
   {
     key: "world-objects",
     id: "tabWorldObjects",
     panel: "paneWorldObjects",
     label: "Objects",
     icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6 16.5 6v8L10 17.4 3.5 14V6z"/><path d="M3.5 6 10 9.5 16.5 6M10 9.5v7.9"/></svg>',
-    title: "What stands in the world: your objects and the city's blocks",
+    title: "What stands on the map: your objects and the city's blocks",
   },
   {
     key: "world-environment",
@@ -102,14 +119,6 @@ const WORLD_TABS = [
     label: "Seeds",
     icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M7 7h.01M13 7h.01M10 10h.01M7 13h.01M13 13h.01" stroke-width="2.2"/></svg>',
     title: "Where everything random comes from: the city, gusts, sensor noise",
-  },
-  {
-    key: "world-map",
-    id: "tabWorldMap",
-    panel: "paneWorldMap",
-    label: "Map",
-    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 5.2 7.5 3l5 2.2L17.2 3v11.8L12.5 17l-5-2.2L2.8 17z"/><path d="M7.5 3v11.8M12.5 5.2V17"/></svg>',
-    title: "Save this world, share it as a file, or start over",
   },
 ];
 const WORLD_OBJECT_TABS = [
@@ -140,7 +149,7 @@ const WORLD_OBJECT_TABS = [
 ];
 
 // The panels beside the 3D view hold these tabs, any of them in any panel (dock.js: drag a tab to move it). The
-// Simulator's start as two, the design (left) and the readouts (right), and so do the World editor's, the world and
+// Simulator's start as two, the design (left) and the readouts (right), and so do the Map editor's, the map and
 // the selected object. What each tab does when it shows is here.
 const UI_PANELS = (() => {
   const legacy = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
@@ -162,7 +171,7 @@ const UI_PANELS = (() => {
       world: {
         key: 'liftlab.dock.world', newId: 'world-panel-', tabs: [...WORLD_TABS, ...WORLD_OBJECT_TABS],
         layout: { cols: ['worldSide', 'view', 'worldObject'], panels: {
-          worldSide: { tabs: keys(WORLD_TABS), active: 'world-objects', w: null },
+          worldSide: { tabs: keys(WORLD_TABS), active: 'world-map', w: null },
           worldObject: { tabs: keys(WORLD_OBJECT_TABS), active: 'world-transform', w: null },
         } },
         width: id => id === 'worldSide' ? Math.min(400, Math.max(320, innerWidth * .27)) : 320,
@@ -185,5 +194,5 @@ const UI_PANELS = (() => {
 })();
 // Undo and redo go with the design's tabs
 UI_PANELS.follow(document.getElementById('sidebarHistory'), { tabs: ['air', 'form'], at: 'end' });
-// What a map did (saved, loaded, couldn't) stays in sight under the world's tabs
+// What a map did (saved, loaded, couldn't) stays in sight under the map's tabs
 UI_PANELS.follow(document.getElementById('mapSay'), { tabs: WORLD_TABS.map(t => t.key), at: 'end' });

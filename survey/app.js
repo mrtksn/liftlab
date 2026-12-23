@@ -251,14 +251,14 @@ const percent=b=>b.fraction==null?'':Math.round(100*b.fraction)+'%';
 // The next step in words: its short name on a card, its name, why, and its button.
 function nextWords(room){
   const step=room.next,liftlab=embedded;
-  if(!step)return {card:'Its world is in LiftLab'};
+  if(!step)return {card:'Its LiftLab map is made'};
   return {
     map:{card:'build the map',name:'Build the map',why:room.partial?'Only the map from the recording is there.':'From '+room.photos+' photos.',button:'Build'},
     size:{card:'set its size',name:'Set the size',why:(room.unused.size?'The '+room.unused.size+' m you marked is where the map has a gap. ':'')+'Mark two places and how far the camera moved between them.',button:'Set size'},
     level:{card:'level it',name:'Level the room',why:'Turn it until the floor is flat.',button:'Level'},
     result:{card:'build '+(step.label||'').toLowerCase(),name:'Build '+(step.label||'').toLowerCase(),why:step.about+'.',button:'Build'},
     needs:{card:(step.label+': '+step.needs).toLowerCase(),name:'Build '+(step.label||'').toLowerCase(),why:step.help},
-    world:{card:'create its world',name:'Create the world',why:liftlab?'To fly in this room in the simulator.':'Open Room Survey from LiftLab to fly in this room in the simulator.',button:liftlab?'Create world':''}
+    world:{card:'create its LiftLab map',name:'Create its LiftLab map',why:liftlab?'To fly in this room in the simulator.':'Open Room Survey from LiftLab to fly in this room in the simulator.',button:liftlab?'Create LiftLab map':''}
   }[step.id];
 }
 const cards=new Map();
@@ -436,7 +436,7 @@ function sayEmpty(){
 }
 
 // Room -----------------------------------------------------------------------------------------------------------------
-let openRow='', worldAfter=null;                         // a result opened to build; the room whose world waits for its surfaces
+let openRow='', worldAfter=null;                         // a result opened to build; the room whose LiftLab map waits for its surfaces
 const shownPreset=()=>graph?$('pipelinePreset').value:null;
 function shownName(){
   const name=shownPreset();
@@ -469,7 +469,7 @@ function renderRoom(){
         make('i',{class:'ui-meter'+(b.fraction==null?' busy':'')},make('b',{style:'width:'+100*(b.fraction??.3)+'%'})),make('span',{class:'hint steady one'},b.message)]
       :[...(room.failed?[make('p',{class:'ui-notice bad'},room.failed)]:[]),
         ...(step?[label('Next step'),name(words.name),make('span',{class:'hint'},words.why),words.button?button(words.button,()=>takeStep(room)):null]
-          :[label('Done'),name('Its world is in LiftLab'),make('span',{class:'hint'},'Create it again after a change.')])]).filter(Boolean));
+          :[label('Done'),name('Its LiftLab map is made'),make('span',{class:'hint'},'Create it again after a change.')])]).filter(Boolean));
   }
   const shown=shownPreset(),list=$('resultList');
   const extra=shown!==null&&!room.results.some(r=>r.preset===shown)?[{preset:shown,label:shown||'Edited pipeline',about:'',state:'ready',extra:true}]:[];
@@ -493,7 +493,7 @@ function renderRoom(){
     return row;
   }));
   $('createWorld').disabled=!embedded||!!b||!room.map;
-  $('createWorld').title=embedded?'A LiftLab world from this room':'Open Room Survey from LiftLab to create a world';
+  $('createWorld').title=embedded?'A LiftLab map from this room, to fly in':'Open Room Survey from LiftLab to create a map';
   $('fixSize').lastElementChild.textContent=room.metres?'In metres':room.size?'From the range sensor':'Not set';
   $('fixLevel').lastElementChild.textContent=!room.level?'Not level':room.level.by==='hand'?'By hand':room.level.by==='floor'?'The floor':room.level.by==='start'?'Level start':room.level.deg!=null?'±'+room.level.deg+'°':'Level';
   $('levelSay').hidden=!room.unused.start||room.level?.by==='hand';
@@ -522,7 +522,7 @@ async function built(id,made){
   if(worldAfter===id){worldAfter=null;createWorld();}
 }
 
-// Create the world from what is shown, if it is solid; else from the surfaces, built first when they are missing.
+// Create the LiftLab map from what is shown, if it is solid; else from the surfaces, built first when they are missing.
 function sayWorld(text,...actions){
   $('worldSay').hidden=!text;
   $('worldSay').replaceChildren(make('span',{class:'hint'},text),...(actions.length?[make('div',{class:'use-row'},...actions)]:[]));

@@ -287,3 +287,10 @@ button.ui-keep[data-state="changed"]:hover{background:var(--ink-2);border-color:
 
 /* ───────── The logo: drawn in the text's colour ───────── */
 .ui-logo{display:block;height:1em;width:auto;fill:currentColor}
+/* The build number: over the logo's own place for a second as the page opens, so nothing beside it moves, then the
+   logo's tooltip (ui-components.js). The logo alone sizes the spot. */
+.logo-spot{display:block;position:relative;width:fit-content}
+.logo-build{position:absolute;left:0;top:50%;transform:translateY(-50%);width:min-content;font:var(--text-2xs)/1.15 var(--f-mono);color:var(--ink-2);opacity:0;pointer-events:none;animation:logo-build 1.3s}
+.logo-spot>.ui-logo{animation:logo-in .25s 1.05s backwards}
+@keyframes logo-build{0%,80%{opacity:1}}
+@keyframes logo-in{from{opacity:0}}

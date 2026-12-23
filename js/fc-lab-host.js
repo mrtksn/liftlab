@@ -1,6 +1,6 @@
 'use strict';
 // The FC lab in LiftLab (docs/fc-runtime.md): fc-ide.html as a view of its own under LiftLab's top bar (the View tabs:
-// Simulator, FC lab, World editor), its project the design's program. The simulator carries on behind it.
+// Simulator, FC lab, Map editor), its project the design's program. The simulator carries on behind it.
 // To the lab, LiftLab's simulator is one more remote, beside the drone: it hears the simulator's runtime as it would
 // the ESP32's (lab_tap.h's records: RT_TEL, RT_LOG, its words as EVENTs), and its knobs, Stop and Run go to the
 // simulator's runtime (software.js). Saving in the lab makes the project the design's software (setSoftware).
@@ -60,7 +60,7 @@ function labSend(b) {
 // A bridge can be reachable without a flight controller reporting through it.
 function labSourceChanged(){
   const world=$('#viewWorld');   // (connected, the view and the selection are the real drone's)
-  if(world&&world.disabled!==!!DL.ws){world.disabled=!!DL.ws;world.dataset.title||=world.title;world.title=DL.ws?'Disconnect the real drone to edit the world':world.dataset.title;}
+  if(world&&world.disabled!==!!DL.ws){world.disabled=!!DL.ws;world.dataset.title||=world.title;world.title=DL.ws?'Disconnect the real drone to edit the map':world.dataset.title;}
   const badge=$('#droneSource');
   if(!badge)return;
   const connected=droneOn(),last=Math.max(DL.telT,DL.flightT),fresh=connected&&last>0&&dlNow()-last<dlFresh();

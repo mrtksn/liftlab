@@ -13,7 +13,7 @@ function initSectionNavigation(root){
   const stuck=pane=>[...(pane?.querySelectorAll(':scope > :is(#computerToolsSec,.gs-pinned,.card-pinned)')||[])].reduce((h,n)=>h+(n.offsetParent?n.offsetHeight:0),0);
   const schedule=(refresh=false)=>{refreshNeeded||=refresh;if(!frame)frame=requestAnimationFrame(update);};
   const pageScrolling=()=>getComputedStyle(root).overflowY==='visible';
-  // Where the tab strip sticks: the panel's top, or lower on a page that keeps the 3D view in sight (the World editor's)
+  // Where the tab strip sticks: the panel's top, or lower on a page that keeps the 3D view in sight (the Map editor's)
   const stickTop=()=>parseFloat(getComputedStyle(tabs).top)||0;
   const jump=s=>{
     if(!s)return;menu.open=false;

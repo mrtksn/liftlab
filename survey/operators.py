@@ -390,7 +390,7 @@ def range_scale(report, units):
     """Metres per map unit that the mesh's ToF check measured, for a map without a scale of its own, else None.
 
     gaussian_mesh.range_evidence casts each paired ToF beam into the mesh and compares the hit with the reading;
-    a consumer (Send to World) can size the surface from it and show how well it held on held-out readings.
+    a consumer (Create LiftLab map) can size the surface from it and show how well it held on held-out readings.
     """
     if units == "m":
         return None

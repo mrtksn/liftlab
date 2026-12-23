@@ -96,7 +96,7 @@ function fleetRenderSelector() {
   select.value = fleet.selected?.id || ''; $('#droneRemove').disabled = !fleet.selected || fleet.drones.length < 2;
   if (fleet.selected) $('#droneName').value = fleetName(fleet.selected);
   fleetSelectionUi();
-  if (!worldTabOn()) labSelectionChanged(fleet.selected?.id||null);   // (the FC lab keeps its drone, and what is unsaved in it, while the World editor is open)
+  if (!worldTabOn()) labSelectionChanged(fleet.selected?.id||null);   // (the FC lab keeps its drone, and what is unsaved in it, while the Map editor is open)
   if (typeof roomNavigation !== "undefined") roomNavigation.select();
 }
 function fleetSpawn() {
@@ -203,7 +203,8 @@ function fleetSnapshot() {
 }
 function fleetSave() {
   if (!fleet.ready || fleet.restoring) return;
-  try { const s=fleetSnapshot();localStorage.setItem(FLEET_LS,JSON.stringify({...s,objects:worldObjectsLean(s.objects)})); } catch (e) { fleetNotice(`The world could not be saved in this browser (${e.message}). Save important designs to files.`); }
+  try { const s=fleetSnapshot();localStorage.setItem(FLEET_LS,JSON.stringify({...s,objects:worldObjectsLean(s.objects)})); } catch (e) { fleetNotice(`The map and its drones could not be saved in this browser (${e.message}). Save important designs to files.`); }
+  if (typeof mapStateSoon === 'function') mapStateSoon();
 }
 function fleetInit() {
   const d = {id:'drone-1',name:designs.name || PRESETS[designs.preset]?.label.replace(/\s*\(.*\)\s*$/,'') || 'Drone 1',state:captureDroneState(),graphics:captureDroneGraphics(),agentMemory:{rec:agent.rec,recNext:agent.recNext,recLast:agent.recLast},chat:agent.cur};
@@ -222,7 +223,7 @@ function fleetInit() {
       for (const rec of saved.drones) fleetCreate('quadx',rec);
       fleetRemove(d.id); fleet.nextId=Math.max(fleet.nextId,saved.nextId || 1); Object.assign(envr,saved.environment || {});
       fleetSelect(saved.selected === null ? null : saved.selected || fleet.drones[0].id);
-    } catch(e) { fleetNotice('Could not restore the whole world: '+e.message); }
+    } catch(e) { fleetNotice('Could not restore everything: '+e.message); }
     finally { fleet.restoring=false; }
   }
   fleetRenderSelector(); fleetSave();
@@ -238,7 +239,7 @@ saveDesign=droneEditTask(saveDesign);importDesign=droneEditTask(importDesign);op
 // Selection is a UI concern; the retained active/visual context is internal only.
 function fleetSelectionUi() {
   const world = !fleet.selected;
-  const editor = worldTabOn();   // (the World editor: its own panels; else, with no drone, the view alone)
+  const editor = worldTabOn();   // (the Map editor: its own panels; else, with no drone, the view alone)
   $('.app').classList.toggle('world-view',world); $('.work').classList.toggle('world-view',world&&!editor);
   $('.app').classList.toggle('world-editor',editor);
   UI_PANELS.space(editor?'world':'sim'); UI_PANELS.hide(world&&!editor);
@@ -303,7 +304,7 @@ vpEl.addEventListener('pointerup',e=>{
   // mesh test treats as empty space. Let the editor handle those clicks.
   if (editMode && typeof bench !== 'undefined' && bench.on && benchPick(e)) return;
   // Editor handles have precedence over world picking.
-  if((editMode && pickHandle(e)) || worldTabOn())return;   // (in the World editor a click picks an object)
+  if((editMode && pickHandle(e)) || worldTabOn())return;   // (in the Map editor a click picks an object)
   const hit=fleetHit(e);
   if(hit!==fleet.selected){
     const changed=fleetSelect(hit?.id || null);

@@ -1,8 +1,9 @@
 'use strict';
 // The dock: the panels beside the 3D view and the tabs in them (ui-shell.js says which tabs there are and what each
 // does when it shows). As many panels as wanted, one at least, on either side of the view.
-// Each view that has panels (the Simulator, the World editor) is a space: its own tabs, panels and layout around the
-// same 3D view. One is on screen (space()); the others wait in the page, hidden, as they were left.
+// Each view that has panels (the Simulator, the Map editor) is a space: its own tabs, panels and layout around the
+// same 3D view. One is on screen (space()); the others wait in the page, hidden, as they were left. Tabs of two spaces
+// can name the same pane (Environment): it is in the panel of the one on screen.
 //   Drag a tab along its strip to reorder it; onto another panel's strip or body to move it there; onto one of the
 //   "+" slots that open between the columns while it's dragged, for a panel of its own there. A panel whose last tab
 //   leaves goes. On a touch screen a tab lifts after a long press. Alt+Shift+←/→ moves the focused tab along its strip.
@@ -28,6 +29,8 @@ function makeDock({ work, view, spaces: defs, floatToggle, onShow, onChange }) {
   const within = (space, fn) => { const was = ws; ws = space; depth++; try { return fn(); } finally { depth--; ws = depth ? was : front; } };
   const withTab = (key, fn) => { const t = byKey.get(key); return t ? within(t.space, fn) : null; };
   const own = k => byKey.get(k)?.space === ws;
+  const shared = new Set([...byKey.values()].map(t => t.panel).filter((p, i, all) => all.indexOf(p) !== i));
+  const holds = t => !shared.has(t.panel) || t.space === front;   // the tab has its pane now
   const ids = () => ws.state.cols.filter(c => c !== 'view');
   const panelOf = key => { for (const id of ids()) if (ws.state.panels[id].tabs.includes(key)) return id; return null; };
   const gapPx = () => parseFloat(getComputedStyle(work).columnGap) || 0;
@@ -120,11 +123,11 @@ function makeDock({ work, view, spaces: defs, floatToggle, onShow, onChange }) {
   function arrangePanel(id) {
     const d = dom.get(id), P = ws.state.panels[id];
     arrange(d.list, P.tabs.map(k => byKey.get(k).button));
-    arrange(d.el, [...followersAt(id, 'start'), d.head, d.el.querySelector(':scope > .section-nav'), ...P.tabs.map(k => byKey.get(k).pane), ...followersAt(id, 'end')].filter(Boolean));
+    arrange(d.el, [...followersAt(id, 'start'), d.head, d.el.querySelector(':scope > .section-nav'), ...P.tabs.map(k => byKey.get(k)).filter(holds).map(t => t.pane), ...followersAt(id, 'end')].filter(Boolean));
   }
   function showActive(id) {
     const P = ws.state.panels[id];
-    for (const k of P.tabs) { const t = byKey.get(k), on = k === P.active; t.button.setAttribute('aria-selected', String(on)); t.button.tabIndex = on ? 0 : -1; t.pane.hidden = !on; }
+    for (const k of P.tabs) { const t = byKey.get(k), on = k === P.active; t.button.setAttribute('aria-selected', String(on)); t.button.tabIndex = on ? 0 : -1; if (holds(t)) { t.pane.hidden = !on; t.pane.setAttribute('aria-labelledby', t.id); } }
   }
   for (const s of spaces.values()) { s.park = el('div', { class: 'dock-parked', hidden: '' }); work.append(s.park); }
   function render() {
@@ -144,8 +147,8 @@ function makeDock({ work, view, spaces: defs, floatToggle, onShow, onChange }) {
       for (const n of order.slice(vi + 1).reverse()) view.after(n);
     }
     // the hidden tabs: still in the page (the app looks their panes up), shown nowhere
-    arrange(ws.park, ws.state.hidden.flatMap(k => [byKey.get(k).button, byKey.get(k).pane]));
-    for (const k of ws.state.hidden) { const t = byKey.get(k); t.pane.hidden = true; t.button.setAttribute('aria-selected', 'false'); t.button.tabIndex = -1; }
+    arrange(ws.park, ws.state.hidden.map(k => byKey.get(k)).flatMap(t => holds(t) ? [t.button, t.pane] : [t.button]));
+    for (const k of ws.state.hidden) { const t = byKey.get(k); if (holds(t)) t.pane.hidden = true; t.button.setAttribute('aria-selected', 'false'); t.button.tabIndex = -1; }
     placeFollowers(); layout();
     for (const node of born.splice(0)) document.dispatchEvent(new CustomEvent('dockpanel', { detail: node }));
   }
@@ -478,7 +481,7 @@ function makeDock({ work, view, spaces: defs, floatToggle, onShow, onChange }) {
     dragEnd(); if (menu.matches(':popover-open')) menu.hidePopover();
     front = ws = s;
     for (const d of dom.values()) d.el.hidden = d.space !== front || front.away;
-    layout(); document.dispatchEvent(new Event('docklayout'));
+    render(); document.dispatchEvent(new Event('docklayout'));
   }
   // A tab of a space that isn't on screen can be asked for too: it's the one shown when that space comes back.
   return Object.freeze({

@@ -1,5 +1,8 @@
 .app-console-open { align-self: center; margin-inline-end: var(--space-10); }
-html.phone .app-console-open { order: 8; margin-inline-end: 0; }
+html.phone .app-console-open { margin-inline-end: 0; }
+/* (in LiftLab's bar: on the button's corner, so nothing beside it moves when it shows) */
+.hdr-acts .app-console-open { position: relative; }
+.hdr-acts .app-console-badge:not([hidden]) { position: absolute; top: -8px; right: -10px; margin: 0; }
 .app-console-badge:not([hidden]) {display:inline-block;padding:var(--space-1) var(--space-5);min-width:1.5em;margin-inline-start:var(--space-3);border-radius:var(--radius-control);background:var(--bad-soft);color:var(--bad);border:1px solid currentColor;font:var(--weight-strong) var(--text-xs)/1.35 var(--f-mono);text-align:center}
 .app-console-dialog {width:min(840px, calc(100% - 24px));max-width:none;box-sizing:border-box}
 .app-console-tools {display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8);margin-bottom:var(--space-8)}

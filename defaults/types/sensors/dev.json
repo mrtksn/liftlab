@@ -139,5 +139,5 @@
    "unit": "°C"
   }
  },
- "model": "// A capacitive humidity and temperature sensor (SHT3x, AHT20 kind): it follows the air around it slowly.\n// p.field.humidity: the world's humidity field where it is [%]; p.air.temp: the air's temperature [°C].\nfunction model(st, p, params, dt) {\n  if (st.h == null) { st.h = p.field.humidity; st.c = p.air.temp; }\n  const k = Math.min(1, dt / params.tau);\n  st.h = st.h + (p.field.humidity - st.h) * k;\n  st.c = st.c + (p.air.temp - st.c) * k;\n  return { humidity: clamp(st.h + params.noise * p.noise[0], 0, 100), temperature: st.c + params.tempNoise * p.noise[1] };\n}\n"
+ "model": "// A capacitive humidity and temperature sensor (SHT3x, AHT20 kind): it follows the air around it slowly.\n// p.field.humidity: the map's humidity field where it is [%]; p.air.temp: the air's temperature [°C].\nfunction model(st, p, params, dt) {\n  if (st.h == null) { st.h = p.field.humidity; st.c = p.air.temp; }\n  const k = Math.min(1, dt / params.tau);\n  st.h = st.h + (p.field.humidity - st.h) * k;\n  st.c = st.c + (p.air.temp - st.c) * k;\n  return { humidity: clamp(st.h + params.noise * p.noise[0], 0, 100), temperature: st.c + params.tempNoise * p.noise[1] };\n}\n"
 }

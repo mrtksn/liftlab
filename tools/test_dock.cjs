@@ -2,7 +2,7 @@
 'use strict';
 // The dock (js/dock.js): tabs dragged along a strip, between panels and to an edge for a panel of their own; the ⋮
 // menu (tabs shown and hidden, the float switch, reset); one panel; the floating 3D view; kept over a reload; the world view; the narrow layout;
-// the World editor's own tabs and layout beside the Simulator's.
+// the Map editor's own tabs and layout beside the Simulator's.
 const assert = require('assert');
 const { serve, launch } = require('./browser.cjs');
 const server = serve();
@@ -21,11 +21,11 @@ const server = serve();
 
     // as it starts: the design's tabs on the left, the readouts on the right, the tabs in even rows
     assert.deepStrictEqual((await L()).cols, ['airframe', 'view', 'telemetry']);
-    assert.deepStrictEqual(await page.$$eval('.panel:not([hidden]) > .dock-head .dock-tabs', l => l.map(n => n.style.getPropertyValue('--tab-cols'))), ['3', '3']);
+    assert.deepStrictEqual(await page.$$eval('.panel:not([hidden]) > .dock-head .dock-tabs', l => l.map(n => n.style.getPropertyValue('--tab-cols'))), ['3', '2']);
 
     // along its strip: Control before Flight
     const fl = await box('#rtab-flight'); await drag('#rtab-control', fl.x + 4, fl.y + fl.height / 2);
-    assert.strictEqual((await tabs()).telemetry, 'control,flight,health');
+    assert.strictEqual((await tabs()).telemetry, 'control,flight,health,environment');
     assert(await page.evaluate(() => !$('#rpane-flight').hidden), 'reordering changed the tab shown');
 
     // onto the "+" slot that opens between the view and the readouts: Health, a panel of its own there
@@ -52,8 +52,8 @@ const server = serve();
     lay = await L(); assert.strictEqual(lay.cols.length, 3); assert(!(p2 in lay.panels)); assert.strictEqual(await page.locator('#' + p2).count(), 0);
 
     // one panel: the readouts' tabs dragged into the design's strip, their panel gone; Undo and Redo still in the page
-    for (const t of ['#rtab-flight', '#rtab-health', '#rtab-control', '#tabTuning']) { const a = await box('#tabAi'); await drag(t, a.x + a.width - 3, a.y + a.height / 2); }
-    lay = await L(); assert.deepStrictEqual(lay.cols, ['airframe', 'view'], JSON.stringify(lay)); assert.strictEqual(lay.panels.airframe.tabs.length, 9);
+    for (const t of ['#rtab-flight', '#rtab-health', '#rtab-control', '#rtab-environment', '#tabTuning']) { const a = await box('#tabAi'); await drag(t, a.x + a.width - 3, a.y + a.height / 2); }
+    lay = await L(); assert.deepStrictEqual(lay.cols, ['airframe', 'view'], JSON.stringify(lay)); assert.strictEqual(lay.panels.airframe.tabs.length, 10);
 
     // ⋮: untick a tab to hide it (its pane stays in the page, hidden), tick it under Hidden to show it here again
     await page.locator('#airframe .dock-more').click();
@@ -103,24 +103,31 @@ const server = serve();
     // ⋮ Reset: as it started, docked
     await page.locator('#airframe .dock-more').click(); await page.getByRole('menuitem', { name: 'Reset workspace' }).click();
     lay = await L(); assert.deepStrictEqual(lay.cols, ['airframe', 'view', 'telemetry']); assert(!lay.float.on);
-    assert.strictEqual((await tabs()).telemetry, 'flight,health,control');
+    assert.strictEqual((await tabs()).telemetry, 'flight,health,control,environment');
     assert(await page.evaluate(() => $('.src-legend').parentElement.id === 'telemetry'));
 
     // a grip sets a width, kept
     const grip = await box('.side-grip[data-side="left"]'); await page.mouse.move(grip.x + 4, grip.y + 300); await page.mouse.down(); await page.mouse.move(grip.x + 84, grip.y + 300, { steps: 5 }); await page.mouse.up();
     assert(Math.abs((await L()).panels.airframe.w - 600) < 3, 'the grip did not set the width: ' + (await L()).panels.airframe.w);
 
-    // the World editor: its own tabs and layout; the Simulator's stay as they were, over a reload too
+    // the Map editor: its own tabs and layout; the Simulator's stay as they were, over a reload too
     const sim = JSON.stringify(await L()); await page.locator('#viewWorld').click();
     lay = await L(); assert.deepStrictEqual(lay.cols, ['worldSide', 'view', 'worldObject']);
-    assert.deepStrictEqual(lay.panels.worldSide.tabs, ['world-objects', 'world-environment', 'world-seeds', 'world-map']);
+    assert.deepStrictEqual(lay.panels.worldSide.tabs, ['world-map', 'world-objects', 'world-environment', 'world-seeds']);
     assert.deepStrictEqual(lay.panels.worldObject.tabs, ['world-transform', 'world-collision', 'world-animation']);
     assert(await page.evaluate(() => $('#airframe').hidden && $('#telemetry').hidden && !$('#worldSide').hidden && !$('#worldObject').hidden));
+    // Environment is a tab of both: its one pane is in the panel of the view on screen, with the same values
+    const env = () => page.evaluate(() => { const p = $('#paneWorldEnvironment'); return [p.closest('.panel')?.id, p.offsetHeight > 0, p.getAttribute('aria-labelledby')].join(); });
+    await page.locator('#tabWorldEnvironment').click(); assert.strictEqual(await env(), 'worldSide,true,tabWorldEnvironment');
+    await page.locator('#viewSim').click(); await page.locator('#rtab-environment').click(); assert.strictEqual(await env(), 'telemetry,true,rtab-environment');
+    await page.locator('#sp-wind-n').fill('3'); await page.locator('#sp-wind-n').press('Enter'); assert.strictEqual(await page.evaluate(() => envr.wind), 3);
+    await page.evaluate(() => UI_PANELS.select('flight')); await page.locator('#viewWorld').click();
+    assert.strictEqual(await env(), 'worldSide,true,tabWorldEnvironment'); assert.strictEqual(await page.locator('#sp-wind-n').inputValue(), '3');
     await page.evaluate(() => UI_PANELS.move('world-map', $('#worldObject'))); const world = JSON.stringify(await L());
     assert((await L()).panels.worldObject.tabs.includes('world-map'), 'the Map tab did not move');
-    await page.locator('#viewSim').click(); assert.strictEqual(JSON.stringify(await L()), sim, 'the World editor changed the Simulator layout');
+    await page.locator('#viewSim').click(); assert.strictEqual(JSON.stringify(await L()), sim, 'the Map editor changed the Simulator layout');
     await page.reload({ waitUntil: 'networkidle' }); await ready(); assert.strictEqual(JSON.stringify(await L()), sim);
-    await page.locator('#viewWorld').click(); assert.strictEqual(JSON.stringify(await L()), world, 'the World editor layout was not kept');
+    await page.locator('#viewWorld').click(); assert.strictEqual(JSON.stringify(await L()), world, 'the Map editor layout was not kept');
 
     assert.deepStrictEqual(errors, []);
     console.log('dock ok');

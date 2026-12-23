@@ -70,14 +70,14 @@ function seedSnapLoad(i) {
 }
 function seedSay(t) { const n = $('#seedSay'); if (!n) return; n.textContent = t; clearTimeout(seedSay.t); seedSay.t = setTimeout(() => { n.textContent = ''; }, 4000); }
 $('#seedSave').addEventListener('click', () => {
-  const name = $('#seedName').value.trim().slice(0, 60) || 'World ' + (seedSnaps.length + 1);
+  const name = $('#seedName').value.trim().slice(0, 60) || 'Seeds ' + (seedSnaps.length + 1);
   seedSnaps.unshift({ name, at: Date.now(), ...worldSnapshot() }); seedSnaps = seedSnaps.slice(0, 40);
   if (saveList(SEEDS_LS, seedSnaps)) { $('#seedName').value = ''; seedSnapsRender(); seedSay(`Saved “${name}”.`); }
 });
 $('#seedName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#seedSave').click(); } });
 $('#seedRandom').addEventListener('click', () => {   // a new world: every seed new, and the flights start again in it
   for (const k of SEED_KEYS) worldSeeds[k] = newSeed();
-  applyTerrain(terrain.kind, newSeed()); seedsUiSync(); fleetSave(); seedSay('A new random world: every flight started again.');
+  applyTerrain(terrain.kind, newSeed()); seedsUiSync(); fleetSave(); seedSay('New seeds for everything: every flight started again.');
 });
 
 /* ───────── inputs: recorded and replayed ───────── */
@@ -130,7 +130,7 @@ function recordStop() {
   const n = 1 + recordings.reduce((m, r) => Math.max(m, +(/^Take (\d+)/.exec(r.name) || [0, 0])[1]), 0);
   t.name = `Take ${n} · ${fleetName(fleet.drones.find(d => d.id === recMain(t)) || fleet.selected || fleet.drones[0])}`;
   recordings.unshift(t); recordings = recordings.slice(0, 30); saveList(REC_LS, recordings);
-  replay.rec = t; replaySay(`Recorded ${t.name.split(' · ')[0]}, ${fmtT(t.end * PDT)} s. Replay plays it over the same world.`); replayUi(true);
+  replay.rec = t; replaySay(`Recorded ${t.name.split(' · ')[0]}, ${fmtT(t.end * PDT)} s. Replay plays it over the same map.`); replayUi(true);
 }
 const recLead = r => r.ev.length ? r.ev[0][0] : r.end;
 const recDelay = r => r.delay ?? recLead(r) * PDT;   // before the first input: as recorded, unless changed
@@ -284,8 +284,8 @@ function replayUi(force = false) {
     $('.pilot-mid').classList.toggle('replaying', open);
     $('#rpBar').hidden = !open;
     const rb = $('#recBtn'); rb.classList.toggle('on', rec.on); rb.setAttribute('aria-pressed', String(rec.on));
-    rb.title = rec.on ? 'Stop recording and keep it' : 'Start every flight again and record your inputs, to replay them later over the same world';
-    $('#replayBtn').disabled = rec.on || !r; $('#replayBtn').title = r ? `Replay ${r.name} over the same world (its seeds, map and environment)` : 'Record a flight first';
+    rb.title = rec.on ? 'Stop recording and keep it' : 'Start every flight again and record your inputs, to replay them later over the same map';
+    $('#replayBtn').disabled = rec.on || !r; $('#replayBtn').title = r ? `Replay ${r.name} over the same map (its seeds and environment too)` : 'Record a flight first';
     if (r) {
       rpMenu.btn.firstChild.textContent = r.name.split(' · ')[0];
       rpMenu.btn.title = r.name + ' — pick another recording, or rename, save or delete this one';

@@ -357,3 +357,5 @@ function moreButton(title, scope, id) {
   return UI.button({ class: 'btn sm more-btn', id: id || null, 'data-more': '', text: 'Detailed settings…', title: 'All its settings, in a window: saved together, or none of them',
     onclick: () => moreOpen(typeof title === 'function' ? title() : title, scope) });
 }
+// The logo's tooltip: the build (tools/stamp_ui_assets.py), after it showed in the logo's place (components.css)
+for (const n of document.querySelectorAll('.logo-build')) n.parentElement.title = [n.parentElement.title, n.textContent].filter(Boolean).join(' · ');

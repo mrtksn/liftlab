@@ -2,7 +2,7 @@
 
 LiftLab is a static site at https://liftlab.fly/app, and for now also at https://mrtksn.github.io/liftlab/. Both serve the `main` branch from the repository root, with no build step, and both follow a push to `main` by themselves: liftlab.fly's server looks for a new commit every minute, GitHub Pages runs its own deployment. Changes in a local working folder reach neither until they are committed and pushed.
 
-A browser keeps LiftLab's drones, designs and worlds by address. *Airframe → Import / export → Everything in this browser* copies them from the GitHub address to liftlab.fly/app (`js/move-data.js`, `move.html`) or saves them to a file. `defaults/site.json` names the addresses (`url`, `oldUrls`) and the pages the bridge on a person's computer lets in (`bridge.origins`).
+A browser keeps LiftLab's drones, designs and maps by address. *Airframe → Import / export → Everything in this browser* copies them from the GitHub address to liftlab.fly/app (`js/move-data.js`, `move.html`) or saves them to a file. `defaults/site.json` names the addresses (`url`, `oldUrls`) and the pages the bridge on a person's computer lets in (`bridge.origins`).
 
 ## Publishing site changes
 

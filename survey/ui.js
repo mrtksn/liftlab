@@ -1016,7 +1016,7 @@ function timingText(t){
   return [t.seconds.toFixed(2)+' s total',t.frames?Math.round(1000*t.seconds/t.frames)+' ms/frame · '+(t.frames/t.seconds).toFixed(1)+' fps':'',...stages].filter(Boolean).join(' · ');
 }
 // The surface patches a mesh layer shows now: during replay, those built by the replay frame (for surfaces that grow
-// over a walk), and each cut at the height cut. Drawing and Send to World both use this.
+// over a walk), and each cut at the height cut. Drawing and Create LiftLab map both use this.
 function shownPatches(layer){
   const mesh=layer.mesh;
   if(!mesh?.patches?.length)return [];

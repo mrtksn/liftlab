@@ -1,5 +1,5 @@
 'use strict';
-// World fields (World editor → Environment → Fields): named quantities over the world (humidity, a gas, a radio signal), each a
+// World fields (Map editor → Environment → Fields): named quantities over the world (humidity, a gas, a radio signal), each a
 // number or a formula of x, y, z (m, the world's axes) and t (s), in rn, the flight programs' language. A sensor type
 // reads one where the sensor is by listing field:<name> in its probes (sensor-models.js). They are the world's: saved
 // with it, in maps and in recordings (envr.fields: [{ name, unit, expr }], replaced whole on every change).
@@ -58,7 +58,7 @@ function worldFieldsMissing(comps = cfg.comps) {
   return need;
 }
 
-/* ── World editor → Environment → Fields ── */
+/* ── Map editor → Environment → Fields ── */
 function worldFieldsSet(fn) {
   const list = worldFields().map(f => ({ ...f })); fn(list); envr.fields = list;
   if (typeof save === 'function') save();

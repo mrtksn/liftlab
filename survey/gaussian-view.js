@@ -1,5 +1,5 @@
 // A sorted, alpha-composited projection of the trained 3D Gaussian ellipsoids.
-// Splats fainter than one 8-bit step don't show; Send to World leaves out the same ones (graph.js).
+// Splats fainter than one 8-bit step don't show; Create LiftLab map leaves out the same ones (graph.js).
 const GAUSSIAN_MIN_ALPHA=1/255;
 class GaussianView {
   constructor() {

@@ -667,7 +667,7 @@ function setTargetOrWorld([which, key, v]) {
 }
 function syncSp() { for (const r of spRefs) r(); }  // keep the target fields in step with flying
 function buildSp() {
-  // (the World editor's Environment tab, by section)
+  // (the Map editor's Environment tab, by section)
   const world = { spWind: ['wind', 'windDir', 'turb'], spAir: ['ambient'], spLight: ['light', 'texture'], spDrones: ['spread'] };
   if (typeof renderWorldFields === 'function') renderWorldFields();
   const target = $('#targetFields'); target.replaceChildren();
@@ -746,7 +746,7 @@ function renderRun() {   // one button: shows pause while running, play while pa
 }
 $('#runBtn').addEventListener('click', () => {
   if (editMode && !bench.on) { editWasRunning = true; setEditMode(false); return; }   // Run leaves edit mode (the Computers bench only shows the design: it runs and pauses as it is)
-  if (worldEditOn()) { wedit.wasRunning = true; worldEditSet(false); return; }   // (in the World editor: its objects held still)
+  if (worldEditOn()) { wedit.wasRunning = true; worldEditSet(false); return; }   // (in the Map editor: its objects held still)
   if (worldTabOn() && running) { worldEditPause(); return; }
   if (typeof logReplayOn === 'function' && logReplayOn()) { logReplayToggle(); return; }   // (a flight log plays: its play and pause)
   running = !running; renderRun();
@@ -821,13 +821,7 @@ function syncTerrainUi() {
   if (typeof mapUiSync === 'function') mapUiSync();
   else { $('#terrainSel').value = terrain.kind; $('#terrainNew').disabled = terrain.kind === 'open'; }
 }
-$('#worldDefaults').addEventListener('click', () => {
-  Object.assign(envr, DEFAULT_ENVIRONMENT); setWorldSeeds(DEFAULT_SEEDS);
-  // Terrain changes use the normal fleet respawn; environment-only resets keep flights in place.
-  if (terrain.kind !== 'parkour' || terrain.seed !== 1) applyTerrain('parkour', 1);
-  syncTerrainUi(); syncSp(); seedsUiSync(); refreshEnvelope(); renderMass(); save(); fleetSave();
-});
-commitSelect($('#terrainSel'), v => mapSelect(v), 'Press Enter to switch maps: it starts every flight again');
+commitSelect($('#terrainSel'), v => mapOpen(v), 'Press Enter to switch maps: it starts every flight again');
 $('#terrainNew').addEventListener('click', () => applyTerrain(terrain.kind, 1 + Math.floor(Math.random() * 1e9)));
 function setSpeed(v) { speed = v; document.querySelectorAll('#speedSeg [data-speed]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.speed === v))); }
 document.querySelectorAll('#speedSeg [data-speed]').forEach(b => b.addEventListener('click', () => setSpeed(+b.dataset.speed)));
@@ -843,13 +837,7 @@ const SHOW_PRESETS = {
   'Drone only': () => Object.fromEntries(LAYERS.map(L => [L.key, L.key === 'grid'])),
   Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'onboard'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
 };
-// The layout: Phone (a one-line header, the flight pads with Home and Poke, no Keys, a lean view) or Full. Auto picks Phone
-// while the view is taller than it is wide, or 640 px wide or less, and follows the window as it turns or is resized. What
-// you pick in the Show menu is kept, and each layout keeps its own choice of what the view draws.
-const UIMODE_LS = 'drone-force-bench-ui';
-let uiPref = 'auto'; try { const m = localStorage.getItem(UIMODE_LS); if (m === 'phone' || m === 'full') uiPref = m; } catch (e) {}
-const autoPhone = () => window.innerHeight > window.innerWidth || window.innerWidth <= 640;
-const phoneMode = () => uiPref === 'phone' || (uiPref === 'auto' && autoPhone());
+// The layout, Phone or Full (ui-mode.js): each keeps its own choice of what the view draws.
 const showKey = () => SHOW_LS + (phoneMode() ? '-phone' : '');
 function showSave() { try { localStorage.setItem(showKey(), JSON.stringify(Object.fromEntries(LAYERS.map(L => [L.key, view[L.key]])))); } catch (e) {} }
 function showLoad() {   // this layout's layers: as you left them, or its preset
