@@ -282,7 +282,7 @@ function worldObjRemove(o) {
 
 /* ───────── the view ───────── */
 function worldObjectsTheme() {
-  const c = colorOf('--bldg');
+  const c = colorOf(day.live ? '--day-bldg-3' : '--bldg');
   if (!worldObjMats) worldObjMats = {
     plain: new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0.05 }),
     fade: new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, transparent: true, opacity: 0.14, depthWrite: false }),

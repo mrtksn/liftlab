@@ -135,14 +135,15 @@ function spaceGrain(x, y) {
   return N(x / 0.05, y / 0.05, 1) + 0.8 * N(x / 0.17, y / 0.17, 2);
 }
 function spaceSimPicture(s) {
-  const X = SPACE_SIM, F = typeof est !== 'undefined' && est.drv?.flow; if (s.time < X.next - 1) X.next = 0;
+  const X = SPACE_SIM, F = typeof est !== 'undefined' && est.drv?.flow; if (s.time < X.next - 1) X.next = X.seed = 0;   // (a new start: the same grain again, so the same flight)
+ 
   if (!F || s.time < X.next || typeof renderer === 'undefined' || !SPACE_NOW.P.up) return; X.next = s.time + 1 / SPACE_PIC.hz;
   const w = SPACE_PIC.w, h = w * 3 / 4, rad = 1.6 / w, { ps, Rs } = sensorSpot(F.c), M = knownMount(F.c), n = w * h;
   if (!X.rt) { X.rt = new THREE.WebGLRenderTarget(w, h); X.cam = new THREE.PerspectiveCamera(2 * Math.atan(h / 2 * rad) * 180 / Math.PI, w / h, 0.01, 60); X.d = new Uint8Array(4 * n); }
   const C = X.cam, col = k => new THREE.Vector3(Rs[k], Rs[3 + k], Rs[6 + k]), was = drone.visible, seed = SPACE_SIM.seed = (SPACE_SIM.seed || 1) + 1 | 0;
   C.position.set(...ps); C.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(col(0), col(1), col(2))); C.updateMatrixWorld();
   onboardHideAids(true); drone.visible = false;
-  try { renderer.setRenderTarget(X.rt); renderer.clear(); renderer.render(scene, C); renderer.readRenderTargetPixels(X.rt, 0, 0, w, h, X.d); } finally { renderer.setRenderTarget(null); drone.visible = was; onboardHideAids(false); }
+  try { dayPlain(() => { renderer.setRenderTarget(X.rt); renderer.clear(); renderer.render(scene, C); renderer.readRenderTargetPixels(X.rt, 0, 0, w, h, X.d); }); } finally { renderer.setRenderTarget(null); drone.visible = was; onboardHideAids(false); }
   const grey = new Uint8Array(n), far = F.range > 0 ? F.range : 1, r = seed * 2654435761 >>> 0; let q = r || 1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const k = 4 * ((h - 1 - y) * w + x), a = (x + 0.5 - w / 2) * rad, b = (h / 2 - y - 0.5) * rad, dz = Rs[6] * a + Rs[7] * b - Rs[8], t = dz < -0.1 ? -far * Rs[8] / dz : 0;

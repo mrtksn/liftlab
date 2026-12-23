@@ -47,16 +47,48 @@ $('.set-head').addEventListener('pointerdown', e => {
   const move = ev => { vs.pos = { x: ev.clientX - dx, y: ev.clientY - dy }; vsPlace(); };
   h.addEventListener('pointermove', move); h.addEventListener('lostpointercapture', () => h.removeEventListener('pointermove', move), { once: true });
 });
-function vsDraw() { if (vsPanel.hidden) return; if (vsTabs.active === 'buttons') vsButtons(); else if (vsTabs.active === 'keys') vsKeys(); else showApply(); }
+function vsDraw() { if (vsPanel.hidden) return; if (vsTabs.active === 'buttons') vsButtons(); else if (vsTabs.active === 'keys') vsKeys(); else { showApply(); vsDay.sync(); } }
+
+/* ───────── View: daylight and weather (daylight.js): the switch, the hour, the weather ───────── */
+function vsDay(sw) {
+  const marks = dayMarks(), at = h => h / 24 * 100 + '%', css = c => `rgb(${c.map(v => Math.round(v * 255)).join(',')})`;
+  const strip = Array.from({ length: 97 }, (_, i) => { const K = daySky(daySun(i / 4).el); return css(dayMix(dayMix(K.horizon, K.zenith, 0.45), K.glow, 0.35 * K.glowK)) + ` ${(i / 96 * 100).toFixed(1)}%`; });   // (the sky's colour at each hour)
+  const range = UI.input({ type: 'range', id: 'dayHour', min: 0, max: 24 * 60 - DAY_STEP, step: DAY_STEP, 'aria-label': 'Time of day' });
+  range.addEventListener('input', () => daySet({ hour: +range.value / 60 }));
+  const now = el('output', { id: 'dayNow', for: 'dayHour' }), hint = el('p', { class: 'hint', id: 'dayFrom' }), plain = UI.input({ type: 'checkbox', id: 'dayPlainEdit' });
+  plain.addEventListener('change', () => daySet({ plainEdit: plain.checked }));
+  const pick = (attr, items, on) => el('div', { class: 'show-btns', role: 'group' }, ...items.map(([k, text, title]) => UI.button({ class: 'btn', [attr]: k, 'aria-pressed': 'false', title, text, onclick: () => on(k) })));
+  const hours = pick('data-day-mark', marks.map(m => [m.key, m.label, dayClock(m.hour)]), k => daySet({ hour: marks.find(m => m.key === k).hour })); hours.setAttribute('aria-label', 'Times of day');
+  const sorts = pick('data-day-weather', [['auto', 'From the map', 'What the map\'s humidity and wind make of it'], ...Object.entries(DAY_DEF.weathers).map(([k, W]) => [k, W.label, null])], k => daySet({ weather: k })); sorts.setAttribute('aria-label', 'Weather');
+  const ctl = el('div', { class: 'day-ctl', id: 'dayCtl' },
+    el('div', { class: 'show-grp' }, el('div', { class: 'day-now' }, el('span', { text: 'Time of day' }), now),
+      el('div', { class: 'day-track' }, el('div', { class: 'day-sky', style: `background:linear-gradient(90deg,${strip.join(',')})` }), ...marks.map(m => el('span', { class: 'day-tick', 'data-day-tick': m.key, style: `left:${at(m.hour)}`, title: `${m.label}, ${dayClock(m.hour)}` })), range), hours),
+    vsGroup('Weather', sorts, hint), el('label', { class: 'set-check', for: 'dayPlainEdit' }, plain, 'Plain view while editing a design'));
+  // What the map's environment gives it, and where that is set
+  const from = () => {
+    if (vsPanel.hidden || ctl.hidden) return; const e = dayEnv(), W = DAY_DEF.weathers[dayWeather(day.weather, e)], n = (v, d = 0) => String(+(+v).toFixed(d)), text = `${day.weather === 'auto' ? W.label + ' now. ' : ''}From the map: wind ${n(e.wind, 1)} m/s, humidity ${n(e.humidity)} %, ${n(e.ambient)} °C, light ${n(e.light, 2)}. `;
+    if (hint.dataset.of === text) return; hint.dataset.of = text;
+    hint.replaceChildren(text + 'Change them in ', UI.button({ class: 'ui-link', id: 'dayEnv', text: 'Environment', title: 'The map\'s wind, air and light: they move the clouds and the rain, and decide on snow, haze and brightness', onclick: () => UI_PANELS.select(worldTabOn() ? 'world-environment' : 'environment') }));
+  };
+  const sync = () => {
+    ctl.hidden = !view.day; const m = Math.round(day.hour * 60), mark = marks.find(k => Math.abs(k.hour * 60 - m) < DAY_STEP / 2); if (+range.value !== m) range.value = m;
+    setText(now, `${dayClock(day.hour)} · ${mark?.label || dayName(day.hour)}`); range.setAttribute('aria-valuetext', now.textContent); plain.checked = day.plainEdit;
+    for (const b of hours.children) b.setAttribute('aria-pressed', String(b.dataset.dayMark === mark?.key)); for (const t of ctl.querySelectorAll('.day-tick')) t.classList.toggle('is-on', t.dataset.dayTick === mark?.key);
+    for (const b of sorts.children) b.setAttribute('aria-pressed', String(b.dataset.dayWeather === day.weather)); from();
+  };
+  document.addEventListener('daylight', sync); setInterval(from, 500); sync(); vsDay.sync = sync;
+  return vsGroup('Sky', el('div', { class: 'show-btns' }, sw), ctl);
+}
 
 /* ───────── View: the speed, the camera, the layout, what is drawn ───────── */
 (function vsView() {
   const p = $('#setPaneView'), tog = L => UI.button({ class: 'btn tog', 'data-key': L.key, 'aria-pressed': 'false', title: L.tip, text: L.label, onclick: () => setLayers({ [L.key]: !view[L.key] }) });
   p.append(
     vsGroup('Simulation speed', vsSeg('Simulation speed', [[0.25, 'Quarter speed'], [0.5, 'Half speed'], [1, 'Real time']].map(([v, t]) => UI.button({ 'data-speed': v, 'aria-pressed': String(speed === v), title: t, text: v + 'x', onclick: () => setSpeed(v) })), { id: 'speedSeg' })),
+    vsDay(tog(LAYERS.find(L => L.key === 'day'))),
     vsGroup('Camera', el('p', { class: 'hint', text: 'Drag to rotate. Ctrl/Command-drag to pan. Wheel to zoom. Touch: one finger rotates, two fingers pan or pinch to zoom.' }), UI.button({ class: 'btn', id: 'centerView', text: 'Center view', onclick: () => centerCamera() })),
     vsGroup('Layout', el('div', { class: 'show-layout' }, vsSeg('Layout', [['auto', 'Auto', 'Phone when the view is taller than wide, or 640 px wide or less'], ['phone', 'Phone', ''], ['full', 'Full', '']].map(([k, n, t]) => UI.button({ 'data-uimode': k, 'aria-pressed': 'false', title: t || null, text: n, onclick: () => setUiMode(k) }))), el('span', { class: 'hint', id: 'uiNow' }))),
-    ...[...new Set(LAYERS.map(L => L.group))].map(g => vsGroup(g, el('div', { class: 'show-btns' }, ...LAYERS.filter(L => L.group === g).map(tog)))),
+    ...[...new Set(LAYERS.filter(L => L.key !== 'day').map(L => L.group))].map(g => vsGroup(g, el('div', { class: 'show-btns' }, ...LAYERS.filter(L => L.group === g).map(tog)))),
     el('div', { class: 'show-grp set-end' }, el('span', { class: 'lbl' }, 'Presets ', el('span', { id: 'showChanged' })), el('div', { class: 'show-btns' }, ...Object.keys(SHOW_PRESETS).map(k => UI.button({ class: 'btn', 'data-preset': k, text: k, onclick: () => setLayers(SHOW_PRESETS[k]()) })))));
   applyUiMode();
 })();

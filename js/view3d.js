@@ -26,6 +26,7 @@ const LAYERS = [
   { key: 'viewctl', label: 'View controls', group: 'Scene', on: true, tip: 'The axes and the camera buttons, top right (Persp/Ortho, Top, Front, Side, Iso)' },
   { key: 'readouts', label: 'Readouts', group: 'Scene', on: true, tip: 'Position, speed and torque numbers, top left' },
   { key: 'legend', label: 'Legend', group: 'Scene', on: true, tip: 'The colour key, top left' },
+  { key: 'day', label: 'Daylight and weather', group: 'Sky', on: true, tip: 'Sky, sun, shadows and weather. Off: the plain view. The flight is the same either way' },   // (daylight.js)
 ];
 for (const L of LAYERS) view[L.key] = L.on;
 const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -38,13 +39,14 @@ const scene = new THREE.Scene();
 const perspCam = new THREE.PerspectiveCamera(42, 1, 0.02, 200); perspCam.up.set(0, 0, 1);
 const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -60, 260); orthoCam.up.set(0, 0, 1);
 let camera = perspCam;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x707070, 0.85));
-{ const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(3, -4, 6); scene.add(sun); }
+// The plain view's light. In daylight these two are the sky's and the sun's (daylight.js).
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x707070, 0.85), sunLight = new THREE.DirectionalLight(0xffffff, 0.75);
+sunLight.position.set(3, -4, 6); scene.add(hemiLight, sunLight, sunLight.target);
 let grid = null; let drone = new THREE.Group(); scene.add(drone);
 let worldFx = new THREE.Group(); scene.add(worldFx);
 let headArrow = null, mats = {}, rangeVis = new Map(), jointGroups = new Map(), parts = new Map(), pickGroups = new Map(), pendVis = new Map(), cogDot, modelRing, gravArrow, windArrow, spMarker, trailLine;
 let tqNetGlyph = null, tqRotor = [];   // torque: net about the centre of mass, per rotor
-const cam = { az: -2.2, el: 0.42, dist: 3.2, target: new THREE.Vector3(0, 0, 1.5), pan: new THREE.Vector3(), anim: null };
+const cam = { az: -2.2, el: 0.13, dist: 3.6, target: new THREE.Vector3(0, 0, 1.5), pan: new THREE.Vector3(), anim: null };
 const EL_MAX = Math.PI / 2 - 0.002;
 // How far away something looks, for sizing handles to the screen (the orbit distance, in orthographic).
 const viewDist = p => camera.isOrthographicCamera ? cam.dist : camera.position.distanceTo(p);
@@ -74,7 +76,9 @@ function stepCamAnim() {
   if (u >= 1) cam.anim = null;
 }
 const Z = new THREE.Vector3(0, 0, 1);
-const colorOf = n => new THREE.Color(tok(n));
+// A colour of the design's, for the scene. Under a sky it is the palette that reads against it, light or dark, but for the
+// ground's and the walls' own, which stay the theme's.
+const colorOf = n => new THREE.Color((typeof day !== 'undefined' && day.live && !n.startsWith('--day-') && tok(`--palette-${n === '--mark' ? 'thrust' : n.slice(2)}-${day.tone}`)) || tok(n));
 
 const heatCol = {};
 function buildMaterials() {
@@ -98,11 +102,11 @@ function buildMaterials() {
     sensorAxis: new THREE.MeshBasicMaterial({ color: colorOf('--sensor') }),
     spin: new THREE.LineBasicMaterial({ color: colorOf('--ink-2'), transparent: true, opacity: 0.4 }),
     spinHead: new THREE.MeshBasicMaterial({ color: colorOf('--ink-2'), transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false }),
-    bldg: new THREE.MeshStandardMaterial({ color: colorOf('--bldg'), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
-    bldgFade: new THREE.MeshStandardMaterial({ color: colorOf('--bldg'), roughness: 0.95, transparent: true, opacity: 0.14, depthWrite: false }),
-    bldgEdge: new THREE.LineBasicMaterial({ color: colorOf('--bldg-edge') }),
+    bldg: day.live ? dayWall : new THREE.MeshStandardMaterial({ color: colorOf('--bldg'), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+    bldgFade: new THREE.MeshStandardMaterial({ color: colorOf(day.live ? '--day-bldg' : '--bldg'), roughness: 0.95, transparent: true, opacity: 0.14, depthWrite: false }),
+    bldgEdge: day.live ? dayEdge : new THREE.LineBasicMaterial({ color: colorOf('--bldg-edge') }),
     bldgEdgeFade: new THREE.LineBasicMaterial({ color: colorOf('--bldg-edge'), transparent: true, opacity: 0.3, depthWrite: false }),
-    shadow: new THREE.MeshBasicMaterial({ color: colorOf('--ink'), transparent: true, opacity: 0.2, depthWrite: false }),
+    shadow: new THREE.MeshBasicMaterial({ color: day.live ? new THREE.Color(0, 0, 0) : colorOf('--ink'), transparent: true, opacity: 0.2, depthWrite: false }),
     nose: new THREE.MeshBasicMaterial({ color: colorOf('--ax-x'), side: THREE.DoubleSide }),
     heading: new THREE.MeshBasicMaterial({ color: colorOf('--ax-x'), transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }),
     stub: new THREE.MeshBasicMaterial({ color: colorOf('--bad') }),
@@ -115,6 +119,7 @@ function buildMaterials() {
   };
 }
 function applyTheme() {
+  dayMaterials();
   renderer.setClearColor(colorOf('--viewport'), 1);
   buildMaterials(); buildWorldFx(); rebuildDrone(); buildGizmo(); buildCity();
 }
@@ -126,9 +131,10 @@ const bigWorld = () => terrain.scale > 2;
 const maxDist = () => bigWorld() ? 300 : 20;
 function buildCity() {
   if (grid) { scene.remove(grid); grid.geometry.dispose(); }
+  if (day.plainGrid) { scene.remove(day.plainGrid); day.plainGrid.geometry.dispose(); day.plainGrid = null; }
   const big = bigWorld();   // a full-scale city gets a coarser, wider grid and a longer view
-  grid = new THREE.GridHelper(big ? 1200 : 60, big ? 240 : 240, colorOf('--grid-strong'), colorOf('--grid')); grid.rotation.x = Math.PI / 2; scene.add(grid);
-  perspCam.near = big ? 0.05 : 0.02; perspCam.far = big ? 5000 : 200; perspCam.updateProjectionMatrix();
+  grid = new THREE.GridHelper(big ? 1200 : 60, big ? 240 : 240, colorOf(day.live ? '--day-grid-strong' : '--grid-strong'), colorOf(day.live ? '--day-grid' : '--grid')); grid.rotation.x = Math.PI / 2; scene.add(grid); if (day.live) dayGrid(big ? 1200 : 60, 240);
+  perspCam.near = big ? 0.05 : 0.02; perspCam.far = big ? 5000 : day.live ? 900 : 200; perspCam.updateProjectionMatrix();
   orthoCam.near = big ? -3000 : -60; orthoCam.far = big ? 5000 : 260; orthoCam.updateProjectionMatrix();
   cam.dist = Math.min(cam.dist, maxDist());
   city.traverse(o => { if (o.geometry) o.geometry.dispose(); }); while (city.children.length) city.remove(city.children[0]);
@@ -136,6 +142,7 @@ function buildCity() {
   for (const b of terrain.city) {   // (imported objects draw themselves: world-objects.js)
     const geo = new THREE.BoxGeometry(b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]);
     const m = new THREE.Mesh(geo, mats.bldg); m.position.set((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2);
+    if (day.live) dayBlock(geo, b);
     const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), mats.bldgEdge); m.add(e);
     m.userData.cityBlock=b;city.add(m); bldg.push({ m, e, b, faded: false });
   }

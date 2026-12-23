@@ -87,6 +87,10 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 #viewport canvas{display:block;width:100%;height:100%}
 .hud{position:absolute;pointer-events:none;font-family:var(--f-mono);font-size:var(--text-xs);color:var(--ink-2)}
 .hud-tl{top:10px;left:12px;display:flex;flex-direction:column;gap:var(--space-3)}
+/* over a sky (daylight.js) the words need something behind them: a veil of the theme's own, blurred */
+.view[data-sky] :is(.hud-tl:not(.bare),.onboard-bar,.kbd-hint,.rp-say:not(:empty),.vb-label){color:var(--ink);background:color-mix(in srgb,var(--panel) 68%,transparent);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
+.view[data-sky] .hud-tl{top:4px;left:4px;padding:var(--space-6) var(--space-8)}
+.view[data-sky] :is(.kbd-hint,.rp-say:not(:empty)){padding:var(--space-1) var(--space-6)}
 .view.editing #hudTq,.view.editing #hudWing{display:none}
 .hud-tr{font-family:var(--f-body);top:8px;right:8px;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-6);max-width:calc(100% - 16px)}
 .tog-row{pointer-events:auto;display:flex;gap:var(--space-6);flex-wrap:wrap;justify-content:flex-end}
@@ -139,6 +143,22 @@ body.fclab-open .set-panel{display:none}   /* (there again as it was, back in th
 .set-free input{width:200%;height:200%;margin:-50% 0 0 -50%;padding:0;border:0;cursor:pointer}
 .set-checks{display:flex;flex-wrap:wrap;gap:var(--space-6) var(--space-14)}
 .set-check{display:inline-flex;align-items:center;gap:var(--space-6)}
+/* the hours of the day: the sky's own colours along them, its marks, and the slider over both */
+.day-ctl{display:flex;flex-direction:column;gap:var(--space-10)}
+.day-ctl[hidden]{display:none}
+.day-ctl .hint a,.day-ctl .hint button{font-size:inherit}
+.day-ctl .btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.day-now{display:flex;justify-content:space-between;font-size:var(--text-xs);color:var(--muted)}
+.day-now output{color:var(--ink);font-family:var(--f-mono)}
+.day-track{position:relative;height:26px;margin-bottom:var(--space-2)}
+.day-sky{position:absolute;inset:0 0 8px;border:1px solid var(--line-strong);box-sizing:border-box}
+.day-tick{position:absolute;bottom:0;width:1px;height:7px;background:var(--muted)}
+.day-tick.is-on{width:3px;margin-left:-1px;background:var(--ink)}
+.day-track input[type=range]{position:absolute;inset:0 -4px 8px;width:calc(100% + 8px);height:18px}
+.day-track input[type=range]::-webkit-slider-runnable-track{height:18px;background:none}
+.day-track input[type=range]::-moz-range-track{height:18px;background:none}
+.day-track input[type=range]::-webkit-slider-thumb{width:8px;height:24px;margin-top:-3px;background:var(--panel);border:2px solid var(--ink)}
+.day-track input[type=range]::-moz-range-thumb{width:4px;height:20px;background:var(--panel);border:2px solid var(--ink)}
 .set-keys{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:var(--space-3) var(--space-10);margin:0}
 .set-keys dt{display:flex;gap:var(--space-3);justify-content:flex-end;white-space:nowrap}
 .set-keys dd{margin:0;color:var(--ink-2)}

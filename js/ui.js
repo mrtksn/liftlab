@@ -808,7 +808,7 @@ const SHOW_PRESETS = {
   Defaults: () => Object.fromEntries(LAYERS.map(L => [L.key, L.on])),
   All: () => Object.fromEntries(LAYERS.map(L => [L.key, true])),
   'Drone only': () => Object.fromEntries(LAYERS.map(L => [L.key, L.key === 'grid'])),
-  Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'onboard'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
+  Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'onboard', 'day'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
 };
 // The layout, Phone or Full (ui-mode.js): each keeps its own choice of what the view draws.
 const showKey = () => SHOW_LS + (phoneMode() ? '-phone' : '');
@@ -837,6 +837,7 @@ function showApply() {   // buttons, legend keys and readouts follow the layers
     const k = el.dataset.layer; el.hidden = !(k === 'torque' ? torque : view[k]);
   }
   $('#legend').hidden = !view.legend;
+  document.dispatchEvent(new Event('daylight'));   // (its controls show while it is on: view-settings.js)
   if (typeof editMode !== 'undefined') renderDesignHud();
   const base = typeof phoneMode === 'function' && phoneMode() ? SHOW_PRESETS.Phone() : null, n = LAYERS.filter(L => view[L.key] !== (base ? base[L.key] : L.on)).length;   // (changed from this layout's own starting set)
   setText($('#showChanged'), n ? `${n} changed` : '');
@@ -971,7 +972,7 @@ function boot() {
     uiT += dt; if (uiT > 0.1) { uiT = 0; updateLive(); vbSync(); if (typeof rtNoteState === 'function') rtNoteState(); if (fleet.selected) { if (typeof renderHealth === 'function') renderHealth(); cargoBarSync(); cargoSecSync(); syncRtabAlerts(); syncFolds(); } }
     if (fleet.selected) renderLaunch();
     replayUi();
-    worldMotionFrame(dt);fleetScene(); updateOpticsPreview(); renderer.render(scene, camera);
+    worldMotionFrame(dt);daySwitch();fleetScene(); updateOpticsPreview(); dayFrame(dt); renderer.render(scene, camera);
     // Project the leader with the same camera and world matrices as the rendered cable.
     if (typeof bench !== 'undefined' && bench.on) benchLeader();
     onboardCamRender();

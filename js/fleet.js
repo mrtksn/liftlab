@@ -185,6 +185,7 @@ function fleetScene() {
   fleetHoverScene();
 }
 function fleetTheme() {
+  dayMaterials();
   const restoreVisual = fleet.visual;
   try {
     for (const d of fleet.drones) {

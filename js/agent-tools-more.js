@@ -59,13 +59,14 @@ Object.assign(AGENT_TOOLS, {
     } },
   poke: { desc: 'Poke the drone: a random spin and shove, as the Poke button (strength 0..1: up to 12 rad/s and 3 m/s).', params: obj({ strength: { type: 'number' } }),
     run: a => { if (S.crashed) throw new Error('crashed: reset first'); const k = pokeHit(clamp(num(a.strength, 0.5), 0, 1)); return { spin_rad_s: rnd(k.spin, 1), shove_m_s: rnd(k.push, 1) }; } },
-  set_view: { desc: 'The 3D view: camera (top, front, right, back, left, bottom, iso), projection (persp, ortho), follow the drone, chase camera, and what it draws (layers: thrust, weight, wind, lift, drag, torque, rtorque, ntorque, spin, servo, cog, beam, air, trail, target, heading, onboard (the onboard camera inset), grid, shadow, readouts, legend).',
-    params: obj({ camera: { type: 'string', enum: ['top', 'front', 'right', 'back', 'left', 'bottom', 'iso'] }, projection: { type: 'string', enum: ['persp', 'ortho'] }, follow: { type: 'boolean' }, chase: { type: 'boolean' }, layers: { type: 'object' } }),
+  set_view: { desc: 'The 3D view: camera (top, front, right, back, left, bottom, iso), projection (persp, ortho), follow the drone, chase camera, and what it draws (layers: thrust, weight, wind, lift, drag, torque, rtorque, ntorque, spin, servo, cog, beam, air, trail, target, heading, onboard (the onboard camera inset), grid, shadow, readouts, legend, day (daylight and weather)). With day on: hour, the time of day (0 to 24), and weather (auto: from the map\'s environment, or one of the list). They change the picture only, never the flight.',
+    params: obj({ camera: { type: 'string', enum: ['top', 'front', 'right', 'back', 'left', 'bottom', 'iso'] }, projection: { type: 'string', enum: ['persp', 'ortho'] }, follow: { type: 'boolean' }, chase: { type: 'boolean' }, layers: { type: 'object' }, hour: { type: 'number' }, weather: { type: 'string', enum: ['auto', ...Object.keys(DAY_DEF.weathers)] } }),
     run: a => {
+      if (a.hour != null || a.weather != null) daySet({ hour: a.hour, weather: a.weather });
       if (a.camera) snapView(a.camera); if (a.projection) setProjection(a.projection);
       if (a.follow != null && a.follow !== view.follow) vbDo('follow'); if (a.chase != null && a.chase !== view.chase) vbDo('chase');
       if (a.layers) setLayers(Object.fromEntries(Object.entries(a.layers).filter(([k]) => LAYERS.some(L => L.key === k))));
-      return { follow: view.follow, chase: view.chase, layers: Object.fromEntries(LAYERS.map(L => [L.key, view[L.key]])) };
+      return { follow: view.follow, chase: view.chase, layers: Object.fromEntries(LAYERS.map(L => [L.key, view[L.key]])), hour: +day.hour.toFixed(2), weather: day.weather };
     } },
   set_frame_shape: { desc: 'The frame\'s shape: aero "prism" (a box: a hub or a plate the parts are fixed to; its size [x, y, z] m) or "wing" (lift and drag), and for a wing its span, chord, thick(ness) [m] and inc(idence) [deg]. Its mass: set_frame frame_mass.',
     params: obj({ aero: { type: 'string', enum: ['prism', 'wing'] }, size: { type: 'array', items: { type: 'number' } }, span: { type: 'number' }, chord: { type: 'number' }, thick: { type: 'number' }, inc: { type: 'number' } }),

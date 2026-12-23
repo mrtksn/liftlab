@@ -13,6 +13,7 @@ own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs eve
 | `types/index.json`, `types/boards/*.json`, `types/sensors/*.json` | The board and sensor types: what each is, its pins, settings, drivers and calibrations ([docs/types.md](../docs/types.md)). Your own are made in Computers → + Add → Device library… |
 | `settings.json` | See below |
 | `view-buttons.json` | The buttons on the 3D view: the presets (each has a Full and a Phone arrangement), what LiftLab adds to a program's sticks and its Arm, Take off..., the keys, the colours to pick from. See [docs/view-buttons.md](../docs/view-buttons.md) |
+| `daylight.json` | Daylight and weather on the 3D view: the hour and the weather it starts with, where the sun stands, the marks on the time slider, the sky's colours by the sun's height, each weather, and what "From the map" makes of the environment. See [docs/daylight.md](../docs/daylight.md) |
 | `site.json` | Where this copy of LiftLab lives: its address, its repository, the visitor counter (empty: none), the bridge's address and the pages it lets in, the drone's address and ports |
 
 `settings.json`:

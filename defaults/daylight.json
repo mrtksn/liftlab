@@ -1,0 +1,52 @@
+{
+  "start": { "hour": 10, "weather": "auto", "plainEdit": true },
+  "sun": { "latitude": 41, "declination": 12, "north": -20 },
+  "marks": [
+    { "key": "dawn", "label": "Dawn", "el": -7, "half": "am" },
+    { "key": "sunrise", "label": "Sunrise", "el": 0, "half": "am" },
+    { "key": "morning", "label": "Morning", "el": 28, "half": "am" },
+    { "key": "midday", "label": "Midday", "hour": 12 },
+    { "key": "golden", "label": "Golden hour", "el": 6, "half": "pm" },
+    { "key": "sunset", "label": "Sunset", "el": 0, "half": "pm" },
+    { "key": "dusk", "label": "Blue hour", "el": -7, "half": "pm" },
+    { "key": "night", "label": "Night", "hour": 22.5 }
+  ],
+  "names": [
+    { "below": -12, "am": "Night", "pm": "Night" },
+    { "below": -3, "am": "Dawn", "pm": "Blue hour" },
+    { "below": 1.5, "am": "Sunrise", "pm": "Sunset" },
+    { "below": 11, "am": "Golden hour", "pm": "Golden hour" },
+    { "below": 57, "am": "Morning", "pm": "Afternoon" },
+    { "below": 91, "am": "Midday", "pm": "Midday" }
+  ],
+  "sky": [
+    { "el": -18, "zenith": "#070b18", "horizon": "#141d33", "glow": "#1a2440", "glowK": 0, "sun": "#ff7a35", "sunI": 0, "moonI": 0.42, "amb": "#5c74ad", "gnd": "#1f2430", "ambI": 0.5, "cloud": "#2c364f", "shade": "#10151f", "stars": 1, "windows": 0.4 },
+    { "el": -10, "zenith": "#0d1836", "horizon": "#2c3c66", "glow": "#6d4c68", "glowK": 0.5, "sun": "#ff7a35", "sunI": 0, "moonI": 0.34, "amb": "#6076b0", "gnd": "#232734", "ambI": 0.55, "cloud": "#3f4a6c", "shade": "#1b2235", "stars": 0.7, "windows": 0.5 },
+    { "el": -5, "zenith": "#1f3870", "horizon": "#73709c", "glow": "#e0825c", "glowK": 0.85, "sun": "#ff7a35", "sunI": 0, "moonI": 0.06, "amb": "#7d8cc4", "gnd": "#3a3642", "ambI": 0.66, "cloud": "#8a7596", "shade": "#3b4264", "stars": 0.15, "windows": 0.5 },
+    { "el": 0, "zenith": "#3f649e", "horizon": "#d3a493", "glow": "#ff8f45", "glowK": 1, "sun": "#ff7f3c", "sunI": 0.35, "moonI": 0, "amb": "#c0a9bd", "gnd": "#6b5049", "ambI": 0.76, "cloud": "#f2a583", "shade": "#6f6484", "stars": 0, "windows": 0.3 },
+    { "el": 5, "zenith": "#4d7fbb", "horizon": "#ecc6a0", "glow": "#ffb761", "glowK": 0.9, "sun": "#ffa652", "sunI": 1.0, "moonI": 0, "amb": "#e0c0ae", "gnd": "#8f6c50", "ambI": 0.78, "cloud": "#ffd9b0", "shade": "#8d809a", "stars": 0, "windows": 0.08 },
+    { "el": 12, "zenith": "#4685cb", "horizon": "#dfd8c8", "glow": "#ffdca4", "glowK": 0.6, "sun": "#ffcf95", "sunI": 1.0, "moonI": 0, "amb": "#d2cdd0", "gnd": "#8f7b62", "ambI": 0.66, "cloud": "#fff0dc", "shade": "#9c9cb0", "stars": 0, "windows": 0 },
+    { "el": 28, "zenith": "#3b80d0", "horizon": "#cbdfef", "glow": "#fff0d2", "glowK": 0.35, "sun": "#ffeed3", "sunI": 0.9, "moonI": 0, "amb": "#c6d9f2", "gnd": "#8d8371", "ambI": 0.54, "cloud": "#ffffff", "shade": "#a9b3c4", "stars": 0, "windows": 0 },
+    { "el": 60, "zenith": "#2c73c9", "horizon": "#bfd9f0", "glow": "#ffffff", "glowK": 0.15, "sun": "#fffaee", "sunI": 0.86, "moonI": 0, "amb": "#cbdcf3", "gnd": "#958c7a", "ambI": 0.5, "cloud": "#ffffff", "shade": "#b3bccb", "stars": 0, "windows": 0 }
+  ],
+  "moon": "#a9bde8",
+  "weathers": {
+    "clear": { "label": "Clear", "cover": 0.1, "grey": 0, "sun": 1 },
+    "cloudy": { "label": "Cloudy", "cover": 0.45, "grey": 0.05, "sun": 0.95 },
+    "overcast": { "label": "Overcast", "cover": 1, "grey": 0.8, "dark": 0.12, "sun": 0.14, "view": 450 },
+    "fog": { "label": "Fog", "cover": 1, "grey": 0.92, "dark": 0.02, "sun": 0.08, "view": 26 },
+    "rain": { "label": "Rain", "cover": 1, "grey": 0.88, "dark": 0.16, "sun": 0.08, "view": 150, "rain": 0.55 },
+    "storm": { "label": "Storm", "cover": 1, "grey": 0.92, "dark": 0.34, "sun": 0.03, "view": 95, "rain": 1, "lightning": 1 },
+    "snow": { "label": "Snow", "cover": 1, "grey": 0.85, "dark": 0.04, "sun": 0.18, "view": 85, "snow": 0.8 }
+  },
+  "auto": [
+    { "weather": "fog", "humidity": [93, 101], "wind": [0, 2] },
+    { "weather": "storm", "humidity": [80, 101], "wind": [9, 1000] },
+    { "weather": "rain", "humidity": [80, 101] },
+    { "weather": "overcast", "humidity": [65, 80] },
+    { "weather": "cloudy", "humidity": [35, 65] },
+    { "weather": "clear" }
+  ],
+  "map": { "view": 900, "freeze": 1, "darkest": 0.16, "hot": 28, "cold": 5 },
+  "themes": { "light": { "exposure": 1 }, "dark": { "exposure": 0.86 } }
+}

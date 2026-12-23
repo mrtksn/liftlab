@@ -75,7 +75,7 @@ function setEditMode(on) {
   else { running = editWasRunning; selectComp(null); setHover(null); benchEditEnded(); }
   renderRun();
   vbSync();
-  $('.view').classList.toggle('editing', on);
+  $('.view').classList.toggle('editing', on); dayVeil();
   $('#editBar').hidden = !on || bench.on;
   updateEditMsg(); benchBarSync();
   renderDesignHud();
