@@ -71,12 +71,40 @@ def _robust_line(x, y, weight, ridge=0.):
     return fit
 
 
+def _through_pairs(raw, z):
+    """1/z = a raw + b, where a tenth of the landmarks may be anywhere: the best of many lines through two of them, then
+    through all that agree with it. Nearer is always more. Where everything is about as far (a floor from straight above)
+    no two of them say much: a few likely slopes are among the lines tried."""
+    near, typical = 1/z, np.median(1/z)/max(np.median(raw), 1e-6)
+    i, j = np.random.default_rng(0).integers(0, len(z), (2, 400))
+    apart = np.abs(raw[i] - raw[j]) > .02*max(np.median(raw), 1e-6)
+    i, j = i[apart], j[apart]
+    a = (near[i] - near[j])/(raw[i] - raw[j])
+    b = near[i] - a*raw[i]
+    likely = typical*np.array([.05, .1, .2, .4, .7, 1.])
+    a, b = np.concatenate([a, likely]), np.concatenate([b, [np.median(near - x*raw) for x in likely]])
+    good = (a > .03*typical) & (a < 3*typical)
+    a, b = a[good], b[good]
+    share = int(.6*len(z))
+    error = np.partition(np.abs((a[:, None]*raw + b[:, None])*z - 1), share, 1)[:, share]
+    k = error.argmin()
+    a, b, error = a[k], b[k], error[k]
+    for _ in range(4):
+        use = np.abs((a*raw + b)*z - 1) < max(2.5*error, .06)
+        if use.sum() < 10:
+            break
+        better = _robust_line(raw[use], near[use], z[use]**2)
+        if not better[0] > .03*typical:
+            break
+        a, b = better
+        error = np.partition(np.abs((a*raw + b)*z - 1), share)[share]
+    return a, b
+
+
 def _whole(raw, z, inverse):
     """The depth picture as a whole against depths z at the landmarks: a function from raw values to log depth."""
     if inverse:                                         # inverse depth, to a scale and an offset
-        a, b = _robust_line(raw, 1/z, z*z)
-        if not a > 0:
-            return None
+        a, b = _through_pairs(raw, z)
         far = .25/np.quantile(z, .98)
         return lambda r: -np.log(np.maximum(a*r + b, far))
     a, b = _robust_line(np.log(raw), np.log(z), np.ones(len(z)), ridge=.02)
@@ -103,15 +131,15 @@ def _places(u, v, log_z, width):
     return np.stack([u/(REACH_PX*width), v/(REACH_PX*width), log_z/REACH_LOG], 1)
 
 
-def fit_depth(raw, camera, inverse, hold=None, fewest=40):
+def fit_depth(raw, camera, inverse, hold=None, fewest=40, focal=F/W):
     """A photo's raw depth as depth in map units (0: not known), from its landmarks in camera coordinates.
 
-    With `hold` every hold-th landmark is kept out of the fit and only its relative error returned: (before, after)."""
+    focal: the photo's, in its own widths. With `hold` every hold-th landmark is kept out of the fit and only its relative error returned: (before, after)."""
     raw = raw.astype(float)
     h, w = raw.shape
     good = np.isfinite(raw) if inverse else np.isfinite(raw) & (raw > 1e-3) & (raw < 1e3)
     camera = camera[camera[:, 2] > 1e-6]
-    uv = camera[:, :2]/camera[:, 2:]*(F*w/W) + [w/2, h/2]
+    uv = camera[:, :2]/camera[:, 2:]*(focal*w) + [w/2, h/2]
     inside = ((uv >= 0) & (uv < [w, h])).all(1)
     uv, z = uv[inside], camera[inside, 2]
     x, y = uv.astype(int).T

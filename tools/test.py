@@ -38,7 +38,7 @@ add('driver_presets_sync', 'python3 tools/sync_driver_presets.py --check', ['too
 add('build_pi', 'sh runner/pi/build.sh', cost=3)
 if (ROOT / '.venv/bin/python').exists():   # (Room Survey's own environment, survey/README.md: CI and a fresh checkout have none)
     for f in sorted((ROOT / 'survey').glob('test_*.py')):
-        add('survey_' + f.stem[5:], f'cd survey && ../.venv/bin/python -m unittest {f.stem}', ['survey/*.py', 'survey/presets/*.json', 'survey/*.js', 'survey/*.html', 'survey/ui.css'], cost=22 if f.stem == 'test_survey' else 2)
+        add('survey_' + f.stem[5:], f'cd survey && ../.venv/bin/python -m unittest {f.stem}', ['survey/*.py', 'survey/presets/*.json', 'survey/*.js', 'survey/*.html', 'survey/ui.css'] + (['runner/nav/*.c', 'runner/nav/*.h'] if f.stem == 'test_live_map' else []), cost=22 if f.stem == 'test_survey' else 12 if f.stem == 'test_live_map' else 2)
 
 for n in ('room_route mesh_contact hardware_wiring sensor_cal flow_cal compass_cal drone_attitude board_pinouts power_packs agent_hardware '
           'driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words drone_upload drone_arm drone_press drone_compare types sensor_models design_tokens daylight').split():
@@ -56,6 +56,7 @@ c('flow', 'runner/fc/test_flow.c runner/fc/flow_core.c', f'{UB} -Irunner/fc')
 c('flow_in', 'runner/pi/test_flow_in.c runner/pi/flow_in.c', UB)
 c('cam_live', 'runner/pi/test_cam_live.c', ASAN)
 c('space_in', 'runner/pi/test_space_in.c', f'{ASAN} {FC}')
+c('near', 'runner/nav/test_near.c runner/nav/near_core.c', f'{ASAN} -Irunner/nav')
 c('frame_out', 'runner/pi/test_frame_out.c runner/pi/frame_out.c', ASAN)
 c('gyro_zero', 'tools/test_gyro_zero.c', f'{UB} -Irunner/fc')
 c('range_tof250', 'runner/pi/test_range_tof250.c', f'{ASAN} -Irunner/fc')

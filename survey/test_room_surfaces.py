@@ -181,7 +181,10 @@ class PartTests(unittest.TestCase):
         landmarks = np.stack([(at[:, 1] + .5 - 96)/focal*z, (at[:, 0] + .5 - 60)/focal*z, z], 1)
         before, after = rs.fit_depth(raw, landmarks, True, hold=5)
         self.assertLess(np.median(after), .02)
-        self.assertLess(np.median(after), .5*np.median(before))
+        self.assertLess(np.mean(after), .5*np.mean(before))                                 # (the line alone holds for most, not for all)
+        wrong = landmarks.copy()
+        wrong[::8] *= rng.uniform(.2, 5, (len(wrong[::8]), 1))                              # (some landmarks are anywhere)
+        self.assertLess(np.median(np.abs(rs.fit_depth(raw, wrong, True)[60, 20:-20]/true[60, 20:-20] - 1)), .03)
         depth = rs.fit_depth(raw, landmarks, True)
         good = depth > 0
         self.assertGreater(good.mean(), .8)
