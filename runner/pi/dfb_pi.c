@@ -473,7 +473,7 @@ int main(int argc, char **argv) {
         memcpy(I->flow_off, FM.pos, sizeof I->flow_off);
       }
       I->have_zoom = I->have_flow && fr->have_zoom; I->zoom = fr->zoom;
-      space_step(&SPACE, I);
+      space_step(&SPACE, I, PIR.R.show, PIR.R.n_show, t);
       float rg = 0, ra = 0; I->have_range = tof250_latest(&RF, t, 0.3, &rg, &ra) && rg > 0; I->range = I->have_range ? rg : 0;
       I->flow_range = I->have_range ? rg : 0;
       pi_rt_step(&PIR, link, &LAB, I, t);

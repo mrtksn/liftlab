@@ -227,7 +227,7 @@ class BenchRun {
   // key: 'tick' (the flight controller's) or 'pi' (the Pi's)
   constructor(C, files, key = 'tick') {
     this.C = C; this.key = key; this.P = key === 'pi' ? C.pi.P : C.P; this.f = this.P.fns[key]; this.A = rnArena(this.P); this.lines = benchLines(C, files, key);
-    this.more = key === 'pi' && tsize(this.f.args[1].t) > RT_PI_S_BASE + RT_SHOW_MAX;
+    this.more = key === 'pi' && tsize(this.f.args[1].t) > RT_PI_S_BASE + RT_SHOW_MAX; this.around = this.more && tsize(this.f.args[1].t) > RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE;
     this.nKnobs = tsize(this.f.args[2].t); this.nShow = key === 'pi' ? C.panel.pi.show.length : C.panel.show.length;
     this.list = key === 'pi' ? rtPiOutList(C.panel) : RT_OUT_MAX;   // (the size of its out list)
     this.stopped = 0; this.paused = null; this.rec = null;
@@ -335,6 +335,7 @@ class FcBench {
     if (R.more) {   // (zoom, and what a base sent: space_in.h)
       const fix = this.fix, tile = this.tiles.shift(); this.fix = null;
       s.push(...new Array(RT_SHOW_MAX - fcShow.length).fill(0), f[0] ? 1 : 0, f[0] ? d.zoom : 0, ...(fix ? [1, ...fix] : [0, 0, 0, 0, 0]), ...(tile ? [1, ...tile] : [0, 0, 0, 0]));
+      if (R.around) { const n = this.near ? this.near.step(P.show || [], d.t) : null; s.push(...(n ? [1, ...n] : new Array(RT_PI_S_NEAR).fill(0))); }   // (near.js)
     }
     const recs = [], res = R.run(s, knobs, dt, recs);
     if (res === 'paused') { R.paused = null; return; }   // (breakpoints stop the flight controller's program only)

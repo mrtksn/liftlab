@@ -35,12 +35,13 @@
  * knobs it sets on the flight controller. Its s (js/rt-program.js RT_PI_S_FIELDS): t, linkAge, panic, flow (opt: rate
  * [2], range, quality, offset [3], age, fresh), range (opt), fc { age, panic, running, gyro [3], acc [3], show {…} }:
  * RT_PI_S_BASE floats, then the flight controller's show values the program reads. A program that reads one of the fields
- * after them (zoom, fix, tile) has the show values' room whole (RT_SHOW_MAX) and then RT_PI_S_MORE floats: a Pi from before
- * these refuses it, and one that has them still runs the older programs. */
+ * after them (zoom, fix, tile) has the show values' room whole (RT_SHOW_MAX) and then RT_PI_S_MORE floats, and one that
+ * reads near RT_PI_S_NEAR more: a Pi from before these refuses it, and one that has them still runs the older programs. */
 #define RT_PI_S_BASE 24
 #define RT_PI_S_MORE 11          /* zoom (opt), fix (opt: x, y, z, sure), tile (opt: x, y, z) */
+#define RT_PI_S_NEAR 42          /* near (opt): what is around it, by the base's map (nav/near_core.h near_floats) */
 #define RT_SIN_MAX 64           /* [floats] tick's s */
-#define RT_SIN_CAP (RT_OUT_CAP >= RT_PI_OUT_MAX ? RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE : RT_SIN_MAX)   /* s's room: the Pi's build has more */
+#define RT_SIN_CAP (RT_OUT_CAP >= RT_PI_OUT_MAX ? RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE + RT_PI_S_NEAR : RT_SIN_MAX)   /* s's room: the Pi's build has more */
 #define RT_DEV_MAX (RT_SIN_MAX - RT_S_N)   /* [floats] s.dev, after RT_S_N: what the design's own devices give (js/rt-program.js
                                  * rtDevSig: each an opt record, a flag and its outputs). A board with no driver for them
                                  * leaves n_dev 0: every device reads null. */
@@ -85,6 +86,7 @@ typedef struct {
   int fc_nshow; float fc_show[RT_SHOW_MAX];
   int have_zoom; float zoom;                                             /* how fast the camera's picture grows [1/s] */
   int have_fix; float fix[4]; int have_tile; float tile[3];              /* from a base on the ground (pi/space_in.h), for this step only */
+  int have_near; float near[RT_PI_S_NEAR - 1];
 } rt_pi_in;
 
 typedef struct {

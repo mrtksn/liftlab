@@ -85,7 +85,7 @@ static const char *check_pi(const rn_prog *P, int fi, int list) {
   const rn_fn *f = &P->fn[fi];
   if (f->n_args != 4) return "pi takes st, s, knobs, dt";
   if (f->arg_addr[0] >= 0) return "pi's first input isn't its memory (st)";
-  if ((f->arg_size[1] < RT_PI_S_BASE || f->arg_size[1] > RT_PI_S_BASE + RT_SHOW_MAX) && (f->arg_size[1] != RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE || f->arg_size[1] > RT_SIN_CAP)) return "pi's s isn't what this runtime gives (another version?)";
+  if ((f->arg_size[1] < RT_PI_S_BASE || f->arg_size[1] > RT_PI_S_BASE + RT_SHOW_MAX) && ((f->arg_size[1] != RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE && f->arg_size[1] != RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE + RT_PI_S_NEAR) || f->arg_size[1] > RT_SIN_CAP)) return "pi's s isn't what this runtime gives (another version?)";
   if (f->arg_size[2] > RT_KNOB_MAX) return "more knobs than the runtime takes";
   if (f->arg_size[3] != 1) return "pi's dt isn't a number";
   if (f->ret_size < 2 + list || f->ret_size > 2 + list + RT_SHOW_MAX) return "pi doesn't return { out, show, panic } as this runtime reads it";
@@ -250,6 +250,7 @@ static void fill_pi(rt_core *R, const rt_pi_in *I) {
   s[k++] = (float)!!I->have_zoom; s[k++] = I->have_zoom ? I->zoom : 0;
   s[k++] = (float)!!I->have_fix; for (int i = 0; i < 4; i++) s[k++] = I->have_fix ? I->fix[i] : 0;
   s[k++] = (float)!!I->have_tile; for (int i = 0; i < 3; i++) s[k++] = I->have_tile ? I->tile[i] : 0;
+  s[k++] = (float)!!I->have_near; for (int i = 0; i < RT_PI_S_NEAR - 1; i++) s[k++] = I->have_near && fin(I->near[i]) ? I->near[i] : 0;
 #endif
 }
 /* Run tick in slot k on this step's inputs. 0, or a reason it failed (a trap, a number that isn't one). */

@@ -279,10 +279,10 @@ function piStep(R, kv, flow, F) {
   const tel = R.tel, fg = tel ? tel[2] | 0 : 0, nOut = tel ? tel[9] | 0 : 0, nShow = tel ? tel[10] | 0 : 0;
   const fc = tel ? [0, fg & 1 ? 1 : 0, (fg & 4) && !(fg & 3) ? 1 : 0, ...Array.from(tel.slice(12, 18))] : [1e3, 0, 0, 0, 0, 0, 0, 0, 0];
   const show = R.C.panel.show.map((_, i) => tel && i < nShow ? tel[11 + 21 + nOut + i] : 0);
-  // (then how fast the picture grows, as dfb_flow has it from the same two frames, and the floor this page remembers: space.js)
-  const grew = flow && Number.isFinite(F?.zoom), zoom = grew ? F.zoom + 0.03 * randn() : 0, tile = (P.tiles ||= []).shift(), fix = P.fix; P.fix = null;
+  // (then how fast the picture grows, as dfb_flow has it from the same two frames, the floor this page remembers: space.js, and what is around it by the live map: near.js)
+  const grew = flow && Number.isFinite(F?.zoom), zoom = grew ? F.zoom + 0.03 * randn() : 0, tile = (P.tiles ||= []).shift(), fix = P.fix, near = P.near ? P.near.step(P.show || [], R.t) : null; P.fix = null;
   const s = [R.t, 0, P.panic ? 1 : 0, ...fl, flow ? 1 : 0, flow ? flow[9] : 0, ...fc, ...show, ...new Array(RT_SHOW_MAX - show.length).fill(0),
-    grew ? 1 : 0, zoom, ...(fix ? [1, ...fix] : [0, 0, 0, 0, 0]), ...(tile ? [1, ...tile] : [0, 0, 0, 0])];
+    grew ? 1 : 0, zoom, ...(fix ? [1, ...fix] : [0, 0, 0, 0, 0]), ...(tile ? [1, ...tile] : [0, 0, 0, 0]), ...(near ? [1, ...near] : new Array(RT_PI_S_NEAR).fill(0))];
   const res = P.run.run(s, kv, dt);
   for (const g of res.logs || []) {
     piLog(R, P.step, g.site, g.floats);

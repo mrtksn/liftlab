@@ -250,6 +250,12 @@ fs.writeFileSync(path.join(outDir, 'rt_pi_wide.rnp'), rtPiImage(WC).img);
   return { out: [z, x], show: { n: 1 }, panic: 0 };\n}` } });
   CHECK(!M.errors.length && tsize(M.pi.P.fns.pi.args[1].t) === RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE, `a pi that reads s.zoom, s.fix or s.tile: ${M.errors.length ? JSON.stringify(M.errors) : tsize(M.pi.P.fns.pi.args[1].t) + ' floats'}`);
   if (!M.errors.length) fs.writeFileSync(path.join(outDir, 'rt_pi_more.rnp'), rtPiImage(M).img); }
+{ const M = rtCompile({ ...piProject, files: { ...piProject.files, pi: `function pi(st, s, knobs, dt) {
+  let a = -1, b = 0;
+  if (s.near != null) { a = s.near.age + 10 * s.near.free[3] + 100 * s.near.solid[15]; b = s.near.nearest + 10 * s.near.body + 100 * s.near.way + 1000 * s.near.left; }
+  return { out: [a, b], show: { n: 1 }, panic: 0 };\n}` } });
+  CHECK(!M.errors.length && tsize(M.pi.P.fns.pi.args[1].t) === RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE + RT_PI_S_NEAR, `a pi that reads s.near: ${M.errors.length ? JSON.stringify(M.errors) : tsize(M.pi.P.fns.pi.args[1].t) + ' floats'}`);
+  if (!M.errors.length) fs.writeFileSync(path.join(outDir, 'rt_pi_near.rnp'), rtPiImage(M).img); }
 // A Pi program near its most code (RT_PI_CODE_MAX): its image is bigger than a dfb_pi from before took (64 KB) and fits
 // the 256 KB it takes now (RT_PI_IMG_MAX, lab_tap.h LAB_IMG_MAX), self-test and all; runner/pi/test_rt_lab.c sends it
 // through dfb_pi. Same panel as rt_pi.rnp (lean, aux), so the same layout loads it.

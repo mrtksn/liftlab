@@ -38,6 +38,7 @@ int near_line(near_map *M, const char *s, double t) {
     if (!M->goal || x != M->gx || y != M->gy) M->dirty = 1;
     M->gx = x; M->gy = y; M->goal = 1; return 1;
   }
+  if (word(s, "off")) { for (int i = 0; i < NEAR_L; i++) M->L[i].have = 0; M->lines = 0; M->goal = M->way = 0; M->dirty = 1; return 1; }
   if (!(a = word(s, "map"))) return 0;
   const float cm = number(&a, &ok), kf = number(&a, &ok), ox = number(&a, &ok), oy = number(&a, &ok); while (*a == ' ') a++;
   if (!ok || !(cm >= 2 && cm <= 100)) { M->bad++; return -1; }
@@ -160,10 +161,11 @@ void near_step(near_map *M, float x, float y, float z, float c, float s, double 
     { -1, 0 }, { -.9238795f, -.3826834f }, { -.7071068f, -.7071068f }, { -.3826834f, -.9238795f }, { 0, -1 }, { .3826834f, -.9238795f }, { .7071068f, -.7071068f }, { .9238795f, -.3826834f } };
   uint8_t *b = (uint8_t *)O; for (uint32_t i = 0; i < sizeof *O; i++) b[i] = 0;
   if (!M->lines) return;
-  O->have = 1; O->age = (float)(t - M->t);
+  O->have = 1; O->age = (float)(t - M->t); O->body = M->r;
   const float mx = x - M->px, my = y - M->py;
-  if (M->dirty || t - M->plan_t > 0.5 || t < M->plan_t || mx * mx + my * my > 0.25f * M->cell * M->cell || down((z - M->h) / M->cell) != M->k0 || down((z + M->h) / M->cell) != M->k1) {
-    slice(M, x, y, z); plan(M, x, y); M->dirty = 0; M->plan_t = t; M->px = x; M->py = y;
+  const int old = M->dirty || t - M->plan_t > 0.5 || mx * mx + my * my > 0.25f * M->cell * M->cell || down((z - M->h) / M->cell) != M->k0 || down((z + M->h) / M->cell) != M->k1;
+  if (t < M->plan_t || !M->planned || (old && t - M->plan_t > 0.08)) {   /* (a few milliseconds on a Pi: not with every line) */
+    slice(M, x, y, z); plan(M, x, y); M->dirty = 0; M->planned = 1; M->plan_t = t; M->px = x; M->py = y;
   }
   for (int i = 0; i < NEAR_DIRS; i++) {
     const float ux = c * way[i][0] - s * way[i][1], uy = s * way[i][0] + c * way[i][1];
@@ -182,4 +184,8 @@ void near_step(near_map *M, float x, float y, float z, float c, float s, double 
     const float dx = M->wx - x, dy = M->wy - y, L = root(dx * dx + dy * dy);
     if (L > 1e-3f) { O->f = (c * dx + s * dy) / L; O->l = (-s * dx + c * dy) / L; }
   }
+}
+void near_floats(const near_out *O, float *o) {
+  int k = 0; o[k++] = O->age; for (int i = 0; i < NEAR_DIRS; i++) o[k++] = O->free[i]; for (int i = 0; i < NEAR_DIRS; i++) o[k++] = O->solid[i];
+  o[k++] = O->nearest; o[k++] = O->nf; o[k++] = O->nl; o[k++] = O->body; o[k++] = (float)O->way; o[k++] = O->f; o[k++] = O->l; o[k++] = O->left;
 }

@@ -43,7 +43,7 @@ if (ROOT / '.venv/bin/python').exists():   # (Room Survey's own environment, sur
 for n in ('room_route mesh_contact hardware_wiring sensor_cal flow_cal compass_cal drone_attitude board_pinouts power_packs agent_hardware '
           'driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words drone_upload drone_arm drone_press drone_compare types sensor_models design_tokens daylight').split():
     node('test_' + n)
-for n, cost in (('fly_commands', 3), ('fly_to', 3), ('drone_follow', 3), ('space', 2), ('floor_match', 2), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
+for n, cost in (('fly_commands', 3), ('fly_to', 3), ('nav', 3), ('drone_follow', 3), ('space', 2), ('floor_match', 2), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
 PARTS = 4
 for i in range(1, PARTS + 1): add(f'flight_pi_{i}', f'node tools/test_flight_pi.js {i}/{PARTS}', cost=9)
 
@@ -55,7 +55,7 @@ add('pi_control', 'python3 tools/test_pi_control.py', ['tools/test_pi_control.py
 c('flow', 'runner/fc/test_flow.c runner/fc/flow_core.c', f'{UB} -Irunner/fc')
 c('flow_in', 'runner/pi/test_flow_in.c runner/pi/flow_in.c', UB)
 c('cam_live', 'runner/pi/test_cam_live.c', ASAN)
-c('space_in', 'runner/pi/test_space_in.c', f'{ASAN} {FC}')
+c('space_in', 'runner/pi/test_space_in.c runner/nav/near_core.c', f'{ASAN} {FC}')
 c('near', 'runner/nav/test_near.c runner/nav/near_core.c', f'{ASAN} -Irunner/nav')
 c('frame_out', 'runner/pi/test_frame_out.c runner/pi/frame_out.c', ASAN)
 c('gyro_zero', 'tools/test_gyro_zero.c', f'{UB} -Irunner/fc')

@@ -17,6 +17,7 @@
  *   body R H IX IY IZ IH      the drone: how far from its middle nothing may be [m], half its height with that [m], and which
  *                             of its program's show values are its x, y, z [m] and its heading [deg, + right]
  *   goal X Y | goal none      where it is to go [m]
+ *   off                       no more of it: the map is gone
  */
 #ifndef NEAR_CORE_H
 #define NEAR_CORE_H
@@ -34,7 +35,7 @@ typedef struct {
   float r, h; int show[4];
   float gx, gy; int goal;
   /* the slice it flies in, worked out when the map, its place in it or the goal changed */
-  int ox, oy, k0, k1, dirty; double plan_t; float px, py;
+  int ox, oy, k0, k1, dirty, planned; double plan_t; float px, py;
   uint8_t flat[NEAR_N * NEAR_N]; float d[NEAR_N * NEAR_N];              /* what is at its height; how far each cell is from anything solid [m] */
   float cost[NEAR_N * NEAR_N]; int16_t from[NEAR_N * NEAR_N], heap[NEAR_N * NEAR_N * 2]; int heaps;
   int way; float wx, wy, left;
@@ -43,12 +44,14 @@ typedef struct {
 /* have: a map is there. free, solid: how far it can go in each direction until something solid or unseen is as near as it
  * may be, and until something solid is [m]; the first ahead, on to the left. nearest: the nearest solid thing at its height, from its
  * middle [m] (NEAR_FAR: none), nf, nl: which way that is. way: 0 no goal, 1 on its way, 2 there, 3 as near as it gets.
- * f, l: the direction to go now; left: how far it is still [m]. */
-typedef struct { int have; float age, free[NEAR_DIRS], solid[NEAR_DIRS], nearest, nf, nl; int way; float f, l, left; } near_out;
+ * f, l: the direction to go now; left: how far it is still [m]. body: the line's R. */
+typedef struct { int have; float age, free[NEAR_DIRS], solid[NEAR_DIRS], nearest, nf, nl, body; int way; float f, l, left; } near_out;
+#define NEAR_FLOATS 41           /* as the program gets it (s.near, fc/rt_core.h RT_PI_S_NEAR): in this order, without `have` */
 
 void near_init(near_map *M);
 /* A line, without its "space ": 1 taken, 0 not one of these, −1 one of these but wrong. */
 int near_line(near_map *M, const char *s, double t);
 /* At x, y, z [m], turned so that ahead is (c, s): the answers. */
 void near_step(near_map *M, float x, float y, float z, float c, float s, double t, near_out *O);
+void near_floats(const near_out *O, float *o);
 #endif

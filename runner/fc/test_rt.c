@@ -219,6 +219,26 @@ int main(int argc, char **argv) {
     CHECK(rt_load(&O, bimg, bl, why, sizeof why) != 0, "the smallest size refuses it: %s", why);
     free(bimg); }
 
+  /* One that reads what is around it (RT_PI_S_NEAR), behind those. */
+  { uint32_t pl; uint8_t *pimg = slurp(dir, "rt_pi_near.rnp", &pl);
+    static rt_core Q; static float b0[8192], b1[8192]; static int32_t d0[16384], d1[16384];
+    float *pa[2] = { b0, b1 }; int32_t *pc[2] = { d0, d1 };
+    rt_init(&Q, pa, 8192, pc, 16384); Q.pi = 1; Q.period_s = 0.02f;
+#if RT_OUT_CAP >= RT_PI_OUT_MAX
+    Q.n_out = 2; for (int i = 0; i < 2; i++) { Q.lo[i] = -1e5f; Q.hi[i] = 1e5f; }
+    CHECK(rt_load(&Q, pimg, pl, why, sizeof why) == 0, "the Pi's runtime loads a program that reads s.near: %s", why);
+    rt_pi_in I; memset(&I, 0, sizeof I); I.fc_running = 1; I.fc_nshow = 2; float kv[4] = { 0, 0, 0, 0 }; double pt = 0.02; I.t = (float)pt;
+    rt_knobs(&Q, 1, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f); rt_ctl(&Q, RT_CTL_CLEAR, 0);
+    pt += 0.02; I.t = (float)pt; rt_knobs(&Q, 2, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f);
+    CHECK(!Q.panic && Q.out[0] == -1 && Q.out[1] == 0, "no map: null (%.2f; %s)", Q.out[0], Q.why);
+    I.have_near = 1; I.near[0] = 0.5f; I.near[1 + 3] = 2; I.near[17 + 15] = 3; I.near[33] = 0.25f; I.near[36] = 0.3f; I.near[37] = 1; I.near[40] = 4;
+    pt += 0.02; I.t = (float)pt; rt_knobs(&Q, 3, kv, 4, pt); rt_step_pi(&Q, &I, 0.02f);
+    CHECK(fabsf(Q.out[0] - 320.5f) < 1e-3f && fabsf(Q.out[1] - 4103.25f) < 1e-2f, "what is around it where it belongs (%.2f, %.2f)", Q.out[0], Q.out[1]);
+#else
+    CHECK(rt_load(&Q, pimg, pl, why, sizeof why) != 0 && strstr(why, "another version"), "built without room for it, it refuses: %s", why);
+#endif
+    free(pimg); }
+
   /* 60 knobs (RT_KNOB_MAX 64): rt_knobs60.rnp shows its last one, as the knob frame carries it. */
   { uint32_t kl; uint8_t *kimg = slurp(dir, "rt_knobs60.rnp", &kl);
     static rt_core K; static float k0[2048], k1[2048]; static int32_t c0[7168], c1[7168];

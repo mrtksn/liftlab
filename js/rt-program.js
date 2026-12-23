@@ -40,6 +40,7 @@ function rtSay(w) {
     .replace(/^panic: the program asked$/, 'halted: the program asked to stop (panic: 1)')
     .replace(/^panic: tick is too slow/, 'halted: tick is too slow')
     .replace(/^stopped: /, 'error: the program failed: ')
+    .replace(/pi's s isn't what this runtime gives \(another version\?\)/, `this program is newer than the Pi's software: ${RT_PI_UPDATE} and send again`)
     .replace(/still panicked: the knobs aren't coming/, 'not running: the page\'s controls aren\'t reaching the drone')
     .replace(/still panicked: no program to run/, 'not running: no program')
     .replace(/still panicked: the program stopped \(restart it, or send another\)/, 'not running: the program failed (Run restarts it)')
@@ -640,23 +641,25 @@ function rtSig(panel, withFlow = false, devs = null) {
 }
 // pi's signature: pi(st, s, knobs, dt) → { out: the knobs it sets, in the panel's order; show; panic } (rt_core.h
 // RT_PI_S_BASE: s's floats in this order, then the flight controller's show values).
-// more: with what came later (zoom, fix, tile), for a program that reads one of them: after the show values, whose room
-// is then whole, so that a runtime can tell the two apart by their size.
-function rtPiSig(panel, more = false) {
+// more: with what came later, for a program that reads it: after the show values, whose room is then whole, so that a
+// runtime can tell them apart by their size. 1: zoom, fix, tile; 2: near as well (runner/nav/near_core.h).
+function rtPiSig(panel, more = 0) {
   const { num, list, rec, state, arr, opt } = RT, V3 = arr(num, 3), spare = RT_SHOW_MAX - panel.show.length;
   const flow = opt(rec({ rate: arr(num, 2), range: num, quality: num, offset: V3, age: num, fresh: num }));
   const fc = rec({ age: num, panic: num, running: num, gyro: V3, acc: V3, show: rec(Object.fromEntries(panel.show.map(n => [n, num]))) });
   const sensors = rec({ t: num, linkAge: num, panic: num, flow, range: opt(num), fc,
-    ...(more ? { ...(spare ? { spare: arr(num, spare) } : {}), zoom: opt(num), fix: opt(rec({ x: num, y: num, z: num, sure: num })), tile: opt(rec({ x: num, y: num, z: num })) } : {}) });
+    ...(more ? { ...(spare ? { spare: arr(num, spare) } : {}), zoom: opt(num), fix: opt(rec({ x: num, y: num, z: num, sure: num })), tile: opt(rec({ x: num, y: num, z: num })) } : {}),
+    ...(more > 1 ? { near: opt(rec({ age: num, free: arr(num, 16), solid: arr(num, 16), nearest: num, nearF: num, nearL: num, body: num, way: num, goF: num, goL: num, left: num })) } : {}) });
   const knobs = rec(Object.fromEntries(panel.knobs.map(k => [k.name, num])));
   const show = rec(Object.fromEntries(panel.pi.show.map(n => [n, num])));
   return { names: ['st', 's', 'knobs', 'dt'], args: [state(), sensors, knobs, num], ret: rec({ out: list(num, rtPiOutList(panel)), show, panic: num }) };
 }
-const RT_PI_S_BASE = 24, RT_PI_S_MORE = 11;   // (rt_core.h)
+const RT_PI_S_BASE = 24, RT_PI_S_MORE = 11, RT_PI_S_NEAR = 42;   // (rt_core.h)
 function rtPiSampleS(panel) {
   return { t: 1, linkAge: 0.05, panic: 0, flow: { rate: [0.01, -0.02], range: 0.6, quality: 0.9, offset: [0, 0, -0.02], age: 0.01, fresh: 1 }, range: 0.6,
            fc: { age: 0.01, panic: 0, running: 1, gyro: [0.001, -0.002, 0.0005], acc: [0.05, -0.03, 9.79], show: Object.fromEntries(panel.show.map(n => [n, 0])) },
-           spare: new Array(RT_SHOW_MAX - panel.show.length).fill(0), zoom: 0.01, fix: null, tile: null };
+           spare: new Array(RT_SHOW_MAX - panel.show.length).fill(0), zoom: 0.01, fix: null, tile: null,
+           near: { age: 0.2, free: new Array(16).fill(1.5), solid: new Array(16).fill(4), nearest: 1.8, nearF: 1, nearL: 0, body: 0.3, way: 0, goF: 0, goL: 0, left: 0 } };
 }
 // What the Pi needs to run it (lab_tap.h 'g' to the Pi): its rate, and the knobs it sets: where each is among the
 // flight controller's knobs, its value while the Pi's program isn't running, its limits.
@@ -737,7 +740,7 @@ function rtCompile(project, opts = {}) {
   const out = { P, panel, constants: constants || {}, layout: rtLayout(panel, withFlow, devs), devs, errors: [], sites: P.sites, debug };
   if (files.pi != null) {   // the Pi's program: the same functions, its own entry
     const pi = more => rnCompileAll({ pi: files.pi }, { pi: rtPiSig(panel, more) }, { files: helpers, consts: { C: constants || {} }, debug });
-    let Q = pi(false); if (['zoom', 'fix', 'tile'].some(f => lacks(Q, f))) Q = pi(true);   // (as the oldest Pi that runs it takes it)
+    let Q = pi(0); if (['zoom', 'fix', 'tile', 'near'].some(f => lacks(Q, f))) Q = pi(1); if (lacks(Q, 'near')) Q = pi(2);   // (as the oldest Pi that runs it takes it)
     for (const [key, msg] of Object.entries(Q.errors)) { const w = Q.where[key] || {}; errors.push({ file: w.file || key, line: w.line ?? null, reason: w.reason || msg }); }
     if (errors.length) return { errors, panel };
     try { rnVerify(Q); } catch (e) { return { errors: [{ file: 'pi', line: null, reason: e.message }], panel }; }
@@ -874,6 +877,9 @@ const RT_S_DOC = {
   'flow.quality': '0–1', 'flow.age': 's since this reading', 'flow.fresh': '1: a new reading',
   zoom: '1/s, how fast the camera\'s picture grows (nearer by that part of its distance a second), or null', fix: 'how far off its place is, from a base on the ground: on one step, else null', 'fix.x': 'm', 'fix.y': 'm', 'fix.z': 'm', 'fix.sure': 'm, one sigma',
   tile: 'a piece of floor a base knows: on one step, else null', 'tile.x': 'm', 'tile.y': 'm', 'tile.z': 'm, its height', spare: 'nothing (room for more show values)',
+  near: 'what is around it, by the base\'s live map (Navigation), or null without one', 'near.age': 's since the map last came', 'near.free': 'm it can go in 16 directions before something solid or unseen is too near: the first ahead, on to the left',
+  'near.solid': 'm, the same for solid things only', 'near.nearest': 'm to the nearest solid thing at its height (4: none)', 'near.nearF': 'that way: forward part', 'near.nearL': 'and left part', 'near.body': 'm, how near to its middle nothing may be',
+  'near.way': '0 no goal, 1 on its way, 2 there, 3 as near as it gets', 'near.goF': 'the way to go now: forward part', 'near.goL': 'and left part', 'near.left': 'm still to go',
   fc: 'the flight controller, from its telemetry', 'fc.age': 's since its telemetry', 'fc.panic': '1: its outputs held safe', 'fc.running': '1: its program runs',
   'fc.gyro': 'rad/s', 'fc.acc': 'm/s²', 'fc.show': 'the values tick shows, by name',
 };
@@ -958,4 +964,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtLabel, rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_S_MORE, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtLabel, rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_S_MORE, RT_PI_S_NEAR, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
