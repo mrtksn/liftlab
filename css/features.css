@@ -1,14 +1,11 @@
 /* Simulator-specific layouts and states; use design tokens for visual values */
 .app{height:100%;display:flex;flex-direction:column;gap:var(--space-10);padding-inline:var(--space-16);padding-block:var(--space-12)}
 /* header */
-/* The toolbar, left to right as it is used: the simulation, the drone, the world; the console at the end. Groups
-   line up on their controls (labels above), each after a quiet rule. */
+/* The toolbar: groups line up on their controls (labels above), each after a quiet rule. */
 .bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--space-10) 0}
 .hgroup{display:flex;flex-direction:column;gap:var(--space-4);padding-inline:var(--space-14);border-left:1px solid var(--line)}
 .hgroup .lbl{font-size:var(--text-xs);line-height:1}
 .hrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-6)}
-#runBtn .i-play,#runBtn.paused .i-pause{display:none}
-#runBtn.paused .i-play{display:block}
 .brand{display:flex;flex-direction:column;min-width:0;padding-right:var(--space-14);align-self:center}
 /* Stop motors, beside Console on every screen: lit while the motors may turn; Esc stops them in the FC lab */
 .hdr-stop{position:relative;border-color:var(--bad);color:var(--bad)}
@@ -20,15 +17,16 @@ body.fclab-open .hdr-stop kbd{display:inline}
 .brand h1{margin:0;font-size:var(--logo-h);line-height:1}
 
 .group{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-6)}
-.poke{position:relative;overflow:hidden;min-width:5.6em;font-variant-numeric:tabular-nums;touch-action:none;user-select:none;-webkit-user-select:none;--charge:0%}
-.poke::before{content:"";position:absolute;inset:0;width:var(--charge);background:var(--warn-soft);border-right:2px solid var(--warn);opacity:0;pointer-events:none}
-.poke .poke-lbl{position:relative}
-.poke.charging{border-color:var(--warn);transform:scale(.97)}
-.poke.charging::before{opacity:1}
-.poke.full{border-color:var(--bad)}
-.poke.full::before{background:var(--bad-soft);border-right-color:var(--bad)}
-.poke.full .poke-lbl{animation:jitter .12s linear infinite}
-.poke.fired{animation:fired .45s ease-out}
+/* Poke, wherever it is: it fills while it charges */
+.vb[data-act=poke]{--charge:0%;font-variant-numeric:tabular-nums}
+.vb[data-act=poke]::before{content:"";position:absolute;inset:0;width:var(--charge);background:var(--warn-soft);border-right:2px solid var(--warn);opacity:0;pointer-events:none}
+.vb[data-act=poke] .vb-t{position:relative}
+.vb.charging{border-color:var(--warn);transform:scale(.97)}
+.vb.charging::before{opacity:1!important}
+.vb.full{border-color:var(--bad)}
+.vb.full::before{background:var(--bad-soft)!important;border-right-color:var(--bad)!important}
+.vb.full .vb-t{animation:jitter .12s linear infinite}
+.vb.fired{animation:fired .45s ease-out}
 @keyframes jitter{0%,100%{transform:translateX(0)}25%{transform:translateX(-1px)}75%{transform:translateX(1px)}}
 @keyframes fired{from{box-shadow:0 0 0 5px color-mix(in srgb,var(--warn) 45%,transparent)}to{box-shadow:0 0 0 0 transparent}}
 /* work area */
@@ -92,15 +90,58 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 .view.editing #hudTq,.view.editing #hudWing{display:none}
 .hud-tr{font-family:var(--f-body);top:8px;right:8px;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-6);max-width:calc(100% - 16px)}
 .tog-row{pointer-events:auto;display:flex;gap:var(--space-6);flex-wrap:wrap;justify-content:flex-end}
-.show-wrap{position:relative}
-.show-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:30;width:min(360px,calc(100vw - 32px));padding:var(--space-8) var(--space-10) var(--space-10);display:flex;flex-direction:column;gap:var(--space-7)}
-.show-menu[hidden]{display:none}
+.view-bar{display:contents}
+/* Settings (view-settings.js): under its button, beside the view while its buttons are edited, a sheet on a phone */
+.set-panel{position:fixed;z-index:60;width:min(340px,calc(100vw - 16px));box-sizing:border-box;display:flex;flex-direction:column;font-size:var(--text-sm)}
+.set-panel[hidden],.set-pane[hidden]{display:none}
+.set-panel.is-sheet{left:8px;right:8px;bottom:8px;width:auto;max-height:65vh}
+.set-head{display:flex;align-items:center;justify-content:space-between;padding:var(--space-6) 0 0 var(--space-12);cursor:move;touch-action:none;user-select:none;-webkit-user-select:none}
+.is-sheet .set-head{cursor:default}
+.set-head b{font-weight:var(--weight-strong);font-size:var(--text-base)}
+.set-tabs{padding-top:0}
+.set-body{overflow:auto;padding:var(--space-10) var(--space-12) var(--space-12);min-height:0}
+.set-pane{display:flex;flex-direction:column;gap:var(--space-10)}
+.set-pane .hint{margin:0}
+.set-pane>.hint:empty{display:none}
+.set-pane .btn:not(.primary){padding:var(--space-3) var(--space-8)}
+.set-pane .btn{font-size:var(--text-sm)}
 .show-grp{display:flex;flex-direction:column;gap:var(--space-4)}
 .show-grp .lbl{font-size:var(--text-xs);color:var(--muted)}
+.show-grp .seg{align-self:flex-start}
 .show-btns{display:flex;flex-wrap:wrap;gap:var(--space-5)}
-.hud-tr .show-menu .btn{padding:var(--space-2) var(--space-8);font-size:var(--text-sm)}
-.show-presets{border-top:1px solid var(--line);padding-top:var(--space-7)}
-.hud-tr .show-presets .btn[aria-pressed]{color:inherit}
+.set-end{border-top:1px solid var(--line);padding-top:var(--space-10)}
+.set-bar,.set-line{display:flex;align-items:center;gap:var(--space-6)}
+.set-bar .btn:first-child{margin-right:auto}
+.set-line{min-width:0;flex-wrap:wrap}
+.set-line input[type=text]{flex:1;min-width:0;width:0}
+.set-line .num{width:60px}
+.set-preset{display:inline-flex;align-items:center}
+.set-preset .icon-btn{padding:0 var(--space-6)}
+.set-list{display:flex;flex-direction:column}
+.set-row{display:flex;align-items:center;border-top:1px solid var(--line)}
+.set-row:last-child{border-bottom:1px solid var(--line)}
+.set-pick{flex:1;min-width:0;display:flex;align-items:center;gap:var(--space-8);padding:var(--space-6) 0;border:0;background:none;color:var(--ink);text-align:left}
+.set-pick span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.set-pick small{color:var(--muted);font-size:var(--text-xs);max-width:45%;text-align:right}
+.set-dot{flex:none;width:10px;height:10px;border:1px solid var(--line-strong)}
+.set-pane .ui-field--row{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center;gap:var(--space-8)}
+.set-pane .ui-field--row>:is(select,input[type=text]){width:100%;min-width:0;box-sizing:border-box}
+.set-pane .ui-field--row>.num{width:80px}
+.set-pane .ui-field--row>.seg{justify-self:start}
+.set-pane .ui-field--row>.seg button{padding-inline:var(--space-7)}
+.set-colors{display:flex;flex-wrap:wrap;gap:var(--space-5)}
+.set-color,.set-free{width:22px;height:22px;padding:0;border:1px solid var(--line-strong);background:linear-gradient(to top left,transparent calc(50% - 1px),var(--bad) calc(50% - 1px),var(--bad) calc(50% + 1px),transparent calc(50% + 1px))}
+.set-color[aria-pressed=true],.set-free.is-on{outline:2px solid var(--mark);outline-offset:1px}
+.set-free{overflow:hidden;background:none}
+.set-free input{width:200%;height:200%;margin:-50% 0 0 -50%;padding:0;border:0;cursor:pointer}
+.set-checks{display:flex;flex-wrap:wrap;gap:var(--space-6) var(--space-14)}
+.set-check{display:inline-flex;align-items:center;gap:var(--space-6)}
+.set-keys{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:var(--space-3) var(--space-10);margin:0}
+.set-keys dt{display:flex;gap:var(--space-3);justify-content:flex-end;white-space:nowrap}
+.set-keys dd{margin:0;color:var(--ink-2)}
+.set-keys kbd,.set-key{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--ink);background:var(--panel-2);border:1px solid var(--line-strong);border-bottom-width:2px;padding:var(--space-1) var(--space-6);min-width:24px;box-sizing:border-box;text-align:center}
+.set-key:hover{border-color:var(--ink)}
+.set-key.is-on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .view-box{pointer-events:auto;display:flex;align-items:center;gap:var(--space-6);padding:var(--space-4) var(--space-6) var(--space-4) var(--space-4)}
 #triad{width:76px;height:76px;display:block;touch-action:none}
 .view-btns{display:flex;flex-direction:column;gap:var(--space-5);align-items:stretch}
@@ -114,7 +155,7 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 
 /* edit mode */
 .view.editing{box-shadow:inset 0 0 0 2px var(--accent)}
-.view.editing .pilot{display:none}
+.view.editing .pilot-mid{display:none}
 .edit-bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8) var(--space-10);width:max-content;max-width:min(780px, calc(100% - 24px));padding:var(--space-6) var(--space-8) var(--space-6) var(--space-12);font-size:var(--text-sm)}
 .edit-bar b{font-weight:var(--weight-strong);color:var(--accent);font-size:var(--text-label)}
 .edit-bar span{min-width:0}
@@ -123,26 +164,47 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 .comp.sel{position:relative}
 .comp.sel::before{content:"";position:absolute;left:calc(-1*var(--space-10));top:0;bottom:0;width:2px;background:var(--mark)}
 /* flight controls */
-.pilot{position:absolute;left:10px;right:10px;bottom:12px;display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-8);pointer-events:none}
-.pad{pointer-events:auto;position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(3,42px);grid-template-rows:repeat(3,42px);gap:var(--space-3);flex:none}
-
-.pk{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;border:1px solid var(--line-strong);background:color-mix(in srgb,var(--panel) 90%,transparent);border-radius:var(--radius-control);color:var(--ink);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;padding:0;line-height:1}
-.pk:hover{border-color:var(--ink)}
-.pk .gl{font-size:var(--text-base)}
-.pk kbd{font-family:var(--f-mono);font-size:var(--text-2xs);color:var(--muted);margin-top:var(--space-2)}
-.pk[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-.pk[aria-pressed="true"] kbd{color:var(--accent-ink)}
-
-.p-up{grid-area:1/2}
-.p-left{grid-area:2/1}
-.p-right{grid-area:2/3}
-.p-down{grid-area:3/2}
-.pad-cap{grid-area:2/2;display:flex;align-items:center;justify-content:center;text-align:center;font-size:var(--text-xs);line-height:1.15;color:var(--ink-2)}
-.pilot-mid{pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:var(--space-6);min-width:0}
-.pilot-acts{display:flex;gap:var(--space-6)}
-.pilot-acts .btn{padding:var(--space-4) var(--space-9);font-size:var(--text-sm);background:color-mix(in srgb,var(--panel) 92%,transparent)}
-.pilot-acts kbd{position:relative;font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted);margin-left:var(--space-3)}
-.pilot-acts .btn.flash{animation:flash .5s}
+.pilot,.vb-layer{position:absolute;inset:0;pointer-events:none}
+/* a button on the view (view-buttons.js: where and how big it is, is set there) */
+.vb{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-5);overflow:hidden;box-sizing:border-box;color:var(--ink);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.vb[hidden],.vb>[hidden]{display:none}
+.vb svg{width:14px;height:14px;display:block;fill:currentColor}
+.vb-ic{display:inline-flex;flex:none}
+.vb kbd{font-family:var(--f-mono);font-size:var(--text-2xs);color:var(--muted)}
+.vb.flash{animation:flash .5s}
+.vb:not(.tog)[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.vb:not(.tog)[aria-pressed="true"] kbd{color:inherit}
+.vb.is-asking{border-color:var(--warn);background:var(--warn-soft);color:var(--ink)}
+.hud-tr .vb.icon-only{padding:0;width:32px;align-self:stretch}
+.vb-layer>.vb{position:absolute;pointer-events:auto;padding:0 var(--space-4);font-size:var(--text-sm);line-height:1.15;white-space:normal;text-align:center;background:color-mix(in srgb,var(--panel) 92%,transparent)}
+.vb-layer>.vb.tall{flex-direction:column;gap:var(--space-2)}
+.vb-layer>.vb[data-ctrl]{font-size:var(--text-base);line-height:1}
+.vb[data-act=record][aria-pressed="true"]{border-color:var(--bad);color:var(--bad);background:var(--bad-soft);font-variant-numeric:tabular-nums}
+.vb[data-act=record][aria-pressed="true"] .rec-dot{border-radius:var(--radius-control);animation:rec-blink 1s steps(2,start) infinite}
+.vb-layer>.vb-label{pointer-events:none;overflow:visible;background:none;font-size:var(--text-xs);color:var(--ink-2);white-space:pre-line}
+/* its colour: the whole button; on, a ring inside */
+.vb[data-color],.hud-tr .vb[data-color]{background:var(--vb-c);border-color:var(--vb-c);color:var(--vb-ink)}
+.vb[data-color] kbd{color:inherit;opacity:.75}
+.vb[data-color]:hover{filter:brightness(1.12)}
+.vb[data-color][aria-pressed="true"]{background:var(--vb-c);border-color:var(--vb-c);color:var(--vb-ink);box-shadow:inset 0 0 0 2px var(--vb-ink)}
+.vb-label[data-color]{background:none;color:var(--vb-c)}
+.vb[data-shape=rounded]{border-radius:var(--radius-soft)}
+.vb[data-shape=pill]{border-radius:var(--radius-full)}
+.vb[data-shape=circle]{border-radius:var(--radius-round)}
+/* what the view says over them: a latch, the replay's bar */
+.pilot-mid{position:absolute;left:50%;bottom:var(--vb-mid,12px);transform:translateX(-50%);width:max-content;pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:var(--space-6);min-width:0}
+.pilot-mid:not(:has(>:not([hidden]):not(:empty))){display:none}
+/* editing them (view-settings.js) */
+.view.vb-editing{box-shadow:inset 0 0 0 2px var(--accent)}
+.vb-editing .vb{cursor:grab;outline:1px dashed var(--muted);outline-offset:2px;pointer-events:auto;animation:none}
+.vb-editing .vb.is-gone{opacity:.45}
+.vb-editing .vb.is-sel{outline:2px solid var(--mark);z-index:3}
+.vb-editing .vb.is-drag{cursor:grabbing;z-index:4}
+.vb-editing .vb-label{border:1px dotted var(--muted)}
+.vb-editing .tog-row.is-over{outline:2px solid var(--mark);outline-offset:3px}
+.vb-grip{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;pointer-events:auto;touch-action:none;z-index:5}
+.vb-grip::after{content:"";position:absolute;inset:8px;border:1px solid var(--panel);background:var(--mark)}
+.vb-line{position:absolute;background:var(--mark);pointer-events:none;z-index:2}
 @keyframes flash{from{background:var(--accent-soft);border-color:var(--accent)}}
 .key{display:inline-flex;align-items:center;gap:var(--space-5)}
 .sw{width:14px;height:3px;display:inline-block}
@@ -150,7 +212,7 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 .sq{width:8px;height:8px;border-radius:var(--radius-control);display:inline-block}
 .sw.ghost{background:transparent;border-top:2px dashed var(--sensor);height:0}
 .ring{width:9px;height:9px;border-radius:var(--radius-round);display:inline-block;border:1.5px dashed var(--ink-2)}
-.crash{position:absolute;left:50%;bottom:172px;transform:translateX(-50%);display:flex;align-items:center;gap:var(--space-10);max-width:calc(100% - 24px);width:max-content;padding:var(--space-5) var(--space-6) var(--space-5) var(--space-12);border:1px solid var(--bad);border-radius:var(--radius-pill);background:color-mix(in srgb,var(--panel) 88%,transparent);font-size:var(--text-label);color:var(--ink-2);animation:crashIn .35s ease-out}
+.crash{position:absolute;left:50%;bottom:var(--vb-over,172px);transform:translateX(-50%);display:flex;align-items:center;gap:var(--space-10);max-width:calc(100% - 24px);width:max-content;padding:var(--space-5) var(--space-6) var(--space-5) var(--space-12);border:1px solid var(--bad);border-radius:var(--radius-pill);background:color-mix(in srgb,var(--panel) 88%,transparent);font-size:var(--text-label);color:var(--ink-2);animation:crashIn .35s ease-out}
 .crash b{font-weight:var(--weight-strong);font-size:var(--text-base);color:var(--bad)}
 #crashWhy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .crash .btn{padding:var(--space-3) var(--space-10);font-size:var(--text-sm)}
@@ -203,7 +265,7 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 /* the launch status: what the drone is doing between reset and flying. A slim pill low on the view, where the crash
    notice goes (they never show together), so it doesn't cover the drone or the scene. */
 .liftoff[hidden]{display:none}
-.liftoff{display:flex;align-items:center;gap:var(--space-8);width:max-content;max-width:calc(100% - 24px);position:absolute;left:50%;bottom:172px;transform:translateX(-50%);z-index:4;pointer-events:none;padding:var(--space-4) var(--space-12);border-radius:var(--radius-pill);border:1px solid var(--line);font-size:var(--text-sm);color:var(--ink-2);background:color-mix(in srgb,var(--panel) 80%,transparent);transition:opacity .4s;white-space:nowrap;overflow:hidden}
+.liftoff{display:flex;align-items:center;gap:var(--space-8);width:max-content;max-width:calc(100% - 24px);position:absolute;left:50%;bottom:var(--vb-over,172px);transform:translateX(-50%);z-index:4;pointer-events:none;padding:var(--space-4) var(--space-12);border-radius:var(--radius-pill);border:1px solid var(--line);font-size:var(--text-sm);color:var(--ink-2);background:color-mix(in srgb,var(--panel) 80%,transparent);transition:opacity .4s;white-space:nowrap;overflow:hidden}
 .liftoff.fade{opacity:0}
 .liftoff-title{font-weight:var(--weight-strong);font-size:var(--text-label);color:var(--accent)}
 .liftoff.warn .liftoff-title{color:var(--warn)}
@@ -409,12 +471,6 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 .nowrap{white-space:nowrap}
 
 /* ───────── keyboard shortcuts ───────── */
-.keys-pop{width:min(380px,calc(100vw - 32px));max-height:min(560px,calc(100vh - 140px));overflow:auto;font-size:var(--text-sm);color:var(--ink-2)}
-.keys-pop dl{display:grid;grid-template-columns:auto 1fr;gap:var(--space-3) var(--space-10);margin:0}
-.keys-pop dt{white-space:nowrap;text-align:right}
-.keys-pop dd{margin:0}
-.keys-pop kbd{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--ink);background:var(--panel-2);border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:var(--radius-control);padding:0 var(--space-4)}
-.keys-pop p{margin:0;font-size:var(--text-sm);color:var(--muted)}
 /* ───────── the view when it is narrow (a wide panel beside it, or a small window) ───────── */
 .view{container:view / inline-size}
 @container view (max-width:700px){
@@ -422,14 +478,7 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
   .hud-tl{max-width:calc(100% - 290px)}
   .legend{max-width:100%}
 }
-@container view (max-width:640px){
-  .pilot-mid{flex:1 1 0}
-  .pilot-acts{flex-wrap:wrap;justify-content:center}
-}
 @container view (max-width:480px){
-  .pilot{flex-wrap:wrap;row-gap:var(--space-12)}
-  .pilot-mid{order:-1;flex:1 0 100%;flex-direction:row;flex-wrap:wrap;justify-content:center}
-  .crash,.liftoff{bottom:232px}
   .hud-tl{max-width:calc(100% - 210px)}
   .legend{display:none}
 }
@@ -441,12 +490,6 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 .place-opt.between{color:var(--ink-2);font-size:var(--text-sm)}
 .place-opt .ins{color:var(--muted)}
 .place-menu .hint{margin:var(--space-6) var(--space-10) 0}
-/* Game and Intuitive: the W A S D pad on the left (pilot.js swaps Intuitive's vertical buttons). */
-.pilot.game > .pad:first-child{order:3}
-.pilot.game > .pilot-mid{order:2}
-.pilot.game > .pad:last-child{order:1}
-@media(max-width:640px){.pilot.game > .pilot-mid{order:-1}}
-.keys-pop .seg{align-self:flex-start}
 /* Steering: its three choices share the row (no gap at the end) */
 .rpane{display:flex;flex-direction:column}
 /* the status strip on top of the readouts: fixed tiles, one line of warnings (ui.js updateLive) */
@@ -574,13 +617,7 @@ button.tile:focus-visible{outline-offset:calc(-1 * var(--focus-width))}
 .share-dlg.paste-only h2{margin-top:0;padding-top:0;border-top:0}
 #designShare:disabled{opacity:.4;cursor:default}
 #presetSlot .mb-btn > span:first-child{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* the sound button (audio.js) */
-
-/* the sound button: an icon that shows the state; highlighted while there's sound (audio.js) */
-.snd-btn{padding:var(--space-4) var(--space-8);display:inline-flex;align-items:center;color:var(--muted)}
-.snd-btn svg{width:17px;height:17px}
-.snd-btn.on{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
-/* the readouts' corner with nothing to read (Show: no readouts, no legend) */
+/* the readouts' corner with nothing to read (Settings: no readouts, no legend) */
 .hud-tl.bare > :not(.hud-sup){display:none}
 /* the header's ⋯ (phones only) */
 #hdrMore{display:none}
@@ -588,29 +625,15 @@ button.tile:focus-visible{outline-offset:calc(-1 * var(--focus-width))}
 html.phone .bar:not(.open){flex-wrap:nowrap;align-items:center;gap:var(--space-6)}
 html.phone .bar:not(.open) .hgroup > .lbl{display:none}
 html.phone .bar:not(.open) .hgroup,html.phone .bar:not(.open) .hrow{display:contents}
-html.phone .bar:not(.open) :is(#speedSeg,#terrainSel){display:none}
-/* (the Map editor's bar has the simulation's buttons only: all in sight, no ⋯) */
-html.phone .world-editor .bar:not(.open) #speedSeg{display:flex}
+html.phone .bar:not(.open) #terrainSel{display:none}
 html.phone .world-editor #hdrMore{display:none}
 html.phone .bar:not(.open) #presetSlot{flex:1;min-width:0;display:flex}
 html.phone .bar:not(.open) #presetSlot .mb-btn{width:100%;justify-content:space-between}
 html.phone .bar:not(.open) #presetSlot .mb-btn{min-width:0}
 html.phone .bar:not(.open) #droneSelect{flex:1;min-width:0;width:0}
 html.phone .bar:not(.open) #droneRemove,html.phone .bar:not(.open) #designShare{display:none}
-html.phone #hdrMore{display:inline-flex;order:9;flex:none}
-html.phone .bar.open #hdrMore{order:0}   /* (open: it ends the Simulation row, clear of the tabs) */
-html.phone #tKeys,html.phone .hdr-stop kbd{display:none!important}
-html.phone .show-wrap .show-menu{position:fixed;left:8px;right:8px;bottom:8px;top:auto;width:auto;max-height:65vh;overflow:auto;z-index:60}
-html.phone #tKeys,html.phone #kbdHint,html.phone .pk kbd,html.phone .pilot-acts kbd,html.phone .pilot-mid > .seg,html.phone [data-act="hold"]{display:none!important}
-html.phone .pilot{flex-wrap:wrap;row-gap:var(--space-12)}
-html.phone .pilot-mid,html.phone .pilot.game > .pilot-mid{order:-1;flex:1 0 100%;flex-direction:row;flex-wrap:wrap;justify-content:center}
-html.phone .pad{grid-template-columns:repeat(3,34px);grid-template-rows:repeat(3,34px);gap:var(--space-2)}
-html.phone .pad-cap{font-size:var(--text-2xs)}
-html.phone .crash,html.phone .liftoff{bottom:200px}
-/* the sound button's icon follows the state (an svg ignores [hidden]: classes) */
-.snd-btn .snd-on{display:none}
-.snd-btn.on .snd-on{display:block}
-.snd-btn.on .snd-off{display:none}
+html.phone #hdrMore{display:inline-flex;order:9;flex:none;margin-left:auto}
+html.phone :is(#kbdHint,.vb kbd,.hdr-stop kbd){display:none!important}
 .show-layout{display:flex;align-items:center;gap:var(--space-8);flex-wrap:wrap}
 /* Install on a real board (js/install-ui.js) */
 .install-dlg{width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto}
@@ -807,7 +830,7 @@ html.phone .survey-dlg{width:100vw;height:100dvh;margin:0;border-radius:0}
 
 /* No drone selected: the 3D view has the whole width. */
 .work.world-view{grid-template-columns:minmax(0,1fr)}
-.world-view .pilot,.world-view #tEdit,.world-view #tFollow,.world-view #tChase,.world-view #designShare,
+.world-view .pilot-mid,.world-view #designShare,
 .world-view #droneRemove,
 .world-view #hudPos,.world-view #hudCmd,.world-view #hudTq,.world-view #hudWing{display:none!important}
 /* The panel over the 3D view: an imported model's settings. */
@@ -903,18 +926,12 @@ h2:hover>.card-pin,.card-pin:focus-visible,.card-pin[aria-pressed="true"]{opacit
 .gs-pinned .gs-instrument{background:var(--panel)}
 
 /* Record and replay (replay.js): a row under the flight buttons; replaying, a bar in their place. */
-.rp-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--space-6)}
-.rp-row .btn,.rp-bar .rp-sub .btn{display:inline-flex;align-items:center;gap:var(--space-5);padding:var(--space-3) var(--space-9);font-size:var(--text-sm);background:color-mix(in srgb,var(--panel) 92%,transparent)}
-.rp-row .btn svg{width:11px;height:11px;fill:currentColor}
+.rp-bar .rp-sub .btn{display:inline-flex;align-items:center;gap:var(--space-5);padding:var(--space-3) var(--space-9);font-size:var(--text-sm);background:color-mix(in srgb,var(--panel) 92%,transparent)}
 .rec-dot{width:9px;height:9px;border-radius:var(--radius-round);background:var(--bad);flex:none}
-.rec-btn #recLbl{font-variant-numeric:tabular-nums}
-.rec-btn.on{border-color:var(--bad);color:var(--bad);background:var(--bad-soft)}
-.rec-btn.on .rec-dot{border-radius:var(--radius-control);animation:rec-blink 1s steps(2,start) infinite}
 @keyframes rec-blink{to{opacity:.25}}
-.rp-say{font-size:var(--text-xs);color:var(--ink-2)}
+.rp-say,.kbd-hint{margin:0;font-size:var(--text-xs);color:var(--ink-2)}
 .rp-say:empty{display:none}
-.pilot-mid.replaying > .seg,.pilot-mid.replaying > .pilot-acts,.pilot-mid.replaying > .rp-row > .btn{display:none!important}
-.rp-bar{display:flex;flex-direction:column;gap:var(--space-5);width:min(520px,100%);padding:var(--space-6) var(--space-8)}
+.rp-bar{display:flex;flex-direction:column;gap:var(--space-5);width:520px;max-width:100%;box-sizing:border-box;padding:var(--space-6) var(--space-8)}
 .rp-bar[hidden]{display:none}
 .rp-top{display:flex;align-items:center;gap:var(--space-6)}
 .rp-top .btn.icon{width:30px;height:28px;flex:none}
@@ -991,7 +1008,7 @@ html.phone .part-import-panel{position:fixed;top:auto;bottom:12px;left:12px;righ
 .world-motion-vector .num{min-width:0;width:100%}
 .world-motion-controls{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-6);max-width:80%;max-height:120px;overflow:auto;z-index:20}
 .world-motion-controls[hidden]{display:none}
-.view:has(.pilot:not([hidden])) .world-motion-controls{bottom:210px}
+.view .world-motion-controls{bottom:calc(var(--vb-over,12px) + 38px)}
 
 /* Sound cue editors reuse the shared details, select and slider fields. */
 .world-sound-fields,.world-sound-cue{min-width:0}
@@ -1282,16 +1299,11 @@ body:not(.fclab-open) .world-editor .shared-drone{visibility:hidden}   /* (its p
   .world-bar .edit-tools :is(.btn,.seg button){padding-inline:var(--space-7);white-space:nowrap}
 }
 
-/* The top row, over every view and the same in each: the logo and the views; the simulation's controls in the middle;
-   the drone, the console and Stop motors. Too narrow for all of it, the drone goes to the row under it, with the design
-   and the map (the wrappers let go of what they hold); narrower still, the simulation's controls go there too. */
-#topBar .shared-header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-18);flex:1 0 100%;min-width:0}
+/* The top row, over every view and the same in each: the logo and the views, the drone, the console and Stop motors. Too
+   narrow for all of it, the drone goes to the row under it, with the design and the map. */
+#topBar .shared-header{display:flex;align-items:center;gap:var(--space-18);flex:1 0 100%;min-width:0}
 #topBar .brand{min-width:max-content;padding:0}
-.sim-ctl{display:flex;flex-direction:column;gap:var(--space-4);flex:none}
-html.phone .bar:not(.open) .sim-ctl{flex-direction:row;gap:var(--space-6)}
-.sim-ctl .lbl{display:none;font-size:var(--text-xs);line-height:1}
-.hdr-right{display:flex;align-items:center;gap:var(--space-18);min-width:0}
-.hdr-acts{display:flex;align-items:center;gap:var(--space-12);min-width:max-content}
+.hdr-acts{display:flex;align-items:center;gap:var(--space-12);min-width:max-content;margin-left:auto}
 .shared-drone{display:flex;align-items:center;gap:var(--space-8);min-width:0}
 .shared-drone label,#droneSource{font-size:var(--text-sm)}
 #topBar .shared-drone #droneSelect{width:150px;flex:0 1 auto;min-width:0}
@@ -1304,16 +1316,10 @@ html.phone #topBar.bar:not(.open){flex-wrap:wrap}
 body.fclab-open #topBar{display:flex}
 body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .lab-empty{padding:2rem;text-align:center;color:var(--muted)}
-@media(min-width:1700px){   /* (the middle of the bar itself) */
-  #topBar .shared-header>:is(.brand,.hdr-right){flex:1 1 0}
-  .hdr-right{justify-content:flex-end}
-}
-@media(min-width:1360px) and (max-width:1500px){.shared-drone label{display:none}}
-@media(max-width:1359px){
-  #topBar .shared-header,.hdr-right{display:contents}
-  #topBar .brand{order:-9;flex:1 1 0}
-  .sim-ctl{order:-8;align-self:center;margin-inline:var(--space-18)}
-  .hdr-acts{order:-7;flex:1 1 0;justify-content:flex-end;align-self:center}
+@media(max-width:1179px){
+  #topBar .shared-header{display:contents}
+  #topBar .brand{order:-9}
+  .hdr-acts{order:-7;align-self:center}
   .shared-drone{order:-5;position:relative;padding:calc(var(--text-xs) + var(--space-4)) var(--space-14) 0 0}   /* (its label over it, as its neighbours') */
   .shared-drone label{position:absolute;top:0;font-size:var(--text-xs);line-height:1;color:var(--muted)}
   #topBar>.hgroup[aria-labelledby=grpDrone]{border-left:1px solid var(--line);padding-left:var(--space-14)}
@@ -1321,25 +1327,16 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
   html.phone .bar:not(.open) .shared-drone label{display:none}
   body:not(.fclab-open) .world-editor .shared-drone{display:none}
 }
-@media(min-width:761px) and (max-width:1359px){   /* (the row ends after Stop motors: an empty one, its gap in two halves) */
+@media(min-width:761px) and (max-width:1179px){   /* (the row ends after Stop motors: an empty one, its gap in two halves) */
   #topBar.bar{row-gap:var(--space-5)}
   #topBar::before{content:"";order:-6;flex:0 0 100%}
+  body:not(.fclab-open) .world-editor #topBar::before{content:none}   /* (no second row) */
 }
-@media(min-width:901px) and (max-width:1359px){body:not(.fclab-open) .world-editor #topBar::before{content:none}}   /* (no second row) */
-@media(max-width:900px){
-  html:not(.phone) .sim-ctl,html.phone .bar.open .sim-ctl,html.phone .world-editor .sim-ctl{order:-5;align-self:flex-end;margin:0}
-  html:not(.phone) .sim-ctl{padding-right:var(--space-14)}
-  html:not(.phone) .sim-ctl .lbl,html.phone .bar.open .sim-ctl .lbl{display:block}
-  html.phone .bar.open .sim-ctl{order:-4;flex:1 0 calc(100% - 60px)}
-}
-@media(min-width:761px) and (max-width:900px){html:not(.phone) .shared-drone{border-left:1px solid var(--line);padding-left:var(--space-14)}}
 @media(max-width:760px){
   .shared-drone{width:100%;padding:0}
   .shared-drone label{display:none}
   #topBar .shared-drone #droneSelect{flex:1 1 85px}
   #topBar>.hgroup[aria-labelledby=grpDrone]{border-left:0;padding-left:0}
-  html:not(.phone) .sim-ctl{order:-4}
-  html.phone .bar:not(.open) .sim-ctl{margin:0}
 }
 .cable-callout,.cable-callout svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;color:var(--cable)}
 .cable-callout section{position:absolute;top:0;left:0;display:grid;gap:var(--space-4);width:min(245px,55%);box-sizing:border-box;padding:var(--space-9) var(--space-12);border:1px solid var(--cable);border-left-width:4px;border-radius:var(--radius-control);box-shadow:var(--shadow-pop);background:var(--panel);color:var(--ink);font-size:var(--text-label);line-height:1.35;overflow-wrap:anywhere}

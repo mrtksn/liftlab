@@ -55,7 +55,7 @@ function restoreSnap(s) {
       if (JSON.stringify(cfg.computers) !== was) restart = true;
     }
     if (JSON.stringify(fixSoftware(d.software)) !== JSON.stringify(softwareOf())) { cfg.software = fixSoftware(d.software); restart = true; }   // (its software: the boards start again with it)
-    cfg.speeds = pilotSpeedsFix(d.speeds) || undefined; pilotSpeedTitles();
+    cfg.speeds = pilotSpeedsFix(d.speeds) || undefined; vbSync();
     frameMassField.refresh(); renderFrameShape(); structural();
     if (typeof renderBattery === 'function') renderBattery();
     if (typeof edit !== 'undefined' && edit.sel != null) selectComp(compById(edit.sel) ? edit.sel : null);

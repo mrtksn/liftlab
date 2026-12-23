@@ -2,7 +2,7 @@
 // three.js scene: the airframe, force arrows, torque arcs, cable payloads, target marker and trail.
 
 const view = { follow: true, chase: false };
-// What the view draws: each overlay on its own switch (the Show menu, ui.js). The defaults are what a new viewer
+// What the view draws: each overlay on its own switch (Settings → View). The defaults are what a new viewer
 // sees; their choice is remembered in their browser.
 const LAYERS = [
   { key: 'thrust', label: 'Thrust', group: 'Forces', on: true, tip: 'Each rotor\'s thrust, along its axis' },
@@ -64,7 +64,7 @@ function snapView(name) {   // glide to a named view over a quarter second
   const v = VIEWS[name]; if (!v) return;
   const az1 = v.az + droneYaw(); let d = az1 - cam.az; d = Math.atan2(Math.sin(d), Math.cos(d));
   cam.anim = { az0: cam.az, el0: cam.el, daz: d, el1: v.el, t0: performance.now(), dur: 280 };
-  if (view.chase) { view.chase = false; const b = document.getElementById('tChase'); if (b) b.setAttribute('aria-pressed', 'false'); }
+  if (view.chase) { view.chase = false; vbSync(); }
 }
 function stepCamAnim() {
   const a = cam.anim; if (!a) return;
@@ -731,11 +731,11 @@ document.getElementById('projPersp')?.addEventListener('click', () => setProject
 document.getElementById('projOrtho')?.addEventListener('click', () => setProjection('ortho'));
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => snapView(b.dataset.view)));
 const V_CYCLE = ['top', 'front', 'right', 'iso']; let vCycle = -1;
+function viewNext() { vCycle = (vCycle + 1) % V_CYCLE.length; snapView(V_CYCLE[vCycle]); }
 window.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.metaKey || e.altKey || typingIn(e.target)) return;
   const ctl = e.ctrlKey, map = { Numpad1: ctl ? 'back' : 'front', Numpad3: ctl ? 'left' : 'right', Numpad7: ctl ? 'bottom' : 'top', Numpad0: 'iso' };
   if (map[e.code]) { snapView(map[e.code]); e.preventDefault(); return; }
   if (ctl) return;
-  if (e.code === 'Numpad5' || e.code === 'KeyO') { setProjection(camera.isOrthographicCamera ? 'persp' : 'ortho'); e.preventDefault(); }
-  else if (e.code === 'KeyV' && !e.repeat) { vCycle = (vCycle + 1) % V_CYCLE.length; snapView(V_CYCLE[vCycle]); e.preventDefault(); }
+  if (e.code === 'Numpad5') { setProjection(camera.isOrthographicCamera ? 'persp' : 'ortho'); e.preventDefault(); }
 });

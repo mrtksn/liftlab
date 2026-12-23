@@ -70,7 +70,7 @@ const AGENT_TOOLS = {
     run: () => ({ frame_mass: cfg.frame.mass, frame_shape: frameShapeOf(), battery: battCfg(), parts: cfg.comps.map(partBrief),
       layouts: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, p.label])) }) },
   get_part: { desc: 'Every field of one part (by id or name).', params: obj({ id: { type: ['integer', 'string'] } }, ['id']), run: a => partOf(a.id) },
-  set_part: { desc: 'Change fields of a part (any field get_part shows except id, type, parent; same kind of value). `pos` is [x,y,z] in body axes. Moving or turning a servo or rod carries what is on it. A rigid mass can carry a camera: camera {fov (horizontal °, 20–170), w, h (px), fps, tilt (° up, −90 straight down), pan (° left)}, looking along the part\'s +X; the view shows its picture (Show → Onboard camera). Missing camera fields take their defaults; camera null removes it.',
+  set_part: { desc: 'Change fields of a part (any field get_part shows except id, type, parent; same kind of value). `pos` is [x,y,z] in body axes. Moving or turning a servo or rod carries what is on it. A rigid mass can carry a camera: camera {fov (horizontal °, 20–170), w, h (px), fps, tilt (° up, −90 straight down), pan (° left)}, looking along the part\'s +X; the view shows its picture (Settings → Onboard camera). Missing camera fields take their defaults; camera null removes it.',
     params: obj({ id: { type: ['integer', 'string'] }, fields: { type: 'object' } }, ['id', 'fields']),
     run: a => {
       const c = partOf(a.id), F = a.fields || {}, bad = [];

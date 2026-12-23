@@ -27,7 +27,7 @@ try{
     try {
       check('Waiting for Run');
       brt.rt.tel[2]=4; check('Waiting for Arm');
-      brt.rt.knobs.arm=1; check('Take off is off');
+      brt.rt.knobs.arm=1; check('Ready to take off');
       brt.rt.knobs.fly=1; check('');
       brt.rt.escWhy='ESC arming pulses missing'; check('Waiting for ESCs');
     } finally { cfg.software=savedSoftware; brt.rt=savedRuntime; }

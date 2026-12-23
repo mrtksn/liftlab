@@ -19,7 +19,7 @@ No React, Tailwind or bundler is required. Native controls preserve browser keyb
 | `css/pages/` | The FC lab's own layout and the console |
 | `tools/components.html` | The gallery: every component, in its states |
 | `tools/test_design_tokens.js` | The check: no colour, type size, corner or shadow outside the tokens, no unknown token, no component missing from the gallery |
-| `css/features.css` | Simulator layouts and feature states, including pilot pads, formula editors and wiring overview |
+| `css/features.css` | Simulator layouts and feature states, including the buttons on the view, formula editors and wiring overview |
 | `css/layout.css` | Responsive arrangements and reduced-motion rules |
 | `css/style.css` | Entry point importing these files in order |
 | `js/ui-components.js` | Shared factories and interaction helpers |
@@ -110,7 +110,7 @@ The top dropdown and viewport selection bind both sidebars to one drone. Add air
 
 The complete pre-refactor state is commit `53cf25c`, tagged `ui-before-refactor-2026-10-06`. The refactor is on `codex/ui-components`. Compare with `git diff ui-before-refactor-2026-10-06..codex/ui-components`. With a clean checkout, switching to the tag restores the original version in detached HEAD; switching back to `codex/ui-components` restores this version. Preserve subsequent local work before switching. Avoid a hard reset as a rollback shortcut.
 
-With no drone selected both drone sidebars hide and the canvas expands. The views (Simulator, FC lab, Map editor) are tabs in the top bar, each with an icon and a name. The top row (`.shared-header`) is the same in every view and nothing in it moves between them: the logo and the views, the simulation's controls (`.sim-ctl`) in the middle, the drone, Console and Stop motors. Below 1360 px the drone goes to the row under it, below 900 px the simulation's controls do too. The second row has the design and the map, in the Simulator only. The build number is in the logo's own spot (`.logo-spot`, `.logo-build`) for a second as the page opens, then in its tooltip. `js/ui-mode.js` picks the phone or full layout in the page's head, so the bar doesn't move as the page opens. The readout tabs are Flight, Health, Control and Environment, with flight targets in Control. Hover shows a craft outline/name, and an empty canvas click deselects. The existing transparent HUD is retained.
+With no drone selected both drone sidebars hide and the canvas expands. The views (Simulator, FC lab, Map editor) are tabs in the top bar, each with an icon and a name. The top row (`.shared-header`) is the same in every view and nothing in it moves between them: the logo and the views, the drone, Console and Stop motors. Below 1180 px the drone goes to the row under it. The buttons on the 3D view, play and reset among them, are a configuration: [view buttons](view-buttons.md). The second row has the design and the map, in the Simulator only. The build number is in the logo's own spot (`.logo-spot`, `.logo-build`) for a second as the page opens, then in its tooltip. `js/ui-mode.js` picks the phone or full layout in the page's head, so the bar doesn't move as the page opens. The readout tabs are Flight, Health, Control and Environment, with flight targets in Control. Hover shows a craft outline/name, and an empty canvas click deselects. The existing transparent HUD is retained.
 
 ## Map editor
 

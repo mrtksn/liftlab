@@ -22,7 +22,7 @@ try{
   await page.keyboard.down(modifier);await page.mouse.click(p.x,p.y);await page.keyboard.up(modifier);assert.strictEqual((await state()).selected,before.selected,'Modifier click deselected drone');
  }
  let p=await empty(),before=await state();await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x+35,p.y+20);await page.mouse.up();let after=await state();assert(after.az!==before.az&&after.el!==before.el,'Plain drag no longer orbits');
- await page.locator('#tShow').click();await page.locator('#centerView').click();assert(await page.evaluate(()=>cam.pan.length()===0),'Center view did not clear pan');await page.locator('#tShow').click();
+ await page.locator('#tSettings').click();await page.locator('#centerView').click();assert(await page.evaluate(()=>cam.pan.length()===0),'Center view did not clear pan');await page.locator('#tSettings').click();
  const second=await page.evaluate(()=>{const d=fleetCreate('quadx');running=false;withDrone(d,()=>{S.p=[4,0,2];});fleetSelect(null);cam.target.set(0,0,2);cam.az=-.8;cam.el=.55;cam.dist=5;fleetScene();renderer.render(scene,camera);return d.id;});
  p=await empty();before=await state();await page.keyboard.down('Control');await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x+30,p.y);await page.mouse.up();await page.keyboard.up('Control');after=await state();assert.notDeepStrictEqual(after.target,before.target,'World pan did not move');assert.strictEqual(after.selected,undefined,'World pan selected a craft');
  await page.evaluate(()=>fleetScene());assert.deepStrictEqual((await state()).target,after.target,'World pan followed retained drone');
@@ -58,10 +58,10 @@ try{
   try{send('pointerdown',71);check(edit.drag?.pointerId===71,'Plain handle no longer edits');const snap=JSON.stringify(designSnap());send('pointerdown',72);send('pointermove',72,point.clientX+40,point.clientY+30);send('pointercancel',72);check(edit.drag?.pointerId===71&&JSON.stringify(designSnap())===snap,'Other touch moved or cancelled edited part');send('pointercancel',71);check(!edit.drag,'Handle cancel left drag active');}finally{vpEl.setPointerCapture=capture;}
   return 'Editor handle retains its owning touch and releases on cancel';
  }));
- // Actual mobile context retains gesture instructions and recenter access in the Show sheet.
+ // Actual mobile context retains gesture instructions and recenter access in Settings.
  const mobile=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:2}),phone=await mobile.newPage();await phone.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());phone.on('pageerror',e=>errors.push(e.stack));
- await phone.goto(process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await phone.waitForFunction(()=>fleet.ready&&brt.ready);await phone.locator('#tShow').tap();assert(await phone.locator('#centerView').isVisible(),'Mobile has no recenter control');assert((await phone.locator('#showMenu').innerText()).includes('two fingers pan'),'Mobile gesture instructions missing');await phone.locator('#centerView').tap();
- assert(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Mobile Show menu overflows');await phone.locator('#tShow').tap();
+ await phone.goto(process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await phone.waitForFunction(()=>fleet.ready&&brt.ready);await phone.locator('#tSettings').tap();assert(await phone.locator('#centerView').isVisible(),'Mobile has no recenter control');assert((await phone.locator('#viewSettings').innerText()).includes('two fingers pan'),'Mobile gesture instructions missing');await phone.locator('#centerView').tap();
+ assert(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Mobile Settings overflow');await phone.locator('#tSettings').tap();
  const phonePoint=await phone.evaluate(()=>{running=false;cam.anim=null;view.chase=false;const r=vpEl.getBoundingClientRect();return{x:r.left+r.width*.3,y:r.top+r.height*.45,az:cam.az,el:cam.el,dist:cam.dist,target:cam.target.toArray(),selected:fleet.selected.id};});
  const cdp=await mobile.newCDPSession(phone),finger=(id,dx,dy=0)=>({id,x:phonePoint.x+dx,y:phonePoint.y+dy,radiusX:3,radiusY:3,force:1});
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[finger(1,0),finger(2,70)]});

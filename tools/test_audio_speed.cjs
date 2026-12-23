@@ -32,6 +32,7 @@ try{
   });
   sndResetScope();sndTick();p.voices=new Map([...snd.motors,...snd.servos]);
  });
+ await page.locator('#tSettings').click();
  for(const rate of [1,.25,.5,1,2,4]){
   if(rate<=1)await page.locator('#speedSeg [data-speed="'+rate+'"]').click();else await page.evaluate(rate=>setSpeed(rate),rate);
   const result=await page.evaluate(rate=>{

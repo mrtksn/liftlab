@@ -15,7 +15,7 @@
 //   sharing the whole width (a grip between two trades width between them). It docks back where it was.
 // Each space's layout is kept in this browser (its key).
 // spaces: { name: { key, tabs, layout, width(id), newId } }, the first one on screen to start with
-function makeDock({ work, view, spaces: defs, floatToggle, onShow, onChange }) {
+function makeDock({ work, view, spaces: defs, onShow, onChange }) {
   const MIN = 240, VIEW_MIN = 320, NEW_W = 340, SLOT = 56;
   const spaces = new Map(Object.entries(defs).map(([name, d]) => [name, { name, ...d, state: null, away: false, park: null }]));   // away: its panels are hidden
   const byKey = new Map();        // every space's tabs
@@ -440,8 +440,6 @@ function makeDock({ work, view, spaces: defs, floatToggle, onShow, onChange }) {
   function placeFloat() {
     const on = floating();
     view.classList.toggle('view-float', on); fbar.hidden = !on;
-    if (floatToggle) { floatToggle.setAttribute('aria-pressed', String(ws.state.float.on)); floatToggle.classList.toggle('on', ws.state.float.on);
-      floatToggle.setAttribute('aria-label', ws.state.float.on ? 'Dock the 3D view' : 'Float the 3D view'); }
     if (!on) { for (const n of [view, fbar]) for (const k of ['right', 'bottom', 'width', 'height']) n.style.removeProperty(k); return; }
     const F = fitFloat();
     Object.assign(view.style, { right: F.r + 'px', bottom: F.b + 'px', width: F.w + 'px', height: F.h + 'px' });
@@ -461,7 +459,6 @@ function makeDock({ work, view, spaces: defs, floatToggle, onShow, onChange }) {
   floatDrag(fmove, (g, dx, dy) => { ws.state.float.r = g.r - dx; ws.state.float.b = g.b - dy; });
   floatDrag(fsize, (g, dx, dy) => { ws.state.float.w = g.w - dx; ws.state.float.h = g.h - dy; });   // (the top-left corner: the bottom-right stays)
   fmove.addEventListener('dblclick', () => setFloat(false));
-  floatToggle?.addEventListener('click', () => setFloat(!ws.state.float.on));
 
   // ---- what the rest of LiftLab uses ---------------------------------------------------------------------------
   function select(key, notify = true) {

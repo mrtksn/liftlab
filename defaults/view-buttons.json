@@ -1,0 +1,151 @@
+{
+  "start": "standard",
+  "presets": {
+    "standard": {
+      "label": "Standard",
+      "about": "Everything: both pads, Arm and Take off, how far the keys go, Hold, Home, Poke, Record and Replay",
+      "full": [
+        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "resetBtn", "act": "reset", "at": "bar"},
+        {"id": "tEdit", "act": "edit", "at": "bar"},
+        {"id": "tFollow", "act": "follow", "at": "bar"},
+        {"id": "tChase", "act": "chase", "at": "bar"},
+        {"id": "tSound", "act": "sound", "at": "bar"},
+        {"id": "tFloat", "act": "float", "at": "bar"},
+        {"id": "padLUp", "act": "up", "at": "bl", "x": 55, "y": 102, "w": 42, "h": 42},
+        {"id": "padLLeft", "act": "yawL", "at": "bl", "x": 10, "y": 57, "w": 42, "h": 42},
+        {"id": "padLLabel", "act": "label", "at": "bl", "x": 55, "y": 57, "w": 42, "h": 42},
+        {"id": "padLRight", "act": "yawR", "at": "bl", "x": 100, "y": 57, "w": 42, "h": 42},
+        {"id": "padLDown", "act": "down", "at": "bl", "x": 55, "y": 12, "w": 42, "h": 42},
+        {"id": "padRUp", "act": "fwd", "at": "br", "x": 55, "y": 102, "w": 42, "h": 42},
+        {"id": "padRLeft", "act": "left", "at": "br", "x": 100, "y": 57, "w": 42, "h": 42},
+        {"id": "padRLabel", "act": "label", "at": "br", "x": 55, "y": 57, "w": 42, "h": 42},
+        {"id": "padRRight", "act": "right", "at": "br", "x": 10, "y": 57, "w": 42, "h": 42},
+        {"id": "padRDown", "act": "back", "at": "br", "x": 55, "y": 12, "w": 42, "h": 42},
+        {"id": "armBtn", "act": "arm", "at": "bc", "x": -55, "y": 110, "w": 104, "h": 34, "confirm": "drone"},
+        {"id": "flyBtn", "act": "fly", "at": "bc", "x": 55, "y": 110, "w": 104, "h": 34, "confirm": "drone"},
+        {"id": "gentleBtn", "act": "level:gentle", "at": "bc", "x": -73.5, "y": 78, "w": 64, "h": 26},
+        {"id": "normalBtn", "act": "level:normal", "at": "bc", "x": -10.5, "y": 78, "w": 64, "h": 26},
+        {"id": "sportBtn", "act": "level:sport", "at": "bc", "x": 48.5, "y": 78, "w": 56, "h": 26},
+        {"id": "speedsBtn", "act": "speeds", "at": "bc", "x": 90.5, "y": 78, "w": 30, "h": 26},
+        {"id": "holdBtn", "act": "hold", "at": "bc", "x": -72, "y": 44, "w": 112, "h": 28},
+        {"id": "homeBtn", "act": "home", "at": "bc", "x": 24, "y": 44, "w": 68, "h": 28},
+        {"id": "pokeBtn", "act": "poke", "at": "bc", "x": 96, "y": 44, "w": 64, "h": 28},
+        {"id": "recBtn", "act": "record", "at": "bc", "x": -42, "y": 12, "w": 84, "h": 26},
+        {"id": "replayBtn", "act": "replay", "at": "bc", "x": 45, "y": 12, "w": 78, "h": 26}
+      ],
+      "phone": [
+        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "resetBtn", "act": "reset", "at": "bar"},
+        {"id": "tEdit", "act": "edit", "at": "bar"},
+        {"id": "tFollow", "act": "follow", "at": "bar"},
+        {"id": "tChase", "act": "chase", "at": "bar"},
+        {"id": "tSound", "act": "sound", "at": "bar"},
+        {"id": "tFloat", "act": "float", "at": "bar"},
+        {"id": "padLUp", "act": "up", "at": "bl", "x": 46, "y": 84, "w": 34, "h": 34},
+        {"id": "padLLeft", "act": "yawL", "at": "bl", "x": 10, "y": 48, "w": 34, "h": 34},
+        {"id": "padLLabel", "act": "label", "at": "bl", "x": 46, "y": 48, "w": 34, "h": 34},
+        {"id": "padLRight", "act": "yawR", "at": "bl", "x": 82, "y": 48, "w": 34, "h": 34},
+        {"id": "padLDown", "act": "down", "at": "bl", "x": 46, "y": 12, "w": 34, "h": 34},
+        {"id": "padRUp", "act": "fwd", "at": "br", "x": 46, "y": 84, "w": 34, "h": 34},
+        {"id": "padRLeft", "act": "left", "at": "br", "x": 82, "y": 48, "w": 34, "h": 34},
+        {"id": "padRLabel", "act": "label", "at": "br", "x": 46, "y": 48, "w": 34, "h": 34},
+        {"id": "padRRight", "act": "right", "at": "br", "x": 10, "y": 48, "w": 34, "h": 34},
+        {"id": "padRDown", "act": "back", "at": "br", "x": 46, "y": 12, "w": 34, "h": 34},
+        {"id": "armBtn", "act": "arm", "at": "bc", "x": 0, "y": 65, "w": 100, "h": 41, "confirm": "drone"},
+        {"id": "flyBtn", "act": "fly", "at": "bc", "x": 0, "y": 12, "w": 100, "h": 41, "confirm": "drone"},
+        {"id": "homeBtn", "act": "home", "at": "bc", "x": -123, "y": 130, "w": 56, "h": 28},
+        {"id": "pokeBtn", "act": "poke", "at": "bc", "x": -57, "y": 130, "w": 64, "h": 28},
+        {"id": "recBtn", "act": "record", "at": "bc", "x": 23, "y": 130, "w": 84, "h": 28},
+        {"id": "replayBtn", "act": "replay", "at": "bc", "x": 111, "y": 130, "w": 80, "h": 28}
+      ]
+    },
+    "flight": {
+      "label": "Flight only",
+      "about": "The pads, Arm, Take off, Hold and Home",
+      "full": [
+        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "resetBtn", "act": "reset", "at": "bar"},
+        {"id": "tFollow", "act": "follow", "at": "bar"},
+        {"id": "tSound", "act": "sound", "at": "bar"},
+        {"id": "padLUp", "act": "up", "at": "bl", "x": 55, "y": 102, "w": 42, "h": 42},
+        {"id": "padLLeft", "act": "yawL", "at": "bl", "x": 10, "y": 57, "w": 42, "h": 42},
+        {"id": "padLLabel", "act": "label", "at": "bl", "x": 55, "y": 57, "w": 42, "h": 42},
+        {"id": "padLRight", "act": "yawR", "at": "bl", "x": 100, "y": 57, "w": 42, "h": 42},
+        {"id": "padLDown", "act": "down", "at": "bl", "x": 55, "y": 12, "w": 42, "h": 42},
+        {"id": "padRUp", "act": "fwd", "at": "br", "x": 55, "y": 102, "w": 42, "h": 42},
+        {"id": "padRLeft", "act": "left", "at": "br", "x": 100, "y": 57, "w": 42, "h": 42},
+        {"id": "padRLabel", "act": "label", "at": "br", "x": 55, "y": 57, "w": 42, "h": 42},
+        {"id": "padRRight", "act": "right", "at": "br", "x": 10, "y": 57, "w": 42, "h": 42},
+        {"id": "padRDown", "act": "back", "at": "br", "x": 55, "y": 12, "w": 42, "h": 42},
+        {"id": "armBtn", "act": "arm", "at": "bc", "x": -55, "y": 46, "w": 104, "h": 40, "confirm": "drone"},
+        {"id": "flyBtn", "act": "fly", "at": "bc", "x": 55, "y": 46, "w": 104, "h": 40, "confirm": "drone"},
+        {"id": "holdBtn", "act": "hold", "at": "bc", "x": -49, "y": 12, "w": 116, "h": 28},
+        {"id": "homeBtn", "act": "home", "at": "bc", "x": 61, "y": 12, "w": 92, "h": 28}
+      ],
+      "phone": [
+        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "resetBtn", "act": "reset", "at": "bar"},
+        {"id": "tSound", "act": "sound", "at": "bar"},
+        {"id": "padLUp", "act": "up", "at": "bl", "x": 61, "y": 114, "w": 48, "h": 48},
+        {"id": "padLLeft", "act": "yawL", "at": "bl", "x": 10, "y": 63, "w": 48, "h": 48},
+        {"id": "padLLabel", "act": "label", "at": "bl", "x": 61, "y": 63, "w": 48, "h": 48},
+        {"id": "padLRight", "act": "yawR", "at": "bl", "x": 112, "y": 63, "w": 48, "h": 48},
+        {"id": "padLDown", "act": "down", "at": "bl", "x": 61, "y": 12, "w": 48, "h": 48},
+        {"id": "padRUp", "act": "fwd", "at": "br", "x": 61, "y": 114, "w": 48, "h": 48},
+        {"id": "padRLeft", "act": "left", "at": "br", "x": 112, "y": 63, "w": 48, "h": 48},
+        {"id": "padRLabel", "act": "label", "at": "br", "x": 61, "y": 63, "w": 48, "h": 48},
+        {"id": "padRRight", "act": "right", "at": "br", "x": 10, "y": 63, "w": 48, "h": 48},
+        {"id": "padRDown", "act": "back", "at": "br", "x": 61, "y": 12, "w": 48, "h": 48},
+        {"id": "armBtn", "act": "arm", "at": "bc", "x": -84, "y": 172, "w": 160, "h": 38, "confirm": "drone"},
+        {"id": "flyBtn", "act": "fly", "at": "bc", "x": 84, "y": 172, "w": 160, "h": 38, "confirm": "drone"}
+      ]
+    },
+    "keys": {
+      "label": "Keys only",
+      "about": "No buttons over the flight: the keys, or a handset, fly it",
+      "full": [
+        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "resetBtn", "act": "reset", "at": "bar"},
+        {"id": "tFollow", "act": "follow", "at": "bar"},
+        {"id": "tChase", "act": "chase", "at": "bar"},
+        {"id": "tSound", "act": "sound", "at": "bar"}
+      ],
+      "phone": [
+        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "resetBtn", "act": "reset", "at": "bar"},
+        {"id": "tFollow", "act": "follow", "at": "bar"},
+        {"id": "tSound", "act": "sound", "at": "bar"}
+      ]
+    }
+  },
+  "keyPresets": {
+    "handset": {
+      "label": "Handset",
+      "about": "As a handset (Mode 2): the left stick climbs and turns (W A S D), the right stick moves (the arrows)",
+      "keys": {"up": "KeyW", "down": "KeyS", "yawL": "KeyA", "yawR": "KeyD", "fwd": "ArrowUp", "back": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight"}
+    },
+    "game": {
+      "label": "Game",
+      "about": "As in games: W A S D move, the arrows climb and turn",
+      "keys": {"fwd": "KeyW", "back": "KeyS", "left": "KeyA", "right": "KeyD", "up": "ArrowUp", "down": "ArrowDown", "yawL": "ArrowLeft", "yawR": "ArrowRight"}
+    },
+    "intuitive": {
+      "label": "Intuitive",
+      "about": "W/S climb and descend, A/D move left and right; the arrows move forward and back, and turn",
+      "keys": {"up": "KeyW", "down": "KeyS", "left": "KeyA", "right": "KeyD", "fwd": "ArrowUp", "back": "ArrowDown", "yawL": "ArrowLeft", "yawR": "ArrowRight"}
+    }
+  },
+  "keys": {"hold": "Space", "home": "KeyH", "poke": "KeyP", "latch": "KeyG", "level:gentle": "Digit1", "level:normal": "Digit2", "level:sport": "Digit3", "pause": "KeyK", "reset": "KeyR", "chase": "KeyC", "torque": "KeyQ", "sound": "KeyM", "proj": "KeyO", "nextview": "KeyV", "edit": "KeyE"},
+  "colors": [
+    {"name": "Black", "value": "accent"},
+    {"name": "Green", "value": "good"},
+    {"name": "Amber", "value": "warn"},
+    {"name": "Red", "value": "bad"},
+    {"name": "Blue", "value": "thrust"},
+    {"name": "Teal", "value": "wind"},
+    {"name": "Pink", "value": "torque"},
+    {"name": "Purple", "value": "goal"}
+  ],
+  "size": {"w": 96, "h": 32}
+}

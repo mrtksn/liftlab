@@ -1,58 +1,12 @@
 'use strict';
-// Manual flight. The keys and the on-screen pads move the sticks of the design's flight program (its panel's sliders
-// with a "stick"), as a handset's would: pilotSticks.
-//
-//   W / S       climb / descend          ↑ / ↓   forward / back   (relative to the heading)
-//   A / D       turn left / right        ← / →   left / right
-//   Space       hold here                H       fly home
-//   K           pause / run              R       reset
-//   1 / 2 / 3   gentle / normal / sport  C       chase camera
-//   G           the chosen latch: drop what it holds, or close on what's in reach (cargo-ui.js)
+// Manual flight. The keys and the buttons on the view (view-buttons.js: which there are, where, what each does) move the
+// sticks of the design's flight program (its panel's sliders with a "stick"), as a handset's would: pilotSticks.
 
 const PILOT_TICK = 20;                  // an autopilot (fly-to.js) steps every 20 physics steps (10 ms), whatever the frame rate
-// Handset: as a Mode 2 radio, the left hand climbs and turns (W A S D, the left stick), the right moves
-// (the arrows, the right stick), and most drone simulators. Game: W A S D move, as
-// in games, and the arrows climb and turn. Intuitive swaps Game's vertical keys: W/S climb/descend,
-// A/D move sideways, the up/down arrows move forward/back and the left/right arrows turn.
-const KEY_LAYOUTS = {
-  handset: { KeyW: 'up', KeyS: 'down', KeyA: 'yawL', KeyD: 'yawR', ArrowUp: 'fwd', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right' },
-  game: { KeyW: 'fwd', KeyS: 'back', KeyA: 'left', KeyD: 'right', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'yawL', ArrowRight: 'yawR' },
-  intuitive: { KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', ArrowUp: 'fwd', ArrowDown: 'back', ArrowLeft: 'yawL', ArrowRight: 'yawR' },
-};
-const KEY_NAMES = { KeyW: 'W', KeyS: 'S', KeyA: 'A', KeyD: 'D', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
-const CTRL_NAMES = { up: 'Climb', down: 'Descend', yawL: 'Turn left', yawR: 'Turn right', fwd: 'Forward', back: 'Back', left: 'Left', right: 'Right' };
-let keyLayout = 'handset'; try { const saved = localStorage.getItem('dfb-keys'); if (Object.hasOwn(KEY_LAYOUTS, saved)) keyLayout = saved; } catch (e) {}
-const KEYMAP = { ...KEY_LAYOUTS[keyLayout] };
-const keyOf = c => KEY_NAMES[Object.keys(KEYMAP).find(k => KEYMAP[k] === c)];
-function setKeyLayout(k, store = true) {
-  if (!Object.hasOwn(KEY_LAYOUTS, k)) return;
-  releaseAll(); keyLayout = k;
-  for (const x of Object.keys(KEYMAP)) delete KEYMAP[x]; Object.assign(KEYMAP, KEY_LAYOUTS[k]);
-  if (store) try { localStorage.setItem('dfb-keys', k); } catch (e) {}
-  // Keep each button's action and bound handlers together when swapping the vertical pad controls.
-  const intuitive = k === 'intuitive', altPad = document.querySelector('.pilot > .pad:first-child'), movePad = document.querySelector('.pilot > .pad:last-child');
-  if (altPad && movePad) {
-    for (const c of ['up', 'down']) (intuitive ? movePad : altPad).append(document.querySelector(`[data-ctrl="${c}"]`));
-    for (const c of ['fwd', 'back']) (intuitive ? altPad : movePad).append(document.querySelector(`[data-ctrl="${c}"]`));
-    altPad.setAttribute('aria-label', intuitive ? 'Forward/back and heading' : 'Altitude and heading');
-    movePad.setAttribute('aria-label', intuitive ? 'Altitude and lateral movement' : 'Move');
-    altPad.querySelector('.pad-cap').innerHTML = intuitive ? 'Move<br>Turn' : 'Alt<br>Turn';
-    movePad.querySelector('.pad-cap').innerHTML = intuitive ? 'Alt<br>Move' : 'Move';
-  }
-  // Game and Intuitive put W A S D on the left, with the arrows on the right.
-  document.querySelectorAll('[data-ctrl]').forEach(b => { const c = b.dataset.ctrl, kb = b.querySelector('kbd'); if (kb) kb.textContent = keyOf(c); b.setAttribute('aria-label', `${CTRL_NAMES[c]} (${keyOf(c)})`); });
-  const pl = document.querySelector('.pilot'); if (pl) pl.classList.toggle('game', k !== 'handset');
-  document.querySelectorAll('[data-keys]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.keys === k)));
-  const kb = (...cs) => cs.map(c => `<kbd>${keyOf(c)}</kbd>`).join(' ');
-  const set = (id, h) => { const e = document.getElementById(id); if (e) e.innerHTML = h; };
-  set('keysMove', kb('fwd', 'back', 'left', 'right')); set('keysAlt', kb('up', 'down')); set('keysTurn', kb('yawL', 'yawR'));
-  const f = document.getElementById('fwdKey'); if (f) f.textContent = keyOf('fwd');
-}
-document.querySelectorAll('[data-keys]').forEach(b => b.addEventListener('click', () => setKeyLayout(b.dataset.keys)));
 let pilot = { held: new Map(), level: 'normal' };   // held: control -> set of sources
 
 const isHeld = c => pilot.held.has(c);
-function markPad(c) { if (typeof droneUiActive === 'function' && !droneUiActive()) return; const b = document.querySelector(`[data-ctrl="${c}"]`); if (b) b.setAttribute('aria-pressed', String(isHeld(c))); }
+function markPad(c) { if (typeof droneUiActive === 'function' && !droneUiActive()) return; document.querySelectorAll(`[data-ctrl="${c}"]`).forEach(b => b.setAttribute('aria-pressed', String(isHeld(c)))); }
 // Every change to what's held is an input (replay.js records it, and a person pressing takes over from a replay).
 const inputHook = src => { if (typeof replayInput === 'function') replayInput(src); };
 function press(c, src) { if (!pilot.held.has(c)) pilot.held.set(c, new Set()); pilot.held.get(c).add(src); markPad(c); inputHook(src); }
@@ -92,13 +46,7 @@ function pilotHome() {   // the program's own Home (its pilot "home" button); wi
   if (why) { cardNote(why, 'warn'); cardRender(true); } else flashCtl('home');
 }
 function setPilotLevel(k) {
-  pilot.level = k;
-  if (typeof droneUiActive === 'function' && !droneUiActive()) return;
-  document.querySelectorAll('[data-level]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.level === k)));
-  pilotSpeedTitles();
-}
-function pilotSpeedTitles() {
-  document.querySelectorAll('[data-level]').forEach((b, i) => { const L = pilotSpeed(b.dataset.level); b.title = `The keys move the sticks to ${Math.round(L.stick * 100)}% (${i + 1})`; });
+  pilot.level = k; vbSync();
 }
 function pilotSpeedsOpen() { pilotSpeedsDraw(); const d = $('#speedsDlg'); if (!d.open) d.showModal(); }
 function pilotSpeedsDraw() {
@@ -109,13 +57,11 @@ function pilotSpeedsDraw() {
       const pct = u === '%' ? 100 : 1, i = UI.input({ type: 'number', min: lo * pct, max: hi * pct, step: 'any', value: +(pilotSpeed(k)[f] * pct).toFixed(3), 'aria-label': `${L.label}: ${n} [${u}]`, 'data-speed': k + '.' + f });
       i.addEventListener('change', () => {
         const v = +i.value / pct, ok = i.value.trim() !== '' && v >= lo && v <= hi; if (!ok) { i.value = +(pilotSpeed(k)[f] * pct).toFixed(3); return; }
-        cfg.speeds = pilotSpeedsFix({ ...cfg.speeds, [k]: { ...cfg.speeds?.[k], [f]: v } }) || undefined; undoKey = 'speed.' + k + f; pilotSpeedTitles(); save();
+        cfg.speeds = pilotSpeedsFix({ ...cfg.speeds, [k]: { ...cfg.speeds?.[k], [f]: v } }) || undefined; undoKey = 'speed.' + k + f; save(); vbSync();
       });
       return el('td', {}, i);
     }))))));
 }
-function flashCtl(id) { const b = document.querySelector(`[data-act="${id}"]`); if (!b) return; b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
-
 // Keys. Ignored while typing in a text field or the code editor, and when ⌘/Ctrl/Alt is held.
 const typingIn = t => t && (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' ||
   (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type)));
@@ -134,80 +80,43 @@ function ownsKey(t, e) {
   if (t.hasAttribute('tabindex') && t.tabIndex >= 0 && t.tagName !== 'CANVAS') return act || nav;
   return false;
 }
+// Reset, its key and its button (view-buttons.js): a tap resets the selected drone, held it resets all of them. With none
+// selected a click on the button resets all; the key has to be held.
 const RESET_HOLD_MS=650;
 let resetHold=null;
 function cancelResetHold() { if(resetHold)clearTimeout(resetHold.timer);resetHold=null; }
-window.addEventListener('keydown',e=>{
-  if(e.code!=='KeyR' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || ownsKey(e.target,e) || document.querySelector('dialog[open]'))return;
-  if(typeof fleet==='undefined' || !fleet.ready)return;
-  e.preventDefault();if(e.repeat || resetHold)return;
+function resetDown() {
+  if(resetHold || !fleet.ready)return;
   const hold=resetHold={owner:fleet.selected,fired:false,timer:null};
   hold.timer=setTimeout(()=>{if(resetHold!==hold)return;hold.fired=true;userWorldReset();},RESET_HOLD_MS);
-});
-window.addEventListener('keyup',e=>{
-  if(e.code!=='KeyR' || !resetHold)return;
-  e.preventDefault();const hold=resetHold;cancelResetHold();
-  if(!hold.fired && hold.owner && hold.owner===fleet.selected)$('#resetBtn').click();
-});
-// The Reset button, as the key: a click resets the selected drone (all of them with none selected), held it resets all.
-{
-  const b=$('#resetBtn');let fired=false;
-  b.addEventListener('pointerdown',e=>{
-    fired=false;if(e.button!==0 || resetHold || !fleet.ready)return;
-    const hold=resetHold={owner:fleet.selected,fired:false,timer:null};
-    hold.timer=setTimeout(()=>{if(resetHold!==hold)return;fired=true;userWorldReset();},RESET_HOLD_MS);
-  });
-  for(const type of ['pointerup','pointercancel','pointerleave'])b.addEventListener(type,cancelResetHold);
-  b.addEventListener('click',()=>{if(fired){fired=false;return;}if(fleet.ready && !fleet.selected)userWorldReset();else userAction('reset');});
+}
+function resetUp(fire,key) {
+  const hold=resetHold;if(!hold)return;cancelResetHold();
+  if(hold.fired || !fire || hold.owner!==fleet.selected)return;
+  if(hold.owner)userAction('reset');else if(!key)userWorldReset();
 }
 window.addEventListener('blur',cancelResetHold);
 document.addEventListener('focusin',e=>{if(typingIn(e.target))cancelResetHold();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelResetHold();});
-let spaceHold = false;   // Space went to Hold, not to a control: its keyup mustn't click anything
+// The keys of the buttons' functions. Edit mode's is the editor's own (editor.js: Escape and the bench go with it).
 window.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || ownsKey(e.target, e) || document.querySelector('dialog[open]')) return;
-  if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected && !['KeyK','KeyQ'].includes(e.code)) return;
-  const c = KEYMAP[e.code];
-  if (c) { e.preventDefault(); if (!e.repeat) press(c, 'key:' + e.code); return; }
-  if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
-  if (e.code === 'Space') { e.preventDefault(); spaceHold = true; userAction('hold'); }
-  else if (e.code === 'KeyH') userAction('home');
-  else if (e.code === 'KeyG' && typeof cargoKey === 'function') cargoKey();   // the chosen latch: drop, or grab
-  else if (e.code === 'KeyC') document.getElementById('tChase').click();
-  else if (e.code === 'KeyQ' && typeof toggleTorque === 'function') toggleTorque();
-  else if (e.code === 'KeyK') document.getElementById('runBtn').click();
-  else if (e.code === 'Digit1') userAction('level', 'gentle');
-  else if (e.code === 'Digit2') userAction('level', 'normal');
-  else if (e.code === 'Digit3') userAction('level', 'sport');
+  const act = keyAct(e.code), F = act && act !== 'edit' && vbFn(act); if (!F || !fleet.ready || (!fleet.selected && !F.any)) return;
+  e.preventDefault(); if (e.repeat || vb.down.has(e.code)) return;
+  vb.down.set(e.code, act);
+  if (F.down) F.down('key:' + e.code); else vbDo(act);
+  vbSync();
 });
 window.addEventListener('keyup', e => {
-  const c = KEYMAP[e.code]; if (c) release(c, 'key:' + e.code);
-  if (e.code === 'Space' && spaceHold) { spaceHold = false; e.preventDefault(); }
+  const act = vb.down.get(e.code); if (!act) return;
+  vb.down.delete(e.code); e.preventDefault();   // (its keyup mustn't click anything)
+  if (act === 'reset') resetUp(true, true); else vbFn(act)?.up?.('key:' + e.code, true);
+  vbSync();
 });
-window.addEventListener('blur', releaseAll);
-document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+function keysLetGo() { for (const [code, act] of vb.down) if (act !== 'reset') vbFn(act)?.up?.('key:' + code, false); vb.down.clear(); releaseAll(); }
+window.addEventListener('blur', keysLetGo);
+document.addEventListener('visibilitychange', () => { if (document.hidden) keysLetGo(); });
 
-// On-screen pads: press and hold with mouse or touch.
-function bindPads() {
-  setKeyLayout(keyLayout, false);
-  document.querySelectorAll('[data-ctrl]').forEach(b => {
-    const c = b.dataset.ctrl;
-    b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} press(c, 'ptr:' + e.pointerId); });
-    const up = e => release(c, 'ptr:' + e.pointerId);
-    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
-    b.addEventListener('contextmenu', e => e.preventDefault());
-    // from the keyboard: Enter or Space holds it down like a press
-    const isAct = e => e.key === 'Enter' || e.key === ' ';
-    b.addEventListener('keydown', e => { if (!isAct(e)) return; e.preventDefault(); if (!e.repeat) press(c, 'kbd'); });
-    b.addEventListener('keyup', e => { if (!isAct(e)) return; e.preventDefault(); release(c, 'kbd'); });
-    b.addEventListener('blur', () => release(c, 'kbd'));
-  });
-  // A mouse click on the flight buttons leaves the keyboard where it was (Space still holds, not presses them again).
-  document.querySelectorAll('.pilot-mid button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
-  document.querySelector('[data-act="hold"]').addEventListener('click', () => userAction('hold'));
-  document.querySelector('[data-act="home"]').addEventListener('click', () => userAction('home'));
-  document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => userAction('level', b.dataset.level)));
-  $('#speedsBtn').addEventListener('click', pilotSpeedsOpen); $('#speedsClose').addEventListener('click', () => $('#speedsDlg').close());
-  $('#speedsReset').addEventListener('click', () => { delete cfg.speeds; save(); pilotSpeedsDraw(); pilotSpeedTitles(); });
-  setPilotLevel(pilot.level);
-}
+// How far each speed goes: a window, from the ⚙ beside them
+$('#speedsClose').addEventListener('click', () => $('#speedsDlg').close());
+$('#speedsReset').addEventListener('click', () => { delete cfg.speeds; save(); pilotSpeedsDraw(); vbSync(); });

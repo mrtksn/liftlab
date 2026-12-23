@@ -50,7 +50,7 @@ function onboardSetup() {
   const name = el('span', { class: 'onboard-name' }), meta = el('span', { class: 'onboard-meta' });
   const next = UI.button({ class: 'btn onboard-btn', type: 'button', title: 'Next camera', 'aria-label': 'Next onboard camera', text: '⇄',
     onclick: () => { const L = onboard.list || []; if (L.length < 2) return; const i = L.findIndex(x => x.id === onboard.pick); onboard.pick = L[(i + 1) % L.length].id; onboard.last = -Infinity; } });
-  const close = UI.button({ class: 'btn onboard-btn', type: 'button', title: 'Hide the onboard camera (Show → Onboard camera)', 'aria-label': 'Hide onboard camera', text: '×',
+  const close = UI.button({ class: 'btn onboard-btn', type: 'button', title: 'Hide the onboard camera (Settings → Onboard camera)', 'aria-label': 'Hide onboard camera', text: '×',
     onclick: () => setLayers({ onboard: false }) });
   box.append(el('div', { class: 'onboard-bar' }, name, meta, next, close));
   vpEl.appendChild(box); onboard.el = { box, name, meta, next };

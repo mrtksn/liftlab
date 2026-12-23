@@ -12,6 +12,7 @@ own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs eve
 | `hardware.json` | ESC types: signal rate [Hz], pulses [µs], cells |
 | `types/index.json`, `types/boards/*.json`, `types/sensors/*.json` | The board and sensor types: what each is, its pins, settings, drivers and calibrations ([docs/types.md](../docs/types.md)). Your own are made in Computers → + Add → Device library… |
 | `settings.json` | See below |
+| `view-buttons.json` | The buttons on the 3D view: the presets (each has a Full and a Phone arrangement), the keys, the colours to pick from. See [docs/view-buttons.md](../docs/view-buttons.md) |
 | `site.json` | Where this copy of LiftLab lives: its address, its repository, the visitor counter (empty: none), the bridge's address and the pages it lets in, the drone's address and ports |
 
 `settings.json`:

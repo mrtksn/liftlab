@@ -4,7 +4,7 @@ The simulator now supports the inexpensive and bounded models from the [impact a
 
 ## Design readouts
 
-In **Edit** mode, the viewport replaces flight time, position and speed with design mass, rotor count/summed disk area, disk loading, upward static thrust-to-weight, rigid center of gravity, nominal battery energy and estimated maximum RPM/tip Mach. **Show → Readouts** controls their visibility. Leaving Edit restores the flight HUD.
+In **Edit** mode, the viewport replaces flight time, position and speed with design mass, rotor count/summed disk area, disk loading, upward static thrust-to-weight, rigid center of gravity, nominal battery energy and estimated maximum RPM/tip Mach. **Settings → Readouts** controls their visibility. Leaving Edit restores the flight HUD.
 
 These values use the saved components at joint rest angles, including unknown masses and cable payloads in total weight. They ignore dropped cargo, simulated failures, battery depletion and live joint poses. Disk loading is weight divided by summed disk area, without correcting overlaps or rotor tilt. Thrust-to-weight sums upward thrust at rest with configured wiring/duty limits, current air density and full-pack resting voltage; it omits voltage sag and is not a hover feasibility verdict. Battery energy uses 3.7 V per LiPo cell and the configured Ah capacity. Center of gravity describes only rigid parts, in millimeters from the hub. RPM/tip Mach is a static motor estimate, not a manufacturer speed limit or efficiency target.
 

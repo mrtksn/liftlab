@@ -136,6 +136,7 @@
   /* ── shape ── */
   --radius-control: 0px; --radius-card: 0px; --radius-dialog: 0px; --radius-pill: 0px;
   --radius-round: 50%;           /* a dot, a ring, a dial: round by nature */
+  --radius-soft: 10px; --radius-full: 999px;   /* a button on the 3D view given another shape (view-buttons.js) */
   --shadow-pop: none;            /* what floats (a menu, a dialog, a panel over the view) */
   --focus-width: 2px; --focus-offset: 2px;
 

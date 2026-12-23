@@ -63,7 +63,7 @@ Object.assign(AGENT_TOOLS, {
     params: obj({ camera: { type: 'string', enum: ['top', 'front', 'right', 'back', 'left', 'bottom', 'iso'] }, projection: { type: 'string', enum: ['persp', 'ortho'] }, follow: { type: 'boolean' }, chase: { type: 'boolean' }, layers: { type: 'object' } }),
     run: a => {
       if (a.camera) snapView(a.camera); if (a.projection) setProjection(a.projection);
-      if (a.follow != null && a.follow !== view.follow) $('#tFollow').click(); if (a.chase != null && a.chase !== view.chase) $('#tChase').click();
+      if (a.follow != null && a.follow !== view.follow) vbDo('follow'); if (a.chase != null && a.chase !== view.chase) vbDo('chase');
       if (a.layers) setLayers(Object.fromEntries(Object.entries(a.layers).filter(([k]) => LAYERS.some(L => L.key === k))));
       return { follow: view.follow, chase: view.chase, layers: Object.fromEntries(LAYERS.map(L => [L.key, view[L.key]])) };
     } },

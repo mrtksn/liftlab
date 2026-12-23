@@ -11,7 +11,7 @@ args=parser.parse_args()
 # need it before anything else.
 defaults=root/'defaults'
 read=lambda f:json.loads((defaults/f).read_text())
-packed={'layouts':{k:read(f'layouts/{k}.json') for k in read('index.json')['layouts']},'hardware':read('hardware.json'),'settings':read('settings.json'),'site':read('site.json'),
+packed={'layouts':{k:read(f'layouts/{k}.json') for k in read('index.json')['layouts']},'hardware':read('hardware.json'),'settings':read('settings.json'),'site':read('site.json'),'viewButtons':read('view-buttons.json'),
         'program':{k:v for k,v in read('programs/'+read('index.json')['design']+'.json').items() if k!='bench'},
         'types':{k:{i:read(f'types/{k}/{i}.json') for i in ids} for k,ids in read('types/index.json').items()}}
 data=root/'js/defaults-data.js'

@@ -254,8 +254,6 @@ $('#rpFile').addEventListener('change', async e => {
     r.id = 'r' + Date.now().toString(36); recordings.unshift(r); recordings = recordings.slice(0, 30); saveList(REC_LS, recordings); replayStart(r);
   } catch (x) { replaySay('Could not open it: ' + x.message); }
 });
-$('#recBtn').addEventListener('click', () => { if (rec.on) recordStop(); else recordStart(); });
-$('#replayBtn').addEventListener('click', () => { if (replay.rec) replayStart(); });
 $('#rpRestart').addEventListener('click', () => { if (logReplayOn()) { logReplaySeek(0); logReplay.play = true; } else replayStart(); });
 $('#rpPlay').addEventListener('click', () => {
   if (logReplayOn()) { logReplayToggle(); return; }
@@ -281,11 +279,7 @@ function replayUi(force = false) {
   const key = [rec.on, open, replay.play, replay.ended, running, r?.id, r?.name, recordings.length, fleet.drones.length, replay.seek != null].join('|');
   if (force || key !== rpKey) {
     rpKey = key;
-    $('.pilot-mid').classList.toggle('replaying', open);
-    $('#rpBar').hidden = !open;
-    const rb = $('#recBtn'); rb.classList.toggle('on', rec.on); rb.setAttribute('aria-pressed', String(rec.on));
-    rb.title = rec.on ? 'Stop recording and keep it' : 'Start every flight again and record your inputs, to replay them later over the same map';
-    $('#replayBtn').disabled = rec.on || !r; $('#replayBtn').title = r ? `Replay ${r.name} over the same map (its seeds and environment too)` : 'Record a flight first';
+    $('#rpBar').hidden = !open; vb.replaying = open; vbSync(); vbPlace();
     if (r) {
       rpMenu.btn.firstChild.textContent = r.name.split(' · ')[0];
       rpMenu.btn.title = r.name + ' — pick another recording, or rename, save or delete this one';
@@ -298,8 +292,6 @@ function replayUi(force = false) {
     const pb = $('#rpPlay'), playing = replay.play && running;
     pb.classList.toggle('paused', !playing); pb.setAttribute('aria-label', playing ? 'Pause' : 'Play'); pb.title = playing ? 'Pause' : replay.ended ? 'Play again from the start' : 'Play';
   }
-  if (rec.on) setText($('#recLbl'), 'Stop ' + fmtT(steps * PDT));
-  else setText($('#recLbl'), 'Record');
   if (open) {
     const end = replay.end || r.end, at = replay.drag ? +rpTime.value : Math.min(steps, end);
     if (!replay.drag) rpTime.value = String(at);

@@ -37,7 +37,7 @@ try{
   assert(shown.includes('Arm')&&shown.includes('Take off')&&shown.includes('Hold here')&&shown.includes('Set level')&&!shown.some(x=>/Safety|Level here|Home|Disconnect/.test(x)),shown.join());
   assert.deepStrictEqual(await go(()=>fixCardButtons([{label:'Level here',act:'send',cmd:'level'},{label:'Safety off',act:'send',cmd:'safety off'},{label:'Upload settings',act:'upload'},{label:'Bye',act:'disconnect'},{label:'Show',act:'send',cmd:'esp32 show'}])),
     [{label:'Set level',act:'knob',knob:'setLevel',confirm:true},{label:'Send wiring',act:'upload'},{label:'Show',act:'send',cmd:'esp32 show'}],'a saved card: the dead buttons go, the others stay');
-  assert(await go(()=>!document.querySelector('[data-act="home"]').hidden&&!document.querySelector('[data-act="hold"]').hidden));
+  assert(await go(()=>{if(bench.on)benchLeave();setEditMode(false);return !document.querySelector('[data-act="home"]').hidden&&!document.querySelector('[data-act="hold"]').hidden;}));
   assert(/Take off first/.test(await go(()=>{pilotHome();return card.msg;})),'H says why');
   const n=await go(()=>{const i=cardButtons().findIndex(b=>b.act==='knob');cardPress(i);cardPress(i);return [...brt.rt.pulses].join()+'|'+brt.rt.logs.length;});assert(/setLevel/.test(n),'Set level presses the program\'s: '+n);
   // how far the keys move the sticks is the design's: set in their window, kept with it, undone with it

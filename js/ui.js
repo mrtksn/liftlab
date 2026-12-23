@@ -249,7 +249,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
         b.append(el('div', { class: 'field' }, el('label', { for: lid, text: 'Lens' }), ls));
       }
       if (c.camera) b.append(slider(c, 'camFov'), el('div', { class: 'subgrid' }, slider(c, 'camW'), slider(c, 'camH'), slider(c, 'camFps')), slider(c, 'camTilt'), slider(c, 'camPan'),
-        el('p', { class: 'hint', text: 'It looks along the part\'s forward (+X) axis, turned by the angles above; the picture\'s top is the part\'s up. The view draws it at this resolution and frame rate (Show → Onboard camera; ⇄ switches between cameras). A fisheye lens bends straight lines as the real one does and can see past 180°. Exposure and the video link\'s delay are not simulated.' }));
+        el('p', { class: 'hint', text: 'It looks along the part\'s forward (+X) axis, turned by the angles above; the picture\'s top is the part\'s up. The view draws it at this resolution and frame rate (Settings → Onboard camera; ⇄ switches between cameras). A fisheye lens bends straight lines as the real one does and can see past 180°. Exposure and the video link\'s delay are not simulated.' }));
     }
   } else if (c.type === 'latch') {
     const held = descendants(c);
@@ -533,12 +533,12 @@ function simWaits() {   // [title, why, tone], or null
   if (typeof ARM !== 'undefined' && ARM.note && performance.now() < ARM.note.until) return ARM.note.w;   // (a press refused: drone-press.js)
   if (!cargo.power) { const why = powerWhy(); return ['No power', why === 'the battery is off the drone' ? 'The battery is off the drone. Reset (R) to start again.' : why === 'no battery on the drone' ? 'No battery on the drone: add one (Airframe → Add a part → Battery).' : 'The battery isn\'t connected: connect it in Computers.', 'bad']; }
   if (!brt.ready) return !brt.err || /^starting/.test(brt.err) ? ['Starting up', 'Loading the flight program', ''] : ['Can\'t start', brt.err, 'bad'];
-  const [state, why] = runtimeState() || ['Error', brt.err];
-  if (state === 'Ready') return ['Waiting for Run', 'Press Run (Control, on the right) to enable simulated motor outputs', ''];
+  const [state, why] = runtimeState() || ['Error', brt.err], at = act => vbHas(act) ? 'on the view or in Control' : 'in Control';
+  if (state === 'Ready') return ['Waiting for Run', vbHas('arm') && rtPilotKnob('arm') ? 'Press Arm, or Run in Control' : 'Press Run (Control, on the right) to enable simulated motor outputs', ''];
   if (state !== 'Running') return [state === 'Error' ? 'Flight program error' : state, why, 'bad'];
   if (brt.rt?.escWhy) return ['Waiting for ESCs', brt.rt.escWhy, 'warn'];
-  if (rtPilotKnob('arm')?.k.kind === 'switch' && !rtPilotOn('arm')) return ['Waiting for Arm', 'Turn on Arm in the program controls', ''];
-  if (rtPilotKnob('fly')?.k.kind === 'switch' && !rtPilotOn('fly')) return ['Take off is off', 'Turn on Take off in the program controls when ready', ''];
+  if (rtPilotKnob('arm')?.k.kind === 'switch' && !rtPilotOn('arm')) return ['Waiting for Arm', `Press Arm, ${at('arm')}`, ''];
+  if (rtPilotKnob('fly')?.k.kind === 'switch' && !rtPilotOn('fly')) return pressPhase(brt.rt) === 1 ? ['Arming', 'The motors start. Then Take off', ''] : ['Ready to take off', `Press Take off, ${at('fly')}`, ''];
   return null;
 }
 function renderLaunch() {
@@ -648,8 +648,7 @@ function renderSense() {
 // Hold and Home: shown when the program flying (the simulator's, or the drone's while connected) has its own (its
 // panel's pilot "hold" and "home" knobs); the simulated drone flies Home with any program that holds its position (fly-to.js). Again when a program starts or the drone link changes.
 function syncPilotButtons() {
-  pilotSpeedTitles();
-  for (const a of ['hold', 'home']) { const b = document.querySelector(`[data-act="${a}"]`); if (b) b.hidden = !rtPilotKnob(a) && !(a === 'home' && !droneOn() && flyToFits(brt.rt)); }
+  vbSync();
 }
 function syncFlightUi() { syncPilotButtons(); renderHealth(true); renderComputers(); }
 /* ───────── target & environment ───────── */
@@ -739,46 +738,39 @@ function renderFrameShape() {
 }
 // With the real drone connected the simulator is paused, and the 3D view follows the drone (drone-follow.js)
 function simPausedWord() { return typeof droneOn === 'function' && droneOn() ? follow.on ? 'following the real drone' : 'paused: the real drone is connected' : 'paused'; }
-function renderRun() {   // one button: shows pause while running, play while paused
-  const b = $('#runBtn'); b.classList.toggle('paused', !running);
-  b.setAttribute('aria-label', running ? 'Pause' : 'Run'); b.title = running ? 'Pause (K)' : 'Run (K)';
-  if (typeof droneOn === 'function' && droneOn()) b.title += '\nThe simulation is paused while connected: the 3D view, the battery tile, the Flight charts and Ground use the drone’s readings.';
-}
-$('#runBtn').addEventListener('click', () => {
+function renderRun() { vbSync(); }   // (its button on the view shows pause while running, play while paused)
+function simToggle() {
   if (editMode && !bench.on) { editWasRunning = true; setEditMode(false); return; }   // Run leaves edit mode (the Computers bench only shows the design: it runs and pauses as it is)
   if (worldEditOn()) { wedit.wasRunning = true; worldEditSet(false); return; }   // (in the Map editor: its objects held still)
   if (worldTabOn() && running) { worldEditPause(); return; }
   if (typeof logReplayOn === 'function' && logReplayOn()) { logReplayToggle(); return; }   // (a flight log plays: its play and pause)
   running = !running; renderRun();
-});
+}
 function doReset() { resetSim(); $('#crash').hidden = true; }
 $('#crashReset').addEventListener('click', () => userAction('reset'));
 /* Poke: hold to charge, release to hit. Strength grows with hold time up to POKE_FULL seconds. */
 const POKE_FULL = 1.5;
-const poke = { t0: 0, src: null, raf: 0 };
-const pokeBtn = $('#pokeBtn'), pokeLbl = pokeBtn.querySelector('.poke-lbl');
+const poke = { t0: 0, src: null, raf: 0, last: '' };
 const pokeCharge = () => clamp((performance.now() - poke.t0) / 1000 / POKE_FULL, 0, 1);
 function pokeStart(src) {
   if (poke.src || S.crashed) return;
   poke.src = src; poke.t0 = performance.now();
-  pokeBtn.classList.add('charging'); pokeBtn.classList.remove('fired', 'full');
+  for (const b of vbNodes('poke')) { b.classList.add('charging'); b.classList.remove('fired', 'full'); }
   const tick = () => {
     const c = pokeCharge();
-    pokeBtn.style.setProperty('--charge', (c * 100).toFixed(1) + '%');
-    pokeLbl.textContent = `Poke ${Math.round(c * 100)}%`;
-    pokeBtn.classList.toggle('full', c >= 1);
-    poke.raf = requestAnimationFrame(tick);
+    for (const b of vbNodes('poke')) { b.style.setProperty('--charge', (c * 100).toFixed(1) + '%'); b.classList.toggle('full', c >= 1); }
+    vbSync(); poke.raf = requestAnimationFrame(tick);
   };
   tick();
 }
 function pokeEnd(src, fire) {
   if (poke.src !== src) return;
   const c = pokeCharge(); cancelAnimationFrame(poke.raf); poke.src = null;
-  pokeBtn.classList.remove('charging', 'full'); pokeBtn.style.setProperty('--charge', '0%');
-  pokeLbl.textContent = 'Poke';
-  if (!fire || S.crashed) return;
+  for (const b of vbNodes('poke')) { b.classList.remove('charging', 'full'); b.style.setProperty('--charge', '0%'); }
+  if (!fire || S.crashed) { vbSync(); return; }
   userAction('poke', Math.round(c * 1000) / 1000);             // (recorded on this step, to replay the same hit)
-  void pokeBtn.offsetWidth; pokeBtn.classList.add('fired');
+  for (const b of vbNodes('poke')) { void b.offsetWidth; b.classList.add('fired'); }
+  vbSync();
 }
 // The hit itself: its direction from the world's seed and the moment, so the same poke at the same time is the same.
 function pokeHit(c) {
@@ -788,26 +780,9 @@ function pokeHit(c) {
     S.w = add(S.w, [Math.cos(a) * spin, Math.sin(a) * spin, (rand() - 0.5) * spin * 0.5]);
     S.v = add(S.v, [Math.cos(b) * push, Math.sin(b) * push, 0]);
   });
-  if (droneUiActive()) pokeBtn.title = `Last poke: ${Math.round(c * 100)}% · ${spin.toFixed(1)} rad/s spin, ${push.toFixed(1)} m/s shove. Hold to charge (P).`;
+  if (droneUiActive()) poke.last = `Last poke: ${Math.round(c * 100)}% · ${spin.toFixed(1)} rad/s spin, ${push.toFixed(1)} m/s shove. Hold to charge`;
   return { spin, push };
 }
-pokeBtn.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); try { pokeBtn.setPointerCapture(e.pointerId); } catch (x) {} pokeStart('ptr:' + e.pointerId); });
-pokeBtn.addEventListener('pointerup', e => pokeEnd('ptr:' + e.pointerId, true));
-pokeBtn.addEventListener('pointercancel', e => pokeEnd('ptr:' + e.pointerId, false));
-pokeBtn.addEventListener('lostpointercapture', e => pokeEnd('ptr:' + e.pointerId, true));
-pokeBtn.addEventListener('contextmenu', e => e.preventDefault());
-pokeBtn.addEventListener('keydown', e => {   // Enter/Space on the focused button charges too
-  if (e.code !== 'Space' && e.code !== 'Enter') return;
-  e.preventDefault(); e.stopPropagation(); if (!e.repeat) pokeStart('key:btn');
-});
-pokeBtn.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); e.stopPropagation(); pokeEnd('key:btn', true); } });
-pokeBtn.addEventListener('blur', () => pokeEnd('key:btn', true));
-window.addEventListener('keydown', e => {
-  if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected) return;
-  if (e.code !== 'KeyP' || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
-  e.preventDefault(); if (!e.repeat) pokeStart('key:P');
-});
-window.addEventListener('keyup', e => { if (e.code === 'KeyP') pokeEnd('key:P', true); });
 window.addEventListener('blur', () => { if (poke.src) pokeEnd(poke.src, false); });
 // The world: open ground or a city (terrain.js). Changing it starts the flight again in the open plaza.
 function applyTerrain(kind, seed) {
@@ -823,12 +798,10 @@ function syncTerrainUi() {
 }
 commitSelect($('#terrainSel'), v => mapOpen(v), 'Press Enter to switch maps: it starts every flight again');
 $('#terrainNew').addEventListener('click', () => applyTerrain(terrain.kind, 1 + Math.floor(Math.random() * 1e9)));
-function setSpeed(v) { speed = v; document.querySelectorAll('#speedSeg [data-speed]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.speed === v))); }
-document.querySelectorAll('#speedSeg [data-speed]').forEach(b => b.addEventListener('click', () => setSpeed(+b.dataset.speed)));
-[['tFollow', 'follow'], ['tChase', 'chase']].forEach(([id, k]) => { const b = $('#' + id); b.addEventListener('click', () => { view[k] = !view[k]; b.setAttribute('aria-pressed', String(view[k])); }); });
+function setSpeed(v) { speed = v; document.querySelectorAll('#speedSeg [data-speed]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.speed === v))); vbSync(); }
 onCrash = () => { if (typeof droneUiActive === 'function' && !droneUiActive()) return; $('#crashWhy').textContent = S.crashed; $('#crash').hidden = false; };
 
-/* ───────── Show menu: what the view draws ───────── */
+/* ───────── what the view draws: Settings → View (view-settings.js) ───────── */
 // One switch per overlay (LAYERS in view3d.js), grouped, with presets. The choice is kept in this browser.
 const SHOW_LS = 'drone-force-bench-show';
 const SHOW_PRESETS = {
@@ -847,7 +820,7 @@ function showLoad() {   // this layout's layers: as you left them, or its preset
 }
 function applyUiMode() {
   document.documentElement.classList.toggle('phone', phoneMode());
-  showLoad(); showApply();
+  showLoad(); showApply(); if (vb.sticks) vbRender();   // (each layout has its own buttons)
   if (typeof cardLayout === 'function') cardLayout();   // (the drone card: folded or not, as this layout had it)
   for (const b of document.querySelectorAll('[data-uimode]')) b.setAttribute('aria-pressed', String(b.dataset.uimode === uiPref));
   const n = document.getElementById('uiNow'); if (n) n.textContent = uiPref === 'auto' ? `now: ${phoneMode() ? 'phone' : 'full'}` : '';
@@ -856,7 +829,7 @@ function setUiMode(m) { uiPref = m; try { localStorage.setItem(UIMODE_LS, m); } 
 { let t = 0; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => {   // (Auto: a phone turned, a window resized)
   if (uiPref === 'auto' && phoneMode() !== document.documentElement.classList.contains('phone')) applyUiMode(); }, 150); }); }
 function showApply() {   // buttons, legend keys and readouts follow the layers
-  for (const b of document.querySelectorAll('#showMenu [data-key]')) b.setAttribute('aria-pressed', String(!!view[b.dataset.key]));
+  for (const b of document.querySelectorAll('#setPaneView [data-key]')) b.setAttribute('aria-pressed', String(!!view[b.dataset.key]));
   const torque = view.rtorque || view.ntorque;
   { const vb = document.querySelector('.view-box'); if (vb) vb.hidden = !view.viewctl; }
   { const tl = document.querySelector('.hud-tl'); if (tl) tl.classList.toggle('bare', !view.readouts && !view.legend); }   // (no readouts and no legend: nothing but warnings top left)
@@ -866,38 +839,12 @@ function showApply() {   // buttons, legend keys and readouts follow the layers
   $('#legend').hidden = !view.legend;
   if (typeof editMode !== 'undefined') renderDesignHud();
   const base = typeof phoneMode === 'function' && phoneMode() ? SHOW_PRESETS.Phone() : null, n = LAYERS.filter(L => view[L.key] !== (base ? base[L.key] : L.on)).length;   // (changed from this layout's own starting set)
-  $('#tShow').firstChild.textContent = n ? `Show (${n} changed) ` : 'Show ';
+  setText($('#showChanged'), n ? `${n} changed` : '');
 }
 function setLayers(next) { for (const L of LAYERS) if (L.key in next) view[L.key] = !!next[L.key]; showApply(); showSave(); }
 function toggleTorque() {   // Q: rotor and net torque together
   const on = !(view.rtorque || view.ntorque); setLayers({ rtorque: on, ntorque: on });
 }
-(function buildShowMenu() {
-  const menu = $('#showMenu'), btn = $('#tShow');
-  const groups = [...new Set(LAYERS.map(L => L.group))];
-  menu.innerHTML = `<div class="show-grp"><span class="lbl">Camera</span><p class="hint">Drag to rotate. Ctrl/Command-drag to pan. Wheel to zoom. Touch: one finger rotates, two fingers pan or pinch to zoom.</p><button type="button" class="btn" id="centerView">Center view</button></div><div class="show-grp"><span class="lbl">Layout</span><div class="show-layout"><div class="seg seg-sm" role="group" aria-label="Layout">${[['auto', 'Auto'], ['phone', 'Phone'], ['full', 'Full']].map(([k, l]) => `<button type="button" data-uimode="${k}" aria-pressed="false" title="${{ auto: 'Phone when the page opens taller than it is wide, Full otherwise', phone: 'A one-line header, the flight pads with Home and Poke, a lean view', full: 'Everything' }[k]}">${l}</button>`).join('')}</div><span class="hint" id="uiNow"></span></div></div>` + groups.map(g => `<div class="show-grp"><span class="lbl">${g}</span><div class="show-btns">${
-    LAYERS.filter(L => L.group === g).map(L => `<button type="button" class="btn tog" data-key="${L.key}" aria-pressed="false" title="${L.tip.replace(/"/g, '&quot;')}">${L.label}</button>`).join('')}</div></div>`).join('')
-    + `<div class="show-grp show-presets"><span class="lbl">Presets</span><div class="show-btns">${Object.keys(SHOW_PRESETS).map(p => `<button type="button" class="btn" data-preset="${p}">${p}</button>`).join('')}</div></div>`;
-  UI.hydrate(menu);
-  menu.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.key) setLayers({ [b.dataset.key]: !view[b.dataset.key] });
-    else if (b.dataset.preset) setLayers(SHOW_PRESETS[b.dataset.preset]());
-    else if (b.dataset.uimode) setUiMode(b.dataset.uimode);
-    else if (b.id === 'centerView') centerCamera();
-  });
-  popover(btn, menu);
-  applyUiMode();
-})();
-// A button that shows a panel under it (the Show menu, the keys): Escape or a click elsewhere closes it.
-function popover(btn, pop) {
-  const open = on => { pop.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
-  btn.addEventListener('click', e => { e.stopPropagation(); open(pop.hidden); });
-  document.addEventListener('pointerdown', e => { if (!pop.hidden && !btn.parentElement.contains(e.target)) open(false); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); open(false); btn.focus(); } });
-}
-popover($('#tKeys'), $('#keysPop'));
-
 function syncRtabAlerts() {
   const hot = anyBroken();
   const b = $('#rtab-health'); b.classList.toggle('alert', !!hot); b.title = hot ? 'Something is broken' : 'The parts and the sensors';
@@ -994,7 +941,7 @@ new MutationObserver(onTheme).observe(document.documentElement, { attributes: tr
 /* ───────── boot ───────── */
 function boot() {
   UI.hydrate(document);
-  buildSp(); buildComputers(); bindPads();
+  buildSp(); buildComputers(); viewButtonsStart();
   const loaded = load(); if (!terrain.ver) setTerrain('parkour', 1); syncTerrainUi();
   if (!loaded) { const p = PRESETS.quadx.build(); cfg.frame.mass = p.frame; cfg.comps = p.comps; cfg.software = designProgram(); }
   buildMaterials(); applyTheme(); afterLoad();
@@ -1021,7 +968,7 @@ function boot() {
     const physicsMs = performance.now() - cpuStart;
     envT += dt; if (fleet.selected && envT > 1) { envT = 0; refreshEnvelope(); renderMass(); if (!$('#paneForm').hidden) renderComputers(); }
     if (fleet.selected) renderGs();
-    uiT += dt; if (uiT > 0.1) { uiT = 0; updateLive(); if (typeof rtNoteState === 'function') rtNoteState(); if (fleet.selected) { if (typeof renderHealth === 'function') renderHealth(); cargoBarSync(); cargoSecSync(); syncRtabAlerts(); syncFolds(); } }
+    uiT += dt; if (uiT > 0.1) { uiT = 0; updateLive(); vbSync(); if (typeof rtNoteState === 'function') rtNoteState(); if (fleet.selected) { if (typeof renderHealth === 'function') renderHealth(); cargoBarSync(); cargoSecSync(); syncRtabAlerts(); syncFolds(); } }
     if (fleet.selected) renderLaunch();
     replayUi();
     worldMotionFrame(dt);fleetScene(); updateOpticsPreview(); renderer.render(scene, camera);

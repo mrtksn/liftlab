@@ -243,10 +243,8 @@ function fleetSelectionUi() {
   $('.app').classList.toggle('world-view',world); $('.work').classList.toggle('world-view',world&&!editor);
   $('.app').classList.toggle('world-editor',editor);
   UI_PANELS.space(editor?'world':'sim'); UI_PANELS.hide(world&&!editor);
-  for (const id of ['tEdit','tFollow','tChase','designShare','liveBtn']) $('#'+id).disabled=world;
-  const reset=$('#resetBtn');   // (one button: the selected drone, or all of them with none selected)
-  reset.setAttribute('aria-label',world?'Reset all drones':'Reset selected drone');
-  reset.title=world?'Reset all drones (hold R)':'Reset the selected drone (R). Hold to reset all drones';
+  for (const id of ['designShare','liveBtn']) $('#'+id).disabled=world;
+  vbSync();
   if (world) for (const id of ['crash','liftoff']) $('#'+id).hidden=true;
 }
 // (the next frame: it resizes the workspace, which has observers of its own)

@@ -69,11 +69,12 @@ function setEditMode(on) {
   if (typeof partImport !== 'undefined' && partImport.active && !on) return;
   if (on && typeof fleet !== 'undefined' && fleet.ready && !fleet.selected) return;
   if (on === editMode) return;
+  if (on) vbEditSet(false);   // (the view's buttons: one kind of editing at a time)
   editMode = on;
   if (on) { editWasRunning = running; running = false; releaseAll(); if (!bench.on) UI_PANELS.select('air'); }
   else { running = editWasRunning; selectComp(null); setHover(null); benchEditEnded(); }
   renderRun();
-  $('#tEdit').setAttribute('aria-pressed', String(on));
+  vbSync();
   $('.view').classList.toggle('editing', on);
   $('#editBar').hidden = !on || bench.on;
   updateEditMsg(); benchBarSync();
@@ -376,11 +377,10 @@ function updateEditView() {
 }
 
 /* ───────── controls ───────── */
-$('#tEdit').addEventListener('click', () => setEditMode(!editMode));
 $('#editDone').addEventListener('click', () => setEditMode(false));
 window.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
-  if (bench.on && (e.code === 'KeyE' || e.code === 'Escape')) { if (e.code === 'KeyE' && !e.repeat) { e.preventDefault(); bench.want = false; UI_PANELS.select('air'); setEditMode(true); } return; }   // (the Computers bench has its own Escape)
-  if (e.code === 'KeyE' && !e.repeat) { setEditMode(!editMode); e.preventDefault(); }
+  if (bench.on && (keyIs(e, 'edit') || e.code === 'Escape')) { if (keyIs(e, 'edit') && !e.repeat) { e.preventDefault(); bench.want = false; UI_PANELS.select('air'); setEditMode(true); } return; }   // (the Computers bench has its own Escape)
+  if (keyIs(e, 'edit') && !e.repeat) { setEditMode(!editMode); e.preventDefault(); }
   else if (e.code === 'Escape' && editMode) { if (edit.sel != null) selectComp(null); else setEditMode(false); }
 });

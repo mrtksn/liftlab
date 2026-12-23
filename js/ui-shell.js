@@ -177,7 +177,6 @@ const UI_PANELS = (() => {
         width: id => id === 'worldSide' ? Math.min(400, Math.max(320, innerWidth * .27)) : 320,
       },
     },
-    floatToggle: document.getElementById('tFloat'),
     onShow(key) {
       if (key.startsWith('world-')) { if (typeof worldPanesSync === 'function') worldPanesSync(); return; }
       if (key === 'gs') renderGs(true);

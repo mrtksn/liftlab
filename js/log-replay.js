@@ -173,7 +173,7 @@ function logPicture() {
 function logReplayBar() {
   const X = logReplay, E = X.E, bar = $('#rpBar'), time = $('#rpTime'), end = Math.max(0.1, E.L.seconds);
   if (bar.hidden || !bar.classList.contains('log')) {
-    bar.hidden = false; bar.classList.add('log'); $('.pilot-mid').classList.add('replaying');
+    bar.hidden = false; bar.classList.add('log'); vb.replaying = true; vbSync(); vbPlace();
     if (!$('#rpFly')) { const b = UI.button({ class: 'btn sm', type: 'button', id: 'rpFly', text: 'Fly its inputs', title: 'The simulated drone, with the design\'s program as it is now, gets the same switches, sliders and buttons at the same moments' }); b.addEventListener('click', () => { const why = logFlyInputs(logReplay.E); if (why) flogSay(why, true); }); $('#rpMenuSlot2').append(el('b', { id: 'rpLog' }), b); }
   }
   setText($('#rpLog'), 'Flight log, ' + E.name); const max = String(Math.round(end * 100)); if (time.max !== max) time.max = max; time.style.setProperty('--lead', '0%');
