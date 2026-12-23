@@ -943,7 +943,7 @@ function load() {
 }
 
 /* ───────── theme ───────── */
-const onTheme = () => { if (typeof fleet !== 'undefined' && fleet.ready) fleetTheme(); else applyTheme(); renderEnvelope(); };
+const onTheme = () => { if (typeof fleet !== 'undefined' && fleet.ready) fleetTheme(); else applyTheme(); objectPreviewTheme(); renderEnvelope(); };
 const mq = window.matchMedia('(prefers-color-scheme: dark)'); mq.addEventListener && mq.addEventListener('change', onTheme);
 new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 

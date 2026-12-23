@@ -182,6 +182,13 @@ function setDirAzEl(c, d, kAz, kEl) {
   const u = unit(d); c[kEl] = +(Math.asin(clamp(u[2], -1, 1)) * R2D).toFixed(1);
   if (Math.hypot(u[0], u[1]) > 1e-4) c[kAz] = +(Math.atan2(u[1], u[0]) * R2D).toFixed(1);
 }
+// Where attaching part c puts it: a's mounting point (or the frame's), its own mounting point held there; null where it stays as it is.
+function mountPlace(c, a, point = null, self = c.selfPoint || null) {
+  const to = point || self ? partPointRest(a || cfg.frame, point) : !a || a.type === 'latch' ? null : a.type === 'link' ? linkTip(a)
+    : c.type === 'motor' || c.type === 'link' ? a.pos : add(a.pos, [0, 0, -0.04]);
+  const own = to && self && partPoints(c).find(p => p.id === self);
+  return own ? sub(to, m3v(partRot(c), own.pos)) : to;
+}
 // Attach a part to a holder (or to the frame with null). On a rod a part goes to the rod's far end; on a
 // servo it goes onto the servo's output: a motor or rod right on the pivot (a tilt-rotor, an arm), anything
 // else just below it; on a latch it stays where it is (a latch holds what is hung on it, wherever that is). A servo
@@ -191,9 +198,7 @@ function attachTo(c, a, point = null, self = c.selfPoint || null) {
   const firstMotor = a && a.type === 'joint' && c.type === 'motor' && !motorsUnder(a).length;
   c.parent = a ? a.id : null;
   c.parentPoint = point; c.selfPoint = self;
-  let to = point || self ? partPointRest(a || cfg.frame, point) : !a || a.type === 'latch' ? null : a.type === 'link' ? linkTip(a)
-    : c.type === 'motor' || c.type === 'link' ? a.pos : add(a.pos, [0, 0, -0.04]);
-  if (to && self) { const own = partPoints(c).find(p => p.id === self); if (own) to = sub(to, m3v(partRot(c), own.pos)); }
+  const to = mountPlace(c, a, point, self);
   if (to) { const d = sub(to, c.pos); c.pos = point || self ? to : to.map(v => +v.toFixed(4)); shiftSubtree(c, d); }
   if (firstMotor && a.mode === 'manual') a.mode = 'auto';
 }

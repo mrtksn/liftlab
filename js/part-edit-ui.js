@@ -104,7 +104,7 @@ function partModelFields(c) {
   return el('div', { class: 'part-model-fields' }, UI.button({class:'btn primary',id:'objectEditCopy-'+c.id,onclick:()=>objectUseStart(objectAsset(c),'drone',c)},'Edit object copy…'), UI.field({ label: 'Category' }, category), length.node,
     el('p', { class: 'hint', text: c.size.map(v => v.toFixed(3)).join(' × ') + ' m · ' + c.model.boxes.length + ' solid boxes. Size changes keep the chosen weight.' }),
     el('p', { class: 'hint', text: 'Rotation about X, Y and Z (degrees)' }), rotation,
-    UI.button({ class: 'btn sm', onclick: async () => { designNote(await objectLibrarySaveCopy(c) ? 'Saved drone use defaults in Object library.' : 'This browser could not save the reusable part. Export the design to keep it.'); } }, 'Save drone use defaults'));
+    UI.button({ class: 'btn sm', onclick: async () => { if (await objectLibrarySaveCopy(c)) designNote('Saved to the Object library: the next copies on a drone start like this one.'); } }, 'Save to library'));
 }
 function partOwnMountField(c) {
   const points = partPoints(c); if (!points.length) return null;

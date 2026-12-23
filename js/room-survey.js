@@ -5,7 +5,7 @@
 // survey server (survey/server.py) on this computer, which drives the camera and runs the processing; ?companion=
 // tells the page where that server is. Only this computer's addresses: the page shows and runs what the server sends.
 //
-// Survey data comes in one way, as a model in the Map editor's object import (js/object-library.js):
+// Survey data comes in one way, as a model in the Map editor's object import (js/object-settings.js):
 // from the survey page's Create LiftLab map (a 'liftlab-survey-scene' message from the frame), or from a saved survey
 // map file (survey.json, format liftlab-room-survey-v1). surveyModel() turns either into one Z-up OBJ.
 

@@ -89,7 +89,7 @@ t.write_surfaces(t.make_walk(sys.argv[1], "${KITCHEN}", units="m", gravity_align
     await page.waitForFunction(()=>!surveyDlg.open&&partImport.active&&partImport.draft&&!partImport.busy);
     assert.strictEqual(await page.evaluate(()=>partImport.draft.name),'Küche');
     await frame.waitForFunction(()=>/Create its LiftLab map/.test(document.getElementById('nextStep').innerText));
-    await page.click('#objectImportSave');
+    await page.click('#objectConfirm');
     await page.waitForFunction(()=>maps.current&&!maps.busy&&worldObjects.list[0]?.collision==='mesh');
     await page.evaluate(()=>openRoomSurvey());
     await frame.locator('#nextStep',{hasText:'Its LiftLab map is made'}).waitFor();

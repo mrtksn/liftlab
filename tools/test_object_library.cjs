@@ -34,34 +34,37 @@ try{
  await page.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready&&objectLibrary.ready);
  await page.evaluate(()=>{setTerrain('open',1);running=false;renderRun();});
  await page.locator('#addPart').click();await page.locator('#partModelImport').click();await page.locator('#partModelFile').setInputFiles({name:'reusable.glb',mimeType:'application/octet-stream',buffer:glbBox(2,1,1)});await page.waitForFunction(()=>partImport.draft&&!partImport.busy);
- assert.strictEqual(await page.locator('#partImportMass').count(),0,'Import should not edit physical mass');assert.strictEqual(await page.locator('#objectRole').count(),0);
+ assert.deepStrictEqual(await page.evaluate(()=>[objectLibrary.list.length,partImport.kind,cfg.comps.some(c=>c.model)]),[1,'new',false],'A new file is in the library and nowhere else');
  await page.locator('#partImportName').fill('Shared object');await page.locator('#partImportSize').fill('.2');await page.locator('#partImportSize').dispatchEvent('change');
- await page.locator('#objectImportSave').click();assert(await page.evaluate(()=>cfg.comps.every(c=>!c.model)&&worldObjects.list.length===0));await page.locator('#objectLibraryDlg [data-object-use]').first().click();await page.waitForFunction(()=>partImport.phase==='use'&&partImport.draft&&!partImport.busy);
+ await page.locator('#objectBack').click();await page.locator('#objectLibraryDlg [data-object-use]').first().waitFor();assert(await page.evaluate(()=>cfg.comps.every(c=>!c.model)&&worldObjects.list.length===0&&objectLibrary.list[0].name==='Shared object'&&objectLibrary.list[0].scale===.1));
+ // (a drone keeps its start apart from the entry's own: none is kept yet here)
+ await page.evaluate(async()=>{const a=objectLibrary.list[0];for(const k of Object.keys(a))if(k.startsWith('drone'))delete a[k];await objectLibraryKeep(a);});
+ await page.locator('#objectLibraryDlg [data-object-use]').first().click();await page.waitForFunction(()=>partImport.kind==='library'&&partImport.draft&&!partImport.busy);
  const assetId=await page.evaluate(()=>objectLibrary.list[0].id);assert(await page.evaluate(()=>objectLibrary.list.length===1&&cfg.comps.every(c=>!c.model)));
- await page.locator('#objectRole').selectOption('battery');await page.locator('[data-collision=mesh]').click();assert(await page.evaluate(()=>partImport.solid.geometry.attributes.position.count===partImport.draft.model.triangles.length/3&&partImport.solid.material===worldObjMats.solid&&collisionMesh(partImport.draft.model.triangles).closed));
+ await page.locator('#objectRole').selectOption('battery');await page.locator('[data-collision=mesh]').click();assert(await page.evaluate(()=>partImport.solid.geometry.attributes.position.count===partImport.draft.model.triangles.length/3&&partImport.solid.material===objectMats().solid&&collisionMesh(partImport.draft.model.triangles).closed));
  await page.locator('#partImportMass').fill('.31');await page.locator('#partImportMass').dispatchEvent('change');
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-drone.png'});
- const physical=page.locator('.part-import-panel details').filter({hasText:'Physical model'});await physical.locator('summary').click();
- await page.evaluate(()=>{partImport.draft.dragCd=1.7;});await page.locator('#partImportPointAdd').click();
- await page.locator('#partImportAdd').click();await page.waitForFunction(()=>!partImport.active);
+ const physical=page.locator('.object-panel details').filter({hasText:'Physical model'});await physical.locator('summary').click();
+ await page.evaluate(()=>{partImport.draft.dragCd=1.7;});await page.locator('#objectPointsFold summary').click();await page.locator('#partImportPointAdd').click();
+ await page.locator('#objectConfirm').click();await page.waitForFunction(()=>!partImport.active);
  let r=await page.evaluate(()=>{const c=cfg.comps.find(c=>c.model);return {battery:isBattery(c),fileId:c.model.fileId,mass:c.mass,drag:c.dragCd,points:c.points.length,collision:c.model.collision,shape:fleetShapesCurrent().boxes.some(b=>b.mesh&&b.part===c)};});assert(r.battery&&r.fileId===assetId&&r.mass===.31&&r.drag===1.7&&r.points===2&&r.collision==='mesh'&&r.shape);
  const original=await page.evaluate(()=>designSnap());
  await page.evaluate(()=>{const id=cfg.comps.find(c=>c.model).id;compFocus({kind:'power',id});benchPhys(id);});   // (a battery is in Computers → Power, its part behind Edit physical properties)
- await page.locator('#objectEditCopy-'+await page.evaluate(()=>cfg.comps.find(c=>c.model).id)).click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);await page.locator('#partImportMass').fill('9');await page.locator('#partImportMass').dispatchEvent('change');await page.locator('#partImportCancel').click();assert.strictEqual(await page.evaluate(()=>designSnap()),original,'Canceled edits mutated the drone');
+ await page.locator('#objectEditCopy-'+await page.evaluate(()=>cfg.comps.find(c=>c.model).id)).click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);await page.locator('#partImportMass').fill('9');await page.locator('#partImportMass').dispatchEvent('change');await page.locator('#objectClose').click();assert.strictEqual(await page.evaluate(()=>designSnap()),original,'Canceled edits mutated the drone');
  // The copy editor preserves mounting relationships and commits only on Save.
  const copyId=await page.evaluate(()=>cfg.comps.find(c=>c.model).id);
- await page.evaluate(id=>{const c=compById(id),child=mkMass('Mounted child',0,0,0,{mass:.01});cfg.comps.push(child);attachTo(child,c,c.points[1].id);structural();window.libraryChild=child.id;},copyId);
+ await page.evaluate(id=>{const c=compById(id),child=mkMass('Mounted child',0,0,0,{mass:.01});cfg.comps.push(child);attachTo(child,c,c.points[1].id);structural();window.libraryChild=child.id;window.libraryAnchor=partPointRest(c,c.selfPoint);},copyId);
  const withChild=await page.evaluate(()=>designSnap());await page.locator('#objectEditCopy-'+copyId).click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);
  assert(await page.evaluate(()=>!partMountOptions(partImport.draft).some(([value])=>value===String(partImport.editId)||value===String(window.libraryChild))),'Copy editor offered a cyclic parent');
  await page.locator('#partImportSize').fill('.4');await page.locator('#partImportSize').dispatchEvent('change');await page.locator('#objectCopyRotation2').fill('45');await page.locator('#objectCopyRotation2').dispatchEvent('change');
  assert.strictEqual(await page.evaluate(()=>designSnap()),withChild,'Draft size/rotation moved real children');
- await page.locator('#partImportAdd').click();await page.waitForFunction(()=>!partImport.active);
- assert(await page.evaluate(id=>{const c=compById(id),child=compById(window.libraryChild);return c.mass===.31&&Math.abs(Math.max(...c.size)-.4)<1e-8&&nrm(sub(child.pos,partPointRest(c,c.points[1].id)))<1e-8&&nrm(partPointRest(c,c.selfPoint))<1e-8;},copyId));
- await page.locator('[data-id="'+copyId+'"] button').filter({hasText:'Save drone use defaults'}).click();await page.waitForFunction(()=>objectLibrary.list[0].droneCollision==='mesh');
+ await page.locator('#objectConfirm').click();await page.waitForFunction(()=>!partImport.active);
+ assert(await page.evaluate(id=>{const c=compById(id),child=compById(window.libraryChild);return c.mass===.31&&Math.abs(Math.max(...c.size)-.4)<1e-8&&nrm(sub(child.pos,partPointRest(c,c.points[1].id)))<1e-8&&nrm(sub(partPointRest(c,c.selfPoint),window.libraryAnchor))<1e-8;},copyId));
+ await page.locator('[data-id="'+copyId+'"] button').filter({hasText:'Save to library'}).click();await page.waitForFunction(()=>objectLibrary.list[0].droneCollision==='mesh');
  await page.evaluate(()=>UI_PANELS.select('air'));await page.locator('#addPart').click();await page.locator('#objectLibraryOpen').click();await page.locator('[data-object-use="'+assetId+'"]').click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);
  assert(await page.evaluate(()=>partImport.draft.battery&&partImport.draft.mass===.31&&partImport.draft.model.collision==='mesh'&&Math.abs(Math.max(...partImport.draft.size)-.4)<1e-8));
- await page.locator('#objectRole').selectOption('wing');assert(await page.evaluate(()=>isWing(partImport.draft)&&!isBattery(partImport.draft)));await page.locator('#partImportCancel').click();
- await page.locator('#viewWorld').click();await page.locator('#tabWorldObjects').click();await page.locator('#worldObjectLibrary').click();await page.locator('[data-object-use="'+assetId+'"]').click();await page.waitForFunction(()=>worldObjects.list.length===1&&!wedit.busy);
+ await page.locator('#objectRole').selectOption('wing');assert(await page.evaluate(()=>isWing(partImport.draft)&&!isBattery(partImport.draft)));await page.locator('#objectClose').click();
+ await page.locator('#viewWorld').click();await page.locator('#tabWorldObjects').click();await page.locator('#worldObjectLibrary').click();await page.locator('[data-object-use="'+assetId+'"]').click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);await page.locator('#objectConfirm').click();await page.waitForFunction(()=>worldObjects.list.length===1&&!partImport.active);
  await page.locator('#tabWorldCollision').click();
  await page.locator('#worldSolidBody [data-collision=mesh]').click();assert(await page.evaluate(()=>{const o=worldObjects.list[0];return o.fileId===objectLibrary.list[0].fileId&&o.collision==='mesh'&&terrainNear([0,0,.05],2).some(b=>b.mesh)&&solidVis.geometry.attributes.position.count===o.triangles.length/3;}));
  assert(await page.evaluate(()=>{const d=fleet.drones[0],c=d.state.cfg.comps.find(c=>c.model);return c.mass===.31&&c.battery&&c.model.collision==='mesh'&&objectLibrary.list[0].scale===.1;}),'World use changed drone or shared import settings');
@@ -93,12 +96,9 @@ try{
  await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>objectLibrary.list.some(a=>a.name==='Legacy model'));
  assert(await page.evaluate(()=>{const a=objectLibrary.list.find(a=>a.name==='Legacy model');return a.droneDefaults.mass===.31&&a.droneDefaults.points.length===2;}));
  await page.setViewportSize({width:390,height:844});await page.click('#viewSim');await page.locator('#addPart').click();await page.locator('#objectLibraryOpen').click();await page.locator('[data-object-use=legacy-file]').click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);
- await page.evaluate(()=>{for(let i=0;i<60;i++)fleetScene();renderer.render(scene,camera);});
- const bounds=await page.locator('.part-import-panel').boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=391&&bounds.y+bounds.height<=845);
- if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-phone-check.png'});
- const visible=await page.evaluate(()=>{const view=vpEl.getBoundingClientRect(),panel=partImport.panel.getBoundingClientRect();return [[0,0,0],partImport.draft.pos].map(p=>{const q=drone.localToWorld(new THREE.Vector3(...p)).project(camera),x=view.left+(q.x+1)*view.width/2,y=view.top+(1-q.y)*view.height/2;return {x,y,view:{left:view.left,right:view.right,top:view.top},panel:panel.top,element:Number.isFinite(x)&&Number.isFinite(y)?document.elementFromPoint(x,y)?.className:'nonfinite',ok:x>view.left&&x<view.right&&y>view.top&&y<panel.top&&document.elementFromPoint(x,y)===renderer.domElement,target:cam.target.toArray(),dist:cam.dist,reach:cReach,projection:camera.type,hub:S.p,preview:partImport.draft.pos,scale:partImport.draft.model.scale,size:partImport.draft.size};});});assert(visible.every(p=>p.ok),'Phone drone/preview must remain uncovered '+JSON.stringify(visible));
+ for(const box of ['.object-stage','.object-panel','.object-foot']){const b=await page.locator('#objectSetup '+box).boundingBox();assert(b.x>=0&&b.x+b.width<=391&&b.y>=0&&b.y+b.height<=845&&b.height>40,'Phone settings overflow '+box+JSON.stringify(b));}
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-phone.png'});
- await page.locator('#partImportCancel').click();
+ await page.locator('#objectClose').click();
  assert.deepStrictEqual(errors,[]);console.log('One shared import, battery/drag/mounts, independent world/drone copies, cancel, portable mesh validation and deletion/reload retention passed');
 }finally{if(browser)await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

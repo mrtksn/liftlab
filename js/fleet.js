@@ -43,11 +43,11 @@ window.runDroneCallback = (owner, fn) => {
   if (!fleet.ready) return fn();
 };
 function fleetNotice(text) { designNote(text); }
-function fleetCanSelect(ownedEdit = false) {
+function fleetCanSelect(ownedEdit = false, ownDialog = null) {   // (ownDialog: the window that asks, open itself)
   if (agent.busy) { fleetNotice('Stop the current AI task before changing drones.'); return false; }
   if (fleet.pendingEdits && !(ownedEdit && fleet.pendingEdits === 1)) { fleetNotice('Finish the current design operation before changing drones.'); return false; }
   if (DL.ws || INST.busy || INST.conn) { fleetNotice('Disconnect the real drone before changing simulated drones.'); return false; }
-  if (document.querySelector('dialog[open]') || edit.drag) return false;
+  if ([...document.querySelectorAll('dialog[open]')].some(d => d !== ownDialog) || edit.drag) return false;
   return true;
 }
 function fleetRefresh() {

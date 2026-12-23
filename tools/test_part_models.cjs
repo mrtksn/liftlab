@@ -43,79 +43,80 @@ try{
    await page.locator('#partModelFile').setInputFiles({name,mimeType:'application/octet-stream',buffer});
    await page.waitForFunction(()=>partImport.draft&&!partImport.busy);
    await page.locator('#partImportSize').fill('.2');await page.locator('#partImportSize').dispatchEvent('change');
-   await page.locator('#objectImportSave').click();await page.locator('#objectLibraryDlg [data-object-use]').first().click();await page.waitForFunction(()=>partImport.phase==='use'&&partImport.draft&&!partImport.busy);
  };
  const before=await page.evaluate(()=>designSnap());
  await importModel('camera.glb',glbBox(2,1,1));
- let r=await page.evaluate(()=>({size:partImport.draft.size,mass:partImport.draft.mass,cog:partImport.draft.cog,category:partImport.draft.category,unchanged:designSnap(),paused:!running,locked:!fleetSelect(null),preview:partImport.preview.position.toArray(),reach:cReach}));
- vector(r.size,[.2,.1,.1]);vector(r.cog,[0,0,0],.007);assert(r.mass>0&&r.mass<2&&r.category==='payload'&&r.paused&&r.locked&&r.preview[0]>r.reach);assert.strictEqual(r.unchanged,before);
- assert(await page.evaluate(()=>partImport.panel.parentElement===$('.view')&&partImport.solid.visible&&partImport.solid.material===worldObjMats.solid));
+ let r=await page.evaluate(()=>({size:partImport.draft.size,mass:partImport.draft.mass,cog:partImport.draft.cog,category:partImport.draft.category,unchanged:designSnap(),paused:!running,locked:!fleetSelect(null),preview:partImport.body.position.toArray()}));
+ vector(r.size,[.2,.1,.1]);vector(r.cog,[0,0,0],.007);assert(r.mass>0&&r.mass<2&&r.category==='payload'&&r.paused&&r.locked&&r.preview[2]<0);assert.strictEqual(r.unchanged,before);
+ assert(await page.evaluate(()=>partImport.panel.closest('dialog')===$('#objectLibraryDlg')&&!scene.getObjectById(partImport.body.id)),'The settings draw apart from the simulator');
+ await page.locator('#partImportSolid').check();assert(await page.evaluate(()=>partImport.solid.material===objectMats().solid));
  assert(await page.evaluate(()=>{
    const M=new THREE.Matrix4(),p=new THREE.Vector3(),q=new THREE.Quaternion(),s=new THREE.Vector3();
    return partBoxes(partImport.draft).every((b,i)=>{partImport.solid.getMatrixAt(i,M);M.decompose(p,q,s);return p.distanceTo(new THREE.Vector3(...partBoxCenter(b)))<1e-6&&s.distanceTo(new THREE.Vector3(...partBoxSize(b)).multiplyScalar(1.002))<1e-6;});
  }),'Displayed boxes do not match physics');
- await page.locator('#partImportSolid').uncheck();assert(await page.evaluate(()=>!partImport.solid.visible&&partImport.draft.model.boxes.length>0));await page.locator('#partImportSolid').check();
+ await page.locator('#partImportSolid').uncheck();assert(await page.evaluate(()=>!partImport.solid&&partImport.draft.model.boxes.length>0));await page.locator('#partImportSolid').check();
  // The shared slider changes geometry live and synchronizes the number.
  await page.locator('#partImportScale').evaluate(e=>{e.value='.4';e.dispatchEvent(new Event('input',{bubbles:true}));});
  vector(await page.evaluate(()=>partImport.draft.size),[.4,.2,.2]);near(+await page.locator('#partImportSize').inputValue(),.4);
  await page.locator('#partImportSize').fill('.2');await page.locator('#partImportSize').dispatchEvent('change');near(+await page.locator('#partImportScale').inputValue(),.2);
  const geometry=await page.evaluate(()=>({cog:partImport.draft.cog,points:partImport.draft.points}));
  for(const detail of ['coarse','fine','medium']){
-   await page.locator('.part-import-panel [data-solid-detail="'+detail+'"]').click();await page.waitForFunction(()=>!partImport.busy);
+   await page.locator('.object-panel [data-solid-detail="'+detail+'"]').click();await page.waitForFunction(()=>!partImport.busy);
    assert(await page.evaluate(detail=>partImport.draft.model.detail===detail&&partImport.solid.count===partImport.draft.model.boxes.length,detail));
    assert.deepStrictEqual(await page.evaluate(()=>({cog:partImport.draft.cog,points:partImport.draft.points})),geometry);
  }
- await page.locator('#partImportCancel').click();assert(await page.evaluate(()=>running&&!editMode&&fleet.pendingEdits===0&&!$('#airframe').inert));assert.strictEqual(await page.evaluate(()=>designSnap()),before);
- assert(await page.evaluate(()=>!perspCam.view?.enabled&&!orthoCam.view?.enabled),'Import camera offset survived cancel');
+ await page.locator('#objectClose').click();assert(await page.evaluate(()=>running&&!editMode&&fleet.pendingEdits===0&&!$('#airframe').inert));assert.strictEqual(await page.evaluate(()=>designSnap()),before);
+ assert(await page.evaluate(()=>!objectGl.renderer&&!$('#objectLibraryDlg')),'The pictures outlived the window');
  // A canceled asynchronous read cannot overwrite a newer draft or unlock its owner.
  assert(await page.evaluate(async()=>{
-   let finish;const slow=objectImportStart([{name:'old.glb',arrayBuffer:()=>new Promise(resolve=>finish=resolve)}],'drone');partImportCancel();
+   let finish;const slow=objectImportStart([{name:'old.glb',arrayBuffer:()=>new Promise(resolve=>finish=resolve)}],'drone');objectDialogClose();
    const newer=objectImportStart([{name:'new.obj',arrayBuffer:async()=>new TextEncoder().encode('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3').buffer}],'drone');
    await newer;finish(new Uint8Array([1,2,3]).buffer);await slow;
-   const ok=partImport.draft?.name==='new'&&partImport.active&&fleet.pendingEdits===1&&!partImport.busy;partImportCancel();return ok;
+   const ok=partImport.draft?.name==='new'&&partImport.active&&fleet.pendingEdits===1&&!partImport.busy;objectDialogClose();return ok;
  }));
  await importModel('camera.glb',glbBox(2,1,1));
  await page.locator('#partImportName').fill('Survey camera');await page.locator('#partImportCategory').selectOption('sensors');
  await page.locator('#partImportSize').fill('.3');await page.locator('#partImportSize').dispatchEvent('change');
  await page.locator('#partImportMass').fill('.25');await page.locator('#partImportMass').dispatchEvent('change');
+ await page.locator('#objectPointsFold summary').click();
  await page.locator('#partImportCog0').fill('.025');await page.locator('#partImportCog0').dispatchEvent('change');
  for(let i=0;i<2;i++)await page.locator('#partImportPointAdd').click();
- await page.evaluate(()=>{partImport.draft.points[1].name='Left mount';partImport.draft.points[1].pos=[0,.075,0];partImport.draft.points[2].name='Right mount';partImport.draft.points[2].pos=[0,-.075,0];partImportRenderVectors();partDraftRefresh();});
+ await page.evaluate(()=>{partImport.draft.points[1].name='Left mount';partImport.draft.points[1].pos=[0,.075,0];partImport.draft.points[2].name='Right mount';partImport.draft.points[2].pos=[0,-.075,0];objectPointsRender();objectStageSync();});
  // Surface picking uses visible model triangles, excluding the CoM/mount markers.
- await page.locator('#partImportVectors button').filter({hasText:'Pick center on object'}).click();
- const click=await page.evaluate(()=>{fleetScene();renderer.render(scene,camera);const r=vpEl.getBoundingClientRect(),c=partImport.draft,p=drone.localToWorld(new THREE.Vector3(...c.pos)).project(camera);return {x:r.left+(p.x+1)*r.width/2,y:r.top+(1-p.y)*r.height/2};});
+ await page.locator('#partImportVectors button').filter({hasText:'Pick on object'}).first().click();
+ const click=await page.evaluate(()=>{const st=partImport.stage,r=st.canvas.getBoundingClientRect();st.aim();const p=partImport.body.position.clone().project(st.camera);return {x:r.left+(p.x+1)*r.width/2,y:r.top+(1-p.y)*r.height/2};});
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-before-pick.png'});
  
  await page.mouse.click(click.x,click.y);assert(await page.evaluate(()=>partImport.pick===null),'Surface click missed');
  await page.locator('#partImportCog0').fill('.025');await page.locator('#partImportCog0').dispatchEvent('change');
  for(const k of [1,2]){await page.locator('#partImportCog'+k).fill('0');await page.locator('#partImportCog'+k).dispatchEvent('change');}
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-preview.png'});
- await page.locator('#partImportAdd').click();await page.waitForFunction(()=>!partImport.active);
+ await page.locator('#objectConfirm').click();await page.waitForFunction(()=>!partImport.active);
  const id=await page.evaluate(()=>cfg.comps.find(c=>c.model).id);
  r=await page.evaluate(id=>{const c=compById(id);return {name:c.name,category:c.category,mass:c.mass,points:c.points.length,anchor:partPointRest(c,c.selfPoint),cog:c.cog,contacts:partSolidContacts(c).length,boxes:c.model.boxes.length,geometry:pickGroups.get(c.id).children.length};},id);
- assert(r.name==='Survey camera'&&r.category==='sensors'&&r.mass===.25&&r.points===3&&r.contacts>0&&r.boxes>0&&r.geometry>0);vector(r.anchor,[0,0,0]);vector(r.cog,[.025,0,0]);
+ assert(r.name==='Survey camera'&&r.category==='sensors'&&r.mass===.25&&r.points===3&&r.contacts>0&&r.boxes>0&&r.geometry>0);const hang=r.anchor;near(hang[0],0);near(hang[1],0);assert(hang[2]<0,'A new object hangs under the hub');vector(r.cog,[.025,0,0]);
  // Mounting, resize and moving a point preserve child and own anchors once, including grandchildren.
  await page.evaluate(id=>{const c=compById(id),m=mkMotor('Mounted motor',0,0,0);cfg.comps.push(m);attachTo(m,c,c.points[2].id);structural();window.mountMotor=m.id;selectComp(c.id);},id);
  await page.locator('#part-size-'+id).fill('.6');await page.locator('#part-size-'+id).dispatchEvent('change');
  r=await page.evaluate(id=>{const c=compById(id),m=compById(window.mountMotor);return {anchor:partPointRest(c,c.selfPoint),child:m.pos,target:partPointRest(c,c.points[2].id),mass:c.mass,cog:c.cog};},id);
- vector(r.anchor,[0,0,0]);vector(r.child,r.target);near(r.mass,.25);near(r.cog[0],.05);
+ vector(r.anchor,hang);vector(r.child,r.target);near(r.mass,.25);near(r.cog[0],.05);
  const point=await page.evaluate(id=>compById(id).points[2].id,id);
  await page.locator('#part-point-'+id+'-'+point+'-1').fill('-.17');await page.locator('#part-point-'+id+'-'+point+'-1').dispatchEvent('change');
  r=await page.evaluate(id=>{const c=compById(id);return {child:compById(window.mountMotor).pos,target:partPointRest(c,c.points[2].id)};},id);vector(r.child,r.target);
  await page.locator('#part-point-'+id+'-top-2').fill('.12');await page.locator('#part-point-'+id+'-top-2').dispatchEvent('change');
- r=await page.evaluate(id=>{const c=compById(id);return {anchor:partPointRest(c,c.selfPoint),child:compById(window.mountMotor).pos,target:partPointRest(c,c.points[2].id)};},id);vector(r.anchor,[0,0,0]);vector(r.child,r.target);
+ r=await page.evaluate(id=>{const c=compById(id);return {anchor:partPointRest(c,c.selfPoint),child:compById(window.mountMotor).pos,target:partPointRest(c,c.points[2].id)};},id);vector(r.anchor,hang);vector(r.child,r.target);
  await page.locator('#part-rotation-'+id+'-2').fill('90');await page.locator('#part-rotation-'+id+'-2').dispatchEvent('change');
  r=await page.evaluate(id=>{const c=compById(id);return {child:compById(window.mountMotor).pos,target:partPointRest(c,c.points[2].id),cycle:canAttach(c,compById(window.mountMotor))};},id);vector(r.child,r.target);assert(!r.cycle);
  await page.locator('#part-rotation-'+id+'-0').fill('45');await page.locator('#part-rotation-'+id+'-0').dispatchEvent('change');
- r=await page.evaluate(id=>{const c=compById(id);return {anchor:partPointRest(c,c.selfPoint),child:compById(window.mountMotor).pos,target:partPointRest(c,c.points[2].id)};},id);vector(r.anchor,[0,0,0]);vector(r.child,r.target);
+ r=await page.evaluate(id=>{const c=compById(id);return {anchor:partPointRest(c,c.selfPoint),child:compById(window.mountMotor).pos,target:partPointRest(c,c.points[2].id)};},id);vector(r.anchor,hang);vector(r.child,r.target);
  const snap=await page.evaluate(()=>designSnap());await page.evaluate(()=>undoStep());assert.notStrictEqual(await page.evaluate(()=>designSnap()),snap);await page.evaluate(()=>redoStep());assert.deepStrictEqual(comparable(await page.evaluate(()=>JSON.parse(designSnap()))),comparable(JSON.parse(snap)));
  // The selected-part picker remains available after import, and its library entry is reusable.
  await page.evaluate(id=>partPickBegin(compById(id),'cog'),id);await page.waitForTimeout(700);
  const partClick=await page.evaluate(id=>{fleetScene();renderer.render(scene,camera);const r=vpEl.getBoundingClientRect(),p=drone.localToWorld(new THREE.Vector3(...compById(id).pos)).project(camera);return {x:r.left+(p.x+1)*r.width/2,y:r.top+(1-p.y)*r.height/2};},id);
  await page.mouse.click(partClick.x,partClick.y);assert(await page.evaluate(()=>!partEditPick),'the click picked nothing: '+await page.evaluate(p=>{const e=document.elementFromPoint(p.x,p.y);return JSON.stringify([p,e?.tagName,e?.id,e?.className,editMode,view.follow,cam.dist]);},partClick));await page.evaluate(()=>undoStep());
- await page.locator('[data-id="'+id+'"] button').filter({hasText:'Save drone use defaults'}).click();
- await page.locator('#addPart').click();await page.locator('#objectLibraryOpen').click();await page.locator('#objectLibraryDlg [data-object-use]').filter({hasText:'Use on drone'}).first().click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);await page.locator('#partImportAdd').click();await page.waitForFunction(()=>!partImport.active);
- assert(await page.evaluate(()=>{const copies=cfg.comps.filter(c=>c.model);return copies.length===2&&copies[1].name===copies[0].name&&copies[1].id!==copies[0].id&&nrm(partPointRest(copies[1],copies[1].selfPoint))<1e-6;}));await page.evaluate(()=>undoStep());
+ await page.locator('[data-id="'+id+'"] button').filter({hasText:'Save to library'}).click();
+ await page.locator('#addPart').click();await page.locator('#objectLibraryOpen').click();await page.locator('#objectLibraryDlg [data-object-use]').filter({hasText:'Choose'}).first().click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);await page.locator('#objectConfirm').click();await page.waitForFunction(()=>!partImport.active);
+ assert(await page.evaluate(()=>{const copies=cfg.comps.filter(c=>c.model);return copies.length===2&&copies[1].name===copies[0].name&&copies[1].id!==copies[0].id&&nrm(partPointRest(copies[1],copies[1].selfPoint).slice(0,2).concat(0))<1e-6;}));await page.evaluate(()=>undoStep());
  console.log('GLB preview/defaults, surface picking, cancel races, multiple mounts, CoM, resize, rotation and undo passed');
  // Independent analytic rigid-box properties, translated geometry, articulated bodies and rod endpoints.
  r=await page.evaluate(()=>{
@@ -164,9 +165,9 @@ try{
  gltf.buffers[0].uri='mesh.bin';gltf.images=[{uri:'color.png'}];gltf.textures=[{source:0}];gltf.materials=[{pbrMetallicRoughness:{baseColorTexture:{index:0}}}];gltf.meshes[0].primitives[0].material=0;
  const png=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=1;c.getContext('2d').fillRect(0,0,1,1);return c.toDataURL('image/png').split(',')[1];}),'base64');
  const files=[{name:'mesh.gltf',mimeType:'model/gltf+json',buffer:Buffer.from(JSON.stringify(gltf))},{name:'mesh.bin',mimeType:'application/octet-stream',buffer:binary.subarray(20+jsonLength+8)},{name:'color.png',mimeType:'image/png',buffer:png}];
- await page.locator('#addPart').click();await page.locator('#partModelImport').click();await page.locator('#partModelFile').setInputFiles(files);await page.waitForFunction(()=>partImport.draft&&!partImport.busy);await page.locator('#objectImportSave').click();await page.locator('#objectLibraryDlg [data-object-use]').first().click();await page.waitForFunction(()=>partImport.phase==='use'&&partImport.draft&&!partImport.busy);
+ await page.locator('#addPart').click();await page.locator('#partModelImport').click();await page.locator('#partModelFile').setInputFiles(files);await page.waitForFunction(()=>partImport.draft&&!partImport.busy);
  assert(await page.evaluate(async()=>{let textured=false;(await partModelBase(partImport.draft)).traverse(m=>{if(m.material?.map?.image?.width===1)textured=true;});return textured;}));
- await page.locator('#partImportAdd').click();await page.waitForFunction(()=>!partImport.active);
+ await page.locator('#objectConfirm').click();await page.waitForFunction(()=>!partImport.active);
  const packed=await page.evaluate(()=>partDesignWithAssets(JSON.parse(designSnap())));
  assert.deepStrictEqual(packed.modelFiles.find(f=>f.files.length===3).files.map(f=>({name:f.name,data:f.data})),files.map(f=>({name:f.name,data:f.buffer.toString('base64')})));
  assert(await other.evaluate(async design=>{const got=readDesignFile(JSON.stringify({format:FILE_FORMAT,design}));applyDesign(got.design);structural();let found=false;(await partModelBase(cfg.comps.find(c=>c.name==='mesh'))).traverse(m=>{if(m.material?.map?.image?.width===1)found=true;});return found;},packed));
@@ -177,24 +178,13 @@ try{
    for(const width of [1600,390]){
      await page.setViewportSize({width,height:width===390?844:1000});await page.waitForTimeout(350);
      if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-'+name+'-'+width+'.png'});
-     const bounds=await page.locator('.part-import-panel').boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=width+1&&bounds.y>=0&&bounds.y+bounds.height<=(width===390?844:1000)+1,'Import panel overflow '+JSON.stringify(bounds));
+     const bounds=await page.locator('.object-panel').boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=width+1&&bounds.y>=0&&bounds.y+bounds.height<=(width===390?844:1000)+1,'Import panel overflow '+JSON.stringify(bounds));
      assert(await page.evaluate(()=>{
-       for(let i=0;i<60;i++)fleetScene();renderer.render(scene,camera);
-       const view=vpEl.getBoundingClientRect(),panel=partImport.panel.getBoundingClientRect(),bottom=panel.width>view.width*.7;
-       const visible=p=>{const q=drone.localToWorld(new THREE.Vector3(...p)).project(camera),x=view.left+(q.x+1)*view.width/2,y=view.top+(1-q.y)*view.height/2;return x>view.left+4&&x<view.right-4&&y>view.top+4&&y<view.bottom-4&&(bottom?y<panel.top-4:x<panel.left-4)&&document.elementFromPoint(x,y)===renderer.domElement;};
-       return visible([0,0,0])&&visible(partImport.draft.pos);
-     }),'Drone/preview are covered by the overlay '+width);
-     for(const projection of ['ortho','persp']){
-       const delta=await page.evaluate(projection=>{
-         setProjection(projection);fleetScene();renderer.render(scene,camera);const p=cam.target.clone(),before=p.clone().project(camera);
-         panCamera(20,10);updateCamera();camera.updateMatrixWorld();const after=p.clone().project(camera);
-         panCamera(-20,-10);updateCamera();
-         return [(after.x-before.x)*vpEl.clientWidth/2,-(after.y-before.y)*vpEl.clientHeight/2,camera.view?.enabled];
-       },projection);
-       near(delta[0],20,.1);near(delta[1],10,.1);assert(delta[2],'Import projection offset missing');
-     }
+       const st=partImport.stage,r=st.canvas.getBoundingClientRect();st.aim();
+       return [new THREE.Vector3(),partImport.body.position].every(v=>{const p=v.clone().project(st.camera),x=r.left+(p.x+1)*r.width/2,y=r.top+(1-p.y)*r.height/2;return document.elementFromPoint(x,y)===st.canvas;});
+     }),'The drone and the object are in sight '+width);
    }
-   await page.locator('#partImportCancel').click();await page.setViewportSize({width:1600,height:1000});
+   await page.locator('#objectClose').click();await page.setViewportSize({width:1600,height:1000});
  }
  assert(await page.evaluate(()=>{const original=fleet.selected,extra=fleetCreate('hex');fleetSelect(extra.id);const clear=!cfg.comps.some(c=>c.model);fleetSelect(original.id);return clear&&cfg.comps.some(c=>c.model)&&fleetShapes(original).boxes.length>0;}));
  assert.deepStrictEqual(errors,[]);console.log('STL/OBJ solidity and size, responsive preview and independent fleet ownership passed; no page errors');

@@ -34,9 +34,9 @@ try{
   await page.setInputFiles('#surveyFile',{name:'survey.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
     format:'liftlab-room-survey-v1',run:'file test',units:'m',points:room.points,poses:room.viewpoints.map(xyz=>({xyz}))
   }))});
-  await page.waitForSelector('#objectImportSave');
-  assert.strictEqual(await page.textContent('#objectImportSave'),'Create map');
-  await page.click('#partImportCancel');
+  await page.waitForSelector('#objectConfirm');
+  assert.strictEqual(await page.textContent('#objectConfirm'),'Create map');
+  await page.click('#objectClose');
   assert(await page.evaluate(()=>!maps.current&&worldObjects.list.length===0));
   await page.evaluate(()=>worldTabSet(false));
 
@@ -60,13 +60,13 @@ try{
   assert(reply.ok,reply.text);
   await page.waitForFunction(()=>partImport.active&&partImport.draft&&!partImport.busy);
   let r=await page.evaluate(()=>{const c=partImport.draft;return {world:wedit.on,selected:!!fleet.selected,context:partImport.context,up:c.model.up,units:c.model.units,
-    size:c.model.rawSize.map(v=>v*c.model.scale),say:$('#objectImportSay').textContent,name:c.name,dlg:$('#surveyDlg').open,
+    size:c.model.rawSize.map(v=>v*c.model.scale),say:$('#objectHint').textContent,name:c.name,dlg:$('#surveyDlg').open,
     obj:new TextDecoder().decode(worldObjects.files.get(c.model.fileId).files[0].data)};});
   assert(r.world&&!r.selected&&r.context==='world'&&!r.dlg,'opens in the Map editor: '+JSON.stringify({...r,obj:''}));
   assert.strictEqual(r.up,'z');assert.strictEqual(r.units,'m');
   [W,D,H].forEach((v,i)=>assert(Math.abs(r.size[i]-v)<1e-6,'size '+r.size));
   assert(/triangles, 3 points and 1 path from the survey\./.test(r.say)&&/metres/.test(r.say),r.say);
-  const drawn=await page.evaluate(()=>{const kinds={};partImport.preview?.traverse?.(o=>{if(o.isPoints)kinds.points=[o.geometry.attributes.position.count,o.material.size,!!o.geometry.attributes.color];if(o.isLine)kinds.line=o.geometry.attributes.position.count;});return kinds;});
+  const drawn=await page.evaluate(()=>{const kinds={};partImport.body?.traverse?.(o=>{if(o.isPoints)kinds.points=[o.geometry.attributes.position.count,o.material.size,!!o.geometry.attributes.color];if(o.isLine)kinds.line=o.geometry.attributes.position.count;});return kinds;});
   assert(drawn.points&&drawn.points[0]===3&&drawn.points[1]>=3&&drawn.points[2]&&drawn.line===4,'points and path drawn '+JSON.stringify(drawn));
   assert(r.name.startsWith('Gaussian surface mesh'),r.name);
 
@@ -88,7 +88,7 @@ try{
   assert(!busy.ok&&/Another import or edit is open/.test(busy.text),JSON.stringify(busy));
 
   assert.deepStrictEqual(await page.evaluate(()=>made),[],'the map is not made before Create map');
-  await page.click('#objectImportSave');
+  await page.click('#objectConfirm');
   await page.waitForFunction(()=>maps.current&&!maps.busy&&worldObjects.list[0]?.collision==='mesh');
   await page.waitForFunction(()=>made.length);
   assert.deepStrictEqual(await page.evaluate(()=>made),['walk-1']);
@@ -99,9 +99,9 @@ try{
   await page.evaluate(()=>worldTabSet(false));
   reply=await send({...room,id:'t5',polygons:[]});assert(reply.ok,reply.text);
   await page.waitForFunction(()=>partImport.active&&partImport.draft&&!partImport.busy);
-  r=await page.evaluate(()=>({say:$('#objectImportSay').textContent,hint:partImport.hints.worldCollision}));
+  r=await page.evaluate(()=>({say:$('#objectHint').textContent,hint:partImport.hints.worldCollision}));
   assert(/^3 points and 1 path from the survey \(no surfaces/.test(r.say)&&r.hint==='boxes',JSON.stringify(r));
-  await page.locator('#objectImportSave').click();
+  await page.locator('#objectConfirm').click();
   await page.waitForFunction(id=>maps.current!==id&&!maps.busy&&worldObjects.list.length===1&&worldObjects.list[0].base,first);
   r=await page.evaluate(()=>{const o=worldObjects.list[0];let pts=0;o.base.traverse(m=>{if(m.isPoints)pts+=m.geometry.attributes.position.count;});return {boxes:o.boxes.length,pts};});
   assert(r.boxes===0&&r.pts===3,'points-only copy '+JSON.stringify(r));
@@ -136,11 +136,11 @@ try{
   await page.evaluate(()=>worldTabSet(false));
   reply=await send({...room,id:'t7',name:'Küche, 22 Nov, 10:00',points:[...cloud,[40,1,1,0,0,0],[1,1,-60,0,0,0]]});assert(reply.ok,reply.text);
   await page.waitForFunction(()=>partImport.active&&partImport.draft&&!partImport.busy);
-  r=await page.evaluate(()=>({name:partImport.draft.name,size:partImport.draft.model.rawSize,say:$('#objectImportSay').textContent}));
+  r=await page.evaluate(()=>({name:partImport.draft.name,size:partImport.draft.model.rawSize,say:$('#objectHint').textContent}));
   [W,D,H].forEach((v,i)=>assert(Math.abs(r.size[i]-v)<1e-6,'size with stray points '+r.size));
   assert(/ 300 points .*2 stray points left out\./.test(r.say),r.say);
   assert.strictEqual(r.name,'Küche, 22 Nov, 10:00');
-  await page.evaluate(()=>{partImportCancel();worldTabSet(false);});
+  await page.evaluate(()=>{objectDialogClose();worldTabSet(false);});
 
   // A map without metres, sized from the ToF estimate the output carried; a measured map ignores one.
   await page.evaluate(()=>worldTabSet(false));
@@ -149,15 +149,15 @@ try{
     scale:{metres_per_unit:2,median_error_m:.157,p80_error_m:.435,hits:36,eligible:46}};
   reply=await send(relative);assert(reply.ok,reply.text);
   await page.waitForFunction(()=>partImport.active&&partImport.draft&&!partImport.busy);
-  r=await page.evaluate(()=>({units:partImport.draft.model.units,size:partImport.draft.model.rawSize.map(v=>v*partImport.draft.model.scale),say:$('#objectImportSay').textContent}));
+  r=await page.evaluate(()=>({units:partImport.draft.model.units,size:partImport.draft.model.rawSize.map(v=>v*partImport.draft.model.scale),say:$('#objectHint').textContent}));
   assert.strictEqual(r.units,'custom');[W,D,H].forEach((v,i)=>assert(Math.abs(r.size[i]-v)<1e-6,'ToF size '+r.size));
   assert(/2 m per survey unit, readings within 16 cm \(80% within 44 cm\) on 36 of 46/.test(r.say),r.say);
-  await page.evaluate(()=>{partImportCancel();worldTabSet(false);});
+  await page.evaluate(()=>{objectDialogClose();worldTabSet(false);});
   reply=await send({...relative,id:'t4',scale:{metres_per_unit:-1}});assert(reply.ok,reply.text);
   await page.waitForFunction(()=>partImport.active&&partImport.draft&&!partImport.busy);
-  r=await page.evaluate(()=>({scale:partImport.draft.model.scale,say:$('#objectImportSay').textContent}));
+  r=await page.evaluate(()=>({scale:partImport.draft.model.scale,say:$('#objectHint').textContent}));
   assert(r.scale===1&&/set the room's longest side/.test(r.say),JSON.stringify(r));
-  await page.evaluate(()=>{partImportCancel();worldTabSet(false);});
+  await page.evaluate(()=>{objectDialogClose();worldTabSet(false);});
 
   // A closed room, as the survey's surfaces are: solid all round, a flight inside starts where it said, and its size is
   // the inside's. A crate stands in it. Drawn from inside only, so it never fades; what nobody saw is faint.
@@ -173,14 +173,14 @@ try{
   assert.strictEqual((await send({...room,id:'s0',polygons:[],points:[],paths:[],shell:{...shell,faces:[[0,1,99999]]}})).ok,false);
   reply=await send({...room,id:'s1',room:'walk-2',name:'Closed room',polygons:[],points:[],paths:[],shell});assert(reply.ok,reply.text);
   await page.waitForFunction(()=>partImport.active&&partImport.draft&&!partImport.busy);
-  r=await page.evaluate(()=>({say:$('#objectImportSay').textContent,size:partImport.draft.model.rawSize}));
+  r=await page.evaluate(()=>({say:$('#objectHint').textContent,size:partImport.draft.model.rawSize}));
   assert(/^2,400 triangles from the survey\. Inside, the room is 6\.0 × 4\.0 × 2\.5 m;/.test(r.say),r.say);
   [6.3,4.3,2.8].forEach((v,i)=>assert(Math.abs(r.size[i]-v)<1e-5,'outer size '+r.size));
   // (the open map's boxes were changed and not saved: it asks, and stays open on Cancel)
   const openMap=await page.evaluate(()=>maps.current);
-  await page.click('#objectImportSave');await page.locator('#saveAsk button[value=cancel]').click();
-  await page.waitForFunction(openMap=>maps.current===openMap&&partImport.active&&!partImport.busy&&!$('#objectImportSave').disabled,openMap,{timeout:5000});
-  await page.click('#objectImportSave');await page.locator('#saveAsk button[value=discard]').click();
+  await page.click('#objectConfirm');await page.locator('#saveAsk button[value=cancel]').click();
+  await page.waitForFunction(openMap=>maps.current===openMap&&partImport.active&&!partImport.busy&&!$('#objectConfirm').disabled,openMap,{timeout:5000});
+  await page.click('#objectConfirm');await page.locator('#saveAsk button[value=discard]').click();
   await page.waitForFunction(()=>made.includes('walk-2')&&!maps.busy&&worldObjects.list[0]?.collision==='mesh'&&worldObjects.list[0].base);
   const solid=()=>page.evaluate(()=>{
     const o=worldObjects.list[0],b=terrain.boxes.find(b=>b.mesh),at=p=>!!solidAt(p,terrainNear(p,.5)),kinds={};

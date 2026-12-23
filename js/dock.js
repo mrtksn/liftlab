@@ -36,7 +36,7 @@ function makeDock({ work, view, spaces: defs, onShow, onChange }) {
   const gapPx = () => parseFloat(getComputedStyle(work).columnGap) || 0;
   const fresh = () => JSON.parse(JSON.stringify(ws.layout));
   // the view floats only while the panels are there to float over (not in the world view, not importing a part)
-  const floating = () => ws.state.float.on && !ws.away && !work.classList.contains('part-importing');
+  const floating = () => ws.state.float.on && !ws.away;
   const viewCols = () => floating() ? ws.state.cols.filter(c => c !== 'view') : ws.state.cols;
 
   // ---- the layout, kept ----------------------------------------------------------------------------------------

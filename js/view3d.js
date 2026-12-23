@@ -585,11 +585,9 @@ function updateScene(selected = true) {
   spMarker.visible = !!aim && live && view.target && !guide; if (aim) { spMarker.position.set(...aim); spMarker.children[1].scale.z = aim[2]; }
   trailLine.visible = live && view.trail && !guide;
   if (view.trail && trail.length > 1) { trailLine.geometry.dispose(); trailLine.geometry = new THREE.BufferGeometry().setFromPoints(trail.map(p => new THREE.Vector3(...p))); }
-  if (!selected && partImport.active && partImport.context==='world' && partImport.draft) {cam.target.set(...partImport.draft.pos);updateCamera();return;}
   if (!selected) return;
   let tgt = guide ? new THREE.Vector3(...guide.at) : view.follow || editMode ? new THREE.Vector3(...hub) : new THREE.Vector3(setpoint.x, setpoint.y, setpoint.z);
-  const selC = editMode && !partImport.active && compById(edit.sel);
-  if (partImport.active && partImport.draft) tgt = drone.localToWorld(new THREE.Vector3(...scl(partImport.draft.pos, .5)));
+  const selC = editMode && compById(edit.sel);
   if (selC) {   // editing: orbit round the selected part; with the servo panel open, keep it clear of the panel
     // The centre is set when the part is picked (clicking it again re-centres), not followed: dragging a part
     // mustn't move the view under the pointer.
@@ -609,23 +607,13 @@ function updateScene(selected = true) {
   updateCamera();
 }
 // World view keeps its orbit centre instead of following an internal drone context.
-// What a panel over the view (an import's settings) leaves of it: the scene is framed in that.
-function viewOverlayFrame(node) {
-  const view=vpEl.getBoundingClientRect(),panel=node.getBoundingClientRect(),w=view.width,h=view.height,bottom=panel.width>w*.7;
-  const left=!bottom&&panel.left-view.left<w/2;
-  const x=left?panel.right-view.left+12:12,y=Math.min(130,h*.2),width=Math.max(100,bottom?w-24:left?w-x-12:panel.left-view.left-24),height=Math.max(100,(bottom?panel.top-view.top:h-12)-y);
-  return {w,h,dx:w/2-(x+width/2),dy:h/2-(y+height/2),scale:Math.max(1,h/Math.min(width,height))};
-}
 function updateCamera() {
   stepCamAnim();
-  const importFrame = typeof partImportFrame === 'function' ? partImportFrame() : null, dist = cam.dist * (importFrame?.scale || 1);
-  const ce = Math.cos(cam.el);
+  const ce = Math.cos(cam.el), dist = cam.dist;
   if (camera.isOrthographicCamera) {   // frame what the perspective camera shows at the orbit's centre
     const h = dist * Math.tan(perspCam.fov * D2R / 2), w = h * perspCam.aspect;
     if (orthoCam.top !== h || orthoCam.right !== w) { orthoCam.left = -w; orthoCam.right = w; orthoCam.top = h; orthoCam.bottom = -h; orthoCam.updateProjectionMatrix(); }
   }
-  if(!importFrame&&camera.view?.enabled)camera.clearViewOffset();
-  if (importFrame) camera.setViewOffset(importFrame.w, importFrame.h, importFrame.dx, importFrame.dy, importFrame.w, importFrame.h);
   camera.position.set(cam.target.x + dist * ce * Math.cos(cam.az), cam.target.y + dist * ce * Math.sin(cam.az), cam.target.z + dist * Math.sin(cam.el));
   camera.lookAt(cam.target);
   updateEditView(); drawTriad();

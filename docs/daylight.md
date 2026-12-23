@@ -8,7 +8,7 @@ It is a picture. The time, the weather and the switch are the viewer's (this bro
 
 - **Time of day**: a slider over the sky's own colours, in steps of 5 minutes, with its marks: Dawn, Sunrise, Morning, Midday, Golden hour, Sunset, Blue hour, Night. Each mark is also a button. All but Midday and Night are heights of the sun, so they stay true when the place or the season in `daylight.json` changes.
 - **Weather**: Clear, Cloudy, Overcast, Fog, Rain, Storm or Snow, or **From the map**, which follows the map's humidity and wind.
-- **Plain view while editing a design** (ticked at first): in Edit, in the Computers view and while a part is imported, the plain view comes back by itself.
+- **Plain view while editing a design** (ticked at first): in Edit and in the Computers view, the plain view comes back by itself.
 
 The switch is a layer like the others (`day` in `LAYERS`, `js/view3d.js`), so a button for it can be put on the view, the presets have it (Drone only is without), and the AI agent's `set_view` works it, with `hour` and `weather`.
 

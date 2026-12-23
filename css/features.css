@@ -864,7 +864,6 @@ html.phone .survey-dlg{width:100vw;height:100dvh;margin:0;border-radius:0}
 .world-view #droneRemove,
 .world-view #hudPos,.world-view #hudCmd,.world-view #hudTq,.world-view #hudWing{display:none!important}
 /* The panel over the 3D view: an imported model's settings. */
-.view-overlay{position:absolute;right:12px;top:150px;max-height:calc(100% - 164px);width:min(320px,calc(100% - 24px));z-index:25;display:flex;flex-direction:column}
 .solid-shape-controls{display:flex;flex-direction:column;gap:var(--space-6)}
 .ask #surveyFile+.hint{margin-top:var(--space-10)}
 .map-acts{margin-top:var(--space-6)}
@@ -1000,17 +999,8 @@ html.phone .rp-sub .rp-opt:first-of-type{display:none}
 .seed-say{margin:0;font-size:var(--text-xs);color:var(--ink-2)}
 .seed-say:empty{display:none}
 
-/* Imported drone objects: the same in-view properties/solid display as world objects. */
-.work.part-importing{grid-template-columns:minmax(0,1fr)}
-.work.part-importing > .panel{display:none}
-.part-import-panel{bottom:12px;min-height:0;min-width:0;overflow:auto;padding:var(--space-12);border-color:var(--accent);gap:var(--space-8);overscroll-behavior:contain}
-.work.part-importing :is(#editBar,#worldEditBar){display:none}
-.work.part-importing .hud-tl,.work.part-importing .liftoff,.work.part-importing .crash{display:none}
-.part-import-panel .dialog-toolbar{position:sticky;top:-12px;background:var(--panel);z-index:1}
-.part-import-panel h2{margin:0;font-size:var(--text-lg)}
-.part-import-panel .dialog-toolbar{padding-bottom:var(--space-8);margin:0}
-.part-import-panel .field{grid-template-columns:110px minmax(0,1fr)}
-.part-import-action{padding-bottom:var(--space-12);border-bottom:1px solid var(--line)}
+/* Fields for a part's points and axes (part-edit-ui.js, object-settings.js) */
+.part-import-action{display:flex;flex-wrap:wrap;gap:var(--space-8);padding-bottom:var(--space-12);border-bottom:1px solid var(--line)}
 .part-vector{display:flex;gap:var(--space-6);min-width:0}
 .part-vector label{display:flex;align-items:center;gap:var(--space-3);min-width:0;flex:1;font-size:var(--text-xs)}
 .part-vector input{width:100%;min-width:0;padding-inline:var(--space-4)}
@@ -1019,18 +1009,58 @@ html.phone .rp-sub .rp-opt:first-of-type{display:none}
 .part-point>input{width:100%}
 .part-model-fields{display:flex;flex-direction:column;gap:var(--space-8)}
 #partImportVectors{display:flex;flex-direction:column;gap:var(--space-8)}
-@media(max-width:1100px){
-  .work.part-importing .view{height:calc(100svh - 100px);min-height:400px}
-}
-/* (narrow: held to the screen's bottom, not the view's, which may reach below the screen under a tall header) */
-@media(max-width:640px){.part-import-panel{position:fixed;top:auto;bottom:12px;left:12px;right:12px;width:auto;max-height:44svh}}
-html.phone .part-import-panel{position:fixed;top:auto;bottom:12px;left:12px;right:12px;width:auto;max-height:44svh}
 
-/* The same asset library and import overlay serve both placement contexts. */
-.object-library-list{display:flex;flex-direction:column;gap:var(--space-12)}
-.object-library-entry{padding:var(--space-12);border:1px solid var(--line);border-radius:var(--radius-control)}
-.object-library-entry .hrow{flex-wrap:wrap}
-.part-import-action{display:flex;flex-wrap:wrap;gap:var(--space-8)}
+/* The Object library: one window, the gallery and then the settings of the object chosen (object-library.js, object-settings.js) */
+.object-dialog{width:min(1120px,calc(100vw - 32px));height:min(780px,calc(100dvh - 32px));max-width:none;max-height:none;padding:0;overflow:hidden}
+.object-dialog[open]{display:flex;flex-direction:column}
+.object-dialog p{margin:0}
+.object-dialog .dialog-toolbar{position:static;flex:none;flex-wrap:nowrap;margin:0;padding:var(--space-12) var(--space-16)}
+.object-dialog .dialog-toolbar h2{flex:1;min-width:0}
+.object-dialog>.note,.object-say{flex:none;padding:var(--space-8) var(--space-16);border-top:1px solid var(--line);max-width:none}
+.object-dialog .object-say:empty{display:none}
+.object-undo{color:var(--ink);text-decoration:underline;text-underline-offset:.2em}
+.object-gallery{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-16)}
+.object-find{margin-bottom:var(--space-12)}
+.object-find input{width:min(320px,100%)}
+.object-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:var(--space-16)}
+.object-card{display:flex;flex-direction:column;padding:0;min-width:0}
+.object-card__foot{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-10) var(--space-4) var(--space-10) var(--space-12);border-top:1px solid var(--line)}
+.object-card__text{flex:1;min-width:0}
+.object-card__name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.object-card__text .hint{font-size:var(--text-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.object-stage{position:relative;min-width:0;min-height:0;background:var(--viewport);overflow:hidden}
+.object-stage--page{aspect-ratio:4/3}
+.object-stage__canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
+.object-stage--page .object-stage__canvas{touch-action:pan-y}
+.object-stage__canvas:active{cursor:grabbing}
+.object-stage__canvas:focus-visible{outline-offset:calc(-1 * var(--focus-width))}
+.object-stage.picking .object-stage__canvas{cursor:crosshair}
+.object-stage__note{position:absolute;left:var(--space-12);right:var(--space-12);bottom:var(--space-10);pointer-events:none;font-size:var(--text-xs)}
+.object-stage__bar{position:absolute;top:var(--space-10);left:var(--space-10);right:var(--space-10);display:flex;flex-wrap:wrap;gap:var(--space-4)}
+.object-stage__bar .tog{margin-left:auto}
+.object-setup{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:minmax(0,1fr) auto}
+.object-setup>.object-stage{grid-area:1/1/3/2}
+.object-panel{overflow:auto;overscroll-behavior:contain;border-left:1px solid var(--line)}
+.object-panel>section{display:flex;flex-direction:column;gap:var(--space-10);padding:var(--space-14) var(--space-16)}
+.object-panel>section+section{border-top:1px solid var(--line)}
+.object-panel h3{margin:0;font-size:var(--text-base)}
+.object-panel :is(select,input[type=text]){width:100%;min-width:0}
+.object-panel .btn{align-self:flex-start}
+.object-panel .seg{display:flex}
+.object-panel .seg button{flex:1 1 0;padding-inline:var(--space-4)}
+.object-pair{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-10)}
+.object-foot{display:flex;justify-content:flex-end;gap:var(--space-8);padding:var(--space-12) var(--space-16);border-left:1px solid var(--line);border-top:1px solid var(--line)}
+@media(max-width:760px){
+  .object-dialog{width:100vw;height:100dvh;border:0}
+  .object-grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:var(--space-12)}
+  .object-card__foot{flex-wrap:wrap}
+  .object-card__text{flex:1 0 100%}
+  .object-setup{grid-template-columns:minmax(0,1fr);grid-template-rows:38% minmax(0,1fr) auto}
+  .object-setup>.object-stage{grid-area:auto}
+  .object-panel,.object-foot{border-left:0}
+  .object-panel{border-top:1px solid var(--line)}
+  .object-foot .btn{flex:1}
+}
 
 /* The Animation tab */
 .world-motion-vector{flex-wrap:wrap}
@@ -1318,7 +1348,7 @@ body:not(.fclab-open) .world-editor .shared-drone{visibility:hidden}   /* (its p
 }
 @media (max-width:1100px) and (min-height:600px){
   .world-editor{--world-view-h:clamp(260px,44svh,560px)}
-  .world-editor .work:not(.part-importing) > .view:not(.view-float){position:sticky;top:0;z-index:12;height:var(--world-view-h);min-height:0}
+  .world-editor .work > .view:not(.view-float){position:sticky;top:0;z-index:12;height:var(--world-view-h);min-height:0}
   .world-editor .work:has(> .view:not(.view-float)) > .panel > .ftabs{top:var(--world-view-h)}
 }
 /* (a phone: the tools alone, in one row) */

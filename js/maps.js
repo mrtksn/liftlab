@@ -334,7 +334,7 @@ async function createSurveyMap(c,generation){
     worldObjSolidify(room);
     objects=worldObjectsSnapshot([room]);
   } finally { disposeObj(room); }
-  partImportEnd();
+  objectSettingsDone();
   try { await createMap(room.name,objects,[rec]); made?.(); }
   catch(e){worldEditSay(e.message);mapSay(e.message);}
   return true;

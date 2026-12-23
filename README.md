@@ -126,7 +126,7 @@ A quad that clips a wall usually loses its front props and flips. You can also b
 - A soft shadow under the drone, on the street or a roof, helps judge height. Its switch is Shadow in Settings → View.
 - In the full-scale city, the view reaches further and you can zoom out to 300 m.
 
-**Imported drone parts.** Airframe → Add a part → **Import 3D object…** imports GLB/glTF, OBJ or STL as a rigid mass using the map objects' voxel solidity. An overlay in the 3D view lets you scale it beside the drone, inspect its collision boxes, set its weight, name and category, and choose its center of mass and any named mounting points. A reusable copy appears in that category. Existing rigid parts also expose CoM and mounting-point editors; frame controls are in Tune. Design files and shared codes include the original model assets. See [imported parts, coordinates and storage](docs/imported-parts.md).
+**Imported drone parts.** Airframe → Add a part → **Import 3D object…** imports GLB/glTF, OBJ or STL as a rigid mass using the map objects' voxel solidity. Its settings show it in 3D on the drone, where you size and place it, inspect its collision boxes, set its weight, name and category, and choose its center of mass and any named mounting points. The [Object library](docs/object-library.md) keeps it, in a 3D gallery, for the next drone or map. Existing rigid parts also expose CoM and mounting-point editors; frame controls are in Tune. Design files and shared codes include the original model assets. See [imported parts, coordinates and storage](docs/imported-parts.md).
 
 ## Flight computers
 

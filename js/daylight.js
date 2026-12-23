@@ -23,7 +23,7 @@ function daySet(o) {   // { hour, weather, plainEdit }: any of them
   try { localStorage.setItem(DAY_LS, JSON.stringify({ hour: day.hour, weather: day.weather, plainEdit: day.plainEdit })); } catch (e) {}
   document.dispatchEvent(new Event('daylight'));
 }
-const dayEditing = () => editMode || (typeof bench !== 'undefined' && bench.on) || (typeof partImport !== 'undefined' && partImport.active);
+const dayEditing = () => editMode || (typeof bench !== 'undefined' && bench.on);
 const dayWanted = () => !!view.day && !(day.plainEdit && dayEditing());
 const dayTheme = () => document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 const dayStill = matchMedia('(prefers-reduced-motion: reduce)');
