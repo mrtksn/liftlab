@@ -162,7 +162,10 @@ function collisionMesh(triangles) {
   const build = list => {
     const lo = [0,1,2].map(k => Math.min(...list.map(t => t.lo[k]))), hi = [0,1,2].map(k => Math.max(...list.map(t => t.hi[k])));
     if (list.length <= 12) return {lo,hi,tris:list};
-    const span = sub(hi,lo), axis = span.indexOf(Math.max(...span)); list.sort((a,b) => a.lo[axis]+a.hi[axis]-b.lo[axis]-b.hi[axis]);
+    const span = sub(hi,lo), most = Math.max(...span), axis = span.indexOf(most);
+    // The few that reach over most of it (the box around a room) apart from the rest, or every question would go through them all
+    const wide = list.filter(t => Math.max(...sub(t.hi, t.lo)) > most / 2); if (wide.length && wide.length < list.length / 2) return {lo,hi,left:build(list.filter(t => !wide.includes(t))),right:build(wide)};
+    list.sort((a,b) => a.lo[axis]+a.hi[axis]-b.lo[axis]-b.hi[axis]);
     const mid = list.length >> 1; return {lo,hi,left:build(list.slice(0,mid)),right:build(list.slice(mid))};
   };
   const mesh = tris.length ? build(tris) : {lo:[0,0,0],hi:[0,0,0],tris:[]}; mesh.closed=tris.length>=4&&meshClosed(edges,triangles);meshCache.set(triangles,mesh); return mesh;
@@ -187,22 +190,40 @@ function triangleRay(o,d,v) {
   const q=crs(s,e1),w=dot(d,q)/det;if(w < -1e-9 || u+w > 1+1e-9)return Infinity;
   const t=dot(e2,q)/det;return t>=-1e-9?Math.max(0,t):Infinity;
 }
+// The same tree laid out in plain numbers, depth first: a drone near a surveyed room's floor asks it thousands of times a
+// second. box: each node's lo and hi; next: where to go on when a node is missed; leaf nodes have their triangles from..to;
+// tri: a corner and the two sides from it; edge: each triangle's lo and hi.
+function meshFlat(mesh) {
+  if (mesh.flat) return mesh.flat;
+  const nodes = [], list = [], walk = b => { const n = { b, from: list.length, to: 0, next: 0 }; nodes.push(n); if (b.tris) list.push(...b.tris); else { walk(b.left); walk(b.right); } n.to = b.tris ? list.length : -1; n.next = nodes.length; }; walk(mesh);
+  const F = { list, box: new Float64Array(nodes.length * 6), next: new Int32Array(nodes.length), from: new Int32Array(nodes.length), to: new Int32Array(nodes.length), tri: new Float64Array(list.length * 9), edge: new Float64Array(list.length * 6) };
+  nodes.forEach((n, i) => { F.box.set(n.b.lo, i * 6); F.box.set(n.b.hi, i * 6 + 3); F.next[i] = n.next; F.from[i] = n.from; F.to[i] = n.to; });
+  list.forEach((t, i) => { F.tri.set(t.v[0], i * 9); F.tri.set(sub(t.v[1], t.v[0]), i * 9 + 3); F.tri.set(sub(t.v[2], t.v[0]), i * 9 + 6); F.edge.set(t.lo, i * 6); F.edge.set(t.hi, i * 6 + 3); });
+  return mesh.flat = F;
+}
 function meshRayHits(mesh,o,d,max=Infinity) {
-  const hits=[];
-  const meets=b=>{
-    let lo=0,hi=max;
+  const {list,box,next,from,to,tri}=meshFlat(mesh),hits=[],nodes=next.length,ox=o[0],oy=o[1],oz=o[2],dx=d[0],dy=d[1],dz=d[2];
+  for(let i=0;i<nodes;){
+    let lo=0,hi=max,meets=true;
     for(let k=0;k<3;k++){
-      if(Math.abs(d[k])<1e-12){if(o[k]<b.lo[k]||o[k]>b.hi[k])return false;continue;}
-      const a=(b.lo[k]-o[k])/d[k],z=(b.hi[k]-o[k])/d[k];
+      const at=o[k],way=d[k],l=box[i*6+k],h=box[i*6+3+k];
+      if(Math.abs(way)<1e-12){if(at<l||at>h){meets=false;break;}continue;}
+      const a=(l-at)/way,z=(h-at)/way;
       if(a<z){if(a>lo)lo=a;if(z<hi)hi=z;}else{if(z>lo)lo=z;if(a<hi)hi=a;}
-      if(lo>hi)return false;
+      if(lo>hi){meets=false;break;}
     }
-    return true;
-  };
-  const walk=b=>{
-    if(!meets(b))return;
-    if(b.tris)for(const t of b.tris){const distance=triangleRay(o,d,t.v);if(Number.isFinite(distance)&&distance<=max)hits.push({distance,v:t.v});}else{walk(b.left);walk(b.right);}
-  };walk(mesh);return hits.sort((a,b)=>a.distance-b.distance);
+    if(!meets){i=next[i];continue;}
+    for(let j=from[i];j<to[i];j++){   // (as triangleRay)
+      const n=j*9,ax=tri[n+3],ay=tri[n+4],az=tri[n+5],bx=tri[n+6],by=tri[n+7],bz=tri[n+8];
+      const hx=dy*bz-dz*by,hy=dz*bx-dx*bz,hz=dx*by-dy*bx,det=ax*hx+ay*hy+az*hz;if(Math.abs(det)<1e-12)continue;
+      const sx=ox-tri[n],sy=oy-tri[n+1],sz=oz-tri[n+2],u=(sx*hx+sy*hy+sz*hz)/det;if(u < -1e-9 || u > 1+1e-9)continue;
+      const qx=sy*az-sz*ay,qy=sz*ax-sx*az,qz=sx*ay-sy*ax,w=(dx*qx+dy*qy+dz*qz)/det;if(w < -1e-9 || u+w > 1+1e-9)continue;
+      const s=(bx*qx+by*qy+bz*qz)/det;if(!(s>=-1e-9))continue;
+      const distance=Math.max(0,s);if(Number.isFinite(distance)&&distance<=max)hits.push({distance,v:list[j].v});
+    }
+    i++;
+  }
+  return hits.sort((a,b)=>a.distance-b.distance);
 }
 // Where a big mesh's surface is, in cells: a drone in a surveyed room is nowhere near most of its tens of thousands of
 // triangles. A cell the surface may pass through is 2; the others are open (0) or inside the solid (1) as a whole, so one
@@ -277,18 +298,20 @@ function meshRayInside(mesh,p) {
 function meshContact(p,r,mesh,prev) {
   if(meshClear(mesh,p,Math.max(r,prev?nrm(sub(p,prev)):0)))return null;   // (nor on its way here)
   const inside=meshInside(mesh,p),x=p[0],y=p[1],z=p[2];let best=null,distance=inside?Infinity:r;
-  const gap=b=>{const lo=b.lo,hi=b.hi,u=Math.max(lo[0]-x,0,x-hi[0]),v=Math.max(lo[1]-y,0,y-hi[1]),w=Math.max(lo[2]-z,0,z-hi[2]);return u*u+v*v+w*w;};   // (squared)
+  const {list,box,next,from,to,edge}=meshFlat(mesh);
+  const gap=(a,i)=>{i*=6;const u=Math.max(a[i]-x,0,x-a[i+3]),v=Math.max(a[i+1]-y,0,y-a[i+4]),w=Math.max(a[i+2]-z,0,z-a[i+5]);return u*u+v*v+w*w;};   // (squared)
   const near=g=>g<=distance*distance*(1+1e-12);
-  const nearest=b=>{
-    if(b.tris){for(const t of b.tris)if(near(gap(t))){const q=triangleClosest(p,t.v),d=nrm(sub(p,q));if(d<=distance){distance=d;best={q,v:t.v};}}return;}
-    const l=gap(b.left),r=gap(b.right),first=l<=r;
-    if(near(first?l:r))nearest(first?b.left:b.right);
-    if(near(first?r:l))nearest(first?b.right:b.left);
-  };if(near(gap(mesh)))nearest(mesh);
+  const nearest=i=>{
+    if(to[i]>=0){for(let j=from[i];j<to[i];j++)if(near(gap(edge,j))){const v=list[j].v,q=triangleClosest(p,v),d=nrm(sub(p,q));if(d<=distance){distance=d;best={q,v};}}return;}
+    const left=i+1,right=next[left],l=gap(box,left),r=gap(box,right),first=l<=r;
+    if(near(first?l:r))nearest(first?left:right);
+    if(near(first?r:l))nearest(first?right:left);
+  };if(near(gap(box,0)))nearest(0);
   // Previous-position crossing handles thin/open surfaces and prevents escaping through the far face. A part on its way
   // out of a solid crosses its face too: that is no hit.
   let inThere;const wasInside=()=>inThere??=mesh.closed&&meshInside(mesh,prev);
-  if(prev){const travel=sub(p,prev),length=nrm(travel);if(length>1e-9){const hit=meshRayHits(mesh,prev,scl(travel,1/length),length)[0];if(hit&&hit.distance>1e-8&&!wasInside()){let n=unit(crs(sub(hit.v[1],hit.v[0]),sub(hit.v[2],hit.v[0])));if(dot(n,travel)>0)n=scl(n,-1);return {depth:Math.max(0,r-dot(sub(p,add(prev,scl(travel,hit.distance/length))),n)),n};}}}
+  if(prev){const travel=sub(p,prev),length=nrm(travel);if(length>1e-9&&distance<=length*(1+1e-9)){   // (a surface farther off than it came is not one it went through)
+    const hit=meshRayHits(mesh,prev,scl(travel,1/length),length)[0];if(hit&&hit.distance>1e-8&&!wasInside()){let n=unit(crs(sub(hit.v[1],hit.v[0]),sub(hit.v[2],hit.v[0])));if(dot(n,travel)>0)n=scl(n,-1);return {depth:Math.max(0,r-dot(sub(p,add(prev,scl(travel,hit.distance/length))),n)),n};}}}
   if(!best || (!inside && distance>=r))return null;
   let n=distance>1e-9?unit(sub(inside?best.q:p,inside?p:best.q)):unit(crs(sub(best.v[1],best.v[0]),sub(best.v[2],best.v[0])));
   if(!inside&&prev&&dot(n,sub(prev,best.q))<0&&!wasInside())n=scl(n,-1);   // (inside a solid, or just out of it, the nearest face is the way out wherever it was a moment ago)

@@ -89,7 +89,7 @@ replay.rec = recordings[0] || null;
 const USER_ACTIONS = {
   worldMotion: arg=>worldMotionCommand(arg),
   hold: () => pilotHold(), home: () => pilotHome(), level: k => setPilotLevel(k), cargo: i => cargoAct(i),
-  poke: c => { if (!S.crashed) pokeHit(c); }, reset: () => doReset(), set: a => setTargetOrWorld(a),
+  poke: c => { if (!S.crashed) pokeHit(c); }, reset: () => doReset(), set: a => setTargetOrWorld(a), goto: p => goTo(p),
   knobs: a => { for (const n in a) runtimeKnob(n, a[n]); }, run: () => runtimeCtl('run'), stop: () => runtimeCtl('stop'),   // (a flight log's inputs: log-replay.js)
 };
 // What a person does at the controls: done now, and recorded on this step. One of their own ends a replay.

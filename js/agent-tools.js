@@ -145,7 +145,7 @@ const AGENT_TOOLS = {
   wait: { desc: 'Run the simulation for some seconds (up to 120) and report: the state at the end, the range of height, distance to target and tilt over that time, and events. `until`: stop early when this expression is true (fields as get_history, e.g. "err < 0.1"). `fast`: as fast as the computer goes instead of real time. Stops on a crash.',
     params: obj({ seconds: { type: 'number' }, until: { type: 'string' }, fast: { type: 'boolean' } }, ['seconds']),
     run: a => agentRun(a.seconds, a) },
-  fly: { desc: 'Fly the simulated drone with its program: takeoff (Run, Arm and Take off, then it holds its position), land, goto (a target x, y, z [m] from the origin, and heading [deg], each optional: unchanged when left out; it must hold its position already), hold (where it is), home (over where it started), or level (how far the keys move the sticks, and how fast goto flies: gentle, normal, sport). takeoff, land, goto and home take time: run, then read flying_to in the answer or get_state.',
+  fly: { desc: 'Fly the simulated drone with its program: takeoff (Run, Arm and Take off, then it holds its position), land, goto (a target x, y, z [m] from the origin, and heading [deg], each optional: unchanged when left out; it must hold its position already; it goes round what is in the way, and as near as it fits), hold (where it is), home (over where it started), or level (how far the keys move the sticks, and how fast goto flies: gentle, normal, sport). takeoff, land, goto and home take time: run, then read flying_to in the answer or get_state.',
     params: obj({ action: { type: 'string', enum: ['takeoff', 'land', 'goto', 'hold', 'home', 'level'] }, x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' }, heading: { type: 'number' }, level: { type: 'string', enum: ['gentle', 'normal', 'sport'] } }, ['action']),
     run: a => {
       if (a.action === 'level') { setPilotLevel(a.level || 'normal'); return { level: pilot.level }; }
@@ -158,7 +158,7 @@ const AGENT_TOOLS = {
         setpoint.x = num(a.x, setpoint.x); setpoint.y = num(a.y, setpoint.y);
         setpoint.z = Math.max(0.15, num(a.z, setpoint.z));
         if (a.heading != null) setpoint.yaw = ((num(a.heading, 0) + 180) % 360 + 360) % 360 - 180;
-        why = flyTo(setpoint.x, setpoint.y, setpoint.z, a.heading != null ? setpoint.yaw * D2R : null); syncSp();
+        fleet.active.goal = null; why = flyTo(setpoint.x, setpoint.y, setpoint.z, a.heading != null ? setpoint.yaw * D2R : null); syncSp();
       }
       if (why) throw new Error(why);
       const d = fleet.active;

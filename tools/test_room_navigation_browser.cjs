@@ -68,5 +68,19 @@ try{
     if(!/too close/i.test(close))throw Error('a start beside a wall: '+close);
     return {climbing,before,after,say,close};
   }));
+  // Go to, as a person does it: the button, a spot on the floor behind a wall, a click. It takes off and goes round.
+  await page.evaluate(()=>{doReset();running=false;terrainSetObjectBoxes([{lo:[1,-1,0],hi:[1.2,.4,4],what:'Test wall'}]);cam.dist=7;cam.el=1.2;updateCamera();});
+  await page.waitForTimeout(1500);await page.click('#gotoBtn');
+  const spot=await page.evaluate(()=>{camera.updateMatrixWorld();const r=vpEl.getBoundingClientRect(),v=new THREE.Vector3(2.4,0,0).project(camera);return [r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height];});
+  await page.mouse.move(spot[0]-6,spot[1]);await page.mouse.move(...spot);await page.waitForFunction(()=>go.way?.points.length>2&&!document.getElementById('droneHover').hidden,null,{timeout:8000});
+  assert(/^Take off and go here · \d\.\d m$/.test(await page.locator('#droneHover').textContent()));assert(await page.evaluate(()=>go.lines.look.visible&&vpEl.classList.contains('going')&&getComputedStyle(document.getElementById('droneHover')).position==='absolute'));
+  await page.mouse.click(...spot);
+  const went=await page.evaluate(async()=>{const d=fleet.selected,first=[!!d.goNext,!!d.routeRun];let least=9,drawn=false;running=false;
+    await testFly(70,()=>{if(d.routeRun){drawn=true;least=Math.min(least,Math.hypot(Math.max(1-S.p[0],0,S.p[0]-1.2),Math.max(-1-S.p[1],0,S.p[1]-.4)));}return S.crashed||!d.goNext&&!d.routeRun;});
+    return {first,drawn,least,say:d.routeMessage,at:S.p.slice(),goal:d.goal,crash:S.crashed,need:routeRadius()};});
+  assert(went.first[0]&&!went.crash&&/^Spot reached/.test(went.say)&&went.goal[0]>1.95&&Math.hypot(went.at[0]-went.goal[0],went.at[1]-went.goal[1])<.35&&went.least>went.need-.1,JSON.stringify(went));
+  // Another spot at once; Home finds its way back round; Escape puts it away, and a click selects again
+  assert.deepEqual(await page.evaluate(async()=>{const d=fleet.selected,a=userAction('goto',[2.2,-1,.9]),n=d.routeRun.points.length;await testFly(1);const b=flyHome(),round=d.routeRun.points.length>1;await testFly(60,()=>!d.routeRun||S.crashed);return [a,n>0,b,round,/^Back where/.test(d.routeMessage),S.crashed];}),['',true,'',true,true,null]);
+  await page.keyboard.press('Escape');assert(await page.evaluate(()=>!go.on&&!vpEl.classList.contains('going')));
   assert.deepEqual(errors,[]);
 }finally{await browser?.close();server.close();}})().catch(e=>{console.error(e);process.exitCode=1});

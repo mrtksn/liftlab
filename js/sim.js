@@ -514,18 +514,23 @@ function physStep(deferSamples=false) { S.contactImpulse=null;S.steps++;if(S.ste
 // Every flight starts on the ground, motors stopped, under the target (or at the start point if a building is in
 // the way); the flight computers then start as if just powered on, and the simulator arms and takes off for you.
 let spawnAt = [0, 0, 0];
+// Whether something is in the way of a start at x, y, up to `top`, within `room` of the drone's middle.
+// (a mesh is in the way where it is solid or its surface is beside the drone, not everywhere in its bounds: you can start inside a room)
+function startBlocked(x, y, top, room) {
+  const sides = Array.from({ length: 8 }, (_, k) => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4), 0]);
+  const near = (p, b) => !b.mesh || insideBox(p, b) || sides.some(d => terrainShapeRay(b, p, d, room) < Infinity);
+  for (let z = 0.3; z <= Math.max(0.3, top) + 0.01; z += 0.4) if (terrainNear([x, y, z], room).some(b => near([x, y, z], b))) return true;
+  return false;
+}
 function resetSim() {
-  if (fleet.active) endFlyTo('Started again.');
+  if (fleet.active) { endFlyTo('Started again.'); fleet.active.goal = null; }
   resetHealth(); nb = nominalAxis();   // parts repaired, 
   S.packs = new Map();                 // the other sources' state (sourcesReset, after the power map)
   cargoReset();                        // every part back on board, the items to pick up where they're set
   buildBodies(); cPts = contactPoints();
-  const room = cReach + 0.4, sides = Array.from({ length: 8 }, (_, k) => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4), 0]);
-  // (a mesh is in the way where it is solid or its surface is beside the drone, not everywhere in its bounds: you can start inside a room)
-  const near = (p, b) => !b.mesh || insideBox(p, b) || sides.some(d => terrainShapeRay(b, p, d, room) < Infinity);
-  const blocked = (x, y) => { for (let z = 0.3; z <= Math.max(0.3, setpoint.z) + 0.01; z += 0.4) if (terrainNear([x, y, z], room).some(b => near([x, y, z], b))) return true; return false; };
-  if (terrain.boxes.length && blocked(setpoint.x, setpoint.y)) {   // a building in the way: start again at the start point, in the open
-    Object.assign(setpoint, { x: 0, y: 0, z: 1.5 });
+  if (terrain.boxes.length && startBlocked(setpoint.x, setpoint.y, setpoint.z, cReach + 0.4)) {   // a building in the way: start again at the start point, in the open, beside a drone that is there
+    const s = typeof fleet !== 'undefined' && fleet.ready ? fleetSpawn({ x: 0, y: 0 }, true, fleet.active) : { x: 0, y: 0 };
+    Object.assign(setpoint, { x: s.x, y: s.y, z: 1.5 });
     if (typeof syncSp === 'function') syncSp();
     healthEvent('Started again at the start point: the target was against a building.', 'info');
   }

@@ -99,15 +99,22 @@ function fleetRenderSelector() {
   if (!worldTabOn()) labSelectionChanged(fleet.selected?.id||null);   // (the FC lab keeps its drone, and what is unsaved in it, while the Map editor is open)
   if (typeof roomNavigation !== "undefined") roomNavigation.select();
 }
-function fleetSpawn() {
-  const origin = fleet.selected ? fleet.selected.state.setpoint : {x:0,y:0};
-  for (let n = 1; n < 400; n++) {
-    const ring = Math.ceil(Math.sqrt(n)), angle = n*2.399963, x = origin.x+ring*1.5*Math.cos(angle), y = origin.y+ring*1.5*Math.sin(angle);
-    if (terrainNear([x,y,.6],.8).length) continue;
-    if (fleet.drones.some(d => Math.hypot(d.state.S.p[0]-x,d.state.S.p[1]-y) < d.state.cReach+1)) continue;
+// A clear spot to start from, near `origin` (or on it), away from the other drones (all but `self`); in a closed room, in
+// that room
+function fleetSpawn(origin = fleet.selected ? fleet.selected.state.setpoint : {x:0,y:0}, on = false, self = null) {
+  const room = roomAround([origin.x,origin.y,.6]), reach = room ? (self ? self.state.cReach : .3)+.4 : .8;
+  for (let n = on ? 0 : 1; n < 400; n++) {
+    const far = room ? .4*Math.sqrt(n) : 1.5*Math.ceil(Math.sqrt(n)), angle = n*2.399963, x = origin.x+far*Math.cos(angle), y = origin.y+far*Math.sin(angle);
+    if (startBlocked(x,y,1.5,reach) || roomAround([x,y,.6]) !== room) continue;
+    if (fleet.drones.some(d => d !== self && [d.state.S.p,[d.state.setpoint.x,d.state.setpoint.y]].some(q => Math.hypot(q[0]-x,q[1]-y) < d.state.cReach+(room ? .4 : 1)))) continue;
     return {x,y,z:1.5,yaw:0};
   }
-  return {x:origin.x+fleet.drones.length*2,y:origin.y,z:1.5,yaw:0};
+  return room || on ? {x:origin.x,y:origin.y,z:1.5,yaw:0} : {x:origin.x+fleet.drones.length*2,y:origin.y,z:1.5,yaw:0};
+}
+// A room opened as the map: a drone that was somewhere else on another map starts in it too
+function fleetIntoRoom() {
+  const room = roomAround([0,0,.6]); if (!room) return;
+  for (const d of fleet.drones) { const at = d.state.setpoint; if (roomAround([at.x,at.y,.6]) !== room) { const s = fleetSpawn({x:0,y:0},true,d); at.x = s.x; at.y = s.y; } }
 }
 function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
   if (!fleet.restoring && !fleetCanSelect(ownedEdit)) return null;
@@ -269,6 +276,7 @@ function fleetClearHover() {
   vpEl.classList.remove('selectable');
 }
 function fleetHoverScene() {
+  goScene(fleetHoverPoint); if (go.on) { fleetHoverOutline.visible=false; return; }   // (Go to: go-spot.js)
   if (!fleetHoverPoint || fleetPointer || ptrs.size || edit.drag || worldTabOn()) {fleetClearHover();return;}
   if (performance.now()>=fleetHoverNext) {
     fleetHoverNext=performance.now()+50;
@@ -305,6 +313,7 @@ vpEl.addEventListener('pointerup',e=>{
   // Editor handles have precedence over world picking.
   if((editMode && pickHandle(e)) || worldTabOn())return;   // (in the Map editor a click picks an object)
   const hit=fleetHit(e);
+  if((!hit || hit===fleet.selected) && goClick(e)){e.stopImmediatePropagation();ptrs.delete(e.pointerId);edit.down=null;return;}
   if(hit!==fleet.selected){
     const changed=fleetSelect(hit?.id || null);
     if(changed){e.stopImmediatePropagation();ptrs.delete(e.pointerId);edit.down=null;}

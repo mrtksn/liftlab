@@ -137,7 +137,7 @@ async function mapApply(m, id) {
   maps.current = id; maps.title = id ? '' : m.name || '';
   replayWorldChanged();
   applyWorld({ ...m.world, terrain: m.world.map, environment: { ...DEFAULT_ENVIRONMENT, ...m.world.environment } });
-  userWorldReset(); fleetSave();
+  fleetIntoRoom(); userWorldReset(); fleetSave();
   if (wedit.on) wedit.changed = false;
   worldEditRender(); worldEditMsg();
   mapSay(`Opened “${m.name || TERRAINS[m.world.map.kind].label}”: every flight started again.` + mapModelNote(m) + (kept ? '' : ' Model or sound files could not be kept for reload; save or export the map.'));

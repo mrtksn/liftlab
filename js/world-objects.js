@@ -359,7 +359,7 @@ function worldObjectsRestore(list) {
       units: WORLD_OBJ_UNITS[s.units] ? s.units : 'custom', up: s.up === 'z' ? 'z' : 'y', detail: WORLD_OBJ_DETAIL[s.detail] ? s.detail : 'medium', size: Array.isArray(s.size) && s.size.length === 3 ? s.size.map(Number) : [1, 1, 1], h: +s.h || 0, boxes, collision:s.collision || "boxes", triangles:s.triangles?.slice(), unread, animation:worldMotionValidate(s.animation) };
     objGroup(o); showModel(o, null); o.missing = false; o.loading = true; worldObjects.list.push(o);
     // (without its file, a mesh that isn't here is its boxes, as it is drawn)
-    const arrived = () => { if (!o.unread) return; if (o.base) { placeGroup(o); o.triangles = Array.from(placedTriangles(o)); } else o.collision = 'boxes'; o.unread = false; worldObjectsChanged(); if (typeof userWorldReset === 'function') userWorldReset(); };
+    const arrived = () => { if (!o.unread) return; if (o.base) { placeGroup(o); o.triangles = Array.from(placedTriangles(o)); } else o.collision = 'boxes'; o.unread = false; worldObjectsChanged(); if (typeof userWorldReset === 'function') { fleetIntoRoom(); userWorldReset(); } };
     o.reading = readModel(o).then(base => { if (worldObj(o.id) !== o) return; o.loading = false; if (base) showModel(o, base); else o.missing = true; arrived();if(o.animation)worldMotionDraw(o); o.faded = false; if (typeof worldEditRender === 'function') worldEditRender(); })
       .catch(() => { o.loading = false; o.missing = true; arrived(); if (typeof worldEditRender === 'function') worldEditRender(); });
   }

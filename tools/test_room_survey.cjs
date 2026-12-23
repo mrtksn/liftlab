@@ -221,6 +221,9 @@ try{
   // A second drone stands on the room's floor too, not on its roof or in its wall.
   r=await page.evaluate(()=>{running=false;const d=fleetCreate('quadx');fleetSelect(d.id);doReset();const p=S.p.slice(),near=terrainNear(p,.5),solid=solidAt(add(p,[0,0,.1]),near);fleetRemove(d.id);return {p,solid};});
   assert(r.p[2]<.2&&r.p[0]>-1.2&&r.p[0]<4.8&&!r.solid,JSON.stringify(r));
+  // One that was far off on another map starts in the room when it opens, beside the one that is there.
+  r=await page.evaluate(()=>{const d=fleetCreate('quadx');Object.assign(d.state.setpoint,{x:25,y:25});fleetIntoRoom();fleetResetAll();const [a,b]=fleet.drones.map(d=>d.state.S.p.slice(0,2)),out={a,b,apart:Math.hypot(a[0]-b[0],a[1]-b[1]),same:roomAround([...a,.6])===roomAround([...b,.6])&&!!roomAround([...b,.6])};fleetRemove(d.id);return out;});
+  assert(r.same&&r.apart>.6,JSON.stringify(r));
   await page.evaluate(()=>{fleetSelect(null);window.made=[];});
 
   // Too many triangles for a map object: refused with the reason.

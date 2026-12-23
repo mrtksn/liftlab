@@ -42,7 +42,7 @@ A design is the whole drone: the airframe, its flight computers and the program 
 
 **Poke** is with the flight controls on the 3D view, beside Hold and Home.
 
-**Record and Replay** are with them. **Record** starts every flight again and records your inputs: the keys and pads held, speed, Hold, Home, Poke, the latches, resets and the environment fields. Each input is stored with the physics step it happened on. Press it again to stop; the take is kept in this browser. **Replay** puts the map back as it was recorded and starts it again: the seeds, map layout, environment, and each drone's speed. It then makes the same inputs on the same steps, at any playback speed. The drone design and its code are whatever is loaded now, so you can change a design and fly the same flight through the same gusts and sensor noise. A replay with nothing changed matches the recording exactly. While it plays, a bar takes the place of the buttons at the bottom middle:
+**Record and Replay** are with them. **Record** starts every flight again and records your inputs: the keys and pads held, speed, Hold, Go to, Home, Poke, the latches, resets and the environment fields. Each input is stored with the physics step it happened on. Press it again to stop; the take is kept in this browser. **Replay** puts the map back as it was recorded and starts it again: the seeds, map layout, environment, and each drone's speed. It then makes the same inputs on the same steps, at any playback speed. The drone design and its code are whatever is loaded now, so you can change a design and fly the same flight through the same gusts and sensor noise. A replay with nothing changed matches the recording exactly. While it plays, a bar takes the place of the buttons at the bottom middle:
 - restart, play/pause, and a timeline (dragging it jumps there by playing again from the start as fast as possible);
 - **Inputs at**: when the first input comes after the start, as recorded unless you change it;
 - **Flown by** (with two or more drones): the drone that was recorded, the selected drone, or every drone at once;
@@ -70,7 +70,7 @@ A program has its own controls: knobs, switches, buttons and sliders, in the **C
 | K | Pause / run |
 | R | Reset |
 
-(The Handset layout; **Settings → Keys** has the others.) In the simulator it also flies to a point, along a route through a map, and Home: these move the program's own sticks, and any key takes over.
+(The Handset layout; **Settings → Keys** has the others.) In the simulator **Go to** (T) and a click on the view sends it to a spot, round what is in the way; Home finds its way back the same way ([more](docs/map-navigation.md)). These move the program's own sticks, and any key takes over.
 
 **Typing numbers.** Every slider has a box beside it, and what you type there isn't held to the slider's range.
 

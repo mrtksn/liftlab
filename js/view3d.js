@@ -581,7 +581,7 @@ function updateScene(selected = true) {
     const yaw = droneYaw(), s = Math.max(0.12, cReach * 0.85);
     headArrow.position.set(...hub); headArrow.rotation.set(0, 0, yaw); headArrow.scale.set(s, s, 1);   // level, at the drone's height, whatever its tilt
   }
-  const aim = followOn() ? followTarget() : [setpoint.x, setpoint.y, setpoint.z];   // (the real drone's: the spot it holds)
+  const aim = followOn() ? followTarget() : (typeof fleet !== 'undefined' && fleet.visual?.goal) || [setpoint.x, setpoint.y, setpoint.z];   // (the real drone's: the spot it holds)
   spMarker.visible = !!aim && live && view.target && !guide; if (aim) { spMarker.position.set(...aim); spMarker.children[1].scale.z = aim[2]; }
   trailLine.visible = live && view.trail && !guide;
   if (view.trail && trail.length > 1) { trailLine.geometry.dispose(); trailLine.geometry = new THREE.BufferGeometry().setFromPoints(trail.map(p => new THREE.Vector3(...p))); }
