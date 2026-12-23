@@ -18,15 +18,16 @@ try{
   a.name='First craft';b.name='Second craft';fleetRenderSelector();fleetSave();return[a.id,b.id];
  });
  await page.selectOption('#droneSelect','');await page.waitForTimeout(250);
- assert(await page.evaluate(()=>!fleet.selected&&$('#airframe').hidden&&$('#telemetry').hidden&&!$('#worldPanel').hidden&&!$('#rtab-world')),'World selection/sidebar state wrong');
- assert(await page.evaluate(()=>$('.view').clientWidth>innerWidth*.9&&$('#resetBtn').disabled&&$('#tEdit').disabled),'World canvas/controls wrong');
+ assert(await page.evaluate(()=>!fleet.selected&&$('#airframe').hidden&&$('#telemetry').hidden&&$('#worldPanel').hidden&&!$('#rtab-world')),'World selection/sidebar state wrong');
+ assert(await page.evaluate(()=>$('.view').clientWidth>innerWidth*.9&&!$('#resetBtn').disabled&&$('#resetBtn').getAttribute('aria-label')==='Reset all drones'&&$('#tEdit').disabled),'World canvas/controls wrong');
  assert(await page.evaluate(()=>{const old=envr.sensorEffects;try{for(const auto of [true,false]){const field=flightPhysicsFields({id:'regression-battery',type:'mass',battery:true,batteryAutoMass:auto});envr.sensorEffects=!auto;syncSp();if(field.querySelector('input[type=checkbox]').checked!==auto)return false;}return true;}finally{envr.sensorEffects=old;syncSp();}}),'World sensor setting changed battery mass-scaling checkbox');
  const before=await page.evaluate(()=>({targets:fleet.drones.map(d=>({...d.state.setpoint})),undo:undo.i}));
  for(const key of ['ArrowUp','Space','h','g','e','p','t','r','3'])await page.keyboard.press(key);
  await page.keyboard.press('Meta+z');await page.keyboard.press('Control+z');
  assert.deepStrictEqual(await page.evaluate(()=>({targets:fleet.drones.map(d=>({...d.state.setpoint})),undo:undo.i})),before,'World keyboard controlled retained drone');
  assert(await page.evaluate(()=>!editMode&&!poke.src&&fleet.drones.every(d=>!d.state.pilot.held.size)),'World controls left held state');
- // Restore shared settings without replacing craft designs or their targets.
+ // The world's settings are in the World editor. Restore them without replacing craft designs or their targets.
+ await page.locator('#viewWorld').click();await page.locator('[data-world-page=environment]').click();
  const defaultsBefore=await page.evaluate(()=>({designs:fleet.drones.map(d=>withDrone(d,designSnap)),targets:fleet.drones.map(d=>({...d.state.setpoint})),selected:fleet.selected,running}));
  await page.evaluate(()=>{applyTerrain('open',42);Object.assign(envr,{wind:8,windDir:90,turb:1,spread:3,texture:0,light:0,ambient:-10,pressure:90000,sensorEffects:true,rotorSamples:1});syncSp();for(const d of fleet.drones)withDrone(d,()=>{S.t=9;});});
  await page.locator('#worldDefaults').click();
@@ -42,17 +43,17 @@ try{
  assert(await page.evaluate(()=>envr.wind===2&&JSON.parse(localStorage.getItem('liftlab-world-v1')).environment.wind===2),'World setting did not save');
  assert.deepStrictEqual(await page.evaluate(()=>fleet.drones.map(d=>({...d.state.setpoint}))),before.targets,'World settings changed drone targets');
  assert(await page.evaluate(i=>undo.i===i,before.undo),'World settings added retained-drone undo');
- await page.locator('#worldSettingsToggle').click();assert(await page.locator('#worldSettingsBody').isHidden(),'Collapse failed');
- await page.locator('#worldSettingsToggle').click();
+ await page.locator('[data-world-page=objects]').click();assert(await page.locator('#worldPageEnvironment').isHidden()&&await page.locator('#worldPageObjects').isVisible(),'Panel pages wrong');
+ await page.locator('#viewSim').click();assert(await page.evaluate(()=>!fleet.selected&&$('#worldPanel').hidden&&$('#mapSave').offsetParent===null),'Leaving the World editor selected a drone or left its tools');
  await page.evaluate(()=>{envr.wind=0;save();cam.target.set(0,0,2);cam.dist=4;cam.az=.7;cam.el=1.3;fleetScene();renderer.render(scene,camera);});await page.waitForTimeout(100);
  const dronePoint=async id=>page.evaluate(id=>{
   fleetScene();renderer.render(scene,camera);const r=vpEl.getBoundingClientRect(),d=fleet.drones.find(d=>d.id===id),candidates=[];
   d.graphics.drone.traverse(o=>{if(solidVisible(o)){const p=new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).project(camera);candidates.push({x:r.left+(p.x+1)*r.width/2,y:r.top+(1-p.y)*r.height/2});}});
   return candidates.find(p=>p.x>r.left&&p.x<r.right&&p.y>r.top&&p.y<r.bottom&&fleetHit({clientX:p.x,clientY:p.y})===d);
  },id);
- // Tap R is selected-only; a hold or the World icon resets the fleet once.
+ // Tap R is selected-only; a hold resets the fleet once. The Reset button does the same.
  await page.evaluate(()=>{running=false;fleetSelect(fleet.drones[0].id);fleet.time=12;for(const d of fleet.drones)withDrone(d,()=>{S.t=9;S.crashed='test';S.batt.soc=.1;});});
- await page.locator('#worldView').focus();await page.keyboard.press('r');
+ await page.locator('#viewWorld').focus();await page.keyboard.press('r');
  assert.deepStrictEqual(await page.evaluate(()=>fleet.drones.map(d=>d.state.S.t)),[0,9],'Tap R reset wrong drone');
  assert(await page.evaluate(()=>fleet.time===12),'Tap R reset world clock');
  await page.evaluate(()=>{for(const d of fleet.drones)withDrone(d,()=>{S.t=7;});});
@@ -67,12 +68,16 @@ try{
  await page.keyboard.down('r');await page.locator('#droneName').focus();await page.waitForTimeout(700);await page.keyboard.up('r');assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===3)),'Typing focus did not cancel R');
  await page.locator('#droneName').focus();await page.keyboard.down('r');await page.waitForTimeout(700);await page.keyboard.up('r');assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===3)),'Typing triggered fleet reset');
  await page.evaluate(()=>{agent.busy=true;if(fleetResetAll())throw Error('Fleet reset bypassed AI lock');agent.busy=false;fleet.pendingEdits=1;if(fleetResetAll())throw Error('Fleet reset bypassed design lock');fleet.pendingEdits=0;DL.ws={};if(fleetResetAll())throw Error('Fleet reset reached real-drone connection');DL.ws=null;});
- await page.locator('#worldView').click();await page.locator('#fleetReset').click();assert(await page.evaluate(()=>!fleet.selected&&fleet.drones.every(d=>d.state.S.t===0)),'World icon reset selected a drone or missed one');
+ const times=()=>page.evaluate(()=>fleet.drones.map(d=>d.state.S.t)),flown=()=>page.evaluate(()=>{for(const d of fleet.drones)withDrone(d,()=>{S.t=5;});});
+ await page.evaluate(()=>fleetSelect(fleet.drones[0].id));await flown();await page.locator('#resetBtn').click();assert.deepStrictEqual(await times(),[0,5],'Reset button reset the wrong drone');
+ await flown();await page.locator('#resetBtn').hover();await page.mouse.down();await page.waitForTimeout(750);assert.deepStrictEqual(await times(),[0,0],'Holding the Reset button missed a drone');
+ await flown();await page.mouse.up();await page.waitForTimeout(100);assert.deepStrictEqual(await times(),[5,5],'Letting go of a held Reset button reset again');
+ await page.locator('#resetBtn').click();assert.deepStrictEqual(await times(),[0,5],'The click after a hold was lost');
+ await flown();await page.selectOption('#droneSelect','');await page.locator('#resetBtn').click();assert(await page.evaluate(()=>!fleet.selected&&fleet.drones.every(d=>d.state.S.t===0)),'Reset with no drone selected missed one');
  await page.evaluate(()=>{for(const d of fleet.drones)withDrone(d,()=>{S.t=4;});});await page.keyboard.down('r');await page.waitForTimeout(750);await page.keyboard.up('r');assert(await page.evaluate(()=>!fleet.selected&&fleet.drones.every(d=>d.state.S.t===0)),'Hold R in world view failed');
- assert(await page.evaluate(()=>$('#worldView').textContent==='Settings'&&$('#fleetReset svg')),'Settings/reset UI wrong');
  await page.waitForFunction(()=>fleet.drones.every(d=>d.state.brt.ready));await page.evaluate(async()=>{for(let n=0;n<10;n++){fleetStep(400);await new Promise(r=>setTimeout(r,0));}if(fleet.drones.some(d=>d.state.S.crashed||!d.state.brt.rt?.tel||Math.abs(d.state.S.t-fleet.time)>1e-6))throw Error('Fleet did not resume synchronized flight after reset');});
  await page.evaluate(()=>{withDrone(fleet.drones[0],()=>{S.p=[-1,0,2];});withDrone(fleet.drones[1],()=>{S.p=[1,0,2];});cam.target.set(0,0,2);cam.dist=4;cam.az=.7;cam.el=1.3;fleetScene();renderer.render(scene,camera);});
- console.log('Tap/hold/repeat/cancel/typing R, simultaneous fleet reset, shared clock and World reset icon');
+ console.log('Tap/hold/repeat/cancel/typing R, simultaneous fleet reset, shared clock and the Reset button');
  let point=await dronePoint(ids[0]);assert(point,'No visible clickable craft');await page.mouse.move(point.x,point.y);
  await page.waitForFunction(()=>!$('#droneHover').hidden&&$('#droneHover').textContent.includes('First craft'));
  assert(await page.evaluate(()=>fleetHoverOutline.visible&&vpEl.classList.contains('selectable')),'Hover outline/cursor missing');
@@ -106,8 +111,9 @@ try{
   }return null;
  });assert(handle,'No clickable editor handle');await page.mouse.click(handle.x,handle.y);assert(await page.evaluate(id=>fleet.selected?.id===id&&editMode&&!edit.drag,ids[1]),'Editor handle click deselected');
  blank=await empty();await page.mouse.click(blank.x,blank.y);await page.waitForTimeout(200);assert(await page.evaluate(()=>!fleet.selected&&!editMode),'Empty Edit click did not enter world');
- await page.selectOption('#droneSelect',ids[1]);await page.locator('#tEdit').click();await page.locator('#worldView').click();await page.waitForTimeout(200);
+ await page.selectOption('#droneSelect',ids[1]);await page.locator('#tEdit').click();await page.locator('#viewWorld').click();await page.waitForTimeout(200);
  assert(await page.evaluate(()=>!fleet.selected&&!editMode&&!edit.drag),'Edit-to-world transition failed');
+ await page.locator('#viewSim').click();assert(await page.evaluate(id=>fleet.selected?.id===id&&!editMode&&!wedit.on,ids[1]),'The drone was not selected again');
  await page.evaluate(()=>{fleetSelect(fleet.drones[0].id);setEditMode(true);const selected=fleet.selected,paused=running;fleetResetAll();if(fleet.selected!==selected||!editMode||running!==paused)throw Error('Fleet reset changed Edit state');setEditMode(false);running=false;fleetSelect(null);});
  const shared=await page.evaluate(async()=>{fleetSelect(fleet.drones[0].id);const code=await designCode('Shared craft');fleetSelect(null);return code;});const unchanged=await page.evaluate(()=>fleet.drones.map(d=>JSON.stringify(d.state.cfg)));
  await page.locator('#presetSlot .mb-btn').click();await page.getByRole('menuitem',{name:/Open a shared design/}).click();await page.locator('#shareIn').fill(shared);await page.locator('#shareOpen').click();await page.waitForFunction(()=>fleet.drones.length===3&&fleet.selected?.name==='Shared craft');assert.deepStrictEqual(await page.evaluate(()=>fleet.drones.slice(0,2).map(d=>JSON.stringify(d.state.cfg))),unchanged,'Shared design replaced a retained drone');await page.evaluate(()=>{fleetRemove();fleetSelect(null);});
@@ -135,13 +141,12 @@ try{
  await page.waitForTimeout(300);assert(await page.evaluate(()=>snd.master.gain.value<.01),'Paused output is audible');await page.locator('#tSound').click();await page.waitForTimeout(300);assert(await page.evaluate(()=>!snd.on&&snd.ctx.state==='suspended'),'Mute did not suspend audio');
  await page.evaluate(()=>{fleetSelect(fleet.drones[0].id);doReset();fleetSelect(fleet.drones[1].id);doReset();running=false;fleetSelect(null);fleetStep(20);fleetScene();envr.pressure=90000;envr.sensorEffects=true;envr.rotorSamples=1;syncSp();fleetSave();});
  const expected=await page.evaluate(()=>({ids:fleet.drones.map(d=>d.id),selected:fleet.selected,wind:envr.wind}));
- await page.locator('#worldSettingsToggle').click();
+ await page.locator('#viewWorld').click();
  await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>fleet.ready&&fleet.drones.every(d=>d.state.brt.ready));
  await page.evaluate(()=>running=false);
  assert.deepStrictEqual(await page.evaluate(()=>({ids:fleet.drones.map(d=>d.id),selected:fleet.selected,wind:envr.wind})),expected,'Null selection did not persist');
  assert(await page.evaluate(()=>$('#flight-sensor-effects').checked&&$('#flight-rotor-samples').value==='1'&&+$('#air-pressure-n').value===90000),'Restored world options do not match environment');
- assert(await page.locator('#worldSettingsBody').isHidden(),'Collapsed world settings did not persist');
- await page.locator('#worldSettingsToggle').click();
+ await page.waitForFunction(()=>worldTabOn());assert(await page.locator('#worldPanel').isVisible(),'The World editor did not open again after a reload');
  for(const theme of ['light','dark']){
   await page.setViewportSize({width:390,height:844});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;fleetTheme();},theme);await page.waitForTimeout(200);
   assert(await page.evaluate(()=>{const a=$('#worldPanel').getBoundingClientRect(),r=$('.view').getBoundingClientRect();return document.documentElement.scrollWidth<=innerWidth+1&&a.right<=r.right&&a.left>=r.left&&a.bottom<=r.bottom+1;}),'World overlay escapes phone viewport');
@@ -149,9 +154,9 @@ try{
  }
  await page.setViewportSize({width:1600,height:1000});await page.waitForTimeout(200);
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-desktop.png'});
- await page.locator('#presetSlot .mb-btn').click();await page.getByRole('menuitem',{name:/Blank/}).click();
+ await page.locator('#viewSim').click();await page.locator('#presetSlot .mb-btn').click();await page.getByRole('menuitem',{name:/Blank/}).click();
  assert(await page.evaluate(()=>fleet.selected&&fleet.drones.length===3&&editMode&&!$('#airframe').hidden&&$('#worldPanel').hidden),'Add from world failed');
  const fixtures=await browser.newPage();await fixtures.goto('http://127.0.0.1:'+server.address().port+'/tools/test_ui_components.html');await fixtures.waitForFunction(()=>document.getElementById('testResults').textContent.includes('PASSED'));assert(await fixtures.evaluate(()=>!document.getElementById('testResults').textContent.includes('FAIL')),'UI component fixtures failed');await fixtures.close();
- assert.deepStrictEqual(errors,[]);console.log('World reload, physics/WASM, collapsed preference, add from world and phone themes; no page errors');
+ assert.deepStrictEqual(errors,[]);console.log('World reload, physics/WASM, the World editor open again, add with no drone selected and phone themes; no page errors');
 }finally{if(browser)await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

@@ -88,8 +88,8 @@ const server = serve();
     const kept = JSON.stringify(await L()); await page.reload({ waitUntil: 'networkidle' }); await ready();
     assert.strictEqual(JSON.stringify(await L()), kept); assert(await page.evaluate(() => UI_PANELS.floating));
 
-    // the world view: no panels, so nothing to float over
-    const id = await page.evaluate(() => fleet.selected.id); await page.locator('#worldView').click();
+    // no drone selected: no panels, so nothing to float over
+    const id = await page.evaluate(() => fleet.selected.id); await page.selectOption('#droneSelect', '');
     assert(await page.evaluate(() => !UI_PANELS.floating && $('#airframe').hidden && $('.float-bar').hidden));
     await page.evaluate(id => fleetSelect(id), id); assert(await page.evaluate(() => UI_PANELS.floating && !$('#airframe').hidden));
 

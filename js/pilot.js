@@ -149,6 +149,17 @@ window.addEventListener('keyup',e=>{
   e.preventDefault();const hold=resetHold;cancelResetHold();
   if(!hold.fired && hold.owner && hold.owner===fleet.selected)$('#resetBtn').click();
 });
+// The Reset button, as the key: a click resets the selected drone (all of them with none selected), held it resets all.
+{
+  const b=$('#resetBtn');let fired=false;
+  b.addEventListener('pointerdown',e=>{
+    fired=false;if(e.button!==0 || resetHold || !fleet.ready)return;
+    const hold=resetHold={owner:fleet.selected,fired:false,timer:null};
+    hold.timer=setTimeout(()=>{if(resetHold!==hold)return;fired=true;userWorldReset();},RESET_HOLD_MS);
+  });
+  for(const type of ['pointerup','pointercancel','pointerleave'])b.addEventListener(type,cancelResetHold);
+  b.addEventListener('click',()=>{if(fired){fired=false;return;}if(fleet.ready && !fleet.selected)userWorldReset();else userAction('reset');});
+}
 window.addEventListener('blur',cancelResetHold);
 document.addEventListener('focusin',e=>{if(typingIn(e.target))cancelResetHold();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelResetHold();});

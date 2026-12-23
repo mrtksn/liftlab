@@ -241,7 +241,7 @@ starts one for a device, with a chip from its outputs.
 
 ### World fields
 
-**World settings → Fields** lists named quantities over the world: humidity, a gas, a radio signal. Each is a number or
+**World editor → Environment → Fields** lists named quantities over the world: humidity, a gas, a radio signal. Each is a number or
 a formula of `x`, `y`, `z` (m) and `t` (s), such as `50 + 10 * Math.sin(t / 60)`. A sensor reads one where it is by
 listing `field:<name>` in its probes. A field the world doesn't have reads 0, and the sensor's card says so. Fields
 are the world's: they are kept with it, in map files and in recordings. A new world has `humidity` at 50 %.

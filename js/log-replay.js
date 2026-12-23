@@ -79,7 +79,7 @@ async function logReplayOpen(E) {
     }
   } catch (e) { console.error(e); return `It can't be played: ${e.message}.`; } finally { logReplay.opening = false; }
   if (droneOn()) return 'Disconnect from the drone first.';   // (connected meanwhile)
-  logReplayClose(); if (rec.on) recordStop(); replayClose(); if (editMode) setEditMode(false); if (worldEditOn()) worldEditSet(false);
+  logReplayClose(); if (rec.on) recordStop(); replayClose(); if (editMode) setEditMode(false); worldTabSet(false);
   const C = E.C || DL_NOPANEL;
   Object.assign(logReplay, { E, t: 0, play: true, ended: false, i: -1, drone: fleet.selected, shown: {},
     kept: { q: S.q.slice(), p: S.p.slice(), v: S.v.slice(), w: S.w.slice(), t: S.t, crashed: S.crashed, trail: trail.slice(), running, act: new Map([...act].map(([k, a]) => [k, { ...a }])) },

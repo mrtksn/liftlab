@@ -1,6 +1,6 @@
 'use strict';
 // The FC lab in LiftLab (docs/fc-runtime.md): fc-ide.html as a view of its own under LiftLab's top bar (the View tabs:
-// Simulator, FC lab), its project the design's program. The simulator carries on behind it.
+// Simulator, FC lab, World editor), its project the design's program. The simulator carries on behind it.
 // To the lab, LiftLab's simulator is one more remote, beside the drone: it hears the simulator's runtime as it would
 // the ESP32's (lab_tap.h's records: RT_TEL, RT_LOG, its words as EVENTs), and its knobs, Stop and Run go to the
 // simulator's runtime (software.js). Saving in the lab makes the project the design's software (setSoftware).
@@ -59,11 +59,14 @@ function labSend(b) {
 }
 // A bridge can be reachable without a flight controller reporting through it.
 function labSourceChanged(){
+  const world=$('#viewWorld');   // (connected, the view and the selection are the real drone's)
+  if(world&&world.disabled!==!!DL.ws){world.disabled=!!DL.ws;world.dataset.title||=world.title;world.title=DL.ws?'Disconnect the real drone to edit the world':world.dataset.title;}
   const badge=$('#droneSource');
   if(!badge)return;
   const connected=droneOn(),last=Math.max(DL.telT,DL.flightT),fresh=connected&&last>0&&dlNow()-last<dlFresh();
   const text=!LAB.id?'No drone':fresh?'Hardware · live':connected&&dlAsleep()?'Hardware · asleep':connected?'Hardware · awaiting telemetry':DL.ws?'Connecting…':'Simulated';
   if(badge.textContent!==text)badge.textContent=text;
+  badge.hidden=!LAB.id;   // (the list beside it says that none is selected)
   badge.dataset.source=fresh?'live':DL.ws?'waiting':'sim';
   $('#droneSelect').disabled=!!DL.ws;
   if(LAB.hardware!==connected){
@@ -98,6 +101,7 @@ function mountLab(at){
   LAB.box.replaceChildren(frame);
 }
 function openFcLab(at) {
+  if (!worldTabSet(false)) return;
   if (!LAB.box) {
     LAB.box=el('div',{class:'fclab-overlay',id:'fcLabOverlay',role:'region','aria-label':'FC lab'});
     document.body.append(LAB.box);
@@ -113,7 +117,7 @@ function openFcLab(at) {
     ide?.aiAgain();
   }
   brt.tap=[];brt.piTap=[];LAB.R=null;
-  document.body.classList.add('fclab-open');labPlace();labTabs();
+  document.body.classList.add('fclab-open');labPlace();viewTabs();
   clearInterval(LAB.timer);LAB.timer=setInterval(labPump,50);
   LAB.frame?.focus();
 }
@@ -122,19 +126,23 @@ function closeFcLab() {
   LAB.box.hidden = true; document.body.classList.remove('fclab-open');
   if (typeof agentShowIn === 'function') agentShowIn(null);   // (the chat back in LiftLab's AI tab)
   clearInterval(LAB.timer); brt.tap = null; brt.piTap = null;
-  labTabs();
+  viewTabs();
 }
 // Under the top bar, however tall it is now (it wraps on narrow windows)
 function labPlace() { const bar = document.getElementById('topBar'); if (LAB.box && bar) LAB.box.style.setProperty('--fclab-top', Math.round(bar.getBoundingClientRect().bottom) + 'px'); }
 // The View tabs: which is shown; this browser opens on the one it was left on
-function labTabs() {
-  const on = labOpen(), sim = document.getElementById('viewSim'), lab = document.getElementById('viewLab');
-  sim?.setAttribute('aria-pressed', String(!on)); lab?.setAttribute('aria-pressed', String(on));
-  try { localStorage.setItem('dfb.view', on ? 'lab' : 'sim'); } catch (e) {}
+function viewTabs() {
+  const on = labOpen() ? 'lab' : worldTabOn() ? 'world' : 'sim';
+  for (const [id, view] of [['viewSim', 'sim'], ['viewLab', 'lab'], ['viewWorld', 'world']]) document.getElementById(id)?.setAttribute('aria-pressed', String(view === on));
+  try { localStorage.setItem('dfb.view', on); } catch (e) {}
 }
-document.getElementById('viewSim')?.addEventListener('click', () => { if (labOpen()) closeFcLab(); });
+document.getElementById('viewSim')?.addEventListener('click', () => { if (labOpen()) closeFcLab(); worldTabSet(false); });
 document.getElementById('viewLab')?.addEventListener('click', () => { if (!labOpen()) openFcLab(); });
-try { if (localStorage.getItem('dfb.view') === 'lab') window.addEventListener('load', () => { if (!labOpen()) openFcLab(); }, { once: true }); } catch (e) {}
+document.getElementById('viewWorld')?.addEventListener('click', () => worldTabSet(true));
+try {
+  const left = localStorage.getItem('dfb.view');
+  if (left === 'lab' || left === 'world') window.addEventListener('load', () => { if (left === 'world') worldTabSet(true); else if (!labOpen()) openFcLab(); }, { once: true });
+} catch (e) {}
 window.liftlabLab = {
   selectedId:()=>LAB.id,
   project() { const sw = softwareOf(); return sw ? sw.project : null; },

@@ -1,17 +1,59 @@
 'use strict';
-// Editing the world's objects: World settings → Edit objects. The simulation pauses (as in the drone's edit
-// mode) and the objects can be picked and moved with the same handles: arrows move along one axis, squares
+// The World editor: a tab beside Simulator and FC lab (the View tabs: fc-lab-host.js viewTabs). It has the 3D view
+// to itself, with the world's tools in place of the drone's: maps in the toolbar, objects and environment in the panel.
+// The simulation pauses while you edit (as in the drone's edit mode); Run lets it carry on here, to try the wind, say,
+// with the objects held still, and leaving the tab carries on where it was.
+// The objects are picked and moved with the drone editor's handles: arrows move along one axis, squares
 // within a plane, and rings rotate about each world axis. Positions snap to 5 cm (50 cm in the
 // full-scale city) and turns to 5°; hold Shift for a tenth of that / 1°. New objects come from a 3D model
 // file (world-objects.js), which is made solid as it's placed. Turning an object, resizing it or changing its
 // detail makes it solid again; moving it just carries its solid shape along.
 
-const wedit = { on: false, sel: null, hover: null, wasRunning: false, changed: false, tool:"move",page:"Transform",showSolid:false, busy: false, say: '' };
-const worldEditOn = () => wedit.on;
+// tab: the World editor is open; drone: the one selected before, back when it closes; cams: where the camera was, there
+// and here; on: its objects can be edited (the tab is open and the simulation waits); section: the panel's page
+const wedit = { tab: false, drone: null, cams: {}, section: 'objects', on: false, sel: null, hover: null, wasRunning: false, changed: false, tool:"move",page:"Transform",showSolid:false, busy: false, say: '' };
+const worldEditOn = () => wedit.on, worldTabOn = () => wedit.tab;
+
+/* ───────── the tab ───────── */
+const camTake = () => ({ target: cam.target.clone(), pan: cam.pan.clone(), dist: cam.dist, az: cam.az, el: cam.el });
+const camPut = c => { cam.target.copy(c.target); cam.pan.copy(c.pan); cam.dist = c.dist; cam.az = c.az; cam.el = c.el; cam.anim = null; };
+const worldKey = () => [maps.current, terrain.kind, terrain.seed].join(':');
+// Opens or leaves it; false when it can't (fleetCanSelect says why). Leaving selects the drone it was opened with, or `drone`.
+function worldTabSet(on, drone = wedit.drone) {
+  if (on === wedit.tab) return true;
+  if (on) {
+    if (!fleet.ready) return false;
+    const from = fleet.selected?.id || null, sim = camTake();
+    wedit.tab = true;   // (the page without a drone is the editor's, from its first frame)
+    if (!fleetSelect(null)) { wedit.tab = false; fleetSelectionUi(); return false; }
+    if (labOpen()) closeFcLab();
+    wedit.drone = from; wedit.cams.sim = sim;
+    fleetSelectionUi(); worldEditSet(true);
+    const one = worldObjects.list.length === 1 && worldObjects.list[0], seen = wedit.cams.world;
+    if (one) worldEditSelect(one.id);
+    if (seen && seen.of === worldKey()) camPut(seen); else if (one) worldEditLookAt(one);   // (a world seen before: as it was left)
+  } else {
+    if (wedit.busy || partImport.active) return false;
+    worldEditSet(false);
+    wedit.cams.world = { ...camTake(), of: worldKey() };
+    wedit.tab = false; wedit.drone = null;
+    if (!drone || !fleetSelect(drone)) fleetRenderSelector();
+    if (wedit.cams.sim) camPut(wedit.cams.sim);
+  }
+  viewTabs(); fleetSave();
+  return true;
+}
+function worldPage(section) {
+  if (worldMotionEditor.id) return;
+  wedit.section = section;
+  for (const b of document.querySelectorAll('[data-world-page]')) b.setAttribute('aria-pressed', String(b.dataset.worldPage === section));
+  $('#worldPageObjects').hidden = section !== 'objects'; $('#worldPageEnvironment').hidden = section === 'objects';
+  $('#worldEditBar').hidden = !wedit.on || section !== 'objects';
+}
+for (const b of document.querySelectorAll('[data-world-page]')) b.onclick = () => worldPage(b.dataset.worldPage);
 
 function worldEditSet(on) {
-  if (on === wedit.on) return;
-  if (on && (typeof fleet === 'undefined' || !fleet.ready || fleet.selected)) return;
+  if (on === wedit.on || (on && !wedit.tab)) return;
   worldMotionClose();
   wedit.on = on;
   if(on)wedit.tool='move';
@@ -24,11 +66,11 @@ function worldEditSet(on) {
   }
   renderRun();
   $('.view').classList.toggle('editing', on);
-  $('#worldEditBar').hidden = !on;
-  $('#worldPanel').classList.toggle('editing-objects', on);
-  if (on && worldCollapsed) { worldCollapsed = false; worldPanelRender(); }
+  worldPage(wedit.section);
   worldEditRender(); worldEditMsg();worldMotionControls();
 }
+// Pause, pressed in the editor: editing again, and it stays paused after the editor too
+function worldEditPause() { worldEditSet(true); wedit.wasRunning = false; }
 // Drones the objects were moved onto start again (at their targets, or at the start point if that's blocked too).
 function worldEditClearDrones() {
   for (const d of fleet.drones) withDrone(d, () => { if (terrainNear(S.p, cReach + 0.05).some(b => b.obj != null)) resetSim(); });
@@ -36,6 +78,7 @@ function worldEditClearDrones() {
 function worldEditSelect(id) {
   if(id!==wedit.sel){wedit.page="Transform";wedit.showSolid=false;worldMotionClose();wedit.boxIndex=undefined;}
   wedit.hover=null;wedit.sel = id;
+  if(id&&wedit.section!=='objects')worldPage('objects');   // (picked in the view: its settings)
   if(!worldObj(id)?.base)wedit.tool='move';
   worldObjShowSolid(wedit.showSolid ? worldObj(id) : null);
   worldEditRender(); worldEditMsg();
@@ -64,7 +107,7 @@ window.addEventListener('keydown',e=>{
 },true);
 const moveStep = fine => (bigWorld() ? 0.5 : 0.05) / (fine ? 10 : 1);
 
-/* ───────── the panel: World settings → Objects ───────── */
+/* ───────── the panel: Objects ───────── */
 // Generated scenery becomes a saved object only when selected. Keep one
 // picker and one selection regardless of how the geometry was created.
 function worldObjectPicker(){
@@ -117,12 +160,12 @@ function worldEditRender() {
     button.setAttribute('aria-pressed',String(wedit.tool===button.dataset.tool));
     button.disabled=!!worldMotionEditor.id||!!(selected&&!selected.base&&button.dataset.tool!=='move');
   }
-  $('#worldEditDone').disabled=!!wedit.busy;
+  for(const id of ['viewSim','viewLab'])$('#'+id).disabled=wedit.tab&&!!wedit.busy;   // (a model being read stays with its editor)
   $('#worldObjCount').textContent = n ? String(n) : '';
   if (!wedit.on) {
     box.replaceChildren(
-      el('p',{class:'hint',text:n?'Select, move or resize objects in the world editor.':'Add a box, import a model or choose an object from the library.'}),
-      UI.button({ class: 'btn', id: 'worldObjEdit', title: 'Pause and edit the objects: import models, move and turn them', onclick: () => worldEditSet(true) }, 'World editor'));
+      el('p',{class:'hint',text:'The simulation is running, so objects stay where they are.'}),
+      UI.button({ class: 'btn', id: 'worldObjEdit', title: 'Pause the simulation (K) and edit the objects', onclick: worldEditPause }, 'Pause and edit'));
     return;
   }
   if(worldMotionEditor.id===wedit.sel&&worldObj(wedit.sel)){box.replaceChildren(worldObjFields(worldObj(wedit.sel)));return;}
@@ -521,16 +564,6 @@ function worldEditView() {
 window.addEventListener('keydown', e => {
   if (!wedit.on || partImport.active || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
   if (e.code === 'Escape'&&worldMotionEditor.id){worldMotionClose();worldEditRender();e.preventDefault();return;}
-  if (e.code === 'Escape') { if (wedit.sel) worldEditSelect(null); else worldEditSet(false); e.preventDefault(); }
+  if (e.code === 'Escape' && wedit.sel) { worldEditSelect(null); e.preventDefault(); }
 });
-$('#openWorldEditor').addEventListener('click',()=>{
-  if(!fleetSelect(null))return;
-  worldEditSet(true);
-  if(!wedit.on)return;
-  if(worldObjects.list.length===1){
-    const o=worldObjects.list[0];worldEditSelect(o.id);worldEditLookAt(o);
-  }
-  $('#worldObjBody').scrollIntoView({block:'nearest'});
-});
-$('#worldEditDone').addEventListener('click', () => worldEditSet(false));
 worldEditRender();

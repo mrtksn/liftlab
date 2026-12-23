@@ -25,7 +25,7 @@ dynamic replanning.
 
 Snapshots, height selection and routes stay with
 the drone while switching in this session. Reloading the page clears them. Room Survey capture and adding
-geometry to the shared scene are available from World → New.
+geometry to the shared scene are available from World editor → New.
 
 With the drone hovering at its height (not still climbing), choose **Use World**, then **Start at drone**, pick B and press
 **Follow in simulator**. The orange ring tracks the drone. **Stop route** cancels following. Switching drones,

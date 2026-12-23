@@ -611,7 +611,7 @@ function viewOverlayFrame(node) {
 }
 function updateCamera() {
   stepCamAnim();
-  const importFrame = (typeof partImportFrame === 'function' ? partImportFrame() : null)||(typeof worldEditOn==='function'&&worldEditOn()?viewOverlayFrame($('#worldPanel')):null), dist = cam.dist * (importFrame?.scale || 1);
+  const importFrame = (typeof partImportFrame === 'function' ? partImportFrame() : null)||(typeof worldTabOn==='function'&&worldTabOn()?viewOverlayFrame($('#worldPanel')):null), dist = cam.dist * (importFrame?.scale || 1);
   const ce = Math.cos(cam.el);
   if (camera.isOrthographicCamera) {   // frame what the perspective camera shows at the orbit's centre
     const h = dist * Math.tan(perspCam.fov * D2R / 2), w = h * perspCam.aspect;

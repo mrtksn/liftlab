@@ -2,7 +2,7 @@
 
 Walk a room with the camera and it becomes a 3D map, and from that a World to fly in.
 
-Open **Room Survey.command** on the Mac: it starts the survey server, which drives the camera and does the processing. The page is the same in LiftLab (**World → New → Room Survey…**) and on its own at http://127.0.0.1:8779.
+Open **Room Survey.command** on the Mac: it starts the survey server, which drives the camera and does the processing. The page is the same in LiftLab (**World editor → New → Room Survey…**) and on its own at http://127.0.0.1:8779.
 
 | Screen | For |
 | --- | --- |
@@ -161,7 +161,7 @@ The HCJ six-pin TOF250 probe uses the Pi Zero header I²C bus 1, with SDA on phy
 
 ## LiftLab integration
 
-In LiftLab, **World → New → Room Survey…** opens this page in a window of its own (`js/room-survey.js`). LiftLab serves the page itself (`survey/index.html`, from its site or a local server) and names the companion, this server, with `?companion=http://127.0.0.1:8779`; **Setup → Survey server** changes the address or opens the page in a tab. Every request the page makes goes to that address (`api.js`). Opened from the server itself, the page uses its own address. While the server isn't running the page says how to start it, and carries on by itself once it is.
+In LiftLab, **World editor → New → Room Survey…** opens this page in a window of its own (`js/room-survey.js`). LiftLab serves the page itself (`survey/index.html`, from its site or a local server) and names the companion, this server, with `?companion=http://127.0.0.1:8779`; **Setup → Survey server** changes the address or opens the page in a tab. Every request the page makes goes to that address (`api.js`). Opened from the server itself, the page uses its own address. While the server isn't running the page says how to start it, and carries on by itself once it is.
 
 The window and the page talk in messages, both ways only between this page and its own frame: the page says it is there (`liftlab-survey-ready`: its bar replaces the window's), asks to close, and sends a room (`liftlab-survey-scene`); LiftLab passes on Esc (`liftlab-survey-back`), opens a part of Setup (`liftlab-survey-setup`), and says when the room's world exists (`liftlab-survey-made`).
 

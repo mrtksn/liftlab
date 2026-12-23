@@ -185,7 +185,7 @@ async function mapImport(file) {
     try { await mapDbDo('readwrite', s => s.put(m)); maps.list.unshift(m); }
     catch (e) { saved = false; }
     const kept=await mapApply(m, saved ? m.id : null);
-    mapSay(`Imported “${m.name}”. ` + (saved ? 'Saved in this browser and available in the World selector.' : 'This browser could not save the map; keep the imported file.') + mapModelNote(m) + (kept?'':' Original model or sound files could not be kept separately for reload; keep the saved or exported map.'));
+    mapSay(`Imported “${m.name}”. ` + (saved ? 'Saved in this browser and available in the World list.' : 'This browser could not save the map; keep the imported file.') + mapModelNote(m) + (kept?'':' Original model or sound files could not be kept separately for reload; keep the saved or exported map.'));
   });
 }
 $('#mapSave').addEventListener('click', mapSave);
@@ -225,7 +225,7 @@ async function createWorld(label,objects=[],files=[]) {
       world:{...snapshot,map:{kind:'open',seed:1},objects}};
     await mapDbDo('readwrite',s=>s.put(m));
     maps.list.unshift(m);
-    if(fleet.selected && !fleetSelect(null)) throw Error('World saved. Select it when the current edit ends.');
+    if(!worldTabSet(true)) throw Error('World saved. Select it when the current edit ends.');
     await mapApply(m,m.id);
     if(objects.length){
       const room=worldObj(objects[0].id);

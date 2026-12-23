@@ -588,15 +588,18 @@ button.tile:focus-visible{outline-offset:calc(-1 * var(--focus-width))}
 html.phone .bar:not(.open){flex-wrap:nowrap;align-items:center;gap:var(--space-6)}
 html.phone .bar:not(.open) .brand,html.phone .bar:not(.open) .hgroup > .lbl{display:none}
 html.phone .bar:not(.open) .hgroup,html.phone .bar:not(.open) .hrow{display:contents}
-html.phone .bar:not(.open) #resetBtn,html.phone .bar:not(.open) #speedSeg,html.phone .bar:not(.open) #terrainSel,html.phone .bar:not(.open) #terrainNew,html.phone .bar:not(.open) #worldView,html.phone .bar:not(.open) #fleetReset{display:none}
+html.phone .bar:not(.open) :is(#resetBtn,#speedSeg,.world-tool),html.phone .app:not(.world-editor) .bar:not(.open) #terrainSel{display:none}
+html.phone .world-editor .bar:not(.open) #terrainSel{flex:1;min-width:0;max-width:none}
 html.phone .bar:not(.open) #presetSlot{flex:1;min-width:0;display:flex}
 html.phone .bar:not(.open) #presetSlot .mb-btn{width:100%;justify-content:space-between}
 html.phone .bar:not(.open) #presetSlot .mb-btn{min-width:0}
 html.phone .bar:not(.open) #droneSelect{flex:1;min-width:0;width:0}
 html.phone .bar:not(.open) #droneRemove,html.phone .bar:not(.open) #designShare{display:none}
 html.phone #hdrMore{display:inline-flex;order:9;flex:none}
-html.phone .bar.open #hdrMore{position:absolute;right:12px;top:10px}
-html.phone .bar.open{position:relative}
+/* (open: it ends the Simulation row, clear of the tabs) */
+html.phone .bar.open .shared-header{order:-2}
+html.phone .bar.open .hgroup[aria-labelledby=grpSim]{order:-1;flex:1 0 calc(100% - 60px)}
+html.phone .bar.open #hdrMore{order:0}
 html.phone #tKeys,html.phone .hdr-stop kbd{display:none!important}
 html.phone .show-wrap .show-menu{position:fixed;left:8px;right:8px;bottom:8px;top:auto;width:auto;max-height:65vh;overflow:auto;z-index:60}
 html.phone #tKeys,html.phone #kbdHint,html.phone .pk kbd,html.phone .pilot-acts kbd,html.phone .pilot-mid > .seg,html.phone [data-act="hold"]{display:none!important}
@@ -803,25 +806,19 @@ html.phone .install-dlg{width:100vw;max-width:100vw;max-height:100dvh;height:100
 html.phone .survey-dlg{width:100vw;height:100dvh;margin:0;border-radius:0}
 @media (max-width:700px){.live-bar{width:calc(100% - 24px);min-width:0;top:84px}.drone-card{left:12px;right:auto}}
 
-/* World view uses the whole canvas; settings are a small collapsible overlay. */
+/* No drone selected: the 3D view has the whole width. */
 .work.world-view{grid-template-columns:minmax(0,1fr)}
-.world-view .pilot,.world-view #tEdit,.world-view #tFollow,.world-view #tChase,.world-view #designShare,.world-view #resetBtn,
+.world-view .pilot,.world-view #tEdit,.world-view #tFollow,.world-view #tChase,.world-view #designShare,
 .world-view #droneRemove,
 .world-view #hudPos,.world-view #hudCmd,.world-view #hudTq,.world-view #hudWing{display:none!important}
-/* Shared in-view properties panel: World settings and imported drone objects. */
+/* The panel over the 3D view: the World editor's, and an imported model's. */
 .view-overlay{position:absolute;right:12px;top:150px;max-height:calc(100% - 164px);width:min(320px,calc(100% - 24px));z-index:25;display:flex;flex-direction:column}
 .solid-shape-controls{display:flex;flex-direction:column;gap:var(--space-6)}
-.world-toggle{flex-shrink:0;display:flex;justify-content:space-between;width:100%;border:0;background:transparent;text-align:left}
-#worldSettingsBody{overflow:auto;min-height:0;overscroll-behavior:contain}
 .world-panel .sec{padding:var(--space-12)}
 .world-panel .hrow select{min-width:0;flex:1}
-.world-panel:has(#worldSettingsBody[hidden]){width:auto}
-.world-panel.editing-objects{border-color:var(--accent)}
-.world-panel.editing-objects #worldSettingsBody>.sec:not(.world-objs):not(.world-maps){display:none}
-.map-save{flex-wrap:wrap}
-.map-save input{flex:1;min-width:100px;width:150px}
-.map-actions{flex-wrap:wrap;margin-top:var(--space-8)}
-.map-say{font-size:var(--text-sm);color:var(--muted);margin:var(--space-8) 0 0}
+.map-save{flex-wrap:nowrap}
+.map-save input{width:170px;min-width:0}
+.map-say{flex:none;font-size:var(--text-sm);color:var(--muted);margin:0;padding:var(--space-8) var(--space-12);border-top:1px solid var(--line)}
 .map-say:empty{display:none}
 #terrainSel{max-width:190px}
 .world-objs .world-obj-body{display:flex;flex-direction:column;gap:var(--space-8)}
@@ -992,7 +989,7 @@ html.phone .part-import-panel,html.phone .world-panel.animation-panel{position:f
 .object-library-list{display:flex;flex-direction:column;gap:var(--space-12)}
 .object-library-entry{padding:var(--space-12);border:1px solid var(--line);border-radius:var(--radius-control)}
 .object-library-entry .hrow{flex-wrap:wrap}
-.work.part-importing #worldPanel,.work.part-importing #worldEditBar{display:none}
+.work.part-importing #worldPanel{display:none}
 .part-import-action{display:flex;flex-wrap:wrap;gap:var(--space-8)}
 
 /* Animation edits reuse world properties, numeric sliders and the in-view panel. */
@@ -1006,7 +1003,7 @@ html.phone .part-import-panel,html.phone .world-panel.animation-panel{position:f
 .view:has(.pilot:not([hidden])) .world-motion-controls{bottom:210px}
 .world-motion-summary .hint{margin:var(--space-4) 0}
 .world-panel.animation-panel{bottom:12px;min-height:0}
-.world-panel.animation-panel .world-maps,.world-panel.animation-panel #worldObjSec>h2{display:none}
+.world-panel.animation-panel .we-pages{display:none}
 .world-panel.animation-panel .world-obj-fields{border:0;padding-top:0}
 .world-panel.animation-panel .world-motion-editor{border:0;padding-top:0}
 
@@ -1259,24 +1256,24 @@ body.fclab-open{overflow:hidden}
 #paneNavigation select {max-width:100%}
 #routeCanvas {display:block;margin:var(--space-8) 0;border-radius:var(--radius-card)}
 
-/* World workspace. Keep tools reachable while the scene and inspector scroll. */
-.view:has(.editing-objects) :is(.hud-tl,#liveBar),
-.editing-objects #worldSettingsToggle{display:none!important}
-.world-panel.editing-objects{left:12px;right:auto;top:12px;bottom:12px;max-height:none;width:min(342px,34%);border-color:var(--line);overflow:hidden}
-#worldEditBar{padding:var(--space-12);border-bottom:1px solid var(--line);flex:none}
-.we-heading,.we-tools,.we-add,.we-tabs{display:flex;align-items:center;gap:var(--space-5)}
-.we-heading{justify-content:space-between;font-size:var(--text-xl);margin-bottom:var(--space-10)}
+/* The World editor (world-edit.js worldTabSet): the same bar and 3D view with the world's tools in them. What acts on a
+   drone is away, and the panel's head stays while its page scrolls. */
+.app:not(.world-editor) .world-tool,
+.world-editor :is(.shared-drone,.hgroup[aria-labelledby=grpDrone],.hud-tl,#liveBar){display:none!important}
+.world-editor .view.editing{box-shadow:none}
+.world-panel{left:12px;right:auto;top:12px;bottom:12px;max-height:none;width:min(342px,34%);border-color:var(--line);overflow:hidden}
+.we-head{flex:none;display:grid;gap:var(--space-10);padding:var(--space-12);border-bottom:1px solid var(--line)}
+.we-pages button{padding-block:var(--space-6)}
+.we-pages small{font-family:var(--f-mono);font-size:var(--text-xs);opacity:.7}
+.we-page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.we-tools,.we-add,.we-tabs{display:flex;align-items:center;gap:var(--space-5)}
 .we-tools button,.we-add .btn,.we-tabs button{flex:1;min-width:0}
 .we-tools button{font:inherit;font-size:var(--text-label);padding:var(--space-7) var(--space-2);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-control);cursor:pointer}
 .we-tools button:disabled{opacity:.48;cursor:default}
 .we-tools button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .we-tools kbd{font-size:var(--text-2xs);opacity:.75}
 #worldEditMsg{display:block;margin-top:var(--space-7);color:var(--muted);font-size:var(--text-sm);line-height:1.35}
-.editing-objects #worldSettingsBody{display:flex;flex-direction:column}
-.editing-objects #worldSettingsBody>.sec{flex:none}
-.editing-objects .world-maps{order:2;border-top:1px solid var(--line)}
-.editing-objects .world-maps>.hint{display:none}
-.editing-objects .world-obj-fields{gap:var(--space-10);padding-top:var(--space-12)}
+.world-panel .world-obj-fields{gap:var(--space-10);padding-top:var(--space-12)}
 .we-transform{display:grid;gap:var(--space-7)}
 .we-transform[hidden]{display:none}
 .we-transform .world-obj-ctl{flex-wrap:nowrap}
@@ -1286,13 +1283,12 @@ body.fclab-open{overflow:hidden}
 .we-axes b:nth-child(1){color:var(--ax-x)}
 .we-axes b:nth-child(2){color:var(--ax-y)}
 .we-axes b:nth-child(3){color:var(--ax-z)}
-.editing-objects .world-obj-acts{border-top:1px solid var(--line);padding-top:var(--space-9)}
-.editing-objects .we-add .btn{padding:var(--space-6) var(--space-3);font-size:var(--text-label)}
-@media(max-width:1000px){.we-tools kbd{display:none}.world-panel.editing-objects{width:min(310px,40%)}}
+.world-panel .world-obj-acts{border-top:1px solid var(--line);padding-top:var(--space-9)}
+.world-panel .we-add .btn{padding:var(--space-6) var(--space-3);font-size:var(--text-label)}
+@media(max-width:1000px){.we-tools kbd{display:none}.world-panel{width:min(310px,40%)}}
 @media(max-width:740px){
-  .world-panel.editing-objects{top:auto;left:6px;bottom:6px;width:calc(100% - 12px);max-height:46%}
-  #worldEditBar{padding:var(--space-6) var(--space-9)}
-  .we-heading{margin-bottom:var(--space-4)}
+  .world-panel{top:auto;left:6px;bottom:6px;width:calc(100% - 12px);max-height:46%}
+  .we-head{padding:var(--space-6) var(--space-9);gap:var(--space-6)}
   #worldEditMsg{display:none}
 }
 
@@ -1312,9 +1308,12 @@ html.phone #topBar.bar:not(.open){flex-wrap:wrap}
 body.fclab-open #topBar{display:flex}
 body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .lab-empty{padding:2rem;text-align:center;color:var(--muted)}
+@media(max-width:1100px){
+  .shared-header .app-build{display:none}   /* (the Console has it too) */
+  .map-save input{width:120px}
+}
 @media(max-width:760px){
   #topBar .shared-header{gap:var(--space-6)}
-  .shared-header .app-build{display:none}
   .shared-drone{order:1;width:100%}
   .shared-drone label{display:none}
   #topBar .shared-drone #droneSelect{max-width:none;flex-basis:85px}
@@ -1323,8 +1322,8 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .we-picker input{width:100%;min-width:0}
 .we-picker select{width:0;text-overflow:ellipsis}
 .we-tools [data-tool=move]{flex:1.6}
-.editing-objects .we-add #createWorldBox{order:-1}
-.editing-objects .world-obj-acts #worldObjRemove{margin-left:auto}
+.world-panel .we-add #createWorldBox{order:-1}
+.world-panel .world-obj-acts #worldObjRemove{margin-left:auto}
 .cable-callout,.cable-callout svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;color:var(--cable)}
 .cable-callout section{position:absolute;top:0;left:0;display:grid;gap:var(--space-4);width:min(245px,55%);box-sizing:border-box;padding:var(--space-9) var(--space-12);border:1px solid var(--cable);border-left-width:4px;border-radius:var(--radius-control);box-shadow:var(--shadow-pop);background:var(--panel);color:var(--ink);font-size:var(--text-label);line-height:1.35;overflow-wrap:anywhere}
 .cable-callout span{color:var(--ink-2)}

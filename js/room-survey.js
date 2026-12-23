@@ -19,9 +19,8 @@ async function surveyToWorld(data, made) {
     const room = surveyModel(data);
     $("#surveyDlg").close();
     $("#newWorldDlg").close();
-    if (fleet.selected && !fleetSelect(null)) throw Error('Finish what the selected drone is doing, then send it again.');
-    worldEditSet(true);
-    if (!worldEditOn()) throw Error('The World editor can\'t open now (a live drone or another edit is active).');
+    if (!worldTabSet(true)) throw Error('The World editor can\'t open now: disconnect the real drone, or finish the edit or AI task that is open, then send it again.');
+    worldEditSet(true);   // (open already, with the simulation running)
     $('#surveyDlg')?.close();
     const file = { name: room.name + '.obj', arrayBuffer: async () => new TextEncoder().encode(room.obj).buffer };
     const parts = [[room.triangles, 'triangle'], [room.points, 'point'], [room.paths, 'path']].filter(([n]) => n)

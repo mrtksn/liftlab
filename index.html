@@ -7,7 +7,7 @@
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=b5dedfd219">
+<link rel="stylesheet" href="css/style.css?v=cda193c457">
 <link rel="stylesheet" href="css/pages/app-console.css?v=eac170e314">
 <script src="js/app-console.js?v=9eecc56944"></script>
 <script src="js/freeze-log.js?v=5ca65d5b9f"></script>
@@ -17,9 +17,9 @@
   <header class="bar" id="topBar">
     <div class="shared-header">
     <div class="brand">
-      <div class="brand-title"><h1 aria-label="LiftLab"><svg class="ui-logo" viewBox="0 0 857 211" aria-hidden="true"><path fill-rule="evenodd" d="M0 207V15A15 15 0 0 1 15 0H35V175H120V207ZM146 207V67A15 15 0 0 1 161 52H181V207ZM146 35V15A15 15 0 0 1 161 0H181V35ZM220 207V83H198V67A15 15 0 0 1 213 52H220V47C220 16 237 0 268 0H293V31H273C260 31 255 36 255 48V52H316V25A15 15 0 0 1 331 10H351V52H388V83H351V154C351 170 357 176 371 176H388V207H365C332 207 316 191 316 158V83H255V207ZM414 207V15A15 15 0 0 1 429 0H449V175H534V207ZM555 91C563 62 587 47 619 47C663 47 685 67 685 109V207H655V187C643 203 626 211 602 211C569 211 549 192 549 163C549 135 567 121 600 114C617 110 633 108 652 105C651 87 640 79 620 79C607 79 599 82 592 89C586 95 580 98 573 96ZM652 133C635 136 621 138 609 141C591 145 583 152 583 163C583 176 592 184 609 184C635 184 652 167 652 143ZM712 207V15A15 15 0 0 1 727 0H747V61C757 52 770 47 786 47C830 47 857 83 857 129C857 175 830 211 786 211C769 211 756 206 743 194V207ZM782 79C756 79 743 98 743 129C743 160 756 180 782 180C807 180 822 160 822 129C822 98 807 79 782 79Z"/></svg></h1><small class="app-build" data-liftlab-build>Build b3da83cdda</small>
+      <div class="brand-title"><h1 aria-label="LiftLab"><svg class="ui-logo" viewBox="0 0 857 211" aria-hidden="true"><path fill-rule="evenodd" d="M0 207V15A15 15 0 0 1 15 0H35V175H120V207ZM146 207V67A15 15 0 0 1 161 52H181V207ZM146 35V15A15 15 0 0 1 161 0H181V35ZM220 207V83H198V67A15 15 0 0 1 213 52H220V47C220 16 237 0 268 0H293V31H273C260 31 255 36 255 48V52H316V25A15 15 0 0 1 331 10H351V52H388V83H351V154C351 170 357 176 371 176H388V207H365C332 207 316 191 316 158V83H255V207ZM414 207V15A15 15 0 0 1 429 0H449V175H534V207ZM555 91C563 62 587 47 619 47C663 47 685 67 685 109V207H655V187C643 203 626 211 602 211C569 211 549 192 549 163C549 135 567 121 600 114C617 110 633 108 652 105C651 87 640 79 620 79C607 79 599 82 592 89C586 95 580 98 573 96ZM652 133C635 136 621 138 609 141C591 145 583 152 583 163C583 176 592 184 609 184C635 184 652 167 652 143ZM712 207V15A15 15 0 0 1 727 0H747V61C757 52 770 47 786 47C830 47 857 83 857 129C857 175 830 211 786 211C769 211 756 206 743 194V207ZM782 79C756 79 743 98 743 129C743 160 756 180 782 180C807 180 822 160 822 129C822 98 807 79 782 79Z"/></svg></h1><small class="app-build" data-liftlab-build>Build aad3df05b8</small>
         <div class="seg seg-text view-tabs" role="group" aria-label="View">
-          <button type="button" id="viewSim" aria-pressed="true" title="The simulator: the 3D view, the drone and its panels">Simulator</button><button type="button" id="viewLab" aria-pressed="false" title="The FC lab: the design's program, to edit, send and run (the simulator carries on behind it)">FC lab</button>
+          <button type="button" id="viewSim" aria-pressed="true" title="The simulator: the 3D view, the drone and its panels">Simulator</button><button type="button" id="viewLab" aria-pressed="false" title="The FC lab: the design's program, to edit, send and run (the simulator carries on behind it)">FC lab</button><button type="button" id="viewWorld" aria-pressed="false" title="The world editor: its objects, wind and air, and your saved maps">World editor</button>
         </div>
       </div>
     </div>
@@ -36,7 +36,7 @@
       <!-- on every screen: software-ui.js hdrStop -->
       <button class="btn hdr-stop" id="hdrStop" type="button" title="Every motor stops now, in flight too, whatever the program says: the drone while it's connected, else the simulator (and the FC lab's bench). Run starts them again.">Stop motors <kbd>Esc</kbd></button>
     </div>
-    <button class="btn icon hdr-more" id="hdrMore" type="button" aria-expanded="false" aria-controls="topBar" aria-label="More controls" title="More: the world, reset, the start and the speed"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg></button>
+    <button class="btn icon hdr-more" id="hdrMore" type="button" aria-expanded="false" aria-controls="topBar" aria-label="More controls" title="More: reset, the speed and the world"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg></button>
     <div class="hgroup" role="group" aria-labelledby="grpSim">
       <span class="lbl" id="grpSim">Simulation</span>
       <div class="hrow">
@@ -44,7 +44,7 @@
           <svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="1"/><rect x="9.5" y="2.5" width="3" height="11" rx="1"/></svg>
           <svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.6v10.8a.6.6 0 0 0 .9.5l8.3-5.4a.6.6 0 0 0 0-1L5.4 2.1a.6.6 0 0 0-.9.5z"/></svg>
         </button>
-        <button class="btn icon" id="resetBtn" type="button" aria-label="Reset selected drone" title="Reset the selected drone (R); hold R to reset all drones">
+        <button class="btn icon" id="resetBtn" type="button" aria-label="Reset selected drone" title="Reset the selected drone (R). Hold to reset all drones">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 6.3A5 5 0 1 1 3 9.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M2.2 2.6v4.2h4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <div class="seg seg-speed" role="group" aria-label="Simulation speed" id="speedSeg">
@@ -71,23 +71,34 @@
           <option value="parkour">Parkour city</option>
           <option value="city">Full-scale city</option>
         </select>
-        <button class="btn" id="newWorld" type="button">New</button>
-        <button class="btn icon" id="terrainNew" type="button" aria-label="Build another city" title="Build another city">
+        <button class="btn world-tool" id="newWorld" type="button" title="An empty world, or a room from Room Survey">New</button>
+        <button class="btn icon world-tool" id="terrainNew" type="button" aria-label="Build another city" title="Build another city">
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5.4" cy="5.4" r="1.2"/><circle cx="10.6" cy="10.6" r="1.2"/><circle cx="8" cy="8" r="1.2"/></svg>
-        </button>
-        <button class="btn" id="openWorldEditor" type="button">Edit world</button>
-        <button class="btn" id="worldView" type="button" title="Deselect the drone and open world settings">Settings</button>
-        <button class="btn icon" id="fleetReset" type="button" aria-label="Reset all drones" title="Reset all drones (hold R)">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 6.3A5 5 0 1 1 3 9.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M2.2 2.6v4.2h4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
     </div>
-
+    <!-- the World editor's own tools (world-edit.js worldTabSet) -->
+    <div class="hgroup world-tool" role="group" aria-labelledby="grpMapSave">
+      <span class="lbl" id="grpMapSave">Save as</span>
+      <div class="hrow map-save">
+        <input type="text" id="mapName" maxlength="60" placeholder="Name this map" aria-label="Map name">
+        <button class="btn" id="mapSave" type="button" title="Keep the objects, environment and seeds in this browser. The same name updates the map; a new name makes another.">Save</button>
+      </div>
+    </div>
+    <div class="hgroup world-tool" role="group" aria-labelledby="grpMapFile">
+      <span class="lbl" id="grpMapFile">Map file</span>
+      <div class="hrow">
+        <button class="btn" id="mapImport" type="button" title="Open a map file, with its 3D models and sounds">Import…</button>
+        <button class="btn" id="mapExport" type="button" title="A file with the map, its 3D models and sounds. Drone designs aren't in it.">Export…</button>
+        <button class="btn" id="mapDelete" type="button" title="Delete this saved map from this browser" disabled>Delete</button>
+        <input type="file" id="mapFile" accept=".json,.liftlab-map" hidden>
+      </div>
+    </div>
   </header>
   <dialog id="appConsole" class="app-console-dialog ui-dialog" aria-labelledby="appConsoleTitle">
     <header class="app-console-tools">
       <h2 id="appConsoleTitle">Console</h2>
-      <small class="app-build" data-liftlab-build>Build b3da83cdda</small>
+      <small class="app-build" data-liftlab-build>Build aad3df05b8</small>
       <form method="dialog"><button class="btn" type="submit">Close</button></form>
     </header>
     <div class="app-console-tools">
@@ -195,36 +206,25 @@ nice -n 10 python3 pi_navigation.py</pre></div>
     <section class="view" aria-label="3D view">
       <div id="viewport"></div>
       <div id="droneHover" class="drone-hover" hidden></div>
-      <aside id="worldPanel" class="view-overlay ui-float world-panel" aria-label="World settings" hidden>
-        <div id="worldEditBar" hidden>
-          <div class="we-heading"><strong>World editor</strong><button class="btn primary" type="button" id="worldEditDone">Done</button></div>
-          <div class="we-tools" role="group" aria-label="Viewport tools">
-            <button type="button" data-tool="move" title="Move and rotate (W or E)">Move &amp; rotate <kbd>W</kbd></button>
-            <button type="button" data-tool="scale" title="Scale uniformly (R)">Scale <kbd>R</kbd></button>
-            <button type="button" id="worldFrame" title="Frame selection (F)">Frame <kbd>F</kbd></button>
+      <aside id="worldPanel" class="view-overlay ui-float world-panel" aria-label="World editor" hidden>
+        <div class="we-head">
+          <div class="seg seg-fill we-pages" role="group" aria-label="What to edit">
+            <button type="button" data-world-page="objects" aria-pressed="true">Objects <small id="worldObjCount"></small></button>
+            <button type="button" data-world-page="environment" aria-pressed="false">Environment</button>
           </div>
-          <span id="worldEditMsg" role="status"></span>
+          <div id="worldEditBar" hidden>
+            <div class="we-tools" role="group" aria-label="Viewport tools">
+              <button type="button" data-tool="move" title="Move and rotate (W or E)">Move &amp; rotate <kbd>W</kbd></button>
+              <button type="button" data-tool="scale" title="Scale uniformly (R)">Scale <kbd>R</kbd></button>
+              <button type="button" id="worldFrame" title="Frame selection (F)">Frame <kbd>F</kbd></button>
+            </div>
+            <span id="worldEditMsg" role="status"></span>
+          </div>
         </div>
-        <button class="btn world-toggle" id="worldSettingsToggle" type="button" aria-expanded="true" aria-controls="worldSettingsBody">World settings <span aria-hidden="true">▾</span></button>
-        <div id="worldSettingsBody">
-          <section class="sec"><button class="btn" id="worldDefaults" type="button" title="Restore the original map and environment settings">Reset world</button></section>
-          <section class="sec world-maps">
-            <h2>Maps</h2>
-            <p class="hint">Save the layout, objects, seeds and environment. Saved maps appear in the World selector above. Switching maps starts every flight again.</p>
-            <div class="hrow map-save">
-              <input type="text" id="mapName" maxlength="60" placeholder="Name this map" aria-label="Map name">
-              <button class="btn sm" id="mapSave" type="button" title="Save in this browser. Keep the current name to update it; use a new name to save another map.">Save map</button>
-            </div>
-            <div class="hrow map-actions">
-              <button class="btn sm" id="mapExport" type="button">Export map…</button>
-              <button class="btn sm" id="mapImport" type="button">Import map…</button>
-              <button class="btn sm" id="mapDelete" type="button" disabled>Delete saved map</button>
-              <input type="file" id="mapFile" accept=".json,.liftlab-map" hidden>
-            </div>
-            <p class="hint">Map files include available 3D models and textures. Drone designs stay in the simulation.</p>
-            <p class="map-say" id="mapSay" role="status"></p>
-          </section>
-          <section class="sec world-objs" id="worldObjSec"><h2>Objects <small id="worldObjCount"></small></h2><div class="world-obj-body" id="worldObjBody"></div></section>
+        <div class="we-page" id="worldPageObjects">
+          <section class="sec world-objs" id="worldObjSec"><div class="world-obj-body" id="worldObjBody"></div></section>
+        </div>
+        <div class="we-page" id="worldPageEnvironment" hidden>
           <section class="sec"><h2>Environment</h2><div class="sp" id="spFields"></div></section>
           <section class="sec"><h2>Fields</h2><div class="world-fields" id="worldFields"></div></section>
           <section class="sec seeds">
@@ -238,11 +238,13 @@ nice -n 10 python3 pi_navigation.py</pre></div>
               <input type="text" id="seedName" maxlength="60" placeholder="Name these seeds" aria-label="Name for the saved seeds">
               <button class="btn sm" id="seedSave" type="button" title="Keep these seeds with the map layout and environment, to come back to">Save seeds</button>
             </div>
-            <p class="hint" id="seedSnapsEmpty">Saved seed sets appear here. Use Save map above to include objects.</p>
+            <p class="hint" id="seedSnapsEmpty">Saved seed sets appear here. Save the map to keep its objects too.</p>
             <ul class="seed-snaps" id="seedSnaps"></ul>
             <p class="seed-say" id="seedSay" role="status"></p>
           </section>
+          <section class="sec"><button class="btn" id="worldDefaults" type="button" title="Restore the original map, environment and seeds">Reset world</button></section>
         </div>
+        <p class="map-say" id="mapSay" role="status"></p>
       </aside>
       <div class="hud hud-tl">
         <span class="hud-src" data-src="sim"></span>
@@ -652,14 +654,14 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/multibody.js?v=473540fe11"></script>
 <script src="js/cargo.js?v=e147b21c4b"></script>
 <script src="js/sensors.js?v=86deb89818"></script>
-<script src="js/world-fields.js?v=c2bafc6bdf"></script>
-<script src="js/sensor-models.js?v=c70d272037"></script>
+<script src="js/world-fields.js?v=edce75a9b6"></script>
+<script src="js/sensor-models.js?v=747c0e8731"></script>
 <script src="js/sensor-drivers.js?v=42643c66eb"></script>
 <script src="js/health.js?v=150b524db4"></script>
 <script src="js/design-stats.js?v=900c9535f9"></script>
-<script src="js/view3d.js?v=d0671f5a30"></script>
+<script src="js/view3d.js?v=8484477ade"></script>
 <script src="js/onboard-cam.js?v=4bfe1e0b9a"></script>
-<script src="js/pilot.js?v=69ac111fa5"></script>
+<script src="js/pilot.js?v=88cbef7f21"></script>
 <script src="js/computers-ui.js?v=3d995f501b"></script>
 <script src="js/type-library-ui.js?v=25c56f9b1a"></script>
 <script src="js/gyro-spectrum.js?v=42bdaafe99"></script>
@@ -668,11 +670,11 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/program-tuning.js?v=05d65a6fd0"></script>
 <script src="js/balance.js?v=b354e3f390"></script>
 <script src="js/flight-views.js?v=d3a43e4bab"></script>
-<script src="js/fc-lab-host.js?v=065ef7fe30"></script>
+<script src="js/fc-lab-host.js?v=d2c5b607a0"></script>
 <script src="js/bg-timer.js?v=5ad5a60b2c"></script>
 <script src="js/drone-link.js?v=aca0e54895"></script>
 <script src="js/telemetry-keep.js?v=f3a4b06e63"></script>
-<script src="js/ui.js?v=6e1f18f3d4"></script>
+<script src="js/ui.js?v=aa52b8493c"></script>
 <script src="js/place-ui.js?v=83c7cdc1cd"></script>
 <script src="js/cargo-ui.js?v=bda51bb6ff"></script>
 <script src="js/flight-physics-ui.js?v=25480d5eed"></script>
@@ -712,7 +714,7 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/drone-arm.js?v=56655d7367"></script>
 <script src="js/drone-press.js?v=afd8b759f4"></script>
 <script src="js/gs-ui.js?v=2cbe6a7141"></script>
-<script src="js/card-pins.js?v=ca76765f3a"></script>
+<script src="js/card-pins.js?v=96e38226bc"></script>
 <script src="js/agent.js?v=61470031f2"></script>
 <script src="js/agent-tools.js?v=24157d26d3"></script>
 <script src="js/agent-tools-more.js?v=8a3fd8bf59"></script>
@@ -724,9 +726,9 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/agent-ui.js?v=62ddc5511e"></script>
 <script src="js/audio.js?v=9deb375db6"></script>
 <script src="js/drone-context.js?v=d5b916789e"></script>
-<script src="js/fleet.js?v=1daf892752"></script>
+<script src="js/fleet.js?v=f5c525df61"></script>
 <script src="js/fleet-collisions.js?v=0f07b736ea"></script>
-<script src="js/room-survey.js?v=ea4b449e12"></script>
+<script src="js/room-survey.js?v=916febd462"></script>
 <script src="js/room-route.js?v=cb9e89040f"></script>
 <script src="js/fly-to.js?v=a3b2a72799"></script>
 <script src="js/floor-map-ui.js?v=1947255391"></script>
@@ -734,13 +736,13 @@ nice -n 10 python3 pi_navigation.py</pre></div>
 <script src="js/world-objects.js?v=afcc2b41b9"></script>
 <script src="js/world-animation.js?v=a1d8770b35"></script>
 <script src="js/world-animation-audio.js?v=8f584f1449"></script>
-<script src="js/world-edit.js?v=62e17223a4"></script>
+<script src="js/world-edit.js?v=fc7c1a56e3"></script>
 <script src="js/flight-log.js?v=b1eaa21d06"></script>
-<script src="js/log-replay.js?v=0559c7d1ad"></script>
+<script src="js/log-replay.js?v=dbd6a1ac3a"></script>
 <script src="js/drone-follow.js?v=e55a0656ec"></script>
 <script src="js/flight-log-ui.js?v=6a66a83b7b"></script>
 <script src="js/replay.js?v=9669509d26"></script>
-<script src="js/maps.js?v=5f580b4992"></script>
+<script src="js/maps.js?v=aa75349b5d"></script>
 <script src="js/part-import.js?v=33e1d3164f"></script>
 <script src="js/object-library.js?v=81bd55c875"></script>
 <script src="js/part-edit-ui.js?v=36a40c3e7a"></script>

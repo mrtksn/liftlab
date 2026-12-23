@@ -744,12 +744,13 @@ function renderRun() {   // one button: shows pause while running, play while pa
 }
 $('#runBtn').addEventListener('click', () => {
   if (editMode && !bench.on) { editWasRunning = true; setEditMode(false); return; }   // Run leaves edit mode (the Computers bench only shows the design: it runs and pauses as it is)
-  if (worldEditOn()) { wedit.wasRunning = true; worldEditSet(false); return; }   // (and editing the world's objects)
+  if (worldEditOn()) { wedit.wasRunning = true; worldEditSet(false); return; }   // (in the World editor: its objects held still)
+  if (worldTabOn() && running) { worldEditPause(); return; }
   if (typeof logReplayOn === 'function' && logReplayOn()) { logReplayToggle(); return; }   // (a flight log plays: its play and pause)
   running = !running; renderRun();
 });
 function doReset() { resetSim(); $('#crash').hidden = true; }
-$('#resetBtn').addEventListener('click', () => userAction('reset')); $('#crashReset').addEventListener('click', () => userAction('reset'));
+$('#crashReset').addEventListener('click', () => userAction('reset'));
 /* Poke: hold to charge, release to hit. Strength grows with hold time up to POKE_FULL seconds. */
 const POKE_FULL = 1.5;
 const poke = { t0: 0, src: null, raf: 0 };

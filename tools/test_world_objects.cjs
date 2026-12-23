@@ -36,9 +36,8 @@ try{
  await page.goto(url,{waitUntil:'networkidle'});
  await page.waitForFunction(()=>fleet.ready && brt.ready);
  await page.evaluate(()=>{applyTerrain('open',1);running=true;renderRun();});
- await page.selectOption('#droneSelect','');await page.waitForTimeout(150);
- await page.locator('#worldObjEdit').click();
- assert(await page.evaluate(()=>wedit.on&&!running&&!$('#worldEditBar').hidden&&$('#terrainSel').closest('.bar')&&$('#terrainSel').offsetParent!==null&&$('#mapSave').offsetParent!==null&&$('#worldPanel').classList.contains('editing-objects')),'World editor did not pause with maps available in the top bar and panel');
+ await page.locator('#viewWorld').click();await page.waitForTimeout(150);
+ assert(await page.evaluate(()=>wedit.on&&!running&&!$('#worldEditBar').hidden&&$('#terrainSel').closest('.bar')&&$('#terrainSel').offsetParent!==null&&$('#mapSave').closest('.bar')&&$('#mapSave').offsetParent!==null&&!$('#worldPanel').hidden),'World editor did not pause with maps available in the top bar');
 
  // A Y-up GLB stands up: its 3 m along Y becomes its height.
  await page.evaluate(()=>{cam.target.set(4,0,0);});
@@ -103,12 +102,12 @@ try{
  await page.locator('[data-page=Collision]').click();
  await page.getByText('Generate boxes',{exact:true}).click();
  assert(await page.evaluate(()=>worldObj(wedit.sel).boxes.length>0&&!!solidVis));
- // Dropped on a drone: Done starts that drone again, and the simulation runs on.
+ // Dropped on a drone: leaving starts that drone again, and the simulation runs on.
  await page.evaluate(()=>{const d=fleet.drones[0];withDrone(d,()=>{S.t=5;});const p=d.state.S.p,o=worldObjects.list[1];o.pos=[+p[0].toFixed(2)+0,+p[1].toFixed(2)+0,0];worldEditMoved(o);worldEditChanged();});
- await page.locator('#worldEditDone').click();
+ await page.locator('#viewSim').click();
  o=await page.evaluate(()=>({on:wedit.on,running,t:fleet.drones[0].state.S.t,bar:$('#worldEditBar').hidden,inside:withDrone(fleet.drones[0],()=>terrainNear(S.p,cReach).some(b=>b.obj!=null))}));
- assert(!o.on&&o.running&&o.bar&&o.t<5,'Done did not end editing, resume, and move the drone out: '+JSON.stringify(o));
- console.log('Done: simulation resumed; the drone under the crate started again');
+ assert(!o.on&&o.running&&o.bar&&o.t<5,'Leaving did not end editing, resume, and move the drone out: '+JSON.stringify(o));
+ console.log('Left: simulation resumed; the drone under the crate started again');
 
  // Kept: the boxes at once, the models from IndexedDB.
  await page.evaluate(()=>fleetSave());
@@ -121,7 +120,7 @@ try{
 
  // Save complete maps, switch away, and restore after the active model files are deleted.
  await page.waitForFunction(()=>maps.ready);
- await page.locator('#worldView').click();await page.locator('#worldObjEdit').click();
+ await page.locator('#viewWorld').click();
  await page.evaluate(()=>{envr.wind=20;envr.pressure=60000;worldSeeds.noise=7654321;for(const d of fleet.drones)Object.assign(d.state.setpoint,{x:20,y:20,z:2});syncSp();});
  await page.locator('#mapName').fill('My flight map');await page.locator('#mapSave').click();
  await page.waitForFunction(()=>maps.list.length===1&&!maps.busy);
@@ -150,7 +149,7 @@ try{
  cold.on('pageerror',e=>errors.push(e.stack));cold.on('dialog',d=>d.accept());
  await cold.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());
  await cold.goto(url,{waitUntil:'networkidle'});await cold.waitForFunction(()=>fleet.ready&&maps.ready);
- await cold.locator('#worldView').click();
+ await cold.locator('#viewWorld').click();
  await cold.locator('#mapFile').setInputFiles({name:download.suggestedFilename(),mimeType:'application/json',buffer:portable});
  await cold.waitForFunction(()=>maps.list.length===1&&!maps.busy&&worldObjects.list.length===3&&worldObjects.list.every(o=>o.base&&!o.loading));
  const coldSnapshot=await cold.evaluate(()=>mapSnapshot());
@@ -211,7 +210,7 @@ try{
  await page.evaluate(async()=>{for(const o of worldObjects.list){worldObjects.files.delete(o.fileId);await worldFileDelete(o.fileId);}worldObjectsRestore(worldObjectsSnapshot());});
  await page.waitForFunction(()=>worldObjects.list.every(o=>!o.loading));
  assert(await page.evaluate(()=>worldObjects.list.every(o=>o.missing&&!o.base&&o.g.children[0].isInstancedMesh)),'Missing files should draw the solid shape');
- await page.selectOption('#droneSelect','');await page.locator('#worldObjEdit').click();
+ await page.evaluate(()=>{if(!worldTabSet(true)||!worldEditOn())throw Error('The World editor is not open');});
  await page.evaluate(()=>worldEditSelect(worldObjects.list[0].id));
  assert(await page.evaluate(()=>$('#worldObjYaw').disabled&&!$('#worldObjPos0').disabled&&!!$('.world-obj-note')),'Missing model should allow moving only, with a note');
  // Duplicate and remove.
@@ -274,8 +273,8 @@ try{
    const o=worldObj(wedit.sel),b=worldObjBounds(o);
    return o.scale>1&&editorPivot(o).distanceTo(new THREE.Vector3(...p))<1e-6&&Math.abs(b.hi[0]-b.lo[0]-3*o.scale)<.001;
  },drag.p),'Scale must resize the model and collision around the same pivot');
- // Picking a drone ends the edit.
- await page.selectOption('#droneSelect',await page.evaluate(()=>fleet.drones[0].id));
+ // A drone selected ends the edit.
+ await page.evaluate(()=>fleetSelect(fleet.drones[0].id));
  assert(await page.evaluate(()=>!wedit.on&&fleet.selected),'Selecting a drone should end editing objects');
  assert(!errors.length,'Page errors:\n'+errors.join('\n'));
  console.log('World objects: all checks passed');

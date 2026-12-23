@@ -166,7 +166,7 @@ function sensorReadoutFill(n) {
   const units = Object.fromEntries(Object.entries(t.outputs || {}).map(([k, o]) => [k, (o && o.unit) || '']));
   const L = rt && rt.latest, o = L == null ? null : typeof L === 'object' && !Array.isArray(L) ? L : { [typeOutputs(t)[0][0]]: L };
   const text = m.error ? 'Model: ' + m.error : rt && rt.modelErr ? 'Model stopped: ' + rt.modelErr
-    : miss.length ? 'The world has no ' + miss.join(', ') + ' field (World settings → Fields): it reads 0'
+    : miss.length ? 'The world has no ' + miss.join(', ') + ' field (World editor → Environment → Fields): it reads 0'
     : o ? Object.entries(o).map(([k, v]) => k + ' ' + fmt(v) + (units[k] ? ' ' + units[k] : '')).join(' · ') : 'no reading yet';
   n.classList.toggle('bad', !!(m.error || (rt && rt.modelErr)));
   if (n.textContent !== text) n.textContent = text;

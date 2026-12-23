@@ -1,6 +1,6 @@
 # World animation editor
 
-Select **World → World editor**, select an imported world object, then **Add animation** (or **Edit animation**). This editor uses the same viewport, properties panel, slider/number fields, solid-shape controls and camera framing as object import. On phones the controls sit below the uncovered preview. **Frame motion** fits the full motion; orbit, pan and projection controls remain available.
+Open the **World editor** tab, select an imported object, then **Add animation** (or **Edit animation**). This editor uses the same viewport, properties panel, slider/number fields, solid-shape controls and camera framing as object import. On phones the controls sit below the uncovered preview. **Frame motion** fits the full motion; orbit, pan and projection controls remain available.
 
 The object's normal placement is the **Closed** keyframe. Configure the **Open** keyframe relative to it:
 

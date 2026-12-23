@@ -72,7 +72,7 @@ function fleetSelect(id) {
   if (id && !d) return false;
   if (d === fleet.selected) return true;
   if (!fleetCanSelect()) { fleetRenderSelector(); return false; }
-  if (d && worldEditOn()) worldEditSet(false);   // (picking a drone ends editing the world's objects)
+  if (d && worldTabOn()) worldTabSet(false, null);   // (a drone picked: back to the simulator)
   fleetRememberUi(); fleetReleaseControls();
   if (!d) {
     if (editMode) setEditMode(false);
@@ -92,11 +92,11 @@ function fleetName(d) { return d.name || d.state.designs.name || 'Drone'; }
 function fleetRenderSelector() {
   const select = $('#droneSelect'); if (!select || !fleet.ready) return;
   const signature = fleet.drones.map(d => d.id+':'+fleetName(d)).join('|');
-  if (select.dataset.signature !== signature) { select.replaceChildren(el('option',{value:'',text:'World — no selection'}),...fleet.drones.map(d => el('option',{value:d.id,text:fleetName(d)}))); select.dataset.signature = signature; }
+  if (select.dataset.signature !== signature) { select.replaceChildren(el('option',{value:'',text:'No drone selected'}),...fleet.drones.map(d => el('option',{value:d.id,text:fleetName(d)}))); select.dataset.signature = signature; }
   select.value = fleet.selected?.id || ''; $('#droneRemove').disabled = !fleet.selected || fleet.drones.length < 2;
   if (fleet.selected) $('#droneName').value = fleetName(fleet.selected);
   fleetSelectionUi();
-  labSelectionChanged(fleet.selected?.id||null);
+  if (!worldTabOn()) labSelectionChanged(fleet.selected?.id||null);   // (the FC lab keeps its drone, and what is unsaved in it, while the World editor is open)
   if (typeof roomNavigation !== "undefined") roomNavigation.select();
 }
 function fleetSpawn() {
@@ -111,6 +111,7 @@ function fleetSpawn() {
 }
 function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
   if (!fleet.restoring && !fleetCanSelect(ownedEdit)) return null;
+  if (fleet.ready && worldTabOn()) worldTabSet(false, null);
   fleetRememberUi(); fleetReleaseControls();
   const library = {list:designs.list,col:designs.col,where:designs.where}, module = brt.module;
   const state = droneCopy(droneTemplate);
@@ -157,7 +158,6 @@ function fleetResetAll() {
   if (fleet.selected) {renderHealth();cargoBarSync();cargoSecSync();}
   fleetSave(); return true;
 }
-$('#fleetReset').addEventListener('click',()=>userWorldReset());
 // Every step is the same whatever the frame rate: the pilot's target moves on a fixed tick, and a replay's inputs
 // land on the steps they were made on (replay.js). That's what makes a run repeatable.
 function fleetStep(steps) {
@@ -196,7 +196,7 @@ function fleetTheme() {
 }
 function fleetSnapshot() {
   if (fleet.active) captureDroneState(fleet.active.state);
-  return {v:1,selected:fleet.selected?.id || null,nextId:fleet.nextId,mapId:maps.current,terrain:{kind:terrain.kind,seed:terrain.seed},objects:worldObjectsSnapshot(),seeds:{...worldSeeds},environment:{...envr},drones:fleet.drones.map(d=>{
+  return {v:1,selected:fleet.selected?.id || wedit.drone,nextId:fleet.nextId,mapId:maps.current,terrain:{kind:terrain.kind,seed:terrain.seed},objects:worldObjectsSnapshot(),seeds:{...worldSeeds},environment:{...envr},drones:fleet.drones.map(d=>{
     const s=d.state, {environment,...design}=withDrone(d,designOf);   // (the environment is the world's)
     return {id:d.id,name:d.name,navigationHost:d.navigationHost,setpoint:{...s.setpoint},design,designId:s.designs.cur,designName:s.designs.name,preset:s.designs.preset,triggers:s.agentTriggers.map(({fired,last,was,...t})=>t),chat:s.agentChat};
   })};
@@ -239,24 +239,16 @@ saveDesign=droneEditTask(saveDesign);importDesign=droneEditTask(importDesign);op
 function fleetSelectionUi() {
   const world = !fleet.selected;
   $('.app').classList.toggle('world-view',world); $('.work').classList.toggle('world-view',world);
-  UI_PANELS.hide(world); $('#worldPanel').hidden=!world;
-  for (const id of ['tEdit','tFollow','tChase','resetBtn','designShare','liveBtn']) $('#'+id).disabled=world;
+  $('.app').classList.toggle('world-editor',worldTabOn());
+  UI_PANELS.hide(world); $('#worldPanel').hidden=!worldTabOn();
+  for (const id of ['tEdit','tFollow','tChase','designShare','liveBtn']) $('#'+id).disabled=world;
+  const reset=$('#resetBtn');   // (one button: the selected drone, or all of them with none selected)
+  reset.setAttribute('aria-label',world?'Reset all drones':'Reset selected drone');
+  reset.title=world?'Reset all drones (hold R)':'Reset the selected drone (R). Hold to reset all drones';
   if (world) for (const id of ['crash','liftoff']) $('#'+id).hidden=true;
 }
-let worldCollapsed=false;
-try { worldCollapsed=localStorage.getItem('liftlab-world-collapsed')==='true'; } catch (_) {}
-function worldPanelRender() {
-  $('#worldSettingsBody').hidden=worldCollapsed;
-  $('#worldSettingsToggle').setAttribute('aria-expanded',String(!worldCollapsed));
-  $('#worldSettingsToggle span').textContent=worldCollapsed ? '▸' : '▾';
-}
-worldPanelRender();
-$('#worldSettingsToggle').addEventListener('click',()=>{
-  worldCollapsed=!worldCollapsed;worldPanelRender();
-  try {localStorage.setItem('liftlab-world-collapsed',String(worldCollapsed));} catch (_) {}
-});
-$('#worldView').addEventListener('click',()=>{if(fleetSelect(null)){worldCollapsed=false;worldPanelRender();}});
-new ResizeObserver(()=>$('.app').style.setProperty('--world-header-height',$('#topBar').getBoundingClientRect().height+'px')).observe($('#topBar'));
+// (the next frame: it resizes the workspace, which has observers of its own)
+new ResizeObserver(()=>requestAnimationFrame(()=>$('.app').style.setProperty('--world-header-height',$('#topBar').getBoundingClientRect().height+'px'))).observe($('#topBar'));
 
 // A short click selects a frontmost craft or clears selection on empty ground.
 // Track the whole gesture so a drag returning to its origin or a pinch is never a click.
@@ -276,7 +268,7 @@ function fleetClearHover() {
   vpEl.classList.remove('selectable');
 }
 function fleetHoverScene() {
-  if (!fleetHoverPoint || fleetPointer || ptrs.size || edit.drag || worldEditOn()) {fleetClearHover();return;}
+  if (!fleetHoverPoint || fleetPointer || ptrs.size || edit.drag || worldTabOn()) {fleetClearHover();return;}
   if (performance.now()>=fleetHoverNext) {
     fleetHoverNext=performance.now()+50;
     fleetHovered=fleetHit(fleetHoverPoint);
@@ -310,7 +302,7 @@ vpEl.addEventListener('pointerup',e=>{
   // mesh test treats as empty space. Let the editor handle those clicks.
   if (editMode && typeof bench !== 'undefined' && bench.on && benchPick(e)) return;
   // Editor handles have precedence over world picking.
-  if((editMode && pickHandle(e)) || worldEditOn())return;   // (editing the world, a click picks an object)
+  if((editMode && pickHandle(e)) || worldTabOn())return;   // (in the World editor a click picks an object)
   const hit=fleetHit(e);
   if(hit!==fleet.selected){
     const changed=fleetSelect(hit?.id || null);

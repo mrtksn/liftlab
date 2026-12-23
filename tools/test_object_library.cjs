@@ -61,7 +61,7 @@ try{
  await page.evaluate(()=>UI_PANELS.select('air'));await page.locator('#addPart').click();await page.locator('#objectLibraryOpen').click();await page.locator('[data-object-use="'+assetId+'"]').click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);
  assert(await page.evaluate(()=>partImport.draft.battery&&partImport.draft.mass===.31&&partImport.draft.model.collision==='mesh'&&Math.abs(Math.max(...partImport.draft.size)-.4)<1e-8));
  await page.locator('#objectRole').selectOption('wing');assert(await page.evaluate(()=>isWing(partImport.draft)&&!isBattery(partImport.draft)));await page.locator('#partImportCancel').click();
- await page.selectOption('#droneSelect','');await page.locator('#worldObjEdit').click();await page.locator('#worldObjectLibrary').click();await page.locator('[data-object-use="'+assetId+'"]').click();await page.waitForFunction(()=>worldObjects.list.length===1&&!wedit.busy);
+ await page.locator('#viewWorld').click();await page.locator('#worldObjectLibrary').click();await page.locator('[data-object-use="'+assetId+'"]').click();await page.waitForFunction(()=>worldObjects.list.length===1&&!wedit.busy);
  await page.locator('[data-page=Collision]').click();
  await page.locator('#worldObjBody [data-collision=mesh]').click();assert(await page.evaluate(()=>{const o=worldObjects.list[0];return o.fileId===objectLibrary.list[0].fileId&&o.collision==='mesh'&&terrainNear([0,0,.05],2).some(b=>b.mesh)&&solidVis.geometry.attributes.position.count===o.triangles.length/3;}));
  assert(await page.evaluate(()=>{const d=fleet.drones[0],c=d.state.cfg.comps.find(c=>c.model);return c.mass===.31&&c.battery&&c.model.collision==='mesh'&&objectLibrary.list[0].scale===.1;}),'World use changed drone or shared import settings');
@@ -92,7 +92,7 @@ try{
  await page.evaluate(async id=>{const c=objectClone(fleet.drones[0].state.cfg.comps.find(c=>c.model)),rec=await worldFileGet(id);rec.id='legacy-file';await worldFilePut(rec);c.model.fileId=rec.id;c.name='Legacy model';localStorage.setItem(PART_LIBRARY_LS,JSON.stringify([c]));},assetId);
  await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>objectLibrary.list.some(a=>a.name==='Legacy model'));
  assert(await page.evaluate(()=>{const a=objectLibrary.list.find(a=>a.name==='Legacy model');return a.droneDefaults.mass===.31&&a.droneDefaults.points.length===2;}));
- await page.setViewportSize({width:390,height:844});await page.selectOption('#droneSelect',await page.evaluate(()=>fleet.drones[0].id));await page.locator('#addPart').click();await page.locator('#objectLibraryOpen').click();await page.locator('[data-object-use=legacy-file]').click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);
+ await page.setViewportSize({width:390,height:844});await page.click('#viewSim');await page.locator('#addPart').click();await page.locator('#objectLibraryOpen').click();await page.locator('[data-object-use=legacy-file]').click();await page.waitForFunction(()=>partImport.draft&&!partImport.busy);
  await page.evaluate(()=>{for(let i=0;i<60;i++)fleetScene();renderer.render(scene,camera);});
  const bounds=await page.locator('.part-import-panel').boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=391&&bounds.y+bounds.height<=845);
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-phone-check.png'});
