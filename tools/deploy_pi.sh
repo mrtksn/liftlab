@@ -4,7 +4,7 @@
 #   sh tools/deploy_pi.sh pi@raspberrypi.local            build, copy, install; the running programs are restarted
 # While the drone's program runs it refuses (--force: anyway).
 #   sh tools/deploy_pi.sh pi@raspberrypi.local --no-build    (build on the Pi instead: ssh ... liftlab build)
-# The design's files are LiftLab's (the Pi's Install / export…, step "Put this design on it"), not copied from here.
+# The design's file is LiftLab's (the Pi's Install, step Camera), not copied from here.
 set -e
 HOST=$1; [ -n "$HOST" ] || { echo "usage: sh tools/deploy_pi.sh USER@HOST [--no-build] [--force]"; exit 2; }
 cd "$(dirname "$0")/.."

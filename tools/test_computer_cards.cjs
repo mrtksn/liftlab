@@ -306,16 +306,19 @@ try{
  await page.evaluate(()=>UI_PANELS.select('form'));
  // Install/export opens from the board's own settings.
  await board(pi).click();
- // Install/export remains the full existing guide, with actual per-board config/program files.
+ // Install is a guide: one step on screen, Next ticks it and goes on; a Pi's is kept where it was left.
  await page.locator('#binst-'+pi).click();assert((await page.locator('#installTitle').innerText()).includes('Install'));
- assert(await page.locator('#installDlg .dialog-toolbar [data-design-history="undo"]').isVisible());
- const beforeHistory=await page.evaluate(()=>designSnap());await page.locator('#installDlg [data-design-history="undo"]').click();assert.notStrictEqual(await page.evaluate(()=>designSnap()),beforeHistory);assert.strictEqual(await page.evaluate(()=>INST.target===computers().boards.find(b=>b.id===INST.target.id)),true,'Installer kept an old board snapshot');await page.locator('#installDlg [data-design-history="redo"]').click();assert.strictEqual(await page.evaluate(()=>designSnap()),beforeHistory);
- for(const lock of ['busy','conn','preparing']){await page.evaluate(k=>{INST[k]=k==='conn'?{}:true;renderUndo();},lock);assert(await page.locator('#installDlg [data-design-history="undo"]').isDisabled());await page.evaluate(()=>installHistory('undo'));assert.strictEqual(await page.evaluate(()=>designSnap()),beforeHistory);await page.evaluate(k=>{INST[k]=k==='conn'?null:false;renderUndo();},lock);}
- // Protect history throughout async firmware preparation, before any port/flash work starts.
- await page.evaluate(()=>{window._firmwareParts=firmwareParts;firmwareParts=()=>new Promise((_,reject)=>{window._rejectPreparation=reject;});window._preparingFlash=espFlash('flight',ESP_PROFILES.esp32,document.createElement('progress'),document.createElement('p'));});
- assert(await page.locator('#installDlg [data-design-history="undo"]').isDisabled());await page.evaluate(()=>installHistory('undo'));assert.strictEqual(await page.evaluate(()=>designSnap()),beforeHistory);
+ const guide=()=>page.evaluate(()=>({at:INST.guide.current,shown:[...document.querySelectorAll('#installDlg .ui-steps__pane')].filter(n=>!n.hidden).map(n=>n.dataset.step),done:document.querySelectorAll('#installDlg .ui-step.done').length}));
+ assert.deepStrictEqual(await guide(),{at:'wires',shown:['wires'],done:0});
+ await page.locator('#installDlg .ui-steps__foot .btn').last().click();assert.deepStrictEqual(await guide(),{at:'login',shown:['login'],done:1});
+ await page.locator('#instHost').fill('me@drone.local');assert((await page.evaluate(()=>[...document.querySelectorAll('#installDlg .cmd code')].map(n=>n.textContent).join('\n'))).includes('sh tools/deploy_pi.sh me@drone.local'),'The commands don\'t name the Pi');
+ await page.locator('#installClose').click();await page.evaluate(id=>openInstall(computers().boards.find(b=>b.id===id)),pi);assert.strictEqual((await guide()).at,'login','The Pi guide forgot its step');
+ // While the board is busy, or the firmware is being fetched, the guide neither moves nor closes.
+ await page.evaluate(id=>{closeInstall();openInstall(computers().boards.find(b=>b.id===id));INST.guide.go('firmware');window._firmwareParts=firmwareParts;firmwareParts=()=>new Promise((_,reject)=>{window._rejectPreparation=reject;});window._preparingFlash=espFlash('flight',ESP_PROFILES.esp32,document.createElement('progress'),document.createElement('p'));},core);
+ assert(await page.locator('#installDlg .ui-steps__foot .btn').last().isDisabled());await page.evaluate(()=>INST.guide.go('plug'));assert.strictEqual((await guide()).at,'firmware');
+ await page.locator('#installClose').click();assert(await page.locator('#installDlg').isVisible(),'Closed while preparing');
  await page.evaluate(async()=>{window._rejectPreparation(new Error('test preparation stopped'));await window._preparingFlash;firmwareParts=window._firmwareParts;delete window._firmwareParts;delete window._rejectPreparation;delete window._preparingFlash;});
- assert(await page.locator('#installDlg [data-design-history="undo"]').isEnabled());
+ assert(await page.locator('#installDlg .ui-steps__foot .btn').last().isEnabled());
  await page.locator('#installClose').click();await shut();
  // No formula editor (the FC lab, over the page, edits the design's program: test_sidebar_ui.cjs).
  assert.strictEqual(await page.locator('#formulasOpen,#formulaDlg,#appsOpen').count(),0);
@@ -361,6 +364,6 @@ try{
  assert(await page.evaluate(()=>Object.values(computers().wiring.grounds).includes('pad:1:2')));
  await close();
  assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).board,motor),extra);
- assert.deepStrictEqual(errors,[]);console.log('Electronics list with the 3D bench (focus, wires, clicks, board parts), wiring, install history/locks, assignments, dialog history, ownership/reload and desktop/phone themes passed.');
+ assert.deepStrictEqual(errors,[]);console.log('Electronics list with the 3D bench (focus, wires, clicks, board parts), wiring, install guide/locks, assignments, dialog history, ownership/reload and desktop/phone themes passed.');
 }finally{if(browser)await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

@@ -665,10 +665,57 @@ html.phone .bar:not(.open) #droneRemove,html.phone .bar:not(.open) #designShare{
 html.phone #hdrMore{display:inline-flex;order:9;flex:none;margin-left:auto}
 html.phone :is(#kbdHint,.vb kbd,.hdr-stop kbd){display:none!important}
 .show-layout{display:flex;align-items:center;gap:var(--space-8);flex-wrap:wrap}
-/* Install on a real board (js/install-ui.js) */
+/* Install on a real board (js/install-ui.js): a guide, one step on screen; its frame and its steps' list stay put */
+.install-guide{width:min(800px,calc(100vw - 32px));max-width:none;height:min(600px,calc(100dvh - 32px));max-height:none;padding:0;overflow:hidden}
+.install-guide[open]{display:flex;flex-direction:column}
+.install-guide .dialog-toolbar{position:static;flex:none;flex-wrap:nowrap;margin:0;padding:var(--space-14) var(--space-20)}
+.install-head{min-width:0}
+.install-guide p{margin:0;max-width:62ch}
+#installBody{flex:1;min-height:0;display:grid;grid-template-rows:minmax(0,1fr)}
+#installTitle:focus{outline:none}
+.install-guide code{font-family:var(--f-mono);font-size:.92em}
+.install-guide a{color:inherit}
+.install-guide .inst-lead{font-size:var(--text-base);color:var(--ink)}
+.install-guide .hint{font-size:var(--text-label);color:var(--ink-2)}
+.install-guide :is(.hint,.inst-lead) b{font-weight:var(--weight-strong);color:var(--ink)}
+.install-guide #installSub{font-size:var(--text-sm);color:var(--muted)}
+.install-guide .ui-notice{font-size:var(--text-label);color:var(--ink)}
+.inst-wrong{display:flex;flex-direction:column;gap:var(--space-14);padding:var(--space-20);overflow:auto}
+.inst-way{display:flex;flex-direction:column;gap:var(--space-14)}
+.inst-way[hidden]{display:none}
+.inst-field{max-width:320px}
+.inst-field input{font-family:var(--f-mono)}
+/* what to do, or to try, one line each */
+.inst-list{display:flex;flex-direction:column;gap:var(--space-8);margin:0;padding-left:var(--space-18);font-size:var(--text-label);color:var(--ink-2);max-width:62ch}
+.inst-list b{font-weight:var(--weight-strong);color:var(--ink)}
+.inst-list .ui-link{text-decoration:underline;text-underline-offset:.2em}
+.inst-do{gap:var(--space-14);font-size:var(--text-base)}
+.inst-do li::marker{color:var(--muted)}
+/* what only some need: closed, at the step's end */
+.inst-folds{margin-top:var(--space-6);border-bottom:1px solid var(--line)}
+.install-guide .fold{margin:0;padding:0}
+.install-guide .fold[open]{padding-bottom:var(--space-14)}
+.install-guide .fold[open] > :not(summary){margin-bottom:0}
+.install-guide .fold[open] > * + :not(summary){margin-top:var(--space-10)}
+.install-guide .fold[open] > summary + *{margin-top:var(--space-2)}
+/* the wires and pins: the part, where it goes, how */
+.install-guide .ui-table{font-size:var(--text-label)}
+.install-guide .ui-table :is(th,td){vertical-align:baseline}
+.inst-map th{color:var(--ink);width:36%}
+.inst-map td:last-child{color:var(--ink-2)}
+.inst-map .bad{color:var(--bad)}
+.inst-wires th{width:46%}
+.inst-wires th:nth-child(2){width:40px}
+/* words to type, and what each does */
+.inst-words{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:var(--space-6) var(--space-16);margin:0;font-size:var(--text-label)}
+.inst-words dt{min-width:0;overflow-wrap:anywhere}
+.inst-words dd{margin:0;color:var(--ink-2)}
+@media(max-width:480px){.inst-words{grid-template-columns:minmax(0,1fr)}.inst-words dt:not(:first-child){margin-top:var(--space-4)}}
+@media(max-width:640px){.install-guide .dialog-toolbar{padding:var(--space-12) var(--space-16)}}
+html.phone .install-guide{width:100vw;max-width:100vw;height:100dvh;margin:0;border:0}
+/* The drone's own dialogs beside it (upload, compare) */
 .install-dlg{width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto}
 .install-dlg > .hint{margin:-2px 0 var(--space-10)}
-#installTitle:focus{outline:none}
 .install-dlg h3{margin:0;display:flex;align-items:center;gap:var(--space-8);font-weight:var(--weight-strong);font-size:var(--text-lg)}
 .install-dlg p{max-width:none}
 .install-dlg code{font-family:var(--f-mono);font-size:.9em}
@@ -680,34 +727,26 @@ html.phone :is(#kbdHint,.vb kbd,.hdr-stop kbd){display:none!important}
 .dc-table tr.dc-differ td:nth-child(3){color:var(--warn)}
 .dc-table tr.dc-note td{color:var(--muted);border-bottom:none;padding-top:0;}
 .dc-more{margin-top:var(--space-6)}
-.inst-n{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:var(--radius-round);background:var(--accent);color:var(--accent-ink);font-family:var(--f-mono);font-size:var(--text-sm)}
-.inst-step{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-12) 0;border-top:1px solid var(--line)}
-.inst-step p,.inst-manual p{margin:0}
-.inst-safety{border:1px solid var(--line-strong);background:var(--panel-2);border-radius:var(--radius-card);padding:var(--space-8) var(--space-12);margin:0 0 var(--space-12);font-size:var(--text-label)}
-.inst-safety ul{margin:var(--space-4) 0 0;padding-left:var(--space-18)}
 .inst-row{display:flex;flex-wrap:wrap;gap:var(--space-8);align-items:center}
-.inst-pins{display:flex;flex-wrap:wrap;gap:var(--space-8) var(--space-14);margin-top:var(--space-6)}
-.inst-pins label{display:flex;flex-direction:column;gap:var(--space-3);font-size:var(--text-sm);color:var(--ink-2);flex:1 1 200px;min-width:0}
-.inst-pins input,.inst-line input{font-family:var(--f-mono);font-size:var(--text-sm);border:1px solid var(--line-strong);border-radius:var(--radius-control);padding:var(--space-5) var(--space-8);background:var(--panel);color:var(--ink);min-width:0}
-.inst-line input{flex:1}
-.inst-map{margin:0;padding-left:var(--space-22);font-size:var(--text-sm);color:var(--ink-2);columns:2 220px}
-.inst-map .bad,.inst-msg.bad{color:var(--bad)}
+.inst-line input{flex:1 1 160px;min-width:0;font-family:var(--f-mono)}
+.inst-msg.bad{color:var(--bad)}
+.inst-msg.warn{color:var(--warn)}
 .inst-msg.good{color:var(--good)}
 .inst-msg:empty{display:none}
-.install-dlg progress{width:100%;height:8px;accent-color:var(--accent)}
-.cmd{position:relative;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--panel-2)}
-.cmd pre{margin:0;padding:var(--space-8) 70px var(--space-8) var(--space-10);overflow:auto;max-height:220px;font-family:var(--f-mono);font-size:var(--text-xs);line-height:1.5;white-space:pre}
-.cmd .btn{position:absolute;top:5px;right:5px;padding:var(--space-2) var(--space-9);font-size:var(--text-sm)}
+.install-guide .inst-msg{font-size:var(--text-label)}
+:is(.install-dlg,.install-guide) progress{width:100%;height:8px;accent-color:var(--accent)}
+/* a command to copy: where it's typed over it; long lines wrap, so nothing is cut off */
+.cmd{border:1px solid var(--line);border-radius:var(--radius-control);background:var(--panel-2)}
+.cmd-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);padding:var(--space-5) var(--space-5) var(--space-5) var(--space-10);border-bottom:1px solid var(--line);font-size:var(--text-sm);color:var(--ink-2)}
+.cmd pre{margin:0;padding:var(--space-8) var(--space-10);overflow:auto;max-height:240px;font-family:var(--f-mono);font-size:var(--text-sm);line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.cmd[hidden]{display:none}
 .inst-console{height:150px;white-space:pre-wrap;word-break:break-word}
+.inst-console:empty::before{content:"Nothing yet";color:var(--muted)}
 .inst-console .ev{color:var(--accent)}
 .inst-console .me{color:var(--muted)}
 .inst-console .bad{color:var(--bad)}
 .inst-files td.mono{font-family:var(--f-mono);font-size:var(--text-xs);white-space:nowrap}
-.inst-files a{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--accent)}
-.inst-manual{border-top:1px solid var(--line);padding-top:var(--space-10)}
-.inst-manual summary{cursor:pointer;font-weight:var(--weight-strong);font-size:var(--text-lg)}
-.inst-manual[open]{display:flex;flex-direction:column;gap:var(--space-8)}
-.inst-manual[open] summary{margin-bottom:var(--space-2)}
+.inst-files a{font-family:var(--f-mono);font-size:var(--text-xs)}
 html.phone .install-dlg{width:100vw;max-width:100vw;max-height:100dvh;height:100dvh;margin:0;border-radius:0}
 /* Hardware wiring in the Computers tab. */
 .hw-board { margin: var(--space-10) 0; padding: var(--space-10); border: 1px solid var(--line); border-radius: var(--radius-card); }

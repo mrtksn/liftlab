@@ -42,6 +42,7 @@ An element has its component's class and, beside it, its feature's: `class="dock
 | Text | `.ui-heading`, `.ui-label`, `.hint`, `.steady` (keeps its room while its words change) |
 | Fields | `.ui-field`, `.ui-control`, `.field` (a number with its slider), `.check`, `.code`, `.ui-output` |
 | Frames | `.panel`, `.sec`, `.ui-card`, `.fold` (opens with +) |
+| A guide | `.ui-steps`: the steps listed, one on screen, Back and Next |
 | What floats | `.ui-pop` (a menu) with `.ui-menu-head` and `.ui-menu-item`, `.ui-float` (over the view), `.ui-dialog` |
 | Marks | `.ui-tag` (a kind; its colour in `--tag`), `.ui-chip`, `.count`, `.ui-dot`, `.ui-meter` |
 | Lists | `.kv`, `.ui-table` |
@@ -70,6 +71,7 @@ const card = UI.card({ class: 'hw-device' }, field, save);
 - `numField`: shared slider/number field with unit conversion, typed values beyond the slider when allowed, hard bounds and an optional disabled reason. Returns `{node, refresh, setOff}`.
 - `UI.card`, `section`, `status`: shared containers and native status region. Feature classes add layout/state, not duplicate default card chrome.
 - `UI.details`: native disclosure with title, initial state and optional `onToggle`. `UI.bindDisclosure` handles existing button/body disclosures, including guarded activation and lazy feature rendering.
+- `UI.steps`: a guide, for a job done in order (Install). One step on screen, one thing to do in it, one primary button; what only some people need is a closed `.fold` at the step's end. A step with an `action` of its own is ticked by the code once that's done (`tick`), another by going on from it. `hold` keeps it in place while something runs, `say` answers beside Next.
 - `UI.tabs`: selection, disabled tabs, ARIA relationships, arrow/Home/End navigation, roving focus and optional persistence. Supply tab/panel IDs, labels and optional icons/badges. Construction only renders initial DOM; call `restore()` or `select()` during bootstrap after feature modules load.
 - `moreButton` / `moreOpen`: the Detailed settings dialog, the whole card in one window. It borrows the card's settings, both those in view and its `.more-f` ones, and gives them back when it closes. A block mixing the two is opened up so each setting keeps its group. A `.lbl` heads the fields after it, and explanations longer than `MORE_ABOUT_LEN` fold under About. Save keeps the dialog's changes as one undo step; Cancel or Esc restores the design as it was when the dialog opened. The title may be `{tag, name}`.
 - Fields: a field's control ends at the same right edge whatever its unit, and selects and text boxes share `--ctl-w`. A number field labelled `… · hidden` shows a *hidden* badge: a hardware trait the flight program isn't told.
