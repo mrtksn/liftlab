@@ -1,14 +1,14 @@
 # Maps and world editor files
 
-Choose a map from the top bar’s World list. The **World editor** tab has the rest: its toolbar starts, saves, imports, exports and deletes maps; its Objects page opens the shared Object library, places models and edits the copies' positions, rotations, scale and collision geometry; its Environment page has the wind, air, fields and seeds. File units/orientation belong to the shared library import overlay.
+Choose a map from the top bar’s World list. The **World editor** has the rest. **New** in its toolbar starts a world; its **Map** tab saves, deletes, imports and exports maps and resets the world; **Objects** opens the shared Object library, places models and lists what is in the world; **Environment** has the wind, air, light and fields; **Seeds** has the seeds. The selected copy's position, rotation and scale are in **Transform**, its collision geometry in **Collision**, its motion and sounds in **Animation**. File units/orientation belong to the shared library import overlay.
 
 ## Saving and switching
 
-- Enter a name under Save as and click Save. The selected map's existing name updates that saved map; a new name creates a separate map.
+- Enter a name in the Map tab and click Save. The selected map's existing name updates that saved map; a new name creates a separate map.
 - Saved maps appear alongside Open field, Parkour city and Full-scale city in the World list.
 - A map keeps the base layout/seed, placed objects and solid shapes, random seeds and environment settings. Each saved map owns copies of its model files, so deleting an active object does not damage saved maps.
 - Switching maps replaces the objects and resets every flight. Drone designs, selection and pause state stay in place. Clear targets stay unchanged; blocked targets follow the usual reset fallback to the start plaza.
-- Built-in maps clear imported objects. The city dice button changes the generated city seed and keeps the current objects.
+- Built-in maps clear imported objects. Seeds → Another city changes the generated city seed and keeps the current objects.
 - Delete removes the saved copy; the active world stays in place. Save seeds keeps only the layout/seeds/environment, as before.
 
 Saved maps live in this browser's IndexedDB. The active world still uses the existing fleet save, including the selected map ID. Clearing site data can remove both; export important maps.

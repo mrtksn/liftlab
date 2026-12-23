@@ -37,7 +37,7 @@ try{
  await page.waitForFunction(()=>fleet.ready && brt.ready);
  await page.evaluate(()=>{applyTerrain('open',1);running=true;renderRun();});
  await page.locator('#viewWorld').click();await page.waitForTimeout(150);
- assert(await page.evaluate(()=>wedit.on&&!running&&!$('#worldEditBar').hidden&&$('#terrainSel').closest('.bar')&&$('#terrainSel').offsetParent!==null&&$('#mapSave').closest('.bar')&&$('#mapSave').offsetParent!==null&&!$('#worldPanel').hidden),'World editor did not pause with maps available in the top bar');
+ assert(await page.evaluate(()=>wedit.on&&!running&&!$('#worldEditBar').hidden&&$('#terrainSel').closest('.bar')&&$('#terrainSel').offsetParent!==null&&!$('#worldSide').hidden&&!$('#worldObject').hidden),'World editor did not pause with its panels and the maps in the top bar');
 
  // A Y-up GLB stands up: its 3 m along Y becomes its height.
  await page.evaluate(()=>{cam.target.set(4,0,0);});
@@ -99,7 +99,7 @@ try{
  await page.locator('#worldObjpitch').fill('90');await page.locator('#worldObjpitch').press('Enter');
  assert(await page.evaluate(p=>{fleetScene();return gizmo.position.distanceTo(new THREE.Vector3(...p))<1e-6&&new THREE.Box3().setFromObject(worldObj(wedit.sel).g).getCenter(new THREE.Vector3()).distanceTo(gizmo.position)<1e-5;},pivot),'Model and handles must rotate around a fixed centre');
  await page.locator('#worldObjpitch').fill('0');await page.locator('#worldObjpitch').press('Enter');
- await page.locator('[data-page=Collision]').click();
+ await page.locator('#tabWorldCollision').click();
  await page.getByText('Generate boxes',{exact:true}).click();
  assert(await page.evaluate(()=>worldObj(wedit.sel).boxes.length>0&&!!solidVis));
  // Dropped on a drone: leaving starts that drone again, and the simulation runs on.
@@ -122,7 +122,7 @@ try{
  await page.waitForFunction(()=>maps.ready);
  await page.locator('#viewWorld').click();
  await page.evaluate(()=>{envr.wind=20;envr.pressure=60000;worldSeeds.noise=7654321;for(const d of fleet.drones)Object.assign(d.state.setpoint,{x:20,y:20,z:2});syncSp();});
- await page.locator('#mapName').fill('My flight map');await page.locator('#mapSave').click();
+ await page.locator('#tabWorldMap').click();await page.locator('#mapName').fill('My flight map');await page.locator('#mapSave').click();
  await page.waitForFunction(()=>maps.list.length===1&&!maps.busy);
  const mapId=await page.evaluate(()=>maps.current),snapshot=await page.evaluate(()=>mapSnapshot());
  const drones=await page.evaluate(()=>({selected:fleet.selected?.id||null,running,designs:fleet.drones.map(d=>withDrone(d,designSnap)),targets:fleet.drones.map(d=>({...d.state.setpoint}))}));
@@ -165,7 +165,7 @@ try{
  }
  await cold.reload({waitUntil:'networkidle'});await cold.waitForFunction(()=>fleet.ready&&maps.ready&&worldObjects.list.length===3&&worldObjects.list.every(o=>o.base&&!o.loading));
  assert(await cold.evaluate(()=>maps.list.length===1&&$('#terrainSel').value===maps.current),'Imported map not saved for reload');
- await cold.locator('#mapDelete').click();await cold.waitForFunction(()=>!maps.busy&&maps.list.length===0);
+ await cold.locator('#tabWorldMap').click();await cold.locator('#mapDelete').click();await cold.waitForFunction(()=>!maps.busy&&maps.list.length===0);
  assert.strictEqual(await cold.evaluate(()=>JSON.stringify(mapSnapshot())),unchanged,'Deleting a saved map changed the active world');
  await cold.setViewportSize({width:390,height:844});await cold.evaluate(()=>{document.documentElement.classList.add('phone');$('.bar').classList.add('open');});
  assert(await cold.evaluate(()=>$('#terrainSel').offsetParent!==null&&document.documentElement.scrollWidth<=innerWidth+1),'Phone map selector hidden or overflowing');
@@ -212,9 +212,9 @@ try{
  assert(await page.evaluate(()=>worldObjects.list.every(o=>o.missing&&!o.base&&o.g.children[0].isInstancedMesh)),'Missing files should draw the solid shape');
  await page.evaluate(()=>{if(!worldTabSet(true)||!worldEditOn())throw Error('The World editor is not open');});
  await page.evaluate(()=>worldEditSelect(worldObjects.list[0].id));
- assert(await page.evaluate(()=>$('#worldObjYaw').disabled&&!$('#worldObjPos0').disabled&&!!$('.world-obj-note')),'Missing model should allow moving only, with a note');
+ assert(await page.evaluate(()=>$('#worldObjYaw').disabled&&!$('#worldObjPos0').disabled&&!!$('#worldObjBody .hint.warn')),'Missing model should allow moving only, with a note');
  // Duplicate and remove.
- await page.getByRole('button',{name:'Duplicate'}).click();
+ await page.locator('#tabWorldTransform').click();await page.getByRole('button',{name:'Duplicate'}).click();
  assert(await page.evaluate(()=>worldObjects.list.length===4&&wedit.sel===worldObjects.list[3].id),'Duplicate failed');
  await page.locator('#worldObjRemove').click();
  assert(await page.evaluate(()=>worldObjects.list.length===3&&!wedit.sel),'Remove failed');
@@ -233,20 +233,18 @@ try{
    worldObjRemove(o);return terrain.city.length===n;
  },cityClick.n),'City clicks must replace the original collider and restore it on reset');
  await page.evaluate(()=>worldEditSelect(null));
- const picker=page.locator('#worldObjectPicker');
- const cityKey=await page.evaluate(()=>{
-   const options=$('#worldObjectPicker').options;
-   if(options.length!==worldObjects.list.length+terrain.city.length+1)throw Error('Incomplete world picker');
+ await page.locator('#tabWorldObjects').click();await page.locator('#tabWorldTransform').click();
+ const row=id=>page.locator('[data-world-object="'+id+'"]'),cityKey=await page.evaluate(()=>{
+   if(document.querySelectorAll('#worldObjList .comp').length!==worldObjects.list.length||document.querySelectorAll('#worldCityList .comp').length!==terrain.city.length)throw Error('Incomplete world lists');
    return 'city:'+terrain.city[0].cityKey;
  });
- await picker.selectOption(await page.evaluate(()=>worldObjects.list[0].id));
- assert(await page.evaluate(()=>wedit.sel===worldObjects.list[0].id));
- await page.getByRole('button',{name:'Filter',exact:true}).click();
- await page.getByLabel('Filter world objects').fill('tower');
- assert(await picker.locator('option').count()<await page.evaluate(()=>terrain.city.length));
- await page.getByLabel('Filter world objects').fill('');
- await picker.selectOption(cityKey);
- assert(await page.evaluate(()=>!!worldObj(wedit.sel).cityKey));
+ await row(await page.evaluate(()=>worldObjects.list[0].id)).click();
+ assert(await page.evaluate(()=>wedit.sel===worldObjects.list[0].id&&$('#worldObjList .comp.sel [data-world-object]').dataset.worldObject===wedit.sel));
+ await page.getByLabel('Filter City blocks').fill('bridge');
+ assert(await page.evaluate(()=>{const n=[...document.querySelectorAll('#worldCityList .comp')].filter(c=>!c.hidden).length;return n>0&&n<terrain.city.length;}),'The filter does nothing');
+ await page.getByLabel('Filter City blocks').fill('');
+ await row(cityKey).click();
+ assert(await page.evaluate(()=>!!worldObj(wedit.sel).cityKey&&document.activeElement.dataset.worldObject===wedit.sel));
  await page.locator('#boxDimension2').fill('2.5');await page.locator('#boxDimension2').press('Enter');
  assert(await page.evaluate(()=>Math.abs(worldObj(wedit.sel).size[2]-2.5)<1e-6));
  await page.locator('#createWorldBox').click();

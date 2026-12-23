@@ -13,10 +13,12 @@ function initSectionNavigation(root){
   const stuck=pane=>[...(pane?.querySelectorAll(':scope > :is(#computerToolsSec,.gs-pinned,.card-pinned)')||[])].reduce((h,n)=>h+(n.offsetParent?n.offsetHeight:0),0);
   const schedule=(refresh=false)=>{refreshNeeded||=refresh;if(!frame)frame=requestAnimationFrame(update);};
   const pageScrolling=()=>getComputedStyle(root).overflowY==='visible';
+  // Where the tab strip sticks: the panel's top, or lower on a page that keeps the 3D view in sight (the World editor's)
+  const stickTop=()=>parseFloat(getComputedStyle(tabs).top)||0;
   const jump=s=>{
     if(!s)return;menu.open=false;
     s.heading.querySelector(':scope > [aria-expanded="false"]')?.click();   // (a closed group opens)
-    const page=pageScrolling(),top=(page?0:root.getBoundingClientRect().top+root.clientTop)+tabs.offsetHeight+nav.offsetHeight+stuck(activePane);
+    const page=pageScrolling(),top=(page?0:root.getBoundingClientRect().top+root.clientTop)+stickTop()+tabs.offsetHeight+nav.offsetHeight+stuck(activePane);
     (page?window:root).scrollTo({top:(page?window.scrollY:root.scrollTop)+s.heading.getBoundingClientRect().top-top-10,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
     s.heading.tabIndex=-1;s.heading.focus({preventScroll:true});schedule();
   };
@@ -36,7 +38,7 @@ function initSectionNavigation(root){
       }
     }
     nav.hidden=sections.length<2;if(nav.hidden)return;
-    root.style.setProperty('--section-tabs-height',tabs.offsetHeight+'px');root.style.setProperty('--section-nav-height',nav.offsetHeight+'px');
+    root.style.setProperty('--section-tabs-height',stickTop()+tabs.offsetHeight+'px');root.style.setProperty('--section-nav-height',nav.offsetHeight+'px');
     const top=nav.getBoundingClientRect().bottom+stuck(pane)+16;let index=0;
     sections.forEach((s,i)=>{if(s.heading.getBoundingClientRect().top<=top)index=i;});
     if(pageScrolling()?root.getBoundingClientRect().top<0&&root.getBoundingClientRect().bottom<=window.innerHeight+3:root.scrollTop>0&&root.scrollHeight-root.scrollTop-root.clientHeight<3)index=sections.length-1;
@@ -65,5 +67,5 @@ function initSectionNavigation(root){
   document.addEventListener('cardpins',()=>schedule(true));document.addEventListener('docklayout',()=>schedule(true));
   schedule(true);
 }
-UI_PANELS.elements().forEach(initSectionNavigation);
+UI_PANELS.elements(true).forEach(initSectionNavigation);
 document.addEventListener('dockpanel',e=>initSectionNavigation(e.detail));   // (a panel made later)

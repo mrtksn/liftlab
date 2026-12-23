@@ -1,6 +1,8 @@
 'use strict';
 // The dock: the panels beside the 3D view and the tabs in them (ui-shell.js says which tabs there are and what each
 // does when it shows). As many panels as wanted, one at least, on either side of the view.
+// Each view that has panels (the Simulator, the World editor) is a space: its own tabs, panels and layout around the
+// same 3D view. One is on screen (space()); the others wait in the page, hidden, as they were left.
 //   Drag a tab along its strip to reorder it; onto another panel's strip or body to move it there; onto one of the
 //   "+" slots that open between the columns while it's dragged, for a panel of its own there. A panel whose last tab
 //   leaves goes. On a touch screen a tab lifts after a long press. Alt+Shift+←/→ moves the focused tab along its strip.
@@ -10,21 +12,29 @@
 //   The grip in the gap on a panel's view side sets its width (double-click: its usual width).
 //   The 3D view can float: a small window over the panels (moved by its bar, sized from its corner), the panels then
 //   sharing the whole width (a grip between two trades width between them). It docks back where it was.
-// The layout is kept in this browser (liftlab.dock).
-function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatToggle, onShow, onChange }) {
-  const KEY = 'liftlab.dock', MIN = 240, VIEW_MIN = 320, NEW_W = 340, SLOT = 56;
-  const byKey = new Map(tabs.map(t => [t.key, t]));
-  const dom = new Map();          // panel id → { el, head, list, more, grip }
-  const followers = [];           // { node, tabs, at }: in the panel showing one of these tabs
+// Each space's layout is kept in this browser (its key).
+// spaces: { name: { key, tabs, layout, width(id), newId } }, the first one on screen to start with
+function makeDock({ work, view, spaces: defs, floatToggle, onShow, onChange }) {
+  const MIN = 240, VIEW_MIN = 320, NEW_W = 340, SLOT = 56;
+  const spaces = new Map(Object.entries(defs).map(([name, d]) => [name, { name, ...d, state: null, away: false, park: null }]));   // away: its panels are hidden
+  const byKey = new Map();        // every space's tabs
+  for (const s of spaces.values()) for (const t of s.tabs) { t.space = s; byKey.set(t.key, t); }
+  const dom = new Map();          // panel id → { space, el, head, list, more, grip }
+  const followers = [];           // { space, node, tabs, at }: in the panel showing one of these tabs
   const born = [];                // panels made, not yet told (dockpanel)
-  let state = null, hidden = false, drag = null, clickGuard = false;
-  const ids = () => state.cols.filter(c => c !== 'view');
-  const panelOf = key => { for (const id of ids()) if (state.panels[id].tabs.includes(key)) return id; return null; };
+  let drag = null, clickGuard = false;
+  // the space on screen, and the one being worked on: the same, but while a tab of another one is asked for (within)
+  let front = spaces.values().next().value, ws = front, depth = 0;
+  const within = (space, fn) => { const was = ws; ws = space; depth++; try { return fn(); } finally { depth--; ws = depth ? was : front; } };
+  const withTab = (key, fn) => { const t = byKey.get(key); return t ? within(t.space, fn) : null; };
+  const own = k => byKey.get(k)?.space === ws;
+  const ids = () => ws.state.cols.filter(c => c !== 'view');
+  const panelOf = key => { for (const id of ids()) if (ws.state.panels[id].tabs.includes(key)) return id; return null; };
   const gapPx = () => parseFloat(getComputedStyle(work).columnGap) || 0;
-  const fresh = () => JSON.parse(JSON.stringify(start));
+  const fresh = () => JSON.parse(JSON.stringify(ws.layout));
   // the view floats only while the panels are there to float over (not in the world view, not importing a part)
-  const floating = () => state.float.on && !hidden && !work.classList.contains('part-importing');
-  const viewCols = () => floating() ? state.cols.filter(c => c !== 'view') : state.cols;
+  const floating = () => ws.state.float.on && !ws.away && !work.classList.contains('part-importing');
+  const viewCols = () => floating() ? ws.state.cols.filter(c => c !== 'view') : ws.state.cols;
 
   // ---- the layout, kept ----------------------------------------------------------------------------------------
   function clean(s) {
@@ -34,27 +44,27 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
       if (c === 'view') { if (!out.cols.includes('view')) out.cols.push('view'); continue; }
       const p = s.panels[c];
       if (typeof c !== 'string' || !/^[A-Za-z][\w-]*$/.test(c) || out.panels[c] || !p || !Array.isArray(p.tabs)) continue;
-      const t = p.tabs.filter(k => byKey.has(k) && !seen.has(k)); t.forEach(k => seen.add(k));
+      const t = p.tabs.filter(k => own(k) && !seen.has(k)); t.forEach(k => seen.add(k));
       if (!t.length) continue;
       out.panels[c] = { tabs: t, active: t.includes(p.active) ? p.active : t[0], w: Number.isFinite(p.w) && p.w >= MIN ? Math.round(p.w) : null };
       out.cols.push(c);
     }
     if (!out.cols.includes('view')) out.cols.splice(Math.min(1, out.cols.length), 0, 'view');
-    out.hidden = (Array.isArray(s.hidden) ? s.hidden : []).filter(k => byKey.has(k) && !seen.has(k)); out.hidden.forEach(k => seen.add(k));
+    out.hidden = (Array.isArray(s.hidden) ? s.hidden : []).filter(k => own(k) && !seen.has(k)); out.hidden.forEach(k => seen.add(k));
     const f = s.float || {}, num = (v, d) => Number.isFinite(v) ? Math.round(v) : d;
     out.float = { on: !!f.on, w: num(f.w, 440), h: num(f.h, 290), r: num(f.r, 16), b: num(f.b, 16) };
     const have = out.cols.filter(c => c !== 'view'); if (!have.length) return null;
     // a tab that's new since: where it starts, if that panel is here, else the first panel
-    for (const [home, p] of Object.entries(start.panels)) for (const k of p.tabs) if (!seen.has(k)) { (out.panels[home] || out.panels[have[0]]).tabs.push(k); seen.add(k); }
+    for (const [home, p] of Object.entries(ws.layout.panels)) for (const k of p.tabs) if (!seen.has(k)) { (out.panels[home] || out.panels[have[0]]).tabs.push(k); seen.add(k); }
     return out;
   }
-  function load() { let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {} return clean(s) || clean(fresh()); }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
-  state = load();
-  const isStart = () => !state.hidden.length && JSON.stringify(clean(fresh()).cols) === JSON.stringify(state.cols) && ids().every(id => start.panels[id] && JSON.stringify(start.panels[id].tabs) === JSON.stringify(state.panels[id].tabs) && state.panels[id].w == null);
+  function load() { let s = null; try { s = JSON.parse(localStorage.getItem(ws.key)); } catch (e) {} return clean(s) || clean(fresh()); }
+  function save() { try { localStorage.setItem(ws.key, JSON.stringify(ws.state)); } catch (e) {} }
+  for (const s of spaces.values()) within(s, () => { ws.state = load(); });
+  const isStart = () => !ws.state.hidden.length && JSON.stringify(clean(fresh()).cols) === JSON.stringify(ws.state.cols) && ids().every(id => ws.layout.panels[id] && JSON.stringify(ws.layout.panels[id].tabs) === JSON.stringify(ws.state.panels[id].tabs) && ws.state.panels[id].w == null);
 
   // ---- the tabs: built once, moved between panels ------------------------------------------------------------
-  for (const t of tabs) {
+  for (const t of byKey.values()) {
     const pane = document.getElementById(t.panel); if (!pane) throw new Error('Missing tab panel ' + t.panel);
     const text = el('span', {}, t.label, t.badge ? el('span', { class: 'count', id: t.badge.id, hidden: '' }) : null);
     const icon = t.icon ? el('span', { class: 'ui-tab__icon', html: t.icon, 'aria-hidden': 'true' }) : null;
@@ -66,7 +76,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     t.button.addEventListener('keydown', e => tabKey(e, t));
   }
   function tabKey(e, t) {
-    const id = panelOf(t.key), P = state.panels[id], i = P.tabs.indexOf(t.key);
+    const id = panelOf(t.key), P = ws.state.panels[id], i = P.tabs.indexOf(t.key);
     const rtl = getComputedStyle(t.button).direction === 'rtl', d = e.key === 'ArrowRight' ? (rtl ? -1 : 1) : e.key === 'ArrowLeft' ? (rtl ? 1 : -1) : 0;
     if (e.altKey && e.shiftKey && d) {   // the tab itself, along its strip
       e.preventDefault(); const j = i + d; if (j < 0 || j >= P.tabs.length) return;
@@ -91,7 +101,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     more.addEventListener('click', () => { if (wasOpen) { wasOpen = false; return; } openMenu(id, more); });
     const grip = el('div', { class: 'side-grip', tabindex: '0', role: 'separator', 'aria-orientation': 'vertical', 'aria-valuemin': String(MIN), title: 'Drag to resize · double-click: the usual width' });
     gripWire(id, grip);
-    const d = { el: node, head, list, more, grip };
+    const d = { space: ws, el: node, head, list, more, grip };
     dom.set(id, d); new ResizeObserver(() => { tabCols(id); placeGrips(); }).observe(node);
     born.push(node);   // (told once it has its strip: render)
     return d;
@@ -100,56 +110,58 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
   // children in their places, only those out of place moved (a move loses a scroll position and a focus)
   function arrange(parent, nodes) { nodes.forEach((n, i) => { if (parent.children[i] !== n) parent.insertBefore(n, parent.children[i] || null); }); }
   function placeFollowers() {
-    for (const f of followers) {   // (not wanted: hidden, but still in a panel that's there, so still in the page)
-      const id = ids().find(id => f.tabs.includes(state.panels[id].active));
+    for (const f of followers) if (f.space === ws) {   // (not wanted: hidden, but still in a panel that's there, so still in the page)
+      const id = ids().find(id => f.tabs.includes(ws.state.panels[id].active));
       f.panel = id || (ids().includes(f.panel) ? f.panel : ids()[0]);
       if (id) delete f.node.dataset.dockAway; else f.node.dataset.dockAway = '';
     }
     for (const id of ids()) arrangePanel(id);
   }
   function arrangePanel(id) {
-    const d = dom.get(id), P = state.panels[id];
+    const d = dom.get(id), P = ws.state.panels[id];
     arrange(d.list, P.tabs.map(k => byKey.get(k).button));
     arrange(d.el, [...followersAt(id, 'start'), d.head, d.el.querySelector(':scope > .section-nav'), ...P.tabs.map(k => byKey.get(k).pane), ...followersAt(id, 'end')].filter(Boolean));
   }
   function showActive(id) {
-    const P = state.panels[id];
+    const P = ws.state.panels[id];
     for (const k of P.tabs) { const t = byKey.get(k), on = k === P.active; t.button.setAttribute('aria-selected', String(on)); t.button.tabIndex = on ? 0 : -1; t.pane.hidden = !on; }
   }
-  const park = el('div', { class: 'dock-parked', hidden: '' }); work.append(park);
+  for (const s of spaces.values()) { s.park = el('div', { class: 'dock-parked', hidden: '' }); work.append(s.park); }
   function render() {
     const want = ids();
-    for (const [id, d] of dom) if (!want.includes(id)) { d.el.remove(); d.grip.remove(); }
+    for (const [id, d] of dom) if (d.space === ws && !want.includes(id)) { d.el.remove(); d.grip.remove(); }
     for (const id of want) {
-      const d = panelDom(id), labels = state.panels[id].tabs.map(k => byKey.get(k).label);
-      d.el.hidden = hidden; d.el.setAttribute('aria-label', labels.join(', ')); d.list.setAttribute('aria-label', 'Tabs: ' + labels.join(', '));
+      const d = panelDom(id), labels = ws.state.panels[id].tabs.map(k => byKey.get(k).label);
+      d.el.hidden = ws !== front || ws.away; d.el.setAttribute('aria-label', labels.join(', ')); d.list.setAttribute('aria-label', 'Tabs: ' + labels.join(', '));
       if (!d.grip.isConnected) work.append(d.grip);
       showActive(id);
     }
     // the panels around the view (never the view itself: it holds the 3D view and the survey's frame)
-    const vi = state.cols.indexOf('view'), order = state.cols.map(c => c === 'view' ? view : dom.get(c).el);
-    const now = [...work.children].filter(n => n === view || n.classList.contains('dock-panel'));
+    const vi = ws.state.cols.indexOf('view'), order = ws.state.cols.map(c => c === 'view' ? view : dom.get(c).el);
+    const mine = new Set(want.map(id => dom.get(id).el)), now = [...work.children].filter(n => n === view || mine.has(n));
     if (now.length !== order.length || now.some((n, i) => n !== order[i])) {
       for (const n of order.slice(0, vi)) view.before(n);
       for (const n of order.slice(vi + 1).reverse()) view.after(n);
     }
     // the hidden tabs: still in the page (the app looks their panes up), shown nowhere
-    arrange(park, state.hidden.flatMap(k => [byKey.get(k).button, byKey.get(k).pane]));
-    for (const k of state.hidden) { const t = byKey.get(k); t.pane.hidden = true; t.button.setAttribute('aria-selected', 'false'); t.button.tabIndex = -1; }
+    arrange(ws.park, ws.state.hidden.flatMap(k => [byKey.get(k).button, byKey.get(k).pane]));
+    for (const k of ws.state.hidden) { const t = byKey.get(k); t.pane.hidden = true; t.button.setAttribute('aria-selected', 'false'); t.button.tabIndex = -1; }
     placeFollowers(); layout();
     for (const node of born.splice(0)) document.dispatchEvent(new CustomEvent('dockpanel', { detail: node }));
   }
 
   // ---- widths --------------------------------------------------------------------------------------------------
-  const wantW = id => state.panels[id].w || usualWidth(id) || NEW_W;
+  const wantW = id => ws.state.panels[id].w || ws.width(id) || NEW_W;
   function widths() {   // as set, or narrower together while the view would have less than VIEW_MIN
     const list = ids(); if (floating()) return new Map(list.map(id => [id, wantW(id)]));   // (shares of the whole width)
-    const room = work.clientWidth - gapPx() * (state.cols.length - 1) - VIEW_MIN;
+    const room = work.clientWidth - gapPx() * (ws.state.cols.length - 1) - VIEW_MIN;
     const sum = list.reduce((a, id) => a + wantW(id), 0), k = sum > room ? Math.max(room, 0) / sum : 1;
     return new Map(list.map(id => [id, Math.max(MIN, Math.round(wantW(id) * k))]));
   }
-  const sideBySide = () => !hidden && getComputedStyle(work).gridTemplateColumns.split(' ').length === viewCols().length && ids().every(id => dom.get(id).el.offsetWidth > 0);
+  const sideBySide = () => !ws.away && getComputedStyle(work).gridTemplateColumns.split(' ').length === viewCols().length && ids().every(id => dom.get(id).el.offsetWidth > 0);
   function layout() {
+    if (ws !== front) return;   // (laid out when it comes on screen)
+    for (const d of dom.values()) if (d.space !== front) d.grip.hidden = true;
     const fl = floating(), W = widths();
     const v = viewCols().map(c => c === 'view' ? 'minmax(0,1fr)' : fl ? `minmax(${MIN}px,${W.get(c)}fr)` : W.get(c) + 'px').join(' ');
     if (work.style.getPropertyValue('--dock-cols') !== v) work.style.setProperty('--dock-cols', v);
@@ -158,45 +170,46 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
   }
   // as many tabs in a row as fit their names, the rows even (6 tabs: 3 + 3, not 5 + 1)
   function tabCols(id) {
-    const d = dom.get(id), P = state.panels[id]; if (!d || !P || !d.list.clientWidth) return;
+    const d = dom.get(id), P = ws.state.panels[id]; if (!d || !P || !d.list.clientWidth) return;
     const natural = Math.max(...P.tabs.map(k => byKey.get(k).text.scrollWidth)) + 16;
     const n = P.tabs.length, fit = Math.max(1, Math.min(n, Math.floor((d.list.clientWidth + 3) / (natural + 3)))), c = Math.ceil(n / Math.ceil(n / fit));
     if (d.list.style.getPropertyValue('--tab-cols') !== String(c)) d.list.style.setProperty('--tab-cols', String(c));
   }
   function placeGrips() {
-    const on = sideBySide(), wr = work.getBoundingClientRect(), g = gapPx(), vi = state.cols.indexOf('view'), fl = floating(), list = ids();
+    if (ws !== front) return;
+    const on = sideBySide(), wr = work.getBoundingClientRect(), g = gapPx(), vi = ws.state.cols.indexOf('view'), fl = floating(), list = ids();
     for (const id of list) {
-      const d = dom.get(id), i = state.cols.indexOf(id); d.grip.hidden = !on || (fl && id === list[list.length - 1]); if (d.grip.hidden) continue;
+      const d = dom.get(id), i = ws.state.cols.indexOf(id); d.grip.hidden = !on || (fl && id === list[list.length - 1]); if (d.grip.hidden) continue;
       const r = d.el.getBoundingClientRect(), left = fl || i < vi;   // (floating: the grip between it and the next panel)
       d.grip.dataset.side = left ? 'left' : 'right';
       d.grip.style.left = ((left ? r.right : r.left - g) - wr.left) + 'px';
-      d.grip.setAttribute('aria-label', 'Resize the panel: ' + state.panels[id].tabs.map(k => byKey.get(k).label).join(', '));
+      d.grip.setAttribute('aria-label', 'Resize the panel: ' + ws.state.panels[id].tabs.map(k => byKey.get(k).label).join(', '));
       d.grip.setAttribute('aria-valuenow', String(Math.round(d.el.offsetWidth)));
       d.grip.setAttribute('aria-valuemax', String(Math.round(fl ? r.width + dom.get(list[list.indexOf(id) + 1]).el.offsetWidth - MIN : maxW(id))));
     }
   }
   // the widest a panel may be: the view keeps VIEW_MIN beside the others
-  const maxW = id => Math.max(MIN, work.clientWidth - gapPx() * (state.cols.length - 1) - VIEW_MIN - ids().filter(o => o !== id).reduce((a, o) => a + dom.get(o).el.offsetWidth, 0));
-  function setW(id, w) { state.panels[id].w = w == null ? null : Math.round(Math.min(Math.max(w, MIN), maxW(id))); layout(); }
+  const maxW = id => Math.max(MIN, work.clientWidth - gapPx() * (ws.state.cols.length - 1) - VIEW_MIN - ids().filter(o => o !== id).reduce((a, o) => a + dom.get(o).el.offsetWidth, 0));
+  function setW(id, w) { ws.state.panels[id].w = w == null ? null : Math.round(Math.min(Math.max(w, MIN), maxW(id))); layout(); }
   // Floating, the panels share the width: this one and the next trade it (each its width in px as its share)
   function trade(id, w0, next0, dx) {
     const list = ids(), next = list[list.indexOf(id) + 1]; if (!next) return;
-    for (const o of list) state.panels[o].w = dom.get(o).el.offsetWidth;
-    const d = Math.min(Math.max(dx, MIN - w0), next0 - MIN); state.panels[id].w = w0 + d; state.panels[next].w = next0 - d; layout();
+    for (const o of list) ws.state.panels[o].w = dom.get(o).el.offsetWidth;
+    const d = Math.min(Math.max(dx, MIN - w0), next0 - MIN); ws.state.panels[id].w = w0 + d; ws.state.panels[next].w = next0 - d; layout();
   }
   function gripWire(id, grip) {
-    const toward = () => state.cols.indexOf(id) < state.cols.indexOf('view') ? 1 : -1;   // a panel left of the view grows rightward
+    const toward = () => ws.state.cols.indexOf(id) < ws.state.cols.indexOf('view') ? 1 : -1;   // a panel left of the view grows rightward
     const nextEl = () => { const list = ids(); return dom.get(list[list.indexOf(id) + 1])?.el; };
     let g = null;
     grip.addEventListener('pointerdown', e => {
       if (e.button !== 0) return; e.preventDefault(); grip.setPointerCapture(e.pointerId);
-      if (!floating()) { const W = widths(); for (const o of ids()) if (o !== id && wantW(o) > W.get(o)) state.panels[o].w = W.get(o); }   // (the squeezed ones keep what they have)
+      if (!floating()) { const W = widths(); for (const o of ids()) if (o !== id && wantW(o) > W.get(o)) ws.state.panels[o].w = W.get(o); }   // (the squeezed ones keep what they have)
       g = { x: e.clientX, w: dom.get(id).el.offsetWidth, next: nextEl()?.offsetWidth || 0 }; grip.classList.add('is-dragging'); document.documentElement.classList.add('side-resizing');
     });
     grip.addEventListener('pointermove', e => { if (!g) return; if (floating()) trade(id, g.w, g.next, e.clientX - g.x); else setW(id, g.w + (e.clientX - g.x) * toward()); });
     const end = () => { if (!g) return; g = null; grip.classList.remove('is-dragging'); document.documentElement.classList.remove('side-resizing'); save(); };
     grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end); grip.addEventListener('lostpointercapture', end);
-    grip.addEventListener('dblclick', () => { if (floating()) { for (const o of ids()) state.panels[o].w = null; layout(); } else setW(id, null); save(); });
+    grip.addEventListener('dblclick', () => { if (floating()) { for (const o of ids()) ws.state.panels[o].w = null; layout(); } else setW(id, null); save(); });
     grip.addEventListener('keydown', e => {
       const step = e.shiftKey ? 64 : 16, d = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
       if (floating()) { if (!d) return; e.preventDefault(); trade(id, dom.get(id).el.offsetWidth, nextEl()?.offsetWidth || 0, d); save(); return; }
@@ -213,41 +226,42 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     document.dispatchEvent(new Event('docklayout'));
   }
   function take(key) {   // out of its panel; the panel shows its neighbour, or goes when it was the last tab
-    const id = panelOf(key), P = state.panels[id], i = P.tabs.indexOf(key); P.tabs.splice(i, 1);
-    if (!P.tabs.length) { state.cols.splice(state.cols.indexOf(id), 1); delete state.panels[id]; return null; }
+    const id = panelOf(key), P = ws.state.panels[id], i = P.tabs.indexOf(key); P.tabs.splice(i, 1);
+    if (!P.tabs.length) { ws.state.cols.splice(ws.state.cols.indexOf(id), 1); delete ws.state.panels[id]; return null; }
     if (P.active === key) { P.active = P.tabs[Math.min(i, P.tabs.length - 1)]; return P.active; }
     return null;
   }
   function moveTab(key, to, index) {
     const from = panelOf(key);
-    if (from === to) { const P = state.panels[to]; P.tabs.splice(P.tabs.indexOf(key), 1); P.tabs.splice(index, 0, key); commit([]); return; }
-    const shown = take(key), P = state.panels[to]; P.tabs.splice(Math.min(index, P.tabs.length), 0, key); P.active = key;
+    if (from === to) { const P = ws.state.panels[to]; P.tabs.splice(P.tabs.indexOf(key), 1); P.tabs.splice(index, 0, key); commit([]); return; }
+    const shown = take(key), P = ws.state.panels[to]; P.tabs.splice(Math.min(index, P.tabs.length), 0, key); P.active = key;
     commit([shown, key].filter(Boolean));
   }
   function newPanel(key, at) {   // at: the boundary between columns at-1 and at
     const from = panelOf(key);
-    if (state.panels[from].tabs.length === 1) {   // its only tab: the panel itself moves
-      const i = state.cols.indexOf(from); state.cols.splice(i, 1); state.cols.splice(at > i ? at - 1 : at, 0, from); commit([]); return;
+    if (ws.state.panels[from].tabs.length === 1) {   // its only tab: the panel itself moves
+      const i = ws.state.cols.indexOf(from); ws.state.cols.splice(i, 1); ws.state.cols.splice(at > i ? at - 1 : at, 0, from); commit([]); return;
     }
-    let n = 2; while (state.panels['panel-' + n] || (document.getElementById('panel-' + n) && !dom.has('panel-' + n))) n++;
-    const id = 'panel-' + n, before = state.cols[at];
-    const shown = take(key); state.panels[id] = { tabs: [key], active: key, w: null };
-    state.cols.splice(before ? state.cols.indexOf(before) : state.cols.length, 0, id);
+    const free = id => !ws.state.panels[id] && (dom.has(id) || !document.getElementById(id));   // (a panel that went may come back)
+    let n = 2; while (!free(ws.newId + n)) n++;
+    const id = ws.newId + n, before = ws.state.cols[at];
+    const shown = take(key); ws.state.panels[id] = { tabs: [key], active: key, w: null };
+    ws.state.cols.splice(before ? ws.state.cols.indexOf(before) : ws.state.cols.length, 0, id);
     commit([shown, key].filter(Boolean));
   }
-  function movePanel(id, d) { const i = state.cols.indexOf(id), j = i + d; [state.cols[i], state.cols[j]] = [state.cols[j], state.cols[i]]; commit([]); }
-  const shownCount = () => ids().reduce((n, id) => n + state.panels[id].tabs.length, 0);
+  function movePanel(id, d) { const i = ws.state.cols.indexOf(id), j = i + d; [ws.state.cols[i], ws.state.cols[j]] = [ws.state.cols[j], ws.state.cols[i]]; commit([]); }
+  const shownCount = () => ids().reduce((n, id) => n + ws.state.panels[id].tabs.length, 0);
   function hideTab(key) {   // (never the last tab shown: one panel stays)
     if (shownCount() < 2 || !panelOf(key)) return;
-    const shown = take(key); state.hidden.push(key); commit([shown].filter(Boolean));
+    const shown = take(key); ws.state.hidden.push(key); commit([shown].filter(Boolean));
   }
   function showTab(key, id) {
-    const P = state.panels[id]; if (!P || !state.hidden.includes(key)) return;
-    state.hidden.splice(state.hidden.indexOf(key), 1); P.tabs.push(key); P.active = key; commit([key]);
+    const P = ws.state.panels[id]; if (!P || !ws.state.hidden.includes(key)) return;
+    ws.state.hidden.splice(ws.state.hidden.indexOf(key), 1); P.tabs.push(key); P.active = key; commit([key]);
   }
   // where a hidden tab goes when the app asks for it: the panel it starts in, if that's here, else the first
-  const homeOf = key => { const home = Object.keys(start.panels).find(id => start.panels[id].tabs.includes(key)); return ids().includes(home) ? home : ids()[0]; };
-  function reset() { const f = state.float; state = clean(fresh()); state.float = { ...f, on: false }; commit(ids().map(id => state.panels[id].active)); }
+  const homeOf = key => { const home = Object.keys(ws.layout.panels).find(id => ws.layout.panels[id].tabs.includes(key)); return ids().includes(home) ? home : ids()[0]; };
+  function reset() { const f = ws.state.float; ws.state = clean(fresh()); ws.state.float = { ...f, on: false }; commit(ids().map(id => ws.state.panels[id].active)); }
   // ---- the ⋮ menu ------------------------------------------------------------------------------------------
   // This panel's tabs (ticked: untick to hide), the hidden ones (tick to show here), then the panel and the workspace.
   // Ticking keeps it open, for several at once.
@@ -267,7 +281,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     e.preventDefault(); items[(i + d + items.length) % items.length].focus();
   });
   function menuItems(id) {
-    const i = state.cols.indexOf(id), P = state.panels[id], last = shownCount() < 2;
+    const i = ws.state.cols.indexOf(id), P = ws.state.panels[id], last = shownCount() < 2;
     const item = (attrs, ...kids) => UI.button({ class: 'dock-menu-item ui-menu-item', role: 'menuitem', ...attrs }, ...kids);
     const tabRow = (k, on) => { const t = byKey.get(k), lock = on && last;
       return item({ role: 'menuitemcheckbox', 'aria-checked': String(on), disabled: lock ? '' : null, 'data-tab': k,
@@ -275,20 +289,20 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
         onclick: () => { const at = k; if (on) hideTab(k); else showTab(k, id); refreshMenu(id, at); } },
         el('span', { class: 'dock-check', html: svg(ICON.tick, 2) }), el('span', { class: 'dock-menu-icon', html: t.icon || '' }), t.label); };
     const out = [el('div', { class: 'dock-menu-head ui-menu-head', text: 'Tabs' }), ...P.tabs.map(k => tabRow(k, true))];
-    if (state.hidden.length) out.push(el('div', { class: 'dock-menu-head ui-menu-head', text: 'Hidden' }), ...state.hidden.map(k => tabRow(k, false)));
+    if (ws.state.hidden.length) out.push(el('div', { class: 'dock-menu-head ui-menu-head', text: 'Hidden' }), ...ws.state.hidden.map(k => tabRow(k, false)));
     const go = fn => () => { menu.hidePopover(); fn(); };
     out.push(el('hr', { class: 'dock-menu-sep' }),
       item({ title: 'This panel one place to the left', disabled: i > 0 ? null : '', onclick: go(() => movePanel(id, -1)) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.left) }), 'Move left'),
-      item({ title: 'This panel one place to the right', disabled: i < state.cols.length - 1 ? null : '', onclick: go(() => movePanel(id, 1)) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.right) }), 'Move right'),
-      item({ role: 'menuitemcheckbox', 'aria-checked': String(state.float.on), class: 'dock-menu-item ui-menu-item dock-menu-switch', title: 'The 3D view in a small window over the panels',
-        onclick: () => { setFloat(!state.float.on); refreshMenu(id, 'float'); } }, el('span', { text: 'Float 3D view' }), el('span', { class: 'dock-switch ui-switch', 'aria-hidden': 'true' }, el('i'))),
+      item({ title: 'This panel one place to the right', disabled: i < ws.state.cols.length - 1 ? null : '', onclick: go(() => movePanel(id, 1)) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.right) }), 'Move right'),
+      item({ role: 'menuitemcheckbox', 'aria-checked': String(ws.state.float.on), class: 'dock-menu-item ui-menu-item dock-menu-switch', title: 'The 3D view in a small window over the panels',
+        onclick: () => { setFloat(!ws.state.float.on); refreshMenu(id, 'float'); } }, el('span', { text: 'Float 3D view' }), el('span', { class: 'dock-switch ui-switch', 'aria-hidden': 'true' }, el('i'))),
       el('hr', { class: 'dock-menu-sep' }),
-      item({ title: 'The panels and tabs as they start, every tab shown, the 3D view docked', disabled: isStart() && !state.float.on ? '' : null, onclick: go(reset) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.reset) }), 'Reset workspace'));
+      item({ title: 'The panels and tabs as they start, every tab shown, the 3D view docked', disabled: isStart() && !ws.state.float.on ? '' : null, onclick: go(reset) }, el('span', { class: 'dock-menu-icon', html: svg(ICON.reset) }), 'Reset workspace'));
     return out;
   }
   // after a tick: the same menu, as things are now, the focus where it was (or closed, if its panel went)
   function refreshMenu(id, focus) {
-    if (!state.panels[id]) { menu.hidePopover(); return; }
+    if (!ws.state.panels[id]) { menu.hidePopover(); return; }
     menu.replaceChildren(...menuItems(id));
     const b = focus === 'float' ? menu.querySelector('.dock-menu-switch') : menu.querySelector(`[data-tab="${focus}"]`);
     (b && !b.disabled ? b : menu.querySelector('button:not(:disabled)'))?.focus();
@@ -309,7 +323,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
   document.body.append(mark);
   const noScroll = e => { if (drag?.on) e.preventDefault(); };
   function dragDown(e, t) {
-    if (e.button !== 0 || hidden || drag) return;
+    if (e.button !== 0 || ws.away || drag) return;
     drag = { t, id: e.pointerId, x0: e.clientX, y0: e.clientY, on: false, touch: e.pointerType === 'touch', target: null, timer: 0 };
     if (drag.touch) drag.timer = setTimeout(() => { if (drag && !drag.on) lift(drag.x0, drag.y0); }, 400);
     addEventListener('pointermove', dragMove); addEventListener('pointerup', dragUp); addEventListener('pointercancel', dragEnd);
@@ -346,7 +360,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     clickGuard = true; setTimeout(() => { clickGuard = false; }, 0);
     if (!target) return;
     if (target.kind === 'tab') moveTab(t.key, target.id, target.index);
-    else if (target.kind === 'panel') moveTab(t.key, target.id, state.panels[target.id].tabs.length);
+    else if (target.kind === 'panel') moveTab(t.key, target.id, ws.state.panels[target.id].tabs.length);
     else newPanel(t.key, target.at);
     t.button.focus({ preventScroll: true });
   }
@@ -369,7 +383,7 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     if (over) return { kind: 'edge', at: over.at };
     for (const id of ids()) {
       const d = dom.get(id); if (!inside(d.head.getBoundingClientRect(), x, y)) continue;
-      const keys = state.panels[id].tabs.filter(k => k !== key), R = keys.map(k => byKey.get(k).button.getBoundingClientRect());
+      const keys = ws.state.panels[id].tabs.filter(k => k !== key), R = keys.map(k => byKey.get(k).button.getBoundingClientRect());
       if (!keys.length) { const r = drag.t.button.getBoundingClientRect(); return { kind: 'tab', id, index: 0, line: { x: r.left, top: r.top, h: r.height } }; }
       let row = R.map((r, i) => i).filter(i => y >= R[i].top && y <= R[i].bottom);
       if (!row.length) { const near = R.reduce((b, r, i) => Math.abs(r.top + r.height / 2 - y) < Math.abs(R[b].top + R[b].height / 2 - y) ? i : b, 0); row = R.map((r, i) => i).filter(i => R[i].top === R[near].top); }
@@ -388,10 +402,10 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
   function openSlots() {
     drag.slots = []; if (!sideBySide()) return;
     const wr = work.getBoundingClientRect(), g = gapPx(), shown = viewCols(), els = shown.map(c => c === 'view' ? view : dom.get(c).el);
-    const from = panelOf(drag.t.key), alone = state.panels[from].tabs.length === 1, fi = state.cols.indexOf(from);
+    const from = panelOf(drag.t.key), alone = ws.state.panels[from].tabs.length === 1, fi = ws.state.cols.indexOf(from);
     const top = Math.max(wr.top, ...ids().map(id => dom.get(id).head.getBoundingClientRect().bottom)) + 6;   // (under the tab strips: a drop there is for a strip)
     for (let i = 0; i <= els.length; i++) {
-      const at = i < els.length ? state.cols.indexOf(shown[i]) : state.cols.length;
+      const at = i < els.length ? ws.state.cols.indexOf(shown[i]) : ws.state.cols.length;
       if (alone && (at === fi || at === fi + 1)) continue;
       const bx = i < els.length ? els[i].getBoundingClientRect().left - g / 2 : els[i - 1].getBoundingClientRect().right + g / 2;
       const left = Math.min(Math.max(bx - SLOT / 2, 2), innerWidth - SLOT - 2);
@@ -417,61 +431,72 @@ function makeDock({ work, view, tabs, layout: start, width: usualWidth, floatTog
     html: '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M8 2.5v11"/></svg>' });
   fbar.append(fsize, fmove, fdock); work.append(fbar);
   function fitFloat() {   // inside the window, as far as it was set (kept as set: a smaller screen doesn't shrink it for good)
-    const F = state.float, w = Math.round(Math.min(Math.max(F.w, 220), innerWidth - 8)), h = Math.round(Math.min(Math.max(F.h, 140), innerHeight - BAR - 8));
+    const F = ws.state.float, w = Math.round(Math.min(Math.max(F.w, 220), innerWidth - 8)), h = Math.round(Math.min(Math.max(F.h, 140), innerHeight - BAR - 8));
     return { w, h, r: Math.round(Math.min(Math.max(F.r, 0), innerWidth - w)), b: Math.round(Math.min(Math.max(F.b, 0), innerHeight - h - BAR)) };
   }
   function placeFloat() {
     const on = floating();
     view.classList.toggle('view-float', on); fbar.hidden = !on;
-    if (floatToggle) { floatToggle.setAttribute('aria-pressed', String(state.float.on)); floatToggle.classList.toggle('on', state.float.on);
-      floatToggle.setAttribute('aria-label', state.float.on ? 'Dock the 3D view' : 'Float the 3D view'); }
+    if (floatToggle) { floatToggle.setAttribute('aria-pressed', String(ws.state.float.on)); floatToggle.classList.toggle('on', ws.state.float.on);
+      floatToggle.setAttribute('aria-label', ws.state.float.on ? 'Dock the 3D view' : 'Float the 3D view'); }
     if (!on) { for (const n of [view, fbar]) for (const k of ['right', 'bottom', 'width', 'height']) n.style.removeProperty(k); return; }
     const F = fitFloat();
     Object.assign(view.style, { right: F.r + 'px', bottom: F.b + 'px', width: F.w + 'px', height: F.h + 'px' });
     Object.assign(fbar.style, { right: F.r + 'px', bottom: F.b + F.h + 'px', width: F.w + 'px', height: BAR + 'px' });
   }
-  function setFloat(on) { state.float.on = !!on; save(); layout(); document.dispatchEvent(new Event('docklayout')); }
+  function setFloat(on) { ws.state.float.on = !!on; save(); layout(); document.dispatchEvent(new Event('docklayout')); }
   function floatDrag(handle, move) {
     let g = null;
     handle.addEventListener('pointerdown', e => {
       if (e.button !== 0 || e.target.closest('button')) return; e.preventDefault(); handle.setPointerCapture(e.pointerId);
-      g = { x: e.clientX, y: e.clientY, ...fitFloat() }; Object.assign(state.float, fitFloat()); document.documentElement.classList.add('side-resizing');
+      g = { x: e.clientX, y: e.clientY, ...fitFloat() }; Object.assign(ws.state.float, fitFloat()); document.documentElement.classList.add('side-resizing');
     });
     handle.addEventListener('pointermove', e => { if (!g) return; const dx = e.clientX - g.x, dy = e.clientY - g.y; move(g, dx, dy); placeFloat(); });
     const end = () => { if (!g) return; g = null; document.documentElement.classList.remove('side-resizing'); save(); };
     handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end); handle.addEventListener('lostpointercapture', end);
   }
-  floatDrag(fmove, (g, dx, dy) => { state.float.r = g.r - dx; state.float.b = g.b - dy; });
-  floatDrag(fsize, (g, dx, dy) => { state.float.w = g.w - dx; state.float.h = g.h - dy; });   // (the top-left corner: the bottom-right stays)
+  floatDrag(fmove, (g, dx, dy) => { ws.state.float.r = g.r - dx; ws.state.float.b = g.b - dy; });
+  floatDrag(fsize, (g, dx, dy) => { ws.state.float.w = g.w - dx; ws.state.float.h = g.h - dy; });   // (the top-left corner: the bottom-right stays)
   fmove.addEventListener('dblclick', () => setFloat(false));
-  floatToggle?.addEventListener('click', () => setFloat(!state.float.on));
+  floatToggle?.addEventListener('click', () => setFloat(!ws.state.float.on));
 
   // ---- what the rest of LiftLab uses ---------------------------------------------------------------------------
   function select(key, notify = true) {
-    if (state.hidden.includes(key)) { showTab(key, homeOf(key)); return key; }   // (hidden: back where it started, shown)
+    if (ws.state.hidden.includes(key)) { showTab(key, homeOf(key)); return key; }   // (hidden: back where it started, shown)
     const id = panelOf(key); if (!id) return null;
-    state.panels[id].active = key; showActive(id); placeFollowers(); save();
+    ws.state.panels[id].active = key; showActive(id); placeFollowers(); save();
     if (notify) { onShow?.(key); onChange?.(key); }
     return key;
   }
   new ResizeObserver(layout).observe(work);
   new MutationObserver(layout).observe(work, { attributes: true, attributeFilter: ['class'] });
   addEventListener('resize', layout);
-  render();
+  for (const s of spaces.values()) within(s, render);
+  // Another view's panels on screen, each space's as they were left
+  function space(name) {
+    const s = spaces.get(name); if (!s || s === front) return;
+    dragEnd(); if (menu.matches(':popover-open')) menu.hidePopover();
+    front = ws = s;
+    for (const d of dom.values()) d.el.hidden = d.space !== front || front.away;
+    layout(); document.dispatchEvent(new Event('docklayout'));
+  }
+  // A tab of a space that isn't on screen can be asked for too: it's the one shown when that space comes back.
   return Object.freeze({
-    select,
-    restore() { const shown = ids().map(id => state.panels[id].active); for (const id of ids()) showActive(id); placeFollowers(); for (const k of shown) onShow?.(k); onChange?.(shown[0]); },
-    active: key => { const id = panelOf(key); return !!id && state.panels[id].active === key; },   // its pane is the one its panel shows
-    panelOf: key => dom.get(panelOf(key))?.el || null,
-    elements: () => ids().map(id => dom.get(id).el),
-    hide(on) { hidden = !!on; for (const id of ids()) dom.get(id).el.hidden = hidden; layout(); },
-    float: on => setFloat(on ?? !state.float.on),
+    space,
+    select: (key, notify) => withTab(key, () => select(key, notify)),
+    restore() { const shown = ids().map(id => ws.state.panels[id].active); for (const id of ids()) showActive(id); placeFollowers(); for (const k of shown) onShow?.(k); onChange?.(shown[0]); },
+    active: key => withTab(key, () => { const id = panelOf(key); return !!id && ws.state.panels[id].active === key; }),   // its pane is the one its panel shows
+    panelOf: key => withTab(key, () => dom.get(panelOf(key))?.el || null),
+    elements: (all = false) => [...dom.values()].filter(d => d.el.isConnected && (all || d.space === front)).map(d => d.el),   // the panels on screen, or every space's
+    hide(on) { ws.away = !!on; for (const id of ids()) dom.get(id).el.hidden = ws.away; layout(); },   // the space on screen's
+    float: on => setFloat(on ?? !ws.state.float.on),
     get floating() { return floating(); },
-    follow(node, { tabs: keys, at = 'end' }) { followers.push({ node, tabs: keys, at, panel: null }); placeFollowers(); },
-    layout: () => JSON.parse(JSON.stringify(state)),
-    newPanel: (key, at) => newPanel(key, at ?? state.cols.indexOf(panelOf(key)) + 1),
-    hideTab, showTab: (key, panelEl) => showTab(key, [...dom].find(([, d]) => d.el === panelEl)?.[0] ?? homeOf(key)),
-    move: (key, panelEl, index) => { const id = [...dom].find(([, d]) => d.el === panelEl)?.[0]; if (id && state.panels[id]) moveTab(key, id, index ?? state.panels[id].tabs.length); },
+    follow(node, { tabs: keys, at = 'end' }) { withTab(keys[0], () => { followers.push({ space: ws, node, tabs: keys, at, panel: null }); placeFollowers(); }); },
+    layout: () => JSON.parse(JSON.stringify(ws.state)),
+    newPanel: (key, at) => withTab(key, () => newPanel(key, at ?? ws.state.cols.indexOf(panelOf(key)) + 1)),
+    hideTab: key => withTab(key, () => hideTab(key)),
+    showTab: (key, panelEl) => withTab(key, () => showTab(key, [...dom].find(([, d]) => d.el === panelEl)?.[0] ?? homeOf(key))),
+    move: (key, panelEl, index) => withTab(key, () => { const id = [...dom].find(([, d]) => d.el === panelEl)?.[0]; if (id && ws.state.panels[id]) moveTab(key, id, index ?? ws.state.panels[id].tabs.length); }),
     reset,
   });
 }

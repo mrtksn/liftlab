@@ -79,7 +79,7 @@ const card = UI.card({ class: 'hw-device' }, field, save);
 
 Static HTML controls receive shared classes at bootstrap. Generated HTML fragments must call `UI.hydrate(fragment)` or use factories. Native checkbox/radio/range behavior and specialized code-editor fonts remain intact.
 
-To add a tab, add panel markup and an entry in `EDITOR_TABS` or `READOUT_TABS`; do not write a new click/keyboard handler. Keep application state, saving, board access and formula application in feature callbacks. Component construction must not silently save an initial value over persisted state.
+To add a tab, add panel markup and an entry in `EDITOR_TABS` or `READOUT_TABS` (Simulator), `WORLD_TABS` or `WORLD_OBJECT_TABS` (World editor); do not write a new click/keyboard handler. Keep application state, saving, board access and formula application in feature callbacks. Component construction must not silently save an initial value over persisted state.
 
 ## Verify and publish
 
@@ -110,7 +110,15 @@ The top dropdown and viewport selection bind both sidebars to one drone. Add air
 
 The complete pre-refactor state is commit `53cf25c`, tagged `ui-before-refactor-2026-10-06`. The refactor is on `codex/ui-components`. Compare with `git diff ui-before-refactor-2026-10-06..codex/ui-components`. With a clean checkout, switching to the tag restores the original version in detached HEAD; switching back to `codex/ui-components` restores this version. Preserve subsequent local work before switching. Avoid a hard reset as a rollback shortcut.
 
-With no drone selected both drone sidebars hide and the canvas expands. The views (Simulator, FC lab, World editor) are tabs in the top bar, and a toolbar holds only what its view uses: the world's tools are in the World editor's (`.world-tool`), the drone's in the Simulator's. The readout tabs are Flight, Health and Control, with flight targets in Control. Hover shows a craft outline/name, and an empty canvas click deselects. The existing transparent HUD is retained.
+With no drone selected both drone sidebars hide and the canvas expands. The views (Simulator, FC lab, World editor) are tabs in the top bar, and a toolbar holds only what its view uses: starting a world is in the World editor's (`.world-tool`), the drone's tools in the Simulator's. The readout tabs are Flight, Health and Control, with flight targets in Control. Hover shows a craft outline/name, and an empty canvas click deselects. The existing transparent HUD is retained.
+
+## World editor
+
+The World editor uses the Simulator's dock. `makeDock` (`js/dock.js`) keeps one *space* per view: its tabs, panels, floating view and widths, under its own localStorage key. `UI_PANELS.space('sim' | 'world')` puts one on screen; `UI_PANELS.select(key)` works for a tab of either.
+
+The left panel is about the world: Objects (add, list, select), Environment (wind, air, light and ground, effects on drones, fields), Seeds (current and saved) and Map (save, file, start over). The right panel is about the selected object: Transform (name, position, rotation, size), Collision (solid shape, boxes) and Animation (motion, preview, activation, sounds). What acts on the view itself (Move & rotate, Scale, Frame, Solid shape) is in the bar over it. Section headings are static markup and only their bodies (`.world-body`) are filled by script, so pins and the section row keep working. Opening Collision shows the solid shape; leaving Animation closes the animation editor.
+
+On one column the selected object's panel comes first and the view stays in sight above the tabs.
 
 ## Design sidebar
 

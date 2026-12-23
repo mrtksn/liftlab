@@ -68,7 +68,7 @@ function objectSessionBegin(context,phase) {
   partImport.camera={dist:cam.dist,pan:cam.pan.clone(),target:cam.target.clone()};
   if(context==='drone')setEditMode(true);else running=false;
   fleet.pendingEdits++;$('.work').classList.add('part-importing');
-  partImport.locked=[...UI_PANELS.elements(),$('.bar'),$('#editBar'),$('#worldPanel')].filter(Boolean).map(e=>[e,e.inert]);for(const [e]of partImport.locked)e.inert=true;
+  partImport.locked=[...UI_PANELS.elements(),$('.bar'),$('#editBar'),$('#worldEditBar')].filter(Boolean).map(e=>[e,e.inert]);for(const [e]of partImport.locked)e.inert=true;
   partImportPanel();return true;
 }
 // hints, from a program that made the model (survey/ sends rooms): up ('y'|'z'), units (a WORLD_OBJ_UNITS key or

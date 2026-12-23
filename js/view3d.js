@@ -602,7 +602,7 @@ function updateScene(selected = true) {
   updateCamera();
 }
 // World view keeps its orbit centre instead of following an internal drone context.
-// Shared preview framing for import properties and the world animation editor.
+// What a panel over the view (an import's settings) leaves of it: the scene is framed in that.
 function viewOverlayFrame(node) {
   const view=vpEl.getBoundingClientRect(),panel=node.getBoundingClientRect(),w=view.width,h=view.height,bottom=panel.width>w*.7;
   const left=!bottom&&panel.left-view.left<w/2;
@@ -611,7 +611,7 @@ function viewOverlayFrame(node) {
 }
 function updateCamera() {
   stepCamAnim();
-  const importFrame = (typeof partImportFrame === 'function' ? partImportFrame() : null)||(typeof worldTabOn==='function'&&worldTabOn()?viewOverlayFrame($('#worldPanel')):null), dist = cam.dist * (importFrame?.scale || 1);
+  const importFrame = typeof partImportFrame === 'function' ? partImportFrame() : null, dist = cam.dist * (importFrame?.scale || 1);
   const ce = Math.cos(cam.el);
   if (camera.isOrthographicCamera) {   // frame what the perspective camera shows at the orbit's centre
     const h = dist * Math.tan(perspCam.fov * D2R / 2), w = h * perspCam.aspect;

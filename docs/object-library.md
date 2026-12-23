@@ -1,12 +1,12 @@
 # Object library
 
-The **Object library** is shared by **Airframe → Add a part** and **World editor → Objects**. Both **Import 3D object** buttons open the same import overlay. GLB, glTF, OBJ and STL use the same readers; select a glTF's buffers and textures with its main file.
+The **Object library** is shared by **Airframe → Add a part** and **World editor → Objects**. Both open the same import overlay (**Import…** and **Library…** in the World editor's Objects tab). GLB, glTF, OBJ and STL use the same readers; select a glTF's buffers and textures with its main file.
 
 Import sets the asset's name, file units, up axis and default size with a live scale slider. It contains no mass, mounting or aerodynamic settings. **Save to object library** saves the source and opens the library; it does not place an object. **Import settings** edits the reusable asset without changing copies already placed.
 
 **Use on drone** opens an independent copy beside the selected drone. Choose Payload (default), Battery or Wing, a category, size, rotation, weight, center of mass, any number of named mounting points, and its parent/own mounting points. Physical model reuses the existing drag/polar editor. Battery copies participate in the existing power model when wired in **Computers → Power**; capacity/cell settings remain in the drone's battery controls. Wing copies use the existing chord-X/span-Y airfoil model on their bounding dimensions; the imported drawing and collider stay intact. Cancel leaves the design unchanged. **Edit object copy** opens this same overlay for existing imported parts.
 
-**Place in world** places an independent fixed copy and selects it in the World editor. Set its name, position, turn, scale and collision geometry. World copies can add a two-pose hinge/slide animation with loop, button or proximity activation; see [World animation editor](world-animation.md). Animation is exclusive to world copies. File units and up axis belong to the library import settings. Both editors share the actual scale field, collision controls, collision renderer and overlay styling.
+**Place in world** places an independent fixed copy and selects it in the World editor. Set its name, position, turn and scale in **Transform** and its collision geometry in **Collision**. World copies can add a two-pose hinge/slide animation with loop, button or proximity activation; see [World animation editor](world-animation.md). Animation is exclusive to world copies. File units and up axis belong to the library import settings. Both editors share the actual scale field, collision controls, collision renderer and overlay styling.
 
 A program can start the same import with its file and defaults: the Room Survey (`survey/`, World editor → New → Room Survey…) sends a scanned room as a Z-up OBJ in metres or a custom size, and its library entry makes placed copies use **Follows model** collisions, since a room's walls are open surfaces.
 

@@ -120,15 +120,15 @@ function buildFlightPhysicsUI() {
   buildFlightEnvironmentFields();
 }
 function buildFlightEnvironmentFields() {
-  $('#spFields').append(flightNumber(envr, 'pressure', 'Air pressure', 20000, 120000, 100, 'Pa', 101325, () => { refreshEnvelope(); renderMass(); save(); }, 'air'));
+  $('#spAir').append(flightNumber(envr, 'pressure', 'Air pressure', 20000, 120000, 100, 'Pa', 101325, () => { refreshEnvelope(); renderMass(); save(); }, 'air'));
   const check = UI.input({type: 'checkbox', id: 'flight-sensor-effects'}); check.checked = envr.sensorEffects;
   spRefs.push(() => { check.checked = !!envr.sensorEffects; });
   check.addEventListener('change', () => { envr.sensorEffects = check.checked; save(); });
-  $('#spFields').append(el('label', {class: 'check', for: check.id}, check, 'Estimated GPS sky blockage and barometer downwash bias'));
+  $('#spDrones').append(el('label', {class: 'check', for: check.id}, check, 'Estimated GPS sky blockage and barometer downwash bias'));
   const sample = UI.choice({label: 'Overlapping rotor wake sampling', options: [[1, 'One disk point'], [5, 'Five points where wakes overlap']], value: envr.rotorSamples,
     onChange: value => { envr.rotorSamples = Number(value); save(); }});
   spRefs.push(() => { sample.value = String(envr.rotorSamples); });
-  sample.id = 'flight-rotor-samples'; $('#spFields').append(el('div', {class: 'field'}, el('label', {for: sample.id, text: 'Overlapping rotor wakes'}), sample));
+  sample.id = 'flight-rotor-samples'; $('#spDrones').append(el('div', {class: 'field'}, el('label', {for: sample.id, text: 'Overlapping rotor wakes'}), sample));
 }
 function renderFlightPhysics() {
   const box = $('#flightPhysicsKv'); if (!box || !truth) return;

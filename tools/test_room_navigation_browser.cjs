@@ -47,7 +47,7 @@ try{
     fleetSelect(first.id);
     const restored=!routePanel.hidden && !routeSave.disabled;
     fleetRemove(second.id);
-    return [separate,restored,!worldPanel.contains(routeCanvas),routeFly.disabled];
+    return [separate,restored,!worldSide.contains(routeCanvas),routeFly.disabled];
   }),[true,true,true,true]);
   console.log(await page.evaluate(async()=>{
     running=false;setTerrain('open',1);terrainSetObjectBoxes([]);await testLift('quadx');

@@ -77,8 +77,71 @@ const READOUT_TABS = [
   },
 ];
 
-// The panels beside the 3D view hold these tabs, any of them in any panel (dock.js: drag a tab to move it). They start
-// as two: the design (left) and the readouts (right). What each tab does when it shows is here.
+// The World editor's: what the world is made of on the left, the selected object on the right (world-edit.js).
+const WORLD_TABS = [
+  {
+    key: "world-objects",
+    id: "tabWorldObjects",
+    panel: "paneWorldObjects",
+    label: "Objects",
+    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6 16.5 6v8L10 17.4 3.5 14V6z"/><path d="M3.5 6 10 9.5 16.5 6M10 9.5v7.9"/></svg>',
+    title: "What stands in the world: your objects and the city's blocks",
+  },
+  {
+    key: "world-environment",
+    id: "tabWorldEnvironment",
+    panel: "paneWorldEnvironment",
+    label: "Environment",
+    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8h9a2.3 2.3 0 1 0-2.2-3"/><path d="M2.5 11.5h12.2a2.2 2.2 0 1 1-2.1 2.9"/><path d="M2.5 15h5.5"/></svg>',
+    title: "Wind, air, light, and the fields sensors read",
+  },
+  {
+    key: "world-seeds",
+    id: "tabWorldSeeds",
+    panel: "paneWorldSeeds",
+    label: "Seeds",
+    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M7 7h.01M13 7h.01M10 10h.01M7 13h.01M13 13h.01" stroke-width="2.2"/></svg>',
+    title: "Where everything random comes from: the city, gusts, sensor noise",
+  },
+  {
+    key: "world-map",
+    id: "tabWorldMap",
+    panel: "paneWorldMap",
+    label: "Map",
+    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 5.2 7.5 3l5 2.2L17.2 3v11.8L12.5 17l-5-2.2L2.8 17z"/><path d="M7.5 3v11.8M12.5 5.2V17"/></svg>',
+    title: "Save this world, share it as a file, or start over",
+  },
+];
+const WORLD_OBJECT_TABS = [
+  {
+    key: "world-transform",
+    id: "tabWorldTransform",
+    panel: "paneWorldTransform",
+    label: "Transform",
+    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5v15M2.5 10h15"/><path d="M8 4.5l2-2 2 2M8 15.5l2 2 2-2M4.5 8l-2 2 2 2M15.5 8l2 2-2 2"/></svg>',
+    title: "The selected object: its name, place, turn and size",
+  },
+  {
+    key: "world-collision",
+    id: "tabWorldCollision",
+    panel: "paneWorldCollision",
+    label: "Collision",
+    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="8" height="8"/><path d="M3 6V3h3M14 3h3v3M17 14v3h-3M6 17H3v-3"/></svg>',
+    title: "What the drone bumps into and its sensors see: the selected object's solid shape",
+  },
+  {
+    key: "world-animation",
+    id: "tabWorldAnimation",
+    panel: "paneWorldAnimation",
+    label: "Animation",
+    icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.5"/><path d="M8.3 7v6l4.7-3z"/></svg>',
+    title: "How the selected object moves, what starts it, and its sounds",
+  },
+];
+
+// The panels beside the 3D view hold these tabs, any of them in any panel (dock.js: drag a tab to move it). The
+// Simulator's start as two, the design (left) and the readouts (right), and so do the World editor's, the world and
+// the selected object. What each tab does when it shows is here.
 const UI_PANELS = (() => {
   const legacy = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
   let air = legacy('drone-force-bench-v1-tab', 'air'); if (air === 'sw') air = 'tuning';   // (the FC lab tab, until 2026-12-10)
@@ -87,20 +150,34 @@ const UI_PANELS = (() => {
   const keys = list => list.map(t => t.key), pick = (list, k) => keys(list).includes(k) ? k : list[0].key;
   return makeDock({
     work: document.querySelector('.work'), view: document.querySelector('.work > .view'),
-    tabs: [...EDITOR_TABS, ...READOUT_TABS],
-    layout: { cols: ['airframe', 'view', 'telemetry'], panels: {
-      airframe: { tabs: keys(EDITOR_TABS), active: pick(EDITOR_TABS, air), w: sideW.left || null },
-      telemetry: { tabs: keys(READOUT_TABS), active: pick(READOUT_TABS, rt), w: sideW.right || null },
-    } },
+    spaces: {
+      sim: {
+        key: 'liftlab.dock', newId: 'panel-', tabs: [...EDITOR_TABS, ...READOUT_TABS],
+        layout: { cols: ['airframe', 'view', 'telemetry'], panels: {
+          airframe: { tabs: keys(EDITOR_TABS), active: pick(EDITOR_TABS, air), w: sideW.left || null },
+          telemetry: { tabs: keys(READOUT_TABS), active: pick(READOUT_TABS, rt), w: sideW.right || null },
+        } },
+        width: id => id === 'airframe' ? Math.min(520, Math.max(320, innerWidth - 920)) : 320,
+      },
+      world: {
+        key: 'liftlab.dock.world', newId: 'world-panel-', tabs: [...WORLD_TABS, ...WORLD_OBJECT_TABS],
+        layout: { cols: ['worldSide', 'view', 'worldObject'], panels: {
+          worldSide: { tabs: keys(WORLD_TABS), active: 'world-objects', w: null },
+          worldObject: { tabs: keys(WORLD_OBJECT_TABS), active: 'world-transform', w: null },
+        } },
+        width: id => id === 'worldSide' ? Math.min(400, Math.max(320, innerWidth * .27)) : 320,
+      },
+    },
     floatToggle: document.getElementById('tFloat'),
-    width: id => id === 'airframe' ? Math.min(520, Math.max(320, innerWidth - 920)) : 320,
     onShow(key) {
+      if (key.startsWith('world-')) { if (typeof worldPanesSync === 'function') worldPanesSync(); return; }
       if (key === 'gs') renderGs(true);
       if (key === 'tuning' && typeof tuningTab === 'function') tuningTab();
       if (key === 'health') renderHealth(true);
       if (key === 'control' && typeof softwarePanel === 'function') softwarePanel();
     },
-    onChange() {
+    onChange(key) {
+      if (key?.startsWith('world-')) return;
       if (typeof closePlace === 'function') closePlace();
       if (typeof benchSync === 'function') benchSync();
     },
@@ -108,3 +185,5 @@ const UI_PANELS = (() => {
 })();
 // Undo and redo go with the design's tabs
 UI_PANELS.follow(document.getElementById('sidebarHistory'), { tabs: ['air', 'form'], at: 'end' });
+// What a map did (saved, loaded, couldn't) stays in sight under the world's tabs
+UI_PANELS.follow(document.getElementById('mapSay'), { tabs: WORLD_TABS.map(t => t.key), at: 'end' });

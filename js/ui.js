@@ -667,14 +667,16 @@ function setTargetOrWorld([which, key, v]) {
 }
 function syncSp() { for (const r of spRefs) r(); }  // keep the target fields in step with flying
 function buildSp() {
-  const b = $('#spFields'); b.textContent = '';
+  // (the World editor's Environment tab, by section)
+  const world = { spWind: ['wind', 'windDir', 'turb'], spAir: ['ambient'], spLight: ['light', 'texture'], spDrones: ['spread'] };
   if (typeof renderWorldFields === 'function') renderWorldFields();
   const target = $('#targetFields'); target.replaceChildren();
   target.append(spSlider('x', 'Target X', -3, 3, 0.1, 'm', setpoint), spSlider('y', 'Target Y', -3, 3, 0.1, 'm', setpoint), spSlider('z', 'Target altitude', 0.3, 5, 0.1, 'm', setpoint),
     spSlider('yaw', 'Target heading', -180, 180, 5, '°', setpoint));
-  b.append(spSlider('wind', 'Wind speed', 0, 10, 0.5, 'm/s', envr), spSlider('windDir', 'Wind toward', -180, 180, 5, '°', envr),
-    spSlider('turb', 'Turbulence', 0, 1, 0.05, '', envr, ['0 still air', '1 gusty']), spSlider('spread', 'Motor and prop differences', 0, 3, 0.1, '× typical', envr, ['0 identical', '3× typical']),
-    spSlider('texture', 'Ground texture', 0, 1, 0.05, '', envr, ['0 water', '1 gravel']), spSlider('light', 'Light', 0, 1, 0.05, '', envr, ['0 dark', '1 daylight']), spSlider('ambient', 'Air temperature', -10, 45, 1, '°C', envr));
+  const env = { wind: ['Wind speed', 0, 10, 0.5, 'm/s'], windDir: ['Wind toward', -180, 180, 5, '°'], turb: ['Turbulence', 0, 1, 0.05, '', ['0 still air', '1 gusty']],
+    spread: ['Motor and prop differences', 0, 3, 0.1, '× typical', ['0 identical', '3× typical']], texture: ['Ground texture', 0, 1, 0.05, '', ['0 water', '1 gravel']],
+    light: ['Light', 0, 1, 0.05, '', ['0 dark', '1 daylight']], ambient: ['Air temperature', -10, 45, 1, '°C'] };
+  for (const [id, keys] of Object.entries(world)) $('#' + id).replaceChildren(...keys.map(k => { const [label, lo, hi, step, unit, ends] = env[k]; return spSlider(k, label, lo, hi, step, unit, envr, ends); }));
 }
 
 /* ───────── header ───────── */

@@ -238,9 +238,10 @@ saveDesign=droneEditTask(saveDesign);importDesign=droneEditTask(importDesign);op
 // Selection is a UI concern; the retained active/visual context is internal only.
 function fleetSelectionUi() {
   const world = !fleet.selected;
-  $('.app').classList.toggle('world-view',world); $('.work').classList.toggle('world-view',world);
-  $('.app').classList.toggle('world-editor',worldTabOn());
-  UI_PANELS.hide(world); $('#worldPanel').hidden=!worldTabOn();
+  const editor = worldTabOn();   // (the World editor: its own panels; else, with no drone, the view alone)
+  $('.app').classList.toggle('world-view',world); $('.work').classList.toggle('world-view',world&&!editor);
+  $('.app').classList.toggle('world-editor',editor);
+  UI_PANELS.space(editor?'world':'sim'); UI_PANELS.hide(world&&!editor);
   for (const id of ['tEdit','tFollow','tChase','designShare','liveBtn']) $('#'+id).disabled=world;
   const reset=$('#resetBtn');   // (one button: the selected drone, or all of them with none selected)
   reset.setAttribute('aria-label',world?'Reset all drones':'Reset selected drone');

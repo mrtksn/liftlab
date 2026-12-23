@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 // The dock (js/dock.js): tabs dragged along a strip, between panels and to an edge for a panel of their own; the ⋮
-// menu (tabs shown and hidden, the float switch, reset); one panel; the floating 3D view; kept over a reload; the world view; the narrow layout.
+// menu (tabs shown and hidden, the float switch, reset); one panel; the floating 3D view; kept over a reload; the world view; the narrow layout;
+// the World editor's own tabs and layout beside the Simulator's.
 const assert = require('assert');
 const { serve, launch } = require('./browser.cjs');
 const server = serve();
@@ -20,7 +21,7 @@ const server = serve();
 
     // as it starts: the design's tabs on the left, the readouts on the right, the tabs in even rows
     assert.deepStrictEqual((await L()).cols, ['airframe', 'view', 'telemetry']);
-    assert.deepStrictEqual(await page.$$eval('.dock-tabs', l => l.map(n => n.style.getPropertyValue('--tab-cols'))), ['3', '3']);
+    assert.deepStrictEqual(await page.$$eval('.panel:not([hidden]) > .dock-head .dock-tabs', l => l.map(n => n.style.getPropertyValue('--tab-cols'))), ['3', '3']);
 
     // along its strip: Control before Flight
     const fl = await box('#rtab-flight'); await drag('#rtab-control', fl.x + 4, fl.y + fl.height / 2);
@@ -108,6 +109,18 @@ const server = serve();
     // a grip sets a width, kept
     const grip = await box('.side-grip[data-side="left"]'); await page.mouse.move(grip.x + 4, grip.y + 300); await page.mouse.down(); await page.mouse.move(grip.x + 84, grip.y + 300, { steps: 5 }); await page.mouse.up();
     assert(Math.abs((await L()).panels.airframe.w - 600) < 3, 'the grip did not set the width: ' + (await L()).panels.airframe.w);
+
+    // the World editor: its own tabs and layout; the Simulator's stay as they were, over a reload too
+    const sim = JSON.stringify(await L()); await page.locator('#viewWorld').click();
+    lay = await L(); assert.deepStrictEqual(lay.cols, ['worldSide', 'view', 'worldObject']);
+    assert.deepStrictEqual(lay.panels.worldSide.tabs, ['world-objects', 'world-environment', 'world-seeds', 'world-map']);
+    assert.deepStrictEqual(lay.panels.worldObject.tabs, ['world-transform', 'world-collision', 'world-animation']);
+    assert(await page.evaluate(() => $('#airframe').hidden && $('#telemetry').hidden && !$('#worldSide').hidden && !$('#worldObject').hidden));
+    await page.evaluate(() => UI_PANELS.move('world-map', $('#worldObject'))); const world = JSON.stringify(await L());
+    assert((await L()).panels.worldObject.tabs.includes('world-map'), 'the Map tab did not move');
+    await page.locator('#viewSim').click(); assert.strictEqual(JSON.stringify(await L()), sim, 'the World editor changed the Simulator layout');
+    await page.reload({ waitUntil: 'networkidle' }); await ready(); assert.strictEqual(JSON.stringify(await L()), sim);
+    await page.locator('#viewWorld').click(); assert.strictEqual(JSON.stringify(await L()), world, 'the World editor layout was not kept');
 
     assert.deepStrictEqual(errors, []);
     console.log('dock ok');

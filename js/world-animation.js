@@ -91,14 +91,13 @@ function worldMotionStep(dt){
 }
 function worldMotionOpen(o){
   if(worldMotionEditor.id!==o.id)worldMotionEditor.camera={target:cam.target.clone(),pan:cam.pan.clone(),dist:cam.dist};
-  $('#worldPanel').classList.add('animation-panel');
+  UI_PANELS.select('world-animation');
   worldMotionEditor.id=o.id;worldMotionEditor.playing=false;worldMotionEditor.pick=false;
   if(!o.animation)o.animation=worldMotionValidate(WORLD_MOTION_DEFAULT);
   worldMotionApply(o,0);worldObjectsChanged(false);worldEditChanged();worldEditRender();worldMotionGuides();worldMotionFit(o);worldEditMsg();
 }
 function worldMotionClose(){
   worldSoundStopObject(worldMotionEditor.id);worldSounds.previewUntil=0;
-  $('#worldPanel').classList.remove('animation-panel');
   if(worldMotionEditor.camera){cam.target.copy(worldMotionEditor.camera.target);cam.pan.copy(worldMotionEditor.camera.pan);cam.dist=worldMotionEditor.camera.dist;worldMotionEditor.camera=null;}
   const o=worldObj(worldMotionEditor.id);worldMotionEditor.id=null;worldMotionEditor.playing=false;worldMotionEditor.pick=false;
   if(o){worldMotionApply(o,0);delete o.motionState;}worldObjectsChanged(false);worldMotionGuides();worldEditMsg();
@@ -137,22 +136,21 @@ function worldMotionControls(){
 }
 function worldMotionFields(o){
   const a=o.animation,open=worldMotionEditor.id===o.id;
-  if(!open)return el('div',{class:'world-motion-summary'},UI.button({class:'btn sm',id:'worldMotionEdit',onclick:()=>worldMotionOpen(o)},a?'Edit animation…':'Add animation…'),a?el('p',{class:'hint',text:`${a.type==='hinge'?'Hinge':'Slide'} · ${a.mode} · ${a.duration} s`}):null);
+  if(!open)return {motion:[worldHint(a?`${a.type==='hinge'?'Hinge':'Slide'} · ${a.mode} · ${a.duration} s`:'Makes it swing or slide open: a door, a gate, a lift.'),el('div',{class:'hrow'},UI.button({class:'btn',id:'worldMotionEdit',onclick:()=>worldMotionOpen(o)},a?'Edit animation':'Add animation'))]};
   const field=(key,label,min,max,step,u='',set)=>numField('worldMotion-'+key,{label,min,max,step,u,dp:step<1?2:0,hard:true},()=>a[key],v=>{a[key]=v;(set||(()=>worldMotionEdit(o)))();}).node;
   const select=(key,label,opts)=>{const n=UI.select({id:'worldMotion-'+key,'aria-label':label},...opts.map(([v,t])=>el('option',{value:v,text:t})));n.value=String(a[key]);n.onchange=()=>{a[key]=key==='axis'?Number(n.value):n.value;worldMotionEdit(o);worldEditRender();};return UI.field({label},n);};
   const vector=(key,label)=>UI.field({label},el('div',{class:'hrow world-motion-vector'},...[0,1,2].map(i=>{const n=UI.input({type:'number',class:'num',id:`worldMotion-${key}-${i}`,step:.01,min:-100,max:100,value:+a[key][i].toFixed(3),'aria-label':label+' '+'XYZ'[i]+' in metres'});n.onchange=()=>{const v=Number(n.value);if(n.value!==''&&Number.isFinite(v)){a[key][i]=clamp(v,-100,100);worldMotionEdit(o);}else n.value=a[key][i];};return el('label',{},'XYZ'[i],n);})),el('span',{class:'hint',text:'Local metres from the object’s base.'}));
   const timeline=UI.input({type:'range',id:'worldMotionTimeline',min:0,max:1,step:.001,value:worldMotionState(o).t,'aria-label':'Animation preview timeline'});timeline.oninput=()=>{worldSoundStopObject(o.id);worldMotionEditor.playing=false;worldMotionApply(o,+timeline.value);worldObjectsChanged(false);$('#worldMotionTime').textContent=(+timeline.value*a.duration).toFixed(2)+' s';};
-  return el('section',{class:'world-motion-editor','aria-label':'World animation editor'},
-    el('div',{class:'hrow'},el('strong',{text:o.name+' · Animation'}),UI.button({class:'btn sm',id:'worldMotionDone',onclick:()=>{worldMotionClose();worldEditRender();}},'Done')),
-    el('p',{class:'hint',text:'The placed object is the closed pose. Open defines a relative second keyframe. Motion affects this world copy and its collision shape.'}),
-    select('type','Motion',[['hinge','Hinge'],['slide','Slide']]),
+  // by section of the Animation tab (index.html)
+  return {motion:[
+    worldHint('Where it stands is the closed pose. The motion is this copy\'s only, and its solid shape follows.'),
+    select('type','Type',[['hinge','Hinge'],['slide','Slide']]),
     ...(a.type==='hinge'?[select('axis','Hinge axis',[[0,'X'],[1,'Y'],[2,'Z']]),vector('pivot','Hinge point'),UI.button({class:'btn sm',id:'worldMotionPick',onclick:()=>{worldMotionApply(o,0);worldObjectsChanged(false);worldMotionEditor.pick=!worldMotionEditor.pick;worldEditRender();}},worldMotionEditor.pick?'Click the hinge on the object…':'Pick hinge on object'),field('angle','Open angle',-360,360,1,'°')]:[vector('offset','Open slide offset')]),
     field('duration','Travel time',.1,120,.1,'s'),select('ease','Speed',[['smooth','Smooth start / stop'],['linear','Constant']]),
+    el('div',{class:'hrow'},UI.button({class:'btn primary',id:'worldMotionDone',onclick:()=>{worldMotionClose();worldEditRender();}},'Done'),UI.button({class:'btn',id:'worldMotionRemove',onclick:()=>{worldMotionClose();delete o.animation;delete o.motionPose;delete o.motionPrevious;placeGroup(o);worldObjectsChanged();worldEditChanged();worldEditRender();}},'Remove animation'))],preview:[
     UI.field({label:'Timeline: Closed → Open'},timeline),el('span',{id:'worldMotionTime',class:'hint',text:(worldMotionState(o).t*a.duration).toFixed(2)+' s'}),
-    el('div',{class:'hrow'},UI.button({class:'btn sm',id:'worldMotionPlay',onclick:()=>{worldSoundStopObject(o.id);if(worldMotionState(o).t>=1)worldMotionApply(o,0);worldMotionEditor.playing=!worldMotionEditor.playing;}},'Play / pause'),UI.button({class:'btn sm',id:'worldMotionFit',onclick:()=>worldMotionFit(o)},'Frame motion'),UI.button({class:'btn sm',id:'worldMotionClosed',onclick:()=>{worldSoundStopObject(o.id);worldMotionEditor.playing=false;worldMotionApply(o,0);worldObjectsChanged(false);worldEditRender();}},'Closed'),UI.button({class:'btn sm',id:'worldMotionOpen',onclick:()=>{worldSoundStopObject(o.id);worldMotionEditor.playing=false;worldMotionApply(o,1);worldObjectsChanged(false);worldEditRender();}},'Open')),
+    el('div',{class:'hrow'},UI.button({class:'btn sm',id:'worldMotionPlay',onclick:()=>{worldSoundStopObject(o.id);if(worldMotionState(o).t>=1)worldMotionApply(o,0);worldMotionEditor.playing=!worldMotionEditor.playing;}},'Play / pause'),UI.button({class:'btn sm',id:'worldMotionClosed',onclick:()=>{worldSoundStopObject(o.id);worldMotionEditor.playing=false;worldMotionApply(o,0);worldObjectsChanged(false);worldEditRender();}},'Closed'),UI.button({class:'btn sm',id:'worldMotionOpen',onclick:()=>{worldSoundStopObject(o.id);worldMotionEditor.playing=false;worldMotionApply(o,1);worldObjectsChanged(false);worldEditRender();}},'Open'),UI.button({class:'btn sm',id:'worldMotionFit',onclick:()=>worldMotionFit(o)},'Frame motion'))],trigger:[
     select('mode','Activate',[['button','Button'],['loop','Loop'],['proximity','Drone proximity']]),
     ...(a.mode==='loop'?[field('waitOpen','Wait open',0,120,.1,'s'),field('waitClosed','Wait closed',0,120,.1,'s')]:a.mode==='proximity'?[vector('zone','Detection zone center'),field('radius','Detection radius',.05,100,.05,'m'),field('delay','Close after zone empty',0,120,.1,'s')]:[el('p',{class:'hint',text:'An Open / Close button appears over the simulation view.'})]),
-    select('blocked','When blocked',[['stop','Stop until clear'],['reverse','Reverse'],['push','Continue and push']]),
-    worldSoundFields(o),
-    UI.button({class:'btn sm',id:'worldMotionRemove',onclick:()=>{worldMotionClose();delete o.animation;delete o.motionPose;delete o.motionPrevious;placeGroup(o);worldObjectsChanged();worldEditChanged();worldEditRender();}},'Remove animation'));
+    select('blocked','When blocked',[['stop','Stop until clear'],['reverse','Reverse'],['push','Continue and push']])],sounds:[worldSoundFields(o)]};
 }
