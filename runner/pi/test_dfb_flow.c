@@ -87,7 +87,7 @@ static void m_step(void) {
   case 9: if (s > 20) { check(!m_open && !m_maps, "unplugged: all closed, it waits"); GO(WORKS); } break;
   case 10: if (s > 40) { check(got() > 20, "back: readings again"); check(m_open == 2 && m_maps == 4, "nothing left open from before"); GO(WORKS); stop = 1; } break;
   case 11: if (s > 60) { check(cam_got() == 0 && cam_said > 0, "another camera: it says it is there, and sends nothing unasked"); cam_ask = 1; GO(WORKS); } break;
-  case 12: if (s > 900) { const int k = more + cam_got(); check(k >= 1 && k < 8 && cam_ok, "asked, its pictures come, small and grey"); stop = 1; GO(WORKS); } break;
+  case 12: if (s > 900) { const int k = more + cam_got(); check(k >= 1 && k < 8 && cam_ok && cam_said > 0, "asked, its pictures come, small and grey"); stop = 1; GO(WORKS); } break;
   }
 }
 int main(void) {
@@ -99,6 +99,7 @@ int main(void) {
   check(flow_main(3, v) == 0, "asked to stop: it ends well"); check(!m_open && !m_maps, "and closes the camera");
   stop = 0; m_state = GONE; char *w[] = { "dfb_flow", "--bench", "1", NULL };
   check(flow_main(3, w) == 1, "by hand without a camera: it stops and says so");
+  (void)got();   /* (the flow camera's last readings, sent as it stopped) */
   stop = 0; m_state = WORKS; char *c[] = { "dfb_flow", "--camera", "3", "--subdev", "none", "--size", "320x240", "--send", to, NULL };
   check(flow_main(9, c) == 0 && !m_open && !m_maps, "and ends well");
   printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0;
