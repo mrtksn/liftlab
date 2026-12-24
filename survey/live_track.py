@@ -36,6 +36,7 @@ PARALLAX = np.radians(1.6)  # the least angle between two looks a landmark is la
 OPEN = np.radians(4.)       # and one it is known to have been here before by
 WINDOW, AROUND = 7, 8       # keyframes put right together, and how many more hold them in place
 SIGMA_UP = np.radians(2.)   # the attitude's tilt
+UPRIGHT = 8, np.radians(.4) # how many keyframes together tell whether the whole map leans, and how little of that doesn't matter
 SIGMA_TURN = np.radians(.8), .06      # its turn between two pictures: so much, and so much of the turn itself
 SIGMA_WAY = .015, .07       # the drone's own way between two pictures [m], and so much of the way itself
 SIGMA_RIG = np.radians([5., .6, .1])    # how a camera is said to sit on the drone; how far that is put right at a time: at first, and later
@@ -988,6 +989,7 @@ class Tracker:
             self.been_here(K)
         if not self.metres or K.number % 2:
             self.measure()
+        self.upright()
         self.last.update(turn=K.turn, eye=K.eye)
 
     def discover(self, K):
@@ -1442,6 +1444,24 @@ class Tracker:
         by = float(np.median(ratios))
         wide = float(np.median(np.abs(np.array(ratios)/by - 1)))
         return (by, abs(by)*float(np.hypot(max(wide, .03)/len(ratios)**.5*1.5, SIGMA_SCALE[1]))) if wide < .15 else None
+
+    def upright(self):
+        """The whole map set upright. Each keyframe is held by those before it far more firmly than by its own word of what is up,
+        which is good to a degree or two: so a lean creeps in, on the way up most of all, that none of them undoes, and six metres on
+        the floor is a foot too low. What all of them say together is much surer."""
+        ups = np.array([k.turn@self.up(k.prior) for k in self.keyframes if self.up(k.prior) is not None])
+        if self.apart is not None or len(ups) < UPRIGHT[0]:
+            return
+        lean = np.median(ups[:, :2], axis=0)
+        if np.linalg.norm(lean) < max(UPRIGHT[1], SIGMA_UP/len(ups)**.5):
+            return
+        R, base = turned([lean[1], -lean[0], 0.]), self.keyframes[0].eye.copy()
+        self.points = base + (self.points - base)@R.T
+        for k in self.keyframes:
+            k.turn, k.eye = R@k.turn, base + R@(k.eye - base)
+        if self.last is not None:
+            self.last.update(turn=R@self.last["turn"], eye=base + R@(self.last["eye"] - base), speed=None)
+        self.moved += 1
 
     def resize(self, by):
         base = self.keyframes[0].eye.copy()

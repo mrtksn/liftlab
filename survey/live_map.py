@@ -26,14 +26,16 @@ from room_surfaces import KERNELS, fit_depth, rough_depth
 
 N = 16                                   # cells along a block
 WIDTH, HEIGHT, FOCAL = 392, 294, .52     # the flat picture the depth model gets; its focal length in widths (88° across)
-PARAMS = dict(cell=.08, reach=4., least=2., most=12., free=.4, wary=1.2, close=1.3, landmarks=30, under=.12, alone=.15, light=.15, above=1.2, flown=.12)
+PARAMS = dict(cell=.08, reach=4., least=2., most=12., free=.4, agree=.55, wary=1.2, close=1.3, landmarks=30, under=.12, alone=.15, light=.15, skin=.03, above=1.2, flown=.12)
 # cell [m]; reach: depth farther than this is not used [m]; least: votes a cell needs to be known; most: votes it can have
-# (more would keep what has moved away); free: what a look past a cell counts, against one at it; wary: a thing this near counts
+# (more would keep what has moved away); free: what a look past a cell counts, against one at it; agree: how far apart the votes of a
+# cell may lie to count as they are: fewer do where they agree better, more are needed where they don't (_sure); wary: a thing this near counts
 # also where only the depth model says so [m]; close: what a look from 1 m counts, a nearer one more by the square; landmarks:
 # a picture with fewer has no depth; under: nothing is this far below the floor (a shiny one mirrors the room) [m]; alone: a picture's edge farther than this from
 # any landmark is left out, in its widths
-# light: the light map's cells; above: how far over the drone it goes; flown: where the drone has been is free, this far
-# around it [m]
+# light: the light map's cells; skin: things are this much thicker in it, else one right at the edge of a cell leaves it free
+# (more: long ways round gaps it fits through; less: nearer to things than it thinks); above: how far over the drone it goes; flown: where the drone has been is free,
+# this far around it [m]
 ACROSS = 48                              # the light map's cells a side (runner/nav/near_core.h NEAR_N)
 LINE = 440                               # letters of cells in a line to the drone, at most (the bridge takes 500 in all)
 LETTERS = np.frombuffer(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", "u1")
@@ -56,8 +58,19 @@ class Depth:
         return self.run.run(None, {self.name: rgb.transpose(2, 0, 1)[None]})[0].squeeze()
 
 
+FIRM, LOOSE = .375, 2.                   # the share of `least` that will do where all votes agree; and how many times it where they don't
+LOOKS = 3                                # and at least so many looks: one alone always agrees with itself
+
+
+@njit(inline="always")
+def _sure(votes, mean, square, looks, agree):
+    """A cell's votes, as many as they are worth: looks from afar that all say the same of a thing say more than a few near ones that
+    don't. That a place is free takes them all: looks past a thing always agree."""
+    return votes/min(LOOSE, max(FIRM if mean < .5 and looks >= LOOKS else 1., max(0., square - mean*mean)/(agree*agree)))
+
+
 @njit(parallel=True, cache=True)
-def _vote(field, weight, colour, painted, slots, corners, cell, depth, rgb, eye, turn, focal, band, reach, most, free, wary, close):
+def _vote(field, square, looks, sure, weight, colour, painted, slots, corners, cell, depth, rgb, eye, turn, focal, band, reach, most, free, wary, close, agree):
     h, w = depth.shape
     for b in prange(len(slots)):
         s = slots[b]
@@ -86,8 +99,12 @@ def _vote(field, weight, colour, painted, slots, corners, cell, depth, rgb, eye,
                     if gap >= soft:
                         share *= free                       # (looking past a thing is easier than seeing it)
                     was = weight[s, i, j, k]
-                    field[s, i, j, k] = (field[s, i, j, k]*was + min(1., gap/soft)*share)/(was + share)
+                    says = min(1., gap/soft)
+                    field[s, i, j, k] = (field[s, i, j, k]*was + says*share)/(was + share)
+                    square[s, i, j, k] = (square[s, i, j, k]*was + says*says*share)/(was + share)
                     weight[s, i, j, k] = min(most, was + share)
+                    looks[s, i, j, k] += gap < soft
+                    sure[s, i, j, k] = _sure(weight[s, i, j, k], field[s, i, j, k], square[s, i, j, k], looks[s, i, j, k], agree)
                     if abs(gap) < soft:
                         p = painted[s, i, j, k]
                         for c in range(3):
@@ -96,8 +113,9 @@ def _vote(field, weight, colour, painted, slots, corners, cell, depth, rgb, eye,
 
 
 @njit(parallel=True, cache=True)
-def _light(out, slots, first, field, weight, least, low, cell, light, ox, oy, k0, c, s, away):
-    """The light map's cells from the room's: each is looked at in 27 places."""
+def _light(out, slots, first, field, sure, weight, least, skin, low, cell, light, ox, oy, k0, c, s, away):
+    """The light map's cells from the room's: each is looked at in 27 places. Here enough votes do, whether they agree or not: the drone
+    had better keep off what may be there."""
     layers, side = out.shape[0], out.shape[1]
     for j in prange(side):
         for i in range(side):
@@ -114,9 +132,9 @@ def _light(out, slots, first, field, weight, least, low, cell, light, ox, oy, k0
                     if b0 < 0 or b1 < 0 or b2 < 0 or b0 >= slots.shape[0] or b1 >= slots.shape[1] or b2 >= slots.shape[2]:
                         continue
                     slot = slots[b0, b1, b2]
-                    if slot < 0 or weight[slot, X % N, Y % N, Z % N] < least:
+                    if slot < 0 or max(sure[slot, X % N, Y % N, Z % N], weight[slot, X % N, Y % N, Z % N]) < least:
                         continue
-                    if field[slot, X % N, Y % N, Z % N] > 0:
+                    if field[slot, X % N, Y % N, Z % N] > skin:
                         free += 1
                     else:
                         solid += 1
@@ -147,8 +165,8 @@ def runs(cells):
 
 class Blocks:
     """The room's cells, in blocks of N³ made where they are needed."""
-    def __init__(self, cell, reach, most, free=1., wary=0., close=0.):
-        self.cell, self.reach, self.most, self.free, self.wary, self.close, self.edge = cell, reach, most, free, wary, close, cell*N
+    def __init__(self, cell, reach, most, free=1., wary=0., close=0., agree=.55):
+        self.cell, self.reach, self.most, self.free, self.wary, self.close, self.agree, self.edge = cell, reach, most, free, wary, close, agree, cell*N
         self.where = {}                                      # block → its slot
         self.clear()
 
@@ -160,7 +178,7 @@ class Blocks:
 
     def make(self, room):
         old = getattr(self, "field", None) if self.where else None
-        for name, tail, value in (("field", (), 1), ("weight", (), 0), ("colour", (3,), 0), ("painted", (), 0)):
+        for name, tail, value in (("field", (), 1), ("square", (), 1), ("looks", (), 0), ("sure", (), 0), ("weight", (), 0), ("colour", (3,), 0), ("painted", (), 0)):
             new = np.full((room, N, N, N, *tail), value, "f")
             if old is not None:
                 new[:len(old)] = getattr(self, name)
@@ -192,8 +210,8 @@ class Blocks:
                 self.where[b] = len(self.where)
             slots[n] = self.where[b]
             self.changed[b] = self.votes
-        _vote(self.field, self.weight, self.colour, self.painted, slots, blocks*self.edge, self.cell, depth.astype(float), rgb,
-              eye, turn, focal, 2.5*self.cell, self.reach, self.most, self.free, self.wary, self.close)
+        _vote(self.field, self.square, self.looks, self.sure, self.weight, self.colour, self.painted, slots, blocks*self.edge, self.cell, depth.astype(float), rgb,
+              eye, turn, focal, 2.5*self.cell, self.reach, self.most, self.free, self.wary, self.close, self.agree)
 
     def floor(self, least, below):
         """The floor's height: the lowest with a good share of all level surface under `below`; None: not seen yet."""
@@ -204,7 +222,7 @@ class Blocks:
         above = np.fromiter((self.where.get((x, y, z + 1), -1) for x, y, z in self.where), int, n)
         lowest = self.field[above, :, :, 0]
         field = np.concatenate([self.field[:n], lowest[..., None]], 3)
-        known = np.concatenate([self.weight[:n], np.where(above < 0, 0, self.weight[above, :, :, 0].T).T[..., None]], 3) >= least
+        known = np.concatenate([self.sure[:n], np.where(above < 0, 0, self.sure[above, :, :, 0].T).T[..., None]], 3) >= least
         s, i, j, k = np.nonzero(known[..., :-1] & known[..., 1:] & (field[..., :-1] <= 0) & (field[..., 1:] > 0))
         a, b = field[s, i, j, k], field[s, i, j, k + 1]
         base = np.fromiter((key[2] for key in self.where), float, n)[s]*self.edge
@@ -229,7 +247,7 @@ class Blocks:
                 continue
             to = tuple(slice(N, M) if x else slice(0, N) for x in d)
             of = (s, *(slice(0, 1) if x else slice(0, N) for x in d))
-            field[to], known[to] = self.field[of], self.weight[of] >= least
+            field[to], known[to] = self.field[of], self.sure[of] >= least
             colour[to], painted[to] = self.colour[of], self.painted[of]
         known[:, :, b[2]*self.edge + (np.arange(M) + .5)*self.cell < low] = False
         return field, known, colour, painted
@@ -275,7 +293,7 @@ class LiveMap:
     def __init__(self, axis=(0., 0., 1.), depth=None, threaded=True, **params):
         self.p = {**PARAMS, **params}
         self.tracker = Tracker(axis)
-        self.blocks = Blocks(self.p["cell"], self.p["reach"], self.p["most"], self.p["free"], self.p["wary"], self.p["close"])
+        self.blocks = Blocks(self.p["cell"], self.p["reach"], self.p["most"], self.p["free"], self.p["wary"], self.p["close"], self.p["agree"])
         self.depth = depth
         self.views = []                                     # kept pictures with a depth
         self.waiting = []
@@ -453,7 +471,7 @@ class LiveMap:
             slots = np.full(keys.max(0) - first + 1, -1)
             slots[tuple((keys - first).T)] = list(self.blocks.where.values())
             out = np.zeros((max(1, top - k0 + 1), ACROSS, ACROSS), "u1")
-            _light(out, slots, first, self.blocks.field, self.blocks.weight, self.p["least"], low, self.p["cell"], light, ox, oy, k0, c, s, away)
+            _light(out, slots, first, self.blocks.field, self.blocks.sure, self.blocks.weight, self.p["least"], self.p["skin"]/(2.5*self.p["cell"]), low, self.p["cell"], light, ox, oy, k0, c, s, away)
             # where it has been it can be
             path = mine(np.array(self.tracker.path() + [P["eye"]]))
         path = path[(np.abs(path[:, :2] - here[:2]) < light*ACROSS/2).all(1)]

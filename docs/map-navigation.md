@@ -62,6 +62,8 @@ The city and the ground have no pattern of their own, so every surface gets a gr
   Until then only pictures from when the drone hung still count.
 - **A camera never sits quite as the design says.** The one that looks down holds the others: their turn is put right while flying, up to about 5°. Three degrees or more, or a
   lens much wider or narrower than set, is said in the camera's settings.
+- **The rangefinder sits where the design says.** The map has its size from it, so it matters: one 3 cm under the drone's middle that counts as in it
+  makes a map flown at 80 cm 4% too small, and lets it lean.
 - **What each is good for.** The one down keeps the drone's place best and sees the floor. What sticks out or hangs at the drone's own height (a shelf, a lamp, an open cupboard)
   only a camera that looks level can see. On its way to a goal the drone turns until the nearest of its cameras looks where it flies.
 
@@ -72,6 +74,13 @@ Three computers share the work:
 | The drone (Pi) | sends its cameras' pictures, small and grey (160 × 120, 4 a second), with its attitude, place and range; flies by the light map: the limits on its speed and the way to the goal, on every step | `runner/pi/cam_live.h`, `space_in.h`, `runner/nav/near_core.c`, the flight program's `nav` |
 | Room Survey | reads the streams, finds the place of each moment's pictures by landmarks, lays their depth into surfaces, cuts the light map around the drone, draws the ground map | `survey/live_flight.py`, `live_cameras.py`, `live_track.py`, `live_map.py`, `live_ground.py` |
 | LiftLab | passes both on, draws the surfaces, the ground map and where the drone is | `js/live-map.js`, `js/camera-source.js`, `js/ground-map.js`, `js/near.js` |
+
+**What is known.** Every kept picture votes on each 8 cm cell it sees, a near look for more than a far one. Two votes make a cell known. Where at least three looks agree on
+a thing, 0.75 do, and where they contradict each other it takes up to four: so what was only passed at 2 or 3 m shows too, and depth that is off doesn't. That a place is free
+always takes the two. For the drone's own light map enough votes do, whether they agree or not, and things are 3 cm thicker in it: a surface right at the edge of a cell would
+leave that free, and it may be a little off. (At 1 cm it judged some distances worse than before; at 5 cm it takes long ways round gaps it fits through.)
+
+**The map stands upright** by what all kept pictures together have for up; one alone is good to a degree or two. When it leans by more than 0.4° all of it is set right at once.
 
 **The light map**: 15 cm cells, 7.2 m across around the drone, in layers. Each cell is free, solid, likely free (nobody looked at it, what is under it is
 free) or unseen. A layer is a line of text of at most 500 bytes, sent when it changed and again every 2 s, so a lost one is no harm:
@@ -118,11 +127,17 @@ Of the ground map: `closest`, how many metres across it shows zoomed all the way
 - A video stream 0.42 s late: found to 0.04 s. In the Salon, the camera ahead 0.6 s late: found to 0.01 s, and the surfaces 5 cm off in the middle.
 - The Salon in the simulator, about 45 s in the air each, to spots picked by chance: nine flights with a camera that looks ahead (four of them with left, right and back ones as well), no
   crash, the nearest thing 21 to 42 cm from the drone's middle. Before the last changes some such flights did crash, most of them into a 4 cm rod: nine without a crash
-  don't mean it can't happen.
+  don't mean it can't happen. Four more since the map has its right size (24 December 2026), no crash: they went to spots picked by chance, the nearest
+  thing 24 to 35 cm away, 10 of 19 spots reached in the time.
+- A tight corner of the Salon, flown on purpose, is **not solved**: three flights came as near as 12 cm to a thing there and reached none of their spots. The version before came
+  as near as 8 cm and reached one.
 - Parkour city in the simulator, cameras down and ahead: through the tunnel (1.6 m wide, 1.4 m high), back along it and through two gates in one flight of 80 s, the nearest thing 50 cm from the
   drone's middle, its place 16 cm off in the middle. Things more than 4 m away aren't mapped until it comes nearer.
-- The Courtyard in the simulator, cameras down and ahead: through the arch, round the fountain, through the pergola from end to end and home in one flight of 105 s, its height within 5 cm, the
-  nearest thing 28 cm from the drone's middle, its place 9 to 12 cm off in the middle.
+- The Courtyard in the simulator, cameras down and ahead: up, once round, through the arch, round the fountain, through the pergola from end to end and home, three flights of 94 to
+  110 s, every goal reached to 20 cm, the nearest thing 33 to 39 cm from the drone's middle; one of them went round the pergola instead. Drawn over the real yard the ground is 3 to 4 cm
+  off in the middle, things 3 to 5 cm (90% within 11 cm). Of a narrow thing it flies past, such as the arch's leg, it has between a tenth and most of the near side. The path itself, turned and moved to fit best, is 1 cm off; the same in two recordings there, 1 cm in the Salon, 4 to 7 cm in Parkour city.
+- **It needs a computer with time to spare**: the depth of a picture takes 0.2 s. With two such flights at once on one computer the map got a third of its pictures, and the drone
+  dithered in gaps it otherwise flies through.
 - With only the camera that looks down, flown out 1.5 m by the sticks: back by itself to 11 cm. Sent where it had not flown, it stays and says so.
 
 `survey/test_live_map.py`, `survey/test_live_cameras.py`, `survey/test_live_flight.py`, `runner/nav/test_near.c` and `node tools/test_nav.js` check it.

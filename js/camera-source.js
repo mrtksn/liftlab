@@ -41,6 +41,12 @@ function cameraShots(p, q, flow, only) {
   }
   return out;
 }
+// The rangefinder the drone tells its height by (as sensors.js has it: the one on the flow camera's board, else the flow camera's own), as
+// Room Survey takes it: where it is on the drone, and which way it looks. {}: the design has none
+function rangeMount() {
+  const flow = sensorsOf('flow')[0], c = sensorsOf('tof').find(t => !flow || wiredTo(t) === wiredTo(flow)) || flow; if (!c) return {};
+  const M = knownMount(c); return { sits: (c.pos || [0, 0, 0]).map(v => +v.toFixed(4)), beam: [-M[2], -M[5], -M[8]].map(v => +v.toFixed(5)) };
+}
 // The part whose pictures the Pi sends as its camera n
 const cameraOfPi = n => camerasOn().find(c => cameraFrom(c) === 'pi' && cameraNumber(c) === n);
 

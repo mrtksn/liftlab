@@ -61,6 +61,27 @@ class LiveFlightTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ended"):
             self.F.see(packed(dict(id=at["id"]), grey))
 
+    def test_where_the_rangefinder_sits(self):
+        """What it measures counts from where it sits on the drone, not from the drone's middle: else the whole map is so much too small."""
+        beam, sits, moments = AHEAD[:, 2], AHEAD[:, 2]*.15, list(flight(50))
+        def size(**more):
+            at = self.F.start({})
+            self.F.flight.map.close()
+            self.F.flight.map.thread = None
+            here, true_ = [], []
+            for t, grey, true, prior in moments:
+                self.F.depth.pose = true
+                head = dict(id=at["id"], t=t, now=t, ways=[said(t, prior["turn"]@AHEAD.T, prior["eye"])], range=prior["range"] - .15, beam=beam.tolist(), pictures=[picture(t)], **more)
+                r = self.F.see(packed(head, grey))
+                if r["state"] == "tracking" and r["metres"]:
+                    here.append(self.F.flight.map.pose["eye"]); true_.append(true[1])
+            a, b = (np.array(x[len(x)//2:]) for x in (here, true_))
+            return np.linalg.norm(a - a.mean(0))/np.linalg.norm(b - b.mean(0))
+        self.assertLess(abs(size(sits=sits.tolist()) - 1), .02)
+        self.assertLess(size(), .97)
+        with self.assertRaisesRegex(ValueError, "sits"):
+            size(sits=[0, 0])
+
     def look(self, at):
         """The surfaces as the page reads them."""
         flight_ = self.F.of(at["id"])

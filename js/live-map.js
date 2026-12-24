@@ -87,7 +87,7 @@ async function liveSend(streams) {
   const turn = live.begun, A = N.length ? N.reduce((a, b) => b.A.t > a.A.t ? b : a).A : { ...last, t: last.ms / 1000 }, ways = liveWays(), told = last.ms;
   live.look = liveLooks([...N.map(p => p.head).map(h => ({ ...h, rad: h.rad * h.w })), ...streams]);
   try {
-    const head = { id: live.id, t: A.t, now: +(last.ms / 1000 + (performance.now() - SPACE_NOW.heard) / 1000).toFixed(4), ways, range: A.range > 0 ? +A.range.toFixed(3) : null, pictures: N.map(p => p.head), streams };
+    const head = { id: live.id, t: A.t, now: +(last.ms / 1000 + (performance.now() - SPACE_NOW.heard) / 1000).toFixed(4), ways, range: A.range > 0 ? +A.range.toFixed(3) : null, ...rangeMount(), pictures: N.map(p => p.head), streams };
     const text = new TextEncoder().encode(JSON.stringify(head)), body = new Uint8Array(4 + text.length + N.reduce((n, p) => n + p.grey.length, 0)); let k = 4 + text.length;
     new DataView(body.buffer).setUint32(0, text.length, true); body.set(text, 4); for (const p of N) { body.set(p.grey, k); k += p.grey.length; }
     const r = await livePost('/live/see', body); if (turn === live.begun && live.on) { live.told = told; if (r.state === 'waiting') { if (!live.r) live.cams = r.cams; } else liveHear(r, { t: A.t, x: A.x, y: A.y, above: A.above, yaw: A.yaw }); live.cams = r.cams; }

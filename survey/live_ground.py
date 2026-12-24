@@ -17,7 +17,7 @@ NOTHING, LOW = 0, 1         # a square's height: not seen; the floor's own. Abov
 
 
 @njit(cache=True)
-def _heights(out, field, weight, slots, base, cell, least, floor, top):
+def _heights(out, field, sure, slots, base, cell, least, floor, top):
     """How high each cell of a column of blocks is: its highest surface under `top`; nan: none. slots: the column's, from below."""
     for i in range(N):
         for j in range(N):
@@ -29,7 +29,7 @@ def _heights(out, field, weight, slots, base, cell, least, floor, top):
                     z = base + (n*N + k + .5)*cell
                     if z > top:
                         continue
-                    if s < 0 or weight[s, i, j, k] < least:
+                    if s < 0 or sure[s, i, j, k] < least:
                         clear = False
                         continue
                     d = field[s, i, j, k]
@@ -108,7 +108,7 @@ def ground(M, since=0, age=None):
             if (slots < 0).all():
                 continue
             heights = np.empty((N, N))
-            _heights(heights, B.field, B.weight, slots, layers[0]*B.edge, B.cell, M.p["least"], M.floor, top)
+            _heights(heights, B.field, B.sure, slots, layers[0]*B.edge, B.cell, M.p["least"], M.floor, top)
             x, y = i*B.edge, j*B.edge
             far = np.linalg.norm(eyes[:, :2] - [x + B.edge/2, y + B.edge/2], axis=1)
             near = np.argsort(far)[:40]

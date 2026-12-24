@@ -80,7 +80,7 @@ class LiveFlight:
         """A moment to look at; head: dict(
           t [s], now [s]: the moment, and the time as this is sent, both by the drone's clock,
           ways: rows of what the drone said of itself since the last request (live_cameras.Ways),
-          range [m] or None, beam: which way the rangefinder looks, in the drone's axes,
+          range [m] or None, beam: which way the rangefinder looks, in the drone's axes, sits: where it is on the drone [m],
           pictures: dict(cam: its name, t, w, h, rad [rad a pixel at its middle], k: how its lens bends (live_track.Lens; None: not;
             left out: not known), turn [9: its axes → the drone's], at [m]), their grey bytes one after another in `grey`,
           streams: dict(cam, url, rad (of a picture one pixel wide: how wide it is), k, turn, at, late [s] or None: to be found out)).
@@ -94,6 +94,9 @@ class LiveFlight:
         beam = numbers(head.get("beam", [0., 0., -1.]), 3, "beam", 1.01)
         if abs(np.linalg.norm(beam) - 1) > .02:
             raise ValueError("beam is no direction")
+        sits = numbers(head.get("sits", [0., 0., 0.]), 3, "sits", 20)
+        far = head.get("range")
+        far = float(far) + sits@beam if far and .02 < float(far) < 20 else None      # (from the drone's middle, as the map has it)
         came, k = [], 0
         for c in cams:
             w, h, rad, when = int(c["w"]), int(c["h"]), float(c["rad"]), float(c["t"])
@@ -118,7 +121,7 @@ class LiveFlight:
                 if got:
                     came.append((str(c["cam"]), *got, bends(c), turn, at))
             here = self.ways.at(t)
-            r = self.look(t, here, came, head.get("range"), beam, {str(c["cam"]) for c, *_ in streams}) if came and here else dict(state="waiting", matched=0)
+            r = self.look(t, here, came, far, beam, {str(c["cam"]) for c, *_ in streams}) if came and here else dict(state="waiting", matched=0)
             out = dict(state=r["state"], matched=int(r.get("matched", 0)), lines=self.lines(t))
         out.update(self.about())
         for c, *_, s in streams:
@@ -174,8 +177,8 @@ class LiveFlight:
                 T.rig[cam] = was[1]
         self.pictures += len(pictures)
         prior = dict(turn=here["turn"], eye=here["eye"], sure=sure)
-        if far and .02 < float(far) < 20:
-            prior["range"] = float(far)
+        if far:
+            prior["range"] = far
         self.map.tracker.axis = beam
         r = self.map.see(t, pictures, prior)
         for p in pictures:

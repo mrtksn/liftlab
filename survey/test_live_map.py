@@ -107,6 +107,24 @@ class LiveMapTest(unittest.TestCase):
         off = np.linalg.norm(np.array(self.off) - np.median(self.off, 0), axis=1)
         self.assertLess(np.median(off), .04)                 # (the drone's own reckoning is 40 cm off by the end)
 
+    def test_the_drone_keeps_off_a_little_more(self):
+        """In the light map things are thicker by how far off the map may be, and enough votes do whether they agree or not."""
+        M, sure = self.map, self.map.blocks.sure
+        solid = lambda: M.around()["layers"] == SOLID
+        thick = solid()
+        try:
+            M.p["skin"] = 0.
+            thin = solid()
+            M.blocks.sure = np.zeros_like(sure)                 # (no votes agree)
+            votes = solid()
+        finally:
+            M.p["skin"], M.blocks.sure = live_map.PARAMS["skin"], sure
+        # (only what it flew through itself is free all the same)
+        self.assertGreater(thick.sum(), thin.sum())
+        self.assertFalse((thin & ~thick).any())
+        self.assertFalse((votes & ~thin).any())
+        self.assertGreater(votes.sum(), .5*thin.sum())
+
     def test_surfaces_are_where_the_walls_are(self):
         found = [m for m in self.map.meshes()[0].values() if m]
         at = np.concatenate([m[0] for m in found]) + [-.1, .05, 1.2] - np.median(self.off, 0)
@@ -189,6 +207,41 @@ class TrackTest(unittest.TestCase):
         self.assertEqual(cells(-.9, .4)[1], 0)                 # before it: says nothing
         self.assertGreater(cells(.9, .4)[1], 1)                # (with a landmark: free)
         self.assertEqual(cells(-2., 2.1)[1], 0)                # farther off: nothing at all
+
+    def test_votes_that_agree(self):
+        """Few looks do for a thing where they say the same; where they don't, or say a place is free, it takes them all."""
+        def sure(depths, far):
+            B = Blocks(.08, 4., 12., .4, 1.2, 1.3)
+            for d in depths:
+                B.vote(np.full((60, 80), d, "f"), np.zeros((60, 80, 3), "u1"), np.array([.04, .04, .04]), np.eye(3), .5*80)
+            b = B.where[0, 0, int(far//.08)//N]
+            return B.sure[b][0, 0, int(far//.08) % N], B.weight[b][0, 0, int(far//.08) % N]
+        alike, votes = sure([2.6]*6, 2.6)
+        self.assertLess(votes, 2)
+        self.assertGreater(alike, 2)
+        self.assertLess(sure([2.4, 2.85]*3, 2.5)[0], 2)
+        self.assertLess(sure([.9], .9)[0], 2)                   # one look, near as it is
+        free, votes = sure([2.6]*6, 1.5)
+        self.assertLessEqual(free, votes*1.001)
+
+    def test_upright(self):
+        """A map that leans is set upright by what all its keyframes say of up, places, turns and landmarks alike."""
+        T, rng = Tracker((0, 0, 1)), np.random.default_rng(2)
+        lean, true = turned(np.radians([3., -1.5, 0])), rng.uniform([-3, -3, 0], [3, 3, 2], (60, 3))
+        eyes = np.array([[.2*n, .1*n, 1 + .05*n] for n in range(20)])
+        turns = [camera(.3*n, np.radians(40)) for n in range(20)]
+        T.points = true@lean.T
+        T.keyframes = [Keyframe(n, .2*n, lean@t, lean@e, None, np.empty(0, int), dict(turn=t@turned(rng.normal(0, np.radians(1), 3)))) for n, (t, e) in enumerate(zip(turns, eyes))]
+        T.last = dict(time=4., turn=T.keyframes[-1].turn, eye=T.keyframes[-1].eye, prior={}, speed=None)
+        T.upright()
+        self.assertEqual(T.moved, 1)
+        ups = np.array([(k.turn@t.T)[:, 2] for k, t in zip(T.keyframes, turns)])
+        self.assertLess(np.degrees(np.arccos(ups[:, 2].min())), .7)
+        back = np.array([k.eye for k in T.keyframes]) - T.keyframes[0].eye - (eyes - eyes[0])
+        self.assertLess(np.abs(back).max(), .06)                # (it leant by 20 cm at the far end)
+        np.testing.assert_allclose(np.linalg.norm(T.points - T.keyframes[5].eye, axis=1), np.linalg.norm(true - eyes[5], axis=1), atol=1e-9)
+        T.upright()
+        self.assertEqual(T.moved, 1)                            # (once is enough)
 
     def test_lenses(self):
         at = np.random.default_rng(0).uniform([20, 20], [300, 220], (200, 2))
