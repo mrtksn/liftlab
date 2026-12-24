@@ -14,7 +14,7 @@ const tuneProject = () => (typeof droneOn === 'function' && droneOn() && DL.prog
 const tuneRt = () => typeof logReplayOn === 'function' && logReplayOn() ? brt.rt : rtNow();
 // The tab as it should be now: built again when the program changes, its values kept up
 function tuningTab() {
-  const pane = document.getElementById('paneTuning'); if (!pane || pane.hidden) return;
+  const pane = document.getElementById('paneTuning'); if (!pane || paneAsleep('paneTuning')) return;
   const on = runtimeOn() || (typeof droneOn === 'function' && droneOn()), R = on ? tuneRt() : null, pr = tuneProject();
   const src = pr ? pr.panel + '\n' + pr.constants : '';
   if (TUNE_UI.at === null || src !== TUNE_UI.src || (R && R.C) !== TUNE_UI.C || !!(R && R.drone) !== TUNE_UI.drone || on !== TUNE_UI.on || TUNE_UI.known !== RT_KNOWN.n) {

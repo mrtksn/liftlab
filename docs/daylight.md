@@ -2,7 +2,7 @@
 
 The 3D view can have a sky: a sun that moves with the time of day, its shadows, clouds, haze, rain, storms and snow, the moon, stars and lit windows at night. **Settings → View → Daylight and weather** switches it. Off, the view is the plain one, exactly as it was before there was a sky.
 
-It is a picture. The time, the weather and the switch are the viewer's (this browser's), not the map's or the design's, and nothing in the physics or in a sensor reads them: a flight is the same at noon, in a storm and with it off. The picture a simulated drone's floor camera is given is drawn plain (`dayPlain`), whatever the view shows. The onboard camera's inset, which is for you to look at, has the sky.
+It is a picture. The time, the weather and the switch are the viewer's (this browser's), not the map's or the design's, and nothing in the physics or in a sensor reads them: a flight is the same at noon, in a storm and with it off. The picture a simulated drone's floor camera is given is drawn plain (`dayPlain`), whatever the view shows. The Ground tab's Camera card, which is for you to look at, has the sky.
 
 ## Settings
 

@@ -96,7 +96,7 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 .view[data-sky] .hud-tl{--ink:var(--palette-ink-dark);--ink-2:var(--palette-ink-2-dark);--muted:var(--palette-muted-dark);--thrust:var(--palette-thrust-dark);--lift:var(--palette-lift-dark);--drag:var(--palette-drag-dark);--grav:var(--palette-grav-dark);--torque:var(--palette-torque-dark);--wind:var(--palette-wind-dark);--cable:var(--palette-cable-dark);--sensor:var(--palette-sensor-dark);--ax-x:var(--palette-ax-x-dark);--good:var(--palette-good-dark);--warn:var(--palette-warn-dark);--bad:var(--palette-bad-dark);--src-sim:var(--palette-src-sim-dark);--src-tlm:var(--palette-src-tlm-dark);--edge:var(--palette-viewport-dark);color:var(--ink);text-shadow:0 0 1px var(--edge),0 0 2px var(--edge),0 0 4px var(--edge),0 0 8px var(--edge)}
 .view[data-sky] .hud-tl .key>i{filter:drop-shadow(0 0 1px var(--edge)) drop-shadow(0 0 2px var(--edge))}
 .view[data-sky] .hud-src .src i{box-shadow:0 0 0 1px var(--edge)}
-.view[data-sky] :is(.onboard-bar,.kbd-hint,.rp-say:not(:empty),.vb-label){color:var(--ink);background:color-mix(in srgb,var(--panel) 68%,transparent);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
+.view[data-sky] :is(.kbd-hint,.rp-say:not(:empty),.vb-label){color:var(--ink);background:color-mix(in srgb,var(--panel) 68%,transparent);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
 .view[data-sky] :is(.kbd-hint,.rp-say:not(:empty)){padding:var(--space-1) var(--space-6)}
 .view.editing #hudTq,.view.editing #hudWing{display:none}
 .hud-tl>.live-map{align-self:flex-start;text-shadow:none;padding:var(--space-1) var(--space-6);border-radius:var(--radius-control);background:var(--panel);color:var(--ink)}
@@ -998,8 +998,8 @@ h2:hover>.card-pin,.card-pin:focus-visible,.card-pin[aria-pressed="true"]{opacit
 #progControls > :not(.card-pinned){order:2}
 .card-pinned{position:sticky;z-index:4;background:var(--panel);box-shadow:var(--shadow-pop);max-height:45vh;overflow:auto;overscroll-behavior:contain}
 /* The pinned instruments: a strip at the top of the Ground tab that stays in sight while the tab scrolls */
-.gs-pinned{position:sticky;top:calc(var(--section-tabs-height,48px) + var(--section-nav-height,32px));z-index:5;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:var(--space-8);padding:var(--space-8) 0;margin-bottom:var(--space-8);background:var(--panel-2,var(--bg));border-bottom:1px solid var(--line-strong);box-shadow:var(--shadow-pop)}
-.gs-pinned .gs-instrument{background:var(--panel)}
+.gs-pinned{position:sticky;top:calc(var(--section-tabs-height,48px) + var(--section-nav-height,32px));z-index:5;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:var(--space-8);padding:var(--space-8) var(--space-14);margin-bottom:var(--space-8);background:var(--panel-2,var(--bg));border-bottom:1px solid var(--line-strong);box-shadow:var(--shadow-pop)}
+.gs-pinned .gs-instrument{padding:0 var(--space-8) var(--space-8);background:var(--panel)}
 
 /* Record and replay (replay.js): a row under the flight buttons; replaying, a bar in their place. */
 .rp-bar .rp-sub .btn{display:inline-flex;align-items:center;gap:var(--space-5);padding:var(--space-3) var(--space-9);font-size:var(--text-sm);background:color-mix(in srgb,var(--panel) 92%,transparent)}
@@ -1122,16 +1122,59 @@ html.phone .rp-sub .rp-opt:first-of-type{display:none}
 .world-sound-cue .field,.world-sound-cue .world-sound-actions{margin:var(--space-8) 0}
 .world-sound-cue .btn{margin-bottom:var(--space-6)}
 .world-sound-cue select{min-width:0;max-width:100%}
-/* Onboard camera inset (onboard-cam.js): the picture is drawn on the canvas beneath; this is its frame and title bar. */
-.onboard-cam{position:absolute;pointer-events:none;border:1px solid var(--line-strong);border-radius:var(--radius-control);box-shadow:var(--shadow-pop);z-index:4}
-.onboard-cam[hidden]{display:none}
-.onboard-bar{position:absolute;left:0;right:0;bottom:100%;display:flex;align-items:center;gap:var(--space-6);padding:var(--space-2) 0;font-family:var(--f-mono);font-size:var(--text-xs);color:var(--ink-2)}
-.onboard-name{color:var(--ink);font-weight:var(--weight-strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.onboard-meta{margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ground-map{position:absolute;border:1px solid var(--line-strong);border-radius:var(--radius-control);box-shadow:var(--shadow-pop);background:var(--panel);z-index:4}
-.ground-map>canvas{display:block;width:100%;height:100%;border-radius:inherit;cursor:crosshair}
-.view.benching .ground-map{display:none}
-.onboard-btn{pointer-events:auto;min-height:0;padding:0 var(--space-6);line-height:18px}
+/* A card that is a picture: the camera's (onboard-cam.js), the ground map (ground-map.js) */
+.gs-shot{position:relative;aspect-ratio:5/4;border:1px solid var(--line);border-radius:var(--radius-control);overflow:hidden;background:var(--panel-2)}
+.gs-shot>canvas{display:block;width:100%;height:100%}
+.gs-shot>img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--viewport)}
+#groundMapSec .gs-shot{background:var(--panel)}
+#groundMapSec canvas{cursor:crosshair;touch-action:none}
+#groundMapSec canvas.is-held{cursor:grabbing}
+.map-keys{position:absolute;top:var(--space-6);right:var(--space-6);display:flex;flex-direction:column;gap:var(--space-3)}
+.map-keys .btn{width:24px;height:24px;min-height:0;padding:0;line-height:1;background:var(--panel)}
+@media (pointer:coarse){.map-keys .btn{width:32px;height:32px}}
+.gs-picture-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-weight:var(--weight-normal,400)}
+.gs-none .btn{margin-left:var(--space-6)}
+
+/* A card over the 3D view (card-over.js): it stays in its pane, placed over the view. Of a closed tab only it shows */
+.card-grip{cursor:grab}
+.card-over{position:absolute;margin:0;padding:0 var(--space-10) var(--space-10);gap:var(--space-8);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line-strong);border-radius:var(--radius-control);box-shadow:var(--shadow-pop);overflow:hidden auto;overscroll-behavior:contain}
+.card-over>*{flex-shrink:0;min-width:0}
+.card-over>.card-grip{position:sticky;top:0;z-index:3;margin:0 calc(-1 * var(--space-10));padding:var(--space-3) var(--space-6) var(--space-3) var(--space-10);background:var(--panel);border-bottom:1px solid var(--line);font-size:var(--text-sm);cursor:move;touch-action:none;-webkit-user-select:none;user-select:none}
+.card-over>.card-grip .card-pin,.card-over>.card-grip .gs-pin{opacity:1;margin-left:auto;width:22px;height:22px;padding:var(--space-3)}
+.card-over>.card-grip>.btn{padding:0 var(--space-5);min-height:0;line-height:18px}
+.card-over.gs-picture{padding:0;gap:0;overflow:hidden}
+.card-over.gs-picture>.card-grip{margin:0}
+.card-over.gs-picture>.hint{margin:0;padding:var(--space-10)}
+.card-over.gs-picture>.gs-shot{border:0;border-radius:0}
+.card-over.gs-picture[data-sized]>.gs-shot{flex:1 1 0;min-height:0;aspect-ratio:auto}
+.over-path[hidden],.over-path[hidden] .over-path{display:contents!important}
+.over-path[hidden]>:not(.over-path,.card-over),.over-path[hidden] .over-path>:not(.over-path,.card-over){display:none!important}
+/* Its edges and corners, to size it: over its border, half in and half out. The corner towards the middle of the view shows */
+.over-frame{position:absolute;pointer-events:none}
+.over-frame>i{position:absolute;pointer-events:auto;touch-action:none;--e:8px;--c:16px}
+.over-frame>:is([data-e=n],[data-e=s]){left:0;right:0;height:var(--e);cursor:ns-resize}
+.over-frame>:is([data-e=w],[data-e=e]){top:0;bottom:0;width:var(--e);cursor:ew-resize}
+.over-frame>:is([data-e=nw],[data-e=ne],[data-e=sw],[data-e=se]){width:var(--c);height:var(--c)}
+.over-frame>:is([data-e=nw],[data-e=se]){cursor:nwse-resize}
+.over-frame>:is([data-e=ne],[data-e=sw]){cursor:nesw-resize}
+.over-frame>[data-e^=n]{top:calc(var(--e) / -2)}.over-frame>[data-e^=s]{bottom:calc(var(--e) / -2)}
+.over-frame>[data-e$=w]{left:calc(var(--e) / -2)}.over-frame>[data-e$=e]{right:calc(var(--e) / -2)}
+.over-frame>i:focus-visible{outline:var(--focus-width) solid var(--accent)}
+.over-frame[data-grip=nw]>[data-e=nw]::after,.over-frame[data-grip=ne]>[data-e=ne]::after,.over-frame[data-grip=sw]>[data-e=sw]::after,.over-frame[data-grip=se]>[data-e=se]::after{content:'';position:absolute;inset:calc(var(--e) / 2);background:linear-gradient(135deg,transparent 50%,var(--panel) 50%);border:solid var(--accent);border-width:0 2px 2px 0}
+.over-frame[data-grip=nw]>[data-e=nw]::after{transform:rotate(180deg)}.over-frame[data-grip=ne]>[data-e=ne]::after{transform:rotate(-90deg)}.over-frame[data-grip=sw]>[data-e=sw]::after{transform:rotate(90deg)}
+.card-over[data-grip=ne]>.card-grip{padding-right:var(--space-14)}
+/* (a finger: the corner that shows, only: it would catch an edge beside what it is after) */
+@media (pointer:coarse){.over-frame>i{--c:32px;display:none}
+  .over-frame[data-grip=nw]>[data-e=nw],.over-frame[data-grip=ne]>[data-e=ne],.over-frame[data-grip=sw]>[data-e=sw],.over-frame[data-grip=se]>[data-e=se]{display:block}
+  .over-frame>[data-e^=n]{top:-12px}.over-frame>[data-e^=s]{bottom:-12px}.over-frame>[data-e$=w]{left:-12px}.over-frame>[data-e$=e]{right:-12px}
+  .over-frame>i::after{inset:12px 8px 8px 12px!important}
+  .card-over[data-grip=ne]>.card-grip{padding-right:var(--space-24)}}
+html.over-sizing,html.over-sizing *{cursor:var(--over-cursor)!important;-webkit-user-select:none!important;user-select:none!important}
+/* While one is dragged: the view shows that it takes it */
+html.over-dragging,html.over-dragging *{cursor:grabbing!important;-webkit-user-select:none!important;user-select:none!important}
+html.over-dragging .work>.view::after{content:'';position:absolute;inset:0;z-index:30;pointer-events:none;border:2px dashed var(--accent);border-radius:inherit;background:color-mix(in srgb,var(--accent) 8%,transparent)}
+html.over-here .work>.view::after{background:none}
+.over-chip{position:fixed;left:0;top:0;z-index:1000;pointer-events:none;display:flex;gap:var(--space-6);padding:var(--space-4) var(--space-10);border:1px solid var(--accent);border-radius:var(--radius-control);background:var(--panel);color:var(--ink);font-size:var(--text-sm);box-shadow:var(--shadow-pop)}
 
 /* Board pinouts (js/board-pinouts.js) */
 .pd-section { display: grid; gap: var(--space-10); }
@@ -1218,7 +1261,6 @@ html.phone .rp-sub .rp-opt:first-of-type{display:none}
 .bench-tag.focus{border-color:var(--accent);color:var(--accent);font-size:var(--text-sm)}
 .bench-tag.virtual{border-style:dashed}
 .view.benching #liveBar{display:none}
-.view.benching .onboard-cam{display:none}
 .cpart-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);flex-wrap:wrap}
 .cpart:not(.phys-on) .phys-f{display:none}
 
@@ -1579,7 +1621,6 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 #flogView{display:flex;flex-direction:column;gap:var(--space-5)}
 #flogView[hidden]{display:none}
 .cam-try{display:block;width:100%;background:var(--viewport);border-radius:var(--radius-control)}
-.onboard-cam>img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--viewport)}
 .flog-pic{width:100%;image-rendering:pixelated;background:var(--viewport);border-radius:var(--radius-control)}
 .live-unsent{font-size:var(--text-sm);color:var(--warn)}
 .speeds-tab{margin-bottom:var(--space-12)}.speeds-tab th{font-weight:var(--weight-strong);text-align:left;padding:var(--space-3) var(--space-4) var(--space-3) 0}.speeds-tab td{padding:var(--space-2) var(--space-4) var(--space-2) 0}.speeds-tab input{width:88px}

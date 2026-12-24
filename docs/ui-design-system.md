@@ -114,6 +114,16 @@ The complete pre-refactor state is commit `53cf25c`, tagged `ui-before-refactor-
 
 With no drone selected both drone sidebars hide and the canvas expands. The views (Simulator, FC lab, Map editor) are tabs in the top bar, each with an icon and a name. The top row (`.shared-header`) is the same in every view and nothing in it moves between them: the logo and the views, the drone, Console and Stop motors. Below 1180 px the drone goes to the row under it. The buttons on the 3D view, play and reset among them, are a configuration: [view buttons](view-buttons.md). The second row has the design and the map, in the Simulator only. The build number is in the logo's own spot (`.logo-spot`, `.logo-build`) for a second as the page opens, then in its tooltip. `js/ui-mode.js` picks the phone or full layout in the page's head, so the bar doesn't move as the page opens. The readout tabs are Flight, Health, Control and Environment, with flight targets in Control. Hover shows a craft outline/name, and an empty canvas click deselects. The existing transparent HUD is retained.
 
+## Pins and cards over the 3D view
+
+Every card with a heading, straight in a tab's pane, gets a pin (`js/card-pins.js`); the Ground tab's instruments have theirs (`js/gs-ui.js`). Its heading also drags it onto the 3D view (`js/card-over.js`), in the Simulator and the Map editor. New cards get both without any code of their own.
+
+- A card over the view stays where its code put it in the page. It is placed absolutely in `.work`, which its panel doesn't clip, so what fills it, finds it or builds it again needn't know. With its tab closed, everything else of the pane is hidden (`.over-path`).
+- So code that only draws while its tab is open asks `paneAsleep('paneGs')`, not `pane.hidden`. A picture that costs something is drawn only while `overSeen(canvas)`.
+- A place is kept from the view's nearest edges, in this browser, for Full and Phone each. A card with `data-ratio` keeps that shape; `gs-picture` gives a card's picture the whole card there.
+- A switch in Settings → View can be a card's: `card: 'paneGs|Camera'` in `LAYERS` (`js/view3d.js`). On is over the view, off is in its tab.
+- The sizes are `overView` in `defaults/settings.json`.
+
 ## Map editor
 
 The word is *map* everywhere a person reads (`tools/test_ui_words.js` checks it); `world` is only the code's name for it, in ids, classes, file names and saved data.

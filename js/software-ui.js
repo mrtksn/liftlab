@@ -80,7 +80,7 @@ function softwarePanel() {
   const host = document.getElementById('progControls'); if (!host) return;
   const on = runtimeOn() || (typeof droneOn === 'function' && droneOn());
   if (!on) { if (host.childElementCount) host.textContent = ''; SW_PANEL.at = null; return; }
-  if (document.getElementById('rpane-control').hidden) return;
+  if (paneAsleep('rpane-control')) return;
   const R = rtNow(), C = R ? R.C : null;
   if (SW_PANEL.at === null || C !== SW_PANEL.C || SW_PANEL.known !== RT_KNOWN.n || (R && R.drone ? 1 : R && R.log ? 2 : 0) !== SW_PANEL.drone) {
     SW_PANEL.known = RT_KNOWN.n; if (C && !C.panel.tags.length) rtTagsLoad();   // (a program without tags: LiftLab's)

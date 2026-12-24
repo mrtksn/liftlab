@@ -28,7 +28,7 @@ function initSectionNavigation(root){
     frame=0;const pane=panes().find(p=>!p.hidden);if(!pane)return;
     if(refreshNeeded||pane!==activePane){
       refreshNeeded=false;activePane=pane;
-      const heads=[...pane.querySelectorAll(headingSelector)].filter(h=>h.getClientRects().length&&!h.closest('.card-pinned'));
+      const heads=[...pane.querySelectorAll(headingSelector)].filter(h=>h.getClientRects().length&&!h.closest('.card-pinned,.card-over'));
       const changed=heads.length!==sections.length||heads.some((h,i)=>h!==sections[i]?.heading||title(h)!==sections[i]?.name);
       if(changed){
         sections=heads.map(h=>{if(!h.id)h.id=root.id+'-section-anchor-'+nextId++;return {heading:h,name:title(h)};});links.textContent='';

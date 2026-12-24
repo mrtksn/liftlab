@@ -1,10 +1,13 @@
 'use strict';
-// The ground map: the room from above as the drone has seen it, in a corner of the view while Navigation is on. Room Survey draws it
-// from the pictures of all its cameras (survey/live_ground.py); here the drone, its way, its goal and what it keeps off
-// are drawn over it. A click sends the drone there, as Go to does.
-const GROUND = LL_DEFAULTS.settings.groundMap;   // look [s]: how often its pieces are asked for; draw [s]: and drawn; least, most [m]: across, at least and at most; stands [m]: from this high over the floor a thing stands on it; tint: how much of its colour that gives way to
-const ground = { tiles: new Map(), votes: 0, age: -1, id: null, side: 1.28, asked: -1e9, asking: false, drawn: -1e9, el: null, path: [], fit: null };
-const groundOn = () => view.ground && live.on && !!live.id && !editMode && !worldTabOn() && !!fleet.selected && !(typeof bench !== 'undefined' && bench.on);
+// The ground map: the room from above as the drone has seen it while Navigation is on, a card of the Navigation tab (or over the
+// 3D view, if it is put there: card-over.js). Room Survey draws it from the pictures of all its cameras (survey/live_ground.py);
+// here the drone, its way, its goal and what it keeps off are drawn over it. A click sends the drone there, as Go to does.
+// The wheel, a pinch and dragging zoom and move it, as maps do. Until then it shows all of itself, or what fits around the
+// drone; ⌖ goes back to that.
+const GROUND = LL_DEFAULTS.settings.groundMap;   // look [s]: how often its pieces are asked for; draw [s]: and drawn; least, most [m]: across, at least and at most; stands [m]: from this high over the floor a thing stands on it; tint: how much of its colour that gives way to; closest [m]: across, as near as it zooms; step: a zoom button's; wheel: the wheel's, a px of it
+const ground = { tiles: new Map(), votes: 0, age: -1, id: null, side: 1.28, asked: -1e9, asking: false, drawn: -1e9, el: null, path: [], fit: null, hand: null, reach: null };   // fit: { x, y: what is in the middle [m], k [px a metre] }; hand: { k, at } while zoomed or moved by hand, at: null while it still goes along with the drone; reach: all there is to see
+
+const groundOn = () => live.on && !!live.id && !editMode && !worldTabOn() && !!fleet.selected && !(typeof bench !== 'undefined' && bench.on);
 
 async function groundAsk(now) {
   ground.asked = now; ground.asking = true; const id = live.id;
@@ -18,6 +21,7 @@ async function groundAsk(now) {
 function groundTake(buf) {
   const v = new DataView(buf); if (buf.byteLength < 8 || v.getUint32(0, false) !== 0x4c4d4731) return;
   const len = v.getUint32(4, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))), n = H.n, stands = 1 + GROUND.stands / H.step; let k = 8 + len;
+  const first = !ground.tiles.size;
   if (H.age !== ground.age) { ground.tiles.clear(); ground.age = H.age; }
   const c = colorOf('--accent'), ink = [c.r, c.g, c.b].map(v => 255 * v);
   for (const [i, j] of H.tiles) {
@@ -29,33 +33,49 @@ function groundTake(buf) {
     }
     g.putImageData(im, 0, 0); ground.tiles.set(i + ',' + j, { i, j, T });
   }
-  ground.votes = H.votes; ground.side = H.side; ground.fit = null;
+  ground.votes = H.votes; ground.side = H.side; if (first) ground.fit = null;
 }
-function groundSetup() {
-  if (ground.el) return ground.el;
-  const box = el('div', { class: 'ground-map', hidden: true }), map = el('canvas', { role: 'img', 'aria-label': 'The room from above, as the drone has seen it' }), says = el('span', { class: 'onboard-meta' });
-  const close = UI.button({ class: 'btn onboard-btn', type: 'button', title: 'Hide the ground map (Settings → Ground map)', 'aria-label': 'Hide the ground map', text: '×', onclick: () => setLayers({ ground: false }) });
-  box.append(el('div', { class: 'onboard-bar' }, el('span', { class: 'onboard-name', text: 'Ground map' }), says, close), map); vpEl.appendChild(box);
+// The card: under the Navigation tab's first. Without Navigation, how to begin
+{
+  const map = overWatch(el('canvas', { role: 'img', 'aria-label': 'The room from above, as the drone has seen it' })), says = el('small'), none = el('p', { class: 'hint gs-none' }, 'The room from above, drawn as the drone flies. ', UI.button({ class: 'btn sm', type: 'button', text: 'Turn on Navigation', onclick: () => vbFn('navigate').press() })), key = (text, title, onclick) => UI.button({ class: 'btn', type: 'button', text, title, 'aria-label': title, onclick }), follow = key('⌖', 'All of it, along with the drone', () => { ground.hand = null; ground.drawn = -1e9; });
+  const shot = el('div', { class: 'gs-shot', hidden: true }, map, el('div', { class: 'map-keys' }, key('+', 'Closer', () => groundStep(GROUND.step)), key('−', 'Farther', () => groundStep(1 / GROUND.step)), follow));
+  const box = UI.section({ class: 'sec gs-picture', id: 'groundMapSec' }, el('h2', {}, 'Ground map ', says), none, shot); document.querySelector('#paneNavigation > section').after(box);
   const at = e => { const r = map.getBoundingClientRect(), F = ground.fit; return F && [F.x + (e.clientX - r.left - r.width / 2) / F.k, F.y - (e.clientY - r.top - r.height / 2) / F.k]; };
-  box.addEventListener('pointerdown', e => e.stopPropagation());
-  map.addEventListener('click', e => { const p = at(e); if (!p) return; const why = liveGoes() ? userAction('goto', [...p, S.p[2]].map(v => +v.toFixed(3))) : 'It flies there once it is up.'; if (why) pressNote('Go to', why, 'warn'); });
-  map.addEventListener('pointermove', e => { const p = at(e); map.title = p ? `Go here · ${Math.hypot(p[0] - S.p[0], p[1] - S.p[1]).toFixed(1)} m${liveGoNote()}` : ''; });
-  return ground.el = { box, map, says };
+  map.addEventListener('click', e => { const p = at(e); if (!p || slid) return; const why = liveGoes() ? userAction('goto', [...p, S.p[2]].map(v => +v.toFixed(3))) : 'It flies there once it is up.'; if (why) pressNote('Go to', why, 'warn'); });
+  // One finger or the mouse moves it, two zoom it: what was under their middle stays under it
+  const down = new Map(), mid = () => { const r = map.getBoundingClientRect(), P = [...down.values()], x = P.reduce((s, p) => s + p[0], 0) / P.length, y = P.reduce((s, p) => s + p[1], 0) / P.length; return { x: x - r.left - r.width / 2, y: y - r.top - r.height / 2, wide: P.length > 1 ? Math.hypot(P[0][0] - P[1][0], P[0][1] - P[1][1]) : 0 }; };
+  let slid = false, from = null, wheelT = -1e9, wheelOurs = false;
+  map.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (!down.size) { slid = false; from = [e.clientX, e.clientY]; } down.set(e.pointerId, [e.clientX, e.clientY]); map.setPointerCapture(e.pointerId); if (down.size > 1) slid = true; });
+  map.addEventListener('pointermove', e => {
+    if (!down.has(e.pointerId)) return; if (!slid && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 5) return; if (!slid) { slid = true; down.set(e.pointerId, from); map.classList.add('is-held'); }
+    const a = mid(); down.set(e.pointerId, [e.clientX, e.clientY]); const b = mid(); groundMove(a, b, a.wide > 10 && b.wide > 10 ? b.wide / a.wide : 1);
+  });
+  const up = e => { down.delete(e.pointerId); if (!down.size) map.classList.remove('is-held'); }; map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
+  // (a scroll through the tab that comes by the map goes on: only one begun on it zooms)
+  document.addEventListener('wheel', e => { if (e.timeStamp - wheelT > 250) wheelOurs = e.target === map; wheelT = e.timeStamp; }, { capture: true, passive: true });
+  map.addEventListener('wheel', e => { if (!wheelOurs && !e.ctrlKey) return; e.preventDefault(); const r = map.getBoundingClientRect(), p = { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 }; groundMove(p, p, Math.exp(-e.deltaY * [1, 16, r.height][e.deltaMode] * GROUND.wheel * (e.ctrlKey ? 6 : 1))); }, { passive: false });
+  map.addEventListener('pointermove', e => { const p = !down.size && at(e); map.title = p ? `Go here · ${Math.hypot(p[0] - S.p[0], p[1] - S.p[1]).toFixed(1)} m${liveGoNote()}` : ''; });
+  ground.el = { box, map, says, none, shot, follow };
 }
-// Each frame (ui.js), after the corner camera: under it
+// What is at a (from the middle of the map [px]) comes to b, and all of it z times as big
+function groundMove(a, b, z) {
+  const F = ground.fit, R = ground.reach; if (!F || !R) return; const k = clamp(F.k * z, R.least, R.most), x = F.x + a.x / F.k - b.x / k, y = F.y - a.y / F.k + b.y / k;
+  ground.hand = { k, at: [clamp(x, R.lo[0], R.hi[0]), clamp(y, R.lo[1], R.hi[1])] }; ground.drawn = -1e9;
+}
+// A zoom button: about the middle, or about the drone while it goes along with it
+function groundStep(z) { const F = ground.fit, R = ground.reach; if (!F || !R) return; ground.hand = { k: clamp((ground.hand?.k ?? F.k) * z, R.least, R.most), at: ground.hand?.at || null }; ground.drawn = -1e9; }
+// Each frame (ui.js)
 function groundFrame() {
-  const on = groundOn(), E = on ? groundSetup() : ground.el; if (!E) return; if (E.box.hidden === on) E.box.hidden = !on; if (!on) return;
+  const E = ground.el; if (E.shot.hidden === live.on) { E.shot.hidden = !live.on; E.none.hidden = live.on; setText(E.says, ''); }
+  if (!groundOn()) return;
   const now = performance.now() / 1000;
-  if (ground.id !== live.id) { Object.assign(ground, { id: live.id, votes: 0, age: -1, fit: null, path: [] }); ground.tiles.clear(); }
-  if (live.r?.metres && now - ground.asked > GROUND.look && !ground.asking) groundAsk(now);
+  if (ground.id !== live.id) { Object.assign(ground, { id: live.id, votes: 0, age: -1, fit: null, path: [], hand: null, reach: null }); ground.tiles.clear(); }
   if (now - ground.drawn < GROUND.draw) return; ground.drawn = now;
   const P = ground.path, last = P[P.length - 1]; if (SPACE_NOW.P.up && (!last || Math.hypot(last[0] - S.p[0], last[1] - S.p[1]) > 0.08)) { P.push([S.p[0], S.p[1]]); if (P.length > 3000) P.splice(0, 1000); }
-  // (its place: right, under the camera's picture, or in its place)
-  const W = vpEl.clientWidth, H = vpEl.clientHeight, w = Math.round(clamp(W * 0.3, 160, 360)), cam = onboard.el && !onboard.el.box.hidden ? onboard.el.box : null, view_ = vpEl.getBoundingClientRect();
-  const top = cam ? cam.getBoundingClientRect().bottom - view_.top + 28 : onboardRect(1).H - onboardRect(1).y - onboardRect(1).h, h = Math.round(Math.min(w * 0.8, H - top - 8));
-  const room = h >= 90; E.box.style.visibility = room ? '' : 'hidden'; if (!room) return;
-  Object.assign(E.box.style, { right: '8px', top: top + 'px', width: w + 'px', height: h + 'px' });
-  const dpr = Math.min(2, devicePixelRatio || 1); if (E.map.width !== Math.round(w * dpr) || E.map.height !== Math.round(h * dpr)) { E.map.width = Math.round(w * dpr); E.map.height = Math.round(h * dpr); }
+  if (!overSeen(E.map)) return;   // (its way is kept, seen or not)
+  if (live.r?.metres && now - ground.asked > GROUND.look && !ground.asking) groundAsk(now);
+  const w = E.map.clientWidth, h = E.map.clientHeight, dpr = Math.min(2, devicePixelRatio || 1); if (w < 20 || h < 20) return;
+  if (E.map.width !== Math.round(w * dpr) || E.map.height !== Math.round(h * dpr)) { E.map.width = Math.round(w * dpr); E.map.height = Math.round(h * dpr); }
   groundDraw(E, w, h, dpr);
 }
 // The map's frame → the world, as the surfaces have it (live-map.js liveScene)
@@ -67,7 +87,8 @@ function groundDraw(E, w, h, dpr) {
   // all of it, the drone in it; what doesn't fit goes along with the drone
   let lo = [S.p[0] - 0.5, S.p[1] - 0.5], hi = [S.p[0] + 0.5, S.p[1] + 0.5]; const c = M ? Math.cos(M.yaw) : 1, s = M ? Math.sin(M.yaw) : 0, to = (x, y) => [M.away[0] + c * x - s * y, M.away[1] + s * x + c * y];
   if (M) for (const { i, j } of ground.tiles.values()) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const p = to((i + a) * side, (j + b) * side); for (const q of [0, 1]) { lo[q] = Math.min(lo[q], p[q]); hi[q] = Math.max(hi[q], p[q]); } }
-  const span = [0, 1].map(q => clamp(hi[q] - lo[q], GROUND.least, GROUND.most)), k = Math.min(w / span[0], h / span[1]), mid = [w, h].map((n, q) => { const half = n / k / 2, m = (lo[q] + hi[q]) / 2; return hi[q] - lo[q] <= 2 * half ? m : clamp(S.p[q], lo[q] + half, hi[q] - half); }), was = ground.fit, ease = was ? 0.2 : 1;
+  const hand = ground.hand, span = [0, 1].map(q => clamp(hi[q] - lo[q], GROUND.least, GROUND.most)), all = Math.min(w / Math.max(span[0], hi[0] - lo[0]), h / Math.max(span[1], hi[1] - lo[1])), k = hand?.k ?? Math.min(w / span[0], h / span[1]), mid = hand?.at || [w, h].map((n, q) => { const half = n / k / 2, m = (lo[q] + hi[q]) / 2; return hi[q] - lo[q] <= 2 * half ? m : clamp(S.p[q], lo[q] + half, hi[q] - half); }), was = ground.fit, ease = was && !hand ? 0.2 : 1; ground.reach = { lo, hi, least: all / 2, most: w / GROUND.closest };
+  if (E.follow.hidden === !!hand) E.follow.hidden = !hand;
   const F = ground.fit = { k: was ? was.k + ease * (k - was.k) : k, x: was ? was.x + ease * (mid[0] - was.x) : mid[0], y: was ? was.y + ease * (mid[1] - was.y) : mid[1] }, X = p => w / 2 + (p[0] - F.x) * F.k, Y = p => h / 2 - (p[1] - F.y) * F.k;
   if (M) for (const { i, j, T } of ground.tiles.values()) {
     const o = to(i * side, (j + 1) * side), z = F.k * side / T.width; g.setTransform(dpr * z * c, -dpr * z * s, dpr * z * s, dpr * z * c, dpr * X(o), dpr * Y(o)); g.imageSmoothingEnabled = z > 1; g.drawImage(T, 0, 0, T.width + 0.3 / z, T.height + 0.3 / z);

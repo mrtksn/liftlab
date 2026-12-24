@@ -20,6 +20,7 @@ own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs eve
 `settings.json`:
 
 - `speeds`: the fastest at each speed: `h` sideways and `v` up [m/s], `yaw` turning [deg/s], `stick` how far a key moves a program's stick (0 to 1). Each design can have its own (the ⚙ beside Gentle, Normal, Sport).
+- `overView`: a card over the 3D view [px]: `margin` from the view's edges, `gap` between two, `snap` how near it jumps to them, `share` of the view's width a picture takes at first, within `width`; `read` the least width of the others at first; `least` how small one gets, `step` an arrow key's, `off` how far off the view it goes back to its tab
 - `throttleKeyRate`: how fast the keys move a program's throttle [of its range a second]
 - `batteryLow`: where a flight should end [V a cell, under load]
 - `cardButtons`: the drone card's buttons

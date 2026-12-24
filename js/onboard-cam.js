@@ -1,9 +1,9 @@
 'use strict';
-// Onboard cameras. Any rigid mass can carry a camera (c.camera): a video board, an FPV camera, a Pi camera. The view
-// shows what the selected drone's camera sees, in an inset at the camera's own resolution and frame rate, from where
-// the part is on the airframe (its joints and the drone's attitude included). The camera looks along the part's +X
+// Onboard cameras. Any rigid mass can carry a camera (c.camera): a video board, an FPV camera, a Pi camera. The Ground
+// tab's Camera card shows what the selected drone's camera sees (over the 3D view, if it is put there: card-over.js), at the
+// camera's own resolution and frame rate, from where the part is on the airframe (its joints and the drone's attitude included). The camera looks along the part's +X
 // (forward), turned by its tilt (+ up, −90° straight down) and pan (+ left); the picture's top is the part's +Z.
-// Several cameras: the inset's switch button steps through them, as a two-camera video board's app does.
+// Several cameras: the card's switch button steps through them, as a two-camera video board's app does.
 // The lens: a normal (rectilinear) one keeps straight lines straight, up to 170° across; a fisheye bends them, and
 // sees as far as 240° across (a circle of picture with black around it past the lens's edge). Three fisheye
 // projections, as lens makers specify them: equidistant (r = f·θ, most FPV and action cameras), equisolid
@@ -46,14 +46,14 @@ function onboardSetup() {
   const qs = new THREE.Scene(), qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false }));
   qs.add(mesh); onboard.quad = { scene: qs, cam: qc, mesh };
-  const box = el('div', { class: 'onboard-cam', hidden: true, 'aria-label': 'Onboard camera' });
-  const name = el('span', { class: 'onboard-name' }), meta = el('span', { class: 'onboard-meta' });
-  const next = UI.button({ class: 'btn onboard-btn', type: 'button', title: 'Next camera', 'aria-label': 'Next onboard camera', text: '⇄',
+}
+// The card (gs-ui.js puts it among the Ground tab's instruments, a new one each time the tab is built)
+function onboardCard() {
+  const name = el('small', { class: 'gs-picture-name' }), cv = el('canvas', { role: 'img', 'aria-label': 'What the camera sees' }), shot = el('div', { class: 'gs-shot' }, cv);
+  const next = UI.button({ class: 'btn sm', type: 'button', title: 'Next camera', 'aria-label': 'Next camera', text: '⇄',
     onclick: () => { const L = onboard.list || []; if (L.length < 2) return; const i = L.findIndex(x => x.id === onboard.pick); onboard.pick = L[(i + 1) % L.length].id; onboard.last = -Infinity; } });
-  const close = UI.button({ class: 'btn onboard-btn', type: 'button', title: 'Hide the onboard camera (Settings → Onboard camera)', 'aria-label': 'Hide onboard camera', text: '×',
-    onclick: () => setLayers({ onboard: false }) });
-  box.append(el('div', { class: 'onboard-bar' }, name, meta, next, close));
-  vpEl.appendChild(box); onboard.el = { box, name, meta, next };
+  const box = el('section', { class: 'gs-instrument gs-picture', id: 'gsCamera' }, el('h3', { text: 'Camera' }), shot); box.firstChild.append(name, next);
+  onboard.el = { box, name, next, shot, cv: overWatch(cv), pic: null }; onboard.last = -Infinity; return box;
 }
 
 // A fisheye picture: the cube of views round the camera, then a pass that turns each pixel into the direction the lens
@@ -87,14 +87,6 @@ function onboardFisheye(s) {
   return onboard.fish;
 }
 
-// The inset's place on the canvas [CSS px, x from the left, y from the bottom as WebGL counts]: top right, under the
-// view's own buttons (and its title bar), at most a third of the view's width.
-function onboardRect(aspect) {
-  const W = vpEl.clientWidth, H = vpEl.clientHeight, w = Math.round(clamp(W * 0.3, 160, 360)), h = Math.round(w / aspect);
-  const tr = document.querySelector('.hud-tr'), box = vpEl.getBoundingClientRect();
-  const top = clamp((tr ? tr.getBoundingClientRect().bottom - box.top : 40) + 26, 26, Math.max(26, H - h - 8));
-  return { x: W - w - 8, y: Math.round(H - top - h), w, h, W, H };
-}
 // The world as it is, while a camera takes its picture: without the drawing aids (force arrows, markers, trails, rings, the
 // grid, the outlines), and what is see-through because it stands between you and the drone (view3d.js updateCity) solid again.
 // (Without daylight the grid is all the ground the picture beside the view has: it stays there. noGrid: not even then)
@@ -110,26 +102,25 @@ function onboardHideAids(hide, noGrid = day.live) {
   drone.traverse(o => { if (o !== drone && (o.type === 'ArrowHelper' || o.isLine || o.userData.noPick)) off(o); });
 }
 
-// The inset's frame, name and switch button
-function onboardPlace(P, r) {
-  const E = onboard.el, n = (onboard.list || []).length;
-  Object.assign(E.box.style, { right: (r.W - r.x - r.w) + 'px', bottom: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
-  setText(E.name, P.name + (n > 1 ? ` (${(onboard.list.findIndex(x => x.id === P.id) + 1)}/${n})` : '')); E.next.hidden = n < 2; return E;
+// The card's name, shape and switch button
+function onboardSays(P, aspect, about) {
+  const E = onboard.el, n = (onboard.list || []).length, r = aspect.toFixed(4);
+  setText(E.name, P.name + (n > 1 ? ` ${onboard.list.findIndex(x => x.id === P.id) + 1}/${n}` : '')); E.next.hidden = n < 2; if (E.shot.title !== about) E.shot.title = about;
+  if (E.box.dataset.ratio !== r) { E.box.dataset.ratio = r; E.shot.style.aspectRatio = r; }
 }
 // The connected drone's camera that streams (camera-source.js): what it really sees
 function onboardStream(P) {
   const E = onboard.el, c = droneOn() && !TELEMETRY.source?.log && cameraParts().find(c => c.id === P.id), url = c && cameraFrom(c) === 'http' && c.camera.url;
   if (!url) { if (E.pic) E.pic.hidden = true; return false; }
-  if (!E.pic) E.box.prepend(E.pic = el('img', { alt: 'What it sees now' }));
-  const v = streamLook(url, Math.min(P.s.fps, 12)), a = v.about?.size; onboardPlace(P, onboardRect(a ? a[0] / a[1] : P.s.w / P.s.h));
-  if (v.img && E.pic.src !== v.img.src) E.pic.src = v.img.src; E.pic.hidden = false; E.pic.style.opacity = v.says ? 0.35 : 1;
-  setText(E.meta, streamSays(v)); E.box.title = `${P.name}: ${url}`; return true;
+  if (!E.pic) E.shot.append(E.pic = el('img', { alt: 'What it sees now' }));
+  const v = streamLook(url, Math.min(P.s.fps, 12)), a = v.about?.size; onboardSays(P, a ? a[0] / a[1] : P.s.w / P.s.h, `${P.name}: ${url} · ${streamSays(v)}`);
+  if (v.img && E.pic.src !== v.img.src) E.pic.src = v.img.src; E.pic.hidden = false; E.pic.style.opacity = v.says ? 0.35 : 1; return true;
 }
 
+// Each frame, before the view itself is drawn: the picture is made on the view's canvas, taken from there, and drawn over
 function onboardCamRender() {
-  const P = onboard.pose, on = view.onboard && P && fleet.selected && !(typeof bench !== 'undefined' && bench.on);   // (the Computers bench hides it: don't draw it)
-  if (onboard.el) onboard.el.box.hidden = !on;
-  if (!on) return;
+  const P = onboard.pose, E = onboard.el;
+  if (!P || !E || !overSeen(E.cv) || !fleet.selected || (typeof bench !== 'undefined' && bench.on)) return;   // (the Computers bench has the drone apart: the picture waits)
   onboardSetup();
   if (onboardStream(P)) return;
   const s = P.s, aspect = s.w / s.h, key = s.w + 'x' + s.h;
@@ -141,7 +132,7 @@ function onboardCamRender() {
   // A new frame when the camera's frame interval has passed in simulated time (or the world restarted, or it's
   // being edited): a slow camera's picture steps, as it does on a real video link. While the time stands still, the map may
   // still change: a new one twice a second.
-  const now = performance.now(), idle = P.t === onboard.last && now - onboard.drawn > 500;
+  const now = performance.now(), idle = P.t === onboard.last && now - onboard.drawn > 500; let fresh = false;
   if (P.edit || idle || P.t < onboard.last || P.t - onboard.last >= 1 / s.fps - 1e-9 || onboard.lastId !== P.id) {
     const cam = onboard.cam, R = P.R, col = j => new THREE.Vector3(R[j], R[3 + j], R[6 + j]);
     const back = col(0).negate(), up = col(2), right = col(1).negate();   // (camera axes: x right, y up, looking along −z)
@@ -157,12 +148,15 @@ function onboardCamRender() {
         renderer.setRenderTarget(onboard.rt); renderer.clear(); renderer.render(F.scene, onboard.quad.cam);
       }
     } finally { renderer.setRenderTarget(null); onboardHideAids(false); }
-    onboard.last = P.t; onboard.lastId = P.id; onboard.drawn = now;
+    onboard.last = P.t; onboard.lastId = P.id; onboard.drawn = now; fresh = true;
   }
-  const r = onboardRect(aspect), auto = renderer.autoClear;
-  renderer.setScissorTest(true); renderer.setViewport(r.x, r.y, r.w, r.h); renderer.setScissor(r.x, r.y, r.w, r.h);
+  onboardSays(P, aspect, `${P.name}: ${s.w}×${s.h} at ${s.fps} fps, ${Math.round(s.fov)}° across, ${CAMERA_LENSES[s.lens].toLowerCase()} lens`);
+  // as big as the card shows it, or as the camera's own, whichever is less
+  const gl = renderer.domElement, dpr = renderer.getPixelRatio(), k = Math.min(1, gl.width / s.w, gl.height / s.h, E.cv.clientWidth * dpr / s.w), w = Math.round(s.w * k), h = Math.round(s.h * k); if (!w || !h) return;
+  if (E.cv.width !== w || E.cv.height !== h) { E.cv.width = w; E.cv.height = h; fresh = true; } if (!fresh) return;
+  const auto = renderer.autoClear, W = gl.width / dpr, H = gl.height / dpr, x = (w + 0.01) / dpr, y = (h + 0.01) / dpr;
+  renderer.setScissorTest(true); renderer.setViewport(0, 0, x, y); renderer.setScissor(0, 0, x, y);
   renderer.autoClear = false; renderer.render(onboard.quad.scene, onboard.quad.cam); renderer.autoClear = auto;
-  renderer.setScissorTest(false); renderer.setViewport(0, 0, r.W, r.H);
-  const E = onboardPlace(P, r);
-  setText(E.meta, `${s.w}×${s.h} · ${s.fps} fps${s.lens === 'rect' ? '' : ' · fisheye'}`); E.box.title = `${P.name}: ${s.w}×${s.h} at ${s.fps} fps, ${Math.round(s.fov)}° across, ${CAMERA_LENSES[s.lens].toLowerCase()} lens`;
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+  E.cv.getContext('2d', { alpha: false }).drawImage(gl, 0, gl.height - h, w, h, 0, 0, w, h);
 }

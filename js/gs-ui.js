@@ -24,12 +24,14 @@ function gsWay(sample) {   // [[forward, left]…] as the drone points now, to w
 // Pinned instruments (by title) sit in a strip at the top of the Ground tab that stays put while the rest scrolls.
 const gsPins = {
   get() { try { return new Set(JSON.parse(localStorage.getItem('liftlab.gs.pins') || '[]').map(k => k === 'Position' ? 'Surroundings' : k)); } catch (e) { return new Set(); } },
-  toggle(key) { const p = this.get(); if (!p.delete(key)) p.add(key); try { localStorage.setItem('liftlab.gs.pins', JSON.stringify([...p])); } catch (e) {} GS_UI.built = false; renderGs(true); },
+  set(p) { try { localStorage.setItem('liftlab.gs.pins', JSON.stringify([...p])); } catch (e) {} GS_UI.built = false; renderGs(true); },
+  toggle(key) { if (overHas('paneGs|' + key)) { overBack('paneGs|' + key); return; } const p = this.get(); if (!p.delete(key)) p.add(key); this.set(p); },
+  drop(key) { const p = this.get(); if (p.delete(key)) this.set(p); },
+  keep(key) { this.set(this.get().add(key)); },
 };
 // An instrument's pin: a toggle in its heading
 function gsPinButton(key) {
-  const on = gsPins.get().has(key);
-  const b = UI.button({ type: 'button', class: 'gs-pin', 'aria-pressed': String(on), title: on ? `Unpin ${key}: back in its place` : `Pin ${key} to the top: it stays in sight while the tab scrolls`, 'aria-label': `${on ? 'Unpin' : 'Pin'} ${key}` });
+  const b = UI.button({ type: 'button', class: 'gs-pin' }); cardPinShow(b, key, gsPins.get().has(key), overHas('paneGs|' + key));
   b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.5h4l-.6 4.2 2.6 2.3v1H8.6V14L8 15l-.6-1V9H4V8l2.6-2.3z"/></svg>';
   b.addEventListener('click', () => gsPins.toggle(key));
   return b;
@@ -50,12 +52,13 @@ function buildGs() {
   place(fvAirframeNode(), 'Airframe');
   place(el('section', { class: 'gs-instrument' }, el('h3', { text: 'Flight' }), el('div', { class: 'gs-moderow' }, W.mode.el, GS_UI.keys[0]), el('div', { class: 'w-flight' }, W.horizon.el, W.tape.el)), 'Flight');
   place(GS_UI.place = el('section', { class: 'gs-instrument', id: 'gsSurroundings' }, el('h3', { text: 'Surroundings' }), el('div', { class: 'gs-moderow' }, W.hold.el, GS_UI.keys[1]), el('div', { class: 'w-flight' }, W.spot.el, W.facts.el), W.side.el), 'Surroundings');
+  place(onboardCard(), 'Camera');
   pinned.hidden = !pinned.childElementCount; pane.prepend(pinned);
   pane.append(
     UI.section({ class: 'sec gs-sec', id: 'gsTelemetrySec' }, el('h2', { text: 'Telemetry' }), el('p', { class: 'hint', id: 'gsTelemetrySource' }), instruments),
     UI.section({ class: 'sec gs-sec', id: 'gsLinksSec' }, el('h2', { text: 'Links' }), el('p', { class: 'hint', text: 'The drone uses the first one that works. The rest stand by.' }),
       el('div', { class: 'gs-links', id: 'gsLinks', role: 'list' }), el('div', { id: 'gsLinkShared' })));
-  GS_UI.links = ''; GS_UI.built = true;
+  GS_UI.links = ''; GS_UI.built = true; cardPinsDecorate();   // (one over the 3D view is there at once)
 }
 
 /* ── the links ── */
@@ -105,7 +108,7 @@ function renderLinks() {
 function openLinks() { document.querySelectorAll('dialog[open]').forEach(d => d.close()); UI_PANELS.select('gs'); renderGs(true); $('#gsLinksSec').scrollIntoView({ block: 'start' }); }
 
 function renderGs(force) {
-  if ($('#paneGs').hidden) return;
+  if (paneAsleep('paneGs')) return;
   const now = performance.now(); if (!force && now < GS_UI.next) return; GS_UI.next = now + 200;
   const { source, sample } = TELEMETRY;
   if (GS_UI.generation !== TELEMETRY.generation) { GS_UI.generation = TELEMETRY.generation; GS_UI.built = false; }
@@ -114,7 +117,7 @@ function renderGs(force) {
   setText($('#gsTelemetrySource'), telemetryTitle());
   renderLinks();
   // (a program that holds no place has no Surroundings; the strip of pinned ones goes with its last)
-  const panel = rtNow()?.C.panel; GS_UI.place.hidden = !rtHoldsPlace(panel);
+  const panel = rtNow()?.C.panel; GS_UI.place.hidden = !rtHoldsPlace(panel); $('#gsCamera').hidden = !onboard.pose;
   { const strip = $('#gsPinned'); strip.hidden = ![...strip.children].some(x => !x.hidden); }
   GS_UI.keys[0].hidden = !sample?.goals?.lean && sample?.goals?.climb === undefined;
   if (sample) {

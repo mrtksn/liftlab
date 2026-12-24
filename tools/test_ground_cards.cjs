@@ -14,7 +14,7 @@ try{
  await page.evaluate(()=>{running=false;setTerrain('open',1);UI_PANELS.select('gs');renderGs(true);});
  const pick=async(selector,value)=>{await page.locator(selector).dispatchEvent('pointerdown');await page.locator(selector).selectOption(String(value));};
  assert.deepStrictEqual(await page.locator('#paneGs > .sec > h2').evaluateAll(nodes=>nodes.map(n=>{const c=n.cloneNode(true);c.querySelectorAll('.srcs,.src-tag').forEach(e=>e.remove());return c.textContent;})),['Hardware connection','Telemetry','Links']);
- assert.strictEqual(await page.locator('#gsTelemetrySec canvas').count(),5);   // (the airframe, the attitude, the height tape, the place from above and from the side)
+ assert.strictEqual(await page.locator('#gsTelemetrySec canvas').count(),6);   // (the airframe, the attitude, the height tape, the place from above and from the side, the camera)
  assert(!(await page.locator('#gsTelemetrySec h3').allTextContents()).some(name=>name==='Battery'||name.startsWith('Motors')));
  assert.strictEqual(await page.locator('#gsTelemetrySec .gs-instruments > .gs-instrument:first-child #fvAirframe').count(),1,'the airframe is the first instrument');
  const attitude = await page.evaluate(() => {

@@ -208,7 +208,7 @@ function flogList(ul, rows, empty) {
   });
 }
 function flogRender() {
-  const sec = flogCard(); if (!sec || document.getElementById('rpane-flight').hidden) return;
+  const sec = flogCard(); if (!sec || paneAsleep('rpane-flight')) return;
   const $i = id => document.getElementById(id), st = flogCan() && FLOG.st && dlNow() - FLOG.at < 4 || (FLOG.get && FLOG.st) ? FLOG.st : null, p = flogPrefs(), live = st && st.logs.find(l => l.live), on = droneOn();
   setText($i('flogState'), live ? `writing · ${flogLen(live.seconds)}` : st ? 'on the drone' : '');
   $i('flogState').classList.toggle('flog-live', !!live);

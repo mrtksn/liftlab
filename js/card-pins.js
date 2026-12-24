@@ -4,6 +4,7 @@
 // several stack in page order. A pinned card shows at the top of its tab at once (CSS order, features.css; it stays
 // where its code put it in the page), sticky under the tab's own bars. Remembered on this computer, by tab and heading.
 // (The Ground tab's instruments, cards inside a card, have their own strip, gs-ui.js; it stacks with these.)
+// A card's heading is also what drags it onto the 3D view (card-over.js): there its pin puts it back.
 const CARD_PINS = {
   key: 'liftlab.pins',
   set: (() => { try { return new Set(JSON.parse(localStorage.getItem('liftlab.pins') || '[]')); } catch (e) { return new Set(); } })(),
@@ -11,7 +12,7 @@ const CARD_PINS = {
   bars: new Map(),   // scroller → its own sticky bars (tabs, section nav…), found again when a tab changes
 };
 const CARD_SCROLLERS = () => document.querySelectorAll('.work > .panel');   // (the dock's panels, however many)
-const CARD_SEL = ['.work > .panel'].map(s => `${s} .pane > section > h2, ${s} [role=tabpanel] > section > h2, ${s} #progControls > section > h2`).join(', ');
+const CARD_SEL = ['.work > .panel', '.work > .dock-parked'].map(s => `${s} .pane > section > h2, ${s} [role=tabpanel] > section > h2, ${s} #progControls > section > h2`).join(', ');
 // A card's name: its heading's own words (not the counts and tags after them), in its pane
 function cardPinKey(h) {
   let name = ''; for (const n of h.childNodes) { if (n.nodeType === 3 && n.textContent.trim()) { name = n.textContent.trim(); break; } if (n.nodeType === 1 && !n.matches('.srcs, .src-tag, small, .card-pin')) { name = n.textContent.trim(); if (name) break; } }
@@ -22,36 +23,42 @@ function cardPinButton(key, on) {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'card-pin';
   b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.5h4l-.6 4.2 2.6 2.3v1H8.6V14L8 15l-.6-1V9H4V8l2.6-2.3z"/></svg>';
-  cardPinShow(b, key, on);
+  cardPinShow(b, key.split('|')[1], on, false);
   b.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); cardPinToggle(key); });
   return b;
 }
-function cardPinShow(b, key, on) {
-  const name = key.split('|')[1];
-  b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', `${on ? 'Unpin' : 'Pin'} ${name}`);
-  b.title = on ? `Unpin ${name}: it scrolls with the rest again` : `Pin ${name}: it stays in sight while this tab scrolls`;
+function cardPinShow(b, name, on, over) {
+  b.dataset.pin = over ? 'over' : String(on);
+  b.setAttribute('aria-pressed', String(on || over)); b.setAttribute('aria-label', `${on || over ? 'Unpin' : 'Pin'} ${name}`);
+  b.title = over ? `Unpin ${name}: back in its tab` : on ? `Unpin ${name}: it scrolls with the rest again` : `Pin ${name}: it stays in sight while this tab scrolls. Or drag it by its name onto the 3D view`;
 }
 function cardPinToggle(key) {
+  if (overHas(key)) { overBack(key); return; }
   if (!CARD_PINS.set.delete(key)) CARD_PINS.set.add(key);
   CARD_PINS.save(); cardPinsDecorate(); cardPinsLayout(true);
 }
 // Every card's pin, and which cards are pinned (after any part of the page was built again)
 function cardPinsDecorate() {
-  let changed = false;
+  let changed = false; const cards = [], grip = (h, key) => { if (h.dataset.card !== key) { h.dataset.card = key; h.classList.add('card-grip'); } };
   for (const h of document.querySelectorAll(CARD_SEL)) {
-    const sec = h.parentElement, key = cardPinKey(h), on = CARD_PINS.set.has(key);
-    let b = h.querySelector(':scope > .card-pin');
+    const sec = h.parentElement, key = cardPinKey(h), over = overHas(key), on = !over && CARD_PINS.set.has(key);
+    let b = h.querySelector(':scope > .card-pin'); grip(h, key); cards.push([key, sec]);
     if (!b) { b = cardPinButton(key, on); h.append(b); }
-    else if (b.getAttribute('aria-pressed') !== String(on)) cardPinShow(b, key, on);
+    if (b.dataset.pin !== (over ? 'over' : String(on))) cardPinShow(b, key.split('|')[1], on, over);
     if (sec.classList.contains('card-pinned') !== on) { sec.classList.toggle('card-pinned', on); changed = true; if (!on) sec.style.removeProperty('top'); }
   }
+  for (const h of document.querySelectorAll('.gs-instrument-head')) {
+    const sec = h.parentElement, name = sec.dataset.pin, key = 'paneGs|' + name, b = h.querySelector('.gs-pin'), over = overHas(key), on = !!sec.closest('.gs-pinned'); grip(h, key); cards.push([key, sec]);
+    if (b && b.dataset.pin !== (over ? 'over' : String(on))) cardPinShow(b, name, on, over);
+  }
+  if (overDecorate(cards)) changed = true;
   if (changed) { cardPinsLayout(); document.dispatchEvent(new Event('cardpins')); }
 }
 // How far down each pinned card sticks: under the panel's own sticky bars, then under the pinned cards before it
 const cardPinsRO = typeof ResizeObserver === 'function' ? new ResizeObserver(() => cardPinsLayout()) : null;
 function cardPinsLayout(fresh) {
   for (const sc of CARD_SCROLLERS()) {
-    if (fresh || !CARD_PINS.bars.has(sc)) CARD_PINS.bars.set(sc, [...sc.querySelectorAll('*')].filter(e => getComputedStyle(e).position === 'sticky' && !e.matches('.card-pinned, .gs-pinned, .tune-bar')));
+    if (fresh || !CARD_PINS.bars.has(sc)) CARD_PINS.bars.set(sc, [...sc.querySelectorAll('*')].filter(e => getComputedStyle(e).position === 'sticky' && !e.matches('.card-pinned, .gs-pinned, .tune-bar') && !e.closest('.card-over')));
     let top = 0;
     for (const e of CARD_PINS.bars.get(sc)) if (e.isConnected && e.offsetParent && !e.closest('[hidden]')) top = Math.max(top, (parseFloat(getComputedStyle(e).top) || 0) + e.offsetHeight);
     for (const sec of sc.querySelectorAll('.card-pinned, .gs-pinned:not([hidden])')) {

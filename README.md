@@ -338,12 +338,14 @@ A design is the airframe (frame and every part), its flight computers and wiring
 - **Forces:** thrust, weight, wind.
 - **Torque:** rotor torque, net torque. All off by default; **Q** turns rotor and net torque on and off together.
 - **Airframe:** prop spin, servo range, centre of mass, sensor beams, airflow.
-- **Flight:** trail, target, onboard camera.
+- **Flight:** trail, target; the onboard camera and the ground map over the view.
 - **Scene:** ground grid, readouts, legend.
 
 **Frame.** The first card in Airframe's parts is the frame: a box (a hub, or a plate the parts are fixed to) with its size X/Y/Z and mass, or a wing; its centre of mass and attachment points. Its size sets its inertia, the corners it lands on, its collisions and the rotors' wash on it. Click the frame in Edit to open it.
 
-**Onboard camera.** Any rigid mass can carry a camera: in its part card, **It carries a camera** sets its lens (normal, or a fisheye: equidistant, equisolid or stereographic, up to 240° across with black past the lens circle), field of view, picture size, frame rate and where it looks (along the part's forward axis, tilted up or down and panned). The selected drone's camera picture shows top right of the view, at the camera's own resolution and frame rate in simulated time, without the force arrows and markers. **⇄** steps through the drone's cameras, **×** (or Settings → Onboard camera) hides it. Lens distortion, exposure, motion blur, compression and the video link's delay are not simulated.
+**Onboard camera.** Any rigid mass can carry a camera: in its part card, **It carries a camera** sets its lens (normal, or a fisheye: equidistant, equisolid or stereographic, up to 240° across with black past the lens circle), field of view, picture size, frame rate and where it looks (along the part's forward axis, tilted up or down and panned). The selected drone's camera picture is the **Camera** card in the Ground tab, at the camera's own resolution and frame rate in simulated time, without the force arrows and markers. **⇄** steps through the drone's cameras. Settings → Onboard camera puts it over the view, or drag it there.
+
+**Cards over the view.** A pin keeps a card at the top of its tab. Any card with a pin can also be dragged by its name onto the 3D view, and stays there whatever tab is open: move it by its name, size it from its edges and corners. Its pin puts it back in its tab, and so does dragging it off the view. On a touch screen, press a card's name for a moment first. With the keys: Alt+Shift+an arrow on its pin puts it over the view and moves it. Lens distortion, exposure, motion blur, compression and the video link's delay are not simulated.
 
 Presets switch everything back to the defaults, everything on, or just the drone. The button counts how many switches differ from the defaults, the legend lists only what's shown, and your choice is kept in this browser.
 

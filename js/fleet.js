@@ -293,7 +293,7 @@ function fleetHoverScene() {
   vpEl.classList.add('selectable');
 }
 vpEl.addEventListener('pointerdown',e=>{
-  if (e.button!==0 || e.ctrlKey || e.metaKey || e.target.closest('.onboard-cam, .ground-map')) {fleetPointer=null;return;}   // (what lies over the view takes its own clicks)
+  if (e.button!==0 || e.ctrlKey || e.metaKey) {fleetPointer=null;return;}
   if(fleetPointer){fleetPointer.dragged=true;return;}
   fleetPointer={id:e.pointerId,x:e.clientX,y:e.clientY,dragged:false};fleetClearHover();
 },true);

@@ -816,15 +816,15 @@ const SHOW_PRESETS = {
   Defaults: () => Object.fromEntries(LAYERS.map(L => [L.key, L.on])),
   All: () => Object.fromEntries(LAYERS.map(L => [L.key, true])),
   'Drone only': () => Object.fromEntries(LAYERS.map(L => [L.key, L.key === 'grid'])),
-  Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'onboard', 'ground', 'day'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
+  Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'day'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
 };
 // The layout, Phone or Full (ui-mode.js): each keeps its own choice of what the view draws.
 const showKey = () => SHOW_LS + (phoneMode() ? '-phone' : '');
-function showSave() { try { localStorage.setItem(showKey(), JSON.stringify(Object.fromEntries(LAYERS.map(L => [L.key, view[L.key]])))); } catch (e) {} }
+function showSave() { try { localStorage.setItem(showKey(), JSON.stringify(Object.fromEntries(LAYERS.filter(L => !L.card).map(L => [L.key, view[L.key]])))); } catch (e) {} }
 function showLoad() {   // this layout's layers: as you left them, or its preset
   let saved = null; try { saved = JSON.parse(localStorage.getItem(showKey()) || 'null'); } catch (e) {}
-  Object.assign(view, (phoneMode() ? SHOW_PRESETS.Phone : SHOW_PRESETS.Defaults)());
-  if (saved) for (const L of LAYERS) if (typeof saved[L.key] === 'boolean') view[L.key] = saved[L.key];
+  const base = (phoneMode() ? SHOW_PRESETS.Phone : SHOW_PRESETS.Defaults)(); overLoad();   // (and its cards over the view)
+  for (const L of LAYERS) if (!L.card) view[L.key] = typeof saved?.[L.key] === 'boolean' ? saved[L.key] : base[L.key];
 }
 function applyUiMode() {
   document.documentElement.classList.toggle('phone', phoneMode());
@@ -975,15 +975,15 @@ function boot() {
     }
     else if (droneOn() || follow.on) followFrame(Math.min(0.5, rawDt));   // the real drone's pose (drone-follow.js)
     const physicsMs = performance.now() - cpuStart;
-    envT += dt; if (fleet.selected && envT > 1) { envT = 0; refreshEnvelope(); renderMass(); if (!$('#paneForm').hidden) renderComputers(); }
+    envT += dt; if (fleet.selected && envT > 1) { envT = 0; refreshEnvelope(); renderMass(); if (!paneAsleep('paneForm')) renderComputers(); }
     if (fleet.selected) renderGs();
     uiT += dt; if (uiT > 0.1) { uiT = 0; updateLive(); vbSync(); if (typeof rtNoteState === 'function') rtNoteState(); if (fleet.selected) { if (typeof renderHealth === 'function') renderHealth(); cargoBarSync(); cargoSecSync(); syncRtabAlerts(); syncFolds(); } }
     if (fleet.selected) renderLaunch();
     replayUi();
-    worldMotionFrame(dt);daySwitch();fleetScene(); updateOpticsPreview(); dayFrame(dt); renderer.render(scene, camera);
+    worldMotionFrame(dt);daySwitch();fleetScene(); updateOpticsPreview(); dayFrame(dt); overLayout(); onboardCamRender(); renderer.render(scene, camera);
     // Project the leader with the same camera and world matrices as the rendered cable.
     if (typeof bench !== 'undefined' && bench.on) benchLeader();
-    onboardCamRender(); groundFrame();
+    groundFrame();
     flightPerf.record(rawDt, performance.now() - cpuStart, physicsMs, Math.max(0, fleet.time - simStart)); requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

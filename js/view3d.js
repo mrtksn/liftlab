@@ -19,8 +19,8 @@ const LAYERS = [
   { key: 'air', label: 'Airflow', group: 'Airframe', on: false, tip: 'The rotor wakes' },
   { key: 'trail', label: 'Trail', group: 'Flight', on: true, tip: 'The path flown' },
   { key: 'target', label: 'Target', group: 'Flight', on: true, tip: 'The position the drone is flying to' },
-  { key: 'onboard', label: 'Onboard camera', group: 'Flight', on: true, tip: 'What the selected drone\'s camera sees, in a corner of the view (a rigid mass marked as a camera, Airframe)' },
-  { key: 'ground', label: 'Ground map', group: 'Flight', on: true, tip: 'With Navigation: the room from above as the drone\'s cameras have seen it, in a corner of the view. A click on it sends the drone there' },
+  { key: 'onboard', label: 'Onboard camera', group: 'Flight', on: false, card: 'paneGs|Camera', tip: 'What the selected drone\'s camera sees, over the view. Off: in the Ground tab' },
+  { key: 'ground', label: 'Ground map', group: 'Flight', on: false, card: 'paneNavigation|Ground map', tip: 'With Navigation: the room from above as the drone\'s cameras have seen it, over the view. Off: in the Navigation tab. A click on it sends the drone there' },
   { key: 'heading', label: 'Forward', group: 'Flight', on: true, tip: 'A level arrow beside the drone: the way the forward key (and stick) moves it' },
   { key: 'grid', label: 'Ground grid', group: 'Scene', on: true, tip: 'The grid on the ground' },
   { key: 'shadow', label: 'Shadow', group: 'Scene', on: true, tip: 'A shadow on whatever is under the drone, to judge its height' },
@@ -29,7 +29,8 @@ const LAYERS = [
   { key: 'legend', label: 'Legend', group: 'Scene', on: true, tip: 'The colour key, top left' },
   { key: 'day', label: 'Daylight and weather', group: 'Sky', on: true, tip: 'Sky, sun, shadows and weather. Off: the plain view. The flight is the same either way' },   // (daylight.js)
 ];
-for (const L of LAYERS) view[L.key] = L.on;
+// (one with a card is that card over the view or in its tab: card-over.js knows which, and keeps it)
+for (const L of LAYERS) if (L.card) Object.defineProperty(view, L.key, { enumerable: true, get: () => overHas(L.card), set: on => overSet(L.card, !!on) }); else view[L.key] = L.on;
 const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const vpEl = document.getElementById('viewport');
 const renderer = new THREE.WebGLRenderer({ antialias: true });

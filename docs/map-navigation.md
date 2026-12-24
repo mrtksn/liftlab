@@ -35,9 +35,10 @@ it is at. It works for the simulated drone, the one connected and a flight log p
 
 **Room Survey** must run on this computer: it makes the map. The flight program must know Navigation (LiftLab's flight program does).
 
-**The ground map**, in the corner of the view under the camera's picture, is the same room from above: the floor in the colours the cameras saw, darker where
-something stands on it (over 12 cm), the path flown, the goal and the way to it, and in red what the drone keeps off. A click sends the drone there.
-Settings → Ground map hides it.
+**The ground map**, a card in the Navigation tab, is the same room from above: the floor in the colours the cameras saw, darker where
+something stands on it (over 12 cm), the path flown, the goal and the way to it, and in red what the drone keeps off. A click sends the drone there. The wheel or a pinch zooms, dragging moves it,
+and ⌖ shows all of it again, along with the drone.
+Drag it by its name onto the 3D view to have it there, or use Settings → Ground map.
 
 ### The cameras
 
@@ -95,6 +96,7 @@ log's, is shown where the map has it. While the map has lost its place, the dron
 
 The numbers of the page's part are `liveMap` and `groundMap` in `defaults/settings.json`: the pictures' `width` and `hz`, `clear` around the drone, `tall` over and under it, how wide the
 simulated camera sees (`across`), how often the surfaces and the goal go out.
+Of the ground map: `closest`, how many metres across it shows zoomed all the way in; `step`, a zoom button's; `wheel`, the wheel's.
 
 **What it can't do**
 

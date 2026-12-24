@@ -486,6 +486,8 @@ function makeDock({ work, view, spaces: defs, onShow, onChange }) {
     select: (key, notify) => withTab(key, () => select(key, notify)),
     restore() { const shown = ids().map(id => ws.state.panels[id].active); for (const id of ids()) showActive(id); placeFollowers(); for (const k of shown) onShow?.(k); onChange?.(shown[0]); },
     active: key => withTab(key, () => { const id = panelOf(key); return !!id && ws.state.panels[id].active === key; }),   // its pane is the one its panel shows
+    tabOf: pane => { const t = [...byKey.values()].filter(t => t.panel === pane), n = t.find(t => t.space === front) || t[0]; return n ? { key: n.key, label: n.label } : null; },   // whose pane it is
+    get park() { return front.away ? null : front.park; },   // where the hidden tabs of the space on screen are
     panelOf: key => withTab(key, () => dom.get(panelOf(key))?.el || null),
     elements: (all = false) => [...dom.values()].filter(d => d.el.isConnected && (all || d.space === front)).map(d => d.el),   // the panels on screen, or every space's
     hide(on) { ws.away = !!on; for (const id of ids()) dom.get(id).el.hidden = ws.away; layout(); },   // the space on screen's

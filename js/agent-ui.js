@@ -277,7 +277,7 @@ function agentUi() {
   aiQA('.ai-thread').forEach(r => r.classList.toggle('busy', !!agent.turn && r.dataset.thread === agent.turn.id));
   $('#tabAi').classList.toggle('busy', agent.busy);
 }
-setInterval(() => { if (aiUi.built && (AI_HOST.el || !$('#paneAi').hidden) && aiUi.view === 'list' && agent.cfg.connected && !aiUi.editConn) {   // (fired counts, times)
+setInterval(() => { if (aiUi.built && (AI_HOST.el || !paneAsleep('paneAi')) && aiUi.view === 'list' && agent.cfg.connected && !aiUi.editConn) {   // (fired counts, times)
   const L = aiQ('.ai-list'); if (L && !L.contains(aiDoc().activeElement)) agentRender(); } }, 5000);
 if (!agent.cfg.connected) aiUi.view = 'list';
 else if (agent.threads.some(t => t.kind === 'chat')) aiUi.view = 'list';
