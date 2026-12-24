@@ -200,7 +200,11 @@ class Blocks:
         n = len(self.where)
         if not n:
             return None
-        known, field = self.weight[:n] >= least, self.field[:n]
+        # (each block with the lowest cells of the one above it: the floor is near 0, where the drone lifted off, and there one block ends)
+        above = np.fromiter((self.where.get((x, y, z + 1), -1) for x, y, z in self.where), int, n)
+        lowest = self.field[above, :, :, 0]
+        field = np.concatenate([self.field[:n], lowest[..., None]], 3)
+        known = np.concatenate([self.weight[:n], np.where(above < 0, 0, self.weight[above, :, :, 0].T).T[..., None]], 3) >= least
         s, i, j, k = np.nonzero(known[..., :-1] & known[..., 1:] & (field[..., :-1] <= 0) & (field[..., 1:] > 0))
         a, b = field[s, i, j, k], field[s, i, j, k + 1]
         base = np.fromiter((key[2] for key in self.where), float, n)[s]*self.edge

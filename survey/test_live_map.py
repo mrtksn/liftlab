@@ -162,6 +162,19 @@ class LiveMapTest(unittest.TestCase):
                 np.testing.assert_array_equal(flat.reshape(ACROSS, ACROSS)[near], layer[near])
 
 
+class FloorTest(unittest.TestCase):
+    def test_wherever_the_blocks_end(self):
+        """A flat floor seen from straight above is found at any height, also where one block ends and the next begins."""
+        cell = live_map.PARAMS["cell"]
+        for floor in (0., .03, -.04, .5*N*cell, -N*cell):
+            B = Blocks(cell, 4., 12.)
+            for _ in range(3):
+                B.vote(np.full((72, 96), .8), np.full((72, 96, 3), 128, "u1"), np.array([0., 0., floor + .8]), np.array([[0., -1, 0], [-1, 0, 0], [0, 0, -1]]), 48.)
+            found = B.floor(2., floor + .8)
+            self.assertIsNotNone(found, floor)
+            self.assertLess(abs(found - floor), .02)
+
+
 class TrackTest(unittest.TestCase):
     def test_what_only_the_depth_model_says(self):
         """Depth without a landmark near it (less than 0): a near thing is solid, but nothing is free for it."""
