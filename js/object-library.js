@@ -52,7 +52,8 @@ async function objectLibraryInit() {
 async function objectLibraryAdoptPlaced() {
   if(!objectLibrary.ready)return;
   for(const d of fleet.drones)for(const c of d.state.cfg.comps)if(c.model)await objectLibraryAdopt(c);
-  for(const o of worldObjects.list){if(objectLibrary.deleted.has(o.fileId)||objectLibrary.list.some(a=>a.id===o.fileId))continue;
+  // (a built-in map's own models are on that map: the library is for what you bring)
+  for(const o of worldObjects.list){if(MADE_MAPS.some(m=>o.fileId.startsWith(m.id+'-'))||objectLibrary.deleted.has(o.fileId)||objectLibrary.list.some(a=>a.id===o.fileId))continue;
     try {await objectLibraryKeep({id:o.fileId,fileId:o.fileId,name:o.name,up:o.up,units:o.units,scale:o.scale,rawSize:o.size.slice()});}catch(_){}
   }
 }

@@ -22,7 +22,9 @@ Its ESP32 side (`tick`, at 1 kHz) does these:
   compass pulls by how much it is to be believed, on its own readings, whatever the camera sees, so it holds the
   heading at lift-off too: not at all once the field's size or slant has moved from the start, or it disagrees with
   the gyro by more than drift could (`compassFar`). It also learns the gyro's yaw bias as it warms up.
-- the gyro's offset, learnt at rest with the motors off: its mean over the last `biasFor` seconds. Hanging on a rope the
+- the gyro's offset, learnt at rest with the motors off: its mean over the last `biasFor` seconds.
+  Arming's first second (`escArm`) still counts as rest: armed the moment it starts, it would otherwise fly on what the
+  gyro read while it settled on its feet, and its level would drift. Hanging on a rope the
   drone turns slowly, and the gyro alone can't tell that from an offset (the real one learnt 1.3°/s so, and its heading
   was 34° off after 26 s). The compass can: what it turned meanwhile is taken back. Indoors it wanders about 2° itself,
   so leave the drone 20 s at rest before arming.

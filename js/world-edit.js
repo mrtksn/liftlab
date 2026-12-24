@@ -405,9 +405,15 @@ function editorBounds(o){
   const b=new THREE.Box3().setFromObject(o.g);
   return b.isEmpty()?worldObjBounds(o):{lo:b.min.toArray(),hi:b.max.toArray()};
 }
-function worldEditLookAt(o) {
-  const b = editorBounds(o), c = new THREE.Vector3((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2);
-  cam.target.copy(c); cam.pan.set(0, 0, 0); cam.dist = clamp(Math.max(...sub(b.hi, b.lo)) * 2.2, 0.6, maxDist()); cam.anim = null;
+function worldEditLookAt(o) { worldEditLookAtBounds(editorBounds(o)); }
+// All there is on the map, from above and a little to the side
+function worldEditLookAtAll() {
+  const B = worldObjects.list.map(editorBounds); if (!B.length) return;
+  worldEditLookAtBounds({ lo: [0, 1, 2].map(k => Math.min(...B.map(b => b.lo[k]))), hi: [0, 1, 2].map(k => Math.max(...B.map(b => b.hi[k]))) }, 1.4); Object.assign(cam, { el: 0.75 });
+}
+function worldEditLookAtBounds(b, k = 2.2) {
+  const c = new THREE.Vector3((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2);
+  cam.target.copy(c); cam.pan.set(0, 0, 0); cam.dist = clamp(Math.max(...sub(b.hi, b.lo)) * k, 0.6, maxDist()); cam.anim = null;
 }
 async function worldEditImport(files) { return objectImportStart(files,'world'); }
 

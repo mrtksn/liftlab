@@ -1,13 +1,14 @@
 # What LiftLab ships with
 
 Change these files to change what a new design, a new browser or your own copy of LiftLab starts with. A design keeps its
-own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs everything but the programs into
+own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs everything but the programs and maps into
 `js/defaults-data.js`, which the pages load.
 
 | File | What is in it |
 |---|---|
-| `index.json` | The lists: programs, layouts (in the order the menu shows them), the functions a new program starts with |
+| `index.json` | The lists: programs, maps, layouts (in the order the menu shows them), the functions a new program starts with |
 | `programs/*.json` | Flight programs, as the FC lab's Save exports them. The list's `name` and `about` are what Load shows; `fresh` (Blank) keeps nothing of the person's unless they tick it |
+| `maps/*.liftlab-map.json` | Built-in maps that come as files, as the Map editor's Export… makes them ([docs/maps.md](../docs/maps.md)). The list's `about` is what the Map tab shows |
 | `layouts/*.json` | Drones to start from. `comps` is the list of parts as a design file has it; `esc` names an ESC type in `hardware.json`; `wiring` gives a part's chip, by the part's `id` |
 | `hardware.json` | ESC types: signal rate [Hz], pulses [µs], cells |
 | `types/index.json`, `types/boards/*.json`, `types/sensors/*.json` | The board and sensor types: what each is, its pins, settings, drivers and calibrations ([docs/types.md](../docs/types.md)). Your own are made in Computers → + Add → Device library… |

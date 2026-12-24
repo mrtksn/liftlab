@@ -28,7 +28,7 @@ try{
  assert(await page.evaluate(()=>!editMode&&!poke.src&&fleet.drones.every(d=>!d.state.pilot.held.size)),'World controls left held state');
  // The world's settings are in the Map editor. Restore them without replacing craft designs or their targets.
  await page.locator('#viewWorld').click();assert(await page.evaluate(()=>!$('#worldSide').hidden&&!$('#worldObject').hidden&&$('#airframe').hidden),'The Map editor has no panels without a drone');
- await page.locator('#tabWorldMap').click();assert.deepStrictEqual(await page.locator('#mapList .comp-name').allTextContents(),['Open field','Parkour city','Full-scale city'],'The maps are not listed');
+ await page.locator('#tabWorldMap').click();assert.deepStrictEqual(await page.locator('#mapList .comp-name').allTextContents(),['Open field','Parkour city','Full-scale city','Courtyard'],'The maps are not listed');
  const defaultsBefore=await page.evaluate(()=>({designs:fleet.drones.map(d=>withDrone(d,designSnap)),targets:fleet.drones.map(d=>({...d.state.setpoint})),selected:fleet.selected,running}));
  await page.evaluate(()=>{applyTerrain('parkour',42);Object.assign(envr,{wind:8,windDir:90,turb:1,spread:3,texture:0,light:0,ambient:-10,pressure:90000,sensorEffects:true,rotorSamples:1});syncSp();for(const d of fleet.drones)withDrone(d,()=>{S.t=9;});});
  await page.locator('#mapReset').click();
@@ -40,6 +40,15 @@ try{
  await page.locator('#mapReset').click();assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===7)),'Environment defaults reset unchanged-terrain flights');
  assert(await page.evaluate(()=>{const saved=JSON.parse(localStorage.getItem('liftlab-world-v1'));return saved.terrain.kind==='parkour'&&saved.terrain.seed===1&&JSON.stringify(saved.environment)===JSON.stringify(DEFAULT_ENVIRONMENT)&&saved.selected===null;}),'Reset map not persisted');
  console.log('Reset map: all environment controls, initial terrain, preserved designs/targets/selection and environment-only flights');
+ // A map that comes as a file (defaults/maps): opened from the list, it stays as it comes; what is changed on it is kept as another
+ const made=()=>page.evaluate(()=>({open:maps.current,n:worldObjects.list.length,there:worldObjects.list.every(o=>o.base&&o.triangles?.length),changed:mapChanged(),state:$('#mapState').textContent,save:!$('#mapSave').disabled,own:maps.list.length,mine:objectLibrary.list.length}));
+ const opened=()=>page.waitForFunction(()=>maps.current==='made-courtyard'&&!maps.busy&&worldObjects.list.length&&worldObjects.list.every(o=>!o.loading));
+ const library=(await made()).mine;await page.locator('[data-map="made-courtyard"]').click();await opened();
+ const asItComes={open:'made-courtyard',n:20,there:true,changed:false,state:'built in',save:false,own:0,mine:library};assert.deepStrictEqual(await made(),asItComes,'The courtyard did not open as it comes');
+ await page.evaluate(()=>{const o=worldObjects.list.find(o=>o.name==='Fountain');o.pos[0]+=.5;placeGroup(o);worldObjectsChanged();mapStateSync();});assert.strictEqual((await made()).state,'not saved','A changed built-in map says it is as it comes');
+ await page.evaluate(()=>mapSave('My yard',true));assert(await page.evaluate(()=>maps.list.length===1&&maps.list[0].name==='My yard'&&maps.list[0].files.length===16&&maps.current===maps.list[0].id),'The changed courtyard was not kept as another map');
+ await page.evaluate(async()=>{const id=maps.current;await mapSelect('made-courtyard');await mapDbDo('readwrite',s=>s.delete(id));maps.list=[];mapUiSync();});await opened();assert.deepStrictEqual(await made(),asItComes,'The courtyard came back changed');
+ await page.evaluate(()=>mapSelect('parkour'));console.log('A map from a file: opened, changed, kept as another, and as it comes again');
  await page.locator('#tabWorldEnvironment').click();assert(await page.locator('#paneWorldMap').isHidden(),'World tabs wrong');
  await page.locator('#sp-wind-n').fill('2');await page.locator('#sp-wind-n').dispatchEvent('input');
  assert(await page.evaluate(()=>envr.wind===2&&JSON.parse(localStorage.getItem('liftlab-world-v1')).environment.wind===2),'World setting did not save');

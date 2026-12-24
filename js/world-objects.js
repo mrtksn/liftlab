@@ -71,8 +71,20 @@ async function parseModel(rec) {
   try {
     const gltf = await new Promise((ok, no) => new THREE.GLTFLoader(manager).parse(ext === 'gltf' ? new TextDecoder().decode(main.data) : main.data, '', ok,
       e => no(missing.size ? new Error(`This .gltf needs ${[...missing].join(', ')}: pick ${missing.size > 1 ? 'them' : 'it'} together with the .gltf, or export a .glb`) : new Error(e && e.message ? e.message : 'The glTF file could not be read'))));
-    return gltf.scene;
+    return gltfColours(gltf.scene);
   } finally { setTimeout(() => urls.forEach(u => URL.revokeObjectURL(u)), 5000); }   // (textures may still be decoding)
+}
+// A glTF's colours are made for light worked out in linear values; LiftLab's view, like the rest of it, works with colours as they are
+// on the screen. Left alone they come out much too dark.
+function gltfColours(model) {
+  const mats = new Set(), tints = new Set(), k = v => v < 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  model.traverse(o => { for (const m of [].concat(o.material || [])) mats.add(m); if (o.geometry?.attributes.color) tints.add(o.geometry.attributes.color); });
+  for (const m of mats) { m.color?.convertLinearToSRGB(); m.emissive?.convertLinearToSRGB(); for (const t of [m.map, m.emissiveMap]) if (t) t.encoding = THREE.LinearEncoding; }
+  for (const a of tints) {
+    const A = a.data ? a.data.array : a.array, most = a.normalized ? { 1: 255, 2: 65535 }[A.BYTES_PER_ELEMENT] : 1;   // (r128 gives whole numbers as they are)
+    for (let i = 0; i < a.count; i++) a.setXYZ(i, most * k(a.getX(i) / most), most * k(a.getY(i) / most), most * k(a.getZ(i) / most));
+  }
+  return model;
 }
 // The model stood up (its up axis along Z) with the middle of its base at the origin: `base`, and its size in file units.
 function standModel(model, up) {
@@ -310,8 +322,10 @@ const worldObjRoom = o => !!o.base && !!objectRoom(o);
 function worldObjectsFade(c, rays) {
   for (const o of worldObjects.list) {
     if (!o.g) continue;
-    if (!o.wb) { o.wb = worldObjBounds(o); o.wb.boxes = o.animation ? worldMotionShapes(o) : o.boxes.map(b => ({ lo: add(o.pos, b.lo), hi: add(o.pos, b.hi) })); o.wb.room = worldObjRoom(o); }
-    const fade = !o.wb.room && !(typeof worldEditOn === 'function' && worldEditOn()) && rays.some(r => segHitsBox(c, r.d, r.L, o.wb) && o.wb.boxes.some(b => segHitsBox(c, r.d, r.L, b)));
+    if (!o.wb) { o.wb = worldObjBounds(o); o.wb.boxes = o.animation ? worldMotionShapes(o) : o.boxes.map(b => ({ lo: add(o.pos, b.lo), hi: add(o.pos, b.hi) })); o.wb.room = worldObjRoom(o);
+      o.wb.top = o.collision === 'mesh' && o.triangles?.length ? o.pos[2] + collisionMesh(o.triangles).hi[2] : o.wb.hi[2]; }
+    // (what ends below the thing looked at is not in the way: the floor it stands on)
+    const fade = !o.wb.room && rays.some(r => c[2] + r.d[2] * r.L < o.wb.top) && !(typeof worldEditOn === 'function' && worldEditOn()) && rays.some(r => segHitsBox(c, r.d, r.L, o.wb) && o.wb.boxes.some(b => segHitsBox(c, r.d, r.L, b)));
     if (fade === !!o.faded) continue;
     o.faded = fade;
     o.g.traverse(m => { if (m.isMesh && m.userData.mat0) m.material = fade ? worldObjMats.fade : m.userData.mat0; });
@@ -351,11 +365,12 @@ function worldObjectsSnapshot(objects = worldObjects.list) {
   return objects.map(o => ({ id: o.id, cityKey:o.cityKey, primitiveBox:o.primitiveBox, name: o.name, fileId: o.fileId, pos: o.pos.map(x => +x.toFixed(4)), yaw: o.yaw, roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), scale: o.scale, units: o.units, up: o.up, detail: o.detail, size: o.size.map(x => +x.toFixed(5)), h: +(o.h || 0).toFixed(5), collision:o.collision || "boxes", ...(o.collision === "mesh" ? {triangles:o.triangles} : {}),
     ...(o.animation?{animation:worldMotionValidate(o.animation)}:{}), boxes: o.boxes.flatMap(b => [...b.lo, ...b.hi]).map(x => +x.toFixed(4)) }));
 }
-// For the browser's own small storage (5 MB): a big mesh stays out when the file it can be read from again is kept.
+// For the browser's own small storage (5 MB): meshes stay out when they are big together and the files they can be read from again are kept.
 const MESH_INLINE = 2000;   // triangles
 function worldObjectsLean(list) {
+  const big = list.reduce((n, s) => n + (s.triangles?.length || 0), 0) > MESH_INLINE * 9;
   return list.map(s => {
-    const o = worldObj(s.id), read = o?.unread || o?.base && !o.unsaved && s.collision === 'mesh' && s.triangles?.length > MESH_INLINE * 9;
+    const o = worldObj(s.id), read = o?.unread || o?.base && !o.unsaved && s.collision === 'mesh' && s.triangles?.length && big;
     return read ? { ...s, triangles: undefined, fromFile: true } : s;
   });
 }

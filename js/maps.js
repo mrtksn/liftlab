@@ -1,5 +1,6 @@
 'use strict';
-// The maps: three built in, and those saved in this browser. The Map tab of the Map editor lists, opens, makes, renames,
+// The maps: the ones built in (three laid out by the code, terrain.js, and those that come as map files, defaults/maps), and
+// those saved in this browser. The Map tab of the Map editor lists, opens, makes, renames,
 // saves and deletes them; the Simulator's toolbar only opens one. (In the code the open map is still `world…`, and so it
 // is in what browsers and map files already hold.)
 // A saved map owns a complete snapshot and copies of its model files in IndexedDB.
@@ -7,6 +8,14 @@
 const MAP_FORMAT = 'liftlab-map', MAP_MAX_BYTES = 128 * 1024 * 1024;
 // current: the open map's id, null for a built-in one; title: the name of an open one that couldn't be kept here
 const maps = { list: [], current: null, title: '', ready: false, busy: false, db: null };
+// The map files LiftLab ships: read when one is opened. They open like a saved map, but stay as they come: Save as… keeps changes.
+const MADE_MAPS = LL_DEFAULTS.maps.map(m => ({ ...m, id: 'made-' + m.id, file: `defaults/maps/${m.id}.liftlab-map.json?v=${m.v}`, made: true, world: null, files: [], sounds: [] }));
+async function mapMade(m) {
+  if (m.world) return m;
+  const r = await fetch(m.file); if (!r.ok) throw new Error(`“${m.name}” could not be loaded (${r.status})`);
+  const d = mapDecode(await r.json(), id => `${m.id}-${id}`);   // (the same names for its models each time: the browser keeps them once)
+  return Object.assign(m, { world: d.world, files: d.files, sounds: d.sounds });
+}
 const mapSnapshot = () => ({ map: { kind: terrain.kind, seed: terrain.seed }, objects: worldObjectsSnapshot(), seeds: { ...worldSeeds }, environment: { ...envr } });
 function mapSay(t) { $('#mapSay').textContent = t; }
 function mapDbOpen() {
@@ -28,10 +37,13 @@ async function mapsInit() {
   try { maps.list = await mapDbDo('readonly', s => s.getAll()); }
   catch (e) { mapSay('Saved maps are unavailable in this browser. You can still export and import map files.'); }
   maps.ready = true;
-  if (!maps.list.some(m => m.id === maps.current)) maps.current = null;
+  if (!mapCurrent()) maps.current = null;
   mapUiSync();
+  const m = mapCurrent(); if (m?.made) mapMade(m).then(mapStateSync, () => {});   // (to tell whether it was changed)
 }
-const mapCurrent = () => maps.list.find(m => m.id === maps.current);
+const mapById = id => maps.list.find(m => m.id === id) || MADE_MAPS.find(m => m.id === id);
+const mapCurrent = () => mapById(maps.current);
+const mapKept = () => { const m = mapCurrent(); return m?.made ? undefined : m; };   // (the open one, if it is a saved one)
 const mapTitle = () => mapCurrent()?.name || maps.title || TERRAINS[terrain.kind].label;
 const mapsBusy = () => maps.busy || wedit.busy || worldSounds.uploads>0 || !maps.ready;
 // What makes a map itself, to tell whether the open one was changed. What follows from the rest (solid shapes read from
@@ -42,12 +54,12 @@ function mapSig(w) {
     w.objects.map(o => [o.id, o.cityKey || '', o.name, o.fileId, o.pos, o.yaw || 0, o.roll || 0, o.pitch || 0, o.scale, o.up, o.collision || 'boxes', o.detail, o.primitiveBox ? o.size : 0, o.boxRefs || 0, o.animation ? worldMotionValidate(o.animation) : 0])]);
 }
 // Something of the open map would be lost if another took its place
-function mapChanged() { const m = mapCurrent(); return m ? mapSig(m.world) !== mapSig(mapSnapshot()) : worldObjects.list.length > 0; }
+function mapChanged() { const m = mapCurrent(); return m ? !!m.world && mapSig(m.world) !== mapSig(mapSnapshot()) : worldObjects.list.length > 0; }
 function mapUiSync() {
-  const sel = $('#terrainSel'), current = mapCurrent(), busy = mapsBusy();
+  const sel = $('#terrainSel'), current = mapCurrent(), kept = mapKept(), busy = mapsBusy();
   const signature = JSON.stringify(maps.list.map(m => [m.id, m.name]));
   if (sel.dataset.maps !== signature) {
-    sel.replaceChildren(el('optgroup', { label: 'Built-in maps' }, ...Object.entries(TERRAINS).map(([k, m]) => el('option', { value: k, text: m.label }))));
+    sel.replaceChildren(el('optgroup', { label: 'Built-in maps' }, ...Object.entries(TERRAINS).map(([k, m]) => el('option', { value: k, text: m.label })), ...MADE_MAPS.map(m => el('option', { value: m.id, text: m.name }))));
     if (maps.list.length) sel.append(el('optgroup', { label: 'Saved maps' }, ...mapsByName().map(m => el('option', { value: m.id, text: m.name }))));
     sel.dataset.maps = signature;
   }
@@ -55,11 +67,11 @@ function mapUiSync() {
   sel.disabled = busy;
   $('#terrainNew').disabled = busy || terrain.kind === 'open';
   for (const id of ['newMap', 'mapImport', 'mapSaveAs', 'mapExport', 'mapReset']) $('#' + id).disabled = busy;
-  $('#mapSave').disabled = busy || !current;
+  $('#mapSave').disabled = busy || !kept;
   mapListRender(busy);
   const name = $('#mapName'), of = current?.id || '';
   if (document.activeElement !== name || name.dataset.map !== of) { name.value = mapTitle(); name.dataset.map = of; }   // (not while it's typed in)
-  name.disabled = !current;
+  name.disabled = !kept;
   setText($('#mapBarName'), mapTitle());
   mapStateSync();
 }
@@ -69,6 +81,7 @@ function mapListRender(off) {
   const row = (id, tag, name, sum, del) => ({ id, attrs: { 'data-map': id }, tag, name, sum, on: id === open, off, pick: () => mapOpen(id), del });
   worldListRender($('#mapList'), [
     ...Object.entries(TERRAINS).map(([k, m]) => row(k, 'Built in', m.label, m.about)),
+    ...MADE_MAPS.map(m => row(m.id, 'Built in', m.name, m.about)),
     ...mapsByName().map(m => { const n = m.world.objects.length;
       return row(m.id, 'Saved', m.name, [m.world.map.kind !== 'open' && TERRAINS[m.world.map.kind].label, `${n} object${n === 1 ? '' : 's'}`, m.at && when(m.at)].filter(Boolean).join(' · '), { label: 'Delete ' + m.name, title: 'Delete', run: () => mapDelete(m.id) }); }),
   ], 'Maps', 'Filter by name');
@@ -78,8 +91,8 @@ function mapListRender(off) {
 function mapStateSync() {
   if (!wedit.tab || !UI_PANELS.active('world-map')) return;
   const current = mapCurrent(), changed = mapChanged();
-  setText($('#mapState'), current ? (changed ? 'unsaved changes' : 'saved') : changed || maps.title ? 'not saved' : 'built in');
-  $('#mapKeep').hidden = !!current;
+  setText($('#mapState'), mapKept() ? (changed ? 'unsaved changes' : 'saved') : changed || !current && maps.title ? 'not saved' : 'built in');
+  $('#mapKeep').hidden = !!mapKept();
 }
 let mapStateT = 0;
 function mapStateSoon() { clearTimeout(mapStateT); mapStateT = setTimeout(mapStateSync, 150); }
@@ -103,9 +116,9 @@ async function mapCollect(name) {
 const mapMissing = m => new Set(m.world.objects.filter(o => !m.files.some(f => f.id === o.fileId)).map(o => o.fileId)).size;
 const mapModelNote = m => mapMissing(m) ? ' Some original model files are missing; those objects keep their solid shapes but cannot be turned or resized.' : '';
 // Keeps what is here now: in the open map, or as another one
-async function mapSave(name = mapTitle(), another = !mapCurrent()) {
+async function mapSave(name = mapTitle(), another = !mapKept()) {
   return mapTask(async () => {
-    const current = another ? null : mapCurrent();
+    const current = another ? null : mapKept();
     const m = { ...await mapCollect(unusedMapName(name, current?.id)), id: current?.id || newObjId('map-'), at: Date.now() };
     await mapDbDo('readwrite', s => s.put(m));
     maps.list = [m, ...maps.list.filter(x => x.id !== m.id)]; maps.current = m.id; maps.title = '';
@@ -113,7 +126,7 @@ async function mapSave(name = mapTitle(), another = !mapCurrent()) {
   });
 }
 function mapRename(name) {
-  const m = mapCurrent(); name = name.trim();
+  const m = mapKept(); name = name.trim();
   if (!m || !name || name === m.name || maps.busy) return mapUiSync();
   const was = m.name; m.name = unusedMapName(name, m.id); mapUiSync(); mapSay(`“${was}” is now “${m.name}”.`);
   mapDbDo('readwrite', s => s.put(m)).catch(e => { m.name = was; mapUiSync(); mapSay('Could not rename the map: ' + (e.message || e)); });
@@ -121,9 +134,9 @@ function mapRename(name) {
 // Before another map takes this one's place: what isn't saved is saved, dropped, or kept open. Resolves true to go ahead.
 async function mapLeave(next) {
   if (!mapChanged()) return true;
-  const m = mapCurrent();
+  const m = mapKept();
   return askSaveFirst({ title: 'Save this map first?', name: m ? m.name : unusedMapName(mapTitle()), untitled: 'Untitled map', save: name => mapSave(name),
-    why: (m ? `You changed “${m.name}” since you last saved it.` : `You added objects to ${mapTitle()} and haven’t saved them.`) + ` ${next} takes its place.` });
+    why: (m ? `You changed “${m.name}” since you last saved it.` : mapCurrent() ? `You changed ${mapTitle()} and haven’t saved it.` : `You added objects to ${mapTitle()} and haven’t saved them.`) + ` ${next} takes its place.` });
 }
 async function mapApply(m, id) {
   if (!fleetCanSelect()) throw new Error('Finish the current drone operation before switching maps');
@@ -148,30 +161,31 @@ const mapBuiltIn = (kind, w = {}) => ({ name: '', world: { ...mapSnapshot(), map
 async function mapSelect(value) {
   return mapTask(async () => {
     if (TERRAINS[value]) return mapApply(mapBuiltIn(value), null);
-    const m = maps.list.find(m => m.id === value);
+    const m = mapById(value);
     if (!m) throw new Error('This saved map is unavailable');
-    await mapApply(m, m.id);
+    await mapApply(m.made ? await mapMade(m) : m, m.id);
   });
 }
 // Picked by a person, in the Map tab or the toolbar
 async function mapOpen(value) {
   if (value === (maps.current || terrain.kind)) return true;
-  const name = TERRAINS[value]?.label || maps.list.find(m => m.id === value)?.name;
+  const name = TERRAINS[value]?.label || mapById(value)?.name;
   if (!await mapLeave(`“${name}”`) || !await mapSelect(value)) { mapUiSync(); return false; }
   if (wedit.on && worldObjects.list.length === 1) { const o = worldObjects.list[0]; worldEditSelect(o.id); worldEditLookAt(o); }   // (a room: in sight, as when the editor opens)
+  else if (wedit.on) worldEditLookAtAll();
   return true;
 }
 // The open map as it was: as it was last saved, or as it comes when it's built in
 async function mapReset() {
   const m = mapCurrent(), n = worldObjects.list.length;
-  if (m ? mapChanged() && !confirm(`Put “${m.name}” back as you last saved it? Your changes since then are lost.`)
+  if (m ? mapChanged() && !confirm(m.made ? `Put ${m.name} back as it comes? Your changes to it are lost.` : `Put “${m.name}” back as you last saved it? Your changes since then are lost.`)
     : n && !confirm(`Put ${mapTitle()} back as it comes? ${n === 1 ? 'The object' : 'All ' + n + ' objects'} in it that you haven’t saved will be lost.`)) return false;
   return mapTask(async () => {
     const original = { map: { kind: terrain.kind, seed: 1 }, seeds: { ...DEFAULT_SEEDS }, environment: { ...DEFAULT_ENVIRONMENT } };
-    if (m) await mapApply(m, m.id);
+    if (m) await mapApply(m.made ? await mapMade(m) : m, m.id);
     else if (n || terrain.seed !== 1 || maps.title) await mapApply(mapBuiltIn(terrain.kind, original), null);
     else applyWorld({ ...original, terrain: original.map });   // (the environment and seeds alone: the flights carry on)
-    mapSay(m ? `“${m.name}” is as you last saved it.` : `${mapTitle()} is as it comes.`);
+    mapSay(m && !m.made ? `“${m.name}” is as you last saved it.` : `${mapTitle()} is as it comes.`);
   });
 }
 async function mapDelete(id) {
@@ -203,7 +217,8 @@ async function mapExport() {
   });
 }
 // Validate the entire document before storing or changing the active world.
-function mapDecode(doc) {
+// keep: the ids its models and sounds get, from those in the file; else new ones
+function mapDecode(doc, keep) {
   const bad = t => { throw new Error('Invalid map file: ' + t); };
   if (!doc || doc.format !== MAP_FORMAT || doc.version !== 1) bad('expected a LiftLab map, version 1');
   const w = doc.world;
@@ -245,7 +260,7 @@ function mapDecode(doc) {
     });
     if (!parts.some(p => Object.hasOwn(WORLD_OBJ_FORMATS, extOf(p.name)))) bad('missing 3D model');
     // Imported identifiers cannot overwrite model files belonging to another local map.
-    const id = newObjId('f'); for (const o of objects) if (o.fileId === f.id) o.fileId = id;
+    const id = keep ? keep(f.id) : newObjId('f'); for (const o of objects) if (o.fileId === f.id) o.fileId = id;
     return { id, name: String(f.name || parts[0].name).slice(0, 256), files: parts };
   });
   const refs=new Set(worldSoundRefs(objects)),soundIds=new Set();if(!Array.isArray(doc.sounds??[])||(doc.sounds??[]).length>refs.size)bad('sound file list');
@@ -253,7 +268,7 @@ function mapDecode(doc) {
     if(!a||soundIds.has(a.id)||!refs.has(a.id)||typeof a.data!=='string'||a.data.length%4||!a.data.length||a.data.length>Math.ceil(WORLD_SOUND_MAX_BYTES/3)*4||!/^[A-Za-z0-9+/]*={0,2}$/.test(a.data))bad('embedded sound data');
     soundIds.add(a.id);bytes+=a.data.length*3/4;if(bytes>MAP_MAX_BYTES)bad('embedded files exceed 128 MB');
     const raw=atob(a.data),data=Uint8Array.from(raw,c=>c.charCodeAt(0)).buffer;worldSoundAssetValidate({...a,data});
-    const id=newObjId('snd-');for(const o of objects)for(const cue of Object.values(o.animation?.sounds||{}))if(cue.fileId===a.id)cue.fileId=id;
+    const id=keep?keep(a.id):newObjId('snd-');for(const o of objects)for(const cue of Object.values(o.animation?.sounds||{}))if(cue.fileId===a.id)cue.fileId=id;
     return {id,name:a.name,type:a.type,duration:a.duration,data};
   });
   if(soundIds.size!==refs.size)bad('missing sound files');
@@ -286,7 +301,7 @@ document.addEventListener('docklayout', mapStateSync);
 // A name no other map has (id: the map it is for, whose own name doesn't count)
 function unusedMapName(label, id) {
   const base = label.trim().slice(0,60) || 'Untitled map';
-  const names = new Set([...maps.list.filter(m=>m.id!==id).map(m=>m.name), ...Object.values(TERRAINS).map(t=>t.label)]);
+  const names = new Set([...maps.list.filter(m=>m.id!==id).map(m=>m.name),...MADE_MAPS.map(m=>m.name), ...Object.values(TERRAINS).map(t=>t.label)]);
   let name=base;
   for(let i=2;names.has(name);i++){
     const suffix=' ('+i+')';

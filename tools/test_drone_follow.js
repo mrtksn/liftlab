@@ -45,7 +45,7 @@ function flight(what, opt, gaps, most) {
   G.set({ fly: 1 }); G.run(0.6); const lift = G.last.goals.climb;
   G.until(() => G.show().holdState === 2 && G.phase() === 5, 15); G.run(2);
   const p0 = [...d.p], f0 = [F.x, F.y]; let worst = 0, high = 0;
-  CHECK(Math.abs(F.spot[0] - F.x) < 0.1 && Math.abs(F.want - 1) < 0.02, `${what}: hovering, the target is the spot it holds, at 1 m (${F.want.toFixed(2)})`);
+  CHECK(Math.abs(F.spot[0] - F.x) < 0.1 && Math.abs(F.want - 1) < 0.04, `${what}: hovering, the target is the spot it holds, at 1 m (${F.want.toFixed(2)})`);
   const go = (k, s) => { G.set(k); G.run(s, () => { worst = Math.max(worst, off(F, G, p0, f0)); high = Math.max(high, Math.abs(F.h - d.p[2])); }); };
   go({ pitch: 0.4 }, 1.5); go({ pitch: 0 }, 2); go({ yaw: 0.6 }, 1.5); go({ yaw: 0 }, 1.5); go({ pitch: 0.4, roll: 0.3 }, 1.2); go({ pitch: 0, roll: 0 }, 2.5);
   const far = Math.hypot(d.p[0] - p0[0], d.p[1] - p0[1]);

@@ -25,7 +25,7 @@ function cameraSpec(c) {
 }
 const cameraParts = () => cfg.comps.filter(c => c.type === 'mass' && cameraSpec(c));
 
-const onboard = { pick: null, pose: null, rt: null, rtKey: '', last: -Infinity, quad: null, cam: null, el: null, hidden: [] };
+const onboard = { pick: null, pose: null, rt: null, rtKey: '', last: -Infinity, drawn: 0, quad: null, cam: null, el: null, hidden: [] };
 
 // Where the chosen camera is and which way it looks, for the selected drone: called from fleetScene while that drone's
 // state is the current one.
@@ -139,8 +139,10 @@ function onboardCamRender() {
     onboard.rtKey = key; onboard.quad.mesh.material.map = onboard.rt.texture; onboard.quad.mesh.material.needsUpdate = true; onboard.last = -Infinity;
   }
   // A new frame when the camera's frame interval has passed in simulated time (or the world restarted, or it's
-  // being edited): a slow camera's picture steps, as it does on a real video link.
-  if (P.edit || P.t < onboard.last || P.t - onboard.last >= 1 / s.fps - 1e-9 || onboard.lastId !== P.id) {
+  // being edited): a slow camera's picture steps, as it does on a real video link. While the time stands still, the map may
+  // still change: a new one twice a second.
+  const now = performance.now(), idle = P.t === onboard.last && now - onboard.drawn > 500;
+  if (P.edit || idle || P.t < onboard.last || P.t - onboard.last >= 1 / s.fps - 1e-9 || onboard.lastId !== P.id) {
     const cam = onboard.cam, R = P.R, col = j => new THREE.Vector3(R[j], R[3 + j], R[6 + j]);
     const back = col(0).negate(), up = col(2), right = col(1).negate();   // (camera axes: x right, y up, looking along −z)
     cam.position.set(...P.p); cam.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, back));
@@ -155,7 +157,7 @@ function onboardCamRender() {
         renderer.setRenderTarget(onboard.rt); renderer.clear(); renderer.render(F.scene, onboard.quad.cam);
       }
     } finally { renderer.setRenderTarget(null); onboardHideAids(false); }
-    onboard.last = P.t; onboard.lastId = P.id;
+    onboard.last = P.t; onboard.lastId = P.id; onboard.drawn = now;
   }
   const r = onboardRect(aspect), auto = renderer.autoClear;
   renderer.setScissorTest(true); renderer.setViewport(r.x, r.y, r.w, r.h); renderer.setScissor(r.x, r.y, r.w, r.h);

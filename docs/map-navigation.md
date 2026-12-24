@@ -119,7 +119,9 @@ simulated camera sees (`across`), how often the surfaces and the goal go out.
   don't mean it can't happen.
 - Parkour city in the simulator, cameras down and ahead: through the tunnel (1.6 m wide, 1.4 m high), back along it and through two gates in one flight of 80 s, the nearest thing 50 cm from the
   drone's middle, its place 16 cm off in the middle. Things more than 4 m away aren't mapped until it comes nearer.
-- With only the camera that looks down, flown out 1 m by the sticks: back by itself to 10 cm.
+- The Courtyard in the simulator, cameras down and ahead: through the arch, round the fountain, through the pergola from end to end and home in one flight of 105 s, its height within 5 cm, the
+  nearest thing 28 cm from the drone's middle, its place 9 to 12 cm off in the middle.
+- With only the camera that looks down, flown out 1.5 m by the sticks: back by itself to 11 cm. Sent where it had not flown, it stays and says so.
 
 `survey/test_live_map.py`, `survey/test_live_cameras.py`, `survey/test_live_flight.py`, `runner/nav/test_near.c` and `node tools/test_nav.js` check it.
 
