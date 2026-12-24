@@ -29,7 +29,7 @@ int near_line(near_map *M, const char *s, double t) {
     const float r = number(&a, &ok), h = number(&a, &ok); float i[4]; for (int k = 0; k < 4; k++) i[k] = number(&a, &ok);
     if (!ok || !(r > 0) || r > 3 || !(h > 0) || h > 3) { M->bad++; return -1; }
     while (*a == ' ') a++;
-    M->look = *a == '1';
+    const float look = *a ? number(&a, &ok) : 0; M->look = ok && look >= 1 && look < 65536 ? (int)look : 0;
     M->r = r; M->h = h; for (int k = 0; k < 4; k++) M->show[k] = (int)i[k];
     M->dirty = 1; return 1;
   }
@@ -57,7 +57,7 @@ int near_line(near_map *M, const char *s, double t) {
   M->lines++; M->t = t; M->dirty = 1; return 1;
 }
 
-/* What the cells at its height are, seen from above: solid where any layer it takes up is, else unseen where any is */
+/* What the cells at its height are, seen from above: solid where any layer it takes up is, else unseen where any is. */
 static void slice(near_map *M, float x, float y, float z) {
   const int k0 = down((z - M->h) / M->cell), k1 = down((z + M->h) / M->cell), cx = down(x / M->cell), cy = down(y / M->cell);
   M->k0 = k0; M->k1 = k1; M->ox = cx - NEAR_N / 2; M->oy = cy - NEAR_N / 2;
@@ -92,20 +92,23 @@ static int cell_at(const near_map *M, float x, float y) {
   const int i = down(x / M->cell) - M->ox, j = down(y / M->cell) - M->oy;
   return i >= 0 && j >= 0 && i < NEAR_N && j < NEAR_N ? j * NEAR_N + i : -1;
 }
+/* Whether nobody knows that a cell is free. To find its way alone, a drone none of whose cameras looks level doesn't take what is
+ * likely free for it either: it saw the floor there, and not what stands out over it. It goes where it has been. */
+static int unknown(const near_map *M, int i, int alone) { return M->flat[i] == NEAR_UNSEEN || (alone && !M->look && M->flat[i] == NEAR_LIKELY); }
 /* How far from x, y towards (ux, uy) its middle can go: solid 0: until something solid or unseen is as near as it may be; 1: only
- * solid. Nearer than that already, it may still go where that gets less. */
+ * solid; 2: as 0, on its own (unknown). Nearer than that already, it may still go where that gets less. */
 static float reach(const near_map *M, float x, float y, float ux, float uy, float far, int solid) {
   const float step = M->cell * 0.5f; const int at = cell_at(M, x, y); float was = at >= 0 ? M->d[at] : 1e6f, s;
   for (s = step; s <= far; s += step) {
-    const int i = cell_at(M, x + ux * s, y + uy * s); if (i < 0) return solid ? far : s - step;
-    if (!solid && M->flat[i] == NEAR_UNSEEN) return s - step;
+    const int i = cell_at(M, x + ux * s, y + uy * s); if (i < 0) return solid == 1 ? far : s - step;
+    if (solid != 1 && unknown(M, i, solid)) return s - step;
     if (M->d[i] < M->r && (M->d[i] < was - 1e-4f || M->flat[i] == NEAR_SOLID || was >= M->r)) return s - step;
     was = M->d[i];
   }
   return far;
 }
 static int clear_way(const near_map *M, float x, float y, float tx, float ty) {
-  const float dx = tx - x, dy = ty - y, L = root(dx * dx + dy * dy); return L < 1e-3f || reach(M, x, y, dx / L, dy / L, L, 0) >= L - M->cell * 0.51f;
+  const float dx = tx - x, dy = ty - y, L = root(dx * dx + dy * dy); return L < 1e-3f || reach(M, x, y, dx / L, dy / L, L, 2) >= L - M->cell * 0.51f;
 }
 
 /* The heap: the cheapest cell on top */
@@ -139,13 +142,13 @@ static void plan(near_map *M, float x, float y) {
       static const int8_t di[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, dj[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
       const int a = i + di[m], b = j + dj[m], n = b * NEAR_N + a; if (a < 0 || b < 0 || a >= NEAR_N || b >= NEAR_N) continue;
       if (M->flat[n] == NEAR_SOLID || (M->d[n] < M->r && !(M->d[c] < M->r && M->d[n] > M->d[c]))) continue;
-      const float near = M->d[n] < roomy ? 1 + 3 * (roomy - M->d[n]) / (2 * M->cell) : 1, cost = M->cost[c] + (m < 4 ? 1.f : 1.41421f) * near * (M->flat[n] == NEAR_UNSEEN ? UNSEEN_COST : 1.f);
+      const float near = M->d[n] < roomy ? 1 + 3 * (roomy - M->d[n]) / (2 * M->cell) : 1, cost = M->cost[c] + (m < 4 ? 1.f : 1.41421f) * near * (unknown(M, n, 1) ? UNSEEN_COST : 1.f);
       if (cost < M->cost[n] - 1e-4f) { M->cost[n] = cost; M->from[n] = (int16_t)c; heap_put(M, n); }
     }
   }
   /* the last cell before the first unseen one on the way, and where the way goes from there */
   int edge = -1, past = to;
-  for (int c = to; c != start && c >= 0; c = M->from[c]) if (M->flat[c] == NEAR_UNSEEN) edge = M->from[c];
+  for (int c = to; c != start && c >= 0; c = M->from[c]) if (unknown(M, c, 1)) edge = M->from[c];
   if (edge >= 0) {
     float all = root((gx - (float)(to % NEAR_N)) * (gx - (float)(to % NEAR_N)) + (gy - (float)(to / NEAR_N)) * (gy - (float)(to / NEAR_N)));
     for (int c = to; c != edge && c >= 0; c = M->from[c]) { const int f = M->from[c]; all += (c - f == 1 || f - c == 1 || c - f == NEAR_N || f - c == NEAR_N) ? 1.f : 1.41421f; }
@@ -153,7 +156,7 @@ static void plan(near_map *M, float x, float y) {
     c = to; while (n > 3) { c = M->from[c]; n--; } past = c;
     const float ax = ((float)(edge % NEAR_N + M->ox) + 0.5f) * M->cell, ay = ((float)(edge / NEAR_N + M->oy) + 0.5f) * M->cell, bx = ax - x, by = ay - y, near = root(bx * bx + by * by);
     M->left = near + all * M->cell;
-    if (edge == start || near < M->cell || reach(M, x, y, bx / near, by / near, near, 0) < 0.5f * M->cell) {
+    if (edge == start || near < M->cell || reach(M, x, y, bx / near, by / near, near, 2) < 0.5f * M->cell) {
       M->way = 4; M->wx = ((float)(past % NEAR_N + M->ox) + 0.5f) * M->cell; M->wy = ((float)(past / NEAR_N + M->oy) + 0.5f) * M->cell; return;
     }
     to = edge;

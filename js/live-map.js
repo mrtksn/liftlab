@@ -1,16 +1,18 @@
 'use strict';
 // Navigation: the room mapped while the drone flies in it, and the drone kept off what is in the way
 // (docs/map-navigation.md, "The live map"). Three computers share the work:
-//   the drone   sends its camera's pictures and what it knows of itself, and flies by the light map (the flight program's nav)
-//   Room Survey on this computer (survey/live_flight.py) finds each picture's place, lays its depth into surfaces, and
+//   the drone   sends what it knows of itself and its cameras' pictures, and flies by the light map (the flight program's nav)
+//   Room Survey on this computer (survey/live_flight.py) finds the drone's place by them, lays their depth into surfaces, and
 //               makes the light map around the drone
 //   this page   passes both on, and draws the surfaces as they grow and what the drone keeps off
-// The Pi's camera looks down, and sees a thing as high as the drone only from close by: the simulated drone uses a camera of
-// its design that looks ahead when it has one (space.js), and its nose then turns to where it flies.
+// Any number of cameras, looking any way (camera-source.js: where each one's pictures come from). The pictures of about one
+// moment go together. One that looks down sees a thing as high as the drone only from close by: with others the drone also sees
+// what is ahead, and turns so that one of them looks where it flies.
 // The same for the drone connected, the simulated one and a flight log played (nobody is told then).
 // A flight's map begins when it lifts off: its frame is the drone's own (space.js).
-const LIVE = LL_DEFAULTS.settings.liveMap;   // hz, width: the pictures; clear [m]: kept free around the drone's own size; look [s]: how often the surfaces are asked for; say [s]: how often a goal and its size are said again
-const live = { on: false, id: null, says: 'off', why: '', busy: false, next: null, near: null, r: null, votes: 0, age: -1, asked: 0, asking: false, G: null, blocks: new Map(), own: null, held: null, shift: null, was: [], goal: null, goalSaid: false, bodyT: -1e9, goalT: -1e9, n: 0, begun: 0, late: 0 };
+const LIVE_TALK = 2;   // of what this page and Room Survey say to each other (survey/live_flight.py VERSION)
+const LIVE = LL_DEFAULTS.settings.liveMap;   // hz, width: the pictures; clear [m]: kept free around the drone's own size; tall [m]: and over and under it; look [s]: how often the surfaces are asked for; say [s]: how often a goal and its size are said again
+const live = { on: false, id: null, says: 'off', why: '', busy: false, pics: new Map(), heard: new Map(), told: null, sent: -1e9, near: null, r: null, votes: 0, age: -1, asked: 0, asking: false, G: null, blocks: new Map(), own: null, held: null, shift: null, was: [], goal: null, goalSaid: false, bodyT: -1e9, goalT: -1e9, n: 0, begun: 0, late: 0, since: 0, cams: {} };
 const liveBase = () => surveyCompanionOrigin();
 const liveLog = () => !!TELEMETRY.source?.log;
 // What the pictures should be like now (space.js): the live map wants them bigger than the floor's stitching does
@@ -20,7 +22,7 @@ const livePictures = () => live.on ? { w: LIVE.width, hz: LIVE.hz } : null;
 async function liveSet(on) {
   if (on === live.on) return;
   if (!on) {
-    const id = live.id; Object.assign(live, { on: false, id: null, says: 'off', next: null, r: null, goal: null, own: null, held: null, shift: null, was: [] }); live.begun++;
+    const id = live.id; Object.assign(live, { on: false, id: null, says: 'off', r: null, goal: null, own: null, held: null, shift: null, was: [] }); live.begun++; live.pics.clear(); live.heard.clear();
     if (!liveLog()) spaceSay('space off'); if (id) livePost('/live/stop', { id }).catch(() => {});
     liveClear(); vbSync(); return;
   }
@@ -34,9 +36,13 @@ const livePost = async (path, body) => {
 // A new flight, a new map
 async function liveBegin() {
   if (!live.on) return;
-  const turn = ++live.begun; Object.assign(live, { id: null, says: 'starting', next: null, r: null, votes: 0, age: -1, own: null, held: null, shift: null, was: [], near: new NearMap(), bodyT: -1e9, goalT: -1e9 }); liveClear();
+  const turn = ++live.begun; Object.assign(live, { id: null, says: 'starting', told: null, sent: -1e9, r: null, votes: 0, age: -1, own: null, held: null, shift: null, was: [], near: new NearMap(), bodyT: -1e9, goalT: -1e9 }); live.pics.clear(); live.heard.clear(); liveClear();
   if (!liveLog()) spaceSay('space off');
-  try { const o = await livePost('/live/start', {}); if (turn === live.begun && live.on) { live.id = o.id; live.says = 'ready'; } }
+  try {
+    const o = await livePost('/live/start', {}); if (turn !== live.begun || !live.on) return;
+    if (o.version !== LIVE_TALK) { live.on = false; live.says = 'off'; vbSync(); pressNote('Navigation', o.version > LIVE_TALK ? 'Reload this page: Room Survey is newer.' : 'Restart Room Survey: it is older than this page.', 'warn'); return; }
+    live.id = o.id; live.says = 'ready'; live.since = performance.now() / 1000;
+  }
   catch (e) {
     if (turn !== live.begun || !live.on) return;
     live.on = false; live.says = 'off'; vbSync();
@@ -45,39 +51,49 @@ async function liveBegin() {
 }
 
 /* ── the pictures out, the light map in ── */
-// A picture, with where the drone was then (space.js spaceLook)
+// A picture, with where the drone was then (space.js spaceLook): kept until those of its moment go. A newer one of the same
+// camera takes its place.
 function livePicture(p, A) {
-  if (!live.on || !live.id) return;
-  const [a, b, c, d] = p.M || [1, 0, 0, 1], size = p.X ? 1 : Math.hypot(a, c) || 1, mirrored = p.rad[0] < 0, k = (mirrored ? -1 : 1) / size;
-  const X = p.X || [[a * k, -b / size, 0], [c * k, -d / size, 0], [0, 0, -1]];   // (the camera's right, down and ahead, in the drone's axes. The Pi's looks down)
-  live.look = Math.hypot(X[0][2], X[1][2]) > 0.5 ? 1 : 0;
-  const ux = A.up[0], uy = A.up[1], uz = Math.sqrt(Math.max(0, 1 - ux * ux - uy * uy)), pitch = Math.asin(-ux), roll = Math.atan2(uy, uz), B = qmat(eulerQuat({ roll, pitch, yaw: A.yaw })), turn = [];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) turn.push(B[3 * i] * X[0][j] + B[3 * i + 1] * X[1][j] + B[3 * i + 2] * X[2][j]);
-  const eye = m3v(B, p.pos).map((v, i) => v + [A.x, A.y, A.above][i]);
-  let grey = p.grey; if (mirrored) { grey = new Uint8Array(p.w * p.h); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) grey[y * p.w + x] = p.grey[y * p.w + p.w - 1 - x]; }
-  live.next = { head: { id: live.id, t: A.t, w: p.w, h: p.h, rad: Math.abs(p.rad[1]) * size, turn: turn.map(v => +v.toFixed(6)), eye: eye.map(v => +v.toFixed(4)), range: A.range > 0 ? +A.range.toFixed(3) : null, beam: X[2].map(v => +(-v).toFixed(5)), plain: !!p.plain, sure: A.sure !== false }, grey, at: { t: A.t, x: A.x, y: A.y, above: A.above, yaw: A.yaw } };
-  if (live.busy) live.late++; else liveSend();
-}
-// The simulated drone's own camera that looks ahead most, as spaceSimPicture takes it: where it is and how it is turned (its
-// right, up and back, in the world and as X in the drone's axes); null: none, the one for the floor does it
-function liveSimCamera() {
-  if (!live.on) return null; let best = null;
-  for (const c of cameraParts()) {
-    const s = cameraSpec(c), P = poseOf(c, angleTrue), R = m3m(m3m(P.R, massRot(c)), eulerR(0, -s.tilt, s.pan)); if (R[6] < -0.87 || (best && R[0] <= best.R[0])) continue;   // (R's columns: ahead, left, up)
-    best = { R, pos: P.p, across: 2 * Math.tan(Math.min(s.fov, LIVE.across) * D2R / 2) };
+  if (!live.on || !live.id) return; let X = p.X, pos = p.pos, rad = p.rad, k = p.k, cam = p.cam || 'flow';
+  if (p.n > 0) {   // (one of the Pi's others: the design has where it is, and its lens if the Pi doesn't say)
+    const c = cameraOfPi(p.n); if (!c) { live.stray = p.n; return; } const M = cameraMount(c), l = cameraLens(M.s), r = rad[1] > 0 ? rad[1] : l.wide / p.w; cam = String(c.id); X = M.X; pos = M.pos; k = l.k; rad = [rad[0] < 0 ? -r : r, r];
   }
-  if (!best) return null; const { R, pos, across } = best, B = qmat(S.q), own = [-R[1], R[2], -R[0], -R[4], R[5], -R[3], -R[7], R[8], -R[6]];
-  return { ps: add(S.p, m3v(B, pos)), Rs: m3m(B, own), across, pos, X: [[-R[1], -R[2], R[0]], [-R[4], -R[5], R[3]], [-R[7], -R[8], R[6]]] };
+  const [a, b, c, d] = p.M || [1, 0, 0, 1], size = X ? 1 : Math.hypot(a, c) || 1, mirrored = rad[0] < 0, m = (mirrored ? -1 : 1) / size;
+  X ||= [[a * m, -b / size, 0], [c * m, -d / size, 0], [0, 0, -1]];   // (the camera's right, down and ahead, in the drone's axes. The flow camera looks down)
+  let grey = p.grey; if (mirrored) { grey = new Uint8Array(p.w * p.h); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) grey[y * p.w + x] = p.grey[y * p.w + p.w - 1 - x]; }
+  if (live.pics.has(cam)) live.late++;
+  live.heard.set(cam, performance.now() / 1000);
+  live.pics.set(cam, { A, X, grey, head: { cam, t: A.t, w: p.w, h: p.h, rad: Math.abs(rad[1]) * size, ...(p.plain ? { k: null } : k === undefined ? {} : { k }), turn: X.flat().map(v => +v.toFixed(6)), at: pos.map(v => +v.toFixed(4)) } });
 }
-async function liveSend() {
-  const N = live.next; if (!N) return; live.next = null; live.busy = true; const turn = live.begun;
+// The streams go straight to Room Survey: here they are only named. None for the simulated drone, nor for a log
+function liveStreams() { return droneOn() && !liveLog() ? cameraStreams() : []; }
+// With each word of the drone's: whether the pictures of a moment are together. Those of all cameras heard lately, or what there
+// is after a while (one got lost on the way); with streams alone, as often as pictures are wanted
+function liveTick() {
+  if (!live.on || !live.id || live.busy) return; const now = performance.now() / 1000, streams = liveStreams(), each = 1 / LIVE.hz;
+  if (live.pics.size) {
+    const all = [...live.heard].every(([cam, t]) => live.pics.has(cam) || now - t > 4 * each); live.held0 ||= now;
+    if (!all && now - live.held0 < 0.6 * each) return;
+  } else if (!streams.length || now - live.sent < each) return;
+  live.held0 = 0; live.sent = now; liveSend(streams);
+}
+// Its way since the last time, as Room Survey takes it (survey/live_cameras.py Ways)
+function liveWays() {
+  const rows = []; for (const A of SPACE_NOW.ring) { if (live.told !== null && (A.ms - live.told | 0) <= 0) continue; const ux = A.up[0], uy = A.up[1], uz = Math.sqrt(Math.max(0, 1 - ux * ux - uy * uy)); rows.push([+(A.ms / 1000).toFixed(3), ...[Math.atan2(uy, uz), Math.asin(-ux), A.yaw, A.x, A.y, A.above].map(v => +v.toFixed(5)), A.sure === false ? 0 : 1]); }
+  return rows.slice(-200);
+}
+async function liveSend(streams) {
+  const N = [...live.pics.values()], ring = SPACE_NOW.ring, last = ring[ring.length - 1]; if (!last) return; live.pics.clear(); live.busy = true;
+  const turn = live.begun, A = N.length ? N.reduce((a, b) => b.A.t > a.A.t ? b : a).A : { ...last, t: last.ms / 1000 }, ways = liveWays(), told = last.ms;
+  live.look = liveLooks([...N.map(p => p.head).map(h => ({ ...h, rad: h.rad * h.w })), ...streams]);
   try {
-    const text = new TextEncoder().encode(JSON.stringify(N.head)), body = new Uint8Array(4 + text.length + N.grey.length);
-    new DataView(body.buffer).setUint32(0, text.length, true); body.set(text, 4); body.set(N.grey, 4 + text.length);
-    const r = await livePost('/live/see', body); if (turn === live.begun && live.on) liveHear(r, N.at);
+    const head = { id: live.id, t: A.t, now: +(last.ms / 1000 + (performance.now() - SPACE_NOW.heard) / 1000).toFixed(4), ways, range: A.range > 0 ? +A.range.toFixed(3) : null, pictures: N.map(p => p.head), streams };
+    const text = new TextEncoder().encode(JSON.stringify(head)), body = new Uint8Array(4 + text.length + N.reduce((n, p) => n + p.grey.length, 0)); let k = 4 + text.length;
+    new DataView(body.buffer).setUint32(0, text.length, true); body.set(text, 4); for (const p of N) { body.set(p.grey, k); k += p.grey.length; }
+    const r = await livePost('/live/see', body); if (turn === live.begun && live.on) { live.told = told; if (r.state === 'waiting') { if (!live.r) live.cams = r.cams; } else liveHear(r, { t: A.t, x: A.x, y: A.y, above: A.above, yaw: A.yaw }); live.cams = r.cams; }
   } catch (e) {
     if (turn === live.begun && live.on) { if (e.answered && /ended/.test(e.message)) liveBegin(); else { live.says = 'away'; live.why = e.message; } }
-  } finally { live.busy = false; if (live.next) liveSend(); }
+  } finally { live.busy = false; }
 }
 function liveHear(r, at) {
   live.r = r; live.n++; live.says = r.apart ? 'apart' : r.state;
@@ -86,6 +102,16 @@ function liveHear(r, at) {
   for (const l of r.lines) { live.near.line(l, now); if (tell) spaceSay(l); }
   livePlace(at); liveGoalSay(now);
   if ((r.votes !== live.votes || r.age !== live.age) && now - live.asked > LIVE.look && !live.asking) liveLook(now);
+}
+// Which way its cameras look, level: a bit for each of the 16 directions round its nose (runner/nav/near_core.h `body`), those
+// well inside a picture. On its way the drone turns until one of them sees where it flies.
+function liveLooks(cams) {
+  let bits = 0;
+  for (const { turn: T, rad, k } of cams) {
+    const half = k === null ? Math.atan(rad / 2) : rad / 2, most = Math.max(0.2, half - 0.6);
+    for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, c = Math.cos(a), s = Math.sin(a), z = c * T[2] + s * T[5]; if (z > 0.1 && Math.abs(Math.atan2(c * T[0] + s * T[3], z)) < most && Math.abs(Math.atan2(c * T[1] + s * T[4], z)) < 0.7 * half) bits |= 1 << i; }
+  }
+  return bits;
 }
 // How much room it needs and which of its program's values say where it is (runner/nav/near_core.h `body`)
 function liveBody() {
@@ -139,6 +165,8 @@ function liveGoalSay(now) {
   if (!live.goal || !live.r || liveLog() || now - live.goalT < LIVE.say / 5) return; live.goalT = now;
   const [x, y] = liveTo(live.goal, live.r), l = `space goal ${x.toFixed(2)} ${y.toFixed(2)}`; live.near.line(l, now); spaceSay(l);
 }
+// What to know before it is sent somewhere (go-spot.js, ground-map.js)
+const liveGoNote = () => live.look ? '' : ' · only where it has flown: no camera looks level';
 // The way it means to go, for the view: to its next turn and on to the goal
 function liveWay() {
   if (!live.on || !live.goal || !live.own) return null; const N = liveNear(); if (!N || !(N[NEAR.way] > 0)) return null;
@@ -201,10 +229,10 @@ function liveSays() {
   if (live.says === 'away') return 'Room Survey doesn\'t answer';
   if (live.says === 'starting' && !live.id) return 'Starting the map…';
   if (!SPACE_NOW.P.up) return liveBody() ? 'Maps the room once it flies' : 'Its program doesn\'t say where it is';
-  if (!live.r) return 'Waiting for pictures';
+  if (!live.r) return !live.heard.size && !liveStreams().length && live.id && performance.now() / 1000 - live.since > 4 ? 'No camera: nothing to map from' : 'Waiting for pictures';
   if (live.says === 'apart' || live.says === 'lost') return 'Lost its place: looking for one it knows';
   if (!live.r.metres) return 'Finding its place';
-  if (N && N[NEAR.way] > 0) return { 1: `On its way: ${N[NEAR.left].toFixed(1)} m`, 2: 'There', 3: `No way there: ${N[NEAR.left].toFixed(1)} m off`, 4: 'Looking for a way on' }[N[NEAR.way]];
+  if (N && N[NEAR.way] > 0) return { 1: `On its way: ${N[NEAR.left].toFixed(1)} m`, 2: 'There', 3: `No way there: ${N[NEAR.left].toFixed(1)} m off`, 4: live.look ? 'Looking for a way on' : 'No camera looks level: it goes only where it has flown' }[N[NEAR.way]];
   return N && N[NEAR.nearest] < 1 ? `Mapping. Nearest thing: ${N[NEAR.nearest].toFixed(1)} m` : 'Mapping';
 }
 if (typeof TELEMETRY !== 'undefined') TELEMETRY.listeners.add(() => { if (live.goal && typeof pilot !== 'undefined' && pilot.held.size) liveGoal(null); });   // (you took over)

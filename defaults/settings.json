@@ -7,6 +7,7 @@
   "routeMap": { "extent": 6, "height": 4, "margin": 0.15, "cells": 450000, "coarse": 0.2, "over": 0.8, "ways": [{ "allow": 0.22, "speed": 0.45 }, { "allow": 0.1, "speed": 0.25 }],
     "knobs": { "speed": "stickSpeed", "climb": "stickClimb", "turn": "stickTurn", "low": "floorMin", "high": "floorMax" } },
   "liveMap": { "width": 160, "hz": 4, "clear": 0.12, "tall": 0.12, "across": 90, "look": 1, "say": 2 },
+  "groundMap": { "look": 1.5, "draw": 0.1, "least": 4, "most": 14, "stands": 0.12, "tint": 0.22 },
   "throttleKeyRate": 0.5,
   "batteryLow": 3.3,
   "cardButtons": [

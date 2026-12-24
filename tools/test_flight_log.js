@@ -48,11 +48,11 @@ function writer() {
     if (i % 5 === 0) W.floats(FLR.KNOBS, T0 + t, [on ? 1 : 0, on ? 0.5 : 0, t > 6 && t < 6.15 ? 1 : 0]);
     if (i % 10 === 0) W.put(FLR.RANGE, T0 + t, new Uint8Array(Float32Array.of((q.h + 0.05) / Math.cos(q.pitch), 0.02).buffer));
     if (i % 3 === 0) { const r = (q.h + 0.05) / Math.cos(q.pitch), lever = [q.rate * -0.02, 0]; W.put(FLR.FLOW, T0 + t, new Uint8Array(Float32Array.of(0, 0.01, 0, 0, 0.8, q.rate - (v + lever[0]) / r, 0, 20, 0.1, 60, 5, 2, 3, 0.002).buffer)); }
-    if (i % 50 === 0) { W.put(FLR.REPORT, T0 + t, 'power: channel 1 (motors\' pack) 7.41 V 3.20 A 12 mAh; channel 2 (second pack) 5.02 V 0.41 A 3 mAh'); const pic = Buffer.alloc(20 + 80 * 60, i & 255); pic.writeUInt16LE(80, 0); pic.writeUInt16LE(60, 2); pic.writeUInt32LE(i, 4); pic.writeFloatLE(8, 8); pic.writeFloatLE(2, 12); pic.writeFloatLE(1.5, 16); W.put(FLR.PIC, T0 + t, pic); }
+    if (i % 50 === 0) { W.put(FLR.REPORT, T0 + t, 'power: channel 1 (motors\' pack) 7.41 V 3.20 A 12 mAh; channel 2 (second pack) 5.02 V 0.41 A 3 mAh'); const pic = Buffer.alloc(20 + 80 * 60, i & 255); pic.writeUInt16LE(80, 0); pic.writeUInt16LE(60, 2); pic.writeUInt32LE(i, 4); pic.writeFloatLE(8, 8); pic.writeFloatLE(2, 12); pic.writeFloatLE(1.5, 16); W.put(FLR.PIC, T0 + t, pic); if (i % 100 === 0) W.put(FLR.PIC_CAM, T0 + t, Buffer.concat([Buffer.from([2, 0, 0, 0]), pic])); }
   }
   W.put(FLR.CTL, T0 + secs, new Uint8Array(Uint32Array.of(1).buffer)); W.put(FLR.REPORT, T0 + secs, 'runtime: PANIC; a program runs; from the page; step 12000');
   const bytes = W.bytes(), L = await flParse(bytes);
-  CHECK(L.odd === 0 && L.fc.v.length === 1200 && L.knobs.v.length === 240 && L.pics.length === 24 && L.flow.v.length === 400 && Math.abs(L.seconds - 12) < 1e-3, `read: ${L.fc.v.length} rows, ${L.pics.length} pictures, ${L.seconds} s`);
+  CHECK(L.odd === 0 && L.fc.v.length === 1200 && L.knobs.v.length === 240 && L.pics.length === 24 && L.more.length === 12 && L.more.every(p => p.cam === 2 && p.w === 80 && flPic(L, p)[0] === (p.frame & 255)) && L.flow.v.length === 400 && Math.abs(L.seconds - 12) < 1e-3, `read: ${L.fc.v.length} rows, ${L.pics.length} pictures and ${L.more.length} of another camera, ${L.seconds} s`);
   CHECK(L.fc.v.every((f, i) => f[0] === i * 10 && Math.abs(f[36] - i / 100) < 1e-5), 'every packed row comes out as it went in');
   CHECK(flPower(L.power.v[0]).map(p => [p.name, p.volts, p.amps, p.mah].join()).join('|') === 'motors\' pack,7.41,3.2,12|second pack,5.02,0.41,3', 'the power monitor\'s packs by name');
   const cut = await flParse(bytes.subarray(0, bytes.length - 30)); CHECK(cut.fc.v.length === 1200, 'a log cut short reads up to there');
@@ -71,7 +71,7 @@ function writer() {
     const py = execFileSync('python3', ['-I', '-c', `import zipfile,sys,zlib,json
 z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None
 p=z.read('camera/00002_0.50s.png'); assert p[:8]==b'\\x89PNG\\r\\n\\x1a\\n'; i=p.index(b'IDAT'); n=int.from_bytes(p[i-4:i],'big'); raw=zlib.decompress(p[i+4:i+4+n]); assert len(raw)==81*60 and raw[1]==50
-assert zlib.crc32(p[i:i+4+n])==int.from_bytes(p[i+4+n:i+8+n],'big'); json.loads(z.read('log.json')); print(len(z.namelist()))`, zf]).toString().trim();
+assert zlib.crc32(p[i:i+4+n])==int.from_bytes(p[i+4+n:i+8+n],'big'); json.loads(z.read('log.json')); more=[n for n in z.namelist() if n.startswith('camera-2/')]; assert len(more)==12 and 'camera-2.csv' in z.namelist(), more; print(len(z.namelist()))`, zf]).toString().trim();
     CHECK(+py === files.length, `the zip opens elsewhere (Python): ${py} files, ${(zip.length / 1024).toFixed(0)} KB, its pictures are PNGs`);
   } finally { fs.rmSync(dir, { recursive: true }); }
   const back = await flOpenFile(zip); CHECK(Buffer.compare(Buffer.from(back.bytes), Buffer.from(bytes)) === 0 && back.meta.began === meta.began && back.meta.program.files.tick === snap.files.tick && back.meta.design.name === meta.design.name, 'opened again: the same log, its program and design');

@@ -94,18 +94,18 @@ const SPACE_NOW = { P: spaceNew(), asked: 0, deaf: false, F: floorNew(), ring: [
 const SPACE_PIC = { w: 80, hz: 3 };   // (four datagrams each: on a Wi-Fi that loses some, small ones arrive whole; they match as well as ones twice as wide)
 // The pictures, live, for as long as a page asks (runner/pi/cam_live.h): said with each hello, when the link is to carry them
 const spacePic = () => (typeof livePictures === 'function' && livePictures()) || SPACE_PIC;   // (the live map's are bigger: live-map.js)
-const spaceWatch = () => { const { hz, w } = spacePic(); if (DL.info?.flags & 256 && dlLink().pictures) dlRaw(new Uint8Array([0x76, hz, w & 255, w >> 8])); };
+const spaceWatch = () => { const { hz, w } = spacePic(); if (DL.info?.flags & 256 && dlLink().pictures) dlRaw(new Uint8Array([0x76, hz, w & 255, w >> 8, ...(typeof live !== 'undefined' && live.on ? [1] : [])])); };   // (1: those of its other cameras too)
 // A piece of a picture ('V'): the whole of it once all are here; one with a piece lost is left
 function spacePiece(b, dv) {
-  if (b.length < 13) return; const k = b[1], n = b[2], ms = dv.getUint32(4, true), id = dv.getUint32(8, true); let W = SPACE_NOW.part;
-  if (!W || W.id !== id || W.n !== n) W = SPACE_NOW.part = { id, n, got: 0, d: [] };
+  if (b.length < 13) return; const k = b[1], n = b[2], cam = b[3], ms = dv.getUint32(4, true), id = dv.getUint32(8, true), parts = SPACE_NOW.part ||= new Map(); let W = parts.get(cam);   // (cam: 0 the flow camera, else one of the Pi's others)
+  if (!W || W.id !== id || W.n !== n) parts.set(cam, W = { id, n, got: 0, d: [] });
   if (!W.d[k]) { W.d[k] = b.slice(12); W.got++; } if (W.got < n) return;
-  SPACE_NOW.part = null; const all = new Uint8Array(W.d.reduce((a, d) => a + d.length, 0)); let at = 0; for (const d of W.d) { all.set(d, at); at += d.length; }
+  parts.delete(cam); const all = new Uint8Array(W.d.reduce((a, d) => a + d.length, 0)); let at = 0; for (const d of W.d) { all.set(d, at); at += d.length; }
   const v = new DataView(all.buffer), w = v.getUint16(0, true), h = v.getUint16(2, true), f = i => v.getFloat32(4 + 4 * i, true); if (!w || !h || all.length !== 52 + w * h) return;
-  spacePicture({ w, h, level: f(2), rad: [f(3), f(4)], M: [f(5), f(6), f(7), f(8)], pos: [f(9), f(10), f(11)], grey: all.subarray(52) }, ms);
+  spacePicture({ n: cam, w, h, level: f(2), rad: [f(3), f(4)], M: [f(5), f(6), f(7), f(8)], pos: [f(9), f(10), f(11)], grey: all.subarray(52) }, ms);
 }
 // A picture taken at ms: matched once the telemetry of that moment is here
-function spacePicture(p, ms) { const Q = SPACE_NOW.pics; Q.push({ p, ms }); if (Q.length > 4) Q.shift(); spaceLook(); }
+function spacePicture(p, ms) { const Q = SPACE_NOW.pics, mine = q => (q.p.cam || q.p.n || 0) === (p.cam || p.n || 0); Q.push({ p, ms }); if (Q.filter(mine).length > 4) Q.splice(Q.findIndex(mine), 1); spaceLook(); }
 // The gauge's word on it, while pictures come
 function spaceMatch() {
   const r = SPACE_NOW.says; if (!r || performance.now() / 1000 - SPACE_NOW.saysT > 5) return undefined;
@@ -116,6 +116,7 @@ function spaceLook() {
   while (N.pics.length && last && ((last.ms - N.pics[0].ms) | 0) >= 0) {
     const { p, ms } = N.pics.shift(), A = spaceAt(N.ring, ms); if (!A) continue;
     if (typeof live !== 'undefined' && live.on) { livePicture(p, A); continue; }   // (it knows the place better)
+    if (p.n || p.cam && p.cam !== 'flow') continue;
     const r = A.even ? floorStep(N.F, p, A) : { what: 'uneven' }; N.says = r; N.saysT = performance.now() / 1000;
     const fix = floorFix(N.F, r, A.t); if (fix && !TELEMETRY.source.log) spaceSay(`space fix ${fix.x.toFixed(3)} ${fix.y.toFixed(3)} 0 ${fix.sure.toFixed(3)}`);
   }
@@ -151,11 +152,16 @@ function spaceSimLens(w, h) {
     const s = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); q.frustumCulled = false; s.add(q); return { mat, s, cam: new THREE.Camera() }; })();
   const u = X.lens.mat.uniforms; u.tC.value = X.rt.texture; u.tZ.value = X.rt.depthTexture; u.size.value.set(w, h); return X;
 }
-function spaceSimPicture(s) {
-  const X = SPACE_SIM, P = spacePic(), F = typeof est !== 'undefined' && est.drv?.flow; if (s.time < X.next - 1) X.next = X.seed = 0;   // (a new start: the same grain again, so the same flight)
-  if (!F || s.time < X.next || typeof renderer === 'undefined' || !SPACE_NOW.P.up) return; X.next = s.time + 1 / P.hz;
-  const w = P.w, h = w * 3 / 4, ahead = typeof liveSimCamera === 'function' && liveSimCamera(), { ps, Rs } = ahead || sensorSpot(F.c), rad = (ahead ? ahead.across : 1.6) / w, M = knownMount(F.c); spaceSimLens(w, h);
-  const C = X.cam, u = X.lens.mat.uniforms, col = k => new THREE.Vector3(Rs[k], Rs[3 + k], Rs[6 + k]), was = drone.visible, shade = shadowMesh?.visible;
+function spaceSimPicture(s, ms = Math.round(s.time * 1000)) {
+  const X = SPACE_SIM, P = spacePic(), F = typeof est !== 'undefined' && est.drv?.flow?.c, own = TELEMETRY.source === TELEMETRY_SIM, on = typeof live !== 'undefined' && live.on; if (s.time < X.next - 1) X.next = X.seed = 0;   // (a new start: the same grain again, so the same flight)
+  if (s.time < X.next || typeof renderer === 'undefined' || !SPACE_NOW.P.up) return; X.next = s.time + 1 / P.hz;
+  // (the simulated drone's: all of them for the live map, else the flow camera; the connected one's: those its settings give to the simulator)
+  const now = own ? { p: S.p, q: S.q } : on && !TELEMETRY.source.log && follow.now; if (!now) return;
+  const cams = own ? cameraShots(now.p, now.q, F, on ? '' : 'flow') : cameraShots(now.p, now.q, null, 'sim');
+  for (const c of cams) { const w = P.w, h = w * 3 / 4, rad = c.across / w; spacePicture({ w, h, level: 1, rad: [rad, rad], M: c.M, X: c.X, pos: c.pos, cam: c.cam, plain: true, grey: spaceSimShot(w, h, rad, c) }, own ? ms : now.ms); }
+}
+function spaceSimShot(w, h, rad, { ps, Rs }) {
+  const X = SPACE_SIM; spaceSimLens(w, h); const C = X.cam, u = X.lens.mat.uniforms, col = k => new THREE.Vector3(Rs[k], Rs[3 + k], Rs[6 + k]), was = drone.visible, shade = shadowMesh?.visible;
   C.fov = 2 * Math.atan(h / 2 * rad) * 180 / Math.PI; C.aspect = w / h; C.updateProjectionMatrix(); C.position.set(...ps); C.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(col(0), col(1), col(2))); C.updateMatrixWorld();
   u.there.value.multiplyMatrices(C.matrixWorld, C.projectionMatrixInverse); u.grain.value = envr.texture; u.light.value = Math.min(1, envr.light); u.seed.value = X.seed = (X.seed || 1) + 1 | 0;
   onboardHideAids(true); drone.visible = false; if (shadowMesh) shadowMesh.visible = false;   // (the disc under it is the view's, not in the world)
@@ -164,14 +170,15 @@ function spaceSimPicture(s) {
     renderer.setRenderTarget(X.out); renderer.render(X.lens.s, X.lens.cam); renderer.readRenderTargetPixels(X.out, 0, 0, w, h, X.d);
   } finally { renderer.setRenderTarget(null); drone.visible = was; if (shadowMesh) shadowMesh.visible = shade; onboardHideAids(false); }
   const grey = new Uint8Array(w * h); for (let y = 0, i = 0; y < h; y++) for (let x = 0, k = 4 * (h - 1 - y) * w; x < w; x++, k += 4) grey[i++] = X.d[k];
-  spacePicture({ w, h, level: 1, rad: [rad, rad], M: [M[0], M[1], M[3], M[4]], pos: F.c.pos || [0, 0, 0], plain: true, ...(ahead ? { X: ahead.X, pos: ahead.pos } : {}), grey }, Math.round(s.time * 1000));
+  return grey;
 }
 if (typeof TELEMETRY !== 'undefined') TELEMETRY.listeners.add(s => {
   const N = SPACE_NOW; if (!s) { Object.assign(N, { P: spaceNew(), asked: 0, deaf: false, F: floorNew(), ring: [], pics: [], part: null, says: null }); return; }
   const C = rtNow()?.C, pi = spacePi(C?.constants), was = N.P.up, P = spaceStep(N.P, s, pi);
   if (P.up && !was) { N.F = floorNew(); N.ring.length = N.pics.length = 0; if (typeof liveBegin === 'function') liveBegin(); }   // (another start, another floor)
   const A = spacePose(s, s.ms ?? Math.round(s.time * 1000)); if (A) { N.ring.push(A); if (N.ring.length > 300) N.ring.splice(0, 100); spaceLook(); }
-  if (TELEMETRY.source === TELEMETRY_SIM) spaceSimPicture(s);
+  if (TELEMETRY.source === TELEMETRY_SIM || typeof live !== 'undefined' && live.on) spaceSimPicture(s);
+  N.heard = performance.now(); if (typeof liveTick === 'function') liveTick();
   if (TELEMETRY.source.log || s.time - P.sendT < SPACE.every) return;   // (a log replayed: nobody to tell)
   P.sendT = s.time; for (const l of spaceBack(P, s.time, pi)) spaceSay(l);
 });

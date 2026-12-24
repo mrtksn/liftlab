@@ -178,6 +178,11 @@ tap on 14681 is gone with the old flight stack). Room Survey records walks throu
 downward camera; `survey/pi_drone_camera.py`), so nothing on the drone stops for a survey. Nothing is made while no one
 reads; a reader costs about 15 % of a Pi Zero (compressing three pictures a second).
 
+**More cameras.** One more section, `[camera1]` and so on, runs one more `dfb_flow` for each, with `--camera N` (1 to 15): the number set in LiftLab
+under the camera's **Pictures from**. It measures no flow. It sends small grey pictures, only while Navigation or the flight log wants them. A Pi Zero has one
+ribbon socket, so a further camera there is a USB one: `--subdev none` and a `--size` it has (`v4l2-ctl --list-formats-ext`). It must give plain pictures (YUYV, UYVY,
+NV12, YU12 or grey), not only MJPEG. A camera with a link of its own (a video board over Wi-Fi) needs nothing here: LiftLab takes its address.
+
 With a downward rangefinder beside the camera (`dfb_pi --range tof250:/dev/i2c-1:0x52`, a TOF250 on the Pi's I²C),
 `dfb_pi` sends both to the ESP32 (`RN_LINK_RT_FLOW`: the flow, turned to the body by the mount in `drone.dnc`, and the
 height above the floor); they reach the runtime's program as its `s` inputs, and what it does with them is the

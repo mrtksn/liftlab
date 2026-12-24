@@ -32,6 +32,9 @@ void frame_out_balance(frame_out *O, uint8_t *rgb, int w, int h);
  * mean of its part of two neighbouring rows, times *level (a dark floor is brightened: *level eases toward a mean of 90,
  * 1 to 32). Only those rows are read, each copied out whole first. For the flight log (flight_log.h FLOG_PIC). 0, or −1. */
 int frame_out_grey(uint8_t *grey, int w, int h, const uint8_t *raw, int bpl, int W, int H, int raw10, float *level);
+/* The same of a finished picture (W a multiple of w): one brightness each `step` bytes from `off` on; four rows of each part
+ * at most, the camera's own exposure. 0, or −1. */
+int frame_out_luma(uint8_t *grey, int w, int h, const uint8_t *raw, int bpl, int W, int H, int step, int off);
 /* Send one picture; a reader that can't take it in time is let go. 0 sent, −1 not. */
 int frame_out_send(frame_out *O, const uint8_t *rgb, int w, int h, uint64_t t_ns, uint32_t seq, uint32_t exp_us, uint32_t gain_x100);
 void frame_out_close(frame_out *O);

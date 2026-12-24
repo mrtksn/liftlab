@@ -206,7 +206,7 @@ function renderPartDetail(box,C,id){
       [['','No CSI ribbon'],...C.boards.filter(x=>boardCsi(x)).map(x=>[x.id,x.name+' · CSI'])],
       pi?.id??'',v=>{c.csiBoardId=v===''?-1:Number(v);edited(c,'csiBoardId');renderComputers(true);});
     const wires=pi?benchWires(C,cfg.comps).filter(w=>w.kind==='csi'&&w.b.key==='part:'+c.id):[];
-    put(box,dsec('Camera connection',hardwareField('Flat ribbon cable',pick),...wireRows(wires),
+    put(box,dsec('Camera connection',...cameraSourceFields(c,()=>edited(c,'camera'),()=>renderComputers(true)),hardwareField('Flat ribbon cable',pick),...wireRows(wires),
       b&&combinedPiCamera(C,b)===c?el('p',{class:'hint',text:'The camera and Pi share one saved mass. The lens stays at its saved mount. The dashed Pi is shown separately for wiring.'}):null));
   }
   put(box,dfacts(['Mass',gramsOf(c)],c.deviceW>0&&['Draws',c.deviceW+' W'],['Board',b?b.name:'none']),

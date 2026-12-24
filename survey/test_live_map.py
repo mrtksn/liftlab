@@ -11,9 +11,10 @@ import cv2
 import numpy as np
 from scipy.ndimage import map_coordinates
 
+import live_ground
 import live_map
 from live_map import ACROSS, FREE, LIKELY, N, SOLID, Blocks, LiveMap
-from live_track import ODD, Keyframe, Lens, Tracker, adjust, turned, went
+from live_track import ODD, Keyframe, Lens, Looks, Picture, Tracker, adjust, turned, went
 
 ROOM = np.array([[-2., -1.5, 0.], [2.2, 1.7, 2.4]])
 BOX = np.array([[.6, -.4, 0.], [1.2, .5, .7]])           # something to fly round
@@ -95,7 +96,7 @@ class LiveMapTest(unittest.TestCase):
         cls.map, cls.off, cls.states = LiveMap((0, 0, 1), depth=depth, threaded=False), [], []
         for time, picture, true, prior in flight(creep=.004):
             depth.pose = true
-            r = cls.map.see(time, picture, LENS, prior)
+            r = cls.map.see(time, [Picture(picture, LENS)], prior)
             cls.states.append(r["state"])
             if "eye" in r:
                 cls.off.append(r["eye"] - (true[1] - [-.1, .05, 1.2]))
@@ -192,7 +193,7 @@ class TrackTest(unittest.TestCase):
         self.assertIsNone(went(a, dict(b, sure=False)))
         T = Tracker()
         for sure in (True, False, True):
-            T.look(0, np.zeros((240, 320), "u1"), LENS, dict(eye=np.zeros(3), sure=sure))
+            T.look(0, [Picture(np.zeros((240, 320), "u1"), LENS)], dict(eye=np.zeros(3), sure=sure))
         self.assertEqual(T.leg, 1)
 
     def test_turning_on_the_spot(self):
@@ -208,7 +209,7 @@ class TrackTest(unittest.TestCase):
             depth.pose = turn, eye
             grey = look(turn, eye, rays)[0].reshape(240, 320).clip(0, 255).astype("u1")
             drift = camera(yaw*1.04, np.radians(15))                      # (its own heading is 18° off by the end)
-            r = map_.see(n*.25, grey, LENS, dict(turn=drift, eye=eye - [-.6, -.3, 1.2], range=look(turn, eye, np.array([[0., 0, 1]]))[1][0]))
+            r = map_.see(n*.25, [Picture(grey, LENS)], dict(turn=drift, eye=eye - [-.6, -.3, 1.2], range=look(turn, eye, np.array([[0., 0, 1]]))[1][0]))
             states.append(r["state"])
             if "turn" in r and n > 12:
                 off.append(np.degrees(np.linalg.norm(cv2.Rodrigues(r["turn"].T@turn)[0])))
@@ -217,7 +218,7 @@ class TrackTest(unittest.TestCase):
 
     def test_another_place_that_looks_alike(self):
         T, none = Tracker(), np.empty(0, int)
-        T.keyframes = [Keyframe(n, n*.3, np.eye(3), np.array([.1*n, 0, 1]), np.empty((0, 2)), np.empty((0, 128)), none, {}) for n in range(31)]
+        T.keyframes = [Keyframe(n, n*.3, np.eye(3), np.array([.1*n, 0, 1]), None, none, {}) for n in range(31)]
         here = T.keyframes[-1].eye
         self.assertLess(T.strays(0, 30, turned([0, 0, np.radians(6)]), here + [.1, .15, 0]), ODD)      # drifted
         self.assertGreater(T.strays(0, 30, turned([0, 0, np.radians(25)]), here), ODD)                 # turned round by a carpet
@@ -233,11 +234,84 @@ class TrackTest(unittest.TestCase):
         cam, point = np.repeat(np.arange(4), 150), np.tile(np.arange(150), 4)
         p = np.einsum("nji,nj->ni", turns[cam], X[point] - eyes[cam])
         seen = p[:, :2]/p[:, 2:] + rng.normal(0, .3/200, (600, 2))
-        T, E, Y, far = adjust(np.stack([t@turned(rng.normal(0, .02, 3)) if k > 1 else t for k, t in enumerate(turns)]),
+        T, E, Y, far, _ = adjust(np.stack([t@turned(rng.normal(0, .02, 3)) if k > 1 else t for k, t in enumerate(turns)]),
                               eyes + np.where(np.arange(4)[:, None] > 1, rng.normal(0, .03, (4, 3)), 0), np.array([False, False, True, True]),
                               X + rng.normal(0, .05, X.shape), cam, point, seen, 1/200, steps=12)
         self.assertLess(np.abs(E - eyes).max(), .01)
         self.assertLess(np.median(far), .6)
+
+
+class RigTest(unittest.TestCase):
+    """A drone with three small plain cameras, down, ahead and to the left; the last two sit 4° otherwise than is said of them."""
+    SMALL, TURNS = Lens(160, 120, 100, k=None), 60
+
+    @classmethod
+    def setUpClass(cls):
+        v, u = np.mgrid[:120, :160]
+        rays = np.stack([(u.ravel() + .5 - 80)/100, (v.ravel() + .5 - 60)/100, np.ones(u.size)], 1)
+        rng, depth, cls.wrong = np.random.default_rng(1), Known(), {}
+        cams = dict(down=(camera(0, np.radians(89.9)), [0, 0, -.03]), ahead=(camera(0, .17), [.07, 0, 0]), left=(camera(np.pi/2, .17), [0, .06, 0]))
+        for c in ("ahead", "left"):
+            w = rng.normal(size=3)
+            cls.wrong[c] = turned(np.radians(4)*w/np.linalg.norm(w))
+        cls.map = M = LiveMap((0, 0, -1), threaded=False)
+        true = {}
+        def known(flat):
+            """The true depth of the picture asked for."""
+            depth.pose = true[M.done[known.cam]][known.cam]
+            return depth(flat)
+        def work():
+            known.cam = min(M.waiting, key=lambda w: M.done.get(w.cam, -1)).cam if M.waiting else None
+            return type(M).work(M)
+        M.depth, M.work = known, work
+        cls.off, cls.states, creep = [], [], np.zeros(3)
+        for n in range(cls.TURNS):
+            a = 2*np.pi*n/cls.TURNS
+            eye = np.array([.9 - 1.25*np.cos(a), .05 + 1.15*np.sin(a), 1.1 + .15*np.sin(3*a)])
+            body = turned([0, 0, .6*np.sin(a)])@turned([0, .12*np.sin(5*a), 0])@turned([.1*np.cos(4*a), 0, 0])
+            start = eye if n == 0 else start
+            # (its heading drifts 6° on the way round, and its place with it)
+            bent = turned([0, 0, np.radians(6)*n/cls.TURNS])
+            creep = creep + rng.normal(0, .01, 3)*[1, 1, .2]
+            says = bent@(eye - start)*[1, 1, 0] + [0, 0, eye[2]] + creep
+            pictures, here = [], {}
+            for c, (turn, at) in cams.items():
+                here[c] = body@turn, eye + body@at
+                grey = look(*here[c], rays)[0].reshape(120, 160) + rng.normal(0, 2, (120, 160))
+                pictures.append(Picture(grey.clip(0, 255).astype("u1"), cls.SMALL, c, turn@cls.wrong[c].T if c in cls.wrong else turn, at))
+            true[max(1, len(M.tracker.keyframes))] = here               # (the number it gets, if it is kept)
+            r = M.see(n*.25, pictures, dict(turn=bent@body, eye=says, range=look(body@cams["down"][0], eye, np.array([[0., 0, 1]]))[1][0]))
+            cls.states.append(r["state"])
+            if "eye" in r:
+                cls.off.append(r["eye"] - ((eye - start)*[1, 1, 0] + [0, 0, eye[2]]))
+        cls.start = start
+
+    def test_places(self):
+        self.assertGreater(self.states.count("tracking"), self.TURNS - 5)
+        self.assertLess(np.median(np.linalg.norm(self.off, axis=1)), .05)
+
+    def test_how_they_sit(self):
+        for c, wrong in self.wrong.items():
+            left = np.degrees(np.linalg.norm(cv2.Rodrigues(self.map.tracker.rig[c].T@wrong)[0]))
+            self.assertLess(left, 1.)                                   # (of 4°)
+        self.assertNotIn("down", self.map.tracker.rig)
+
+    def test_from_above(self):
+        square, tiles, votes, age = live_ground.ground(self.map)
+        self.assertAlmostEqual(square, .02)
+        self.assertLess(abs(self.map.floor), .05)
+        def at(x, y):
+            i, j = (int(np.floor((v - o)/square)) for v, o in ((x, self.start[0]), (y, self.start[1])))
+            T = tiles.get((i//live_ground.SIDE, j//live_ground.SIDE))
+            return (0, None) if T is None else (int(T[1][j % live_ground.SIDE, i % live_ground.SIDE]), T[0][j % live_ground.SIDE, i % live_ground.SIDE])
+        box = [at(x, y)[0] for x in np.arange(.7, 1.1, .05) for y in np.arange(-.3, .4, .05)]
+        self.assertLess(abs(np.median(box)*live_ground.STEP - .7), .08)           # (the box, .7 high)
+        spots = [(x, y) for x in np.arange(-.5, .4, .04) for y in np.arange(-.9, 1., .04)]
+        seen = [(at(x, y), PAPERS[4][int(x*230) % 1023, int(y*230) % 1023]) for x, y in spots]
+        floor = [(float(rgb[0]), float(ink)) for (high, rgb), ink in seen if high and high*live_ground.STEP < .1]
+        self.assertGreater(len(floor), .9*len(spots))
+        self.assertGreater(np.corrcoef(np.array(floor).T)[0, 1], .7)              # (its paper, each spot in its place)
+        self.assertEqual(live_ground.ground(self.map, votes, age)[1], {})         # nothing changed since
 
 
 if __name__ == "__main__":

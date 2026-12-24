@@ -2,7 +2,8 @@
 surfaces to look at and a light map to fly by come out.
 
 1. live_track.Tracker says where each picture was taken, and which are worth keeping.
-2. A kept picture's depth (Depth Anything) is laid onto the landmarks it sees, as room_surfaces does it.
+2. A kept picture's depth (Depth Anything) is laid onto the landmarks it sees, as room_surfaces does it. Of several cameras each
+   has its own turn: a picture that shows no more than that camera's last one is left out.
 3. Surfaces: the room is cut into blocks of cells, made as pictures reach them. Every picture votes on the cells it sees:
    free, or at a surface. What was seen last counts most, so a moved chair goes. When the path is straightened, or its size
    put right, every kept picture votes again from its new place.
@@ -20,7 +21,7 @@ from numba import njit, prange
 import numpy as np
 from skimage.measure import marching_cubes
 
-from live_track import Lens, Tracker, turn_of
+from live_track import Lens, Picture, Tracker, turn_of
 from room_surfaces import KERNELS, fit_depth, rough_depth
 
 N = 16                                   # cells along a block
@@ -253,15 +254,26 @@ class Blocks:
         return (np.array(b)*self.edge + (vertices + .5)*self.cell).astype("f"), faces.astype("i4"), ink.clip(0, 255).astype("u1")
 
 
+class View:
+    """A camera's picture of a keyframe, with its depth. turn, eye: where its camera was when it last voted."""
+    def __init__(self, k, v, flat):
+        self.k, self.v, self.cam, self.flat = k, v, k.seen.cams[v], flat
+        self.depth = self.rgb = self.turn = self.eye = None
+
+    def now(self):
+        """Where the map has its camera now: (turn, eye)."""
+        return self.k.camera(self.v)
+
+
 class LiveMap:
-    """A flight's map. see() takes a picture and says where it was taken; the depth of the kept ones is worked out behind
+    """A flight's map. see() takes the pictures of a moment and says where the drone was; the depth of the kept ones is worked out behind
     it (work(), in a thread of its own when `threaded`), so that a slow one never holds up the next picture."""
     def __init__(self, axis=(0., 0., 1.), depth=None, threaded=True, **params):
         self.p = {**PARAMS, **params}
         self.tracker = Tracker(axis)
         self.blocks = Blocks(self.p["cell"], self.p["reach"], self.p["most"], self.p["free"], self.p["wary"], self.p["close"])
         self.depth = depth
-        self.views = []                                     # kept pictures with a depth: dict(k, depth, rgb, scale, turn, eye)
+        self.views = []                                     # kept pictures with a depth
         self.waiting = []
         self.lock = KERNELS                                 # the tracker's map, and the blocks (and numba's threads)
         self.wake = threading.Condition()
@@ -272,6 +284,8 @@ class LiveMap:
         self.age = 0                                        # how often everything voted again: what was sent before is old
         self.dropped = 0
         self.closed = False
+        self.done = {}                                      # and the keyframe of its last picture with one
+        self.asked = {}                                     # each camera's last picture that got a depth: (turn, eye, how far what it saw was)
         self.thread = threading.Thread(target=self._behind, daemon=True) if threaded else None
         if self.thread:
             self.thread.start()
@@ -281,14 +295,13 @@ class LiveMap:
         with self.wake:
             self.wake.notify_all()
 
-    def see(self, time, image, lens, prior=None):
-        """A picture (grey or BGR) taken at `time`; prior: what the drone says of that moment (live_track.Tracker.look)."""
+    def see(self, time, pictures, prior=None):
+        """The pictures (live_track.Picture) of the moment `time`; prior: what the drone says of it (live_track.Tracker.look)."""
         start = clock.perf_counter()
-        grey = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         with self.lock:
-            r = self.tracker.look(time, grey, lens, prior)
+            r = self.tracker.look(time, pictures, prior)
             if r.get("restarted"):
-                self.views, self.waiting = [], []
+                self.views, self.waiting, self.asked, self.done = [], [], {}, {}
                 self.blocks.clear()
                 self.age += 1
             if "turn" in r:
@@ -297,18 +310,33 @@ class LiveMap:
                 self.pose["state"] = r["state"]
             K = r.pop("keyframe", None)
             r["metres"] = self.tracker.metres
-        if K is not None:
+            some = [v for v in range(len(pictures)) if self.worth(K, v)] if K is not None else []
+        if some:
             with self.wake:
-                self.waiting.append((K, lens.straighten(image, WIDTH, HEIGHT, FOCAL)))
-                if len(self.waiting) > 3:                   # (behind: the newest ones matter most)
-                    self.waiting.pop(0)
-                    self.dropped += 1
+                for v in some:
+                    p, mine = pictures[v], [w for w in self.waiting if w.cam == pictures[v].cam]
+                    self.waiting.append(View(K, v, p.lens.straighten(p.image, WIDTH, HEIGHT, FOCAL)))
+                    if len(mine) >= max(1, 4 - len(pictures)):   # (behind: the newest ones matter most)
+                        self.waiting.remove(mine[0])
+                        self.dropped += 1
                 self.wake.notify_all()
         self.took["track"].append(clock.perf_counter() - start)
         if self.thread is None:
             while self.work():
                 pass
         return r
+
+    def worth(self, K, v):
+        """Whether picture v of a keyframe shows its camera something new. (With one camera a keyframe is kept for just that.)"""
+        cam, (turn, eye) = K.seen.cams[v], K.camera(v)
+        deep = self.tracker.deep(K.seen, v, K.mark, K.turn, K.eye)
+        was = self.asked.get(cam)
+        if was is not None and len(K.seen.cams) > 1:
+            bend = np.degrees(np.arccos(np.clip((np.trace(was[0].T@turn) - 1)/2, -1, 1)))
+            if bend < 9 and np.linalg.norm(eye - was[1]) < .1*(deep or was[2] or 1.):
+                return False
+        self.asked[cam] = turn.copy(), eye.copy(), deep
+        return True
 
     def _behind(self):
         while not self.closed:
@@ -325,41 +353,46 @@ class LiveMap:
         with self.wake:
             if not self.waiting:
                 return False
-            K, flat = self.waiting.pop(0)
+            view = min(self.waiting, key=lambda w: self.done.get(w.cam, -1))      # (the camera whose turn was longest ago)
+            self.waiting.remove(view)
+            self.done[view.cam] = view.k.number
+        K, flat, f = view.k, view.flat, view.k.seen.few[view.v]
         start = clock.perf_counter()
         if self.depth is None:
             self.depth = Depth()
         raw = self.depth(flat)
         with self.lock:
-            marks = K.mark[K.mark >= 0]
+            turn, eye = view.now()
+            mine = K.mark[f]
+            marks = mine[mine >= 0]
             sure = self.tracker.sure(marks)
             marks = marks[sure] if sure.sum() >= self.p["landmarks"] else marks
-            local = (self.tracker.points[marks] - K.eye)@K.turn
+            local = (self.tracker.points[marks] - eye)@turn
             size = np.median(local[:, 2]) if len(local) else 1.
-            every = (self.tracker.points[K.mark[K.mark >= 0]] - K.eye)@K.turn if self.tracker.spun(K, size) else None
+            every = (self.tracker.points[mine[mine >= 0]] - eye)@turn if self.tracker.spun(K, size) else None
         depth = fit_depth(raw, local, True, fewest=self.p["landmarks"], focal=FOCAL, reach=self.p["alone"]) if len(local) >= self.p["landmarks"] else None
         self.took["depth"].append(clock.perf_counter() - start)
         rough = rough_depth(raw, every, FOCAL) if every is not None else None
         if rough is not None:
             with self.lock:
-                at = (K.flat*FOCAL*raw.shape[1] + [raw.shape[1]/2, raw.shape[0]/2]).astype(int)
+                at = (K.seen.flat[f]*FOCAL*raw.shape[1] + [raw.shape[1]/2, raw.shape[0]/2]).astype(int)
                 inside = ((at >= 0) & (at < raw.shape[::-1])).all(1)
-                deep = np.zeros(len(at))
-                deep[inside] = rough[at[inside, 1], at[inside, 0]]
+                deep = np.zeros(len(K.seen))
+                deep[f[inside]] = rough[at[inside, 1], at[inside, 0]]
                 self.tracker.lend(K, deep)
         if depth is None or not self.tracker.metres:
             return True
         start = clock.perf_counter()
-        half = depth[1::2, 1::2].copy()
+        view.depth, view.flat = depth[1::2, 1::2].copy(), None
         bgr = flat if flat.ndim == 3 else cv2.cvtColor(flat, cv2.COLOR_GRAY2BGR)
-        view = dict(k=K, depth=half, size=size, marks=len(local), rgb=cv2.resize(bgr, half.shape[::-1], interpolation=cv2.INTER_AREA)[:, :, ::-1].copy())
+        view.rgb = cv2.resize(bgr, view.depth.shape[::-1], interpolation=cv2.INTER_AREA)[:, :, ::-1].copy()
         with self.lock:
             self.views.append(view)
             self.settle()
             if self.joined(view):
                 self.vote(view)
             if len(self.views) % 5 == 0:
-                floor = self.blocks.floor(self.p["least"], np.median([v["k"].eye[2] for v in self.views]))
+                floor = self.blocks.floor(self.p["least"], np.median([v.k.eye[2] for v in self.views]))
                 if floor is not None and (self.floor is None or abs(floor - self.floor) > self.p["cell"]/2):
                     self.floor = floor
                     self.age += 1
@@ -367,16 +400,18 @@ class LiveMap:
         return True
 
     def vote(self, view, only=None):
-        K = view["k"]
-        view["turn"], view["eye"] = K.turn.copy(), K.eye.copy()
-        self.blocks.vote(view["depth"], view["rgb"], K.eye, K.turn, FOCAL*view["depth"].shape[1], only)
+        view.turn, view.eye = view.now()
+        self.blocks.vote(view.depth, view.rgb, view.eye, np.ascontiguousarray(view.turn), FOCAL*view.depth.shape[1], only)
 
     def settle(self):
         """Every kept picture votes again when the map under them has moved."""
         if self.tracker.moved == self.moved:
             return
         self.moved = self.tracker.moved
-        far = [np.linalg.norm(v["k"].eye - v["eye"]) + np.linalg.norm(turn_of(v["k"].turn.T@v["turn"])) if "eye" in v else 1. for v in self.views[:-1] if self.joined(v)]
+        def moved(v):
+            turn, eye = v.now()
+            return 1. if v.eye is None else np.linalg.norm(eye - v.eye) + np.linalg.norm(turn_of(turn.T@v.turn))
+        far = [moved(v) for v in self.views[:-1] if self.joined(v)]
         if not far or max(far) < self.p["cell"]/2:
             return
         self.blocks.clear()
@@ -387,7 +422,7 @@ class LiveMap:
 
     def joined(self, view):
         """Whether it is known where in the map this picture was taken (live_track.Tracker.bridge)."""
-        return self.tracker.apart is None or view["k"].number < self.tracker.apart
+        return self.tracker.apart is None or view.k.number < self.tracker.apart
 
     def low(self):
         """Below this nothing is believed."""
@@ -396,7 +431,7 @@ class LiveMap:
     # What comes out: for the drone ---------------------------------------------------------------------------------
     def around(self, middle=None):
         """The light map around the drone (or the cell `middle`), in the drone's own frame: dict(cell, k0, ox, oy, layers [k, y, x],
-        here [cells]: where the camera is in it, up: and how high); None: no place yet."""
+        here [cells]: where the drone is in it, up: and how high); None: no place yet."""
         with self.lock:
             P = self.pose
             if P is None or not self.blocks.where or not self.tracker.metres or self.tracker.apart is not None:
@@ -416,7 +451,7 @@ class LiveMap:
             out = np.zeros((max(1, top - k0 + 1), ACROSS, ACROSS), "u1")
             _light(out, slots, first, self.blocks.field, self.blocks.weight, self.p["least"], low, self.p["cell"], light, ox, oy, k0, c, s, away)
             # where it has been it can be
-            path = mine(np.array([K.eye for K in self.tracker.keyframes] + [P["eye"]]))
+            path = mine(np.array(self.tracker.path() + [P["eye"]]))
         path = path[(np.abs(path[:, :2] - here[:2]) < light*ACROSS/2).all(1)]
         r = int(np.ceil(self.p["flown"]/light))
         step = np.mgrid[-r:r + 1, -r:r + 1, -1:2].reshape(3, -1).T

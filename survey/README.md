@@ -39,7 +39,7 @@ Walks are saved in LiftLab's `captures/room-surveys/<walk>/` (the repository roo
 
 ## The map of a flight
 
-While a drone flies with LiftLab's **Navigation** on, the same server maps the room from its pictures as they come (`live_flight.py`, `live_track.py`, `live_map.py`): [the live map](../docs/map-navigation.md#the-live-map). It keeps nothing.
+While a drone flies with LiftLab's **Navigation** on, the same server maps the room from its pictures as they come (`live_flight.py`, `live_cameras.py`, `live_track.py`, `live_map.py`, `live_ground.py`): [the live map](../docs/map-navigation.md#the-live-map). It also reads the cameras that stream by themselves. It keeps nothing.
 
 ## Processing pipeline
 

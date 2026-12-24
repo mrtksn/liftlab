@@ -1019,11 +1019,11 @@ class Handler(BaseHTTPRequestHandler):
         # LiftLab's tokens and components, which the page shares (../css/ beside survey/, as on LiftLab's site).
         if path in ("/css/tokens.css", "/css/base.css", "/css/components.css"):
             return self.send((HERE.parent/"css"/path.removeprefix("/css/")).read_bytes(), "text/css")
-        if path == "/live/surfaces":
+        if path in ("/live/surfaces", "/live/ground"):
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
             try:
                 flight = survey.flights.of(query.get("id"))
-                return self.send(flight.surfaces(int(query.get("since", 0)), int(query.get("age", -1))), "application/octet-stream")
+                return self.send(getattr(flight, path[6:])(int(query.get("since", 0)), int(query.get("age", -1))), "application/octet-stream")
             except ValueError as exc:
                 return self.send(str(exc).encode(), "text/plain", 404)
         if path == "/surfaces-artifact":
@@ -1259,7 +1259,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ("/save-preset", "/delete-preset"):
                 return self.send(json.dumps(change_preset(survey.presets, body, self.path == "/delete-preset")).encode(),
                                  "application/json")
-            if self.path in ("/live/start", "/live/stop"):
+            if self.path in ("/live/start", "/live/stop", "/live/camera"):
                 return self.send(json.dumps(getattr(survey.flights, self.path[6:])(body)).encode(), "application/json")
             result = survey.action(self.path.removeprefix("/"),body)
             self.send(json.dumps(result).encode(),"application/json")

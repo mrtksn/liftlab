@@ -7,7 +7,7 @@
 // pictures, the program that flew (the FC lab opens it), and flight.liftlog, the records as they came: opening the zip
 // reads that and log.json, so nothing is lost or rounded on the way.
 
-const FLR = { TEL: 0x8B, LOG: 0x8C, EVENT: 0x81, REPORT: 0x82, TEXT: 0, PI_TEL: 0xA4, PI_LOG: 0xA5, PI_WHY: 0xA6, KNOBS: 0xB2, FLOW: 0xB3, RANGE: 0xB4, PIC: 0xB5, CTL: 0xB6, SET: 0xB7, MOUNT: 0xB8 };
+const FLR = { TEL: 0x8B, LOG: 0x8C, EVENT: 0x81, REPORT: 0x82, TEXT: 0, PI_TEL: 0xA4, PI_LOG: 0xA5, PI_WHY: 0xA6, KNOBS: 0xB2, FLOW: 0xB3, RANGE: 0xB4, PIC: 0xB5, CTL: 0xB6, SET: 0xB7, MOUNT: 0xB8, PIC_CAM: 0xB9 };
 const FL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, LOOP: 4, STEPS: 5, DROP: 6, SEQ: 7, PROG: 8, NOUT: 9, NSHOW: 10, S: 11, SN: 21 };   // (rt_core.h's telemetry)
 const FL_CTL = { 1: 'Stop', 2: 'Run', 3: 'Restart', 4: 'Trace', 5: 'Trace trigger', 6: 'Stop the program' };
 const FL_S = ['t', 'gyroX_rad_s', 'gyroY_rad_s', 'gyroZ_rad_s', 'accX_m_s2', 'accY_m_s2', 'accZ_m_s2', 'imuOk', 'haveMag', 'magX', 'magY', 'magZ', 'haveBaro', 'baro_m', 'baroNew', 'haveRange', 'range_m', 'vbatt_V', 'panic', 'linkAge_s', 'outputs'];
@@ -19,15 +19,15 @@ function flSlicer(ms = 12) { let t = performance.now(); return async () => { if 
 /* ── the records ── */
 // → tracks, each oldest first, its times t in seconds from the log's first record:
 //   fc, pi: rows of the runtime's telemetry (Float32Array, rt_core.h's layout); knobs: rows; flow, range: rows; pics:
-//   { t, w, h, frame, exposure, gain, level, at } (its bytes: flPic); power: text; words: { t, type, at, len } (flWords)
+//   { t, w, h, frame, exposure, gain, level, at } (its bytes: flPic); more: those of the drone's other cameras, each with its number, cam; power: text; words: { t, type, at, len } (flWords)
 async function flParse(b, slice = flSlicer()) {
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), track = () => ({ t: [], v: [] });
-  const L = { bytes: b, fc: track(), pi: track(), knobs: track(), flow: track(), range: track(), power: track(), pics: [], words: [], mount: null, seconds: 0, t0: 0, odd: 0 };
+  const L = { bytes: b, fc: track(), pi: track(), knobs: track(), flow: track(), range: track(), power: track(), pics: [], more: [], words: [], mount: null, seconds: 0, t0: 0, odd: 0 };
   const packed = { [FLR.TEL]: L.fc, [FLR.PI_TEL]: L.pi, [FLR.KNOBS]: L.knobs }, plain = { [FLR.FLOW]: L.flow, [FLR.RANGE]: L.range };
   let at = 0, n = 0, first = null;
   while (at + 8 <= b.length) {
     const type = b[at], flags = b[at + 1], len = dv.getUint16(at + 2, true), p = at + 8; if (p + len > b.length) { L.odd++; break; }
-    const ti = dv.getUint32(at + 4, true) / 1e4; if (first == null && type !== FLR.PIC) first = ti;
+    const ti = dv.getUint32(at + 4, true) / 1e4; if (first == null && type !== FLR.PIC && type !== FLR.PIC_CAM) first = ti;
     const t = Math.max(0, ti - (first ?? ti)); if (t > L.seconds) L.seconds = t;
     if (packed[type]) {
       const T = packed[type]; let row = null;
@@ -42,9 +42,9 @@ async function flParse(b, slice = flSlicer()) {
       }
       if (row) { T.t.push(t); T.v.push(row); } else L.odd++;
     } else if (plain[type]) { plain[type].t.push(t); plain[type].v.push(new Float32Array(b.slice(p, p + (len & ~3)).buffer)); }
-    else if (type === FLR.PIC) {
-      const w = dv.getUint16(p, true), h = dv.getUint16(p + 2, true);
-      if (len === 20 + w * h) L.pics.push({ t, w, h, frame: dv.getUint32(p + 4, true), exposure: dv.getFloat32(p + 8, true), gain: dv.getFloat32(p + 12, true), level: dv.getFloat32(p + 16, true), at: p + 20 }); else L.odd++;
+    else if (type === FLR.PIC || type === FLR.PIC_CAM) {
+      const cam = type === FLR.PIC_CAM && len > 24 ? dv.getUint32(p, true) : 0, o = cam ? p + 4 : p, w = dv.getUint16(o, true), h = dv.getUint16(o + 2, true);
+      if (len === o - p + 20 + w * h) (cam ? L.more : L.pics).push({ t, w, h, frame: dv.getUint32(o + 4, true), exposure: dv.getFloat32(o + 8, true), gain: dv.getFloat32(o + 12, true), level: dv.getFloat32(o + 16, true), at: o + 20, ...(cam ? { cam } : {}) }); else L.odd++;
     } else if (type === FLR.MOUNT) L.mount = Array.from(new Float32Array(b.slice(p, p + 16).buffer));
     else if (type === FLR.REPORT && len > 6 && flText(b, p, 6) === 'power:') { L.power.t.push(t); L.power.v.push(flText(b, p, len)); }
     else L.words.push({ t, type, at: p, len });
@@ -133,6 +133,7 @@ rangefinder.csv        the Pi's rangefinder, each reading (-1: nothing in reach)
 power.csv              the power monitor, for each pack
 messages.txt           what the programs and the flight controller said, and the commands they got
 camera/                the downward camera's view, shrunk and grey; camera.csv has each picture's time and exposure
+camera-1/ ...          the same of the drone's other cameras, each by its number on the Pi
 program.json           the program that flew (the FC lab opens it)
 log.json               about this log
 flight.liftlog         the log as the Pi wrote it (what LiftLab reads back)
@@ -161,10 +162,10 @@ async function flFiles(L, meta, C, said = () => {}) {
     if (packs.length) add('power.csv', await flCsv(['time_s', ...packs.flatMap(([, n]) => [`${n} V`, `${n} A`, `${n} mAh`])], all.length, i => all[i].length ? [L.power.t[i].toFixed(4), ...packs.flatMap(([ch]) => { const p = all[i].find(x => x.ch === ch); return p ? [p.volts, p.amps, p.mah] : ['', '', '']; })] : null, slice));
   }
   const words = flWords(L, C); if (words.length) add('messages.txt', words.map(([t, who, s]) => `${t.toFixed(3).padStart(9)}  ${who.padEnd(10)}  ${s}`).join('\n') + '\n');
-  if (L.pics.length) {
-    const names = L.pics.map((p, i) => `camera/${String(i + 1).padStart(5, '0')}_${p.t.toFixed(2)}s.png`);
-    for (let i = 0; i < names.length; i++) { add(names[i], await flPng(flPic(L, L.pics[i]), L.pics[i].w, L.pics[i].h), true); if (!(i & 15)) { said(`picture ${i + 1} of ${names.length}`); await slice(); } }
-    add('camera.csv', await flCsv(['time_s', 'file', 'camera_frame', 'exposure_ms', 'gain', 'brightened'], names.length, i => { const p = L.pics[i]; return [p.t.toFixed(4), names[i], p.frame, flNum(p.exposure), flNum(p.gain), flNum(p.level)]; }, slice));
+  for (const [folder, pics] of [['camera', L.pics], ...[...new Set(L.more.map(p => p.cam))].sort((a, b) => a - b).map(n => ['camera-' + n, L.more.filter(p => p.cam === n)])]) {
+    if (!pics.length) continue; const names = pics.map((p, i) => `${folder}/${String(i + 1).padStart(5, '0')}_${p.t.toFixed(2)}s.png`);
+    for (let i = 0; i < names.length; i++) { add(names[i], await flPng(flPic(L, pics[i]), pics[i].w, pics[i].h), true); if (!(i & 15)) { said(`picture ${i + 1} of ${names.length}`); await slice(); } }
+    add(folder + '.csv', await flCsv(['time_s', 'file', 'camera_frame', 'exposure_ms', 'gain', 'brightened'], names.length, i => { const p = pics[i]; return [p.t.toFixed(4), names[i], p.frame, flNum(p.exposure), flNum(p.gain), flNum(p.level)]; }, slice));
   }
   add('flight.liftlog', L.bytes);
   return files;

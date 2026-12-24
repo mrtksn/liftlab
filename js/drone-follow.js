@@ -46,7 +46,7 @@ function followStep(F, s) {
 TELEMETRY.listeners.add(s => {
   if (TELEMETRY.source !== DL_TELEMETRY) return;
   if (!s) { if (follow.at) follow.at.t = follow.at.off = null; return; }   // (the ESP32 started again)
-  followStep(follow.at ||= followNew(), s);
+  followStep(follow.at ||= followNew(), s); follow.at.ms = s.ms ?? Math.round(s.time * 1000);
 });
 
 /* ── the simulated drone, taken and given back ── */
@@ -79,6 +79,7 @@ function followFrame(dt) {
     }
     const k = 1 - Math.exp(-dt / FOLLOW.tau), home = spawnAt || [0, 0, 0], at = [home[0] + F.x, home[1] + F.y, home[2] + F.h], Q = qmat(F.q), yaw = Math.atan2(Q[3], Q[0]), L = livePose(at, yaw), to = L ? L.p : at;   // (Navigation: where the map has it, live-map.js)
     const half = L ? (L.yaw - yaw) / 2 : 0, q = L ? qmul([Math.cos(half), 0, 0, Math.sin(half)], F.q) : F.q, side = S.q.reduce((n, x, i) => n + x * q[i], 0) < 0 ? -1 : 1;
+    follow.now = { p: to, q, ms: F.ms };   // (as of its last word, not eased: a simulated camera of it looks from there)
     S.q = qnorm(S.q.map((x, i) => x + (side * q[i] - x) * k)); S.p = follow.p = S.p.map((x, i) => x + (to[i] - x) * k);
     S.v = [F.vx, F.vy, F.vh]; S.w = [0, 0, 0];
     actuators().forEach((c, j) => { const a = act.get(c.id), u = F.motors?.[j] || 0; if (a) { a.u = a.v = u; a.T = a.Tcmd = u * u * c.tmax; a.Omega = u * 900; } });

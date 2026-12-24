@@ -106,11 +106,28 @@ function onboardHideAids(hide) {
   drone.traverse(o => { if (o !== drone && (o.type === 'ArrowHelper' || o.isLine || o.userData.noPick)) off(o); });
 }
 
+// The inset's frame, name and switch button
+function onboardPlace(P, r) {
+  const E = onboard.el, n = (onboard.list || []).length;
+  Object.assign(E.box.style, { right: (r.W - r.x - r.w) + 'px', bottom: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+  setText(E.name, P.name + (n > 1 ? ` (${(onboard.list.findIndex(x => x.id === P.id) + 1)}/${n})` : '')); E.next.hidden = n < 2; return E;
+}
+// The connected drone's camera that streams (camera-source.js): what it really sees
+function onboardStream(P) {
+  const E = onboard.el, c = droneOn() && !TELEMETRY.source?.log && cameraParts().find(c => c.id === P.id), url = c && cameraFrom(c) === 'http' && c.camera.url;
+  if (!url) { if (E.pic) E.pic.hidden = true; return false; }
+  if (!E.pic) E.box.prepend(E.pic = el('img', { alt: 'What it sees now' }));
+  const v = streamLook(url, Math.min(P.s.fps, 12)), a = v.about?.size; onboardPlace(P, onboardRect(a ? a[0] / a[1] : P.s.w / P.s.h));
+  if (v.img && E.pic.src !== v.img.src) E.pic.src = v.img.src; E.pic.hidden = false; E.pic.style.opacity = v.says ? 0.35 : 1;
+  setText(E.meta, streamSays(v)); E.box.title = `${P.name}: ${url}`; return true;
+}
+
 function onboardCamRender() {
   const P = onboard.pose, on = view.onboard && P && fleet.selected && !(typeof bench !== 'undefined' && bench.on);   // (the Computers bench hides it: don't draw it)
   if (onboard.el) onboard.el.box.hidden = !on;
   if (!on) return;
   onboardSetup();
+  if (onboardStream(P)) return;
   const s = P.s, aspect = s.w / s.h, key = s.w + 'x' + s.h;
   if (!onboard.rt || onboard.rtKey !== key) {
     if (onboard.rt) onboard.rt.dispose();
@@ -140,9 +157,6 @@ function onboardCamRender() {
   renderer.setScissorTest(true); renderer.setViewport(r.x, r.y, r.w, r.h); renderer.setScissor(r.x, r.y, r.w, r.h);
   renderer.autoClear = false; renderer.render(onboard.quad.scene, onboard.quad.cam); renderer.autoClear = auto;
   renderer.setScissorTest(false); renderer.setViewport(0, 0, r.W, r.H);
-  const E = onboard.el, n = (onboard.list || []).length;
-  Object.assign(E.box.style, { right: (r.W - r.x - r.w) + 'px', bottom: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
-  setText(E.name, P.name + (n > 1 ? ` (${(onboard.list.findIndex(x => x.id === P.id) + 1)}/${n})` : ''));
+  const E = onboardPlace(P, r);
   setText(E.meta, `${s.w}×${s.h} · ${s.fps} fps${s.lens === 'rect' ? '' : ' · fisheye'}`); E.box.title = `${P.name}: ${s.w}×${s.h} at ${s.fps} fps, ${Math.round(s.fov)}° across, ${CAMERA_LENSES[s.lens].toLowerCase()} lens`;
-  E.next.hidden = n < 2;
 }

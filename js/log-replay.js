@@ -157,10 +157,16 @@ function logReplayView() {
 }
 // The floor stitched from its pictures, as it would have been live (space.js; nobody is told)
 function logFloor(L) {
+  logMore(L);
   const X = logReplay, k = flAt(X.E.picT, X.t), p = L.pics[k]; if (!p || k === X.shown.floor) return; const was = X.shown.floorT; X.shown.floor = k;
   if (was != null && p.t >= was && p.t - was < 0.9 / spacePic().hz) return; X.shown.floorT = p.t;
   const M = X.E.camera ??= flCamera(L) || false, f = L.flow.v[Math.max(0, flAt(L.flow.t, p.t))], lens = f && f[13] > 0 ? f[13] : 0; if (!lens || !M) return;   // [rad] a pixel of the camera's 640 across
   spacePicture({ w: p.w, h: p.h, level: p.level, rad: [lens * 640 / p.w, lens * 640 / p.w], M, pos: L.mount ? L.mount.slice(1) : [0, 0, 0], grey: flPic(L, p) }, Math.round(p.t * 1000));
+}
+// The other cameras' pictures, for Navigation: the newest of each (their place and lens: the design's, camera-source.js)
+function logMore(L) {
+  const X = logReplay; if (!L.more.length || !live.on) return; const T = X.E.moreT ??= L.more.map(p => p.t), k = flAt(T, X.t), S = X.shown.more ??= new Map();
+  for (let i = k, seen = new Set(); i >= 0 && X.t - T[i] < 1; i--) { const p = L.more[i]; if (seen.has(p.cam)) continue; seen.add(p.cam); const was = S.get(p.cam); if (was === i || was != null && p.t >= T[was] && p.t - T[was] < 0.9 / spacePic().hz) continue; S.set(p.cam, i); spacePicture({ n: p.cam, w: p.w, h: p.h, level: p.level, rad: [0, 0], M: null, pos: null, grey: flPic(L, p) }, Math.round(p.t * 1000)); }
 }
 function logPicture() {
   const X = logReplay, E = X.E, k = flAt(E.picT, X.t), cv = E.L.pics.length ? document.getElementById('flogPic') : null; if (!cv || k === X.shown.pic || !cv.offsetParent) return; X.shown.pic = k;

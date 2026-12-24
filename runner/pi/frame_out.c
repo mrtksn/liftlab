@@ -78,6 +78,21 @@ int frame_out_grey(uint8_t *grey, int w, int h, const uint8_t *raw, int bpl, int
   return 0;
 }
 
+int frame_out_luma(uint8_t *grey, int w, int h, const uint8_t *raw, int bpl, int W, int H, int step, int off) {
+  static uint8_t row[16384];
+  if (w < 1 || h < 1 || W % w || H < h || step < 1 || (size_t)W * (size_t)step > sizeof row || W * step > bpl) return -1;
+  const int nx = W / w; static uint32_t s[2048]; if (w > 2048) return -1;
+  for (int y = 0; y < h; y++) {
+    const int from = y * H / h, to = (y + 1) * H / h, k = to - from < 4 ? to - from : 4; memset(s, 0, sizeof s[0] * (size_t)w);
+    for (int i = 0; i < k; i++) {
+      memcpy(row, raw + (size_t)(from + (2 * i + 1) * (to - from) / (2 * k)) * (size_t)bpl, (size_t)W * (size_t)step); const uint8_t *a = row + off;
+      for (int x = 0; x < w; x++) for (int q = 0; q < nx; q++, a += step) s[x] += *a;
+    }
+    for (int x = 0; x < w; x++) grey[(size_t)y * (size_t)w + (size_t)x] = (uint8_t)(s[x] / (uint32_t)(nx * k));
+  }
+  return 0;
+}
+
 void frame_out_balance(frame_out *O, uint8_t *rgb, int w, int h) {
   double sum[3] = { 0, 0, 0 }; long n = 0;
   for (int y = 0; y < h; y += 4) for (int x = 0; x < w; x += 4) { const uint8_t *p = rgb + ((size_t)y * (size_t)w + (size_t)x) * 3; sum[0] += p[0]; sum[1] += p[1]; sum[2] += p[2]; n++; }

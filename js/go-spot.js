@@ -33,7 +33,7 @@ function goSpot(e) {
 const goLong = (from, points) => points.reduce(([L, a], p) => [L + nrm(sub(p, a)), p], [0, from])[0];
 // The way it would take to a spot: { points, short, text }
 function goLook(spot) {
-  if (liveGoes()) return { points: [spot], short: 0, text: `Go here · ${goLong(S.p, [spot]).toFixed(1)} m` };   // (the drone finds the way itself: live-map.js)
+  if (liveGoes()) return { points: [spot], short: 0, text: `Go here · ${goLong(S.p, [spot]).toFixed(1)} m${liveGoNote()}` };   // (the drone finds the way itself: live-map.js)
   const stands = flyToLost() !== '', from = stands ? [S.p[0], S.p[1], goHeight(Math.max(routeRadius() + ROUTE_MAP.ways[0].allow, flyBand(brt.rt).low))] : S.p;
   const w = S.crashed ? 'It has crashed: Reset starts it again.' : flyWay(from, spot); if (typeof w === 'string') return { points: [], short: 0, text: w };
   const points = [...(stands ? [from] : []), ...(w ? w.points : [spot])], short = w ? w.aside : 0, far = goLong(S.p, points).toFixed(1) + ' m';

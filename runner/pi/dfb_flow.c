@@ -22,15 +22,23 @@
  * gets the whole view as small grey pictures (frame_out.h frame_out_grey): "pic1", then FLOG_PIC's head and bytes, with
  * the picture's time first (f64, CLOCK_MONOTONIC).
  *
+ * More cameras: one more dfb_flow for each, with --camera N (1 to 15, LiftLab's number of it: its settings, Pictures
+ * from). It measures no flow and sends only its pictures, and only while they are wanted. Any camera Linux has will do,
+ * also one on USB, that gives finished pictures instead of a sensor's raw ones (YUYV, UYVY, NV12, YU12, grey): --subdev
+ * none. Such a camera sets its own exposure. It says "cam N RADPX MIRROR W" once a second, and its pictures begin with
+ * "pic" and the byte 128 + N instead of "pic1".
+ *
  *   dfb_flow [--dev /dev/video0] [--subdev /dev/v4l-subdev0] [--size 640x480]
  *            [--fps 30] [--crop 256] [--center X,Y] [--patch 64] [--levels 3] [--iters 6]
  *            [--rad-px R] [--mirror] [--exposure-max MS] [--gain-max X] [--bright B]
- *            [--send HOST:PORT] [--print [EVERY]] [--bench SECONDS] [--save DIR [FRAMES]] [--frames PORT [--frames-every N]]
+ *            [--send HOST:PORT] [--print [EVERY]] [--bench SECONDS] [--save DIR [FRAMES]] [--frames PORT [--frames-every N]] [--camera N]
  *   --size      the sensor mode [raw px] (the ov5647's 640x480 is binned from the whole sensor at up to ~59 fps)
  *   --fps       frames a second (the sensor's own frame time: fewer cost less, and leave room for a longer exposure)
  *   --crop      the patch's side on the sensor [raw px]; --patch its side after binning (crop/patch an even number)
  *   --center    the patch's middle [raw px] (default the frame's middle; a fisheye's optical centre may be off it)
  *   --rad-px    the lens: radians per raw pixel near the middle (dfb_pi's flowcal measures it against the gyro)
+ *               (--camera N without it: LiftLab takes the lens of its design)
+ *   --subdev    the raw sensor's controls; none: a camera with finished pictures (a USB one)
  *   --mirror    the picture comes mirrored (left–right): flips FX
  *   --bench     measure for a while, then print the frame rate and the time per frame
  *   --save      write the next FRAMES patches as PGM pictures into DIR (to look at what it sees)
@@ -109,7 +117,7 @@ static unsigned pixfmt_for(unsigned code, int *raw10) {
 static void usage(void) {
   fprintf(stderr, "usage: dfb_flow [--dev /dev/video0] [--subdev /dev/v4l-subdev0] [--size 640x480] [--fps 30] [--crop 256] [--center X,Y]\n"
                   "                [--patch 64] [--levels 3] [--iters 6] [--rad-px R] [--mirror] [--exposure-max MS] [--gain-max X]\n"
-                  "                [--bright B] [--send HOST:PORT] [--print [EVERY]] [--bench SECONDS] [--save DIR [FRAMES]] [--frames PORT [--frames-every N]]\n");
+                  "                [--bright B] [--send HOST:PORT] [--print [EVERY]] [--bench SECONDS] [--save DIR [FRAMES]] [--frames PORT [--frames-every N]] [--camera N]\n");
 }
 
 #define NBUF 4
@@ -121,6 +129,7 @@ typedef struct {
   int sd, fd, n, streaming; void *mem[NBUF]; size_t mlen[NBUF];
   int raw10, bpl; unsigned pf; double line_s, fps;
   int exp_cap, gain_cap, ex_lo, g_lo, exp_l, gain;
+  int step, off;                         /* finished pictures (0: raw ones): from one pixel's brightness to the next [bytes], and the first */
   char why[200], said[200];               /* why it didn't open; the last one said */
 } camera;
 static void cam_close(camera *C) {
@@ -136,8 +145,28 @@ static int cam_no(camera *C, const char *f, ...) {
   va_list a; va_start(a, f); vsnprintf(C->why, sizeof C->why, f, a); va_end(a);
   cam_close(C); return -1;
 }
+/* A camera with finished pictures: the first format it takes. 0, or −1 and why. */
+static int cam_plain(camera *C, const char *dev, int W, int H, double fps) {
+  static const struct { unsigned pf; int step, off; } K[] = { { V4L2_PIX_FMT_GREY, 1, 0 }, { V4L2_PIX_FMT_NV12, 1, 0 }, { V4L2_PIX_FMT_YUV420, 1, 0 }, { V4L2_PIX_FMT_YUYV, 2, 0 }, { V4L2_PIX_FMT_UYVY, 2, 1 } };
+  const int fd = C->fd = open(dev, O_RDWR | O_NONBLOCK);
+  if (fd < 0) return cam_no(C, "%s: %s", dev, strerror(errno));
+  struct v4l2_format f; int ok = 0;
+  for (unsigned i = 0; i < sizeof K / sizeof K[0] && !ok; i++) {
+    memset(&f, 0, sizeof f); f.type = V4L2_BUF_TYPE_VIDEO_CAPTURE; f.fmt.pix.width = (unsigned)W; f.fmt.pix.height = (unsigned)H; f.fmt.pix.pixelformat = K[i].pf; f.fmt.pix.field = V4L2_FIELD_ANY;
+    if (!xioctl(fd, VIDIOC_S_FMT, &f) && f.fmt.pix.pixelformat == K[i].pf) { ok = 1; C->step = K[i].step; C->off = K[i].off; C->pf = K[i].pf; }
+  }
+  if (!ok) return cam_no(C, "%s gives no plain pictures (YUYV, UYVY, NV12, YU12 or grey): MJPEG alone won't do", dev);
+  if ((int)f.fmt.pix.width != W || (int)f.fmt.pix.height != H) return cam_no(C, "%s has no %dx%d pictures (it offers %ux%u: --size)", dev, W, H, f.fmt.pix.width, f.fmt.pix.height);
+  C->bpl = (int)f.fmt.pix.bytesperline; if (C->bpl < W * C->step) C->bpl = W * C->step;
+  struct v4l2_streamparm sp = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE }; sp.parm.capture.timeperframe.numerator = 1; sp.parm.capture.timeperframe.denominator = (unsigned)(fps > 1 ? fps : 1);
+  C->fps = !xioctl(fd, VIDIOC_S_PARM, &sp) && sp.parm.capture.timeperframe.numerator ? (double)sp.parm.capture.timeperframe.denominator / sp.parm.capture.timeperframe.numerator : fps;
+  C->raw10 = 0; C->line_s = 0; C->exp_l = 0; C->gain = GAIN_UNIT;
+  return 0;
+}
+static int cam_stream(camera *C);
 /* Open it and start the frames: 0, or −1 and why. */
 static int cam_open(camera *C, const char *dev, const char *subdev, int W, int H, double fps, double exp_max_ms, double gain_max) {
+  if (!strcmp(subdev, "none")) return cam_plain(C, dev, W, H, fps) ? -1 : cam_stream(C);
   /* the sensor: its mode, and the controls the exposure needs */
   const int sd = C->sd = open(subdev, O_RDWR);
   if (sd < 0) { return cam_no(C, "%s: %s (the camera's sensor; is the camera enabled?)", subdev, strerror(errno)); }
@@ -174,6 +203,11 @@ static int cam_open(camera *C, const char *dev, const char *subdev, int W, int H
   fmt.fmt.pix.width = (unsigned)W; fmt.fmt.pix.height = (unsigned)H; fmt.fmt.pix.pixelformat = pf; fmt.fmt.pix.field = V4L2_FIELD_NONE;
   if (xioctl(fd, VIDIOC_S_FMT, &fmt) < 0 || fmt.fmt.pix.pixelformat != pf) { return cam_no(C, "%s won't take the sensor's format: %s", dev, strerror(errno)); }
   C->bpl = (int)fmt.fmt.pix.bytesperline;
+  return cam_stream(C);
+}
+/* Its buffers, and off: 0, or −1 and why. */
+static int cam_stream(camera *C) {
+  const int fd = C->fd;
   struct v4l2_requestbuffers rb = { .count = NBUF, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
   if (xioctl(fd, VIDIOC_REQBUFS, &rb) < 0 || rb.count < 2) { return cam_no(C, "no frame buffers: %s (is another program using the camera?)", strerror(errno)); }
   for (unsigned i = 0; i < rb.count && i < NBUF; i++) {
@@ -201,9 +235,22 @@ static int cam_wait(camera *C, const char *dev, const char *subdev, int W, int H
   return -1;
 }
 
+/* Auto-exposure: toward the brightness wanted, the shutter first (up to its cap), then the gain; a change shows two frames
+ * later, so it waits for it. */
+static void expose(camera *C, int mean, double bright, int *wait) {
+  if (*wait > 0) { --*wait; return; }
+  if (mean >= bright * 0.85 && mean <= bright * 1.15) return;
+  double ratio = bright / (mean < 2 ? 2 : mean); if (ratio > 3) ratio = 3; if (ratio < 0.33) ratio = 0.33;
+  double total = (double)C->exp_l * C->gain * sqrt(ratio);
+  int e2 = (int)(total / GAIN_UNIT); if (e2 > C->exp_cap) e2 = C->exp_cap; if (e2 < C->ex_lo) e2 = C->ex_lo;
+  int g2 = (int)(total / e2 + 0.5); if (g2 > C->gain_cap) g2 = C->gain_cap; if (g2 < C->g_lo) g2 = C->g_lo; if (g2 < GAIN_UNIT && e2 < C->exp_cap) g2 = GAIN_UNIT;
+  if (e2 != C->exp_l) { set_ctrl(C->sd, V4L2_CID_EXPOSURE, e2); C->exp_l = e2; *wait = 3; }
+  if (g2 != C->gain) { set_ctrl(C->sd, V4L2_CID_ANALOGUE_GAIN, g2); C->gain = g2; *wait = 3; }
+}
+
 int main(int argc, char **argv) {
   const char *dev = "/dev/video0", *subdev = "/dev/v4l-subdev0", *send_to = NULL, *save_dir = NULL;
-  int frames_port = 0, frames_every = 10;
+  int frames_port = 0, frames_every = 10, number = 0, have_rad = 0;
   int W = 640, H = 480, crop = 256, cx = -1, cy = -1, patch = 64, levels = 3, iters = 6, mirror = 0, every = 0, save_n = 0;
   double rad_px = 0.0040, exp_max_ms = 8, gain_max = 16, bright = 90, bench = 0, fps = 30;
   for (int i = 1; i < argc; i++) {
@@ -218,7 +265,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--patch")) patch = atoi(NEXT());
     else if (!strcmp(a, "--levels")) levels = atoi(NEXT());
     else if (!strcmp(a, "--iters")) iters = atoi(NEXT());
-    else if (!strcmp(a, "--rad-px")) rad_px = atof(NEXT());
+    else if (!strcmp(a, "--rad-px")) { rad_px = atof(NEXT()); have_rad = 1; }
+    else if (!strcmp(a, "--camera")) { number = atoi(NEXT()); if (number < 1 || number > 15) { fprintf(stderr, "dfb_flow: --camera 1 to 15\n"); return 2; } }
     else if (!strcmp(a, "--mirror")) mirror = 1;
     else if (!strcmp(a, "--exposure-max")) exp_max_ms = atof(NEXT());
     else if (!strcmp(a, "--gain-max")) gain_max = atof(NEXT());
@@ -231,6 +279,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--save")) { save_dir = NEXT(); save_n = 30; if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') save_n = atoi(argv[++i]); }
     else { usage(); return 2; }
   }
+  if (!strcmp(subdev, "none") && !number) { fprintf(stderr, "dfb_flow: --subdev none is for --camera N: the flow needs a raw sensor's short exposure\n"); return 2; }
+  if (number && !send_to) { fprintf(stderr, "dfb_flow: --camera needs --send HOST:PORT\n"); return 2; }
+  if (number) { crop = 256; patch = 64; if (W < crop || H < crop) { crop = 64; patch = 16; levels = 2; } cx = cy = -1; frames_port = 0; }   /* (no patch of its own: the middle of the picture sets the exposure) */
   if (cx < 0) { cx = W / 2; cy = H / 2; }
   int bin = patch > 0 ? crop / patch : 0;
   if (bin < 2 || bin & 1 || bin * patch != crop || crop & 3) { fprintf(stderr, "dfb_flow: --crop %d / --patch %d must be an even whole number (2, 4, ...)\n", crop, patch); return 2; }
@@ -247,7 +298,8 @@ int main(int argc, char **argv) {
   signal(SIGINT, on_signal); signal(SIGTERM, on_signal); steady_words();
   camera C = { .sd = -1, .fd = -1 };
   if (cam_wait(&C, dev, subdev, W, H, fps, exp_max_ms, gain_max, us >= 0)) return !stop;
-  fprintf(stderr, "dfb_flow: %s %dx%d %s at %.1f fps; patch %d px around (%d,%d) binned %d → %d px (%.1f° wide at %.4f rad/px); exposure up to %.1f ms, gain up to ×%.0f%s\n",
+  if (number) fprintf(stderr, "dfb_flow: camera %d: %s %dx%d at %.1f fps, its pictures while they are wanted\n", number, dev, W, H, C.fps);
+  else fprintf(stderr, "dfb_flow: %s %dx%d %s at %.1f fps; patch %d px around (%d,%d) binned %d → %d px (%.1f° wide at %.4f rad/px); exposure up to %.1f ms, gain up to ×%.0f%s\n",
           dev, W, H, C.raw10 ? "raw10" : "raw8", C.fps, crop, cx, cy, bin, patch, crop * rad_px * 57.2958, rad_px, C.exp_cap * C.line_s * 1e3, (double)C.gain_cap / GAIN_UNIT, send_to ? "" : " (not sending: no --send)");
 
   static uint8_t img[FLOW_MAX_N * FLOW_MAX_N];
@@ -272,7 +324,7 @@ int main(int argc, char **argv) {
   double t_prev = 0, t0 = now(), proc_sum = 0, proc_max = 0, bench_end = bench > 0 ? t0 + bench : 0; long frames = 0, drops = 0, good = 0;
   unsigned seq_prev = 0; int have_seq = 0, ae_wait = 0, saved = 0;
   struct rusage ru0; getrusage(RUSAGE_SELF, &ru0); const camera C0 = C; int reopened = 0, fail = 0; double lost_said = -1e9;
-  steady_memory();
+  steady_memory(); double hello = -1;
   while (!stop) {
     struct pollfd p = { C.fd, POLLIN, 0 };
     int pr = poll(&p, 1, 1000);
@@ -296,16 +348,25 @@ int main(int argc, char **argv) {
     double t_mid = ts + cy * C.line_s - C.exp_l * C.line_s * 0.5;
     if (have_seq && b.sequence != seq_prev + 1) { drops += (long)(b.sequence - seq_prev - 1); if (b.sequence - seq_prev > 3) flow_reset(&F); }
     seq_prev = b.sequence; have_seq = 1;
-    for (int j = 0; j < crop; j++) memcpy(rows + (size_t)j * cbpl, (const uint8_t *)C.mem[b.index] + (size_t)(y0 + j) * C.bpl + xoff, (size_t)cbpl);
+    if (!number) for (int j = 0; j < crop; j++) memcpy(rows + (size_t)j * cbpl, (const uint8_t *)C.mem[b.index] + (size_t)(y0 + j) * C.bpl + xoff, (size_t)cbpl);
     unsigned seq = b.sequence; int exp_used = C.exp_l, gain_used = C.gain;
+    if (number && tp >= hello) { char h[48]; const int k = snprintf(h, sizeof h, "cam %d %.6f %d %d", number, have_rad ? rad_px : 0.0, mirror, W); hello = tp + 1; sendto(us, h, (size_t)k, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to); }
     if (us >= 0) { char ask[32]; ssize_t k; while ((k = recv(us, ask, sizeof ask - 1, MSG_DONTWAIT)) > 0) { ask[k] = 0; if (sscanf(ask, "pic %d %d", &lp_w, &lp_hz) == 2) lp_until = tp + 3; } }
     if (tp < lp_until && tp >= lp_next && lp_w > 0 && lp_w <= 320 && lp_hz > 0 && H * lp_w / W <= 240) {
       const int lh = H * lp_w / W; uint16_t wh[2] = { (uint16_t)lp_w, (uint16_t)lh }; uint32_t sq = seq; float e[3] = { (float)(exp_used * C.line_s * 1e3), (float)gain_used / (float)GAIN_UNIT, lp_level };
       lp_next = lp_next + 1.0 / lp_hz > tp ? lp_next + 1.0 / lp_hz : tp + 0.5 / lp_hz;   /* (on the asked pace, whatever the camera's) */
-      if (!frame_out_grey(lp + 32, lp_w, lh, C.mem[b.index], C.bpl, W, H, C.raw10, &lp_level)) {
-        memcpy(lp, "pic1", 4); memcpy(lp + 4, &ts, 8); memcpy(lp + 12, wh, 4); memcpy(lp + 16, &sq, 4); memcpy(lp + 20, e, 12);
+      if (!(C.step ? frame_out_luma(lp + 32, lp_w, lh, C.mem[b.index], C.bpl, W, H, C.step, C.off) : frame_out_grey(lp + 32, lp_w, lh, C.mem[b.index], C.bpl, W, H, C.raw10, &lp_level))) {
+        memcpy(lp, "pic1", 4); if (number) lp[3] = (uint8_t)(128 + number); memcpy(lp + 4, &ts, 8); memcpy(lp + 12, wh, 4); memcpy(lp + 16, &sq, 4); memcpy(lp + 20, e, 12);
         sendto(us, lp, 32 + (size_t)lp_w * (size_t)lh, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
       }
+    }
+    if (number) {   /* (no flow: only, for a raw sensor, how bright its middle is) */
+      int bright_now = 0;
+      if (!C.step) { for (int j = 0; j < crop; j++) memcpy(rows + (size_t)j * cbpl, (const uint8_t *)C.mem[b.index] + (size_t)(y0 + j) * C.bpl + xoff, (size_t)cbpl); bright_now = flow_bin_bayer(rows, cbpl, C.raw10, 0, 0, patch, bin, img); }
+      xioctl(C.fd, VIDIOC_QBUF, &b); frames++; const double took = (now() - tp) * 1e3; proc_sum += took; if (took > proc_max) proc_max = took;
+      if (!C.step) expose(&C, bright_now, bright, &ae_wait);
+      if (bench_end && now() > bench_end) break;
+      continue;
     }
     int picture = whole && seq % (unsigned)frames_every == 0 && frame_out_wanted(&FO);   /* (only while a reader is there) */
     if (picture) memcpy(whole, C.mem[b.index], (size_t)C.bpl * (size_t)H);
@@ -319,17 +380,7 @@ int main(int argc, char **argv) {
     flow_result r; int have = flow_frame(&F, img, patch, &r);
     double tf = cpu_now(); copy_sum += tc - c0; bin_sum += tb - tc; flow_sum += tf - tb;
     double dt = t_prev > 0 ? t_mid - t_prev : 0; t_prev = t_mid;
-    /* auto-exposure: toward the brightness wanted, the shutter first (up to its cap), then the gain; a change shows two
-     * frames later, so it waits for it */
-    if (ae_wait > 0) ae_wait--;
-    else if (mean < bright * 0.85 || mean > bright * 1.15) {
-      double ratio = bright / (mean < 2 ? 2 : mean); if (ratio > 3) ratio = 3; if (ratio < 0.33) ratio = 0.33;
-      double total = (double)C.exp_l * C.gain * sqrt(ratio);
-      int e2 = (int)(total / GAIN_UNIT); if (e2 > C.exp_cap) e2 = C.exp_cap; if (e2 < C.ex_lo) e2 = C.ex_lo;
-      int g2 = (int)(total / e2 + 0.5); if (g2 > C.gain_cap) g2 = C.gain_cap; if (g2 < C.g_lo) g2 = C.g_lo; if (g2 < GAIN_UNIT && e2 < C.exp_cap) g2 = GAIN_UNIT;
-      if (e2 != C.exp_l) { set_ctrl(C.sd, V4L2_CID_EXPOSURE, e2); C.exp_l = e2; ae_wait = 3; }
-      if (g2 != C.gain) { set_ctrl(C.sd, V4L2_CID_ANALOGUE_GAIN, g2); C.gain = g2; ae_wait = 3; }
-    }
+    expose(&C, mean, bright, &ae_wait);
     if (save_dir && saved < save_n) {
       char path[512]; snprintf(path, sizeof path, "%s/flow%04d.pgm", save_dir, saved++);
       FILE *f = fopen(path, "wb"); if (f) { fprintf(f, "P5\n%d %d\n255\n", patch, patch); fwrite(img, 1, (size_t)(patch * patch), f); fclose(f); }

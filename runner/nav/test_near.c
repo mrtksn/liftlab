@@ -41,11 +41,22 @@ int main(void) {
   for (int j = 0; j < NEAR_N; j++) for (int i = 0; i < NEAR_N; i++) c[j * NEAR_N + i] = (i - 24 + .5f) * .15f > .6f ? NEAR_UNSEEN : NEAR_FREE;
   for (int k = 3; k < 10; k++) { line(s, 15, k, -24, -24, c); near_line(&M, s, 60); }
   near_step(&M, 0, 0, 1, 1, 0, 60, &O); CHECK(O.free[0] < .65f && O.solid[0] == NEAR_FAR && O.way == 1 && O.f > .9f, "unseen is not free: %.2f, but not solid", O.free[0]);
+  /* nothing but likely free, but for the way it has flown: 1.5 m ahead, then 1.5 m to the left. A camera that looks level: straight there; none: as it flew */
+  for (int j = 0; j < NEAR_N; j++) for (int i = 0; i < NEAR_N; i++) { const float X = (i - 24 + .5f) * .15f, Y = (j - 24 + .5f) * .15f; c[j * NEAR_N + i] = (fabsf(Y) < .16f && X > -.16f && X < 1.66f) || (fabsf(X - 1.5f) < .16f && Y > -.16f && Y < 1.66f) ? NEAR_FREE : NEAR_LIKELY; }
+  for (int k = 3; k < 10; k++) { line(s, 15, k, -24, -24, c); near_line(&M, s, 65); }
+  near_line(&M, "goal 0 0", 65);
+  for (int look = 0; look < 2; look++) {
+    near_line(&M, look ? "body 0.3 0.15 1 2 3 4 1" : "body 0.3 0.15 1 2 3 4 0", 65); float w = 0; x = y = 1.5f;
+    near_step(&M, x, y, 1, 1, 0, 65 + 20 * look, &O); for (n = 0; n < 500 && O.way == 1; n++) { x += .02f * O.f; y += .02f * O.l; if (x - y > w) w = x - y; near_step(&M, x, y, 1, 1, 0, 65 + 20 * look + n * .02, &O); }
+    CHECK(O.way == 2 && (look ? w < .3f : w > 1.1f), look ? "with a camera that looks level: straight, %.2f m off that" : "none looks level: back the way it flew, %.2f m off the straight one", w);
+  }
+  near_line(&M, "body 0.3 0.15 1 2 3 4 0", 110); near_line(&M, "goal -2 1.5", 110); x = y = 0; near_step(&M, 0, 0, 1, 1, 0, 110, &O); for (n = 0; n < 300 && O.way == 1; n++) { x += .02f * O.f; y += .02f * O.l; near_step(&M, x, y, 1, 1, 0, 110 + n * .02, &O); }
+  CHECK(O.way > 2 && x > -.4f && y < .5f, "and not where it hasn't been: %.2f, %.2f", x, y); near_line(&M, "body 0.3 0.15 1 2 3 4 1", 115); near_line(&M, "goal 2.5 0", 115);
   /* too near a wall it may leave, not go nearer */
   for (int j = 0; j < NEAR_N; j++) for (int i = 0; i < NEAR_N; i++) c[j * NEAR_N + i] = (i - 24 + .5f) * .15f > .3f ? NEAR_SOLID : NEAR_FREE;
-  for (int k = 3; k < 10; k++) { line(s, 15, k, -24, -24, c); near_line(&M, s, 70); }
-  near_step(&M, .15f, 0, 1, 1, 0, 70, &O); CHECK(O.free[0] < .08f && O.free[8] > 2 && O.nearest < .2f, "too near: ahead %.2f, back %.2f", O.free[0], O.free[8]);
-  clock_t t0 = clock(); for (int i = 0; i < 2000; i++) { M.dirty = 1; near_step(&M, 0, 0, 1, 1, 0, 80, &O); } CHECK(1, "%.0f us a plan here, %d bytes", 1e6 * (double)(clock() - t0) / CLOCKS_PER_SEC / 2000, (int)sizeof M);
-  t0 = clock(); for (int i = 0; i < 20000; i++) near_step(&M, 0, 0, 1, 1, 0, 80, &O); CHECK(1, "%.0f us a step", 1e6 * (double)(clock() - t0) / CLOCKS_PER_SEC / 20000);
+  for (int k = 3; k < 10; k++) { line(s, 15, k, -24, -24, c); near_line(&M, s, 120); }
+  near_step(&M, .15f, 0, 1, 1, 0, 120, &O); CHECK(O.free[0] < .08f && O.free[8] > 2 && O.nearest < .2f, "too near: ahead %.2f, back %.2f", O.free[0], O.free[8]);
+  clock_t t0 = clock(); for (int i = 0; i < 2000; i++) { M.dirty = 1; near_step(&M, 0, 0, 1, 1, 0, 130, &O); } CHECK(1, "%.0f us a plan here, %d bytes", 1e6 * (double)(clock() - t0) / CLOCKS_PER_SEC / 2000, (int)sizeof M);
+  t0 = clock(); for (int i = 0; i < 20000; i++) near_step(&M, 0, 0, 1, 1, 0, 130, &O); CHECK(1, "%.0f us a step", 1e6 * (double)(clock() - t0) / CLOCKS_PER_SEC / 20000);
   printf(bad ? "FAILED\n" : "all ok\n"); return bad;
 }

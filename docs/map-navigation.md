@@ -35,13 +35,38 @@ it is at. It works for the simulated drone, the one connected and a flight log p
 
 **Room Survey** must run on this computer: it makes the map. The flight program must know Navigation (LiftLab's flight program does).
 
+**The ground map**, in the corner of the view under the camera's picture, is the same room from above: the floor in the colours the cameras saw, darker where
+something stands on it (over 12 cm), the path flown, the goal and the way to it, and in red what the drone keeps off. A click sends the drone there.
+Settings → Ground map hides it.
+
+### The cameras
+
+Any number of them, looking any way: from none (no map) to one down and several around. Together they give one place for the drone, so one that sees a plain wall
+is carried along by the others. Each is a part of the design marked as a camera, with where it sits and how wide it sees; **Computers → the camera → Pictures from** says how its
+pictures come:
+
+| Pictures from | |
+|---|---|
+| The drone's Pi | a camera of its programs: `dfb_flow --camera N`, with the number set here ([pi-suite.md](pi-suite.md)) |
+| A video stream | a video board or a network camera with a link of its own: its address, `http://`, `https://` or `rtsp://`. MJPEG, single JPEGs, or anything FFmpeg reads. Room Survey reads it, and the settings show what it sees |
+| The simulator | drawn here from where the connected drone is: a camera it doesn't have, looking at the map open here |
+
+They can be mixed. The flow sensor's camera needs no setting, and the simulated drone's all come from the simulator.
+
+- **A stream is late**, and nobody says by how much. Room Survey lays the turns seen in the video over those the drone felt and finds out, once it has turned a little.
+  Until then only pictures from when the drone hung still count.
+- **A camera never sits quite as the design says.** The one that looks down holds the others: their turn is put right while flying, up to about 5°. Three degrees or more, or a
+  lens much wider or narrower than set, is said in the camera's settings.
+- **What each is good for.** The one down keeps the drone's place best and sees the floor. What sticks out or hangs at the drone's own height (a shelf, a lamp, an open cupboard)
+  only a camera that looks level can see. On its way to a goal the drone turns until the nearest of its cameras looks where it flies.
+
 Three computers share the work:
 
 | | does | code |
 |---|---|---|
-| The drone (Pi) | sends small grey pictures (160 × 120, 4 a second) with its attitude, place and range; flies by the light map: the limits on its speed and the way to the goal, on every step | `runner/pi/cam_live.h`, `space_in.h`, `runner/nav/near_core.c`, the flight program's `nav` |
-| Room Survey | finds each picture's place by landmarks, lays its depth into surfaces, cuts the light map around the drone | `survey/live_flight.py`, `live_track.py`, `live_map.py` |
-| LiftLab | passes both on, draws the surfaces and where the drone is | `js/live-map.js`, `js/near.js` |
+| The drone (Pi) | sends its cameras' pictures, small and grey (160 × 120, 4 a second), with its attitude, place and range; flies by the light map: the limits on its speed and the way to the goal, on every step | `runner/pi/cam_live.h`, `space_in.h`, `runner/nav/near_core.c`, the flight program's `nav` |
+| Room Survey | reads the streams, finds the place of each moment's pictures by landmarks, lays their depth into surfaces, cuts the light map around the drone, draws the ground map | `survey/live_flight.py`, `live_cameras.py`, `live_track.py`, `live_map.py`, `live_ground.py` |
+| LiftLab | passes both on, draws the surfaces, the ground map and where the drone is | `js/live-map.js`, `js/camera-source.js`, `js/ground-map.js`, `js/near.js` |
 
 **The light map**: 15 cm cells, 7.2 m across around the drone, in layers. Each cell is free, solid, likely free (nobody looked at it, what is under it is
 free) or unseen. A layer is a line of text of at most 500 bytes, sent when it changed and again every 2 s, so a lost one is no harm:
@@ -49,7 +74,7 @@ free) or unseen. A layer is a line of text of at most 500 bytes, sent when it ch
 | command | what |
 |---|---|
 | `space map CELL K OX OY DATA` | layer K, its first cell, its cells |
-| `space body R H IX IY IZ IH LOOK` | how much room the drone needs, which of its program's values say where it is, whether its camera looks ahead |
+| `space body R H IX IY IZ IH LOOK` | how much room the drone needs, which of its program's values say where it is, which way its cameras look: a bit for each of 16 directions round the nose, 1 ahead |
 | `space goal X Y`, `space goal none` | where to go |
 | `space off` | no more of it |
 
@@ -61,16 +86,17 @@ log's, is shown where the map has it. While the map has lost its place, the dron
 
 - Towards a thing it goes no faster than lets it stop `navMargin` before it: `navDelay` until it answers, `navBrake` to brake. Along a wall it glides. Nearer than it may be, it backs off.
 - Where nobody has looked it goes at `navUnseen` at most by the sticks. To a goal it flies to the edge of what has been seen, waits until more is (`navWait`), and goes on.
-- A camera that looks ahead sees where the nose points: the nose turns to the way, and where there is none it looks once all round.
+- With cameras that look level it turns until the nearest of them sees the way, and where there is none it looks once all round.
 - The base silent for `navKeep` (3 s): it keeps to the last map, at `navBlind`.
 
-The numbers of the page's part are `liveMap` in `defaults/settings.json`: the pictures' `width` and `hz`, `clear` around the drone, `tall`, how wide the
+The numbers of the page's part are `liveMap` and `groundMap` in `defaults/settings.json`: the pictures' `width` and `hz`, `clear` around the drone, `tall` over and under it, how wide the
 simulated camera sees (`across`), how often the surfaces and the goal go out.
 
 **What it can't do**
 
-- The Pi's camera looks down. It sees a thing as high as the drone only from close by, so it maps floors and furniture, not the wall ahead. A camera tilted
-  forward does that. The simulated drone uses a camera of its design that looks ahead when it has one.
+- With only a camera that looks down it can't see what is beside it. From 85 cm up that camera sees 30 cm to each side at the height of a table, and the floor under the table's edge.
+  Sent through a furnished room like that, 8 of 11 simulated flights crashed. So then **Go to** takes the drone only where it has flown: fly it out by the sticks, and it finds its way back.
+  By the sticks it is up to you what is ahead.
 - It needs something to see: a plain wall or a dark room has no landmarks. Then it goes by its own reckoning until it knows a place again.
 - 20 cm over a carpet, swinging, it doesn't find its place (the flight of 17 December).
 - What moves is where it was last seen.
@@ -79,13 +105,17 @@ simulated camera sees (`across`), how often the surfaces and the goal go out.
 
 **How good it is** (24 December 2026), all of it in the simulator or from recordings. No real flight yet.
 
-- Room Survey's walk of 27 November with the drone's camera, its reckoning made up with a drift, six times: the path 14 cm off; the surfaces 6 cm off in the
-  middle, 72% of them within 10 cm of the finished ones; 89% of the room found.
-- The Salon with a simulated camera looking ahead, eight flights of a minute to spots picked by chance: no crash, the nearest thing 21 to 39 cm from the drone's middle.
-  Within a metre of the drone the light map missed 2% of what is solid, and 7% of what it called solid is not.
-- In the three rounds before the last changes, 20 such flights, four crashed, three of them into that rod. Eight without a crash don't mean it can't happen.
+- Room Survey's walk of 27 November with the drone's camera, its reckoning made up with a drift: the path 6 to 7 cm off; the surfaces 5 cm off in the middle, 79% of
+  them within 10 cm of the finished ones.
+- A made-up room, by its cameras, all but the one down mounted 5° wrong: down and ahead, the path 1 to 2 cm off; five cameras the same, also with two of them seeing nothing.
+  Without one that looks down it is worse: ahead and left 8 cm, ahead alone 19 cm.
+- A video stream 0.42 s late: found to 0.04 s. In the Salon, the camera ahead 0.6 s late: found to 0.01 s, and the surfaces 5 cm off in the middle.
+- The Salon in the simulator, about 45 s in the air each, to spots picked by chance: nine flights with a camera that looks ahead (four of them with left, right and back ones as well), no
+  crash, the nearest thing 21 to 42 cm from the drone's middle. Before the last changes some such flights did crash, most of them into a 4 cm rod: nine without a crash
+  don't mean it can't happen.
+- With only the camera that looks down, flown out 1 m by the sticks: back by itself to 10 cm.
 
-`survey/test_live_map.py`, `survey/test_live_flight.py`, `runner/nav/test_near.c` and `node tools/test_nav.js` check it.
+`survey/test_live_map.py`, `survey/test_live_cameras.py`, `survey/test_live_flight.py`, `runner/nav/test_near.c` and `node tools/test_nav.js` check it.
 
 ## Plan a room route
 

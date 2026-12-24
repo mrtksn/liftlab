@@ -54,6 +54,13 @@ int main(void) {
     CHECK(level > 28 && grey[100] > 80 && grey[100] < 95, "a dark floor brightened %.1f times: %d", level, grey[100]);
     CHECK(frame_out_grey(grey, 77, 60, big, 640, 640, 480, 0, &level) == -1, "a size it can't make");
   }
+  { /* a finished picture's (a USB camera): only its brightness, its rows as far apart as it says, a size that doesn't divide its height */
+    static uint8_t yuv[180 * 660], grey[160 * 90]; memset(yuv, 255, sizeof yuv);
+    for (int y = 0; y < 180; y++) for (int x = 0; x < 320; x++) yuv[(size_t)y * 660 + (size_t)(2 * x + 1)] = (uint8_t)(x / 2 + y / 2);
+    int off = 0; const int r = frame_out_luma(grey, 160, 90, yuv, 660, 320, 180, 2, 1); for (int y = 0; y < 90; y++) for (int x = 0; x < 160; x++) off |= grey[y * 160 + x] != (uint8_t)(x + y);
+    CHECK(!r && !off, "a finished picture small and grey: %d, %d", grey[0], grey[89 * 160 + 159]);
+    CHECK(!frame_out_luma(grey, 80, 60, yuv, 660, 320, 180, 2, 1) && frame_out_luma(grey, 77, 60, yuv, 660, 320, 180, 2, 1) == -1 && frame_out_luma(grey, 80, 60, yuv, 600, 320, 180, 2, 1) == -1, "sizes it can and can't make");
+  }
   /* the port: nothing sent without a reader; a reader gets the frame */
   frame_out O; int port = 25000 + (int)(getpid() % 20000);
   CHECK(frame_out_open(&O, port) == 0, "listens on 127.0.0.1:%d", port);

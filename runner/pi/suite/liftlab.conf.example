@@ -42,3 +42,10 @@ boot = yes
 # command = bin/dfb_flow --send 127.0.0.1:14560 --rad-px 0.0040 --frames 14682
 # priority = 30
 # boot = no
+
+# One more section for each camera more, with the number its settings in LiftLab have (Pictures from: The drone's Pi).
+# A USB one: --subdev none, and a --size it has (v4l2-ctl --list-formats-ext).
+# [camera1]
+# description = the camera that looks ahead: its pictures for Navigation
+# command = bin/dfb_flow --camera 1 --send 127.0.0.1:14560 --dev /dev/video2 --subdev none --size 320x240 --fps 15
+# boot = no

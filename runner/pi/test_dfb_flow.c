@@ -58,9 +58,21 @@ static int m_ioctl(int fd, unsigned long q, void *a) {
 
 static int fails, us_in; static void check(int ok, const char *w) { printf("%s %s\n", ok ? "  ok  " : "  FAIL", w); fflush(stdout); if (!ok) fails++; }
 static int got(void) { char d[400]; ssize_t n; int k = 0; while ((n = recv(us_in, d, sizeof d, MSG_DONTWAIT)) > 0) k += !strncmp(d, "flow ", 5); return k; }
+/* The other camera's (--camera 3): its word, its pictures; asked for them once cam_ask is set */
+static int cam_said, cam_ask, cam_ok;
+static int cam_got(void) {
+  static uint8_t d[80000]; ssize_t n; int k = 0; struct sockaddr_in f; socklen_t l = sizeof f;
+  while ((n = recvfrom(us_in, d, sizeof d - 1, MSG_DONTWAIT, (struct sockaddr *)&f, &l)) > 0) {
+    if (!memcmp(d, "cam 3 0.000000 0 320", 20)) { cam_said++; if (cam_ask) sendto(us_in, "pic 160 4", 9, 0, (struct sockaddr *)&f, l); }
+    else if (!memcmp(d, "pic", 3) && d[3] == 131) { uint16_t wh[2]; memcpy(wh, d + 12, 4); k++; cam_ok = wh[0] == 160 && wh[1] == 120 && n == 32 + 160 * 120 && d[32 + 5] == (uint8_t)((m_frame[10] + m_frame[11] + m_frame[800 + 10] + m_frame[800 + 11]) / 4); }
+    else cam_said = -1000;   /* (a flow reading: not its business) */
+  }
+  return k;
+}
 /* Each wait of the program: what the camera does next. */
 static void m_step(void) {
-  static int at, since; const int s = m_steps - since;
+  static int at, since, more; const int s = m_steps - since;
+  if (at == 12 && s % 40 == 1) more += cam_got();
   #define GO(st) do { at++; since = m_steps; m_state = st; } while (0)
   switch (at) {
   case 0: if (s > 20) { check(!got() && !m_open, "no camera: it waits, nothing left open"); GO(DENIED); } break;
@@ -74,6 +86,8 @@ static void m_step(void) {
   case 8: if (s > 6) { GO(GONE); (void)got(); } break;
   case 9: if (s > 20) { check(!m_open && !m_maps, "unplugged: all closed, it waits"); GO(WORKS); } break;
   case 10: if (s > 40) { check(got() > 20, "back: readings again"); check(m_open == 2 && m_maps == 4, "nothing left open from before"); GO(WORKS); stop = 1; } break;
+  case 11: if (s > 60) { check(cam_got() == 0 && cam_said > 0, "another camera: it says it is there, and sends nothing unasked"); cam_ask = 1; GO(WORKS); } break;
+  case 12: if (s > 900) { const int k = more + cam_got(); check(k >= 1 && k < 8 && cam_ok, "asked, its pictures come, small and grey"); stop = 1; GO(WORKS); } break;
   }
 }
 int main(void) {
@@ -85,5 +99,7 @@ int main(void) {
   check(flow_main(3, v) == 0, "asked to stop: it ends well"); check(!m_open && !m_maps, "and closes the camera");
   stop = 0; m_state = GONE; char *w[] = { "dfb_flow", "--bench", "1", NULL };
   check(flow_main(3, w) == 1, "by hand without a camera: it stops and says so");
+  stop = 0; m_state = WORKS; char *c[] = { "dfb_flow", "--camera", "3", "--subdev", "none", "--size", "320x240", "--send", to, NULL };
+  check(flow_main(9, c) == 0 && !m_open && !m_maps, "and ends well");
   printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0;
 }

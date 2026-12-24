@@ -68,6 +68,7 @@
 #define FLOG_PIC 0xB5                   /* u16 w, u16 h, u32 frame, f32 exposure [ms], f32 gain, f32 how much brightened, then w × h grey bytes */
 #define FLOG_CTL 0xB6                   /* u32s: a command to the ESP32's runtime (RT_CTL_) */
 #define FLOG_SET 0xB7                   /* text: a settings line to the ESP32 */
+#define FLOG_PIC_CAM 0xB9               /* u32 camera (1 to 15: dfb_flow --camera), then as FLOG_PIC */
 #define FLOG_MOUNT 0xB8                 /* 4 f32: the flow camera is mounted (1), its place [m] */
 
 typedef struct { uint8_t *d; uint32_t log, base, n; } flog_chunk;

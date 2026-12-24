@@ -425,6 +425,7 @@ int main(int argc, char **argv) {
   static char pw_said[400]; double pw_t = -1e9, pw_asked = -1e9, pw_next = 0; int pw_tries = 0;   /* the power monitor: its last answer, who wants it, and asks unanswered (an older firmware never answers "power": 6 and it stops) */
   static space_in SPACE;                   /* what a base on the ground knows of the space around it, for the Pi's program (space_in.h) */
   static flow_in FI; flow_in_init(&FI);   /* the downward camera's optical flow: dfb_flow's readings to the command port (flow_in.h) */
+  static cam_other CAMS[CAM_N];          /* the other cameras (dfb_flow --camera N) */
   static struct sockaddr_in cam_from;    /* where dfb_flow's readings come from: asked there for the flight log's pictures */
   int in_fd = 0; double lab_t = now_s() + 1; lk_win = now_s();
   for (;;) {
@@ -499,6 +500,10 @@ int main(int argc, char **argv) {
       was_on = FLOG.on;
       if (FLOG.on) pw_asked = t;
       if (cam_from.sin_port && cam_live_ask(&CAML, t, FLOG.on ? FLOG.pic_w : 0, FLOG.pic_hz, &cw, &chz) && (t - cam_t >= 1 || cw * 100 + chz != cam_was)) { char ask[32]; const int k = snprintf(ask, sizeof ask, "pic %d %d", cw, chz); cam_was = cw * 100 + chz; cam_t = t; sendto(udp, ask, (size_t)k, MSG_DONTWAIT, (struct sockaddr *)&cam_from, sizeof cam_from); }
+      for (int c = 1; c < CAM_N; c++) {
+        cam_other *o = &CAMS[c]; if (o->t <= 0 || t - o->t > 3 || (!CAML.all && !FLOG.on) || !cam_live_ask(&CAML, t, FLOG.on ? FLOG.pic_w : 0, FLOG.pic_hz, &cw, &chz) || (t - o->asked < 1 && cw * 100 + chz == o->was)) continue;
+        char ask[32]; const int k = snprintf(ask, sizeof ask, "pic %d %d", cw, chz); o->was = cw * 100 + chz; o->asked = t; sendto(udp, ask, (size_t)k, MSG_DONTWAIT, (struct sockaddr *)&o->from, sizeof o->from);
+      }
     }
     if (esl_up(&ESL) && t - pw_asked < 5 && t >= pw_next && pw_tries < 6) { pw_next = t + 0.5; setting_send(link, "power"); if (pw_t < 0) pw_tries++; }   /* (the ESP32's power monitor while someone asks) */
 
@@ -516,8 +521,16 @@ int main(int argc, char **argv) {
           uint16_t w0; memcpy(&w0, dg + 12, 2);
           if (FLOG.on && w0 == FLOG.pic_w && (pt >= log_next - 0.3 * each || log_next > pt + 2 * each)) { log_next = log_next + each > pt && log_next < pt + each ? log_next + each : pt + each; flog_put(&FLOG, FLOG_PIC, dg + 12, (uint32_t)n - 12, pt); }
           const float m4[4] = { FM.R[0], FM.R[1], FM.R[3], FM.R[4] };
-          if (FM.have && FI.rad_px > 0) cam_live_picture(&CAML, LAB.fd, (const uint8_t *)dg + 12, (uint32_t)n - 12, pt, t, FI.rad_px, FI.raw_w, FI.mirror, m4, FM.pos);
+          if (FM.have && FI.rad_px > 0) cam_live_picture(&CAML, LAB.fd, 0, (const uint8_t *)dg + 12, (uint32_t)n - 12, pt, t, FI.rad_px, FI.raw_w, FI.mirror, m4, FM.pos);
         }
+        continue;
+      }
+      if (k == 2 && n > 32 && !memcmp(dg, "pic", 3) && (uint8_t)dg[3] > 128 && (uint8_t)dg[3] < 128 + CAM_N) {   /* another camera's */
+        const uint32_t cam = (uint8_t)dg[3] - 128u; cam_other *o = &CAMS[cam]; double pt; memcpy(&pt, dg + 4, 8); if (!(pt <= t && pt > t - 1)) pt = t;
+        if (from.sin_addr.s_addr != o->from.sin_addr.s_addr || from.sin_port != o->from.sin_port) continue;
+        const double each = 1.0 / (FLOG.pic_hz > 0 ? FLOG.pic_hz : 1); uint16_t w0; memcpy(&w0, dg + 12, 2);
+        if (FLOG.on && w0 == FLOG.pic_w && (pt >= o->log_next - 0.3 * each || o->log_next > pt + 2 * each)) { o->log_next = o->log_next + each > pt && o->log_next < pt + each ? o->log_next + each : pt + each; memcpy(dg + 8, &cam, 4); flog_put(&FLOG, FLOG_PIC_CAM, dg + 8, (uint32_t)n - 8, pt); }
+        static const float none[4]; cam_live_picture(&CAML, LAB.fd, (int)cam, (const uint8_t *)dg + 12, (uint32_t)n - 12, pt, t, o->rad, o->raw_w, o->mirror, none, none);
         continue;
       }
       have += (int)n; buf[have] = 0;
@@ -525,6 +538,7 @@ int main(int argc, char **argv) {
       char *s = buf, *nl;
       while ((nl = memchr(s, '\n', (size_t)(buf + have - s)))) {      /* one command per line */
         *nl = 0; if (nl > s && nl[-1] == '\r') nl[-1] = 0;
+        if (k == 2 && !strncmp(s, "cam ", 4) && cam_other_line(CAMS, s, &from, t)) { s = nl + 1; continue; }
         if (k == 2 && flow_in_reading(&FI, s, t)) {
           cam_from = from; FLOG.cam_t = t;
           if (FLOG.on) {

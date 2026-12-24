@@ -16,7 +16,9 @@
  *                             leaves out at the end is unseen
  *   body R H IX IY IZ IH LOOK the drone: how far from its middle nothing may be [m], half its height with that [m], and which
  *                             of its program's show values are its x, y, z [m] and its heading [deg, + right]. LOOK
- *                             (may be left out): 1 when its camera looks ahead: it sees where its nose points
+ *                             (may be left out): which way its cameras look, level: a bit for each of NEAR_DIRS directions,
+ *                             1 ahead, 2 the next to the left ... (1: one camera, ahead; 257: one behind too). 0: none does:
+ *                             it finds its way only where it was seen free, which is where it has been
  *   goal X Y | goal none      where it is to go [m]
  *   off                       no more of it: the map is gone
  */

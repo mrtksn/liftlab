@@ -25,7 +25,8 @@ Edge), to the file you choose; elsewhere a download. **Open a log…** reads a z
 | `knobs.csv` | every knob, a row when one changes |
 | `flow-camera.csv`, `rangefinder.csv`, `power.csv` | each reading |
 | `messages.txt` | log lines, messages, commands |
-| `camera/*.png`, `camera.csv` | the pictures, and each one's time and exposure |
+| `camera/*.png`, `camera.csv` | the downward camera's pictures, and each one's time and exposure |
+| `camera-1/*.png`, `camera-1.csv`, … | the same of the Pi's other cameras, each by its number |
 | `program.json` | the program that flew (the FC lab opens it) |
 | `log.json` | about the log |
 | `flight.liftlog` | the records as the Pi wrote them: what LiftLab reads back |
@@ -35,7 +36,7 @@ Times are in seconds from the log's start, as the Pi heard each thing.
 ## Replay
 
 **Replay** plays a log in the simulator, with the bar over the view to pause and jump. It disconnects from the drone first.
-With **Navigation** on, the log's pictures are mapped as they would have been in flight ([the live map](map-navigation.md#the-live-map)).
+With **Navigation** on, the log's pictures (of all the Pi's cameras; a stream isn't in the log) are mapped as they would have been in flight ([the live map](map-navigation.md#the-live-map)).
 
 - **As it flew:** the 3D drone, airframe, gauges, charts, the Control tab and the camera's picture show the log; Surroundings stitches the floor from the pictures, as it does live.
   The attitude is reckoned as on the live link. The height is the rangefinder's, or the barometer's where that reads

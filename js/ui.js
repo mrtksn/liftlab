@@ -249,7 +249,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
         b.append(el('div', { class: 'field' }, el('label', { for: lid, text: 'Lens' }), ls));
       }
       if (c.camera) b.append(slider(c, 'camFov'), el('div', { class: 'subgrid' }, slider(c, 'camW'), slider(c, 'camH'), slider(c, 'camFps')), slider(c, 'camTilt'), slider(c, 'camPan'),
-        el('p', { class: 'hint', text: 'It looks along the part\'s forward (+X) axis, turned by the angles above; the picture\'s top is the part\'s up. The view draws it at this resolution and frame rate (Settings → Onboard camera; ⇄ switches between cameras). A fisheye lens bends straight lines as the real one does and can see past 180°. Exposure and the video link\'s delay are not simulated.' }));
+        el('p', { class: 'hint', text: 'It looks along the part\'s forward (+X) axis, turned by the angles above; the picture\'s top is the part\'s up. The view draws it at this resolution and frame rate (Settings → Onboard camera; ⇄ switches between cameras). A fisheye lens bends straight lines as the real one does and can see past 180°. Exposure and the video link\'s delay are not simulated.' }), ...(only === 'part' ? [] : cameraSourceFields(c, () => edited(c, 'camera'), rerender)));
     }
   } else if (c.type === 'latch') {
     const held = descendants(c);
@@ -816,7 +816,7 @@ const SHOW_PRESETS = {
   Defaults: () => Object.fromEntries(LAYERS.map(L => [L.key, L.on])),
   All: () => Object.fromEntries(LAYERS.map(L => [L.key, true])),
   'Drone only': () => Object.fromEntries(LAYERS.map(L => [L.key, L.key === 'grid'])),
-  Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'onboard', 'day'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
+  Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'onboard', 'ground', 'day'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
 };
 // The layout, Phone or Full (ui-mode.js): each keeps its own choice of what the view draws.
 const showKey = () => SHOW_LS + (phoneMode() ? '-phone' : '');
@@ -983,7 +983,7 @@ function boot() {
     worldMotionFrame(dt);daySwitch();fleetScene(); updateOpticsPreview(); dayFrame(dt); renderer.render(scene, camera);
     // Project the leader with the same camera and world matrices as the rendered cable.
     if (typeof bench !== 'undefined' && bench.on) benchLeader();
-    onboardCamRender();
+    onboardCamRender(); groundFrame();
     flightPerf.record(rawDt, performance.now() - cpuStart, physicsMs, Math.max(0, fleet.time - simStart)); requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
