@@ -3,7 +3,7 @@
 // pointer shows the spot, how high the drone will be over it and the way it would take; a click sends it. The way it is
 // flying is drawn too, whoever sent it.
 const go = { on: false, spot: null, way: null, said: '', next: 0, at: null, run: null, lines: null };
-const goGone = () => droneOn() ? 'only the simulated drone flies to a spot' : flyToFits(brt.rt) ? '' : 'the program has no position hold with sticks';
+const goGone = () => live.on ? '' : droneOn() ? 'only the simulated drone flies to a spot' : flyToFits(brt.rt) ? '' : 'the program has no position hold with sticks';
 function goSet(on) {
   go.on = !!on && !goGone(); go.spot = go.way = go.at = null; go.said = ''; vpEl.classList.toggle('going', go.on);
   if (!go.on) fleetClearHover();
@@ -33,6 +33,7 @@ function goSpot(e) {
 const goLong = (from, points) => points.reduce(([L, a], p) => [L + nrm(sub(p, a)), p], [0, from])[0];
 // The way it would take to a spot: { points, short, text }
 function goLook(spot) {
+  if (liveGoes()) return { points: [spot], short: 0, text: `Go here · ${goLong(S.p, [spot]).toFixed(1)} m` };   // (the drone finds the way itself: live-map.js)
   const stands = flyToLost() !== '', from = stands ? [S.p[0], S.p[1], goHeight(Math.max(routeRadius() + ROUTE_MAP.ways[0].allow, flyBand(brt.rt).low))] : S.p;
   const w = S.crashed ? 'It has crashed: Reset starts it again.' : flyWay(from, spot); if (typeof w === 'string') return { points: [], short: 0, text: w };
   const points = [...(stands ? [from] : []), ...(w ? w.points : [spot])], short = w ? w.aside : 0, far = goLong(S.p, points).toFixed(1) + ' m';
@@ -50,7 +51,7 @@ function goClick(e) {
 function goDraw(name, from, points, live) {
   const V = go.lines ||= {}, G = V[name] ||= (() => {
     const mat = new THREE.MeshBasicMaterial({ transparent: true, opacity: live ? 0.95 : 0.5, depthTest: false, depthWrite: false }), make = geo => { const m = new THREE.InstancedMesh(geo, mat, 64); m.renderOrder = 23; m.frustumCulled = false; m.userData.noPick = true; m.raycast = () => {}; return m; };
-    const g = new THREE.Group(); g.add(make(new THREE.CylinderGeometry(1, 1, 1, 8).rotateX(Math.PI / 2)), make(new THREE.SphereGeometry(1, 12, 8)), new THREE.Mesh(new THREE.TorusGeometry(1, 0.08, 6, 40), mat)); g.children[2].renderOrder = 23; g.children[2].raycast = () => {}; scene.add(g); return g;
+    const g = new THREE.Group(); g.add(make(new THREE.CylinderGeometry(1, 1, 1, 8).rotateX(Math.PI / 2)), make(new THREE.SphereGeometry(1, 12, 8)), new THREE.Mesh(new THREE.TorusGeometry(1, 0.08, 6, 40), mat)); g.children[2].renderOrder = 23; g.children[2].raycast = () => {}; g.userData.aid = true; scene.add(g); return g;
   })();
   G.visible = !!points?.length; if (!G.visible) return;
   const [rods, dots, ring] = G.children, all = [from, ...points].slice(0, 62), M = new THREE.Matrix4(), q = new THREE.Quaternion(), z = new THREE.Vector3(0, 0, 1); rods.material.color.copy(colorOf('--mark'));
@@ -68,7 +69,7 @@ function goDraw(name, from, points, live) {
 function goScene(point) {
   if (go.on && (goGone() || editMode || worldTabOn())) goSet(false);
   const d = fleet.selected, run = d && d === fleet.active && view.target && !editMode && !worldTabOn() ? d.routeRun : null;
-  goDraw('run', S.p, run ? run.points.slice(run.index).map(p => p.p) : null, true);
+  goDraw('run', S.p, run ? run.points.slice(run.index).map(p => p.p) : liveWay(), true);
   if (go.run && !d?.routeRun && !d?.goNext && go.run === d && d.routeMessage) { const ok = /^Spot reached/.test(d.routeMessage); if (!/^(Started again|You took over|Holding here|Landing)/.test(d.routeMessage)) pressNote('Go to', d.routeMessage, ok ? 'good' : 'warn', false); }
   go.run = d?.goNext || d?.routeRun?.what === 'Spot' ? d : null;
   const tip = $('#droneHover');

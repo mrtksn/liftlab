@@ -32,8 +32,9 @@
         {"id": "gotoBtn", "act": "goto", "at": "bc", "x": -15, "y": 44, "w": 84, "h": 28},
         {"id": "homeBtn", "act": "home", "at": "bc", "x": 65, "y": 44, "w": 64, "h": 28},
         {"id": "pokeBtn", "act": "poke", "at": "bc", "x": 135, "y": 44, "w": 64, "h": 28},
-        {"id": "recBtn", "act": "record", "at": "bc", "x": -42, "y": 12, "w": 84, "h": 26},
-        {"id": "replayBtn", "act": "replay", "at": "bc", "x": 45, "y": 12, "w": 78, "h": 26}
+        {"id": "navBtn", "act": "navigate", "at": "bc", "x": -87, "y": 12, "w": 104, "h": 26},
+        {"id": "recBtn", "act": "record", "at": "bc", "x": 13, "y": 12, "w": 84, "h": 26},
+        {"id": "replayBtn", "act": "replay", "at": "bc", "x": 100, "y": 12, "w": 78, "h": 26}
       ],
       "phone": [
         {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
@@ -84,7 +85,8 @@
         {"id": "flyBtn", "act": "fly", "at": "bc", "x": 55, "y": 46, "w": 104, "h": 40, "confirm": "drone"},
         {"id": "holdBtn", "act": "hold", "at": "bc", "x": -80, "y": 12, "w": 104, "h": 28},
         {"id": "gotoBtn", "act": "goto", "at": "bc", "x": 20, "y": 12, "w": 84, "h": 28},
-        {"id": "homeBtn", "act": "home", "at": "bc", "x": 100, "y": 12, "w": 64, "h": 28}
+        {"id": "homeBtn", "act": "home", "at": "bc", "x": 100, "y": 12, "w": 64, "h": 28},
+        {"id": "navBtn", "act": "navigate", "at": "bc", "x": 0, "y": 92, "w": 104, "h": 28}
       ],
       "phone": [
         {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
@@ -228,7 +230,7 @@
       "keys": {"up": "KeyW", "down": "KeyS", "left": "KeyA", "right": "KeyD", "fwd": "ArrowUp", "back": "ArrowDown", "yawL": "ArrowLeft", "yawR": "ArrowRight"}
     }
   },
-  "keys": {"hold": "Space", "goto": "KeyT", "home": "KeyH", "poke": "KeyP", "latch": "KeyG", "level:gentle": "Digit1", "level:normal": "Digit2", "level:sport": "Digit3", "pause": "KeyK", "reset": "KeyR", "chase": "KeyC", "torque": "KeyQ", "sound": "KeyM", "proj": "KeyO", "nextview": "KeyV", "edit": "KeyE"},
+  "keys": {"hold": "Space", "goto": "KeyT", "navigate": "KeyN", "home": "KeyH", "poke": "KeyP", "latch": "KeyG", "level:gentle": "Digit1", "level:normal": "Digit2", "level:sport": "Digit3", "pause": "KeyK", "reset": "KeyR", "chase": "KeyC", "torque": "KeyQ", "sound": "KeyM", "proj": "KeyO", "nextview": "KeyV", "edit": "KeyE"},
   "colors": [
     {"name": "Black", "value": "accent"},
     {"name": "Green", "value": "good"},

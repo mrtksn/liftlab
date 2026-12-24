@@ -14,8 +14,9 @@
  *                             OX, OY [cells]. DATA: runs, one or two of [A-Za-z0-9-_] each: the first's 6 bits: 2 the
  *                             cell, 4 how many less one; 15: the next one's 6 bits more. Rows along x, y after y. What it
  *                             leaves out at the end is unseen
- *   body R H IX IY IZ IH      the drone: how far from its middle nothing may be [m], half its height with that [m], and which
- *                             of its program's show values are its x, y, z [m] and its heading [deg, + right]
+ *   body R H IX IY IZ IH LOOK the drone: how far from its middle nothing may be [m], half its height with that [m], and which
+ *                             of its program's show values are its x, y, z [m] and its heading [deg, + right]. LOOK
+ *                             (may be left out): 1 when its camera looks ahead: it sees where its nose points
  *   goal X Y | goal none      where it is to go [m]
  *   off                       no more of it: the map is gone
  */
@@ -32,7 +33,7 @@ enum { NEAR_UNSEEN, NEAR_FREE, NEAR_SOLID, NEAR_LIKELY };
 typedef struct { int k, ox, oy, have; double t; uint8_t c[NEAR_N * NEAR_N]; } near_layer;
 typedef struct {
   float cell; near_layer L[NEAR_L]; double t; uint32_t lines, bad;      /* t: the last line's */
-  float r, h; int show[4];
+  float r, h; int show[4], look;
   float gx, gy; int goal;
   /* the slice it flies in, worked out when the map, its place in it or the goal changed */
   int ox, oy, k0, k1, dirty, planned; double plan_t; float px, py;
@@ -43,10 +44,10 @@ typedef struct {
 
 /* have: a map is there. free, solid: how far it can go in each direction until something solid or unseen is as near as it
  * may be, and until something solid is [m]; the first ahead, on to the left. nearest: the nearest solid thing at its height, from its
- * middle [m] (NEAR_FAR: none), nf, nl: which way that is. way: 0 no goal, 1 on its way, 2 there, 3 as near as it gets.
- * f, l: the direction to go now; left: how far it is still [m]. body: the line's R. */
-typedef struct { int have; float age, free[NEAR_DIRS], solid[NEAR_DIRS], nearest, nf, nl, body; int way; float f, l, left; } near_out;
-#define NEAR_FLOATS 41           /* as the program gets it (s.near, fc/rt_core.h RT_PI_S_NEAR): in this order, without `have` */
+ * middle [m] (NEAR_FAR: none), nf, nl: which way that is. way: 0 no goal, 1 on its way, 2 there, 3 as near as it gets, 4 at the
+ * edge of what has been seen, and the way goes on there. f, l: the direction to go now (3: where the goal is, 4: where to look); left: how far it is still [m]. body, look: the line's R and LOOK. */
+typedef struct { int have; float age, free[NEAR_DIRS], solid[NEAR_DIRS], nearest, nf, nl, body; int way; float f, l, left, look; } near_out;
+#define NEAR_FLOATS 42           /* as the program gets it (s.near, fc/rt_core.h RT_PI_S_NEAR): in this order, without `have` */
 
 void near_init(near_map *M);
 /* A line, without its "space ": 1 taken, 0 not one of these, −1 one of these but wrong. */

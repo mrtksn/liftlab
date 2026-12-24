@@ -100,7 +100,8 @@ function onboardRect(aspect) {
 function onboardHideAids(hide) {
   if (!hide) { for (const o of onboard.hidden) o.visible = true; onboard.hidden.length = 0; return; }
   const off = o => { if (o && o.visible) { o.visible = false; onboard.hidden.push(o); } };
-  off(worldFx); off(cogDot); off(modelRing);
+  off(worldFx); off(cogDot); off(modelRing); for (const o of scene.children) if (o.userData.aid) off(o);
+  if (typeof worldObjG !== 'undefined') worldObjG.traverse(o => { if (o.isLine) off(o); });   // (a walk's path in a surveyed room: no thing)
   if (typeof opticsPreview !== 'undefined') off(opticsPreview.group);
   drone.traverse(o => { if (o !== drone && (o.type === 'ArrowHelper' || o.isLine || o.userData.noPick)) off(o); });
 }

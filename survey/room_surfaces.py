@@ -20,17 +20,20 @@ import json
 from pathlib import Path
 import shutil
 import tempfile
+import threading
 
 import cv2
 import fast_simplification
 import numpy as np
 from numba import njit, prange
 from scipy import ndimage
+from scipy.spatial import cKDTree
 from skimage.measure import marching_cubes
 
 from ai_surfaces import F, W
 
 VERSION = "room-surfaces-v1"
+KERNELS = threading.RLock()      # numba's threads take one caller at a time: this and the live map (live_map.py) share them
 MAX_CELLS = 24_000_000
 MAX_TRIANGLES = 100_000          # what a LiftLab world object takes (part-geometry.js MESH_MAX_TRIANGLES)
 UNSEEN = (150, 150, 154)         # the colour of what nobody looked at
@@ -131,10 +134,17 @@ def _places(u, v, log_z, width):
     return np.stack([u/(REACH_PX*width), v/(REACH_PX*width), log_z/REACH_LOG], 1)
 
 
-def fit_depth(raw, camera, inverse, hold=None, fewest=40, focal=F/W):
-    """A photo's raw depth as depth in map units (0: not known), from its landmarks in camera coordinates.
+def _borne_out(uv, z, w):
+    """Which landmarks have two others near them in the picture at about their distance. One that has none is a false match."""
+    d, n = cKDTree(uv).query(uv, k=min(9, len(uv)))
+    return ((d[:, 1:] < .12*w) & (np.abs(np.log(z[n[:, 1:]]/z[:, None])) < .15)).sum(1) > 1
 
-    focal: the photo's, in its own widths. With `hold` every hold-th landmark is kept out of the fit and only its relative error returned: (before, after)."""
+
+def fit_depth(raw, camera, inverse, hold=None, fewest=40, focal=F/W, reach=None):
+    """A photo's raw depth as depth in map units (0: not known; with `reach`, less than 0: so far by the model alone), from its landmarks in camera coordinates.
+
+    focal: the photo's, in its own widths. reach: sure no further than this from a landmark [widths], less where the model
+    was off at that landmark: it is off around it too. With `hold` every hold-th landmark is kept out of the fit and only its relative error returned: (before, after)."""
     raw = raw.astype(float)
     h, w = raw.shape
     good = np.isfinite(raw) if inverse else np.isfinite(raw) & (raw > 1e-3) & (raw < 1e3)
@@ -145,6 +155,9 @@ def fit_depth(raw, camera, inverse, hold=None, fewest=40, focal=F/W):
     x, y = uv.astype(int).T
     keep = good[y, x]
     uv, z, value = uv[keep], z[keep], raw[y[keep], x[keep]]
+    if reach and len(z) >= fewest:
+        keep = _borne_out(uv, z, w)
+        uv, z, value = uv[keep], z[keep], value[keep]
     if len(z) < fewest:
         return None
     train = np.ones(len(z), bool)
@@ -170,7 +183,28 @@ def fit_depth(raw, camera, inverse, hold=None, fewest=40, focal=F/W):
     edge = cv2.dilate((slope > .05*384/w).astype("u1"), np.ones((3, 3)))
     depth[(edge > 0) | ~good | ~np.isfinite(depth)] = 0
     depth[[0, 1, -1, -2]] = depth[:, [0, 1, -1, -2]] = 0
+    if reach:
+        off, known = np.abs(bend(at)), np.zeros((h, w), bool)
+        for least, most, share in ((0, .1, 1.), (.1, .25, .6), (.25, np.inf, .35)):
+            here = (off >= least) & (off < most)
+            if here.any():
+                away = np.ones((h, w), "u1")
+                away[tuple(uv[here].astype(int).T[::-1])] = 0
+                known |= cv2.distanceTransform(away, cv2.DIST_L2, 3) < share*reach*w
+        depth[~known] *= -1
     return depth.astype("f")
+
+
+def rough_depth(raw, camera, focal, fewest=12):
+    """The whole picture's depth, by its scale and offset alone (inverse depth): not good enough for surfaces. None: too few landmarks."""
+    h, w = raw.shape
+    camera = camera[camera[:, 2] > 1e-6]
+    x, y = np.floor(camera[:, :2]/camera[:, 2:]*(focal*w) + [w/2, h/2]).astype(int).T
+    inside = (x >= 0) & (y >= 0) & (x < w) & (y < h)
+    if inside.sum() < fewest:
+        return None
+    whole = _whole(raw[y[inside], x[inside]].astype(float), camera[inside, 2], True)
+    return None if whole is None else np.exp(whole(raw.astype(float))).astype("f")
 
 
 def load_views(run, model, method, progress=lambda message: None):
@@ -255,8 +289,9 @@ def fuse(views, cell, reach, level=np.eye(3), progress=None):
     for i, view in enumerate(views):
         if progress and i % 40 == 0:
             progress(f"Surfaces · fusing the photos {i + 1}/{len(views)}")
-        _vote(field, weight, colour, painted, low, cell, view["depth"].astype(float), view["rgb"], level@view["eye"],
-              level@view["turn"], F*view["depth"].shape[1]/W, 2.5*cell, reach)
+        with KERNELS:
+            _vote(field, weight, colour, painted, low, cell, view["depth"].astype(float), view["rgb"], level@view["eye"],
+                  level@view["turn"], F*view["depth"].shape[1]/W, 2.5*cell, reach)
     return dict(field=field, weight=weight, colour=colour, painted=painted, origin=low, cell=cell)
 
 

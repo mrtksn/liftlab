@@ -16,7 +16,7 @@ static void line(char *o, int cm, int k, int ox, int oy, const uint8_t *c) {
 int main(void) {
   static uint8_t c[NEAR_N * NEAR_N]; static char s[6000]; near_out O; near_init(&M);
   near_step(&M, 0, 0, 1, 1, 0, 0, &O); CHECK(!O.have, "no map yet");
-  CHECK(near_line(&M, "floor 1 2 3", 0) == 0 && near_line(&M, "map 15 x", 0) == -1 && near_line(&M, "body 0.3 0.15 1 2 3 4", 0) == 1 && M.show[3] == 4, "lines told apart");
+  CHECK(near_line(&M, "floor 1 2 3", 0) == 0 && near_line(&M, "map 15 x", 0) == -1 && near_line(&M, "body 0.3 0.15 1 2 3 4 1", 0) == 1 && M.look == 1 && near_line(&M, "body 0.3 0.15 1 2 3 4", 0) == 1 && M.show[3] == 4 && !M.look, "lines told apart");
   /* a room 6 m by 6 m, a wall across it at x = 1.5 to 1.8 with a door 1.2 m wide at y = 1.2 to 2.4 */
   for (int j = 0; j < NEAR_N; j++) for (int i = 0; i < NEAR_N; i++) {
     const float x = (i - 24 + .5f) * .15f, y = (j - 24 + .5f) * .15f; const int edge = fabsf(x) > 3 || fabsf(y) > 3, wall = x > 1.5f && x < 1.8f && !(y > 1.2f && y < 2.4f);

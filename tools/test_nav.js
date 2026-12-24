@@ -8,10 +8,10 @@ for (const f of ['near-wasm.js', 'near.js']) vm.runInThisContext(fs.readFileSync
 let bad = 0; const CHECK = (ok, what) => { if (!ok) bad++; console.log((ok ? 'ok   ' : 'FAIL ') + what); };
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', N = 48, CELL = 0.15, BODY = 0.3;
 
-function flight(F, boxes, unseen = () => false) {
+function flight(F, boxes, unseen = () => false, look = 0) {
   const B = F.B, show = F.C.panel.pi.show, near = B.near = new NearMap(), at = n => show.indexOf(n);
   const W = { F, near, boxes, sending: true, least: 9, fastest: 0 };
-  near.line(`space body ${BODY} 0.12 ${at('mapX')} ${at('mapY')} ${at('aboveStart')} ${at('heading')}`, 0);
+  near.line(`space body ${BODY} 0.12 ${at('mapX')} ${at('mapY')} ${at('aboveStart')} ${at('heading')} ${look}`, 0);
   // (its own frame: as it knows its place, from where it lifted off)
   W.send = () => {
     const me = F.show(), p = B.drone.p, off = [p[0] - me.mapX, p[1] - me.mapY, p[2] - me.aboveStart], ox = Math.floor(me.mapX / CELL) - N / 2, oy = Math.floor(me.mapY / CELL) - N / 2;
@@ -52,6 +52,13 @@ for (const [name, make] of [['the default drone', flightBench], ['the toy drone 
 { const F = flightBench(), W = flight(F, ROOM, x => x > 0.6); W.goal(2, 0); F.run(8);
   CHECK(F.B.drone.p[0] < 0.75, `nobody has looked beyond 0.6 m: a goal there isn't flown to: ${at(F)}`);
   W.near.line('space goal none', F.B.drone.t); W.reset(); F.set({ pitch: 1 }); F.run(3); CHECK(F.B.drone.p[0] > 0.9 && W.fastest < 0.55, `with the stick it goes in, slowly: ${W.fastest.toFixed(2)} m/s`); }
+{ // a camera that looks ahead, 70° across: it has seen what was in front of its nose, up to the first thing there
+  const seen = new Set(), key = (x, y) => Math.round(x / CELL) + ',' + Math.round(y / CELL); let F = null, W = null;
+  const look = () => { const p = F.B.drone.p, yaw = -F.show().heading * Math.PI / 180; for (let a = -35; a <= 35; a += 1.5) for (let d = 0; d < 4; d += CELL / 2) { const x = p[0] + d * Math.cos(yaw + a * Math.PI / 180), y = p[1] + d * Math.sin(yaw + a * Math.PI / 180); seen.add(key(x, y)); if (W && W.boxes.some(b => x > b[0][0] && x < b[1][0] && y > b[0][1] && y < b[1][1])) break; } for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) seen.add(key(p[0] + i * CELL, p[1] + j * CELL)); };
+  F = flightBench(); const boxes = [...ROOM, wall(-1.2, -3, -1, 1)]; W = flight(F, boxes, (x, y) => { let n = 0; for (const a of [0, 1]) for (const b of [0, 1]) if (seen.has(key(x + a * CELL, y + b * CELL))) n++; return n < 1; }, 1);
+  const each = F.each; let next = 0; F.each = () => { if (F.B.drone.t >= next) { next = F.B.drone.t + 0.25; look(); } each(); };
+  F.run(1); W.reset(); W.goal(-2.2, -1.5); F.run(45); const p = F.B.drone.p;
+  CHECK(Math.hypot(p[0] + 2.2, p[1] + 1.5) < 0.3 && W.least > BODY - 0.1, `a camera that looks ahead, a goal behind it and behind a wall: it looks round and gets to ${at(F)}, never nearer than ${W.least.toFixed(2)} m: ${F.said().filter(x => /navigation/.test(x)).join(' | ')}`); }
 { const F = flightBench(), W = flight(F, ROOM); W.sending = false; F.set({ pitch: 1 }); F.run(3.2); F.set({ pitch: 0 }); F.run(1); const says = F.saidAny(/the map no longer comes/), words = F.said().filter(x => /navigation/.test(x)).join(' | '); W.reset(); F.set({ pitch: -1 }); F.run(3);
   CHECK(W.fastest < 0.45 && says, `the map stopped coming: ${W.fastest.toFixed(2)} m/s at most: ${words}`);
   F.run(14); CHECK(W.least > BODY - 0.1, `and still not into the wall it knew of: ${W.least.toFixed(2)} m`);

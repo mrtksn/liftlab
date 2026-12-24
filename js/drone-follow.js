@@ -77,8 +77,9 @@ function followFrame(dt) {
       S.crashed = null; $('#crash').hidden = true; trail.length = 0; trail.push(...follow.trail);
       Object.assign(follow, { on: true, drone: d }); dt = 1;
     }
-    const k = 1 - Math.exp(-dt / FOLLOW.tau), home = spawnAt || [0, 0, 0], to = [home[0] + F.x, home[1] + F.y, home[2] + F.h], side = S.q.reduce((n, x, i) => n + x * F.q[i], 0) < 0 ? -1 : 1;
-    S.q = qnorm(S.q.map((x, i) => x + (side * F.q[i] - x) * k)); S.p = follow.p = S.p.map((x, i) => x + (to[i] - x) * k);
+    const k = 1 - Math.exp(-dt / FOLLOW.tau), home = spawnAt || [0, 0, 0], at = [home[0] + F.x, home[1] + F.y, home[2] + F.h], Q = qmat(F.q), yaw = Math.atan2(Q[3], Q[0]), L = livePose(at, yaw), to = L ? L.p : at;   // (Navigation: where the map has it, live-map.js)
+    const half = L ? (L.yaw - yaw) / 2 : 0, q = L ? qmul([Math.cos(half), 0, 0, Math.sin(half)], F.q) : F.q, side = S.q.reduce((n, x, i) => n + x * q[i], 0) < 0 ? -1 : 1;
+    S.q = qnorm(S.q.map((x, i) => x + (side * q[i] - x) * k)); S.p = follow.p = S.p.map((x, i) => x + (to[i] - x) * k);
     S.v = [F.vx, F.vy, F.vh]; S.w = [0, 0, 0];
     actuators().forEach((c, j) => { const a = act.get(c.id), u = F.motors?.[j] || 0; if (a) { a.u = a.v = u; a.T = a.Tcmd = u * u * c.tmax; a.Omega = u * 900; } });
     for (const c of liveComps()) if (c.type === 'hang' && pend.has(c.id)) { const at = add(S.p, m3v(qmat(S.q), posNow(c))); Object.assign(pend.get(c.id), { p: [at[0], at[1], at[2] - c.length], v: [0, 0, 0] }); }

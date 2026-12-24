@@ -48,6 +48,11 @@ try{
  assert(real.marker[0]&&real.target.every((x,k)=>Math.abs(x-real.marker[1+k])<0.02),'the target marker is the spot it holds');
  assert(/the target, moving/.test(realSays.spot)&&/Target: roll/.test(realSays.horizon),JSON.stringify(realSays));
  await shot('real');
+ // with Navigation on it is shown where the map has it: here half a metre ahead of its own reckoning, turned by 0.3
+ const mapped=await page.evaluate(()=>{const yaw=()=>{const Q=qmat(S.q);return Math.atan2(Q[3],Q[0]);},F=follow.at,h=spawnAt||[0,0,0],own=[h[0]+F.x,h[1]+F.y,h[2]+F.h],was={on:live.on,held:live.held,shift:live.shift};
+  followFrame(5);const a={p:S.p.slice(),yaw:yaw()};Object.assign(live,{on:true,held:{yaw:0,away:[0,0,0]},shift:{at:own,to:[own[0]+0.5,own[1],own[2]],yaw:0.3}});followFrame(5);
+  const out={moved:sub(S.p,a.p),turned:yaw()-a.yaw};Object.assign(live,was);live.was.length=0;followFrame(5);out.back=Math.hypot(...sub(S.p,a.p));return out;});
+ console.log(JSON.stringify(mapped));assert(Math.abs(mapped.moved[0]-0.5)<0.01&&Math.abs(mapped.moved[1])<0.01&&Math.abs(mapped.turned-0.3)<0.01&&mapped.back<0.01,'the map puts the drone shown right: '+JSON.stringify(mapped));
  // the hold lost: the gauge says so and draws no drone on its spot; the target marker goes
  const lost=await page.evaluate(async()=>{const k=KEPT.at(-1),names=DL.rt.C.panel.pi.show,P=DL.rt.piTel,t=DL.rt.tel,at=32+P[9];P[at+names.indexOf('holdState')]=3;P[at+names.indexOf('forwardM')]=P[at+names.indexOf('leftM')]=0;DL.rt.piTelT=dlNow();const f=Float32Array.from(t);f[1]+=0.02;f[0]+=5;dlSample(f);renderGs(true);await new Promise(r=>setTimeout(r,60));return {badge:$('#gsSurroundings .w-badge').textContent,marker:spMarker.visible,spot:GS_UI.w.spot.el.querySelector('canvas').getAttribute('aria-label'),off:$('#gsSurroundings dd:nth-of-type(4)').textContent};});
  lost.spot=lost.spot.split(';')[0];

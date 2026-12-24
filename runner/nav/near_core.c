@@ -28,6 +28,8 @@ int near_line(near_map *M, const char *s, double t) {
   if ((a = word(s, "body"))) {
     const float r = number(&a, &ok), h = number(&a, &ok); float i[4]; for (int k = 0; k < 4; k++) i[k] = number(&a, &ok);
     if (!ok || !(r > 0) || r > 3 || !(h > 0) || h > 3) { M->bad++; return -1; }
+    while (*a == ' ') a++;
+    M->look = *a == '1';
     M->r = r; M->h = h; for (int k = 0; k < 4; k++) M->show[k] = (int)i[k];
     M->dirty = 1; return 1;
   }
@@ -71,7 +73,7 @@ static void slice(near_map *M, float x, float y, float z) {
     }
   }
   /* where it is, it can be */
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { uint8_t *f = &M->flat[(cy - M->oy + j) * NEAR_N + cx - M->ox + i]; if (*f == NEAR_UNSEEN) *f = NEAR_LIKELY; }
+  { uint8_t *f = &M->flat[(cy - M->oy) * NEAR_N + cx - M->ox]; if (*f == NEAR_UNSEEN) *f = NEAR_LIKELY; }
   /* how far each cell is from anything solid: over the grid and back (5, 7, 11: within 2 %) */
   const float q = M->cell / 5; float *d = M->d;
   for (int i = 0; i < CELLS; i++) d[i] = M->flat[i] == NEAR_SOLID ? 0 : 1e6f;
@@ -117,7 +119,9 @@ static int heap_take(near_map *M) {
   for (;;) { int k = 2 * i + 1; if (k >= M->heaps) break; if (k + 1 < M->heaps && M->cost[M->heap[k + 1]] < M->cost[M->heap[k]]) k++; if (M->cost[M->heap[k]] >= M->cost[c]) break; M->heap[i] = M->heap[k]; i = k; }
   M->heap[i] = (int16_t)c; return top;
 }
-/* The way to the goal over the free cells, or to where it gets nearest to it; then the farthest point on it that is straight ahead */
+/* The way to the goal, or to where it gets nearest to it. It goes through what nobody has seen too, as three times as far:
+ * it may well be free. But it is flown only as far as is known: up to there, to the farthest point that is straight ahead. */
+#define UNSEEN_COST 3.f
 static void plan(near_map *M, float x, float y) {
   const int start = cell_at(M, x, y); M->way = 0; if (!M->goal || start < 0) return;
   const float roomy = M->r + 2 * M->cell;
@@ -134,16 +138,31 @@ static void plan(near_map *M, float x, float y) {
     for (int m = 0; m < 8; m++) {
       static const int8_t di[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, dj[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
       const int a = i + di[m], b = j + dj[m], n = b * NEAR_N + a; if (a < 0 || b < 0 || a >= NEAR_N || b >= NEAR_N) continue;
-      if (M->flat[n] == NEAR_UNSEEN || M->flat[n] == NEAR_SOLID || (M->d[n] < M->r && !(M->d[c] < M->r && M->d[n] > M->d[c]))) continue;
-      const float near = M->d[n] < roomy ? 1 + 3 * (roomy - M->d[n]) / (2 * M->cell) : 1, cost = M->cost[c] + (m < 4 ? 1.f : 1.41421f) * near;
+      if (M->flat[n] == NEAR_SOLID || (M->d[n] < M->r && !(M->d[c] < M->r && M->d[n] > M->d[c]))) continue;
+      const float near = M->d[n] < roomy ? 1 + 3 * (roomy - M->d[n]) / (2 * M->cell) : 1, cost = M->cost[c] + (m < 4 ? 1.f : 1.41421f) * near * (M->flat[n] == NEAR_UNSEEN ? UNSEEN_COST : 1.f);
       if (cost < M->cost[n] - 1e-4f) { M->cost[n] = cost; M->from[n] = (int16_t)c; heap_put(M, n); }
     }
+  }
+  /* the last cell before the first unseen one on the way, and where the way goes from there */
+  int edge = -1, past = to;
+  for (int c = to; c != start && c >= 0; c = M->from[c]) if (M->flat[c] == NEAR_UNSEEN) edge = M->from[c];
+  if (edge >= 0) {
+    float all = root((gx - (float)(to % NEAR_N)) * (gx - (float)(to % NEAR_N)) + (gy - (float)(to / NEAR_N)) * (gy - (float)(to / NEAR_N)));
+    for (int c = to; c != edge && c >= 0; c = M->from[c]) { const int f = M->from[c]; all += (c - f == 1 || f - c == 1 || c - f == NEAR_N || f - c == NEAR_N) ? 1.f : 1.41421f; }
+    int c = to, n = 0; while (c != edge && c >= 0) { c = M->from[c]; n++; }
+    c = to; while (n > 3) { c = M->from[c]; n--; } past = c;
+    const float ax = ((float)(edge % NEAR_N + M->ox) + 0.5f) * M->cell, ay = ((float)(edge / NEAR_N + M->oy) + 0.5f) * M->cell, bx = ax - x, by = ay - y, near = root(bx * bx + by * by);
+    M->left = near + all * M->cell;
+    if (edge == start || near < M->cell || reach(M, x, y, bx / near, by / near, near, 0) < 0.5f * M->cell) {
+      M->way = 4; M->wx = ((float)(past % NEAR_N + M->ox) + 0.5f) * M->cell; M->wy = ((float)(past / NEAR_N + M->oy) + 0.5f) * M->cell; return;
+    }
+    to = edge;
   }
   const float tx = ((float)(to % NEAR_N + M->ox) + 0.5f) * M->cell, ty = ((float)(to / NEAR_N + M->oy) + 0.5f) * M->cell;
   const float ex = M->gx - x, ey = M->gy - y, off = root(ex * ex + ey * ey), rx = M->gx - tx, ry = M->gy - ty, rest = root(rx * rx + ry * ry);
   const int there = rest < M->cell && clear_way(M, x, y, M->gx, M->gy);
   if (there || off < M->cell) { M->way = off < M->cell * 0.7f ? 2 : 1; M->wx = M->gx; M->wy = M->gy; M->left = off; return; }
-  if (to == start || first - rest / M->cell < 1.0f) { M->way = 3; M->wx = x; M->wy = y; M->left = off; return; }
+  if (edge < 0 && (to == start || first - rest / M->cell < 1.0f)) { M->way = 3; M->wx = x; M->wy = y; M->left = off; return; }
   int c = to; float len = rest; M->wx = tx; M->wy = ty; int seen = 0;
   while (c != start && c >= 0) {
     const float ax = ((float)(c % NEAR_N + M->ox) + 0.5f) * M->cell, ay = ((float)(c / NEAR_N + M->oy) + 0.5f) * M->cell;
@@ -153,7 +172,7 @@ static void plan(near_map *M, float x, float y) {
     if (f == start && !seen) { M->wx = ax; M->wy = ay; }
     c = f;
   }
-  M->way = 1; M->left = len;
+  M->way = 1; if (edge < 0) M->left = len;
 }
 
 void near_step(near_map *M, float x, float y, float z, float c, float s, double t, near_out *O) {
@@ -161,7 +180,7 @@ void near_step(near_map *M, float x, float y, float z, float c, float s, double 
     { -1, 0 }, { -.9238795f, -.3826834f }, { -.7071068f, -.7071068f }, { -.3826834f, -.9238795f }, { 0, -1 }, { .3826834f, -.9238795f }, { .7071068f, -.7071068f }, { .9238795f, -.3826834f } };
   uint8_t *b = (uint8_t *)O; for (uint32_t i = 0; i < sizeof *O; i++) b[i] = 0;
   if (!M->lines) return;
-  O->have = 1; O->age = (float)(t - M->t); O->body = M->r;
+  O->have = 1; O->age = (float)(t - M->t); O->body = M->r; O->look = (float)M->look;
   const float mx = x - M->px, my = y - M->py;
   const int old = M->dirty || t - M->plan_t > 0.5 || mx * mx + my * my > 0.25f * M->cell * M->cell || down((z - M->h) / M->cell) != M->k0 || down((z + M->h) / M->cell) != M->k1;
   if (t < M->plan_t || !M->planned || (old && t - M->plan_t > 0.08)) {   /* (a few milliseconds on a Pi: not with every line) */
@@ -180,12 +199,12 @@ void near_step(near_map *M, float x, float y, float z, float c, float s, double 
   }
   O->nearest = best; if (best > 1e-3f && best < NEAR_FAR) { O->nf = (c * bx + s * by) / best; O->nl = (-s * bx + c * by) / best; }
   O->way = M->way; O->left = M->left;
-  if (M->way == 1) {
-    const float dx = M->wx - x, dy = M->wy - y, L = root(dx * dx + dy * dy);
+  if (M->way == 1 || M->way > 2) {
+    const float dx = (M->way == 3 ? M->gx : M->wx) - x, dy = (M->way == 3 ? M->gy : M->wy) - y, L = root(dx * dx + dy * dy);
     if (L > 1e-3f) { O->f = (c * dx + s * dy) / L; O->l = (-s * dx + c * dy) / L; }
   }
 }
 void near_floats(const near_out *O, float *o) {
   int k = 0; o[k++] = O->age; for (int i = 0; i < NEAR_DIRS; i++) o[k++] = O->free[i]; for (int i = 0; i < NEAR_DIRS; i++) o[k++] = O->solid[i];
-  o[k++] = O->nearest; o[k++] = O->nf; o[k++] = O->nl; o[k++] = O->body; o[k++] = (float)O->way; o[k++] = O->f; o[k++] = O->l; o[k++] = O->left;
+  o[k++] = O->nearest; o[k++] = O->nf; o[k++] = O->nl; o[k++] = O->body; o[k++] = (float)O->way; o[k++] = O->f; o[k++] = O->l; o[k++] = O->left; o[k++] = O->look;
 }

@@ -345,6 +345,7 @@ The Pi flies on its own map. A base (LiftLab on the Mac) has room for more, and 
 |---|---|
 | `space floor X Y Z …` | the floor's height at these places, up to 40 a line. Fills only what the drone doesn't know |
 | `space fix X Y Z SURE` | how far it is from where it thinks, in its map's axes, and one sigma [m]; Z 0: the height isn't said. Its map moves, and it flies back to the spot it holds at `fixPull` (0.15 m/s). Further than `fixMost` (1 m) isn't believed |
+| `space map\|body\|goal\|off …` | a light map of what is around it, and where to go: [the live map](map-navigation.md#the-live-map). `s.near` on every step |
 | `space` | what came so far |
 
 LiftLab (`js/space.js`) keeps the whole flight's floor in 10 cm squares and sends back what the drone forgot as it comes near it
@@ -352,7 +353,7 @@ again.
 
 It also stitches the floor from the downward camera's pictures and reads the drone's drift off it (`js/floor-match.js`):
 
-1. Over Wi-Fi the Pi sends small grey pictures while a page asks (80 × 60, 3 a second, 15 KB/s: `runner/pi/cam_live.h`). The tick
+1. Over Wi-Fi the Pi sends small grey pictures while a page asks (80 × 60, 3 a second, 15 KB/s; with Navigation 160 × 120, 4 a second, and the live map does this work: `runner/pi/cam_live.h`). The tick
    **Floor pictures** in Ground → Links turns them off.
 2. Each is laid flat on the floor, at the place, height, lean and heading the drone had when it was taken.
 3. It is compared with the floor stitched before, shifted up to 0.1 to 0.8 m (more the longer nothing matched) and turned up to 6°. Light and shade are taken out first.

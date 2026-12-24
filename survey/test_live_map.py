@@ -12,8 +12,8 @@ import numpy as np
 from scipy.ndimage import map_coordinates
 
 import live_map
-from live_map import ACROSS, FREE, LIKELY, SOLID, LiveMap
-from live_track import Lens, Tracker, adjust, turned, went
+from live_map import ACROSS, FREE, LIKELY, N, SOLID, Blocks, LiveMap
+from live_track import ODD, Keyframe, Lens, Tracker, adjust, turned, went
 
 ROOM = np.array([[-2., -1.5, 0.], [2.2, 1.7, 2.4]])
 BOX = np.array([[.6, -.4, 0.], [1.2, .5, .7]])           # something to fly round
@@ -162,6 +162,20 @@ class LiveMapTest(unittest.TestCase):
 
 
 class TrackTest(unittest.TestCase):
+    def test_what_only_the_depth_model_says(self):
+        """Depth without a landmark near it (less than 0): a near thing is solid, but nothing is free for it."""
+        def cells(depth, far):
+            B = Blocks(.08, 4., 12., .4, 1.2, 1.3)
+            for _ in range(4):
+                B.vote(np.full((60, 80), depth, "f"), np.zeros((60, 80, 3), "u1"), np.array([.04, .04, .04]), np.eye(3), .5*80)
+            b, at = (0, 0, int(far//.08)//N), int(far//.08) % N
+            return (B.field[B.where[b]][0, 0, at], B.weight[B.where[b]][0, 0, at]) if b in B.where else (1., 0.)
+        self.assertLess(cells(-.9, 1.)[0], .5)                 # behind the surface: in it
+        self.assertGreater(cells(-.9, 1.)[1], 1)
+        self.assertEqual(cells(-.9, .4)[1], 0)                 # before it: says nothing
+        self.assertGreater(cells(.9, .4)[1], 1)                # (with a landmark: free)
+        self.assertEqual(cells(-2., 2.1)[1], 0)                # farther off: nothing at all
+
     def test_lenses(self):
         at = np.random.default_rng(0).uniform([20, 20], [300, 220], (200, 2))
         for lens in (LENS, Lens.seen(320, 240, .0051), Lens.seen(320, 240, .0032)):
@@ -180,6 +194,36 @@ class TrackTest(unittest.TestCase):
         for sure in (True, False, True):
             T.look(0, np.zeros((240, 320), "u1"), LENS, dict(eye=np.zeros(3), sure=sure))
         self.assertEqual(T.leg, 1)
+
+    def test_turning_on_the_spot(self):
+        """All round and back without going anywhere: two looks say nothing of how far a thing is, and it still knows where it is."""
+        depth, off, states = Known(), [], []
+        map_ = LiveMap((0, 0, 1), depth=depth, threaded=False)
+        v, u = np.mgrid[:240, :320]
+        flat, _ = LENS.flat(np.stack([u.ravel() + .5, v.ravel() + .5], 1))
+        rays = np.concatenate([flat, np.ones((len(flat), 1))], 1)
+        for n in range(70):
+            side, yaw = min(n, 12)*.04, max(0, n - 12)*np.radians(8)
+            eye, turn = np.array([-.6, side - .3, 1.2]), camera(yaw, np.radians(15))
+            depth.pose = turn, eye
+            grey = look(turn, eye, rays)[0].reshape(240, 320).clip(0, 255).astype("u1")
+            drift = camera(yaw*1.04, np.radians(15))                      # (its own heading is 18° off by the end)
+            r = map_.see(n*.25, grey, LENS, dict(turn=drift, eye=eye - [-.6, -.3, 1.2], range=look(turn, eye, np.array([[0., 0, 1]]))[1][0]))
+            states.append(r["state"])
+            if "turn" in r and n > 12:
+                off.append(np.degrees(np.linalg.norm(cv2.Rodrigues(r["turn"].T@turn)[0])))
+        self.assertGreater(states[13:].count("tracking"), 50)
+        self.assertLess(max(off), 5)
+
+    def test_another_place_that_looks_alike(self):
+        T, none = Tracker(), np.empty(0, int)
+        T.keyframes = [Keyframe(n, n*.3, np.eye(3), np.array([.1*n, 0, 1]), np.empty((0, 2)), np.empty((0, 128)), none, {}) for n in range(31)]
+        here = T.keyframes[-1].eye
+        self.assertLess(T.strays(0, 30, turned([0, 0, np.radians(6)]), here + [.1, .15, 0]), ODD)      # drifted
+        self.assertGreater(T.strays(0, 30, turned([0, 0, np.radians(25)]), here), ODD)                 # turned round by a carpet
+        self.assertGreater(T.strays(25, 30, np.eye(3), here + [.7, 0, 0]), ODD)
+        T.keyframes[20].leapt = True                                                                   # (its way there isn't known)
+        self.assertLess(T.strays(0, 30, np.eye(3), here + [2, 1, 0]), ODD)
 
     def test_put_right_together(self):
         rng = np.random.default_rng(1)

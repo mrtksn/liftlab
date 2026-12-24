@@ -31,6 +31,7 @@ WINDOW, AROUND = 7, 8       # keyframes put right together, and how many more ho
 SIGMA_UP = np.radians(3.)   # the attitude's tilt
 SIGMA_TURN = np.radians(.8), .06      # its turn between two pictures: so much, and so much of the turn itself
 SIGMA_WAY = .015, .07       # the drone's own way between two pictures [m], and so much of the way itself
+SIGMA_RISE = .03, .5        # and how far it rose on it (way_sigma)
 ASTRAY = np.radians(2.5), .1, .25, .5     # a place turned more than this, and this share of the turn, away from what the drone says is no
                             # place (what moves along with the camera says it stands still); nor one so far off [m], and this share of the way
 RECENT, ACTIVE, OLD = 6, 12, 16   # keyframes: a landmark two of them saw is looked for so long; any one; and those of two are kept so long
@@ -38,6 +39,9 @@ EARLY = 30                  # keyframes: until then the whole map is resized
 APART = 25                  # keyframes a piece of its own gets to be joined to the rest; then the map begins again with it
 LOOP = 25                   # old landmarks agreeing on a place: it has been here before
 RECALL = 6                  # earlier pictures asked at a time, for a place it has seen
+ODD = 5.                    # a place it has been before that is this many sigmas from where the way there leads is another one
+LEND = 6                    # landmarks a depth picture lends to a place without any
+SPOT = .03                  # it has turned on the spot: moved no more than this, of how far the things in sight are
 MOST = 1500                 # landmarks put right at a time
 
 
@@ -50,9 +54,9 @@ class Lens:
         self.maps = {}
 
     @classmethod
-    def seen(cls, width, height, rad):
+    def seen(cls, width, height, rad, plain=False):
         """All that is known is the angle of a pixel at the middle [rad]: under about 70° across a lens is a plain one."""
-        return cls(width, height, 1/rad, k=None if width*rad < PLAIN else -.04)
+        return cls(width, height, 1/rad, k=None if plain or width*rad < PLAIN else -.04)
 
     def flat(self, pixels):
         """Pixels as places on a flat picture (x/z, y/z), and which are near enough the middle to have one."""
@@ -89,6 +93,13 @@ def went(a, b):
     if a.get("eye") is None or b.get("eye") is None or a.get("sure") is False or b.get("sure") is False or a.get("leg") != b.get("leg"):
         return None
     return b["eye"] - a["eye"]
+
+
+def way_sigma(way):
+    """How far off the drone's own way may be, along each axis [m]. Its height is the least sure: it tells it from what is under it,
+    and takes a surface that rises slowly for itself sinking."""
+    wide = SIGMA_WAY[0] + SIGMA_WAY[1]*np.linalg.norm(way)
+    return np.array([wide, wide, SIGMA_RISE[0] + SIGMA_RISE[1]*abs(way[2])])
 
 
 def features(grey):
@@ -336,6 +347,8 @@ class Tracker:
         self.looks = np.empty(0, int)                  # how many keyframes have seen each landmark
         self.fresh = np.empty(0, int)                  # and the last that did
         self.home = np.empty(0, int)                   # and the first: it moves along when the path is straightened
+        self.borne = np.empty(0, bool)                 # a third keyframe has something like it there too
+        self.lent = np.empty(0, bool)                  # laid by the depth picture alone (lend)
         self.moved = 0                                 # how often that was
         self.metres = False                            # whether its size is known
         self.first = None
@@ -487,7 +500,7 @@ class Tracker:
                 want, loose = w, SIGMA_TURN[0] + SIGMA_TURN[1]*np.linalg.norm(turn_of(own["turn"].T@prior["turn"]))
             way = went(own, prior)
             if self.metres and way is not None:
-                there, wide = e, SIGMA_WAY[0] + SIGMA_WAY[1]*np.linalg.norm(way)
+                there, wide = e, way_sigma(way)
         for _ in range(8):
             p = (X - eye)@turn
             z = np.maximum(p[:, 2], 1e-3)
@@ -543,6 +556,8 @@ class Tracker:
             found = self.locate(flat, words, turn, eye, NARROW*wide, sure_turn=sure)
         if found is None and self.lost < 3:
             found = self.locate(flat, words, turn, eye, GATE*wide, sure_turn=sure)
+        if found is None and self.lost < 3 and sure:                     # (turning quickly, it doesn't say to the degree how far)
+            found = self.locate(flat, words, turn, eye, GATE*wide)
         if found is None and self.lost:
             found = self.locate(flat, words, turn, eye, None) or self.recall(flat, words, turn, eye)
             if found is not None:
@@ -655,6 +670,8 @@ class Tracker:
         self.looks = np.concatenate([self.looks, np.full(len(X), 2)])
         self.fresh = np.concatenate([self.fresh, np.full(len(X), number + 1)])
         self.home = np.concatenate([self.home, np.full(len(X), number + 1)])
+        self.borne = np.concatenate([self.borne, np.zeros(len(X), bool)])
+        self.lent = np.concatenate([self.lent, np.zeros(len(X), bool)])
         for k, (when, f, w, pr) in enumerate(((F["time"], F["flat"], F["words"], F["prior"]), (time, flat, words, prior))):
             mark = np.full(len(f), -1)
             mark[pairs[:, k]] = first + np.arange(len(X))
@@ -752,13 +769,15 @@ class Tracker:
     def discover(self, K):
         """New landmarks from what this keyframe and the ones that saw the same place have no landmark for."""
         shared = self.neighbours(K)
+        known = K.mark[K.mark >= 0]
+        deep = np.median(((self.points[known] - K.eye)@K.turn)[:, 2]) if len(known) else 0.
         others = sorted({k.number for k in self.keyframes[-6:-1]} | {n for n, _ in shared[:4]}, reverse=True)
         close = ERROR_PX/self.focal
         for other in (self.keyframes[n] for n in others):
             away = K.eye - other.eye
-            if np.linalg.norm(away) < 1e-6:
+            if np.linalg.norm(away) < max(1e-6, PARALLAX*deep):      # (so close together only what isn't there seems to be somewhere: right before the lens)
                 continue
-            i, j = np.flatnonzero(K.mark < 0), np.flatnonzero(other.mark < 0)
+            i, j = (np.flatnonzero((k.mark < 0) | self.lent[k.mark]) if len(self.lent) else np.flatnonzero(k.mark < 0) for k in (K, other))
             if len(i) < 2 or len(j) < 2:
                 continue
             a = np.concatenate([other.flat[j], np.ones((len(j), 1))], 1)@other.turn.T@K.turn
@@ -782,7 +801,52 @@ class Tracker:
             self.looks = np.concatenate([self.looks, np.full(len(X), 2)])
             self.fresh = np.concatenate([self.fresh, np.full(len(X), K.number)])
             self.home = np.concatenate([self.home, np.full(len(X), K.number)])
+            self.borne = np.concatenate([self.borne, self.borne_out(X, K.words[i], [self.keyframes[n] for n in others if n != other.number], 2*close)])
+            self.lent = np.concatenate([self.lent, np.zeros(len(X), bool)])
             K.mark[i], other.mark[j] = ids, ids
+
+    def borne_out(self, X, words, others, gate):
+        """Two looks along the same line agree on a point by chance, too: on a carpet, or on a thing that has just come into
+        the picture. Which of the points X a third keyframe has something like, where it should be."""
+        borne = np.zeros(len(X), bool)
+        for k in others:
+            p = (X - k.eye)@k.turn
+            there = p[:, :2]/np.maximum(p[:, 2:], 1e-3)
+            ask = np.flatnonzero(~borne & (p[:, 2] > .02) & (np.abs(there) < 3).all(1))
+            if len(ask) and len(k.flat):
+                borne[ask[pair_near(k.flat, k.words, there[ask], words[ask], gate, 1.)[:, 1]]] = True
+        return borne
+
+    def sure(self, marks):
+        """Which landmarks more than two keyframes agree on."""
+        return ((self.looks[marks] > 2) | self.borne[marks]) & ~self.lent[marks]
+
+    def spun(self, K, size):
+        """Whether the drone has turned on the spot since the keyframe before K. size: how far the things in sight are."""
+        if not 0 < K.number < len(self.keyframes) or self.keyframes[K.number] is not K:      # (the first; or the map has begun again)
+            return False
+        return np.linalg.norm(K.eye - self.keyframes[K.number - 1].eye) <= SPOT*size
+
+    def lend(self, K, deep):
+        """Landmarks from a picture's depth, where it has none of its own, when the drone has turned on the spot (spun): two looks
+        then say nothing of how far a thing is, and it would lose sight of all it knows. Nor does it matter much there: deep, how far
+        each of K's corners is (0: not known), may be rough. Two looks from apart replace them (discover)."""
+        cell = np.floor(K.flat/.16).astype(int)
+        known = {tuple(c) for c in cell[K.mark >= 0]}
+        f = np.array([i for i in np.flatnonzero((K.mark < 0) & (deep > 0)) if tuple(cell[i]) not in known], int)
+        if len(f):                                                     # (a few in each place)
+            _, place = np.unique(cell[f], axis=0, return_inverse=True)
+            order = np.argsort(place.ravel(), kind="stable")
+            rank = np.arange(len(f)) - np.searchsorted(place.ravel()[order], place.ravel()[order])
+            f = np.sort(f[order[rank < LEND]])
+        if not len(f):
+            return
+        X = K.eye + np.concatenate([K.flat[f], np.ones((len(f), 1))], 1)*deep[f, None]@K.turn.T
+        K.mark[f] = len(self.points) + np.arange(len(f))
+        self.points, self.words = np.concatenate([self.points, X]), np.concatenate([self.words, K.words[f]])
+        self.looks = np.concatenate([self.looks, np.ones(len(f), int)])
+        self.fresh, self.home = (np.concatenate([a, np.full(len(f), K.number)]) for a in (self.fresh, self.home))
+        self.borne, self.lent = np.concatenate([self.borne, np.zeros(len(f), bool)]), np.concatenate([self.lent, np.ones(len(f), bool)])
 
     def wake(self, marks):
         """Old landmarks are in use again: those that were seen along with these."""
@@ -814,12 +878,38 @@ class Tracker:
         mine = np.zeros(len(self.points), bool)
         mine[marks] = True
         A = max(self.keyframes[:-1], key=lambda k: mine[k.mark[k.mark >= 0]].sum())
+        if self.strays(A.number, K.number, turn, eye) > ODD:
+            return
         if np.linalg.norm(eye - K.eye) > .01 or np.linalg.norm(turn_of(K.turn.T@turn)) > np.radians(.5):
             self.straighten(A.number, K.number, turn, eye)
         free = K.mark[which] < 0                                          # (a corner with a new landmark keeps that)
         K.mark[which[free]] = marks[free]
         self.looks[marks[free]] += 1
         self.wake(marks)
+
+    def stiff(self, i, j):
+        """How far off the step from one keyframe to the next may be: its place [m], its heading [rad]."""
+        a, b = self.keyframes[i], self.keyframes[j]
+        far = np.linalg.norm(b.eye - a.eye)
+        if b.leapt:
+            return 5., np.radians(1.5)
+        if b.reckoned:
+            return .03 + .1*far + .03*(b.time - a.time), np.radians(1.5)
+        return .004 + .03*far, np.radians(.3) + .03*far
+
+    def strays(self, a, b, turn, eye):
+        """How much farther keyframe b would be moved, to (turn, eye), than the way from a to it can have strayed, in the
+        sigmas of its steps. Much looks alike (a carpet, a row of windows): what is too far is another place."""
+        K = self.keyframes[b]
+        steps = np.array([self.stiff(i, i + 1) for i in range(a, b)])
+        if not len(steps):
+            return 0.
+        eyes = np.array([k.eye for k in self.keyframes[a:b]])
+        bends = steps[:, 1]
+        side = np.sqrt(((bends*np.linalg.norm(eyes - K.eye, axis=1))**2).sum() + (steps[:, 0]**2).sum() + .05**2)
+        R = turn@K.turn.T
+        bend = abs(np.arctan2(R[1, 0] - R[0, 1], R[0, 0] + R[1, 1]))
+        return max(bend/np.sqrt((bends**2).sum() + .02**2), np.linalg.norm(eye - K.eye)/side)
 
     def straighten(self, a, b, turn, eye):
         """The path put right with keyframe b at (turn, eye), as a's landmarks have it: heading and place of every keyframe,
@@ -834,12 +924,7 @@ class Tracker:
         for _ in range(4):
             rows, cols, vals, rhs = [], [], [], []
             for m, (i, j, way, bend, loop) in enumerate(steps):
-                far = np.linalg.norm(way)
-                s, w = (.02, np.radians(.7)) if loop else (.004 + .03*far, np.radians(.3) + .03*far)
-                if not loop and self.keyframes[j].reckoned:
-                    s, w = .03 + .1*far + .03*(self.keyframes[j].time - self.keyframes[i].time), np.radians(1.5)
-                    if self.keyframes[j].leapt:
-                        s = 5.
+                s, w = (.02, np.radians(.7)) if loop else self.stiff(i, j)
                 c, q = np.cos(yaw[i]), np.sin(yaw[i])
                 go = np.array([c*way[0] - q*way[1], q*way[0] + c*way[1], way[2]])
                 rhs += [*(-(place[j] - place[i] - go)/s), -(yaw[j] - yaw[i] - bend)/w]
@@ -912,7 +997,7 @@ class Tracker:
             if way is None and b.leapt:                              # (a piece of its own stays where it was put)
                 moves.append((c - 1, c, b.eye - a.eye, .05))
             elif self.metres and way is not None and b.time - a.time < 3:
-                moves.append((c - 1, c, way, SIGMA_WAY[0] + SIGMA_WAY[1]*np.linalg.norm(way)))
+                moves.append((c - 1, c, way, way_sigma(way)))
         for c, k in enumerate(cams):
             r = k.prior.get("range")
             if self.metres and r:
@@ -942,7 +1027,7 @@ class Tracker:
         label = np.where(keep, np.cumsum(keep) - 1, -1)
         for k in self.keyframes:
             k.mark = np.where(k.mark >= 0, label[k.mark], -1)
-        self.points, self.words, self.looks, self.fresh, self.home = (a[keep] for a in (self.points, self.words, self.looks, self.fresh, self.home))
+        self.points, self.words, self.looks, self.fresh, self.home, self.borne, self.lent = (a[keep] for a in (self.points, self.words, self.looks, self.fresh, self.home, self.borne, self.lent))
 
     # Its size -----------------------------------------------------------------------------------------------------
     def around_beam(self, K):
@@ -970,9 +1055,15 @@ class Tracker:
                 ratios.append(k.prior["range"]/np.median((self.points[which] - k.eye)@(k.turn@self.axis)))
         own, seen = [], []
         for a, b in zip(ks, ks[2:]):                                      # (two steps at a time: one is mostly noise)
-            step = went(a.prior, b.prior)
+            step, way = went(a.prior, b.prior), b.eye - a.eye
+            if step is not None and now >= EARLY:                                  # (over furniture its height is wrong: way_sigma)
+                step, way = step*[1, 1, 0], way*[1, 1, 0]
+            if step is None and a.prior.get("eye") is not None and b.prior.get("eye") is not None and b.time - a.time < 5:
+                step, way = (b.prior["eye"] - a.prior["eye"])*[0, 0, 1], way*[0, 0, 1]   # (how high it is it knows all the same)
+                if abs(step[2]) < .05:
+                    step = None
             if step is not None and not any(k.reckoned for k in self.keyframes[a.number + 1:b.number + 1]):
-                own.append(step); seen.append(b.eye - a.eye)
+                own.append(step); seen.append(way)
         way = np.linalg.norm(own, axis=1).sum() if own else 0
         if way > (.3 if self.metres else .1):
             by = (np.array(own)*seen).sum()/max((np.array(seen)**2).sum(), 1e-12)

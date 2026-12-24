@@ -119,7 +119,8 @@ function logReplayFrame(dt) {
     S.q = qnorm(eulerQuat({ roll: turn(P.roll), pitch: turn(P.pitch), yaw: turn(P.yaw) }));
   }
   const home = X.kept.home ||= spawnAt ? spawnAt.slice() : [0, 0, 0];
-  S.p = [home[0] + mix(P.x), home[1] + mix(P.y), home[2] + mix(P.h)]; S.v = span > 0 ? [(P.x[n] - P.x[k]) / span, (P.y[n] - P.y[k]) / span, (P.h[n] - P.h[k]) / span] : [0, 0, 0]; S.w = [0, 0, 0];
+  S.p = [home[0] + mix(P.x), home[1] + mix(P.y), home[2] + mix(P.h)]; const Q = qmat(S.q), yaw = Math.atan2(Q[3], Q[0]), at = livePose(S.p, yaw); if (at) { const d = (at.yaw - yaw) / 2; S.p = at.p; S.q = qmul([Math.cos(d), 0, 0, Math.sin(d)], S.q); }   // (Navigation: where the map has it, live-map.js)
+  S.v = span > 0 ? [(P.x[n] - P.x[k]) / span, (P.y[n] - P.y[k]) / span, (P.h[n] - P.h[k]) / span] : [0, 0, 0]; S.w = [0, 0, 0];
   const m = L.fc.v[k] ? logMotorU(E, L.fc.v[k]) : []; actuators().forEach((c, j) => { const a = act.get(c.id); if (a) { const x = m[j] || 0; a.u = a.v = x; a.T = a.Tcmd = x * x * c.tmax; a.Omega = x * 900; } });
   logPicture(); logFloor(L);
 }
@@ -157,7 +158,7 @@ function logReplayView() {
 // The floor stitched from its pictures, as it would have been live (space.js; nobody is told)
 function logFloor(L) {
   const X = logReplay, k = flAt(X.E.picT, X.t), p = L.pics[k]; if (!p || k === X.shown.floor) return; const was = X.shown.floorT; X.shown.floor = k;
-  if (was != null && p.t >= was && p.t - was < 0.9 / SPACE_PIC.hz) return; X.shown.floorT = p.t;
+  if (was != null && p.t >= was && p.t - was < 0.9 / spacePic().hz) return; X.shown.floorT = p.t;
   const M = X.E.camera ??= flCamera(L) || false, f = L.flow.v[Math.max(0, flAt(L.flow.t, p.t))], lens = f && f[13] > 0 ? f[13] : 0; if (!lens || !M) return;   // [rad] a pixel of the camera's 640 across
   spacePicture({ w: p.w, h: p.h, level: p.level, rad: [lens * 640 / p.w, lens * 640 / p.w], M, pos: L.mount ? L.mount.slice(1) : [0, 0, 0], grey: flPic(L, p) }, Math.round(p.t * 1000));
 }

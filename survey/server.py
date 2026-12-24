@@ -36,6 +36,7 @@ import pycolmap as sfm
 from localize import Locator
 import drone_fixes
 import floor_map
+import live_flight
 from calibration import corners, solve
 from reconstruct import atomic_json, build, recover_gaps
 import follow
@@ -144,6 +145,7 @@ class Survey:
         self.next_build = self.device["live_first_build"]
         self.live_sensors = default_sensor_settings(root)
         self.floor_maps = floor_map.Sessions()
+        self.flights = live_flight.Flights()     # the live map of the flight a page follows (live_flight.py)
         self.floor_ranges = deque(maxlen=256)
         self.operator_jobs = {}
         self.presets = HERE / "presets"
@@ -1017,6 +1019,13 @@ class Handler(BaseHTTPRequestHandler):
         # LiftLab's tokens and components, which the page shares (../css/ beside survey/, as on LiftLab's site).
         if path in ("/css/tokens.css", "/css/base.css", "/css/components.css"):
             return self.send((HERE.parent/"css"/path.removeprefix("/css/")).read_bytes(), "text/css")
+        if path == "/live/surfaces":
+            query = {k: v[0] for k, v in parse_qs(url.query).items()}
+            try:
+                flight = survey.flights.of(query.get("id"))
+                return self.send(flight.surfaces(int(query.get("since", 0)), int(query.get("age", -1))), "application/octet-stream")
+            except ValueError as exc:
+                return self.send(str(exc).encode(), "text/plain", 404)
         if path == "/surfaces-artifact":
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
             with survey.lock:
@@ -1230,11 +1239,15 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not self.local_host():
                 raise ValueError("Local dashboard required")
-            if self.headers.get("Content-Type") != "application/json":
-                raise ValueError("Expected JSON")
             if not self.origin_allowed():
                 raise ValueError("Local dashboard required")
             size = int(self.headers.get("Content-Length","0"))
+            if self.path == "/live/see" and self.headers.get("Content-Type") == "application/octet-stream":   # (a picture)
+                if not 0 < size <= 2_000_000:
+                    raise ValueError("Invalid picture")
+                return self.send(json.dumps(survey.flights.see(self.rfile.read(size)), separators=(",",":")).encode(), "application/json")
+            if self.headers.get("Content-Type") != "application/json":
+                raise ValueError("Expected JSON")
             limit = {"/operator":64_000_000,
                      "/save-preset":2_000_000}.get(self.path, 2048)
             if not 0 < size <= limit:
@@ -1246,6 +1259,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ("/save-preset", "/delete-preset"):
                 return self.send(json.dumps(change_preset(survey.presets, body, self.path == "/delete-preset")).encode(),
                                  "application/json")
+            if self.path in ("/live/start", "/live/stop"):
+                return self.send(json.dumps(getattr(survey.flights, self.path[6:])(body)).encode(), "application/json")
             result = survey.action(self.path.removeprefix("/"),body)
             self.send(json.dumps(result).encode(),"application/json")
         except (ValueError, OSError, KeyError) as exc:

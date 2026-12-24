@@ -46,6 +46,7 @@ Object.assign(VB_FN, {
   stop: { name: 'Stop motors', what: 'Every motor stops now, in flight too', group: 'drone', press: () => hdrStop() },
   speeds: { name: '⚙', word: 'Set how far the keys go', what: 'Sets how far Gentle, Normal and Sport go, for this design', group: 'level', gone: () => vbNoSticks(), press: () => pilotSpeedsOpen() },
   goto: { name: 'Go to', what: 'Click a spot in the 3D view: it flies there, round what is in the way. From the ground it takes off first', group: 'drone', gone: () => goGone(), on: () => go.on, press: () => goSet(!go.on) },
+  navigate: { name: 'Navigation', what: 'Maps the room from the camera as it flies, and keeps the drone off what is in the way. Room Survey on this computer makes the map', group: 'drone', on: () => live.on, press: () => liveSet(!live.on) },
   latch: { name: 'Latch', what: 'The chosen latch: drop what it holds, or grab what\'s in reach', group: 'drone', gone: () => latches().length ? '' : 'the design has no latch', press: () => cargoKey() },
   pause: { name: 'Run or pause', icon: () => VB_ICON[running ? 'pause' : 'play'], bare: true, what: 'Runs and pauses the simulation', group: 'sim', any: true, always: true, press: () => simToggle(),
     tip: () => (running ? 'Pause' : 'Run') , more: () => droneOn() ? 'The simulation is paused while connected: the 3D view, the battery tile, the Flight charts and Ground use the drone’s readings.' : '' },

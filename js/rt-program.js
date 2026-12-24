@@ -593,7 +593,7 @@ function rtGoals(panel, show, pi) {
   const at = k => { const x = v.get(panel.goals?.[k] ?? RT_GOALS[k]); return Number.isFinite(x) ? x : undefined; };
   const pair = (a, b) => a !== undefined && b !== undefined, G = {};
   const set = (k, x) => { if (x !== undefined) G[k] = x; };
-  set('hold', at('hold')); set('quality', at('quality')); set('range', at('range')); set('height', at('heightNow'));
+  set('hold', at('hold')); set('quality', at('quality')); set('range', at('range')); set('height', at('heightNow')); set('knows', at('sure'));
   const holds = G.hold === undefined || G.hold === 2;
   if (holds && pair(at('forward'), at('left'))) {
     G.place = { forward: at('forward'), left: at('left') };
@@ -649,17 +649,17 @@ function rtPiSig(panel, more = 0) {
   const fc = rec({ age: num, panic: num, running: num, gyro: V3, acc: V3, show: rec(Object.fromEntries(panel.show.map(n => [n, num]))) });
   const sensors = rec({ t: num, linkAge: num, panic: num, flow, range: opt(num), fc,
     ...(more ? { ...(spare ? { spare: arr(num, spare) } : {}), zoom: opt(num), fix: opt(rec({ x: num, y: num, z: num, sure: num })), tile: opt(rec({ x: num, y: num, z: num })) } : {}),
-    ...(more > 1 ? { near: opt(rec({ age: num, free: arr(num, 16), solid: arr(num, 16), nearest: num, nearF: num, nearL: num, body: num, way: num, goF: num, goL: num, left: num })) } : {}) });
+    ...(more > 1 ? { near: opt(rec({ age: num, free: arr(num, 16), solid: arr(num, 16), nearest: num, nearF: num, nearL: num, body: num, way: num, goF: num, goL: num, left: num, look: num })) } : {}) });
   const knobs = rec(Object.fromEntries(panel.knobs.map(k => [k.name, num])));
   const show = rec(Object.fromEntries(panel.pi.show.map(n => [n, num])));
   return { names: ['st', 's', 'knobs', 'dt'], args: [state(), sensors, knobs, num], ret: rec({ out: list(num, rtPiOutList(panel)), show, panic: num }) };
 }
-const RT_PI_S_BASE = 24, RT_PI_S_MORE = 11, RT_PI_S_NEAR = 42;   // (rt_core.h)
+const RT_PI_S_BASE = 24, RT_PI_S_MORE = 11, RT_PI_S_NEAR = 43;   // (rt_core.h)
 function rtPiSampleS(panel) {
   return { t: 1, linkAge: 0.05, panic: 0, flow: { rate: [0.01, -0.02], range: 0.6, quality: 0.9, offset: [0, 0, -0.02], age: 0.01, fresh: 1 }, range: 0.6,
            fc: { age: 0.01, panic: 0, running: 1, gyro: [0.001, -0.002, 0.0005], acc: [0.05, -0.03, 9.79], show: Object.fromEntries(panel.show.map(n => [n, 0])) },
            spare: new Array(RT_SHOW_MAX - panel.show.length).fill(0), zoom: 0.01, fix: null, tile: null,
-           near: { age: 0.2, free: new Array(16).fill(1.5), solid: new Array(16).fill(4), nearest: 1.8, nearF: 1, nearL: 0, body: 0.3, way: 0, goF: 0, goL: 0, left: 0 } };
+           near: { age: 0.2, free: new Array(16).fill(1.5), solid: new Array(16).fill(4), nearest: 1.8, nearF: 1, nearL: 0, body: 0.3, way: 0, goF: 0, goL: 0, left: 0, look: 0 } };
 }
 // What the Pi needs to run it (lab_tap.h 'g' to the Pi): its rate, and the knobs it sets: where each is among the
 // flight controller's knobs, its value while the Pi's program isn't running, its limits.
@@ -879,7 +879,7 @@ const RT_S_DOC = {
   tile: 'a piece of floor a base knows: on one step, else null', 'tile.x': 'm', 'tile.y': 'm', 'tile.z': 'm, its height', spare: 'nothing (room for more show values)',
   near: 'what is around it, by the base\'s live map (Navigation), or null without one', 'near.age': 's since the map last came', 'near.free': 'm it can go in 16 directions before something solid or unseen is too near: the first ahead, on to the left',
   'near.solid': 'm, the same for solid things only', 'near.nearest': 'm to the nearest solid thing at its height (4: none)', 'near.nearF': 'that way: forward part', 'near.nearL': 'and left part', 'near.body': 'm, how near to its middle nothing may be',
-  'near.way': '0 no goal, 1 on its way, 2 there, 3 as near as it gets', 'near.goF': 'the way to go now: forward part', 'near.goL': 'and left part', 'near.left': 'm still to go',
+  'near.way': '0 no goal, 1 on its way, 2 there, 3 as near as it gets', 'near.goF': 'the way to go now: forward part', 'near.goL': 'and left part', 'near.left': 'm still to go', 'near.look': '1: its camera looks ahead, it sees where its nose points',
   fc: 'the flight controller, from its telemetry', 'fc.age': 's since its telemetry', 'fc.panic': '1: its outputs held safe', 'fc.running': '1: its program runs',
   'fc.gyro': 'rad/s', 'fc.acc': 'm/s²', 'fc.show': 'the values tick shows, by name',
 };

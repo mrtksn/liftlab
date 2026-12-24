@@ -26,6 +26,67 @@ largest cell a whole room may have, `knobs` the program's names for its stick sp
 
 It knows only the map: not other drones, nor things the map doesn't have. Moving objects are where they were when the way was found.
 
+## The live map
+
+**Navigation** (N) on the 3D view, then take off. The room is mapped while the drone flies in it: its surfaces grow in the
+view, the red cells are what it keeps off at its height, and it stops before them. **Go to** then sends the drone itself: it
+finds the way by that map alone, also through parts nobody has seen yet, looking as it goes. The line at the top left says what
+it is at. It works for the simulated drone, the one connected and a flight log played.
+
+**Room Survey** must run on this computer: it makes the map. The flight program must know Navigation (LiftLab's flight program does).
+
+Three computers share the work:
+
+| | does | code |
+|---|---|---|
+| The drone (Pi) | sends small grey pictures (160 × 120, 4 a second) with its attitude, place and range; flies by the light map: the limits on its speed and the way to the goal, on every step | `runner/pi/cam_live.h`, `space_in.h`, `runner/nav/near_core.c`, the flight program's `nav` |
+| Room Survey | finds each picture's place by landmarks, lays its depth into surfaces, cuts the light map around the drone | `survey/live_flight.py`, `live_track.py`, `live_map.py` |
+| LiftLab | passes both on, draws the surfaces and where the drone is | `js/live-map.js`, `js/near.js` |
+
+**The light map**: 15 cm cells, 7.2 m across around the drone, in layers. Each cell is free, solid, likely free (nobody looked at it, what is under it is
+free) or unseen. A layer is a line of text of at most 500 bytes, sent when it changed and again every 2 s, so a lost one is no harm:
+
+| command | what |
+|---|---|
+| `space map CELL K OX OY DATA` | layer K, its first cell, its cells |
+| `space body R H IX IY IZ IH LOOK` | how much room the drone needs, which of its program's values say where it is, whether its camera looks ahead |
+| `space goal X Y`, `space goal none` | where to go |
+| `space off` | no more of it |
+
+**The drone's own reckoning drifts** (in the simulator up to a metre and 20° in a minute), and is never put right in flight: a jump would
+move everything it keeps off. The map and the goal come in the drone's own frame each time instead. In the view a real drone, or a
+log's, is shown where the map has it. While the map has lost its place, the drone goes on as its own page reckons it.
+
+**How it flies** (`nav`, tag Navigation in the program's tuning):
+
+- Towards a thing it goes no faster than lets it stop `navMargin` before it: `navDelay` until it answers, `navBrake` to brake. Along a wall it glides. Nearer than it may be, it backs off.
+- Where nobody has looked it goes at `navUnseen` at most by the sticks. To a goal it flies to the edge of what has been seen, waits until more is (`navWait`), and goes on.
+- A camera that looks ahead sees where the nose points: the nose turns to the way, and where there is none it looks once all round.
+- The base silent for `navKeep` (3 s): it keeps to the last map, at `navBlind`.
+
+The numbers of the page's part are `liveMap` in `defaults/settings.json`: the pictures' `width` and `hz`, `clear` around the drone, `tall`, how wide the
+simulated camera sees (`across`), how often the surfaces and the goal go out.
+
+**What it can't do**
+
+- The Pi's camera looks down. It sees a thing as high as the drone only from close by, so it maps floors and furniture, not the wall ahead. A camera tilted
+  forward does that. The simulated drone uses a camera of its design that looks ahead when it has one.
+- It needs something to see: a plain wall or a dark room has no landmarks. Then it goes by its own reckoning until it knows a place again.
+- 20 cm over a carpet, swinging, it doesn't find its place (the flight of 17 December).
+- What moves is where it was last seen.
+- Thin things (a cable, a lamp's foot, a chair's leg) are often missing. A 4 cm rod in front of a wall that looks the same is seen on some flights and not on others:
+  keep an eye on it, and a hand on the sticks.
+
+**How good it is** (24 December 2026), all of it in the simulator or from recordings. No real flight yet.
+
+- Room Survey's walk of 27 November with the drone's camera, its reckoning made up with a drift, six times: the path 14 cm off; the surfaces 6 cm off in the
+  middle, 72% of them within 10 cm of the finished ones; 89% of the room found.
+- The Salon with a simulated camera looking ahead, eight flights of a minute to spots picked by chance: no crash, the nearest thing 21 to 39 cm from the drone's middle.
+  Within a metre of the drone the light map missed 2% of what is solid, and 7% of what it called solid is not.
+- In the three rounds before the last changes, 20 such flights, four crashed, three of them into that rod. Eight without a crash don't mean it can't happen.
+
+`survey/test_live_map.py`, `survey/test_live_flight.py`, `runner/nav/test_near.c` and `node tools/test_nav.js` check it.
+
 ## Plan a room route
 
 Select a drone and open **Navigation → Route planner** in the left sidebar. Choose **Use this map** for collision geometry around the simulated

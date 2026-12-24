@@ -276,7 +276,7 @@ function fleetClearHover() {
   vpEl.classList.remove('selectable');
 }
 function fleetHoverScene() {
-  goScene(fleetHoverPoint); if (go.on) { fleetHoverOutline.visible=false; return; }   // (Go to: go-spot.js)
+  liveScene(); goScene(fleetHoverPoint); if (go.on) { fleetHoverOutline.visible=false; return; }   // (Go to: go-spot.js)
   if (!fleetHoverPoint || fleetPointer || ptrs.size || edit.drag || worldTabOn()) {fleetClearHover();return;}
   if (performance.now()>=fleetHoverNext) {
     fleetHoverNext=performance.now()+50;

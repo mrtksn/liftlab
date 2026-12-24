@@ -375,6 +375,9 @@ The panel says which knobs it sets and what it shows:
   Also `zoom` (optional: how fast the camera's picture grows, 1/s), `fix` (optional: `x`, `y`, `z`, `sure`) and `tile`
   (optional: `x`, `y`, `z`), from a base's `space` commands ([flight-program.md](flight-program.md#what-the-ground-adds)), for
   one step each. A program that reads one of the three needs a `dfb_pi` from 2026-12-16; an older one refuses it.
+  And `near` (null without a base that maps): what is around it by [the live map](map-navigation.md#the-live-map), from
+  2026-12-24 on: `age`, `free[16]` and `solid[16]` (how far it can go in each direction, the first ahead, on to the left), `nearest`,
+  `nearF`, `nearL`, `body`, `way`, `goF`, `goL`, `left`, `look` (`runner/nav/near_core.h`).
 - Limits: 8192 floats of memory, 32768 words of code, a 256 KB image (`RT_PI_*` in `js/rt-program.js`, `LAB_IMG_MAX` in
   `runner/pi/lab_tap.h`: room for the most code, ~4.5 bytes a word, with its self-test). A `dfb_pi` from before
   2026-12-16 takes 128 KB and 16384 words, from before 2026-12-10 64 KB, from before 2026-12-05 40 KB; it says which in its hello reply, and the FC lab and LiftLab

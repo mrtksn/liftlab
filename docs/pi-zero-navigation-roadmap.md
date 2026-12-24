@@ -6,6 +6,8 @@ Build a drone that maintains a small, useful model of its surroundings and navig
 
 The preferred architecture is **local navigation that works independently, enhanced by an optional base station**. Detailed visual reconstruction can run at the base; the Pi needs nearby geometry, its estimated position and uncertainty. Background: [autonomous navigation review](autonomous-navigation-review-2026-10-13.md).
 
+**24 December 2026:** the base-assisted mode is built and flies in the simulator: [the live map](map-navigation.md#the-live-map). Not yet flown for real.
+
 ## 1. Two operating modes, one onboard core
 
 | Mode | Pi responsibilities | Base responsibilities | Intended capability |

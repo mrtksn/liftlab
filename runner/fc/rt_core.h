@@ -39,7 +39,7 @@
  * reads near RT_PI_S_NEAR more: a Pi from before these refuses it, and one that has them still runs the older programs. */
 #define RT_PI_S_BASE 24
 #define RT_PI_S_MORE 11          /* zoom (opt), fix (opt: x, y, z, sure), tile (opt: x, y, z) */
-#define RT_PI_S_NEAR 42          /* near (opt): what is around it, by the base's map (nav/near_core.h near_floats) */
+#define RT_PI_S_NEAR 43          /* near (opt): what is around it, by the base's map (nav/near_core.h near_floats) */
 #define RT_SIN_MAX 64           /* [floats] tick's s */
 #define RT_SIN_CAP (RT_OUT_CAP >= RT_PI_OUT_MAX ? RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE + RT_PI_S_NEAR : RT_SIN_MAX)   /* s's room: the Pi's build has more */
 #define RT_DEV_MAX (RT_SIN_MAX - RT_S_N)   /* [floats] s.dev, after RT_S_N: what the design's own devices give (js/rt-program.js

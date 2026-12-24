@@ -37,6 +37,10 @@ The timeline is green where the walk is mapped, amber where a gap was filled in 
 
 Walks are saved in LiftLab's `captures/room-surveys/<walk>/` (the repository root's, not inside `survey/`): the photos, `timestamps.csv` with their times on the camera's clock, the sensors' readings, `survey.json` (the map) and `walk.json` (name, level set by hand, whether its LiftLab map was made). The trash is `.trash` beside them. A failed build says why in the room and leaves the last map in place. The reprojection error under Numbers is how well the pixels fit, not how true the map is: that needs a second measured distance.
 
+## The map of a flight
+
+While a drone flies with LiftLab's **Navigation** on, the same server maps the room from its pictures as they come (`live_flight.py`, `live_track.py`, `live_map.py`): [the live map](../docs/map-navigation.md#the-live-map). It keeps nothing.
+
 ## Processing pipeline
 
 **How it's made** on a result opens the graph behind it. It is described entirely as data: nothing in the page names a method.

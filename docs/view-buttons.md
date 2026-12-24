@@ -41,7 +41,7 @@ Both are in the configuration's `flight`, where more can be added:
 
 Under **Does**, a button's settings link to its control on the panel and to the functions that read it, in the FC lab.
 
-**LiftLab's own** (`VB_FN`): `run`, `stop`, `goto` ([a click on the view sends it there](map-navigation.md)), `latch`, `cmd` (text to the drone's Pi), `level:NAME` (`speeds` in `defaults/settings.json`), `speeds`, `pause`, `reset`, `poke`, `record`, `replay`, `speed:0.5`, `edit`, `follow`, `chase`, `center`, `proj`, `nextview`, `view:top|front|right|iso`, `sound`, `float`, `torque`, `layer:KEY` (one thing the view draws) and `label` (text only; without a name it says what the sticks around it do).
+**LiftLab's own** (`VB_FN`): `run`, `stop`, `goto` ([a click on the view sends it there](map-navigation.md)), `navigate` ([Navigation](map-navigation.md#the-live-map)), `latch`, `cmd` (text to the drone's Pi), `level:NAME` (`speeds` in `defaults/settings.json`), `speeds`, `pause`, `reset`, `poke`, `record`, `replay`, `speed:0.5`, `edit`, `follow`, `chase`, `center`, `proj`, `nextview`, `view:top|front|right|iso`, `sound`, `float`, `torque`, `layer:KEY` (one thing the view draws) and `label` (text only; without a name it says what the sticks around it do).
 
 A button whose function isn't there now (the program has no Arm, no drone is connected) hides, and while the buttons are edited it shows dimmed with the reason.
 

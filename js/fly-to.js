@@ -160,8 +160,10 @@ function startRoomFlight(grid, planner, route, version, radius) {
 }
 // Sent to a spot by a person: at once when it can go; from the ground it takes off first
 function goTo(p) {
+  if (liveGoes()) return liveGoal(p);   // (Navigation: the drone finds the way itself, by the live map)
   const d = fleet.active, R = brt.rt, wait = flyToUnavailable(); if (!wait) return flyTo(...p, null, 'Spot');
-  if (droneOn() || S.crashed || !flyToFits(R)) return S.crashed ? 'It has crashed: Reset starts it again.' : flyToLost();
+  if (droneOn()) return 'Take off first.';
+  if (S.crashed || !flyToFits(R)) return S.crashed ? 'It has crashed: Reset starts it again.' : flyToLost();
   const phase = flyShow(R, 'phase') || 0;
   if (phase < 3 && !R.launch && !simLaunch()) return wait;
   if (phase > 5) return wait;
@@ -234,5 +236,5 @@ function goNextStep(d, dt) {
   if (pilot.held.size) return over('You took over.');
   if ((N.t += dt) > 45) return over('It didn\'t get off the ground to go there.');
   if (flyToUnavailable()) return;
-  const why = flyTo(...N.p, null, 'Spot'); if (why) over(why);
+  const why = goTo(N.p); if (why) over(why); else d.goNext = null;
 }

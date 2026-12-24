@@ -99,6 +99,10 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 .view[data-sky] :is(.onboard-bar,.kbd-hint,.rp-say:not(:empty),.vb-label){color:var(--ink);background:color-mix(in srgb,var(--panel) 68%,transparent);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
 .view[data-sky] :is(.kbd-hint,.rp-say:not(:empty)){padding:var(--space-1) var(--space-6)}
 .view.editing #hudTq,.view.editing #hudWing{display:none}
+.hud-tl>.live-map{align-self:flex-start;text-shadow:none;padding:var(--space-1) var(--space-6);border-radius:var(--radius-control);background:var(--panel);color:var(--ink)}
+.hud-tl>.live-map[data-tone="warn"]{color:var(--bad)}
+.view[data-sky] .hud-tl>.live-map{background:var(--palette-panel-dark)}
+.hud-tl.is-folded>.live-map:not([hidden]),.hud-tl.bare>.live-map:not([hidden]){display:inline}
 .hud-tr{font-family:var(--f-body);top:8px;right:8px;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-6);max-width:calc(100% - 16px)}
 .tog-row{pointer-events:auto;display:flex;gap:var(--space-6);flex-wrap:wrap;justify-content:flex-end}
 .view-bar{display:contents}

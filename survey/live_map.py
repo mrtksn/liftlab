@@ -21,13 +21,15 @@ import numpy as np
 from skimage.measure import marching_cubes
 
 from live_track import Lens, Tracker, turn_of
+from room_surfaces import KERNELS, fit_depth, rough_depth
 
 N = 16                                   # cells along a block
 WIDTH, HEIGHT, FOCAL = 392, 294, .52     # the flat picture the depth model gets; its focal length in widths (88° across)
-PARAMS = dict(cell=.08, reach=4., least=2., most=12., landmarks=30, under=.12, alone=.15, light=.15, above=1.2, flown=.22)
+PARAMS = dict(cell=.08, reach=4., least=2., most=12., free=.4, wary=1.2, close=1.3, landmarks=30, under=.12, alone=.15, light=.15, above=1.2, flown=.12)
 # cell [m]; reach: depth farther than this is not used [m]; least: votes a cell needs to be known; most: votes it can have
-# (more would keep what has moved away); landmarks: a picture with fewer has no depth;
-# under: nothing is this far below the floor (a shiny one mirrors the room) [m]; alone: a picture's edge farther than this from
+# (more would keep what has moved away); free: what a look past a cell counts, against one at it; wary: a thing this near counts
+# also where only the depth model says so [m]; close: what a look from 1 m counts, a nearer one more by the square; landmarks:
+# a picture with fewer has no depth; under: nothing is this far below the floor (a shiny one mirrors the room) [m]; alone: a picture's edge farther than this from
 # any landmark is left out, in its widths
 # light: the light map's cells; above: how far over the drone it goes; flown: where the drone has been is free, this far
 # around it [m]
@@ -54,7 +56,7 @@ class Depth:
 
 
 @njit(parallel=True, cache=True)
-def _vote(field, weight, colour, painted, slots, corners, cell, depth, rgb, eye, turn, focal, band, reach, most):
+def _vote(field, weight, colour, painted, slots, corners, cell, depth, rgb, eye, turn, focal, band, reach, most, free, wary, close):
     h, w = depth.shape
     for b in prange(len(slots)):
         s = slots[b]
@@ -69,14 +71,19 @@ def _vote(field, weight, colour, painted, slots, corners, cell, depth, rgb, eye,
                     v = int(np.floor((x*turn[0, 1] + y*turn[1, 1] + z*turn[2, 1])/far*focal + h/2))
                     if u < 0 or v < 0 or u >= w or v >= h:
                         continue
-                    d = depth[v, u]
+                    d = abs(depth[v, u])
                     if d <= 0:
                         continue
                     soft = max(band, .05*d)
                     gap = d - far
                     if gap < -soft:
                         continue
-                    share = 1/(1 + (3*d/reach)**2)          # (a near look is worth the most: its depth is the surest)
+                    doubt = depth[v, u] < 0                 # (only the model says so: enough to keep off a near thing, not to call a place free)
+                    if doubt and (gap >= soft or d > wary):
+                        continue
+                    share = max(1/(1 + (3*d/reach)**2), 0. if doubt else close/(.1 + d*d))   # (a near look is the surest)
+                    if gap >= soft:
+                        share *= free                       # (looking past a thing is easier than seeing it)
                     was = weight[s, i, j, k]
                     field[s, i, j, k] = (field[s, i, j, k]*was + min(1., gap/soft)*share)/(was + share)
                     weight[s, i, j, k] = min(most, was + share)
@@ -139,8 +146,8 @@ def runs(cells):
 
 class Blocks:
     """The room's cells, in blocks of N³ made where they are needed."""
-    def __init__(self, cell, reach, most):
-        self.cell, self.reach, self.most, self.edge = cell, reach, most, cell*N
+    def __init__(self, cell, reach, most, free=1., wary=0., close=0.):
+        self.cell, self.reach, self.most, self.free, self.wary, self.close, self.edge = cell, reach, most, free, wary, close, cell*N
         self.where = {}                                      # block → its slot
         self.clear()
 
@@ -162,7 +169,7 @@ class Blocks:
         """The blocks a depth picture looks into, up to its surfaces."""
         h, w = depth.shape
         v, u = np.mgrid[4:h:8, 4:w:8]
-        d = depth[v, u].ravel()
+        d = np.abs(depth[v, u].ravel())
         ray = np.stack([(u.ravel() + .5 - w/2)/focal, (v.ravel() + .5 - h/2)/focal, np.ones(u.size)], 1)[d > 0]
         d = np.minimum(d[d > 0], self.reach) + 2*self.cell
         if not len(d):
@@ -185,7 +192,7 @@ class Blocks:
             slots[n] = self.where[b]
             self.changed[b] = self.votes
         _vote(self.field, self.weight, self.colour, self.painted, slots, blocks*self.edge, self.cell, depth.astype(float), rgb,
-              eye, turn, focal, 2.5*self.cell, self.reach, self.most)
+              eye, turn, focal, 2.5*self.cell, self.reach, self.most, self.free, self.wary, self.close)
 
     def floor(self, least, below):
         """The floor's height: the lowest with a good share of all level surface under `below`; None: not seen yet."""
@@ -252,11 +259,11 @@ class LiveMap:
     def __init__(self, axis=(0., 0., 1.), depth=None, threaded=True, **params):
         self.p = {**PARAMS, **params}
         self.tracker = Tracker(axis)
-        self.blocks = Blocks(self.p["cell"], self.p["reach"], self.p["most"])
+        self.blocks = Blocks(self.p["cell"], self.p["reach"], self.p["most"], self.p["free"], self.p["wary"], self.p["close"])
         self.depth = depth
         self.views = []                                     # kept pictures with a depth: dict(k, depth, rgb, scale, turn, eye)
         self.waiting = []
-        self.lock = threading.RLock()                       # the tracker's map, and the blocks
+        self.lock = KERNELS                                 # the tracker's map, and the blocks (and numba's threads)
         self.wake = threading.Condition()
         self.moved = 0
         self.floor = None                                   # its height, once seen
@@ -315,7 +322,6 @@ class LiveMap:
 
     def work(self):
         """The depth of one kept picture, and its vote. False: nothing is waiting."""
-        from room_surfaces import fit_depth
         with self.wake:
             if not self.waiting:
                 return False
@@ -326,19 +332,24 @@ class LiveMap:
         raw = self.depth(flat)
         with self.lock:
             marks = K.mark[K.mark >= 0]
+            sure = self.tracker.sure(marks)
+            marks = marks[sure] if sure.sum() >= self.p["landmarks"] else marks
             local = (self.tracker.points[marks] - K.eye)@K.turn
             size = np.median(local[:, 2]) if len(local) else 1.
-        depth = fit_depth(raw, local, True, fewest=self.p["landmarks"], focal=FOCAL) if len(local) >= self.p["landmarks"] else None
+            every = (self.tracker.points[K.mark[K.mark >= 0]] - K.eye)@K.turn if self.tracker.spun(K, size) else None
+        depth = fit_depth(raw, local, True, fewest=self.p["landmarks"], focal=FOCAL, reach=self.p["alone"]) if len(local) >= self.p["landmarks"] else None
         self.took["depth"].append(clock.perf_counter() - start)
+        rough = rough_depth(raw, every, FOCAL) if every is not None else None
+        if rough is not None:
+            with self.lock:
+                at = (K.flat*FOCAL*raw.shape[1] + [raw.shape[1]/2, raw.shape[0]/2]).astype(int)
+                inside = ((at >= 0) & (at < raw.shape[::-1])).all(1)
+                deep = np.zeros(len(at))
+                deep[inside] = rough[at[inside, 1], at[inside, 0]]
+                self.tracker.lend(K, deep)
         if depth is None or not self.tracker.metres:
             return True
         start = clock.perf_counter()
-        away = np.ones(depth.shape, "u1")                   # (how far each place in the picture is from a landmark)
-        front = local[local[:, 2] > 1e-3]
-        at = (front[:, :2]/front[:, 2:]*FOCAL*WIDTH + [WIDTH/2, HEIGHT/2])*depth.shape[1]/WIDTH
-        x, y = at[((at >= 0) & (at < depth.shape[::-1])).all(1)].astype(int).T
-        away[y, x] = 0
-        depth[cv2.distanceTransform(away, cv2.DIST_L2, 3) > self.p["alone"]*depth.shape[1]] = 0
         half = depth[1::2, 1::2].copy()
         bgr = flat if flat.ndim == 3 else cv2.cvtColor(flat, cv2.COLOR_GRAY2BGR)
         view = dict(k=K, depth=half, size=size, marks=len(local), rgb=cv2.resize(bgr, half.shape[::-1], interpolation=cv2.INTER_AREA)[:, :, ::-1].copy())
@@ -383,8 +394,9 @@ class LiveMap:
         return -np.inf if self.floor is None else self.floor - self.p["under"]
 
     # What comes out: for the drone ---------------------------------------------------------------------------------
-    def around(self):
-        """The light map around the drone, in its own frame: dict(cell, k0, ox, oy, layers [k, y, x]); None: no place yet."""
+    def around(self, middle=None):
+        """The light map around the drone (or the cell `middle`), in the drone's own frame: dict(cell, k0, ox, oy, layers [k, y, x],
+        here [cells]: where the camera is in it, up: and how high); None: no place yet."""
         with self.lock:
             P = self.pose
             if P is None or not self.blocks.where or not self.tracker.metres or self.tracker.apart is not None:
@@ -396,7 +408,7 @@ class LiveMap:
             low = self.low()
             bottom = max(here[2] - 2.4, (self.floor if self.floor is not None else here[2] - 2.4) - away[2])
             k0, top = int(np.floor(bottom/light)), int(np.floor((here[2] + self.p["above"])/light))
-            ox, oy = (int(np.floor(v/light)) - ACROSS//2 for v in here[:2])
+            ox, oy = (int(np.floor(v)) - ACROSS//2 for v in (here[:2]/light if middle is None else middle))
             keys = np.array(list(self.blocks.where))
             first = keys.min(0)
             slots = np.full(keys.max(0) - first + 1, -1)
@@ -415,7 +427,7 @@ class LiveMap:
         x, y, z = x[ok], y[ok], z[ok]
         clear = out[z, y, x] != SOLID
         out[z[clear], y[clear], x[clear]] = FREE
-        return dict(cell=light, k0=k0, ox=ox, oy=oy, layers=out)
+        return dict(cell=light, k0=k0, ox=ox, oy=oy, layers=out, here=here[:2]/light, up=here[2]/light)
 
     @staticmethod
     def lines(A):
