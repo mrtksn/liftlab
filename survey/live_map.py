@@ -391,7 +391,7 @@ class LiveMap:
             self.settle()
             if self.joined(view):
                 self.vote(view)
-            if len(self.views) % 5 == 0:
+            if self.floor is None or len(self.views) % 5 == 0:   # (hanging still it keeps few: the first floor isn't waited for)
                 floor = self.blocks.floor(self.p["least"], np.median([v.k.eye[2] for v in self.views]))
                 if floor is not None and (self.floor is None or abs(floor - self.floor) > self.p["cell"]/2):
                     self.floor = floor

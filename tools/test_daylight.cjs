@@ -63,7 +63,7 @@ const assert = require('assert'), { serve, launch, flying } = require('./browser
       const page = await open(), r = await page.evaluate(async () => {
         await testLift('quadx', 0.4); running = false; daySet({ hour: 0, weather: 'storm' });
         let pics = []; const given = spacePicture; spacePicture = (p, ms) => { pics.push(Array.from(p.grey)); given(p, ms); };
-        const shot = () => [[[0, 0, 3], [4, 1, 0]], [[2.4, 0.4, 1.2], [2.4, 0.4, 0]]].flatMap(([from, to]) => { const rt = new THREE.WebGLRenderTarget(64, 48), c = new THREE.PerspectiveCamera(90, 4 / 3, 0.01, 60), d = new Uint8Array(4 * 64 * 48); c.position.set(...from); c.up.set(1, 0, 0); c.lookAt(...to); c.updateMatrixWorld(); onboardHideAids(true); drone.visible = false; dayPlain(() => { renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, c); renderer.readRenderTargetPixels(rt, 0, 0, 64, 48, d); }); renderer.setRenderTarget(null); drone.visible = true; onboardHideAids(false); return Array.from(d); });
+        const shot = () => [[[0, 0, 3], [4, 1, 0]], [[2.4, 0.4, 1.2], [2.4, 0.4, 0]]].flatMap(([from, to]) => { const rt = new THREE.WebGLRenderTarget(64, 48), c = new THREE.PerspectiveCamera(90, 4 / 3, 0.01, 60), d = new Uint8Array(4 * 64 * 48); c.position.set(...from); c.up.set(1, 0, 0); c.lookAt(...to); c.updateMatrixWorld(); onboardHideAids(true, true); drone.visible = false; dayPlain(() => { renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, c); renderer.readRenderTargetPixels(rt, 0, 0, 64, 48, d); }); renderer.setRenderTarget(null); drone.visible = true; onboardHideAids(false); return Array.from(d); });
         const light = () => JSON.stringify([scene.fog?.density, renderer.getClearColor(new THREE.Color()).getHex(), sunLight.intensity, sunLight.castShadow, hemiLight.intensity, grid.material.opacity]);
         const fly = on => {
           setLayers({ day: on }); daySwitch(); doReset(); simLaunch(); let top = 0; pics = [];
@@ -71,7 +71,7 @@ const assert = require('assert'), { serve, launch, flying } = require('./browser
           const was = light(), d = shot(); return { live: day.live, top, S: [S.t, ...S.p, ...S.v, ...S.q, ...S.w], d, pics, back: light() === was };
         };
         const flown = [fly(false), fly(false), fly(true)];
-        // Another drone in the picture, a wall the view looks through, and the grid, at each kind of hour
+        // Another drone in the picture, and a wall the view looks through, at each kind of hour (no grid: a sensor gets none)
         const first = fleet.selected.id, other = fleetCreate('hex'); running = false; withDrone(other, () => { S.p = [2.4, 0.4, 0.4]; }); fleetSelect(first); cam.dist = 14; cam.el = 0.05;
         const views = [[false, 12, 'clear'], [true, 12, 'clear'], [true, 0, 'storm'], [true, 18.2, 'snow']].map(([on, hour, weather]) => { setLayers({ day: on }); daySet({ hour, weather }); daySwitch(); fleetScene(); fleetScene(); dayFrame(0.016); return shot(); });
         return [...flown, views];

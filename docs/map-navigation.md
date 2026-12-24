@@ -53,6 +53,10 @@ pictures come:
 
 They can be mixed. The flow sensor's camera needs no setting, and the simulated drone's all come from the simulator.
 
+**What the simulator draws for them** is the map as it is: not the grid nor the outlines, nothing see-through because it stands in your way, and the same by day, at night and in the rain.
+The city and the ground have no pattern of their own, so every surface gets a grain, from sand to stains: how much of it is the map's Floor texture, how it looks is `simCamera` in
+`defaults/settings.json`. At Floor texture 0 there is nothing to find a place by.
+
 - **A stream is late**, and nobody says by how much. Room Survey lays the turns seen in the video over those the drone felt and finds out, once it has turned a little.
   Until then only pictures from when the drone hung still count.
 - **A camera never sits quite as the design says.** The one that looks down holds the others: their turn is put right while flying, up to about 5°. Three degrees or more, or a
@@ -113,6 +117,8 @@ simulated camera sees (`across`), how often the surfaces and the goal go out.
 - The Salon in the simulator, about 45 s in the air each, to spots picked by chance: nine flights with a camera that looks ahead (four of them with left, right and back ones as well), no
   crash, the nearest thing 21 to 42 cm from the drone's middle. Before the last changes some such flights did crash, most of them into a 4 cm rod: nine without a crash
   don't mean it can't happen.
+- Parkour city in the simulator, cameras down and ahead: through the tunnel (1.6 m wide, 1.4 m high), back along it and through two gates in one flight of 80 s, the nearest thing 50 cm from the
+  drone's middle, its place 16 cm off in the middle. Things more than 4 m away aren't mapped until it comes nearer.
 - With only the camera that looks down, flown out 1 m by the sticks: back by itself to 10 cm.
 
 `survey/test_live_map.py`, `survey/test_live_cameras.py`, `survey/test_live_flight.py`, `runner/nav/test_near.c` and `node tools/test_nav.js` check it.

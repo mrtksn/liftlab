@@ -26,6 +26,17 @@ try{
  assert(sim.W.match>15&&sim.fixes>3,'the simulated camera\'s pictures match, and the drone hears of it');
  assert(/±\d+ cm/.test(sim.facts.at(-1)),'the gauge says how well');
  await page.locator('#gsSurroundings').scrollIntoViewIfNeeded();await shot('sim','#gsSurroundings');
+ // What it sees is the map, not the view: a wall that is see-through because it stands in your way is there all the same, and
+ // the ground without its grid has something to see
+ const seen=await page.evaluate(()=>{
+  setTerrain('parkour',1);buildCity();const w=80,h=60,rad=2/w,at=(ps,right,up,back)=>[...spaceSimShot(w,h,rad,{ps,Rs:[right[0],up[0],back[0],right[1],up[1],back[1],right[2],up[2],back[2]]})];
+  const off=(a,b)=>a.reduce((s,v,i)=>s+Math.abs(v-b[i]),0)/a.length,ahead=()=>at([0,0,0.8],[1,0,0],[0,0,1],[0,-1,0]),solid=ahead();
+  for(const B of bldg){B.faded=true;B.m.material=mats.bldgFade;}const faded=ahead(),kept=bldg.every(B=>B.m.material===mats.bldgFade&&B.e.visible)&&grid.visible;
+  for(const B of bldg){B.faded=false;B.m.material=mats.bldg;}city.visible=false;const none=ahead();city.visible=true;
+  const down=at([0,0,0.8],[1,0,0],[0,1,0],[0,0,1]),mean=down.reduce((a,b)=>a+b)/down.length;
+  setTerrain('open',1);return {same:off(solid,faded),none:off(solid,none),kept,floor:Math.sqrt(down.reduce((s,v)=>s+(v-mean)**2,0)/down.length)};});
+ console.log(JSON.stringify(seen));
+ assert(seen.same<4&&seen.none>4*seen.same,'a see-through wall is in the picture');assert(seen.kept,'and the view is as it was');assert(seen.floor>8,'the ground has a grain');
  // the same flight as the real drone's, its pictures in pieces, one of them lost
  const real=await page.evaluate(async()=>{
   const WS=window.WebSocket,wait=ms=>new Promise(r=>setTimeout(r,ms)),sent=[],cmds=[];

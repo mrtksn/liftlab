@@ -95,11 +95,15 @@ function onboardRect(aspect) {
   const top = clamp((tr ? tr.getBoundingClientRect().bottom - box.top : 40) + 26, 26, Math.max(26, H - h - 8));
   return { x: W - w - 8, y: Math.round(H - top - h), w, h, W, H };
 }
-// Hide the drawing aids (force arrows, markers, trails, rings) while the camera takes its picture: it sees the world
-// and the airframe, not the overlays.
-function onboardHideAids(hide) {
-  if (!hide) { for (const o of onboard.hidden) o.visible = true; onboard.hidden.length = 0; return; }
-  const off = o => { if (o && o.visible) { o.visible = false; onboard.hidden.push(o); } };
+// The world as it is, while a camera takes its picture: without the drawing aids (force arrows, markers, trails, rings, the
+// grid, the outlines), and what is see-through because it stands between you and the drone (view3d.js updateCity) solid again.
+// (Without daylight the grid is all the ground the picture beside the view has: it stays there. noGrid: not even then)
+function onboardHideAids(hide, noGrid = day.live) {
+  if (!hide) { for (const [o, k, was] of onboard.hidden.reverse()) o[k] = was; onboard.hidden.length = 0; return; }
+  const put = (o, k, v) => { if (o[k] !== v) { onboard.hidden.push([o, k, o[k]]); o[k] = v; } }, off = o => { if (o && o.visible) put(o, 'visible', false); };
+  if (noGrid) { off(grid); off(day.plainGrid); for (const B of bldg) off(B.e); }
+  for (const B of bldg) if (B.faded) put(B.m, 'material', mats.bldg);
+  if (typeof worldObjects !== 'undefined') for (const o of worldObjects.list) if (o.faded) o.g?.traverse(m => { if (m.isMesh && m.userData.mat0) put(m, 'material', m.userData.mat0); });
   off(worldFx); off(cogDot); off(modelRing); for (const o of scene.children) if (o.userData.aid) off(o);
   if (typeof worldObjG !== 'undefined') worldObjG.traverse(o => { if (o.isLine) off(o); });   // (a walk's path in a surveyed room: no thing)
   if (typeof opticsPreview !== 'undefined') off(opticsPreview.group);

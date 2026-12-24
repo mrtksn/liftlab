@@ -132,23 +132,29 @@ function spaceHears(reply) {
   if (!SPACE_NOW.asked || !reply.startsWith('? status')) return false;
   SPACE_NOW.asked = 0; SPACE_NOW.deaf = true; return true;
 }
-// The simulated drone's camera: the world from where its flow sensor sits, small and grey as dfb_flow makes it, with a grain
-// on it (the world's own surfaces are plain; as much of it as the world's setting Floor texture says). The grain lies on the
-// surfaces themselves, so it moves in the picture as they do: that is what the maps are made from.
+// The simulated drone's cameras: the world from where they sit, small and grey as dfb_flow makes it, without what is only drawn
+// for you (onboard-cam.js onboardHideAids), and with a grain on every surface, the ground too: the map's own are plain. The
+// grain lies on the surfaces themselves, so it moves in the picture as they do: that is what the maps are made from. As much of
+// it as the map's setting Floor texture says; how it looks: simCamera in defaults/settings.json. shade: how bright a white
+// surface is (a white one leaves no room for a grain); grain: how strong; sizes: [m, how much of it], from sand to stains, so
+// that there is something to see from near and far.
 const SPACE_SIM = { rt: null, cam: null, next: 0, d: null, lens: null };
-const SPACE_LENS = `precision highp float; precision highp int; uniform sampler2D tC, tZ; uniform mat4 there; uniform vec2 size; uniform float grain, light; uniform int seed; in vec2 vUv; out vec4 o;
+const glslNum = v => { const t = String(+v); return /[.e]/.test(t) ? t : t + '.0'; };
+const spaceLens = ({ shade, grain, sizes }) => `precision highp float; precision highp int; uniform sampler2D tC, tZ; uniform mat4 there; uniform vec2 size; uniform float grain, light; uniform int seed; in vec2 vUv; out vec4 o;
+  const int SIZES = ${sizes.length}; const vec2 S[SIZES] = vec2[SIZES](${sizes.map(z => `vec2(${z.map(glslNum)})`)});
   float H(int i, int j, int k) { uint h = uint(i) * 374761393u + uint(j) * 668265263u + uint(k) * 974711u; h = (h ^ (h >> 13)) * 1274126177u; return float((h ^ (h >> 16)) >> 8) / 16777216.0; }
   float N(vec2 p, int k) { vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f); ivec2 i = ivec2(floor(p)); return mix(mix(H(i.x, i.y, k), H(i.x + 1, i.y, k), u.x), mix(H(i.x, i.y + 1, k), H(i.x + 1, i.y + 1, k), u.x), u.y) - 0.5; }
   void main() {
-    float z = texture(tZ, vUv).r; vec4 p = there * vec4(2.0 * vec3(vUv, z) - 1.0, 1.0); vec3 at = p.xyz / p.w; vec2 q = at.xy + vec2(0.73, 0.41) * at.z; vec3 c = texture(tC, vUv).rgb; ivec2 k = ivec2(vUv * size);
-    float wide = length(fwidth(at)), g = 0.0;   // (a pixel there [m]: what is finer than that is a blur)
-    if (z < 1.0) { g = N(q / 0.05, 1) + 0.8 * N(q / 0.17, 2); g += 0.7 * N(q / 0.017, 3) * (1.0 - smoothstep(0.006, 0.017, wide)) + 0.5 * N(q / 0.006, 4) * (1.0 - smoothstep(0.002, 0.006, wide)); }
-    o = vec4(vec3((c.r + 2.0 * c.g + c.b) / 4.0 * (1.0 + 0.6 * grain * g) * light + 6.0 / 255.0 * (H(k.x, k.y, seed) - 0.5)), 1.0);
+    float z = texture(tZ, vUv).r, g = 0.0; vec4 p = there * vec4(2.0 * vec3(vUv, z) - 1.0, 1.0), e = there * vec4(2.0 * vUv - 1.0, -1.0, 1.0); vec3 at = p.xyz / p.w, eye = e.xyz / e.w, way = at - eye, c = texture(tC, vUv).rgb; ivec2 k = ivec2(vUv * size);
+    bool thing = z < 1.0; if (!thing && eye.z > 0.0 && way.z < -1e-4 * length(way)) { at = eye - way * eye.z / way.z; thing = true; }   // (the ground is drawn into no depth: where the look meets it)
+    vec2 q = at.xy + vec2(0.73, 0.41) * at.z; float wide = length(fwidth(at));   // (a pixel there [m]: what is finer than that is a blur)
+    if (thing) for (int i = 0; i < SIZES; i++) g += S[i].y * N(q / S[i].x, i + 1) * (1.0 - smoothstep(0.35 * S[i].x, S[i].x, wide));
+    o = vec4(vec3((c.r + 2.0 * c.g + c.b) / 4.0 * (thing ? ${glslNum(shade)} * (1.0 + ${glslNum(grain)} * grain * g) : 1.0) * light + 6.0 / 255.0 * (H(k.x, k.y, seed) - 0.5)), 1.0);
   }`;
 function spaceSimLens(w, h) {
   const X = SPACE_SIM; if (X.rt && X.rt.width === w) return X; X.rt?.depthTexture.dispose(); X.rt?.dispose(); X.out?.dispose();
   X.rt = new THREE.WebGLRenderTarget(w, h); X.rt.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); X.out = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }); X.d = new Uint8Array(4 * w * h); X.cam ||= new THREE.PerspectiveCamera(60, 1, 0.01, 60);
-  X.lens ||= (() => { const mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { tC: { value: null }, tZ: { value: null }, there: { value: new THREE.Matrix4() }, size: { value: new THREE.Vector2() }, grain: { value: 0 }, light: { value: 1 }, seed: { value: 1 } }, vertexShader: 'out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: SPACE_LENS });
+  X.lens ||= (() => { const mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { tC: { value: null }, tZ: { value: null }, there: { value: new THREE.Matrix4() }, size: { value: new THREE.Vector2() }, grain: { value: 0 }, light: { value: 1 }, seed: { value: 1 } }, vertexShader: 'out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: spaceLens(LL_DEFAULTS.settings.simCamera) });
     const s = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); q.frustumCulled = false; s.add(q); return { mat, s, cam: new THREE.Camera() }; })();
   const u = X.lens.mat.uniforms; u.tC.value = X.rt.texture; u.tZ.value = X.rt.depthTexture; u.size.value.set(w, h); return X;
 }
@@ -164,7 +170,7 @@ function spaceSimShot(w, h, rad, { ps, Rs }) {
   const X = SPACE_SIM; spaceSimLens(w, h); const C = X.cam, u = X.lens.mat.uniforms, col = k => new THREE.Vector3(Rs[k], Rs[3 + k], Rs[6 + k]), was = drone.visible, shade = shadowMesh?.visible;
   C.fov = 2 * Math.atan(h / 2 * rad) * 180 / Math.PI; C.aspect = w / h; C.updateProjectionMatrix(); C.position.set(...ps); C.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(col(0), col(1), col(2))); C.updateMatrixWorld();
   u.there.value.multiplyMatrices(C.matrixWorld, C.projectionMatrixInverse); u.grain.value = envr.texture; u.light.value = Math.min(1, envr.light); u.seed.value = X.seed = (X.seed || 1) + 1 | 0;
-  onboardHideAids(true); drone.visible = false; if (shadowMesh) shadowMesh.visible = false;   // (the disc under it is the view's, not in the world)
+  onboardHideAids(true, true); drone.visible = false; if (shadowMesh) shadowMesh.visible = false;   // (the disc under it is the view's, not in the world)
   try {
     dayPlain(() => { renderer.setRenderTarget(X.rt); renderer.clear(); renderer.render(scene, C); });
     renderer.setRenderTarget(X.out); renderer.render(X.lens.s, X.lens.cam); renderer.readRenderTargetPixels(X.out, 0, 0, w, h, X.d);
