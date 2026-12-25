@@ -9,16 +9,16 @@ const {root,serve,launch}=require('./browser.cjs'),[,,trl,shots]=process.argv,di
 const server=serve();
 const kids=[],start=(c,a)=>{const k=spawn(c,a,{cwd:root,stdio:'ignore',detached:true});kids.push(k);return k;},wait=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
-const cam=dgram.createSocket('udp4');let picUntil=0,picHz=1,picW=0,frame=0,lastPic=0;
+const cam=dgram.createSocket('udp4'),wants={pic:{until:0},live:{until:0}};let frame=0;
 try{
   start(trl,['--serve','runner/pi/dfb_pi']);await wait(800);
   start('python3',['runner/ground/wifi_bridge.py','--drone','127.0.0.1','--lab-port','14594','--command-port','14595','--port','14581']);await wait(800);
-  // the flow camera (dfb_flow): a reading 30 times a second, and pictures for 3 s after each "pic W HZ"
-  cam.on('message',m=>{const x=/^pic (\d+) (\d+)/.exec(m.toString());if(x){picW=+x[1];picHz=+x[2];picUntil=Date.now()+3000;}});
+  // the flow camera (dfb_flow): a reading 30 times a second, and pictures for 3 s after each "pic W HZ" (the flight log's) and "live W HZ QUALITY" (the page's; here as they are)
+  cam.on('message',m=>{const x=/^(pic|live) (\d+) (\d+)/.exec(m.toString());if(x)Object.assign(wants[x[1]],{w:+x[2],hz:+x[3],until:Date.now()+3000});});
   const mono=()=>Number(process.hrtime.bigint())/1e9;
   const camT=setInterval(()=>{
     frame++;cam.send(`flow ${mono().toFixed(6)} 0.033 0.02 -0.01 0.9 0 0 8 2 90 0.1 0.1 3 ${frame} 0.0025 0 0 640`,14595,'127.0.0.1');
-    if(Date.now()<picUntil&&Date.now()-lastPic>1000/picHz-10){lastPic=Date.now();const w=picW,h=w*3/4,b=Buffer.alloc(32+w*h);b.write('pic1');b.writeDoubleLE(mono(),4);b.writeUInt16LE(w,12);b.writeUInt16LE(h,14);b.writeUInt32LE(frame,16);b.writeFloatLE(8,20);b.writeFloatLE(2,24);b.writeFloatLE(1.5,28);for(let i=0;i<w*h;i++)b[32+i]=(i%w)*3&255;cam.send(b,14595,'127.0.0.1');}
+    for(const [k,P] of Object.entries(wants)){if(Date.now()>=P.until||Date.now()-(P.last||0)<=1000/P.hz-10)continue;P.last=Date.now();const w=P.w,h=w*3/4,b=Buffer.alloc(32+w*h);b.write(k==='live'?'liv1':'pic1');b.writeDoubleLE(mono(),4);b.writeUInt16LE(w,12);b.writeUInt16LE(h,14);b.writeUInt32LE(frame,16);b.writeFloatLE(8,20);b.writeFloatLE(2,24);b.writeFloatLE(1.5,28);for(let i=0;i<w*h;i++)b[32+i]=(i%w)*3&255;cam.send(b,14595,'127.0.0.1');}
   },33);kids.camT=camT;
   browser=await launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const page=await browser.newPage({viewport:{width:1600,height:1000},acceptDownloads:true}),errors=[];
@@ -46,11 +46,11 @@ try{
   assert(await go(()=>FLOG.st.logs.at(-1).note===FLOG.st.note),'the log names its program');
   // Down, as a zip; the knobs go on meanwhile
   await go(()=>{delete window.showSaveFilePicker;delete Window.prototype.showSaveFilePicker;});   // (no dialog of the browser's: a plain download)
-  const seq0=await go(()=>[DL.seq,performance.now()]);
+  await go(()=>{const F=window.dlFrame;window.KNOBS=[];window.dlFrame=(k,b)=>{if(k===16)KNOBS.push(performance.now());return F(k,b);};});
   const dl=page.waitForEvent('download',{timeout:30000});await page.locator('#flogDroneList .flog-log').first().getByRole('button',{name:'Download'}).click();await page.waitForFunction(()=>FLOG.pages.length&&!FLOG.busy,null,{timeout:30000});await page.locator('#flogPageList .flog-log').first().getByRole('button',{name:'Save'}).click();
   const file=path.join(dir,'log.zip');const D=await dl.catch(async e=>{throw new Error(e.message+' '+await go(()=>JSON.stringify([FLOG.say,FLOG.busy,flogWait()])));});await D.saveAs(file);assert.match(D.suggestedFilename(),/^flight-\d{4}-\d\d-\d\d-\d{6}\.zip$/);
-  const [rate,L]=await go(([s,t])=>[(DL.seq-s)/((performance.now()-t)/1000),(E=>({rows:E.L.fc.v.length,odd:E.L.odd,pi:E.L.pi.v.length,flow:E.L.flow.v.length,pics:E.L.pics.length,seconds:E.L.seconds,named:!!E.C,bytes:E.L.bytes.length}))(FLOG.pages[0])],seq0);
-  assert(L.rows>200&&L.odd===0&&L.pi>200&&L.flow>80&&L.pics>=15&&L.named,JSON.stringify(L));ok(`downloaded: ${JSON.stringify(L)}, ${(fs.statSync(file).size/1024).toFixed(0)} KB; knobs ${rate.toFixed(0)} a second meanwhile`);assert(rate>15);
+  const [pause,L]=await go(()=>[Math.max(...KNOBS.slice(1).map((t,i)=>t-KNOBS[i])),(E=>({rows:E.L.fc.v.length,odd:E.L.odd,pi:E.L.pi.v.length,flow:E.L.flow.v.length,pics:E.L.pics.length,seconds:E.L.seconds,named:!!E.C,bytes:E.L.bytes.length}))(FLOG.pages[0])]);
+  assert(L.rows>200&&L.odd===0&&L.pi>200&&L.flow>80&&L.pics>=15&&L.named,JSON.stringify(L));ok(`downloaded: ${JSON.stringify(L)}, ${(fs.statSync(file).size/1024).toFixed(0)} KB; the controls' longest pause meanwhile: ${pause.toFixed(0)} ms`);assert(pause<400,'the controls go on during a download');
   await shot('3-downloaded');
   // Replay: it disconnects, and the bar, the charts and the Control tab show the log
   await page.locator('#flogPageList').getByRole('button',{name:'Replay'}).click();await page.waitForFunction(()=>logReplayOn(),null,{timeout:10000});assert(!(await go(()=>!!DL.ws)));
