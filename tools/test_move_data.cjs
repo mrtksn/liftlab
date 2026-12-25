@@ -9,7 +9,7 @@ const A = serve(asMoved), B = serve(asMoved);
   for (const [k, s] of [['old', A], ['new', B]]) { await new Promise(r => s.listen(0, '127.0.0.1', r)); ports[k] = s.address().port; }
   const was = `http://127.0.0.1:${ports.old}/`, now = `http://127.0.0.1:${ports.new}/`; let browser;
   try {
-    browser = await launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    browser = await launch({ args: ['--enable-gpu'] });
     const context = await browser.newContext({ acceptDownloads: true }), page = await context.newPage(), errors = [];
     context.on('page', p => p.on('pageerror', e => errors.push(e.message))); page.on('pageerror', e => errors.push(e.message));
     await context.route(/goatcounter|gc\.zgo/, r => r.abort());
@@ -17,7 +17,7 @@ const A = serve(asMoved), B = serve(asMoved);
     await page.goto(was); await ready(page);
     await page.evaluate(async () => {
       fleet.selected.name = 'Moved quad'; writeLocal([{ id: 'd1', name: 'My design', design: designOf() }]);
-      await mapDbDo('readwrite', s => s.put({ id: 'm1', name: 'My room', ...mapSnapshot() })); await PROGRAM_SHELF.put('My program', { files: { tick: 'x' } });
+      await mapDbDo('readwrite', s => s.put({ id: 'm1', name: 'My room', world: mapSnapshot(), files: [], sounds: [] })); await PROGRAM_SHELF.put('My program', { files: { tick: 'x' } });
       await worldFilePut({ id: 'f1', name: 'box', files: [{ name: 'box.stl', data: new Uint8Array([1, 2, 250]).buffer }] });
       localStorage.setItem('dfb-agent-key', 'secret'); localStorage.setItem('another-page', 'not ours'); fleetSave();
     });
