@@ -1,0 +1,32 @@
+{
+ "id": "s3mini",
+ "label": "ESP32-S3 Super Mini",
+ "note": "the ESP32-S3 on a 22.5 × 18 mm board, USB-C on the chip itself",
+ "mcu": true,
+ "loopHz": 1000,
+ "watts": 0.45,
+ "firmware": {
+  "chip": "esp32s3",
+  "chipName": "ESP32-S3",
+  "imageId": 9,
+  "boot": 0,
+  "outputs": 8,
+  "linkUart": true,
+  "usb": "own"
+ },
+ "pins": {
+  "out": [1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,21,38,39,40,41,42,47],
+  "inOnly": [],
+  "adc": [1,2,4,5,6,7,8,9,10],
+  "i2c": [8,9],
+  "motors": [4,5,6,7,10,11,12,13],
+  "servos": [12,13],
+  "uart0": [43,44]
+ },
+ "body": {
+  "size": [0.0225,0.018,0.006],
+  "mass": 0.003,
+  "color": "#17191d",
+  "bareChip": true
+ }
+}

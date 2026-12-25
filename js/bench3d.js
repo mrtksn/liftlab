@@ -251,16 +251,19 @@ function benchPcb(C, b, dims) {
   if (!alongX) g.rotation.z = Math.PI / 2;   // build along X, turn to the part's long side
   const mat = c => new THREE.MeshLambertMaterial({ color: c });
   const plate = new THREE.Mesh(new THREE.BoxGeometry(L, W, T), mat(B.plate)); g.add(plate);
-  const top = T / 2, pi = !BOARD_KINDS[b.kind] || !BOARD_KINDS[b.kind].mcu;
+  const top = T / 2, pi = !BOARD_KINDS[b.kind] || !BOARD_KINDS[b.kind].mcu, usbEnd = M && /^USB/i.test(M.top) ? 1 : -1;   // (the model's rows start at +X)
   if (pi) {   // a Pi: the SoC in the middle, the SD card at one end
     const soc = new THREE.Mesh(new THREE.BoxGeometry(Math.min(0.012, L * 0.2), Math.min(0.012, W * 0.45), 0.0012), mat('#30343a')); soc.position.set(-L * 0.08, 0, top + 0.0006); g.add(soc);
     const sd = new THREE.Mesh(new THREE.BoxGeometry(0.011, Math.min(0.012, W * 0.4), 0.0012), mat('#b9bec5')); sd.position.set(L / 2 - 0.0055, 0, top + 0.0006); g.add(sd);
+  } else if (B.bareChip) {   // the chip itself on the board, a chip antenna at the end away from the USB socket
+    const chip = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.007, 0.0009), mat('#2b2f35')); chip.position.set(-usbEnd * L * 0.06, 0, top + 0.00045); g.add(chip);
+    const ant = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.0055, 0.0011), mat('#c9543f')); ant.position.set(-usbEnd * (L / 2 - 0.002), 0, top + 0.00055); g.add(ant);
   } else {     // an ESP32: its module (the metal can and the antenna) at one end, the USB socket at the other
     const mw = Math.min(0.018, W * 0.7), ml = Math.min(0.025, L * 0.42);
-    const can = new THREE.Mesh(new THREE.BoxGeometry(ml * 0.7, mw, 0.0028), mat('#aeb4bb')); can.position.set(L / 2 - ml * 0.65, 0, top + 0.0014); g.add(can);
-    const ant = new THREE.Mesh(new THREE.BoxGeometry(ml * 0.3, mw, 0.0008), mat('#1b1f24')); ant.position.set(L / 2 - ml * 0.15, 0, top + 0.0004); g.add(ant);
-    const usb = new THREE.Mesh(new THREE.BoxGeometry(0.006, Math.min(0.009, W * 0.4), 0.0028), mat('#9aa0a8')); usb.position.set(-L / 2 + 0.003, 0, top + 0.0014); g.add(usb);
+    const can = new THREE.Mesh(new THREE.BoxGeometry(ml * 0.7, mw, 0.0028), mat('#aeb4bb')); can.position.set(-usbEnd * (L / 2 - ml * 0.65), 0, top + 0.0014); g.add(can);
+    const ant = new THREE.Mesh(new THREE.BoxGeometry(ml * 0.3, mw, 0.0008), mat('#1b1f24')); ant.position.set(-usbEnd * (L / 2 - ml * 0.15), 0, top + 0.0004); g.add(ant);
   }
+  if (!pi) { const usb = new THREE.Mesh(new THREE.BoxGeometry(0.006, Math.min(0.009, W * 0.5), 0.0028), mat('#9aa0a8')); usb.position.set(usbEnd * (L / 2 - 0.003), 0, top + 0.0014); g.add(usb); }
   const pins = new Map(), cols = M ? M.cols : [[], []], pitch = 0.00254;
   const used = typeof boardPinUses === 'function' && typeof b.id === 'number' ? boardPinUses(C, cfg.comps, b) : new Map();
   const n = Math.max(cols[0].length, cols[1].length, 1), step = Math.min(pitch, (L - 0.006) / n), x0 = (n - 1) * step / 2;
@@ -279,6 +282,15 @@ function benchPcb(C, b, dims) {
       pins.set('pad:'+ci+':'+i, target);
       if (!pins.has(key)) pins.set(key, target);
     });
+  }
+  if (M && M.back.length) {   // the pads on the underside: its columns run the other way, seen from above
+    const nr = Math.max(...M.back.flat().map(p => p.row)) + 1, sx = Math.min(pitch, (L - 0.006) / nr), wy = W / 2 - 0.0036;
+    for (const p of M.back.flat()) {
+      const x = ((nr - 1) / 2 - p.row) * sx, y = M.back.length > 1 ? wy * (2 * (p.col - 2) / (M.back.length - 1) - 1) : 0, u = p.gpio !== null && used.get(p.gpio);
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.0012, 0.0012, 0.0002), u ? new THREE.MeshBasicMaterial({ color: benchColor(u[0].kind) }) : gold); pad.position.set(x, y, -top - 0.0001); g.add(pad);
+      const target = { at: new THREE.Vector3(x, y, -top - 0.0002), col: p.col, label: p.label, num: null, under: true }, key = p.gpio !== null ? 'g' + p.gpio : p.fn;
+      pins.set('pad:' + p.col + ':' + p.row, target); if (!pins.has(key)) pins.set(key, target);
+    }
   }
   for (const [k, fn] of [['3v3', '3v3'], ['5v', '5v'], ['gnd', 'gnd']]) if (!pins.has(k)) pins.set(k, { at: new THREE.Vector3(-L / 2 + 0.004, 0, top + 0.002), col: 0, label: fn.toUpperCase() });
   g.userData.pinTargets = pins; g.userData.size = [L, W]; g.userData.alongX = alongX;
@@ -527,6 +539,8 @@ function benchWorldPin(it,pin) {
   const p=it.pins?.get(typeof pin==='number'?'g'+pin:pin);
   return p ? it.pcb.g.localToWorld(p.at.clone()) : null;
 }
+// Which way a wire leaves a board's pin: up, or down from a pad on its underside.
+const benchPinWay=(it,pin)=>new THREE.Vector3(0,0,it.pins.get(typeof pin==='number'?'g'+pin:pin)?.under?-1:1);
 const benchTerminalGeometry=new THREE.SphereGeometry(1,10,8);
 function benchSurface(it,toward) {
   const bodies=benchBodies(it), center=it.obj.getWorldPosition(new THREE.Vector3());
@@ -635,8 +649,8 @@ function benchDrawWires(hi, wiring) {
     if (!pb) pb=benchSurface(B,pa);
     pa.applyMatrix4(inv); pb.applyMatrix4(inv);
     const d = pa.distanceTo(pb), h = Math.min(0.06, 0.18 * d + 0.008), up = new THREE.Vector3(0, 0, 1);
-    const ua = A.pins && w.a.pin != null ? up : pb.clone().sub(pa).setZ(0).normalize().multiplyScalar(0.5).add(up).normalize();
-    const ub = B.pins && w.b.pin != null ? up : pa.clone().sub(pb).setZ(0).normalize().multiplyScalar(0.5).add(up).normalize();
+    const ua = A.pins && w.a.pin != null ? benchPinWay(A, w.a.padKey || w.a.pin) : pb.clone().sub(pa).setZ(0).normalize().multiplyScalar(0.5).add(up).normalize();
+    const ub = B.pins && w.b.pin != null ? benchPinWay(B, w.b.padKey || w.b.pin) : pa.clone().sub(pb).setZ(0).normalize().multiplyScalar(0.5).add(up).normalize();
     if (ribbon) {
       ua.set(-1,0,0).transformDirection(A.socket.g.matrixWorld).transformDirection(inv);
       ub.set(0,0,-1).transformDirection(B.socket.g.matrixWorld).transformDirection(inv);
@@ -763,7 +777,7 @@ function benchBoardView(selected) {
   const boards=[first.a,first.b].map(end=>{
     const it=bench.items.get(end.key), model=it.board && boardModel(C,it.board);
     const pins=modelPins(model);
-    const height=pins.length ? Math.max(...pins.map(p=>p.row+1))*23+18 : 136;
+    const height=pins.length ? Math.max(...pins.map(p=>p.line+1))*23+18 : 136;
     const key='liftlab.boardOrientation:'+JSON.stringify([fleet.selected?.id,it.board?.id,model?.id]);
     return {it,model,pins,height,orientation:model && diagramOrientation(key)};
   });
@@ -970,12 +984,13 @@ function benchBoardView(selected) {
         const top=(model.top || 'Top')+(flipped?' · reverse side':'');
         board.orientationLabel.textContent=arrows[turns]+' '+top;
         board.flipButton.setAttribute('aria-pressed',String(orientation.flipped));
-        shapes.push('<g transform="'+transform+'"><rect x="-75" y="'+(-height/2)+'" width="150" height="'+height+'" rx="11" fill="#205b40" stroke="#103e2b" stroke-width="2"/>',
+        shapes.push('<g transform="'+transform+'">'+(model.back.length?[[0,model.front*23+18],[model.backAt*23,(model.lines-model.backAt)*23+18]]:[[0,height]]).map(([y,h])=>'<rect x="-75" y="'+(y-height/2)+'" width="150" height="'+Math.min(h,height-y)+'" rx="11" fill="#205b40" stroke="#103e2b" stroke-width="2"/>').join(''),
           '<rect x="-33" y="'+(-height/2-7)+'" width="66" height="13" rx="3" fill="#c0c9cf" stroke="#66747e"/></g>');
+        if (model.back.length) label(...point(0,model.backAt*23-10-height/2),'The back','font-size="13"');
         for (const p of pins) {
-          const sign=p.col?1:-1, row=21+p.row*23-height/2;
-          const [padX,padY]=point(sign*59,row);
-          const [textX,textY]=point(sign*32,row);
+          const sign=p.side?1:-1, row=21+p.line*23-height/2;
+          const [padX,padY]=point(sign*(59-21*p.inset),row);
+          const [textX,textY]=point(sign*(32-18*p.inset),row);
           const match=connections.find(c=>c.preview[index].pad===p), on=p===pad;
           const tip=pdEsc((p.num?'Pin '+p.num+' · ':'')+p.label+(p.gpio!=null?' · GPIO '+p.gpio:''));
           const attrs='fill="'+(on?color:match?match.color:'#d6b968')+'" stroke="'+(match?'white':'#997d38')+'" stroke-width="'+(match?2:1)+'"';

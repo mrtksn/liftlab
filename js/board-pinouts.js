@@ -8,7 +8,8 @@
 // 'header' (one 2-row header, a Pi: odd pins in the first column; pin 1 drawn square, as its pad is), top: what the
 // top of the drawing is, hold: how to hold the board to match the drawing, rows: the two columns' names, cols: two
 // columns, top to bottom, each pin a line: a label, '=GPIO' for a GPIO (D15=15, RX2=16), or a supply as it's
-// printed (3V3, 5V, VIN, GND, EN) }.
+// printed (3V3, 5V, VIN, GND, EN); back (optional): the solder pads on the underside, up to 4 columns as you see them
+// with the board turned over and the same end still up, each top to bottom, '' where a row has none }.
 const BUILTIN_BOARD_MODELS = {
   'esp32-devkit30': { label: 'ESP32 DevKit V1 (30 pins)', kinds: ['esp32'], layout: 'sides', top: 'USB end',
     hold: 'Components facing you (the ESP32 module\'s metal can and the chips on top), the USB connector at the top.',
@@ -22,6 +23,11 @@ const BUILTIN_BOARD_MODELS = {
     hold: 'Components facing you, the module\'s antenna end at the top and the two USB connectors at the bottom.',
     cols: [['3V3','3V3','RST','4=4','5=5','6=6','7=7','15=15','16=16','17=17','18=18','8=8','3=3','46=46','9=9','10=10','11=11','12=12','13=13','14=14','5V','GND'],
            ['GND','TX=43','RX=44','1=1','2=2','42=42','41=41','40=40','39=39','38=38','37=37','36=36','35=35','0=0','45=45','48=48','47=47','21=21','20=20','19=19','GND','GND']] },
+  'esp32s3-supermini': { label: 'ESP32-S3 Super Mini (18 pins, 20 back pads)', kinds: ['s3mini'], layout: 'sides', top: 'USB end',
+    hold: 'Components facing you (the chip and the BOOT/RESET buttons on top), the USB-C connector at the top. For the back pads turn it over, USB still at the top. B+ and B- are for a single 3.7 V lithium cell.',
+    cols: [['TX=43','RX=44','1=1','2=2','3=3','4=4','5=5','6=6','7=7'], ['5V','GND','3V3','13=13','12=12','11=11','10=10','9=9','8=8']],
+    back: [['','34=34','33=33','21=21','18=18','17=17','16=16','15=15','14=14'], ['B+','38=38','37=37','36=36','35=35'], ['B-'],
+           ['','48=48','47=47','46=46','45=45','42=42','41=41','40=40','39=39']] },
   'esp32c3-supermini': { label: 'ESP32-C3 SuperMini (16 pins)', kinds: ['c3'], layout: 'sides', top: 'USB end',
     hold: 'Components facing you (the chip and the BOOT/RESET buttons on top), the USB-C connector at the top.',
     cols: [['5V','GND','3V3','4=4','3=3','2=2','1=1','0=0'], ['5=5','6=6','7=7','8=8','9=9','10=10','RX=20','TX=21']] },
@@ -31,7 +37,7 @@ const BUILTIN_BOARD_MODELS = {
     cols: [['3V3','SDA=2','SCL=3','GPIO4=4','GND','GPIO17=17','GPIO27=27','GPIO22=22','3V3','MOSI=10','MISO=9','SCLK=11','GND','ID_SD=0','GPIO5=5','GPIO6=6','GPIO13=13','GPIO19=19','GPIO26=26','GND'],
            ['5V','5V','GND','TXD=14','RXD=15','GPIO18=18','GND','GPIO23=23','GPIO24=24','GND','GPIO25=25','CE0=8','CE1=7','ID_SC=1','GND','GPIO12=12','GND','GPIO16=16','GPIO20=20','GPIO21=21']] },
 };
-const BOARD_MODEL_MAX_PINS = 60;
+const BOARD_MODEL_MAX_PINS = 60, BOARD_BACK_COLS = 4;
 function parsePinLine(s) {
   s = String(s).trim(); const i = s.lastIndexOf('='), label = (i >= 0 ? s.slice(0, i) : s).trim(), g = i >= 0 ? s.slice(i + 1).trim() : '';
   const gpio = g === '' ? null : /^\d{1,2}$/.test(g) ? Number(g) : NaN;
@@ -48,21 +54,27 @@ function boardModelId(C, b) {
   if (want && M[want] && M[want].kinds.includes(b.kind)) return want;
   const first = modelsForKind(C, b.kind)[0]; return first ? first[0] : null;
 }
-// The board's model with its pins parsed: { id, label, layout, top, cols: [[{label, gpio, fn, num}]] } or null.
+// The board's model with its pins parsed: { id, label, layout, top, cols: [[{label, gpio, fn, num}]], back: [[…]] } or
+// null. Where the drawings put a pin: its side (0 left, 1 right), its line, and how many pads it sits in from the edge.
+// The back is drawn under the front from line backAt; columns on the same side take turns, so each pad's lead is free.
 function boardModel(C, b) {
   const id = boardModelId(C, b); if (!id) return null; const m = boardModels(C)[id];
-  const cols = (m.cols || [[], []]).slice(0, 2).map((col, c) => col.map((s, i) => ({ ...parsePinLine(s), num: m.layout === 'header' ? 2 * i + 1 + c : null, col: c, row: i })));
-  return { id, label: m.label, layout: m.layout === 'header' ? 'header' : 'sides', top: m.top || '', hold: m.hold || '', rows: Array.isArray(m.rows) ? m.rows : m.layout === 'header' ? ['odd pins', 'even pins'] : ['left row', 'right row'], cols, builtin: !!BUILTIN_BOARD_MODELS[id], edited: !!(BUILTIN_BOARD_MODELS[id] && C.wiring && C.wiring.models && C.wiring.models[id]) };
+  const cols = (m.cols || [[], []]).slice(0, 2).map((col, c) => col.map((s, i) => ({ ...parsePinLine(s), num: m.layout === 'header' ? 2 * i + 1 + c : null, col: c, row: i, side: c, line: i, inset: 0 })));
+  const src = (m.back || []).slice(0, BOARD_BACK_COLS), half = src.length / 2, turns = Math.ceil(half), front = Math.max(cols[0].length, (cols[1] || []).length), backAt = front + 3;
+  const back = src.map((col, c) => col.map((s, i) => { const side = c < half ? 0 : 1, inset = side ? src.length - 1 - c : c; return String(s).trim() ? { ...parsePinLine(s), num: null, col: 2 + c, row: i, back: true, side, inset, line: backAt + i * turns + inset } : null; }).filter(Boolean));
+  const lines = back.length ? backAt + turns * Math.max(...src.map(c => c.length)) : front;
+  return { id, label: m.label, layout: m.layout === 'header' ? 'header' : 'sides', top: m.top || '', hold: m.hold || '', rows: Array.isArray(m.rows) ? m.rows : m.layout === 'header' ? ['odd pins', 'even pins'] : ['left row', 'right row'], cols, back, front, backAt, lines, builtin: !!BUILTIN_BOARD_MODELS[id], edited: !!(BUILTIN_BOARD_MODELS[id] && C.wiring && C.wiring.models && C.wiring.models[id]) };
 }
-const modelPins = M => M ? [...M.cols[0], ...M.cols[1]] : [];
+const modelPins = M => M ? [...M.cols[0], ...M.cols[1], ...M.back.flat()] : [];
 // A model's problems: a GPIO listed twice, a bad line.
 function boardModelErrors(m) {
   const e = [], seen = new Set();
   if (!m.label || !String(m.label).trim()) e.push('a name');
-  const cols = m.cols || [];
+  const cols = m.cols || [], back = m.back || [], all = [...cols.flat(), ...back.flat().filter(s => String(s).trim())];
   if (cols.length !== 2) e.push('two columns of pins');
-  if (cols.flat().length > BOARD_MODEL_MAX_PINS) e.push('at most ' + BOARD_MODEL_MAX_PINS + ' pins');
-  for (const s of cols.flat()) { const p = parsePinLine(s); if (Number.isNaN(p.gpio) || (p.gpio !== null && p.gpio > 48)) e.push('“' + s + '”: after = comes a GPIO number (0–48)'); else if (p.gpio !== null) { if (seen.has(p.gpio)) e.push('GPIO ' + p.gpio + ' is listed twice'); seen.add(p.gpio); } }
+  if (back.length > BOARD_BACK_COLS) e.push('at most ' + BOARD_BACK_COLS + ' columns of back pads');
+  if (all.length > BOARD_MODEL_MAX_PINS) e.push('at most ' + BOARD_MODEL_MAX_PINS + ' pins');
+  for (const s of all) { const p = parsePinLine(s); if (Number.isNaN(p.gpio) || (p.gpio !== null && p.gpio > 48)) e.push('“' + s + '”: after = comes a GPIO number (0–48)'); else if (p.gpio !== null) { if (seen.has(p.gpio)) e.push('GPIO ' + p.gpio + ' is listed twice'); seen.add(p.gpio); } }
   return e;
 }
 // How a GPIO is named on the board ("D15", "pin 10 · RXD"), or null when it isn't on the board's headers.
@@ -142,7 +154,7 @@ function groundPad(C,M,board,peer){
   return modelPins(M).find(p=>p.fn==='gnd'&&physicalPadKey(p)===saved)||boardSupplyPads(M).gnd;
 }
 function boardSupplyPads(M) {
-  const pins = modelPins(M).sort((a,b)=>a.row-b.row || a.col-b.col);
+  const pins = modelPins(M).sort((a,b)=>a.line-b.line || a.col-b.col);
   const pads = {};
   for (const k of ['3v3','5v','gnd']) {
     const candidates = pins.filter(p => p.fn === k);
@@ -153,7 +165,7 @@ function boardSupplyPads(M) {
 function boardPinoutSvg(C, comps, b, opt = {}) {
   const M = boardModel(C, b); if (!M) return '';
   const uses = opt.uses || boardPinUses(C, comps, b), header = M.layout === 'header', bw = header ? PD.headerW : PD.sidesW;
-  const rows = Math.max(M.cols[0].length, M.cols[1].length), bx = PD.labelW + 20, H = PD.top + rows * PD.pitch + 44, W = bx + bw + PD.labelW + 20;
+  const rows = M.front, bx = PD.labelW + 20, H = PD.top + M.lines * PD.pitch + 44, W = bx + bw + PD.labelW + 20;
   const out = [];
   const supplyPin = boardSupplyPads(M), grounds=new Map();
   for(const [peer,name] of uses.get('gnd')?.[0]?.peers || []){
@@ -166,8 +178,13 @@ function boardPinoutSvg(C, comps, b, opt = {}) {
   out.push('<text class="pd-top" x="' + (bx + bw / 2) + '" y="' + (PD.top - 25) + '" text-anchor="middle">↑ ' + pdEsc(M.top || 'top') + '</text>');
   const by = PD.top + rows * PD.pitch + 16;   // the rows' names under the board
   out.push('<text class="pd-rows" x="' + (bx + (header ? 16 : 10)) + '" y="' + by + '" text-anchor="end">' + pdEsc(M.rows[0]) + ' ↑</text><text class="pd-rows" x="' + (bx + bw - (header ? 16 : 10)) + '" y="' + by + '" text-anchor="start">↑ ' + pdEsc(M.rows[1]) + '</text>');
-  M.cols.forEach((col, c) => col.forEach((p, i) => {
-    const y = PD.top + i * PD.pitch, x = header ? bx + (c ? bw - 16 : 16) : bx + (c ? bw - 10 : 10), side = c ? 1 : -1;
+  if (M.back.length) {   // the underside, turned over with the same end up
+    const y = PD.top + M.backAt * PD.pitch;
+    out.push('<rect class="pd-board" x="' + bx + '" y="' + (y - 14) + '" width="' + bw + '" height="' + ((M.lines - M.backAt) * PD.pitch + 7) + '" rx="8"/><rect class="pd-tab" x="' + (bx + bw * 0.25) + '" y="' + (y - 20) + '" width="' + (bw * 0.5) + '" height="10" rx="2"/>');
+    out.push('<text class="pd-top" x="' + (bx + bw / 2) + '" y="' + (y - 25) + '" text-anchor="middle">↑ the back, turned over</text>');
+  }
+  for (const p of modelPins(M)) {
+    const c = p.side, y = PD.top + p.line * PD.pitch, in_ = (header ? 16 : 10) + 24 * p.inset, x = bx + (c ? bw - in_ : in_), side = c ? 1 : -1;
     const key = p.fn === 'gpio' ? p.gpio : p.fn;
     let list = uses.get(key) || [];
     if (p.fn !== 'gpio' && supplyPin[key] !== p) list = [];
@@ -176,7 +193,7 @@ function boardPinoutSvg(C, comps, b, opt = {}) {
       list=names?[{kind:'gnd',text:'GND → '+names.join(', ')}]:[];
     }
     const on = list.length > 0, inner = header ? (c ? bx + bw - 28 : bx + 28) : x - side * 10;
-    const tip = '<title>' + pdEsc(p.label + (p.num ? ' · header pin ' + p.num : '') + (p.num === 1 ? ' (the square pad)' : '') + (p.gpio !== null ? ' · GPIO ' + p.gpio : '')) + '</title>', r = on ? 5 : 3.6;
+    const tip = '<title>' + pdEsc(p.label + (p.num ? ' · header pin ' + p.num : '') + (p.num === 1 ? ' (the square pad)' : '') + (p.back ? ' · back pad' : '') + (p.gpio !== null ? ' · GPIO ' + p.gpio : '')) + '</title>', r = on ? 5 : 3.6;
     // One continuous target from the silk number through the gap to the label.
     const text = (p.gpio !== null && String(p.gpio) !== p.label ? 'GPIO ' + p.gpio + ' · ' : '') + list.map(u => u.text).join('; ');
     const short = text.length > PD.chars ? text.slice(0, PD.chars - 1) + '…' : text;
@@ -197,7 +214,7 @@ function boardPinoutSvg(C, comps, b, opt = {}) {
       out.push('<g class="pd-tag pd-' + kind + '"><title>' + pdEsc(text) + '</title><rect x="' + (c ? lx : lx - labelWidth) + '" y="' + (y - 9) + '" width="' + labelWidth + '" height="18" rx="4"/><text x="' + (c ? lx + 7 : lx - 7) + '" y="' + (y + 4) + '" text-anchor="' + (c ? 'start' : 'end') + '">' + pdEsc(short) + '</text></g>');
     }
     out.push('</g>');
-  }));
+  }
   return '<svg class="pinout-diagram" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="' + pdEsc(b.name + ' pinout and wiring') + '">' + out.join('') + '</svg>';
 }
 const PD_LEGEND = { sda: 'I²C SDA', scl: 'I²C SCL', pwm: 'PWM (ESC, servo)', tx: 'UART out (TX)', rx: 'UART in (RX)', signal: 'Other signal', v33: '3.3 V', v5: '5 V', gnd: 'GND' };
@@ -209,6 +226,12 @@ function boardPinoutView(C, b, opt = {}) {
   return box;
 }
 
+// The back pads as text, for the editor: a line per row, its columns apart by |.
+const backPadLines = back => !back || !back.length ? '' : Array.from({ length: Math.max(...back.map(c => c.length)) }, (_, i) => back.map(c => c[i] || '').join(' | ').trimEnd()).join('\n');
+function parseBackPads(text) {
+  const rows = text.replace(/\s+$/, '').split('\n').map(l => l.split('|').map(s => s.trim())), n = Math.max(...rows.map(r => r.length));
+  return Array.from({ length: n }, (_, c) => { const col = rows.map(r => r[c] || ''); while (col.length && !col[col.length - 1]) col.pop(); return col; });
+}
 // The board's model picker and the pinout editor (in the board's dialog).
 function boardModelSection(C, b, editWiringFn) {
   const M = boardModel(C, b), wrap = el('div', { class: 'pd-section' });
@@ -219,10 +242,10 @@ function boardModelSection(C, b, editWiringFn) {
   if (M) wrap.append(boardPinoutView(C, b), pinoutLegend(), el('p', { class: 'hint', text: 'Each pin in use is labelled with what it goes to. Boards vary: check the silkscreen, and edit the pinout below if yours differs.' }));
   // the editor: a model's pins as two columns of lines
   const src = M ? boardModels(C)[M.id] : { label: (BOARD_KINDS[b.kind]?.label || b.kind) + ' board', kinds: [b.kind], layout: 'sides', top: 'USB end', cols: [[], []] };
-  const draft = { label: src.label, layout: src.layout || 'sides', top: src.top || '', hold: src.hold || '', rows: (src.rows || []).join(', '), cols: [(src.cols?.[0] || []).join('\n'), (src.cols?.[1] || []).join('\n')] };
+  const draft = { label: src.label, layout: src.layout || 'sides', top: src.top || '', hold: src.hold || '', rows: (src.rows || []).join(', '), cols: [(src.cols?.[0] || []).join('\n'), (src.cols?.[1] || []).join('\n')], back: backPadLines(src.back) };
   const err = el('p', { class: 'bad', hidden: true });
   const save = id => {
-    const m = { label: draft.label.trim().slice(0, 48), kinds: id && boardModels(C)[id] ? boardModels(C)[id].kinds : [b.kind], layout: draft.layout, top: draft.top.trim().slice(0, 64), hold: draft.hold.trim().slice(0, 300), ...(draft.rows.trim() ? { rows: draft.rows.split(',').map(s => s.trim().slice(0, 24)).slice(0, 2) } : {}), cols: draft.cols.map(t => t.split('\n').map(s => s.trim()).filter(Boolean)) };
+    const m = { label: draft.label.trim().slice(0, 48), kinds: id && boardModels(C)[id] ? boardModels(C)[id].kinds : [b.kind], layout: draft.layout, top: draft.top.trim().slice(0, 64), hold: draft.hold.trim().slice(0, 300), ...(draft.rows.trim() ? { rows: draft.rows.split(',').map(s => s.trim().slice(0, 24)).slice(0, 2) } : {}), cols: draft.cols.map(t => t.split('\n').map(s => s.trim()).filter(Boolean)), ...(draft.back.trim() ? { back: parseBackPads(draft.back) } : {}) };
     const e = boardModelErrors(m); if (e.length) { err.hidden = false; err.textContent = 'Not saved: ' + e.join('; '); return; }
     const newId = id || 'custom-' + Date.now().toString(36);
     editWiringFn(w => { w.models = { ...(w.models || {}), [newId]: m }; if (!id) w.boards[b.id] = { ...(w.boards[b.id] || {}), model: newId }; }, b.id + 'pinout');
@@ -233,6 +256,7 @@ function boardModelSection(C, b, editWiringFn) {
   const rowNames = UI.input({ type: 'text', value: draft.rows, 'aria-label': 'Row names', placeholder: 'odd · inner row, even · edge row' }); rowNames.addEventListener('input', () => { draft.rows = rowNames.value; });
   const layout = hardwareSelect('Layout', 'pd-layout-' + b.id, [['sides', 'Two rows on the long edges (a DevKit)'], ['header', 'One 2-row header, odd pins first (a Pi)']], draft.layout, v => { draft.layout = v; });
   const col = i => { const t = el('textarea', { class: 'pd-col', rows: 16, spellcheck: 'false', 'aria-label': (i ? 'Right' : 'Left') + ' column of pins' }); t.value = draft.cols[i]; t.addEventListener('input', () => { draft.cols[i] = t.value; }); return t; };
+  const back = el('textarea', { class: 'pd-col', rows: 9, spellcheck: 'false', 'aria-label': 'Pads on the back' }); back.value = draft.back; back.addEventListener('input', () => { draft.back = back.value; });
   const buttons = el('div', { class: 'pd-buttons' });
   if (M) buttons.append(UI.button({ class: 'btn primary', text: M.builtin ? 'Save my edits to this model' : 'Save the pinout', onclick: () => save(M.id) }));
   buttons.append(UI.button({ class: 'btn', text: M ? 'Save as a new board model' : 'Add this board model', onclick: () => save(null) }));
@@ -242,7 +266,8 @@ function boardModelSection(C, b, editWiringFn) {
     el('p', { class: 'hint', text: 'One pin per line, top to bottom, as printed on the board: a GPIO as LABEL=GPIO (D15=15, RX2=16, TXD=14), a supply or other pin as its label (3V3, 5V, VIN, GND, EN). Edits are saved with this design. A new model fits ' + (BOARD_KINDS[b.kind]?.label || b.kind) + ' boards: its firmware and GPIO rules stay the chip\'s.' }),
     el('div', { class: 'hw-fields' }, hardwareField('Model name', name), hardwareField('Top of the drawing (the end that\'s up)', top), hardwareField('Layout', layout), hardwareField('Row names (left, right)', rowNames)),
     hardwareField('How to hold it to match the drawing (which side faces you, where pin 1 is)', hold),
-    el('div', { class: 'pd-cols' }, hardwareField('Left column', col(0)), hardwareField('Right column', col(1))), err, buttons));
+    el('div', { class: 'pd-cols' }, hardwareField('Left column', col(0)), hardwareField('Right column', col(1))),
+    hardwareField('Pads on the back, if it has any: turn it over, the same end up; a row per line, | between columns', back), err, buttons));
   return wrap;
 }
 if (typeof module !== 'undefined') module.exports = { BUILTIN_BOARD_MODELS, parsePinLine, boardModel, boardModelErrors, boardPinUses, boardPinoutSvg };

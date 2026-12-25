@@ -8,7 +8,7 @@ const { ESP_PROFILES, checkFirmwareImage, checkBoardWiring } = require('../js/bo
 for (const p of Object.values(ESP_PROFILES)) {
   const b = new Uint8Array(24); b[0] = 0xe9; new DataView(b.buffer).setUint16(12, p.imageId, true);
   checkFirmwareImage(b, p, 'test.bin');
-  for (const other of Object.values(ESP_PROFILES)) if (other !== p) assert.throws(() => checkFirmwareImage(b, other, 'test.bin'), /different chip/);
+  for (const other of Object.values(ESP_PROFILES)) if (other.imageId !== p.imageId) assert.throws(() => checkFirmwareImage(b, other, 'test.bin'), /different chip/);
   assert.throws(() => checkFirmwareImage(new Uint8Array(2), p, 'bad.bin'), /not an ESP/);
   checkBoardWiring(p, p.motors.slice(0, 4).join(','), '', 4, 0);
   assert.throws(() => checkBoardWiring(p, '4,4,5,6', '', 4, 0), /more than once/);

@@ -4,12 +4,12 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},RN_TASK_FORMULAS:{},Map,Set});
 for(const file of ['defaults-data','types','board-hardware','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
-vm.runInContext('this.api={BUILTIN_BOARD_MODELS,parsePinLine,boardModel,boardModelId,boardModelErrors,boardPinUses,boardPinoutSvg,boardGpioName,hardwarePlan,boardLinks,readDesignFile,ESP_PROFILES,boardGpio,boardLinux}',ctx);const A=ctx.api;
+vm.runInContext('this.api={BUILTIN_BOARD_MODELS,parsePinLine,boardModel,boardModelId,boardModelErrors,boardPinUses,boardPinoutSvg,boardGpioName,backPadLines,parseBackPads,hardwareBus,fcLinkPins,hardwarePlan,boardLinks,readDesignFile,ESP_PROFILES,boardGpio,boardLinux}',ctx);const A=ctx.api;
 const j=x=>JSON.stringify(x);
 // every built-in parses, lists no GPIO twice, and brings out only GPIOs its chip has
 for(const [id,m] of Object.entries(A.BUILTIN_BOARD_MODELS)){
   assert.equal(A.boardModelErrors(m).join(),"",id);
-  for(const k of m.kinds){const g=m.cols.flat().map(A.parsePinLine).filter(p=>p.gpio!==null).map(p=>p.gpio),P=A.ESP_PROFILES[k];
+  for(const k of m.kinds){const g=[...m.cols.flat(),...(m.back||[]).flat()].map(A.parsePinLine).filter(p=>p.gpio!==null).map(p=>p.gpio),P=A.ESP_PROFILES[k];
     if(P)for(const n of [...P.pins,...P.adc])assert.ok(g.includes(n)||k!=='esp32'||[37,38].includes(n),id+': GPIO '+n+' usable but not on the header');
     if(A.boardLinux(k))for(const n of A.boardGpio(k))assert.ok(g.includes(n),id+': GPIO '+n);}
 }
@@ -41,6 +41,19 @@ assert.equal(A.boardModel(split,s3).cols.flat().filter(p=>p.fn==='gnd').length,4
 const returns=A.boardPinoutSvg(split,parts,s3);
 assert.match(returns,/pd-lead pd-gnd" x1="340" y1="493"[^]*?GND → IMU/);
 assert.match(returns,/pd-lead pd-gnd" x1="438" y1="52"[^]*?Pi/);
+// The S3 Super Mini: everything it suggests is on its edge holes; its back pads are on the drawing, each on a line of
+// its own, and count as on the board. The editor's text gives the same pads back.
+{const mini={...C.boards[0],kind:'s3mini'},D={...C,boards:[mini,C.boards[1]],wiring:{boards:{},parts:{}}},M=A.boardModel(D,mini),P=A.ESP_PROFILES.s3mini;
+ const edge=M.cols.flat().map(p=>p.gpio),pads=M.back.flat();
+ for(const n of [...P.i2c,...P.motors,...P.servos,...P.link,1,2])assert.ok(edge.includes(n),'GPIO '+n+' is suggested but not on an edge hole');
+ for(const n of P.pins)assert.ok(A.ESP_PROFILES.s3.pins.includes(n),'GPIO '+n+': the S3 firmware refuses it');
+ assert.equal(pads.filter(p=>p.gpio!==null).length,20);assert.equal(new Set(pads.map(p=>p.side+':'+p.line)).size,pads.length,'a line per pad on its side');
+ assert.ok(Math.min(...pads.map(p=>p.line))>=M.front&&Math.max(...pads.map(p=>p.line))<M.lines);
+ let plan=A.hardwarePlan(D,parts,mini);assert.equal(plan.errors.length,0,plan.errors.join());assert.ok(!plan.warnings.some(w=>w.includes('header')),plan.warnings.join());
+ D.wiring.parts[1]={pin:17};plan=A.hardwarePlan(D,parts,mini);assert.ok(!plan.errors.length&&!plan.warnings.some(w=>w.includes('header')),'a back pad is on the board');
+ assert.ok(A.boardPinoutSvg(D,parts,mini).includes('ESC signal → M1'));assert.equal(A.fcLinkPins(D,mini).uart,'UART0');
+ const B=A.BUILTIN_BOARD_MODELS['esp32s3-supermini'];assert.equal(j(A.parseBackPads(A.backPadLines(B.back))),j(B.back));
+ assert.ok(A.boardModelErrors({...B,back:[['X=4']]}).some(e=>e.includes('twice')));}
 // a design's own model: the board uses it, pins it lacks are flagged
 C.wiring.models={'custom-x':{label:'Tiny board',kinds:['esp32'],layout:'sides',top:'USB',cols:[['3V3','GND','D21=21','D22=22'],['25=25','26=26','27=27','1=1','3=3']]}};C.wiring.boards[1].model='custom-x';
 assert.equal(A.boardModel(C,C.boards[0]).label,'Tiny board');

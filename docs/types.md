@@ -102,10 +102,10 @@ The whole definition is editable below that, as JSON.
 | `mcu` | `true` for a microcontroller, `false` for a Linux computer |
 | `loopHz` | the flight program's loop rate (microcontrollers) |
 | `watts` | its typical draw at 5 V while running; the Power settings take a board's own figure instead |
-| `firmware` | microcontrollers: `chip` (`esp32`, `esp32s3` or `esp32c3`, the chips LiftLab has firmware for), `chipName`, `imageId`, `boot`, `outputs`, `linkUart` |
+| `firmware` | microcontrollers: `chip` (`esp32`, `esp32s3` or `esp32c3`, the chips LiftLab has firmware for), `chipName`, `imageId`, `boot`, `outputs`, `linkUart`, `usb` (`own`: the USB socket is the chip's own, so UART0's pins are free while it is plugged in; without it, a USB-to-UART chip shares them) |
 | `pins` | microcontrollers: `out`, `inOnly`, `adc`, `i2c` [SDA, SCL], `motors` and `servos` (in order), `uart0` [TX, RX] |
 | `linux` | Linux computers: `gpio`, `i2c`, `uart` {port, tx, rx}, `spi`, `camera: "csi"`, `bluetooth` |
-| `body` | `size` [m], `mass` [kg], `color`; `fixedSize`, `zeroCamera` for the Pi Zero's shape |
+| `body` | `size` [m], `mass` [kg], `color`; `fixedSize`, `zeroCamera` for the Pi Zero's shape; `bareChip` for a board with the chip itself on it, no module |
 | `groundOnly` | a computer on the ground only (the Mac) |
 
 The ESP32 and Pi Zero `watts` come from a bench measurement:

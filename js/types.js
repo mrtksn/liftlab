@@ -61,10 +61,10 @@ function typesRebuild() {
     if (t.firmware && t.pins) {
       const f = t.firmware, p = t.pins;
       TYPE_VIEWS.espProfiles[id] = { chip: f.chip, chipName: f.chipName, label: t.label, imageId: f.imageId, boot: f.boot, outputs: f.outputs, rate: t.loopHz || 1000,
-        motors: p.motors, servos: p.servos, i2c: p.i2c, link: p.uart0, linkUart: !!f.linkUart, pins: p.out, inOnly: p.inOnly || [], adc: p.adc };
+        motors: p.motors, servos: p.servos, i2c: p.i2c, link: p.uart0, linkUart: !!f.linkUart, usbOwn: f.usb === 'own', pins: p.out, inOnly: p.inOnly || [], adc: p.adc };
     }
     const b = t.body || {};
-    TYPE_VIEWS.benchBody[id] = { size: b.size || [0.05, 0.03, 0.01], mass: b.mass ?? 0.01, plate: b.color || '#22303f', ...(b.fixedSize ? { fixedSize: true } : {}), ...(b.zeroCamera ? { zeroCamera: true } : {}) };
+    TYPE_VIEWS.benchBody[id] = { size: b.size || [0.05, 0.03, 0.01], mass: b.mass ?? 0.01, plate: b.color || '#22303f', ...(b.fixedSize ? { fixedSize: true } : {}), ...(b.zeroCamera ? { zeroCamera: true } : {}), ...(b.bareChip ? { bareChip: true } : {}) };
   }
   for (const [id, t] of Object.entries(TYPES.sensors)) {
     TYPE_VIEWS.sensorKinds[id] = t.label;
@@ -124,6 +124,7 @@ function typeErrors(what, t) {
     if (t.firmware) {
       const f = t.firmware, p = t.pins || {};
       if (!['esp32', 'esp32s3', 'esp32c3'].includes(f.chip)) e.push('firmware.chip: esp32, esp32s3 or esp32c3 (the chips LiftLab has firmware for)');
+      if (f.usb != null && !['uart0', 'own'].includes(f.usb)) e.push('firmware.usb: uart0 (a USB-to-UART chip on UART0) or own (the chip\'s own USB)');
       if (!Number.isInteger(f.outputs) || f.outputs < 1 || f.outputs > 16) e.push('firmware.outputs: 1 to 16');
       for (const k of ['out', 'adc', 'motors', 'servos']) if (!ints(p[k], 0, 48)) e.push('pins.' + k + ': GPIO numbers');
       if (!ints(p.i2c, 0, 48) || p.i2c.length !== 2) e.push('pins.i2c: SDA and SCL');

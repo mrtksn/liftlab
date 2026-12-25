@@ -28,7 +28,7 @@ for (const [k, what] of [['boards', 'board'], ['sensors', 'sensor']]) {
 // the tables, from the definitions
 const BK = T.typesTable('boardKinds'), EP = T.typesTable('espProfiles'), DP = T.typesTable('deviceProfiles');
 assert.deepEqual(copy(Object.keys(BK)), index.boards);
-assert.deepEqual(Object.keys(EP).sort(), ['c3', 'esp32', 's3']);
+assert.deepEqual(Object.keys(EP).sort(), ['c3', 'esp32', 's3', 's3mini']);
 assert.deepEqual([...EP.esp32.i2c], [21, 22]); assert.deepEqual([...EP.esp32.inOnly], [34, 35, 36, 37, 38, 39]); assert.equal(EP.esp32.chipName, 'ESP32');
 assert.equal(T.boardLoopHz('c3'), 250); assert.equal(T.boardLoopHz('esp32'), 1000);
 assert.deepEqual([...T.boardGpio('pi4')], Array.from({ length: 26 }, (_, i) => i + 2));
@@ -70,6 +70,7 @@ assert.equal(T.sensorType('bmp388').mass, 0.0005);
 // a board of one's own
 const myBoard = { ...copy(T.boardType('s3')), id: 'my-s3', label: 'My S3', loopHz: 2000 };
 assert.equal(T.typeLibrarySave('boards', myBoard).ok, true); assert.equal(T.typesTable('espProfiles')['my-s3'].rate, 2000);
+assert.ok(T.typeErrors('board', { ...myBoard, firmware: { ...myBoard.firmware, usb: 'yes' } }).some(e => /firmware\.usb/.test(e)));
 assert.ok(T.typeErrors('board', { ...myBoard, firmware: { ...myBoard.firmware, chip: 'rp2040' } }).some(e => /firmware\.chip/.test(e)));
 
 // calibrations: checked

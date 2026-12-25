@@ -205,10 +205,10 @@ function renderHardware() {
       const fl=fcLinkPins(C,coreB),used=new Set(hardwarePinClaims(C,cfg.comps,coreB).filter(x=>!['fcLinkTx','fcLinkRx'].includes(x.key)).map(x=>x.pin));
       const pick=()=>{const tx=cp.pins.find(p=>!used.has(p)),ins=hardwareInputPins(coreB.kind),rx=[...ins.filter(p=>!cp.pins.includes(p)),...ins].find(p=>!used.has(p)&&p!==tx);return {fcLinkTx:tx??-1,fcLinkRx:rx??-1};};
       if(cp.linkUart){
-        kids.push(hardwareField(coreB.name+'’s end',hardwareSelect(coreB.name+' link UART','hw-fclink-'+coreB.id,[['usb','UART0, shared with the USB port · GPIO '+cp.link[0]+' (TX), '+cp.link[1]+' (RX)'],['own','Pins of its own (UART1) · USB stays free']],fl.own?'own':'usb',v=>editBoard(coreB,v==='own'?{...pick(),fcLinkReset:false}:{fcLinkTx:-1,fcLinkRx:-1,fcLinkReset:true},'fcLink'))));
+        kids.push(hardwareField(coreB.name+'’s end',hardwareSelect(coreB.name+' link UART','hw-fclink-'+coreB.id,[['usb','UART0'+(cp.usbOwn?'':', shared with the USB port')+' · GPIO '+cp.link[0]+' (TX), '+cp.link[1]+' (RX)'],['own','Pins of its own (UART1)'+(cp.usbOwn?'':' · USB stays free')]],fl.own?'own':'usb',v=>editBoard(coreB,v==='own'?{...pick(),fcLinkReset:false}:{fcLinkTx:-1,fcLinkRx:-1,fcLinkReset:true},'fcLink'))));
         if(fl.own)kids.push(pinPicker(coreB,coreB.name+' TX GPIO (→ '+b.name+' GPIO 15, RX)','hw-fclink-tx-'+coreB.id,fl.tx,'fcLinkTx',cp.pins),
           pinPicker(coreB,coreB.name+' RX GPIO (← '+b.name+' GPIO 14, TX)','hw-fclink-rx-'+coreB.id,fl.rx,'fcLinkRx',hardwareInputPins(coreB.kind)));
-        kids.push(el('p',{class:'hint',text:fl.own?'Pick the GPIOs nearest the Pi\'s pins 8 and 10 to keep the wires short. Any free output works for TX; RX can also be an input-only pin ('+(cp.inOnly.length?cp.inOnly[0]+'–'+cp.inOnly[cp.inOnly.length-1]:'none on this chip')+'). Programs come this way; USB keeps the console, settings and the airframe. Needs flight firmware with link_uart (newer than 0df6c14).':'UART0 is also the USB port: unplug USB while the Pi talks to it, or give the link pins of its own.'}));
+        kids.push(el('p',{class:'hint',text:fl.own?'Pick the GPIOs nearest the Pi\'s pins 8 and 10 to keep the wires short. Any free output works for TX; RX can also be an input-only pin ('+(cp.inOnly.length?cp.inOnly[0]+'–'+cp.inOnly[cp.inOnly.length-1]:'none on this chip')+'). Programs come this way; USB keeps the console, settings and the airframe. Needs flight firmware with link_uart (newer than 0df6c14).':cp.usbOwn?'The USB port is the chip\'s own, apart from these pins: it can stay plugged in while the Pi talks to them.':'UART0 is also the USB port: unplug USB while the Pi talks to it, or give the link pins of its own.'}));
       }else kids.push(el('p',{class:'hint',text:cp.label+' has no spare UART: the link uses UART0, GPIO '+cp.link[0]+' (TX) and '+cp.link[1]+' (RX), shared with USB.'}));
     }
     auxiliary.append(hardwareBoardCard(b,'Flight-controller link','Board link',(!bus.linkPort||bus.linkPort==='/dev/serial0')?'UART · Pi TX GPIO 14 / RX GPIO 15':'USB serial · no Pi GPIO',...kids));auxiliary.lastChild.dataset.hwRole='link-'+b.id;
@@ -247,7 +247,7 @@ function pinPicker(b,label,id,value,key,pins,optional=true){
   gpioFields.set(b.id+'/'+key,field);
   const name=value<0?'Not connected':'GPIO '+value;
   const pad=modelPins(boardModel(computers(),b)).find(p=>p.gpio===value);
-  const display=name+(pad?.num?' · pin '+pad.num:pad&&pad.label!==String(value)?' · '+pad.label:'');
+  const display=name+(pad?.num?' · pin '+pad.num:pad&&pad.label!==String(value)?' · '+pad.label:'')+(pad?.back?' · back pad':'');
   return hardwareField(label,el('button',{class:'btn gpio-edit',type:'button',id,value,'aria-haspopup':'dialog',
     'aria-label':'Edit '+label+' · '+display,onclick:()=>openGpioPicker(field)},
     el('span',{text:display}),el('span',{text:'Edit'})));

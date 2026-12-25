@@ -343,13 +343,13 @@ function hardwareBus(C,b) {
   return { sda: i2c[0], scl: i2c[1], brushedHz:20000, escHz: 400, escMin: 1000, escMax: 2000, escStop: 0, escCellsMin: 1, escCellsMax: 8, batteryPin:-1, batteryDivider:11, batteryDivider2:2, fcLinkTx:-1, fcLinkRx:-1,
     ...s };
 }
-// The flight controller's end of the companion's serial link: UART0, shared with the USB port (the chip's fixed
-// pins), or a UART of its own on pins you pick (fcLinkTx/fcLinkRx; firmware link_uart=TX,RX), so the wires can take
+// The flight controller's end of the companion's serial link: UART0 (the chip's fixed pins; shared with the USB port,
+// unless the board's USB is the chip's own: its type's firmware.usb), or a UART of its own on pins you pick (fcLinkTx/fcLinkRx; firmware link_uart=TX,RX), so the wires can take
 // the shortest way and USB stays free for the console. {tx, rx, own, uart}, or null for a chip without a link profile.
 function fcLinkPins(C, core) {
   const p = core && ESP_PROFILES[core.kind]; if (!p) return null;
   const s = hardwareBus(C, core), own = !!p.linkUart && s.fcLinkTx >= 0 && s.fcLinkRx >= 0;
-  return own ? { tx: s.fcLinkTx, rx: s.fcLinkRx, own: true, uart: 'UART1' } : { tx: p.link[0], rx: p.link[1], own: false, uart: 'UART0 (shared with USB)' };
+  return own ? { tx: s.fcLinkTx, rx: s.fcLinkRx, own: true, uart: 'UART1' } : { tx: p.link[0], rx: p.link[1], own: false, uart: p.usbOwn ? 'UART0' : 'UART0 (shared with USB)' };
 }
 function hardwareInputPins(kind) { const p=ESP_PROFILES[kind];return p?[...p.pins,...p.inOnly]:boardGpio(kind); }   // (outputs, and the pins that are only inputs)
 function hardwarePinClaims(C,comps,b) {
@@ -459,7 +459,7 @@ function hardwarePlan(C, comps, b) {
     else if (!Number.isFinite(bus.escMin) || !Number.isFinite(bus.escMax) || bus.escMin<800 || bus.escMax>2200) errors.push('ESC pulses: start pulse at least 800 µs, full-throttle pulse at most 2200 µs (they are '+bus.escMin+' and '+bus.escMax+')');
     else if (bus.escMax-bus.escMin<500) errors.push('ESC pulses: full throttle needs to be at least 500 µs above the start pulse ('+bus.escMin+'→'+bus.escMax+' is '+(bus.escMax-bus.escMin)+' µs)');
     else if (bus.escMax>1000000/bus.escHz-100) errors.push('ESC pulses: at '+bus.escHz+' Hz the period is '+Math.round(1e6/bus.escHz)+' µs, so the full-throttle pulse can be at most '+Math.floor(1000000/bus.escHz-100)+' µs (it is '+bus.escMax+'): lower the frequency or the pulse');
-    if ((bus.fcLinkTx>=0)!==(bus.fcLinkRx>=0)) errors.push('Companion link pins: choose both TX and RX, or neither (the USB port\'s UART0)');
+    if ((bus.fcLinkTx>=0)!==(bus.fcLinkRx>=0)) errors.push('Companion link pins: choose both TX and RX, or neither (UART0)');
     else if (bus.fcLinkTx>=0 && !profile.linkUart) errors.push('Companion link pins: '+profile.label+' has no spare UART; the link stays on the USB port\'s UART0');
     else if (bus.fcLinkTx>=0 && (!profile.pins.includes(bus.fcLinkTx) || !hardwareInputPins(b.kind).includes(bus.fcLinkRx) || bus.fcLinkTx===bus.fcLinkRx)) errors.push('Companion link pins: TX needs a free output GPIO, RX a free input GPIO');
     if (bus.escStop!==0 && (!Number.isInteger(bus.escStop) || bus.escStop<300 || bus.escStop>bus.escMin-100)) errors.push('ESC stop pulse: 0 (none) or 300 µs to 100 µs under the minimum');

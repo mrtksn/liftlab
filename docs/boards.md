@@ -6,6 +6,7 @@ The Computers tab offers an installation path for every listed board, but physic
 | --- | --- | --- | --- |
 | ESP32 | Browser flashing: the flight controller, or a link's radio | 16 | 1000 Hz |
 | ESP32-S3 | Browser flashing: the flight controller, or a link's radio | 8 | 1000 Hz |
+| ESP32-S3 Super Mini | Browser flashing: the S3's firmware | 8 | 1000 Hz |
 | ESP32-C3 | Browser flashing: the flight controller, or a link's radio | 6 | 250 Hz, single core |
 | Pi Zero / Zero 2 W / Pi 4 | Step-by-step guide (`~/liftlab`) | None | the program's slow part |
 | Mac or PC | `python3 wifi_bridge.py` (Ground → Links) | None | None |
@@ -30,7 +31,18 @@ The firmware takes its settings over the board's USB-to-UART connector (CP210x/C
 | --- | --- | --- | --- | --- |
 | ESP32 | 1 | 3 | 21, 22 | 25, 26, 27, 14 (then 32, 33, 4, 13) |
 | S3 | 43 | 44 | 17, 18 | 4, 5, 6, 7 |
+| S3 Super Mini | 43 (`TX`) | 44 (`RX`) | 8, 9 | 4, 5, 6, 7 (then 10–13) |
 | C3 | 21 | 20 | 0, 1 | 4, 5, 6, 7 |
+
+**ESP32-S3 Super Mini.** A 22.5 × 18 mm board with the bare ESP32-S3FH4R2: 4 MB flash and 2 MB PSRAM inside the chip (LiftLab's firmware doesn't use the PSRAM). It runs the S3's firmware.
+
+- **Edge holes:** 5V, GND, 3V3, TX, RX and GPIO 1–13. The suggested pins are all here, so a quadcopter needs no back pad: I²C on 8 and 9, motors on 4–7, the battery divider on 1 or 2, the Pi on TX and RX.
+- **Back pads:** GPIO 14–18, 21, 33–42 and 45–48, to solder wires to. The pinout shows them under the edge holes.
+- **USB:** its USB-C socket is the chip's own USB, apart from TX and RX. It can stay plugged in while the Pi is wired.
+- **Not offered:** GPIO 3, 45 and 46 (they set how the chip starts), 33–37 (the S3's firmware keeps them for modules whose PSRAM needs them) and 48 (the RGB light on these boards).
+- **B+ and B-:** for a single 3.7 V lithium cell. LiftLab's power view doesn't model this input: it feeds a board through its 5V pin.
+
+Boards sold under this name vary. Compare the print on yours with the pinout, and edit the pinout if it differs.
 
 Connect grounds. Do not drive UART pins from a USB adapter and Pi at the same time. The installer maps motors by name and validates chip/output limits and duplicate pins when sending hardware settings. Send wiring first, allow reboot, and verify it with `show`. Keep MOSFET motor power disconnected until the board runs the intended driver settings. Defaults are conservative DevKit profiles: check the exact module schematic, especially PSRAM and onboard peripherals. On ESP32 WROVER, 16/17 belong to PSRAM; change servo and ground-controller wiring accordingly.
 

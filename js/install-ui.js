@@ -216,7 +216,7 @@ function espFirmwareStep(t) {
   pickBtn.addEventListener('click', () => pick.click());
   pick.addEventListener('change', () => { INST.files = [...pick.files]; instMsg(picked, INST.files.length ? `It will write ${INST.files.map(f => f.name).join(', ')}.` : ''); });
   return { key: 'firmware', label: 'Firmware', title: 'Install the firmware', action: true, body: [
-    instLead('Press the button and pick the board\'s port: <i>CP2102</i>, <i>CH340</i> or <i>USB Serial</i>. It takes about half a minute.'),
+    instLead('Press the button and pick the board\'s port: ' + (profile.usbOwn ? '<i>USB JTAG/serial debug unit</i>' : '<i>CP2102</i>, <i>CH340</i>, <i>USB Serial</i> or <i>USB JTAG/serial debug unit</i>') + '. It takes about half a minute.'),
     el('div', { class: 'inst-row' }, go), prog, msg,
     instFolds(
       instFold('It can\'t connect', { id: 'instTrouble' }, instList(
@@ -546,7 +546,7 @@ function piGuide(t, K) {
     instLead('Three wires, with the power off. Both sides are 3.3 V, so they connect directly.'),
     el('table', { class: 'inst-wires ui-table' }, el('thead', {}, el('tr', {}, el('th', { scope: 'col', text: t.name }), el('th', {}), el('th', { scope: 'col', text: fcName }))), el('tbody', {},
       ...[['Pin 8 · GPIO 14 (TX)', '→', `GPIO ${linkPins[1]} (RX)`], ['Pin 10 · GPIO 15 (RX)', '←', `GPIO ${linkPins[0]} (TX)`], ['Pin 6 · GND', '–', 'GND']].map(r => el('tr', {}, ...r.map(text => el('td', { text })))))),
-    ...(fl && fl.own ? [] : [instNote('The ESP32 shares these pins with its USB port. Unplug its USB cable while the Pi is wired here.', 'warn')]),
+    ...(fl && (fl.own || ESP_PROFILES[core.kind].usbOwn) ? [] : [instNote('The ESP32 shares these pins with its USB port. Unplug its USB cable while the Pi is wired here.', 'warn')]),
     instHint('For other pins, or a USB cable instead, change the link on the board\'s card in Computers.')]
     : [instLead(`Connect the flight controller to the Pi with a USB serial cable. The Pi expects it at <code>${link}</code>.`), instHint('To use the Pi\'s own pins instead, change the link on the board\'s card in Computers.')] };
 
