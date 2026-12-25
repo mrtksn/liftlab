@@ -54,7 +54,9 @@ function tuningBuild(pane, R, pr) {
   }
   // (the groups with sliders first, then those that are only constants)
   const groups = rtTagged(R.C.panel, TUNE_UI.consts), live = g => g.tab === 'tuning' && g.knobs.length > 0;
+  let jobsIn = false; const jobs = () => { if (!jobsIn && typeof jobTuning === 'function') pane.append(...jobTuning()); jobsIn = true; };   // (the person's own jobs: job-ui.js)
   for (const g of [...groups.filter(live), ...groups.filter(g => !live(g))]) {
+    if (!live(g)) jobs();
     const knobs = g.tab === 'tuning' ? g.knobs : []; if (!knobs.length && !g.constants.length) continue;
     const body = [];
     if (g.about && knobs.length) body.push(el('p', { class: 'hint', text: g.about }));
@@ -70,6 +72,7 @@ function tuningBuild(pane, R, pr) {
     }
     pane.append(swGroup('tuning', g.name, knobs.length > 0, ...body));
   }
+  jobs();
   pane.append(UI.section({ class: 'tune-bar', id: 'tuneBar', hidden: '' }));
   tail();
   tuningFind(pane);

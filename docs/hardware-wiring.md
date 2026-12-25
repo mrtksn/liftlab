@@ -113,7 +113,7 @@ armed. Without all six side poses, only the mount and one gain for all three axe
   the saved one is refused and the saved one used. The console says so; if the drone did stand still, calibrate again.
 - the flight program's own level (`levelZ`, `levelX`), if it has one: no Set level and Set nose up needed after it.
 
-**Upload** (Computers, beside + Add) or Install puts it on the drone. The IMU card shows the calibration and can clear it. Needs flight
+**Upload** (Computers, at the top) or Install puts it on the drone. The IMU card shows the calibration and can clear it. Needs flight
 firmware with wiring version 20.
 
 ### Motors, optical flow and the compass
@@ -147,7 +147,7 @@ had. (`js/level-set.js`; `tools/test_level_set.cjs`)
    compass with the design's settings, which must be on the drone. How it is turned about the vertical changes nothing:
    the flight program takes its heading from the start. (`js/compass-cal.js`; `tools/test_compass_cal.js`)
 
-**Upload** (Computers, beside + Add; also under the steps) lists what of the design the drone lacks and sends what you tick: the ESP32's settings (it restarts), the sensors' places `drone.dnc` (`dfb_pi` restarts, its flight logs go), the links, the program. It's greyed out while the drone has all of it.
+**Upload** (Computers, at the top; also under the steps) lists what of the design the drone lacks and sends what you tick: the ESP32's settings (it restarts), the sensors' places `drone.dnc` (`dfb_pi` restarts, its flight logs go), the links, the program. It's greyed out while the drone has all of it.
 
 Each result goes everywhere it's used at once (`js/calibration.js`): the design, so the gauge and the simulated drone
 have the board and the flow sensor as they really sit; a flight program's own level (`levelZ`, `levelX`), in the

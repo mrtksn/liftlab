@@ -175,6 +175,7 @@ const AI_DESC = {   // a tool call, in a few words, for the chat
   get_state: () => 'read the state', get_history: a => `read the last ${a.seconds || 10} s`, get_airframe: () => 'read the airframe', get_part: a => `read part ${a.id}`,
   set_part: a => `set ${a.id}: ${Object.keys(a.fields || {}).join(', ')}`, add_part: a => `add a ${a.type}${a.on != null ? ' on ' + a.on : a.between != null ? ' above ' + a.between : ''}`,
   remove_part: a => `remove ${a.id}`, attach_part: a => `attach ${a.id} to ${a.to}`, set_frame: a => 'set ' + Object.keys(a).join(', '), load_layout: a => 'load ' + a.layout,
+  get_jobs: () => 'read your jobs', set_job: a => `set the job ${a.label || a.name || a.from_library || ''}`, remove_job: a => `remove the job ${a.name}`,
   get_computers: () => 'read the computers', set_computers: () => 'set the computers', list_formulas: () => 'list the formulas', get_formula: a => 'read ' + a.key,
   get_hardware: a => a.board == null ? 'read hardware profiles' : 'read wiring for board ' + a.board,
   get_wiring_overview: () => 'read the wiring overview', set_hardware: () => 'update hardware wiring',

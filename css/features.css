@@ -777,13 +777,13 @@ html.phone .install-dlg{width:100vw;max-width:100vw;max-height:100dvh;height:100
 .hw-device > .hw-field { margin: var(--space-8) 0; }
 .hw-device .hw-field { flex: 1 1 120px; min-width: 0; }
 .hw-device .hw-field input { width: 100%; }
-.hw-device select, .hw-device .btn, .hw-advanced select, .hw-preset-btn { max-width: 100%; }
+.hw-device select, .hw-device .btn, .hw-advanced select { max-width: 100%; }
 .hw-connection { font-weight: var(--weight-strong); color: var(--ink); }
 .hw-owner { margin: var(--space-8) 0; font-size: var(--text-sm); }
 .hw-advanced { margin: var(--space-12) 0; }
 .hw-advanced summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--weight-strong); }
 .hw-advanced > .hw-field { margin: var(--space-8) 0; }
-.hw-advanced .btn, .hw-device .btn, .hw-preset-btn { white-space: normal; text-align: left; }
+.hw-advanced .btn, .hw-device .btn { white-space: normal; text-align: left; }
 .hw-advanced .inst-code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .hw-advanced .code { margin-top: var(--space-10); }
 .work > .panel{overflow-anchor:none}
@@ -964,7 +964,6 @@ html.phone .work.world-view .view{height:calc(100dvh - var(--world-header-height
 .computer-detail .hw-device{margin:0}
 .computer-detail>.btn{align-self:flex-start}
 .computer-tools{display:flex;flex-wrap:wrap;gap:var(--space-8)}
-.computer-confirm .btn{margin-right:var(--space-8)}
 @media(max-width:480px){.computer-dialog{width:calc(100vw - 20px);padding:var(--space-12)}.dialog-toolbar{top:calc(-1 * var(--space-12))}}
 .dialog-actions{display:flex;gap:var(--space-6);flex-wrap:wrap;justify-content:flex-end}
 
@@ -1306,6 +1305,15 @@ html.over-here .work>.view::after{background:none}
 .arch-spot.can{border-style:dashed;border-color:var(--ink)}
 .arch-spot.can.over{border-style:solid;box-shadow:inset 0 0 0 1px var(--ink);background:var(--panel-2)}
 .arch-ghost{position:fixed;left:0;top:0;z-index:9;pointer-events:none;border:1px solid var(--ink);background:var(--panel);color:var(--ink);cursor:grabbing}
+.arch-gear{display:flex;flex-wrap:wrap;gap:var(--space-4);padding:var(--space-8) var(--space-12);border-top:1px solid var(--line)}
+.arch-rest{align-items:center;padding:0;border-top:0}
+.arch-rest > span{margin-right:var(--space-6);font-size:var(--text-xs);color:var(--muted)}
+.arch-part{padding:var(--space-2) var(--space-6);border:1px solid var(--line);background:none;color:var(--ink-2);font-size:var(--text-xs);text-align:left;overflow-wrap:anywhere}
+.arch-part:hover{border-color:var(--ink);color:var(--ink)}
+.arch-part.bad:not(.on){border-color:var(--bad);color:var(--bad)}
+.arch-part.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.arch-sure{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-8);flex:1 1 100%}
+.arch-sure p{margin:0;flex:1 1 220px}
 .arch-note{margin:0}
 .arch-detail{border-top:1px solid var(--line);padding-top:var(--space-14);min-height:150px}
 .arch-title{margin:0;font-size:var(--text-lg);font-weight:var(--weight-strong)}
@@ -1378,7 +1386,6 @@ html.over-here .work>.view::after{background:none}
 .dmeta{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted)}
 .dissues{display:flex;flex-direction:column;gap:var(--space-4)}
 .ddanger{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8);border-top:1px solid var(--line);padding-top:var(--space-10)}
-.ddanger .computer-confirm{flex:1 1 100%}
 /* a device's own wiring card sits in its Connection section: no frame, no repeated title */
 .cdetail .hw-device{border:0;background:none;padding:0;margin:0;box-shadow:none;display:flex;flex-direction:column;gap:var(--space-6)}
 .cdetail .hw-device>.hw-field,.cdetail .hw-device>.hw-advanced{margin:0;flex:none}
@@ -1418,6 +1425,7 @@ html.over-here .work>.view::after{background:none}
 .rt-knob { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2) var(--space-10); font-size: var(--text-sm); }
 .rt-knob[hidden], .tune-const[hidden] { display: none; }
 .rt-knob .rt-name { overflow-wrap: anywhere; }
+.rt-by { display: block; font-size: var(--text-xs); color: var(--muted); }
 .rt-knob input[type="range"] { grid-column: 1 / -1; grid-row: 2; width: 100%; }
 .rt-knob .rt-v { font-family: var(--f-mono); text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .rt-knob .rt-press { width: 92px; }
@@ -1767,6 +1775,26 @@ body.fclab-open #topBar>:not(.shared-header){display:none!important}
 .sensor-read{font-variant-numeric:tabular-nums}
 
 /* The library as the Add screen: find, then each kind of part */
+.job-dlg{width:min(720px,calc(100vw - 32px));height:min(620px,calc(100vh - 32px));max-height:none;display:none;grid-template-rows:auto minmax(0,1fr)}
+.job-dlg[open]{display:grid}
+.job-dlg .ui-steps{border-top:1px solid var(--line)}
+.job-icons{display:flex;flex-wrap:wrap;gap:var(--space-4)}
+.job-icon{display:grid;place-items:center;width:var(--control-h);height:var(--control-h);padding:0;border:1px solid var(--line);background:none;color:var(--ink)}
+.job-icon:hover{border-color:var(--ink)}
+.job-icon[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.job-work,.job-rows{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-12)}
+.job-work > *,.job-row{width:100%}
+.job-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--space-8);padding-bottom:var(--space-12);border-bottom:1px solid var(--line)}
+.job-row > *{flex:1 1 52px;min-width:0}
+.job-row > :first-child{flex:1 1 112px}
+.job-row > :has(select){flex:1 1 180px}
+.job-row > .btn{flex:none}
+.job-work .choice{flex-direction:column;align-items:flex-start;gap:var(--space-2);margin:0}
+.job-work .choice-list{display:grid;gap:var(--space-6)}
+.job-values .fold{margin:0;padding:0}
+.job-value{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline;gap:var(--space-8);padding:var(--space-4) 0}
+.job-value code{font-family:var(--f-mono);font-size:.9em}
+.job-value small{color:var(--muted)}
 .tlib-find{display:flex;align-items:center;gap:var(--space-8);margin-bottom:var(--space-8)}
 .tlib-find input{flex:1;min-width:0;border:1px solid var(--line-strong);border-radius:var(--radius-control);padding:var(--space-4) var(--space-7);background:var(--panel);color:var(--ink);font:inherit}
 .tlib-row.tlib-fresh{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--radius-control)}

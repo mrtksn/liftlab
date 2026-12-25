@@ -16,6 +16,7 @@ try{
  const shut=async()=>{await page.evaluate(()=>compFocus(null));await page.waitForFunction(()=>!COMP.focus);};
  const row=sel=>page.locator('#paneForm '+sel+' > .comp-top .comp-head');
  const board=id=>row('#boardList [data-board="'+id+'"]'),device=id=>row('[data-device="'+id+'"]'),job=id=>page.locator('#archDlg [data-job="'+id+'"]').first(),archOpened=async()=>{await page.locator('#archEdit').click();await page.locator('#archDlg[open]').waitFor();};
+ const boardOff=async(id,sure=true)=>{await archOpened();await page.locator('#archDlg [data-spot="'+id+'"] .arch-head').click();await page.locator('#archRemove').click();if(sure)await page.locator('#archRemoveGo').click();else await page.locator('.arch-sure .btn').first().click();await close();};
  const core=await page.evaluate(()=>boardOf('core').id),pi=await page.evaluate(()=>boardOf('nav').id);
  const motor=await page.evaluate(()=>actuators()[0].id),imu=await page.evaluate(()=>sensorsOf('imu')[0].id),mag=await page.evaluate(()=>sensorsOf('mag')[0].id);
  // The Computers tab is a list of the electronics, like Airframe's parts, and the view pulls them apart (the bench).
@@ -39,11 +40,11 @@ try{
  await board(core).focus();await page.keyboard.press('Enter');assert(await page.locator('#bname-'+core).isVisible());
  assert.deepStrictEqual(await page.evaluate(()=>bench.view),{kind:'board',id:core});assert(await page.evaluate(id=>bench.items.has('board:'+id)||true,core));
  await board(core).click();assert(!await page.locator('#bname-'+core).count());assert.strictEqual(await page.evaluate(()=>document.activeElement.closest('[data-board]')?.dataset.board),String(core));
- // + Add → a board, opened at once; rename, delete with confirmation, undo.
- await page.locator('#compAdd').click();await page.locator('#tlibFind').fill('s3 super');assert.strictEqual(await page.locator('#typeLibDlg .tlib-row:visible').count(),1,'Find did not narrow the library');await page.locator('#typeLibDlg .tlib-row:visible [data-tlib-add]').click();assert(!await page.locator('#typeLibDlg').isVisible());const extra=await page.evaluate(()=>computers().boards.at(-1).id);
- assert.deepStrictEqual(await page.evaluate(()=>COMP.focus),{kind:'board',id:extra});await page.locator('#bname-'+extra).fill('Auxiliary');await page.locator('#bname-'+extra).press('Enter');
- await page.locator('#bdel-'+extra).click();assert(await page.locator('#boardDeleteConfirm').isVisible());await page.locator('.computer-confirm .btn').first().click();assert.strictEqual(await page.evaluate(()=>computers().boards.length),3);
- await page.locator('#bdel-'+extra).click();await page.locator('#boardDeleteConfirm').click();assert.strictEqual(await page.evaluate(()=>computers().boards.length),2);assert.strictEqual(await page.evaluate(()=>COMP.focus),null);
+ // Architecture → + Add → a board, shown there at once; rename, take off with confirmation, undo. Nothing comes or goes elsewhere in the tab.
+ assert.strictEqual(await page.locator('#paneForm .btn.danger').count(),0);await archOpened();await page.locator('#archAdd').click();await page.locator('#tlibFind').fill('s3 super');assert.strictEqual(await page.locator('#typeLibDlg .tlib-row:visible').count(),1,'Find did not narrow the library');await page.locator('#typeLibDlg .tlib-row:visible [data-tlib-add]').click();assert(!await page.locator('#typeLibDlg').isVisible());const extra=await page.evaluate(()=>computers().boards.at(-1).id);
+ assert.deepStrictEqual(await page.evaluate(()=>ARCH.view),{kind:'spot',id:extra});await close();await board(extra).click();await page.locator('#bname-'+extra).fill('Auxiliary');await page.locator('#bname-'+extra).press('Enter');
+ await boardOff(extra,false);assert.strictEqual(await page.evaluate(()=>computers().boards.length),3);
+ await boardOff(extra);assert.strictEqual(await page.evaluate(()=>computers().boards.length),2);assert.strictEqual(await page.evaluate(()=>COMP.focus),null);
  await page.locator('#undoBtn').click();assert(await board(extra).isVisible());assert((await page.locator('#boardList [data-board="'+extra+'"]').innerText()).includes('Auxiliary'));
  // A board not on the airframe can be put there: a part its size and weight, drawn as the board.
  await board(extra).click();const parts0=await page.evaluate(()=>cfg.comps.length);await page.locator('[data-place-board="'+extra+'"]').click();
@@ -90,7 +91,7 @@ try{
  assert(await page.evaluate(()=>{const ids=[...document.querySelectorAll('[id]')].map(n=>n.id);return ids.length===new Set(ids).size;}),'Duplicate DOM IDs after mounting wiring');
  await page.waitForFunction(id=>bench.wires.some(w=>w.b.key==='part:'+id&&w.kind==='pwm'),motor,{timeout:3000});await shut();
  // Deleting the core board leaves its job to nobody; undo restores its devices and job.
- await board(core).click();await page.locator('#bdel-'+core).click();await page.locator('#boardDeleteConfirm').click();assert(await page.evaluate(()=>!boardOf('core')&&computers().unassignedCore));await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(()=>boardOf('core').id),core);assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).pin,motor),+pin);
+ await boardOff(core);assert(await page.evaluate(()=>!boardOf('core')&&computers().unassignedCore));await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(()=>boardOf('core').id),core);assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).pin,motor),+pin);
  // Sensor drivers and shared I2C bus live in device and owning board views; a sensor's own part settings are there too.
  await device(imu).click();   // the sensor's own settings in view, its physical ones (place, mount, mass) behind the button
  assert(await page.locator('#f-'+imu+'-rateImu-n').isVisible(),'The sensor\'s core settings are hidden');
@@ -286,11 +287,15 @@ try{
  const bar=await page.evaluate(()=>[...document.querySelectorAll('.comp-viewbar button')].filter(b=>b.offsetParent).map(b=>({id:b.id,h:Math.round(b.getBoundingClientRect().height),top:Math.round(b.getBoundingClientRect().top),primary:b.classList.contains('primary')})));
  assert(new Set(bar.map(b=>b.h)).size===1&&new Set(bar.map(b=>b.top)).size===1,'Toolbar controls differ: '+JSON.stringify(bar));
  assert.deepStrictEqual(bar.filter(b=>b.primary).map(b=>b.id),['upBtn']);assert.strictEqual(bar.at(-1).id,'upBtn');
- // + Add → New → Sensor: a type of your own from a blank start, valid as it comes; saved, it's marked in the library to add
- await page.locator('#compAdd').click();await page.locator('[data-tlib-open="sensors:imu"]').click();assert.strictEqual(await page.locator('#typeLibTitle').innerText(),'IMU: your own copy','Clicking a built-in does not open it to edit');await page.locator('#typeCancel').click();
- await page.locator('#tlibNew > button').click();await page.locator('#tlibNew [role=menuitem]').filter({hasText:'Sensor'}).click();
+ // Library → Sensors → + New sensor: a type of your own from a blank start, valid as it comes; the Architecture's + Add has it
+ await page.locator('#compLibrary').click();await page.locator('[data-tlib-tab="sensors"]').click();await page.locator('[data-tlib-open="sensors:imu"]').click();assert.strictEqual(await page.locator('#typeLibTitle').innerText(),'IMU: your own copy','Clicking a built-in does not open it to edit');await page.locator('#typeCancel').click();
+ await page.locator('#tlibNew').click();
  assert.strictEqual(await page.locator('#typeLibDlg .dissue').count(),0,'A new sensor is not valid as it comes');await page.locator('#typeSave').click();
- await page.locator('#typeLibDlg .tlib-fresh [data-tlib-add]').click();assert.strictEqual(await page.evaluate(()=>cfg.comps.at(-1).stype),'new-sensor');
+ assert(await page.locator('#typeLibDlg [data-type="sensors:new-sensor"]').isVisible());await page.locator('#tlibClose').click();await archOpened();await page.locator('#archAdd').click();await page.locator('#tlibFind').fill('new sensor');await page.locator('#typeLibDlg [data-type="sensors:new-sensor"] [data-tlib-add]').click();assert.strictEqual(await page.evaluate(()=>cfg.comps.at(-1).stype),'new-sensor');
+ // a job of the person's own: from the library, on the Pi, moved to the ground, run by the simulator; its settings are in Tuning; and off again
+ await page.locator('#archAdd').click();await page.locator('[data-tlib-tab="jobs"]').click();await page.locator('#typeLibDlg [data-type="joblib:slowNear"] [data-tlib-add]').click();assert.strictEqual(await page.evaluate(()=>jobAt('my:slowNear').id),pi);await page.locator('#archDlg [data-job-to="ground"]').click();assert(await page.evaluate(()=>{fleetStep(50);return jobAt('my:slowNear')==='ground'&&jobLive('my:slowNear').gives.length===1;}));
+ await page.locator('#archJobEdit').click();await page.locator('#jobLabel').fill('Slow near walls');await page.locator('#jobDlg .dialog-toolbar .btn.primary').click();assert(await page.evaluate(()=>jobOf('my:slowNear').label==='Slow near walls'&&(UI_PANELS.select('tuning'),tuningTab(),!!document.querySelector('#paneTuning [data-tag="Slow near walls"]'))));
+ await page.locator('#archDlg [data-focus-key="arch-job-more"]').click();await page.getByRole('menuitem',{name:/Remove/}).click();await page.locator('#archRemoveGo').click();assert(await page.evaluate(()=>!jobsOwn().length&&!('slowNear' in jobProgram().files)));await page.evaluate(()=>UI_PANELS.select('form'));await close();
  await page.evaluate(()=>{cfg.comps.pop();structural();typeLibraryRemove('sensors','new-sensor',false);});
  // Tuning & calibration: the tuning first, Calibration after it with the program's calibration values; Find searches both
  await page.evaluate(()=>UI_PANELS.select('tuning'));await page.locator('#calSec').waitFor();
@@ -323,7 +328,7 @@ try{
  // No formula editor (the FC lab, over the page, edits the design's program: test_sidebar_ui.cjs).
  assert.strictEqual(await page.locator('#formulasOpen,#formulaDlg,#appsOpen').count(),0);
  // Board deletion disconnects explicit device routes, never silently assigns them to a reused ID.
- await device(motor).click();await pick('#hw-board-'+motor,extra);await shut();await board(extra).click();await page.locator('#bdel-'+extra).click();await page.locator('#boardDeleteConfirm').click();
+ await device(motor).click();await pick('#hw-board-'+motor,extra);await shut();await boardOff(extra);
  assert(await page.evaluate(id=>hardwareOwner(computers(),compById(id))===null,motor));assert(await page.evaluate(()=>!boardOf('tlm')));
  await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(id=>hardwareOwner(computers(),compById(id)).id,motor),extra);
  const owner=await page.evaluate(()=>fleet.selected.id);await page.evaluate(()=>fleetCreate('hex'));await page.evaluate(id=>fleetSelect(id),owner);

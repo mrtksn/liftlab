@@ -11,7 +11,7 @@ Types come in three layers. A later layer adds to the earlier ones, but never re
 | Layer | Where it is kept | Who makes it |
 |---|---|---|
 | built-in | `defaults/types/{boards,sensors}/<id>.json`, packed into `js/defaults-data.js` | LiftLab |
-| library | this browser's storage (`liftlab-type-library`) | you, in **Computers → + Add** (the library) |
+| library | this browser's storage (`liftlab-type-library`) | you, in **Computers → Library…** |
 | design | inside the design, at `computers.types` | a design you opened (a file or a shared link) |
 
 A design carries every type it uses that isn't built in. Opening it somewhere the type isn't installed still works: the
@@ -23,14 +23,13 @@ A sensor part saves its type's id in `stype`. Built-in types have no `stype`: th
 
 ## Device library
 
-**Computers → + Add** opens it. It lists every sensor and board type, the power sources and the electronic part, and
-**Find** narrows all the lists at once. The actions are:
+**Computers → Library…** opens it: jobs ([jobs.md](jobs.md)), computers, sensors and setups, one kind at a time, and
+**Find** looks through all of them. To put one in the design: **Architecture → + Add**. The actions are:
 
 - **Clicking a row** opens its type to edit. Yours open as they are; a built-in one opens as your own copy of it
   ("IMU (mine)"), and the built-in stays as it is.
-- **Add** puts one in the design.
 - **Duplicate** (your own types) makes a copy to change apart; **Remove** takes one out of the library.
-- **+ New** starts a sensor or board type from a blank start. A new sensor has one output (`value`), a model that only
+- **+ New sensor**, **+ New computer** start a type from a blank start. A new sensor has one output (`value`), a model that only
   adds noise and a driver in code to fill in. A new board starts as an ESP32 to change. Saved, it is marked in the
   list, ready to add.
 

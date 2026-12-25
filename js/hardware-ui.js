@@ -89,18 +89,13 @@ function renderHardware() {
   const sensors=group('Sensors','Choose a device driver, then wire the pins shown. I²C sensors on one board share SDA and SCL; each needs its own address.');
   const core=C.boards.find(b=>b.tasks.includes('core'));
   if(core&&ESP_PROFILES[core.kind]&&parts.some(c=>c.type==='motor'&&partWiring(c).driver==='pwm'))outputs.append(escConfigCard(C,core,editBoard));
-  if(core)sensors.append(UI.button({class:'btn hw-preset-btn',type:'button',id:'hw-10dof-'+core.id,text:'Use 10DOF module: MPU6050 + BMP180 + HMC5883L',onclick:()=>use10Dof(core)}));
   for(const c of parts){
     const p=partWiring(c),owner=hardwareOwner(C,c),saved=C.wiring?.parts?.[c.id]||{};
     const update=patch=>editWiring(w=>{w.parts[c.id]={...w.parts[c.id],...patch};},c.id);
     const task=TASKS[c.type==='sensor'&&(sensorTypeOf(c)||{}).board||'core'].short;
     const automatic=!Object.hasOwn(saved,'board');
-    const tof=c.type==='sensor'&&c.kind==='tof';
-    const boards=tof?C.boards.filter(b=>b===owner||tofBoardSupported(b)):C.boards;
-    const board=hardwareField('Board',hardwareSelect(c.name+' board','hw-board-'+c.id,[['auto','Automatic: with '+task],['off','No board (off)'],...boards.map(b=>[b.id,b.name])],automatic?'auto':(saved.board??'off'),v=>{
-      if(v==='auto')editWiring(w=>{const q={...w.parts[c.id]};delete q.board;delete q.pin;w.parts[c.id]=q;},c.id);
-      else update({board:v==='off'?null:Number(v),...(c.type==='sensor'?{}:{pin:-1})});
-    }));
+    const tof=c.type==='sensor'&&c.kind==='tof',boards=partBoards(C,c);
+    const board=hardwareField('Board',hardwareSelect(c.name+' board','hw-board-'+c.id,[['auto','Automatic: with '+task],['off','No board (off)'],...boards.map(b=>[b.id,b.name])],automatic?'auto':(saved.board??'off'),v=>partToBoard(c,v)));
     if(automatic)board.append(el('span',{class:'hint',text:(owner?'Now on '+owner.name+'.':'No board does '+task+'.')+' It follows that job when you move it (Architecture).'}));
     if(c.type==='motor'||c.type==='joint'){
       const brushed=c.type==='motor'&&p.driver==='brushed';
@@ -217,7 +212,6 @@ function renderHardware() {
   for(const b of C.boards){if(!b.tasks.includes('core')||!ESP_PROFILES[b.kind])continue;
     advanced.append(customDriverEditor(C,b));
   }
-  const modulePreset=sensors.querySelector('.hw-preset-btn');if(modulePreset&&core)modulePreset.dataset.hwBoard=core.id;
   const report=el('div',{class:'hw-report',role:'status',id:'hardwareReport'}),errors=new Set(),warnings=new Set();
   for(const b of C.boards){const plan=boardWiringPlan(b);plan.errors.forEach(x=>errors.add(x));plan.warnings.forEach(x=>warnings.add(x));}
   for(const msg of errors)report.append(el('p',{class:'bad',text:msg}));for(const msg of warnings)report.append(el('p',{class:'hint',text:msg}));

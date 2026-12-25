@@ -18,9 +18,14 @@
 const BOARD_KINDS = typesTable('boardKinds');
 // The jobs that have a place of their own: board.tasks and ground.tasks name them
 const TASKS = Object.fromEntries(LL_DEFAULTS.jobs.jobs.filter(j => j.needs && j.needs !== 'page').map(j => [j.id, { label: j.label, short: j.short, what: j.about, hz: j.hz, needs: j.needs, react: j.react, first: j.first, mcuOnly: j.needs === 'mcu', linuxOnly: j.needs !== 'mcu', ground: !!j.runs.ground }]));
+// The person's own jobs have a place too, by the name the flight program's panel has them by (rt-jobs.js JOB_PRE, jobs.js jobsOwn):
+// 'my:slowNear'. One whose program isn't the design's any more keeps its place here and does nothing.
+const TASK_OWN = /^my:[A-Za-z_$][\w$]{0,23}$/;
+const taskOf = t => Object.hasOwn(TASKS, t) ? TASKS[t] : typeof jobOf === 'function' ? jobOf(t) || null : null;
+const taskShort = t => taskOf(t)?.short || '';
 // Whether a kind of board can do it. depth: the depth of a picture has to come before the job is late (a board type's depthTime)
-const taskFits = (t, kind) => { const T = TASKS[t], K = BOARD_KINDS[kind]; return T.needs === 'mcu' ? !!K.mcu : !K.mcu && (T.needs !== 'depth' || K.depthTime > 0 && K.depthTime <= T.react); };
-const boardTaskHz = (b, task) => task === 'core' ? boardLoopHz(b.kind) : TASKS[task].hz;   // (the board's own loop rate: its type's)
+const taskFits = (t, kind) => { const T = taskOf(t), K = BOARD_KINDS[kind]; return !!T && T.needs === 'mcu' ? !!K.mcu : !K.mcu && (T.needs !== 'depth' || K.depthTime > 0 && K.depthTime <= T.react); };
+const boardTaskHz = (b, task) => task === 'core' ? boardLoopHz(b.kind) : taskOf(task).hz;   // (the board's own loop rate: its type's)
 const BOARD_MAX = 4;
 
 /* ───────── the configuration (part of the design) ───────── */
@@ -65,11 +70,13 @@ function fixComputers(C) {
   const btns = fixCardButtons(g.buttons), asked = Array.isArray(g.tasks) ? g.tasks : [];
   C.ground = { kind: g.kind, name: !g.name || g.name === 'Command module' ? 'Ground station' : String(g.name).slice(0, 24), ...(btns ? { buttons: btns } : {}) };
   if (!C.boards.some(b => BOARD_KINDS[b.kind].mcu)) { C.boards = C.boards.slice(0, BOARD_MAX - 1); C.boards.unshift({ id: 0, kind: 'esp32', name: 'Flight controller', tasks: [] }); }   // (room made for it)
-  const ids = new Set(); let id = Math.max(Number.isInteger(C.nextBoardId) ? C.nextBoardId : 1, ...C.boards.map(b => Number.isInteger(b.id) ? b.id + 1 : 1));
+  const own = new Set(), ids = new Set(); let id = Math.max(Number.isInteger(C.nextBoardId) ? C.nextBoardId : 1, ...C.boards.map(b => Number.isInteger(b.id) ? b.id + 1 : 1));
   for (const b of C.boards) {
     if (!Number.isInteger(b.id) || b.id < 1 || ids.has(b.id)) { while (ids.has(id)) id++; b.id = id++; } ids.add(b.id);
     b.name = String(b.name || BOARD_KINDS[b.kind].label).slice(0, 24);
-    b.tasks = Object.keys(TASKS).filter(t => (b.tasks || []).includes(t) && taskFits(t, b.kind));
+    const had = Array.isArray(b.tasks) ? b.tasks : [];
+    b.tasks = Object.keys(TASKS).filter(t => had.includes(t) && taskFits(t, b.kind));
+    b.own = BOARD_KINDS[b.kind].mcu ? [] : had.filter(t => TASK_OWN.test(t) && !own.has(t) && own.add(t));
     delete b.runs; delete b.apps;
   }
   C.nextBoardId = Math.max(id, ...C.boards.map(b => b.id + 1));
@@ -81,13 +88,17 @@ function fixComputers(C) {
     const b = T.ground && (asked.includes(t) || T.first === 'ground') ? null : C.boards.find(b => taskFits(t, b.kind));
     if (b) b.tasks = Object.keys(TASKS).filter(x => x === t || b.tasks.includes(x)); else if (T.ground) down.push(t);
   }
-  C.ground.tasks = down;
+  C.ground.tasks = [...down, ...asked.filter(t => TASK_OWN.test(t) && !own.has(t) && own.add(t))];
+  for (const b of C.boards) { b.tasks.push(...b.own); delete b.own; }
+  // the stand-ins of the person's own jobs: a second computer that does the job too, and takes over when the first isn't heard
+  const st = {}; for (const [t, at] of Object.entries(C.standIn && typeof C.standIn === 'object' ? C.standIn : {})) if (TASK_OWN.test(t) && (at === 'ground' || C.boards.some(b => b.id === at && !BOARD_KINDS[b.kind].mcu))) st[t] = at;
+  if (Object.keys(st).length) C.standIn = st; else delete C.standIn;
   if (C.boards.some(b => b.tasks.includes('core'))) delete C.unassignedCore;
   delete C.radio; C.links = fixLinks(C.links);   // (the links to the ground: link.js)
   return C;
 }
 const boardOf = task => computers().boards.find(b => b.tasks.includes(task)) || null;
-const onGround = (task, C = computers()) => !C.boards.some(b => b.tasks.includes(task)) && !!TASKS[task].ground;
+const onGround = (task, C = computers()) => !C.boards.some(b => b.tasks.includes(task)) && !!TASKS[task]?.ground;
 // Which board a part is wired to: motors, servos, the IMU, compass and barometer to the flight controller; the GPS and
 // the flow camera to the Pi.
 function wiredTo(c) { return hardwareOwner(computers(), c); }

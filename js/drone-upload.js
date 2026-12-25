@@ -1,5 +1,5 @@
 'use strict';
-// Upload: the design onto the connected drone, from the Computers tab's tools (beside + Add, Parts, Wiring). It's
+// Upload: the design onto the connected drone, from the Computers tab's tools (beside Library, Parts, Wiring). It's
 // enabled only while the drone lacks some of the design, and asks which of those to send, each saying what it restarts:
 //   wiring.txt   the ESP32's settings (pins, drivers, calibration): the ESP32 restarts with them
 //   drone.dnc    where the flow camera and the other sensors sit: dfb_pi reads it at its start, so the Pi's software

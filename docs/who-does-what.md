@@ -32,6 +32,8 @@ renames and removes any of them, and brings LiftLab's back. They are kept in thi
 What a move changes now: the flight controller's and the Pi's jobs decide which programs **Install…** puts where; the floor map runs on the computer that has it; and the simulator flies as arranged, with
 the link's delay if the ground holds the drone's place. The flight program arms up to about 45 ms each way, so Wi-Fi, ESP-NOW and Bluetooth do, and ELRS doesn't.
 
+Jobs of your own, and what carries them: [jobs.md](jobs.md). **+ Add** and **Remove…** in the picture are where computers, sensors, batteries and jobs come and go.
+
 ## The rules
 
 - **One line to the drone.** Everything goes through the bridge (`runner/ground/wifi_bridge.py`), over whichever radio works ([the drone link](drone-link.md)). LiftLab and Room Survey share it.

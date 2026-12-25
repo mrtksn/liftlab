@@ -39,10 +39,17 @@ function swKnobRow(R, k) {
   const mark = knobKeepable(k) ? knobKeepMark(k) : el('span', { class: 'rt-keep ui-keep', 'data-state': 'none', 'aria-hidden': 'true' });
   return el('div', { class: 'rt-knob', 'data-kind': k.kind, 'data-find': `${k.name} ${k.label}`.toLowerCase(), title: about }, el('span', { class: 'rt-name', text: k.label }), ...(k.kind === 'slider' ? [val] : [ctl]), mark, ...(k.kind === 'slider' ? [ctl] : []));
 }
+// A control that a job of the person's own sets now (job-run.js, job-link.js): it says which, and to what
+function swJobSets(ctl) {
+  const row = ctl.closest('.rt-knob'), j = row && typeof jobSetting === 'function' ? jobSetting(ctl.dataset.knob) : null; let by = row?.querySelector('.rt-by'); if (!j) { by?.remove(); return; }
+  if (!by) { by = el('small', { class: 'rt-by' }); row.querySelector('.rt-name').append(by); }
+  const g = j.own.gives.findIndex(g => g.to === ctl.dataset.knob), v = jobLive(j.id)?.gives?.[g]; setText(by, `${j.label} sets it${Number.isFinite(v) ? `: ${rtFmt(v)}` : ''}`);
+}
 // The knobs as they are (something else may set them: a preset, a test, the page's pilot)
 function swKnobsSync(root, R) {
   for (const ctl of root.querySelectorAll('[data-knob]')) {
     const v = R.knobs[ctl.dataset.knob];
+    swJobSets(ctl);
     { const row = ctl.closest('.rt-knob'); if (row && typeof pressState === 'function') ackMark(row, row.querySelector('.rt-name'), pressState(ctl.dataset.knob)); }
     if (ctl.dataset.kind === 'switch') swSwitchShow(ctl, v);
     else if (ctl.dataset.kind === 'slider' && document.activeElement !== ctl && v !== undefined && +ctl.value !== +v) { ctl.value = v; setText(ctl.parentNode.querySelector('.rt-v'), (+v).toFixed(+ctl.dataset.digits)); }

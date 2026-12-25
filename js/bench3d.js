@@ -1171,7 +1171,7 @@ document.querySelectorAll('#benchBar [data-bench-mode]').forEach(b => b.addEvent
   if (b.dataset.benchMode === 'wiring') compFocus({ kind: 'wiring' }); else compFocus(bench.view && bench.view.kind === 'wiring' ? null : bench.view);
 }));
 $('#benchDone')?.addEventListener('click', () => { bench.want = false; benchSync(); if (typeof renderComputers === 'function') renderComputers(true); });
-$('#addElecGo')?.addEventListener('click', () => { $('#addPartDlg').close(); bench.want = true; UI_PANELS.select('form'); requestAnimationFrame(() => $('#compAddMenu button')?.click()); });
+$('#addElecGo')?.addEventListener('click', () => { $('#addPartDlg').close(); UI_PANELS.select('form'); archOpen(); typeLibraryOpen({ add: true, tab: 'sensors' }); });
 
 /* ───────── placing a part: Airframe's handles, on the assembled design ───────── */
 // Edit physical properties puts the exploded view back together and gives the part Edit's handles (arrows move along

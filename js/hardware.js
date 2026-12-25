@@ -525,6 +525,11 @@ function editWiring(mutator,key) {
   const C=JSON.parse(JSON.stringify(computers())); C.wiring ||= {parts:{},boards:{}}; C.wiring.parts ||= {}; C.wiring.boards ||= {};
   mutator(C.wiring); cfg.computers=fixComputers(C); undoKey='wiring:'+key; doReset(); save(); renderComputers(true);
 }
+// The boards a part can be wired to, and wiring it: a board's id, 'off' (to none), 'auto' (to whichever does the job it is for)
+const partBoards=(C,c)=>c.type==='sensor'&&c.kind==='tof'?C.boards.filter(b=>b===hardwareOwner(C,c)||tofBoardSupported(b)):C.boards;
+function partToBoard(c,v){
+  editWiring(w=>{const q={...w.parts[c.id]};if(v==='auto'){delete q.board;delete q.pin;}else{q.board=v==='off'?null:Number(v);if(c.type!=='sensor')q.pin=-1;}w.parts[c.id]=q;},c.id);
+}
 function use10Dof(b) {
   const C=JSON.parse(JSON.stringify(computers())); C.wiring ||= {parts:{},boards:{}}; C.wiring.parts ||= {};
   const defs={imu:['mpu',0x68],baro:['bmp180',0x77],mag:['hmc',0x1e]};

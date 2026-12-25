@@ -68,7 +68,7 @@ const RT_PILOT = { arm: 'switch', fly: 'switch', hold: 'button', home: 'button' 
 const RT_FILTERS = { lowpass: 'slider', lowpass2: 'slider', dterm: 'slider', notch: 'slider', width: 'slider', follow: 'switch', auto: 'switch', record: 'button' };
 const RT_TABS = ['control', 'tuning', 'lab'];   // where a tag's knobs are in LiftLab: the Control tab, the Tuning tab, only the FC lab
 const RT_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-const RT_RESERVED = new Set(['tick', 'log', 'trace', 'Math', 'Array', 'C', 'G', 'D2R', 'R2D', 'st', 's', 'knobs', 'dt',
+const RT_RESERVED = new Set(['LEAVE', 'tick', 'log', 'trace', 'Math', 'Array', 'C', 'G', 'D2R', 'R2D', 'st', 's', 'knobs', 'dt',
   ...Object.keys(typeof RN_KERNELS !== 'undefined' ? RN_KERNELS : {}), ...Object.keys(typeof RN_HELPERS !== 'undefined' ? RN_HELPERS : {})]);
 
 // An empty project: no output, so the motors stay stopped. What LiftLab ships is in defaults/, not here (rtDefaults).
@@ -436,7 +436,9 @@ function rtPanel(panel) {
   if (cover && !pi.cover) throw new Error('panel: cover needs pi.cover: the Pi tells the ESP32 about it');
   const piSets = knobs.filter(k => k.from === 'pi').length;
   if (piSets > RT_PI_OUT_MAX) throw new Error(`panel: ${piSets} knobs "from": "pi"; the Pi's program sets at most ${RT_PI_OUT_MAX}`);
-  return { tags, knobs, show, pi, cover, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}), ...(filtered ? { filtered } : {}), ...(goals ? { goals } : {}) };
+  // (jobs: work beside the program, on the Pi or the ground: rt-jobs.js)
+  const jobs = typeof rtJobList === 'function' ? rtJobList(p.jobs, knobs, show, pi.show) : [];
+  return { tags, knobs, show, pi, cover, jobs, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}), ...(filtered ? { filtered } : {}), ...(goals ? { goals } : {}) };
 }
 
 // pi.cover: while one of the Pi program's own values (show) is one of these (is), the program is flying, and it flies on
@@ -500,10 +502,12 @@ function rtMadeFrom(mine, programs) {
   let best = null, like = [0.3, 0]; for (const d of programs) { const l = [both(d.project), same(d.project)]; if (rtLikeness(mine, d.project) >= 0.6 && (l[0] > like[0] || (l[0] === like[0] && l[1] > like[1]))) { best = d; like = l; } }
   return best;
 }
+// The jobs a panel lists, as they are written there ([]: none, or it doesn't read)
+const rtPanelJobs = panel => { try { const j = (typeof panel === 'string' ? JSON.parse(panel || '{}') : panel || {}).jobs; return Array.isArray(j) ? j.filter(x => x && typeof x === 'object') : []; } catch (e) { return []; } };
 // A function's code without its comments and what is in quotes; the functions tick and pi get to, by name.
 const rtBare = src => String(src).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, ' ');
-function rtReached(files) {
-  const at = ['tick', 'pi'].filter(n => files[n] != null), seen = new Set(at);
+function rtReached(files, more = []) {   // (more: other functions something starts at: the jobs')
+  const at = ['tick', 'pi', ...more].filter(n => files[n] != null), seen = new Set(at);
   while (at.length) for (const w of rtBare(files[at.pop()]).match(/(?<![.\w$])[A-Za-z_$][\w$]*(?=\s*\()/g) || []) if (!seen.has(w) && Object.hasOwn(files, w)) { seen.add(w); at.push(w); }
   return seen;
 }
@@ -521,7 +525,7 @@ function rtDeadWhy(files, panel) {
 function rtResetProject(mine, ex, others = [], keep = { values: true, own: true }) {
   // (pi is an entry, as tick is: it goes with the program it was of, or the Pi would fly on beside another one)
   const files = { ...mine.files, ...ex.files }, left = { ...files }; if (!('pi' in ex.files)) delete left.pi;
-  const before = rtReached(mine.files), after = rtReached(left);
+  const own = keep.own ? rtPanelJobs(mine.panel).map(j => j.fn).filter(Boolean) : [], before = rtReached(mine.files, own), after = rtReached(left, own);
   const gone = Object.keys(files).filter(n => !(n in ex.files) && (!keep.own || n === 'pi' || before.has(n) && !after.has(n) && others.some(o => o.files[n] === files[n])));
   for (const n of gone) delete files[n];
   const code = Object.values(files).join('\n'), uses = (of, n) => new RegExp(`\\b${of}\\.${n}\\b`).test(code);
@@ -541,7 +545,9 @@ function rtResetProject(mine, ex, others = [], keep = { values: true, own: true 
     let to = tags.find(x => x.name === t.name); if (!to) tags.push(to = { ...t, constants: {} });
     if (own.length) to.constants = { ...(Array.isArray(to.constants) ? Object.fromEntries(to.constants.map(n => [n, ''])) : to.constants), ...Object.fromEntries(own) };
   }
-  const panel = rtSame(knobs, P1.knobs) && rtSame(tags, P1.tags || []) ? rtText(ex.panel) : JSON.stringify({ ...P1, ...(tags.length ? { tags } : {}), knobs }, null, 2) + '\n';
+  // (the jobs: the person's own go on beside the default's, with their functions)
+  const theirs = P1.jobs || [], jobs = [...theirs, ...(keep.own ? P0.jobs || [] : []).filter(j => !theirs.some(t => t.name === j.name))];
+  const panel = rtSame(knobs, P1.knobs) && rtSame(tags, P1.tags || []) && jobs.length === theirs.length ? rtText(ex.panel) : JSON.stringify({ ...P1, ...(tags.length ? { tags } : {}), knobs, ...(jobs.length ? { jobs } : {}) }, null, 2) + '\n';
   const constants = rtSame(C, C0) ? rtText(mine.constants) : rtSame(C, C1) ? rtText(ex.constants) : JSON.stringify(C, null, 2) + '\n';
   const r = { project: { ...mine, files, panel, constants, ...(!keep.values && ex.bench != null ? { bench: ex.bench } : {}) },
     functions: Object.keys(ex.files).filter(n => mine.files[n] !== ex.files[n]), gone, own: Object.keys(files).filter(n => !(n in ex.files)),
@@ -748,6 +754,8 @@ function rtCompile(project, opts = {}) {
     if (Q.code.length > RT_PI_CODE_MAX) return { errors: [{ file: 'pi', line: null, reason: `the Pi's program is ${Q.code.length} words of steps; the Pi's runtime takes ${RT_PI_CODE_MAX}` }], panel };
     out.pi = { P: Q, sites: Q.sites, layout: rtPiLayout(panel) };
   }
+  // (its jobs, when somebody asks: one that doesn't compile is no reason for the program not to run)
+  let jobs = null; Object.defineProperty(out, 'jobs', { get: () => jobs ||= typeof rtJobsCompile === 'function' ? rtJobsCompile({ files }, panel, constants, debug) : [] });
   return out;
 }
 // The knobs a self-test runs with: the sliders in the middle, the rest off. Not where the panel starts them: a slider
@@ -857,13 +865,15 @@ const rtFnAbout = src => { const L = (src || '').split('\n'), i = L.findIndex(l 
 const rtCallsIn = (src, names) => names.filter(n => new RegExp(`\\b${n}\\s*\\(`).test((src || '').replace(/\/\/.*$/gm, '')));
 // Which computer runs each of the project's functions: what tick reaches runs on the flight controller (esp), what pi
 // reaches on the Pi. One both reach is compiled into each (a copy on each, its own memory); neither: in no program.
-// { name: { esp, pi } }
-function rtRunsOn(files) {
+// jobs: the panel's; a function one of them starts, or calls, is that job's (job: its name), wherever the job runs.
+// { name: { esp, pi, job } }
+function rtRunsOn(files, jobs = []) {
   const names = Object.keys(files).filter(k => k !== 'tick' && k !== 'pi');
-  const on = Object.fromEntries(names.map(n => [n, { esp: false, pi: false }]));
-  const walk = (src, side) => { for (const n of rtCallsIn(src, names)) if (!on[n][side]) { on[n][side] = true; walk(files[n], side); } };
+  const on = Object.fromEntries(names.map(n => [n, { esp: false, pi: false, job: '' }]));
+  const walk = (src, side, v = true) => { for (const n of rtCallsIn(src, names)) if (!on[n][side]) { on[n][side] = v; walk(files[n], side, v); } };
   if (files.tick != null) walk(files.tick, 'esp');
   if (files.pi != null) walk(files.pi, 'pi');
+  for (const j of jobs) if (j.fn && on[j.fn]) { on[j.fn].job = j.name; walk(files[j.fn], 'job', j.name); }
   return on;
 }
 const RT_S_DOC = {
@@ -916,6 +926,15 @@ function rtContext(project, file, opts = {}) {
     const show = file === 'pi' ? panel.pi.show : panel.show;
     grp('It returns', [['out: [ … ]', file === 'pi' ? 'the "from": "pi" knobs\' values, in the panel\'s order' : `a pulse (µs) or duty for each output, in the wiring's order (up to ${RT_OUT_MAX})`],
       ...show.map(n => ['show.' + n, 'listed in the panel\'s show']), ['panic', '1 stops the motors (it latches)']]);
+  } else if (panel?.jobs?.some(j => j.fn === file) && !opts.library) {   // (a job's function: what it takes, by group; its parameters; what it gives)
+    const j = panel.jobs.find(j => j.fn === file), all = jobValues(panel, j.name), rows = [['st', 'memory between calls: if (st.x == null) st.x = 0', 'st.'], ['s.t', 's since it started']];
+    for (const g of jobInputs(j, panel).groups) {
+      rows.push([`s.${g.name}`, jobGroupLabel(g.name, panel) + ', or null while nothing of it is heard'], [`s.${g.name}.age`, 's since it was measured']);
+      for (const f of g.fields) { const v = all.find(v => v.id === `${g.name}.${f.field}`); rows.push([`s.${g.name}.${f.field}`, [v.about, v.unit, f.n > 1 ? `${f.n} numbers` : ''].filter(Boolean).join(' · ')]); }
+    }
+    for (const p of j.params) rows.push(['knobs.' + p.name, `${p.label !== p.name ? p.label + ' · ' : ''}${p.kind === 'switch' ? '0 or 1' : `${rtFmt(p.min)} to ${rtFmt(p.max)}`}${p.unit ? ' ' + p.unit : ''}`]);
+    rows.push(['dt', 's since the last call']); grp('Its inputs', rows);
+    grp('It returns', j.gives.map(g => [g.name + ': …', (g.label !== g.name ? g.label : 'a number') + (g.unit ? ' · ' + g.unit : '') + (g.to ? ` · sets ${panel.knobs.find(k => k.name === g.to)?.label || g.to}` : '')]));
   } else {
     const args = rtFnSig(file, files[file]) || [];
     const users = Object.keys(files).filter(k => k !== file && rtCallsIn(files[k], [file]).length);
@@ -964,4 +983,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtLabel, rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_S_MORE, RT_PI_S_NEAR, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtPanelJobs, rtLabel, rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_S_MORE, RT_PI_S_NEAR, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

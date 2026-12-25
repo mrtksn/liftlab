@@ -195,6 +195,7 @@ function rtStartBoard(w, coreB) {
   const knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
   brt.rt = { C, w, coreB, chans, files: sw.project.files, arm: chans.map(() => 0), t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, hb };
   if (C.pi) brt.rt.pi = { run: rtPiRunner(C), L: C.pi.layout, panic: true, stopped: 0, why: 'program started (Ready: Run uses its values)', out: C.pi.layout.sets.map(x => x.safe), show: [], next: 0, step: 0, flowT: null, press: new Set() };
+  if (typeof jobsStart === 'function') jobsStart(brt.rt);   // (the person's own jobs beside it: job-run.js)
   if (typeof syncPilotButtons === 'function') syncPilotButtons();   // (its own Hold and Home: ui.js)
   return 0;
 }
@@ -225,6 +226,7 @@ function runtimeStep(dt, coreB) {
   if (typeof pilotSticks === 'function' && !S.crashed) pilotSticks(R, ldt);   // (the pilot's keys and pads on its stick sliders)
   if (R.pulses.size && typeof pressSim === 'function') pressSim(R);
   const kv = R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
+  if (typeof jobsNow === 'function' && jobsNow(R)) jobsKnobs(R, kv);
   if (R.pi) {
     // The Pi's program runs at its own rate, not every loop: a press stays down until its next step, for both
     // programs (they take a button's rise; on the drone a press is 150 ms of the IDE's knob frames: drone-link.js)
@@ -234,6 +236,7 @@ function runtimeStep(dt, coreB) {
     const out = P.late ? piOverLink(P, R.t, stepped) : P.out;
     P.L.sets.forEach((x, i) => { kv[x.index] = out[i]; });
   }
+  if (R.jobs) jobsStep(R, kv);
   R.pulses.clear();
   frIn(w, kv); w.rt_knobs(kv.length, R.t);
   w.rt_tick();
@@ -284,7 +287,7 @@ function piStep(R, kv, flow, F) {
   const fc = tel ? [0, fg & 1 ? 1 : 0, (fg & 4) && !(fg & 3) ? 1 : 0, ...Array.from(tel.slice(12, 18))] : [1e3, 0, 0, 0, 0, 0, 0, 0, 0];
   const show = R.C.panel.show.map((_, i) => tel && i < nShow ? tel[11 + 21 + nOut + i] : 0);
   // (then how fast the picture grows, as dfb_flow has it from the same two frames, the floor this page remembers: space.js, and what is around it by the live map: near.js)
-  const grew = flow && Number.isFinite(F?.zoom), zoom = grew ? F.zoom + 0.03 * randn() : 0, tile = (P.tiles ||= []).shift(), fix = P.fix, near = P.near ? P.near.step(P.show || [], R.t) : null; P.fix = null;
+  const grew = flow && Number.isFinite(F?.zoom), zoom = grew ? F.zoom + 0.03 * randn() : 0, tile = (P.tiles ||= []).shift(), fix = P.fix, near = P.near ? P.near.step(P.show || [], R.t) : null; P.fix = null; P.seen = { t: R.t, flow, near };   // (seen: for the jobs beside it)
   const s = [R.t, 0, P.panic ? 1 : 0, ...fl, flow ? 1 : 0, flow ? flow[9] : 0, ...fc, ...show, ...new Array(RT_SHOW_MAX - show.length).fill(0),
     grew ? 1 : 0, zoom, ...(fix ? [1, ...fix] : [0, 0, 0, 0, 0]), ...(tile ? [1, ...tile] : [0, 0, 0, 0]), ...(near ? [1, ...near] : new Array(RT_PI_S_NEAR).fill(0))];
   const res = P.run.run(s, kv, dt);

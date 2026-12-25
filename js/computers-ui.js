@@ -11,15 +11,15 @@ function computerDialog(id, title) {
   return {dialog,body};
 }
 function buildComputers() {
-  const pane=$('#paneForm');pane.textContent='';COMP.view=null;COMP.confirm=null;
+  const pane=$('#paneForm');pane.textContent='';COMP.view=null;
   const section=(id,title,hint,...content)=>UI.section({class:'sec',id},el('h2',{},document.createTextNode(title+' '),el('small',{id:id+'Count'})),...(hint?[el('p',{class:'hint',text:hint})]:[]),...content);
   const list=id=>el('div',{class:'complist clist',id});
-  const addBtn=UI.button({class:'btn',id:'compAdd',type:'button',text:'+ Add',title:'The library: a board, a power source, a sensor or another electronic part, or one of your own',onclick:()=>typeLibraryOpen()});
+  const libBtn=UI.button({class:'btn',id:'compLibrary',type:'button',text:'Library…',title:'The kinds of jobs, computers, sensors and setups there are: change them, make your own',onclick:()=>typeLibraryOpen()});
   const viewSeg=el('div',{class:'seg',role:'group','aria-label':'Show',id:'compViewSeg'},
     UI.button({type:'button','data-comp-view':'parts','aria-pressed':'true',text:'Parts',title:'The electronics as parts: pick one to close in on it',onclick:()=>{if(COMP.focus&&COMP.focus.kind==='wiring')compFocus(null);else compFocus(COMP.focus);}}),
     UI.button({type:'button','data-comp-view':'wiring','aria-pressed':'false',text:'Wiring',title:'Every wire, from the pin it leaves to the part it reaches',onclick:()=>compFocus({kind:'wiring'})}));
   const inspect=UI.button({class:'btn tog',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching the flight',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
-  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},addBtn,viewSeg,el('span',{class:'comp-viewbar-end'},inspect,...(typeof upButton==='function'?[upButton()]:[])))),
+  pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},libBtn,viewSeg,el('span',{class:'comp-viewbar-end'},inspect,...(typeof upButton==='function'?[upButton()]:[])))),
     section('computerArchSec','Architecture','',el('div',{class:'arch-panel',id:'archPanel'})),
     section('computerBoardsSec','Boards','',list('boardList')),
     section('computerPowerSec','Power','',list('computerPower')),
@@ -30,7 +30,7 @@ function buildComputers() {
   COMP.detail=el('div',{class:'cdetail',id:'compDetail'},el('h3',{class:'sr-only',id:'compDetailTitle'}),el('div',{class:'computer-detail',id:'compDetailBody'}));
   pane.append(el('div',{id:'hardwareRows',hidden:true}));
   const detail=computerDialog('computerDlg','Computer details');pane.append(detail.dialog);
-  detail.dialog.addEventListener('close',()=>{COMP.view=null;COMP.confirm=null;if(COMP.returnFocus)document.querySelector(COMP.returnFocus)?.focus({preventScroll:true});});
+  detail.dialog.addEventListener('close',()=>{COMP.view=null;if(COMP.returnFocus)document.querySelector(COMP.returnFocus)?.focus({preventScroll:true});});
   COMP.built=true;applySrcTags(pane);renderComputers(true);
 }
 
@@ -66,13 +66,18 @@ function crow(view,attrs,tag,tagCls,name,sum,flag){
   return UI.card({class:'comp crow'+(open?' open sel':'')+(flag?' '+flag:''),'data-ckey':viewKey(view),...attrs},el('div',{class:'comp-top'},head));
 }
 const gramsOf=c=>c&&c.mass!=null?(c.mass<0.0095?(c.mass*1000).toFixed(1):Math.round(c.mass*1000))+' g':'';
+// The electronic parts that aren't a computer, a sensor or a battery: a converter, a camera board…
+function otherElec(C,comps=cfg.comps){
+  const bodies=new Set(C.boards.map(b=>boardBodyOf(b)).filter(Boolean)),combined=new Set(C.boards.map(b=>combinedPiCamera(C,b,comps)).filter(Boolean));
+  return comps.filter(c=>c.type==='mass'&&!c.battery&&(combined.has(c)||(!bodies.has(c)&&(partIsElec(c)||csiOwner(C,c,comps)))));
+}
 function renderComputerList(C){
   if(typeof archSync==='function')archSync(C);   // (architecture-ui.js)
   const comps=cfg.comps,count=(id,n)=>setText($('#'+id+'Count'),n?String(n):'');
   // boards
-  const boards=C.boards.map(b=>{const K=BOARD_KINDS[b.kind],body=boardBodyOf(b),does=b.tasks.map(t=>TASKS[t].short).join(', ');
+  const boards=C.boards.map(b=>{const K=BOARD_KINDS[b.kind],body=boardBodyOf(b),does=jobsSay(b,C);
     return crow({kind:'board',id:b.id},{'data-board':b.id},K.mcu?'MCU':'Linux','tag-board',b.name,[K.label,does||'nothing to do',body?gramsOf(body):'not on the airframe'].filter(Boolean).join(' · '),body?'':'virtual');});
-  boards.push(crow({kind:'board',id:'ground'},{'data-board':'ground'},'Ground','tag-ground',C.ground.name,BOARD_KINDS[C.ground.kind].label+' · this end of the links'));
+  boards.push(crow({kind:'board',id:'ground'},{'data-board':'ground'},'Ground','tag-ground',C.ground.name,[BOARD_KINDS[C.ground.kind].label,jobsSay('ground',C)||'this end of the links'].join(' · ')));
   $('#boardList').replaceChildren(...boards);count('computerBoardsSec',C.boards.length+1);
   // power
   const srcs=powerSources(C,comps),ks=powerConsumers(C,comps);
@@ -80,7 +85,7 @@ function renderComputerList(C){
     const on=sourceOn(C,s),mine=ks.filter(k=>(consumerSource(C,comps,k.key)||{}).id===s.id),esc=mine.filter(k=>k.kind==='motor').length;
     const what=[...mine.filter(k=>k.kind!=='motor').map(k=>k.name),...(esc?[esc>1&&esc===ks.filter(k=>k.kind==='motor').length?'all '+esc+' ESCs':esc+' ESC'+(esc>1?'s':'')]:[])];
     return crow({kind:'power',id:s.id},{'data-power':s.id},s.kind==='battery'?'Batt':s.kind==='usb'?'USB':'PSU','tag-power',s.name,sourceLabel(C,s,comps)+' · '+(on?(what.length?'powers '+what.join(', '):'powers nothing yet'):'not connected'),on&&what.length?'':'empty');
-  }),...(srcs.length?[]:[crow({kind:'addpower'},{'data-power':'none'},'None','tag-power','No power','Nothing powers the drone: add a battery, or on the bench a USB port or supply','empty')]));
+  }),...(srcs.length?[]:[crow({kind:'addpower'},{'data-power':'none'},'None','tag-power','No power','Nothing powers the drone: add a battery in the Architecture','empty')]));
   count('computerPowerSec',srcs.length);
   // sensors
   const sens=comps.filter(c=>c.type==='sensor');
@@ -89,11 +94,9 @@ function renderComputerList(C){
     return crow({kind:'device',id:c.id},{'data-device':c.id},(sensorTypeOf(c)||{}).short||tagOf(c),'tag-sensor',c.name,[b?b.name:'no board',how].filter(Boolean).join(' · '),b?'':'empty');}));
   $('#computerSensorsSec').hidden=!sens.length;count('computerSensorsSec',sens.length);
   // other electronics
-  const bodies=new Set(C.boards.map(b=>boardBodyOf(b)).filter(Boolean));
-  const combined=new Set(C.boards.map(b=>combinedPiCamera(C,b,comps)).filter(Boolean));
-  const other=comps.filter(c=>c.type==='mass'&&!c.battery&&(combined.has(c)||(!bodies.has(c)&&(partIsElec(c)||csiOwner(C,c,comps)))));
+  const bodies=new Set(C.boards.map(b=>boardBodyOf(b)).filter(Boolean)),other=otherElec(C);
   $('#computerElec').replaceChildren(...other.map(c=>crow({kind:'part',id:c.id},{'data-part':c.id},c.camera?'Cam':'Part','tag-mass',cameraModuleName(C,c),[bodies.has(c)?'shared mass':gramsOf(c),c.deviceW>0?'draws '+c.deviceW+' W':'',csiOwner(C,c)?'CSI ribbon':c.camera?'camera':''].filter(Boolean).join(' · '))),
-    ...(other.length?[]:[el('p',{class:'hint',text:'Converters, cables, a camera board: add one with + Add, or mark a rigid mass in Airframe as electronics.'})]));
+    ...(other.length?[]:[el('p',{class:'hint',text:'Converters, cables, a camera board: the Architecture\'s + Add has them, or mark a rigid mass in Airframe as electronics.'})]));
   count('computerElecSec',other.length);
   // wiring
   const wires=benchWires(C,comps),issues=C.boards.reduce((n,b)=>{const P=boardWiringPlan(b);return n+P.errors.length;},0)+powerIssues(C,comps).errors.length;
@@ -113,21 +116,21 @@ function renderComputerList(C){
 }
 // Open a row (null: close it). The 3D view follows; a click on a part in the view comes here too.
 function compFocus(view,opt={}){
-  if(view&&view.kind==='addpower'){openComputerView(view);return;}
+  if(view&&view.kind==='addpower'){archOpen();typeLibraryOpen({add:true,tab:'power'});return;}   // (parts come and go in the Architecture)
   const dlg=$('#computerDlg');if(dlg&&dlg.open&&COMP.view&&COMP.view.kind==='addpower')dlg.close();
-  const same=sameView(COMP.focus,view);COMP.focus=view||null;COMP.confirm=null;
+  const same=sameView(COMP.focus,view);COMP.focus=view||null;
   if(view&&$('#paneForm').hidden)UI_PANELS.select('form');
   renderComputers(true);
   if(typeof benchFocus==='function')benchFocus(COMP.focus);
   if(view&&(opt.from3d||!same)){const card=$('#paneForm').querySelector('[data-ckey="'+CSS.escape(viewKey(view))+'"]');if(card)requestAnimationFrame(()=>card.scrollIntoView({block:'nearest'}));}
 }
-// + Add: a board, a power source, a sensor or another part.
+// Architecture's + Add: a board, a power source, a sensor or another part. It opens on it, to wire it and see it.
 function compAddPick(v){
   const [what,k]=v.split(':');
-  if(what==='board'){const C=JSON.parse(JSON.stringify(computers()));if(C.boards.length>=BOARD_MAX)return;const id=C.nextBoardId||Math.max(0,...C.boards.map(b=>b.id))+1;C.boards.push({id,kind:k,name:BOARD_KINDS[k].label,tasks:[]});setComputers(C,'add');compFocus({kind:'board',id});return;}
+  if(what==='board'){const C=JSON.parse(JSON.stringify(computers()));if(C.boards.length>=BOARD_MAX)return;const id=C.nextBoardId||Math.max(0,...C.boards.map(b=>b.id))+1;C.boards.push({id,kind:k,name:BOARD_KINDS[k].label,tasks:[]});setComputers(C,'add');renderComputers(true);archOpen({kind:'spot',id});return;}
   if(what==='power'){COMP.addPower={kind:k,preset:Object.entries(POWER_PRESETS).find(([,p])=>p.kind===k)[0],name:''};openComputerView({kind:'addpower'});return;}
-  if(what==='sensor'){const c=addComp(k);compFocus({kind:'device',id:c.id});return;}
-  const c=mkMass('Electronic part',0.03,0,frameDims()[2]/2+0.008,{mass:0.005,size:[0.03,0.02,0.006]});c.elec=true;c.known=true;cfg.comps.push(c);undoKey='addpart';structural();compFocus({kind:'part',id:c.id});
+  if(what==='sensor'){const c=k==='10dof'?(use10Dof(boardOf('core')),cfg.comps.find(c=>c.type==='sensor'&&c.kind==='imu')):addComp(k);renderComputers(true);archOpen({kind:'part',id:c.id});return;}
+  const c=mkMass('Electronic part',0.03,0,frameDims()[2]/2+0.008,{mass:0.005,size:[0.03,0.02,0.006]});c.elec=true;c.known=true;cfg.comps.push(c);undoKey='addpart';structural();renderComputers(true);archOpen({kind:'part',id:c.id});
 }
 // A part's own settings (where it sits, what it weighs, its shape), as in Airframe.
 // The inspector: every row's settings are built from the same few parts, always in the same order:
@@ -187,9 +190,9 @@ function physSection(c,title='On the airframe'){
   if(on){s.classList.add('phys-on');s.append(el('p',{class:'hint',text:'Drag the arrows or squares in the view to move it, the rings to turn it (Shift: fine steps).'}),compCard(c,{only:'phys'}));}
   return s;
 }
-function removePart(c,what='part'){
-  return UI.button({class:'btn sm danger','data-remove-part':c.id,text:'Remove '+what,onclick:()=>{for(const x of cfg.comps)if(x.parent===c.id)x.parent=c.parent??null;cfg.comps=cfg.comps.filter(x=>x!==c);openSet.delete(c.id);benchPhysEnd();COMP.focus=null;undoKey='remove'+c.id;structural();compFocus(null);}});
-}
+function partRemove(c){for(const x of cfg.comps)if(x.parent===c.id)x.parent=c.parent??null;cfg.comps=cfg.comps.filter(x=>x!==c);openSet.delete(c.id);benchPhysEnd();COMP.focus=null;undoKey='remove'+c.id;structural();compFocus(null);}
+// Where parts come and go: the Architecture, opened on this one
+const inArch=view=>ddanger(UI.button({class:'btn sm','data-in-arch':view.kind+':'+view.id,text:'In the architecture…',title:'What it is wired to, and taking it off the drone',onclick:()=>archOpen(view)}));
 function renderPartDetail(box,C,id){
   const c=compById(id);if(!c){detClose();return;}detTitle(cameraModuleName(C,c));
   const b=boardOfBody(c,C), pi=csiOwner(C,c);
@@ -203,7 +206,7 @@ function renderPartDetail(box,C,id){
   }
   put(box,dfacts(['Mass',gramsOf(c)],c.deviceW>0&&['Draws',c.deviceW+' W'],['Board',b?b.name:'none']),
     dsec('Part',partSettings(c),b&&combinedPiCamera(C,b)===c ? UI.button({class:'btn sm',text:'Open '+b.name+' board placement',onclick:()=>compFocus({kind:'board',id:b.id})}) : hardwareField('This part is the board',hardwareSelect('Board this part is','part-board-'+c.id,[['','No board'],...C.boards.map(x=>[x.id,x.name+' · '+BOARD_KINDS[x.kind].label])],b?b.id:'',v=>{if(v==='')linkBoardBody(b||{id:-2},'');else linkBoardBody(C.boards.find(x=>x.id===Number(v)),c.id);}))),
-    physSection(c),ddanger(removePart(c)));
+    physSection(c),inArch({kind:'part',id:c.id}));
 }
 // A board's body: the part that is it on the airframe, or Put it on the airframe.
 function boardBodySection(b){
@@ -271,13 +274,14 @@ function addPower(kind,presetKey,name){
     c.mass=+mass.toFixed(4);c.batterySizing={capacity:P.capacity,cells:P.cells,mass:c.mass};
     c.pack=spec;
     if(!first)editWiring(w=>{materializePower(w,C0,cfg.comps.filter(x=>x!==c));},'addpower');
-    structural();openComputerView({kind:'power',id:c.id});
+    structural();powerAdded(c.id);
   }else{
     const ids=(C0.wiring&&C0.wiring.sources||[]).map(s=>s.id),id='s'+(ids.reduce((n,x)=>Math.max(n,+String(x).slice(1)||0),0)+1);
     editWiring(w=>{if(!first)materializePower(w,C0,cfg.comps);w.sources=[...(w.sources||[]),{id,kind,name:(name||P.label).slice(0,40),volts:P.volts,maxA:P.maxA,preset:presetKey}];},'addpower');
-    openComputerView({kind:'power',id});
+    powerAdded(id);
   }
 }
+const powerAdded=id=>{$('#computerDlg').close();renderComputers(true);archOpen({kind:'power',id});};
 // The Add power detail: the kind, a preset of it, a name.
 function renderAddPower(box){
   detTitle('Add power');
@@ -336,7 +340,7 @@ function renderPowerSource(box,C,id){
   }
   if(typeof powerDiagramView==='function')put(box,dfold('diagram','Power diagram',powerDiagramView(C,comps)));
   if(bat)put(box,dsec('Pack',partSettings(s.part)),physSection(s.part));
-  put(box,ddanger(bat?removePart(s.part,'battery'):UI.button({class:'btn sm danger',text:'Remove this source',onclick:()=>removeSource(s)})));
+  put(box,inArch({kind:'power',id:s.id}));
 }
 function openComputerView(view){
   if(view.kind!=='addpower'){compFocus(view);return;}   // (everything else opens in the list, with the 3D view on it)
@@ -346,7 +350,7 @@ function openComputerView(view){
     const key=card&&['board','device','radio','power','link'].find(k=>Object.hasOwn(card.dataset,k));
     COMP.returnFocus=key?'#paneForm [data-'+key+'="'+CSS.escape(card.dataset[key])+'"]':active.id?'#'+CSS.escape(active.id):null;
   }
-  COMP.view=view;COMP.confirm=null;if(!dlg.open)dlg.showModal();renderHardware();renderComputerDetail();dlg.scrollTop=0;
+  COMP.view=view;if(!dlg.open)dlg.showModal();renderHardware();renderComputerDetail();dlg.scrollTop=0;
 }
 // Why a board can't be taken off ('': it can), and taking it off
 const boardStays=(C,b)=>C.boards.length<2?'Keep at least one onboard board.':BOARD_KINDS[b.kind].mcu&&C.boards.filter(x=>BOARD_KINDS[x.kind].mcu).length===1?'Add another microcontroller before deleting the last one.':'';
@@ -354,7 +358,7 @@ function boardRemove(id){
   const D=JSON.parse(JSON.stringify(computers())),b=D.boards.find(x=>x.id===id);if(!b||boardStays(D,b))return;
   D.boards=D.boards.filter(x=>x!==b);if(b.tasks.includes('core'))D.unassignedCore=true;
   if(D.wiring){delete D.wiring.boards?.[id];for(const p of Object.values(D.wiring.parts||{}))if(p.board===id){p.board=null;p.pin=-1;}}
-  setComputers(D,'remove');
+  if(COMP.focus?.kind==='board'&&COMP.focus.id===id){COMP.focus=null;benchFocus(null);}setComputers(D,'remove');renderComputers(true);
 }
 function mountHardware(box,selector){for(const n of [...$('#hardwareRows').querySelectorAll(selector)])box.append(n);}
 function renderComputerDetail(){
@@ -424,7 +428,7 @@ function renderDetailInto(view,box,setTitle,close){
         i2c&&b&&['Pins','SDA '+pinShort(C,b,bus.sda).replace('GPIO ','')+' · SCL '+pinShort(C,b,bus.scl).replace('GPIO ','')],
         out?['Driver',c.type==='motor'?(p.driver==='brushed'?'MOSFET':'PWM ESC'):c.type==='joint'?'PWM servo':p.driver==='pwm'?'PWM servo':'digital']:drv&&['Driver',drv.label.replace(/ \(.*/,'')]),
       dsec('Connection',conn),c.type==='sensor'&&Object.keys(sensorDrivers(c)).filter(k=>k!=='none').length?moreF(driverManager(c)):null);
-    if(c.type==='sensor')put(box,dsec((sensorTypeOf(c)||{}).label||'Sensor',partSettings(c)),physSection(c),ddanger(removePart(c,'sensor')));
+    if(c.type==='sensor')put(box,dsec((sensorTypeOf(c)||{}).label||'Sensor',partSettings(c)),physSection(c),inArch({kind:'part',id:c.id}));
     else put(box,dsec('On the airframe',el('div',{class:'cpart-head'},el('span',{class:'dmeta',text:'Its place, thrust and physics are set in Airframe.'}),UI.button({class:'btn sm',text:'Open in Airframe',onclick:()=>{bench.want=false;UI_PANELS.select('air');setEditMode(true);selectComp(c.id);}}))));
     return;
   }
@@ -432,9 +436,9 @@ function renderDetailInto(view,box,setTitle,close){
   const ground=view.id==='ground',b=ground?C.ground:C.boards.find(b=>b.id===view.id);if(!b){detClose();return;}
   const K=BOARD_KINDS[b.kind],body=!ground&&boardBodyOf(b);detTitle(b.name);
   put(box,ground?null:planIssues(b),
-    dfacts(['Chip',K.label],['Does',(ground?C.ground.tasks||[]:b.tasks).map(t=>TASKS[t].short).join(', ')||'nothing'],!ground&&['On the airframe',body?gramsOf(body):'no',body?'':'muted']),
+    dfacts(['Chip',K.label],['Does',jobsSay(ground?'ground':b,C)||'nothing'],!ground&&['On the airframe',body?gramsOf(body):'no',body?'':'muted']),
     dactions(UI.button({class:'btn sm primary',id:ground?'ginst':'binst-'+b.id,text:ground?'ESP32 radio…':'Install…',onclick:()=>openInstall(ground?'radio':b)}),
-      UI.button({class:'btn sm',text:'Its jobs…',title:'Which computer does which job',onclick:()=>archOpen({kind:'spot',id:ground?'ground':b.id})})),
+      UI.button({class:'btn sm',text:'In the architecture…',title:'What it does, what is wired to it, and taking it off the drone',onclick:()=>archOpen({kind:'spot',id:ground?'ground':b.id})})),
     dsec('Board',hardwareField('Name',nameInput(b.name,'Board name',ground?'gname':'bname-'+b.id,v=>renameComputer(D=>{const x=ground?D.ground:D.boards.find(x=>x.id===b.id);if(x)x.name=(v||K.label).slice(0,24);}))),
       hardwareField('Computer',hardwareSelect('Board kind',ground?'gkind':'bkind-'+b.id,Object.entries(BOARD_KINDS).filter(([,K])=>ground?!K.mcu:!K.groundOnly).map(([id,K])=>[id,K.label]),b.kind,v=>{const D=JSON.parse(JSON.stringify(computers()));(ground?D.ground:D.boards.find(x=>x.id===b.id)).kind=v;setComputers(D,'kind');})),
       el('p',{class:'hint',text:K.note.charAt(0).toUpperCase()+K.note.slice(1)+'.'})));
@@ -444,19 +448,12 @@ function renderDetailInto(view,box,setTitle,close){
   }
   {   // its wires (each opens its device), then its own hardware settings
     const mine=benchWires(C,cfg.comps).filter(w=>w.a.key==='board:'+b.id||w.b.key==='board:'+b.id);
-    const own=[...mounted('[data-hw-board="'+b.id+'"]')],presets=own.filter(n=>n.classList.contains('hw-preset-btn'));
-    for(const n of presets)n.classList.add('sm');
+    const own=[...mounted('[data-hw-board="'+b.id+'"]')];
     put(box,dsec('Wiring',mine.length?null:el('p',{class:'hint',text:'Nothing wired to it yet.'}),
       mine.length?UI.details({class:'dsub',title:'Its wires ('+mine.length+')',open:HW_UI.open.has('d:wires'+b.id),onToggle:o=>{o?HW_UI.open.add('d:wires'+b.id):HW_UI.open.delete('d:wires'+b.id);}},...wireRows(mine)):null,
-      ...cardFolds(own.filter(n=>!presets.includes(n)),'b'+b.id,b.name).map(n=>boardCardCore(C,b,n)?n:moreF(n)),presets.length?dactions(...presets):null));
+      ...cardFolds(own,'b'+b.id,b.name).map(n=>boardCardCore(C,b,n)?n:moreF(n))));
   }
   put(box,moreF(dsec('Power',boardSupplyFields(C,b),el('p',{class:'hint',text:'Below 5 V (a 1S pack) a boost converter steps it up, above it a regulator (BEC) steps it down. Draw: what it takes at 5 V; the defaults are typical, put your own measurement in.'}))),
     boardBodySection(b));
   if(typeof boardModelSection==='function'&&(ESP_PROFILES[b.kind]||boardLinux(b.kind)))put(box,moreF(dfold('pinout'+b.id,'Pinout & board model',boardModelSection(C,b,editWiring))));
-  const blocked=boardStays(C,b);
-  const danger=ddanger(UI.button({class:'btn sm danger',id:'bdel-'+b.id,text:'Delete board',disabled:blocked?'disabled':null,title:blocked,onclick:()=>{COMP.confirm=b.id;renderHardware();renderComputerDetail();}}),blocked?el('span',{class:'hint',text:blocked}):null);
-  if(COMP.confirm===b.id)danger.append(el('div',{class:'computer-confirm ui-notice',role:'alert'},el('p',{text:'Delete “'+b.name+'”? Its jobs go to another computer that can do them, its wires are taken off.'}),UI.button({class:'btn sm',text:'Cancel',onclick:()=>{COMP.confirm=null;renderHardware();renderComputerDetail();}}),UI.button({class:'btn sm danger',id:'boardDeleteConfirm',text:'Delete board',onclick:()=>{
-    COMP.focus=null;boardRemove(b.id);benchFocus(null);
-  }})));
-  put(box,danger);
 }

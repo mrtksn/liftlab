@@ -111,6 +111,31 @@ Object.assign(AGENT_TOOLS, {
       cv.getContext('2d').drawImage(src, 0, 0, w, h);
       return { text: 'The view is attached as an image after this.', __image: cv.toDataURL('image/jpeg', 0.75) };
     } },
+  get_jobs: { desc: 'The person\'s own jobs in this design: functions (or installed programs) that run beside the flight program on the Pi or the ground computer, take values, give values, and may set the flight program\'s controls. Each with its code, where it runs, what it gives now and what is wrong. Also every value a job can take (id: what it is), the controls one may set, and the library\'s ready ones.',
+    params: obj({}),
+    run: () => {
+      const P = jobsHere().P; if (!P) return { error: 'this design has no flight program' };
+      return { jobs: jobsOwn().map(j => { const l = jobLive(j.id), st = jobStandIn(j.id); return { ...jobRaw(j.own), code: j.own.fn ? jobProgram().files[j.own.fn] : undefined, on: j.own.on, runs_on: spotName(jobAt(j.id)), stand_in: st ? spotName(st) : null, gives_now: l?.gives ? Object.fromEntries(j.own.gives.map((g, i) => [g.name, jobLeaves(l.gives[i]) ? 'leaves it' : rnd(l.gives[i])])) : null, problem: jobState(j.id).says || undefined }; }),
+        values: Object.fromEntries(jobValues(P).map(v => [v.id, [v.about, v.n > 1 ? `${v.n} numbers` : '', v.unit].filter(Boolean).join(', ')])), controls: P.knobs.filter(jobMaySet).map(k => `${k.name}: ${k.label} (${rtFmt(k.min ?? 0)} to ${rtFmt(k.max ?? 1)})`), library: jobLibrary().map(j => `${j.name}: ${j.label}. ${j.about}`),
+        places: [...computers().boards.map(b => `${b.id}: ${b.name}`), 'ground'] };
+    } },
+  set_job: { desc: 'Make one of the person\'s own jobs, change one (by its name), or take one from the library (from_library). Only the fields given change. code: `function NAME(st, s, knobs, dt) { … return { give: number, … }; }`, in the flight code\'s JavaScript: st is its own memory, s.GROUP the values it takes (null while not heard: check it), knobs.PARAM its parameters; return LEAVE for a value whose control should stay as the person has it. takes: ids from get_jobs values. gives: [{name, label, unit, to: a control it sets}]. params: [{name, label, min, max, value, unit}]. hz: runs a second (at most 100). react: must act within [s]. runs_on / stand_in: a board id or ground (stand_in null: none). It steers for real when the drone is connected: say what it will do.',
+    params: obj({ name: { type: 'string' }, from_library: { type: 'string' }, label: { type: 'string' }, about: { type: 'string' }, takes: { type: 'array', items: { type: 'string' } }, gives: { type: 'array', items: { type: 'object' } }, params: { type: 'array', items: { type: 'object' } }, code: { type: 'string' }, hz: { type: 'number' }, react: { type: 'number' }, least: { type: 'number' }, on: { type: 'boolean' }, runs_on: { type: ['integer', 'string'] }, stand_in: { type: ['integer', 'string', 'null'] } }),
+    run: a => {
+      let id = a.name ? JOB_PRE + a.name : null; const known = id && jobOf(id), fail = e => { if (e) throw new Error(e); };
+      if (a.from_library) { const L = jobLibrary().find(j => j.name === a.from_library); if (!L) throw new Error('not in the library: see get_jobs'); const { mine, ...x } = L, r = jobAdd(x); fail(r.error); id = r.id; }
+      const set = ['label', 'about', 'takes', 'gives', 'params', 'hz', 'react', 'least'].filter(k => a[k] !== undefined);
+      if (set.length || a.code !== undefined || a.on !== undefined) fail(jobsEdit((jobs, files) => {
+        let j = jobs.find(j => JOB_PRE + j.name === id); if (!j) { if (!a.label) throw new Error('a new job needs a label'); j = { name: a.name || jobName(a.label, jobNameTaken(files, jobs)), hz: 10, takes: [], gives: [], params: [] }; id = JOB_PRE + j.name; jobs.push(j); }
+        for (const k of set) j[k] = a[k]; if (a.on === false) j.on = false; else if (a.on) delete j.on;
+        if (a.code !== undefined) { const n = /^\s*function\s+([A-Za-z_$][\w$]*)\s*\(/.exec(a.code)?.[1]; if (!n || n === 'tick' || n === 'pi') throw new Error('code is one function with a name of its own'); if (j.fn && j.fn !== n && !jobs.some(x => x !== j && x.fn === j.fn)) delete files[j.fn]; files[n] = a.code; j.fn = n; delete j.program; }
+      }, known ? 'a job changed' : 'a new job'));
+      if (!id || !jobOf(id)) throw new Error('no such job: see get_jobs'); const to = v => v === 'ground' ? v : +v;
+      if (a.runs_on !== undefined) fail(jobPlace(id, to(a.runs_on))); if (a.stand_in !== undefined) fail(jobStandInSet(id, a.stand_in === null ? null : to(a.stand_in)));
+      return { job: id.slice(JOB_PRE.length), runs_on: spotName(jobAt(id)), problem: jobState(id).says || null };
+    } },
+  remove_job: { desc: 'Remove one of the person\'s own jobs from the design, with its function (they can undo it).', params: obj({ name: { type: 'string' } }, ['name']),
+    run: a => { if (!jobOf(JOB_PRE + a.name)) throw new Error('no such job'); const e = jobDelete(JOB_PRE + a.name); if (e) throw new Error(e); return { removed: a.name }; } },
   run_js: { desc: 'Run JavaScript in the page, for anything the other tools don\'t reach (only when Settings allow it). The code is a function body; return a value (kept short). All of the simulator\'s globals are in scope (cfg, S, brt…).',
     params: obj({ code: { type: 'string' } }, ['code']),
     run: async (a, item) => {

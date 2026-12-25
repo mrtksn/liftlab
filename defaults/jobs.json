@@ -103,6 +103,87 @@
   { "from": "floor", "to": "map", "what": "Pictures", "size": "pictures" },
   { "from": "map", "to": "avoid", "what": "The map around it", "bytes": 270, "hz": 52 }
  ],
+ "icons": {
+  "gear": "<circle cx=\"10\" cy=\"10\" r=\"2.7\"/><path d=\"M10 2.6v2.6M10 14.8v2.6M2.6 10h2.6M14.8 10h2.6M4.8 4.8l1.8 1.8M13.4 13.4l1.8 1.8M15.2 4.8l-1.8 1.8M6.6 13.4l-1.8 1.8\"/>",
+  "speed": "<path d=\"M3.2 14.6a7.6 7.6 0 1 1 13.6 0\"/><path d=\"M10 11.4l3.4-4.2\"/><circle cx=\"10\" cy=\"11.6\" r=\"1.1\" fill=\"currentColor\"/>",
+  "battery": "<path d=\"M2.6 6.4h12.6v7.2H2.6zM15.2 8.8h2.2v2.4h-2.2\"/><path d=\"M5.4 8.8v2.4M8.2 8.8v2.4\"/>",
+  "shake": "<path d=\"M2.4 10h2.8l1.8-5.4 3 10.8 2.6-8 1.4 2.6h3.6\"/>",
+  "alert": "<path d=\"M10 3.2 17.6 16.6H2.4z\"/><path d=\"M10 8v4M10 14.2v.1\"/>",
+  "eye": "<path d=\"M2.2 10S5.2 4.8 10 4.8 17.8 10 17.8 10 14.8 15.2 10 15.2 2.2 10 2.2 10z\"/><circle cx=\"10\" cy=\"10\" r=\"2.3\"/>",
+  "pin": "<path d=\"M10 17.6S4.6 12.2 4.6 8.2a5.4 5.4 0 0 1 10.8 0c0 4-5.4 9.4-5.4 9.4z\"/><circle cx=\"10\" cy=\"8.2\" r=\"1.8\"/>",
+  "height": "<path d=\"M10 3v14M7.2 5.8 10 3l2.8 2.8M7.2 14.2 10 17l2.8-2.8M3 3h3M3 17h3\"/>",
+  "turn": "<path d=\"M15.8 7.4A6.6 6.6 0 1 0 16.6 11\"/><path d=\"M16.6 3.6v4.2h-4.2\"/>",
+  "wind": "<path d=\"M2.6 7.6h9.2a2.4 2.4 0 1 0-2.2-3.2M2.6 10.6h12.6a2.3 2.3 0 1 1-2.1 3.2M2.6 13.6h6\"/>",
+  "light": "<circle cx=\"10\" cy=\"10\" r=\"3.1\"/><path d=\"M10 2.4v2M10 15.6v2M2.4 10h2M15.6 10h2M4.6 4.6 6 6M14 14l1.4 1.4M15.4 4.6 14 6M6 14l-1.4 1.4\"/>",
+  "clock": "<circle cx=\"10\" cy=\"10\" r=\"7.2\"/><path d=\"M10 5.6V10l3 2\"/>",
+  "hand": "<path d=\"M6.4 10.6V5.2M9 9.6V3.4M11.6 9.6V4M14.2 10.6V6.2M6.4 10.6 4.6 9.2 3.2 10.6l3.6 5.2a4 4 0 0 0 3.4 1.8h.6a3.4 3.4 0 0 0 3.4-3.4v-3.6\"/>",
+  "chip": "<path d=\"M5.4 5.4h9.2v9.2H5.4zM8 2.6v2.8M12 2.6v2.8M8 14.6v2.8M12 14.6v2.8M2.6 8h2.8M2.6 12h2.8M14.6 8h2.8M14.6 12h2.8\"/>"
+ },
+ "library": [
+  {
+   "name": "slowNear",
+   "label": "Slow down near things",
+   "about": "The nearer the next solid thing, the slower the sticks fly it. Needs the live map: without it your own speed stays.",
+   "icon": "speed",
+   "fn": "slowNear",
+   "hz": 10,
+   "react": 0.5,
+   "needs": "linux",
+   "first": "board",
+   "takes": ["near.nearest"],
+   "gives": [
+    {"name": "speed", "label": "Stick speed", "unit": "m/s", "to": "stickSpeed"}
+   ],
+   "params": [
+    {"name": "far", "label": "Full speed from", "min": 0.5, "max": 4, "step": 0.1, "value": 2, "unit": "m"},
+    {"name": "slowest", "label": "Slowest", "min": 0.2, "max": 2, "step": 0.1, "value": 0.4, "unit": "m/s"},
+    {"name": "fastest", "label": "Fastest", "min": 0.5, "max": 8, "step": 0.1, "value": 4, "unit": "m/s"}
+   ],
+   "code": {"slowNear": "function slowNear(st, s, knobs, dt) {\n  // The nearer the next solid thing, the slower the sticks fly it. Without a map your own speed stays.\n  if (s.near == null) return { speed: LEAVE };\n  const part = clamp(s.near.nearest / knobs.far, 0, 1);\n  const want = knobs.slowest + (knobs.fastest - knobs.slowest) * part;\n  // slower at once, faster again bit by bit\n  if (st.speed == null) st.speed = want;\n  st.speed = want < st.speed ? want : Math.min(want, st.speed + 1.5 * dt);\n  return { speed: st.speed };\n}\n"}
+  },
+  {
+   "name": "batteryLeft",
+   "label": "Battery left",
+   "about": "How much is left in the motors' battery, by its volts, evened out over some seconds.",
+   "icon": "battery",
+   "fn": "batteryLeft",
+   "hz": 2,
+   "react": 5,
+   "needs": "linux",
+   "first": "board",
+   "takes": ["sensors.volts"],
+   "gives": [
+    {"name": "left", "label": "Left", "unit": "%"},
+    {"name": "volts", "label": "A cell", "unit": "V"}
+   ],
+   "params": [
+    {"name": "cells", "label": "Cells", "min": 1, "max": 6, "step": 1, "value": 3},
+    {"name": "empty", "label": "Empty at", "min": 3, "max": 3.8, "step": 0.05, "value": 3.4, "unit": "V a cell"},
+    {"name": "full", "label": "Full at", "min": 3.9, "max": 4.4, "step": 0.05, "value": 4.2, "unit": "V a cell"}
+   ],
+   "code": {"batteryLeft": "function batteryLeft(st, s, knobs, dt) {\n  // What is left by the volts of a cell, evened out: they sag while the motors pull.\n  if (s.sensors == null) return { left: 0, volts: 0 };\n  const cell = s.sensors.volts / knobs.cells;\n  if (st.cell == null) st.cell = cell;\n  st.cell += (cell - st.cell) * clamp(dt / 8, 0, 1);\n  const left = clamp((st.cell - knobs.empty) / (knobs.full - knobs.empty), 0, 1) * 100;\n  return { left, volts: st.cell };\n}\n"}
+  },
+  {
+   "name": "shaking",
+   "label": "Watch the shaking",
+   "about": "How hard the drone shakes, from its gyro: a loose propeller or a bent motor shows here first.",
+   "icon": "shake",
+   "fn": "shaking",
+   "hz": 50,
+   "react": 1,
+   "needs": "linux",
+   "first": "board",
+   "takes": ["sensors.gyro"],
+   "gives": [
+    {"name": "shake", "label": "Shaking", "unit": "rad/s"},
+    {"name": "bad", "label": "Too much (1: yes)"}
+   ],
+   "params": [
+    {"name": "most", "label": "Too much from", "min": 0.2, "max": 10, "step": 0.1, "value": 3, "unit": "rad/s"}
+   ],
+   "code": {"shaking": "function shaking(st, s, knobs, dt) {\n  // What is left of the turn rate once its slow part is taken off, over a second.\n  if (s.sensors == null) return { shake: 0, bad: 0 };\n  const g = s.sensors.gyro;\n  if (st.slow == null) { st.slow = g; st.power = 0; }\n  const off = sub(g, st.slow);\n  st.slow = add(st.slow, scl(off, clamp(dt * 12, 0, 1)));\n  st.power += (dot(off, off) - st.power) * clamp(dt, 0, 1);\n  const shake = Math.sqrt(st.power);\n  return { shake, bad: shake > knobs.most ? 1 : 0 };\n}\n"}
+  }
+ ],
  "setups": [
   {
    "id": "alone",

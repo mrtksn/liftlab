@@ -32,7 +32,7 @@ function agentSetComputers(a){
     agentFields(input,{id:{type:'integer'},name:{type:'string'},kind:{type:'string'},tasks:{type:'array'}},'board');
     if(!Object.hasOwn(BOARD_KINDS,input.kind)||BOARD_KINDS[input.kind].groundOnly)throw new Error('Unsupported drone board kind '+input.kind);
     if(!Array.isArray(input.tasks)||input.tasks.some(t=>typeof t!=='string'))throw new Error('Each board needs a tasks array');
-    for(const t of input.tasks){if(!Object.hasOwn(TASKS,t)||tasks.has(t))throw new Error('Unknown or duplicate task '+t);if(!taskFits(t,input.kind))throw new Error('Task '+t+' cannot run on '+input.kind);tasks.add(t);}
+    for(const t of input.tasks){if(!taskOf(t)||tasks.has(t))throw new Error('Unknown or duplicate task '+t);if(!taskFits(t,input.kind))throw new Error('Task '+t+' cannot run on '+input.kind);tasks.add(t);}
     let existing;
     if(Object.hasOwn(input,'id')){existing=C.boards.find(b=>b.id===input.id);if(!existing)throw new Error('Unknown board id '+input.id+'; omit id to add a new board');}
     else if(input.name){const matches=C.boards.filter(b=>b.name===input.name);if(matches.length>1)throw new Error('Ambiguous board name; supply its id');existing=matches[0];}
@@ -41,7 +41,7 @@ function agentSetComputers(a){
     return {...(existing||{}),...input,...(existing?{id:existing.id}:{}),tasks:input.tasks.slice()};
   });
   if(!tasks.has('core'))throw new Error('Assign core to exactly one microcontroller');
-  if(a.ground){agentFields(a.ground,{kind:{type:'string'},name:{type:'string'},tasks:{type:'array'}},'ground');for(const t of a.ground.tasks||[]){if(!Object.hasOwn(TASKS,t)||!TASKS[t].ground||tasks.has(t))throw new Error('Task '+t+' cannot be on the ground, or is given twice');tasks.add(t);}if(Object.hasOwn(a.ground,'kind')&&!Object.hasOwn(BOARD_KINDS,a.ground.kind))throw new Error('Unknown ground board kind');C.ground={...C.ground,...a.ground};}
+  if(a.ground){agentFields(a.ground,{kind:{type:'string'},name:{type:'string'},tasks:{type:'array'}},'ground');for(const t of a.ground.tasks||[]){if(!taskOf(t)?.ground||tasks.has(t))throw new Error('Task '+t+' cannot be on the ground, or is given twice');tasks.add(t);}if(Object.hasOwn(a.ground,'kind')&&!Object.hasOwn(BOARD_KINDS,a.ground.kind))throw new Error('Unknown ground board kind');C.ground={...C.ground,...a.ground};}
   const removed=C.boards.filter(b=>!used.has(b.id)).map(b=>b.id);
   // Older/default designs may not have nextBoardId yet. Never recycle a removed board's ID.
   C.nextBoardId=Math.max(C.nextBoardId||1,...C.boards.map(b=>b.id+1));

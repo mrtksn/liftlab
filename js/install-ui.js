@@ -162,7 +162,7 @@ function openInstall(target) {
   INST.target = target; INST.guide = null; INST.connWhy = '';
   const dlg = $('#installDlg'), kind = instKind(target), K = BOARD_KINDS[kind], body = $('#installBody');
   setText($('#installTitle'), `Install: ${instName(target)}`);
-  setText($('#installSub'), target === 'radio' ? 'One at each end of the link' : `${K.label} · ${target.tasks.map(t => TASKS[t].short).join(', ') || 'nothing to do yet'}`);
+  setText($('#installSub'), target === 'radio' ? 'One at each end of the link' : `${K.label} · ${target.tasks.map(taskShort).filter(Boolean).join(', ') || 'nothing to do yet'}`);
   const wrong = !K.mcu && boardWiringPlan(target).errors;
   if (wrong && wrong.length) body.replaceChildren(el('div', { class: 'inst-wrong' }, instLead('This board\'s connections need fixing first, on its card in <b>Computers</b>.'), ...wrong.map(text => instNote(text, 'bad'))));
   else {

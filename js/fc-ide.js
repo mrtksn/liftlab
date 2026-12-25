@@ -133,6 +133,7 @@ function compile() {
   build = C.errors && C.errors.length ? null : { C, files: { ...P0.files }, panelSrc: P0.panel, constantsSrc: P0.constants, cfg };
   if (build) { try { const im = rtImage(C); build.img = im.img; build.bytes = im.bytes; if (im.tooBig) problems.push({ file: 'tick', line: null, reason: `${im.bytes} bytes: more than an ESP32 takes (${RT_IMG_MAX})` }); } catch (e) { problems.push({ file: 'tick', line: null, reason: 'image: ' + e.message }); } }
   if (build && C.pi) { try { const im = rtPiImage(C); build.piImg = im.img; build.piBytes = im.bytes; if (im.tooBig) problems.push({ file: 'pi', line: null, reason: `${im.bytes} bytes: more than the Pi takes (${RT_PI_IMG_MAX})` }); } catch (e) { problems.push({ file: 'pi', line: null, reason: 'image: ' + e.message }); } }
+  if (build) for (const X of C.jobs) if (X.error) problems.push({ file: fileOf(X.error.file), line: X.error.line, reason: X.error.reason });   // (a job that doesn't compile: the program goes without it)
   for (const { file, line, reason } of problems) {
     if (!previous.has(JSON.stringify({ file, line, reason }))) liftlabConsole.write('error', 'FC lab compiler', reason, { file, line });
   }
@@ -187,7 +188,7 @@ function fileList() {
     L.append(li);
   };
   // By the computer that runs them (rtRunsOn): what tick calls, what pi calls, both, neither
-  const on = rtRunsOn(P0.files), fns = Object.keys(P0.files).filter(k => k !== 'tick' && k !== 'pi').sort();
+  const jobs = labJobs(), on = rtRunsOn(P0.files, jobs), fns = Object.keys(P0.files).filter(k => k !== 'tick' && k !== 'pi').sort();
   const sec = (w, text, title) => L.append(el('li', { class: 'sep where', 'data-on': w, text, title }));
   const each = (esp, pi) => { for (const k of fns) if (on[k].esp === esp && on[k].pi === pi) row(k, 'ƒ', k, true); };
   sec('esp', 'ESP32', 'tick, and what it calls: the flight controller runs them every loop'); row('tick', '★', 'tick', false); each(true, false);
@@ -198,15 +199,20 @@ function fileList() {
     li.addEventListener('click', add); li.addEventListener('keydown', e => { if (e.key === 'Enter') add(); }); L.append(li); }
   each(false, true);
   if (fns.some(k => on[k].esp && on[k].pi)) { sec('both', 'ESP32 + Pi', 'called from both: each has its own copy, with its own memory'); each(true, true); }
-  if (fns.some(k => !on[k].esp && !on[k].pi)) { sec('none', 'Not called', 'nothing calls these yet: they are in neither program'); each(false, false); }
+  for (const j of jobs) {   // (the design's own jobs: Computers → Architecture places them)
+    const mine = fns.filter(k => on[k].job === j.name && !on[k].esp && !on[k].pi); if (!mine.length) continue;
+    sec('job', `Job: ${j.label || j.name}`, 'a job of your own, beside the program: Computers → Architecture says where it runs'); for (const k of [...mine.filter(k => k === j.fn), ...mine.filter(k => k !== j.fn)]) row(k, k === j.fn ? '▸' : 'ƒ', k, true);
+  }
+  const idle = fns.filter(k => !on[k].esp && !on[k].pi && !on[k].job); if (idle.length) { sec('none', 'Not called', 'nothing calls these yet: no program and no job has them'); for (const k of idle) row(k, 'ƒ', k, true); }
   whereShow(on);
   L.append(el('li', { class: 'sep', text: 'Settings' }));
   row('#panel', '⚙', 'panel', false); row('#constants', '#', 'constants', false); if(!LL)row('#bench', '⌂', 'bench drone', false);
 }
 // The editor's header: where the open file runs
-const WHERE = { esp: 'ESP32', pi: 'Pi', both: 'ESP32 + Pi', none: 'not called' };
+const labJobs = () => rtPanelJobs(P0.panel);
+const WHERE = { job: 'a job of your own', esp: 'ESP32', pi: 'Pi', both: 'ESP32 + Pi', none: 'not called' };
 function whereShow(on) {
-  const w = cur === 'tick' ? 'esp' : cur === 'pi' ? 'pi' : on[cur] ? (on[cur].esp ? (on[cur].pi ? 'both' : 'esp') : on[cur].pi ? 'pi' : 'none') : null;
+  const w = cur === 'tick' ? 'esp' : cur === 'pi' ? 'pi' : on[cur] ? (on[cur].esp ? (on[cur].pi ? 'both' : 'esp') : on[cur].pi ? 'pi' : on[cur].job ? 'job' : 'none') : null;
   const tag = $('fileWhere'); tag.hidden = !w;
   if (w) { tag.dataset.on = w; tag.textContent = WHERE[w]; }
 }
@@ -217,7 +223,7 @@ function open(key) {
   cur = key; store.set('file', cur);
   $('code').value = srcOf(key);
   setText($('fileName'), SPECIAL[key] ? SPECIAL[key] : isLib(key) ? 'library · ' + key.slice(4) : key);
-  setText($('fileHint'), formOn() ? FORM_HINTS[key] : HINTS[key] || (isLib(key) ? 'kept on this computer, in no project: + in the Library puts it in this one' : 'a function: call it from tick or from another function'));
+  setText($('fileHint'), formOn() ? FORM_HINTS[key] : HINTS[key] || labJobs().filter(j => j.fn === key).map(j => `the job “${j.label || j.name}”: it runs by itself, on the computer the Architecture gives it to`)[0] || (isLib(key) ? 'kept on this computer, in no project: + in the Library puts it in this one' : 'a function: call it from tick or from another function'));
   fileList(); libList(); ctxShow(); gutter(); highlight(); $('code').scrollTop = 0;
   viewShow();
 }
@@ -283,12 +289,14 @@ function renameFn(key) {
   const re = new RegExp(`\\b${key}(\\s*\\()`, 'g');
   for (const k of Object.keys(P0.files)) P0.files[k] = P0.files[k].replace(re, `${name}$1`);
   P0.files[name] = P0.files[key]; delete P0.files[key];
+  if (labJobs().some(j => j.fn === key)) { const p = JSON.parse(P0.panel); for (const j of p.jobs) if (j.fn === key) j.fn = name; P0.panel = JSON.stringify(p, null, 2) + '\n'; }   // (a job starts at it)
   if (cur === key) cur = name;
   saved(); open(cur); compileSoon();
 }
 function deleteFn(key) {
   const users = Object.keys(P0.files).filter(k => k !== key && new RegExp(`\\b${key}\\s*\\(`).test(P0.files[k]));
-  if (!confirm(`Delete ${key}?${users.length ? `\n\n${users.join(', ')} call${users.length === 1 ? 's' : ''} it: ${users.length === 1 ? 'it' : 'they'} won't compile until changed.` : ''}`)) return;
+  const job = labJobs().find(j => j.fn === key);
+  if (!confirm(`Delete ${key}?${job ? `\n\nThe job “${job.label || job.name}” runs it: it stops until it gets another.` : ''}${users.length ? `\n\n${users.join(', ')} call${users.length === 1 ? 's' : ''} it: ${users.length === 1 ? 'it' : 'they'} won't compile until changed.` : ''}`)) return;
   delete P0.files[key]; if (cur === key) cur = 'tick';
   saved(); open(cur); compileSoon();
 }
