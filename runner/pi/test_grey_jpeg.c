@@ -36,7 +36,8 @@ static int read_jpeg(const uint8_t *b, int n, uint8_t *out, int *w, int *h) {
       for (int l = 1; l <= 16; l++) { H->count[l] = b[k + l - 1]; H->first[l] = code; H->at[l] = at; at += H->count[l]; code = (code + H->count[l]) << 1; if (code > 2 << l) return 0; }
       k += 16; memcpy(H->of, b + k, (size_t)at); k += at; seen |= 4;
     } else if (m == 0xDA) {
-      if (seen != 7 || b[k] != 1) return 0; const table *D = &T[0][b[k + 2] >> 4], *A = &T[1][b[k + 2] & 15]; P = b + end; E = b + n - 2; bit_n = 0; broken = 0; int dc = 0;
+      if (seen != 7 || b[k] != 1) return 0;
+      const table *D = &T[0][b[k + 2] >> 4], *A = &T[1][b[k + 2] & 15]; P = b + end; E = b + n - 2; bit_n = 0; broken = 0; int dc = 0;
       for (int y0 = 0; y0 < *h; y0 += 8) for (int x0 = 0; x0 < *w; x0 += 8) {
         double c[64] = { 0 }; dc += number(symbol(D)); c[0] = dc * q[tq][0];
         for (int j = 1; j < 64; j++) { const int s = symbol(A), z = s >> 4, v = s & 15; if (!v) { if (z != 15) break; j += 15; continue; } j += z; if (j > 63) return 0; c[zz[j]] = number(v) * q[tq][zz[j]]; }

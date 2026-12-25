@@ -152,7 +152,7 @@ int main(int argc, char **argv) {
           if (now >= t_map) { t_map += 0.25; for (int i = 0; i < 13; i++) { uint8_t m[286]; for (int j = 0; j < 286; j++) m[j] = (uint8_t)rand(); m[0] = 'M'; m[1] = (uint8_t)i; m[2] = m[3] = 255; no++; memcpy(m + 4, &no, 4); last[i] = no; dl_put(&G_->D, DL_CMD, DL_FRESH, 0x100u + (uint32_t)i, no, m, 286, now); } }
           run(0.002); if (!t1 && R_->seen[id]) t1 = now - t0; if (!t2 && R_->seen[id + 100]) t2 = now - t0;
         }
-        if (!t1 || !t2) all = 0; worst = fmax(worst, t1); slow = fmax(slow, t2);
+        all &= t1 && t2; worst = fmax(worst, t1); slow = fmax(slow, t2);
       }
       const int carried = lines, tel = G_->state_count - s2; run(on[r].rate < 5e3 ? 6 : 2.5); int newest = 0; for (int i = 0; i < 13; i++) newest += lay[i] == last[i];
       printf("the map over %-20s Stop after %.2f s at most, a command %.2f, the knobs stopped %.2f s, telemetry %.1f/s, the map's lines %.1f/s\n", on[r].what, worst, slow, alive_gap, tel / 10.0, carried / 10.0);
