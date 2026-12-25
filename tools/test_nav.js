@@ -26,8 +26,8 @@ function flight(F, boxes, unseen = () => false, look = 0) {
     }
   };
   let next = 0; W.gap = () => Math.min(9, ...boxes.map(b => Math.hypot(...[0, 1].map(k => Math.max(b[0][k] - B.drone.p[k], 0, B.drone.p[k] - b[1][k])))));
-  F.each = () => { if (W.sending && B.drone.t >= next && F.phase() >= 3) { next = B.drone.t + 0.3; W.send(); } if (F.phase() === 5) { W.least = Math.min(W.least, W.gap()); W.fastest = Math.max(W.fastest, Math.hypot(B.drone.v[0], B.drone.v[1])); } };
-  W.goal = (x, y) => { const me = F.show(), p = B.drone.p; near.line(`space goal ${(x - p[0] + me.mapX).toFixed(3)} ${(y - p[1] + me.mapY).toFixed(3)}`, B.drone.t); };
+  F.each = () => { if (W.sending && B.drone.t >= next && F.phase() >= 3) { next = B.drone.t + 0.3; W.send(); if (W.to) near.line(W.to, B.drone.t); } if (F.phase() === 5) { W.least = Math.min(W.least, W.gap()); W.fastest = Math.max(W.fastest, Math.hypot(B.drone.v[0], B.drone.v[1])); } };
+  W.goal = (x, y) => { const me = F.show(), p = B.drone.p; near.line(W.to = `space goal ${(x - p[0] + me.mapX).toFixed(3)} ${(y - p[1] + me.mapY).toFixed(3)}`, B.drone.t); };   // (said again with the map, as the base does)
   W.own = () => { const me = F.show(), p = B.drone.p; return [p[0] - me.mapX, p[1] - me.mapY]; };   // (how far off its own place is)
   W.reset = () => { W.least = 9; W.fastest = 0; F.mark(); };
   F.run(0.5); F.set({ sequential: 0, arm: 1 }); F.until(() => F.phase() === 2, 10); F.set({ fly: 1 }); W.up = F.until(() => F.phase() === 5 && F.show().holdState === 2, 30); F.run(1); W.reset();
@@ -53,7 +53,7 @@ for (const [name, make] of [['the default drone', flightBench], ['the toy drone 
 }
 { const F = flightBench(), W = flight(F, ROOM, x => x > 0.6); W.goal(2, 0); F.run(8);
   CHECK(F.B.drone.p[0] < 0.75, `nobody has looked beyond 0.6 m: a goal there isn't flown to: ${at(F)}`);
-  W.near.line('space goal none', F.B.drone.t); W.reset(); F.set({ pitch: 1 }); F.run(3); CHECK(F.B.drone.p[0] > 0.9 && W.fastest < 0.55, `with the stick it goes in, slowly: ${W.fastest.toFixed(2)} m/s`); }
+  W.near.line('space goal none', F.B.drone.t); W.to = null; W.reset(); F.set({ pitch: 1 }); F.run(3); CHECK(F.B.drone.p[0] > 0.9 && W.fastest < 0.55, `with the stick it goes in, slowly: ${W.fastest.toFixed(2)} m/s`); }
 // Cameras 70° across, looking ahead, behind, or both: they have seen what was in front of them, up to the first thing there
 for (const [what, ways, bits] of [['a camera that looks ahead', [0], 1], ['one that looks behind', [180], 256], ['one ahead and one behind', [0, 180], 257]]) {
   const seen = new Set(), key = (x, y) => Math.round(x / CELL) + ',' + Math.round(y / CELL); let F = null, W = null;
@@ -62,6 +62,8 @@ for (const [what, ways, bits] of [['a camera that looks ahead', [0], 1], ['one t
   const each = F.each; let next = 0; F.each = () => { if (F.B.drone.t >= next) { next = F.B.drone.t + 0.25; look(); } each(); const h = F.show().heading; if (was != null) turned += Math.abs(((h - was + 540) % 360) - 180); was = h; };
   F.run(1); W.reset(); turned = 0; W.goal(-2.2, -1.5); F.run(45); const p = F.B.drone.p;
   CHECK(Math.hypot(p[0] + 2.2, p[1] + 1.5) < 0.3 && W.least > BODY - 0.1, `${what}, a goal behind the drone and behind a wall: it gets to ${at(F)}, turning ${turned.toFixed(0)}° in all, never nearer than ${W.least.toFixed(2)} m: ${F.said().filter(x => /navigation/.test(x)).join(' | ')}`); }
+{ const F = flightBench(), W = flight(F, ROOM); W.goal(-2.4, -2.4); F.run(0.6); W.sending = false; F.run(6); const p = [...F.B.drone.p], far = Math.hypot(p[0] + 2.4, p[1] + 2.4); W.sending = true; W.to = null; F.run(6); const q = F.B.drone.p;
+  CHECK(far < 3 && far > 0.6 && Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.25, `the base silent on the way to a goal, then only its map again: it stays, ${far.toFixed(1)} m from it (6 s later ${Math.hypot(q[0] + 2.4, q[1] + 2.4).toFixed(1)})`); }
 { const F = flightBench(), W = flight(F, ROOM); W.sending = false; F.set({ pitch: 1 }); F.run(3.2); F.set({ pitch: 0 }); F.run(1); const says = F.saidAny(/the map no longer comes/), words = F.said().filter(x => /navigation/.test(x)).join(' | '); W.reset(); F.set({ pitch: -1 }); F.run(3);
   CHECK(W.fastest < 0.45 && says, `the map stopped coming: ${W.fastest.toFixed(2)} m/s at most: ${words}`);
   F.run(14); CHECK(W.least > BODY - 0.1, `and still not into the wall it knew of: ${W.least.toFixed(2)} m`);

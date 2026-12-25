@@ -22,7 +22,7 @@ TEL = [1.5 * k + (0.25 if k % 3 else 0) for k in range(60)]
 class Pi:
     """dfb_pi: its lab port and its command port."""
     def __init__(self):
-        self.lab, self.cmd = udp(), udp(); self.at = None; self.knobs = collections.deque(maxlen=20000); self.ctl = []; self.pieces = {}; self.hello = 0; self.from_ = set(); self.on = True; self.said = 0; self.layers = {}; self.lines = []; self.look = 0; self.every = 0.025
+        self.lab, self.cmd = udp(), udp(); self.at = None; self.knobs = collections.deque(maxlen=20000); self.ctl = []; self.pieces = {}; self.hello = 0; self.from_ = set(); self.on = True; self.said = 0; self.layers = {}; self.lines = []; self.look = 0; self.map = None; self.every = 0.025
         for f in (self.hear, self.answer, self.tell): threading.Thread(target=f, daemon=True).start()
     def hear(self):
         while self.on:
@@ -57,10 +57,10 @@ class Pi:
     def stop(self): self.on = False
 
 class Page:
-    def __init__(self, port):
-        self.s, st = ws_connect(port, 'http://localhost:1', '/lab'); assert ' 101 ' in st, st
-        self.tel = []; self.rec = []; self.reply = []; self.pics = {}; self.links = None; self.info = 0; self.have = None; self.k = [0.0] * 12; self.seq = 0; self.up = True; self.last = {}; self.lock = threading.Lock()
-        for f in (self.hear, self.fly): threading.Thread(target=f, daemon=True).start()
+    def __init__(self, port, path='/lab'):
+        self.port = port; self.s, st = ws_connect(port, 'http://localhost:1' if path == '/lab' else None, path); assert ' 101 ' in st, st
+        self.tel = []; self.rec = []; self.reply = []; self.pics = {}; self.links = None; self.info = 0; self.have = None; self.k = [0.0] * 12; self.seq = 0; self.up = True; self.last = {}; self.lock = threading.Lock(); self.page = None
+        for f in (self.hear, self.fly) if path == '/lab' else (self.hear,): threading.Thread(target=f, daemon=True).start()
     def send(self, op, b):
         with self.lock: send(self.s, op, b)
     def text(self, **m): self.send(1, json.dumps(m).encode())
@@ -90,7 +90,7 @@ class Page:
                 op, m, b = b[0] & 15, b[at:at + n], b[at + n:]; self.got(op, m)
     def got(self, op, m):
         if op == 1:
-            j = json.loads(m); self.links = j.get('links', self.links)
+            j = json.loads(m); self.links = j.get('links', self.links); self.page = j.get('page', self.page)
             if 'reply' in j: self.reply.append(j['reply'])
         elif op == 2 and m[0] == 0x69: self.info += 1
         elif op == 2 and m[0] == 0x6d: self.have = m[12]
@@ -268,33 +268,38 @@ def flight(name, gline, dline, tel_hz, gap, slow=1, wifi_port=None, during=None,
         check(wait(lambda: any(t == 0x8C for t, _ in p.rec) and sum(t == 0x81 for t, _ in p.rec) > 2, 4 * slow), 'the program\'s lines and events come')
         t0 = time.time(); p.close(); p = None; time.sleep(1.2); n = [a for a, _ in list(pi.knobs) if a > t0 + 0.9]
         check(not n, f'the page gone: the knobs stop within {max([a for a, _ in list(pi.knobs)] + [0]) - t0:.2f} s')
+        if pi.map:
+            k = len(pi.map.tel); m = pi.map; m.text(command='space goal none'); check(wait(lambda: pi.lines[-1][1] == 'space goal none', 2) and wait(lambda: len(m.tel) > k + 10, 4) and m.page == 0, 'the map program knows, and stays on the line without it')
         if bt: check(not bt.bad, 'the radio is sent only what it passes on' + (f' ({bt.bad[:2]})' if bt.bad else ''))
         p = Page(B.port); p.text(links='bind=a phrase\n' + gline); was = len(pi.from_); n = len(pi.knobs)
         check(wait(lambda: p.tel and len(pi.knobs) > n and len(pi.from_) > was, 8 * slow), 'and again: a new page is a new caller for dfb_pi')
     finally:
         if fails: log.flush(); log.seek(0); print(log.read()[-1500:])
         if p: p.close()
+        if pi.map: pi.map.close()
         pi.stop(); B.close(); air.terminate(); air.wait(); log.close()
 
 def beside_the_map(p, pi):
-    """What Navigation adds: 13 layers of 280 bytes four times a second, and two cameras' pictures down."""
-    on, no, said = [True], [0], {}; pi.every = 0.1
+    """What Navigation adds, by the map program on the page's line (survey/live_drone.py): 13 layers of 280 bytes four times a second, and
+    two cameras' pictures down. It stays on the line when the page goes (flight): the knobs stop all the same."""
+    on, no, said = [True], [0], {}; pi.every = 0.1; m = pi.map = Page(p.port, '/map')
     def lines():
         while on[0]:
-            for k in range(-3, 10): no[0] += 1; said[k] = no[0]; p.text(command=f'space map 15 {k} {no[0]} 7 ' + 'x' * 250)
-            p.text(command='space body 0.30 0.10 1 2 3 4 5'); p.send(2, b'v\x04\x80\0\1'); time.sleep(0.25)
-    th = threading.Thread(target=lines); th.start(); time.sleep(2); pi.knobs.clear(); pi.layers.clear(); p.pics.clear(); n0 = len(p.tel); t0 = time.time(); worst = goal = 0
+            for k in range(-3, 10): no[0] += 1; said[k] = no[0]; m.text(command=f'space map 15 {k} {no[0]} 7 ' + 'x' * 250)
+            m.text(command='space body 0.30 0.10 1 2 3 4 5'); m.send(2, b'v\x04\x80\0\1'); time.sleep(0.25)
+    th = threading.Thread(target=lines); th.start(); time.sleep(2); pi.knobs.clear(); pi.layers.clear(); m.pics.clear(); n0 = len(p.tel); t0 = time.time(); worst = goal = 0
     for k in range(8):
         n = len(pi.ctl); t = time.time(); p.send(2, b'f\x11\0\0' + struct.pack('<I', 1)); wait(lambda: len(pi.ctl) > n, 2); worst = max(worst, time.time() - t)
-        t = time.time(); line = f'space goal {k}.00 1.00'; p.text(command=line); wait(lambda: any(l == line for _, l in pi.lines), 2); goal = max(goal, time.time() - t); p.k[0] = k; time.sleep(0.5)
+        t = time.time(); line = f'space goal {k}.00 1.00'; m.text(command=line); wait(lambda: any(l == line for _, l in pi.lines), 2); goal = max(goal, time.time() - t); p.k[0] = k; time.sleep(0.5)
     dt = time.time() - t0; t = [a for a, _ in list(pi.knobs)]; gap = max(b - a for a, b in zip(t, t[1:])); on[0] = False; th.join()
     check(worst < 0.45, f'Stop beside the live map: {worst * 1000:.0f} ms at most'); check(goal < 0.45, f'where to go: {goal * 1000:.0f} ms at most'); check(gap < 0.4, f'the knobs beside it: {gap * 1000:.0f} ms apart at most')
-    check(len(p.tel) - n0 > 7 * dt, f'telemetry beside it: {(len(p.tel) - n0) / dt:.0f} a second'); got = sum(map(len, pi.layers.values())) / dt
-    whole = {c: sum(len(v) == p.pics[c] for k, v in list(p.pics.items()) if isinstance(k, tuple) and k[0] == c) / dt for c in (0, 2)}
+    check(len(p.tel) - n0 > 7 * dt and len(m.tel) > 7 * dt, f'telemetry beside it: {(len(p.tel) - n0) / dt:.0f} a second, to the page and the map program'); got = sum(map(len, pi.layers.values())) / dt
+    whole = {c: sum(len(v) == m.pics[c] for k, v in list(m.pics.items()) if isinstance(k, tuple) and k[0] == c) / dt for c in (0, 2)}
     check(got > 8 and all(v == sorted(v) for v in pi.layers.values()), f'the map: {got:.0f} lines a second, never an older one after a newer'); check(min(whole.values()) > 1, f'pictures: {whole[0]:.1f} and {whole[2]:.1f} whole ones a second')
     check(wait(lambda: all(pi.layers.get(k, [0])[-1] == v for k, v in said.items()), 5), 'the newest of each layer comes'); wait(lambda: not any(time.time() - a < 1 for a, l in pi.lines), 3)
-    for k in range(-3, 10): p.text(command=f'space map 15 {k} {no[0] + 1} 7 ' + 'x' * 250)
-    p.text(command='space off'); check(wait(lambda: pi.lines[-1][1] == 'space off', 2), 'navigation off comes'); n = sum(map(len, pi.layers.values())); time.sleep(1.5); check(sum(map(len, pi.layers.values())) - n <= 1, 'and no more of the map after it'); pi.every = 0.025
+    for k in range(-3, 10): m.text(command=f'space map 15 {k} {no[0] + 1} 7 ' + 'x' * 250)
+    m.text(command='space off'); check(wait(lambda: pi.lines[-1][1] == 'space off', 2), 'navigation off comes'); n = sum(map(len, pi.layers.values())); time.sleep(1.5); check(sum(map(len, pi.layers.values())) - n <= 1, 'and no more of the map after it'); pi.every = 0.025
+    check(m.page == 1 and m.links and m.links['use'] == 'espnow', 'the map program knows that the page is there, and which link carries it')
 
 def radios():
     """The stand-in radios alone, for tools/test_link_live.cjs: a broker, and ExpressLRS between two ports, until the input ends."""

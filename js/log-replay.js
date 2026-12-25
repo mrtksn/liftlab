@@ -136,7 +136,7 @@ function logSample(k) {
     throttle: thr >= 0 && kn && thr < kn.length ? (kn[thr] - panel.knobs[thr].min) / (panel.knobs[thr].max - panel.knobs[thr].min) : undefined,
     battery: pack(false) || (s[17] > 0 ? { volts: s[17] } : undefined), battery2: pack(true),
     baro: s[12] ? s[13] : undefined, range: r > 0 ? r : r === undefined && s[15] ? s[16] : undefined, flow: fl ? { x: fl[2], y: fl[3], quality: fl[4] } : undefined,
-    state: logState(f)[0], show, goals: rtGoals(panel, show, pi) };
+    state: logState(f)[0], show, goals: rtGoals(panel, show, pi), raw: () => [[0x8B, f], ...(pi ? [[0xA4, L.pi.v[pk]]] : [])] };
 }
 const logState = f => { const x = f[FL_T.FLAGS] | 0; return !(x & 4) ? ['No program'] : x & 2 ? ['Error'] : x & 1 ? ['Ready'] : ['Running']; };
 // The Control tab's runtime at this row (software.js rtNow): its telemetry, its knobs, its words

@@ -6,7 +6,7 @@ Design a drone, fly it in a 3D simulator, and fly the real one with the same pro
 
 Guides:
 - **The drone's program:** [the FC lab](docs/fc-lab.md) (write it, try it, send it), [the runtime](docs/fc-runtime.md), [LiftLab's flight program](docs/flight-program.md), [its flying commands](docs/fly-commands.md), [auto-tune](docs/autotune.md), [flight logs](docs/flight-log.md).
-- **The real drone:** [boards](docs/boards.md), [wiring and sensor drivers](docs/hardware-wiring.md), [the drone link: any radio](docs/drone-link.md), [LiftLab on the drone's Pi](docs/pi-suite.md), [ESC sniffer](docs/esc-sniffer.md), [signal workbench](docs/signal-workbench.md), [Room Survey](survey/README.md).
+- **The real drone:** [who does what](docs/who-does-what.md): the ESP32, the Pi, the ground; [boards](docs/boards.md), [wiring and sensor drivers](docs/hardware-wiring.md), [the drone link: any radio](docs/drone-link.md), [LiftLab on the drone's Pi](docs/pi-suite.md), [ESC sniffer](docs/esc-sniffer.md), [signal workbench](docs/signal-workbench.md), [Room Survey](survey/README.md).
 - **The simulator:** [physics](docs/simulation-physics.md), [performance](docs/simulation-performance.md), [several drones](docs/multi-drone.md), [maps](docs/maps.md), [routes](docs/map-navigation.md).
 - **The site:** [publishing it](docs/deployment.md), [UI components](docs/ui-design-system.md).
 

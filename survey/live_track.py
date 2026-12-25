@@ -37,6 +37,8 @@ OPEN = np.radians(4.)       # and one it is known to have been here before by
 WINDOW, AROUND = 7, 8       # keyframes put right together, and how many more hold them in place
 SIGMA_UP = np.radians(2.)   # the attitude's tilt
 UPRIGHT = 8, np.radians(.4) # how many keyframes together tell whether the whole map leans, and how little of that doesn't matter
+BIASED = np.radians(1.)     # so far off is the upright that all its attitudes together say: they err the same way
+LEVEL = .05, 8, np.radians(3)       # its own height: so far off [m], over so many keyframes the same way; and where it says that the map leans by so much more it is the floor that slopes
 SIGMA_TURN = np.radians(.8), .06      # its turn between two pictures: so much, and so much of the turn itself
 SIGMA_WAY = .015, .07       # the drone's own way between two pictures [m], and so much of the way itself
 SIGMA_RIG = np.radians([5., .6, .1])    # how a camera is said to sit on the drone; how far that is put right at a time: at first, and later
@@ -47,7 +49,12 @@ STEP, FAR = .15, 1.5        # [m] a step long enough to compare, and how far bac
 ASTRAY = np.radians(2.5), .1, .25, .5     # a place turned more than this, and this share of the turn, away from what the drone says is no
                             # place (what moves along with the camera says it stands still); nor one so far off [m], and this share of the way
 RECENT, ACTIVE, OLD = 6, 12, 16   # keyframes: a landmark two of them saw is looked for so long; any one; and those of two are kept so long
+LOW = .3, 3.                # [m, s] lower than that a map doesn't begin, for so long: a hand above the floor little is in sight, and none of it later
+ANCHOR = .25, np.radians(10)            # the map's frame is the drone's own until it has gone so far [m] or turned so much, for its word drifts after that
+OFF = .03, np.radians(.5)               # [m, rad] so far off it the map may be
 EARLY = 30                  # keyframes: until then the whole map is resized
+YOUNG = 6                   # keyframes: until then a map that isn't right begins again
+LEAP = .5, .5               # [m, m/s] so far, and so fast, a young map may be off the drone's own word, whether that is sure of itself or not
 APART = 25                  # keyframes a piece of its own gets to be joined to the rest; then the map begins again with it
 BETTER = 1.3                # and explaining so many more than the place it thinks it is at
 LOOP = 25                   # old landmarks agreeing on a place: it has been here before
@@ -486,11 +493,12 @@ class Tracker:
         self.leg = self.asked = 0
         self.apart = None                              # the first keyframe of a piece not joined to the rest yet
         self.bridged = None                            # of one the drone's own reckoning led to, not seen to fit yet
+        self.low = None                                # since when it has waited to be higher
 
     def again(self):
-        leg, rig, rigged = self.leg, self.rig, self.rigged
+        kept = {k: getattr(self, k) for k in ("leg", "rig", "rigged", "low")}
         self.__init__(self.axis, np.degrees(self.beam))
-        self.leg, self.rig, self.rigged = leg, rig, rigged
+        self.__dict__.update(kept)
 
     # What the drone says ------------------------------------------------------------------------------------------
     @staticmethod
@@ -706,8 +714,25 @@ class Tracker:
         self.leg += (prior or {}).get("sure") is False
         prior = dict(prior or {}, leg=self.leg)
         seen = Looks(pictures, self.rig)
-        if not self.keyframes:
-            return self.begin(time, seen, prior)
+        r = self.find(time, seen, prior) if self.keyframes else self.begin(time, seen, prior)
+        if self.wrong():
+            self.again()
+            return dict(self.begin(time, seen, prior), restarted=True)
+        return r
+
+    def wrong(self):
+        """Whether a map that has hardly begun has the drone where it can't have got to: its first pictures, a hand above the floor, say
+        little, and now and then a beginning made of them has it metres away."""
+        if not self.metres or not 0 < len(self.keyframes) < YOUNG:
+            return False
+        K, now = self.keyframes[0], self.last
+        if K.prior.get("eye") is None or now["prior"].get("eye") is None:
+            return False
+        off = now["eye"] - K.eye - (now["prior"]["eye"] - K.prior["eye"])
+        return bool(np.linalg.norm(off) > LEAP[0] + LEAP[1]*(now["time"] - K.time))
+
+    def find(self, time, seen, prior):
+        """The place of these pictures in the map there is."""
         turn, eye = self.expect(time, prior)
         found = None
         sure = prior.get("turn") is not None and self.last["prior"].get("turn") is not None
@@ -760,9 +785,9 @@ class Tracker:
         reckoned = went(self.last["prior"], prior) is not None
         if self.lost > 1 and self.metres and reckoned and prior.get("turn") is not None:
             return self.bridge(time, seen, prior)
-        if self.lost > 3 and len(self.keyframes) >= 6 and self.metres and prior.get("turn") is not None:
+        if self.lost > 3 and len(self.keyframes) >= YOUNG and self.metres and prior.get("turn") is not None:
             return self.bridge(time, seen, prior, apart=True)
-        if self.lost > 3 and len(self.keyframes) < 6:
+        if self.lost > 3 and len(self.keyframes) < YOUNG:
             self.again()
             return dict(self.begin(time, seen, prior), restarted=True)
         return dict(state="lost" if self.lost > 1 else "unsure", matched=matched)
@@ -889,7 +914,7 @@ class Tracker:
     def begin(self, time, seen, prior):
         """The first landmarks: from two sets of pictures far enough apart."""
         F, here = self.first, dict(time=time, seen=seen, prior=prior)
-        if max((len(f) for f in seen.few.values()), default=0) < 60:
+        if max((len(f) for f in seen.few.values()), default=0) < 60 or self.too_low(time, prior):
             return dict(state="starting", matched=0)
         if F is None:
             self.first = here
@@ -907,8 +932,18 @@ class Tracker:
         self.first = None
         self.last = dict(time=time, turn=K.turn, eye=K.eye, prior=prior)
         self.measure()
-        self.last["eye"] = K.eye
+        self.anchor()
+        self.last.update(turn=K.turn, eye=K.eye)
         return dict(state="tracking", turn=K.turn, eye=K.eye, matched=len(got["X"]), by={got["cam"]: len(got["X"])}, keyframe=K)
+
+    def too_low(self, time, prior):
+        """Whether to wait until it is higher: it lifts off just now, or flies as low as that."""
+        says = [v for v in (prior.get("range"), None if prior.get("eye") is None else prior["eye"][2]) if v is not None]
+        if not says or max(says) >= LOW[0]:
+            return False
+        if self.low is None:
+            self.low = time
+        return time - self.low < LOW[1]
 
     def bridge(self, time, seen, prior, apart=False):
         """Where no known landmark is in sight: the place as the drone reckons it from the last sure one. apart: it doesn't
@@ -990,6 +1025,7 @@ class Tracker:
         if not self.metres or K.number % 2:
             self.measure()
         self.upright()
+        self.anchor()
         self.last.update(turn=K.turn, eye=K.eye)
 
     def discover(self, K):
@@ -1448,19 +1484,58 @@ class Tracker:
     def upright(self):
         """The whole map set upright. Each keyframe is held by those before it far more firmly than by its own word of what is up,
         which is good to a degree or two: so a lean creeps in, on the way up most of all, that none of them undoes, and six metres on
-        the floor is a foot too low. What all of them say together is much surer."""
+        the floor is a foot too low. What all of them say together is much surer; and, once it has flown some way, how high it says it
+        is: that comes from the rangefinder and doesn't creep. (h = z + ux x + uy y + c, where the upright is (ux, uy, 1) in the map.)"""
         ups = np.array([k.turn@self.up(k.prior) for k in self.keyframes if self.up(k.prior) is not None])
         if self.apart is not None or len(ups) < UPRIGHT[0]:
             return
         lean = np.median(ups[:, :2], axis=0)
+        told = [(*k.eye, k.prior["eye"][2]) for k in self.keyframes if k.prior.get("eye") is not None and k.prior.get("sure") is not False]
+        if self.metres and len(told) >= UPRIGHT[0]:
+            P = np.array(told)
+            for _ in range(3):                                           # (a step in the floor that it took for its own rise: left out)
+                A, b = P[:, :2] - P[:, :2].mean(0), P[:, 3] - P[:, 2] - (P[:, 3] - P[:, 2]).mean()
+                says = A.T@A/LEVEL[0]**2/LEVEL[1]
+                there = np.linalg.solve(says + np.eye(2)/BIASED**2, A.T@b/LEVEL[0]**2/LEVEL[1] + lean/BIASED**2)
+                off = np.abs(b - A@there)
+                off -= np.median(off)
+                if (off < 3*LEVEL[0]).all() or (off < 3*LEVEL[0]).sum() < UPRIGHT[0]:
+                    break
+                P = P[off < 3*LEVEL[0]]
+            if np.linalg.norm(there - lean) < LEVEL[2]:
+                lean = there
         if np.linalg.norm(lean) < max(UPRIGHT[1], SIGMA_UP/len(ups)**.5):
             return
-        R, base = turned([lean[1], -lean[0], 0.]), self.keyframes[0].eye.copy()
-        self.points = base + (self.points - base)@R.T
+        self.move(turned([lean[1], -lean[0], 0.]), self.keyframes[0].eye.copy())
+
+    def anchor(self):
+        """The map's frame is the drone's own as it was at first: all of it is moved and turned to where that had it before it flew off, and
+        to its height all along, for that doesn't drift. It would hang on its first two pictures otherwise, which say it less well."""
+        told = [k for k in self.keyframes if k.prior.get("eye") is not None and k.prior.get("turn") is not None]
+        if not self.metres or self.apart is not None or not told:
+            return
+        sure = [k for k in told if k.prior.get("sure") is not False]
+        way, turn, base, heading = np.zeros(3), 0., told[0].eye.copy(), lambda R: np.arctan2(R[1, 0] - R[0, 1], R[0, 0] + R[1, 1])
+        if sure:
+            at = sure[0].prior
+            gone = [np.linalg.norm((k.prior["eye"] - at["eye"])[:2]) > ANCHOR[0] or abs(heading(k.prior["turn"]@at["turn"].T)) > ANCHOR[1] for k in sure]
+            first = sure[:gone.index(True) if any(gone) else None]
+            turn = float(np.median([heading(k.prior["turn"]@k.turn.T) for k in first]))
+            turn *= abs(turn) > OFF[1]
+            base = np.mean([k.eye for k in first], axis=0)
+            way[:2] = np.median([k.prior["eye"] - base - turned([0, 0, turn])@(k.eye - base) for k in first], axis=0)[:2]
+        way[2] = np.median([k.prior["eye"][2] - k.eye[2] for k in told])
+        way *= [np.linalg.norm(way[:2]) > OFF[0]]*2 + [abs(way[2]) > OFF[0]]
+        if turn or way.any():
+            self.move(turned([0, 0, turn]), base, way)
+
+    def move(self, R, base, way=0.):
+        """All of the map turned about `base`, and moved."""
+        self.points = base + way + (self.points - base)@R.T
         for k in self.keyframes:
-            k.turn, k.eye = R@k.turn, base + R@(k.eye - base)
+            k.turn, k.eye = R@k.turn, base + way + R@(k.eye - base)
         if self.last is not None:
-            self.last.update(turn=R@self.last["turn"], eye=base + R@(self.last["eye"] - base), speed=None)
+            self.last.update(turn=R@self.last["turn"], eye=base + way + R@(self.last["eye"] - base), speed=None)
         self.moved += 1
 
     def resize(self, by):

@@ -39,12 +39,13 @@ try{
   const batch=(recs)=>{const parts=recs.map(([type,f])=>{const u=new Uint8Array(f.buffer.slice(0)),b=new Uint8Array(8+u.length);b[0]=type;b[2]=u.length&255;b[3]=u.length>>8;new DataView(b.buffer).setUint32(4,ms,true);b.set(u,8);return b;}),n=parts.reduce((s,p)=>s+p.length,4),all=new Uint8Array(n);all[0]=0x62;all[1]=recs.length;let at=4;for(const p of parts){all.set(p,at);at+=p.length;}DL.ws.onmessage({data:all.buffer});};
   out.before=follow.on;const n0=KEPT.length-160;
   for(const k of KEPT.slice(n0)){ms+=20;const t=k.tel;t[2]=4;t[8]=D.id;batch([[0xA4,k.pi],[0x8B,t]]);await wait(12);}
-  await wait(250);out.on=follow.on;out.moved=sub(S.p,spawnAt);out.flown=sub(KEPT.at(-1).p,KEPT[n0].p);out.t=S.t;out.target=followTarget();out.marker=[spMarker.visible,...spMarker.position.toArray()];out.trail=trail.length;out.hud=$('#hudTime').textContent;out.tag=$('.hud-src').textContent;
+  await wait(250);out.on=follow.on;out.moved=sub(S.p,spawnAt);out.flown=sub(KEPT.at(-1).p,spawnAt);out.t=S.t;out.target=followTarget();out.marker=[spMarker.visible,...spMarker.position.toArray()];out.trail=trail.length;out.hud=$('#hudTime').textContent;out.tag=$('.hud-src').textContent;
   renderGs(true);window.WAS={p:was,q:wasQ};return out;});
  const realSays=await gauges();console.log(JSON.stringify({...real,...realSays}));
  assert(!real.before&&real.on&&/following the real drone/.test(real.hud)&&real.tag==='Real drone','it follows once the telemetry comes');
+ // The page came while it flew: it is shown where it is since its lift-off, not at the start point.
  // (a shove its accelerometer didn't feel: the drone's own estimate is behind for a moment, and the view is the drone's)
- assert([0,1].every(k=>real.moved[k]>0.05&&Math.abs(real.moved[k]-real.flown[k])<0.12),'the view\'s drone went where the real one did');
+ assert(Math.hypot(...real.flown)>0.5&&[0,1,2].every(k=>Math.abs(real.moved[k]-real.flown[k])<0.12),'the view\'s drone is where the real one is: '+JSON.stringify([real.moved,real.flown]));
  assert(real.marker[0]&&real.target.every((x,k)=>Math.abs(x-real.marker[1+k])<0.02),'the target marker is the spot it holds');
  assert(/the target, moving/.test(realSays.spot)&&/Target: roll/.test(realSays.horizon),JSON.stringify(realSays));
  await shot('real');

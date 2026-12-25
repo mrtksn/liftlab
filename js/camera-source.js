@@ -47,8 +47,6 @@ function rangeMount() {
   const flow = sensorsOf('flow')[0], c = sensorsOf('tof').find(t => !flow || wiredTo(t) === wiredTo(flow)) || flow; if (!c) return {};
   const M = knownMount(c); return { sits: (c.pos || [0, 0, 0]).map(v => +v.toFixed(4)), beam: [-M[2], -M[5], -M[8]].map(v => +v.toFixed(5)) };
 }
-// The part whose pictures the Pi sends as its camera n
-const cameraOfPi = n => camerasOn().find(c => cameraFrom(c) === 'pi' && cameraNumber(c) === n);
 
 /* ── a stream looked at: its settings try it, and the corner of the view shows it ── */
 const streamSee = new Map();   // address → { img, says, at, busy, asked }

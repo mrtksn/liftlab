@@ -59,8 +59,13 @@ On ExpressLRS the first four sticks go as the radio's own channels, so they arri
 ## How it fits together
 
 ```
-page ─ws─ wifi_bridge.py ─udp─ dfb_link ground ═ any link ═ dfb_link air ─udp─ dfb_pi ─uart─ ESP32
+page ─ws /lab─┐
+              ├ wifi_bridge.py ─udp─ dfb_link ground ═ any link ═ dfb_link air ─udp─ dfb_pi ─uart─ ESP32
+map  ─ws /map─┘
 ```
+
+Two may be on the line: LiftLab's page, and with Navigation on Room Survey, which makes the map (`survey/live_drone.py`). Both hear the drone. Room Survey may only send the map and ask for pictures; it says which readings it
+needs, and they come even if the page leaves them out. The page gone, the controls stop as ever.
 
 With only Wi-Fi on, the bridge talks to `dfb_pi` directly and `dfb_link` isn't used.
 

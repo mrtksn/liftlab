@@ -25,7 +25,7 @@ function spaceStep(P, s, pi = spacePi()) {
     P.baro = b + (s.baro - b) * Math.min(1, dt / 1.5);
     if (!up) P.baro0 = P.baro0 == null ? s.baro : P.baro0 + (s.baro - P.baro0) * Math.min(1, dt / 5);
   }
-  P.at = { x: m.x, y: m.y, z: m.above, yaw, floor: m.floor, near: m.near, seen: m.seen > 0, t };
+  P.at = { x: m.x, y: m.y, z: m.above, yaw, floor: m.floor, near: m.near, seen: m.seen > 0, t, ms: s.ms ?? Math.round(t * 1000) };
   if (!up) return P;
   const w = P.way; if (!w.length || Math.hypot(w[w.length - 1][0] - m.x, w[w.length - 1][1] - m.y) > 0.05) { w.push([m.x, m.y]); if (w.length > 2000) w.splice(0, 500); }
   if (!(m.seen > 0)) return P;
@@ -94,10 +94,11 @@ const SPACE_NOW = { P: spaceNew(), asked: 0, deaf: false, F: floorNew(), ring: [
 const SPACE_PIC = (({ width: w, ...o }) => ({ w, ...o }))(typeof LL_DEFAULTS !== 'undefined' ? LL_DEFAULTS.settings.floorPictures : { width: 80, hz: 3, quality: 80 });   // (small: they match as well as ones twice as wide. quality: the JPEGs', 0: as they are)
 // The pictures, live, for as long as a page asks (runner/pi/cam_live.h): said with each hello, when the link is to carry them
 const spacePic = () => (typeof livePictures === 'function' && livePictures()) || SPACE_PIC;   // (the live map's are bigger: live-map.js)
-const spaceWatch = () => { const { hz, w, quality } = spacePic(); if (DL.info?.flags & 256 && dlLink().pictures) dlRaw(new Uint8Array([0x76, hz, w & 255, w >> 8, typeof live !== 'undefined' && live.on ? 1 : 0, quality])); };   // (1: those of its other cameras too)
+const spaceLive = () => typeof live !== 'undefined' && live.on;
+const spaceWatch = () => { const { hz, w, quality } = spacePic(); if (DL.info?.flags & 256 && dlLink().pictures && !spaceLive()) dlRaw(new Uint8Array([0x76, hz, w & 255, w >> 8, 0, quality])); };   // (with Navigation Room Survey asks for them itself: survey/live_drone.py)
 // A piece of a picture ('V'): the whole of it once all are here; one with a piece lost is left
 function spacePiece(b, dv) {
-  if (b.length < 13) return; const k = b[1], n = b[2], cam = b[3], ms = dv.getUint32(4, true), id = dv.getUint32(8, true), parts = SPACE_NOW.part ||= new Map(); let W = parts.get(cam);   // (cam: 0 the flow camera, else one of the Pi's others)
+  if (b.length < 13 || spaceLive()) return; const k = b[1], n = b[2], cam = b[3], ms = dv.getUint32(4, true), id = dv.getUint32(8, true), parts = SPACE_NOW.part ||= new Map(); let W = parts.get(cam);   // (cam: 0 the flow camera, else one of the Pi's others)
   if (!W || W.id !== id || W.n !== n) parts.set(cam, W = { id, n, got: 0, d: [] });
   if (!W.d[k]) { W.d[k] = b.slice(12); W.got++; } if (W.got < n) return;
   parts.delete(cam); const all = new Uint8Array(W.d.reduce((a, d) => a + d.length, 0)); let at = 0; for (const d of W.d) { all.set(d, at); at += d.length; }
@@ -110,8 +111,8 @@ async function spaceGrey(d, w, h) {
   const b = await createImageBitmap(new Blob([d], { type: 'image/jpeg' }), { colorSpaceConversion: 'none' }), c = spaceGrey.c ||= document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0, w, h); b.close(); const p = g.getImageData(0, 0, w, h).data, o = new Uint8Array(w * h); for (let i = 0; i < o.length; i++) o[i] = p[4 * i]; return o;
 }
-// A picture taken at ms: matched once the telemetry of that moment is here
-function spacePicture(p, ms) { const Q = SPACE_NOW.pics, mine = q => (q.p.cam || q.p.n || 0) === (p.cam || p.n || 0); Q.push({ p, ms }); if (Q.filter(mine).length > 4) Q.splice(Q.findIndex(mine), 1); spaceLook(); }
+// A picture taken at ms: matched once the telemetry of that moment is here. With Navigation it is the live map's, which knows the place better
+function spacePicture(p, ms) { if (spaceLive()) { livePicture(p, ms); return; } const Q = SPACE_NOW.pics, mine = q => (q.p.cam || q.p.n || 0) === (p.cam || p.n || 0); Q.push({ p, ms }); if (Q.filter(mine).length > 4) Q.splice(Q.findIndex(mine), 1); spaceLook(); }
 // The gauge's word on it, while pictures come
 function spaceMatch() {
   const r = SPACE_NOW.says; if (!r || performance.now() / 1000 - SPACE_NOW.saysT > 5) return undefined;
@@ -121,7 +122,6 @@ function spaceLook() {
   const N = SPACE_NOW, last = N.ring[N.ring.length - 1];
   while (N.pics.length && last && ((last.ms - N.pics[0].ms) | 0) >= 0) {
     const { p, ms } = N.pics.shift(), A = spaceAt(N.ring, ms); if (!A) continue;
-    if (typeof live !== 'undefined' && live.on) { livePicture(p, A); continue; }   // (it knows the place better)
     if (p.n || p.cam && p.cam !== 'flow') continue;
     const r = A.even ? floorStep(N.F, p, A) : { what: 'uneven' }; N.says = r; N.saysT = performance.now() / 1000;
     const fix = floorFix(N.F, r, A.t); if (fix && !TELEMETRY.source.log) spaceSay(`space fix ${fix.x.toFixed(3)} ${fix.y.toFixed(3)} 0 ${fix.sure.toFixed(3)}`);
@@ -134,7 +134,7 @@ function spaceSay(line) {
 }
 // Its answers, kept from the card's list: true when it was one
 function spaceHears(reply) {
-  if (/^space: (\d+ pieces of floor taken|fix taken)/.test(reply)) return true;
+  if (/^space: (\d+ pieces of floor taken|fix taken|goal taken|no goal|navigation off|not taken)/.test(reply)) return true;
   if (!SPACE_NOW.asked || !reply.startsWith('? status')) return false;
   SPACE_NOW.asked = 0; SPACE_NOW.deaf = true; return true;
 }
@@ -165,7 +165,7 @@ function spaceSimLens(w, h) {
   const u = X.lens.mat.uniforms; u.tC.value = X.rt.texture; u.tZ.value = X.rt.depthTexture; u.size.value.set(w, h); return X;
 }
 function spaceSimPicture(s, ms = Math.round(s.time * 1000)) {
-  const X = SPACE_SIM, P = spacePic(), F = typeof est !== 'undefined' && est.drv?.flow?.c, own = TELEMETRY.source === TELEMETRY_SIM, on = typeof live !== 'undefined' && live.on; if (s.time < X.next - 1) X.next = X.seed = 0;   // (a new start: the same grain again, so the same flight)
+  const X = SPACE_SIM, P = spacePic(), F = typeof est !== 'undefined' && est.drv?.flow?.c, own = TELEMETRY.source === TELEMETRY_SIM, on = spaceLive(); if (s.time < X.next - 1) X.next = X.seed = 0;   // (a new start: the same grain again, so the same flight)
   if (s.time < X.next || typeof renderer === 'undefined' || !SPACE_NOW.P.up) return; X.next = s.time + 1 / P.hz;
   // (the simulated drone's: all of them for the live map, else the flow camera; the connected one's: those its settings give to the simulator)
   const now = own ? { p: S.p, q: S.q } : on && !TELEMETRY.source.log && follow.now; if (!now) return;
@@ -185,12 +185,12 @@ function spaceSimShot(w, h, rad, { ps, Rs }) {
   return grey;
 }
 if (typeof TELEMETRY !== 'undefined') TELEMETRY.listeners.add(s => {
-  const N = SPACE_NOW; if (!s) { Object.assign(N, { P: spaceNew(), asked: 0, deaf: false, F: floorNew(), ring: [], pics: [], part: null, says: null }); return; }
+  const N = SPACE_NOW; if (!s) { Object.assign(N, { P: spaceNew(), asked: 0, deaf: false, F: floorNew(), ring: [], pics: [], part: null, says: null }); if (typeof liveSource === 'function') liveSource(); return; }
   const C = rtNow()?.C, pi = spacePi(C?.constants), was = N.P.up, P = spaceStep(N.P, s, pi);
-  if (P.up && !was) { N.F = floorNew(); N.ring.length = N.pics.length = 0; if (typeof liveBegin === 'function') liveBegin(); }   // (another start, another floor)
+  if (P.up && !was) { N.F = floorNew(); N.ring.length = N.pics.length = 0; }   // (another start, another floor)
   const A = spacePose(s, s.ms ?? Math.round(s.time * 1000)); if (A) { N.ring.push(A); if (N.ring.length > 300) N.ring.splice(0, 100); spaceLook(); }
-  if (TELEMETRY.source === TELEMETRY_SIM || typeof live !== 'undefined' && live.on) spaceSimPicture(s);
-  N.heard = performance.now(); if (typeof liveTick === 'function') liveTick();
+  if (spaceLive()) liveWord(s);
+  if (TELEMETRY.source === TELEMETRY_SIM || spaceLive()) spaceSimPicture(s);
   if (TELEMETRY.source.log || s.time - P.sendT < SPACE.every) return;   // (a log replayed: nobody to tell)
   P.sendT = s.time; for (const l of spaceBack(P, s.time, pi)) spaceSay(l);
 });

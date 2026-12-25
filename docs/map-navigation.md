@@ -67,20 +67,29 @@ The city and the ground have no pattern of their own, so every surface gets a gr
 - **What each is good for.** The one down keeps the drone's place best and sees the floor. What sticks out or hangs at the drone's own height (a shelf, a lamp, an open cupboard)
   only a camera that looks level can see. On its way to a goal the drone turns until the nearest of its cameras looks where it flies.
 
-Three computers share the work:
+Three computers share the work ([who does what](who-does-what.md), and what each does when another isn't heard):
 
 | | does | code |
 |---|---|---|
 | The drone (Pi) | sends its cameras' pictures, small, grey and compressed (160 × 120, 4 a second, 3.8 KB each instead of 19; the map made from them is as good), with its attitude, place and range; flies by the light map: the limits on its speed and the way to the goal, on every step | `runner/pi/cam_live.h`, `space_in.h`, `runner/nav/near_core.c`, the flight program's `nav` |
-| Room Survey | reads the streams, finds the place of each moment's pictures by landmarks, lays their depth into surfaces, cuts the light map around the drone, draws the ground map | `survey/live_flight.py`, `live_cameras.py`, `live_track.py`, `live_map.py`, `live_ground.py` |
-| LiftLab | passes both on, draws the surfaces, the ground map and where the drone is | `js/live-map.js`, `js/camera-source.js`, `js/ground-map.js`, `js/near.js` |
+| Room Survey | hears the drone and reads the streams, finds the place of each moment's pictures by landmarks, lays their depth into surfaces, cuts the light map around the drone and tells it that and its goal, draws the ground map | `survey/live_drone.py`, `live_flight.py`, `live_cameras.py`, `live_track.py`, `live_map.py`, `live_ground.py` |
+| LiftLab | says what the design is, gives the goal, draws the surfaces, the ground map and where the drone is. The simulated drone and a log are in the page: it passes on what they say, in a real one's words | `js/live-map.js`, `js/camera-source.js`, `js/ground-map.js`, `js/near.js` |
+
+**The page may go.** The connected drone's map is made and told without it, over a line of its own from the bridge. Close the tab in flight: the drone stays where it is, and its map goes on. Open LiftLab
+again and connect: Navigation is on, with the same map. A minute after nobody is there and the drone is down, or not heard, it ends by itself. The next flight always begins a new map, with no goal.
 
 **What is known.** Every kept picture votes on each 8 cm cell it sees, a near look for more than a far one. Two votes make a cell known. Where at least three looks agree on
 a thing, 0.75 do, and where they contradict each other it takes up to four: so what was only passed at 2 or 3 m shows too, and depth that is off doesn't. That a place is free
 always takes the two. For the drone's own light map enough votes do, whether they agree or not, and things are 3 cm thicker in it: a surface right at the edge of a cell would
 leave that free, and it may be a little off. (At 1 cm it judged some distances worse than before; at 5 cm it takes long ways round gaps it fits through.)
 
-**The map stands upright** by what all kept pictures together have for up; one alone is good to a degree or two. When it leans by more than 0.4° all of it is set right at once.
+**The map stands upright** by what all kept pictures together have for up; one alone is good to a degree or two. A drone's idea of level is off the same way all the time, though, by
+0.8° in the simulator, and 6 m on that is 8 cm. So over a few metres the drone's own height counts more, which comes from the rangefinder (not where it says that the map leans by 3° more:
+that is a slope). When the map leans by more than 0.4° all of it is set right at once.
+
+**How it begins.** Once the drone is 30 cm up, or after 3 s if it flies as low as that: from a hand above the floor little is in sight, and maps begun there lay up to a metre aside at first. The map's
+frame is the drone's own as it was at the start: as long as it hasn't gone 25 cm nor turned by 10°, its own word is better than the first pictures, so all of the map is held to it, in height to the end. A beginning
+that has the drone where it can't have got to is thrown away, and the map begins again. That one is a new map to everybody: the drone forgets what it had of the first, and any goal.
 
 **The light map**: 15 cm cells, 7.2 m across around the drone, in layers. Each cell is free, solid, likely free (nobody looked at it, what is under it is
 free) or unseen. A layer is a line of text of at most 500 bytes, sent when it changed and again every 2 s, so a lost one is no harm:
@@ -89,7 +98,7 @@ free) or unseen. A layer is a line of text of at most 500 bytes, sent when it ch
 |---|---|
 | `space map CELL K OX OY DATA` | layer K, its first cell, its cells |
 | `space body R H IX IY IZ IH LOOK` | how much room the drone needs, which of its program's values say where it is, which way its cameras look: a bit for each of 16 directions round the nose, 1 ahead |
-| `space goal X Y`, `space goal none` | where to go |
+| `space goal X Y`, `space goal none` | where to go: said again 2 or 3 times a second, and forgotten 3 s after the last time |
 | `space off` | no more of it |
 
 **The drone's own reckoning drifts** (in the simulator up to a metre and 20° in a minute), and is never put right in flight: a jump would
@@ -101,10 +110,10 @@ log's, is shown where the map has it. While the map has lost its place, the dron
 - Towards a thing it goes no faster than lets it stop `navMargin` before it: `navDelay` until it answers, `navBrake` to brake. Along a wall it glides. Nearer than it may be, it backs off.
 - Where nobody has looked it goes at `navUnseen` at most by the sticks. To a goal it flies to the edge of what has been seen, waits until more is (`navWait`), and goes on.
 - With cameras that look level it turns until the nearest of them sees the way, and where there is none it looks once all round.
-- The base silent for `navKeep` (3 s): it keeps to the last map, at `navBlind`.
+- The base silent for `navKeep` (3 s): it gives up its goal and stays where it is. By the sticks it flies at `navBlind` at most, by the last map. The base back, it goes nowhere until it is sent again.
 
 The numbers of the page's part are `liveMap` and `groundMap` in `defaults/settings.json`: the pictures' `width`, `hz` and `quality` (JPEG's; 0: as they are), `clear` around the drone, `tall` over and under it, how wide the
-simulated camera sees (`across`), how often the surfaces and the goal go out.
+simulated camera sees (`across`), how often the surfaces are asked for (`look`), the drone's size is said (`say`; the goal five times as often), a drone in the page is passed on (`tell`) and the connected one asked about (`ask`).
 Of the ground map: `closest`, how many metres across it shows zoomed all the way in; `step`, a zoom button's; `wheel`, the wheel's.
 
 **What it can't do**
@@ -118,7 +127,7 @@ Of the ground map: `closest`, how many metres across it shows zoomed all the way
 - Thin things (a cable, a lamp's foot, a chair's leg) are often missing. A 4 cm rod in front of a wall that looks the same is seen on some flights and not on others:
   keep an eye on it, and a hand on the sticks.
 
-**How good it is** (24 December 2026), all of it in the simulator or from recordings. No real flight yet.
+**How good it is** (24 and 25 December 2026), all of it in the simulator or from recordings. No real flight yet.
 
 - Room Survey's walk of 27 November with the drone's camera, its reckoning made up with a drift: the path 6 to 7 cm off; the surfaces 5 cm off in the middle, 79% of
   them within 10 cm of the finished ones.
@@ -136,11 +145,16 @@ Of the ground map: `closest`, how many metres across it shows zoomed all the way
 - The Courtyard in the simulator, cameras down and ahead: up, once round, through the arch, round the fountain, through the pergola from end to end and home, three flights of 94 to
   110 s, every goal reached to 20 cm, the nearest thing 33 to 39 cm from the drone's middle; one of them went round the pergola instead. Drawn over the real yard the ground is 3 to 4 cm
   off in the middle, things 3 to 5 cm (90% within 11 cm). Of a narrow thing it flies past, such as the arch's leg, it has between a tenth and most of the near side. The path itself, turned and moved to fit best, is 1 cm off; the same in two recordings there, 1 cm in the Salon, 4 to 7 cm in Parkour city.
+- The same tour since Room Survey makes the map without the page, five flights: all 25 spots reached to 20 cm, the nearest thing 31 to 40 cm away. Where the drone was at a picture is known 0.12 s later in the
+  middle (95% within 0.2 s); how far the things in it are, about 0.2 s after that. The simulated drone now says how it leans as its own program has it, like a real one, 0.8° off; the flights before had it perfect. In the last flight, with the map held to
+  the drone's own frame at the start, the drone's place was 1 cm off in the middle (95% within 4 cm) and the map's height 5 cm at most after the first 3 s.
+- The connected drone, played by a second LiftLab behind the real bridge: with the tab closed on the way it was told to stay after 0.04 s and stayed, its map went on, and the page opened again found it. The bridge
+  killed on the way, it hovered, and went on only when it was sent again. Taken over by a key on the way, the goal was gone after 0.04 s. It came to its spots to 10 cm.
 - **It needs a computer with time to spare**: the depth of a picture takes 0.2 s. With two such flights at once on one computer the map got a third of its pictures, and the drone
   dithered in gaps it otherwise flies through.
 - With only the camera that looks down, flown out 1.5 m by the sticks: back by itself to 11 cm. Sent where it had not flown, it stays and says so.
 
-`survey/test_live_map.py`, `survey/test_live_cameras.py`, `survey/test_live_flight.py`, `runner/nav/test_near.c` and `node tools/test_nav.js` check it.
+`survey/test_live_map.py`, `survey/test_live_cameras.py`, `survey/test_live_flight.py`, `survey/test_live_drone.py`, `runner/nav/test_near.c` and `node tools/test_nav.js` check it.
 
 ## Plan a room route
 

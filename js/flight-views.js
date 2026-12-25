@@ -90,6 +90,7 @@ function fvSample() {
     height: S.p[2], climb: S.v[2], speed: Math.hypot(S.v[0], S.v[1]), baro: est.drv?.baro?.alt,
     state: S.crashed ? 'Crashed' : rt ? runtimeState()?.[0] : undefined, show: fvShow(),
     goals: rt ? rtGoals(rt.C.panel, fvShow(), rt.pi && !rt.pi.stopped && rt.pi.show.length ? rt.pi : null) : undefined,
+    raw: () => rt?.tel ? [[0x8B, Float32Array.from(rt.tel)], ...(rt.pi ? [[0xA4, rtPiTel(rt)]] : [])] : [],   // (as its Pi would send it: live-map.js)
   });
 }
 // The program's own filtered readings (its panel's filtered), while they mean something (its when): null otherwise

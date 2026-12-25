@@ -19,7 +19,8 @@
  *                             (may be left out): which way its cameras look, level: a bit for each of NEAR_DIRS directions,
  *                             1 ahead, 2 the next to the left ... (1: one camera, ahead; 257: one behind too). 0: none does:
  *                             it finds its way only where it was seen free, which is where it has been
- *   goal X Y | goal none      where it is to go [m]
+ *   goal X Y | goal none      where it is to go [m]. Said again and again: one not heard for NEAR_GOAL is given up, for whoever
+ *                             gave it may be gone, and coming back it must not send the drone off by itself
  *   off                       no more of it: the map is gone
  */
 #ifndef NEAR_CORE_H
@@ -30,13 +31,14 @@
 #define NEAR_L 24                /* layers kept */
 #define NEAR_DIRS 16             /* directions, the first ahead, on to the left */
 #define NEAR_FAR 4.0f            /* [m] as far as it looks */
+#define NEAR_GOAL 3.0            /* [s] a goal holds for so long without being said again */
 enum { NEAR_UNSEEN, NEAR_FREE, NEAR_SOLID, NEAR_LIKELY };
 
 typedef struct { int k, ox, oy, have; double t; uint8_t c[NEAR_N * NEAR_N]; } near_layer;
 typedef struct {
   float cell; near_layer L[NEAR_L]; double t; uint32_t lines, bad;      /* t: the last line's */
   float r, h; int show[4], look;
-  float gx, gy; int goal;
+  float gx, gy; int goal; double goal_t;
   /* the slice it flies in, worked out when the map, its place in it or the goal changed */
   int ox, oy, k0, k1, dirty, planned; double plan_t; float px, py;
   uint8_t flat[NEAR_N * NEAR_N]; float d[NEAR_N * NEAR_N];              /* what is at its height; how far each cell is from anything solid [m] */

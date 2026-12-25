@@ -1,12 +1,11 @@
-"""The live map of the flight a LiftLab page follows: server.py's /live/ requests.
+"""The live map of one flight, and server.py's /live/ requests about it.
 
-The page has what the drone says of itself (js/live-map.js: the real drone, the simulated one or a flight log), and the pictures
-of those of its cameras that come by its link, or from the simulator. The others it only names: their pictures come here by
-themselves (live_cameras.py). For every moment to look at it sends its pictures and where the drone was lately, and gets back
+What the drone says and its cameras' pictures come from live_drone.py, which conducts it all; the pictures of cameras that stream by
+themselves come here directly (live_cameras.py). For every moment looked at (LiveFlight.see) there come of it
   - the light map's lines for the drone (runner/nav/near_core.h), those that changed, in the drone's own frame;
   - the way from the drone's own frame to the map's at that moment. The drone's reckoning drifts, its heading most of all,
     and is never put right: what it flies by comes in its own frame each time, so the drift doesn't matter to it;
-  - and, asked for apart, the surfaces that changed, to look at.
+  - and, for the page to ask for, the surfaces that changed, to look at.
 One flight at a time: a new one ends the one before.
 """
 import json
@@ -21,38 +20,18 @@ import numpy as np
 import live_ground
 import live_map
 from live_cameras import GUESS, Clocks, Streams, Ways
-from live_map import ACROSS, Depth, LiveMap
+from live_drone import MADE, Brief, LiveDrone, bends, mount, numbers
+from live_map import Depth, LiveMap
 from live_track import Lens, Picture, turn_of
 
 HEAD = struct.Struct("<I")
-VERSION = 2                     # of what the page and this say to each other (js/live-map.js LIVE_TALK)
+VERSION = 3                     # of what the page and this say to each other (js/live-map.js LIVE_TALK)
 MOST = 12                       # cameras
 UNEVEN = .02                    # [s] a stream's pictures come by so much sooner or later than they should
 OLD = 1.                        # [s] a stream's picture older than this is no use
 AGAIN, OFTEN = 2., .25          # each layer goes out again after so long [s]; and one that changed no sooner than this
 DRIFT = 6                       # cells the drone may be off the light map's middle before that moves along
 WIDE = 160                      # smaller pictures are brought up to this. (160 px brought up to 320 finds more, and its path is twice as far off)
-
-
-def numbers(value, n, name, most=1e4):
-    out = np.asarray(value, float) if isinstance(value, (list, tuple)) else np.empty(0)
-    if out.shape != (n,) or not np.isfinite(out).all() or np.abs(out).max() > most:
-        raise ValueError(f"{name}: {n} numbers")
-    return out
-
-
-def mount(head):
-    """How a camera sits on the drone: (its axes → the drone's, where [m])."""
-    turn = numbers(head["turn"], 9, "turn", 1.01).reshape(3, 3)
-    if np.abs(turn@turn.T - np.eye(3)).max() > .02 or np.linalg.det(turn) < 0:
-        raise ValueError("turn is no rotation")
-    return turn, numbers(head.get("at", [0, 0, 0]), 3, "at", 20)
-
-
-def bends(head):
-    """How a camera's lens bends: live_track.Lens's k, or "?"."""
-    k = head.get("k", "?")
-    return k if k is None or k == "?" else float(numbers([k], 1, "k", .5)[0])
 
 
 class LiveFlight:
@@ -122,7 +101,12 @@ class LiveFlight:
                     came.append((str(c["cam"]), *got, bends(c), turn, at))
             here = self.ways.at(t)
             r = self.look(t, here, came, far, beam, {str(c["cam"]) for c, *_ in streams}) if came and here else dict(state="waiting", matched=0)
-            out = dict(state=r["state"], matched=int(r.get("matched", 0)), lines=self.lines(t))
+            if r.get("restarted"):                                # (what anybody knows of the map until now is of another one)
+                self.id, self.sent, self.middle, self.way = uuid.uuid4().hex[:12], {}, None, (0., np.zeros(3))
+            out = dict(state=r["state"], matched=int(r.get("matched", 0)), again=bool(r.get("restarted")), lines=self.lines(t))
+            if here:                                              # (where it was then, by its own word)
+                turn, eye = here["turn"], here["eye"]
+                out["at"] = dict(t=t, x=round(float(eye[0]), 4), y=round(float(eye[1]), 4), above=round(float(eye[2]), 4), yaw=round(float(np.arctan2(turn[1, 0], turn[0, 0])), 5))
         out.update(self.about())
         for c, *_, s in streams:
             out["cams"].setdefault(str(c["cam"]), {}).update(s.about())
@@ -246,31 +230,80 @@ class LiveFlight:
 
 
 class Flights:
-    """The flight there is, if any."""
+    """The drone whose flights are mapped, if any (live_drone.py), and what pages ask about it."""
     def __init__(self):
-        self.lock, self.flight, self.depth, self.streams, self.rigs = threading.Lock(), None, None, Streams(), {}
+        self.lock, self.drone, self.depth, self.streams, self.rigs = threading.Lock(), None, None, Streams(), {}
+
+    def begin(self):
+        return LiveFlight(self.depth, self.streams, self.rigs)
 
     def start(self, body):
+        """Navigation on. body: brief (live_drone.Brief), bridge: the connected drone's; without one the page has the drone."""
+        Brief(body.get("brief"))                     # (is it one? The drone there is stays until then)
         with self.lock:
-            if self.flight:
-                self.flight.close()
+            was = self.drone
+            if was and was.line.asks and was.word.up and not body.get("bridge"):
+                raise ValueError("Room Survey maps for the connected drone, which flies")
+            if was:
+                was.stop()
             if self.depth is None:
                 self.depth = Depth()                 # (about a second, the first time)
-            self.flight = LiveFlight(self.depth, self.streams, self.rigs)
-            return dict(id=self.flight.id, version=VERSION, cell=self.flight.map.p["light"], across=ACROSS)
+            self.drone = LiveDrone(body["brief"], body.get("bridge"), self.begin, self.over)
+            return dict(self.drone.state(), version=VERSION)
+
+    def over(self, drone):
+        """Nobody has been there for long."""
+        drone.stop()
+        if self.drone is drone:
+            self.drone = None
+
+    def talk(self, name):
+        drone = self.drone
+        if drone is None or drone.id != name:
+            raise ValueError("This live map has ended")
+        return drone
 
     def of(self, name):
-        flight = self.flight
-        if flight is None or flight.id != name:
+        """The map of a flight."""
+        drone = self.drone
+        if drone is None or drone.flight is None or drone.flight.id != name:
             raise ValueError("This flight's live map has ended")
-        return flight
+        return drone.flight
 
-    def see(self, raw):
-        if len(raw) < 4 or HEAD.unpack_from(raw)[0] > min(60_000, len(raw) - 4):
-            raise ValueError("Not a picture")
-        n = HEAD.unpack_from(raw)[0]
-        head = json.loads(raw[4:4 + n])
-        return self.of(head.get("id")).see(head, raw[4 + n:])
+    def say(self, raw):
+        """A page's word, and how it is now: the length of a JSON head (talk, since: the last line it has, brief: when it changed, laid: [the
+        flight, heading, x, y, z] where it shows its map, once), it, then datagrams, each with its length before it: what the drone in the page says; for the connected one only the pictures that the
+        page makes for it."""
+        if len(raw) < 4 or HEAD.unpack_from(raw)[0] > min(20_000, len(raw) - 4):
+            raise ValueError("Not a page's word")
+        at = 4 + HEAD.unpack_from(raw)[0]
+        head = json.loads(raw[4:at])
+        drone, came = self.talk(head.get("talk")), []
+        while at < len(raw):
+            n = HEAD.unpack_from(raw, at)[0] if at + 4 <= len(raw) else 0
+            d = raw[at + 4:at + 4 + n]
+            if not 4 <= len(d) == n or drone.line.asks and (d[0] != ord("V") or d[3] < MADE):
+                raise ValueError("Not what a drone says")
+            came.append(d)
+            at += 4 + n
+        if head.get("brief") is not None:
+            drone.rebrief(head["brief"])
+        if head.get("laid") is not None and drone.flight and head["laid"][0] == drone.flight.id:
+            drone.laid = numbers(head["laid"][1:], 4, "laid").tolist()
+        for d in came:
+            drone.hear(d)
+        return drone.state(int(head.get("since", 0)))
+
+    def goal(self, body):
+        """Where it is to go, on the map, or None: nowhere."""
+        drone = self.talk(body.get("talk"))
+        drone.goal(body.get("at"))
+        return drone.state(int(body.get("since", 0)))
+
+    def state(self):
+        """What there is: a page that was loaded again finds its map."""
+        drone = self.drone
+        return dict(drone.state() if drone else {}, version=VERSION)
 
     def camera(self, body):
         """A stream to look at, or to try (live_cameras.Streams.look)."""
@@ -278,7 +311,14 @@ class Flights:
 
     def stop(self, body):
         with self.lock:
-            if self.flight and self.flight.id == body.get("id"):
-                self.flight.close()
-                self.flight = None
+            if self.drone and self.drone.id == body.get("talk"):
+                self.drone.stop()
+                self.drone = None
         return dict(ok=True)
+
+    def close(self):
+        """Room Survey ends: the drone needs to know, it flies by the map."""
+        with self.lock:
+            if self.drone:
+                self.drone.stop()
+                self.drone = None

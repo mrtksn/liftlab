@@ -302,6 +302,10 @@ function piStep(R, kv, flow, F) {
   P.out = L.sets.map((x, i) => !P.panic && i < res.out.length ? Math.min(x.hi, Math.max(x.lo, res.out[i])) : x.safe);
   return true;
 }
+// Its telemetry as dfb_pi has it (rt_core.h rt_tel): what it shows; of its s only the time
+function rtPiTel(R) {
+  const P = R.pi, f = new Float32Array(11 + 21 + P.show.length); f.set([P.step, R.t, 4 | (P.panic ? 1 : 0) | (P.stopped ? 2 : 0)]); f[10] = P.show.length; f[11] = R.t; f.set(P.show, 32); return f;
+}
 function piLog(R, step, site, f) {
   const S0 = R.C.pi?.sites[site]; if (!S0) return;
   let at = 0; const vals = []; for (const p of S0.parts) { if (p.label !== undefined || p.none) continue; const n = tsize(p.t); vals.push(f.subarray(at, at + n)); at += n; }

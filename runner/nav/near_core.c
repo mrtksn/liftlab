@@ -38,7 +38,7 @@ int near_line(near_map *M, const char *s, double t) {
     if (word(a, "none")) { M->goal = 0; M->way = 0; return 1; }
     const float x = number(&a, &ok), y = number(&a, &ok); if (!ok) { M->bad++; return -1; }
     if (!M->goal || x != M->gx || y != M->gy) M->dirty = 1;
-    M->gx = x; M->gy = y; M->goal = 1; return 1;
+    M->gx = x; M->gy = y; M->goal = 1; M->goal_t = t; return 1;
   }
   if (word(s, "off")) { for (int i = 0; i < NEAR_L; i++) M->L[i].have = 0; M->lines = 0; M->goal = M->way = 0; M->dirty = 1; return 1; }
   if (!(a = word(s, "map"))) return 0;
@@ -182,6 +182,7 @@ void near_step(near_map *M, float x, float y, float z, float c, float s, double 
   static const float way[NEAR_DIRS][2] = { { 1, 0 }, { .9238795f, .3826834f }, { .7071068f, .7071068f }, { .3826834f, .9238795f }, { 0, 1 }, { -.3826834f, .9238795f }, { -.7071068f, .7071068f }, { -.9238795f, .3826834f },
     { -1, 0 }, { -.9238795f, -.3826834f }, { -.7071068f, -.7071068f }, { -.3826834f, -.9238795f }, { 0, -1 }, { .3826834f, -.9238795f }, { .7071068f, -.7071068f }, { .9238795f, -.3826834f } };
   uint8_t *b = (uint8_t *)O; for (uint32_t i = 0; i < sizeof *O; i++) b[i] = 0;
+  if (M->goal && t - M->goal_t > NEAR_GOAL) M->goal = M->way = 0;
   if (!M->lines) return;
   O->have = 1; O->age = (float)(t - M->t); O->body = M->r; O->look = (float)M->look;
   const float mx = x - M->px, my = y - M->py;

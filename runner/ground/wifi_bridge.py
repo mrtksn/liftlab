@@ -15,11 +15,18 @@ With Wi-Fi alone (Ground -> Links) the datagrams go straight to the Pi. With ano
 while the page is connected, and passes on how the links are, {"links": {"use": "wifi", "links": [...]}}.
 {"links": ""} goes back to Wi-Fi alone.
 
+The drone has one line, and two may be on it: the page, and the program that makes the map of its flight (Room Survey,
+survey/live_drone.py), at ws://127.0.0.1:14571/map. What the drone says goes to both. The map program may only send its map
+({"command": "space ..."}, pi/space_in.h) and ask for the cameras' pictures ('v'); it says what telemetry it needs besides the
+page's ({"needs": {"hz": 10, "keep": [6 masks]}}), and is told which page is there ({"page": 3}: the third since this
+started; 0: nobody, or it is quiet). The page gone, the line stays while the map program is there; the next page is another
+caller for the drone, as ever.
+
 It listens on 127.0.0.1 only (--port, 14571 by default): pages on this computer, opened from LiftLab's address
 (defaults/site.json), from a local server (http://localhost or 127.0.0.1, any port) or from a file, and any
---origin added. One page at a time. Python 3 alone, no packages.
+--origin added. One page at a time. No page gets to /map: only a program on this computer. Python 3 alone, no packages.
 """
-import argparse, base64, hashlib, json, os, select, shutil, socket, struct, subprocess, sys, threading, time
+import argparse, base64, collections, hashlib, json, os, select, shutil, socket, struct, subprocess, sys, threading, time
 
 def site():
     """Where this copy of LiftLab lives (defaults/site.json); without it, only the pages every bridge lets in."""
@@ -35,6 +42,9 @@ LINK_PORT = DRONE.get('radioPort', 14570)                 # where the Pi's link 
 LAB_PORT = DRONE.get('labPort', 14562)                    # pi/lab_tap.h LAB_PORT
 COMMAND_PORT = DRONE.get('commandPort', 14560)            # dfb_pi --port
 MAX_LAB = 2048                          # (lab datagrams: 1400 at most from the Pi, a 1 KB program piece to it)
+HELLO, LOOK = 0x68, 0x76                # pi/lab_tap.h 'h', pi/cam_live.h 'v'
+HOLD = 3.0                              # [s] both hold for so long at the Pi (LAB_HOLD)
+QUIET = 2.0                             # [s] a page not heard for so long: nobody is there
 ORIGINS = tuple(BRIDGE.get('origins', ()))
 WS_GUID = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
@@ -106,15 +116,204 @@ class FrameReader:
             if fin: out.append((self.op, self.parts)); self.parts = b''
 
 
+class Client:
+    """One on the line. What it doesn't take in time is left out, the oldest first, as on a radio: a page that hangs mustn't hold
+    the map up, nor the other way round."""
+    MOST = 1 << 20                      # [bytes] waiting for it
+
+    def __init__(self, sock): self.s = sock; self.r = FrameReader(); self.out = collections.deque(); self.n = 0; self.t = time.monotonic(); sock.setblocking(False)
+
+    def put(self, op, data=b''):
+        f = frame(op, data); self.out.append(f); self.n += len(f); self.flush()
+        if self.n > self.MOST:
+            first, *rest = self.out; left = self.MOST // 2; keep = []
+            for f in reversed(rest):
+                left -= len(f)
+                if left > 0 or f[0] & 15 != 2: keep.append(f)   # (words are few, and said once)
+            self.out = collections.deque([first] + keep[::-1]); self.n = sum(map(len, self.out))
+
+    def say(self, **m): self.put(1, json.dumps(m).encode())
+
+    def flush(self):
+        while self.out:
+            try: k = self.s.send(self.out[0])
+            except BlockingIOError: return
+            except OSError: self.out.clear(); self.n = 0; return   # (gone: its end is read next)
+            self.n -= k
+            if k < len(self.out[0]): self.out[0] = self.out[0][k:]
+            else: self.out.popleft()
+
+
+def needs_of(m):
+    """What the map program needs of the telemetry: (how many a second at least, the six masks of values: pi/lab_tap.h 'h' 2)."""
+    hz, keep = int(m.get('hz', 0)), [int(v) & 0xFFFFFFFF for v in m.get('keep', [])]
+    if not 0 <= hz <= 200 or len(keep) != 6: raise ValueError('needs: hz and six masks')
+    return hz, keep
+
+
+def hello_with(h, needs):
+    """A page's hello, with what the map program needs besides."""
+    if not needs or len(h) < 4 or h[1] not in (1, 2): return h   # (an older hello: everything goes)
+    hz, keep = needs; b = bytearray(h)
+    if b[2] and b[2] < hz: b[2] = hz                              # (0: as fast as it comes)
+    if b[1] == 2 and len(b) >= 28: struct.pack_into('<6I', b, 4, *[a | k for a, k in zip(struct.unpack_from('<6I', b, 4), keep)])
+    return bytes(b)
+
+
+class Line:
+    """The line to the drone, and who is on it: the page, the map program, or both. One thread for all of it, for as long as
+    somebody is there."""
+    def __init__(self, bridge):
+        self.B, self.log, self.lock, self.thread = bridge, bridge.log, threading.Lock(), None
+        self.places, self.come, self.who = set(), [], {}         # the places taken, those who connect now, those on it: 'page', 'map' → Client
+        self.links = Links(bridge.link, bridge.log); self.u = self.q = None   # the lab port's datagrams, the commands and their replies
+        self.ear, self.poke = socket.socketpair(); self.ear.setblocking(False); self.warned = 0; self.pages = 0
+
+    # (from the threads that connect)
+    def take(self, kind):
+        with self.lock:
+            if kind in self.places: return False
+            self.places.add(kind); return True
+
+    def free(self, kind):
+        with self.lock: self.places.discard(kind)
+
+    def join(self, kind, sock):
+        with self.lock:
+            self.come.append((kind, sock))
+            if not self.thread: self.thread = threading.Thread(target=self.run, daemon=True); self.thread.start()
+        self.nudge()
+
+    def nudge(self):
+        try: self.poke.send(b'.')
+        except OSError: pass
+
+    def end(self):
+        with self.lock:
+            if self.thread: self.nudge()                         # (its own thread closes what is open)
+            else: self.ear.close(); self.poke.close()
+
+    # (its own)
+    def route(self, lab, commands):
+        """Where the datagrams go: new sockets, so that nothing of the old way comes after (dfb_pi tells pages apart by them too)."""
+        for s in (self.u, self.q):
+            if s: s.close()
+        self.u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.q = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        for s, to in ((self.u, lab), (self.q, commands)): s.connect(to); s.setblocking(False)
+
+    def run(self):
+        while True:
+            with self.lock:
+                come, self.come = self.come, []
+                if self.B.stopping or not (come or self.who):
+                    for c in list(self.who.values()) + [Client(s) for _, s in come]: c.s.close()
+                    self.who.clear(); self.places.clear(); self.links.stop()
+                    for s in (self.u, self.q):
+                        if s: s.close()
+                    self.u = self.q = self.thread = None
+                    if self.B.stopping: self.ear.close(); self.poke.close()
+                    return
+            for kind, s in come: self.came(kind, Client(s))
+            clients = list(self.who.items())
+            try: ready, out, _ = select.select([self.ear, self.u, self.q] + ([self.links.out] if self.links.out else []) + [c.s for _, c in clients], [c.s for _, c in clients if c.out], [], 0.25)
+            except (OSError, ValueError): ready = out = []       # (one closed under it: it is found out below)
+            if self.ear in ready: self.ear.recv(4096)
+            for kind, c in clients:
+                if c.s in out: c.flush()
+                if c.s in ready and not self.read(kind, c): self.gone(kind)
+            self.drone()
+            self.watch(time.monotonic())
+
+    def came(self, kind, c):
+        self.who[kind] = c; to = dict(lab='%s:%d' % self.B.lab, commands='%s:%d' % self.B.commands)
+        if kind == 'page':                                       # (a page is a new caller for the drone, whoever was on the line)
+            self.links.stop(); self.route(self.B.lab, self.B.commands); self.hello = None; self.on = True; self.pages += 1; c.say(**to)
+            if 'map' in self.who: self.who['map'].say(page=self.pages, links=None)
+        else:
+            if not self.u: self.route(self.B.lab, self.B.commands); self.hello = None; self.on = False
+            self.needs = None; self.looked = self.hailed = -1e9; c.say(**to, page=self.pages if self.on else 0, links=self.links.state)
+
+    def gone(self, kind):
+        c = self.who.pop(kind); c.s.close(); self.free(kind); self.log('page disconnected' if kind == 'page' else 'the map program disconnected')
+        if kind == 'page' and 'map' in self.who: self.on = False; self.who['map'].say(page=0)
+
+    def read(self, kind, c):
+        """What one of them says; False: it left."""
+        try:
+            data = c.s.recv(65536)
+            if not data: return False
+            for op, body in c.r.feed(data):
+                c.t = time.monotonic()
+                if op == 8: c.put(8, body[:2]); return False
+                if op == 9: c.put(10, body); continue
+                try: (self.page if kind == 'page' else self.map)(c, op, body)
+                except (OSError, ValueError, TypeError, AttributeError) as e:   # (no route yet; a message that isn't a command)
+                    if c.t - self.warned > 5: self.warned = c.t; self.log(f'to the drone: {e}')
+        except BlockingIOError: pass
+        except OSError: return False
+        except ValueError as e: self.log(f'{kind}: {e}'); c.put(8, struct.pack('!H', 1002)); return False
+        return True
+
+    def page(self, c, op, body):
+        if op == 2 and 0 < len(body) <= MAX_LAB:
+            if body[0] == HELLO: self.hello = body; self.hail(); return
+            if body[0] == LOOK and 'map' in self.who and c.t - self.looked < HOLD: return   # (the map program's pictures: one asks at a time)
+            self.B.counts['up'] += 1; self.u.send(body)
+        elif op == 1:
+            m = json.loads(body.decode('utf-8'))
+            if 'links' in m:
+                at = self.links.start(str(m['links'] or '')); self.route(*(at or (self.B.lab, self.B.commands))); self.tell_links(); return
+            self.command(m)
+
+    def map(self, c, op, body):
+        if op == 2 and body[:1] == bytes([LOOK]) and len(body) <= 16: self.looked = c.t; self.B.counts['up'] += 1; self.u.send(body)
+        elif op == 1:
+            m = json.loads(body.decode('utf-8'))
+            if 'needs' in m: self.needs = needs_of(m['needs']); self.hail()
+            elif str(m.get('command', '')).startswith('space '): self.command(m)
+            else: raise ValueError('the map program sends its map, and nothing else')
+        else: raise ValueError('the map program asks for pictures, and nothing else')
+
+    def command(self, m):
+        cmd = str(m.get('command', '')).strip()
+        if cmd and len(cmd) < 500 and not any(ch in cmd for ch in '\r\n\0'): self.q.send((cmd + '\n').encode())
+
+    def hail(self):
+        """The hello: the page's, with what the map needs. Without a page the map program's alone (no words: nobody reads them)."""
+        self.hailed = time.monotonic(); self.B.counts['up'] += 1; self.u.send(hello_with(self.hello or b'h\1\0\1', self.needs if 'map' in self.who else None))
+
+    def tell_links(self):
+        for c in self.who.values(): c.say(links=self.links.state)
+
+    def drone(self):
+        """What the drone says, to everyone."""
+        for s, much in ((self.u, MAX_LAB), (self.q, 4096)):
+            for _ in range(200):
+                try: d = s.recv(much)
+                except BlockingIOError: break
+                except OSError: continue                         # (dfb_pi isn't running there, or has no such port)
+                if not d: continue
+                if s is self.u: self.B.counts['down'] += 1
+                for c in self.who.values(): c.put(2, d) if s is self.u else c.say(reply=d.decode('utf-8', 'replace').strip())
+        if self.links.out and self.links.heard(): self.tell_links()
+
+    def watch(self, now):
+        if 'map' not in self.who: return
+        p = self.who.get('page'); on = p is not None and now - p.t < QUIET
+        if on != self.on: self.on = on; self.who['map'].say(page=self.pages if on else 0)
+        if p is None and now - self.hailed >= 1:                 # (the page gone: the stream goes on for the map)
+            try: self.hail()
+            except OSError: pass
+
+
 class Bridge:
     def __init__(self, drone, port=DEFAULT_PORT, extra_origins=(), bind='127.0.0.1', log=print, lab_port=LAB_PORT, command_port=COMMAND_PORT, link_port=LINK_PORT):
         self.port = port; self.extra = tuple(o.rstrip('/') for o in extra_origins); self.bind = bind
         self.lab = (drone, lab_port); self.commands = (drone, command_port); self.link = (drone, link_port)
-        self.log = log; self.busy = threading.Lock(); self.counts = {'up': 0, 'down': 0}
+        self.log = log; self.counts = {'up': 0, 'down': 0}; self.stopping = False; self.line = Line(self)
         self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.srv.bind((bind, port)); self.srv.listen(4); self.port = self.srv.getsockname()[1]
-        self.stopping = False
 
     def serve_forever(self):
         while not self.stopping:
@@ -123,7 +322,7 @@ class Bridge:
             threading.Thread(target=self.client, args=(c,), daemon=True).start()
 
     def close(self):
-        self.stopping = True
+        self.stopping = True; self.line.end()
         try: self.srv.close()
         except OSError: pass
 
@@ -138,80 +337,25 @@ class Bridge:
         except OSError: req = None
         if not req: c.close(); return
         path, h = req
-        origin = h.get('origin')
+        origin = h.get('origin'); path = path.split('?')[0].rstrip('/')
         if 'websocket' not in h.get('upgrade', '').lower() or 'sec-websocket-key' not in h:
             return self.refuse(c, '426 Upgrade Required', 'LiftLab Wi-Fi bridge: connect from LiftLab (Connect to drone)\n')
-        if not origin_ok(origin, self.extra):
+        if path == '/map' and origin is not None: return self.refuse(c, '403 Forbidden', 'for a program on this computer, not for a page\n')
+        if path != '/map' and not origin_ok(origin, self.extra):
             self.log(f'refused a page from {origin}: not LiftLab (add it with --origin)')
             return self.refuse(c, '403 Forbidden', 'this page is not allowed\n')
-        if path.split('?')[0].rstrip('/') != '/lab': return self.refuse(c, '404 Not Found', 'connect to /lab\n')
-        if not self.busy.acquire(blocking=False):
-            self.log(f'refused a second page from {origin}: one at a time')
-            return self.refuse(c, '409 Conflict', 'another page is connected\n')
+        if path not in ('/lab', '/map'): return self.refuse(c, '404 Not Found', 'connect to /lab\n')
+        kind = 'page' if path == '/lab' else 'map'
+        if not self.line.take(kind):
+            self.log(f'refused a second page from {origin}: one at a time' if kind == 'page' else 'refused a second map program: one at a time')
+            return self.refuse(c, '409 Conflict', 'another page is connected\n' if kind == 'page' else 'another map program is connected\n')
         try:
             c.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
                        f'Sec-WebSocket-Accept: {accept_key(h["sec-websocket-key"])}\r\n\r\n').encode())
-            c.settimeout(None)
-            self.log(f'page connected ({origin}): lab {self.lab[0]}:{self.lab[1]}, commands {self.commands[0]}:{self.commands[1]}')
-            self.relay(c)
         except OSError as e:
-            self.log(f'page connection: {e}')
-        finally:
-            self.busy.release()
-            try: c.close()
-            except OSError: pass
-            self.log('page disconnected')
-
-    def relay(self, c):
-        """Binary messages are lab datagrams both ways; text messages are commands and their replies, and the links."""
-        u = q = None; links = Links(self.link, self.log)
-        def route(lab, commands):
-            """Where the datagrams go: new sockets, so that nothing of the old way comes after (dfb_pi tells pages apart by them too)."""
-            nonlocal u, q
-            for s in (u, q):
-                if s: s.close()
-            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); q = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.connect(lab); q.connect(commands)
-        def say(**m): c.sendall(frame(1, json.dumps(m).encode()))
-        try:
-            route(self.lab, self.commands)
-            say(lab=f'{self.lab[0]}:{self.lab[1]}', commands=f'{self.commands[0]}:{self.commands[1]}')
-            r = FrameReader(); warned = 0
-            while True:
-                ready, _, _ = select.select([x for x in (c, u, q, links.out) if x], [], [], 1.0)
-                if c in ready:
-                    data = c.recv(65536)
-                    if not data: return
-                    for op, body in r.feed(data):
-                        if op == 8: c.sendall(frame(8, body[:2])); return
-                        if op == 9: c.sendall(frame(10, body)); continue
-                        try:
-                            if op == 2 and 0 < len(body) <= MAX_LAB: u.send(body); self.counts['up'] += 1
-                            elif op == 1:
-                                m = json.loads(body.decode('utf-8'))
-                                if 'links' in m:
-                                    at = links.start(str(m['links'] or ''))
-                                    route(*(at or (self.lab, self.commands))); say(links=links.state); continue
-                                cmd = str(m.get('command', '')).strip()
-                                if cmd and len(cmd) < 500 and not any(ch in cmd for ch in '\r\n\0'): q.send((cmd + '\n').encode())
-                        except (OSError, ValueError, AttributeError) as e:   # (no route yet; a message that isn't a command)
-                            if time.monotonic() - warned > 5: warned = time.monotonic(); self.log(f'to the drone: {e}')
-                        if u not in ready and q not in ready: continue
-                        ready = [x for x in ready if x in (u, q, links.out)]   # (the sockets may be new ones now)
-                if u in ready:
-                    try: d = u.recv(MAX_LAB)
-                    except OSError: d = b''                      # (dfb_pi isn't running there, or has no lab port)
-                    if d: c.sendall(frame(2, d)); self.counts['down'] += 1
-                if q in ready:
-                    try: d = q.recv(4096)
-                    except OSError: d = b''
-                    if d: say(reply=d.decode('utf-8', 'replace').strip())
-                if links.out and links.out in ready and links.heard(): say(links=links.state)
-        except ValueError as e:
-            self.log(f'page: {e}')
-            try: c.sendall(frame(8, struct.pack('!H', 1002)))
-            except OSError: pass
-        finally:
-            links.stop(); u.close(); q.close()
+            self.line.free(kind); c.close(); self.log(f'{kind} connection: {e}'); return
+        self.log((f'page connected ({origin})' if kind == 'page' else 'the map program connected') + f': lab {self.lab[0]}:{self.lab[1]}, commands {self.commands[0]}:{self.commands[1]}')
+        self.line.join(kind, c)
 
 
 class Links:

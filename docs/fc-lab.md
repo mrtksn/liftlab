@@ -77,7 +77,7 @@ fc-ide.html ──WebSocket──▶ wifi_bridge.py (this computer) ──UDP, W
 2. On this computer: `python3 runner/ground/wifi_bridge.py --drone HOST`.
 3. In LiftLab, **Connect to drone** (top right): the lab's **Drone** target uses that connection (LiftLab's one link,
    `js/drone-link.js`; see fc-runtime.md, The drone from LiftLab). The standalone `fc-ide.html` connects by itself
-   (**Drone**, then **Connect**, `ws://127.0.0.1:14571/lab`). One lab page at a time on the bridge.
+   (**Drone**, then **Connect**, `ws://127.0.0.1:14571/lab`). One lab page at a time on the bridge; Room Survey has a line of its own beside it (`/map`, for Navigation).
 
 `runner/pi/lab_tap.h` documents the protocol: hello and stream, program pieces with an upload ID, the missing-pieces
 answer, and batched records (RT_TEL, RT_LOG, RT_TRACE, the ESP32's words, the Pi's program's PI_TEL, PI_LOG,
@@ -101,6 +101,6 @@ cc -O2 -Irunner -Irunner/fc runner/pi/test_rt_lab.c runner/fc/rt_core.c runner/r
 
 - `runner/pi/test_rt_lab.c` (in `runner/test.sh` and CI): the runtime's program through `dfb_pi`, its telemetry on
   the lab port, and the Pi's `pi()`.
-- `tools/test_wifi_bridge.py`: the `/lab` path beside the pilot's page, both directions.
+- `tools/test_wifi_bridge.py`: the `/lab` path beside the pilot's page, both directions, and Room Survey's `/map` beside it.
 - `node tools/test_fc_bench.js`, `test_position_hold.js`, `test_position_hold_pi.js`: the bench and the example
   programs.

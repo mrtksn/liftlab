@@ -56,6 +56,9 @@ function flight(what, opt, gaps, most) {
 {
   const { G, F, lift } = flight('the flight program', {}, 0, 0.2);
   CHECK(lift > 0.8, `lifting off it wants to go up (${lift.toFixed(2)} m)`);
+  const N = followNew(), late = { ...G.last, attitude: { ...G.last.attitude, yaw: 0 } }; followStep(N, { ...late, goals: {} }); followStep(N, late);   // (its program is known a moment later; the page counts its turns from now on)
+  const apart = Math.hypot(N.x - F.x, N.y - F.y, N.h - F.h), way = q => Math.atan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] ** 2 + q[3] ** 2)) * D, turned = Math.abs(((way(N.q) - way(F.q) + 540) % 360) - 180);
+  CHECK(Math.hypot(N.x, N.y) > 1 && Math.abs(way(F.q)) > 20 && apart < 0.15 && turned < 5, `a page opened while it flies shows it ${Math.hypot(N.x, N.y).toFixed(1)} m from its start and turned ${way(N.q).toFixed(0)}°, as the one that was there (${(100 * apart).toFixed(0)} cm and ${turned.toFixed(1)}° apart)`);
   // a stick while it doesn't hold its place: the lean asked for is the stick's, and the drone takes it
   G.press('holdPosition'); G.run(1); G.set({ roll: 0.5 }); G.run(0.8); const g = G.last.goals;
   CHECK(g.hold === 0 && !g.place && g.lean.roll > 5 && Math.abs(G.last.attitude.roll - g.lean.roll) < 2, `position hold off, the stick to the right: asked to lean ${g.lean.roll.toFixed(1)}°, leans ${G.last.attitude.roll.toFixed(1)}°`);

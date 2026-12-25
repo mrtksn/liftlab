@@ -6,21 +6,23 @@
 // target marker is the spot it holds. Run flies the simulation again, from where that was; Pause follows again.
 const FOLLOW = { tau: 0.06, fast: 4, gap: 0.5 };   // how softly the view goes from one reading to the next [s]; a faster move of the place is the spot's jump, not the drone's [m/s]; the longest time between readings it goes on over [s]
 const follow = { on: false, drone: null, kept: null, p: null, trail: [], at: null };
-const followNew = () => ({ t: null, x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, off: null, spot: null, want: null, q: null, motors: null, range: undefined, floor: null, baro0: null, map: null, base: 0 });
+const followNew = () => ({ t: null, x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, off: null, spot: null, want: null, q: null, motors: null, range: undefined, floor: null, baro0: null, map: null, known: false, turn: 0, base: 0 });
 // Whether the drone now installed is the one that follows
 const followOn = () => follow.on && fleet.active === follow.drone;
 
 /* ── where it is, reading by reading ── */
 function followStep(F, s) {
-  const dt = F.t == null ? 0 : clamp(s.time - F.t, 0, FOLLOW.gap), a = s.attitude, g = s.goals || {}; F.t = s.time;
-  const yaw = (a?.yaw || 0) * D2R, c = Math.cos(yaw), z = Math.sin(yaw), world = p => [c * p.forward - z * p.left, z * p.forward + c * p.left];
+  const dt = F.t == null ? 0 : clamp(s.time - F.t, 0, FOLLOW.gap), a = s.attitude, g = s.goals || {}, m = g.map, on = !!m && (m.x !== 0 || m.y !== 0 || m.above !== 0), own = (a?.yaw || 0) * D2R; F.t = s.time;
+  // (this page came while it flew: it lifted off at the start point, facing as it faces there, and knows itself how far it has turned since. The page counts turns from when it came)
+  if (m && !F.known) { F.known = true; if (on) { F.map = { x: 0, y: 0 }; F.turn = m.yaw === undefined ? 0 : m.yaw * D2R - own; } }
+  const yaw = own + F.turn, c = Math.cos(yaw), z = Math.sin(yaw), world = p => [c * p.forward - z * p.left, z * p.forward + c * p.left];
   if (a) F.q = eulerQuat({ roll: a.roll * D2R, pitch: a.pitch * D2R, yaw });
   F.motors = s.motors; F.range = s.range;
   // its place: where it has itself on its own map (rtGoals' map), from where that was when it began: exact through gaps in
   // the telemetry. Else its own speed, or (a program that doesn't show it) how its offset from the spot changes
-  let v = [0, 0]; const m = g.map;
+  let v = [0, 0];
   if (m) {
-    const d = yaw - (m.yaw ?? yaw / D2R) * D2R, cd = Math.cos(d), sd = Math.sin(d), at = [cd * m.x - sd * m.y, sd * m.x + cd * m.y], on = m.x !== 0 || m.y !== 0 || m.above !== 0;
+    const d = yaw - (m.yaw ?? yaw / D2R) * D2R, cd = Math.cos(d), sd = Math.sin(d), at = [cd * m.x - sd * m.y, sd * m.x + cd * m.y];
     if (!F.map || (F.map.on && !on)) F.map = { x: F.x - at[0], y: F.y - at[1] };   // (begun, or landed: the next flight starts from here)
     F.map.on = on; F.x = F.map.x + at[0]; F.y = F.map.y + at[1]; if (g.speed) v = world(g.speed);
   } else F.map = null;

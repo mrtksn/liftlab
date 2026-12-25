@@ -7,8 +7,10 @@ import math
 import os
 from pathlib import Path
 import shutil
+import signal
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1019,6 +1021,8 @@ class Handler(BaseHTTPRequestHandler):
         # LiftLab's tokens and components, which the page shares (../css/ beside survey/, as on LiftLab's site).
         if path in ("/css/tokens.css", "/css/base.css", "/css/components.css"):
             return self.send((HERE.parent/"css"/path.removeprefix("/css/")).read_bytes(), "text/css")
+        if path == "/live/state":
+            return self.send(json.dumps(survey.flights.state(), separators=(",", ":")).encode(), "application/json")
         if path in ("/live/surfaces", "/live/ground"):
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
             try:
@@ -1242,14 +1246,14 @@ class Handler(BaseHTTPRequestHandler):
             if not self.origin_allowed():
                 raise ValueError("Local dashboard required")
             size = int(self.headers.get("Content-Length","0"))
-            if self.path == "/live/see" and self.headers.get("Content-Type") == "application/octet-stream":   # (a picture)
-                if not 0 < size <= 2_000_000:
-                    raise ValueError("Invalid picture")
-                return self.send(json.dumps(survey.flights.see(self.rfile.read(size)), separators=(",",":")).encode(), "application/json")
+            if self.path == "/live/say" and self.headers.get("Content-Type") == "application/octet-stream":   # (what a page's drone says, its pictures too)
+                if not 0 < size <= 8_000_000:
+                    raise ValueError("Invalid word")
+                return self.send(json.dumps(survey.flights.say(self.rfile.read(size)), separators=(",",":")).encode(), "application/json")
             if self.headers.get("Content-Type") != "application/json":
                 raise ValueError("Expected JSON")
-            limit = {"/operator":64_000_000,
-                     "/save-preset":2_000_000}.get(self.path, 2048)
+            limit = {"/operator":64_000_000, "/save-preset":2_000_000,
+                     "/live/start":20_000}.get(self.path, 2048)
             if not 0 < size <= limit:
                 raise ValueError("Invalid command")
             body = json.loads(self.rfile.read(size))
@@ -1259,7 +1263,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ("/save-preset", "/delete-preset"):
                 return self.send(json.dumps(change_preset(survey.presets, body, self.path == "/delete-preset")).encode(),
                                  "application/json")
-            if self.path in ("/live/start", "/live/stop", "/live/camera"):
+            if self.path in ("/live/start", "/live/stop", "/live/goal", "/live/camera"):
                 return self.send(json.dumps(getattr(survey.flights, self.path[6:])(body)).encode(), "application/json")
             result = survey.action(self.path.removeprefix("/"),body)
             self.send(json.dumps(result).encode(),"application/json")
@@ -1284,9 +1288,12 @@ if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1",config.port),Handler)
     server.origins = tuple(o.rstrip("/") for o in config.origin)
     print(f"Room survey at http://127.0.0.1:{config.port}", flush=True)
+    for name in ("SIGTERM", "SIGHUP"):               # (its window closed: what follows still happens)
+        signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
     try:
         server.serve_forever()
     finally:
+        survey.flights.close()
         if survey.process:
             survey.process.terminate()
         server.server_close()
