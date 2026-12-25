@@ -96,7 +96,10 @@ static void jt_lab(int lab, const struct sockaddr_in *from, const uint8_t *d, in
   if (d[1] == JOBS_DRONE) { if (d[2] == 'W') jobs_asked(&JT.sub[d[3]], d, n, t); return; }
   if (d[1] != JOBS_AIR) return;
   if ((d[2] == 'P' || d[2] == 'G' || d[2] == 'F') && jt_flies(t)) {
-    if (d[2] == 'G' && n >= 12) { static const char no[] = "not while it flies"; uint8_t a[12 + sizeof no] = { 0 }; jw_head(a, JOBS_PAGE, 'A', JOBS_AIR); memcpy(a + 4, d + 4, 4); a[8] = 2; memcpy(a + 12, no, sizeof no - 1); jt_send(NULL, a, 12 + (int)sizeof no - 1); }
+    if (d[2] == 'G' && n >= 12) {
+      const char *no = JT.P->ready && JT.P->cov ? "not while it flies" : "press Stop motors first: this program doesn't say when it flies"; const size_t k = strlen(no);
+      uint8_t a[12 + 80] = { 0 }; jw_head(a, JOBS_PAGE, 'A', JOBS_AIR); memcpy(a + 4, d + 4, 4); a[8] = 2; memcpy(a + 12, no, k); jt_send(NULL, a, 12 + (int)k);
+    }
     return;
   }
   if (t - JT.node_t < 3) jt_send(&JT, d, n);

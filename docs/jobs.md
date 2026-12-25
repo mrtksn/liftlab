@@ -69,11 +69,11 @@ Moving a job moves its code. With a drone connected, LiftLab sends each computer
 by itself after every change, but:
 
 - only while the drone runs this design's flight program (the job's controls and values are that program's);
-- only with the motors stopped. In flight what runs runs on, and the change follows once it has landed;
+- only with the motors stopped. In flight what runs runs on, and the change follows once it has landed. (A program without `cover` doesn't say when it flies: press **Stop motors** first.)
 - to the Linux computer that talks to the flight controller, or to the ground computer. Another board's jobs run in the simulator only.
 
 **It lets go by itself.** The controls a job sets count for half a second after they were last said, so a job program that ends or hangs gives them back to you. The flight
-program's cover for a lost ground stays as it was: a job never keeps the drone flying.
+program's cover for a lost ground stays as it was: a job never keeps the drone flying. But one that runs on the drone goes on without the ground, a stick it moves included.
 
 **Installed programs.** A job can be done by a program of yours instead of a function: it reads what the job takes as lines of JSON, and answers what it gives. In Python:
 

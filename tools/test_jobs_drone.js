@@ -48,13 +48,13 @@ const run = (what, cmd, args, o = {}) => { const p = spawn(cmd, args, { stdio: [
   ctx.HERE.send = b => { tell({ page: Buffer.from(b).toString('base64') }); return true; }; const hand = [0, 0, 2, 0.5, 0]; let seq = 0;
   const fly = () => { const b = Buffer.alloc(8 + 20); b[0] = 0x66; b[1] = 16; b.writeUInt32LE(++seq, 4); hand.forEach((v, i) => b.writeFloatLE(v, 8 + 4 * i)); ctx.HERE.send(b); }, hello = () => ctx.HERE.send(Buffer.from([0x68, 1, 0, 0]));
   tell({ line: 1 }); hello(); T.jobsLinkOpen(); const timers = [setInterval(fly, 50), setInterval(hello, 1000)];
-  const clear = Buffer.alloc(12); clear[0] = 0x66; clear[1] = 17; clear.writeUInt32LE(2, 4); await wait(200); ctx.HERE.send(clear);
+  const clear = Buffer.alloc(12); clear[0] = 0x66; clear[1] = 17; clear.writeUInt32LE(2, 4); const go = setInterval(() => ctx.HERE.send(clear), 300);   // (Run: pressed until its controls are there)
   look = () => ({ k: R.k, info: T.DL.info, text: R.text, node: T.JL.node, send: Object.values(T.JL.send).map(s => ({ ...s, bytes: s.bytes?.length })), said: kids.map(p => [p.what, p.said.slice(-500)]) });
   const near = (a, b, e = 0.02) => Math.abs(a - b) < e, live = n => T.jobLinkLive('my:' + n);
 
   // everything on the drone at first: its code goes there, and what it sets reaches the ESP32 (with what the Pi's program makes of it)
   for (const j of T.jobsOwn()) assert.equal(T.jobPlace(j.id, C.boards.at(-1).id), '');
-  await until(() => near(R.k[2], 1.2) && near(R.k[4], 2.4), 'the job on the drone sets the speed, and the Pi\'s program sees it'); await until(() => near(R.k[1], 0.12), 'another job takes its value, and moves the stick'); assert.ok(near(R.k[3], 0.5), 'the other controls stay');
+  await until(() => near(R.k[2], 1.2) && near(R.k[4], 2.4), 'the job on the drone sets the speed, and the Pi\'s program sees it'); clearInterval(go); await until(() => near(R.k[1], 0.12), 'another job takes its value, and moves the stick'); assert.ok(near(R.k[3], 0.5), 'the other controls stay');
   await until(() => near(live('mine').gives?.[0], 6), 'a program of one\'s own gives its value'); assert.equal(T.jobLinkSets('speed'), 'my:slower'); assert.ok(near(live('slower').gives[1], 0.5)); assert.equal(live('slower').error, '');
   await until(() => T.jobLinkProgram('map')?.state === 'runs', 'LiftLab\'s own program for a job on the ground is started');
   // the stick in the hand wins; let go, the job has it again. A setting moves at once
