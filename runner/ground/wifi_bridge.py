@@ -379,10 +379,16 @@ class Bridge:
         self.line.join(kind, c)
 
 
+def runs_here(exe):
+    """Whether it is this computer's: tools/deploy_pi.sh builds the Pi's in the same place. (Without arguments both only say how to use them.)"""
+    try: subprocess.run([exe], stdin=subprocess.DEVNULL, capture_output=True, timeout=5); return True
+    except (OSError, subprocess.TimeoutExpired): return False
+
+
 def built(folder, name, log):
-    """The path of a program of runner/: built here the first time, and again when its source is newer."""
+    """The path of a program of runner/: built here the first time, and again when its source is newer or it is another computer's."""
     exe = os.path.join(folder, name); src = [os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(('.c', '.h', '.sh')) and not f.startswith('test_')]
-    if os.path.exists(exe) and os.path.getmtime(exe) >= max(os.path.getmtime(f) for f in src): return exe
+    if os.path.exists(exe) and os.path.getmtime(exe) >= max(os.path.getmtime(f) for f in src) and runs_here(exe): return exe
     what = {'dfb_link': 'the link program', 'dfb_jobs': 'the jobs program'}[name]
     if not shutil.which(os.environ.get('CC', 'cc').split()[0]): raise OSError(f'it needs a C compiler to build {what} (macOS: xcode-select --install)')
     r = subprocess.run(['sh', os.path.join(folder, 'build.sh')], capture_output=True, text=True)
@@ -443,7 +449,7 @@ class Links:
     def __init__(self, drone, log): self.drone = drone; self.log = log; self.p = None; self.out = None; self.state = None; self.buf = b''
 
     def program(self):
-        """Its path: built here the first time, and again when its source is newer."""
+        """Its path: built here the first time, and again when its source is newer or it is another computer's."""
         return built(self.DIR, 'dfb_link', self.log)
 
     def start(self, text):
