@@ -213,7 +213,11 @@ static dl_thing *newest(dlink *D, int place, uint32_t what, uint32_t number, dou
   dl_thing *T = thing(D, what, 1); if (!T) return 0;
   if (T->any && T->last == number) return T->full ? 0 : T;    /* (more of the same one) */
   const int all = place != DL_FRESH && place != DL_PICTURE, waited = T->n[1] > 0;
-  for (int i = 0; i < D->top; i++) if (D->M[i].live && D->M[i].what == what && (D->M[i].next || all)) msg_free(D, &D->M[i]);
+  for (int i = 0; i < D->top; i++) {
+    dl_msg *x = &D->M[i]; if (!x->live || x->what != what || !(x->next || all)) continue;
+    if (place == DL_AT_STATE && !x->next && x->todo > 0 && x->todo < (x->n + G - 1) / G) continue;   /* (cut across two packets, half of it gone: it is let finish, or it would never arrive while newer ones keep coming) */
+    msg_free(D, x);
+  }
   if (!waited) T->since = t;                                /* (it takes the other's place in the queue too) */
   T->any = 1; T->last = number; T->begun = T->full = 0; return T;
 }

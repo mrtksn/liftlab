@@ -42,7 +42,7 @@ static void node(const jobs_node *N) {
 }
 int main(int argc, char **argv) {
   jobs_init(&A, JOBS_AIR, post, NULL); jobs_init(&G, JOBS_GROUND, post, NULL); char why[120];
-  for (int i = 1; i < argc && i < 3; i++) if (argv[i][0] != '-') { uint32_t n; uint8_t *b = file(argv[i], &n); if (jobs_load(i == 1 ? &A : &G, b, n, T, why, sizeof why)) { printf("{\"refused\":\"%s\"}\n", why); return 1; } free(b); }
+  for (int i = 1; i < argc && i < 3; i++) if (argv[i][0] != '-') { uint32_t n; uint8_t *b = file(argv[i], &n); const int no = jobs_load(i == 1 ? &A : &G, b, n, T, why, sizeof why); free(b); if (no) { printf("{\"refused\":\"%s\"}\n", why); return 1; } }
   uint8_t h[8]; jw_head(h, JOBS_AIR, 'H', JOBS_PAGE); const uint32_t ms = 200; memcpy(h + 4, &ms, 4);
   static char l[4096];
   while (fgets(l, sizeof l, stdin)) {
