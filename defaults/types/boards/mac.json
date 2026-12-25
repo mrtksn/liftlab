@@ -4,6 +4,7 @@
  "note": "a laptop or desktop (macOS or Linux) with a USB serial adapter",
  "mcu": false,
  "groundOnly": true,
+ "depthTime": 0.2,
  "body": {
   "size": [0.12,0.08,0.008],
   "mass": 0,

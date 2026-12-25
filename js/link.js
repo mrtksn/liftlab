@@ -32,6 +32,17 @@ const LINK_KINDS = {
     settings: [{ key: 'kbps', label: 'Data rate', options: [[250, '250 kbit/s (furthest)'], [1000, '1 Mbit/s'], [2000, '2 Mbit/s']] }] },
   mqtt: { label: 'MQTT', settings: [], wire: 'A broker both ends reach, such as mosquitto: HOST:PORT/PREFIX. It has no login: use a private network.' },
 };
+// What a link has room for [bytes a second], as the link program reckons with (runner/link/dfb_link.c path_of), and how late a
+// message comes over it one way [s]: what the radio itself takes (hop, typical, not measured), and its bytes at that speed
+const LINK_AIR = {
+  wifi: () => [400e3, 0.004], mqtt: () => [100e3, 0.015], espnow: l => [l.lr ? 12e3 : 40e3, 0.004], ble: () => [12e3, 0.015],
+  nrf24: l => [l.kbps === 250 ? 3e3 : l.kbps === 1000 ? 8e3 : 12e3, 0.003],
+  elrs: l => [Math.max(15, 3.5 * Math.min(l.rate / l.ratio, l.rate / 2)), 1 / l.rate],
+  serial: l => [0.085 * l.baud / (l.half === 1 ? 2 : 1), 0.002],
+};
+const linkRoom = l => LINK_AIR[l.kind](l)[0];
+const linkLate = (l, bytes = 0) => { const [room, hop] = LINK_AIR[l.kind](l); return hop + bytes / room; };
+const linkBothWays = l => !(l.kind === 'serial' && l.half > 1);   // (a laser that only sends up, or down, carries no conversation)
 const LINKS_DEFAULT = LL_DEFAULTS.settings.links;
 const linkPortOk = s => typeof s === 'string' && /^\/[A-Za-z0-9_./-]{1,60}$/.test(s);
 const linkBrokerOk = s => typeof s === 'string' && s.length < 96 && /^[A-Za-z0-9.-]{1,63}(:\d{1,5})?(\/[A-Za-z0-9_-]+)*$/.test(s);

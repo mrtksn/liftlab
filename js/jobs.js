@@ -1,0 +1,200 @@
+'use strict';
+// The architecture: which job runs on which computer, what then crosses the links between them, and what the drone does when the
+// ground isn't heard. The jobs, what each needs, what goes between them and the ready-made setups are data: defaults/jobs.json.
+// Where each is, is the design's: computers().boards[].tasks and ground.tasks (boards.js keeps them valid). Only what is here says
+// where a job may go; architecture-ui.js draws it and moves them.
+//
+//   board        a computer on the drone (its entry in computers().boards)
+//   GROUND       the ground computer: 'ground' wherever a computer is named by its id
+const JOBS = LL_DEFAULTS.jobs.jobs, JOB_FLOWS = LL_DEFAULTS.jobs.flows;
+const jobOf = id => JOBS.find(j => j.id === id);
+const jobHead = j => j.with ? jobOf(j.with) : j;              // the one it goes along with, or itself
+const jobMoves = j => !j.with && j.id in TASKS;               // has a place of its own, to choose
+// Where it is: a board, 'ground', or null (nobody does it)
+function jobAt(id, C = computers()) {
+  const j = jobHead(jobOf(id)); if (!jobMoves(j)) return 'ground';
+  return C.boards.find(b => b.tasks.includes(j.id)) || (onGround(j.id, C) ? 'ground' : null);
+}
+const spotId = s => s && s !== 'ground' ? s.id : s;
+const spotOf = (id, C = computers()) => id === 'ground' ? 'ground' : C.boards.find(b => b.id === +id) || null;
+const spotKind = (s, C = computers()) => s === 'ground' ? C.ground.kind : s.kind;
+const spotName = (s, C = computers()) => s === 'ground' ? C.ground.name : s.name;
+const jobsAt = (s, C = computers()) => JOBS.filter(j => spotId(jobAt(j.id, C)) === spotId(s));
+const jobTime = s => s < 1 ? +(s * 1000).toPrecision(2) + ' ms' : +s.toPrecision(2) + ' s';
+// Why it can't go there ('': it can)
+function jobWhyNot(id, s, C = computers()) {
+  const j = jobOf(id), K = BOARD_KINDS[spotKind(s, C)];
+  if (s === 'ground' && !j.runs.ground) return `Too far from the motors: it must react within ${jobTime(j.react)}`;
+  if (j.needs === 'mcu') return K.mcu ? '' : `Needs a microcontroller: Linux can't promise ${jobTime(j.react)}`;
+  if (K.mcu) return 'Needs a Linux computer';
+  if (j.needs === 'depth' && !taskFits(id, spotKind(s, C))) return K.depthTime > 0 ? `Too slow: ${jobTime(K.depthTime)} for a picture's depth` : 'Too slow to find the depth of a picture';
+  return '';
+}
+
+/* ───────── the links between the computers ───────── */
+// The board the ground talks to: the one that holds the drone's place, else a Linux board, else the flight controller
+const gateOf = (C = computers()) => { const at = jobAt('nav', C); return (at && at !== 'ground' ? at : null) || C.boards.find(b => !BOARD_KINDS[b.kind].mcu) || boardWith('core', C) || C.boards[0]; };
+const boardWith = (id, C) => C.boards.find(b => b.tasks.includes(id)) || null;
+// The middle of the drone, that its other boards are wired to
+const hubOf = (C = computers()) => boardWith('core', C) || C.boards.find(b => BOARD_KINDS[b.kind].mcu) || C.boards[0];
+// The link the drone would fly by: the first one on that goes both ways
+const jobLink = (C = computers()) => linksOn(C).find(linkBothWays) || null;
+// From a computer to the hub, link by link: 'radio' and the boards' wires (named by the board's id)
+function wayIn(s, C) {
+  const hub = hubOf(C), out = []; if (s === 'ground') { out.push('radio'); s = gateOf(C); }
+  if (s && s.id !== hub.id) out.push('wire:' + s.id);
+  return out;
+}
+// What crosses each link: { 'radio' | 'wire:ID': [{ what, from, to: [], rate (bytes a second), up (towards the ground) }] }
+function jobTraffic(C = computers()) {
+  const on = {}, panel = typeof rtNow === 'function' ? rtNow()?.C?.panel : null, link = jobLink(C);
+  const cams = jobCameras(), motors = cfg.comps.filter(c => c.type === 'motor').length;
+  const kept = panel && typeof tkCount === 'function' ? (n => n.kept / n.all)(tkCount(tkOff(), panel, motors)) : 1;
+  const size = { readings: 8 + 4 * (32 + (panel?.show.length ?? 24) + motors), aims: 8 + 4 * (32 + (panel?.pi?.show.length ?? 24)), knobs: 8 + 4 * (panel?.knobs.length ?? 32) };
+  for (const f of JOB_FLOWS) {
+    const a = jobAt(f.from, C), b = jobAt(f.to, C); if (!a || !b || spotId(a) === spotId(b)) continue;
+    const A = wayIn(a, C), B = wayIn(b, C), way = [...A.filter(x => !B.includes(x)), ...B.filter(x => !A.includes(x))];
+    if (f.size === 'pictures' && !cams.pi) continue;
+    for (const w of way) {
+      const hz = f.size === 'pictures' ? LIVE.hz * cams.pi : w === 'radio' && f.kept && link?.hz ? Math.min(f.hz, link.hz) : f.hz;
+      const bytes = f.size === 'pictures' ? JOB_PICTURE * (LIVE.width / 160) ** 2 : f.size ? size[f.size] * (f.kept && w === 'radio' ? kept : 1) : f.bytes;
+      if (w === 'radio' && f.size === 'pictures' && link && link.pictures === false) continue;
+      const up = w === 'radio' ? b === 'ground' : A.includes(w), same = (on[w] ||= []).find(x => x.from === f.from && x.up === up && x.size === f.size && f.size);
+      if (same) { same.rate = Math.max(same.rate, bytes * hz); if (!same.to.includes(f.to)) same.to.push(f.to); }   // (the same readings cross once, and are passed on)
+      else on[w].push({ what: f.what, size: f.size, from: f.from, to: [f.to], rate: bytes * hz, up });
+    }
+  }
+  return on;
+}
+const JOB_PICTURE = 3800;   // a camera's picture for the map, 160 wide [bytes] (docs/map-navigation.md)
+// The cameras the map is made from: those whose pictures come by the drone's own link, and those that stream by one of their own
+function jobCameras() {
+  const flow = cfg.comps.some(c => c.type === 'sensor' && c.kind === 'flow'), parts = cfg.comps.filter(c => c.camera && !cameraIsFlow(c)), from = k => parts.filter(c => cameraFrom(c) === k).length;
+  return { pi: (flow ? 1 : 0) + from('pi'), own: from('http') };
+}
+// The busiest way of a link, and what it has room for [bytes a second]
+function linkLoad(w, C = computers(), T = jobTraffic(C)) {
+  const sum = up => (T[w] || []).filter(f => f.up === up).reduce((n, f) => n + f.rate, 0), up = sum(true), down = sum(false);
+  if (w === 'radio') { const l = jobLink(C); return { rate: up + down, room: l ? linkRoom(l) : 0 }; }   // (a radio's both ways share the air)
+  return { rate: Math.max(up, down), room: 92160 };   // (921600 baud: hardware.js boardLinks)
+}
+// How late the ground's part of a talk with the flight controller is, one way [s]: a frame of its readings over the link
+const groundLate = (C = computers()) => { const l = jobLink(C); return l ? linkLate(l, 300) : Infinity; };
+
+/* ───────── how each job does where it is ───────── */
+// { tone: '' | 'warn' | 'bad', says }: '' and nothing to say when all is well
+function jobState(id, C = computers()) {
+  const j = jobOf(id), at = jobAt(id, C); if (j.with || !jobMoves(j)) return { tone: '', says: '' };
+  if (!at) return { tone: 'bad', says: 'Nobody does it: the motors stay off.' };
+  const no = jobWhyNot(id, at, C); if (no) return { tone: 'bad', says: no + '.' };
+  if (id === 'nav' && at === 'ground') {
+    const l = jobLink(C), late = groundLate(C); if (!l) return { tone: 'bad', says: 'No link to the ground is on: nothing holds its place.' };
+    if (late > j.react) return { tone: 'bad', says: `${LINK_KINDS[l.kind].label} takes about ${jobTime(late)} one way: too late to hold its place (${jobTime(j.react)}). Use a quicker link.` };
+  }
+  const run = j.runs[at === 'ground' ? 'ground' : 'board'];
+  return run.simulated ? { tone: 'warn', says: run.simulated } : { tone: '', says: '' };
+}
+// Whether the design's flight program has this part at all (a starter has no slow one)
+const jobInProgram = j => { const p = typeof rtNow === 'function' ? rtNow()?.C?.panel : null; return !j.part || !p || !!p[j.part]; };
+
+/* ───────── the ground not heard ───────── */
+// What the drone does then: 'hovers' | 'lands' | 'stops' | 'none', by where its parts are and what its program covers
+function quietDrone(C = computers()) {
+  const p = typeof rtNow === 'function' ? rtNow()?.C?.panel : null; if (!jobAt('core', C)) return 'none';
+  if (jobAt('nav', C) === 'ground') return !p || p.cover ? 'lands' : 'stops';
+  return !p || p.pi?.cover ? 'hovers' : 'stops';
+}
+const quietSays = (C = computers()) => LL_DEFAULTS.jobs.quiet[quietDrone(C)];
+// What becomes of one job then: { on: it goes on, says }
+function quietJob(id, C = computers()) {
+  const at = jobAt(id, C), drone = quietDrone(C); if (at === 'ground' || !at) return { on: false, says: 'gone' };
+  if (drone === 'stops' && id !== 'log') return { on: false, says: 'stops' };
+  if (id === 'core') return { on: true, says: drone === 'lands' ? 'lands it' : 'goes on' };
+  if (id === 'nav') return { on: true, says: 'hovers' };
+  if (id === 'avoid') return { on: true, says: jobAt('map', C) === 'ground' ? 'by the last map' : 'goes on' };
+  return { on: true, says: 'goes on' };
+}
+
+/* ───────── moving them ───────── */
+// Give a job to a computer (a board's id or 'ground'; null: to nobody, the flight program only). '' or why not
+function jobPlace(id, to) {
+  const C = JSON.parse(JSON.stringify(computers())), s = to == null ? null : spotOf(to, C), no = to == null ? '' : s ? jobWhyNot(id, s, C) : 'No such computer'; if (no) return no;
+  if (spotId(jobAt(id, C)) === spotId(s)) return '';
+  jobMove(C, id, s); setComputers(C, `job:${id}:${to}`, !!jobOf(id).flies); return '';
+}
+function jobMove(C, id, s) {
+  for (const x of [...C.boards, C.ground]) x.tasks = (x.tasks || []).filter(t => t !== id);
+  if (s) (s === 'ground' ? C.ground : s).tasks.push(id);
+  if (id === 'core') C.unassignedCore = !s;
+}
+
+/* ───────── setups: arrangements with a name ───────── */
+// { id, label, about, boards: [{ kind, jobs: [id…] }], ground: [id…] }: the computers with a job, and what each does; a job it
+// doesn't name stays where it is. kind: what is added when the drone has no computer that can do those jobs. LiftLab's own are in
+// defaults/jobs.json; what the person makes, changes and removes is this browser's, and LiftLab's can always be brought back.
+const SETUPS_LS = 'liftlab.setups';
+let setupsMine = null;   // { mine: [setups], edited: { id: a setup in place of LiftLab's }, gone: [ids of LiftLab's] }
+function setupFix(s) {
+  const txt = (v, n) => String(v ?? '').trim().slice(0, n), seen = new Set(), list = a => (Array.isArray(a) ? a : []).filter(t => Object.hasOwn(TASKS, t) && !seen.has(t) && seen.add(t));
+  if (!s || typeof s !== 'object' || !txt(s.id, 40) || !txt(s.label, 32)) return null;
+  const boards = (Array.isArray(s.boards) ? s.boards : []).slice(0, BOARD_MAX).map(b => ({ kind: txt(b?.kind, 32), jobs: list(b?.jobs) })).filter(b => b.kind && b.jobs.length);
+  return { id: txt(s.id, 40), label: txt(s.label, 32), about: txt(s.about, 160), boards, ground: list(s.ground).filter(t => TASKS[t].ground) };
+}
+function setupsOwn() {
+  if (setupsMine) return setupsMine; let s = null; try { s = JSON.parse(localStorage.getItem(SETUPS_LS)); } catch (e) {}
+  const mine = (Array.isArray(s?.mine) ? s.mine : []).map(setupFix).filter(Boolean), edited = {}, ours = LL_DEFAULTS.jobs.setups.map(S => S.id);
+  for (const id of ours) { const e = setupFix(s?.edited?.[id]); if (e) edited[id] = { ...e, id }; }
+  return setupsMine = { mine, edited, gone: ours.filter(id => Array.isArray(s?.gone) && s.gone.includes(id)) };
+}
+const setups = () => { const o = setupsOwn(); return [...LL_DEFAULTS.jobs.setups.filter(S => !o.gone.includes(S.id)).map(S => o.edited[S.id] || S), ...o.mine]; };
+const setupShipped = id => LL_DEFAULTS.jobs.setups.some(S => S.id === id);
+const setupsChanged = () => { const o = setupsOwn(); return o.gone.length + Object.keys(o.edited).length > 0; };
+// Keep them. '' or why this browser didn't
+function setupsKeep() { try { localStorage.setItem(SETUPS_LS, JSON.stringify(setupsMine)); return ''; } catch (e) { return 'This browser didn\'t keep it: ' + e.message; } }
+// Save one: with the id of one there is, in its place; without, a new one. { id } or { error }
+function setupSave(s) {
+  const o = setupsOwn(), S = setupFix({ ...s, id: s.id || `mine-${Math.max(0, ...o.mine.map(m => +m.id.split('-')[1] || 0)) + 1}` }); if (!S) return { error: 'Give it a name.' };
+  if (setups().some(x => x.id !== S.id && x.label.toLowerCase() === S.label.toLowerCase())) return { error: 'There is one with that name already.' };
+  if (setupShipped(S.id)) o.edited[S.id] = S; else { const i = o.mine.findIndex(m => m.id === S.id); if (i < 0) o.mine.push(S); else o.mine[i] = S; }
+  const error = setupsKeep(); return error ? { error } : { id: S.id };
+}
+function setupRemove(id) { const o = setupsOwn(); if (setupShipped(id)) { delete o.edited[id]; if (!o.gone.includes(id)) o.gone.push(id); } else o.mine = o.mine.filter(m => m.id !== id); return setupsKeep(); }
+function setupsRestore() { const o = setupsOwn(); o.edited = {}; o.gone = []; return setupsKeep(); }   // (LiftLab's as they came; the person's own stay)
+// The design's arrangement now, as a setup has it
+const setupFrom = (C = computers()) => ({ boards: C.boards.filter(b => b.tasks.length).map(b => ({ kind: b.kind, jobs: b.tasks.slice() })), ground: (C.ground.tasks || []).slice() });
+const setupSame = (S, C) => {
+  const at = S.boards.map(e => { const b = jobAt(e.jobs[0], C); return b && b !== 'ground' && e.jobs.every(t => jobAt(t, C) === b) ? b : null; });
+  return at.every(Boolean) && new Set(at).size === at.length && S.ground.every(t => jobAt(t, C) === 'ground') && (at.length > 0 || S.ground.length > 0);
+};
+// The setup the design is in, or null. Of several the one asked for, else the nearest: the same computers, the most jobs named
+function setupNow(C = computers(), id = null) {
+  const near = S => S.boards.filter(e => jobAt(e.jobs[0], C).kind === e.kind).length * 10 + S.boards.reduce((n, e) => n + e.jobs.length, S.ground.length);
+  const fit = setups().filter(S => setupSame(S, C)); return fit.find(S => S.id === id) || fit.sort((a, b) => near(b) - near(a))[0] || null;
+}
+// Put the design into a setup: a computer that can do the jobs takes them (the person's own first, one that has them already before
+// another); one the drone hasn't got is added. { error } or { added: [names], idle: [names of boards left without a job] }. One that a
+// setup added and nobody has used since goes again with it, so that they can be tried one after the other; the person's own always stay.
+const setupAdded = new Set();   // (drone and board's id, this visit)
+function setupUse(S) {
+  const C = JSON.parse(JSON.stringify(computers())), added = [], used = new Set(), auto = b => setupAdded.has(mine(b)), mine = b => `${typeof fleet !== 'undefined' ? fleet.selected?.id : ''}:${b.id}:${b.kind}`, had = new Set(C.boards.filter(b => b.tasks.length).map(b => b.id));
+  const put = [];
+  for (const e of S.boards) {
+    const can = b => e.jobs.every(t => !jobWhyNot(t, b, C)), rank = b => (auto(b) ? 0 : 100) + e.jobs.filter(t => jobAt(t, C) === b).length * 10 + (b.kind === e.kind ? 1 : 0);
+    let b = C.boards.filter(b => !used.has(b) && can(b)).sort((x, y) => rank(y) - rank(x))[0];
+    if (!b) {
+      const K = BOARD_KINDS[e.kind]; if (!K) return { error: `${S.label} needs a kind of computer that isn't in the library: ${e.kind}.` };
+      if (!can({ kind: e.kind })) return { error: `${K.label} can't do all that ${S.label} gives it.` };
+      if (C.boards.length >= BOARD_MAX) return { error: `The drone has ${BOARD_MAX} boards already: remove one first.` };
+      const id = Math.max(C.nextBoardId || 1, ...C.boards.map(b => b.id + 1));
+      b = { id, kind: e.kind, name: K.label.replace(/\s*\(.*\)$/, '').slice(0, 24), tasks: [] }; C.nextBoardId = id + 1; C.boards.push(b); added.push(b.name); setupAdded.add(mine(b));
+    }
+    used.add(b); put.push([e.jobs, b]);
+  }
+  for (const t of S.ground) { const no = jobWhyNot(t, 'ground', C); if (no) return { error: `${C.ground.name}: ${no}.` }; }
+  for (const [jobs, b] of [...put, [S.ground, 'ground']]) for (const t of jobs) jobMove(C, t, b);
+  C.boards = C.boards.filter(b => b.tasks.length || !auto(b) || boardBodyOf(b) || C.wiring?.boards?.[b.id] || Object.values(C.wiring?.parts || {}).some(p => p.board === b.id));
+  setComputers(C, 'setup:' + S.id);
+  return { added, idle: computers().boards.filter(b => had.has(b.id) && !b.tasks.length).map(b => b.name) };
+}
+
+if (typeof module !== 'undefined') module.exports = { JOBS, setups, jobAt, jobsAt, jobWhyNot, jobTraffic, linkLoad, jobState, quietDrone, quietJob, jobPlace, setupNow, setupUse, setupSave, setupRemove, setupsRestore, setupFrom };

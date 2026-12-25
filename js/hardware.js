@@ -20,7 +20,8 @@ function hardwareOwner(C, c) {
   const p = C.wiring && C.wiring.parts && C.wiring.parts[c.id];
   if (p && Object.prototype.hasOwnProperty.call(p,'board')) return C.boards.find(b => b.id === p.board) || null;
   const task = c.type === 'sensor' ? (sensorTypeOf(c) || {}).board || 'core' : 'core';   // (where its type says it goes at first)
-  return C.boards.find(b => b.tasks.includes(task)) || null;
+  // (the ground does it: its camera and GPS still sit on the drone, on a Linux computer if there is one)
+  return C.boards.find(b => b.tasks.includes(task)) || (task === 'nav' && C.boards.find(b => boardLinux(b.kind))) || null;
 }
 function hardwarePart(C, c, comps) {
   const owner = hardwareOwner(C,c), saved = C.wiring && C.wiring.parts && C.wiring.parts[c.id] || {};
@@ -317,7 +318,7 @@ function pmonSetting(C, comps) {
 }
 // Resistors for a divider ratio: R1 (battery + to the midpoint) 100 kΩ, R2 (midpoint to GND) to suit, both in kΩ.
 const dividerResistors = r => ({ r1: 100, r2: r > 1 ? Math.round(100 / (r - 1) * 10) / 10 : Infinity });
-// The links between onboard boards: every other board with duties talks to the flight control's board over a serial
+// The links between onboard boards: every other board with a job talks to the flight control's board over a serial
 // link (921600 baud). On a Linux board: its UART (the type's linux.uart: a Pi's GPIO 14/15, /dev/serial0) or a USB
 // serial adapter, to the ESP's UART0.
 const LINK_CARRIES = { nav: 'navigation: attitude and sensors up 100 times a second, the levels it wants down' };

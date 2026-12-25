@@ -41,7 +41,7 @@ function agentSetComputers(a){
     return {...(existing||{}),...input,...(existing?{id:existing.id}:{}),tasks:input.tasks.slice()};
   });
   if(!tasks.has('core'))throw new Error('Assign core to exactly one microcontroller');
-  if(a.ground){agentFields(a.ground,{kind:{type:'string'},name:{type:'string'}},'ground');if(Object.hasOwn(a.ground,'kind')&&!Object.hasOwn(BOARD_KINDS,a.ground.kind))throw new Error('Unknown ground board kind');C.ground={...C.ground,...a.ground};}
+  if(a.ground){agentFields(a.ground,{kind:{type:'string'},name:{type:'string'},tasks:{type:'array'}},'ground');for(const t of a.ground.tasks||[]){if(!Object.hasOwn(TASKS,t)||!TASKS[t].ground||tasks.has(t))throw new Error('Task '+t+' cannot be on the ground, or is given twice');tasks.add(t);}if(Object.hasOwn(a.ground,'kind')&&!Object.hasOwn(BOARD_KINDS,a.ground.kind))throw new Error('Unknown ground board kind');C.ground={...C.ground,...a.ground};}
   const removed=C.boards.filter(b=>!used.has(b.id)).map(b=>b.id);
   // Older/default designs may not have nextBoardId yet. Never recycle a removed board's ID.
   C.nextBoardId=Math.max(C.nextBoardId||1,...C.boards.map(b=>b.id+1));

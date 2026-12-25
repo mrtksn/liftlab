@@ -369,7 +369,6 @@ function benchFocusKeys(v) {
     return ['part:'+(camera?.id ?? v.id)];
   }
   if (v.kind === 'link') { const L = boardLinks(C).find(L => L.b.id === v.id); return L ? ['board:' + L.a.id, 'board:' + L.b.id] : []; }
-  if (v.kind === 'task') { const b = boardOf(v.id); return b ? ['board:' + b.id] : []; }
   if (v.kind === 'radio') { const b = boardOf('nav'); return [...(b ? ['board:' + b.id] : []), 'radio:' + v.id]; }
   return [];
 }

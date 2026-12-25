@@ -126,7 +126,6 @@ function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
   state.agentTriggers = saved?.triggers || []; state.agentChat = saved?.chat || null;
   state.setpoint = saved?.setpoint ? {...saved.setpoint} : fleetSpawn();
   const number = fleet.nextId++, d = {id:saved?.id || 'drone-'+number,name:saved?.name || (PRESETS[key]?.label.replace(/\s*\(.*\)\s*$/,'') || 'Drone')+' '+number,state,graphics:null,agentMemory:{rec:[],recNext:0,recLast:0},chat:null};
-  d.navigationHost = saved?.navigationHost;
   fleet.drones.push(d); droneSwitch(d); fleet.selected = d;
   d.agentMemory = state.agentMemory; d.chat = state.agentChat;
   const g = new THREE.Group(), fx = new THREE.Group(); scene.add(g,fx); g.userData.droneId = d.id;
@@ -134,6 +133,8 @@ function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
   droneGraphicsSwitch(d); buildMaterials(); buildWorldFx();
   if (saved) {
     applyDesign({...saved.design,environment:null});
+    // (until 2026-12-25 the floor map's computer was the drone's own setting: now it is a job in the design, jobs.js)
+    if (saved.navigationHost === 'pi' && onGround('place')) { const b = computers().boards.find(b => taskFits('place', b.kind)); if (b) jobMove(cfg.computers, 'place', b); }
     designLoaded(saved.designId || null,saved.designName || ''); designs.preset = PRESETS[saved.preset] ? saved.preset : null;
   } else {
     const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery(); cfg.software = null;
@@ -206,7 +207,7 @@ function fleetSnapshot() {
   if (fleet.active) captureDroneState(fleet.active.state);
   return {v:1,selected:fleet.selected?.id || wedit.drone,nextId:fleet.nextId,mapId:maps.current,terrain:{kind:terrain.kind,seed:terrain.seed},objects:worldObjectsSnapshot(),seeds:{...worldSeeds},environment:{...envr},drones:fleet.drones.map(d=>{
     const s=d.state, {environment,...design}=withDrone(d,designOf);   // (the environment is the world's)
-    return {id:d.id,name:d.name,navigationHost:d.navigationHost,setpoint:{...s.setpoint},design,designId:s.designs.cur,designName:s.designs.name,preset:s.designs.preset,triggers:s.agentTriggers.map(({fired,last,was,...t})=>t),chat:s.agentChat};
+    return {id:d.id,name:d.name,setpoint:{...s.setpoint},design,designId:s.designs.cur,designName:s.designs.name,preset:s.designs.preset,triggers:s.agentTriggers.map(({fired,last,was,...t})=>t),chat:s.agentChat};
   })};
 }
 function fleetSave() {

@@ -162,7 +162,7 @@ function openInstall(target) {
   INST.target = target; INST.guide = null; INST.connWhy = '';
   const dlg = $('#installDlg'), kind = instKind(target), K = BOARD_KINDS[kind], body = $('#installBody');
   setText($('#installTitle'), `Install: ${instName(target)}`);
-  setText($('#installSub'), target === 'radio' ? 'One at each end of the link' : `${K.label} · runs ${target.tasks.map(t => TASKS[t].label).join(', ') || 'nothing yet'}`);
+  setText($('#installSub'), target === 'radio' ? 'One at each end of the link' : `${K.label} · ${target.tasks.map(t => TASKS[t].short).join(', ') || 'nothing to do yet'}`);
   const wrong = !K.mcu && boardWiringPlan(target).errors;
   if (wrong && wrong.length) body.replaceChildren(el('div', { class: 'inst-wrong' }, instLead('This board\'s connections need fixing first, on its card in <b>Computers</b>.'), ...wrong.map(text => instNote(text, 'bad'))));
   else {
@@ -200,7 +200,7 @@ function espPlugStep(t) {
     return step(...[noUsb].filter(Boolean), UI.field({ label: 'Board', hint: 'Bluetooth LE needs an S3 or C3.', class: 'inst-field' }, chip), instLead(cable), instHint('There is nothing to set up on it: the link program gives it its channel and phrase.'));
   }
   const mosfet = boardWiringPlan(t).motorConfigs.some(m => m.driver === 'brushed');
-  return step(...[noUsb, t.tasks.includes('core') ? null : instNote('This board doesn\'t run the flight program. Give it that duty first, on its card in Computers.', 'warn')].filter(Boolean),
+  return step(...[noUsb, t.tasks.includes('core') ? null : instNote('This board doesn\'t run the flight program. Give it that job first: Computers → Architecture.', 'warn')].filter(Boolean),
     el('ol', { class: 'inst-list inst-do' }, ...['<b>Take the propellers off.</b> A wrong pin in the wiring can spin a motor.',
       '<b>Unplug the battery</b>, or take the ESCs\' 5 V wire off the board. Two supplies at once can push current into your computer.',
       ...(mosfet ? ['<b>Keep the motors\' power off</b> until the wiring is sent. Wiring the board saved earlier can turn MOSFET motors on.'] : []), cable].map(html => el('li', { html }))));

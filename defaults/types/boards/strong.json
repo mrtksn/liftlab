@@ -1,0 +1,21 @@
+{
+ "id": "strong",
+ "label": "Strong computer (Jetson class)",
+ "note": "Linux with a graphics processor, such as a Jetson Orin Nano. LiftLab hasn't run on one yet: its weight and speed here are guesses, so put yours in",
+ "mcu": false,
+ "watts": 15,
+ "depthTime": 0.3,
+ "linux": {
+  "gpio": [2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27],
+  "i2c": [2,3],
+  "uart": {"port":"/dev/serial0","tx":14,"rx":15},
+  "spi": {"sck":11,"mosi":10,"miso":9,"ce":[8,7]},
+  "camera": "csi",
+  "bluetooth": false
+ },
+ "body": {
+  "size": [0.1,0.079,0.021],
+  "mass": 0.18,
+  "color": "#30343a"
+ }
+}

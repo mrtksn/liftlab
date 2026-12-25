@@ -12,6 +12,26 @@ computer isn't heard.
 | Make the map from the pictures | 1 s | ground: Room Survey | the drone gives up its goal after 3 s and hovers; by the sticks it flies slowly, by the last map |
 | Set it up, fly it by hand, show it | | ground: LiftLab in the browser | it hovers |
 
+This is today's setup. A drone may have it otherwise: **Computers → Architecture**.
+
+## Architecture
+
+The picture has each computer with its jobs, and each link with what crosses it (the bar: how much of the link that takes). Drag a job to another computer, or pick it and choose; a computer that can't
+do it says why. **Link lost** shows what the drone does when the ground isn't heard.
+
+A **setup** is an arrangement with a name. LiftLab comes with three: the flight controller alone, with a small computer, with a strong one. **Setups** saves the arrangement shown as a new one, changes,
+renames and removes any of them, and brings LiftLab's back. They are kept in this browser (`liftlab.setups`). Picking one gives the jobs to the computers there are, and adds one only if none can do them.
+
+| | where |
+|---|---|
+| The jobs, what they send each other, LiftLab's setups | `defaults/jobs.json` |
+| Where each job is | in the design: `computers.boards[].tasks`, `computers.ground.tasks` |
+| The rules: where a job may go, what a link carries, what happens without the ground | `js/jobs.js` |
+| The panel and the window | `js/architecture-ui.js` |
+
+What a move changes now: the flight controller's and the Pi's jobs decide which programs **Install…** puts where; the floor map runs on the computer that has it; and the simulator flies as arranged, with
+the link's delay if the ground holds the drone's place. The flight program arms up to about 45 ms each way, so Wi-Fi, ESP-NOW and Bluetooth do, and ELRS doesn't.
+
 ## The rules
 
 - **One line to the drone.** Everything goes through the bridge (`runner/ground/wifi_bridge.py`), over whichever radio works ([the drone link](drone-link.md)). LiftLab and Room Survey share it.
@@ -38,7 +58,7 @@ Room Survey ─────┘                                    │
 
 ## Other hardware
 
-Not built yet:
+These can be arranged, and the window marks what only the simulator does. Not built yet for a real drone:
 
 - **An ESP32 alone.** The ground would hold its place and find its way, over a quick link; without that it stays level and lands.
 - **A strong computer on board.** It would make the map itself. Room Survey's side needs no page any more, but its line to the drone still comes from the ground, and the page couldn't see that map over the radio.

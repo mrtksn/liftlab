@@ -15,7 +15,7 @@ try{
  const close=async()=>{await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('dialog[open]'));};
  const shut=async()=>{await page.evaluate(()=>compFocus(null));await page.waitForFunction(()=>!COMP.focus);};
  const row=sel=>page.locator('#paneForm '+sel+' > .comp-top .comp-head');
- const duty=id=>row('#taskRows [data-task="'+id+'"]'),board=id=>row('#boardList [data-board="'+id+'"]'),device=id=>row('[data-device="'+id+'"]');
+ const board=id=>row('#boardList [data-board="'+id+'"]'),device=id=>row('[data-device="'+id+'"]'),job=id=>page.locator('#archDlg [data-job="'+id+'"]').first(),archOpened=async()=>{await page.locator('#archEdit').click();await page.locator('#archDlg[open]').waitFor();};
  const core=await page.evaluate(()=>boardOf('core').id),pi=await page.evaluate(()=>boardOf('nav').id);
  const motor=await page.evaluate(()=>actuators()[0].id),imu=await page.evaluate(()=>sensorsOf('imu')[0].id),mag=await page.evaluate(()=>sensorsOf('mag')[0].id);
  // The Computers tab is a list of the electronics, like Airframe's parts, and the view pulls them apart (the bench).
@@ -23,8 +23,7 @@ try{
  assert(await page.evaluate(()=>bench.on&&editMode),'Computers did not open the 3D bench');
  assert.strictEqual(await page.locator('#paneForm > .sec :is(input,select,textarea)').count(),0);
  assert(await page.locator('#boardList [data-board="'+pi+'"]').evaluate(n=>n.innerText.includes('Raspberry Pi Zero')));
- assert.deepStrictEqual(await page.locator('#taskRows [data-task]').evaluateAll(ns=>ns.map(n=>n.dataset.task)),['core','nav']);
- assert(!await page.locator('#taskRows [data-task="core"]').evaluate(n=>n.classList.contains('empty')));
+ assert(await page.locator('#archPanel').evaluate(n=>n.innerText.includes('With a small computer')&&n.querySelector('svg')),'The Architecture is not on the panel');
  assert.strictEqual(await page.locator('#paneForm > .sec').first().getAttribute('id'),'computerToolsSec');
  assert.strictEqual(await page.locator('#fcLabOpen').count(),0);   // (the FC lab has its own tab)
  await page.evaluate(()=>UI_PANELS.select('tuning'));
@@ -34,7 +33,7 @@ try{
  await page.evaluate(()=>UI_PANELS.select('form'));
  await page.locator('#computerRadio').scrollIntoViewIfNeeded();await page.waitForTimeout(100);
  const pinned=await page.locator('#computerToolsSec').boundingBox(),nav=await page.locator('#airframe .section-nav').boundingBox();assert(pinned.y>=nav.y+nav.height-1&&pinned.y<nav.y+nav.height+5,'Computers tools were not pinned below section navigation');
- await page.locator('#airframe .section-jump > summary').click();await page.locator('#airframe .section-links a').filter({hasText:'Duties'}).click();await page.waitForTimeout(100);const assignmentHeading=await page.locator('#computerAssignmentsSec h2').boundingBox(),toolsBottom=await page.locator('#computerToolsSec').boundingBox();assert(assignmentHeading.y>=toolsBottom.y+toolsBottom.height,'Section jump hid its heading below pinned tools');
+ await page.locator('#airframe .section-jump > summary').click();await page.locator('#airframe .section-links a').filter({hasText:'Boards'}).click();await page.waitForTimeout(100);const assignmentHeading=await page.locator('#boardList').boundingBox(),toolsBottom=await page.locator('#computerToolsSec').boundingBox();assert(assignmentHeading.y>=toolsBottom.y+toolsBottom.height,'Section jump hid its heading below pinned tools');
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-desktop.png'});
  // A row opens under itself and the view closes in on it; opening it again closes it, focus stays on the row.
  await board(core).focus();await page.keyboard.press('Enter');assert(await page.locator('#bname-'+core).isVisible());
@@ -51,12 +50,13 @@ try{
  assert.strictEqual(await page.evaluate(()=>cfg.comps.length),parts0+1);assert(await page.evaluate(id=>{const c=boardBodyOf(computers().boards.find(b=>b.id===id));return c&&c.boardId===id&&c.mass>0&&partIsElec(c);},extra));
  assert.strictEqual(await page.locator('#compList .comp-name').filter({hasText:/^ESP32-S3$|^Auxiliary$/}).count(),0,'A board part showed in Airframe');
  await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(()=>cfg.comps.length),parts0);await shut();
- // Duties list only compatible boards; removal stays empty through normalization and undo.
- await duty('nav').click();assert.strictEqual(await page.locator('#compDetail [data-assign-board]').count(),1);assert.strictEqual(await page.locator('[data-remove-assignment]').count(),0,'The Pi\'s duty cannot be left out while a Pi is there');await shut();
- await duty('nav').click();await page.locator('[data-assign-board="'+pi+'"]').click();await shut();assert.strictEqual(await page.evaluate(()=>boardOf('nav').id),pi);
- await duty('core').click();assert.strictEqual(await page.locator('#compDetail [data-assign-board]').count(),2);await page.locator('[data-remove-assignment]').click();
+ // Architecture: a job goes only to a computer that can do it; taken away it stays so, and undo brings it back; an arrangement is kept with a name.
+ await archOpened();await job('nav').click();assert.strictEqual(await page.locator('#archDlg [data-job-to]:not(:disabled):not([aria-disabled=true])').count(),2,'Hold place: on the Pi or on the ground');await page.locator('#archDlg [data-job-to="ground"]').click();assert(await page.evaluate(()=>jobAt('nav')==='ground'));await page.locator('#archDlg [data-job-to="'+pi+'"]').click();assert.strictEqual(await page.evaluate(()=>boardOf('nav').id),pi);
+ await job('core').click();await page.locator('#archDlg [data-job-to=""]').click();
  assert(await page.evaluate(()=>!boardOf('core')&&computers().unassignedCore));await page.evaluate(()=>{doReset();fleetStep(50);});assert(await page.evaluate(()=>actuators().every(c=>act.get(c.id).u===0)));
- await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(()=>boardOf('core').id),core);await shut();
+ await close();await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(()=>boardOf('core').id),core);
+ await archOpened();await page.evaluate(()=>jobPlace('place',boardOf('nav').id));await page.locator('#archDlg [data-focus-key="arch-setups"]').click();await page.getByRole('menuitem',{name:/new one/}).click();await page.keyboard.type('Indoor');await page.keyboard.press('Enter');assert(await page.locator('#archDlg [data-setup][aria-pressed=true]').evaluate(n=>n.textContent==='Indoor'));assert(await page.evaluate(()=>JSON.parse(localStorage.getItem(SETUPS_LS)).mine.length===1));
+ await page.locator('#archDlg [data-focus-key="arch-setups"]').click();await page.getByRole('menuitem',{name:/Remove/}).click();await page.locator('#archSetupGo').click();assert(await page.evaluate(()=>setups().length===3&&jobPlace('place','ground')===''));await close();
  // Device assignment/removal and saved GPIO edits; ID uniqueness across staged/mounted hardware.
  await device(motor).click();assert.strictEqual(await page.locator('#compDetail [data-assign-board]').count(),0,'A device offers its board twice');
  await pick('#hw-board-'+motor,'off');await shut();assert(await page.locator('#computerOutputs [data-device="'+motor+'"]').evaluate(n=>n.classList.contains('empty')));
@@ -89,7 +89,7 @@ try{
  assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).pin,motor),+pin);
  assert(await page.evaluate(()=>{const ids=[...document.querySelectorAll('[id]')].map(n=>n.id);return ids.length===new Set(ids).size;}),'Duplicate DOM IDs after mounting wiring');
  await page.waitForFunction(id=>bench.wires.some(w=>w.b.key==='part:'+id&&w.kind==='pwm'),motor,{timeout:3000});await shut();
- // Deleting the core board leaves its duties empty; undo restores its devices and duty.
+ // Deleting the core board leaves its job to nobody; undo restores its devices and job.
  await board(core).click();await page.locator('#bdel-'+core).click();await page.locator('#boardDeleteConfirm').click();assert(await page.evaluate(()=>!boardOf('core')&&computers().unassignedCore));await page.locator('#undoBtn').click();assert.strictEqual(await page.evaluate(()=>boardOf('core').id),core);assert.strictEqual(await page.evaluate(id=>partWiring(compById(id)).pin,motor),+pin);
  // Sensor drivers and shared I2C bus live in device and owning board views; a sensor's own part settings are there too.
  await device(imu).click();   // the sensor's own settings in view, its physical ones (place, mount, mass) behind the button

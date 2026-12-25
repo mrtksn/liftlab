@@ -69,7 +69,7 @@ The whole definition is editable below that, as JSON.
   simulation is that quantity's built-in model, driven by your `params`, unless the type has a model of its own (Models,
   below).
 - `bus` is `i2c`, `serial`, `camera` or `none`.
-- `board` is the duty whose board it wires to at first: `core` (the flight controller) or `nav` (the Pi).
+- `board` is the job whose board it wires to at first: `core` (the flight controller) or `nav` (the Pi).
 - `fields` are its card's settings. Each field is one of these:
   - a slider: `path` names one of `params`, with `min`, `max`, `step`, unit `u`, decimals `dp`, and display scale `k`;
   - a choice: `choices: [[value, label], …]`;
@@ -102,6 +102,7 @@ The whole definition is editable below that, as JSON.
 | `mcu` | `true` for a microcontroller, `false` for a Linux computer |
 | `loopHz` | the flight program's loop rate (microcontrollers) |
 | `watts` | its typical draw at 5 V while running; the Power settings take a board's own figure instead |
+| `depthTime` | Linux computers: how long one picture's depth takes [s]. A computer makes the map only if that is within the job's `react` (1 s); without it, it is too slow for that |
 | `firmware` | microcontrollers: `chip` (`esp32`, `esp32s3` or `esp32c3`, the chips LiftLab has firmware for), `chipName`, `imageId`, `boot`, `outputs`, `linkUart`, `usb` (`own`: the USB socket is the chip's own, so UART0's pins are free while it is plugged in; without it, a USB-to-UART chip shares them) |
 | `pins` | microcontrollers: `out`, `inOnly`, `adc`, `i2c` [SDA, SCL], `motors` and `servos` (in order), `uart0` [TX, RX] |
 | `linux` | Linux computers: `gpio`, `i2c`, `uart` {port, tx, rx}, `spi`, `camera: "csi"`, `bluetooth` |

@@ -25,10 +25,10 @@ try{
   await page.setInputFiles('#routeFile',{name:'wall.dmp',mimeType:'application/octet-stream',buffer:Buffer.from(map)});
   await page.waitForFunction(()=>routeSource.textContent.includes('wall.dmp'));
   await page.click("#tabNavigation");
-  await page.selectOption('#floorHost','pi');
+  await page.evaluate(()=>jobPlace('place',computers().boards.find(b=>taskFits('place',b.kind)).id));
   assert(await page.locator('#floorConnect').isHidden());
-  assert(await page.evaluate(()=>fleetSnapshot().drones[0].navigationHost==='pi'));
-  await page.selectOption('#floorHost','mac');
+  assert(await page.evaluate(()=>fleetSnapshot().drones[0].design.computers.boards.some(b=>b.tasks.includes('place'))));
+  await page.evaluate(()=>jobPlace('place','ground'));
   assert(await page.locator('#floorConnect').isVisible());
   await page.click("#navSim"); await page.locator("#routeCanvas").scrollIntoViewIfNeeded();
   const box=await page.locator('#routeCanvas').boundingBox();

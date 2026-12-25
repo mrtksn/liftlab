@@ -1,9 +1,12 @@
 'use strict';
 // Flight computers: the boards on the drone, what each one runs, and what is wired to them. The design's flight
-// program (docs/fc-runtime.md) has two parts, and each part has a board:
+// program (docs/fc-runtime.md) has two parts, and each part is a job with a place of its own:
 //   core   the ESP32's part (tick, 1 kHz): needs exact timing, so it runs on a microcontroller. At most one; unassigned
 //          leaves the motors idle.
-//   nav    the Pi's part (pi, 100 Hz), the flow camera, and the drone's end of the link: on a Linux computer.
+//   nav    the Pi's part (pi, 100 Hz), the flow camera, and the drone's end of the link: on a Linux computer. A drone without
+//          one has it on the ground, over the link (the simulator only: software.js).
+// The other jobs that have a place (the map, the floor map), what each needs and what goes along with which are in
+// defaults/jobs.json; js/jobs.js says where each may go, and Computers → Architecture shows and moves them.
 // In the simulator the ESP32's part runs as the ESP32's own C (runner/fc/rt_core.c, built into board.wasm), the Pi's
 // part as the Pi's (software.js runtimeStep). The simulator only supplies what the hardware would: the sensors'
 // readings, and the panel's knobs.
@@ -13,11 +16,10 @@
 // Linux computer, its loop rate, its typical draw at 5 V (watts; the Power settings take a board's own figure instead),
 // its pins and what it looks like.
 const BOARD_KINDS = typesTable('boardKinds');
-const TASKS = {
-  core: { label: 'Flight program', hz: 1000, mcuOnly: true, what: 'The program\'s fast part, at the board\'s loop rate: it reads the sensors and drives the motors and servos.' },
-  nav: { label: 'Pi program, camera and link', hz: 100, linuxOnly: true, what: 'The program\'s slow part (position, take-off, landing), the flow camera, and the drone\'s end of the link.' },
-};
-const taskFits = (t, kind) => !(TASKS[t].mcuOnly && !BOARD_KINDS[kind].mcu) && !(TASKS[t].linuxOnly && BOARD_KINDS[kind].mcu);
+// The jobs that have a place of their own: board.tasks and ground.tasks name them
+const TASKS = Object.fromEntries(LL_DEFAULTS.jobs.jobs.filter(j => j.needs && j.needs !== 'page').map(j => [j.id, { label: j.label, short: j.short, what: j.about, hz: j.hz, needs: j.needs, react: j.react, first: j.first, mcuOnly: j.needs === 'mcu', linuxOnly: j.needs !== 'mcu', ground: !!j.runs.ground }]));
+// Whether a kind of board can do it. depth: the depth of a picture has to come before the job is late (a board type's depthTime)
+const taskFits = (t, kind) => { const T = TASKS[t], K = BOARD_KINDS[kind]; return T.needs === 'mcu' ? !!K.mcu : !K.mcu && (T.needs !== 'depth' || K.depthTime > 0 && K.depthTime <= T.react); };
 const boardTaskHz = (b, task) => task === 'core' ? boardLoopHz(b.kind) : TASKS[task].hz;   // (the board's own loop rate: its type's)
 const BOARD_MAX = 4;
 
@@ -60,7 +62,7 @@ function fixComputers(C) {
   if (C.types && typeof typesAddDesign === 'function') typesAddDesign(C.types);   // (the types it brought: types.js)
   C.boards = C.boards.filter(b => BOARD_KINDS[b.kind] && !BOARD_KINDS[b.kind].groundOnly).slice(0, BOARD_MAX);
   const g = C.ground && BOARD_KINDS[C.ground.kind] && !BOARD_KINDS[C.ground.kind].mcu ? C.ground : { ...C.ground, kind: 'mac' };
-  const btns = fixCardButtons(g.buttons);
+  const btns = fixCardButtons(g.buttons), asked = Array.isArray(g.tasks) ? g.tasks : [];
   C.ground = { kind: g.kind, name: !g.name || g.name === 'Command module' ? 'Ground station' : String(g.name).slice(0, 24), ...(btns ? { buttons: btns } : {}) };
   if (!C.boards.some(b => BOARD_KINDS[b.kind].mcu)) { C.boards = C.boards.slice(0, BOARD_MAX - 1); C.boards.unshift({ id: 0, kind: 'esp32', name: 'Flight controller', tasks: [] }); }   // (room made for it)
   const ids = new Set(); let id = Math.max(Number.isInteger(C.nextBoardId) ? C.nextBoardId : 1, ...C.boards.map(b => Number.isInteger(b.id) ? b.id + 1 : 1));
@@ -71,21 +73,28 @@ function fixComputers(C) {
     delete b.runs; delete b.apps;
   }
   C.nextBoardId = Math.max(id, ...C.boards.map(b => b.id + 1));
-  for (const t of Object.keys(TASKS)) {
+  // each job in one place: where it is, else where it goes at first (first: 'ground'), else a board that can, else the ground
+  const down = [];
+  for (const [t, T] of Object.entries(TASKS)) {
     const on = C.boards.filter(b => b.tasks.includes(t)); for (const b of on.slice(1)) b.tasks = b.tasks.filter(x => x !== t);
-    if (!on.length && !(t === 'core' && C.unassignedCore)) { const b = C.boards.find(b => taskFits(t, b.kind)); if (b) b.tasks = Object.keys(TASKS).filter(x => x === t || b.tasks.includes(x)); }
+    if (on.length || t === 'core' && C.unassignedCore) continue;
+    const b = T.ground && (asked.includes(t) || T.first === 'ground') ? null : C.boards.find(b => taskFits(t, b.kind));
+    if (b) b.tasks = Object.keys(TASKS).filter(x => x === t || b.tasks.includes(x)); else if (T.ground) down.push(t);
   }
+  C.ground.tasks = down;
   if (C.boards.some(b => b.tasks.includes('core'))) delete C.unassignedCore;
   delete C.radio; C.links = fixLinks(C.links);   // (the links to the ground: link.js)
   return C;
 }
 const boardOf = task => computers().boards.find(b => b.tasks.includes(task)) || null;
+const onGround = (task, C = computers()) => !C.boards.some(b => b.tasks.includes(task)) && !!TASKS[task].ground;
 // Which board a part is wired to: motors, servos, the IMU, compass and barometer to the flight controller; the GPS and
 // the flow camera to the Pi.
 function wiredTo(c) { return hardwareOwner(computers(), c); }
-function setComputers(C, why) {
+// flies: false when nothing that flies the simulated drone changed (its flight goes on)
+function setComputers(C, why, flies = true) {
   cfg.computers = fixComputers(C); undoKey = 'computers:' + (why || '');
-  doReset(); save(); syncFlightUi();
+  if (flies) doReset(); save(); syncFlightUi();
 }
 
 /* ───────── the simulated flight controller ───────── */

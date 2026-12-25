@@ -11,7 +11,7 @@ args=parser.parse_args()
 # need it before anything else.
 defaults=root/'defaults'
 read=lambda f:json.loads((defaults/f).read_text())
-packed={'layouts':{k:read(f'layouts/{k}.json') for k in read('index.json')['layouts']},'hardware':read('hardware.json'),'settings':read('settings.json'),'site':read('site.json'),'viewButtons':read('view-buttons.json'),'daylight':read('daylight.json'),
+packed={'layouts':{k:read(f'layouts/{k}.json') for k in read('index.json')['layouts']},'hardware':read('hardware.json'),'settings':read('settings.json'),'site':read('site.json'),'viewButtons':read('view-buttons.json'),'daylight':read('daylight.json'),'jobs':read('jobs.json'),
         'maps':[{**m,'v':hashlib.sha256((defaults/f"maps/{m['id']}.liftlab-map.json").read_bytes()).hexdigest()[:10]} for m in read('index.json').get('maps',[])],
         'program':{k:v for k,v in read('programs/'+read('index.json')['design']+'.json').items() if k!='bench'},
         'types':{k:{i:read(f'types/{k}/{i}.json') for i in ids} for k,ids in read('types/index.json').items()}}

@@ -15,8 +15,8 @@ const floorMappingUI = (() => {
     const s=state;
     if (!s) return;
     const pi=s.host==='pi';
-    get('Host').value=s.host;
-    get('Host').disabled=!!(s.running || s.pending || s.busy);
+    get('Host').textContent=s.where;
+    get('Where').disabled=!!(s.running || s.pending || s.busy);
     get('Connect').hidden=pi;
     document.getElementById('setupMac').hidden=pi;
     document.getElementById('setupPi').hidden=!pi;
@@ -45,20 +45,21 @@ const floorMappingUI = (() => {
     s.running=false;
     clearTimeout(s.timer);
   }
+  // The computer that makes it: where the design has that job (jobs.js; Computers → Architecture)
+  const place=()=>{const at=typeof jobAt==='function'?jobAt('place'):'ground';return {host:at&&at!=='ground'?'pi':'mac',where:at?spotName(at):''};};
   function select(d) {
     if (state?.running) { pause(state); state.status='Paused when selection changed.'; }
     state=null;
     if (!d) return;
-    const host=d.navigationHost==='pi'?'pi':'mac';
+    const {host,where}=place();
     d.visualSessions ||= {};
     state=d.visualSessions[host] ||= {host,session:newSession(),walks:[],maps:[],status:'Refresh sources to check this computer.'};
+    state.where=where;
     sources();render();
   }
-  get('Host').onchange=e=>{
-    fleet.selected.navigationHost=e.target.value;
-    select(fleet.selected);
-    fleetSave();
-  };
+  get('Where').onclick=()=>archOpen({kind:'job',id:'place'});
+  // the design's computers changed: another one makes it now, or it has another name
+  function placed() { if (!state || !fleet.selected) return; const {host,where}=place(); if (host!==state.host) select(fleet.selected); else if (where!==state.where) { state.where=where; render(); } }
   async function request(s,op,extra={}) {
     const base=op==='list'||op==='start'?(s.host==='pi'?'http://127.0.0.1:8780':window.surveyCompanionOrigin()):s.base;
     if (!base) throw Error('Set the local server address in Room Survey.');
@@ -133,5 +134,5 @@ const floorMappingUI = (() => {
   get('Level').onchange=e=>{state.level=e.target.checked;};
   get('Walk').onchange=e=>{state.walk=e.target.value;};
   get('Map').onchange=e=>{state.map=e.target.value;};
-  return {select};
+  return {select,placed};
 })();

@@ -31,7 +31,7 @@ const BUILTIN_BOARD_MODELS = {
   'esp32c3-supermini': { label: 'ESP32-C3 SuperMini (16 pins)', kinds: ['c3'], layout: 'sides', top: 'USB end',
     hold: 'Components facing you (the chip and the BOOT/RESET buttons on top), the USB-C connector at the top.',
     cols: [['5V','GND','3V3','4=4','3=3','2=2','1=1','0=0'], ['5=5','6=6','7=7','8=8','9=9','10=10','RX=20','TX=21']] },
-  'pi-header40': { label: 'Raspberry Pi 40-pin header', kinds: ['pizero','pizero2','pi4'], layout: 'header', top: 'pin 1 end: the microSD card end on a Zero',
+  'pi-header40': { label: 'Raspberry Pi 40-pin header', kinds: ['pizero','pizero2','pi4','strong'], layout: 'header', top: 'pin 1 end: the microSD card end on a Zero',
     hold: 'Components facing you, the header on the right, the microSD card end up (a Pi 4: the end away from the USB ports). Pin 1 is the square pad; odd pins are on the inner row, even pins on the row along the board\'s edge.',
     rows: ['odd · inner row', 'even · edge row'],
     cols: [['3V3','SDA=2','SCL=3','GPIO4=4','GND','GPIO17=17','GPIO27=27','GPIO22=22','3V3','MOSI=10','MISO=9','SCLK=11','GND','ID_SD=0','GPIO5=5','GPIO6=6','GPIO13=13','GPIO19=19','GPIO26=26','GND'],

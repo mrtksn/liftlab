@@ -314,7 +314,8 @@ function sensorPinsTable(t) {
 }
 function boardTypeForm(t, common, size) {
   const out = [...common, tText('tlib-note', 'About it', () => t.note, v => { t.note = v; }, 120),
-    el('div', { class: 'subgrid' }, tNum('tlib-loop', 'Loop rate', () => t.loopHz || 1000, v => { t.loopHz = Math.round(v); }, 1, 'Hz', '1'), tNum('tlib-watts', 'Draw', () => t.watts ?? 0, v => { t.watts = v; }, 1, 'W')),
+    el('div', { class: 'subgrid' }, tNum('tlib-loop', 'Loop rate', () => t.loopHz || 1000, v => { t.loopHz = Math.round(v); }, 1, 'Hz', '1'), tNum('tlib-watts', 'Draw', () => t.watts ?? 0, v => { t.watts = v; }, 1, 'W'),
+      t.mcu ? null : tNum('tlib-depth', 'Depth of a picture', () => t.depthTime ?? 0, v => { if (v > 0) t.depthTime = v; else delete t.depthTime; }, 1, 's, 0: too slow')),
     el('div', { class: 'subgrid' }, tNum('tlib-bmass', 'Mass', () => (t.body || {}).mass ?? 0.01, v => { t.body.mass = v; }, 1000, 'g'),
       ...[0, 1, 2].map(i => tNum('tlib-bsize' + i, 'XYZ'[i], () => size[i], v => { t.body.size = size.slice(); t.body.size[i] = v; }, 1000, 'mm')))];
   const color = UI.input({ type: 'color', id: 'tlib-color', value: (t.body || {}).color || '#22303f' });

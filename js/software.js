@@ -230,8 +230,9 @@ function runtimeStep(dt, coreB) {
     // programs (they take a button's rise; on the drone a press is 150 ms of the IDE's knob frames: drone-link.js)
     const P = R.pi; for (const n of R.pulses) P.press.add(n);
     if (P.press.size) R.C.panel.knobs.forEach((k, i) => { if (k.kind === 'button' && P.press.has(k.name)) kv[i] = 1; });
-    if (piStep(R, kv, flow, F)) P.press.clear();
-    P.L.sets.forEach((x, i) => { kv[x.index] = P.out[i]; });
+    const stepped = piStep(R, kv, flow, F); if (stepped) P.press.clear();
+    const out = P.late ? piOverLink(P, R.t, stepped) : P.out;
+    P.L.sets.forEach((x, i) => { kv[x.index] = out[i]; });
   }
   R.pulses.clear();
   frIn(w, kv); w.rt_knobs(kv.length, R.t);
@@ -273,10 +274,13 @@ function piStep(R, kv, flow, F) {
   const P = R.pi, L = P.L;
   if (R.t + 1e-9 < P.next) return false;
   const dt = 1 / L.hz; P.next = (P.next || R.t) + dt; P.step++;
+  // (the design has this part on the ground, jobs.js: what it hears and what it says come over the link, as late as that is)
+  P.late = onGround('nav') ? groundLate() : 0; let tel = R.tel;
+  if (P.late) ({ tel, flow, F } = piHears(P, R, flow, F));
   if (P.stopped) return true;
   const fresh = flow && flow[0] !== P.flowT; if (flow) P.flowT = flow[0];
   const fl = flow ? [1, flow[1], flow[2], flow[9], flow[10], flow[6], flow[7], flow[8], R.t - flow[0], fresh ? 1 : 0] : new Array(10).fill(0);
-  const tel = R.tel, fg = tel ? tel[2] | 0 : 0, nOut = tel ? tel[9] | 0 : 0, nShow = tel ? tel[10] | 0 : 0;
+  const fg = tel ? tel[2] | 0 : 0, nOut = tel ? tel[9] | 0 : 0, nShow = tel ? tel[10] | 0 : 0;
   const fc = tel ? [0, fg & 1 ? 1 : 0, (fg & 4) && !(fg & 3) ? 1 : 0, ...Array.from(tel.slice(12, 18))] : [1e3, 0, 0, 0, 0, 0, 0, 0, 0];
   const show = R.C.panel.show.map((_, i) => tel && i < nShow ? tel[11 + 21 + nOut + i] : 0);
   // (then how fast the picture grows, as dfb_flow has it from the same two frames, the floor this page remembers: space.js, and what is around it by the live map: near.js)
@@ -301,6 +305,18 @@ function piStep(R, kv, flow, F) {
   if (res.panic && !P.panic) { P.panic = true; P.why = 'panic: the program asked'; R.w.rt_ctl(1, 1); }   // (the flight controller panics too: pi_rt.h)
   P.out = L.sets.map((x, i) => !P.panic && i < res.out.length ? Math.min(x.hi, Math.max(x.lo, res.out[i])) : x.safe);
   return true;
+}
+// Its part flown from the ground: what the drone said a link's delay ago, and what of its own has reached the drone by now
+function piHears(P, R, flow, F) {
+  const q = P.heard ||= [], by = R.t - P.late; q.push({ t: R.t, tel: R.tel, flow, F: F && { zoom: F.zoom } });
+  while (q.length > 1 && q[1].t <= by || q.length > 1000) q.shift();
+  return q[0].t <= by ? q[0] : { tel: null, flow: null, F: null };
+}
+function piOverLink(P, t, stepped) {
+  const q = P.due ||= []; P.got ||= P.L.sets.map(x => x.safe);
+  if (stepped && P.late < 60) q.push({ t: t + P.late, out: P.out });   // (no link at all: it never comes)
+  while (q.length && q[0].t <= t + 1e-9) P.got = q.shift().out;
+  return P.got;
 }
 // Its telemetry as dfb_pi has it (rt_core.h rt_tel): what it shows; of its s only the time
 function rtPiTel(R) {

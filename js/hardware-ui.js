@@ -93,15 +93,15 @@ function renderHardware() {
   for(const c of parts){
     const p=partWiring(c),owner=hardwareOwner(C,c),saved=C.wiring?.parts?.[c.id]||{};
     const update=patch=>editWiring(w=>{w.parts[c.id]={...w.parts[c.id],...patch};},c.id);
-    const task=c.type==='sensor'&&['fix','flow'].includes(c.kind)?'navigation':'flight control';
+    const task=TASKS[c.type==='sensor'&&(sensorTypeOf(c)||{}).board||'core'].short;
     const automatic=!Object.hasOwn(saved,'board');
     const tof=c.type==='sensor'&&c.kind==='tof';
     const boards=tof?C.boards.filter(b=>b===owner||tofBoardSupported(b)):C.boards;
-    const board=hardwareField('Board',hardwareSelect(c.name+' board','hw-board-'+c.id,[['auto','Automatic — '+task+' board'],['off','No board (off)'],...boards.map(b=>[b.id,b.name])],automatic?'auto':(saved.board??'off'),v=>{
+    const board=hardwareField('Board',hardwareSelect(c.name+' board','hw-board-'+c.id,[['auto','Automatic: with '+task],['off','No board (off)'],...boards.map(b=>[b.id,b.name])],automatic?'auto':(saved.board??'off'),v=>{
       if(v==='auto')editWiring(w=>{const q={...w.parts[c.id]};delete q.board;delete q.pin;w.parts[c.id]=q;},c.id);
       else update({board:v==='off'?null:Number(v),...(c.type==='sensor'?{}:{pin:-1})});
     }));
-    if(automatic)board.append(el('span',{class:'hint',text:(owner?'Currently uses '+owner.name+'.':'No board has the '+task+' task assigned.')+' Changes automatically when you move the '+task+' task to another board.'}));
+    if(automatic)board.append(el('span',{class:'hint',text:(owner?'Now on '+owner.name+'.':'No board does '+task+'.')+' It follows that job when you move it (Architecture).'}));
     if(c.type==='motor'||c.type==='joint'){
       const brushed=c.type==='motor'&&p.driver==='brushed';
       const bus=owner&&hardwareBus(C,owner),card=hardwareCard(c.name,c.type==='motor'?'Motor':'Servo',c.type==='motor'?(brushed?'Duty PWM · active-high MOSFET':'PWM ESC signal'):'PWM servo · 50 Hz',board);
@@ -161,7 +161,7 @@ function renderHardware() {
     if(custom&&owner)card.append(UI.button({class:'btn',type:'button',text:'Edit C driver for '+owner.name,onclick:()=>{openComputerView({kind:'board',id:owner.id});const d=$('#hw-editor-'+owner.id);if(d){d.open=true;HW_UI.open.add('driver'+owner.id);$('#hw-code-'+owner.id).focus();}}}));
     card.dataset.hwPart=c.id;sensors.append(card);
   }
-  const auxiliary=group('Power & radio','These connections belong to the board running the corresponding task. Settings are included when installing the design.');
+  const auxiliary=group('Power & radio','These connections belong to the board that does that job. Settings are included when installing the design.');
   if(core&&ESP_PROFILES[core.kind]){
     const bus=hardwareBus(C,core),battery=motorPack(C,cfg.comps)||cfg.comps.find(c=>c.battery);
     auxiliary.append(hardwareBoardCard(core,battery?.name?battery.name+' voltage':'Battery voltage','Voltage sensor','Analog ADC · resistor divider',el('p',{class:'hw-owner',text:'Board: '+core.name}),

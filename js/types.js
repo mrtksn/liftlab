@@ -57,7 +57,7 @@ function typesRebuild() {
   TYPES = typesMerged();
   for (const v of Object.values(TYPE_VIEWS)) for (const k of Object.keys(v)) delete v[k];
   for (const [id, t] of Object.entries(TYPES.boards)) {
-    TYPE_VIEWS.boardKinds[id] = { label: t.label, note: t.note || '', mcu: !!t.mcu, ...(t.groundOnly ? { groundOnly: true } : {}), ...(t.watts != null ? { watts: t.watts } : {}), loopHz: t.loopHz || 1000 };
+    TYPE_VIEWS.boardKinds[id] = { label: t.label, note: t.note || '', mcu: !!t.mcu, ...(t.groundOnly ? { groundOnly: true } : {}), ...(t.watts != null ? { watts: t.watts } : {}), ...(t.depthTime > 0 ? { depthTime: t.depthTime } : {}), loopHz: t.loopHz || 1000 };
     if (t.firmware && t.pins) {
       const f = t.firmware, p = t.pins;
       TYPE_VIEWS.espProfiles[id] = { chip: f.chip, chipName: f.chipName, label: t.label, imageId: f.imageId, boot: f.boot, outputs: f.outputs, rate: t.loopHz || 1000,
@@ -121,6 +121,7 @@ function typeErrors(what, t) {
     if (typeof t.mcu !== 'boolean') e.push('mcu: true for a microcontroller, false for a Linux computer');
     if (t.loopHz != null && !num(t.loopHz, 50, 8000)) e.push('loopHz: 50 to 8000');
     if (t.watts != null && !num(t.watts, 0, 50)) e.push('watts: 0 to 50');
+    if (t.depthTime != null && !num(t.depthTime, 0, 600)) e.push('depthTime: how long the depth of one picture takes it, 0 to 600 s');
     if (t.firmware) {
       const f = t.firmware, p = t.pins || {};
       if (!['esp32', 'esp32s3', 'esp32c3'].includes(f.chip)) e.push('firmware.chip: esp32, esp32s3 or esp32c3 (the chips LiftLab has firmware for)');
@@ -136,7 +137,7 @@ function typeErrors(what, t) {
     if (!SENSOR_QUANTITIES.includes(t.kind)) e.push('kind: what it measures, one of ' + SENSOR_QUANTITIES.join(', '));
     if (!num(t.mass, 0.0001, 1)) e.push('mass: 0.1 g to 1 kg');
     if (!['i2c', 'serial', 'camera', 'none'].includes(t.bus)) e.push('bus: i2c, serial, camera or none');
-    if (!['core', 'nav'].includes(t.board)) e.push('board: core or nav, the duty whose board it is wired to at first');
+    if (!['core', 'nav'].includes(t.board)) e.push('board: core or nav, the job whose board it is wired to at first');
     if (!t.params || typeof t.params !== 'object') e.push('params: its settings and their starting values');
     else if (!num(t.params.rate, 0.1, 10000)) e.push('params.rate: samples a second');
     if (!Array.isArray(t.fields)) e.push('fields: the settings its card shows');

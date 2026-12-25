@@ -20,13 +20,13 @@ function buildComputers() {
     UI.button({type:'button','data-comp-view':'wiring','aria-pressed':'false',text:'Wiring',title:'Every wire, from the pin it leaves to the part it reaches',onclick:()=>compFocus({kind:'wiring'})}));
   const inspect=UI.button({class:'btn tog',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching the flight',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
   pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},addBtn,viewSeg,el('span',{class:'comp-viewbar-end'},inspect,...(typeof upButton==='function'?[upButton()]:[])))),
+    section('computerArchSec','Architecture','',el('div',{class:'arch-panel',id:'archPanel'})),
     section('computerBoardsSec','Boards','',list('boardList')),
     section('computerPowerSec','Power','',list('computerPower')),
     section('computerSensorsSec','Sensors','',list('computerSensors')),
     section('computerElecSec','Other electronics','',list('computerElec')),
     section('computerWiringSec','Wiring','',list('computerWiring'),list('computerLinks'),list('computerRadio')),
-    section('computerOutputsSec','Motors & servos','',list('computerOutputs'),list('computerCargo')),
-    section('computerAssignmentsSec','Duties','',list('taskRows')));
+    section('computerOutputsSec','Motors & servos','',list('computerOutputs'),list('computerCargo')));
   COMP.detail=el('div',{class:'cdetail',id:'compDetail'},el('h3',{class:'sr-only',id:'compDetailTitle'}),el('div',{class:'computer-detail',id:'compDetailBody'}));
   pane.append(el('div',{id:'hardwareRows',hidden:true}));
   const detail=computerDialog('computerDlg','Computer details');pane.append(detail.dialog);
@@ -55,7 +55,7 @@ function renderComputers1(full) {
     }finally{COMP.rendering=false;}
   }
 }
-// The list: a row per thing (a board, a power source, a sensor, another electronic part, a wire run, a duty), like
+// The list: a row per thing (a board, a power source, a sensor, another electronic part, a wire run), like
 // Airframe's parts. Opening a row opens its settings under it and turns the 3D view to it (bench3d.js).
 const viewKey=v=>v?v.kind+':'+(v.id??''):'';
 const sameView=(a,b)=>viewKey(a)===viewKey(b);
@@ -67,10 +67,11 @@ function crow(view,attrs,tag,tagCls,name,sum,flag){
 }
 const gramsOf=c=>c&&c.mass!=null?(c.mass<0.0095?(c.mass*1000).toFixed(1):Math.round(c.mass*1000))+' g':'';
 function renderComputerList(C){
+  if(typeof archSync==='function')archSync(C);   // (architecture-ui.js)
   const comps=cfg.comps,count=(id,n)=>setText($('#'+id+'Count'),n?String(n):'');
   // boards
-  const boards=C.boards.map(b=>{const K=BOARD_KINDS[b.kind],body=boardBodyOf(b),duty=b.tasks.map(t=>TASKS[t].label).join(', ');
-    return crow({kind:'board',id:b.id},{'data-board':b.id},K.mcu?'MCU':'Linux','tag-board',b.name,[K.label,duty||'no duties',body?gramsOf(body):'not on the airframe'].filter(Boolean).join(' · '),body?'':'virtual');});
+  const boards=C.boards.map(b=>{const K=BOARD_KINDS[b.kind],body=boardBodyOf(b),does=b.tasks.map(t=>TASKS[t].short).join(', ');
+    return crow({kind:'board',id:b.id},{'data-board':b.id},K.mcu?'MCU':'Linux','tag-board',b.name,[K.label,does||'nothing to do',body?gramsOf(body):'not on the airframe'].filter(Boolean).join(' · '),body?'':'virtual');});
   boards.push(crow({kind:'board',id:'ground'},{'data-board':'ground'},'Ground','tag-ground',C.ground.name,BOARD_KINDS[C.ground.kind].label+' · this end of the links'));
   $('#boardList').replaceChildren(...boards);count('computerBoardsSec',C.boards.length+1);
   // power
@@ -104,8 +105,6 @@ function renderComputerList(C){
   }
   $('#computerRadio').replaceChildren(crow({kind:'radio'},{'data-radio':'primary'},'Links','tag-wire','Links to the ground',linksOn(C).map(l=>LINK_KINDS[l.kind].label).join(', ')||'none on',boardOf('nav')&&linksOn(C).length?'':'empty'));
   count('computerWiringSec',wires.length);const outs=comps.filter(c=>['motor','joint','latch'].includes(c.type)).length;count('computerOutputsSec',outs);$('#computerOutputsSec').hidden=!outs;
-  // duties
-  $('#taskRows').replaceChildren(...Object.entries(TASKS).map(([id,T])=>{const b=boardOf(id);return crow({kind:'task',id},{'data-task':id},'Duty','tag-duty',T.label,b?b.name+' · '+boardTaskHz(b,id)+' Hz':'not assigned',b?'':'empty');}));
   // the open row's settings, under it
   const card=COMP.focus&&$('#paneForm').querySelector('[data-ckey="'+CSS.escape(viewKey(COMP.focus))+'"]');
   if(card)card.append(COMP.detail);else{COMP.detail.remove();if(COMP.focus&&!['addpower'].includes(COMP.focus.kind)&&!COMP.rendering)COMP.focus=null;}
@@ -155,13 +154,6 @@ function nameInput(value,label,id,onName){
 // several (a board's own settings) each fold under their title, closed until opened.
 function cardFolds(nodes,key,drop=''){return nodes.map(n=>{if(n.tagName==='DETAILS'){n.classList.add('dsub');const s=n.querySelector(':scope>summary');if(s&&drop)s.textContent=s.textContent.replace(drop+' · ','').replace(/^./,ch=>ch.toUpperCase());return n;}if(!n.classList||!n.classList.contains('hw-device'))return n;const t=n.querySelector(':scope>.hw-device-title'),title=t?[...t.children].map(x=>x.textContent).filter(x=>x&&x!==drop).join(' · '):'Settings',k='d:'+key+':'+title;return UI.details({class:'dsub',title,open:HW_UI.open.has(k),onToggle:o=>{o?HW_UI.open.add(k):HW_UI.open.delete(k);}},n);});}
 function mounted(selector){const tmp=el('div',{});mountHardware(tmp,selector);return [...tmp.children];}
-// One choice of board, as a list of buttons (the duties, the radio): the one in use pressed, Not assigned last.
-function choiceList(current,boards,apply,none='Not assigned'){
-  const list=el('div',{class:'choice-list',role:'group'});
-  for(const b of boards)list.append(UI.button({class:'choice ui-option','aria-pressed':String(current?.id===b.id),'data-assign-board':b.id,onclick:()=>{if(current?.id!==b.id)apply(b.id);}},el('b',{text:b.name}),el('span',{text:BOARD_KINDS[b.kind].label})));
-  if(none)list.append(UI.button({class:'choice ui-option','aria-pressed':String(!current),'data-remove-assignment':'',onclick:()=>{if(current)apply(null);}},el('b',{text:none}),el('span',{text:'nothing runs it'})));
-  return boards.length?list:el('div',{},list,el('p',{class:'hint',text:'No board can run it yet: add one with + Add.'}));
-}
 // Wires as rows: a colour for what it carries, where it goes; hover picks it out in the view, a click opens Board view.
 function wireRows(wires){
   return wires.map(w=>{
@@ -350,17 +342,19 @@ function openComputerView(view){
   if(view.kind!=='addpower'){compFocus(view);return;}   // (everything else opens in the list, with the 3D view on it)
   const dlg=$('#computerDlg');
   if(!dlg.open){
-    const active=document.activeElement,card=active.closest('[data-board],[data-task],[data-device],[data-radio],[data-power],[data-link]');
-    const key=card&&['board','task','device','radio','power','link'].find(k=>Object.hasOwn(card.dataset,k));
+    const active=document.activeElement,card=active.closest('[data-board],[data-device],[data-radio],[data-power],[data-link]');
+    const key=card&&['board','device','radio','power','link'].find(k=>Object.hasOwn(card.dataset,k));
     COMP.returnFocus=key?'#paneForm [data-'+key+'="'+CSS.escape(card.dataset[key])+'"]':active.id?'#'+CSS.escape(active.id):null;
   }
   COMP.view=view;COMP.confirm=null;if(!dlg.open)dlg.showModal();renderHardware();renderComputerDetail();dlg.scrollTop=0;
 }
-const eligibleTaskBoards=task=>computers().boards.filter(b=>taskFits(task,b.kind));
-function assignDuty(task,id){
-  const C=JSON.parse(JSON.stringify(computers()));for(const b of C.boards)b.tasks=b.tasks.filter(t=>t!==task);
-  if(id!=null){const b=C.boards.find(b=>b.id===id);if(!b||!eligibleTaskBoards(task).some(x=>x.id===id))return;b.tasks.push(task);}
-  if(task==='core')C.unassignedCore=id==null;setComputers(C,'task');
+// Why a board can't be taken off ('': it can), and taking it off
+const boardStays=(C,b)=>C.boards.length<2?'Keep at least one onboard board.':BOARD_KINDS[b.kind].mcu&&C.boards.filter(x=>BOARD_KINDS[x.kind].mcu).length===1?'Add another microcontroller before deleting the last one.':'';
+function boardRemove(id){
+  const D=JSON.parse(JSON.stringify(computers())),b=D.boards.find(x=>x.id===id);if(!b||boardStays(D,b))return;
+  D.boards=D.boards.filter(x=>x!==b);if(b.tasks.includes('core'))D.unassignedCore=true;
+  if(D.wiring){delete D.wiring.boards?.[id];for(const p of Object.values(D.wiring.parts||{}))if(p.board===id){p.board=null;p.pin=-1;}}
+  setComputers(D,'remove');
 }
 function mountHardware(box,selector){for(const n of [...$('#hardwareRows').querySelectorAll(selector)])box.append(n);}
 function renderComputerDetail(){
@@ -393,18 +387,6 @@ function renderDetailInto(view,box,setTitle,close){
     mountHardware(box,'#hardwareReport');   // (the checks first: problems lead, as everywhere)
     put(box,dsec('Every wire',el('p',{class:'hint',text:'Select a wire to see both ends and edit its GPIO. Green pins are available.'}),wireList(C)));
     put(box,dfold('overview','Board diagrams & the full connection list',renderWiringOverview(C)));return;
-  }
-  if(view.kind==='task'){
-    const t=view.id,T=TASKS[t],b=boardOf(t);
-    detTitle(T.label);
-    put(box,dlead(T.what),dfacts(b&&['Rate',boardTaskHz(b,t)+' Hz']),
-      dsec('Runs on',choiceList(b,eligibleTaskBoards(t),id=>assignDuty(t,id),t==='core'?'Not assigned':'')));
-    if(t==='nav') put(box,dsec('Camera localization',el('button',{class:'btn',text:'Choose Mac or Pi in Navigation',onclick:()=>{
-      box.closest('dialog')?.close();
-      UI_PANELS.select('navigation');
-      document.getElementById('navCamera').click();
-    }})));
-    return;
   }
   if(view.kind==='radio'){
     const b=boardOf('nav'),P=b&&boardWiringPlan(b),names=groundLinks(C).map(l=>LINK_KINDS[l.kind].label),mine=m=>names.some(n=>m.includes(n));
@@ -450,8 +432,9 @@ function renderDetailInto(view,box,setTitle,close){
   const ground=view.id==='ground',b=ground?C.ground:C.boards.find(b=>b.id===view.id);if(!b){detClose();return;}
   const K=BOARD_KINDS[b.kind],body=!ground&&boardBodyOf(b);detTitle(b.name);
   put(box,ground?null:planIssues(b),
-    dfacts(['Chip',K.label],!ground&&['Runs',b.tasks.map(t=>TASKS[t].label).join(', ')||'nothing'],!ground&&['On the airframe',body?gramsOf(body):'no',body?'':'muted']),
-    dactions(UI.button({class:'btn sm primary',id:ground?'ginst':'binst-'+b.id,text:ground?'ESP32 radio…':'Install…',onclick:()=>openInstall(ground?'radio':b)})),
+    dfacts(['Chip',K.label],['Does',(ground?C.ground.tasks||[]:b.tasks).map(t=>TASKS[t].short).join(', ')||'nothing'],!ground&&['On the airframe',body?gramsOf(body):'no',body?'':'muted']),
+    dactions(UI.button({class:'btn sm primary',id:ground?'ginst':'binst-'+b.id,text:ground?'ESP32 radio…':'Install…',onclick:()=>openInstall(ground?'radio':b)}),
+      UI.button({class:'btn sm',text:'Its jobs…',title:'Which computer does which job',onclick:()=>archOpen({kind:'spot',id:ground?'ground':b.id})})),
     dsec('Board',hardwareField('Name',nameInput(b.name,'Board name',ground?'gname':'bname-'+b.id,v=>renameComputer(D=>{const x=ground?D.ground:D.boards.find(x=>x.id===b.id);if(x)x.name=(v||K.label).slice(0,24);}))),
       hardwareField('Computer',hardwareSelect('Board kind',ground?'gkind':'bkind-'+b.id,Object.entries(BOARD_KINDS).filter(([,K])=>ground?!K.mcu:!K.groundOnly).map(([id,K])=>[id,K.label]),b.kind,v=>{const D=JSON.parse(JSON.stringify(computers()));(ground?D.ground:D.boards.find(x=>x.id===b.id)).kind=v;setComputers(D,'kind');})),
       el('p',{class:'hint',text:K.note.charAt(0).toUpperCase()+K.note.slice(1)+'.'})));
@@ -470,13 +453,10 @@ function renderDetailInto(view,box,setTitle,close){
   put(box,moreF(dsec('Power',boardSupplyFields(C,b),el('p',{class:'hint',text:'Below 5 V (a 1S pack) a boost converter steps it up, above it a regulator (BEC) steps it down. Draw: what it takes at 5 V; the defaults are typical, put your own measurement in.'}))),
     boardBodySection(b));
   if(typeof boardModelSection==='function'&&(ESP_PROFILES[b.kind]||boardLinux(b.kind)))put(box,moreF(dfold('pinout'+b.id,'Pinout & board model',boardModelSection(C,b,editWiring))));
-  const only=K.mcu&&C.boards.filter(x=>BOARD_KINDS[x.kind].mcu).length===1;
-  const blocked=C.boards.length<2?'Keep at least one onboard board.':only?'Add another microcontroller before deleting the last one.':'';
+  const blocked=boardStays(C,b);
   const danger=ddanger(UI.button({class:'btn sm danger',id:'bdel-'+b.id,text:'Delete board',disabled:blocked?'disabled':null,title:blocked,onclick:()=>{COMP.confirm=b.id;renderHardware();renderComputerDetail();}}),blocked?el('span',{class:'hint',text:blocked}):null);
-  if(COMP.confirm===b.id)danger.append(el('div',{class:'computer-confirm ui-notice',role:'alert'},el('p',{text:'Delete “'+b.name+'”? Its duties and device connections go with it.'}),UI.button({class:'btn sm',text:'Cancel',onclick:()=>{COMP.confirm=null;renderHardware();renderComputerDetail();}}),UI.button({class:'btn sm danger',id:'boardDeleteConfirm',text:'Delete board',onclick:()=>{
-    const D=JSON.parse(JSON.stringify(computers()));D.boards=D.boards.filter(x=>x.id!==b.id);if(b.tasks.includes('core'))D.unassignedCore=true;
-    if(D.wiring){delete D.wiring.boards?.[b.id];for(const p of Object.values(D.wiring.parts||{}))if(p.board===b.id){p.board=null;p.pin=-1;}}
-    COMP.focus=null;setComputers(D,'remove');benchFocus(null);
+  if(COMP.confirm===b.id)danger.append(el('div',{class:'computer-confirm ui-notice',role:'alert'},el('p',{text:'Delete “'+b.name+'”? Its jobs go to another computer that can do them, its wires are taken off.'}),UI.button({class:'btn sm',text:'Cancel',onclick:()=>{COMP.confirm=null;renderHardware();renderComputerDetail();}}),UI.button({class:'btn sm danger',id:'boardDeleteConfirm',text:'Delete board',onclick:()=>{
+    COMP.focus=null;boardRemove(b.id);benchFocus(null);
   }})));
   put(box,danger);
 }
