@@ -521,8 +521,6 @@ function renderMass() {
   syncKv($('#massKv'), rows);
   if (typeof renderBattSmall === 'function') renderBattSmall();
 }
-// Phones: the header is one line (play/pause, the airframe, share) until ⋯ opens the rest.
-$('#hdrMore').addEventListener('click', () => { const o = $('#topBar').classList.toggle('open'); $('#hdrMore').setAttribute('aria-expanded', String(o)); });
 $('#tileCode').addEventListener('click', () => UI_PANELS.select('tuning'));
 $('#tileBatt').addEventListener('click', fvOpenPower);
 // The launch banner: what the simulated drone waits for, or why it can't fly; connected, the real drone's (drone-arm.js).
@@ -687,19 +685,13 @@ function buildSp() {
 }
 
 /* ───────── header ───────── */
-// Start from a layout or one of your saved designs: a menu, so nothing loads until you pick one.
-const presetMenu = menuButton({ text: 'Layouts', key: 'presetMenu', align: 'left', title: 'Start from a layout (Blank is a bare frame) or one of your saved designs',
-  items: () => [...Object.entries(PRESETS).map(([k, p]) => ({ value: 'p:' + k, label: p.label, group: 'Layouts', hint: p.blank ? 'opens the editor' : null, cur: typeof designs !== 'undefined' && !designs.name && designs.preset === k })),
-    ...(typeof designs !== 'undefined' ? designs.list : []).map(d => ({ value: 'd:' + d.id, label: d.name || 'Untitled design', group: 'My designs', cur: d.id === designs.cur })),
-    { value: 'x:paste', label: 'Open a shared design…', group: 'Shared with you', hint: 'paste a link or a code' }],
-  onPick: v => {
-    if (v === 'x:paste') { openShare(true); return; }
-    if (v.startsWith('d:')) { const d = designs.list.find(x => x.id === v.slice(2)); if (d) fleetCreate('quadx',{design:d.design,name:d.name,designName:d.name,designId:d.id}); }
-    else { const k = v.slice(2); if (PRESETS[k]) fleetCreate(k); }
-  } });
-$('#presetSlot').replaceWith(presetMenu.node); presetMenu.node.id = 'presetSlot';
-function loadPreset(key) { const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery(); openSet.clear();
-  cfg.computers = fixComputers(PRESETS[key].computers ? PRESETS[key].computers() : defaultComputers());   // (part of the design)
+// A layout in the drone's place: its airframe, battery and computers (part of the design)
+function presetInto(key) {
+  const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery();
+  cfg.computers = fixComputers(PRESETS[key].computers ? PRESETS[key].computers() : defaultComputers());
+}
+function loadPreset(key) {
+  presetInto(key); openSet.clear();
   cfg.software = designProgram(); delete cfg.speeds;
   syncFlightUi();
   designLoaded(null, ''); designs.preset = key; afterLoad();

@@ -1,5 +1,6 @@
 'use strict';
-// The 3D pictures in the Object library: a card's (object-library.js) and the settings' (object-settings.js).
+// The 3D pictures in the Object library: a card's (object-library.js) and the settings' (object-settings.js); and the
+// Drones window's (drone-gallery.js).
 //
 // One renderer of their own draws them all, one after the other, and each picture is copied to its own canvas: a page
 // may hold only a few WebGL contexts, and a library any number of objects. It is made when the library opens and goes,
@@ -11,7 +12,8 @@ const objectGl = { renderer: null, stages: new Set(), raf: 0, mats: null };
 
 const objectTone = name => new THREE.Color(tok(name));   // the theme's own, whatever the sky over the map
 const OBJECT_TONES = { plain: '--day-bldg-3', fade: '--day-bldg-3', drone: '--frame', prop: '--thrust', nose: '--ax-x', solid: '--mark', wire: '--mark', box: '--mark', cog: '--grav', point: '--mark',
-  near: '--ink', nearEdge: '--muted', axisX: '--ax-x', axisY: '--ax-y' };
+  near: '--ink', nearEdge: '--muted', axisX: '--ax-x', axisY: '--ax-y',
+  ownFrame: '--frame', ownProp: '--thrust', ownMass: '--mass', ownSensor: '--sensor', ownCable: '--cable', ownCargo: '--cargo', ownWing: '--wing' };
 function objectMats() {
   if (objectGl.mats) return objectGl.mats;
   const see = { transparent: true, depthWrite: false }, top = { depthTest: false, transparent: true };
@@ -27,6 +29,9 @@ function objectMats() {
     near: new THREE.MeshBasicMaterial({ opacity: 0.07, ...see }),
     nearEdge: new THREE.LineBasicMaterial({ opacity: 0.4, ...see }),
     axisX: new THREE.LineBasicMaterial(), axisY: new THREE.LineBasicMaterial(),
+    ownFrame: new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.2 }), ownProp: new THREE.MeshBasicMaterial({ opacity: 0.25, side: THREE.DoubleSide, ...see }),   // (as in the view: view3d.js buildMaterials)
+    ownMass: new THREE.MeshStandardMaterial({ roughness: 0.7 }), ownSensor: new THREE.MeshStandardMaterial({ roughness: 0.5 }), ownCable: new THREE.MeshStandardMaterial({ roughness: 0.5 }),
+    ownCargo: new THREE.MeshStandardMaterial({ roughness: 0.8 }), ownWing: new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.1 }),
   };
   objectTones(); return m;
 }
@@ -172,22 +177,34 @@ class ObjectStage {
 }
 
 /* ───────── what stands round it in the settings ───────── */
-// The airframe at rest in its body axes, in one quiet colour, without the part being edited. Its own copy: the drone in the view may be flying.
-function objectDroneFigure(except = null) {
-  const m = objectMats(), g = new THREE.Group(), comps = cfg.comps.filter(c => c.id !== except), plain = comps.filter(c => !c.model);
-  const tone = o => { o.traverse(x => { if (x.isMesh) x.material = x.material === mats.prop ? m.prop : m.drone; }); return o; };
-  const hub = frameDims(), body = new THREE.Mesh(frameWing() ? airfoilGeo(...hub) : new THREE.BoxGeometry(...hub), m.drone);
+// The airframe at rest in its body axes: in one quiet colour, without the part being edited (except), or in the view's
+// colours (own: the Drones window, drone-gallery.js). Its own copy: the drone in the view may be flying.
+const OBJECT_OWN = { prop: 'ownProp', mass: 'ownMass', servo: 'ownMass', sensor: 'ownSensor', payload: 'ownCable', cargo: 'ownCargo', wing: 'ownWing' };   // (a part's material in the view → its one here; the rest are the frame's)
+function objectDroneFigure(except = null, own = false) {
+  const m = objectMats(), g = new THREE.Group(), comps = cfg.comps.filter(c => c.id !== except), frame = own ? m.ownFrame : m.drone;
+  const paint = new Map(own ? Object.entries(OBJECT_OWN).map(([k, to]) => [mats[k], m[to]]) : [[mats.prop, m.prop]]);
+  const tone = o => { o.traverse(x => { if (x.isMesh) x.material = paint.get(x.material) || frame; }); return o; };
+  const low = c => add(c.pos, [0, 0, -c.length]);   // (where a load hangs on its cable)
+  const plain = comps.filter(c => !c.model).map(c => !own ? c : c.type === 'hang' ? { ...c, pos: low(c) } : c.cargo ? c : { ...c, origin: 0 });   // (looseGroup takes what has no origin for cargo)
+  const hub = frameDims(), body = new THREE.Mesh(frameWing() ? airfoilGeo(...hub) : new THREE.BoxGeometry(...hub), own && frameWing() ? m.ownWing : frame);
   body.setRotationFromMatrix(m4of(frameRot())); g.add(body, tone(looseGroup({ parts: plain })));
+  const put = (c, o) => { const part = new THREE.Group(); part.position.set(...c.pos); part.setRotationFromMatrix(m4of(massRot(c))); part.add(o); g.add(part); g.userData.draw?.(); };
   for (const c of comps) {
-    const arm = rod(partMountOrigin(c), c.pos, 0.007, m.drone); if (arm) g.add(arm);
-    if (c.model) partModelBase(c).then(base => {   // (another imported part: its shape, in the same colour)
+    const arm = rod(partMountOrigin(c), c.pos, 0.007, frame); if (arm) g.add(arm);
+    const cable = own && c.type === 'hang' && rod(c.pos, low(c), 0.002, m.ownCable); if (cable) g.add(cable);
+    if (c.model) partModelBase(c).then(base => {   // (an imported part: its shape in the same colour, or as it is)
       if (!g.parent) return;
-      const part = new THREE.Group(); part.position.set(...c.pos); part.setRotationFromMatrix(m4of(massRot(c)));
-      const copy = partCloneModel(base); copy.scale.setScalar(c.model.scale); copy.traverse(x => { if (x.isMesh) x.material = m.drone; }); part.add(copy); g.add(part); g.userData.draw?.();
-    }).catch(() => {});
+      const copy = partCloneModel(base); copy.scale.setScalar(c.model.scale);
+      copy.traverse(x => { if (x.isMesh) x.material = own ? objectOwnMat(x.material) : m.drone; }); put(c, copy);
+    }).catch(() => { if (own && g.parent) put(c, new THREE.Mesh(new THREE.BoxGeometry(...c.size), m.ownMass)); });   // (its file is gone: its size)
   }
-  const nose = rod([hub[0] / 2, 0, 0], [hub[0] / 2 + 0.045, 0, 0], 0.006, m.nose); if (nose) g.add(nose);   // (the front, red as in the view)
+  const nose = rod([hub[0] / 2, 0, 0], [hub[0] / 2 + 0.045, 0, 0], 0.006, m.nose); if (nose) g.add(g.userData.nose = nose);   // (the front, red as in the view)
   return g;
+}
+// An imported model's material for a picture: a copy, so the view's daylight on the model there stays out of it.
+function objectOwnMat(mat) {
+  if (Array.isArray(mat)) return mat.map(objectOwnMat);
+  const m = objectMats(); return mat === worldObjMats.plain ? m.plain : mat === worldObjMats.fade ? m.fade : mat.clone();
 }
 // The solids of the map round a place, seen through, and the ground's grid: { group, step } (step: the grid's squares, in metres).
 const OBJECT_NEAR_BOXES = 400, OBJECT_NEAR_EDGES = 4000;   // (the most boxes drawn; the most triangles an object has its edges drawn for)

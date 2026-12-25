@@ -14,7 +14,6 @@
 }
 @media (max-width:760px){
   .bar{gap:var(--space-10) var(--space-16)}
-  .hgroup{border-left:0;padding-inline:0}
 }
 @media (max-width:480px){
   .brand h1{font-size:var(--text-heading)}

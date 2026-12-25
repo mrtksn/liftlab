@@ -126,7 +126,7 @@ try{
  await page.locator('#viewSim').click();assert(await page.evaluate(id=>fleet.selected?.id===id&&!editMode&&!wedit.on,ids[1]),'The drone was not selected again');
  await page.evaluate(()=>{fleetSelect(fleet.drones[0].id);setEditMode(true);const selected=fleet.selected,paused=running;fleetResetAll();if(fleet.selected!==selected||!editMode||running!==paused)throw Error('Fleet reset changed Edit state');setEditMode(false);running=false;fleetSelect(null);});
  const shared=await page.evaluate(async()=>{fleetSelect(fleet.drones[0].id);const code=await designCode('Shared craft');fleetSelect(null);return code;});const unchanged=await page.evaluate(()=>fleet.drones.map(d=>JSON.stringify(d.state.cfg)));
- await page.locator('#presetSlot .mb-btn').click();await page.getByRole('menuitem',{name:/Open a shared design/}).click();await page.locator('#shareIn').fill(shared);await page.locator('#shareOpen').click();await page.waitForFunction(()=>fleet.drones.length===3&&fleet.selected?.name==='Shared craft');assert.deepStrictEqual(await page.evaluate(()=>fleet.drones.slice(0,2).map(d=>JSON.stringify(d.state.cfg))),unchanged,'Shared design replaced a retained drone');await page.evaluate(()=>{fleetRemove();fleetSelect(null);});
+ await page.locator('#droneAdd').click();await page.locator('#droneShared').click();await page.locator('#shareIn').fill(shared);await page.locator('#shareOpen').click();await page.waitForFunction(()=>fleet.drones.length===3&&fleet.selected?.name==='Shared craft');assert.deepStrictEqual(await page.evaluate(()=>fleet.drones.slice(0,2).map(d=>JSON.stringify(d.state.cfg))),unchanged,'Shared design replaced a retained drone');await page.evaluate(()=>{fleetRemove();fleetSelect(null);});
  console.log('World/dropdown/empty clicks, hover/cursor, orbit/pinch/cancel, camera, hidden controls and environment ownership');
  // Web Audio uses actual node graphs; each drone has duplicate part IDs but independent voices/events.
  await page.locator('#tSound').click();
@@ -168,7 +168,7 @@ try{
  }
  await page.setViewportSize({width:1600,height:1000});await page.waitForTimeout(200);
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-desktop.png'});
- await page.locator('#viewSim').click();await page.locator('#presetSlot .mb-btn').click();await page.getByRole('menuitem',{name:/Blank/}).click();
+ await page.locator('#viewSim').click();await page.locator('#droneAdd').click();await page.locator('[data-drone-add="p:blank"]').click();
  assert(await page.evaluate(()=>fleet.selected&&fleet.drones.length===3&&editMode&&!$('#airframe').hidden&&$('#worldSide').hidden),'Add from world failed');
  const fixtures=await browser.newPage();await fixtures.goto('http://127.0.0.1:'+server.address().port+'/tools/test_ui_components.html');await fixtures.waitForFunction(()=>document.getElementById('testResults').textContent.includes('PASSED'));assert(await fixtures.evaluate(()=>!document.getElementById('testResults').textContent.includes('FAIL')),'UI component fixtures failed');await fixtures.close();
  assert.deepStrictEqual(errors,[]);console.log('World reload, physics/WASM, the Map editor open again, add with no drone selected and phone themes; no page errors');

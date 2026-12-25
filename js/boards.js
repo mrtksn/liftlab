@@ -34,7 +34,7 @@ const defaultComputers = () => ({ boards: [
   { id: 2, kind: 'pizero', name: 'Pi Zero', tasks: ['nav'] },
 ], ground: { kind: 'mac', name: 'Ground station' } });
 function computers() {
-  if (!cfg.computers || !Array.isArray(cfg.computers.boards) || !cfg.computers.boards.length) cfg.computers = defaultComputers();
+  if (!cfg.computers || !Array.isArray(cfg.computers.boards) || !cfg.computers.boards.length) cfg.computers = fixComputers();   // (as an opened design's: saved and opened again it is the same)
   return cfg.computers;
 }
 // The drone card's buttons (drone-card.js), the ground station's: what each does (act), its label (and its label while

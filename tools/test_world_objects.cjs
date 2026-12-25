@@ -37,7 +37,7 @@ try{
  await page.waitForFunction(()=>fleet.ready && brt.ready);
  await page.evaluate(()=>{applyTerrain('open',1);running=true;renderRun();});
  await page.locator('#viewWorld').click();await page.waitForTimeout(150);
- assert(await page.evaluate(()=>wedit.on&&!running&&!$('#worldEditBar').hidden&&$('#terrainSel').offsetParent===null&&$('#mapList').offsetParent!==null&&!$('#worldSide').hidden&&!$('#worldObject').hidden),'Map editor did not pause with its panels and the maps in the top bar');
+ assert(await page.evaluate(()=>wedit.on&&!running&&!$('#worldEditBar').hidden&&!$('#terrainSel').checkVisibility({visibilityProperty:true})&&$('#mapList').offsetParent!==null&&!$('#worldSide').hidden&&!$('#worldObject').hidden),'Map editor did not pause with its panels and the maps in the top bar');
 
  // A Y-up GLB stands up: its 3 m along Y becomes its height.
  await page.evaluate(()=>{cam.target.set(4,0,0);});

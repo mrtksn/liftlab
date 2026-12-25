@@ -144,15 +144,18 @@ async function saveDesign(asNew = false) {
   designNote(same ? `Updated “${name}”.` : `Saved “${name}”.`);
   renderDesigns(); save(); return true;
 }
+// Its airframe, battery and computers in the drone's place, as copies: nothing else hears of it (drone-gallery.js draws with it)
+function designInto(d) {
+  cfg.frame.mass = +d.frame || 0.45; setFrameShape(d.frameShape);
+  cfg.comps = migrateComps(JSON.parse(JSON.stringify(d.comps)));
+  cfg.battery = { ...defaultBattery(), ...(d.battery || {}) };
+  if (d.computers) cfg.computers = fixComputers(d.computers);   // (a design saved before boards keeps the ones you have)
+}
 function applyDesign(d) {
   for (const c of d.comps) validatePartGeometry(c);
   if (d.frameShape) validatePartGeometry(d.frameShape);
   partAssetsRestore(d);
-  cfg.frame.mass = +d.frame || 0.45; setFrameShape(d.frameShape);
-  cfg.comps = migrateComps(JSON.parse(JSON.stringify(d.comps)));
-  cfg.battery = { ...defaultBattery(), ...(d.battery || {}) };
-  flightRestoreEnvironment(d.environment);
-  if (d.computers) cfg.computers = fixComputers(d.computers);   // (a design saved before boards keeps the ones you have)
+  designInto(d); flightRestoreEnvironment(d.environment);
   cfg.speeds = pilotSpeedsFix(d.speeds) || undefined;   // its flying speeds, where they aren't LiftLab's (pilot.js)
   if (typeof syncFlightUi === 'function') setTimeout(syncFlightUi);
   uid = Math.max(uid, ...cfg.comps.map(c => c.id + 1));
@@ -258,19 +261,7 @@ function renderDesignState() {
   if (designs.pendingClean) { designs.pendingClean = false; designs.savedSnap = designs.cur ? designSnap() : null; designs.baseSnap = designSnap(); }
   const dirty = !designs.cur || designs.savedSnap !== designSnap();
   st.textContent = designs.cur ? (dirty ? 'unsaved changes' : 'saved') : '';
-  syncAirLabel();
-}
-// The Airframe button in the header says what's on screen: the saved design's name, or the layout it started from,
-// with * once it's changed. Share works for anything but a layout as it comes (there's nothing to share there).
-function syncAirLabel() {
-  const P = designs.preset && PRESETS[designs.preset], changed = designChanged();
-  const sh = document.getElementById('designShare'); if (sh) { const off = !!P && !designs.name && !changed; sh.disabled = off; sh.title = off ? 'A layout as it comes: change it or open a design to share it (or open a shared one from the Layouts menu)' : 'Share this design with a link'; }
-  if (typeof fleet !== 'undefined' && fleet.ready) {
-    const b = document.querySelector('#presetSlot .mb-btn'); if (b) { setText(b.querySelector('span'),'Add drone…'); b.title='Add an airframe or saved design to the map'; b.setAttribute('aria-label','Add drone'); }
-    fleetRenderSelector(); return;
-  }
-  const base = designs.name || (P ? P.label.replace(/\s*\(.*\)\s*$/, '') : 'Untitled design'), txt = base + (changed ? '*' : '');
-  const b = document.querySelector('#presetSlot .mb-btn'); if (b) { const s = b.querySelector('span'); if (s && s.textContent !== txt) s.textContent = txt; b.title = `${designs.name || (P ? P.label : 'Untitled design')}${changed ? ' (changed since it was opened or saved)' : ''}. Pick a layout or one of your saved designs.`; b.setAttribute('aria-label', 'Airframe: ' + b.title); }
+  if (typeof fleet !== 'undefined' && fleet.ready) fleetRenderSelector();
 }
 const designSummary = d => {
   const cs = d.design.comps, n = t => cs.filter(c => c.type === t).length, parts = [];
@@ -299,7 +290,7 @@ function renderDesigns() {
   for (const id of ['designsCount', 'designLibraryCount']) setText($('#' + id), String(designs.list.length));
   const where = document.getElementById('designWhere');
   if (where) where.textContent = designs.where === 'account' ? 'Saved designs are kept in your account, private to you.' : 'Saved designs are kept in this browser only. Export one (⤓) for a copy you can keep anywhere.';
-  // (the Layouts menu in the top bar lists these when it opens: ui.js presetMenu)
+  droneGallerySync();   // (the Drones window has them too)
   renderDesignState();
 }
 function initDesigns(boot) {

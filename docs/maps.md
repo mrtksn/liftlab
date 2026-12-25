@@ -1,6 +1,6 @@
 # Maps and map files
 
-The Simulator's toolbar opens a map. The **Map editor** has the rest: its **Map** tab lists the maps and opens, makes, renames, saves, deletes, imports and exports them; **Objects** opens the shared Object library, places models and lists what is on the map; **Environment** has the wind, air, light and fields (the Simulator has the same tab, to change them while flying); **Seeds** has the seeds. The selected copy's position, rotation and scale are in **Transform**, its collision geometry in **Collision**, its motion and sounds in **Animation**. File units/orientation belong to the shared library import overlay.
+**Map** in the top bar opens a map. The **Map editor** has the rest: its **Map** tab lists the maps and opens, makes, renames, saves, deletes, imports and exports them; **Objects** opens the shared Object library, places models and lists what is on the map; **Environment** has the wind, air, light and fields (the Simulator has the same tab, to change them while flying); **Seeds** has the seeds. The selected copy's position, rotation and scale are in **Transform**, its collision geometry in **Collision**, its motion and sounds in **Animation**. File units/orientation belong to the shared library import overlay.
 
 ## Saving and switching
 

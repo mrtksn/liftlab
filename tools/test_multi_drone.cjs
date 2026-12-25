@@ -49,17 +49,17 @@ try{
  }));
  // Select by real viewport tap, then verify a camera drag does not change selection.
  const pick=await page.evaluate(()=>{
-  const a=fleet.drones[0],b=fleet.drones[1];cam.target.set(b.state.setpoint.x,b.state.setpoint.y,b.state.setpoint.z);cam.dist=5;cam.anim=null;view.follow=false;fleetScene();
+  const a=fleet.drones[0],b=fleet.drones[1];cam.target.set(b.state.setpoint.x,b.state.setpoint.y,b.state.setpoint.z);cam.dist=8;cam.anim=null;view.follow=false;fleetScene();
   camera.lookAt(cam.target);renderer.render(scene,camera);const p=new THREE.Vector3(...a.state.S.p).project(camera),r=renderer.domElement.getBoundingClientRect();
   return {x:r.left+(p.x+1)*r.width/2,y:r.top+(1-p.y)*r.height/2,id:a.id};
  });
  await page.mouse.click(pick.x,pick.y);assert(await page.evaluate(id=>fleet.selected.id===id,pick.id),'Click did not select drone');
  const selected=await page.evaluate(()=>fleet.selected.id);await page.mouse.move(pick.x,pick.y);await page.mouse.down();await page.mouse.move(pick.x+35,pick.y+10);await page.mouse.up();assert(await page.evaluate(id=>fleet.selected.id===id,selected),'Orbit drag changed selection');
- // Drop-down and actual Add airframe UI.
+ // Drop-down and the Drones window (all of it: test_drone_gallery.cjs).
  const other=await page.evaluate(()=>fleet.drones.find(d=>d!==fleet.selected).id);await page.selectOption('#droneSelect',other);assert(await page.evaluate(id=>fleet.selected.id===id,other),'Dropdown selection failed');
- await page.locator('#presetSlot .mb-btn').click();await page.getByRole('menuitem',{name:/Blank/}).click();
- assert(await page.evaluate(()=>fleet.drones.length===3&&editMode&&actuators().length===0),'Airframe menu did not add');
- console.log('Viewport tap, orbit drag, drone dropdown and Add airframe menu');
+ await page.locator('#droneAdd').click();await page.locator('[data-drone-add="p:blank"]').click();
+ assert(await page.evaluate(()=>fleet.drones.length===3&&editMode&&actuators().length===0),'The Drones window did not add');
+ console.log('Viewport tap, orbit drag, drone dropdown and the Drones window');
  console.log(await page.evaluate(()=>{
   const check=(v,m)=>{if(!v)throw Error(m);};running=false;setEditMode(false);running=false;
   // Bodies meet away from all props: test impulse momentum and collision detection.

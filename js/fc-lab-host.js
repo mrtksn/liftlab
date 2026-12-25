@@ -65,7 +65,7 @@ function labSourceChanged(){
   if(!badge)return;
   const connected=droneOn(),last=Math.max(DL.telT,DL.flightT),fresh=connected&&last>0&&dlNow()-last<dlFresh();
   const text=!LAB.id?'No drone':fresh?'Hardware · live':connected&&dlAsleep()?'Hardware · asleep':connected?'Hardware · awaiting telemetry':DL.ws?'Connecting…':'Simulated';
-  if(badge.textContent!==text)badge.textContent=text;
+  if(badge.textContent!==text)badge.textContent=badge.title=text;   // (its title: a narrow bar cuts it short)
   badge.hidden=!LAB.id;   // (the list beside it says that none is selected)
   badge.dataset.source=fresh?'live':DL.ws?'waiting':'sim';
   $('#droneSelect').disabled=!!DL.ws;

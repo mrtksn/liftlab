@@ -47,7 +47,7 @@ function fleetCanSelect(ownedEdit = false, ownDialog = null) {   // (ownDialog: 
   if (agent.busy) { fleetNotice('Stop the current AI task before changing drones.'); return false; }
   if (fleet.pendingEdits && !(ownedEdit && fleet.pendingEdits === 1)) { fleetNotice('Finish the current design operation before changing drones.'); return false; }
   if (DL.ws || INST.busy || INST.conn) { fleetNotice('Disconnect the real drone before changing simulated drones.'); return false; }
-  if ([...document.querySelectorAll('dialog[open]')].some(d => d !== ownDialog) || edit.drag) return false;
+  if ([...document.querySelectorAll('dialog[open]')].some(d => d !== ownDialog && d !== droneGallery.node) || edit.drag) return false;   // (the Drones window adds, selects and removes them itself)
   return true;
 }
 function fleetRefresh() {
@@ -93,7 +93,7 @@ function fleetRenderSelector() {
   const select = $('#droneSelect'); if (!select || !fleet.ready) return;
   const signature = fleet.drones.map(d => d.id+':'+fleetName(d)).join('|');
   if (select.dataset.signature !== signature) { select.replaceChildren(el('option',{value:'',text:'No drone selected'}),...fleet.drones.map(d => el('option',{value:d.id,text:fleetName(d)}))); select.dataset.signature = signature; }
-  select.value = fleet.selected?.id || ''; $('#droneRemove').disabled = !fleet.selected || fleet.drones.length < 2;
+  select.value = fleet.selected?.id || '';
   if (fleet.selected) $('#droneName').value = fleetName(fleet.selected);
   fleetSelectionUi();
   if (!worldTabOn()) labSelectionChanged(fleet.selected?.id||null);   // (the FC lab keeps its drone, and what is unsaved in it, while the Map editor is open)
@@ -137,9 +137,8 @@ function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
     if (saved.navigationHost === 'pi' && onGround('place')) { const b = computers().boards.find(b => taskFits('place', b.kind)); if (b) jobMove(cfg.computers, 'place', b); }
     designLoaded(saved.designId || null,saved.designName || ''); designs.preset = PRESETS[saved.preset] ? saved.preset : null;
   } else {
-    const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery(); cfg.software = null;
-    const C = PRESETS[key].computers ? PRESETS[key].computers() : defaultComputers();
-    cfg.computers = fixComputers(C); cfg.software = designProgram(); designLoaded(null,''); designs.preset = key;
+    cfg.software = null; presetInto(key);
+    cfg.software = designProgram(); designLoaded(null,''); designs.preset = key;
   }
   afterLoad(); undo.stack = [designSnap()]; undo.i = 0;
   captureDroneState(d.state); captureDroneGraphics(d.graphics); fleetRefresh();
@@ -240,7 +239,6 @@ function fleetInit() {
 $('#droneSelect').addEventListener('change',e=>fleetSelect(e.target.value));
 window.addEventListener('pagehide',fleetSave);
 $('#droneName').addEventListener('change',e=>{if (!fleet.selected) return; fleet.selected.name=e.target.value.trim().slice(0,80) || 'Drone';fleetRenderSelector();fleetSave();});
-$('#droneRemove').addEventListener('click',()=>{if(!fleet.selected)return;if(confirm('Remove '+fleetName(fleet.selected)+' from this simulation? Saved designs are kept.'))fleetRemove();});
 // Keep delayed file/account edits on their originating drone. Selection remains
 // available during read-only loading, but not halfway through a design mutation.
 function droneEditTask(fn) { return async function(...args) { fleet.pendingEdits++; try {return await fn(...args);}finally{fleet.pendingEdits--;} }; }
@@ -252,7 +250,7 @@ function fleetSelectionUi() {
   $('.app').classList.toggle('world-view',world); $('.work').classList.toggle('world-view',world&&!editor);
   $('.app').classList.toggle('world-editor',editor);
   UI_PANELS.space(editor?'world':'sim'); UI_PANELS.hide(world&&!editor);
-  for (const id of ['designShare','liveBtn']) $('#'+id).disabled=world;
+  $('#liveBtn').disabled=world;
   vbSync();
   if (world) for (const id of ['crash','liftoff']) $('#'+id).hidden=true;
 }

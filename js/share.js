@@ -2,7 +2,7 @@
 // Sharing a design with a link, without a server: the whole design (airframe, computers, the program) is compressed
 // into the link's fragment (#design=…), which the browser never sends anywhere; the page that opens it unpacks it.
 // The link needs the page at an address the other person can open (hosted somewhere); for a copy of the page on their
-// own computer there's the code alone, to paste into Share → Open a shared design.
+// own computer there's the code alone, to paste into + Add drone → Open a shared design.
 //
 // The code: "v1." and the design file's JSON (design files, designs.js) compressed (deflate) in base64url; "j1." and the
 // JSON uncompressed where the browser can't compress.
@@ -12,8 +12,8 @@ const b64u = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x800
 const unb64u = t => { const s = atob(t.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((t.length + 3) % 4)); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
 async function pipeBytes(bytes, stream) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer()); }
 
-async function designCode(name) {
-  const json = JSON.stringify({ format: FILE_FORMAT, version: 1, name, design: await partDesignWithAssets(JSON.parse(designSnap())) });
+async function designCode(name, design = JSON.parse(designSnap())) {
+  const json = JSON.stringify({ format: FILE_FORMAT, version: 1, name, design: await partDesignWithAssets(design) });
   const raw = new TextEncoder().encode(json);
   if (typeof CompressionStream === 'function') return 'v1.' + b64u(await pipeBytes(raw, new CompressionStream('deflate-raw')));
   return 'j1.' + b64u(raw);
@@ -30,32 +30,33 @@ async function readDesignCode(text) {
 async function openDesignCode(text, from) {
   const got = await readDesignCode(text), name = got.name || 'Shared design';
   // The locked shared-code operation can add its own drone from world view.
-  if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected) {
-    if (!fleetCreate('quadx',{design:got.design,name,designName:name},true)) return false;
-    designNote(`Added “${name}” from ${from}. Save it to keep it in your designs.`);
-    return true;
-  }
+  if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected) return addShared(got, from, true);
   if (!await askToSave(name)) return false;
   applyDesign(got.design); designLoaded(null, name); afterLoad();
   designNote(`Opened “${name}” from ${from}. Save it to keep it in your designs.`);
   return true;
 }
+function addShared(got, from, ownedEdit = false) {   // as another drone on the map
+  const name = got.name || 'Shared design';
+  if (!fleetCreate('quadx', { design: got.design, name, designName: name }, ownedEdit)) return false;
+  designNote(`Added “${name}” from ${from}. Save it to keep it in your designs.`);
+  return true;
+}
 const shareBase = () => location.href.split('#')[0];
 
-/* ───────── the dialog ───────── */
-async function openShare(pasteOnly = false) {
-  const dlg = $('#shareDlg'); dlg.classList.toggle('paste-only', !!pasteOnly);
-  if (pasteOnly) { $('#shareOpenMsg').textContent = ''; $('#shareIn').value = ''; dlg.showModal(); $('#shareIn').focus(); return; }
-  const name = (($('#designName').value || '').trim()) || designs.name || (designs.preset && PRESETS[designs.preset] ? PRESETS[designs.preset].label.replace(/\s*\(.*\)\s*$/, '') + ' (changed)' : 'Untitled design');
-  setText($('#shareName'), name); $('#shareMsg').textContent = ''; $('#shareOpenMsg').textContent = ''; $('#shareIn').value = '';
+/* ───────── the windows, both opened from the Drones window (drone-gallery.js) ───────── */
+async function openShare(name, design) {
+  const dlg = $('#shareDlg');
+  setText($('#shareName'), name); $('#shareMsg').textContent = '';
   let code = '';
-  try { code = await designCode(name); } catch (e) { $('#shareMsg').textContent = 'Couldn’t pack it: ' + e.message; }
-  const link = shareBase() + '#' + SHARE_KEY + code;
-  $('#shareLink').value = link; $('#shareLink').dataset.code = code;
-  setText($('#shareSize'), `${link.length.toLocaleString()} characters${link.length > 4000 ? ' · long: some chat apps cut links this long, send the design file instead' : ''}`);
+  try { code = await designCode(name, design); } catch (e) { $('#shareMsg').textContent = 'Couldn’t pack it: ' + e.message; $('#shareMsg').className = 'hint bad'; }
+  const link = code ? shareBase() + '#' + SHARE_KEY + code : '';
+  $('#shareLink').value = link; $('#shareLink').dataset.code = code; $('#shareCopy').disabled = $('#shareCopyCode').disabled = !code;
+  setText($('#shareSize'), !code ? '' : `${link.length.toLocaleString()} characters${link.length > 4000 ? ' · long: some chat apps cut links this long, send the design file instead' : ''}`);
   $('#shareLocal').hidden = location.protocol !== 'file:';
   dlg.showModal(); $('#shareLink').select();
 }
+function openShareIn() { $('#shareOpenMsg').textContent = ''; $('#shareIn').value = ''; $('#shareInDlg').showModal(); $('#shareIn').focus(); }
 async function copyText(t, what) {
   let ok = false;
   try { await navigator.clipboard.writeText(t); ok = true; } catch (e) {
@@ -63,14 +64,14 @@ async function copyText(t, what) {
   }
   $('#shareMsg').textContent = ok ? `${what} copied.` : `Couldn’t copy: select it and copy it yourself.`; $('#shareMsg').className = 'hint ' + (ok ? 'good' : 'bad');
 }
-$('#designShare').addEventListener('click', () => openShare(false));
 $('#shareCopy').addEventListener('click', () => copyText($('#shareLink').value, 'The link'));
 $('#shareCopyCode').addEventListener('click', () => copyText($('#shareLink').dataset.code, 'The code'));
-$('#shareClose').addEventListener('click', () => $('#shareDlg').close());
 $('#shareOpen').addEventListener('click', async () => {
-  const msg = $('#shareOpenMsg');
-  try { msg.textContent = ''; $('#shareDlg').close(); await openDesignCode($('#shareIn').value, 'a shared code'); }
-  catch (e) { $('#shareDlg').showModal(); msg.textContent = e.message; msg.className = 'hint bad'; }
+  const msg = $('#shareOpenMsg'); let got;
+  try { msg.textContent = ''; got = await readDesignCode($('#shareIn').value); }
+  catch (e) { msg.textContent = e.message; msg.className = 'hint bad'; return; }
+  $('#shareInDlg').close();
+  droneGalleryAdd(() => addShared(got, 'a shared code'));
 });
 
 // A link with a design in it: open it (asking first if the airframe on screen has unsaved changes), then tidy the address.

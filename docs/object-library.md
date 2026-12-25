@@ -20,7 +20,7 @@ A program can start the same import with its file and defaults: the Room Survey 
 
 ## How the pictures are drawn
 
-`js/object-preview.js` has one WebGL renderer for all of them, made when the window opens and gone, with all it holds, when it closes. It draws the pictures one after the other and copies each to its card's own canvas, so a library of any size takes one context. A model is read when its card is first seen, one at a time; at most `OBJECT_GALLERY_KEEP` stay in memory, and a card whose model was let go keeps its last picture. A scan's points and lines and a surveyed room's faint surfaces are drawn as on the map.
+`js/object-preview.js` (the Drones window's pictures are its too) has one WebGL renderer for all of them, made when the window opens and gone, with all it holds, when it closes. It draws the pictures one after the other and copies each to its card's own canvas, so a library of any size takes one context. A model is read when its card is first seen, one at a time; at most `OBJECT_GALLERY_KEEP` stay in memory, and a card whose model was let go keeps its last picture. A scan's points and lines and a surveyed room's faint surfaces are drawn as on the map.
 
 The previews never touch the simulator's scene: the simulated drone finds its position from pictures of the floor, so nothing may be added there. A model is read again from its file, drawn with the previews' own materials in the theme's colours, and lit from behind the viewer.
 
