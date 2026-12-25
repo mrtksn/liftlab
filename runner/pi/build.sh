@@ -10,5 +10,5 @@ ${CC:-cc} -O2 -Wall -Wextra -Wno-unused-parameter -DRT_OUT_CAP=32 -I.. -I../fc -
 echo "built dfb_pi"
 # the downward camera's optical flow (dfb_flow.c, fc/flow_core.c): Linux only (V4L2)
 if [ "$(uname)" = Linux ] || [ -n "$CC" ]; then
-  ${CC:-cc} -O2 -Wall -Wextra -I../fc -o dfb_flow dfb_flow.c frame_out.c ../fc/flow_core.c -lm -lpthread && echo "built dfb_flow"
+  ${CC:-cc} -O2 -Wall -Wextra -I../fc -o dfb_flow dfb_flow.c frame_out.c grey_jpeg.c ../fc/flow_core.c -lm -lpthread && echo "built dfb_flow"
 fi

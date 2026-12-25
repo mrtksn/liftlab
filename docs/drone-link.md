@@ -24,9 +24,35 @@ The **phrase** must be the same at both ends. Every packet is signed with it; a 
 
 Each link has its own:
 - **Telemetry:** readings a second.
-- **Log lines**, and **programs and flight logs**: on or off.
+- **Log lines**, **programs and flight logs**, and **camera pictures**: on or off.
 
-What's sent goes in this order, whatever the link: commands, then the page's short messages (Run, Stop, settings), the controls, telemetry, log lines, and last the bulk: programs, a program's note and flight logs. So a program on its way over a slow radio doesn't hold up Stop. The controls are never queued: only the newest counts, and it's sent again until it has come. When they stop for half a second (Wi-Fi off, the page closed), the drone's program does what it does without a pilot.
+What's sent goes in this order, whatever the link:
+
+1. Run and Stop
+2. commands (where to go is one)
+3. the page's other short messages (settings, questions)
+4. the controls
+5. telemetry
+6. Navigation's light map
+7. log lines
+8. the cameras' pictures
+9. programs, a program's note and flight logs
+
+So nothing that is big or comes often holds up Stop. Of some things only the newest counts: the controls, the goal, each layer of the light map, each camera's picture. A newer one takes the place of the one that waits; one that has begun to go is let finish, else nothing would ever arrive over a slow radio. The controls are sent again until they have come. When they stop for half a second (Wi-Fi off, the page closed), the drone's program does what it does without a pilot.
+
+### Navigation over a radio
+
+Its light map asks for 14 KB a second, two cameras' pictures (160 × 120, 4 a second each) for 32 KB more. What a radio has no room for comes later, not never:
+
+| | map lines a second (of 52) | Stop, beside it |
+|---|---|---|
+| ESP-NOW | 52 | 0.05 s |
+| ESP-NOW, long range | 33 | 0.12 s |
+| Bluetooth LE | 32 | 0.19 s |
+| nRF24L01+, 1 Mbit/s | 11 | 0.13 s |
+| nRF24L01+, 250 kbit/s | 3 | 0.19 s |
+
+(The protocol on simulated radios that lose 8 % of the packets: `runner/link/test_dlink.c`. Not measured on real ones.) Over the last two a layer is one to four seconds old: fly slowly there. Pictures from the drone's own cameras need Wi-Fi, ESP-NOW or MQTT.
 
 On ExpressLRS the first four sticks go as the radio's own channels, so they arrive even when nothing else fits. The link program also sets the module's packet rate, telemetry ratio and power, and says so when the module doesn't have one. A serial line that goes one way only needs another link beside it.
 
@@ -38,8 +64,8 @@ page ─ws─ wifi_bridge.py ─udp─ dfb_link ground ═ any link ═ dfb_link
 
 With only Wi-Fi on, the bridge talks to `dfb_pi` directly and `dfb_link` isn't used.
 
-- `dlink.c`: the protocol: signing, meeting, acknowledging, order, rates, taking over.
-- `dfb_link.c`: the carriers. `link_cfg.h` reads the settings (`js/link.js` `linksText`).
+- `dlink.c`: the protocol: signing, meeting, acknowledging, order, rates, taking over. The order is the sender's alone, so the two ends needn't be of the same day.
+- `dfb_link.c`: the carriers, and which place in the order each message has. `link_cfg.h` reads the settings (`js/link.js` `linksText`).
 - `esp32/`: the firmware of an ESP32 as a radio. Pins for the nRF24L01+ (SCK, MOSI, MISO, CSN, CE): ESP32 18, 23, 19, 5, 4; S3 12, 11, 13, 10, 9; C3 4, 6, 5, 7, 3.
 
 Tests: `python3 tools/test.py link` (the protocol under loss, the radios, and the whole way from the bridge to a stand-in `dfb_pi`). They stand in for the radios; ranges and real modules haven't been measured.

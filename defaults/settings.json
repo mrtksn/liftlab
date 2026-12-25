@@ -6,7 +6,8 @@
   },
   "routeMap": { "extent": 6, "height": 4, "margin": 0.15, "cells": 450000, "coarse": 0.2, "over": 0.8, "ways": [{ "allow": 0.22, "speed": 0.45 }, { "allow": 0.1, "speed": 0.25 }],
     "knobs": { "speed": "stickSpeed", "climb": "stickClimb", "turn": "stickTurn", "low": "floorMin", "high": "floorMax" } },
-  "liveMap": { "width": 160, "hz": 4, "clear": 0.12, "tall": 0.12, "across": 90, "look": 1, "say": 2 },
+  "floorPictures": { "width": 80, "hz": 3, "quality": 80 },
+  "liveMap": { "width": 160, "hz": 4, "quality": 80, "clear": 0.12, "tall": 0.12, "across": 90, "look": 1, "say": 2 },
   "simCamera": { "shade": 0.7, "grain": 0.6, "sizes": [[0.006, 0.5], [0.017, 0.7], [0.05, 1], [0.17, 0.8], [0.5, 0.8], [1.5, 0.7], [4, 0.6]] },
   "overView": { "margin": 8, "gap": 6, "snap": 7, "share": 0.3, "width": [160, 360], "read": 320, "least": [140, 64], "step": 16, "off": 24 },
   "groundMap": { "look": 1.5, "draw": 0.1, "least": 4, "most": 14, "stands": 0.12, "tint": 0.22, "closest": 0.8, "step": 1.6, "wheel": 0.0018 },
@@ -24,11 +25,11 @@
   "links": [
     { "kind": "wifi", "on": true, "hz": 0, "logs": true, "files": true, "pictures": true },
     { "kind": "elrs", "on": false, "hz": 5, "logs": false, "files": false, "rate": 250, "ratio": 4, "power": 100, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
-    { "kind": "espnow", "on": false, "hz": 25, "logs": true, "files": true, "channel": 1, "lr": 0, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
-    { "kind": "ble", "on": false, "hz": 10, "logs": true, "files": true, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
+    { "kind": "espnow", "on": false, "hz": 25, "logs": true, "files": true, "pictures": false, "channel": 1, "lr": 0, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
+    { "kind": "ble", "on": false, "hz": 10, "logs": true, "files": true, "pictures": false, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
     { "kind": "serial", "on": false, "hz": 10, "logs": true, "files": true, "baud": 115200, "half": 0, "port": "/dev/ttyUSB1", "ground": "/dev/ttyUSB0" },
     { "kind": "nrf24", "on": false, "hz": 10, "logs": false, "files": true, "kbps": 1000, "port": "/dev/spidev0.0", "ce": 25, "ground": "/dev/ttyUSB0" },
-    { "kind": "mqtt", "on": false, "hz": 0, "logs": true, "files": true, "broker": "liftlab-drone.local:1883/liftlab" }
+    { "kind": "mqtt", "on": false, "hz": 0, "logs": true, "files": true, "pictures": false, "broker": "liftlab-drone.local:1883/liftlab" }
   ],
   "motorTest": { "throttle": 0.1, "step": 0.01, "calibrateLeast": 0.05, "calibrateMost": 0.3 },
   "calibration": {

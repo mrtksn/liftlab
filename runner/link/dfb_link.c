@@ -305,14 +305,37 @@ static void take(void *ctx, int type, int key, const uint8_t *b, int n) {
   if (n < 4 || n - 4 > 1388) return;
   const int len = n - 4; o[4] = (uint8_t)rec; o[6] = (uint8_t)len; o[7] = (uint8_t)(len >> 8); memcpy(o + 8, b, (size_t)n); to_lab(o, 4 + 8 + ((len + 3) & ~3));
 }
+enum { CTL_PANIC = 1, CTL_STOP = 6 };                          /* fc/rt_core.h RT_CTL_ */
 static void from_page(const uint8_t *b, int n, double t) {     /* the ground */
   if (b[0] == 'f' && n >= 12 && b[1] == RN_LINK_RT_IN) dl_send(&D, DL_KNOBS, 0, b + 8, n - 8, t);
+  else if (b[0] == 'f' && b[1] == RN_LINK_RT_CTL) {            /* Run and Stop: before anything. A Run that hasn't come yet mustn't come after a Stop */
+    if (n >= 8 && (b[4] == CTL_PANIC || b[4] == CTL_STOP)) dl_forget(&D, DL_NOW);
+    dl_put(&D, DL_DATA, DL_NOW, 0, 0, b, n, t);
+  }
   else if (b[0] == 'h') dl_send(&D, DL_STATE, 'h', b, n, t);
   else dl_send(&D, b[0] == 'p' || b[0] == 'g' || (b[0] == 'l' && b[1] == 6) ? DL_FILE : DL_DATA, 0, b, n, t);   /* ('g' asks what is missing: after its pieces;
                                                                  'l' 6: a piece of the program's note, flight_log.h. Bulk goes as a file, behind Run and Stop) */
 }
+/* A command line on the ground. A base's light map (pi/space_in.h) is many lines a second: they take the room the rest leaves, the newest
+ * of each layer; where to go is a command, and only the last one counts; after "off" nothing said before it may come. */
+enum { OF_BODY = 1, OF_FIX, OF_GOAL, OF_CAM = 0x100, OF_LAYER = 0x10000 };   /* dl_put's `what` */
+static void from_line(const uint8_t *b, int n, double t) {
+  static uint32_t no; char s[48]; const int k = n < (int)sizeof s - 1 ? n : (int)sizeof s - 1; memcpy(s, b, (size_t)k); s[k] = 0; no++;
+  int layer; uint32_t what = 0; int place = DL_AT_CMD;
+  if (!strncmp(s, "space ", 6)) {
+    const char *a = s + 6;
+    if (!strncmp(a, "map ", 4)) { if (sscanf(a + 4, "%*s %d", &layer) == 1) { place = DL_FRESH; what = OF_LAYER + (uint32_t)(uint16_t)layer; } }
+    else if (!strncmp(a, "body ", 5)) { place = DL_FRESH; what = OF_BODY; }
+    else if (!strncmp(a, "fix ", 4)) { place = DL_FRESH; what = OF_FIX; }
+    else if (!strncmp(a, "floor ", 6)) place = DL_FRESH;
+    else if (!strncmp(a, "goal ", 5)) what = OF_GOAL;
+    else if (!strncmp(a, "off", 3)) { dl_forget(&D, DL_FRESH); dl_forget_of(&D, OF_GOAL); }
+  }
+  dl_put(&D, DL_CMD, place, what, no, b, n, t);
+}
 static void from_pi(const uint8_t *b, int n, double t) {       /* the air: its batches taken apart, each record in its own place in the queue */
   if (b[0] == 'i' || b[0] == 'Z') { dl_send(&D, DL_STATE, b[0], b, n, t); return; }
+  if (b[0] == 'V' && n > 12) { uint32_t frame; memcpy(&frame, b + 8, 4); dl_put(&D, DL_DATA, DL_PICTURE, OF_CAM + b[3], frame, b, n, t); return; }   /* (cam_live.h: a piece of a camera's picture) */
   if (b[0] != 'b') { dl_send(&D, b[0] == 'L' ? DL_FILE : DL_DATA, 0, b, n, t); return; }
   for (int at = 4, k = 0; k < b[1] && at + 8 <= n; k++) {
     const int type = b[at], len = b[at + 2] | b[at + 3] << 8; if (at + 8 + len > n || len + 6 > DL_MSG) return;
@@ -336,6 +359,7 @@ static void local(double t) {
   for (int k = 0; k < 16 && (al = sizeof a, n = recvfrom(cmds, b, sizeof b, 0, (struct sockaddr *)&a, &al)) != 0; k++) {
     if (n < 0) { if (errno == ECONNREFUSED) continue; break; }
     if (role == DL_GROUND) { cmd_at = a; have_cmd = 1; }
+    if (role == DL_GROUND && n <= DL_MSG) { from_line(b, (int)n, t); continue; }
     for (ssize_t i = 0; i < n; i += DL_MSG) dl_send(&D, DL_CMD, 0, b + i, (int)(n - i < DL_MSG ? n - i : DL_MSG), t);
   }
 }

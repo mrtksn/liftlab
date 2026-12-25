@@ -4,8 +4,9 @@
 ExpressLRS (pseudo-terminals; between them what the radio does: the frames it passes on, its rate, its losses), an ESP32
 radio on USB (the same, speaking its side of runner/link/esp32), MQTT (a small broker). On each: the knobs arrive and
 keep coming, telemetry comes back as it was, commands are answered, a program's pieces arrive whole, and the drone hears
-no knobs once the page has gone. Then two at once: the first one cut and back.
-    python3 tools/test_link.py [wifi serial elrs espnow mqtt two]"""
+no knobs once the page has gone. Then two at once: the first one cut and back. And the live map with its cameras' pictures over a
+long-range radio, far more than it carries: Stop, the sticks and a goal come as if they weren't there.
+    python3 tools/test_link.py [wifi serial elrs espnow mqtt two map]"""
 import collections, json, os, pty, random, select, socket, struct, subprocess, sys, tempfile, termios, threading, time, tty
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [os.path.join(HERE, '..', 'runner', 'ground'), HERE]
 import wifi_bridge as W
@@ -21,7 +22,7 @@ TEL = [1.5 * k + (0.25 if k % 3 else 0) for k in range(60)]
 class Pi:
     """dfb_pi: its lab port and its command port."""
     def __init__(self):
-        self.lab, self.cmd = udp(), udp(); self.at = None; self.knobs = collections.deque(maxlen=20000); self.ctl = []; self.pieces = {}; self.hello = 0; self.from_ = set(); self.on = True; self.said = 0
+        self.lab, self.cmd = udp(), udp(); self.at = None; self.knobs = collections.deque(maxlen=20000); self.ctl = []; self.pieces = {}; self.hello = 0; self.from_ = set(); self.on = True; self.said = 0; self.layers = {}; self.lines = []; self.look = 0; self.every = 0.025
         for f in (self.hear, self.answer, self.tell): threading.Thread(target=f, daemon=True).start()
     def hear(self):
         while self.on:
@@ -32,19 +33,25 @@ class Pi:
             elif b[0] == 0x66 and b[1] == 16: self.knobs.append((time.time(), struct.unpack(f'<I{(len(b) - 8) // 4}f', b[4:])))
             elif b[0] == 0x66 and b[1] == 17: self.ctl.append(struct.unpack('<I', b[4:8])[0])
             elif b[0] == 0x70: self.pieces[struct.unpack('<I', b[12:16])[0]] = b[16:]
+            elif b[0] == 0x76: self.look = time.time() + 3
             elif b[0] == 0x67: self.lab.sendto(b'm\0\0\0' + b[4:12] + bytes([sum(1 << k for k in range(8) if k * 1024 in self.pieces)]), a)
     def answer(self):
         while self.on:
             try: b, a = self.cmd.recvfrom(4096)
             except OSError: continue
+            if b.startswith(b'space map '): w = b.split(); self.layers.setdefault(int(w[3]), []).append(int(w[4])); continue   # (no answer: pi/space_in.h)
+            if b.startswith(b'space '): self.lines.append((time.time(), b.decode().strip())); continue
             self.cmd.sendto(b'ok: ' + b, a)
     def tell(self):
         n = 0
         while self.on:
-            time.sleep(0.025)
+            time.sleep(self.every)
             if not self.at or time.time() - self.hello > 3: continue
             n += 1; ms = int(time.time() * 1000) & 0xFFFFFFFF; tel = struct.pack(f'<{len(TEL)}f', n * 0.025, *[v + (n % 7) * 0.5 if k % 5 == 0 else v for k, v in enumerate(TEL[1:])])
             out = [(0x8B, tel)]
+            if n % 3 == 0 and time.time() < self.look:          # two cameras' pictures, compressed (runner/pi/cam_live.h)
+                for cam, k in ((0, 2), (2, 2)):
+                    for i in range(k): self.lab.sendto(b'V' + bytes([i, k, cam]) + struct.pack('<2I', ms, n) + bytes([n & 255]) * (1360 if i < k - 1 else 900), self.at)
             if n % 40 == 0: self.said += 1; out += [(0x8C, b'log line %d' % self.said), (0x81, b'event %d' % self.said)]
             self.lab.sendto(b'b' + bytes([len(out)]) + b'\0\0' + b''.join(struct.pack('<BBHI', t, 0, len(p), ms) + p + b'\0' * (-len(p) % 4) for t, p in out), self.at)
     def stop(self): self.on = False
@@ -52,7 +59,7 @@ class Pi:
 class Page:
     def __init__(self, port):
         self.s, st = ws_connect(port, 'http://localhost:1', '/lab'); assert ' 101 ' in st, st
-        self.tel = []; self.rec = []; self.reply = []; self.links = None; self.info = 0; self.have = None; self.k = [0.0] * 12; self.seq = 0; self.up = True; self.last = {}; self.lock = threading.Lock()
+        self.tel = []; self.rec = []; self.reply = []; self.pics = {}; self.links = None; self.info = 0; self.have = None; self.k = [0.0] * 12; self.seq = 0; self.up = True; self.last = {}; self.lock = threading.Lock()
         for f in (self.hear, self.fly): threading.Thread(target=f, daemon=True).start()
     def send(self, op, b):
         with self.lock: send(self.s, op, b)
@@ -87,6 +94,7 @@ class Page:
             if 'reply' in j: self.reply.append(j['reply'])
         elif op == 2 and m[0] == 0x69: self.info += 1
         elif op == 2 and m[0] == 0x6d: self.have = m[12]
+        elif op == 2 and m[0] == 0x56: self.pics.setdefault((m[3], struct.unpack('<I', m[8:12])[0]), set()).add(m[1]); self.pics[m[3]] = m[2]
         elif op == 2 and m[0] == 0x62:
             at = 4
             for _ in range(m[1]):
@@ -268,6 +276,26 @@ def flight(name, gline, dline, tel_hz, gap, slow=1, wifi_port=None, during=None,
         if p: p.close()
         pi.stop(); B.close(); air.terminate(); air.wait(); log.close()
 
+def beside_the_map(p, pi):
+    """What Navigation adds: 13 layers of 280 bytes four times a second, and two cameras' pictures down."""
+    on, no, said = [True], [0], {}; pi.every = 0.1
+    def lines():
+        while on[0]:
+            for k in range(-3, 10): no[0] += 1; said[k] = no[0]; p.text(command=f'space map 15 {k} {no[0]} 7 ' + 'x' * 250)
+            p.text(command='space body 0.30 0.10 1 2 3 4 5'); p.send(2, b'v\x04\x80\0\1'); time.sleep(0.25)
+    th = threading.Thread(target=lines); th.start(); time.sleep(2); pi.knobs.clear(); pi.layers.clear(); p.pics.clear(); n0 = len(p.tel); t0 = time.time(); worst = goal = 0
+    for k in range(8):
+        n = len(pi.ctl); t = time.time(); p.send(2, b'f\x11\0\0' + struct.pack('<I', 1)); wait(lambda: len(pi.ctl) > n, 2); worst = max(worst, time.time() - t)
+        t = time.time(); line = f'space goal {k}.00 1.00'; p.text(command=line); wait(lambda: any(l == line for _, l in pi.lines), 2); goal = max(goal, time.time() - t); p.k[0] = k; time.sleep(0.5)
+    dt = time.time() - t0; t = [a for a, _ in list(pi.knobs)]; gap = max(b - a for a, b in zip(t, t[1:])); on[0] = False; th.join()
+    check(worst < 0.45, f'Stop beside the live map: {worst * 1000:.0f} ms at most'); check(goal < 0.45, f'where to go: {goal * 1000:.0f} ms at most'); check(gap < 0.4, f'the knobs beside it: {gap * 1000:.0f} ms apart at most')
+    check(len(p.tel) - n0 > 7 * dt, f'telemetry beside it: {(len(p.tel) - n0) / dt:.0f} a second'); got = sum(map(len, pi.layers.values())) / dt
+    whole = {c: sum(len(v) == p.pics[c] for k, v in list(p.pics.items()) if isinstance(k, tuple) and k[0] == c) / dt for c in (0, 2)}
+    check(got > 8 and all(v == sorted(v) for v in pi.layers.values()), f'the map: {got:.0f} lines a second, never an older one after a newer'); check(min(whole.values()) > 1, f'pictures: {whole[0]:.1f} and {whole[2]:.1f} whole ones a second')
+    check(wait(lambda: all(pi.layers.get(k, [0])[-1] == v for k, v in said.items()), 5), 'the newest of each layer comes'); wait(lambda: not any(time.time() - a < 1 for a, l in pi.lines), 3)
+    for k in range(-3, 10): p.text(command=f'space map 15 {k} {no[0] + 1} 7 ' + 'x' * 250)
+    p.text(command='space off'); check(wait(lambda: pi.lines[-1][1] == 'space off', 2), 'navigation off comes'); n = sum(map(len, pi.layers.values())); time.sleep(1.5); check(sum(map(len, pi.layers.values())) - n <= 1, 'and no more of the map after it'); pi.every = 0.025
+
 def radios():
     """The stand-in radios alone, for tools/test_link_live.cjs: a broker, and ExpressLRS between two ports, until the input ends."""
     b = Between('elrs', (1500, 1500), 0.02); print(json.dumps({'broker': f'127.0.0.1:{Broker().port}/drone', 'ground': b.gname, 'port': b.dname}), flush=True)
@@ -277,7 +305,7 @@ def radios():
 def main():
     if sys.argv[1:] == ['--radios']: return radios()
     subprocess.run(['sh', os.path.join(HERE, '..', 'runner', 'link', 'build.sh')], check=True, capture_output=True)
-    want = sys.argv[1:] or ['wifi', 'serial', 'elrs', 'espnow', 'mqtt', 'two']
+    want = sys.argv[1:] or ['wifi', 'serial', 'elrs', 'espnow', 'mqtt', 'two', 'map']
     if 'wifi' in want: flight('Wi-Fi', 'link=wifi\n', 'link=wifi\n', 20, 0.25)
     if 'serial' in want:
         b = Between('serial', (5760, 5760), 0.01); flight('a serial line, 57600 baud', f'link=serial,{b.gname},baud=57600,half=0\n', f'link=serial,{b.dname},baud=57600,half=0\n', 5, 0.6, bt=b); b.stop()
@@ -297,5 +325,11 @@ def main():
             check(ok and worst < 0.6 and tel > 2 and not p.links['links'][0]['up'], f'the first link cut: the other carries on ({worst * 1000:.0f} ms without knobs)')
             b.cut = False; check(wait(lambda: p.links['use'] == 'espnow', 6), 'it works again: it is used again')
         flight('two links', s % (b.gname, c.gname), s % (b.dname, c.dname), 15, 0.4, during=cut); b.stop(); c.stop()
+    if 'map' in want:
+        b = Between('esp', (12500, 12500), 0.05); s = 'link=espnow,%s,channel=6,lr=1\n'; 
+        def late(p, pi):
+            beside_the_map(p, pi); n = len(pi.ctl); ctl = lambda k: p.send(2, b'f\x11\0\0' + struct.pack('<I', k))
+            b.cut = True; time.sleep(0.05); ctl(3); ctl(2); time.sleep(0.15); ctl(1); time.sleep(0.1); b.cut = False; check(wait(lambda: 1 in pi.ctl[n:], 3), 'Stop after a Run the radio lost'); time.sleep(1.5); check(pi.ctl[n:] == [1], f'and the Run never comes after it ({pi.ctl[n:]})')
+        flight('an ESP32 radio, long range, and the live map', s % b.gname, s % b.dname, 15, 0.4, during=late); b.stop()
     print(f'{fails} FAILED' if fails else 'the link: ok'); sys.exit(fails != 0)
 if __name__ == '__main__': main()

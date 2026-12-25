@@ -2,7 +2,7 @@
 // The links between the ground and the drone's Pi. The design has a list of them (computers().links), first the one
 // to use when several are up: each carries the same things (runner/link), so the drone flies over whichever is there.
 // What a slow one carries is its own choice: how often the telemetry comes (hz, 0: as it's made), the program's log
-// lines (logs), programs and flight logs (files), and the downward camera's pictures (pictures, over Wi-Fi: space.js). Commands and the panel's knobs always go, before the rest.
+// lines (logs), programs and flight logs (files), and the cameras' pictures (pictures: space.js; where a link has little room only the newest of each camera go, after all the rest). Commands and the panel's knobs always go, before the rest.
 // LiftLab's own list: defaults/settings.json. Ground → Links shows and edits it.
 //
 //   port     the radio's port on the drone's Pi (the nRF24L01: its SPI device, and ce its CE GPIO)

@@ -2,7 +2,7 @@
 'use strict';
 // The floor stitched from the camera's pictures, in the page (js/space.js): the simulated drone's own camera, its picture in
 // Surroundings, and a fix it takes; then the real drone's pictures through a stub WebSocket: asked for, put together from
-// their pieces, matched at the moment they were taken, and `space fix` sent back; the link's tick turns it off.
+// their pieces (every other one a JPEG), matched at the moment they were taken, and `space fix` sent back; the link's tick turns it off.
 // TEST_SCREENSHOTS=prefix keeps pictures.
 const assert=require('assert');
 const {serve,launch,flying}=require('./browser.cjs'),server=serve();
@@ -42,19 +42,20 @@ try{
   const WS=window.WebSocket,wait=ms=>new Promise(r=>setTimeout(r,ms)),sent=[],cmds=[];
   window.WebSocket=class{constructor(){this.readyState=1;}send(d){if(typeof d==='string')cmds.push(d);else sent.push(new Uint8Array(d.buffer?d.buffer.slice(d.byteOffset,d.byteOffset+d.byteLength):d));}close(){this.onclose();}};window.WebSocket.OPEN=1;
   try{localStorage.removeItem('fcide.sent');dlConnect('ws://test.invalid');DL.ws.onopen();}finally{window.WebSocket=WS;}
-  const D=dlDesign(),say=spaceSay,told=[];window.spaceSay=l=>{told.push(l);};
+  const JPEGS=id=>window.ALL===undefined?id%2:window.ALL,D=dlDesign(),say=spaceSay,told=[];window.spaceSay=l=>{told.push(l);};
   DL.info={...(DL.info||{}),flags:256};spaceWatch();const asked=sent.filter(b=>b[0]===0x76).map(b=>[...b]);
   const l=dlLink(),had=l.pictures;l.pictures=false;spaceWatch();const off=sent.filter(b=>b[0]===0x76).length;l.pictures=had;
   const rec=(ms,recs)=>{const parts=recs.map(([type,f])=>{const u=new Uint8Array(f.buffer.slice(0)),b=new Uint8Array(8+u.length);b[0]=type;b[2]=u.length&255;b[3]=u.length>>8;new DataView(b.buffer).setUint32(4,ms,true);b.set(u,8);return b;}),n=parts.reduce((s,p)=>s+p.length,4),all=new Uint8Array(n);all[0]=0x62;all[1]=recs.length;let o=4;for(const p of parts){all.set(p,o);o+=p.length;}dlFrom(all.buffer);};
-  const piece=(q,id)=>{const p=q.p,n=p.w*p.h,d=new Uint8Array(52+n),v=new DataView(d.buffer);v.setUint16(0,p.w,true);v.setUint16(2,p.h,true);[8,2,p.level,p.rad[0],p.rad[1],...p.M,...p.pos].forEach((x,i)=>v.setFloat32(4+4*i,x,true));d.set(p.grey,52);
+  const cv=document.createElement('canvas'),small=async p=>{cv.width=p.w;cv.height=p.h;const g=cv.getContext('2d'),I=g.createImageData(p.w,p.h);for(let i=0;i<p.grey.length;i++){I.data.fill(p.grey[i],4*i,4*i+3);I.data[4*i+3]=255;}g.putImageData(I,0,0);return new Uint8Array(await(await new Promise(r=>cv.toBlob(r,'image/jpeg',asked[0][5]/100))).arrayBuffer());};
+  let jpegs=0,bytes=0;const piece=async(q,id)=>{const p=q.p,g=JPEGS(id)?await small(p):p.grey;if(g!==p.grey){jpegs++;bytes+=g.length;}const n=g.length,d=new Uint8Array(52+n),v=new DataView(d.buffer);v.setUint16(0,p.w,true);v.setUint16(2,p.h,true);[8,2,p.level,p.rad[0],p.rad[1],...p.M,...p.pos].forEach((x,i)=>v.setFloat32(4+4*i,x,true));d.set(g,52);
    const N=Math.ceil(d.length/1360);for(let k=0;k<N;k++){if(id===5&&k===2)continue;const b=d.subarray(k*1360,(k+1)*1360),m=new Uint8Array(12+b.length),w=new DataView(m.buffer);m[0]=0x56;m[1]=k;m[2]=N;w.setUint32(4,q.ms,true);w.setUint32(8,id,true);m.set(b,12);dlFrom(m.buffer);}};
   const W={};let last=null,id=0,i=0;const t0=KEPT[0].tel[1];
   for(const k of KEPT){const t=k.tel,ms=Math.round(t[1]*1000);t[2]=4;t[8]=D.id;rec(ms,[[0xA4,k.pi],[0x8B,t]]);
-   while(i<PICS.length&&PICS[i].ms+120<ms)piece(PICS[i++],id++);
+   while(i<PICS.length&&PICS[i].ms+120<ms){await piece(PICS[i++],id++);await SPACE_NOW.unpack;}
    const r=SPACE_NOW.says;if(r&&r!==last){last=r;W[r.what]=(W[r.what]||0)+1;}if(!(id%4))await wait(0);}
-  renderGs(true);const out={asked,off,W,told:told.filter(x=>x.startsWith('space fix')),sent:id,tiles:SPACE_NOW.F.T.size};window.spaceSay=say;return out;});
+  renderGs(true);const out={asked,off,W,told:told.filter(x=>x.startsWith('space fix')),sent:id,jpegs,each:Math.round(bytes/jpegs),tiles:SPACE_NOW.F.T.size};window.spaceSay=say;return out;});
  console.log(JSON.stringify(real));
- assert.deepStrictEqual(real.asked,[[0x76,3,80,0]],'asked of a Pi that can');assert.strictEqual(real.off,1,'not with the link\'s tick off');
+ assert.deepStrictEqual(real.asked,[[0x76,3,80,0,0,80]],'asked of a Pi that can, compressed');assert(real.jpegs>10&&real.each<2400,'JPEGs among them');assert.strictEqual(real.off,1,'not with the link\'s tick off');
  assert(real.W.match>12&&real.told.length>2&&real.told.every(l=>/^space fix -?[\d.]+ -?[\d.]+ 0 0\.\d+$/.test(l)),'matched from the pieces, and told');
  await shot('real','#gsSurroundings');
  assert.deepStrictEqual(errors,[]);console.log('floor pictures: ok');

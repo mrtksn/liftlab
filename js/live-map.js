@@ -11,12 +11,12 @@
 // The same for the drone connected, the simulated one and a flight log played (nobody is told then).
 // A flight's map begins when it lifts off: its frame is the drone's own (space.js).
 const LIVE_TALK = 2;   // of what this page and Room Survey say to each other (survey/live_flight.py VERSION)
-const LIVE = LL_DEFAULTS.settings.liveMap;   // hz, width: the pictures; clear [m]: kept free around the drone's own size; tall [m]: and over and under it; look [s]: how often the surfaces are asked for; say [s]: how often a goal and its size are said again
+const LIVE = LL_DEFAULTS.settings.liveMap;   // hz, width, quality: the pictures (JPEGs', 0: as they are); clear [m]: kept free around the drone's own size; tall [m]: and over and under it; look [s]: how often the surfaces are asked for; say [s]: how often a goal and its size are said again
 const live = { on: false, id: null, says: 'off', why: '', busy: false, pics: new Map(), heard: new Map(), told: null, sent: -1e9, near: null, r: null, votes: 0, age: -1, asked: 0, asking: false, G: null, blocks: new Map(), own: null, held: null, shift: null, was: [], goal: null, goalSaid: false, bodyT: -1e9, goalT: -1e9, n: 0, begun: 0, late: 0, since: 0, cams: {} };
 const liveBase = () => surveyCompanionOrigin();
 const liveLog = () => !!TELEMETRY.source?.log;
 // What the pictures should be like now (space.js): the live map wants them bigger than the floor's stitching does
-const livePictures = () => live.on ? { w: LIVE.width, hz: LIVE.hz } : null;
+const livePictures = () => live.on ? { w: LIVE.width, hz: LIVE.hz, quality: LIVE.quality } : null;
 
 /* ── on and off ── */
 async function liveSet(on) {

@@ -91,18 +91,24 @@ function spaceSure(ring, ms) { for (let k = ring.length - 1; k >= 0; k--) { cons
 
 /* ── the page's: the drone connected, or the simulated one ── */
 const SPACE_NOW = { P: spaceNew(), asked: 0, deaf: false, F: floorNew(), ring: [], pics: [], part: null, says: null, saysT: -1e9 };   // deaf: the Pi's software is older than `space`. F: the stitched floor (floor-match.js)
-const SPACE_PIC = { w: 80, hz: 3 };   // (four datagrams each: on a Wi-Fi that loses some, small ones arrive whole; they match as well as ones twice as wide)
+const SPACE_PIC = (({ width: w, ...o }) => ({ w, ...o }))(typeof LL_DEFAULTS !== 'undefined' ? LL_DEFAULTS.settings.floorPictures : { width: 80, hz: 3, quality: 80 });   // (small: they match as well as ones twice as wide. quality: the JPEGs', 0: as they are)
 // The pictures, live, for as long as a page asks (runner/pi/cam_live.h): said with each hello, when the link is to carry them
 const spacePic = () => (typeof livePictures === 'function' && livePictures()) || SPACE_PIC;   // (the live map's are bigger: live-map.js)
-const spaceWatch = () => { const { hz, w } = spacePic(); if (DL.info?.flags & 256 && dlLink().pictures) dlRaw(new Uint8Array([0x76, hz, w & 255, w >> 8, ...(typeof live !== 'undefined' && live.on ? [1] : [])])); };   // (1: those of its other cameras too)
+const spaceWatch = () => { const { hz, w, quality } = spacePic(); if (DL.info?.flags & 256 && dlLink().pictures) dlRaw(new Uint8Array([0x76, hz, w & 255, w >> 8, typeof live !== 'undefined' && live.on ? 1 : 0, quality])); };   // (1: those of its other cameras too)
 // A piece of a picture ('V'): the whole of it once all are here; one with a piece lost is left
 function spacePiece(b, dv) {
   if (b.length < 13) return; const k = b[1], n = b[2], cam = b[3], ms = dv.getUint32(4, true), id = dv.getUint32(8, true), parts = SPACE_NOW.part ||= new Map(); let W = parts.get(cam);   // (cam: 0 the flow camera, else one of the Pi's others)
   if (!W || W.id !== id || W.n !== n) parts.set(cam, W = { id, n, got: 0, d: [] });
   if (!W.d[k]) { W.d[k] = b.slice(12); W.got++; } if (W.got < n) return;
   parts.delete(cam); const all = new Uint8Array(W.d.reduce((a, d) => a + d.length, 0)); let at = 0; for (const d of W.d) { all.set(d, at); at += d.length; }
-  const v = new DataView(all.buffer), w = v.getUint16(0, true), h = v.getUint16(2, true), f = i => v.getFloat32(4 + 4 * i, true); if (!w || !h || all.length !== 52 + w * h) return;
-  spacePicture({ n: cam, w, h, level: f(2), rad: [f(3), f(4)], M: [f(5), f(6), f(7), f(8)], pos: [f(9), f(10), f(11)], grey: all.subarray(52) }, ms);
+  const v = new DataView(all.buffer), w = v.getUint16(0, true), h = v.getUint16(2, true), f = i => v.getFloat32(4 + 4 * i, true), d = all.subarray(52); if (!w || !h || d.length > w * h) return;
+  const there = grey => spacePicture({ n: cam, w, h, level: f(2), rad: [f(3), f(4)], M: [f(5), f(6), f(7), f(8)], pos: [f(9), f(10), f(11)], grey }, ms);
+  if (d.length === w * h) there(d); else if (d[0] === 0xFF && d[1] === 0xD8) SPACE_NOW.unpack = (SPACE_NOW.unpack || Promise.resolve()).then(() => spaceGrey(d, w, h)).then(g => { if (SPACE_NOW.part === parts) there(g); }).catch(() => {});   // (one after the other, as they came; none once the drone is another)
+}
+// The grey bytes of a JPEG (runner/pi/grey_jpeg.c)
+async function spaceGrey(d, w, h) {
+  const b = await createImageBitmap(new Blob([d], { type: 'image/jpeg' }), { colorSpaceConversion: 'none' }), c = spaceGrey.c ||= document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0, w, h); b.close(); const p = g.getImageData(0, 0, w, h).data, o = new Uint8Array(w * h); for (let i = 0; i < o.length; i++) o[i] = p[4 * i]; return o;
 }
 // A picture taken at ms: matched once the telemetry of that moment is here
 function spacePicture(p, ms) { const Q = SPACE_NOW.pics, mine = q => (q.p.cam || q.p.n || 0) === (p.cam || p.n || 0); Q.push({ p, ms }); if (Q.filter(mine).length > 4) Q.splice(Q.findIndex(mine), 1); spaceLook(); }

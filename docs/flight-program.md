@@ -355,8 +355,8 @@ again.
 
 It also stitches the floor from the downward camera's pictures and reads the drone's drift off it (`js/floor-match.js`):
 
-1. Over Wi-Fi the Pi sends small grey pictures while a page asks (80 × 60, 3 a second, 15 KB/s; with Navigation 160 × 120, 4 a second, and the live map does this work: `runner/pi/cam_live.h`). The tick
-   **Floor pictures** in Ground → Links turns them off.
+1. The Pi sends small grey pictures while a page asks (80 × 60, 3 a second, as JPEGs of 1.5 KB; with Navigation 160 × 120, 4 a second, 3.8 KB, and the live map does this work: `runner/pi/cam_live.h`;
+   `floorPictures` and `liveMap` in `defaults/settings.json`). The tick **Camera pictures** in Ground → Links turns them off; it's on for Wi-Fi alone unless you say otherwise.
 2. Each is laid flat on the floor, at the place, height, lean and heading the drone had when it was taken.
 3. It is compared with the floor stitched before, shifted up to 0.1 to 0.8 m (more the longer nothing matched) and turned up to 6°. Light and shade are taken out first.
    A match counts only where it is clearly better than anywhere else: a plain floor or planks all alike give none. Among tiles all
@@ -366,7 +366,7 @@ It also stitches the floor from the downward camera's pictures and reads the dro
 What is sewn in first stays, so a hover keeps to where it began. A heading that drifts is followed too, and the fixes are sent in the
 drone's own, turned axes. What is in the picture wherever it flies (a leg, a power cable) is learnt on each flight and left out.
 
-The stitched floor is as good as it is flat: things standing on it shift as the drone moves, and count as noise. Without Wi-Fi, or
+The stitched floor is as good as it is flat: things standing on it shift as the drone moves, and count as noise. Without pictures, or
 with too little to see, the drone holds by the camera's flow alone, as before.
 
 ### The gauge

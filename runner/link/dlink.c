@@ -11,10 +11,13 @@ enum { CH_ACK = 8, CH_BEAT = 9 };                /* (the other chunks: a message
 #define GONE 5.0                                 /* [s] silent this long, by every path: the other end may have started again (hello) */
 #define UP_AGAIN 0.5                             /* [s] a path that stopped works this long before it's used again */
 #define BEAT_HOLD 0.4                            /* [s] the air goes on with the knobs it has this long after a heartbeat */
-/* [s] how long a message of each type is worth sending */
-static const double LIFE[DL_TYPES] = { 0, 3, 5, 0.6, 1.5, 2, 60 };
-/* messages of each type waiting at most: the oldest make room (log lines, files), or the new one isn't taken */
-static const int MOST[DL_TYPES] = { 0, 24, 40, 8, 2 * DL_STREAMS, 24, 136 };
+/* each type's place in the queue */
+static const uint8_t PLACE[DL_TYPES] = { 0, DL_AT_CMD, DL_AT_DATA, DL_AT_KNOBS, DL_AT_STATE, DL_AT_LOG, DL_AT_FILE };
+/* [s] how long a message at each place is worth sending (the light map: a slow radio takes seconds to get round to a layer) */
+static const double LIFE[DL_PLACES] = { 0, 5, 3, 5, 0.6, 1.5, 6, 2, 1.5, 60 };
+/* messages at each place at most: the oldest make room (log lines, files), or the new one isn't taken. Together fewer than DL_MSGS at each end (the
+ * ground sends no pictures, the air no light map), so there is always room for a Stop */
+static const int MOST[DL_PLACES] = { 0, 16, 24, 40, 8, 2 * DL_STREAMS, 64, 24, 96, 136 };
 
 /* ── SipHash-2-4 (Aumasson, Bernstein) ── */
 #define ROTL(x, b) (uint64_t)(((x) << (b)) | ((x) >> (64 - (b))))
@@ -70,8 +73,20 @@ void dl_path_set(dlink *D, int kind, const dl_path_cfg *C) {
   P->t_tx = P->t_rx = P->t_q = P->t_owed = -1e9; P->lq = P->lq_out = -1; P->slack = 1;
   D->order[D->n_order++] = kind;
 }
-static void msg_free(dl_msg *m) { free(m->b); m->b = 0; m->live = 0; m->gen++; }
-void dl_close(dlink *D) { for (int i = 0; i < DL_MSGS; i++) if (D->M[i].live) msg_free(&D->M[i]); }
+static dl_thing *thing(dlink *D, uint32_t what, int make) {
+  dl_thing *idle = 0;
+  for (int i = 0; i < DL_THINGS; i++) { dl_thing *x = &D->N[i]; if (x->what == what) return x; if (!idle && !x->n[0] && !x->n[1]) idle = x; }
+  if (!make || !idle) return 0;
+  memset(idle, 0, sizeof *idle); idle->what = what; return idle;
+}
+static void msg_free(dlink *D, dl_msg *m) {
+  if (m->what) { dl_thing *T = thing(D, m->what, 0); if (T) T->n[m->next]--; }
+  free(m->b); m->b = 0; m->live = 0; m->gen++;
+  while (D->top && !D->M[D->top - 1].live) D->top--;
+}
+void dl_close(dlink *D) { for (int i = 0; i < D->top; i++) if (D->M[i].live) msg_free(D, &D->M[i]); }
+void dl_forget(dlink *D, int place) { for (int i = 0; i < D->top; i++) if (D->M[i].live && D->M[i].place == place) msg_free(D, &D->M[i]); }
+void dl_forget_of(dlink *D, uint32_t what) { for (int i = 0; i < D->top; i++) if (D->M[i].live && D->M[i].what == what) msg_free(D, &D->M[i]); }
 
 /* Another session at the other end (it started, or started again): nothing said before counts. */
 static void meet(dlink *D, uint32_t peer, double t) {
@@ -80,9 +95,9 @@ static void meet(dlink *D, uint32_t peer, double t) {
     dl_path *P = &D->P[k]; P->rx_any = 0; P->rx_bits = 0; P->rx_owed = 0; P->tx_seq = 0; P->fine = P->up = 0; P->lq = P->lq_out = -1; P->q_top = P->q_got = 0; P->a_top = 0; P->polls = 0;
     memset(P->S, 0, sizeof P->S);
   }
-  for (int i = 0; i < DL_MSGS; i++) {                       /* (what was on its way goes again, whole; a change to a frame it never had doesn't) */
+  for (int i = 0; i < D->top; i++) {                       /* (what was on its way goes again, whole; a change to a frame it never had doesn't) */
     dl_msg *m = &D->M[i]; if (!m->live) continue;
-    if (m->stream >= 0) { msg_free(m); continue; }
+    if (m->stream >= 0) { msg_free(D, m); continue; }
     int g = (m->n + G - 1) / G; memset(m->have, 0, sizeof m->have); for (int k = 0; k < g; k++) want(m, k);
     m->left = g;
   }
@@ -145,21 +160,22 @@ static dl_stream *stream(dl_stream *S, int key, int make) {
 
 /* ── messages out ── */
 static uint32_t fnv(int type, const uint8_t *b, int n) { uint32_t h = 2166136261u ^ (uint32_t)type; for (int i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u; return h; }
-static dl_msg *msg_new(dlink *D, int type, const uint8_t *b, int n, double t) {
+static dl_msg *msg_new(dlink *D, int type, int place, const uint8_t *b, int n, double t) {
   if (n < 1 || n > DL_MSG) return 0;
   dl_msg *m = 0, *old = 0; int count = 0;
-  for (int i = 0; i < DL_MSGS; i++) {
+  for (int i = 0; i < D->top; i++) {
     dl_msg *x = &D->M[i]; if (!x->live) { if (!m) m = x; continue; }
-    if (x->type == type) { count++; if (!old || x->t < old->t) old = x; }
+    if (x->place == place) { count++; if (!old || x->t < old->t) old = x; }
   }
-  if (count >= MOST[type] || !m) {                         /* (full: the newest of these is worth more than the oldest; of the rest, who asked asks again) */
+  if (!m && D->top < DL_MSGS) m = &D->M[D->top];
+  if (count >= MOST[place] || !m) {                        /* (full: the newest of these is worth more than the oldest; of the rest, who asked asks again) */
     D->n_dropped++; if (!old || (type != DL_LOG && type != DL_KNOBS && type != DL_STATE)) return 0;
     if (old->stream >= 0 && old->sid == D->Tx[old->stream].sid) D->Tx[old->stream].going = 0;
-    msg_free(old); m = old;
+    msg_free(D, old); m = old;
   }
   uint16_t gen = m->gen; memset(m, 0, sizeof *m); m->gen = gen;
   if (!(m->b = malloc((size_t)n))) return 0;
-  memcpy(m->b, b, (size_t)n); m->n = n; m->type = type; m->pin = -1; m->id = D->next_id++; m->t = t; m->life = LIFE[type]; m->stream = -1; m->live = 1;
+  memcpy(m->b, b, (size_t)n); m->n = n; m->type = type; m->pin = -1; m->id = D->next_id++; m->t = m->since = t; m->place = (uint8_t)place; m->life = LIFE[place]; m->stream = -1; m->live = 1; if (m - D->M >= D->top) D->top = (int)(m - D->M) + 1;
   m->left = (n + G - 1) / G; for (int k = 0; k < m->left; k++) want(m, k);
   return m;
 }
@@ -179,18 +195,53 @@ static void state_go(dlink *D, dl_stream *S, int type, double t) {
   memcpy(N->b, got, (size_t)S->wait_n); N->n = S->wait_n; N->sid = sid; N->ok = 1;
   S->going = 0;
   /* state on a slow path: given the time it takes there, with what else of it is on its way (one given up halfway, time and again, would never arrive) */
-  double since = S->wait_t, life = LIFE[type];
+  double since = S->wait_t, life = LIFE[PLACE[type]];
   if (type == DL_STATE && use >= 0) {
-    double bytes = k; for (int i = 0; i < DL_MSGS; i++) if (D->M[i].live && D->M[i].type == DL_STATE) bytes += D->M[i].left * G;
+    double bytes = k; for (int i = 0; i < D->top; i++) if (D->M[i].live && D->M[i].type == DL_STATE) bytes += D->M[i].left * G;
     double takes = 4 * bytes / (D->P[use].C.rate * D->P[use].slack); if (takes > life) { life = takes < 12 ? takes : 12; since = t; }
   }
   for (int i = 0; i < (two >= 0 ? 2 : 1); i++) {
-    dl_msg *M = msg_new(D, type, m, k, since); if (!M) break;
+    dl_msg *M = msg_new(D, type, PLACE[type], m, k, since); if (!M) break;
     M->life = life;
     M->stream = (int)(S - D->Tx); M->sid = sid; if (i) M->pin = two; else S->going = 1;
   }
   S->wait_n = 0;
   if (type == DL_KNOBS) D->beat_sid = sid;
+}
+/* a newer one of a thing: whether its message has room. The one that waits makes it, and one that goes too where it mustn't come after (a command) */
+static dl_thing *newest(dlink *D, int place, uint32_t what, uint32_t number, double t) {
+  dl_thing *T = thing(D, what, 1); if (!T) return 0;
+  if (T->any && T->last == number) return T->full ? 0 : T;    /* (more of the same one) */
+  const int all = place != DL_FRESH && place != DL_PICTURE, waited = T->n[1] > 0;
+  for (int i = 0; i < D->top; i++) if (D->M[i].live && D->M[i].what == what && (D->M[i].next || all)) msg_free(D, &D->M[i]);
+  if (!waited) T->since = t;                                /* (it takes the other's place in the queue too) */
+  T->any = 1; T->last = number; T->begun = T->full = 0; return T;
+}
+/* its turn has come */
+static void begin(dlink *D, dl_msg *m, int use, double t) {
+  dl_thing *T = thing(D, m->what, 0); if (!T || !m->next) return;
+  double bytes = 0; for (int i = 0; i < D->top; i++) if (D->M[i].live && D->M[i].what == m->what) bytes += D->M[i].n;
+  double life = LIFE[m->place]; if (use >= 0) { const double takes = 4 * bytes / (D->P[use].C.rate * D->P[use].slack); if (takes > life) life = takes < 12 ? takes : 12; }   /* (begun, it is let finish) */
+  for (int i = 0; i < D->top; i++) { dl_msg *x = &D->M[i]; if (x->live && x->what == m->what && x->next) { x->next = 0; x->t = t; x->life = life; T->n[1]--; T->n[0]++; } }
+  T->begun = 1;
+}
+int dl_put(dlink *D, int type, int place, uint32_t what, uint32_t number, const uint8_t *b, int n, double t) {
+  if (type < 1 || type >= DL_TYPES || type == DL_STATE || type == DL_KNOBS || place < 1 || place >= DL_PLACES) return 0;
+  uint32_t h = fnv(type, b, n); dl_thing *T = 0;
+  if (what) { if (!(T = newest(D, place, what, number, t))) return 0; }
+  else for (int i = 0; i < D->top; i++) if (D->M[i].live && D->M[i].type == type && D->M[i].hash == h && D->M[i].n == n && !memcmp(D->M[i].b, b, (size_t)n)) return 1;
+  dl_msg *m = msg_new(D, type, place, b, n, t);
+  if (!m) {
+    if (T) { T->full = 1; if (!T->begun) for (int i = 0; i < D->top; i++) if (D->M[i].live && D->M[i].what == what && D->M[i].next) msg_free(D, &D->M[i]); }   /* (a part of it is of no use) */
+    return 0;
+  }
+  m->hash = h;
+  if (T) { m->what = what; m->since = T->since; m->next = (uint8_t)!T->begun; T->n[m->next]++; }
+  if (type == DL_FILE) {                                   /* (a file on a slow path: what waits before it has to go first) */
+    const int use = dl_use(D, t); double bytes = 0; for (int i = 0; i < D->top; i++) if (D->M[i].live && D->M[i].type == DL_FILE) bytes += D->M[i].left * G;
+    if (use >= 0) { double takes = 4 * bytes / (D->P[use].C.rate * D->P[use].slack); if (takes > m->life) m->life = takes < 1200 ? takes : 1200; }
+  }
+  return 1;
 }
 int dl_send(dlink *D, int type, int key, const uint8_t *b, int n, double t) {
   const int nums = key & DL_NUMS; key &= 255;
@@ -205,15 +256,7 @@ int dl_send(dlink *D, int type, int key, const uint8_t *b, int n, double t) {
     S->nums = nums; memcpy(S->wait, b, (size_t)n); S->wait_n = n; S->wait_t = t;
     return 1;
   }
-  uint32_t h = fnv(type, b, n);
-  for (int i = 0; i < DL_MSGS; i++) if (D->M[i].live && D->M[i].type == type && D->M[i].hash == h && D->M[i].n == n && !memcmp(D->M[i].b, b, (size_t)n)) return 1;
-  dl_msg *m = msg_new(D, type, b, n, t); if (!m) return 0;
-  m->hash = h;
-  if (type == DL_FILE) {                                   /* (a file on a slow path: what waits before it has to go first) */
-    const int use = dl_use(D, t); double bytes = 0; for (int i = 0; i < DL_MSGS; i++) if (D->M[i].live && D->M[i].type == DL_FILE) bytes += D->M[i].left * G;
-    if (use >= 0) { double takes = 4 * bytes / (D->P[use].C.rate * D->P[use].slack); if (takes > m->life) m->life = takes < 1200 ? takes : 1200; }
-  }
-  return 1;
+  return type > 0 && type < DL_TYPES ? dl_put(D, type, PLACE[type], 0, 0, b, n, t) : 0;
 }
 /* all of it came */
 static void msg_there(dlink *D, dl_msg *m) {
@@ -221,9 +264,9 @@ static void msg_there(dlink *D, dl_msg *m) {
     dl_stream *S = &D->Tx[m->stream];
     if (S->base < 0 || (int8_t)(m->sid - (uint8_t)S->base) > 0) S->base = m->sid;
     if (m->sid == S->sid) S->going = 0;
-    for (int i = 0; i < DL_MSGS; i++) if (&D->M[i] != m && D->M[i].live && D->M[i].stream == m->stream && (int8_t)(m->sid - D->M[i].sid) >= 0) msg_free(&D->M[i]);   /* (its twin on the other path) */
+    for (int i = 0; i < D->top; i++) if (&D->M[i] != m && D->M[i].live && D->M[i].stream == m->stream && (int8_t)(m->sid - D->M[i].sid) >= 0) msg_free(D, &D->M[i]);   /* (its twin on the other path) */
   }
-  msg_free(m);
+  msg_free(D, m);
 }
 static void sent_there(dlink *D, dl_path *P, dl_sent *s, double t) {
   double r = t - s->t; P->rtt = P->rtt > 0 ? P->rtt + 0.125 * (r - P->rtt) : r; P->quick = P->quick > 0 && r > P->quick ? P->quick + 0.02 * (r - P->quick) : r; P->slack += 0.01f; if (P->slack > 1) P->slack = 1;
@@ -384,13 +427,16 @@ static int packet(dlink *D, int kind, int use, int due, double t) {
   s->n = 0;
   if (D->role == DL_GROUND && (due || kind == use)) { p[n] = (uint8_t)(CH_BEAT | (t < D->alive_until ? 16 : 0)); p[n + 1] = D->beat_sid; p[n + 2] = (uint8_t)(use < 0 ? 255 : use); n += 3; }
   if (due) n += put_ack(D, P, p + n, end - n, t);
-  for (int type = 1; type < DL_TYPES; type++) while (s->n < DL_REFS && n + 6 + G <= end) {
-    dl_msg *m = 0;                                              /* the oldest of this type with something to send here */
-    for (int i = 0; i < DL_MSGS; i++) {
-      dl_msg *x = &D->M[i]; if (!x->live || x->type != type || (x->pin < 0 ? use : x->pin) != kind || (m && (int16_t)(x->id - m->id) > 0)) continue;
-      if (x->todo) m = x;
+  while (s->n < DL_REFS && n + 6 + G <= end) {
+    dl_msg *m = 0;                                              /* of the first place that has something to send here, the oldest; of things, the one that waits longest */
+    for (int i = 0; i < D->top; i++) {
+      dl_msg *x = &D->M[i]; if (!x->live || !x->todo || (x->pin < 0 ? use : x->pin) != kind || (m && x->place > m->place)) continue;
+      if (m && x->place == m->place && ((x->place == DL_FRESH || x->place == DL_PICTURE) && x->since != m->since ? x->since > m->since : (int16_t)(x->id - m->id) > 0)) continue;
+      if (x->next && thing(D, x->what, 0)->n[0]) continue;      /* (the one before it hasn't come yet) */
+      m = x;
     }
     if (!m) break;
+    if (m->next) begin(D, m, use, t);
     const int all = (m->n + G - 1) / G; int at = 0; while (!bit(m->need, at)) at++;
     int room = end - n - 5, len = 0; while (at + len < all && bit(m->need, at + len) && (len + 1) * G <= room) len++;
     int bytes = len * G, rest = 1, last = at + len == all;
@@ -398,7 +444,7 @@ static int packet(dlink *D, int kind, int use, int due, double t) {
     if (bytes + 6 + G + 2 <= room) { rest = 0; }                /* (something more may follow) */
     else if (bytes > room) { len--; bytes = len * G; last = 0; }
     if (len < 1) break;
-    p[n] = (uint8_t)(type | last << 4 | rest << 5); put16(p + n + 1, m->id); put16(p + n + 3, (uint32_t)at); n += 5;
+    p[n] = (uint8_t)(m->type | last << 4 | rest << 5); put16(p + n + 1, m->id); put16(p + n + 3, (uint32_t)at); n += 5;
     if (!rest) { if (bytes < 128) p[n++] = (uint8_t)bytes; else { p[n++] = (uint8_t)(bytes & 127) | 128; p[n++] = (uint8_t)(bytes >> 7); } }
     memcpy(p + n, m->b + at * G, (size_t)bytes); n += bytes; data = 1;
     s->r[s->n].slot = (int16_t)(m - D->M); s->r[s->n].gen = m->gen; s->r[s->n].at = (uint16_t)at; s->r[s->n].len = (uint16_t)len; s->n++; m->t_gone = t;
@@ -432,18 +478,18 @@ void dl_poll(dlink *D, double t) {
     for (int k = 0; k < DL_SENT; k++) if (P->S[k].live && t - P->S[k].t > rto) sent_lost(D, P, &P->S[k]);
   }
   const int use = dl_use(D, t);
-  for (int i = 0; i < DL_MSGS; i++) if (D->M[i].live && t - D->M[i].t > D->M[i].life) {   /* too old to matter */
+  for (int i = 0; i < D->top; i++) if (D->M[i].live && t - D->M[i].t > D->M[i].life) {   /* too old to matter */
     if (D->M[i].stream >= 0 && D->M[i].sid == D->Tx[D->M[i].stream].sid) D->Tx[D->M[i].stream].going = 0;
-    msg_free(&D->M[i]);
+    msg_free(D, &D->M[i]);
   }
-  for (int i = 0; i < DL_MSGS; i++) {                        /* the knobs don't wait for a gap in the numbers to say they were lost */
+  for (int i = 0; i < D->top; i++) {                        /* the knobs don't wait for a gap in the numbers to say they were lost */
     dl_msg *m = &D->M[i]; const int on = m->pin < 0 ? use : m->pin; if (!m->live || m->type != DL_KNOBS || m->todo || on < 0) continue;
     if (t - m->t_gone > 1.3 * D->P[on].quick + (D->P[on].C.slow ? 0.1 : 0.03)) for (int g = 0; g < (m->n + G - 1) / G; g++) if (!bit(m->have, g)) want(m, g);
   }
   if (use >= 0) for (int i = 0; i < DL_STREAMS; i++) {
     dl_stream *S = &D->Tx[i]; if (S->key < 0 || !S->wait_n) continue;
     int busy = 0;                                            /* (the one before still has pieces that haven't gone once) */
-    for (int k = 0; k < DL_MSGS; k++) if (D->M[k].live && D->M[k].stream == i && D->M[k].pin < 0 && D->M[k].todo) busy = 1;
+    for (int k = 0; k < D->top; k++) if (D->M[k].live && D->M[k].stream == i && D->M[k].pin < 0 && D->M[k].todo) busy = 1;
     if (!busy) state_go(D, S, S->key ? DL_STATE : DL_KNOBS, t);
   }
   const int known = D->peer && t - D->t_peer < GONE, greet = t - D->t_hello >= (D->answer ? 0.05 : known ? 1e9 : 0.25);

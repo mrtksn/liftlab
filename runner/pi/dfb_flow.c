@@ -18,15 +18,17 @@
  * the picture grows [1/s]: the camera comes nearer to the floor by that part of its distance a second; W: the camera's
  * picture's width [px] (RADPX is one of those).
  *
- * While dfb_pi keeps a flight log with pictures in it, or a page wants them live (cam_live.h), it answers these datagrams with "pic WIDTH HZ" once a second, and
+ * While dfb_pi keeps a flight log with pictures in it, it answers these datagrams with "pic WIDTH HZ" once a second, and
  * gets the whole view as small grey pictures (frame_out.h frame_out_grey): "pic1", then FLOG_PIC's head and bytes, with
- * the picture's time first (f64, CLOCK_MONOTONIC).
+ * the picture's time first (f64, CLOCK_MONOTONIC). While a page wants them live (cam_live.h): "live WIDTH HZ QUALITY", and
+ * they come with "liv1" and as JPEGs of that quality (grey_jpeg.h; 0: as they are). They are compressed and sent once the
+ * frame's flow reading is out.
  *
  * More cameras: one more dfb_flow for each, with --camera N (1 to 15, LiftLab's number of it: its settings, Pictures
  * from). It measures no flow and sends only its pictures, and only while they are wanted. Any camera Linux has will do,
  * also one on USB, that gives finished pictures instead of a sensor's raw ones (YUYV, UYVY, NV12, YU12, grey): --subdev
  * none. Such a camera sets its own exposure. It says "cam N RADPX MIRROR W" once a second, and its pictures begin with
- * "pic" and the byte 128 + N instead of "pic1".
+ * "pic" or "liv" and the byte 128 + N instead of the 1.
  *
  *   dfb_flow [--dev /dev/video0] [--subdev /dev/v4l-subdev0] [--size 640x480]
  *            [--fps 30] [--crop 256] [--center X,Y] [--patch 64] [--levels 3] [--iters 6]
@@ -56,6 +58,7 @@
 #endif
 #include "flow_core.h"
 #include "frame_out.h"
+#include "grey_jpeg.h"
 #include "steady.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -123,6 +126,29 @@ static void usage(void) {
 #define NBUF 4
 #define GAIN_UNIT 16   /* analogue gain code for ×1 (the ov5647 and most Omnivision sensors) */
 static flow_state F;
+
+/* The pictures dfb_pi asks for: [0] the flight log's, as they are, [1] a page's, live, at quality q (0: as they are); how wide
+ * and how often, and until when. h: one is made and not sent yet. */
+typedef struct { int w, hz, q, h; double until, next; float level; uint8_t b[32 + 320 * 240]; } asked_pic;
+static void pic_asked(asked_pic P[2], const char *s, double t) {
+  int w, hz, q = 0; const int live = !strncmp(s, "live ", 5);
+  if (live ? sscanf(s, "live %d %d %d", &w, &hz, &q) != 3 : sscanf(s, "pic %d %d", &w, &hz) != 2) return;
+  P[live].w = w; P[live].hz = hz; P[live].q = q; P[live].until = t + 3;
+}
+static int pic_due(asked_pic *P, int W, int H, double t) {
+  if (t >= P->until || t < P->next || P->w < 1 || P->w > 320 || P->hz < 1 || H * P->w / W > 240) return 0;
+  P->next = P->next + 1.0 / P->hz > t ? P->next + 1.0 / P->hz : t + 0.5 / P->hz; return 1;   /* (on the asked pace, whatever the camera's) */
+}
+static void pics_send(asked_pic P[2], int fd, const struct sockaddr_in *to) {
+  static uint8_t small[32 + 320 * 240];
+  for (int i = 0; i < 2; i++) {
+    asked_pic *p = &P[i]; if (!p->h) continue;
+    const int all = p->w * p->h, n = p->q > 0 ? grey_jpeg(small + 32, all - 1, p->b + 32, p->w, p->h, p->q) : -1;   /* (one that isn't smaller goes as it is: its size says which it is) */
+    if (n > 0) memcpy(small, p->b, 32);
+    if (fd >= 0) sendto(fd, n > 0 ? small : p->b, 32 + (size_t)(n > 0 ? n : all), MSG_DONTWAIT, (const struct sockaddr *)to, sizeof *to);
+    p->h = 0;
+  }
+}
 
 /* The camera: the sensor's controls and the frames. */
 typedef struct {
@@ -318,8 +344,7 @@ int main(int argc, char **argv) {
     if (!whole || !pic || frame_out_open(&FO, frames_port)) { fprintf(stderr, "dfb_flow: --frames %d: %s\n", frames_port, whole && pic ? strerror(errno) : "out of memory"); return 1; }
     fprintf(stderr, "dfb_flow: pictures (%dx%d, every %d frames) to a reader on 127.0.0.1:%d\n", W / 2, H / 2, frames_every, frames_port);
   }
-  /* the flight log's pictures: how wide and how often dfb_pi asks for them, and until when */
-  static uint8_t lp[4 + 8 + 20 + 320 * 240]; int lp_w = 0, lp_hz = 0; double lp_until = 0, lp_next = 0; float lp_level = 1;
+  static asked_pic pics[2] = { { .level = 1 }, { .level = 1 } };
   double copy_sum = 0, bin_sum = 0, flow_sum = 0;
   double t_prev = 0, t0 = now(), proc_sum = 0, proc_max = 0, bench_end = bench > 0 ? t0 + bench : 0; long frames = 0, drops = 0, good = 0;
   unsigned seq_prev = 0; int have_seq = 0, ae_wait = 0, saved = 0;
@@ -351,19 +376,16 @@ int main(int argc, char **argv) {
     if (!number) for (int j = 0; j < crop; j++) memcpy(rows + (size_t)j * cbpl, (const uint8_t *)C.mem[b.index] + (size_t)(y0 + j) * C.bpl + xoff, (size_t)cbpl);
     unsigned seq = b.sequence; int exp_used = C.exp_l, gain_used = C.gain;
     if (number && tp >= hello) { char h[48]; const int k = snprintf(h, sizeof h, "cam %d %.6f %d %d", number, have_rad ? rad_px : 0.0, mirror, W); hello = tp + 1; sendto(us, h, (size_t)k, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to); }
-    if (us >= 0) { char ask[32]; ssize_t k; while ((k = recv(us, ask, sizeof ask - 1, MSG_DONTWAIT)) > 0) { ask[k] = 0; if (sscanf(ask, "pic %d %d", &lp_w, &lp_hz) == 2) lp_until = tp + 3; } }
-    if (tp < lp_until && tp >= lp_next && lp_w > 0 && lp_w <= 320 && lp_hz > 0 && H * lp_w / W <= 240) {
-      const int lh = H * lp_w / W; uint16_t wh[2] = { (uint16_t)lp_w, (uint16_t)lh }; uint32_t sq = seq; float e[3] = { (float)(exp_used * C.line_s * 1e3), (float)gain_used / (float)GAIN_UNIT, lp_level };
-      lp_next = lp_next + 1.0 / lp_hz > tp ? lp_next + 1.0 / lp_hz : tp + 0.5 / lp_hz;   /* (on the asked pace, whatever the camera's) */
-      if (!(C.step ? frame_out_luma(lp + 32, lp_w, lh, C.mem[b.index], C.bpl, W, H, C.step, C.off) : frame_out_grey(lp + 32, lp_w, lh, C.mem[b.index], C.bpl, W, H, C.raw10, &lp_level))) {
-        memcpy(lp, "pic1", 4); if (number) lp[3] = (uint8_t)(128 + number); memcpy(lp + 4, &ts, 8); memcpy(lp + 12, wh, 4); memcpy(lp + 16, &sq, 4); memcpy(lp + 20, e, 12);
-        sendto(us, lp, 32 + (size_t)lp_w * (size_t)lh, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
-      }
+    if (us >= 0) { char ask[32]; ssize_t k; while ((k = recv(us, ask, sizeof ask - 1, MSG_DONTWAIT)) > 0) { ask[k] = 0; pic_asked(pics, ask, tp); } }
+    for (int i = 0; i < 2; i++) if (pic_due(&pics[i], W, H, tp)) {   /* (out of the camera's memory now; sent at the end of this round) */
+      asked_pic *P = &pics[i]; const int lh = H * P->w / W; uint16_t wh[2] = { (uint16_t)P->w, (uint16_t)lh }; uint32_t sq = seq; float e[3] = { (float)(exp_used * C.line_s * 1e3), (float)gain_used / (float)GAIN_UNIT, P->level };
+      if (C.step ? frame_out_luma(P->b + 32, P->w, lh, C.mem[b.index], C.bpl, W, H, C.step, C.off) : frame_out_grey(P->b + 32, P->w, lh, C.mem[b.index], C.bpl, W, H, C.raw10, &P->level)) continue;
+      memcpy(P->b, i ? "liv1" : "pic1", 4); if (number) P->b[3] = (uint8_t)(128 + number); memcpy(P->b + 4, &ts, 8); memcpy(P->b + 12, wh, 4); memcpy(P->b + 16, &sq, 4); memcpy(P->b + 20, e, 12); P->h = lh;
     }
     if (number) {   /* (no flow: only, for a raw sensor, how bright its middle is) */
       int bright_now = 0;
       if (!C.step) { for (int j = 0; j < crop; j++) memcpy(rows + (size_t)j * cbpl, (const uint8_t *)C.mem[b.index] + (size_t)(y0 + j) * C.bpl + xoff, (size_t)cbpl); bright_now = flow_bin_bayer(rows, cbpl, C.raw10, 0, 0, patch, bin, img); }
-      xioctl(C.fd, VIDIOC_QBUF, &b); frames++; const double took = (now() - tp) * 1e3; proc_sum += took; if (took > proc_max) proc_max = took;
+      xioctl(C.fd, VIDIOC_QBUF, &b); pics_send(pics, us, &to); frames++; const double took = (now() - tp) * 1e3; proc_sum += took; if (took > proc_max) proc_max = took;
       if (!C.step) expose(&C, bright_now, bright, &ae_wait);
       if (bench_end && now() > bench_end) break;
       continue;
@@ -397,6 +419,7 @@ int main(int argc, char **argv) {
       if (us >= 0) sendto(us, line, (size_t)n, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
       if (every && frames % every == 0) { puts(line); fflush(stdout); }
     }
+    pics_send(pics, us, &to);
     if (bench_end && now() > bench_end) break;
   }
   double el = now() - t0; struct rusage ru; getrusage(RUSAGE_SELF, &ru);

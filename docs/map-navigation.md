@@ -71,7 +71,7 @@ Three computers share the work:
 
 | | does | code |
 |---|---|---|
-| The drone (Pi) | sends its cameras' pictures, small and grey (160 × 120, 4 a second), with its attitude, place and range; flies by the light map: the limits on its speed and the way to the goal, on every step | `runner/pi/cam_live.h`, `space_in.h`, `runner/nav/near_core.c`, the flight program's `nav` |
+| The drone (Pi) | sends its cameras' pictures, small, grey and compressed (160 × 120, 4 a second, 3.8 KB each instead of 19; the map made from them is as good), with its attitude, place and range; flies by the light map: the limits on its speed and the way to the goal, on every step | `runner/pi/cam_live.h`, `space_in.h`, `runner/nav/near_core.c`, the flight program's `nav` |
 | Room Survey | reads the streams, finds the place of each moment's pictures by landmarks, lays their depth into surfaces, cuts the light map around the drone, draws the ground map | `survey/live_flight.py`, `live_cameras.py`, `live_track.py`, `live_map.py`, `live_ground.py` |
 | LiftLab | passes both on, draws the surfaces, the ground map and where the drone is | `js/live-map.js`, `js/camera-source.js`, `js/ground-map.js`, `js/near.js` |
 
@@ -103,7 +103,7 @@ log's, is shown where the map has it. While the map has lost its place, the dron
 - With cameras that look level it turns until the nearest of them sees the way, and where there is none it looks once all round.
 - The base silent for `navKeep` (3 s): it keeps to the last map, at `navBlind`.
 
-The numbers of the page's part are `liveMap` and `groundMap` in `defaults/settings.json`: the pictures' `width` and `hz`, `clear` around the drone, `tall` over and under it, how wide the
+The numbers of the page's part are `liveMap` and `groundMap` in `defaults/settings.json`: the pictures' `width`, `hz` and `quality` (JPEG's; 0: as they are), `clear` around the drone, `tall` over and under it, how wide the
 simulated camera sees (`across`), how often the surfaces and the goal go out.
 Of the ground map: `closest`, how many metres across it shows zoomed all the way in; `step`, a zoom button's; `wheel`, the wheel's.
 

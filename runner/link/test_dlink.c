@@ -1,6 +1,7 @@
 /* The link's protocol (dlink.c) between two ends over paths that lose, delay and repeat packets: every radio's own
  * size and speed, one way at a time, one way only; what goes first when there isn't room; a path that stops; an end
- * that starts again; and packets that aren't the other end's.
+ * that starts again; what is worth only its newest (the light map, pictures) beside what can't wait (Stop); and packets that aren't
+ * the other end's.
  *   cc -O2 -o test_dlink test_dlink.c dlink.c -lm && ./test_dlink */
 #include "dlink.h"
 #include <math.h>
@@ -28,8 +29,15 @@ static int send_(void *c, const uint8_t *p, int n) {
   for (int k = 0; k < (rnd() < a->dup ? 2 : 1); k++) { pkt *x = &o->q[o->b++ % Q]; memcpy(x->b, p, (size_t)n); x->n = n; x->kind = C->kind; x->t = now + a->delay; }
   return 1;
 }
+/* the light map's lines as they came: 'M', layer, then its number; and pictures: 'V', piece, pieces, camera, then the picture's number */
+static uint32_t lay[32], shot[4]; static int lines, back, part[4], shots[4], early[4];
+static void news(int type, const uint8_t *b, int n) {
+  uint32_t no; if (n < 12) return; memcpy(&no, b + 4, 4);
+  if (type == DL_CMD && b[0] == 'M' && b[2] == 255 && b[3] == 255) { lines++; if (no <= lay[b[1]]) back++; lay[b[1]] = no; }
+  if (type == DL_DATA && b[0] == 'V') { const int c = b[3]; if (no != shot[c]) { if (no < shot[c]) early[c]++; shot[c] = no; part[c] = 0; } if (++part[c] == b[2]) shots[c]++; }
+}
 static void take(void *c, int type, int key, const uint8_t *b, int n) {
-  end_t *e = c; e->got[type]++; e->bytes[type] += n;
+  end_t *e = c; e->got[type]++; e->bytes[type] += n; news(type, b, n);
   if (type == DL_KNOBS) { memcpy(e->knobs, b, (size_t)n); e->knobs_n = n; }
   else if (type == DL_STATE) { (void)key; memcpy(e->state, b, (size_t)n); e->state_n = n; e->state_count++; e->t_state = now; }
   else { memcpy(e->data, b, (size_t)n); e->data_n = n; if (n >= 4) { uint32_t id; memcpy(&id, b, 4); if (id < 4096) e->seen[id]++; } }
@@ -131,6 +139,41 @@ int main(int argc, char **argv) {
   uint8_t x[DL_MTU]; memcpy(x, tape[0], (size_t)tape_n[0]); x[4] ^= 1; CHECK(!dl_rx(&R_->D, DL_WIFI, x, tape_n[0], now), "a damaged packet was taken");
   for (int i = 0; i < 20000; i++) { int n = rand() % 300; for (int k = 0; k < n; k++) x[k] = (uint8_t)rand(); if (n) x[0] = (uint8_t)(64 * (1 + rand() % 2) + (rand() & 23)); dl_rx(&R_->D, rand() % 2 ? DL_WIFI : DL_ELRS, x, n, now); }
   fresh(); path(G_, DL_WIFI, cfg(DL_WIFI)); dl_close(&R_->D); start(R_, DL_AIR, "another"); path(R_, DL_WIFI, cfg(DL_WIFI)); run(3); CHECK(dl_use(&G_->D, now) < 0 && dl_use(&R_->D, now) < 0, "another phrase was taken");
+  /* the live map over a slow radio that loses packets: more of it than there is room for. Run and Stop, a command, the knobs and the
+   * telemetry come as if it weren't there; of each layer the newest comes, never an older one after it; and after "off" none */
+  { static const struct { int kind; double rate; const char *what; } on[] = { { DL_ESPNOW, 40e3, "ESP-NOW" }, { DL_ESPNOW, 12e3, "ESP-NOW, long range" }, { DL_BLE, 12e3, "Bluetooth" }, { DL_NRF24, 8e3, "nRF24" }, { DL_NRF24, 3e3, "nRF24, 250 kbit/s" } };
+    for (int r = 0; r < 5; r++) {
+      fresh(); dl_path_cfg C2 = cfg(on[r].kind); C2.rate = on[r].rate; path(G_, on[r].kind, C2); path(R_, on[r].kind, C2); fly = stick = 1; tel_hz = 5; run(2);
+      A[on[r].kind].loss = 0.08; memset(lay, 0, sizeof lay); lines = back = 0; alive_gap = 0; t_alive = now;
+      static uint32_t no; uint32_t last[32] = { 0 }; double worst = 0, slow = 0, t_map = now; const int s2 = G_->state_count; int all = 1;
+      for (int k = 0; k < 10; k++) {
+        const uint32_t id = 1000u + (uint32_t)k; const double t0 = now; double t1 = 0, t2 = 0; uint8_t stop[16] = { 0 }; memcpy(stop, &id, 4); dl_put(&G_->D, DL_DATA, DL_NOW, 0, 0, stop, 16, now); say(DL_CMD, id + 100, 30, G_);
+        while (now < t0 + 1) {
+          if (now >= t_map) { t_map += 0.25; for (int i = 0; i < 13; i++) { uint8_t m[286]; for (int j = 0; j < 286; j++) m[j] = (uint8_t)rand(); m[0] = 'M'; m[1] = (uint8_t)i; m[2] = m[3] = 255; no++; memcpy(m + 4, &no, 4); last[i] = no; dl_put(&G_->D, DL_CMD, DL_FRESH, 0x100u + (uint32_t)i, no, m, 286, now); } }
+          run(0.002); if (!t1 && R_->seen[id]) t1 = now - t0; if (!t2 && R_->seen[id + 100]) t2 = now - t0;
+        }
+        if (!t1 || !t2) all = 0; worst = fmax(worst, t1); slow = fmax(slow, t2);
+      }
+      const int carried = lines, tel = G_->state_count - s2; run(on[r].rate < 5e3 ? 6 : 2.5); int newest = 0; for (int i = 0; i < 13; i++) newest += lay[i] == last[i];
+      printf("the map over %-20s Stop after %.2f s at most, a command %.2f, the knobs stopped %.2f s, telemetry %.1f/s, the map's lines %.1f/s\n", on[r].what, worst, slow, alive_gap, tel / 10.0, carried / 10.0);
+      CHECK(all && worst < (on[r].rate < 5e3 ? 0.35 : 0.2), "%s: Stop beside the map: all %d, %.2f s", on[r].what, all, worst); CHECK(slow < 0.45, "%s: a command beside the map: %.2f s", on[r].what, slow);
+      CHECK(alive_gap < (on[r].rate < 5e3 ? 0.4 : 0.15), "%s: the knobs beside the map stopped for %.2f s", on[r].what, alive_gap); CHECK(tel >= 35, "%s: telemetry beside the map: %d in 10 s", on[r].what, tel);
+      CHECK(!back, "%s: %d older lines after newer ones", on[r].what, back); CHECK(newest == 13, "%s: the newest of %d layers of 13", on[r].what, newest);
+      CHECK(carried * 286 > 10 * (on[r].rate > 15e3 ? 14e3 : on[r].rate * 0.25), "%s: %d lines carried", on[r].what, carried);
+      for (int i = 0; i < 13; i++) { uint8_t m[286] = { 'M', (uint8_t)i, 255, 255 }; no++; memcpy(m + 4, &no, 4); dl_put(&G_->D, DL_CMD, DL_FRESH, 0x100u + (uint32_t)i, no, m, 286, now); }
+      dl_forget(&G_->D, DL_FRESH); lines = 0; run(2.5); CHECK(!lines, "%s: %d lines after they were taken back", on[r].what, lines);
+    } }
+  /* two cameras' pictures down a radio, 19 KB each, eight a second: far too much. Whole ones come all the same, none late, and the telemetry stays; small ones (JPEG) come all */
+  for (int small = 0; small < 2; small++) {
+    fresh(); both(DL_ESPNOW); A[DL_ESPNOW].loss = 0.05; fly = stick = 1; tel_hz = 25; run(2); memset(shot, 0, sizeof shot); memset(part, 0, sizeof part); memset(shots, 0, sizeof shots); memset(early, 0, sizeof early); const int s3 = G_->state_count; const int N = small ? 3 : 15;
+    for (int k = 1; k <= 40; k++) { for (int c = 0; c < 2; c++) for (int i = 0; i < N; i++) { static uint8_t m[1372]; for (int j = 12; j < 1372; j++) m[j] = (uint8_t)rand(); m[0] = 'V'; m[1] = (uint8_t)i; m[2] = (uint8_t)N; m[3] = (uint8_t)c; memcpy(m + 4, &k, 4); dl_put(&R_->D, DL_DATA, DL_PICTURE, 0x200u + (uint32_t)c, (uint32_t)k, m, i == N - 1 && small ? 400 : 1372, now); } run(0.25); }
+    run(1); printf("pictures of %d pieces over ESP-NOW: %d and %d whole ones in 10 s, telemetry %.1f/s\n", N, shots[0], shots[1], (G_->state_count - s3) / 11.0);
+    CHECK(shots[0] >= (small ? 36 : 5) && shots[1] >= (small ? 36 : 5), "whole pictures: %d and %d", shots[0], shots[1]); CHECK(!early[0] && !early[1], "older pictures after newer ones: %d, %d", early[0], early[1]);
+    CHECK(G_->state_count - s3 > 200, "telemetry beside pictures: %d in 11 s", G_->state_count - s3);
+  }
+  /* a command that takes another's place (a goal, and none): at once, whatever became of the one before */
+  fresh(); both(DL_BLE); fly = stick = 0; tel_hz = 0; run(2); for (int i = 0; i < 20; i++) { const uint32_t id = 1500u + (uint32_t)i; uint8_t m[24] = { 0 }; memcpy(m, &id, 4); dl_put(&G_->D, DL_CMD, DL_AT_CMD, 0x300, id, m, 24, now); }
+  run(0.5); { int others = 0; for (int i = 1500; i < 1519; i++) others += R_->seen[i]; CHECK(R_->seen[1519] == 1 && !others, "only the last goal: %d, and %d others", R_->seen[1519], others); }
   /* the heartbeat by the radio's own channel */
   fresh(); both(DL_ELRS); fly = 1; stick = 0; tel_hz = 0; run(8); uint8_t b[4]; CHECK(dl_beat_out(&G_->D, DL_ELRS, b, now), "a heartbeat"); run(1.0); R_->D.t_beat = -1e9; CHECK(dl_beat_out(&G_->D, DL_ELRS, b, now) && dl_beat_in(&R_->D, DL_ELRS, b, now) && dl_alive(&R_->D, now), "taken");
   CHECK(!dl_beat_in(&R_->D, DL_ELRS, b, now), "twice"); b[1]++; CHECK(!dl_beat_in(&R_->D, DL_ELRS, b, now), "made up"); fly = 0; run(0.5); CHECK(!dl_beat_out(&G_->D, DL_ELRS, b, now), "no one flies");

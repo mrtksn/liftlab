@@ -492,18 +492,16 @@ int main(int argc, char **argv) {
       }
     }
     {   /* the flight log: a run begins and ends one; meanwhile the power monitor is asked, and the camera for its pictures */
-      static int was_on, cam_was; static double cam_t; int cw, chz;
+      static int was_on;
       const unsigned fl = PIR.fc_n ? (unsigned)PIR.fc[RT_T_FLAGS] : 0;
       flog_poll(&FLOG, LAB.fd, PIR.fc_n && t - PIR.fc_t < 1 && (fl & RT_F_PROGRAM) && !(fl & (RT_F_PANIC | RT_F_STOPPED)), t);
       if (FLOG.on && !was_on) { const float m[4] = { (float)FM.have, FM.pos[0], FM.pos[1], FM.pos[2] }; flog_put(&FLOG, FLOG_MOUNT, m, sizeof m, t); printf("flight log %u: writing\n", (unsigned)FLOG.ids); }
       if (!FLOG.on && was_on) printf("flight log %u: done\n", (unsigned)FLOG.ids);
       was_on = FLOG.on;
       if (FLOG.on) pw_asked = t;
-      if (cam_from.sin_port && cam_live_ask(&CAML, t, FLOG.on ? FLOG.pic_w : 0, FLOG.pic_hz, &cw, &chz) && (t - cam_t >= 1 || cw * 100 + chz != cam_was)) { char ask[32]; const int k = snprintf(ask, sizeof ask, "pic %d %d", cw, chz); cam_was = cw * 100 + chz; cam_t = t; sendto(udp, ask, (size_t)k, MSG_DONTWAIT, (struct sockaddr *)&cam_from, sizeof cam_from); }
-      for (int c = 1; c < CAM_N; c++) {
-        cam_other *o = &CAMS[c]; if (o->t <= 0 || t - o->t > 3 || (!CAML.all && !FLOG.on) || !cam_live_ask(&CAML, t, FLOG.on ? FLOG.pic_w : 0, FLOG.pic_hz, &cw, &chz) || (t - o->asked < 1 && cw * 100 + chz == o->was)) continue;
-        char ask[32]; const int k = snprintf(ask, sizeof ask, "pic %d %d", cw, chz); o->was = cw * 100 + chz; o->asked = t; sendto(udp, ask, (size_t)k, MSG_DONTWAIT, (struct sockaddr *)&o->from, sizeof o->from);
-      }
+      static cam_asked asked[CAM_N]; const int lw = FLOG.on ? FLOG.pic_w : 0;
+      if (cam_from.sin_port) cam_ask(&asked[0], &CAML, 0, lw, FLOG.pic_hz, udp, &cam_from, t);
+      for (int c = 1; c < CAM_N; c++) if (CAMS[c].t > 0 && t - CAMS[c].t <= 3) cam_ask(&asked[c], &CAML, c, lw, FLOG.pic_hz, udp, &CAMS[c].from, t);
     }
     if (esl_up(&ESL) && t - pw_asked < 5 && t >= pw_next && pw_tries < 6) { pw_next = t + 0.5; setting_send(link, "power"); if (pw_t < 0) pw_tries++; }   /* (the ESP32's power monitor while someone asks) */
 
@@ -514,23 +512,21 @@ int main(int argc, char **argv) {
       else n = recvfrom(udp, buf, (size_t)cap - 1, 0, (struct sockaddr *)&from, &fl);
       if (n == 0 && k == 1) in_fd = -1;                                 /* the end of standard input (a service, /dev/null) */
       if (n <= 0) continue;
-      if (k == 2 && n > 32 && !memcmp(dg, "pic1", 4)) {              /* a picture for the flight log (dfb_flow), from this computer only */
+      if (k == 2 && n > 32 && (!memcmp(dg, "pic", 3) || !memcmp(dg, "liv", 3)) && (dg[3] == '1' || ((uint8_t)dg[3] > 128 && (uint8_t)dg[3] < 128 + CAM_N))) {   /* a camera's picture (dfb_flow): for the flight log, or for a page */
+        const uint32_t cam = dg[3] == '1' ? 0 : (uint8_t)dg[3] - 128u; cam_other *o = &CAMS[cam]; const struct sockaddr_in *its = cam ? &o->from : &cam_from;
+        if (from.sin_addr.s_addr != its->sin_addr.s_addr || from.sin_port != its->sin_port) continue;
         double pt; memcpy(&pt, dg + 4, 8); if (!(pt <= t && pt > t - 1)) pt = t;   /* (its own time, unless that can't be) */
-        if (from.sin_addr.s_addr == cam_from.sin_addr.s_addr && from.sin_port == cam_from.sin_port) {
-          static double log_next; const double each = 1.0 / (FLOG.pic_hz > 0 ? FLOG.pic_hz : 1);   /* (the log's at its own pace, whatever the page watches at) */
-          uint16_t w0; memcpy(&w0, dg + 12, 2);
-          if (FLOG.on && w0 == FLOG.pic_w && (pt >= log_next - 0.3 * each || log_next > pt + 2 * each)) { log_next = log_next + each > pt && log_next < pt + each ? log_next + each : pt + each; flog_put(&FLOG, FLOG_PIC, dg + 12, (uint32_t)n - 12, pt); }
-          const float m4[4] = { FM.R[0], FM.R[1], FM.R[3], FM.R[4] };
-          if (FM.have && FI.rad_px > 0) cam_live_picture(&CAML, LAB.fd, 0, (const uint8_t *)dg + 12, (uint32_t)n - 12, pt, t, FI.rad_px, FI.raw_w, FI.mirror, m4, FM.pos);
+        if (dg[0] == 'l') {
+          static const float none[4]; const float m4[4] = { FM.R[0], FM.R[1], FM.R[3], FM.R[4] };
+          if (cam) cam_live_picture(&CAML, LAB.fd, (int)cam, (const uint8_t *)dg + 12, (uint32_t)n - 12, pt, t, o->rad, o->raw_w, o->mirror, none, none);
+          else if (FM.have && FI.rad_px > 0) cam_live_picture(&CAML, LAB.fd, 0, (const uint8_t *)dg + 12, (uint32_t)n - 12, pt, t, FI.rad_px, FI.raw_w, FI.mirror, m4, FM.pos);
+          continue;
         }
-        continue;
-      }
-      if (k == 2 && n > 32 && !memcmp(dg, "pic", 3) && (uint8_t)dg[3] > 128 && (uint8_t)dg[3] < 128 + CAM_N) {   /* another camera's */
-        const uint32_t cam = (uint8_t)dg[3] - 128u; cam_other *o = &CAMS[cam]; double pt; memcpy(&pt, dg + 4, 8); if (!(pt <= t && pt > t - 1)) pt = t;
-        if (from.sin_addr.s_addr != o->from.sin_addr.s_addr || from.sin_port != o->from.sin_port) continue;
         const double each = 1.0 / (FLOG.pic_hz > 0 ? FLOG.pic_hz : 1); uint16_t w0; memcpy(&w0, dg + 12, 2);
-        if (FLOG.on && w0 == FLOG.pic_w && (pt >= o->log_next - 0.3 * each || o->log_next > pt + 2 * each)) { o->log_next = o->log_next + each > pt && o->log_next < pt + each ? o->log_next + each : pt + each; memcpy(dg + 8, &cam, 4); flog_put(&FLOG, FLOG_PIC_CAM, dg + 8, (uint32_t)n - 8, pt); }
-        static const float none[4]; cam_live_picture(&CAML, LAB.fd, (int)cam, (const uint8_t *)dg + 12, (uint32_t)n - 12, pt, t, o->rad, o->raw_w, o->mirror, none, none);
+        if (FLOG.on && w0 == FLOG.pic_w && (pt >= o->log_next - 0.3 * each || o->log_next > pt + 2 * each)) {
+          o->log_next = o->log_next + each > pt && o->log_next < pt + each ? o->log_next + each : pt + each;
+          if (cam) { memcpy(dg + 8, &cam, 4); flog_put(&FLOG, FLOG_PIC_CAM, dg + 8, (uint32_t)n - 8, pt); } else flog_put(&FLOG, FLOG_PIC, dg + 12, (uint32_t)n - 12, pt);
+        }
         continue;
       }
       have += (int)n; buf[have] = 0;

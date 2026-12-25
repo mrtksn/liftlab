@@ -2,9 +2,14 @@
  *
  * Two ends, the ground and the air, each with the same list of paths (one a kind: Wi-Fi, ExpressLRS, ESP-NOW…), each
  * path something that takes a packet and may lose it. What goes over them is messages, of a few types (DL_*), each
- * type with its place in the queue: a full path sends the commands and the knobs before the telemetry, the telemetry
- * before the log lines, those before files. A message goes over the first path in the list that works; when that one
- * stops, what it hadn't delivered goes over the next.
+ * with its place in the queue: a full path sends Run and Stop first, the commands and the knobs before the telemetry, the
+ * telemetry before the light map and the log lines, those before pictures and files. (Only the sender knows the places: the
+ * other end may be older.) A message goes over the first path in the list that works; when that one stops, what it hadn't
+ * delivered goes over the next.
+ *
+ * Some things are worth only their newest: a layer of the light map, a camera's picture. dl_put says which thing a message is
+ * of: a newer one takes the place of one that still waits, and one that has begun to go is let finish. So they take what room
+ * the rest leaves, however little, and what does come is new.
  *
  * A packet: a byte (what it is, whose, the path), its number, chunks, and a tag (SipHash-2-4 over it, under the binding
  * phrase's key, with both ends' session numbers in it: a recording of another session is worth nothing, and one of
@@ -27,15 +32,19 @@ enum { DL_GROUND = 0, DL_AIR = 1 };
 /* the kinds of path: the same numbers at both ends (a packet says which it came by) */
 enum { DL_WIFI, DL_ELRS, DL_ESPNOW, DL_BLE, DL_SERIAL, DL_NRF24, DL_MQTT, DL_KINDS };
 extern const char *const DL_NAME[DL_KINDS];
-/* the types of message, the first to go first */
+/* the types of message */
 enum { DL_CMD = 1, DL_DATA, DL_KNOBS, DL_STATE, DL_LOG, DL_FILE, DL_TYPES };
+/* the places in the queue, the first to go first: each type's own, and three that a sender gives (dl_put): what can't wait (Run and
+ * Stop), the light map, pictures */
+enum { DL_NOW = 1, DL_AT_CMD, DL_AT_DATA, DL_AT_KNOBS, DL_AT_STATE, DL_FRESH, DL_AT_LOG, DL_PICTURE, DL_AT_FILE, DL_PLACES };
 
 #define DL_MTU 1200            /* [bytes] the biggest packet of any path */
 #define DL_MSG 1440            /* [bytes] the biggest message (a lab datagram, lab_tap.h LAB_DGRAM, and its head) */
-#define DL_MSGS 288            /* messages on their way at once (a whole program's pieces among them: lab_tap.h LAB_IMG_MAX) */
+#define DL_MSGS 384            /* messages on their way at once (a whole program's pieces among them: lab_tap.h LAB_IMG_MAX) */
+#define DL_THINGS 48           /* things of which only the newest counts: the light map's layers, the cameras */
 #define DL_SENT 64             /* packets of a path not yet known to have come */
 #define DL_REFS 10             /* pieces a packet carries at most */
-#define DL_IN 12               /* messages coming in at once */
+#define DL_IN 24               /* messages coming in at once */
 #define DL_STREAMS 12          /* kinds of state at once */
 #define DL_KEEP 16             /* frames of each kept, for the changes to refer to (to the last half of them: one that comes late finds its own still there) */
 #define DL_WORDS 330           /* the longest state frame, in 32-bit words */
@@ -73,7 +82,10 @@ typedef struct {
   uint16_t id, gen; double t, life, t_gone; int live;
   uint8_t need[DL_MSG / 4 / 8 + 1], have[DL_MSG / 4 / 8 + 1]; int left, todo;   /* granules to send; those that came; how many haven't; how many to send */
   int stream; uint8_t sid; uint32_t hash;
+  uint8_t place, next; uint32_t what; double since;   /* what: which thing it is of (0: none); next: its turn hasn't come; since: its thing waits since */
 } dl_msg;
+/* a thing of which only the newest counts. n: its messages that go, and that wait; last: the newest's number; begun: that one goes; full: there was no room for it */
+typedef struct { uint32_t what, last; int n[2], any, begun, full; double since; } dl_thing;
 typedef struct { int type; uint16_t id; int used, n; double t; uint8_t got[DL_MSG / 4 / 8 + 1]; uint8_t b[DL_MSG]; } dl_in;
 typedef struct { uint8_t sid; int n, ok; uint8_t b[DL_WORDS * 4]; } dl_frame;
 typedef struct {
@@ -87,7 +99,7 @@ typedef struct {
 typedef struct dlink {
   int role; uint64_t k0, k1; uint32_t me, peer, cand; double t_peer, t_hello; int answer;
   dl_path P[DL_KINDS]; int order[DL_KINDS], n_order;
-  dl_msg M[DL_MSGS]; uint16_t next_id;
+  dl_msg M[DL_MSGS]; int top; uint16_t next_id; dl_thing N[DL_THINGS];   /* (top: none beyond it) */
   dl_in I[DL_IN]; struct { uint16_t id; uint8_t type; } done[512]; int done_n;
   dl_stream Tx[DL_STREAMS], Rx[DL_STREAMS];
   int want;                      /* the air: the path the ground uses */
@@ -109,6 +121,12 @@ int dl_rx(dlink *D, int kind, const uint8_t *p, int n, double t);
 #define DL_NUMS 256            /* with a state's key: its words are floats (a slow path rounds their changes) */
 /* A message to send: 1 queued. key: which state it is (DL_STATE, DL_KNOBS), else 0. A message like one still waiting isn't queued twice. */
 int dl_send(dlink *D, int type, int key, const uint8_t *b, int n, double t);
+/* One at another place in the queue (not DL_STATE nor DL_KNOBS). what (0: nothing of the kind): the thing it is of, if only the newest of
+ * it counts; number: which one of it this is, the same for all the messages it takes. 0: no room for it (then for none of it). */
+int dl_put(dlink *D, int type, int place, uint32_t what, uint32_t number, const uint8_t *b, int n, double t);
+/* What still waits at this place, or hasn't come, isn't sent any more; and what there is of a thing. */
+void dl_forget(dlink *D, int place);
+void dl_forget_of(dlink *D, uint32_t what);
 /* Every few ms: what's due goes out. */
 void dl_poll(dlink *D, double t);
 /* Works now: the other end's packets come (and ours arrive, where they can say). */
