@@ -22,6 +22,7 @@
  * Include after lab_tap.h and serial_tx.h (send_frame). runner/pi/test_rt_lab.c runs it end to end behind a fake ESP32. */
 #ifndef PI_RT_H
 #define PI_RT_H
+#include <math.h>
 #include <stdint.h>
 #include <string.h>
 #include "rt_core.h"
@@ -58,6 +59,10 @@ typedef struct {
   uint32_t fc_cov; double cov_t, air_t;                  /* RT_CTL_COVER's argument (0: none), last sent; when the program last flew (0: it hasn't) */
   uint32_t sent;                                         /* knob frames this sent to the ESP32 */
 } pi_rt;
+
+/* The person's own jobs (jobs_tap.h), when dfb_pi has them: the person's knobs as they come, the controls the jobs set put into a copy of
+ * them, and the frame as the ESP32 gets it. */
+static void (*pi_rt_hand)(const float *k, int n); static int (*pi_rt_over)(float *k, int n); static void (*pi_rt_went)(const float *k, int n, double t);
 
 static float pi_rt_arena[2][PI_RT_ARENA]; static int32_t pi_rt_code[2][PI_RT_CODE];
 
@@ -127,7 +132,9 @@ static int pi_rt_takeover(pi_rt *P, float *k, int n) {
 static uint32_t pi_rt_frame(const pi_rt *P, uint8_t *buf) {
   memcpy(buf, &P->ide_seq, 4);
   float k[RT_KNOB_MAX]; memcpy(k, P->ide, sizeof k);
+  if (pi_rt_over) pi_rt_over(k, P->n_ide);
   for (int i = 0; i < P->n_set; i++) if (P->idx[i] < P->n_ide) k[P->idx[i]] = P->R.out[i];
+  if (pi_rt_went) pi_rt_went(k, P->n_ide, now_s());
   memcpy(buf + 4, k, (size_t)P->n_ide * 4);
   return 4 + (uint32_t)P->n_ide * 4;
 }
@@ -143,7 +150,7 @@ static int pi_rt_knobs(pi_rt *P, int link, const uint8_t *p, uint32_t n, uint64_
   memset(P->ide, 0, sizeof P->ide); memcpy(P->ide, p + 4, (size_t)nk * 4);
   nk = pi_rt_takeover(P, P->ide, nk);
   P->n_ide = nk; P->ide_seq = pi_rt_u32(p); P->ide_t = t; P->letgo = 0;
-  rt_knobs(&P->R, P->ide_seq, P->ide, nk, t);
+  rt_knobs(&P->R, P->ide_seq, P->ide, nk, t); if (pi_rt_hand) pi_rt_hand(P->ide, nk);
   uint8_t b[4 + 4 * RT_KNOB_MAX]; send_frame(link, RN_LINK_RT_IN, b, pi_rt_frame(P, b)); P->sent++;
   return 1;
 }
@@ -179,7 +186,7 @@ static void pi_rt_step(pi_rt *P, int link, lab_tap *T, rt_pi_in *I, double t) {
   const int cover = pi_rt_cover(P, t);
   if (cover && !P->letgo && t - P->ide_t > PI_RT_LETGO) {
     P->letgo = 1;
-    pi_rt_rest(P, P->ide, P->n_ide); pi_rt_rest(P, P->R.knobs, P->n_ide);
+    pi_rt_rest(P, P->ide, P->n_ide); pi_rt_rest(P, P->R.knobs, P->n_ide); if (pi_rt_hand) pi_rt_hand(P->ide, P->n_ide);
   }
   const int alone = cover && t - P->ide_t > PI_RT_HB;
   if (alone != P->covered) {
@@ -189,7 +196,8 @@ static void pi_rt_step(pi_rt *P, int link, lab_tap *T, rt_pi_in *I, double t) {
     fflush(stdout);
   }
   P->R.hb_s = cover ? 0 : PI_RT_HB;
-  /* its step */
+  /* its step (with the controls the jobs set, as they are now) */
+  if (pi_rt_over) { for (int i = 0; i < P->n_ide; i++) P->R.knobs[i] = isfinite(P->ide[i]) ? P->ide[i] : 0; pi_rt_over(P->R.knobs, P->n_ide); }
   const double t0 = now_s();
   rt_step_pi(&P->R, I, (float)dt);
   rt_took(&P->R, (float)(now_s() - t0));

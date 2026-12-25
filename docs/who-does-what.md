@@ -58,6 +58,11 @@ Room Survey ─────┘                                    │
 | The page's side | `js/live-map.js` |
 | The Pi's side | `runner/pi/space_in.h`, `runner/nav/near_core.c`, the flight program's `nav` |
 
+## Your own jobs, and installed programs
+
+Jobs of your own run on the drone's Linux computer or on the ground, for real: `runner/jobs/dfb_jobs.c`, one on each. Dragging one in the Architecture sends its code to the other
+computer. The programs of LiftLab's own jobs (Room Survey) start and stop with their job the same way. All of it: [jobs](jobs.md).
+
 ## Other hardware
 
 These can be arranged, and the window marks what only the simulator does. Not built yet for a real drone:
@@ -65,4 +70,4 @@ These can be arranged, and the window marks what only the simulator does. Not bu
 - **An ESP32 alone.** The ground would hold its place and find its way, over a quick link; without that it stays level and lands.
 - **A strong computer on board.** It would make the map itself. Room Survey's side needs no page any more, but its line to the drone still comes from the ground, and the page couldn't see that map over the radio.
 - **The Pi flying home by its last map** when the ground is gone, instead of hovering.
-- **Fitting the work to the computers**: picture size, how many a second and the depth model are settings (`liveMap` in `defaults/settings.json`), the same for all.
+- **Fitting the depth model to the computer**: it is the same for all. (The pictures do fit themselves to the link: [jobs](jobs.md).)

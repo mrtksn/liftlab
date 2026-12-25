@@ -40,8 +40,8 @@ enum { DL_NOW = 1, DL_AT_CMD, DL_AT_DATA, DL_AT_KNOBS, DL_AT_STATE, DL_FRESH, DL
 
 #define DL_MTU 1200            /* [bytes] the biggest packet of any path */
 #define DL_MSG 1440            /* [bytes] the biggest message (a lab datagram, lab_tap.h LAB_DGRAM, and its head) */
-#define DL_MSGS 384            /* messages on their way at once (a whole program's pieces among them: lab_tap.h LAB_IMG_MAX) */
-#define DL_THINGS 48           /* things of which only the newest counts: the light map's layers, the cameras */
+#define DL_MSGS 448            /* messages on their way at once (a whole program's pieces among them: lab_tap.h LAB_IMG_MAX) */
+#define DL_THINGS 96           /* things of which only the newest counts: the light map's layers, the cameras, the jobs' values */
 #define DL_SENT 64             /* packets of a path not yet known to have come */
 #define DL_REFS 10             /* pieces a packet carries at most */
 #define DL_IN 24               /* messages coming in at once */

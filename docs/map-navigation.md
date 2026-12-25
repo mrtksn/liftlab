@@ -112,7 +112,7 @@ log's, is shown where the map has it. While the map has lost its place, the dron
 - With cameras that look level it turns until the nearest of them sees the way, and where there is none it looks once all round.
 - The base silent for `navKeep` (3 s): it gives up its goal and stays where it is. By the sticks it flies at `navBlind` at most, by the last map. The base back, it goes nowhere until it is sent again.
 
-The numbers of the page's part are `liveMap` and `groundMap` in `defaults/settings.json`: the pictures' `width`, `hz` and `quality` (JPEG's; 0: as they are), `clear` around the drone, `tall` over and under it, how wide the
+The numbers of the page's part are `liveMap` and `groundMap` in `defaults/settings.json`: the pictures' `width`, `hz` and `quality` (JPEG's; 0: as they are), `least`, how few and how small they may get where the link hasn't room for more (first fewer, then smaller; measured on recorded rooms, 112 wide gives as good a depth as 160, 80 wide a worse one, and it finds its place within 3 cm with all of them, two a second or five), `clear` around the drone, `tall` over and under it, how wide the
 simulated camera sees (`across`), how often the surfaces are asked for (`look`), the drone's size is said (`say`; the goal five times as often), a drone in the page is passed on (`tell`) and the connected one asked about (`ask`).
 Of the ground map: `closest`, how many metres across it shows zoomed all the way in; `step`, a zoom button's; `wheel`, the wheel's.
 

@@ -33,16 +33,15 @@ function jobTooLate(j, s, C) {
 
 /* ───────── what crosses the links for them ───────── */
 const JOB_MSG = 24;       // a message's own bytes on the way (dlink's packet, the datagram's head); each group in it 4 more
-const JOB_ROOM = 0.85;    // of a link's room: the rest for what is sent again
 // [{ block, name, from, to, at: the numbers' places in the group, want, least (a second), rate, for: [job ids], links, fits }]
 let jobPlanMemo = { key: null, plan: null };
 function jobPlan(C = computers()) {
-  const H = jobsHere(); if (!H.list.length) return { flows: [], links: {} };
+  const H = jobsHere(); if (!H.list.length) return { flows: [], links: {}, home: [] };
   const key = JSON.stringify([C.boards, C.ground, C.links, C.standIn]); if (jobPlanMemo.key === key && jobPlanMemo.H === H) return jobPlanMemo.plan;
-  const flows = [], links = {};
+  const flows = [], links = {}, home = [];   // (home: what LiftLab's own programs there tell a job beside them, no link between)
   const add = (block, name, from, to, at, n, want, least, id) => {
-    if (!from || !to || spotId(from) === spotId(to)) return;
-    let f = flows.find(f => f.block === block && spotId(f.from) === spotId(from) && spotId(f.to) === spotId(to)); if (!f) flows.push(f = { block, name, from, to, at: new Set(), want: 0, least: 0, for: [] });
+    if (!from || !to) return; const near = spotId(from) === spotId(to); if (near && block >= JOB_FIRST_BLOCK) return; const list = near ? home : flows;
+    let f = list.find(f => f.block === block && spotId(f.from) === spotId(from) && spotId(f.to) === spotId(to)); if (!f) list.push(f = { block, name, from, to, at: new Set(), want: 0, least: 0, for: [] });
     for (let i = 0; i < n; i++) f.at.add(at + i); f.want = Math.max(f.want, want); f.least = Math.max(f.least, Math.min(want, least)); if (!f.for.includes(id)) f.for.push(id);
   };
   H.list.forEach((j, slot) => {
@@ -58,14 +57,15 @@ function jobPlan(C = computers()) {
     });
   });
   const cost = f => JOB_MSG + 4 + 4 * f.at.length, base = flows.length ? jobTrafficBase(C) : {};
-  for (const f of flows) { f.at = [...f.at].sort((a, b) => a - b); f.links = wayBetween(f.from, f.to, C); }
+  for (const f of [...flows, ...home]) f.at = [...f.at].sort((a, b) => a - b);
+  for (const f of flows) f.links = wayBetween(f.from, f.to, C); for (const f of home) f.rate = f.want;
   for (const w of new Set(flows.flatMap(f => f.links))) {
     const on = flows.filter(f => f.links.includes(w)), sum = k => on.reduce((n, f) => n + cost(f) * f[k], 0);
     const rest = (base[w] || []).filter(f => f.size !== 'pictures').reduce((n, f) => n + f.rate, 0), room = linkLoad(w, C, {}).room * JOB_ROOM - rest, want = sum('want'), least = sum('least');
     links[w] = { room, want, least, part: want <= room ? 1 : want > least ? Math.max(0, (room - least) / (want - least)) : 0, fits: least <= room };
   }
   for (const f of flows) { const part = Math.min(1, ...f.links.map(w => links[w].part)); f.rate = f.least + (f.want - f.least) * part; f.fits = f.links.every(w => links[w].fits); f.bytes = cost(f) * f.rate; }
-  jobPlanMemo = { key, H, plan: { flows, links } }; return jobPlanMemo.plan;
+  jobPlanMemo = { key, H, plan: { flows, links, home } }; return jobPlanMemo.plan;
 }
 // How long a value of this job counts after it was measured [s]: some of its turns, as often as it comes, and never a blink
 const jobCounts = (o, rate = o.hz) => +Math.max(0.3, 3 / Math.max(0.05, Math.min(o.hz, rate))).toFixed(3);

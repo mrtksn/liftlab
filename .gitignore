@@ -12,6 +12,7 @@ runner/fc/esp32/build/
 runner/fc/esp32/sdkconfig
 runner/fc/esp32/sdkconfig.old
 runner/link/dfb_link
+runner/jobs/dfb_jobs
 runner/link/esp32/build/
 runner/link/esp32/sdkconfig
 runner/link/esp32/sdkconfig.old

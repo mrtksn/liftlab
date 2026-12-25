@@ -26,6 +26,7 @@
  *       readout               the ESP32's settings, whole, into esp32.txt here (LiftLab's Compare with the drone)
  *       file/fd/fget/wiring/restart   the design's files (design_line below)
  *   - Room Survey (survey/pi_drone_camera.py): each rangefinder reading to 127.0.0.1:14683.
+ *   - the person's own jobs (jobs/dfb_jobs.c, beside this): the drone's values to them, and the controls they set (jobs_tap.h).
  *
  * Build:  sh runner/pi/build.sh
  * Run:    ./dfb_pi --link /dev/serial0 --baud 921600 [--nav drone.dnc] [--range tof250:/dev/i2c-1:0x52]
@@ -117,6 +118,7 @@ static int flow_mount_load(flow_mount *M, const char *path, char *why, int wn) {
 #include "serial_tx.h"
 #include "lab_tap.h"   /* the FC lab (fc-ide.html): the runtime's telemetry out, programs, knobs and commands in */
 #include "pi_rt.h"     /* the project's pi(): the Pi's own program, beside the ESP32's tick */
+#include "jobs_tap.h"  /* the person's own jobs: what they get of the drone, and the controls they set */
 #include "esp_sleep.h"  /* the ESP32's light sleep while no program runs */
 #include "flight_log.h" /* the flight log: what crosses here, in this computer's memory, for LiftLab to take down */
 #include "cam_live.h"   /* the camera's pictures to the page, live */
@@ -147,7 +149,7 @@ static void pir_keep_load(void) {
 static int pir_load(const uint8_t *img, uint32_t n, const uint8_t *lay, uint32_t ln, char *why, int wn) {
   const int e = pi_rt_load(&PIR, img, n, lay, ln, why, wn); if (!e) pir_keep(img, n, lay, ln); return e;
 }
-static int pir_knobs(int link, const uint8_t *p, uint32_t n, uint64_t src, double t) { return pi_rt_knobs(&PIR, link, p, n, src, t); }
+static int pir_knobs(int link, const uint8_t *p, uint32_t n, uint64_t src, double t) { return pi_rt_knobs(&PIR, link, p, n, src, t) || (!PIR.ready && JT.fd >= 0 && jt_frame(link, p, n, t)); }
 static int pir_ctl(const uint8_t *p, uint32_t n) { return pi_rt_ctl(&PIR, p, n); }
 static void pir_unload(void) { pi_rt_unload(&PIR); if (strcmp(pi_keep, "-")) steady_put(pi_keep, NULL, 0); }
 
@@ -371,7 +373,7 @@ int main(int argc, char **argv) {
   int survey_fd = socket(AF_INET, SOCK_DGRAM, 0);   /* Room Survey's tap: never blocks the loop */
   if (survey_fd >= 0) fcntl(survey_fd, F_SETFL, O_NONBLOCK);
   const char *link_dev = "/dev/serial0", *nav_path = 0, *range_spec = 0;
-  int baud = 921600, port = 14560, lab_port = LAB_PORT, log_mb = FLOG_DEFAULT_MB; double link_watch = 10;
+  int baud = 921600, port = 14560, lab_port = LAB_PORT, jobs_port = JOBS_PORT, log_mb = FLOG_DEFAULT_MB; double link_watch = 10;
   for (int i = 1; i < argc; i++) {
     if (i + 1 >= argc) { fprintf(stderr, "%s: what?\n", argv[i]); return 2; }
     if (!strcmp(argv[i], "--link")) link_dev = argv[++i];
@@ -380,12 +382,14 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--port")) port = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--lab-port")) lab_port = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--keep-pi")) pi_keep = argv[++i];
+    else if (!strcmp(argv[i], "--jobs-port")) jobs_port = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--range")) range_spec = argv[++i];
     else if (!strcmp(argv[i], "--log-mb")) log_mb = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--link-watch")) link_watch = atof(argv[++i]);
     else {
       fprintf(stderr, "usage: dfb_pi [--link /dev/serial0] [--baud 921600] [--nav drone.dnc (the flow camera's mount)] [--range tof250:/dev/i2c-1:0x52]\n"
                       "              [--port 14560] [--lab-port 14562 (0: off)] [--keep-pi pi-program.bin (-: off)]\n"
+                      "              [--jobs-port 14566 (the person's own jobs, dfb_jobs on this computer; 0: off)]\n"
                       "              [--log-mb 10 (the flight log's most memory, in MB; LiftLab's card sets it too; 0: no logs)]\n"
                       "              [--link-watch 10 (seconds without the ESP32's telemetry before the port is opened again; 0: never)]\n"); return 2;
     }
@@ -407,6 +411,7 @@ int main(int argc, char **argv) {
   int udp = open_command(port); double udp_t = now_s() + 1;
   static lab_tap LAB; lab_open(&LAB, lab_port, (uint32_t)baud, 1); tx_tap = log_tx_tap;
   flog_init(&FLOG, log_mb); lab_log = log_record; lab_log_msg = log_msg; lab_cam_msg = cam_msg;
+  jt_open(jobs_port, &PIR); if (JT.fd >= 0) { lab_jobs_msg = jt_lab; lab_jobs_flags = jt_flags; pi_rt_hand = jt_hand; pi_rt_over = jt_over; pi_rt_went = jt_went; }
   lab_pi_load = pir_load; lab_pi_knobs = pir_knobs; lab_pi_ctl = pir_ctl; lab_pi_unload = pir_unload;
   pir_keep_load();
   esl_init(&ESL, strcmp(pi_keep, "-") ? "esp-sleep.txt" : 0, baud, now_s()); esl_fd = link; tx_gate = slp_gate;
@@ -460,6 +465,7 @@ int main(int argc, char **argv) {
     if (LAB.fd < 0 && lab_port > 0 && t >= lab_t) { lab_t = t + 1; lab_open(&LAB, lab_port, (uint32_t)baud, 1); }
     slp_poll(link, tx_big || LAB.sending || wq_at < wq_n || ro_until >= 0, t);
     lab_poll(&LAB, link, t);
+    jt_poll(t);
     if (quit_asked) {                                      /* stopping: the ESP32 awake first (nobody else would wake it) */
       static double q_t = -1; if (q_t < 0) q_t = t;
       esl_need(&ESL, t); if (esl_up(&ESL) || t - q_t > 2.5) { flush_link(link); steady_done(3); tcflush(link, TCIOFLUSH); return 0; }
@@ -478,6 +484,7 @@ int main(int argc, char **argv) {
       float rg = 0, ra = 0; I->have_range = tof250_latest(&RF, t, 0.3, &rg, &ra) && rg > 0; I->range = I->have_range ? rg : 0;
       I->flow_range = I->have_range ? rg : 0;
       pi_rt_step(&PIR, link, &LAB, I, t);
+      jt_step(I, t);
       if (FLOG.on) { float o[RT_TEL_MAX]; const int k = rt_tel(&PIR.R, o); flog_floats(&FLOG, 1, LAB_PI_TEL, o, k, t); }
     }
     {   /* the Pi's own sensors for the FC lab (lab_tap.h LAB_PI): the rangefinder and the camera */
@@ -641,7 +648,7 @@ int main(int argc, char **argv) {
       if (type == RN_LINK_RT_TEL && L.len >= RT_T_S * sizeof(float)) { float h[RT_T_S]; memcpy(h, L.buf, sizeof h); esl_heard(&ESL, (unsigned)h[RT_T_FLAGS], h[RT_T_STEP], t); }
       lab_from_esp(&LAB, type, L.buf, L.len, t); log_from_esp(type, L.buf, L.len, t);
       if (type == RN_LINK_RT_TEL) {
-        pi_rt_fc(&PIR, L.buf, L.len, t);                   /* (what the Pi's program knows of the flight controller) */
+        pi_rt_fc(&PIR, L.buf, L.len, t); jt_telemetry();   /* (what the Pi's program knows of the flight controller; the jobs) */
         if (L.len >= (RT_T_S + 4) * sizeof(float)) { float g[3]; memcpy(g, L.buf + (RT_T_S + 1) * 4, sizeof g); flow_in_gyro(&FI, t, g); }   /* (its gyro: the camera's calibration) */
         /* The camera's flow to the ESP32's program while it asks (RT_F_FLOW), on the ESP32's clock: its telemetry's
          * time less how long ago the camera saw it. Not while a program goes out (the UART is busy). */

@@ -22,6 +22,10 @@ page's ({"needs": {"hz": 10, "keep": [6 masks]}}), and is told which page is the
 started; 0: nobody, or it is quiet). The page gone, the line stays while the map program is there; the next page is another
 caller for the drone, as ever.
 
+The person's own jobs that run on the ground (docs/jobs.md) are a program of their own (runner/jobs/dfb_jobs.c), built and started here at
+the page's first word to it. Its messages, and the drone's own jobs program's, start with 'j' and say who they are for (jobs/jobs_wire.h):
+this passes them on. {"jobs": "why"} tells the page it can't run.
+
 It listens on 127.0.0.1 only (--port, 14571 by default): pages on this computer, opened from LiftLab's address
 (defaults/site.json), from a local server (http://localhost or 127.0.0.1, any port) or from a file, and any
 --origin added. One page at a time. No page gets to /map: only a program on this computer. Python 3 alone, no packages.
@@ -43,6 +47,7 @@ LAB_PORT = DRONE.get('labPort', 14562)                    # pi/lab_tap.h LAB_POR
 COMMAND_PORT = DRONE.get('commandPort', 14560)            # dfb_pi --port
 MAX_LAB = 2048                          # (lab datagrams: 1400 at most from the Pi, a 1 KB program piece to it)
 HELLO, LOOK = 0x68, 0x76                # pi/lab_tap.h 'h', pi/cam_live.h 'v'
+JOB, HUB, JOBS_GROUND, JOBS_PAGE = 0x6A, 0, 2, 3   # jobs/jobs_wire.h
 HOLD = 3.0                              # [s] both hold for so long at the Pi (LAB_HOLD)
 QUIET = 2.0                             # [s] a page not heard for so long: nobody is there
 ORIGINS = tuple(BRIDGE.get('origins', ()))
@@ -166,7 +171,7 @@ class Line:
     def __init__(self, bridge):
         self.B, self.log, self.lock, self.thread = bridge, bridge.log, threading.Lock(), None
         self.places, self.come, self.who = set(), [], {}         # the places taken, those who connect now, those on it: 'page', 'map' → Client
-        self.links = Links(bridge.link, bridge.log); self.u = self.q = None   # the lab port's datagrams, the commands and their replies
+        self.links = Links(bridge.link, bridge.log); self.jobs = Jobs(bridge.log, self.nudge); self.u = self.q = None   # the lab port's datagrams, the commands and their replies
         self.ear, self.poke = socket.socketpair(); self.ear.setblocking(False); self.warned = 0; self.pages = 0
 
     # (from the threads that connect)
@@ -207,7 +212,7 @@ class Line:
                 come, self.come = self.come, []
                 if self.B.stopping or not (come or self.who):
                     for c in list(self.who.values()) + [Client(s) for _, s in come]: c.s.close()
-                    self.who.clear(); self.places.clear(); self.links.stop()
+                    self.who.clear(); self.places.clear(); self.links.stop(); self.jobs.stop()
                     for s in (self.u, self.q):
                         if s: s.close()
                     self.u = self.q = self.thread = None
@@ -215,13 +220,14 @@ class Line:
                     return
             for kind, s in come: self.came(kind, Client(s))
             clients = list(self.who.items())
-            try: ready, out, _ = select.select([self.ear, self.u, self.q] + ([self.links.out] if self.links.out else []) + [c.s for _, c in clients], [c.s for _, c in clients if c.out], [], 0.25)
+            try: ready, out, _ = select.select([self.ear, self.u, self.q] + ([self.links.out] if self.links.out else []) + ([self.jobs.s] if self.jobs.s else []) + [c.s for _, c in clients], [c.s for _, c in clients if c.out], [], 0.25)
             except (OSError, ValueError): ready = out = []       # (one closed under it: it is found out below)
             if self.ear in ready: self.ear.recv(4096)
             for kind, c in clients:
                 if c.s in out: c.flush()
                 if c.s in ready and not self.read(kind, c): self.gone(kind)
             self.drone()
+            self.work()
             self.watch(time.monotonic())
 
     def came(self, kind, c):
@@ -258,6 +264,7 @@ class Line:
         if op == 2 and 0 < len(body) <= MAX_LAB:
             if body[0] == HELLO: self.hello = body; self.hail(); return
             if body[0] == LOOK and 'map' in self.who and c.t - self.looked < HOLD: return   # (the map program's pictures: one asks at a time)
+            if body[0] == JOB and len(body) >= 8 and body[1] == JOBS_GROUND: self.jobs.tell(body, True); return
             self.B.counts['up'] += 1; self.u.send(body)
         elif op == 1:
             m = json.loads(body.decode('utf-8'))
@@ -294,8 +301,22 @@ class Line:
                 except OSError: continue                         # (dfb_pi isn't running there, or has no such port)
                 if not d: continue
                 if s is self.u: self.B.counts['down'] += 1
+                if s is self.u and d[0] == JOB:                 # (the drone's jobs program, or the drone, to the ground's or the page)
+                    if len(d) >= 8 and d[1] == JOBS_GROUND: self.jobs.tell(d)
+                    elif len(d) >= 8 and d[1] == JOBS_PAGE and 'page' in self.who: self.who['page'].put(2, d)
+                    continue
                 for c in self.who.values(): c.put(2, d) if s is self.u else c.say(reply=d.decode('utf-8', 'replace').strip())
         if self.links.out and self.links.heard(): self.tell_links()
+
+    def work(self):
+        """What the ground's jobs program says: to the page, or over the line."""
+        for d in self.jobs.heard():
+            if d[1] == JOBS_PAGE:
+                if 'page' in self.who: self.who['page'].put(2, d)
+            else:
+                try: self.B.counts['up'] += 1; self.u.send(d)
+                except (OSError, AttributeError): pass
+        if self.jobs.said is not None and 'page' in self.who: self.who['page'].say(jobs=self.jobs.said); self.jobs.said = None
 
     def watch(self, now):
         if 'map' not in self.who: return
@@ -358,6 +379,62 @@ class Bridge:
         self.line.join(kind, c)
 
 
+def built(folder, name, log):
+    """The path of a program of runner/: built here the first time, and again when its source is newer."""
+    exe = os.path.join(folder, name); src = [os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(('.c', '.h', '.sh')) and not f.startswith('test_')]
+    if os.path.exists(exe) and os.path.getmtime(exe) >= max(os.path.getmtime(f) for f in src): return exe
+    what = {'dfb_link': 'the link program', 'dfb_jobs': 'the jobs program'}[name]
+    if not shutil.which(os.environ.get('CC', 'cc').split()[0]): raise OSError(f'it needs a C compiler to build {what} (macOS: xcode-select --install)')
+    r = subprocess.run(['sh', os.path.join(folder, 'build.sh')], capture_output=True, text=True)
+    if r.returncode: raise OSError(f'{what} did not build: ' + (r.stderr.strip().split('\n') or [''])[0])
+    log(f'built {what}'); return exe
+
+
+class Jobs:
+    """The ground's jobs program (runner/jobs/dfb_jobs.c): a child of this one, which ends when its input closes. It is started at the first
+    word to it, beside the line: building it takes seconds, and the controls mustn't wait."""
+    HERE = os.path.dirname(os.path.abspath(__file__))
+    PROGRAMS = [os.path.join(HERE, 'programs.conf'), os.path.expanduser('~/.liftlab/programs.conf')]   # what may be started here: LiftLab's, and the person's own
+
+    def __init__(self, log, nudge): self.log, self.nudge = log, nudge; self.s = self.p = self.at = self.said = None; self.busy = self.on = False; self.again = 0
+
+    def tell(self, d, start=False):
+        if self.p and self.p.poll() is not None: self.log('the jobs program ended'); self.stop(); self.again = time.monotonic() + 5
+        if self.at:
+            try: self.s.sendto(d, self.at)
+            except OSError: pass
+        elif start and not self.p and not self.busy and time.monotonic() >= self.again: self.busy = self.on = True; threading.Thread(target=self.start, daemon=True).start()
+
+    def start(self):
+        try:
+            exe = built(os.path.join(self.HERE, '..', 'jobs'), 'dfb_jobs', self.log); s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.1', 0)); s.setblocking(False)
+            args = [a for f in self.PROGRAMS for a in ('--programs', f)]
+            p = subprocess.Popen([exe, 'ground', '--hub', str(s.getsockname()[1])] + args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL); self.s, self.p, self.said = s, p, ''
+            if not self.on: self.stop()                      # (everybody left meanwhile)
+        except OSError as e: self.log(f'jobs: {e}'); self.said = str(e); self.again = time.monotonic() + 30
+        self.busy = False; self.nudge()
+
+    def heard(self):
+        out = []
+        for _ in range(200 if self.s else 0):
+            try: d, at = self.s.recvfrom(MAX_LAB)
+            except OSError: break
+            if len(d) < 8 or d[0] != JOB: continue
+            self.at = at
+            if d[1] != HUB: out.append(d)
+        return out
+
+    def stop(self):
+        self.on = False
+        if self.p:
+            try: self.p.stdin.close()
+            except OSError: pass
+            try: self.p.wait(5)
+            except subprocess.TimeoutExpired: self.p.kill(); self.p.wait()
+        if self.s: self.s.close()
+        self.p = self.s = self.at = None
+
+
 class Links:
     """The link program (runner/link/dfb_link.c), run while the page wants more than Wi-Fi: a child of this one, told
     its links on its input (no shell; it checks them: only devices under /dev), ended by closing it."""
@@ -367,12 +444,7 @@ class Links:
 
     def program(self):
         """Its path: built here the first time, and again when its source is newer."""
-        exe = os.path.join(self.DIR, 'dfb_link'); src = [os.path.join(self.DIR, f) for f in os.listdir(self.DIR) if f.endswith(('.c', '.h', '.sh')) and not f.startswith('test_')]
-        if os.path.exists(exe) and os.path.getmtime(exe) >= max(os.path.getmtime(f) for f in src): return exe
-        if not shutil.which(os.environ.get('CC', 'cc').split()[0]): raise OSError('it needs a C compiler to build the link program (macOS: xcode-select --install)')
-        r = subprocess.run(['sh', os.path.join(self.DIR, 'build.sh')], capture_output=True, text=True)
-        if r.returncode: raise OSError('the link program did not build: ' + (r.stderr.strip().split('\n') or [''])[0])
-        self.log('built the link program'); return exe
+        return built(self.DIR, 'dfb_link', self.log)
 
     def start(self, text):
         """The links as the page has them: (lab, commands), where its datagrams go now; None: straight to the Pi."""

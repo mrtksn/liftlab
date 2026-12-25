@@ -141,7 +141,7 @@ function dlConnect(url) {
     DL.rt = { drone: true, C: DL_NOPANEL, knobs: {}, pulses: new Set(), logs: [], why: '', whyN: null, tel: null, pi: null, escWhy: '' };
     dlUse(dlLoadSent());
     if (linksTunnel()) dlLinksChanged();
-    dlHello(); DL.timers = [bgTimer.every(dlHello, 1000), bgTimer.every(dlKnobs, 50)]; DL.renderT = setInterval(dlRender, 250);   // (bg-timer.js: on pace in a hidden tab)
+    jobsLinkOpen(); dlHello(); DL.timers = [bgTimer.every(dlHello, 1000), bgTimer.every(dlKnobs, 50)]; DL.renderT = setInterval(dlRender, 250);   // (bg-timer.js: on pace in a hidden tab)
     if (typeof running !== 'undefined') { DL.wasRunning = running; running = false; if (typeof renderRun === 'function') renderRun(); }   // (the simulation waits)
     document.body.classList.add('drone-on');   // (why the simulation waits: the play button's tooltip, renderRun)
     dlRender();
@@ -151,18 +151,20 @@ function dlConnect(url) {
       try {
         const m = JSON.parse(ev.data);
         if (m.lab) DL.to = m.lab;
+        if (typeof m.jobs === 'string') JL.said = m.jobs && `This computer can't run jobs: ${m.jobs}.`;
         if (m.links !== undefined) { const was = DL.links?.use; DL.links = m.links; if (m.links?.use !== was) dlHello(); }
         if (typeof m.reply === 'string') { dlPowerReport(m.reply); if (!m.reply.startsWith('power:') && !spaceHears(m.reply)) dlSaid(m.reply); }   // (power: this page's own, each second)
       } catch (e) {}
       return;
     }
+    if (new Uint8Array(ev.data, 0, 1)[0] === 0x6A) { if (ev.data.byteLength >= 8) jobsLinkHear(new Uint8Array(ev.data), new DataView(ev.data)); return; }   // (the person's own jobs: job-link.js)
     const data = tkExpand(ev.data);   // (records with values left out, made whole: telemetry-keep.js)
     dlFrom(data);
     if (DL.ide) try { DL.ide(data); } catch (e) { console.error(e); }
   };
   ws.onclose = () => {
     const was = DL.up; DL.timers.forEach(bgTimer.clear); DL.timers = []; clearInterval(DL.renderT); DL.ws = null; DL.up = false;
-    if (typeof followEnd === 'function') followEnd();   // (the simulated drone back where it was: drone-follow.js)
+    jobsLinkClose(); if (typeof followEnd === 'function') followEnd();   // (the simulated drone back where it was: drone-follow.js)
     if (typeof syncPilotButtons === 'function') syncPilotButtons();
     if (DL.U && !DL.U.done) { DL.U.done = true; clearInterval(DL.U.timer); }
     DL.say = was ? `disconnected. Its controls stopped with it: ${rtQuiet(DL.rt?.C.panel)}` : `couldn't reach the bridge at ${url}: is runner/ground/wifi_bridge.py running, and no other FC lab page connected?`;

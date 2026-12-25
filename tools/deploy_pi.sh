@@ -15,8 +15,8 @@ if [ -z "$FORCE" ] && ssh "$HOST" 'command -v liftlab >/dev/null && liftlab stat
 fi
 if [ -n "$BUILD" ]; then
   # What was built, aside and looked at: the tests build the same programs for this computer, in the same places
-  sh tools/build_pi_cross.sh; OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT; cp runner/pi/dfb_pi runner/pi/dfb_flow runner/link/dfb_link "$OUT"/
-  for p in dfb_pi dfb_flow dfb_link; do
+  sh tools/build_pi_cross.sh; OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT; cp runner/pi/dfb_pi runner/pi/dfb_flow runner/link/dfb_link runner/jobs/dfb_jobs "$OUT"/
+  for p in dfb_pi dfb_flow dfb_link dfb_jobs; do
     case $(od -An -tx1 -N20 "$OUT/$p" | tr -d ' \n') in 7f454c46*2800) ;; *) echo "$p isn't built for the Pi (the tests running at the same time?): nothing sent, try again"; exit 1;; esac
   done
 fi
@@ -27,6 +27,7 @@ git ls-files -z -c -o --exclude-standard runner | COPYFILE_DISABLE=1 xargs -0 ta
 if [ -n "$BUILD" ]; then
   scp -q "$OUT"/dfb_pi "$OUT"/dfb_flow "$HOST":liftlab/src/runner/pi/
   scp -q "$OUT"/dfb_link "$HOST":liftlab/src/runner/link/
-  ssh "$HOST" 'mkdir -p ~/liftlab/bin && for p in pi/dfb_pi pi/dfb_flow link/dfb_link; do b=~/liftlab/bin/$(basename $p); cp ~/liftlab/src/runner/$p $b.new && mv $b.new $b; done'
+  scp -q "$OUT"/dfb_jobs "$HOST":liftlab/src/runner/jobs/
+  ssh "$HOST" 'mkdir -p ~/liftlab/bin && for p in pi/dfb_pi pi/dfb_flow link/dfb_link jobs/dfb_jobs; do b=~/liftlab/bin/$(basename $p); cp ~/liftlab/src/runner/$p $b.new && mv $b.new $b; done'
 fi
 ssh "$HOST" 'sh ~/liftlab/src/runner/pi/suite/install.sh && for p in $(liftlab status --json | python3 -c "import json,sys; print(\" \".join(p[\"name\"] for p in json.load(sys.stdin)[\"programs\"] if p[\"state\"] == \"active\"))"); do liftlab restart "$p"; done; liftlab status'

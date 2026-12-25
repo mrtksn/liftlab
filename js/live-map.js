@@ -20,7 +20,7 @@ const liveBase = () => surveyCompanionOrigin();
 const liveLog = () => !!TELEMETRY.source?.log;
 const liveTheirs = () => droneOn() && !liveLog();   // the connected drone's, not one of this page
 // What the pictures made here should be like (space.js): the live map wants them bigger than the floor's stitching does
-const livePictures = () => live.on ? { w: LIVE.width, hz: LIVE.hz, quality: LIVE.quality } : null;
+const livePictures = () => { if (!live.on) return null; const { w, hz } = jobPictures(); return { w, hz, quality: LIVE.quality }; };   // (as the link has room: jobs.js)
 
 /* ── on and off ── */
 async function liveSet(on) {
@@ -74,7 +74,7 @@ function liveBrief() {
   live.numbers = new Map(cams.map(c => [c.cam, c.n]));
   return { room: [+(routeRadius() - ROUTE_MAP.margin + LIVE.clear).toFixed(3), LIVE.tall], ...rangeMount(), cams, streams: theirs ? cameraStreams() : [], program: theirs && DL.prog?.id || null,
     shows: panel?.pi && A ? { fc: show.length, pi: pi.length, roll: of(show, A.roll), pitch: of(show, A.pitch), unit: A.units === 'rad' ? 1 : Math.PI / 180, when: A.when ? [of(show, A.when.show), A.when.is] : null, x: at('mapX'), y: at('mapY'), z: at('above'), heading: at('headingNow'), range: at('range'), sure: at('sure') } : null,
-    hz: LIVE.hz, width: LIVE.width, quality: LIVE.quality, on: groundLinks().filter(l => l.pictures).map(l => l.kind), say: LIVE.say };
+    ...(({ hz, w }) => ({ hz, width: w }))(jobPictures()), quality: LIVE.quality, on: groundLinks().filter(l => l.pictures).map(l => l.kind), say: LIVE.say };
 }
 
 /* ── the drone of this page: what it says, as a real one's Pi does (runner/pi/lab_tap.h, cam_live.h) ── */

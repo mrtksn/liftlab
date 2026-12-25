@@ -151,11 +151,11 @@ def beside(B, lab, cmd):
         while len(got) < n: got.append(recv(M)[1])
     M.settimeout(10); th = threading.Thread(target=hear); th.start()
     for k in range(n):
-        lab.sendto(struct.pack('<I', k) + bytes(1396), page)
+        lab.sendto(struct.pack('>I', k) + bytes(1396), page)
         if k % 40 == 39: time.sleep(0.004)
-    th.join(20); assert len(got) > 0.98 * n and struct.unpack('<I', got[-1][:4])[0] == n - 1, len(got)
-    late = [struct.unpack('<I', recv(P)[1][:4])[0]]
-    while late[-1] != n - 1: late.append(struct.unpack('<I', recv(P)[1][:4])[0])
+    th.join(20); assert len(got) > 0.98 * n and struct.unpack('>I', got[-1][:4])[0] == n - 1, len(got)
+    late = [struct.unpack('>I', recv(P)[1][:4])[0]]
+    while late[-1] != n - 1: late.append(struct.unpack('>I', recv(P)[1][:4])[0])
     assert late == sorted(late) and 100 < len(late) < n, len(late)
     print(f'a page that hangs: the map program hears on ({len(got)} of {n}); back, the page has the newest ({len(late)})')
     # the map program gone: the page's hello is its own again. Both gone: the line is given up

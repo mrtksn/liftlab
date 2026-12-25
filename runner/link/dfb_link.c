@@ -306,6 +306,7 @@ static void take(void *ctx, int type, int key, const uint8_t *b, int n) {
   const int len = n - 4; o[4] = (uint8_t)rec; o[6] = (uint8_t)len; o[7] = (uint8_t)(len >> 8); memcpy(o + 8, b, (size_t)n); to_lab(o, 4 + 8 + ((len + 3) & ~3));
 }
 enum { CTL_PANIC = 1, CTL_STOP = 6 };                          /* fc/rt_core.h RT_CTL_ */
+static void from_jobs(const uint8_t *b, int n, double t);
 static void from_page(const uint8_t *b, int n, double t) {     /* the ground */
   if (b[0] == 'f' && n >= 12 && b[1] == RN_LINK_RT_IN) dl_send(&D, DL_KNOBS, 0, b + 8, n - 8, t);
   else if (b[0] == 'f' && b[1] == RN_LINK_RT_CTL) {            /* Run and Stop: before anything. A Run that hasn't come yet mustn't come after a Stop */
@@ -313,12 +314,13 @@ static void from_page(const uint8_t *b, int n, double t) {     /* the ground */
     dl_put(&D, DL_DATA, DL_NOW, 0, 0, b, n, t);
   }
   else if (b[0] == 'h') dl_send(&D, DL_STATE, 'h', b, n, t);
+  else if (b[0] == 'j') from_jobs(b, n, t);
   else dl_send(&D, b[0] == 'p' || b[0] == 'g' || (b[0] == 'l' && b[1] == 6) ? DL_FILE : DL_DATA, 0, b, n, t);   /* ('g' asks what is missing: after its pieces;
                                                                  'l' 6: a piece of the program's note, flight_log.h. Bulk goes as a file, behind Run and Stop) */
 }
 /* A command line on the ground. A base's light map (pi/space_in.h) is many lines a second: they take the room the rest leaves, the newest
  * of each layer; where to go is a command, and only the last one counts; after "off" nothing said before it may come. */
-enum { OF_BODY = 1, OF_FIX, OF_GOAL, OF_CAM = 0x100, OF_LAYER = 0x10000 };   /* dl_put's `what` */
+enum { OF_BODY = 1, OF_FIX, OF_GOAL, OF_CAM = 0x100, OF_JOBS = 0x1000, OF_LAYER = 0x10000 };   /* dl_put's `what` */
 static void from_line(const uint8_t *b, int n, double t) {
   static uint32_t no; char s[48]; const int k = n < (int)sizeof s - 1 ? n : (int)sizeof s - 1; memcpy(s, b, (size_t)k); s[k] = 0; no++;
   int layer; uint32_t what = 0; int place = DL_AT_CMD;
@@ -333,9 +335,22 @@ static void from_line(const uint8_t *b, int n, double t) {
   }
   dl_put(&D, DL_CMD, place, what, no, b, n, t);
 }
+/* The person's own jobs (jobs/jobs_wire.h). Their values, what they ask for, their settings, and how they do: only the newest is worth
+ * anything, and the values that may steer take turns with the telemetry; their code goes as a file. */
+static void from_jobs(const uint8_t *b, int n, double t) {
+  static uint32_t no; const int kind = n >= 8 ? b[2] : 0; const uint32_t who = OF_JOBS + (uint32_t)((b[1] & 7) << 9 | (b[3] & 7) << 6);
+  if (kind == 'V' && n >= 12) dl_put(&D, DL_DATA, DL_AT_STATE, who + (b[11] & 31), ++no, b, n, t);
+  else if (kind == 'S') dl_put(&D, DL_DATA, DL_AT_STATE, who + 32, ++no, b, n, t);
+  else if (kind == 'W') dl_put(&D, DL_DATA, DL_AT_DATA, who + 33, ++no, b, n, t);
+  else if (kind == 'H') dl_put(&D, DL_DATA, DL_AT_DATA, who + 34, ++no, b, n, t);
+  else if (kind == 'N') dl_put(&D, DL_DATA, DL_AT_DATA, who + 35 + (b[4] & 15), ++no, b, n, t);
+  else if (kind == 'L') dl_put(&D, DL_DATA, DL_AT_LOG, 0, 0, b, n, t);
+  else if (kind) dl_send(&D, kind == 'P' || kind == 'G' ? DL_FILE : DL_DATA, 0, b, n, t);
+}
 static void from_pi(const uint8_t *b, int n, double t) {       /* the air: its batches taken apart, each record in its own place in the queue */
   if (b[0] == 'i' || b[0] == 'Z') { dl_send(&D, DL_STATE, b[0], b, n, t); return; }
   if (b[0] == 'V' && n > 12) { uint32_t frame; memcpy(&frame, b + 8, 4); dl_put(&D, DL_DATA, DL_PICTURE, OF_CAM + b[3], frame, b, n, t); return; }   /* (cam_live.h: a piece of a camera's picture) */
+  if (b[0] == 'j') { from_jobs(b, n, t); return; }
   if (b[0] != 'b') { dl_send(&D, b[0] == 'L' ? DL_FILE : DL_DATA, 0, b, n, t); return; }
   for (int at = 4, k = 0; k < b[1] && at + 8 <= n; k++) {
     const int type = b[at], len = b[at + 2] | b[at + 3] << 8; if (at + 8 + len > n || len + 6 > DL_MSG) return;

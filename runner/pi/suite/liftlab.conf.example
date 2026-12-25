@@ -29,6 +29,12 @@ command = bin/dfb_link air links.txt
 workdir = design
 boot = yes
 
+[jobs]
+description = dfb_jobs: the jobs of your own that LiftLab puts on this computer (docs/jobs.md; the programs it may start: programs.conf)
+command = bin/dfb_jobs air --keep jobs.bin --programs ../programs.conf
+workdir = design
+boot = yes
+
 # [bench]
 # description = the motor bench panel: http://127.0.0.1:8766 through an SSH tunnel
 # command = python3 -u apps/bench/server.py

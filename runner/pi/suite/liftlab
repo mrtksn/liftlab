@@ -22,7 +22,7 @@ boot = yes, started again if it stops (restart). Over SSH:
   liftlab add NAME --command "bin/prog ARGS" [--boot yes] [--workdir design] [--probe "dfb_pi 14560"] [--conflicts NAME]
   liftlab remove NAME
   liftlab apply                                liftlab.conf to systemd (after editing it by hand)
-  liftlab build                                dfb_pi and dfb_link from src/ into bin/ (minutes on a Pi Zero; or tools/deploy_pi.sh from a computer)
+  liftlab build                                dfb_pi, dfb_link and dfb_jobs from src/ into bin/ (minutes on a Pi Zero; or tools/deploy_pi.sh from a computer)
   liftlab migrate                              from the earlier layout (~/dfb and dfb.service, ~/liftlab-bench)
   liftlab send NAME TEXT...                    a text command to a dfb_pi program (status, power, height, flow, esp32 LINE,
                                                readout ...); its answer
@@ -1057,7 +1057,7 @@ def cmd_build():
     if not (src / 'build.sh').exists(): raise SystemExit(f'no source in {src}: copy runner/ there (tools/deploy_pi.sh does)')
     print('building (a few minutes on a Pi Zero)…', flush=True)
     (ROOT / 'bin').mkdir(exist_ok=True)
-    for d, names in ((src, ('dfb_pi', 'dfb_flow')), (src.parent / 'link', ('dfb_link',))):
+    for d, names in ((src, ('dfb_pi', 'dfb_flow')), (src.parent / 'link', ('dfb_link',)), (src.parent / 'jobs', ('dfb_jobs',))):
         subprocess.run(['sh', str(d / 'build.sh')], check=True)
         for n in names:
             if (d / n).exists(): tmp = ROOT / 'bin' / (n + '.new'); shutil.copy2(d / n, tmp); os.replace(tmp, ROOT / 'bin' / n)
@@ -1076,6 +1076,7 @@ def current_args(argv):
     return out
 
 LINK_SAYS = "dfb_link: the drone's end of the links beside Wi-Fi (it waits until LiftLab's Send wiring brings links.txt)"
+JOBS_SAYS = "dfb_jobs: the jobs of your own that LiftLab puts on this computer (docs/jobs.md; the programs it may start: programs.conf)"
 def cmd_migrate(home=None, old_unit=None):
     """From the earlier layout of LiftLab's install guide: ~/dfb (the source, the design files, dfb_pi) and
     dfb.service; ~/liftlab-bench (the motor bench panel). Nothing is deleted: ~/dfb stays as it was."""
@@ -1122,6 +1123,10 @@ def cmd_migrate(home=None, old_unit=None):
         cp.add_section('link')
         cp['link'].update({'description': LINK_SAYS, 'command': 'bin/dfb_link air links.txt', 'workdir': 'design', 'boot': 'yes'})
         said.append('[link] the links beside Wi-Fi')
+    if not cp.has_section('jobs'):
+        cp.add_section('jobs')
+        cp['jobs'].update({'description': JOBS_SAYS, 'command': 'bin/dfb_jobs air --keep jobs.bin --programs ../programs.conf', 'workdir': 'design', 'boot': 'yes'})
+        said.append('[jobs] the jobs of your own')
     for name in cp.sections():                                       # (the health monitor from before: it took the camera's CPU every 10 s)
         if cp[name].get('command', '').startswith('./liftlab watch'): cp.remove_section(name); said.append(f'[{name}] removed (liftlab status says what is wrong now)')
     for name in cp.sections():                                       # (the flight first, then the camera: nothing else holds them up)

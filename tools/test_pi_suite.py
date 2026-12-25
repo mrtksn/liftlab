@@ -134,12 +134,12 @@ def main():
     root2 = tmp / 'liftlab2'; root2.mkdir(); m2 = load(root2, units); fake_systemd(m2, units)
     m2.cmd_migrate(home=home, old_unit=old)
     c2 = m2.read_conf(); s2 = {s.name: s for s in m2.services(c2)}
-    assert set(s2) == {'flight', 'bench', 'link'}, list(s2)
+    assert set(s2) == {'flight', 'bench', 'link', 'jobs'}, list(s2)
     assert s2['flight'].command == 'bin/dfb_pi --nav drone.dnc' and s2['flight'].workdir == 'design' and s2['flight'].boot
     assert s2['bench'].conflicts == ['flight'] and not s2['bench'].boot
     assert (root2 / 'design' / 'drone.dnc').read_text() == 'drone.dnc' and (root2 / 'bin' / 'dfb_pi').exists() and (root2 / 'src' / 'runner' / 'pi' / 'dfb_pi').exists()
     assert (home / 'liftlab-bench').is_symlink() and (root2 / 'apps' / 'bench' / 'server.py').exists() and (home / 'dfb' / 'drone.dnc').exists() and old.exists()
-    assert 'already' not in ' '.join(m2.cmd_migrate(home=home, old_unit=old)) and set(x.name for x in m2.services()) == {'flight', 'bench', 'link'}
+    assert 'already' not in ' '.join(m2.cmd_migrate(home=home, old_unit=old)) and set(x.name for x in m2.services()) == {'flight', 'bench', 'link', 'jobs'}
     print('migrate: the design, dfb_pi, the source, the bench panel moved in (a link left); [flight] from dfb.service; again: nothing new')
 
     # the health monitor an older liftlab.conf has: gone

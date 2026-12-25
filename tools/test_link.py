@@ -6,7 +6,7 @@ radio on USB (the same, speaking its side of runner/link/esp32), MQTT (a small b
 keep coming, telemetry comes back as it was, commands are answered, a program's pieces arrive whole, and the drone hears
 no knobs once the page has gone. Then two at once: the first one cut and back. And the live map with its cameras' pictures over a
 long-range radio, far more than it carries: Stop, the sticks and a goal come as if they weren't there.
-    python3 tools/test_link.py [wifi serial elrs espnow mqtt two map]"""
+    python3 tools/test_link.py [wifi serial elrs espnow mqtt two map jobs]"""
 import collections, json, os, pty, random, select, socket, struct, subprocess, sys, tempfile, termios, threading, time, tty
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [os.path.join(HERE, '..', 'runner', 'ground'), HERE]
 import wifi_bridge as W
@@ -22,7 +22,7 @@ TEL = [1.5 * k + (0.25 if k % 3 else 0) for k in range(60)]
 class Pi:
     """dfb_pi: its lab port and its command port."""
     def __init__(self):
-        self.lab, self.cmd = udp(), udp(); self.at = None; self.knobs = collections.deque(maxlen=20000); self.ctl = []; self.pieces = {}; self.hello = 0; self.from_ = set(); self.on = True; self.said = 0; self.layers = {}; self.lines = []; self.look = 0; self.map = None; self.every = 0.025
+        self.lab, self.cmd = udp(), udp(); self.at = None; self.knobs = collections.deque(maxlen=20000); self.ctl = []; self.pieces = {}; self.hello = 0; self.from_ = set(); self.on = True; self.said = 0; self.layers = {}; self.lines = []; self.look = 0; self.map = None; self.every = 0.025; self.jobs = []
         for f in (self.hear, self.answer, self.tell): threading.Thread(target=f, daemon=True).start()
     def hear(self):
         while self.on:
@@ -34,6 +34,7 @@ class Pi:
             elif b[0] == 0x66 and b[1] == 17: self.ctl.append(struct.unpack('<I', b[4:8])[0])
             elif b[0] == 0x70: self.pieces[struct.unpack('<I', b[12:16])[0]] = b[16:]
             elif b[0] == 0x76: self.look = time.time() + 3
+            elif b[0] == 0x6A: self.jobs.append(b)
             elif b[0] == 0x67: self.lab.sendto(b'm\0\0\0' + b[4:12] + bytes([sum(1 << k for k in range(8) if k * 1024 in self.pieces)]), a)
     def answer(self):
         while self.on:
@@ -59,7 +60,7 @@ class Pi:
 class Page:
     def __init__(self, port, path='/lab'):
         self.port = port; self.s, st = ws_connect(port, 'http://localhost:1' if path == '/lab' else None, path); assert ' 101 ' in st, st
-        self.tel = []; self.rec = []; self.reply = []; self.pics = {}; self.links = None; self.info = 0; self.have = None; self.k = [0.0] * 12; self.seq = 0; self.up = True; self.last = {}; self.lock = threading.Lock(); self.page = None
+        self.tel = []; self.rec = []; self.reply = []; self.jobs = []; self.pics = {}; self.links = None; self.info = 0; self.have = None; self.k = [0.0] * 12; self.seq = 0; self.up = True; self.last = {}; self.lock = threading.Lock(); self.page = None
         for f in (self.hear, self.fly) if path == '/lab' else (self.hear,): threading.Thread(target=f, daemon=True).start()
     def send(self, op, b):
         with self.lock: send(self.s, op, b)
@@ -89,6 +90,7 @@ class Page:
                 if len(b) < at + n: break
                 op, m, b = b[0] & 15, b[at:at + n], b[at + n:]; self.got(op, m)
     def got(self, op, m):
+        if op == 2 and m[:1] == b'j': self.jobs.append(m); return
         if op == 1:
             j = json.loads(m); self.links = j.get('links', self.links); self.page = j.get('page', self.page)
             if 'reply' in j: self.reply.append(j['reply'])
@@ -301,6 +303,34 @@ def beside_the_map(p, pi):
     m.text(command='space off'); check(wait(lambda: pi.lines[-1][1] == 'space off', 2), 'navigation off comes'); n = sum(map(len, pi.layers.values())); time.sleep(1.5); check(sum(map(len, pi.layers.values())) - n <= 1, 'and no more of the map after it'); pi.every = 0.025
     check(m.page == 1 and m.links and m.links['use'] == 'espnow', 'the map program knows that the page is there, and which link carries it')
 
+def beside_the_jobs(p, pi):
+    """The person's own jobs over a slow radio (runner/jobs/jobs_wire.h): eight values' groups at 50 a second down, two up, how they do, and
+    their code while all that goes on. The knobs are as smooth as without; each value comes in turn, never an older one after a newer."""
+    on, up, down = [True], {}, {}; pi.jobs = []; no = [0]; sent = {}
+    def V(to, frm, group, k): return b'j' + bytes([to]) + b'V' + bytes([frm]) + struct.pack('<IHBB', k, 0, 1, group) + struct.pack('<16f', *[k] * 16)
+    def drone():
+        while on[0]:
+            no[0] += 1
+            for g in range(8): sent[g] = no[0]; pi.at and pi.lab.sendto(V(3, 4, g, no[0]), pi.at)
+            if no[0] % 20 == 0 and pi.at: pi.lab.sendto(b'j\x03S\x01' + struct.pack('<I', no[0]) + b'\1' * 200, pi.at)
+            time.sleep(0.02)
+    def page():
+        k = 0
+        while on[0]:
+            k += 1
+            for g in (8, 10): p.send(2, V(1, 3, g, k))
+            time.sleep(0.02)
+    T = [threading.Thread(target=f) for f in (drone, page)]; [t.start() for t in T]; time.sleep(1); pi.knobs.clear(); p.jobs.clear(); pi.jobs.clear(); n0 = len(p.tel); t0 = time.time()
+    code = random.Random(2).randbytes(6000)
+    for o in range(0, len(code), 1024): p.send(2, b'j\x01P\x03' + struct.pack('<3I', 9, len(code), o) + code[o:o + 1024])
+    for k in range(80): p.k[0] = k; time.sleep(0.05)
+    dt = time.time() - t0; t = [a for a, _ in list(pi.knobs)]; gap = max(b - a for a, b in zip(t, t[1:])); jobs = list(p.jobs); up = [b for b in list(pi.jobs) if b[2:3] == b'V']
+    check(wait(lambda: len({b[12:16] for b in list(pi.jobs) if b[2:3] == b'P'}) == 6, 8), 'their code arrives whole beside it all'); on[0] = False; [t.join() for t in T]
+    of = lambda L, g: [struct.unpack('<I', b[4:8])[0] for b in L if b[2:3] == b'V' and b[11] == g]; got = [of(jobs, g) for g in range(8)]; went = [of(up, g) for g in (8, 10)]
+    check(gap < 0.4, f'the knobs beside the jobs: {gap * 1000:.0f} ms apart at most'); check(len(p.tel) - n0 > 5 * dt, f'telemetry beside them: {(len(p.tel) - n0) / dt:.0f} a second')
+    check(all(x == sorted(x) for x in got + went), 'never an older value after a newer'); lo, hi = min(map(len, got)) / dt, max(map(len, got)) / dt; check(lo > 3 and hi < 3 * lo, f'each in turn: {lo:.0f} to {hi:.0f} a second down, {min(map(len, went)) / dt:.0f} up')
+    check(sum(b[2:3] == b'S' for b in jobs) > 2, 'and how they do'); check(wait(lambda: all(of(list(p.jobs), g)[-1:] == [sent[g]] for g in range(8)), 4), 'the newest of each comes')
+
 def radios():
     """The stand-in radios alone, for tools/test_link_live.cjs: a broker, and ExpressLRS between two ports, until the input ends."""
     b = Between('elrs', (1500, 1500), 0.02); print(json.dumps({'broker': f'127.0.0.1:{Broker().port}/drone', 'ground': b.gname, 'port': b.dname}), flush=True)
@@ -310,7 +340,7 @@ def radios():
 def main():
     if sys.argv[1:] == ['--radios']: return radios()
     subprocess.run(['sh', os.path.join(HERE, '..', 'runner', 'link', 'build.sh')], check=True, capture_output=True)
-    want = sys.argv[1:] or ['wifi', 'serial', 'elrs', 'espnow', 'mqtt', 'two', 'map']
+    want = sys.argv[1:] or ['wifi', 'serial', 'elrs', 'espnow', 'mqtt', 'two', 'map', 'jobs']
     if 'wifi' in want: flight('Wi-Fi', 'link=wifi\n', 'link=wifi\n', 20, 0.25)
     if 'serial' in want:
         b = Between('serial', (5760, 5760), 0.01); flight('a serial line, 57600 baud', f'link=serial,{b.gname},baud=57600,half=0\n', f'link=serial,{b.dname},baud=57600,half=0\n', 5, 0.6, bt=b); b.stop()
@@ -336,5 +366,7 @@ def main():
             beside_the_map(p, pi); n = len(pi.ctl); ctl = lambda k: p.send(2, b'f\x11\0\0' + struct.pack('<I', k))
             b.cut = True; time.sleep(0.05); ctl(3); ctl(2); time.sleep(0.15); ctl(1); time.sleep(0.1); b.cut = False; check(wait(lambda: 1 in pi.ctl[n:], 3), 'Stop after a Run the radio lost'); time.sleep(1.5); check(pi.ctl[n:] == [1], f'and the Run never comes after it ({pi.ctl[n:]})')
         flight('an ESP32 radio, long range, and the live map', s % b.gname, s % b.dname, 15, 0.4, during=late); b.stop()
+    if 'jobs' in want:
+        b = Between('esp', (12500, 12500), 0.05); s = 'link=espnow,%s,channel=6,lr=1\n'; flight('an ESP32 radio, long range, and jobs of one\'s own', s % b.gname, s % b.dname, 15, 0.4, during=beside_the_jobs); b.stop()
     print(f'{fails} FAILED' if fails else 'the link: ok'); sys.exit(fails != 0)
 if __name__ == '__main__': main()

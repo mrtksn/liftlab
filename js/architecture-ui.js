@@ -168,7 +168,8 @@ function archDetail(C, T) {
     const j = jobOf(v.id), at = jobAt(j.id, C), st = jobState(j.id, C), q = at ? quietJob(j.id, C) : null, run = at && jobHead(j).runs[at === 'ground' ? 'ground' : 'board'], h = jobHead(j);
     put(box, head(j.label), dlead(j.about), st.says && el('p', { class: 'dissue ui-notice ' + st.tone, text: st.says }),
       !jobInProgram(h) && el('p', { class: 'dissue ui-notice', text: 'This design\'s flight program has no such part yet: nothing runs.' }),
-      dfacts(j.react && ['Must react within', jobTime(j.react)], run && ['Program', run.program], q && ['Without the ground', q.says.charAt(0).toUpperCase() + q.says.slice(1)]));
+      dfacts(j.react && ['Must react within', jobTime(j.react)], run && ['Program', run.program + (typeof jobLinkProgram === 'function' && jobLinkProgram(j.id)?.state === 'runs' ? ': runs' : '')], q && ['Without the ground', q.says.charAt(0).toUpperCase() + q.says.slice(1)]));
+    if (typeof jobLinkProgram === 'function' && jobLinkProgram(j.id)?.state === 'missing') put(box, archInstall(run.start, at === 'ground'));
     if (j.with) put(box, dactions(UI.button({ class: 'btn sm', text: 'Goes with: ' + h.short, onclick: () => archPick({ kind: 'job', id: h.id }) })));
     else if (jobMoves(j)) put(box, dsec('Runs on', archPlaces(j, at, C)));
     const lab = h.part || h.needs === 'mcu';
@@ -185,12 +186,17 @@ function archDetail(C, T) {
     const b = !air && C.boards.find(b => 'wire:' + b.id === v.id), ends = air ? [spotName(gateOf(C), C), C.ground.name] : [hubOf(C).name, b.name];
     put(box, head(ends.join(' ↔ ')), rate > room && el('p', { class: 'dissue ui-notice bad', text: l || !air ? 'More than it has room for: the pictures and the map come late, the controls still go first.' : 'No link to the ground is on.' }),
       dfacts(air ? ['Links on', linksOn(C).map(l => LINK_KINDS[l.kind].label).join(', ') || 'none', linksOn(C).length ? '' : 'bad'] : ['Wire', 'Serial, 921600 baud'], room && ['Used', `${archRate(rate)} of about ${Math.round(room / 1000)}`], l && ['One way takes about', jobTime(groundLate(C))]),
-      list.length ? el('table', { class: 'ui-table arch-flows' }, el('tbody', {}, ...list.map(f => el('tr', {}, el('td', { text: f.what }), el('td', { text: `${jobOf(f.from).short} → ${f.to.map(t => jobOf(t).short).join(', ')}` }), el('td', { text: (f.own ? `${archHz(f.own.rate)}${f.own.rate < f.own.want - 0.05 ? ` of ${archHz(f.own.want)}` : ''} a second · ` : '') + archRate(f.rate) }))))) : el('p', { class: 'hint', text: 'Nothing crosses it.' }),
+      list.length ? el('table', { class: 'ui-table arch-flows' }, el('tbody', {}, ...list.map(f => el('tr', {}, el('td', { text: f.what }), el('td', { text: `${jobOf(f.from).short} → ${f.to.map(t => jobOf(t).short).join(', ')}` }), el('td', { text: (f.pic ? `${f.pic.n > 1 ? f.pic.n + ' cameras, ' : ''}${archHz(f.pic.hz)}${f.pic.hz < LIVE.hz ? ` of ${LIVE.hz}` : ''} a second, ${f.pic.w} wide${f.pic.w < LIVE.width ? ` of ${LIVE.width}` : ''} · ` : f.own ? `${archHz(f.own.rate)}${f.own.rate < f.own.want - 0.05 ? ` of ${archHz(f.own.want)}` : ''} a second · ` : '') + archRate(f.rate) }))))) : el('p', { class: 'hint', text: 'Nothing crosses it.' }),
       air && cams.own ? el('p', { class: 'hint', text: `${cams.own} camera${cams.own > 1 ? 's stream by links of their own' : ' streams by a link of its own'}.` }) : null,
       el('p', { class: 'hint', text: 'Reckoned with Navigation on, not measured.' }),
       dactions(go(air ? 'Links…' : 'Its wires…', air ? openLinks : () => { UI_PANELS.select('form'); compFocus({ kind: 'link', id: b.id }); })));
   }
   return box;
+}
+// How a program that isn't there gets there: LiftLab's by its command (defaults/jobs.json programs), the person's own by that computer's list
+function archInstall(name, ground) {
+  const p = LL_DEFAULTS.jobs.programs[name]; if (p?.install) return dsec('Install it', cmdBox(p.install, 'the install command', 'repo'));
+  return el('p', { class: 'hint', text: `Say how it is started in ${ground ? '~/.liftlab/programs.conf on this computer' : '~/liftlab/programs.conf on the drone'}, under [${name}].` });
 }
 /* ── a job of the person's own ── */
 const archHz = r => +r.toPrecision(2);
@@ -207,6 +213,7 @@ function archOwn(box, j, C, go) {
     dfacts(['Runs', `${o.hz} times a second`], ['Must react within', jobTime(o.react)], ['Program', j.runs.board.program], o.on && ['Without the ground', (q => q.charAt(0).toUpperCase() + q.slice(1))(quietJob(j.id, C).says)]));
   put(box, el('table', { class: 'ui-table arch-flows' }, el('tbody', {}, ...takes.map(t => el('tr', {}, el('td', { text: 'Takes' }), el('td', { text: `${jobGroupLabel(t.group, P)}: ${t.about || t.field}` }), el('td', { text: t.unit || '' }))),
     ...o.gives.map((g, i) => el('tr', {}, el('td', { text: 'Gives' }), el('td', { text: (g.label || g.name) + (g.to ? `: sets “${P?.knobs[g.knob]?.label || g.to}”` : '') }), el('td', { 'data-job-give': i, text: archGive(g, live?.gives?.[i]) }))))), live?.stand && el('p', { class: 'dissue ui-notice', role: 'status', text: 'Its stand-in\'s values are used now: the first isn\'t heard.' }));
+  if (live?.missing) put(box, archInstall(o.program, at === 'ground'));
   put(box, dsec('Runs on', archPlaces(j, at, C)));
   const list = el('div', { class: 'choice-list arch-places', role: 'group', 'aria-label': 'Stand-in' }), place = (s, title, text, no) => list.append(UI.button({ class: 'choice ui-option', 'data-job-stand': spotId(s) ?? '', 'data-focus-key': 'arch-stand-' + (spotId(s) ?? ''), 'aria-pressed': String(spotId(stand) === spotId(s)), disabled: no ? 'disabled' : null, onclick: () => said(jobStandInSet(j.id, s && spotId(s))) }, el('b', { text: title }), el('span', { text: no || text })));
   place(null, 'Nobody', 'then it is gone', ''); for (const s of [...C.boards, 'ground']) if (spotId(s) !== spotId(at)) place(s, spotName(s, C), 'runs it too, and takes over', jobWhyNot(j.id, s, C));

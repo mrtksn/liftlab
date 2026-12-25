@@ -7,8 +7,10 @@ over SSH. The source is `runner/pi/suite/`.
 ~/liftlab/
   liftlab          the control panel and its commands (also /usr/local/bin/liftlab)
   liftlab.conf     the programs it runs (one [section] each)
+  programs.conf    the programs LiftLab may start for a job (docs/jobs.md); yours to edit, an update leaves it alone
   bin/dfb_pi       the drone's companion program
   bin/dfb_link     the drone's end of the links beside Wi-Fi (docs/drone-link.md; the `link` program)
+  bin/dfb_jobs     the jobs of your own that run here (docs/jobs.md; the `jobs` program)
   design/          this design's files from LiftLab (wiring.txt, drone.dnc: the flow camera's mount, links.txt)
   src/runner/      the source, for building on the Pi
   apps/bench/      the motor bench panel (tools/pi-bench), when there is one

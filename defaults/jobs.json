@@ -65,7 +65,7 @@
    "needs": "depth",
    "first": "ground",
    "runs": {
-    "ground": { "program": "Room Survey" },
+    "ground": { "program": "Room Survey", "start": "room-survey" },
     "board": { "program": "Room Survey", "simulated": "Not tried on a drone yet. Until then Room Survey on this computer makes the map in its place." }
    }
   },
@@ -79,8 +79,8 @@
    "needs": "linux",
    "first": "ground",
    "runs": {
-    "ground": { "program": "Room Survey" },
-    "board": { "program": "The Pi's floor map program" }
+    "ground": { "program": "Room Survey", "start": "room-survey" },
+    "board": { "program": "The Pi's floor map program", "start": "floor-map" }
    }
   },
   {
@@ -103,6 +103,11 @@
   { "from": "floor", "to": "map", "what": "Pictures", "size": "pictures" },
   { "from": "map", "to": "avoid", "what": "The map around it", "bytes": 270, "hz": 52 }
  ],
+ "programs": {
+  "room-survey": { "label": "Room Survey", "own": true, "install": "python3 -m venv .venv\n.venv/bin/python -m pip install -r survey/requirements.txt" },
+  "floor-map": { "label": "The Pi's floor map program", "own": true, "install": "sh survey/install-navigation.sh pi@raspberrypi.local" },
+  "python-example": { "label": "Example in Python" }
+ },
  "icons": {
   "gear": "<circle cx=\"10\" cy=\"10\" r=\"2.7\"/><path d=\"M10 2.6v2.6M10 14.8v2.6M2.6 10h2.6M14.8 10h2.6M4.8 4.8l1.8 1.8M13.4 13.4l1.8 1.8M15.2 4.8l-1.8 1.8M6.6 13.4l-1.8 1.8\"/>",
   "speed": "<path d=\"M3.2 14.6a7.6 7.6 0 1 1 13.6 0\"/><path d=\"M10 11.4l3.4-4.2\"/><circle cx=\"10\" cy=\"11.6\" r=\"1.1\" fill=\"currentColor\"/>",

@@ -16,8 +16,8 @@ static const uint8_t PLACE[DL_TYPES] = { 0, DL_AT_CMD, DL_AT_DATA, DL_AT_KNOBS, 
 /* [s] how long a message at each place is worth sending (the light map: a slow radio takes seconds to get round to a layer) */
 static const double LIFE[DL_PLACES] = { 0, 5, 3, 5, 0.6, 1.5, 6, 2, 1.5, 60 };
 /* messages at each place at most: the oldest make room (log lines, files), or the new one isn't taken. Together fewer than DL_MSGS at each end (the
- * ground sends no pictures, the air no light map), so there is always room for a Stop */
-static const int MOST[DL_PLACES] = { 0, 16, 24, 40, 8, 2 * DL_STREAMS, 64, 24, 96, 136 };
+ * ground sends no pictures, the air no light map), so there is always room for a Stop. Beside the streams: the values of a person's own jobs */
+static const int MOST[DL_PLACES] = { 0, 16, 24, 40, 8, 2 * DL_STREAMS + 48, 64, 24, 96, 136 };
 
 /* ── SipHash-2-4 (Aumasson, Bernstein) ── */
 #define ROTL(x, b) (uint64_t)(((x) << (b)) | ((x) >> (64 - (b))))
@@ -431,7 +431,7 @@ static int packet(dlink *D, int kind, int use, int due, double t) {
     dl_msg *m = 0;                                              /* of the first place that has something to send here, the oldest; of things, the one that waits longest */
     for (int i = 0; i < D->top; i++) {
       dl_msg *x = &D->M[i]; if (!x->live || !x->todo || (x->pin < 0 ? use : x->pin) != kind || (m && x->place > m->place)) continue;
-      if (m && x->place == m->place && ((x->place == DL_FRESH || x->place == DL_PICTURE) && x->since != m->since ? x->since > m->since : (int16_t)(x->id - m->id) > 0)) continue;
+      if (m && x->place == m->place && ((x->place == DL_FRESH || x->place == DL_PICTURE || x->place == DL_AT_STATE) && x->since != m->since ? x->since > m->since : (int16_t)(x->id - m->id) > 0)) continue;
       if (x->next && thing(D, x->what, 0)->n[0]) continue;      /* (the one before it hasn't come yet) */
       m = x;
     }

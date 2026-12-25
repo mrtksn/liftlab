@@ -13,6 +13,7 @@ mkdir -p "$ROOT/bin" "$ROOT/design" "$ROOT/apps" "$ROOT/src"
 ROOT=$(cd "$ROOT" && pwd)
 cp "$HERE/liftlab" "$ROOT/liftlab.new" && chmod +x "$ROOT/liftlab.new" && mv "$ROOT/liftlab.new" "$ROOT/liftlab"
 cp "$HERE/liftlab.conf.example" "$ROOT/liftlab.conf.example"
+[ -f "$ROOT/programs.conf" ] || cp "$HERE/programs.conf.example" "$ROOT/programs.conf"   # (yours: never replaced)
 if [ "$RUNNER" != "$ROOT/src/runner" ]; then                       # (the source beside it, for liftlab build)
   rm -rf "$ROOT/src/runner.new" && cp -R "$RUNNER" "$ROOT/src/runner.new" && rm -rf "$ROOT/src/runner" && mv "$ROOT/src/runner.new" "$ROOT/src/runner"
 fi

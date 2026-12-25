@@ -67,6 +67,9 @@ map  ─ws /map─┘
 Two may be on the line: LiftLab's page, and with Navigation on Room Survey, which makes the map (`survey/live_drone.py`). Both hear the drone. Room Survey may only send the map and ask for pictures; it says which readings it
 needs, and they come even if the page leaves them out. The page gone, the controls stop as ever.
 
+Jobs of your own ([jobs](jobs.md)) use the same line. Each of their messages says who it is for, and the bridge and `dfb_pi` pass it on to the jobs program at their end. Of their
+values only the newest waits, one of each group, and they take turns with the telemetry; their code goes as a file, after everything else.
+
 With only Wi-Fi on, the bridge talks to `dfb_pi` directly and `dfb_link` isn't used.
 
 - `dlink.c`: the protocol: signing, meeting, acknowledging, order, rates, taking over. The order is the sender's alone, so the two ends needn't be of the same day.

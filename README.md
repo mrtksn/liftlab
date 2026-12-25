@@ -134,7 +134,7 @@ The **Computers** tab manages the electronics as Airframe manages parts: a row p
 
 - **Boards:** ESP32, ESP32-S3, ESP32-C3 (microcontrollers), Raspberry Pi Zero, Zero 2 W or 4. Up to four. The default is an ESP32 and a Pi Zero.
 - **Architecture:** which computer does which job, on the drone and on the ground; **Edit…** opens the picture, where a job is dragged to another computer and an arrangement is kept with a name ([docs/who-does-what.md](docs/who-does-what.md)). The **flight program** runs on a microcontroller: the program's fast part (`tick`, 1000 times a second; 250 on a C3), with the sensors and the motor and servo outputs. The **Pi program, camera and link** run on a Pi: the program's slow part (`pi`: position, take-off, landing), the flow camera, and the drone's end of the link.
-- **Jobs of your own:** a function of yours that runs beside the flight program, on the Pi or on the ground, and may set its controls: [jobs](docs/jobs.md).
+- **Jobs of your own:** a function or a program of yours that runs beside the flight program, on the Pi or on the ground, and may set its controls. Drag it to another computer and its code goes along: [jobs](docs/jobs.md).
 - **Install…** puts a board's part on the real one (below).
 
 There is no flight control in LiftLab or in the firmware. The program does all of it: estimating, holding, mixing, arming and failsafes ([docs/fc-runtime.md](docs/fc-runtime.md)). Its mixer comes from the design, for any number of motors and servos. The simulator runs it through the same C as the drone (`runner/fc/rt_core.c`, as WebAssembly) and supplies what the hardware would: sensor readings at their rates and delays, and the physics.

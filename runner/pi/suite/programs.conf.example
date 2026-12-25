@@ -1,0 +1,17 @@
+# The programs that may be started on this computer for a job (docs/jobs.md), one [section] each. LiftLab says which by this name, never
+# how: what is started is here alone.
+#
+#   command   the program and its arguments, without a shell. Its path is from the folder, or it is a program on the PATH (python3)
+#   folder    where it runs, from this file (default: beside it)
+#   port      something answers there already: it runs, and isn't started, nor stopped later
+
+# the place on a floor map (survey/install-navigation.sh puts it there)
+[floor-map]
+command = python3 pi_navigation.py
+folder = ~/liftlab-navigation
+port = 8780
+
+# an example of a program that does a job of yours
+[python-example]
+command = python3 example_job.py
+folder = src/runner/jobs

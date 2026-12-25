@@ -76,7 +76,7 @@ add('build_link', 'sh runner/link/build.sh', cost=3)
 c('dlink', 'runner/link/test_dlink.c runner/link/dlink.c', f'{UB} -Irunner/link', opt='-O2', cost=15)
 c('nrf24', 'runner/link/test_nrf24.c runner/link/nrf24.c', f'{ASAN} -Irunner/link')
 c('mqtt', 'tools/test_mqtt_min.c runner/link/mqtt_min.c runner/rn_link.c', f'{ASAN} -Irunner/link -Irunner -Itools', cost=9)
-for k, cost in (('wifi', 12), ('serial', 12), ('elrs', 15), ('espnow', 12), ('mqtt', 12), ('two', 12), ('map', 20)):
+for k, cost in (('wifi', 12), ('serial', 12), ('elrs', 15), ('espnow', 12), ('mqtt', 12), ('two', 12), ('map', 20), ('jobs', 20)):
     add('link_' + k, 'python3 tools/test_link.py ' + k, ['tools/test_link.py', 'tools/test_wifi_bridge.py', 'runner/link/*.[ch]', 'runner/ground/*.py'], after=['build_link'], cost=cost)
 c('file_rx', 'runner/fc/test_file_rx.c runner/fc/file_rx.c runner/rn.c', f'{UB} {FC}')
 c('escsniff', 'tools/test_escsniff.c runner/escsniff/main/sniff_core.c', f'{UB} -Irunner/escsniff/main')
@@ -93,6 +93,10 @@ add('dfb_steady', '${CC:-cc} -Wall -Wextra -Werror ' + FC + ' runner/pi/test_dfb
     after=['build_pi'], cost=14)   # (a stalled UART, another program on its port: it goes on)
 add('link_watch', '${CC:-cc} -Wall -Wextra -Werror ' + FC + ' runner/pi/test_link_watch.c runner/rn_link.c runner/rn.c -lm -lutil -o $T/link_watch.bin && $T/link_watch.bin runner/pi/dfb_pi',
     after=['build_pi'], cost=3)   # (a deaf port opened again)
+# the person's own jobs: the core over a made-up link, and all of it from the page to a stand-in ESP32
+add('build_jobs', 'sh runner/jobs/build.sh', cost=2)
+add('jobs_run', 'node tools/test_jobs_run.js', ['tools/test_jobs_run.js', 'runner/jobs/*.[ch]', 'runner/rn*.[ch]', 'js/*.js'], cost=4)
+add('jobs_drone', 'node tools/test_jobs_drone.js', ['tools/test_jobs_drone.js', 'tools/jobs_rig.py', 'runner/jobs/*', 'runner/pi/*.[ch]', 'runner/fc/*.[ch]', 'runner/rn*.[ch]', 'runner/ground/*.py', 'js/*.js'], after=['build_pi', 'build_jobs'], cost=14)
 node('test_code_drivers', '$T')   # (drivers in code: leaves what they did on the bus for the C replay)
 c('drv_core', 'tools/test_drv_core.c runner/fc/drv_core.c runner/rn.c', f'{ASAN} {FC}', '$T/drv_replay.txt', after=['code_drivers'])
 node('test_flight_log', '$T', after=['rt_lab'])   # (reads the log rt_lab got from a real dfb_pi)

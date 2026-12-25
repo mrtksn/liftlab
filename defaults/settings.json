@@ -7,7 +7,7 @@
   "routeMap": { "extent": 6, "height": 4, "margin": 0.15, "cells": 450000, "coarse": 0.2, "over": 0.8, "ways": [{ "allow": 0.22, "speed": 0.45 }, { "allow": 0.1, "speed": 0.25 }],
     "knobs": { "speed": "stickSpeed", "climb": "stickClimb", "turn": "stickTurn", "low": "floorMin", "high": "floorMax" } },
   "floorPictures": { "width": 80, "hz": 3, "quality": 80 },
-  "liveMap": { "width": 160, "hz": 4, "quality": 80, "clear": 0.12, "tall": 0.12, "across": 90, "look": 1, "say": 2, "tell": 0.05, "ask": 0.25 },
+  "liveMap": { "width": 160, "hz": 4, "least": { "width": 112, "hz": 2 }, "quality": 80, "clear": 0.12, "tall": 0.12, "across": 90, "look": 1, "say": 2, "tell": 0.05, "ask": 0.25 },
   "simCamera": { "shade": 0.7, "grain": 0.6, "sizes": [[0.006, 0.5], [0.017, 0.7], [0.05, 1], [0.17, 0.8], [0.5, 0.8], [1.5, 0.7], [4, 0.6]] },
   "overView": { "margin": 8, "gap": 6, "snap": 7, "share": 0.3, "width": [160, 360], "read": 320, "least": [140, 64], "step": 16, "off": 24 },
   "groundMap": { "look": 1.5, "draw": 0.1, "least": 4, "most": 14, "stands": 0.12, "tint": 0.22, "closest": 0.8, "step": 1.6, "wheel": 0.0018 },

@@ -75,6 +75,7 @@ function wayIn(s, C) {
 // What crosses each link: { 'radio' | 'wire:ID': [{ what, from, to: [], rate (bytes a second), up (towards the ground) }] }
 function jobTraffic(C = computers()) {
   const on = jobTrafficBase(C), named = f => JOB_BLOCKS[f.name]?.label || jobsOwn().find(j => j.own.name === f.name)?.label || f.name;
+  const pic = jobPictures(C); for (const f of on.radio || []) if (f.size === 'pictures') { f.rate = pic.bytes; f.pic = pic; }
   if (jobsOwn().length) for (const f of jobPlan(C).flows) for (const w of f.links) (on[w] ||= []).push({ what: named(f), own: f, from: f.block < JOB_FIRST_BLOCK ? JOB_BLOCKS[f.name].from : JOB_PRE + f.name, to: f.for.map(t => t === JOB_PRE + f.name ? 'nav' : t),   // (its own: the controls it sets)
       rate: f.bytes, up: w === 'radio' ? f.to === 'ground' : wayIn(f.from, C).includes(w) });
   return on;
@@ -102,7 +103,17 @@ function jobTrafficBase(C) {
   }
   return on;
 }
+const JOB_ROOM = 0.85;      // of a link's room: the rest for what is sent again
 const JOB_PICTURE = 3800;   // a camera's picture for the map, 160 wide [bytes] (docs/map-navigation.md)
+// The pictures for the map as the radio has room for them beside all the rest: fewer first, then smaller, down to the least the map can
+// be made from (defaults/settings.json liveMap.least). { w, hz, n: of so many cameras, bytes: a second, fits }
+function jobPictures(C = computers()) {
+  const n = jobCameras().pi, l = typeof droneOn === 'function' && droneOn() ? dlLink() : jobLink(C), of = (w, hz) => JOB_PICTURE * (w / 160) ** 2 * hz * n, out = (w, hz, fits) => ({ w, hz, n, bytes: of(w, hz), fits }), { width, hz, least } = LIVE;
+  if (!n || !l || l.pictures === false) return out(width, hz, true); const other = (jobTrafficBase(C).radio || []).filter(f => f.size !== 'pictures').reduce((n, f) => n + f.rate, 0) + (jobsOwn().length ? jobPlan(C).flows.filter(f => f.links.includes('radio')).reduce((n, f) => n + f.bytes, 0) : 0);
+  const left = Math.max(0, linkRoom(l) * JOB_ROOM - other); if (of(width, hz) <= left) return out(width, hz, true);
+  const few = Math.max(least.hz, Math.floor(left / of(width, 1))); if (of(width, few) <= left) return out(width, few, true);
+  const small = Math.max(least.width, 16 * Math.floor(Math.sqrt(left / of(1, few)) / 16)); return out(small, few, of(small, few) <= left);
+}
 // The cameras the map is made from: those whose pictures come by the drone's own link, and those that stream by one of their own
 function jobCameras() {
   const flow = cfg.comps.some(c => c.type === 'sensor' && c.kind === 'flow'), parts = cfg.comps.filter(c => c.camera && !cameraIsFlow(c)), from = k => parts.filter(c => cameraFrom(c) === k).length;
@@ -128,8 +139,10 @@ function jobState(id, C = computers()) {
     const l = jobLink(C), late = groundLate(C); if (!l) return { tone: 'bad', says: 'No link to the ground is on: nothing holds its place.' };
     if (late > j.react) return { tone: 'bad', says: `${LINK_KINDS[l.kind].label} takes about ${jobTime(late)} one way: too late to hold its place (${jobTime(j.react)}). Use a quicker link.` };
   }
-  const run = j.runs[at === 'ground' ? 'ground' : 'board'];
-  return run.simulated ? { tone: 'warn', says: run.simulated } : { tone: '', says: '' };
+  const run = j.runs[at === 'ground' ? 'ground' : 'board'], p = typeof jobLinkProgram === 'function' ? jobLinkProgram(id) : null;   // (its program there, while a drone is connected)
+  if (p?.state === 'missing') return { tone: 'warn', says: `${run.program} isn't installed on ${at === 'ground' ? 'this computer' : at.name}.` };
+  if (p?.state === 'stopped') return { tone: 'bad', says: `${run.program}: ${p.says}.` };
+  return p?.state === 'runs' ? { tone: '', says: '' } : run.simulated ? { tone: 'warn', says: run.simulated } : { tone: '', says: '' };
 }
 // Whether the design's flight program has this part at all (a starter has no slow one)
 const jobInProgram = j => { if (j.own) return !!(j.own.fn || j.own.program) && j.own.on; const p = typeof rtNow === 'function' ? rtNow()?.C?.panel : null; return !j.part || !p || !!p[j.part]; };
