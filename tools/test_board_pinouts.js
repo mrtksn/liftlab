@@ -3,7 +3,7 @@
 // warnings for pins a board doesn't bring out, and that it all travels with the design file.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},RN_TASK_FORMULAS:{},Map,Set});
-for(const file of ['defaults-data','types','board-hardware','motor-models','power-models','motor-drivers','motor-wiring','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
+for(const file of ['math','defaults-data','types','rn-ops','rn-parse','rn-compile','rn-vm','rt-program','board-hardware','motor-models','power-models','motor-drivers','motor-wiring','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
 vm.runInContext('this.api={typeHeaders,TYPES,typeErrors,typesSetLayer,parsePinLine,boardModel,boardModelId,boardModelErrors,boardPinUses,boardPinoutSvg,boardGpioName,backPadLines,parseBackPads,hardwareBus,fcLinkPins,hardwarePlan,boardLinks,readDesignFile,ESP_PROFILES,boardGpio,boardLinux}',ctx);const A=ctx.api;
 const j=x=>JSON.stringify(x);
 // every built-in parses, lists no GPIO twice, and brings out only GPIOs its chip has

@@ -1,7 +1,8 @@
 'use strict';
 // Power in code (docs/types.md, "Power"). A type is a battery (a part of the airframe, with cells and a charge), a supply
-// (off the drone, through a cable) or a monitor (what the drone reads a source's volts and amps with), and says how it
-// behaves: rn code, the flight programs' language. A source's runs every physics step.
+// (off the drone, through a cable), a converter (it makes a board's 5 V from a source) or a monitor (what the drone reads a
+// source's volts and amps with), and says how it behaves: rn code, the flight programs' language. A source's and a
+// converter's run every physics step.
 //   function model(st, p, params, dt) { … return { volts, … }; }
 // st: its memory; params: its settings (numbers; a switch is 0 or 1); dt: s; p: what it has now:
 //   t [s];  amps  drawn from it [A]
@@ -12,6 +13,8 @@
 // and may return:
 //   state    a number its type's `states` puts into words (0: nothing to say); one with `off` shuts it off
 //   and a battery:  heat  lost inside it [W];  wear  how fast it loses capacity for good [1/s]
+// A converter's gets the volts its source gives it now, and in amps what is asked of it; it returns amps: what it draws from
+// its source. least and most: the volts it takes. One that shuts off (a state with `off`) takes what it feeds with it.
 // A monitor's runs as often as it reads (its setting rate, times a second), once for each channel: p is t and the volts and
 // amps of the source that channel is on, as they are; params are that channel's settings. It returns what it measures of them
 // (measures: volts, amps or both). bus says what it's on: i2c, a chip with drivers of its own (sensor-drivers.js), the choices
@@ -23,15 +26,16 @@
 // rating, and breaking it when told to. LiftLab's own sources are types like any other (defaults/types/power/): nothing of
 // a source's behaviour is in the simulator.
 
-const POWER_SIDES = { battery: 'a battery, on the airframe', supply: 'off the drone, through a cable', monitor: 'reads the volts and amps of others' };
-const POWER_GIVES = { battery: { volts: 1, drain: 1, heat: 0, wear: 0, state: 0 }, supply: { volts: 1, state: 0 } };   // (1: it must)
+const POWER_SIDES = { battery: 'a battery, on the airframe', supply: 'off the drone, through a cable', converter: 'makes 5 V from a source', monitor: 'reads the volts and amps of others' };
+const POWER_GIVES = { battery: { volts: 1, drain: 1, heat: 0, wear: 0, state: 0 }, supply: { volts: 1, state: 0 }, converter: { amps: 1, state: 0 } };   // (1: it must)
 const MONITOR_MEASURES = ['volts', 'amps'], MONITOR_BUSES = { i2c: 'a chip on the I²C bus', adc: 'an analog pin', none: 'nothing' };
 const powerGives = t => t.kind === 'monitor' ? Object.fromEntries(t.measures.map(k => [k, 1])) : POWER_GIVES[t.kind];
-const POWER_TAKES = { battery: ['charge', 'temp', 'fade', 'cells'], supply: [], monitor: ['volts'] };   // (after t and amps)
+const POWER_TAKES = { battery: ['charge', 'temp', 'fade', 'cells'], supply: [], converter: ['volts'], monitor: ['volts'] };   // (after t and amps)
 // The settings LiftLab reads itself, whatever the type
 const POWER_NEEDS = {
   battery: { cells: 'in series', capacity: '[Ah]', startSoc: 'its charge at take-off, 0…1', maxA: 'the most it gives [A] (null: its cells\' rating)', tmaxC: 'where heat starts to damage it [°C]' },
   supply: { volts: 'what it gives [V]', maxA: 'the most it gives [A]' },
+  converter: { volts: 'what it gives [V]', least: 'the least volts it takes [V]', most: 'the most it takes [V]' },
   monitor: { rate: 'how often it reads [times a second]' },
 };
 const powerSetNames = t => motorSetNames(t);
@@ -48,7 +52,7 @@ const powerModel = T => modelOf(POWER_CODE, T, JSON.stringify([T.model, T.kind, 
 /* ── a definition's problems (types.js typeErrors) ── */
 function powerTypeErrors(t) {
   const e = [], P = t.params || {}, c = t.cell || {}, num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
-  if (!POWER_SIDES[t.kind]) return ['kind: battery (on the airframe), supply (off the drone) or monitor (it reads a source)'];
+  if (!POWER_SIDES[t.kind]) return ['kind: battery (on the airframe), supply (off the drone), converter (it makes 5 V from a source) or monitor (it reads one)'];
   for (const [k, what] of Object.entries(POWER_NEEDS[t.kind])) if (!(k in P)) e.push('params.' + k + ': ' + what);
   if (t.kind === 'battery') {
     if (!num(c.full, 0.5, 100) || !num(c.flat, 0.1, c.full)) e.push('cell.flat, cell.full: the volts of a cell, empty and full');
@@ -57,6 +61,7 @@ function powerTypeErrors(t) {
     if (c.leads != null && !num(c.leads, 0, 10)) e.push('cell.leads: what its leads and wrap weigh [kg]');
     if (P.maxA == null && !num(c.rating, 0.1, 500)) e.push('cell.rating: how many times its capacity it gives (20C: 20), as params.maxA is left out');
   }
+  if (t.kind === 'converter' && !e.length && !(num(P.volts, 1, 60) && num(P.least, 0, P.most) && num(P.most, 0.1, 1000))) e.push('params.volts, least, most: what it gives, and the least and the most volts it takes');
   if (t.kind === 'monitor') {
     if (!Array.isArray(t.measures) || !t.measures.length || t.measures.some(k => !MONITOR_MEASURES.includes(k))) return [...e, 'measures: ' + MONITOR_MEASURES.join(', ') + ' or both'];
     if (!Object.hasOwn(MONITOR_BUSES, t.bus)) e.push('bus: ' + Object.keys(MONITOR_BUSES).join(', '));
@@ -103,6 +108,20 @@ function monitorRun(st, T, name, set, volts, amps, dt) {
   for (let i = 0; i < m.names.length; i++) A[m.set + i] = powerSetting(T, m.names[i], set);
   m.P.rand = hrandn; return deviceSays(st, 'Power monitor', name, modelRun(m, st, out));
 }
+// What a converter draws from its source at these volts to give so many amps, into st.out, or null if its model failed
+function converterPut(m, A, T, set, t, amps, volts, dt) {
+  const at = m.at; A[at.t] = t; A[at.volts] = volts; A[at.amps] = amps; A[m.dt] = dt;
+  for (let i = 0; i < m.names.length; i++) A[m.set + i] = powerSetting(T, m.names[i], set);
+}
+function converterRun(st, T, name, set, amps, volts, dt) {
+  const m = powerModel(T), out = st.out || (st.out = {}); if (m.error) return deviceSays(st, 'Converter', name, m.error);
+  converterPut(m, deviceArena(st, m), T, set, S.t, amps, volts, dt); return deviceSays(st, 'Converter', name, modelRun(m, st, out));
+}
+// The same for the plan [A], its model run once: to give so many watts from these volts
+function converterAmps(T, set, watts, volts) {
+  const m = powerModel(T), st = {}, out = {}, plain = watts / Math.max(1, volts); if (m.error || !(watts > 0)) return plain;
+  converterPut(m, deviceArena(st, m), T, set, 0, watts / powerSetting(T, 'volts', set), volts, 0); return modelRun(m, st, out) ? plain : out.amps;
+}
 // The settings each channel of a monitor has its own of: those its card shows (fields), by their names in the code
 const monitorEach = T => (T.fields || []).map(f => f.path ? f.path[0] : f.id);
 // What a source gives now, with this drawn from it [A]. st: its charge (soc) and its model's memory; x: its settings; b: a
@@ -129,4 +148,4 @@ function powerSays(T, st, x) {
   const at = k => k === 'amps' ? (st.I || 0).toFixed(2) : k in T.params ? String(+powerSetting(T, k, x).toFixed(2)) : null;
   return { word: s.word, text: s.text.replace(/\{(\w+)\}/g, (m, k) => at(k) ?? m), tone: s.tone || 'warn', off: !!s.off };
 }
-if (typeof module !== 'undefined') module.exports = { POWER_SIDES, powerModel, powerTypeErrors, powerSpec, packMass };
+if (typeof module !== 'undefined') module.exports = { POWER_SIDES, converterRun, converterAmps, powerModel, powerTypeErrors, powerSpec, packMass };

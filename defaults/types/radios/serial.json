@@ -1,0 +1,95 @@
+{
+ "id": "serial",
+ "label": "Serial line (laser, fibre, radio modem)",
+ "carrier": "serial",
+ "ends": [
+  "Serial port",
+  "Serial port"
+ ],
+ "wire": "The line's output to RX, its input to TX · share GND",
+ "params": {
+  "baud": 115200,
+  "half": 0,
+  "late": 0.002
+ },
+ "fields": [
+  {
+   "id": "baud",
+   "label": "Speed",
+   "path": [
+    "baud"
+   ],
+   "choices": [
+    [
+     19200,
+     "19200 baud"
+    ],
+    [
+     38400,
+     "38400 baud"
+    ],
+    [
+     57600,
+     "57600 baud"
+    ],
+    [
+     115200,
+     "115200 baud"
+    ],
+    [
+     230400,
+     "230400 baud"
+    ],
+    [
+     460800,
+     "460800 baud"
+    ],
+    [
+     921600,
+     "921600 baud"
+    ]
+   ],
+   "core": true
+  },
+  {
+   "id": "half",
+   "label": "Direction",
+   "path": [
+    "half"
+   ],
+   "choices": [
+    [
+     0,
+     "Both ways at once"
+    ],
+    [
+     1,
+     "One way at a time"
+    ],
+    [
+     2,
+     "Up only"
+    ],
+    [
+     3,
+     "Down only"
+    ]
+   ],
+   "core": true
+  },
+  {
+   "id": "late",
+   "label": "Delay",
+   "path": [
+    "late"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "u": "ms",
+   "dp": 0,
+   "k": 1000
+  }
+ ],
+ "model": "// Ten bits on the line for a byte, a little of the time left free. One way at a time, the two ends share it\nfunction model(p, params) {\n  const line = 0.085 * params.baud, room = params.half == 1 ? line / 2 : line;\n  return { room, late: params.late + p.bytes / room };\n}\n"
+}

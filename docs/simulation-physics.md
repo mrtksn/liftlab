@@ -8,11 +8,21 @@ In **Edit** mode, the viewport replaces flight time, position and speed with des
 
 These values use the saved components at joint rest angles, including unknown masses and cable payloads in total weight. They ignore dropped cargo, simulated failures, battery depletion and live joint poses. Disk loading is weight divided by summed disk area, without correcting overlaps or rotor tilt. Thrust-to-weight sums upward thrust at rest with configured wiring/duty limits, current air density and full-pack resting voltage; it omits voltage sag and is not a hover feasibility verdict. Battery energy uses 3.7 V per LiPo cell and the configured Ah capacity. Center of gravity describes only rigid parts, in millimeters from the hub. RPM/tip Mach is a static motor estimate, not a manufacturer speed limit or efficiency target.
 
+## Devices in code
+
+What a motor, a battery, a supply, a converter, a latch, a sensor or a power monitor does isn't in the simulator: it is code in
+the device's definition ([types.md](types.md)), and the simulator runs it, motors, sources and latches at every 0.5 ms step. The
+simulator has what is around them: the shaft and what it turns, the air, the heat, the wires, the ground. The sections below
+describe LiftLab's own definitions and that part.
+
+A joint's motor turns the joint itself: its torque, its damping and its friction go into the arm's motion with the load, gravity
+and the rotor thrust on it, and the arm pushes back on the drone. It is drawn at its real size, with its shaft where its type says.
+
 ## Motor and propeller
 
 Open a motor’s **Physical model** section. Generic mode preserves the existing inferred motor: changing its thrust/prop settings also changes its inferred KV, resistance and inertia. Fixed brushless or brushed mode freezes those traits, so a prop swap changes the load on the same motor. Initial fixed values are estimates, not specifications of an identified product.
 
-The electrical model uses `Ke = 60 / (2π KV)`, equivalent winding resistance, current limit and combined motor/prop inertia. Brushed mode adds brush voltage drop and mechanical friction. The existing editable motor formula remains the plant entry point. Semi-implicit damping keeps stiff, small-inertia inputs bounded at the normal 0.5 ms step. This is an averaged equivalent circuit, not a phase-resolved ESC or brush-commutation simulation. Prop inertia must be updated when a real replacement changes it.
+The electrical model uses `Ke = 60 / (2π KV)`, equivalent winding resistance, current limit and combined motor/prop inertia. Brushed mode adds brush voltage drop and mechanical friction. The motor's own code gives its torque and current (**Edit its type…** changes it). Semi-implicit damping keeps stiff, small-inertia inputs bounded at the normal 0.5 ms step. This is an averaged equivalent circuit, not a phase-resolved ESC or brush-commutation simulation. Prop inertia must be updated when a real replacement changes it.
 
 The controller’s reference rating is the design's pack at **4 V a cell** (16 V for 4S, as before) and 1.225 kg/m³. Motor thrust ratings, the controller's thrust tables and voltage compensation, the exported airframe and the boards' `vref=` setting all use it, so a 1S or 6S design is rated at its own pack rather than at 16 V. A fixed profile derives thrust at this reference point; actual RPM/current/thrust depend on pack voltage, density, temperature and airflow. Generic prop coefficients use Ct and figure of merit to estimate torque; changing the prop does not identify its pitch, blade shape or Reynolds dependence.
 
@@ -30,11 +40,11 @@ Tip Mach includes rotational speed, estimated axial flow and advancing-blade cro
 
 ## Battery, power and temperature
 
-Battery mass parts retain their initial mass as an anchor at the design’s saved capacity and cell count. Capacity/cell edits scale their mass and rebuild true/believed mass, CoG and inertia. Editing a battery part’s mass selects manual weight; its Physical model checkbox can re-enable scaling with a new anchor. Scaling assumes unchanged pack construction/specific energy. Pack resistance remains an independent setting. Multiple flagged masses scale together; designers must enter their intended combined weight. A design without a battery part retains the existing always-powered behavior and an estimated thermal mass.
+Battery mass parts retain their initial mass as an anchor at the design’s saved capacity and cell count. Capacity/cell edits scale their mass and rebuild true/believed mass, CoG and inertia. Editing a battery part’s mass selects manual weight; its Physical model checkbox can re-enable scaling with a new anchor. Scaling assumes unchanged pack construction/specific energy. Pack resistance remains an independent setting. Multiple flagged masses scale together; designers must enter their intended combined weight. A design without a battery part has no power: its motors don't turn and its boards stay dark.
 
-Battery input includes duty-weighted motor winding current, ESC efficiency/idle draw, configured avionics power, extra per-part device draw, and servo mechanical work/load losses through the BEC. Latches draw additional power while moving. Defaults are generic estimates. Braking dissipates rotor energy; regeneration into the battery is not modeled. Avionics is a configured total, not a measured sum for the selected board types.
+A pack's volts come from its own code: LiPo cells with a resting voltage for their charge, a resistance that grows when cold, worn or nearly empty. What is drawn from it is the motors' current by their code, the configured avionics power, extra per-part device draw, and what the converters take for the boards, the servos and the latches: a converter's code says that too, at every step, for what is asked of it and the volts it gets. A converter or a USB port may shut off by its own code, and takes what it feeds with it. Latches draw while they move, or while they hold, as their code says. Defaults are generic estimates. Braking dissipates rotor energy; regeneration into the battery is not modeled. Avionics is a configured total, not a measured sum for the selected board types.
 
-Motor and battery temperatures use I²R and lumped heat capacity/conductance. Explicit thermal parameters override estimates. Generic motor cooling uses a fixed reference rise independent of the failure threshold; raising a failure threshold no longer changes cooling. Battery thermal mass follows its actual battery-part weight. Existing temperature effects, wear, supervisor sensors and failures remain active. ESC/servo temperatures and detailed convection are not modeled.
+Motor and battery temperatures use I²R and lumped heat capacity/conductance. Explicit thermal parameters override estimates. Generic motor cooling uses a fixed reference rise independent of the failure threshold; raising a failure threshold no longer changes cooling. Battery thermal mass follows its actual battery-part weight. Existing temperature effects, wear, supervisor sensors and failures remain active. A joint's motor warms and cools too, and its code may weaken it or let go when too hot. ESC temperatures and detailed convection are not modeled.
 
 ## Ground contact
 

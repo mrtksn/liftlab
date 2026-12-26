@@ -41,8 +41,9 @@ if (ROOT / '.venv/bin/python').exists():   # (Room Survey's own environment, sur
         add('survey_' + f.stem[5:], f'cd survey && ../.venv/bin/python -m unittest {f.stem}', ['survey/*.py', 'survey/presets/*.json', 'survey/*.js', 'survey/*.html', 'survey/ui.css'] + (['runner/nav/*.c', 'runner/nav/*.h'] if f.stem == 'test_live_map' else []), cost=22 if f.stem == 'test_survey' else 12 if f.stem == 'test_live_map' else 2)
 
 for n in ('room_route mesh_contact hardware_wiring motor_wiring sensor_cal flow_cal compass_cal drone_attitude board_pinouts power_packs agent_hardware '
-          'jobs own_jobs driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words drone_upload drone_arm drone_press drone_compare types sensor_models sensor_laws motor_laws power_laws power_monitors design_tokens daylight').split():
+          'jobs own_jobs driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words drone_upload drone_arm drone_press drone_compare types sensor_models sensor_laws motor_laws power_laws power_monitors converters latches design_tokens daylight').split():
     node('test_' + n)
+add('radios', 'node tools/test_radios.js', ['runner/link/*.[ch]', 'runner/pi/serial_baud.*'], cost=2)   # (it builds the link program's own reading of its settings)
 for n, cost in (('fly_commands', 3), ('fly_to', 3), ('nav', 3), ('drone_follow', 3), ('space', 2), ('floor_match', 2), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
 PARTS = 4
 for i in range(1, PARTS + 1): add(f'flight_pi_{i}', f'node tools/test_flight_pi.js {i}/{PARTS}', cost=9)

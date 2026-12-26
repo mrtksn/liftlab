@@ -230,7 +230,7 @@ function benchWires(C = computers(), comps = cfg.comps) {
     if (k.kind === 'board') {
       const S = boardSupplyOf(C, k.board, comps);
       if (S.kind === 'board' && S.from) { put({ key: bk(S.from), pin: '5v' }, { key: bk(k.board), pin: '5v' }, 'v5', S.from.name + ' 5 V pin → ' + k.board.name + ' 5 V', { kind: 'board', id: k.board.id }); continue; }
-      put({ key: srcKey(s), pin: null }, { key: bk(k.board), pin: '5v' }, 'power', s.name + ' → ' + k.board.name + ' (' + (POWER_SUPPLIES[S.kind] ? POWER_SUPPLIES[S.kind].short : '5 V') + ')', { kind: 'power', id: s.id });
+      put({ key: srcKey(s), pin: null }, { key: bk(k.board), pin: '5v' }, 'power', s.name + ' → ' + k.board.name + ' (' + supplyOf(S.kind).short + ')', { kind: 'power', id: s.id });
     } else if (k.kind === 'motor') put({ key: srcKey(s), pin: null }, { key: pk(k.part), pin: null }, 'power', s.name + ' → ' + k.name, { kind: 'power', id: s.id });
     else if (k.kind === 'part') put({ key: srcKey(s), pin: null }, { key: pk(k.part), pin: null }, 'power', s.name + ' → ' + k.name, { kind: 'power', id: s.id });
   }

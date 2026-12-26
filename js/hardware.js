@@ -149,33 +149,49 @@ function sensedPack2(C, comps) {
 }
 // What a board draws at 5 V [W]: its own figure (wiring.boards[id].watts), else its kind's typical draw.
 const boardWatts = (C, b) => { const w = hardwareBus(C, b).watts; return w >= 0 && w <= 50 ? +w : (BOARD_KINDS[b.kind] && BOARD_KINDS[b.kind].watts) || 0.5; };
-// What feeds each board's 5 V (wiring.boards[id].supply; 'auto': picked from its source's voltage: a boost converter
-// below 5 V, a 5 V regulator above, straight in from a 5 V source). 'board' takes another board's 5 V pin
-// (wiring.boards[id].supplyFrom), as a Pi's 5 V feeds an ESP32's VIN. 'usb': its own USB port (old designs).
-const POWER_SUPPLIES = {
-  boost5: { label: '5 V boost converter from its source', short: '5 V boost converter', eff: 0.85 },
-  reg5: { label: '5 V regulator (BEC) from its source', short: '5 V regulator (BEC)', eff: 0.9 },
-  direct5: { label: 'Its source straight to its 5 V pin (a 5 V source)', short: 'straight in (5 V)', eff: 1 },
-  board: { label: 'Another board\'s 5 V pin', short: 'another board', eff: 1 },
-  direct: { label: 'The battery straight to its 5 V / VIN pin', short: 'the battery, direct', eff: 1 },
-  usb: { label: 'Its USB port (on the bench)', short: 'USB', eff: 1 },
+// What feeds each board's 5 V (wiring.boards[id].supply): a converter from its source, a power type (kind converter; its own
+// settings in wiring.boards[id].conv), or a wire. 'auto': picked from its source's voltage: a boost converter below 5 V, a 5 V
+// regulator above, straight in from a 5 V source. 'board' takes another board's 5 V pin (wiring.boards[id].supplyFrom), as a
+// Pi's 5 V feeds an ESP32's VIN. 'usb': its own USB port (old designs).
+const SUPPLY_WIRES = {
+  direct5: { label: 'Its source straight to its 5 V pin (a 5 V source)', short: 'straight in (5 V)' },
+  board: { label: 'Another board\'s 5 V pin', short: 'another board' },
+  direct: { label: 'The battery straight to its 5 V / VIN pin', short: 'the battery, direct' },
+  usb: { label: 'Its USB port (on the bench)', short: 'USB' },
 };
-// spec: its source's ({ vmin, vmax }).
+const supplyOf = kind => { const T = converterType(kind); return T ? { label: T.label + ' from its source', short: T.label } : SUPPLY_WIRES[kind]; };
+const supplyAuto = spec => spec.vmin >= 4.7 && spec.vmax <= 5.3 ? 'direct5' : spec.vmax < 5 ? 'boost5' : 'reg5';
+// spec: its source's ({ vmin, vmax }). T: its converter's type, or null; set: that converter's own settings
 function boardSupply(C, b, spec) {
-  const s = hardwareBus(C, b), want = POWER_SUPPLIES[s.supply] ? s.supply : 'auto';
-  const kind = want !== 'auto' ? want : spec.vmin >= 4.7 && spec.vmax <= 5.3 ? 'direct5' : spec.vmax < 5 ? 'boost5' : 'reg5';
-  return { kind, auto: want === 'auto', from: kind === 'board' ? C.boards.find(x => x.id === s.supplyFrom && x !== b) || null : null };
+  const s = hardwareBus(C, b), want = supplyOf(s.supply) ? s.supply : 'auto', kind = want !== 'auto' ? want : supplyAuto(spec);
+  return { kind, T: converterType(kind), set: s.conv || {}, auto: want === 'auto', from: kind === 'board' ? C.boards.find(x => x.id === s.supplyFrom && x !== b) || null : null };
 }
 // A board's supply from the source it's on (its spec decides the automatic converter).
 function boardSupplyOf(C, b, comps) {
   const src = consumerSource(C, comps, 'board:' + b.id), spec = src ? sourceSpec(C, src, comps) : packSpec(C, mainPack(C, comps), comps);
   return { ...boardSupply(C, b, spec), src, spec };
 }
+// The supply that feeds a board in the end: its own, or that of the board whose 5 V pin it is on. Boards on the same converter
+// from the same source, set the same, share one (supplyKey).
+function boardFeed(C, b, comps) {
+  let S = boardSupplyOf(C, b, comps); const seen = new Set([b]);
+  while (S.kind === 'board' && S.from && !seen.has(S.from)) { seen.add(S.from); S = boardSupplyOf(C, S.from, comps); }
+  return S;
+}
+const supplyKey = S => S.T ? [S.kind, S.src ? S.src.id : '', JSON.stringify(S.set)].join(':') : '';
+// The servos' and the latches' converter (Battery settings: bec, a power type; its settings beside it, becEfficiency and so on)
+const becKey = k => 'bec' + k[0].toUpperCase() + k.slice(1);
+function servoBec(battery) {
+  const T = converterType((battery || {}).bec) || converterType('reg5');
+  return { T, set: Object.fromEntries(Object.keys(T.params).filter(k => (battery || {})[becKey(k)] != null).map(k => [k, battery[becKey(k)]])) };
+}
 // How much a consumer draws from its source at the source's nominal voltage [A], roughly: a board through its supply,
 // a part its draw; a motor at its winding current limit when its model gives one, a joint's stalled (null: unknown).
 function consumerAmps(C, comps, k, spec) {
   const v = spec.vrated;
-  if (k.kind === 'board') { const S = boardSupplyOf(C, k.board, comps); return S.kind === 'board' ? 0 : boardWatts(C, k.board) / (POWER_SUPPLIES[S.kind] ? POWER_SUPPLIES[S.kind].eff : 1) / Math.max(1, v); }
+  if (k.kind === 'board') {
+    const S = boardSupplyOf(C, k.board, comps), w = boardWatts(C, k.board); return S.kind === 'board' ? 0 : S.T ? converterAmps(S.T, S.set, w, v) : w / Math.max(1, v);
+  }
   if (k.kind === 'part') return (k.part.deviceW || 0) / Math.max(1, v);
   if (k.kind === 'motor') { const c = k.part, T = c.type === 'joint' && motorTypeOf(c), L = T ? T.amps && motorSetting(c, T.amps, T, C) : c.motorPhysics && c.motorPhysics.currentLimit; return L > 0 ? +L : null; }
   return 0.3;   // servos idling
@@ -206,8 +222,10 @@ function powerIssues(C, comps) {
   for (const b of C.boards) {
     const S = boardSupplyOf(C, b, comps), esp = !!ESP_PROFILES[b.kind], P = S.spec, src = S.src;
     const range = P.vmin.toFixed(1) + '–' + P.vmax.toFixed(1) + ' V', what = (src && many ? src.name + ', ' : '') + (P.cells ? P.cells + 'S (' + range + ')' : range);
-    if (S.kind === 'boost5' && P.vmax >= 5) errors.push(b.name + ': a boost converter only steps up: ' + what + ' is already ' + (P.vmax <= 5.3 ? 'about 5 V. Feed it straight in.' : 'above 5 V. Use a 5 V regulator (BEC).'));
-    if (S.kind === 'reg5' && P.vmin < 5.5) errors.push(b.name + ': a 5 V regulator can\'t make 5 V from ' + what + '. ' + (P.vmin >= 4.7 ? 'Feed it straight in.' : 'Use a 5 V boost converter.'));
+    if (S.T) {   // (the volts its converter takes, as its type says)
+      const lo = powerSetting(S.T, 'least', S.set), hi = powerSetting(S.T, 'most', S.set), better = supplyAuto(P), v = x => +x.toFixed(1);
+      if (P.vmin < lo || P.vmax > hi) errors.push(b.name + ': the ' + S.T.label + ' takes ' + v(lo) + '–' + v(hi) + ' V, not ' + what + '.' + (better === 'direct5' ? ' Feed it straight in.' : better !== S.kind ? ' Use a ' + supplyOf(better).short + '.' : ''));
+    }
     if (S.kind === 'direct5' && (P.vmin < 4.7 || P.vmax > 5.3)) errors.push(b.name + ': straight to its 5 V pin wants 4.75–5.25 V, not ' + what + '. Use a converter.');
     if (S.kind === 'direct' && !esp) errors.push(b.name + ': its 5 V pin wants 4.75–5.25 V, not the battery\'s ' + range + '. Feed it 5 V from a converter.');
     if (S.kind === 'direct' && esp && P.vmin < 4.3 && P.vmax <= VIN_MOST) warnings.push(b.name + ': from ' + range + ' its own 3.3 V regulator (about 1 V of dropout) gives too little as the pack drains, and it resets. Feed it 5 V.');
@@ -595,7 +613,7 @@ function hardwareOverview(C, comps) {
       const what=consumersSay(ks.filter(k=>(consumerSource(C,comps,k.key)||{}).id===s.id));
       g.rows.push({device:s.name,connection:'+ / − → '+(what.length?what.join(', '):'nothing'),note:sourceLabel(C,s,comps)+' · '+(srcs.length>1?'its − joins the common ground':'Share GND with every board')+(s.kind==='battery'?'':' · off the drone')});
     }
-    if(srcs.some(s=>sourceOn(C,s)))for(const b of C.boards){const S=boardSupplyOf(C,b,comps);g.rows.push({device:b.name+' supply',connection:S.kind==='board'?(S.from?S.from.name+'\'s 5 V pin':'choose a board'):POWER_SUPPLIES[S.kind].label+(S.src&&srcs.length>1?' ('+S.src.name+')':''),note:(S.auto?'automatic for its source · ':'')+boardWatts(C,b)+' W at 5 V'});}
+    if(srcs.some(s=>sourceOn(C,s)))for(const b of C.boards){const S=boardSupplyOf(C,b,comps);g.rows.push({device:b.name+' supply',connection:S.kind==='board'?(S.from?S.from.name+'\'s 5 V pin':'choose a board'):supplyOf(S.kind).label+(S.src&&srcs.length>1?' ('+S.src.name+')':''),note:(S.auto?'automatic for its source · ':'')+boardWatts(C,b)+' W at 5 V'});}
     if(!bats.length)g.rows.push({device:'Battery',connection:'None on the drone',note:'Nothing powers it: add a battery in Airframe'});
     else if(!bats.some(c=>batteryWired(C,c)))g.rows.push({device:'Power',connection:'No battery connected',note:'The drone doesn\'t turn on'});
     groups.unshift(g);

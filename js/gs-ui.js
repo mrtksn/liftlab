@@ -64,7 +64,7 @@ function buildGs() {
 /* ── the links ── */
 const linkOpen = new Set();   // the ones whose settings are unfolded
 function linkRow(l, i, n) {
-  const K = LINK_KINDS[l.kind], id = 'gsLink-' + l.kind;
+  const K = LINK_KINDS[l.kind], T = radioType(l.kind), id = 'gsLink-' + l.kind;
   const on = el('input', { type: 'checkbox', id, 'aria-label': `Use ${K.label}` }); on.checked = l.on;
   on.addEventListener('change', () => { if (on.checked) linkOpen.add(l.kind); linkSet(l.kind, { on: on.checked }); dlLinksChanged(); renderGs(true); });
   const move = (by, label, text) => { const b = UI.button({ class: 'btn sm', id: `${id}-${by < 0 ? 'up' : 'down'}`, text, title: label, 'aria-label': `${label}: ${K.label}`, onclick: () => { linkMove(l.kind, by); dlLinksChanged(); renderGs(true); } }); b.disabled = !(i + by >= 0 && i + by < n); return b; };
@@ -76,13 +76,15 @@ function linkRow(l, i, n) {
     x.addEventListener('change', () => { const v = x.value.trim(); if (!ok(v)) { x.setAttribute('aria-invalid', 'true'); return; } x.removeAttribute('aria-invalid'); set(key, v); });
     return UI.field({ label, class: 'gs-sel gs-port' }, x);
   };
+  const nums = (T.fields || []).filter(f => !f.choices).map(f => hardwareTypeField(K.label, `${id}-${f.path[0]}`, f, radioSetting(l, f.path[0], T), v => set(f.path[0], v)));
   const more = UI.details({ class: 'gs-link-more', title: 'Settings', open: linkOpen.has(l.kind) },
     el('div', { class: 'gs-row' }, pick('hz', 'Telemetry', LINK_HZ), tick('logs', 'Program logs'), tick('files', 'Programs and flight logs'), 'pictures' in l ? tick('pictures', 'Camera pictures') : null),
-    K.settings.length ? el('div', { class: 'gs-row' }, ...K.settings.map(s => pick(s.key, s.label, s.options))) : null,
+    K.settings.length || nums.length ? el('div', { class: 'gs-row' }, ...K.settings.map(s => pick(s.key, s.label, s.options)), ...nums) : null,
     K.ends ? el('div', { class: 'gs-row' }, port('port', `${K.ends[0]}, on the drone's Pi`), 'ce' in l ? pick('ce', 'CE pin', boardGpio((boardOf('nav') || {}).kind).map(p => [p, 'GPIO ' + p])) : null, port('ground', `${K.ends[1]}, on this computer`)) : null,
     'broker' in l ? el('div', { class: 'gs-row' }, port('broker', 'Broker', linkBrokerOk, 95)) : null,
     el('p', { class: 'hint', text: K.wire }),
-    ['espnow', 'ble', 'nrf24'].includes(l.kind) ? UI.button({ class: 'btn sm', text: 'Install an ESP32 radio…', onclick: () => openInstall('radio') }) : null);
+    el('div', { class: 'dactions' }, ['espnow', 'ble', 'nrf24'].includes(T.carrier) ? UI.button({ class: 'btn sm', text: 'Install an ESP32 radio…', onclick: () => openInstall('radio') }) : null,
+      typeEditBtn('radios', l.kind, t => { linkUse(l.kind, t.id); linkOpen.add(t.id); dlLinksChanged(); renderGs(true); }, 'type-edit-link-' + l.kind)));
   more.addEventListener('toggle', () => { if (more.open) linkOpen.add(l.kind); else linkOpen.delete(l.kind); });
   return el('div', { class: 'gs-link' + (l.on ? '' : ' is-off'), role: 'listitem', 'data-link': l.kind },
     el('div', { class: 'gs-link-head' }, el('label', { class: 'check' }, on, el('b', { text: K.label })), el('span', { class: 'gs-link-state', 'data-state': l.kind }), move(-1, 'Use it earlier', '↑'), move(1, 'Use it later', '↓')), more);
@@ -95,7 +97,7 @@ function linkSharedRow() {
     el('p', { class: 'hint', text: 'After a change here, Upload (Computers) puts the links on the drone\'s Pi too.' })];
 }
 function renderLinks() {
-  const list = groundLinks(), key = JSON.stringify([list, linkPhrase()]);
+  const list = linksAll(), key = JSON.stringify([list, linkPhrase(), typesRev]);
   if (key !== GS_UI.links) {
     GS_UI.links = key;
     keepFocus(() => { $('#gsLinks').replaceChildren(...list.map((l, i) => linkRow(l, i, list.length))); $('#gsLinkShared').replaceChildren(...(linksTunnel() ? linkSharedRow() : [])); });

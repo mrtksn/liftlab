@@ -20,7 +20,7 @@ function placeNew(c, place) {
     return;
   }
   const x = place.above, p = parentOf(x);   // in between p (or the frame) and x
-  if (c.type === 'latch') c.pos = sub(add(x.pos, [0, 0, topOf(x)]), LATCH_HOOK).map(v => +v.toFixed(4));   // its hook at x's top
+  if (c.type === 'latch') c.pos = sub(add(x.pos, [0, 0, topOf(x)]), latchHook(c)).map(v => +v.toFixed(4));   // its hook at x's top
   else if (c.type === 'joint') c.pos = x.pos.slice();                                                       // its pivot at x
   else if (c.type === 'link') {                                                                               // from where x hangs, to x
     const from = !p ? [0, 0, x.pos[2]] : p.type === 'link' ? linkTip(p) : p.type === 'latch' ? hookOf(p) : p.pos;

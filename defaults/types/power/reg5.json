@@ -1,0 +1,30 @@
+{
+ "id": "reg5",
+ "label": "5 V regulator (BEC)",
+ "tag": "BEC",
+ "note": "Steps a source over 5.5 V down to a board's 5 V.",
+ "kind": "converter",
+ "params": {
+  "volts": 5,
+  "least": 5.5,
+  "most": 60,
+  "efficiency": 0.9
+ },
+ "fields": [
+  {
+   "id": "efficiency",
+   "label": "Efficiency",
+   "path": [
+    "efficiency"
+   ],
+   "min": 0.5,
+   "max": 1,
+   "step": 0.01,
+   "u": "%",
+   "dp": 0,
+   "k": 100,
+   "hard": true
+  }
+ ],
+ "model": "// It switches: what it gives, and what it loses doing so, comes from its source\nfunction model(st, p, params, dt) {\n  return { amps: params.volts * p.amps / (params.efficiency * Math.max(p.volts, 1)) };\n}\n"
+}

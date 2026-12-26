@@ -6,6 +6,7 @@
 function battEdited() {
   { const m = typeof mainPack === 'function' ? mainPack(computers(), cfg.comps) : null, b = battCfg();   // (the main pack's own specs follow the Battery settings)
     if (m && ownSpec(m)) m.pack = packOwn(b); }
+  { const x = cargo.pmap && cargo.pmap.convs.get('servos'); if (x) Object.assign(x, servoBec(battCfg())); }   // (a flight goes on with it)
   undoKey = 'battery'; recomputeProps(); refreshEnvelope(); renderMass(); save(); renderBattSmall(); for (const refresh of flightBatteryFieldRefs) refresh(); }
 function renderBattSmall() { const n = $('#battSmall'); if (n) n.textContent = `${battCfg().cells}S · ${battCfg().capacity.toFixed(1)} Ah · ${(battMass() * 1000).toFixed(0)} g`; }
 // The main pack's settings (Computers → Power, the main pack): its size and charge in view; its limits, sensors, how it
@@ -54,7 +55,7 @@ function breakMenu(options, onPick, label, key) {   // a menu: nothing breaks un
     onPick: v => { onPick(v); renderHealth(true); } }).node;
 }
 // Anything broken or damaged (what Repair all undoes)?
-const anyBroken = () => [...hs.values()].some(s => s.loss > 0.004 || s.dead || s.prop || s.jam != null || s.limp) || hb.fade > 0.005 || hb.cellsLost > 0 || hb.cut;
+const anyBroken = () => [...hs.values()].some(s => s.loss > 0.004 || s.dead || s.prop || s.jam != null || s.limp) || hb.fade > 0.005 || hb.cellsLost > 0 || hb.cut || [...(S.convs || new Map()).values()].some(s => s.cut);
 function healthRow(key, name, menu) {
   const bar = el('i'), temp = el('span', { class: 'h-temp' }), state = el('span', { class: 'h-state' }), sub = el('span', { class: 'h-sub' });
   const dot = el('i', { class: 'h-dot' });
@@ -86,7 +87,7 @@ const healthSig = () => actuators().map(c => c.id + c.name + (c.failLoss ?? 50))
 function repairAll() {
   hs.forEach(s => Object.assign(s, { loss: 0, dead: false, prop: false, jam: null, limp: false, cause: '', failT: null, mode: null }));
   Object.assign(hb, { fade: 0, cellsLost: 0, cut: false, cause: '', failT: null });
-  for (const st of [S.batt, ...(S.packs || new Map()).values()]) { st.cut = false; powerAgain(st); }   // (a source that was cut or shut off, connected again; a flat pack stays flat)
+  for (const st of [S.batt, ...(S.packs || new Map()).values(), ...(S.convs || new Map()).values()]) { st.cut = false; powerAgain(st); }   // (a source or a converter that was cut or shut off, connected again; a flat pack stays flat)
   cargo.power = designPowered();
   refreshEnvelope();
   healthEvent('Everything repaired.', 'good');

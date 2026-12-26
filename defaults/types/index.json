@@ -34,10 +34,25 @@
   "lipo",
   "usb",
   "bench",
+  "boost5",
+  "reg5",
   "ina3221",
   "ina219",
   "ina226",
   "divider",
   "gauge"
+ ],
+ "latches": [
+  "hook",
+  "magnet"
+ ],
+ "radios": [
+  "wifi",
+  "elrs",
+  "espnow",
+  "ble",
+  "serial",
+  "nrf24",
+  "mqtt"
  ]
 }

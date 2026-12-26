@@ -1,14 +1,14 @@
 'use strict';
 // The library (Computers → Library): the kinds of things a design is made of, to change and to make: jobs (job-ui.js), computers,
-// sensors, motors, power sources, and the setups they are arranged in. A type has its name, weight and size, its settings' defaults
+// sensors, motors, latches, power sources, radios, and the setups they are arranged in. A type has its name, weight and size, its settings' defaults
 // and ranges and which stay in view on its card, its pins, its behaviour in code, its drivers. The whole definition (docs/types.md)
 // is there too, as JSON. The user's types are kept in this browser (types.js) and travel inside each design that uses them.
 // The same window puts one in the design: Architecture's + Add (architecture-ui.js) opens it for that, and only that does.
 const TLIB = { k: null, draft: null, isNew: false, start: null, from: null, json: '', due: false, press: false, tabbed: false, q: '', fresh: null, add: false, tab: 'jobs', said: '', setup: null };
-const TLIB_TABS = { jobs: 'Jobs', boards: 'Computers', sensors: 'Sensors', motors: 'Motors', power: 'Power', parts: 'Other parts', setups: 'Setups' };
-const TLIB_KINDS = { boards: 'board', sensors: 'sensor', motors: 'motor', power: 'power' };
+const TLIB_TABS = { jobs: 'Jobs', boards: 'Computers', sensors: 'Sensors', motors: 'Motors', latches: 'Latches', power: 'Power', radios: 'Radios', parts: 'Other', setups: 'Setups' };
+const TLIB_KINDS = { boards: 'board', sensors: 'sensor', motors: 'motor', latches: 'latch', power: 'power', radios: 'radio' };
 // What a new one of each is called, and starts as
-const TLIB_NEW = { boards: ['computer', 'New board', 'esp32'], sensors: ['sensor', 'New sensor', 'dev'], motors: ['motor', 'New motor', 'servo'], power: ['power source', 'New power source', 'lipo'] };
+const TLIB_NEW = { boards: ['computer', 'New board', 'esp32'], sensors: ['sensor', 'New sensor', 'dev'], motors: ['motor', 'New motor', 'servo'], latches: ['latch', 'New latch', 'hook'], power: ['power source', 'New power source', 'lipo'], radios: ['radio', 'New radio', 'serial'] };
 // add: to put one in the design; tab: of which kind (TLIB_TABS)
 function typeLibraryOpen({ add = false, tab = null } = {}) {
   let d = $('#typeLibDlg');
@@ -22,7 +22,7 @@ function typeLibraryOpen({ add = false, tab = null } = {}) {
   typeLibraryRender(); if (!d.open) d.showModal();
   d.querySelector('#tlibFind')?.focus();
 }
-const tlibTabs = () => TLIB.add ? ['jobs', 'boards', 'sensors', 'motors', 'power', 'parts'] : ['jobs', 'boards', 'sensors', 'motors', 'power', 'setups'];
+const tlibTabs = () => ['jobs', ...Object.keys(TLIB_KINDS), TLIB.add ? 'parts' : 'setups'];
 function typeLibraryRender() {
   const d = $('#typeLibDlg'); if (!d) return; TLIB.due = false;
   const top = d.scrollTop; d.replaceChildren(...(TLIB.draft ? typeEditorView() : TLIB.setup ? setupEditorView() : typeListView())); d.scrollTop = TLIB.draft && TLIB.keepScroll ? top : 0; TLIB.keepScroll = false;
@@ -39,7 +39,8 @@ const typeFreeId = label => { const base = (label.toLowerCase().replace(/[^a-z0-
 function typeListView() {
   const sourceText = { builtin: 'LiftLab', library: 'Yours', design: 'This design' }, full = computers().boards.length >= BOARD_MAX, adding = TLIB.add;
   const again = said => { TLIB.said = typeof said === 'string' ? said : ''; if ($('#typeLibDlg')?.open) typeLibraryRender(); };
-  const addBtn = (v, label, off) => UI.button({ class: 'btn sm primary', 'data-tlib-add': v.split(':')[1] || v, disabled: off ? 'disabled' : null, title: off ? 'A design has at most ' + BOARD_MAX + ' boards' : 'Put one in this design',
+  // (off: why it can't)
+  const addBtn = (v, label, off) => UI.button({ class: 'btn sm primary', 'data-tlib-add': v.split(':')[1] || v, disabled: off ? 'disabled' : null, title: off || 'Put one in this design',
     'aria-label': 'Add ' + label, onclick: () => { $('#typeLibDlg').close(); compAddPick(v); } }, 'Add');
   // (open: what clicking the row does, its editor)
   const row = (key, label, about, src, open, ...acts) => {
@@ -50,9 +51,11 @@ function typeListView() {
   };
   const typeRow = (k, id, t) => {
     const src = typeSource(k, id), what = TLIB_KINDS[k];
-    const about = k === 'motors' || k === 'power' ? typeAbout(k, t) : k === 'sensors' ? (SENSOR_QUANTITY_LABEL[t.kind] || t.kind) + ' · ' + gramsOf({ mass: t.mass })
+    const about = !['boards', 'sensors'].includes(k) ? typeAbout(k, t) : k === 'sensors' ? (SENSOR_QUANTITY_LABEL[t.kind] || t.kind) + ' · ' + gramsOf({ mass: t.mass })
       : (t.mcu ? (t.firmware && t.firmware.chipName !== t.label ? t.firmware.chipName + ' firmware' : 'microcontroller') : t.groundOnly ? 'ground computer' : 'Linux computer') + (t.loopHz && t.mcu ? ' · ' + t.loopHz + ' Hz' : '');
-    if (adding) return what === 'board' && t.groundOnly || t.kind === 'monitor' && !(t.bus === 'i2c' && monitorHost()) ? null : row(k + ':' + id, t.label, about, src, null, addBtn(what + ':' + id, t.label, what === 'board' && full));
+    // (a converter comes with what it feeds, a plain gauge or a divider with the battery)
+    if (adding) return what === 'board' && t.groundOnly || t.kind === 'converter' || t.kind === 'monitor' && !(t.bus === 'i2c' && monitorHost()) ? null : row(k + ':' + id, t.label, about, src, null,
+      addBtn(what + ':' + id, t.label, what === 'board' && full ? 'A design has at most ' + BOARD_MAX + ' boards' : what === 'radio' && linksOn(computers()).some(l => l.kind === id) ? 'It is on already' : ''));
     return row(k + ':' + id, t.label, about, src, () => typeOpen(k, id, t),
       src !== 'builtin' ? UI.button({ class: 'btn sm', 'data-tlib-dup': id, title: 'A copy of it, to change apart', onclick: () => typeEdit(k, t, true) }, 'Duplicate') : null,
       src === 'design' ? UI.button({ class: 'btn sm', 'data-tlib-keep': id, title: 'Keep it in your library, for other designs', onclick: () => { typeLibrarySave(k, t); typeLibraryRender(); } }, 'Save to library') : null,
@@ -61,7 +64,7 @@ function typeListView() {
   };
   const types = k => Object.entries(TYPES[k]).sort(([a], [b]) => (typeSource(k, a) === 'builtin') - (typeSource(k, b) === 'builtin')).map(([id, t]) => typeRow(k, id, t)).filter(Boolean);
   const rows = { jobs: () => jobLibraryRows(row, adding, again), boards: () => types('boards'), sensors: () => [...(adding && boardOf('core') && ESP_PROFILES[boardOf('core').kind] ? [row('sensor:10dof', '10DOF module', 'MPU6050, BMP180 and HMC5883L on one board: motion, pressure, heading', '', null, addBtn('sensor:10dof', '10DOF module'))] : []), ...types('sensors')],
-    motors: () => types('motors'), power: () => types('power'),
+    motors: () => types('motors'), latches: () => types('latches'), power: () => types('power'), radios: () => types('radios'),
     parts: () => [row('part', 'Electronic part', 'a converter, a cable, a camera board…', '', null, addBtn('part', 'Electronic part'))],
     setups: () => setups().map(s => row('setup:' + s.id, s.label, s.about, setupShipped(s.id) ? 'builtin' : 'library', () => { TLIB.setup = { ...s }; typeLibraryRender(); }, UI.button({ class: 'btn sm danger', 'aria-label': 'Remove ' + s.label, text: 'Remove', onclick: () => { const e = setupRemove(s.id); archPanel(); again(e); } }))) };
   const tabs = tlibTabs(), secs = tabs.map(t => el('section', { class: 'tlib-sec', 'data-tab': t }, el('h3', { text: TLIB_TABS[t] }), ...rows[t]()));
@@ -96,10 +99,10 @@ function setupEditorView() {
     el('p', { class: 'hint', text: 'To change who does what: pick this setup in the Architecture, move the jobs, then Setups → Save the changes.' })].filter(Boolean);
 }
 // A new type from a blank start: a sensor with one output, a model that only adds noise and a driver in code to fill
-// in; a board as an ESP32, renamed (its pins and firmware to set); a motor or a power source as another it is like.
+// in; a board as an ESP32, renamed (its pins and firmware to set); any other as another it is like.
 function typeNew(k) {
   const [, name, as] = TLIB_NEW[k]; typeEdit(k, TYPES_SHIPPED[k][as], true); const d = TLIB.draft; d.label = name;
-  if (k === 'motors' || k === 'power') TLIB.start = as;
+  if (k !== 'sensors' && k !== 'boards') TLIB.start = as;
   if (k === 'sensors') {
     Object.assign(d, { tag: 'New', short: 'New', word: 'sensor', summary: '{rate!} Hz · {pos}', probes: [], outputs: { value: { unit: '' } },
       params: { rate: 10, latency: 0, noise: 0.01 }, calibrations: [] });
@@ -168,16 +171,16 @@ function typeEditorView() {
     TLIB.fresh = k + ':' + t.id; TLIB.tab = k; TLIB.q = ''; TLIB.draft = null; typeLibraryApplied();   // (no search hiding it)
     if (from) $('#typeLibDlg').close(); else typeLibraryRender();
   } }, TLIB.isNew ? 'Add to library' : 'Save');
-  const body = t.body || (t.body = {}), size = body.size || [0.02, 0.02, 0.005];
+  if (what !== 'radio' && !['monitor', 'converter'].includes(t.kind)) t.body ||= {}; const size = (t.body || {}).size || [0.02, 0.02, 0.005];   // (those have none)
   const common = [tText('tlib-label', 'Name', () => t.label, v => { t.label = v; if (TLIB.isNew) t.id = typeFreeId(v || 'type'); })];
-  const form = { sensor: sensorTypeForm, board: boardTypeForm, motor: motorTypeForm, power: powerTypeForm }[what](t, common, size);
+  const form = { sensor: sensorTypeForm, board: boardTypeForm, motor: motorTypeForm, latch: latchTypeForm, power: powerTypeForm, radio: radioTypeForm }[what](t, common, size);
   const json = UI.textarea({ class: 'code', id: 'tlib-json', rows: 16, spellcheck: 'false', 'aria-label': 'The definition as JSON' }); json.value = TLIB.json;
   json.addEventListener('change', () => {
     try { const d = JSON.parse(json.value); if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('not an object'); if (!TLIB.isNew) d.id = t.id; TLIB.draft = d; TLIB.json = json.value; TLIB.jsonErr = ''; }
     catch (e) { TLIB.json = json.value; TLIB.jsonErr = 'JSON: ' + e.message; }
     typeRedraw();
   });
-  return [el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'typeLibTitle', text: TLIB.base ? TLIB.base + ': your own copy' : (TLIB.isNew ? 'New ' : 'Edit ') + (t.kind === 'monitor' ? 'power monitor' : TLIB_NEW[k][0]) + ' type' }),
+  return [el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'typeLibTitle', text: TLIB.base ? TLIB.base + ': your own copy' : (TLIB.isNew ? 'New ' : 'Edit ') + (t.kind === 'monitor' ? 'power monitor' : t.kind === 'converter' ? 'converter' : TLIB_NEW[k][0]) + ' type' }),
       el('div', { class: 'hrow' }, UI.button({ class: 'btn', id: 'typeCancel', onclick: () => { TLIB.draft = null; if (TLIB.from) $('#typeLibDlg').close(); else typeLibraryRender(); } }, 'Cancel'), save)),
     errs.length ? el('div', { class: 'dissues', role: 'status' }, ...errs.map(m => el('p', { class: 'dissue ui-notice bad', text: m }))) : null,
     el('p', { class: 'hint', text: 'id ' + t.id + (TLIB.base ? ' · the built-in ' + TLIB.base + ' stays as it is' : TLIB.isNew ? '' : ' · parts using it follow your changes; their own values stay') }),

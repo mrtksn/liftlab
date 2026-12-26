@@ -72,6 +72,27 @@ function sourceStep(id, watts, dt) {
 }
 // The volts a source gives now (the main pack's S.battV), 0 when it's down or there's none.
 function sourceV(id) { const m = cargo.pmap; if (id == null || !m) return 0; if (id === m.main) return S.battV; const e = m.srcs.get(id); if (!e) return 0; const st = S.packs.get(id) || sourceInit(id, e); return !st.cut && !st.flat ? st.V : 0; }
+// What makes 5 V from a source, as its type's model says (power-models.js): a board's, or several boards' on the same one, and
+// the servos' and latches'. What it draws [W] to give so much, its state in S.convs. One that shuts off, or whose model fails,
+// gives nothing: what is on it has no power.
+const converterName = x => (x.rail ? 'The servos\'' : x.on.join(' and ') + '\'s') + ' ' + x.T.label;
+function converterStep(key, x, watts, dt) {
+  const V = sourceV(x.src); let st = S.convs.get(key); if (!st) S.convs.set(key, st = {}); if (st.cut || !(V > 0)) return 0;
+  st.I = watts / powerSetting(x.T, 'volts', x.set); const on = converterRun(st, x.T, converterName(x), x.set, st.I, V, dt);   // (I: what it gives)
+  const says = on && powerSays(x.T, st, x.set); if (!on || says && says.off) { st.cut = true; converterOff(key, x, on ? says.text : 'stopped working'); return 0; }
+  if (says && says.word !== st.said) healthEvent(converterName(x) + ': ' + says.text, says.tone);
+  st.said = says ? says.word : ''; return on.amps * V;
+}
+function converterOff(key, x, why) {
+  const core = key === cargo.pmap.coreVia; if (core) { cargo.power = false; cargo.powerT = S.t; }
+  healthEvent(`${converterName(x)} ${why}: ${x.rail ? 'the servos let go, the latches have no power' : x.on.join(' and ') + (x.on.length > 1 ? ' are' : ' is') + ' off'}${core ? '. The motors stop.' : ''}`, 'bad');
+}
+// The volts on the servos' and latches' rail, for one that takes so many (else what their converter gives): less when its source
+// is under the volts it takes, none once it is off
+function servoV(want) {
+  const m = cargo.pmap, x = m && m.convs.get('servos'), V = x ? sourceV(x.src) : 0; if (!(V > 0) || converterDown('servos')) return 0;
+  const to = want ?? powerSetting(x.T, 'volts', x.set); return V >= powerSetting(x.T, 'least', x.set) ? to : Math.min(to, V);
+}
 function sourceOff(id, why) {
   const m = cargo.pmap, e = m && m.srcs.get(id), name = e ? e.src.name : 'A source', on = [...m.board.values()].filter(b => b.src === id).map(b => b.name);
   if (id === m.core) { cargo.power = false; cargo.powerT = S.t; }

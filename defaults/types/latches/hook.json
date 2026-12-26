@@ -1,0 +1,64 @@
+{
+ "id": "hook",
+ "label": "Servo hook",
+ "tag": "Hook",
+ "note": "A servo swings it shut under what hangs from it. Without power it stays as it is.",
+ "mass": 0.02,
+ "body": {
+  "shape": "hook",
+  "size": [
+   0.03,
+   0.022,
+   0.012
+  ],
+  "hangs": 0.018
+ },
+ "params": {
+  "reach": 0.08,
+  "travel": 0.15,
+  "watts": 2
+ },
+ "fields": [
+  {
+   "id": "reach",
+   "label": "Reach (how close a thing must be to grab it)",
+   "path": [
+    "reach"
+   ],
+   "min": 0.02,
+   "max": 0.3,
+   "step": 0.005,
+   "u": "cm",
+   "dp": 1,
+   "k": 100
+  },
+  {
+   "id": "travel",
+   "label": "Time to open or close",
+   "path": [
+    "travel"
+   ],
+   "min": 0.03,
+   "max": 1,
+   "step": 0.01,
+   "u": "ms",
+   "dp": 0,
+   "k": 1000,
+   "hmax": 5
+  },
+  {
+   "id": "watts",
+   "label": "Draws while it moves",
+   "path": [
+    "watts"
+   ],
+   "min": 0,
+   "max": 20,
+   "step": 0.1,
+   "u": "W",
+   "dp": 1,
+   "hmax": 200
+  }
+ ],
+ "model": "function model(st, p, params, dt) {\n  if (st.pos == null) { st.pos = p.start; st.open = p.start < 0.5 ? 1 : 0; }\n  // The jaw goes to where it is told at its own speed. Without power it stays where it is\n  const was = st.pos, to = p.on > 0 && p.volts > 0 ? p.cmd : was, step = dt / Math.max(0.01, params.travel);\n  st.pos = clamp(was + clamp(to - was, -step, step), 0, 1);\n  // Half open, what it holds falls. Shut again, it takes what is there\n  if (st.pos < 0.5) st.open = 1;\n  const shut = st.pos >= 0.999 ? 1 : 0, grabs = shut * st.open;\n  if (shut > 0) st.open = 0;\n  return { pos: st.pos, holds: st.pos >= 0.5 ? 1 : 0, grabs, watts: Math.abs(to - was) > 0.01 ? params.watts : 0 };\n}\n"
+}

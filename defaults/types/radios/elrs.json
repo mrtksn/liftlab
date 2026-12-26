@@ -1,0 +1,116 @@
+{
+ "id": "elrs",
+ "label": "ExpressLRS 2.4 GHz",
+ "carrier": "elrs",
+ "ends": [
+  "Receiver",
+  "Transmitter module"
+ ],
+ "wire": "CRSF UART through a USB serial adapter · share GND",
+ "params": {
+  "rate": 250,
+  "ratio": 4,
+  "power": 100
+ },
+ "fields": [
+  {
+   "id": "rate",
+   "label": "Packet rate",
+   "path": [
+    "rate"
+   ],
+   "choices": [
+    [
+     50,
+     "50 Hz"
+    ],
+    [
+     150,
+     "150 Hz"
+    ],
+    [
+     250,
+     "250 Hz"
+    ],
+    [
+     500,
+     "500 Hz"
+    ]
+   ],
+   "core": true
+  },
+  {
+   "id": "ratio",
+   "label": "Telemetry",
+   "path": [
+    "ratio"
+   ],
+   "choices": [
+    [
+     2,
+     "1:2"
+    ],
+    [
+     4,
+     "1:4"
+    ],
+    [
+     8,
+     "1:8"
+    ],
+    [
+     16,
+     "1:16"
+    ],
+    [
+     32,
+     "1:32"
+    ],
+    [
+     64,
+     "1:64"
+    ],
+    [
+     128,
+     "1:128"
+    ]
+   ],
+   "core": true
+  },
+  {
+   "id": "power",
+   "label": "Power",
+   "path": [
+    "power"
+   ],
+   "choices": [
+    [
+     10,
+     "10 mW"
+    ],
+    [
+     25,
+     "25 mW"
+    ],
+    [
+     100,
+     "100 mW"
+    ],
+    [
+     250,
+     "250 mW"
+    ],
+    [
+     500,
+     "500 mW"
+    ],
+    [
+     1000,
+     "1000 mW"
+    ]
+   ],
+   "core": true
+  }
+ ],
+ "model": "// Made for sticks, not for data: 5 bytes a packet, 3.5 of them left for the link after what is lost and said again.\n// One packet in `ratio` is the drone's, and the ground's data goes in every other one at most\nfunction model(p, params) {\n  const room = Math.max(15, 3.5 * Math.min(params.rate / params.ratio, params.rate / 2));\n  return { room, late: 1 / params.rate + p.bytes / room };\n}\n"
+}

@@ -59,13 +59,14 @@ function flightAvailable(c, voltage = S.battV || designVref()) {
   }
   return FlightPhysics.equilibrium(mp, flightDuty(c), voltage, air.rho, air.sound).T;
 }
-// What the electronics draw, onto their sources (addW(source id, watts)): each board its own draw through its supply,
-// the Battery settings' other electronics (sensors, receiver, LEDs) on the flight controller's source, each part with a
-// draw on its source, the servos and latches on theirs. Returns the total [W].
-function flightDevicePower(addW = () => {}) {
+// What the electronics draw, onto their sources (addW(source id, watts)): each board its own draw, through its converter if it
+// has one, the Battery settings' other electronics (sensors, receiver, LEDs) on the flight controller's source, each part with
+// a draw on its source, the servos and latches through theirs. Returns the total [W].
+function flightDevicePower(addW = () => {}, dt = 0) {
   const b = battCfg(), m = cargo.pmap; let total = 0, servoW = 0;
   const put = (id, w) => { if (!(w > 0)) return; total += w; addW(id, w); };
-  if (m) for (const x of m.board.values()) put(x.src, x.w);
+  if (m) for (const x of m.board.values()) if (!x.via) put(x.src, x.w);
+  if (m) for (const [key, x] of m.convs) if (key !== 'servos') put(x.src, converterStep(key, x, x.w, dt));
   put(m ? m.core : null, b.avionicsW ?? 8);
   for (const c of liveComps()) {
     if (c.deviceW > 0) put(m && m.part.has(c.id) ? m.part.get(c.id) : m ? m.core : null, c.deviceW);
@@ -74,10 +75,10 @@ function flightDevicePower(addW = () => {}) {
       if (st && st.out && !jointOnServoRail(c)) put(m ? m.motor.get(c.id) : null, st.out.watts);
       else if (st && st.out && wiredTo(c) === boardOf('core')) servoW += st.out.watts;
     } else if (c.type === 'latch') {
-      const st = cargo.lat.get(c.id); if (st && st.drive != null && Math.abs(st.drive - st.pos) > .01) servoW += c.latchW ?? 2;
+      const st = cargo.lat.get(c.id); if (st && st.out && st.out.watts > 0) servoW += st.out.watts;
     }
   }
-  put(m ? m.servos : null, servoW / (b.becEfficiency ?? .9));
+  const bec = m && m.convs.get('servos'); if (bec) put(bec.src, converterStep('servos', bec, servoW, dt));
   S.deviceW = total;
   return total;
 }

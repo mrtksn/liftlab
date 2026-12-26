@@ -18,7 +18,7 @@ function partPoints(c) {
   if (Array.isArray(c.points)) return c.points;
   if (c.type === 'link') return [{ id: 'base', name: 'Base', pos: [0, 0, 0] }, { id: 'tip', name: 'Tip', pos: [c.length, 0, 0] }];
   if (c.type === 'joint') return [{ id: 'output', name: 'Output', pos: [0, 0, 0] }];
-  if (c.type === 'latch') return [{ id: 'hook', name: 'Hook', pos: LATCH_HOOK.slice() }];
+  if (c.type === 'latch') return [{ id: 'hook', name: 'Hook', pos: latchHook(c) }];
   return [];
 }
 function partPointRest(c, id) {

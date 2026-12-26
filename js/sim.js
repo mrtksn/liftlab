@@ -330,7 +330,7 @@ function dynamics(dt) {
   // says; the electronics draw on theirs (flightDevicePower). Watts per source, then each source steps: the main pack
   // below, the rest in sourceStep.
   const pm = cargo.pmap, W = new Map(), addW = (id, w) => { if (id != null) W.set(id, (W.get(id) || 0) + w); };
-  if (cargo.power) flightDevicePower(addW); else S.deviceW = 0;
+  if (cargo.power) flightDevicePower(addW, dt); else S.deviceW = 0;
   S.motorW = 0; S.shaftW = 0;
   const news = [];   // (motors that just stopped themselves, or went on again)
   const rotors = acts.map(c => {
@@ -456,8 +456,8 @@ function dynamics(dt) {
   const tauJ = new Array(N).fill(0), dampJ = new Array(N).fill(0);
   for (let i = 1; i < N; i++) {
     const j = MB.bodies[i].j, st = jst.get(j.id); if (!st) continue;
-    const T = motorTypeOf(j), rate = st.rate || 0, off = motorSetting(j, 'offset', T) * D2R, V = sourceV(pm ? T.supply ? pm.servos : pm.motor.get(j.id) : null);
-    st.volts = T.supply ? Math.min(T.supply, V) : V;
+    const T = motorTypeOf(j), rate = st.rate || 0, off = motorSetting(j, 'offset', T) * D2R, V = T.supply ? servoV(T.supply) : sourceV(pm ? pm.motor.get(j.id) : null);
+    st.volts = V;
     const said = st.out ? st.out.state : 0, on = motorRun(j, st, T, motorCmd(j, st, jointCmd(j), motorSetting(j, 'lag', T)), st.th - off, rate, st.volts, hsOf(j).T, dt);
     if (on.state !== said) motorNews([j]);
     heatJoint(j, T, on.heat, dt);
@@ -526,7 +526,7 @@ function startBlocked(x, y, top, room) {
 function resetSim() {
   if (fleet.active) { endFlyTo('Started again.'); fleet.active.goal = null; }
   resetHealth(); nb = nominalAxis();   // parts repaired, 
-  S.packs = new Map();                 // the other sources' state (sourcesReset, after the power map)
+  S.packs = new Map(); S.convs = new Map();   // the other sources' state (sourcesReset, after the power map), the converters'
   cargoReset();                        // every part back on board, the items to pick up where they're set
   buildBodies(); cPts = contactPoints();
   if (terrain.boxes.length && startBlocked(setpoint.x, setpoint.y, setpoint.z, cReach + 0.4)) {   // a building in the way: start again at the start point, in the open, beside a drone that is there

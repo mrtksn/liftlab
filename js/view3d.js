@@ -334,13 +334,8 @@ function rebuildDrone() {
       else geo = isWing(c) ? airfoilGeo(...c.size) : new THREE.BoxGeometry(...c.size);
       const m = new THREE.Mesh(geo, c.cargo ? mats.cargo : isWing(c) ? mats.wing : c.known ? mats.mass : mats.massUnknown); m.position.set(...p); m.userData.compId = c.id; pickGroups.set(c.id, m); g.add(m);
       m.setRotationFromMatrix(m4of(massRot(c)));
-    } else if (c.type === 'latch') {   // a hook: its body, and a jaw that swings open (updateScene)
-      const lg = new THREE.Group(); lg.position.set(...p); lg.userData.compId = c.id; pickGroups.set(c.id, lg); g.add(lg);
-      lg.add(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.022, 0.012), mats.frame));
-      const jaw = new THREE.Group(); jaw.position.set(0.012, 0, -0.006); lg.add(jaw);
-      const j1 = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.016, 0.016), mats.ink); j1.position.set(0, 0, -0.008); jaw.add(j1);
-      const j2 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.016, 0.004), mats.ink); j2.position.set(-0.01, 0, -0.016); jaw.add(j2);
-      parts.set(c.id, { jaw });
+    } else if (c.type === 'latch') {
+      const { group, ...moves } = latchVisual(c); group.position.set(...p); group.userData.compId = c.id; pickGroups.set(c.id, group); g.add(group); parts.set(c.id, moves);
     } else if (c.type === 'hang') {
       const hk = new THREE.Mesh(new THREE.SphereGeometry(0.016, 12, 8), mats.payload); hk.position.set(...p); hk.userData.compId = c.id; pickGroups.set(c.id, hk); g.add(hk);
     } else if (c.type === 'sensor') {
@@ -396,6 +391,20 @@ function updateAeroVis(R, live) {
 
 /* ───────── cargo: loose bodies, the latches' jaws, how far an open latch is from what it could grab ───────── */
 let looseVis = new Map(), reachVis = [];   // loose body id -> group; per latch: { line, ring }
+// A latch's shape, as its type's body says: a hook with a jaw that swings open, or a magnet with a face that lights (updateCargoVis)
+function latchVisual(c) {
+  const group = new THREE.Group(), B = latchBody(c), [lx, ly, lz] = B.size || [0.03, 0.022, 0.012];
+  if (B.shape === 'disc') {
+    group.add(new THREE.Mesh(new THREE.CylinderGeometry(lx / 2, lx / 2, lz, 24).rotateX(Math.PI / 2), mats.motor));
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(lx * 0.42, lx * 0.42, 0.002, 24).rotateX(Math.PI / 2), mats.ink); face.position.z = -lz / 2; group.add(face);
+    return { group, face };
+  }
+  group.add(new THREE.Mesh(new THREE.BoxGeometry(lx, ly, lz), mats.frame));
+  const jaw = new THREE.Group(); jaw.position.set(0.012, 0, -0.006); group.add(jaw);
+  const j1 = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.016, 0.016), mats.ink); j1.position.set(0, 0, -0.008); jaw.add(j1);
+  const j2 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.016, 0.004), mats.ink); j2.position.set(-0.01, 0, -0.016); jaw.add(j2);
+  return { group, jaw };
+}
 function looseGroup(L) {   // its parts, drawn at rest in the body's own axes (origin: its grab point)
   const g = new THREE.Group(), at = (m, p) => { m.position.set(...p); g.add(m); };
   for (const c of L.parts) {
@@ -410,6 +419,7 @@ function looseGroup(L) {   // its parts, drawn at rest in the body's own axes (o
       at(mg, c.pos);
     } else if (c.type === 'link') { const r = rod(c.pos, linkTip(c), 0.006, mats.servo); if (r) g.add(r); }
     else if (c.type === 'joint') at(jointCaseVisual(jointCaseNow(c)), c.pos);
+    else if (c.type === 'latch') at(latchVisual(c).group, c.pos);
     else if (c.type === 'hang') at(new THREE.Mesh(new THREE.SphereGeometry(payloadRad(c), 18, 12), mats.payload), c.pos);
     else if (c.type === 'sensor') at(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.008), mats.sensor), c.pos);
     else at(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.022, 0.012), mats.frame), c.pos);
@@ -424,9 +434,9 @@ function updateCargoVis(live) {
     seen.add(L.id); const o = looseGrab(L); g.position.set(o[0], o[1], o[2]); g.quaternion.set(L.q[1], L.q[2], L.q[3], L.q[0]);
   }
   for (const [id, g] of looseVis) if (!seen.has(id)) { worldFx.remove(g); g.traverse(x => x.geometry && x.geometry.dispose()); looseVis.delete(id); }
-  for (const l of latches()) {   // the jaw: shut, or swung open
-    const p = parts.get(l.id), st = cargo.lat.get(l.id); if (!p || !p.jaw) continue;
-    p.jaw.rotation.y = -1.1 * (1 - (editMode ? (l.closed ? 1 : 0) : st ? st.pos : 1));
+  for (const l of latches()) {   // the jaw: shut, or swung open; a magnet's face
+    const p = parts.get(l.id), st = cargo.lat.get(l.id), at = editMode ? (l.closed ? 1 : 0) : st ? st.pos : 1; if (!p) continue;
+    if (p.jaw) p.jaw.rotation.y = -1.1 * (1 - at); else if (p.face) p.face.material = at > 0.5 ? mats.payload : mats.ink;
   }
   // From each open latch's hook to the nearest loose thing: green within reach, grey further (up to 3 m).
   const ls = live ? latches() : [];

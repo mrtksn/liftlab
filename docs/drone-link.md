@@ -18,6 +18,10 @@ LiftLab and the drone talk over one link, whatever carries it. The link program 
 2. **Upload** (Computers) the radio links once, over a link that works already (Wi-Fi). It puts `links.txt` on the Pi, where the `link` service (`liftlab status`) reads it.
 3. **Connect to drone.** The list says how each link is.
 
+Each radio is a type with its behaviour in code: how much it has room for with its settings, and how late a message comes
+([types.md, "Radios"](types.md#radios)). **Edit its type…** on its row makes one of your own, on the same carrier: another module, a
+better antenna. The link program at both ends keeps to that room.
+
 The **phrase** must be the same at both ends. Every packet is signed with it; a recording played back is refused.
 
 ## Leaving things out on a slow link
@@ -73,7 +77,9 @@ values only the newest waits, one of each group, and they take turns with the te
 With only Wi-Fi on, the bridge talks to `dfb_pi` directly and `dfb_link` isn't used.
 
 - `dlink.c`: the protocol: signing, meeting, acknowledging, order, rates, taking over. The order is the sender's alone, so the two ends needn't be of the same day.
-- `dfb_link.c`: the carriers, and which place in the order each message has. `link_cfg.h` reads the settings (`js/link.js` `linksText`).
+- `dfb_link.c`: the carriers, and which place in the order each message has. `link_cfg.h` reads the settings (`js/link.js` `linksText`):
+  a `link=` line each, and `#room=KIND,BYTES` where a radio of yours has another room than LiftLab's own. An older link program
+  takes that line for a comment and keeps to its own figure.
 - `esp32/`: the firmware of an ESP32 as a radio. Pins for the nRF24L01+ (SCK, MOSI, MISO, CSN, CE): ESP32 18, 23, 19, 5, 4; S3 12, 11, 13, 10, 9; C3 4, 6, 5, 7, 3.
 
 Tests: `python3 tools/test.py link` (the protocol under loss, the radios, and the whole way from the bridge to a stand-in `dfb_pi`). They stand in for the radios; ranges and real modules haven't been measured.

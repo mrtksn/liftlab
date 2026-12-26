@@ -1,5 +1,5 @@
 'use strict';
-// The library's forms (type-library-ui.js) for motors and power sources, and what every form shares: a type's settings, the
+// The library's forms (type-library-ui.js) for motors, latches, power sources and radios, and what every form shares: a type's settings, the
 // models it comes in, its behaviour in code; and a board's firmware and header pins. docs/types.md says what a definition
 // has, and types.js and the devices' own files check it after each change.
 
@@ -47,8 +47,9 @@ function typeLimit(f, key, v) {
   const e = Math.floor(Math.log10(span / 200)); f.step = +(10 ** e / k).toPrecision(6); f.dp = Math.max(0, -e);
 }
 // Its settings: what the card calls each and the code does, where it starts (auto: what an empty box means), its limits
-function typeSettings(t, auto = '') {
-  const has = new Set((t.fields || []).map(typeParam)), off = Object.keys(t.params || {}).filter(p => !has.has(p) && !Array.isArray(t.params[p]));
+// (apart: those the form has elsewhere)
+function typeSettings(t, auto = '', apart = []) {
+  const has = new Set((t.fields || []).map(typeParam)), off = Object.keys(t.params || {}).filter(p => !has.has(p) && !apart.includes(p) && !Array.isArray(t.params[p]));
   const rows = (t.fields || []).map((f, i) => {
     const p = typeParam(f), k = f.k || 1, name = f.label || f.check, id = s => 'tlib-' + s + '-' + f.id, num = !f.check && !f.choices;
     const first = f.check ? tCellCheck(id('def'), name + ' at first', t.params[p], v => { t.params[p] = v; })
@@ -75,7 +76,7 @@ function typeSettings(t, auto = '') {
 }
 // The models it comes in, as a data sheet has them: what each sets. More models than settings: a row for each model.
 function typeModels(t, word) {
-  const L = Object.entries((t.presets || {}).choices || {}), field = p => (t.fields || []).find(f => typeParam(f) === p) || {}, sized = t.drives === 'joint', heavy = t.kind !== 'supply';
+  const L = Object.entries((t.presets || {}).choices || {}), field = p => (t.fields || []).find(f => typeParam(f) === p) || {}, sized = t.drives === 'joint' || TLIB.k === 'latches', heavy = t.kind !== 'supply';
   const keys = [...new Set(L.flatMap(([, m]) => Object.keys(m.values || {})))], unit = p => p === 'mass' ? ['Mass', 'g', 1000] : [field(p).label || field(p).check || p, field(p).u || '', field(p).k || 1];
   const model = ([id, m]) => tNamed(tCellText('tlib-m-' + id, word + ' name', m.label, v => { m.label = v; }), tDrop(m.label, d => { delete d.presets.choices[id]; if (!Object.keys(d.presets.choices).length) delete d.presets; }));
   const what = p => { const [n, u] = unit(p); return tNamed(el('span', { text: n + (u ? ' (' + u + ')' : '') }), tDrop(n + ' from all of them', d => { for (const m of Object.values(d.presets.choices)) delete m.values[p]; })); };
@@ -109,6 +110,9 @@ const MOTOR_TOLD = { 'µs': 'a pulse', duty: 'a duty', rad: 'an angle', 'rad/s':
 // What a type is, in its row of the library
 function typeAbout(k, t) {
   const n = Object.keys((t.presets || {}).choices || {}).length;
+  if (k === 'latches') return [t.mass ? gramsOf(t) : '', 'reaches ' + +(t.params.reach * 100).toPrecision(2) + ' cm', n > 1 ? n + ' models' : ''].filter(Boolean).join(' · ');
+  if (k === 'radios') { const { room, late } = linkAir({ kind: t.id }, 0, t); return room > 0 ? 'room for ' + (room < 1000 ? Math.round(room) + ' B/s' : +(room / 1000).toPrecision(2) + ' kB/s') + ' · ' + +(late * 1000).toPrecision(2) + ' ms late' : 'carries nothing'; }
+  if (t.kind === 'converter') return `${t.params.volts} V, from ${t.params.least}–${t.params.most} V`;
   if (t.kind === 'monitor') return 'reads ' + t.measures.join(' and ') + ' · ' + { i2c: 'I²C' + (t.channels > 1 ? ', ' + t.channels + ' channels' : ''), adc: 'analog pin', none: 'no pin' }[t.bus];
   return k === 'motors' ? [t.drives === 'joint' ? 'joint' : 'propeller', MOTOR_ON[t.signal].replace(/^an? /, ''), n > 1 ? n + ' models' : ''].filter(Boolean).join(' · ') : (t.kind === 'battery' ? 'on the airframe' : 'stays off the drone') + (n > 1 ? ' · ' + n + ' sizes' : '');
 }
@@ -164,7 +168,39 @@ function motorChipsForm(t) {
     el('div', { class: 'hrow' }, tMore('tlib-chip-add', '+ Chip', () => typeSet(d => { d.drivers ||= {}; let n = 1; while (d.drivers['chip' + n]) n++; d.drivers['chip' + n] = { label: 'Chip ' + n, inputs: 'in-in' }; })))];
 }
 
-/* ───────── a power source, and what reads one ───────── */
+/* ───────── a latch ───────── */
+const LATCH_SHAPES = [['hook', 'A hook with a jaw'], ['disc', 'A disc with a face']];
+function latchTypeForm(t, common) {
+  const B = t.body || {}, size = B.size || [0.03, 0.022, 0.012], put = v => { t.body = { shape: 'hook', size, ...B, ...v }; };
+  return [...common, tText('tlib-tag', 'Tag', () => t.tag, v => { t.tag = v; }, 8), typeStarts('latches'), tText('tlib-note', 'About it', () => t.note, v => { t.note = v; }, 160),
+    el('div', { class: 'subgrid' }, tNum('tlib-mass', 'Mass', () => t.mass, v => { t.mass = v; }, 1000, 'g'), UI.field({ label: 'Drawn as' }, UI.choice({ label: 'Drawn as', id: 'tlib-shape', value: B.shape || 'hook', options: LATCH_SHAPES, onChange: v => typeSet(() => put({ shape: v })) })),
+      ...[0, 1, 2].map(i => tNum('tlib-size' + i, 'XYZ'[i], () => size[i], v => put({ size: size.map((x, j) => j === i ? v : x) }), 1000, 'mm')), tNum('tlib-hangs', 'A load hangs under its middle by', () => B.hangs ?? 0.018, v => put({ hangs: v }), 1000, 'mm')),
+    el('h3', { text: 'Settings' }), ...typeSettings(t), el('h3', { text: 'Models' }), ...typeModels(t, 'Model'),
+    el('h3', { text: 'Behaviour' }), ...tCode('tlib-model', 'Its behaviour, in rn', t.model, v => { t.model = v; },
+      'p: ' + LATCH_TAKES.join(', ') + ' · params: ' + typeParamNames(t) + ' · returns: ' + Object.keys(LATCH_GIVES).filter(k => LATCH_GIVES[k]).join(', ') + ', and may: ' + Object.keys(LATCH_GIVES).filter(k => !LATCH_GIVES[k]).join(', ')),
+    el('p', { class: 'hint', text: 'model(st, p, params, dt) runs every step of the physics, ' + Math.round(1 / PDT) + ' times a second. p.cmd: 1 closed, 0 open. When holds goes to 0 its load falls; while it holds nothing, grabs takes what is within reach.' })];
+}
+
+/* ───────── a radio ───────── */
+function radioTypeForm(t, common) {
+  const own = LINK_CARRIERS[t.carrier] || [], as = TYPES_SHIPPED.radios[t.carrier], ends = t.ends || (as || {}).ends, sets = own.map(k => ((t.fields || []).find(f => typeParam(f) === k) || {}).label || k);
+  return [...common, typeStarts('radios'), dfacts(['The link program runs it as', as ? as.label : String(t.carrier)], sets.length && ['And sets', sets.join(', ')]),
+    ends ? el('div', { class: 'subgrid' }, ...['At the drone\'s end', 'At the ground\'s end'].map((l, i) => tText('tlib-end' + i, l, () => ends[i], v => { t.ends = ends.map((x, j) => j === i ? v : x); }, 60))) : null,
+    tText('tlib-wire', 'How it is wired', () => t.wire, v => { t.wire = v; }, 300),
+    el('h3', { text: 'Settings' }), ...typeSettings(t),
+    el('h3', { text: 'Behaviour' }), ...tCode('tlib-model', 'Its behaviour, in rn', t.model, v => { t.model = v; }, 'p: bytes · params: ' + typeParamNames(t) + ' · returns: room (bytes a second), late (s)'),
+    el('p', { class: 'hint', text: 'model(p, params) is asked when LiftLab plans: how much it has room for, and how late a message of p.bytes comes. The link program on the drone keeps to that room.' })];
+}
+
+/* ───────── a power source, what converts and what reads one ───────── */
+function converterTypeForm(t, common) {
+  const P = t.params, volts = (k, label) => tNum('tlib-' + k, label, () => P[k], v => { P[k] = v; }, 1, 'V');
+  return [...common, tText('tlib-tag', 'Tag', () => t.tag, v => { t.tag = v; }, 8), typeStarts('power'), tText('tlib-note', 'About it', () => t.note, v => { t.note = v; }, 160),
+    el('div', { class: 'subgrid' }, volts('volts', 'Gives'), volts('least', 'Takes from'), volts('most', 'to')),
+    el('h3', { text: 'Settings' }), ...typeSettings(t, '', ['volts', 'least', 'most']),
+    el('h3', { text: 'Behaviour' }), ...tCode('tlib-model', 'Its behaviour, in rn', t.model, v => { t.model = v; }, 'p: t, volts (its source\'s), amps (asked of it) · params: ' + typeParamNames(t) + ' · returns: amps (from its source), and may: state'),
+    el('p', { class: 'hint', text: 'model(st, p, params, dt) runs every step of the physics, ' + Math.round(1 / PDT) + ' times a second. Pick it where a board or the servos get their 5 V.' })];
+}
 const MONITOR_ON = { i2c: 'A chip on the I²C bus', adc: 'An analog pin', none: 'Nothing: a plain gauge' };
 function monitorTypeForm(t, common) {
   const i2c = t.bus === 'i2c', M = t.measures || [];
@@ -183,7 +219,7 @@ function monitorTypeForm(t, common) {
     ...(i2c ? [el('h3', { text: 'Drivers' }), ...sensorDriversForm(t)] : [])];
 }
 function powerTypeForm(t, common) {
-  if (t.kind === 'monitor') return monitorTypeForm(t, common);
+  if (t.kind === 'monitor') return monitorTypeForm(t, common); if (t.kind === 'converter') return converterTypeForm(t, common);
   const bat = t.kind === 'battery', c = t.cell || {}, cell = (k, label, kk = 1, u = 'V') => tNum('tlib-cell-' + k, label, () => c[k], v => { (t.cell ||= {})[k] = v; }, kk, u), B = t.body || {}, size = B.size || [0.05, 0.035, 0.02];
   const out = [...common, tText('tlib-tag', 'Tag', () => t.tag, v => { t.tag = v; }, 8), typeStarts('power'), tText('tlib-note', 'About it', () => t.note, v => { t.note = v; }, 160)];
   if (bat) out.push(el('h3', { text: 'A cell' }), el('div', { class: 'subgrid' }, cell('full', 'Full'), cell('rated', 'Rated'), cell('ref', 'Thrust is rated at'), cell('low', 'Low, under load'), cell('flat', 'Empty'),

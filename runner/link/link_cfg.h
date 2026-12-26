@@ -8,6 +8,8 @@
  *   link=serial,PORT,baud=115200,half=0           half: 0 both ways at once, 1 one way at a time, 2 up only, 3 down only
  *   link=nrf24,PORT,kbps=1000,ce=25               the ESP32's port, or an SPI device (/dev/spidev0.0) and its CE GPIO
  *   link=mqtt,HOST[:PORT][/PREFIX]                a broker both ends reach
+ *   #room=KIND,BYTES                              what that link has room for [bytes a second], when its radio's definition says another
+ *                                                 than dfb_link.c path_of does (an older program passes over it, as it starts with #)
  *   drone=ADDRESS:PORT                            (the ground, for Wi-Fi: where the drone's link program listens)
  * Header only: test_link_cfg.c. */
 #ifndef LINK_CFG_H
@@ -16,7 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-typedef struct { int kind; char port[96]; int rate, ratio, power, channel, lr, baud, half, kbps, ce; } lk_one;
+typedef struct { int kind; char port[96]; int rate, ratio, power, channel, lr, baud, half, kbps, ce; double room; } lk_one;
 typedef struct { char bind[32], drone[64]; lk_one L[DL_KINDS]; int n; } lk_cfg;
 static inline int lk_bad(char *why, int wn, const char *what, const char *s) { snprintf(why, (size_t)wn, "%s: %s", what, s); return -1; }
 static inline int lk_within(int v, int lo, int hi) { return v >= lo && v <= hi; }
@@ -29,8 +31,9 @@ static inline int lk_port_ok(int kind, const char *s) {
 }
 /* 0, or −1 and why. text is changed. */
 static inline int lk_parse(lk_cfg *C, char *text, char *why, int wn) {
-  memset(C, 0, sizeof *C); char *save = 0;
+  memset(C, 0, sizeof *C); char *save = 0; double room[DL_KINDS] = { 0 };
   for (char *line = strtok_r(text, "\r\n", &save); line; line = strtok_r(0, "\r\n", &save)) {
+    if (!strncmp(line, "#room=", 6)) { char *e = strchr(line, ','); if (e) { *e = 0; const double v = atof(e + 1); for (int k = 0; k < DL_KINDS; k++) if (!strcmp(line + 6, DL_NAME[k]) && v >= 1 && v <= 1e8) room[k] = v; } continue; }
     if (!*line || *line == '#') continue;
     if (!strncmp(line, "bind=", 5)) { const size_t n = strlen(line + 5); if (n < 1 || n >= sizeof C->bind) return lk_bad(why, wn, "the phrase has 1 to 31 characters", line); memcpy(C->bind, line + 5, n + 1); continue; }
     if (!strncmp(line, "drone=", 6)) { if (strlen(line + 6) >= sizeof C->drone) return lk_bad(why, wn, "too long", line); strcpy(C->drone, line + 6); continue; }
@@ -53,6 +56,7 @@ static inline int lk_parse(lk_cfg *C, char *text, char *why, int wn) {
   }
   if (!C->bind[0]) return lk_bad(why, wn, "no phrase", "bind=");
   if (!C->n) return lk_bad(why, wn, "no links", "link=");
+  for (int i = 0; i < C->n; i++) C->L[i].room = room[C->L[i].kind];
   return 0;
 }
 #endif

@@ -74,7 +74,7 @@ function liveBrief() {
   live.numbers = new Map(cams.map(c => [c.cam, c.n]));
   return { room: [+(routeRadius() - ROUTE_MAP.margin + LIVE.clear).toFixed(3), LIVE.tall], ...rangeMount(), cams, streams: theirs ? cameraStreams() : [], program: theirs && DL.prog?.id || null,
     shows: panel?.pi && A ? { fc: show.length, pi: pi.length, roll: of(show, A.roll), pitch: of(show, A.pitch), unit: A.units === 'rad' ? 1 : Math.PI / 180, when: A.when ? [of(show, A.when.show), A.when.is] : null, x: at('mapX'), y: at('mapY'), z: at('above'), heading: at('headingNow'), range: at('range'), sure: at('sure') } : null,
-    ...(({ hz, w }) => ({ hz, width: w }))(jobPictures()), quality: LIVE.quality, on: groundLinks().filter(l => l.pictures).map(l => l.kind), say: LIVE.say };
+    ...(({ hz, w }) => ({ hz, width: w }))(jobPictures()), quality: LIVE.quality, on: groundLinks().filter(l => l.pictures && linkOf(linkCarrier(l)) === l).map(linkCarrier), say: LIVE.say };
 }
 
 /* ── the drone of this page: what it says, as a real one's Pi does (runner/pi/lab_tap.h, cam_live.h) ── */

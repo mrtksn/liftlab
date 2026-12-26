@@ -14,7 +14,7 @@ function buildComputers() {
   const pane=$('#paneForm');pane.textContent='';COMP.view=null;
   const section=(id,title,hint,...content)=>UI.section({class:'sec',id},el('h2',{},document.createTextNode(title+' '),el('small',{id:id+'Count'})),...(hint?[el('p',{class:'hint',text:hint})]:[]),...content);
   const list=id=>el('div',{class:'complist clist',id});
-  const libBtn=UI.button({class:'btn',id:'compLibrary',type:'button',text:'Library…',title:'The kinds of jobs, computers, sensors and setups there are: change them, make your own',onclick:()=>typeLibraryOpen()});
+  const libBtn=UI.button({class:'btn',id:'compLibrary',type:'button',text:'Library…',title:'Every kind of device, job and setup: change them, make your own',onclick:()=>typeLibraryOpen()});
   const viewSeg=el('div',{class:'seg',role:'group','aria-label':'Show',id:'compViewSeg'},
     UI.button({type:'button','data-comp-view':'parts','aria-pressed':'true',text:'Parts',title:'The electronics as parts: pick one to close in on it',onclick:()=>{if(COMP.focus&&COMP.focus.kind==='wiring')compFocus(null);else compFocus(COMP.focus);}}),
     UI.button({type:'button','data-comp-view':'wiring','aria-pressed':'false',text:'Wiring',title:'Every wire, from the pin it leaves to the part it reaches',onclick:()=>compFocus({kind:'wiring'})}));
@@ -126,14 +126,15 @@ function compFocus(view,opt={}){
   if(typeof benchFocus==='function')benchFocus(COMP.focus);
   if(view&&(opt.from3d||!same)){const card=$('#paneForm').querySelector('[data-ckey="'+CSS.escape(viewKey(view))+'"]');if(card)requestAnimationFrame(()=>card.scrollIntoView({block:'nearest'}));}
 }
-// Architecture's + Add: a board, a power source, a sensor or another part. It opens on it, to wire it and see it; a motor on
-// the airframe, where its place is.
+// Architecture's + Add: a board, a power source, a sensor or another part. It opens on it, to wire it and see it; a motor or a
+// latch on the airframe, where its place is; a radio with the links, on.
 function compAddPick(v){
   const [what,k]=v.split(':');
   if(what==='board'){const C=JSON.parse(JSON.stringify(computers()));if(C.boards.length>=BOARD_MAX)return;const id=C.nextBoardId||Math.max(0,...C.boards.map(b=>b.id))+1;C.boards.push({id,kind:k,name:BOARD_KINDS[k].label,tasks:[]});setComputers(C,'add');renderComputers(true);archOpen({kind:'spot',id});return;}
   if(what==='power'&&powerType(k).kind==='monitor'){addMonitor(k);return;}
   if(what==='power'){COMP.addPower={kind:k};openComputerView({kind:'addpower'});return;}
-  if(what==='motor'){const c=addComp(motorType(k).drives==='joint'?'joint':'motor');motorSwap(c,k);$('#archDlg')?.close();bench.want=false;UI_PANELS.select('air');setEditMode(true);selectComp(c.id);return;}
+  if(what==='motor'||what==='latch'){const c=addComp(what==='latch'?'latch':motorType(k).drives==='joint'?'joint':'motor');if(what==='motor')motorSwap(c,k);else{latchSwap(c,k);structural();}$('#archDlg')?.close();bench.want=false;UI_PANELS.select('air');setEditMode(true);selectComp(c.id);return;}
+  if(what==='radio'){linkSet(k,{on:true});dlLinksChanged();linkOpen.add(k);renderComputers(true);openLinks();return;}
   if(what==='sensor'){const c=k==='10dof'?(use10Dof(boardOf('core')),cfg.comps.find(c=>c.type==='sensor'&&c.kind==='imu')):addComp(k);renderComputers(true);archOpen({kind:'part',id:c.id});return;}
   const c=mkMass('Electronic part',0.03,0,frameDims()[2]/2+0.008,{mass:0.005,size:[0.03,0.02,0.006]});c.elec=true;c.known=true;cfg.comps.push(c);undoKey='addpart';structural();renderComputers(true);archOpen({kind:'part',id:c.id});
 }
@@ -228,12 +229,14 @@ function boardBodySection(b){
 // The 5 V a board runs on: what makes it from its source, and what it draws.
 function boardSupplyFields(C,x){
   const comps=cfg.comps,S=boardSupplyOf(C,x,comps),others=C.boards.filter(o=>o!==x),sx=hardwareBus(C,x);
-  const pick=v=>editWiring(w=>{w.boards[x.id]={...hardwareBus(computers(),x),supply:v,...(v==='board'&&!others.some(o=>o.id===sx.supplyFrom)&&others[0]?{supplyFrom:others[0].id}:{})};},x.id+'supply');
-  const kinds=Object.entries(POWER_SUPPLIES).filter(([k])=>(k!=='board'||others.length)&&(k!=='usb'||sx.supply==='usb')&&(k!=='direct'||sx.supply==='direct'||ESP_PROFILES[x.kind]));
-  const autoKind=S.spec.vmin>=4.7&&S.spec.vmax<=5.3?'direct5':S.spec.vmax<5?'boost5':'reg5';
-  const f=el('div',{class:'hw-fields'},hardwareField('5 V from',hardwareSelect(x.name+' supply','pw-supply-'+x.id,[['auto','Automatic: '+POWER_SUPPLIES[autoKind].short],...kinds.map(([k,d])=>[k,d.label])],S.auto?'auto':S.kind,pick)));
+  const pick=v=>editWiring(w=>{w.boards[x.id]={...hardwareBus(computers(),x),supply:v,conv:undefined,...(v==='board'&&!others.some(o=>o.id===sx.supplyFrom)&&others[0]?{supplyFrom:others[0].id}:{})};},x.id+'supply');
+  const kinds=[...converterTypes().map(T=>T.id),...Object.keys(SUPPLY_WIRES)].filter(k=>(k!=='board'||others.length)&&(k!=='usb'||sx.supply==='usb')&&(k!=='direct'||sx.supply==='direct'||ESP_PROFILES[x.kind]));
+  const f=el('div',{class:'hw-fields'},hardwareField('5 V from',hardwareSelect(x.name+' supply','pw-supply-'+x.id,[['auto','Automatic: '+supplyOf(supplyAuto(S.spec)).short],...kinds.map(k=>[k,supplyOf(k).label])],S.auto?'auto':S.kind,pick)));
   if(S.kind==='board')f.append(hardwareField('Fed from',hardwareSelect(x.name+' fed from','pw-from-'+x.id,others.map(o=>[o.id,o.name+' · '+supplyPinName(C,o)]),S.from?.id??'',v=>editWiring(w=>{w.boards[x.id]={...hardwareBus(computers(),x),supplyFrom:Number(v)};},x.id+'supplyFrom'))));
   f.append(hardwareNumber('Draw at 5 V (W)',boardWatts(C,x),v=>v>=0&&v<=50&&editWiring(w=>{w.boards[x.id]={...hardwareBus(computers(),x),watts:v};},x.id+'watts'),0,50));
+  if(!S.T)return f;
+  for(const d of S.T.fields||[]){const k=d.path?d.path[0]:d.id;f.append(hardwareTypeField(x.name+' '+S.T.label,'pw-conv-'+x.id+'-'+d.id,d,powerSetting(S.T,k,S.set),v=>editWiring(w=>{w.boards[x.id]={...hardwareBus(computers(),x),conv:{...S.set,[k]:v}};},x.id+'conv'+k)));}
+  f.append(typeEditBtn('power',S.T.id,t=>editWiring(w=>{w.boards[x.id]={...hardwareBus(computers(),x),supply:t.id};},x.id+'supply'),'type-edit-conv-'+x.id));   // (its own settings stay: the copy has the same)
   return f;
 }
 // Power: a card per source (a battery on the airframe, a USB port or charger, a bench supply) with what it powers, and

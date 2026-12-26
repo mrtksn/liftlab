@@ -1,0 +1,39 @@
+{
+ "id": "wifi",
+ "label": "Wi-Fi",
+ "carrier": "wifi",
+ "wire": "Built into the Pi, or a USB adapter · no wiring",
+ "params": {
+  "room": 400000,
+  "late": 0.004
+ },
+ "fields": [
+  {
+   "id": "room",
+   "label": "Room",
+   "path": [
+    "room"
+   ],
+   "min": 100,
+   "max": 1000000.0,
+   "step": 100,
+   "u": "KB/s",
+   "dp": 1,
+   "k": 0.001
+  },
+  {
+   "id": "late",
+   "label": "Delay",
+   "path": [
+    "late"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "u": "ms",
+   "dp": 0,
+   "k": 1000
+  }
+ ],
+ "model": "// Room to spare: what it gives in a room, not its rated speed\nfunction model(p, params) {\n  return { room: params.room, late: params.late + p.bytes / params.room };\n}\n"
+}

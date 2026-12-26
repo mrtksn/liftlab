@@ -5,7 +5,7 @@
 // second pack's sense input (battery2=), the wiring list and the drawing.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},RN_TASK_FORMULAS:{},Map,Set});
-for(const file of ['defaults-data','types','board-hardware','motor-models','power-models','motor-drivers','motor-wiring','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
+for(const file of ['math','defaults-data','types','rn-ops','rn-parse','rn-compile','rn-vm','rt-program','board-hardware','motor-models','power-models','motor-drivers','motor-wiring','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
 // the Battery settings: the main pack is 1S 1.8 Ah
 vm.runInContext('var battCfg=()=>({cells:1,capacity:1.8,rInt:0.05,maxA:36});this.api={PMON_CHIPS,powerMonitor,pmonIssues,pmonSetting,pmonChannelOf,hardwarePlan,hardwareSettings,sensedPack2,powerIssues,packFeeds,motorPack,mainPack,packSpec,packOwn,syncMainPack,boardPack,boardSupplyOf,boardWatts,hardwareOverview,powerDiagramSvg,powerSources,powerConsumers,consumerSource,sourceSpec,TYPES,typesAddDesign,typeErrors,powerPresets,packMass}',ctx);
 const A=ctx.api,src=(C,comps,key)=>(A.consumerSource(C,comps,key)||{}).id??null;
@@ -28,7 +28,7 @@ comps=[...motors,main,small];C.wiring.parts={10:{feeds:'motors'},11:{feeds:'boar
 assert.equal(A.mainPack(C,comps),main);assert.equal(A.packSpec(C,main,comps).cells,1);assert.equal(A.packSpec(C,small,comps).cells,2);
 for(const b of C.boards){assert.equal(A.boardPack(C,b,comps),small,b.name);assert.equal(A.boardSupplyOf(C,b,comps).kind,'reg5');}
 let I=A.powerIssues(C,comps);assert.deepEqual([...I.errors],[],I.errors.join());   // 2S: a 5 V regulator
-C.wiring.boards[2]={supply:'boost5'};I=A.powerIssues(C,comps);assert.ok(I.errors.some(e=>/Pi Zero: a boost converter only steps up: Board pack, 2S .* above 5 V/.test(e)),'a boost converter on the 2S pack: '+I.errors.join());delete C.wiring.boards[2];
+C.wiring.boards[2]={supply:'boost5'};I=A.powerIssues(C,comps);assert.ok(I.errors.some(e=>/Pi Zero: the 5 V boost converter takes 1\.3–5 V, not Board pack, 2S \(.*\)\. Use a 5 V regulator \(BEC\)\./.test(e)),'a boost converter on the 2S pack: '+I.errors.join());delete C.wiring.boards[2];
 C.wiring.boards[1]={supply:'board',supplyFrom:2};assert.equal(A.boardPack(C,C.boards[0],comps),small,'from another board\'s 5 V pin: that board\'s source');delete C.wiring.boards[1];
 C.wiring.parts={10:{feeds:'motors'},11:{feeds:'boards',power:false}};assert.equal(A.boardPack(C,C.boards[0],comps),null,'unplugged: no source');
 assert.ok(A.powerIssues(C,comps).errors.some(e=>/Flight controller: no power source/.test(e)));
@@ -52,7 +52,7 @@ assert.deepEqual([...A.powerSources(C,comps).map(s=>s.id)],[10,'s1']);
 for(const b of C.boards)assert.equal(A.boardSupplyOf(C,b,comps).kind,'direct5');
 I=A.powerIssues(C,comps);assert.deepEqual([...I.errors],[],I.errors.join());assert.ok(I.warnings.some(w=>/Laptop USB isn't on the drone/.test(w)));
 C.wiring.boards[2]={watts:3};assert.ok(A.powerIssues(C,comps).errors.some(e=>/Laptop USB: .*draw about 0\.68 A; it gives at most 0\.5 A/.test(e)),'more than a USB 2 port gives');delete C.wiring.boards[2];
-C.wiring.boards[1]={supply:'boost5'};assert.ok(A.powerIssues(C,comps).errors.some(e=>/about 5 V\. Feed it straight in/.test(e)));delete C.wiring.boards[1];
+C.wiring.boards[1]={supply:'boost5'};assert.ok(A.powerIssues(C,comps).errors.some(e=>/the 5 V boost converter takes 1\.3–5 V, not Laptop USB, .*\. Feed it straight in\./.test(e)));delete C.wiring.boards[1];
 C.wiring.power['motor:1']='s1';assert.ok(A.powerIssues(C,comps).warnings.some(w=>/won't spin the motors/.test(w)));C.wiring.power['motor:1']=10;
 svg=A.powerDiagramSvg(C,comps);assert.ok(svg.includes('>Laptop USB<')&&svg.includes('off the drone')&&svg.includes('← Laptop USB +'));
 // a part with a draw is a consumer; one named like a board warns that it may count twice

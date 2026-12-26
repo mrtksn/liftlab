@@ -58,7 +58,7 @@ A program is a project of files:
 | `constants` | JSON: numbers the functions read as `C.name` (masses, positions, gains). Compiled in; change one and send again. |
 
 The library (read only): `add sub scl dot crs nrm unit m3v m3T m3m qmul qmat qnorm matToQuat clamp`, `Math.*`, `G`,
-`D2R`, `R2D`.
+`D2R`, `R2D`, and `OFF` in `tick` (below).
 
 ### What `tick` gets
 
@@ -82,7 +82,7 @@ turned to the drone's axes (that is the program's job, from its constants):
 | `linkAge` | s | since the IDE's last knob frame |
 | `outputs` | | the number of output channels wired |
 | `flow` | | the camera's flow from the Pi, or null (only when `tick` reads it) |
-| `dev` | | the design's own devices by name (`s.dev.humiditySensor1.humidity`), each null until it has a reading; only when `tick` reads it. A device's driver in code comes with the program and runs in the sensor task (docs/types.md, "Drivers") |
+| `dev` | | the design's own devices by name (`s.dev.humiditySensor1.humidity`), each null until it has a reading; only when `tick` reads it. A device's driver in code comes with the program and runs in the sensor task (docs/types.md, "Drivers"). A joint's motor is there too if it says something: an encoder's `angle` and `speed`, a bus motor's own words (docs/types.md, "Motors") |
 
 `knobs`: the panel's knobs by name (`knobs.throttle`, `knobs.arm`), as the IDE last sent them.
 
@@ -94,8 +94,10 @@ turned to the drone's axes (that is the program's job, from its constants):
 return { out: [1000, 1000, 1000, 1000], show: { roll: r, pitch: p }, panic: 0 };
 ```
 
-- `out`: one value per output channel, in the wiring's order (the motors' pins, then the servos'). A pulse in µs for an
-  ESC or a servo (held to 500–2500), a duty 0–1 for a brushed motor's MOSFET. Missing channels get their safe pulse.
+- `out`: one value per output channel, in the wiring's order (the propellers' motors, the servos, then the joints' other
+  motors). A pulse in µs for an ESC or a servo (held to 500–2500), a duty 0–1 for a brushed motor's MOSFET, −1–1 for a motor on
+  a bridge, and for one on a bus its command's unit: rad, rad/s, N·m or a duty. `OFF` lets a joint's motor go (a propeller's
+  stops). Missing channels get their safe value.
 - `show`: the values the panel declares, charted live.
 - `panic`: 1 asks the runtime to panic (it latches like any other).
 
@@ -217,8 +219,8 @@ each changed line); **Discard changes** goes back to what was last sent. The dro
 
 ## Panic
 
-Panic holds every output at its **safe pulse**: an ESC's stop pulse (`esc_us=MIN,MAX,STOP`, else MIN), a servo's
-centre, a brushed motor's 0. It latches. It is set by:
+Panic holds every output at its **safe value**: an ESC's stop pulse (`esc_us=MIN,MAX,STOP`, else MIN), a brushed motor's 0,
+and a joint's motor as its card says: its zero (a servo's middle, a wheel standing still), held where it was, or let go. It latches. It is set by:
 
 - the IDE: **Panic** (or Esc), any time;
 - the link going quiet: no knob frame for `rt_hb` seconds (0.5 by default; `rt_hb=0` turns it off). A Pi program can
@@ -243,6 +245,9 @@ As in the flight firmware: the ESP32 checks every step of it (it can't touch any
 its self-tests, and then, if another program is running, runs it beside that one for a second on the same inputs (its
 answers unused; a trap rejects it). Then it swaps, keeping the memory fields of the same name. With no program
 running it starts at once.
+
+The design's drivers in code (its sensors', its power monitor's, its bus motors') go in the same upload, after the program,
+and change with it at the swap. One that can't be right (too big, a step it may not take) rejects the program with it.
 
 ## Debugging
 

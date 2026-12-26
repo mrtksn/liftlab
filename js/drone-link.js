@@ -18,7 +18,7 @@ const DL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, PROG: 8, NOUT: 9, NSHOW: 10, 
 const DL = { ws: null, up: false, url: '', to: '', rt: null, prog: null, ide: null, info: null, piT: -1, telT: -1, flightT: -1,
   seq: 0, timers: [], U: null, UP: null, wasRunning: false, whyEvT: 0, say: '', sayBad: false, said: [], saidN: 0 };
 // The link in use (link.js): the bridge says which when the link program runs, else it's Wi-Fi
-const dlLink = () => groundLinks().find(l => l.kind === (DL.links?.use || 'wifi')) || groundLinks()[0];
+const dlLink = () => linkOf(DL.links?.use || 'wifi') || groundLinks()[0];
 // How the link in use is, from the link program: its round trip [ms] and what it carries [bytes/s]; a link of Wi-Fi's own has neither
 const dlPace = () => DL.links?.links.find(x => x.kind === DL.links.use) || {};
 // [s] how long bytes take on it, both ways, at most: what the waits for an answer allow on top of their own
@@ -30,7 +30,7 @@ const dlPressFrames = () => Math.min(40, Math.max(DL_PRESS_FRAMES, Math.ceil(4 *
 const DL_TELEMETRY = { live: true, get label() { return 'Drone · ' + LINK_KINDS[dlLink().kind].label; } };
 // [what it's doing, good | warn | bad], for the Ground tab's list
 function dlLinkState(kind) {
-  const l = groundLinks().find(x => x.kind === kind); if (!l?.on) return ['', ''];
+  const l = groundLinks().find(x => x.kind === kind); if (!l?.on) return ['', '']; kind = linkCarrier(l);   // (as the link program calls it)
   if (!droneOn()) return ['', ''];
   if (!DL.links) return kind !== 'wifi' ? ['connect again to use it', 'warn'] : dlNow() - Math.max(DL.telT, DL.piT) < 2 ? ['in use', 'good'] : ['no answer', 'bad'];
   const s = DL.links.links.find(x => x.kind === kind); if (!s) return ['not started', 'warn'];

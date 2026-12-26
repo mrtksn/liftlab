@@ -1,0 +1,144 @@
+{
+ "id": "magnet",
+ "label": "Electromagnet",
+ "tag": "Magnet",
+ "note": "Holds steel while current runs through it. Without power, or pulled harder than it holds, it lets go.",
+ "mass": 0.034,
+ "body": {
+  "shape": "disc",
+  "size": [
+   0.03,
+   0.03,
+   0.014
+  ],
+  "hangs": 0.008
+ },
+ "params": {
+  "force": 10,
+  "reach": 0.01,
+  "watts": 2,
+  "volts": 5,
+  "lag": 0.02
+ },
+ "fields": [
+  {
+   "id": "force",
+   "label": "Holds up to (flat steel)",
+   "path": [
+    "force"
+   ],
+   "min": 1,
+   "max": 100,
+   "step": 1,
+   "u": "N",
+   "dp": 0,
+   "hmin": 0.1,
+   "hmax": 5000,
+   "core": true
+  },
+  {
+   "id": "reach",
+   "label": "Reach (how close a thing must be to grab it)",
+   "path": [
+    "reach"
+   ],
+   "min": 0.002,
+   "max": 0.05,
+   "step": 0.001,
+   "u": "cm",
+   "dp": 1,
+   "k": 100,
+   "hmax": 0.3
+  },
+  {
+   "id": "watts",
+   "label": "Draws while it is on",
+   "path": [
+    "watts"
+   ],
+   "min": 0.1,
+   "max": 20,
+   "step": 0.1,
+   "u": "W",
+   "dp": 1,
+   "hmax": 200
+  },
+  {
+   "id": "volts",
+   "label": "Rated volts",
+   "path": [
+    "volts"
+   ],
+   "min": 3,
+   "max": 24,
+   "step": 0.1,
+   "u": "V",
+   "dp": 1
+  },
+  {
+   "id": "lag",
+   "label": "Its field takes",
+   "path": [
+    "lag"
+   ],
+   "min": 0.005,
+   "max": 0.2,
+   "step": 0.005,
+   "u": "ms",
+   "dp": 0,
+   "k": 1000,
+   "hmax": 2
+  }
+ ],
+ "presets": {
+  "label": "Model",
+  "choices": {
+   "grove": {
+    "label": "Grove, 1 kg",
+    "values": {
+     "force": 10,
+     "watts": 2,
+     "volts": 5,
+     "mass": 0.034
+    }
+   },
+   "p20": {
+    "label": "P20/15, 2.5 kg",
+    "values": {
+     "force": 25,
+     "watts": 1.1,
+     "volts": 5,
+     "mass": 0.023
+    },
+    "body": {
+     "shape": "disc",
+     "size": [
+      0.02,
+      0.02,
+      0.015
+     ],
+     "hangs": 0.0075
+    }
+   },
+   "p25": {
+    "label": "P25/20, 5 kg",
+    "values": {
+     "force": 50,
+     "watts": 1.5,
+     "volts": 5,
+     "mass": 0.055
+    },
+    "body": {
+     "shape": "disc",
+     "size": [
+      0.025,
+      0.025,
+      0.02
+     ],
+     "hangs": 0.01
+    }
+   }
+  }
+ },
+ "model": "function model(st, p, params, dt) {\n  if (st.field == null) { st.field = p.start; st.load = 0; st.torn = 0; }\n  const on = p.on > 0 && p.cmd > 0.5 ? 1 : 0, share = clamp(p.volts / params.volts, 0, 1);\n  // Its field follows the current a moment later. It pulls with the field's square: less on low volts\n  st.field += (on * share - st.field) * Math.min(1, dt / params.lag);\n  const pull = params.force * st.field * st.field;\n  // Pulled harder than that, and not just knocked, it lets go. What it held is out of its reach half a second later\n  st.load += (p.load - st.load) * Math.min(1, dt / 0.005);\n  if (st.load > pull) st.torn = 0.5;\n  else st.torn = Math.max(0, st.torn - dt);\n  const holds = st.torn > 0 || pull < 0.01 * params.force ? 0 : 1;\n  // It takes something once its field is up\n  const up = on > 0 && st.field > 0.9 * share ? 1 : 0;\n  return { pos: on, holds, grabs: holds * up, watts: on * params.watts * share * share };\n}\n"
+}

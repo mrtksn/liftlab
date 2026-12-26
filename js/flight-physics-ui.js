@@ -97,11 +97,23 @@ function flightPolarEditor(c, changed, prefix) {
     return FlightPhysics.polar(rows.map(s => s.trim().split(/[\s,;]+/).map(Number)));
   }, changed, prefix);
 }
+// The servos' and latches' 5 V: which converter makes it, and its type's settings (hardware.js servoBec)
+function servoBecFields(b) {
+  if (!cfg.comps.some(c => c.type === 'latch' || c.type === 'joint' && jointOnServoRail(c))) return [];
+  const {T, set} = servoBec(b), use = id => { b.bec = id; battEdited(); renderBattery(); }, C = computers(), src = consumerSource(C, cfg.comps, 'servos'), P = src && sourceSpec(C, src, cfg.comps);
+  const lo = powerSetting(T, 'least', set), hi = powerSetting(T, 'most', set), off = b.bec && P && (P.vmin < lo || P.vmax > hi);
+  const own = d => { const k = d.path ? d.path[0] : d.id, key = becKey(k), put = v => { b[key] = v; battEdited(); };
+    if (d.check || d.choices) return hardwareTypeField('Servo BEC', 'battery-physics-' + key, d, powerSetting(T, k, set), put);
+    const n = numField('battery-physics-' + key, {...d, label: 'Servo BEC: ' + d.label.toLowerCase()}, () => powerSetting(T, k, servoBec(b).set), put); flightBatteryFieldRefs.push(n.refresh); return n.node; };
+  return [UI.field({label: 'Servo BEC'}, UI.choice({label: 'Servo BEC', id: 'batt-bec', value: T.id, options: converterTypes().map(t => [t.id, t.label]), onChange: use})),
+    off ? el('p', {class: 'hint bad', text: `It takes ${+lo.toFixed(1)}–${+hi.toFixed(1)} V, not ${P.vmin.toFixed(1)}–${P.vmax.toFixed(1)} V.`}) : null,
+    ...(T.fields || []).map(own), typeEditBtn('power', T.id, t => use(t.id), 'type-edit-bec')].filter(Boolean);
+}
 function flightBatteryFields(b) {
   const T = battType(), f = (key, label, lo, hi, step, unit, fallback) => flightNumber(b, key, label, lo, hi, step, unit, fallback, battEdited, 'battery-physics');
   return UI.details({title: 'Electrical and thermal model', class: 'fold sub'},
     f('avionicsW', 'Other electronics on the flight controller (sensors, receiver, LEDs; each board draws its own: Computers → Power)', 0, 200, .1, 'W', 8),
-    f('becEfficiency', 'Servo BEC efficiency', .5, 1, .01, '', .9),
+    ...servoBecFields(b),
     f('heatCapacity', 'Battery heat capacity', 1, 10000, 1, 'J/K', () => T.params.heatCapacity ?? 900 * battMass()),
     f('cooling', 'Battery thermal conductance', .01, 100, .05, 'W/K', () => T.params.cooling ?? 1.4 * (battMass() / .2) ** (2 / 3)));
 }

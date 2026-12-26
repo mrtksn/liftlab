@@ -49,12 +49,12 @@ function modelOf(code, T, key, sig, names) {
   m = code.made.get(key);
   if (!m) {
     try {
-      const P = rnCompileAll({ model: String(T.model) }, { model: sig() }, {}), e = Object.entries(P.errors)[0];
+      const G = sig(), P = rnCompileAll({ model: String(T.model) }, { model: G }, {}), e = Object.entries(P.errors)[0];
       if (e) { const w = P.where[e[0]] || {}; m = { error: (w.line ? 'line ' + w.line + ': ' : '') + (w.reason || e[1]) }; }
       else {
         rnVerify(P); P.rand = () => randn();
-        const f = P.fns.model, p = f.args[1], put = Object.fromEntries(rnFields(p.t).map(([k, , o]) => [k, p.addr + o]));
-        m = { P, key, names: names(T), set: f.args[2].addr, dt: f.args[3].addr, at: put, out: rnFields(f.ret.t).map(([k, ft, o]) => [k, f.ret.addr + o, ft.k === 'opt']) };
+        const f = P.fns.model, arg = n => f.args[G.names.indexOf(n)], p = arg('p'), put = Object.fromEntries(rnFields(p.t).map(([k, , o]) => [k, p.addr + o]));
+        m = { P, key, names: names(T), set: arg('params').addr, dt: (arg('dt') || {}).addr, at: put, out: rnFields(f.ret.t).map(([k, ft, o]) => [k, f.ret.addr + o, ft.k === 'opt']) };
       }
     } catch (e) { m = { error: e.message }; }
     if (code.made.size > 64) code.made.clear();
@@ -244,7 +244,7 @@ const motorChoices = c => Object.entries(TYPES.motors).filter(([, T]) => T.drive
 // Which of its type's models a part is (presets): the one whose values it has (get(k); it may weigh something else), or 'custom'
 const typePresetOf = (T, get) => (Object.entries(T.presets?.choices || {}).find(([, p]) => Object.entries(p.values).every(([k, v]) => k === 'mass' || Math.abs(get(k) - v) <= 1e-6 * Math.abs(v))) || ['custom'])[0];
 const motorPresetOf = (c, T = motorTypeOf(c)) => typePresetOf(T, k => motorSetting(c, k, T));
-// It gets one of them: its values, what it weighs, how big it is
+// It (or a latch) gets one of them: its values, what it weighs, how big it is
 function motorPreset(c, id, T = motorTypeOf(c)) {
   const p = T.presets?.choices[id], { mass, ...values } = p?.values || {}; if (!p) return;
   if (mass > 0) c.mass = mass; if (p.body) c.body = { ...p.body }; else delete c.body;

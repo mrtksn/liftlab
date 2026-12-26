@@ -1,0 +1,43 @@
+{
+ "id": "ble",
+ "label": "Bluetooth LE",
+ "carrier": "ble",
+ "ends": [
+  "ESP32 radio",
+  "ESP32 radio"
+ ],
+ "wire": "An ESP32-S3 or C3 on USB",
+ "params": {
+  "room": 12000,
+  "late": 0.015
+ },
+ "fields": [
+  {
+   "id": "room",
+   "label": "Room",
+   "path": [
+    "room"
+   ],
+   "min": 100,
+   "max": 1000000.0,
+   "step": 100,
+   "u": "KB/s",
+   "dp": 1,
+   "k": 0.001
+  },
+  {
+   "id": "late",
+   "label": "Delay",
+   "path": [
+    "late"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "u": "ms",
+   "dp": 0,
+   "k": 1000
+  }
+ ],
+ "model": "function model(p, params) {\n  return { room: params.room, late: params.late + p.bytes / params.room };\n}\n"
+}

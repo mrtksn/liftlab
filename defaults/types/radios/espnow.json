@@ -1,0 +1,111 @@
+{
+ "id": "espnow",
+ "label": "ESP-NOW",
+ "carrier": "espnow",
+ "ends": [
+  "ESP32 radio",
+  "ESP32 radio"
+ ],
+ "wire": "An ESP32 on USB",
+ "params": {
+  "channel": 1,
+  "lr": 0,
+  "late": 0.004
+ },
+ "fields": [
+  {
+   "id": "channel",
+   "label": "Wi-Fi channel",
+   "path": [
+    "channel"
+   ],
+   "choices": [
+    [
+     1,
+     "Channel 1"
+    ],
+    [
+     2,
+     "Channel 2"
+    ],
+    [
+     3,
+     "Channel 3"
+    ],
+    [
+     4,
+     "Channel 4"
+    ],
+    [
+     5,
+     "Channel 5"
+    ],
+    [
+     6,
+     "Channel 6"
+    ],
+    [
+     7,
+     "Channel 7"
+    ],
+    [
+     8,
+     "Channel 8"
+    ],
+    [
+     9,
+     "Channel 9"
+    ],
+    [
+     10,
+     "Channel 10"
+    ],
+    [
+     11,
+     "Channel 11"
+    ],
+    [
+     12,
+     "Channel 12"
+    ],
+    [
+     13,
+     "Channel 13"
+    ]
+   ],
+   "core": true
+  },
+  {
+   "id": "lr",
+   "label": "Long range",
+   "path": [
+    "lr"
+   ],
+   "choices": [
+    [
+     0,
+     "Off (1 Mbit/s)"
+    ],
+    [
+     1,
+     "On (0.5 Mbit/s, further)"
+    ]
+   ],
+   "core": true
+  },
+  {
+   "id": "late",
+   "label": "Delay",
+   "path": [
+    "late"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "u": "ms",
+   "dp": 0,
+   "k": 1000
+  }
+ ],
+ "model": "function model(p, params) {\n  const room = params.lr > 0 ? 12000 : 40000;\n  return { room, late: params.late + p.bytes / room };\n}\n"
+}

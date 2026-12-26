@@ -7,6 +7,7 @@ Design a drone, fly it in a 3D simulator, and fly the real one with the same pro
 Guides:
 - **The drone's program:** [the FC lab](docs/fc-lab.md) (write it, try it, send it), [the runtime](docs/fc-runtime.md), [LiftLab's flight program](docs/flight-program.md), [its flying commands](docs/fly-commands.md), [auto-tune](docs/autotune.md), [flight logs](docs/flight-log.md).
 - **The real drone:** [who does what](docs/who-does-what.md): the ESP32, the Pi, the ground; [boards](docs/boards.md), [wiring and sensor drivers](docs/hardware-wiring.md), [the drone link: any radio](docs/drone-link.md), [LiftLab on the drone's Pi](docs/pi-suite.md), [ESC sniffer](docs/esc-sniffer.md), [signal workbench](docs/signal-workbench.md), [Room Survey](survey/README.md).
+- **The devices:** [boards, sensors, motors, batteries, latches and radios as code](docs/types.md), and making your own.
 - **The simulator:** [physics](docs/simulation-physics.md), [performance](docs/simulation-performance.md), [several drones](docs/multi-drone.md), [maps](docs/maps.md), [routes](docs/map-navigation.md).
 - **The site:** [publishing it](docs/deployment.md), [UI components](docs/ui-design-system.md).
 
@@ -202,8 +203,8 @@ The simulation has effects the controller is never told about:
   - vortex ring state: descending straight down at around the rotor's own induced velocity costs it up to 30% of its thrust.
 - **Downwash on parts** (`wakeLoad`): rotor wash pushes the hub, rigid masses and cable payloads.
 - **Shapes in the air** (`wingAero`, `bluffDrag`): see Wings and blunt parts, below.
-- **Battery** (`batteryModel`): a 4-cell 1.3 Ah LiPo. It supplies the current the motors really draw, drains with it and sags under it, so the same throttle gives less thrust over a flight and during hard manoeuvres. Its resting voltage follows a real discharge curve: 4.2 V per cell full, flat around 3.8 V through the middle, 3.6 V at 10%, 3.2 V empty, and collapsing past that; near empty its internal resistance grows too, so it sags more. The flight controller's voltage compensation keeps the thrust up by raising the throttles until they run out; after that the drone can no longer hold its height.
-- **ESC low-voltage cutoff** (Battery section, 2.8 V per cell by default, 0 turns it off): once the pack stays under it, under load, for 1.5 s, the ESCs stop their motors; they restart only after the throttle has been at zero. **Charge at take-off** starts a flight on a part-used pack, to try this without waiting.
+- **Battery** (its type's code, `defaults/types/power/lipo.json`): a 4-cell 1.3 Ah LiPo. It supplies the current the motors really draw, drains with it and sags under it, so the same throttle gives less thrust over a flight and during hard manoeuvres. Its resting voltage follows a real discharge curve: 4.2 V per cell full, flat around 3.8 V through the middle, 3.6 V at 10%, 3.2 V empty, and collapsing past that; near empty its internal resistance grows too, so it sags more. The flight controller's voltage compensation keeps the thrust up by raising the throttles until they run out; after that the drone can no longer hold its height.
+- **ESC low-voltage cutoff** (in the brushless motor's code; the battery's settings, 2.8 V per cell by default, 0 turns it off): once the pack stays under it, under load, for 1.5 s, the ESCs stop their motors; they restart only after the throttle has been at zero. **Charge at take-off** starts a flight on a part-used pack, to try this without waiting.
 
   On the quad from 25%, with no supervisor: it flies on as the throttles creep up (0.63 to 0.80), and at about 3% left, 3 m up, the ESCs cut out and it falls. With the supervisor (and a voltage sensor), it heads home at 20% and lands with about 18% left.
 
@@ -229,6 +230,8 @@ Real drones never hover perfectly still, even with a good controller. The simula
 ## Servo joints and rods
 
 A **servo joint** is a hinge mounted on the frame, on a rod or on another joint. A **rod / lever** is a rigid stick with a mass; whatever you attach to it rides at its far end. Anything can be attached to either: motors, rigid masses, cable payloads, sensors, rods and further joints. Chaining them builds an arm: shoulder servo → upper-arm rod → elbow servo → forearm rod → hand and camera. **+ Motor on servo** adds a joint with a motor at the same point, the usual tilt-rotor.
+
+**Its motor** is any type for a joint: a hobby or a continuous servo, a gear motor on an H-bridge (with an encoder or without), a Feetech or Dynamixel bus servo, a Damiao or RobStride CAN motor, or [one of your own](docs/types.md#motors). Its card has the type, its model, what it is told (an angle, a speed, a torque) and what it does when the program stops. The program moves it, and hears from it what it says: its angle, its speed, its torque.
 
 **Adding a part asks where it goes.** Each **+** button opens the airframe as a tree (the frame, then each servo, rod and latch, indented the way the parts list indents them). Pick **on Frame**, or **on** a servo, rod or latch, and the part is attached there. A servo, a rod or a latch can also go **between** a part and what it hangs on: with a rod on the frame and a motor on the rod, *between Rod 1 and M1* puts a latch in there, the motor hanging from it. Nothing moves: the latch's hook goes at the motor's top, a servo's pivot at the part, a rod from where the part hung to the part, and the part keeps its place. Esc closes the list.
 
@@ -259,7 +262,7 @@ The servo you've selected is drawn brighter, as is any servo carrying the part y
 A rod points by presets (down, forward, back, left, right, up) or by exact angles, and its rings swing it with everything it carries.
 
 - **Positions and mounts** are entered with every joint at 0°, in body axes. The joints above a part carry it from there (`jointRotation`), nearest first.
-- **Servo hardware.** Range, no-load speed, and its own mass, plus the traits the program isn't told: stall torque, command delay, trim error, and whether it reports its angle.
+- **The motor's own settings.** A hobby servo's: range, no-load speed, and its own mass, plus the traits the program isn't told: stall torque, command delay, trim error, and whether it reports its angle. The others have their type's.
 
 What moving parts do in the physics:
 - **Full coupled dynamics.** Each joint's output is its own rigid body, solved together with the frame (see What it models). Swinging an arm moves and turns the frame the other way, the servo has to fight gravity, thrust and the frame's own motion, and nothing is approximated as quasi-static.
@@ -406,7 +409,7 @@ Each part is one lump of heat: C dT/dt = P − G (T − T_air). The air temperat
 | Motor | i² R: its copper loss, with R rising 0.39%/K; its back-EMF constant falls 0.12%/K, so a hot motor needs more current for the same thrust | C from the motor's mass. G is set so full load settles 25% past the limit with Cooling = 1, and grows with speed (its own prop cools it) | Past its limit it loses thrust for good, faster the hotter it is. 35 K past the limit it fails the way you set: stops, or loses the thrust percentage you gave it |
 | Battery | I² R_int, with R_int higher when cold and when worn | From the pack's mass (38 g per Ah per cell) | Past its limit it wears (less capacity, more resistance). 25 K past it, it loses a cell or cuts out |
 
-Motor cards have **Temperature limit**, **Cooling**, **Overheating damages it** and **When it fails**. The battery has its own section on the Airframe tab: cells, capacity, internal resistance, limit, sensors and failure mode.
+Motor cards have **Temperature limit**, **Cooling**, **Overheating damages it** and **When it fails**. The battery's are in **Computers → Power**: cells, capacity, internal resistance, limit, sensors and failure mode.
 
 ### Breaking things
 

@@ -9,7 +9,7 @@ const cargoUi = { cur: 0, sig: null, say: '', sayT: 0, logN: -1 };
 function latchView(l) {
   const st = cargo.lat.get(l.id), on = onBoard(l), pos = st ? st.pos : l.closed ? 1 : 0;
   const under = on ? liveUnder(l) : [], mass = under.reduce((s, c) => s + (c.mass || 0), 0);
-  const moving = st && st.drive != null && Math.abs(st.drive - pos) > 0.001;
+  const moving = !!st && st.moves;
   const near = on && pos < 0.999 ? cargoNearest(l) : null;
   return { on, pos, closed: pos >= 0.5, under, mass, moving, near };
 }
@@ -49,11 +49,11 @@ function cargoBarSync() {
     else if (v.closed && v.under.length) { text = `drop ${(v.mass * 1000).toFixed(0)} g`; tone = 'loaded'; title = `${l.name} holds ${v.under.filter(c => parentOf(c) === l).map(c => c.name).join(', ')}: press to let go`; }
     else if (v.closed) { text = 'empty · open'; title = `${l.name} is closed with nothing in it: press to open it, ready to grab`; }
     else if (v.near && v.near.ok) { text = `grab · ${(v.near.d * 100).toFixed(0)} cm`; tone = 'reach'; title = `${v.near.L.name} is within reach: press to close on it`; }
-    else if (v.near) { text = `${v.near.d < 1 ? (v.near.d * 100).toFixed(0) + ' cm' : v.near.d.toFixed(1) + ' m'} away`; title = `The nearest loose thing, ${v.near.L.name}: in reach at ${((l.reach ?? 0.08) * 100).toFixed(0)} cm`; }
+    else if (v.near) { text = `${v.near.d < 1 ? (v.near.d * 100).toFixed(0) + ' cm' : v.near.d.toFixed(1) + ' m'} away`; title = `The nearest loose thing, ${v.near.L.name}: in reach at ${+(latchSetting(l, 'reach') * 100).toFixed(1)} cm`; }
     else { text = 'open · close'; title = `${l.name} is open, nothing loose nearby`; }
     setText(st, text); b.dataset.tone = tone; b.title = title + (i === cargoUi.cur ? ' (G)' : '');
     meter.hidden = !(v.on && !v.closed && v.near);
-    if (!meter.hidden) bar.style.width = `${Math.round(100 * clamp(1 - (v.near.d - (l.reach ?? 0.08)) / 1.0, 0, 1))}%`;
+    if (!meter.hidden) bar.style.width = `${Math.round(100 * clamp(1 - (v.near.d - latchSetting(l, 'reach')) / 1.0, 0, 1))}%`;
     b.querySelector('kbd').hidden = i !== cargoUi.cur;
     b.disabled = !v.on || !cargo.power;
   });

@@ -77,7 +77,7 @@ function boardPinUses(C, comps, b) {
       if (cl.bus === 'can') { supply['3v3'].add('CAN transceiver'); supply.gnd.set('can', 'CAN transceiver'); }
       for (const c of cl.bus ? busJoints(C, comps, b, cl.bus) : comps.filter(c => c.id === cl.part)) { supply.gnd.set('part:'+c.id,c.name); if (motorTypeOf(c).signal === 'pulse') supply['5v'].add(c.name); else if (cl.role === 'in' && !cl.bus) supply['3v3'].add(c.name + ' encoder'); }
     }
-    else if (cl.link) { add(cl.pin, cl.name, k === 'radioTx' ? 'tx' : k === 'radioRx' ? 'rx' : 'signal'); const n = LINK_KINDS[cl.link].ends[0]; if (cl.link === 'nrf24') supply['3v3'].add(n); supply.gnd.set(cl.link, n); }
+    else if (cl.link) { add(cl.pin, cl.name, k === 'radioTx' ? 'tx' : k === 'radioRx' ? 'rx' : 'signal'); const n = LINK_KINDS[cl.link].ends[0]; if (linkCarrier({ kind: cl.link }) === 'nrf24') supply['3v3'].add(n); supply.gnd.set(cl.link, n); }
     else if (part) {
       const c = comps.find(c => c.id === +part[1]); if (!c) continue; const p = hardwarePart(C, c, comps);
       add(cl.pin, (c.type === 'motor' ? (p.driver === 'brushed' ? 'MOSFET gate' : 'ESC signal') : 'Latch') + ' → ' + c.name, 'pwm');
@@ -298,9 +298,9 @@ function powerDiagramSvg(C, comps) {
   }
   const supplies = new Map(C.boards.map(b => [b, boardSupplyOf(C, b, comps)])), conv = new Map();
   for (const b of C.boards) {
-    const S = supplies.get(b); if (S.kind !== 'boost5' && S.kind !== 'reg5') continue;
-    const id = S.src && laneX.has(S.src.id) ? S.src.id : null, key = S.kind + ':' + id; if (conv.has(key)) continue;
-    const m = { kind: 'v5', pack: id, lines: [POWER_SUPPLIES[S.kind].short + (many && S.src ? ' · ' + S.src.name : ''), 'in: ' + S.spec.vmin.toFixed(1) + '–' + S.spec.vmax.toFixed(1) + ' V · out: 5 V'], h: 42 };
+    const S = supplies.get(b); if (!S.T) continue;
+    const id = S.src && laneX.has(S.src.id) ? S.src.id : null, key = supplyKey(S); if (conv.has(key)) continue;
+    const m = { kind: 'v5', pack: id, lines: [S.T.label + (many && S.src ? ' · ' + S.src.name : ''), 'in: ' + S.spec.vmin.toFixed(1) + '–' + S.spec.vmax.toFixed(1) + ' V · out: 5 V'], h: 42 };
     conv.set(key, m); mid.push(m);
   }
   for (const c of comps.filter(c => c.type === 'mass' && !c.battery && c.deviceW > 0)) mid.push({ kind: 'signal', pack: srcOf('part:' + c.id), lines: [c.name, 'draws ' + c.deviceW + ' W'], h: 42 });
@@ -344,7 +344,7 @@ function powerDiagramSvg(C, comps) {
   for (const b of C.boards) {
     const S = supplies.get(b), a = at.get(b), yin = a.y + 30, id = S.src && laneX.has(S.src.id) ? S.src.id : null, own = S.kind === 'usb' || (S.src && S.src.own);
     box(x3, a.y, w3, a.h, own ? 'signal' : 'v5', [b.name, own ? 'powered from its USB port' : '5 V in: ' + supplyPinName(C, b) + ((S.kind === 'direct' || S.kind === 'direct5') && S.src ? ' ← ' + (many ? S.src.name : 'battery') + ' +' : ''), 'GND: ' + groundPinName(C, b)]);
-    const c = (S.kind === 'boost5' || S.kind === 'reg5') && conv.get(S.kind + ':' + id);
+    const c = conv.get(supplyKey(S));
     if (c) { const lx = lane5(c); wire('v5', [[lx, yin], [x3, yin]]); if (!fed.has(c)) fed.set(c, { x: lx, ys: [] }); fed.get(c).ys.push(yin); }
     if ((S.kind === 'direct' || S.kind === 'direct5') && id != null) { const lx = laneX.get(id), k = packs.findIndex(s => idOf(s) === id); wire('vbat', [[lx, at0.get(id) + 18], [lx, top - 22 + 4 * k], [direct, top - 22 + 4 * k], [direct, yin], [x3, yin]]); }
     if (S.kind === 'board' && S.from) { const f = at.get(S.from); wire('v5', [[x3, f.y + 30], [fromLane, f.y + 30], [fromLane, yin], [x3, yin]]); }

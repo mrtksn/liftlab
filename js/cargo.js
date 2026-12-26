@@ -2,10 +2,10 @@
 // Cargo: latches that hold parts and let them go, loose parts in the world, and picking them up again.
 //
 // A latch is a part like any other (a hook, a gripper, an electromagnet), mounted on the frame, a rod or a servo,
-// and anything can hang from it: a parcel, a cable payload, a whole arm, a motor, the battery. A board runs the
-// Cargo task (runner/fc/cargo_core.c) and drives each latch: closed, it holds what's under it; opened, everything
-// under it falls away as one loose body. Closed again, it holds whatever loose body is within its reach at that
-// moment: the body snaps under the hook (in the drone's axes), and the drone carries it from then on.
+// and anything can hang from it: a parcel, a cable payload, a whole arm, a motor, the battery. Its type (defaults/types/latches/,
+// docs/types.md) says how it behaves, in rn code that runs every physics step. When it no longer holds, everything under it falls
+// away as one loose body. When it grabs, it takes the nearest loose body within its reach: the body snaps under it (in the
+// drone's axes), and the drone carries it from then on.
 //
 // The design (cfg.comps) is what you built and stays as it is. What's on the drone now is an overlay on it:
 // design parts that fell off (cargo.off) and copies of the parts picked up (cargo.extra, each with its own id).
@@ -16,11 +16,58 @@
 // latches stay where they are) and the radio goes quiet, until the next reset.
 
 function mkLatch(name, x, y, z, o = {}) {
-  return base(Object.assign({ type: 'latch', name, pos: [x, y, z], mass: 0.02, closed: true, reach: 0.08, travel: 0.15, sense: true, known: true }, o));
+  const T = latchTypeOf(o); return base(Object.assign({ type: 'latch', name, pos: [x, y, z], mass: T.mass, closed: true, known: true }, o));
 }
 const latches = () => cfg.comps.filter(c => c.type === 'latch');
-const LATCH_HOOK = [0, 0, -0.018];                 // where a load hangs from, below the latch's pivot
-const hookOf = l => add(l.pos, LATCH_HOOK);        // at rest, body axes
+const latchBody = l => ({ ...latchTypeOf(l).body, ...l.body });   // its shape and size: its type's, or those of the model it is (motor-models.js motorPreset)
+const latchHook = l => [0, 0, -(latchBody(l).hangs ?? 0.018)];   // where a load hangs from, below the latch's middle
+const hookOf = l => add(l.pos, latchHook(l));      // at rest, body axes
+
+/* ───────── what a latch does: its type's code ───────── */
+//   function model(st, p, params, dt) { … return { pos, holds, grabs, watts }; }
+// p: t; start (how it is at take-off: 0 open, 1 closed); cmd (what it is told: 0 open, 1 close; start until then); on (1: its board
+// drives it); volts on the servos' rail; load, what hangs from it pulls with [N]. It returns pos (0 open … 1 closed, as shown),
+// holds (1: what hangs from it stays; going to 0 it falls), and may return grabs (1: it takes what is within its reach) and watts
+// (what it draws).
+const LATCH_CODE = { made: new Map(), of: new WeakMap() }, LATCH_TAKES = ['t', 'start', 'cmd', 'on', 'volts', 'load'], LATCH_GIVES = { pos: 1, holds: 1, grabs: 0, watts: 0 };   // (1: it must)
+// What a latch is besides its type: a setting can't have these names, as both are kept in the part
+const LATCH_OWN = ['id', 'type', 'name', 'pos', 'ltype', 'closed', 'known', 'parent', 'parentPoint', 'selfPoint', 'mass', 'body', 'cog', 'points', 'deviceW'];
+const latchSetNames = T => Object.keys(T.params || {}).filter(k => !Array.isArray(T.params[k]));
+const latchSetting = (l, k, T = latchTypeOf(l)) => +(l[k] ?? T.params[k]) || 0;
+const latchModel = T => modelOf(LATCH_CODE, T, JSON.stringify([T.model, latchSetNames(T)]), () => {
+  const { num, rec, opt, state } = RT, nums = names => rec(Object.fromEntries(names.map(k => [k, num])));
+  return { names: ['st', 'p', 'params', 'dt'], args: [state(), nums(LATCH_TAKES), nums(latchSetNames(T)), num], ret: rec(Object.fromEntries(Object.entries(LATCH_GIVES).map(([k, must]) => [k, must ? num : opt(num)]))) };
+}, latchSetNames);
+function latchTypeErrors(t) {
+  const e = [], P = t.params;
+  if (!(P.reach > 0 && P.reach <= 5)) e.push('params.reach: how close a thing must be for it to grab it [m]');
+  for (const k of Object.keys(P)) if (LATCH_OWN.includes(k)) e.push('params.' + k + ': a latch has a ' + k + ' of its own, name it another way');
+  if (t.presets != null) e.push(...typePresetErrors(t));
+  if (t.body && t.body.shape != null && !['hook', 'disc'].includes(t.body.shape)) e.push('body.shape: hook or disc');
+  if (t.body && t.body.hangs != null && !(t.body.hangs >= 0 && t.body.hangs <= 1)) e.push('body.hangs: how far below its middle a load hangs [m]');
+  if (typeof t.model !== 'string' || t.model.length > 20000 || !/\bfunction\s+model\s*\(/.test(t.model)) e.push('model: rn code, function model(st, p, params, dt), up to 20000 characters');
+  else if (typeof rnCompileAll === 'function' && !e.length) { const m = latchModel(t); if (m.error) e.push('model: ' + m.error); }
+  return e;
+}
+// What hangs from it pulls with [N]: rigid parts by their weight as the drone accelerates, a cable payload by its cable
+function latchLoad(l, st) {
+  if (st.rev !== cargo.rev) { st.rev = cargo.rev; st.under = liveUnder(l); }
+  if (!st.under.length) return 0;
+  const a = Math.hypot(S.acc[0], S.acc[1], S.acc[2] + G); return st.under.reduce((F, c) => F + ((c.type === 'hang' && pend.get(c.id) || {}).Tn ?? (c.mass || 0) * a), 0);
+}
+// One step of it, into st.out, or null if its model failed (it stays as it was)
+function latchRun(l, st, dt) {
+  const T = latchTypeOf(l), m = latchModel(T), out = st.out || (st.out = {}); if (m.error) return deviceSays(st, 'Latch', l.name, m.error);
+  const A = deviceArena(st, m), at = m.at; A[at.t] = S.t; A[at.start] = l.closed ? 1 : 0; A[at.cmd] = st.drive ?? A[at.start]; A[at.on] = cargo.power ? 1 : 0; A[at.volts] = servoV(); A[at.load] = latchLoad(l, st); A[m.dt] = dt;
+  for (let i = 0; i < m.names.length; i++) A[m.set + i] = latchSetting(l, m.names[i], T);
+  return deviceSays(st, 'Latch', l.name, modelRun(m, st, out));
+}
+// A part gets a latch of another type: what it was set to for the one before goes
+function latchSwap(l, id) {
+  const was = latchTypeOf(l), T = TYPES.latches[id]; if (!T || T === was) return;
+  for (const k of [...Object.keys(was.params), 'body', 'sense']) delete l[k];
+  if (id === 'hook') delete l.ltype; else l.ltype = id; l.mass = T.mass;
+}
 // How far a part's top sits above its own position, so it hangs under a hook rather than through it.
 function topOf(c) {
   if (c.model) return Math.max(...partBoxes(c).flatMap(b => boxCorners([0, 0, 0], partBoxSize(b), massRot(c)).map(p => add(m3v(massRot(c), partBoxCenter(b)), p)[2])));
@@ -35,7 +82,7 @@ let cargo = {
   off: new Set(),        // design parts not on the drone now
   extra: [],             // parts picked up: copies with their own ids, attached to a latch
   loose: [],             // loose bodies in the world
-  lat: new Map(),        // latch id -> { pos: 0 open … 1 closed, drive: where it's going (1 closed, 0 open, null: it stays), holds }
+  lat: new Map(),        // latch id -> { pos: 0 open … 1 closed, drive: what it's told (1 close, 0 open, null: nothing yet), holds, moves }, its model's memory
   rev: 0,                // counts changes to what's on board (the view rebuilds the drone)
   power: true,
   log: [],
@@ -43,27 +90,30 @@ let cargo = {
 };
 const liveComps = () => cargo.off.size || cargo.extra.length ? cfg.comps.filter(c => !cargo.off.has(c.id)).concat(cargo.extra) : cfg.comps;
 const onBoard = c => !cargo.off.has(c.id);
-const latchState = l => { let st = cargo.lat.get(l.id); if (!st) cargo.lat.set(l.id, st = { pos: l.closed ? 1 : 0, drive: null, holds: true }); return st; };   // (one added since the reset: as the design has it)
+const latchFresh = l => ({ pos: l.closed ? 1 : 0, drive: null, holds: !!l.closed, grabs: !!l.closed, moves: false });
+const latchState = l => { let st = cargo.lat.get(l.id); if (!st) cargo.lat.set(l.id, st = latchFresh(l)); return st; };   // (one added since the reset: as the design has it)
 const liveMotors = () => liveComps().filter(c => c.type === 'motor' && !c.cargo);   // (a motor picked up isn't wired to anything)
 const liveJoints = () => liveComps().filter(c => c.type === 'joint');
 const liveUnder = a => liveComps().filter(c => c !== a && isUnder(c, a));
 const isBattery = c => c.type === 'mass' && !!c.battery;
 // The power map, built at reset and whenever parts come off (a battery that fell off powers nothing): which source each
-// consumer is on (hardware.js), each source's specs, the main pack (the Battery settings: S.batt), and what each board
-// draws from its source through its supply [W].
+// consumer is on (hardware.js), each source's specs, the main pack (the Battery settings: S.batt), what each board draws at
+// 5 V [W], and the converters between: { T, set, src, w: what is asked of it [W], on: what it feeds }, by key (health.js
+// converterStep). A board with none (via: null) is straight on its source.
 function buildPowerMap() {
   const C = computers(), comps = cfg.comps.filter(onBoard), main = mainPack(C, comps), core = C.boards.find(b => b.tasks.includes('core'));
   syncMainPack(C, cfg.comps);
   const srcs = new Map(), at = key => { const s = consumerSource(C, comps, key); if (!s) return null; if (!srcs.has(s.id)) srcs.set(s.id, { src: s, spec: sourceSpec(C, s, comps) }); return s.id; };
-  const m = { main: main && batteryWired(C, main) ? main.id : null, motor: new Map(), board: new Map(), part: new Map(), srcs, core: null, servos: null };
+  const m = { main: main && batteryWired(C, main) ? main.id : null, motor: new Map(), board: new Map(), part: new Map(), convs: new Map(), srcs, core: null, servos: null };
   for (const c of comps.filter(c => c.type === 'motor' || (c.type === 'joint' && !jointOnServoRail(c)))) m.motor.set(c.id, at('motor:' + c.id));
   for (const b of C.boards) {
-    const S = boardSupplyOf(C, b, comps), id = at('board:' + b.id), P = S.spec;
-    const eff = ['direct', 'direct5', 'usb'].includes(S.kind) ? 1 : P.vmax < 5 ? POWER_SUPPLIES.boost5.eff : P.vmin > 5.5 ? POWER_SUPPLIES.reg5.eff : 1;
-    m.board.set(b.id, { src: id, w: boardWatts(C, b) / eff, name: b.name });
+    const F = boardFeed(C, b, comps), src = at('board:' + b.id), w = boardWatts(C, b), via = supplyKey(F) || null;
+    m.board.set(b.id, { src, w, via, name: b.name }); if (!via) continue;
+    const x = m.convs.get(via); if (x) { x.w += w; x.on.push(b.name); } else m.convs.set(via, { T: F.T, set: F.set, src, w, on: [b.name] });
   }
   for (const c of comps.filter(c => c.type === 'mass' && !c.battery && c.deviceW > 0)) m.part.set(c.id, at('part:' + c.id));
-  m.servos = at('servos'); m.core = core ? (m.board.get(core.id) || {}).src ?? null : m.main;
+  m.servos = at('servos'); m.core = core ? (m.board.get(core.id) || {}).src ?? null : m.main; m.coreVia = core ? m.board.get(core.id).via : null;
+  if (comps.some(c => c.type === 'latch' || c.type === 'joint' && jointOnServoRail(c))) m.convs.set('servos', { ...servoBec(battCfg()), src: m.servos, w: 0, on: [], rail: true });
   if (m.main != null && !srcs.has(m.main)) srcs.set(m.main, { src: { id: main.id, kind: 'battery', name: main.name, part: main }, spec: sourceSpec(C, { kind: 'battery', part: main }, comps) });
   m.gauges = sourceGauges(C, comps, m.main, battCfg().gauge);
   for (const g of m.gauges) for (const { id } of g.reads) if (id != null && !srcs.has(id)) { const s = powerSources(C, comps).find(s => s.id === id); if (s) srcs.set(id, { src: s, spec: sourceSpec(C, s, comps) }); }   // (one that is read, with nothing on it)
@@ -71,12 +121,13 @@ function buildPowerMap() {
 }
 // A source that has run flat, been cut or shut off (an overloaded USB port): what's on it has no power.
 const sourceDown = id => { if (id == null) return true; const st = S.packs && S.packs.get(id); return !!(st && (st.flat || st.cut)); };
-// Powered: the flight controller's board has a source, and it hasn't run flat, been cut or shut off. (A motor whose
-// source is gone only stops that motor.)
+const converterDown = key => !!(key && S.convs && (S.convs.get(key) || {}).cut);
+// Powered: the flight controller's board has a source, and neither that nor its converter has run flat, been cut or shut off.
+// (A motor whose source is gone only stops that motor.)
 function designPowered() {
   const m = cargo.pmap; if (!m) return false;
   if (!m.srcs.size) return false;
-  return !sourceDown(m.core);
+  return !sourceDown(m.core) && !converterDown(m.coreVia);
 }
 // Why there's no power, in a few words (null when there is).
 function powerWhy() {
@@ -90,6 +141,7 @@ function powerWhy() {
   const src = m && m.srcs.get(m.core), st = S.packs && S.packs.get(m.core);
   if (src && st && st.cut) return src.src.name + (src.src.kind === 'battery' ? ' cut out' : ' shut off') + ', so ' + fc + ' is off';
   if (src && st && st.flat) return src.src.name + ' is flat, so ' + fc + ' is off';
+  if (m && converterDown(m.coreVia)) return converterName(m.convs.get(m.coreVia)) + ' shut off, so ' + fc + ' is off';
   return 'the battery is off the drone';
 }
 function cargoLog(msg, tone = 'info') { cargo.log.unshift({ t: S.t, msg, tone }); if (cargo.log.length > 10) cargo.log.pop(); }
@@ -150,7 +202,7 @@ function spawnItems() {
 /* ───────── reset ───────── */
 function cargoReset() {
   cargo.off.clear(); cargo.extra = []; cargo.loose = []; cargo.lat.clear(); cargo.log = []; cargo.rev++; cargo.powerT = null;
-  for (const l of latches()) cargo.lat.set(l.id, { pos: l.closed ? 1 : 0, drive: null, holds: true });
+  for (const l of latches()) cargo.lat.set(l.id, latchFresh(l));
   cargo.pmap = buildPowerMap(); cargo.power = designPowered();
   if (latches().length) spawnItems();   // (only for an airframe that could pick them up: the others' world stays as it was)
 }
@@ -167,7 +219,7 @@ function cargoChanged() {
 /* ───────── letting go ───────── */
 function cargoRelease(l) {
   const under = liveUnder(l); if (!under.length) return 0;
-  const R = qmat(S.q), P = poseOf(l), hookB = add(P.p, m3v(P.R, LATCH_HOOK)), Rw = m3m(R, P.R);
+  const R = qmat(S.q), P = poseOf(l), hookB = add(P.p, m3v(P.R, latchHook(l))), Rw = m3m(R, P.R);
   const vAt = rb => add(S.v, m3v(R, crs(S.w, rb))), wW = m3v(R, S.w);
   const hookRest = hookOf(l), ids = new Map();
   for (const c of under) ids.set(c.id, uid++);
@@ -194,7 +246,7 @@ function cargoRelease(l) {
     pend.delete(c.id);
     const st = c.type === 'motor' && act.get(c.id); if (st) Object.assign(st, { Omega: 0, T: 0, i: 0 });   // (its spin no longer shakes the frame)
   }
-  cargoLog(`${l.name} opened: ${dropped.join(', ')} fell away.`, 'warn');
+  cargoLog(`${l.name} let go: ${dropped.join(', ')} fell away.`, 'warn');
   cargoChanged();
   return under.length;
 }
@@ -203,13 +255,13 @@ function cargoRelease(l) {
 // The loose body nearest a latch's hook, and how far its grab point is (a cable payload: from the ball's surface).
 function cargoNearest(l) {
   if (!onBoard(l)) return null;
-  const R = qmat(S.q), P = poseOf(l), hook = add(S.p, m3v(R, add(P.p, m3v(P.R, LATCH_HOOK))));
+  const R = qmat(S.q), P = poseOf(l), hook = add(S.p, m3v(R, add(P.p, m3v(P.R, latchHook(l)))));
   let best = null;
   for (const L of cargo.loose) {
     const d = Math.max(0, nrm(sub(looseGrab(L), hook)) - (L.kind === 'hang' ? payloadRad(L.parts[0]) : 0));
     if (!best || d < best.d) best = { L, d, hook };
   }
-  if (best) best.ok = best.d <= (l.reach ?? 0.08);
+  if (best) best.ok = best.d <= latchSetting(l, 'reach');
   return best;
 }
 function cargoGrab(l) {
@@ -222,21 +274,19 @@ function cargoGrab(l) {
   cargo.loose = cargo.loose.filter(x => x !== L);
   cargoChanged();
   if (L.kind === 'hang') { const k = L.parts[0], st = pend.get(k.id); if (st) { st.p = L.p.slice(); st.v = L.v.slice(); } }
-  cargoLog(`${l.name} closed on ${L.name} (${(L.m * 1000).toFixed(0)} g).`, 'good');
+  cargoLog(`${l.name} took ${L.name} (${(L.m * 1000).toFixed(0)} g).`, 'good');
   return true;
 }
 
 /* ───────── each physics step ───────── */
-// A latch follows what its board drives, at its own speed (travel: open to closed). Half open, what it holds falls;
-// fully closed, it holds whatever is within its reach then.
+// Each latch does what its code says. (A part hanging from one that is open at take-off stays until it has closed and opened.)
 function cargoStep(dt) {
   for (const l of latches()) {
     const st = latchState(l); if (!onBoard(l)) continue;
-    if (st.drive == null) continue;
-    const was = st.pos, k = dt / Math.max(0.01, l.travel ?? 0.15);
-    st.pos = clamp(st.pos + clamp(st.drive - st.pos, -k, k), 0, 1);
-    if (was >= 0.5 && st.pos < 0.5) { st.holds = false; cargoRelease(l); }
-    if (st.pos >= 0.999 && !st.holds) { st.holds = true; if (!cargoGrab(l) && was < 0.999) cargoLog(`${l.name} closed with nothing in reach.`); }
+    const on = latchRun(l, st, dt); if (!on) { st.moves = false; continue; }
+    const was = st.pos, held = st.holds, took = st.grabs; st.pos = clamp(on.pos, 0, 1); st.moves = Math.abs(st.pos - was) > 1e-6; st.holds = on.holds > 0.5; st.grabs = on.grabs > 0.5;
+    if (held && !st.holds) cargoRelease(l);
+    else if (st.grabs && !st.under.length && !cargoGrab(l) && !took) cargoLog(`${l.name}: nothing in reach.`);
   }
   for (const L of cargo.loose) looseStep(L, dt);
 }
@@ -245,7 +295,7 @@ function latchSet(i, how) {
   const l = latches()[i], st = l && latchState(l);
   if (!l || !onBoard(l)) return 'it came off the drone';
   if (!cargo.power) return 'no power';
-  st.drive = how === 2 ? ((st.drive ?? st.pos) >= 0.5 ? 0 : 1) : how; return '';
+  st.drive = how === 2 ? ((st.drive ?? st.pos) >= 0.5 ? 0 : 1) : how; st.moves = Math.abs(st.drive - st.pos) > 0.001; return '';
 }
 
 // A loose thing at rest is solid to the drone and to other falling things, as a box round it (the drone can stand on

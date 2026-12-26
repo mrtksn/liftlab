@@ -1,8 +1,22 @@
-# Board and sensor types
+# Device types
 
-What a computer or a sensor *is* lives in data, not in code. LiftLab's own boards and sensors are definitions in
-`defaults/types/`, written exactly like the ones you make. The code (js/types.js) reads them and builds the tables the
-rest of LiftLab uses.
+What a device is and what it does live in its definition: a board, a sensor, a motor, a latch, a battery, a power monitor,
+a 5 V converter, a radio. Its behaviour is code in the definition, in rn, the flight programs' language. LiftLab's own are
+definitions in `defaults/types/`, written exactly like the ones you make.
+
+LiftLab itself has nothing of a device's behaviour. The simulator tells the device's code what is true where it is, and uses
+what comes back; the ESP32's firmware has only the general parts (pulses, bridges, buses, encoders) and runs the drivers that
+come with the program.
+
+| Device | Its code | Runs |
+|---|---|---|
+| [sensor](#sensor-definition) | `model`; its chips' `code` (the driver) and `chip` | at its sample rate |
+| [motor](#motors) | `model`; on a bus also `driver` and `chip` | every step of the physics, 2000 a second |
+| [latch](#latches) | `model` | every step of the physics |
+| [battery, supply, converter](#power) | `model` | every step of the physics |
+| [power monitor](#power-monitors) | `model`; its chips' `code` and `chip` | as often as it reads |
+| [radio](#radios) | `model` | whenever LiftLab plans |
+| [board](#board-definition) | its firmware, the same C as on the real one | at its loop rate |
 
 ## Where types come from
 
@@ -10,7 +24,7 @@ Types come in three layers. A later layer adds to the earlier ones, but never re
 
 | Layer | Where it is kept | Who makes it |
 |---|---|---|
-| built-in | `defaults/types/{boards,sensors}/<id>.json`, packed into `js/defaults-data.js` | LiftLab |
+| built-in | `defaults/types/{boards,sensors,motors,latches,power,radios}/<id>.json`, packed into `js/defaults-data.js` | LiftLab |
 | library | this browser's storage (`liftlab-type-library`) | you, in **Computers → Library…** |
 | design | inside the design, at `computers.types` | a design you opened (a file or a shared link) |
 
@@ -19,19 +33,21 @@ type comes back as a *design* type, and the library dialog offers **Save to libr
 type with the same id, yours is used. Removing a type from the library while the open design uses it keeps a copy
 with the design.
 
-A sensor part saves its type's id in `stype`. Built-in types have no `stype`: their id is their `kind`.
+A sensor part saves its type's id in `stype` (built-in types have none: their id is their `kind`), a joint in `mtype`, a
+latch in `ltype`, a battery or a supply in its `type`, a link in `kind`.
 
-## Device library
+## Library
 
-**Computers → Library…** opens it: jobs ([jobs.md](jobs.md)), computers, sensors and setups, one kind at a time, and
-**Find** looks through all of them. To put one in the design: **Architecture → + Add**. The actions are:
+**Computers → Library…** opens it: jobs ([jobs.md](jobs.md)), computers, sensors, motors, latches, power, radios and setups,
+one kind at a time, and **Find** looks through all of them. To put one in the design: **Architecture → + Add**. A part's own
+settings have **Edit its type…**: it opens the type (a built-in one as your copy) and the part then uses it. In the library:
 
 - **Clicking a row** opens its type to edit. Yours open as they are; a built-in one opens as your own copy of it
   ("IMU (mine)"), and the built-in stays as it is.
 - **Duplicate** (your own types) makes a copy to change apart; **Remove** takes one out of the library.
-- **+ New sensor**, **+ New computer** start a type from a blank start. A new sensor has one output (`value`), a model that only
-  adds noise and a driver in code to fill in. A new board starts as an ESP32 to change. Saved, it is marked in the
-  list, ready to add.
+- **+ New sensor**, **+ New motor** … start a type of your own. A new sensor has one output (`value`), a model that only
+  adds noise and a driver in code to fill in. The others start from one of LiftLab's. Saved, it is marked in the list, ready
+  to add.
 
 A sensor's **Detailed settings…** (Computers) has a **Drivers** section: every driver its type has, the one in use,
 **Use** to switch, the code of a driver in code, and **+ New driver** or **Edit**. For a built-in type these make a
@@ -42,9 +58,32 @@ The editor holds what you change often:
 - **Sensors:** name, tag, what it measures, mass, size, and its settings. For each setting you choose the label, the
   default, the range, and whether it shows on the card (*In view*).
 - **Boards:** name, loop rate, draw, mass, size and colour. A microcontroller also has its output, motor, servo, ADC
-  and I²C pins; a Linux computer has its GPIO, camera connector and Bluetooth.
+  and I²C pins; a Linux computer has its GPIO, camera connector and Bluetooth. Its headers: the pins of each row, in order.
+- **Motors, latches, power, radios:** what they are, their settings, the models they come in, and their code.
 
-The whole definition is editable below that, as JSON.
+The code is checked as you type, and the problem is said with its line. The whole definition is editable below that, as JSON.
+
+## What every definition has
+
+- `id` holds lowercase letters, digits and `-`, starts with a letter, and is at most 32 characters. `label` is its name, `tag`
+  a short word for its row, `note` a line about it.
+- `params` are its settings, with their values at first. Its code reads them as `params.<name>`; a switch is 0 or 1.
+- `fields` are its card's settings. Each field is one of these:
+  - a slider: `path` names one of `params`, with `min`, `max`, `step`, unit `u`, decimals `dp`, and display scale `k`
+    (`"hard": true`: a number typed is held to `hmin`…`hmax` too, or to `min`…`max`; without it any may be typed);
+  - a choice: `choices: [[value, label], …]`;
+  - a switch: `check: "label"`.
+
+  A field with `"core": true` stays on the card. The others are under **Detailed settings…**.
+- `presets` are the models or sizes it comes in: `{ "label": "Model", "choices": { "rs01": { "label": "RS01, 36 V", "values": { … } } } }`.
+  `values` are for its `params`, and may have its `mass`; a motor's or a latch's may have a `body`.
+- `states` put a number its model returns as `state` into words: `{ "1": { "word": "too hot", "text": "too hot ({tmaxC} °C): …",
+  "tone": "bad" } }`. A name in braces is one of its settings, `{amps}` a source's current.
+
+**Its code** is rn, as a flight program's functions are ([fc-runtime.md](fc-runtime.md)): numbers, fixed arrays, lists, records,
+no strings, no recursion. `st` is its memory: a number there gets its first value before it is read
+(`if (st.at == null) st.at = 0;`). Numbers are 32-bit, as on the ESP32. Code that fails (a list read past its end, a result that
+isn't a number) makes the device do nothing: the Console says so once, with the line, and it starts again with a fresh memory.
 
 ## Sensor definition
 
@@ -63,17 +102,10 @@ The whole definition is editable below that, as JSON.
 }
 ```
 
-- `id` holds lowercase letters, digits and `-`, starts with a letter, and is at most 32 characters.
 - `kind` is what it measures: `imu`, `mag`, `baro`, `fix`, `flow`, `tof`, or `dev` (outputs of its own). A type
   without a `model` is simulated by LiftLab's for that quantity, driven by your `params` (Models, below).
 - `bus` is `i2c`, `serial`, `camera` or `none`.
 - `board` is the job whose board it wires to at first: `core` (the flight controller) or `nav` (the Pi).
-- `fields` are its card's settings. Each field is one of these:
-  - a slider: `path` names one of `params`, with `min`, `max`, `step`, unit `u`, decimals `dp`, and display scale `k`;
-  - a choice: `choices: [[value, label], …]`;
-  - a switch: `check: "label"`.
-
-  A field with `"core": true` stays on the card. The others are under **Detailed settings…**.
 - `drivers` are the chips it can be. For the built-in quantities, these are the chips the firmware reads natively.
   Addresses may be ranges written as `"8-119"`. A driver with `id: -1` is simulation only. A device of its own may
   have drivers in code instead (Drivers, below).
@@ -101,9 +133,10 @@ The whole definition is editable below that, as JSON.
 | `loopHz` | the flight program's loop rate (microcontrollers) |
 | `watts` | its typical draw at 5 V while running; the Power settings take a board's own figure instead |
 | `depthTime` | Linux computers: how long one picture's depth takes [s]. A computer makes the map only if that is within the job's `react` (1 s); without it, it is too slow for that |
-| `firmware` | microcontrollers: `chip` (`esp32`, `esp32s3` or `esp32c3`, the chips LiftLab has firmware for), `chipName`, `imageId`, `boot`, `outputs`, `linkUart`, `usb` (`own`: the USB socket is the chip's own, so UART0's pins are free while it is plugged in; without it, a USB-to-UART chip shares them) |
+| `firmware` | microcontrollers: `chip` (`esp32`, `esp32s3` or `esp32c3`, the chips LiftLab has firmware for), `chipName`, `imageId`, `boot`, `outputs`, `encoders` (how many it counts), `can` (it has a CAN controller), `linkUart`, `usb` (`own`: the USB socket is the chip's own, so UART0's pins are free while it is plugged in; without it, a USB-to-UART chip shares them) |
 | `pins` | microcontrollers: `out`, `inOnly`, `adc`, `i2c` [SDA, SCL], `motors` and `servos` (in order), `uart0` [TX, RX] |
 | `linux` | Linux computers: `gpio`, `i2c`, `uart` {port, tx, rx}, `spi`, `camera: "csi"`, `bluetooth` |
+| `headers` | the pins on its edges, for the drawings and the 3D bench: `{ "<id>": { "label", "layout": "sides", "top", "hold", "cols": [[left…], [right…]] } }`, each pin `"D15=15"` (its name, its GPIO) or a rail (`"3V3"`). A board may name another's: `"headers": "pizero"` |
 | `body` | `size` [m], `mass` [kg], `color`; `fixedSize`, `zeroCamera` for the Pi Zero's shape; `bareChip` for a board with the chip itself on it, no module |
 | `groundOnly` | a computer on the ground only (the Mac) |
 
@@ -120,8 +153,7 @@ firmware to it, once per family.
 
 ## Models
 
-How a sensor behaves in the simulator is its type's model: code in rn (the flight programs' language), LiftLab's own
-sensors included. The simulator says what is true where the sensor is; the model makes a reading of it, at the sensor's
+How a sensor behaves in the simulator is its type's model, LiftLab's own sensors included. The simulator says what is true where the sensor is; the model makes a reading of it, at the sensor's
 sample rate, and the reading arrives after its delay:
 
 ```js
@@ -183,7 +215,7 @@ The shipped humidity sensor is one. Its card shows what it reads now, or why it 
 
 On the flight controller, `tick` reads a device as `s.dev.<its name>`: the part's name in camelCase, so "Humidity
 sensor 1" is `s.dev.humiditySensor1`. It is null until the device has a reading. The flight controller's devices go in
-the part order and give at most 31 numbers in all: one for each device, plus its outputs. A program that doesn't read
+the part order, then the joints whose motors say something, and give at most 95 numbers in all: one for each device, plus its outputs (31 on firmware from before wiring version 22). A program that doesn't read
 `s.dev` compiles as before, and runs on older firmware. A device whose driver is simulation only reads null on the
 drone; one with a driver in code reads its chip ("Drivers").
 
@@ -252,6 +284,165 @@ starts one for a device, with a chip from its outputs.
 a formula of `x`, `y`, `z` (m) and `t` (s), such as `50 + 10 * Math.sin(t / 60)`. A sensor reads one where it is by
 listing `field:<name>` in its probes. A field the map doesn't have reads 0, and the sensor's card says so. Fields
 are the map's: they are kept with it, in map files and in recordings. A new map has `humidity` at 50 %.
+
+## Motors
+
+A motor turns a propeller (`"drives": "prop"`) or a joint of a robot (`"joint"`: an arm's, a leg's, a wheel's).
+
+```json
+{
+ "id": "gearmotor", "label": "Gear motor", "tag": "Gear", "word": "motor", "short": "H-bridge",
+ "drives": "joint", "signal": "bridge",
+ "command": { "unit": "duty", "lo": "-maxDuty", "hi": "maxDuty", "zero": 0, "turns": "free" },
+ "stops": ["zero", "off"], "encoder": "counts", "amps": "stallAmps",
+ "mass": 0.031, "body": { "size": [0.07, 0.022, 0.018], "shaft": 0.024 },
+ "params": { "volts": 6, "rate": 1500, "torque": 0.078, "stallAmps": 1.5, … },
+ "drivers": { "drv8833": { "label": "DRV8833", "inputs": "in-in", "values": { "driverR": 0.36 }, "amps": 1.5, "supply": [2.7, 10.8] }, … },
+ "model": "function model(st, p, params, dt) { … }"
+}
+```
+
+| Field | What it is |
+|---|---|
+| `signal` | what its wire carries: `pulse` (µs), `pwm` (a duty, one way), `bridge` (a duty, both ways), or a bus: `serial`, `can` |
+| `command` | what it is told: `unit` (`µs`, `duty`, `rad`, `rad/s`, `N·m`), its limits `lo` and `hi` and its `zero` (numbers, or a setting's name), `turns` (`range`: between two ends, or `free`). A list of them: its setting `by` says which |
+| `stops` | what it can do when its program or its board stops: `zero` (its middle, or standing still), `hold` (the last angle), `off` (lets go). The first unless its card says another |
+| `encoder` | the setting with its encoder's counts a turn (0: none fitted); not for a motor on a bus, which says its angle itself |
+| `amps` | the setting with the most current it takes, checked against its driver chip |
+| `drivers` | the chips a `bridge` motor may be on, below |
+| `sensors` | what may be built into a propeller's motor: `{ "tsens": { "label", "rate", "gives": ["temp"], "model" } }`. Its part has one by a setting of that name |
+| `body` | a joint's: `size` [m] along what it carries, across, along its shaft; `shaft`, how far that is from its middle; `round` |
+
+**Its model** runs every step of the physics:
+
+```js
+function model(st, p, params, dt) { … return { torque, watts, amps, heat, damp, friction, drive, state }; }
+```
+
+- `p.cmd` is what its wire carries now, `p.on` 0 while it is let go. A motor on a bus has `p.goal` instead: what its driver told it.
+- `p.angle`, `p.speed`: its shaft's [rad, rad/s]. `p.volts` at its supply (0: none), `p.temp` of its windings [°C], `p.t`.
+- `torque` on its shaft [N·m] and `watts` from its supply are what it must return. The rest may be left out: `amps` in its
+  windings and the `heat` lost there [W]; `damp`, how much its torque falls as it turns faster [N·m·s/rad]; `friction`, what
+  holds it either way [N·m]; `drive`, how hard it is driven, −1…1; `pitch`, of a propeller whose blades turn; `state`.
+
+LiftLab does what is the same for every motor: it turns the shaft against its load, stops it at its ends, warms it up and cools
+it, drains the pack, shakes the frame, delays the command (`lag`), sits it a little off (`offset`) and breaks it when told to.
+
+A setting left open (`null`) is worked out: a propeller motor's from its thrust and its prop, `inertia`, `heatCapacity` and
+`cooling` of a joint's from its torque and its weight.
+
+### Driver chips
+
+A `bridge` motor's `drivers` are the chips it may be on; its wiring says which. A chip has:
+
+- `inputs`: `in-in` (IN1, IN2, both PWM: DRV8833, L9110S), `pwm-in-in` (PWM, IN1, IN2: TB6612, L298N), `pwm-dir` (PWM and a
+  direction), `pwm` (a MOSFET: one way);
+- `values`: the settings it changes (its resistance, its voltage drop); `only`: those it leaves no choice of;
+- `letsGo: false`: with all its inputs low it brakes, so it can't let the motor go;
+- `amps`, `supply` [least, most volts]: what it takes. LiftLab says when the motor or its pack is past them;
+- `pwmHz`: the fastest it switches. The board's PWM keeps to it.
+
+### Motors on a bus
+
+A motor with a controller of its own has two more pieces of code. `feedback` names what it says of itself, `goal` the numbers its
+controller keeps for the model, `baud` how fast its bus runs at first; `params.busId` is its number there.
+
+`driver(st, u, params, dt)` runs on the board, `params.busHz` times a second. `u` is what the program asks for now, in its
+command's unit (`null`: let go). It returns the `feedback` [at most 11 numbers], or `null` when the motor didn't answer. It has:
+
+| | |
+|---|---|
+| `serialWrite(bytes)`, `serialRead(n, ms)` | up to 64 bytes out, up to `n` back within `ms` |
+| `canWrite(id, bytes)`, `canWriteExt(top, id, bytes)` | a frame with an 11-bit id, or a 29-bit one: its upper 13 bits `top`, its lower 16 `id` |
+| `canRead(ms)` | the next frame, `{ id, top, n, data }`, or `null` (`top` −1: an 11-bit id) |
+| `crc16(bytes, poly, start, reflected)` | a checksum |
+
+`chip(st, v, params, x)` is its controller in the simulator, as the bus sees it. `v` is what was sent, `x` how its shaft really
+is (`angle`, `speed`, `torque`, `volts`, `temp`, `t`). It returns its `reply`, and its `goal` when that changed. So a flight
+program in the simulator goes through the same driver, the same packets and the same waits as on the robot. Two motors with one
+id spoil each other's answers there too.
+
+### What the program knows of them
+
+A joint whose motor says something is in `s.dev` by its name, after the sensors: an encoder's `angle` [rad, since the start] and
+`speed`, a bus motor's `feedback`. So `s.dev.leftWheel.speed`. Without an answer it is null.
+
+### On the ESP32
+
+The firmware has pulses, MOSFET and bridge outputs, encoder counting, and the two buses. Which motor is which comes with the
+wiring ([hardware-wiring.md](hardware-wiring.md)), and a bus motor's driver with the flight program, in the same upload.
+They run in a task of their own (runner/fc/mot_core.c), so a slow motor doesn't hold up the program.
+
+When the program stops, each motor does what its `stops` says. If the board itself dies, its pulses and bridges go quiet, but **a
+motor with a controller of its own goes on with what it was told last**, unless it has a timeout of its own and that is set.
+
+**Shipped:** ESC and brushless motor, brushed motor on a MOSFET; servo, continuous servo, gear motor (eight driver chips by
+name, or another), Feetech STS3215, Dynamixel X, Damiao, RobStride. tools/test_motor_laws.js, test_motor_drivers.js and
+test_robot_motors.cjs run them in the simulator, tools/test_mot_core.c their drivers in the firmware's own code. None has been
+tried on a real joint motor yet.
+
+## Power
+
+`kind` says which: a `battery` on the airframe, a `supply` off the drone (a USB port, a bench supply), a `converter` that makes a
+board's or the servos' 5 V, a `monitor` that reads a source.
+
+```js
+function model(st, p, params, dt) { … return { volts, drain, heat, wear, state }; }
+```
+
+- `p.amps` is what is drawn from it, `p.t` the time. A battery also gets its `charge` (0…1), `temp` [°C], `cells` that still
+  work, and `fade`, the share of its capacity it has lost for good.
+- It returns its `volts`; a battery also `drain`, how fast its charge falls [1/s], and may return `heat` [W] and `wear` [1/s].
+- A `state` with `"off": true` shuts it off: what it feeds goes dark. A battery may have `sensors` built in, as a motor.
+
+A battery needs `params.cells`, `capacity` [Ah], `startSoc`, `maxA` (`null`: its cells' `rating`) and `tmaxC`, and a `cell`:
+`{ "full", "rated", "ref", "low", "flat" }` [V], `mass` [kg for each Ah] and `leads` [kg]. A supply needs `volts` and `maxA`.
+
+**Converters** take `least` to `most` volts and give `volts`. Theirs is asked for `p.amps` at the `p.volts` of its source, and
+returns the `amps` it draws from that source. In its `states`, `{amps}` is what it gives. Pick one where a board or the servos get
+their 5 V. A board on another board's 5 V pin draws through that board's converter.
+
+### Power monitors
+
+What the drone reads a source's volts and amps with. `bus` is `i2c` (a chip), `adc` (an analog pin) or `none`; `measures` is
+`volts`, `amps` or both; `channels` how many sources it reads; `shuntV` the most it reads across its shunt, `maxV` the most it takes.
+Its model runs `params.rate` times a second for each channel: `p.volts` and `p.amps` are the source's, and it returns what it
+measures of them. An `i2c` one has `drivers`, as a sensor has: the firmware's own (`ina`), or one in code, which reads the chip
+through `i2cRead` and `i2cWrite` and comes with the program.
+
+**Shipped:** LiPo, USB port, bench supply; 5 V boost converter, 5 V regulator (BEC); INA3221, INA219, INA226, a voltage divider,
+and a plain gauge for a design that doesn't say how it measures its pack.
+
+## Latches
+
+What holds a load and lets it go: a hook, a gripper, a magnet.
+
+```js
+function model(st, p, params, dt) { … return { pos, holds, grabs, watts }; }
+```
+
+- `p.start` is how it is at take-off (0 open, 1 closed), `p.cmd` what it is told now, `p.on` 1 while its board drives it,
+  `p.volts` the servos' rail, `p.load` what hangs from it pulls with [N].
+- `pos`: 0 open … 1 closed, as it is drawn. `holds`: 1 while what hangs from it stays; when it goes to 0, that falls.
+- `grabs`: 1 when it takes what is within its `params.reach` [m]. `watts`: what it draws.
+
+`body` is its shape: `shape` (`hook`: a jaw that swings; `disc`: a face that lights), `size`, and `hangs`, how far under its middle a
+load hangs. **Shipped:** servo hook, electromagnet (three real ones). On the real drone nothing drives a latch yet.
+
+## Radios
+
+A link between the ground and the drone's Pi ([drone-link.md](drone-link.md)).
+
+```js
+function model(p, params) { … return { room, late }; }
+```
+
+- `room`: the bytes a second it has for data. `late`: how late a message of `p.bytes` comes, one way [s].
+- `carrier`: how the link program talks to it: `wifi`, `elrs`, `espnow`, `ble`, `serial`, `nrf24` or `mqtt`. That is C in
+  runner/link, so a radio of another kind needs its carrier there first. Its settings the link program is told keep their names.
+- `ends`: what is at the drone's end and at the ground's (not for Wi-Fi and MQTT). `wire`: how it is wired.
+
+The link program at both ends keeps to the `room` the code says. One link of a carrier is on at a time.
 
 ## Calibration
 

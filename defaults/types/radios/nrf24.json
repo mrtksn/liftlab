@@ -1,0 +1,52 @@
+{
+ "id": "nrf24",
+ "label": "nRF24L01 2.4 GHz",
+ "carrier": "nrf24",
+ "ends": [
+  "SPI device",
+  "Port (an ESP32 on USB, or a Pi's SPI)"
+ ],
+ "wire": "SPI · 3.3 V with a 10 µF capacitor at the module. On an ESP32 (SCK, MOSI, MISO, CSN, CE): GPIO 18, 23, 19, 5, 4; S3 12, 11, 13, 10, 9; C3 4, 6, 5, 7, 3",
+ "params": {
+  "kbps": 1000,
+  "late": 0.003
+ },
+ "fields": [
+  {
+   "id": "kbps",
+   "label": "Data rate",
+   "path": [
+    "kbps"
+   ],
+   "choices": [
+    [
+     250,
+     "250 kbit/s (furthest)"
+    ],
+    [
+     1000,
+     "1 Mbit/s"
+    ],
+    [
+     2000,
+     "2 Mbit/s"
+    ]
+   ],
+   "core": true
+  },
+  {
+   "id": "late",
+   "label": "Delay",
+   "path": [
+    "late"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "u": "ms",
+   "dp": 0,
+   "k": 1000
+  }
+ ],
+ "model": "// 32 bytes a packet and a wait for each answer: far less than its data rate\nfunction model(p, params) {\n  const room = params.kbps < 500 ? 3000 : params.kbps < 1500 ? 8000 : 12000;\n  return { room, late: params.late + p.bytes / room };\n}\n"
+}

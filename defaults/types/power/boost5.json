@@ -1,0 +1,30 @@
+{
+ "id": "boost5",
+ "label": "5 V boost converter",
+ "tag": "Boost",
+ "note": "Steps a source under 5 V up to a board's 5 V.",
+ "kind": "converter",
+ "params": {
+  "volts": 5,
+  "least": 1.3,
+  "most": 4.99,
+  "efficiency": 0.85
+ },
+ "fields": [
+  {
+   "id": "efficiency",
+   "label": "Efficiency",
+   "path": [
+    "efficiency"
+   ],
+   "min": 0.5,
+   "max": 1,
+   "step": 0.01,
+   "u": "%",
+   "dp": 0,
+   "k": 100,
+   "hard": true
+  }
+ ],
+ "model": "// What it gives, and what it loses doing so, comes from its source\nfunction model(st, p, params, dt) {\n  return { amps: params.volts * p.amps / (params.efficiency * Math.max(p.volts, 1)) };\n}\n"
+}

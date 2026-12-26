@@ -221,6 +221,7 @@ static dl_path_cfg path_of(carrier *c) {
       if (L->half == 2) { P.tx = role == DL_GROUND; P.rx = !P.tx; }
       if (L->half == 3) { P.tx = role == DL_AIR; P.rx = !P.tx; } }
   }
+  if (L->room > 0) P.rate = L->room;                            /* (its definition's: link_cfg.h #room=) */
   return P;
 }
 static int udp_open(carrier *c, const char *drone, int port) {

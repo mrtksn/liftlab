@@ -76,8 +76,8 @@ const AGENT_TOOLS = {
     params: obj({}),
     run: () => ({ frame_mass: cfg.frame.mass, frame_shape: frameShapeOf(), battery: battCfg(), parts: cfg.comps.map(partBrief),
       layouts: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, p.label])) }) },
-  get_part: { desc: 'Every field of one part (by id or name). A joint\'s motor, with all it can be set to: set_motor.', params: obj({ id: { type: ['integer', 'string'] } }, ['id']), run: a => partOf(a.id) },
-  set_part: { desc: 'Change fields of a part (any field get_part shows except id, type, parent; same kind of value). `pos` is [x,y,z] in body axes. Moving or turning a joint or rod carries what is on it. A motor\'s settings: set_motor. A rigid mass can carry a camera: camera {fov (horizontal °, 20–170), w, h (px), fps, tilt (° up, −90 straight down), pan (° left)}, looking along the part\'s +X; the view shows its picture (Settings → Onboard camera). Missing camera fields take their defaults; camera null removes it.',
+  get_part: { desc: 'Every field of one part (by id or name). A joint\'s motor, with all it can be set to: set_motor.', params: obj({ id: { type: ['integer', 'string'] } }, ['id']), run: a => { const c = partOf(a.id); return c.type === 'latch' ? { ...latchTypeOf(c).params, ltype: latchTypeId(c), ...(latchTypeOf(c).presets ? { model: typePresetOf(latchTypeOf(c), k => latchSetting(c, k)) } : {}), ...c } : c; } },
+  set_part: { desc: 'Change fields of a part (any field get_part shows except id, type, parent; same kind of value). `pos` is [x,y,z] in body axes. Moving or turning a joint or rod carries what is on it. A motor\'s settings: set_motor. A latch\'s kind: ltype (hook, magnet, or one of the user\'s own), its model if its kind has some, and its kind\'s settings. A rigid mass can carry a camera: camera {fov (horizontal °, 20–170), w, h (px), fps, tilt (° up, −90 straight down), pan (° left)}, looking along the part\'s +X; the view shows its picture (Settings → Onboard camera). Missing camera fields take their defaults; camera null removes it.',
     params: obj({ id: { type: ['integer', 'string'] }, fields: { type: 'object' } }, ['id', 'fields']),
     run: a => {
       const c = partOf(a.id), F = a.fields || {}, bad = [];
@@ -89,8 +89,10 @@ const AGENT_TOOLS = {
           if (!v || typeof v !== 'object' || Array.isArray(v) || Object.entries(v).some(([f, x]) => !(f in CAMERA_DEFAULTS) || (f === 'lens' ? !CAMERA_LENSES[x] : typeof x !== 'number' || !isFinite(x)))) { bad.push('camera: an object of numbers: fov, w, h, fps, tilt, pan (or null to remove)'); continue; }
           c.camera = { ...CAMERA_DEFAULTS, ...(c.camera || {}), ...v }; c.camera = cameraSpec(c); continue;
         }
-        if (!(k in c)) { bad.push(`${k}: no such field`); continue; }
-        const o = c[k];
+        if (c.type === 'latch' && k === 'ltype') { if (TYPES.latches[v]) latchSwap(c, v); else bad.push('ltype: one of ' + Object.keys(TYPES.latches).join(', ')); continue; }
+        if (c.type === 'latch' && k === 'model') { const L = Object.keys((latchTypeOf(c).presets || {}).choices || {}); if (L.includes(v)) motorPreset(c, v, latchTypeOf(c)); else bad.push('model: ' + (L.length ? 'one of ' + L.join(', ') : 'none for this kind')); continue; }
+        const own = c.type === 'latch' ? latchTypeOf(c).params[k] : undefined; if (!(k in c) && own === undefined) { bad.push(`${k}: no such field`); continue; }
+        const o = c[k] ?? own;
         if (Array.isArray(o) ? !(Array.isArray(v) && v.length === o.length && v.every(x => typeof x === typeof o[0] && (typeof x !== 'number' || isFinite(x)))) : typeof v !== typeof o || (typeof v === 'number' && !isFinite(v))) { bad.push(`${k}: expected ${Array.isArray(o) ? 'an array of ' + o.length : typeof o}`); continue; }
         c[k] = Array.isArray(v) ? v.slice() : v;
       }
