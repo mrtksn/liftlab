@@ -8,6 +8,13 @@ function hardwareNumber(label,value,change,min,max) {
   const inp=UI.input({type:'number','aria-label':label,value:String(value),min,max});
   inp.addEventListener('change',()=>{const v=Number(inp.value);if(Number.isFinite(v))change(v);});return hardwareField(label,inp);
 }
+// A setting of a type (one of its fields): a number to type, a switch or a choice
+function hardwareTypeField(name,id,f,v,set){
+  if(f.check){const i=UI.input({type:'checkbox',id});i.checked=!!v;i.addEventListener('change',()=>set(i.checked));return el('label',{class:'check',for:id},i,f.check);}
+  if(f.choices)return hardwareField(f.label,hardwareSelect(name+' '+f.label,id,f.choices,v,set));
+  const k=f.k||1,lo=f.hmin??f.min,hi=f.hmax??f.max,at=x=>+(x*k).toFixed(6);
+  return hardwareNumber(f.label+(f.u?' ('+f.u+')':''),at(v),x=>{x/=k;if(x>=lo&&x<=hi&&(!f.int||Number.isInteger(x)))set(x);},at(lo),at(hi));
+}
 const more=n=>{n.classList.add('more-f');return n;};   // (Detailed settings: ui-components.js MORE)
 function hardwareText(label,value,change){const inp=UI.input({type:'text','aria-label':label,value});inp.addEventListener('change',()=>change(inp.value.trim()));return hardwareField(label,inp);}
 // Another flow sensor, or its own program set otherwise: what Calibration measured of it no longer holds
@@ -22,7 +29,7 @@ function escConfigCard(C,b,editBoard){
   const type=hardwareField('ESC type',hardwareSelect('ESC type','hw-esc-type-'+b.id,[...Object.entries(ESC_PRESETS).map(([k,p])=>[k,p.label]),['custom','Custom']],key,v=>{if(ESC_PRESETS[v]){set(Object.fromEntries(ESC_FIELDS.map(f=>[f,ESC_PRESETS[v][f]])),'escType');}}));
   const num=(k,label,min,max)=>hardwareNumber(label.charAt(0).toUpperCase()+label.slice(1),bus[k],v=>set({[k]:v},k),min,max);
   const duty=us=>escDutyPct(us,bus.escHz).toFixed(1)+'%',cells=bus.escCellsMin===bus.escCellsMax?bus.escCellsMin+'S':bus.escCellsMin+'–'+bus.escCellsMax+'S';
-  const volts=(3.0*bus.escCellsMin).toFixed(1)+'–'+(4.2*bus.escCellsMax).toFixed(1)+' V',batt=typeof battCfg==='function'?battCfg().cells:null;
+  const volts=(ESC_CELL.flat*bus.escCellsMin).toFixed(1)+'–'+(ESC_CELL.full*bus.escCellsMax).toFixed(1)+' V',batt=typeof battCfg==='function'?escCells(powerSpec(battType(),battCfg())):null;
   const card=UI.card({class:'hw-device hw-esc'},el('div',{class:'hw-device-title'},el('b',{text:'ESC configuration'}),el('span',{class:'hw-kind',text:b.name})),
     el('p',{class:'hint',text:'Every motor on '+b.name+' with the PWM ESC driver gets this signal: one timer drives them all.'}),type,
     el('div',{class:'hw-fields'},num('escHz','signal frequency (Hz)',50,490),num('escStop','stop pulse (µs, 0: none)',0,2000),num('escMin','start pulse at zero throttle (µs)',800,2200),num('escMax','full-throttle pulse (µs)',800,2200),

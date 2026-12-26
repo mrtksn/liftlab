@@ -21,7 +21,7 @@ ctx.cardTextOut = line => {
 // The settings: what a robot's board says in two lines, now and after a reboot, beside the design's lines
 {
   const c2 = vm.createContext({ console, atob, window: { addEventListener() {} }, LAWS: {}, RN_TASK_FORMULAS: {}, Map, Set, $: () => null });
-  for (const f of ['math', 'defaults-data', 'types', 'rn-ops', 'rn-parse', 'rn-compile', 'rn-vm', 'rt-program', 'board-hardware', 'motor-models', 'motor-drivers', 'motor-wiring', 'hardware', 'driver-presets', 'boards', 'link', 'part-geometry', 'designs', 'software', 'board-pinouts', 'drone-compare']) vm.runInContext(fs.readFileSync('js/' + f + '.js', 'utf8'), c2, { filename: f });
+  for (const f of ['math', 'defaults-data', 'types', 'rn-ops', 'rn-parse', 'rn-compile', 'rn-vm', 'rt-program', 'board-hardware', 'motor-models', 'power-models', 'motor-drivers', 'motor-wiring', 'hardware', 'driver-presets', 'boards', 'link', 'part-geometry', 'designs', 'software', 'board-pinouts', 'drone-compare']) vm.runInContext(fs.readFileSync('js/' + f + '.js', 'utf8'), c2, { filename: f });
   const run = s => vm.runInContext(s, c2), plain = x => JSON.parse(JSON.stringify(x));
   run(`var D = { boards: [{ id: 1, kind: 'esp32', name: 'FC', tasks: ['core'] }], wiring: { parts: {}, boards: {} } }, cfg = { computers: D, comps: [{ id: 1, type: 'joint', name: 'Pan', pos: [0, 0, 0] }] };
     var joints = () => cfg.comps.filter(c => c.type === 'joint'); editWiring = f => f(D.wiring);`);

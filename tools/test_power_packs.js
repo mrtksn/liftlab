@@ -5,9 +5,9 @@
 // second pack's sense input (battery2=), the wiring list and the drawing.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},RN_TASK_FORMULAS:{},Map,Set});
-for(const file of ['defaults-data','types','board-hardware','motor-models','motor-drivers','motor-wiring','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
+for(const file of ['defaults-data','types','board-hardware','motor-models','power-models','motor-drivers','motor-wiring','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
 // the Battery settings: the main pack is 1S 1.8 Ah
-vm.runInContext('var battCfg=()=>({cells:1,capacity:1.8,rInt:0.05,maxA:36});this.api={PMON_CHIPS,powerMonitor,pmonIssues,pmonSetting,pmonChannelOf,hardwarePlan,hardwareSettings,sensedPack2,powerIssues,packFeeds,motorPack,mainPack,packSpec,boardPack,boardCells,boardSupply,boardSupplyOf,boardWatts,hardwareOverview,powerDiagramSvg,powerSources,powerConsumers,consumerSource,sourceSpec,POWER_PRESETS,lipoMass}',ctx);
+vm.runInContext('var battCfg=()=>({cells:1,capacity:1.8,rInt:0.05,maxA:36});this.api={PMON_CHIPS,powerMonitor,pmonIssues,pmonSetting,pmonChannelOf,hardwarePlan,hardwareSettings,sensedPack2,powerIssues,packFeeds,motorPack,mainPack,packSpec,packOwn,syncMainPack,boardPack,boardSupplyOf,boardWatts,hardwareOverview,powerDiagramSvg,powerSources,powerConsumers,consumerSource,sourceSpec,TYPES,typesAddDesign,typeErrors,powerPresets,packMass}',ctx);
 const A=ctx.api,src=(C,comps,key)=>(A.consumerSource(C,comps,key)||{}).id??null;
 const C={ground:{kind:'mac',name:'Laptop'},boards:[{id:1,kind:'esp32',name:'Flight controller',tasks:['core']},{id:2,kind:'pizero',name:'Pi Zero',tasks:['nav']}],wiring:{parts:{},boards:{}}};
 const motors=Array.from({length:4},(_,i)=>({id:i+1,type:'motor',name:'M'+i,pos:[0,0,0]}));
@@ -16,7 +16,7 @@ const main={id:10,type:'mass',battery:true,name:'Battery'},small={id:11,type:'ma
 // one pack: it powers everything, as before
 let comps=[...motors,main];
 assert.equal(A.packFeeds(C,main),'all');assert.equal(A.motorPack(C,comps),main);assert.equal(A.boardPack(C,C.boards[0],comps),main);
-assert.equal(A.boardSupply(C,C.boards[0],A.boardCells(C,C.boards[0],comps)).kind,'boost5');
+assert.equal(A.boardSupplyOf(C,C.boards[0],comps).kind,'boost5');
 assert.deepEqual([...A.powerIssues(C,comps).errors],[]);
 assert.deepEqual([...A.powerConsumers(C,comps).map(k=>k.key)],['board:1','board:2','motor:1','motor:2','motor:3','motor:4']);
 // each board's draw: its kind's (the ESP32 and Pi Zero from the bench measurement), or its own
@@ -59,8 +59,24 @@ svg=A.powerDiagramSvg(C,comps);assert.ok(svg.includes('>Laptop USB<')&&svg.inclu
 const pi={id:30,type:'mass',name:'Pi Zero',deviceW:0.8},cam={id:31,type:'mass',name:'Video board',deviceW:1};comps=[...motors,main,pi,cam];
 assert.ok(A.powerConsumers(C,comps).some(k=>k.key==='part:31'));assert.ok(A.powerIssues(C,comps).warnings.some(w=>/Pi Zero has a draw of its own .* counts twice/.test(w)));
 assert.ok(!A.powerIssues(C,comps).warnings.some(w=>/Video board has a draw/.test(w)));
-// presets
-assert.equal(A.POWER_PRESETS.lipo1s1800.maxA,36);assert.ok(Math.abs(A.lipoMass(1,1.8)-0.0408)<0.002,'a 1S 1800 mAh pack about 40 g');
+// the sizes a type comes in, and what one weighs
+assert.equal(A.powerPresets(A.TYPES.power.lipo).find(([id])=>id==='lipo1s1800')[2].maxA,36);assert.ok(Math.abs(A.packMass(A.TYPES.power.lipo,1,1.8)-0.0408)<0.002,'a 1S 1800 mAh pack about 40 g');
+
+// a pack type of one's own (LiFePO4: 2.5–3.6 V a cell): its volts, its converter, how an ESC counts its cells; the Battery
+// settings follow the main pack to its type and back
+{ const lipo=A.TYPES.power.lipo,life=JSON.parse(JSON.stringify({...lipo,id:'life',label:'LiFePO4 battery',cell:{...lipo.cell,full:3.6,rated:3.2,ref:3.2,low:2.8,flat:2.5,rating:10,mass:0.028}}));delete life.presets;
+  assert.deepEqual([...A.typeErrors('power',life)],[]);A.typesAddDesign({power:{life}});
+  const pack={id:40,type:'mass',battery:true,name:'LiFe',pack:{type:'life',cells:2,capacity:2}},cs=[...motors,pack],C4={...C,wiring:{parts:{},boards:{}}},P=A.packSpec(C4,pack,cs);
+  assert.deepEqual([P.type,P.vmin,P.vmax,P.vrated,P.maxA],['life',5,7.2,6.4,20],'2S, 2 Ah at 10C');assert.equal(A.boardSupplyOf(C4,C.boards[0],cs).kind,'reg5','5–7.2 V: a regulator');
+  const B={cells:4,capacity:1.3,rInt:0.06,low:3.3,startSoc:1,tmaxC:60},was=ctx.battCfg;ctx.battCfg=()=>B;
+  A.syncMainPack(C4,cs);assert.deepEqual({...B},{cells:2,capacity:2,rInt:0.06,low:2.8,startSoc:1,tmaxC:60,type:'life'},'its type, its size, its own limit');
+  const esc=(cells,min,max)=>{B.cells=cells;C4.wiring.boards[1]={escCellsMin:min,escCellsMax:max};return A.hardwarePlan(C4,cs,C.boards[0]).warnings.filter(w=>/ESC configuration/.test(w)).join();};
+  assert.match(esc(2,3,4),/The battery is 2S, but Flight controller’s ESC configuration takes 3–4S/);assert.equal(esc(4,3,4),'','4S of these are 14.4 V, a 3S LiPo\'s: an ESC counts LiPo cells');
+  assert.match(esc(4,4,4),/The battery is like 3S, but .* takes 4S/);B.cells=2;C4.wiring.boards={};
+  assert.deepEqual({...A.packOwn(P)},{type:'life',cells:2,capacity:2,rInt:0.06,startSoc:1,maxA:20,tmaxC:60});
+  pack.pack={cells:3,capacity:1.3};A.syncMainPack(C4,cs);assert.deepEqual({...B},{cells:3,capacity:1.3,rInt:0.06,low:3.3,startSoc:1,tmaxC:60},'a LiPo again');
+  assert.equal(A.packSpec(C4,pack,cs).maxA,26,'20C while nothing else is set');pack.pack.capacity=2.6;assert.equal(A.packSpec(C4,pack,cs).maxA,52,'which follows its capacity');
+  ctx.battCfg=was; }
 
 // the wiring list: each source and what it powers
 comps=[...motors,main,small];C.wiring={parts:{},boards:{},power:{'board:1':11,'board:2':11,'motor:1':10,'motor:2':10,'motor:3':10,'motor:4':10}};small.pack.cells=1;

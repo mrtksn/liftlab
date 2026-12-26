@@ -2,13 +2,13 @@
 // Saved geometry at rest, independent of dropped cargo, failed parts and paused flight state.
 let designStatsCache = null;
 function droneDesignStats() {
-  const b = battCfg(), air = flightAtmosphere(), motors = actuators(), core = boardOf('core');
-  const key = [designRevision, b.cells, b.capacity, air.rho, air.sound, core?.id,
+  const b = battCfg(), pack = powerSpec(battType(), b), air = flightAtmosphere(), motors = actuators(), core = boardOf('core');
+  const key = [designRevision, pack.type, b.cells, b.capacity, air.rho, air.sound, core?.id,
     ...motors.map(c => `${c.id}:${wiredTo(c)?.id}:${flightDuty(c)}`)].join('|');
   if (designStatsCache?.key === key) return designStatsCache.value;
   const rigid = massProps('truth', cfg.comps, restAngle);
   const payload = cfg.comps.filter(c => c.type === 'hang').reduce((sum,c) => sum+c.mass,0);
-  const mass = rigid.m+payload, voltage = b.cells*4.2;
+  const mass = rigid.m+payload, voltage = pack.vmax;
   let area = 0, thrust = 0, rpm = 0, mach = 0;
   for (const c of motors) {
     const radius = propR(c); area += Math.PI*radius*radius;
@@ -21,7 +21,7 @@ function droneDesignStats() {
     rpm = Math.max(rpm,omega*60/(2*Math.PI)); mach = Math.max(mach,omega*radius/air.sound);
   }
   const value = {mass,rigid,payload,area,motors:motors.length,thrust,tw:mass>0?thrust/(mass*G):0,
-    diskLoading:area>0?mass*G/area:null,energy:b.cells*3.7*b.capacity,rpm,mach};
+    diskLoading:area>0?mass*G/area:null,energy:pack.vrated*pack.capacity,rpm,mach};
   designStatsCache = {key,value}; return value;
 }
 function renderDesignHud() {

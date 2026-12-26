@@ -59,7 +59,7 @@ const FlightPhysics = (() => {
     const Omega = (lo + hi) / 2, result = load(Omega);
     return { Omega, T: result.T, Q: result.Q, i: Math.min(mp.iMax, Math.max(0, (volts - mp.Ke * Omega) / mp.R)) };
   }
-  // vref: the pack voltage a motor's thrust rating is for (the design's: 4 V a cell, so 16 V for 4S).
+  // vref: the pack voltage a motor's thrust rating is for (the design's: designVref).
   function motor(c, vref = 16) {
     vref = bounded(vref, 3, 60, 16);
     const nominalThrust = Math.max(.0001, c.tmax || .0001);

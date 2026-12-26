@@ -12,6 +12,19 @@
   "camera": "csi",
   "bluetooth": false
  },
+ "headers": {
+  "pi-header40": {
+   "label": "Raspberry Pi 40-pin header",
+   "layout": "header",
+   "top": "pin 1 end: the microSD card end on a Zero",
+   "hold": "Components facing you, the header on the right, the microSD card end up (a Pi 4: the end away from the USB ports). Pin 1 is the square pad; odd pins are on the inner row, even pins on the row along the board's edge.",
+   "rows": ["odd · inner row","even · edge row"],
+   "cols": [
+    ["3V3","SDA=2","SCL=3","GPIO4=4","GND","GPIO17=17","GPIO27=27","GPIO22=22","3V3","MOSI=10","MISO=9","SCLK=11","GND","ID_SD=0","GPIO5=5","GPIO6=6","GPIO13=13","GPIO19=19","GPIO26=26","GND"],
+    ["5V","5V","GND","TXD=14","RXD=15","GPIO18=18","GND","GPIO23=23","GPIO24=24","GND","GPIO25=25","CE0=8","CE1=7","ID_SC=1","GND","GPIO12=12","GND","GPIO16=16","GPIO20=20","GPIO21=21"]
+   ]
+  }
+ },
  "body": {
   "size": [0.065,0.03,0.005],
   "mass": 0.009,

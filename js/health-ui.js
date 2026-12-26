@@ -5,36 +5,38 @@
 /* ───────── battery settings ───────── */
 function battEdited() {
   { const m = typeof mainPack === 'function' ? mainPack(computers(), cfg.comps) : null, b = battCfg();   // (the main pack's own specs follow the Battery settings)
-    if (m && ownSpec(m)) for (const k of PACK_KEYS) if (b[k] !== undefined) m.pack[k] = b[k]; }
+    if (m && ownSpec(m)) m.pack = packOwn(b); }
   undoKey = 'battery'; recomputeProps(); refreshEnvelope(); renderMass(); save(); renderBattSmall(); for (const refresh of flightBatteryFieldRefs) refresh(); }
 function renderBattSmall() { const n = $('#battSmall'); if (n) n.textContent = `${battCfg().cells}S · ${battCfg().capacity.toFixed(1)} Ah · ${(battMass() * 1000).toFixed(0)} g`; }
 // The main pack's settings (Computers → Power, the main pack): its size and charge in view; its limits, sensors, how it
 // fails and its heat under Detailed settings. Built fresh each time its view is drawn; renderBattery redraws the one shown.
 function batteryFields() {
-  if (typeof flightBatteryFieldRefs !== 'undefined') flightBatteryFieldRefs.length = 0;
+  flightBatteryFieldRefs.length = 0;
   const box = el('div', { id: 'battFields' });
-  const b = battCfg();
-  const num = (key, d) => numField('batt-' + key, d, () => battCfg()[key], v => { battCfg()[key] = key === 'cells' ? Math.round(v) : v; battEdited(); }).node;
-  const chk = (key, label) => { const id = 'batt-' + key, i = UI.input( { type: 'checkbox', id }); i.checked = !!b[key]; i.addEventListener('change', () => { battCfg()[key] = i.checked; battEdited(); }); return el('label', { class: 'check', for: id }, i, label); };
+  const b = battCfg(), T = battType(), val = key => key in T.params ? powerSetting(T, key, battCfg()) : battCfg()[key], view = [], core = n => { view.push(n); return n; };
+  const num = (key, d, id = key) => { const f = numField('batt-' + id, d, () => val(key), v => { battCfg()[key] = d.int ? Math.round(v) : v; battEdited(); }); flightBatteryFieldRefs.push(f.refresh); return f.node; };
+  const chk = (key, label, as = key) => { const id = 'batt-' + as, i = UI.input( { type: 'checkbox', id }); i.checked = !!val(key); i.addEventListener('change', () => { battCfg()[key] = i.checked; battEdited(); }); return el('label', { class: 'check', for: id }, i, label); };
+  // a setting of its type
+  const own = f => {
+    const key = f.path ? f.path[0] : f.id; if (f.check) return chk(key, f.check, f.id); if (!f.choices) return num(key, f, f.id);
+    return UI.field({ label: f.label, control: UI.choice({ label: f.label, id: 'batt-' + f.id, options: f.choices, value: val(key), onChange: v => { battCfg()[key] = v; battEdited(); } }) });
+  };
   const sel = UI.select( { id: 'batt-failMode' });
   for (const [v, t] of [['cell', 'It loses a cell'], ['cut', 'It cuts out']]) { const o = el('option', { value: v, text: t }); if (b.failMode === v) o.selected = true; sel.append(o); }
   sel.addEventListener('change', () => { battCfg().failMode = sel.value; battEdited(); });
   box.append(
     el('p', { class: 'dmeta', id: 'battSmall' }),
-    num('cells', { label: 'Cells in series', min: 1, max: 8, step: 1, u: 'S', dp: 0, int: true }),
-    num('capacity', { label: 'Capacity', min: 0.3, max: 10, hmax: 50, step: 0.1, u: 'Ah', dp: 1 }),
-    num('startSoc', { label: 'Charge at take-off', min: 0.05, max: 1, step: 0.01, u: '%', dp: 0, k: 100 }),
-    num('low', { label: 'Land below (under load; 0: never)', min: 0, max: 4, step: 0.05, u: 'V/cell', dp: 2 }),
-    num('rInt', { label: 'Internal resistance (at 25 °C)', min: 0.005, max: 0.2, step: 0.005, u: 'mΩ', dp: 0, k: 1000 }),
-    num('tmaxC', { label: 'Temperature limit', min: 40, max: 90, step: 1, u: '°C', dp: 0 }),
+    ...T.fields.filter(f => f.core).map(f => core(own(f))),
+    core(num('low', { label: 'Land below (under load; 0: never)', min: 0, max: +(0.95 * T.cell.full).toFixed(1), step: 0.05, u: 'V/cell', dp: 2 })),
+    ...T.fields.filter(f => !f.core).map(own),
     num('escCut', { label: 'ESC low-voltage cutoff (0: off)', min: 0, max: 3.5, step: 0.05, u: 'V/cell', dp: 2 }),
     chk('vsens', 'Voltage sensor (the flight controller corrects the throttle for sag)'), chk('isens', 'Current sensor'), chk('tsens', 'Temperature sensor'),
     chk('failHeat', 'Overheating damages it'),
     el('div', { class: 'field' }, el('label', { for: 'batt-failMode', text: 'When it fails' }), sel),
     el('p', { class: 'hint', text: 'Battery mass parts scale from their saved mass with capacity and cell count; editing a part’s mass selects manual weight. A design without a battery mass part uses an estimated thermal mass only. Pack current includes motors, ESC losses, avionics and servos; with a pack of its own for the boards (Computers → Power), the avionics and device draw comes from that pack instead. The battery heats through internal resistance; wear reduces capacity and increases resistance. Near empty its voltage drops. Low-voltage cutoff stops the motors after 1.5 s below the per-cell threshold; zero throttle resets it.' }),
     flightBatteryFields(b));
-  // in view: its size, charge and when to land; the rest under Detailed settings (ui-components.js MORE)
-  for (const n of box.children) if (n.id !== 'battSmall' && !['batt-cells', 'batt-capacity', 'batt-startSoc', 'batt-low'].some(id => n.querySelector('#' + id + ',#' + id + '-n'))) n.classList.add('more-f');
+  // in view: its type's core settings and when to land; the rest under Detailed settings (ui-components.js MORE)
+  for (const n of box.children) if (n.id !== 'battSmall' && !view.includes(n)) n.classList.add('more-f');
   queueMicrotask(renderBattSmall);
   return box;
 }
@@ -80,7 +82,8 @@ const healthSig = () => actuators().map(c => c.id + c.name + (c.failLoss ?? 50))
 function repairAll() {
   hs.forEach(s => Object.assign(s, { loss: 0, dead: false, prop: false, jam: null, limp: false, cause: '', failT: null, mode: null }));
   Object.assign(hb, { fade: 0, cellsLost: 0, cut: false, cause: '', failT: null });
-  if (S.packs) S.packs.forEach(st => { st.cut = false; }); cargo.power = designPowered();   // (a cut boards' pack reconnected; a flat one stays flat)
+  for (const st of [S.batt, ...(S.packs || new Map()).values()]) { st.cut = false; powerAgain(st); }   // (a source that was cut or shut off, connected again; a flat pack stays flat)
+  cargo.power = designPowered();
   refreshEnvelope();
   healthEvent('Everything repaired.', 'good');
 }

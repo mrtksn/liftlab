@@ -28,7 +28,7 @@ const ctx = vm.createContext({ console, crypto: webcrypto, navigator: {}, Uint8A
 vm.runInContext(fs.readFileSync('js/defaults-data.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/types.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/board-hardware.js','utf8'),ctx);
-for(const file of ['motor-models','motor-drivers','motor-wiring','hardware'])vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
+for(const file of ['motor-models','power-models','motor-drivers','motor-wiring','hardware'])vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { firmwareParts, ESP_PROFILES, INST, espSendWiring, hardwareSettings, boardWiringPlan, instFwLine, instAskVersion };',ctx);
 (async () => {
   for (const p of Object.values(ctx.audit.ESP_PROFILES)) for (const role of ['flight','radio'].filter(r => r === 'flight' || MAN.targets[p.chip].firmware[r])) {

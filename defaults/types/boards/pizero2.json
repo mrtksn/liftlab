@@ -12,6 +12,7 @@
   "camera": "csi",
   "bluetooth": true
  },
+ "headers": "pizero",
  "body": {
   "size": [0.065,0.03,0.005],
   "mass": 0.01,

@@ -109,11 +109,17 @@ const AGENT_TOOLS = {
       attachTo(c, h); if (c.type === 'hang') reseatPend(c); structural();
       return { part: partBrief(c) };
     } },
-  set_frame: { desc: 'The frame and the drone as a whole: frame_mass [kg], battery fields (cells, capacity [Ah], rInt [ohm], startSoc 0…1…).',
+  set_frame: { desc: 'The frame and the drone as a whole: frame_mass [kg], battery fields (type: a battery type\'s id, lipo unless you change it; cells, capacity [Ah], rInt [ohm], startSoc 0…1…).',
     params: obj({ frame_mass: { type: 'number' }, battery: { type: 'object' } }),
     run: a => {
       if (a.frame_mass != null) { cfg.frame.mass = clamp(num(a.frame_mass, cfg.frame.mass), 0.002, 50); frameMassField.refresh(); }
-      if (a.battery) { const b = battCfg(); for (const [k, v] of Object.entries(a.battery)) if (k in b && typeof v === typeof b[k]) b[k] = v; renderBattery(); renderBattSmall(); }
+      if (a.battery) {
+        const { type, ...set } = a.battery, kinds = Object.values(TYPES.power).filter(t => t.kind === 'battery').map(t => t.id), pack = asSource(mainPack(computers(), cfg.comps));
+        if (type != null && !kinds.includes(type)) throw new Error('battery.type: one of ' + kinds.join(', '));
+        if (type != null && type !== battType().id) { if (pack) swapSource(pack, type); else cfg.battery = defaultBattery(type); }
+        const b = battCfg(), P = battType().params; for (const [k, v] of Object.entries(set)) if (k in b || k in P) { if (typeof v === typeof (b[k] ?? P[k] ?? 0)) b[k] = v; }
+        battEdited(); renderBattery();
+      }
       undoKey = null; recomputeProps(); refreshEnvelope(); renderMass(); structural();
       return { frame_mass: cfg.frame.mass, battery: battCfg() };
     } },

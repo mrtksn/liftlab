@@ -3,7 +3,7 @@
 // wrong with a wiring; the ESP32's settings lines, in the order it takes them; and its answers to them.
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const ctx = vm.createContext({ console, atob, window: { addEventListener() {} }, LAWS: {}, RN_TASK_FORMULAS: {}, Map, Set });
-for (const f of ['math', 'defaults-data', 'types', 'rn-ops', 'rn-parse', 'rn-compile', 'rn-vm', 'rt-program', 'board-hardware', 'motor-models', 'motor-drivers', 'motor-wiring', 'hardware', 'driver-presets', 'boards', 'link', 'part-geometry', 'designs', 'software', 'board-pinouts']) vm.runInContext(fs.readFileSync('js/' + f + '.js', 'utf8'), ctx, { filename: f });
+for (const f of ['math', 'defaults-data', 'types', 'rn-ops', 'rn-parse', 'rn-compile', 'rn-vm', 'rt-program', 'board-hardware', 'motor-models', 'power-models', 'motor-drivers', 'motor-wiring', 'hardware', 'driver-presets', 'boards', 'link', 'part-geometry', 'designs', 'software', 'board-pinouts']) vm.runInContext(fs.readFileSync('js/' + f + '.js', 'utf8'), ctx, { filename: f });
 vm.runInContext('this.A = { hardwarePlan, hardwareSettings, hardwarePart, hardwarePinClaims, hardwareOverview, wiringRefusal, jointWiring, ESP_PROFILES, motorType, TYPES, typeErrors, typesSetLayer, propDriver, motorChoices, motorPresetOf, motorUse, motorTypeId, jointWired, chipName };', ctx);
 const A = ctx.A, plain = x => JSON.parse(JSON.stringify(x));
 const joint = (id, mtype, more = {}) => ({ id, type: 'joint', name: 'J' + id, pos: [0, 0, 0], ...(mtype ? { mtype } : {}), ...more });

@@ -37,7 +37,7 @@ try{
   cfg.comps=cfg.comps.filter(c=>!c.battery);structural();doReset();save();renderComputers(true);
   check(!cargo.power&&powerWhy()==='no battery on the drone','A drone with no battery still had power');
   check($('[data-power="none"]').innerText.includes('No power'),'No-power row missing');
-  $('[data-power="none"] .comp-head').click();const item=$('#typeLibDlg [data-type="power:battery"] [data-tlib-add]');check(!!item,'+ Add has no battery');
+  $('[data-power="none"] .comp-head').click();const item=$('#typeLibDlg [data-type="power:lipo"] [data-tlib-add]');check(!!item,'+ Add has no battery');
   item.click();await wait(50);$('[data-add-power-go]').click();await wait(50);doReset();
   check(cargo.power&&batteryParts(cfg.comps).length===1,'Adding a battery did not power the drone');
   check(ARCH.view&&ARCH.view.kind==='power'&&!$('#computerDlg').open,'The new battery is not shown in the architecture');$('#archDlg').close();

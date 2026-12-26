@@ -12,7 +12,6 @@
   "overView": { "margin": 8, "gap": 6, "snap": 7, "share": 0.3, "width": [160, 360], "read": 320, "least": [140, 64], "step": 16, "off": 24 },
   "groundMap": { "look": 1.5, "draw": 0.1, "least": 4, "most": 14, "stands": 0.12, "tint": 0.22, "closest": 0.8, "step": 1.6, "wheel": 0.0018 },
   "throttleKeyRate": 0.5,
-  "batteryLow": 3.3,
   "cardButtons": [
     { "label": "Arm", "on": "Armed", "act": "arm" },
     { "label": "Take off", "on": "Land", "act": "fly" },

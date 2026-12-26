@@ -1,0 +1,72 @@
+{
+ "id": "bench",
+ "label": "Bench power supply",
+ "tag": "PSU",
+ "note": "Off the drone, through a cable. It holds its volts up to its current limit, and that current past it.",
+ "kind": "supply",
+ "params": {
+  "volts": 5,
+  "maxA": 3,
+  "within": 0
+ },
+ "fields": [
+  {
+   "id": "volts",
+   "label": "Volts",
+   "path": [
+    "volts"
+   ],
+   "min": 3,
+   "max": 24,
+   "hmin": 0.5,
+   "hmax": 60,
+   "step": 0.1,
+   "u": "V",
+   "dp": 1,
+   "core": true
+  },
+  {
+   "id": "maxA",
+   "label": "Most it gives",
+   "path": [
+    "maxA"
+   ],
+   "min": 0.1,
+   "max": 10,
+   "hmin": 0.05,
+   "hmax": 100,
+   "step": 0.1,
+   "u": "A",
+   "dp": 2,
+   "core": true
+  }
+ ],
+ "presets": {
+  "label": "Set to",
+  "choices": {
+   "bench5": {
+    "label": "Bench supply, 5 V 3 A",
+    "values": {
+     "volts": 5,
+     "maxA": 3
+    }
+   },
+   "bench12": {
+    "label": "Bench supply, 12 V 5 A",
+    "values": {
+     "volts": 12,
+     "maxA": 5
+    }
+   }
+  }
+ },
+ "model": "// It holds its volts up to its current limit; past that it holds the current, and the volts sag\nfunction model(st, p, params, dt) {\n  return { volts: p.amps > params.maxA ? params.volts * params.maxA / p.amps : params.volts };\n}\n",
+ "body": {
+  "size": [
+   0.05,
+   0.035,
+   0.02
+  ],
+  "color": "#3d4450"
+ }
+}

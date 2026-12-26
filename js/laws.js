@@ -98,29 +98,9 @@ function jointFriction(st, most, angle, rate, inertia, dt) {
   return clamp(-k * (angle - st.stick) - d * rate, -most, most);
 }
 
-function batteryModel(st, current, dt, p) {
-  // A LiPo: its resting voltage follows the usual discharge curve (flat through the middle, falling away below
-  // about 15%), and it sags under current through its internal resistance, which grows as the pack empties.
-  // Past empty (over-discharge) the voltage collapses. current: total draw [A] (negative when braking motors push
-  // charge back). p: { cells still working, capacity [C] after wear, rInt [Ω] at its temperature, cut: disconnected }
-  const cells = p ? p.cells : 4, capacity = p ? p.capacity : 1.3 * 3600, rInt = p ? p.rInt : 0.06;
-  if (st.soc === undefined) st.soc = 1;
-  if (p && p.cut) return 0;
-  st.soc = clamp(st.soc - current * dt / Math.max(1, capacity), -0.08, 1);
-  const curve = [[-0.08, 2.0], [-0.04, 2.8], [0, 3.2], [0.05, 3.45], [0.1, 3.6], [0.15, 3.67], [0.2, 3.71], [0.3, 3.75], [0.4, 3.79],
-    [0.5, 3.83], [0.6, 3.87], [0.7, 3.92], [0.8, 3.98], [0.9, 4.06], [0.95, 4.13], [1, 4.2]];   // [charge, resting volts per cell]
-  let ocv = curve[curve.length - 1][1];
-  for (let i = 1; i < curve.length; i++) {
-    const a = curve[i - 1], b = curve[i];
-    if (st.soc <= b[0]) { ocv = a[1] + (b[1] - a[1]) * (st.soc - a[0]) / (b[0] - a[0]); break; }
-  }
-  const r = rInt * (1 + 1.5 * clamp((0.2 - st.soc) / 0.2, 0, 1.4));   // a nearly empty pack sags more
-  return Math.max(0, cells * ocv - r * current);   // terminal voltage [V]
-}
-
 function thermalModel(T, P, G, C, Tamb, dt) {
   // A part that heats up and cools down: heat capacity C [J/K], heated by P [W], losing G·(T − Tamb) to the
-  // air (G [W/K] grows with airflow). Motors: P = i²R in the windings. Battery: P = I²R inside the pack.
+  // air (G [W/K] grows with airflow). P is what its own model says it loses.
   return T + dt * (P - G * (T - Tamb)) / C;
 }
 

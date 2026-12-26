@@ -85,7 +85,7 @@ function renderComputerList(C){
     const on=sourceOn(C,s),mine=ks.filter(k=>(consumerSource(C,comps,k.key)||{}).id===s.id);
     const some=(f,one)=>{const n=mine.filter(f).length;return n?[(n>1&&n===ks.filter(f).length?'all ':'')+n+' '+one+(n>1?'s':'')]:[];};
     const what=[...mine.filter(k=>k.kind!=='motor').map(k=>k.name),...some(onEsc,'ESC'),...some(onJoint,'joint motor')];
-    return crow({kind:'power',id:s.id},{'data-power':s.id},s.kind==='battery'?'Batt':s.kind==='usb'?'USB':'PSU','tag-power',s.name,sourceLabel(C,s,comps)+' · '+(on?(what.length?'powers '+what.join(', '):'powers nothing yet'):'not connected'),on&&what.length?'':'empty');
+    return crow({kind:'power',id:s.id},{'data-power':s.id},sourceSpec(C,s,comps).T.tag,'tag-power',s.name,sourceLabel(C,s,comps)+' · '+(on?(what.length?'powers '+what.join(', '):'powers nothing yet'):'not connected'),on&&what.length?'':'empty');
   }),...(srcs.length?[]:[crow({kind:'addpower'},{'data-power':'none'},'None','tag-power','No power','Nothing powers the drone: add a battery in the Architecture','empty')]));
   count('computerPowerSec',srcs.length);
   // sensors
@@ -130,7 +130,7 @@ function compFocus(view,opt={}){
 function compAddPick(v){
   const [what,k]=v.split(':');
   if(what==='board'){const C=JSON.parse(JSON.stringify(computers()));if(C.boards.length>=BOARD_MAX)return;const id=C.nextBoardId||Math.max(0,...C.boards.map(b=>b.id))+1;C.boards.push({id,kind:k,name:BOARD_KINDS[k].label,tasks:[]});setComputers(C,'add');renderComputers(true);archOpen({kind:'spot',id});return;}
-  if(what==='power'){COMP.addPower={kind:k,preset:Object.entries(POWER_PRESETS).find(([,p])=>p.kind===k)[0],name:''};openComputerView({kind:'addpower'});return;}
+  if(what==='power'){COMP.addPower={kind:k};openComputerView({kind:'addpower'});return;}
   if(what==='sensor'){const c=k==='10dof'?(use10Dof(boardOf('core')),cfg.comps.find(c=>c.type==='sensor'&&c.kind==='imu')):addComp(k);renderComputers(true);archOpen({kind:'part',id:c.id});return;}
   const c=mkMass('Electronic part',0.03,0,frameDims()[2]/2+0.008,{mass:0.005,size:[0.03,0.02,0.006]});c.elec=true;c.known=true;cfg.comps.push(c);undoKey='addpart';structural();renderComputers(true);archOpen({kind:'part',id:c.id});
 }
@@ -251,14 +251,20 @@ function setPowered(key,id){
   editWiring(w=>{const C=computers();materializePower(w,C,cfg.comps);w.power[key]=id;
     const b=key.startsWith('board:')&&C.boards.find(x=>'board:'+x.id===key);if(b&&id!==''&&(w.boards[b.id]||{}).supply==='usb')w.boards[b.id]={...w.boards[b.id],supply:'auto'};},'power'+key);
 }
-// A source's spec: the main pack's are the Battery settings; another pack's are its part's; a USB port's or supply's
-// are in the wiring.
-function setSourceSpec(s,changes){
+// A source's settings: the main pack's are the Battery settings; another pack's are its part's; a supply's are in the
+// wiring.
+function setSourceSpec(s,{mass,...changes}){
   if(s.kind==='battery'){
-    const C=computers(),P=packSpec(C,s.part,cfg.comps);   // (every pack keeps its own specs; the main pack's are copied into the Battery settings)
-    s.part.pack={cells:P.cells,capacity:P.capacity,rInt:P.rInt,maxA:P.maxA,startSoc:P.startSoc,...changes};undoKey='pack'+s.id;syncMainPack(computers(),cfg.comps);
+    if(mass>0)s.part.mass=mass,delete s.part.batterySizing;   // (a size that says what it weighs)
+    s.part.pack=packOwn({...packKept(computers(),s.part,cfg.comps),...changes});undoKey='pack'+s.id;syncMainPack(computers(),cfg.comps);
     recomputeProps();if(typeof refreshEnvelope==='function')refreshEnvelope();if(typeof renderMass==='function')renderMass();if(typeof renderBattery==='function')renderBattery();doReset();save();renderComputers(true);
   }else editWiring(w=>{w.sources=(w.sources||[]).map(x=>x.id===s.id?{...x,...changes}:x);},'source'+s.id);
+}
+// Another type for a source: a pack keeps its cells and capacity, and weighs what the new one does
+function swapSource(s,id){
+  const T=powerType(id);if(!T)return;
+  if(s.kind==='battery'){const {cells,capacity,startSoc}=packSpec(computers(),s.part,cfg.comps);s.part.pack={type:id,cells,capacity,startSoc};setSourceSpec(s,{type:id,mass:packMass(T,cells,capacity)});}
+  else editWiring(w=>{w.sources=(w.sources||[]).map(x=>x.id===s.id?{id:x.id,kind:id,name:x.name,...(powerPresets(T)[0]||[])[2]}:x);},'source'+s.id);
 }
 function renameSource(s,name){
   if(!name)return;
@@ -268,35 +274,32 @@ function renameSource(s,name){
 function removeSource(s){COMP.focus=null;editWiring(w=>{w.sources=(w.sources||[]).filter(x=>x.id!==s.id);for(const k of Object.keys(w.power||{}))if(w.power[k]===s.id)w.power[k]='';},'source'+s.id);benchFocus(null);}
 // Add power: a battery (a part on the airframe, sized and weighed from the preset) or a source off the drone. With
 // other sources there already, the new one powers nothing until ticked; the first powers everything.
-function addPower(kind,presetKey,name){
-  const P=POWER_PRESETS[presetKey]||Object.values(POWER_PRESETS).find(p=>p.kind===kind),C0=computers(),first=!powerSources(C0,cfg.comps).length;
-  if(kind==='battery'){
-    const was=batteryParts(cfg.comps).length,c=addComp('battery');c.name=(name||P.label).slice(0,40);
-    const spec={cells:P.cells,capacity:P.capacity,maxA:P.maxA,rInt:P.rInt,startSoc:1},mass=lipoMass(P.cells,P.capacity);
-    c.mass=+mass.toFixed(4);c.batterySizing={capacity:P.capacity,cells:P.cells,mass:c.mass};
-    c.pack=spec;
+function addPower(type,values,name){
+  const T=powerType(type),C0=computers(),first=!powerSources(C0,cfg.comps).length,{mass,...set}=values;
+  if(T.kind==='battery'){
+    const c=addComp('battery'),P=powerSpec(T,set);c.name=name.slice(0,40);
+    c.mass=+(mass||packMass(T,P.cells,P.capacity)).toFixed(4);c.batterySizing={capacity:P.capacity,cells:P.cells,mass:c.mass};
+    c.pack=packOwn({...set,type});
     if(!first)editWiring(w=>{materializePower(w,C0,cfg.comps.filter(x=>x!==c));},'addpower');
     structural();powerAdded(c.id);
   }else{
     const ids=(C0.wiring&&C0.wiring.sources||[]).map(s=>s.id),id='s'+(ids.reduce((n,x)=>Math.max(n,+String(x).slice(1)||0),0)+1);
-    editWiring(w=>{if(!first)materializePower(w,C0,cfg.comps);w.sources=[...(w.sources||[]),{id,kind,name:(name||P.label).slice(0,40),volts:P.volts,maxA:P.maxA,preset:presetKey}];},'addpower');
+    editWiring(w=>{if(!first)materializePower(w,C0,cfg.comps);w.sources=[...(w.sources||[]),{id,kind:type,name:name.slice(0,40),...set}];},'addpower');
     powerAdded(id);
   }
 }
 const powerAdded=id=>{$('#computerDlg').close();renderComputers(true);archOpen({kind:'power',id});};
-// The Add power detail: the kind, a preset of it, a name.
+// The Add power detail: its type, a size of it, a name.
 function renderAddPower(box){
   detTitle('Add power');
-  const st=COMP.addPower||(COMP.addPower={kind:'battery',preset:'lipo1s1800',name:''});
-  const presets=Object.entries(POWER_PRESETS).filter(([,p])=>p.kind===st.kind);
-  if(!presets.some(([k])=>k===st.preset))st.preset=presets[0][0];
+  const st=COMP.addPower||(COMP.addPower={}),T=powerType(st.kind)||packType(),sizes=powerPresets(T),size=sizes.find(([k])=>k===st.preset)||sizes[0],name=size?size[1]:T.label;
   box.append(el('p',{text:'Where the power comes from. A battery goes on the airframe (its mass and place are a part you can move in Airframe); a USB port or bench supply stays off the drone. Then tick what it powers.'}),
     el('div',{class:'hw-fields'},
-      hardwareField('Kind',hardwareSelect('Kind','ap-kind',Object.entries(POWER_KINDS).map(([k,d])=>[k,d.label]),st.kind,v=>{st.kind=v;renderComputerDetail();})),
-      hardwareField('Preset',hardwareSelect('Preset','ap-preset',presets.map(([k,p])=>[k,p.label]),st.preset,v=>{st.preset=v;renderComputerDetail();})),
-      hardwareText('Name',st.name||POWER_PRESETS[st.preset].label,v=>{st.name=v;})),
-    el('p',{class:'hint',text:'Every spec can be changed afterwards: cells, capacity, the most it gives, internal resistance.'}),
-    UI.button({class:'btn primary','data-add-power-go':'',text:'Add',onclick:()=>{const s={...st};COMP.addPower=null;addPower(s.kind,s.preset,s.name);}}));
+      hardwareField('Kind',hardwareSelect('Kind','ap-kind',Object.values(TYPES.power).map(t=>[t.id,t.label]),T.id,v=>{COMP.addPower={kind:v};renderComputerDetail();})),
+      size?hardwareField(T.presets.label,hardwareSelect(T.presets.label,'ap-preset',sizes,size[0],v=>{st.preset=v;renderComputerDetail();})):null,
+      hardwareText('Name',st.name||name,v=>{st.name=v;})),
+    el('p',{class:'hint',text:'Every setting can be changed afterwards.'}),
+    UI.button({class:'btn primary','data-add-power-go':'',text:'Add',onclick:()=>{COMP.addPower=null;addPower(T.id,size?size[2]:{},st.name||name);}}));
 }
 function renderPowerSource(box,C,id){
   const s=sourceOf(id);if(!s){detClose();return;}
@@ -315,25 +318,22 @@ function renderPowerSource(box,C,id){
       if(mine&&!viaPin){if(k.kind==='motor')motorsA+=a||0;else mineA+=a;}
       const box2=UI.input({type:'checkbox',id:'pw-on-'+s.id+'-'+k.key.replace(':','-'),'data-consumer':k.key});box2.checked=!!mine;box2.disabled=viaPin||!on;
       box2.addEventListener('change',()=>setPowered(k.key,box2.checked?s.id:''));
-      const note=viaPin?'from '+(boardSupply(C,k.board,1).from||{}).name+'\'s 5 V pin':cur&&!mine?'now on '+cur.name:!cur?'no power':'';
+      const note=viaPin?'from '+(boardSupplyOf(C,k.board,comps).from||{}).name+'\'s 5 V pin':cur&&!mine?'now on '+cur.name:!cur?'no power':'';
       const draw=k.kind==='motor'?(a?'up to '+a+' A':''):'≈'+(a<1?Math.round(a*1000)+' mA':a.toFixed(2)+' A');
       list.append(el('label',{class:'check pw-consumer',for:box2.id},box2,el('span',{text:k.name}),el('span',{class:'computer-meta',text:[draw,note].filter(Boolean).join(' · ')})));
     }
   }
   const amps=a=>a<1?Math.round(a*1000)+' mA':a.toFixed(2)+' A',I=powerIssues(C,comps);
   put(box,dissues([...(!cargo.power?['No power now: '+powerWhy()+'.']:[]),...I.errors],[]),
-    dfacts(['Kind',POWER_KINDS[s.kind].short],['Voltage',bat?P.vmin.toFixed(1)+'–'+P.vmax.toFixed(1)+' V':P.volts+' V'],['Gives up to',P.maxA+' A'],['Draw',amps(mineA)+(motorsA?' · '+(mineA+motorsA).toFixed(1)+' A flat out':'')],['State',on?'connected':'not connected',on?'':'bad']));
+    dfacts(['Kind',P.T.label],['Voltage',bat?P.vmin.toFixed(1)+'–'+P.vmax.toFixed(1)+' V':P.volts+' V'],['Gives up to',P.maxA+' A'],['Draw',amps(mineA)+(motorsA?' · '+(mineA+motorsA).toFixed(1)+' A flat out':'')],['State',on?'connected':'not connected',on?'':'bad']));
   if(bat)put(box,dactions(UI.button({class:'btn sm'+(on?'':' primary'),'data-power-toggle':'',text:on?'Disconnect':'Connect',onclick:()=>setBatteryWired(s.part,!on)})));
   // specs
-  const presets=Object.entries(POWER_PRESETS).filter(([,p])=>p.kind===s.kind);
-  const spec=el('div',{class:'hw-fields'},...(bat?[]:[hardwareText('Name',s.name,v=>renameSource(s,v))]),
-    hardwareField('Preset',hardwareSelect(s.name+' preset','pw-preset-'+s.id,[['','Choose a preset…'],...presets.map(([k,p])=>[k,p.label])],'',v=>{const p=POWER_PRESETS[v];if(!p)return;const {kind,label,...x}=p;void kind;void label;setSourceSpec(s,bat?x:{...x,preset:v});})));
-  if(bat&&P.main)spec.append(hardwareNumber('Most it gives (A)',+P.maxA.toFixed(1),v=>v>0&&v<=1000&&setSourceSpec(s,{maxA:v}),0.1,1000));   // (its size, charge and the rest: Battery, below)
-  else if(bat)spec.append(hardwareNumber('Cells in series',P.cells,v=>Number.isInteger(v)&&v>=1&&v<=8&&setSourceSpec(s,{cells:v}),1,8),hardwareNumber('Capacity (Ah)',P.capacity,v=>v>0&&v<=50&&setSourceSpec(s,{capacity:v}),0.05,50),
-    hardwareNumber('Most it gives (A)',+P.maxA.toFixed(1),v=>v>0&&v<=1000&&setSourceSpec(s,{maxA:v}),0.1,1000),hardwareNumber('Internal resistance (mΩ)',Math.round(P.rInt*1000),v=>v>0&&v<1000&&setSourceSpec(s,{rInt:v/1000}),1,999),
-    hardwareNumber('Charge at start (%)',Math.round((P.startSoc??1)*100),v=>v>=5&&v<=100&&setSourceSpec(s,{startSoc:v/100}),5,100));
-  else spec.append(hardwareNumber('Volts',P.volts,v=>v>0&&v<=60&&setSourceSpec(s,{volts:v}),0.5,60),hardwareNumber('Most it gives (A)',P.maxA,v=>v>0&&v<=100&&setSourceSpec(s,{maxA:v}),0.05,100));
-  put(box,dsec('Specs',spec,el('p',{class:'hint',text:bat?'Most it gives: its C rating × its capacity (20C × 1.8 Ah: 36 A). '+(P.main?'The main pack: the motors run on it and the flight controller reads it.':'Its mass follows the cells and capacity.'):'Off the drone, through a cable. A USB port shuts off when asked for well over its rating; a bench supply holds its current limit and the voltage sags.'})));
+  const T=P.T,types=Object.values(TYPES.power).filter(t=>t.kind===T.kind),sizes=powerPresets(T),size=typePresetOf(T,k=>P[k]);
+  const spec=el('div',{class:'hw-fields'},bat?null:hardwareText('Name',s.name,v=>renameSource(s,v)),
+    types.length>1?hardwareField('Type',hardwareSelect(s.name+' type','pw-type-'+s.id,types.map(t=>[t.id,t.label]),T.id,v=>swapSource(s,v))):null,
+    sizes.length?hardwareField(T.presets.label,hardwareSelect(s.name+' '+T.presets.label.toLowerCase(),'pw-preset-'+s.id,[...sizes,...(size==='custom'?[['custom','Custom']]:[])],size,v=>{const p=sizes.find(([k])=>k===v);if(p)setSourceSpec(s,p[2]);})):null,
+    ...(P.main?[]:T.fields.map(f=>{const k=f.path?f.path[0]:f.id;const n=hardwareTypeField(s.name,'pw-'+s.id+'-'+f.id,f,P[k],v=>setSourceSpec(s,{[k]:v}));return f.core?n:moreF(n);})));   // (the main pack's: Battery, below)
+  put(box,dsec('Specs',spec,el('p',{class:'hint',text:[T.note,P.main?'The main pack: the motors run on it and the flight controller reads it.':bat?'Its mass follows its size.':''].filter(Boolean).join(' ')})));
   if(bat&&P.main&&typeof batteryFields==='function')put(box,dsec('Battery',batteryFields()));
   put(box,dsec('Powers',list,el('p',{class:'hint',text:'Each source\'s − joins one common ground. A board\'s 5 V converter is set in the board\'s own settings.'}),dissues([],I.warnings)));
   if(bat){

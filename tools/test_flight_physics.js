@@ -49,7 +49,6 @@ close(settle(stiff,.0005),settle(stiff,.00025),1e-4);
 const step=F.step(1000,.6,16,table,.0005);ctx.mp=table;ctx.on={torque:step.tau,friction:table.friction,damp:table.Ke**2/table.R};
 const law=vm.runInContext('shaftStep(1000,on,mp,.0005)',ctx);for(const key of ['Omega','T'])close(law[key],step[key]);
 const power=F.equilibrium(mp,.6,16); close(.6*16*power.i,mp.R*power.i**2+mp.Ke*power.i*power.Omega,1e-5);
-ctx.i=power.i;const soc=vm.runInContext('(() => {const s={soc:1}; batteryModel(s,i,10,{cells:4,capacity:4680,rInt:.06});return s.soc;})()',ctx);close(soc,1-power.i*10/4680);
 const contact=vm.runInContext('groundContact(.001,[100,0,1])',ctx);close(contact[0],0);close(contact[2],0);
 const loaded=vm.runInContext('groundContact(.01,[100,0,0])',ctx);assert(Math.abs(loaded[0])<=.6*loaded[2]+1e-9);
 const wing=vm.runInContext('wingAero([-10,0,0],.1,.7,1.225,[[0,.5,.1],[10,1,.2]])',ctx);close(wing.F[2],.5*.5*1.225*100*.07);

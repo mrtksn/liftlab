@@ -131,7 +131,7 @@ function propInfo(c) {
   const p = el('p', { class: 'hint derived' });
   const put = () => {
     const w = Math.pow(c.tmax / 2, 1.5) / ((c.fm || 0.6) * Math.sqrt(2 * 1.225 * Math.PI * propR(c) ** 2));
-    setText(p, `At the ${designVref()} V reference (the pack's ${cfg.battery?.cells || 4}S at 4 V a cell): ${Math.round(propOmega(c) * 60 / (2 * Math.PI)).toLocaleString()} rpm · torque ratio κ ${kappaOf(c).toFixed(4)} m · ${Math.round(w)} W generic hover shaft-power estimate at half thrust${c.propPhysics?.rows ? ' (use imported torque for actual power)' : ''}`);
+    setText(p, `At the ${designVref()} V reference (the pack's ${cfg.battery?.cells || 4}S at ${packType(cfg.battery).cell.ref} V a cell): ${Math.round(propOmega(c) * 60 / (2 * Math.PI)).toLocaleString()} rpm · torque ratio κ ${kappaOf(c).toFixed(4)} m · ${Math.round(w)} W generic hover shaft-power estimate at half thrust${c.propPhysics?.rows ? ' (use imported torque for actual power)' : ''}`);
   };
   put(); if (!cardRefresh.has(c.id)) cardRefresh.set(c.id, []); cardRefresh.get(c.id).push(put);
   return p;
@@ -932,7 +932,7 @@ function load() {
     cfg.frame.mass = s.cfg.frame.mass; setFrameShape(s.cfg.frame); cfg.comps = migrateComps(s.cfg.comps); cfg.speeds = pilotSpeedsFix(s.cfg.speeds) || undefined;
     if (s.cfg.computers) cfg.computers = fixComputers(s.cfg.computers);
     uid = Math.max(0, ...cfg.comps.map(c => c.id)) + 1;
-    cfg.battery = { ...defaultBattery(), ...(s.cfg.battery || {}) };
+    cfg.battery = { ...defaultBattery(s.cfg.battery?.type), ...(s.cfg.battery || {}) };
     cfg.software = fixSoftware(s.cfg.software) || designProgram();   // (saved when LiftLab had a flight control of its own: LiftLab's flight program)
     flightRestoreEnvironment(s.cfg.environment);
     bootDesign = { cur: s.designCur || null, name: s.designName || '', preset: PRESETS[s.designPreset] ? s.designPreset : null, clean: !!s.designClean, edited: s.designEdited !== false && !(s.designCur && s.designClean) };

@@ -1,5 +1,5 @@
 'use strict';
-// Board, sensor and motor types (docs/types.md): what a computer, a sensor or a motor is, as data and code. The built-ins
+// Board, sensor, motor and power source types (docs/types.md): what a computer, a sensor, a motor or a battery is, as data and code. The built-ins
 // ship in defaults/types/ and are written exactly as a user's own are; nothing about a particular device lives in
 // LiftLab's code. Types come in layers, later ones over earlier ones: built-in, the user's library, the open design's own
 // (a shared design brings the types it uses). The tables the rest of LiftLab reads (BOARD_KINDS, ESP_PROFILES, BENCH_BODY,
@@ -8,7 +8,7 @@
 //
 // A sensor part keeps its type's id in stype, or none for a built-in (whose id is its kind, so designs saved before types
 // need nothing). Its kind is the quantity it measures, which says where its readings go: imu, mag, baro, fix, flow, tof.
-const TYPE_TABLES = [['board', 'boards'], ['sensor', 'sensors'], ['motor', 'motors']];   // what a definition is of, and its table
+const TYPE_TABLES = [['board', 'boards'], ['sensor', 'sensors'], ['motor', 'motors'], ['power', 'power']];   // what a definition is of, and its table
 const typeTables = f => Object.fromEntries(TYPE_TABLES.map(([, k]) => [k, f ? f(k) : {}]));
 const TYPES_SHIPPED = (typeof LL_DEFAULTS !== 'undefined' ? LL_DEFAULTS : require('./defaults-data.js')).types;
 const SENSOR_QUANTITIES = ['imu', 'mag', 'baro', 'fix', 'flow', 'tof', 'dev'];   // (dev: a device with outputs of its own, from its model)
@@ -49,6 +49,12 @@ const motorType = id => TYPES.motors[id] || null;
 const motorTypeDefault = c => c.type === 'joint' ? 'servo' : typeof computers === 'function' && computers().wiring?.parts?.[c.id]?.driver === 'brushed' ? 'brushed' : 'brushless';
 const motorTypeId = c => c.mtype || motorTypeDefault(c);
 const motorTypeOf = c => motorType(motorTypeId(c)) || motorType(motorTypeDefault(c));
+// A power source's type: a battery's is among its settings (type; a LiPo unless they say), a supply's is what its design
+// calls it (kind). One that isn't installed runs as LiftLab's own of that sort.
+const powerType = id => TYPES.power[id] || null;
+const powerTypeOr = (id, or) => { const T = powerType(id), D = powerType(or); return T && T.kind === D.kind ? T : D; };
+const packType = x => powerTypeOr(x && x.type, 'lipo');
+const supplyType = kind => powerTypeOr(kind, 'bench');
 // What a board can do, from its type: its Linux side (dfb_pi, the header's GPIOs, the serial port, the camera) or null;
 // its loop rate; the GPIOs it has.
 const boardLinux = kind => (boardType(kind) || {}).linux || null;
@@ -151,17 +157,29 @@ function typeErrors(what, t) {
       if (!['esp32', 'esp32s3', 'esp32c3'].includes(f.chip)) e.push('firmware.chip: esp32, esp32s3 or esp32c3 (the chips LiftLab has firmware for)');
       if (f.usb != null && !['uart0', 'own'].includes(f.usb)) e.push('firmware.usb: uart0 (a USB-to-UART chip on UART0) or own (the chip\'s own USB)');
       if (!Number.isInteger(f.outputs) || f.outputs < 1 || f.outputs > 16) e.push('firmware.outputs: 1 to 16');
+      if (f.encoders != null && !(Number.isInteger(f.encoders) && f.encoders >= 0 && f.encoders <= (chipFacts(f.chip).encoders ?? 0))) e.push('firmware.encoders: how many it can count, up to its chip\'s ' + (chipFacts(f.chip).encoders ?? 0));
+      if (f.can != null && typeof f.can !== 'boolean') e.push('firmware.can: true with a CAN controller');
       for (const k of ['out', 'adc', 'motors', 'servos']) if (!ints(p[k], 0, 48)) e.push('pins.' + k + ': GPIO numbers');
       if (!ints(p.i2c, 0, 48) || p.i2c.length !== 2) e.push('pins.i2c: SDA and SCL');
       if (!ints(p.uart0, 0, 48) || p.uart0.length !== 2) e.push('pins.uart0: TX and RX');
     }
     if (t.linux && !ints(t.linux.gpio, 0, 64)) e.push('linux.gpio: GPIO numbers');
+    if (typeof t.headers === 'string') { if (typeof (TYPES_SHIPPED.boards[t.headers] || {}).headers !== 'object') e.push('headers: its pinouts, or the id of a built-in board with the same ones'); }
+    else for (const [id, m] of Object.entries(t.headers || {})) {
+      if (!TYPE_ID.test(id)) e.push('headers.' + id + ': lowercase letters, digits and -');
+      if (!m || typeof m !== 'object') e.push('headers.' + id + ': { label, layout, top, hold, cols }');
+      else if (typeof boardModelErrors === 'function') e.push(...boardModelErrors(m).map(x => 'headers.' + id + ': ' + x));   // (board-pinouts.js)
+    }
     if (t.mcu && !t.firmware) e.push('a microcontroller needs firmware (its chip and pins)');
   } else if (what === 'motor') {
     if (!num(t.mass, 0.0001, 100)) e.push('mass: 0.1 g to 100 kg');
     if (!t.params || typeof t.params !== 'object') e.push('params: its settings and their starting values (null: LiftLab\'s estimate)');
     e.push(...fieldErrors(t, num));
     if (typeof motorTypeErrors === 'function') e.push(...motorTypeErrors(t));   // (what it drives and is driven by, its code: motor-models.js)
+  } else if (what === 'power') {
+    if (!t.params || typeof t.params !== 'object') e.push('params: its settings and their starting values');
+    e.push(...fieldErrors(t, num));
+    if (typeof powerTypeErrors === 'function') e.push(...powerTypeErrors(t));   // (what it is, its cells, its code: power-models.js)
   } else {
     if (!SENSOR_QUANTITIES.includes(t.kind)) e.push('kind: what it measures, one of ' + SENSOR_QUANTITIES.join(', '));
     if (!num(t.mass, 0.0001, 1)) e.push('mass: 0.1 g to 1 kg');
@@ -222,11 +240,12 @@ function typesAddDesign(defs) {
   for (const k in add) for (const [id, t] of Object.entries((defs && defs[k]) || {})) if (!TYPES_SHIPPED[k][id] && !TYPE_LAYERS.library[k][id]) { add[k][id] = t; n++; }
   return n ? typesSetLayer('design', add) : { ok: true, errors: [] };
 }
-// The types a drone uses that aren't built in, as a design carries them (computers.types): { boards, sensors, motors }, or null.
+// The types a drone uses that aren't built in, as a design carries them (computers.types): { boards, sensors, motors, power }, or null.
 function typesUsedBy(C, comps) {
   const out = typeTables(), take = (k, id) => { if (id && !TYPES_SHIPPED[k][id] && TYPES[k][id]) out[k][id] = TYPES[k][id]; };
   for (const b of [...((C && C.boards) || []), ...(C && C.ground ? [C.ground] : [])]) take('boards', b.kind);
-  for (const c of comps || []) if (c.type === 'sensor') take('sensors', c.stype); else if (c.type === 'motor' || c.type === 'joint') take('motors', c.mtype);
+  for (const c of comps || []) if (c.type === 'sensor') take('sensors', c.stype); else if (c.type === 'motor' || c.type === 'joint') take('motors', c.mtype); else if (c.pack) take('power', c.pack.type);
+  for (const s of (C && C.wiring && C.wiring.sources) || []) take('power', s && s.kind);
   return Object.values(out).some(x => Object.keys(x).length) ? JSON.parse(JSON.stringify(out)) : null;
 }
 // Where a type comes from: 'builtin', 'library' (the user's, kept in this browser) or 'design' (only in a design).
@@ -250,4 +269,4 @@ function typeLibraryRemove(k, id, used) {
 }
 if (typeof localStorage !== 'undefined') try { const saved = JSON.parse(localStorage.getItem(TYPE_LIBRARY_KEY) || 'null'); if (saved) typesSetLayer('library', saved); } catch (e) {}
 
-if (typeof module !== 'undefined') module.exports = { KIND_OUTPUTS, PROBE_NAMES, typeOutputs, PIN_ROLES, PIN_OWN, sensorOwnPins, TYPE_LAYERS, typesAddDesign, typesUsedBy, typeSource, typeLibrarySave, typeLibraryRemove, TYPES_SHIPPED, SENSOR_QUANTITIES, typesTable, typesSetLayer, typeErrors, boardType, sensorType, sensorTypeId, sensorTypeOf, motorType, motorTypeId, motorTypeOf, TYPE_TABLES, boardLinux, boardLoopHz, boardGpio, sensorOnI2c, expandAddresses };
+if (typeof module !== 'undefined') module.exports = { KIND_OUTPUTS, PROBE_NAMES, typeOutputs, PIN_ROLES, PIN_OWN, sensorOwnPins, TYPE_LAYERS, typesAddDesign, typesUsedBy, typeSource, typeLibrarySave, typeLibraryRemove, TYPES_SHIPPED, SENSOR_QUANTITIES, typesTable, typesSetLayer, typeErrors, boardType, sensorType, sensorTypeId, sensorTypeOf, motorType, motorTypeId, motorTypeOf, powerType, packType, supplyType, TYPE_TABLES, boardLinux, boardLoopHz, boardGpio, sensorOnI2c, expandAddresses };

@@ -21,32 +21,38 @@ function hsOf(c) {
 }
 // Thrust a motor really delivers, as a share of its card's max: its health, any damage, 0 if dead or its prop is broken.
 const motorEff = c => { const s = hs.get(c.id); return c.health / 100 * (s ? (s.dead || s.prop ? 0 : 1 - s.loss) : 1); };
-const BATT_LOW = LL_DEFAULTS.settings.batteryLow;   // [V a cell, under load] where a flight should end
-const defaultBattery = () => ({ low: BATT_LOW, cells: 4, capacity: 1.3, rInt: 0.06, tmaxC: 60, failHeat: true, failMode: 'cell', vsens: true, isens: true, tsens: true, startSoc: 1, escCut: 2.8 });
+// The Battery settings: the main pack's (its type's, as they start), and where a flight should end [V a cell, under load],
+// where the ESCs let go [V a cell], its sensors and how it fails.
+const defaultBattery = (type = 'lipo') => { const T = packType({ type }); return { ...(T.id === 'lipo' ? {} : { type }), low: T.cell.low, ...Object.fromEntries(Object.entries(T.params).filter(([, v]) => v != null)), failHeat: true, failMode: 'cell', vsens: true, isens: true, tsens: true, escCut: 2.8 }; };
 const initializedBatteries = new WeakSet();
 function battCfg() {
   if (!cfg.battery) cfg.battery = defaultBattery();
   if (!initializedBatteries.has(cfg.battery)) {
-    for (const [k, v] of Object.entries(defaultBattery())) if (cfg.battery[k] === undefined) cfg.battery[k] = v;
+    for (const [k, v] of Object.entries(defaultBattery(cfg.battery.type))) if (cfg.battery[k] === undefined) cfg.battery[k] = v;
     initializedBatteries.add(cfg.battery);
   }
   return cfg.battery;
 }
-// What the battery model gets: cells still working, capacity after wear, resistance at this temperature.
-function battParams() {
-  const b = battCfg();
-  return { cells: Math.max(0, b.cells - hb.cellsLost), capacity: b.capacity * 3600 * (1 - hb.fade), cut: hb.cut,
-    rInt: b.rInt * clamp(Math.exp(0.015 * (25 - hb.T)), 0.6, 3) * (1 + 2 * hb.fade) };
+const battType = () => packType(battCfg());
+// The main pack with this drawn from it [A]: its volts now, as its type's model says (power-models.js). Its charge falls, it
+// warms up, wears and fails.
+function battStep(amps, dt) {
+  const b = battCfg(), T = battType(), st = S.batt; st.I = hb.cut ? 0 : amps;
+  const on = hb.cut ? POWER_NONE : powerRun(st, T, 'Battery', b, amps, { temp: hb.T, fade: hb.fade, cells: Math.max(0, b.cells - hb.cellsLost) }, dt), says = hb.cut ? null : powerSays(T, st, b);
+  st.soc = powerCharge(st.soc, on.drain, dt);
+  if (dt > 0) heatBattery(on, T, b, dt);
+  if (says && says.off) breakBattery('cut', says.text);
+  else if (says && says.word !== st.said) healthEvent('Battery: ' + says.text, says.tone);
+  st.said = says ? says.word : ''; return on.volts;
 }
+function battReset() { S.batt = { soc: clamp(battCfg().startSoc, 0.02, 1) }; S.battV = battStep(0.5, 0); }
 // Every source but the main pack (that one is S.batt, with its heat and wear): its charge, voltage and current, in
-// S.packs by source id. A pack drains with what's on it and sags like the main pack (the battery law), with no heating
-// or wear; a USB port or bench supply holds its voltage. A pack is flat at 3.0 V a cell under load; a USB port shuts
-// off when it's asked for well over its rating for a moment (a bench supply limits its current: it sags instead).
+// S.packs by source id, as its type's model says (power-models.js). A pack is flat at its type's volts a cell under load.
 // Whatever is on a source that's down has no power; on the flight controller's source, the drone is off.
+const sourceRun = (st, { src, spec }, dt) => powerRun(st, spec.T, src.name, spec, st.I, { ...POWER_FRESH, cells: spec.cells }, dt);
 function sourceInit(id, e) {
-  const { src, spec } = e, st = { soc: src.kind === 'battery' ? clamp(spec.startSoc ?? 1, 0.02, 1) : 1, V: 0, I: 0, overT: 0 };
-  st.V = src.kind === 'battery' ? batteryModel(st, 0, 0, { cells: spec.cells, capacity: spec.capacity * 3600, rInt: spec.rInt, cut: false }) : spec.volts;
-  S.packs.set(id, st); return st;
+  const st = { soc: e.src.kind === 'battery' ? clamp(e.spec.startSoc, 0.02, 1) : 1, V: 0, I: 0, overT: 0 };
+  st.V = sourceRun(st, e, 0).volts; S.packs.set(id, st); return st;
 }
 function sourcesReset() { const m = cargo.pmap; if (m) for (const [id, e] of m.srcs) if (id !== m.main) sourceInit(id, e); }
 function sourceStep(id, watts, dt) {
@@ -55,18 +61,14 @@ function sourceStep(id, watts, dt) {
   const { src, spec } = e;
   if (st.cut || st.flat) { st.V = 0; st.I = 0; return; }
   st.I = watts / Math.max(1, st.V);
-  if (src.kind === 'battery') {
-    const V = batteryModel(st, st.I, dt, { cells: spec.cells, capacity: spec.capacity * 3600, rInt: spec.rInt, cut: false });
-    st.V += (V - st.V) * Math.min(1, dt / 0.002);
-    if (st.V / spec.cells < 3.0) { st.flat = true; sourceOff(id, 'is flat'); return; }
-  } else if (src.kind === 'bench') st.V = st.I > spec.maxA ? spec.volts * spec.maxA / st.I : spec.volts;   // current limit: it sags
-  else st.V = spec.volts;
-  st.overT = st.I > spec.maxA * (src.kind === 'usb' ? 1.2 : 1) ? st.overT + dt : 0;
-  if (st.overT > 0.3 && !st.overSaid) {
-    st.overSaid = true;
-    if (src.kind === 'usb') { st.cut = true; sourceOff(id, `shut off: asked for ${st.I.toFixed(2)} A, more than its ${spec.maxA} A`); }
-    else healthEvent(`${src.name}: drawing ${st.I.toFixed(1)} A, more than its ${spec.maxA} A rating`, 'warn');
-  }
+  const on = sourceRun(st, e, dt), says = powerSays(spec.T, st, spec);
+  st.V += (on.volts - st.V) * Math.min(1, dt / 0.002);
+  if (says && says.off) { st.cut = true; st.V = 0; sourceOff(id, says.text); return; }
+  if (src.kind === 'battery') { st.soc = powerCharge(st.soc, on.drain, dt); if (st.V / spec.cells < spec.T.cell.flat) { st.flat = true; sourceOff(id, 'is flat'); return; } }
+  if (says && says.word !== st.said) healthEvent(src.name + ': ' + says.text, says.tone);
+  st.said = says ? says.word : '';
+  st.overT = st.I > spec.maxA ? st.overT + dt : 0;
+  if (st.overT > 0.3 && !st.overSaid) { st.overSaid = true; healthEvent(`${src.name}: drawing ${st.I.toFixed(1)} A, more than its ${spec.maxA} A rating`, 'warn'); }
 }
 // The volts a source gives now (the main pack's S.battV), 0 when it's down or there's none.
 function sourceV(id) { const m = cargo.pmap; if (id == null || !m) return 0; if (id === m.main) return S.battV; const e = m.srcs.get(id); if (!e) return 0; const st = S.packs.get(id) || sourceInit(id, e); return !st.cut && !st.flat ? st.V : 0; }
@@ -77,7 +79,7 @@ function sourceOff(id, why) {
   if (typeof cargoLog === 'function') cargoLog(`${name} ${why}.`, 'bad');
 }
 function breakSource(id) { const st = S.packs.get(id); if (!st || st.cut) return; st.cut = true; st.V = 0; sourceOff(id, 'cut out'); }
-const battMass = () => { const b = battCfg(); return flightBatteryThermalMass || 0.038 * b.capacity * b.cells; };
+const battMass = () => { const b = battCfg(); return flightBatteryThermalMass || packMass(battType(), b.cells, b.capacity); };
 // The motor as it is at its temperature, for what it could still give (flightAvailable): copper resistance +0.39 %/K,
 // magnet strength −0.12 %/K.
 function heatParams(c, mp) {
@@ -101,12 +103,12 @@ function heatJoint(j, T, P, dt) {
   const s = hsOf(j), C = motorSetting(j, 'heatCapacity', T); s.T = thermalModel(s.T, P, motorSetting(j, 'cooling', T), C, ambient(), dt); s.P = P;
   if (j.failHeat !== false && !s.failT && s.T > motorSetting(j, 'tmaxC', T) + 35) breakDevice(j, 'limp', 'burned out');
 }
-function heatBattery(I, dt) {
-  const b = battCfg(), p = battParams(), m = battMass();
-  hb.P = I * I * p.rInt;
-  hb.T = thermalModel(hb.T, hb.P, b.cooling ?? 1.4 * (m / 0.2) ** (2 / 3), b.heatCapacity ?? 900 * m, ambient(), dt);
+// on: what the pack's model says it loses as heat [W], and how fast it wears [1/s]
+function heatBattery(on, T, b, dt) {
+  const m = battMass(); hb.P = on.heat;
+  hb.T = thermalModel(hb.T, hb.P, b.cooling ?? T.params.cooling ?? 1.4 * (m / 0.2) ** (2 / 3), b.heatCapacity ?? T.params.heatCapacity ?? 900 * m, ambient(), dt);
   if (b.failHeat === false) return;
-  if (hb.T > b.tmaxC) hb.fade = Math.min(0.8, hb.fade + dt * 0.0004 * (hb.T - b.tmaxC));   // capacity lost, resistance up
+  hb.fade = Math.min(0.8, hb.fade + dt * on.wear);   // (its model says what a worn pack does)
   if (hb.T > b.tmaxC + 25 && !hb.failT) breakBattery(b.failMode || 'cell', 'overheated');
 }
 // Break something on demand, or as a result of overheating.

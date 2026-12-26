@@ -15,7 +15,7 @@ const PRESETS = Object.fromEntries(Object.entries(LL_DEFAULTS.layouts).map(([key
   build() {
     const comps = JSON.parse(JSON.stringify(L.comps)), off = uid - Math.min(...comps.map(c => c.id));
     for (const c of comps) { c.id += off; if (c.parent != null) c.parent += off; uid = Math.max(uid, c.id + 1); }
-    return { frame: L.frame, comps, mode: L.mode, ...(L.battery ? { battery: { ...defaultBattery(), ...L.battery } } : {}) };
+    return { frame: L.frame, comps, mode: L.mode, ...(L.battery ? { battery: { ...defaultBattery(L.battery.type), ...L.battery } } : {}) };
   },
   // (its ESC type and its sensors' chips, on the default boards; the parts are the design's by now, numbered in the same order)
   ...(L.esc || L.wiring ? { computers() {
@@ -361,10 +361,8 @@ function dynamics(dt) {
   if (pm) for (const id of pm.srcs.keys()) if (id !== pm.main && !W.has(id)) sourceStep(id, 0, dt);
   const Ibatt = pm && pm.main != null ? (W.get(pm.main) || 0) / Math.max(1, S.battV) : 0;
   if (pm && pm.main != null) {   // (a connected main pack keeps its voltage even when the flight controller, on a source of its own, is off)
-    const Vpack = batteryModel(S.batt, Math.max(0, Ibatt), dt, battParams());
-    S.battV += (Vpack - S.battV) * Math.min(1, dt / 0.002);
-    S.battI = Ibatt;
-    heatBattery(Math.max(0, Ibatt), dt);
+    S.battV += (battStep(Math.max(0, Ibatt), dt) - S.battV) * Math.min(1, dt / 0.002);
+    S.battI = hb.cut ? 0 : Ibatt;
   } else { S.battV = 0; S.battI = 0; }
 
   // Rotors in the air: inflow, wake interaction, ground effect, then the loads on whatever carries them.
@@ -543,8 +541,7 @@ function resetSim() {
   S.p = [setpoint.x, setpoint.y, surfaceBelow([setpoint.x, setpoint.y, 0.3]) - low + 0.001]; spawnAt = S.p.slice();   // (a room's floor lies just over the ground)
   S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.gust = [0, 0, 0]; S.crashed = S.struck = null; S.t = 0; S.steps = 0; S.tq = null; S.tqRaw = null; S.contactImpulse=null;
   pend.clear(); act.clear(); jst.clear(); syncRuntime();
-  S.batt = { soc: clamp(battCfg().startSoc ?? 1, 0.02, 1) }; S.battV = batteryModel(S.batt, 0.5, 0, battParams());
-  sourcesReset();                      // every other source charged again
+  battReset(); sourcesReset();         // every source charged again
   S.mb = { K: mbKinematics([0, 0, 0, 0, 0, 0]), acc: MB.bodies.map(() => [0, 0, 0, 0, 0, 0]) };
   resetSensors();
   truth = massProps('truth'); model = massProps('model');

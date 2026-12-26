@@ -48,7 +48,7 @@ function restoreSnap(s) {
   let restart = false;
   undo.restoring = true;
   try {
-    cfg.frame.mass = d.frame; setFrameShape(d.frameShape); cfg.comps = d.comps; cfg.battery = { ...defaultBattery(), ...(d.battery || {}) }; uid = Math.max(uid, ...cfg.comps.map(c => c.id + 1));
+    cfg.frame.mass = d.frame; setFrameShape(d.frameShape); cfg.comps = d.comps; cfg.battery = { ...defaultBattery(d.battery?.type), ...(d.battery || {}) }; uid = Math.max(uid, ...cfg.comps.map(c => c.id + 1));
     flightRestoreEnvironment(d.environment);
     if (d.computers) {   // (other boards or tasks: they start again, as when you change them yourself)
       const was = JSON.stringify(computers()); cfg.computers = fixComputers(d.computers); if (typeof syncFlightUi === 'function') syncFlightUi();
@@ -168,7 +168,7 @@ async function renameDesign(rec, name) {
 function designInto(d) {
   cfg.frame.mass = +d.frame || 0.45; setFrameShape(d.frameShape);
   cfg.comps = migrateComps(JSON.parse(JSON.stringify(d.comps)));
-  cfg.battery = { ...defaultBattery(), ...(d.battery || {}) };
+  cfg.battery = { ...defaultBattery(d.battery?.type), ...(d.battery || {}) };
   if (d.computers) cfg.computers = fixComputers(d.computers);   // (a design saved before boards keeps the ones you have)
 }
 function applyDesign(d) {

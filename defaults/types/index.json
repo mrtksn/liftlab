@@ -29,5 +29,10 @@
   "dynamixel-x",
   "damiao",
   "robstride"
+ ],
+ "power": [
+  "lipo",
+  "usb",
+  "bench"
  ]
 }

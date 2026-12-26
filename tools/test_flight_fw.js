@@ -4,7 +4,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const ctx = vm.createContext({ console, atob, TextEncoder, window: { addEventListener() {} }, LAWS: {}, RN_TASK_FORMULAS: {}, cfg: { comps: [] }, actuators: () => ctx.cfg.comps.filter(c => c.type === 'motor') });
-for (const f of ['math', 'defaults-data', 'types', 'rn-ops', 'rn-parse', 'rn-compile', 'rn-vm', 'rt-program', 'board-hardware', 'motor-models', 'motor-drivers', 'motor-wiring', 'hardware', 'driver-presets', 'boards', 'joints', 'link', 'sensor-models', 'sensor-drivers', 'part-geometry', 'designs', 'software'])
+for (const f of ['math', 'defaults-data', 'types', 'rn-ops', 'rn-parse', 'rn-compile', 'rn-vm', 'rt-program', 'board-hardware', 'motor-models', 'power-models', 'motor-drivers', 'motor-wiring', 'hardware', 'driver-presets', 'boards', 'joints', 'link', 'sensor-models', 'sensor-drivers', 'part-geometry', 'designs', 'software'])
   vm.runInContext(fs.readFileSync(`js/${f}.js`, 'utf8'), ctx, { filename: f + '.js' });
 vm.runInContext('this.A = { hardwarePlan, hardwareSettings, runtimeChannels, rtDesignDevices, rtCompile, rtImage, rtPacked, rtDriversImage, rtMotorsImage, rtDevFloats };', ctx);
 const A = ctx.A, out = [], hex = b => Buffer.from(b).toString('hex');

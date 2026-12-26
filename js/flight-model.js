@@ -9,9 +9,9 @@ function flightAtmosphere() {
   }
   return flightAir;
 }
-// The pack voltage the motors' thrust ratings and the flight control's tables are for: 4 V a cell of the design's pack
-// (16 V for 4S, as before). The flight control gets it too (fc_vref; the boards' vref= setting).
-const designVref = () => 4 * clamp(Math.round(cfg.battery?.cells || 4), 1, 14);
+// The pack voltage the motors' thrust ratings and the flight control's tables are for: its type's for each cell (a LiPo's
+// 4 V: 16 V for 4S). The flight control gets it too (fc_vref; the boards' vref= setting).
+const designVref = () => packType(cfg.battery).cell.ref * clamp(Math.round(cfg.battery?.cells || 4), 1, 14);
 function flightMotor(c) {
   let mp = flightMotorCache.get(c);
   if (!mp || mp.refVoltage !== designVref()) { mp = FlightPhysics.motor(motorAsTyped(c), designVref()); flightMotorCache.set(c, mp); }
@@ -36,7 +36,7 @@ function motorMeasured(c) {
 function flightPrepare() {
   flightMotorCache = new WeakMap();
   FlightPhysics.batteryMass(cfg.comps, battCfg(), typeof packSpec === 'function' ? c => packSpec(computers(), c, cfg.comps) : null);
-  flightBatteryThermalMass = cfg.comps.reduce((sum, c) => sum + (c.type === 'mass' && c.battery ? c.mass : 0), 0);
+  flightBatteryThermalMass = mainPack(computers(), cfg.comps)?.mass || 0;   // (the pack S.batt is; the others are sources of their own)
   for (const c of actuators()) {
     if (c.propPhysics?.rows && c.propPhysics.radius && Math.abs(c.propPhysics.radius - propR(c)) > 1e-8) delete c.propPhysics.rows;
     const mp = flightMotor(c); if (mp.kind !== 'generic' || mp.table) c.tmax = mp.ratedThrust;

@@ -24,6 +24,18 @@
   "servos": [12,13],
   "uart0": [43,44]
  },
+ "headers": {
+  "esp32s3-devkitc1": {
+   "label": "ESP32-S3-DevKitC-1 (44 pins)",
+   "layout": "sides",
+   "top": "antenna end (USB at the bottom)",
+   "hold": "Components facing you, the module's antenna end at the top and the two USB connectors at the bottom.",
+   "cols": [
+    ["3V3","3V3","RST","4=4","5=5","6=6","7=7","15=15","16=16","17=17","18=18","8=8","3=3","46=46","9=9","10=10","11=11","12=12","13=13","14=14","5V","GND"],
+    ["GND","TX=43","RX=44","1=1","2=2","42=42","41=41","40=40","39=39","38=38","37=37","36=36","35=35","0=0","45=45","48=48","47=47","21=21","20=20","19=19","GND","GND"]
+   ]
+  }
+ },
  "body": {
   "size": [0.063,0.026,0.012],
   "mass": 0.011,

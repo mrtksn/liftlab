@@ -1,6 +1,6 @@
 'use strict';
 // Optional physical profiles and compact live diagnostics; refreshed at the UI rate.
-let flightBatteryFieldRefs = [];
+const flightBatteryFieldRefs = [];
 function flightPhysicsEdited(c) {
   undoKey = `physics:${c?.id ?? 'battery'}`;
   recomputeProps(); cPts = contactPoints(); rebuildDrone(); refreshEnvelope(); renderMass(); save();
@@ -53,7 +53,7 @@ function flightPhysicsFields(c, onChanged) {
     select.value = mp.kind;
     select.addEventListener('change', () => { if (select.value === 'generic') { p.kind = 'generic'; delete prop.rows; } else { flightFixedMotor(c, select.value); p = c.motorPhysics; } changed(); flightRerenderParts(); });
     box.append(el('div', {class: 'field'}, el('label', {for: select.id, text: 'Motor model'}), select));
-    box.append(el('p', {class: 'hint', text: mp.kind === 'generic' ? 'KV, resistance and inertia are estimated from thrust and prop size. Select a fixed motor to keep its electrical traits when changing props.' : 'Max thrust is derived at the design\'s reference voltage (4 V a cell of its pack: 16 V for 4S) and 1.225 kg/m³. Changing the prop changes load on this motor. Initial values are estimates; enter measured motor specifications. Reset to load the new controller description.'}));
+    box.append(el('p', {class: 'hint', text: mp.kind === 'generic' ? 'KV, resistance and inertia are estimated from thrust and prop size. Select a fixed motor to keep its electrical traits when changing props.' : 'Max thrust is derived at the design\'s reference voltage (' + designVref() + ' V) and 1.225 kg/m³. Changing the prop changes load on this motor. Initial values are estimates; enter measured motor specifications. Reset to load the new controller description.'}));
     if (mp.kind !== 'generic') box.append(
       num(p, 'kv', 'Motor KV', 10, 20000, 10, 'RPM/V', 60 / (2 * Math.PI * mp.Ke)),
       num(p, 'resistance', 'Equivalent winding resistance', .005, 20, .005, 'Ω', mp.R),
@@ -104,13 +104,12 @@ function flightPolarEditor(c, changed, prefix) {
   }, changed, prefix);
 }
 function flightBatteryFields(b) {
-  flightBatteryFieldRefs = [];
-  const f = (key, label, lo, hi, step, unit, fallback) => flightNumber(b, key, label, lo, hi, step, unit, fallback, battEdited, 'battery-physics');
+  const T = battType(), f = (key, label, lo, hi, step, unit, fallback) => flightNumber(b, key, label, lo, hi, step, unit, fallback, battEdited, 'battery-physics');
   return UI.details({title: 'Electrical and thermal model', class: 'fold sub'},
     f('avionicsW', 'Other electronics on the flight controller (sensors, receiver, LEDs; each board draws its own: Computers → Power)', 0, 200, .1, 'W', 8),
     f('becEfficiency', 'Servo BEC efficiency', .5, 1, .01, '', .9),
-    f('heatCapacity', 'Battery heat capacity', 1, 10000, 1, 'J/K', () => 900 * battMass()),
-    f('cooling', 'Battery thermal conductance', .01, 100, .05, 'W/K', () => 1.4 * (battMass() / .2) ** (2 / 3)));
+    f('heatCapacity', 'Battery heat capacity', 1, 10000, 1, 'J/K', () => T.params.heatCapacity ?? 900 * battMass()),
+    f('cooling', 'Battery thermal conductance', .01, 100, .05, 'W/K', () => T.params.cooling ?? 1.4 * (battMass() / .2) ** (2 / 3)));
 }
 function buildFlightPhysicsUI() {
   const readout = el('dl', {id: 'flightPhysicsKv', class: 'kv'}), performance = el('dl', {id: 'flightPerformanceKv', class: 'kv'});

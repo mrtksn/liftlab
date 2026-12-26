@@ -42,27 +42,38 @@ function motorModelSig(t) {
     args: [state(), rec({ t: num, cmd: num, on: num, angle: num, speed: num, volts: num, temp: num, ...(goal.length ? { goal: nums(goal) } : {}) }), nums(motorSetNames(t)), num],
     ret: rec(Object.fromEntries(MOTOR_GIVES.map(k => [k, k === 'torque' || k === 'watts' ? num : opt(num)]))) };
 }
-// By what they're made of: { P, key, set: where its settings go, at: where each input goes, out: where each result is }, or { error }
-const MOTOR_CODE = new Map(), MOTOR_OF_TYPE = new WeakMap();
-function motorModel(T) {
-  let m = MOTOR_OF_TYPE.get(T); if (m) return m;   // (an installed type doesn't change)
-  const key = JSON.stringify([T.model, motorGoals(T), motorSetNames(T)]);
-  m = MOTOR_CODE.get(key);
+// A type's model, a motor's or a power source's: { P, key, names: its settings', set: where they go, at: where each input
+// goes, dt, out: where each result is }, or { error }. Kept in `code` by what it's made of (key).
+function modelOf(code, T, key, sig, names) {
+  let m = code.of.get(T); if (m) return m;   // (an installed type doesn't change)
+  m = code.made.get(key);
   if (!m) {
     try {
-      const P = rnCompileAll({ model: String(T.model) }, { model: motorModelSig(T) }, {}), e = Object.entries(P.errors)[0];
+      const P = rnCompileAll({ model: String(T.model) }, { model: sig() }, {}), e = Object.entries(P.errors)[0];
       if (e) { const w = P.where[e[0]] || {}; m = { error: (w.line ? 'line ' + w.line + ': ' : '') + (w.reason || e[1]) }; }
       else {
         rnVerify(P); P.rand = () => randn();
         const f = P.fns.model, p = f.args[1], put = Object.fromEntries(rnFields(p.t).map(([k, , o]) => [k, p.addr + o]));
-        m = { P, key, names: motorSetNames(T), goals: motorGoals(T).length, set: f.args[2].addr, dt: f.args[3].addr, at: put, out: rnFields(f.ret.t).map(([k, ft, o]) => [k, f.ret.addr + o, ft.k === 'opt']) };
+        m = { P, key, names: names(T), set: f.args[2].addr, dt: f.args[3].addr, at: put, out: rnFields(f.ret.t).map(([k, ft, o]) => [k, f.ret.addr + o, ft.k === 'opt']) };
       }
     } catch (e) { m = { error: e.message }; }
-    if (MOTOR_CODE.size > 64) MOTOR_CODE.clear();
-    MOTOR_CODE.set(key, m);
+    if (code.made.size > 64) code.made.clear();
+    code.made.set(key, m);
   }
-  MOTOR_OF_TYPE.set(T, m); return m;
+  code.of.set(T, m); return m;
 }
+// Runs it once on st.arena, its results into out by name (one it left out: 0). Returns '', or how it failed: its memory
+// starts again then.
+function modelRun(m, st, out) {
+  const A = st.arena;
+  try { rnRun(m.P, A, 'model'); } catch (e) { st.arena = rnArena(m.P); return e.message; }
+  let sum = 0;
+  for (const [k, a, opt] of m.out) { const v = opt ? A[a] ? A[a + 1] : 0 : A[a]; out[k] = v; sum += v; }
+  if (Number.isFinite(sum)) return '';
+  st.arena = rnArena(m.P); return 'it gave ' + m.out.map(o => o[0]).filter(k => !Number.isFinite(out[k])).join(', ') + ' that is no number';
+}
+const MOTOR_CODE = { made: new Map(), of: new WeakMap() };
+const motorModel = T => modelOf(MOTOR_CODE, T, JSON.stringify([T.model, motorGoals(T), motorSetNames(T)]), () => motorModelSig(T), motorSetNames);
 
 /* ── a definition's problems (types.js typeErrors) ── */
 // What a joint is besides its motor (joints.js): a setting of its motor's can't have these names, as both are kept in the part
@@ -82,14 +93,14 @@ function motorTypeErrors(t) {
   });
   if (Array.isArray(t.command) && t.command.length > 1 && !('by' in P)) e.push('params.by: which of its commands it takes (0: the first)');
   if (t.stops != null && !(Array.isArray(t.stops) && t.stops.length && t.stops.every(s => MOTOR_STOPS[s]))) e.push('stops: of ' + Object.keys(MOTOR_STOPS).join(', '));
-  for (const [k, s] of Object.entries(t.states || {})) if (!/^[1-9]\d?$/.test(k) || !s || typeof s.text !== 'string' || typeof s.word !== 'string') e.push('states.' + k + ': a number above 0, with a word and a text');
+  e.push(...typeStateErrors(t));
   if (motorGoals(t).some(k => !OUT_NAME.test(k)) || t.goal != null && !Array.isArray(t.goal)) e.push('goal: the names of the numbers its chip keeps for the model');
   for (const k of Object.keys(t.feedback || {})) if (!OUT_NAME.test(k)) e.push('feedback.' + k + ': a plain name');
   if (t.drives === 'joint') for (const k of Object.keys(P)) if (JOINT_OWN.includes(k)) e.push('params.' + k + ': a joint has a ' + k + ' of its own, name it another way');
   if (t.encoder != null && !(t.drives === 'joint' && !MOTOR_BUSES.includes(t.signal) && name(t.encoder))) e.push('encoder: the name of the setting with its counts a turn (a joint\'s, not on a bus)');
   if (t.drivers != null) e.push(...bridgeErrors(t));
   if (t.amps != null && !(t.drives === 'joint' && name(t.amps))) e.push('amps: the name of the setting with the most current it takes (a joint\'s)');
-  if (t.presets != null) e.push(...motorPresetErrors(t));
+  if (t.presets != null) e.push(...typePresetErrors(t));
   if (t.supply != null && !(t.supply >= 3 && t.supply <= 60)) e.push('supply: the volts its own regulator gives it (left out: the pack\'s)');
   if (typeof t.model !== 'string' || t.model.length > 20000 || !/\bfunction\s+model\s*\(/.test(t.model)) e.push('model: rn code, function model(st, p, params, dt), up to 20000 characters');
   else if (typeof rnCompileAll === 'function' && !e.length) { const m = motorModel(t); if (m.error) e.push('model: ' + m.error); }
@@ -98,11 +109,13 @@ function motorTypeErrors(t) {
 }
 
 // The models a type comes in (presets): { label, choices: { id: { label, values } } }
-function motorPresetErrors(t) {
+function typePresetErrors(t) {
   const D = t.presets.choices; if (!D || typeof D !== 'object' || !Object.keys(D).length) return ['presets: { label, choices: { id: { label, values } } }'];
   return Object.entries(D).flatMap(([id, p]) => !p || typeof p.label !== 'string' || !p.label.trim() ? ['presets.' + id + '.label'] :
     Object.entries(p.values || {}).filter(([k, v]) => !(k === 'mass' || k in (t.params || {})) || !Number.isFinite(v)).map(([k]) => 'presets.' + id + '.values.' + k + ': a number for one of its settings, or its mass'));
 }
+// What its model's states say (states)
+const typeStateErrors = t => Object.entries(t.states || {}).filter(([k, s]) => !/^[1-9]\d?$/.test(k) || !s || typeof s.text !== 'string' || typeof s.word !== 'string').map(([k]) => 'states.' + k + ': a number above 0, with a word and a text');
 // Its driver chips' (drivers)
 function bridgeErrors(t) {
   const e = [], P = t.params || {}, D = t.drivers; if (t.signal !== 'bridge') return ['drivers: only a motor on a bridge has a choice of them (signal: bridge)'];
@@ -189,11 +202,9 @@ const motorStop = (c, T = motorTypeOf(c), C) => { const L = motorStops(c, T, C);
 /* ── choosing one ── */
 // The types a part can have: a propeller's motor, or a joint's: [[id, label]…]
 const motorChoices = c => Object.entries(TYPES.motors).filter(([, T]) => T.drives === (c.type === 'motor' ? 'prop' : 'joint')).map(([id, T]) => [id, T.label]);
-// Which of its type's models a part is (presets): the one whose values it has (it may weigh something else), or 'custom'
-function motorPresetOf(c, T = motorTypeOf(c)) {
-  const hit = Object.entries(T.presets?.choices || {}).find(([, p]) => Object.entries(p.values).every(([k, v]) => k === 'mass' || Math.abs(motorSetting(c, k, T) - v) <= 1e-6 * Math.abs(v)));
-  return hit ? hit[0] : 'custom';
-}
+// Which of its type's models a part is (presets): the one whose values it has (get(k); it may weigh something else), or 'custom'
+const typePresetOf = (T, get) => (Object.entries(T.presets?.choices || {}).find(([, p]) => Object.entries(p.values).every(([k, v]) => k === 'mass' || Math.abs(get(k) - v) <= 1e-6 * Math.abs(v))) || ['custom'])[0];
+const motorPresetOf = (c, T = motorTypeOf(c)) => typePresetOf(T, k => motorSetting(c, k, T));
 // The number a motor gets on its bus: its type's, or else the lowest no other motor on such a bus has
 function motorFreeId(c, T, comps) {
   const f = (T.fields || []).find(f => f.path && f.path[0] === 'busId') || {}, first = T.params.busId, has = new Set(comps.filter(x => x !== c && x.type === 'joint' && motorTypeOf(x).signal === T.signal).map(x => motorSetting(x, 'busId')));
@@ -225,12 +236,9 @@ function motorRun(c, st, T, cmd, angle, speed, volts, temp, dt) {
   if (st.modelKey !== m.key) { st.modelKey = m.key; st.arena = rnArena(m.P); st.goalAt = null; }   // (another model: fresh memory)
   const A = st.arena, at = m.at, set = motorSettings(c, st, T, m.names);
   A[at.t] = S.t; A[at.on] = cmd === cmd || !motorLetsGo(c, T) ? 1 : 0; A[at.cmd] = cmd === cmd ? cmd : 0; A[at.angle] = angle; A[at.speed] = speed; A[at.volts] = volts; A[at.temp] = temp; A[m.dt] = dt;
-  if (m.goals) for (let i = 0; i < m.goals; i++) A[at.goal + i] = st.goal ? st.goal[i] || 0 : 0;
+  if (at.goal != null) for (let i = motorGoals(T).length; i--;) A[at.goal + i] = st.goal ? st.goal[i] || 0 : 0;
   for (let i = 0; i < set.length; i++) A[m.set + i] = set[i];
-  try { rnRun(m.P, A, 'model'); } catch (e) { st.arena = rnArena(m.P); return motorFails(c, st, e.message); }   // (a trap: it starts again)
-  let sum = 0;
-  for (const [k, a, opt] of m.out) { const v = opt ? A[a] ? A[a + 1] : 0 : A[a]; out[k] = v; sum += v; }
-  if (!Number.isFinite(sum)) { st.arena = rnArena(m.P); return motorFails(c, st, 'it gave ' + MOTOR_GIVES.filter(k => !Number.isFinite(out[k])).join(', ') + ' that is no number'); }
+  const why = modelRun(m, st, out); if (why) return motorFails(c, st, why);
   if (st.why) st.why = '';
   return out;
 }

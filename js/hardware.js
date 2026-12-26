@@ -41,7 +41,7 @@ function hardwarePart(C, c, comps) {
 }
 // Power: where the drone's power comes from (its sources) and what each source powers (its consumers).
 // A source is a battery (a rigid mass marked as a battery: it's on the airframe and weighs what it weighs) or, off the
-// drone, a USB port or charger or a bench supply (wiring.sources: { id, kind, name, volts, maxA }). A battery is
+// drone, a USB port, a bench supply (wiring.sources: { id, kind: its type, name, and its type's settings }). A battery is
 // connected unless the design says otherwise (wiring.parts[id].power === false).
 // A consumer is a board (through its 5 V supply), a motor's ESC or MOSFET stage, the servos and latches, or a part with
 // a draw of its own (a camera board, LEDs). Each takes its power from one source: wiring.power[key] = the source's id
@@ -51,34 +51,10 @@ function hardwarePart(C, c, comps) {
 // the first that feeds boards (wiring.parts[id].feeds: 'all', 'motors' or 'boards').
 const batteryParts = comps => comps.filter(c => c.type === 'mass' && c.battery);
 const batteryWired = (C, c) => { const p = C.wiring && C.wiring.parts && C.wiring.parts[c.id]; return !(p && p.power === false); };
-const LIPO_MAX = 4.2, LIPO_MIN = 3.0;   // a LiPo cell's volts, charged and flat
-const POWER_KINDS = {
-  battery: { label: 'Battery (LiPo)', short: 'battery' },
-  usb: { label: 'USB port or charger (5 V)', short: 'USB' },
-  bench: { label: 'Bench power supply', short: 'bench supply' },
-};
-// Starting points: a preset fills the specs, any of which can then be edited. maxA: the most it gives (a LiPo's C
-// rating × its capacity; a port's or supply's limit), rInt: a pack's internal resistance [Ω].
-const POWER_PRESETS = {
-  lipo1s500: { kind: 'battery', label: '1S LiPo 500 mAh, 25C', cells: 1, capacity: 0.5, maxA: 12.5, rInt: 0.08 },
-  lipo1s1800: { kind: 'battery', label: '1S LiPo 1800 mAh, 20C', cells: 1, capacity: 1.8, maxA: 36, rInt: 0.05 },
-  lipo2s1000: { kind: 'battery', label: '2S LiPo 1000 mAh, 30C', cells: 2, capacity: 1.0, maxA: 30, rInt: 0.06 },
-  lipo3s1300: { kind: 'battery', label: '3S LiPo 1300 mAh, 75C', cells: 3, capacity: 1.3, maxA: 97, rInt: 0.05 },
-  lipo4s1300: { kind: 'battery', label: '4S LiPo 1300 mAh, 75C', cells: 4, capacity: 1.3, maxA: 97, rInt: 0.06 },
-  lipo6s1500: { kind: 'battery', label: '6S LiPo 1500 mAh, 100C', cells: 6, capacity: 1.5, maxA: 150, rInt: 0.08 },
-  usb2: { kind: 'usb', label: 'USB 2 port (5 V, 0.5 A)', volts: 5, maxA: 0.5 },
-  usb3: { kind: 'usb', label: 'USB 3 port (5 V, 0.9 A)', volts: 5, maxA: 0.9 },
-  charger2: { kind: 'usb', label: 'USB charger (5 V, 2 A)', volts: 5, maxA: 2 },
-  charger3: { kind: 'usb', label: 'USB-C charger (5 V, 3 A)', volts: 5, maxA: 3 },
-  bench5: { kind: 'bench', label: 'Bench supply, 5 V 3 A', volts: 5, maxA: 3 },
-  bench12: { kind: 'bench', label: 'Bench supply, 12 V 5 A', volts: 12, maxA: 5 },
-};
-// A LiPo's mass from its size: about 21 g per Ah per cell, plus its leads [kg].
-const lipoMass = (cells, capacity) => 0.021 * cells * capacity + 0.003;
-const extraSources = C => (C.wiring && Array.isArray(C.wiring.sources) ? C.wiring.sources : []).filter(s => s && POWER_KINDS[s.kind] && s.kind !== 'battery');
+// What a source is comes from its type (types.js, power-models.js): how it behaves, its settings, the sizes it comes in.
+const extraSources = C => (C.wiring && Array.isArray(C.wiring.sources) ? C.wiring.sources : []).filter(s => s && s.kind && s.kind !== 'battery');
 function powerSources(C, comps) {
-  return [...batteryParts(comps).map(c => ({ id: c.id, kind: 'battery', name: c.name, part: c })),
-    ...extraSources(C).map(s => ({ id: s.id, kind: s.kind, name: s.name || POWER_KINDS[s.kind].label, src: s }))];
+  return [...batteryParts(comps).map(asSource), ...extraSources(C).map(s => ({ id: s.id, kind: 'supply', name: s.name || supplyType(s.kind).label, src: s }))];
 }
 const sourceById = (C, comps, id) => powerSources(C, comps).find(s => s.id === id) || null;
 const sourceOn = (C, s) => !!s && (s.kind !== 'battery' || batteryWired(C, s.part));
@@ -96,30 +72,34 @@ function motorPack(C, comps) {
   return m && s ? null : batteryParts(comps).find(c => batteryWired(C, c) && packFeedsMotors(C, c)) || null;
 }
 function mainPack(C, comps) { const bats = batteryParts(comps); return motorPack(C, comps) || bats.find(c => packFeedsMotors(C, c)) || bats[0] || null; }
-const mainSpec = () => { const b = typeof battCfg === 'function' ? battCfg() : null; return { cells: b ? b.cells : 1, capacity: b ? b.capacity : 1, rInt: b ? b.rInt : 0.06, maxA: b && b.maxA > 0 ? b.maxA : (b ? b.capacity : 1) * 20, startSoc: b ? b.startSoc ?? 1 : 1 }; };
-// A pack's specs: its part's own (pack: { cells, capacity, rInt, maxA, startSoc }), or for a pack without them (a design
-// from before, or the first battery) the Battery settings. The Battery settings follow the main pack: when it has
-// specs of its own they're copied there (syncMainPack), and edits there go back to it.
-const ownSpec = c => !!(c && c.pack && Number.isInteger(c.pack.cells) && c.pack.cells >= 1 && c.pack.cells <= 8);
-function packSpec(C, c, comps) {
-  const m = mainSpec(), main = !c || c === mainPack(C, comps); if (!ownSpec(c)) return { ...m, main };
-  const p = c.pack, capacity = p.capacity > 0 && p.capacity <= 50 ? p.capacity : m.capacity;
-  return { cells: p.cells, capacity, rInt: p.rInt > 0 && p.rInt < 1 ? p.rInt : m.rInt, maxA: p.maxA > 0 ? p.maxA : capacity * 20, startSoc: p.startSoc > 0 && p.startSoc <= 1 ? p.startSoc : 1, main };
+// A pack's settings: its part's own (pack: { type, and its type's: cells, capacity, … }), or for a pack without them (a
+// design from before, or the first battery) the Battery settings. The Battery settings follow the main pack: when it has
+// settings of its own they're copied there (syncMainPack), and edits there go back to it.
+const ownSpec = c => !!(c && c.pack && Number.isInteger(c.pack.cells) && c.pack.cells >= 1);
+const isMainPack = (C, c, comps) => !c || c === mainPack(C, comps);
+function packKept(C, c, comps) {
+  const b = typeof battCfg === 'function' ? battCfg() : { cells: 1, capacity: 1 }, own = ownSpec(c) && c.pack;
+  return !own ? b : isMainPack(C, c, comps) && packType(b) === packType(own) ? { ...b, ...own } : own;
 }
-const PACK_KEYS = ['cells', 'capacity', 'rInt', 'maxA', 'startSoc'];
-// The main pack's own specs into the Battery settings (what the main pack's model, the thrust tables' voltage and the
+const packSpec = (C, c, comps) => { const x = packKept(C, c, comps); return { ...powerSpec(packType(x), x), main: isMainPack(C, c, comps) }; };
+// As many cells as an ESC would count in it: they're rated in LiPo cells
+const ESC_CELL = TYPES_SHIPPED.power.lipo.cell, escCells = P => Math.max(1, Math.round(P.vmax / ESC_CELL.full));
+// A pack's settings as its part keeps them: its type, but for a LiPo's, and those that are set (the rest are its type's)
+function packOwn(x) {
+  const T = packType(x);
+  return { ...(T === packType() ? {} : { type: T.id }), ...Object.fromEntries(powerSetNames(T).filter(k => x[k] != null).map(k => [k, powerSetting(T, k, x)])) };
+}
+// The main pack's own settings into the Battery settings (what the main pack's model, the thrust tables' voltage and the
 // ESC checks read).
 function syncMainPack(C, comps) {
   const m = mainPack(C, comps); if (!ownSpec(m) || typeof battCfg !== 'function') return;
-  const was = mainSpec(); for (const c of batteryParts(comps)) if (!ownSpec(c)) c.pack = { ...was };   // (the others that read the Battery settings keep what they were)
-  const P = packSpec(C, m, comps), b = battCfg(); for (const k of PACK_KEYS) b[k] = P[k];
+  const b = battCfg(), was = packOwn(b), T = packType(b);
+  for (const c of batteryParts(comps)) if (!ownSpec(c)) c.pack = { ...was };   // (the others that read the Battery settings keep what they were)
+  const P = packOwn(packKept(C, m, comps)), N = packType(P); if (N !== T && b.low === T.cell.low) b.low = N.cell.low;
+  for (const k of new Set(['type', ...powerSetNames(T), ...powerSetNames(N)])) if (k in P || k in N.params && N.params[k] != null) b[k] = P[k] ?? N.params[k]; else delete b[k];
 }
-// A source's specs, with the voltage range it gives: a pack from flat to full, a USB port within its tolerance.
-function sourceSpec(C, s, comps) {
-  if (s.kind === 'battery') { const P = packSpec(C, s.part, comps); return { ...P, vmin: P.cells * LIPO_MIN, vmax: P.cells * LIPO_MAX, onboard: true }; }
-  const v = s.src && s.src.volts > 0 ? +s.src.volts : 5, maxA = s.src && s.src.maxA > 0 ? +s.src.maxA : 0.5;
-  return { volts: v, maxA, vmin: s.kind === 'usb' ? 4.75 : v, vmax: s.kind === 'usb' ? 5.25 : v, onboard: false };
-}
+// A source's settings, with the volts it gives: a pack from flat to full, a USB port within its tolerance.
+const sourceSpec = (C, s, comps) => s.kind === 'battery' ? { ...packSpec(C, s.part, comps), onboard: true } : { ...powerSpec(supplyType(s.src.kind), s.src), onboard: false };
 const sourceLabel = (C, s, comps) => { const P = sourceSpec(C, s, comps); return s.kind === 'battery' ? P.cells + 'S ' + Math.round(P.capacity * 1000) + ' mAh · ' + P.vmin.toFixed(1) + '–' + P.vmax.toFixed(1) + ' V' : P.volts + ' V · ' + P.maxA + ' A'; };
 // A joint whose motor runs off the servos' 5 V (its type's supply); others have a driver of their own on a source, as ESCs do.
 const jointOnServoRail = c => typeof motorTypeOf !== 'function' || !!(motorTypeOf(c) || {}).supply;
@@ -151,7 +131,7 @@ function consumerSource(C, comps, key, seen = new Set()) {
   }
   const want = C.wiring && C.wiring.power && Object.prototype.hasOwnProperty.call(C.wiring.power, key) ? C.wiring.power[key] : undefined;
   if (want !== undefined) { const src = want === '' || want == null ? null : sourceById(C, comps, want); return src && sourceOn(C, src) ? src : null; }
-  if (board && s.supply === 'usb') return { id: 'usb:' + board.id, kind: 'usb', name: board.name + '\'s USB port', src: { volts: 5, maxA: 0.5 }, own: true };
+  if (board && s.supply === 'usb') return { id: 'usb:' + board.id, kind: 'supply', name: board.name + '\'s USB port', src: { kind: 'usb' }, own: true };
   const wired = batteryParts(comps).filter(c => batteryWired(C, c));
   if (board) { const bs = wired.filter(c => packFeedsBoards(C, c)); return asSource(bs.find(c => c.id === s.pack) || bs[0]); }
   if (key.startsWith('motor:')) return asSource(wired.find(c => packFeedsMotors(C, c)));
@@ -167,7 +147,6 @@ function sensedPack2(C, comps) {
   const mp = mainPack(C, comps), core = C.boards.find(b => b.tasks.includes('core')), P = core && boardPack(C, core, comps);
   return P && P !== mp ? P : batteryParts(comps).find(c => c !== mp && batteryWired(C, c)) || null;
 }
-const boardCells = (C, b, comps) => packSpec(C, boardPack(C, b, comps) || mainPack(C, comps), comps).cells;
 // What a board draws at 5 V [W]: its own figure (wiring.boards[id].watts), else its kind's typical draw.
 const boardWatts = (C, b) => { const w = hardwareBus(C, b).watts; return w >= 0 && w <= 50 ? +w : (BOARD_KINDS[b.kind] && BOARD_KINDS[b.kind].watts) || 0.5; };
 // What feeds each board's 5 V (wiring.boards[id].supply; 'auto': picked from its source's voltage: a boost converter
@@ -181,22 +160,21 @@ const POWER_SUPPLIES = {
   direct: { label: 'The battery straight to its 5 V / VIN pin', short: 'the battery, direct', eff: 1 },
   usb: { label: 'Its USB port (on the bench)', short: 'USB', eff: 1 },
 };
-// cells: a battery's cells, or a source's spec ({ vmin, vmax, kind }).
-function boardSupply(C, b, cells) {
+// spec: its source's ({ vmin, vmax }).
+function boardSupply(C, b, spec) {
   const s = hardwareBus(C, b), want = POWER_SUPPLIES[s.supply] ? s.supply : 'auto';
-  const spec = typeof cells === 'object' && cells ? cells : { vmin: cells * LIPO_MIN, vmax: cells * LIPO_MAX };
   const kind = want !== 'auto' ? want : spec.vmin >= 4.7 && spec.vmax <= 5.3 ? 'direct5' : spec.vmax < 5 ? 'boost5' : 'reg5';
   return { kind, auto: want === 'auto', from: kind === 'board' ? C.boards.find(x => x.id === s.supplyFrom && x !== b) || null : null };
 }
 // A board's supply from the source it's on (its spec decides the automatic converter).
 function boardSupplyOf(C, b, comps) {
-  const src = consumerSource(C, comps, 'board:' + b.id), spec = src ? sourceSpec(C, src, comps) : { vmin: boardCells(C, b, comps) * LIPO_MIN, vmax: boardCells(C, b, comps) * LIPO_MAX };
+  const src = consumerSource(C, comps, 'board:' + b.id), spec = src ? sourceSpec(C, src, comps) : packSpec(C, mainPack(C, comps), comps);
   return { ...boardSupply(C, b, spec), src, spec };
 }
 // How much a consumer draws from its source at the source's nominal voltage [A], roughly: a board through its supply,
 // a part its draw; a motor at its winding current limit when its model gives one, a joint's stalled (null: unknown).
 function consumerAmps(C, comps, k, spec) {
-  const v = spec.kind === 'battery' || spec.cells ? spec.cells * 3.7 : spec.volts;
+  const v = spec.vrated;
   if (k.kind === 'board') { const S = boardSupplyOf(C, k.board, comps); return S.kind === 'board' ? 0 : boardWatts(C, k.board) / (POWER_SUPPLIES[S.kind] ? POWER_SUPPLIES[S.kind].eff : 1) / Math.max(1, v); }
   if (k.kind === 'part') return (k.part.deviceW || 0) / Math.max(1, v);
   if (k.kind === 'motor') { const c = k.part, T = c.type === 'joint' && motorTypeOf(c), L = T ? T.amps && motorSetting(c, T.amps, T, C) : c.motorPhysics && c.motorPhysics.currentLimit; return L > 0 ? +L : null; }
@@ -205,6 +183,7 @@ function consumerAmps(C, comps, k, spec) {
 // The power wiring's problems: a consumer with no source, a supply that can't make 5 V from its source, a board fed
 // straight from a pack, more draw than a source gives, a source off the drone, a divider that would put too much on an
 // ADC pin (or too little).
+const VIN_MOST = 5.5;   // [V] what an ESP32 board's 5 V pin takes
 function powerIssues(C, comps) {
   const errors = [], warnings = [], srcs = powerSources(C, comps), many = srcs.length > 1;
   if (!srcs.length) return { errors, warnings };
@@ -231,10 +210,10 @@ function powerIssues(C, comps) {
     if (S.kind === 'reg5' && P.vmin < 5.5) errors.push(b.name + ': a 5 V regulator can\'t make 5 V from ' + what + '. ' + (P.vmin >= 4.7 ? 'Feed it straight in.' : 'Use a 5 V boost converter.'));
     if (S.kind === 'direct5' && (P.vmin < 4.7 || P.vmax > 5.3)) errors.push(b.name + ': straight to its 5 V pin wants 4.75–5.25 V, not ' + what + '. Use a converter.');
     if (S.kind === 'direct' && !esp) errors.push(b.name + ': its 5 V pin wants 4.75–5.25 V, not the battery\'s ' + range + '. Feed it 5 V from a converter.');
-    if (S.kind === 'direct' && esp && P.vmax <= LIPO_MAX) warnings.push(b.name + ': from ' + range + ' its own 3.3 V regulator (about 1 V of dropout) gives too little as the pack drains, and it resets. Feed it 5 V.');
-    if (S.kind === 'direct' && esp && P.vmax > LIPO_MAX) errors.push(b.name + ': ' + P.vmax.toFixed(1) + ' V on its VIN overheats or destroys its linear 3.3 V regulator. Feed it 5 V.');
+    if (S.kind === 'direct' && esp && P.vmin < 4.3 && P.vmax <= VIN_MOST) warnings.push(b.name + ': from ' + range + ' its own 3.3 V regulator (about 1 V of dropout) gives too little as the pack drains, and it resets. Feed it 5 V.');
+    if (S.kind === 'direct' && esp && P.vmax > VIN_MOST) errors.push(b.name + ': ' + P.vmax.toFixed(1) + ' V on its VIN overheats or destroys its linear 3.3 V regulator. Feed it 5 V.');
     if (S.kind === 'board' && !S.from) errors.push(b.name + ': choose which board\'s 5 V pin feeds it');
-    if (S.kind === 'board' && S.from) { const F = boardSupply(C, S.from, boardCells(C, S.from, comps)); if (F.kind === 'board' && F.from === b) errors.push(b.name + ' and ' + S.from.name + ' feed each other: one of them needs a supply of its own'); else if (F.kind === 'usb') warnings.push(b.name + ': fed from ' + S.from.name + ', which is on USB: fine on the bench, not in flight'); }
+    if (S.kind === 'board' && S.from) { const F = boardSupplyOf(C, S.from, comps); if (F.kind === 'board' && F.from === b) errors.push(b.name + ' and ' + S.from.name + ' feed each other: one of them needs a supply of its own'); else if (F.kind === 'usb') warnings.push(b.name + ': fed from ' + S.from.name + ', which is on USB: fine on the bench, not in flight'); }
     if (S.kind === 'usb') warnings.push(b.name + ': on USB it works on the bench only. Give it a supply from the battery to fly.');
   }
   // a part that is also a board: its draw would count twice
@@ -245,17 +224,17 @@ function powerIssues(C, comps) {
   // the voltage sensors: battery= reads the main pack (the flight controller corrects the throttle for its sag),
   // battery2= a second pack (reported only)
   const core = C.boards.find(b => b.tasks.includes('core')), bus = core && hardwareBus(C, core);
-  const divider = (name, cells, ratio) => {
-    const vmax = cells * LIPO_MAX, v = vmax / ratio, best = Math.max(1, Math.ceil(vmax / 2.2 * 2) / 2);
+  const divider = (name, { cells, vmax }, ratio) => {
+    const v = vmax / ratio, best = Math.max(1, Math.ceil(vmax / 2.2 * 2) / 2);
     if (v > 3.3) errors.push(name + ': at full charge the ADC pin would see ' + v.toFixed(2) + ' V, more than the chip takes (3.3 V). Use a divider ratio of at least ' + best + '.');
     else if (v > 2.45) warnings.push(name + ': at full charge the ADC pin sees ' + v.toFixed(2) + ' V; the ESP32 reads accurately only up to about 2.45 V. A ratio of ' + best + ' keeps it in range.');
     else if (v < 1.2) warnings.push(name + ': at full charge the ADC pin sees only ' + v.toFixed(2) + ' V of its range, so it reads coarsely. A ratio of ' + best + ' suits a ' + cells + 'S pack.');
   };
-  if (core && ESP_PROFILES[core.kind] && bus.batteryPin >= 0 && bus.batteryDivider >= 1) divider('Battery voltage', packSpec(C, mainPack(C, comps), comps).cells, bus.batteryDivider);
+  if (core && ESP_PROFILES[core.kind] && bus.batteryPin >= 0 && bus.batteryDivider >= 1) divider('Battery voltage', packSpec(C, mainPack(C, comps), comps), bus.batteryDivider);
   if (core && ESP_PROFILES[core.kind] && bus.batteryPin2 >= 0) {
     const P2 = sensedPack2(C, comps);
     if (!P2) warnings.push('Second pack voltage: there is no second connected pack for it to read.');
-    else if (bus.batteryDivider2 >= 1) divider(P2.name + ' voltage', packSpec(C, P2, comps).cells, bus.batteryDivider2);
+    else if (bus.batteryDivider2 >= 1) divider(P2.name + ' voltage', packSpec(C, P2, comps), bus.batteryDivider2);
   }
   return { errors, warnings };
 }
@@ -487,7 +466,7 @@ function hardwarePlan(C, comps, b) {
     else if (bus.fcLinkTx>=0 && (!profile.pins.includes(bus.fcLinkTx) || !hardwareInputPins(b.kind).includes(bus.fcLinkRx) || bus.fcLinkTx===bus.fcLinkRx)) errors.push('Companion link pins: TX needs a free output GPIO, RX a free input GPIO');
     if (bus.escStop!==0 && (!Number.isInteger(bus.escStop) || bus.escStop<300 || bus.escStop>bus.escMin-100)) errors.push('ESC stop pulse: 0 (none) or 300 µs to 100 µs under the minimum');
     if (!Number.isInteger(bus.escCellsMin) || !Number.isInteger(bus.escCellsMax) || bus.escCellsMin<1 || bus.escCellsMax>14 || bus.escCellsMin>bus.escCellsMax) errors.push('ESC cells: whole numbers, 1–14S, minimum not above maximum');
-    else if (motorConfigs.some(m=>m.driver==='pwm') && typeof battCfg==='function') { const n=battCfg().cells; if (n<bus.escCellsMin || n>bus.escCellsMax) warnings.push('The battery is '+n+'S, but '+b.name+'’s ESC configuration takes '+(bus.escCellsMin===bus.escCellsMax?bus.escCellsMin+'S':bus.escCellsMin+'–'+bus.escCellsMax+'S')); }
+    else if (motorConfigs.some(m=>m.driver==='pwm') && typeof battCfg==='function') { const P=powerSpec(packType(battCfg()),battCfg()), n=escCells(P); if (n<bus.escCellsMin || n>bus.escCellsMax) warnings.push('The battery is '+(P.cells===n?'':'like ')+n+'S, but '+b.name+'’s ESC configuration takes '+(bus.escCellsMin===bus.escCellsMax?bus.escCellsMin+'S':bus.escCellsMin+'–'+bus.escCellsMax+'S')); }
   }
   const used=new Map();for(const claim of hardwarePinClaims(C,comps,b)){if(used.has(claim.pin))errors.push('GPIO '+claim.pin+': '+used.get(claim.pin)+' and '+claim.name+' overlap');used.set(claim.pin,claim.name);}
   if(typeof boardModel==='function'){const M=boardModel(C,b);if(M){const on=new Set(modelPins(M).map(p=>p.gpio));for(const [pin,name] of used)if(!on.has(pin))warnings.push(name+': GPIO '+pin+' isn\'t on '+b.name+'\'s header ('+M.label+'): pick another pin, or fix the board\'s pinout');}}
@@ -504,9 +483,9 @@ function hardwarePlan(C, comps, b) {
 // What a link needs wired on the drone's Pi (Ground → Links has its settings): on its board's serial port and SPI pins
 // (the navigation's board unless another is given)
 function linkWiringRow(l, b = typeof boardOf === 'function' ? boardOf('nav') : null) {
-  const K=LINK_KINDS[l.kind],L=b&&boardLinux(b.kind)||boardLinux('pizero'),U=L.uart,P=L.spi;
-  return {pinKeys:l.port===U.port?['radioTx','radioRx']:l.port?.startsWith('/dev/spidev')?['radioSCK','radioMOSI','radioMISO','radioCSN','radioCE']:[],
-    device:K.label,connection:l.broker?'Broker '+l.broker:!l.port?'No wiring':l.port===U.port?'GPIO '+U.tx+' (TX), GPIO '+U.rx+' (RX)':l.port.startsWith('/dev/spidev')?'GPIO '+P.sck+' (SCK), '+P.mosi+' (MOSI), '+P.miso+' (MISO), '+P.ce[l.port.endsWith('.1')?1:0]+' (CSN), '+l.ce+' (CE)':l.port+' · USB',note:K.wire};
+  const K=LINK_KINDS[l.kind],L=b&&boardLinux(b.kind)||{},U=L.uart,P=L.spi,uart=!!U&&l.port===U.port,spi=!!P&&!!l.port?.startsWith('/dev/spidev');
+  return {pinKeys:uart?['radioTx','radioRx']:spi?['radioSCK','radioMOSI','radioMISO','radioCSN','radioCE']:[],
+    device:K.label,connection:l.broker?'Broker '+l.broker:!l.port?'No wiring':uart?'GPIO '+U.tx+' (TX), GPIO '+U.rx+' (RX)':spi?'GPIO '+P.sck+' (SCK), '+P.mosi+' (MOSI), '+P.miso+' (MISO), '+P.ce[l.port.endsWith('.1')?1:0]+' (CSN), '+l.ce+' (CE)':l.port+(/^\/dev\/(serial|spidev)/.test(l.port)?'':' · USB'),note:K.wire};
 }
 // An IMU calibration as Tuning → Calibration saves it (wiring.parts[imu].cal): three numbers each, in the ranges
 // the firmware takes (config.c acc_bias, acc_scale, gyro_bias).
@@ -571,7 +550,7 @@ function use10Dof(b) {
   }
   cfg.computers=fixComputers(C); undoKey='wiring:10dof'; structural(); doReset(); renderComputers(true);
 }
-if(typeof module!=='undefined') module.exports={PMON_CHIPS,powerMonitor,pmonChannelOf,pmonIssues,pmonSetting,sourceLoads,DEVICE_PROFILES,hardwareOwner,hardwarePart,hardwareBus,hardwarePlan,hardwareSettings,batteryParts,batteryWired,boardSupply,powerIssues,dividerResistors,PACK_FEEDS,packFeeds,motorPack,mainPack,packSpec,boardPack,boardCells,sensedPack2,POWER_KINDS,POWER_PRESETS,powerSources,sourceSpec,powerConsumers,consumerSource,boardSupplyOf,boardWatts,lipoMass};
+if(typeof module!=='undefined') module.exports={PMON_CHIPS,powerMonitor,pmonChannelOf,pmonIssues,pmonSetting,sourceLoads,DEVICE_PROFILES,hardwareOwner,hardwarePart,hardwareBus,hardwarePlan,hardwareSettings,batteryParts,batteryWired,boardSupply,powerIssues,dividerResistors,PACK_FEEDS,packFeeds,motorPack,mainPack,packSpec,boardPack,sensedPack2,powerSources,sourceSpec,powerConsumers,consumerSource,boardSupplyOf,boardWatts,packOwn,packKept,syncMainPack};
 
 // Read-only connection list derived from the same saved assignments as Install.
 function hardwareOverview(C, comps) {

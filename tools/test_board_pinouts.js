@@ -3,13 +3,13 @@
 // warnings for pins a board doesn't bring out, and that it all travels with the design file.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},RN_TASK_FORMULAS:{},Map,Set});
-for(const file of ['defaults-data','types','board-hardware','motor-models','motor-drivers','motor-wiring','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
-vm.runInContext('this.api={BUILTIN_BOARD_MODELS,parsePinLine,boardModel,boardModelId,boardModelErrors,boardPinUses,boardPinoutSvg,boardGpioName,backPadLines,parseBackPads,hardwareBus,fcLinkPins,hardwarePlan,boardLinks,readDesignFile,ESP_PROFILES,boardGpio,boardLinux}',ctx);const A=ctx.api;
+for(const file of ['defaults-data','types','board-hardware','motor-models','power-models','motor-drivers','motor-wiring','hardware','driver-presets','boards','link','part-geometry','designs','software','board-pinouts']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
+vm.runInContext('this.api={typeHeaders,TYPES,typeErrors,typesSetLayer,parsePinLine,boardModel,boardModelId,boardModelErrors,boardPinUses,boardPinoutSvg,boardGpioName,backPadLines,parseBackPads,hardwareBus,fcLinkPins,hardwarePlan,boardLinks,readDesignFile,ESP_PROFILES,boardGpio,boardLinux}',ctx);const A=ctx.api;
 const j=x=>JSON.stringify(x);
 // every built-in parses, lists no GPIO twice, and brings out only GPIOs its chip has
-for(const [id,m] of Object.entries(A.BUILTIN_BOARD_MODELS)){
+for(const kind of Object.keys(A.TYPES.boards))for(const [id,m] of Object.entries(A.typeHeaders(kind))){
   assert.equal(A.boardModelErrors(m).join(),"",id);
-  for(const k of m.kinds){const g=[...m.cols.flat(),...(m.back||[]).flat()].map(A.parsePinLine).filter(p=>p.gpio!==null).map(p=>p.gpio),P=A.ESP_PROFILES[k];
+  for(const k of [kind]){const g=[...m.cols.flat(),...(m.back||[]).flat()].map(A.parsePinLine).filter(p=>p.gpio!==null).map(p=>p.gpio),P=A.ESP_PROFILES[k];
     if(P)for(const n of [...P.pins,...P.adc])assert.ok(g.includes(n)||k!=='esp32'||[37,38].includes(n),id+': GPIO '+n+' usable but not on the header');
     if(A.boardLinux(k))for(const n of A.boardGpio(k))assert.ok(g.includes(n),id+': GPIO '+n);}
 }
@@ -52,17 +52,25 @@ assert.match(returns,/pd-lead pd-gnd" x1="438" y1="52"[^]*?Pi/);
  let plan=A.hardwarePlan(D,parts,mini);assert.equal(plan.errors.length,0,plan.errors.join());assert.ok(!plan.warnings.some(w=>w.includes('header')),plan.warnings.join());
  D.wiring.parts[1]={pin:17};plan=A.hardwarePlan(D,parts,mini);assert.ok(!plan.errors.length&&!plan.warnings.some(w=>w.includes('header')),'a back pad is on the board');
  assert.ok(A.boardPinoutSvg(D,parts,mini).includes('ESC signal → M1'));assert.equal(A.fcLinkPins(D,mini).uart,'UART0');
- const B=A.BUILTIN_BOARD_MODELS['esp32s3-supermini'];assert.equal(j(A.parseBackPads(A.backPadLines(B.back))),j(B.back));
+ const B=A.typeHeaders('s3mini')['esp32s3-supermini'];assert.equal(j(A.parseBackPads(A.backPadLines(B.back))),j(B.back));
  assert.ok(A.boardModelErrors({...B,back:[['X=4']]}).some(e=>e.includes('twice')));}
 // a design's own model: the board uses it, pins it lacks are flagged
 C.wiring.models={'custom-x':{label:'Tiny board',kinds:['esp32'],layout:'sides',top:'USB',cols:[['3V3','GND','D21=21','D22=22'],['25=25','26=26','27=27','1=1','3=3']]}};C.wiring.boards[1].model='custom-x';
 assert.equal(A.boardModel(C,C.boards[0]).label,'Tiny board');
 let plan=A.hardwarePlan(C,parts,C.boards[0]);assert.ok(plan.warnings.some(w=>w.includes('GPIO 14 isn\'t on FC\'s header')),plan.warnings.join());
 // an edited built-in overrides it; a model for another chip isn't used
-C.wiring.models['esp32-devkit30']={...A.BUILTIN_BOARD_MODELS['esp32-devkit30'],label:'Edited'};C.wiring.boards[1].model='esp32-devkit30';
+C.wiring.models['esp32-devkit30']={...A.typeHeaders('esp32')['esp32-devkit30'],label:'Edited',kinds:['esp32']};C.wiring.boards[1].model='esp32-devkit30';
 assert.ok(A.boardModel(C,C.boards[0]).edited&&A.boardModel(C,C.boards[0]).label==='Edited');
 C.wiring.boards[1].model='pi-header40';assert.equal(A.boardModelId(C,C.boards[0]),'esp32-devkit30','a Pi header on an ESP32 falls back');
 assert.ok(A.boardModelErrors({label:'x',cols:[['A=4','B=4'],[]]}).some(e=>e.includes('twice')));assert.ok(A.boardModelErrors({label:'x',cols:[['A=x'],[]]}).length);
+// a board of the user's own brings its headers in its definition, or takes a built-in one's; every built-in board but the ground computer has some
+{const mine=JSON.parse(JSON.stringify(A.TYPES.boards.s3));Object.assign(mine,{id:'my-s3',label:'My S3',headers:{edge:{label:'Six pins',layout:'sides',top:'USB',cols:[['3V3','GND','A=4'],['B=5','C=17','D=18']]}}});
+ assert.equal(A.typeErrors('board',mine).join(),'');A.typesSetLayer('library',{boards:{'my-s3':mine,'my-pi':{...JSON.parse(JSON.stringify(A.TYPES.boards.pi4)),id:'my-pi',label:'My Pi'}}});
+ const D={boards:[{id:1,kind:'my-s3',name:'FC',tasks:['core']},{id:2,kind:'my-pi',name:'Pi',tasks:['nav']}],wiring:{boards:{},parts:{}}};
+ assert.equal(A.boardModel(D,D.boards[0]).label,'Six pins');assert.equal(A.boardGpioName(D,D.boards[0],5),'B (GPIO 5)');assert.equal(A.boardModelId(D,D.boards[1]),'pi-header40');
+ assert.match(A.typeErrors('board',{...mine,headers:{edge:{label:'x',cols:[['A=4','B=4'],[]]}}}).join(),/headers.edge: GPIO 4 is listed twice/);assert.match(A.typeErrors('board',{...mine,headers:'nope'}).join(),/headers: /);
+ assert.match(A.typeErrors('board',{...mine,firmware:{...mine.firmware,encoders:9}}).join(),/firmware.encoders/);
+ A.typesSetLayer('library',null);for(const [k,t] of Object.entries(A.TYPES.boards))assert.equal(Object.keys(A.typeHeaders(k)).length>0,!t.groundOnly,k);}
 // it travels with the design
 const d=A.readDesignFile(JSON.stringify({frame:.45,comps:parts,computers:C})).design;assert.equal(d.computers.wiring.models['custom-x'].label,'Tiny board');
 console.log('Board pinout checks passed: built-in models against the chips, pin lines, the default model per board, pin uses and supplies, header pin names in the link, the drawing, a design\'s own and edited models, pins off the header, the design file.');

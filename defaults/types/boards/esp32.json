@@ -24,6 +24,28 @@
   "servos": [16,17,18,19,23],
   "uart0": [1,3]
  },
+ "headers": {
+  "esp32-devkit30": {
+   "label": "ESP32 DevKit V1 (30 pins)",
+   "layout": "sides",
+   "top": "USB end",
+   "hold": "Components facing you (the ESP32 module's metal can and the chips on top), the USB connector at the top.",
+   "cols": [
+    ["3V3","GND","D15=15","D2=2","D4=4","RX2=16","TX2=17","D5=5","D18=18","D19=19","D21=21","RX0=3","TX0=1","D22=22","D23=23"],
+    ["VIN","GND","D13=13","D12=12","D14=14","D27=27","D26=26","D25=25","D33=33","D32=32","D35=35","D34=34","VN=39","VP=36","EN"]
+   ]
+  },
+  "esp32-devkitc38": {
+   "label": "ESP32-DevKitC (38 pins)",
+   "layout": "sides",
+   "top": "USB end",
+   "hold": "Components facing you (the ESP32 module's metal can on top), the USB connector at the top.",
+   "cols": [
+    ["CLK=6","SD0=7","SD1=8","15=15","2=2","0=0","4=4","16=16","17=17","5=5","18=18","19=19","GND","21=21","RX=3","TX=1","22=22","23=23","GND"],
+    ["5V","CMD=11","SD3=10","SD2=9","13=13","GND","12=12","14=14","27=27","26=26","25=25","33=33","32=32","35=35","34=34","SVN=39","SVP=36","EN","3V3"]
+   ]
+  }
+ },
  "body": {
   "size": [0.052,0.028,0.012],
   "mass": 0.009,

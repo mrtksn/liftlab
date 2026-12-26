@@ -441,10 +441,10 @@ function benchRebuild() {
     add('board:ground', { kind: 'board', board: g, obj, pcb, pins: pcb.pins, base: obj.position.clone(), p: obj.position.toArray(), size: dims, virtual: true, offboard: true, explode: false, name: g.name + ' (ground)' });
   }
   for (const s of powerSources(C, comps).filter(s => s.kind !== 'battery')) {   // a USB port or a bench supply, off the drone
-    const obj = new THREE.Group(), n = [...bench.items.values()].filter(i => i.kind === 'source').length;
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.035, 0.02), new THREE.MeshLambertMaterial({ color: s.kind === 'usb' ? '#5b6470' : '#3d4450', transparent: true })); obj.add(box);
+    const obj = new THREE.Group(), n = [...bench.items.values()].filter(i => i.kind === 'source').length, { size = [0.05, 0.035, 0.02], color = '#3d4450' } = supplyType(s.src.kind).body || {};
+    const box = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshLambertMaterial({ color, transparent: true })); obj.add(box);
     obj.position.set(-0.42, -0.25 - 0.08 * n, -0.02); bench.group.add(obj);
-    add('source:' + s.id, { kind: 'source', source: s, obj, base: obj.position.clone(), p: obj.position.toArray(), size: [0.05, 0.035, 0.02], virtual: true, offboard: true, explode: false, name: s.name });
+    add('source:' + s.id, { kind: 'source', source: s, obj, base: obj.position.clone(), p: obj.position.toArray(), size: size.slice(), virtual: true, offboard: true, explode: false, name: s.name });
   }
   // the radio module, when the telemetry board wires one
   const wires = benchWires(C, comps);

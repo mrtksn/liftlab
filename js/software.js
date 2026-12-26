@@ -26,7 +26,7 @@ let swResetLater = false;
 function designValues() {
   const b = typeof computers === 'function' ? computers().boards.find(x => x.tasks.includes('core')) : null; if (!b) return {};
   const bus = hardwareBus(computers(), b), B = typeof battCfg === 'function' ? battCfg() : null;
-  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? BATT_LOW) * B.cells * 100) / 100 } : {}), ...designMixer(b), ...designUnits(b) };
+  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? packType(B).cell.low) * B.cells * 100) / 100 } : {}), ...designMixer(b), ...designUnits(b) };
 }
 // What each output sends for 0 and for one unit more, as people set it (motorFace; rt-program.js rtStarterMoves): a servo's
 // middle pulse and a degree's.
@@ -51,11 +51,10 @@ function designMixer(b) {
   return mix || {};
 }
 // What the design takes from a program put into it (rtToDesign). A battery limit no pack of this one's cells has (a
-// program made for another pack) isn't: the design's stays, and the program gets it.
-const CELL_LOW = [2, 4.3];   // [V] a cell's limit lies within these; 0: none
+// program made for another pack) isn't: the design's stays, and the program gets it. 0: none.
 function designGiven(project) {
-  const take = rtToDesign(project, softwareOf()?.project, designValues()), low = take['battery.low'] / battCfg().cells;
-  if (low && (low < CELL_LOW[0] || low > CELL_LOW[1])) delete take['battery.low'];
+  const take = rtToDesign(project, softwareOf()?.project, designValues()), low = take['battery.low'] / battCfg().cells, cell = battType().cell;
+  if (low && (low < cell.flat * 2 / 3 || low > cell.full + 0.1)) delete take['battery.low'];
   return take;
 }
 // The design takes these (designGiven)
