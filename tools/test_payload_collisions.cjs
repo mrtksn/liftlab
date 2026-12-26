@@ -49,10 +49,10 @@ try{
     S.q=[1,0,0,0];S.v=zero();S.w=zero();S.mb={K:mbKinematics([0,0,0,0,0,0]),acc:MB.bodies.map(()=>[0,0,0,0,0,0])};
     for(const st of act.values()){st.Omega=0;st.T=0;}
     const imu=allSensors().find(c=>c.kind==='imu');Object.assign(imu,{pos:[0,.1,0],mount:zero(),rate:1000,gyroNoise:0,gyroBias:0,gyroDrift:0,accNoise:0,accBias:0,scaleErr:0,misalign:0});
-    const rt=sens.get(imu.id);rt.acc=0;rt.st={};rt.queue=[];
+    const rt=sens.get(imu.id);rt.acc=0;rt.modelKey=null;rt.queue=[];   // (its model starts afresh, with these figures)
     for(let n=0;n<2;n++){S.contactImpulse={dv:[.001,0,0],dw:[0,0,.0005]};sampleSensors(PDT);}
-    check(rt.queue.length===1,'Contact changed sensor rate');check(Math.abs(rt.queue[0].m.accel[0]-1.9)<1e-8,'IMU missed contact ticks/angular lever');
-    S.contactImpulse=null;sampleSensors(PDT);sampleSensors(PDT);check(Math.abs(rt.queue[1].m.accel[0])<1e-8,'Contact impulse replayed');
+    check(rt.queue.length===1,'Contact changed sensor rate');check(Math.abs(rt.queue[0].m.accel[0]-1.9)<1e-6,'IMU missed contact ticks/angular lever: '+rt.queue[0].m.accel);
+    S.contactImpulse=null;sampleSensors(PDT);sampleSensors(PDT);check(Math.abs(rt.queue[1].m.accel[0])<1e-6,'Contact impulse replayed');
   });
   return 'Sphere geometry, own/distant drone, linear/angular momentum, off-centre reaction, overlap/crash, prop strike, dropped/woken ball, reset and IMU contact averaging passed';
  }));

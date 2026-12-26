@@ -1,0 +1,157 @@
+{
+ "id": "servo",
+ "label": "Hobby servo",
+ "tag": "SRV",
+ "word": "servo",
+ "short": "servo",
+ "note": "A pulse 50 times a second sets the angle.",
+ "drives": "joint",
+ "signal": "pulse",
+ "supply": 5,
+ "mass": 0.015,
+ "command": {
+  "unit": "µs",
+  "lo": 500,
+  "hi": 2500,
+  "zero": "center",
+  "turns": "range"
+ },
+ "stops": [
+  "zero",
+  "hold",
+  "off"
+ ],
+ "params": {
+  "range": 40,
+  "rate": 240,
+  "torque": 0.8,
+  "lag": 0.02,
+  "offset": 0,
+  "center": null,
+  "usPerRad": null,
+  "idleW": 0.15,
+  "stallW": 5,
+  "efficiency": 0.65,
+  "gearFriction": 0.1,
+  "inertia": null
+ },
+ "fields": [
+  {
+   "id": "range",
+   "label": "Servo limit ±",
+   "path": [
+    "range"
+   ],
+   "min": 5,
+   "max": 90,
+   "step": 1,
+   "u": "°",
+   "dp": 0,
+   "core": true
+  },
+  {
+   "id": "rate",
+   "label": "Servo speed",
+   "path": [
+    "rate"
+   ],
+   "min": 20,
+   "max": 1000,
+   "step": 10,
+   "u": "°/s",
+   "dp": 0,
+   "hmax": 5000
+  },
+  {
+   "id": "storque",
+   "label": "Servo stall torque · hidden",
+   "path": [
+    "torque"
+   ],
+   "min": 0.05,
+   "max": 5,
+   "step": 0.05,
+   "u": "N·m",
+   "dp": 2,
+   "hmax": 40
+  },
+  {
+   "id": "slag",
+   "label": "Servo command delay · hidden",
+   "path": [
+    "lag"
+   ],
+   "min": 0,
+   "max": 0.15,
+   "step": 0.005,
+   "u": "ms",
+   "dp": 0,
+   "k": 1000
+  },
+  {
+   "id": "offset",
+   "label": "Servo trim error · hidden",
+   "path": [
+    "offset"
+   ],
+   "min": -10,
+   "max": 10,
+   "step": 0.5,
+   "u": "°",
+   "dp": 1
+  },
+  {
+   "id": "idleW",
+   "label": "Idle draw",
+   "path": [
+    "idleW"
+   ],
+   "min": 0,
+   "max": 20,
+   "step": 0.05,
+   "u": "W",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "stallW",
+   "label": "More draw when stalled",
+   "path": [
+    "stallW"
+   ],
+   "min": 0,
+   "max": 100,
+   "step": 0.5,
+   "u": "W",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "efficiency",
+   "label": "Efficiency",
+   "path": [
+    "efficiency"
+   ],
+   "min": 0.1,
+   "max": 1,
+   "step": 0.05,
+   "u": "",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "gearFriction",
+   "label": "What its gears hold without power",
+   "path": [
+    "gearFriction"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "u": "× its torque",
+   "dp": 2,
+   "hard": true
+  }
+ ],
+ "model": "// A hobby servo: a small geared motor with a position loop of its own. The width of its pulse is an angle, and it pushes\n// toward it: as hard as it can from 3° off, with less left the faster it already turns (none at its top speed). Without\n// pulses or power only its gears hold it.\nfunction model(st, p, params, dt) {\n  const stall = params.torque, top = Math.max(1, params.rate) * D2R, on = p.volts > 0.5 && p.cmd >= 500;\n  if (!on) return { torque: 0, watts: p.volts > 0.5 ? params.idleW : 0, friction: params.gearFriction * stall, drive: 0 };\n  const far = params.range * D2R, goal = clamp((p.cmd - params.center) / params.usPerRad, -far, far) + params.offset * D2R;\n  const torque = stall * (clamp((goal - p.angle) / (3 * D2R), -1, 1) - p.speed / top), load = Math.min(1, Math.abs(torque) / Math.max(0.01, stall));\n  return { torque: torque, watts: params.idleW + params.stallW * load * load + Math.abs(torque * p.speed) / params.efficiency, drive: torque / Math.max(0.01, stall) };\n}\n"
+}

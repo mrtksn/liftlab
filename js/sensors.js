@@ -5,10 +5,10 @@
 // The flight computers (boards.js) get the delivered readings and do the estimating.
 
 const MAG_EARTH = [0.5, 0, -0.866];        // Earth's field, strength 1, pointing north (+X) and 60° down
-const VIB_FREQ = 380;                       // motor rotation frequency at full thrust [Hz]
-const VIB_ACC = 4, VIB_GYRO = 0.15;         // vibration at a motor at full thrust [m/s², rad/s]
-const VIB_REACH = 0.12;                     // vibration falls off over this distance [m]
-const MAG_INTERF = 0.3, MAG_REACH = 0.05;   // motor field at the motor at full thrust (Earth = 1), fall-off [m]
+// How a motor's shaking and its field reach the sensors (how strong each is at the motor is its type's: shake, shakeTurn,
+// shakeHz, field)
+const VIB_REACH = 0.12;                     // its shaking falls off over this distance [m]
+const MAG_REACH = 0.05;                     // its field [m]
 
 // The sensor types (types.js, defaults/types/sensors/): each says what it measures (its kind), what its settings start at
 // (params), what it weighs, and how its card, drawing and wiring look. These tables are views of them.
@@ -55,7 +55,7 @@ function vibrationAt(pos) {
     const v = vib.get(c.id), st = act.get(c.id); if (!v || !st) continue;
     const s = hs.get(c.id), stub = s && s.prop ? 0.8 * clamp((st.Omega || 0) * propR(c) / 180, 0, 1.3) : 0;   // a broken prop's stub is badly out of balance
     const k = (st.T * motorEff(c) / c.tmax + stub) * Math.exp(-nrm(sub(pos, posNow(c))) / VIB_REACH) * Math.sin(v.ph);
-    a = add(a, scl(v.u, VIB_ACC * k)); w = add(w, scl(v.u, VIB_GYRO * k));
+    a = add(a, scl(v.u, motorSetting(c, 'shake') * k)); w = add(w, scl(v.u, motorSetting(c, 'shakeTurn') * k));
   }
   return { a, w };
 }
@@ -64,12 +64,12 @@ function motorFieldAt(pos) {
   for (const c of actuators()) {
     const v = vib.get(c.id), st = act.get(c.id); if (!v || !st) continue;
     const d = nrm(sub(pos, posNow(c)));
-    b = add(b, scl(v.um, MAG_INTERF * (st.T / c.tmax) / (1 + (d / MAG_REACH) ** 2)));
+    b = add(b, scl(v.um, motorSetting(c, 'field') * (st.T / c.tmax) / (1 + (d / MAG_REACH) ** 2)));
   }
   return b;
 }
 function advanceVibration(dt) {
-  for (const c of actuators()) { const v = vib.get(c.id), st = act.get(c.id); if (v && st) v.ph += 2 * Math.PI * VIB_FREQ * clamp((st.Omega || 0) * propR(c) / 180, 0, 1.3) * dt; }   // follows the prop speed
+  for (const c of actuators()) { const v = vib.get(c.id), st = act.get(c.id); if (v && st) v.ph += 2 * Math.PI * motorSetting(c, 'shakeHz') * clamp((st.Omega || 0) * propR(c) / 180, 0, 1.3) * dt; }   // follows the prop speed
 }
 // Where a sensor is and how it moves: it rides on a body of the airframe (the frame, or a servo's output and what's on
 // it) and feels that body's motion at its own spot: rotation of the frame plus every joint above it, and the

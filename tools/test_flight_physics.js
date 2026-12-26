@@ -45,8 +45,9 @@ close(settle(mp,.0005),F.equilibrium(mp,.6,16).Omega,1e-5);
 close(settle(table,.0005),settle(table,.00025),1e-4);
 const stiff=F.motor({...fixed,motorPhysics:{kind:'brushless',kv:1000,resistance:.005,inertia:1e-8,currentLimit:500}});
 close(settle(stiff,.0005),settle(stiff,.00025),1e-4);
-ctx.mp=table;ctx.Omega=1000; const law=vm.runInContext('motorDynamics(Omega,.6,16,mp,.0005)',ctx), step=F.step(1000,.6,16,table,.0005);
-for(const key of ['Omega','i','tau','T'])close(law[key],step[key]);
+// The simulator's shaft (laws.js), given the torque a motor's model gives (motor-models.js), turns as the reference step does
+const step=F.step(1000,.6,16,table,.0005);ctx.mp=table;ctx.on={torque:step.tau,friction:table.friction,damp:table.Ke**2/table.R};
+const law=vm.runInContext('shaftStep(1000,on,mp,.0005)',ctx);for(const key of ['Omega','T'])close(law[key],step[key]);
 const power=F.equilibrium(mp,.6,16); close(.6*16*power.i,mp.R*power.i**2+mp.Ke*power.i*power.Omega,1e-5);
 ctx.i=power.i;const soc=vm.runInContext('(() => {const s={soc:1}; batteryModel(s,i,10,{cells:4,capacity:4680,rInt:.06});return s.soc;})()',ctx);close(soc,1-power.i*10/4680);
 const contact=vm.runInContext('groundContact(.001,[100,0,1])',ctx);close(contact[0],0);close(contact[2],0);

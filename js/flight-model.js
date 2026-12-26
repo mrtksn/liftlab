@@ -14,8 +14,14 @@ function flightAtmosphere() {
 const designVref = () => 4 * clamp(Math.round(cfg.battery?.cells || 4), 1, 14);
 function flightMotor(c) {
   let mp = flightMotorCache.get(c);
-  if (!mp || mp.refVoltage !== designVref()) { mp = FlightPhysics.motor(c, designVref()); flightMotorCache.set(c, mp); }
+  if (!mp || mp.refVoltage !== designVref()) { mp = FlightPhysics.motor(motorAsTyped(c), designVref()); flightMotorCache.set(c, mp); }
   return mp;
+}
+// The part with what its type says of its motor where the part itself says nothing: a type with a KV is one fixed motor.
+function motorAsTyped(c) {
+  const T = typeof motorTypeOf === 'function' ? motorTypeOf(c) : null; if (!T) return c;
+  const given = Object.fromEntries(Object.entries(T.params).filter(([, v]) => typeof v === 'number'));
+  return { ...c, motorPhysics: { ...given, ...c.motorPhysics, ...(given.kv ? { kind: T.signal === 'pwm' || given.brushDrop > 0 ? 'brushed' : 'brushless' } : {}) } };
 }
 // A motor measured on a scale (Tune → Motor thrust, thrust-test-ui.js): its record while the card still says what the
 // test fitted (the prop thrust coefficient of a fixed motor, the thrust of a generic one, at the same reference
@@ -63,13 +69,9 @@ function flightDevicePower(addW = () => {}) {
   put(m ? m.core : null, b.avionicsW ?? 8);
   for (const c of liveComps()) {
     if (c.deviceW > 0) put(m && m.part.has(c.id) ? m.part.get(c.id) : m ? m.core : null, c.deviceW);
-    if (c.type === 'joint') {
-      const st = jst.get(c.id), p = c.servoPhysics || {};
-      if (st && wiredTo(c) === boardOf('core')) {
-        const load = clamp(Math.abs(st.tq || 0) / Math.max(.01, c.torque ?? .8), 0, 1);
-        const mechanical = Math.abs((st.tq || 0) * (st.rate || 0));
-        servoW += (p.idleW ?? .15) + (p.stallW ?? 5) * load * load + mechanical / (p.efficiency ?? .65);
-      }
+    if (c.type === 'joint') {   // (as its model says)
+      const st = jst.get(c.id);
+      if (st && st.out && wiredTo(c) === boardOf('core')) servoW += st.out.watts;
     } else if (c.type === 'latch') {
       const st = cargo.lat.get(c.id); if (st && st.drive != null && Math.abs(st.drive - st.pos) > .01) servoW += c.latchW ?? 2;
     }
@@ -77,12 +79,6 @@ function flightDevicePower(addW = () => {}) {
   put(m ? m.servos : null, servoW / (b.becEfficiency ?? .9));
   S.deviceW = total;
   return total;
-}
-function flightCoast(st, mp, dt) {
-  const load = FlightPhysics.loadAt(mp, st.Omega || 0, flightAtmosphere().rho, st.airQ || 1, st.airT || 1);
-  const old = st.Omega || 0, damping = 2 * load.Q / Math.max(1, old);
-  const Omega = Math.max(0, old - (load.Q + mp.friction) * dt / (mp.J + dt * damping));
-  return { Omega, i: 0, tau: 0, T: FlightPhysics.loadAt(mp, Omega, flightAtmosphere().rho, st.airQ || 1, st.airT || 1).T };
 }
 function flightEnvironment() { return { ambient: envr.ambient, pressure: envr.pressure ?? 101325, sensorEffects: !!envr.sensorEffects, rotorSamples: envr.rotorSamples }; }
 function flightRotorWake(ro, rotors, rho) {

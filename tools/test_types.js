@@ -1,5 +1,5 @@
 'use strict';
-// Board and sensor types (js/types.js, docs/types.md): every shipped definition is valid and gives the tables the rest of
+// Board, sensor and motor types (js/types.js, docs/types.md): every shipped definition is valid and gives the tables the rest of
 // LiftLab reads; a layer of one's own is checked, can't take a built-in's id, and is kept in the browser's storage; a
 // design carries the types it uses and brings them back; calibrations are checked, offered by parts, and read readings
 // as named numbers (js/cal-protocol.js).
@@ -9,7 +9,7 @@ const localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem
 const load = () => {
   const ctx = vm.createContext({ console, localStorage, Map, Set, ArrayBuffer, Float32Array });
   for (const f of ['defaults-data', 'types', 'cal-protocol']) vm.runInContext(fs.readFileSync('js/' + f + '.js', 'utf8'), ctx, { filename: f + '.js' });
-  vm.runInContext('this.T={TYPES_SHIPPED,TYPE_LAYERS,typesTable,typesSetLayer,typeErrors,calErrors,sensorType,boardType,boardGpio,boardLinux,boardLoopHz,typesUsedBy,typesAddDesign,typeSource,typeLibrarySave,typeLibraryRemove,calReading,calCards,calRegister,CAL_PROCS,get TYPES(){return TYPES}}', ctx);
+  vm.runInContext('this.T={TYPES_SHIPPED,TYPE_LAYERS,typesTable,typesSetLayer,typeErrors,calErrors,sensorType,motorType,motorTypeId,motorTypeOf,boardType,boardGpio,boardLinux,boardLoopHz,typesUsedBy,typesAddDesign,typeSource,typeLibrarySave,typeLibraryRemove,calReading,calCards,calRegister,CAL_PROCS,get TYPES(){return TYPES}}', ctx);
   return { T: ctx.T, ctx };
 };
 let { T, ctx } = load();
@@ -17,7 +17,7 @@ const copy = o => JSON.parse(JSON.stringify(o));
 
 // the shipped definitions: one file each, listed in the index, all valid
 const index = JSON.parse(fs.readFileSync('defaults/types/index.json', 'utf8'));
-for (const [k, what] of [['boards', 'board'], ['sensors', 'sensor']]) {
+for (const [k, what] of [['boards', 'board'], ['sensors', 'sensor'], ['motors', 'motor']]) {
   assert.deepEqual(fs.readdirSync('defaults/types/' + k).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).sort(), [...index[k]].sort(), k + ': files and index differ');
   for (const id of index[k]) {
     const t = JSON.parse(fs.readFileSync(`defaults/types/${k}/${id}.json`, 'utf8'));
@@ -72,6 +72,15 @@ const myBoard = { ...copy(T.boardType('s3')), id: 'my-s3', label: 'My S3', loopH
 assert.equal(T.typeLibrarySave('boards', myBoard).ok, true); assert.equal(T.typesTable('espProfiles')['my-s3'].rate, 2000);
 assert.ok(T.typeErrors('board', { ...myBoard, firmware: { ...myBoard.firmware, usb: 'yes' } }).some(e => /firmware\.usb/.test(e)));
 assert.ok(T.typeErrors('board', { ...myBoard, firmware: { ...myBoard.firmware, chip: 'rp2040' } }).some(e => /firmware\.chip/.test(e)));
+
+// a motor of one's own: a joint that names it has it, and the design carries it; where it isn't installed the joint runs
+// as LiftLab's own. One that names none has the one its sort or its wiring says
+const myServo = { ...copy(T.motorType('servo')), id: 'mg996r', label: 'MG996R', mass: 0.055 }, arm = { id: 9, type: 'joint', mtype: 'mg996r' };
+assert.equal(T.motorTypeOf(arm).id, 'servo'); assert.equal(T.typeLibrarySave('motors', myServo).ok, true); assert.equal(T.motorTypeOf(arm).id, 'mg996r');
+assert.deepEqual(Object.keys(copy(T.typesUsedBy(C, [arm])).motors), ['mg996r']); assert.equal(T.typesUsedBy(C, [{ id: 9, type: 'joint' }]), null);
+assert.ok(T.typeErrors('motor', { ...myServo, mass: 0 }).some(e => /mass/.test(e)));
+assert.deepEqual([{ type: 'joint' }, { type: 'motor' }].map(T.motorTypeId), ['servo', 'brushless']);
+{ const wired = load(); vm.runInContext("var computers=()=>({wiring:{parts:{7:{driver:'brushed'}}}})", wired.ctx); assert.equal(wired.T.motorTypeId({ id: 7, type: 'motor' }), 'brushed'); }
 
 // calibrations: checked
 const cal = (controls, extra = {}) => copy(T.calErrors([{ id: 'zero', label: 'Zero', controls, ...extra }]));

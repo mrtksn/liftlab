@@ -127,13 +127,13 @@ const motorsUnder = j => actuators().filter(c => isUnder(c, j));
 const steerJoints = () => joints().filter(j => j.mode === 'auto' && motorsUnder(j).length);
 
 /* ───────── joint state ───────── */
-let jst = new Map();   // id -> { th: true angle, thR: horn angle, thCmd, thHat: believed angle, pst, rate, acc }
+let jst = new Map();   // id -> { cmd: what its motor's wire carries, th: its angle [rad], rate, acc, tq: the torque on it, out: its motor's model's last word }
 const restAngle = j => j.mode === 'manual' ? j.manual * D2R : 0;
 const angleTrue = j => { const s = jst.get(j.id); return s ? s.th : restAngle(j); };
-function jointTarget(j) {   // what the servo is told: the angle you set it to ('manual'), or the program's (software.js runtimeStep)
-  const s = jst.get(j.id);
-  return j.mode === 'manual' ? j.manual * D2R : s ? s.thCmd : 0;
-}
+// What a joint's motor is told: what you set it to ('manual': the angle in degrees), or what the program sends (software.js runtimeStep)
+function jointCmd(j) { const s = jst.get(j.id); return j.mode === 'manual' ? motorForAngle(j, j.manual * D2R) : s ? s.cmd : 0; }
+// The angle it is told [rad]
+function jointTarget(j) { const x = motorCommand(j), v = jointCmd(j); return x.unit === 'µs' ? (v - x.zero) / motorSetting(j, 'usPerRad') : v; }
 
 /* ───────── poses ───────── */
 function poseOf(c, ang = angleTrue) { return posePoint(c, c.pos, ang); }

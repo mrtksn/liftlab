@@ -1,7 +1,7 @@
 'use strict';
 // Articulated rigid-body dynamics. The frame is a free-floating body; every servo joint adds a body (the
 // servo's output and everything rigidly on it) that turns about its hinge relative to the body it's mounted
-// on. The equations of motion M(q)·q̈ + C(q, q̇, forces) = [0; τ_servo] are built with the recursive
+// on. The equations of motion M(q)·q̈ + C(q, q̇, forces) = [0; τ_motor] are built with the recursive
 // Newton–Euler algorithm (Featherstone) in each body's own axes and solved every physics step, so swinging
 // an arm pushes the frame the other way, rotor thrust on a tilted rotor loads its servo, and a sensor on an
 // arm feels the arm's own acceleration.
@@ -57,8 +57,8 @@ function buildBodies() {   // (what's on the drone now: a load dropped or picked
       for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) J[a * 3 + b] += it.m * ((a === b ? dd : 0) - d[a] * d[b]);
     }
     B.I = { m, c: cm, Ic: J };
-    // A servo's gearbox makes its output feel heavier to turn: reflected motor inertia, bigger for stronger servos.
-    if (B.j) B.armature = 0.0005 * Math.max(0.1, B.j.torque ?? 0.8);
+    // A gearbox makes its output feel heavier to turn: its motor's inertia as the output feels it.
+    if (B.j) B.armature = motorSetting(B.j, 'inertia');
   });
 }
 
@@ -89,9 +89,10 @@ function mbForce(K, b, F, P) { const Rt = m3T(K.Rb[b]); return spatialForce(m3v(
 function mbTorque(K, b, T) { return cat6(m3v(m3T(K.Rb[b]), T), [0, 0, 0]); }
 
 /* ───────── dynamics ───────── */
-// fext[i]: spatial force on body i (its own axes); tauJ[i]: servo torque at joint i. Returns the frame's
-// spatial acceleration (own axes), joint accelerations, and every body's spatial acceleration.
-function mbSolve(K, fext, tauJ) {
+// fext[i]: spatial force on body i (its own axes); tauJ[i]: its motor's torque at joint i; dampJ[i]: how much less that
+// is for each rad/s² of this step [N·m·s²/rad: its damping times the step]. Returns the frame's spatial acceleration
+// (own axes), joint accelerations, and every body's spatial acceleration.
+function mbSolve(K, fext, tauJ, dampJ) {
   const N = MB.bodies.length, n = N - 1;
   const rnea = (acc0, qdd, withVel, withExt) => {
     const a = [], f = [];
@@ -121,7 +122,7 @@ function mbSolve(K, fext, tauJ) {
     M.push(rnea(a0, qdd, false, false).gen);
   }
   const A = [...Array(dim)].map((_, r) => [...Array(dim)].map((_, c) => M[c][r]));   // columns → rows
-  for (let i = 1; i < N; i++) A[5 + i][5 + i] += MB.bodies[i].armature;
+  for (let i = 1; i < N; i++) A[5 + i][5 + i] += MB.bodies[i].armature + dampJ[i];
   const rhs = [...Array(dim)].map((_, r) => (r < 6 ? 0 : tauJ[r - 5] || 0) - bias[r]);
   const qdd = solveLin(A, rhs);
   const a0 = qdd.slice(0, 6), jq = [0, ...qdd.slice(6)];

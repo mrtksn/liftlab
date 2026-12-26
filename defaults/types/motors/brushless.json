@@ -1,0 +1,247 @@
+{
+ "id": "brushless",
+ "label": "Brushless motor and ESC",
+ "tag": "MOT",
+ "word": "motor",
+ "short": "ESC",
+ "note": "A pulse sets the throttle. Settings left open (null) are LiftLab's estimate, from the thrust and the prop.",
+ "drives": "prop",
+ "signal": "pulse",
+ "mass": 0.03,
+ "command": {
+  "unit": "µs",
+  "lo": "min",
+  "hi": "max"
+ },
+ "params": {
+  "kv": null,
+  "resistance": null,
+  "currentLimit": null,
+  "friction": null,
+  "brushDrop": null,
+  "escEfficiency": 0.97,
+  "idleW": 0.1,
+  "inertia": null,
+  "heatCapacity": null,
+  "cooling": null,
+  "maxRpm": 0,
+  "min": null,
+  "max": null,
+  "armTime": 1,
+  "cutoff": null,
+  "governed": null,
+  "rotorTorque": null,
+  "shake": 4,
+  "shakeTurn": 0.15,
+  "shakeHz": 380,
+  "field": 0.3
+ },
+ "fields": [
+  {
+   "id": "kv",
+   "label": "KV",
+   "path": [
+    "kv"
+   ],
+   "min": 10,
+   "max": 20000,
+   "step": 10,
+   "u": "rpm/V",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "resistance",
+   "label": "Winding resistance",
+   "path": [
+    "resistance"
+   ],
+   "min": 0.005,
+   "max": 200,
+   "step": 0.005,
+   "u": "Ω",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "currentLimit",
+   "label": "Current limit",
+   "path": [
+    "currentLimit"
+   ],
+   "min": 0.1,
+   "max": 500,
+   "step": 0.5,
+   "u": "A",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "friction",
+   "label": "Friction",
+   "path": [
+    "friction"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "u": "N·m",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "brushDrop",
+   "label": "Voltage lost in the driver",
+   "path": [
+    "brushDrop"
+   ],
+   "min": 0,
+   "max": 3,
+   "step": 0.05,
+   "u": "V",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "escEfficiency",
+   "label": "Driver efficiency",
+   "path": [
+    "escEfficiency"
+   ],
+   "min": 0.5,
+   "max": 1,
+   "step": 0.01,
+   "u": "",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "idleW",
+   "label": "Idle draw",
+   "path": [
+    "idleW"
+   ],
+   "min": 0,
+   "max": 20,
+   "step": 0.05,
+   "u": "W",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "armTime",
+   "label": "Low pulses before it starts",
+   "path": [
+    "armTime"
+   ],
+   "min": 0,
+   "max": 10,
+   "step": 0.1,
+   "u": "s",
+   "dp": 1
+  },
+  {
+   "id": "cutoff",
+   "label": "Cuts off under",
+   "path": [
+    "cutoff"
+   ],
+   "min": 0,
+   "max": 60,
+   "step": 0.1,
+   "u": "V",
+   "dp": 1
+  },
+  {
+   "id": "inertia",
+   "label": "Motor and prop inertia",
+   "path": [
+    "inertia"
+   ],
+   "min": 1e-08,
+   "max": 0.1,
+   "step": 1e-06,
+   "u": "kg·m²",
+   "dp": 8,
+   "hard": true
+  },
+  {
+   "id": "heatCapacity",
+   "label": "Heat capacity",
+   "path": [
+    "heatCapacity"
+   ],
+   "min": 0.1,
+   "max": 10000,
+   "step": 0.1,
+   "u": "J/K",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "cooling",
+   "label": "Cooling at full speed",
+   "path": [
+    "cooling"
+   ],
+   "min": 0.001,
+   "max": 100,
+   "step": 0.01,
+   "u": "W/K",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "maxRpm",
+   "label": "Highest rpm (0: unknown)",
+   "path": [
+    "maxRpm"
+   ],
+   "min": 0,
+   "max": 200000,
+   "step": 100,
+   "u": "rpm",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "shake",
+   "label": "Shakes the frame, at full thrust",
+   "path": [
+    "shake"
+   ],
+   "min": 0,
+   "max": 100,
+   "step": 0.5,
+   "u": "m/s²",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "field",
+   "label": "Magnetic field, at full thrust",
+   "path": [
+    "field"
+   ],
+   "min": 0,
+   "max": 10,
+   "step": 0.05,
+   "u": "× Earth's",
+   "dp": 2,
+   "hard": true
+  }
+ ],
+ "model": "// A brushless motor and its speed controller (ESC). The controller starts once it has had a second of low pulses; then the\n// pulse is the share of its supply it puts across the windings. When its pack stays too low it lets go, until the throttle\n// has come down again. On a rotor whose blades change their pitch it holds one speed instead, and the throttle is the pitch.\n// KV says what voltage the turning motor makes itself (so its torque per amp too), the resistance what the windings lose;\n// both change with heat.\nfunction model(st, p, params, dt) {\n  const warm = p.temp - 25, r = params.resistance * (1 + 0.0039 * warm), ke = 9.5492966 / params.kv * Math.max(0.5, 1 - 0.0012 * warm);\n  if (st.low == null) { st.low = 0; st.weak = 0; st.cut = 0; st.pitch = 0; st.hold = 0; }\n  const on = p.volts > 0.5, asked = p.cmd > params.min;\n  if (!on || p.cmd < 500) st.low = 0;\n  else if (p.cmd <= params.min + 25) st.low = Math.min(params.armTime, st.low + dt);\n  const ready = st.low >= params.armTime, u = ready && asked ? Math.min(1, (p.cmd - params.min) / (params.max - params.min)) : 0;\n  if (u <= 0) { st.weak = 0; st.cut = 0; }\n  else { st.weak = p.volts < params.cutoff ? st.weak + dt : 0; if (st.weak > 1.5) st.cut = 1; }\n  const holds = params.governed > 0, state = st.cut ? 2 : asked && !ready ? 1 : 0;\n  if (holds) st.pitch = st.pitch + (u - st.pitch) * Math.min(1, dt / 0.03);\n  if (!on || st.cut || holds && u <= 0)\n    return { torque: 0, watts: on ? params.idleW : 0, amps: 0, heat: 0, damp: 0, friction: params.friction, drive: 0, pitch: st.pitch, state: state };\n  let duty = u;\n  if (holds) {\n    const slow = (params.governed - p.speed) / params.governed, load = params.rotorTorque * (0.3 + 0.7 * Math.pow(st.pitch, 1.5));\n    st.hold = clamp(st.hold + 4 * slow * dt, -0.3, 0.3);\n    duty = clamp((ke * params.governed + r * load / ke) / Math.max(1, p.volts) + 3 * slow + st.hold, 0, 1);\n  }\n  const amps = clamp((duty * p.volts - (duty > 0 ? params.brushDrop : 0) - ke * p.speed) / r, -0.5 * params.currentLimit, params.currentLimit);\n  return { torque: ke * amps, watts: Math.max(0, duty * p.volts * amps) / params.escEfficiency + params.idleW, amps: amps, heat: amps * amps * r,\n    damp: ke * ke / r, friction: params.friction, drive: u, pitch: st.pitch, state: state };\n}\n",
+ "states": {
+  "1": {
+   "word": "waits",
+   "text": "waits for {armTime} s of its lowest pulse ({min} µs) before it starts",
+   "tone": "warn"
+  },
+  "2": {
+   "word": "cut off",
+   "text": "cut off, the pack stayed under {cutoff} V",
+   "tone": "bad"
+  }
+ }
+}

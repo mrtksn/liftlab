@@ -121,7 +121,7 @@ function logReplayFrame(dt) {
   const home = X.kept.home ||= spawnAt ? spawnAt.slice() : [0, 0, 0];
   S.p = [home[0] + mix(P.x), home[1] + mix(P.y), home[2] + mix(P.h)]; const Q = qmat(S.q), yaw = Math.atan2(Q[3], Q[0]), at = livePose(S.p, yaw); if (at) { const d = (at.yaw - yaw) / 2; S.p = at.p; S.q = qmul([Math.cos(d), 0, 0, Math.sin(d)], S.q); }   // (Navigation: where the map has it, live-map.js)
   S.v = span > 0 ? [(P.x[n] - P.x[k]) / span, (P.y[n] - P.y[k]) / span, (P.h[n] - P.h[k]) / span] : [0, 0, 0]; S.w = [0, 0, 0];
-  const m = L.fc.v[k] ? logMotorU(E, L.fc.v[k]) : []; actuators().forEach((c, j) => { const a = act.get(c.id); if (a) { const x = m[j] || 0; a.u = a.v = x; a.T = a.Tcmd = x * x * c.tmax; a.Omega = x * 900; } });
+  const m = L.fc.v[k] ? logMotorU(E, L.fc.v[k]) : []; actuators().forEach((c, j) => { const a = act.get(c.id); if (a) { const x = m[j] || 0; a.u = a.v = x; a.T = x * x * c.tmax; a.Omega = x * 900; } });
   logPicture(); logFloor(L);
 }
 function logTrail(P, k) { const h = logReplay.kept.home ||= spawnAt ? spawnAt.slice() : [0, 0, 0]; trail.push([h[0] + P.x[k], h[1] + P.y[k], h[2] + P.h[k]]); if (trail.length > 6000) trail.shift(); }

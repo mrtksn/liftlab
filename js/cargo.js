@@ -189,7 +189,7 @@ function cargoRelease(l) {
   for (const c of under) {
     if (c.cargo) cargo.extra = cargo.extra.filter(x => x !== c); else cargo.off.add(c.id);
     pend.delete(c.id);
-    const st = c.type === 'motor' && act.get(c.id); if (st) Object.assign(st, { Omega: 0, T: 0, i: 0, esc: 0 });   // (its spin no longer shakes the frame)
+    const st = c.type === 'motor' && act.get(c.id); if (st) Object.assign(st, { Omega: 0, T: 0, i: 0 });   // (its spin no longer shakes the frame)
   }
   cargoLog(`${l.name} opened: ${dropped.join(', ')} fell away.`, 'warn');
   cargoChanged();

@@ -12,7 +12,7 @@
 //
 /* ───────────────────────── the real drone ───────────────────────── */
 let hs = new Map();   // id -> { T, loss, dead, jam, limp, cause, failT }, for motors and servos
-let hb = { T: 25, fade: 0, cellsLost: 0, cut: false, cause: '', lvc: false, lvcT: 0 };
+let hb = { T: 25, fade: 0, cellsLost: 0, cut: false, cause: '' };
 const ambient = () => (envr.ambient ?? 25);
 function hsOf(c) {
   let s = hs.get(c.id);
@@ -77,27 +77,17 @@ function sourceOff(id, why) {
   if (typeof cargoLog === 'function') cargoLog(`${name} ${why}.`, 'bad');
 }
 function breakSource(id) { const st = S.packs.get(id); if (!st || st.cut) return; st.cut = true; st.V = 0; sourceOff(id, 'cut out'); }
-// The ESCs' low-voltage cutoff (hardware, not the flight code): every ESC watches the pack voltage it runs on, and
-// once it stays under the cutoff (per cell, under load) for 1.5 s, the ESCs stop their motors. They start
-// again only after the throttle has been at zero (disarmed), as hobby ESCs do. 0 turns it off.
-function escCutoffStep(dt, anyThrottle) {
-  const b = battCfg(), cut = b.escCut ?? 2.8, cells = Math.max(1, b.cells - hb.cellsLost);
-  if (hb.lvc) { if (!anyThrottle) { hb.lvc = false; hb.lvcT = 0; } return hb.lvc; }
-  if (!(cut > 0) || !anyThrottle || hb.cut) { hb.lvcT = 0; return false; }
-  hb.lvcT = S.battV / cells < cut ? hb.lvcT + dt : 0;
-  if (hb.lvcT > 1.5) { hb.lvc = true; healthEvent(`ESCs: low-voltage cutoff, the pack is down to ${(S.battV / cells).toFixed(2)} V per cell under load. Motors stopped.`, 'bad'); }
-  return hb.lvc;
-}
 const battMass = () => { const b = battCfg(); return flightBatteryThermalMass || 0.038 * b.capacity * b.cells; };
-// The motor as it is at its temperature: copper resistance +0.39 %/K, magnet strength −0.12 %/K.
+// The motor as it is at its temperature, for what it could still give (flightAvailable): copper resistance +0.39 %/K,
+// magnet strength −0.12 %/K.
 function heatParams(c, mp) {
   const s = hs.get(c.id); if (!s) return mp;
   const d = s.T - 25;
   return { ...mp, R: mp.R * (1 + 0.0039 * d), Ke: mp.Ke * Math.max(0.5, 1 - 0.0012 * d) };
 }
-function heatMotor(c, st, md, mp, dt) {
+// P: what its windings lose now [W], as its model says
+function heatMotor(c, st, P, mp, dt) {
   const s = hsOf(c), th = mp.thermal, x = clamp((st.Omega || 0) / Math.max(1, mp.Om), 0, 1.2);
-  const P = md.i * md.i * mp.R;
   s.T = thermalModel(s.T, P, th.G * (c.cool ?? 1) * (0.3 + 0.7 * x), th.C, ambient(), dt);
   s.P = P;
   if (c.failHeat === false) return;
@@ -129,12 +119,11 @@ function breakBattery(mode, cause = 'broken on demand') {
   if (mode === 'cut') hb.cut = true; else hb.cellsLost = Math.min(battCfg().cells, hb.cellsLost + 1);
   healthEvent(`Battery: ${hb.cut ? 'cut out' : 'lost a cell'} (${cause})`, 'bad');
 }
-// Servo failures, as torques: jammed holds its angle hard; limp has only friction.
-function servoFault(j, st, t) {
-  const s = hs.get(j.id); if (!s) return t;
+// A failed joint's torque: a jammed one holds its angle hard, a limp one has only a little friction; null while it works.
+function jointFault(j, st) {
+  const s = hs.get(j.id); if (!s) return null;
   if (s.limp) return -0.004 * (st.rate || 0);
-  if (s.jam != null) return -60 * (st.th - s.jam) - 1.5 * (st.rate || 0);
-  return t;
+  return s.jam != null ? -60 * (st.th - s.jam) - 1.5 * (st.rate || 0) : null;
 }
 
 /* ───────────────────────── sensors ───────────────────────── */
@@ -173,7 +162,7 @@ function healthEvent(msg, tone = 'info') {
 }
 function healthStep(dt) { sampleHealth(dt); }
 function resetHealth() {
-  hs.clear(); Object.assign(hb, { T: ambient(), fade: 0, cellsLost: 0, cut: false, cause: '', failT: null, P: 0, lvc: false, lvcT: 0 });
+  hs.clear(); Object.assign(hb, { T: ambient(), fade: 0, cellsLost: 0, cut: false, cause: '', failT: null, P: 0 });
   hread.m.clear(); hread.b = {}; hread.next = {}; hSeed = seedHash(worldSeeds.noise, 'health') | 0;
   sup.log = [];
 }

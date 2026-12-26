@@ -358,4 +358,4 @@ function rnCrc32(b) {
   let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = RN_CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0;
 }
 
-if (typeof module !== 'undefined') module.exports = { rnStateBlock, rnImage, rnMakeTests, rnFieldSize, rnCrc32, rnRun, rnVerify, rnArena, rnWrite, rnRead, rnStateIn, rnStateOut, RnTrap };
+if (typeof module !== 'undefined') module.exports = { rnStateBlock, rnImage, rnMakeTests, rnFieldSize, rnCrc32, rnRun, rnVerify, rnArena, rnWrite, rnRead, rnFields, rnStateIn, rnStateOut, RnTrap };

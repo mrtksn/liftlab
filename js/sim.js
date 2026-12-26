@@ -42,8 +42,8 @@ function spreadOf(c) {
 
 /* ───────── state ───────── */
 // p, v: the frame's centre (the hub) in the world; q, w: its attitude and body rates. Joints carry their own angles (jst).
-let S = { p: [0, 0, 1.5], v: [0, 0, 0], q: [1, 0, 0, 0], w: [0, 0, 0], acc: [0, 0, 0], wdot: [0, 0, 0], batt: {}, battV: 16.8, battK: 1, rotors: [], mb: null, crashed: null, t: 0, steps: 0 };
-let act = new Map();   // id -> { u: throttle, Omega: prop speed, i: current, T: still-air thrust, Tcmd: steady thrust for u }
+let S = { p: [0, 0, 1.5], v: [0, 0, 0], q: [1, 0, 0, 0], w: [0, 0, 0], acc: [0, 0, 0], wdot: [0, 0, 0], batt: {}, battV: 16.8, rotors: [], mb: null, crashed: null, t: 0, steps: 0 };
+let act = new Map();   // id -> { cmd: what its wire carries, u: how hard it's driven, Omega: prop speed, i: current, T: still-air thrust, out: its model's last word }
 let pend = new Map();  // id -> { p, v, Tn }
 let truth = null, model = null, nb = [0, 0, 1];
 let onCrash = () => {};
@@ -145,8 +145,8 @@ function syncRuntime() {
   const R = qmat(S.q);
   for (const c of cfg.comps.concat(cargo.extra)) {
     if (c.type === 'hang' && !here.has(c.id)) continue;
-    if (c.type === 'motor' && !act.has(c.id)) act.set(c.id, { T: 0, Tcmd: 0, u: 0, v: 0, k: 1, Omega: 0, i: 0 });
-    if (c.type === 'joint' && !jst.has(c.id)) { const t0 = restAngle(c), tr = t0 + (c.offset || 0) * D2R; jst.set(c.id, { th: tr, thR: tr, thCmd: t0, rate: 0, acc: 0, dq: [] }); }
+    if (c.type === 'motor' && !act.has(c.id)) act.set(c.id, { cmd: 0, T: 0, u: 0, v: 0, k: 1, Omega: 0, i: 0 });
+    if (c.type === 'joint' && !jst.has(c.id)) { const t0 = restAngle(c); jst.set(c.id, { cmd: motorForAngle(c, t0), th: t0 + motorSetting(c, 'offset') * D2R, rate: 0, acc: 0 }); }
     if (c.type === 'hang' && !pend.has(c.id)) { const a = add(S.p, m3v(R, posNow(c))); pend.set(c.id, { p: typeof fleetPayloadSpawn === 'function' ? fleetPayloadSpawn(c,a) : [a[0], a[1], a[2] - c.length], v: S.v.slice(), Tn: 0 }); }
   }
   syncSensors();
@@ -168,8 +168,8 @@ function recomputeProps() {
 
 /* ───────── control ───────── */
 
-// The throttle sent, what the controller believes it gives (thrust fraction), and what the motor will really make.
-function setThrottle(c, st, u, sent = u) { if(computers().wiring?.parts?.[c.id]?.driver==='brushed'){u=hardwareMotorThrottle(computers(),c,u);sent=hardwareMotorThrottle(computers(),c,sent);} st.u = sent; st.want = u; st.Tcmd = isCollective(c) ? c.tmax * clamp(sent, 0, 1) : FlightPhysics.commandThrust(flightMotor(c), sent, S.battV, flightAtmosphere().rho); }
+// The thrust a motor settles at, driven as it is now, in still air [N]
+const thrustAsked = (c, u = (act.get(c.id) || {}).u || 0) => isCollective(c) ? c.tmax * clamp(u, 0, 1) : FlightPhysics.commandThrust(flightMotor(c), u, S.battV, flightAtmosphere().rho);
 function hubState() { return { hub: S.p, vh: S.v }; }
 // One step of the flight controller: the sensor readings go to the design's program, which flies the drone (boards.js).
 function control(dt) {
@@ -241,7 +241,7 @@ function washParts() {   // parts the downwash can push: the hub plate and rigid
   for (const c of liveComps()) if (c.type === 'mass' && !isWing(c)) parts.push({ rest: c.pos, b: MB.of.get(c.id) || 0, area: c.shape === 'box' ? c.size[0] * c.size[1] : Math.PI * c.radius * c.radius });
   return parts;
 }
-function crash(why) { if (S.crashed) return; S.crashed = why; for (const a of act.values()) { a.Tcmd = 0; a.u = 0; } onCrash(); }
+function crash(why) { if (S.crashed) return; S.crashed = why; for (const a of act.values()) a.cmd = 0; onCrash(); }
 function windVec() { const g = S.gust || [0, 0, 0]; return [envr.wind * cosd(envr.windDir) + g[0], envr.wind * sind(envr.windDir) + g[1], g[2]]; }
 // Turbulence: gusts on top of the steady wind, random and correlated over about 2 s (stronger in stronger wind,
 // weaker vertically).
@@ -253,38 +253,38 @@ function stepGusts(dt) {
 /* ───────── motors ───────── */
 // Generic motors retain the inferred electrical model. Fixed motor profiles keep
 // KV/resistance/inertia independent of prop edits; their attainable thrust is derived.
-const V_NOM = 16;   // pack voltage the max thrust is rated at (a charged 4S pack under load)
 function motorParams(c) {
   return flightMotor(c);
 }
-// Steady prop speed for throttle u at pack voltage V, as a fraction of the speed at max thrust. With the
-// sizing above, k_QΩ² + (K_e²/R)Ω = K_e·uV/R becomes x² + 4x = 5uV/V_NOM for every motor.
-const steadyX = (u, V) => -2 + Math.sqrt(4 + 5 * Math.max(0, u) * V / V_NOM);
 
-// A collective-pitch rotor (as on a helicopter): the ESC's governor holds the rotor at a set speed and the
-// blade pitch sets the thrust, so thrust follows the command after the pitch servo's short lag, the rotor
-// doesn't speed up or slow down (no spin-up twist), and it keeps its gyroscopic stiffness. More pitch means
+// A collective-pitch rotor (as on a helicopter): its motor's driver holds the rotor at a set speed (its type's model,
+// motor-models.js) and the blade pitch sets the thrust, so thrust follows the command after the pitch servo's short lag,
+// the rotor doesn't speed up or slow down (no spin-up twist), and it keeps its gyroscopic stiffness. More pitch means
 // more drag torque, which the motor supplies and the frame feels the other way.
 const isCollective = c => c.pitch === 'collective';
 const GOV = 0.85;                                        // governed speed, as a fraction of the fixed-pitch full speed
+const collectiveTorque = c => Math.max(1e-4, kappaOf(c)) * c.tmax;   // what turns it at that speed, blades fully pitched [N·m]
 function collectiveLoad(c, mp, col) {                    // thrust and drag coefficients at blade pitch col (0–1)
-  const Og = GOV * mp.Om, kT = c.tmax / (Og * Og), kQf = Math.max(1e-4, kappaOf(c)) * c.tmax / (Og * Og);
-  return { Og, kT: kT * col, kQ: kQf * (0.3 + 0.7 * col ** 1.5) };
+  const Og = GOV * mp.Om;
+  return { Og, kT: c.tmax / (Og * Og) * col, kQ: collectiveTorque(c) / (Og * Og) * (0.3 + 0.7 * col ** 1.5) };
 }
-// One step of a motor: speed from the throttle (fixed pitch), or pitch from the command with the governor
-// holding speed (collective). Returns motorDynamics' result; st.esc is the ESC duty (for the battery current).
-function rotorStep(c, st, mp, V, dt) {
-  const air = flightAtmosphere(), mach = Math.hypot((st.Omega || 0) * propR(c) + (st.airPlane || 0), st.airAx || 0) / air.sound;
-  const loss = FlightPhysics.propLoss(mp, st.Omega || 0, mach, air.sound);
-  st.mach = mach; st.outsidePropData = !!(mp.table && (st.Omega || 0) > mp.table[mp.table.length - 1][0]);
-  const actual = { ...mp, rho: air.rho, qFactor: (st.airQ || 1) * loss.torque * (mp.propTorqueScale || 1), tFactor: loss.thrust * (mp.propThrustScale || 1) };
-  if (!isCollective(c)) { st.esc = st.u || 0; return motorDynamics(st.Omega || 0, st.esc, V, actual, dt); }
-  st.col = (st.col ?? 0) + ((st.u || 0) - (st.col ?? 0)) * Math.min(1, dt / 0.03);   // pitch servo
-  const L = collectiveLoad(c, mp, clamp(st.col, 0, 1)), Om = st.Omega || 0, e = (L.Og - Om) / L.Og;
-  st.gi = clamp((st.gi || 0) + 4 * e * dt, -0.3, 0.3);
-  const ff = (mp.Ke * L.Og + mp.R * L.kQ * L.Og * L.Og / mp.Ke) / Math.max(1, V);   // duty that holds the speed under this load
-  st.esc = clamp(ff + 3 * e + st.gi, 0, flightDuty(c));
-  return motorDynamics(Om, st.esc, V, { ...actual, table: null, kT: L.kT, kQ: L.kQ }, dt);
+// This particular motor's shaft and prop (each differs a little from its card: spreadOf), or the stub of a broken one: no
+// thrust, almost no drag.
+function rotorShaft(c, st, broken) {
+  const mp = motorParams(c), sp = spreadOf(c), K = st.shaft;
+  if (K && K.mp === mp && K.sp === sp && K.broken === broken) return K;
+  const x = { mp, sp, broken, J: mp.J * sp.J, kT: mp.kT * sp.kT, kQ: mp.kQ * sp.kQ, table: mp.table, rhoRef: mp.rhoRef, radius: mp.radius, tScale: mp.table ? sp.kT : 1, qScale: mp.table ? sp.kQ : 1 };
+  return st.shaft = broken ? { ...x, table: null, kT: 0, kQ: 0.03 * x.kQ, J: 0.4 * x.J } : x;
+}
+// What the prop takes from its motor and gives, in this air (what came through it last step), at its tip speed and, on a
+// collective rotor, at its blades' pitch (0–1): shaftStep's p.
+function rotorLoad(c, st, sh, pitch) {
+  const air = flightAtmosphere(), Om = st.Omega || 0, mach = Math.hypot(Om * propR(c) + (st.airPlane || 0), st.airAx || 0) / air.sound;
+  const loss = FlightPhysics.propLoss(sh, Om, mach, air.sound);
+  st.mach = mach; st.outsidePropData = !!(sh.table && Om > sh.table[sh.table.length - 1][0]);
+  const p = { J: sh.J, kT: sh.kT, kQ: sh.kQ, table: sh.table, rhoRef: sh.rhoRef, rho: air.rho, qFactor: (st.airQ || 1) * loss.torque * sh.qScale, tFactor: loss.thrust * sh.tScale };
+  if (isCollective(c)) { const L = collectiveLoad(c, sh.mp, clamp(pitch, 0, 1)); p.table = null; p.kT = sh.broken ? 0 : L.kT; p.kQ = sh.broken ? 0.03 * L.kQ : L.kQ; }
+  return p;
 }
 
 // The air each rotor meets (wind, its own motion, the other rotors' wash) and what that does to its thrust.
@@ -324,27 +324,26 @@ function dynamics(dt) {
   // Gravity on every body at its own centre of mass.
   MB.bodies.forEach((B, i) => { if (B.I.m > 0) push(i, m3v(RT, gravity(B.I.m, G)), posed(i, add(B.pivot, B.I.c))); });
 
-  // Motors: throttle → current → torque → prop speed → thrust. Each motor's ESC runs on its own source (the main pack
-  // unless the power list says otherwise) and draws the throttle-weighted current from it; the electronics draw on
-  // theirs (flightDevicePower). Watts per source, then each source steps: the main pack below, the rest in sourceStep.
+  // Motors: what each one's wire carries → its torque, as its type's model says (motor-models.js) → prop speed → thrust.
+  // Each runs on its own source (the main pack unless the power list says otherwise) and draws from it what its model
+  // says; the electronics draw on theirs (flightDevicePower). Watts per source, then each source steps: the main pack
+  // below, the rest in sourceStep.
   const pm = cargo.pmap, W = new Map(), addW = (id, w) => { if (id != null) W.set(id, (W.get(id) || 0) + w); };
   if (cargo.power) flightDevicePower(addW); else S.deviceW = 0;
   S.motorW = 0; S.shaftW = 0;
-  const lvc = escCutoffStep(dt, acts.some(c => (act.get(c.id) || {}).u > 0)) || !cargo.power;
+  const news = [];   // (motors that just stopped themselves, or went on again)
   const rotors = acts.map(c => {
-    const hsc = hsOf(c), st = act.get(c.id), mp0 = heatParams(c, motorParams(c)), dead = hsc.dead;   // the motor as it is at its temperature
-    const sp = spreadOf(c), mpx = { ...mp0, kT: mp0.kT * sp.kT, kQ: mp0.kQ * sp.kQ, propThrustScale: mp0.table ? sp.kT : 1, propTorqueScale: mp0.table ? sp.kQ : 1, J: mp0.J * sp.J };   // this particular motor and prop
-    const mp = hsc.prop ? { ...mpx, table: null, kT: 0, kQ: 0.03 * mpx.kQ, J: 0.4 * mpx.J } : mpx;                   // a broken prop: a stub, no thrust, almost no drag
-    const src = pm ? pm.motor.get(c.id) : null, V = sourceV(src);   // the volts its ESC gets (0: no source, or it's down)
-    const off = (isCollective(c) && !(st.u > 0)) || (lvc && (src === (pm && pm.main) || !cargo.power)) || !(V > 0.5);   // a helicopter's ESC spools the rotor up only once it gets a throttle signal; the low-voltage cutoff stops the main pack's
-    const md = dead || off ? flightCoast(st, mp, dt) : rotorStep(c, st, mp, V, dt);
-    if (dead || off) st.esc = 0;
-    st.Omega = md.Omega; st.i = md.i; st.tauM = md.tau; st.T = md.T;
-    const watts = Math.max(0, st.esc * V * md.i) / mp.escEfficiency + (cargo.power && V > 0.5 ? mp.idleW : 0);
-    addW(src, watts); S.motorW += watts;
-    S.shaftW += Math.max(0, md.tau * md.Omega);
+    const hsc = hsOf(c), st = act.get(c.id), mp = motorParams(c), T = motorTypeOf(c), said = st.out ? st.out.state : 0;
+    const src = pm ? pm.motor.get(c.id) : null, V = sourceV(src);   // the volts it gets (0: no source, or it's down)
+    const on = motorRun(c, st, T, motorCmd(c, st, st.cmd, T.params.lag ? motorSetting(c, 'lag', T) : 0), 0, st.Omega || 0, V, hsc.T, dt);
+    if (hsc.dead) { on.torque = on.amps = on.heat = on.damp = 0; on.watts = V > 0.5 ? mp.idleW : 0; }   // (burnt out, or stopped: its prop only drags it round)
+    if (on.state !== said) news.push(c);
+    const md = shaftStep(st.Omega || 0, on, rotorLoad(c, st, rotorShaft(c, st, !!hsc.prop), on.pitch), dt);
+    st.Omega = md.Omega; st.T = md.T; st.i = on.amps; st.tauM = on.torque; st.u = on.drive;
+    addW(src, on.watts); S.motorW += on.watts;
+    S.shaftW += Math.max(0, on.torque * md.Omega);
     st.overspeed = mp.maxRpm > 0 && md.Omega * 60 / (2 * Math.PI) > mp.maxRpm;
-    heatMotor(c, st, md, mp, dt);
+    heatMotor(c, st, on.heat, mp, dt);
     const b = MB.of.get(c.id) || 0;
     let d = m3v(K.Rb[b], actDir(c));
     if (isCollective(c)) {   // helicopter blades flap: the disc follows the mast a moment behind (world axes), instead of the whole airframe acting as a gyroscope
@@ -352,8 +351,9 @@ function dynamics(dt) {
       st.disc = st.disc ? unit(add(st.disc, scl(sub(mast, st.disc), Math.min(1, dt / tf)))) : mast;
       d = m3v(RT, st.disc);
     }
-    return { c, st, b, p: posed(b, c.pos), d, T: md.T * motorEff(c), R: propR(c), Om: md.Omega, J: mp.J, tauM: md.tau };
+    return { c, st, b, p: posed(b, c.pos), d, T: md.T * motorEff(c), R: propR(c), Om: md.Omega, J: st.shaft.J, tauM: on.torque };
   });
+  if (news.length) motorNews(news);
   // The pack and the motors pull on each other within a step (more current, more sag, less current), so the voltage
   // the ESCs see settles through their input capacitors (about 2 ms) rather than jumping each step, which would
   // ring once a nearly empty pack's resistance is high.
@@ -363,10 +363,9 @@ function dynamics(dt) {
   if (pm && pm.main != null) {   // (a connected main pack keeps its voltage even when the flight controller, on a source of its own, is off)
     const Vpack = batteryModel(S.batt, Math.max(0, Ibatt), dt, battParams());
     S.battV += (Vpack - S.battV) * Math.min(1, dt / 0.002);
-    S.battK = steadyX(1, S.battV) ** 2;
     S.battI = Ibatt;
     heatBattery(Math.max(0, Ibatt), dt);
-  } else { S.battV = 0; S.battK = 0; S.battI = 0; }
+  } else { S.battV = 0; S.battI = 0; }
 
   // Rotors in the air: inflow, wake interaction, ground effect, then the loads on whatever carries them.
   rotorAir(rotors, K, R, RT, wv, dt);
@@ -453,20 +452,19 @@ function dynamics(dt) {
     push(pt.b, m3v(RT, add(add(scl(t1, f[0]), scl(t2, f[1])), scl(n, f[2]))), P);
   }
   propStrikes(rotors, toWorld, near);
-  // Servos: each sees its command after its delay, drives toward it along its torque–speed line, and stops
-  // hard a little past its travel.
-  const tauJ = new Array(N).fill(0);
+  // Joints: each one's motor sees its command after its delay and pushes as its type's model says; a failed one is stuck,
+  // or turns loose; one that swings between two ends stops hard a little past them.
+  const tauJ = new Array(N).fill(0), dampJ = new Array(N).fill(0);
   for (let i = 1; i < N; i++) {
     const j = MB.bodies[i].j, st = jst.get(j.id); if (!st) continue;
-    const Rg = j.range * D2R, off = (j.offset || 0) * D2R;
-    if (!st.dq) st.dq = [];
-    st.dq.push([S.t, clamp(jointTarget(j), -Rg, Rg)]);
-    while (st.dq.length > 1 && st.dq[1][0] <= S.t - (j.lag || 0) + 1e-9) st.dq.shift();
-    st.thR = st.dq[0][1] + off;
-    let t = servoTorque(st.thR - st.th, st.rate || 0, { stall: j.torque ?? 0.8, speed: Math.max(1, j.rate) * D2R, band: 3 * D2R });
-    t = servoFault(j, st, t);   // jammed or limp
-    const x = st.th - off, over = Math.abs(x) - (Rg + 5 * D2R);
-    if (over > 0) t += -Math.sign(x) * 50 * over - 0.5 * (st.rate || 0);
+    const T = motorTypeOf(j), rate = st.rate || 0, src = pm ? pm.servos : null, volts = sourceV(src);
+    const on = motorRun(j, st, T, motorCmd(j, st, jointCmd(j), motorSetting(j, 'lag', T)), st.th, rate, T.supply ? Math.min(T.supply, volts) : volts, hsOf(j).T, dt);
+    let t = jointFault(j, st);
+    if (t == null) { t = on.torque + jointFriction(st, on.friction, st.th, rate, MB.bodies[i].armature, dt); dampJ[i] = on.damp * dt; } else st.stick = null;
+    if (motorTurns(j, T) === 'range') {
+      const x = st.th - motorSetting(j, 'offset', T) * D2R, over = Math.abs(x) - (motorSetting(j, 'range', T) + 5) * D2R;
+      if (over > 0) t += -Math.sign(x) * 50 * over - 0.5 * rate;
+    }
     tauJ[i] = t; st.tq = t;
   }
   // Torque about the centre of mass, smoothed over about 0.15 s for the view (step to step it jitters with the
@@ -474,7 +472,7 @@ function dynamics(dt) {
   const TQS = 0.15;
   S.tqRaw = tqNet; S.tq = S.tq ? add(S.tq, scl(sub(tqNet, S.tq), Math.min(1, dt / TQS))) : tqNet.slice();
   // Everything together: the frame and every joint, solved as one articulated body.
-  const sol = mbSolve(K, fext, tauJ);
+  const sol = mbSolve(K, fext, tauJ, dampJ);
   const al = top3(sol.a0), acl = add(bot3(sol.a0), crs(S.w, m3v(RT, S.v)));   // spatial → ordinary acceleration of the hub
   S.acc = m3v(R, acl); S.wdot = al;
   S.v = add(S.v, scl(S.acc, dt)); S.p = add(S.p, scl(S.v, dt));
@@ -542,7 +540,7 @@ function resetSim() {
   S.p = [setpoint.x, setpoint.y, surfaceBelow([setpoint.x, setpoint.y, 0.3]) - low + 0.001]; spawnAt = S.p.slice();   // (a room's floor lies just over the ground)
   S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.gust = [0, 0, 0]; S.crashed = S.struck = null; S.t = 0; S.steps = 0; S.tq = null; S.tqRaw = null; S.contactImpulse=null;
   pend.clear(); act.clear(); jst.clear(); syncRuntime();
-  S.batt = { soc: clamp(battCfg().startSoc ?? 1, 0.02, 1) }; S.battV = batteryModel(S.batt, 0.5, 0, battParams()); S.battK = steadyX(1, S.battV) ** 2;
+  S.batt = { soc: clamp(battCfg().startSoc ?? 1, 0.02, 1) }; S.battV = batteryModel(S.batt, 0.5, 0, battParams());
   sourcesReset();                      // every other source charged again
   S.mb = { K: mbKinematics([0, 0, 0, 0, 0, 0]), acc: MB.bodies.map(() => [0, 0, 0, 0, 0, 0]) };
   resetSensors();
@@ -655,7 +653,7 @@ let hist = { t: [], tilt: [], err: [], util: [] }; const HMAX = 500;
 let trail = [];
 function pushHist() {
   const R = qmat(S.q); const { hub } = hubState(R); const up = clamp(dot(m3v(R, nb), [0, 0, 1]), -1, 1);
-  let util = 0; for (const c of actuators()) { const st = act.get(c.id); util = Math.max(util, st.Tcmd / c.tmax); }
+  let util = 0; for (const c of actuators()) { const st = act.get(c.id); util = Math.max(util, thrustAsked(c, st.u) / c.tmax); }
   hist.t.push(S.t); hist.tilt.push(Math.acos(up) * R2D); hist.err.push(nrm(sub(hub, [setpoint.x, setpoint.y, setpoint.z])) * 100); hist.util.push(util * 100);
   if (hist.t.length > HMAX) { for (const k in hist) hist[k].shift(); }
   if (S.steps % 200 === 0) { trail.push(hub); if (trail.length > 600) trail.shift(); }

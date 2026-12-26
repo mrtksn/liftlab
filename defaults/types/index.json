@@ -18,5 +18,10 @@
   "flow",
   "tof",
   "dev"
+ ],
+ "motors": [
+  "brushless",
+  "brushed",
+  "servo"
  ]
 }

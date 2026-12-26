@@ -78,7 +78,8 @@ try{
     for(const motor of actuators()) computers().wiring.parts[motor.id]={...(computers().wiring.parts[motor.id]||{}),driver:'brushed',maxDuty:20};
     const limited=envelopeCalc();assert(!limited.inside,'Duty-limited envelope still predicts hover');
     passed.push('Duty-limited envelope');
-    await settle('tiltquad');const device=flightDevicePower(),servo=joints()[0],st=jst.get(servo.id);st.tq=servo.torque;st.rate=1;
+    await settle('tiltquad');const device=flightDevicePower(),servo=joints()[0],st=jst.get(servo.id);motorRun(servo,st,motorTypeOf(servo),jointCmd(servo),st.th+.5,1,5,25,PDT);   // (held off its angle, and turning)
+
     assert(flightDevicePower()>device,'Loaded servo draws no additional power');
     passed.push('Tilt flight and load-dependent servo power');
     await settle('wingquad');const wing=cfg.comps.find(isWing);wing.polar=[[-20,-.5,.2],[0,.5,.1],[20,1,.2]];recomputeProps();for(let i=0;i<1000;i++)physStep();assert(S.aero.every(a=>a.F.every(Number.isFinite)),'Polar produced nonfinite force');

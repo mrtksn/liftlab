@@ -84,7 +84,7 @@ function followFrame(dt) {
     follow.now = { p: to, q, ms: F.ms };   // (as of its last word, not eased: a simulated camera of it looks from there)
     S.q = qnorm(S.q.map((x, i) => x + (side * q[i] - x) * k)); S.p = follow.p = S.p.map((x, i) => x + (to[i] - x) * k);
     S.v = [F.vx, F.vy, F.vh]; S.w = [0, 0, 0];
-    actuators().forEach((c, j) => { const a = act.get(c.id), u = F.motors?.[j] || 0; if (a) { a.u = a.v = u; a.T = a.Tcmd = u * u * c.tmax; a.Omega = u * 900; } });
+    actuators().forEach((c, j) => { const a = act.get(c.id), u = F.motors?.[j] || 0; if (a) { a.u = a.v = u; a.T = u * u * c.tmax; a.Omega = u * 900; } });
     for (const c of liveComps()) if (c.type === 'hang' && pend.has(c.id)) { const at = add(S.p, m3v(qmat(S.q), posNow(c))); Object.assign(pend.get(c.id), { p: [at[0], at[1], at[2] - c.length], v: [0, 0, 0] }); }
     const last = follow.trail[follow.trail.length - 1];
     if (!last || Math.hypot(...sub(S.p, last)) > 0.02) { const p = S.p.slice(); follow.trail.push(p); trail.push(p); if (trail.length > 6000) { trail.shift(); follow.trail.shift(); } }

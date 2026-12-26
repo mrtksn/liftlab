@@ -1,0 +1,213 @@
+{
+ "id": "brushed",
+ "label": "Brushed motor on a MOSFET",
+ "tag": "MOT",
+ "word": "motor",
+ "short": "MOSFET",
+ "note": "The share of the time it is on sets the throttle. Settings left open (null) are LiftLab's estimate, from the thrust and the prop.",
+ "drives": "prop",
+ "signal": "pwm",
+ "mass": 0.01,
+ "command": {
+  "unit": "duty",
+  "lo": 0,
+  "hi": 1
+ },
+ "params": {
+  "kv": null,
+  "resistance": null,
+  "currentLimit": null,
+  "friction": null,
+  "brushDrop": null,
+  "brakes": true,
+  "maxDuty": null,
+  "escEfficiency": 0.97,
+  "idleW": 0.1,
+  "inertia": null,
+  "heatCapacity": null,
+  "cooling": null,
+  "maxRpm": 0,
+  "governed": null,
+  "rotorTorque": null,
+  "shake": 4,
+  "shakeTurn": 0.15,
+  "shakeHz": 380,
+  "field": 0.3
+ },
+ "fields": [
+  {
+   "id": "kv",
+   "label": "KV",
+   "path": [
+    "kv"
+   ],
+   "min": 10,
+   "max": 20000,
+   "step": 10,
+   "u": "rpm/V",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "resistance",
+   "label": "Winding resistance",
+   "path": [
+    "resistance"
+   ],
+   "min": 0.005,
+   "max": 200,
+   "step": 0.005,
+   "u": "Ω",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "currentLimit",
+   "label": "Current limit",
+   "path": [
+    "currentLimit"
+   ],
+   "min": 0.1,
+   "max": 500,
+   "step": 0.5,
+   "u": "A",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "friction",
+   "label": "Friction",
+   "path": [
+    "friction"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "u": "N·m",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "brushDrop",
+   "label": "Brush voltage drop",
+   "path": [
+    "brushDrop"
+   ],
+   "min": 0,
+   "max": 3,
+   "step": 0.05,
+   "u": "V",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "brakes",
+   "check": "Brakes when slowed down (a bare MOSFET doesn't)"
+  },
+  {
+   "id": "escEfficiency",
+   "label": "Driver efficiency",
+   "path": [
+    "escEfficiency"
+   ],
+   "min": 0.5,
+   "max": 1,
+   "step": 0.01,
+   "u": "",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "idleW",
+   "label": "Idle draw",
+   "path": [
+    "idleW"
+   ],
+   "min": 0,
+   "max": 20,
+   "step": 0.05,
+   "u": "W",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "inertia",
+   "label": "Motor and prop inertia",
+   "path": [
+    "inertia"
+   ],
+   "min": 1e-08,
+   "max": 0.1,
+   "step": 1e-06,
+   "u": "kg·m²",
+   "dp": 8,
+   "hard": true
+  },
+  {
+   "id": "heatCapacity",
+   "label": "Heat capacity",
+   "path": [
+    "heatCapacity"
+   ],
+   "min": 0.1,
+   "max": 10000,
+   "step": 0.1,
+   "u": "J/K",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "cooling",
+   "label": "Cooling at full speed",
+   "path": [
+    "cooling"
+   ],
+   "min": 0.001,
+   "max": 100,
+   "step": 0.01,
+   "u": "W/K",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "maxRpm",
+   "label": "Highest rpm (0: unknown)",
+   "path": [
+    "maxRpm"
+   ],
+   "min": 0,
+   "max": 200000,
+   "step": 100,
+   "u": "rpm",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "shake",
+   "label": "Shakes the frame, at full thrust",
+   "path": [
+    "shake"
+   ],
+   "min": 0,
+   "max": 100,
+   "step": 0.5,
+   "u": "m/s²",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "field",
+   "label": "Magnetic field, at full thrust",
+   "path": [
+    "field"
+   ],
+   "min": 0,
+   "max": 10,
+   "step": 0.05,
+   "u": "× Earth's",
+   "dp": 2,
+   "hard": true
+  }
+ ],
+ "model": "// A brushed motor on a MOSFET: the signal is on for that share of the time, and so is its supply. Its brushes lose a little\n// voltage. Slowed down it brakes, as with a driver that shorts it between pulses; a bare MOSFET lets it run on (brakes: 0).\n// On a rotor whose blades change their pitch its driver holds one speed, and the duty asked for is the pitch.\nfunction model(st, p, params, dt) {\n  const warm = p.temp - 25, r = params.resistance * (1 + 0.0039 * warm), ke = 9.5492966 / params.kv * Math.max(0.5, 1 - 0.0012 * warm);\n  if (st.pitch == null) { st.pitch = 0; st.hold = 0; }\n  const u = clamp(p.cmd, 0, params.maxDuty), on = p.volts > 0.5, holds = params.governed > 0, idle = on ? params.idleW : 0;\n  if (holds) st.pitch = st.pitch + (u - st.pitch) * Math.min(1, dt / 0.03);\n  if (!on || holds && u <= 0) return { torque: 0, watts: idle, amps: 0, heat: 0, damp: 0, friction: params.friction, drive: 0, pitch: st.pitch };\n  let duty = u;\n  if (holds) {\n    const slow = (params.governed - p.speed) / params.governed, load = params.rotorTorque * (0.3 + 0.7 * Math.pow(st.pitch, 1.5));\n    st.hold = clamp(st.hold + 4 * slow * dt, -0.3, 0.3);\n    duty = clamp((ke * params.governed + r * load / ke) / Math.max(1, p.volts) + 3 * slow + st.hold, 0, params.maxDuty);\n  }\n  const lowest = params.brakes ? -0.5 * params.currentLimit : 0, push = (duty * p.volts - (duty > 0 ? params.brushDrop : 0) - ke * p.speed) / r;\n  const amps = clamp(push, lowest, params.currentLimit);\n  return { torque: ke * amps, watts: Math.max(0, duty * p.volts * amps) / params.escEfficiency + idle, amps: amps, heat: amps * amps * r,\n    damp: push > lowest || params.brakes ? ke * ke / r : 0, friction: params.friction, drive: u, pitch: st.pitch };\n}\n"
+}

@@ -72,32 +72,30 @@ function groundContact(depth, v) {
 
 // ─── Airflow. The simulator uses these to decide what really happens; the controller never sees them.
 
-function motorDynamics(Omega, u, V, p, dt) {
-  // A brushless motor and its prop. The ESC puts u·V across the motor; the current is what that voltage
-  // leaves after the back-EMF, through the winding resistance (it may go negative: active braking).
-  //   i = (u·V − Ke·Ω)/R,   τ = Ke·i,   J·dΩ/dt = τ − kQ·Ω²,   thrust = kT·Ω²,   prop drag torque = kQ·Ω²
-  // p: { Ke, R, J, kT, kQ, iMax }, optionally brushDrop/friction, density,
-  // lookup table and airflow load factors. Returns speed, winding current, torque and thrust.
-  const drop = u > 0 ? (p.brushDrop || 0) : 0;
-  const i = clamp((u * V - drop - p.Ke * Omega) / p.R, -0.5 * p.iMax, p.iMax);
-  const tau = p.Ke * i;
+function shaftStep(Omega, m, p, dt) {
+  // A motor's shaft with a prop on it. m: what the motor does now, as its type's model says (motor-models.js):
+  // { torque, friction, damp: how its torque falls with speed }.
+  //   J·dΩ/dt = τ − kQ·Ω² − friction,   thrust = kT·Ω²
+  // p: { J, kT, kQ }, or a measured table of thrust and torque; the air's density and what the air through the
+  // prop does to them. Returns the speed and the thrust.
   const scale = (p.rho || 1.225) / (p.rhoRef || 1.225), qf = p.qFactor ?? 1, tf = p.tFactor ?? 1;
   const load = p.table ? FlightPhysics.loadAt(p, Omega, p.rho, qf, tf).Q : p.kQ * Omega * Omega * scale * qf;
-  const friction = Omega > 0 ? (p.friction || 0) : Math.min(p.friction || 0, Math.max(0, tau));
+  const friction = Omega > 0 ? m.friction : Math.min(m.friction, Math.max(0, m.torque));
   // Semi-implicit damping avoids stiff low-inertia motors oscillating at the fixed step.
-  const damping = p.Ke * p.Ke / p.R + 2 * load / Math.max(1, Omega);
-  const O = Math.max(0, Omega + (tau - load - friction) * dt / (p.J + dt * damping));
-  const T = p.table ? FlightPhysics.loadAt(p, O, p.rho, qf, tf).T : p.kT * O * O * scale * tf;
-  return { Omega: O, i, tau, T };
+  const damping = m.damp + 2 * load / Math.max(1, Omega);
+  const O = Math.max(0, Omega + (m.torque - load - friction) * dt / (p.J + dt * damping));
+  return { Omega: O, T: p.table ? FlightPhysics.loadAt(p, O, p.rho, qf, tf).T : p.kT * O * O * scale * tf };
 }
 
-function servoTorque(err, rate, p) {
-  // A hobby servo is a geared DC motor with a position loop. Its torque falls linearly with speed:
-  //   τ = τ_stall · (sat(err / band) − θ̇ / ω_no-load)
-  // So it can't beat its no-load speed, can't push harder than its stall torque, and a heavy or
-  // aerodynamically loaded arm drags it off its target. err: target − angle [rad]; rate: angle rate [rad/s];
-  // p: { stall [N·m], speed: no-load speed [rad/s], band: error that gives full power [rad] }.
-  return p.stall * (clamp(err / p.band, -1, 1) - rate / p.speed);
+function jointFriction(st, most, angle, rate, inertia, dt) {
+  // What friction does to a joint: it holds it where it is, up to `most` [N·m]; past that it slips, and drags
+  // against the turning. A stiff, damped spring to where it last held (st.stick), as stiff as this step allows for
+  // the least that turns with it (inertia [kg·m²]).
+  if (!(most > 0)) { st.stick = null; return 0; }
+  const k = 0.1 * inertia / (dt * dt), d = 1.4 * Math.sqrt(k * inertia), give = most / k;
+  if (st.stick == null) st.stick = angle;
+  if (Math.abs(angle - st.stick) > give) st.stick = angle - Math.sign(angle - st.stick) * give;
+  return clamp(-k * (angle - st.stick) - d * rate, -most, most);
 }
 
 function batteryModel(st, current, dt, p) {

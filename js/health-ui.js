@@ -96,18 +96,19 @@ function renderHealth(force) {
     const sk = JSON.stringify(subTxt); if (r.subKey === sk) return; r.subKey = sk; r.sub.textContent = '';
     for (const [src, t] of subTxt) if (t) r.sub.append(el('span', { class: 'src-part' }, srcDot(src), t));
   };
+  const says = c => { const s = cargo.power ? motorSays(c) : null; return s && [s.word, s.tone, s.text]; };   // (what the motor says of itself: its type's states)
   actuators().forEach(c => {
-    const s = hs.get(c.id) || { T: ambient(), loss: 0 }, lim = c.tmaxC ?? 120, r = hread.m.get(c.id) || {};
-    const truth = s.prop ? ['prop broken', 'bad'] : s.dead ? ['stopped', 'bad'] : s.loss > 0.004 ? [`−${Math.round(s.loss * 100)}% thrust${s.cause === 'burned out' || s.T > lim ? ' (heat)' : ''}`, 'warn'] : ['working', ''];
-    const seen = r.T != null && (truth[1] || Math.abs(r.T - s.T) >= 3) ? [['sensor', `reads ${Math.round(r.T)}°`]] : [];   // (worth a line only when it's off the truth, or the part's in trouble)
+    const s = hs.get(c.id) || { T: ambient(), loss: 0 }, lim = c.tmaxC ?? 120, r = hread.m.get(c.id) || {}, own = says(c);
+    const truth = s.prop ? ['prop broken', 'bad'] : s.dead ? ['stopped', 'bad'] : s.loss > 0.004 ? [`−${Math.round(s.loss * 100)}% thrust${s.cause === 'burned out' || s.T > lim ? ' (heat)' : ''}`, 'warn'] : own || ['working', ''];
+    const seen = truth === own ? [['sim', own[2]]] : r.T != null && (truth[1] || Math.abs(r.T - s.T) >= 3) ? [['sensor', `reads ${Math.round(r.T)}°`]] : [];   // (worth a line only when it's off the truth, or the part's in trouble)
     put(c.id, (s.T - ambient()) / Math.max(10, lim - ambient()), `${Math.round(s.T)}°`, truth[0], truth[1], seen);
   });
   joints().forEach(j => {
-    const s = hs.get(j.id) || {}; put(j.id, 0, '', s.limp ? 'limp' : s.jam != null ? 'jammed' : 'working', s.limp || s.jam != null ? 'bad' : '', []);
+    const s = hs.get(j.id) || {}, own = says(j) || ['working', '', '']; put(j.id, 0, '', s.limp ? 'limp' : s.jam != null ? 'jammed' : own[0], s.limp || s.jam != null ? 'bad' : own[1], own[2] ? [['sim', own[2]]] : []);
   });
   {
     const b = battCfg(), r = hread.b, soc = S.batt && S.batt.soc != null ? S.batt.soc : 1;
-    const truth = hb.cut ? ['cut out', 'bad'] : hb.lvc ? ['ESCs cut (low voltage)', 'bad'] : hb.cellsLost ? [`${hb.cellsLost} cell${hb.cellsLost > 1 ? 's' : ''} lost`, 'bad'] : hb.fade > 0.005 ? [`worn ${Math.round(hb.fade * 100)}%`, 'warn'] : ['working', ''];
+    const truth = hb.cut ? ['cut out', 'bad'] : hb.cellsLost ? [`${hb.cellsLost} cell${hb.cellsLost > 1 ? 's' : ''} lost`, 'bad'] : hb.fade > 0.005 ? [`worn ${Math.round(hb.fade * 100)}%`, 'warn'] : ['working', ''];
     const seen = [r.V != null ? `${r.V.toFixed(1)} V` : 'no voltage sensor', r.I != null ? `${r.I.toFixed(0)} A` : '', r.T != null ? `${Math.round(r.T)}°` : ''].filter(Boolean).join(' · ');
     put('batt', (hb.T - ambient()) / Math.max(10, b.tmaxC - ambient()), `${Math.round(hb.T)}°`, truth[0], truth[1],
       [['sim', `${Math.round(Math.max(0, soc) * 100)}%`], ['sensor', seen]]);
@@ -131,7 +132,7 @@ function renderHealth(force) {
     if (!all.length) log.append(el('li', { class: 'muted', text: 'Nothing yet.' }));
   }
   {
-    const n = [...hs.values()].filter(x => x.loss > 0.004 || x.dead || x.prop || x.jam != null || x.limp).length + (hb.cut || hb.cellsLost || hb.lvc ? 1 : 0);
+    const n = [...hs.values()].filter(x => x.loss > 0.004 || x.dead || x.prop || x.jam != null || x.limp).length + (hb.cut || hb.cellsLost ? 1 : 0) + actuators().concat(joints()).filter(c => (says(c) || [])[1] === 'bad').length;
     const t = n ? `${n} part${n > 1 ? 's' : ''} in trouble` : 'all working'; setText($('#hCount'), t); $('#hCount').className = 'h-count' + (n ? ' bad' : '');
   }
 }

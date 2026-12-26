@@ -137,6 +137,6 @@ function boardsStart() {
 function boardsControl(dt) {
   const b = boardOf('core'), live = brt.ready && b && cargo.power;
   if (brt.ready) brt.t += dt;
-  if (!live) { brt.fcState = 0; for (const c of actuators()) { const st = act.get(c.id); if (st) setThrottle(c, st, 0, 0); } return; }   // (no board, or nothing powers it)
+  if (!live) { brt.fcState = 0; for (const c of actuators()) { const st = act.get(c.id); if (st) st.cmd = 0; } return; }   // (no board, or nothing powers it)
   runtimeStep(dt, b);
 }

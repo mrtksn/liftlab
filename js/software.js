@@ -179,7 +179,6 @@ function simLaunchStep(R, dt) {
 }
 
 /* ── the runtime on the flight controller's board ── */
-const RT_SIM_ESC_ARM = 1.0;   // [s] an ESC runs once it has had low pulses this long (as the bench's, js/fc-bench.js)
 // The flight controller's outputs in the runtime's order (flight.c, outputs.c hw_outputs_raw): the motors wired to
 // it, then its servos; each with its safe value and limits as the firmware sets them up.
 function runtimeChannels(coreB) {
@@ -213,7 +212,7 @@ function rtStartBoard(w, coreB) {
   const e = w.rt_load(im.img.length);
   if (e) { brt.err = 'Your program: ' + cstr(w, w.txt_ptr(), 200); globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.rt = null; return -1; }
   const knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
-  brt.rt = { C, w, coreB, chans, files: sw.project.files, arm: chans.map(() => 0), t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, hb };
+  brt.rt = { C, w, coreB, chans, files: sw.project.files, t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, hb };
   if (C.pi) brt.rt.pi = { run: rtPiRunner(C), L: C.pi.layout, panic: true, stopped: 0, why: 'program started (Ready: Run uses its values)', out: C.pi.layout.sets.map(x => x.safe), show: [], next: 0, step: 0, flowT: null, press: new Set() };
   if (typeof jobsStart === 'function') jobsStart(brt.rt);   // (the person's own jobs beside it: job-run.js)
   if (typeof syncPilotButtons === 'function') syncPilotButtons();   // (its own Hold and Home: ui.js)
@@ -223,7 +222,7 @@ const rtRead = (w, n) => Array.from(new Float32Array(w.memory.buffer, w.fr_ptr()
 // One loop of the runtime, at the flight controller's rate: the sensors in, its pulses out to the motors.
 function runtimeStep(dt, coreB) {
   const R = brt.rt, acts = actuators();
-  if (!R) { for (const c of acts) { const st = act.get(c.id); if (st) setThrottle(c, st, 0, 0); } return; }
+  if (!R) { for (const c of acts) { const st = act.get(c.id); if (st) st.cmd = 0; } return; }
   R.elapsed += dt;
   if (R.elapsed + 1e-9 < 1 / boardTaskHz(coreB, 'core')) return;   // (between loops the outputs hold)
   const ldt = R.elapsed; R.elapsed = 0; R.t += ldt; simLaunchStep(R, ldt);
@@ -260,26 +259,10 @@ function runtimeStep(dt, coreB) {
   R.pulses.clear();
   frIn(w, kv); w.rt_knobs(kv.length, R.t);
   w.rt_tick();
-  // the pulses: through each ESC (it runs once armed by low pulses), a brushed motor's duty, a servo's angle
-  const unarmed = [];
-  R.chans.forEach((ch, i) => {
-    const v = io[40 + i];
-    if (ch.kind === 'servo') { const st = jst.get(ch.j.id); if (st) st.thCmd = (v - ch.center) / ch.usPerRad; return; }
-    const st = act.get(ch.c.id); if (!st) return;
-    let u;
-    if (ch.kind === 'brushed') u = Math.max(0, Math.min(ch.hi, v));
-    else {
-      if (!(v >= 500)) R.arm[i] = 0; else if (v <= ch.min + 25) R.arm[i] += ldt;
-      const armed = R.arm[i] >= RT_SIM_ESC_ARM;
-      if (!armed && v > ch.min + 25) unarmed.push(ch.c.name || 'M' + ch.c.id);
-      u = armed && v > ch.min ? Math.min(1, (v - ch.min) / (ch.max - ch.min)) : 0;
-    }
-    setThrottle(ch.c, st, S.crashed ? 0 : u, S.crashed ? 0 : u);
-  });
-  // an ESC that was sent a throttle before it armed stays still: say so (the drone's would, too)
-  const esc = R.chans.find(ch => ch.kind === 'esc');
-  R.escWhy = unarmed.length ? `${unarmed.join(', ')} still: an ESC starts only after ${RT_SIM_ESC_ARM} s of pulses at or below its minimum (${esc.min + 25} µs); the program sent more before that. Send the minimum for a second, then throttle up.` : '';
-  for (const c of acts) if (!R.chans.some(ch => ch.c === c)) { const st = act.get(c.id); if (st) setThrottle(c, st, 0, 0); }   // (motors not wired to it: still)
+  // what it sends: onto each motor's wire (what the motor makes of it is its type's: motor-models.js)
+  R.chans.forEach((ch, i) => { const st = ch.c ? act.get(ch.c.id) : jst.get(ch.j.id); if (st) st.cmd = ch.c && S.crashed ? ch.safe : io[40 + i]; });
+  R.escWhy = motorsWait(acts);   // (a motor that was sent a throttle and doesn't start: why; the drone's wouldn't, too)
+  for (const c of acts) if (!R.chans.some(ch => ch.c === c)) { const st = act.get(c.id); if (st) st.cmd = 0; }   // (motors not wired to it: still)
   // what it says, and its telemetry and log lines for the page
   const wn = w.rt_why_n();
   const whyChanged = wn !== R.whyN;
