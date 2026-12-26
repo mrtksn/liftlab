@@ -139,7 +139,7 @@ function powerWhy() {
   if (!others.length && !bats.some(c => batteryWired(C, c) && onBoard(c))) return 'the battery is off the drone';
   if (m && m.core == null) return 'nothing powers ' + fc;
   const src = m && m.srcs.get(m.core), st = S.packs && S.packs.get(m.core);
-  if (src && st && st.cut) return src.src.name + (src.src.kind === 'battery' ? ' cut out' : ' shut off') + ', so ' + fc + ' is off';
+  if (src && st && st.cut) return src.src.name + ' ' + (st.why || (src.src.kind === 'battery' ? 'cut out' : 'shut off')) + ', so ' + fc + ' is off';
   if (src && st && st.flat) return src.src.name + ' is flat, so ' + fc + ' is off';
   if (m && converterDown(m.coreVia)) return converterName(m.convs.get(m.coreVia)) + ' shut off, so ' + fc + ' is off';
   return 'the battery is off the drone';

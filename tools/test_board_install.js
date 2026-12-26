@@ -29,7 +29,7 @@ vm.runInContext(fs.readFileSync('js/defaults-data.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/types.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/board-hardware.js','utf8'),ctx);
 for(const file of ['motor-models','power-models','motor-drivers','motor-wiring','hardware'])vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
-vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { firmwareParts, ESP_PROFILES, INST, espSendWiring, hardwareSettings, boardWiringPlan, instFwLine, instAskVersion };',ctx);
+vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { firmwareParts, ESP_PROFILES, INST, espSendWiring, hardwareSettings, boardWiringPlan, instFwLine, instAskVersion, BoardConn };',ctx);
 (async () => {
   for (const p of Object.values(ctx.audit.ESP_PROFILES)) for (const role of ['flight','radio'].filter(r => r === 'flight' || MAN.targets[p.chip].firmware[r])) {
     const fw = await ctx.audit.firmwareParts(role,p);
@@ -56,6 +56,10 @@ vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { fir
   ctx.answers=[...setReplies,'saved; reboot to use them','rebooting'];
   await ctx.audit.espSendWiring('4,5,6,7','',msg);
   assert.match(msg.className,/good/);
+  // What the board says by itself as it starts (the port opening restarts it) is no answer to a setting: only a report (0x82) is
+  { let until; ctx.asks=(b,u)=>{ until=until||u; return null; }; vm.runInContext('espSend = async (b, u) => asks(b, u);',ctx); await ctx.audit.espSendWiring('4,5,6,7','',{textContent:'',className:''});
+    const news='the runtime started: 0 outputs, loop 1000 Hz, 148816 bytes free';
+    assert.deepEqual([until(news,0x81),until(news),until('set drives= (save, then reboot, to use it)',0x82),until('drive_a: GPIO 6 is reserved',0x82)],[false,false,true,true]); }
   // Which build a board runs: "firmware COMMIT CHIP ROLE" (version), and old firmware's answer to "version".
   ctx.audit.INST.board=null; ctx.audit.instFwLine('firmware 05c2aa4+changes esp32s3 flight');
   assert.deepEqual({...ctx.audit.INST.board},{commit:'05c2aa4+changes',chip:'esp32s3',role:'flight'});
@@ -68,6 +72,13 @@ vm.runInContext(fs.readFileSync('js/install-ui.js','utf8')+'\nthis.audit = { fir
     assert.equal(new TextDecoder().decode(sent[0]).includes('version'),true);
   }
   ctx.audit.INST.conn=null;
+
+  // Written while another is still going (the version is asked as Send wiring starts): each waits its turn; one that fails doesn't hold up the rest
+  {
+    const out=[]; let locked=false; const writable={getWriter(){ if(locked)throw new TypeError('locked'); locked=true; return {write:async b=>{ await new Promise(r=>setTimeout(r,5)); if(b==='bad')throw new Error('gone'); out.push(b); },releaseLock(){locked=false;}}; }};
+    const c=new ctx.audit.BoardConn({writable},{}), said=await Promise.all(['version','bad','drives=','save'].map(b=>c.write(b).then(()=>'ok',e=>e.message)));
+    assert.deepEqual(said,['ok','gone','ok','ok']); assert.deepEqual(out,['version','drives=','save']);
+  }
 
   // Drive the radio upload with the Pi's wiring acknowledgement and the ESP32's reported results.
   const sent = [];

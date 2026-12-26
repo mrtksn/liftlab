@@ -93,13 +93,16 @@ class BoardConn {
     })();
   }
   frame(type, p) {
-    if (type === LK.EVENT || type === LK.REPORT) { const s = new TextDecoder().decode(p).replace(/\s+$/, ''); this.o.text(s, type === LK.EVENT ? 'ev' : 'rep'); this.match(s); }
+    if (type === LK.EVENT || type === LK.REPORT) { const s = new TextDecoder().decode(p).replace(/\s+$/, ''); this.o.text(s, type === LK.EVENT ? 'ev' : 'rep'); this.match(s, type); }
   }
-  match(s) { for (const w of this.waits.slice()) if (w.test(s)) { this.waits.splice(this.waits.indexOf(w), 1); w.done(s); } }
+  match(s, type) { for (const w of this.waits.slice()) if (w.test(s, type)) { this.waits.splice(this.waits.indexOf(w), 1); w.done(s); } }
   waitFor(test, ms) {
     return new Promise(res => { const w = { test, done: s => { clearTimeout(w.t); res(s); } }; w.t = setTimeout(() => { this.waits.splice(this.waits.indexOf(w), 1); res(null); }, ms); this.waits.push(w); });
   }
-  async write(bytes) { const w = this.port.writable.getWriter(); try { await w.write(bytes); } finally { w.releaseLock(); } }
+  async write(bytes) {   // one at a time: the port gives its writer to one, and the version is asked while a setting goes
+    const before = this.sending; let done; this.sending = new Promise(r => { done = r; });
+    try { await before; const w = this.port.writable.getWriter(); try { await w.write(bytes); } finally { w.releaseLock(); } } finally { done(); }
+  }
   async close() {
     this.closing = true;
     try { if (this.reader) await this.reader.cancel(); } catch (e) {}
@@ -203,7 +206,7 @@ function espPlugStep(t) {
   return step(...[noUsb, t.tasks.includes('core') ? null : instNote('This board doesn\'t run the flight program. Give it that job first: Computers → Architecture.', 'warn')].filter(Boolean),
     el('ol', { class: 'inst-list inst-do' }, ...[...(props || !turns ? ['<b>Take the propellers off.</b> A wrong pin in the wiring can spin a motor.'] : []),
       ...(turns ? ['<b>Give the joints room to turn</b>, wheels off the ground. A wrong pin in the wiring can move them.'] : []),
-      '<b>Unplug the battery</b>, or take the ESCs\' 5 V wire off the board. Two supplies at once can push current into your computer.',
+      (props || batteryParts(cfg.comps).length ? '<b>Unplug the battery</b>, or take the ESCs\' 5 V wire off the board.' : '<b>No other 5 V into the board</b> while it\'s on USB.') + ' Two supplies at once can push current into your computer.',
       ...(mosfet ? ['<b>Keep the motors\' power off</b> until the wiring is sent. Wiring the board saved earlier can turn motors on a MOSFET or an H-bridge on.'] : []), cable].map(html => el('li', { html }))));
 }
 function espFirmwareStep(t) {
@@ -418,8 +421,9 @@ async function espSendWiring(motors, servos, msg) {
   const custom=Object.values(plan.sensors).some(s=>s.driver==='custom');
   if(custom && !INST.customFirmware) { instMsg(msg,'Custom C drivers require rebuilt firmware. Flash your custom .bin files first, then send these settings.','bad');return; }
   const lines=hardwareSettings(plan);
-  // (the board's answer, or why it can't; not its boot log, which a port opening restarts it into: "I (91) boot: 3 prog unknown …")
-  const answer = s => !INST_BOOT_LINE.test(s) && !INST_VERSION_LINE.test(s) && /^set |can't|expected|not a list|at most|unknown|GPIO|reserved|invalid|I2C|compass|sensor|servo_|esc_|firmware|no memory|tof=|^drives?\b|^enc|^can:|\bbus\b|outputs/.test(s);
+  // The board's answer, or why it can't: a report. What it says by itself is news, as an event or a line of text: it starts again as the
+  // port opens ("the runtime started: 0 outputs …", "I (91) boot: 3 prog unknown …").
+  const answer = (s, type) => type === LK.REPORT && !INST_BOOT_LINE.test(s) && !INST_VERSION_LINE.test(s) && /^set |can't|expected|not a list|at most|unknown|GPIO|reserved|invalid|I2C|compass|sensor|servo_|esc_|firmware|no memory|tof=|^drives?\b|^enc|^can:|\bbus\b|outputs/.test(s);
   for (const [i, l] of lines.entries()) {
     let r = await espSend(dfFrame(LK.SETTING, l), answer, 2000, msg, 'Sending ' + l);
     if (r === null && i === 0 && !/Couldn|Not conn/.test(msg.textContent)) r = await espSend(dfFrame(LK.SETTING, l), answer, 3000, msg, 'Sending ' + l + ' (again: it may still have been starting)');   // (just flashed or connected: it restarts)

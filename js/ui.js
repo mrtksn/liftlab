@@ -581,7 +581,7 @@ function simWaits() {   // [title, why, tone], or null
   if (droneOn()) return typeof droneWaits === 'function' ? droneWaits() : null;
   if (S.crashed) return null;
   if (typeof ARM !== 'undefined' && ARM.note && performance.now() < ARM.note.until) return ARM.note.w;   // (a press refused: drone-press.js)
-  if (!cargo.power) { const why = powerWhy(); return ['No power', why === 'the battery is off the drone' ? 'The battery is off the drone. Reset (R) to start again.' : why === 'no battery on the drone' ? 'No battery on the drone: add one (Airframe → Add a part → Battery).' : 'The battery isn\'t connected: connect it in Computers.', 'bad']; }
+  if (!cargo.power) { const why = powerWhy(); return ['No power', why[0].toUpperCase() + why.slice(1) + (why === 'no battery on the drone' ? ': add one (Airframe → Add a part → Battery).' : / off the drone$| is off$/.test(why) ? '. Reset (R) to start again.' : ': connect it in Computers.'), 'bad']; }
   if (!brt.ready) return !brt.err || /^starting/.test(brt.err) ? ['Starting up', 'Loading the flight program', ''] : ['Can\'t start', brt.err, 'bad'];
   const [state, why] = runtimeState() || ['Error', brt.err], at = act => vbHas(act) ? 'on the view or in Control' : 'in Control', its = role => rtLabel(rtPilotKnob(role).k);
   if (state === 'Ready') return ['Waiting for Run', vbHas('arm') && rtPilotKnob('arm') ? `Press ${its('arm')}, or Run in Control` : 'Press Run (Control, on the right) to enable simulated motor outputs', ''];
@@ -638,9 +638,10 @@ function updateLive() {
     const soc = Math.max(0, S.batt.soc ?? 1), b = battCfg();
     let other = null;   // the emptiest of the other packs, if there are any
     if (cargo.pmap) for (const [id, e] of cargo.pmap.srcs) { const st = S.packs && S.packs.get(id); if (id !== cargo.pmap.main && e.src.kind === 'battery' && st && (!other || st.soc < other.soc)) other = { name: e.src.name, soc: Math.max(0, st.soc) }; }
-    const low = Math.min(soc, other ? other.soc : 1);
-    setTile('tileBatt', `${Math.round(soc * 100)}%`, `${(S.battV || 0).toFixed(1)} V · ${b.cells}S` + (other ? ` · ${other.name} ${Math.round(other.soc * 100)}%` : ''), !cargo.power ? 'bad' : low < 0.25 ? 'bad' : low < 0.5 ? 'warn' : 'good', !cargo.power ? 'No power: ' + powerWhy() : 'Open Motors & power');
-    const f = $('#battFill'); if (f) f.setAttribute('width', (10.8 * clamp(cargo.power ? soc : 0, 0, 1)).toFixed(2));
+    const low = Math.min(soc, other ? other.soc : 1), from = cfg.comps.some(isBattery) ? null : extraSources(computers()).map(s => s.name || supplyType(s.kind).label);   // (no battery: a robot on a supply)
+    if (from) setTile('tileBatt', 'No battery', from.length ? 'On ' + from.join(', ') : 'Nothing powers it', cargo.power ? 'good' : 'bad', !cargo.power ? 'No power: ' + powerWhy() : 'Open Motors & power');
+    else setTile('tileBatt', `${Math.round(soc * 100)}%`, `${(S.battV || 0).toFixed(1)} V · ${b.cells}S` + (other ? ` · ${other.name} ${Math.round(other.soc * 100)}%` : ''), !cargo.power ? 'bad' : low < 0.25 ? 'bad' : low < 0.5 ? 'warn' : 'good', !cargo.power ? 'No power: ' + powerWhy() : 'Open Motors & power');
+    const f = $('#battFill'); if (f) f.setAttribute('width', (10.8 * clamp(cargo.power && !from ? soc : 0, 0, 1)).toFixed(2));
   }
   {   // its program
     const [state, why] = runtimeState() || ['None', 'this design has no flight program'];
@@ -940,8 +941,9 @@ function save() {
   if (typeof fleetSave === 'function') fleetSave();
 }
 // Brings a design saved by an older version up to date.
-function migrateComps(comps) {
-  if (!comps.some(c => c.type === 'sensor')) comps.push(...defaultSensors());   // saved before sensors existed
+// old: saved before boards had jobs, and maybe before there were sensors (a later one without any has none, as a robot may)
+function migrateComps(comps, old = false) {
+  if (old && !comps.some(c => c.type === 'sensor')) comps.push(...defaultSensors());
   comps = migrateTiltParts(comps);   // saved before servo joints existed
   for (const c of comps) if (c.type === 'motor' && !c.prop) withProp(c);
   for (const c of comps) {   // saved before the hidden hardware traits existed
@@ -978,7 +980,7 @@ function load() {
   if (!s) return false;
   if (s.terrain && TERRAINS[s.terrain.kind]) setTerrain(s.terrain.kind, s.terrain.seed);
   if (s.cfg && Array.isArray(s.cfg.comps) && s.cfg.comps.length) {
-    cfg.frame.mass = s.cfg.frame.mass; setFrameShape(s.cfg.frame); cfg.comps = migrateComps(s.cfg.comps); cfg.speeds = pilotSpeedsFix(s.cfg.speeds) || undefined;
+    cfg.frame.mass = s.cfg.frame.mass; setFrameShape(s.cfg.frame); cfg.comps = migrateComps(s.cfg.comps, !s.cfg.computers); cfg.speeds = pilotSpeedsFix(s.cfg.speeds) || undefined;
     if (s.cfg.computers) cfg.computers = fixComputers(s.cfg.computers);
     uid = Math.max(0, ...cfg.comps.map(c => c.id)) + 1;
     cfg.battery = { ...defaultBattery(s.cfg.battery?.type), ...(s.cfg.battery || {}) };

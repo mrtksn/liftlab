@@ -167,7 +167,7 @@ async function renameDesign(rec, name) {
 // Its airframe, battery and computers in the drone's place, as copies: nothing else hears of it (drone-gallery.js draws with it)
 function designInto(d) {
   cfg.frame.mass = +d.frame || 0.45; setFrameShape(d.frameShape);
-  cfg.comps = migrateComps(JSON.parse(JSON.stringify(d.comps)));
+  cfg.comps = migrateComps(JSON.parse(JSON.stringify(d.comps)), !d.computers);
   cfg.battery = { ...defaultBattery(d.battery?.type), ...(d.battery || {}) };
   if (d.computers) cfg.computers = fixComputers(d.computers);   // (a design saved before boards keeps the ones you have)
 }

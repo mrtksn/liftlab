@@ -78,6 +78,18 @@ const server = serve();
       delete a.mtype; delete b.mtype; migrateComps([a, b, m, c, ...defaultSensors()]); return [a.mode, b.mode, c.mode];
     });
     assert.deepStrictEqual(old, ['manual', 'auto', 'auto']);
+
+    // A robot on supplies, with no battery and no sensors: opened again it has none still, and its motor turns. A supply asked for too much says so
+    const bench = await page.evaluate(async () => {
+      loadPreset('blank'); running = false; const C = computers(), b = boardOf('core'), W = C.wiring ||= {}; cfg.comps.length = 0; const j = mkJoint('Motor', 0.05, 0, 0.03, { hingeAz: 90 }); cfg.comps.push(j); motorUse(j, 'gearmotor', W.parts ||= {}, cfg.comps);
+      W.sources = [{ id: 's1', kind: 'usb', name: 'The computer\'s USB', maxA: 0.5 }, { id: 's2', kind: 'bench', name: 'Motor supply', volts: 5, maxA: 2 }]; W.power = { ['board:' + b.id]: 's1', ['motor:' + j.id]: 's2' }; battCfg().avionicsW = 0; structural();
+      applyDesign(JSON.parse(designSnap())); afterLoad(); running = false; for (let i = 0; i < 200 && !brt.ready; i++) await new Promise(r => setTimeout(r, 20));
+      const fly = s => { for (const end = fleet.time + s; fleet.time < end;) fleetStep(100); }, id = joints()[0].id, sensors = cfg.comps.filter(c => c.type === 'sensor').length;
+      fly(0.4); runtimeCtl('run'); fly(0.2); brt.rt.knobs.motor = 60; fly(1.5); await new Promise(r => setTimeout(r, 500)); const rpm = (jst.get(id).rate || 0) * 30 / Math.PI, tile = $('#tileBatt').innerText;
+      battCfg().avionicsW = 8; doReset(); running = false; fly(0.6); return { sensors, rpm, tile, off: simWaits(), knobs: Object.keys(brt.rt ? brt.rt.knobs : {}) };
+    });
+    assert.strictEqual(bench.sensors, 0, 'opening it gave it sensors'); assert(bench.rpm > 30, 'its motor does not turn: ' + JSON.stringify(bench));
+    assert.match(bench.tile, /No battery\s+On The computer's USB, Motor supply/); assert.strictEqual(bench.off[0], 'No power'); assert.match(bench.off[1], /^The computer's USB shut off: asked for 1\.\d+ A, more than its 0\.5 A, so .* is off\. Reset/);
     assert.deepStrictEqual(errors, []);
     console.log('robot: ok');
   } finally { if (browser) await browser.close(); server.close(); }

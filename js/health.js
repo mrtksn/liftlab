@@ -63,7 +63,7 @@ function sourceStep(id, watts, dt) {
   st.I = watts / Math.max(1, st.V);
   const on = sourceRun(st, e, dt), says = powerSays(spec.T, st, spec);
   st.V += (on.volts - st.V) * Math.min(1, dt / 0.002);
-  if (says && says.off) { st.cut = true; st.V = 0; sourceOff(id, says.text); return; }
+  if (says && says.off) { st.cut = true; st.why = says.text; st.V = 0; sourceOff(id, says.text); return; }
   if (src.kind === 'battery') { st.soc = powerCharge(st.soc, on.drain, dt); if (st.V / spec.cells < spec.T.cell.flat) { st.flat = true; sourceOff(id, 'is flat'); return; } }
   if (says && says.word !== st.said) healthEvent(src.name + ': ' + says.text, says.tone);
   st.said = says ? says.word : '';
