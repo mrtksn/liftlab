@@ -201,7 +201,7 @@ static void sets_tidy(two_sets *T) {
 static two_sets DRV = TWO_SETS;
 static float drv_dev[RT_DEV_MAX]; static int drv_dev_n;   /* the devices' readings, s.dev's first floats (imu_mux) */
 static int drv_none_said;
-static const char *const DRV_ROLE[] = { "", "IMU", "barometer", "compass", "device" };
+static const char *const DRV_ROLE[] = { "", "IMU", "barometer", "compass", "device", "power monitor" };
 /* A program's sensor drivers (n bytes; 0: none), loaded before the program is. 0, or −1 and why. */
 static int drv_prepare(const uint8_t *p, uint32_t n, char *why, int whyn) {
   const int s = sets_slot(&DRV); const drv_set *D = sets_now(&DRV);
@@ -263,6 +263,14 @@ static void drv_devices(void) {
     at += sz;
   }
 }
+/* The power monitor whose driver is in code (pmon=1,…), as hw_pmon_poll reads the others: 1 when each channel's volts and amps
+ * came, 0 not now. (It says nothing when its chip doesn't answer: what it read last goes stale, pmon_get.) */
+static int pmon_code(float v[3], float a[3]) {
+  float o[DRV_OUT_MAX]; if (drv_read(DRV_POWER, o, DRV_OUT_MAX) != 1) return 0;
+  const drv_set *D = sets_now(&DRV); const int n = (D->f[drv_find(D, DRV_POWER, 0)].size - 1) / 2;
+  for (int k = 0; k < 3; k++) { const int on = k < n && HW.pmon_use[k]; v[k] = on ? o[1 + k] : 0; a[k] = on ? o[1 + n + k] : 0; }
+  return 1;
+}
 static void sensor_task(void *arg) {
   int period = 1000 / HW.rate_hz; if (period < 1) period = 1;
   if ((SENS.imu == 1 || SENS.imu == 3) && !gyro_offset()) gyro_offset_saved();
@@ -312,7 +320,7 @@ static void sensor_task(void *arg) {
       }
     }
     if (HW.pmon_chip) {                                /* the power monitor: a register a call, a full set every 50 ms */
-      float pv[3], pa[3]; const int64_t t = esp_timer_get_time(); const int r = hw_pmon_poll(t, pv, pa);
+      float pv[3], pa[3]; const int64_t t = esp_timer_get_time(); const int r = HW.pmon_chip == HW_PMON_CODE ? pmon_code(pv, pa) : hw_pmon_poll(t, pv, pa);
       if (r == 1) {
         portENTER_CRITICAL(&imu_mux);
         const int64_t dt = pm_us ? t - pm_us : 0;      /* the charge: amps over the time since the last set (not over a gap) */
@@ -334,6 +342,8 @@ static void sensor_task(void *arg) {
 static two_sets MOT = TWO_SETS;
 static float mot_dev[RT_DEV_MAX]; static int mot_dev_n;   /* what they say, s.dev's last floats (mot_mux) */
 static portMUX_TYPE mot_mux = portMUX_INITIALIZER_UNLOCKED;
+/* The floats of a set's motors in s.dev (more than a program reads: none is given) */
+static int mot_floats(const mot_set *M) { int k = 0; for (int i = 0; M && i < M->n; i++) k += mot_size(M, i); return k > RT_DEV_MAX ? 0 : k; }
 static int mot_wired(void) { int n = 0; for (int i = 0; i < HW_MAX_DRIVES; i++) n += HW.drive_kind[i] == HW_DRIVE_SERIAL || HW.drive_kind[i] == HW_DRIVE_CAN; return n; }
 /* A program's motor drivers (n bytes; 0: none), loaded before the program is. 0, or −1 and why. */
 static int mot_prepare(const uint8_t *p, uint32_t n, char *why, int whyn) {
@@ -356,10 +366,9 @@ static void mot_task(void *arg) {
   for (;;) {
     if (nap_on) { nap_mot = 1; while (nap_on) ulTaskNotifyTake(pdTRUE, portMAX_DELAY); nap_mot = 0; }
     if (sets_take(&MOT)) {
-      const mot_set *M = sets_now(&MOT); int k = 0;
-      for (int i = 0; M && i < M->n; i++) { at[i] = k; k += mot_size(M, i); }
-      if (k > RT_DEV_MAX) k = 0;                                    /* (no program reads more: none is given) */
-      portENTER_CRITICAL(&mot_mux); memset(mot_dev, 0, sizeof mot_dev); mot_dev_n = k; portEXIT_CRITICAL(&mot_mux);
+      const mot_set *M = sets_now(&MOT); const int n = mot_floats(M);
+      for (int i = 0, k = 0; M && i < M->n; i++) { at[i] = k; k += mot_size(M, i); }
+      portENTER_CRITICAL(&mot_mux); memset(mot_dev, 0, sizeof mot_dev); mot_dev_n = n; portEXIT_CRITICAL(&mot_mux);
       sets_taken(&MOT);
       char t[80]; if (M) { snprintf(t, sizeof t, "motors on a bus: %d, their drivers %lu bytes (with the program)", M->n, (unsigned long)M->len); post(t); } else post("motors on a bus: no drivers now");
     }
@@ -421,16 +430,20 @@ static void rt_task(void *arg) {
     S.have_baro = have_alt; S.baro = alt; S.baro_new = nb;
     if (HW.tof_addr && rng_us && t0 - rng_us < 300000 && rng != 0) { S.have_range = 1; S.range = rng; }
     S.vbatt = vbatt;
-    { /* s.dev: the devices' readings, the encoders' angle and speed, what the motors say; if they are what the program reads */
-      const int ne = hw_encoders(), want = rt_dev_floats(RT), moving = DRV.next != SETS_SAME || MOT.next != SETS_SAME; int k = 0;   /* (moving: its drivers are just being taken) */
+    { /* s.dev: the devices' readings, the encoders' angle and speed, what the motors say; if they are what the program reads.
+       * While a task has yet to take the program's drivers (the sensors' may be busy with the gyro's offset): their places, null */
+      const int ne = hw_encoders(), want = rt_dev_floats(RT), dnx = DRV.next, mnx = MOT.next; int k = 0, nd, nm;
       const float ed = (float)(t0 - enc_us) * 1e-6f; enc_us = t0;
       for (int i = 0; i < ne; i++) enc_track(&enc[i], hw_encoder_moved(i), ed);
-      portENTER_CRITICAL(&imu_mux); const int nd = drv_dev_n; if (nd <= RT_DEV_MAX) { memcpy(S.dev, drv_dev, (size_t)nd * sizeof(float)); k = nd; } portEXIT_CRITICAL(&imu_mux);
+      if (dnx != SETS_SAME) nd = dnx < 0 ? 0 : ((const drv_set *)DRV.set[dnx])->dev_floats;
+      else { portENTER_CRITICAL(&imu_mux); nd = drv_dev_n; if (nd <= RT_DEV_MAX) memcpy(S.dev, drv_dev, (size_t)nd * sizeof(float)); portEXIT_CRITICAL(&imu_mux); }
+      if (nd <= RT_DEV_MAX) k = nd;
       for (int i = 0; i < ne && k + 3 <= RT_DEV_MAX; i++) { const double per = 6.283185307179586 / HW.enc_counts[i]; S.dev[k++] = 1; S.dev[k++] = (float)((double)enc[i].count * per); S.dev[k++] = enc[i].v * (float)per; }
-      portENTER_CRITICAL(&mot_mux); const int nm = mot_dev_n; if (k + nm <= RT_DEV_MAX) memcpy(S.dev + k, mot_dev, (size_t)nm * sizeof(float)); portEXIT_CRITICAL(&mot_mux);
+      if (mnx != SETS_SAME) nm = mnx < 0 ? 0 : mot_floats(MOT.set[mnx]);
+      else { portENTER_CRITICAL(&mot_mux); nm = mot_dev_n; if (k + nm <= RT_DEV_MAX) memcpy(S.dev + k, mot_dev, (size_t)nm * sizeof(float)); portEXIT_CRITICAL(&mot_mux); }
       const int dn = nd + 3 * ne + nm;
-      if (dn && dn == want && !moving) S.n_dev = dn;
-      else if (want && !moving && dn != dev_mismatch) { dev_mismatch = dn; if (dn) post("s.dev reads null: the program's devices aren't those wired here (send it from the design again)"); }
+      if (dn && dn == want) S.n_dev = dn;
+      else if (want && dn != dev_mismatch) { dev_mismatch = dn; if (dn) post("s.dev reads null: the program's devices aren't those wired here (send it from the design again)"); }
       S.dev_own = DRV.ready >= -1 || MOT.ready >= -1;            /* (a program beside it comes with drivers of its own) */
     }
     if (S.imu_ok) rt_flow_gyro(&rt_gyro_history, S.t, S.gyro);
@@ -570,7 +583,9 @@ static void setting(const char *line) {
   }
   if (!strcmp(line, "power")) {                       /* the power monitor, a channel each */
     if (!HW.pmon_chip) { report("power: no power monitor (pmon=CHIP,ADDRESS,USE,SHUNT...)"); return; }
-    float v[3], a[3], m[3]; int fresh = pmon_get(v, a, m); int k2 = snprintf(s, sizeof s, "power: INA%d at 0x%02x%s", HW.pmon_chip, HW.pmon_addr, fresh ? "" : " not answering (wired? pmon address?)");
+    float v[3], a[3], m[3]; int fresh = pmon_get(v, a, m); char chip[24]; if (HW.pmon_chip == HW_PMON_CODE) snprintf(chip, sizeof chip, "driver in code"); else snprintf(chip, sizeof chip, "INA%d", HW.pmon_chip);
+    const drv_set *D = sets_now(&DRV); const int none = HW.pmon_chip == HW_PMON_CODE && (!D || drv_find(D, DRV_POWER, 0) < 0);
+    int k2 = snprintf(s, sizeof s, "power: %s at 0x%02x%s", chip, HW.pmon_addr, fresh ? "" : none ? " not read (its driver comes with the flight program: send one)" : " not answering (wired? pmon address?)");
     static const char *const what[] = { "", "motors' pack", "second pack", "other" };
     for (int k = 0; k < 3 && k2 < (int)sizeof s; k++) if (HW.pmon_use[k]) k2 += snprintf(s + k2, sizeof s - k2, "; channel %d (%s) %.2f V %.3f A %.0f mAh", k + 1, what[HW.pmon_use[k]], (double)v[k], (double)a[k], (double)m[k]);
     report(s); return;

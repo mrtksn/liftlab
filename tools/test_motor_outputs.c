@@ -234,6 +234,13 @@ int main(void){
     {hw_config b=c;assert(!hw_set(&b,"tof=82",e,sizeof e));for(unsigned i=0;i<sizeof badp/sizeof *badp;i++){hw_config b2=b;assert(hw_set(&b,badp[i],e,sizeof e));assert(!memcmp(&b,&b2,sizeof b));}}
     assert(hw_set(&c,"imu=1,69",e,sizeof e)&&strstr(e,"twice"));   /* the INA219 at 0x45 and an IMU there */
     assert(!hw_set(&c,"pmon=-1",e,sizeof e) && c.pmon_chip==0 && c.pmon_use[0]==0);
+    /* any other chip: its driver is in code (1), at any address no sensor is looked for at; always three channels */
+    assert(!hw_set(&c,"pmon=1,65,1,0.01,0,0.1,2,0.1",e,sizeof e) && c.pmon_chip==HW_PMON_CODE && c.pmon_addr==65 && c.pmon_use[0]==1 && c.pmon_use[1]==0 && c.pmon_use[2]==2);
+    hw_describe(&c,d,sizeof d);assert(strstr(d," pmon=1,65,1,0.01,0,0.1,2,0.1"));assert(!hw_set(&c,"pmon=1,8,3,0.1",e,sizeof e) && !hw_set(&c,"pmon=1,117,1,0.1",e,sizeof e) && c.pmon_use[2]==0);
+    hw_describe(&c,d,sizeof d);assert(strstr(d," pmon=1,117,1,0.1,0,0.1,0,0.1"));
+    const char *badc[]={"pmon=1,5,1,0.1","pmon=1,120,1,0.1","pmon=1,104,1,0.1","pmon=1,118,1,0.1","pmon=1,119,1,0.1","pmon=1,65,4,0.1","pmon=1,65,0,0.1","pmon=1,65,1,0.1,1,0.1","pmon=1,65,1,0","pmon=2,65,1,0.1"};
+    for(unsigned i=0;i<sizeof badc/sizeof *badc;i++){hw_config b=c;if(!hw_set(&c,badc[i],e,sizeof e)){printf("taken: %s\n",badc[i]);assert(0);}assert(!memcmp(&b,&c,sizeof c));}
+    {hw_config b=c;assert(!hw_set(&b,"imu=1,104",e,sizeof e)&&!hw_set(&b,"pmon=1,105,1,0.1",e,sizeof e)&&hw_set(&b,"pmon=1,104,1,0.1",e,sizeof e)&&strstr(e,"twice"));}   /* (the IMU's address is set: the other one is free) */
     assert(strstr(hw_i2c_name(0x40),"INA3221")&&strstr(hw_i2c_name(0x41),"INA"));
   }
   /* A fresh board drives nothing: no motor or servo pin until the wiring is sent. */

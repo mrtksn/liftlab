@@ -16,25 +16,29 @@ function batteryFields() {
   const b = battCfg(), T = battType(), val = key => key in T.params ? powerSetting(T, key, battCfg()) : battCfg()[key], view = [], core = n => { view.push(n); return n; };
   const num = (key, d, id = key) => { const f = numField('batt-' + id, d, () => val(key), v => { battCfg()[key] = d.int ? Math.round(v) : v; battEdited(); }); flightBatteryFieldRefs.push(f.refresh); return f.node; };
   const chk = (key, label, as = key) => { const id = 'batt-' + as, i = UI.input( { type: 'checkbox', id }); i.checked = !!val(key); i.addEventListener('change', () => { battCfg()[key] = i.checked; battEdited(); }); return el('label', { class: 'check', for: id }, i, label); };
+  const pick = (key, label, options, value, as = key) => UI.field({ label, control: UI.choice({ label, id: 'batt-' + as, options, value, onChange: v => { battCfg()[key] = v; battEdited(); } }) });
   // a setting of its type
   const own = f => {
     const key = f.path ? f.path[0] : f.id; if (f.check) return chk(key, f.check, f.id); if (!f.choices) return num(key, f, f.id);
-    return UI.field({ label: f.label, control: UI.choice({ label: f.label, id: 'batt-' + f.id, options: f.choices, value: val(key), onChange: v => { battCfg()[key] = v; battEdited(); } }) });
+    return pick(key, f.label, f.choices, val(key), f.id);
   };
   const sel = UI.select( { id: 'batt-failMode' });
   for (const [v, t] of [['cell', 'It loses a cell'], ['cut', 'It cuts out']]) { const o = el('option', { value: v, text: t }); if (b.failMode === v) o.selected = true; sel.append(o); }
   sel.addEventListener('change', () => { battCfg().failMode = sel.value; battEdited(); });
-  box.append(
+  // the plain gauge, while nothing on a board measures this pack (Voltage and current sensing, below)
+  const C = computers(), m = mainPack(C, cfg.comps), plain = sourceGauges(C, cfg.comps, m ? m.id : null).filter(g => g.T.bus === 'none' && g.reads[0].id === (m ? m.id : null)), gauges = Object.values(TYPES.power).filter(t => t.kind === 'monitor' && t.bus === 'none');
+  box.append(...[
     el('p', { class: 'dmeta', id: 'battSmall' }),
     ...T.fields.filter(f => f.core).map(f => core(own(f))),
     core(num('low', { label: 'Land below (under load; 0: never)', min: 0, max: +(0.95 * T.cell.full).toFixed(1), step: 0.05, u: 'V/cell', dp: 2 })),
     ...T.fields.filter(f => !f.core).map(own),
     num('escCut', { label: 'ESC low-voltage cutoff (0: off)', min: 0, max: 3.5, step: 0.05, u: 'V/cell', dp: 2 }),
-    chk('vsens', 'Voltage sensor (the flight controller corrects the throttle for sag)'), chk('isens', 'Current sensor'), chk('tsens', 'Temperature sensor'),
+    ...(plain.length ? [chk('vsens', 'Voltage sensor (the flight controller corrects the throttle for sag)'), chk('isens', 'Current sensor')] : []), plain.length && gauges.length > 1 ? pick('gauge', 'Gauge', gauges.map(t => [t.id, t.label]), b.gauge || 'gauge') : null,
+    ...Object.entries(T.sensors || {}).map(([id, s]) => chk(id, s.label)),
     chk('failHeat', 'Overheating damages it'),
     el('div', { class: 'field' }, el('label', { for: 'batt-failMode', text: 'When it fails' }), sel),
     el('p', { class: 'hint', text: 'Battery mass parts scale from their saved mass with capacity and cell count; editing a part’s mass selects manual weight. A design without a battery mass part uses an estimated thermal mass only. Pack current includes motors, ESC losses, avionics and servos; with a pack of its own for the boards (Computers → Power), the avionics and device draw comes from that pack instead. The battery heats through internal resistance; wear reduces capacity and increases resistance. Near empty its voltage drops. Low-voltage cutoff stops the motors after 1.5 s below the per-cell threshold; zero throttle resets it.' }),
-    flightBatteryFields(b));
+    flightBatteryFields(b)].filter(Boolean));
   // in view: its type's core settings and when to land; the rest under Detailed settings (ui-components.js MORE)
   for (const n of box.children) if (n.id !== 'battSmall' && !view.includes(n)) n.classList.add('more-f');
   queueMicrotask(renderBattSmall);
@@ -103,7 +107,7 @@ function renderHealth(force) {
   actuators().forEach(c => {
     const s = hs.get(c.id) || { T: ambient(), loss: 0 }, lim = c.tmaxC ?? 120, r = hread.m.get(c.id) || {}, own = says(c);
     const truth = s.prop ? ['prop broken', 'bad'] : s.dead ? ['stopped', 'bad'] : s.loss > 0.004 ? [`−${Math.round(s.loss * 100)}% thrust${s.cause === 'burned out' || s.T > lim ? ' (heat)' : ''}`, 'warn'] : own || ['working', ''];
-    const seen = truth === own ? [['sim', own[2]]] : r.T != null && (truth[1] || Math.abs(r.T - s.T) >= 3) ? [['sensor', `reads ${Math.round(r.T)}°`]] : [];   // (worth a line only when it's off the truth, or the part's in trouble)
+    const seen = truth === own ? [['sim', own[2]]] : r.temp != null && (truth[1] || Math.abs(r.temp - s.T) >= 3) ? [['sensor', `reads ${Math.round(r.temp)}°`]] : [];   // (worth a line only when it's off the truth, or the part's in trouble)
     put(c.id, (s.T - ambient()) / Math.max(10, lim - ambient()), `${Math.round(s.T)}°`, truth[0], truth[1], seen);
   });
   joints().forEach(j => {
@@ -113,7 +117,7 @@ function renderHealth(force) {
   {
     const b = battCfg(), r = hread.b, soc = S.batt && S.batt.soc != null ? S.batt.soc : 1;
     const truth = hb.cut ? ['cut out', 'bad'] : hb.cellsLost ? [`${hb.cellsLost} cell${hb.cellsLost > 1 ? 's' : ''} lost`, 'bad'] : hb.fade > 0.005 ? [`worn ${Math.round(hb.fade * 100)}%`, 'warn'] : ['working', ''];
-    const seen = [r.V != null ? `${r.V.toFixed(1)} V` : 'no voltage sensor', r.I != null ? `${r.I.toFixed(0)} A` : '', r.T != null ? `${Math.round(r.T)}°` : ''].filter(Boolean).join(' · ');
+    const seen = [r.V != null ? `${r.V.toFixed(1)} V` : 'no voltage sensor', r.I != null ? `${r.I.toFixed(0)} A` : '', r.temp != null ? `${Math.round(r.temp)}°` : ''].filter(Boolean).join(' · ');
     put('batt', (hb.T - ambient()) / Math.max(10, b.tmaxC - ambient()), `${Math.round(hb.T)}°`, truth[0], truth[1],
       [['sim', `${Math.round(Math.max(0, soc) * 100)}%`], ['sensor', seen]]);
   }

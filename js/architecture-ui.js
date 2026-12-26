@@ -122,8 +122,9 @@ function archRest(C) { const rest = archParts(C).filter(p => !p.on); return rest
 function archPartDetail(box, v, C, go) {
   const s = v.kind === 'power' ? sourceOf(v.id) : null, c = s ? s.part : compById(v.id), sensor = c?.type === 'sensor', T = sensor && sensorTypeOf(c), name = s ? s.name : sensor ? c.name : cameraModuleName(C, c), at = sensor && hardwareOwner(C, c), set = sensor && C.wiring?.parts?.[c.id];
   const settings = go('Its settings…', () => { UI_PANELS.select('form'); compFocus(s ? { kind: 'power', id: v.id } : { kind: sensor ? 'device' : 'part', id: c.id }); });
+  const read = s && sourceReadBy(C, cfg.comps, v.id);
   put(box, el('h3', { class: 'arch-title', text: name }), sensor && !at && el('p', { class: 'dissue ui-notice bad', text: 'No computer reads it.' }), s && !sourceOn(C, s) && el('p', { class: 'dissue ui-notice', text: 'It isn\'t connected: its settings say what it powers.' }),
-    dfacts(sensor && ['Kind', T?.label || c.kind], s && ['Kind', sourceLabel(C, s, cfg.comps)], c && ['Mass', gramsOf(c)], !sensor && c?.deviceW > 0 && ['Draws', c.deviceW + ' W']));
+    dfacts(sensor && ['Kind', T?.label || c.kind], s && ['Kind', sourceLabel(C, s, cfg.comps)], c && ['Mass', gramsOf(c)], !sensor && c?.deviceW > 0 && ['Draws', c.deviceW + ' W'], read && ['Read by', read]));
   if (sensor) {
     const auto = !set || !Object.hasOwn(set, 'board'), task = TASKS[T?.board || 'core'].short, list = el('div', { class: 'choice-list arch-places', role: 'group', 'aria-label': 'Wired to' });
     const place = (to, title, text, on) => list.append(UI.button({ class: 'choice ui-option', 'data-part-to': to, 'data-focus-key': 'arch-part-to-' + to, 'aria-pressed': String(on), onclick: () => { if (!on) { partToBoard(c, to); archDraw(); } } }, el('b', { text: title }), el('span', { text })));

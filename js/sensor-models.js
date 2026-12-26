@@ -121,7 +121,7 @@ function probeValue(name, c, X, rt, dt, all = 1) {
 // rt.modelErr says why).
 function sensorModelSample(c, T, rt, dt, X) {
   const m = simModel(T), t = m.t;
-  if (m.error) { rt.modelErr = m.error; return null; }
+  if (m.error) { deviceFails(rt, 'modelErr', 'Sensor model', c.name, m.error); return null; }
   if (rt.modelKey !== m.key) { rt.modelKey = m.key; rt.arena = rnArena(m.P); }   // (a new model: fresh memory)
   const p = { t: S.t }, effects = envr.sensorEffects ? 1 : 0;
   if (m.noise) p.noise = Array.from({ length: SENSOR_NOISE_N }, () => randn());
@@ -130,7 +130,7 @@ function sensorModelSample(c, T, rt, dt, X) {
   const fl = typeFields(t); if (fl.length) p.field = Object.fromEntries(fl.map(f => [f, worldFieldAt(f, X.ps)]));
   const A = rt.arena, f = m.f;
   rnWrite(A, f.args[1].addr, f.args[1].t, p); m.keys.forEach((k, i) => { A[f.args[2].addr + i] = partParam(c, t, k); }); A[f.args[3].addr] = dt;
-  try { rnRun(m.P, A, 'model'); } catch (e) { rt.modelErr = e.message; rt.arena = rnArena(m.P); return null; }   // (a trap: its memory starts again)
+  try { rnRun(m.P, A, 'model'); } catch (e) { deviceFails(rt, 'modelErr', 'Sensor model', c.name, e.message); rt.arena = rnArena(m.P); return null; }   // (a trap: its memory starts again)
   rt.modelErr = '';
   const out = rnRead(A, f.ret.addr, f.ret.t);
   if (out == null) return null;
@@ -194,9 +194,10 @@ function sensorReadoutFill(n) {
   const units = Object.fromEntries(Object.entries(t.outputs || {}).map(([k, o]) => [k, (o && o.unit) || '']));
   const L = rt && rt.latest, o = L == null ? null : typeof L === 'object' && !Array.isArray(L) ? L : { [typeOutputs(t)[0][0]]: L };
   const text = m.error ? 'Model: ' + m.error : rt && rt.modelErr ? 'Model stopped: ' + rt.modelErr
+    : rt && rt.drv && (rt.drvErr || rt.chipErr) ? (rt.drvErr ? 'Driver stopped: ' + rt.drvErr : 'Its chip in the simulator stopped: ' + rt.chipErr)
     : miss.length ? 'The map has no ' + miss.join(', ') + ' field (Map editor → Environment → Fields): it reads 0'
     : o ? Object.entries(o).map(([k, v]) => k + ' ' + fmt(v) + (units[k] ? ' ' + units[k] : '')).join(' · ') : 'no reading yet';
-  n.classList.toggle('bad', !!(m.error || (rt && rt.modelErr)));
+  n.classList.toggle('bad', !!(m.error || (rt && (rt.modelErr || (rt.drv && (rt.drvErr || rt.chipErr))))));
   if (n.textContent !== text) n.textContent = text;
 }
 if (typeof setInterval === 'function' && typeof document !== 'undefined') setInterval(() => { for (const n of document.querySelectorAll('.sensor-read[data-sensor]')) sensorReadoutFill(n); }, 250);

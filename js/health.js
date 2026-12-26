@@ -7,8 +7,8 @@
 // (magnets lose strength, a battery loses capacity and gains resistance) and further past it, it fails the
 // way its card says. Anything can also be broken on demand.
 //
-// What the drone can know about it: optional sensors (winding and battery temperature, battery voltage and
-// current, ESC telemetry with rpm and current), each with its own rate, noise and delay.
+// What the drone can know about it: the sensors its motors and its pack have in them (temperature, ESC telemetry), and what
+// reads its sources' volts and amps, each as its definition says (motor-models.js, power-models.js).
 //
 /* ───────────────────────── the real drone ───────────────────────── */
 let hs = new Map();   // id -> { T, loss, dead, jam, limp, cause, failT }, for motors and servos
@@ -135,29 +135,62 @@ function jointFault(j, st) {
 }
 
 /* ───────────────────────── sensors ───────────────────────── */
-// What the drone's electronics report: each with its rate, noise and delay. A temperature sensor sits on
-// the stator or the pack, so it trails the true temperature.
-let hread = { m: new Map(), b: {}, next: {} };
+// What the drone's electronics say. m: of each motor, by its id, what its sensors give; b: of the motors' pack (V, I, and what its
+// own sensors give); src: of each source that is read, by its id (volts, amps); g: what reads them, as it stands (of: the list;
+// plain: whether the plain gauge reads the motors' pack's volts, amps)
+const hreadNew = () => ({ m: new Map(), b: {}, src: new Map(), g: [], of: null, plain: {} });
+let hread = hreadNew();
 // Their own noise, seeded apart from the flight sensors', so fitting health sensors doesn't change the rest.
 let hSeed = 0x9e3779b9;
 function hrandn() {
   const u = () => { hSeed = (hSeed + 0x6D2B79F5) | 0; let t = Math.imul(hSeed ^ (hSeed >>> 15), 1 | hSeed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   return Math.sqrt(-2 * Math.log(u() + 1e-12)) * Math.cos(2 * Math.PI * u());
 }
-function readTick(key, rate) { const n = hread.next[key] ?? 0; if (S.t + 1e-9 < n) return false; hread.next[key] = n + 1 / rate; return true; }
-function sampleHealth(dt) {
-  for (const c of actuators()) {
-    const s = hsOf(c), st = act.get(c.id), r = hread.m.get(c.id) || {}; hread.m.set(c.id, r);
-    r.lagT = (r.lagT ?? s.T) + (s.T - (r.lagT ?? s.T)) * Math.min(1, dt / 1.5);
-    if (c.tsens && readTick('t' + c.id, 10)) r.T = r.lagT + 0.3 * hrandn();
-    if (!c.tsens) r.T = null;
-    if (c.telem && st && readTick('e' + c.id, 50)) { r.rpm = (st.Omega || 0) * 60 / (2 * Math.PI) * (1 + 0.005 * hrandn()); r.I = (st.i || 0) + 0.1 * hrandn(); r.at = S.t; }
-    if (!c.telem) { r.rpm = null; r.I = null; }
+// Does it read now? st.at: when it does next
+function readDue(st, rate) { if (S.t + 1e-9 < st.at) return false; st.at += 1 / rate; if (st.at < S.t) st.at = S.t + 1 / rate; return true; }
+// The sensors a part's type builds in, those the part is fitted with (own[id]): what they give, into r. x: what they sense; set: the
+// part's settings (senseRun)
+function senseOwn(r, T, own, name, x, set) {
+  for (const id in T.sensors) {
+    const s = T.sensors[id], fit = r.fit || (r.fit = {}); let st = fit[id];
+    if (!own[id]) { if (st) { fit[id] = null; for (const k of s.gives) r[k] = null; } continue; }
+    if (!st) st = fit[id] = { at: 0 };
+    if (!readDue(st, s.rate)) continue;
+    const out = senseRun(st, T, s, name, x, own, set, 1 / s.rate); for (const k of s.gives) r[k] = out ? out[k] : null;
   }
-  const b = battCfg(), r = hread.b;
-  r.lagT = (r.lagT ?? hb.T) + (hb.T - (r.lagT ?? hb.T)) * Math.min(1, dt / 5);
-  if (readTick('bv', 50)) { r.V = b.vsens ? S.battV + 0.02 * hrandn() : null; r.I = b.isens ? (S.battI || 0) + 0.2 * hrandn() : null; }
-  if (readTick('bt', 2)) r.T = b.tsens ? r.lagT + 0.3 * hrandn() : null;
+}
+const NO_GAUGES = [], senseNow = { temp: 0, speed: 0, amps: 0 }, packNow = { temp: 0 }, packSet = (b, k, T) => powerSetting(T, k, b);
+// A gauge's turn (g: hardware.js sourceGauges; st: its state): what its channels say, in st.volts and st.amps; false: nothing
+function gaugeTurn(g, st, main) {
+  const n = g.T.channels, now = st.now || (st.now = { volts: new Array(n).fill(0), amps: new Array(n).fill(0) }), ch = st.ch || (st.ch = []); let ok = true;
+  for (const r of g.reads) {
+    const own = r.id === main, out = monitorRun(ch[r.k] || (ch[r.k] = {}), g.T, g.name, r.set, own ? S.battV : sourceV(r.id), (own ? S.battI : (S.packs.get(r.id) || {}).I) || 0, 1 / g.rate);
+    if (out) { now.volts[r.k] = out.volts ?? 0; now.amps[r.k] = out.amps ?? 0; } else ok = false;
+  }
+  if (!g.drv) { st.volts = now.volts; st.amps = now.amps; return ok; }
+  st.drv = g.drv;
+  const o = driverRun(st, !ok ? null : n > 1 ? now : { volts: now.volts[0], amps: now.amps[0] });
+  if (o) { st.said = S.t; st.volts = [].concat(o.volts); st.amps = [].concat(o.amps); }
+  return !!st.volts && S.t - st.said < 0.5;   // (between its readings, the last one: for half a second, as on the drone)
+}
+function sampleHealth() {
+  for (const c of actuators()) {
+    const T = motorTypeOf(c), st = act.get(c.id); let r = hread.m.get(c.id); if (!r) hread.m.set(c.id, r = {});
+    senseNow.temp = hsOf(c).T; senseNow.speed = st && st.Omega || 0; senseNow.amps = st && st.i || 0; senseOwn(r, T, c, c.name, senseNow, motorSetting);
+  }
+  const m = cargo.pmap, L = (m && m.gauges) || NO_GAUGES, main = m ? m.main : null, b = battCfg(), B = hread.b;
+  if (hread.of !== L) {   // (read another way now)
+    hread.of = L; hread.g = L.map(() => ({ at: 0 })); hread.src = new Map([[main, {}]]);
+    hread.plain = Object.fromEntries(MONITOR_MEASURES.map(k => [k, L.some(g => g.T.bus === 'none' && g.reads.some(r => r.id === main && r.says.includes(k)))]));
+  }
+  for (let i = 0; i < L.length; i++) {
+    const g = L[i], st = hread.g[i]; if (!readDue(st, g.rate)) continue;
+    const ok = gaugeTurn(g, st, main);
+    for (const r of g.reads) { let to = hread.src.get(r.id); if (!to) hread.src.set(r.id, to = {}); for (const k of r.says) to[k] = ok ? st[k][r.k] : null; }
+  }
+  const seen = hread.src.get(main);
+  B.V = hread.plain.volts && !b.vsens ? null : seen.volts ?? null; B.I = hread.plain.amps && !b.isens ? null : seen.amps ?? null;
+  packNow.temp = hb.T; senseOwn(B, battType(), b, 'Battery', packNow, packSet);
 }
 
 /* ───────────────────────── what happened ───────────────────────── */
@@ -168,9 +201,9 @@ function healthEvent(msg, tone = 'info') {
   if (sup.log.length > 12) sup.log.pop();
   globalThis.liftlabConsole?.write(tone === 'bad' ? 'error' : tone === 'warn' ? 'warning' : 'info', 'Simulator health', msg);
 }
-function healthStep(dt) { sampleHealth(dt); }
+function healthStep() { sampleHealth(); }
 function resetHealth() {
   hs.clear(); Object.assign(hb, { T: ambient(), fade: 0, cellsLost: 0, cut: false, cause: '', failT: null, P: 0 });
-  hread.m.clear(); hread.b = {}; hread.next = {}; hSeed = seedHash(worldSeeds.noise, 'health') | 0;
+  hread = hreadNew(); hSeed = seedHash(worldSeeds.noise, 'health') | 0;
   sup.log = [];
 }

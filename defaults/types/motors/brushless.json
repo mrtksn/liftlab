@@ -232,6 +232,25 @@
   }
  ],
  "model": "// A brushless motor and its speed controller (ESC). The controller starts once it has had a second of low pulses; then the\n// pulse is the share of its supply it puts across the windings. When its pack stays too low it lets go, until the throttle\n// has come down again. On a rotor whose blades change their pitch it holds one speed instead, and the throttle is the pitch.\n// KV says what voltage the turning motor makes itself (so its torque per amp too), the resistance what the windings lose;\n// both change with heat.\nfunction model(st, p, params, dt) {\n  const warm = p.temp - 25, r = params.resistance * (1 + 0.0039 * warm), ke = 9.5492966 / params.kv * Math.max(0.5, 1 - 0.0012 * warm);\n  if (st.low == null) { st.low = 0; st.weak = 0; st.cut = 0; st.pitch = 0; st.hold = 0; }\n  const on = p.volts > 0.5, asked = p.cmd > params.min;\n  if (!on || p.cmd < 500) st.low = 0;\n  else if (p.cmd <= params.min + 25) st.low = Math.min(params.armTime, st.low + dt);\n  const ready = st.low >= params.armTime, u = ready && asked ? Math.min(1, (p.cmd - params.min) / (params.max - params.min)) : 0;\n  if (u <= 0) { st.weak = 0; st.cut = 0; }\n  else { st.weak = p.volts < params.cutoff ? st.weak + dt : 0; if (st.weak > 1.5) st.cut = 1; }\n  const holds = params.governed > 0, state = st.cut ? 2 : asked && !ready ? 1 : 0;\n  if (holds) st.pitch = st.pitch + (u - st.pitch) * Math.min(1, dt / 0.03);\n  if (!on || st.cut || holds && u <= 0)\n    return { torque: 0, watts: on ? params.idleW : 0, amps: 0, heat: 0, damp: 0, friction: params.friction, drive: 0, pitch: st.pitch, state: state };\n  let duty = u;\n  if (holds) {\n    const slow = (params.governed - p.speed) / params.governed, load = params.rotorTorque * (0.3 + 0.7 * Math.pow(st.pitch, 1.5));\n    st.hold = clamp(st.hold + 4 * slow * dt, -0.3, 0.3);\n    duty = clamp((ke * params.governed + r * load / ke) / Math.max(1, p.volts) + 3 * slow + st.hold, 0, 1);\n  }\n  const amps = clamp((duty * p.volts - (duty > 0 ? params.brushDrop : 0) - ke * p.speed) / r, -0.5 * params.currentLimit, params.currentLimit);\n  return { torque: ke * amps, watts: Math.max(0, duty * p.volts * amps) / params.escEfficiency + params.idleW, amps: amps, heat: amps * amps * r,\n    damp: ke * ke / r, friction: params.friction, drive: u, pitch: st.pitch, state: state };\n}\n",
+ "sensors": {
+  "tsens": {
+   "label": "Temperature sensor on the motor",
+   "rate": 10,
+   "gives": [
+    "temp"
+   ],
+   "model": "function model(st, p, params, dt) {\n  // It sits on the stator: it trails the heat inside by about 1.5 s\n  if (st.temp == null) st.temp = p.temp;\n  st.temp += (p.temp - st.temp) * clamp(dt / 1.5, 0, 1);\n  return { temp: st.temp + 0.3 * randn() };\n}\n"
+  },
+  "telem": {
+   "label": "ESC telemetry (reports rpm and current)",
+   "rate": 50,
+   "gives": [
+    "rpm",
+    "amps"
+   ],
+   "model": "function model(st, p, params, dt) {\n  // The ESC counts the turns by its own switching, and measures its current through its transistors\n  const rpm = p.speed * 30 / Math.PI * (1 + 0.005 * randn());\n  return { rpm: rpm, amps: p.amps + 0.1 * randn() };\n}\n"
+  }
+ },
  "states": {
   "1": {
    "word": "waits",

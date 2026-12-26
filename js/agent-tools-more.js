@@ -17,14 +17,14 @@ Object.assign(AGENT_TOOLS, {
       const motors = actuators().map(c => {
         const s = hs.get(c.id) || {}, r = hread.m.get(c.id) || {};
         return { id: c.id, name: c.name, state: s.prop ? 'prop broken' : s.dead ? 'stopped' : s.loss > 0.004 ? `lost ${Math.round(s.loss * 100)}% thrust` : (motorSays(c) || {}).text || 'working', cause: s.cause || undefined,
-          temp_C: rnd(s.T, 1), limit_C: c.tmaxC ?? 120, health_pct: c.health, sensor_temp_C: rnd(r.T, 1), esc_current_A: rnd(r.I, 1) };
+          temp_C: rnd(s.T, 1), limit_C: c.tmaxC ?? 120, health_pct: c.health, sensor_temp_C: rnd(r.temp, 1), esc_current_A: rnd(r.amps, 1) };
       });
       const turning = joints().map(j => { const s = hs.get(j.id) || {}, st = jst.get(j.id) || {};
         return { id: j.id, name: j.name, state: s.limp ? 'limp' : s.jam != null ? 'jammed' : (motorSays(j) || {}).text || 'working', angle_deg: rnd((st.th || 0) * R2D, 1) }; });
       return {
         motors, joints: turning,
         battery: { state: hb.cut ? 'cut out' : hb.cellsLost ? `${hb.cellsLost} cells lost` : hb.fade > 0.005 ? `worn ${Math.round(hb.fade * 100)}%` : 'working', charge_pct: Math.round(100 * Math.max(0, S.batt.soc ?? 1)), volts: rnd(S.battV, 2), temp_C: rnd(hb.T, 1), limit_C: b.tmaxC, cells: b.cells,
-          sensors: { volts: rnd(hread.b.V, 2), amps: rnd(hread.b.I, 1), temp_C: rnd(hread.b.T, 1) } },
+          sensors: { volts: rnd(hread.b.V, 2), amps: rnd(hread.b.I, 1), temp_C: rnd(hread.b.temp, 1) } },
         events: (sup.log || []).slice(0, 10).map(l => `${rnd(l.t, 1)} s: ${l.msg}`) };
     } },
   get_actuators: { desc: 'What each motor and joint is doing now: a motor\'s commanded and real thrust [N], throttle, prop speed [rad/s], current [A], and whether it is at its limit; what a joint\'s motor is sent, its real angle [deg], speed [rpm] and torque.',

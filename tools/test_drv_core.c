@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
     }
   }
   fclose(f);
-  assert(images == 2 && calls > 200 && readings > 150 && left == 0);
+  assert(images == 3 && calls > 300 && readings > 170 && left == 0);
   printf("Drivers on the firmware's core: %d calls, %d readings, the same transfers and readings as in the simulator passed.\n", calls, readings);
 
   /* due: the IMU every sample; a sensor every period (half a ms early is in time); a driver restarts with its memory cleared */

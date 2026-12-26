@@ -52,7 +52,7 @@ function typeListView() {
     const src = typeSource(k, id), what = TLIB_KINDS[k];
     const about = k === 'motors' || k === 'power' ? typeAbout(k, t) : k === 'sensors' ? (SENSOR_QUANTITY_LABEL[t.kind] || t.kind) + ' · ' + gramsOf({ mass: t.mass })
       : (t.mcu ? (t.firmware && t.firmware.chipName !== t.label ? t.firmware.chipName + ' firmware' : 'microcontroller') : t.groundOnly ? 'ground computer' : 'Linux computer') + (t.loopHz && t.mcu ? ' · ' + t.loopHz + ' Hz' : '');
-    if (adding) return what === 'board' && t.groundOnly ? null : row(k + ':' + id, t.label, about, src, null, addBtn(what + ':' + id, t.label, what === 'board' && full));
+    if (adding) return what === 'board' && t.groundOnly || t.kind === 'monitor' && !(t.bus === 'i2c' && monitorHost()) ? null : row(k + ':' + id, t.label, about, src, null, addBtn(what + ':' + id, t.label, what === 'board' && full));
     return row(k + ':' + id, t.label, about, src, () => typeOpen(k, id, t),
       src !== 'builtin' ? UI.button({ class: 'btn sm', 'data-tlib-dup': id, title: 'A copy of it, to change apart', onclick: () => typeEdit(k, t, true) }, 'Duplicate') : null,
       src === 'design' ? UI.button({ class: 'btn sm', 'data-tlib-keep': id, title: 'Keep it in your library, for other designs', onclick: () => { typeLibrarySave(k, t); typeLibraryRender(); } }, 'Save to library') : null,
@@ -177,7 +177,7 @@ function typeEditorView() {
     catch (e) { TLIB.json = json.value; TLIB.jsonErr = 'JSON: ' + e.message; }
     typeRedraw();
   });
-  return [el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'typeLibTitle', text: TLIB.base ? TLIB.base + ': your own copy' : (TLIB.isNew ? 'New ' : 'Edit ') + TLIB_NEW[k][0] + ' type' }),
+  return [el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'typeLibTitle', text: TLIB.base ? TLIB.base + ': your own copy' : (TLIB.isNew ? 'New ' : 'Edit ') + (t.kind === 'monitor' ? 'power monitor' : TLIB_NEW[k][0]) + ' type' }),
       el('div', { class: 'hrow' }, UI.button({ class: 'btn', id: 'typeCancel', onclick: () => { TLIB.draft = null; if (TLIB.from) $('#typeLibDlg').close(); else typeLibraryRender(); } }, 'Cancel'), save)),
     errs.length ? el('div', { class: 'dissues', role: 'status' }, ...errs.map(m => el('p', { class: 'dissue ui-notice bad', text: m }))) : null,
     el('p', { class: 'hint', text: 'id ' + t.id + (TLIB.base ? ' · the built-in ' + TLIB.base + ' stays as it is' : TLIB.isNew ? '' : ' · parts using it follow your changes; their own values stay') }),
@@ -247,10 +247,10 @@ function sensorModelForm(t) {
   out.push(code, el('p', { class: 'hint mono', text: io }), el('p', { class: 'hint', text: 'model(st, p, params, dt) runs at its sample rate. null, or an output that isn\'t a number: no reading that time.' }));
   return out;
 }
-// A starting driver in code for a device's outputs, and the chip it reads in the simulator: each number two bytes, signed,
+// A starting driver in code for a device's or a power monitor's outputs, and the chip it reads in the simulator: each number two bytes, signed,
 // in hundredths, from register 0 up.
 function driverStarter(t) {
-  const outs = typeOutputs(t), reads = [], enc = []; let at = 0;
+  const outs = codeOutputs(t), reads = [], enc = []; let at = 0;
   for (const [k, n] of outs) {
     const one = () => { const i = at; at += 2; return i; };
     if (n > 1) { const ix = Array.from({ length: n }, one); reads.push(k + ': [' + ix.map(i => `s16(b[${i}], b[${i + 1}]) / 100`).join(', ') + ']'); ix.forEach((i, j) => enc.push(`v.${k}[${j}]`)); }
@@ -278,21 +278,22 @@ function chip(st, v, params, x) {
 `;
   return { code, chip };
 }
-// A sensor type's drivers: those in code (rn: sensor-drivers.js), each with the chip the simulator gives it; the others by name.
+// A sensor's or a power monitor's drivers: those in code (rn: sensor-drivers.js), each with the chip the simulator gives it; the others by name.
 function sensorDriversForm(t) {
-  const ds = Object.entries(t.drivers || {}), set = fn => typeSet(d => { d.drivers = d.drivers || {}; fn(d.drivers); });
+  const ds = Object.entries(t.drivers || {}), set = fn => typeSet(d => { d.drivers = d.drivers || {}; fn(d.drivers); }), numbered = ([k, n]) => n > 1 ? k + '[' + n + ']' : k;
   const out = ds.map(([id, d]) => {
     if (typeof d.code !== 'string') return el('p', { class: 'hint', text: d.label || id });
     const lab = UI.input({ type: 'text', id: 'tlib-drv-label-' + id, value: d.label || '', maxlength: '40', 'aria-label': 'Driver ' + id + ' name' });
     lab.addEventListener('change', () => set(D => { D[id].label = lab.value.trim() || id; }));
-    const ad = UI.input({ type: 'text', id: 'tlib-drv-addr-' + id, value: (d.addresses || []).map(a => '0x' + a.toString(16)).join(', '), 'aria-label': (d.label || id) + ' I²C addresses', spellcheck: 'false' });
-    ad.addEventListener('change', () => { const v = ad.value.split(/[\s,]+/).filter(Boolean).map(x => Number(x)); if (v.length && v.every(Number.isInteger)) set(D => { D[id].addresses = v; }); else { ad.setCustomValidity('Addresses like 0x38, 0x39'); ad.reportValidity(); } });
+    const ad = UI.input({ type: 'text', id: 'tlib-drv-addr-' + id, value: addressText(d.addresses), 'aria-label': (d.label || id) + ' I²C addresses', spellcheck: 'false' });
+    ad.addEventListener('change', () => { const v = addressParse(ad.value); if (v) set(D => { D[id].addresses = v; }); else { ad.setCustomValidity('Addresses like 0x38, 0x40–0x43'); ad.reportValidity(); } });
     const area = (key, label) => { const a = UI.textarea({ class: 'code', id: 'tlib-drv-' + key + '-' + id, rows: 10, spellcheck: 'false', 'aria-label': (d.label || id) + ' ' + label }); a.value = d[key] || ''; a.addEventListener('change', () => set(D => { D[id][key] = a.value; })); return a; };
     return el('div', { class: 'tlib-driver' },
       el('div', { class: 'subgrid' }, UI.field({ label: 'Driver' }, lab), UI.field({ label: 'I²C addresses' }, ad),
+        t.kind === 'monitor' ? tNum('tlib-drv-rate-' + id, 'Runs', () => d.rate ?? t.params.rate, v => { d.rate = v; }, 1, 'times a second') : null,
         UI.button({ class: 'btn sm', 'aria-label': 'Remove ' + (d.label || id), text: '×', onclick: () => set(D => { delete D[id]; }) })),
       UI.details({ title: 'Code: driver(st, dt)', class: 'fold', open: !!TLIB['drvOpen' + id], onToggle: o => { TLIB['drvOpen' + id] = o; } }, area('code', 'driver code'),
-        el('p', { class: 'hint mono', text: 'i2cRead(addr, reg, n) · i2cWrite(addr, byte, …) · u16 s16 u24 s24 bits byteAt · params: ' + sensorTypeParams(t).join(', ') + ' · returns: ' + typeOutputs(t).map(([k, n]) => n > 1 ? k + '[' + n + ']' : k).join(', ') + ({ imu: ' rad/s, m/s²', baro: ' m', mag: ' µT' }[t.kind] || '') + ' or null' })),
+        el('p', { class: 'hint mono', text: 'i2cRead(addr, reg, n) · i2cWrite(addr, byte, …) · u16 s16 u24 s24 bits byteAt · params: ' + codeSets(t).map(numbered).join(', ') + ' · returns: ' + codeOutputs(t).map(numbered).join(', ') + ({ imu: ' rad/s, m/s²', baro: ' m', mag: ' µT' }[t.kind] || '') + ' or null' })),
       UI.details({ title: 'Simulated chip: chip(st, v, params, x)', class: 'fold', open: !!TLIB['chipOpen' + id], onToggle: o => { TLIB['chipOpen' + id] = o; } }, area('chip', 'simulated chip'),
         el('p', { class: 'hint mono', text: 'v: the model\'s reading or null · x: write, reg, n, bytes, t · returns the bytes read' })));
   });

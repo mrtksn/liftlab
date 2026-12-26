@@ -873,10 +873,12 @@ function rtUpload(img, drv, mot) {
   for (const [p, mark] of parts) { out.set(p, at); at += p.length; dv.setUint32(at, p.length, true); dv.setUint32(at + 4, mark, true); at += 8; }
   return out;
 }
-// Why the ESP32 can't take these drivers (its size: rtSizeFrom; null: it hasn't said), or ''
-function rtDriversWhy(drv, size) {
+// Why the ESP32 can't take these drivers (its size: rtSizeFrom; null: it hasn't said; power: a power monitor's is among them, which
+// a firmware from before the motors' drivers doesn't know), or ''
+function rtDriversWhy(drv, size, power = false) {
   if (!drv || !drv.length) return '';
   if (!size || !size.drivers) return 'the drone\'s sensors have drivers in code, and this ESP32\'s firmware is older: it takes none (flash the new firmware)';
+  if (power && !size.motors) return 'the power monitor\'s driver is in code, and this ESP32\'s firmware is older: it can\'t run it (flash the new firmware, or pick the monitor\'s other driver)';
   if (drv.length > size.drivers) return `the drivers in code are ${drv.length} bytes; this ESP32 takes ${size.drivers}`;
   return '';
 }
@@ -894,7 +896,7 @@ function rtMotorsWhy(mot, size, C) {
 function rtPacked(C, img, dv, mt, size, tryIt = false) {
   const bad = dv.errors[0] || mt.errors[0]; if (bad) return { up: null, why: bad.file + ': ' + bad.reason };
   const up = rtUpload(img, dv.img, mt.img);
-  return { up, why: (size || !tryIt ? rtTooBig(C, { bytes: up.length }, size) : '') || rtDriversWhy(dv.img, size) || rtMotorsWhy(mt.img, size, C) };
+  return { up, why: (size || !tryIt ? rtTooBig(C, { bytes: up.length }, size) : '') || rtDriversWhy(dv.img, size, dv.power) || rtMotorsWhy(mt.img, size, C) };
 }
 // The Pi's program on the step runner (js/rn-vm.js), with the runtime's checks (rt_core.c run): LiftLab's simulator
 // runs it so (the IDE's bench has its own, with breakpoints: js/fc-bench.js BenchRun). run(s floats, knobs, dt) →

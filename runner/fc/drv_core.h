@@ -1,10 +1,11 @@
 /*
- * The drone's drivers in code (docs/types.md "Drivers"): an rn image of its sensors' drivers, which comes with the
- * flight program (after its image in the same upload: drv_split) and runs on the sensor side, in memory of its own,
- * apart from the flight program's loop. Each driver is a function named for what it reads and how often:
- *   imu_p0, baro_p<ms>, mag_p<ms>, dev<k>_p<ms>    (st, dt) → its reading or null: { flag, its outputs… }
+ * The drone's drivers in code (docs/types.md "Drivers"): an rn image of its sensors' and its power monitor's drivers,
+ * which comes with the flight program (after its image in the same upload: drv_split) and runs on the sensor side, in
+ * memory of its own, apart from the flight program's loop. Each driver is a function named for what it reads and how often:
+ *   imu_p0, baro_p<ms>, mag_p<ms>, power_p<ms>, dev<k>_p<ms>    (st, dt) → its reading or null: { flag, its outputs… }
  * imu: gyro[3] rad/s, accel[3] m/s²; baro: alt m; mag: mag[3] µT; all in the chip's axes, before calibration (the
- * firmware's, as for its own drivers). dev<k>: the design's k-th device of its own (s.dev, in order); p0: it has no
+ * firmware's, as for its own drivers). power: volts[n], amps[n], n its channels (1 to 3; an unused one's are 0): pmon=1,…
+ * says what each watches. dev<k>: the design's k-th device of its own (s.dev, in order); p0: it has no
  * driver (its place in s.dev, null). p0 for the IMU: every sample.
  * Portable: no ESP-IDF, so a computer's test runs it as the ESP32 does.
  */
@@ -18,7 +19,7 @@
 #define DRV_ARENA_MAX 4096        /* [numbers] its memory */
 #define DRV_OUT_MAX 8             /* a reading: its flag and up to 7 numbers */
 #define DRV_MAGIC 0x31565244u     /* "DRV1": the drivers' mark in an upload (drv_split) */
-enum { DRV_IMU = 1, DRV_BARO, DRV_MAG, DRV_DEV };
+enum { DRV_IMU = 1, DRV_BARO, DRV_MAG, DRV_DEV, DRV_POWER };
 
 typedef struct {
   int16_t fi, role, k, size;      /* its function, what it reads (DRV_*), which device (dev), its reading's floats */

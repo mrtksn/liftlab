@@ -65,6 +65,8 @@ function buildPowerMap() {
   for (const c of comps.filter(c => c.type === 'mass' && !c.battery && c.deviceW > 0)) m.part.set(c.id, at('part:' + c.id));
   m.servos = at('servos'); m.core = core ? (m.board.get(core.id) || {}).src ?? null : m.main;
   if (m.main != null && !srcs.has(m.main)) srcs.set(m.main, { src: { id: main.id, kind: 'battery', name: main.name, part: main }, spec: sourceSpec(C, { kind: 'battery', part: main }, comps) });
+  m.gauges = sourceGauges(C, comps, m.main, battCfg().gauge);
+  for (const g of m.gauges) for (const { id } of g.reads) if (id != null && !srcs.has(id)) { const s = powerSources(C, comps).find(s => s.id === id); if (s) srcs.set(id, { src: s, spec: sourceSpec(C, s, comps) }); }   // (one that is read, with nothing on it)
   return m;
 }
 // A source that has run flat, been cut or shut off (an overloaded USB port): what's on it has no power.

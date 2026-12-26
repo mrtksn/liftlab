@@ -1,6 +1,7 @@
 /* The whole flight firmware (runner/fc/esp32/main) on a computer, from power-on to a robot that moves: LiftLab's own wiring
  * lines and uploads (tools/test_flight_fw.js) come over the link, and at its pins are a servo, a gear motor with an
- * encoder, two Feetech servos and two Damiao motors, written here from their makers' manuals.
+ * encoder, two Feetech servos and two Damiao motors, and on the sensors' bus an INA3221 whose driver is in code, written
+ * here from their makers' manuals.
  *
  * ESP-IDF is stood in for (tools/esp-stubs, below). The tasks are threads of which one runs at a time, on a clock that only
  * goes on when they all wait, so a run is the same every time. Each core runs its task of the highest priority; which core
@@ -49,6 +50,7 @@ typedef struct {
   uint8_t flash[64 * 1024]; hw_config nvs; int saved, erased;
   sts S[2]; damiao D[2]; int one_wire, shorted, late;   /* the board hears itself; the CAN bus shorted; [us] a servo's answer comes this late */
   double wheel, turned;            /* the gear motor's shaft [rad] when it was last looked at */
+  int ina_silent; uint16_t ina_set; uint32_t ina_reads;
   size_t before; int starts; int64_t took;
 } world;
 static world *W;
@@ -351,7 +353,14 @@ void hw_imu_uncal(const hw_imu *m, float acc[3], float gyro[3]) { memcpy(acc, m-
 int hw_imu_recover(hw_sensors *s, char *msg, int n) { (void)s; (void)msg; (void)n; return -1; }
 int hw_i2c_scan(char *out, int n) { snprintf(out, (size_t)n, "nothing"); return 0; }
 void hw_drivers(int (*read)(int, float *, int), void (*restart)(int)) { (void)read; (void)restart; }
-int hw_dev_xfer(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr) { (void)ctx; (void)addr; (void)reg; (void)wr; (void)nw; (void)rd; (void)nr; return -1; }
+/* The INA3221: the motors' pack on channel 1 (10 mΩ), the boards' on channel 3 (100 mΩ). Without power it forgets its setup. */
+int hw_dev_xfer(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr) {
+  static const double volts[3] = { 7.4, 0, 7.904 }, across[3] = { 2 * 0.01, 0, 0.3 * 0.1 };
+  (void)ctx; until(now + 120); if (addr != 0x41 || W->ina_silent) { W->ina_set = 0; return -1; }
+  if (nw) { CHECK(nw == 3 && wr[0] == 0, "%d bytes to its register %d", nw, wr[0]); W->ina_set = (uint16_t)(wr[1] << 8 | wr[2]); return 0; }
+  const int k = (reg - 1) / 2; CHECK(nr == 2 && reg >= 1 && reg <= 6 && W->ina_set >> (14 - k) & 1, "%d bytes of its register %d, set up as %04x", nr, reg, W->ina_set);
+  const int16_t w = (int16_t)(8 * lround(reg % 2 ? across[k] / 40e-6 : volts[k] / 8e-3)); rd[0] = (uint8_t)((uint16_t)w >> 8); rd[1] = (uint8_t)w; W->ina_reads++; return 0;
+}
 int hw_battery_init(const hw_config *c) { (void)c; return 0; }
 float hw_battery_read(void) { return 0; }
 float hw_battery2_read(void) { return 0; }
@@ -439,10 +448,22 @@ static void all_move(double way) {
 }
 /* A program sent while another runs: that one goes on with its own motors, until the new one takes over and brings its own */
 static void change_to(const char *name, int bring) {
+  const int had = strcmp(prog->name, "no-buses") != 0, has_ina = strcmp(name, "no-buses") != 0;
   const int hip = !strcmp(prog->name, "no-buses") ? 0 : 1; upload(name, LOADED); const int m = mark;
   for (int k = 0; k < 300 && !heard("swapped"); k++) { run(5); if (!heard("swapped")) { CHECK(!hip || show("hip_volts") > 7, "the running program lost its motors"); CHECK(!heard("motors on a bus"), "the drivers changed before the program"); } }
   prog = the(name); CHECK(heard("swapped"), "it didn't take over"); if (bring) wait_for(bring > 0 ? "motors on a bus: 4, their drivers" : "motors on a bus: no drivers now", 100);
-  run(400); mark = m; CHECK(bring || !heard("motors on a bus"), "the same drivers were changed"); CHECK(bring ? show("early") == 0 : show("early") > 0.85, "beside the old program it heard motors for %g s", show("early")); CHECK(!heard("s.dev reads null"), "s.dev"); mark = n_said;
+  run(400); mark = m; CHECK(bring || !heard("motors on a bus"), "the same drivers were changed"); CHECK(bring ? show("early") == 0 : show("early") > 0.85, "beside the old program it heard motors for %g s", show("early")); CHECK(!heard("s.dev reads null"), "s.dev");
+  CHECK((heard("drivers in code: ") != 0) == (had != has_ina), "the power monitor's driver: %s", heard("drivers in code: ") ? heard("drivers in code: ") : "not taken");
+  CHECK(has_ina || heard("the power monitor's driver is in code: it comes with the flight program (send one)"), "it doesn't say what's missing"); mark = n_said;
+}
+/* The power monitor by its driver in code: what "power" says, and the program's s.vbatt */
+static double charge(void) { float v = 0, a = 0, m = 0; const char *l = strstr(ask("power", "power: driver in code at 0x41"), "(motors' pack)"); CHECK(l && sscanf(l, "(motors' pack) %f V %f A %f mAh", &v, &a, &m) == 3, "%s", l); return (double)m; }
+enum { NO_DRIVER = -1, GONE, WELL };
+static void power_read(int well) {
+  ask("power", well == NO_DRIVER ? "power: driver in code at 0x41 not read (its driver comes" : well == GONE ? "power: driver in code at 0x41 not answering" : "power: driver in code at 0x41; channel 1");
+  if (well == WELL) { CHECK(heard("channel 1 (motors' pack) 7.40 V 2.000 A") && heard("channel 3 (second pack) 7.90 V 0.300 A") && !heard("channel 2"), "what it reads"); CHECK(W->ina_set == 0x5327, "its setup is %04x", W->ina_set); }
+  else CHECK(heard("channel 1 (motors' pack) 0.00 V 0.000 A"), "a chip that isn't heard says something");
+  if (prog) NEAR(show("pack"), well == WELL ? 7.4 : 0, 0.005, "the program's battery volts");
 }
 /* The program stopped: each motor does what its stop says */
 static void all_stopped(void) {
@@ -462,8 +483,9 @@ static void first_program(void) {
   /* before any program: what each stop says, and nothing on the buses */
   NEAR(pulse(W->nvs.servo_pin[0]), 1500, 2, "the servo at the start"); if (has("Wheel")) NEAR(wheel_drive(), 0, 0, "the wheel at the start");
   run(300); CHECK(!bus_writes && !can_said, "it talks to motors it has no drivers for");
-  status("motors 16384-byte images, 4096 numbers");
-  W->before = heap_now; upload("robot", LOADED); prog = the("robot"); wait_for("motors on a bus: 4, their drivers", 200); run(400);
+  status("motors 16384-byte images, 4096 numbers"); power_read(NO_DRIVER);
+  W->before = heap_now; upload("robot", LOADED); prog = the("robot"); wait_for("motors on a bus: 4, their drivers", 200); wait_for("drivers in code: 1, ", 4000); run(400);   /* (the sensors start with the gyro's offset) */
+  power_read(WELL); const double mah = charge(); const int64_t from = now;
   CHECK(flag(RT_F_PANIC) && flag(RT_F_PROGRAM) && bus_writes > 10 && can_said > 100, "the motors are asked from the start (%d, %u)", bus_writes, can_said);
   /* held until it was sent something, let go, or standing still: a robot being set up doesn't move */
   CHECK(W->S[0].r[40] == 0 && !W->D[0].on && fabs(W->D[1].v) < 0.01 && sword(W->S[1].r + 46, 15) == 0, "a motor moves before Run"); NEAR(show("hip_angle"), (W->S[0].pos - 2048) / TURN, NEAR_STS, "but says where it is");
@@ -492,6 +514,9 @@ static void first_program(void) {
   /* the loop, the sensors and the link had their time throughout */
   { const int o = over_time(); const int64_t r = imu_reads; const int t = tels; run(2000); CHECK(imu_reads - r > 1.9 * W->nvs.rate_hz && tels - t > 90, "%lld samples, %d telemetry frames in 2 s", (long long)(imu_reads - r), tels - t); CHECK(over_time() == o, "its loop was late"); }
   CHECK(!clashes && !can_stale, "it talked over a motor's answer %d times, and sent %u frames of long ago", clashes, can_stale);
+  /* the power monitor: it counted the charge all along; it falls silent, and is found again */
+  { const double drawn = 2.0 * (double)(now - from) / 3.6e6; NEAR(charge() - mah, drawn, 1.1, "the charge it counted"); }
+  W->ina_silent = 1; run(700); power_read(GONE); { const uint32_t n = W->ina_reads; W->ina_silent = 0; run(1300); CHECK(W->ina_reads > n, "it isn't looked for again"); } power_read(WELL);
   send(RN_LINK_SETTING, "reboot", 6); run(1000); FAIL("it didn't start again");
 }
 /* It was rebooted as it ran: every motor got its stop first. Then the kept program, with its drivers. */
@@ -510,8 +535,9 @@ static void kept_program(void) {
   { const size_t cap = heap_cap; heap_cap = heap_now + 600; upload("robot", "rejected: motors: no memory for their drivers"); heap_cap = cap; run(300); all_move(-1); }
   /* one with no motors on a bus: they are left alone, and the program reads what is there */
   change_to("no-buses", -1); { const int b = bus_writes; const uint32_t c = can_said; run(500); CHECK(b == bus_writes && c == can_said, "it still talks to them"); }
+  power_read(NO_DRIVER);
   ctl(RT_CTL_PANIC, 0); run(400); CHECK(heap_now == W->before, "with no drivers, %zd bytes more are in use than before there were any", (ssize_t)(heap_now - W->before)); running();
-  change_to("robot", 1); all_move(1); CHECK(!clashes, "it talked over a motor's answer");
+  change_to("robot", 1); all_move(1); CHECK(!clashes, "it talked over a motor's answer"); power_read(WELL);
   /* asleep and awake */
   ctl(RT_CTL_PANIC, 0); run(600); mark = n_said; design *p = prog; prog = 0; send(RN_LINK_SETTING, "sleep", 5); wait_for("asleep", 800); { const int b = bus_writes; const uint32_t c = can_said; vTaskDelay(5200); CHECK(b == bus_writes && c == can_said && slept >= 2, "it doesn't sleep"); }
   for (int i = 0; i < 40 && !heard("awake"); i++) { static const uint8_t z[8]; for (int k = 0; k < 8; k++) heard_on(link_port(), z[k], now, now); vTaskDelay(10); }
@@ -559,6 +585,6 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 2; i++) { sts *s = &W->S[i]; s->id = (uint8_t)(i + 1); s->pos = 2100; put_word(s->r + 42, 2048, 15); s->r[7] = 250; s->r[55] = 1; s->r[62] = 74; s->r[63] = 31; W->D[i].id = (uint8_t)(i + 1); W->D[i].master = (uint8_t)(17 + i); }
     boot("a new board", new_board, 77); boot("its first program", first_program, 77); boot("the kept program", kept_program, 0); took += W->took; starts += W->starts;
   }
-  printf("%s: the whole firmware, %d starts, %.0f s of its time: wiring, program, drivers, both buses, encoder, stops, sleep.\n", CHIP, starts, (double)took * 1e-6);
+  printf("%s: the whole firmware, %d starts, %.0f s of its time: wiring, program, drivers, both buses, encoder, power monitor, stops, sleep.\n", CHIP, starts, (double)took * 1e-6);
   return 0;
 }

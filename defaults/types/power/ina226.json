@@ -1,0 +1,53 @@
+{
+ "id": "ina226",
+ "label": "INA226 (1 channel)",
+ "tag": "INA",
+ "note": "The volts and amps of one source, in finer steps than an INA219, through a shunt in its + lead.",
+ "kind": "monitor",
+ "bus": "i2c",
+ "measures": [
+  "volts",
+  "amps"
+ ],
+ "channels": 1,
+ "shuntV": 0.08192,
+ "maxV": 36,
+ "params": {
+  "rate": 20,
+  "shunt": 0.1
+ },
+ "fields": [
+  {
+   "id": "shunt",
+   "label": "Shunt",
+   "path": [
+    "shunt"
+   ],
+   "min": 0.0001,
+   "max": 10,
+   "step": 0.0005,
+   "u": "Ω",
+   "dp": 4,
+   "core": true
+  }
+ ],
+ "model": "function model(st, p, params, dt) {\n  // The volts across its shunt, in steps of 2.5 µV, up to ±81.92 mV\n  const across = clamp(p.amps * params.shunt, -0.08192, 0.08192);\n  // The volts behind the shunt, on the side of what it powers, in steps of 1.25 mV\n  const behind = Math.max(0, p.volts - p.amps * params.shunt);\n  return { volts: Math.round(behind / 0.00125) * 0.00125, amps: Math.round(across / 0.0000025) * 0.0000025 / params.shunt };\n}\n",
+ "drivers": {
+  "ina": {
+   "label": "INA226",
+   "id": 226,
+   "addresses": [
+    "64-79"
+   ]
+  },
+  "code": {
+   "label": "INA226 · code",
+   "rate": 40,
+   "addresses": [
+    "64-79"
+   ],
+   "code": "// INA226 (I²C 0x40–0x4F), set up as the firmware's own driver sets it: 4 readings averaged, 1.1 ms each. One register a\n// call, so the sensors never wait long for it: the volts across its shunt, then those behind it. null: not both yet, or it\n// didn't answer: set up again, or looked for once a second.\nfunction driver(st, dt) {\n  if (st.at == null) { st.at = -1; st.wait = 0; st.across = 0; }\n  if (st.wait > 0) { st.wait -= dt; return null; }\n  if (st.at < 0) {\n    st.at = i2cWrite(addr, 0x00, 0x43, 0x27) ? 0 : -1;\n    st.wait = st.at < 0 ? 1 : 0.03;                    // (its first readings take 9 ms)\n    return null;\n  }\n  const b = i2cRead(addr, 1 + st.at, 2);\n  if (b.length !== 2) { st.at = -1; return null; }\n  if (st.at === 0) { st.across = s16(b[0], b[1]) * 0.0000025; st.at = 1; return null; }\n  st.at = 0;\n  return { volts: u16(b[0], b[1]) * 0.00125, amps: st.across / params.shunt };\n}\n",
+   "chip": "// The INA226 as its driver sees it, in the simulator: its setup in register 0, and in 1 and 2 the volts across its shunt\n// (steps of 2.5 µV) and behind it (steps of 1.25 mV), as its model measures them. Set up wrong, it measures nothing.\nfunction chip(st, v, params, x) {\n  if (st.setup == null) st.setup = 0;\n  if (x.write) { if (x.n === 3 && x.bytes[0] === 0) st.setup = u16(x.bytes[1], x.bytes[2]); return []; }\n  let w = 0;\n  if (x.reg === 0) w = st.setup;\n  else if (v != null && st.setup === 0x4327) w = x.reg === 1 ? Math.round(v.amps * params.shunt / 0.0000025) : x.reg === 2 ? Math.round(v.volts / 0.00125) : 0;\n  if (w < 0) w += 65536;\n  return [byteAt(w, 1), byteAt(w, 0)];\n}\n"
+  }
+ }
+}

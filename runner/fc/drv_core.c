@@ -14,9 +14,9 @@ uint32_t drv_split(const uint8_t *p, uint32_t len, uint32_t mark, const uint8_t 
 
 /* imu_p0, baro_p40, mag_p10, dev2_p100: what it reads (k for a device) and every how many ms; 0, or −1 */
 static int parse(const char *s, int *role, int *k, int *ms) {
-  static const char *const roles[] = { "imu", "baro", "mag" };
+  static const struct { const char *name; int role; } roles[] = { { "imu", DRV_IMU }, { "baro", DRV_BARO }, { "mag", DRV_MAG }, { "power", DRV_POWER } };
   *role = 0; *k = 0;
-  for (int r = 0; r < 3; r++) { size_t n = strlen(roles[r]); if (!strncmp(s, roles[r], n) && s[n] == '_') { *role = r + 1; s += n; break; } }
+  for (int r = 0; r < 4; r++) { size_t n = strlen(roles[r].name); if (!strncmp(s, roles[r].name, n) && s[n] == '_') { *role = roles[r].role; s += n; break; } }
   if (!*role) {
     if (strncmp(s, "dev", 3) || s[3] < '0' || s[3] > '9') return -1;
     s += 3; while (*s >= '0' && *s <= '9' && *k < 100) *k = *k * 10 + (*s++ - '0');
@@ -47,7 +47,8 @@ int drv_load(drv_set *D, uint8_t *img, uint32_t len, float *arena, uint32_t aren
     if (parse(f->name, &role, &k, &ms)) return fmt(why, whyn, "drivers: a function that isn't one: ", f->name);
     if (D->n >= DRV_N) return fmt(why, whyn, "drivers: too many", 0);
     const int want = role == DRV_IMU ? 7 : role == DRV_BARO ? 2 : role == DRV_MAG ? 4 : 0;
-    if (f->n_args != 2 || f->arg_addr[0] >= 0 || f->arg_size[1] != 1 || f->ret_size < 2 || f->ret_size > DRV_OUT_MAX || (want && f->ret_size != want))
+    if (f->n_args != 2 || f->arg_addr[0] >= 0 || f->arg_size[1] != 1 || f->ret_size < 2 || f->ret_size > DRV_OUT_MAX || (want && f->ret_size != want)
+        || (role == DRV_POWER && f->ret_size != 3 && f->ret_size != 5 && f->ret_size != 7))
       return fmt(why, whyn, "drivers: not driver(st, dt) → its reading: ", f->name);
     if (role == DRV_DEV) { if (have_dev[k]++) return fmt(why, whyn, "drivers: a device twice: ", f->name); sizes[k] = f->ret_size; }
     else if (drv_find(D, role, 0) >= 0) return fmt(why, whyn, "drivers: two for one sensor: ", f->name);

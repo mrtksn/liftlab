@@ -109,6 +109,7 @@ const MOTOR_TOLD = { 'µs': 'a pulse', duty: 'a duty', rad: 'an angle', 'rad/s':
 // What a type is, in its row of the library
 function typeAbout(k, t) {
   const n = Object.keys((t.presets || {}).choices || {}).length;
+  if (t.kind === 'monitor') return 'reads ' + t.measures.join(' and ') + ' · ' + { i2c: 'I²C' + (t.channels > 1 ? ', ' + t.channels + ' channels' : ''), adc: 'analog pin', none: 'no pin' }[t.bus];
   return k === 'motors' ? [t.drives === 'joint' ? 'joint' : 'propeller', MOTOR_ON[t.signal].replace(/^an? /, ''), n > 1 ? n + ' models' : ''].filter(Boolean).join(' · ') : (t.kind === 'battery' ? 'on the airframe' : 'stays off the drone') + (n > 1 ? ' · ' + n + ' sizes' : '');
 }
 function motorTypeForm(t, common) {
@@ -163,8 +164,26 @@ function motorChipsForm(t) {
     el('div', { class: 'hrow' }, tMore('tlib-chip-add', '+ Chip', () => typeSet(d => { d.drivers ||= {}; let n = 1; while (d.drivers['chip' + n]) n++; d.drivers['chip' + n] = { label: 'Chip ' + n, inputs: 'in-in' }; })))];
 }
 
-/* ───────── a power source ───────── */
+/* ───────── a power source, and what reads one ───────── */
+const MONITOR_ON = { i2c: 'A chip on the I²C bus', adc: 'An analog pin', none: 'Nothing: a plain gauge' };
+function monitorTypeForm(t, common) {
+  const i2c = t.bus === 'i2c', M = t.measures || [];
+  const on = v => typeSet(d => {   // (a chip has drivers and channels, a pin or a plain gauge has neither)
+    d.bus = v; if (v === 'i2c') { d.drivers ||= { code1: { label: 'Driver 1', addresses: [0x40], ...driverStarter(d) } }; return; }
+    d.channels = 1; for (const k of ['drivers', 'shuntV', 'maxV']) delete d[k];
+  });
+  return [...common, tText('tlib-tag', 'Tag', () => t.tag, v => { t.tag = v; }, 8), typeStarts('power'), tText('tlib-note', 'About it', () => t.note, v => { t.note = v; }, 160),
+    el('div', { class: 'tlib-probes', role: 'group', 'aria-label': 'It reads' }, ...MONITOR_MEASURES.map(k => tCheck('tlib-reads-' + k, k[0].toUpperCase() + k.slice(1), () => M.includes(k), v => { t.measures = MONITOR_MEASURES.filter(x => x === k ? v : M.includes(x)); }))),
+    el('div', { class: 'subgrid' }, UI.field({ label: 'Reads through' }, UI.choice({ label: 'Reads through', id: 'tlib-bus', value: t.bus, options: Object.entries(MONITOR_ON), onChange: on })),
+      ...(i2c ? [tNum('tlib-channels', 'Sources it reads', () => t.channels, v => { t.channels = Math.round(v); }, 1, '', '1'), tNum('tlib-maxv', 'Most it takes', () => t.maxV, v => { if (v > 0) t.maxV = v; else delete t.maxV; }, 1, 'V'),
+        tNum('tlib-shuntv', 'Most across its shunt, 0: none', () => t.shuntV, v => { if (v > 0) t.shuntV = v; else delete t.shuntV; }, 1000, 'mV')] : [])),
+    el('h3', { text: 'Settings' }), ...typeSettings(t),
+    el('h3', { text: 'Behaviour' }), ...tCode('tlib-model', 'Its behaviour, in rn', t.model, v => { t.model = v; }, 'randn() · p: t, volts, amps · params: ' + typeParamNames(t) + ' · returns: ' + M.join(', ')),
+    el('p', { class: 'hint', text: 'model(st, p, params, dt) runs ' + (i2c ? 'for each source, ' : '') + 'as often as it reads: p is the source as it is, what it returns is what the drone sees.' + (i2c ? ' A setting on the card is a channel\'s own.' : '') }),
+    ...(i2c ? [el('h3', { text: 'Drivers' }), ...sensorDriversForm(t)] : [])];
+}
 function powerTypeForm(t, common) {
+  if (t.kind === 'monitor') return monitorTypeForm(t, common);
   const bat = t.kind === 'battery', c = t.cell || {}, cell = (k, label, kk = 1, u = 'V') => tNum('tlib-cell-' + k, label, () => c[k], v => { (t.cell ||= {})[k] = v; }, kk, u), B = t.body || {}, size = B.size || [0.05, 0.035, 0.02];
   const out = [...common, tText('tlib-tag', 'Tag', () => t.tag, v => { t.tag = v; }, 8), typeStarts('power'), tText('tlib-note', 'About it', () => t.note, v => { t.note = v; }, 160)];
   if (bat) out.push(el('h3', { text: 'A cell' }), el('div', { class: 'subgrid' }, cell('full', 'Full'), cell('rated', 'Rated'), cell('ref', 'Thrust is rated at'), cell('low', 'Low, under load'), cell('flat', 'Empty'),

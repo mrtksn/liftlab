@@ -1,0 +1,65 @@
+{
+ "id": "ina3221",
+ "label": "INA3221 (3 channels)",
+ "tag": "INA",
+ "note": "The volts and amps of up to three sources, each through a shunt in its + lead.",
+ "kind": "monitor",
+ "bus": "i2c",
+ "measures": [
+  "volts",
+  "amps"
+ ],
+ "channels": 3,
+ "shuntV": 0.16376,
+ "maxV": 26,
+ "params": {
+  "rate": 20,
+  "shunt": 0.1
+ },
+ "fields": [
+  {
+   "id": "shunt",
+   "label": "Shunt",
+   "path": [
+    "shunt"
+   ],
+   "min": 0.0001,
+   "max": 10,
+   "step": 0.0005,
+   "u": "Ω",
+   "dp": 4,
+   "core": true
+  }
+ ],
+ "model": "function model(st, p, params, dt) {\n  // The volts across its shunt, in steps of 40 µV, up to ±163.76 mV\n  const across = clamp(p.amps * params.shunt, -0.16376, 0.16376);\n  // The volts behind the shunt, on the side of what it powers, in steps of 8 mV\n  const behind = Math.max(0, p.volts - p.amps * params.shunt);\n  return { volts: Math.round(behind / 0.008) * 0.008, amps: Math.round(across / 0.00004) * 0.00004 / params.shunt };\n}\n",
+ "drivers": {
+  "ina": {
+   "label": "INA3221",
+   "id": 3221,
+   "addresses": [
+    "64-67"
+   ],
+   "a0": [
+    "GND",
+    "VS",
+    "SDA",
+    "SCL"
+   ]
+  },
+  "code": {
+   "label": "INA3221 · code",
+   "rate": 125,
+   "addresses": [
+    "64-67"
+   ],
+   "a0": [
+    "GND",
+    "VS",
+    "SDA",
+    "SCL"
+   ],
+   "code": "// INA3221 (I²C 0x40–0x43), set up as the firmware's own driver sets it: the channels in use, 4 readings averaged, 1.1 ms\n// each. One register a call, so the sensors never wait long for it: of each channel the volts across its shunt, then those\n// behind it. null: not all of them yet, or it didn't answer: set up again, or looked for once a second.\nfunction driver(st, dt) {\n  if (st.at == null) { st.at = -1; st.wait = 0; st.volts = new Array(3).fill(0); st.amps = new Array(3).fill(0); }\n  if (st.wait > 0) { st.wait -= dt; return null; }\n  if (st.at < 0) {\n    const on = params.on[0] * 0x40 + params.on[1] * 0x20 + params.on[2] * 0x10;\n    st.at = i2cWrite(addr, 0x00, on + 0x03, 0x27) ? 0 : -1;\n    st.wait = st.at < 0 ? 1 : 0.03;                    // (its first readings take 27 ms)\n    return null;\n  }\n  for (let i = 0; i < 3; i++) if (st.at < 6 && !params.on[Math.floor(st.at / 2)]) st.at += 2;\n  if (st.at >= 6) { st.at = 0; return { volts: st.volts, amps: st.amps }; }\n  const k = Math.floor(st.at / 2), b = i2cRead(addr, 1 + st.at, 2);\n  if (b.length !== 2) { st.at = -1; return null; }\n  const n = s16(b[0], b[1]) / 8;                       // (its lowest 3 bits aren't used)\n  if (st.at % 2 === 0) st.amps[k] = n * 0.00004 / params.shunt[k]; else st.volts[k] = n * 0.008;\n  st.at += 1;\n  return null;\n}\n",
+   "chip": "// The INA3221 as its driver sees it, in the simulator: its setup in register 0 (its highest bits: the channels it measures),\n// and in 1 to 6 each channel's volts across its shunt (steps of 40 µV) and behind it (steps of 8 mV), in their upper 13\n// bits, as its model measures them.\nfunction chip(st, v, params, x) {\n  if (st.setup == null) st.setup = 0;\n  if (x.write) { if (x.n === 3 && x.bytes[0] === 0) st.setup = u16(x.bytes[1], x.bytes[2]); return []; }\n  let w = 0;\n  if (x.reg === 0) w = st.setup;\n  else if (v != null && x.reg >= 1 && x.reg <= 6) {\n    const k = Math.floor((x.reg - 1) / 2);\n    if (bits(st.setup, 14 - k, 1) && bits(st.setup, 0, 3) === 7) w = 8 * (x.reg % 2 ? Math.round(v.amps[k] * params.shunt[k] / 0.00004) : Math.round(v.volts[k] / 0.008));\n  }\n  if (w < 0) w += 65536;\n  return [byteAt(w, 1), byteAt(w, 0)];\n}\n"
+  }
+ }
+}

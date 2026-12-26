@@ -250,33 +250,37 @@ function sourceLoads(C, comps) {
   }
   return load;
 }
-// A power monitor on the flight controller's I²C bus (firmware pmon=, runner/fc/esp32/main/ina.h): an INA219 or INA226
-// (one channel) or an INA3221 (three). Each channel watches one power source through a shunt resistor in its + lead:
-// the source's voltage (on the shunt's load side), its current, and the charge used since power-up. The flight
+// A power monitor on the flight controller's I²C bus (firmware pmon=): a power type that is one (kind monitor, bus i2c), an
+// INA219 or INA226 (one channel), an INA3221 (three) or one's own. Each channel watches one power source, an INA's through a
+// shunt resistor in its + lead: the source's voltage (on the shunt's load side), its current, and the charge used since power-up. The flight
 // controller uses the channel on the motors' pack as its battery voltage when battery= has no pin, and the one on a
 // second pack as battery2='s; every channel goes into the telemetry ("power") and to the Pi (dfb_pi's "power").
-// wiring.boards[flight controller]: pmonChip ('' none), pmonAddress, pmonCh [{ source: a power source's id, shunt [Ω] }].
-const PMON_RANGE = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
-const PMON_CHIPS = {
-  ina3221: { label: 'INA3221 (3 channels)', id: 3221, channels: 3, addresses: PMON_RANGE(0x40, 0x43), shuntV: 0.16376, maxV: 26, a0: ['GND', 'VS', 'SDA', 'SCL'] },
-  ina219: { label: 'INA219 (1 channel)', id: 219, channels: 1, addresses: PMON_RANGE(0x40, 0x4F), shuntV: 0.32, maxV: 26 },
-  ina226: { label: 'INA226 (1 channel)', id: 226, channels: 1, addresses: PMON_RANGE(0x40, 0x4F), shuntV: 0.08192, maxV: 36 },
-};
-// The power monitor as set: { core, chip, def, address, channels: [{ k, src (a power source, null: nothing), shunt,
-// use (firmware: 0 nothing, 1 the motors' pack, 2 a second pack, 3 another), maxA (its range), gone (its source was
-// removed) }] }, or null (none, or no flight controller).
+// wiring.boards[flight controller]: pmonChip (its type, '' none), pmonDriver (which of its type's drivers; left out: the first),
+// pmonAddress, pmonCh [{ source: a power source's id, and that channel's settings (its type's fields): shunt [Ω] }].
+const PMON_CHIPS = typesTable('monitors');
+// Its type with one of its drivers' own facts: { …the type's, driver, id (the firmware's number for the chip; 1: in code, 0: none), addresses, … }
+function pmonDef(bus) {
+  const T = PMON_CHIPS[bus.pmonChip]; if (!T) return null;
+  const driver = T.drivers[bus.pmonDriver] ? bus.pmonDriver : Object.keys(T.drivers)[0]; return { ...T, ...T.drivers[driver], label: T.label, driver };
+}
+// The power monitor as set: { core, chip, driver, def, address, channels: [{ k, src (a power source, null: nothing), set (its
+// settings), shunt, use (firmware: 0 nothing, 1 the motors' pack, 2 a second pack, 3 another), maxA (its range), gone (its
+// source was removed) }] }, or null (none, or no flight controller).
 function powerMonitor(C, comps) {
   const core = C.boards.find(b => b.tasks.includes('core')); if (!core) return null;
-  const bus = hardwareBus(C, core), def = PMON_CHIPS[bus.pmonChip]; if (!def) return null;
+  const bus = hardwareBus(C, core), def = pmonDef(bus); if (!def) return null;
   const srcs = powerSources(C, comps), main = mainPack(C, comps), p2 = sensedPack2(C, comps);
   const channels = Array.from({ length: def.channels }, (_, k) => {
-    const c = (bus.pmonCh || [])[k] || {}, set = c.source != null && c.source !== '';
-    const src = set ? srcs.find(s => String(s.id) === String(c.source)) || null : null, shunt = c.shunt > 0 ? +c.shunt : 0.1;
+    const c = (bus.pmonCh || [])[k] || {}, given = c.source != null && c.source !== '';
+    const src = given ? srcs.find(s => String(s.id) === String(c.source)) || null : null;
+    const set = Object.fromEntries(monitorEach(def).map(n => [n, c[n] != null && c[n] !== '' && Number.isFinite(+c[n]) ? +c[n] : def.params[n]]));
     const use = !src ? 0 : src.part && src.part === main ? 1 : src.part && src.part === p2 ? 2 : 3;
-    return { k, src, shunt, use, maxA: def.shuntV / shunt, gone: set && !src };
+    return { k, src, set, shunt: set.shunt, use, maxA: def.shuntV ? def.shuntV / set.shunt : Infinity, gone: given && !src };
   });
-  return { core, chip: bus.pmonChip, def, address: bus.pmonAddress ?? def.addresses[0], channels };
+  return { core, chip: bus.pmonChip, driver: def.driver, def, address: bus.pmonAddress ?? def.addresses[0], channels };
 }
+// What its address pin goes to, for an address (a0: a word for each of its first addresses)
+const pmonPin = (def, a) => { const w = def.a0 && def.a0[def.addresses.indexOf(a)]; return w ? ' (A0 → ' + w + ')' : ''; };
 // The power monitor's channel on a source (null: none watches it).
 const pmonChannelOf = (C, comps, id) => { const M = powerMonitor(C, comps); return M && M.channels.find(ch => ch.src && String(ch.src.id) === String(id)) || null; };
 // What's wrong with the power monitor's setup: its address, its channels, a source over the chip's voltage, a shunt
@@ -287,16 +291,19 @@ function pmonIssues(C, comps, sensors = {}) {
   if (!M.def.addresses.includes(M.address)) errors.push(nm + ': it answers at ' + hex(M.def.addresses[0]) + '–' + hex(M.def.addresses.at(-1)) + ' (its address pins), not ' + hex(M.address));
   for (const s of Object.values(sensors)) if (s && s.address === M.address) errors.push(nm + ' and ' + s.name + ' use the same I²C address (' + hex(M.address) + ')');
   if (!M.channels.some(ch => ch.src)) errors.push(nm + ': pick the source each channel watches (a channel per pack)');
+  const names = monitorEach(M.def), lim = f => [f.hmin ?? f.min, f.hmax ?? f.max];
   const seen = new Map(), loads = sourceLoads(C, comps);
   for (const ch of M.channels) {
     const cn = nm + ' channel ' + (ch.k + 1);
     if (ch.gone) { errors.push(cn + ': its source was removed. Pick another, or Nothing.'); continue; }
     if (!ch.src) continue;
-    if (!(ch.shunt >= 0.0001 && ch.shunt <= 10)) { errors.push(cn + ': a shunt of 0.0001–10 Ω'); continue; }
+    const bad = (M.def.fields || []).find((f, i) => f.min != null && !(ch.set[names[i]] >= lim(f)[0] && ch.set[names[i]] <= lim(f)[1]));
+    if (bad) { errors.push(cn + ': ' + bad.label.replace(' · hidden', '').toLowerCase() + ' ' + lim(bad).map(v => +(v * (bad.k || 1)).toPrecision(6)).join('–') + ' ' + (bad.u || '')); continue; }
     if (seen.has(ch.src.id)) errors.push(cn + ' and channel ' + (seen.get(ch.src.id) + 1) + ' both watch ' + ch.src.name + ': one channel a source');
     seen.set(ch.src.id, ch.k);
     const P = sourceSpec(C, ch.src, comps);
-    if (P.vmax > M.def.maxV) errors.push(cn + ': ' + ch.src.name + ' reaches ' + P.vmax.toFixed(1) + ' V; the ' + M.def.label.replace(/ \(.*/, '') + ' takes at most ' + M.def.maxV + ' V on its inputs');
+    if (M.def.maxV && P.vmax > M.def.maxV) errors.push(cn + ': ' + ch.src.name + ' reaches ' + P.vmax.toFixed(1) + ' V; the ' + M.def.label.replace(/ \(.*/, '') + ' takes at most ' + M.def.maxV + ' V on its inputs');
+    if (!M.def.shuntV) continue;
     const L = loads.get(ch.src.id), peak = L ? L.other + (L.motorsKnown ? L.motors : 0) : 0, mohm = +(ch.shunt * 1000).toPrecision(3);
     if (peak > ch.maxA) warnings.push(cn + ' (' + ch.src.name + '): its ' + mohm + ' mΩ shunt reads up to ' + ch.maxA.toFixed(1) + ' A, but ' + ch.src.name + ' can carry about ' + peak.toFixed(1) + ' A' + (L.nMotors ? ' at full throttle' : '') + '. Readings above clip: use a smaller shunt (' + Math.max(0.5, Math.floor(M.def.shuntV / peak / 1.3 * 2000) / 2) + ' mΩ or less).');
     else if (peak * ch.shunt > 0.1) warnings.push(cn + ' (' + ch.src.name + '): the ' + mohm + ' mΩ shunt loses about ' + (peak * ch.shunt).toFixed(2) + ' V at ' + peak.toFixed(1) + ' A, taken from what it powers. A smaller one loses less.');
@@ -304,11 +311,35 @@ function pmonIssues(C, comps, sensors = {}) {
   return { errors, warnings };
 }
 // The firmware's pmon= line, once the design has ever set a monitor (older firmware doesn't know the key): the chip's
-// number, its address, then per channel what it watches and its shunt; pmon=-1 for none.
+// number (1: its driver in code, always three channels), its address, then per channel what it watches and its shunt; pmon=-1 for none.
 function pmonSetting(C, comps) {
   const core = C.boards.find(b => b.tasks.includes('core')); if (!core || hardwareBus(C, core).pmonChip === undefined) return null;
   const M = powerMonitor(C, comps); if (!M || !M.channels.some(ch => ch.src)) return 'pmon=-1';
-  return 'pmon=' + [M.def.id, M.address, ...M.channels.flatMap(ch => [ch.use, Number(ch.shunt.toFixed(6))])].join(',');
+  const ch = M.channels.map(ch => [ch.use, Number((ch.shunt || 0.1).toFixed(6))]); while (M.def.id === 1 && ch.length < 3) ch.push([0, 0.1]);
+  return 'pmon=' + [M.def.id, M.address, ...ch.flat()].join(',');
+}
+// What the drone reads its sources' volts and amps with, in the simulator as on the board: a pack's divider first, then the
+// power monitor; the plain gauge (plain: its type), for the motors' pack (main: its id, null for one that is no part) and a second one,
+// when the design doesn't say.
+// [{ T: its type, name, rate, drv: its driver in code or null, reads: [{ id: a source's, k: the channel on it, set: its settings, says: of
+// volts and amps, those it is heard for }] }…]
+function sourceGauges(C, comps, main, plain = null) {
+  const core = C.boards.find(b => b.tasks.includes('core')), bus = core && ESP_PROFILES[core.kind] ? hardwareBus(C, core) : {}, two = sensedPack2(C, comps), M = powerMonitor(C, comps), heard = new Set(), out = [];
+  const add = (T, name, reads, drv = null) => {
+    const L = reads.map(r => ({ ...r, says: T.measures.filter(k => !heard.has(r.id + k) && heard.add(r.id + k)) }));
+    if (L.some(r => r.says.length)) out.push({ T, name, reads: L, drv, rate: drv ? 1000 / drv.ms : powerSetting(T, 'rate', {}) });
+  };
+  const gauge = (id, own, on) => { const T = powerType(id); return T && T.kind === 'monitor' && T.bus === on ? T : powerType(own); };
+  if (bus.batteryPin >= 0) add(gauge(bus.batteryGauge, 'divider', 'adc'), 'Battery ADC', [{ id: main, k: 0, set: { ratio: bus.batteryDivider } }]);
+  if (bus.batteryPin2 >= 0 && two) add(gauge(bus.batteryGauge2, 'divider', 'adc'), 'Second pack ADC', [{ id: two.id, k: 0, set: { ratio: bus.batteryDivider2 } }]);
+  if (M) add(powerType(M.chip), 'Power monitor', M.channels.filter(ch => ch.src).map(ch => ({ id: ch.src.id, k: ch.k, set: ch.set })), monitorDriver(M));
+  for (const [id, name] of [[main, 'Battery'], ...(two ? [[two.id, two.name]] : [])]) add(gauge(plain, 'gauge', 'none'), name, [{ id, k: 0, set: {} }]);
+  return out;
+}
+// What on the drone measures a source, in words ('' when nothing does)
+function sourceReadBy(C, comps, id) {
+  const m = mainPack(C, comps);
+  return sourceGauges(C, comps, m ? m.id : null).filter(g => g.T.bus !== 'none').flatMap(g => g.reads.filter(r => r.id === id && r.says.length).map(r => g.T.label.replace(/ \(.*/, '') + (g.T.channels > 1 ? ' channel ' + (r.k + 1) : ''))).join(', ');
 }
 // Resistors for a divider ratio: R1 (battery + to the midpoint) 100 kΩ, R2 (midpoint to GND) to suit, both in kΩ.
 const dividerResistors = r => ({ r1: 100, r2: r > 1 ? Math.round(100 / (r - 1) * 10) / 10 : Infinity });
@@ -551,7 +582,7 @@ function use10Dof(b) {
   }
   cfg.computers=fixComputers(C); undoKey='wiring:10dof'; structural(); doReset(); renderComputers(true);
 }
-if(typeof module!=='undefined') module.exports={PMON_CHIPS,powerMonitor,pmonChannelOf,pmonIssues,pmonSetting,sourceLoads,DEVICE_PROFILES,hardwareOwner,hardwarePart,hardwareBus,hardwarePlan,hardwareSettings,batteryParts,batteryWired,boardSupply,powerIssues,dividerResistors,PACK_FEEDS,packFeeds,motorPack,mainPack,packSpec,boardPack,sensedPack2,powerSources,sourceSpec,powerConsumers,consumerSource,boardSupplyOf,boardWatts,packOwn,packKept,syncMainPack};
+if(typeof module!=='undefined') module.exports={PMON_CHIPS,powerMonitor,sourceGauges,sourceReadBy,pmonChannelOf,pmonIssues,pmonSetting,sourceLoads,DEVICE_PROFILES,hardwareOwner,hardwarePart,hardwareBus,hardwarePlan,hardwareSettings,batteryParts,batteryWired,boardSupply,powerIssues,dividerResistors,PACK_FEEDS,packFeeds,motorPack,mainPack,packSpec,boardPack,sensedPack2,powerSources,sourceSpec,powerConsumers,consumerSource,boardSupplyOf,boardWatts,packOwn,packKept,syncMainPack};
 
 // Read-only connection list derived from the same saved assignments as Install.
 function hardwareOverview(C, comps) {
@@ -604,9 +635,9 @@ function hardwareOverview(C, comps) {
     if(esp&&b.id===core?.id&&(bus.batteryPin2>=0||batteryParts(comps).length>1)){const P2=sensedPack2(C,comps);g.rows.push({pinKeys:['battery2'],device:(P2?P2.name:'Second pack')+' voltage',connection:pin(bus.batteryPin2??-1)+(bus.batteryPin2>=0?' ← resistor divider midpoint':''),note:bus.batteryPin2>=0?'Divider ratio '+bus.batteryDivider2+' · divider GND → board GND · reported only':'Optional ADC input for the second pack'});}
     if(esp&&b.id===core?.id){const M=powerMonitor(C,comps);if(M){   // the power monitor: on the sensors' bus, a channel per source
       const chip=M.def.label.replace(/ \(.*/,''),hex='0x'+M.address.toString(16);
-      g.rows.push({pinKeys:['sda','scl'],device:'Power monitor ('+chip+')',connection:pin(bus.sda)+' → SDA; '+pin(bus.scl)+' → SCL; 3.3 V → VS; GND → GND',note:'I²C address '+hex+(M.def.a0?' (A0 → '+M.def.a0[M.address-0x40]+')':'')+' · shared with the sensors'});
+      g.rows.push({pinKeys:['sda','scl'],device:'Power monitor ('+chip+')',connection:pin(bus.sda)+' → SDA; '+pin(bus.scl)+' → SCL; 3.3 V → VS; GND → GND',note:'I²C address '+hex+pmonPin(M.def,M.address)+' · shared with the sensors'});
       for(const ch of M.channels)if(ch.src){const what=powerConsumers(C,comps).filter(k=>{const s=consumerSource(C,comps,k.key);return s&&s.id===ch.src.id;}).map(k=>k.name);
-        g.rows.push({device:chip+' channel '+(ch.k+1)+' · '+ch.src.name,connection:ch.src.name+' + → IN+; IN− → '+(what.length?what.length>3?what.length+' consumers':what.join(', '):'what it powers')+' +',note:'Shunt '+(+(ch.shunt*1000).toPrecision(3))+' mΩ · reads up to '+ch.maxA.toFixed(1)+' A · its − stays on the common ground'});}
+        g.rows.push({device:chip+' channel '+(ch.k+1)+' · '+ch.src.name,connection:M.def.shuntV?ch.src.name+' + → IN+; IN− → '+(what.length?what.length>3?what.length+' consumers':what.join(', '):'what it powers')+' +':ch.src.name+' → channel '+(ch.k+1),note:(M.def.shuntV?'Shunt '+(+(ch.shunt*1000).toPrecision(3))+' mΩ · reads up to '+ch.maxA.toFixed(1)+' A · ':'')+'its − stays on the common ground'});}
     }}
     if(esp&&b.id===core?.id)g.rows.push({pinKeys:['battery'],device:'Battery voltage',connection:pin(bus.batteryPin)+(bus.batteryPin>=0?' ← resistor divider midpoint':''),note:bus.batteryPin>=0?'Divider ratio '+bus.batteryDivider+' · divider GND → board GND':'Optional ADC input'});
     const U=(boardLinux(b.kind)||{}).uart;

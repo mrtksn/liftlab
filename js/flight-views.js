@@ -77,7 +77,7 @@ function fvSample() {
   const R = qmat(S.q);
   const imu = fvImu(), L = imu && sens.get(imu.id);
   const rt = brt.rt, thr = rt?.C.panel.knobs.find(k => k.stick === 'throttle');
-  const b = hread?.b, pack2 = sensedPack2(computers(), cfg.comps), other = pack2 && S.packs?.get(pack2.id);
+  const b = hread?.b, pack2 = sensedPack2(computers(), cfg.comps), other = pack2 && hread?.src.get(pack2.id);
   telemetryPublish(TELEMETRY_SIM, {
     time: t, owner,
     attitude: { roll: Math.atan2(R[7], R[8]) * R2D, pitch: Math.asin(clamp(-R[6], -1, 1)) * R2D, yaw: Math.atan2(R[3], R[0]) * R2D },
@@ -86,7 +86,7 @@ function fvSample() {
     motors: actuators().map(c => act.get(c.id)?.u),
     throttle: thr ? (rt.knobs[thr.name] - thr.min) / (thr.max - thr.min) : undefined,
     battery: b?.V > 0 ? { volts: b.V, amps: b.I } : undefined,
-    battery2: other ? { volts: other.V, amps: other.I } : undefined,
+    battery2: other?.volts > 0 ? other : undefined,
     height: S.p[2], climb: S.v[2], speed: Math.hypot(S.v[0], S.v[1]), baro: est.drv?.baro?.alt,
     state: S.crashed ? 'Crashed' : rt ? runtimeState()?.[0] : undefined, show: fvShow(),
     goals: rt ? rtGoals(rt.C.panel, fvShow(), rt.pi && !rt.pi.stopped && rt.pi.show.length ? rt.pi : null) : undefined,

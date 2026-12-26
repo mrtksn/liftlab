@@ -63,7 +63,7 @@ function run(sec, each) {
     S.t += DT;
   }
 }
-const J = i => cfg.comps[i], state = i => jst.get(i + 1), errs = () => { for (const j of joints()) assert.equal((jst.get(j.id).bus || {}).err || '', '', j.name); };
+const J = i => cfg.comps[i], state = i => jst.get(i + 1), errs = () => { for (const j of joints()) { const B = jst.get(j.id).bus || {}; assert.equal((B.err || '') + (B.chipErr || ''), '', j.name); } };
 // What goes over the wire, and what comes back: [op, what, ms, answer]
 let wire = [], onWire = null; const wireSim = motorWireSim;
 global.motorWireSim = (...a) => { const w = wireSim(...a); return (op, x, ms) => { const r = w(op, x, ms), e = [op, op === 'w' && Array.isArray(x) ? x.slice() : x && x.data ? { ...x, data: Array.from(x.data) } : x, ms, r]; wire.push(e); if (onWire) onWire(e); return r; }; };
@@ -76,7 +76,7 @@ if (LOG) global.motorDriverRun = (j, st, w, kind) => {
   if (bench0 !== cfg.comps) { bench0 = cfg.comps; const im = rtMotorsImage(setNow()); setOf = { n: 0, key: JSON.stringify(setNow().map(m => m.params)) }; if (im.img) LOG.push('set ' + hexOr(im.img)); else setOf.key = ''; }
   const rec = setOf.key && setOf.n < 260 && setOf.key === JSON.stringify(setNow().map(m => m.params)); if (!rec) setOf.key = '';
   const from = wire.length, x = motorCommand(j), v = jointCmd(j); turnSim(j, st, w, kind); if (!rec) return; setOf.n++;
-  const T = wire.slice(from), can = f => `${f.id + (f.top < 0 ? 0 : f.top * 65536)} ${f.top < 0 ? 0 : 1} ${hexOr(f.data)}`, trap = /^driver: /.test(st.bus.err);
+  const T = wire.slice(from), can = f => `${f.id + (f.top < 0 ? 0 : f.top * 65536)} ${f.top < 0 ? 0 : 1} ${hexOr(f.data)}`, trap = !!st.bus.err;
   LOG.push(`turn ${joints().indexOf(j)} ${Math.round(S.t * 1e6)} ${Number.isFinite(v) ? Math.fround(clamp(v, x.lo, x.hi)) : '-'} ${T.length} ${trap ? -1 : st.fb ? Object.keys(st.fb).length : 0}`);
   for (const [op, a, ms, r] of T) LOG.push(op === 'w' ? (Array.isArray(a) ? `w ${hexOr(a)} ${r ? 1 : 0}` : `W ${can(a)} ${r ? 1 : 0}`) : kind === 'can' ? `R ${Math.fround(a)} ${r ? can(r) : '-'}` : `r ${a} ${Math.fround(ms)} ${hexOr(r)}`);
   if (st.fb && !trap) LOG.push('out ' + Object.values(st.fb).join(' '));
@@ -197,9 +197,10 @@ for (const [mtype, motor, V, kind] of FAM) {
   bus.servoBaud = 57600; run(0.3); const slow = asks(6); assert.ok(slow > 20 && slow < 80, 'and as the slower bus can: ' + slow); delete bus.servoBaud; errs();
   bench(Array.from({ length: 12 }, (_, i) => ({ mtype: 'damiao', busId: i + 1, busHz: 500 })), 24); run(0.1); near(asks(12), 333, 30, 'twelve on a CAN bus, as often as 1 Mbit/s carries');
 }
-{   // a driver that fails: the motor says how, and it starts again
+{   // a driver that fails: the motor says how, once, and it starts again
   const T = motorType('sts3215'), mine = { ...T, id: 'mine', driver: T.driver.replace('const id = params.busId,', 'const a = [1, 2], id = params.busId + a[params.accel],') }; assert.deepEqual(typeErrors('motor', mine), []); assert.notEqual(mine.driver, T.driver);
-  typesAddDesign({ motors: { mine } }); bench([{ mtype: 'mine', accel: 7 }], 7.4); run(0.1); assert.match(state(0).bus.err, /^driver: /); assert.equal(state(0).fb, null); J(0).accel = 1; J(0).busId = 0; run(0.1);
+  const said = []; global.liftlabConsole = { write: (tone, who, text) => said.push(who + ': ' + text) };
+  typesAddDesign({ motors: { mine } }); bench([{ mtype: 'mine', accel: 7 }], 7.4); run(0.3); assert.match(state(0).bus.err, /outside/); assert.equal(state(0).fb, null); assert.equal(said.length, 1, said.join('\n')); assert.match(said[0], /^Motor driver: .*outside/); delete global.liftlabConsole; J(0).accel = 1; J(0).busId = 0; run(0.1);
   const err = o => typeErrors('motor', { ...T, ...o }).join('; ');
   assert.match(err({ driver: 'function driver(st, u, params, dt) {\n  return { angle: q };\n}' }), /driver: line 2/); assert.match(err({ chip: null }), /chip: rn code, function chip\(st, v, params, x\)/); assert.match(err({ goal: null }), /goal:/); assert.match(err({ feedback: {} }), /feedback:/);
   assert.match(err({ params: { ...T.params, busId: 'x' } }), /params\.busId/); assert.match(err({ params: { ...T.params, id: 3 } }), /params\.id: a joint has/); assert.match(typeErrors('motor', { ...motorType('servo'), driver: T.driver }).join('; '), /driver: only a motor on a bus/);

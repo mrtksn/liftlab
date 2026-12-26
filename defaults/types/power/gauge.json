@@ -1,0 +1,45 @@
+{
+ "id": "gauge",
+ "label": "Plain gauge",
+ "tag": "Gauge",
+ "note": "For a design that doesn't say how it measures its pack: its volts and amps, with a little noise.",
+ "kind": "monitor",
+ "bus": "none",
+ "measures": [
+  "volts",
+  "amps"
+ ],
+ "channels": 1,
+ "params": {
+  "rate": 50,
+  "voltNoise": 0.02,
+  "ampNoise": 0.2
+ },
+ "fields": [
+  {
+   "id": "voltNoise",
+   "label": "Volts noise · hidden",
+   "path": [
+    "voltNoise"
+   ],
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "u": "V",
+   "dp": 2
+  },
+  {
+   "id": "ampNoise",
+   "label": "Amps noise · hidden",
+   "path": [
+    "ampNoise"
+   ],
+   "min": 0,
+   "max": 5,
+   "step": 0.05,
+   "u": "A",
+   "dp": 2
+  }
+ ],
+ "model": "function model(st, p, params, dt) {\n  const volts = p.volts + params.voltNoise * randn();\n  return { volts: volts, amps: p.amps + params.ampNoise * randn() };\n}\n"
+}

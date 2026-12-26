@@ -508,7 +508,7 @@ function finishPhysStep() {
     S.mb={K,acc:S.mb.acc.map((a,i)=>add6v(a,extra[i]))};
     S.acc=add(S.acc || [0,0,0],scl(impact.dv,1/PDT));S.wdot=add(S.wdot || [0,0,0],dw);
   }
-  sampleSensors(PDT);S.contactImpulse=null;healthStep(PDT);if(S.steps%40===0)pushHist();
+  sampleSensors(PDT);S.contactImpulse=null;healthStep();if(S.steps%40===0)pushHist();
 }
 function physStep(deferSamples=false) { S.contactImpulse=null;S.steps++;if(S.steps%2===0)control(PDT*2);dynamics(PDT);cargoStep(PDT);S.t+=PDT;if(!deferSamples)finishPhysStep(); }
 

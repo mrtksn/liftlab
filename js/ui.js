@@ -231,7 +231,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
       el('span', { class: 'lbl', text: 'Motor and prop' }), slider(c, 'tmax'), slider(c, 'prop'), spinSel(), pushSel(), selectF(c, 'pitch', 'Blade pitch', [['fixed', 'Fixed: speed sets thrust'], ['collective', 'Collective: governed speed, pitch sets thrust']]), slider(c, 'tau'), slider(c, 'fm'), propInfo(c),
       el('span', { class: 'lbl', text: 'Mass and health' }), slider(c, 'mass'), slider(c, 'health'), checkF(c, 'healthKnown', 'Controller knows the health'),
       el('span', { class: 'lbl', text: 'Heat, sensing and failure' }),
-      checkF(c, 'tsens', 'Temperature sensor on the motor'), checkF(c, 'telem', 'ESC telemetry (reports rpm and current)'),
+      ...Object.entries(motorTypeOf(c).sensors || {}).map(([k, s]) => checkF(c, k, s.label)),
       slider(c, 'tmaxC'), slider(c, 'cool'), checkF(c, 'failHeat', 'Overheating damages it'),
       selectF(c, 'failMode', 'When it fails', [['stop', 'It stops'], ['loss', 'It loses thrust']], rerender));
     if (c.failMode === 'loss') b.append(slider(c, 'failLoss'));

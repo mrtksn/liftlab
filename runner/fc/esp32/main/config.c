@@ -104,6 +104,17 @@ static int check_joints(const hw_config *c, char *err, int errn) {
   if (ne > (int)LB_ENCODERS) { snprintf(err, errn, "%d encoders: this chip can't count more than %d", ne, (int)LB_ENCODERS); return -1; }
   return 0;
 }
+/* How many channels the power monitor may have, and whether a sensor looked for on its own could sit at address a */
+static int pmon_channels(const hw_config *c) { return c->pmon_chip == HW_PMON_CODE ? 3 : lb_ina_channels(c->pmon_chip); }
+static int auto_takes(const hw_config *c, int a) {
+  const int auto_imu = !c->imu_addr && (((c->imu_driver == 0 || c->imu_driver == 1 || c->imu_driver == 3) && a == 0x68)
+      || ((c->imu_driver == 0 || c->imu_driver == 1) && a == 0x69)
+      || ((c->imu_driver == 0 || c->imu_driver == 2) && (a == 0x18 || a == 0x19)));
+  const int auto_baro = !c->baro_addr && (((c->baro_driver == 0 || c->baro_driver == 1) && a == 0x76) || (c->baro_driver >= 0 && a == 0x77));
+  const int auto_mag = !c->mag_addr && ((c->mag_driver >= 0 && c->mag_driver != 2 && a == 0x1e)
+      || ((c->mag_driver == 0 || c->mag_driver == 2) && (a == 0x2c || a == 0x2d)));
+  return auto_imu || auto_baro || auto_mag;
+}
 /* The wiring as a whole: no pin used twice, the ESC's longest pulse fits its period. */
 int hw_check(const hw_config *c, char *err, int errn) {
   for (int i = 0; i < HW_MAX_MOTORS; i++) if (!pin_ok(c->motor_pin[i])) { snprintf(err, errn, "reserved motor pin"); return -1; }
@@ -122,24 +133,21 @@ int hw_check(const hw_config *c, char *err, int errn) {
   if (a) {
     if (a < 8 || a > 0x77) { snprintf(err, errn, "invalid TOF250 I2C address"); return -1; }
     for (int i = 0; i < 3; i++) if (ds[i] >= 0 && as[i] == a) { snprintf(err, errn, "I2C address used twice"); return -1; }
-    const int auto_imu = !c->imu_addr && (((c->imu_driver == 0 || c->imu_driver == 1 || c->imu_driver == 3) && a == 0x68)
-        || ((c->imu_driver == 0 || c->imu_driver == 1) && a == 0x69)
-        || ((c->imu_driver == 0 || c->imu_driver == 2) && (a == 0x18 || a == 0x19)));
-    const int auto_baro = !c->baro_addr && (((c->baro_driver == 0 || c->baro_driver == 1) && a == 0x76) || (c->baro_driver >= 0 && a == 0x77));
-    const int auto_mag = !c->mag_addr && ((c->mag_driver >= 0 && c->mag_driver != 2 && a == 0x1e)
-        || ((c->mag_driver == 0 || c->mag_driver == 2) && (a == 0x2c || a == 0x2d)));
-    if (auto_imu || auto_baro || auto_mag) { snprintf(err, errn, "I2C address reserved by an automatic sensor address"); return -1; }
+    if (auto_takes(c, a)) { snprintf(err, errn, "I2C address reserved by an automatic sensor address"); return -1; }
   }
-  if (c->pmon_chip) {   /* the power monitor (pmon=, ina.h) */
-    const int pa = c->pmon_addr, nch = lb_ina_channels(c->pmon_chip);
-    if (!nch) { snprintf(err, errn, "pmon: the chip is 219, 226 or 3221"); return -1; }
-    if (pa < 0x40 || pa > (c->pmon_chip == LB_INA3221 ? 0x43 : 0x4F)) { snprintf(err, errn, "pmon: an INA%d answers at 0x40-0x%X", c->pmon_chip, c->pmon_chip == LB_INA3221 ? 0x43 : 0x4F); return -1; }
+  if (c->pmon_chip) {   /* the power monitor (pmon=, ina.h; a driver in code: any address) */
+    const int pa = c->pmon_addr, nch = pmon_channels(c), code = c->pmon_chip == HW_PMON_CODE;
+    if (!nch) { snprintf(err, errn, "pmon: the chip is 219, 226 or 3221, or 1: its driver in code"); return -1; }
+    if (code && (pa < 8 || pa > 119)) { snprintf(err, errn, "pmon: an I2C address, 8-119"); return -1; }
+    if (code && auto_takes(c, pa)) { snprintf(err, errn, "I2C address reserved by an automatic sensor address"); return -1; }
+    if (!code && (pa < 0x40 || pa > (c->pmon_chip == LB_INA3221 ? 0x43 : 0x4F))) { snprintf(err, errn, "pmon: an INA%d answers at 0x40-0x%X", c->pmon_chip, c->pmon_chip == LB_INA3221 ? 0x43 : 0x4F); return -1; }
     if (pa == c->tof_addr) { snprintf(err, errn, "I2C address used twice"); return -1; }
     for (int i = 0; i < 3; i++) if (ds[i] >= 0 && as[i] == pa) { snprintf(err, errn, "I2C address used twice"); return -1; }
     int used = 0, roles = 0;
     for (int k = 0; k < 3; k++) {
       const int u = c->pmon_use[k];
-      if (u < 0 || u > 3 || (u && k >= nch)) { snprintf(err, errn, "pmon: channel %d can't be used on an INA%d", k + 1, c->pmon_chip); return -1; }
+      if (u < 0 || u > 3) { snprintf(err, errn, "pmon: channel %d watches 0 (nothing), 1, 2 or 3", k + 1); return -1; }
+      if (u && k >= nch) { snprintf(err, errn, "pmon: channel %d can't be used on an INA%d", k + 1, c->pmon_chip); return -1; }
       if (u && (!isfinite(c->pmon_shunt[k]) || c->pmon_shunt[k] < 0.0001f || c->pmon_shunt[k] > 10)) { snprintf(err, errn, "pmon: a shunt of 0.0001-10 ohms"); return -1; }
       if (u == 1 || u == 2) { if (roles & u) { snprintf(err, errn, "pmon: one channel each for the motors' pack and the second pack"); return -1; } roles |= u; }
       used += u > 0;
@@ -204,8 +212,8 @@ static int hw_set1(hw_config *c, const char *line, char *err, int errn) {
   if (n < 0) { snprintf(err, errn, "%s: not a list of numbers", key); return -1; }
   if (!strcmp(key, "pmon")) {   /* pmon=CHIP,ADDR,USE1,SHUNT1[,USE2,SHUNT2,USE3,SHUNT3] or pmon=-1 */
     if (n == 1 && v[0] == -1) { c->pmon_chip = 0; for (int k = 0; k < 3; k++) c->pmon_use[k] = 0; }
-    else if (n < 4 || n > 8 || n % 2 || (v[0] != LB_INA219 && v[0] != LB_INA226 && v[0] != LB_INA3221) || v[1] != (int)v[1] || v[1] < 0 || v[1] > 127) {
-      snprintf(err, errn, "pmon=CHIP,ADDRESS,USE,SHUNT[,USE,SHUNT,USE,SHUNT]: chip 219, 226 or 3221; per channel what it watches (0 nothing, 1 the motors' pack, 2 a second pack, 3 another) and its shunt in ohms; or pmon=-1"); return -1;
+    else if (n < 4 || n > 8 || n % 2 || (v[0] != LB_INA219 && v[0] != LB_INA226 && v[0] != LB_INA3221 && v[0] != HW_PMON_CODE) || v[1] != (int)v[1] || v[1] < 0 || v[1] > 127) {
+      snprintf(err, errn, "pmon=CHIP,ADDRESS,USE,SHUNT[,USE,SHUNT,USE,SHUNT]: chip 219, 226 or 3221 (1: its driver in code, with the flight program); per channel what it watches (0 nothing, 1 the motors' pack, 2 a second pack, 3 another) and its shunt in ohms; or pmon=-1"); return -1;
     } else {
       c->pmon_chip = (int16_t)v[0]; c->pmon_addr = (uint8_t)v[1];
       for (int k = 0; k < 3; k++) {
@@ -332,7 +340,7 @@ void hw_describe(const hw_config *c, char *out, int n) {
   if (c->imu_pwr_pin >= 0) APP(" imu_power=%d,%d", c->imu_pwr_pin, c->imu_pwr_on); else APP(" imu_power=-1");
   APP(" acc_bias=%.4g,%.4g,%.4g acc_scale=%.5g,%.5g,%.5g gyro_bias=%.4g,%.4g,%.4g", (double)c->acc_bias[0], (double)c->acc_bias[1], (double)c->acc_bias[2],
       (double)c->acc_scale[0], (double)c->acc_scale[1], (double)c->acc_scale[2], (double)c->gyro_bias[0], (double)c->gyro_bias[1], (double)c->gyro_bias[2]);
-  if (c->pmon_chip) { APP(" pmon=%d,%d", c->pmon_chip, c->pmon_addr); for (int ch = 0; ch < lb_ina_channels(c->pmon_chip); ch++) APP(",%d,%.4g", c->pmon_use[ch], (double)c->pmon_shunt[ch]); }
+  if (c->pmon_chip) { APP(" pmon=%d,%d", c->pmon_chip, c->pmon_addr); for (int ch = 0; ch < pmon_channels(c); ch++) APP(",%d,%.4g", c->pmon_use[ch], (double)c->pmon_shunt[ch]); }
   else APP(" pmon=-1");
   if (c->batt2_pin >= 0) APP(" battery2=%d,%.1f", c->batt2_pin, (double)c->batt2_divider); else APP(" battery2=-1");
   APP(" servo_center=");

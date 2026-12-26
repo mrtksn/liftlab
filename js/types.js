@@ -21,7 +21,7 @@ const OUT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,23}$/;
 // A sensor type's outputs: [[name, size]…]: its quantity's, or its own (a dev's).
 const typeOutputs = t => t.kind === 'dev' ? Object.entries(t.outputs || {}).map(([k, o]) => [k, (o && o.size) || 1]) : KIND_OUTPUTS[t.kind] || [];
 const TYPE_LAYERS = { builtin: TYPES_SHIPPED, library: typeTables(), design: typeTables() };
-const TYPE_VIEWS = { boardKinds: {}, espProfiles: {}, benchBody: {}, sensorKinds: {}, sensorMass: {}, deviceProfiles: {}, fixQuality: {} };
+const TYPE_VIEWS = { boardKinds: {}, espProfiles: {}, benchBody: {}, sensorKinds: {}, sensorMass: {}, deviceProfiles: {}, fixQuality: {}, monitors: {} };
 const typesTable = name => TYPE_VIEWS[name];
 
 // An address list: numbers, and 'a-b' for every address from a to b, in order, each once (the first is the default).
@@ -32,6 +32,14 @@ function expandAddresses(list) {
     else if (!out.includes(x)) out.push(x);
   }
   return out;
+}
+// Such a list as people write it, 0x40–0x43, 0x48, and back (null: it isn't one)
+const addressText = list => (list || []).map(x => String(x).split('-').map(a => '0x' + (+a).toString(16)).join('–')).join(', ');
+function addressParse(text) {
+  const out = text.trim().replace(/\s*[–-]\s*/g, '-').split(/[\s,]+/).filter(Boolean).map(x => {
+    const p = x.split('-'), a = p.map(Number); return p.length > 2 || p.includes('') || !a.every(Number.isInteger) || a[0] > a[a.length - 1] ? null : a.length > 1 ? a.join('-') : a[0];
+  });
+  return out.length && !out.includes(null) ? out : null;
 }
 function typesMerged() {
   const m = typeTables();
@@ -88,6 +96,8 @@ function typesRebuild() {
     TYPE_VIEWS.sensorMass[id] = t.mass;
     TYPE_VIEWS.deviceProfiles[id] = Object.fromEntries(Object.entries(t.drivers || {}).map(([k, d]) => [k, { ...d, ...(typeof d.code === 'string' ? { id: 4 } : {}), addresses: expandAddresses(d.addresses) }]));   // (in code: the firmware's driver 4)
   }
+  for (const [id, t] of Object.entries(TYPES.power)) if (t.kind === 'monitor' && t.bus === 'i2c') TYPE_VIEWS.monitors[id] = { label: t.label, channels: t.channels, shuntV: t.shuntV, maxV: t.maxV, fields: t.fields,
+    params: t.params, drivers: Object.fromEntries(Object.entries(t.drivers || {}).map(([k, d]) => [k, { ...d, id: typeof d.code === 'string' ? 1 : d.id || 0, addresses: expandAddresses(d.addresses) }])) };   // (id: the firmware's chip number for it; 1: in code)
   const fix = TYPES.sensors.fix;
   if (fix && fix.presets) for (const [k, p] of Object.entries(fix.presets.choices)) TYPE_VIEWS.fixQuality[k] = { label: p.label, ...p.values };
 }
@@ -240,6 +250,13 @@ function typesAddDesign(defs) {
   for (const k in add) for (const [id, t] of Object.entries((defs && defs[k]) || {})) if (!TYPES_SHIPPED[k][id] && !TYPE_LAYERS.library[k][id]) { add[k][id] = t; n++; }
   return n ? typesSetLayer('design', add) : { ok: true, errors: [] };
 }
+// A device's code that fails as it runs (its model, its driver, its chip in the simulator) says why in the console: once, and
+// again for another reason, or after it went well for a while. st[key] keeps why; '' there: it goes well.
+function deviceFails(st, key, what, name, why) {
+  const plain = why.replace(/[\d.]+/g, ''), on = key + 'Said', last = st[on], still = !!st[key]; st[key] = why;
+  if (last && last.plain === plain && (still || S.t - last.t < 5)) return;   // (a number in it that changes is no other reason)
+  st[on] = { plain, t: S.t }; globalThis.liftlabConsole?.write('error', what, name + ': ' + why);
+}
 // The types a drone uses that aren't built in, as a design carries them (computers.types): { boards, sensors, motors, power }, or null.
 // battery: its Battery settings, for one whose pack is no part of it.
 function typesUsedBy(C, comps, battery) {
@@ -247,7 +264,8 @@ function typesUsedBy(C, comps, battery) {
   for (const b of [...((C && C.boards) || []), ...(C && C.ground ? [C.ground] : [])]) take('boards', b.kind);
   for (const c of comps || []) if (c.type === 'sensor') take('sensors', c.stype); else if (c.type === 'motor' || c.type === 'joint') take('motors', c.mtype); else if (c.pack) take('power', c.pack.type);
   for (const s of (C && C.wiring && C.wiring.sources) || []) take('power', s && s.kind);
-  take('power', battery && battery.type);
+  for (const b of Object.values((C && C.wiring && C.wiring.boards) || {})) for (const k of ['pmonChip', 'batteryGauge', 'batteryGauge2']) take('power', b && b[k]);
+  take('power', battery && battery.type); take('power', battery && battery.gauge);
   return Object.values(out).some(x => Object.keys(x).length) ? JSON.parse(JSON.stringify(out)) : null;
 }
 // Where a type comes from: 'builtin', 'library' (the user's, kept in this browser) or 'design' (only in a design).

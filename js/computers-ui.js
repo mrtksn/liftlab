@@ -131,6 +131,7 @@ function compFocus(view,opt={}){
 function compAddPick(v){
   const [what,k]=v.split(':');
   if(what==='board'){const C=JSON.parse(JSON.stringify(computers()));if(C.boards.length>=BOARD_MAX)return;const id=C.nextBoardId||Math.max(0,...C.boards.map(b=>b.id))+1;C.boards.push({id,kind:k,name:BOARD_KINDS[k].label,tasks:[]});setComputers(C,'add');renderComputers(true);archOpen({kind:'spot',id});return;}
+  if(what==='power'&&powerType(k).kind==='monitor'){addMonitor(k);return;}
   if(what==='power'){COMP.addPower={kind:k};openComputerView({kind:'addpower'});return;}
   if(what==='motor'){const c=addComp(motorType(k).drives==='joint'?'joint':'motor');motorSwap(c,k);$('#archDlg')?.close();bench.want=false;UI_PANELS.select('air');setEditMode(true);selectComp(c.id);return;}
   if(what==='sensor'){const c=k==='10dof'?(use10Dof(boardOf('core')),cfg.comps.find(c=>c.type==='sensor'&&c.kind==='imu')):addComp(k);renderComputers(true);archOpen({kind:'part',id:c.id});return;}
@@ -290,6 +291,13 @@ function addPower(type,values,name){
     powerAdded(id);
   }
 }
+// A power monitor for the flight controller: this chip, on the motors' pack first (its card: the pack's Voltage and current sensing)
+const monitorHost=()=>{const core=boardOf('core');return core&&ESP_PROFILES[core.kind]&&(mainPack(computers(),cfg.comps)||batteryParts(cfg.comps)[0])?core:null;};
+function addMonitor(id){
+  const core=monitorHost(),pack=mainPack(computers(),cfg.comps)||batteryParts(cfg.comps)[0],D=pmonDef({pmonChip:id});if(!core||!D)return;
+  editWiring(w=>{const B=hardwareBus(computers(),core),ch=(B.pmonCh||[]).some(c=>c&&c.source!=null&&c.source!=='')?B.pmonCh:[{source:pack.id}];w.boards[core.id]={...B,pmonChip:id,pmonDriver:'',pmonAddress:D.addresses[0],pmonCh:ch};},'pmonAdd');
+  HW_UI.open.add('d:sense'+pack.id);powerAdded(pack.id);
+}
 const powerAdded=id=>{$('#computerDlg').close();renderComputers(true);archOpen({kind:'power',id});};
 // The Add power detail: its type, a size of it, a name.
 function renderAddPower(box){
@@ -297,7 +305,7 @@ function renderAddPower(box){
   const st=COMP.addPower||(COMP.addPower={}),T=powerType(st.kind)||packType(),sizes=powerPresets(T),size=sizes.find(([k])=>k===st.preset)||sizes[0],name=size?size[1]:T.label;
   box.append(el('p',{text:'Where the power comes from. A battery goes on the airframe (its mass and place are a part you can move in Airframe); a USB port or bench supply stays off the drone. Then tick what it powers.'}),
     el('div',{class:'hw-fields'},
-      hardwareField('Kind',hardwareSelect('Kind','ap-kind',Object.values(TYPES.power).map(t=>[t.id,t.label]),T.id,v=>{COMP.addPower={kind:v};renderComputerDetail();})),
+      hardwareField('Kind',hardwareSelect('Kind','ap-kind',Object.values(TYPES.power).filter(t=>t.kind!=='monitor').map(t=>[t.id,t.label]),T.id,v=>{COMP.addPower={kind:v};renderComputerDetail();})),
       size?hardwareField(T.presets.label,hardwareSelect(T.presets.label,'ap-preset',sizes,size[0],v=>{st.preset=v;renderComputerDetail();})):null,
       hardwareText('Name',st.name||name,v=>{st.name=v;})),
     el('p',{class:'hint',text:'Every setting can be changed afterwards.'}),
@@ -340,7 +348,7 @@ function renderPowerSource(box,C,id){
   put(box,dsec('Powers',list,el('p',{class:'hint',text:'Each source\'s − joins one common ground. A board\'s 5 V converter is set in the board\'s own settings.'}),dissues([],I.warnings)));
   if(bat){
     const sense=el('div',{});mountHardware(sense,'[data-hw-role="battery"],[data-hw-role="pmon"]');
-    put(box,dfold('sense'+s.id,'Voltage and current sensing',el('p',{class:'hint',text:'Optional: lets the flight controller see this pack (low-battery warnings, thrust that stays true as it drains): a resistor divider on an ADC pin, or a power monitor (INA219, INA226, INA3221) for voltage and current.'}),sense));
+    put(box,dfold('sense'+s.id,'Voltage and current sensing',el('p',{class:'hint',text:'Optional: lets the flight controller see this pack (low-battery warnings, thrust that stays true as it drains): a resistor divider on an ADC pin, or a power monitor for voltage and current.'}),sense));
   }
   if(typeof powerDiagramView==='function')put(box,dfold('diagram','Power diagram',powerDiagramView(C,comps)));
   if(bat)put(box,dsec('Pack',partSettings(s.part)),physSection(s.part));

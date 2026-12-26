@@ -1,9 +1,10 @@
-// What LiftLab sends a robot's flight controller (its wiring, its program, its motors' drivers), as the pages make it, for
-// tools/test_flight_fw.c to give to the whole firmware: one robot with a motor of every kind, on each board (a C3 has the pins for all but the wheel).
+// What LiftLab sends a robot's flight controller (its wiring, its program, its motors' and its power monitor's drivers), as the
+// pages make it, for tools/test_flight_fw.c to give to the whole firmware: one robot with a motor of every kind and an INA3221 on
+// its two packs, on each board (a C3 has the pins for all but the wheel).
 //   node tools/test_flight_fw.js FILE
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
-const ctx = vm.createContext({ console, atob, TextEncoder, window: { addEventListener() {} }, LAWS: {}, RN_TASK_FORMULAS: {}, cfg: { comps: [] }, actuators: () => ctx.cfg.comps.filter(c => c.type === 'motor') });
+const ctx = vm.createContext({ console, atob, TextEncoder, battCfg: () => ({ cells: 2, capacity: 1 }), window: { addEventListener() {} }, LAWS: {}, RN_TASK_FORMULAS: {}, cfg: { comps: [] }, actuators: () => ctx.cfg.comps.filter(c => c.type === 'motor') });
 for (const f of ['math', 'defaults-data', 'types', 'rn-ops', 'rn-parse', 'rn-compile', 'rn-vm', 'rt-program', 'board-hardware', 'motor-models', 'power-models', 'motor-drivers', 'motor-wiring', 'hardware', 'driver-presets', 'boards', 'joints', 'link', 'sensor-models', 'sensor-drivers', 'part-geometry', 'designs', 'software'])
   vm.runInContext(fs.readFileSync(`js/${f}.js`, 'utf8'), ctx, { filename: f + '.js' });
 vm.runInContext('this.A = { hardwarePlan, hardwareSettings, runtimeChannels, rtDesignDevices, rtCompile, rtImage, rtPacked, rtDriversImage, rtMotorsImage, rtDevFloats };', ctx);
@@ -15,8 +16,10 @@ const robot = enc => [joint(1, 'Wheel', 'gearmotor', { counts: enc ? 1632 : 0 })
   joint(4, 'Hip', 'sts3215', { busId: 1, stop: 'hold' }), joint(5, 'Knee', 'sts3215', { busId: 2, by: 1, stop: 'zero' }),
   joint(6, 'Yaw', 'damiao', { busId: 1, master: 17, stop: 'off' }), joint(7, 'Arm', 'damiao', { busId: 2, master: 18, by: 1, stop: 'zero' })];
 const PARTS = { 2: { driver: 'mosfet' } };
+const PACKS = [{ id: 20, type: 'mass', battery: true, name: 'Battery', pack: { cells: 2, capacity: 1 } }, { id: 21, type: 'mass', battery: true, name: 'Board pack', pack: { cells: 2, capacity: 0.5 } }];
+const MONITOR = { pmonChip: 'ina3221', pmonDriver: 'code', pmonAddress: 65, pmonCh: [{ source: 20, shunt: 0.01 }, {}, { source: 21, shunt: 0.1 }] };
 
-// The program: every output is its knob, or let go; it shows what the motors say (−99: nothing), and counts; early: how long
+// The program: every output is its knob, or let go; it shows what the motors say (−99: nothing), its pack's volts, and counts; early: how long
 // it heard one of them in its first 0.9 s, which it spends beside the program before it (id: a memory of its own)
 function program(chs, devs, id) {
   const knobs = chs.flatMap((c, i) => [{ name: 'v' + i, kind: 'slider', min: -3000, max: 3000, step: 0.0001, value: c.kind === 'servo' ? 1500 : 0 }, { name: 'off' + i, kind: 'switch' }]);
@@ -27,14 +30,14 @@ function program(chs, devs, id) {
   if (st.age${id} == null) { st.age${id} = 0; st.early${id} = 0; }
   st.age${id} += dt;${devs.length ? `
   if (st.age${id} < 0.9 && s.dev.${devs.at(-1).name} != null) st.early${id} += dt;` : ''}
-  return { out: [${chs.map((c, i) => `knobs.off${i} > 0.5 ? OFF : knobs.v${i}`).join(', ')}], show: { n: st.n, early: st.early${id}${says.map(([k, e]) => `, ${k}: ${e}`).join('')} }, panic: 0 };
+  return { out: [${chs.map((c, i) => `knobs.off${i} > 0.5 ? OFF : knobs.v${i}`).join(', ')}], show: { n: st.n, early: st.early${id}, pack: s.vbatt${says.map(([k, e]) => `, ${k}: ${e}`).join('')} }, panic: 0 };
 }`;
-  return { panel: { knobs, show: ['n', 'early', ...says.map(s => s[0])] }, constants: {}, files: { tick } };
+  return { panel: { knobs, show: ['n', 'early', 'pack', ...says.map(s => s[0])] }, constants: {}, files: { tick } };
 }
 // A design on a board as it goes to the board: its lines, its upload, and the names the test knows its numbers by
-function give(kind, name, comps, { pi = false, prog = null } = {}) {
-  ctx.cfg.comps = comps;
-  const C = { boards: [{ id: 1, kind, name: 'FC', tasks: ['core'] }, ...(pi ? [{ id: 2, kind: 'pi4', name: 'Pi', tasks: ['pi'] }] : [])], wiring: { parts: PARTS, boards: { 1: pi ? { fcLinkTx: 17, fcLinkRx: 39 } : {} } } };
+function give(kind, name, motors, { pi = false, prog = null, monitor = MONITOR } = {}) {
+  const comps = ctx.cfg.comps = [...motors, ...PACKS];
+  const C = { boards: [{ id: 1, kind, name: 'FC', tasks: ['core'] }, ...(pi ? [{ id: 2, kind: 'pi4', name: 'Pi', tasks: ['pi'] }] : [])], wiring: { parts: PARTS, boards: { 1: { ...(pi ? { fcLinkTx: 17, fcLinkRx: 39 } : {}), ...monitor } } } };
   ctx.cfg.computers = C; const b = C.boards[0], plan = A.hardwarePlan(C, comps, b); assert.deepEqual([...plan.errors], [], name + ' on ' + kind);
   const chs = [...A.runtimeChannels(b)], devs = [...A.rtDesignDevices()], P = A.rtCompile(prog ? prog(program(chs, devs, 'P' + out.length)) : program(chs, devs, 'P' + out.length)); assert.deepEqual([...P.errors], []);
   const im = A.rtImage(P); assert.equal(im.tests, 1);
@@ -48,7 +51,7 @@ for (const [kind, enc, pi] of [['s3', true, false], ['esp32', true, true], ['c3'
   // the same motors with other settings (its drivers are others), another program with the same drivers, one with none
   const stiff = give(kind, 'stiffer', R.map(c => c.name === 'Yaw' ? { ...c, kp: 90 } : c), { pi }); assert.notDeepEqual(same, stiff);
   give(kind, 'counts-by-two', R, { pi, prog: p => { p.files.tick = p.files.tick.replace('st.n += 1', 'st.n += 2'); return p; } });
-  give(kind, 'no-buses', R.filter(c => c.id < 4), { pi });
+  give(kind, 'no-buses', R.filter(c => c.id < 4), { pi, monitor: {} });
   // its drives in another order: not how this board is wired
   give(kind, 'other-order', [R.find(c => c.name === 'Hip'), ...R.filter(c => c.name !== 'Hip')], { pi });
 }

@@ -69,15 +69,15 @@ const motorBaud = (b, kind, list = busMotors(b, kind), C = computers()) => { con
 function motorChipRun(j, v) {
   const st = jst.get(j.id), B = st && st.bus; if (!B) return null;
   if (!(st.volts > 0.5)) return null;
-  const T = motorTypeOf(j), m = motorCode(T, 'chip'); if (m.error) { B.err = 'chip: ' + m.error; return null; }
+  const T = motorTypeOf(j), m = motorCode(T, 'chip'); if (m.error) { deviceFails(B, 'chipErr', 'Chip in the simulator', j.name, m.error); return null; }
   if (B.chipKey !== m.key || !B.chip) { B.chipKey = m.key; B.chip = rnArena(m.P); }
   const A = B.chip, f = m.f;
   try {
     rnWrite(A, f.args[1].addr, f.args[1].t, v); rnWrite(A, f.args[2].addr, f.args[2].t, motorParams1(j, T));
     rnWrite(A, f.args[3].addr, f.args[3].t, { angle: st.th - motorSetting(j, 'offset', T) * D2R, speed: st.rate || 0, torque: st.out ? st.out.torque : 0, volts: st.volts, temp: hsOf(j).T, t: S.t });
     rnRun(m.P, A, 'chip');
-  } catch (e) { B.err = 'chip: ' + e.message; B.chip = null; return null; }
-  const r = rnRead(A, f.ret.addr, f.ret.t);
+  } catch (e) { deviceFails(B, 'chipErr', 'Chip in the simulator', j.name, e.message); B.chip = null; return null; }
+  B.chipErr = ''; const r = rnRead(A, f.ret.addr, f.ret.t);
   if (r.goal) st.goal = motorGoals(T).map(k => r.goal[k]);
   return r.reply;
 }
@@ -113,15 +113,14 @@ function motorWireSim(list, kind, baud, W) {
 }
 // One turn of a motor's driver: what it asks for goes out, what it says comes back (st.fb, null: it didn't answer)
 function motorDriverRun(j, st, wire, kind) {
-  const T = motorTypeOf(j), B = st.bus, m = motorCode(T, 'driver'); if (m.error) { B.err = 'driver: ' + m.error; st.fb = null; return; }
+  const T = motorTypeOf(j), B = st.bus, m = motorCode(T, 'driver'); if (m.error) { deviceFails(B, 'err', 'Motor driver', j.name, m.error); st.fb = null; return; }
   if (B.drvKey !== m.key || !B.drv) { B.drvKey = m.key; B.drv = rnArena(m.P); B.last = null; }
   const A = B.drv, f = m.f, x = motorCommand(j, T), v = jointCmd(j);
   rnWrite(A, f.args[1].addr, f.args[1].t, Number.isFinite(v) ? clamp(v, x.lo, x.hi) : null); rnWrite(A, f.args[2].addr, f.args[2].t, motorParams1(j, T));
   A[f.args[3].addr] = B.last == null ? 1 / (motorSetting(j, 'busHz', T) || 200) : S.t - B.last; B.last = S.t;
   if (kind === 'can') m.P.can = wire; else m.P.serial = wire;
-  B.err = '';
-  try { rnRun(m.P, A, 'driver'); const o = rnRead(A, f.ret.addr, f.ret.t); st.fb = o && Object.values(o).every(Number.isFinite) ? o : null; }
-  catch (e) { B.err = 'driver: ' + e.message; B.drv = null; st.fb = null; }   // (a trap: it starts again, as on the drone)
+  try { rnRun(m.P, A, 'driver'); const o = rnRead(A, f.ret.addr, f.ret.t); st.fb = o && Object.values(o).every(Number.isFinite) ? o : null; B.err = ''; }
+  catch (e) { deviceFails(B, 'err', 'Motor driver', j.name, e.message); B.drv = null; st.fb = null; }   // (a trap: it starts again, as on the drone)
   finally { m.P.can = m.P.serial = null; }
 }
 // The board's motor buses for one of its loops (mot_core.c mot_next, mot_run): one task talks to the motors, each in its

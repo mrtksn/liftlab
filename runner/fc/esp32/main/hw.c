@@ -267,7 +267,7 @@ int hw_sensors_init(const hw_config *c, hw_sensors *s, char *log, int logn) {
 static int sensors_find(const hw_config *c, hw_sensors *s, char *log, int logn) {
   int k = 0;
   if (c->tof_addr) tof_dev = add(c->tof_addr);
-  if (c->pmon_chip) pmon_dev = add(c->pmon_addr);
+  if (c->pmon_chip && c->pmon_chip != HW_PMON_CODE) pmon_dev = add(c->pmon_addr);
   /* the IMU, three tries: a chip that came up with the ESP32 (one supply) can need a moment, or a bus reset */
   for (int tries = 0; tries < 3 && c->imu_driver >= 0; tries++) {
     if (tries) { i2c_master_bus_reset(imu_i2c_bus); vTaskDelay(pdMS_TO_TICKS(50)); }

@@ -104,14 +104,15 @@ typedef struct {
   /* Appended in v16, (retired): level_yaw=. */
   float level_yaw;
   uint8_t tof_addr;             /* TOF250 7-bit I2C address, 0 disabled */
-  /* Appended in v18 (v17 blobs migrate with none): a power monitor on the sensors' I2C bus (pmon=CHIP,ADDR,USE,SHUNT…;
-   * ina.h): an INA219 or INA226 (one channel) or INA3221 (three). Each channel measures one pack's voltage and current
-   * through a shunt resistor in its + lead (pmon_shunt, ohms). What a channel watches (pmon_use): 0 nothing, 1 the
-   * motors' pack (its voltage stands in for battery= when that has no pin), 2 a second pack (for battery2=), 3
-   * another source (reported only). Every channel in use is reported (telemetry item "power", link frame
-   * RN_LINK_POWER): volts, amps and the charge used since power-up. */
+  /* Appended in v18 (v17 blobs migrate with none): a power monitor on the sensors' I2C bus (pmon=CHIP,ADDR,USE,SHUNT…):
+   * an INA219 or INA226 (one channel) or INA3221 (three), read by ina.h, or any chip whose driver in code comes with the
+   * flight program (chip 1: drv_core.h DRV_POWER; it has its own settings: the shunts here are for the record). Each
+   * channel measures one pack's voltage and current, an INA's through a shunt resistor in its + lead (pmon_shunt, ohms).
+   * What a channel watches (pmon_use): 0 nothing, 1 the motors' pack (its voltage stands in for battery= when that has no
+   * pin), 2 a second pack (for battery2=), 3 another source. "power" reports every channel in use: volts, amps and the
+   * charge used since power-up. */
   uint8_t pmon_addr;
-  int16_t pmon_chip;            /* 0 none, 219, 226, 3221 */
+  int16_t pmon_chip;            /* 0 none, 219, 226, 3221, or HW_PMON_CODE */
   int8_t pmon_use[3];
   int8_t pmon_pad;
   float pmon_shunt[3];
@@ -193,9 +194,9 @@ int hw_baro_read(float *alt);
 /* Poll the TOF250 without waiting for its register to settle. Returns 1 for a completed attempt.
  * Metres on success, -1 for out of range, 0 for a bus error. */
 int hw_tof_poll(int64_t now, float *range);
-/* Poll the power monitor (pmon=): one register per call, spread over its 50 ms period, so the sensor loop never waits
- * long. Returns 1 when a full set has been read: each channel's volts and amps (0 where unused); −1 when the chip
- * doesn't answer (it's looked for again once a second). 0: nothing new yet. */
+/* Poll the power monitor (pmon=, a chip the firmware has the driver of): one register per call, spread over its 50 ms
+ * period, so the sensor loop never waits long. Returns 1 when a full set has been read: each channel's volts and amps (0
+ * where unused); −1 when the chip doesn't answer (it's looked for again once a second). 0: nothing new yet. */
 int hw_pmon_poll(int64_t now, float volts[3], float amps[3]);
 int hw_mag_read(float mag[3]);
 /* The gyro's offset, as the chip reads it, taken off every reading from now on (it replaces the one before). */
@@ -220,6 +221,7 @@ int hw_i2c_scan(char *out, int n);
  * it (yet); restart(role)
  * starts it again (its chip set up again). Set by the flight firmware (flight.c), which has them (drv_core.h). */
 enum { HW_CODE_IMU = 1, HW_CODE_BARO, HW_CODE_MAG };   /* (drv_core.h DRV_IMU, DRV_BARO, DRV_MAG) */
+enum { HW_PMON_CODE = 1 };   /* (hw_config pmon_chip: flight.c reads that one itself, hw_pmon_poll doesn't) */
 void hw_drivers(int (*read)(int role, float *out, int n), void (*restart)(int role));
 /* One transfer for a device's driver in the flight program (rt_core.h bus): reg −1 reads without a register. 0 ok. */
 int hw_dev_xfer(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr);

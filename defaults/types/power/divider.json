@@ -1,0 +1,47 @@
+{
+ "id": "divider",
+ "label": "Voltage divider",
+ "tag": "ADC",
+ "note": "Two resistors from a pack to an analog pin of the flight controller: its volts, not its amps.",
+ "kind": "monitor",
+ "bus": "adc",
+ "measures": [
+  "volts"
+ ],
+ "channels": 1,
+ "params": {
+  "rate": 20,
+  "ratio": 11,
+  "noise": 0.004,
+  "top": 3.1
+ },
+ "fields": [
+  {
+   "id": "ratio",
+   "label": "Divider ratio",
+   "path": [
+    "ratio"
+   ],
+   "min": 1,
+   "max": 30,
+   "step": 0.1,
+   "u": "",
+   "dp": 2,
+   "core": true
+  },
+  {
+   "id": "noise",
+   "label": "Noise at the pin · hidden",
+   "path": [
+    "noise"
+   ],
+   "min": 0,
+   "max": 0.05,
+   "step": 0.001,
+   "u": "mV",
+   "dp": 0,
+   "k": 1000
+  }
+ ],
+ "model": "function model(st, p, params, dt) {\n  // The pin gets the pack's volts, divided. The converter reads it in steps of a millivolt, up to about 3.1 V\n  const pin = Math.round(clamp(p.volts / params.ratio + params.noise * randn(), 0, params.top) * 1000) / 1000;\n  // Each reading moves what the firmware says a fifth of the way\n  if (st.volts == null) st.volts = pin * params.ratio;\n  st.volts += (pin * params.ratio - st.volts) * 0.2;\n  return { volts: st.volts };\n}\n"
+}

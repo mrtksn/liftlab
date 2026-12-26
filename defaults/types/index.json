@@ -33,6 +33,11 @@
  "power": [
   "lipo",
   "usb",
-  "bench"
+  "bench",
+  "ina3221",
+  "ina219",
+  "ina226",
+  "divider",
+  "gauge"
  ]
 }

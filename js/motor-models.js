@@ -72,6 +72,41 @@ function modelRun(m, st, out) {
   if (Number.isFinite(sum)) return '';
   st.arena = rnArena(m.P); return 'it gave ' + m.out.map(o => o[0]).filter(k => !Number.isFinite(out[k])).join(', ') + ' that is no number';
 }
+// Its memory, kept in st: fresh with another model
+function deviceArena(st, m) { if (st.modelKey !== m.key) { st.modelKey = m.key; st.arena = rnArena(m.P); } return st.arena; }
+// How a run went (why; '': well): its results, or null
+function deviceSays(st, what, name, why) { if (why) { deviceFails(st, 'why', what, name, why); return null; } st.why = ''; return st.out; }
+
+/* ── the sensors built into a motor or a pack (sensors) ── */
+// { id: { label, rate: times a second, gives: [names], model } }. A part is fitted with one by a setting of that name.
+//   function model(st, p, params, dt) { … return { <what it gives> }; }
+// p: t; temp, how hot the part is [°C]; a motor's speed [rad/s] and amps too. params: the part's settings. LiftLab's own are
+// written the same way (defaults/types/motors/, power/); health.js runs those a part has, as often as each reads.
+const SENSE_CODE = { made: new Map(), of: new WeakMap() }, senseTakes = T => ['t', 'temp', ...(T.drives ? ['speed', 'amps'] : [])];
+function senseModel(T, s) {
+  const { num, rec, state } = RT, nums = names => rec(Object.fromEntries(names.map(k => [k, num]))), names = motorSetNames(T);
+  return modelOf(SENSE_CODE, s, JSON.stringify([s.model, s.gives, senseTakes(T), names]), () => ({ names: ['st', 'p', 'params', 'dt'], args: [state(), nums(senseTakes(T)), nums(names), num], ret: nums(s.gives) }), () => names);
+}
+function senseErrors(t) {
+  if (t.sensors == null) return [];
+  if (typeof t.sensors !== 'object' || Array.isArray(t.sensors) || !(t.drives === 'prop' || t.kind === 'battery')) return ['sensors: { id: { label, rate, gives, model } }, those a propeller\'s motor or a pack may have in it'];
+  return Object.entries(t.sensors).flatMap(([id, s]) => {
+    const at = 'sensors.' + id + '.'; if (!OUT_NAME.test(id) || !s || typeof s !== 'object') return ['sensors.' + id + ': a plain name, with { label, rate, gives, model }'];
+    const e = [(typeof s.label !== 'string' || !s.label.trim()) && at + 'label', !(s.rate >= 0.1 && s.rate <= 1000) && at + 'rate: 0.1 to 1000 times a second',
+      (!Array.isArray(s.gives) || !s.gives.length || s.gives.some(k => !OUT_NAME.test(k))) && at + 'gives: the names of what it says', (typeof s.model !== 'string' || s.model.length > 20000) && at + 'model: rn code, function model(st, p, params, dt)'].filter(Boolean);
+    if (e.length || typeof rnCompileAll !== 'function') return e;
+    const m = senseModel(t, { ...s }); return m.error ? [at + 'model: ' + m.error] : [];
+  });
+}
+// What one says now, into st.out, or null if its model failed. now: { temp, speed, amps }; of: its part, set(of, k, T): a setting
+function senseRun(st, T, s, name, now, of, set, dt) {
+  const m = senseModel(T, s), out = st.out || (st.out = {}); if (m.error) return deviceSays(st, 'Built-in sensor', name, m.error);
+  const A = deviceArena(st, m); A[m.at.t] = S.t; A[m.dt] = dt;
+  for (const k in now) if (m.at[k] != null) A[m.at[k]] = now[k];
+  for (let i = 0; i < m.names.length; i++) A[m.set + i] = set(of, m.names[i], T);
+  m.P.rand = hrandn; return deviceSays(st, 'Built-in sensor', name, modelRun(m, st, out));
+}
+
 const MOTOR_CODE = { made: new Map(), of: new WeakMap() };
 const motorModel = T => modelOf(MOTOR_CODE, T, JSON.stringify([T.model, motorGoals(T), motorSetNames(T)]), () => motorModelSig(T), motorSetNames);
 
@@ -93,7 +128,7 @@ function motorTypeErrors(t) {
   });
   if (Array.isArray(t.command) && t.command.length > 1 && !('by' in P)) e.push('params.by: which of its commands it takes (0: the first)');
   if (t.stops != null && !(Array.isArray(t.stops) && t.stops.length && t.stops.every(s => MOTOR_STOPS[s]))) e.push('stops: of ' + Object.keys(MOTOR_STOPS).join(', '));
-  e.push(...typeStateErrors(t));
+  e.push(...typeStateErrors(t), ...senseErrors(t));
   if (motorGoals(t).some(k => !OUT_NAME.test(k)) || t.goal != null && !Array.isArray(t.goal)) e.push('goal: the names of the numbers its chip keeps for the model');
   for (const k of Object.keys(t.feedback || {})) if (!OUT_NAME.test(k)) e.push('feedback.' + k + ': a plain name');
   if (t.drives === 'joint') for (const k of Object.keys(P)) if (JOINT_OWN.includes(k)) e.push('params.' + k + ': a joint has a ' + k + ' of its own, name it another way');
@@ -255,7 +290,7 @@ function motorRun(c, st, T, cmd, angle, speed, volts, temp, dt) {
   return out;
 }
 function motorFails(c, st, why) {
-  if (st.why !== why) { st.why = why; globalThis.liftlabConsole?.write('error', 'Motor model', c.name + ': ' + why); }
+  deviceFails(st, 'why', 'Motor model', c.name, why);
   return Object.assign(st.out, MOTOR_NONE);
 }
 // The command it gets now: what was sent, after its delay (lag); NaN: nothing drives it
