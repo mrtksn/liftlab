@@ -508,14 +508,12 @@ function driverManager(c){
           code?UI.button({class:'btn sm','data-drv-edit':id,title:mine?'Change it in the type':'Your own copy of this type, with this driver to change',onclick:()=>driverEditIn(c,id)},mine?'Edit':'Edit a copy'):null)),
       view);
   });
-  return dsec('Drivers',...rows,dactions(UI.button({class:'btn sm',id:'drv-new-'+c.id,onclick:()=>driverEditIn(c,null)},'+ New driver')),
+  return dsec('Drivers',...rows,dactions(UI.button({class:'btn sm',id:'drv-new-'+c.id,onclick:()=>driverEditIn(c,null)},'+ New driver'),typeEditBtn('sensors',tid,t=>{c.stype=t.id;undoKey='stype';},'type-edit-'+c.id)),
     mine?null:el('p',{class:'hint',text:'Built-in type: a new or changed driver goes into a copy of it, yours, that this part then uses.'}));
 }
 // The type's editor, at one driver (null: a new one in code): the part's own type, or a copy of a built-in one.
 function driverEditIn(c,id){
-  const T=sensorTypeOf(c),mine=typeSource('sensors',sensorTypeId(c))!=='builtin';
-  typeLibraryOpen();typeEdit('sensors',T,!mine);const d=TLIB.draft;
-  if(!mine){TLIB.adopt=c.id;d.label=(T.label+' (mine)').slice(0,40);d.id=typeFreeId(d.label);}
+  typeEditFrom('sensors',sensorTypeId(c),t=>{c.stype=t.id;undoKey='stype';});const d=TLIB.draft;
   const D=d.drivers=d.drivers||{};
   if(id==null){let n=1;while(D['code'+n])n++;id='code'+n;D[id]={label:'Driver '+n,addresses:[0x60],...driverStarter(d)};}
   TLIB['drvOpen'+id]=true;TLIB.json=JSON.stringify(d,null,1);typeLibraryRender();

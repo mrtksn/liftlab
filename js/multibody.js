@@ -43,7 +43,7 @@ function buildBodies() {   // (what's on the drone now: a load dropped or picked
   for (const c of liveComps()) {
     const b = bodyIndexOf(c), o = MB.bodies[b].pivot;
     MB.of.set(c.id, b);
-    if (c.type === 'motor' || c.type === 'joint' || c.type === 'sensor' || c.type === 'latch') items[b].push({ m: c.mass, r: sub(partMassRest(c), o), I: null });
+    if (c.type === 'motor' || c.type === 'joint' || c.type === 'sensor' || c.type === 'latch') items[b].push({ m: c.mass, r: sub(partMassRest(c), o), I: c.type === 'joint' ? jointI(c) : null });
     else if (c.type === 'mass') items[b].push({ m: c.mass, r: sub(partMassRest(c), o), I: shapeI(c) });
     else if (c.type === 'link') items[b].push({ m: c.mass, r: sub(partMassRest(c), o), I: rodI(c) });
   }

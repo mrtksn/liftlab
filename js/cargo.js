@@ -111,7 +111,7 @@ function looseBody(name, parts, kind = 'rigid') {
     const ball = 0.4 * c.mass * 0.015 * 0.015, I0 = [ball, 0, 0, 0, ball, 0, 0, 0, ball];   // (a point mass still has some size)
     if (c.type === 'mass') items.push({ m: c.mass, r: partMassRest(c), I: shapeI(c) });
     else if (c.type === 'link') items.push({ m: c.mass, r: partMassRest(c), I: rodI(c) });
-    else items.push({ m: c.mass || 0.01, r: partMassRest(c), I: I0 });
+    else items.push({ m: c.mass || 0.01, r: partMassRest(c), I: c.type === 'joint' && jointI(c) || I0 });
     if (c.type === 'mass') {
       if (c.model) for (const p of partSolidContacts(c)) pts.push({ r: p.rest, rad: p.r });
       else if (c.shape === 'box') for (const p of boxPoints(c.pos, c.size, massRot(c))) pts.push({ r: p.rest, rad: p.r });
@@ -120,6 +120,7 @@ function looseBody(name, parts, kind = 'rigid') {
     } else if (c.type === 'link') pts.push({ r: c.pos.slice(), rad: 0.006 }, { r: linkTip(c), rad: 0.009 });
     else if (c.type === 'hang') pts.push({ r: c.pos.slice(), rad: payloadRad(c) });
     else if (c.type === 'motor') pts.push({ r: c.pos.slice(), rad: 0.018 }, { r: add(c.pos, [0, 0, 0.02]), rad: Math.min(0.03, propR(c) * 0.3) });
+    else if (c.type === 'joint' && jointCase(c).solid) for (const p of jointContacts(c)) pts.push({ r: p.rest, rad: p.r });
     else pts.push({ r: c.pos.slice(), rad: c.type === 'joint' ? 0.015 : 0.01 });
   }
   let m = 0, cm = [0, 0, 0]; for (const it of items) { m += it.m; cm = add(cm, scl(it.r, it.m)); } cm = scl(cm, 1 / Math.max(1e-6, m));

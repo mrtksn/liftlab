@@ -10,7 +10,7 @@ const rndA = (a, d = 3) => (Array.isArray(a) ? a.map(x => rnd(x, d)) : a);
 const CTRLS = Object.keys(LL_DEFAULTS.viewButtons.flight).filter(a => LL_DEFAULTS.viewButtons.flight[a].stick);
 
 Object.assign(AGENT_TOOLS, {
-  get_health: { desc: 'Every motor, servo and the battery: the true state (working, stopped, prop broken, thrust lost, jammed, limp; cut, cells lost), the temperature and its limit, what the drone\'s sensors read, and what happened.',
+  get_health: { desc: 'Every motor, joint and the battery: the true state (working, stopped, prop broken, thrust lost, jammed, limp; cut, cells lost), the temperature and its limit, what the drone\'s sensors read, and what happened.',
     params: obj({}),
     run: () => {
       const b = battCfg();
@@ -19,19 +19,19 @@ Object.assign(AGENT_TOOLS, {
         return { id: c.id, name: c.name, state: s.prop ? 'prop broken' : s.dead ? 'stopped' : s.loss > 0.004 ? `lost ${Math.round(s.loss * 100)}% thrust` : (motorSays(c) || {}).text || 'working', cause: s.cause || undefined,
           temp_C: rnd(s.T, 1), limit_C: c.tmaxC ?? 120, health_pct: c.health, sensor_temp_C: rnd(r.T, 1), esc_current_A: rnd(r.I, 1) };
       });
-      const servos = joints().map(j => { const s = hs.get(j.id) || {}, st = jst.get(j.id) || {};
+      const turning = joints().map(j => { const s = hs.get(j.id) || {}, st = jst.get(j.id) || {};
         return { id: j.id, name: j.name, state: s.limp ? 'limp' : s.jam != null ? 'jammed' : (motorSays(j) || {}).text || 'working', angle_deg: rnd((st.th || 0) * R2D, 1) }; });
       return {
-        motors, servos,
+        motors, joints: turning,
         battery: { state: hb.cut ? 'cut out' : hb.cellsLost ? `${hb.cellsLost} cells lost` : hb.fade > 0.005 ? `worn ${Math.round(hb.fade * 100)}%` : 'working', charge_pct: Math.round(100 * Math.max(0, S.batt.soc ?? 1)), volts: rnd(S.battV, 2), temp_C: rnd(hb.T, 1), limit_C: b.tmaxC, cells: b.cells,
           sensors: { volts: rnd(hread.b.V, 2), amps: rnd(hread.b.I, 1), temp_C: rnd(hread.b.T, 1) } },
         events: (sup.log || []).slice(0, 10).map(l => `${rnd(l.t, 1)} s: ${l.msg}`) };
     } },
-  get_actuators: { desc: 'What each motor and servo is doing now: a motor\'s commanded and real thrust [N], throttle, prop speed [rad/s], current [A], and whether it is at its limit; a servo\'s commanded and real angle [deg] and torque.',
+  get_actuators: { desc: 'What each motor and joint is doing now: a motor\'s commanded and real thrust [N], throttle, prop speed [rad/s], current [A], and whether it is at its limit; what a joint\'s motor is sent, its real angle [deg], speed [rpm] and torque.',
     params: obj({}),
     run: () => ({
       motors: actuators().map(c => { const st = act.get(c.id) || {}, asked = thrustAsked(c); return { id: c.id, name: c.name, thrust_cmd_N: rnd(asked, 2), thrust_N: rnd(st.T * motorEff(c), 2), max_N: c.tmax, throttle: rnd(st.u), rpm: rnd((st.Omega || 0) * 60 / (2 * Math.PI), 0), current_A: rnd(st.i, 1), at_limit: asked >= c.tmax * 0.98, pusher: !!c.push, spin: c.spin }; }),
-      servos: joints().map(j => { const st = jst.get(j.id) || {}; return { id: j.id, name: j.name, mode: j.mode, sent: (a => Number.isFinite(a.v) ? rnd(a.v, 1) + ' ' + a.unit : 'let go')(jointAsked(j)), real_deg: rnd((st.th || 0) * R2D, 1), torque_Nm: rnd(st.tq), range_deg: j.range }; }),
+      joints: joints().map(j => { const st = jst.get(j.id) || {}; return { id: j.id, name: j.name, mode: j.mode, sent: (a => Number.isFinite(a.v) ? rnd(a.v, 1) + ' ' + a.unit : 'let go')(jointAsked(j)), real_deg: rnd((st.th || 0) * R2D, 1), rpm: rnd((st.rate || 0) * 30 / Math.PI, 1), torque_Nm: rnd(st.tq), ...(motorTurns(j) === 'range' ? { range_deg: jointSpan(j) } : {}) }; }),
     }) },
   get_sensors: { desc: 'Each sensor\'s latest reading.',
     params: obj({}),

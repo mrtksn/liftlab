@@ -669,10 +669,11 @@ function rtGoals(panel, show, pi) {
 // null until it has a reading. [{ name, outputs: [[key, size]…] }], in the parts' order. In LiftLab, the design's
 // (sensor-models.js rtDesignDevices); in the FC lab, LiftLab's (fc-lab-host.js liftlabLab.devices).
 const RT_S_N = 33, RT_SIN_MAX = 128, RT_DEV_MAX = RT_SIN_MAX - RT_S_N;   // (rt_core.h: s's floats, the room left for s.dev)
-function rtDevicesNow() {
-  if (typeof rtDesignDevices === 'function') return rtDesignDevices();
-  try { const L = typeof window !== 'undefined' && window.parent !== window ? window.parent.liftlabLab : null; return L && L.devices ? L.devices() : []; } catch (e) { return []; }
-}
+const rtHostSays = what => { try { const L = typeof window !== 'undefined' && window.parent !== window ? window.parent.liftlabLab : null; return L && L[what] ? L[what]() : []; } catch (e) { return []; } };
+const rtDevicesNow = () => typeof rtDesignDevices === 'function' ? rtDesignDevices() : rtHostSays('devices');
+// And its outputs, in tick's order, for the reference: [{ name, unit, lo, hi, zero, rest: what zero is }]
+// (software.js rtDesignOutputs)
+const rtOutputsNow = () => typeof rtDesignOutputs === 'function' ? rtDesignOutputs() : rtHostSays('outputs');
 function rtDevSig(devs) {
   const { num, rec, opt, arr } = RT;
   return rec(Object.fromEntries(devs.map(d => [d.name, opt(rec(Object.fromEntries(d.outputs.map(([k, n]) => [k, n > 1 ? arr(num, n) : num]))))])));
@@ -985,8 +986,9 @@ function rtContext(project, file, opts = {}) {
     for (const k of panel.knobs) rows.push(['knobs.' + k.name, `${k.label !== k.name ? k.label + ' · ' : ''}${k.kind === 'slider' || k.kind === 'pi' ? `${rtFmt(k.min)} to ${rtFmt(k.max)}` : k.kind === 'switch' ? '0 or 1' : '1 while pressed'}${k.from === 'pi' ? ', the Pi sets it' : ''}`]);
     rows.push(['dt', 's since the last call']);
     grp('Its inputs', rows);
-    const show = file === 'pi' ? panel.pi.show : panel.show;
-    grp('It returns', [['out: [ … ]', file === 'pi' ? 'the "from": "pi" knobs\' values, in the panel\'s order' : `a pulse (µs) or duty for each output, in the wiring's order (up to ${RT_OUT_MAX})`],
+    const show = file === 'pi' ? panel.pi.show : panel.show, outs = file === 'pi' ? [] : rtOutputsNow();
+    grp('It returns', [['out: [ … ]', file === 'pi' ? 'the "from": "pi" knobs\' values, in the panel\'s order' : `what each output gets, in this order (up to ${RT_OUT_MAX}); OFF lets its motor go`],
+      ...outs.map((o, i) => [`out[${i}]`, `${o.name} · ${o.unit}, ${rtFmt(o.lo)} to ${rtFmt(o.hi)}${o.zero === o.lo && !o.zero ? '' : `, ${rtFmt(o.zero)}: ${o.rest}`}`]),
       ...show.map(n => ['show.' + n, 'listed in the panel\'s show']), ['panic', '1 stops the motors (it latches)']]);
   } else if (panel?.jobs?.some(j => j.fn === file) && !opts.library) {   // (a job's function: what it takes, by group; its parameters; what it gives)
     const j = panel.jobs.find(j => j.fn === file), all = jobValues(panel, j.name), rows = [['st', 'memory between calls: if (st.x == null) st.x = 0', 'st.'], ['s.t', 's since it started']];

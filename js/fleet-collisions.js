@@ -27,7 +27,9 @@ function fleetShapesCurrent() {
     } else if(c.type==='link') {
       const dir=m3v(rotation,linkDir(c)), axes=frameFrom(dir,[1,0,0]);
       boxes.push(fleetBox(add(center,scl(dir,c.length/2)),axes,[.014,.014,c.length],c));
-    } else boxes.push(fleetBox(center,rotation,c.type==='joint'?[.04,.02,.036]:[.025,.025,.018],c));
+    } else if(c.type==='joint') {   // (its motor's case, where it is drawn)
+      const K=jointCase(c),q=posePoint(c,K.pos);boxes.push(fleetBox(add(S.p,m3v(R,q.p)),m3m(m3m(R,q.R),K.R),K.size,c));
+    } else boxes.push(fleetBox(center,rotation,[.025,.025,.018],c));
   }
   return {boxes,props};
 }

@@ -69,7 +69,7 @@ function buildHealth1() {
   const list = el('div', { class: 'h-list' }), group = t => list.append(el('span', { class: 'h-group ui-label', text: t }));
   if (actuators().length) group('Motors');
   for (const c of actuators()) list.append(healthRow(c.id, c.name, breakMenu([['stop', 'Stop it'], ['loss', `Lose ${c.failLoss ?? 50}% thrust`], ['prop', 'Break its prop']], v => breakDevice(c, v), 'Break ' + c.name, c.id)));
-  if (joints().length) group('Servos');
+  if (joints().length) group('Joints');
   for (const j of joints()) list.append(healthRow(j.id, j.name, breakMenu([['jam', 'Jam it'], ['limp', 'Make it go limp']], v => breakDevice(j, v), 'Break ' + j.name, j.id)));
   group('Power');
   const pm = cargo.pmap, others = pm ? [...pm.srcs].filter(([id]) => id !== pm.main) : [];
@@ -107,7 +107,8 @@ function renderHealth(force) {
     put(c.id, (s.T - ambient()) / Math.max(10, lim - ambient()), `${Math.round(s.T)}°`, truth[0], truth[1], seen);
   });
   joints().forEach(j => {
-    const s = hs.get(j.id) || {}, own = says(j) || ['working', '', '']; put(j.id, 0, '', s.limp ? 'limp' : s.jam != null ? 'jammed' : own[0], s.limp || s.jam != null ? 'bad' : own[1], own[2] ? [['sim', own[2]]] : []);
+    const s = hs.get(j.id) || {}, own = says(j) || ['working', '', ''], T = motorTypeOf(j), temp = s.T ?? ambient(), warms = 'heatCapacity' in T.params;   // (one that says what it loses)
+    put(j.id, warms ? (temp - ambient()) / Math.max(10, motorSetting(j, 'tmaxC', T) - ambient()) : 0, warms ? `${Math.round(temp)}°` : '', s.limp ? 'limp' : s.jam != null ? 'jammed' : own[0], s.limp || s.jam != null ? 'bad' : own[1], own[2] ? [['sim', own[2]]] : []);
   });
   {
     const b = battCfg(), r = hread.b, soc = S.batt && S.batt.soc != null ? S.batt.soc : 1;

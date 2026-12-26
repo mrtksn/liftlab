@@ -117,7 +117,7 @@ function massProps(which, comps = which === 'truth' ? liveComps() : cfg.comps, a
   const items = [{ m: cfg.frame.mass, r: partMassRest(cfg.frame), I: frameI() }];
   for (const c of comps) {
     const pose = () => posePoint(c, partMassRest(c), ang);
-    if (c.type === 'motor' || c.type === 'joint' || c.type === 'sensor' || c.type === 'latch') items.push({ m: c.mass, r: pose().p, I: null });
+    if (c.type === 'motor' || c.type === 'joint' || c.type === 'sensor' || c.type === 'latch') { const P = pose(), I = c.type === 'joint' ? jointI(c) : null; items.push({ m: c.mass, r: P.p, I: I && m3m(m3m(P.R, I), m3T(P.R)) }); }
     else if (c.type === 'mass') { if (which === 'truth' || c.known) { const P = pose(); items.push({ m: c.mass, r: P.p, I: m3m(m3m(P.R, shapeI(c)), m3T(P.R)) }); } }
     else if (c.type === 'link') { if (which === 'truth' || c.known) { const P = pose(); items.push({ m: c.mass, r: P.p, I: m3m(m3m(P.R, rodI(c)), m3T(P.R)) }); } }
   }
@@ -215,7 +215,8 @@ function contactPoints() {
   for (const c of liveComps()) {
     const b = on(c);
     if (c.type === 'motor' || c.type === 'joint') {
-      pts.push({ rest: add(c.pos, [0, 0, -0.03]), b, r: 0 }, { rest: c.pos.slice(), b, r: c.type === 'motor' ? 0.018 : 0.015 });
+      if (c.type === 'joint' && jointCase(c).solid) for (const p of jointContacts(c)) pts.push({ ...p, b });
+      else pts.push({ rest: add(c.pos, [0, 0, -0.03]), b, r: 0 }, { rest: c.pos.slice(), b, r: c.type === 'motor' ? 0.018 : 0.015 });
       if (!parentOf(c)) for (const k of [1 / 3, 2 / 3]) pts.push({ rest: scl(c.pos, k), b: 0, r: 0.008 });   // the arm from the hub
     } else if (c.type === 'mass') {
       if (c.model) { for (const p of partSolidContacts(c)) pts.push({ ...p, b }); continue; }

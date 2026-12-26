@@ -47,7 +47,7 @@ function flightPhysicsFields(c, onChanged) {
   const num = (owner, key, label, min, max, step, unit, fallback) => flightNumber(owner, key, label, min, max, step, unit, fallback, changed, prefix);
   if (c.type === 'motor') {
     const mp = flightMotor(c), prop = c.propPhysics || {}; let p = c.motorPhysics || {};
-    changed = () => { c.motorPhysics = p; c.propPhysics = prop; flightPhysicsEdited(c); };
+    changed = () => { c.motorPhysics = Object.assign(c.motorPhysics || p, p); c.propPhysics = prop; flightPhysicsEdited(c); };   // (its type's own settings are kept there too: ui.js motorFields)
     const select = UI.select({id: `${prefix}-kind`, 'aria-label': 'Motor model'});
     for (const [v, label] of [['generic', 'Generic motor (estimated)'], ['brushless', 'Fixed brushless motor'], ['brushed', 'Fixed brushed motor']]) select.append(el('option', {value: v, text: label}));
     select.value = mp.kind;
@@ -77,12 +77,6 @@ function flightPhysicsFields(c, onChanged) {
       setText(summary, `Reference RPM: ${Math.round(current.Om * 60 / (2 * Math.PI))}; ${current.kind === 'generic' ? 'estimated ' : ''}KV: ${Math.round(60 / (2 * Math.PI * current.Ke))}. Sonic tip RPM here: ${Math.round(flightAtmosphere().sound * 60 / (2 * Math.PI * propR(c)))}. Sonic speed is not a safe operating limit. RPM limits generate a warning.`);
     };
     refresh(); cardRefresh.get(c.id)?.push(refresh); box.append(summary);
-  } else if (c.type === 'joint') {
-    const p = c.servoPhysics || {};
-    changed = () => { c.servoPhysics = p; flightPhysicsEdited(c); };
-    box.append(num(p, 'idleW', 'Servo idle draw', 0, 20, .05, 'W', .15),
-      num(p, 'stallW', 'Additional electrical loss at stall', 0, 100, .5, 'W', 5),
-      num(p, 'efficiency', 'Servo mechanical efficiency', .1, 1, .05, '', .65));
   } else if (c.type === 'mass') {
     if (c.battery) {
       const check = UI.input({type: 'checkbox', id: `${prefix}-auto`}); check.checked = c.batteryAutoMass !== false;

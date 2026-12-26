@@ -105,7 +105,7 @@ function renderComputerList(C){
   const links=boardLinks(C);$('#computerLinks').replaceChildren(...links.map(L=>crow({kind:'link',id:L.b.id},{'data-link':L.b.id},'Link','tag-wire',L.a.name+' ↔ '+L.b.name,!L.pi?'simulated link · no wiring recipe yet':(L.port==='/dev/serial0'?'UART wires':'USB serial adapter')+' · '+L.baud+' baud',L.supported?'':'empty')));
   for(const [id,filter]of [['computerOutputs',c=>['motor','joint'].includes(c.type)],['computerCargo',c=>c.type==='latch']]){
     $('#'+id).replaceChildren(...comps.filter(filter).map(c=>{const b=hardwareOwner(C,c),p=hardwarePart(C,c,comps);
-      const T=c.type!=='latch'&&motorTypeOf(c),w=c.type==='joint'?jointWired(C,comps,c,g=>pinShort(C,b,g)):{ok:!!b&&p.pin>=0,text:p.pin>=0?pinShort(C,b,p.pin):'choose a pin'};
+      const T=c.type!=='latch'&&motorTypeOf(c),w=partWired(C,comps,c);
       return crow({kind:'device',id:c.id},{'data-device':c.id},c.type==='motor'?(p.driver==='brushed'?'FET':'ESC'):T?T.tag:'Latch','tag-'+c.type,c.name,b?b.name+' · '+w.text:'no board',w.ok?'':'empty');}));
   }
   $('#computerRadio').replaceChildren(crow({kind:'radio'},{'data-radio':'primary'},'Links','tag-wire','Links to the ground',linksOn(C).map(l=>LINK_KINDS[l.kind].label).join(', ')||'none on',boardOf('nav')&&linksOn(C).length?'':'empty'));
@@ -126,11 +126,13 @@ function compFocus(view,opt={}){
   if(typeof benchFocus==='function')benchFocus(COMP.focus);
   if(view&&(opt.from3d||!same)){const card=$('#paneForm').querySelector('[data-ckey="'+CSS.escape(viewKey(view))+'"]');if(card)requestAnimationFrame(()=>card.scrollIntoView({block:'nearest'}));}
 }
-// Architecture's + Add: a board, a power source, a sensor or another part. It opens on it, to wire it and see it.
+// Architecture's + Add: a board, a power source, a sensor or another part. It opens on it, to wire it and see it; a motor on
+// the airframe, where its place is.
 function compAddPick(v){
   const [what,k]=v.split(':');
   if(what==='board'){const C=JSON.parse(JSON.stringify(computers()));if(C.boards.length>=BOARD_MAX)return;const id=C.nextBoardId||Math.max(0,...C.boards.map(b=>b.id))+1;C.boards.push({id,kind:k,name:BOARD_KINDS[k].label,tasks:[]});setComputers(C,'add');renderComputers(true);archOpen({kind:'spot',id});return;}
   if(what==='power'){COMP.addPower={kind:k};openComputerView({kind:'addpower'});return;}
+  if(what==='motor'){const c=addComp(motorType(k).drives==='joint'?'joint':'motor');motorSwap(c,k);$('#archDlg')?.close();bench.want=false;UI_PANELS.select('air');setEditMode(true);selectComp(c.id);return;}
   if(what==='sensor'){const c=k==='10dof'?(use10Dof(boardOf('core')),cfg.comps.find(c=>c.type==='sensor'&&c.kind==='imu')):addComp(k);renderComputers(true);archOpen({kind:'part',id:c.id});return;}
   const c=mkMass('Electronic part',0.03,0,frameDims()[2]/2+0.008,{mass:0.005,size:[0.03,0.02,0.006]});c.elec=true;c.known=true;cfg.comps.push(c);undoKey='addpart';structural();renderComputers(true);archOpen({kind:'part',id:c.id});
 }
@@ -332,7 +334,7 @@ function renderPowerSource(box,C,id){
   const spec=el('div',{class:'hw-fields'},bat?null:hardwareText('Name',s.name,v=>renameSource(s,v)),
     types.length>1?hardwareField('Type',hardwareSelect(s.name+' type','pw-type-'+s.id,types.map(t=>[t.id,t.label]),T.id,v=>swapSource(s,v))):null,
     sizes.length?hardwareField(T.presets.label,hardwareSelect(s.name+' '+T.presets.label.toLowerCase(),'pw-preset-'+s.id,[...sizes,...(size==='custom'?[['custom','Custom']]:[])],size,v=>{const p=sizes.find(([k])=>k===v);if(p)setSourceSpec(s,p[2]);})):null,
-    ...(P.main?[]:T.fields.map(f=>{const k=f.path?f.path[0]:f.id;const n=hardwareTypeField(s.name,'pw-'+s.id+'-'+f.id,f,P[k],v=>setSourceSpec(s,{[k]:v}));return f.core?n:moreF(n);})));   // (the main pack's: Battery, below)
+    ...(P.main?[]:T.fields.map(f=>{const k=f.path?f.path[0]:f.id;const n=hardwareTypeField(s.name,'pw-'+s.id+'-'+f.id,f,P[k],v=>setSourceSpec(s,{[k]:v}));return f.core?n:moreF(n);})),moreF(typeEditBtn('power',T.id,t=>{if(bat)setSourceSpec(s,{type:t.id});else editWiring(w=>{w.sources=(w.sources||[]).map(x=>x.id===s.id?{...x,kind:t.id}:x);},'source'+s.id);},'type-edit-'+s.id)));   // (the main pack's: Battery, below)
   put(box,dsec('Specs',spec,el('p',{class:'hint',text:[T.note,P.main?'The main pack: the motors run on it and the flight controller reads it.':bat?'Its mass follows its size.':''].filter(Boolean).join(' ')})));
   if(bat&&P.main&&typeof batteryFields==='function')put(box,dsec('Battery',batteryFields()));
   put(box,dsec('Powers',list,el('p',{class:'hint',text:'Each source\'s − joins one common ground. A board\'s 5 V converter is set in the board\'s own settings.'}),dissues([],I.warnings)));
@@ -381,6 +383,12 @@ function moreHere(host,titleEl){
 const detTitle=t=>COMP.det&&COMP.det.title(t),detClose=()=>COMP.det&&COMP.det.close();
 const planIssues=b=>{if(!b)return null;const P=boardWiringPlan(b);return dissues(P.errors,P.warnings);};
 const pinShort=(C,b,g)=>{const s=boardGpioShort(C,b,g);return /^\d+$/.test(s)?'GPIO '+s:s;};
+// Where a motor, a joint or a latch is wired, in a few words: { b, ok, text }
+function partWired(C,comps,c){
+  const b=hardwareOwner(C,c),short=g=>pinShort(C,b,g);if(!b)return{b:null,ok:false,text:'no board'};
+  if(c.type==='joint')return{b,...jointWired(C,comps,c,short)};
+  const pin=hardwarePart(C,c,comps).pin;return{b,ok:pin>=0,text:pin>=0?short(pin):'choose a pin'};
+}
 function renderDetailInto(view,box,setTitle,close){
   if(!view||!box)return;COMP.det={title:setTitle,close};box.textContent='';box.className='computer-detail';const C=computers();
   renderUndo();

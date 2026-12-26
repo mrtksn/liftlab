@@ -201,6 +201,9 @@ function runtimeChannels(coreB) {
   }
   return [...out, ...drives].slice(0, RT_OUT_MAX);
 }
+// Its outputs for the program's reference (rt-program.js rtContext), in the runtime's order
+const rtDesignOutputs = () => { const b = boardOf('core'); return !b ? [] : runtimeChannels(b).map(ch => ({ name: ch.c ? ch.c.name || 'M' + ch.c.id : ch.j.name || 'Joint ' + ch.j.id,
+  ...(ch.kind === 'esc' ? { unit: 'µs', lo: Math.min(ch.safe, ch.min), hi: ch.max, zero: ch.safe } : { unit: ch.j ? ch.unit : 'duty', lo: ch.lo, hi: ch.hi, zero: ch.j ? ch.face.zero : 0 }), rest: ch.turns === 'range' ? 'its middle' : 'stopped' })); };
 // Set the board up and load the design's program. 0 if it runs; else brt.err says why.
 function rtStartBoard(w, coreB) {
   const sw = softwareOf(), C = rtCompile(simCalibrated(sw.project));
@@ -471,8 +474,8 @@ function runtimeKnob(name, v) { const R = rtNow(); if (!R) return; const k = R.C
 function runtimeState() {
   if (typeof droneOn === 'function' && droneOn()) { const d = dlState(); if (d) return d; }
   const R = rtNow(); if (!R) return runtimeOn() ? ['Error', brt.err || 'not started'] : null;
-  const f = R.tel ? R.tel[2] | 0 : 1, prog = f & 4, stopped = f & 2, panic = f & 1;
-  if (!prog) return ['No program', rtSay(R.why)];
+  const f = R.tel ? R.tel[2] | 0 : 5, prog = f & 4, stopped = f & 2, panic = f & 1;
+  if (!prog) return ['No program', rtSay(R.why)];   // (before its first loop, paused: it has the program, and waits)
   if (stopped) return ['Error', rtSay(R.why)];
   if (!panic) return ['Running', R.escWhy || 'the program\'s outputs go to the motors'];
   if (/^panic: (the knobs|the program asked|tick is too slow)/.test(R.why)) return ['Halted', rtSay(R.why)];

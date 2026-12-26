@@ -12,6 +12,13 @@ const partBrief = c => ({ id: c.id, type: kindOf(c), name: c.name, on: parentOf(
   ...(c.type === 'motor' ? { max_thrust_N: c.tmax, spin: c.spin > 0 ? 'CCW' : 'CW', pusher: !!c.push, tilt: c.tilt || 0, az: c.az || 0, prop_m: propR(c) * 2 } : {}),
   ...(c.type === 'joint' ? { mode: c.mode, motor: c.mtype, ...(motorTurns(c) === 'range' ? { range: jointSpan(c) } : { turns: 'on and on' }), hinge_az: c.hingeAz, hinge_el: c.hingeEl } : {}),
   ...(c.type === 'mass' ? { shape: c.shape, size: c.size, aero: c.aero, battery: c.battery || undefined, camera: cameraSpec(c) || undefined } : {}), ...(c.type === 'sensor' ? { kind: c.kind } : {}) });
+// A part's motor, as set_motor gives it: what it is, and what it can be set to
+function agentMotor(c) {
+  const T = motorTypeOf(c), joint = c.type === 'joint', x = motorCommand(c, T), L = Array.isArray(T.command) ? T.command : [T.command], chip = motorChip(c, T), F = (T.fields || []).filter(f => !(chip && chip.only && (f.check ? f.id : f.path[0]) in chip.only)), at = v => +(+v).toPrecision(5);
+  return { id: c.id, name: c.name, type: motorTypeId(c), label: T.label, ...(T.presets ? { model: motorPresetOf(c, T) } : {}), mass: c.mass, gets: { unit: x.unit, lo: at(x.lo), hi: at(x.hi), zero: at(x.zero) }, ...(joint ? { turns: motorTurns(c, T) === 'free' ? 'on and on' : `±${jointSpan(c, T)}°`, stop: motorStop(c, T) } : {}),
+    settings: Object.fromEntries(F.map(f => { const k = f.check ? f.id : f.path[0], v = motorSetting(c, k, T); return [k, { is: f.check ? !!v : at(v), what: f.check || f.label + (f.u ? ` [${f.u}]` : ''), ...(f.choices ? { choices: Object.fromEntries(f.choices) } : f.check ? {} : { from: f.hmin ?? f.min, to: f.hmax ?? f.max }) }]; })),
+    can_be: { types: Object.fromEntries(motorChoices(c)), ...(T.presets ? { models: Object.fromEntries(Object.entries(T.presets.choices).map(([k, p]) => [k, p.label])) } : {}), ...(L.length > 1 ? { commands: L.map(q => q.label) } : {}), ...(joint ? { stops: motorStops(c, T) } : {}) } };
+}
 function partOf(id) { const c = cfg.comps.find(x => x.id === +id || x.name === id); if (!c) throw new Error(`no part ${JSON.stringify(id)} (get_airframe lists them)`); return c; }
 
 // Run the simulation for a while, at its speed (or as fast as it goes), stopping early on a crash, a condition, or Stop.
@@ -69,8 +76,8 @@ const AGENT_TOOLS = {
     params: obj({}),
     run: () => ({ frame_mass: cfg.frame.mass, frame_shape: frameShapeOf(), battery: battCfg(), parts: cfg.comps.map(partBrief),
       layouts: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, p.label])) }) },
-  get_part: { desc: 'Every field of one part (by id or name).', params: obj({ id: { type: ['integer', 'string'] } }, ['id']), run: a => partOf(a.id) },
-  set_part: { desc: 'Change fields of a part (any field get_part shows except id, type, parent; same kind of value). `pos` is [x,y,z] in body axes. Moving or turning a servo or rod carries what is on it. A rigid mass can carry a camera: camera {fov (horizontal °, 20–170), w, h (px), fps, tilt (° up, −90 straight down), pan (° left)}, looking along the part\'s +X; the view shows its picture (Settings → Onboard camera). Missing camera fields take their defaults; camera null removes it.',
+  get_part: { desc: 'Every field of one part (by id or name). A joint\'s motor, with all it can be set to: set_motor.', params: obj({ id: { type: ['integer', 'string'] } }, ['id']), run: a => partOf(a.id) },
+  set_part: { desc: 'Change fields of a part (any field get_part shows except id, type, parent; same kind of value). `pos` is [x,y,z] in body axes. Moving or turning a joint or rod carries what is on it. A motor\'s settings: set_motor. A rigid mass can carry a camera: camera {fov (horizontal °, 20–170), w, h (px), fps, tilt (° up, −90 straight down), pan (° left)}, looking along the part\'s +X; the view shows its picture (Settings → Onboard camera). Missing camera fields take their defaults; camera null removes it.',
     params: obj({ id: { type: ['integer', 'string'] }, fields: { type: 'object' } }, ['id', 'fields']),
     run: a => {
       const c = partOf(a.id), F = a.fields || {}, bad = [];
@@ -91,18 +98,38 @@ const AGENT_TOOLS = {
       undoKey = null; structural();
       return { part: partOf(c.id), ...(bad.length ? { not_set: bad } : {}) };
     } },
-  add_part: { desc: 'Add a part: on the frame (default), on a servo/rod/latch (`on`: its id), or, for joint, link or latch, `between` a part (its id) and what it hangs on, which keeps that part in place. Then `fields` as set_part. Types: motor, tilt (a motor on a servo), joint (servo), link (rod), mass, hang (mass on a cable), wing, latch, imu, mag, baro, fix (position fix), flow.',
+  set_motor: { desc: 'The motor of a joint (or of a propeller): its type, model, what it is told, its settings, and what it does when its program stops. With only `id`: what it is now and what there is to choose. A new type starts as it comes, its pins picked again.',
+    params: obj({ id: { type: ['integer', 'string'] }, type: { type: 'string' }, model: { type: 'string' }, command: { type: 'integer' }, settings: { type: 'object', additionalProperties: { type: ['number', 'boolean'] } }, stop: { type: 'string', enum: Object.keys(MOTOR_STOPS) } }, ['id']),
+    run: a => {
+      const c = partOf(a.id), bad = [], joint = c.type === 'joint', nope = (k, v, list) => bad.push(`${k}: ${JSON.stringify(v)} isn't one of ${list.join(', ')}`); if (!joint && c.type !== 'motor') throw new Error(`${c.name} has no motor: a motor or a joint does`);
+      const types = motorChoices(c).map(([id]) => id);
+      if (a.type != null) { if (types.includes(a.type)) motorSwap(c, a.type); else nope('type', a.type, types); }
+      const T = motorTypeOf(c), models = Object.keys(T.presets?.choices || {}), chip = motorChip(c, T), fixed = (chip && chip.only) || {}, fields = new Map((T.fields || []).map(f => [f.check ? f.id : f.path[0], f]));
+      if (a.model != null) { if (models.includes(a.model)) motorPreset(c, a.model, T); else nope('model', a.model, models.length ? models : ['none: this type has no models']); }
+      if (a.command != null) { if (joint && Array.isArray(T.command) && T.command[a.command]) Object.assign(c, { by: a.command, manual: 0 }); else bad.push('command: this motor takes ' + (Array.isArray(T.command) ? '0 to ' + (T.command.length - 1) : 'one only')); }
+      for (const [k, v] of Object.entries(a.settings || {})) {
+        const f = fields.get(k), lo = f && (f.hmin ?? f.min), hi = f && (f.hmax ?? f.max);
+        if (!f) nope('settings.' + k, v, [...fields.keys()]);
+        else if (k in fixed) bad.push(`settings.${k}: its driver chip (${chip.label}) decides it`);
+        else if (f.choices ? !f.choices.some(([x]) => +x === +v) : !f.check && !(Number.isFinite(+v) && (lo == null || +v >= lo) && (hi == null || +v <= hi))) bad.push(`settings.${k}: ` + (f.choices ? f.choices.map(([x, t]) => `${x} (${t})`).join(', ') : `${lo} to ${hi}`));
+        else motorSet(c, k, +v);
+      }
+      if (a.stop != null) { const S1 = joint ? motorStops(c, T) : []; if (S1.includes(a.stop)) c.stop = a.stop; else nope('stop', a.stop, S1.length ? S1 : ['none: a propeller\'s stops']); }
+      undoKey = null; if (Object.keys(a).length > 1) { doReset(); structural(); renderComputers(true); }
+      return { ...agentMotor(c), ...(bad.length ? { not_set: bad } : {}) };
+    } },
+  add_part: { desc: 'Add a part: on the frame (default), on a joint/rod/latch (`on`: its id), or, for joint, link or latch, `between` a part (its id) and what it hangs on, which keeps that part in place. Then `fields` as set_part. Types: motor, tilt (a motor on a joint), joint (it turns what it carries: a servo, or any motor set_motor gives it), link (rod), mass, hang (mass on a cable), wing, latch, imu, mag, baro, fix (position fix), flow.',
     params: obj({ type: { type: 'string', enum: PART_TYPES }, on: { type: ['integer', 'string'] }, between: { type: ['integer', 'string'] }, fields: { type: 'object' } }, ['type']),
     run: a => {
       let place = null;
-      if (a.on != null && a.on !== 'frame') { const h = partOf(a.on); if (!isHolder(h)) throw new Error(`${h.name} can't carry parts: only a servo, rod or latch`); place = { on: h }; }
+      if (a.on != null && a.on !== 'frame') { const h = partOf(a.on); if (!isHolder(h)) throw new Error(`${h.name} can't carry parts: only a joint, rod or latch`); place = { on: h }; }
       if (a.between != null) { if (!INSERTABLE.has(a.type)) throw new Error('only a joint, link or latch goes between'); place = { above: partOf(a.between) }; }
       const c = addComp(a.type, place);
       return a.fields ? AGENT_TOOLS.set_part.run({ id: c.id, fields: a.fields }) : { part: c };
     } },
   remove_part: { desc: 'Remove a part. What was on it moves to what it was on.', params: obj({ id: { type: ['integer', 'string'] } }, ['id']),
     run: a => { const c = partOf(a.id); for (const x of cfg.comps) if (x.parent === c.id) x.parent = c.parent ?? null; cfg.comps = cfg.comps.filter(x => x !== c); openSet.delete(c.id); structural(); return { removed: c.name }; } },
-  attach_part: { desc: 'Attach a part to a servo, rod or latch (`to`: its id), or to the frame (`to`: "frame").', params: obj({ id: { type: ['integer', 'string'] }, to: { type: ['integer', 'string'] } }, ['id', 'to']),
+  attach_part: { desc: 'Attach a part to a joint, rod or latch (`to`: its id), or to the frame (`to`: "frame").', params: obj({ id: { type: ['integer', 'string'] }, to: { type: ['integer', 'string'] } }, ['id', 'to']),
     run: a => {
       const c = partOf(a.id), h = a.to === 'frame' || a.to == null ? null : partOf(a.to);
       if (h && !canAttach(c, h)) throw new Error(`${c.name} can't go on ${h.name}`);
@@ -186,11 +213,11 @@ const AGENT_TOOLS = {
       syncSp();
       return { ...Object.fromEntries(Object.keys(ENV_RANGE).map(k => [k, envr[k]])), terrain: terrain.kind };
     } },
-  break_part: { desc: 'Make a part fail in flight, to test the drone: a motor (mode: stop, loss, prop), a servo (jam, limp), or the battery (id "battery"; mode: cell, cut). Until the next reset.',
+  break_part: { desc: 'Make a part fail in flight, to test the drone: a motor (mode: stop, loss, prop), a joint (jam, limp), or the battery (id "battery"; mode: cell, cut). Until the next reset.',
     params: obj({ id: { type: ['integer', 'string'] }, mode: { type: 'string' } }, ['id']),
     run: a => {
       if (a.id === 'battery') { breakBattery(a.mode === 'cut' ? 'cut' : 'cell', 'broken by the AI agent'); return { broke: 'battery' }; }
-      const c = partOf(a.id); if (c.type !== 'motor' && c.type !== 'joint') throw new Error('only a motor, a servo or the battery');
+      const c = partOf(a.id); if (c.type !== 'motor' && c.type !== 'joint') throw new Error('only a motor, a joint or the battery');
       breakDevice(c, a.mode || c.failMode, 'broken by the AI agent'); return { broke: c.name, mode: a.mode || c.failMode };
     } },
   repair_all: { desc: 'Repair every broken part (as the Health panel\'s Repair all).', params: obj({}), run: () => { repairAll(); renderHealth(true); refreshEnvelope(); return { repaired: true }; } },

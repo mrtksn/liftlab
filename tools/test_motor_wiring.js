@@ -108,8 +108,8 @@ const OWN = /^(drive|enc_|servo_stop|servo_bus|can=)/;
 {
   const R = [joint(1, 'gearmotor', { counts: 1632 }), joint(2, 'sts3215', { busId: 3 }), joint(3), joint(4, 'damiao', { busId: 1 })], C = { ...design('esp32', { 1: { driver: 'l293d' } }), ground: { kind: 'mac', name: 'Ground' } };
   const rows = plain(A.hardwareOverview(C, R)).groups.find(g => g.id === 1).rows.filter(r => /^J|bus$/.test(r.device)).map(r => [r.device, r.connection, r.note]);
-  assert.deepEqual(rows, [['J1', 'GPIO 13 → PWM; GPIO 4 → IN1; GPIO 33 → IN2', 'L293D · 5000 Hz PWM'], ['J1 encoder', 'GPIO 34 ← A; GPIO 35 ← B', '1632 counts a turn · no pull-ups on these pins: it needs its own'], ['J2', 'Servo bus, ID 3', 'Feetech STS3215 bus servo'],
-    ['J3', 'GPIO 16 → servo signal', '50 Hz PWM'], ['J4', 'CAN bus, ID 1', 'Damiao joint motor'], ['Servo bus', 'GPIO 32 ← RX; GPIO 14 → TX', '1 Mbit/s · through a servo adapter: one wire to the motors'], ['CAN bus', 'GPIO 27 ← RX; GPIO 26 → TX', '1 Mbit/s · through a 3.3 V CAN transceiver, 120 Ω at both ends']]);
+  assert.deepEqual(rows, [['J1', 'GPIO 13 → PWM; GPIO 4 → IN1; GPIO 33 → IN2', 'L293D · 5000 Hz PWM'], ['J1 encoder', 'GPIO 34 ← A; GPIO 35 ← B', '1632 counts a turn · no pull-ups on these pins: it needs its own'], ['J2', 'Servo bus, ID 3', 'Feetech STS3215'],
+    ['J3', 'GPIO 16 → servo signal', '50 Hz PWM'], ['J4', 'CAN bus, ID 1', 'Damiao'], ['Servo bus', 'GPIO 32 ← RX; GPIO 14 → TX', '1 Mbit/s · through a servo adapter: one wire to the motors'], ['CAN bus', 'GPIO 27 ← RX; GPIO 26 → TX', '1 Mbit/s · through a 3.3 V CAN transceiver, 120 Ω at both ends']]);
   const uses = vm.runInContext('(C, comps) => boardPinUses(C, comps, C.boards[0])', ctx)(C, R), say = k => (uses.get(k) || []).map(u => u.text + ' (' + u.kind + ')').join('; ');
   assert.deepEqual([13, 35, 32, 26, '3v3', '5v'].map(say), ['L293D PWM → J1 (pwm)', 'Encoder B ← J1 (signal)', 'Servo bus RX ← J2 (rx)', 'CAN bus TX → J4 (tx)', '3.3 V → J1 encoder, CAN transceiver (v33)', '5 V → J3 (v5)']);
   // a pin chosen in a drawing goes to its own place in the design

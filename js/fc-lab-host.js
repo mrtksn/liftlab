@@ -149,6 +149,7 @@ window.liftlabLab = {
   selectedId:()=>LAB.id,
   project() { const sw = softwareOf(); return sw ? sw.project : null; },
   devices() { return typeof rtDesignDevices === 'function' ? rtDesignDevices() : []; },   // (the design's own devices: tick's s.dev)
+  outputs() { return typeof rtDesignOutputs === 'function' ? rtDesignOutputs() : []; },   // (its outputs, in tick's order)
   drivers() { return typeof rtDriversImage === 'function' ? rtDriversImage() : { img: null, bytes: 0, errors: [] }; },   // (the drone's drivers in code: they go with the program)
   motors() { return typeof rtMotorsImage === 'function' ? rtMotorsImage() : { img: null, bytes: 0, errors: [] }; },   // (and its motors' on a bus)
   // (connected: what was sent to the drone becomes the design's, and the simulator, waiting behind the drone, takes it at the disconnect)

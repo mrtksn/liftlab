@@ -217,11 +217,9 @@ function servoSweep(j) {
   for (const c of descendants(j)) { pts.push(c.pos); if (c.type === 'link') pts.push(linkTip(c)); }
   const arcs = pts.map(q => { const r = radial(q); return { r, h: sub(sub(q, j.pos), r) }; }).filter(x => nrm(x.r) > 0.008);
   const rs = arcs.map(x => x.r);
-  const cd = carriedDir(j); let rest = sub(cd, scl(a, dot(cd, a)));
-  if (nrm(rest) < 0.05) rest = crs(a, Math.abs(a[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1]);
   const props = descendants(j).filter(c => c.type === 'motor').map(c => nrm(radial(c.pos)) + propR(c));   // a rotor's disc swings out to its rim
   const radius = clamp(Math.max(0, ...rs.map(nrm), ...props) || 0.08, 0.07, 0.45);
-  return { a, rest: unit(rest), radius, arcs };
+  return { a, rest: jointRest(j), radius, arcs };
 }
 function buildRangeVis(j, p) {
   const { a, rest, radius, arcs } = servoSweep(j), v = crs(a, rest), R = Math.min(180, jointSpan(j)) * D2R, N = 36;
@@ -262,6 +260,14 @@ function spinMarks(pr, spin) {
   }
   return g;
 }
+// A joint's motor (joints.js jointCase): its case, box or round, and its shaft, on the hinge
+function jointCaseVisual(K) {
+  const g = new THREE.Group(), [l, w, h] = K.size, r = K.round ? l * 0.28 : Math.min(0.006, w * 0.3), turn = q => q.rotateX(Math.PI / 2);
+  g.quaternion.setFromRotationMatrix(m4of(K.R));
+  const box = new THREE.Mesh(K.round ? turn(new THREE.CylinderGeometry(l / 2, l / 2, h, 28)) : new THREE.BoxGeometry(l, w, h), mats.servo); box.position.set(...K.at); g.add(box);
+  const shaft = new THREE.Mesh(turn(new THREE.CylinderGeometry(r, r, 0.012, K.round ? 24 : 12)), mats.ink); shaft.position.z = -0.002; g.add(shaft);
+  return g;
+}
 // What the view draws on the drone: the design while editing, what's on board now while flying (a load dropped or
 // picked up, cargo.js). Rebuilt when that changes.
 let droneShown = '';
@@ -285,17 +291,13 @@ function rebuildDrone() {
   for (const j of js) {
     const { g, p, from } = rel(j);
     const r = rod(from, p, 0.007, mats.frame); if (r) { r.userData.compId = j.id; g.add(r); }   // clicking the arm a part hangs on picks the part
-    // The servo case, fixed to what it's mounted on: its output shaft on the hinge axis, the case behind it
-    // (away from the load). The horn on the output points at the load and turns with it.
-    const a = jointAxis(j), rest = servoSweep(j).rest, basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...rest), new THREE.Vector3(...crs(a, rest)), new THREE.Vector3(...a));
-    const body = new THREE.Group(); body.position.set(...p); body.quaternion.setFromRotationMatrix(basis);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.036), mats.servo); box.position.set(-0.01, 0, -0.022); body.add(box);
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.012, 12).rotateX(Math.PI / 2), mats.ink); shaft.position.z = -0.002; body.add(shaft);
+    // Its motor's case, fixed to what it's mounted on. The horn on its shaft points at the load and turns with it.
+    const K = jointCaseNow(j), body = jointCaseVisual(K); body.position.set(...p);
     body.userData.compId = j.id; pickGroups.set(j.id, body); g.add(body);
     const jg = new THREE.Group(); jg.position.set(...p); g.add(jg); jointGroups.set(j.id, jg);   // the output: turns with the joint
     const rv = buildRangeVis(j, p); g.add(rv.g); rangeVis.set(j.id, rv);
-    const horn = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.008, 0.003), mats.ink); horn.position.set(0.012, 0, 0.004);
-    const hg = new THREE.Group(); hg.quaternion.setFromRotationMatrix(basis); hg.add(horn); horn.userData.compId = j.id; jg.add(hg);
+    const n = Math.max(1, K.size[0] / 0.07), horn = new THREE.Mesh(new THREE.BoxGeometry(0.036 * n, 0.008 * n, 0.003), mats.ink); horn.position.set(0.012 * n, 0, 0.004);   // (longer on a big one)
+    const hg = new THREE.Group(); hg.quaternion.copy(body.quaternion); hg.add(horn); horn.userData.compId = j.id; jg.add(hg);
   }
   for (const c of comps) {
     if (c.type === 'joint') continue;
@@ -407,7 +409,7 @@ function looseGroup(L) {   // its parts, drawn at rest in the body's own axes (o
       const disc = new THREE.Mesh(new THREE.CircleGeometry(propR(c), 32), mats.prop); disc.position.z = 0.02; mg.add(disc);
       at(mg, c.pos);
     } else if (c.type === 'link') { const r = rod(c.pos, linkTip(c), 0.006, mats.servo); if (r) g.add(r); }
-    else if (c.type === 'joint') at(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.036), mats.servo), c.pos);
+    else if (c.type === 'joint') at(jointCaseVisual(jointCaseNow(c)), c.pos);
     else if (c.type === 'hang') at(new THREE.Mesh(new THREE.SphereGeometry(payloadRad(c), 18, 12), mats.payload), c.pos);
     else if (c.type === 'sensor') at(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.008), mats.sensor), c.pos);
     else at(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.022, 0.012), mats.frame), c.pos);

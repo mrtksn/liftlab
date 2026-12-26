@@ -77,6 +77,36 @@ function carriedDir(j) {
   if (nrm(s) < 1e-3) { const M = mountFrame(j); s = [M[2], M[5], M[8]]; }
   return unit(s);
 }
+// Where it points at 0°, square to its hinge: towards what it carries
+function jointRest(j) {
+  const a = jointAxis(j), d = carriedDir(j), r = sub(d, scl(a, dot(d, a)));
+  return unit(nrm(r) < 0.05 ? crs(a, Math.abs(a[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1]) : r);
+}
+// The case of its motor, in the body's axes with every joint at 0°: the shaft on the hinge, the case behind that and away from
+// what it carries. { size [m]: along, across, along its shaft; at: its middle from the pivot in those axes, R (their columns);
+// pos: that middle; round; solid }. Solid once its type says how big it is (body: { size, shaft: how far that is from the
+// case's middle, round }): with a weight, a turning inertia and corners of its own. Else it's drawn as a hobby servo, and is a point.
+const JOINT_CASE = { size: [0.04, 0.02, 0.036], shaft: 0.01 }, jointCases = new WeakMap();
+function jointCaseNow(j) {
+  const own = j.body || motorTypeOf(j).body, { size, shaft = 0, round = false } = own?.size ? own : JOINT_CASE, a = jointAxis(j), d = jointRest(j), v = crs(a, d);
+  const at = [-shaft, 0, -(size[2] / 2 + 0.004)], R = [d[0], v[0], a[0], d[1], v[1], a[1], d[2], v[2], a[2]];
+  return { size, at, R, pos: add(j.pos, m3v(R, at)), round, solid: !!own?.size };
+}
+function jointCase(j) {   // (kept until the design changes: the physics asks every step)
+  if (typeof designRevision !== 'number') return jointCaseNow(j);
+  let K = jointCases.get(j); if (!K || K.rev !== designRevision) jointCases.set(j, K = { ...jointCaseNow(j), rev: designRevision });
+  return K;
+}
+// Its turning inertia about its own middle, null for a point; and its corners, to touch things with
+function jointI(j) {
+  const K = jointCase(j); if (!K.solid) return null;
+  const [l, w, h] = K.size, m = j.mass, ix = m * (3 * l * l / 4 + h * h) / 12, I = K.round ? [ix, 0, 0, 0, ix, 0, 0, 0, m * l * l / 8] : boxI(m, l, w, h);
+  return m3m(m3m(K.R, I), m3T(K.R));
+}
+function jointContacts(j) {
+  const K = jointCase(j), [l, w, h] = K.size; if (!K.round) return boxPoints(K.pos, [l, w, h], K.R);
+  return [-1, 1].flatMap(z => Array.from({ length: 8 }, (_, i) => ({ rest: add(K.pos, m3v(K.R, [l / 2 * Math.cos(i * Math.PI / 4), l / 2 * Math.sin(i * Math.PI / 4), z * h / 2])), r: 0 })));
+}
 function swingBasis(j) {
   const d = carriedDir(j), M = mountFrame(j);
   let r = [0, 0, 0];

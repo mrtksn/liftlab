@@ -1,12 +1,12 @@
 'use strict';
-// Where a new part goes. Each Add button opens a list of the airframe as it is (the frame, then each servo, rod and
+// Where a new part goes. Each Add button opens a list of the airframe as it is (the frame, then each joint, rod and
 // latch, nested the way the parts list nests them), and you pick where the part goes:
-//   on Frame / on a servo, rod or latch: it's attached there, the way dragging it there would;
-//   between a holder and a part (servos, rods and latches only): it goes in above that part, which then hangs from it.
+//   on Frame / on a joint, rod or latch: it's attached there, the way dragging it there would;
+//   between a holder and a part (joints, rods and latches only): it goes in above that part, which then hangs from it.
 //   Nothing moves: the new part takes the place where the joint is, and the part keeps its place.
 
 const INSERTABLE = new Set(['latch', 'joint', 'link']);
-const KIND_WORD = { battery: 'battery', motor: 'motor', tilt: 'motor on a servo', joint: 'servo', link: 'rod', mass: 'mass', hang: 'cable mass', wing: 'wing', latch: 'latch' };   // (a sensor's: its type's word)
+const KIND_WORD = { battery: 'battery', motor: 'motor', tilt: 'motor on a servo', joint: 'joint', link: 'rod', mass: 'mass', hang: 'cable mass', wing: 'wing', latch: 'latch' };   // (a sensor's: its type's word)
 
 // Put a just-made part (c, already in cfg.comps; with its own parts, a motor on a servo) where place says.
 function placeNew(c, place) {
@@ -47,7 +47,7 @@ function openPlace(btn, type, add = place => addComp(type, place)) {
     return b;
   };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-  const KIND = { joint: 'servo', link: 'rod', latch: 'latch' };
+  const KIND = { joint: 'joint', link: 'rod', latch: 'latch' };
   pick('on <b>Frame</b>', null, 0, 'holder');
   for (const p of partPoints(cfg.frame)) pick(`on <b>Frame</b> · ${esc(p.name)}`, { on: cfg.frame, point: p.id }, 1, 'holder');
   const walk = (list, depth, under) => {
@@ -64,7 +64,7 @@ function openPlace(btn, type, add = place => addComp(type, place)) {
   // Without "between" options only the holders matter (only they carry anything); with them, every part (each can get one above it).
   const roots = cfg.comps.filter(x => !parentOf(x));
   walk(ins ? roots : roots.filter(isHolder), 1, 'Frame');
-  if (!ins && !cfg.comps.some(isHolder)) box.append(el('p', { class: 'hint', text: 'Add a servo, rod or latch to attach parts to it.' }));
+  if (!ins && !cfg.comps.some(isHolder)) box.append(el('p', { class: 'hint', text: 'Add a joint, rod or latch to attach parts to it.' }));
   else if (ins) box.append(el('p', { class: 'hint', text: 'Between: it goes in above that part, which then hangs from it. Nothing moves.' }));
   const host = btn.closest('.sec') || btn.parentElement;
   host.style.position = 'relative'; host.append(box);

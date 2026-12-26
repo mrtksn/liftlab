@@ -208,14 +208,14 @@ function parseBackPads(text) {
   return Array.from({ length: n }, (_, c) => { const col = rows.map(r => r[c] || ''); while (col.length && !col[col.length - 1]) col.pop(); return col; });
 }
 // A model's editor: its fields, and what they say now as a model (read()), or null when something is wrong with it (said
-// under them). onChange: after each one (left out: only read).
-function pinoutEditor(m, key, onChange) {
+// under them). onChange: after each one (left out: only read); loose: also with something wrong in it.
+function pinoutEditor(m, key, onChange, loose = false) {
   const D = { label: m.label || '', layout: m.layout || 'sides', top: m.top || '', hold: m.hold || '', rows: (m.rows || []).join(', '), cols: [0, 1].map(i => (m.cols?.[i] || []).join('\n')), back: backPadLines(m.back) };
   const err = el('p', { class: 'bad', hidden: true });
   const read = () => {
     const x = { label: D.label.trim().slice(0, 48), layout: D.layout, top: D.top.trim().slice(0, 64), hold: D.hold.trim().slice(0, 300), ...(D.rows.trim() ? { rows: D.rows.split(',').map(s => s.trim().slice(0, 24)).slice(0, 2) } : {}),
       cols: D.cols.map(t => t.split('\n').map(s => s.trim()).filter(Boolean)), ...(D.back.trim() ? { back: parseBackPads(D.back) } : {}) }, e = boardModelErrors(x);
-    err.hidden = !e.length; err.textContent = e.length ? 'Not saved: ' + e.join('; ') : ''; return e.length ? null : x;
+    err.hidden = !e.length; err.textContent = e.length ? 'Not saved: ' + e.join('; ') : ''; return e.length && !loose ? null : x;
   };
   const said = () => { if (onChange) { const x = read(); if (x) onChange(x); } };
   const text = (k, name, more) => { const i = UI.input({ type: 'text', id: key + '-' + k, value: D[k], 'aria-label': name, ...more }); i.addEventListener('input', () => { D[k] = i.value; }); i.addEventListener('change', said); return i; };

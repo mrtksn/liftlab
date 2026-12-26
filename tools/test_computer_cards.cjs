@@ -306,7 +306,7 @@ try{
  // A motor's card and its Detailed settings: headed groups, long explanations folded under About, kind and name in the title
  await page.evaluate(()=>UI_PANELS.select('air'));await page.locator(`#paneAir [data-id="${motor}"] .comp-head`).click();await page.locator('#more-'+motor).click();
  const dlg=await page.evaluate(()=>{const d=document.getElementById('moreDlg');return {tag:d.querySelector('#moreDlgTitle .more-tag')?.textContent,heads:[...d.querySelectorAll('#moreDlgBody section>.lbl')].map(x=>x.textContent),about:d.querySelectorAll('#moreDlgBody .more-about>p').length,longOut:[...d.querySelectorAll('#moreDlgBody section>p.hint:not(.derived)')].filter(p=>p.textContent.length>MORE_ABOUT_LEN).length};});
- assert.strictEqual(dlg.tag,'Motor');assert.deepStrictEqual(dlg.heads,['Placement','Motor and prop','Mass and health','Heat, sensing and failure']);assert(dlg.about>=2&&!dlg.longOut,'Long explanations not under About: '+JSON.stringify(dlg));
+ assert.strictEqual(dlg.tag,'Motor');assert.deepStrictEqual(dlg.heads,['Placement','Motor and prop','Mass and health','Heat, sensing and failure','Brushless motor and ESC','Connection']);assert(dlg.about>=2&&!dlg.longOut,'Long explanations not under About: '+JSON.stringify(dlg));
  await page.locator('#moreDlgSave').click();assert(await page.locator(`#paneAir [data-id="${motor}"] .comp-body>.more-f`).count()>0,'Detailed fields not given back');
  await page.evaluate(()=>UI_PANELS.select('form'));
  // Install/export opens from the board's own settings.

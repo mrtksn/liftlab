@@ -1750,7 +1750,7 @@ body.fclab-open #topBar{display:flex}
 .more-dialog .hw-advanced,.more-dialog .fold{margin:var(--space-8) 0}
 .more-btn{margin-top:var(--space-8)}
 /* Device library (type-library-ui.js) */
-.type-lib{width:min(620px,calc(100vw - 32px))}
+.type-lib{width:min(760px,calc(100vw - 32px))}
 .tlib-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-12);padding:var(--space-8) 0;border-bottom:1px solid var(--line)}
 .tlib-row .hint{margin:var(--space-2) 0 0}
 .tlib-row .hrow{flex-wrap:wrap;justify-content:flex-end}
@@ -1759,6 +1759,14 @@ body.fclab-open #topBar{display:flex}
 .tlib-table td{padding:var(--space-2) var(--space-4);vertical-align:middle}
 .tlib-table input[type=number]{width:5.5em}
 .tlib-table input[type=text]{width:100%;min-width:9em}
+.tlib-table input.tlib-unit{min-width:5em;width:5em}
+.tlib-table input.tlib-size{min-width:8em}
+.tlib-table code{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted)}
+.tlib-wide{overflow-x:auto}
+.tlib-named{display:flex;align-items:center;gap:var(--space-4)}
+.tlib-named>span{flex:1;min-width:9em}
+.type-lib h3{margin-top:var(--space-14)}
+.type-edit{justify-self:start}
 .tlib-table td.u{color:var(--muted);white-space:nowrap}
 @media(max-width:560px){.tlib-row{flex-direction:column;align-items:flex-start}}
 .type-lib .dialog-toolbar,.more-dialog .dialog-toolbar{flex-wrap:nowrap}

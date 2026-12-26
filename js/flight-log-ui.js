@@ -43,7 +43,7 @@ async function flogNote() {
   const P = DL.prog, key = P.id + P.key.length; if (FLOG.note && FLOG.note.key === key) return FLOG.note;
   const coreB = computers().boards.find(b => b.tasks.includes('core')), imu = fvImu();
   const note = { v: 1, id: P.id, program: P.snap, design: { name: typeof designs !== 'undefined' ? designs.name || '' : '', imuMount: imu ? Array.from(knownMount(imu)) : null,
-    channels: coreB ? runtimeChannels(coreB).map(ch => ({ kind: ch.kind, min: ch.min, max: ch.max, name: ch.c ? ch.c.name || 'M' + ch.c.id : 'output', id: ch.c ? ch.c.id : null })) : [] } };
+    channels: coreB ? runtimeChannels(coreB).map(ch => { const p = ch.c || ch.j; return { kind: ch.kind, min: ch.min, max: ch.max, name: p.name || 'M' + p.id, id: p.id }; }) : [] } };
   const data = await flDeflate(new TextEncoder().encode(JSON.stringify(note)));
   return FLOG.note = { key, data, id: await flCrc(data) || 1 };
 }

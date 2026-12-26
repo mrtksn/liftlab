@@ -146,7 +146,7 @@ function typeErrors(what, t) {
   if (!TYPE_ID.test(t.id || '')) e.push('id: lowercase letters, digits and -, starting with a letter, at most 32');
   if (typeof t.label !== 'string' || !t.label.trim() || t.label.length > 40) e.push('label: 1 to 40 characters');
   const body = t.body || {};
-  if (body.size && !(Array.isArray(body.size) && body.size.length === 3 && body.size.every(v => num(v, 0.001, 1)))) e.push('body.size: three sizes, 1 mm to 1 m');
+  if (what !== 'motor' && body.size && !(Array.isArray(body.size) && body.size.length === 3 && body.size.every(v => num(v, 0.001, 1)))) e.push('body.size: three sizes, 1 mm to 1 m');
   if (what === 'board') {
     if (typeof t.mcu !== 'boolean') e.push('mcu: true for a microcontroller, false for a Linux computer');
     if (t.loopHz != null && !num(t.loopHz, 50, 8000)) e.push('loopHz: 50 to 8000');
@@ -241,11 +241,13 @@ function typesAddDesign(defs) {
   return n ? typesSetLayer('design', add) : { ok: true, errors: [] };
 }
 // The types a drone uses that aren't built in, as a design carries them (computers.types): { boards, sensors, motors, power }, or null.
-function typesUsedBy(C, comps) {
+// battery: its Battery settings, for one whose pack is no part of it.
+function typesUsedBy(C, comps, battery) {
   const out = typeTables(), take = (k, id) => { if (id && !TYPES_SHIPPED[k][id] && TYPES[k][id]) out[k][id] = TYPES[k][id]; };
   for (const b of [...((C && C.boards) || []), ...(C && C.ground ? [C.ground] : [])]) take('boards', b.kind);
   for (const c of comps || []) if (c.type === 'sensor') take('sensors', c.stype); else if (c.type === 'motor' || c.type === 'joint') take('motors', c.mtype); else if (c.pack) take('power', c.pack.type);
   for (const s of (C && C.wiring && C.wiring.sources) || []) take('power', s && s.kind);
+  take('power', battery && battery.type);
   return Object.values(out).some(x => Object.keys(x).length) ? JSON.parse(JSON.stringify(out)) : null;
 }
 // Where a type comes from: 'builtin', 'library' (the user's, kept in this browser) or 'design' (only in a design).

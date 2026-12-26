@@ -16,13 +16,14 @@ const LOG_FILL = 305;   // the charts' longest window, filled after a jump [s]
 /* ── where it was: worked out once, when the log opens ── */
 // mount: the IMU's, its chip's axes to the drone's (from the log, else the design's). → per telemetry row: roll, pitch
 // and yaw [°] (NaN: not known), height over where it stood, x and y [m], and whether the camera gave its place
-async function logPath(L, panel, mount, slice = flSlicer()) {
+// chans: the log's outputs (its note's), so a joint's motor isn't taken for a propeller's
+async function logPath(L, panel, mount, chans = null, slice = flSlicer()) {
   const n = L.fc.v.length, P = { roll: new Float32Array(n), pitch: new Float32Array(n), yaw: new Float32Array(n), h: new Float32Array(n), x: new Float32Array(n), y: new Float32Array(n), placed: 0, flown: 0, ranged: false };
   const R = { C: { panel }, mount }, D = Math.PI / 180, pos = L.mount && L.mount[0] ? L.mount.slice(1) : [0, 0, 0], gyro = [];
   let ri = -1, fi = 0, h = 0, ground = null, rest = [], baro0 = null, vx = 0, vy = 0, vt = -9, x = 0, y = 0, range = -1, rangeT = -9, before = 0;
   for (let i = 0; i < n; i++) {
     const f = L.fc.v[i], t = L.fc.t[i], s = f.subarray(FL_T.S, FL_T.S + FL_T.SN), nOut = f[FL_T.NOUT] | 0, base = FL_T.S + FL_T.SN, dt = i ? Math.min(0.1, t - before) : 0; before = t;
-    let off = true; for (let k = 0; k < nOut; k++) if (flTurns(f[base + k])) off = false;
+    let off = true; for (let k = 0; k < nOut; k++) if (flProp(chans && chans[k]) && flTurns(f[base + k])) off = false;
     const show = panel.show.slice(0, f[FL_T.NSHOW] | 0).map((name, k) => [name, f[base + nOut + k]]), a = dlAttitude(R, f, s, show, off);
     P.roll[i] = a ? a.roll ?? NaN : NaN; P.pitch[i] = a ? a.pitch ?? NaN : NaN; P.yaw[i] = a ? a.yaw ?? 0 : NaN;
     // height: the rangefinder's beam, upright; nothing in reach: the barometer carries it on from the last reading
@@ -52,13 +53,15 @@ async function logPath(L, panel, mount, slice = flSlicer()) {
   }
   return P;
 }
+// A propeller's output, by its kind in the log's note (none there: it may be one)
+const flProp = c => !c || c.kind === 'esc' || c.kind === 'brushed';
 // An output that turns a motor: an ESC's pulse over its stop, or a brushed motor's duty (its kind isn't needed)
 const flTurns = v => v > 1010 || (v > 0.005 && v <= 1);
 // Each motor's command 0 to 1 at a row, in actuators() order: by the outputs the log says it had, else the design's
 function logMotorU(E, f) {
   const ch = E.meta.design && E.meta.design.channels, base = FL_T.S + FL_T.SN, n = f[FL_T.NOUT] | 0; if (!ch || !ch.length) return dlMotorU(f);
-  const u = ch.map((c, i) => i >= n || c.kind === 'servo' ? undefined : c.kind === 'esc' ? clamp((f[base + i] - c.min) / (c.max - c.min), 0, 1) : clamp(f[base + i], 0, 1));
-  const acts = actuators(), byId = acts.map(a => ch.findIndex(c => c.id === a.id)), known = byId.every(k => k >= 0), motors = u.filter((_, i) => ch[i].kind !== 'servo');
+  const u = ch.map((c, i) => i >= n || !flProp(c) ? undefined : c.kind === 'esc' ? clamp((f[base + i] - c.min) / (c.max - c.min), 0, 1) : clamp(f[base + i], 0, 1));
+  const acts = actuators(), byId = acts.map(a => ch.findIndex(c => c.id === a.id)), known = byId.every(k => k >= 0), motors = u.filter((_, i) => flProp(ch[i]));
   return acts.map((a, i) => known ? u[byId[i]] : motors[i]);
 }
 
@@ -72,7 +75,7 @@ async function logReplayOpen(E) {
     if (!E.path) {
       flogSay('Loading…');
       const imu = fvImu(), panel = (E.C || DL_NOPANEL).panel, m = E.meta.design && E.meta.design.imuMount;
-      E.path = await logPath(E.L, panel, Array.isArray(m) && m.length === 9 && m.every(Number.isFinite) ? m : imu ? Array.from(knownMount(imu)) : [1, 0, 0, 0, 1, 0, 0, 0, 1]);
+      E.path = await logPath(E.L, panel, Array.isArray(m) && m.length === 9 && m.every(Number.isFinite) ? m : imu ? Array.from(knownMount(imu)) : [1, 0, 0, 0, 1, 0, 0, 0, 1], E.meta.design && E.meta.design.channels);
       E.words = flWords(E.L, E.C); E.power = E.L.power.v.map(flPower);
       E.whys = E.words.flatMap(([t, who, s]) => { const x = who !== 'ESP32' ? null : /^runtime: (?:PANIC|running); [^;]+; (.+?); step \d+/.exec(s); return x ? [[t, x[1]]] : who === 'ESP32' && /^(panic|stopped|cleared|program|restart)/i.test(s) ? [[t, s]] : []; });
       E.whyT = E.whys.map(w => w[0]); E.wordT = E.words.map(w => w[0]); E.picT = E.L.pics.map(p => p.t);

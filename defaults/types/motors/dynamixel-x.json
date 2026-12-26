@@ -1,6 +1,6 @@
 {
  "id": "dynamixel-x",
- "label": "Dynamixel X bus servo",
+ "label": "Dynamixel X",
  "tag": "Servo",
  "word": "servo",
  "short": "bus servo",
@@ -9,6 +9,14 @@
  "signal": "serial",
  "baud": 57600,
  "mass": 0.057,
+ "body": {
+  "size": [
+   0.0465,
+   0.0285,
+   0.034
+  ],
+  "shaft": 0.012
+ },
  "command": [
   {
    "unit": "rad",
@@ -78,6 +86,14 @@
      "band": 25,
      "torquePer": 0.000347,
      "mass": 0.018
+    },
+    "body": {
+     "size": [
+      0.034,
+      0.02,
+      0.026
+     ],
+     "shaft": 0.0075
     }
    },
    "xm430-w350": {
@@ -111,14 +127,14 @@
   },
   {
    "id": "busHz",
-   "label": "Asked",
+   "label": "Messages a second",
    "path": [
     "busHz"
    ],
    "min": 5,
    "max": 1000,
    "step": 5,
-   "u": "times/s",
+   "u": "",
    "dp": 0,
    "hard": true
   },

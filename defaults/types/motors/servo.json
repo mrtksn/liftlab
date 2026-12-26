@@ -38,7 +38,7 @@
  "fields": [
   {
    "id": "range",
-   "label": "Servo limit ±",
+   "label": "Turns ±",
    "path": [
     "range"
    ],

@@ -1,6 +1,6 @@
 {
  "id": "robstride",
- "label": "RobStride joint motor",
+ "label": "RobStride",
  "tag": "Motor",
  "word": "motor",
  "short": "CAN motor",
@@ -9,6 +9,14 @@
  "signal": "can",
  "baud": 1000000,
  "mass": 0.405,
+ "body": {
+  "size": [
+   0.0785,
+   0.0785,
+   0.0455
+  ],
+  "round": true
+ },
  "command": [
   {
    "unit": "rad",
@@ -118,6 +126,14 @@
      "kd": 5,
      "kdSpeed": 15,
      "mass": 0.88
+    },
+    "body": {
+     "size": [
+      0.106,
+      0.106,
+      0.056
+     ],
+     "round": true
     }
    },
    "rs04": {
@@ -136,6 +152,14 @@
      "kd": 10,
      "kdSpeed": 30,
      "mass": 1.42
+    },
+    "body": {
+     "size": [
+      0.12,
+      0.12,
+      0.056
+     ],
+     "round": true
     }
    }
   }
@@ -157,14 +181,14 @@
   },
   {
    "id": "busHz",
-   "label": "Asked",
+   "label": "Messages a second",
    "path": [
     "busHz"
    ],
    "min": 5,
    "max": 1000,
    "step": 5,
-   "u": "times/s",
+   "u": "",
    "dp": 0,
    "hard": true
   },

@@ -29,14 +29,14 @@ function droneGalleryFiles(design) {
 }
 // Its figure and its figures. One on the map is read as it is; another in a drone made for the moment: nothing on screen hears of it.
 function droneGalleryRead(it) {
-  const read = () => ({ figure: objectDroneFigure(null, true), stats: droneDesignStats(), servos: cfg.comps.filter(c => c.type === 'joint').length, pack: { ...battCfg() } });
+  const read = () => ({ figure: objectDroneFigure(null, true), stats: droneDesignStats(), turning: joints().length, pack: { ...battCfg() } });
   return it.drone ? withDrone(it.drone, read) : withDrone({ state: droneCopy(droneTemplate) }, () => { it.put(); flightPrepare(); return read(); });
 }
 const droneMass = kg => kg < 0.9995 ? Math.round(kg * 1000) + ' g' : kg.toFixed(2) + ' kg';
-function droneFacts({ stats: s, servos, pack }, box) {
+function droneFacts({ stats: s, turning, pack }, box) {
   const size = box.getSize(new THREE.Vector3());
   return [['Size', `${Math.round(size.x * 100)} × ${Math.round(size.y * 100)} cm`], ['Mass', droneMass(s.mass)],
-    ['Motors', servos ? `${s.motors} + ${droneCount(servos, 'servo')}` : s.motors || 'none'], ['Thrust', s.motors ? s.tw.toFixed(1) + '× weight' : '–'],
+    ['Motors', turning ? `${s.motors} + ${droneCount(turning, 'joint')}` : s.motors || 'none'], ['Thrust', s.motors ? s.tw.toFixed(1) + '× weight' : '–'],
     ['Battery', `${pack.cells}S · ${+pack.capacity.toFixed(2)} Ah`]];
 }
 

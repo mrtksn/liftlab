@@ -1,6 +1,6 @@
 {
  "id": "gearmotor",
- "label": "Gear motor on an H-bridge",
+ "label": "Gear motor",
  "tag": "Gear",
  "word": "motor",
  "short": "H-bridge",
@@ -8,6 +8,14 @@
  "drives": "joint",
  "signal": "bridge",
  "mass": 0.031,
+ "body": {
+  "size": [
+   0.07,
+   0.022,
+   0.018
+  ],
+  "shaft": 0.024
+ },
  "command": {
   "unit": "duty",
   "lo": "-maxDuty",
@@ -42,10 +50,10 @@
   "tmaxC": 110
  },
  "presets": {
-  "label": "Motor",
+  "label": "Model",
   "choices": {
    "tt": {
-    "label": "TT (yellow), 1:48, 6 V",
+    "label": "TT, 1:48, 6 V",
     "values": {
      "volts": 6,
      "rate": 1500,
@@ -64,6 +72,13 @@
      "stallAmps": 1.6,
      "idleAmps": 0.1,
      "mass": 0.0095
+    },
+    "body": {
+     "size": [
+      0.012,
+      0.01,
+      0.026
+     ]
     }
    }
   }
@@ -233,7 +248,7 @@
   },
   {
    "id": "rate",
-   "label": "Speed at that, nothing on it",
+   "label": "Speed without a load",
    "path": [
     "rate"
    ],

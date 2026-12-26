@@ -77,7 +77,7 @@ const motorModel = T => modelOf(MOTOR_CODE, T, JSON.stringify([T.model, motorGoa
 
 /* ── a definition's problems (types.js typeErrors) ── */
 // What a joint is besides its motor (joints.js): a setting of its motor's can't have these names, as both are kept in the part
-const JOINT_OWN = ['id', 'type', 'name', 'pos', 'mode', 'manual', 'mtype', 'parent', 'parentPoint', 'selfPoint', 'mass', 'known', 'on', 'hingeAz', 'hingeEl', 'stop', 'failMode', 'failT', 'failK', 'failHeat'];
+const JOINT_OWN = ['id', 'type', 'name', 'pos', 'mode', 'manual', 'mtype', 'parent', 'parentPoint', 'selfPoint', 'mass', 'known', 'on', 'hingeAz', 'hingeEl', 'stop', 'body', 'cog', 'points', 'failMode', 'failT', 'failK', 'failHeat'];
 function motorTypeErrors(t) {
   const e = [], P = t.params || {}, name = v => typeof v === 'string' && v.replace(/^-/, '') in P, val = v => Number.isFinite(v) || name(v);
   if (!['prop', 'joint'].includes(t.drives)) e.push('drives: prop (a propeller) or joint');
@@ -101,6 +101,7 @@ function motorTypeErrors(t) {
   if (t.drivers != null) e.push(...bridgeErrors(t));
   if (t.amps != null && !(t.drives === 'joint' && name(t.amps))) e.push('amps: the name of the setting with the most current it takes (a joint\'s)');
   if (t.presets != null) e.push(...typePresetErrors(t));
+  if (t.drives === 'joint' && t.body && Object.keys(t.body).length) e.push(...motorBodyErrors(t.body));
   if (t.supply != null && !(t.supply >= 3 && t.supply <= 60)) e.push('supply: the volts its own regulator gives it (left out: the pack\'s)');
   if (typeof t.model !== 'string' || t.model.length > 20000 || !/\bfunction\s+model\s*\(/.test(t.model)) e.push('model: rn code, function model(st, p, params, dt), up to 20000 characters');
   else if (typeof rnCompileAll === 'function' && !e.length) { const m = motorModel(t); if (m.error) e.push('model: ' + m.error); }
@@ -108,10 +109,13 @@ function motorTypeErrors(t) {
   return e;
 }
 
+// A joint's motor's case (body): how big it is, where its shaft is, whether it's round (joints.js jointCase)
+const motorBodyErrors = b => [!(Array.isArray(b.size) && b.size.length === 3 && b.size.every(v => v >= 0.001 && v <= 1)) && 'body.size: three sizes, 1 mm to 1 m: along what it carries, across, along its shaft',
+  b.shaft != null && !(Math.abs(b.shaft) <= 1) && 'body.shaft: how far its shaft is from its middle [m]', b.round != null && typeof b.round !== 'boolean' && 'body.round: true or false'].filter(Boolean);
 // The models a type comes in (presets): { label, choices: { id: { label, values } } }
 function typePresetErrors(t) {
   const D = t.presets.choices; if (!D || typeof D !== 'object' || !Object.keys(D).length) return ['presets: { label, choices: { id: { label, values } } }'];
-  return Object.entries(D).flatMap(([id, p]) => !p || typeof p.label !== 'string' || !p.label.trim() ? ['presets.' + id + '.label'] :
+  return Object.entries(D).flatMap(([id, p]) => !p || typeof p.label !== 'string' || !p.label.trim() ? ['presets.' + id + '.label'] : p.body != null && motorBodyErrors(p.body).length ? motorBodyErrors(p.body).map(m => 'presets.' + id + '.' + m) :
     Object.entries(p.values || {}).filter(([k, v]) => !(k === 'mass' || k in (t.params || {})) || !Number.isFinite(v)).map(([k]) => 'presets.' + id + '.values.' + k + ': a number for one of its settings, or its mass'));
 }
 // What its model's states say (states)
@@ -205,6 +209,13 @@ const motorChoices = c => Object.entries(TYPES.motors).filter(([, T]) => T.drive
 // Which of its type's models a part is (presets): the one whose values it has (get(k); it may weigh something else), or 'custom'
 const typePresetOf = (T, get) => (Object.entries(T.presets?.choices || {}).find(([, p]) => Object.entries(p.values).every(([k, v]) => k === 'mass' || Math.abs(get(k) - v) <= 1e-6 * Math.abs(v))) || ['custom'])[0];
 const motorPresetOf = (c, T = motorTypeOf(c)) => typePresetOf(T, k => motorSetting(c, k, T));
+// It gets one of them: its values, what it weighs, how big it is
+function motorPreset(c, id, T = motorTypeOf(c)) {
+  const p = T.presets?.choices[id], { mass, ...values } = p?.values || {}; if (!p) return;
+  if (mass > 0) c.mass = mass; if (p.body) c.body = { ...p.body }; else delete c.body;
+  for (const [k, v] of Object.entries(values)) motorSet(c, k, v);
+}
+const motorSet = (c, k, v) => { if (c.type === 'motor') (c.motorPhysics ||= {})[k] = v; else c[k] = v; };
 // The number a motor gets on its bus: its type's, or else the lowest no other motor on such a bus has
 function motorFreeId(c, T, comps) {
   const f = (T.fields || []).find(f => f.path && f.path[0] === 'busId') || {}, first = T.params.busId, has = new Set(comps.filter(x => x !== c && x.type === 'joint' && motorTypeOf(x).signal === T.signal).map(x => motorSetting(x, 'busId')));
@@ -217,11 +228,12 @@ function motorUse(c, id, parts, comps) {
   const T = motorType(id), was = motorTypeOf(c), w = { ...parts[c.id] }; if (!T) return;
   parts[c.id] = w;
   if (c.type === 'motor') {
-    if (typeSource('motors', id) === 'builtin') delete c.mtype; else c.mtype = id;
+    for (const k of Object.keys(was.params)) if (c.motorPhysics && !(k in PROP_MOTOR_SETS)) delete c.motorPhysics[k];
+    if (typeSource('motors', id) === 'builtin') delete c.mtype; else { c.mtype = id; delete c.motorPhysics; c.mass = T.mass; }   // (one of yours is a motor of its own figures)
     w.driver = T.signal === 'pwm' ? 'brushed' : 'pwm'; return;
   }
   for (const k of Object.keys(was.params)) if (!JOINT_OWN.includes(k)) delete c[k];
-  for (const k of ['servoPhysics', 'stop']) delete c[k];
+  for (const k of ['servoPhysics', 'stop', 'body']) delete c[k];
   for (const k of ['driver', 'pin', 'pinB', 'pinC', 'encA', 'encB', 'center', 'usPerRad']) delete w[k];
   Object.assign(c, { mtype: id, mass: T.mass, manual: 0 });
   if ('busId' in T.params) { const n = motorFreeId(c, T, comps); if (n !== T.params.busId) c.busId = n; }

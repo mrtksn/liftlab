@@ -199,11 +199,12 @@ function espPlugStep(t) {
     chip.addEventListener('change', () => { instSave('radioKind', chip.value); openInstall('radio'); });
     return step(...[noUsb].filter(Boolean), UI.field({ label: 'Board', hint: 'Bluetooth LE needs an S3 or C3.', class: 'inst-field' }, chip), instLead(cable), instHint('There is nothing to set up on it: the link program gives it its channel and phrase.'));
   }
-  const mosfet = boardWiringPlan(t).motorConfigs.some(m => m.driver === 'brushed');
+  const plan = boardWiringPlan(t), props = plan.motors.length, turns = jointRows(computers(), cfg.comps, t).length, bridges = joints().some(j => wiredTo(j) === t && motorTypeOf(j).signal === 'bridge'), mosfet = bridges || plan.motorConfigs.some(m => m.driver === 'brushed');
   return step(...[noUsb, t.tasks.includes('core') ? null : instNote('This board doesn\'t run the flight program. Give it that job first: Computers → Architecture.', 'warn')].filter(Boolean),
-    el('ol', { class: 'inst-list inst-do' }, ...['<b>Take the propellers off.</b> A wrong pin in the wiring can spin a motor.',
+    el('ol', { class: 'inst-list inst-do' }, ...[...(props || !turns ? ['<b>Take the propellers off.</b> A wrong pin in the wiring can spin a motor.'] : []),
+      ...(turns ? ['<b>Give the joints room to turn</b>, wheels off the ground. A wrong pin in the wiring can move them.'] : []),
       '<b>Unplug the battery</b>, or take the ESCs\' 5 V wire off the board. Two supplies at once can push current into your computer.',
-      ...(mosfet ? ['<b>Keep the motors\' power off</b> until the wiring is sent. Wiring the board saved earlier can turn MOSFET motors on.'] : []), cable].map(html => el('li', { html }))));
+      ...(mosfet ? ['<b>Keep the motors\' power off</b> until the wiring is sent. Wiring the board saved earlier can turn motors on a MOSFET or an H-bridge on.'] : []), cable].map(html => el('li', { html }))));
 }
 function espFirmwareStep(t) {
   const radio = t === 'radio', fwName = radio ? 'radio' : 'flight', profile = instProfile(t);

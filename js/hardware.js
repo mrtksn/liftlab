@@ -532,6 +532,7 @@ const boardWiringPlan = b => hardwarePlan(computers(),cfg.comps,b);
 function editWiring(mutator,key) {
   const C=JSON.parse(JSON.stringify(computers())); C.wiring ||= {parts:{},boards:{}}; C.wiring.parts ||= {}; C.wiring.boards ||= {};
   mutator(C.wiring); cfg.computers=fixComputers(C); undoKey='wiring:'+key; doReset(); save(); renderComputers(true);
+  if(typeof renderComps==='function')renderComps();   // (a motor's card says where it is wired, and its chip decides what there is to set)
 }
 // The boards a part can be wired to, and wiring it: a board's id, 'off' (to none), 'auto' (to whichever does the job it is for)
 // (its pins stay behind: a motor's and a servo's is to be chosen there, a joint's others are picked for it)

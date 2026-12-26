@@ -1,6 +1,6 @@
 {
  "id": "sts3215",
- "label": "Feetech STS3215 bus servo",
+ "label": "Feetech STS3215",
  "tag": "Servo",
  "word": "servo",
  "short": "bus servo",
@@ -9,6 +9,14 @@
  "signal": "serial",
  "baud": 1000000,
  "mass": 0.055,
+ "body": {
+  "size": [
+   0.0452,
+   0.0247,
+   0.035
+  ],
+  "shaft": 0.0115
+ },
  "command": [
   {
    "unit": "rad",
@@ -97,14 +105,14 @@
   },
   {
    "id": "busHz",
-   "label": "Asked",
+   "label": "Messages a second",
    "path": [
     "busHz"
    ],
    "min": 5,
    "max": 1000,
    "step": 5,
-   "u": "times/s",
+   "u": "",
    "dp": 0,
    "hard": true
   },

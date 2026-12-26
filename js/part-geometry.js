@@ -11,7 +11,7 @@ function partRot(c) {
   return [1, 0, 0, 0, 1, 0, 0, 0, 1];
 }
 function partMassRest(c) {
-  const origin = c.type === 'link' ? add(c.pos, scl(linkDir(c), c.length / 2)) : c.pos || [0, 0, 0];
+  const origin = c.type === 'link' ? add(c.pos, scl(linkDir(c), c.length / 2)) : c.type === 'joint' && jointCase(c).solid ? jointCase(c).pos : c.pos || [0, 0, 0];
   return add(origin, m3v(partRot(c), partCog(c)));
 }
 function partPoints(c) {

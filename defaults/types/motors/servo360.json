@@ -9,6 +9,14 @@
  "signal": "pulse",
  "supply": 5,
  "mass": 0.01,
+ "body": {
+  "size": [
+   0.0225,
+   0.0121,
+   0.0234
+  ],
+  "shaft": 0.005
+ },
  "command": {
   "unit": "µs",
   "lo": 500,
