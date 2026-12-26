@@ -27,7 +27,7 @@ typedef struct {
   float param[JOBS_PARAMS], lo[JOBS_PARAMS], hi[JOBS_PARAMS]; uint32_t param_at;   /* param_at: where they are in the blob */
   struct { uint8_t own, src; int n; uint16_t flag, age; float fresh; struct { uint16_t dst; uint8_t at, n; } f[JOBS_TAKES]; } g[JOBS_TAKES];
   const char *words;                    /* a program's: the names of its groups, their fields, its parameters, its values, each ending in 0 */
-  rn_prog P; int fi; float *arena; int32_t *code;
+  rn_prog P; rn_fn fn; int fi; float *arena; int32_t *code;
   float in[2 * JOBS_ROW * JOBS_BLOCK_OWN];   /* what it gets, in the order the page laid out */
   int state; char why[80]; double next, t, t0, asked; uint32_t n; float us, give[JOBS_GIVES]; double said[8]; int site[8];
 } jobs_run;

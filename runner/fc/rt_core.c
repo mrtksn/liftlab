@@ -58,7 +58,7 @@ static void panic(rt_core *R, const char *fmt, const char *a, double x) {
 
 void rt_init(rt_core *R, float *arenas[2], uint32_t arena_cap, int32_t *codes[2], uint32_t code_cap) {
   memset(R, 0, sizeof *R);
-  for (int k = 0; k < 2; k++) { R->arena[k] = arenas[k]; R->code[k] = codes[k]; R->fi[k] = -1; }
+  for (int k = 0; k < 2; k++) { R->arena[k] = arenas[k]; R->code[k] = codes[k]; R->fi[k] = -1; R->P[k].fn = R->fns[k]; R->P[k].fn_cap = RT_FN_MAX; }
   R->arena_cap = arena_cap; R->code_cap = code_cap;
   R->act = R->cand = -1; R->out_list = RT_OUT_MAX; R->hb_s = 0.5f; R->period_s = 0.001f; R->shadow_s = 1.0f; R->knob_t = -1e9;
   R->panic = 1; say(R, "started: no program yet%s", 0, 0);

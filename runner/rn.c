@@ -135,7 +135,8 @@ static int verify_fn(rn_prog *P, const rn_fn *f) {
 }
 
 int rn_load(rn_prog *P, const uint8_t *img, uint32_t len, float *arena, uint32_t arena_cap, int32_t *code, uint32_t code_cap) {
-  memset(P, 0, sizeof(*P));
+  rn_fn *const table = P->fn; const int32_t cap = P->fn_cap;
+  memset(P, 0, sizeof(*P)); P->fn = table; P->fn_cap = cap;
   if (len < 32) return RN_E_SIZE;
   uint32_t crc; memcpy(&crc, img + len - 4, 4);
   if (rn_crc32(img, len - 4) != crc) return RN_E_CRC;
@@ -143,7 +144,8 @@ int rn_load(rn_prog *P, const uint8_t *img, uint32_t len, float *arena, uint32_t
   if (rd_u32(&r) != RN_MAGIC) return RN_E_MAGIC;
   if (rd_u32(&r) != RN_VERSION) return RN_E_VERSION;
   uint32_t asz = rd_u32(&r), ce = rd_u32(&r), clen = rd_u32(&r), nfn = rd_u32(&r), ntest = rd_u32(&r);
-  if (r.bad || asz > arena_cap || (code && clen > code_cap) || ce > asz || nfn > RN_FN_MAX) return RN_E_TOO_BIG;
+  if (r.bad || asz > arena_cap || (code && clen > code_cap) || ce > asz || nfn > RN_FN_MAX || (int32_t)nfn > cap) return RN_E_TOO_BIG;
+  memset(table, 0, nfn * sizeof *table);
   if (r.at + 4 * (ce + clen) > r.n) return RN_E_SIZE;
   if (clen > RN_CODE_MAX) return RN_E_TOO_BIG;
   memset(arena, 0, asz * sizeof(float));

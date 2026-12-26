@@ -123,25 +123,67 @@ function motorDriverRun(j, st, wire, kind) {
   catch (e) { B.err = 'driver: ' + e.message; B.drv = null; st.fb = null; }   // (a trap: it starts again, as on the drone)
   finally { m.P.can = m.P.serial = null; }
 }
-// The board's motor buses for one of its loops: each motor in its turn (its rate, as often as the bus has time for)
+// The board's motor buses for one of its loops (mot_core.c mot_next, mot_run): one task talks to the motors, each in its
+// turn, as often as its busHz says and the buses have time for. One that doesn't answer gets a turn only now and then, so
+// that waiting for it costs the others little.
+const MOT_EARLY = 5e-4, MOT_SILENT_N = 10, MOT_SILENT = 0.1;
 function motorBusStep() {
-  if (!cfg.comps.some(c => c.type === 'joint')) return;
-  const b = boardOf('core'), buses = brt.mbus || (brt.mbus = {});
-  for (const kind of MOTOR_BUSES) {
-    const list = busMotors(b, kind); if (!list.length) continue;
-    const Q = buses[kind] || (buses[kind] = { free: 0 }), baud = motorBaud(b, kind, list), W = { time: 0 };
-    if (Q.free > S.t + 1) Q.free = 0;   // (the simulation started again)
-    for (const j of list) { const st = jst.get(j.id); if (st && st.bus && !(st.volts > 0.5)) st.bus.chip = st.goal = null; }   // (no power: silent, and it forgets)
-    for (let n = 0; n < 24 && Q.free <= S.t + 1e-9; n++) {
-      let next = null, at = S.t + 1e-9;
-      for (const j of list) { const st = jst.get(j.id); if (!st) continue; const B = st.bus || (st.bus = { due: 0 }); if (B.due > S.t + 1) B.due = 0; if (B.due <= at) { at = B.due; next = j; } }
-      if (!next) break;
-      const st = jst.get(next.id), every = 1 / (motorSetting(next, 'busHz') || 200);
-      st.bus.due = Math.max(st.bus.due + every, S.t); W.time = 0;
-      motorDriverRun(next, st, motorWireSim(list, kind, baud, W), kind);
-      Q.free = Math.max(Q.free, S.t - 0.001) + W.time; st.fbT = Q.free;
-    }
+  const b = boardOf('core'), list = joints().filter(j => motorOnBus(j) && wiredTo(j) === b && jst.get(j.id)); if (!list.length) return;
+  const Q = brt.mbus || (brt.mbus = { free: 0 }), on = {}, W = { time: 0 };
+  if (Q.free > S.t + 1) Q.free = 0;   // (the simulation started again)
+  for (const j of list) {
+    const st = jst.get(j.id), B = st.bus || (st.bus = { due: 0, silent: 0 }); if (B.due > S.t + 1) B.due = 0;
+    if (!(st.volts > 0.5)) B.chip = st.goal = null;   // (no power: silent, and it forgets)
   }
+  for (let n = 0; n < 24 && Q.free <= S.t + 1e-9; n++) {
+    let next = null, B = null;
+    for (const j of list) { const o = jst.get(j.id).bus; if (!next || o.due < B.due) { next = j; B = o; } }
+    if (B.due > S.t + MOT_EARLY) break;
+    const st = jst.get(next.id), kind = motorTypeOf(next).signal, L = on[kind] || (on[kind] = { list: busMotors(b, kind) });
+    L.baud ||= motorBaud(b, kind, L.list); W.time = 0;
+    motorDriverRun(next, st, motorWireSim(L.list, kind, L.baud, W), kind);
+    B.silent = st.fb ? 0 : B.silent + 1;
+    const every = 1 / (motorSetting(next, 'busHz') || 200); B.due = Math.max(B.due + (B.silent >= MOT_SILENT_N ? Math.max(every, MOT_SILENT) : every), S.t);
+    Q.free = Math.max(Q.free, S.t - 0.001) + W.time; st.fbT = Q.free;
+  }
+}
+
+/* ── the robot's drivers: they go with its flight program (runner/fc/mot_core.h) ── */
+const MOT_FN_MAX = 8, MOT_BUS = { serial: 4, can: 5 };   // (mot_core.h)
+// The flight controller's motors on a bus: [{ name, drive, t, hz, params }]; drive: which of its drives (software.js runtimeChannels)
+function designMotorDrivers() {
+  const b = boardOf('core'); if (!b) return [];
+  return runtimeChannels(b).filter(c => c.kind === 'drive').map((c, drive) => ({ j: c.j, drive })).filter(({ j }) => motorOnBus(j))
+    .map(({ j, drive }) => { const t = motorTypeOf(j); return { name: j.name, drive, t, hz: motorSetting(j, 'busHz', t) || 200, params: motorSetNames(t).map(k => +motorSetting(j, k, t) || 0) }; });
+}
+// Their part of an upload: { img (null: no motors on a bus), bytes, errors: [{ file, line, reason }] }
+function rtMotorsImage(list = designMotorDrivers()) {
+  if (!list.length) return { img: null, bytes: 0, errors: [] };
+  const no = (reason, file = 'motors') => ({ img: null, bytes: 0, errors: [{ file, line: null, reason }] });
+  const sources = {}, sigs = {}, keyOf = new Map(), first = {};
+  for (const m of list) {   // (one function a type, however many motors)
+    const k = JSON.stringify([m.t.driver, m.t.signal, motorSetNames(m.t), motorFeedback(m.t)]);
+    if (!keyOf.has(k)) { const key = 'mot' + keyOf.size; keyOf.set(k, key); sources[key] = String(m.t.driver); sigs[key] = motorDriverSig(m.t); first[key] = m.t; }
+    m.key = keyOf.get(k);
+  }
+  const keys = [...keyOf.values()]; if (keys.length > MOT_FN_MAX) return no(`${keys.length} types of motors on the buses; the ESP32 takes ${MOT_FN_MAX}`);
+  if (list.length > MOT_N) return no(`${list.length} motors on the buses; the ESP32 drives ${MOT_N}`);
+  const P = rnCompileAll(sources, sigs, {}), bad = keys.filter(k => P.errors[k]);
+  if (bad.length) return { img: null, bytes: 0, errors: bad.map(k => { const w = P.where[k] || {}; return { file: 'driver of ' + first[k].label, line: null, reason: (w.line ? 'line ' + w.line + ': ' : '') + (w.reason || P.errors[k]) }; }) };
+  try { rnVerify(P); } catch (e) { return no(e.message); }
+  if (P.arenaSize > MOT_ARENA_MAX) return no(`the motors' drivers need ${P.arenaSize} numbers of memory; the ESP32 gives them ${MOT_ARENA_MAX}`);
+  let tests = []; try { tests = rnMakeTests(P, keys.map(k => ({ key: k, args: [{}, 0, Object.fromEntries(motorSetNames(first[k]).map(n => [n, +first[k].params[n] || 0])), 0.005] })), 400); } catch (e) { tests = []; }
+  const im = rnImage(P, { keys, tests, packState: RT_STATE_MAX });
+  if (im.length > MOT_IMG_MAX) return no(`the motors' drivers are ${im.length} bytes; the ESP32 takes ${MOT_IMG_MAX}`);
+  const memory = k => { const f = P.fns[k]; return f.state.length > RT_STATE_MAX ? 1 + rnStateBlock(f).size : f.state.reduce((n, s) => n + 1 + rnFieldSize(s.t), 0); };
+  const nums = list.reduce((n, m) => n + m.params.length + memory(m.key), 0), out = new Uint8Array(12 + im.length + list.reduce((n, m) => n + 24 + 4 * m.params.length, 0)), dv = new DataView(out.buffer);
+  [im.length, list.length, nums].forEach((v, i) => dv.setUint32(4 * i, v, true)); out.set(im, 12); let at = 12 + im.length;
+  for (const m of list) {
+    out.set([m.drive, MOT_BUS[m.t.signal], keys.indexOf(m.key), m.params.length], at); dv.setUint32(at + 4, Math.max(100, Math.round(1e6 / m.hz)), true);
+    let s = String(m.name); while (new TextEncoder().encode(s).length > 15) s = [...s].slice(0, -1).join(''); out.set(new TextEncoder().encode(s), at + 8);
+    m.params.forEach((v, i) => dv.setFloat32(at + 24 + 4 * i, v, true)); at += 24 + 4 * m.params.length;
+  }
+  return { img: out, bytes: out.length, errors: [], keys };
 }
 
 /* ── encoders ── */
@@ -170,4 +212,4 @@ function motorEncStep(dt) {
 // What a part gives the program: [[name, size]…] ([]: nothing)
 function motorOutputs(c) { const T = motorTypeOf(c); return motorOnBus(c) ? motorFeedback(T).map(k => [k, 1]) : motorCounts(c, T) > 0 ? [['angle', 1], ['speed', 1]] : []; }
 const motorGivesUnits = c => { const T = motorTypeOf(c); return motorOnBus(c) ? T.feedback : { angle: 'rad', speed: 'rad/s' }; };
-if (typeof module !== 'undefined') module.exports = { motorDriverSig, motorChipSig, motorCode, motorDriverErrors };
+if (typeof module !== 'undefined') module.exports = { motorDriverSig, motorChipSig, motorCode, motorDriverErrors, rtMotorsImage };

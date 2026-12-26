@@ -7,7 +7,7 @@ require('./lib.js');
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert/strict');
 const JS = f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8');
 const board = { id: 'fc', name: 'FC', tasks: ['core'] }, hs = new Map(), bus = {}, said = [];
-Object.assign(global, { window: { addEventListener() {} }, S: { t: 0 }, cfg: { comps: [] }, brt: {}, jst: new Map(), act: new Map(), hb: { cellsLost: 0 }, battCfg: () => ({ cells: 4 }),
+Object.assign(global, { RT_STATE_MAX: 16 /* (rt-program.js) */, window: { addEventListener() {} }, S: { t: 0 }, cfg: { comps: [] }, brt: {}, jst: new Map(), act: new Map(), hb: { cellsLost: 0 }, battCfg: () => ({ cells: 4 }),
   C: { wiring: { parts: {}, boards: {} } }, computers: () => global.C, hardwareBus: () => bus, boardOf: () => board, wiredTo: j => j.off ? null : board, healthEvent: m => said.push(m),
   joints: () => cfg.comps.filter(c => c.type === 'joint'), hsOf: c => hs.get(c.id) || hs.set(c.id, { T: 25 }).get(c.id), jointCmd: j => jst.get(j.id).cmd });
 for (const f of ['math.js', 'laws.js', 'defaults-data.js', 'types.js', 'motor-models.js', 'motor-drivers.js']) vm.runInThisContext(JS(f), { filename: f });
@@ -67,6 +67,21 @@ const J = i => cfg.comps[i], state = i => jst.get(i + 1), errs = () => { for (co
 // What goes over the wire, and what comes back: [op, what, ms, answer]
 let wire = [], onWire = null; const wireSim = motorWireSim;
 global.motorWireSim = (...a) => { const w = wireSim(...a); return (op, x, ms) => { const r = w(op, x, ms), e = [op, op === 'w' && Array.isArray(x) ? x.slice() : x && x.data ? { ...x, data: Array.from(x.data) } : x, ms, r]; wire.push(e); if (onWire) onWire(e); return r; }; };
+// For the board's motor core to replay (FILE): each bench's drivers as they go to it, then their turns: what was asked, every
+// transfer, what they said. Until its settings change: the board's change only with a new set.
+const LOG = process.argv[2] ? [] : null; let setOf = null, bench0 = null, encN = 0;
+const setNow = () => joints().map((j, i) => { const t = motorTypeOf(j); return { name: j.name, drive: i, t, hz: motorSetting(j, 'busHz', t) || 200, params: motorSetNames(t).map(k => +motorSetting(j, k, t) || 0) }; });
+const turnSim = motorDriverRun, hexOr = b => b.length ? Array.from(b, x => (x & 255).toString(16).padStart(2, '0')).join('') : '.';
+if (LOG) global.motorDriverRun = (j, st, w, kind) => {
+  if (bench0 !== cfg.comps) { bench0 = cfg.comps; const im = rtMotorsImage(setNow()); setOf = { n: 0, key: JSON.stringify(setNow().map(m => m.params)) }; if (im.img) LOG.push('set ' + hexOr(im.img)); else setOf.key = ''; }
+  const rec = setOf.key && setOf.n < 260 && setOf.key === JSON.stringify(setNow().map(m => m.params)); if (!rec) setOf.key = '';
+  const from = wire.length, x = motorCommand(j), v = jointCmd(j); turnSim(j, st, w, kind); if (!rec) return; setOf.n++;
+  const T = wire.slice(from), can = f => `${f.id + (f.top < 0 ? 0 : f.top * 65536)} ${f.top < 0 ? 0 : 1} ${hexOr(f.data)}`, trap = /^driver: /.test(st.bus.err);
+  LOG.push(`turn ${joints().indexOf(j)} ${Math.round(S.t * 1e6)} ${Number.isFinite(v) ? Math.fround(clamp(v, x.lo, x.hi)) : '-'} ${T.length} ${trap ? -1 : st.fb ? Object.keys(st.fb).length : 0}`);
+  for (const [op, a, ms, r] of T) LOG.push(op === 'w' ? (Array.isArray(a) ? `w ${hexOr(a)} ${r ? 1 : 0}` : `W ${can(a)} ${r ? 1 : 0}`) : kind === 'can' ? `R ${Math.fround(a)} ${r ? can(r) : '-'}` : `r ${a} ${Math.fround(ms)} ${hexOr(r)}`);
+  if (st.fb && !trap) LOG.push('out ' + Object.values(st.fb).join(' '));
+};
+if (LOG) { const enc = encTrack; global.encTrack = (E, count, dt) => { const moved = count - E.last; enc(E, count, dt); if (encN < 4000) { if (encN++ === 0 || E.log == null) { E.log = 1; LOG.push('enc'); LOG.enc = E; } if (LOG.enc === E) LOG.push(`e ${moved} ${dt} ${E.v} ${count}`); } }; }
 const wrote = () => wire.filter(e => e[0] === 'w').map(e => Array.isArray(e[1]) ? hex(e[1]) : (e[1].top < 0 ? '' : (e[1].top * 65536 + e[1].id).toString(16) + ' ') + (e[1].top < 0 ? e[1].id.toString(16) + ' ' : '') + '[' + hex(e[1].data) + ']');
 const once = f => { wire = []; run(DT * 2); const n = wrote(); if (f) f(n); return n; };   // one control step's traffic
 const turn = 4096 / (2 * Math.PI);
@@ -219,3 +234,4 @@ for (const [motor, rpm, amps, stallA, stall] of [['tt', 250, 0.16, 1.5, 0.078], 
   J(0).J = 1e6; state(0).rate = 0; state(0).cmd = 2000; run(0.01); near(state(0).out.torque, 0.13, 0.001, 'continuous servo at a stall'); state(0).cmd = 0; run(0.01); assert.equal(state(0).out.torque, 0); assert.ok(state(0).out.friction > 0);   // (no pulses: only its gears)
 }
 console.log('Gear motors run and stall as their sheets say, with their encoder\'s angle and speed; a continuous servo turns as fast as its pulse says.');
+if (LOG) { fs.writeFileSync(process.argv[2], LOG.join('\n') + '\n'); console.log(`${LOG.filter(l => l.startsWith('turn')).length} turns of ${LOG.filter(l => l.startsWith('set')).length} sets kept for the board's motor core.`); }

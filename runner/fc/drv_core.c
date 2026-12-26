@@ -3,12 +3,12 @@
 #include <string.h>
 
 static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-uint32_t drv_split(const uint8_t *p, uint32_t len, const uint8_t **drv, uint32_t *drv_len) {
-  *drv = 0; *drv_len = 0;
-  if (len < 8 || get32(p + len - 4) != DRV_MAGIC) return len;
+uint32_t drv_split(const uint8_t *p, uint32_t len, uint32_t mark, const uint8_t **part, uint32_t *part_len) {
+  *part = 0; *part_len = 0;
+  if (len < 8 || get32(p + len - 4) != mark) return len;
   const uint32_t n = get32(p + len - 8);
-  if (n == 0 || n > len - 8) return len;     /* (not a trailer: the program as it is, and its checks say) */
-  *drv = p + len - 8 - n; *drv_len = n;
+  if (n == 0 || n > len - 8) return len;     /* (not a part: the program as it is, and its checks say) */
+  *part = p + len - 8 - n; *part_len = n;
   return len - 8 - n;
 }
 
@@ -36,7 +36,7 @@ static int fmt(char *o, int n, const char *a, const char *b) {   /* a then b, no
 }
 
 int drv_load(drv_set *D, uint8_t *img, uint32_t len, float *arena, uint32_t arena_cap, char *why, int whyn) {
-  memset(D, 0, sizeof *D);
+  memset(D, 0, sizeof *D); D->P.fn = D->fns; D->P.fn_cap = DRV_N;
   if (len > DRV_IMG_MAX) return fmt(why, whyn, "drivers: the image is too big", 0);
   if (((uintptr_t)img & 3) != 0) return fmt(why, whyn, "drivers: the image isn't aligned", 0);
   int e = rn_load(&D->P, img, len, arena, arena_cap, 0, 0);

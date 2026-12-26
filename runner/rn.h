@@ -54,7 +54,8 @@ typedef struct { uint32_t id; uint8_t ext, n, data[8]; } rn_can_frame;
 typedef struct rn_prog_s {
   float *arena; int32_t arena_size, const_end;
   int32_t *code; int32_t code_len;
-  rn_fn fn[RN_FN_MAX]; int32_t n_fn;
+  rn_fn *fn; int32_t fn_cap;              /* its formulas' table, the caller's, and how many fit: set before rn_load */
+  int32_t n_fn;
   uint32_t tests_at; int32_t n_tests;     /* the image's self-test section: byte offset, count */
   /* after a call */
   int32_t steps, trap_pc, trap_code; float trap_value;
@@ -98,7 +99,8 @@ enum {
   RN_T_STEPS = 32, RN_T_INDEX, RN_T_ADDR, RN_T_LIST_FULL, RN_T_LIST_LEN, RN_T_FORMULA, RN_T_BAD_OP, RN_T_NO_FN, RN_T_KERNEL,
 };
 
-/* Load an image into the given buffers. Returns RN_OK or an RN_E_ code (P->trap_pc holds the offending step).
+/* Load an image into the given buffers (and P->fn: as big a table as its formulas need, 600 bytes each, for a small
+ * board's sake). Returns RN_OK or an RN_E_ code (P->trap_pc holds the offending step).
  * With code = NULL the steps run from the image itself (a built-in program in flash): the image must stay put
  * and be 4-byte aligned. */
 int rn_load(rn_prog *P, const uint8_t *img, uint32_t len, float *arena, uint32_t arena_cap, int32_t *code, uint32_t code_cap);

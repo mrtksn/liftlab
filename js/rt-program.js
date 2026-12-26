@@ -862,13 +862,14 @@ function rtImage(C, opts = {}) {
   return { img, bytes: img.length, tooBig: img.length > RT_IMG_MAX, steps: P.fns.tick.maxSteps, tests: tests.length };
 }
 
-// What goes to the ESP32: the program's image, then the drone's drivers in code (sensor-drivers.js) if it has any:
-// [program][drivers][u32 their bytes][u32 "DRV1"] (runner/fc/drv_core.h drv_split). drv: the drivers' image, or null.
-const RT_DRV_MAGIC = 0x31565244;
-function rtUpload(img, drv) {
-  if (!drv || !drv.length) return img;
-  const out = new Uint8Array(img.length + drv.length + 8), dv = new DataView(out.buffer);
-  out.set(img, 0); out.set(drv, img.length); dv.setUint32(img.length + drv.length, drv.length, true); dv.setUint32(img.length + drv.length + 4, RT_DRV_MAGIC, true);
+// What goes to the ESP32: the program's image, then the design's drivers in code if it has any, its sensors'
+// (sensor-drivers.js) and its motors' on a bus (motor-drivers.js), each part with its size and its mark after it:
+// [program][sensors][u32 bytes][u32 "DRV1"][motors][u32 bytes][u32 "MOT1"] (runner/fc/drv_core.h drv_split). null: none.
+const RT_DRV_MAGIC = 0x31565244, RT_MOT_MAGIC = 0x31544F4D;
+function rtUpload(img, drv, mot) {
+  const parts = [[drv, RT_DRV_MAGIC], [mot, RT_MOT_MAGIC]].filter(([p]) => p && p.length); if (!parts.length) return img;
+  const out = new Uint8Array(parts.reduce((n, [p]) => n + p.length + 8, img.length)), dv = new DataView(out.buffer); let at = img.length; out.set(img, 0);
+  for (const [p, mark] of parts) { out.set(p, at); at += p.length; dv.setUint32(at, p.length, true); dv.setUint32(at + 4, mark, true); at += 8; }
   return out;
 }
 // Why the ESP32 can't take these drivers (its size: rtSizeFrom; null: it hasn't said), or ''

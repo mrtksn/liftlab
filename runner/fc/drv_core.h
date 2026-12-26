@@ -17,7 +17,7 @@
 #define DRV_IMG_MAX (12 * 1024)   /* [bytes] the largest drivers image (js/sensor-drivers.js DRV_IMG_MAX) */
 #define DRV_ARENA_MAX 4096        /* [numbers] its memory */
 #define DRV_OUT_MAX 8             /* a reading: its flag and up to 7 numbers */
-#define DRV_MAGIC 0x31565244u     /* "DRV1": an upload's drivers trailer (drv_split) */
+#define DRV_MAGIC 0x31565244u     /* "DRV1": the drivers' mark in an upload (drv_split) */
 enum { DRV_IMU = 1, DRV_BARO, DRV_MAG, DRV_DEV };
 
 typedef struct {
@@ -27,7 +27,7 @@ typedef struct {
 } drv_fn;
 
 typedef struct {
-  rn_prog P;
+  rn_prog P; rn_fn fns[DRV_N];
   uint8_t *img; float *arena;     /* the image (its steps run where they are) and its memory: the caller's */
   uint32_t len, id;               /* the image's bytes and id (rt_core.h rt_image_id) */
   drv_fn f[DRV_N]; int n;
@@ -35,9 +35,10 @@ typedef struct {
   uint32_t runs, traps;
 } drv_set;
 
-/* An upload: [program][drivers][u32 drivers' bytes][u32 DRV_MAGIC], or a program alone. The program's bytes, and the
- * drivers' (*drv, *drv_len; 0 if none). */
-uint32_t drv_split(const uint8_t *p, uint32_t len, const uint8_t **drv, uint32_t *drv_len);
+/* An upload: [program], then what comes with it, each part with its bytes and its mark after it: [drivers][u32 bytes]
+ * [u32 DRV_MAGIC], [the motors' (mot_core.h)][u32 bytes][u32 MOT_MAGIC]. Takes the last part off if it has this mark:
+ * the bytes before it, and the part (*part, *part_len; 0 if it hasn't). */
+uint32_t drv_split(const uint8_t *p, uint32_t len, uint32_t mark, const uint8_t **part, uint32_t *part_len);
 /* Load an image (img: 4-byte aligned, kept while it runs; arena: arena_cap numbers): its functions checked and its
  * self-tests run. 0, or −1 and why. */
 int drv_load(drv_set *D, uint8_t *img, uint32_t len, float *arena, uint32_t arena_cap, char *why, int whyn);

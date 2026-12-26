@@ -56,6 +56,7 @@
 #define RT_SITES 256            /* log lines rate-limited each on its own; the rest share the last bucket */
 #define RT_LOG_HZ 20.0f         /* a log line at most this often (bursts of RT_LOG_HZ) */
 #define RT_LATE_N 10            /* ticks late in a row that panic */
+#define RT_FN_MAX 1             /* formulas in a program: tick (the Pi's: pi) */
 
 /* RT_CTL_PANIC's argument: 1 the Pi's program asked (pi_rt.h), else the IDE */
 enum { RT_CTL_PANIC = 1, RT_CTL_CLEAR = 2, RT_CTL_RESTART = 3, RT_CTL_TRACE = 4, RT_CTL_TRIG = 5, RT_CTL_STOP = 6,
@@ -105,7 +106,7 @@ typedef struct {
   float period_s;              /* the loop's period: a tick slower than twice it is late */
   float shadow_s;              /* a new program runs beside the old one this long first */
   /* the programs */
-  rn_prog P[2]; float *arena[2]; int32_t *code[2]; uint32_t arena_cap, code_cap;
+  rn_prog P[2]; rn_fn fns[2][RT_FN_MAX]; float *arena[2]; int32_t *code[2]; uint32_t arena_cap, code_cap;
   int fi[2];                   /* tick's index in each */
   volatile int act, cand, pending;   /* slots (−1 none); pending: slot + 1 loaded and waiting for the loop */
   float shadow_t; uint32_t prog_id;  /* the running program's image id (0: none) */

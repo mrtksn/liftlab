@@ -188,7 +188,8 @@ static int drv_prepare(const uint8_t *p, uint32_t n, char *why, int whyn) {
   if (n > DRV_IMG_MAX || asz > DRV_ARENA_MAX) { snprintf(why, whyn, "drivers: %lu bytes, %lu numbers of memory: more than the %d and %d they may have", (unsigned long)n, (unsigned long)asz, DRV_IMG_MAX, DRV_ARENA_MAX); return -1; }
   const int s = cur == 0 ? 1 : 0;
   free(drv_img[s]); free(drv_mem[s]); drv_img[s] = NULL; drv_mem[s] = NULL;
-  drv_img[s] = heap_caps_malloc((n + 3) & ~3u, MALLOC_CAP_INTERNAL | MALLOC_CAP_32BIT); drv_mem[s] = heap_caps_malloc((asz ? asz : 1) * 4, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  drv_img[s] = heap_caps_malloc((n + 3) & ~3u, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);   /* (read by bytes too: its checksum) */
+  drv_mem[s] = heap_caps_malloc((asz ? asz : 1) * 4, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (!drv_img[s] || !drv_mem[s]) { free(drv_img[s]); free(drv_mem[s]); drv_img[s] = NULL; drv_mem[s] = NULL; snprintf(why, whyn, "drivers: no memory for them"); return -1; }
   memcpy(drv_img[s], p, n);
   if (drv_load(&DRV[s], drv_img[s], n, drv_mem[s], asz, why, whyn)) { free(drv_img[s]); free(drv_mem[s]); drv_img[s] = NULL; drv_mem[s] = NULL; return -1; }
@@ -525,7 +526,7 @@ static uint32_t frame_limit(uint8_t type) {
 static void on_frame(int type, const uint8_t *p, uint32_t len, int usb) {
   if (type == RN_LINK_PROGRAM) {
     if (usb) { say("programs come by the Pi's UART (link_uart), not the USB port"); return; }
-    const uint8_t *dp; uint32_t dn; const uint32_t pn = drv_split(p, len, &dp, &dn);   /* (the program, then its drivers) */
+    const uint8_t *dp; uint32_t dn; const uint32_t pn = drv_split(p, len, DRV_MAGIC, &dp, &dn);   /* (the program, then its drivers) */
     char why[128], dwhy[128] = "";
     if (drv_prepare(dp, dn, dwhy, sizeof dwhy)) { snprintf(why, sizeof why, "rejected: %s", dwhy); say(why); return; }
     if (!rt_load(RT, p, pn, why, sizeof why)) { drv_publish(); keep_later(p, len, rt_image_id(p, pn)); }
@@ -585,7 +586,7 @@ static void keep_load(void) {
   char why[128];
   if (h[1] > LIM.img) { printf("the kept program (%lu bytes) is bigger than this board takes now (%lu): not loaded\n", (unsigned long)h[1], (unsigned long)LIM.img); return; }
   const uint8_t *dp; uint32_t dn, pn = 0;
-  if (esp_partition_read(p, 12, img_buf, h[1]) != ESP_OK || rt_image_id(img_buf, pn = drv_split(img_buf, h[1], &dp, &dn)) != h[2]) {
+  if (esp_partition_read(p, 12, img_buf, h[1]) != ESP_OK || rt_image_id(img_buf, pn = drv_split(img_buf, h[1], DRV_MAGIC, &dp, &dn)) != h[2]) {
     /* (kept by a firmware from before the drivers: its id was the whole image's) */
     if (rt_image_id(img_buf, h[1]) != h[2]) { printf("the kept program is damaged: not loaded\n"); return; }
     pn = h[1]; dn = 0;

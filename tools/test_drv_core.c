@@ -46,10 +46,10 @@ int main(int argc, char **argv) {
       static char h[200000]; static uint8_t up[60000]; unsigned pn;
       assert(sscanf(L, "upload %199999s %u", h, &pn) == 2);
       const int n = hexbytes(h, up, sizeof up); const uint8_t *dp; uint32_t dn;
-      assert(drv_split(up, (uint32_t)n, &dp, &dn) == pn && dp == up + pn && dn == (uint32_t)n - pn - 8);
-      assert(drv_split(up, pn, &dp, &dn) == pn && !dp && !dn);   /* a program alone */
-      up[n - 1] ^= 1; assert(drv_split(up, (uint32_t)n, &dp, &dn) == (uint32_t)n && !dn);   /* no trailer: all program */
-      up[n - 1] ^= 1; up[n - 8] = 0xFF; up[n - 7] = 0xFF; assert(drv_split(up, (uint32_t)n, &dp, &dn) == (uint32_t)n && !dn);   /* a length past it */
+      assert(drv_split(up, (uint32_t)n, DRV_MAGIC, &dp, &dn) == pn && dp == up + pn && dn == (uint32_t)n - pn - 8);
+      assert(drv_split(up, pn, DRV_MAGIC, &dp, &dn) == pn && !dp && !dn);   /* a program alone */
+      up[n - 1] ^= 1; assert(drv_split(up, (uint32_t)n, DRV_MAGIC, &dp, &dn) == (uint32_t)n && !dn);   /* no trailer: all program */
+      up[n - 1] ^= 1; up[n - 8] = 0xFF; up[n - 7] = 0xFF; assert(drv_split(up, (uint32_t)n, DRV_MAGIC, &dp, &dn) == (uint32_t)n && !dn);   /* a length past it */
     } else if (!strcmp(w, "image")) {
       static char h[200000]; assert(sscanf(L, "image %199999s", h) == 1);
       const int n = hexbytes(h, raw, sizeof raw); assert(n > 0 && n <= DRV_IMG_MAX);

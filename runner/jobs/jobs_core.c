@@ -53,6 +53,7 @@ int jobs_load(jobs_node *N, const uint8_t *b, uint32_t n, double t, char *why, i
     if (r->program) { if (words != r->n_group + fields + r->n_param + r->n_give) NO("%s: its names are missing", r->name); continue; }
     const uint32_t code = img < JOBS_CODE ? img : JOBS_CODE;
     if (!(r->arena = calloc(JOBS_ARENA, 4)) || !(r->code = malloc((size_t)(code ? code : 1) * 4))) NO("no memory for it");
+    r->P.fn = &r->fn; r->P.fn_cap = 1;
     const int e = rn_load(&r->P, im, img, r->arena, JOBS_ARENA, r->code, code); if (e) NO("%s: %s", r->name, rn_error_text(e));
     const rn_fn *F = r->P.fn; r->fi = 0;
     if (r->P.n_fn < 1 || F->n_args != 4 || F->arg_addr[0] != -1 || F->arg_size[1] != r->n_in || F->arg_size[2] != r->n_param || F->arg_size[3] != 1 || F->ret_size != r->n_give) NO("%s: its code isn't a job's", r->name);
