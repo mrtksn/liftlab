@@ -123,6 +123,13 @@ function sourceSpec(C, s, comps) {
 const sourceLabel = (C, s, comps) => { const P = sourceSpec(C, s, comps); return s.kind === 'battery' ? P.cells + 'S ' + Math.round(P.capacity * 1000) + ' mAh · ' + P.vmin.toFixed(1) + '–' + P.vmax.toFixed(1) + ' V' : P.volts + ' V · ' + P.maxA + ' A'; };
 // A joint whose motor runs off the servos' 5 V (its type's supply); others have a driver of their own on a source, as ESCs do.
 const jointOnServoRail = c => typeof motorTypeOf !== 'function' || !!(motorTypeOf(c) || {}).supply;
+const onEsc = k => k.kind === 'motor' && k.part.type === 'motor';   // (a propeller's; a joint's motor has its bridge, or its own electronics)
+const onJoint = k => k.kind === 'motor' && !onEsc(k);
+// Some consumers in words: '4 ESCs (M1, M2, M3, M4)', '2 joint motors (Hip, Knee)', and the others by name
+function consumersSay(ks) {
+  const some = (L, one) => L.length ? [L.length + ' ' + one + (L.length > 1 ? 's' : '') + ' (' + L.map(k => k.part.name).join(', ') + ')'] : [];
+  return [...some(ks.filter(onEsc), 'ESC'), ...some(ks.filter(onJoint), 'joint motor'), ...ks.filter(k => k.kind === 'board').map(k => k.name + '\'s supply'), ...ks.filter(k => k.kind !== 'motor' && k.kind !== 'board').map(k => k.name)];
+}
 // What draws power: each board, each motor's ESC or driver, the servos and latches, each part with a draw of its own.
 function powerConsumers(C, comps) {
   const out = C.boards.map(b => ({ key: 'board:' + b.id, kind: 'board', name: b.name, board: b }));
@@ -187,12 +194,12 @@ function boardSupplyOf(C, b, comps) {
   return { ...boardSupply(C, b, spec), src, spec };
 }
 // How much a consumer draws from its source at the source's nominal voltage [A], roughly: a board through its supply,
-// a part its draw; a motor at its winding current limit when its model gives one (null: unknown).
+// a part its draw; a motor at its winding current limit when its model gives one, a joint's stalled (null: unknown).
 function consumerAmps(C, comps, k, spec) {
   const v = spec.kind === 'battery' || spec.cells ? spec.cells * 3.7 : spec.volts;
   if (k.kind === 'board') { const S = boardSupplyOf(C, k.board, comps); return S.kind === 'board' ? 0 : boardWatts(C, k.board) / (POWER_SUPPLIES[S.kind] ? POWER_SUPPLIES[S.kind].eff : 1) / Math.max(1, v); }
   if (k.kind === 'part') return (k.part.deviceW || 0) / Math.max(1, v);
-  if (k.kind === 'motor') { const L = k.part.motorPhysics && k.part.motorPhysics.currentLimit; return L > 0 ? +L : null; }
+  if (k.kind === 'motor') { const c = k.part, T = c.type === 'joint' && motorTypeOf(c), L = T ? T.amps && motorSetting(c, T.amps, T, C) : c.motorPhysics && c.motorPhysics.currentLimit; return L > 0 ? +L : null; }
   return 0.3;   // servos idling
 }
 // The power wiring's problems: a consumer with no source, a supply that can't make 5 V from its source, a board fed
@@ -208,13 +215,12 @@ function powerIssues(C, comps) {
     if (!s) { (k.kind === 'motor' || k.kind === 'board' ? errors : warnings).push(k.name + ': no power source. Pick one in its source\'s "Powers" list.'); continue; }
     const L = load.get(s.id) || { src: s, other: 0, motors: 0, nMotors: 0, names: [] }; load.set(s.id, L);
     const a = consumerAmps(C, comps, k, sourceSpec(C, s, comps));
-    if (k.kind === 'motor') { L.nMotors++; L.motors += a || 0; } else L.other += a;
-    L.names.push(k.name);
+    if (k.kind === 'motor') { L.nMotors++; L.motors += a || 0; } else { L.other += a; L.names.push(k.name); }
   }
   for (const L of load.values()) {
     const P = sourceSpec(C, L.src, comps);
-    if (L.other > P.maxA) errors.push(L.src.name + ': ' + L.names.filter(n => !/ESC$/.test(n)).join(', ') + ' draw about ' + L.other.toFixed(2) + ' A; it gives at most ' + P.maxA + ' A.');
-    else if (L.motors > 0 && L.other + L.motors > P.maxA) warnings.push(L.src.name + ': at full throttle its motors could draw up to ' + (L.other + L.motors).toFixed(1) + ' A with the rest (their current limits); it gives at most ' + P.maxA + ' A.');
+    if (L.other > P.maxA) errors.push(L.src.name + ': ' + L.names.join(', ') + ' draw about ' + L.other.toFixed(2) + ' A; it gives at most ' + P.maxA + ' A.');
+    else if (L.motors > 0 && L.other + L.motors > P.maxA) warnings.push(L.src.name + ': flat out its motors could draw up to ' + (L.other + L.motors).toFixed(1) + ' A with the rest (their current limits); it gives at most ' + P.maxA + ' A.');
     if (!P.onboard && !L.src.own) warnings.push(L.src.name + ' isn\'t on the drone: fine on the bench, not in flight.');
     if (L.src.kind !== 'battery' && L.nMotors && P.maxA < 3) warnings.push(L.src.name + ': ' + P.maxA + ' A won\'t spin the motors; USB ports shut off when overloaded.');
   }
@@ -549,9 +555,11 @@ function editWiring(mutator,key) {
   mutator(C.wiring); cfg.computers=fixComputers(C); undoKey='wiring:'+key; doReset(); save(); renderComputers(true);
 }
 // The boards a part can be wired to, and wiring it: a board's id, 'off' (to none), 'auto' (to whichever does the job it is for)
+// (its pins stay behind: a motor's and a servo's is to be chosen there, a joint's others are picked for it)
+const pinsGo=q=>{for(const k of ['pin','pinB','pinC','encA','encB'])delete q[k];return q;};
 const partBoards=(C,c)=>c.type==='sensor'&&c.kind==='tof'?C.boards.filter(b=>b===hardwareOwner(C,c)||tofBoardSupported(b)):C.boards;
 function partToBoard(c,v){
-  editWiring(w=>{const q={...w.parts[c.id]};if(v==='auto'){delete q.board;delete q.pin;}else{q.board=v==='off'?null:Number(v);if(c.type!=='sensor')q.pin=-1;}w.parts[c.id]=q;},c.id);
+  editWiring(w=>{const q={...w.parts[c.id]};pinsGo(q);if(v==='auto')delete q.board;else{q.board=v==='off'?null:Number(v);if(c.type!=='sensor')q.pin=-1;}w.parts[c.id]=q;},c.id);
 }
 function use10Dof(b) {
   const C=JSON.parse(JSON.stringify(computers())); C.wiring ||= {parts:{},boards:{}}; C.wiring.parts ||= {};
@@ -573,8 +581,7 @@ function hardwareOverview(C, comps) {
     const bats=batteryParts(comps),g={id:'power',name:'Power',kind:'',rows:[]},srcs=powerSources(C,comps),ks=powerConsumers(C,comps);
     for(const s of srcs){
       if(!sourceOn(C,s)){g.rows.push({device:s.name,connection:'Not connected',note:'Unplugged: it powers nothing'});continue;}
-      const mine=ks.filter(k=>(consumerSource(C,comps,k.key)||{}).id===s.id),esc=mine.filter(k=>k.kind==='motor');
-      const what=[...(esc.length?[esc.length+' ESC'+(esc.length>1?'s':'')+' ('+esc.map(k=>k.part.name).join(', ')+')']:[]),...mine.filter(k=>k.kind==='board').map(k=>k.name+'\'s supply'),...mine.filter(k=>k.kind!=='motor'&&k.kind!=='board').map(k=>k.name)];
+      const what=consumersSay(ks.filter(k=>(consumerSource(C,comps,k.key)||{}).id===s.id));
       g.rows.push({device:s.name,connection:'+ / − → '+(what.length?what.join(', '):'nothing'),note:sourceLabel(C,s,comps)+' · '+(srcs.length>1?'its − joins the common ground':'Share GND with every board')+(s.kind==='battery'?'':' · off the drone')});
     }
     if(srcs.some(s=>sourceOn(C,s)))for(const b of C.boards){const S=boardSupplyOf(C,b,comps);g.rows.push({device:b.name+' supply',connection:S.kind==='board'?(S.from?S.from.name+'\'s 5 V pin':'choose a board'):POWER_SUPPLIES[S.kind].label+(S.src&&srcs.length>1?' ('+S.src.name+')':''),note:(S.auto?'automatic for its source · ':'')+boardWatts(C,b)+' W at 5 V'});}

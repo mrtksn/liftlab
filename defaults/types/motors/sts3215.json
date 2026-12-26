@@ -1,7 +1,7 @@
 {
  "id": "sts3215",
  "label": "Feetech STS3215 bus servo",
- "tag": "SRV",
+ "tag": "Servo",
  "word": "servo",
  "short": "bus servo",
  "note": "Up to 12 on one wire. It says its angle, speed, load, voltage and temperature.",
@@ -26,6 +26,7 @@
   "zero",
   "off"
  ],
+ "amps": "stallAmps",
  "feedback": {
   "angle": "rad",
   "speed": "rad/s",
@@ -55,7 +56,6 @@
   "tmaxC": 80
  },
  "presets": {
-  "key": "motor",
   "label": "Version",
   "choices": {
    "7v4": {

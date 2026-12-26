@@ -1,7 +1,7 @@
 {
  "id": "dynamixel-x",
  "label": "Dynamixel X bus servo",
- "tag": "SRV",
+ "tag": "Servo",
  "word": "servo",
  "short": "bus servo",
  "note": "Protocol 2.0, on one wire. It says its angle, speed, torque, voltage and temperature.",
@@ -26,6 +26,7 @@
   "zero",
   "off"
  ],
+ "amps": "stallAmps",
  "feedback": {
   "angle": "rad",
   "speed": "rad/s",
@@ -53,7 +54,6 @@
   "tmaxC": 80
  },
  "presets": {
-  "key": "motor",
   "label": "Model",
   "choices": {
    "xl430-w250": {

@@ -1,7 +1,7 @@
 {
  "id": "brushed",
  "label": "Brushed motor on a MOSFET",
- "tag": "MOT",
+ "tag": "Motor",
  "word": "motor",
  "short": "MOSFET",
  "note": "The share of the time it is on sets the throttle. Settings left open (null) are LiftLab's estimate, from the thrust and the prop.",

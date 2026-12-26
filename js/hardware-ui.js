@@ -32,6 +32,44 @@ function escConfigCard(C,b,editBoard){
   if(P&&P.note)card.append(el('p',{class:'hint',text:P.note}));
   card.dataset.hwBoard=b.id;return card;
 }
+// Another motor on a part (its type's id), from its wiring or from its own card: one undo step
+function motorSwap(c,id){if(id===motorTypeId(c))return;editWiring(w=>motorUse(c,id,w.parts,cfg.comps),'motor'+c.id);structural();}
+// A motor's card: what drives it, then its pins, its encoder's, or its bus. A pin left alone is picked for it
+// (motor-wiring.js), so none of these can be disconnected but a propeller motor's and a servo's.
+function motorWireCard(C,c,owner,board,{update,editBoard,pins}){
+  const T=motorTypeOf(c),p=partWiring(c),saved=C.wiring?.parts?.[c.id]||{},joint=c.type==='joint',chip=motorChip(c,T,C),B=MOTOR_BUS_PINS[T.signal],bus=owner&&hardwareBus(C,owner),esp=owner&&ESP_PROFILES[owner.kind];
+  const duty=['pwm','bridge'].includes(T.signal),hz=owner?boardPwmHz(C,cfg.comps,owner):0,stage=chip?chipName(chip):'MOSFET',first=s=>s[0].toUpperCase()+s.slice(1);
+  const card=hardwareCard(c.name,joint?first(T.short||T.word||'motor'):'Motor',B?B.name+' · ID '+motorSetting(c,'busId',T,C):duty?stage+(hz?' · '+hz+' Hz PWM':''):joint?'PWM servo · 50 Hz':'PWM ESC signal',board);
+  const pick=(...a)=>pinPicker(owner,...a),tip=text=>more(el('p',{class:'hint',text}));
+  if(!joint)card.append(hardwareField('Motor driver',hardwareSelect(c.name+' motor driver','hw-motor-driver-'+c.id,motorChoices(c),motorTypeId(c),v=>motorSwap(c,v))));
+  else if(T.drivers)card.append(hardwareField('Driver chip',hardwareSelect(c.name+' driver chip','hw-chip-'+c.id,Object.entries(T.drivers).map(([k,d])=>[k,d.label]),motorChipId(c,T,C),v=>update({driver:v}))));
+  if(owner&&!joint)card.append(pick(c.name+(duty?' gate GPIO':' signal GPIO'),'hw-pin-'+c.id,p.pin,'part'+c.id,pins));
+  if(owner&&joint){   // (a bridge's inputs in a row, an encoder's two in another)
+    const all=motorPins(c,C),f=q=>pick(c.name+' '+(q.line||'signal')+' GPIO','hw-pin-'+c.id+(q.key==='pin'?'':'-'+q.key),p[q.key]??-1,jointKey(c.id,q.key),q.role==='in'?hardwareInputPins(owner.kind):pins,!q.line);
+    for(const L of [all.filter(q=>q.role!=='in'),all.filter(q=>q.role==='in')])if(L.length)card.append(L.length>1?el('div',{class:'hw-fields'},...L.map(f)):f(L[0]));
+  }
+  if(owner&&B&&esp){   // a bus: its pins and speed are its board's, the same on every card
+    const id=(T.fields||[]).find(f=>f.path&&f.path[0]==='busId')||{},W=jointWiring(C,cfg.comps,owner),list=busJoints(C,cfg.comps,owner,T.signal),others=list.filter(x=>x!==c).map(x=>x.name),rate=motorBaud(owner,T.signal,list,C),serial=T.signal==='serial';
+    card.append(hardwareNumber('ID',motorSetting(c,'busId',T,C),v=>{if(!Number.isInteger(v)||v<(id.min??0)||v>(id.max??253))return renderComputers(true);c.busId=v;edited(c,'busId');renderComputers(true);},id.min??0,id.max??253),
+      el('div',{class:'hw-fields'},...B.pins.map(([key,line,role])=>pick(B.name+' '+line+' GPIO','hw-'+key+'-'+c.id,W.bus[key]??-1,key,role==='in'?hardwareInputPins(owner.kind):pins,false))));
+    if(others.length)card.append(el('p',{class:'hint',text:'Shared with '+others.join(', ')+'.'}));
+    if(serial){const f=pick(B.name+' direction GPIO','hw-servoDir-'+c.id,W.bus.servoDir??-1,'servoDir',pins);card.append(W.bus.servoDir>=0?f:more(f));}
+    card.append(more(serial?hardwareNumber('Speed (bit/s)',rate,v=>editBoard(owner,{servoBaud:v},'servoBaud'),9600,4000000)
+      :hardwareField('Speed',hardwareSelect(B.name+' speed','hw-canBaud-'+c.id,CAN_BAUDS.map(v=>[v,baudName(v)]),rate,v=>editBoard(owner,{canBaud:Number(v)},'canBaud')))),
+      tip(serial?'TX and RX go to a bus servo adapter, one wire from there to every servo. An adapter that has to be told when it sends gets the direction pin. Share GND.'
+        :'TX and RX go to a 3.3 V CAN transceiver; CANH and CANL from there to every motor, with 120 Ω between them at both ends. Share GND.'));
+  }
+  if(duty&&bus)card.append(...[hardwareNumber(c.name+' PWM frequency (Hz)',bus.brushedHz,v=>editBoard(owner,{brushedHz:v},'brushedHz'),1000,30000),
+    hz<bus.brushedHz?el('p',{class:'hint',text:'It runs at '+hz+' Hz: a driver chip here switches no faster.'}):null,
+    joint?null:hardwareNumber(c.name+' maximum duty (%)',p.maxDuty??100,v=>update({maxDuty:v}),1,100),
+    el('p',{class:'hint',text:joint&&chip&&chip.inputs!=='pwm'?'One frequency for every MOSFET and bridge on this board. A 10 kΩ pulldown on each input keeps the motor still while the board starts. Share GND.'
+      :'One frequency for every MOSFET and bridge on this board. High is on, one way; zero when stopped. Use a gate pulldown and a flyback diode. Share GND.'})].filter(Boolean).map(more));
+  if(joint&&p.encA!=null)card.append(tip('The encoder’s two signals, 3.3 V. If the angle runs the wrong way, swap A and B.'));
+  if(!joint&&!duty&&bus){const k=escPresetOf(bus);card.append(tip((k==='custom'?'Custom ESC':ESC_PRESETS[k].label.split(' · ')[0])+' · '+escSummary(bus)+' · set in '+owner.name+' · ESC configuration'));}
+  if(joint&&'center' in T.params)card.append(hardwareDetails('servo'+c.id,'Pulse calibration',hardwareNumber(c.name+' centre µs',saved.center??1500,v=>update({center:v}),800,2200),
+    'usPerRad' in T.params?hardwareNumber(c.name+' µs/radian',saved.usPerRad??(500/(Math.PI/4)),v=>update({usPerRad:v}),-2000,2000):null));
+  card.dataset.hwPart=c.id;return card;
+}
 function hardwareBoardCard(b,...args){const card=hardwareCard(...args);card.dataset.hwBoard=b.id;return card;}
 // The wiring overview: each board's drawing first (the pins as they sit on its headers, each labelled with what it goes
 // to); a toggle switches to the connection list. The choice lasts while the page is open.
@@ -85,7 +123,7 @@ function renderHardware() {
     return el('div',{class:'hw-fields'},...['sda','scl'].map(key=>pinPicker(b,c.name+' '+key.toUpperCase()+' GPIO','hw-'+key+'-'+c.id,bus[key],key,pinsFor(b))));
   };
   const group=(title,description)=>{const node=el('div',{class:'hw-group'},el('h3',{text:title}),el('p',{class:'hint',text:description}));box.append(node);return node;};
-  const outputs=group('Motors & servos','Choose the board, motor driver and signal GPIO. Motor power comes through an ESC or MOSFET stage; servos use a PWM signal.');
+  const outputs=group('Motors & servos','Where each one is wired: its board, its driver, its pins.');
   const sensors=group('Sensors','Choose a device driver, then wire the pins shown. I²C sensors on one board share SDA and SCL; each needs its own address.');
   const core=C.boards.find(b=>b.tasks.includes('core'));
   if(core&&ESP_PROFILES[core.kind]&&parts.some(c=>c.type==='motor'&&partWiring(c).driver==='pwm'))outputs.append(escConfigCard(C,core,editBoard));
@@ -97,16 +135,7 @@ function renderHardware() {
     const tof=c.type==='sensor'&&c.kind==='tof',boards=partBoards(C,c);
     const board=hardwareField('Board',hardwareSelect(c.name+' board','hw-board-'+c.id,[['auto','Automatic: with '+task],['off','No board (off)'],...boards.map(b=>[b.id,b.name])],automatic?'auto':(saved.board??'off'),v=>partToBoard(c,v)));
     if(automatic)board.append(el('span',{class:'hint',text:(owner?'Now on '+owner.name+'.':'No board does '+task+'.')+' It follows that job when you move it (Architecture).'}));
-    if(c.type==='motor'||c.type==='joint'){
-      const brushed=c.type==='motor'&&p.driver==='brushed';
-      const bus=owner&&hardwareBus(C,owner),card=hardwareCard(c.name,c.type==='motor'?'Motor':'Servo',c.type==='motor'?(brushed?'Duty PWM · active-high MOSFET':'PWM ESC signal'):'PWM servo · 50 Hz',board);
-      if(c.type==='motor')card.append(hardwareField('Motor driver',hardwareSelect(c.name+' motor driver','hw-motor-driver-'+c.id,[['pwm','PWM ESC'],['brushed','Brushed motor · MOSFET']],p.driver,v=>update({driver:v}))));
-      if(owner)card.append(pinPicker(owner,c.name+(brushed?' gate GPIO':' signal GPIO'),'hw-pin-'+c.id,p.pin,'part'+c.id,pinsFor(owner)));
-      if(brushed&&bus)card.append(...[hardwareNumber(c.name+' PWM frequency (Hz)',bus.brushedHz,v=>editBoard(owner,{brushedHz:v},'brushedHz'),1000,30000),hardwareNumber(c.name+' maximum duty (%)',p.maxDuty??100,v=>update({maxDuty:v}),1,100),el('p',{class:'hint',text:'Frequency is shared by MOSFET motors on this board. Active-high, one direction; zero duty when stopped. Use an external gate pulldown and a suitable MOSFET power stage with flyback protection. Set the motor’s thrust/response in Airframe.'})].map(more));
-      if(c.type==='motor'&&!brushed&&bus){const k=escPresetOf(bus);card.append(more(el('p',{class:'hint',text:(k==='custom'?'Custom ESC':ESC_PRESETS[k].label.split(' · ')[0])+' · '+escSummary(bus)+' · set in '+owner.name+' · ESC configuration'})));}
-      if(c.type==='joint')card.append(hardwareDetails('servo'+c.id,'Pulse calibration',hardwareNumber(c.name+' centre µs',saved.center??1500,v=>update({center:v}),800,2200),hardwareNumber(c.name+' µs/radian',saved.usPerRad??(500/(Math.PI/4)),v=>update({usPerRad:v}),-2000,2000)));
-      card.dataset.hwPart=c.id;outputs.append(card);continue;
-    }
+    if(c.type==='motor'||c.type==='joint'){outputs.append(motorWireCard(C,c,owner,board,{update,editBoard,pins:owner?pinsFor(owner):[]}));continue;}
     if(c.type==='latch'){
       const card=hardwareCard(c.name,'Latch','Simulator only',el('p',{class:'hint',text:'The simulator opens and closes it. On the real drone nothing drives a latch yet.'}));card.dataset.hwPart=c.id;outputs.append(card);continue;
     }

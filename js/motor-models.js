@@ -88,7 +88,8 @@ function motorTypeErrors(t) {
   if (t.drives === 'joint') for (const k of Object.keys(P)) if (JOINT_OWN.includes(k)) e.push('params.' + k + ': a joint has a ' + k + ' of its own, name it another way');
   if (t.encoder != null && !(t.drives === 'joint' && !MOTOR_BUSES.includes(t.signal) && name(t.encoder))) e.push('encoder: the name of the setting with its counts a turn (a joint\'s, not on a bus)');
   if (t.drivers != null) e.push(...bridgeErrors(t));
-  if (t.amps != null && !(t.signal === 'bridge' && name(t.amps))) e.push('amps: the name of the setting with the most current it takes (on a bridge)');
+  if (t.amps != null && !(t.drives === 'joint' && name(t.amps))) e.push('amps: the name of the setting with the most current it takes (a joint\'s)');
+  if (t.presets != null) e.push(...motorPresetErrors(t));
   if (t.supply != null && !(t.supply >= 3 && t.supply <= 60)) e.push('supply: the volts its own regulator gives it (left out: the pack\'s)');
   if (typeof t.model !== 'string' || t.model.length > 20000 || !/\bfunction\s+model\s*\(/.test(t.model)) e.push('model: rn code, function model(st, p, params, dt), up to 20000 characters');
   else if (typeof rnCompileAll === 'function' && !e.length) { const m = motorModel(t); if (m.error) e.push('model: ' + m.error); }
@@ -96,6 +97,12 @@ function motorTypeErrors(t) {
   return e;
 }
 
+// The models a type comes in (presets): { label, choices: { id: { label, values } } }
+function motorPresetErrors(t) {
+  const D = t.presets.choices; if (!D || typeof D !== 'object' || !Object.keys(D).length) return ['presets: { label, choices: { id: { label, values } } }'];
+  return Object.entries(D).flatMap(([id, p]) => !p || typeof p.label !== 'string' || !p.label.trim() ? ['presets.' + id + '.label'] :
+    Object.entries(p.values || {}).filter(([k, v]) => !(k === 'mass' || k in (t.params || {})) || !Number.isFinite(v)).map(([k]) => 'presets.' + id + '.values.' + k + ': a number for one of its settings, or its mass'));
+}
 // Its driver chips' (drivers)
 function bridgeErrors(t) {
   const e = [], P = t.params || {}, D = t.drivers; if (t.signal !== 'bridge') return ['drivers: only a motor on a bridge has a choice of them (signal: bridge)'];
@@ -178,6 +185,36 @@ function motorFace(c, T = motorTypeOf(c)) {
 const motorLetsGo = (c, T = motorTypeOf(c), C) => motorChip(c, T, C)?.letsGo !== false;
 const motorStops = (c, T = motorTypeOf(c), C) => { const L = (T.stops || ['zero']).filter(s => s === 'hold' ? motorTurns(c, T) === 'range' : s !== 'off' || motorLetsGo(c, T, C)); return L.length ? L : ['zero']; };
 const motorStop = (c, T = motorTypeOf(c), C) => { const L = motorStops(c, T, C); return L.includes(c.stop) ? c.stop : L[0]; };
+
+/* ── choosing one ── */
+// The types a part can have: a propeller's motor, or a joint's: [[id, label]…]
+const motorChoices = c => Object.entries(TYPES.motors).filter(([, T]) => T.drives === (c.type === 'motor' ? 'prop' : 'joint')).map(([id, T]) => [id, T.label]);
+// Which of its type's models a part is (presets): the one whose values it has (it may weigh something else), or 'custom'
+function motorPresetOf(c, T = motorTypeOf(c)) {
+  const hit = Object.entries(T.presets?.choices || {}).find(([, p]) => Object.entries(p.values).every(([k, v]) => k === 'mass' || Math.abs(motorSetting(c, k, T) - v) <= 1e-6 * Math.abs(v)));
+  return hit ? hit[0] : 'custom';
+}
+// The number a motor gets on its bus: its type's, or else the lowest no other motor on such a bus has
+function motorFreeId(c, T, comps) {
+  const f = (T.fields || []).find(f => f.path && f.path[0] === 'busId') || {}, first = T.params.busId, has = new Set(comps.filter(x => x !== c && x.type === 'joint' && motorTypeOf(x).signal === T.signal).map(x => motorSetting(x, 'busId')));
+  if (has.has(first)) for (let i = Math.max(1, f.min ?? 1); i <= (f.max ?? 127); i++) if (!has.has(i)) return i;
+  return first;
+}
+// A part gets a motor of type id. What it was set to for the one before goes, its wires too (parts: the design's wiring's):
+// the new one starts as its type comes. A propeller's motor on LiftLab's own types is told apart by its wiring alone.
+function motorUse(c, id, parts, comps) {
+  const T = motorType(id), was = motorTypeOf(c), w = { ...parts[c.id] }; if (!T) return;
+  parts[c.id] = w;
+  if (c.type === 'motor') {
+    if (typeSource('motors', id) === 'builtin') delete c.mtype; else c.mtype = id;
+    w.driver = T.signal === 'pwm' ? 'brushed' : 'pwm'; return;
+  }
+  for (const k of Object.keys(was.params)) if (!JOINT_OWN.includes(k)) delete c[k];
+  for (const k of ['servoPhysics', 'stop']) delete c[k];
+  for (const k of ['driver', 'pin', 'pinB', 'pinC', 'encA', 'encB', 'center', 'usPerRad']) delete w[k];
+  Object.assign(c, { mtype: id, mass: T.mass, manual: 0 });
+  if ('busId' in T.params) { const n = motorFreeId(c, T, comps); if (n !== T.params.busId) c.busId = n; }
+}
 
 /* ── one step ── */
 // What a part's motor does now: its model with this on its wire, its shaft here, at these volts. Kept in st.out, over and

@@ -129,7 +129,7 @@ static void settings_joints(void){
   {hw_config many=d;int any[80],na=0;for(int i=0;i<n_out;i++)any[na++]=o[i];for(int i=0;i<n_in;i++)any[na++]=in_pin[i];   /* (every pin that hears: as many as the chip counts, and one more) */
     char a[128]="enc_a=",b[128]="enc_b=",n[128]="enc_counts=";const int want=LB_ENCODERS<HW_MAX_ENC?LB_ENCODERS+1:HW_MAX_ENC;assert(2*want<=na);
     for(int i=0;i<want;i++){const char *s=i?",":"";snprintf(a+strlen(a),9,"%s%d",s,any[2*i]);snprintf(b+strlen(b),9,"%s%d",s,any[2*i+1]);snprintf(n+strlen(n),9,"%s12",s);}
-    line(&many,a,0);line(&many,b,0);line(&many,n,want>LB_ENCODERS?"5 encoders: this chip can't count more than 4":0);}
+    line(&many,a,0);line(&many,b,0);line(&many,n,want>(int)LB_ENCODERS?"5 encoders: this chip can't count more than 4":0);}
 #else
   line(&c,"enc_counts=1320","1 encoders: this chip can't count more than 0");
 #endif

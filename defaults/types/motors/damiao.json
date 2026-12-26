@@ -1,7 +1,7 @@
 {
  "id": "damiao",
  "label": "Damiao joint motor",
- "tag": "MOT",
+ "tag": "Motor",
  "word": "motor",
  "short": "CAN motor",
  "note": "On a CAN bus. Takes an angle, a speed or a torque, and says its own.",
@@ -62,7 +62,6 @@
   "offset": 0
  },
  "presets": {
-  "key": "motor",
   "label": "Model",
   "choices": {
    "dm4310": {

@@ -2,7 +2,7 @@
 // Exercise registered agent tools against the actual design/planning/persistence functions.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let saves=0,resets=0,renders=0,stored;
-const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},RN_TASK_FORMULAS:{},PRESETS:{},Map,Set,
+const ctx=vm.createContext({console,atob,window:{addEventListener(){}},clamp:(v,a,b)=>Math.min(b,Math.max(a,v)),D2R:Math.PI/180,R2D:180/Math.PI,LAWS:{},RN_TASK_FORMULAS:{},PRESETS:{},Map,Set,
   agent:{cfg:{askFormulas:false}},undoKey:'',HW_UI:{drafts:new Map()},
   doReset(){resets++;},save(){saves++;stored=JSON.stringify(ctx.cfg);},renderComputers(){renders++;},syncFlightUi(){},
   structural(){ctx.save();},SENSOR_KINDS:{imu:'IMU',baro:'Baro',mag:'Compass'},
@@ -122,6 +122,20 @@ async function main(){
   run('set_hardware',{boards:[{id:7,fields:{esc_preset:'standard',escHz:300}}]});fc=run('get_hardware',{board:7});assert.equal(fc.esc.preset,'custom');assert.equal(fc.settings.escStop,0);assert.equal(fc.settings.escHz,300);
   unchanged(()=>run('set_hardware',{boards:[{id:7,fields:{esc_preset:'nope'}}]}),/esc_preset/);
   unchanged(()=>run('set_hardware',{boards:[{id:7,fields:{escStop:1200}}]}),/stop pulse/);
+  // joints: a bridge's chip and its inputs, an encoder, the buses
+  reset();ctx.cfg.comps.push({id:20,type:'joint',name:'Wheel',mtype:'gearmotor',counts:1320,pos:[0,0,0]},{id:21,type:'joint',name:'Hip',mtype:'damiao',pos:[0,0,0]},{id:22,type:'joint',name:'Flap',mtype:'servo',pos:[0,0,0]});
+  assert.ok(clone(run('get_hardware').driver_chips.gearmotor).includes('tb6612'));
+  run('set_hardware',{parts:[{id:20,fields:{driver:'tb6612',pin:9,pinB:10,pinC:11,encA:13,encB:14}}],boards:[{id:7,fields:{canTx:17,canRx:18,canBaud:500000}}]});
+  fc=run('get_hardware',{board:7});const wheel=fc.parts.find(p=>p.id===20);assert.deepEqual([wheel.driver,wheel.pin,wheel.pinB,wheel.pinC,wheel.encA,wheel.encB],['tb6612',9,10,11,13,14]);
+  assert.deepEqual(clone(fc.claims.filter(c=>c.key.startsWith('can')).map(c=>[c.name,c.pin])),[['CAN bus RX',18],['CAN bus TX',17]]);
+  assert.match(run('get_wiring_overview',{board:7}).groups[0].rows.find(r=>r.device==='Wheel').connection,/GPIO 9 → PWM; GPIO 10 → IN1; GPIO 11 → IN2/);
+  for(const line of ['set drives=3,5','set enc_counts=1320','set can=17,18,500'])assert.ok(run('get_install_settings',{board:7}).settings.includes(line),line);
+  unchanged(()=>run('set_hardware',{parts:[{id:20,fields:{driver:'nope'}}]}),/unsupported driver nope; one of drv8833/);
+  unchanged(()=>run('set_hardware',{parts:[{id:21,fields:{pin:5}}]}),/unknown field pin/);unchanged(()=>run('set_hardware',{parts:[{id:22,fields:{driver:'drv8833'}}]}),/unknown field driver/);
+  unchanged(()=>run('set_hardware',{parts:[{id:20,fields:{pinB:4}}]}),/overlap|used twice|Wiring not changed/);
+  run('set_hardware',{parts:[{id:20,fields:{board:'auto'}}]});assert.deepEqual(Object.keys(ctx.cfg.computers.wiring.parts[20]),['driver']);   // (its pins picked for it again)
+  run('set_hardware',{parts:[{id:22,fields:{board:7}}],draft:true});assert.equal(ctx.cfg.computers.wiring.parts[22].pin,-1);
+
   const agentPrompt=fs.readFileSync('js/agent.js','utf8');assert.ok(agentPrompt.includes('stop pulse')&&agentPrompt.includes('camera'));
   console.log('Agent hardware support checks passed. No physical-board APIs are called by these tools.');
 }

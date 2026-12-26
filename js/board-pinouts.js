@@ -304,11 +304,17 @@ function powerDiagramSvg(C, comps) {
   // the sources, stacked on the left
   const batH = 64, at0 = new Map(); let yp = top;
   for (const s of packs) { at0.set(idOf(s), yp); yp += batH + 14; }
-  // the middle column: an ESC or MOSFET stage per motor (on its source), a converter per kind and source, the parts with a draw
+  // the middle column: an ESC or MOSFET stage per motor (on its source), what drives each joint that isn't on the servos' 5 V,
+  // a converter per kind and source, the parts with a draw
   const mid = [];
   for (const c of comps.filter(c => c.type === 'motor')) {
     const p = hardwarePart(C, c, comps), owner = hardwareOwner(C, c), brushed = p.driver === 'brushed';
     mid.push({ kind: 'pwm', pack: srcOf('motor:' + c.id), lines: [(brushed ? 'MOSFET stage' : 'ESC') + ' → ' + c.name, 'signal ← ' + (owner && p.pin >= 0 ? owner.name + ' ' + boardGpioShort(C, owner, p.pin) : 'not wired')], h: 42 });
+  }
+  for (const c of comps.filter(c => c.type === 'joint' && !jointOnServoRail(c))) {   // (its bridge or MOSFET; a bus motor has its own inside)
+    const T = motorTypeOf(c), b = hardwareOwner(C, c), chip = motorChip(c, T, C), onBus = MOTOR_BUSES.includes(T.signal), w = jointWired(C, comps, c, p => boardGpioShort(C, b, p));
+    const at = w.facts.filter(([k]) => k === 'Pins' || k === 'Signal').map(f => f[1])[0];
+    mid.push({ kind: 'pwm', pack: srcOf('motor:' + c.id), lines: [onBus ? c.name : (chip ? chipName(chip) : 'MOSFET stage') + ' → ' + c.name, onBus ? w.text : 'signal ← ' + (b && w.ok ? b.name + ' ' + at : 'not wired')], h: 42 });
   }
   const supplies = new Map(C.boards.map(b => [b, boardSupplyOf(C, b, comps)])), conv = new Map();
   for (const b of C.boards) {
@@ -371,7 +377,7 @@ function powerDiagramSvg(C, comps) {
   out.push('<text class="pd-title" x="' + x1 + '" y="20">Power wiring</text>');
   return '<svg class="pinout-diagram power-diagram" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Power wiring">' + out.join('') + '</svg>';
 }
-const PW_LEGEND = { vbat: 'Source + (pack or supply voltage)', v5: '5 V', gnd: 'GND', pwm: 'ESC / MOSFET stage', signal: 'Sensing' };
+const PW_LEGEND = { vbat: 'Source + (pack or supply voltage)', v5: '5 V', gnd: 'GND', pwm: 'Motor driver', signal: 'Sensing' };
 function powerDiagramView(C, comps) {
   const box = el('div', { class: 'pd-scroll' }); box.innerHTML = powerDiagramSvg(C, comps);
   return el('div', {}, box, el('div', { class: 'pd-legend' }, ...Object.entries(PW_LEGEND).map(([k, t]) => el('span', {}, el('i', { class: 'pd-swatch pd-' + k }), t))));

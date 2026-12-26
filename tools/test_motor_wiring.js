@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const ctx = vm.createContext({ console, atob, window: { addEventListener() {} }, LAWS: {}, RN_TASK_FORMULAS: {}, Map, Set });
 for (const f of ['math', 'defaults-data', 'types', 'rn-ops', 'rn-parse', 'rn-compile', 'rn-vm', 'rt-program', 'board-hardware', 'motor-models', 'motor-drivers', 'motor-wiring', 'hardware', 'driver-presets', 'boards', 'link', 'part-geometry', 'designs', 'software', 'board-pinouts']) vm.runInContext(fs.readFileSync('js/' + f + '.js', 'utf8'), ctx, { filename: f });
-vm.runInContext('this.A = { hardwarePlan, hardwareSettings, hardwarePart, hardwarePinClaims, hardwareOverview, wiringRefusal, jointWiring, ESP_PROFILES, motorType, TYPES, typeErrors, typesSetLayer, propDriver };', ctx);
+vm.runInContext('this.A = { hardwarePlan, hardwareSettings, hardwarePart, hardwarePinClaims, hardwareOverview, wiringRefusal, jointWiring, ESP_PROFILES, motorType, TYPES, typeErrors, typesSetLayer, propDriver, motorChoices, motorPresetOf, motorUse, motorTypeId, jointWired, chipName };', ctx);
 const A = ctx.A, plain = x => JSON.parse(JSON.stringify(x));
 const joint = (id, mtype, more = {}) => ({ id, type: 'joint', name: 'J' + id, pos: [0, 0, 0], ...(mtype ? { mtype } : {}), ...more });
 const prop = id => ({ id, type: 'motor', name: 'M' + id, pos: [0, 0, 0] });
@@ -116,6 +116,21 @@ const OWN = /^(drive|enc_|servo_stop|servo_bus|can=)/;
   const W = plain(C); vm.runInContext(fs.readFileSync('js/hardware-ui.js', 'utf8').match(/^function applyPinChanges[^]*?^}/m)[0] + '\nthis.pick = applyPinChanges;', ctx);
   ctx.pick(W, new Map([['a', { field: { board: 1, key: 'part1' }, value: 26 }], ['b', { field: { board: 1, key: 'part1.pinC' }, value: 27 }], ['c', { field: { board: 1, key: 'part1.encA' }, value: 25 }], ['d', { field: { board: 1, key: 'servoTx' }, value: 17 }]]));
   assert.deepEqual(plain(W.wiring), { parts: { 1: { driver: 'l293d', pin: 26, pinC: 27, encA: 25 } }, boards: { 1: { servoTx: 17 } } });
+}
+/* ── choosing a motor: its type, the model of it; what the one before was set to goes, its wires too ── */
+{
+  const R = [joint(1, null, { range: 30, rate: 500, mass: 0.02, manual: 12, servoPhysics: { stallW: 8 }, stop: 'hold', hingeAz: 90 }), joint(2, 'sts3215'), joint(3, 'sts3215', { busId: 2 }), prop(4)];
+  const W = { 1: { board: 1, pin: 5, center: 1480 }, 4: { pin: 1, driver: 'pwm' } }, C = design('esp32', W); ctx.cfg = { comps: R, computers: C };
+  assert.deepEqual(plain(A.motorChoices(R[0])).map(x => x[0]).sort(), ['damiao', 'dynamixel-x', 'gearmotor', 'robstride', 'servo', 'servo360', 'sts3215']);
+  assert.deepEqual(plain(A.motorChoices(R[3])).map(x => x[0]).sort(), ['brushed', 'brushless']);
+  A.motorUse(R[0], 'sts3215', W, R);
+  assert.deepEqual(plain(R[0]), { id: 1, type: 'joint', name: 'J1', pos: [0, 0, 0], mtype: 'sts3215', mass: 0.055, manual: 0, hingeAz: 90, busId: 3 }, 'as its type comes, with a number no other has');
+  assert.deepEqual(plain(W[1]), { board: 1 }); assert.equal(A.motorPresetOf(R[0]), '7v4');
+  Object.assign(R[0], plain(A.TYPES.motors.sts3215.presets.choices['12v'].values)); assert.equal(A.motorPresetOf(R[0]), '12v'); R[0].mass = 0.06; assert.equal(A.motorPresetOf(R[0]), '12v', 'it may weigh something else'); R[0].torque = 2; assert.equal(A.motorPresetOf(R[0]), 'custom');
+  A.motorUse(R[0], 'gearmotor', W, R); assert.equal(R[0].busId, undefined); assert.equal(R[0].torque, undefined); assert.equal(A.motorPresetOf(R[0]), 'tt'); assert.deepEqual(plain(A.jointWired(C, R, R[0])), { ok: true, text: 'DRV8833 · GPIO 13, GPIO 4', facts: [['Pins', 'GPIO 13, GPIO 4'], ['Driver', 'DRV8833']] });
+  assert.deepEqual(plain(A.jointWired(C, R, R[1])), { ok: true, text: 'Servo bus, ID 1', facts: [['Bus', 'Servo bus'], ['ID', '1']] });
+  A.motorUse(R[3], 'brushed', W, R); assert.deepEqual([R[3].mtype, plain(W[4])], [undefined, { pin: 1, driver: 'brushed' }]); assert.equal(A.propDriver(C, R[3]), 'brushed'); assert.equal(A.motorTypeId(R[3]), 'brushed');
+  A.motorUse(R[3], 'brushless', W, R); assert.equal(A.motorTypeId(R[3]), 'brushless');
 }
 /* ── the board's answers ── */
 {

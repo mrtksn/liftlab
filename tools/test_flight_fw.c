@@ -545,7 +545,7 @@ static void read_designs(const char *file, const char *board) {
     else if (sscanf(L, "out %23s", name) == 1) snprintf(d->out[d->n_out++], 24, "%s", name);
     else if (!strncmp(L, "drive ", 6)) { int v[4]; assert(sscanf(L, "drive %23s %d %d %d %d", name, &v[0], &v[1], &v[2], &v[3]) == 5); for (int i = 0; i < d->n_out; i++) if (!strcmp(d->out[i], name)) memcpy(d->drive[i], v, sizeof v); }
     else if (sscanf(L, "devs %d", &d->devs) == 1) { }
-    else if (!strncmp(L, "show ", 5)) snprintf(d->show[d->n_show++], 32, "%s", L + 5);
+    else if (!strncmp(L, "show ", 5)) { assert(strlen(L + 5) < 32); snprintf(d->show[d->n_show++], 32, "%.31s", L + 5); }
     else if (!strncmp(L, "up ", 3)) { const size_t n = strlen(L + 3) / 2; d->up = malloc(n); d->up_n = (uint32_t)n; for (size_t i = 0; i < n; i++) { unsigned x; sscanf(L + 3 + 2 * i, "%2x", &x); d->up[i] = (uint8_t)x; } }
   }
   fclose(F); assert(n_ds >= 5);

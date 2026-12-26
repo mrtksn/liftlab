@@ -627,7 +627,7 @@ static void on_frame(int type, const uint8_t *p, uint32_t len, int usb) {
     const uint8_t *dp, *mp; uint32_t dn, mn; const uint32_t pn = upload_split(p, len, &dp, &dn, &mp, &mn);
     char why[128], dwhy[128] = "";
     int bad = drv_prepare(dp, dn, dwhy, sizeof dwhy) || mot_prepare(mp, mn, dwhy, sizeof dwhy);
-    if (bad) snprintf(why, sizeof why, "rejected: %s", dwhy); else bad = rt_load(RT, p, pn, why, sizeof why);
+    if (bad) snprintf(why, sizeof why, "rejected: %.110s", dwhy); else bad = rt_load(RT, p, pn, why, sizeof why);
     if (bad) DRV.ready = MOT.ready = SETS_NOTHING; else keep_later(p, len, rt_image_id(p, pn));
     say(why);
   } else if (type == RN_LINK_STATUS) rt_status();

@@ -1,7 +1,7 @@
 {
  "id": "gearmotor",
  "label": "Gear motor on an H-bridge",
- "tag": "MOT",
+ "tag": "Gear",
  "word": "motor",
  "short": "H-bridge",
  "note": "Its duty sets how hard it turns, its sign which way. With an encoder the program knows its angle and speed.",
@@ -42,7 +42,6 @@
   "tmaxC": 110
  },
  "presets": {
-  "key": "motor",
   "label": "Motor",
   "choices": {
    "tt": {

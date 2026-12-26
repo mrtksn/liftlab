@@ -90,6 +90,14 @@ function jointRows(C, comps, b) {
   }
   return rows;
 }
+// One joint's wiring for its row and its card: { ok, text, facts [[name, value]…] }. short: what a pin is called there
+function jointWired(C, comps, c, short = p => 'GPIO ' + p) {
+  const b = hardwareOwner(C, c); if (!b) return { ok: false, text: 'no board', facts: [] };
+  const T = motorTypeOf(c), chip = motorChip(c, T, C), B = MOTOR_BUS_PINS[T.signal], at = jointWiring(C, comps, b).parts.get(c.id), L = motorPins(c, C), id = B && motorSetting(c, 'busId', T, C);
+  const pins = role => L.filter(q => q.role === role).map(q => at[q.key]), said = P => P.some(p => p < 0) ? 'choose a pin' : P.map(short).join(', '), out = pins('out'), enc = pins('in'), ok = !L.some(q => at[q.key] < 0);
+  if (B) return { ok, text: `${B.name}, ID ${id}`, facts: [['Bus', B.name], ['ID', String(id)]] };
+  return { ok, text: (chip ? chipName(chip) + ' · ' : '') + said(out), facts: [[out.length > 1 ? 'Pins' : 'Signal', said(out)], ['Driver', T.signal === 'pulse' ? 'PWM servo' : chip ? chipName(chip) : 'MOSFET'], ...(enc.length ? [['Encoder', said(enc)]] : [])] };
+}
 // One claim as a board's drawing says it: { text, kind }
 function jointUse(C, comps, b, cl) {
   const to = cl.role === 'in' ? ' ← ' : ' → ';

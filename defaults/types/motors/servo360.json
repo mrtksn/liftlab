@@ -1,7 +1,7 @@
 {
  "id": "servo360",
  "label": "Continuous servo",
- "tag": "SRV",
+ "tag": "Servo",
  "word": "servo",
  "short": "servo",
  "note": "A pulse 50 times a second sets the speed.",
