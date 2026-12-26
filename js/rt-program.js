@@ -152,6 +152,45 @@ ${sv.length ? `  for (let i = 0; i < ${sv.length}; i++) out.push(C.servoCenter[i
   return { files: { tick, armDisarm }, panel, constants };
 }
 
+// The starter of a robot with no propeller: a slider for each motor, sent straight to it. outs, in the runtime's order:
+// { name, unit (the slider's: '°'), lo, hi, step, zero: what the output gets for 0, per: what one unit adds to it }.
+function rtStarterMoves(outs) {
+  if (!outs.length) return null;
+  const r3 = v => Math.round(v * 1000) / 1000 || 0, list = a => '[' + a.join(', ') + ']', taken = new Set();
+  const names = outs.map((o, i) => {
+    const w = String(o.name || '').normalize('NFKD').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    let n = w.map((x, k) => (k ? x[0].toUpperCase() : x[0].toLowerCase()) + x.slice(1)).join('').slice(0, 20);
+    if (!/^[A-Za-z]/.test(n) || RT_RESERVED.has(n)) n = 'motor' + (i + 1);
+    const base = n; for (let k = 2; taken.has(n); k++) n = base + k;
+    taken.add(n); return n;
+  });
+  const tick = `function tick(st, s, knobs, dt) {
+  // Every loop (1000 times a second). s: the sensors, knobs: the panel, st: memory between calls.
+  // Returns what each motor gets, in this order: ${outs.map(o => o.name).join(', ')}.
+  //
+  // This is a starting point: each slider goes straight to its motor. The moves are yours to write, in place of the
+  // sliders: a step kept in st, a wave of s.t, the angles that put an arm's end where you want it.
+  const out = [];
+${names.map((n, i) => `  out.push(send(${i}, knobs.${n}));   // ${outs[i].name} [${outs[i].unit}]`).join('\n')}
+  return { out: out, show: {}, panic: 0 };
+}
+`;
+  const send = `function send(i, x) {
+  // What output i gets for x in its slider's unit (a servo: the pulse [µs] for an angle [°])
+  return C.zero[i] + C.unit[i] * x;
+}
+`;
+  const panel = JSON.stringify({ design: { zero: 'out.zero', unit: 'out.unit' },
+    knobs: outs.map((o, i) => ({ name: names[i], label: `${o.name} [${o.unit}]`, kind: 'slider', min: o.lo, max: o.hi, step: o.step || 1, value: 0 })), show: [] }, null, 2) + '\n';
+  const constants = `{\n  "zero": ${list(outs.map(o => r3(o.zero)))},\n  "unit": ${list(outs.map(o => r3(o.per)))}\n}\n`;
+  return rtStarterMark({ files: { tick, send }, panel, constants });
+}
+// A starter LiftLab wrote carries its own hash in its panel ("starter"), so a design whose program nobody has touched
+// yet gets a new one as its parts change (software.js swFollowDesign), and an edited one never does.
+const rtStarterHash = p => { const { starter, ...panel } = JSON.parse(rtText(p.panel) || '{}'); return rtImageId(new TextEncoder().encode(JSON.stringify([p.files, panel, rtConsts(p)]))); };
+const rtStarterMark = p => ({ ...p, panel: JSON.stringify({ ...JSON.parse(p.panel), starter: rtStarterHash(p) }, null, 2) + '\n' });
+const rtStarterUntouched = p => { try { const m = JSON.parse(rtText(p?.panel) || '{}').starter; return m != null && m === rtStarterHash(p); } catch (e) { return false; } };
+
 // The knobs made safe (Stop, panic, a new program): the switches off but those marked keep, the throttle stick and
 // the motor test down, the other sticks and the sliders marked keep false (a manual throttle) where the panel starts
 // them; the other sliders (gains, settings) stay as they are (cur), or as the panel starts them when there's nothing yet.
@@ -252,7 +291,8 @@ function rtTagged(panel, constants) {
 // design and in the program alike, so that changing it in either place changes both. vals: the design's, { key: value }
 // (software.js designValues); a list constant has it for each motor.
 const RT_DESIGN = { 'esc.stop': 'the ESCs\' stop pulse', 'esc.min': 'the ESCs\' start pulse', 'esc.max': 'the ESCs\' full-throttle pulse', 'battery.low': 'the battery\'s low limit',
-  'mix.lift': 'each output\'s share of the lift', 'mix.roll': 'of rolling right', 'mix.pitch': 'of the nose going down', 'mix.yaw': 'of turning left', 'mix.mid': 'a servo\'s middle pulse (0: a motor)', 'mix.span': 'a servo\'s pulse at full deflection, from its middle' };
+  'mix.lift': 'each output\'s share of the lift', 'mix.roll': 'of rolling right', 'mix.pitch': 'of the nose going down', 'mix.yaw': 'of turning left', 'mix.mid': 'a servo\'s middle pulse (0: a motor)', 'mix.span': 'a servo\'s pulse at full deflection, from its middle',
+  'out.zero': 'what each output sends for 0', 'out.unit': 'what one unit more adds (a servo: a degree)' };
 function rtDesignLinks(project) {
   let P; try { P = JSON.parse(rtText(project?.panel) || '{}'); } catch (e) { return {}; }
   const d = P.design; return d && typeof d === 'object' && !Array.isArray(d) ? Object.fromEntries(Object.entries(d).filter(([n, k]) => RT_NAME.test(n) && Object.hasOwn(RT_DESIGN, k))) : {};
@@ -983,4 +1023,4 @@ function rtFmt(v, depth = 0) {
   return String(v);
 }
 
-if (typeof module !== 'undefined') module.exports = { rtPanelJobs, rtLabel, rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_S_MORE, RT_PI_S_NEAR, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };
+if (typeof module !== 'undefined') module.exports = { rtStarterMoves, rtStarterUntouched, rtPanelJobs, rtLabel, rtKnobKeepable, rtKnobDiffers, rtKnobDigits, rtKnobRound, rtSleepFrom, rtSleepMsg, rtTagged, rtDesignLinks, rtFromDesign, rtToDesign, rtTagsKnow, rtTagsFor, rtEditValues, rtSamples, rtKnobCapWhy, rtAdoptKnobs, rtDefaults, RT_BLANK, rtLikeness, rtMadeFrom, rtReached, rtDeadWhy, rtGoals, rtHoldsPlace, RT_GOALS, RT_HOLD, rtResetProject, rtPiCapWhy, rtPiLayoutBytes, RT_PI_OUT_MAX, rtPiOutList, rtStarterFor, RT_STICKS, RT_PILOT, rtPiRunner, RT_PI_S_BASE, RT_PI_S_MORE, RT_PI_S_NEAR, RT_PI_ARENA_MAX, RT_PI_CODE_MAX, RT_PI_IMG_MAX, rtPiSig, rtPiSampleS, rtPiLayout, rtPiImage, RT_STATE_MAX, RT_ARENA_MAX, RT_CODE_MAX, RT_SIZES, RT_SIZE_OLD, rtSizeFrom, rtTooBig, RT_OUT_MAX, RT_KNOB_MAX, RT_SHOW_MAX, RT_IMG_MAX, RT_S_FIELDS, rtPanel, rtSig, rtLayout, rtSampleS, rtCompile, rtImage, rtDecode, rtValue, rtFmt };

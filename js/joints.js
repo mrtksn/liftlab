@@ -9,7 +9,7 @@
 // feedback reading, or its own prediction from what it commanded (servoPredictor).
 
 function mkJoint(name, x, y, z, o = {}) {
-  return base(Object.assign({ type: 'joint', name, pos: [x, y, z], hingeAz: 0, hingeEl: 0, mode: 'auto', manual: 0,
+  return base(Object.assign({ type: 'joint', name, pos: [x, y, z], hingeAz: 0, hingeEl: 0, mtype: 'servo', mode: 'auto', manual: 0,
     range: 40, rate: 240, lag: 0.02, torque: 0.8, offset: 0, feedback: false, mass: 0.015, failMode: 'jam' }, o));
 }
 // A motor on its own servo joint, both at the same point, the way a tilt-rotor is usually built.
@@ -123,17 +123,16 @@ const descendants = a => cfg.comps.filter(c => c !== a && isUnder(c, a));
 const childrenOf = a => cfg.comps.filter(c => parentOf(c) === a);
 const canAttach = (c, a) => isHolder(a) && a !== c && !isUnder(a, c);
 const motorsUnder = j => actuators().filter(c => isUnder(c, j));
-// Joints the allocation steers: in auto mode and carrying at least one motor. Others are positioned by you.
+// Joints that steer a propeller: on the program ('auto') and carrying at least one motor.
 const steerJoints = () => joints().filter(j => j.mode === 'auto' && motorsUnder(j).length);
 
 /* ───────── joint state ───────── */
 let jst = new Map();   // id -> { th: true angle, thR: horn angle, thCmd, thHat: believed angle, pst, rate, acc }
 const restAngle = j => j.mode === 'manual' ? j.manual * D2R : 0;
 const angleTrue = j => { const s = jst.get(j.id); return s ? s.th : restAngle(j); };
-function jointTarget(j) {   // what the servo is told
+function jointTarget(j) {   // what the servo is told: the angle you set it to ('manual'), or the program's (software.js runtimeStep)
   const s = jst.get(j.id);
-  if (j.mode === 'manual' || !steerJoints().includes(j)) return j.manual * D2R;
-  return s ? s.thCmd : 0;
+  return j.mode === 'manual' ? j.manual * D2R : s ? s.thCmd : 0;
 }
 
 /* ───────── poses ───────── */
@@ -192,7 +191,7 @@ function mountPlace(c, a, point = null, self = c.selfPoint || null) {
 // Attach a part to a holder (or to the frame with null). On a rod a part goes to the rod's far end; on a
 // servo it goes onto the servo's output: a motor or rod right on the pivot (a tilt-rotor, an arm), anything
 // else just below it; on a latch it stays where it is (a latch holds what is hung on it, wherever that is). A servo
-// given its first motor is there to steer it, so it's handed to the allocator.
+// given its first motor is there to steer it, so it's handed to the program.
 function attachTo(c, a, point = null, self = c.selfPoint || null) {
   if (a && !canAttach(c, a)) return false;
   const firstMotor = a && a.type === 'joint' && c.type === 'motor' && !motorsUnder(a).length;

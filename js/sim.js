@@ -604,8 +604,8 @@ function envelopeCalc() {
   const units = ['g', 'ang', 'ang', 'ang'];
   const res = { k, labels, units, w, rank: rankOf(gens.map(x => x.g), k), n: gens.length };
   if (res.rank < k) {
-    res.verdict = 'bad'; res.title = actuators().length ? 'Not controllable' : 'Nothing lifts it';
-    res.why = !actuators().length ? 'It has no motors yet, so it rests on the ground. Add motors (and servos, if you like) from Attach: a quad needs four, spinning in alternate directions.'
+    res.verdict = actuators().length ? 'bad' : ''; res.title = actuators().length ? 'Not controllable' : 'Stays on the ground';
+    res.why = !actuators().length ? 'It has no propellers, so nothing lifts it: servos move its joints. To make it fly, add motors from Attach: a quad needs four, spinning in alternate directions.'
       : `The actuators control only ${res.rank} of 4 axes (climb, roll, pitch, yaw). Add a motor, a servo or change spin directions.`;
     res.head = null; return res;
   }

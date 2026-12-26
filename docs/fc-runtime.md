@@ -440,6 +440,12 @@ holds the drone level: it lifts, and tips over. That is the person's to write. A
 duty, a servo is held straight. `tools/test_starter_program.js` checks it for a quad, a hexacopter, a tricopter, a
 brushed quad, a toy quad with a stop pulse and a helicopter.
 
+**A robot with no propeller** (an arm, a walker) gets a starter too (`rtStarterMoves`): a slider for each joint's
+servo, sent straight to it, named after the part. While nobody has edited it, it follows the design: a servo added,
+renamed or taken out gives it another (`rtStarterUntouched`: the panel's `starter` is its own hash). A design with no
+program yet gets the one its motors need as soon as it has any. `out.zero` and `out.unit` in the panel's `design`
+are what each output sends for 0 and for one unit more (a servo: its middle pulse, and a degree's).
+
 **The pilot's sticks**: a panel slider with `"stick": "throttle" | "roll" | "pitch" | "yaw" | "climb"` is moved by
 LiftLab's flight keys and pads (`pilotSticks` in `js/pilot.js`). Climb and Descend move the throttle (half its range
 a second, and it stays). The others spring back to the middle and reach as far as the flying level lets them

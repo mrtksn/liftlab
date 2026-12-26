@@ -323,6 +323,7 @@ CHECK(rtSizeFrom('runtime: PANIC; a program runs; why; step 1, tick 3 steps, loo
 // an empty panel and the smallest tick
 const tiny = rtCompile({ panel: {}, constants: {}, files: { tick: 'function tick(st, s, knobs, dt) { return { out: [], show: {}, panic: 0 }; }' } });
 CHECK(tiny.errors.length === 0, 'the smallest tick compiles: ' + JSON.stringify(tiny.errors));
+fs.writeFileSync(path.join(outDir, 'rt_tiny.rnp'), rtImage(tiny).img);   // (runner/fc/test_rt.c loads it: nothing for its self-test to put in for the knobs)
 
 // Tags: where LiftLab shows each knob and constant, and what it is. Every program LiftLab ships has each one under one tag
 for (const name of ['flight-pi', 'position-hold-pi', 'position-hold']) {

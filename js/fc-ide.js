@@ -1189,7 +1189,7 @@ async function loadOwn() {
 }
 async function loadDefaults() {
   const d = await rtDefaults(true), own = LL?.starter?.(), list = d.programs.map(p => ({ ...p, project: linked(p.project), kind: 'default' })), at = list.findIndex(p => p.id === d.starter);
-  if (own) list.splice(at < 0 ? list.length : at, at < 0 ? 0 : 1, { id: 'design-starter', name: 'This drone\'s starter', about: 'The sticks go straight to its motors, no control: yours to write.', project: own, kind: 'default' });
+  if (own) list.splice(at < 0 ? list.length : at, at < 0 ? 0 : 1, { id: 'design-starter', name: 'This drone\'s starter', about: 'The controls go straight to its motors: the rest is yours to write.', project: own, kind: 'default' });
   DEF = d; return list;
 }
 function loadSay(text) { $('loadSay').textContent = text; $('loadSay').hidden = !text; }

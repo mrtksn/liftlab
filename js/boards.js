@@ -129,7 +129,7 @@ function boardsStart() {
   Object.assign(brt, { ready: false, t: 0, rt: null, err: '', fcState: 0 });
   if (!brt.module) { boardsLoad(); brt.err = brt.err || 'starting the flight computers…'; return; }
   const b = boardOf('core'); if (!b) { brt.err = 'no board runs the flight program (Computers tab)'; return; }
-  if (!runtimeOn()) { brt.err = actuators().length ? 'this design has no flight program (Flight program tab)' : 'no motors to fly with'; return; }
+  if (!runtimeOn()) { brt.err = actuators().length || joints().length ? 'this design has no program (Flight program tab)' : 'no motors yet'; return; }
   brt.w ||= new WebAssembly.Instance(brt.module, { env: BOARD_ENV }).exports;
   brt.ready = !rtStartBoard(brt.w, b);
 }

@@ -276,7 +276,7 @@ function rnImage(P, opts = {}) {
   }
   for (const t of tests) {
     push(keys.indexOf(t.key));
-    for (const part of [t.ins, t.outs]) { for (const [a, vals] of part) { push(a); push(vals.length); for (const v of vals) pushF(v); } push(0); push(0); }
+    for (const part of [t.ins, t.outs]) { for (const [a, vals] of part) if (vals.length) { push(a); push(vals.length); for (const v of vals) pushF(v); } push(0); push(0); }   // (a length of 0 ends the list: an empty input, a panel with no controls, is left out)
   }
   const buf = new ArrayBuffer((words.length + 1) * 4), dv = new DataView(buf);
   words.forEach((v, i) => floatAt.has(i) ? dv.setFloat32(i * 4, v, true) : dv.setInt32(i * 4, v, true));

@@ -251,6 +251,16 @@ int main(int argc, char **argv) {
     CHECK(K.act == 0 && K.n_show == 1 && K.show[0] == 59.0f, "its 60th knob comes through: %.1f (%s)", K.show[0], K.why);
     free(kimg); }
 
+  /* No controls, nothing shown, no output (a blank program): its self-test has nothing for the knobs. */
+  { uint32_t kl; uint8_t *kimg = slurp(dir, "rt_tiny.rnp", &kl);
+    static rt_core K; static float k0[2048], k1[2048]; static int32_t c0[7168], c1[7168];
+    float *ka[2] = { k0, k1 }; int32_t *kc[2] = { c0, c1 };
+    rt_init(&K, ka, 2048, kc, 7168); K.n_out = 2; for (int i = 0; i < 2; i++) { K.safe[i] = 1500; K.lo[i] = 500; K.hi[i] = 2500; }
+    CHECK(rt_load(&K, kimg, kl, why, sizeof why) == 0, "a program with no controls loads: %s", why);
+    rt_sensors KS; memset(&KS, 0, sizeof KS); KS.t = 0.001f; rt_step(&K, &KS, 0.001f);
+    CHECK(K.act == 0 && K.out[0] == 1500 && K.out[1] == 1500, "and runs, its outputs safe: %.0f %.0f (%s)", K.out[0], K.out[1], K.why);
+    free(kimg); }
+
   free(bad); free(img); free(nan_img);
   printf(fails ? "%d FAILED\n" : "runtime: ok\n", fails);
   return fails ? 1 : 0;

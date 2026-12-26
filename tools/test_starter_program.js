@@ -25,7 +25,24 @@ const designs = {
     { kind: 'servo', name: 'Head pitch', center: 1500 }, { kind: 'servo', name: 'Head roll', center: 1500 }],
 };
 
-CHECK(rtStarterFor([{ kind: 'servo', name: 'S', center: 1500 }]) === null, 'no motors: no starter');
+CHECK(rtStarterFor([{ kind: 'servo', name: 'S', center: 1500 }]) === null, 'no propeller: no flying starter');
+// A robot with no propeller (rtStarterMoves): a slider for each joint, in its own unit, straight to its output
+{
+  const servo = (name, range, zero = 1500, per = 11.111) => ({ name, unit: '°', lo: -range, hi: range, step: 1, zero, per });
+  const arm = [servo('Shoulder', 60), servo('Elbow', 90, 1480, 10), servo('Elbow', 45), servo('st', 20), servo('3 fingers', 20)], proj = rtStarterMoves(arm), C = rtCompile(proj);
+  CHECK(!C.errors.length, `an arm: it compiles ${JSON.stringify(C.errors)}`);
+  CHECK(JSON.stringify(C.panel.knobs.map(k => k.name)) === '["shoulder","elbow","elbow2","motor4","motor5"]', 'an arm: a slider named after each joint, twice the same name told apart, no reserved word: ' + C.panel.knobs.map(k => k.name));
+  CHECK(C.panel.knobs[1].min === -90 && C.panel.knobs[1].max === 90, 'an arm: a slider goes as far as its joint');
+  const im = rtImage(C); CHECK(rtTooBig(C, im, RT_SIZE_OLD) === '', `an arm: within every ESP32's runtime (${im.bytes} bytes)`);
+  const R = new BenchRun(C, proj.files), S = new Array(64).fill(0), o = R.run(S, [30, -45, 0, 0, 0], 0.001).out;
+  CHECK(Math.abs(o[0] - (1500 + 30 * 11.111)) < 0.01 && Math.abs(o[1] - (1480 - 450)) < 0.01 && o[2] === 1500, `an arm: each slider's pulse to its own servo: ${o.slice(0, 3)}`);
+  CHECK(rtStarterUntouched(proj) && rtStarterUntouched({ ...proj, constants: JSON.stringify(JSON.parse(proj.constants)) }), 'LiftLab knows its starter again, however its text is laid out');
+  CHECK(!rtStarterUntouched({ ...proj, files: { ...proj.files, tick: proj.files.tick + ' ' } }) && !rtStarterUntouched(rtEditValues(proj, { knobs: { shoulder: 10 } })) && !rtStarterUntouched(rtEditValues(proj, { constants: { zero: [1, 2, 3, 4, 5] } })),
+    'edited (its code, a slider\'s start, a constant): it is the person\'s own');
+  const linked = rtFromDesign(proj, { 'out.zero': [1510, 1480, 1500, 1500, 1500], 'out.unit': [9, 10, 11.111, 11.111, 11.111] });
+  CHECK(JSON.parse(linked.constants).zero[0] === 1510 && JSON.parse(linked.constants).unit[0] === 9, 'a servo\'s middle and scale stay the design\'s');
+  CHECK(rtStarterMoves([]) === null, 'no motor at all: no starter');
+}
 for (const [what, outs] of Object.entries(designs)) {
   const proj = rtStarterFor(outs), C = rtCompile(proj);
   CHECK(!C.errors.length, `${what}: it compiles ${JSON.stringify(C.errors)}`);

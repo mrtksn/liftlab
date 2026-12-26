@@ -86,7 +86,7 @@ function summary(c) {
   const on = parentOf(c), p = `(${c.pos[0].toFixed(2)}, ${c.pos[1].toFixed(2)}, ${c.pos[2].toFixed(2)})` + (on ? ` · on ${on.name}` : '');
   if (c.type === 'link') { const n = descendants(c).length; return `${Math.round(c.length * 100)} cm · ${linkPointing(c)} · carries ${n}${on ? ' · on ' + on.name : ''}`; }
   if (c.type === 'motor') return `${c.tmax.toFixed(1)} N · ${c.push ? 'pusher · ' : ''}${c.spin > 0 ? 'CCW' : 'CW'} · ${p}${c.health < 100 ? ' · ' + c.health + '%' : ''}`;
-  if (c.type === 'joint') { const n = descendants(c).length; return `${swingTag(c)} · ${steerJoints().includes(c) ? 'steering ±' + c.range + '°' : 'set to ' + c.manual + '°'} · carries ${n} part${n === 1 ? '' : 's'} · ${p}`; }
+  if (c.type === 'joint') { const n = descendants(c).length; return `${swingTag(c)} · ${c.mode === 'manual' ? 'set to ' + c.manual + '°' : '±' + c.range + '°'} · carries ${n} part${n === 1 ? '' : 's'} · ${p}`; }
   if (c.type === 'mass' && isWing(c)) return `${c.mass.toFixed(2)} kg wing · span ${c.size[1].toFixed(2)} m · chord ${c.size[0].toFixed(2)} m · ${(c.inc || 0).toFixed(1)}° · ${p}`;
   if (c.type === 'mass') return `${c.mass.toFixed(2)} kg ${c.battery ? 'battery' : c.camera ? 'camera' : c.model ? (PART_CATEGORIES[c.category] || 'Payload').toLowerCase() : c.shape}${c.known ? '' : ' · unknown'} · ${p}`;
   if (c.type === 'latch') { const n = descendants(c).length; return `${c.closed ? 'closed' : 'open'} at take-off · holds ${n} part${n === 1 ? '' : 's'} · reach ${Math.round((c.reach ?? 0.08) * 100)} cm · ${p}`; }
@@ -206,12 +206,12 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
     b.append(el('p', { class: 'hint', text: 'It heats from the current in its windings and cools faster with the prop spinning. Past its limit its magnet weakens for good; 35 °C past it, it fails the way you set here. You can also break it from the Health panel while flying. A temperature sensor shows its heat in the Health panel.' }),
       el('p', { class: 'hint', text: 'The shaft points from the motor to the prop. A puller\'s thrust points along it, toward the prop; a pusher\'s prop is pitched the other way, so its thrust points back toward the motor and it blows air away past the prop. The motor, ESC and prop are simulated from these: prop speed, current and torque, spin-up and spin-down, the throttle curve and the battery sag all follow. Hidden values are real hardware traits the controller isn\'t told. Learning measures them.' }));
   } else if (c.type === 'joint') {
-    const carried = descendants(c), steer = motorsUnder(c).length > 0;
+    const carried = descendants(c);
     b.append(el('p', { class: 'hint', text: carried.length ? 'Carries: ' + carried.map(x => x.name).join(', ') + '.' : 'Nothing is attached yet. Set a part\'s "Attached to" to this servo.' }));
     b.append(el('span', { class: 'lbl', text: 'Pivot' }), pos, el('span', { class: 'lbl', text: 'Swing' }), ...hingeFields(c, rerender),
       el('span', { class: 'lbl', text: 'Control' }),
-      selectF(c, 'mode', 'Servo control', [['auto', steer ? 'Allocator steers it' : 'Allocator steers it (needs a motor on it)'], ['manual', 'Set by me']], rerender));
-    if (c.mode === 'manual' || !steer) b.append(slider(c, 'manual'));
+      selectF(c, 'mode', 'Moved by', [['auto', 'The program'], ['manual', 'Me, in the simulator']], rerender));
+    if (c.mode === 'manual') b.append(slider(c, 'manual'));
     b.append(slider(c, 'range'), slider(c, 'rate'), el('span', { class: 'lbl', text: 'Servo hardware' }),
       slider(c, 'storque'), slider(c, 'slag'), slider(c, 'offset'), checkF(c, 'feedback', 'Servo reports its angle (feedback)'), slider(c, 'jmass'),
       selectF(c, 'failMode', 'When it fails', [['jam', 'It jams where it is'], ['limp', 'It goes limp']]),
@@ -448,7 +448,7 @@ function addComp(type, place = null) {
 let actRows = new Map(), envRes = null;
 function buildActRows() {
   const box = $('#acts'); box.textContent = ''; actRows = new Map();
-  const acts = actuators(); if (!acts.length) { box.append(el('p', { class: 'hint', text: 'No actuators attached.' })); return; }
+  const acts = actuators(); if (!acts.length && !joints().length) { box.append(el('p', { class: 'hint', text: 'No motors attached.' })); return; }
   for (const c of acts) {
     const fill = el('div', { class: 'fill' }), mk = el('div', { class: 'act' }); const val = el('span', { class: 'av' });
     box.append(el('div', { class: 'arow' }, el('span', { class: 'an', text: c.name, title: c.name }), el('div', { class: 'tbar ui-meter' }, fill, mk), val));
@@ -474,7 +474,7 @@ function updateActs() {
     const R = j.range || 1, pos = a => `calc(${(clamp(0.5 + a * R2D / (2 * R), 0, 1) * 100).toFixed(1)}% - 1px)`, t = jointTarget(j);
     r.mk.style.left = pos(st.th); r.cmd.style.left = pos(t);
     r.val.textContent = `${fmtSign(st.th * R2D)}° → ${fmtSign(t * R2D)}°`;
-    r.val.title = steerJoints().includes(j) ? 'Actual angle → commanded' : 'Actual angle → the angle you set';
+    r.val.title = j.mode === 'manual' ? 'Actual angle → the angle you set' : 'Actual angle → commanded';
   }
 }
 // The check can take tens of milliseconds for a layout with several servo rotors, so a burst of edits (a
@@ -486,7 +486,8 @@ function refreshEnvelope() {
 }
 function renderEnvelope() {
   const r = envRes; if (!r) return;
-  setTile('tileAir', r.title, r.weak && r.weak.length ? 'weak: ' + r.weak.join(', ') : 'climb, roll, pitch, yaw', r.verdict, `${r.title}: ${r.why} (the Control tab has the headroom on each axis)`);
+  const n = joints().length, flies = actuators().length > 0;
+  setTile('tileAir', r.title, r.weak && r.weak.length ? 'weak: ' + r.weak.join(', ') : flies ? 'climb, roll, pitch, yaw' : n ? `moves ${n} joint${n === 1 ? '' : 's'}` : 'no motors yet', r.verdict, `${r.title}: ${r.why}${flies ? ' (the Control tab has the headroom on each axis)' : ''}`);
   setText($('#verdictWhy'), r.title + '. ' + r.why);
   const box = $('#env'), sig = r.head ? r.labels.join('|') : '-';
   if (box._sig !== sig) {   // the rows are built once per set of axes; the bars and numbers update in place
@@ -898,6 +899,11 @@ function migrateComps(comps) {
     if (c.type === 'motor' && !c.pitch) c.pitch = 'fixed';
     if (c.type === 'motor') { c.push = !!c.push; for (const [k, v] of Object.entries({ tsens: false, telem: true, tmaxC: 120, cool: 1, failHeat: true, failMode: 'stop', failLoss: 50 })) if (c[k] == null) c[k] = v; }
     if (c.type === 'joint' && !c.failMode) c.failMode = 'jam';
+    if (c.type === 'joint' && !c.mtype) {   // saved before the program moved every servo: one with no motor on it stood at the angle you set
+      c.mtype = 'servo';
+      const by = new Map(comps.map(x => [x.id, x])), on = x => { for (let p = by.get(x.parent), n = 0; p && n < 99; p = by.get(p.parent), n++) if (p === c) return true; return false; };
+      if (c.mode !== 'manual' && c.manual && !comps.some(x => x.type === 'motor' && on(x))) c.mode = 'manual';
+    }
     if (c.type === 'link' && c.roll == null) c.roll = 0;
     if (c.type === 'joint' && c.torque == null) c.torque = 0.8;
     if (c.type === 'sensor') {   // saved before a setting of its type existed (an IMU's scale error, a compass's soft iron …), or weighing nothing

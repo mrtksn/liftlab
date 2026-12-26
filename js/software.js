@@ -26,7 +26,12 @@ let swResetLater = false;
 function designValues() {
   const b = typeof computers === 'function' ? computers().boards.find(x => x.tasks.includes('core')) : null; if (!b) return {};
   const bus = hardwareBus(computers(), b), B = typeof battCfg === 'function' ? battCfg() : null;
-  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? BATT_LOW) * B.cells * 100) / 100 } : {}), ...designMixer(b) };
+  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? BATT_LOW) * B.cells * 100) / 100 } : {}), ...designMixer(b), ...designUnits(b) };
+}
+// What each output sends for 0 and for one unit more (rt-program.js rtStarterMoves): a servo's middle pulse and a degree's.
+function designUnits(b) {
+  const chs = runtimeChannels(b), r3 = v => Math.round(v * 1000) / 1000;
+  return chs.length ? { 'out.zero': chs.map(ch => r3(ch.kind === 'servo' ? ch.center : ch.safe)), 'out.unit': chs.map(ch => ch.kind === 'servo' ? r3(ch.usPerRad * D2R) : 0) } : {};
 }
 // The mixer, from where the design's motors sit, which way they push and turn, and what its servos tilt (rtMixer)
 const MIX_TILT = 0.35;   // [rad] a servo's full deflection for steering, at most
@@ -68,9 +73,17 @@ function designTakes(vals) {
   if (typeof renderComputers === 'function') setTimeout(() => renderComputers(true));
 }
 // The design's setting changed: its program has it too, and the FC lab's copy of it. On every save (ui.js), before it.
+// Its parts changed: a design with no program yet, or with the starter LiftLab wrote it and nobody has touched, gets the
+// one its motors need now.
 let swFollowing = false;
 function swFollowDesign() {
-  const pr = softwareOf()?.project; if (swFollowing || !pr || (typeof undo !== 'undefined' && undo.restoring)) return;
+  const pr = softwareOf()?.project; if (swFollowing || (typeof undo !== 'undefined' && undo.restoring)) return;
+  if (!pr || rtStarterUntouched(pr)) {
+    const now = designProgram()?.project; if (pr ? now && dlKey(now) === dlKey(pr) : !now) return;
+    swFollowing = true;
+    try { if (pr && now) swEditProgram(p => rtStarterUntouched(p) ? now : null, 'the design\'s motors', { stay: true }); else setSoftware(now || null, 'software', typeof droneOn === 'function' && droneOn()); } finally { swFollowing = false; }
+    return;
+  }
   const vals = designValues(); if (rtFromDesign(pr, vals) === pr) return;
   swFollowing = true;
   try { swEditProgram(p => { const n = rtFromDesign(p, vals); return n === p ? null : n; }, 'the design\'s settings', { stay: true }); } finally { swFollowing = false; }
@@ -119,12 +132,18 @@ function swEditProgram(edit, why, { lab = null, keepOnly = false, stay = false }
 function swResetNow() { if (!swResetLater) return; swResetLater = false; if (typeof resetSim === 'function') resetSim(); else if (typeof boardsStart === 'function') boardsStart(); }
 
 // The design's starter (rt-program.js rtStarterFor): the sticks to its motors through a mixer from where they sit,
-// which way they push and spin (their rest pose), their outputs as wired. null: nothing to fly (no motor on the
-// flight controller). Every preset ships it; the person writes the rest in the FC lab.
+// which way they push and spin (their rest pose), their outputs as wired. With no propeller (an arm, a walker), a
+// slider for each joint (rtStarterMoves). null: no motor on the flight controller at all. The person writes the rest
+// in the FC lab.
 function designStarter() {
   const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return null;
-  const outs = runtimeChannels(coreB).map(ch => {
-    if (ch.kind === 'servo') return { kind: 'servo', name: ch.j.name || 'Servo ' + ch.j.id, center: ch.center };
+  const chs = runtimeChannels(coreB), nameOf = j => j.name || 'Servo ' + j.id;
+  if (!chs.some(ch => ch.c)) {
+    const p = rtStarterMoves(chs.map(({ j, center, usPerRad }) => ({ name: nameOf(j), unit: '°', lo: -j.range, hi: j.range, step: j.range < 10 ? 0.1 : 1, zero: center, per: usPerRad * D2R })));
+    return p ? fixSoftware({ kind: 'runtime', project: p }) : null;
+  }
+  const outs = chs.map(ch => {
+    if (ch.kind === 'servo') return { kind: 'servo', name: nameOf(ch.j), center: ch.center };
     const P = rotorNow(ch.c, restAngle);
     return { kind: ch.kind, name: ch.c.name || 'M' + ch.c.id, pos: P.p, dir: P.d, spin: spinOf(ch.c), stop: ch.safe,
       lo: ch.kind === 'esc' ? ch.min : 0, hi: ch.kind === 'esc' ? ch.max : ch.hi };
@@ -134,9 +153,10 @@ function designStarter() {
 }
 
 // The program a new design flies by: LiftLab's default (defaults/index.json "design"), its mixer, pulses and battery
-// limit the design's. Null with no motor on the flight controller.
+// limit the design's. With no propeller, its starter; null with no motor on the flight controller.
 function designProgram() {
-  const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB || !runtimeChannels(coreB).some(ch => ch.kind !== 'servo')) return null;
+  const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return null;
+  if (!runtimeChannels(coreB).some(ch => ch.c)) return designStarter();
   return fixSoftware({ kind: 'runtime', project: rtFromDesign(LL_DEFAULTS.program, designValues()) });
 }
 // The simulated drone's IMU sits as the design says, so a program that isn't calibrated yet is calibrated here. The
@@ -173,7 +193,7 @@ function runtimeChannels(coreB) {
   for (const j of joints()) {
     if (wiredTo(j) !== coreB) continue;
     const p = C.wiring?.parts?.[j.id] || {};
-    out.push({ j, kind: 'servo', safe: p.centerUs ?? 1500, lo: 500, hi: 2500, center: p.centerUs ?? 1500, usPerRad: p.usPerRad ?? 636.6 });
+    out.push({ j, kind: 'servo', safe: p.center ?? 1500, lo: 500, hi: 2500, center: p.center ?? 1500, usPerRad: p.usPerRad ?? 636.6 });
   }
   return out.slice(0, RT_OUT_MAX);
 }
