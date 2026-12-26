@@ -27,11 +27,31 @@ Edge), to the file you choose; elsewhere a download. **Open a log…** reads a z
 | `messages.txt` | log lines, messages, commands |
 | `camera/*.png`, `camera.csv` | the downward camera's pictures, and each one's time and exposure |
 | `camera-1/*.png`, `camera-1.csv`, … | the same of the Pi's other cameras, each by its number |
+| `flight.mcap` | all of the above and the pictures in one file, for robot tools (below) |
 | `program.json` | the program that flew (the FC lab opens it) |
 | `log.json` | about the log |
 | `flight.liftlog` | the records as the Pi wrote them: what LiftLab reads back |
 
 Times are in seconds from the log's start, as the Pi heard each thing.
+
+## In other tools
+
+`flight.mcap` is an [MCAP](https://mcap.dev), the file robot tools share. It opens in Foxglove, in
+[Lichtblick](https://lichtblick-suite.github.io/lichtblick/) and in [PlotJuggler](https://app.plotjuggler.io); the last
+two also run in the browser. Its messages are ROS 2's (CDR), and each topic carries its message's definition, so nothing
+of LiftLab has to be installed.
+
+| Topic | |
+|---|---|
+| `/flight_controller` | `state`, `step`, `loop_us` …, then `sensors`, `outputs` and `show` by name (`sensors/gyro_x_rad_s`, `outputs/front_left`) |
+| `/pi_program` | the same of the Pi's program: what it `set` and its `show` |
+| `/knobs` | every knob: each change, with the values just before it |
+| `/flow_camera`, `/rangefinder`, `/power` | each reading |
+| `/messages` | `rcl_interfaces/msg/Log`: a log panel lists them |
+| `/camera`, `/camera_1` … | `sensor_msgs/msg/CompressedImage` (PNG); `/camera_exposure` has each one's exposure and gain |
+
+Names are made ROS 2's: small letters, digits and `_`. A number that isn't there (an output let go) is NaN, which plots
+as a gap. Times are the clock's.
 
 ## Replay
 
@@ -50,6 +70,11 @@ With **Navigation** on, the log's pictures (of all the Pi's cameras; a stream is
 port, 14562). The bridge relays them unchanged. A page sends the Pi a note with the program and the design's motors and
 IMU mounting, so a log explains itself on another computer.
 
-`js/flight-log.js` reads logs and makes zips, `js/flight-log-ui.js` is the card and the download, `js/log-replay.js` the
-replay. Tests: `runner/pi/test_flight_log.c`, `runner/pi/test_rt_lab.c`, `tools/test_flight_log.js`, and
-`tools/test_flight_log_live.cjs` (a browser, the bridge and a real `dfb_pi` with a fake flight controller).
+The Pi keeps its own records, not an MCAP: they hold only what changed since the last one, about a third of an MCAP's
+size without pictures, so three times as much flight fits in its memory.
+
+`js/flight-log.js` reads logs and makes zips, `js/mcap.js` writes an MCAP of whatever it is given, `js/flight-log-ui.js` is
+the card and the download, `js/log-replay.js` the replay. Tests: `runner/pi/test_flight_log.c`, `runner/pi/test_rt_lab.c`,
+`tools/test_flight_log.js` (with `tools/check_mcap.py`, which reads an MCAP by its specification and checks every sum,
+index and message: `python3 tools/check_mcap.py flight.mcap` lists what is in one), and `tools/test_flight_log_live.cjs`
+(a browser, the bridge and a real `dfb_pi` with a fake flight controller).

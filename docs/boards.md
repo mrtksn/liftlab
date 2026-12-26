@@ -2,14 +2,16 @@
 
 The Computers tab offers an installation path for every listed board, but physical firmware supports fewer task and device combinations than the simulator. Microcontroller binaries are specific to the chip; changing a simulated board never makes another chip’s binary compatible.
 
-| Board | Installation | PWM outputs (motors + servos) | Default control loop |
-| --- | --- | --- | --- |
-| ESP32 | Browser flashing: the flight controller, or a link's radio | 16 | 1000 Hz |
-| ESP32-S3 | Browser flashing: the flight controller, or a link's radio | 8 | 1000 Hz |
-| ESP32-S3 Super Mini | Browser flashing: the S3's firmware | 8 | 1000 Hz |
-| ESP32-C3 | Browser flashing: the flight controller, or a link's radio | 6 | 250 Hz, single core |
-| Pi Zero / Zero 2 W / Pi 4 | Step-by-step guide (`~/liftlab`) | None | the program's slow part |
-| Mac or PC | `python3 wifi_bridge.py` (Ground → Links) | None | None |
+| Board | Installation | PWM outputs | Encoders | Motor buses | Default control loop |
+| --- | --- | --- | --- | --- | --- |
+| ESP32 | Browser flashing: the flight controller, or a link's radio | 16 | 8 | serial, CAN | 1000 Hz |
+| ESP32-S3 | Browser flashing: the flight controller, or a link's radio | 8 | 4 | serial, CAN | 1000 Hz |
+| ESP32-S3 Super Mini | Browser flashing: the S3's firmware | 8 | 4 | serial, CAN | 1000 Hz |
+| ESP32-C3 | Browser flashing: the flight controller, or a link's radio | 6 | None | serial, CAN | 250 Hz, single core |
+| Pi Zero / Zero 2 W / Pi 4 | Step-by-step guide (`~/liftlab`) | None | None | None | the program's slow part |
+| Mac or PC | `python3 wifi_bridge.py` (Ground → Links) | None | None | None | None |
+
+A propeller's motor and a servo take one PWM output each, a gear motor's bridge one or two, a motor on a bus none ([the joints' motors](hardware-wiring.md#joints-motors)).
 
 The flight firmware runs the design's program (its `tick`) and drives PWM ESCs, brushed MOSFET outputs and servos. The Pi's `dfb_pi` runs the program's slow part (`pi`), the flow camera and the link.
 
@@ -19,7 +21,7 @@ The flight firmware runs the design's program (its `tick`) and drives PWM ESCs, 
 | Optical flow | Simulated measurements | A camera on the Pi (`dfb_flow`) |
 | ToF rangefinder | Beam distance | The flight board's I²C, or the Pi's |
 | GPS | Simulated measurements | None |
-| Motors and servos | The flight board's | The flight board's |
+| Motors, servos, gear motors, motors on a bus | The flight board's | The flight board's |
 | Latches | The simulator's buttons | None |
 | Custom C sensor source | Saved and exported; not executed | ESP-IDF rebuild for the matching chip |
 

@@ -4,7 +4,7 @@
 // --serve) and a fake flow camera. A run is logged by itself, comes down as a zip, opens again and plays in the simulator.
 //   sh runner/pi/build.sh; cc … runner/pi/test_rt_lab.c -o TRL (as the workflow does)
 //   node tools/test_flight_log_live.cjs TRL [a folder for screenshots]
-const fs=require('fs'),os=require('os'),path=require('path'),dgram=require('dgram'),assert=require('assert'),{spawn}=require('child_process');
+const fs=require('fs'),os=require('os'),path=require('path'),dgram=require('dgram'),assert=require('assert'),{spawn,execFileSync}=require('child_process');
 const {root,serve,launch}=require('./browser.cjs'),[,,trl,shots]=process.argv,dir=fs.mkdtempSync(path.join(os.tmpdir(),'flog-live-'));
 const server=serve();
 const kids=[],start=(c,a)=>{const k=spawn(c,a,{cwd:root,stdio:'ignore',detached:true});kids.push(k);return k;},wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -51,6 +51,8 @@ try{
   const file=path.join(dir,'log.zip');const D=await dl.catch(async e=>{throw new Error(e.message+' '+await go(()=>JSON.stringify([FLOG.say,FLOG.busy,flogWait()])));});await D.saveAs(file);assert.match(D.suggestedFilename(),/^flight-\d{4}-\d\d-\d\d-\d{6}\.zip$/);
   const [pause,L]=await go(()=>[Math.max(...KNOBS.slice(1).map((t,i)=>t-KNOBS[i])),(E=>({rows:E.L.fc.v.length,odd:E.L.odd,pi:E.L.pi.v.length,flow:E.L.flow.v.length,pics:E.L.pics.length,seconds:E.L.seconds,named:!!E.C,bytes:E.L.bytes.length}))(FLOG.pages[0])]);
   assert(L.rows>200&&L.odd===0&&L.pi>200&&L.flow>80&&L.pics>=15&&L.named,JSON.stringify(L));ok(`downloaded: ${JSON.stringify(L)}, ${(fs.statSync(file).size/1024).toFixed(0)} KB; the controls' longest pause meanwhile: ${pause.toFixed(0)} ms`);assert(pause<400,'the controls go on during a download');
+  const mf=path.join(dir,'flight.mcap');fs.writeFileSync(mf,execFileSync('python3',['-I','-c','import zipfile,sys;sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("flight.mcap"))',file],{maxBuffer:1<<28}));
+  const T=JSON.parse(execFileSync('python3',['-I',path.join(root,'tools/check_mcap.py'),mf],{maxBuffer:1<<28})).topics;assert(T['/flight_controller'].messages===L.rows&&T['/pi_program'].messages===L.pi&&T['/camera'].messages===L.pics&&T['/flow_camera'].messages===L.flow,JSON.stringify(Object.entries(T).map(([t,x])=>[t,x.messages])));ok(`its MCAP, as the browser wrote it: ${Object.keys(T).length} topics, ${(fs.statSync(mf).size/1024).toFixed(0)} KB`);
   await shot('3-downloaded');
   // Replay: it disconnects, and the bar, the charts and the Control tab show the log
   await page.locator('#flogPageList').getByRole('button',{name:'Replay'}).click();await page.waitForFunction(()=>logReplayOn(),null,{timeout:10000});assert(!(await go(()=>!!DL.ws)));

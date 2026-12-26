@@ -10,7 +10,7 @@ try { new CompressionStream('deflate-raw'); } catch (e) {   // (Node before 21.2
   globalThis.CompressionStream = as(CompressionStream, zlib.createDeflateRaw); globalThis.DecompressionStream = as(DecompressionStream, zlib.createInflateRaw);
 }
 const src = f => fs.readFileSync(JS(f), 'utf8');
-for (const f of ['rt-program.js', 'flight-log.js']) Object.assign(globalThis, require(JS(f)));
+for (const f of ['rt-program.js', 'mcap.js', 'flight-log.js']) Object.assign(globalThis, require(JS(f)));
 globalThis.flSlicer = () => async () => {};
 const link = src('drone-link.js'), replay = src('log-replay.js');
 globalThis.eval(src('math.js').replace(/^'use strict';/, '').replace(/^const /gm, 'var ').replace(/^let /gm, 'var '));
@@ -73,6 +73,24 @@ z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None
 p=z.read('camera/00002_0.50s.png'); assert p[:8]==b'\\x89PNG\\r\\n\\x1a\\n'; i=p.index(b'IDAT'); n=int.from_bytes(p[i-4:i],'big'); raw=zlib.decompress(p[i+4:i+4+n]); assert len(raw)==81*60 and raw[1]==50
 assert zlib.crc32(p[i:i+4+n])==int.from_bytes(p[i+4+n:i+8+n],'big'); json.loads(z.read('log.json')); more=[n for n in z.namelist() if n.startswith('camera-2/')]; assert len(more)==12 and 'camera-2.csv' in z.namelist(), more; print(len(z.namelist()))`, zf]).toString().trim();
     CHECK(+py === files.length, `the zip opens elsewhere (Python): ${py} files, ${(zip.length / 1024).toFixed(0)} KB, its pictures are PNGs`);
+    // The same flight as an MCAP, read by the specification (tools/check_mcap.py checks every record, sum and index of it)
+    const mf = path.join(dir, 'flight.mcap'), read = topic => execFileSync('python3', ['-I', path.join(__dirname, 'check_mcap.py'), mf, ...(topic ? [topic] : [])], { maxBuffer: 1 << 28 }).toString().trim();
+    fs.writeFileSync(mf, files.find(f => f.name === 'flight.mcap').data);
+    const M = JSON.parse(read()), T = M.topics, n = t => T[t] && T[t].messages;
+    CHECK(n('/flight_controller') === 1200 && n('/flow_camera') === 400 && n('/rangefinder') === 120 && n('/power') === 24 && n('/camera') === 24 && n('/camera_2') === 12 && n('/camera_exposure') === 24 && n('/messages') === L.words.length && !T['/pi_program'] && M.about.flight.design === 'Test, "quoted"' && BigInt(M.start) >= BigInt(meta.began) * 1000000n,
+      `flight.mcap: ${Object.keys(T).length} topics, ${(fs.statSync(mf).size / 1024).toFixed(0)} KB: ${Object.entries(T).map(([t, x]) => t + ' ' + x.messages).join(', ')}`);
+    const rows = read('/flight_controller').split('\n').map(l => JSON.parse(l));
+    CHECK(rows.length === 1200 && rows.every(([t, m], i) => { const f = L.fc.v[i]; return Math.abs(t - L.fc.t[i]) < 1e-6 && m.step === f[0] && m.state === 'running' && m.sensors.gyro_y_rad_s === f[13] && m.sensors.baro_m === f[24] && m.outputs.front_left === f[32] && m.outputs.rear_right === f[35] && m.show.b === f[37] && Object.keys(m.outputs).length === 4; }), 'its flight controller: every row, to the bit, at its time and by name');
+    const kn = read('/knobs').split('\n').map(l => JSON.parse(l)), arm = kn.findIndex(k => k[1].arm === 1);
+    CHECK(kn[arm - 1][1].arm === 0 && kn[arm][0] - kn[arm - 1][0] < 0.06 && kn.length < 12 && Math.abs(kn[kn.length - 1][0] - 11.95) < 1e-6, `its knobs: ${kn.length} messages: a change with the value just before it, and the last`);
+    const pic = JSON.parse(read('/camera').split('\n')[1])[1]; CHECK(pic.format === 'png' && Buffer.compare(Buffer.from(pic.data, 'hex'), Buffer.from(files.find(f => f.name === 'camera/00002_0.50s.png').data)) === 0 && T['/camera'].schema === 'sensor_msgs/msg/CompressedImage' && T['/messages'].schema === 'rcl_interfaces/msg/Log' && T['/messages'].first.msg === 'Run' && T['/messages'].first.stamp.sec === meta.began / 1000 && T['/power'].first.motors_pack.amps === Math.fround(3.2), 'its pictures are the zip\'s, its messages ROS 2\'s log lines, its packs by name');
+    // A long one: several chunks, a topic that starts late, one that never speaks; and an empty one
+    const Inner = rosType('test_msgs/Inner', [['uint8', 'k'], ['string', 's']]), W2 = mcapWriter('test'), a = W2.topic('/a', rosType('test_msgs/A', [[Inner, 'one'], ['float32', 'x'], [Inner, 'two'], ['uint8[]', 'raw'], ['int32', 'y']])), late = W2.topic('/late', rosType('test_msgs/Late', [['uint32', 'x']])); W2.topic('/never', Inner);
+    for (let i = 0; i < 9000; i++) { W2.message(a, BigInt(i) * 1000n, [[i & 255, 'ä'.repeat(120 + i % 5)], i, [7, ''], Uint8Array.of(1, 2, 3).subarray(0, i & 3), -i]); if (i > 8000 && i % 100 === 0) W2.message(late, BigInt(i) * 1000n, [4e9 + i]); }
+    fs.writeFileSync(mf, mcapJoin(await W2.end())); const M2 = JSON.parse(read());
+    CHECK(M2.chunks === 3 && M2.topics['/a'].messages === 9000 && JSON.stringify(M2.topics['/a'].last) === JSON.stringify({ one: { k: 8999 & 255, s: 'ä'.repeat(124) }, x: 8999, two: { k: 7, s: '' }, raw: '010203', y: -8999 }) && M2.topics['/late'].messages === 9 && M2.topics['/late'].first.x === 4000008100 && !M2.topics['/never'], `a longer one: ${(fs.statSync(mf).size / 1048576).toFixed(1)} MB in ${M2.chunks} chunks`);
+    fs.writeFileSync(mf, mcapJoin(await mcapWriter().end())); CHECK(!Object.keys(JSON.parse(read()).topics).length, 'an empty one');
+    const broken = mcapJoin(await W2.end()); broken[broken.length >> 1] ^= 1; fs.writeFileSync(mf, broken); let bad = ''; try { execFileSync('python3', ['-I', path.join(__dirname, 'check_mcap.py'), mf], { stdio: 'pipe' }); } catch (e) { bad = e.stderr.toString().trim().split('\n').pop(); } CHECK(/sum is wrong/.test(bad), 'one bit turned: ' + bad);
   } finally { fs.rmSync(dir, { recursive: true }); }
   const back = await flOpenFile(zip); CHECK(Buffer.compare(Buffer.from(back.bytes), Buffer.from(bytes)) === 0 && back.meta.began === meta.began && back.meta.program.files.tick === snap.files.tick && back.meta.design.name === meta.design.name, 'opened again: the same log, its program and design');
   let why = ''; try { await flOpenFile(new Uint8Array(await new Blob(await flZip([{ name: 'x.txt', data: new Uint8Array(3) }])).arrayBuffer())); } catch (e) { why = e.message; } CHECK(/not a flight log/.test(why), 'another zip: ' + why);
@@ -85,11 +103,15 @@ assert zlib.crc32(p[i:i+4+n])==int.from_bytes(p[i+4+n:i+8+n],'big'); json.loads(
   const ev = logInputs(L, C.panel);
   CHECK(ev[0][2] === 'knobs' && ev[0][3].throttle === 0 && ev[1][2] === 'run' && ev.filter(e => e[2] === 'knobs' && e[3].go).length === 1 && ev.some(e => e[2] === 'knobs' && e[3].arm === 1 && Math.abs(e[0] * 0.0005 - 2.05) < 0.06) && ev.every((e, i) => !i || e[0] >= ev[i - 1][0]), `its inputs: ${ev.map(e => e[2] + '@' + (e[0] * 0.0005).toFixed(2)).join(' ')}`);
 
+  const names = rosNames(['Ön sol', 'Front left', 'front-left', 'gyroX_rad_s', '2nd pack', '', '__']).join(' '); CHECK(names === 'on_sol front_left front_left_2 gyro_x_rad_s n2nd_pack n n_2', 'names ROS 2 takes: ' + names);
+
   if (process.argv[2]) {
     const R = await flParse(new Uint8Array(fs.readFileSync(path.join(process.argv[2], 'flight_log.bin'))));
     CHECK(R.odd === 0 && R.fc.v.length > 300 && R.pi.v.length > 50 && R.knobs.v.length > 100 && R.flow.v.length === 5 && R.mount, `a log from a real dfb_pi reads: ${R.fc.v.length} rows, ${R.seconds.toFixed(1)} s, ${R.odd} odd`);
     CHECK(R.fc.v.every(f => Number.isInteger(f[0]) && f[9] >= 0 && 32 + f[9] + f[10] <= f.length), 'its rows make sense');
-    CHECK((await flFiles(R, {}, null)).some(f => f.name === 'pi-program.csv'), 'its tables, without its program');
+    const made = await flFiles(R, {}, null), rf = path.join(process.argv[2], 'flight_log.mcap'); CHECK(made.some(f => f.name === 'pi-program.csv'), 'its tables, without its program');
+    fs.writeFileSync(rf, made.find(f => f.name === 'flight.mcap').data); const RM = JSON.parse(execFileSync('python3', ['-I', path.join(__dirname, 'check_mcap.py'), rf]).toString()).topics;
+    CHECK(RM['/flight_controller'].messages === R.fc.v.length && RM['/pi_program'].messages === R.pi.v.length && RM['/flow_camera'].messages === 5, `its MCAP: ${Object.entries(RM).map(([t, x]) => t + ' ' + x.messages).join(', ')}`);
   }
   console.log(fails ? `${fails} FAILED` : 'flight log in LiftLab: ok'); process.exit(fails ? 1 : 0);
 })();

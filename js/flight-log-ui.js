@@ -234,7 +234,7 @@ function flogRender() {
     $i('flogClear').hidden = !st.logs.some(l => !l.live); $i('flogClear').disabled = !!B;
   }
   flogList($i('flogPageList'), FLOG.pages.map(E => ({ key: 'p' + E.n, title: E.name, sub: E.saving || `${E.meta.design?.name ? E.meta.design.name + ' · ' : ''}${flogSize(E.L.bytes.length)}${E.L.pics.length ? ` · ${E.L.pics.length} pictures` : ''}${E.saved ? ' · saved' : ''}`,
-    acts: [['Replay', on ? 'In the simulator: it disconnects from the drone first' : 'In the simulator', () => flogPlay(E), ''], ['Save', E.saved ? `Saved as ${E.saved}: save it again` : 'To your disk, as a zip (the CSVs, the pictures, the program that flew)', () => flogSave(E), E.saving ? 'It is being saved' : ''],
+    acts: [['Replay', on ? 'In the simulator: it disconnects from the drone first' : 'In the simulator', () => flogPlay(E), ''], ['Save', E.saved ? `Saved as ${E.saved}: save it again` : 'To your disk, as a zip: an MCAP for Foxglove and PlotJuggler, CSVs, the pictures, the program that flew', () => flogSave(E), E.saving ? 'It is being saved' : ''],
       ['×', 'Take it off this page', () => { if (logReplay.E === E) logReplayClose(); FLOG.pages = FLOG.pages.filter(x => x !== E); flogRender(); }, '']] })), 'None');
   const say = $i('flogSay'); setText(say, FLOG.say); say.classList.toggle('flog-bad', FLOG.bad);
 }

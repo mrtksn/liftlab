@@ -198,7 +198,7 @@ input[type=range]:hover::-webkit-slider-runnable-track{background:var(--ink-2)}
 /* ───────── What floats: .ui-pop (a menu), .ui-float (over the 3D view), .ui-dialog ───────── */
 .ui-pop{background:var(--panel);color:var(--ink);border:1px solid var(--ink);border-radius:var(--radius-card);box-shadow:var(--shadow-pop);font-family:var(--f-body)}
 .ui-float{background:var(--glass);color:var(--ink);border:1px solid var(--line-strong);border-radius:var(--radius-card);box-shadow:var(--shadow-pop)}
-.ui-dialog{border:1px solid var(--ink);border-radius:var(--radius-dialog);background:var(--panel);color:var(--ink);box-shadow:var(--shadow-pop);padding:var(--space-20)}
+.ui-dialog{border:1px solid var(--ink);border-radius:var(--radius-dialog);background:var(--panel);color:var(--ink);box-shadow:var(--shadow-pop);--dialog-pad:var(--space-20);padding:var(--dialog-pad)}
 .ui-dialog::backdrop{background:var(--backdrop)}
 .ui-dialog :is(h2,.ui-dialog-title){margin:0 0 var(--space-8);font-size:var(--text-xl);font-weight:var(--weight-strong);letter-spacing:var(--tracking-heading)}
 .ui-dialog .dialog-toolbar h2{margin:0}

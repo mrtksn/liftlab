@@ -26,9 +26,19 @@ const assert = require('node:assert'), { serve, launch, flying } = require('./br
     await fill('#tlib-model', code.replace('params.nothing', '').replace('return { torque: kt * amps,', 'return { torque: kt * amps * params.nope,')); assert.match((await bad()).join(), /model: line \d+: .*nope/, 'A mistake in its code is not said');
     assert(await page.locator('#typeSave').isDisabled(), 'It can be saved with a mistake in it');
     await fill('#tlib-model', code.replace('return { torque: kt * amps,', 'return { torque: kt * amps * (1 - params.slip),')); assert.deepStrictEqual(await bad(), []);
+    // While it is typed: the mistake is said within a moment, no saving, the cursor stays; mended, it is gone
+    const typed = () => page.evaluate(() => { const a = document.activeElement, b = document.getElementById('typeIssues').getBoundingClientRect(), d = document.getElementById('typeLibDlg').getBoundingClientRect(); return [a.id, a.selectionStart, document.getElementById('typeSave').disabled, b.height > 0 && b.top >= d.top && b.bottom <= d.bottom]; });
+    const at = await page.locator('#tlib-model').evaluate(x => { const n = x.value.indexOf('return'); x.focus(); x.setSelectionRange(n, n); x.scrollIntoView({ block: 'end' }); return n; });
+    await page.keyboard.type('oops '); await page.waitForFunction(() => document.querySelector('#typeIssues .dissue')); assert.match((await bad()).join(), /model: line \d+: .*oops/); assert.deepStrictEqual(await typed(), ['tlib-model', at + 5, true, true], 'A mistake while typing');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Backspace'); await page.waitForFunction(() => document.getElementById('typeIssues').hidden); assert.deepStrictEqual(await typed(), ['tlib-model', at, false, false], 'Mended while typing');
     await page.click('#tlib-m-add'); await fill('#tlib-m-m1', 'Big one'); await fill('#tlib-m-m1-torque', 0.5); await fill('#tlib-m-m1-size', '60, 30, 30');
     await page.selectOption('#tlib-m-also', 'slip'); await fill('#tlib-m-m1-slip', 0.1); await fill('#tlib-chip-l298n-only', 'brakes no'); assert.deepStrictEqual(await bad(), []);
-    await page.click('#typeSave'); assert(await page.locator('[data-type="motors:winch"]').isVisible()); await page.click('#tlibClose');
+    // The JSON edited, Save pressed straight from it: broken, it is said and not saved; right, the edit is in what is saved
+    await page.click('#typeLibDlg summary:has-text("Definition (JSON)")'); const J = await page.inputValue('#tlib-json');
+    await page.fill('#tlib-json', J.slice(0, 40)); await page.click('#typeSave', { force: true }); await page.waitForFunction(() => /^JSON: /.test((document.querySelector('#typeIssues .dissue') || {}).textContent)); assert(!await page.evaluate(() => TYPES.motors.winch));
+    await page.fill('#tlib-json', JSON.stringify({ ...JSON.parse(J), note: 'Winds a rope' })); await page.locator('#tlib-json').blur(); assert.deepStrictEqual(await bad(), []);
+    await page.fill('#tlib-json', JSON.stringify({ ...JSON.parse(J), note: 'Winds a long rope' }));
+    await page.click('#typeSave'); assert(await page.locator('[data-type="motors:winch"]').isVisible()); await page.click('#tlibClose'); assert.strictEqual(await page.evaluate(() => TYPES.motors.winch.note), 'Winds a long rope');
     assert.deepStrictEqual(await page.evaluate(() => { const T = motorType('winch'), m = T.presets.choices.m1; return [T.params.slip, m.label, m.values.torque, m.values.slip, m.body.size, T.drivers.l298n.only.brakes]; }), [0.25, 'Big one', 0.5, 0.1, [0.06, 0.03, 0.03], false]);
     // + Add puts it on the airframe, its card open there
     await page.evaluate(() => { archOpen(); typeLibraryOpen({ add: true }); }); await page.click('[data-tlib-tab="motors"]'); await page.click('[data-tlib-add="winch"]');

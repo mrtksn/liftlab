@@ -4,8 +4,9 @@
 // log-replay.js flies them again, tools/test_flight_log.js checks this with Node.
 //
 // The zip: each kind of data as a table (CSV, times in seconds from the log's start), the messages as text, the camera's
-// pictures, the program that flew (the FC lab opens it), and flight.liftlog, the records as they came: opening the zip
-// reads that and log.json, so nothing is lost or rounded on the way.
+// pictures, all of that once more as one MCAP for robot tools (js/mcap.js writes it), the program that flew (the FC lab
+// opens it), and flight.liftlog, the records as they came: opening the zip reads that and log.json, so nothing is lost or
+// rounded on the way. The Pi keeps the records: they take a fraction of an MCAP's room in its memory.
 
 const FLR = { TEL: 0x8B, LOG: 0x8C, EVENT: 0x81, REPORT: 0x82, TEXT: 0, PI_TEL: 0xA4, PI_LOG: 0xA5, PI_WHY: 0xA6, KNOBS: 0xB2, FLOW: 0xB3, RANGE: 0xB4, PIC: 0xB5, CTL: 0xB6, SET: 0xB7, MOUNT: 0xB8, PIC_CAM: 0xB9 };
 const FL_T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, LOOP: 4, STEPS: 5, DROP: 6, SEQ: 7, PROG: 8, NOUT: 9, NSHOW: 10, S: 11, SN: 21 };   // (rt_core.h's telemetry)
@@ -107,17 +108,59 @@ async function flCsv(head, n, row, slice) {
   const enc = new TextEncoder(), parts = [enc.encode(head.map(flCell).join(',') + '\n')]; let s = '';
   for (let i = 0; i < n; i++) { const r = row(i); if (r) s += r.join(',') + '\n'; if (s.length > 1 << 16) { parts.push(enc.encode(s)); s = ''; await slice(); } }
   if (s) parts.push(enc.encode(s));
-  return flJoin(parts);
+  return mcapJoin(parts);
 }
-function flJoin(parts) { const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; }
-function flTelTable(T, show, outs, outNames, sNames, slice) {
-  const nOut = Math.max(0, ...new Set(T.v.map(f => f[FL_T.NOUT] | 0))), nShow = Math.max(0, ...new Set(T.v.map(f => f[FL_T.NSHOW] | 0)));
-  const head = ['time_s', 'step', 'state', 'program', 'loop_us', 'knobs_heard', ...sNames, ...flNames(outNames, nOut, outs), ...flNames(show, nShow, 'show')];
+// What a runtime's telemetry has names for: its outputs (or what the Pi sets) and what its program shows
+const flTelNames = (T, show, outs, outNames) => ({ outs: flNames(outNames, Math.max(0, ...new Set(T.v.map(f => f[FL_T.NOUT] | 0))), outs), shows: flNames(show, Math.max(0, ...new Set(T.v.map(f => f[FL_T.NSHOW] | 0))), 'show') });
+function flTelTable(T, N, sNames, slice) {
+  const nOut = N.outs.length, head = ['time_s', 'step', 'state', 'program', 'loop_us', 'knobs_heard', ...sNames, ...N.outs, ...N.shows];
   return flCsv(head, T.v.length, i => {
     const f = T.v[i], o = f[FL_T.NOUT] | 0, s = f[FL_T.NSHOW] | 0, base = FL_T.S + FL_T.SN, pad = new Array(nOut - o).fill('');
     return [T.t[i].toFixed(4), flNum(f[FL_T.STEP]), flFlags(f[FL_T.FLAGS]), flNum(f[FL_T.PROG]), flNum(f[FL_T.LOOP]), flNum(f[FL_T.SEQ]), ...sNames.length ? Array.from(f.subarray(FL_T.S, base), flNum) : [],
       ...Array.from(f.subarray(base, base + o), flNum), ...pad, ...Array.from(f.subarray(base + o, base + o + s), flNum)];
   }, slice);
+}
+
+/* ── the same as an MCAP ── */
+// (ROS 2's own messages for a line said and a picture: viewers have panels for them)
+const FL_STAMP = rosType('builtin_interfaces/Time', [['int32', 'sec'], ['uint32', 'nanosec']]);
+const FL_LINE = rosType('rcl_interfaces/Log', [...['DEBUG=10', 'INFO=20', 'WARN=30', 'ERROR=40', 'FATAL=50'].map(c => ['uint8', c]), [FL_STAMP, 'stamp'], ['uint8', 'level'], ['string', 'name'], ['string', 'msg'], ['string', 'file'], ['string', 'function'], ['uint32', 'line']]);
+const FL_PICTURE = rosType('sensor_msgs/CompressedImage', [[rosType('std_msgs/Header', [[FL_STAMP, 'stamp'], ['string', 'frame_id']]), 'header'], ['string', 'format'], ['uint8[]', 'data']]);
+const flFloats = (name, names) => rosType('liftlab_msgs/' + name, rosNames(names).map(n => ['float32', n]));
+// N: the telemetry's names { fc, pi }; cams: [{ name, pics, pngs }]
+async function flMcap(L, meta, P, N, cams, words, slice) {
+  const M = mcapWriter(), began = BigInt(Math.round(meta.began || 0)) * 1000000n, ns = t => began + BigInt(Math.round(t * 1e9)), tracks = [];
+  const stamp = t => { const x = ns(t); return [Number(x / 1000000000n), Number(x % 1000000000n)]; };
+  // A topic: when its messages came, and each one's fields (null: nothing new). Those that came out of order are put in order.
+  const track = (topic, type, t, say) => {
+    if (!t.length) return; const at = t.map((_, i) => i); if (t.some((x, i) => i && x < t[i - 1])) at.sort((a, b) => t[a] - t[b] || a - b);
+    tracks.push({ t: at.map(i => t[i]), say: k => say(at[k], at[k - 1], at[k + 1]), k: 0, on: M.topic(topic, type) });
+  };
+  const runtime = (topic, name, T, names, outs, sNames) => {
+    const S = FL_T.S + FL_T.SN, groups = [['sensors', 'Sensors', sNames, () => FL_T.S, () => FL_T.SN], [outs, outs === 'set' ? 'Set' : 'Outputs', names.outs, () => S, f => f[FL_T.NOUT] | 0], ['show', name + 'Show', names.shows, f => S + (f[FL_T.NOUT] | 0), f => f[FL_T.NSHOW] | 0]].filter(g => g[2].length);
+    track(topic, rosType('liftlab_msgs/' + name, [['string', 'state'], ...['step', 'program', 'loop_us', 'knobs_heard'].map(n => ['float32', n]), ...groups.map(([key, type, list]) => [flFloats(type, list), key])]), T.t, i => {
+      const f = T.v[i]; return [flFlags(f[FL_T.FLAGS]), f[FL_T.STEP], f[FL_T.PROG], f[FL_T.LOOP], f[FL_T.SEQ], ...groups.map(([, , , from, n]) => f.subarray(from(f), from(f) + n(f)))];
+    });
+  };
+  runtime('/flight_controller', 'FlightController', L.fc, N.fc, 'outputs', FL_S); runtime('/pi_program', 'PiProgram', L.pi, N.pi, 'set', []);
+  {   // (each change of a knob, with the values just before it, and the last: a plot then steps, it doesn't slope)
+    const V = L.knobs.v, same = (a, b) => a && b && a.length === b.length && a.every((x, k) => x === b[k]);
+    track('/knobs', flFloats('Knobs', flNames(P && P.knobs.map(k => k.name), Math.max(0, ...new Set(V.map(r => r.length))), 'knob')), L.knobs.t, (i, before, after) => same(V[before], V[i]) && same(V[i], V[after]) ? null : V[i]);
+  }
+  track('/flow_camera', flFloats('FlowCamera', FL_FLOW), L.flow.t, i => L.flow.v[i]); track('/rangefinder', flFloats('Rangefinder', ['range_m', 'took_s']), L.range.t, i => L.range.v[i]);
+  const power = L.power.v.map(flPower), packs = [...new Map(power.flat().map(p => [p.ch, p.name]))].sort((a, b) => a[0] - b[0]), pack = flFloats('Pack', ['volts', 'amps', 'mah']);
+  if (packs.length) track('/power', rosType('liftlab_msgs/Power', rosNames(packs.map(p => p[1])).map(n => [pack, n])), L.power.t, i => packs.map(([ch]) => { const p = power[i].find(x => x.ch === ch); return p ? [p.volts, p.amps, p.mah] : []; }));
+  track('/messages', FL_LINE, words.map(w => w[0]), i => [stamp(words[i][0]), 20, words[i][1], words[i][2], '', '', 0]);
+  for (const { name, pics, pngs } of cams) {
+    const t = pics.map(p => p.t); track('/' + name, FL_PICTURE, t, i => [[stamp(t[i]), name], 'png', pngs[i]]);
+    track(`/${name}_exposure`, flFloats('Exposure', ['camera_frame', 'exposure_ms', 'gain', 'brightened']), t, i => [pics[i].frame, pics[i].exposure, pics[i].gain, pics[i].level]);
+  }
+  M.about('flight', { design: (meta.design && meta.design.name) || '', began: meta.began ? new Date(meta.began).toISOString() : '', seconds: +L.seconds.toFixed(3) });
+  for (let n = 0; ; n++) {   // (all topics together, by time)
+    let T = null; for (const x of tracks) if (x.k < x.t.length && (!T || x.t[x.k] < T.t[T.k])) T = x;
+    if (!T) break; const values = T.say(T.k); if (values) M.message(T.on, ns(T.t[T.k]), values); T.k++; if (!(n & 31)) await slice();
+  }
+  return mcapJoin(await M.end(slice));
 }
 const FL_README = `A flight log from LiftLab (${(typeof LL_DEFAULTS !== 'undefined' ? LL_DEFAULTS : require('./defaults-data.js')).site.url}): what the drone's Raspberry Pi heard and sent while it flew.
 LiftLab opens this zip again (Flight, Flight log, Open a log) and plays it in the simulator.
@@ -132,6 +175,7 @@ flow-camera.csv        the downward camera's optical flow, each reading
 rangefinder.csv        the Pi's rangefinder, each reading (-1: nothing in reach)
 power.csv              the power monitor, for each pack
 messages.txt           what the programs and the flight controller said, and the commands they got
+flight.mcap            all of the above and the pictures in one file, for robot tools: Foxglove, Lichtblick, PlotJuggler
 camera/                the downward camera's view, shrunk and grey; camera.csv has each picture's time and exposure
 camera-1/ ...          the same of the drone's other cameras, each by its number on the Pi
 program.json           the program that flew (the FC lab opens it)
@@ -140,15 +184,16 @@ flight.liftlog         the log as the Pi wrote it (what LiftLab reads back)
 `;
 // The zip's files. meta: { began (ms), id, first, design, program } (log.json); C: the program compiled, or null.
 async function flFiles(L, meta, C, said = () => {}) {
-  const slice = flSlicer(), P = C && C.panel, D = meta.design || {}, files = [], add = (name, data, store) => files.push({ name, data: typeof data === 'string' ? new TextEncoder().encode(data) : data, store });
+  const slice = flSlicer(), P = C && C.panel, D = meta.design || {}, files = [], cams = [], add = (name, data, store) => files.push({ name, data: typeof data === 'string' ? new TextEncoder().encode(data) : data, store });
   add('README.txt', FL_README);
   const { program, ...about } = meta;
   add('log.json', JSON.stringify({ format: 'liftlab-flight-log', v: 1, ...about, began: meta.began ? new Date(meta.began).toISOString() : undefined, seconds: +L.seconds.toFixed(3),
     records: { flightController: L.fc.v.length, piProgram: L.pi.v.length, knobs: L.knobs.v.length, flowCamera: L.flow.v.length, rangefinder: L.range.v.length, power: L.power.v.length, pictures: L.pics.length, messages: L.words.length } }, null, 1) + '\n');
   if (program) add('program.json', JSON.stringify(program, null, 1) + '\n');
   said('the tables');
-  if (L.fc.v.length) add('flight-controller.csv', await flTelTable(L.fc, P && P.show, 'output', (D.channels || []).map(c => c.name), FL_S, slice));
-  if (L.pi.v.length) add('pi-program.csv', await flTelTable(L.pi, P && P.pi && P.pi.show, 'set', P ? P.knobs.filter(k => k.kind === 'pi').map(k => 'set ' + k.name) : null, [], slice));
+  const N = { fc: flTelNames(L.fc, P && P.show, 'output', (D.channels || []).map(c => c.name)), pi: flTelNames(L.pi, P && P.pi && P.pi.show, 'set', P ? P.knobs.filter(k => k.kind === 'pi').map(k => k.name) : null) };
+  if (L.fc.v.length) add('flight-controller.csv', await flTelTable(L.fc, N.fc, FL_S, slice));
+  if (L.pi.v.length) add('pi-program.csv', await flTelTable(L.pi, { ...N.pi, outs: N.pi.outs.map((n, i) => n === 'set' + (i + 1) ? n : 'set ' + n) }, [], slice));
   if (L.knobs.v.length) {
     const n = Math.max(...new Set(L.knobs.v.map(r => r.length))); let was = null;
     add('knobs.csv', await flCsv(['time_s', ...flNames(P && P.knobs.map(k => k.name), n, 'knob')], L.knobs.v.length, i => {
@@ -163,17 +208,17 @@ async function flFiles(L, meta, C, said = () => {}) {
   }
   const words = flWords(L, C); if (words.length) add('messages.txt', words.map(([t, who, s]) => `${t.toFixed(3).padStart(9)}  ${who.padEnd(10)}  ${s}`).join('\n') + '\n');
   for (const [folder, pics] of [['camera', L.pics], ...[...new Set(L.more.map(p => p.cam))].sort((a, b) => a - b).map(n => ['camera-' + n, L.more.filter(p => p.cam === n)])]) {
-    if (!pics.length) continue; const names = pics.map((p, i) => `${folder}/${String(i + 1).padStart(5, '0')}_${p.t.toFixed(2)}s.png`);
-    for (let i = 0; i < names.length; i++) { add(names[i], await flPng(flPic(L, pics[i]), pics[i].w, pics[i].h), true); if (!(i & 15)) { said(`picture ${i + 1} of ${names.length}`); await slice(); } }
+    if (!pics.length) continue; const names = pics.map((p, i) => `${folder}/${String(i + 1).padStart(5, '0')}_${p.t.toFixed(2)}s.png`), pngs = []; cams.push({ name: folder.replace('-', '_'), pics, pngs });
+    for (let i = 0; i < names.length; i++) { add(names[i], pngs[i] = await flPng(flPic(L, pics[i]), pics[i].w, pics[i].h), true); if (!(i & 15)) { said(`picture ${i + 1} of ${names.length}`); await slice(); } }
     add(folder + '.csv', await flCsv(['time_s', 'file', 'camera_frame', 'exposure_ms', 'gain', 'brightened'], names.length, i => { const p = pics[i]; return [p.t.toFixed(4), names[i], p.frame, flNum(p.exposure), flNum(p.gain), flNum(p.level)]; }, slice));
   }
+  said('the MCAP'); add('flight.mcap', await flMcap(L, meta, P, N, cams, words, slice));
   add('flight.liftlog', L.bytes);
   return files;
 }
 
 /* ── zip, PNG: the browser's own deflate ── */
-const FL_CRC = (() => { const T = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ c >>> 1 : c >>> 1; T[i] = c >>> 0; } return T; })();
-async function flCrc(b, slice) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length;) { const e = Math.min(b.length, i + 262144); for (; i < e; i++) c = FL_CRC[(c ^ b[i]) & 255] ^ c >>> 8; if (slice) await slice(); } return (c ^ 0xFFFFFFFF) >>> 0; }
+const flCrc = (b, slice) => mcCrc([b], slice);
 async function flStream(b, S) { return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(S)).arrayBuffer()); }
 const flDeflate = (b, how = 'deflate-raw') => flStream(b, new CompressionStream(how));
 const flInflate = b => flStream(b, new DecompressionStream('deflate-raw'));
@@ -181,7 +226,7 @@ async function flPng(grey, w, h) {
   const raw = new Uint8Array((w + 1) * h); for (let y = 0; y < h; y++) raw.set(grey.subarray(y * w, y * w + w), y * (w + 1) + 1);
   const chunk = async (type, d) => { const b = new Uint8Array(12 + d.length), dv = new DataView(b.buffer); dv.setUint32(0, d.length); for (let i = 0; i < 4; i++) b[4 + i] = type.charCodeAt(i); b.set(d, 8); dv.setUint32(8 + d.length, await flCrc(b.subarray(4, 8 + d.length))); return b; };
   const head = new Uint8Array(13), dv = new DataView(head.buffer); dv.setUint32(0, w); dv.setUint32(4, h); head[8] = 8;   // (8 bits, grey)
-  return flJoin([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), await chunk('IHDR', head), await chunk('IDAT', await flDeflate(raw, 'deflate')), await chunk('IEND', new Uint8Array(0))]);
+  return mcapJoin([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), await chunk('IHDR', head), await chunk('IDAT', await flDeflate(raw, 'deflate')), await chunk('IEND', new Uint8Array(0))]);
 }
 // files: [{ name, data, store }] → the zip's parts (for a Blob)
 async function flZip(files, when = new Date()) {
@@ -196,7 +241,7 @@ async function flZip(files, when = new Date()) {
     };
     dir.push(head(true)); const h = head(false); parts.push(h, data); at += h.length + data.length; await slice();
   }
-  const d = flJoin(dir), e = new Uint8Array(22), dv = new DataView(e.buffer);
+  const d = mcapJoin(dir), e = new Uint8Array(22), dv = new DataView(e.buffer);
   dv.setUint32(0, 0x06054B50, true); dv.setUint16(8, files.length, true); dv.setUint16(10, files.length, true); dv.setUint32(12, d.length, true); dv.setUint32(16, at, true);
   parts.push(d, e); return parts;
 }

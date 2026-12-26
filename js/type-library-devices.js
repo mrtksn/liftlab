@@ -99,7 +99,7 @@ function typeModels(t, word) {
 }
 // Code, and under it the names it has to work with
 function tCode(id, label, code, set, ...names) {
-  const a = UI.textarea({ class: 'code', id, rows: clamp(String(code || '').split('\n').length + 1, 6, 20), spellcheck: 'false', 'aria-label': label }); a.value = code || ''; a.addEventListener('change', () => typeSet(() => set(a.value)));
+  const a = UI.textarea({ class: 'code', id, rows: clamp(String(code || '').split('\n').length + 1, 6, 20), spellcheck: 'false', 'aria-label': label }); a.value = code || ''; typeCode(a, () => set(a.value));
   return [a, ...names.map(n => el('p', { class: 'hint mono', text: n }))];
 }
 const typeParamNames = t => Object.keys(t.params || {}).filter(k => !Array.isArray(t.params[k])).join(', ');

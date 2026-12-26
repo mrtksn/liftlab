@@ -140,6 +140,19 @@ function typeRedrawNow() {
   at().forEach((n, i) => { const w = n.id ? was.find(w => w[0] === n.id) : was[i]; if (w) { n.style.height = w[3]; n.scrollLeft = w[1]; n.scrollTop = w[2]; } });
   const a = document.activeElement; if (TLIB.tabbed && a.matches('input') && d.contains(a)) a.select(); TLIB.tabbed = false;   // (Tab selects what a field has)
 }
+// What is wrong with the draft (or the one given), said under the title, where it stays in view; there is no saving until it is right.
+const typeWrong = t => typeErrors(TLIB_KINDS[TLIB.k], { ...t }).concat(TLIB.isNew && typeTaken(t.id) ? ['id: ' + t.id + ' is taken'] : []);
+function typeSay(errs, box = $('#typeIssues'), save = $('#typeSave')) {
+  box.replaceChildren(...errs.map(m => el('p', { class: 'dissue ui-notice bad', text: m }))); box.hidden = !errs.length; save.disabled = !!errs.length;
+}
+// While a box is typed in: check() a moment after the last key. The form isn't drawn again, so the cursor and Undo stay.
+function typeTyped(a, check) { a.addEventListener('input', () => { clearTimeout(TLIB.typing); TLIB.typing = setTimeout(() => { if (a.isConnected) typeSay(check()); }, 300); }); }
+// A box of code; keep() puts it in the draft
+function typeCode(a, keep) {
+  a.addEventListener('change', () => typeSet(keep));
+  typeTyped(a, () => { keep(); TLIB.json = JSON.stringify(TLIB.draft, null, 1); TLIB.jsonErr = ''; $('#tlib-json').value = TLIB.json; return typeWrong(TLIB.draft); });
+  return a;
+}
 // Inputs: a number shown times k (g for kg, mm for m), a text, a list of whole numbers ("2, 4, 12-15").
 function tNum(id, label, get, set, k = 1, u = '', step = 'any') {
   const i = UI.input({ type: 'number', id, step, value: String(+((get() ?? 0) * k).toFixed(6)) });
@@ -164,8 +177,8 @@ function tCheck(id, label, get, set) {
 }
 function typeEditorView() {
   const k = TLIB.k, t = TLIB.draft, what = TLIB_KINDS[k];
-  const errs = TLIB.jsonErr ? [TLIB.jsonErr] : typeErrors(what, { ...t }).concat(TLIB.isNew && typeTaken(t.id) ? ['id: ' + t.id + ' is taken'] : []);
-  const save = UI.button({ class: 'btn primary', id: 'typeSave', disabled: errs.length ? 'disabled' : null, onclick: () => {
+  const issues = el('div', { class: 'dissues', id: 'typeIssues', role: 'status' }), save = UI.button({ class: 'btn primary', id: 'typeSave', onclick: () => {
+    if (TLIB.jsonErr) return;   // (pressed straight from a JSON box that doesn't read: the form drawn next says so)
     const r = typeLibrarySave(k, t); if (!r.ok) { TLIB.jsonErr = r.errors.join(' '); typeLibraryRender(); return; }
     const from = TLIB.from; if (from && TLIB.isNew) from(t);   // (a part's own settings made this copy: the part takes it)
     TLIB.fresh = k + ':' + t.id; TLIB.tab = k; TLIB.q = ''; TLIB.draft = null; typeLibraryApplied();   // (no search hiding it)
@@ -175,14 +188,16 @@ function typeEditorView() {
   const common = [tText('tlib-label', 'Name', () => t.label, v => { t.label = v; if (TLIB.isNew) t.id = typeFreeId(v || 'type'); })];
   const form = { sensor: sensorTypeForm, board: boardTypeForm, motor: motorTypeForm, latch: latchTypeForm, power: powerTypeForm, radio: radioTypeForm }[what](t, common, size);
   const json = UI.textarea({ class: 'code', id: 'tlib-json', rows: 16, spellcheck: 'false', 'aria-label': 'The definition as JSON' }); json.value = TLIB.json;
+  const read = () => { const d = JSON.parse(json.value); if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('not an object'); if (!TLIB.isNew) d.id = t.id; return d; };
   json.addEventListener('change', () => {
-    try { const d = JSON.parse(json.value); if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('not an object'); if (!TLIB.isNew) d.id = t.id; TLIB.draft = d; TLIB.json = json.value; TLIB.jsonErr = ''; }
-    catch (e) { TLIB.json = json.value; TLIB.jsonErr = 'JSON: ' + e.message; }
+    // (into the same draft: a button pressed straight from here, Save among them, works on it before the form is drawn again)
+    try { const d = read(); for (const key of Object.keys(t)) delete t[key]; Object.assign(t, d); TLIB.json = json.value; TLIB.jsonErr = ''; } catch (e) { TLIB.json = json.value; TLIB.jsonErr = 'JSON: ' + e.message; }
     typeRedraw();
   });
-  return [el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'typeLibTitle', text: TLIB.base ? TLIB.base + ': your own copy' : (TLIB.isNew ? 'New ' : 'Edit ') + (t.kind === 'monitor' ? 'power monitor' : t.kind === 'converter' ? 'converter' : TLIB_NEW[k][0]) + ' type' }),
-      el('div', { class: 'hrow' }, UI.button({ class: 'btn', id: 'typeCancel', onclick: () => { TLIB.draft = null; if (TLIB.from) $('#typeLibDlg').close(); else typeLibraryRender(); } }, 'Cancel'), save)),
-    errs.length ? el('div', { class: 'dissues', role: 'status' }, ...errs.map(m => el('p', { class: 'dissue ui-notice bad', text: m }))) : null,
+  typeTyped(json, () => { try { return typeWrong(read()); } catch (e) { return ['JSON: ' + e.message]; } });
+  typeSay(TLIB.jsonErr ? [TLIB.jsonErr] : typeWrong(t), issues, save);
+  return [el('div', { class: 'tlib-head' }, el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'typeLibTitle', text: TLIB.base ? TLIB.base + ': your own copy' : (TLIB.isNew ? 'New ' : 'Edit ') + (t.kind === 'monitor' ? 'power monitor' : t.kind === 'converter' ? 'converter' : TLIB_NEW[k][0]) + ' type' }),
+      el('div', { class: 'hrow' }, UI.button({ class: 'btn', id: 'typeCancel', onclick: () => { TLIB.draft = null; if (TLIB.from) $('#typeLibDlg').close(); else typeLibraryRender(); } }, 'Cancel'), save)), issues),
     el('p', { class: 'hint', text: 'id ' + t.id + (TLIB.base ? ' · the built-in ' + TLIB.base + ' stays as it is' : TLIB.isNew ? '' : ' · parts using it follow your changes; their own values stay') }),
     ...form.filter(Boolean),
     UI.details({ title: 'Definition (JSON)', class: 'fold', open: !!TLIB.jsonOpen, onToggle: o => { TLIB.jsonOpen = o; } }, json,
@@ -244,7 +259,7 @@ function sensorModelForm(t) {
       el('p', { class: 'hint', text: 'On the flight controller, a program reads them as s.dev.<part name>.<output> (null until it has a reading).' }));
   }
   const code = UI.textarea({ class: 'code', id: 'tlib-model', rows: 12, spellcheck: 'false', 'aria-label': 'Its model, in rn' }); code.value = t.model;
-  code.addEventListener('change', () => typeSet(d => { d.model = code.value; }));
+  typeCode(code, () => { t.model = code.value; });
   const io = 'randn() · p: ' + ['t', 'effects', ...probes.filter(p => PROBES[p]).map(p => p), ...(fields.length ? ['field.' + fields.join(', field.')] : [])].join(', ')
     + ' · params: ' + sensorTypeParams(t).join(', ') + ' · returns: ' + typeOutputs(t).map(([k, n]) => n > 1 ? k + '[' + n + ']' : k).join(', ') + ({ imu: ' rad/s, m/s²', baro: ' m', mag: ' (Earth = 1)' }[t.kind] || '');
   out.push(code, el('p', { class: 'hint mono', text: io }), el('p', { class: 'hint', text: 'model(st, p, params, dt) runs at its sample rate. null, or an output that isn\'t a number: no reading that time.' }));
@@ -290,7 +305,7 @@ function sensorDriversForm(t) {
     lab.addEventListener('change', () => set(D => { D[id].label = lab.value.trim() || id; }));
     const ad = UI.input({ type: 'text', id: 'tlib-drv-addr-' + id, value: addressText(d.addresses), 'aria-label': (d.label || id) + ' I²C addresses', spellcheck: 'false' });
     ad.addEventListener('change', () => { const v = addressParse(ad.value); if (v) set(D => { D[id].addresses = v; }); else { ad.setCustomValidity('Addresses like 0x38, 0x40–0x43'); ad.reportValidity(); } });
-    const area = (key, label) => { const a = UI.textarea({ class: 'code', id: 'tlib-drv-' + key + '-' + id, rows: 10, spellcheck: 'false', 'aria-label': (d.label || id) + ' ' + label }); a.value = d[key] || ''; a.addEventListener('change', () => set(D => { D[id][key] = a.value; })); return a; };
+    const area = (key, label) => { const a = UI.textarea({ class: 'code', id: 'tlib-drv-' + key + '-' + id, rows: 10, spellcheck: 'false', 'aria-label': (d.label || id) + ' ' + label }); a.value = d[key] || ''; return typeCode(a, () => { d[key] = a.value; }); };
     return el('div', { class: 'tlib-driver' },
       el('div', { class: 'subgrid' }, UI.field({ label: 'Driver' }, lab), UI.field({ label: 'I²C addresses' }, ad),
         t.kind === 'monitor' ? tNum('tlib-drv-rate-' + id, 'Runs', () => d.rate ?? t.params.rate, v => { d.rate = v; }, 1, 'times a second') : null,

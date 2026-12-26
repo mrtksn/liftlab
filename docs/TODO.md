@@ -2,6 +2,12 @@
 
 (A log: what each entry says was so on its day. The old flight stack it often names, the learning, the supervisor, the radios in the firmware, the formulas, went on 2026-12-11; see README.md.)
 
+## Every device in code, motors for joints, MCAP — 2026-12-26
+- Done: every built-in device (sensors, motors and their driver chips, batteries and other sources, 5 V converters, power monitors, latches, radios, boards) is a definition whose behaviour is rn code, in the simulator and, for sensors' and motors' drivers, on the ESP32 (docs/types.md). Joints take servos, gear motors on a bridge with an encoder, Feetech and Dynamixel servos, Damiao and RobStride motors. A saved flight log has an MCAP (docs/flight-log.md).
+- Not tried on a real board: bridges, encoders, the serial and the CAN bus. The whole firmware runs through them on a computer (tools/test_flight_fw.js).
+- Still in C: the firmware's own drivers for the usual IMUs, barometers and compasses, beside the same chips' code (`mpu_code`, `bmp180_code`, `hmc_code` …). They can go once the code ones have been compared on a real board.
+- Next, in no fixed order: ground grip and wheels, then a rover as the second robot; more fidelity in the simulator that can be switched on and off (materials, vibration); a latch on the real drone (the simulator only today); a ROS 2 bridge (it can send the messages the MCAP has), then DDS, Zenoh, MAVLink. URDF import and export wait until the joints' model has settled.
+
 ## Toy-drone rebuild layout, ESC configuration, onboard cameras — 2026-11-09
 - Layout `toy1s`: the A13 airframe with ESP32 + Pi Zero 1.3 on a perfboard, GY-87, toy brushless motors (fixed brushless model KV 7000, 0.2 Ω, 8 A, 0.09 m props, all estimates), 1S 1800 mAh, video board with front/down cameras. Masses and geometry are photo/listing estimates (~192 g total); weigh and measure to replace them. Flies in simulation at ~66% hover throttle, ~6.9 A; drifts sideways with no position sensor.
 - ESC configuration per flight board (js/hardware.js ESC_PRESETS, hardware-ui escConfigCard): frequency, optional stop pulse, start/full pulses, cell range, duty readout. Firmware: wiring v12 adds esc_stop_us; `esc_us=MIN,MAX[,STOP]` (two values clear it). Host tests pass for ESP32/S3/C3. Firmware bundles from CI run 42644694015 (commit 0df6c14: ESC stop pulse + MQTT link) are committed in firmware/ and served by the site's installer; not yet run on a physical board.

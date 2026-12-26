@@ -69,8 +69,9 @@ try{
     return {climbing,before,after,say,close};
   }));
   // Go to, as a person does it: the button, a spot on the floor behind a wall, a click. It takes off and goes round.
-  await page.evaluate(()=>{doReset();running=false;terrainSetObjectBoxes([{lo:[1,-1,0],hi:[1.2,.4,4],what:'Test wall'}]);cam.dist=7;cam.el=1.2;updateCamera();});
-  await page.waitForTimeout(1500);await page.click('#gotoBtn');
+  await page.evaluate(()=>{doReset();running=false;terrainSetObjectBoxes([{lo:[1,-1,0],hi:[1.2,.4,4],what:'Test wall'}]);cam.dist=7;cam.el=1.2;cam.pan.set(1.2,0,0);updateCamera();});
+  // (aim once the view is still: it glides a part of the way each frame, however long a frame takes)
+  await page.waitForFunction(()=>{const t=cam.target.toArray(),was=window.viewWas;window.viewWas=t;return was&&Math.hypot(...t.map((x,i)=>x-was[i]))<1e-4;});await page.click('#gotoBtn');
   const spot=await page.evaluate(()=>{camera.updateMatrixWorld();const r=vpEl.getBoundingClientRect(),v=new THREE.Vector3(2.4,0,0).project(camera);return [r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height];});
   await page.mouse.move(spot[0]-6,spot[1]);await page.mouse.move(...spot);await page.waitForFunction(()=>go.way?.points.length>2&&!document.getElementById('droneHover').hidden,null,{timeout:8000});
   assert(/^Take off and go here · \d\.\d m$/.test(await page.locator('#droneHover').textContent()));assert(await page.evaluate(()=>go.lines.look.visible&&vpEl.classList.contains('going')&&getComputedStyle(document.getElementById('droneHover')).position==='absolute'));
