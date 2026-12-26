@@ -9,7 +9,7 @@
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/tokens.css?v=807b31c2cb">
 <link rel="stylesheet" href="css/base.css?v=f8e028b3d1">
-<link rel="stylesheet" href="css/components.css?v=9b0750b490">
+<link rel="stylesheet" href="css/components.css?v=77e47daf8e">
 <style>
 main{max-width:480px;margin:0 auto;padding:var(--space-40) var(--space-20);display:flex;flex-direction:column;gap:var(--space-20)}
 main .ui-logo{height:var(--logo-h)}
@@ -28,7 +28,7 @@ h1{margin:var(--space-16) 0 0;font-size:var(--text-title)} p,ul{margin:0} ul{pad
   <div class="row"><button class="btn primary" id="put" type="button" hidden>Put them here</button><a class="btn primary" id="go" href="./" hidden>Open LiftLab</a><button class="btn" id="keep" type="button" hidden>Save what's here to a file</button><button class="btn" id="pick" type="button">Open a file…</button><input type="file" id="file" accept=".json,application/json" hidden></div>
 </main>
 <script src="js/defaults-data.js?v=4329057a45"></script>
-<script src="js/move-data.js?v=00de0354d6"></script>
+<script src="js/move-data.js?v=2891f7f4a3"></script>
 <script>
 const $ = id => document.getElementById(id), say = t => { $('what').textContent = t; };
 let got = null;
@@ -52,7 +52,7 @@ $('pick').onclick = () => $('file').click();
 $('file').onchange = async () => { const f = $('file').files[0]; $('file').value = ''; if (!f) return; try { await offer(MOVE.unpack(JSON.parse(await f.text()))); } catch (e) { say(`${f.name} isn't a file of everything from LiftLab.`); } };
 // Opened by LiftLab at another address: it's told this page is ready, and answers with the bundle.
 const froms = [MOVE.site.url, ...(MOVE.site.oldUrls || [])].map(u => new URL(u).origin);
-const none = () => { if (!got) say('In LiftLab, open Airframe → Import / export and save everything to a file. Then open that file here.'); };
+const none = () => { if (!got) say('In LiftLab, open Drone gallery → Back up and save everything to a file. Then open that file here.'); };
 if (window.opener) {
   addEventListener('message', e => { if (e.source === window.opener && froms.includes(e.origin) && !got) offer(e.data); });
   let n = 0; const ask = setInterval(() => { if (got || ++n > 20) { clearInterval(ask); none(); return; } for (const o of froms) window.opener.postMessage('liftlab: ready', o); }, 300);

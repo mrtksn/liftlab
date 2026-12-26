@@ -55,11 +55,11 @@ try{
  });
  await page.mouse.click(pick.x,pick.y);assert(await page.evaluate(id=>fleet.selected.id===id,pick.id),'Click did not select drone');
  const selected=await page.evaluate(()=>fleet.selected.id);await page.mouse.move(pick.x,pick.y);await page.mouse.down();await page.mouse.move(pick.x+35,pick.y+10);await page.mouse.up();assert(await page.evaluate(id=>fleet.selected.id===id,selected),'Orbit drag changed selection');
- // Drop-down and the Drones window (all of it: test_drone_gallery.cjs).
+ // Drop-down and the Drone gallery (all of it: test_drone_gallery.cjs).
  const other=await page.evaluate(()=>fleet.drones.find(d=>d!==fleet.selected).id);await page.selectOption('#droneSelect',other);assert(await page.evaluate(id=>fleet.selected.id===id,other),'Dropdown selection failed');
- await page.locator('#droneAdd').click();await page.locator('[data-drone-add="p:blank"]').click();
- assert(await page.evaluate(()=>fleet.drones.length===3&&editMode&&actuators().length===0),'The Drones window did not add');
- console.log('Viewport tap, orbit drag, drone dropdown and the Drones window');
+ await page.locator('#droneGalleryBtn').click();await page.locator('[data-drone-add="p:blank"]').click();
+ assert(await page.evaluate(()=>fleet.drones.length===3&&editMode&&actuators().length===0),'The Drone gallery did not add');
+ console.log('Viewport tap, orbit drag, drone dropdown and the Drone gallery');
  console.log(await page.evaluate(()=>{
   const check=(v,m)=>{if(!v)throw Error(m);};running=false;setEditMode(false);running=false;
   // Bodies meet away from all props: test impulse momentum and collision detection.

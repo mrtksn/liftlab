@@ -35,7 +35,7 @@ for (const n of light) if (!dark.has(n)) bad.push(`css/tokens.css: ${n} has no d
 for (const n of dark) if (!light.has(n)) bad.push(`css/tokens.css: ${n} has no light`);
 
 // 3. the gallery shows every component
-const gallery = new Set(read('tools/components.html').match(/[\w-]+/g)), STATES = new Set(['left', 'armed', 'busy', 'alert', 'pending', 'dirty', 'on', 'app-build', 'srcs', 'kbd', 'board-name', 'design-title']);
+const gallery = new Set(read('tools/components.html').match(/[\w-]+/g)), STATES = new Set(['left', 'armed', 'busy', 'alert', 'pending', 'dirty', 'on', 'app-build', 'srcs', 'kbd', 'board-name']);
 for (const m of bare(read('css/components.css')).replace(/\{[^{}]*\}/g, '{}').matchAll(/\.([a-z][\w-]*)/g)) if (!gallery.has(m[1]) && !STATES.has(m[1])) { bad.push(`tools/components.html doesn't show .${m[1]}`); STATES.add(m[1]); }
 
 if (bad.length) { console.error([...new Set(bad)].join('\n')); console.error(`${bad.length} to fix`); process.exit(1); }

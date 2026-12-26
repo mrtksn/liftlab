@@ -92,7 +92,7 @@ const MOVE = {
   // Is LiftLab open in another tab here? (It would write over what's put here.)
   openElsewhere: () => new Promise(ok => { if (typeof BroadcastChannel === 'undefined') { ok(false); return; } const c = new BroadcastChannel('liftlab-open'); c.onmessage = e => { if (e.data === 'here') { c.close(); ok(true); } }; c.postMessage('who'); setTimeout(() => { c.close(); ok(false); }, 2000); }),
 };
-if (document.getElementById('designFilesDlg')) {   // LiftLab itself: Import / export
+if (document.getElementById('backupDlg')) {   // LiftLab itself: Drone gallery → Back up…
   if (typeof BroadcastChannel !== 'undefined') { const c = new BroadcastChannel('liftlab-open'); c.onmessage = e => { if (e.data === 'who') c.postMessage('here'); }; }
   const $m = id => document.getElementById(id), say = t => { const n = $m('moveNote'); n.textContent = t; n.hidden = !t; }, base = location.href.split(/[?#]/)[0].replace(/[^/]*$/, '');
   const old = (MOVE.site.oldUrls || []).some(u => base === u.replace(/\/*$/, '/'));

@@ -1,8 +1,8 @@
 # Multiple drones on one map
 
-Choose **+ Add drone** to add a layout, a saved library design or a shared one from the Drones window (`js/drone-gallery.js`). Select a drone with the top dropdown or a short click/tap on its visible body. Orbit drags keep their existing behavior. Both sidebars, pilot controls, charts, edit HUD, hardware drafts, health and AI chats follow selection. Instance names belong to the map; saved-design names belong to the design library. × in the Drones window takes a drone off the map and keeps library designs.
+**Drone gallery** (`js/drone-gallery.js`) adds a layout or a saved drone. Select a drone with the top dropdown or a short click/tap on its visible body. Orbit drags keep their existing behavior. Both sidebars, pilot controls, charts, edit HUD, hardware drafts, health and AI chats follow selection. A drone on the map and a saved one each have their name: saving gives the saved one the drone's (`saveDesign`), and renaming a saved one renames the drones that go by its name (`renameDesign`). × in the gallery takes a drone off the map and keeps the saved one.
 
-Play/pause, simulation speed, Edit mode, terrain and atmospheric settings are shared. Reset resets the selected drone. Changing terrain resets every drone. Other drones fly on under their own programs when selection changes; held manual inputs are released. Sound follows the selected drone. Importing a file, following a shared link or opening a design from the sidebar replaces the selected design; everything in the Drones window adds another instance.
+Play/pause, simulation speed, Edit mode, terrain and atmospheric settings are shared. Reset resets the selected drone. Changing terrain resets every drone. Other drones fly on under their own programs when selection changes; held manual inputs are released. Sound follows the selected drone. Following a shared link replaces the selected drone's design, as the gallery's Put in place of does; Add adds another instance.
 
 ## Ownership boundary
 

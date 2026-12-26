@@ -332,19 +332,6 @@ body.fclab-open .set-panel{display:none}   /* (there again as it was, back in th
 .budget{margin-top:var(--space-10)}
 .budget td+td,.budget th+th{padding-left:var(--space-10);white-space:nowrap}
 
-/* designs */
-
-.designs{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--radius-control);max-height:220px;overflow:auto}
-.designs:has(> .hint){border:0}
-.drow{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-5) var(--space-4) var(--space-5) var(--space-10);border-top:1px solid var(--line)}
-.drow:first-child{border-top:0}
-.drow.cur{background:var(--panel-2)}
-.dtext{flex:1;min-width:0;display:flex;flex-direction:column}
-.dname{all:unset;cursor:pointer;font-weight:var(--weight-strong);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dname:hover{text-decoration:underline}
-.dname:focus-visible{outline:var(--focus-width) solid var(--accent);outline-offset:var(--focus-offset);border-radius:var(--radius-control)}
-.dmeta{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted)}
-.dexp:hover{color:var(--ink)}
 .edit-tools{display:inline-flex;align-items:center;gap:var(--space-8);flex-wrap:wrap}
 .edit-tools .seg button{padding:var(--space-3) var(--space-9);font-size:var(--text-sm)}
 .range-step{display:inline-flex;align-items:center;gap:var(--space-4)}
@@ -573,7 +560,6 @@ button.tile:focus-visible{outline-offset:calc(-1 * var(--focus-width))}
 .h-sub:empty{display:none}
 .h-sub{padding-left:var(--space-14)}
 .design-tools{display:flex;gap:var(--space-5);align-items:center;flex-wrap:wrap}
-#designSec .fold{margin-bottom:-12px}
 
 /* Live data: the boards' data buses (bus-ui.js) */
 
@@ -912,18 +898,16 @@ html.phone .work.world-view .view{height:calc(100dvh - var(--world-header-height
 
 /* the fleet program's switch (Ground tab, Other drones) */
 
-/* Design actions stay quiet until opened; history remains within the sidebar. */
-#droneName.design-title{width:100%;font:var(--weight-strong) var(--text-lg) var(--f-body);color:var(--ink);padding:var(--space-4) 0;border:1px solid transparent;border-radius:var(--radius-control);background:transparent;min-width:0}
-#droneName.design-title:hover,#droneName.design-title:focus{border-color:var(--line-strong);background:var(--panel-2)}
+/* What LiftLab has to say about the drones (designs.js designNote), under the top bar for a moment, in every view */
+.app-note{position:fixed;top:calc(var(--world-header-height,60px) + 8px);left:50%;transform:translateX(-50%);z-index:60;width:max-content;max-width:min(560px,calc(100vw - 24px));padding:var(--space-6) var(--space-12);pointer-events:none}
+
+/* History remains within the sidebar. */
 .design-actions{display:flex;gap:var(--space-8);flex-wrap:wrap}
-.design-manage{align-self:flex-start}
-.design-manage span{margin-left:var(--space-6);color:var(--muted)}
 .add-part{align-self:flex-start}
 .sidebar-history{position:sticky;bottom:var(--space-8);z-index:8;flex:none;align-self:center;display:flex;gap:var(--space-6);padding:var(--space-5);margin:var(--space-8) auto;background:var(--panel);border:1px solid var(--line-strong)}
 .panel > .pane{padding-bottom:var(--space-16)}
 .design-dialog,.parts-dialog{max-height:calc(100dvh - 32px);overflow:auto}
 .design-dialog .design-actions{margin-bottom:var(--space-16)}
-.design-dialog .designs{max-height:50dvh;margin-bottom:var(--space-12)}
 .parts-dialog section{margin:var(--space-14) 0}
 .parts-dialog h3{font-size:var(--text-sm);color:var(--muted);margin:0 0 var(--space-6)}
 .parts-dialog .addrow{margin:0}
@@ -1050,20 +1034,40 @@ html.phone .rp-sub .rp-opt:first-of-type{display:none}
 .object-card__text{flex:1;min-width:0}
 .object-card__name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .object-card__text .hint{font-size:var(--text-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* The Drones window (drone-gallery.js): the Object library's cards, with figures; the drones on the map in rows over them */
+/* The Drone gallery (drone-gallery.js): the Object library's cards, with figures; the drones on the map in rows over them */
 .drone-gallery{display:flex;flex-direction:column;gap:var(--space-20)}
 .drone-gallery>*{flex:none}
 .drone-gallery .object-find{margin:0}
 .drone-set[hidden],.drone-card3d[hidden]{display:none}
-.drone-set>.ui-heading{margin:0 0 var(--space-10)}
+.drone-set__head{display:flex;align-items:center;gap:var(--space-12);min-height:28px;margin-bottom:var(--space-10)}
+.drone-set__head .ui-heading{margin:0}
+.drone-set__head .btn{margin-left:auto}
 .drone-here{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:var(--space-12)}
-.drone-row{display:flex;align-items:center;gap:var(--space-4);padding-right:var(--space-4);overflow:hidden}
+.drone-row{display:flex;overflow:hidden}
 .drone-row.cur{border-color:var(--accent)}
-.drone-row .object-stage{flex:none;width:104px;margin-right:var(--space-8)}
-.object-dialog .drone-row .object-card__text{flex:1 1 0}
+.drone-row .object-stage{flex:none;width:112px;aspect-ratio:auto}
+.drone-row__body{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-6) var(--space-4) var(--space-6) var(--space-10)}
+.drone-row__top{display:flex;align-items:center}
+.drone-row__top .icon-btn{margin-left:auto}
+.drone-row__body>.hint{font-size:var(--text-xs)}
+.drone-row .drone-acts{margin-top:var(--space-4)}
+.drone-row .drone-share{margin-left:auto}
+.drone-acts{display:flex;align-items:center;gap:var(--space-6);min-width:0}
+.drone-acts>.hint{flex:1;min-width:0;font-size:var(--text-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drone-card3d .object-card__foot{display:block;padding:var(--space-8) var(--space-10) var(--space-8) var(--space-12)}
+.drone-card3d>.object-card__foot .object-card__name{padding:var(--space-2) 0;margin-bottom:var(--space-2)}
+.drone-card3d.new{border-color:var(--accent)}
+.drone-name-row{display:flex;align-items:center;min-width:0;margin-left:-5px;cursor:text}   /* (its text in line with what is under it) */
+.drone-name{field-sizing:content;flex:0 1 auto;min-width:3ch;max-width:100%;font:var(--weight-strong) var(--text-base) var(--f-body);color:var(--ink);padding:var(--space-2) var(--space-4);border:1px solid transparent;border-radius:var(--radius-control);background:transparent;text-overflow:ellipsis}
+.drone-name:hover,.drone-name:focus{border-color:var(--line-strong);background:var(--panel-2)}
+.drone-pen{flex:none;display:flex;color:var(--muted);margin-left:var(--space-2)}
+.drone-pen svg{width:13px;height:13px}
+.drone-name:focus+.drone-pen{visibility:hidden}
 .drone-row .icon-btn:disabled{opacity:.4;cursor:default}
-.drone-share{display:inline-flex;align-items:center;padding:var(--space-8)}
-.drone-share svg{width:16px;height:16px}
+.drone-icon{display:inline-flex;align-items:center;padding:var(--space-6)}
+.drone-icon>span{display:flex}
+.drone-icon svg{width:16px;height:16px}
+.drone-import-file{margin-right:auto}
 .drone-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(98px,100%),1fr));gap:var(--space-4) var(--space-12);margin:0;padding:0 var(--space-12) var(--space-12);font-size:var(--text-xs)}
 .drone-facts>div{display:flex;gap:var(--space-6);min-width:0}
 .drone-facts dt{color:var(--muted)}
@@ -1094,6 +1098,8 @@ html.phone .rp-sub .rp-opt:first-of-type{display:none}
   .object-dialog{width:100vw;height:100dvh;border:0}
   .object-grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:var(--space-12)}
   .object-card__foot{flex-wrap:wrap}
+  .drone-card3d .drone-acts{flex-wrap:wrap;justify-content:flex-end}
+  .drone-card3d .drone-acts>.hint{flex:1 0 100%}
   .object-card__text{flex:1 0 100%}
   .object-setup{grid-template-columns:minmax(0,1fr);grid-template-rows:38% minmax(0,1fr) auto}
   .object-setup>.object-stage{grid-area:auto}
@@ -1548,14 +1554,17 @@ body:not(.fclab-open) .world-editor :is(.shared-drone,.shared-map){visibility:hi
 }
 
 /* The top row, over every view and the same in each: the logo and the views, the drone, the map, the console and Stop
-   motors. Narrower, + Add drone is its + alone; narrower still, the drone and the map have a row of their own under it. */
+   motors. Narrower, Drone gallery is its icon alone; narrower still, the drone and the map have a row of their own under it. */
 #topBar .shared-header{display:flex;align-items:center;gap:var(--space-18);flex:1 0 100%;min-width:0}
 #topBar .brand{min-width:max-content;padding:0}
 .hdr-acts{display:flex;align-items:center;gap:var(--space-12);min-width:max-content;margin-left:auto}
 .shared-drone,.shared-map{display:flex;align-items:center;gap:var(--space-8);min-width:0}
 :is(.shared-drone,.shared-map) label,#droneSource{font-size:var(--text-sm)}
 #topBar :is(#droneSelect,#terrainSel){width:150px;flex:0 99 auto;min-width:84px}   /* (they give way before the drone's state does) */
-.drone-add{flex:none;display:inline-flex;align-items:center;gap:var(--space-6)}
+.drone-gallery-btn{flex:none;display:inline-flex;align-items:center;gap:var(--space-6)}
+.drone-gallery-btn svg{width:14px;height:14px}
+.btn.unsaved{position:relative}
+.btn.unsaved::after{content:"";position:absolute;top:-4px;right:-4px;width:9px;height:9px;border-radius:var(--radius-round);background:var(--warn);border:2px solid var(--panel);box-sizing:content-box}   /* (a drone with changes that aren't saved: the gallery's button, and Save in its row) */
 .shared-drone .live-btn{flex:none;min-width:146px;justify-content:center}
 #droneSource{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:var(--space-4) var(--space-8);border-radius:var(--radius-control);background:var(--bg);color:var(--ink-2)}
 #droneSource[data-source=live]{background:var(--good-soft);color:var(--good);border:1px solid currentColor}
@@ -1564,7 +1573,7 @@ body.fclab-open #topBar{display:flex}
 .lab-empty{padding:2rem;text-align:center;color:var(--muted)}
 @media(min-width:1280px) and (max-width:1439px){
   #topBar .shared-header{gap:var(--space-14)}
-  .drone-add__word{display:none}
+  .drone-gallery-btn__word{display:none}
 }
 @media(max-width:1279px){
   #topBar .shared-header{display:contents}
@@ -1585,7 +1594,7 @@ body.fclab-open #topBar{display:flex}
   #topBar .brand{flex:1 0 100%}
   .shared-map{order:-8;flex:1 1 0}
   .shared-drone{width:100%}
-  :is(.shared-drone,.shared-map) label,.drone-add__word,#droneSource[data-source=sim]{display:none}
+  :is(.shared-drone,.shared-map) label,.drone-gallery-btn__word,#droneSource[data-source=sim]{display:none}
   #topBar #terrainSel{flex:1 1 0;width:0}
   #topBar #droneSelect{flex:1 1 85px}
   body:not(.fclab-open) .world-editor .hdr-acts{flex:1;justify-content:flex-end}

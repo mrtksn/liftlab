@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 // Native sidebar workflows, retained design data, selected-drone ownership and responsive scrolling.
-const fs=require('fs'),assert=require('assert');
+const assert=require('assert');
 const {serve,launch}=require('./browser.cjs');
-const comparable=d=>{d=JSON.parse(JSON.stringify(d));delete d.computers.nextBoardId;return d;};
 const server=serve();
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
@@ -13,49 +12,16 @@ try{
   await page.goto(process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
   await page.evaluate(()=>{running=false;setTerrain('open',1);UI_PANELS.select('air');});
-  assert(await page.locator('#designSaveAs').isVisible());assert(!await page.locator('#designName').isVisible());assert(!await page.locator('[data-add="motor"]').isVisible());
-  assert(await page.locator('#droneName').isVisible());
-  await page.locator('#droneName').fill('Workshop quad');await page.locator('#droneName').press('Tab');
-  assert.strictEqual(await page.evaluate(()=>fleet.selected.name),'Workshop quad');
-  for(const [button,dialog] of [['designSaveAs','designSaveDlg'],['designFiles','designFilesDlg'],['designManage','designManageDlg'],['addPart','addPartDlg']]){
+  // (names, saving and files: the Drone gallery's, test_drone_gallery.cjs)
+  assert.strictEqual(await page.locator('#paneAir h2').first().innerText().then(t=>t.trim().split(/\s/)[0]),'Parts');assert(!await page.locator('[data-add="motor"]').isVisible());
+  await page.evaluate(()=>fleetRename(fleet.selected,'Workshop quad'));
+  for(const [button,dialog] of [['addPart','addPartDlg'],['droneGalleryBtn','droneGalleryDlg']]){
     await page.locator('#'+button).click();assert(await page.locator('#'+dialog).isVisible());
-    const id=await page.evaluate(()=>fleet.selected.id);
-    assert(await page.evaluate(()=>!fleetSelect(null)),'Modal allowed deselection');
-    await page.keyboard.press('Escape');await page.waitForFunction(id=>!document.getElementById(id).open,dialog);
+    if(dialog==='addPartDlg')assert(await page.evaluate(()=>!fleetSelect(null)),'Modal allowed deselection');
+    const before=await page.evaluate(()=>designSnap());await page.keyboard.press('Control+z');assert.strictEqual(await page.evaluate(()=>designSnap()),before);
+    await page.keyboard.press('Escape');await page.waitForFunction(id=>!document.getElementById(id)?.open,dialog);
     assert.strictEqual(await page.evaluate(()=>document.activeElement.id),button,'Escape did not restore focus');
-    assert.strictEqual(await page.evaluate(()=>fleet.selected.id),id);
   }
-  await page.locator('#designFiles').click();const beforeModalUndo=await page.evaluate(()=>designSnap());await page.locator('#designFilesDlg [data-close-dialog]').focus();await page.keyboard.press('Control+z');assert.strictEqual(await page.evaluate(()=>designSnap()),beforeModalUndo);await page.keyboard.press('Escape');
-  // Save as keeps earlier copies and reports naming/storage errors inside the dialog.
-  await page.locator('#designSaveAs').click();await page.locator('#designName').fill('Original');await page.locator('#designSave').click();
-  await page.waitForFunction(()=>!$('#designSaveDlg').open&&designs.name==='Original');
-  const original=await page.evaluate(()=>({id:designs.cur,snapshot:designSnap()}));
-  await page.evaluate(()=>{cfg.frame.mass+=.2;recomputeProps();save();});
-  await page.locator('#designSaveAs').click();await page.locator('#designName').fill('Original');await page.locator('#designSave').click();
-  assert(await page.locator('#designSaveDlg').isVisible());assert((await page.locator('#designSaveDlg [data-design-note]').innerText()).includes('already saved'));
-  assert.strictEqual(await page.evaluate(()=>designs.list.length),1);
-  await page.locator('#designName').fill('Copy');await page.locator('#designSave').click();await page.waitForFunction(()=>!$('#designSaveDlg').open);
-  assert(await page.evaluate(({id,snapshot})=>designs.cur!==id&&JSON.stringify(designs.list.find(d=>d.id===id).design)===snapshot,original),'Save as replaced original');
-  await page.locator('#designSaveAs').click();await page.locator('#designName').fill('Storage failure');
-  await page.evaluate(()=>{window.sidebarSetItem=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k===LSD)throw Error('quota');return window.sidebarSetItem.call(this,k,v);};});await page.locator('#designSave').click();
-  await page.waitForFunction(()=>!$('#designSave').disabled);assert(await page.locator('#designSaveDlg').isVisible());assert((await page.locator('#designSaveDlg [data-design-note]').innerText()).includes("won't store"));
-  await page.evaluate(()=>{Storage.prototype.setItem=window.sidebarSetItem;});await page.keyboard.press('Escape');
-  // Actual export download includes tuning, boards, parts; a cancelled Save as draft does not rename it.
-  const expected=await page.evaluate(()=>JSON.parse(designSnap()));
-  await page.locator('#designFiles').click();const downloadEvent=page.waitForEvent('download');await page.locator('#designExport').click();const download=await downloadEvent;
-  assert.strictEqual(download.suggestedFilename(),'Copy.json');const exported=JSON.parse(fs.readFileSync(await download.path(),'utf8'));assert.deepStrictEqual(exported.design,expected);await page.keyboard.press('Escape');
-  // Library opens the selected craft only, with unsaved-change protection.
-  await page.evaluate(()=>{cfg.frame.mass+=.3;recomputeProps();save();});const dirty=await page.evaluate(()=>designSnap());
-  await page.locator('#designManage').click();await page.locator('#designList .dname').filter({hasText:'Original'}).click();
-  assert(await page.locator('#saveAsk').isVisible());await page.keyboard.press('Escape');assert.strictEqual(await page.evaluate(()=>designSnap()),dirty);
-  await page.locator('#designManage').click();await page.locator('#designList .dname').filter({hasText:'Original'}).click();
-  await page.locator('#saveAsk button[value="discard"]').click();await page.waitForFunction(()=>designs.name==='Original');assert.deepStrictEqual(comparable(await page.evaluate(()=>JSON.parse(designSnap()))),comparable(JSON.parse(original.snapshot)));
-  // Import bad JSON stays in the file dialog with a message; good JSON requires confirmation when dirty.
-  await page.locator('#designFiles').click();await page.locator('#designFile').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('{bad')});
-  await page.waitForFunction(()=>$('#designFilesDlg').querySelector('[data-design-note]').textContent.includes("isn't a design"));assert(await page.locator('#designFilesDlg').isVisible());
-  await page.keyboard.press('Escape');await page.evaluate(()=>{cfg.frame.mass+=.1;recomputeProps();save();});
-  await page.locator('#designFiles').click();await page.locator('#designFile').setInputFiles({name:'Copy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(exported))});
-  await page.locator('#saveAsk button[value="save"]').click();await page.waitForFunction(()=>designs.name==='Copy'&&!$('#saveAsk').open&&brt.ready);assert.deepStrictEqual(comparable(await page.evaluate(()=>JSON.parse(designSnap()))),comparable(expected));
   // Grouped palette retains placement and exactly one expanded editor.
   const count=await page.evaluate(()=>cfg.comps.length);await page.locator('#addPart').click();assert.strictEqual(await page.locator('#addPartDlg h3').count(),4);   // propulsion, structure & motion, payloads, electronics (→ Computers)
   await page.locator('[data-add="joint"]').click();assert(!await page.locator('#addPartDlg').isVisible());await page.locator('.place-opt').first().click();assert.strictEqual(await page.evaluate(()=>cfg.comps.length),count+1);
@@ -79,7 +45,8 @@ try{
   await page.evaluate(()=>setEditMode(false));
   // A camera's fisheye lens: the picture is the scene in the middle and black past the lens's circle; the lens is saved.
   const fish=await page.evaluate(async()=>{const c=mkMass('Fisheye camera',0.08,0,0.03,{mass:0.008,size:[0.012,0.012,0.012],camera:{...CAMERA_DEFAULTS,w:320,h:240,lens:'equidistant',fov:220}});cfg.comps.push(c);structural();setLayers({onboard:true});onboard.pick=c.id;onboard.last=-Infinity;
-    await new Promise(r=>setTimeout(r,600));const rt=onboard.rt,q=(x,y)=>{const px=new Uint8Array(4);renderer.readRenderTargetPixels(rt,x,y,1,1,px);return [...px];};
+    for(const t=performance.now();!(onboard.rt&&onboard.last>-Infinity)&&performance.now()-t<20000;)await new Promise(r=>setTimeout(r,50));   // (drawn: how long that takes is the machine's)
+    const rt=onboard.rt,q=(x,y)=>{const px=new Uint8Array(4);renderer.readRenderTargetPixels(rt,x,y,1,1,px);return [...px];};
     const out={size:[rt.width,rt.height],corner:q(2,2),middle:q(160,120),saved:JSON.parse(designSnap()).comps.find(x=>x.id===c.id).camera.lens};
     cfg.comps=cfg.comps.filter(x=>x!==c);structural();return out;});
   assert.deepStrictEqual(fish.size,[320,240]);assert.deepStrictEqual(fish.corner.slice(0,3),[0,0,0],'A 220° fisheye has no black past its lens');assert(fish.middle.slice(0,3).some(v=>v>40),'The fisheye picture is empty');assert.strictEqual(fish.saved,'equidistant');
@@ -97,9 +64,9 @@ try{
   // Delayed save captures the submitted snapshot, retains later dirty edits and owns its drone.
   assert(await page.evaluate(async()=>{
     const other=fleetCreate('hex');fleetSelect(fleet.drones[0].id);const before=designSnap(),store=storeDesign;let finish;
-    storeDesign=rec=>new Promise(resolve=>{finish=()=>{store(rec).then(resolve);};});$('#designName').value='Delayed copy';
-    const saving=saveDesign(true);const locked=!fleetSelect(other.id);cfg.frame.mass+=.15;recomputeProps();save();finish();await saving;storeDesign=store;
-    return locked&&designs.savedSnap===before&&designChanged()&&designs.list.find(d=>d.name==='Delayed copy').design.frame===JSON.parse(before).frame;
+    storeDesign=rec=>new Promise(resolve=>{finish=()=>{store(rec).then(resolve);};});const kept=designKey();
+    const saving=saveDesign(undefined,{name:'Delayed copy',over:null});const locked=!fleetSelect(other.id);cfg.frame.mass+=.15;recomputeProps();save();finish();await saving;storeDesign=store;
+    return locked&&designs.savedKey===kept&&designChanged()&&designs.list.find(d=>d.name==='Delayed copy').design.frame===JSON.parse(before).frame;
   }));
   for(const tab of ['gs','ai']){await page.evaluate(tab=>UI_PANELS.select(tab),tab);assert(!await page.locator('#sidebarHistory').isVisible());}
   // Persistent toolbar and modal bounds on large desktop and narrow touch layout in both themes.
@@ -117,9 +84,9 @@ try{
     await page.keyboard.press('Escape');
   }
   await page.evaluate(()=>{UI_PANELS.select('form');fleetSave();});await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);
-  assert(await page.locator('#paneForm').isVisible(),'Computers tab not restored');assert.strictEqual(await page.evaluate(()=>fleet.selected.name),'Workshop quad');
+  assert(await page.locator('#paneForm').isVisible(),'Computers tab not restored');assert.strictEqual(await page.evaluate(()=>fleet.selected.name),'Delayed copy');
   assert.deepStrictEqual(errors,[]);
   const base=process.env.LIVE_URL || 'http://127.0.0.1:'+server.address().port;await page.goto(base.replace(/\/$/,'')+'/tools/test_ui_components.html',{waitUntil:'networkidle'});await page.waitForFunction(()=>document.getElementById('testResults').textContent.includes('PASSED'));assert((await page.locator('#testResults').innerText()).includes('ALL 9 PASSED'));
-  console.log('Sidebar dialogs, copy/error/import/export/library, parts accordion/placement, no Tune tab, the FC lab overlay, async ownership, desktop/mobile themes and reload passed.');
+  console.log('Sidebar dialogs, parts accordion/placement, no Tune tab, the FC lab overlay, async ownership, desktop/mobile themes and reload passed.');
 }finally{if(browser)await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

@@ -81,7 +81,7 @@ a.btn{text-decoration:none;display:inline-block}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 
 /* ───────── Fields ───────── */
-select,.ui-control:not([type=checkbox],[type=radio],[type=range],.num,.board-name,.code,.design-title){border:1px solid var(--line-strong);border-radius:var(--radius-control);background-color:var(--panel);color:var(--ink);padding:var(--space-5) var(--space-8);min-width:0}
+select,.ui-control:not([type=checkbox],[type=radio],[type=range],.num,.board-name,.code,.drone-name){border:1px solid var(--line-strong);border-radius:var(--radius-control);background-color:var(--panel);color:var(--ink);padding:var(--space-5) var(--space-8);min-width:0}
 select:hover,.ui-control:not([type=range]):hover{border-color:var(--ink)}
 select{appearance:none;-webkit-appearance:none;padding-right:var(--space-24)!important;text-overflow:ellipsis;cursor:pointer;   /* (the arrow's room, whatever a feature pads) */
   background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(-45deg,transparent 50%,currentColor 50%);background-repeat:no-repeat;background-size:4px 4px;background-position:right 12px center,right 8px center}
@@ -208,6 +208,7 @@ input[type=range]:hover::-webkit-slider-runnable-track{background:var(--ink-2)}
 .mb-caret{font-size:0;width:6px;height:6px;margin:-3px 2px 0 auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);flex:none}
 .mb-menu{position:absolute;top:calc(100% + 4px);right:0;z-index:40;min-width:100%;max-height:min(420px,70vh);overflow:auto;padding:var(--space-4) 0;display:flex;flex-direction:column;font-size:var(--text-label)}
 .mb-menu.left{right:auto;left:0}
+.mb-menu[popover]{position:fixed;inset:auto;margin:0;min-width:150px}
 .ui-menu-head{padding:var(--space-8) var(--space-12) var(--space-3);font-size:var(--text-xs);color:var(--muted)}
 .ui-menu-item{display:flex;align-items:center;gap:var(--space-8);width:100%;border:0;border-radius:0;background:transparent;text-align:left;padding:var(--space-5) var(--space-12);cursor:pointer;white-space:nowrap;color:inherit;font:inherit;font-size:var(--text-label)}
 .ui-menu-item:hover:not(:disabled,[aria-disabled="true"]),.ui-menu-item:focus-visible{background:var(--accent-soft);outline:none}

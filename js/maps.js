@@ -300,14 +300,7 @@ document.addEventListener('docklayout', mapStateSync);
 
 // A name no other map has (id: the map it is for, whose own name doesn't count)
 function unusedMapName(label, id) {
-  const base = label.trim().slice(0,60) || 'Untitled map';
-  const names = new Set([...maps.list.filter(m=>m.id!==id).map(m=>m.name),...MADE_MAPS.map(m=>m.name), ...Object.values(TERRAINS).map(t=>t.label)]);
-  let name=base;
-  for(let i=2;names.has(name);i++){
-    const suffix=' ('+i+')';
-    name=base.slice(0,60-suffix.length)+suffix;
-  }
-  return name;
+  return freeName(label, [...maps.list.filter(m=>m.id!==id).map(m=>m.name),...MADE_MAPS.map(m=>m.name),...Object.values(TERRAINS).map(t=>t.label)], 'Untitled map');
 }
 
 // The new map is kept before it opens, so a failure leaves the open one alone. (What was changed in that one was asked

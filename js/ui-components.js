@@ -56,18 +56,32 @@ function keepFocus(fn) {
     }
   }
 }
+// A name none of `taken` has: the one asked for, else with a number after it (60 characters at most)
+function freeName(label, taken, none) {
+  const base = String(label || '').trim().slice(0, 60) || none, has = new Set(taken); let name = base;
+  for (let i = 2; has.has(name); i++) { const end = ` (${i})`; name = base.slice(0, 60 - end.length) + end; }
+  return name;
+}
 // A button that opens a short list of actions. (A select used for actions acts on a single arrow key.)
-// o: { text, label, title, key (data-focus-key), cls, align: 'left', items() -> [{ value, label, hint, group, disabled, cur }], onPick(value) }
+// o: { text, label, title, key (data-focus-key), cls, align: 'left', items() -> [{ value, label, hint, group, disabled, cur }], onPick(value),
+//      icon (its SVG, in place of the text), over (the list lies over everything, for a box that would cut it off) }
 let openMenuClose = null;
 function menuButton(o) {
-  const btn = UI.button( { type: 'button', class: 'btn mb-btn' + (o.cls ? ' ' + o.cls : ''), 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': o.label || null, title: o.title || null, 'data-focus-key': o.key || null },
-    el('span', { text: o.text }), el('span', { class: 'mb-caret', 'aria-hidden': 'true', text: '▾' }));
-  const menu = el('div', { class: 'mb-menu ui-pop' + (o.align === 'left' ? ' left' : ''), role: 'menu', 'aria-label': o.label || o.text });
+  const btn = UI.button( { type: 'button', class: (o.icon ? 'icon-btn mb-icon' : 'btn mb-btn') + (o.cls ? ' ' + o.cls : ''), 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': o.label || null, title: o.title || null, 'data-focus-key': o.key || null },
+    ...(o.icon ? [el('span', { html: o.icon })] : [el('span', { text: o.text }), el('span', { class: 'mb-caret', 'aria-hidden': 'true', text: '▾' })]));
+  const menu = el('div', { class: 'mb-menu ui-pop' + (o.align === 'left' ? ' left' : ''), role: 'menu', popover: o.over ? 'manual' : null, 'aria-label': o.label || o.text });
   menu.hidden = true;
   const wrap = el('span', { class: 'mb' }, btn, menu);
   const live = () => [...menu.querySelectorAll('[role=menuitem]:not([aria-disabled="true"])')];
+  const away = e => { if (e.type === 'resize' || !menu.contains(e.target)) close(false); };   // (over everything it would not scroll along)
+  const place = () => {
+    const r = btn.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight, below = r.bottom + 4;
+    menu.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px'; menu.style.top = (below + h > innerHeight - 8 ? Math.max(8, r.top - 4 - h) : below) + 'px';
+  };
   const close = back => {
-    if (menu.hidden) return; menu.hidden = true; btn.setAttribute('aria-expanded', 'false');
+    if (menu.hidden) return; menu.hidden = true;
+    if (o.over) { if (menu.matches(':popover-open')) menu.hidePopover(); window.removeEventListener('scroll', away, true); window.removeEventListener('resize', away); }
+    btn.setAttribute('aria-expanded', 'false');
     if (openMenuClose === close) openMenuClose = null;
     if (back) btn.focus();
   };
@@ -82,7 +96,8 @@ function menuButton(o) {
       menu.append(b);
     }
     menu.hidden = false; btn.setAttribute('aria-expanded', 'true'); openMenuClose = close;
-    const l = live(); const f = which === 'last' ? l[l.length - 1] : l[0]; if (f) f.focus();
+    if (o.over) { menu.showPopover(); place(); window.addEventListener('scroll', away, true); window.addEventListener('resize', away); }
+    const l = live(); const f = which === 'last' ? l[l.length - 1] : l[0]; if (f) f.focus({ preventScroll: !!o.over });
   };
   btn.addEventListener('click', () => { if (menu.hidden) open('first'); else close(false); });
   btn.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); open(e.key === 'ArrowUp' ? 'last' : 'first'); } });

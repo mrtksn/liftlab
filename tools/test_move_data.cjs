@@ -21,7 +21,7 @@ const A = serve(asMoved), B = serve(asMoved);
       await worldFilePut({ id: 'f1', name: 'box', files: [{ name: 'box.stl', data: new Uint8Array([1, 2, 250]).buffer }] });
       localStorage.setItem('dfb-agent-key', 'secret'); localStorage.setItem('another-page', 'not ours'); fleetSave();
     });
-    await page.locator('#designFiles').click(); assert(await page.locator('#moveTo').isVisible(), 'no Copy to at the old address');
+    await page.locator('#droneGalleryBtn').click(); await page.locator('#droneBackup').click(); assert(await page.locator('#moveTo').isVisible(), 'no Copy to at the old address');
     const [there] = await Promise.all([context.waitForEvent('page'), page.locator('#moveTo').click()]);
     await there.locator('#put').click({ timeout: 10000 }); await there.locator('#go').waitFor();
     const check = async (p, how) => {
@@ -29,7 +29,7 @@ const A = serve(asMoved), B = serve(asMoved);
       const r = await p.evaluate(async () => ({ drone: fleet.drones.map(d => d.name), design: localDesigns().map(d => d.name), map: maps.list.map(m => m.name), program: (await PROGRAM_SHELF.list()).map(x => x.name), file: [...new Uint8Array((await worldFileGet('f1')).files[0].data)], key: localStorage.getItem('dfb-agent-key'), other: localStorage.getItem('another-page') }));
       assert.deepStrictEqual(r, { drone: ['Moved quad'], design: ['My design'], map: ['My room'], program: ['My program'], file: [1, 2, 250], key: null, other: null }, how);
     };
-    await check(there, 'copied'); await there.locator('#designFiles').click(); assert(await there.locator('#moveTo').isHidden(), 'the new address offers to copy to itself');
+    await check(there, 'copied'); await there.locator('#droneGalleryBtn').click(); await there.locator('#droneBackup').click(); assert(await there.locator('#moveTo').isHidden(), 'the new address offers to copy to itself');
     assert.deepStrictEqual(await page.evaluate(() => localDesigns().length), 1, 'the old copy changed');
     // through a file, in a browser that has nothing; and over what is there, with LiftLab open in another tab
     const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#moveFile').click()]), at = await file.path();

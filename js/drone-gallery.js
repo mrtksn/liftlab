@@ -1,23 +1,24 @@
 'use strict';
-// The Drones window (+ Add drone in the top bar): the drones on the map, each to share with a link (share.js) or take off
-// it, and under them every drone there is to add: the designs you saved and the layouts LiftLab comes with, each in 3D
-// with its main figures. A design somebody shared comes in here too.
+// The Drone gallery (its button is in the top bar): where drones are named, saved, added, shared, imported and exported.
+// First the drones on the map, a row each; under them every one there is to add: those you saved (the design library,
+// designs.js) and the layouts LiftLab comes with, a card each, in 3D with its main figures.
 //
 // A card's picture and figures come from the design itself, put in a drone's place for a moment (droneGalleryRead), so
 // they are what the simulator would fly. The pictures are the Object library's (object-preview.js): one renderer, made
 // when a window opens and gone when it closes.
 const droneGallery = { node: null, cards: new Map(), waiting: [], reading: false, seen: null };   // cards: key → { it, sig, node, stage, facts, name, figure }
-const DRONE_GALLERY_FILTER = 8;   // more saved designs than this: a box to find one by name
+const DRONE_GALLERY_FILTER = 8;   // more saved drones than this: a box to find one by name
 
 /* ───────── what there is to show ───────── */
-// { key, sig (another one: drawn again), name, sub, title, put() (it, in a drone's place), use(), design() (to share it) }
+// { key, sig (another one: drawn again), name, sub, title, put() (it, in a drone's place), use(), design() (to share or export), rename(name);
+//   drone: the one on the map; saved: the saved design }
 const droneLayoutName = p => { const m = /^(.*?)\s*(?:\((.*)\))?$/.exec(p.label); return { name: m[1], sub: m[2] || '' }; };
 const droneCount = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 function droneGalleryItems() {
   return {
-    here: fleet.drones.map(d => ({ key: 'm:' + d.id, sig: '', drone: d, name: fleetName(d), use: () => droneGalleryPick(d), design: () => withDrone(d, designOf) })),
+    here: fleet.drones.map(d => ({ key: 'm:' + d.id, sig: '', drone: d, name: fleetName(d), use: () => droneGalleryPick(d), design: () => withDrone(d, () => JSON.parse(designSnap())), rename: name => { fleetRename(d, name); droneGalleryRender(); } })),
     mine: designs.list.map(d => ({ key: 'd:' + d.id, sig: String(d.savedAt || ''), name: d.name || 'Untitled design', sub: d.savedAt ? new Date(d.savedAt).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '',
-      put: () => { droneGalleryFiles(d.design); designInto(d.design); }, design: () => d.design,
+      saved: d, put: () => { droneGalleryFiles(d.design); designInto(d.design); }, design: () => d.design, rename: name => renameDesign(d, name),
       use: () => droneGalleryAdd(() => fleetCreate('quadx', { design: d.design, name: d.name, designName: d.name, designId: d.id })) })),
     layouts: Object.entries(PRESETS).map(([k, p]) => ({ key: 'p:' + k, sig: '', ...droneLayoutName(p), title: LL_DEFAULTS.layouts[k].about, put: () => presetInto(k), use: () => droneGalleryAdd(() => fleetCreate(k)) })),
   };
@@ -42,13 +43,16 @@ function droneFacts({ stats: s, servos, pack }, box) {
 /* ───────── the window ───────── */
 function droneGalleryOpen() {
   if (droneGallery.node || !fleet.ready) return;
-  const set = (key, title) => el('section', { class: 'drone-set', 'data-set': key, 'aria-labelledby': 'droneSet-' + key }, el('h3', { class: 'ui-heading', id: 'droneSet-' + key, text: title }), el('div', { class: key === 'here' ? 'drone-here' : 'object-grid', role: 'list' }));
+  const set = (key, title, ...more) => el('section', { class: 'drone-set', 'data-set': key, 'aria-labelledby': 'droneSet-' + key }, el('div', { class: 'drone-set__head' }, el('h3', { class: 'ui-heading', id: 'droneSet-' + key, text: title }), ...more), el('div', { class: key === 'here' ? 'drone-here' : 'object-grid', role: 'list' }));
   const find = UI.input({ type: 'search', id: 'droneFind', placeholder: 'Filter by name', 'aria-label': 'Filter drones', oninput: droneGalleryFilter });
   const dlg = droneGallery.node = el('dialog', { id: 'droneGalleryDlg', class: 'ask ui-dialog object-dialog', 'aria-labelledby': 'droneGalleryTitle' },
-    el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'droneGalleryTitle', text: 'Drones' }),
-      el('div', { class: 'dialog-actions' }, UI.button({ class: 'btn', id: 'droneShared', onclick: openShareIn }, 'Open a shared design…'), UI.button({ class: 'btn', id: 'droneGalleryClose', onclick: droneGalleryClose }, 'Close'))),
+    el('div', { class: 'dialog-toolbar' }, el('h2', { id: 'droneGalleryTitle', text: 'Drone gallery' }),
+      el('div', { class: 'dialog-actions' }, UI.button({ class: 'btn', id: 'droneImport', 'aria-haspopup': 'dialog', onclick: droneImportOpen }, 'Import…'), UI.button({ class: 'btn', id: 'droneGalleryClose', onclick: droneGalleryClose }, 'Close'))),
     el('p', { class: 'note', 'data-design-note': '', role: 'status', hidden: '' }),
-    el('div', { class: 'object-gallery drone-gallery' }, set('here', 'On the map'), el('div', { class: 'object-find' }, find), set('mine', 'My designs'), set('layouts', 'Layouts'), el('p', { class: 'hint', id: 'droneNone', hidden: '', text: 'No match.' })));
+    el('div', { class: 'object-gallery drone-gallery' }, set('here', 'On the map'), el('div', { class: 'object-find' }, find),
+      set('mine', 'My drones', el('span', { class: 'hint', id: 'droneWhere' }), UI.button({ class: 'btn sm', id: 'droneBackup', 'aria-haspopup': 'dialog', onclick: () => { $('#moveNote').hidden = true; $('#backupDlg').showModal(); } }, 'Back up…')),
+      set('layouts', 'Layouts'), el('p', { class: 'hint', id: 'droneNone', hidden: '', text: 'No match.' })));
+  dlg.querySelector('[data-set=mine]').append(el('p', { class: 'hint', id: 'droneMineNone', text: 'None saved yet.' }));
   dlg.addEventListener('close', e => { if (e.target === dlg) droneGalleryClose(); });
   document.body.append(dlg); dlg.showModal(); objectGlOpen();
   droneGallery.seen = new IntersectionObserver(droneGallerySeen, { root: dlg.querySelector('.drone-gallery'), rootMargin: '120px' });
@@ -65,57 +69,145 @@ function droneGalleryAdd(make) {
   droneGalleryDone(); return true;
 }
 function droneGalleryPick(d) { if (fleetSelect(d.id)) droneGalleryDone(); }
-function droneGalleryDone() { droneGalleryClose(); if (document.activeElement?.id === 'droneAdd') document.activeElement.blur(); }   // (its button doesn't keep the keyboard: Space flies)
+function droneGalleryDone() { droneGalleryClose(); if (document.activeElement?.id === 'droneGalleryBtn') document.activeElement.blur(); }   // (its button doesn't keep the keyboard: Space flies)
+function droneGallerySync() { if (droneGallery.node) droneGalleryRender(); }   // (what is saved changed: designs.js)
+
+/* ───────── what is done with one ───────── */
 function droneGalleryRemove(d) {
-  if (confirm(`Take ${fleetName(d)} off the map? Saved designs are kept.`) && fleetRemove(d.id)) droneGalleryRender();
+  if (confirm(`Take ${fleetName(d)} off the map?` + (designKept(d) ? '' : ' It isn’t saved as it is now.')) && fleetRemove(d.id)) droneGalleryRender();
 }
-function droneGallerySync() { if (droneGallery.node) droneGalleryRender(); }   // (the saved designs changed: designs.js)
+async function droneGallerySave(d) {
+  if (!await saveDesign(d)) return;
+  if (d === fleet.selected && LAB.frame?.contentWindow?.fcIde?.status?.().unsaved) designNote(`Saved “${fleetName(d)}”, without what isn’t saved yet in the FC lab.`);
+}
+function droneSaveAsOpen(d) {
+  const name = $('#droneSaveName'); droneGallery.saving = d; designNote('');
+  name.value = designFreeName(fleetName(d)); $('#droneSaveDlg').showModal(); name.focus(); name.select();
+}
+$('#droneSaveForm').addEventListener('submit', async e => {
+  e.preventDefault(); const field = $('#droneSaveName'), name = field.value.trim(); if (!name) return;
+  if (designs.list.some(d => d.name === name)) { designNote('That name is taken.'); field.focus(); field.select(); return; }   // (never over another one)
+  const rec = await saveDesign(droneGallery.saving, { name, over: null }); if (!rec) return;
+  $('#droneSaveDlg').close(); droneGalleryShow('d:' + rec.id);
+});
+// In the selected drone's place, where that one is; for the drone it is itself: back to how it was saved
+function droneReplaceItem(rec) {
+  const d = fleet.selected; if (!d) return [];
+  if (designRecord(d) !== rec) return [[`Put in place of ${fleetName(d)}`, async () => { if (await askToSave(rec.name, () => openDesign(rec))) droneGalleryDone(); }]];
+  return designKept(d) ? [] : [['Undo changes since saved', () => { if (confirm(`Put ${fleetName(d)} back to how it was saved?`)) { openDesign(rec); droneGalleryDone(); } }]];
+}
+function droneGalleryDelete(rec) { if (confirm(`Delete “${rec.name}”? Drones on the map stay.`)) removeDesign(rec.id); }
+// A card brought into sight and marked, after it was saved or imported
+function droneGalleryShow(key) {
+  $('#droneFind').value = ''; droneGalleryFilter();
+  for (const [k, c] of droneGallery.cards) c.node.classList.toggle('new', k === key);
+  droneGallery.cards.get(key)?.node.scrollIntoView({ block: 'nearest' });
+}
+
+/* ───────── import: a shared link or code (share.js), or a file ───────── */
+function droneImportOpen() {
+  $('#droneImportText').value = ''; droneImportSay(''); $('#droneImportDlg').showModal(); $('#droneImportText').focus();
+}
+function droneImportSay(t) { const n = $('#droneImportMsg'); n.textContent = t; n.className = 'hint bad'; }
+// Into your drones; where the browser keeps no more, on the map
+async function droneImport(read) {
+  let got; droneImportSay('');
+  try { got = await read(); } catch (e) { droneImportSay(e.message); return; }
+  const rec = { id: newId(), name: designFreeName(got.name || 'Imported drone'), savedAt: Date.now(), design: got.design }, kept = await storeDesign(rec);
+  $('#droneImportDlg').close();
+  if (kept) { renderDesigns(); droneGalleryShow('d:' + rec.id); designNote(`Imported “${rec.name}”.`); }
+  else if (droneGalleryAdd(() => fleetCreate('quadx', { design: rec.design, name: rec.name, designName: rec.name }))) designNote(`“${rec.name}” is on the map only: this browser has no room to save it.`);
+}
+$('#droneImportGo').addEventListener('click', () => droneImport(() => readDesignCode($('#droneImportText').value)));
+$('#droneImportPick').addEventListener('click', () => $('#droneImportFile').click());
+$('#droneImportFile').addEventListener('change', e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  droneImport(async () => {
+    try { const got = readDesignFile(await f.text()); return { ...got, name: got.name || f.name.replace(/\.json$/i, '') }; }
+    catch (err) { throw new Error(/^a backup/.test(err.message) ? `${f.name} is ${err.message}.` : `${f.name} isn’t a drone.`); }
+  });
+});
 
 function droneGalleryRender() {
   const items = droneGalleryItems(), G = droneGallery, all = Object.values(items).flat();
   for (const [key, card] of G.cards) { const it = all.find(x => x.key === key); if (!it || it.sig !== card.sig) droneCardRemove(card); }
   for (const [set, list] of Object.entries(items)) {
-    const box = G.node.querySelector(`[data-set=${set}]`), grid = box.lastChild; box.hidden = !list.length;
+    const grid = G.node.querySelector(`[data-set=${set}] [role=list]`);
     for (const it of list) {
       let card = G.cards.get(it.key); if (!card) { card = set === 'here' ? droneHereCard(it) : droneCard(it); G.cards.set(it.key, card); G.seen.observe(card.node); }
-      card.it = it; setText(card.name, it.name); card.name.title = it.name;
-      if (set === 'here') { card.node.classList.toggle('cur', it.drone === fleet.selected); card.del.disabled = fleet.drones.length < 2; card.del.title = card.del.disabled ? 'The only drone on the map stays' : 'Take it off the map'; }
+      card.it = it; card.call(it.name);
+      if (set === 'here') { card.node.classList.toggle('cur', it.drone === fleet.selected); droneSaveState(card); card.del.disabled = fleet.drones.length < 2; card.del.title = card.del.disabled ? 'The only drone on the map stays' : 'Take it off the map'; }
       grid.append(card.node);
     }
   }
   G.node.querySelector('.object-find').hidden = items.mine.length <= DRONE_GALLERY_FILTER;
+  setText($('#droneWhere'), designs.where === 'account' ? 'In your account' : 'In this browser only');
   droneGalleryFilter();
 }
 function droneGalleryFilter() {
   const find = $('#droneFind'), q = find.closest('[hidden]') ? '' : find.value.trim().toLowerCase(); let n = 0;
   for (const c of droneGallery.cards.values()) if (!c.it.drone) { c.node.hidden = !`${c.it.name} ${c.it.sub}`.toLowerCase().includes(q); n += !c.node.hidden; }
-  for (const set of ['mine', 'layouts']) { const box = droneGallery.node.querySelector(`[data-set=${set}]`); box.hidden = ![...box.lastChild.children].some(x => !x.hidden); }
-  $('#droneNone').hidden = !!n;
+  for (const set of ['mine', 'layouts']) { const box = droneGallery.node.querySelector(`[data-set=${set}]`); box.hidden = !!q && ![...box.querySelector('[role=list]').children].some(x => !x.hidden); }
+  $('#droneMineNone').hidden = !!designs.list.length; $('#droneNone').hidden = !!n;
 }
 
 /* ───────── the cards ───────── */
 const DRONE_SHARE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="3.5" r="1.8"/><circle cx="12" cy="12.5" r="1.8"/><circle cx="4" cy="8" r="1.8"/><path d="m5.6 7.1 4.8-2.7M5.6 8.9l4.8 2.7"/></svg>';
-const droneShareButton = card => UI.button({ class: 'icon-btn drone-share', 'data-drone-share': card.it.key, title: 'Share it with a link', 'aria-label': 'Share ' + card.it.name, html: DRONE_SHARE_ICON, onclick: () => openShare(card.it.name, card.it.design()) });
+const DRONE_MORE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg>';
+const DRONE_PEN_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M3 13l.7-3L10.9 2.8a1 1 0 0 1 1.4 0l.9.9a1 1 0 0 1 0 1.4L6 12.3 3 13z"/></svg>';
 function droneCardStart(it, does) {
-  const card = { it, sig: it.sig, figure: null };
-  card.stage = new ObjectStage({ label: `${it.name}, in 3D. Arrow keys turn it, + and − zoom, Enter ${does} it.`, page: true, onTap: () => card.it.use() }); card.stage.shown = false; card.stage.hold = true;
-  card.name = el('strong', { class: 'object-card__name' });
+  const card = { it, sig: it.sig, figure: null, says: [] };   // says: [node, what a screen reader hears, % its name]: it can get another name
+  card.stage = new ObjectStage({ label: '', page: true, onTap: () => card.it.use() }); card.stage.shown = false; card.stage.hold = true;
+  card.say = (node, text) => { card.says.push([node, text]); return node; };
+  card.say(card.stage.canvas, `%, in 3D. Arrow keys turn it, + and − zoom, Enter ${does} it.`);
+  card.name = it.rename ? droneNameField(card) : el('strong', { class: 'object-card__name' });
+  card.call = name => {
+    if (!it.rename) { setText(card.name, name); card.name.title = name; } else if (document.activeElement !== card.field) card.field.value = name;
+    for (const [node, text] of card.says) node.setAttribute('aria-label', text.replace('%', name));
+  };
   return card;
 }
+// Its name, to type another in: Enter or leaving it keeps it, Esc leaves it as it was
+function droneNameField(card) {
+  const field = card.field = card.say(UI.input({ class: 'drone-name', type: 'text', maxlength: '60', autocomplete: 'off', spellcheck: 'false', title: 'Rename' }), 'Name of %');
+  field.addEventListener('change', async () => { await card.it.rename(field.value); field.value = card.it.name; });
+  field.addEventListener('keydown', e => {
+    if (e.key === 'Enter') field.blur();
+    else if (e.key === 'Escape') { e.preventDefault(); field.value = card.it.name; field.blur(); }
+  });
+  return el('label', { class: 'drone-name-row' }, field, el('span', { class: 'drone-pen', html: DRONE_PEN_ICON }));
+}
+const droneShareButton = card => card.say(UI.button({ class: 'icon-btn drone-icon drone-share', 'data-drone-share': card.it.key, title: 'Share with a link', html: DRONE_SHARE_ICON, onclick: () => openShare(card.it.name, card.it.design()) }), 'Share %');
+// What else there is to do with it. items: [[what, does()]], after Rename and Export
+function droneMoreButton(card, items) {
+  const all = () => [['Rename', () => { card.field.focus(); card.field.select(); }], ['Export to a file', () => exportDesign(card.it.name, card.it.design())], ...items()];
+  const menu = menuButton({ icon: DRONE_MORE_ICON, over: true, cls: 'drone-icon', label: 'More', title: 'Rename, export …', items: () => all().map(([label], value) => ({ value, label })), onPick: i => all()[i][1]() });
+  card.say(menu.btn, 'More for %'); menu.btn.dataset.droneMore = card.it.key; return menu.node;
+}
 function droneCard(it) {   // one to add
-  const card = droneCardStart(it, 'adds'); card.facts = el('dl', { class: 'drone-facts' });
+  const card = droneCardStart(it, 'adds'), sub = it.sub || '\u00a0'; card.facts = el('dl', { class: 'drone-facts' });
   card.node = UI.card({ class: 'object-card drone-card3d', role: 'listitem', 'data-drone-item': it.key, title: it.title || null }, card.stage.node,
-    el('div', { class: 'object-card__foot' }, el('div', { class: 'object-card__text' }, card.name, el('p', { class: 'hint', text: it.sub || '\u00a0', title: it.sub || null })),
-      it.design ? droneShareButton(card) : null, UI.button({ class: 'btn', 'data-drone-add': it.key, 'aria-label': 'Add ' + it.name, onclick: () => card.it.use() }, 'Add')),
+    el('div', { class: 'object-card__foot' }, card.name, el('div', { class: 'drone-acts' }, el('p', { class: 'hint', text: sub, title: it.sub || null }),
+      ...(it.saved ? [droneShareButton(card), droneMoreButton(card, () => [...droneReplaceItem(card.it.saved), ['Delete', () => droneGalleryDelete(card.it.saved)]])] : []),
+      card.say(UI.button({ class: 'btn', 'data-drone-add': it.key, onclick: () => card.it.use() }, 'Add'), 'Add %'))),
     card.facts);
   return card;
 }
 function droneHereCard(it) {   // one on the map: a row
-  const card = droneCardStart(it, 'selects'); card.facts = el('p', { class: 'hint' });
-  card.del = UI.button({ class: 'icon-btn', 'data-drone-remove': it.drone.id, 'aria-label': `Take ${it.name} off the map`, onclick: () => droneGalleryRemove(it.drone) }, '×');
-  card.node = UI.card({ class: 'drone-row', role: 'listitem', 'data-drone-item': it.key }, card.stage.node, el('div', { class: 'object-card__text' }, card.name, card.facts), droneShareButton(card), card.del);
+  const card = droneCardStart(it, 'selects'), d = it.drone; card.facts = el('p', { class: 'hint' });
+  card.del = card.say(UI.button({ class: 'icon-btn', 'data-drone-remove': d.id, onclick: () => droneGalleryRemove(d) }, '×'), 'Take % off the map');
+  card.save = UI.button({ class: 'btn sm', 'data-drone-save': d.id, onclick: () => droneGallerySave(d) }, 'Save');
+  card.node = UI.card({ class: 'drone-row', role: 'listitem', 'data-drone-item': it.key }, card.stage.node, el('div', { class: 'drone-row__body' }, el('div', { class: 'drone-row__top' }, card.name, card.del), card.facts,
+    el('div', { class: 'drone-acts' }, card.save, card.say(UI.button({ class: 'btn sm', 'data-drone-save-as': d.id, 'aria-haspopup': 'dialog', title: 'Keep it as a new drone, under another name', onclick: () => droneSaveAsOpen(d) }, 'Save as…'), 'Save % as a new drone'),
+      droneShareButton(card), droneMoreButton(card, () => []))));
   return card;
 }
+function droneSaveState(card) {   // Save, with a dot when it was edited; Saved when there is nothing to save
+  const d = card.it.drone, kept = designKept(d), rec = designRecord(d), b = card.save, edited = !kept && !!d.unsaved;
+  setText(b, kept ? 'Saved' : 'Save'); b.disabled = kept; b.classList.toggle('unsaved', edited); b.setAttribute('aria-label', `${kept ? 'Saved' : 'Save'} ${fleetName(d)}${edited ? ', unsaved changes' : ''}`);
+  b.title = kept ? 'Saved as it is now' : (edited ? 'Unsaved changes. ' : '') + (rec ? `Update “${rec.name}” in My drones` : 'Keep it in My drones');
+}
+function droneGalleryStates() { if (droneGallery.node) for (const c of droneGallery.cards.values()) if (c.it.drone) droneSaveState(c); }
 function droneCardRemove(card) {
   droneGallery.seen.unobserve(card.node); card.stage.remove(); objectFigureFree(card.figure); card.node.remove(); droneGallery.cards.delete(card.it.key);
 }
@@ -149,4 +241,4 @@ function droneCardShow(card, read) {
   card.stage.hold = false; card.stage.root.add(fig); fig.userData.draw = fit; fit();
   card.stage.say(objectGl.renderer ? '' : 'No 3D picture: this browser has no WebGL left.');
 }
-$('#droneAdd').addEventListener('click', droneGalleryOpen);
+$('#droneGalleryBtn').addEventListener('click', droneGalleryOpen);

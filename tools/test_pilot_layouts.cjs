@@ -43,7 +43,7 @@ try{
    }
  }
  // Field focus keeps normal typing and slider navigation; control focus still supports pad activation.
- await page.locator('#droneName').focus();await page.keyboard.press('w');assert.strictEqual(await page.evaluate(()=>pilot.held.size),0);
+ await page.evaluate(()=>{openSet.add('frame');renderComps();});await page.locator('#frameMass-n').focus();await page.keyboard.press('w');assert.strictEqual(await page.evaluate(()=>pilot.held.size),0);
  await page.evaluate(()=>{openSet.add(actuators()[0].id);renderComps();const i=$('#compList input[type=range]');i.focus();});await page.keyboard.down('ArrowUp');assert.strictEqual(await page.evaluate(()=>pilot.held.size),0);await page.keyboard.up('ArrowUp');
  await page.locator('[data-ctrl="up"]').focus();await page.keyboard.down('Space');assert.deepStrictEqual(await page.evaluate(()=>[...pilot.held.keys()]),['up']);await page.keyboard.up('Space');assert.strictEqual(await page.evaluate(()=>pilot.held.size),0);
  await page.evaluate(()=>document.activeElement.blur());

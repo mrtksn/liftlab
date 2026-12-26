@@ -47,7 +47,7 @@ function fleetCanSelect(ownedEdit = false, ownDialog = null) {   // (ownDialog: 
   if (agent.busy) { fleetNotice('Stop the current AI task before changing drones.'); return false; }
   if (fleet.pendingEdits && !(ownedEdit && fleet.pendingEdits === 1)) { fleetNotice('Finish the current design operation before changing drones.'); return false; }
   if (DL.ws || INST.busy || INST.conn) { fleetNotice('Disconnect the real drone before changing simulated drones.'); return false; }
-  if ([...document.querySelectorAll('dialog[open]')].some(d => d !== ownDialog && d !== droneGallery.node) || edit.drag) return false;   // (the Drones window adds, selects and removes them itself)
+  if ([...document.querySelectorAll('dialog[open]')].some(d => d !== ownDialog && d !== droneGallery.node) || edit.drag) return false;   // (the Drone gallery adds, selects and removes them itself)
   return true;
 }
 function fleetRefresh() {
@@ -58,7 +58,7 @@ function fleetRefresh() {
   spRefs.length=0;buildSp();buildFlightEnvironmentFields();
   renderBattery(); syncFlightUi(); syncSp(); setPilotLevel(pilot.level);
   GS_UI.built = false; GS_UI.next = 0;
-  $('#designName').value = designs.name; renderUndo(); renderDesigns(); refreshEnvelope(); renderMass();
+  renderUndo(); renderDesigns(); refreshEnvelope(); renderMass();
   agent.rec = fleet.selected.agentMemory.rec; agent.recNext = fleet.selected.agentMemory.recNext; agent.recLast = fleet.selected.agentMemory.recLast;
   agent.cur = fleet.selected.chat; aiUi.draft = null; agentRender(); updateLive(); renderHealth(); cargoBarSync(); cargoSecSync();
   $('#crash').hidden = !S.crashed; if (S.crashed) $('#crashWhy').textContent = S.crashed;
@@ -94,7 +94,6 @@ function fleetRenderSelector() {
   const signature = fleet.drones.map(d => d.id+':'+fleetName(d)).join('|');
   if (select.dataset.signature !== signature) { select.replaceChildren(el('option',{value:'',text:'No drone selected'}),...fleet.drones.map(d => el('option',{value:d.id,text:fleetName(d)}))); select.dataset.signature = signature; }
   select.value = fleet.selected?.id || '';
-  if (fleet.selected) $('#droneName').value = fleetName(fleet.selected);
   fleetSelectionUi();
   if (!worldTabOn()) labSelectionChanged(fleet.selected?.id||null);   // (the FC lab keeps its drone, and what is unsaved in it, while the Map editor is open)
   if (typeof roomNavigation !== "undefined") roomNavigation.select();
@@ -135,7 +134,7 @@ function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
     applyDesign({...saved.design,environment:null});
     // (until 2026-12-25 the floor map's computer was the drone's own setting: now it is a job in the design, jobs.js)
     if (saved.navigationHost === 'pi' && onGround('place')) { const b = computers().boards.find(b => taskFits('place', b.kind)); if (b) jobMove(cfg.computers, 'place', b); }
-    designLoaded(saved.designId || null,saved.designName || ''); designs.preset = PRESETS[saved.preset] ? saved.preset : null;
+    designLoaded(saved.designId || null,saved.designName || '',!!saved.edited); designs.preset = PRESETS[saved.preset] ? saved.preset : null;
   } else {
     cfg.software = null; presetInto(key);
     cfg.software = designProgram(); designLoaded(null,''); designs.preset = key;
@@ -153,7 +152,7 @@ function fleetRemove(id = fleet.selected?.id) {
   if (fleet.visual === d) droneGraphicsSwitch(fleet.drones.find(x=>x!==d));
   for (const group of [d.graphics.drone,d.graphics.worldFx]) { scene.remove(group); disposeGroup(group); }
   for (const material of Object.values(d.graphics.mats)) material.dispose?.();
-  fleet.drones = fleet.drones.filter(x=>x!==d); fleetRenderSelector(); fleetSave(); return true;
+  fleet.drones = fleet.drones.filter(x=>x!==d); renderDesignState(); fleetRenderSelector(); fleetSave(); return true;
 }
 function fleetResetAll() {
   if (!fleet.ready || !fleetCanSelect()) return false;
@@ -205,8 +204,8 @@ function fleetTheme() {
 function fleetSnapshot() {
   if (fleet.active) captureDroneState(fleet.active.state);
   return {v:1,selected:fleet.selected?.id || wedit.drone,nextId:fleet.nextId,mapId:maps.current,terrain:{kind:terrain.kind,seed:terrain.seed},objects:worldObjectsSnapshot(),seeds:{...worldSeeds},environment:{...envr},drones:fleet.drones.map(d=>{
-    const s=d.state, {environment,...design}=withDrone(d,designOf);   // (the environment is the world's)
-    return {id:d.id,name:d.name,setpoint:{...s.setpoint},design,designId:s.designs.cur,designName:s.designs.name,preset:s.designs.preset,triggers:s.agentTriggers.map(({fired,last,was,...t})=>t),chat:s.agentChat};
+    const s=d.state, [{environment,...design},edited]=withDrone(d,()=>[designOf(),designChanged()]);   // (the environment is the world's)
+    return {id:d.id,name:d.name,setpoint:{...s.setpoint},design,designId:s.designs.cur,designName:s.designs.name,edited,preset:s.designs.preset,triggers:s.agentTriggers.map(({fired,last,was,...t})=>t),chat:s.agentChat};
   })};
 }
 function fleetSave() {
@@ -238,11 +237,11 @@ function fleetInit() {
 }
 $('#droneSelect').addEventListener('change',e=>fleetSelect(e.target.value));
 window.addEventListener('pagehide',fleetSave);
-$('#droneName').addEventListener('change',e=>{if (!fleet.selected) return; fleet.selected.name=e.target.value.trim().slice(0,80) || 'Drone';fleetRenderSelector();fleetSave();});
+function fleetRename(d,name) { name=name.trim().slice(0,60); if (!name) return; d.name=name; designEdited(d); renderDesignState(); fleetRenderSelector(); fleetSave(); }
 // Keep delayed file/account edits on their originating drone. Selection remains
 // available during read-only loading, but not halfway through a design mutation.
 function droneEditTask(fn) { return async function(...args) { fleet.pendingEdits++; try {return await fn(...args);}finally{fleet.pendingEdits--;} }; }
-saveDesign=droneEditTask(saveDesign);importDesign=droneEditTask(importDesign);openDesignCode=droneEditTask(openDesignCode);
+saveDesign=droneEditTask(saveDesign);openDesignCode=droneEditTask(openDesignCode);
 // Selection is a UI concern; the retained active/visual context is internal only.
 function fleetSelectionUi() {
   const world = !fleet.selected;

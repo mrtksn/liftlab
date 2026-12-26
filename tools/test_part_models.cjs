@@ -150,8 +150,8 @@ try{
  },id);assert(r.goodGap&&r.drop&&r.airborne,JSON.stringify(r));
  console.log('Separated solid collision gap, latch release geometry/CoM and five-second flight on its own program with mesh contacts passed');
  // Library/file/share assets survive a fresh origin context, rather than only the warm model cache.
- await page.evaluate(()=>{$('#designName').value='Imported camera';});assert(await page.evaluate(()=>saveDesign(true)));
- const downloaded=page.waitForEvent('download');await page.evaluate(()=>exportDesign());const download=await downloaded;
+ assert(await page.evaluate(async()=>!!await saveDesign(undefined,{name:'Imported camera',over:null})));
+ const downloaded=page.waitForEvent('download');await page.evaluate(()=>exportDesign('Imported camera',JSON.parse(designSnap())));const download=await downloaded;
  const exported=JSON.parse(fs.readFileSync(await download.path(),'utf8'));assert(exported.design.modelFiles.length===1);assert.strictEqual(Buffer.from(exported.design.modelFiles[0].files[0].data,'base64').compare(glbBox(2,1,1)),0);
  const code=await page.evaluate(()=>designCode('Camera link'));
  const cold=await browser.newContext({viewport:{width:1600,height:1000}}),other=await cold.newPage();other.on('pageerror',e=>errors.push(e.stack));await other.route(/fonts\.google|goatcounter|gc\.zgo/,r=>r.abort());await other.goto(url,{waitUntil:'networkidle'});await other.waitForFunction(()=>typeof fleet!=='undefined'&&fleet.ready&&brt.ready);

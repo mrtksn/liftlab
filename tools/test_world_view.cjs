@@ -75,8 +75,8 @@ try{
  assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===3)),'Hold R repeated or reset selected on release');
  await page.keyboard.down('r');await page.evaluate(()=>window.dispatchEvent(new Event('blur')));await page.waitForTimeout(700);await page.keyboard.up('r');assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===3)),'Blur did not cancel R');
  await page.keyboard.down('r');await page.evaluate(()=>fleetSelect(fleet.drones[1].id));await page.waitForTimeout(700);await page.keyboard.up('r');assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===3)),'Selection did not cancel R');
- await page.keyboard.down('r');await page.locator('#droneName').focus();await page.waitForTimeout(700);await page.keyboard.up('r');assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===3)),'Typing focus did not cancel R');
- await page.locator('#droneName').focus();await page.keyboard.down('r');await page.waitForTimeout(700);await page.keyboard.up('r');assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===3)),'Typing triggered fleet reset');
+ await page.evaluate(()=>{openSet.add('frame');renderComps();});await page.keyboard.down('r');await page.locator('#frameMass-n').focus();await page.waitForTimeout(700);await page.keyboard.up('r');assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===3)),'Typing focus did not cancel R');
+ await page.locator('#frameMass-n').focus();await page.keyboard.down('r');await page.waitForTimeout(700);await page.keyboard.up('r');assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===3)),'Typing triggered fleet reset');
  await page.evaluate(()=>{agent.busy=true;if(fleetResetAll())throw Error('Fleet reset bypassed AI lock');agent.busy=false;fleet.pendingEdits=1;if(fleetResetAll())throw Error('Fleet reset bypassed design lock');fleet.pendingEdits=0;DL.ws={};if(fleetResetAll())throw Error('Fleet reset reached real-drone connection');DL.ws=null;});
  const times=()=>page.evaluate(()=>fleet.drones.map(d=>d.state.S.t)),flown=()=>page.evaluate(()=>{for(const d of fleet.drones)withDrone(d,()=>{S.t=5;});});
  await page.evaluate(()=>fleetSelect(fleet.drones[0].id));await flown();await page.locator('#resetBtn').click();assert.deepStrictEqual(await times(),[0,5],'Reset button reset the wrong drone');
@@ -126,7 +126,7 @@ try{
  await page.locator('#viewSim').click();assert(await page.evaluate(id=>fleet.selected?.id===id&&!editMode&&!wedit.on,ids[1]),'The drone was not selected again');
  await page.evaluate(()=>{fleetSelect(fleet.drones[0].id);setEditMode(true);const selected=fleet.selected,paused=running;fleetResetAll();if(fleet.selected!==selected||!editMode||running!==paused)throw Error('Fleet reset changed Edit state');setEditMode(false);running=false;fleetSelect(null);});
  const shared=await page.evaluate(async()=>{fleetSelect(fleet.drones[0].id);const code=await designCode('Shared craft');fleetSelect(null);return code;});const unchanged=await page.evaluate(()=>fleet.drones.map(d=>JSON.stringify(d.state.cfg)));
- await page.locator('#droneAdd').click();await page.locator('#droneShared').click();await page.locator('#shareIn').fill(shared);await page.locator('#shareOpen').click();await page.waitForFunction(()=>fleet.drones.length===3&&fleet.selected?.name==='Shared craft');assert.deepStrictEqual(await page.evaluate(()=>fleet.drones.slice(0,2).map(d=>JSON.stringify(d.state.cfg))),unchanged,'Shared design replaced a retained drone');await page.evaluate(()=>{fleetRemove();fleetSelect(null);});
+ await page.locator('#droneGalleryBtn').click();await page.locator('#droneImport').click();await page.locator('#droneImportText').fill(shared);await page.locator('#droneImportGo').click();await page.locator('.drone-card3d.new [data-drone-add]').click();await page.waitForFunction(()=>fleet.drones.length===3&&fleet.selected?.name==='Shared craft');assert.deepStrictEqual(await page.evaluate(()=>fleet.drones.slice(0,2).map(d=>JSON.stringify(d.state.cfg))),unchanged,'Shared design replaced a retained drone');await page.evaluate(()=>{fleetRemove();fleetSelect(null);});
  console.log('World/dropdown/empty clicks, hover/cursor, orbit/pinch/cancel, camera, hidden controls and environment ownership');
  // Web Audio uses actual node graphs; each drone has duplicate part IDs but independent voices/events.
  await page.locator('#tSound').click();
@@ -168,7 +168,7 @@ try{
  }
  await page.setViewportSize({width:1600,height:1000});await page.waitForTimeout(200);
  if(process.env.TEST_SCREENSHOTS)await page.screenshot({path:process.env.TEST_SCREENSHOTS+'-desktop.png'});
- await page.locator('#viewSim').click();await page.locator('#droneAdd').click();await page.locator('[data-drone-add="p:blank"]').click();
+ await page.locator('#viewSim').click();await page.locator('#droneGalleryBtn').click();await page.locator('[data-drone-add="p:blank"]').click();
  assert(await page.evaluate(()=>fleet.selected&&fleet.drones.length===3&&editMode&&!$('#airframe').hidden&&$('#worldSide').hidden),'Add from world failed');
  const fixtures=await browser.newPage();await fixtures.goto('http://127.0.0.1:'+server.address().port+'/tools/test_ui_components.html');await fixtures.waitForFunction(()=>document.getElementById('testResults').textContent.includes('PASSED'));assert(await fixtures.evaluate(()=>!document.getElementById('testResults').textContent.includes('FAIL')),'UI component fixtures failed');await fixtures.close();
  assert.deepStrictEqual(errors,[]);console.log('World reload, physics/WASM, the Map editor open again, add with no drone selected and phone themes; no page errors');

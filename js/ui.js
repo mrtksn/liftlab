@@ -872,7 +872,6 @@ infoize(document);
 // The folded rows' summaries (Airframe tab): what's inside, at a glance.
 function syncFolds() {
   setText($('#frameSum'), frameSummary());
-  const n = typeof designs !== 'undefined' ? designs.list.length : 0; setText($('#designsCount'), n ? String(n) : 'none yet');
 }
 
 /* ───────── persistence (this browser only) ───────── */
@@ -884,7 +883,7 @@ function save() {
   if (typeof swFollowDesign === 'function') swFollowDesign();   // (its program's constants that are the design's settings)
   if (typeof markDesign === 'function') markDesign();   // undo history and "unsaved changes" (designs.js)
   try {
-    localStorage.setItem(LS, JSON.stringify({ cfg, designCur: typeof designs !== 'undefined' ? designs.cur : null, designPreset: typeof designs !== 'undefined' ? designs.preset : null, designName: typeof designs !== 'undefined' ? designs.name : '', designClean: typeof designs !== 'undefined' && !!designs.cur && designs.savedSnap === designSnap(), designEdited: typeof designs !== 'undefined' && designChanged(), terrain: { kind: terrain.kind, seed: terrain.seed } }));
+    localStorage.setItem(LS, JSON.stringify({ cfg, designCur: typeof designs !== 'undefined' ? designs.cur : null, designPreset: typeof designs !== 'undefined' ? designs.preset : null, designName: typeof designs !== 'undefined' ? designs.name : '', designClean: typeof designs !== 'undefined' && !!designs.cur && designs.savedKey === designKey(), designEdited: typeof designs !== 'undefined' && designChanged(), terrain: { kind: terrain.kind, seed: terrain.seed } }));
   } catch (e) {}
   if (typeof fleetSave === 'function') fleetSave();
 }

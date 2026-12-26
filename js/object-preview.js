@@ -1,6 +1,6 @@
 'use strict';
 // The 3D pictures in the Object library: a card's (object-library.js) and the settings' (object-settings.js); and the
-// Drones window's (drone-gallery.js).
+// Drone gallery's (drone-gallery.js).
 //
 // One renderer of their own draws them all, one after the other, and each picture is copied to its own canvas: a page
 // may hold only a few WebGL contexts, and a library any number of objects. It is made when the library opens and goes,
@@ -178,7 +178,7 @@ class ObjectStage {
 
 /* ───────── what stands round it in the settings ───────── */
 // The airframe at rest in its body axes: in one quiet colour, without the part being edited (except), or in the view's
-// colours (own: the Drones window, drone-gallery.js). Its own copy: the drone in the view may be flying.
+// colours (own: the Drone gallery, drone-gallery.js). Its own copy: the drone in the view may be flying.
 const OBJECT_OWN = { prop: 'ownProp', mass: 'ownMass', servo: 'ownMass', sensor: 'ownSensor', payload: 'ownCable', cargo: 'ownCargo', wing: 'ownWing' };   // (a part's material in the view → its one here; the rest are the frame's)
 function objectDroneFigure(except = null, own = false) {
   const m = objectMats(), g = new THREE.Group(), comps = cfg.comps.filter(c => c.id !== except), frame = own ? m.ownFrame : m.drone;
