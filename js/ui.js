@@ -471,10 +471,11 @@ function updateActs() {
   }
   for (const j of joints()) {
     const r = actRows.get(j.id), st = jst.get(j.id); if (!r || !st) continue;
-    const R = j.range || 1, pos = a => `calc(${(clamp(0.5 + a * R2D / (2 * R), 0, 1) * 100).toFixed(1)}% - 1px)`, t = jointTarget(j);
-    r.mk.style.left = pos(st.th); r.cmd.style.left = pos(t);
-    r.val.textContent = `${fmtSign(st.th * R2D)}° → ${fmtSign(t * R2D)}°`;
-    r.val.title = j.mode === 'manual' ? 'Actual angle → the angle you set' : 'Actual angle → commanded';
+    const f = motorFace(j), a = jointAsked(j), gone = !Number.isFinite(a.v), turns = motorTurns(j) === 'free', pos = x => `calc(${(clamp(0.5 + x / 2, 0, 1) * 100).toFixed(1)}% - 1px)`;
+    const top = motorSetting(j, 'rate') / 6, now = turns ? (st.rate || 0) * 30 / Math.PI : st.th * R2D;   // (one that turns on: its speed [rpm], over its top speed)
+    r.mk.style.left = pos(now / (turns ? top || 1 : f.hi || 1)); r.cmd.style.left = pos(gone ? 0 : a.v / (f.hi || 1)); r.cmd.hidden = gone;
+    r.val.textContent = `${fmtSign(now)}${turns ? ' rpm' : '°'} ${gone ? '· let go' : '→ ' + fmtSign(a.v) + (f.unit === '°' ? '°' : ' ' + f.unit)}`;
+    r.val.title = `${turns ? 'Actual speed' : 'Actual angle'} → ${j.mode === 'manual' ? 'what you set' : 'commanded'}`;
   }
 }
 // The check can take tens of milliseconds for a layout with several servo rotors, so a burst of edits (a

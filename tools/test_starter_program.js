@@ -42,6 +42,13 @@ CHECK(rtStarterFor([{ kind: 'servo', name: 'S', center: 1500 }]) === null, 'no p
   const linked = rtFromDesign(proj, { 'out.zero': [1510, 1480, 1500, 1500, 1500], 'out.unit': [9, 10, 11.111, 11.111, 11.111] });
   CHECK(JSON.parse(linked.constants).zero[0] === 1510 && JSON.parse(linked.constants).unit[0] === 9, 'a servo\'s middle and scale stay the design\'s');
   CHECK(rtStarterMoves([]) === null, 'no motor at all: no starter');
+  // Motors that say where they are: the starter shows it, an angle in degrees, a speed in rpm; none that doesn't answer
+  const says = [{ name: 'Knee', unit: '°', lo: -180, hi: 180, step: 1, zero: 0, per: Math.PI / 180, dev: 'knee', turns: 'range' }, { name: 'Wheel', unit: '%', lo: -100, hi: 100, step: 1, zero: 0, per: 0.01, dev: 'wheel', turns: 'free' }, servo('Grip', 45)];
+  const devices = [{ name: 'knee', outputs: [['angle', 1], ['speed', 1], ['torque', 1]] }, { name: 'wheel', outputs: [['angle', 1], ['speed', 1]] }], mp = rtStarterMoves(says), M = rtCompile(mp, { devices });
+  CHECK(!M.errors.length, `motors that answer: it compiles ${JSON.stringify(M.errors)}`);
+  CHECK(JSON.stringify(M.panel.show) === '["kneeDeg","wheelRpm"]' && JSON.parse(mp.constants).unit[0] === 0.0174533, 'what they say is shown, and a degree keeps its digits: ' + mp.constants.replace(/\s+/g, ' '));
+  const MR = new BenchRun(M, mp.files), S2 = new Array(64).fill(0); let r = MR.run(S2, [90, -50, 0], 0.001);
+  CHECK(Math.abs(r.out[0] - Math.PI / 2) < 1e-4 && Math.abs(r.out[1] + 0.5) < 1e-6 && r.out[2] === 1500, `each in its wire's unit: ${r.out}`);
 }
 for (const [what, outs] of Object.entries(designs)) {
   const proj = rtStarterFor(outs), C = rtCompile(proj);

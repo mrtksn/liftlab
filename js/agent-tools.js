@@ -10,7 +10,7 @@ const obj = (props, req = []) => ({ type: 'object', properties: props, required:
 const kindOf = c => c.type === 'sensor' ? c.kind : c.type === 'mass' && isWing(c) ? 'wing' : c.type;
 const partBrief = c => ({ id: c.id, type: kindOf(c), name: c.name, on: parentOf(c) ? parentOf(c).id : 'frame', pos: c.pos.map(v => Math.round(v * 1000) / 1000), mass: c.mass,
   ...(c.type === 'motor' ? { max_thrust_N: c.tmax, spin: c.spin > 0 ? 'CCW' : 'CW', pusher: !!c.push, tilt: c.tilt || 0, az: c.az || 0, prop_m: propR(c) * 2 } : {}),
-  ...(c.type === 'joint' ? { mode: c.mode, range: c.range, hinge_az: c.hingeAz, hinge_el: c.hingeEl } : {}),
+  ...(c.type === 'joint' ? { mode: c.mode, motor: c.mtype, ...(motorTurns(c) === 'range' ? { range: jointSpan(c) } : { turns: 'on and on' }), hinge_az: c.hingeAz, hinge_el: c.hingeEl } : {}),
   ...(c.type === 'mass' ? { shape: c.shape, size: c.size, aero: c.aero, battery: c.battery || undefined, camera: cameraSpec(c) || undefined } : {}), ...(c.type === 'sensor' ? { kind: c.kind } : {}) });
 function partOf(id) { const c = cfg.comps.find(x => x.id === +id || x.name === id); if (!c) throw new Error(`no part ${JSON.stringify(id)} (get_airframe lists them)`); return c; }
 

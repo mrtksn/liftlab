@@ -261,6 +261,25 @@ int main(int argc, char **argv) {
     CHECK(K.act == 0 && K.out[0] == 1500 && K.out[1] == 1500, "and runs, its outputs safe: %.0f %.0f (%s)", K.out[0], K.out[1], K.why);
     free(kimg); }
 
+  /* OFF, and what each output does on a stop: a propeller's stops; a joint's goes to its zero, is let go, or holds. */
+  { uint32_t kl; uint8_t *kimg = slurp(dir, "rt_off.rnp", &kl);
+    static rt_core K; static float k0[2048], k1[2048]; static int32_t c0[7168], c1[7168];
+    float *ka[2] = { k0, k1 }; int32_t *kc[2] = { c0, c1 };
+    rt_init(&K, ka, 2048, kc, 7168); K.n_out = 5; const float safe[5] = { 1000, 1500, NAN, INFINITY, INFINITY };
+    for (int i = 0; i < 5; i++) { K.safe[i] = safe[i]; K.lo[i] = 500; K.hi[i] = i == 4 ? 1700 : 2500; }
+    K.may_off = 30; rt_rest(&K);
+    CHECK(K.out[0] == 1000 && K.out[1] == 1500 && isnan(K.out[2]) && isnan(K.out[3]) && isnan(K.out[4]), "before anything is sent: stopped, at its zero, let go, nothing to hold");
+    CHECK(rt_load(&K, kimg, kl, why, sizeof why) == 0, "a program that lets go loads: %s", why);
+    rt_sensors KS; memset(&KS, 0, sizeof KS); uint32_t q = 0; float v[2] = { 0, 1800 };
+#define GO(off_, v_) do { v[0] = off_; v[1] = v_; KS.t += 0.001f; rt_knobs(&K, ++q, v, 2, KS.t); rt_step(&K, &KS, 0.001f); } while (0)
+    GO(0, 1800); CHECK(K.panic && K.out[1] == 1500 && isnan(K.out[2]) && isnan(K.out[3]), "not cleared yet: nothing moves");
+    rt_ctl(&K, RT_CTL_CLEAR, 0); GO(0, 1800); CHECK(K.out[0] == 1800 && K.out[1] == 1800 && K.out[2] == 1800 && K.out[3] == 1800 && K.out[4] == 1700, "running: as sent, within its limits");
+    rt_ctl(&K, RT_CTL_PANIC, 0); GO(0, 900); CHECK(K.out[0] == 1000 && K.out[1] == 1500 && isnan(K.out[2]) && K.out[3] == 1800 && K.out[4] == 1700, "stopped: 1000, 1500, let go, held at %.0f and %.0f", K.out[3], K.out[4]);
+    rt_ctl(&K, RT_CTL_CLEAR, 0); GO(1, 0); CHECK(K.out[0] == 1000 && isnan(K.out[1]) && isnan(K.out[2]) && isnan(K.out[3]) && isnan(K.out[4]), "OFF: the propeller stops, the others are let go");
+    rt_ctl(&K, RT_CTL_PANIC, 0); GO(1, 0); CHECK(K.out[1] == 1500 && isnan(K.out[3]), "stopped while let go: the ones that hold stay let go");
+#undef GO
+    free(kimg); }
+
   free(bad); free(img); free(nan_img);
   printf(fails ? "%d FAILED\n" : "runtime: ok\n", fails);
   return fails ? 1 : 0;

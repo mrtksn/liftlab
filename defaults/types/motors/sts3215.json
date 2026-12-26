@@ -1,0 +1,295 @@
+{
+ "id": "sts3215",
+ "label": "Feetech STS3215 bus servo",
+ "tag": "SRV",
+ "word": "servo",
+ "short": "bus servo",
+ "note": "Up to 12 on one wire. It says its angle, speed, load, voltage and temperature.",
+ "drives": "joint",
+ "signal": "serial",
+ "baud": 1000000,
+ "mass": 0.055,
+ "command": [
+  {
+   "unit": "rad",
+   "label": "Angle",
+   "turns": "range"
+  },
+  {
+   "unit": "rad/s",
+   "label": "Speed",
+   "turns": "free"
+  }
+ ],
+ "stops": [
+  "hold",
+  "zero",
+  "off"
+ ],
+ "feedback": {
+  "angle": "rad",
+  "speed": "rad/s",
+  "torque": "N·m",
+  "volts": "V",
+  "temp": "°C"
+ },
+ "params": {
+  "by": 0,
+  "busId": 1,
+  "range": 180,
+  "moveRate": 0,
+  "accel": 0,
+  "torqueShare": 1,
+  "volts": 7.4,
+  "rate": 312,
+  "torque": 1.91,
+  "stallAmps": 2.5,
+  "busHz": 100,
+  "band": 3,
+  "gearFriction": 0.06,
+  "idleW": 0.05,
+  "offset": 0,
+  "inertia": null,
+  "heatCapacity": null,
+  "cooling": null,
+  "tmaxC": 80
+ },
+ "presets": {
+  "key": "motor",
+  "label": "Version",
+  "choices": {
+   "7v4": {
+    "label": "7.4 V, 19.5 kg·cm",
+    "values": {
+     "volts": 7.4,
+     "rate": 312,
+     "torque": 1.91,
+     "stallAmps": 2.5,
+     "mass": 0.055
+    }
+   },
+   "12v": {
+    "label": "12 V, 30 kg·cm",
+    "values": {
+     "volts": 12,
+     "rate": 270,
+     "torque": 2.94,
+     "stallAmps": 2.7,
+     "mass": 0.055
+    }
+   }
+  }
+ },
+ "fields": [
+  {
+   "id": "busId",
+   "label": "Bus id",
+   "path": [
+    "busId"
+   ],
+   "min": 0,
+   "max": 253,
+   "step": 1,
+   "u": "",
+   "dp": 0,
+   "core": true,
+   "int": true
+  },
+  {
+   "id": "busHz",
+   "label": "Asked",
+   "path": [
+    "busHz"
+   ],
+   "min": 5,
+   "max": 1000,
+   "step": 5,
+   "u": "times/s",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "range",
+   "label": "Turns ±",
+   "path": [
+    "range"
+   ],
+   "min": 5,
+   "max": 180,
+   "step": 1,
+   "u": "°",
+   "dp": 0,
+   "core": true
+  },
+  {
+   "id": "moveRate",
+   "label": "Moves at most (0: as fast as it can)",
+   "path": [
+    "moveRate"
+   ],
+   "min": 0,
+   "max": 400,
+   "step": 5,
+   "u": "°/s",
+   "dp": 0
+  },
+  {
+   "id": "accel",
+   "label": "Speeds up at most (0: at once)",
+   "path": [
+    "accel"
+   ],
+   "min": 0,
+   "max": 2200,
+   "step": 10,
+   "u": "°/s²",
+   "dp": 0
+  },
+  {
+   "id": "torqueShare",
+   "label": "Torque it may use",
+   "path": [
+    "torqueShare"
+   ],
+   "min": 0.05,
+   "max": 1,
+   "step": 0.01,
+   "u": "%",
+   "dp": 0,
+   "k": 100
+  },
+  {
+   "id": "volts",
+   "label": "Rated voltage",
+   "path": [
+    "volts"
+   ],
+   "min": 1,
+   "max": 100,
+   "step": 0.1,
+   "u": "V",
+   "dp": 1
+  },
+  {
+   "id": "rate",
+   "label": "Top speed",
+   "path": [
+    "rate"
+   ],
+   "min": 6,
+   "max": 3000,
+   "step": 6,
+   "u": "°/s",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "torque",
+   "label": "Stall torque",
+   "path": [
+    "torque"
+   ],
+   "min": 0.05,
+   "max": 20,
+   "step": 0.01,
+   "u": "N·m",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "stallAmps",
+   "label": "Stall current",
+   "path": [
+    "stallAmps"
+   ],
+   "min": 0.1,
+   "max": 20,
+   "step": 0.1,
+   "u": "A",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "gearFriction",
+   "label": "What its gears hold without power",
+   "path": [
+    "gearFriction"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "u": "× its torque",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "offset",
+   "label": "Mounted off by · hidden",
+   "path": [
+    "offset"
+   ],
+   "min": -10,
+   "max": 10,
+   "step": 0.5,
+   "u": "°",
+   "dp": 1
+  },
+  {
+   "id": "heatCapacity",
+   "label": "Heat capacity",
+   "path": [
+    "heatCapacity"
+   ],
+   "min": 0.1,
+   "max": 10000,
+   "step": 0.1,
+   "u": "J/K",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "cooling",
+   "label": "Cooling",
+   "path": [
+    "cooling"
+   ],
+   "min": 0.001,
+   "max": 100,
+   "step": 0.01,
+   "u": "W/K",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "tmaxC",
+   "label": "Temperature limit",
+   "path": [
+    "tmaxC"
+   ],
+   "min": 40,
+   "max": 200,
+   "step": 1,
+   "u": "°C",
+   "dp": 0,
+   "hard": true
+  }
+ ],
+ "model": "// A Feetech STS servo: a geared motor with a magnetic encoder and a controller of its own. It keeps what its driver wrote\n// (goal): on; wheel (0: go to an angle, 1: turn at a speed); angle, speed (to move at; 0: as fast as it can), accel, and the\n// share of its torque it may use. Pushing over 80 % for 2 s, it protects itself: 20 %, until it gets where it should be\n// or is sent the other way.\nfunction model(st, p, params, dt) {\n  if (st.at == null) { st.at = 0; st.v = 0; st.hard = 0; st.way = 0; st.weak = 0; st.held = 0; }\n  const g = p.goal, live = p.volts > 3.5, top = params.rate * D2R, stall = params.torque, hold = params.gearFriction * stall;\n  if (!live || g.on < 1) { st.held = 0; st.weak = 0; st.hard = 0; return { torque: 0, watts: live ? params.idleW : 0, amps: 0, heat: 0, friction: hold, drive: 0 }; }\n  if (st.held < 1) { st.held = 1; st.at = p.angle; st.v = 0; }\n  let u = 0;\n  if (g.wheel > 0) { u = g.speed / top + 5 * (g.speed - p.speed) / top; st.at = p.angle; }\n  else {\n    const most = g.speed > 0 ? Math.min(g.speed, top) : top, acc = g.accel > 0 ? g.accel : 1000, far = g.angle - st.at;\n    const v = clamp(Math.sign(far) * Math.sqrt(2 * acc * Math.abs(far)), -most, most);\n    st.v = st.v + clamp(v - st.v, -acc * dt, acc * dt);\n    if (Math.abs(far) <= Math.abs(st.v) * dt + 0.0001) { st.at = g.angle; st.v = 0; } else st.at = st.at + st.v * dt;\n    u = (st.at - p.angle) / (params.band * D2R) + st.v / top;\n  }\n  const way = u < 0 ? -1 : 1;\n  st.hard = Math.abs(u) >= 0.8 && Math.abs(p.speed) < 0.1 * top && way === st.way ? st.hard + dt : 0;\n  st.way = way;\n  if (st.hard > 2) st.weak = way;\n  if (st.weak !== 0 && u * st.weak < 0.1) st.weak = 0;\n  const may = st.weak !== 0 ? 0.2 : g.torque;\n  u = clamp(u, -may, may);\n  const push = u * p.volts / params.volts - p.speed / top, amps = params.stallAmps * push;\n  return { torque: stall * push, watts: params.idleW + Math.max(0, u * p.volts * amps), amps: amps, heat: amps * amps * params.volts / params.stallAmps,\n    damp: stall / top, friction: hold, drive: u, state: st.weak !== 0 ? 1 : 0 };\n}\n",
+ "goal": [
+  "on",
+  "wheel",
+  "angle",
+  "speed",
+  "accel",
+  "torque"
+ ],
+ "driver": "// Feetech's STS and SMS servos on their one-wire serial bus (1 000 000 baud): packets FF FF, id, length, instruction (3\n// write, 2 read), register, bytes, checksum. The first time, and whenever it stopped answering: nothing kept over\n// power-off (55), answer at once (7), its mode (33), the torque it may use (48), then its goal and on (40). After that its\n// goal each time (41: acceleration, position, time, speed) and what it reads from 56 on. u null: let go.\nfunction driver(st, u, params, dt) {\n  const id = params.busId, wheel = params.by > 0 ? 1 : 0;\n  if (st.on == null) st.on = 0;\n  const seal = b => { let s = 0; for (let i = 2; i < 40; i++) { if (i >= b.length) break; s += b[i]; } return [...b, 255 - s % 256]; };\n  const write = (reg, bytes) => { serialWrite(seal([255, 255, id, bytes.length + 3, 3, reg, ...bytes])); return serialRead(6, 3).length === 6 ? 1 : 0; };\n  const two = (x, sign) => { const m = Math.min(Math.abs(Math.round(x)), sign - 1), w = x < 0 ? m + sign : m; return [w % 256, Math.floor(w / 256)]; };\n  const turn = 4096 / (2 * Math.PI);\n  if (u == null) { if (st.on > 0) st.on = write(40, [0]) > 0 ? 0 : 1; }\n  else {\n    const goal = wheel ? [Math.round(params.accel * D2R * turn / 100), 0, 0, 0, 0, ...two(u * turn, 32768)]\n      : [Math.round(params.accel * D2R * turn / 100), ...two(clamp(u * turn + 2048, 0, 4095), 32768), 0, 0, ...two(params.moveRate * D2R * turn, 32768)];\n    if (st.on < 1) {\n      if (write(55, [1]) < 1) return null;\n      write(40, [0]); write(7, [0]); write(33, [wheel]); write(48, two(params.torqueShare * 1000, 32768)); write(41, goal);\n      st.on = write(40, [1]);\n    } else write(41, goal);\n  }\n  serialWrite(seal([255, 255, id, 4, 2, 56, 8]));\n  const b = serialRead(14, 3);\n  if (b.length !== 14 || b[0] !== 255 || b[2] !== id) { st.on = 0; return null; }\n  let s = 0; for (let i = 2; i < 14; i++) s += b[i];\n  if (s % 256 !== 255) return null;\n  const mag = (lo, hi, sign) => { const w = hi * 256 + lo; return w >= sign ? sign - w : w; };\n  return { angle: (mag(b[5], b[6], 32768) - 2048) / turn, speed: mag(b[7], b[8], 32768) / turn, torque: mag(b[9], b[10], 1024) / 1000 * params.torque, volts: b[11] / 10, temp: b[12] };\n}\n",
+ "chip": "// A Feetech STS servo as its bus sees it, in the simulator: its registers, written (3) and read (2) by packets with its id\n// (254: everyone's, no answer) and a right checksum. x: how its shaft really is.\nfunction chip(st, v, params, x) {\n  if (st.r == null) { st.r = new Array(80).fill(0); const R = st.r; R[5] = params.busId; R[7] = 250; R[42] = 0; R[43] = 8; R[48] = 232; R[49] = 3; R[55] = 1; }\n  const R = st.r, n = v.length, turn = 4096 / (2 * Math.PI);\n  if (n < 6 || v[0] !== 255 || v[1] !== 255 || v[3] !== n - 4 || (v[2] !== params.busId && v[2] !== 254)) return { reply: [] };\n  let s = 0; for (let i = 2; i < 64; i++) { if (i >= n) break; s += v[i]; }\n  if (s % 256 !== 255) return { reply: [] };\n  const seal = b => { let k = 0; for (let i = 2; i < 40; i++) { if (i >= b.length) break; k += b[i]; } return [...b, 255 - k % 256]; };\n  const put = (r, val, sign) => { const m = Math.min(Math.abs(Math.round(val)), sign - 1), w = val < 0 ? m + sign : m; R[r] = w % 256; R[r + 1] = Math.floor(w / 256); };\n  const get = r => { const w = R[r + 1] * 256 + R[r]; return w >= 32768 ? 32768 - w : w; };\n  const data = [];\n  if (v[4] === 2) {\n    let at = Math.round(x.angle * turn) + 2048; at = at - 4096 * Math.floor(at / 4096);\n    put(56, at, 32768); put(58, x.speed * turn, 32768); put(60, clamp(x.torque / params.torque, -1, 1) * 1000, 1024); R[62] = Math.round(x.volts * 10); R[63] = Math.round(x.temp);\n    for (let i = 0; i < 32; i++) { if (i >= v[6]) break; data.push(R[(v[5] + i) % 80]); }\n  } else if (v[4] === 3) { for (let i = 0; i < 32; i++) { if (6 + i >= n - 1) break; R[(v[5] + i) % 80] = v[6 + i]; } }\n  const reply = []; if (v[2] !== 254) for (const b of seal([255, 255, params.busId, data.length + 2, 0, ...data])) reply.push(b);\n  return { reply: reply, goal: { on: R[40] === 1 ? 1 : 0, wheel: R[33] === 1 ? 1 : 0, angle: (get(42) - 2048) / turn, speed: get(46) / turn, accel: R[41] * 100 / turn, torque: get(48) / 1000 } };\n}\n",
+ "states": {
+  "1": {
+   "word": "overloaded",
+   "text": "overloaded: it pushed over 80 % for 2 s and holds with 20 % now",
+   "tone": "bad"
+  }
+ }
+}

@@ -56,7 +56,7 @@ function buildPowerMap() {
   syncMainPack(C, cfg.comps);
   const srcs = new Map(), at = key => { const s = consumerSource(C, comps, key); if (!s) return null; if (!srcs.has(s.id)) srcs.set(s.id, { src: s, spec: sourceSpec(C, s, comps) }); return s.id; };
   const m = { main: main && batteryWired(C, main) ? main.id : null, motor: new Map(), board: new Map(), part: new Map(), srcs, core: null, servos: null };
-  for (const c of comps.filter(c => c.type === 'motor')) m.motor.set(c.id, at('motor:' + c.id));
+  for (const c of comps.filter(c => c.type === 'motor' || (c.type === 'joint' && !jointOnServoRail(c)))) m.motor.set(c.id, at('motor:' + c.id));
   for (const b of C.boards) {
     const S = boardSupplyOf(C, b, comps), id = at('board:' + b.id), P = S.spec;
     const eff = ['direct', 'direct5', 'usb'].includes(S.kind) ? 1 : P.vmax < 5 ? POWER_SUPPLIES.boost5.eff : P.vmin > 5.5 ? POWER_SUPPLIES.reg5.eff : 1;

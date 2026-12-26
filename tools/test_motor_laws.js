@@ -100,7 +100,7 @@ for (let run = 0; run < 60; run++) {
     const angle = Math.fround(R(-1.5, 1.5)), rate = Math.fround(R(-8, 8));
     q.push([S.t, clamp((us - center) / per, -Rg, Rg)]); while (q.length > 1 && q[1][0] <= S.t - j.lag + 1e-9) q.shift();
     const t = servoTorque(q[0][1] + j.offset * D2R - angle, rate, { stall: j.torque, speed: Math.max(1, j.rate) * D2R, band: 3 * D2R });
-    const on = motorRun(j, st, T, motorCmd(j, st, us, motorSetting(j, 'lag')), angle, rate, 5, 25, DT);
+    const on = motorRun(j, st, T, motorCmd(j, st, us, motorSetting(j, 'lag')), angle - motorSetting(j, 'offset') * D2R, rate, 5, 25, DT);   // (mounted off by a little: its own angle is that much less)
     close(on.torque, t, `servo ${run} step ${n} torque`, j.torque); close(on.watts, servoWatts(phys, t, rate, j.torque), `servo ${run} step ${n} power`, 1 + 8 * j.torque); steps++;
     assert.equal(on.damp, 0); assert.equal(on.friction, 0);
   }

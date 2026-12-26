@@ -28,10 +28,11 @@ function designValues() {
   const bus = hardwareBus(computers(), b), B = typeof battCfg === 'function' ? battCfg() : null;
   return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? BATT_LOW) * B.cells * 100) / 100 } : {}), ...designMixer(b), ...designUnits(b) };
 }
-// What each output sends for 0 and for one unit more (rt-program.js rtStarterMoves): a servo's middle pulse and a degree's.
+// What each output sends for 0 and for one unit more, as people set it (motorFace; rt-program.js rtStarterMoves): a servo's
+// middle pulse and a degree's.
 function designUnits(b) {
-  const chs = runtimeChannels(b), r3 = v => Math.round(v * 1000) / 1000;
-  return chs.length ? { 'out.zero': chs.map(ch => r3(ch.kind === 'servo' ? ch.center : ch.safe)), 'out.unit': chs.map(ch => ch.kind === 'servo' ? r3(ch.usPerRad * D2R) : 0) } : {};
+  const chs = runtimeChannels(b), r5 = v => +v.toPrecision(6);
+  return chs.length ? { 'out.zero': chs.map(ch => r5(ch.j ? ch.face.zero : ch.safe)), 'out.unit': chs.map(ch => ch.j ? r5(ch.face.per) : 0) } : {};
 }
 // The mixer, from where the design's motors sit, which way they push and turn, and what its servos tilt (rtMixer)
 const MIX_TILT = 0.35;   // [rad] a servo's full deflection for steering, at most
@@ -41,10 +42,11 @@ function designMixer(b) {
   if (!(lift > 0)) return {};
   const hover = Math.min(1, M.m * G / lift), at = (c, ang) => { const n = rotorNow(c, ang), w = wrenchCol(n.p, n.d, spinOf(c), kappaOf(c), M.c); return [w[2], w[3], w[4], w[5]]; };
   const mix = rtMixer(chs.map(ch => {
-    if (ch.kind !== 'servo') return { f: at(ch.c, restAngle).map(x => x * ch.c.tmax), bend: curveHat(ch.c) };
-    const most = Math.min(MIX_TILT, ch.j.range * D2R), side = s => motors.map(c => at(c, j => restAngle(j) + (j === ch.j ? s * most : 0)).map(x => x * c.tmax * hover));
+    if (!ch.j) return { f: at(ch.c, restAngle).map(x => x * ch.c.tmax), bend: curveHat(ch.c) };
+    if (ch.turns !== 'range') return { f: [0, 0, 0, 0], servo: { mid: ch.face.zero, span: 0 } };   // (a wheel steers no propeller)
+    const most = Math.min(MIX_TILT, ch.face.hi * D2R), side = s => motors.map(c => at(c, j => restAngle(j) + (j === ch.j ? s * most : 0)).map(x => x * c.tmax * hover));
     const up = side(1), dn = side(-1);
-    return { f: [0, 1, 2, 3].map(k => up.reduce((s, w, i) => s + (w[k] - dn[i][k]) / 2, 0)), servo: { mid: ch.center, span: Math.round(most * ch.usPerRad) } };
+    return { f: [0, 1, 2, 3].map(k => up.reduce((s, w, i) => s + (w[k] - dn[i][k]) / 2, 0)), servo: { mid: ch.face.zero, span: ch.unit === 'µs' ? Math.round(most * R2D * ch.face.per) : +most.toFixed(4) } };
   }), M.m * G, [M.J[0], M.J[4]]);
   return mix || {};
 }
@@ -139,11 +141,12 @@ function designStarter() {
   const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return null;
   const chs = runtimeChannels(coreB), nameOf = j => j.name || 'Servo ' + j.id;
   if (!chs.some(ch => ch.c)) {
-    const p = rtStarterMoves(chs.map(({ j, center, usPerRad }) => ({ name: nameOf(j), unit: '°', lo: -j.range, hi: j.range, step: j.range < 10 ? 0.1 : 1, zero: center, per: usPerRad * D2R })));
+    const dev = new Map(designDevices().map(d => [d.c, d.name]));
+    const p = rtStarterMoves(chs.map(({ j, face, turns }) => ({ name: nameOf(j), ...face, lo: +face.lo.toFixed(2), hi: +face.hi.toFixed(2), turns, dev: dev.get(j) || null })));
     return p ? fixSoftware({ kind: 'runtime', project: p }) : null;
   }
   const outs = chs.map(ch => {
-    if (ch.kind === 'servo') return { kind: 'servo', name: nameOf(ch.j), center: ch.center };
+    if (ch.j) return { kind: 'servo', name: nameOf(ch.j), center: ch.face.zero };
     const P = rotorNow(ch.c, restAngle);
     return { kind: ch.kind, name: ch.c.name || 'M' + ch.c.id, pos: P.p, dir: P.d, spin: spinOf(ch.c), stop: ch.safe,
       lo: ch.kind === 'esc' ? ch.min : 0, hi: ch.kind === 'esc' ? ch.max : ch.hi };
@@ -179,8 +182,10 @@ function simLaunchStep(R, dt) {
 }
 
 /* ── the runtime on the flight controller's board ── */
-// The flight controller's outputs in the runtime's order (flight.c, outputs.c hw_outputs_raw): the motors wired to
-// it, then its servos; each with its safe value and limits as the firmware sets them up.
+// The flight controller's outputs in the runtime's order (flight.c, outputs.c hw_outputs_raw): the propeller motors wired
+// to it, then its servos on a pulse, then its joints' other motors (bridges, buses); each with its limits, and its safe value,
+// what it gets when its program stops: a number, NaN (let go) or Infinity (whatever it was sent last), as the firmware sets
+// them up. A joint's: turns and unit (motorCommand), face (motorFace).
 function runtimeChannels(coreB) {
   const C = computers(), bus = hardwareBus(C, coreB), period = 1e6 / (bus.escHz || 400), out = [];
   for (const c of actuators()) {
@@ -189,12 +194,13 @@ function runtimeChannels(coreB) {
     if (brushed) { const mx = (C.wiring.parts[c.id].maxDuty ?? 100) / 100; out.push({ c, kind: 'brushed', safe: 0, lo: 0, hi: mx }); }
     else out.push({ c, kind: 'esc', safe: bus.escStop > 0 ? bus.escStop : bus.escMin, lo: 500, hi: Math.min(2500, period - 20), min: bus.escMin, max: bus.escMax });
   }
+  const drives = [];
   for (const j of joints()) {
     if (wiredTo(j) !== coreB) continue;
-    const p = C.wiring?.parts?.[j.id] || {};
-    out.push({ j, kind: 'servo', safe: p.center ?? 1500, lo: 500, hi: 2500, center: p.center ?? 1500, usPerRad: p.usPerRad ?? 636.6 });
+    const T = motorTypeOf(j), x = motorCommand(j, T), face = motorFace(j, T), pulse = T.signal === 'pulse', stop = motorStop(j, T);
+    (pulse ? out : drives).push({ j, kind: pulse ? 'servo' : 'drive', unit: x.unit, turns: x.turns, face, stop, safe: stop === 'off' ? NaN : stop === 'hold' ? Infinity : x.zero, lo: pulse ? 500 : x.lo, hi: pulse ? 2500 : x.hi });
   }
-  return out.slice(0, RT_OUT_MAX);
+  return [...out, ...drives].slice(0, RT_OUT_MAX);
 }
 // Set the board up and load the design's program. 0 if it runs; else brt.err says why.
 function rtStartBoard(w, coreB) {
@@ -207,7 +213,7 @@ function rtStartBoard(w, coreB) {
   if (im.tooBig) { brt.err = `Your program: ${im.bytes} bytes, more than the ESP32 takes (${RT_IMG_MAX})`; globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.rt = null; return -1; }
   const chans = runtimeChannels(coreB), hb = (hardwareBus(computers(), coreB).rtHb ?? 0.5);
   frIn(w, chans.flatMap(ch => [ch.safe, ch.lo, ch.hi]));
-  w.rt_setup(chans.length, 0, 1 / boardTaskHz(coreB, 'core'));   // (no link watch here: the page is the link, and always there)
+  w.rt_setup(chans.length, chans.reduce((m, ch, i) => ch.j ? m | 1 << i : m, 0), 0, 1 / boardTaskHz(coreB, 'core'));   // (no link watch here: the page is the link, and always there)
   new Uint8Array(w.memory.buffer, w.img_ptr(), im.img.length).set(im.img);
   const e = w.rt_load(im.img.length);
   if (e) { brt.err = 'Your program: ' + cstr(w, w.txt_ptr(), 200); globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.rt = null; return -1; }

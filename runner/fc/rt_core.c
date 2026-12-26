@@ -85,7 +85,7 @@ static const char *check_pi(const rn_prog *P, int fi, int list) {
   const rn_fn *f = &P->fn[fi];
   if (f->n_args != 4) return "pi takes st, s, knobs, dt";
   if (f->arg_addr[0] >= 0) return "pi's first input isn't its memory (st)";
-  if ((f->arg_size[1] < RT_PI_S_BASE || f->arg_size[1] > RT_PI_S_BASE + RT_SHOW_MAX) && ((f->arg_size[1] != RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE && f->arg_size[1] != RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE + RT_PI_S_NEAR) || f->arg_size[1] > RT_SIN_CAP)) return "pi's s isn't what this runtime gives (another version?)";
+  if ((f->arg_size[1] < RT_PI_S_BASE || f->arg_size[1] > RT_PI_S_BASE + RT_SHOW_MAX) && ((f->arg_size[1] != RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE && f->arg_size[1] != RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE + RT_PI_S_NEAR) || f->arg_size[1] > RT_PI_ROOM)) return "pi's s isn't what this runtime gives (another version?)";
   if (f->arg_size[2] > RT_KNOB_MAX) return "more knobs than the runtime takes";
   if (f->arg_size[3] != 1) return "pi's dt isn't a number";
   if (f->ret_size < 2 + list || f->ret_size > 2 + list + RT_SHOW_MAX) return "pi doesn't return { out, show, panic } as this runtime reads it";
@@ -116,6 +116,7 @@ int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn) {
   return 0;
 }
 
+void rt_rest(rt_core *R) { for (int i = 0; i < R->n_out; i++) R->out[i] = R->safe[i] >= RT_OFF ? __builtin_nanf("") : R->safe[i]; }
 int rt_dev_floats(const rt_core *R) {
   if (R->act < 0 || R->fi[R->act] < 0) return 0;
   const int n = R->P[R->act].fn[R->fi[R->act]].arg_size[1] - RT_S_N; return n > 0 ? n : 0;
@@ -346,7 +347,11 @@ static void step_body(rt_core *R, float dt) {
   /* the outputs */
   for (int i = 0; i < R->n_out; i++) {
     float v = R->safe[i];
-    if (!R->panic && ran && i < n) v = out[i] < R->lo[i] ? R->lo[i] : out[i] > R->hi[i] ? R->hi[i] : out[i];
+    if (!R->panic && ran && i < n) {
+      if (R->pi || out[i] < RT_OFF / 10) v = out[i] < R->lo[i] ? R->lo[i] : out[i] > R->hi[i] ? R->hi[i] : out[i];
+      else if (R->may_off >> i & 1u) v = __builtin_nanf("");
+    }
+    if (v >= RT_OFF && !R->pi) v = R->out[i];   /* (held: what it was sent last) */
     R->out[i] = v;
   }
 }

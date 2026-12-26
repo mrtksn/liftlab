@@ -1,0 +1,118 @@
+{
+ "id": "servo360",
+ "label": "Continuous servo",
+ "tag": "SRV",
+ "word": "servo",
+ "short": "servo",
+ "note": "A pulse 50 times a second sets the speed.",
+ "drives": "joint",
+ "signal": "pulse",
+ "supply": 5,
+ "mass": 0.01,
+ "command": {
+  "unit": "µs",
+  "lo": 500,
+  "hi": 2500,
+  "zero": "center",
+  "turns": "free",
+  "span": "span"
+ },
+ "stops": [
+  "zero",
+  "off"
+ ],
+ "params": {
+  "rate": 660,
+  "torque": 0.13,
+  "center": null,
+  "span": 500,
+  "dead": 5,
+  "lag": 0.02,
+  "offset": 0,
+  "idleW": 0.05,
+  "stallW": 3,
+  "efficiency": 0.65,
+  "gearFriction": 0.1,
+  "inertia": null
+ },
+ "fields": [
+  {
+   "id": "rate",
+   "label": "Top speed",
+   "path": [
+    "rate"
+   ],
+   "min": 60,
+   "max": 2000,
+   "step": 10,
+   "u": "°/s",
+   "dp": 0,
+   "core": true
+  },
+  {
+   "id": "torque",
+   "label": "Stall torque",
+   "path": [
+    "torque"
+   ],
+   "min": 0.01,
+   "max": 5,
+   "step": 0.01,
+   "u": "N·m",
+   "dp": 2
+  },
+  {
+   "id": "span",
+   "label": "Full speed at ±",
+   "path": [
+    "span"
+   ],
+   "min": 50,
+   "max": 1000,
+   "step": 10,
+   "u": "µs",
+   "dp": 0
+  },
+  {
+   "id": "dead",
+   "label": "Stands still within ±",
+   "path": [
+    "dead"
+   ],
+   "min": 0,
+   "max": 100,
+   "step": 1,
+   "u": "µs",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "lag",
+   "label": "Command delay · hidden",
+   "path": [
+    "lag"
+   ],
+   "min": 0,
+   "max": 0.15,
+   "step": 0.005,
+   "u": "ms",
+   "dp": 0,
+   "k": 1000,
+   "hard": true
+  },
+  {
+   "id": "gearFriction",
+   "label": "What its gears hold without power",
+   "path": [
+    "gearFriction"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "u": "× its torque",
+   "dp": 2,
+   "hard": true
+  }
+ ],
+ "model": "// A continuous servo: a hobby servo that turns on and on, so the width of its pulse is a speed: still at its centre, full\n// speed `span` µs to either side. Its electronics brake it when it is told to stand still; without pulses or power only its\n// gears hold it.\nfunction model(st, p, params, dt) {\n  const stall = params.torque, top = Math.max(1, params.rate) * D2R, on = p.volts > 0.5 && p.cmd >= 500;\n  if (!on) return { torque: 0, watts: p.volts > 0.5 ? params.idleW : 0, friction: params.gearFriction * stall, drive: 0 };\n  const far = p.cmd - params.center, u = Math.abs(far) <= params.dead ? 0 : clamp(far / params.span, -1, 1);\n  const torque = stall * (u - p.speed / top), load = Math.min(1, Math.abs(torque) / Math.max(0.001, stall));\n  return { torque: torque, watts: params.idleW + params.stallW * load * load + Math.max(0, torque * p.speed) / params.efficiency, damp: stall / top,\n    friction: params.gearFriction * stall, drive: u };\n}\n"
+}

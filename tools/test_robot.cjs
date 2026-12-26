@@ -1,8 +1,8 @@
 'use strict';
 // A robot with no propeller in the page: a two-joint arm built from a bare frame. Its program comes by itself (a
 // slider for each joint) and follows its parts until someone edits it; Run sends the sliders' angles to the servos,
-// Stop takes them back to their middle; a servo "moved by me" stands where it's set; the airframe check doesn't
-// scold it for not flying; an old design's set angle stays.
+// Stop does what each is set to (holds, goes to its middle, lets go); a servo "moved by me" stands where it's set; the
+// airframe check doesn't scold it for not flying; an old design's set angle stays.
 //   node tools/test_robot.cjs [--enable-gpu]
 const assert = require('assert'), { serve, launch, flying } = require('./browser.cjs');
 const server = serve();
@@ -39,14 +39,19 @@ const server = serve();
     assert.deepStrictEqual(built.rows, ['Shoulder', 'Elbow'], 'a row for each servo, with no motor there');
     assert.deepStrictEqual(built.check, ['', 'Stays on the ground']);
 
-    // Run: the sliders move the servos; Stop: back to their middle
+    // Run: the sliders move the servos. Stop: a new one holds; one set to goes to its middle, or gets no pulses at all
     const moved = await page.evaluate(async () => {
-      fly(0.2); runtimeCtl('run'); fly(0.2); brt.rt.knobs.shoulder = 30; brt.rt.knobs.elbow = -45; fly(1.5); const run = angles();
-      runtimeCtl('stop'); fly(1.5); return { run, stop: angles(), crashed: S.crashed };
+      const set = async (a, b) => { arm.sh.stop = a; arm.el.stop = b; structural(); doReset(); running = false; await settle(); };
+      const go = () => { fly(0.2); runtimeCtl('run'); fly(0.2); brt.rt.knobs.shoulder = 30; brt.rt.knobs.elbow = -45; fly(1.5); const run = angles(); runtimeCtl('stop'); fly(1.5); return [run, angles(), joints().map(j => jst.get(j.id).cmd)]; };
+      const kinds = [arm.sh.stop, arm.el.stop], hold = go(); await set('zero', 'off'); const mixed = go(); await set('hold', 'hold');
+      return { kinds, hold, mixed, crashed: S.crashed };
     });
     assert(!moved.crashed, moved.crashed);
-    assert(Math.abs(moved.run[0] - 30) < 3 && Math.abs(moved.run[1] + 45) < 3, 'Run: the servos go where the sliders say: ' + moved.run);
-    assert(moved.stop.every(a => Math.abs(a) < 3), 'Stop: their middle: ' + moved.stop);
+    assert.deepStrictEqual(moved.kinds, ['hold', 'hold'], 'a new servo holds on Stop');
+    const close = (a, b) => a.every((x, i) => Math.abs(x - b[i]) < 3);
+    assert(close(moved.hold[0], [30, -45]), 'Run: the servos go where the sliders say: ' + moved.hold[0]);
+    assert(close(moved.hold[1], [30, -45]), 'Stop: they hold: ' + moved.hold[1]);
+    assert(Math.abs(moved.mixed[1][0]) < 3 && moved.mixed[2][0] === 1500 && Number.isNaN(moved.mixed[2][1]), 'Stop: one to its middle, the other let go: ' + JSON.stringify(moved.mixed));
 
     // Moved by me: where it's set, whatever the program sends. Its wired centre is the servo's middle.
     const mine = await page.evaluate(async () => {

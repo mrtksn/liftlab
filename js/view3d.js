@@ -224,7 +224,7 @@ function servoSweep(j) {
   return { a, rest: unit(rest), radius, arcs };
 }
 function buildRangeVis(j, p) {
-  const { a, rest, radius, arcs } = servoSweep(j), v = crs(a, rest), R = j.range * D2R, N = 36;
+  const { a, rest, radius, arcs } = servoSweep(j), v = crs(a, rest), R = Math.min(180, jointSpan(j)) * D2R, N = 36;
   const at = (rad, th, off = [0, 0, 0]) => new THREE.Vector3(...add(off, add(scl(rest, rad * Math.cos(th)), scl(v, rad * Math.sin(th)))));
   const col = colorOf('--swing');   // servo travel has its own colour, apart from the rotors' blue
   const m = {

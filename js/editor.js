@@ -122,7 +122,7 @@ function updateEditMsg() {
 const swingPrev = { play: true, th: 0, t0: 0, id: null };
 function previewAngle(j) {
   if (!editMode || edit.sel !== j.id) return 0;
-  const R = j.range * D2R;
+  const R = Math.min(180, jointSpan(j)) * D2R;
   if (swingPrev.play) swingPrev.th = R * Math.sin((performance.now() - swingPrev.t0) / 1000 * 2 * Math.PI / 2.8);
   return clamp(swingPrev.th, -R, R);
 }
@@ -150,10 +150,10 @@ function renderEditTools(c) {
   const angBox = el('span', { class: 'ang', title: `Relative to ${mountName(c)}; 0° swings toward ${swingRefName(c)}` },
     btn('⟲', 'Turn the swing 15° one way', () => nudge(-15)), ang, el('span', { class: 'unit', text: '°' }), btn('⟳', 'Turn the swing 15° the other way', () => nudge(15)));
 
-  const step = d => { c.range = clamp(c.range + d, 5, 90); changed('range'); };
-  const travel = el('span', { class: 'range-step' }, btn('−', 'Less travel (5°)', () => step(-5)), el('b', { class: 'rv', text: `±${c.range}°` }), btn('+', 'More travel (5°)', () => step(5)));
+  const free = motorTurns(c) === 'free', step = d => { c.range = clamp(jointSpan(c) + d, 5, jointSpanMost(c)); changed('range'); };
+  const travel = free ? null : el('span', { class: 'range-step' }, btn('−', 'Less travel (5°)', () => step(-5)), el('b', { class: 'rv', text: `±${jointSpan(c)}°` }), btn('+', 'More travel (5°)', () => step(5)));
 
-  const R = c.range;
+  const R = Math.min(180, jointSpan(c));
   const play = btn(swingPrev.play ? '❚❚' : '▶', swingPrev.play ? 'Pause the preview' : 'Play the preview', () => {
     swingPrev.play = !swingPrev.play;
     if (swingPrev.play) swingPrev.t0 = performance.now() - 1000 * 2.8 / (2 * Math.PI) * Math.asin(clamp(swingPrev.th / (R * D2R), -1, 1));
@@ -166,7 +166,7 @@ function renderEditTools(c) {
   const hold = (label, deg) => btn(label, `Hold at ${label}`, () => { swingPrev.play = false; swingPrev.th = deg * D2R; renderEditTools(c); });
 
   box.append(row('Swings', seg, angBox),
-    row('Travel', travel, el('span', { class: 'st-note', text: `either side of where its parts sit now` })),
+    row('Travel', ...(free ? [el('span', { class: 'st-note', text: 'turns on and on' })] : [travel, el('span', { class: 'st-note', text: `either side of where its parts sit now` })])),
     row('Preview', play, hold(`−${R}°`, -R), scrub, hold(`+${R}°`, R), at));
 }
 
@@ -244,7 +244,7 @@ function dragTo(e) {
   if (d.h.kind === 'travel') {   // drag a fan end round the hinge: the travel is how far it is from 0°
     const p = onPlane(ray, d.P0, d.n) || onPlane(ray, d.P0, d.n.clone().negate()); if (!p) return;
     const v = [p.x - d.P0.x, p.y - d.P0.y, p.z - d.P0.z], th = Math.atan2(dot(v, d.v), dot(v, d.rest)) * R2D;
-    c.range = clamp(snapTo(Math.abs(th), fine ? 1 : 5), 5, 90); swingPrev.th = Math.sign(th || 1) * c.range * D2R;
+    c.range = clamp(snapTo(Math.abs(th), fine ? 1 : 5), 5, Math.min(180, jointSpanMost(c))); swingPrev.th = Math.sign(th || 1) * c.range * D2R;
     edited(c, 'range');
   } else if (d.h.kind === 'move') {
     const t = closestOnAxis(ray, d.P0, a); if (t == null) return;
@@ -276,7 +276,7 @@ function highlightHandle(h) {
 function showDragReadout(c) {
   const f = x => x.toFixed(3);
   let t = `${c.name}: position (${f(c.pos[0])}, ${f(c.pos[1])}, ${f(c.pos[2])}) m`;
-  if (edit.drag && edit.drag.h.kind === 'travel') t = `${c.name}: travels ±${c.range}° either side of 0°. Shift for 1° steps.`;
+  if (edit.drag && edit.drag.h.kind === 'travel') t = `${c.name}: travels ±${jointSpan(c)}° either side of 0°. Shift for 1° steps.`;
   else if (edit.drag && edit.drag.h.kind === 'rot') {
     if (c.type === 'motor') t = `${c.name}: axis tilted ${c.tilt.toFixed(1)}° toward ${c.az.toFixed(1)}°`;
     else if (c.type === 'joint') { const p = swingPreset(c); t = `${c.name}: turned with ${descendants(c).length ? 'everything on it' : 'nothing on it yet'}; swings ${p ? p.label.toLowerCase() : 'at ' + swingOf(c).swing.toFixed(0) + '°'} (hinge ${c.hingeAz.toFixed(0)}°, ${c.hingeEl.toFixed(0)}° up). Shift for 1° steps.`; }
@@ -347,9 +347,9 @@ function updateEditView() {
   const hg = edit.hover != null && edit.hover !== edit.sel ? pickGroups.get(edit.hover) : null;
   hoverBox.visible = !!hg; if (hg) boxOf(hg, hoverBox.box);
   gizmo.visible = !!c;
-  travelG.visible = !!c && c.type === 'joint' && descendants(c).length > 0;
+  travelG.visible = !!c && c.type === 'joint' && descendants(c).length > 0 && motorTurns(c) === 'range' && jointSpan(c) <= 180;
   if (travelG.visible) {   // on the fan's two ends
-    const sw = servoSweep(c), v = crs(sw.a, sw.rest), R = c.range * D2R, k = viewDist(gizmo.position) * 0.16 * 0.045;
+    const sw = servoSweep(c), v = crs(sw.a, sw.rest), R = jointSpan(c) * D2R, k = viewDist(gizmo.position) * 0.16 * 0.045;
     for (const g of travelG.children) {
       const p = add(c.pos, add(scl(sw.rest, sw.radius * Math.cos(R)), scl(v, sw.radius * Math.sin(R) * g.userData.side)));
       g.position.copy(drone.localToWorld(new THREE.Vector3(...p))); g.scale.setScalar(k);

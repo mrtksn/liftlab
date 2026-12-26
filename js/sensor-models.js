@@ -162,27 +162,24 @@ function devName(name) {
   const s = w.map((x, i) => i ? x[0].toUpperCase() + x.slice(1) : x[0].toLowerCase() + x.slice(1)).join('');
   return /^[A-Za-z]/.test(s) ? s.slice(0, 24) : 'dev' + s.slice(0, 21);
 }
-// The devices tick gets: the dev sensors wired to the flight controller, in their order, each named once.
+// The devices tick gets: the dev sensors wired to the flight controller, in their order, then its joints' motors that say
+// something of themselves (motor-drivers.js motorOutputs), each named once.
 function designDevices(comps = cfg.comps) {
   const core = boardOf('core'); if (!core) return [];
-  const seen = new Set(), out = [];
-  for (const c of comps) {
-    if (c.type !== 'sensor' || c.kind !== 'dev' || wiredTo(c) !== core) continue;
-    const t = sensorTypeOf(c); if (!t) continue;
-    let n = devName(c.name); if (seen.has(n)) n = (n + c.id).slice(0, 24); seen.add(n);
-    out.push({ c, name: n, outputs: typeOutputs(t) });
-  }
+  const seen = new Set(), out = [], add = (c, outputs) => { let n = devName(c.name); if (seen.has(n)) n = (n + c.id).slice(0, 24); seen.add(n); out.push({ c, name: n, outputs }); };
+  for (const c of comps) if (c.type === 'sensor' && c.kind === 'dev' && wiredTo(c) === core && sensorTypeOf(c)) add(c, typeOutputs(sensorTypeOf(c)));
+  if (typeof motorOutputs === 'function') for (const c of comps) if (c.type === 'joint' && wiredTo(c) === core) { const o = motorOutputs(c); if (o.length) add(c, o); }
   return out;
 }
 const rtDesignDevices = () => designDevices().map(d => ({ name: d.name, outputs: d.outputs }));
 
 // s.dev's floats for a compiled program (C.devs, its layout): each device a flag and its outputs, its latest reading
-// (none while it's off the drone, unpowered or hasn't read yet: null).
+// (none while it's off the drone, unpowered, hasn't read yet or doesn't answer: null).
 function devFloats(devs) {
   if (!devs) return [];
   const now = new Map(designDevices().map(d => [d.name, d.c])), out = [];
   for (const d of devs) {
-    const c = now.get(d.name), L = c && onBoard(c) && cargo.power && sens.get(c.id) && sens.get(c.id).latest;
+    const c = now.get(d.name), L = c && onBoard(c) && cargo.power && (c.type === 'joint' ? jst.get(c.id)?.fb : sens.get(c.id) && sens.get(c.id).latest);
     out.push(L ? 1 : 0);
     for (const [k, n] of d.outputs) { const v = L ? [].concat(L[k] ?? 0) : []; for (let i = 0; i < n; i++) out.push(+v[i] || 0); }
   }

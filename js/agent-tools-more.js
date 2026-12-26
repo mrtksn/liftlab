@@ -31,7 +31,7 @@ Object.assign(AGENT_TOOLS, {
     params: obj({}),
     run: () => ({
       motors: actuators().map(c => { const st = act.get(c.id) || {}, asked = thrustAsked(c); return { id: c.id, name: c.name, thrust_cmd_N: rnd(asked, 2), thrust_N: rnd(st.T * motorEff(c), 2), max_N: c.tmax, throttle: rnd(st.u), rpm: rnd((st.Omega || 0) * 60 / (2 * Math.PI), 0), current_A: rnd(st.i, 1), at_limit: asked >= c.tmax * 0.98, pusher: !!c.push, spin: c.spin }; }),
-      servos: joints().map(j => { const st = jst.get(j.id) || {}; return { id: j.id, name: j.name, mode: j.mode, cmd_deg: rnd(jointTarget(j) * R2D, 1), real_deg: rnd((st.th || 0) * R2D, 1), torque_Nm: rnd(st.tq), range_deg: j.range }; }),
+      servos: joints().map(j => { const st = jst.get(j.id) || {}; return { id: j.id, name: j.name, mode: j.mode, sent: (a => Number.isFinite(a.v) ? rnd(a.v, 1) + ' ' + a.unit : 'let go')(jointAsked(j)), real_deg: rnd((st.th || 0) * R2D, 1), torque_Nm: rnd(st.tq), range_deg: j.range }; }),
     }) },
   get_sensors: { desc: 'Each sensor\'s latest reading.',
     params: obj({}),

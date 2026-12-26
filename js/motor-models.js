@@ -3,9 +3,9 @@
 // carries, and how it behaves: rn code, the flight programs' language, that the simulator runs every physics step.
 //   function model(st, p, params, dt) { … return { torque, watts, … }; }
 // st: its memory; params: its settings (numbers; a switch is 0 or 1); dt: s; p: what it has now:
-//   cmd           what its wire carries: the pulse [µs], the duty (−1…1 on a bridge); 0 with nothing on it
+//   cmd, on       what its wire carries: the pulse [µs], the duty (−1…1 on a bridge); on: 0 while nothing drives it (cmd 0)
 //   goal          a bus motor's: the numbers its chip was last told (its type's `goal`), 0 before that
-//   angle, speed  its shaft's [rad, rad/s]; a propeller's angle is 0
+//   angle, speed  its shaft's [rad, rad/s], 0 at its middle; a propeller's angle is 0
 //   volts, temp   at its supply [V] (0: none); of its windings [°C];  t [s]
 // It returns what it does with that at this moment:
 //   torque   on its shaft [N·m];  watts  from its supply
@@ -17,7 +17,8 @@
 //   pitch    a propeller whose blades turn: how far, 0…1
 //   state    a number its type's `states` puts into words (0: nothing to say)
 // LiftLab does the rest, the same for every motor: turns the shaft against its load, warms it up and cools it down,
-// drains the pack, shakes the frame, stops it at its ends, and breaks it when told to. LiftLab's own motors are types
+// drains the pack, shakes the frame, delays its command (lag), sits it a little off (offset), stops it at its ends, and
+// breaks it when told to. LiftLab's own motors are types
 // like any other (defaults/types/motors/): nothing of a motor's behaviour is in the simulator.
 
 const MOTOR_SIGNALS = { pulse: 'a pulse 50 to 490 times a second [µs]', pwm: 'a duty, one way (0…1)', bridge: 'a duty, both ways (−1…1)', serial: 'a serial bus', can: 'a CAN bus' };
@@ -33,7 +34,7 @@ const motorGoals = t => Array.isArray(t.goal) ? t.goal : [];
 function motorModelSig(t) {
   const { num, rec, opt, state } = RT, nums = names => rec(Object.fromEntries(names.map(k => [k, num]))), goal = motorGoals(t);
   return { names: ['st', 'p', 'params', 'dt'],
-    args: [state(), rec({ t: num, cmd: num, angle: num, speed: num, volts: num, temp: num, ...(goal.length ? { goal: nums(goal) } : {}) }), nums(motorSetNames(t)), num],
+    args: [state(), rec({ t: num, cmd: num, on: num, angle: num, speed: num, volts: num, temp: num, ...(goal.length ? { goal: nums(goal) } : {}) }), nums(motorSetNames(t)), num],
     ret: rec(Object.fromEntries(MOTOR_GIVES.map(k => [k, k === 'torque' || k === 'watts' ? num : opt(num)]))) };
 }
 // By what they're made of: { P, key, set: where its settings go, at: where each input goes, out: where each result is }, or { error }
@@ -59,6 +60,8 @@ function motorModel(T) {
 }
 
 /* ── a definition's problems (types.js typeErrors) ── */
+// What a joint is besides its motor (joints.js): a setting of its motor's can't have these names, as both are kept in the part
+const JOINT_OWN = ['id', 'type', 'name', 'pos', 'mode', 'manual', 'mtype', 'parent', 'parentPoint', 'selfPoint', 'mass', 'known', 'on', 'hingeAz', 'hingeEl', 'stop', 'failMode', 'failT', 'failK', 'failHeat'];
 function motorTypeErrors(t) {
   const e = [], P = t.params || {}, name = v => typeof v === 'string' && v.replace(/^-/, '') in P, val = v => Number.isFinite(v) || name(v);
   if (!['prop', 'joint'].includes(t.drives)) e.push('drives: prop (a propeller) or joint');
@@ -76,6 +79,9 @@ function motorTypeErrors(t) {
   for (const [k, s] of Object.entries(t.states || {})) if (!/^[1-9]\d?$/.test(k) || !s || typeof s.text !== 'string' || typeof s.word !== 'string') e.push('states.' + k + ': a number above 0, with a word and a text');
   if (motorGoals(t).some(k => !OUT_NAME.test(k)) || t.goal != null && !Array.isArray(t.goal)) e.push('goal: the names of the numbers its chip keeps for the model');
   for (const k of Object.keys(t.feedback || {})) if (!OUT_NAME.test(k)) e.push('feedback.' + k + ': a plain name');
+  if (t.drives === 'joint') for (const k of Object.keys(P)) if (JOINT_OWN.includes(k)) e.push('params.' + k + ': a joint has a ' + k + ' of its own, name it another way');
+  if (t.encoder != null && !(t.drives === 'joint' && !MOTOR_BUSES.includes(t.signal) && name(t.encoder))) e.push('encoder: the name of the setting with its counts a turn (a joint\'s, not on a bus)');
+  if (t.supply != null && !(t.supply >= 3 && t.supply <= 60)) e.push('supply: the volts its own regulator gives it (left out: the pack\'s)');
   if (typeof t.model !== 'string' || t.model.length > 20000 || !/\bfunction\s+model\s*\(/.test(t.model)) e.push('model: rn code, function model(st, p, params, dt), up to 20000 characters');
   else if (typeof rnCompileAll === 'function' && !e.length) { const m = motorModel(t); if (m.error) e.push('model: ' + m.error); }
   if (typeof motorDriverErrors === 'function') e.push(...motorDriverErrors(t));   // (a bus motor's driver and chip: motor-drivers.js)
@@ -94,6 +100,7 @@ const MOTOR_ESTIMATES = {
   governed: c => isCollective(c) ? GOV * flightMotor(c).Om : 0, rotorTorque: c => isCollective(c) ? collectiveTorque(c) : 0,
   center: c => motorWire(c).center ?? 1500, usPerRad: c => motorWire(c).usPerRad ?? 636.6,
   inertia: c => 0.0005 * Math.max(0.1, motorSetting(c, 'torque')),   // (a gearbox's, bigger for a stronger one)
+  heatCapacity: c => 500 * Math.max(0.002, c.mass || 0), cooling: c => 0.5 * Math.max(0.002, c.mass || 0) ** (2 / 3),   // (by its weight, as a propeller motor's: flight-physics.js)
 };
 const motorWire = c => computers().wiring?.parts?.[c.id] || {};
 function motorBus(c) { const C = computers(), b = wiredTo(c) || boardOf('core'); return b ? hardwareBus(C, b) : { escMin: 1000, escMax: 2000, escHz: 400, escStop: 0 }; }
@@ -119,10 +126,25 @@ function motorCommand(c, T = motorTypeOf(c)) {
   const span = x.unit === 'rad' ? (x.turns === 'free' ? 4 * Math.PI : motorSetting(c, 'range', T) * D2R) : x.unit === 'rad/s' ? motorSetting(c, 'rate', T) * D2R : x.unit === 'N·m' ? motorSetting(c, 'torque', T) : 1;
   return { ...x, lo: get(x.lo, -span), hi: get(x.hi, span), zero: get(x.zero, c.type === 'motor' ? get(x.lo, 0) : 0) };
 }
-// How it turns: 'range' (between two ends) or 'free'
+// How a joint's motor turns: 'range' (between two ends) or 'free'
 const motorTurns = (c, T = motorTypeOf(c)) => (Array.isArray(T.command) ? T.command[clamp(motorSetting(c, 'by', T) | 0, 0, T.command.length - 1)] : T.command).turns;
-// A joint's command for an angle [rad] (one that turns between two ends)
-const motorForAngle = (c, a, T = motorTypeOf(c)) => { const x = motorCommand(c, T); return x.unit === 'µs' ? x.zero + a * motorSetting(c, 'usPerRad', T) : x.unit === 'rad' ? a : x.zero; };
+// How far a joint turns either side of 0° [°]: its range; a whole circle's half for one that turns on and on. And how far its
+// motor could, at most.
+const jointSpan = (c, T = motorTypeOf(c)) => motorTurns(c, T) === 'range' ? motorSetting(c, 'range', T) : 180;
+const jointSpanMost = (c, T = motorTypeOf(c)) => ((T.fields || []).find(f => f.path && f.path[0] === 'range') || {}).max ?? 90;
+// A joint's command as people set and read it: an angle in degrees, a speed in rpm, the share of its power in %, a torque.
+// What its wire carries for v of that: zero + per · v. { unit, lo, hi, step, zero, per }
+function motorFace(c, T = motorTypeOf(c)) {
+  const x = motorCommand(c, T), r = x.turns === 'range' ? motorSetting(c, 'range', T) : 0;
+  const [unit, per] = r ? ['°', x.unit === 'µs' ? motorSetting(c, 'usPerRad', T) * D2R : D2R]
+    : x.unit === 'µs' ? ['%', (motorSetting(c, x.span, T) || 500) / 100] : x.unit === 'duty' ? ['%', 0.01] : x.unit === 'rad' ? ['°', D2R] : x.unit === 'rad/s' ? ['rpm', Math.PI / 30] : [x.unit, 1];
+  const lo = r ? -r : x.unit === 'µs' ? -100 : (x.lo - x.zero) / per, hi = r || (x.unit === 'µs' ? 100 : (x.hi - x.zero) / per), most = Math.max(-lo, hi);
+  return { unit, lo, hi, step: most < 1 ? 0.01 : most < 10 ? 0.1 : 1, zero: x.zero, per };
+}
+// What a joint's motor does when its program stops, or the board does: goes to its zero (its middle, or standing still),
+// holds the last angle it was sent, or lets go. Its type's choices (stops), the first unless it says; only an angle can be held.
+const motorStops = (c, T = motorTypeOf(c)) => { const L = (T.stops || ['zero']).filter(s => s !== 'hold' || motorTurns(c, T) === 'range'); return L.length ? L : ['off']; };
+const motorStop = (c, T = motorTypeOf(c)) => { const L = motorStops(c, T); return L.includes(c.stop) ? c.stop : L[0]; };
 
 /* ── one step ── */
 // What a part's motor does now: its model with this on its wire, its shaft here, at these volts. Kept in st.out, over and
@@ -132,7 +154,7 @@ function motorRun(c, st, T, cmd, angle, speed, volts, temp, dt) {
   if (m.error) return motorFails(c, st, m.error);
   if (st.modelKey !== m.key) { st.modelKey = m.key; st.arena = rnArena(m.P); st.goalAt = null; }   // (another model: fresh memory)
   const A = st.arena, at = m.at, set = motorSettings(c, st, T, m.names);
-  A[at.t] = S.t; A[at.cmd] = cmd; A[at.angle] = angle; A[at.speed] = speed; A[at.volts] = volts; A[at.temp] = temp; A[m.dt] = dt;
+  A[at.t] = S.t; A[at.on] = cmd === cmd ? 1 : 0; A[at.cmd] = cmd === cmd ? cmd : 0; A[at.angle] = angle; A[at.speed] = speed; A[at.volts] = volts; A[at.temp] = temp; A[m.dt] = dt;
   if (m.goals) for (let i = 0; i < m.goals; i++) A[at.goal + i] = st.goal ? st.goal[i] || 0 : 0;
   for (let i = 0; i < set.length; i++) A[m.set + i] = set[i];
   try { rnRun(m.P, A, 'model'); } catch (e) { st.arena = rnArena(m.P); return motorFails(c, st, e.message); }   // (a trap: it starts again)
@@ -146,12 +168,12 @@ function motorFails(c, st, why) {
   if (st.why !== why) { st.why = why; globalThis.liftlabConsole?.write('error', 'Motor model', c.name + ': ' + why); }
   return Object.assign(st.out, MOTOR_NONE);
 }
-// The command it gets now: what was sent, after its delay (lag); nothing sent, or not a number: 0, no signal
+// The command it gets now: what was sent, after its delay (lag); NaN: nothing drives it
 function motorCmd(c, st, sent, lag) {
-  if (!(lag > 0)) return Number.isFinite(sent) ? sent : 0;
+  if (!(lag > 0)) return sent ?? NaN;
   const q = st.dq || (st.dq = []); q.push([S.t, sent]);
   while (q.length > 1 && q[1][0] <= S.t - lag + 1e-9) q.shift();
-  return Number.isFinite(q[0][1]) ? q[0][1] : 0;
+  return q[0][1] ?? NaN;
 }
 
 /* ── what it says of itself ── */

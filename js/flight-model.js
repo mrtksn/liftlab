@@ -71,7 +71,8 @@ function flightDevicePower(addW = () => {}) {
     if (c.deviceW > 0) put(m && m.part.has(c.id) ? m.part.get(c.id) : m ? m.core : null, c.deviceW);
     if (c.type === 'joint') {   // (as its model says)
       const st = jst.get(c.id);
-      if (st && st.out && wiredTo(c) === boardOf('core')) servoW += st.out.watts;
+      if (st && st.out && !jointOnServoRail(c)) put(m ? m.motor.get(c.id) : null, st.out.watts);
+      else if (st && st.out && wiredTo(c) === boardOf('core')) servoW += st.out.watts;
     } else if (c.type === 'latch') {
       const st = cargo.lat.get(c.id); if (st && st.drive != null && Math.abs(st.drive - st.pos) > .01) servoW += c.latchW ?? 2;
     }

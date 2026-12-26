@@ -146,7 +146,7 @@ function syncRuntime() {
   for (const c of cfg.comps.concat(cargo.extra)) {
     if (c.type === 'hang' && !here.has(c.id)) continue;
     if (c.type === 'motor' && !act.has(c.id)) act.set(c.id, { cmd: 0, T: 0, u: 0, v: 0, k: 1, Omega: 0, i: 0 });
-    if (c.type === 'joint' && !jst.has(c.id)) { const t0 = restAngle(c); jst.set(c.id, { cmd: motorForAngle(c, t0), th: t0 + motorSetting(c, 'offset') * D2R, rate: 0, acc: 0 }); }
+    if (c.type === 'joint' && !jst.has(c.id)) { const t0 = restAngle(c); const f = motorFace(c); jst.set(c.id, { cmd: f.zero + (motorTurns(c) === 'range' ? f.per * t0 * R2D : 0), th: t0 + motorSetting(c, 'offset') * D2R, rate: 0, acc: 0 }); }
     if (c.type === 'hang' && !pend.has(c.id)) { const a = add(S.p, m3v(R, posNow(c))); pend.set(c.id, { p: typeof fleetPayloadSpawn === 'function' ? fleetPayloadSpawn(c,a) : [a[0], a[1], a[2] - c.length], v: S.v.slice(), Tn: 0 }); }
   }
   syncSensors();
@@ -457,12 +457,15 @@ function dynamics(dt) {
   const tauJ = new Array(N).fill(0), dampJ = new Array(N).fill(0);
   for (let i = 1; i < N; i++) {
     const j = MB.bodies[i].j, st = jst.get(j.id); if (!st) continue;
-    const T = motorTypeOf(j), rate = st.rate || 0, src = pm ? pm.servos : null, volts = sourceV(src);
-    const on = motorRun(j, st, T, motorCmd(j, st, jointCmd(j), motorSetting(j, 'lag', T)), st.th, rate, T.supply ? Math.min(T.supply, volts) : volts, hsOf(j).T, dt);
+    const T = motorTypeOf(j), rate = st.rate || 0, off = motorSetting(j, 'offset', T) * D2R, V = sourceV(pm ? T.supply ? pm.servos : pm.motor.get(j.id) : null);
+    st.volts = T.supply ? Math.min(T.supply, V) : V;
+    const said = st.out ? st.out.state : 0, on = motorRun(j, st, T, motorCmd(j, st, jointCmd(j), motorSetting(j, 'lag', T)), st.th - off, rate, st.volts, hsOf(j).T, dt);
+    if (on.state !== said) motorNews([j]);
+    heatJoint(j, T, on.heat, dt);
     let t = jointFault(j, st);
     if (t == null) { t = on.torque + jointFriction(st, on.friction, st.th, rate, MB.bodies[i].armature, dt); dampJ[i] = on.damp * dt; } else st.stick = null;
     if (motorTurns(j, T) === 'range') {
-      const x = st.th - motorSetting(j, 'offset', T) * D2R, over = Math.abs(x) - (motorSetting(j, 'range', T) + 5) * D2R;
+      const x = st.th - off, over = Math.abs(x) - (motorSetting(j, 'range', T) + 5) * D2R;
       if (over > 0) t += -Math.sign(x) * 50 * over - 0.5 * rate;
     }
     tauJ[i] = t; st.tq = t;
@@ -585,11 +588,11 @@ function envelopeCalc() {
     if (js.length) {   // a rotor its steering joints can swing: its thrust at the middle, plus each joint's swing (linearized over its range)
       gens.push({ g: toK((() => { const n = rotorNow(c, restAngle); return wrenchCol(n.p, n.d, spinOf(c), kappaOf(c), truth.c); })()), lo: 0, hi: c.tmax * h });
       let grid = [new Map()];   // every combination of its servos' angles, 7 steps across each range (49 at most)
-      for (const j of js) { const R = j.range * D2R, st = js.length > 1 ? 4 : 7; grid = grid.flatMap(g => Array.from({ length: st }, (_, i) => new Map([...g, [j.id, -R + 2 * R * i / (st - 1)]]))); }
+      for (const j of js) { const R = Math.min(180, jointSpan(j)) * D2R, st = js.length > 1 ? 4 : 7; grid = grid.flatMap(g => Array.from({ length: st }, (_, i) => new Map([...g, [j.id, -R + 2 * R * i / (st - 1)]]))); }
       sets.push(grid.map(g => { const n = rotorNow(c, x => g.has(x.id) ? g.get(x.id) : restAngle(x)); return toK(wrenchCol(n.p, n.d, spinOf(c), kappaOf(c), truth.c)).map(x => x * c.tmax * h); }));
       for (const j of js) {
         const at = th => { const n = rotorNow(c, x => x === j ? th : restAngle(x)); return wrenchCol(n.p, n.d, spinOf(c), kappaOf(c), truth.c); };
-        const e = 1e-3, sb = Math.sin(j.range * D2R) * c.tmax * h;
+        const e = 1e-3, sb = Math.sin(Math.min(90, jointSpan(j)) * D2R) * c.tmax * h;
         gens.push({ g: toK(at(e).map((v, i) => (v - at(-e)[i]) / (2 * e))), lo: -sb, hi: sb });
       }
     } else { const n = rotorNow(c); const g = toK(wrenchCol(n.p, n.d, spinOf(c), kappaOf(c), truth.c)); gens.push({ g, lo: 0, hi: c.tmax * h }); sets.push([g.map(x => x * c.tmax * h)]); }

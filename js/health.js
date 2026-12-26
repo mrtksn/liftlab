@@ -95,6 +95,12 @@ function heatMotor(c, st, P, mp, dt) {
   if (s.T > lim && !s.dead) s.loss = Math.min(0.9, s.loss + dt * 0.0006 * (s.T - lim));   // magnets weaken for good
   if (s.T > lim + 35 && !s.dead && !s.failT) breakDevice(c, c.failMode || 'stop', 'burned out');
 }
+// A joint's motor, one that says what it loses: past its limit by 35 °C it burns out, and its joint turns loose.
+function heatJoint(j, T, P, dt) {
+  if (!('heatCapacity' in T.params)) return;
+  const s = hsOf(j), C = motorSetting(j, 'heatCapacity', T); s.T = thermalModel(s.T, P, motorSetting(j, 'cooling', T), C, ambient(), dt); s.P = P;
+  if (j.failHeat !== false && !s.failT && s.T > motorSetting(j, 'tmaxC', T) + 35) breakDevice(j, 'limp', 'burned out');
+}
 function heatBattery(I, dt) {
   const b = battCfg(), p = battParams(), m = battMass();
   hb.P = I * I * p.rInt;

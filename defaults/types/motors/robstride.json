@@ -1,0 +1,449 @@
+{
+ "id": "robstride",
+ "label": "RobStride joint motor",
+ "tag": "MOT",
+ "word": "motor",
+ "short": "CAN motor",
+ "note": "On a CAN bus, by its own protocol. Takes an angle, a speed or a torque, and says its own.",
+ "drives": "joint",
+ "signal": "can",
+ "baud": 1000000,
+ "mass": 0.405,
+ "command": [
+  {
+   "unit": "rad",
+   "label": "Angle",
+   "turns": "range"
+  },
+  {
+   "unit": "rad/s",
+   "label": "Speed",
+   "turns": "free"
+  },
+  {
+   "unit": "N·m",
+   "label": "Torque",
+   "turns": "free"
+  }
+ ],
+ "stops": [
+  "hold",
+  "zero",
+  "off"
+ ],
+ "feedback": {
+  "angle": "rad",
+  "speed": "rad/s",
+  "torque": "N·m",
+  "temp": "°C"
+ },
+ "params": {
+  "by": 0,
+  "busId": 127,
+  "host": 253,
+  "range": 180,
+  "busHz": 500,
+  "volts": 48,
+  "rate": 2460,
+  "torque": 17,
+  "rated": 6,
+  "spanAngle": 12.57,
+  "spanSpeed": 44,
+  "spanTorque": 17,
+  "spanKp": 500,
+  "spanKd": 5,
+  "kp": 40,
+  "kd": 1,
+  "kdSpeed": 4,
+  "gearFriction": 0.01,
+  "inertia": null,
+  "heatCapacity": null,
+  "cooling": null,
+  "tmaxC": 100,
+  "idleW": 2,
+  "offset": 0
+ },
+ "presets": {
+  "key": "motor",
+  "label": "Model",
+  "choices": {
+   "rs01": {
+    "label": "RS01, 36 V, 17 N·m",
+    "values": {
+     "volts": 36,
+     "rate": 1890,
+     "torque": 17,
+     "rated": 6,
+     "spanAngle": 12.57,
+     "spanSpeed": 44,
+     "spanTorque": 17,
+     "spanKp": 500,
+     "spanKd": 5,
+     "kp": 40,
+     "kd": 1,
+     "kdSpeed": 4,
+     "mass": 0.38
+    }
+   },
+   "rs02": {
+    "label": "RS02, 48 V, 17 N·m",
+    "values": {
+     "volts": 48,
+     "rate": 2460,
+     "torque": 17,
+     "rated": 6,
+     "spanAngle": 12.57,
+     "spanSpeed": 44,
+     "spanTorque": 17,
+     "spanKp": 500,
+     "spanKd": 5,
+     "kp": 40,
+     "kd": 1,
+     "kdSpeed": 4,
+     "mass": 0.405
+    }
+   },
+   "rs03": {
+    "label": "RS03, 48 V, 60 N·m",
+    "values": {
+     "volts": 48,
+     "rate": 1200,
+     "torque": 60,
+     "rated": 20,
+     "spanAngle": 12.57,
+     "spanSpeed": 20,
+     "spanTorque": 60,
+     "spanKp": 5000,
+     "spanKd": 100,
+     "kp": 200,
+     "kd": 5,
+     "kdSpeed": 15,
+     "mass": 0.88
+    }
+   },
+   "rs04": {
+    "label": "RS04, 48 V, 120 N·m",
+    "values": {
+     "volts": 48,
+     "rate": 1200,
+     "torque": 120,
+     "rated": 40,
+     "spanAngle": 12.57,
+     "spanSpeed": 15,
+     "spanTorque": 120,
+     "spanKp": 5000,
+     "spanKd": 100,
+     "kp": 400,
+     "kd": 10,
+     "kdSpeed": 30,
+     "mass": 1.42
+    }
+   }
+  }
+ },
+ "fields": [
+  {
+   "id": "busId",
+   "label": "Bus id",
+   "path": [
+    "busId"
+   ],
+   "min": 1,
+   "max": 127,
+   "step": 1,
+   "u": "",
+   "dp": 0,
+   "core": true,
+   "int": true
+  },
+  {
+   "id": "busHz",
+   "label": "Asked",
+   "path": [
+    "busHz"
+   ],
+   "min": 5,
+   "max": 1000,
+   "step": 5,
+   "u": "times/s",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "host",
+   "label": "Our id",
+   "path": [
+    "host"
+   ],
+   "min": 0,
+   "max": 255,
+   "step": 1,
+   "u": "",
+   "dp": 0,
+   "int": true,
+   "hard": true
+  },
+  {
+   "id": "range",
+   "label": "Turns ±",
+   "path": [
+    "range"
+   ],
+   "min": 5,
+   "max": 700,
+   "step": 1,
+   "u": "°",
+   "dp": 0,
+   "core": true
+  },
+  {
+   "id": "kp",
+   "label": "Stiffness (kp)",
+   "path": [
+    "kp"
+   ],
+   "min": 0,
+   "max": 5000,
+   "step": 1,
+   "u": "N·m/rad",
+   "dp": 0
+  },
+  {
+   "id": "kd",
+   "label": "Damping (kd)",
+   "path": [
+    "kd"
+   ],
+   "min": 0,
+   "max": 100,
+   "step": 0.1,
+   "u": "N·m·s/rad",
+   "dp": 1
+  },
+  {
+   "id": "kdSpeed",
+   "label": "Holds its speed with (kd)",
+   "path": [
+    "kdSpeed"
+   ],
+   "min": 0,
+   "max": 100,
+   "step": 0.1,
+   "u": "N·m·s/rad",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "volts",
+   "label": "Rated voltage",
+   "path": [
+    "volts"
+   ],
+   "min": 1,
+   "max": 100,
+   "step": 0.1,
+   "u": "V",
+   "dp": 1
+  },
+  {
+   "id": "rate",
+   "label": "Top speed",
+   "path": [
+    "rate"
+   ],
+   "min": 6,
+   "max": 60000,
+   "step": 6,
+   "u": "rpm",
+   "dp": 0,
+   "k": 0.16666666666666666,
+   "hard": true
+  },
+  {
+   "id": "torque",
+   "label": "Peak torque",
+   "path": [
+    "torque"
+   ],
+   "min": 0.1,
+   "max": 500,
+   "step": 0.1,
+   "u": "N·m",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "rated",
+   "label": "Torque it can hold for good",
+   "path": [
+    "rated"
+   ],
+   "min": 0.1,
+   "max": 500,
+   "step": 0.1,
+   "u": "N·m",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "spanAngle",
+   "label": "Its angle range ±",
+   "path": [
+    "spanAngle"
+   ],
+   "min": 1,
+   "max": 100,
+   "step": 0.1,
+   "u": "rad",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "spanSpeed",
+   "label": "Its speed range ±",
+   "path": [
+    "spanSpeed"
+   ],
+   "min": 1,
+   "max": 1000,
+   "step": 1,
+   "u": "rad/s",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "spanTorque",
+   "label": "Its torque range ±",
+   "path": [
+    "spanTorque"
+   ],
+   "min": 0.5,
+   "max": 1000,
+   "step": 0.5,
+   "u": "N·m",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "spanKp",
+   "label": "Its kp range",
+   "path": [
+    "spanKp"
+   ],
+   "min": 1,
+   "max": 10000,
+   "step": 1,
+   "u": "",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "spanKd",
+   "label": "Its kd range",
+   "path": [
+    "spanKd"
+   ],
+   "min": 0.1,
+   "max": 1000,
+   "step": 0.1,
+   "u": "",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "gearFriction",
+   "label": "Drag of its gears",
+   "path": [
+    "gearFriction"
+   ],
+   "min": 0,
+   "max": 0.5,
+   "step": 0.005,
+   "u": "× its torque",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "inertia",
+   "label": "What turns inside, at its output",
+   "path": [
+    "inertia"
+   ],
+   "min": 1e-06,
+   "max": 10,
+   "step": 0.0001,
+   "u": "kg·m²",
+   "dp": 5,
+   "hard": true
+  },
+  {
+   "id": "offset",
+   "label": "Mounted off by · hidden",
+   "path": [
+    "offset"
+   ],
+   "min": -10,
+   "max": 10,
+   "step": 0.5,
+   "u": "°",
+   "dp": 1
+  },
+  {
+   "id": "heatCapacity",
+   "label": "Heat capacity",
+   "path": [
+    "heatCapacity"
+   ],
+   "min": 0.1,
+   "max": 10000,
+   "step": 0.1,
+   "u": "J/K",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "cooling",
+   "label": "Cooling",
+   "path": [
+    "cooling"
+   ],
+   "min": 0.001,
+   "max": 100,
+   "step": 0.01,
+   "u": "W/K",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "tmaxC",
+   "label": "Temperature limit",
+   "path": [
+    "tmaxC"
+   ],
+   "min": 40,
+   "max": 200,
+   "step": 1,
+   "u": "°C",
+   "dp": 0,
+   "hard": true
+  }
+ ],
+ "model": "// A joint motor that controls its own torque (a brushless motor with a small gear ratio). It keeps what its driver last sent\n// (goal) and pushes with kp × how far its angle is off + kd × how far its speed is off + torque: up to its peak, and less\n// over the last third of its top speed. At its rated torque it settles at its temperature limit; past it, it lets go until\n// it has cooled 10 °C.\nfunction model(st, p, params, dt) {\n  if (st.hot == null) st.hot = 0;\n  const g = p.goal, drag = params.gearFriction * params.torque, live = p.volts > 0.4 * params.volts, top = Math.max(0.1, params.rate * D2R * p.volts / params.volts);\n  st.hot = p.temp > params.tmaxC ? 1 : p.temp < params.tmaxC - 10 ? 0 : st.hot;\n  if (!live || g.on < 1 || st.hot > 0) return { torque: 0, watts: live ? params.idleW : 0, heat: 0, friction: drag, drive: 0, state: live && st.hot > 0 ? 1 : 0 };\n  const want = g.kp * (g.angle - p.angle) + g.kd * (g.speed - p.speed) + g.torque, way = want < 0 ? -1 : 1;\n  const most = params.torque * clamp(3 * (1 - way * p.speed / top), 0, 1), torque = clamp(want, -most, most), part = torque / params.rated;\n  const heat = params.cooling * (params.tmaxC - 25) * part * part;\n  return { torque: torque, watts: Math.max(0, params.idleW + heat + torque * p.speed), heat: heat,\n    damp: Math.abs(want) < most ? g.kd + g.kp * dt : 0, friction: drag, drive: torque / params.torque };\n}\n",
+ "goal": [
+  "on",
+  "angle",
+  "speed",
+  "kp",
+  "kd",
+  "torque"
+ ],
+ "driver": "// RobStride joint motors on a CAN bus (1 Mbit/s), their own protocol: 29-bit ids of a type (5 bits), 16 bits of data and\n// the motor's id. Type 1 commands: its torque in the id, and the angle, speed, kp and kd in the frame (16 bits each, high\n// byte first) as shares of the model's ranges; 3 switches on, 4 off (first byte 1: clears a fault). It answers with type\n// 2: mode and faults, its id and ours; angle, speed, torque and its temperature × 10. u null: let go.\nfunction driver(st, u, params, dt) {\n  if (st.on == null) st.on = 0;\n  const id = params.busId, us = params.host, share = (x, lo, hi) => Math.floor(clamp((x - lo) / (hi - lo), 0, 1) * 65535), two = n => [Math.floor(n / 256), n % 256];\n  if (u == null || st.on < 0) canWriteExt(4 * 256, us * 256 + id, [st.on < 0 ? 1 : 0, 0, 0, 0, 0, 0, 0, 0]);\n  else if (st.on < 1) canWriteExt(3 * 256, us * 256 + id, [0, 0, 0, 0, 0, 0, 0, 0]);\n  else {\n    const by = params.by, t = share(by > 1 ? u : 0, -params.spanTorque, params.spanTorque);\n    canWriteExt(256 + Math.floor(t / 256), t % 256 * 256 + id, [...two(share(by < 1 ? u : 0, -params.spanAngle, params.spanAngle)), ...two(share(by === 1 ? u : 0, -params.spanSpeed, params.spanSpeed)),\n      ...two(share(by < 1 ? params.kp : 0, 0, params.spanKp)), ...two(share(by < 1 ? params.kd : by === 1 ? params.kdSpeed : 0, 0, params.spanKd))]);\n  }\n  for (let i = 0; i < 4; i++) {\n    const f = canRead(2);\n    if (f == null) break;\n    if (f.top < 0 || Math.floor(f.top / 256) !== 2 || f.n !== 8 || Math.floor(f.id / 256) !== id) continue;\n    const b = f.data, mode = Math.floor(f.top % 256 / 64), fault = f.top % 64;\n    st.on = u == null ? 0 : fault > 0 ? -1 : mode === 2 ? 1 : 0;\n    const back = (k, span) => (u16(b[k], b[k + 1]) / 65535 * 2 - 1) * span;\n    return { angle: back(0, params.spanAngle), speed: back(2, params.spanSpeed), torque: back(4, params.spanTorque), temp: u16(b[6], b[7]) / 10 };\n  }\n  st.on = 0;\n  return null;\n}\n",
+ "chip": "// A RobStride motor as its bus sees it, in the simulator: 29-bit frames to its id, each answered with its state (type 2).\n// x: how it really is.\nfunction chip(st, v, params, x) {\n  if (st.on == null) { st.on = 0; st.a = 0; st.v = 0; st.kp = 0; st.kd = 0; st.t = 0; st.us = 0; }\n  const kind = Math.floor(v.top / 256), d = v.data, back = (n, span) => (n / 65535 * 2 - 1) * span;\n  if (v.top < 0 || v.id % 256 !== params.busId || v.n !== 8) return { goal: { on: st.on, angle: st.a, speed: st.v, kp: st.kp, kd: st.kd, torque: st.t } };\n  if (kind === 1) {\n    st.a = back(u16(d[0], d[1]), params.spanAngle); st.v = back(u16(d[2], d[3]), params.spanSpeed); st.kp = u16(d[4], d[5]) / 65535 * params.spanKp; st.kd = u16(d[6], d[7]) / 65535 * params.spanKd;\n    st.t = back(v.top % 256 * 256 + Math.floor(v.id / 256), params.spanTorque);\n  } else { st.us = Math.floor(v.id / 256); if (kind === 3) st.on = 1; if (kind === 4) st.on = 0; st.kp = 0; st.kd = 0; st.t = 0; }\n  const share = (y, span) => Math.round(clamp((y + span) / (2 * span), 0, 1) * 65535), two = n => [Math.floor(n / 256), n % 256];\n  return { reply: { id: params.busId * 256 + st.us, top: 512 + st.on * 128, data: [...two(share(x.angle, params.spanAngle)), ...two(share(x.speed, params.spanSpeed)), ...two(share(x.torque, params.spanTorque)), ...two(Math.round(clamp(x.temp, 0, 600) * 10))] },\n    goal: { on: st.on, angle: st.a, speed: st.v, kp: st.kp, kd: st.kd, torque: st.t } };\n}\n",
+ "states": {
+  "1": {
+   "word": "too hot",
+   "text": "too hot ({tmaxC} °C): it let go until it has cooled",
+   "tone": "bad"
+  }
+ }
+}

@@ -1,0 +1,381 @@
+{
+ "id": "damiao",
+ "label": "Damiao joint motor",
+ "tag": "MOT",
+ "word": "motor",
+ "short": "CAN motor",
+ "note": "On a CAN bus. Takes an angle, a speed or a torque, and says its own.",
+ "drives": "joint",
+ "signal": "can",
+ "baud": 1000000,
+ "mass": 0.3,
+ "command": [
+  {
+   "unit": "rad",
+   "label": "Angle",
+   "turns": "range"
+  },
+  {
+   "unit": "rad/s",
+   "label": "Speed",
+   "turns": "free"
+  },
+  {
+   "unit": "N·m",
+   "label": "Torque",
+   "turns": "free"
+  }
+ ],
+ "stops": [
+  "hold",
+  "zero",
+  "off"
+ ],
+ "feedback": {
+  "angle": "rad",
+  "speed": "rad/s",
+  "torque": "N·m",
+  "temp": "°C"
+ },
+ "params": {
+  "by": 0,
+  "busId": 1,
+  "master": 17,
+  "range": 180,
+  "busHz": 500,
+  "volts": 24,
+  "rate": 1200,
+  "torque": 7,
+  "rated": 3,
+  "spanAngle": 12.5,
+  "spanSpeed": 30,
+  "spanTorque": 10,
+  "kp": 40,
+  "kd": 1,
+  "kdSpeed": 2,
+  "gearFriction": 0.01,
+  "inertia": null,
+  "heatCapacity": null,
+  "cooling": null,
+  "tmaxC": 100,
+  "idleW": 1,
+  "offset": 0
+ },
+ "presets": {
+  "key": "motor",
+  "label": "Model",
+  "choices": {
+   "dm4310": {
+    "label": "DM-J4310, 24 V, 7 N·m",
+    "values": {
+     "volts": 24,
+     "rate": 1200,
+     "torque": 7,
+     "rated": 3,
+     "spanAngle": 12.5,
+     "spanSpeed": 30,
+     "spanTorque": 10,
+     "kp": 40,
+     "kd": 1,
+     "kdSpeed": 2,
+     "mass": 0.3
+    }
+   },
+   "dm4340": {
+    "label": "DM-J4340, 24 V, 27 N·m",
+    "values": {
+     "volts": 24,
+     "rate": 315.0,
+     "torque": 27,
+     "rated": 9,
+     "spanAngle": 12.5,
+     "spanSpeed": 8,
+     "spanTorque": 28,
+     "kp": 100,
+     "kd": 3,
+     "kdSpeed": 5,
+     "mass": 0.362
+    }
+   }
+  }
+ },
+ "fields": [
+  {
+   "id": "busId",
+   "label": "Bus id",
+   "path": [
+    "busId"
+   ],
+   "min": 1,
+   "max": 127,
+   "step": 1,
+   "u": "",
+   "dp": 0,
+   "core": true,
+   "int": true
+  },
+  {
+   "id": "busHz",
+   "label": "Asked",
+   "path": [
+    "busHz"
+   ],
+   "min": 5,
+   "max": 1000,
+   "step": 5,
+   "u": "times/s",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "master",
+   "label": "Answers on id",
+   "path": [
+    "master"
+   ],
+   "min": 0,
+   "max": 2047,
+   "step": 1,
+   "u": "",
+   "dp": 0,
+   "int": true,
+   "hard": true
+  },
+  {
+   "id": "range",
+   "label": "Turns ±",
+   "path": [
+    "range"
+   ],
+   "min": 5,
+   "max": 700,
+   "step": 1,
+   "u": "°",
+   "dp": 0,
+   "core": true
+  },
+  {
+   "id": "kp",
+   "label": "Stiffness (kp)",
+   "path": [
+    "kp"
+   ],
+   "min": 0,
+   "max": 500,
+   "step": 1,
+   "u": "N·m/rad",
+   "dp": 0
+  },
+  {
+   "id": "kd",
+   "label": "Damping (kd)",
+   "path": [
+    "kd"
+   ],
+   "min": 0,
+   "max": 5,
+   "step": 0.1,
+   "u": "N·m·s/rad",
+   "dp": 1
+  },
+  {
+   "id": "kdSpeed",
+   "label": "Holds its speed with (kd)",
+   "path": [
+    "kdSpeed"
+   ],
+   "min": 0,
+   "max": 5,
+   "step": 0.1,
+   "u": "N·m·s/rad",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "volts",
+   "label": "Rated voltage",
+   "path": [
+    "volts"
+   ],
+   "min": 1,
+   "max": 100,
+   "step": 0.1,
+   "u": "V",
+   "dp": 1
+  },
+  {
+   "id": "rate",
+   "label": "Top speed",
+   "path": [
+    "rate"
+   ],
+   "min": 6,
+   "max": 60000,
+   "step": 6,
+   "u": "rpm",
+   "dp": 0,
+   "k": 0.16666666666666666,
+   "hard": true
+  },
+  {
+   "id": "torque",
+   "label": "Peak torque",
+   "path": [
+    "torque"
+   ],
+   "min": 0.1,
+   "max": 500,
+   "step": 0.1,
+   "u": "N·m",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "rated",
+   "label": "Torque it can hold for good",
+   "path": [
+    "rated"
+   ],
+   "min": 0.1,
+   "max": 500,
+   "step": 0.1,
+   "u": "N·m",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "spanAngle",
+   "label": "Its angle range ±",
+   "path": [
+    "spanAngle"
+   ],
+   "min": 1,
+   "max": 100,
+   "step": 0.1,
+   "u": "rad",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "spanSpeed",
+   "label": "Its speed range ±",
+   "path": [
+    "spanSpeed"
+   ],
+   "min": 1,
+   "max": 1000,
+   "step": 1,
+   "u": "rad/s",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "spanTorque",
+   "label": "Its torque range ±",
+   "path": [
+    "spanTorque"
+   ],
+   "min": 0.5,
+   "max": 1000,
+   "step": 0.5,
+   "u": "N·m",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "gearFriction",
+   "label": "Drag of its gears",
+   "path": [
+    "gearFriction"
+   ],
+   "min": 0,
+   "max": 0.5,
+   "step": 0.005,
+   "u": "× its torque",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "inertia",
+   "label": "What turns inside, at its output",
+   "path": [
+    "inertia"
+   ],
+   "min": 1e-06,
+   "max": 10,
+   "step": 0.0001,
+   "u": "kg·m²",
+   "dp": 5,
+   "hard": true
+  },
+  {
+   "id": "offset",
+   "label": "Mounted off by · hidden",
+   "path": [
+    "offset"
+   ],
+   "min": -10,
+   "max": 10,
+   "step": 0.5,
+   "u": "°",
+   "dp": 1
+  },
+  {
+   "id": "heatCapacity",
+   "label": "Heat capacity",
+   "path": [
+    "heatCapacity"
+   ],
+   "min": 0.1,
+   "max": 10000,
+   "step": 0.1,
+   "u": "J/K",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "cooling",
+   "label": "Cooling",
+   "path": [
+    "cooling"
+   ],
+   "min": 0.001,
+   "max": 100,
+   "step": 0.01,
+   "u": "W/K",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "tmaxC",
+   "label": "Temperature limit",
+   "path": [
+    "tmaxC"
+   ],
+   "min": 40,
+   "max": 200,
+   "step": 1,
+   "u": "°C",
+   "dp": 0,
+   "hard": true
+  }
+ ],
+ "model": "// A joint motor that controls its own torque (a brushless motor with a small gear ratio). It keeps what its driver last sent\n// (goal) and pushes with kp × how far its angle is off + kd × how far its speed is off + torque: up to its peak, and less\n// over the last third of its top speed. At its rated torque it settles at its temperature limit; past it, it lets go until\n// it has cooled 10 °C.\nfunction model(st, p, params, dt) {\n  if (st.hot == null) st.hot = 0;\n  const g = p.goal, drag = params.gearFriction * params.torque, live = p.volts > 0.4 * params.volts, top = Math.max(0.1, params.rate * D2R * p.volts / params.volts);\n  st.hot = p.temp > params.tmaxC ? 1 : p.temp < params.tmaxC - 10 ? 0 : st.hot;\n  if (!live || g.on < 1 || st.hot > 0) return { torque: 0, watts: live ? params.idleW : 0, heat: 0, friction: drag, drive: 0, state: live && st.hot > 0 ? 1 : 0 };\n  const want = g.kp * (g.angle - p.angle) + g.kd * (g.speed - p.speed) + g.torque, way = want < 0 ? -1 : 1;\n  const most = params.torque * clamp(3 * (1 - way * p.speed / top), 0, 1), torque = clamp(want, -most, most), part = torque / params.rated;\n  const heat = params.cooling * (params.tmaxC - 25) * part * part;\n  return { torque: torque, watts: Math.max(0, params.idleW + heat + torque * p.speed), heat: heat,\n    damp: Math.abs(want) < most ? g.kd + g.kp * dt : 0, friction: drag, drive: torque / params.torque };\n}\n",
+ "goal": [
+  "on",
+  "angle",
+  "speed",
+  "kp",
+  "kd",
+  "torque"
+ ],
+ "driver": "// Damiao joint motors on a CAN bus (1 Mbit/s), in their MIT mode: a frame to the motor's id holds an angle (16 bits), a\n// speed, kp, kd and a torque (12 each), as shares of the ranges set in the motor (PMAX, VMAX, TMAX). It answers each on\n// its master id: its state and id, angle, speed, torque, and two temperatures. FF…FC switches it on, FD off, FB clears a\n// fault. u null: let go.\nfunction driver(st, u, params, dt) {\n  if (st.on == null) st.on = 0;\n  const id = params.busId, share = (x, span, steps) => Math.floor(clamp((x + span) / (2 * span), 0, 1) * steps);\n  if (u == null || st.on < 1) canWrite(id, [255, 255, 255, 255, 255, 255, 255, u == null ? 0xFD : st.on < 0 ? 0xFB : 0xFC]);\n  else {\n    const by = params.by, a = share(by < 1 ? u : 0, params.spanAngle, 65535), v = share(by === 1 ? u : 0, params.spanSpeed, 4095), t = share(by > 1 ? u : 0, params.spanTorque, 4095);\n    const kp = Math.floor(clamp((by < 1 ? params.kp : 0) / 500, 0, 1) * 4095), kd = Math.floor(clamp((by < 1 ? params.kd : by === 1 ? params.kdSpeed : 0) / 5, 0, 1) * 4095);\n    canWrite(id, [Math.floor(a / 256), a % 256, Math.floor(v / 16), v % 16 * 16 + Math.floor(kp / 256), kp % 256, Math.floor(kd / 16), kd % 16 * 16 + Math.floor(t / 256), t % 256]);\n  }\n  for (let i = 0; i < 4; i++) {\n    const f = canRead(2);\n    if (f == null) break;\n    if (f.top !== -1 || f.n !== 8 || f.data[0] % 16 !== id % 16) continue;\n    const b = f.data, state = Math.floor(b[0] / 16);\n    st.on = u == null || state === 0 ? 0 : state === 1 ? 1 : -1;      // (8 and up: a fault, cleared the next time)\n    const back = (n, span, steps) => (n / steps * 2 - 1) * span;\n    return { angle: back(b[1] * 256 + b[2], params.spanAngle, 65535), speed: back(b[3] * 16 + Math.floor(b[4] / 16), params.spanSpeed, 4095),\n      torque: back(b[4] % 16 * 256 + b[5], params.spanTorque, 4095), temp: b[7] };\n  }\n  st.on = 0;\n  return null;\n}\n",
+ "chip": "// A Damiao motor as its bus sees it, in the simulator: frames to its id, answered on its master id. x: how it really is.\nfunction chip(st, v, params, x) {\n  if (st.on == null) { st.on = 0; st.a = 0; st.v = 0; st.kp = 0; st.kd = 0; st.t = 0; }\n  if (v.top !== -1 || v.id !== params.busId || v.n !== 8) return { goal: { on: st.on, angle: st.a, speed: st.v, kp: st.kp, kd: st.kd, torque: st.t } };\n  const d = v.data, back = (n, span, steps) => (n / steps * 2 - 1) * span;\n  let same = 1; for (let i = 0; i < 7; i++) if (d[i] !== 255) same = 0;\n  if (same > 0 && d[7] > 0xFA) { if (d[7] === 0xFC) st.on = 1; if (d[7] === 0xFD) st.on = 0; st.kp = 0; st.kd = 0; st.t = 0; }\n  else {\n    st.a = back(d[0] * 256 + d[1], params.spanAngle, 65535); st.v = back(d[2] * 16 + Math.floor(d[3] / 16), params.spanSpeed, 4095);\n    st.kp = (d[3] % 16 * 256 + d[4]) / 4095 * 500; st.kd = (d[5] * 16 + Math.floor(d[6] / 16)) / 4095 * 5; st.t = back(d[6] % 16 * 256 + d[7], params.spanTorque, 4095);\n  }\n  const share = (y, span, steps) => Math.round(clamp((y + span) / (2 * span), 0, 1) * steps);\n  const a = share(x.angle, params.spanAngle, 65535), w = share(x.speed, params.spanSpeed, 4095), t = share(x.torque, params.spanTorque, 4095), hot = Math.round(clamp(x.temp, 0, 255));\n  return { reply: { id: params.master, top: -1, data: [st.on * 16 + params.busId % 16, Math.floor(a / 256), a % 256, Math.floor(w / 16), w % 16 * 16 + Math.floor(t / 256), t % 256, hot, hot] },\n    goal: { on: st.on, angle: st.a, speed: st.v, kp: st.kp, kd: st.kd, torque: st.t } };\n}\n",
+ "states": {
+  "1": {
+   "word": "too hot",
+   "text": "too hot ({tmaxC} °C): it let go until it has cooled",
+   "tone": "bad"
+  }
+ }
+}

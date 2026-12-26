@@ -323,6 +323,10 @@ CHECK(rtSizeFrom('runtime: PANIC; a program runs; why; step 1, tick 3 steps, loo
 // an empty panel and the smallest tick
 const tiny = rtCompile({ panel: {}, constants: {}, files: { tick: 'function tick(st, s, knobs, dt) { return { out: [], show: {}, panic: 0 }; }' } });
 CHECK(tiny.errors.length === 0, 'the smallest tick compiles: ' + JSON.stringify(tiny.errors));
+// OFF lets an output go, and only tick has it (runner/fc/test_rt.c: what each output gets when it goes, and on a stop)
+{ const tick = 'function tick(st, s, knobs, dt) {\n  const v = knobs.off > 0 ? OFF : knobs.v;\n  return { out: [v, v, v, v, v], show: {}, panic: 0 };\n}\n', panel = JSON.stringify({ knobs: [{ name: 'off', kind: 'switch' }, { name: 'v', kind: 'slider', min: 0, max: 3000, value: 1500 }], show: [] });
+  const O = rtCompile({ files: { tick }, panel, constants: '{}' }); CHECK(!O.errors.length, 'a program that lets go: ' + JSON.stringify(O.errors)); fs.writeFileSync(path.join(outDir, 'rt_off.rnp'), rtImage(O).img);
+  const own = rtCompile({ files: { tick, OFF: 'function OFF(x) { return x; }' }, panel, constants: '{}' }); CHECK(/OFF is taken/.test(own.errors[0]?.reason || ''), 'OFF is the runtime\'s: ' + own.errors[0]?.reason); }
 fs.writeFileSync(path.join(outDir, 'rt_tiny.rnp'), rtImage(tiny).img);   // (runner/fc/test_rt.c loads it: nothing for its self-test to put in for the knobs)
 
 // Tags: where LiftLab shows each knob and constant, and what it is. Every program LiftLab ships has each one under one tag

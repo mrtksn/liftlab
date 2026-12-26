@@ -115,11 +115,14 @@ function sourceSpec(C, s, comps) {
   return { volts: v, maxA, vmin: s.kind === 'usb' ? 4.75 : v, vmax: s.kind === 'usb' ? 5.25 : v, onboard: false };
 }
 const sourceLabel = (C, s, comps) => { const P = sourceSpec(C, s, comps); return s.kind === 'battery' ? P.cells + 'S ' + Math.round(P.capacity * 1000) + ' mAh · ' + P.vmin.toFixed(1) + '–' + P.vmax.toFixed(1) + ' V' : P.volts + ' V · ' + P.maxA + ' A'; };
-// What draws power: each board, each motor's ESC, the servos and latches, each part with a draw of its own.
+// A joint whose motor runs off the servos' 5 V (its type's supply); others have a driver of their own on a source, as ESCs do.
+const jointOnServoRail = c => typeof motorTypeOf !== 'function' || !!(motorTypeOf(c) || {}).supply;
+// What draws power: each board, each motor's ESC or driver, the servos and latches, each part with a draw of its own.
 function powerConsumers(C, comps) {
   const out = C.boards.map(b => ({ key: 'board:' + b.id, kind: 'board', name: b.name, board: b }));
   for (const c of comps.filter(c => c.type === 'motor')) out.push({ key: 'motor:' + c.id, kind: 'motor', name: c.name + '\'s ESC', part: c });
-  if (comps.some(c => c.type === 'joint' || c.type === 'latch')) out.push({ key: 'servos', kind: 'servos', name: 'Servos and latches' });
+  for (const c of comps.filter(c => c.type === 'joint' && !jointOnServoRail(c))) out.push({ key: 'motor:' + c.id, kind: 'motor', name: c.name + '\'s motor', part: c });
+  if (comps.some(c => c.type === 'joint' && jointOnServoRail(c) || c.type === 'latch')) out.push({ key: 'servos', kind: 'servos', name: 'Servos and latches' });
   for (const c of comps.filter(c => c.type === 'mass' && !c.battery && c.deviceW > 0)) out.push({ key: 'part:' + c.id, kind: 'part', name: c.name, part: c });
   return out;
 }

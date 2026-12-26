@@ -10,11 +10,11 @@
 
 function mkJoint(name, x, y, z, o = {}) {
   return base(Object.assign({ type: 'joint', name, pos: [x, y, z], hingeAz: 0, hingeEl: 0, mtype: 'servo', mode: 'auto', manual: 0,
-    range: 40, rate: 240, lag: 0.02, torque: 0.8, offset: 0, feedback: false, mass: 0.015, failMode: 'jam' }, o));
+    range: 40, rate: 240, lag: 0.02, torque: 0.8, offset: 0, stop: 'hold', mass: 0.015, failMode: 'jam' }, o));
 }
 // A motor on its own servo joint, both at the same point, the way a tilt-rotor is usually built.
 function mkServoMotor(name, x, y, z, jo = {}, mo = {}) {
-  const j = mkJoint(name + ' servo', x, y, z, jo);
+  const j = mkJoint(name + ' servo', x, y, z, { stop: 'zero', ...jo });
   const m = mkMotor(name, x, y, z, Object.assign({ parent: j.id }, mo));
   return [j, m];
 }
@@ -127,13 +127,14 @@ const motorsUnder = j => actuators().filter(c => isUnder(c, j));
 const steerJoints = () => joints().filter(j => j.mode === 'auto' && motorsUnder(j).length);
 
 /* ───────── joint state ───────── */
-let jst = new Map();   // id -> { cmd: what its motor's wire carries, th: its angle [rad], rate, acc, tq: the torque on it, out: its motor's model's last word }
-const restAngle = j => j.mode === 'manual' ? j.manual * D2R : 0;
+let jst = new Map();   // id -> { cmd: what its motor's wire carries (NaN: nothing), th: its angle [rad], rate, acc, tq: the torque on it, out: its motor's model's last word }
+const restAngle = j => j.mode === 'manual' && motorTurns(j) === 'range' ? j.manual * D2R : 0;
 const angleTrue = j => { const s = jst.get(j.id); return s ? s.th : restAngle(j); };
-// What a joint's motor is told: what you set it to ('manual': the angle in degrees), or what the program sends (software.js runtimeStep)
-function jointCmd(j) { const s = jst.get(j.id); return j.mode === 'manual' ? motorForAngle(j, j.manual * D2R) : s ? s.cmd : 0; }
-// The angle it is told [rad]
-function jointTarget(j) { const x = motorCommand(j), v = jointCmd(j); return x.unit === 'µs' ? (v - x.zero) / motorSetting(j, 'usPerRad') : v; }
+// What a joint's motor is told: what you set it to ('manual': as motorFace says it, an angle in degrees), or what the program sends (software.js runtimeStep)
+const jointManual = j => { const f = motorFace(j); return f.zero + f.per * clamp(+j.manual || 0, f.lo, f.hi); };
+function jointCmd(j) { const s = jst.get(j.id); return j.mode === 'manual' ? jointManual(j) : s ? s.cmd : NaN; }
+// The same, as people read it: { v, unit }, v NaN when it is let go
+function jointAsked(j) { const f = motorFace(j); return { v: (jointCmd(j) - f.zero) / f.per, unit: f.unit }; }
 
 /* ───────── poses ───────── */
 function poseOf(c, ang = angleTrue) { return posePoint(c, c.pos, ang); }
@@ -191,7 +192,7 @@ function mountPlace(c, a, point = null, self = c.selfPoint || null) {
 // Attach a part to a holder (or to the frame with null). On a rod a part goes to the rod's far end; on a
 // servo it goes onto the servo's output: a motor or rod right on the pivot (a tilt-rotor, an arm), anything
 // else just below it; on a latch it stays where it is (a latch holds what is hung on it, wherever that is). A servo
-// given its first motor is there to steer it, so it's handed to the program.
+// given its first motor is there to steer it, so it's handed to the program, and stands straight when that stops.
 function attachTo(c, a, point = null, self = c.selfPoint || null) {
   if (a && !canAttach(c, a)) return false;
   const firstMotor = a && a.type === 'joint' && c.type === 'motor' && !motorsUnder(a).length;
@@ -199,7 +200,7 @@ function attachTo(c, a, point = null, self = c.selfPoint || null) {
   c.parentPoint = point; c.selfPoint = self;
   const to = mountPlace(c, a, point, self);
   if (to) { const d = sub(to, c.pos); c.pos = point || self ? to : to.map(v => +v.toFixed(4)); shiftSubtree(c, d); }
-  if (firstMotor && a.mode === 'manual') a.mode = 'auto';
+  if (firstMotor) { a.stop = 'zero'; if (a.mode === 'manual') a.mode = 'auto'; }
 }
 
 /* ───────── saved airframes from before joints existed ───────── */
@@ -209,7 +210,7 @@ function migrateTiltParts(comps) {
   for (const c of comps) {
     if (c.type !== 'tilt') { out.push(c); continue; }
     const j = { id: uid++, type: 'joint', name: c.name + ' servo', pos: c.pos.slice(), hingeAz: c.hingeAz || 0, hingeEl: 0, mode: c.mode || 'auto', manual: c.manual || 0,
-      range: c.range ?? 40, rate: c.rate ?? 240, lag: c.lag ?? 0.02, torque: 0.8, offset: c.offset || 0, feedback: !!c.feedback, mass: 0.015, parent: c.parent };
+      range: c.range ?? 40, rate: c.rate ?? 240, lag: c.lag ?? 0.02, torque: 0.8, offset: c.offset || 0, mass: 0.015, parent: c.parent };
     const m = Object.assign({}, c, { type: 'motor', tilt: 0, az: 0, parent: j.id, mass: Math.max(0.01, (c.mass ?? 0.075) - 0.015) });
     for (const k of ['hingeAz', 'mode', 'manual', 'range', 'rate', 'lag', 'offset', 'feedback']) delete m[k];
     out.push(j, m);

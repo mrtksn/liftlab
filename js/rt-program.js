@@ -4,6 +4,7 @@
 // Needs js/rn-*.js (and js/math.js for the step runner) loaded first.
 
 const RT_OUT_MAX = 16;     // output channels (rt_core.h RT_OUT_MAX)
+const RT_OFF = 1e30;       // OFF in tick: this output's motor is let go (rt_core.h RT_OFF; a propeller's stops)
 const RT_PI_OUT_MAX = 32;  // knobs the Pi's program may set (rt_core.h RT_PI_OUT_MAX; a dfb_pi from before 2026-12-09 takes 16)
 // The size of pi's out list: RT_OUT_MAX, as a Pi of any age reads it, unless it sets more knobs than that
 const rtPiOutList = panel => panel.knobs.filter(k => k.from === 'pi').length > RT_OUT_MAX ? RT_PI_OUT_MAX : RT_OUT_MAX;
@@ -68,7 +69,7 @@ const RT_PILOT = { arm: 'switch', fly: 'switch', hold: 'button', home: 'button' 
 const RT_FILTERS = { lowpass: 'slider', lowpass2: 'slider', dterm: 'slider', notch: 'slider', width: 'slider', follow: 'switch', auto: 'switch', record: 'button' };
 const RT_TABS = ['control', 'tuning', 'lab'];   // where a tag's knobs are in LiftLab: the Control tab, the Tuning tab, only the FC lab
 const RT_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-const RT_RESERVED = new Set(['LEAVE', 'tick', 'log', 'trace', 'Math', 'Array', 'C', 'G', 'D2R', 'R2D', 'st', 's', 'knobs', 'dt',
+const RT_RESERVED = new Set(['LEAVE', 'OFF', 'tick', 'log', 'trace', 'Math', 'Array', 'C', 'G', 'D2R', 'R2D', 'st', 's', 'knobs', 'dt',
   ...Object.keys(typeof RN_KERNELS !== 'undefined' ? RN_KERNELS : {}), ...Object.keys(typeof RN_HELPERS !== 'undefined' ? RN_HELPERS : {})]);
 
 // An empty project: no output, so the motors stay stopped. What LiftLab ships is in defaults/, not here (rtDefaults).
@@ -153,10 +154,11 @@ ${sv.length ? `  for (let i = 0; i < ${sv.length}; i++) out.push(C.servoCenter[i
 }
 
 // The starter of a robot with no propeller: a slider for each motor, sent straight to it. outs, in the runtime's order:
-// { name, unit (the slider's: '°'), lo, hi, step, zero: what the output gets for 0, per: what one unit adds to it }.
+// { name, unit (the slider's: '°'), lo, hi, step, zero: what the output gets for 0, per: what one unit adds to it, dev: its
+// name in s.dev when it says where it is (none: null), turns: 'free' for one that turns on and on (its speed is shown) }.
 function rtStarterMoves(outs) {
   if (!outs.length) return null;
-  const r3 = v => Math.round(v * 1000) / 1000 || 0, list = a => '[' + a.join(', ') + ']', taken = new Set();
+  const r6 = v => +(+v).toPrecision(6) || 0, list = a => '[' + a.join(', ') + ']', taken = new Set();
   const names = outs.map((o, i) => {
     const w = String(o.name || '').normalize('NFKD').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
     let n = w.map((x, k) => (k ? x[0].toUpperCase() : x[0].toLowerCase()) + x.slice(1)).join('').slice(0, 20);
@@ -164,15 +166,18 @@ function rtStarterMoves(outs) {
     const base = n; for (let k = 2; taken.has(n); k++) n = base + k;
     taken.add(n); return n;
   });
+  const says = outs.flatMap((o, i) => o.dev ? [{ show: names[i] + (o.turns === 'free' ? 'Rpm' : 'Deg'), is: `s.dev.${o.dev} == null ? 0 : s.dev.${o.dev}.${o.turns === 'free' ? 'speed * 30 / Math.PI' : 'angle * R2D'}` }] : []);
   const tick = `function tick(st, s, knobs, dt) {
   // Every loop (1000 times a second). s: the sensors, knobs: the panel, st: memory between calls.
   // Returns what each motor gets, in this order: ${outs.map(o => o.name).join(', ')}.
   //
   // This is a starting point: each slider goes straight to its motor. The moves are yours to write, in place of the
-  // sliders: a step kept in st, a wave of s.t, the angles that put an arm's end where you want it.
+  // sliders: a step kept in st, a wave of s.t, the angles that put an arm's end where you want it. OFF lets a motor go.
   const out = [];
 ${names.map((n, i) => `  out.push(send(${i}, knobs.${n}));   // ${outs[i].name} [${outs[i].unit}]`).join('\n')}
-  return { out: out, show: {}, panic: 0 };
+${says.length ? `  // What the motors say of themselves is in s.dev: angle [rad], speed [rad/s], … (null: no answer)
+  return { out: out, show: {
+${says.map(x => `    ${x.show}: ${x.is}`).join(',\n')} }, panic: 0 };` : '  return { out: out, show: {}, panic: 0 };'}
 }
 `;
   const send = `function send(i, x) {
@@ -181,8 +186,8 @@ ${names.map((n, i) => `  out.push(send(${i}, knobs.${n}));   // ${outs[i].name} 
 }
 `;
   const panel = JSON.stringify({ design: { zero: 'out.zero', unit: 'out.unit' },
-    knobs: outs.map((o, i) => ({ name: names[i], label: `${o.name} [${o.unit}]`, kind: 'slider', min: o.lo, max: o.hi, step: o.step || 1, value: 0 })), show: [] }, null, 2) + '\n';
-  const constants = `{\n  "zero": ${list(outs.map(o => r3(o.zero)))},\n  "unit": ${list(outs.map(o => r3(o.per)))}\n}\n`;
+    knobs: outs.map((o, i) => ({ name: names[i], label: `${o.name} [${o.unit}]`, kind: 'slider', min: o.lo, max: o.hi, step: o.step || 1, value: 0 })), show: says.map(x => x.show) }, null, 2) + '\n';
+  const constants = `{\n  "zero": ${list(outs.map(o => r6(o.zero)))},\n  "unit": ${list(outs.map(o => r6(o.per)))}\n}\n`;
   return rtStarterMark({ files: { tick, send }, panel, constants });
 }
 // A starter LiftLab wrote carries its own hash in its panel ("starter"), so a design whose program nobody has touched
@@ -663,7 +668,7 @@ function rtGoals(panel, show, pi) {
 // The design's own devices (a sensor type with outputs of its own: types.js), as tick gets them: s.dev.<name>, each
 // null until it has a reading. [{ name, outputs: [[key, size]…] }], in the parts' order. In LiftLab, the design's
 // (sensor-models.js rtDesignDevices); in the FC lab, LiftLab's (fc-lab-host.js liftlabLab.devices).
-const RT_S_N = 33, RT_SIN_MAX = 64, RT_DEV_MAX = RT_SIN_MAX - RT_S_N;   // (rt_core.h: s's floats, the room left for s.dev)
+const RT_S_N = 33, RT_SIN_MAX = 128, RT_DEV_MAX = RT_SIN_MAX - RT_S_N;   // (rt_core.h: s's floats, the room left for s.dev)
 function rtDevicesNow() {
   if (typeof rtDesignDevices === 'function') return rtDesignDevices();
   try { const L = typeof window !== 'undefined' && window.parent !== window ? window.parent.liftlabLab : null; return L && L.devices ? L.devices() : []; } catch (e) { return []; }
@@ -763,7 +768,7 @@ function rtCompile(project, opts = {}) {
   const helpers = { ...files }; delete helpers.tick; delete helpers.pi;
   const debug = opts.debug !== false;
   // Keep old images uploadable to old firmware. Retry with the extended ABI when a function reads flow.
-  const compile = (withFlow, devs) => rnCompileAll({ tick: files.tick }, { tick: rtSig(panel, withFlow, devs) }, { files: helpers, consts: { C: constants || {} }, debug });
+  const compile = (withFlow, devs) => rnCompileAll({ tick: files.tick }, { tick: rtSig(panel, withFlow, devs) }, { files: helpers, consts: { C: constants || {}, OFF: RT_OFF }, debug });
   // s as the oldest runtime that runs it takes it: the flow when it reads the flow, the devices when it reads s.dev
   const lacks = (P, f) => Object.values(P.errors).some(msg => msg.includes(`No field "${f}"`));
   let P = compile(false, null), withFlow = lacks(P, 'flow'), devs = null;

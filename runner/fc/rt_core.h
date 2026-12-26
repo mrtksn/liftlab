@@ -6,7 +6,7 @@
  *   - loads programs (one slot running, one for the next: checked, self-tested, run beside the running one for
  *     shadow_s seconds, then swapped in with the memory fields of the same name);
  *   - calls tick(st, s, knobs, dt) and checks what it returns;
- *   - panics: holds every output at its safe value. Latched; set by the IDE, a quiet link (hb_s), and the program
+ *   - panics: every output at its safe value (a value, let go, or held where it is: RT_OFF). Latched; set by the IDE, a quiet link (hb_s), and the program
  *     (a trap, an output that isn't a finite number, panic: 1, or ticks late ten times in a row). Cleared by the IDE.
  *   - keeps the program's log() lines (rate-limited per line) and traces of whole steps for the link to send.
  * One thread calls rt_step, rt_knobs, rt_ctl and rt_took (the control loop); another may call rt_load (it loads into
@@ -40,11 +40,17 @@
 #define RT_PI_S_BASE 24
 #define RT_PI_S_MORE 11          /* zoom (opt), fix (opt: x, y, z, sure), tile (opt: x, y, z) */
 #define RT_PI_S_NEAR 43          /* near (opt): what is around it, by the base's map (nav/near_core.h near_floats) */
-#define RT_SIN_MAX 64           /* [floats] tick's s */
-#define RT_SIN_CAP (RT_OUT_CAP >= RT_PI_OUT_MAX ? RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE + RT_PI_S_NEAR : RT_SIN_MAX)   /* s's room: the Pi's build has more */
+#define RT_SIN_MAX 128          /* [floats] tick's s */
+#define RT_PI_SIN (RT_PI_S_BASE + RT_SHOW_MAX + RT_PI_S_MORE + RT_PI_S_NEAR)   /* and pi's, at most */
+#define RT_PI_ROOM (RT_OUT_CAP >= RT_PI_OUT_MAX ? RT_PI_SIN : RT_PI_S_BASE + RT_SHOW_MAX)   /* what this build fills of it */
+#define RT_SIN_CAP (RT_OUT_CAP >= RT_PI_OUT_MAX && RT_PI_SIN > RT_SIN_MAX ? RT_PI_SIN : RT_SIN_MAX)   /* s's room */
 #define RT_DEV_MAX (RT_SIN_MAX - RT_S_N)   /* [floats] s.dev, after RT_S_N: what the design's own devices give (js/rt-program.js
                                  * rtDevSig: each an opt record, a flag and its outputs). A board with no driver for them
                                  * leaves n_dev 0: every device reads null. */
+/* An output let go: its motor is not driven (a servo with no pulses, a bridge with its pins low, a bus motor told to let
+ * go). The program sends OFF (js/rt-program.js RT_OFF; from a tenth of it on), and the output is NaN. A safe value may be NaN too,
+ * or INFINITY: the output keeps what it was sent last (NaN before the first). */
+#define RT_OFF 1e30f
 #define RT_LOG_CAP 2048         /* [bytes] log lines waiting for the link (sent every few ms) */
 #define RT_TRACE_CAP 4096       /* [bytes] a traced step (or several) */
 #define RT_SITES 256            /* log lines rate-limited each on its own; the rest share the last bucket */
@@ -93,6 +99,7 @@ typedef struct {
   int pi;                      /* 0: the flight controller's tick; 1: the Pi's pi (set before loading) */
   /* set by the firmware */
   int n_out; float safe[RT_OUT_CAP], lo[RT_OUT_CAP], hi[RT_OUT_CAP];   /* each output: its safe value and limits */
+  uint32_t may_off;            /* bit i: output i can be let go (a joint's motor); OFF is another's safe value */
   int out_list;                /* the size of the out list in what the program returns (RT_OUT_MAX; the Pi's: set before loading) */
   float hb_s;                  /* panic when the knobs stop coming for this long (0: never) */
   float period_s;              /* the loop's period: a tick slower than twice it is late */
@@ -130,6 +137,8 @@ int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn);
 /* The knobs as the IDE sent them (seq: its count; now: the same clock as the sensors' t). */
 /* s.dev's floats the running program reads (0: it reads no s.dev, or no program runs) */
 int rt_dev_floats(const rt_core *R);
+/* Every output as it is before the program first says anything (after safe, lo, hi are set) */
+void rt_rest(rt_core *R);
 void rt_knobs(rt_core *R, uint32_t seq, const float *v, int n, double now);
 void rt_ctl(rt_core *R, int cmd, int arg);
 /* One loop: run tick (and a new program beside it), leave the outputs in R->out. */

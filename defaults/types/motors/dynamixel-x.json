@@ -1,0 +1,289 @@
+{
+ "id": "dynamixel-x",
+ "label": "Dynamixel X bus servo",
+ "tag": "SRV",
+ "word": "servo",
+ "short": "bus servo",
+ "note": "Protocol 2.0, on one wire. It says its angle, speed, torque, voltage and temperature.",
+ "drives": "joint",
+ "signal": "serial",
+ "baud": 57600,
+ "mass": 0.057,
+ "command": [
+  {
+   "unit": "rad",
+   "label": "Angle",
+   "turns": "range"
+  },
+  {
+   "unit": "rad/s",
+   "label": "Speed",
+   "turns": "free"
+  }
+ ],
+ "stops": [
+  "hold",
+  "zero",
+  "off"
+ ],
+ "feedback": {
+  "angle": "rad",
+  "speed": "rad/s",
+  "torque": "N·m",
+  "volts": "V",
+  "temp": "°C"
+ },
+ "params": {
+  "by": 0,
+  "busId": 1,
+  "range": 180,
+  "volts": 12,
+  "rate": 366,
+  "torque": 1.5,
+  "stallAmps": 1.4,
+  "band": 12.4,
+  "torquePer": 0.0015,
+  "busHz": 50,
+  "gearFriction": 0.06,
+  "idleW": 0.6,
+  "offset": 0,
+  "inertia": null,
+  "heatCapacity": null,
+  "cooling": null,
+  "tmaxC": 80
+ },
+ "presets": {
+  "key": "motor",
+  "label": "Model",
+  "choices": {
+   "xl430-w250": {
+    "label": "XL430-W250, 12 V, 1.5 N·m",
+    "values": {
+     "volts": 12,
+     "rate": 366,
+     "torque": 1.5,
+     "stallAmps": 1.4,
+     "band": 12.4,
+     "torquePer": 0.0015,
+     "mass": 0.0572
+    }
+   },
+   "xl330-m288": {
+    "label": "XL330-M288, 5 V, 0.52 N·m",
+    "values": {
+     "volts": 5,
+     "rate": 624,
+     "torque": 0.52,
+     "stallAmps": 1.5,
+     "band": 25,
+     "torquePer": 0.000347,
+     "mass": 0.018
+    }
+   },
+   "xm430-w350": {
+    "label": "XM430-W350, 12 V, 4.1 N·m",
+    "values": {
+     "volts": 12,
+     "rate": 276,
+     "torque": 4.1,
+     "stallAmps": 2.3,
+     "band": 12.4,
+     "torquePer": 0.0048,
+     "mass": 0.082
+    }
+   }
+  }
+ },
+ "fields": [
+  {
+   "id": "busId",
+   "label": "Bus id",
+   "path": [
+    "busId"
+   ],
+   "min": 0,
+   "max": 252,
+   "step": 1,
+   "u": "",
+   "dp": 0,
+   "core": true,
+   "int": true
+  },
+  {
+   "id": "busHz",
+   "label": "Asked",
+   "path": [
+    "busHz"
+   ],
+   "min": 5,
+   "max": 1000,
+   "step": 5,
+   "u": "times/s",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "range",
+   "label": "Turns ±",
+   "path": [
+    "range"
+   ],
+   "min": 5,
+   "max": 180,
+   "step": 1,
+   "u": "°",
+   "dp": 0,
+   "core": true
+  },
+  {
+   "id": "volts",
+   "label": "Rated voltage",
+   "path": [
+    "volts"
+   ],
+   "min": 1,
+   "max": 100,
+   "step": 0.1,
+   "u": "V",
+   "dp": 1
+  },
+  {
+   "id": "rate",
+   "label": "Top speed",
+   "path": [
+    "rate"
+   ],
+   "min": 6,
+   "max": 3000,
+   "step": 6,
+   "u": "°/s",
+   "dp": 0,
+   "hard": true
+  },
+  {
+   "id": "torque",
+   "label": "Stall torque",
+   "path": [
+    "torque"
+   ],
+   "min": 0.05,
+   "max": 50,
+   "step": 0.01,
+   "u": "N·m",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "stallAmps",
+   "label": "Stall current",
+   "path": [
+    "stallAmps"
+   ],
+   "min": 0.1,
+   "max": 20,
+   "step": 0.1,
+   "u": "A",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "band",
+   "label": "Full power this far off (its gains)",
+   "path": [
+    "band"
+   ],
+   "min": 1,
+   "max": 60,
+   "step": 0.1,
+   "u": "°",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "torquePer",
+   "label": "Torque a step of its reading",
+   "path": [
+    "torquePer"
+   ],
+   "min": 1e-05,
+   "max": 0.1,
+   "step": 1e-05,
+   "u": "N·m",
+   "dp": 5,
+   "hard": true
+  },
+  {
+   "id": "gearFriction",
+   "label": "What its gears hold without power",
+   "path": [
+    "gearFriction"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "u": "× its torque",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "offset",
+   "label": "Mounted off by · hidden",
+   "path": [
+    "offset"
+   ],
+   "min": -10,
+   "max": 10,
+   "step": 0.5,
+   "u": "°",
+   "dp": 1
+  },
+  {
+   "id": "heatCapacity",
+   "label": "Heat capacity",
+   "path": [
+    "heatCapacity"
+   ],
+   "min": 0.1,
+   "max": 10000,
+   "step": 0.1,
+   "u": "J/K",
+   "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "cooling",
+   "label": "Cooling",
+   "path": [
+    "cooling"
+   ],
+   "min": 0.001,
+   "max": 100,
+   "step": 0.01,
+   "u": "W/K",
+   "dp": 3,
+   "hard": true
+  },
+  {
+   "id": "tmaxC",
+   "label": "Temperature limit",
+   "path": [
+    "tmaxC"
+   ],
+   "min": 40,
+   "max": 200,
+   "step": 1,
+   "u": "°C",
+   "dp": 0,
+   "hard": true
+  }
+ ],
+ "model": "// A Dynamixel X: a geared motor with a magnetic encoder and a controller of its own. It keeps what its driver wrote (goal):\n// on; wheel (0: go to an angle, 1: turn at a speed); angle; speed. Its position loop as shipped is soft: full power only\n// `band` off its goal. (Its shutdown after a long overload is not in here.)\nfunction model(st, p, params, dt) {\n  const g = p.goal, live = p.volts > 3.4, top = params.rate * D2R, stall = params.torque, hold = params.gearFriction * stall;\n  if (!live || g.on < 1) return { torque: 0, watts: live ? params.idleW : 0, amps: 0, heat: 0, friction: hold, drive: 0 };\n  const u = clamp(g.wheel > 0 ? g.speed / top + 5 * (g.speed - p.speed) / top : (g.angle - p.angle) / (params.band * D2R), -1, 1);\n  const push = u * p.volts / params.volts - p.speed / top, amps = params.stallAmps * push;\n  return { torque: stall * push, watts: params.idleW + Math.max(0, u * p.volts * amps), amps: amps, heat: amps * amps * params.volts / params.stallAmps,\n    damp: stall / top, friction: hold, drive: u };\n}\n",
+ "goal": [
+  "on",
+  "wheel",
+  "angle",
+  "speed"
+ ],
+ "driver": "// Dynamixel X on its one-wire serial bus, protocol 2.0: packets FF FF FD 00, id, length, instruction (3 write, 2 read),\n// register, bytes, CRC-16. The first time, and whenever it stopped answering: off (64), its mode (11: 3 position, 1\n// velocity), its goal and on. After that its goal each time (116 position, 104 velocity; four bytes, low first) and what\n// it reads from 126 on. A stuffed byte in an answer (FF FF FD is sent as FF FF FD FD) is taken out. u null: let go.\nfunction driver(st, u, params, dt) {\n  const id = params.busId, wheel = params.by > 0 ? 1 : 0, turn = 4096 / (2 * Math.PI), spin = 0.229 * 2 * Math.PI / 60;\n  if (st.on == null) st.on = 0;\n  const send = b => { const h = [255, 255, 253, 0, id, b.length + 2, 0, ...b], c = crc16(h, 0x8005, 0, 0); return serialWrite([...h, c % 256, Math.floor(c / 256)]); };\n  const write = (reg, bytes) => { send([3, reg, 0, ...bytes]); const a = serialRead(11, 4); return a.length === 11 && a[4] === id && a[7] === 0x55 ? 1 : 0; };\n  const four = x => { const v = Math.round(x), hi = Math.floor(v / 65536), lo = v - hi * 65536, h = hi < 0 ? hi + 65536 : hi; return [lo % 256, Math.floor(lo / 256), h % 256, Math.floor(h / 256)]; };\n  if (u == null) { if (st.on > 0) st.on = write(64, [0]) > 0 ? 0 : 1; }\n  else {\n    const reg = wheel ? 104 : 116, goal = four(wheel ? u / spin : clamp(u * turn + 2048, 0, 4095));\n    if (st.on < 1) {\n      if (write(64, [0]) < 1) return null;\n      write(11, [wheel ? 1 : 3]); write(reg, goal);\n      st.on = write(64, [1]);\n      if (wheel) write(reg, goal);\n    } else write(reg, goal);\n  }\n  send([2, 126, 0, 21, 0]);\n  const all = [], b = [];\n  for (const v of serialRead(32, 6)) all.push(v);\n  if (all.length === 32 && all[5] > 25) for (const v of serialRead(1, 2)) all.push(v);\n  let n = 0, p1 = 0, p2 = 0, p3 = 0;\n  for (const v of all) { if (n > 7 && v === 253 && p1 === 253 && p2 === 255 && p3 === 255) { p1 = 0; continue; } b.push(v); n += 1; p3 = p2; p2 = p1; p1 = v; }\n  if (b.length !== 32 || b[4] !== id || b[7] !== 0x55) { st.on = 0; return null; }\n  const k = all.length, body = [];\n  for (let i = 0; i < 33; i++) { if (i >= k - 2) break; body.push(all[i]); }\n  if (crc16(body, 0x8005, 0, 0) !== all[k - 1] * 256 + all[k - 2]) return null;\n  return { angle: (s16(b[18], b[17]) * 65536 + u16(b[16], b[15]) - 2048) / turn, speed: (s16(b[14], b[13]) * 65536 + u16(b[12], b[11])) * spin,\n    torque: s16(b[10], b[9]) * params.torquePer, volts: u16(b[28], b[27]) / 10, temp: b[29] };\n}\n",
+ "chip": "// A Dynamixel X as its bus sees it, in the simulator: its registers, written (3) and read (2) by packets of protocol 2.0\n// with its id and a right CRC. x: how its shaft really is.\nfunction chip(st, v, params, x) {\n  if (st.r == null) { st.r = new Array(148).fill(0); st.r[7] = params.busId; st.r[11] = 3; st.r[117] = 8; }\n  const R = st.r, n = v.length, turn = 4096 / (2 * Math.PI), spin = 0.229 * 2 * Math.PI / 60;\n  if (n < 10 || v[0] !== 255 || v[1] !== 255 || v[2] !== 253 || v[4] !== params.busId || v[5] !== n - 7) return { reply: [] };\n  const body = [];\n  for (let i = 0; i < 64; i++) { if (i >= n - 2) break; body.push(v[i]); }\n  if (crc16(body, 0x8005, 0, 0) !== v[n - 1] * 256 + v[n - 2]) return { reply: [] };\n  const put = (r, val) => { const w = Math.round(val), hi = Math.floor(w / 65536), lo = w - hi * 65536, h = hi < 0 ? hi + 65536 : hi; R[r] = lo % 256; R[r + 1] = Math.floor(lo / 256); R[r + 2] = h % 256; R[r + 3] = Math.floor(h / 256); };\n  const get = r => s16(R[r + 3], R[r + 2]) * 65536 + u16(R[r + 1], R[r]);\n  const out = [];\n  for (const b of [255, 255, 253, 0, params.busId, 4, 0, 0x55, 0]) out.push(b);\n  if (v[7] === 2) {\n    const c = Math.round(clamp(x.torque / params.torquePer, -32000, 32000)), w = c < 0 ? c + 65536 : c;\n    put(128, x.speed / spin); put(132, x.angle * turn + 2048); R[126] = w % 256; R[127] = Math.floor(w / 256);\n    R[144] = Math.round(x.volts * 10) % 256; R[145] = Math.floor(Math.round(x.volts * 10) / 256); R[146] = Math.round(x.temp);\n    const k = Math.min(v[10], 32);\n    out[5] = k + 4;\n    for (let i = 0; i < 32; i++) {\n      if (i >= k) break;\n      out.push(R[(v[8] + i) % 148]);\n      const m = out.length;\n      if (m > 9 && out[m - 1] === 253 && out[m - 2] === 255 && out[m - 3] === 255) { out.push(253); out[5] = out[5] + 1; }\n    }\n  } else if (v[7] === 3) { for (let i = 0; i < 32; i++) { if (10 + i >= n - 2) break; const r = (v[8] + i) % 148; if (r >= 64 || R[64] === 0) R[r] = v[10 + i]; } }\n  else if (v[7] !== 1) out[8] = 2;\n  const c = crc16(out, 0x8005, 0, 0);\n  return { reply: [...out, c % 256, Math.floor(c / 256)], goal: { on: R[64], wheel: R[11] === 1 ? 1 : 0, angle: (get(116) - 2048) / turn, speed: get(104) * spin } };\n}\n"
+}

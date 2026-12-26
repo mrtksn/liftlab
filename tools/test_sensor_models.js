@@ -62,7 +62,7 @@ assert.deepEqual(C.errors, []); assert.equal(C.layout.s, 33 + 3 + 4);
 const plain = rtCompile({ ...project, files: { tick: 'function tick(st, s, knobs, dt) { return { out: [1000], show: { h: s.t, n: 0 }, panic: 0 }; }' } }, { devices: devs });
 assert.equal(plain.layout.s, 21); assert.equal(plain.devs, null);
 assert.ok(/no devices of its own/.test(rtCompile(project, { devices: [] }).errors[0].reason));
-assert.ok(/runtime takes 31/.test(rtCompile(project, { devices: Array.from({ length: 9 }, (_, i) => ({ name: 'd' + i, outputs: [['v', 3]] })) }).errors[0].reason));
+assert.ok(/runtime takes 95/.test(rtCompile(project, { devices: Array.from({ length: 24 }, (_, i) => ({ name: 'd' + i, outputs: [['v', 3]] })) }).errors[0].reason));
 const im = rtImage(C); assert.ok(im.tests > 0, 'its self-test runs with every device null');
 console.log('Programs: s.dev compiles only when read, its layout and limits, the self-test passed.');
 

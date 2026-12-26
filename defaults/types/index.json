@@ -22,6 +22,12 @@
  "motors": [
   "brushless",
   "brushed",
-  "servo"
+  "servo",
+  "servo360",
+  "gearmotor",
+  "sts3215",
+  "dynamixel-x",
+  "damiao",
+  "robstride"
  ]
 }

@@ -137,6 +137,12 @@ function boardsStart() {
 function boardsControl(dt) {
   const b = boardOf('core'), live = brt.ready && b && cargo.power;
   if (brt.ready) brt.t += dt;
-  if (!live) { brt.fcState = 0; for (const c of actuators()) { const st = act.get(c.id); if (st) st.cmd = 0; } return; }   // (no board, or nothing powers it)
+  if (!live) {   // (no board, or nothing powers it: nothing drives its motors)
+    brt.fcState = 0;
+    for (const c of actuators()) { const st = act.get(c.id); if (st) st.cmd = 0; }
+    if (brt.ready) for (const j of joints()) { const st = jst.get(j.id); if (st) { st.cmd = NaN; st.fb = null; } }
+    return;
+  }
   runtimeStep(dt, b);
+  motorEncStep(dt); motorBusStep();   // (what its motors say, and its motor buses' next turns)
 }
