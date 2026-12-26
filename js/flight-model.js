@@ -43,8 +43,8 @@ function flightPrepare() {
   }
 }
 function flightDuty(c) {
-  const p = computers().wiring?.parts?.[c.id];
-  return p?.driver === 'brushed' ? clamp((p.maxDuty ?? 100) / 100, 0, 1) : 1;
+  const C = computers();
+  return propDriver(C, c) === 'brushed' ? clamp((C.wiring?.parts?.[c.id]?.maxDuty ?? 100) / 100, 0, 1) : 1;
 }
 // The thrust a motor gives for a throttle, from its curve: how far it bends (0: straight), as a program's mixer takes it
 let flightMotorCache = new WeakMap();

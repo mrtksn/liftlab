@@ -596,5 +596,7 @@ void hw_sleep_pins(const hw_config *c) {
   for (int i = 0; i < HW_MAX_MOTORS; i++) KEEP(c->motor_pin[i]);
   for (int i = 0; i < HW_MAX_SERVOS; i++) KEEP(c->servo_pin[i]);
   KEEP(c->sda); KEEP(c->scl); KEEP(c->imu_pwr_pin); KEEP(c->link_tx); KEEP(c->link_rx);
+  for (int i = 0; i < HW_MAX_DRIVES; i++) if (c->drive_kind[i]) for (int p = 0; p < 3; p++) KEEP(c->drive_pin[p][i]);
+  KEEP(c->bus_tx); KEEP(c->bus_rx); KEEP(c->bus_dir); KEEP(c->can_tx); KEEP(c->can_rx);
   #undef KEEP
 }

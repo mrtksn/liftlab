@@ -12,7 +12,7 @@
 // On the drone the drivers go with the flight program (rtUpload) and run in a task of their own (runner/fc/mot_core.c).
 
 const MOTOR_SER_MAX = 64;                      // bytes a serial transfer moves (rn-compile.js RN_SER_MAX)
-const MOT_IMG_MAX = 16 * 1024, MOT_ARENA_MAX = 4096, MOT_N = 12;   // (mot_core.h)
+const MOT_IMG_MAX = 16 * 1024, MOT_ARENA_MAX = 4096, MOT_N = 12, MOT_SAYS = 11;   // (mot_core.h; how many numbers one motor says)
 const motorOnBus = c => MOTOR_BUSES.includes((motorTypeOf(c) || {}).signal);
 const motorFeedback = t => Object.keys(t.feedback || {});
 
@@ -50,6 +50,7 @@ function motorDriverErrors(t) {
   if (!MOTOR_BUSES.includes(t.signal)) { for (const k of ['driver', 'chip', 'goal']) if (t[k] != null) e.push(k + ': only a motor on a bus has one (signal: serial or can)'); return e; }
   if (!((t.params || {}).busId >= 0)) e.push('params.busId: its number on the bus, as it comes');
   if (!motorFeedback(t).length) e.push('feedback: what its driver gives, { name: unit }');
+  else if (motorFeedback(t).length > MOT_SAYS) e.push('feedback: at most ' + MOT_SAYS + ' numbers');
   if (!motorGoals(t).length) e.push('goal: the names of the numbers its chip keeps for its model');
   for (const what of ['driver', 'chip']) {
     if (typeof t[what] !== 'string' || t[what].length > 20000 || !new RegExp('\\bfunction\\s+' + what + '\\s*\\(').test(t[what])) e.push(what + ': rn code, function ' + what + (what === 'chip' ? '(st, v, params, x)' : '(st, u, params, dt)') + ', up to 20000 characters');
@@ -63,7 +64,7 @@ function motorDriverErrors(t) {
 const busMotors = (b, kind) => joints().filter(j => motorTypeOf(j).signal === kind && wiredTo(j) === b);
 const MOTOR_BAUD = { serial: 1e6, can: 1e6 };
 // How fast a board's bus runs [bit/s]: its wiring's, else its first motor's type's
-const motorBaud = (b, kind, list = busMotors(b, kind)) => { const s = hardwareBus(computers(), b); return (kind === 'can' ? s.canBaud : s.servoBaud) || ((list[0] && motorTypeOf(list[0]).baud) || MOTOR_BAUD[kind]); };
+const motorBaud = (b, kind, list = busMotors(b, kind), C = computers()) => { const s = hardwareBus(C, b); return (kind === 'can' ? s.canBaud : s.servoBaud) || ((list[0] && motorTypeOf(list[0]).baud) || MOTOR_BAUD[kind]); };
 // One motor's controller hears v: what it answers (null: nothing), and its goal kept for its model
 function motorChipRun(j, v) {
   const st = jst.get(j.id), B = st && st.bus; if (!B) return null;
@@ -191,7 +192,7 @@ function rtMotorsImage(list = designMotorDrivers()) {
 // board started and its speed. The board counts. A count says the shaft is somewhere within one step: the speed is that of a
 // filter that runs along with it and is put right only when it would leave that step (off: where it is in it, 0…1), so a
 // coarse encoder's speed is steady too (mot_core.c enc_track).
-const motorCounts = (c, T = motorTypeOf(c)) => T && T.encoder ? Math.max(0, motorSetting(c, T.encoder, T)) : 0;
+const motorCounts = (c, T = motorTypeOf(c), C) => T && T.encoder ? Math.max(0, motorSetting(c, T.encoder, T, C)) : 0;
 const ENC_HZ = 25;
 function encTrack(E, count, dt) {
   E.at += E.v * dt - (count - E.last); E.last = count;
@@ -211,5 +212,8 @@ function motorEncStep(dt) {
 /* ── what motors say, for the flight program (s.dev) ── */
 // What a part gives the program: [[name, size]…] ([]: nothing)
 function motorOutputs(c) { const T = motorTypeOf(c); return motorOnBus(c) ? motorFeedback(T).map(k => [k, 1]) : motorCounts(c, T) > 0 ? [['angle', 1], ['speed', 1]] : []; }
+// The flight controller's joints whose motors say something, as s.dev has them after its sensors (flight.c): those whose
+// encoder the board counts, then those on a bus, each in the design's order
+function motorTellers(comps, core) { const L = comps.filter(c => c.type === 'joint' && wiredTo(c) === core && motorOutputs(c).length); return [...L.filter(c => !motorOnBus(c)), ...L.filter(motorOnBus)]; }
 const motorGivesUnits = c => { const T = motorTypeOf(c); return motorOnBus(c) ? T.feedback : { angle: 'rad', speed: 'rad/s' }; };
 if (typeof module !== 'undefined') module.exports = { motorDriverSig, motorChipSig, motorCode, motorDriverErrors, rtMotorsImage };

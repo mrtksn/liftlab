@@ -3,7 +3,7 @@
 // carries, and how it behaves: rn code, the flight programs' language, that the simulator runs every physics step.
 //   function model(st, p, params, dt) { … return { torque, watts, … }; }
 // st: its memory; params: its settings (numbers; a switch is 0 or 1); dt: s; p: what it has now:
-//   cmd, on       what its wire carries: the pulse [µs], the duty (−1…1 on a bridge); on: 0 while nothing drives it (cmd 0)
+//   cmd, on       what its wire carries: the pulse [µs], the duty (−1…1 on a bridge); on: 0 while it is let go (cmd 0)
 //   goal          a bus motor's: the numbers its chip was last told (its type's `goal`), 0 before that
 //   angle, speed  its shaft's [rad, rad/s], 0 at its middle; a propeller's angle is 0
 //   volts, temp   at its supply [V] (0: none); of its windings [°C];  t [s]
@@ -25,6 +25,11 @@ const MOTOR_SIGNALS = { pulse: 'a pulse 50 to 490 times a second [µs]', pwm: 'a
 const MOTOR_BUSES = ['serial', 'can'];
 const MOTOR_UNITS = { pulse: ['µs'], pwm: ['duty'], bridge: ['duty'], serial: ['rad', 'rad/s', 'N·m', 'duty'], can: ['rad', 'rad/s', 'N·m', 'duty'] };
 const MOTOR_STOPS = { zero: 'goes to zero', hold: 'holds', off: 'lets go' };
+// A bridge's inputs (its chip's, in its type's drivers): what they're called, which of the ESP32's drives runs them
+// (runner/fc/esp32/main/hw.h HW_DRIVE_…), and how many of them take PWM
+const BRIDGE_INPUTS = { 'in-in': { kind: 1, lines: ['IN1', 'IN2'], pwm: 2 }, 'pwm-dir': { kind: 2, lines: ['PWM', 'DIR'], pwm: 1 }, 'pwm-in-in': { kind: 3, lines: ['PWM', 'IN1', 'IN2'], pwm: 1 },
+  pwm: { kind: 2, lines: ['PWM'], pwm: 1 } };   // (one way: a MOSFET)
+const BRIDGE_PLAIN = { label: 'H-bridge', inputs: 'in-in' };   // (a type on a bridge that names no chips)
 const MOTOR_GIVES = ['torque', 'watts', 'amps', 'heat', 'damp', 'friction', 'drive', 'pitch', 'state'];
 const MOTOR_NONE = Object.freeze(Object.fromEntries(MOTOR_GIVES.map(k => [k, 0])));
 const motorSetNames = t => Object.keys(t.params || {}).filter(k => t.params[k] === null || typeof t.params[k] === 'number' || typeof t.params[k] === 'boolean');
@@ -66,6 +71,7 @@ function motorTypeErrors(t) {
   const e = [], P = t.params || {}, name = v => typeof v === 'string' && v.replace(/^-/, '') in P, val = v => Number.isFinite(v) || name(v);
   if (!['prop', 'joint'].includes(t.drives)) e.push('drives: prop (a propeller) or joint');
   if (!MOTOR_SIGNALS[t.signal]) e.push('signal: one of ' + Object.keys(MOTOR_SIGNALS).join(', '));
+  else if (t.drives === 'prop' && !['pulse', 'pwm'].includes(t.signal)) e.push('signal: a propeller\'s motor takes pulse or pwm');
   const L = Array.isArray(t.command) ? t.command : [t.command];
   if (!L.length || L.some(x => !x || typeof x !== 'object')) e.push('command: { unit, lo, hi }, or a list of them its setting by picks from');
   else L.forEach((x, i) => {
@@ -81,10 +87,29 @@ function motorTypeErrors(t) {
   for (const k of Object.keys(t.feedback || {})) if (!OUT_NAME.test(k)) e.push('feedback.' + k + ': a plain name');
   if (t.drives === 'joint') for (const k of Object.keys(P)) if (JOINT_OWN.includes(k)) e.push('params.' + k + ': a joint has a ' + k + ' of its own, name it another way');
   if (t.encoder != null && !(t.drives === 'joint' && !MOTOR_BUSES.includes(t.signal) && name(t.encoder))) e.push('encoder: the name of the setting with its counts a turn (a joint\'s, not on a bus)');
+  if (t.drivers != null) e.push(...bridgeErrors(t));
+  if (t.amps != null && !(t.signal === 'bridge' && name(t.amps))) e.push('amps: the name of the setting with the most current it takes (on a bridge)');
   if (t.supply != null && !(t.supply >= 3 && t.supply <= 60)) e.push('supply: the volts its own regulator gives it (left out: the pack\'s)');
   if (typeof t.model !== 'string' || t.model.length > 20000 || !/\bfunction\s+model\s*\(/.test(t.model)) e.push('model: rn code, function model(st, p, params, dt), up to 20000 characters');
   else if (typeof rnCompileAll === 'function' && !e.length) { const m = motorModel(t); if (m.error) e.push('model: ' + m.error); }
   if (typeof motorDriverErrors === 'function') e.push(...motorDriverErrors(t));   // (a bus motor's driver and chip: motor-drivers.js)
+  return e;
+}
+
+// Its driver chips' (drivers)
+function bridgeErrors(t) {
+  const e = [], P = t.params || {}, D = t.drivers; if (t.signal !== 'bridge') return ['drivers: only a motor on a bridge has a choice of them (signal: bridge)'];
+  if (typeof D !== 'object' || Array.isArray(D) || !Object.keys(D).length) return ['drivers: { id: { label, inputs } }, at least one'];
+  for (const [id, d] of Object.entries(D)) {
+    const at = 'drivers.' + id; if (!TYPE_ID.test(id)) e.push(at + ': lowercase letters, digits and -');
+    if (!d || typeof d.label !== 'string' || !d.label.trim() || d.short != null && typeof d.short !== 'string') { e.push(at + '.label'); continue; }
+    if (!Object.hasOwn(BRIDGE_INPUTS, d.inputs)) e.push(at + '.inputs: one of ' + Object.keys(BRIDGE_INPUTS).join(', '));
+    for (const k of ['values', 'only']) for (const [p, v] of Object.entries(d[k] || {})) if (!(p in P) || !(Number.isFinite(v) || typeof v === 'boolean')) e.push(at + '.' + k + '.' + p + ': a number, true or false for one of its settings');
+    if (d.letsGo != null && typeof d.letsGo !== 'boolean') e.push(at + '.letsGo: false, if all its inputs low brake the motor');
+    if (d.amps != null && !(d.amps > 0)) e.push(at + '.amps: what it carries');
+    if (d.supply != null && !(Array.isArray(d.supply) && d.supply.length === 2 && d.supply[0] >= 0 && d.supply[0] < d.supply[1])) e.push(at + '.supply: the lowest and the highest volts it takes');
+    if (d.pwmHz != null && !(d.pwmHz >= 1000)) e.push(at + '.pwmHz: how fast it switches at most, 1000 Hz or more');
+  }
   return e;
 }
 
@@ -102,17 +127,22 @@ const MOTOR_ESTIMATES = {
   inertia: c => 0.0005 * Math.max(0.1, motorSetting(c, 'torque')),   // (a gearbox's, bigger for a stronger one)
   heatCapacity: c => 500 * Math.max(0.002, c.mass || 0), cooling: c => 0.5 * Math.max(0.002, c.mass || 0) ** (2 / 3),   // (by its weight, as a propeller motor's: flight-physics.js)
 };
-const motorWire = c => computers().wiring?.parts?.[c.id] || {};
+// (C: the design's computers and their wiring, another than the open one's while an edit of it is looked at)
+const motorWire = (c, C = computers()) => C.wiring?.parts?.[c.id] || {};
 function motorBus(c) { const C = computers(), b = wiredTo(c) || boardOf('core'); return b ? hardwareBus(C, b) : { escMin: 1000, escMax: 2000, escHz: 400, escStop: 0 }; }
-// One of a part's settings, a number: its own, its type's, or LiftLab's estimate
-function motorSetting(c, k, T = motorTypeOf(c)) {
+// The chip a part's bridge is (its type's drivers): the one its wiring says, or the first. null: it isn't on one
+const motorChipId = (c, T = motorTypeOf(c), C) => { const D = T.drivers; if (!D) return null; const w = motorWire(c, C).driver; return Object.hasOwn(D, w) ? w : Object.keys(D)[0]; };
+const motorChip = (c, T = motorTypeOf(c), C) => T.signal !== 'bridge' ? null : T.drivers ? T.drivers[motorChipId(c, T, C)] : BRIDGE_PLAIN;
+// One of a part's settings, a number: what its bridge leaves no choice of, its own, its bridge's, its type's, or LiftLab's estimate
+const motorSetting = (c, k, T = motorTypeOf(c), C) => motorSetOf(c, k, T, motorChip(c, T, C));
+function motorSetOf(c, k, T, chip) {
   if (c.type === 'motor' && PROP_MOTOR_SETS[k]) return PROP_MOTOR_SETS[k](flightMotor(c));
-  const v = (c.type === 'motor' ? c.motorPhysics?.[k] : c[k] ?? c.servoPhysics?.[k]) ?? T.params[k] ?? (MOTOR_ESTIMATES[k] ? MOTOR_ESTIMATES[k](c) : 0);
+  const v = chip?.only?.[k] ?? (c.type === 'motor' ? c.motorPhysics?.[k] : c[k] ?? c.servoPhysics?.[k]) ?? chip?.values?.[k] ?? T.params[k] ?? (MOTOR_ESTIMATES[k] ? MOTOR_ESTIMATES[k](c) : 0);
   return +v || 0;
 }
 // All of them, in its model's order. A propeller motor's are worked out again only when its figures, the wiring or its pack change.
 function motorSettings(c, st, T, names) {
-  if (c.type !== 'motor') { const a = st.set || (st.set = []); for (let i = 0; i < names.length; i++) a[i] = motorSetting(c, names[i], T); return a; }
+  if (c.type !== 'motor') { const a = st.set || (st.set = []), chip = motorChip(c, T); for (let i = 0; i < names.length; i++) a[i] = motorSetOf(c, names[i], T, chip); return a; }
   const K = st.setKey || (st.setKey = {}), mp = flightMotor(c), C = computers(), cells = hb.cellsLost, cut = cfg.battery && cfg.battery.escCut;
   if (K.mp !== mp || K.C !== C || K.T !== T || K.cells !== cells || K.cut !== cut) { Object.assign(K, { mp, C, T, cells, cut }); st.set = names.map(k => motorSetting(c, k, T)); }
   return st.set;
@@ -120,11 +150,12 @@ function motorSettings(c, st, T, names) {
 
 /* ── what it is told ── */
 // The command a part takes, as its type and its settings say: { unit, lo, hi, zero, turns, label }
-function motorCommand(c, T = motorTypeOf(c)) {
-  const L = T.command, x = Array.isArray(L) ? L[clamp(motorSetting(c, 'by', T) | 0, 0, L.length - 1)] : L;
-  const get = (v, d) => v == null ? d : typeof v === 'number' ? v : v[0] === '-' ? -motorSetting(c, v.slice(1), T) : motorSetting(c, v, T);
-  const span = x.unit === 'rad' ? (x.turns === 'free' ? 4 * Math.PI : motorSetting(c, 'range', T) * D2R) : x.unit === 'rad/s' ? motorSetting(c, 'rate', T) * D2R : x.unit === 'N·m' ? motorSetting(c, 'torque', T) : 1;
-  return { ...x, lo: get(x.lo, -span), hi: get(x.hi, span), zero: get(x.zero, c.type === 'motor' ? get(x.lo, 0) : 0) };
+function motorCommand(c, T = motorTypeOf(c), C) {
+  const chip = motorChip(c, T, C), set = k => motorSetOf(c, k, T, chip), L = T.command, x = Array.isArray(L) ? L[clamp(set('by') | 0, 0, L.length - 1)] : L;
+  const get = (v, d) => v == null ? d : typeof v === 'number' ? v : v[0] === '-' ? -set(v.slice(1)) : set(v);
+  const span = x.unit === 'rad' ? (x.turns === 'free' ? 4 * Math.PI : set('range') * D2R) : x.unit === 'rad/s' ? set('rate') * D2R : x.unit === 'N·m' ? set('torque') : 1;
+  const lo = get(x.lo, -span);
+  return { ...x, lo: chip && chip.inputs === 'pwm' ? Math.max(0, lo) : lo, hi: get(x.hi, span), zero: get(x.zero, c.type === 'motor' ? get(x.lo, 0) : 0) };
 }
 // How a joint's motor turns: 'range' (between two ends) or 'free'
 const motorTurns = (c, T = motorTypeOf(c)) => (Array.isArray(T.command) ? T.command[clamp(motorSetting(c, 'by', T) | 0, 0, T.command.length - 1)] : T.command).turns;
@@ -142,9 +173,11 @@ function motorFace(c, T = motorTypeOf(c)) {
   return { unit, lo, hi, step: most < 1 ? 0.01 : most < 10 ? 0.1 : 1, zero: x.zero, per };
 }
 // What a joint's motor does when its program stops, or the board does: goes to its zero (its middle, or standing still),
-// holds the last angle it was sent, or lets go. Its type's choices (stops), the first unless it says; only an angle can be held.
-const motorStops = (c, T = motorTypeOf(c)) => { const L = (T.stops || ['zero']).filter(s => s !== 'hold' || motorTurns(c, T) === 'range'); return L.length ? L : ['off']; };
-const motorStop = (c, T = motorTypeOf(c)) => { const L = motorStops(c, T); return L.includes(c.stop) ? c.stop : L[0]; };
+// holds the last angle it was sent, or lets go. Its type's choices (stops), the first unless it says; only an angle can be held,
+// and some bridges can't let go: with all their inputs low they brake.
+const motorLetsGo = (c, T = motorTypeOf(c), C) => motorChip(c, T, C)?.letsGo !== false;
+const motorStops = (c, T = motorTypeOf(c), C) => { const L = (T.stops || ['zero']).filter(s => s === 'hold' ? motorTurns(c, T) === 'range' : s !== 'off' || motorLetsGo(c, T, C)); return L.length ? L : ['zero']; };
+const motorStop = (c, T = motorTypeOf(c), C) => { const L = motorStops(c, T, C); return L.includes(c.stop) ? c.stop : L[0]; };
 
 /* ── one step ── */
 // What a part's motor does now: its model with this on its wire, its shaft here, at these volts. Kept in st.out, over and
@@ -154,7 +187,7 @@ function motorRun(c, st, T, cmd, angle, speed, volts, temp, dt) {
   if (m.error) return motorFails(c, st, m.error);
   if (st.modelKey !== m.key) { st.modelKey = m.key; st.arena = rnArena(m.P); st.goalAt = null; }   // (another model: fresh memory)
   const A = st.arena, at = m.at, set = motorSettings(c, st, T, m.names);
-  A[at.t] = S.t; A[at.on] = cmd === cmd ? 1 : 0; A[at.cmd] = cmd === cmd ? cmd : 0; A[at.angle] = angle; A[at.speed] = speed; A[at.volts] = volts; A[at.temp] = temp; A[m.dt] = dt;
+  A[at.t] = S.t; A[at.on] = cmd === cmd || !motorLetsGo(c, T) ? 1 : 0; A[at.cmd] = cmd === cmd ? cmd : 0; A[at.angle] = angle; A[at.speed] = speed; A[at.volts] = volts; A[at.temp] = temp; A[m.dt] = dt;
   if (m.goals) for (let i = 0; i < m.goals; i++) A[at.goal + i] = st.goal ? st.goal[i] || 0 : 0;
   for (let i = 0; i < set.length; i++) A[m.set + i] = set[i];
   try { rnRun(m.P, A, 'model'); } catch (e) { st.arena = rnArena(m.P); return motorFails(c, st, e.message); }   // (a trap: it starts again)

@@ -302,8 +302,18 @@ for (const z of RT_SIZES) {
     `a program at ${z.code} words: ${Z.P.code.length} words, a ${zi.bytes}-byte image (it takes ${z.img})`);
 }
 const said = 'runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images; 64 knobs; esp32s3, PSRAM 0 KB';
-CHECK(JSON.stringify(rtSizeFrom(said)) === JSON.stringify({ ...RT_SIZES[0], drivers: 0, driverArena: 0 }), 'the size from the status line (a firmware without drivers in code): ' + JSON.stringify(rtSizeFrom(said)));
+CHECK(JSON.stringify(rtSizeFrom(said)) === JSON.stringify({ ...RT_SIZES[0], drivers: 0, driverArena: 0, motors: 0, motorArena: 0 }), 'the size from the status line (a firmware without drivers in code): ' + JSON.stringify(rtSizeFrom(said)));
 CHECK(rtSizeFrom(said + '; drivers 12288-byte images, 4096 numbers').drivers === 12288, 'one that runs them: their size');
+{ // one that runs motors' drivers says their size too; what a program goes with (rtPacked), and what stops it
+  const z = rtSizeFrom(said + '; drivers 12288-byte images, 4096 numbers; motors 16384-byte images, 4096 numbers'), before = { ...z, motors: 0 }; CHECK(z.motors === 16384 && z.motorArena === 4096 && z.drivers === 12288, 'motors\' drivers: their size');
+  const none = { img: null, errors: [] }, D = { img: new Uint8Array(20), errors: [] }, img = im.img, off = rtCompile({ panel: { knobs: [{ name: 'arm', kind: 'switch' }], show: ['a'] }, constants: {}, files: { tick: 'function tick(st, s, knobs, dt) {\n  return { out: [OFF, OFF, OFF, OFF], show: { a: 0 }, panic: 0 };\n}' } });
+  CHECK(rtPacked(C, img, none, none, z).up === img && rtPacked(C, img, none, none, z).why === '', 'a program alone');
+  { const P = rtPacked(C, img, D, D, z); CHECK(P.why === '' && P.up.length === img.length + 2 * 28 && P.up[img.length + 20] === 20, 'with both kinds of drivers: each has its size and its mark after it'); }
+  CHECK(/^driver of Hip: no$/.test(rtPacked(C, img, none, { img: null, errors: [{ file: 'driver of Hip', reason: 'no' }] }, z).why), 'drivers that don\'t compile');
+  CHECK(/motors on a bus, and this ESP32's firmware is older/.test(rtPacked(C, img, none, D, before).why) && /motors on a bus/.test(rtPacked(C, img, none, D, null).why), 'a firmware from before them');
+  CHECK(!off.errors.length && /lets a motor go \(OFF\)/.test(rtPacked(off, rtImage(off).img, none, none, before).why) && rtPacked(off, rtImage(off).img, none, none, z).why === '' && rtPacked(C, img, none, none, before).why === '', 'OFF: only on one that knows it: ' + (off.errors[0]?.reason || rtPacked(off, rtImage(off).img, none, none, before).why));
+  CHECK(/too big/.test(rtPacked(BIG, bim.img, none, none, null).why) && rtPacked(BIG, bim.img, none, none, null, true).why === '', 'a size it hasn\'t said: the smallest, or its own answer decides');
+}
 const said0 = 'runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images; esp32s3, PSRAM 0 KB';
 CHECK(rtSizeFrom(said0).knobs === 32, 'a firmware that doesn\'t say its knobs: 32');
 // Knobs: up to 64 (rt_core.h RT_KNOB_MAX); a firmware that doesn't say its count takes 32. rt_knobs60.rnp: tick shows

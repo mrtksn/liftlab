@@ -23,14 +23,20 @@ function hardwareOwner(C, c) {
   // (the ground does it: its camera and GPS still sit on the drone, on a Linux computer if there is one)
   return C.boards.find(b => b.tasks.includes(task)) || (task === 'nav' && C.boards.find(b => boardLinux(b.kind))) || null;
 }
+// How a propeller motor is driven: as its own type says (one that takes a duty: a MOSFET), else as its wiring does
+const propDriver = (C, c) => { const T = c.mtype && motorType(c.mtype); return T ? (T.signal === 'pwm' ? 'brushed' : 'pwm') : C.wiring?.parts?.[c.id]?.driver || 'pwm'; };
 function hardwarePart(C, c, comps) {
   const owner = hardwareOwner(C,c), saved = C.wiring && C.wiring.parts && C.wiring.parts[c.id] || {};
   const p = owner && ESP_PROFILES[owner.kind];
+  if (c.type === 'joint') {   // (its pins, and its bridge's chip: motor-wiring.js)
+    const T = motorTypeOf(c), at = owner && jointWiring(C, comps, owner).parts.get(c.id);
+    return { ...saved, board: owner ? owner.id : null, pin: Number.isInteger(saved.pin) ? saved.pin : -1, ...at, driver: motorChipId(c, T, C) || (MOTOR_BUSES.includes(T.signal) ? T.signal : 'pwm'), address: 0 };
+  }
   const list = comps.filter(x => x.type === c.type && (c.type !== 'sensor' || x.kind === c.kind));
   const index = list.findIndex(x => x.id === c.id);
   const choices = c.type === 'sensor' && sensorDrivers(c);
-  const driver = c.type==='motor' ? (saved.driver||'pwm') : c.type==='latch' ? (saved.driver || (index<2?'pwm':'gpio')) : saved.driver && choices && choices[saved.driver] ? saved.driver : choices ? Object.keys(choices)[0] : 'pwm';
-  return { ...saved, board: owner ? owner.id : null, pin: Number.isInteger(saved.pin) ? saved.pin : c.type==='latch' ? [18,19,17,27,22,23,24,25][index]??-1 : p ? (c.type === 'motor' ? p.motors : p.servos)[index] ?? -1 : -1,
+  const driver = c.type==='motor' ? propDriver(C,c) : c.type==='latch' ? (saved.driver || (index<2?'pwm':'gpio')) : saved.driver && choices && choices[saved.driver] ? saved.driver : choices ? Object.keys(choices)[0] : 'pwm';
+  return { ...saved, board: owner ? owner.id : null, pin: Number.isInteger(saved.pin) ? saved.pin : c.type==='latch' ? [18,19,17,27,22,23,24,25][index]??-1 : p && c.type === 'motor' ? p.motors[index] ?? -1 : -1,
     driver, address: Number.isInteger(saved.address) ? saved.address : choices ? choices[driver].addresses[0] || 0 : 0 };
 }
 // Power: where the drone's power comes from (its sources) and what each source powers (its consumers).
@@ -356,7 +362,8 @@ function fcLinkPins(C, core) {
   return own ? { tx: s.fcLinkTx, rx: s.fcLinkRx, own: true, uart: 'UART1' } : { tx: p.link[0], rx: p.link[1], own: false, uart: p.usbOwn ? 'UART0' : 'UART0 (shared with USB)' };
 }
 function hardwareInputPins(kind) { const p=ESP_PROFILES[kind];return p?[...p.pins,...p.inOnly]:boardGpio(kind); }   // (outputs, and the pins that are only inputs)
-function hardwarePinClaims(C,comps,b) {
+// What takes each of a board's pins: [{ pin, name, key }]. joints: its joints' motors' (motor-wiring.js); null: all but those
+function hardwarePinClaims(C,comps,b,joints=jointWiring(C,comps,b)) {
   const bus=hardwareBus(C,b),claims=[];
   if(ESP_PROFILES[b.kind]) claims.push({pin:bus.sda,name:'I²C SDA',key:'sda'},{pin:bus.scl,name:'I²C SCL',key:'scl'},{pin:bus.batteryPin,name:'Battery ADC',key:'battery'},{pin:bus.batteryPin2??-1,name:'Second pack ADC',key:'battery2'});
   if(ESP_PROFILES[b.kind]&&b.tasks.includes('core')){const fl=fcLinkPins(C,b);if(fl.own)claims.push({pin:fl.tx,name:'Companion link TX',key:'fcLinkTx'},{pin:fl.rx,name:'Companion link RX',key:'fcLinkRx'});}
@@ -370,7 +377,11 @@ function hardwarePinClaims(C,comps,b) {
       if(l.port?.startsWith('/dev/spidev')&&P)[[P.sck,'SCK'],[P.mosi,'MOSI'],[P.miso,'MISO'],[P.ce[l.port.endsWith('.1')?1:0],'CSN'],[l.ce,'CE']].forEach(([pin,n])=>claims.push({pin,name:name+' '+n,key:'radio'+n,link:l.kind}));
     }
   }
-  for(const c of comps) if(['motor','joint'].includes(c.type)) { const p=hardwarePart(C,c,comps);if(p.board===b.id)claims.push({pin:p.pin,name:c.name,key:'part'+c.id}); }
+  for(const c of comps) {
+    if(c.type==='motor') { const p=hardwarePart(C,c,comps);if(p.board===b.id)claims.push({pin:p.pin,name:c.name,key:'part'+c.id}); }
+    else if(joints&&joints.parts.has(c.id))claims.push(...jointClaims(C,joints,c));
+  }
+  if(joints)claims.push(...motorBusClaims(joints));
   if(ESP_PROFILES[b.kind]) for(const c of comps.filter(c=>c.type==='sensor'&&c.kind==='imu')) { const p=hardwarePart(C,c,comps);if(p.board===b.id&&Number.isInteger(p.powerPin)&&p.powerPin>=0)claims.push({pin:p.powerPin,name:c.name+' power',key:'imupow'+c.id}); }
   for(const c of comps.filter(c=>c.type==='sensor')){const own=sensorOwnPins(c);if(!own.length)continue;const p=hardwarePart(C,c,comps);if(p.board!==b.id)continue;   // (a sensor's own GPIO lines: its interrupt, shutdown …)
     for(const P of own){const g=(p.pins||{})[P.name];if(Number.isInteger(g)&&g>=0)claims.push({pin:g,name:c.name+' '+P.name,key:'spin'+c.id+'.'+P.name,role:P.role});}}
@@ -393,9 +404,9 @@ function hardwarePlan(C, comps, b) {
     if (c.type === 'sensor' && c.kind === 'flow' && p.flowScale != null && !(p.flowScale > 0.05 && p.flowScale < 20)) errors.push(c.name + ': flow scale: 0.05 to 20 (Calibration measures it)');
     if (c.type === 'motor' || c.type === 'joint') {
       if (!core || p.board !== core.id) errors.push(c.name + ': motor/servo output must be on the flight-core board; distributed outputs are not implemented');
-      (c.type === 'motor' ? motors : servos).push(p.pin);
+      const pulse = c.type === 'joint' && motorTypeOf(c).signal === 'pulse'; if (c.type === 'motor') motors.push(p.pin); else if (pulse) servos.push(p.pin);
       if(c.type==='motor'){const maxDuty=p.maxDuty??100;if(!['pwm','brushed'].includes(p.driver))errors.push(c.name+': unsupported motor driver');if(!Number.isInteger(maxDuty)||maxDuty<1||maxDuty>100)errors.push(c.name+': duty limit must be an integer from 1–100%');motorConfigs.push({driver:p.driver,maxDuty});}
-      if(c.type==='joint') { const center=p.center??1500,scale=p.usPerRad??(500/(Math.PI/4)); if(!Number.isFinite(center) || center<800 || center>2200 || !Number.isFinite(scale) || Math.abs(scale)<100 || Math.abs(scale)>2000) errors.push(c.name+': invalid servo pulse calibration');servoConfigs.push({center,scale}); }
+      if(pulse) { const center=p.center??1500,scale=p.usPerRad??(500/(Math.PI/4)); if(!Number.isFinite(center) || center<800 || center>2200 || !Number.isFinite(scale) || Math.abs(scale)<100 || Math.abs(scale)>2000) errors.push(c.name+': invalid servo pulse calibration');servoConfigs.push({center,scale}); }
     } else if (p.board === b.id && !sensorTypeOf(c)) warnings.push(c.name + ': its type (' + sensorTypeId(c) + ') isn\'t installed: left unwired');
     else if (p.board === b.id) {
       if (c.kind === 'dev') {
@@ -444,7 +455,9 @@ function hardwarePlan(C, comps, b) {
     if (addresses.has(a)) errors.push(name + ': another sensor uses I²C address 0x' + a.toString(16));
     addresses.add(a);
   }
-  if (profile && b.tasks.includes('core')) {
+  const joints = profile && b.tasks.includes('core') ? jointPlan(C, comps, b, motors.length) : null;
+  if (joints) {
+    errors.push(...joints.errors); warnings.push(...joints.warnings);
     try { checkBoardWiring({...profile,i2c:[bus.sda,bus.scl]},motors.join(','),servos.join(','),motors.length,servos.length); } catch(e) { errors.push(e.message); }
     if (!profile.pins.includes(bus.sda) || !profile.pins.includes(bus.scl) || bus.sda === bus.scl) errors.push('I²C needs two distinct available GPIOs');
     if(bus.batteryPin>=0 && !profile.adc.includes(bus.batteryPin))errors.push('Battery voltage: choose an available ADC1 GPIO');
@@ -480,7 +493,7 @@ function hardwarePlan(C, comps, b) {
   for(const c of comps.filter(c=>c.type==='sensor'&&c.kind==='fix')){const p=hardwarePart(C,c,comps);if(p.board===b.id && p.port && !/^\/[A-Za-z0-9_./-]+$/.test(p.port))errors.push(c.name+': use a serial device path such as /dev/ttyUSB0');}
   if(bus.linkPort && !/^\/[A-Za-z0-9_./-]+$/.test(bus.linkPort))errors.push('Flight-controller link: use a serial device path such as /dev/serial0');
   const pmonLine = profile && b.tasks.includes('core') ? pmonSetting(C, comps) : null;
-  return {bus,motors,motorConfigs,servos,servoConfigs,sensors,pmonLine,errors:[...new Set(errors)],warnings:[...new Set(warnings)]};
+  return {bus,motors,motorConfigs,servos,servoConfigs,joints,sensors,pmonLine,errors:[...new Set(errors)],warnings:[...new Set(warnings)]};
 }
 // What a link needs wired on the drone's Pi (Ground → Links has its settings): on its board's serial port and SPI pins
 // (the navigation's board unless another is given)
@@ -498,9 +511,9 @@ const sensorCalOk = k => !!k && [['accBias', x => Math.abs(x) <= 4], ['accScale'
 // project's program has those); the firmware answers those keys "not used any more".
 function hardwareSettings(plan) {
   const csv=values=>values.map(v=>Number(Number(v).toFixed(6))).join(',');
-  const {bus,motors,servos,sensors,motorConfigs}=plan;
-  const lines=['tof=-1','servos=','motors=','battery=-1',...(bus.fcLinkTx>=0||bus.fcLinkReset?['link_uart=-1']:[]),'imu=-1,0','baro=-1,0','mag=-1,0','i2c='+bus.sda+','+bus.scl,'motors='+motors.join(','),'servos='+servos.join(','),'esc_hz=50','esc_us='+bus.escMin+','+bus.escMax+(bus.escStop>0?','+bus.escStop:''),'esc_hz='+bus.escHz];
-  lines.push('motor_driver='+motorConfigs.map(m=>m.driver==='brushed'?1:0).join(','),'motor_max='+motorConfigs.map(m=>m.maxDuty).join(','),'brushed_hz='+bus.brushedHz);
+  const {bus,motors,servos,sensors,motorConfigs,joints}=plan;
+  const lines=[...JOINT_CLEARS,'tof=-1','servos=','motors=','battery=-1',...(bus.fcLinkTx>=0||bus.fcLinkReset?['link_uart=-1']:[]),'imu=-1,0','baro=-1,0','mag=-1,0','i2c='+bus.sda+','+bus.scl,'motors='+motors.join(','),'servos='+servos.join(','),'esc_hz=50','esc_us='+bus.escMin+','+bus.escMax+(bus.escStop>0?','+bus.escStop:''),'esc_hz='+bus.escHz];
+  lines.push('motor_driver='+motorConfigs.map(m=>m.driver==='brushed'?1:0).join(','),'motor_max='+motorConfigs.map(m=>m.maxDuty).join(','),'brushed_hz='+(joints?joints.pwmHz:bus.brushedHz));   // (no faster than a bridge's chip takes)
   if(bus.batteryPin>=0)lines.push('battery='+bus.batteryPin+','+bus.batteryDivider);
   // a second pack's voltage (flight firmware with wiring version 15): only once set, so a design without one still installs on older firmware
   if(bus.batteryPin2>=0)lines.push('battery2='+bus.batteryPin2+','+bus.batteryDivider2);else if(bus.batteryPin2===-1)lines.push('battery2=-1');
@@ -514,13 +527,20 @@ function hardwareSettings(plan) {
   if(sensors.imu && Number.isInteger(sensors.imu.powerPin)) lines.push(sensors.imu.powerPin>=0?'imu_power='+sensors.imu.powerPin+(sensors.imu.powerLevel===0?',0':''):'imu_power=-1');
   // the IMU's calibration (wiring version 20; Tuning → Calibration): only once measured, so a design without one still installs on older firmware
   if(sensors.imu && sensorCalOk(sensors.imu.cal)) lines.push('acc_bias='+csv(sensors.imu.cal.accBias),'acc_scale='+csv(sensors.imu.cal.accScale),'gyro_bias='+csv(sensors.imu.cal.gyroBias));
+  if(joints) lines.push(...jointSettings(joints));
   const mag=sensors.mag;if(mag) lines.push('mag_matrix='+csv(mag.matrix),'mag_bias='+csv(String(mag.bias||'0,0,0').split(',')),'mag_scale='+csv(String(mag.scale||'1,1,1').split(',')));
   return lines;
 }
-// The same duty ceiling applies to simulated physical actuation and the native MOSFET adapter.
-function hardwareMotorThrottle(C,c,t) {
-  const p=C.wiring?.parts?.[c.id]||{},limit=p.driver==='brushed'?(p.maxDuty??100)/100:1;
-  return Number.isFinite(t)?Math.max(0,Math.min(t,limit,1)):0;
+// What a board's answer to one of these lines says is wrong, or null: { says, needs (what an older firmware can't do yet, if
+// that's all) }. Every design clears what it doesn't use; a firmware from before that has nothing to clear.
+const WIRING_CLEARS = { tof: 'tof=-1', ...Object.fromEntries(JOINT_CLEARS.map(l => [l.split('=')[0], l])) };
+const WIRING_NEEDS = { tof: 'TOF250 needs', drives: 'Motors on a bridge or a bus need', enc_counts: 'Encoders need', servo_stop: 'Servos that hold or let go need', servo_bus: 'A servo bus needs', can: 'A CAN bus needs' };
+function wiringRefusal(lines, says) {
+  if (/^(set |saved)/.test(says)) return null;
+  const key = (/^unknown setting (\w+)$/.exec(says) || [])[1], mine = lines.filter(l => l.startsWith(key + '='));
+  if (WIRING_CLEARS[key] && mine.length && mine.every(l => l === WIRING_CLEARS[key])) return null;
+  const what = WIRING_NEEDS[key] || (/^drive_/.test(key) ? WIRING_NEEDS.drives : /^enc_/.test(key) ? WIRING_NEEDS.enc_counts : '');
+  return { says, needs: what && what + ' updated flight firmware' };
 }
 const partWiring = c => hardwarePart(computers(),c,cfg.comps);
 const boardWiringPlan = b => hardwarePlan(computers(),cfg.comps,b);
@@ -563,14 +583,21 @@ function hardwareOverview(C, comps) {
     groups.unshift(g);
   }
   const pin=n=>Number.isInteger(n)&&n>=0?'GPIO '+n:'Not connected';
+  const jrows=new Map(),jointsOf=b=>jrows.get(b.id)||jrows.set(b.id,jointRows(C,comps,b)).get(b.id);
+  const jointRow=(r,b)=>({device:r.device,connection:r.pins.length?r.pins.map(q=>pin(q.pin)+(q.role==='in'?' ← ':' → ')+q.line).join('; '):r.how,pinKeys:r.pins.map(q=>q.key),
+    note:(r.pins.some(q=>q.pin<0)?'Choose a GPIO':r.note)+(b.id===core?.id?'':' · Hardware assignment unsupported')});
   for(const c of comps.filter(c=>['motor','joint','sensor'].includes(c.type))){
     const p=hardwarePart(C,c,comps),b=hardwareOwner(C,c),row={device:c.name,connection:'',note:''};
     if(!b){row.connection='No board';row.note='Disconnected or task has no board';unassigned.push(row);continue;}
     const bus=hardwareBus(C,b),esp=ESP_PROFILES[b.kind];
-    if(c.type==='motor'||c.type==='joint'){
+    if(c.type==='joint'){
+      for(const r of jointsOf(b).filter(r=>r.c===c))groups.find(g=>g.id===b.id).rows.push(jointRow(r,b));
+      continue;
+    }
+    if(c.type==='motor'){
       row.pinKeys=['part'+c.id];
-      row.connection=pin(p.pin)+' → '+(c.type==='motor'?(p.driver==='brushed'?'MOSFET gate':'ESC signal'):'servo signal');
-      row.note=c.type==='motor'?(p.driver==='brushed'?bus.brushedHz+' Hz duty PWM · limit '+(p.maxDuty??100)+'%':escSummary(bus)):'50 Hz PWM';
+      row.connection=pin(p.pin)+' → '+(p.driver==='brushed'?'MOSFET gate':'ESC signal');
+      row.note=p.driver==='brushed'?boardPwmHz(C,comps,b)+' Hz duty PWM · limit '+(p.maxDuty??100)+'%':escSummary(bus);
       if(p.pin<0)row.note='Choose a GPIO';
       if(b.id!==core?.id)row.note+=' · Hardware assignment unsupported';
     }else if(sensorOnI2c(c)){
@@ -586,6 +613,7 @@ function hardwareOverview(C, comps) {
   }
   for(const b of C.boards){
     const g=groups.find(g=>g.id===b.id),bus=hardwareBus(C,b),esp=ESP_PROFILES[b.kind];
+    for(const r of jointsOf(b).filter(r=>!r.c))g.rows.push(jointRow(r,b));
     if(esp&&b.id===core?.id&&(bus.batteryPin2>=0||batteryParts(comps).length>1)){const P2=sensedPack2(C,comps);g.rows.push({pinKeys:['battery2'],device:(P2?P2.name:'Second pack')+' voltage',connection:pin(bus.batteryPin2??-1)+(bus.batteryPin2>=0?' ← resistor divider midpoint':''),note:bus.batteryPin2>=0?'Divider ratio '+bus.batteryDivider2+' · divider GND → board GND · reported only':'Optional ADC input for the second pack'});}
     if(esp&&b.id===core?.id){const M=powerMonitor(C,comps);if(M){   // the power monitor: on the sensors' bus, a channel per source
       const chip=M.def.label.replace(/ \(.*/,''),hex='0x'+M.address.toString(16);

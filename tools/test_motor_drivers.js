@@ -208,7 +208,7 @@ console.log('Feetech, Dynamixel, Damiao and RobStride: their frames, angles, spe
 
 /* ── a gear motor on an H-bridge, its encoder, and a continuous servo ── */
 for (const [motor, rpm, amps, stallA, stall] of [['tt', 250, 0.16, 1.5, 0.078], ['n20-100', 310, 0.1, 1.6, 0.167]]) for (const brakes of [true, false]) {
-  const at = `${motor}${brakes ? '' : ', coasting'}`, g = { mtype: 'gearmotor', motor, brakes, drop: 0, J: 2e-5, counts: 1440, heatCapacity: 1e6 };   // (what its sheet says is without a driver between, and cold)
+  const at = `${motor}${brakes ? '' : ', coasting'}`, g = { mtype: 'gearmotor', motor, brakes, brakesAt0: brakes, drop: 0, driverR: 0, J: 2e-5, counts: 1440, heatCapacity: 1e6 };   // (what its sheet says is without a driver between, and cold)
   bench([g], 6); assert.deepEqual([motorCommand(J(0)).unit, motorCommand(J(0)).lo, motorCommand(J(0)).hi, motorTurns(J(0))], ['duty', -1, 1, 'free']);
   state(0).cmd = 1; run(1.5); near(state(0).rate * 30 / Math.PI, rpm, 0.02 * rpm, at + ' speed'); near(state(0).out.amps, amps, 0.02 * stallA, at + ' current with nothing on it');
   near(state(0).fb.angle, state(0).th, 0.005 + 0.001 * state(0).rate, at + ' angle by its encoder'); near(state(0).fb.speed, state(0).rate, 0.02 * state(0).rate, at + ' speed by its encoder');
@@ -219,13 +219,16 @@ for (const [motor, rpm, amps, stallA, stall] of [['tt', 250, 0.16, 1.5, 0.078], 
   J(0).J = 1e-4; state(0).cmd = 1; run(2); state(0).cmd = 0; run(0.05); assert.ok(brakes ? state(0).rate < 0.35 * rpm / 9.55 : state(0).rate > 0.45 * rpm / 9.55, at + ' after 0.05 s of nothing: ' + state(0).rate);
 }
 {   // half duty runs a braking one at half its speed; the driver's own drop, a flat pack and heat take from it; at a stall it burns out
-  bench([{ mtype: 'gearmotor', motor: 'tt', drop: 0, J: 1e-4, heatCapacity: 1e6 }], 6); state(0).cmd = 0.5; run(2); near(state(0).rate * 30 / Math.PI, 250 * (0.5 - 0.053), 6, 'TT at half duty');
-  bench([{ mtype: 'gearmotor', motor: 'tt', drop: 1.8, J: 1e-4, heatCapacity: 1e6 }], 7.4); state(0).cmd = 1; run(2); near(state(0).rate * 30 / Math.PI, 250 * (5.6 / 6 - 0.107) / 0.893, 6, 'TT on an L298 and two cells');
-  bench([{ mtype: 'gearmotor', motor: 'tt', drop: 0 }], 6); J(0).J = 1e6; state(0).cmd = 1; run(1); near(hsOf(J(0)).T - 25, 9 / 15.5, 0.02, 'TT warms up at a stall'); run(60); near(hsOf(J(0)).T, 54, 3, 'TT after a minute at a stall');
+  bench([{ mtype: 'gearmotor', motor: 'tt', driverR: 0, J: 1e-4, heatCapacity: 1e6 }], 6); state(0).cmd = 0.5; run(2); near(state(0).rate * 30 / Math.PI, 250 * (0.5 - 0.053), 6, 'TT at half duty');
+  C.wiring.parts[1] = { driver: 'l298n' }; bench([{ mtype: 'gearmotor', motor: 'tt', J: 1e-4, heatCapacity: 1e6 }], 7.4); state(0).cmd = 1; run(2); near(state(0).rate * 30 / Math.PI, 250 * (5.6 / 6 - 0.107) / 0.893, 6, 'TT on an L298N and two cells');
+  state(0).cmd = 0; run(0.05); assert.ok(state(0).rate < 0.35 * 26, 'at zero it brakes'); state(0).cmd = 1; run(2); state(0).cmd = NaN; run(0.05); assert.ok(state(0).rate > 0.45 * 23, 'let go it runs on');
+  C.wiring.parts[1] = { driver: 'l9110s' }; bench([{ mtype: 'gearmotor', motor: 'tt', J: 1e-4, stop: 'off' }], 6); assert.equal(motorStop(J(0)), 'zero'); state(0).cmd = 1; run(2); state(0).cmd = NaN; run(0.05); assert.ok(state(0).rate < 0.35 * 15, 'an L9110S brakes even then');
+  C.wiring.parts[1] = { driver: 'mosfet' }; bench([{ mtype: 'gearmotor', motor: 'tt', J: 1e-4 }], 6); assert.deepEqual([motorCommand(J(0)).lo, motorCommand(J(0)).hi], [0, 1]); delete C.wiring.parts[1];
+  bench([{ mtype: 'gearmotor', motor: 'tt', driverR: 0 }], 6); J(0).J = 1e6; state(0).cmd = 1; run(1); near(hsOf(J(0)).T - 25, 9 / 15.5, 0.02, 'TT warms up at a stall'); run(60); near(hsOf(J(0)).T, 54, 3, 'TT after a minute at a stall');
   bench([{ mtype: 'gearmotor', motor: 'tt', maxDuty: 0.6 }], 6); assert.deepEqual([motorCommand(J(0)).lo, motorCommand(J(0)).hi], [-0.6, 0.6]); assert.equal(motorCounts(J(0)), 0); assert.deepEqual(motorOutputs(J(0)), []); J(0).counts = 12; assert.deepEqual(motorOutputs(J(0)), [['angle', 1], ['speed', 1]]);
 }
 {   // its speed from a coarse encoder: right on average, still when it stands, and it follows a change within 0.05 s
-  bench([{ mtype: 'gearmotor', motor: 'tt', drop: 0, counts: 48, J: 1e-5, heatCapacity: 1e6 }], 6); state(0).cmd = 0.3; run(1); const v = []; run(0.5, () => v.push(state(0).fb.speed)); const mean = v.reduce((a, b) => a + b) / v.length; near(mean, state(0).rate, 0.05 * state(0).rate, 'a coarse encoder\'s speed');
+  bench([{ mtype: 'gearmotor', motor: 'tt', driverR: 0, counts: 48, J: 1e-5, heatCapacity: 1e6 }], 6); state(0).cmd = 0.3; run(1); const v = []; run(0.5, () => v.push(state(0).fb.speed)); const mean = v.reduce((a, b) => a + b) / v.length; near(mean, state(0).rate, 0.05 * state(0).rate, 'a coarse encoder\'s speed');
   assert.ok(Math.max(...v) - Math.min(...v) < 0.4 * mean, 'its ripple: ' + (Math.max(...v) - Math.min(...v)) / mean); state(0).cmd = 0; run(0.12); near(state(0).fb.speed, 0, 0.3, 'stands still');
 }
 {

@@ -97,6 +97,25 @@ int mot_run(mot_set *M, int i, int64_t now_us, float u, float *out, const char *
   return e ? -1 : ok;
 }
 
+int mot_news(mot_set *M, char *out, int n) {
+  for (int quiet = 1; quiet >= 0; quiet--) {
+    int k = 0, more = 0; char num[4] = { 0 }; if (n > 0) out[0] = 0;
+    #define ADD(t) do { for (const char *p_ = (t); *p_ && k < n - 1; p_++) out[k++] = *p_; if (n > 0) out[k] = 0; } while (0)
+    for (int i = 0; i < M->n; i++) {
+      mot_one *m = &M->m[i]; const int now = m->silent >= MOT_SILENT_N; if (now != quiet || m->told == quiet) continue;
+      m->told = (uint8_t)quiet;
+      if (more || k + (int)strlen(m->name) + 24 > n) { more++; continue; }   /* (room for "and 11 more answer again") */
+      ADD(k ? ", " : quiet ? "no answer from " : ""); ADD(m->name);
+    }
+    if (!k && !more) continue;
+    if (more) { if (more > 9) { num[0] = '1'; num[1] = (char)('0' + more - 10); } else num[0] = (char)('0' + more); ADD(k ? " and " : ""); ADD(num); ADD(" more"); }
+    if (!quiet) ADD(" answer again");
+    #undef ADD
+    return 1;
+  }
+  return 0;
+}
+
 void enc_track(enc_state *E, int moved, float dt) {
   if (!(dt > 0)) return;
   E->count += moved; E->at += E->v * dt - (float)moved;

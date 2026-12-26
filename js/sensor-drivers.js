@@ -145,7 +145,8 @@ function sensorDriverPass(c, rt, m) {
 
 /* ── the drone's drivers: an rn image that goes with the flight program (runner/fc/drv_core.h) ── */
 // The design's drivers in code on the flight controller: its IMU's, barometer's and compass's, and its devices' (all of
-// them, in order, so s.dev lines up: one without a driver in code is p0, null), if any is code; else none.
+// them, in order, so s.dev lines up: one without a driver in code is p0, null), if any is code or its motors say something
+// too (they come after these in s.dev); else none.
 function designDrivers(comps = cfg.comps) {
   const core = boardOf('core'); if (!core) return [];
   const C = computers(), out = [];
@@ -154,8 +155,8 @@ function designDrivers(comps = cfg.comps) {
     const d = partDriver(c, C);
     out.push({ key: `${kind}_p${d.ms}`, name: c.name, outputs: typeOutputs(d.t), code: d.code, addr: d.addr, params: d.params });
   }
-  const devs = designDevices(comps).map(x => ({ x, d: partDriver(x.c, C) }));
-  if (devs.some(v => v.d)) devs.forEach(({ x, d }, k) => out.push({ key: `dev${k}_p${d ? d.ms : 0}`, name: x.c.name, outputs: x.outputs,
+  const all = designDevices(comps), devs = all.filter(x => x.c.type === 'sensor').map(x => ({ x, d: partDriver(x.c, C) }));
+  if (devs.some(v => v.d) || devs.length < all.length) devs.forEach(({ x, d }, k) => out.push({ key: `dev${k}_p${d ? d.ms : 0}`, name: x.c.name, outputs: x.outputs,
     code: d ? d.code : DRIVER_NONE, addr: d ? d.addr : 0, params: d ? d.params : {} }));
   return out;
 }

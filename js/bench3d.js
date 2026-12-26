@@ -194,10 +194,16 @@ function benchWires(C = computers(), comps = cfg.comps) {
       if (k === 'sda' || k === 'scl') for (const c of i2c) put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, k, pinName(b, cl.pin) + ' → ' + c.name + ' ' + k.toUpperCase(), { kind: 'device', id: c.id });
       else if (k === 'battery' || k === 'battery2') { const P = k === 'battery' ? mainPack(C, comps) : sensedPack2(C, comps); if (P) put({ key: bk(b), pin: cl.pin }, { key: pk(P), pin: null }, 'signal', pinName(b, cl.pin) + ' ← ' + P.name + ' voltage divider', { kind: 'power', id: P.id }); }
       else if (cl.link) put({ key: bk(b), pin: cl.pin }, { key: 'radio:' + cl.link, pin: null }, k === 'radioRx' ? 'rx' : k === 'radioTx' ? 'tx' : 'signal', pinName(b, cl.pin) + ' · ' + cl.name, { kind: 'radio', id: cl.link });
+      else if (cl.part != null) { const c = comps.find(x => x.id === cl.part);   // (a joint's: motor-wiring.js)
+        rail(c, 'gnd', 'gnd', 'GND'); if (motorTypeOf(c).signal === 'pulse') rail(c, '5v', 'v5', '5 V'); else if (cl.role === 'in') rail(c, '3v3', 'v33', '3V3');
+        put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, cl.role === 'in' ? 'signal' : 'pwm', pinName(b, cl.pin) + (cl.role === 'in' ? ' ← ' : ' → ') + c.name + ' ' + jointSignal(C, c, cl.line), { kind: 'device', id: c.id }); }
+      else if (cl.bus) { const L = busJoints(C, comps, b, cl.bus);   // (from the board to the first motor, and on from one to the next)
+        rail(L[0], 'gnd', 'gnd', 'GND'); if (cl.pin >= 0) put({ key: bk(b), pin: cl.pin }, { key: pk(L[0]), pin: null }, jointUse(C, comps, b, cl).kind, pinName(b, cl.pin) + (cl.role === 'in' ? ' ← ' : ' → ') + cl.name, { kind: 'device', id: L[0].id });
+        for (let i = 1; i < L.length; i++) put({ key: pk(L[i - 1]), pin: null }, { key: pk(L[i]), pin: null }, 'signal', MOTOR_BUS_PINS[cl.bus].name + ': ' + L[i - 1].name + ' → ' + L[i].name, { kind: 'device', id: L[i].id }); }
       else if (part) { const c = comps.find(x => x.id === +part[1]); if (c) {
         rail(c,'gnd','gnd',c.type==='motor'?'ESC signal ground':'GND');
         if (c.type!=='motor') rail(c,'5v','v5','5 V');
-        const p = hardwarePart(C, c, comps); put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, 'pwm', pinName(b, cl.pin) + ' → ' + c.name + ' ' + (c.type === 'motor' ? (p.driver === 'brushed' ? 'MOSFET gate' : 'ESC signal') : c.type === 'joint' ? 'servo signal' : 'latch'), { kind: 'device', id: c.id }); } }
+        const p = hardwarePart(C, c, comps); put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, 'pwm', pinName(b, cl.pin) + ' → ' + c.name + ' ' + (c.type === 'motor' ? (p.driver === 'brushed' ? 'MOSFET gate' : 'ESC signal') : 'latch'), { kind: 'device', id: c.id }); } }
       else if (gps) { const c = comps.find(x => x.id === +gps[2]); if (c) put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, gps[1] === 'Tx' ? 'tx' : 'rx', pinName(b, cl.pin) + ' · ' + cl.name, { kind: 'device', id: c.id }); }
       else if (/^spin\d+\./.test(k)) { const c = comps.find(x => x.id === +/^spin(\d+)/.exec(k)[1]); if (c) put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, 'signal', pinName(b, cl.pin) + (cl.role === 'out' ? ' → ' : ' ← ') + cl.name, { kind: 'device', id: c.id }); }
       else if (pow) { const c = comps.find(x => x.id === +pow[1]); if (c) put({ key: bk(b), pin: cl.pin }, { key: pk(c), pin: null }, 'v33', pinName(b, cl.pin) + ' → ' + c.name + ' power switch', { kind: 'device', id: c.id }); }

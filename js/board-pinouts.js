@@ -102,10 +102,15 @@ function boardPinUses(C, comps, b) {
     else if (k.startsWith('imupow')) add(cl.pin, cl.name, 'signal');
     else if (k.startsWith('spin')) add(cl.pin, cl.name, 'signal');
     else if (k === 'battery') { add(cl.pin, 'Battery divider midpoint', 'signal'); supply.gnd.set('divider','battery divider'); }
+    else if (cl.bus || cl.part != null) {   // a joint's wire, or its bus's (motor-wiring.js)
+      const u = jointUse(C, comps, b, cl); add(cl.pin, u.text, u.kind);
+      if (cl.bus === 'can') { supply['3v3'].add('CAN transceiver'); supply.gnd.set('can', 'CAN transceiver'); }
+      for (const c of cl.bus ? busJoints(C, comps, b, cl.bus) : comps.filter(c => c.id === cl.part)) { supply.gnd.set('part:'+c.id,c.name); if (motorTypeOf(c).signal === 'pulse') supply['5v'].add(c.name); else if (cl.role === 'in' && !cl.bus) supply['3v3'].add(c.name + ' encoder'); }
+    }
     else if (cl.link) { add(cl.pin, cl.name, k === 'radioTx' ? 'tx' : k === 'radioRx' ? 'rx' : 'signal'); const n = LINK_KINDS[cl.link].ends[0]; if (cl.link === 'nrf24') supply['3v3'].add(n); supply.gnd.set(cl.link, n); }
     else if (part) {
       const c = comps.find(c => c.id === +part[1]); if (!c) continue; const p = hardwarePart(C, c, comps);
-      add(cl.pin, (c.type === 'motor' ? (p.driver === 'brushed' ? 'MOSFET gate' : 'ESC signal') : c.type === 'joint' ? 'Servo signal' : 'Latch') + ' → ' + c.name, 'pwm');
+      add(cl.pin, (c.type === 'motor' ? (p.driver === 'brushed' ? 'MOSFET gate' : 'ESC signal') : 'Latch') + ' → ' + c.name, 'pwm');
       supply.gnd.set('part:'+c.id,c.name); if (c.type !== 'motor') supply['5v'].add(c.name);
     }
     else if (gps) { const c = comps.find(c => c.id === +gps[2]); add(cl.pin, gps[1] === 'Tx' ? 'TX → ' + c.name + ' RX' : 'RX ← ' + c.name + ' TX', gps[1] === 'Tx' ? 'tx' : 'rx'); supply['3v3'].add(c.name); supply.gnd.set('part:'+c.id,c.name); }

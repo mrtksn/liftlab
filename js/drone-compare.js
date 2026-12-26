@@ -16,12 +16,15 @@ const DC_FILES = ['wiring.txt', 'drone.dnc', 'links.txt'];
 const DC_PIECE = 33;                                                      // (file_rx.h FILE_TX_PIECE)
 const DC_SECRET = ['wifi'];                              // (show masks them)
 const DC_INFO = ['rate', 'telemetry', 'baud'];   // compared only as text
-const DC_MINUS1 = ['battery', 'battery2', 'link_uart', 'imu_power', 'tof', 'pmon'];   // (−1 and anything after it: not used)
+const DC_MINUS1 = ['battery', 'battery2', 'link_uart', 'imu_power', 'tof', 'pmon', 'servo_bus', 'can'];   // (−1 and anything after it: not used)
 const DC_LABEL = { motors: 'Motor pins', motor_driver: 'Motor drivers (0 ESC, 1 brushed)', motor_max: 'Motor duty limits', brushed_hz: 'Brushed PWM', servos: 'Servo pins',
   esc_hz: 'ESC signal', esc_us: 'ESC pulses (start, full, stop)', i2c: 'I²C pins (SDA, SCL)', battery: 'Battery ADC (pin, divider)', battery2: 'Second pack ADC', vref: 'Airframe voltage',
   link_uart: 'Link to the Pi (TX, RX)', level: 'Level', level_yaw: 'Level yaw', imu_power: 'IMU power switch', acc_bias: 'Accelerometer offsets',
   acc_scale: 'Accelerometer gains', gyro_bias: 'Gyro offsets', imu: 'IMU (driver, address)', baro: 'Barometer (driver, address)', mag: 'Compass (driver, address)', tof: 'Rangefinder address',
   pmon: 'Power monitor', servo_center: 'Servo centres', servo_us_per_rad: 'Servo scales', link: 'Link', link_topic: 'Link topics',
+  drives: 'Motors on bridges and buses (1 IN IN, 2 PWM DIR, 3 PWM IN IN, 4 serial, 5 CAN)', drive_a: 'Their pins, first', drive_b: 'Their pins, second', drive_c: 'Their pins, third',
+  drive_lo: 'Their lowest command', drive_hi: 'Their highest command', drive_stop: 'When they stop (0 zero, 1 hold, 2 let go)', drive_brake: 'Their braking (1 between pulses, 2 at zero)', servo_stop: 'When servos stop (0 zero, 1 hold, 2 let go)',
+  enc_a: 'Encoder pins A', enc_b: 'Encoder pins B', enc_counts: 'Encoder counts a turn', servo_bus: 'Servo bus (TX, RX, direction, bit/s)', can: 'CAN bus (TX, RX, kbit/s)',
   rate: 'Loop rate', telemetry: 'Telemetry rate', baud: 'Link baud', mag_matrix: 'Compass matrix', mag_bias: 'Compass offsets', mag_scale: 'Compass gains' };
 
 /* ───────── the settings, the design's and the drone's ───────── */
@@ -32,14 +35,14 @@ function dcDesignSettings() {
   for (const l of hardwareSettings(boardWiringPlan(core))) { const k = l.indexOf('='); if (k > 0) S.set(l.slice(0, k), l.slice(k + 1)); }
   return S;
 }
-// The ESP32's answer to show (flight.c: hw_describe's KEY=VALUE line, its sensors' line, what it found): { now, next
-// (what it takes after a reboot, if that differs), info: its other lines }.
+// The ESP32's answer to show (flight.c: hw_describe's KEY=VALUE line, its joints' if it drives any, its sensors' line, what
+// it found): { now, next (what it takes after a reboot, if that differs), info: its other lines }.
 function dcParseShow(text) {
   const now = new Map(), info = []; let next = null;
   const tokens = (s, M) => { for (const m of s.matchAll(/([a-z][a-z0-9_]*)=(\([^)]*\)|[^\s(]*(?:\([^)]*\))?)/g)) M.set(m[1], m[2]); };
   for (const raw of String(text).split('\n')) {
     const l = raw.trim(); if (!l) continue;
-    if (l.startsWith('after a reboot: ')) { next = new Map(); tokens(l.slice(16), next); }
+    if (l.startsWith('after a reboot: ')) tokens(l.slice(16), next ||= new Map());
     else if (l.startsWith('sensor profiles: ')) tokens(l.slice(17), now);
     else if (/^[a-z][a-z0-9_]*=/.test(l)) tokens(l, now);               // (hw_describe's line: KEY=VALUE, a space between)
     else info.push(l);
@@ -56,6 +59,7 @@ function dcNorm(key, v) {
   if (DC_MINUS1.includes(key) && nums[0] === -1) nums = [-1];
   if (key === 'imu_power' && nums.length === 1 && nums[0] >= 0) nums.push(1);
   if (key === 'esc_us' && nums.length === 3 && nums[2] === 0) nums.pop();
+  if (key === 'servo_stop' && nums.every(x => x === 0)) nums = [];      // (they go to their zero unless told)
   return { nums };
 }
 function dcTol(key, y) {
@@ -75,7 +79,7 @@ function dcSettingRows(design, drone) {
   for (const key of keys) {
     const d = design.get(key), e = drone.get(key), row = { key, label: DC_LABEL[key] || key, design: d, drone: e };
     if (d == null) row.state = 'drone';
-    else if (e == null) row.state = 'design';
+    else if (e == null) { if (WIRING_CLEARS[key] === key + '=' + d) continue; row.state = 'design'; }   // (neither has it: the design's line only clears it)
     else { const s = dcSame(key, dcNorm(key, d), dcNorm(key, e)); row.state = s == null ? 'secret' : s ? 'same' : 'differ'; }
     row.take = row.state === 'differ' && !!DC_TAKE[key];
     rows.push(row);
@@ -91,6 +95,13 @@ const dcPins = (list, what, prop) => (w, n) => {
   const comps = list(); if (n.length !== comps.length) return `the drone has ${n.length} ${what}, the design ${comps.length}`;
   comps.forEach((c, i) => { (w.parts[c.id] ||= {})[prop] = n[i]; }); return '';
 };
+// The flight controller's joints as its settings list them: 'drives' or 'encoders' (motor-wiring.js jointPlan), and its servos
+const dcJoints = kind => { const core = boardOf('core'), J = core && boardWiringPlan(core).joints; return J ? J[kind].map(x => x.c) : []; };
+const dcServos = () => joints().filter(j => motorTypeOf(j).signal === 'pulse');
+const dcDrivePins = key => (w, n) => {   // (a motor's that has such a pin)
+  const L = dcJoints('drives'); if (n.length !== L.length) return `the drone has ${n.length} motors on bridges and buses, the design ${L.length}`;
+  L.forEach((c, i) => { if (motorPins(c).some(q => q.key === key)) (w.parts[c.id] ||= {})[key] = n[i]; }); return '';
+};
 const DC_TAKE = {
   esc_hz: (w, n, t, x) => { x.B(w).escHz = n[0]; return ''; },
   esc_us: (w, n, t, x) => { const B = x.B(w); B.escMin = n[0]; B.escMax = n[1]; B.escStop = n[2] || 0; return ''; },
@@ -100,11 +111,15 @@ const DC_TAKE = {
   battery2: (w, n, t, x) => { const B = x.B(w); B.batteryPin2 = n[0]; if (n[0] >= 0) B.batteryDivider2 = n[1]; return ''; },
   link_uart: (w, n, t, x) => { const B = x.B(w); B.fcLinkTx = n[0]; B.fcLinkRx = n[0] >= 0 ? n[1] : -1; return ''; },
   motors: dcPins(() => actuators(), 'motors', 'pin'),
-  servos: dcPins(() => joints(), 'servos', 'pin'),
+  servos: dcPins(dcServos, 'servos', 'pin'),
+  drive_a: dcDrivePins('pin'), drive_b: dcDrivePins('pinB'), drive_c: dcDrivePins('pinC'),
+  enc_a: dcPins(() => dcJoints('encoders'), 'encoders', 'encA'), enc_b: dcPins(() => dcJoints('encoders'), 'encoders', 'encB'),
+  servo_bus: (w, n, t, x) => { const B = x.B(w); [B.servoTx, B.servoRx, B.servoDir] = [n[0], n[1] ?? -1, n[2] ?? -1]; if (n[3] > 0) B.servoBaud = n[3]; return ''; },
+  can: (w, n, t, x) => { const B = x.B(w); [B.canTx, B.canRx] = [n[0], n[1] ?? -1]; if (n[2] > 0) B.canBaud = n[2] * 1000; return ''; },
   motor_driver: (w, n) => dcPins(() => actuators(), 'motors', 'driver')(w, n.map(v => v === 1 ? 'brushed' : 'pwm')),
   motor_max: dcPins(() => actuators(), 'motors', 'maxDuty'),
-  servo_center: dcPins(() => joints(), 'servos', 'center'),
-  servo_us_per_rad: dcPins(() => joints(), 'servos', 'usPerRad'),
+  servo_center: dcPins(dcServos, 'servos', 'center'),
+  servo_us_per_rad: dcPins(dcServos, 'servos', 'usPerRad'),
   level: (w, n, t, x) => { const c = x.sensor('imu'); if (!c) return 'no IMU on the flight controller in the design'; (w.parts[c.id] ||= {}).level = n ? n.join(',') : t; return ''; },
   level_yaw: (w, n, t, x) => { const c = x.sensor('imu'); if (!c) return 'no IMU on the flight controller in the design'; (w.parts[c.id] ||= {}).levelYaw = n[0]; return ''; },
   imu_power: (w, n, t, x) => { const c = x.sensor('imu'); if (!c) return 'no IMU on the flight controller in the design'; const p = (w.parts[c.id] ||= {}); p.powerPin = n[0]; if (n[0] >= 0) p.powerLevel = n[1] ?? 1; return ''; },
@@ -207,7 +222,7 @@ async function dcRun() {
   res.show = dcParseShow(text); res.showText = text;
   const design = dcDesignSettings();
   res.settings = dcSettingRows(design, res.show.now);
-  if (res.show.next) res.next = dcSettingRows(res.show.now, res.show.next).filter(x => x.state === 'differ');
+  if (res.show.next) res.next = dcSettingRows(res.show.now, res.show.next).filter(x => x.state === 'differ' || x.state === 'drone');
   // the Pi's files
   let mine = []; try { mine = cardUploadFiles(); } catch (e) { res.filesWhy = e.message; }
   for (const name of DC_FILES) {

@@ -40,7 +40,7 @@ if (ROOT / '.venv/bin/python').exists():   # (Room Survey's own environment, sur
     for f in sorted((ROOT / 'survey').glob('test_*.py')):
         add('survey_' + f.stem[5:], f'cd survey && ../.venv/bin/python -m unittest {f.stem}', ['survey/*.py', 'survey/presets/*.json', 'survey/*.js', 'survey/*.html', 'survey/ui.css'] + (['runner/nav/*.c', 'runner/nav/*.h'] if f.stem == 'test_live_map' else []), cost=22 if f.stem == 'test_survey' else 12 if f.stem == 'test_live_map' else 2)
 
-for n in ('room_route mesh_contact hardware_wiring sensor_cal flow_cal compass_cal drone_attitude board_pinouts power_packs agent_hardware '
+for n in ('room_route mesh_contact hardware_wiring motor_wiring sensor_cal flow_cal compass_cal drone_attitude board_pinouts power_packs agent_hardware '
           'jobs own_jobs driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words drone_upload drone_arm drone_press drone_compare types sensor_models sensor_laws motor_laws design_tokens daylight').split():
     node('test_' + n)
 for n, cost in (('fly_commands', 3), ('fly_to', 3), ('nav', 3), ('drone_follow', 3), ('space', 2), ('floor_match', 2), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
@@ -80,7 +80,7 @@ for k, cost in (('wifi', 12), ('serial', 12), ('elrs', 15), ('espnow', 12), ('mq
     add('link_' + k, 'python3 tools/test_link.py ' + k, ['tools/test_link.py', 'tools/test_wifi_bridge.py', 'runner/link/*.[ch]', 'runner/ground/*.py'], after=['build_link'], cost=cost)
 c('file_rx', 'runner/fc/test_file_rx.c runner/fc/file_rx.c runner/rn.c', f'{UB} {FC}')
 c('escsniff', 'tools/test_escsniff.c runner/escsniff/main/sniff_core.c', f'{UB} -Irunner/escsniff/main')
-for chip in ('ESP32', 'ESP32S3', 'ESP32C3'): c('motors_' + chip.lower(), 'tools/test_motor_outputs.c', f'{UB} -DCONFIG_IDF_TARGET_{chip}=1 -Itools/pwm-stubs {FC}')
+for chip in ('ESP32', 'ESP32S3', 'ESP32C3'): c('motors_' + chip.lower(), 'tools/test_motor_outputs.c', f'{UB} -DCONFIG_IDF_TARGET_{chip}=1 -Itools/esp-stubs {FC}')
 
 # the runtime: its programs, in JS and C, and through a real dfb_pi
 node('test_rt_program', '$T', cost=2)
@@ -101,6 +101,13 @@ node('test_code_drivers', '$T')   # (drivers in code: leaves what they did on th
 c('drv_core', 'tools/test_drv_core.c runner/fc/drv_core.c runner/rn.c', f'{ASAN} {FC}', '$T/drv_replay.txt', after=['code_drivers'])
 node('test_motor_drivers', '$T/mot_replay.txt')   # (motors on a bus: leaves their traffic for the C replay)
 c('mot_core', 'tools/test_mot_core.c runner/fc/mot_core.c runner/rn.c', f'{ASAN} {FC}', '$T/mot_replay.txt', after=['motor_drivers'])
+# the whole flight firmware on a computer, on each chip: LiftLab's wiring and uploads, its tasks, the motors at its pins and buses
+node('test_flight_fw', '$T/flight_fw.txt')
+MAIN = 'runner/fc/esp32/main'
+for kind, chip in (('esp32', 'esp32'), ('s3', 'esp32s3'), ('c3', 'esp32c3')):
+    c('flight_fw_' + kind, f'tools/test_flight_fw.c {MAIN}/flight.c {MAIN}/outputs.c {MAIN}/config.c {MAIN}/drives.c {RT} runner/fc/drv_core.c runner/fc/mot_core.c runner/rn_link.c',
+      f"{NOUNUSED} {ASAN} -pthread -DCONFIG_IDF_TARGET_{chip.upper()}=1 '-DCONFIG_IDF_TARGET=\"{chip}\"' -include tools/esp-stubs/freertos/FreeRTOS.h -Itools/esp-stubs {FC} -I{MAIN}",
+      f'$T/flight_fw.txt {kind}', after=['flight_fw'], opt='-O1 -g', cost=8)
 node('test_flight_log', '$T', after=['rt_lab'])   # (reads the log rt_lab got from a real dfb_pi)
 node('test_telemetry_keep', '$T/lab_keep.dump', after=['lab_keep'])   # (decodes what the Pi's lab tap sent)
 c('flight_log_pi', 'runner/pi/test_flight_log.c', f'{NOUNUSED} {ASAN} {FC}')

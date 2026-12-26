@@ -258,6 +258,8 @@ function applyPinChanges(C,changes){
     const k=f.key;
     const part=/^(part|imupow)(\d+)$/.exec(k);
     if(part){(w.parts[part[2]]??={})[part[1]==='part'?'pin':'powerPin']=n;continue;}
+    const jp=/^part(\d+)\.(\w+)$/.exec(k);   // (a joint's second input, its encoder: motor-wiring.js jointKey)
+    if(jp){(w.parts[jp[1]]??={})[jp[2]]=n;continue;}
     const own=/^spin(\d+)\.(\w+)$/.exec(k);   // (a sensor's own pin: wiring.parts[id].pins)
     if(own){const q=(w.parts[own[1]]??={});q.pins={...(q.pins||{}),[own[2]]:n};if(n<0)delete q.pins[own[2]];continue;}
     const bus=w.boards[f.board]??={};

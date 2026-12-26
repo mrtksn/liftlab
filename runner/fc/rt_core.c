@@ -117,10 +117,11 @@ int rt_load(rt_core *R, const uint8_t *img, uint32_t len, char *why, int whyn) {
 }
 
 void rt_rest(rt_core *R) { for (int i = 0; i < R->n_out; i++) R->out[i] = R->safe[i] >= RT_OFF ? __builtin_nanf("") : R->safe[i]; }
-int rt_dev_floats(const rt_core *R) {
-  if (R->act < 0 || R->fi[R->act] < 0) return 0;
-  const int n = R->P[R->act].fn[R->fi[R->act]].arg_size[1] - RT_S_N; return n > 0 ? n : 0;
+static int dev_floats(const rt_core *R, int k) {
+  if (k < 0 || R->fi[k] < 0) return 0;
+  const int n = R->P[k].fn[R->fi[k]].arg_size[1] - RT_S_N; return n > 0 ? n : 0;
 }
+int rt_dev_floats(const rt_core *R) { return dev_floats(R, R->act); }
 void rt_knobs(rt_core *R, uint32_t seq, const float *v, int n, double now) {
   if (n > RT_KNOB_MAX) n = RT_KNOB_MAX;
   for (int k = 0; k < RT_KNOB_MAX; k++) R->knobs[k] = k < n && fin(v[k]) ? v[k] : 0;
@@ -231,6 +232,7 @@ static void fill_s(rt_core *R, const rt_sensors *S) {
   /* s.dev: the design's own devices, as the board's drivers left them (none: all null) */
   const int nd = S->n_dev > 0 ? (S->n_dev < RT_DEV_MAX ? S->n_dev : RT_DEV_MAX) : 0;
   for (int i = 0; i < RT_DEV_MAX; i++) s[RT_S_N + i] = i < nd && fin(S->dev[i]) ? S->dev[i] : 0;
+  R->n_dev = nd; R->dev_own = S->dev_own;
 }
 static void fill_pi(rt_core *R, const rt_pi_in *I) {
   float *s = R->s; int k = 0;
@@ -293,7 +295,7 @@ static void step_begin(rt_core *R, double t) {
     RT_FENCE();
     const int s = pend - 1; R->pending = 0;
     if (R->act < 0 || R->stopped) {
-      R->act = s; R->cand = -1; R->stopped = 0; R->prog_id = R->img_id[s]; R->cover = 0;
+      R->act = s; R->cand = -1; R->stopped = 0; R->prog_id = R->img_id[s]; R->cover = 0; R->fate = 1;
       say(R, R->panic ? "program started (still panicked: clear to send its outputs)%s" : "program started%s", 0, 0);
     } else {
       rn_transfer(&R->P[s], &R->P[R->act]); R->cand = s; R->shadow_t = 0;
@@ -338,10 +340,12 @@ static void step_body(rt_core *R, float dt) {
   /* a new program, beside: its answers aren't used */
   if (R->cand >= 0) {
     float o2[RT_OUT_CAP], s2[RT_SHOW_MAX]; int n2, ns2, wp2;
+    /* (s.dev as the running program reads it, unless it is another robot's to this one) */
+    if (!R->pi && (R->dev_own || dev_floats(R, R->cand) != R->n_dev)) memset(R->s + RT_S_N, 0, RT_DEV_MAX * sizeof(float));
     const char *bad = run(R, R->cand, dt, 0, o2, &n2, s2, &ns2, &wp2);
-    if (bad) { say(R, "the new program was rejected: %s (the old one runs on)", bad, 0); R->cand = -1; }
+    if (bad) { say(R, "the new program was rejected: %s (the old one runs on)", bad, 0); R->cand = -1; R->fate = -1; }
     else if ((R->shadow_t += dt) >= R->shadow_s) {
-      R->act = R->cand; R->cand = -1; R->prog_id = R->img_id[R->act]; R->cover = 0; say(R, "swapped: the new program runs%s", 0, 0);
+      R->act = R->cand; R->cand = -1; R->prog_id = R->img_id[R->act]; R->cover = 0; R->fate = 1; say(R, "swapped: the new program runs%s", 0, 0);
     }
   }
   /* the outputs */

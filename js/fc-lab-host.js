@@ -150,6 +150,7 @@ window.liftlabLab = {
   project() { const sw = softwareOf(); return sw ? sw.project : null; },
   devices() { return typeof rtDesignDevices === 'function' ? rtDesignDevices() : []; },   // (the design's own devices: tick's s.dev)
   drivers() { return typeof rtDriversImage === 'function' ? rtDriversImage() : { img: null, bytes: 0, errors: [] }; },   // (the drone's drivers in code: they go with the program)
+  motors() { return typeof rtMotorsImage === 'function' ? rtMotorsImage() : { img: null, bytes: 0, errors: [] }; },   // (and its motors' on a bus)
   // (connected: what was sent to the drone becomes the design's, and the simulator, waiting behind the drone, takes it at the disconnect)
   save(p) { if(!LAB.id)return false;setSoftware(p, 'software', droneOn()); return !!softwareOf(); },
   starter() { const sw = LAB.id ? designStarter() : null; return sw ? sw.project : null; },   // (what this design's motors need: one of Load's choices)

@@ -60,6 +60,9 @@ function boardGpio(kind) {
 // The I²C sensors: their driver runs on a board's I²C bus (the firmware's or the Pi's).
 const sensorOnI2c = c => c.type === 'sensor' && (sensorTypeOf(c) || {}).bus === 'i2c';
 
+// What a shipped board with the same chip says of it, for a board type from before a fact was asked for
+const chipFacts = chip => (Object.values(TYPES_SHIPPED.boards).find(t => t.firmware && t.firmware.chip === chip) || { firmware: {} }).firmware;
+
 function typesRebuild() {
   TYPES = typesMerged();
   for (const v of Object.values(TYPE_VIEWS)) for (const k of Object.keys(v)) delete v[k];
@@ -68,6 +71,7 @@ function typesRebuild() {
     if (t.firmware && t.pins) {
       const f = t.firmware, p = t.pins;
       TYPE_VIEWS.espProfiles[id] = { chip: f.chip, chipName: f.chipName, label: t.label, imageId: f.imageId, boot: f.boot, outputs: f.outputs, rate: t.loopHz || 1000,
+        encoders: f.encoders ?? chipFacts(f.chip).encoders ?? 0, can: f.can ?? chipFacts(f.chip).can ?? false,
         motors: p.motors, servos: p.servos, i2c: p.i2c, link: p.uart0, linkUart: !!f.linkUart, usbOwn: f.usb === 'own', pins: p.out, inOnly: p.inOnly || [], adc: p.adc };
     }
     const b = t.body || {};

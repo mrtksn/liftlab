@@ -261,15 +261,10 @@ async function cardUpload(files) {
       if (!/settings lines/.test(w)) throw new Error(w || 'no answer to wiring from the Pi');
       const e = await cardUpWait(n0, /^esp32: (saved|couldn't save)/, 10);
       if (!/: saved/.test(e)) throw new Error(e || 'the ESP32 didn\'t say it saved the wiring: is it connected to the Pi?');
-      const tofSettings = new TextDecoder().decode(wiring.data).split('\n').filter(line => line.startsWith('tof='));
-      const needsTof = tofSettings.some(line => line !== 'tof=-1');
-      const optionalTofReset = !needsTof && tofSettings.includes('tof=-1');
-      const unknownTof = 'esp32: unknown setting tof';
-      // Older firmware has no ToF setting to clear. Keep checking the rest of its replies for failures.
-      const bad = cardMsgs(n0).find(text =>
-        /^esp32: /.test(text) && !/^esp32: (saved|set )/.test(text) && !(optionalTofReset && text === unknownTof));
-      if (bad === unknownTof && needsTof) throw new Error('TOF250 needs updated flight firmware. The ESP32 saved the other wiring settings. Update it via Computers → Install, over USB, then retry.');
-      if (bad) throw new Error(`the ESP32 refused a wiring line (it saved the rest; nothing restarted): ${bad.replace(/^esp32: /, '')}`);
+      const lines = new TextDecoder().decode(wiring.data).split('\n');
+      const bad = cardMsgs(n0).filter(text => text.startsWith('esp32: ')).map(text => wiringRefusal(lines, text.slice(7))).find(Boolean);
+      if (bad && bad.needs) throw new Error(`${bad.needs}. The ESP32 saved the other wiring settings. Update it via Computers → Install, over USB, then retry.`);
+      if (bad) throw new Error(`the ESP32 refused a wiring line (it saved the rest; nothing restarted): ${bad.says}`);
       if (cardDroneRunning()) throw new Error('it was armed: the ESP32 wasn\'t restarted (its new wiring is saved for its next start)');
       cardUpSay('Send wiring: restarting the ESP32 with it');
       await cardUpSend('esp32 reboot'); await cardUpSleep(6);

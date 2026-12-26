@@ -829,8 +829,8 @@ function rtImageId(img) {
 // 40960-byte images; 64 knobs; …"; a firmware from before the knob count took 32), or null if s isn't that line.
 function rtSizeFrom(s) {
   const m = /^runtime size: (\d+) words of steps, (\d+) numbers of memory, (\d+)-byte images(?:; (\d+) knobs)?/.exec(s);
-  const d = /; drivers (\d+)-byte images, (\d+) numbers/.exec(s);   // (firmware that runs drivers in code: drv_core.h)
-  return m ? { code: +m[1], arena: +m[2], img: +m[3], knobs: m[4] ? +m[4] : 32, drivers: d ? +d[1] : 0, driverArena: d ? +d[2] : 0 } : null;
+  const d = /; drivers (\d+)-byte images, (\d+) numbers/.exec(s), o = /; motors (\d+)-byte images, (\d+) numbers/.exec(s);   // (firmware that runs drivers in code: drv_core.h; motors on a bus: mot_core.h)
+  return m ? { code: +m[1], arena: +m[2], img: +m[3], knobs: m[4] ? +m[4] : 32, drivers: d ? +d[1] : 0, driverArena: d ? +d[2] : 0, motors: o ? +o[1] : 0, motorArena: o ? +o[2] : 0 } : null;
 }
 // The ESP32's light sleep as the Pi says it (runner/pi/esp_sleep.h 'Z'; b: the message): its state, for how long [s],
 // the setting; null if b isn't one. sleeping: it isn't heard, and wakes by itself for whatever is sent.
@@ -878,6 +878,22 @@ function rtDriversWhy(drv, size) {
   if (!size || !size.drivers) return 'the drone\'s sensors have drivers in code, and this ESP32\'s firmware is older: it takes none (flash the new firmware)';
   if (drv.length > size.drivers) return `the drivers in code are ${drv.length} bytes; this ESP32 takes ${size.drivers}`;
   return '';
+}
+// Why the ESP32 can't take these motors' drivers, or this program (C) with them, or ''. A firmware from before them drives
+// no bridge and no bus, and takes OFF for the longest pulse.
+function rtMotorsWhy(mot, size, C) {
+  const old = !size || !size.motors, off = old && !!C && C.P.constData.includes(Math.fround(RT_OFF));
+  if ((!mot || !mot.length) && !off) return '';
+  if (old) return (off ? 'the program lets a motor go (OFF)' : 'the design has motors on a bus') + ', and this ESP32\'s firmware is older: it can\'t (flash the new firmware)';
+  return mot && mot.length > size.motors ? `the motors' drivers are ${mot.length} bytes; this ESP32 takes ${size.motors}` : '';
+}
+// All that goes to the ESP32 for a program (C; img: its image) with the drivers its design has (dv, mt: rtDriversImage's and
+// rtMotorsImage's): { up, why }. why: what stops it, or ''. size: rtSizeFrom; null: the board hasn't said, and only a program
+// that fits an older firmware goes, or any with tryIt: then the board's own answer decides.
+function rtPacked(C, img, dv, mt, size, tryIt = false) {
+  const bad = dv.errors[0] || mt.errors[0]; if (bad) return { up: null, why: bad.file + ': ' + bad.reason };
+  const up = rtUpload(img, dv.img, mt.img);
+  return { up, why: (size || !tryIt ? rtTooBig(C, { bytes: up.length }, size) : '') || rtDriversWhy(dv.img, size) || rtMotorsWhy(mt.img, size, C) };
 }
 // The Pi's program on the step runner (js/rn-vm.js), with the runtime's checks (rt_core.c run): LiftLab's simulator
 // runs it so (the IDE's bench has its own, with breakpoints: js/fc-bench.js BenchRun). run(s floats, knobs, dt) →

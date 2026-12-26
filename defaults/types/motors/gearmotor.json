@@ -20,6 +20,7 @@
   "off"
  ],
  "encoder": "counts",
+ "amps": "stallAmps",
  "params": {
   "volts": 6,
   "rate": 1500,
@@ -29,7 +30,9 @@
   "counts": 0,
   "maxDuty": 1,
   "brakes": true,
-  "drop": 0.5,
+  "brakesAt0": true,
+  "drop": 0,
+  "driverR": 0,
   "idleW": 0.02,
   "lag": 0,
   "offset": 0,
@@ -64,6 +67,156 @@
      "mass": 0.0095
     }
    }
+  }
+ },
+ "drivers": {
+  "drv8833": {
+   "label": "DRV8833",
+   "inputs": "in-in",
+   "values": {
+    "driverR": 0.36
+   },
+   "amps": 1.5,
+   "supply": [
+    2.7,
+    10.8
+   ]
+  },
+  "tb6612": {
+   "label": "TB6612FNG",
+   "inputs": "pwm-in-in",
+   "values": {
+    "driverR": 0.5
+   },
+   "only": {
+    "brakes": true
+   },
+   "amps": 1.2,
+   "supply": [
+    2.5,
+    13.5
+   ]
+  },
+  "l9110s": {
+   "label": "L9110S",
+   "inputs": "in-in",
+   "values": {
+    "drop": 1.85
+   },
+   "only": {
+    "brakes": true,
+    "brakesAt0": true
+   },
+   "letsGo": false,
+   "amps": 0.8,
+   "supply": [
+    2.5,
+    12
+   ]
+  },
+  "l293d": {
+   "label": "L293D",
+   "inputs": "pwm-in-in",
+   "values": {
+    "drop": 2.6
+   },
+   "only": {
+    "brakes": false
+   },
+   "pwmHz": 5000,
+   "amps": 0.6,
+   "supply": [
+    4.5,
+    36
+   ]
+  },
+  "l298n": {
+   "label": "L298N",
+   "inputs": "pwm-in-in",
+   "values": {
+    "drop": 1.8
+   },
+   "only": {
+    "brakes": false
+   },
+   "pwmHz": 40000,
+   "amps": 2,
+   "supply": [
+    4.8,
+    46
+   ]
+  },
+  "drv8871": {
+   "label": "DRV8871",
+   "inputs": "in-in",
+   "values": {
+    "driverR": 0.565
+   },
+   "amps": 3.6,
+   "supply": [
+    6.5,
+    45
+   ]
+  },
+  "drv8838": {
+   "label": "DRV8838",
+   "inputs": "pwm-dir",
+   "values": {
+    "driverR": 0.28
+   },
+   "only": {
+    "brakes": true,
+    "brakesAt0": true
+   },
+   "letsGo": false,
+   "amps": 1.8,
+   "supply": [
+    0,
+    11
+   ]
+  },
+  "bts7960": {
+   "label": "BTS7960 (IBT-2)",
+   "inputs": "in-in",
+   "short": "BTS7960",
+   "values": {
+    "driverR": 0.016
+   },
+   "only": {
+    "brakes": true,
+    "brakesAt0": true
+   },
+   "letsGo": false,
+   "pwmHz": 25000,
+   "amps": 43,
+   "supply": [
+    5.5,
+    27.5
+   ]
+  },
+  "mosfet": {
+   "label": "MOSFET, one way",
+   "inputs": "pwm",
+   "short": "MOSFET",
+   "only": {
+    "brakes": false,
+    "brakesAt0": false
+   }
+  },
+  "in-in": {
+   "label": "Another: IN1, IN2",
+   "inputs": "in-in",
+   "short": "H-bridge"
+  },
+  "pwm-in-in": {
+   "label": "Another: PWM, IN1, IN2",
+   "inputs": "pwm-in-in",
+   "short": "H-bridge"
+  },
+  "pwm-dir": {
+   "label": "Another: PWM, direction",
+   "inputs": "pwm-dir",
+   "short": "H-bridge"
   }
  },
  "fields": [
@@ -160,7 +313,11 @@
   },
   {
    "id": "brakes",
-   "check": "Brakes between pulses (off: runs on)"
+   "check": "Brakes between pulses"
+  },
+  {
+   "id": "brakesAt0",
+   "check": "Brakes at zero"
   },
   {
    "id": "drop",
@@ -173,6 +330,19 @@
    "step": 0.1,
    "u": "V",
    "dp": 1,
+   "hard": true
+  },
+  {
+   "id": "driverR",
+   "label": "Resistance of the driver",
+   "path": [
+    "driverR"
+   ],
+   "min": 0,
+   "max": 10,
+   "step": 0.01,
+   "u": "Ω",
+   "dp": 2,
    "hard": true
   },
   {
@@ -215,5 +385,5 @@
    "hard": true
   }
  ],
- "model": "// A gear motor on an H-bridge: its duty is the share of the time the supply is across it, its sign which way. The rest is\n// its data sheet: at its rated voltage, how fast it turns with nothing on it and what current that takes, the torque it\n// stalls at and that current. Between the pulses the bridge shorts it, so it keeps to its speed and stops at once (brakes),\n// or lets it run on. Let go (nothing drives the bridge), it runs on too.\nfunction model(st, p, params, dt) {\n  const stall = Math.max(0.001, params.stallAmps), idle = Math.min(params.idleAmps, 0.9 * stall);\n  const r = params.volts / stall * (1 + 0.0039 * (p.temp - 25)), ke = params.volts * (1 - idle / stall) / Math.max(0.01, params.rate * D2R), kt = params.torque / (stall - idle);\n  const live = p.volts > 0.5, on = live && p.on > 0, u = on ? clamp(p.cmd, -params.maxDuty, params.maxDuty) : 0, share = Math.abs(u), way = u < 0 ? -1 : 1, push = Math.max(0, p.volts - params.drop) * way;\n  let amps = 0, heat = 0, damp = 0;\n  if (on && params.brakes) { amps = (share * push - ke * p.speed) / r; heat = amps * amps * r; damp = kt * ke / r; }\n  else if (share > 0) { const now = (push - ke * p.speed) / r; amps = share * now; heat = share * now * now * r; damp = share * kt * ke / r; }\n  return { torque: kt * amps, watts: Math.max(0, p.volts * (params.brakes ? share : 1) * amps * way) + (live ? params.idleW : 0), amps: amps, heat: heat,\n    damp: damp, friction: kt * idle, drive: u };\n}\n"
+ "model": "// A gear motor on an H-bridge: its duty is the share of the time the supply is across it, its sign which way. The rest is\n// its data sheet: at its rated voltage, how fast it turns with nothing on it and what current that takes, the torque it\n// stalls at and that current. Its bridge takes its part: some volts (drop), some ohms (driverR). Between the pulses it\n// shorts the motor, which so keeps to its speed (brakes), or lets it run on; at zero too (brakesAt0: it stands still).\n// Let go (nothing drives the bridge), it runs on.\nfunction model(st, p, params, dt) {\n  const stall = Math.max(0.001, params.stallAmps), idle = Math.min(params.idleAmps, 0.9 * stall);\n  const wire = params.volts / stall * (1 + 0.0039 * (p.temp - 25)), r = wire + params.driverR;\n  const ke = params.volts * (1 - idle / stall) / Math.max(0.01, params.rate * D2R), kt = params.torque / (stall - idle);\n  const live = p.volts > 0.5, on = live && p.on > 0, u = on ? clamp(p.cmd, -params.maxDuty, params.maxDuty) : 0, share = Math.abs(u), way = u < 0 ? -1 : 1, push = Math.max(0, p.volts - params.drop) * way;\n  const shorts = on && (share > 0 ? params.brakes : params.brakesAt0);\n  let amps = 0, square = 0, damp = 0;\n  if (shorts) { amps = (share * push - ke * p.speed) / r; square = amps * amps; damp = kt * ke / r; }\n  else if (share > 0) { const now = (push - ke * p.speed) / r; amps = share * now; square = share * now * now; damp = share * kt * ke / r; }\n  return { torque: kt * amps, watts: Math.max(0, p.volts * (shorts ? share : 1) * amps * way) + (live ? params.idleW : 0), amps: amps, heat: square * wire,\n    damp: damp, friction: kt * idle, drive: u };\n}\n"
 }

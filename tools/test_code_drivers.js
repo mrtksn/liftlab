@@ -91,6 +91,8 @@ console.log('Simulator: the MPU6050, BMP280, BMP180, HMC5883L, QMC7983 and AHT20
   Object.assign(global, { designDevices: () => [] });
   assert.deepEqual(designDrivers(parts.slice(0, 1)).map(d => d.key), ['imu_p0'], 'no devices: none of theirs');
   global.partDriver = () => null; assert.deepEqual(designDrivers(parts), [], 'none in code: no drivers');
+  Object.assign(global, { designDevices: () => [{ c: parts[3], name: 'other', outputs: [['v', 2]] }, { c: { id: 5, type: 'joint', name: 'Hip' }, name: 'hip', outputs: [['angle', 1]] }] });
+  assert.deepEqual(designDrivers(parts).map(d => d.key), ['dev0_p0'], 'a motor that says something comes after the devices: each device has its place');
 
   // What goes to the ESP32: the program, then its drivers; only to a firmware that takes them
   const prog = Uint8Array.from({ length: 40 }, (_, i) => i), up = rtUpload(prog, im.img);

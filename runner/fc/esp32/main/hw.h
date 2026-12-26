@@ -1,12 +1,23 @@
-/* The flight controller's hardware: the wiring (kept in flash, changed over the link), the sensors on the I2C
- * bus, the ESC and servo pulses, and the battery voltage. Nothing about flying: the runtime's program does that
- * (docs/fc-runtime.md). */
+/* The controller's hardware: the wiring (kept in flash, changed over the link), the sensors on the I2C bus, the motors'
+ * outputs (pulses, MOSFETs, H-bridges, a serial and a CAN bus), the encoders, and the battery voltage. Nothing about
+ * flying or walking: the runtime's program does that (docs/fc-runtime.md). */
 #ifndef DFB_HW_H
 #define DFB_HW_H
 #include <stdint.h>
+#include "rn.h"
 
 #define HW_MAX_MOTORS 12
 #define HW_MAX_SERVOS 8
+#define HW_MAX_DRIVES 12   /* the joints' other motors (drives=) */
+#define HW_MAX_ENC 8       /* encoders (enc_a=) */
+#define HW_MAX_OUTPUTS 16  /* motors of every kind at once (rt_core.h RT_OUT_MAX) */
+/* What drives a joint that isn't a hobby servo. An H-bridge, by its inputs: two that both take PWM (DRV8833, L9110S); a
+ * PWM and a direction (DRV8838, MD10C); or a PWM and two directions (TB6612, L298N). Or a motor with a controller of its
+ * own, on the serial or the CAN bus (mot_core.h MOT_SERIAL, MOT_CAN), whose driver comes with the program. */
+enum { HW_DRIVE_NONE = 0, HW_DRIVE_IN_IN = 1, HW_DRIVE_PWM_DIR = 2, HW_DRIVE_PWM_IN_IN = 3, HW_DRIVE_SERIAL = 4, HW_DRIVE_CAN = 5 };
+/* What a joint's motor gets when its program stops: its zero (a servo's middle, standing still), what it was sent last,
+ * or nothing (it lets go). */
+enum { HW_STOP_ZERO = 0, HW_STOP_HOLD = 1, HW_STOP_OFF = 2 };
 /* One IMU sample: the sensor's axes, rad/s and m/s² (the accelerometer reads +g up when level); the barometer's
  * height [m] from where it started and the compass, when there are new ones. */
 typedef struct {
@@ -16,7 +27,7 @@ typedef struct {
 } hw_imu;
 typedef hw_imu fc_imu;   /* (a custom_sensors.h written for the flight firmware: the same sample) */
 
-#define HW_VERSION 21
+#define HW_VERSION 22
 /* The saved wiring (NVS "hw"). Its layout stays as it was saved: fields marked (retired) belonged to the flight
  * firmware that's gone (its radio, level trim, pack voltage, telemetry rate, mode); they're kept so a saved blob
  * still loads, and nothing reads them. */
@@ -124,6 +135,24 @@ typedef struct {
   int8_t rt_mode;
   int8_t rt_pad;
   int16_t rt_hb_ms;
+  /* Appended in v22 (v21 blobs migrate with none): the joints' other motors (drives=KIND,…, HW_DRIVE_…), whose channels
+   * come after the servos', in this order; a bridge's pins (drive_a=, drive_b=, drive_c=: IN1 and IN2; PWM and direction,
+   * or PWM alone, one way; PWM, IN1 and IN2; −1: none) and where it brakes rather than lets the motor run on (drive_brake=:
+   * 1 between the pulses, 2 at zero, 3 both); what a stop does (drive_stop=, HW_STOP_…); what each takes, lowest and
+   * highest (drive_lo=, drive_hi=: a duty −1…1, or a bus motor's own unit). */
+  uint8_t drive_kind[HW_MAX_DRIVES];
+  int8_t drive_pin[3][HW_MAX_DRIVES];
+  uint8_t drive_brake[HW_MAX_DRIVES], drive_stop[HW_MAX_DRIVES];
+  /* Encoders (enc_a=, enc_b=: their two signals; enc_counts=: all four edges, a turn of the shaft it is about), whose
+   * angle and speed the program gets, in this order (flight.c). */
+  int8_t enc_pin[2][HW_MAX_ENC];
+  uint8_t servo_stop[HW_MAX_SERVOS];               /* what a stop does to a servo (servo_stop=, HW_STOP_…) */
+  /* The motors' serial bus (servo_bus=TX,RX,DIR,BAUD; −1: none), on a UART of its own (LB_BUS_UART). DIR: high while it
+   * sends, for a transceiver that wants to be told (−1: it needs none). And their CAN bus (can=TX,RX,KBPS). */
+  int8_t bus_tx, bus_rx, bus_dir, bus_pad;
+  int8_t can_tx, can_rx; int16_t can_kbps;
+  int32_t bus_baud;
+  float drive_lo[HW_MAX_DRIVES], drive_hi[HW_MAX_DRIVES], enc_counts[HW_MAX_ENC];
 } hw_config;
 
 void hw_defaults(hw_config *c);
@@ -134,10 +163,13 @@ int hw_save(const hw_config *c);
  * Returns 0, or −1 with why in err (then nothing changed). */
 int hw_set(hw_config *c, const char *line, char *err, int errn);
 void hw_describe(const hw_config *c, char *out, int n);
+/* The same for the joints' motors, encoders and buses, a line of their own; hw_joints: 1 if the wiring has any. */
+int hw_joints(const hw_config *c);
+void hw_describe_joints(const hw_config *c, char *out, int n);
 /* 1 if line sets one of the flight firmware's retired settings (radio=, level=, vref=, …): the board says so and
  * takes it as done, so an older page's wiring still installs. */
 int hw_retired(const char *line);
-/* How many motors and servos have a pin (0 on a fresh board: nothing is driven). */
+/* How many motors are wired, of every kind (0 on a fresh board: nothing is driven). */
 int hw_outputs_wired(const hw_config *c);
 /* What usually answers at a 7-bit I2C address (a guess from the address alone). */
 const char *hw_i2c_name(int addr);
@@ -192,17 +224,33 @@ void hw_drivers(int (*read)(int role, float *out, int n), void (*restart)(int ro
 /* One transfer for a device's driver in the flight program (rt_core.h bus): reg −1 reads without a register. 0 ok. */
 int hw_dev_xfer(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr);
 
-/* outputs: every ESC at its stop pulse (its minimum without one), every MOSFET at zero duty, every servo centred from
- * the start; then the runtime's values. */
+/* outputs: from the start every ESC at its stop pulse (its minimum without one), every MOSFET at zero duty, every servo
+ * and bridge as its stop says (a servo that holds, or lets go, gets no pulses); then the runtime's values. */
 int hw_outputs_init(const hw_config *c, char *log, int logn);
-void hw_outputs_safe(void);   /* ESC stop pulses, MOSFETs at zero duty */
-/* The runtime's outputs (docs/fc-runtime.md): the wired channels, motors then servos, each as the program gives it:
- * an ESC's or a servo's pulse [µs], a brushed motor's duty 0–1. hw_outputs_raw_info says how many there are and each
- * one's safe value and limits; hw_outputs_raw sends n of them (0 if they went out). */
-int hw_outputs_raw_info(float *safe, float *lo, float *hi, int cap);
+void hw_outputs_safe(void);   /* ESC stop pulses, MOSFETs at zero duty, drives as their stop says */
+/* The runtime's outputs (docs/fc-runtime.md): the wired channels, motors, then servos, then drives, each as the program
+ * gives it: an ESC's or a servo's pulse [µs], a brushed motor's duty 0–1, a bridge's −1–1, a bus motor's own unit; NaN:
+ * let go. hw_outputs_raw_info says how many there are, each one's safe value (NaN: let go, INFINITY: held; rt_core.h) and
+ * limits, and which can be let go (*may_off, a bit each); hw_outputs_raw sends n of them (0 if they went out). */
+int hw_outputs_raw_info(float *safe, float *lo, float *hi, uint32_t *may_off, int cap);
 int hw_outputs_raw(const float *v, int n);
+/* What drive i was sent last, for its driver on a bus (from any task; NaN: let go) */
+float hw_outputs_drive(int i);
 /* Before a light sleep: every output's line low, its channel kept (the next hw_outputs_raw starts it again). */
 void hw_outputs_hush(void);
+
+/* The encoders and the motors' buses (drives.c). Sets them up from the wiring; what stopped working is in log. */
+int hw_drives_init(const hw_config *c, char *log, int logn);
+/* How far encoder i turned since the last call [counts] (one task asks). hw_encoders: how many count. */
+int hw_encoder_moved(int i);
+int hw_encoders(void);
+/* A bus for a motor's driver (rn.h rn_prog serial, can); hw_bus_fresh before each driver's turn: nothing of the last one
+ * is left on its bus (bus: MOT_SERIAL, MOT_CAN). From one task. */
+void hw_bus_fresh(int bus);
+int hw_bus_serial(void *ctx, const uint8_t *wr, int nw, uint8_t *rd, int nr, float ms);
+int hw_bus_can(void *ctx, int write, rn_can_frame *f, float ms);
+/* What the CAN bus went through since the start: frames nobody acknowledged, times it went off the bus */
+void hw_bus_count(uint32_t *unheard, uint32_t *off);
 /* The pins of the wiring keep doing in light sleep what they do awake (an output stays driven, the link's RX is
  * heard): by itself the chip lets go of every pin as it sleeps. */
 void hw_sleep_pins(const hw_config *c);

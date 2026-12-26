@@ -11,6 +11,8 @@
   "imageId": 5,
   "boot": 0,
   "outputs": 6,
+  "encoders": 0,
+  "can": true,
   "linkUart": false
  },
  "pins": {

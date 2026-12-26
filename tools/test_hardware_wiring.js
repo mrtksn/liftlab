@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({console,atob,window:{addEventListener(){}},LAWS:{},RN_TASK_FORMULAS:{},Map,Set});
-for(const file of ['defaults-data','types','board-hardware','hardware','driver-presets','boards','link','part-geometry','designs','software']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
+for(const file of ['defaults-data','types','board-hardware','motor-models','motor-drivers','motor-wiring','hardware','driver-presets','boards','link','part-geometry','designs','software']) vm.runInContext(fs.readFileSync('js/'+file+'.js','utf8'),ctx);
 vm.runInContext('this.api={hardwareOverview,hardwareOwner,hardwarePart,hardwarePlan,hardwareSettings,fixComputers,readDesignFile,partAssetsDecode,DRIVER_PRESETS};',ctx);
 const A=ctx.api;
 const C={boards:[{id:1,kind:'s3',name:'FC',tasks:['core']},{id:2,kind:'pizero',name:'Pi',tasks:['nav']}]};
@@ -110,16 +110,14 @@ C.wiring.boards[2]={linkPort:'/dev/ttyUSB2'};
 assert.equal(A.hardwarePlan(C,parts,C.boards[1]).errors.length,0);
 console.log('Serial reassignment checks passed.');
 
-vm.runInContext('this.motorThrottle=hardwareMotorThrottle;',ctx);
 C.wiring.parts[1]={driver:'brushed',maxDuty:60};C.wiring.parts[2]={driver:'pwm'};
 p=A.hardwarePlan(C,parts,C.boards[0]);assert.equal(p.motorConfigs[0].driver,'brushed');assert.equal(p.motorConfigs[1].driver,'pwm');
 assert.ok(A.hardwareSettings(p).includes('motor_driver=1,0,0,0'));assert.ok(A.hardwareSettings(p).includes('motor_max=60,100,100,100'));assert.ok(A.hardwareSettings(p).includes('brushed_hz=20000'));
-assert.equal(ctx.motorThrottle(C,parts[0],1),.6);assert.equal(ctx.motorThrottle(C,parts[0],.25),.25);assert.equal(ctx.motorThrottle(C,parts[0],NaN),0);assert.equal(ctx.motorThrottle(C,parts[1],1),1);
 const brushedDesign=A.readDesignFile(JSON.stringify({frame:.45,comps:parts,computers:C})).design;assert.equal(brushedDesign.computers.wiring.parts[1].driver,'brushed');assert.equal(brushedDesign.computers.wiring.parts[1].maxDuty,60);
 C.wiring.parts[1].maxDuty=0;assert.ok(A.hardwarePlan(C,parts,C.boards[0]).errors.some(e=>e.includes('duty limit')));C.wiring.parts[1].maxDuty=60;
 C.wiring.parts[1].driver='hbridge';assert.ok(A.hardwarePlan(C,parts,C.boards[0]).errors.some(e=>e.includes('unsupported motor driver')));C.wiring.parts[1].driver='brushed';
 C.wiring.boards[1].brushedHz=50000;assert.ok(A.hardwarePlan(C,parts,C.boards[0]).errors.some(e=>e.includes('Brushed PWM frequency')));C.wiring.boards[1].brushedHz=20000;
-console.log('Motor profile checks passed: mixed-driver export, duty clipping, design persistence and invalid settings.');
+console.log('Motor profile checks passed: mixed-driver export, design persistence and invalid settings.');
 
 // The overview must reflect actual saved wiring, including both ends of a board link.
 const overviewConfig={boards:[{id:1,kind:'s3',name:'FC',tasks:['core']},{id:2,kind:'pizero',name:'Pi',tasks:['nav']}],ground:{kind:'c3',name:'Pilot'},wiring:{parts:{1:{driver:'brushed',pin:8,maxDuty:60},5:{driver:'bmp180',address:0x77},6:{board:null}},boards:{1:{sda:17,scl:18,brushedHz:12000,batteryPin:1},2:{linkPort:'/dev/serial0'}}}};

@@ -247,8 +247,8 @@ function espWiringStep(t) {
   const pin = n => Number.isInteger(n) && n >= 0 ? el('td', { text: 'GPIO ' + n }) : el('td', { class: 'bad', text: 'no pin: it won\'t arm' });
   const row = (name, at, how) => el('tr', {}, el('th', { scope: 'row', text: name }), typeof at === 'string' ? el('td', { text: at }) : pin(at), el('td', { text: how }));
   const map = el('table', { class: 'inst-map ui-table' }, el('tbody', {},
-    ...actuators().map((c, i) => row(c.name, wiring.motors[i], wiring.motorConfigs[i]?.driver === 'brushed' ? `MOSFET, ${bus.brushedHz} Hz, at most ${wiring.motorConfigs[i].maxDuty}%` : 'PWM ESC')),
-    ...joints().map((j, i) => row(j.name, wiring.servos[i], 'Servo')),
+    ...actuators().map((c, i) => row(c.name, wiring.motors[i], wiring.motorConfigs[i]?.driver === 'brushed' ? `MOSFET, ${wiring.joints ? wiring.joints.pwmHz : bus.brushedHz} Hz, at most ${wiring.motorConfigs[i].maxDuty}%` : 'PWM ESC')),
+    ...jointRows(computers(), cfg.comps, t).map(r => row(r.device, r.pins.length === 1 || r.pins.some(q => q.pin < 0) ? r.pins.find(q => q.pin < 0)?.pin ?? r.pins[0].pin : r.pins.length ? 'GPIO ' + r.pins.map(q => q.pin).join(', ') : '', r.how)),
     row('Sensors', `GPIO ${bus.sda} and ${bus.scl}`, 'I²C: SDA and SCL'),
     ...(bus.fcLinkTx >= 0 && bus.fcLinkRx >= 0 ? [row('Pi', `GPIO ${bus.fcLinkTx} and ${bus.fcLinkRx}`, 'Serial: TX and RX')] : []),
     ...(bus.batteryPin >= 0 ? [row('Battery voltage', bus.batteryPin, `Divider ${bus.batteryDivider}`)] : [])));
@@ -418,16 +418,13 @@ async function espSendWiring(motors, servos, msg) {
   if(custom && !INST.customFirmware) { instMsg(msg,'Custom C drivers require rebuilt firmware. Flash your custom .bin files first, then send these settings.','bad');return; }
   const lines=hardwareSettings(plan);
   // (the board's answer, or why it can't; not its boot log, which a port opening restarts it into: "I (91) boot: 3 prog unknown …")
-  const answer = s => !INST_BOOT_LINE.test(s) && !INST_VERSION_LINE.test(s) && /^set |can't|expected|not a list|at most|unknown|GPIO|reserved|invalid|I2C|compass|sensor|servo_|esc_|firmware|no memory|tof=/.test(s);
+  const answer = s => !INST_BOOT_LINE.test(s) && !INST_VERSION_LINE.test(s) && /^set |can't|expected|not a list|at most|unknown|GPIO|reserved|invalid|I2C|compass|sensor|servo_|esc_|firmware|no memory|tof=|^drives?\b|^enc|^can:|\bbus\b|outputs/.test(s);
   for (const [i, l] of lines.entries()) {
     let r = await espSend(dfFrame(LK.SETTING, l), answer, 2000, msg, 'Sending ' + l);
     if (r === null && i === 0 && !/Couldn|Not conn/.test(msg.textContent)) r = await espSend(dfFrame(LK.SETTING, l), answer, 3000, msg, 'Sending ' + l + ' (again: it may still have been starting)');   // (just flashed or connected: it restarts)
     if (r === null) { if (!/Couldn|Not conn/.test(msg.textContent)) instMsg(msg, 'No answer from the board.', 'bad'); return; }
-    if (l === 'tof=-1' && r === 'unknown setting tof') {
-      if (!plan.sensors.tof) continue;
-      instMsg(msg, 'TOF250 needs updated flight firmware. Flash it before sending the wiring settings.', 'bad'); return;
-    }
-    if (!/^set /.test(r)) { instMsg(msg, 'The board refused ' + l + ': ' + r, 'bad'); return; }
+    const no = wiringRefusal(lines, r);
+    if (no) { instMsg(msg, no.needs ? no.needs + '. Flash it before sending the wiring settings.' : 'The board refused ' + l + ': ' + r, 'bad'); return; }
   }
   const sv = await espSend(dfFrame(LK.SETTING, 'save'), s => /saved|couldn't save/.test(s), 2000, msg, 'Saving');
   if (!sv || !/saved/.test(sv)) { instMsg(msg, 'It didn\'t save: ' + (sv || 'no answer'), 'bad'); return; }

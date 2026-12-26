@@ -190,8 +190,8 @@ function runtimeChannels(coreB) {
   const C = computers(), bus = hardwareBus(C, coreB), period = 1e6 / (bus.escHz || 400), out = [];
   for (const c of actuators()) {
     if (wiredTo(c) !== coreB) continue;
-    const brushed = C.wiring?.parts?.[c.id]?.driver === 'brushed';
-    if (brushed) { const mx = (C.wiring.parts[c.id].maxDuty ?? 100) / 100; out.push({ c, kind: 'brushed', safe: 0, lo: 0, hi: mx }); }
+    const brushed = propDriver(C, c) === 'brushed';
+    if (brushed) { const mx = (C.wiring?.parts?.[c.id]?.maxDuty ?? 100) / 100; out.push({ c, kind: 'brushed', safe: 0, lo: 0, hi: mx }); }
     else out.push({ c, kind: 'esc', safe: bus.escStop > 0 ? bus.escStop : bus.escMin, lo: 500, hi: Math.min(2500, period - 20), min: bus.escMin, max: bus.escMax });
   }
   const drives = [];

@@ -1,11 +1,12 @@
 /*
- * LiftLab's flight controller firmware for the ESP32: the runtime (docs/fc-runtime.md). It reads the sensors, runs the
- * program's tick (fc/rt_core.c, the same C the simulator runs) and sends its outputs as raw pulses; it knows nothing
- * about flying. Arming, control, everything else is the program's, sent from the FC IDE through the Pi.
+ * LiftLab's controller firmware for the ESP32: the runtime (docs/fc-runtime.md). It reads the sensors, runs the program's
+ * tick (fc/rt_core.c, the same C the simulator runs) and gives its outputs to the motors as they are; it knows nothing
+ * about flying or walking. Arming, control, everything else is the program's, sent from the FC IDE through the Pi.
  *
  * Core 1: rt_task, woken by the sensor task with each IMU sample (the loop's rate, rate=): s from the newest readings,
  *   rt_step, the outputs (hw_outputs_raw), the telemetry box.
  * Core 0: the sensor task (the IMU at the loop's rate, the barometer, the compass, the rangefinder and the power monitor),
+ *   the motors' task if any is on a bus (mot_core.h: each one's driver in its turn, right after the program's outputs),
  *   and the link task: programs (RN_LINK_PROGRAM: rt_load), the IDE's knobs and commands (RN_LINK_RT_IN, RN_LINK_RT_CTL),
  *   the camera's flow from the Pi (RN_LINK_RT_FLOW), settings and status; out: RT_TEL, RT_LOG, RT_TRACE and the events.
  *   The Pi is on the USB port's UART (921600 baud by default: baud=), or on pins of its own (link_uart=TX,RX, a second
@@ -14,8 +15,9 @@
  *
  * Safety as the firmware sees it:
  *   - from power-on every output is at its safe value: an ESC at its stop pulse (esc_us's third value, else its
- *     minimum), a MOSFET at zero duty, a servo centred; a fresh board drives no pin at all until the wiring (motors=,
- *     servos=) is set, saved and rebooted;
+ *     minimum), a MOSFET at zero duty, a joint's motor as its stop says (its zero, held, or let go: servo_stop=,
+ *     drive_stop=); a fresh board drives no pin at all until the wiring (motors=, servos=, drives=) is set, saved and
+ *     rebooted;
  *   - the runtime starts panicked (outputs at their safe values) until the IDE clears it; it panics again when the
  *     IDE's knobs stop coming (rt_hb=, 0.5 s by default), when the program asks, fails or runs too long (rt_core.h).
  * Take the props off for anything but flying.
@@ -53,6 +55,7 @@
 #include "rn_link.h"
 #include "rt_core.h"
 #include "drv_core.h"
+#include "mot_core.h"
 #include "hw.h"
 #include "esp_board.h"
 #include "accel_readout.h"
@@ -80,23 +83,24 @@ static int link2;          /* the Pi on its own UART (link_uart=): LB_LINK_UART 
 
 static hw_config HW, HW_next;            /* the wiring in use, and as it will be after a reboot */
 static hw_sensors SENS;
-static TaskHandle_t rt_h, sensor_h, link_h;
+static TaskHandle_t rt_h, sensor_h, link_h, mot_h;
 static rt_core *RT;
 static void keep_later(const uint8_t *img, uint32_t len, uint32_t id); static void keep_forget(void);   /* (the kept program: below) */
 
 /* ── events: from either core to the link task ── */
 #define NEV 16
-static char ev_text[NEV][80]; static volatile uint32_t ev_w, ev_r;
+#define EV_TEXT 112
+static char ev_text[NEV][EV_TEXT]; static volatile uint32_t ev_w, ev_r;
 static portMUX_TYPE ev_mux = portMUX_INITIALIZER_UNLOCKED;
 static void post(const char *s) {
   portENTER_CRITICAL(&ev_mux);
-  uint32_t i = ev_w % NEV; size_t n = strlen(s); if (n > 79) n = 79; memcpy(ev_text[i], s, n); ev_text[i][n] = 0; ev_w++;
+  uint32_t i = ev_w % NEV; size_t n = strlen(s); if (n > EV_TEXT - 1) n = EV_TEXT - 1; memcpy(ev_text[i], s, n); ev_text[i][n] = 0; ev_w++;
   portEXIT_CRITICAL(&ev_mux);
 }
 static int take_event(char *out) {   /* the oldest event, copied under the lock; 0 if none */
   int got = 0; portENTER_CRITICAL(&ev_mux);
   if (ev_w - ev_r > NEV) ev_r = ev_w - NEV;                  /* overrun: skip what was overwritten */
-  if (ev_r != ev_w) { memcpy(out, ev_text[ev_r % NEV], 80); ev_r++; got = 1; }
+  if (ev_r != ev_w) { memcpy(out, ev_text[ev_r % NEV], EV_TEXT); ev_r++; got = 1; }
   portEXIT_CRITICAL(&ev_mux); return got;
 }
 
@@ -130,7 +134,7 @@ static void acc_one_g(float acc[3], char *t, int n) {
   snprintf(t, n, "accelerometer: %.3f g lying still; gain now %.3f, so it reads 1 g", (double)(a / g0), (double)hw_acc_gain());
 }
 /* The gyro's offset: averaged over a second while the drone stands still (skipped if it's moving, or turning steadily:
- * gyro_zero.h). 1 if measured. (post takes 79 bytes.) */
+ * gyro_zero.h). 1 if measured. */
 static int gyro_offset(void) {
   for (int tries = 0; tries < 5; tries++) {
     double s[3] = { 0 }, s2[3] = { 0 }, sa[3] = { 0 }; int n = 0; hw_imu m;
@@ -161,79 +165,98 @@ static void gyro_offset_saved(void) {
   hw_gyro_calibrate(HW.gyro_bias); post("gyro offset: the calibrated one (gyro_bias=)");
 }
 static volatile int imu_recoveries;   /* times the IMU came back (the status line says) */
-/* Light sleep (nap, in the link task): the other two tasks stop where nothing is half done, and go on after it. */
-static volatile int nap_on, nap_sensor, nap_rt;
+/* Light sleep (nap, in the link task): the other tasks stop where nothing is half done, and go on after it. */
+static volatile int nap_on, nap_sensor, nap_rt, nap_mot;
 static volatile int pm_gap;      /* the power monitor's next set comes after a sleep: its charge counts over the gap */
-/* ── the drivers in code (drv_core.h): they come with the program and run here, in the sensor task, in memory of their
- * own. The link task loads a program's drivers into the set the sensor task isn't running (drv_prepare, then drv_publish once the program loaded), and the sensor
- * task takes it at its next sample. The same drivers again: they run on as they are. */
-static drv_set DRV[2]; static uint8_t *drv_img[2]; static float *drv_mem[2];
-static volatile int drv_cur = -1;              /* the set the sensor task runs (−1: none) */
-static volatile int drv_next = -2;             /* a set waiting for it, −1 none at all, −2 nothing new */
-static float drv_dev[RT_DEV_MAX]; static int drv_dev_n;   /* the devices' readings, s.dev's floats (imu_mux) */
+/* ── drivers in code: they come with the program, and run in a task of their own ──
+ * The sensors' (drv_core.h) in the sensor task, the motors' on a bus (mot_core.h) in the motors'. The link task loads a
+ * program's drivers beside those that run (…_prepare: ready). They change with the program, not before it: when it takes
+ * over, its loop offers them (sets_decided: next), and their task takes them between two turns (sets_take, sets_taken);
+ * the ones before are freed (sets_tidy). The same drivers again: they run on as they are. Each set is one piece of
+ * internal memory, there only while a program has such drivers. ready is the link task's to set, the loop's to clear. */
+typedef struct { void *set[2]; volatile int cur, next, ready; } two_sets;
+#define SETS_SAME -2             /* next: nothing new; ready: the program comes with the ones that run */
+#define SETS_NOTHING -3          /* ready: nothing loaded */
+#define TWO_SETS { { NULL, NULL }, -1, SETS_SAME, SETS_NOTHING }   /* cur: the one that runs, next: offered, ready: loaded (−1: no drivers) */
+static void *sets_now(const two_sets *T) { const int c = T->cur; return c >= 0 ? T->set[c] : NULL; }
+/* The slot for the next set: the task has taken the last one offered. −1 if it hasn't. */
+static int sets_slot(two_sets *T) {
+  for (int w = 0; T->next != SETS_SAME && w < 50; w++) vTaskDelay(pdMS_TO_TICKS(2));
+  if (T->next != SETS_SAME) return -1;
+  const int s = T->cur == 0 ? 1 : 0; free(T->set[s]); T->set[s] = NULL; return s;
+}
+/* (the loop) the program they came with took over, or was refused */
+static void sets_decided(two_sets *T, int over) { if (over && T->ready >= -1) { __sync_synchronize(); T->next = T->ready; } __sync_synchronize(); T->ready = SETS_NOTHING; }
+static int sets_take(two_sets *T) {   /* (its task) 1: another set, or none, from now on: once what they said is wiped, sets_taken */
+  const int nx = T->next; if (nx == SETS_SAME) return 0;
+  __sync_synchronize(); T->cur = nx; return 1;
+}
+static void sets_taken(two_sets *T) { __sync_synchronize(); T->next = SETS_SAME; }
+static void sets_tidy(two_sets *T) {
+  if (T->ready != SETS_NOTHING) return;
+  __sync_synchronize(); if (T->next != SETS_SAME) return;
+  __sync_synchronize(); for (int s = 0; s < 2; s++) if (s != T->cur && T->set[s]) { free(T->set[s]); T->set[s] = NULL; }
+}
+
+static two_sets DRV = TWO_SETS;
+static float drv_dev[RT_DEV_MAX]; static int drv_dev_n;   /* the devices' readings, s.dev's first floats (imu_mux) */
 static int drv_none_said;
 static const char *const DRV_ROLE[] = { "", "IMU", "barometer", "compass", "device" };
-static int drv_ready = -3;   /* (the link task) loaded, waiting for its program: a set, −1 none, −2 the same as now, −3 nothing */
-/* A program's drivers (n bytes; 0: none), loaded before the program is: drv_publish once it is. 0, or −1 and why. */
+/* A program's sensor drivers (n bytes; 0: none), loaded before the program is. 0, or −1 and why. */
 static int drv_prepare(const uint8_t *p, uint32_t n, char *why, int whyn) {
-  drv_ready = -3;
-  for (int w = 0; drv_next != -2 && w < 50; w++) vTaskDelay(pdMS_TO_TICKS(2));
-  if (drv_next != -2) { snprintf(why, whyn, "drivers: the sensor task hasn't taken the last ones"); return -1; }
-  const int cur = drv_cur;
-  if (!n) { drv_ready = cur >= 0 ? -1 : -2; return 0; }
+  const int s = sets_slot(&DRV); const drv_set *D = sets_now(&DRV);
+  if (s < 0) { snprintf(why, whyn, "drivers: the sensor task hasn't taken the last ones"); return -1; }
+  if (!n) { DRV.ready = D ? -1 : SETS_SAME; return 0; }
   const uint32_t id = rt_image_id(p, n);
-  if (cur >= 0 && DRV[cur].id == id) { drv_ready = -2; return 0; }
+  if (D && D->id == id) { DRV.ready = SETS_SAME; return 0; }
   uint32_t asz; if (n < 12) { snprintf(why, whyn, "drivers: not an image"); return -1; }
   memcpy(&asz, p + 8, 4);
   if (n > DRV_IMG_MAX || asz > DRV_ARENA_MAX) { snprintf(why, whyn, "drivers: %lu bytes, %lu numbers of memory: more than the %d and %d they may have", (unsigned long)n, (unsigned long)asz, DRV_IMG_MAX, DRV_ARENA_MAX); return -1; }
-  const int s = cur == 0 ? 1 : 0;
-  free(drv_img[s]); free(drv_mem[s]); drv_img[s] = NULL; drv_mem[s] = NULL;
-  drv_img[s] = heap_caps_malloc((n + 3) & ~3u, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);   /* (read by bytes too: its checksum) */
-  drv_mem[s] = heap_caps_malloc((asz ? asz : 1) * 4, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (!drv_img[s] || !drv_mem[s]) { free(drv_img[s]); free(drv_mem[s]); drv_img[s] = NULL; drv_mem[s] = NULL; snprintf(why, whyn, "drivers: no memory for them"); return -1; }
-  memcpy(drv_img[s], p, n);
-  if (drv_load(&DRV[s], drv_img[s], n, drv_mem[s], asz, why, whyn)) { free(drv_img[s]); free(drv_mem[s]); drv_img[s] = NULL; drv_mem[s] = NULL; return -1; }
-  DRV[s].id = id; drv_ready = s;
+  /* (memory that is read by bytes too, for the image's checksum: never the kind that only takes whole words) */
+  const uint32_t at = (sizeof(drv_set) + 7) & ~7u; uint8_t *m = heap_caps_malloc(at + 4 * asz + ((n + 3) & ~3u), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!m) { snprintf(why, whyn, "drivers: no memory for them"); return -1; }
+  drv_set *N = (drv_set *)m; uint8_t *img = m + at + 4 * asz; memcpy(img, p, n);
+  if (drv_load(N, img, n, (float *)(m + at), asz, why, whyn)) { free(m); return -1; }
+  N->id = id; DRV.set[s] = N; DRV.ready = s;
   return 0;
 }
-static void drv_publish(void) { if (drv_ready >= -1) { __sync_synchronize(); drv_next = drv_ready; } drv_ready = -3; }
-/* (the sensor task) a staged set: from now on */
+/* (the sensor task) a set offered: from now on */
 static void drv_take(void) {
-  const int nx = drv_next; if (nx == -2) return;
-  __sync_synchronize();
-  drv_cur = nx; drv_next = -2; drv_none_said = 0;
-  portENTER_CRITICAL(&imu_mux); memset(drv_dev, 0, sizeof drv_dev); drv_dev_n = nx >= 0 ? DRV[nx].dev_floats : 0; portEXIT_CRITICAL(&imu_mux);
+  if (!sets_take(&DRV)) return;
+  const drv_set *D = sets_now(&DRV); drv_none_said = 0;
+  portENTER_CRITICAL(&imu_mux); memset(drv_dev, 0, sizeof drv_dev); drv_dev_n = D ? D->dev_floats : 0; portEXIT_CRITICAL(&imu_mux);
+  sets_taken(&DRV);
   char t[96];
-  if (nx < 0) post("drivers in code: none now");
-  else { snprintf(t, sizeof t, "drivers in code: %d, %lu bytes (with the program)", DRV[nx].n, (unsigned long)DRV[nx].len); post(t); }
+  if (!D) post("drivers in code: none now");
+  else { snprintf(t, sizeof t, "drivers in code: %d, %lu bytes (with the program)", D->n, (unsigned long)D->len); post(t); }
 }
 static void drv_said(int role, const char *why) { char t[120]; snprintf(t, sizeof t, "the %s's driver in code failed: %s (it starts again)", DRV_ROLE[role], why); post(t); }
 /* hw.c's driver=4: the role's driver, when it's due (hw.h hw_drivers) */
 static int drv_read(int role, float *out, int n) {
-  const int c = drv_cur, i = c >= 0 ? drv_find(&DRV[c], role, 0) : -1;
+  drv_set *D = sets_now(&DRV); const int i = D ? drv_find(D, role, 0) : -1;
   if (i < 0) {
     if (!drv_none_said) { drv_none_said = 1; char t[120]; snprintf(t, sizeof t, "the %s's driver is in code: it comes with the flight program (send one)", DRV_ROLE[role]); post(t); }
     return -2;
   }
   const int64_t now = esp_timer_get_time();
-  if (!drv_due(&DRV[c], i, now)) return 0;
+  if (!drv_due(D, i, now)) return 0;
   float o[DRV_OUT_MAX]; const char *why;
-  const int r = drv_run(&DRV[c], i, now, hw_dev_xfer, NULL, o, &why);
+  const int r = drv_run(D, i, now, hw_dev_xfer, NULL, o, &why);
   if (why) drv_said(role, why);
-  if (r == 1) memcpy(out, o, (size_t)(n < DRV[c].f[i].size ? n : DRV[c].f[i].size) * sizeof(float));
+  if (r == 1) memcpy(out, o, (size_t)(n < D->f[i].size ? n : D->f[i].size) * sizeof(float));
   return r;
 }
-static void drv_restart_role(int role) { const int c = drv_cur, i = c >= 0 ? drv_find(&DRV[c], role, 0) : -1; if (i >= 0) drv_restart(&DRV[c], i); }
+static void drv_restart_role(int role) { drv_set *D = sets_now(&DRV); const int i = D ? drv_find(D, role, 0) : -1; if (i >= 0) drv_restart(D, i); }
 /* (the sensor task, each sample) the devices' drivers that are due: their readings for s.dev */
 static void drv_devices(void) {
-  const int c = drv_cur; if (c < 0 || !DRV[c].dev_floats) return;
+  drv_set *D = sets_now(&DRV); if (!D || !D->dev_floats) return;
   const int64_t now = esp_timer_get_time(); int at = 0;
   for (int k = 0; k < DRV_N; k++) {
-    const int i = drv_find(&DRV[c], DRV_DEV, k); if (i < 0) break;
-    const int sz = DRV[c].f[i].size;
-    if (drv_due(&DRV[c], i, now)) {
+    const int i = drv_find(D, DRV_DEV, k); if (i < 0) break;
+    const int sz = D->f[i].size;
+    if (drv_due(D, i, now)) {
       float o[DRV_OUT_MAX]; const char *why;
-      drv_run(&DRV[c], i, now, hw_dev_xfer, NULL, o, &why);
+      drv_run(D, i, now, hw_dev_xfer, NULL, o, &why);
       if (why) drv_said(DRV_DEV, why);
       if (at + sz <= RT_DEV_MAX) { portENTER_CRITICAL(&imu_mux); memcpy(drv_dev + at, o, (size_t)sz * sizeof(float)); portEXIT_CRITICAL(&imu_mux); }
     }
@@ -305,6 +328,53 @@ static void sensor_task(void *arg) {
   }
 }
 
+/* ── the motors on a bus (mot_core.h) ──
+ * Each has its driver's turn as often as its type asks, right after the program's outputs (rt_task wakes this one): it
+ * tells the motor what the program asks of it now (hw_outputs_drive) and hears what the motor says of itself. */
+static two_sets MOT = TWO_SETS;
+static float mot_dev[RT_DEV_MAX]; static int mot_dev_n;   /* what they say, s.dev's last floats (mot_mux) */
+static portMUX_TYPE mot_mux = portMUX_INITIALIZER_UNLOCKED;
+static int mot_wired(void) { int n = 0; for (int i = 0; i < HW_MAX_DRIVES; i++) n += HW.drive_kind[i] == HW_DRIVE_SERIAL || HW.drive_kind[i] == HW_DRIVE_CAN; return n; }
+/* A program's motor drivers (n bytes; 0: none), loaded before the program is. 0, or −1 and why. */
+static int mot_prepare(const uint8_t *p, uint32_t n, char *why, int whyn) {
+  const int s = sets_slot(&MOT); const mot_set *M = sets_now(&MOT);
+  if (s < 0) { snprintf(why, whyn, "motors: their task hasn't taken the last drivers"); return -1; }
+  if (!n) { MOT.ready = M ? -1 : SETS_SAME; return 0; }
+  const uint32_t id = rt_image_id(p, n), need = mot_bytes(p, n, why, whyn); if (!need) return -1;
+  if (M && M->id == id) { MOT.ready = SETS_SAME; return 0; }
+  void *m = heap_caps_malloc(need, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!m) { snprintf(why, whyn, "motors: no memory for their drivers"); return -1; }
+  mot_set *N = mot_load(m, need, p, n, why, whyn); if (!N) { free(m); return -1; }
+  for (int i = 0; i < N->n; i++) if (N->m[i].drive >= HW_MAX_DRIVES || HW.drive_kind[N->m[i].drive] != N->m[i].bus) {
+    snprintf(why, whyn, "motors: %s isn't wired like this here (send the wiring first)", N->m[i].name); free(m); return -1;
+  }
+  N->id = id; N->serial = hw_bus_serial; N->can = hw_bus_can; MOT.set[s] = N; MOT.ready = s;
+  return 0;
+}
+static void mot_task(void *arg) {
+  int at[MOT_N + 1]; int64_t rested = 0, looked = 0;
+  for (;;) {
+    if (nap_on) { nap_mot = 1; while (nap_on) ulTaskNotifyTake(pdTRUE, portMAX_DELAY); nap_mot = 0; }
+    if (sets_take(&MOT)) {
+      const mot_set *M = sets_now(&MOT); int k = 0;
+      for (int i = 0; M && i < M->n; i++) { at[i] = k; k += mot_size(M, i); }
+      if (k > RT_DEV_MAX) k = 0;                                    /* (no program reads more: none is given) */
+      portENTER_CRITICAL(&mot_mux); memset(mot_dev, 0, sizeof mot_dev); mot_dev_n = k; portEXIT_CRITICAL(&mot_mux);
+      sets_taken(&MOT);
+      char t[80]; if (M) { snprintf(t, sizeof t, "motors on a bus: %d, their drivers %lu bytes (with the program)", M->n, (unsigned long)M->len); post(t); } else post("motors on a bus: no drivers now");
+    }
+    mot_set *M = sets_now(&MOT); int64_t now = esp_timer_get_time(), wait = 50000; const int i = M ? mot_next(M, now, &wait) : -1;
+    if (i < 0) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait / 1000 < 50 ? wait / 1000 : 50) + 1); rested = esp_timer_get_time(); continue; }
+    if (now - rested > 20000) { vTaskDelay(1); now = rested = esp_timer_get_time(); }   /* (buses with no pause: the link's task, below this one, gets its time) */
+    float out[MOT_OUT_MAX]; const char *why;
+    hw_bus_fresh(M->m[i].bus);
+    mot_run(M, i, now, hw_outputs_drive(M->m[i].drive), out, &why);
+    if (mot_dev_n) { portENTER_CRITICAL(&mot_mux); memcpy(mot_dev + at[i], out, (size_t)mot_size(M, i) * sizeof(float)); portEXIT_CRITICAL(&mot_mux); }
+    if (why) { char t[100]; snprintf(t, sizeof t, "%s's driver failed: %s (it starts again)", M->m[i].name, why); post(t); }
+    if (now - looked > 300000) { char t[80]; looked = now; if (mot_news(M, t, sizeof t)) post(t); }
+  }
+}
+
 /* ── the runtime's loop (core 1) ── */
 static volatile int64_t loop_us, loop_max; static volatile int loop_late;
 static portMUX_TYPE rt_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -325,6 +395,8 @@ static void rt_task(void *arg) {
   float range_stamp = 0;
   int have_flow = 0;
   float alt = 0; int have_alt = 0; int dev_mismatch = 0;
+  enc_state enc[HW_MAX_ENC]; for (int i = 0; i < HW_MAX_ENC; i++) enc[i] = (enc_state)ENC_START;
+  int64_t enc_us = last_us;
   for (;;) {
     /* The sensor task wakes us with a fresh sample. Held up, it doesn't hold us up: a step without one after 3 periods
      * (the most dt says, below). */
@@ -332,7 +404,7 @@ static void rt_task(void *arg) {
     if (nap_on) {                                    /* asleep: every line low; then the safe values again, at once */
       hw_outputs_hush(); nap_rt = 1;
       while (nap_on) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-      nap_rt = 0; hw_outputs_raw(RT->safe, RT->n_out); last_us = esp_timer_get_time(); continue;
+      nap_rt = 0; hw_outputs_raw(RT->out, RT->n_out); last_us = esp_timer_get_time(); continue;   /* (panicked: they are the safe ones) */
     }
     const int64_t t0 = esp_timer_get_time();
     hw_imu m; int64_t us, rng_us; uint32_t seq; int nb, ok; float a, rng;
@@ -349,11 +421,17 @@ static void rt_task(void *arg) {
     S.have_baro = have_alt; S.baro = alt; S.baro_new = nb;
     if (HW.tof_addr && rng_us && t0 - rng_us < 300000 && rng != 0) { S.have_range = 1; S.range = rng; }
     S.vbatt = vbatt;
-    { /* s.dev: the devices' drivers' readings, if the program reads what they give */
-      const int want = rt_dev_floats(RT); int dn;
-      portENTER_CRITICAL(&imu_mux); dn = drv_dev_n; if (dn && dn == want) { memcpy(S.dev, drv_dev, (size_t)dn * sizeof(float)); } portEXIT_CRITICAL(&imu_mux);
-      if (dn && dn == want) S.n_dev = dn;
-      else if (want && dn != dev_mismatch) { dev_mismatch = dn; if (dn) post("s.dev: the program's devices aren't the drivers' (send the program from the design again): they read null"); }
+    { /* s.dev: the devices' readings, the encoders' angle and speed, what the motors say; if they are what the program reads */
+      const int ne = hw_encoders(), want = rt_dev_floats(RT), moving = DRV.next != SETS_SAME || MOT.next != SETS_SAME; int k = 0;   /* (moving: its drivers are just being taken) */
+      const float ed = (float)(t0 - enc_us) * 1e-6f; enc_us = t0;
+      for (int i = 0; i < ne; i++) enc_track(&enc[i], hw_encoder_moved(i), ed);
+      portENTER_CRITICAL(&imu_mux); const int nd = drv_dev_n; if (nd <= RT_DEV_MAX) { memcpy(S.dev, drv_dev, (size_t)nd * sizeof(float)); k = nd; } portEXIT_CRITICAL(&imu_mux);
+      for (int i = 0; i < ne && k + 3 <= RT_DEV_MAX; i++) { const double per = 6.283185307179586 / HW.enc_counts[i]; S.dev[k++] = 1; S.dev[k++] = (float)((double)enc[i].count * per); S.dev[k++] = enc[i].v * (float)per; }
+      portENTER_CRITICAL(&mot_mux); const int nm = mot_dev_n; if (k + nm <= RT_DEV_MAX) memcpy(S.dev + k, mot_dev, (size_t)nm * sizeof(float)); portEXIT_CRITICAL(&mot_mux);
+      const int dn = nd + 3 * ne + nm;
+      if (dn && dn == want && !moving) S.n_dev = dn;
+      else if (want && !moving && dn != dev_mismatch) { dev_mismatch = dn; if (dn) post("s.dev reads null: the program's devices aren't those wired here (send it from the design again)"); }
+      S.dev_own = DRV.ready >= -1 || MOT.ready >= -1;            /* (a program beside it comes with drivers of its own) */
     }
     if (S.imu_ok) rt_flow_gyro(&rt_gyro_history, S.t, S.gyro);
     rt_flow_frame frame;
@@ -381,7 +459,9 @@ static void rt_task(void *arg) {
       for (int i = 0; i < n; i++) rt_ctl(RT, q[i][0], q[i][1]);
     }
     rt_step(RT, &S, dt);
-    if (hw_outputs_raw(RT->out, RT->n_out) && !rt_out_failed) { rt_out_failed = 1; post("the outputs stopped after an error (check the wiring; a reboot starts them again)"); }
+    if (RT->fate) { sets_decided(&DRV, RT->fate > 0); sets_decided(&MOT, RT->fate > 0); RT->fate = 0; }
+    const int sent = !hw_outputs_raw(RT->out, RT->n_out); if (mot_h) xTaskNotifyGive(mot_h);
+    if (!sent && !rt_out_failed) { rt_out_failed = 1; post("the outputs stopped after an error (check the wiring; a reboot starts them again)"); }
     if (RT->why_n != why_n) { why_n = RT->why_n; post(RT->why); }
     tel_k += tel_hz;
     if (tel_k >= HW.rate_hz) {
@@ -435,14 +515,20 @@ static void rt_status(void) {
            (unsigned long)RT->step, (long)RT->steps, (long long)loop_us, (long long)worst, loop_late, RT->n_out, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
   report(s);
   /* (the pages read this line: js/rt-program.js rtSizeFrom) */
-  snprintf(s, sizeof s, "runtime size: %lu words of steps, %lu numbers of memory, %lu-byte images; %d knobs; %s, PSRAM %u KB; drivers %d-byte images, %d numbers",
+  snprintf(s, sizeof s, "runtime size: %lu words of steps, %lu numbers of memory, %lu-byte images; %d knobs; %s, PSRAM %u KB; drivers %d-byte images, %d numbers; motors %d-byte images, %d numbers",
            (unsigned long)LIM.code, (unsigned long)LIM.arena, (unsigned long)LIM.img, RT_KNOB_MAX, CONFIG_IDF_TARGET,
-           (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024), DRV_IMG_MAX, DRV_ARENA_MAX);
+           (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024), DRV_IMG_MAX, DRV_ARENA_MAX, MOT_IMG_MAX, MOT_ARENA_MAX);
   report(s);
-  if (drv_cur >= 0) { const drv_set *D = &DRV[drv_cur]; snprintf(s, sizeof s, "drivers in code: %d, %lu bytes; %lu runs, %lu traps", D->n, (unsigned long)D->len, (unsigned long)D->runs, (unsigned long)D->traps); report(s); }
+  const drv_set *D = sets_now(&DRV); const mot_set *M = sets_now(&MOT);   /* (only this task frees them) */
+  if (D) { snprintf(s, sizeof s, "drivers in code: %d, %lu bytes; %lu runs, %lu traps", D->n, (unsigned long)D->len, (unsigned long)D->runs, (unsigned long)D->traps); report(s); }
+  if (M) {
+    uint32_t unheard, off; hw_bus_count(&unheard, &off);
+    snprintf(s, sizeof s, "motors on a bus: %d, %lu bytes; %lu turns, %lu unanswered, %lu traps; CAN: %lu frames nobody heard, %lu times off the bus", M->n, (unsigned long)M->len,
+             (unsigned long)M->turns, (unsigned long)M->unanswered, (unsigned long)M->traps, (unsigned long)unheard, (unsigned long)off); report(s);
+  }
   #define HWM(h) ((h) ? (int)uxTaskGetStackHighWaterMark(h) : -1)
-  snprintf(s, sizeof s, "stack never used (bytes): runtime %d of 6144, sensors %d of 6144, link %d of 6144; largest free block %u",
-           HWM(rt_h), HWM(sensor_h), HWM(link_h), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  snprintf(s, sizeof s, "stack never used (bytes): runtime %d of 6144, sensors %d of 6144, link %d of 6144, motors %d of 5120; largest free block %u",
+           HWM(rt_h), HWM(sensor_h), HWM(link_h), HWM(mot_h), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   report(s);
 }
 /* Average still IMU readings for n × 5 ms: the acceleration and the gyro as read, or as the chip gives them (uncal).
@@ -464,13 +550,18 @@ static int imu_average(int n, int uncal, double sa[3], double sg[3], double *va,
   return k2;
 }
 static int nap_asked;   /* (the link task, once the frame in hand is done) */
+static void ctl_later(int cmd, int arg) {   /* a command for the runtime, at its next step */
+  portENTER_CRITICAL(&rt_mux); if (rt_ctl_n < 8) { rt_ctl_q[rt_ctl_n][0] = cmd; rt_ctl_q[rt_ctl_n][1] = arg; rt_ctl_n++; } portEXIT_CRITICAL(&rt_mux);
+}
 static void setting(const char *line) {
   char s[800];
   if (!strcmp(line, "version")) { fw_version(s, sizeof s); report(s); return; }
   if (!strcmp(line, "show")) {
     hw_describe(&HW, s, sizeof s); report(s);
+    if (hw_joints(&HW)) { hw_describe_joints(&HW, s, sizeof s); report(s); }
     snprintf(s, sizeof s, "sensor profiles: imu=%d,%u baro=%d,%u mag=%d,%u", HW.imu_driver, HW.imu_addr, HW.baro_driver, HW.baro_addr, HW.mag_driver, HW.mag_addr); report(s);
-    if (memcmp(&HW, &HW_next, sizeof HW)) { strcpy(s, "after a reboot: "); hw_describe(&HW_next, s + 16, sizeof s - 16); report(s); }
+    if (memcmp(&HW, &HW_next, sizeof HW)) { strcpy(s, "after a reboot: "); hw_describe(&HW_next, s + 16, sizeof s - 16); report(s);
+      if (hw_joints(&HW) || hw_joints(&HW_next)) { hw_describe_joints(&HW_next, s + 16, sizeof s - 16); report(s); } }
     snprintf(s, sizeof s, "IMU: %s; barometer: %s; compass: %s; the runtime: %d outputs, rate %d Hz; accelerometer %s %.3f", SENS.imu ? SENS.imu_name : "none",
              SENS.baro ? SENS.baro_name : "none", SENS.mag ? SENS.mag_name : "none", RT->n_out, HW.rate_hz, hw_acc_calibrated() ? "calibrated (acc_bias, acc_scale), gain" : "gain", (double)hw_acc_gain());
     report(s);
@@ -506,7 +597,9 @@ static void setting(const char *line) {
   if (!strcmp(line, "sleep")) { nap_asked = 1; return; }
   if (!strcmp(line, "scan")) { if (!RT->panic) { report("scan holds the I2C bus: panic first"); return; } hw_i2c_scan(s, sizeof s); report(s); return; }
   if (!strcmp(line, "save")) { report(hw_save(&HW_next) ? "couldn't save the settings" : "saved; reboot to use them"); return; }
-  if (!strcmp(line, "reboot")) { report("rebooting"); vTaskDelay(pdMS_TO_TICKS(100)); hw_outputs_safe(); esp_restart(); }
+  if (!strcmp(line, "reboot")) {   /* (every motor stops first, those on a bus too: they would go on without the board) */
+    report("rebooting"); ctl_later(RT_CTL_PANIC, 0); vTaskDelay(pdMS_TO_TICKS(150)); hw_outputs_safe(); esp_restart();
+  }
   if (!strcmp(line, "forget")) { if (!RT->panic) { report("forget writes flash: panic first"); return; } keep_forget(); report("forgot the kept program: the next start has none"); return; }
   if (!strcmp(line, "defaults")) { hw_defaults(&HW_next); report("the defaults: no motors or servos wired; save and reboot to use them"); return; }
   if (hw_retired(line)) { snprintf(s, sizeof s, "set %s: not used any more (the flight firmware's: the runtime's program does what it did)", line); report(s); return; }
@@ -523,14 +616,19 @@ static uint32_t frame_limit(uint8_t type) {
   }
   return 0;
 }
+/* An upload: the program, then its sensors' drivers and its motors' (drv_core.h drv_split). The program's bytes. */
+static uint32_t upload_split(const uint8_t *p, uint32_t len, const uint8_t **dp, uint32_t *dn, const uint8_t **mp, uint32_t *mn) {
+  return drv_split(p, drv_split(p, len, MOT_MAGIC, mp, mn), DRV_MAGIC, dp, dn);
+}
 static void on_frame(int type, const uint8_t *p, uint32_t len, int usb) {
   if (type == RN_LINK_PROGRAM) {
     if (usb) { say("programs come by the Pi's UART (link_uart), not the USB port"); return; }
-    const uint8_t *dp; uint32_t dn; const uint32_t pn = drv_split(p, len, DRV_MAGIC, &dp, &dn);   /* (the program, then its drivers) */
+    if (RT->pending || RT->cand >= 0 || DRV.ready != SETS_NOTHING || MOT.ready != SETS_NOTHING) { say("busy: the last program is still starting"); return; }
+    const uint8_t *dp, *mp; uint32_t dn, mn; const uint32_t pn = upload_split(p, len, &dp, &dn, &mp, &mn);
     char why[128], dwhy[128] = "";
-    if (drv_prepare(dp, dn, dwhy, sizeof dwhy)) { snprintf(why, sizeof why, "rejected: %s", dwhy); say(why); return; }
-    if (!rt_load(RT, p, pn, why, sizeof why)) { drv_publish(); keep_later(p, len, rt_image_id(p, pn)); }
-    else drv_ready = -3;
+    int bad = drv_prepare(dp, dn, dwhy, sizeof dwhy) || mot_prepare(mp, mn, dwhy, sizeof dwhy);
+    if (bad) snprintf(why, sizeof why, "rejected: %s", dwhy); else bad = rt_load(RT, p, pn, why, sizeof why);
+    if (bad) DRV.ready = MOT.ready = SETS_NOTHING; else keep_later(p, len, rt_image_id(p, pn));
     say(why);
   } else if (type == RN_LINK_STATUS) rt_status();
   else if (type == RN_LINK_SETTING) { char line[128]; uint32_t k = len < sizeof line - 1 ? len : sizeof line - 1; memcpy(line, p, k); line[k] = 0; setting(line); }
@@ -540,8 +638,7 @@ static void on_frame(int type, const uint8_t *p, uint32_t len, int usb) {
   } else if (!usb && type == RN_LINK_RT_FLOW && len == sizeof(rt_flow_frame)) {
     portENTER_CRITICAL(&rt_mux); memcpy(&rt_flow_box, p, len); rt_flow_seq++; portEXIT_CRITICAL(&rt_mux);
   } else if (type == RN_LINK_RT_CTL && len >= 4) {
-    uint32_t c[2] = { 0, 0 }; memcpy(c, p, len >= 8 ? 8 : 4);
-    portENTER_CRITICAL(&rt_mux); if (rt_ctl_n < 8) { rt_ctl_q[rt_ctl_n][0] = (int)c[0]; rt_ctl_q[rt_ctl_n][1] = (int)c[1]; rt_ctl_n++; } portEXIT_CRITICAL(&rt_mux);
+    uint32_t c[2] = { 0, 0 }; memcpy(c, p, len >= 8 ? 8 : 4); ctl_later((int)c[0], (int)c[1]);
   } else if (type < 0) say("dropped a damaged or oversized frame");
 }
 /* ── the program kept for the next start (the "prog" partition, partitions.csv) ──
@@ -551,6 +648,7 @@ static void on_frame(int type, const uint8_t *p, uint32_t len, int usb) {
 #define KEEP_MAGIC 0x504b4644u   /* "DFKP" */
 static const esp_partition_t *keep_part(void) { return esp_partition_find_first((esp_partition_type_t)0x40, (esp_partition_subtype_t)0x00, "prog"); }
 static uint8_t *keep_buf; static uint32_t keep_len, keep_id;   /* a loaded program waiting to be written (link task) */
+static uint32_t kept_all;   /* what the flash has, its drivers too: the same program can come with others */
 static void keep_later(const uint8_t *img, uint32_t len, uint32_t id) {   /* (img: the program and its drivers; id: the program's) */
   free(keep_buf); keep_buf = cold_alloc(len); keep_len = len; keep_id = id;
   if (keep_buf) memcpy(keep_buf, img, len); else say("no memory to keep the program for the next start");
@@ -567,16 +665,16 @@ static void keep_poll(void) {
   if (!keep_buf || RT->pending || RT->cand >= 0) return;
   if (RT->prog_id != keep_id) { free(keep_buf); keep_buf = 0; return; }   /* (it didn't take over) */
   if (!RT->panic) return;
-  if (RT->kept_id != keep_id) {
+  if (RT->kept_id != keep_id || kept_all != rt_image_id(keep_buf, keep_len)) {
     if (keep_write(keep_buf, keep_len, keep_id)) say(keep_part() ? "couldn't keep the program in flash" : "can't keep the program: install the firmware again (its flash layout changed)");
-    else RT->kept_id = keep_id;
+    else { RT->kept_id = keep_id; kept_all = rt_image_id(keep_buf, keep_len); }
   }
   free(keep_buf); keep_buf = 0;
 }
 static void keep_forget(void) {
   const esp_partition_t *p = keep_part(); free(keep_buf); keep_buf = 0;
   if (p) esp_partition_erase_range(p, 0, 4096);
-  RT->kept_id = 0;
+  RT->kept_id = kept_all = 0;
 }
 /* at power-on, before the tasks: the kept program into a slot (its words come once the link runs) */
 static void keep_load(void) {
@@ -585,14 +683,17 @@ static void keep_load(void) {
   if (esp_partition_read(p, 0, h, sizeof h) != ESP_OK || h[0] != KEEP_MAGIC) { printf("no kept program\n"); return; }
   char why[128];
   if (h[1] > LIM.img) { printf("the kept program (%lu bytes) is bigger than this board takes now (%lu): not loaded\n", (unsigned long)h[1], (unsigned long)LIM.img); return; }
-  const uint8_t *dp; uint32_t dn, pn = 0;
-  if (esp_partition_read(p, 12, img_buf, h[1]) != ESP_OK || rt_image_id(img_buf, pn = drv_split(img_buf, h[1], DRV_MAGIC, &dp, &dn)) != h[2]) {
+  const uint8_t *dp, *mp; uint32_t dn, mn, pn = 0;
+  if (esp_partition_read(p, 12, img_buf, h[1]) != ESP_OK || rt_image_id(img_buf, pn = upload_split(img_buf, h[1], &dp, &dn, &mp, &mn)) != h[2]) {
     /* (kept by a firmware from before the drivers: its id was the whole image's) */
     if (rt_image_id(img_buf, h[1]) != h[2]) { printf("the kept program is damaged: not loaded\n"); return; }
-    pn = h[1]; dn = 0;
+    pn = h[1]; dn = mn = 0;
   }
   if (rt_load(RT, img_buf, pn, why, sizeof why)) { printf("the kept program %s\n", why); post("the kept program no longer loads (a firmware update?): send it again"); return; }
-  if (dn) { char dw[128]; if (drv_prepare(dp, dn, dw, sizeof dw)) printf("its %s\n", dw); else { drv_publish(); printf("its drivers in code: loaded (%lu bytes)\n", (unsigned long)dn); } }
+  char dw[128];
+  if (drv_prepare(dp, dn, dw, sizeof dw)) printf("its %s\n", dw); else if (dn) printf("its drivers in code: loaded (%lu bytes)\n", (unsigned long)dn);
+  if (mot_prepare(mp, mn, dw, sizeof dw)) { printf("its %s\n", dw); post(dw); } else if (mn) printf("its motors' drivers: loaded (%lu bytes)\n", (unsigned long)mn);
+  kept_all = rt_image_id(img_buf, h[1]);
   RT->kept_id = h[2];
   printf("the kept program: loaded (%lu bytes), panicked until the IDE clears it\n", (unsigned long)h[1]);
 }
@@ -604,10 +705,10 @@ static void keep_load(void) {
  * Pi sends zeros until it hears the telemetry again, and only then what it has to say. The USB port's UART wakes it too.
  * Every NAP_LOOK_US it also looks up for NAP_LISTEN_MS by itself, should a wake by the pin ever be missed.
  *   The outputs: every line low while it sleeps (hw_outputs_hush), the safe values again as it wakes. An ESC that arms
- * on its stop pulse arms again then. The runtime is panicked before and after. */
+ * on its stop pulse arms again then. A motor on a bus stays as it was told last. The runtime is panicked before and after. */
 #define NAP_LOOK_US 2000000
 #define NAP_LISTEN_MS 8
-static void nap_resume(void) { nap_on = 0; if (sensor_h) xTaskNotifyGive(sensor_h); if (rt_h) xTaskNotifyGive(rt_h); }
+static void nap_resume(void) { nap_on = 0; if (sensor_h) xTaskNotifyGive(sensor_h); if (rt_h) xTaskNotifyGive(rt_h); if (mot_h) xTaskNotifyGive(mot_h); }
 static void nap(uart_port_t main_uart) {
   const int rx[2] = { link2 ? HW.link_rx : U0RXD_GPIO_NUM, link2 ? U0RXD_GPIO_NUM : -1 };
   const char *why = NULL;
@@ -619,8 +720,8 @@ static void nap(uart_port_t main_uart) {
   else if (!gpio_get_level(rx[0])) why = "the line from the Pi is low";
   if (!why) {
     nap_on = 1;
-    for (int k = 0; k < 500 && !((nap_sensor || !sensor_h) && (nap_rt || !rt_h)); k++) vTaskDelay(1);
-    if ((sensor_h && !nap_sensor) || (rt_h && !nap_rt)) why = "the sensors are busy";
+    for (int k = 0; k < 500 && !((nap_sensor || !sensor_h) && (nap_rt || !rt_h) && (nap_mot || !mot_h)); k++) vTaskDelay(1);
+    if ((sensor_h && !nap_sensor) || (rt_h && !nap_rt) || (mot_h && !nap_mot)) why = "the sensors are busy";
     else if (!RT->panic) why = "its program runs";
   }
   char s[120];
@@ -655,7 +756,7 @@ static void link_task(void *arg) {
   static uint8_t rx[256], rx3[128], logs[1024];
   int64_t last_rx = 0, last_rx3 = 0, next_b = 0;
   for (;;) {
-    { char ev[80]; while (take_event(ev)) say(ev); }
+    { char ev[EV_TEXT]; while (take_event(ev)) say(ev); }
     const int n = uart_read_bytes(MAIN, rx, sizeof rx, pdMS_TO_TICKS(2));
     int64_t now = esp_timer_get_time();
     if (n > 0) last_rx = now;
@@ -687,7 +788,7 @@ static void link_task(void *arg) {
     if (lb) rt_send(RN_LINK_RT_LOG, logs, lb);
     const uint8_t *tp; const uint32_t tb = rt_trace_take(RT, &tp);
     if (tb) { rt_send(RN_LINK_RT_TRACE, tp, tb); rt_trace_done(RT); }
-    keep_poll();
+    keep_poll(); sets_tidy(&DRV); sets_tidy(&MOT);
     if (nap_asked) {
       nap_asked = 0; rt_tel_n = 0; nap(MAIN);
       rn_link_reset(&L); if (l3buf) rn_link_reset(&L3); last_rx = last_rx3 = esp_timer_get_time(); next_b = 0;
@@ -730,6 +831,7 @@ void app_main(void) {
   int oe = hw_outputs_init(&HW, log, sizeof log);
   { char v[80]; fw_version(v, sizeof v); printf("\n\nLiftLab flight controller: the runtime\n%s\n%s\n", v, log); }
   if (oe) printf("OUTPUTS DIDN'T START: motors stay off\n");
+  if (hw_joints(&HW)) { if (hw_drives_init(&HW, log, sizeof log)) post(log); printf("%s\n", log); }
   if (!hw_outputs_wired(&HW)) printf("no motors or servos wired: no pin is driven until the wiring is sent (this chip's usual motor pins: motors=" LB_STR(LB_MOTOR_PINS) ")\n");
 
   hw_drivers(drv_read, drv_restart_role);   /* (driver=4: the program's drivers in code, from when one comes) */
@@ -767,9 +869,9 @@ void app_main(void) {
          (unsigned long)LIM.code, (unsigned long)LIM.arena, (unsigned long)LIM.img);
   float *arenas[2] = { a0, a1 };
   rt_init(RT, arenas, LIM.arena, c, LIM.code);
-  RT->n_out = hw_outputs_raw_info(RT->safe, RT->lo, RT->hi, RT_OUT_MAX);
+  RT->n_out = hw_outputs_raw_info(RT->safe, RT->lo, RT->hi, &RT->may_off, RT_OUT_MAX);
   RT->hb_s = HW.rt_hb_ms / 1000.0f; RT->period_s = 1.0f / HW.rate_hz;
-  hw_outputs_raw(RT->safe, RT->n_out);
+  rt_rest(RT); hw_outputs_raw(RT->out, RT->n_out);
   printf("the runtime: %d outputs at their safe values, panicked until the IDE clears it; loop %d Hz; link watch %.2f s; free heap %u bytes\n",
          RT->n_out, HW.rate_hz, (double)RT->hb_s, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
   keep_load();
@@ -778,5 +880,6 @@ void app_main(void) {
   if (xTaskCreatePinnedToCore(link_task, "link", 6144, NULL, 5, &link_h, 0) != pdPASS) printf("no memory for the link task\n");
   if (xTaskCreatePinnedToCore(rt_task, "runtime", 6144, NULL, configMAX_PRIORITIES - 1, &rt_h, LB_FLIGHT_CPU) != pdPASS) { post("the runtime has no memory for its loop: every output stays at its safe value"); return; }
   if (xTaskCreatePinnedToCore(sensor_task, "sensors", 6144, NULL, configMAX_PRIORITIES - 2, &sensor_h, 0) != pdPASS) post("the runtime has no memory for the sensor task: no sensor readings");
+  if (mot_wired() && xTaskCreatePinnedToCore(mot_task, "motors", 5120, NULL, configMAX_PRIORITIES - 3, &mot_h, 0) != pdPASS) post("no memory for the motors' task: the motors on a bus don't move");
   { char s[120]; snprintf(s, sizeof s, "the runtime started: %d outputs, loop %d Hz, %u bytes free", RT->n_out, HW.rate_hz, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL)); post(s); }
 }

@@ -82,6 +82,7 @@ typedef struct {
   int have_flow; rt_flow_sample flow;
   float vbatt;
   int n_dev; float dev[RT_DEV_MAX];   /* s.dev's floats as laid out (n_dev of them; the rest read 0: null) */
+  int dev_own;                 /* 1: they are from the running program's own drivers: a new one beside it reads null */
 } rt_sensors;
 
 /* What the Pi's program gets (rt_step_pi). */
@@ -110,6 +111,8 @@ typedef struct {
   int fi[2];                   /* tick's index in each */
   volatile int act, cand, pending;   /* slots (−1 none); pending: slot + 1 loaded and waiting for the loop */
   float shadow_t; uint32_t prog_id;  /* the running program's image id (0: none) */
+  int fate;                    /* what became of the last one loaded: it took over (1), it was refused beside the old one (−1); the firmware clears it */
+  int n_dev, dev_own;          /* (this step's rt_sensors) */
   uint32_t img_id[2];          /* each slot's */
   int list[2];                 /* each slot's out list size (out_list when it loaded) */
   volatile uint32_t kept_id;   /* set by the firmware: the program it keeps for its next start (0: none) */

@@ -35,7 +35,7 @@ typedef struct {
   uint8_t drive, bus, fi, n_par; uint32_t period_us; char name[MOT_NAME];
   float *par, *st;                /* its settings and its memory */
   int64_t due_us, last_us;        /* its next turn; its last one (−1: none yet) */
-  uint16_t silent; uint8_t said;  /* turns in a row without an answer; a trap was said */
+  uint16_t silent; uint8_t said, told;   /* turns in a row without an answer; a trap was said; its silence was (mot_news) */
 } mot_one;
 typedef struct {
   rn_prog P; rn_fn fns[MOT_FN_MAX];
@@ -59,6 +59,8 @@ int mot_next(const mot_set *M, int64_t now_us, int64_t *wait);
 int mot_run(mot_set *M, int i, int64_t now_us, float u, float *out, const char **why);
 /* How many floats motor i says: its flag and its numbers. */
 int mot_size(const mot_set *M, int i);
+/* What changed since the last call, as a line: motors that stopped answering, or that answer again. 0: nothing. */
+int mot_news(mot_set *M, char *out, int n);
 
 /* A shaft with an encoder. A count says the shaft is somewhere within one step of it: the speed is that of a filter
  * that runs along with the shaft and is put right only when it would leave that step (at: where it is in it, 0…1), so a

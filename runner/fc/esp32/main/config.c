@@ -10,9 +10,15 @@
 /* The defaults: no motors and no servos. A fresh board (or one whose saved wiring was refused) drives no pin until the
  * wiring says which: an ESC's idle pulse (1000 µs at 400 Hz: 40% duty) on a pin that turns out to be an H-bridge or
  * MOSFET input would spin that motor. The chip's usual pins (LB_MOTOR_PINS, LB_SERVO_PINS) are only suggested. */
+static void no_drives(hw_config *c) {
+  for (int i = 0; i < HW_MAX_DRIVES; i++) { c->drive_kind[i] = HW_DRIVE_NONE; c->drive_brake[i] = 3; c->drive_stop[i] = HW_STOP_ZERO; c->drive_lo[i] = -1; c->drive_hi[i] = 1; }
+  memset(c->drive_pin, -1, sizeof c->drive_pin);
+}
+static void no_encoders(hw_config *c) { memset(c->enc_pin, -1, sizeof c->enc_pin); for (int i = 0; i < HW_MAX_ENC; i++) c->enc_counts[i] = 0; }
 void hw_defaults(hw_config *c) {
   memset(c, 0, sizeof *c);
   c->version = HW_VERSION;
+  no_drives(c); no_encoders(c); c->bus_tx = c->bus_rx = c->bus_dir = c->can_tx = c->can_rx = -1; c->bus_baud = 1000000; c->can_kbps = 1000;
   memset(c->motor_pin, -1, sizeof c->motor_pin); memset(c->servo_pin, -1, sizeof c->servo_pin);
   memset(c->motor_max_pct,100,sizeof c->motor_max_pct);c->brushed_hz=20000;
   c->esc_hz = 400; c->esc_min_us = 1000; c->esc_max_us = 2000;
@@ -30,6 +36,7 @@ void hw_defaults(hw_config *c) {
 }
 int hw_outputs_wired(const hw_config *c) {
   int n = 0; for (int i = 0; i < HW_MAX_MOTORS; i++) n += c->motor_pin[i] >= 0; for (int j = 0; j < HW_MAX_SERVOS; j++) n += c->servo_pin[j] >= 0;
+  for (int i = 0; i < HW_MAX_DRIVES; i++) n += c->drive_kind[i] != HW_DRIVE_NONE;
   return n;
 }
 /* What usually answers at an I2C address: a guess from the address alone ("show" says what was identified). */
@@ -63,6 +70,40 @@ static int parse_list(const char *s, float *v, int max) {
  * and not the boot-strapping pins (0, 2, 5, 12, 15): something wired there can stop it booting, and some of them
  * toggle during boot, which an ESC could take as a pulse. */
 static int pin_ok(int p) { return p == -1 || lb_output_pin(p); }
+/* A bridge's pins, by its kind (PWM and direction: without a direction pin, a MOSFET that turns it one way), and how many
+ * of them take PWM */
+static int drive_pins(const hw_config *c, int i) { const int k = c->drive_kind[i]; return k == HW_DRIVE_PWM_DIR ? 1 + (c->drive_pin[1][i] >= 0 || c->drive_lo[i] < 0) : k == HW_DRIVE_IN_IN ? 2 : k == HW_DRIVE_PWM_IN_IN ? 3 : 0; }
+static int drive_pwm(int kind) { return kind == HW_DRIVE_IN_IN ? 2 : kind == HW_DRIVE_PWM_DIR || kind == HW_DRIVE_PWM_IN_IN ? 1 : 0; }
+/* The joints' motors, encoders and buses. A drive's settings are looked at once it has a kind, an encoder's once it has
+ * counts: they come one line at a time (drives= and enc_counts= last). */
+static int check_joints(const hw_config *c, char *err, int errn) {
+  if (c->bus_tx >= 0 || c->bus_rx >= 0) {
+    if (!lb_output_pin(c->bus_tx) || !lb_input_pin(c->bus_rx) || !pin_ok(c->bus_dir)) { snprintf(err, errn, "servo_bus=TX,RX,DIR,BAUD: a free output pin, a free input pin, an output pin or -1"); return -1; }
+    if (c->bus_baud < 9600 || c->bus_baud > 4000000) { snprintf(err, errn, "servo_bus: 9600 to 4000000 baud"); return -1; }
+  }
+  if ((c->can_tx >= 0 || c->can_rx >= 0) && (!lb_output_pin(c->can_tx) || !lb_input_pin(c->can_rx))) { snprintf(err, errn, "can=TX,RX,KBPS: a free output pin and a free input pin"); return -1; }
+  if (c->can_kbps != 125 && c->can_kbps != 250 && c->can_kbps != 500 && c->can_kbps != 1000) { snprintf(err, errn, "can: 125, 250, 500 or 1000 kbit/s"); return -1; }
+  for (int j = 0; j < HW_MAX_SERVOS; j++) if (c->servo_stop[j] > HW_STOP_OFF) { snprintf(err, errn, "servo_stop: 0 its middle, 1 holds, 2 lets go"); return -1; }
+  for (int i = 0; i < HW_MAX_DRIVES; i++) {
+    const int k = c->drive_kind[i]; if (!k) continue;
+    if (k > HW_DRIVE_CAN) { snprintf(err, errn, "drives: 1 to 5"); return -1; }
+    for (int p = 0; p < drive_pins(c, i); p++) if (!lb_output_pin(c->drive_pin[p][i])) { snprintf(err, errn, "drive %d: drive_%c= needs an output GPIO for it%s", i + 1, "abc"[p], k == HW_DRIVE_PWM_DIR && p ? " (or drive_lo=0: one way)" : ""); return -1; }
+    if (!isfinite(c->drive_lo[i]) || !isfinite(c->drive_hi[i]) || !(c->drive_lo[i] < c->drive_hi[i]) || c->drive_lo[i] > 0 || c->drive_hi[i] < 0) { snprintf(err, errn, "drive %d: drive_lo= to drive_hi= is a range around 0", i + 1); return -1; }
+    if (drive_pwm(k) && (c->drive_lo[i] < -1 || c->drive_hi[i] > 1)) { snprintf(err, errn, "drive %d: a bridge takes -1 to 1", i + 1); return -1; }
+    if (c->drive_stop[i] > HW_STOP_OFF || (drive_pwm(k) && c->drive_stop[i] == HW_STOP_HOLD)) { snprintf(err, errn, "drive %d: drive_stop= 0 stands still, 1 holds (on a bus), 2 lets go", i + 1); return -1; }
+    if ((k == HW_DRIVE_SERIAL && c->bus_tx < 0) || (k == HW_DRIVE_CAN && c->can_tx < 0)) { snprintf(err, errn, "drive %d is on the %s bus: set %s first", i + 1, k == HW_DRIVE_CAN ? "CAN" : "serial", k == HW_DRIVE_CAN ? "can=" : "servo_bus="); return -1; }
+  }
+  int ne = 0;
+  for (int i = 0; i < HW_MAX_ENC; i++) {
+    if (!isfinite(c->enc_counts[i]) || c->enc_counts[i] < 0 || c->enc_counts[i] > 1e6f) { snprintf(err, errn, "enc_counts: counts a turn, up to 1000000"); return -1; }
+    if (c->enc_counts[i] <= 0) continue;
+    if (i && c->enc_counts[i - 1] <= 0) { snprintf(err, errn, "enc_counts: one after the other, expected no gap"); return -1; }
+    if (!lb_input_pin(c->enc_pin[0][i]) || !lb_input_pin(c->enc_pin[1][i])) { snprintf(err, errn, "encoder %d: enc_a= and enc_b= need an input GPIO for it", i + 1); return -1; }
+    ne++;
+  }
+  if (ne > (int)LB_ENCODERS) { snprintf(err, errn, "%d encoders: this chip can't count more than %d", ne, (int)LB_ENCODERS); return -1; }
+  return 0;
+}
 /* The wiring as a whole: no pin used twice, the ESC's longest pulse fits its period. */
 int hw_check(const hw_config *c, char *err, int errn) {
   for (int i = 0; i < HW_MAX_MOTORS; i++) if (!pin_ok(c->motor_pin[i])) { snprintf(err, errn, "reserved motor pin"); return -1; }
@@ -113,15 +154,25 @@ int hw_check(const hw_config *c, char *err, int errn) {
   if(c->esc_stop_us && (c->esc_stop_us<300 || c->esc_stop_us>c->esc_min_us-100)) {snprintf(err,errn,"invalid ESC stop pulse");return -1;}
   if(c->brushed_hz<1000 || c->brushed_hz>30000) {snprintf(err,errn,"brushed_hz: 1000 to 30000 Hz");return -1;}
   for(int i=0;i<HW_MAX_MOTORS;i++)if(c->motor_driver[i]>1 || c->motor_max_pct[i]<1 || c->motor_max_pct[i]>100) {snprintf(err,errn,"invalid motor driver/duty ceiling");return -1;}
+  if (check_joints(c, err, errn)) return -1;
   int used[SOC_GPIO_PIN_COUNT] = { 0 };
   #define USE(p, what) do { int p_ = (p); if (p_ >= 0 && p_ < SOC_GPIO_PIN_COUNT) { if (used[p_]) { snprintf(err, errn, "GPIO %d is used twice (%s)", p_, what); return -1; } used[p_] = 1; } } while (0)
   for (int i = 0; i < HW_MAX_MOTORS; i++) USE(c->motor_pin[i], "motor");
   for (int j = 0; j < HW_MAX_SERVOS; j++) USE(c->servo_pin[j], "servo");
   USE(c->sda, "I2C"); USE(c->scl, "I2C"); USE(c->batt_pin, "battery"); USE(c->batt2_pin, "battery 2");
   USE(c->link_tx, "companion link"); USE(c->link_rx, "companion link"); USE(c->imu_pwr_pin, "IMU power");
+  USE(c->bus_tx, "servo bus"); USE(c->bus_rx, "servo bus"); USE(c->bus_dir, "servo bus"); USE(c->can_tx, "CAN bus"); USE(c->can_rx, "CAN bus");
+  for (int i = 0; i < HW_MAX_DRIVES; i++) for (int p = 0; p < drive_pins(c, i); p++) USE(c->drive_pin[p][i], "bridge");
+  for (int i = 0; i < HW_MAX_ENC; i++) if (c->enc_counts[i] > 0) { USE(c->enc_pin[0][i], "encoder"); USE(c->enc_pin[1][i], "encoder"); }
   #undef USE
-  int nm = 0, ns = 0; for (int i = 0; i < HW_MAX_MOTORS; i++) nm += c->motor_pin[i] >= 0; for (int j = 0; j < HW_MAX_SERVOS; j++) ns += c->servo_pin[j] >= 0;
-  if (nm + ns > LB_PWM_OUTPUTS) { snprintf(err, errn, "%d motors and %d servos: this chip has %d PWM outputs", nm, ns, LB_PWM_OUTPUTS); return -1; }
+  int nm = 0, ns = 0, nd = 0, nb = 0; for (int i = 0; i < HW_MAX_MOTORS; i++) nm += c->motor_pin[i] >= 0; for (int j = 0; j < HW_MAX_SERVOS; j++) ns += c->servo_pin[j] >= 0;
+  for (int i = 0; i < HW_MAX_DRIVES; i++) { nd += c->drive_kind[i] != 0; nb += drive_pwm(c->drive_kind[i]); }
+  if (nm + ns + nb > LB_PWM_OUTPUTS) {
+    if (nb) snprintf(err, errn, "%d motors, %d servos and %d bridge inputs: this chip has %d PWM outputs", nm, ns, nb, LB_PWM_OUTPUTS);
+    else snprintf(err, errn, "%d motors and %d servos: this chip has %d PWM outputs", nm, ns, LB_PWM_OUTPUTS);
+    return -1;
+  }
+  if (nm + ns + nd > HW_MAX_OUTPUTS) { snprintf(err, errn, "%d motors, servos and drives: at most %d", nm + ns + nd, HW_MAX_OUTPUTS); return -1; }
   if (c->esc_max_us > 1000000 / c->esc_hz - 100) { snprintf(err, errn, "at %d Hz an ESC pulse can be at most %d µs: lower esc_hz or esc_us", c->esc_hz, 1000000 / c->esc_hz - 100); return -1; }
   return 0;
 }
@@ -130,6 +181,13 @@ int hw_set(hw_config *c, const char *line, char *err, int errn) {
   hw_config t = *c;
   if (hw_set1(&t, line, err, errn) || hw_check(&t, err, errn)) return -1;
   *c = t; return 0;
+}
+/* A list of whole numbers lo…hi into dst (max of them; the rest get `rest`). 0, or −1 and why. */
+static int set_ints(const char *key, const float *v, int n, void *dst, int max, int lo, int hi, int rest, char *err, int errn) {
+  if (n > max) { snprintf(err, errn, "%s: at most %d", key, max); return -1; }
+  for (int i = 0; i < n; i++) if (v[i] != (int)v[i] || v[i] < lo || v[i] > hi) { snprintf(err, errn, "%s: expected whole numbers, %d to %d", key, lo, hi); return -1; }
+  for (int i = 0; i < max; i++) ((int8_t *)dst)[i] = (int8_t)(i < n ? (int)v[i] : rest);   /* (0…127: the same byte for a uint8_t) */
+  return 0;
 }
 static int hw_set1(hw_config *c, const char *line, char *err, int errn) {
   char key[24]; const char *eq = strchr(line, '='); float v[HW_MAX_MOTORS]; int n;
@@ -225,7 +283,28 @@ static int hw_set1(hw_config *c, const char *line, char *err, int errn) {
     else if (LB_LINK_UART < 0) { snprintf(err, errn, "link_uart: this chip has no spare UART (the link stays on the USB port's)"); return -1; }
     else if (n != 2 || v[0] < 0 || !lb_output_pin((int)v[0]) || !lb_input_pin((int)v[1])) { snprintf(err, errn, "link_uart=TX,RX: a free output pin and a free input pin (or link_uart=-1: the USB port's UART0)"); return -1; }
     else { c->link_tx = (int8_t)v[0]; c->link_rx = (int8_t)v[1]; }
-
+  } else if (!strcmp(key, "drives")) {             /* the joints' motors that aren't hobby servos: drives=KIND,… (hw.h HW_DRIVE_…); drives= alone clears them and all they had */
+    if (!n) no_drives(c); else return set_ints(key, v, n, c->drive_kind, HW_MAX_DRIVES, 1, HW_DRIVE_CAN, 0, err, errn);
+  } else if (!strcmp(key, "drive_a") || !strcmp(key, "drive_b") || !strcmp(key, "drive_c")) {
+    return set_ints(key, v, n, c->drive_pin[key[6] - 'a'], HW_MAX_DRIVES, -1, SOC_GPIO_PIN_COUNT - 1, -1, err, errn);
+  } else if (!strcmp(key, "drive_brake")) { return set_ints(key, v, n, c->drive_brake, HW_MAX_DRIVES, 0, 3, 3, err, errn);
+  } else if (!strcmp(key, "drive_stop")) { return set_ints(key, v, n, c->drive_stop, HW_MAX_DRIVES, 0, HW_STOP_OFF, HW_STOP_ZERO, err, errn);
+  } else if (!strcmp(key, "servo_stop")) { return set_ints(key, v, n, c->servo_stop, HW_MAX_SERVOS, 0, HW_STOP_OFF, HW_STOP_ZERO, err, errn);
+  } else if (!strcmp(key, "drive_lo") || !strcmp(key, "drive_hi")) {
+    float *dst = !strcmp(key, "drive_lo") ? c->drive_lo : c->drive_hi; for (int i = 0; i < HW_MAX_DRIVES; i++) dst[i] = i < n ? v[i] : dst == c->drive_lo ? -1 : 1;
+  } else if (!strcmp(key, "enc_a") || !strcmp(key, "enc_b")) {
+    return set_ints(key, v, n, c->enc_pin[key[4] - 'a'], HW_MAX_ENC, -1, SOC_GPIO_PIN_COUNT - 1, -1, err, errn);
+  } else if (!strcmp(key, "enc_counts")) {         /* (alone: no encoders, their pins too) */
+    if (n > HW_MAX_ENC) { snprintf(err, errn, "enc_counts: at most %d", HW_MAX_ENC); return -1; }
+    if (!n) no_encoders(c); else for (int i = 0; i < HW_MAX_ENC; i++) c->enc_counts[i] = i < n ? v[i] : 0;
+  } else if (!strcmp(key, "servo_bus")) {          /* the motors' serial bus: servo_bus=TX,RX,DIR,BAUD, or -1 */
+    if (n == 1 && v[0] == -1) c->bus_tx = c->bus_rx = c->bus_dir = -1;
+    else if (n != 4 || v[0] < 0 || v[1] < 0 || !pin_ok((int)v[0]) || !lb_input_pin((int)v[1]) || !pin_ok((int)v[2])) { snprintf(err, errn, "servo_bus=TX,RX,DIR,BAUD: a free output pin, a free input pin, an output pin or -1"); return -1; }
+    else { c->bus_tx = (int8_t)v[0]; c->bus_rx = (int8_t)v[1]; c->bus_dir = (int8_t)v[2]; c->bus_baud = (int32_t)v[3]; }
+  } else if (!strcmp(key, "can")) {                /* their CAN bus: can=TX,RX,KBPS, or -1 */
+    if (n == 1 && v[0] == -1) c->can_tx = c->can_rx = -1;
+    else if (n != 3 || v[0] < 0 || v[1] < 0 || !pin_ok((int)v[0]) || !lb_input_pin((int)v[1]) || v[2] != (int)v[2]) { snprintf(err, errn, "can=TX,RX,KBPS: a free output pin and a free input pin"); return -1; }
+    else { c->can_tx = (int8_t)v[0]; c->can_rx = (int8_t)v[1]; c->can_kbps = (int16_t)v[2]; }
   } else { snprintf(err, errn, "unknown setting %s", key); return -1; }
   return 0;
 }
@@ -259,6 +338,32 @@ void hw_describe(const hw_config *c, char *out, int n) {
   APP(" servo_center=");
   for(int i=0;i<HW_MAX_SERVOS && c->servo_pin[i]>=0;i++)APP("%s%d",i?",":"",c->servo_center_us[i]);
   APP(" servo_us_per_rad=");for(int i=0;i<HW_MAX_SERVOS && c->servo_pin[i]>=0;i++)APP("%s%.0f",i?",":"",(double)c->servo_us_per_rad[i]);
+}
+int hw_joints(const hw_config *c) {
+  int any = c->bus_tx >= 0 || c->can_tx >= 0;
+  for (int i = 0; i < HW_MAX_DRIVES; i++) any |= c->drive_kind[i] != 0;
+  for (int i = 0; i < HW_MAX_ENC; i++) any |= c->enc_counts[i] > 0;
+  for (int j = 0; j < HW_MAX_SERVOS; j++) any |= c->servo_pin[j] >= 0 && c->servo_stop[j] != HW_STOP_ZERO;
+  return any;
+}
+void hw_describe_joints(const hw_config *c, char *out, int n) {
+  int k = 0, nd = 0, ne = 0, ns = 0;
+  while (ns < HW_MAX_SERVOS && c->servo_pin[ns] >= 0) ns++;
+  for (int i = 0; i < HW_MAX_DRIVES; i++) if (c->drive_kind[i]) nd = i + 1;
+  for (int i = 0; i < HW_MAX_ENC; i++) if (c->enc_counts[i] > 0) ne = i + 1;
+  #define LIST(name, count, fmt, value) do { APP(name "="); for (int i = 0; i < (count); i++) APP("%s" fmt, i ? "," : "", value); } while (0)
+  LIST("drives", nd, "%d", c->drive_kind[i]);
+  if (nd) {
+    LIST(" drive_a", nd, "%d", c->drive_pin[0][i]); LIST(" drive_b", nd, "%d", c->drive_pin[1][i]); LIST(" drive_c", nd, "%d", c->drive_pin[2][i]);
+    LIST(" drive_lo", nd, "%.5g", (double)c->drive_lo[i]); LIST(" drive_hi", nd, "%.5g", (double)c->drive_hi[i]);
+    LIST(" drive_stop", nd, "%d", c->drive_stop[i]); LIST(" drive_brake", nd, "%d", c->drive_brake[i]);
+  }
+  if (ne) { LIST(" enc_a", ne, "%d", c->enc_pin[0][i]); LIST(" enc_b", ne, "%d", c->enc_pin[1][i]); }
+  LIST(" enc_counts", ne, "%.7g", (double)c->enc_counts[i]);
+  LIST(" servo_stop", ns, "%d", c->servo_stop[i]);
+  if (c->bus_tx >= 0) APP(" servo_bus=%d,%d,%d,%ld", c->bus_tx, c->bus_rx, c->bus_dir, (long)c->bus_baud); else APP(" servo_bus=-1");
+  if (c->can_tx >= 0) APP(" can=%d,%d,%d", c->can_tx, c->can_rx, c->can_kbps); else APP(" can=-1");
+  #undef LIST
   #undef APP
 }
 
