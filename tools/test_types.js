@@ -40,7 +40,7 @@ assert.equal(DP.imu.custom.addresses.length, 112);
 assert.deepEqual(copy(T.sensorType('imu').calibrations), ['imu']); assert.deepEqual(copy(T.sensorType('mag').calibrations), ['compass']);
 
 // a layer of one's own: checked, never a built-in's id, the tables follow it
-const mine = { ...copy(T.sensorType('baro')), id: 'bmp388', label: 'BMP388', mass: 0.0005, params: { rate: 75, latency: 10, noise: 0.05, drift: 0.005 } };
+const mine = { ...copy(T.sensorType('baro')), id: 'bmp388', label: 'BMP388', mass: 0.0005, params: { ...copy(T.sensorType('baro').params), rate: 75, latency: 10, noise: 0.05, drift: 0.005 } };
 let r = T.typesSetLayer('library', { sensors: { bmp388: mine, baro: { ...mine, id: 'baro' }, bad: { ...mine, id: 'Bad id', kind: 'humidity' } } });
 assert.equal(r.ok, false); assert.equal(r.errors.length, 2);
 assert.ok(r.errors.some(e => /built-in/.test(e)) && r.errors.some(e => /id:/.test(e) && /kind:/.test(e)), r.errors.join(' | '));

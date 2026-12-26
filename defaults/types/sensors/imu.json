@@ -207,6 +207,11 @@
    "dp": 1
   }
  ],
+ "probes": [
+  "motion",
+  "vibration"
+ ],
+ "model": "// An inertial chip: how fast it turns and what pushes it. At each power-up it gets a bias of its own, and its axes a small\n// gain error and a small misalignment (σ in its settings). Every sample adds the motors' vibration as its mounting lets it\n// through, a gyro bias that wanders, and noise, up to its range.\nfunction model(st, p, params, dt) {\n  if (st.bg == null) {\n    const gb = params.gyroBias * D2R, ab = params.accBias, a = params.misalign * D2R, s = params.scaleErr;\n    const axes = () => { const x = randn() * a, y = randn() * a, z = randn() * a; return [1 + randn() * s, -z, y, z, 1 + randn() * s, -x, -y, x, 1 + randn() * s]; };\n    st.bg = [randn() * gb, randn() * gb, randn() * gb];\n    st.ba = [randn() * ab, randn() * ab, randn() * ab];\n    st.Mg = axes(); st.Ma = axes();\n  }\n  const vib = p.vibration, k = params.vib, walk = params.gyroDrift * D2R * Math.sqrt(dt);\n  const w = m3v(st.Mg, sub(p.motion.gyro, vib.gyro)), f = m3v(st.Ma, sub(p.motion.acc, vib.acc));\n  st.bg = [st.bg[0] + randn() * walk, st.bg[1] + randn() * walk, st.bg[2] + randn() * walk];\n  const gn = params.gyroNoise * D2R, gr = params.gyroRange * D2R, an = params.accNoise, ar = params.accRange * G;\n  const gyro = w.map((v, i) => clamp(v + vib.gyro[i] * k + st.bg[i] + randn() * gn, -gr, gr));\n  const accel = f.map((v, i) => clamp(v + vib.acc[i] * k + st.ba[i] + randn() * an, -ar, ar));\n  return { gyro: gyro, accel: accel };\n}\n",
  "drivers": {
   "auto": {
    "label": "Auto-detect MPU / LIS3DH",

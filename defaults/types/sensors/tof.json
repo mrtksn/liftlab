@@ -85,6 +85,10 @@
    "dp": 3
   }
  ],
+ "probes": [
+  "ray"
+ ],
+ "model": "// A time-of-flight rangefinder looking along its -z: noise that grows with the distance, read in whole centimetres, and\n// -1 with nothing in its reach.\nfunction model(st, p, params, dt) {\n  const d = p.ray, lo = params.minRange, hi = params.maxRange;\n  if (d < lo || d > hi) return { range: -1 };\n  const r = d + randn() * params.rangeNoise * (1 + d);\n  if (r < 0) return { range: -1 };\n  return { range: Math.round(clamp(r, lo, hi) * 100) / 100 };\n}\n",
  "drivers": {
   "tof250": {
    "label": "TOF250",

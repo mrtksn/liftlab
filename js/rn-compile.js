@@ -1112,6 +1112,13 @@ class RnFn {
     const n = this.lenOf(v, node), cap = t.k === 'arr' ? t.n : t.cap;
     this.runLoop(n, cap, i => body(this.index(v, i, node), i));
   }
+  // An argument that is a list of bytes, for a bus step: { at: where they start, n: how many (an operand), cap }
+  byteList(node, max, name) {
+    const v = this.stat(this.unopt(this.expr(node)));
+    if (!v.t || (v.t.k !== 'arr' && v.t.k !== 'list') || (v.t.el && v.t.el.k !== 'num')) this.err(`${name}: its bytes are a list of numbers`, node);
+    if (v.t.k === 'arr') { if (v.t.n < 1 || v.t.n > max) this.err(`${name}: 1 to ${max} bytes`, node); return { at: this.at(v), n: this.cref(v.t.n), cap: v.t.n }; }
+    return { at: this.at(v, 1), n: this.at(v), cap: Math.min(v.t.cap, max) };
+  }
   kernel(name, node) {
     const helper = this.helpers[name];
     if (helper && !RN_KERNELS[name]) return this.inline(this.helperFn(name), node.args.map(a => this.expr(a)), node);
@@ -1130,6 +1137,32 @@ class RnFn {
       const ad = this.sc(this.expr(node.args[0]), node.args[0]);
       const bytes = this.stat(this.unopt(this.expr({ type: 'ArrayLit', pos: node.pos, elements: node.args.slice(1) })));
       const o = this.tmp(RT.num); this.emit('I2CW', this.at(o), ad, this.at(bytes), node.args.length - 1); return o;
+    }
+    if (name === 'randn') { if (node.args.length) this.err('randn() takes nothing', node); const o = this.tmp(RT.num); this.emit('RAND', this.at(o)); return o; }
+    if (name === 'serialWrite') {    // serialWrite(bytes): 1 sent, 0 not
+      if (node.args.length !== 1) this.err('serialWrite(bytes): one list of 1 to 64 bytes', node);
+      const b = this.byteList(node.args[0], 64, name), o = this.tmp(RT.num); this.emit('SERW', this.at(o), b.at, b.n, b.cap); return o;
+    }
+    if (name === 'serialRead') {     // serialRead(n, ms): what came, up to n bytes, waiting at most ms
+      if (node.args.length !== 2) this.err('serialRead(n, ms): up to n bytes, waiting at most ms', node);
+      const n = this.constOf(node.args[0]); if (!(Number.isInteger(n) && n >= 1 && n <= 64)) this.err('serialRead: n is a number written in the code, 1 to 64', node.args[0]);
+      const ms = this.sc(this.expr(node.args[1]), node.args[1]), o = this.tmp(RT.list(RT.num, n)); this.emit('SERR', this.at(o), ms, n); return o;
+    }
+    if (name === 'canWrite' || name === 'canWriteExt') {   // canWrite(id, bytes), canWriteExt(top, id, bytes): 1 sent, 0 not
+      const ext = name === 'canWriteExt';
+      if (node.args.length !== (ext ? 3 : 2)) this.err(ext ? 'canWriteExt(top, id, bytes): a 29-bit id\'s upper 13 bits, its lower 16, and up to 8 bytes' : 'canWrite(id, bytes): an 11-bit id and up to 8 bytes', node);
+      const top = ext ? this.sc(this.expr(node.args[0]), node.args[0]) : this.cref(-1), idn = node.args[ext ? 1 : 0], id = this.sc(this.expr(idn), idn);
+      const b = this.byteList(node.args[ext ? 2 : 1], 8, name), o = this.tmp(RT.num); this.emit('CANW', this.at(o), top, id, b.at, b.n, b.cap); return o;
+    }
+    if (name === 'canRead') {        // canRead(ms): the next frame within ms, { id, top, n, data }, or null
+      if (node.args.length !== 1) this.err('canRead(ms): the next frame, waiting at most ms', node);
+      const ms = this.sc(this.expr(node.args[0]), node.args[0]), o = this.tmp(RT.opt(RT.rec({ id: RT.num, top: RT.num, n: RT.num, data: RT.arr(RT.num, 8) })));
+      this.emit('CANR', this.at(o), ms); return o;
+    }
+    if (name === 'crc16') {          // crc16(bytes, poly, start, reflected)
+      if (node.args.length < 2 || node.args.length > 4) this.err('crc16(bytes, poly, start, reflected): the last two 0 when left out', node);
+      const b = this.byteList(node.args[0], 64, name), k = [1, 2, 3].map(i => node.args[i] ? this.sc(this.expr(node.args[i]), node.args[i]) : this.cref(0));
+      const o = this.tmp(RT.num); this.emit('CRC16', this.at(o), b.at, b.n, b.cap, ...k); return o;
     }
     const args = node.args.map(a => this.expr(a));
     if (args.length !== K.args.length) this.err(`${name} takes ${K.args.length} arguments`, node);
@@ -1563,6 +1596,8 @@ const RN_KERNELS = {
   qnorm: { op: 'QNORM', args: [4], ret: 4 }, matToQuat: { op: 'M2Q', args: [9], ret: 4 },
   clamp: { special: true }, bls: { special: true },
   i2cRead: { special: true }, i2cWrite: { special: true },   // (a device's bus: rn-ops.js I2CR, I2CW)
+  randn: { special: true },          // (a simulated device's chance: RAND)
+  serialWrite: { special: true }, serialRead: { special: true }, canWrite: { special: true }, canWriteExt: { special: true }, canRead: { special: true }, crc16: { special: true },   // (a motor bus)
 };
 // Helpers compiled from their JavaScript like any formula code.
 const RN_HELPERS = {

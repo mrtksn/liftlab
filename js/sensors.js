@@ -1,7 +1,7 @@
 'use strict';
 // Sensors. The physical side works out what each sensor truly experiences at its position and
-// mount (rotation, lever-arm acceleration, motor vibration, magnetic interference) and samples it
-// through the imperfection models in laws.js at the sensor's rate, delivering readings after its delay.
+// mount (rotation, lever-arm acceleration, motor vibration, magnetic interference); its type's model
+// (sensor-models.js) makes a reading of that at the sensor's rate, delivered after its delay.
 // The flight computers (boards.js) get the delivered readings and do the estimating.
 
 const MAG_EARTH = [0.5, 0, -0.866];        // Earth's field, strength 1, pointing north (+X) and 60° down
@@ -85,54 +85,10 @@ function sensorSpot(c) {
   const Rs = m3m(Rbw, Mt);                                                        // sensor → world
   return { K, b, Pr, R, Rbw, Mt, MtT, vb, wb, P, ps, vs, Rs, RsT: m3T(Rs) };
 }
+// One reading: what the sensor's model, in code in its type (sensor-models.js), makes of where it is and how it moves
 function measure(c, rt, dt) {
-  const X = sensorSpot(c), { K, b, Pr, R, Rbw, MtT, vb, wb, P, ps, vs, Rs, RsT } = X;
-  const T = sensorTypeOf(c);
-  if (T && T.model) { const o = sensorModelSample(c, T, rt, dt, X); return o && sensorModelReading(c.kind, o); }   // its own model (sensor-models.js)
-  if (c.kind === 'dev') return null;   // (a device of its own reads only through its model)
-  if (c.kind === 'imu') {
-    const ab = S.mb.acc[b] || [0, 0, 0, 0, 0, 0];
-    const acl = add(add(bot3(ab), crs(top3(ab), Pr)), crs(wb, add(bot3(vb), crs(wb, Pr))));   // ordinary acceleration of that spot
-    let fb = add(acl, m3v(m3T(Rbw), [0, 0, G]));                                // minus gravity: what an accelerometer reads
-    if(rt.contactImpulse){
-      const impulse=rt.contactImpulse;
-      const a=add(scl(impulse.dv,1/dt),crs(scl(impulse.dw,1/dt),m3v(R,P)));
-      fb=add(fb,m3v(m3T(Rbw),a));rt.contactImpulse=null;
-    }
-    const vi = vibrationAt(P);
-    const p = { gyroNoise: c.gyroNoise * D2R, gyroBias: c.gyroBias * D2R, gyroDrift: c.gyroDrift * D2R, gyroRange: c.gyroRange * D2R, accNoise: c.accNoise, accBias: c.accBias, accRange: c.accRange * G, scaleErr: c.scaleErr ?? 0.005, misalign: (c.misalign ?? 0.2) * D2R };
-    const RbT = m3T(K.Rb[b]);   // vibration is described in frame axes
-    return imuModel(m3v(MtT, wb), m3v(MtT, fb), { a: m3v(MtT, m3v(RbT, scl(vi.a, c.vib))), w: m3v(MtT, m3v(RbT, scl(vi.w, c.vib))) }, p, rt.st, dt);
-  }
-  if (c.kind === 'mag') return magModel(m3v(RsT, MAG_EARTH), m3v(MtT, m3v(m3T(K.Rb[b]), scl(motorFieldAt(P), c.interference))), { noise: c.noise, hardIron: c.hardIron, softIron: c.softIron ?? 0.03 }, rt.st);
-  if (c.kind === 'tof') {
-    const d = terrainRay(ps, m3v(Rs, [0, 0, -1]), c.maxRange);
-    const range = rangeModel(d, { noise: c.rangeNoise, minRange: c.minRange, maxRange: c.maxRange }, rt.st);
-    return { range: range < 0 ? -1 : Math.round(clamp(range, c.minRange, c.maxRange) * 100) / 100 };
-  }
-  if (c.kind === 'flow') {
-    const down = m3v(Rs, [0, 0, -1]);
-    const d = terrainRay(ps, down, 50, 0.2);                          // distance to the ground (or a roof, or a wall) along the boresight
-    const v = m3v(RsT, vs), w = m3v(MtT, wb);
-    const f = isFinite(d) && d > 0.01 ? [w[1] - v[0] / d, -w[0] - v[1] / d] : [w[1], -w[0]];
-    const q = isFinite(d) ? envr.texture * envr.light * clamp(1.25 - d / 8, 0, 1) : 0;   // image quality: texture, light, height
-    const fl = flowModel(f, q, { noise: c.noise, scale: c.scale, maxRate: c.maxRate }, rt.st, dt);
-    // how fast the picture grows [1/s], over a level floor: coming nearer, and, leaning, gliding over it
-    const up = m3v(RsT, [0, 0, 1]), zoom = isFinite(d) && d > 0.01 ? (0.5 * (v[0] * up[0] + v[1] * up[1]) - v[2] * up[2]) / (d * Math.max(0.1, up[2])) : 0;
-    return { zoom, flow: [fl[0], fl[1]], q: fl[2], range: rangeModel(d, { noise: c.rangeNoise, minRange: c.minRange, maxRange: c.maxRange }, rt.st) };
-  }
-  if (c.kind === 'baro') {
-    const wash = envr.sensorEffects ? nrm(wakeVelocity(P, S.rotors || [], flightAtmosphere().rho)) : 0;
-    const bias = -Math.min(5, (c.baroWash ?? .05) * wash * wash / (2 * G));
-    return baroModel(ps[2] + bias, { noise: c.noise, drift: c.drift }, rt.st, dt);
-  }
-  if (envr.sensorEffects && c.kind === 'fix' && (c.quality === 'gps' || c.quality === 'rtk')) {
-    const sky = flightSkyVisibility(ps, rt);
-    if (sky < .4) return null;
-    const degradation = 1 + 3 * (1 - sky);
-    return posFixModel(ps, vs, { noise: c.noise * degradation, wander: c.wander * degradation, velNoise: c.velNoise * degradation }, rt.st, dt);
-  }
-  return posFixModel(ps, vs, { noise: c.noise, wander: c.wander, velNoise: c.velNoise }, rt.st, dt);
+  const o = sensorModelSample(c, sensorTypeOf(c), rt, dt, sensorSpot(c));
+  return o && sensorModelReading(c.kind, o);
 }
 // Each sensor's noise is its own: from the noise seed, which sensor it is (its kind and its place among them, so a
 // part swapped for another keeps its noise) and which sample. Readings skipped (no fix, out of range) skip nothing else.
@@ -154,7 +110,7 @@ function sampleSensors(dt) {
     const period = 1 / Math.max(1, c.rate);
     rt.acc += dt; if (rt.acc + 1e-9 < period) continue;
     rt.acc = rt.acc % period;
-    if (c.kind === 'fix' && c.dropout) continue;              // no fix while dropped out
+    if (c.dropout) continue;                                  // (its signal is lost: a switch any type may have)
     const measured = sensorDriverPass(c, rt, noisyMeasure(c, rt, period));   // (a driver in code: what it makes of its chip)
     if (measured != null) rt.queue.push({ t: S.t + c.latency / 1000, ts: S.t, m: measured });
     if (rt.queue.length > 400) rt.queue.shift();
@@ -162,7 +118,7 @@ function sampleSensors(dt) {
 }
 function primeSensors() { // one immediate reading from every sensor, so the estimators can align at reset
   for (const c of allSensors()) {
-    const rt = sens.get(c.id); if (!rt || (c.kind === 'fix' && c.dropout)) continue;
+    const rt = sens.get(c.id); if (!rt || c.dropout) continue;
     rt.latest = noisyMeasure(c, rt, 1 / Math.max(1, c.rate)); rt.ts = S.t; rt.fresh = true;
   }
 }

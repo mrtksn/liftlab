@@ -48,6 +48,9 @@ typedef struct {
   int32_t n_state; rn_field state[RN_STATE_MAX];
 } rn_fn;
 
+/* A CAN frame: ext 0: an 11-bit id; 1: a 29-bit one */
+typedef struct { uint32_t id; uint8_t ext, n, data[8]; } rn_can_frame;
+
 typedef struct rn_prog_s {
   float *arena; int32_t arena_size, const_end;
   int32_t *code; int32_t code_len;
@@ -66,8 +69,18 @@ typedef struct rn_prog_s {
    * (nw 0 for a read); rd, nr: where the read's bytes go. Returns 0 when the transfer worked. */
   int (*bus)(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t *rd, int nr);
   void *bus_ctx;
+  /* A motor bus (SERW, SERR, CANW, CANR): called if set, else nothing is sent and nothing comes. serial: wr, nw: bytes to
+   * send (nr 0) → 0 sent; or rd, nr: take up to nr bytes, waiting at most ms → how many came. can: write 1: send f → 0
+   * sent; write 0: the next frame into f within ms → 0 got one. */
+  int (*serial)(void *ctx, const uint8_t *wr, int nw, uint8_t *rd, int nr, float ms);
+  int (*can)(void *ctx, int write, rn_can_frame *f, float ms);
+  void *wire_ctx;
+  /* A simulated device's chance (RAND): a standard normal draw if set, else 0 */
+  float (*rand)(void *ctx); void *rand_ctx;
 } rn_prog;
 #define RN_BUS_MAX 32            /* bytes a transfer moves (js/rn-vm.js RN_BUS_MAX) */
+#define RN_SER_MAX 64            /* and one on a serial line */
+#define RN_WAIT_MAX 100          /* [ms] the longest a driver waits for an answer (js/rn-vm.js) */
 /* Pair k of a debug step's table: its values' address and size, or 0 if they don't lie in the arena. */
 static inline int rn_dbg_pair(const rn_prog *P, int32_t tbl, int32_t k, int32_t *addr, int32_t *size) {
   const float a = P->arena[tbl + 2 * k], n = P->arena[tbl + 2 * k + 1];

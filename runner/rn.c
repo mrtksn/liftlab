@@ -381,6 +381,12 @@ static int k_bls(float *A, int32_t d, int32_t cl, int32_t lo, int32_t hi, int32_
   A[d] = (float)n; for (int i = 0; i < n; i++) A[d + 1 + i] = x[i];
   return RN_OK;
 }
+/* A bus step's bytes: n of the floats at v (at most cap) into b; how many, or -1 if they aren't bytes */
+static int32_t take_bytes(const float *v, float n, int32_t cap, uint8_t *b) {
+  if (!(n >= 0 && n <= (float)cap && n == (float)(int32_t)n)) return -1;
+  for (int32_t k = 0; k < (int32_t)n; k++) { if (!(v[k] >= 0 && v[k] <= 255 && v[k] == (float)(int)v[k])) return -1; b[k] = (uint8_t)v[k]; }
+  return (int32_t)n;
+}
 
 /* ── the step loop ── */
 #define IS_INT(v) ((float)(int32_t)(v) == (v))
@@ -531,6 +537,46 @@ RN_HOT int rn_run(rn_prog *P, int32_t fi) {
         for (int32_t k = 0; ok && k < nb; k++) { const float v = A[o[2] + k]; if (v >= 0 && v <= 255 && v == (float)(int)v) b[k] = (uint8_t)v; else ok = 0; }
         A[o[0]] = ok && P->bus(P->bus_ctx, (int)ad, -1, b, nb, 0, 0) == 0 ? 1.0f : 0;
         pc += 5; break;
+      }
+      case RN_RAND: A[o[0]] = P->rand ? P->rand(P->rand_ctx) : 0; pc += 2; break;
+      case RN_SERW: {
+        uint8_t b[RN_SER_MAX]; const int32_t nb = take_bytes(A + o[1], A[o[2]], o[3] < RN_SER_MAX ? o[3] : RN_SER_MAX, b);
+        A[o[0]] = nb > 0 && P->serial && P->serial(P->wire_ctx, b, nb, 0, 0, 0) == 0 ? 1.0f : 0; pc += 5; break;
+      }
+      case RN_SERR: {
+        const int32_t cap = o[2]; const float ms = A[o[1]]; uint8_t b[RN_SER_MAX]; int got = 0;
+        if (P->serial && cap >= 1 && cap <= RN_SER_MAX && ms >= 0 && ms <= RN_WAIT_MAX) got = P->serial(P->wire_ctx, 0, 0, b, cap, ms);
+        if (got < 0) got = 0;
+        if (got > cap) got = cap;
+        A[o[0]] = (float)got; for (int32_t k = 0; k < cap; k++) A[o[0] + 1 + k] = k < got ? (float)b[k] : 0;
+        pc += 4; break;
+      }
+      case RN_CANW: {
+        rn_can_frame m; const float top = A[o[1]], id = A[o[2]]; const int32_t nb = take_bytes(A + o[3], A[o[4]], o[5] < 8 ? o[5] : 8, m.data);
+        const int ext = top != -1; int ok = nb >= 0 && P->can && id >= 0 && id == (float)(int32_t)id;
+        if (ok && ext) ok = top >= 0 && top <= 0x1FFF && top == (float)(int32_t)top && id <= 0xFFFF;
+        else if (ok) ok = id <= 0x7FF;
+        if (ok) { m.ext = (uint8_t)ext; m.n = (uint8_t)nb; m.id = (ext ? (uint32_t)top << 16 : 0) | (uint32_t)id; ok = P->can(P->wire_ctx, 1, &m, 0) == 0; }
+        A[o[0]] = ok ? 1.0f : 0; pc += 7; break;
+      }
+      case RN_CANR: {
+        rn_can_frame m; memset(&m, 0, sizeof m); const float ms = A[o[1]]; float *r = A + o[0];
+        const int ok = P->can && ms >= 0 && ms <= RN_WAIT_MAX && P->can(P->wire_ctx, 0, &m, ms) == 0 && m.n <= 8;
+        r[0] = ok ? 1.0f : 0; r[1] = ok ? (float)(m.ext ? m.id & 0xFFFF : m.id & 0x7FF) : 0; r[2] = ok ? (m.ext ? (float)(m.id >> 16 & 0x1FFF) : -1.0f) : 0; r[3] = ok ? (float)m.n : 0;
+        for (int k = 0; k < 8; k++) r[4 + k] = ok && k < m.n ? (float)m.data[k] : 0;
+        pc += 3; break;
+      }
+      case RN_CRC16: {
+        const int32_t cap = o[3]; const float nf = A[o[2]], poly = A[o[4]], start = A[o[5]]; int ok = nf >= 0 && nf <= (float)cap && nf == (float)(int32_t)nf;
+        ok = ok && poly >= 0 && poly <= 65535 && poly == (float)(int32_t)poly && start >= 0 && start <= 65535 && start == (float)(int32_t)start;
+        const int refl = A[o[6]] != 0 && A[o[6]] == A[o[6]]; uint32_t c16 = ok ? (uint32_t)start : 0, p16 = ok ? (uint32_t)poly : 0;
+        if (refl) { uint32_t q = 0; for (int i = 0; i < 16; i++) if (p16 >> i & 1) q |= 0x8000u >> i; p16 = q; }
+        for (int32_t i = 0; ok && i < (int32_t)nf; i++) {
+          const float v = A[o[1] + i]; if (!(v >= 0 && v <= 255 && v == (float)(int32_t)v)) { ok = 0; break; }
+          if (refl) { c16 ^= (uint32_t)v; for (int k = 0; k < 8; k++) c16 = c16 & 1 ? c16 >> 1 ^ p16 : c16 >> 1; }
+          else { c16 ^= (uint32_t)v << 8; for (int k = 0; k < 8; k++) c16 = (c16 & 0x8000 ? c16 << 1 ^ p16 : c16 << 1) & 0xFFFF; }
+        }
+        A[o[0]] = ok ? (float)c16 : 0; pc += 8; break;
       }
       default: TRAP(RN_T_BAD_OP);
     }

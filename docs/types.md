@@ -64,9 +64,8 @@ The whole definition is editable below that, as JSON.
 ```
 
 - `id` holds lowercase letters, digits and `-`, starts with a letter, and is at most 32 characters.
-- `kind` is what it measures: `imu`, `mag`, `baro`, `fix`, `flow`, `tof`, or `dev` (outputs of its own). The
-  simulation is that quantity's built-in model, driven by your `params`, unless the type has a model of its own (Models,
-  below).
+- `kind` is what it measures: `imu`, `mag`, `baro`, `fix`, `flow`, `tof`, or `dev` (outputs of its own). A type
+  without a `model` is simulated by LiftLab's for that quantity, driven by your `params` (Models, below).
 - `bus` is `i2c`, `serial`, `camera` or `none`.
 - `board` is the job whose board it wires to at first: `core` (the flight controller) or `nav` (the Pi).
 - `fields` are its card's settings. Each field is one of these:
@@ -121,35 +120,43 @@ firmware to it, once per family.
 
 ## Models
 
-A sensor type can bring its own simulation model, written in rn (the flight programs' language). The simulator runs
-it at the sensor's sample rate, after its delay:
+How a sensor behaves in the simulator is its type's model: code in rn (the flight programs' language), LiftLab's own
+sensors included. The simulator says what is true where the sensor is; the model makes a reading of it, at the sensor's
+sample rate, and the reading arrives after its delay:
 
 ```js
 function model(st, p, params, dt) {
   if (st.h == null) st.h = p.field.humidity;
   st.h += (p.field.humidity - st.h) * Math.min(1, dt / params.tau);
-  return { humidity: st.h + params.noise * p.noise[0], temperature: p.air.temp };
+  return { humidity: st.h + params.noise * randn(), temperature: p.air.temp };
 }
 ```
 
 - `st` is its memory between samples. It starts again when the model changes or fails.
 - `p` is what it senses where it is, in its own axes:
-  - `p.t` (s) and `p.noise`: 8 standard normal draws from the noise seed, so the same seeds give the same readings;
+  - `p.t` (s), and `p.effects`: 1 while the world's **Sensor effects** are on;
   - one record for each probe in the type's `probes`:
     - `motion`: `gyro` (rad/s), `acc` (m/s², specific force), with the motors' vibration;
+    - `vibration`: `gyro` and `acc`, the motors' part of `motion` alone;
     - `magnetic`: the field, Earth's at strength 1 plus the motors';
+    - `motorField`: the motors' part of `magnetic` alone;
     - `pressure`: `alt` (m), `pa`, `wash` (m/s of prop wash);
     - `position`: `p`, `v` on the map, `sky` (0–1);
     - `ray`: m along its −z, −1 past 50 m;
-    - `flow`: `rate` (rad/s), `quality`, `range`;
+    - `flow`: `rate` (rad/s), `quality`, `range`, `zoom` (1/s the picture grows);
     - `air`: `speed` (m/s past it), `temp` (°C), `rho`;
     - `power`: the motors' pack, `volts` and `amps`;
   - `p.field.<name>` for each `field:<name>` in `probes`: a map field (below).
 - `params` are the part's settings: its type's `params` that are numbers (a switch is 0 or 1).
-- It returns its outputs. An output that isn't a finite number means no reading that time.
+- `randn()` draws a standard normal number from the noise seed, so the same seeds give the same readings. (`p.noise` has
+  eight, drawn before the model runs.)
+- It returns its outputs. `null`, or an output that isn't a finite number, means no reading that time.
 
-A model of a built-in quantity returns that quantity's outputs, and its readings go where the built-in's do. **Write its
-own model** in the Device library starts one:
+A model that reads `p.effects` gets a `wash` of 0 and a clear `sky` while the effects are off. A setting named `dropout`
+is a switch for a lost signal: while it is on, the sensor gives nothing.
+
+A model of a built-in quantity returns that quantity's outputs, and its readings go where the built-in's do. **Change the
+model** in the Device library starts from LiftLab's:
 
 | measures | returns |
 | --- | --- |
@@ -157,11 +164,11 @@ own model** in the Device library starts one:
 | heading (compass) | `mag[3]` |
 | air pressure | `alt` |
 | distance | `range` (−1: none) |
-| optical flow | `flow[2]`, `q`, `range` |
+| optical flow | `flow[2]`, `q`, `range`, and `zoom` if it has it |
 | position fix | `p[3]`, `v[3]` |
 
-The shipped quantities keep their built-in models, written in JavaScript (js/laws.js); a type without `model` uses
-them.
+LiftLab's are in `defaults/types/sensors/<kind>.json`; a type without a `model` uses its quantity's.
+tools/test_sensor_laws.js holds them to what the simulator read when they were part of it.
 
 ### Devices of their own
 

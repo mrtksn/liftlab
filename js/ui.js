@@ -260,7 +260,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
     const T = sensorTypeOf(c);
     if (T) {
       b.append(...sensorFields(c, T, pos));
-      if (T.model && typeof sensorReadout === 'function') b.append(sensorReadout(c));   // (its own model: what it reads now, or why not)
+      if (T.model && (c.kind === 'dev' || typeSource('sensors', sensorTypeId(c)) !== 'builtin')) b.append(sensorReadout(c));   // (a model of your own, or a device: what it reads now, or why not)
     } else b.append(el('p', { class: 'hint bad core-f', text: 'Its type (' + (c.stype || c.kind) + ') isn\'t installed: add it to the library to edit it.' }), pos);
     b.append(physF(slider(c, 'smass')), physF(checkF(c, 'known', T && T.known || 'Controller knows the position')));
   } else {
@@ -908,6 +908,7 @@ function migrateComps(comps) {
     if (c.type === 'joint' && c.torque == null) c.torque = 0.8;
     if (c.type === 'sensor') {   // saved before a setting of its type existed (an IMU's scale error, a compass's soft iron …), or weighing nothing
       const T = sensorTypeOf(c);
+      if (c.kind === 'fix' && c.needsSky == null) c.needsSky = c.quality === 'gps' || c.quality === 'rtk';
       if (T) for (const [k, v] of Object.entries(T.params)) if (c[k] == null) c[k] = JSON.parse(JSON.stringify(v));
       if (!(c.mass > 0)) c.mass = T && T.mass || 0.003;
     }

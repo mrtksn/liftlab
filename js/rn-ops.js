@@ -78,6 +78,16 @@ const RN_OPS = [
   // and a write 0. addr: 0–127; reg: 0–255, or −1 (a read with no register first).
   ['I2CR', 'iaai', [[0, 'w', 'N3']]],                            // I2CR list addr reg n: n bytes into a list of n (none: length 0)
   ['I2CW', 'daii', [[2, 'r', '$3']]],                            // I2CW d addr src n: send n bytes; d = 1 sent, 0 not
+  // A simulated device's chance (docs/types.md "Models"): a standard normal draw from the runner's hook; 0 without one
+  // (on the drone there is none).
+  ['RAND', 'd'],
+  // A motor bus (docs/types.md "Motors"): a serial line's bytes and a CAN bus's frames, through the runner's hooks; without
+  // one, or for a byte, an id or a wait that isn't valid, nothing is sent (0) and nothing comes.
+  ['SERW', 'diai', [[1, 'r', '$3']]],                            // SERW d src n cap: send n bytes; d = 1 sent, 0 not
+  ['SERR', 'iai', [[0, 'w', 'N2']]],                             // SERR list ms cap: up to cap bytes, waiting at most ms
+  ['CANW', 'daaiai', [[3, 'r', '$5']]],                          // CANW d top id src n cap: a frame of n bytes; top −1: an 11-bit id, else the upper 13 bits of 29 (id: the lower 16)
+  ['CANR', 'ia', [[0, 'w', 12]]],                                // CANR frame ms: the next frame within ms: present, id, top, n, 8 bytes
+  ['CRC16', 'diaiaaa', [[1, 'r', '$3']]],                        // CRC16 d src n cap poly start reflected
 ];
 const RN_VKIND = { add: 0, sub: 1, mul: 2, div: 3, rsub: 4, rdiv: 5 };
 // Operand positions of each view: [register, offset, stride, write?].

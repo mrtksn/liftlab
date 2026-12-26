@@ -110,7 +110,7 @@ function simBus(boardId) {
 }
 // A part's chip, one transfer: the bytes it gives (a write: []), or null if it failed (rt.chipErr says why)
 function chipRun(c, write, reg, n, bytes) {
-  const rt = sens.get(c.id), d = rt.drv, m = sensorCode(d.t, 'chip', d.chip);
+  const rt = sens.get(c.id), d = rt.drv, m = d.chipM || (d.chipM = sensorCode(d.t, 'chip', d.chip));
   if (m.error) { rt.chipErr = m.error; return null; }
   if (rt.chipKey !== m.key) { rt.chipKey = m.key; rt.chipArena = rnArena(m.P); }
   const A = rt.chipArena, f = m.f;
@@ -128,7 +128,7 @@ function chipRun(c, write, reg, n, bytes) {
 function sensorDriverPass(c, rt, m) {
   const d = rtDriverOf(c, rt); if (!d) return m;
   rt.chipV = driverOutputs(c.kind, m);
-  const P = sensorCode(d.t, 'driver', d.code, driverConstsOf(d));
+  const P = d.codeM || (d.codeM = sensorCode(d.t, 'driver', d.code, driverConstsOf(d)));
   if (P.error) { rt.drvErr = P.error; return null; }
   if (rt.drvKey !== P.key) { rt.drvKey = P.key; rt.drvArena = rnArena(P.P); rt.drvLast = null; }
   const A = rt.drvArena, f = P.f;

@@ -110,6 +110,11 @@
    "dp": 1
   }
  ],
+ "probes": [
+  "magnetic",
+  "motorField"
+ ],
+ "model": "// A magnetometer: the Earth's field (strength 1) as the iron around the chip bends it (soft iron) and adds to it (hard iron),\n// the motors' own field, and noise.\nfunction model(st, p, params, dt) {\n  if (st.hard == null) {\n    const h = params.hardIron, s = params.softIron;\n    st.hard = [randn() * h, randn() * h, randn() * h];\n    st.soft = [1 + randn() * s, randn() * s, randn() * s, randn() * s, 1 + randn() * s, randn() * s, randn() * s, randn() * s, 1 + randn() * s];\n  }\n  const earth = m3v(st.soft, sub(p.magnetic, p.motorField)), k = params.interference, n = params.noise;\n  return { mag: earth.map((v, i) => v + st.hard[i] + p.motorField[i] * k + randn() * n) };\n}\n",
  "drivers": {
   "none": {
    "label": "No hardware driver",

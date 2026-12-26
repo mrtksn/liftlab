@@ -125,6 +125,10 @@
    "dp": 3
   }
  ],
+ "probes": [
+  "flow"
+ ],
+ "model": "// A camera looking along its -z that sees the ground go by, with a rangefinder beside it. Its lens is a few per cent off;\n// the poorer the picture, the noisier the flow, and none of it when it's too dark, too plain or too fast.\nfunction model(st, p, params, dt) {\n  if (st.scale == null) st.scale = [1 + randn() * params.scale, 1 + randn() * params.scale];\n  const f = p.flow, d = f.range;\n  let x = 0, y = 0, q = 0, range = -1;\n  if (f.quality >= 0.15 && Math.sqrt(f.rate[0] * f.rate[0] + f.rate[1] * f.rate[1]) <= params.maxRate) {\n    const sd = params.noise / f.quality;\n    x = f.rate[0] * st.scale[0] + randn() * sd; y = f.rate[1] * st.scale[1] + randn() * sd; q = f.quality;\n  }\n  if (d >= params.minRange && d <= params.maxRange) range = d + randn() * params.rangeNoise * (1 + d);\n  return { flow: [x, y], q: q, range: range, zoom: f.zoom };\n}\n",
  "drivers": {
   "sim": {
    "label": "Simulation only (no hardware driver)",

@@ -51,6 +51,23 @@ function rnArena(P) { const A = new Float32Array(P.arenaSize); A.set(P.constData
 // A device bus transfer's limits (rn-ops.js I2CR, I2CW; runner/rn.c the same)
 const RN_BUS_MAX = 32;
 const rnByte = v => Number.isInteger(v) && v >= 0 && v <= 255;
+const RN_SER_MAX = 64;           // bytes a serial transfer moves (SERW, SERR)
+const RN_WAIT_MAX = 100;         // the longest a driver waits for an answer [ms] (SERR, CANR)
+const rnWait = ms => ms >= 0 && ms <= RN_WAIT_MAX;
+// A list of n bytes at address a, or null if they aren't bytes (or there are too many)
+const rnBytes = (A, a, n, cap) => { if (!(Number.isInteger(n) && n >= 0 && n <= cap)) return null; const b = Array.from(A.subarray(a, a + n)); return b.every(rnByte) ? b : null; };
+const rnCanId = (top, id) => Number.isInteger(top) && Number.isInteger(id) && (top === -1 ? id >= 0 && id <= 0x7FF : top >= 0 && top <= 0x1FFF && id >= 0 && id <= 0xFFFF);
+// CRC-16: bit by bit, high bit first (reflected: low bit first, poly still written the usual way round)
+function rnCrc16(b, poly, start, reflected) {
+  let c = start & 0xFFFF, p = poly & 0xFFFF;
+  if (reflected) { let r = 0; for (let i = 0; i < 16; i++) if (p >> i & 1) r |= 0x8000 >> i; p = r; }
+  for (const x of b) {
+    if (reflected) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? c >> 1 ^ p : c >> 1; }
+    else { c ^= x << 8; for (let k = 0; k < 8; k++) c = (c & 0x8000 ? c << 1 ^ p : c << 1) & 0xFFFF; }
+  }
+  return c;
+}
+const rnU16 = v => Number.isInteger(v) && v >= 0 && v <= 0xFFFF;
 const rnBusArgs = (addr, reg) => Number.isInteger(addr) && addr >= 0 && addr <= 127 && Number.isInteger(reg) && reg >= -1 && reg <= 255;
 const rnTruthy = x => x !== 0 && x === x;
 const rnRound = x => Math.floor(x + 0.5);
@@ -184,6 +201,25 @@ function rnRun(P, A, key, stats, from) {
         const nb = o4, bytes = Array.from(A.subarray(o3, o3 + nb));
         A[o1] = P.bus && rnBusArgs(A[o2], -1) && nb >= 1 && nb <= RN_BUS_MAX && bytes.every(rnByte) && P.bus('w', A[o2], -1, bytes) ? 1 : 0; pc += 5; break;
       }
+      case 79: A[o1] = P.rand ? P.rand() : 0; pc += 2; break;                                                // RAND
+      case 80: { const b = rnBytes(A, o2, A[o3], Math.min(o4, RN_SER_MAX)); A[o1] = b && b.length && P.serial && P.serial('w', b, 0) ? 1 : 0; pc += 5; break; }   // SERW
+      case 81: {                                                                                             // SERR
+        const b = (P.serial && o3 >= 1 && o3 <= RN_SER_MAX && rnWait(A[o2]) && P.serial('r', o3, A[o2])) || [], nb = b.every(rnByte) ? Math.min(b.length, o3) : 0;
+        A[o1] = nb; for (let k = 0; k < o3; k++) A[o1 + 1 + k] = k < nb ? b[k] : 0; pc += 4; break;
+      }
+      case 82: {                                                                                             // CANW
+        const top = A[o2], id = A[o3], b = rnBytes(A, o4, A[code[pc + 5]], Math.min(code[pc + 6], 8));
+        A[o1] = b && rnCanId(top, id) && P.can && P.can('w', { id, top, data: b }) ? 1 : 0; pc += 7; break;
+      }
+      case 83: {                                                                                             // CANR
+        const m = P.can && rnWait(A[o2]) ? P.can('r', A[o2]) : null, ok = !!(m && rnCanId(m.top, m.id) && m.data.length <= 8 && m.data.every(rnByte));
+        A[o1] = ok ? 1 : 0; A[o1 + 1] = ok ? m.id : 0; A[o1 + 2] = ok ? m.top : 0; A[o1 + 3] = ok ? m.data.length : 0;
+        for (let k = 0; k < 8; k++) A[o1 + 4 + k] = ok && k < m.data.length ? m.data[k] : 0; pc += 3; break;
+      }
+      case 84: {                                                                                             // CRC16
+        const b = rnBytes(A, o2, A[o3], o4), poly = A[code[pc + 5]], start = A[code[pc + 6]];
+        A[o1] = b && rnU16(poly) && rnU16(start) ? rnCrc16(b, poly, start, rnTruthy(A[code[pc + 7]])) : 0; pc += 8; break;
+      }
       default: trap('unknown step ' + op);
     }
   }
@@ -193,6 +229,8 @@ function rnRun(P, A, key, stats, from) {
 const rnBls = (...a) => (typeof bls === 'function' ? bls : globalThis.bls)(...a);
 
 /* ───────── values in and out of the arena ───────── */
+// A record's fields in order, [name, type, where in it, size], worked out once
+const rnFields = t => { if (!t.fe) { let o = 0; Object.defineProperty(t, 'fe', { value: Object.entries(t.f).map(([k, ft]) => { const n = tsize(ft), f = [k, ft, o, n]; o += n; return f; }) }); } return t.fe; };
 function rnWrite(A, at, t, v, path) {
   switch (t.k) {
     case 'num': A[at] = v === true ? 1 : v === false ? 0 : v; return;
@@ -200,7 +238,10 @@ function rnWrite(A, at, t, v, path) {
     case 'arr': { const es = tsize(t.el); if (!v || v.length < t.n) throw new Error(`${path}: expected ${t.n} elements`); if (t.el.k === 'num') { for (let i = 0; i < t.n; i++) A[at + i] = v[i]; return; } for (let i = 0; i < t.n; i++) rnWrite(A, at + i * es, t.el, v[i], path + '[' + i + ']'); return; }
     case 'list': { if (!v || v.length > t.cap) throw new Error(`${path}: ${v ? v.length : 'no'} elements, room for ${t.cap}`); A[at] = v.length; const es = tsize(t.el); if (t.el.k === 'num') { for (let i = 0; i < v.length; i++) A[at + 1 + i] = v[i]; return; } for (let i = 0; i < v.length; i++) rnWrite(A, at + 1 + i * es, t.el, v[i], path + '[' + i + ']'); return; }
     case 'ring': { if (v.length > t.cap) throw new Error(`${path}: too long`); A[at] = v.length; A[at + 1] = 0; const es = tsize(t.el); for (let i = 0; i < v.length; i++) rnWrite(A, at + 2 + i * es, t.el, v[i], path); return; }
-    case 'rec': { let o = 0; for (const [k, ft] of Object.entries(t.f)) { const fv = v[k]; if (ft.k !== 'opt' && fv == null) throw new Error(`${path}.${k} is missing`); rnWrite(A, at + o, ft, fv, path + '.' + k); o += tsize(ft); } return; }
+    case 'rec': for (const [k, ft, o] of rnFields(t)) {
+      const fv = v[k]; if (typeof fv === 'number' && ft.k === 'num') { A[at + o] = fv; continue; }
+      if (ft.k !== 'opt' && fv == null) throw new Error(`${path}.${k} is missing`); rnWrite(A, at + o, ft, fv, path + '.' + k);
+    } return;
     case 'opt': if (v == null) { A[at] = 0; return; } A[at] = 1; rnWrite(A, at + 1, t.t, v, path); return;
   }
   throw new Error('internal: write ' + t.k);
@@ -212,7 +253,7 @@ function rnRead(A, at, t, into) {
     case 'arr': { const es = tsize(t.el), o = Array.isArray(into) && into.length === t.n ? into : new Array(t.n); for (let i = 0; i < t.n; i++) o[i] = t.el.k === 'num' ? A[at + i] : rnRead(A, at + i * es, t.el, o[i]); return o; }
     case 'list': { const n = A[at], es = tsize(t.el), o = Array.isArray(into) && into.length === n ? into : new Array(n); for (let i = 0; i < n; i++) o[i] = t.el.k === 'num' ? A[at + 1 + i] : rnRead(A, at + 1 + i * es, t.el, o[i]); return o; }
     case 'ring': { const n = A[at], h = A[at + 1], es = tsize(t.el), o = []; for (let i = 0; i < n; i++) o.push(rnRead(A, at + 2 + ((h + i) % t.cap) * es, t.el)); return o; }
-    case 'rec': { const o = into && typeof into === 'object' && !Array.isArray(into) ? into : {}; let off = 0; for (const [k, ft] of Object.entries(t.f)) { o[k] = rnRead(A, at + off, ft, o[k]); off += tsize(ft); } return o; }
+    case 'rec': { const o = into && typeof into === 'object' && !Array.isArray(into) ? into : {}; for (const [k, ft, off] of rnFields(t)) o[k] = rnRead(A, at + off, ft, o[k]); return o; }
     case 'opt': return A[at] ? rnRead(A, at + 1, t.t, into) : null;
   }
   throw new Error('internal: read ' + t.k);

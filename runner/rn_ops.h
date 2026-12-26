@@ -4,7 +4,7 @@
 
 #define RN_MAGIC 0x52464244u
 #define RN_VERSION 2
-#define RN_NOPS 79
+#define RN_NOPS 85
 
 enum rn_op {
   RN_NOP = 0,
@@ -86,11 +86,17 @@ enum rn_op {
   RN_TRIG = 76,
   RN_I2CR = 77,
   RN_I2CW = 78,
+  RN_RAND = 79,
+  RN_SERW = 80,
+  RN_SERR = 81,
+  RN_CANW = 82,
+  RN_CANR = 83,
+  RN_CRC16 = 84,
 };
 
-static const char *const rn_op_name[RN_NOPS] = {"NOP", "MOV", "ADD", "SUB", "MUL", "DIV", "MOD", "POW", "MIN", "MAX", "ATAN2", "LT", "LE", "EQ", "NE", "NEG", "ABS", "SQRT", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN", "EXP", "LOG", "FLOOR", "CEIL", "ROUND", "SIGN", "NOT", "TRUTH", "SEL", "CLAMP", "FMA", "JMP", "JZ", "JNZ", "TRAP", "CPY", "FILL", "LLEN", "LFILL", "CPYL", "PUSH", "RPUSH", "RSHIFT", "RCLR", "IDX", "IDXI", "RIDX", "LDI", "STI", "CPI", "CPO", "AR", "M3V", "M3M", "M3T", "CRS", "QMUL", "QMAT", "QNORM", "M2Q", "UNIT3", "NRM3", "DOT3", "ADD3", "SUB3", "SCL3", "BLS", "VV", "VS", "VDOT", "LOGV", "TRACE", "TRIG", "I2CR", "I2CW"};
+static const char *const rn_op_name[RN_NOPS] = {"NOP", "MOV", "ADD", "SUB", "MUL", "DIV", "MOD", "POW", "MIN", "MAX", "ATAN2", "LT", "LE", "EQ", "NE", "NEG", "ABS", "SQRT", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN", "EXP", "LOG", "FLOOR", "CEIL", "ROUND", "SIGN", "NOT", "TRUTH", "SEL", "CLAMP", "FMA", "JMP", "JZ", "JNZ", "TRAP", "CPY", "FILL", "LLEN", "LFILL", "CPYL", "PUSH", "RPUSH", "RSHIFT", "RCLR", "IDX", "IDXI", "RIDX", "LDI", "STI", "CPI", "CPO", "AR", "M3V", "M3M", "M3T", "CRS", "QMUL", "QMAT", "QNORM", "M2Q", "UNIT3", "NRM3", "DOT3", "ADD3", "SUB3", "SCL3", "BLS", "VV", "VS", "VDOT", "LOGV", "TRACE", "TRIG", "I2CR", "I2CW", "RAND", "SERW", "SERR", "CANW", "CANR", "CRC16"};
 /* operand kinds: d scalar written, a scalar read, t jump target, i immediate, r register written, R register read, o read or -1, g register read or -1 */
-static const char *const rn_op_spec[RN_NOPS] = {"", "da", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "daaa", "daaa", "daaa", "t", "at", "at", "i", "iii", "iai", "iaii", "iaii", "iiii", "iiii", "iiii", "iii", "iii", "riaii", "rRiaai", "riaii", "dRi", "Ria", "iRii", "Riii", "ri", "iii", "iii", "ii", "iii", "iii", "ii", "ii", "ii", "ii", "di", "dii", "iii", "iii", "iia", "iiiiiiooaii", "igiigiigiiai", "igiigiiaai", "dgiigiiai", "iii", "iii", "i", "iaai", "daii"};
+static const char *const rn_op_spec[RN_NOPS] = {"", "da", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "daa", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "da", "daaa", "daaa", "daaa", "t", "at", "at", "i", "iii", "iai", "iaii", "iaii", "iiii", "iiii", "iiii", "iii", "iii", "riaii", "rRiaai", "riaii", "dRi", "Ria", "iRii", "Riii", "ri", "iii", "iii", "ii", "iii", "iii", "ii", "ii", "ii", "ii", "di", "dii", "iii", "iii", "iia", "iiiiiiooaii", "igiigiigiiai", "igiigiiaai", "dgiigiiai", "iii", "iii", "i", "iaai", "daii", "d", "diai", "iai", "daaiai", "ia", "diaiaaa"};
 
 /* blocks: operand, write?, kind (n: fixed size x, $: size in operand x, L: list 1 + cap(op y) * stride(op x), R: ring 2 + …, N: 1 + op x) */
 typedef struct { signed char op, operand, write, kind; signed char x, y; } rn_blk;
@@ -113,7 +119,7 @@ static const rn_view rn_op_view[RN_NVIEW] = {
   {RN_VDOT, 4, 5, 6, 0}
 };
 
-#define RN_NBLK 61
+#define RN_NBLK 66
 static const rn_blk rn_op_blk[RN_NBLK] = {
   {39, 0, 1, '$', 2, 0},
   {39, 1, 0, '$', 2, 0},
@@ -175,7 +181,12 @@ static const rn_blk rn_op_blk[RN_NBLK] = {
   {74, 1, 0, '$', 2, 0},
   {75, 1, 0, '$', 2, 0},
   {77, 0, 1, 'N', 3, 0},
-  {78, 2, 0, '$', 3, 0}
+  {78, 2, 0, '$', 3, 0},
+  {80, 1, 0, '$', 3, 0},
+  {81, 0, 1, 'N', 2, 0},
+  {82, 3, 0, '$', 5, 0},
+  {83, 0, 1, 'n', 12, 0},
+  {84, 1, 0, '$', 3, 0}
 };
 
 #endif

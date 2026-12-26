@@ -7,15 +7,14 @@
 // when a layer changes.
 //
 // A sensor part keeps its type's id in stype, or none for a built-in (whose id is its kind, so designs saved before types
-// need nothing). Its kind is the quantity it measures, which the simulator's models and the firmware's drivers know:
-// imu, mag, baro, fix, flow, tof.
+// need nothing). Its kind is the quantity it measures, which says where its readings go: imu, mag, baro, fix, flow, tof.
 const TYPES_SHIPPED = (typeof LL_DEFAULTS !== 'undefined' ? LL_DEFAULTS : require('./defaults-data.js')).types;
-const SENSOR_QUANTITIES = ['imu', 'mag', 'baro', 'fix', 'flow', 'tof', 'dev'];   // what the simulator can model (sensors.js measure; dev: a
-                                                                              // device with outputs of its own, from its model)
+const SENSOR_QUANTITIES = ['imu', 'mag', 'baro', 'fix', 'flow', 'tof', 'dev'];   // (dev: a device with outputs of its own, from its model)
 // What a model of a built-in quantity returns (its readings fill that quantity's place: sensors.js readSensors), and
 // what a model may sense: the simulator's probes (sensor-models.js), or a world field (field:<name>).
 const KIND_OUTPUTS = { imu: [['gyro', 3], ['accel', 3]], mag: [['mag', 3]], baro: [['alt', 1]], tof: [['range', 1]], flow: [['flow', 2], ['q', 1], ['range', 1]], fix: [['p', 3], ['v', 3]] };
-const PROBE_NAMES = ['motion', 'magnetic', 'pressure', 'position', 'ray', 'flow', 'air', 'power'];
+const KIND_OPTIONAL = { flow: [['zoom', 1]] };   // and may return: how fast the picture grows [1/s]
+const PROBE_NAMES = ['motion', 'vibration', 'magnetic', 'motorField', 'pressure', 'position', 'ray', 'flow', 'air', 'power'];
 const OUT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,23}$/;
 // A sensor type's outputs: [[name, size]…]: its quantity's, or its own (a dev's).
 const typeOutputs = t => t.kind === 'dev' ? Object.entries(t.outputs || {}).map(([k, o]) => [k, (o && o.size) || 1]) : KIND_OUTPUTS[t.kind] || [];

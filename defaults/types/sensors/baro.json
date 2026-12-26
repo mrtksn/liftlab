@@ -27,7 +27,8 @@
   "rate": 50,
   "latency": 20,
   "noise": 0.15,
-  "drift": 0.01
+  "drift": 0.01,
+  "baroWash": 0.05
  },
  "fields": [
   {
@@ -79,8 +80,24 @@
    "step": 0.001,
    "u": "m/√s",
    "dp": 3
+  },
+  {
+   "id": "baroWash",
+   "label": "Prop wash (Sensor effects)",
+   "path": [
+    "baroWash"
+   ],
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "u": "×",
+   "dp": 2
   }
  ],
+ "probes": [
+  "pressure"
+ ],
+ "model": "// A barometer: its height from the air's pressure, which the weather and its own temperature drift. The props' wash over\n// it reads as a little lower (with the map's Sensor effects on).\nfunction model(st, p, params, dt) {\n  if (st.drift == null) st.drift = 0;\n  st.drift = st.drift + randn() * params.drift * Math.sqrt(dt);\n  const wash = p.effects ? Math.min(5, params.baroWash * p.pressure.wash * p.pressure.wash / (2 * G)) : 0;\n  return { alt: p.pressure.alt - wash + st.drift + randn() * params.noise };\n}\n",
  "drivers": {
   "auto": {
    "label": "Auto-detect BMP180 / BMP280 / BME280",

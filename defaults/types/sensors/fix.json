@@ -35,7 +35,8 @@
      "latency": 150,
      "noise": 0.2,
      "wander": 0.6,
-     "velNoise": 0.1
+     "velNoise": 0.1,
+     "needsSky": true
     }
    },
    "rtk": {
@@ -45,7 +46,8 @@
      "latency": 80,
      "noise": 0.02,
      "wander": 0.02,
-     "velNoise": 0.03
+     "velNoise": 0.03,
+     "needsSky": true
     }
    },
    "mocap": {
@@ -55,7 +57,8 @@
      "latency": 10,
      "noise": 0.002,
      "wander": 0,
-     "velNoise": 0.01
+     "velNoise": 0.01,
+     "needsSky": false
     }
    }
   }
@@ -68,7 +71,8 @@
   "latency": 150,
   "noise": 0.2,
   "wander": 0.6,
-  "velNoise": 0.1
+  "velNoise": 0.1,
+  "needsSky": true
  },
  "fields": [
   {
@@ -139,10 +143,19 @@
    "preset": true
   },
   {
+   "id": "needsSky",
+   "check": "Needs open sky (Sensor effects)",
+   "preset": true
+  },
+  {
    "id": "dropout",
    "check": "Signal lost (no fix)"
   }
  ],
+ "probes": [
+  "position"
+ ],
+ "model": "// A position fix (GPS, RTK or a motion-capture room): where it is and how fast it goes, with noise on an error that\n// wanders over half a minute, half as much again in height. One that needs the open sky gets worse the less it sees of\n// it, and has no fix under 40 % (with the map's Sensor effects on).\nfunction model(st, p, params, dt) {\n  let k = 1;\n  if (p.effects && params.needsSky) {\n    if (p.position.sky < 0.4) return null;\n    k = 1 + 3 * (1 - p.position.sky);\n  }\n  const w = params.wander * k, n = params.noise * k, vn = params.velNoise * k;\n  if (st.e == null) st.e = [randn() * w, randn() * w, randn() * w];\n  const a = Math.exp(-dt / 30), s = w * Math.sqrt(1 - a * a), P = p.position.p, V = p.position.v;\n  st.e = [a * st.e[0] + s * randn(), a * st.e[1] + s * randn(), a * st.e[2] + s * randn()];\n  return { p: [P[0] + st.e[0] + randn() * n, P[1] + st.e[1] + randn() * n, P[2] + 1.5 * st.e[2] + randn() * n],\n           v: [V[0] + randn() * vn, V[1] + randn() * vn, V[2] + randn() * vn] };\n}\n",
  "drivers": {
   "nmea": {
    "label": "NMEA GPS → Pi serial port",
