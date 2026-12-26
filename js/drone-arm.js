@@ -23,8 +23,10 @@ function armOff() {
   if (rtPilotOn('arm')) { rtPilotDo('arm'); if (typeof LAB !== 'undefined') LAB.frame?.contentWindow?.fcIde?.knobIs?.(rtPilotKnob('arm').k.name, 0); }   // (its switch in the FC lab too)
   ARM.was = false;
 }
-// Whether the flight controller reads its IMU: false when it says it doesn't, null when unknown (left out of the telemetry)
-function armImuOk() { const f = DL.rt?.tel, v = f && dlNow() - DL.telT < dlFresh() ? f[DL_T.S + 7] : NaN; return Number.isFinite(v) ? v > 0.5 : null; }
+// A design with a propeller: it flies, or may. One without (a robot on the ground) misses no IMU if it has none.
+const armFlies = () => cfg.comps.some(c => c.type === 'motor');
+// Whether the flight controller reads its IMU: false when it says it doesn't, null when unknown (left out of the telemetry) or it needs none
+function armImuOk() { if (!armFlies() && !sensorsOf('imu').length) return null; const f = DL.rt?.tel, v = f && dlNow() - DL.telT < dlFresh() ? f[DL_T.S + 7] : NaN; return Number.isFinite(v) ? v > 0.5 : null; }
 const ARM_NO_IMU = 'the flight controller reads no IMU: check its wiring (SDA, SCL, 3.3 V, ground)';
 // Both programs run (the Pi's, when the drone has one)
 const armRuns = () => runtimeState()?.[0] === 'Running' && !dlPiState();
@@ -86,6 +88,7 @@ function armHeard() {
     }
   }, 200); }
 
+const armOrRun = () => rtPilotKnob('arm') ? 'Arm or Run' : 'Run';
 // The banner while connected: a note of Arm's, else what keeps the drone from flying. [title, why, tone] or null.
 function droneWaits() {
   if (ARM.note && performance.now() < ARM.note.until) return ARM.note.w;
@@ -94,8 +97,8 @@ function droneWaits() {
   if (st[0] === '–') return ['No word from the drone', st[1], 'bad'];
   if (armImuOk() === false) return ['No IMU', ARM_NO_IMU.replace(/^the flight controller reads no IMU: /, ''), 'bad'];
   if (st[0] === 'Sleeping') return ['Sleeping', st[1], ''];
-  if (st[0] === 'Ready') return ['Waiting for Run', 'Arm or Run starts the program', ''];
-  if (st[0] !== 'Running') return [st[0], st[1] + (st[0] === 'Halted' ? '. Arm or Run clears it' : ''), 'bad'];
-  const pi = dlPiState(); if (pi) return [pi[0], (pi[1] || '') + (/halted/.test(pi[0]) ? '. Arm or Run clears it' : ''), 'bad'];
+  if (st[0] === 'Ready') return ['Waiting for Run', armOrRun() + ' starts the program', ''];
+  if (st[0] !== 'Running') return [st[0], st[1] + (st[0] === 'Halted' ? `. ${armOrRun()} clears it` : ''), 'bad'];
+  const pi = dlPiState(); if (pi) return [pi[0], (pi[1] || '') + (/halted/.test(pi[0]) ? `. ${armOrRun()} clears it` : ''), 'bad'];
   return null;
 }

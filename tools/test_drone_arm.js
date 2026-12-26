@@ -7,14 +7,14 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 let fails = 0; const CHECK = (ok, what) => { console.log(`${ok ? '  ok  ' : '  FAIL'} ${what}`); if (!ok) fails++; };
 
 let tick = null, now = 0;
-const W = { on: true, arm: 0, st: ['Running', ''], pi: null, phase: 0, prog: [true, ''], ran: 0, said: [], imu: 1, logs: true };
+const W = { on: true, arm: 0, st: ['Running', ''], pi: null, phase: 0, prog: [true, ''], ran: 0, said: [], imu: 1, logs: true, sensors: 0 };
 const K = [{ name: 'arm', label: 'Arm', kind: 'switch', pilot: 'arm' }, { name: 'fly', label: 'Take off (off: land)', kind: 'switch', pilot: 'fly' }, { name: 'forward', label: 'Forward', kind: 'button' }];
 const ctx = {
   console, setInterval: f => { tick = f; return 0; }, performance: { now: () => now },
   droneOn: () => W.on, rtPilotKnob: () => ({ k: K[0] }), rtPilotOn: () => W.arm > 0.5, rtPilotDo: () => { W.arm = W.arm > 0.5 ? 0 : 1; },
   runtimeState: () => W.st, dlPiState: () => W.pi, dlPiShow: () => W.phase, dlProgLine: () => W.prog,
   runtimeCtl: c => { if (c === 'run') W.ran++; }, DL: { rt: { C: { panel: { knobs: K } }, logs: [], get tel() { const f = new Float32Array(40); f[11 + 7] = W.imu; return f; } }, telT: 0 },
-  dlNow: () => 0, dlFresh: () => 1, DL_T: { S: 11 }, dlLink: () => ({ logs: W.logs }),
+  cfg: { comps: [{ type: 'motor' }] }, sensorsOf: () => Array(W.sensors).fill({}), dlNow: () => 0, dlFresh: () => 1, DL_T: { S: 11 }, dlLink: () => ({ logs: W.logs }),
   liftlabConsole: { write: (lvl, src, t) => W.said.push(`${lvl} ${src}: ${t}`) },
 };
 ctx.globalThis = ctx;
@@ -65,6 +65,8 @@ W.st = ['Running', '']; now += 9000;
 fresh(); W.imu = 0; W.arm = 1; run(0.4);
 CHECK(W.arm === 0 && W.ran === 0 && W.said.some(s => /Not armed: the flight controller reads no IMU/.test(s)), 'no IMU: not armed, said');
 now += 9000; CHECK(droneWaits()[0] === 'No IMU', 'banner: no IMU');
+ctx.cfg.comps = []; CHECK(droneWaits() === null, 'a robot whose design has no propeller and no IMU: nothing is missing');
+W.sensors = 1; CHECK(droneWaits()[0] === 'No IMU', 'a robot whose design has one: said'); W.sensors = 0; ctx.cfg.comps = [{ type: 'motor' }];
 W.imu = NaN; CHECK(droneWaits() === null, 'the IMU left out of the telemetry: unknown, nothing said');
 W.imu = 1;
 

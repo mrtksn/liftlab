@@ -164,7 +164,7 @@ async function upRun(picked) {
         done.push('the Pi restarted');
       }
     }
-    Object.assign(UP, { msg: `On the drone: ${done.join(', ')}. First flight after this: low, and ready to stop.`, tone: 'ok' });
+    Object.assign(UP, { msg: `On the drone: ${done.join(', ')}.${armFlies() ? ' First flight after this: low, and ready to stop.' : ''}`, tone: 'ok' });
   } catch (e) {
     Object.assign(UP, { msg: e.message === 'stopped' ? 'Stopped.' : `${done.length ? `Sent ${done.join(', ')}; then ` : ''}${e.message}`, tone: e.message === 'stopped' ? '' : 'bad' });
   } finally {

@@ -211,13 +211,15 @@ the board's other free pins, an encoder first those that only listen. Yours stay
 | Motor | Wires | Needs |
 |---|---|---|
 | servo | signal | its own 5–6 V; common ground |
-| gear motor | its chip's inputs: IN1, IN2 · PWM, IN1, IN2 · PWM, DIR | a pulldown (10 kΩ) on each input, so it stands still while the ESP32 starts; a TB6612's STBY high |
+| gear motor | its chip's inputs: IN1, IN2 · PWM, IN1, IN2 · PWM, DIR | both inputs the same while the ESP32 starts, so it stands still: a pulldown (10 kΩ) on each, or the pull-ups many L9110S modules have. Those go to the motor's supply: keep it at 5 V. A TB6612's STBY high |
 | its encoder | A, B | pull-ups if it has open-drain outputs: GPIO 34–39 of an ESP32 have none of their own. Turning the wrong way: swap A and B |
 | serial bus (Feetech, Dynamixel) | TX, RX of a UART of its own, up to 12 motors on it | an adapter from TX and RX to the motors' one wire (or RS-485, with a direction pin) |
 | CAN bus (Damiao, RobStride) | TX, RX | a CAN transceiver, and 120 Ω at both ends of the line |
 
 A board drives 8 servos, 12 motors on bridges and buses, and 16 outputs in all, propellers included. An ESP32 counts 8 encoders, an
 S3 4, a C3 none. Every motor on a bus needs a number of its own, and the bus one speed.
+
+An input that comes loose can start a motor on a bridge: its supply off before you move a wire.
 
 **When it stops** (its card): to its middle or standing still, held, or let go, as its type can. It happens when the program stops,
 panics or isn't there. If the board itself loses power, a motor on a bus goes on with what it was told last, unless it has a
@@ -255,6 +257,20 @@ Add **ToF rangefinder** in Airframe. The default is the flight-core ESP32's shar
 **ESP32.** Install the updated flight firmware and send the wiring settings. The console setting is `tof=82` at the factory address or `tof=-1` to disable it. Open **Install → Check → Messages and settings** to see the reading over USB. The firmware polls at 10 Hz and reports metres, out of range, or unavailable. The module may cap a return at 2.50 m. Check the reading against a wall at a measured distance. [HCJ I²C example](https://blog.csdn.net/HCJ_Application/article/details/124678978)
 
 In simulation the sensor looks along its local −Z axis by default, with a 0.05–2.50 m range. Adjust the mount to aim it elsewhere. The 3D view shows its beam and **Health → State estimate** shows the reading. The measurement is distance along the beam. The flight controller continues to derive altitude from its existing references.
+
+## On the bench, without a Pi
+
+A Mac or a Linux computer can stand in for the Pi, over the ESP32's USB: a board whose USB goes through a CP2102 or a CH340 (an S3's
+own USB takes settings, but no program). With its firmware and wiring installed, and the installer closed:
+
+```
+sh runner/pi/build.sh
+mkdir -p /tmp/bench && cd /tmp/bench                       # it keeps its files where it runs
+PATH_TO_LIFTLAB/runner/pi/dfb_pi --link /dev/cu.usbserial-0001 --link-watch 3
+python3 PATH_TO_LIFTLAB/runner/ground/wifi_bridge.py --drone 127.0.0.1      # in a second terminal
+```
+
+Then Connect to drone, Upload, Run. Motors have a supply of their own, its ground joined to the ESP32's.
 
 ## Sending a design
 
