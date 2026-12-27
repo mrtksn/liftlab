@@ -787,7 +787,7 @@ function presetInto(key) {
 }
 function loadPreset(key) {
   presetInto(key); openSet.clear();
-  cfg.software = designProgram(); delete cfg.speeds;
+  cfg.software = layoutProgram(key); delete cfg.speeds;
   syncFlightUi();
   designLoaded(null, ''); designs.preset = key; afterLoad();
   if (PRESETS[key].blank && typeof setEditMode === 'function') setEditMode(true);   // a bare frame: straight to building

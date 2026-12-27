@@ -1,0 +1,591 @@
+{
+ "label": "Strider (balances on two wheeled legs, ESP32-S3)",
+ "about": "Two legs of carbon tube, six joint motors on one CAN bus, tyres at the feet. It stands up by itself, balances, crouches, leans into its turns and hops: Arm, then Show. Masses and sizes are from the parts' data sheets, its frame's are estimates; it has not been built.",
+ "program": "balance",
+ "frame": 0.28,
+ "frameShape": {
+  "aero": "prism",
+  "size": [
+   0.17,
+   0.11,
+   0.05
+  ]
+ },
+ "mode": "drive",
+ "battery": {
+  "cells": 6,
+  "capacity": 1.3,
+  "rInt": 0.05,
+  "maxA": 60,
+  "low": 3.4,
+  "avionicsW": 0.3,
+  "drawModel": 2
+ },
+ "boards": [
+  {
+   "id": 1,
+   "kind": "s3",
+   "name": "ESP32-S3",
+   "tasks": [
+    "core"
+   ]
+  }
+ ],
+ "wiring": {
+  "23": {
+   "driver": "mpu",
+   "address": 104
+  },
+  "board": {
+   "batteryPin": 1,
+   "batteryDivider": 11
+  }
+ },
+ "comps": [
+  {
+   "id": 1,
+   "type": "joint",
+   "name": "Left hip",
+   "pos": [
+    0,
+    0.085,
+    0
+   ],
+   "hingeAz": 90,
+   "hingeEl": 0,
+   "mtype": "damiao",
+   "mode": "auto",
+   "manual": 0,
+   "stop": "hold",
+   "mass": 0.3,
+   "failMode": "jam",
+   "by": 0,
+   "busId": 1,
+   "range": 120,
+   "kp": 80,
+   "kd": 2,
+   "busHz": 250
+  },
+  {
+   "id": 2,
+   "type": "link",
+   "name": "Left thigh",
+   "pos": [
+    0,
+    0.118,
+    0
+   ],
+   "az": 180,
+   "el": -12,
+   "roll": 0,
+   "length": 0.14,
+   "mass": 0.018,
+   "known": true,
+   "parent": 1,
+   "material": {
+    "type": "carbon-tube"
+   },
+   "section": {
+    "shape": "tube",
+    "d": 0.016,
+    "wall": 0.0015
+   }
+  },
+  {
+   "id": 3,
+   "type": "joint",
+   "name": "Left knee",
+   "pos": [
+    -0.13694,
+    0.118,
+    -0.02911
+   ],
+   "hingeAz": 90,
+   "hingeEl": 0,
+   "mtype": "damiao",
+   "mode": "auto",
+   "manual": 0,
+   "stop": "hold",
+   "mass": 0.3,
+   "failMode": "jam",
+   "by": 0,
+   "busId": 2,
+   "parent": 2,
+   "range": 160,
+   "kp": 80,
+   "kd": 2,
+   "busHz": 250
+  },
+  {
+   "id": 4,
+   "type": "link",
+   "name": "Left shin",
+   "pos": [
+    -0.13694,
+    0.15,
+    -0.02911
+   ],
+   "az": 0,
+   "el": -12,
+   "roll": 0,
+   "length": 0.14,
+   "mass": 0.018,
+   "known": true,
+   "parent": 3,
+   "material": {
+    "type": "carbon-tube"
+   },
+   "section": {
+    "shape": "tube",
+    "d": 0.016,
+    "wall": 0.0015
+   }
+  },
+  {
+   "id": 5,
+   "type": "joint",
+   "name": "Left wheel motor",
+   "pos": [
+    0,
+    0.15,
+    -0.05822
+   ],
+   "hingeAz": 90,
+   "hingeEl": 0,
+   "mtype": "damiao",
+   "mode": "auto",
+   "manual": 0,
+   "stop": "zero",
+   "mass": 0.3,
+   "failMode": "jam",
+   "by": 2,
+   "busId": 3,
+   "parent": 4,
+   "busHz": 500
+  },
+  {
+   "id": 6,
+   "type": "wheel",
+   "name": "Left wheel",
+   "pos": [
+    0,
+    0.185,
+    -0.05822
+   ],
+   "hingeAz": 90,
+   "hingeEl": 0,
+   "mass": 0.07,
+   "known": true,
+   "radius": 0.075,
+   "width": 0.022,
+   "parent": 5
+  },
+  {
+   "id": 7,
+   "type": "joint",
+   "name": "Right hip",
+   "pos": [
+    0,
+    -0.085,
+    0
+   ],
+   "hingeAz": -90,
+   "hingeEl": 0,
+   "mtype": "damiao",
+   "mode": "auto",
+   "manual": 0,
+   "stop": "hold",
+   "mass": 0.3,
+   "failMode": "jam",
+   "by": 0,
+   "busId": 4,
+   "range": 120,
+   "kp": 80,
+   "kd": 2,
+   "busHz": 250
+  },
+  {
+   "id": 8,
+   "type": "link",
+   "name": "Right thigh",
+   "pos": [
+    0,
+    -0.118,
+    0
+   ],
+   "az": 180,
+   "el": -12,
+   "roll": 0,
+   "length": 0.14,
+   "mass": 0.018,
+   "known": true,
+   "parent": 7,
+   "material": {
+    "type": "carbon-tube"
+   },
+   "section": {
+    "shape": "tube",
+    "d": 0.016,
+    "wall": 0.0015
+   }
+  },
+  {
+   "id": 9,
+   "type": "joint",
+   "name": "Right knee",
+   "pos": [
+    -0.13694,
+    -0.118,
+    -0.02911
+   ],
+   "hingeAz": -90,
+   "hingeEl": 0,
+   "mtype": "damiao",
+   "mode": "auto",
+   "manual": 0,
+   "stop": "hold",
+   "mass": 0.3,
+   "failMode": "jam",
+   "by": 0,
+   "busId": 5,
+   "parent": 8,
+   "range": 160,
+   "kp": 80,
+   "kd": 2,
+   "busHz": 250
+  },
+  {
+   "id": 10,
+   "type": "link",
+   "name": "Right shin",
+   "pos": [
+    -0.13694,
+    -0.15,
+    -0.02911
+   ],
+   "az": 0,
+   "el": -12,
+   "roll": 0,
+   "length": 0.14,
+   "mass": 0.018,
+   "known": true,
+   "parent": 9,
+   "material": {
+    "type": "carbon-tube"
+   },
+   "section": {
+    "shape": "tube",
+    "d": 0.016,
+    "wall": 0.0015
+   }
+  },
+  {
+   "id": 11,
+   "type": "joint",
+   "name": "Right wheel motor",
+   "pos": [
+    0,
+    -0.15,
+    -0.05822
+   ],
+   "hingeAz": -90,
+   "hingeEl": 0,
+   "mtype": "damiao",
+   "mode": "auto",
+   "manual": 0,
+   "stop": "zero",
+   "mass": 0.3,
+   "failMode": "jam",
+   "by": 2,
+   "busId": 6,
+   "parent": 10,
+   "busHz": 500
+  },
+  {
+   "id": 12,
+   "type": "wheel",
+   "name": "Right wheel",
+   "pos": [
+    0,
+    -0.185,
+    -0.05822
+   ],
+   "hingeAz": -90,
+   "hingeEl": 0,
+   "mass": 0.07,
+   "known": true,
+   "radius": 0.075,
+   "width": 0.022,
+   "parent": 11
+  },
+  {
+   "id": 13,
+   "type": "link",
+   "name": "Front left foot",
+   "pos": [
+    0.07,
+    0.045,
+    -0.025
+   ],
+   "az": 0,
+   "el": -90,
+   "roll": 0,
+   "length": 0.10622,
+   "mass": 0.004,
+   "known": true,
+   "material": {
+    "type": "carbon-tube"
+   },
+   "section": {
+    "shape": "tube",
+    "d": 0.006,
+    "wall": 0.001
+   }
+  },
+  {
+   "id": 14,
+   "type": "link",
+   "name": "Front right foot",
+   "pos": [
+    0.07,
+    -0.045,
+    -0.025
+   ],
+   "az": 0,
+   "el": -90,
+   "roll": 0,
+   "length": 0.10622,
+   "mass": 0.004,
+   "known": true,
+   "material": {
+    "type": "carbon-tube"
+   },
+   "section": {
+    "shape": "tube",
+    "d": 0.006,
+    "wall": 0.001
+   }
+  },
+  {
+   "id": 15,
+   "type": "link",
+   "name": "Rear left foot",
+   "pos": [
+    -0.07,
+    0.045,
+    -0.025
+   ],
+   "az": 0,
+   "el": -90,
+   "roll": 0,
+   "length": 0.10622,
+   "mass": 0.004,
+   "known": true,
+   "material": {
+    "type": "carbon-tube"
+   },
+   "section": {
+    "shape": "tube",
+    "d": 0.006,
+    "wall": 0.001
+   }
+  },
+  {
+   "id": 16,
+   "type": "link",
+   "name": "Rear right foot",
+   "pos": [
+    -0.07,
+    -0.045,
+    -0.025
+   ],
+   "az": 0,
+   "el": -90,
+   "roll": 0,
+   "length": 0.10622,
+   "mass": 0.004,
+   "known": true,
+   "material": {
+    "type": "carbon-tube"
+   },
+   "section": {
+    "shape": "tube",
+    "d": 0.006,
+    "wall": 0.001
+   }
+  },
+  {
+   "id": 17,
+   "type": "mass",
+   "name": "Battery (6S 1300 mAh)",
+   "pos": [
+    0.03,
+    0,
+    -0.005
+   ],
+   "shape": "box",
+   "mass": 0.215,
+   "size": [
+    0.075,
+    0.036,
+    0.034
+   ],
+   "radius": 0.04,
+   "length": 0.1,
+   "known": true,
+   "aero": "prism",
+   "inc": 0,
+   "battery": true
+  },
+  {
+   "id": 18,
+   "type": "mass",
+   "name": "ESP32-S3 DevKit",
+   "pos": [
+    -0.035,
+    0,
+    0.032
+   ],
+   "shape": "box",
+   "mass": 0.01,
+   "size": [
+    0.026,
+    0.063,
+    0.012
+   ],
+   "radius": 0.04,
+   "length": 0.1,
+   "known": true,
+   "aero": "prism",
+   "inc": 0,
+   "elec": true,
+   "boardId": 1
+  },
+  {
+   "id": 19,
+   "type": "mass",
+   "name": "CAN transceiver",
+   "pos": [
+    -0.045,
+    0.022,
+    -0.012
+   ],
+   "shape": "box",
+   "mass": 0.002,
+   "size": [
+    0.011,
+    0.022,
+    0.004
+   ],
+   "radius": 0.04,
+   "length": 0.1,
+   "known": true,
+   "aero": "prism",
+   "inc": 0,
+   "elec": true
+  },
+  {
+   "id": 20,
+   "type": "mass",
+   "name": "5 V converter",
+   "pos": [
+    -0.045,
+    -0.02,
+    -0.012
+   ],
+   "shape": "box",
+   "mass": 0.006,
+   "size": [
+    0.02,
+    0.02,
+    0.008
+   ],
+   "radius": 0.04,
+   "length": 0.1,
+   "known": true,
+   "aero": "prism",
+   "inc": 0,
+   "elec": true
+  },
+  {
+   "id": 21,
+   "type": "link",
+   "name": "Neck",
+   "pos": [
+    0.045,
+    0,
+    0.025
+   ],
+   "az": 0,
+   "el": 70,
+   "roll": 0,
+   "length": 0.07,
+   "mass": 0.006,
+   "known": true,
+   "material": {
+    "type": "carbon-tube"
+   },
+   "section": {
+    "shape": "tube",
+    "d": 0.012,
+    "wall": 0.001
+   }
+  },
+  {
+   "id": 22,
+   "type": "mass",
+   "name": "Head",
+   "pos": [
+    0.076,
+    0,
+    0.105
+   ],
+   "shape": "box",
+   "mass": 0.03,
+   "size": [
+    0.05,
+    0.07,
+    0.036
+   ],
+   "radius": 0.04,
+   "length": 0.1,
+   "known": true,
+   "aero": "prism",
+   "inc": 0,
+   "material": {
+    "type": "pla",
+    "fill": 0.35
+   }
+  },
+  {
+   "id": 23,
+   "type": "sensor",
+   "kind": "imu",
+   "name": "IMU",
+   "pos": [
+    0,
+    0,
+    0.029
+   ],
+   "mount": [
+    0,
+    0,
+    0
+   ],
+   "known": true,
+   "mass": 0.003,
+   "rate": 1000,
+   "latency": 0,
+   "gyroNoise": 0.1,
+   "gyroBias": 0.5,
+   "gyroDrift": 0.02,
+   "gyroRange": 2000,
+   "accNoise": 0.05,
+   "accBias": 0.05,
+   "accRange": 16,
+   "scaleErr": 0.005,
+   "misalign": 0.2,
+   "vib": 1
+  }
+ ]
+}

@@ -304,7 +304,9 @@ const RT_DESIGN = { 'esc.stop': 'the ESCs\' stop pulse', 'esc.min': 'the ESCs\' 
   'wheel.step': 'how far it turns for one count of its encoder [rad] (0: nothing counts it)',
   'wheel.ahead': 'how fast it turns for 1 m/s ahead [rad/s]', 'wheel.left': 'for 1 m/s to the left', 'wheel.turn': 'for turning left 1 rad a second',
   'wheel.wayAhead': 'how far ahead the robot is for each radian it turned [m]', 'wheel.wayLeft': 'how far to the left [m]', 'wheel.wayTurn': 'how far turned left [rad]',
-  'wheel.about': 'how far ahead of its middle the robot turns about [mm] (0: one that goes sideways too)' };
+  'wheel.about': 'how far ahead of its middle the robot turns about [mm] (0: one that goes sideways too)',
+  'leg.outs': 'on two legs with a wheel each: the outputs (from 0) of the left hip, knee and wheel, then the right\'s', 'leg.bones': 'how long a thigh and a shin are [m], how far from straight down when folded [deg]',
+  'leg.body': 'what rides on the hips: mass [kg], how far ahead of them, how far over them [m], how hard it is to tip [kg·m²]', 'leg.weights': 'what a knee carries, what an axle does [kg], how hard a wheel and its motor are to spin [kg·m²]' };
 function rtDesignLinks(project) {
   let P; try { P = JSON.parse(rtText(project?.panel) || '{}'); } catch (e) { return {}; }
   const d = P.design; return d && typeof d === 'object' && !Array.isArray(d) ? Object.fromEntries(Object.entries(d).filter(([n, k]) => RT_NAME.test(n) && Object.hasOwn(RT_DESIGN, k))) : {};
@@ -430,11 +432,12 @@ function rtPanel(panel, C = null) {
     if (k.keep != null && (!(kind === 'switch' || kind === 'slider') || typeof k.keep !== 'boolean')) throw new Error(`panel: knob ${k.name}: keep is true or false, on a switch (true: a setting that Stop leaves as it is) or a slider (false: it starts from its value every time, and isn't kept)`);
     if (k.with != null && !RT_NAME.test(k.with)) throw new Error(`panel: knob ${k.name}: with is a constant's name: the control is there while that isn't 0`);
     if (k.ack != null && typeof k.ack !== 'boolean') throw new Error(`panel: knob ${k.name}: ack is true: the program must answer it (a log line about it, or "${k.name} refused: why")`);
+    if (k.view != null && (kind === 'slider' || typeof k.view !== 'boolean')) throw new Error(`panel: knob ${k.name}: view is true, on a button or a switch: it is on the 3D view too`);
     if (k.pilot != null && RT_PILOT[k.pilot] !== kind) throw new Error(`panel: knob ${k.name}: pilot is ${Object.entries(RT_PILOT).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: the simulator's control that works it`);
     if (k.pilot != null && knobs.some(x => x.pilot === k.pilot)) throw new Error(`panel: two knobs have pilot "${k.pilot}"`);
     if (k.filter != null && RT_FILTERS[k.filter] !== kind) throw new Error(`panel: knob ${k.name}: filter is ${Object.entries(RT_FILTERS).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: what it does to the gyro, for LiftLab's picture of it`);
     if (k.filter != null && knobs.some(x => x.filter === k.filter)) throw new Error(`panel: two knobs have filter "${k.filter}"`);
-    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(typeof k.keep === 'boolean' && (k.keep || kind === 'slider') ? { keep: k.keep } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.ack ? { ack: true } : {}), ...(k.with ? { with: k.with, ...(C && !rtSome(C[k.with]) ? { off: true } : {}) } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
+    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(typeof k.keep === 'boolean' && (k.keep || kind === 'slider') ? { keep: k.keep } : {}), ...(k.view ? { view: true } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.ack ? { ack: true } : {}), ...(k.with ? { with: k.with, ...(C && !rtSome(C[k.with]) ? { off: true } : {}) } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
   }
   const pi = { show: [], hz: RT_PI_HZ, cover: null };
   if (p.pi != null) {
@@ -494,6 +497,7 @@ function rtPanel(panel, C = null) {
     if (typeof p.design !== 'object' || Array.isArray(p.design)) throw new Error('panel: design is { "a constant": one of ' + Object.keys(RT_DESIGN).map(k => `"${k}"`).join(', ') + ' }');
     for (const [n, k] of Object.entries(p.design)) if (!Object.hasOwn(RT_DESIGN, k)) throw new Error(`panel: design: ${n}: ${JSON.stringify(k)} isn't one of ${Object.keys(RT_DESIGN).join(', ')}`);
   }
+  if (p.balances != null && typeof p.balances !== 'boolean') throw new Error('panel: balances is true when the program holds the robot up on its wheels');
   const cover = p.cover != null ? rtFcCover(p.cover, show) : null, state = p.state != null ? rtStateWords(p.state, show) : null;
   if (cover && !pi.cover && p.pi != null) throw new Error('panel: cover needs pi.cover: the Pi tells the ESP32 about it');
   const piSets = knobs.filter(k => k.from === 'pi').length;

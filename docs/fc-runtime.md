@@ -141,12 +141,16 @@ what its constants are:
 - `stick`: `throttle`, `roll`, `pitch`, `yaw` or `climb`, on a slider the keys move. For a robot that drives, `pitch` is ahead, `yaw`
   turning and `roll` sideways.
 - `pilot`: `arm`, `fly`, `hold`, `home`: the button on the 3D view that works it.
+- `view`: `true` on a button or a switch puts it on the 3D view, above LiftLab's own, until you arrange the view's buttons yourself.
 - `with`: a constant's name. The control is there only while that isn't 0 (or a list with nothing else): Sideways with `wheelLeft`,
   so only for wheels that go sideways.
 
 **What it is doing**: `"state": { "show": "mode", "says": ["Disarmed", "Standing", ["Stuck", "bad"]] }` names each value of one of `show`,
 from 0, and how it looks (`good`, `warn`, `bad`). The Motion tile and the 3D view say it. `goals` names what else the page reads of a program:
 `"goals": { "speedForward": "speed" }`.
+
+**It balances**: `"balances": true` says that the program keeps the robot up on wheels that couldn't carry it alone, so the design's check
+counts its weight on them and doesn't call it tipping over.
 
 **Filters**: a knob's `filter` says which filter it sets, so the Tuning tab can draw what the filters leave: `lowpass` (once)
 or `lowpass2` (twice in a row), `dterm` (once more, for D), `notch` (its frequency) and `width` (the notch's), all in Hz; `follow` is a switch: the notch finds its
@@ -186,7 +190,7 @@ from the Pi, 100 frames a second, each with as many knobs as the panel has: 64 i
 link's ~92 KB/s. `tick` may show 32 values (`RT_SHOW_MAX`): they go out in its telemetry, 200 frames a second, and that
 direction already carries about 55 KB/s. A function is copied into every place it is called, so calling a big one from many places costs
 steps. The starters use 76 numbers and 142 words; both position holds are under 3072 words, and the
-[driving program](drive-program.md) (5108) fits the middle size.
+[driving program](drive-program.md) (5108) fits the middle size; the [balancing program](balance-program.md) (6413) needs the largest.
 
 **Where the S3's 512 KB goes.** The 156 KB once quoted here was measured on the old flight firmware, with Wi-Fi,
 Bluetooth and the flight core built in. Without them, the CI build (ESP-IDF 5.3.2) has about 69 KB of code in IRAM and

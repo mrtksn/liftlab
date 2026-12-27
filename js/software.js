@@ -26,7 +26,7 @@ let swResetLater = false;
 function designValues() {
   const b = typeof computers === 'function' ? computers().boards.find(x => x.tasks.includes('core')) : null; if (!b) return {};
   const bus = hardwareBus(computers(), b), B = typeof battCfg === 'function' ? battCfg() : null;
-  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? packType(B).cell.low) * B.cells * 100) / 100 } : {}), ...designMixer(b), ...designUnits(b), ...designWheels(b) };
+  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? packType(B).cell.low) * B.cells * 100) / 100 } : {}), ...designMixer(b), ...designUnits(b), ...designWheels(b), ...designLegs(b) };
 }
 // What each output sends for 0 and for one unit more, as people set it (motorFace; rt-program.js rtStarterMoves): a servo's
 // middle pulse and a degree's.
@@ -162,6 +162,11 @@ const shippedFor = b => runtimeChannels(b).some(ch => ch.c) ? LL_DEFAULTS.progra
 function designProgram() {
   const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return null;
   const P = shippedFor(coreB); return P ? fixSoftware({ kind: 'runtime', project: rtFromDesign(P, designValues()) }) : designStarter();
+}
+// The program a shipped layout starts with: the one it names ("program" in its file), or what its parts call for
+function layoutProgram(key) {
+  const P = LL_DEFAULTS.layoutPrograms[LL_DEFAULTS.layouts[key]?.program];
+  return P ? fixSoftware({ kind: 'runtime', project: rtFromDesign(P, designValues()) }) : designProgram();
 }
 // Whether a design has LiftLab's program for the other kind of robot, as it came (but for what is the design's in it): one
 // that flies, and it drives now, or the other way round

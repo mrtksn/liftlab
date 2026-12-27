@@ -239,9 +239,14 @@ const vbPreset = (k, screen = vbScreen()) => vbFollowKeys(vbList(VB_DEF.presets[
 let vbStart = { sig: '', items: [] };
 function vbItems() {
   const own = vb.own[vbScreen()]; if (own) return own.items;
-  const sig = vbScreen() + Object.keys(vb.sticks).map(a => a + keyCode(a)).join();   // (the default ones: made once, again when the keys change)
-  if (vbStart.sig !== sig) vbStart = { sig, items: vbPreset(VB_DEF.start) };
+  const more = (vbPanel()?.knobs || []).filter(k => k.view), sig = [vbScreen(), ...Object.keys(vb.sticks).map(a => a + keyCode(a)), ...more.map(k => k.name)].join();   // (the default ones: made once, again when the keys or the program's own change)
+  if (vbStart.sig !== sig) { const items = vbPreset(VB_DEF.start); vbStart = { sig, items: vbList([...items, ...vbOwnRow(more, items)]) }; }
   return vbStart.items;
+}
+// The program's own (a knob's "view"): a row above the others in the middle
+function vbOwnRow(knobs, items) {
+  const wide = vbScreen() === 'phone' ? 100 : 64, w = Math.max(wide, ...knobs.map(k => Math.min(120, 24 + 7.5 * k.label.length))), y = Math.max(0, ...items.filter(x => x.at === 'bc').map(x => x.y + x.h)) + VB_GAP;
+  return knobs.map((k, i) => ({ id: 'knob-' + k.name.slice(0, 34), act: 'knob:' + k.name, at: 'bc', x: (i - (knobs.length - 1) / 2) * (w + VB_GAP), y, w, h: vbScreen() === 'phone' ? 36 : 28 }));
 }
 const vbHas = act => vbItems().some(x => x.act === act);
 const vbById = id => vbItems().find(x => x.id === id) || null;
@@ -300,6 +305,8 @@ function vbRender(force = false) {
   for (const x of items) { const n = vbNode(x); vb.nodes.set(x.id, n); vbLook(n, x); if (x.at === 'bar') bar.append(n); else layer.append(n); }
   vbSync(); vbPlace(); document.dispatchEvent(new Event('viewbuttons'));
 }
+// Another program came, with other buttons of its own: not the ones that are drawn
+const vbOthers = items => items.length !== vb.nodes.size || items.some(x => !vb.nodes.has(x.id));
 // Why a button isn't on the view now, '' when it is
 function vbGone(x) {
   const F = vbFn(x.act); if (!fleet.ready) return '';
@@ -314,6 +321,7 @@ function vbSync() {
   if (!vb.nodes.size || typeof fleet === 'undefined' || typeof S === 'undefined' || (fleet.selected && !droneUiActive())) return;
   if (vb.screen !== vbScreen()) { vbRender(); return; }   // (the layout has just changed)
   let moved = false; const now = performance.now(), items = vbItems();
+  if (vbOthers(items)) { vbRender(); return; }
   for (const x of items) {
     const n = vb.nodes.get(x.id), F = vbFn(x.act); if (!n || !F) continue;
     const gone = vbGone(x), hide = !!gone && !vb.edit; if (n.hidden !== hide) { n.hidden = hide; moved = true; }
@@ -372,7 +380,7 @@ function vbLift(items, W, H) {
 }
 function vbPlace() {
   const layer = vbLayer(), mid = $('.pilot-mid'); if (!layer || !vb.nodes.size) return;
-  if (vb.screen !== vbScreen()) { vbRender(); return; }
+  if (vb.screen !== vbScreen() || vbOthers(vbItems())) { vbRender(); return; }
   const W = layer.clientWidth, H = layer.clientHeight; if (!W || !H) return;
   const items = vbItems().filter(x => x.at !== 'bar' && !vb.nodes.get(x.id)?.hidden);
   if (!vb.drag) vb.lift = vbLift(items, W, H);

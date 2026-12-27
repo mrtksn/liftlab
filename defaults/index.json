@@ -26,6 +26,11 @@
       "about": "Drives a robot on wheels from the sticks, keeps its heading, and knows its way from the wheels' encoders. ESP32 only."
     },
     {
+      "id": "balance",
+      "name": "Balancing program",
+      "about": "Keeps a robot up on two wheeled legs: it stands up, crouches, leans into its turns and hops. ESP32 only."
+    },
+    {
       "id": "starter",
       "name": "Starter",
       "about": "An arm switch and a throttle, no control: yours to write."
@@ -52,7 +57,8 @@
     "wingquad",
     "toy1s",
     "tiltquad",
-    "rover"
+    "rover",
+    "strider"
   ],
   "maps": [
     {

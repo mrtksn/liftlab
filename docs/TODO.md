@@ -2,6 +2,14 @@
 
 (A log: what each entry says was so on its day. The old flight stack it often names, the learning, the supervisor, the radios in the firmware, the formulas, went on 2026-12-11; see README.md.)
 
+## Strider, a robot that balances — 2026-12-27
+- Done: the third shipped robot, **Strider** (`defaults/layouts/strider.json`): two legs with a hip, a knee and a wheel each on six Damiao motors on one CAN bus, carbon bones, an ESP32-S3; and the [balancing program](balance-program.md) (`defaults/programs/balance.json`). It gets up, drives, leans into turns, stands on slopes, hops, does a show, sits down.
+- New for every design: a layout can name its `program`; a panel's `view` puts a program's own button on the 3D view, `balances` tells the design's check that it stays up by itself; `leg.…` gives a program the legs' lengths and weights (`js/drive.js`).
+- Its legs' motors get 250 messages a second and its wheels' 500, which leaves about half of the CAN bus free. All six at 500 would take about 80 % of it.
+- Checked: `tools/test_strider.js`, `test_strider.cjs` (the page, a phone), and its program in the whole ESP32-S3 firmware on a computer, balancing over a simulated CAN bus (`tools/test_flight_fw.js`).
+- **Not tried on a real board, and no such robot exists**: its frame's masses are estimates; the hop ran in the simulator only.
+- Next: getting up after a fall; a leg motor that stops answering; a slippery floor under a hop.
+
 ## The rover, a robot that drives — 2026-12-27
 - Done: the second shipped robot, **Rover** (`defaults/layouts/rover.json`: two 60 mm wheels on N20 gear motors with encoders, a caster, an ESP32 with an MPU-6050, two DRV8838, 2S), and the [driving program](drive-program.md) (`defaults/programs/drive.json`) that any design with driven wheels starts with. It runs on the ESP32 alone: sticks, moves, home, its heading by the gyro and the wheels weighed by how sure each is, its place, standing still on a slope, stopping when the link is lost.
 - LiftLab works out what each output turns and how that carries the robot (`js/drive.js`, `wheel.…` in a panel's `design`), so the one program drives every joint motor that turns without end, four tyres, omni and mecanum wheels. The airframe's check says how fast and how steep it goes, or why it can't.

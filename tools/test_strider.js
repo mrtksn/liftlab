@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+'use strict';
+// The shipped robot that balances on two wheeled legs (defaults/layouts/strider.json) and its program (defaults/programs/balance.json),
+// the whole of it in the simulator: it stands up, stands still, goes where it is told, hops, does its show and sits down; pushed, loaded,
+// on slopes and over steps it stays up. What the program balances with comes from the design.
+//   node tools/test_strider.js [PART/PARTS]
+const assert = require('assert'); let checks = 0, cases = 0; const ok = (c, why) => { checks++; assert(c, why); }, near = (a, b, by, why) => ok(Math.abs(a - b) <= by, `${why}: ${a}, not ${b} ± ${by}`);
+const [PART, PARTS] = (process.argv[2] || '1/1').split('/').map(Number), mine = () => cases++ % PARTS === PART - 1;
+
+(async () => {
+  global.CSS = { escape: String }; const run = await require('./headless')({ layout: 'strider' });
+  run(() => {
+    const solid = (P, at) => { const mesh = collisionMesh(at.flatMap(i => P[i])); terrainSetObjectBoxes([{ lo: mesh.lo, hi: mesh.hi, mesh, origin: [0, 0, 0], what: 'a ramp', obj: 'ramp' }], new Set()); };
+    globalThis.D = {
+      go(s) { fleetStep(Math.round(s / PDT)); }, logs() { return brt.rt.logs.splice(0).map(l => l.text).join(' | '); },
+      show() { const R = brt.rt, t = R.tel, n = t[9] | 0, o = { out: Array.from(t.slice(32, 32 + n)) }; R.C.panel.show.forEach((k, i) => { o[k] = t[32 + n + i]; }); return o; },
+      true() { const M = qmat(S.q); return { x: S.p[0], y: S.p[1], z: S.p[2], yaw: Math.atan2(M[3], M[0]) * R2D, pitch: Math.asin(clamp(-M[6], -1, 1)) * R2D, roll: Math.atan2(M[7], M[8]) * R2D }; },
+      set(o) { Object.assign(brt.rt.knobs, o); }, press(n, o = {}) { D.set(o); brt.rt.pulses.add(n); },
+      // a new one, standing: how long it took
+      stand() { terrainSetObjectBoxes([], new Set()); loadPreset('strider'); resetSim(); D.go(1.5); runtimeCtl('run'); D.go(0.1); D.set({ arm: 1 }); let t = 0; while (t < 5 && D.show().mode !== 2) { D.go(0.1); t += 0.1; } D.go(1); D.from = D.true(); return t; },
+      // so long: the most it leaned, how high it got, how far it went; how it is then
+      see(s) { const r = { lean: 0, roll: 0, top: 0, far: 0 }; for (let i = 0; i < s * 50; i++) { D.go(0.02); const t = D.true(); r.lean = Math.max(r.lean, Math.abs(t.pitch)); r.roll = Math.max(r.roll, Math.abs(t.roll)); r.top = Math.max(r.top, t.z); r.far = Math.max(r.far, Math.hypot(t.x - D.from.x, t.y - D.from.y)); } const t = D.true(), s1 = D.show(); return { ...r, up: s1.mode > 0, mode: s1.mode, speed: s1.speed, x: t.x - D.from.x, y: t.y - D.from.y, z: t.z, turned: ((t.yaw - D.from.yaw + 540) % 360) - 180, logs: D.logs() }; },
+      ramp(deg, L = 6) { const h = L * Math.tan(deg * D2R), a = 1, b = 1.5; solid([[a, -b, 0], [a, b, 0], [a + L, -b, 0], [a + L, b, 0], [a + L, -b, h], [a + L, b, h]], [0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 0, 4, 5, 0, 5, 1, 0, 2, 4, 1, 5, 3]); },
+      // a step across its way, or under its right wheel only
+      step(x, w, h, half) { const b = half ? 0 : 1, X = [x - w / 2, x + w / 2]; solid([[X[0], -1, 0], [X[0], b, 0], [X[1], -1, 0], [X[1], b, 0], [X[0], -1, h], [X[0], b, h], [X[1], -1, h], [X[1], b, h]], [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3]); },
+    };
+  });
+
+  /* ── the design, its program, and what one gives the other ── */
+  if (mine()) {
+    const d = run(() => {
+      const b = boardOf('core'), W = boardWiringPlan(b), p = softwareOf().project, C = rtCompile(p), l = legsNow(b), all = robotMass(), c = rtConsts(p), D = driveCalc();
+      return { errors: [...W.errors, ...W.warnings, ...C.errors.map(e => e.reason)], own: Object.keys(p.files).join() === Object.keys(LL_DEFAULTS.layoutPrograms.balance.files).join(), words: C.P?.code.length, most: RT_CODE_MAX, l, mass: all.m, body: c.body, weights: c.weights, bones: c.bones, D, flies: robotFlies(), other: swOtherKind(p) };
+    });
+    ok(!d.errors.length, 'its wiring and its program: ' + d.errors.join('; ')); ok(d.own && !d.other && !d.flies, 'it starts with the program its layout names'); ok(d.words < d.most - 500, `room left in it to add to: ${d.words} of ${d.most} words`);
+    near(d.l.m + 2 * d.l.knee + 2 * d.l.axle, d.mass, 1e-6, 'its body, knees and axles weigh what it weighs'); near(d.body[0], d.l.m, 1e-3, 'the program has that'); near(d.weights[1], d.l.axle, 1e-3, 'and what an axle carries'); near(d.bones[0], 0.14, 1e-6, 'and how long its legs are');
+    ok(d.D.title === 'Balances' && d.D.verdict === 'good', `the check: ${d.D.title}: ${d.D.why}`); near(d.D.points.filter(p => p.wheel).reduce((s, p) => s + p.load, 0), d.mass * 9.80665, 0.02, 'its wheels carry it all');
+    // a heavier part goes into the program; legs that aren't alike leave the program's own
+    const e = run(() => { cfg.comps.find(c => c.name === 'Head').mass += 0.2; recomputeProps(); const v = designValues()['leg.body'], own = rtConsts(rtFromDesign(softwareOf().project, designValues())).body; cfg.comps.find(c => c.name === 'Left shin').length = 0.1; cfg.comps.find(c => c.name === 'Left wheel motor').pos[0] -= 0.04; const odd = designValues()['leg.body']; loadPreset('rover'); const none = [designValues()['leg.body'], driveCalc().title]; return { v, own, odd, none }; });
+    near(e.v[0], d.body[0] + 0.2, 2e-3, 'a heavier head'); assert.deepStrictEqual([...e.own], [...e.v]); ok(e.odd === undefined && e.none[0] === undefined && e.none[1] === 'Drives', 'no legs, or legs that differ: none');
+  }
+  /* ── up, still, and down again ── */
+  if (mine()) {
+    const r = run(() => { const t = D.stand(), high = D.true().z, still = D.see(20); D.set({ height: 9 }); const low = D.see(2.5); D.set({ height: 26 }); const tall = D.see(3); D.set({ arm: 0 }); const sat = D.see(4); return { t, high, still, low, tall, sat }; });
+    ok(r.t < 4, `it stands up in ${r.t} s`); near(r.high, 0.274, 0.006, 'as high as it is told'); ok(r.still.far < 0.08 && r.still.lean < 5 && Math.abs(r.still.turned) < 2, 'and stands still for 20 s: ' + JSON.stringify(r.still)); near(r.low.z, 0.165, 0.006, 'low'); near(r.tall.z, 0.334, 0.006, 'tall');
+    ok(!r.sat.up && /it sits down.*disarmed: it sits/.test(r.sat.logs) && r.sat.z < 0.14 && r.sat.lean < 6, 'Arm off: it sits down first: ' + JSON.stringify(r.sat));
+  }
+  /* ── where it is told ── */
+  if (mine()) {
+    const r = run(() => { D.stand(); D.press('forward', { forwardBy: 1 }); const f = D.see(5); D.press('turn', { turnBy: 90 }); const t = D.see(3.5); D.press('home'); const h = D.see(13); return { f, t, h }; });
+    near(r.f.x, 1, 0.05, 'Forward 1 m'); ok(r.f.lean < 20 && Math.abs(r.f.turned) < 2, 'without swinging'); near(r.t.turned, -90, 4, 'Turn 90° right'); ok(Math.hypot(r.h.x, r.h.y) < 0.1 && Math.abs(r.h.turned) < 5 && r.h.mode === 2, 'Home: ' + JSON.stringify(r.h));
+  }
+  if (mine()) {
+    const r = run(() => { D.stand(); D.set({ pitch: 1, yaw: 0.6 }); const a = D.see(4), roll = D.true().roll; D.set({ pitch: 0, yaw: 0 }); const s = D.see(3); D.set({ stickSpeed: 1.2, pitch: -1 }); const b = D.see(3); D.set({ pitch: 0 }); const e = D.see(3); return { a, roll, s, b, e }; });
+    ok(r.a.up && r.roll > 3 && r.roll < 10, `a turn to the right: it leans into it: ${r.roll}°`); ok(r.s.mode === 2 && Math.abs(r.s.speed) < 0.05, 'the sticks let go: it stands'); ok(r.b.up && r.b.speed < -0.8 && r.e.mode === 2, 'fast, backwards');
+  }
+  /* ── hops ── */
+  for (const v of [0, 0.6, 1, -1]) if (mine()) {
+    const r = run(v => { D.stand(); D.set({ pitch: v }); D.go(2.5); D.press('hop'); return D.see(4); }, v);
+    ok(r.up && r.top > 0.31 && r.lean < 30, `a hop at ${v} of full speed: ` + JSON.stringify(r));
+  }
+  /* ── its show ── */
+  if (mine()) {
+    const r = run(() => { D.stand(); D.press('show'); return D.see(28); });
+    ok(r.mode === 2 && /the show \| that was the show/.test(r.logs), 'to its end: ' + JSON.stringify(r)); ok(r.lean < 25 && r.roll > 5 && r.top > 0.32, 'it swayed and hopped'); ok(Math.abs(r.turned) < 8 && Math.hypot(r.x, r.y) < 1, 'and faces the way it began');
+  }
+  /* ── pushed, loaded, knocked over ── */
+  for (const v of [1, -1]) if (mine()) { const r = run(v => { D.stand(); S.v[0] += v; return D.see(5); }, v); ok(r.up && Math.hypot(r.x, r.y) < 0.12, `pushed ${v} m/s it catches itself, and comes back: ` + JSON.stringify(r)); }
+  if (mine()) {
+    const r = run(() => { D.stand(); cfg.comps.find(c => c.name === 'Head').mass += 0.3; recomputeProps(); truth = massProps('truth'); return D.see(8); });
+    ok(r.up && Math.hypot(r.x, r.y) < 0.1, '300 g put on its head: it finds out how to stand with that: ' + JSON.stringify(r));
+    const t = run(() => { D.stand(); S.w[1] += 14; const r = D.see(3); D.set({ arm: 0 }); D.go(0.1); D.set({ arm: 1 }); D.go(0.2); return { r, out: D.show().out.map(Number.isNaN), again: D.logs() }; });
+    ok(!t.r.up && /disarmed: it fell over/.test(t.r.logs) && t.out.every(Boolean), 'thrown over it lets go of its motors'); ok(/arm refused: it lies on its side/.test(t.again), 'and says why it won\'t get up: ' + t.again);
+  }
+  /* ── slopes and steps ── */
+  if (mine()) { const r = run(() => { D.stand(); D.ramp(15); D.press('forward', { forwardBy: 4 }); return D.see(14); }); ok(r.mode === 2 && r.z > 0.95 && r.lean < 20, 'up a slope of 15°, and stands on it: ' + JSON.stringify(r)); }
+  if (mine()) { const r = run(() => { D.stand(); D.ramp(10); D.press('forward', { forwardBy: 3 }); D.go(9); D.press('turn', { turnBy: 90 }); return D.see(6); }); ok(r.up && Math.abs(r.turned + 90) < 5 && r.roll < 6, 'across a slope of 10° one leg is longer, and it stands upright: ' + JSON.stringify(r)); }
+  if (mine()) { const r = run(() => { D.stand(); D.step(0.8, 0.05, 0.015, true); D.step(1.5, 1.4, 0.02); D.press('forward', { forwardBy: 1.4 }); const a = D.see(7); D.stand(); D.step(0.8, 0.05, 0.015, true); D.press('forward', { forwardBy: 1.6 }); return [a, D.see(7)]; }); ok(r[0].up && r[0].z > 0.285, 'up a step of 2 cm: ' + JSON.stringify(r[0])); ok(r[1].up && r[1].x > 1.4, 'one wheel over 1.5 cm: ' + JSON.stringify(r[1])); }
+  /* ── no page ── */
+  if (mine()) {
+    const r = run(() => { const P = rtCompile(softwareOf().project).panel; return { cover: [...P.cover.is], says: P.state.says.length, view: P.knobs.filter(k => k.view).map(k => k.name) }; });
+    assert.deepStrictEqual({ cover: [...r.cover], view: [...r.view] }, { cover: [1, 2, 3, 4, 5, 6, 7, 8], view: ['show', 'hop'] }); ok(r.says === 9, 'without its page it goes on standing, in every state but disarmed');
+  }
+  console.log(`strider ${PART}/${PARTS}: ${checks} checks ok`); process.exit(0);
+})().catch(e => { console.error(e.message.slice(0, 1500)); process.exit(1); });

@@ -177,7 +177,7 @@ function fcFormMake(api) {
     } else if (kind === 'button') range.push(el('span', { class: 'fm-muted', text: '1 while it\'s pressed' }));
     if (kind === 'pi') range.push(el('span', { class: 'fm-muted', text: 'the Pi\'s program sets it' }));
     // what else it is: shown as words when folded
-    const more = [k.ack && 'must be answered', k.stick && `stick: ${STICK[k.stick] || k.stick}`, k.test && `motor test: ${k.test}`, k.pilot && `pilot: ${PILOT[k.pilot] || k.pilot}`, k.filter && `filter: ${FILTER[k.filter] || k.filter}`, kind === 'slider' && k.keep === false && 'starts at its value every time', k.with && `only with ${k.with}`].filter(Boolean);
+    const more = [k.ack && 'must be answered', k.view && 'on the 3D view', k.stick && `stick: ${STICK[k.stick] || k.stick}`, k.test && `motor test: ${k.test}`, k.pilot && `pilot: ${PILOT[k.pilot] || k.pilot}`, k.filter && `filter: ${FILTER[k.filter] || k.filter}`, kind === 'slider' && k.keep === false && 'starts at its value every time', k.with && `only with ${k.with}`].filter(Boolean);
     const n = U.K.get(k.name) || 0;
     const row = el('div', { class: 'fm-row fm-knob' + (on ? ' open' : ''), 'data-knob': k.name },
       nameField(`${f}.name`, k.name, v => edit('', ['panel', 'files'], () => { const files = renameIn('knobs', k.name, v); k.name = v; return files; }, true), v => K.some(x => x.name === v)),
@@ -200,6 +200,7 @@ function fcFormMake(api) {
       lab('stick', select(`${f}.stick`, k.stick ?? '', { '': '(none)', ...STICK }, v => set('', () => { if (v) k.stick = v; else delete k.stick; }), { title: 'The pilot\'s keys and pads move it' })),
       lab('motor test', select(`${f}.test`, k.test ?? '', { '': '(no)', motor: 'which motor', throttle: 'its throttle' }, v => set('', () => { if (v) k.test = v; else delete k.test; }), { title: 'LiftLab\'s motor test holds it' })),
       lab('after Stop', select(`${f}.keep`, k.keep === false ? 'false' : '', { '': 'kept where it was', false: 'back at its start' }, v => set('', () => { if (v === 'false') k.keep = false; else delete k.keep; }))));
+    if (kind !== 'slider') adv.push(check(`${f}.view`, k.view === true, v => set('', () => { if (v) k.view = true; else delete k.view; }), 'on the 3D view', 'A button of its own over the 3D view, above the others'));
     const pil = Object.fromEntries(Object.entries(PILOT).filter(([p]) => RT_PILOT[p] === kind)), fil = Object.fromEntries(Object.entries(FILTER).filter(([p]) => RT_FILTERS[p] === kind));
     if (Object.keys(pil).length) adv.push(lab('pilot', select(`${f}.pilot`, k.pilot ?? '', { '': '(none)', ...pil }, v => set('', () => { if (v) k.pilot = v; else delete k.pilot; }), { title: 'The simulator\'s control that works it' })));
     if (Object.keys(fil).length) adv.push(lab('filter', select(`${f}.filter`, k.filter ?? '', { '': '(none)', ...fil }, v => set('', () => { if (v) k.filter = v; else delete k.filter; }), { title: 'What it does to the gyro, for LiftLab\'s picture of it' })));
@@ -217,7 +218,7 @@ function fcFormMake(api) {
     if (v === 'switch') { k.value = k.value ? 1 : 0; if (k.keep !== true) delete k.keep; }
     if (v === 'button') drop('value', 'keep');
     if (v === 'slider' && k.keep === true) delete k.keep;
-    if (k.pilot && RT_PILOT[k.pilot] !== v) delete k.pilot;
+    if (k.pilot && RT_PILOT[k.pilot] !== v) delete k.pilot; if (v === 'slider') delete k.view;
     if (k.filter && RT_FILTERS[k.filter] !== v) delete k.filter;
   }
   function move(i, d) {   // up or down among the knobs of its group
