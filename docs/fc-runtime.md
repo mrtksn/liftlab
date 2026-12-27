@@ -146,7 +146,8 @@ what its constants are:
   so only for wheels that go sideways.
 
 **What it is doing**: `"state": { "show": "mode", "says": ["Disarmed", "Standing", ["Stuck", "bad"]] }` names each value of one of `show`,
-from 0, and how it looks (`good`, `warn`, `bad`). The Motion tile and the 3D view say it. `goals` names what else the page reads of a program:
+from 0, and how it looks (`good`, `warn`, `bad`). The Motion tile and the 3D view say it. `"rights": [1]` lists the values while which it gets up by itself after a fall: then the
+page doesn't ask for a Reset. `goals` names what else the page reads of a program:
 `"goals": { "speedForward": "speed" }`.
 
 **It balances**: `"balances": true` says that the program keeps the robot up on wheels that couldn't carry it alone, so the design's check
@@ -171,15 +172,16 @@ these sizes that its RAM allows with 64 KB left over for the rest of the firmwar
 
 | Size | Steps [words] | Memory [numbers] | Image | Needs | Which board |
 | --- | --- | --- | --- | --- | --- |
-| large | 7168 | 2048 | 40 KB | ~165 KB, +40 KB for the copy kept in flash | an ESP32-S3 (and likely the C3) |
+| extra | 8192 | 2048 | 40 KB | ~173 KB, +40 KB for the copy kept in flash | an ESP32-S3 with firmware from 2026-12-28 on |
+| large | 7168 | 2048 | 40 KB | ~165 KB, +40 KB | an ESP32-S3 with older firmware (and likely the C3) |
 | middle | 5120 | 1536 | 28 KB | ~130 KB, +28 KB | a classic ESP32 if the large doesn't fit |
 | small | 3072 | 1024 | 16 KB | ~100 KB | the last resort, and every firmware before the sizes |
 
 The boot log says what it found and took (`memory: … bytes of internal RAM free`, `the runtime takes programs of up
-to …`), and so does the status line `runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images;
+to …`), and so does the status line `runtime size: 8192 words of steps, 2048 numbers of memory, 40960-byte images;
 64 knobs; esp32s3, PSRAM 0 KB`. The IDE and LiftLab's drone link read that line and check a program against the drone's own size
 when they send it. A board that hasn't said its size runs an older firmware, so it gets the small size. As a program
-compiles it is checked against the large size, and the IDE's bench runs it with that size too. An image is about 5
+compiles it is checked against the extra size, and the IDE's bench runs it with that size too. An image is about 5
 bytes for each word of steps (the constants and the self-test come with it). The Pi passes on programs up to 256 KB
 (`runner/pi/lab_tap.h`): its own program may be that big, an ESP32's is checked against its own size.
 

@@ -89,12 +89,37 @@ const [PART, PARTS] = (process.argv[2] || '1/1').split('/').map(Number), mine = 
   if (mine()) {
     const r = run(() => { D.stand(); cfg.comps.find(c => c.name === 'Head').mass += 0.3; recomputeProps(); truth = massProps('truth'); return D.see(8); });
     ok(r.up && Math.hypot(r.x, r.y) < 0.1, '300 g put on its head: it finds out how to stand with that: ' + JSON.stringify(r));
-    const t = run(() => { D.stand(); S.w[1] += 14; const r = D.see(3); D.set({ arm: 0 }); D.go(0.1); D.set({ arm: 1 }); D.go(0.2); return { r, out: D.show().out.map(Number.isNaN), again: D.logs() }; });
-    ok(!t.r.up && /disarmed: it fell over/.test(t.r.logs) && t.out.every(Boolean), 'thrown over it lets go of its motors'); ok(/arm refused: it lies on its side/.test(t.again), 'and says why it won\'t get up: ' + t.again);
+    const t = run(() => { D.stand(); D.set({ getUp: 0 }); S.w[1] += 14; const r = D.see(3); D.set({ arm: 0 }); D.go(0.1); D.set({ arm: 1 }); D.go(0.2); return { r, out: D.show().out.map(Number.isNaN), again: D.logs() }; });
+    ok(!t.r.up && /disarmed: it fell over/.test(t.r.logs) && t.out.every(Boolean), 'thrown over, told not to get up, it lets go of its motors'); ok(/arm refused: it lies on its side/.test(t.again), 'and says why it won\'t get up: ' + t.again);
+  }
+  /* ── fallen over: it gets up by itself, however it lies ── */
+  for (const falls of [
+    { 'on its face': [0, 14, 0], 'on its back': [0, -14, 0], 'on its side': [14, 0, 0], 'on the other': [-12, 4, 2] },
+    { 'on its face at full speed': [0, 12, 0, 1], 'on its back at full speed': [0, -14, 0, 1], 'right over': [0, 20, 0, 0, 2.5], 'tumbling': [9, -11, 3, 1, 2] },
+    { 'on a slippery floor': [0, 14, 0, 0, 0, 'icy'], 'on its side there': [13, 0, 0, 0, 0, 'icy'], 'between two walls': [0, -14, 0, 1, 0, 'walls'], 'sideways between them': [12, 5, 0, 1, 0, 'walls'] },
+  ]) if (mine()) {
+    const r = run(falls => Object.fromEntries(Object.entries(falls).map(([name, [x, y, z, go = 0, up = 0, where]]) => {
+      D.stand(); if (where === 'icy') envr.grip = 0.55;
+      if (where === 'walls') terrainSetObjectBoxes([[0.9, 1.1], [-1.1, -0.9]].map(([a, b], i) => ({ lo: [S.p[0] + a, S.p[1] - 6, 0], hi: [S.p[0] + b, S.p[1] + 6, 1.2], what: 'a wall', obj: 'w' + i })), new Set());
+      D.set({ pitch: go }); D.go(where === 'walls' ? 0.5 : 1.5); S.v[2] += up; for (let by = 1; by < 4 && D.show().mode !== 1; by *= 1.3) { [x, y, z].forEach((w, k) => { S.w[k] += by * w; }); for (let i = 0; i < 40 && D.show().mode !== 1; i++) D.go(0.02); } D.set({ pitch: 0 });   // (it catches itself: harder)
+     
+      let t = 0; while (t < 14 && !(D.show().mode === 2)) { D.go(0.1); t += 0.1; } const e = D.see(2); envr.grip = 1; return [name, { t: Math.round(t * 10) / 10, mode: e.mode, lean: e.lean, crashed: S.crashed, logs: e.logs }];
+    })), falls);
+    for (const [name, e] of Object.entries(r)) ok(/it fell over: it gets up/.test(e.logs) && e.mode === 2 && e.lean < 20 && !e.crashed, `fallen ${name}, it gets up: ` + JSON.stringify(e));
+  }
+  if (mine()) {
+    const r = run(() => {
+      const fall = () => { D.stand(); D.logs(); S.w[1] += 14; D.go(0.6); };
+      fall(); D.set({ arm: 0 }); D.go(0.1); const off = { mode: D.show().mode, logs: D.logs() }; D.go(2); D.set({ arm: 1 }); const again = D.see(8);
+      fall(); D.go(0.5); runtimeCtl('stop'); D.go(0.2); const stop = { mode: D.show().mode, logs: D.logs() };
+      fall(); const q = S.q.slice(), p = S.p.slice(); let t = 0; while (t < 40 && D.show().mode) { D.go(0.02); t += 0.02; S.w = [0, 0, 0]; S.q = q.slice(); S.p = p.slice(); S.v = [0, 0, 0]; } return { off, again, stop, held: { t, logs: D.logs() } };
+    });
+    ok(r.off.mode === 0 && /disarmed: it stays down/.test(r.off.logs), 'Arm off as it gets up: it lets go'); ok(r.again.mode === 2, 'Arm as it lies there: it gets up: ' + JSON.stringify(r.again)); ok(r.stop.mode === 0, 'Stop stops it');
+    ok(r.held.t < 32 && /disarmed: it cannot get up/.test(r.held.logs), 'held down it gives up, and says so: ' + JSON.stringify(r.held));
   }
   /* ── sitting down from a run, and keys pressed any which way ── */
   if (mine()) {
-    const r = run(() => [[{ pitch: 1 }, 2], [{ pitch: -1 }, 1.2], [{ pitch: 1, yaw: 1 }, 2]].map(([keys, t]) => { D.stand(); D.set(keys); D.go(t); D.set({ pitch: 0, yaw: 0, arm: 0 }); D.go(7); const q = D.true(); return { mode: D.show().mode, pitch: Math.round(q.pitch), roll: Math.round(q.roll) }; }));
+    const r = run(() => [[{ pitch: 1 }, 2], [{ pitch: -1 }, 1.2], [{ pitch: 1, yaw: 1 }, 2], [{ pitch: 1, yaw: 1, height: 12 }, 1.5], [{ pitch: -1, height: 14 }, 1.9]].map(([keys, t]) => { D.stand(); D.set(keys); D.go(t); D.set({ pitch: 0, yaw: 0, arm: 0 }); D.go(7); const q = D.true(); return { mode: D.show().mode, pitch: Math.round(q.pitch), roll: Math.round(q.roll) }; }));
     for (const x of r) ok(x.mode === 0 && Math.abs(x.pitch) < 8 && Math.abs(x.roll) < 4, 'told to sit at full speed it stops first, and sits: ' + JSON.stringify(r));
   }
   if (mine()) {

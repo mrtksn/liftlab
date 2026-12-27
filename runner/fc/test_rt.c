@@ -204,11 +204,11 @@ int main(int argc, char **argv) {
     free(pimg); }
 
   /* How big a program can be: rt_big.rnp (~6000 words) loads into a runtime of the S3's size (fc/esp32/main/flight.c
-   * RT_SIZES[0]: 7168 words, 2048 floats) and runs; one of the smallest size (an older firmware's: 3072, 1024) refuses it. */
+   * RT_SIZES[0]: 8192 words, 2048 floats) and runs; one of the smallest size (an older firmware's: 3072, 1024) refuses it. */
   { uint32_t bl; uint8_t *bimg = slurp(dir, "rt_big.rnp", &bl);
-    static rt_core B; static float b0[2048], b1[2048]; static int32_t d0[7168], d1[7168];
+    static rt_core B; static float b0[2048], b1[2048]; static int32_t d0[8192], d1[8192];
     float *ba[2] = { b0, b1 }; int32_t *bc[2] = { d0, d1 };
-    rt_init(&B, ba, 2048, bc, 7168); B.n_out = 4; for (int i = 0; i < 4; i++) { B.safe[i] = 1000; B.lo[i] = 500; B.hi[i] = 2500; }
+    rt_init(&B, ba, 2048, bc, 8192); B.n_out = 4; for (int i = 0; i < 4; i++) { B.safe[i] = 1000; B.lo[i] = 500; B.hi[i] = 2500; }
     CHECK(rt_load(&B, bimg, bl, why, sizeof why) == 0, "a %u-byte program at the S3's size loads: %s", bl, why);
     rt_sensors BS; memset(&BS, 0, sizeof BS); BS.acc[2] = 9.8f; BS.imu_ok = 1; BS.gyro[0] = 0.1f;
     for (int k = 0; k < 3; k++) { BS.t = 0.001f * (k + 1); rt_step(&B, &BS, 0.001f); }
@@ -241,9 +241,9 @@ int main(int argc, char **argv) {
 
   /* 60 knobs (RT_KNOB_MAX 64): rt_knobs60.rnp shows its last one, as the knob frame carries it. */
   { uint32_t kl; uint8_t *kimg = slurp(dir, "rt_knobs60.rnp", &kl);
-    static rt_core K; static float k0[2048], k1[2048]; static int32_t c0[7168], c1[7168];
+    static rt_core K; static float k0[2048], k1[2048]; static int32_t c0[8192], c1[8192];
     float *ka[2] = { k0, k1 }; int32_t *kc[2] = { c0, c1 };
-    rt_init(&K, ka, 2048, kc, 7168); K.n_out = 4; for (int i = 0; i < 4; i++) { K.safe[i] = 1000; K.lo[i] = 500; K.hi[i] = 2500; }
+    rt_init(&K, ka, 2048, kc, 8192); K.n_out = 4; for (int i = 0; i < 4; i++) { K.safe[i] = 1000; K.lo[i] = 500; K.hi[i] = 2500; }
     CHECK(rt_load(&K, kimg, kl, why, sizeof why) == 0, "a program with 60 knobs loads: %s", why);
     float kv[60]; for (int i = 0; i < 60; i++) kv[i] = (float)i;
     rt_sensors KS; memset(&KS, 0, sizeof KS); KS.acc[2] = 9.8f; KS.imu_ok = 1;
@@ -253,9 +253,9 @@ int main(int argc, char **argv) {
 
   /* No controls, nothing shown, no output (a blank program): its self-test has nothing for the knobs. */
   { uint32_t kl; uint8_t *kimg = slurp(dir, "rt_tiny.rnp", &kl);
-    static rt_core K; static float k0[2048], k1[2048]; static int32_t c0[7168], c1[7168];
+    static rt_core K; static float k0[2048], k1[2048]; static int32_t c0[8192], c1[8192];
     float *ka[2] = { k0, k1 }; int32_t *kc[2] = { c0, c1 };
-    rt_init(&K, ka, 2048, kc, 7168); K.n_out = 2; for (int i = 0; i < 2; i++) { K.safe[i] = 1500; K.lo[i] = 500; K.hi[i] = 2500; }
+    rt_init(&K, ka, 2048, kc, 8192); K.n_out = 2; for (int i = 0; i < 2; i++) { K.safe[i] = 1500; K.lo[i] = 500; K.hi[i] = 2500; }
     CHECK(rt_load(&K, kimg, kl, why, sizeof why) == 0, "a program with no controls loads: %s", why);
     rt_sensors KS; memset(&KS, 0, sizeof KS); KS.t = 0.001f; rt_step(&K, &KS, 0.001f);
     CHECK(K.act == 0 && K.out[0] == 1500 && K.out[1] == 1500, "and runs, its outputs safe: %.0f %.0f (%s)", K.out[0], K.out[1], K.why);
@@ -263,9 +263,9 @@ int main(int argc, char **argv) {
 
   /* OFF, and what each output does on a stop: a propeller's stops; a joint's goes to its zero, is let go, or holds. */
   { uint32_t kl; uint8_t *kimg = slurp(dir, "rt_off.rnp", &kl);
-    static rt_core K; static float k0[2048], k1[2048]; static int32_t c0[7168], c1[7168];
+    static rt_core K; static float k0[2048], k1[2048]; static int32_t c0[8192], c1[8192];
     float *ka[2] = { k0, k1 }; int32_t *kc[2] = { c0, c1 };
-    rt_init(&K, ka, 2048, kc, 7168); K.n_out = 5; const float safe[5] = { 1000, 1500, NAN, INFINITY, INFINITY };
+    rt_init(&K, ka, 2048, kc, 8192); K.n_out = 5; const float safe[5] = { 1000, 1500, NAN, INFINITY, INFINITY };
     for (int i = 0; i < 5; i++) { K.safe[i] = safe[i]; K.lo[i] = 500; K.hi[i] = i == 4 ? 1700 : 2500; }
     K.may_off = 30; rt_rest(&K);
     CHECK(K.out[0] == 1000 && K.out[1] == 1500 && isnan(K.out[2]) && isnan(K.out[3]) && isnan(K.out[4]), "before anything is sent: stopped, at its zero, let go, nothing to hold");

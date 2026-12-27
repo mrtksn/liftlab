@@ -9,7 +9,8 @@
 - Checked: `tools/test_strider.js`, `test_strider.cjs` (the page, a phone), and its program in the whole ESP32-S3 firmware on a computer, balancing over a simulated CAN bus (`tools/test_flight_fw.js`).
 - **Not tried on a real board, and no such robot exists**: its frame's masses are estimates; the hop ran in the simulator only.
 - Faster since the same day: 200 mm wheels on DM-S3519, 3.6 m/s, its legs and its lean made for it. A layout can have its own `speeds`: how far the keys go.
-- Next: getting up after a fall; a leg motor that stops answering; a slippery floor under a hop.
+- Gets up by itself after a fall since 2026-12-28 (`rights` in a panel's `state`). For that the largest program size went from 7168 to 8192 words. A hard knock no longer ends the run of a robot on the ground: only what flies crashes.
+- Next: a leg motor that stops answering; a slippery floor under a hop.
 
 ## The rover, a robot that drives — 2026-12-27
 - Done: the second shipped robot, **Rover** (`defaults/layouts/rover.json`: two 60 mm wheels on N20 gear motors with encoders, a caster, an ESP32 with an MPU-6050, two DRV8838, 2S), and the [driving program](drive-program.md) (`defaults/programs/drive.json`) that any design with driven wheels starts with. It runs on the ESP32 alone: sticks, moves, home, its heading by the gyro and the wheels weighed by how sure each is, its place, standing still on a slope, stopping when the link is lost.

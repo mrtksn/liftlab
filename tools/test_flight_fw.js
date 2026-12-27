@@ -42,7 +42,7 @@ function give(kind, name, motors, { pi = false, prog = null, monitor = MONITOR }
   ctx.cfg.computers = C; const b = C.boards[0], plan = A.hardwarePlan(C, comps, b); assert.deepEqual([...plan.errors], [], name + ' on ' + kind);
   const chs = [...A.runtimeChannels(b)], devs = [...A.rtDesignDevices()], P = A.rtCompile(prog ? prog(program(chs, devs, 'P' + out.length)) : program(chs, devs, 'P' + out.length)); assert.deepEqual([...P.errors], []);
   const im = A.rtImage(P); assert.equal(im.tests, 1);
-  const { up, why } = A.rtPacked(P, im.img, A.rtDriversImage(), A.rtMotorsImage(), { code: 7168, arena: 2048, img: 40960, knobs: 64, drivers: 16384, drvArena: 4096, motors: 16384, motorArena: 4096 }); assert.equal(why, '');
+  const { up, why } = A.rtPacked(P, im.img, A.rtDriversImage(), A.rtMotorsImage(), { code: 8192, arena: 2048, img: 40960, knobs: 64, drivers: 16384, drvArena: 4096, motors: 16384, motorArena: 4096 }); assert.equal(why, '');
   out.push(`design ${kind} ${name}`, ...[...A.hardwareSettings(plan)].map(l => 'set ' + l), ...chs.map(c => `out ${(c.j || c.c).name} ${c.kind}`),
     ...plan.joints.drives.map(d => `drive ${d.c.name} ${d.kind} ${d.pins.join(' ')}`), 'devs ' + (P.devs ? A.rtDevFloats(P.devs) : 0), ...[...P.panel.show].map(s => 'show ' + s), 'up ' + hex(up));
   return up;
@@ -59,7 +59,7 @@ for (const [kind, enc, pi] of [['s3', true, false], ['esp32', true, true], ['c3'
 const kinds = out.filter(l => l.startsWith('up ')).length;
 (async () => {
   const run = await require('./headless')({ layout: 'rover' });
-  for (const [name, size] of [['rover', 1], ['strider', 0]]) {
+  for (const [name, size] of [['rover', 2], ['strider', 0]]) {
   const { lines, why } = run((name, size) => {
     loadPreset(name);
     const b = boardOf('core'), plan = hardwarePlan(computers(), cfg.comps, b), project = rtFromDesign(softwareOf().project, designValues()), level = { ...JSON.parse(project.constants), levelZ: [0, 0, 1], levelX: [1, 0, 0] }, P = rtCompile({ ...project, constants: JSON.stringify(level) }), one = s => s.replaceAll(' ', '_'), W = drivenWheels(b).filter(Boolean), D = designValues(), L = D['leg.body'] ? { leg: { body: D['leg.body'], weights: D['leg.weights'], bones: D['leg.bones'] } } : null, tyre = wheels().find(w => w.parent === W[0].j.id);

@@ -19,7 +19,7 @@ EXPORT("txt_ptr") char *txt_ptr(void) { return txt; }
  * [µs, or duty]. The program's image goes in img (rt_load; its words in txt); knobs in fr (rt_knobs); the telemetry,
  * the log lines and traces as the ESP32 sends them (rt_tel into fr, rt_logs into rt_buf, rt_trace into rt_buf). */
 #define RT_SIM_ARENA 2048
-#define RT_SIM_CODE 7168
+#define RT_SIM_CODE 8192
 #define RTIO_OUT 40
 #define RTIO_DEV (RTIO_OUT + RT_OUT_MAX)   /* s.dev's floats (rtio[31]: how many), after the outputs */
 static rt_core RTC; static float rt_ar[2][RT_SIM_ARENA]; static int32_t rt_co[2][RT_SIM_CODE];

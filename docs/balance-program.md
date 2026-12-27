@@ -12,6 +12,7 @@ IMU, a 6S pack. It weighs 2.85 kg.
 | **Arm** | It gets up from its feet once it has lain still for a moment. Off: it stops, sits down, then lets its motors go |
 | W S or ↑ ↓, A D or ← → | Ahead and back, turning |
 | **Gentle**, **Normal**, **Sport** | How far the keys go: 1.8, 3.1, 3.6 m/s |
+| **Get up after a fall** (Control, on) | Knocked over it gets up by itself. Off, it lets its motors go and stays down |
 | **Hop**, **Show** (on the 3D view) | A hop, standing or driving; half a minute of what it can do |
 | **Stop here** (Space), **Home** (H) | Ends a move or the show and stands; back to where it started |
 | **Height** (Control) | How high its hips are over its axles: 9 to 26 cm. Going fast it stands at 20 at least, to have room to lean |
@@ -31,6 +32,16 @@ One function a file; `tick` calls them in this order.
 | `stance` | How its legs bend: its height, one leg longer on a slope or into a turn, the hop. The wheels stay under its weight. Speeding up its legs get longer, so its hips stay nearly as high |
 | `balance` | The wheels' torque. To speed up it leans first, no harder than it can hold. It turns no harder than it leans for. Staying up gets the torque first, turning what is left, and a wheel that spins is held back. It is a pendulum on wheels: the gains are worked out at every step from its weight and how its legs are bent, so it is as steady low as tall, by two sliders: how quickly it catches itself, how quickly it returns to its place |
 | `motorTest` | The motor test of the Status tab |
+
+**Fallen over, it gets up** (`arming`, `stance`, `balance`; the settings are in Tuning → Getting up):
+
+1. Its wheels stop, its legs fold and swing right round, over its top, until its wheels are nearly under its weight.
+2. Its wheels kick it up. If that isn't enough its legs go on to the next try.
+3. It balances, its body still any way up, then turns that upright on its legs and stands.
+
+While it lies there it trusts the accelerometer ten times more: after a tumble the gyro can be 50° out. How fast it tips it takes from the
+gyro and its hip motors, else its body's turning would look like falling. **Arm** off lets go at once, and Arm works while it lies there. After
+30 s without getting up it lets go and says so.
 
 **It finds out how to stand.** A load on its head, a slope: it leans until it no longer rolls away.
 
@@ -62,7 +73,8 @@ In the simulator (`tools/test_strider.js`):
 | How steep | up 15° and standing there |
 | Standing for 20 s | within 7 cm |
 | Pushed 1 m/s | leans 50°, comes back to within 2 cm |
-| Keys pressed any which way, hops too | no fall in 180 s at its usual height or taller; crouched, a fall every 30 s or so |
+| Keys pressed any which way, hops too | no fall in 2 minutes at its usual height; crouched, one, and it got up |
+| Knocked over | 84 random crashes, on open ground, between walls and on a slippery floor: 82 threw it over and it got up from each, mostly in 3 to 5 s, at most in 11 |
 | A step up, a bump under one wheel | 2 cm, 1.5 cm |
 | Hops | 6 cm, standing and at full speed. Its leg motors aren't fast enough for more |
 | 300 g put on its head | goes on standing |
@@ -79,10 +91,12 @@ told won't match.
 
 - **It wasn't tried on a real board**, and no such robot was built: the masses of its frame and head are estimates, and the hop has
   run in the simulator only. First on a real one: hung from a rope, each motor's way with the motor test, then Arm with low **Height**.
-- **It doesn't get up after a fall.** It lets its motors go; put it on its feet.
+- **Getting up needs hips that turn 500° each way.** On a real robot the cables to its knees and wheels must allow that. If they don't, switch
+  **Get up after a fall** off.
+- **Crashes don't break anything** in the simulator. A real one at full speed would.
 - **A slippery floor** (grip under about 0.5): setting off at full speed makes it fall, and so can a hop. With **speeding up** at 1.2 m/s² it
   drives there.
 - **Running into something** at speed makes it fall. So does a 12 mm bump under one wheel, sometimes, at full speed.
 - **A leg motor that stops answering** makes it fall.
-- **A classic ESP32 may not have the room**: the program is 7082 words of steps, and that takes the largest size
-  ([sizes](fc-runtime.md)). An ESP32-S3 has it.
+- **A classic ESP32 may not have the room**: the program is 7946 words of steps, and that takes the largest size
+  ([sizes](fc-runtime.md)). An ESP32-S3 has it, with firmware from 28 December 2026 on.

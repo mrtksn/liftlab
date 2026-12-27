@@ -290,7 +290,7 @@ CHECK(!BIG.errors.length, 'a 400-line tick compiles: ' + JSON.stringify(BIG.erro
 const bim = rtImage(BIG), bw = BIG.P.code.length;
 CHECK(bw >= 6000 && bw <= RT_CODE_MAX && !bim.tooBig, `it is ${bw} words of steps (an S3 takes ${RT_CODE_MAX}), a ${bim.bytes}-byte image (${RT_IMG_MAX}), ${bim.steps} steps at most a tick`);
 CHECK(rtTooBig(BIG, bim, RT_SIZES[0]) === '', 'it fits the largest size (an ESP32-S3\'s)');
-CHECK(/6\d{3} words of steps \(it takes 5120\)/.test(rtTooBig(BIG, bim, RT_SIZES[1])), 'too big for the middle size: ' + rtTooBig(BIG, bim, RT_SIZES[1]));
+CHECK(/6\d{3} words of steps \(it takes 5120\)/.test(rtTooBig(BIG, bim, RT_SIZES[2])), 'too big for the middle size: ' + rtTooBig(BIG, bim, RT_SIZES[2]));
 const old = rtTooBig(BIG, bim, null);
 CHECK(/it takes 3072/.test(old) && /firmware is older/.test(old) && /a \d+-byte image \(it takes 16384\)/.test(old), 'a board that hasn\'t said its size is taken as an older firmware: ' + old);
 CHECK(rtTooBig(C, im, null) === '', 'the small program fits an older firmware too');
@@ -301,7 +301,7 @@ for (const z of RT_SIZES) {
   CHECK(!Z.errors.length && Z.P.code.length <= z.code && Z.P.code.length > z.code - 30 && zi.bytes <= z.img,
     `a program at ${z.code} words: ${Z.P.code.length} words, a ${zi.bytes}-byte image (it takes ${z.img})`);
 }
-const said = 'runtime size: 7168 words of steps, 2048 numbers of memory, 40960-byte images; 64 knobs; esp32s3, PSRAM 0 KB';
+const said = 'runtime size: 8192 words of steps, 2048 numbers of memory, 40960-byte images; 64 knobs; esp32s3, PSRAM 0 KB';
 CHECK(JSON.stringify(rtSizeFrom(said)) === JSON.stringify({ ...RT_SIZES[0], drivers: 0, driverArena: 0, motors: 0, motorArena: 0 }), 'the size from the status line (a firmware without drivers in code): ' + JSON.stringify(rtSizeFrom(said)));
 CHECK(rtSizeFrom(said + '; drivers 12288-byte images, 4096 numbers').drivers === 12288, 'one that runs them: their size');
 { // one that runs motors' drivers says their size too; what a program goes with (rtPacked), and what stops it

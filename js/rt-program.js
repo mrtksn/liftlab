@@ -14,7 +14,7 @@ const RT_SHOW_MAX = 32;    // values tick may show (RT_SHOW_MAX)
 // memory allows and says which in its status ("runtime size: …", rtSizeFrom). An ESP32-S3 takes the first; a firmware
 // from before the sizes took the last, and says nothing (RT_SIZE_OLD). code [words of steps], arena [floats: a
 // program's memory, inputs and working space], img [bytes].
-const RT_SIZES = [{ code: 7168, arena: 2048, img: 40 * 1024, knobs: 64 }, { code: 5120, arena: 1536, img: 28 * 1024, knobs: 64 },
+const RT_SIZES = [{ code: 8192, arena: 2048, img: 40 * 1024, knobs: 64 }, { code: 7168, arena: 2048, img: 40 * 1024, knobs: 64 }, { code: 5120, arena: 1536, img: 28 * 1024, knobs: 64 },
                   { code: 3072, arena: 1024, img: 16 * 1024, knobs: 64 }];
 const RT_SIZE_OLD = { ...RT_SIZES[RT_SIZES.length - 1], knobs: 32 };
 // The most any ESP32 takes (and the bench runs: fc/board_wasm.c): a program is checked against these as it compiles,
@@ -525,14 +525,17 @@ function rtFcCover(c, show) {
   return { show: c.show, is: [...c.is], ...(c.says ? { says: c.says } : {}) };
 }
 // state: the words for what the program is doing, by one of its values (show): says[0] while that is 0, says[1] for 1 … each a
-// word, or [word, "warn" | "bad"]. The page's Motion tile and the Ground tab show it, in the simulator and on the real one.
+// word, or [word, "warn" | "bad"]. rights: its values while it gets up by itself after a fall (left out: it can't). The page's Motion tile and the Ground tab show it, in the simulator and on the real one.
 function rtStateWords(o, show) {
   if (typeof o !== 'object' || Array.isArray(o) || !show.includes(o.show)) throw new Error('panel: state is { "show": a name of show, "says": [a word for each of its values, from 0] }');
   if (!Array.isArray(o.says) || !o.says.length || !o.says.every(w => typeof w === 'string' || Array.isArray(w) && typeof w[0] === 'string' && ['warn', 'bad', 'good', ''].includes(w[1] ?? ''))) throw new Error('panel: state: says lists words, each "word" or ["word", "warn" or "bad"]');
-  return { show: o.show, says: o.says.map(w => typeof w === 'string' ? [w, ''] : [w[0], w[1] || '']) };
+  if (o.rights != null && !(Array.isArray(o.rights) && o.rights.every(v => Number.isInteger(v) && v >= 0 && v < o.says.length))) throw new Error('panel: state: rights lists the values of says while it gets up by itself');
+  return { show: o.show, rights: [...(o.rights || [])], says: o.says.map(w => typeof w === 'string' ? [w, ''] : [w[0], w[1] || '']) };
 }
 // What it does now, [word, tone], from what tick shows ([[name, value]…]); null: it doesn't say
 const rtStateNow = (panel, show) => { const S = panel?.state, v = S && (show || []).find(([n]) => n === S.show); return v ? S.says[Math.round(v[1])] || null : null; };
+// It lies there and gets up by itself (state's rights)
+const rtRights = (panel, show) => { const S = panel?.state, v = S && (show || []).find(([n]) => n === S.show); return !!v && S.rights.includes(Math.round(v[1])); };
 // What RT_CTL_COVER tells it: where in show, and which values (0: no cover)
 const rtCoverArg = (at, is) => ((at << 24) | is.reduce((m, v) => m | (1 << v), 0)) >>> 0;
 const rtFcCoverArg = panel => panel?.cover ? rtCoverArg(panel.show.indexOf(panel.cover.show), panel.cover.is) : 0;

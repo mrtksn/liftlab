@@ -69,7 +69,7 @@
    "failMode": "jam",
    "by": 0,
    "busId": 1,
-   "range": 120,
+   "range": 500,
    "kp": 80,
    "kd": 2,
    "busHz": 250
@@ -219,7 +219,7 @@
    "failMode": "jam",
    "by": 0,
    "busId": 4,
-   "range": 120,
+   "range": 500,
    "kp": 80,
    "kd": 2,
    "busHz": 250

@@ -105,7 +105,7 @@ function sndDroneTick(owner,live,seen,sj) {
   const ctx=snd.ctx,t=ctx.currentTime,k=.04,rate=sndRate();
   let last=snd.events.get(owner);
   if(!last){
-    last={fc:brt.fcState,crash:!!S.crashed,lowT:S.t,clock:S.t};
+    last={fc:brt.fcState,crash:!!S.crashed,knock:S.knock,lowT:S.t,clock:S.t};
     for(const c of actuators())last['p'+c.id]=!!hs.get(c.id)?.prop;
     snd.events.set(owner,last);
   }
@@ -160,6 +160,8 @@ function sndDroneTick(owner,live,seen,sj) {
   // a crash: a thud as hard as the hit; arming: the ESCs' beeps; a low battery: the beeper
   if (S.crashed && !last.crash) { const m = /([\d.]+) m\/s/.exec(S.crashed); sndCrash(clamp(m ? +m[1] / 6 : 0.7, 0.3, 1), sndPan(S.p).pan); }
   last.crash = !!S.crashed;
+  if (S.knock && S.knock !== last.knock) sndCrash(clamp(S.knock.speed / 6, 0.3, 1), sndPan(S.p).pan);
+  last.knock = S.knock;
   if (brt.fcState === 1 && last.fc !== 1 && last.fc != null) sndArm();
   last.fc = brt.fcState;
   const soc = S.batt && S.batt.soc != null ? S.batt.soc : 1;

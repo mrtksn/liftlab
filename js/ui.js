@@ -605,6 +605,7 @@ $('#tileCode').addEventListener('click', () => UI_PANELS.select('tuning'));
 $('#tileBatt').addEventListener('click', fvOpenPower);
 // The launch banner: what the simulated drone waits for, or why it can't fly; connected, the real drone's (drone-arm.js).
 // Gone once it runs.
+let fellAt = null;   // since when it lies there [s]
 function simWaits() {   // [title, why, tone], or null
   if (droneOn()) return typeof droneWaits === 'function' ? droneWaits() : null;
   if (S.crashed) return null;
@@ -615,7 +616,11 @@ function simWaits() {   // [title, why, tone], or null
   if (state === 'Ready') return ['Waiting for Run', vbHas('arm') && rtPilotKnob('arm') ? `Press ${its('arm')}, or Run in Control` : 'Press Run (Control, on the right) to enable simulated motor outputs', ''];
   if (state !== 'Running') return [state === 'Error' ? 'Program error' : state, why, 'bad'];
   if (linkLost()) return ['No link', `${sentence(rtQuiet(brt.rt?.C.panel))}. ${sup.lost ? 'Health → Repair all brings it back' : 'Switch one on: Ground → Links'}.`, 'bad'];
-  if (robotDrives() && dot(m3v(qmat(S.q), nb), [0, 0, 1]) < 0.3) return ['Fell over', 'Reset (R) sets it on its wheels again', 'bad'];
+  if (!robotDrives() || dot(m3v(qmat(S.q), nb), [0, 0, 1]) >= 0.3) fellAt = null;
+  else if ((fellAt = fellAt == null ? S.t : Math.min(fellAt, S.t)) < S.t - 0.5) {   // (its program has a moment to see to it)
+    const P = brt.rt?.C.panel, arm = P?.state?.rights.length && rtPilotKnob('arm') && its('arm'); if (rtRights(P, fvShow())) return null;   // (it gets up by itself)
+    return ['Fell over', arm ? `Press ${arm}${rtPilotOn('arm') ? ' twice' : ''}: it gets up. Or Reset (R)` : 'Reset (R) sets it on its wheels again', 'bad'];
+  }
   if (brt.rt?.escWhy) return ['Waiting for motors', brt.rt.escWhy, 'warn'];
   if (rtPilotKnob('arm')?.k.kind === 'switch' && !rtPilotOn('arm')) return [`Waiting for ${its('arm')}`, `Press ${its('arm')}, ${at('arm')}`, ''];
   if (rtPilotKnob('fly')?.k.kind === 'switch' && !rtPilotOn('fly')) return pressPhase(brt.rt) === 1 ? ['Arming', `The motors start. Then ${its('fly')}`, ''] : ['Ready to take off', `Press ${its('fly')}, ${at('fly')}`, ''];

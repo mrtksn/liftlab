@@ -288,6 +288,11 @@ function washParts() {   // parts the downwash can push: the hub plate and rigid
   return parts;
 }
 function crash(why) { if (S.crashed) return; S.crashed = why; for (const a of act.values()) a.cmd = 0; onCrash(); }
+// A hard knock (over 3 m/s) ends a flight. A robot on the ground goes on: it is heard (audio.js), and it may get up again.
+function hardKnock(what, speed) {
+  if (actuators().length) crash(`Hit ${what} at ${speed.toFixed(1)} m/s.`);
+  else if (!S.knock || S.t - S.knock.t > 0.3 || S.t < S.knock.t) S.knock = { t: S.t, speed };
+}
 function windVec() { const g = S.gust || [0, 0, 0]; return [envr.wind * cosd(envr.windDir) + g[0], envr.wind * sind(envr.windDir) + g[1], g[2]]; }
 // Turbulence: gusts on top of the steady wind, random and correlated over about 2 s (stronger in stronger wind,
 // weaker vertically).
@@ -461,7 +466,7 @@ function dynamics(dt) {
     st.prev = st.p.slice();
   }
   // Ground and buildings: a contact spring at every point that's inside something, along the way out (groundContact), and
-  // friction along it that holds until it slips (gripForce). Hitting anything at more than 3 m/s is a crash;
+  // friction along it that holds until it slips (gripForce). Hitting anything at more than 3 m/s is a crash (hardKnock);
   // bumping into a wall slower isn't, but the props may not survive it (below).
   const near = (terrain.boxes.length ? terrainNear(S.p, cReach + 0.2 + nrm(S.v) * 0.02) : []).concat(cargoSolids(S.p, cReach + 0.2 + nrm(S.v) * 0.02, null, typeof fleet !== 'undefined' && fleet.ready));   // cable balls use the shared dynamic collision solver
   const touching = [];
@@ -478,7 +483,7 @@ function dynamics(dt) {
     const { pt, h, wheel } = t, P = t.P || m3v(RT, sub(t.Q, S.p));
     if (S.struck && !S.crashed && h.n[2] > 0.3 && dot(m3v(R, nb), [0, 0, 1]) < 0.94 && !h.velocity && rotors.some(ro => hsOf(ro.c).prop)) crash(`Came down after a prop hit ${S.struck}.`);   // (leaning over 20°: not a landing on the props it has left)
     const share = touching.length, { f, c, out } = contactPush(t, velW(pt.b, P), wheel && m3v(R, mbOmega(K, pt.b)), u => massAt(K, pt.b, P, m3v(RT, u)) / share, u => inertiaAt(K, pt.b, m3v(RT, u)) / share, CONTACT, dt);
-    if (out < -3 && !S.crashed) crash(`Hit ${h.ground ? 'the ground' : (h.n[2] > 0.7 ? 'the top of ' : '') + h.what} at ${(-out).toFixed(1)} m/s.`);
+    if (out < -3 && !S.crashed) hardKnock(h.ground ? 'the ground' : (h.n[2] > 0.7 ? 'the top of ' : '') + h.what, -out);
     push(pt.b, m3v(RT, f), P); if (c) pushT(pt.b, m3v(RT, c));
   }
   propStrikes(rotors, toWorld, near);
@@ -576,7 +581,7 @@ function resetSim() {
   const R0 = qmat(S.q); let low = 0;
   for (const pt of cPts) low = Math.min(low, m3v(R0, pt.rest)[2] - (pt.reach || pt.r || 0));
   S.p = [setpoint.x, setpoint.y, surfaceBelow([setpoint.x, setpoint.y, 0.3]) - low + 0.001]; spawnAt = S.p.slice();   // (a room's floor lies just over the ground)
-  S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.gust = [0, 0, 0]; S.crashed = S.struck = null; S.t = 0; S.steps = 0; S.tq = null; S.tqRaw = null; S.contactImpulse=null;
+  S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.gust = [0, 0, 0]; S.crashed = S.struck = S.knock = null; S.t = 0; S.steps = 0; S.tq = null; S.tqRaw = null; S.contactImpulse=null;
   pend.clear(); act.clear(); jst.clear(); syncRuntime();
   battReset(); sourcesReset();         // every source charged again
   S.mb = { K: mbKinematics([0, 0, 0, 0, 0, 0]), acc: MB.bodies.map(() => [0, 0, 0, 0, 0, 0]) };
