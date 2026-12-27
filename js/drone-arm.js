@@ -28,6 +28,10 @@ const armFlies = () => cfg.comps.some(c => c.type === 'motor');
 // Whether the flight controller reads its IMU: false when it says it doesn't, null when unknown (left out of the telemetry) or it needs none
 function armImuOk() { if (!armFlies() && !sensorsOf('imu').length) return null; const f = DL.rt?.tel, v = f && dlNow() - DL.telT < dlFresh() ? f[DL_T.S + 7] : NaN; return Number.isFinite(v) ? v > 0.5 : null; }
 const ARM_NO_IMU = 'the flight controller reads no IMU: check its wiring (SDA, SCL, 3.3 V, ground)';
+// The design's motors the ESP32 doesn't drive: [how many it does, of how many], when its wiring wasn't sent or has
+// changed since (it says how many outputs it has; the design's are counted the same way). null when it drives them all, or unknown.
+function armUnwired() { const f = DL.rt?.tel, n = f && dlNow() - DL.telT < dlFresh() ? f[DL_T.NOUT] | 0 : NaN, of = rtDesignOutputs().length; return n < of ? [n, of] : null; }
+const armWireSay = ([n, of]) => `the ESP32's wiring has ${n ? `${n} of ${of} motors` : 'no motor'}: Computers → ESP32 → Install…`;
 // Both programs run (the Pi's, when the drone has one)
 const armRuns = () => runtimeState()?.[0] === 'Running' && !dlPiState();
 // Arm on, by this page: the drone's answer is waited for from here
@@ -49,6 +53,7 @@ function armPressed() {
   if (!st || st[0] === '–') return stop(st ? st[1] : 'no word from the drone');
   if (/^(Error|No program|Old software)$/.test(st[0])) return stop(`the program can't run: ${st[1]}`);
   if (pi && !/halted/.test(pi[0])) return stop(`${pi[0].toLowerCase()}${pi[1] ? `: ${pi[1]}` : ''}`);
+  const un = armUnwired(); if (un && !un[0]) return stop(armWireSay(un));
   if (armImuOk() === false) return stop(ARM_NO_IMU);
   if (armRuns()) return armGo();
   // held: Arm waits off while Run starts them
@@ -95,6 +100,7 @@ function droneWaits() {
   if (ARM.start) return ['Arming', 'starting the program first', ''];
   const st = runtimeState(); if (!st) return null;
   if (st[0] === '–') return ['No word from the drone', st[1], 'bad'];
+  const un = armUnwired(); if (un) return [un[0] ? 'Motors not wired' : 'No wiring', armWireSay(un), 'bad'];   // (first: a board without its wiring reads no IMU either)
   if (armImuOk() === false) return ['No IMU', ARM_NO_IMU.replace(/^the flight controller reads no IMU: /, ''), 'bad'];
   if (st[0] === 'Sleeping') return ['Sleeping', st[1], ''];
   if (st[0] === 'Ready') return ['Waiting for Run', armOrRun() + ' starts the program', ''];

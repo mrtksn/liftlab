@@ -7,14 +7,14 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 let fails = 0; const CHECK = (ok, what) => { console.log(`${ok ? '  ok  ' : '  FAIL'} ${what}`); if (!ok) fails++; };
 
 let tick = null, now = 0;
-const W = { on: true, arm: 0, st: ['Running', ''], pi: null, phase: 0, prog: [true, ''], ran: 0, said: [], imu: 1, logs: true, sensors: 0 };
+const W = { on: true, arm: 0, st: ['Running', ''], pi: null, phase: 0, prog: [true, ''], ran: 0, said: [], imu: 1, logs: true, sensors: 0, outs: 4, wired: 4 };
 const K = [{ name: 'arm', label: 'Arm', kind: 'switch', pilot: 'arm' }, { name: 'fly', label: 'Take off (off: land)', kind: 'switch', pilot: 'fly' }, { name: 'forward', label: 'Forward', kind: 'button' }];
 const ctx = {
   console, setInterval: f => { tick = f; return 0; }, performance: { now: () => now },
   droneOn: () => W.on, rtPilotKnob: () => ({ k: K[0] }), rtPilotOn: () => W.arm > 0.5, rtPilotDo: () => { W.arm = W.arm > 0.5 ? 0 : 1; },
   runtimeState: () => W.st, dlPiState: () => W.pi, dlPiShow: () => W.phase, dlProgLine: () => W.prog,
-  runtimeCtl: c => { if (c === 'run') W.ran++; }, DL: { rt: { C: { panel: { knobs: K } }, logs: [], get tel() { const f = new Float32Array(40); f[11 + 7] = W.imu; return f; } }, telT: 0 },
-  cfg: { comps: [{ type: 'motor' }] }, sensorsOf: () => Array(W.sensors).fill({}), dlNow: () => 0, dlFresh: () => 1, DL_T: { S: 11 }, dlLink: () => ({ logs: W.logs }),
+  runtimeCtl: c => { if (c === 'run') W.ran++; }, DL: { rt: { C: { panel: { knobs: K } }, logs: [], get tel() { const f = new Float32Array(40); f[11 + 7] = W.imu; f[9] = W.wired; return f; } }, telT: 0 },
+  cfg: { comps: [{ type: 'motor' }] }, sensorsOf: () => Array(W.sensors).fill({}), dlNow: () => 0, dlFresh: () => 1, DL_T: { NOUT: 9, S: 11 }, rtDesignOutputs: () => Array(W.outs).fill({}), dlLink: () => ({ logs: W.logs }),
   liftlabConsole: { write: (lvl, src, t) => W.said.push(`${lvl} ${src}: ${t}`) },
 };
 ctx.globalThis = ctx;
@@ -69,6 +69,16 @@ ctx.cfg.comps = []; CHECK(droneWaits() === null, 'a robot whose design has no pr
 W.sensors = 1; CHECK(droneWaits()[0] === 'No IMU', 'a robot whose design has one: said'); W.sensors = 0; ctx.cfg.comps = [{ type: 'motor' }];
 W.imu = NaN; CHECK(droneWaits() === null, 'the IMU left out of the telemetry: unknown, nothing said');
 W.imu = 1;
+
+// The ESP32 was never sent its wiring, or an old one: it runs any program, and drives nothing (or not all)
+fresh(); W.wired = 0; W.imu = 0; W.arm = 1; run(0.4);
+CHECK(W.arm === 0 && W.ran === 0 && W.said.some(s => /Not armed: the ESP32's wiring has no motor: Computers/.test(s)), 'no wiring on the ESP32: not armed, said');
+now += 9000; CHECK(droneWaits()[0] === 'No wiring', 'banner: no wiring, before what follows from it (no IMU)');
+W.imu = 1; W.st = ['Ready', '']; CHECK(droneWaits()[0] === 'No wiring', 'Ready, without its wiring: said before Run is asked for'); W.st = ['Running', ''];
+W.wired = 3; CHECK(/^the ESP32's wiring has 3 of 4 motors: /.test(droneWaits()[1]), 'an old wiring: how many of the motors it drives');
+ctx.DL.telT = -5; CHECK(droneWaits() === null, 'nothing heard lately: unknown, nothing said'); ctx.DL.telT = 0;
+W.wired = 5; CHECK(droneWaits() === null, 'more on the board than the design has: nothing is missing');
+W.outs = W.wired = 0; CHECK(droneWaits() === null, 'a design without a motor: nothing is missing'); W.outs = W.wired = 4;
 
 fresh(); W.logs = false; W.arm = 1; run(3.4);
 CHECK(W.said.some(s => /no answer: Program logs are off for this link/.test(s)), 'silence with Program logs off: says so');
