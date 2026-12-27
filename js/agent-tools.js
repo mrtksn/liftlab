@@ -177,7 +177,7 @@ const AGENT_TOOLS = {
       return { frame_mass: cfg.frame.mass, battery: battCfg() };
     } },
   load_layout: { desc: 'Replace the airframe with a layout (get_airframe lists them). The person can undo it.', params: obj({ layout: { type: 'string', enum: Object.keys(PRESETS) } }, ['layout']),
-    run: a => { if (!PRESETS[a.layout]) throw new Error('no such layout'); loadPreset(a.layout); return { loaded: PRESETS[a.layout].label, parts: cfg.comps.map(partBrief) }; } },
+    run: a => { if (!PRESETS[a.layout]) throw new Error('no such layout'); loadPreset(a.layout); camMeet(); return { loaded: PRESETS[a.layout].label, parts: cfg.comps.map(partBrief) }; } },
 
   get_computers: { desc: 'The architecture: each computer on the drone and the ground one, its kind and the tasks (jobs) it does; what each task needs, which goes with which, what is wrong or simulated only, and what the drone does when the ground isn\'t heard.',
     params: obj({}),

@@ -93,7 +93,7 @@ html.side-resizing,html.side-resizing *{cursor:col-resize!important;user-select:
 .view[data-sky] .hud-tl{--ink:var(--palette-ink-dark);--ink-2:var(--palette-ink-2-dark);--muted:var(--palette-muted-dark);--thrust:var(--palette-thrust-dark);--lift:var(--palette-lift-dark);--drag:var(--palette-drag-dark);--grav:var(--palette-grav-dark);--torque:var(--palette-torque-dark);--wind:var(--palette-wind-dark);--cable:var(--palette-cable-dark);--sensor:var(--palette-sensor-dark);--ax-x:var(--palette-ax-x-dark);--good:var(--palette-good-dark);--warn:var(--palette-warn-dark);--bad:var(--palette-bad-dark);--src-sim:var(--palette-src-sim-dark);--src-tlm:var(--palette-src-tlm-dark);--edge:var(--palette-viewport-dark);color:var(--ink);text-shadow:0 0 1px var(--edge),0 0 2px var(--edge),0 0 4px var(--edge),0 0 8px var(--edge)}
 .view[data-sky] .hud-tl .key>i{filter:drop-shadow(0 0 1px var(--edge)) drop-shadow(0 0 2px var(--edge))}
 .view[data-sky] .hud-src .src i{box-shadow:0 0 0 1px var(--edge)}
-.view[data-sky] :is(.kbd-hint,.rp-say:not(:empty),.vb-label){color:var(--ink);background:color-mix(in srgb,var(--panel) 68%,transparent);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
+.view[data-sky] :is(.kbd-hint,.rp-say:not(:empty),.vb-label:has(.vb-t:not(:empty))){color:var(--ink);background:color-mix(in srgb,var(--panel) 68%,transparent);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
 .view[data-sky] :is(.kbd-hint,.rp-say:not(:empty)){padding:var(--space-1) var(--space-6)}
 .view.editing #hudTq,.view.editing #hudWing{display:none}
 .hud-tl>.live-map{align-self:flex-start;text-shadow:none;padding:var(--space-1) var(--space-6);border-radius:var(--radius-control);background:var(--panel);color:var(--ink)}

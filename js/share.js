@@ -32,7 +32,7 @@ async function openDesignCode(text, from) {
   // The locked shared-code operation can add its own drone from world view.
   if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected) return addShared(got, from, true);
   if (!await askToSave(name)) return false;
-  applyDesign(got.design); designLoaded(null, name); if (fleet.selected) fleet.selected.name = name; afterLoad();
+  applyDesign(got.design); designLoaded(null, name); if (fleet.selected) fleet.selected.name = name; afterLoad(); camMeet();
   designNote(`Opened “${name}” from ${from}. Save it in the Drone gallery to keep it.`);
   return true;
 }

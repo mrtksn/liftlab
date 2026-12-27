@@ -184,7 +184,7 @@ function applyDesign(d) {
   if (typeof edit !== 'undefined' && edit.sel != null) selectComp(null);
 }
 function openDesign(rec) {   // in the selected drone's place, which takes its name
-  applyDesign(rec.design); designLoaded(rec.id, rec.name); if (fleet.selected) fleet.selected.name = rec.name; afterLoad();
+  applyDesign(rec.design); designLoaded(rec.id, rec.name); if (fleet.selected) fleet.selected.name = rec.name; afterLoad(); camMeet();
 }
 
 /* ───────── design files ───────── */

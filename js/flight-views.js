@@ -449,9 +449,8 @@ function fvTestStop(said = '') {
 }
 // The buttons as the test is: the one spinning lit (and pressed, with Keep running on), what a press does in its title.
 function fvTestShow() {
-  const sec = document.getElementById('fvTestSec'); if (!sec) return;
-  const keep = !!fvStore.get('testKeep', false), sw = document.getElementById('fvTestKeep');
-  if (sw) swSwitchShow(sw, keep);
+  const sec = document.getElementById('fvTestSec'), sw = document.getElementById('fvTestKeep'); if (!sec || !sw) return;
+  const keep = !!fvStore.get('testKeep', false); swSwitchShow(sw, keep);
   for (const b of sec.querySelectorAll('[data-test]')) {
     const on = FV.test != null && String(FV.test) === b.dataset.test, name = b.dataset.name;
     b.classList.toggle('held', on);
@@ -465,9 +464,11 @@ function fvTestShow() {
 }
 function fvTestSection() {
   const sec = document.getElementById('fvTestSec'); if (!sec) return;
-  const names = robotMotors().map(c => c.name || ''), key = [robotWord(), ...names].join('|');
+  const names = robotMotors().map(c => c.name || ''), none = !names.length && robotDrives(), key = [robotWord(), none, ...names].join('|');
   if (sec.dataset.k === key) return;
-  fvTestStop(); sec.dataset.k = key; sec.textContent = '';
+  fvTestStop(); sec.dataset.k = key; sec.textContent = ''; sec.hidden = !names.length && !none;   // (no propeller, no wheel: nothing for it to turn)
+  if (none) sec.append(el('h2', { 'data-src': 'you' }, 'Motor test'), el('p', { class: 'hint', text: 'No motor of the flight controller\'s turns a wheel.' }));
+  if (!names.length) return;
   const thr = el('input', { type: 'range', id: 'fvTestThr', min: 0, max: 1, step: LL_DEFAULTS.settings.motorTest.step, value: fvStore.get('testThr', LL_DEFAULTS.settings.motorTest.throttle), 'aria-label': `Motor test ${fvTestBy()}` }), val = el('span', { class: 'rt-v' });
   const showThr = () => { val.textContent = Math.round(+thr.value * 100) + '%'; fvStore.set('testThr', +thr.value); }; thr.addEventListener('input', showThr); showThr();
   const keepSw = UI.button({ class: 'rt-switch', type: 'button', id: 'fvTestKeep', 'aria-label': 'Keep running' },
@@ -490,7 +491,6 @@ function fvTestSection() {
     el('p', { class: 'hint', id: 'fvTestHow' }),
     el('label', { class: 'rt-knob' }, el('span', { text: sentence(fvTestBy()) }), thr, val),
     el('div', { class: 'rt-knob fv-keep' }, el('span', { text: 'Keep running' }), keepSw), btns, el('p', { class: 'hint steady', id: 'fvTestWhy', 'aria-live': 'polite' }));
-  if (!names.length) btns.append(el('p', { class: 'hint', text: robotFlies() ? 'No motors on the design.' : 'No motor of the flight controller\'s turns a wheel.' }));
   fvTestShow();
 }
 

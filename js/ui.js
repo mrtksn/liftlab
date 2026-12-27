@@ -441,7 +441,7 @@ function renderComps1() {
     L.append(UI.card({ class: 'comp elec-row' }, el('div', { class: 'comp-top' }, go)));
   }
   const air = cfg.comps.filter(x => !partIsElec(x)), na = actuators().length, nj = joints().length, nw = wheels().length, s = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  $('#compCount').textContent = [na || !nw ? s(na, 'motor') : '', nw ? s(nw, 'wheel') : '', s(nj, 'joint'), `${air.length - na - nj - nw} other`, `${elec.length} electronic`].filter(t => t && t !== '0 other').join(' · ');
+  $('#compCount').textContent = [s(na, 'motor'), s(nw, 'wheel'), s(nj, 'joint'), `${air.length - na - nj - nw} other`, `${elec.length} electronic`].filter(t => !t.startsWith('0 ')).join(' · ');   // (what there is)
 }
 function edited(c, key) {
   if (c.type === 'mass' && c.battery && key === 'mass') {

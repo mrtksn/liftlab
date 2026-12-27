@@ -77,7 +77,7 @@ function stepCamAnim() {
   if (a.dist1 != null) cam.dist = a.dist0 + (a.dist1 - a.dist0) * k;   // (and the distance, when a glide says)
   if (u >= 1) cam.anim = null;
 }
-// A robot that has just come (added, or there as the page opens), when it is too small to make out from here: the view goes
+// A robot that has just come (added, opened, or there as the page opens), when it is too small to make out from here: the view goes
 // as near as its size asks. A quadcopter's is how the view starts.
 function camMeet(glide = true) {
   const near = clamp(cReach * 12.5, 0.6, maxDist()); if (cam.dist < 2 * near) return;

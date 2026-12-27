@@ -90,6 +90,15 @@ const server = serve();
     });
     assert.strictEqual(bench.sensors, 0, 'opening it gave it sensors'); assert(bench.rpm > 30, 'its motor does not turn: ' + JSON.stringify(bench));
     assert.match(bench.tile, /No battery\s+On The computer's USB, Motor supply/); assert.strictEqual(bench.off[0], 'No power'); assert.match(bench.off[1], /^The computer's USB shut off: asked for 1\.\d+ A, more than its 0\.5 A, so .* is off\. Reset/);
+    // Nothing stands where it has nothing: no motor test without a propeller or a wheel, no empty boxes where the sticks' names would be. Opened from a link, the view comes near it
+    const bare = await page.evaluate(async () => {
+      const v = document.querySelector('.view'), wait = ms => new Promise(r => setTimeout(r, ms)), drawn = n => { const was = v.getAttribute('data-sky'); v.setAttribute('data-sky', was || 'day'); const c = getComputedStyle(n).backgroundColor; if (was == null) v.removeAttribute('data-sky'); return c !== 'rgba(0, 0, 0, 0)'; };
+      const see = async () => { await wait(700); return { test: $('#fvTestSec').checkVisibility(), parts: $('#compCount').textContent, boxes: [...document.querySelectorAll('.vb-label')].filter(n => n.checkVisibility() && drawn(n)).map(n => n.textContent) }; };
+      setEditMode(false); const its = await see(), code = await designCode('Motor bench', JSON.parse(designSnap())); loadPreset('quadx'); running = false; const quad = await see(); designLoaded(null, ''); designSettle(); cam.anim = null; cam.dist = 3.6;
+      await openDesignCode(code, 'a shared link'); await wait(1200); return { its, quad, name: fleet.selected.name, dist: cam.dist };
+    });
+    assert.deepStrictEqual(bare.its, { test: false, parts: '1 joint', boxes: [] }); assert(bare.quad.test && bare.quad.boxes.length === 2, 'the quadcopter has both: ' + JSON.stringify(bare.quad));
+    assert(bare.name === 'Motor bench' && bare.dist < 1.6, 'opened from a link, seen from near: ' + JSON.stringify(bare));
     assert.deepStrictEqual(errors, []);
     console.log('robot: ok');
   } finally { if (browser) await browser.close(); server.close(); }

@@ -522,7 +522,8 @@ LiftLab the FC lab has no Stop of its own; Esc there still stops them.
 
 **What LiftLab shows of it** (`js/flight-views.js`, the old FC lab page's pictures):
 
-- **Flight readouts → Motor test**: hold a motor's button (or All) and it spins at the test throttle, disarmed only.
+- **Flight readouts → Motor test**: hold a motor's button (or All) and it spins at the test throttle, disarmed only. On a
+  robot that drives they are its wheels' motors; one with neither a propeller nor a wheel has no such card.
   With **Keep running** on, a press starts it and the next press stops it; one motor or All at a time, the throttle
   slider works meanwhile. It stops by itself on Esc, Stop, Arm, a new program, a program that stops or refuses it, and
   (the Pi's doing, after half a second) when the link to the page goes.
