@@ -9,7 +9,7 @@
 - A tyre that rolls creeps (docs/simulation-physics.md): without it a robot on wheels held its heading in small jerks.
 - A physics step in Chrome (M1): the rover 74 µs, the Quad X 38 (41 before grip, wheels and materials; grip and wheels add about 1). The ten shipped drones fly to the bit as they did with grip and wheels.
 - The firmware changed in words only ("the program goes on by itself").
-- Checked: `tools/test_rover.js`, `test_rover_page.js`, `test_rover.cjs`; the same program in the ESP32's whole firmware on a computer (`tools/test_flight_fw.js`, all three chips).
+- Checked: `tools/test_rover.js`, `test_rover_page.js`, `test_rover.cjs`; the same program in the whole firmware of its own board, a classic ESP32, on a computer (`tools/test_flight_fw.js`; on an S3 and a C3 that test runs another robot, not the rover).
 - **Not tried on a real board**, and no real rover's wheels, grip or creep were measured. First on one: lift the wheels, the motor test (each wheel's way, its encoder's way), then Forward 1 m against a tape for `tyre`.
 - Next: the ESP32's own Wi-Fi as a link (today `dfb_pi` ends it: a cable or a serial radio); Go to and Home round obstacles for a robot that drives; wheels steered by a servo; the compass as a help for its heading; telling that its wheels slip straight on.
 
