@@ -23,7 +23,7 @@ function worldMotionBounds(body,pose){
 }
 function worldMotionShapes(o,pose=o.motionPose||worldMotionPose(o,0),prev=o.motionPrevious||pose){
   const bodies=o.collision==='mesh'&&o.triangles?.length?[{mesh:collisionMesh(o.triangles),origin:[0,0,0]}]:o.boxes;
-  return bodies.map(body=>({...worldMotionBounds(body,pose),body,pose,previousPose:prev,obj:o.id,what:o.name}));
+  return bodies.map(body=>({...worldMotionBounds(body,pose),body,pose,previousPose:prev,obj:o.id,grip:o.grip,what:o.name}));
 }
 function worldMotionDraw(o){
   if(!o.animation||!o.g)return;const p=o.motionPose||worldMotionPose(o,0),q=qmul(p.q,[Math.cos(o.yaw*D2R/2),0,0,Math.sin(o.yaw*D2R/2)]);
@@ -39,7 +39,9 @@ function worldMotionReset(){
 function worldMotionObstacles(){
   const out=[];for(const d of fleet.drones)withDrone(d,()=>{
     const R=qmat(S.q),K=mbKinematics(cat6(S.w,m3v(m3T(R),S.v)));
-    for(const pt of cPts){if(pt.b>=MB.bodies.length)continue;const P=add(K.ob[pt.b],m3v(K.Rb[pt.b],sub(pt.rest,MB.bodies[pt.b].pivot)));out.push({p:add(S.p,m3v(R,P)),r:pt.r});}
+    const put=(b,rest,r)=>{if(b<MB.bodies.length)out.push({p:add(S.p,m3v(R,add(K.ob[b],m3v(K.Rb[b],sub(rest,MB.bodies[b].pivot))))),r});};
+    for(const pt of cPts)put(pt.b,pt.rest,pt.r);
+    for(const w of cPts.wheels)for(const p of w.rim)put(w.b,p.rest,p.r);
     for(const c of liveComps())if(c.type==='hang'){const s=pend.get(c.id);if(s)out.push({p:s.p,r:payloadR(c)});}
     for(const L of cargo.loose)for(const pt of L.pts)out.push({p:add(L.p,m3v(looseR(L),sub(pt.r,L.cm))),r:pt.rad});
   });return out;

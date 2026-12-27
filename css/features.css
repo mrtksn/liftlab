@@ -1813,8 +1813,8 @@ body.fclab-open #topBar{display:flex}
 .tlib-head{position:sticky;top:calc(-1 * var(--dialog-pad));z-index:2;background:var(--panel)}
 .tlib-head .dialog-toolbar{position:static}
 .tlib-head .dissues:not([hidden]){max-height:30vh;overflow:auto;padding:var(--space-6) 0;border-bottom:1px solid var(--line)}
-.tlib-find{display:flex;align-items:center;gap:var(--space-8);margin-bottom:var(--space-8)}
-.tlib-find input{flex:1;min-width:0;border:1px solid var(--line-strong);border-radius:var(--radius-control);padding:var(--space-4) var(--space-7);background:var(--panel);color:var(--ink);font:inherit}
+.tlib-find{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8);margin-bottom:var(--space-8)}
+.tlib-find input{flex:1 1 12rem;min-width:0;border:1px solid var(--line-strong);border-radius:var(--radius-control);padding:var(--space-4) var(--space-7);background:var(--panel);color:var(--ink);font:inherit}
 .tlib-row.tlib-fresh{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--radius-control)}
 /* A sensor's drivers (Detailed settings) */
 .drv-row{flex-direction:column}

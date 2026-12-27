@@ -186,14 +186,16 @@ function boxSheetContacts(p, r, b, prev, memo) {
   const local = m3v(b.pose.RT, sub(p, b.pose.origin)), old = b.previousPose || b.pose;
   return boxSheetContacts(local, r, b.body, prev && m3v(old.RT, sub(prev, old.origin)), memo).map(c => ({ ...c, n: m3v(b.pose.R, c.n), velocity: add(b.pose.v, crs(b.pose.w, sub(p, b.pose.pivot))), obj: b.obj }));
 }
-// Every surface a sphere at p touches: the ground and nearby boxes. of: whose contact point it is, the same one every step
+// Every surface a sphere at p touches: the ground and nearby boxes. of: whose contact point it is, the same one every step.
+// key: which thing it is, the same as long as it touches it; grip: that thing's own (undefined: the ground's, envr.grip)
 const contactMemo = new WeakMap();
 function terrainContacts(p, r, near, prev, of) {
   const out = []; let memo; if (of && near.length) { memo = contactMemo.get(of); if (!memo) contactMemo.set(of, memo = {}); }
-  if (p[2] < r) out.push({ depth: r - p[2], n: [0, 0, 1], what: 'the ground', ground: true });
+  if (p[2] < r) out.push({ depth: r - p[2], n: [0, 0, 1], what: 'the ground', ground: true, key: 'ground' });
+  const hit = (c, b) => { c.what = b.what; c.key = b.obj ?? b; c.grip = b.grip; out.push(c); };
   for (const b of near) {
-    if (memo && openMesh(b)) { for (const c of boxSheetContacts(p, r, b, prev, memo)) { c.what = b.what; out.push(c); } continue; }
-    const c = boxContact(p, r, b, prev, memo); if (c) { c.what = b.what; out.push(c); }
+    if (memo && openMesh(b)) { for (const c of boxSheetContacts(p, r, b, prev, memo)) hit(c, b); continue; }
+    const c = boxContact(p, r, b, prev, memo); if (c) hit(c, b);
   }
   return out;
 }

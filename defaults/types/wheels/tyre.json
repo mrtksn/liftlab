@@ -1,0 +1,166 @@
+{
+ "id": "tyre",
+ "label": "Wheel",
+ "tag": "Wheel",
+ "note": "On a joint that turns without end it drives the robot. Anywhere else it turns freely.",
+ "mass": 0.037,
+ "body": {
+  "shape": "tyre"
+ },
+ "params": {
+  "radius": 0.0325,
+  "width": 0.026,
+  "grip": 0.8,
+  "side": 0.8,
+  "rolling": 0.03,
+  "stiffness": 8000,
+  "damping": 40,
+  "inertia": null
+ },
+ "fields": [
+  {
+   "id": "radius",
+   "label": "Radius",
+   "path": [
+    "radius"
+   ],
+   "min": 0.005,
+   "max": 0.15,
+   "step": 0.0005,
+   "u": "mm",
+   "dp": 1,
+   "k": 1000,
+   "core": true
+  },
+  {
+   "id": "width",
+   "label": "Width",
+   "path": [
+    "width"
+   ],
+   "min": 0.002,
+   "max": 0.1,
+   "step": 0.0005,
+   "u": "mm",
+   "dp": 1,
+   "k": 1000
+  },
+  {
+   "id": "grip",
+   "label": "Grip, the way it rolls",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.5,
+   "step": 0.01,
+   "u": "× load",
+   "dp": 2
+  },
+  {
+   "id": "side",
+   "label": "Grip, sideways",
+   "path": [
+    "side"
+   ],
+   "min": 0,
+   "max": 1.5,
+   "step": 0.01,
+   "u": "× load",
+   "dp": 2
+  },
+  {
+   "id": "rolling",
+   "label": "Rolling resistance",
+   "path": [
+    "rolling"
+   ],
+   "min": 0,
+   "max": 0.2,
+   "step": 0.001,
+   "u": "% of load",
+   "dp": 1,
+   "k": 100,
+   "hmax": 1
+  },
+  {
+   "id": "stiffness",
+   "label": "Stiffness",
+   "path": [
+    "stiffness"
+   ],
+   "min": 500,
+   "max": 100000,
+   "step": 100,
+   "u": "N/mm",
+   "dp": 1,
+   "k": 0.001
+  },
+  {
+   "id": "damping",
+   "label": "Damping",
+   "path": [
+    "damping"
+   ],
+   "min": 0,
+   "max": 500,
+   "step": 1,
+   "u": "N·s/m",
+   "dp": 0
+  },
+  {
+   "id": "inertia",
+   "label": "Turning inertia",
+   "path": [
+    "inertia"
+   ],
+   "min": 1e-08,
+   "max": 0.01,
+   "step": 1e-07,
+   "u": "g·cm²",
+   "dp": 0,
+   "k": 10000000.0,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 1000
+  }
+ ],
+ "presets": {
+  "label": "Size",
+  "choices": {
+   "65x26": {
+    "label": "65 × 26 mm",
+    "values": {
+     "radius": 0.0325,
+     "width": 0.026,
+     "mass": 0.037
+    }
+   },
+   "60x8": {
+    "label": "60 × 8 mm",
+    "values": {
+     "radius": 0.03,
+     "width": 0.008,
+     "mass": 0.0113
+    }
+   },
+   "80x10": {
+    "label": "80 × 10 mm",
+    "values": {
+     "radius": 0.04,
+     "width": 0.01,
+     "mass": 0.0198
+    }
+   },
+   "90x10": {
+    "label": "90 × 10 mm",
+    "values": {
+     "radius": 0.045,
+     "width": 0.01,
+     "mass": 0.0227
+    }
+   }
+  }
+ },
+ "model": "// A wheel with a tyre. Under a load the tyre gives, like a stiff, damped spring. It holds on until it slips, and holds\n// less on a floor that grips less (p.grip). It takes a little to keep it rolling, and, as it stands on a patch as wide as\n// it is, to turn it on the spot.\nfunction model(st, p, params, dt) {\n  const grip = params.grip * p.grip, side = params.side * p.grip;\n  return { load: params.stiffness * p.depth, damp: params.damping, along: grip, across: side, roll: params.rolling, twist: side * params.width / 4 };\n}\n"
+}

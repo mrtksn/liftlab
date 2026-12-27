@@ -54,5 +54,12 @@
   "serial",
   "nrf24",
   "mqtt"
+ ],
+ "wheels": [
+  "tyre",
+  "caster",
+  "ball",
+  "omni",
+  "mecanum"
  ]
 }

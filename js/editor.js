@@ -14,7 +14,7 @@ const handleMeshes = [];   // invisible, generous hit shapes with userData { kin
 const handleVis = [];      // the visible shapes, to highlight the active one
 
 const rotAxesFor = c => c.type === 'motor' || c.type === 'link' || c.type === 'joint' || c.type === 'mass' ? [0, 1, 2]
-  : c.type === 'sensor' && (sensorTypeOf(c) || {}).axes ? [0, 1, 2] : [];   // (a sensor that has a direction: its type says)
+  : c.type === 'sensor' && (sensorTypeOf(c) || {}).axes || c.type === 'wheel' && !wheelDrive(c) ? [0, 1, 2] : [];   // (a sensor that has a direction: its type says; a wheel a joint turns has that one's axle)
 
 function buildGizmo() {
   if (gizmo) { scene.remove(gizmo); gizmo.traverse(o => o.geometry && o.geometry.dispose()); }
@@ -110,7 +110,7 @@ function updateEditMsg() {
     const kids = descendants(c);
     m.textContent = '';
     m.append(el('strong', { text: c.name }), ` on ${mountName(c)}`,
-      el('span', { class: 'sub', text: kids.length ? ` · carries ${kids.map(k => k.name).join(', ')}. The rings turn it with everything on it; the dots at the fan's ends change how far it swings.`
+      el('span', { class: 'sub', text: kids.length ? ` · carries ${kids.map(k => k.name).join(', ')}. The rings turn it with everything on it${motorTurns(c) === 'free' ? '' : '; the dots at the fan\'s ends change how far it swings'}.`
         : ' · carries nothing yet. Set a part\'s "Attached to" to it, or drag the part onto it in the list.' }));
     return;
   }
@@ -123,7 +123,7 @@ const swingPrev = { play: true, th: 0, t0: 0, id: null };
 function previewAngle(j) {
   if (!editMode || edit.sel !== j.id) return 0;
   const R = Math.min(180, jointSpan(j)) * D2R;
-  if (swingPrev.play) swingPrev.th = R * Math.sin((performance.now() - swingPrev.t0) / 1000 * 2 * Math.PI / 2.8);
+  if (swingPrev.play) { const a = (performance.now() - swingPrev.t0) / 1000 * 2 * Math.PI / 2.8; swingPrev.th = motorTurns(j) === 'free' ? Math.atan2(Math.sin(a), Math.cos(a)) : R * Math.sin(a); }
   return clamp(swingPrev.th, -R, R);
 }
 const previewing = () => { const c = editMode && compById(edit.sel); return c && c.type === 'joint' ? c : null; };
@@ -133,14 +133,14 @@ function renderEditTools(c) {
   box.textContent = ''; box.hidden = !(c && c.type === 'joint' && descendants(c).length); if (box.hidden) return;
   if (swingPrev.id !== c.id) { swingPrev.id = c.id; swingPrev.play = true; swingPrev.t0 = performance.now(); }
   const changed = key => { edited(c, key); refreshCard(c); updateEditMsg(); };
-  const cur = swingPreset(c), w = swingOf(c);
+  const free = motorTurns(c) === 'free', cur = free ? { k: presetOf(AXLE_PRESETS, c.hingeAz, c.hingeEl) } : swingPreset(c), w = swingOf(c);
   const btn = (text, title, on) => { const b = UI.button( { class: 'btn', type: 'button', title, 'aria-label': title, text }); b.addEventListener('click', on); return b; };
   const row = (label, ...kids) => el('div', { class: 'st-row' }, el('span', { class: 'st-lab ui-label', text: label }), el('div', { class: 'st-ctl' }, ...kids));
 
-  const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Swing direction' });
-  for (const o of swingPresets(c)) {
+  const seg = el('div', { class: 'seg', role: 'group', 'aria-label': free ? 'Shaft points' : 'Swing direction' });
+  for (const o of free ? AXLE_PRESETS.filter(p => p[2] != null).map(([k, label, az, el]) => ({ k, label, to: { hingeAz: az, hingeEl: el } })) : swingPresets(c)) {
     const b = UI.button( { type: 'button', 'aria-pressed': String(!!cur && cur.k === o.k), text: o.label });
-    b.addEventListener('click', () => { setSwing(c, o.deg, 0); changed('swing'); });
+    b.addEventListener('click', () => { if (free) pointShaft(c, jointAxis(o.to)); else setSwing(c, o.deg, 0); changed('swing'); });
     seg.append(b);
   }
   const ang = UI.input( { type: 'number', class: 'num', min: -180, max: 180, step: 5, value: String(Math.round(w.swing)), 'aria-label': 'Swing direction in degrees' });
@@ -150,13 +150,13 @@ function renderEditTools(c) {
   const angBox = el('span', { class: 'ang', title: `Relative to ${mountName(c)}; 0° swings toward ${swingRefName(c)}` },
     btn('⟲', 'Turn the swing 15° one way', () => nudge(-15)), ang, el('span', { class: 'unit', text: '°' }), btn('⟳', 'Turn the swing 15° the other way', () => nudge(15)));
 
-  const free = motorTurns(c) === 'free', step = d => { c.range = clamp(jointSpan(c) + d, 5, jointSpanMost(c)); changed('range'); };
+  const step = d => { c.range = clamp(jointSpan(c) + d, 5, jointSpanMost(c)); changed('range'); };
   const travel = free ? null : el('span', { class: 'range-step' }, btn('−', 'Less travel (5°)', () => step(-5)), el('b', { class: 'rv', text: `±${jointSpan(c)}°` }), btn('+', 'More travel (5°)', () => step(5)));
 
   const R = Math.min(180, jointSpan(c));
   const play = btn(swingPrev.play ? '❚❚' : '▶', swingPrev.play ? 'Pause the preview' : 'Play the preview', () => {
     swingPrev.play = !swingPrev.play;
-    if (swingPrev.play) swingPrev.t0 = performance.now() - 1000 * 2.8 / (2 * Math.PI) * Math.asin(clamp(swingPrev.th / (R * D2R), -1, 1));
+    if (swingPrev.play) swingPrev.t0 = performance.now() - 1000 * 2.8 / (2 * Math.PI) * (free ? swingPrev.th : Math.asin(clamp(swingPrev.th / (R * D2R), -1, 1)));
     renderEditTools(c);
   });
   play.id = 'swingPlay';
@@ -165,8 +165,7 @@ function renderEditTools(c) {
   const at = el('span', { class: 'rv', id: 'swingAt' });
   const hold = (label, deg) => btn(label, `Hold at ${label}`, () => { swingPrev.play = false; swingPrev.th = deg * D2R; renderEditTools(c); });
 
-  box.append(row('Swings', seg, angBox),
-    row('Travel', ...(free ? [el('span', { class: 'st-note', text: 'turns on and on' })] : [travel, el('span', { class: 'st-note', text: `either side of where its parts sit now` })])),
+  box.append(...(free ? [row('Shaft', seg)] : [row('Swings', seg, angBox), row('Travel', travel, el('span', { class: 'st-note', text: `either side of where its parts sit now` }))]),
     row('Preview', play, hold(`−${R}°`, -R), scrub, hold(`+${R}°`, R), at));
 }
 
@@ -280,6 +279,7 @@ function showDragReadout(c) {
   else if (edit.drag && edit.drag.h.kind === 'rot') {
     if (c.type === 'motor') t = `${c.name}: axis tilted ${c.tilt.toFixed(1)}° toward ${c.az.toFixed(1)}°`;
     else if (c.type === 'joint') { const p = swingPreset(c); t = `${c.name}: turned with ${descendants(c).length ? 'everything on it' : 'nothing on it yet'}; swings ${p ? p.label.toLowerCase() : 'at ' + swingOf(c).swing.toFixed(0) + '°'} (hinge ${c.hingeAz.toFixed(0)}°, ${c.hingeEl.toFixed(0)}° up). Shift for 1° steps.`; }
+    else if (c.type === 'wheel') t = `${c.name}: its axle ${c.hingeAz.toFixed(1)}°, ${c.hingeEl.toFixed(1)}° up`;
     else if (c.type === 'link') t = `${c.name}: pointing toward ${c.az.toFixed(1)}°, ${c.el.toFixed(1)}° up`;
     else t = `${c.name}: mount roll ${c.mount[0].toFixed(1)}°, pitch ${c.mount[1].toFixed(1)}°, yaw ${c.mount[2].toFixed(1)}°`;
   }

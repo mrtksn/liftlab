@@ -1,0 +1,85 @@
+{
+ "id": "ball",
+ "label": "Ball caster",
+ "tag": "Ball",
+ "note": "A ball in a socket: it rolls any way it is pushed.",
+ "mass": 0.01,
+ "body": {
+  "shape": "ball"
+ },
+ "params": {
+  "radius": 0.0095,
+  "drag": 0.08,
+  "grip": 0.4,
+  "stiffness": 20000,
+  "damping": 60
+ },
+ "fields": [
+  {
+   "id": "radius",
+   "label": "Radius",
+   "path": [
+    "radius"
+   ],
+   "min": 0.005,
+   "max": 0.15,
+   "step": 0.0005,
+   "u": "mm",
+   "dp": 1,
+   "k": 1000,
+   "core": true
+  },
+  {
+   "id": "drag",
+   "label": "Drag in its socket",
+   "path": [
+    "drag"
+   ],
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "u": "% of load",
+   "dp": 0,
+   "k": 100,
+   "hmax": 1
+  },
+  {
+   "id": "grip",
+   "label": "Grip on the floor",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.5,
+   "step": 0.01,
+   "u": "× load",
+   "dp": 2
+  },
+  {
+   "id": "stiffness",
+   "label": "Stiffness",
+   "path": [
+    "stiffness"
+   ],
+   "min": 500,
+   "max": 100000,
+   "step": 100,
+   "u": "N/mm",
+   "dp": 1,
+   "k": 0.001
+  },
+  {
+   "id": "damping",
+   "label": "Damping",
+   "path": [
+    "damping"
+   ],
+   "min": 0,
+   "max": 500,
+   "step": 1,
+   "u": "N·s/m",
+   "dp": 0
+  }
+ ],
+ "model": "// A ball that turns in its socket: whichever way it is pushed, the socket's drag is all that holds it. On a floor too\n// slippery to turn it, it slides.\nfunction model(st, p, params, dt) {\n  const holds = Math.min(params.drag, params.grip * p.grip);\n  return { load: params.stiffness * p.depth, damp: params.damping, along: holds, across: holds };\n}\n"
+}

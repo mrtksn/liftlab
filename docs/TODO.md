@@ -2,6 +2,12 @@
 
 (A log: what each entry says was so on its day. The old flight stack it often names, the learning, the supervisor, the radios in the firmware, the formulas, went on 2026-12-11; see README.md.)
 
+## Ground that grips, wheels that roll — 2026-12-27
+- Done: friction that holds until it slips, on the ground, the map's objects (moving ones too), loose things and between robots; wheels as parts (tyre, swivel and ball casters, omni, mecanum), driven by any joint motor that turns without end or free, their tyres in code (docs/types.md); a ramp and a grip of its own for a map's object; the floor's grip in Environment (docs/simulation-physics.md).
+- The shipped drones fly as before: within 5 cm for most, 9 cm for `heli` and `toy1s`, 20 cm for `cargo`. `helicopter` twists on its skids as its rotor starts and now stops 50° elsewhere; from there it flies the same, and no longer ends in a crash. `heli` and `cargo` end that test in the crash they had before.
+- Not modelled: less grip once it slides, tyre slip angles, robots that push loose cargo, wheels turning in an assembly that came off. A map's object that moves up is held back by what stands on it, so a lift doesn't lift (as before).
+- Next: the rover, with its program and a page that fits a robot that drives.
+
 ## Every device in code, motors for joints, MCAP — 2026-12-26
 - Done: every built-in device (sensors, motors and their driver chips, batteries and other sources, 5 V converters, power monitors, latches, radios, boards) is a definition whose behaviour is rn code, in the simulator and, for sensors' and motors' drivers, on the ESP32 (docs/types.md). Joints take servos, gear motors on a bridge with an encoder, Feetech and Dynamixel servos, Damiao and RobStride motors. A saved flight log has an MCAP (docs/flight-log.md).
 - Not tried on a real board: bridges, encoders, the serial and the CAN bus. The whole firmware runs through them on a computer (tools/test_flight_fw.js).

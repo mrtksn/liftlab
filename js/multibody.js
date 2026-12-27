@@ -1,10 +1,10 @@
 'use strict';
 // Articulated rigid-body dynamics. The frame is a free-floating body; every servo joint adds a body (the
 // servo's output and everything rigidly on it) that turns about its hinge relative to the body it's mounted
-// on. The equations of motion M(q)·q̈ + C(q, q̇, forces) = [0; τ_motor] are built with the recursive
-// Newton–Euler algorithm (Featherstone) in each body's own axes and solved every physics step, so swinging
-// an arm pushes the frame the other way, rotor thrust on a tilted rotor loads its servo, and a sensor on an
-// arm feels the arm's own acceleration.
+// on, and so does a wheel that turns freely on its own axle. The equations of motion
+// M(q)·q̈ + C(q, q̇, forces) = [0; τ_motor] are built with the recursive Newton–Euler algorithm (Featherstone)
+// in each body's own axes and solved every physics step, so swinging an arm pushes the frame the other way,
+// rotor thrust on a tilted rotor loads its servo, and a sensor on an arm feels the arm's own acceleration.
 //
 // Spatial vectors are [angular; linear]. Body frames sit at the joint pivot, aligned with the frame's axes
 // when every joint is at 0°. The per-body Newton–Euler equation is laws.js rigidBody.
@@ -28,14 +28,19 @@ const spatialForce = (F, P) => cat6(crs(P, F), F);   // force F acting at point 
 
 /* ───────── structure ───────── */
 // Which body a part rides on: its nearest joint's, or the frame (0).
-const bodyIndexOf = c => { const j = chainOf(c)[0]; return j ? MB.index.get(j.id) : 0; };
+// (a wheel nothing drives: a body of its own)
+const bodyIndexOf = c => { const own = MB.own.get(c.id); if (own) return own; const j = chainOf(c)[0]; return j ? MB.index.get(j.id) : 0; };
 function buildBodies() {   // (what's on the drone now: a load dropped or picked up changes it, cargo.js)
   const js = liveJoints().slice().sort((a, b) => chainOf(a).length - chainOf(b).length);
-  MB = { bodies: [{ j: null, parent: -1, pivot: [0, 0, 0] }], index: new Map(), of: new Map() };
+  MB = { bodies: [{ j: null, parent: -1, pivot: [0, 0, 0] }], index: new Map(), own: new Map(), of: new Map() };
   for (const j of js) {
     const pj = chainOf(j)[0], parent = pj ? MB.index.get(pj.id) : 0;
     MB.index.set(j.id, MB.bodies.length);
     MB.bodies.push({ j, parent, pivot: j.pos.slice(), axis: jointAxis(j), r: sub(j.pos, MB.bodies[parent].pivot) });
+  }
+  for (const c of liveWheels()) for (const h of wheelHinges(c)) {   // (what turns by itself: a wheel on its own axle, a caster's fork)
+    const parent = bodyIndexOf(c); MB.own.set(c.id, MB.bodies.length);
+    MB.bodies.push({ j: h, own: true, parent, pivot: h.pivot.slice(), axis: h.axis, r: sub(h.pivot, MB.bodies[parent].pivot) });
   }
   // Mass items per body, in that body's axes (rest positions relative to its pivot).
   const items = MB.bodies.map(() => []);
@@ -46,6 +51,7 @@ function buildBodies() {   // (what's on the drone now: a load dropped or picked
     if (c.type === 'motor' || c.type === 'joint' || c.type === 'sensor' || c.type === 'latch') items[b].push({ m: c.mass, r: sub(partMassRest(c), o), I: c.type === 'joint' ? jointI(c) : null });
     else if (c.type === 'mass') items[b].push({ m: c.mass, r: sub(partMassRest(c), o), I: shapeI(c) });
     else if (c.type === 'link') items[b].push({ m: c.mass, r: sub(partMassRest(c), o), I: rodI(c) });
+    else if (c.type === 'wheel') items[b].push({ m: c.mass, r: sub(partMassRest(c), o), I: wheelI(c) });
   }
   MB.bodies.forEach((B, i) => {
     let m = 0, cm = [0, 0, 0]; for (const it of items[i]) { m += it.m; cm = add(cm, scl(it.r, it.m)); }
@@ -58,8 +64,27 @@ function buildBodies() {   // (what's on the drone now: a load dropped or picked
     }
     B.I = { m, c: cm, Ic: J };
     // A gearbox makes its output feel heavier to turn: its motor's inertia as the output feels it.
-    if (B.j) B.armature = motorSetting(B.j, 'inertia');
+    if (B.j) B.armature = B.turns = B.own ? 0 : motorSetting(B.j, 'inertia');
   });
+  // What turns with each joint, about its hinge at rest [kg·m²]: how easily a push on something it carries moves that
+  // (massAt), whatever the rest of the robot weighs.
+  for (const B of MB.bodies) for (let H = B; H.j; H = MB.bodies[H.parent]) {
+    const r = sub(add(B.pivot, B.I.c), H.pivot), off = sub(r, scl(H.axis, dot(r, H.axis)));
+    H.turns += dot(H.axis, m3v(B.I.Ic, H.axis)) + B.I.m * dot(off, off);
+  }
+}
+// The least mass that gives way at P (on body b, frame axes) to a push along u: the whole robot's as that point feels it,
+// and what turns instead with each joint above it. (The whole and the joints apart: a little less than what really gives.)
+function massAt(K, b, P, u) {
+  const r = crs(sub(P, truth.c), u); let gives = 1 / truth.m + dot(r, m3v(truth.Jinv, r));
+  for (let i = b; i > 0; i = MB.bodies[i].parent) { const B = MB.bodies[i], arm = dot(m3v(K.Rb[i], B.axis), crs(sub(P, K.ob[i]), u)); gives += arm * arm / B.turns; }
+  return 1 / gives;
+}
+// And the least turning inertia it gives way with to a couple about u
+function inertiaAt(K, b, u) {
+  let gives = dot(u, m3v(truth.Jinv, u));
+  for (let i = b; i > 0; i = MB.bodies[i].parent) { const B = MB.bodies[i], share = dot(m3v(K.Rb[i], B.axis), u); gives += share * share / B.turns; }
+  return 1 / gives;
 }
 
 /* ───────── kinematics ───────── */

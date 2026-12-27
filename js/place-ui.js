@@ -6,7 +6,7 @@
 //   Nothing moves: the new part takes the place where the joint is, and the part keeps its place.
 
 const INSERTABLE = new Set(['latch', 'joint', 'link']);
-const KIND_WORD = { battery: 'battery', motor: 'motor', tilt: 'motor on a servo', joint: 'joint', link: 'rod', mass: 'mass', hang: 'cable mass', wing: 'wing', latch: 'latch' };   // (a sensor's: its type's word)
+const KIND_WORD = { battery: 'battery', motor: 'motor', tilt: 'motor on a servo', joint: 'joint', link: 'rod', mass: 'mass', hang: 'cable mass', wing: 'wing', latch: 'latch', drive: 'driven wheel', wheel: 'wheel', caster: 'caster' };   // (a sensor's: its type's word)
 
 // Put a just-made part (c, already in cfg.comps; with its own parts, a motor on a servo) where place says.
 function placeNew(c, place) {

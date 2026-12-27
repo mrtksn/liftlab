@@ -126,14 +126,15 @@ function compFocus(view,opt={}){
   if(typeof benchFocus==='function')benchFocus(COMP.focus);
   if(view&&(opt.from3d||!same)){const card=$('#paneForm').querySelector('[data-ckey="'+CSS.escape(viewKey(view))+'"]');if(card)requestAnimationFrame(()=>card.scrollIntoView({block:'nearest'}));}
 }
-// Architecture's + Add: a board, a power source, a sensor or another part. It opens on it, to wire it and see it; a motor or a
-// latch on the airframe, where its place is; a radio with the links, on.
+// Architecture's + Add: a board, a power source, a sensor or another part. It opens on it, to wire it and see it; a motor, a
+// latch or a wheel on the airframe, where its place is; a radio with the links, on.
 function compAddPick(v){
   const [what,k]=v.split(':');
   if(what==='board'){const C=JSON.parse(JSON.stringify(computers()));if(C.boards.length>=BOARD_MAX)return;const id=C.nextBoardId||Math.max(0,...C.boards.map(b=>b.id))+1;C.boards.push({id,kind:k,name:BOARD_KINDS[k].label,tasks:[]});setComputers(C,'add');renderComputers(true);archOpen({kind:'spot',id});return;}
   if(what==='power'&&powerType(k).kind==='monitor'){addMonitor(k);return;}
   if(what==='power'){COMP.addPower={kind:k};openComputerView({kind:'addpower'});return;}
   if(what==='motor'||what==='latch'){const c=addComp(what==='latch'?'latch':motorType(k).drives==='joint'?'joint':'motor');if(what==='motor')motorSwap(c,k);else{latchSwap(c,k);structural();}$('#archDlg')?.close();bench.want=false;UI_PANELS.select('air');setEditMode(true);selectComp(c.id);return;}
+  if(what==='wheel'){const c=addComp(TYPES.wheels[k].body.shape==='tyre'?'wheel':'caster');wheelSwap(c,k);structural();$('#archDlg')?.close();bench.want=false;UI_PANELS.select('air');setEditMode(true);selectComp(c.id);return;}
   if(what==='radio'){linkSet(k,{on:true});dlLinksChanged();linkOpen.add(k);renderComputers(true);openLinks();return;}
   if(what==='sensor'){const c=k==='10dof'?(use10Dof(boardOf('core')),cfg.comps.find(c=>c.type==='sensor'&&c.kind==='imu')):addComp(k);renderComputers(true);archOpen({kind:'part',id:c.id});return;}
   const c=mkMass('Electronic part',0.03,0,frameDims()[2]/2+0.008,{mass:0.005,size:[0.03,0.02,0.006]});c.elec=true;c.known=true;cfg.comps.push(c);undoKey='addpart';structural();renderComputers(true);archOpen({kind:'part',id:c.id});

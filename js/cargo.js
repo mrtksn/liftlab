@@ -73,6 +73,7 @@ function topOf(c) {
   if (c.model) return Math.max(...partBoxes(c).flatMap(b => boxCorners([0, 0, 0], partBoxSize(b), massRot(c)).map(p => add(m3v(massRot(c), partBoxCenter(b)), p)[2])));
   if (c.type === 'mass') return c.shape === 'box' ? c.size[2] / 2 : c.shape === 'sphere' ? c.radius : c.length / 2;
   if (c.type === 'hang') return 0;
+  if (c.type === 'wheel') return wheelBody(c).shape === 'tyre' ? wheelShape(c).R : wheelHeld(c)[2];
   if (c.type === 'motor' || c.type === 'link') return 0;
   return 0.012;
 }
@@ -160,28 +161,31 @@ function cargoWorldSave() { try { localStorage.setItem(CARGO_LS, JSON.stringify(
 // axes) and spin w (world axes). A cable payload that falls is a ball of its own.
 const payloadRad = c => 0.025 + 0.035 * Math.cbrt(c.mass);
 function looseBody(name, parts, kind = 'rigid') {
-  const items = [], pts = [];
+  const items = [], pts = [], rolling = [];
   for (const c of parts) {
     const ball = 0.4 * c.mass * 0.015 * 0.015, I0 = [ball, 0, 0, 0, ball, 0, 0, 0, ball];   // (a point mass still has some size)
     if (c.type === 'mass') items.push({ m: c.mass, r: partMassRest(c), I: shapeI(c) });
     else if (c.type === 'link') items.push({ m: c.mass, r: partMassRest(c), I: rodI(c) });
+    else if (c.type === 'wheel') items.push({ m: c.mass, r: partMassRest(c), I: wheelI(c) });
     else items.push({ m: c.mass || 0.01, r: partMassRest(c), I: c.type === 'joint' && jointI(c) || I0 });
+    const put = (r, rad) => pts.push({ r, rad, c });
     if (c.type === 'mass') {
-      if (c.model) for (const p of partSolidContacts(c)) pts.push({ r: p.rest, rad: p.r });
-      else if (c.shape === 'box') for (const p of boxPoints(c.pos, c.size, massRot(c))) pts.push({ r: p.rest, rad: p.r });
-      else if (c.shape === 'sphere') pts.push({ r: c.pos.slice(), rad: c.radius });
-      else pts.push({ r: add(c.pos, [0, 0, c.length / 2 - c.radius]), rad: c.radius }, { r: add(c.pos, [0, 0, -c.length / 2 + c.radius]), rad: c.radius });
-    } else if (c.type === 'link') pts.push({ r: c.pos.slice(), rad: 0.006 }, { r: linkTip(c), rad: 0.009 });
-    else if (c.type === 'hang') pts.push({ r: c.pos.slice(), rad: payloadRad(c) });
-    else if (c.type === 'motor') pts.push({ r: c.pos.slice(), rad: 0.018 }, { r: add(c.pos, [0, 0, 0.02]), rad: Math.min(0.03, propR(c) * 0.3) });
-    else if (c.type === 'joint' && jointCase(c).solid) for (const p of jointContacts(c)) pts.push({ r: p.rest, rad: p.r });
-    else pts.push({ r: c.pos.slice(), rad: c.type === 'joint' ? 0.015 : 0.01 });
+      if (c.model) for (const p of partSolidContacts(c)) put(p.rest, p.r);
+      else if (c.shape === 'box') for (const p of boxPoints(c.pos, c.size, massRot(c))) put(p.rest, p.r);
+      else if (c.shape === 'sphere') put(c.pos.slice(), c.radius);
+      else { put(add(c.pos, [0, 0, c.length / 2 - c.radius]), c.radius); put(add(c.pos, [0, 0, -c.length / 2 + c.radius]), c.radius); }
+    } else if (c.type === 'link') { put(c.pos.slice(), 0.006); put(linkTip(c), 0.009); }
+    else if (c.type === 'hang') put(c.pos.slice(), payloadRad(c));
+    else if (c.type === 'motor') { put(c.pos.slice(), 0.018); put(add(c.pos, [0, 0, 0.02]), Math.min(0.03, propR(c) * 0.3)); }
+    else if (c.type === 'joint' && jointCase(c).solid) for (const p of jointContacts(c)) put(p.rest, p.r);
+    else if (c.type === 'wheel') { for (const p of wheelRim(c)) put(p.rest, p.r - 0.0005); rolling.push(wheelTouching(c)); }   // (what it lies on when it has fallen over; its tyre, a hair further out, rolls: wheels.js)
+    else put(c.pos.slice(), c.type === 'joint' ? 0.015 : 0.01);
   }
   let m = 0, cm = [0, 0, 0]; for (const it of items) { m += it.m; cm = add(cm, scl(it.r, it.m)); } cm = scl(cm, 1 / Math.max(1e-6, m));
   const J = [0, 0, 0, 0, 0, 0, 0, 0, 0];
   for (const it of items) { for (let i = 0; i < 9; i++) J[i] += it.I[i]; const d = sub(it.r, cm), dd = dot(d, d); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) J[i * 3 + j] += it.m * ((i === j ? dd : 0) - d[i] * d[j]); }
-  const reach = Math.max(0.05, ...pts.map(p => nrm(sub(p.r, cm)) + p.rad));
-  return { id: uid++, name, parts, kind, m: Math.max(1e-3, m), cm, Ic: J, pts, reach, p: [0, 0, 0], v: [0, 0, 0], q: [1, 0, 0, 0], w: [0, 0, 0],
+  const wide = Math.max(...pts.map(p => nrm(sub(p.r, cm)) + p.rad)), small = Math.min(1, wide / 0.08), reach = Math.max(0.05, wide);   // (the air slows a parcel's fall and turning; what is smaller, by its size)
+  return { id: uid++, name, parts, kind, m: Math.max(1e-3, m), cm, Ic: J, pts, wheels: rolling, reach, air: [0.03 * small ** 2, 0.0005 * small ** 4], p: [0, 0, 0], v: [0, 0, 0], q: [1, 0, 0, 0], w: [0, 0, 0],
     still: 0, asleep: false, near: [], nearT: 0, battery: parts.some(isBattery) };
 }
 const looseR = L => qmat(L.q);
@@ -233,7 +237,7 @@ function cargoRelease(l) {
       const L = looseBody(c.name, [k], 'hang');
       L.p = st ? st.p.slice() : add(S.p, m3v(R, posNow(c))); L.v = st ? st.v.slice() : S.v.slice();
       cargo.loose.push(L); dropped.push(c.name);
-    } else { k.pos = sub(c.pos, hookRest); rigid.push(k); }
+    } else { k.pos = sub(c.pos, hookRest); if (c.type === 'wheel') setDirAzEl(k, wheelAxle(c), 'hingeAz', 'hingeEl'); rigid.push(k); }
   }
   if (rigid.length) {
     const L = looseBody(rigid.filter(k => k.parent == null).map(k => k.name).join(' + ') || rigid[0].name, rigid);
@@ -318,6 +322,7 @@ function looseCollisionShapes(L,bounds) {
     }else if(c.model)for(const b of partBoxes(c))box(add(origin,m3v(R,partBoxCenter(b))),partBoxSize(b),R);
     else if(c.type==='mass')box(origin,c.shape==='box'?c.size:c.shape==='sphere'?[2*c.radius,2*c.radius,2*c.radius]:[2*c.radius,2*c.radius,c.length],R);
     else if(c.type==='link'){const dir=linkDir(c);box(looseAt(L,add(c.pos,scl(dir,c.length/2))),[.018,.018,c.length],m3m(bodyR,frameFrom(dir,[1,0,0])));}
+    else if(c.type==='wheel')for(const size of wheelBoxes(c))box(origin,size,m3m(bodyR,wheelRot(c)));
     else box(origin,c.type==='motor'?[.04,.04,.06]:[.03,.03,.03],bodyR);
   }
   looseCollisionCache.set(L,{bounds,shapes});return shapes;
@@ -336,32 +341,31 @@ function cargoSolids(p, r, except = null, excludeCableBalls = false) {
   return out;
 }
 // A rigid body under gravity and air drag, resting on the ground, the buildings and things already at rest through
-// contact springs at its corners (stiff enough that a drop from 10 m doesn't sink in). It falls asleep once it has stopped.
+// contact springs at its corners (stiff enough that a drop from 10 m doesn't sink in) and the friction there, which holds
+// until it slips. It falls asleep once it has stopped.
 function looseStep(L, dt) {
   if(L.asleep&&L.motionVer!==(terrain.motionVer||0)){L.motionVer=terrain.motionVer||0;if(terrainNear(L.p,L.reach+.05).some(b=>b.pose&&(nrm(b.pose.v)||nrm(b.pose.w)))){L.asleep=false;L.still=0;L.nearT=0;}}
   if (L.asleep) return;
   const R = looseR(L), m = L.m;
-  let F = add([0, 0, -m * G], scl(sub(windVec(), L.v), 0.03)), T = scl(L.w, -0.0005);
+  let F = add([0, 0, -m * G], scl(sub(windVec(), L.v), L.air[0])), T = scl(L.w, -L.air[1]);
   if (--L.nearT <= 0||L.motionVer!==(terrain.motionVer||0)) { const r = L.reach + 0.3 + nrm(L.v) * 0.05; L.near = (terrain.boxes.length ? terrainNear(L.p, r) : []).concat(cargoSolids(L.p, r, L)); L.nearT = 20;L.motionVer=terrain.motionVer||0; }
-  const k = 15000 * m, c = 120 * m, mu = 60 * m;
-  let touching = false;
+  const Iw = m3m(m3m(R, L.Ic), m3T(R)), Iinv = m3inv(Iw), law = { stiffness: CONTACT.loose.stiffness * m, damping: CONTACT.loose.damping * m }, touching = [];
   for (const pt of L.pts) {
     const rw = m3v(R, sub(pt.r, L.cm)), pw = add(L.p, rw);
-    if (pw[2] > pt.rad && !L.near.length) { pt.prev = pw; continue; }
-    const hits = terrainContacts(pw, pt.rad, L.near, pt.prev, pt); pt.prev = pw; if (!hits.length) continue;
-    touching = true;
-    const vel = add(L.v, crs(L.w, rw));
-    for (const h of hits) {
-      const n = h.n, relative=sub(vel,h.velocity||[0,0,0]),vn = dot(relative, n), vt = sub(relative, scl(n, vn)), fn = Math.max(0, k * h.depth - c * vn);
-      const vtn = nrm(vt), ft = vtn > 1e-6 ? scl(vt, -Math.min(mu * vtn, 0.6 * fn) / vtn) : [0, 0, 0];
-      const f = add(scl(n, fn), ft); F = add(F, f); T = add(T, crs(rw, f));
-    }
+    if (pw[2] > pt.rad && !L.near.length) { pt.prev = pw; pt.held = null; continue; }
+    const hits = terrainContacts(pw, pt.rad, L.near, pt.prev, pt); pt.prev = pw; if (!hits.length) { pt.held = null; continue; }
+    const held = heldAt(pt, hits);
+    hits.forEach((h, i) => touching.push({ pt, rw: sub(rw, scl(h.n, pt.rad - h.depth)), h, held: held[i] }));   // (where it touches, not its middle: a ball rolls)
+  }
+  for (const w of L.wheels) wheelTouches(w, add(L.p, m3v(R, sub(w.rest, L.cm))), m3v(R, w.axle), L.near, touching);
+  for (const t of touching) {   // (as a robot's own: sim.js contactPush)
+    const rw = t.rw || sub(t.Q, L.p), gives = u => { const r = crs(rw, u); return 1 / (1 / m + dot(r, m3v(Iinv, r))) / touching.length; }, turns = u => 1 / dot(u, m3v(Iinv, u)) / touching.length;
+    const { f, c } = contactPush(t, add(L.v, crs(L.w, rw)), L.w, gives, turns, law, dt); F = add(F, f); T = add(T, crs(rw, f)); if (c) T = add(T, c);
   }
   L.v = add(L.v, scl(F, dt / m)); L.p = add(L.p, scl(L.v, dt));
-  const Iw = m3m(m3m(R, L.Ic), m3T(R)), Iinv = m3inv(Iw);
   L.w = add(L.w, scl(m3v(Iinv, sub(T, crs(L.w, m3v(Iw, L.w)))), dt));
   const dq = qmul([0, L.w[0], L.w[1], L.w[2]], L.q); L.q = qnorm(L.q.map((x, i) => x + 0.5 * dq[i] * dt));
   if (L.p[2] < -0.5) { L.p[2] = 0.05; L.v = [0, 0, 0]; }   // (never lost under the ground)
-  L.still = touching && nrm(L.v) < 0.02 && nrm(L.w) < 0.08 ? L.still + dt : 0;
+  L.still = touching.length && nrm(L.v) < 0.02 && nrm(L.w) < 0.08 ? L.still + dt : 0;
   if (L.still > 0.4) { L.asleep = true; L.v = [0, 0, 0]; L.w = [0, 0, 0]; L.box = null; }
 }

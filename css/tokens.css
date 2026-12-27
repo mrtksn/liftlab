@@ -40,6 +40,8 @@
   --palette-mass-light: #6b6b6b; --palette-mass-dark: #969696;
   --palette-frame-light: #3d3d3d; --palette-frame-dark: #b8b8b8;
   --palette-wing-light: #c4c4c4; --palette-wing-dark: #636363;
+  --palette-tyre-light: #2b2b2b; --palette-tyre-dark: #454545;
+  --palette-hub-light: #c9c9c9; --palette-hub-dark: #b8b8b8;
   --palette-ax-x-light: #d2412f; --palette-ax-x-dark: #f2705f;
   --palette-ax-y-light: #2c9a47; --palette-ax-y-dark: #5ccb76;
   --palette-ax-z-light: #2f62d8; --palette-ax-z-dark: #7fa3f7;
@@ -185,6 +187,8 @@
   --mass: var(--palette-mass-light);
   --frame: var(--palette-frame-light);
   --wing: var(--palette-wing-light);
+  --tyre: var(--palette-tyre-light);
+  --hub: var(--palette-hub-light);
   --ax-x: var(--palette-ax-x-light);
   --ax-y: var(--palette-ax-y-light);
   --ax-z: var(--palette-ax-z-light);
@@ -286,6 +290,8 @@
     --mass: var(--palette-mass-dark);
     --frame: var(--palette-frame-dark);
     --wing: var(--palette-wing-dark);
+    --tyre: var(--palette-tyre-dark);
+    --hub: var(--palette-hub-dark);
     --ax-x: var(--palette-ax-x-dark);
     --ax-y: var(--palette-ax-y-dark);
     --ax-z: var(--palette-ax-z-dark);
@@ -383,6 +389,8 @@
   --mass: var(--palette-mass-dark);
   --frame: var(--palette-frame-dark);
   --wing: var(--palette-wing-dark);
+  --tyre: var(--palette-tyre-dark);
+  --hub: var(--palette-hub-dark);
   --ax-x: var(--palette-ax-x-dark);
   --ax-y: var(--palette-ax-y-dark);
   --ax-z: var(--palette-ax-z-dark);

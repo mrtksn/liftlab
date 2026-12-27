@@ -114,6 +114,8 @@ function buildMaterials() {
     stub: new THREE.MeshBasicMaterial({ color: colorOf('--bad') }),
     cargo: new THREE.MeshStandardMaterial({ color: colorOf('--cargo'), roughness: 0.8 }),
     wing: new THREE.MeshStandardMaterial({ color: colorOf('--wing'), roughness: 0.5, metalness: 0.1 }),
+    tyre: new THREE.MeshStandardMaterial({ color: colorOf('--tyre'), roughness: 0.95, side: THREE.DoubleSide }),
+    hub: new THREE.MeshStandardMaterial({ color: colorOf('--hub'), roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide }),
     reachOk: new THREE.LineDashedMaterial({ color: colorOf('--good'), dashSize: 0.02, gapSize: 0.012, depthTest: false, transparent: true }),
     reachFar: new THREE.LineDashedMaterial({ color: colorOf('--muted'), dashSize: 0.02, gapSize: 0.012, depthTest: false, transparent: true, opacity: 0.8 }),
     ringOk: new THREE.MeshBasicMaterial({ color: colorOf('--good'), side: THREE.DoubleSide, transparent: true, depthTest: false }),
@@ -218,7 +220,8 @@ function servoSweep(j) {
   const arcs = pts.map(q => { const r = radial(q); return { r, h: sub(sub(q, j.pos), r) }; }).filter(x => nrm(x.r) > 0.008);
   const rs = arcs.map(x => x.r);
   const props = descendants(j).filter(c => c.type === 'motor').map(c => nrm(radial(c.pos)) + propR(c));   // a rotor's disc swings out to its rim
-  const radius = clamp(Math.max(0, ...rs.map(nrm), ...props) || 0.08, 0.07, 0.45);
+  const rims = descendants(j).filter(c => c.type === 'wheel').map(c => nrm(radial(c.pos)) + 1.15 * wheelShape(c).R);   // (and a wheel's)
+  const radius = clamp(Math.max(0, ...rs.map(nrm), ...props, ...rims) || 0.08, Math.min(0.07, ...rims), 0.45);
   return { a, rest: jointRest(j), radius, arcs };
 }
 function buildRangeVis(j, p) {
@@ -302,7 +305,7 @@ function rebuildDrone() {
   for (const c of comps) {
     if (c.type === 'joint') continue;
     const { g, p, from } = rel(c);
-    const r = rod(from, p, 0.007, mats.frame); if (r) { r.userData.compId = c.id; g.add(r); }   // clicking the arm a part hangs on picks the part
+    const wheel = c.type === 'wheel', r = rod(from, wheel ? add(p, wheelHeld(c)) : p, wheel && wheelDrive(c) ? 0.003 : 0.007, mats.frame); if (r) { r.userData.compId = c.id; g.add(r); }   // clicking the arm a part hangs on picks the part (a driven wheel's is its axle)
     if (c.type === 'link') {   // the rod itself, base to tip, with a knob at the tip where things attach
       const lg = new THREE.Group(); lg.userData.compId = c.id; pickGroups.set(c.id, lg); g.add(lg);
       const tip = add(p, scl(linkDir(c), c.length));
@@ -336,6 +339,8 @@ function rebuildDrone() {
       m.setRotationFromMatrix(m4of(massRot(c)));
     } else if (c.type === 'latch') {
       const { group, ...moves } = latchVisual(c); group.position.set(...p); group.userData.compId = c.id; pickGroups.set(c.id, group); g.add(group); parts.set(c.id, moves);
+    } else if (wheel) {
+      const { group, ...moves } = wheelVisual(c); group.position.set(...p); group.userData.compId = c.id; pickGroups.set(c.id, group); g.add(group); parts.set(c.id, moves);
     } else if (c.type === 'hang') {
       const hk = new THREE.Mesh(new THREE.SphereGeometry(0.016, 12, 8), mats.payload); hk.position.set(...p); hk.userData.compId = c.id; pickGroups.set(c.id, hk); g.add(hk);
     } else if (c.type === 'sensor') {
@@ -389,6 +394,43 @@ function updateAeroVis(R, live) {
   if (!list.length) aeroVis.sm.length = 0;
 }
 
+/* ───────── wheels ───────── */
+// A wheel as its type's body says: a tyre on its spokes, rollers round it instead (body.rollers, turned by its slant as a mecanum
+// wheel's), a caster in its fork, a ball in its socket. Along its own axes (wheels.js wheelRot): turn rolls about Y, fork swings about Z.
+function wheelVisual(c) {
+  const B = wheelBody(c), { R, W, edge } = wheelShape(c), group = new THREE.Group(), turn = new THREE.Group(), put = (g, m, ...at) => { m.position.set(...at); g.add(m); return m; };
+  const mesh = (geo, mat) => new THREE.Mesh(geo, mat), pipe = (r, l, mat = mats.hub, open = false) => mesh(new THREE.CylinderGeometry(r, r, l, 28, 1, open), mat);   // (along Y)
+  const lathe = pts => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 40);
+  group.quaternion.setFromRotationMatrix(m4of(wheelRot(c)));
+  if (B.shape === 'ball') {
+    group.add(turn); put(turn, mesh(new THREE.SphereGeometry(R, 24, 16), mats.hub), 0, 0, 0);
+    put(group, mesh(new THREE.CylinderGeometry(1.22 * R, 1.3 * R, 1.05 * R, 28).rotateX(Math.PI / 2), mats.tyre), 0, 0, 0.625 * R); return { group, turn };
+  }
+  const n = B.rollers || 0, slant = wheelSetting(c, 'slant') * D2R, thick = Math.min(0.22 * R, 0.4 * W), rim = n ? R - 1.8 * thick : 0.74 * R;
+  if (n) {   // each a barrel, its bulge the wheel's own roundness
+    const lean = Math.abs(Math.sin(slant)), gap = 2 * Math.PI * (R - thick) / n, long = Math.min(0.94 * W / Math.max(lean, 0.01), gap * lean < 2 * thick ? 0.9 * gap / Math.cos(slant) : Infinity);
+    const barrel = lathe(Array.from({ length: 9 }, (_, i) => { const y = (i / 4 - 1) * long / 2, x = y * Math.cos(slant); return [Math.max(0.3 * thick, thick - R + Math.sqrt(Math.max(0, R * R - x * x))), y]; }));
+    for (let i = 0; i < n; i++) {
+      const f = i / n * 2 * Math.PI, s = Math.sin(f), k = Math.cos(f), m = put(turn, mesh(barrel, mats.tyre), (R - thick) * k, 0, (R - thick) * s);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-s * Math.cos(slant), Math.sin(slant), k * Math.cos(slant)));
+    }
+  } else {   // its edge as round as where it touches (wheels.js wheelShape), and lugs that show it turn
+    const side = s => Array.from({ length: 6 }, (_, i) => { const a = i / 5 * Math.PI / 2; return [R - edge + edge * Math.sin(a), s * (W / 2 - edge + edge * Math.cos(a))]; });
+    put(turn, mesh(lathe([[rim, -0.45 * W], ...side(-1), ...side(1).reverse(), [rim, 0.45 * W]]), mats.tyre), 0, 0, 0);
+    const lug = new THREE.BoxGeometry(0.07 * R, 0.36 * W, 0.04 * R);
+    for (let i = 0; i < 20; i++) { const f = i / 20 * 2 * Math.PI, m = put(turn, mesh(lug, mats.tyre), 0.99 * R * Math.sin(f), 0, 0.99 * R * Math.cos(f)); m.rotation.y = f; }
+  }
+  put(turn, pipe(rim, 0.84 * W, mats.hub, true), 0, 0, 0); put(turn, pipe(0.2 * R, 0.92 * W), 0, 0, 0);
+  const spoke = new THREE.BoxGeometry(0.16 * R, 0.4 * W, rim); for (let i = 0; i < 5; i++) { const f = i / 5 * 2 * Math.PI; put(turn, mesh(spoke, mats.hub), rim / 2 * Math.sin(f), 0, rim / 2 * Math.cos(f)).rotation.y = f; }
+  if (B.shape !== 'caster') { group.add(turn); return { group, turn }; }
+  const trail = wheelSetting(c, 'trail'), top = 1.25 * R, out = W / 2 + 0.1 * R, fork = put(group, new THREE.Group(), trail, 0, 0); put(fork, turn, -trail, 0, 0);
+  put(fork, pipe(0.09 * R, 2 * out + 0.2 * R, mats.ink), -trail, 0, 0);
+  for (const s of [-1, 1]) for (const x of [0, -trail]) { const leg = rod([-trail, s * out, 0], [x, s * out, top], 0.09 * R, mats.hub); if (leg) fork.add(leg); }
+  put(fork, mesh(new THREE.BoxGeometry(trail + 0.7 * R, 2 * out + 0.18 * R, 0.14 * R), mats.hub), -trail / 2, 0, top);
+  put(group, mesh(new THREE.CylinderGeometry(0.55 * R, 0.55 * R, 0.2 * R, 24).rotateX(Math.PI / 2), mats.frame), trail, 0, 1.42 * R);
+  return { group, turn, fork };
+}
+
 /* ───────── cargo: loose bodies, the latches' jaws, how far an open latch is from what it could grab ───────── */
 let looseVis = new Map(), reachVis = [];   // loose body id -> group; per latch: { line, ring }
 // A latch's shape, as its type's body says: a hook with a jaw that swings open, or a magnet with a face that lights (updateCargoVis)
@@ -420,6 +462,7 @@ function looseGroup(L) {   // its parts, drawn at rest in the body's own axes (o
     } else if (c.type === 'link') { const r = rod(c.pos, linkTip(c), 0.006, mats.servo); if (r) g.add(r); }
     else if (c.type === 'joint') at(jointCaseVisual(jointCaseNow(c)), c.pos);
     else if (c.type === 'latch') at(latchVisual(c).group, c.pos);
+    else if (c.type === 'wheel') at(wheelVisual(c).group, c.pos);
     else if (c.type === 'hang') at(new THREE.Mesh(new THREE.SphereGeometry(payloadRad(c), 18, 12), mats.payload), c.pos);
     else if (c.type === 'sensor') at(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.008), mats.sensor), c.pos);
     else at(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.022, 0.012), mats.frame), c.pos);
@@ -550,6 +593,10 @@ function updateScene(selected = true) {
       rv.m.fan.opacity = on ? 0.22 : 0.07; rv.m.line.opacity = on ? 0.95 : 0.35; rv.m.dash.opacity = on ? 0.9 : 0.3;
     }
   }
+  for (const c of wheels()) {   // what turns freely in a wheel: its own axle, a caster's fork (a driven one turns with its joint)
+    const p = parts.get(c.id), at = id => (live && jst.get(id) || {}).th || 0; if (!p) continue;
+    p.turn.rotation.y = wheelDrive(c) ? 0 : at(c.id); if (p.fork) p.fork.rotation.z = at(wheelForkId(c));
+  }
   const pj = previewing();
   for (const c of actuators()) {
     const p = parts.get(c.id); if (!p) continue; const st = act.get(c.id);
@@ -607,9 +654,9 @@ function updateScene(selected = true) {
     // mustn't move the view under the pointer.
     if (edit.focusId !== selC.id || edit.refocus) {
       edit.focusId = selC.id; edit.refocus = false; edit.focusLocal = selC.pos.slice();
-      edit.focusShift = selC.type === 'joint' ? new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).multiplyScalar(-0.09 * cam.dist) : new THREE.Vector3();
+      edit.focusShift = selC.type === 'joint' ? new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).multiplyScalar(-0.09) : new THREE.Vector3();   // (times how far the camera is: it stays there as you zoom)
     }
-    tgt = drone.localToWorld(new THREE.Vector3(...edit.focusLocal)).add(edit.focusShift);
+    tgt = drone.localToWorld(new THREE.Vector3(...edit.focusLocal)).addScaledVector(edit.focusShift, cam.dist);
   } else if (editMode) edit.focusId = null;
   if (typeof bench !== 'undefined' && bench.on && editMode) { try { const bt = benchFrame(hub); if (bt) tgt = bt; } catch (e) { console.error(e); bench.on = false; } }
   cam.target.lerp(guide ? tgt : tgt.add(cam.pan), view.follow || guide ? 0.12 : 0.06);

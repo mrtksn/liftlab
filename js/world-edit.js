@@ -111,6 +111,7 @@ $('#worldFrame').onclick=()=>{const o=worldObj(wedit.sel);if(o)worldEditLookAt(o
 $('#worldObjSolid').onclick=()=>{wedit.showSolid=!wedit.showSolid;worldEditSolidShown(worldObj(wedit.sel));worldEditRender();};
 $('#worldObjEdit').onclick=()=>worldEditPause();
 $('#createWorldBox').onclick=()=>{const o=createWorldBox([cam.target.x,cam.target.y,0],[1,1,1]);worldEditSelect(o.id);worldEditLookAt(o);};
+$('#createWorldRamp').onclick=()=>{const o=createWorldBox([cam.target.x,cam.target.y,0],[1.5,1,.3],null,true);worldEditSelect(o.id);worldEditLookAt(o);};
 $('#worldObjectLibrary').onclick=()=>objectLibraryOpen('world');
 $('#worldObjImport').onclick=()=>$('#worldObjFile').click();
 $('#worldObjFile').onchange=e=>{const f=e.target.files;if(f&&f.length)worldEditImport(f);e.target.value='';};
@@ -160,7 +161,7 @@ function worldEntries(){
   const dims=size=>size.map(v=>v.toFixed(2)).join(' × ')+' m',at=p=>'('+p.map(v=>+v.toFixed(1)||0).join(', ')+')';
   const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'}),sort=list=>list.sort((a,b)=>collator.compare(a.name+a.sum,b.name+b.sum));
   return {
-    own:sort(worldObjects.list.map(o=>({id:o.id,del:{label:'Remove '+o.name,title:'Remove',run:()=>worldEditRemove(worldObj(o.id))},name:o.name,tag:o.cityKey?'City':o.primitiveBox?'Box':'Model',
+    own:sort(worldObjects.list.map(o=>({id:o.id,del:{label:'Remove '+o.name,title:'Remove',run:()=>worldEditRemove(worldObj(o.id))},name:o.name,tag:o.cityKey?'City':o.ramp?'Ramp':o.primitiveBox?'Box':'Model',
       sum:dims(o.size.map(v=>v*o.scale))+' · '+at(o.pos)+(o.animation?' · animated':'')}))),
     city:sort(terrain.city.map(b=>({id:'city:'+b.cityKey,block:b,tag:'City',name:(b.what||'Block').replace(/^an? /,'').replace(/^./,c=>c.toUpperCase()),
       sum:dims(sub(b.hi,b.lo))+' · '+at(b.lo.map((v,i)=>(v+b.hi[i])/2))}))),
@@ -203,7 +204,7 @@ function worldListRender(box,entries,what,hint='Filter by name or position'){
 function worldObjectsRender(){
   const {own,city}=worldEntries(),busy=wedit.busy||maps.busy;
   $('#worldRunning').hidden=wedit.on;
-  for(const id of ['createWorldBox','worldObjImport','worldObjectLibrary'])$('#'+id).disabled=!wedit.on||!!busy;
+  for(const id of ['createWorldBox','createWorldRamp','worldObjImport','worldObjectLibrary'])$('#'+id).disabled=!wedit.on||!!busy;
   $('#worldObjImport').textContent=wedit.busy?'Reading…':'Import…';
   $('#worldObjCount').textContent=own.length||'';$('#worldCityCount').textContent=city.length||'';
   $('#worldObjEmpty').hidden=own.length>0;$('#worldObjList').hidden=!own.length;$('#worldCitySec').hidden=!city.length;
@@ -246,12 +247,17 @@ function worldCollisionRender(o){
   if(!o){worldFill('worldSolidBody');worldFill('worldBoxBody');return;}
   const button=(label,onclick,attrs)=>UI.button({class:'btn sm',onclick,...attrs},label);
   const refresh=()=>{worldEditSolidShown(o);worldEditChanged();worldEditRender();};
+  // How it grips what stands or rolls on it, against a dry floor (blank: as the ground: the Environment tab)
+  const own=UI.input({type:'number',class:'num',id:'worldObjGrip',min:0,step:.05,value:o.grip==null?'':String(o.grip),placeholder:String(envr.grip),'aria-label':'Grip, against a dry floor',title:'1: a dry floor. 0.1: ice. Blank: as the ground.'});
+  own.onkeydown=e=>{if(e.key==='Enter')own.blur();};
+  own.onchange=()=>{const v=own.valueAsNumber;if(own.value!==''&&!(v>=0)){own.value=o.grip??'';return;}o.grip=gripKept(v);worldObjectsChanged();worldEditChanged();};
+  const grip=()=>worldRow('Grip',own,worldUnit('×'));
   const rebuild=(mode=o.collision,detail=o.detail)=>{
     if(o.boxRefs&&!confirm('Replace all edited boxes with shapes generated from the model?'))return;
     o.collision=mode;o.detail=detail;wedit.showSolid=true;
     delete o.boxRefs;wedit.boxIndex=undefined;worldObjSolidify(o);refresh();
   };
-  if(!o.base){worldFill('worldSolidBody',[worldHint(o.loading?'Reading the model…':'Its model file isn\'t in this browser: it keeps the solid shape it was saved with.')]);worldFill('worldBoxBody');return;}
+  if(!o.base){worldFill('worldSolidBody',[worldHint(o.loading?'Reading the model…':'Its model file isn\'t in this browser: it keeps the solid shape it was saved with.'),grip()]);worldFill('worldBoxBody');return;}
   // Saved box-mode maps omit triangles. Inspect the source before offering mesh mode.
   let mesh=false,points=false;
   o.base.traverse(m=>{if(m.isMesh&&m.geometry.attributes.position?.count>=3)mesh=true;if(m.isPoints)points=true;});
@@ -280,6 +286,7 @@ function worldCollisionRender(o){
   if(o.coarsened)solid.push(worldHint(`${WORLD_OBJ_DETAIL[o.detail].label} would make more than ${WORLD_OBJ_MAX_BOXES} boxes: it's ${WORLD_OBJ_DETAIL[o.coarsened].label.toLowerCase()}.`));
   if(room)solid.push(worldHint('Solid where the photos saw a surface. The faint parts, where nobody looked, are not.'));
   if(o.collision==='mesh')solid.push(worldHint(((o.triangles?.length||0)/9).toLocaleString('en-US')+' triangles. Generate boxes to edit individual shapes.'));
+  solid.push(grip());
   worldFill('worldSolidBody',solid);
   if(o.collision==='mesh'){worldFill('worldBoxBody');return;}
   $('#worldBoxCount').textContent=o.boxes.length||'';
@@ -348,11 +355,11 @@ function worldTransformRender(o){
       UI.button({ class: 'btn sm', id: 'worldObjRemove', title: 'Take it off the map', onclick: () => worldEditRemove(o) }, 'Remove'))]);
 
   const at = [0, 1, 2].map(i => num('worldObjPos' + i, 'XYZ'[i] + ' position in metres', f2(o.pos[i]), moveStep(false), v => { o.pos[i] = clamp(v, -5000, 5000); worldEditMoved(o); }));
-  const turn = num('worldObjYaw', 'Turn in degrees', Math.round(o.yaw * 10) / 10, 5, v => { const centre=editorPivot(o);o.yaw = ((v % 360) + 540) % 360 - 180; rotateAroundCentre(o,centre);worldObjSolidify(o); worldEditSolidShown(o); }, { disabled: !can || undefined });
+  const turn = num('worldObjYaw', 'Turn in degrees', Math.round(o.yaw * 10) / 10, 5, v => { const centre=editorPivot(o);o.yaw = ((v % 360) + 540) % 360 - 180; rotateAroundCentre(o,centre);worldObjTurned(o); worldEditSolidShown(o); }, { disabled: !can || undefined });
   worldFill('worldPlaceBody',[worldAxes(),
     worldRow('Position', ...at, worldUnit('m')),
     worldRow('Rotation', ...['roll','pitch'].map((key,i)=>num('worldObj'+key,'XYZ'[i]+' rotation in degrees',+(o[key]||0).toFixed(2),5,v=>{
-      const centre=editorPivot(o);o[key]=v%360;rotateAroundCentre(o,centre);worldObjSolidify(o);worldEditSolidShown(o);
+      const centre=editorPivot(o);o[key]=v%360;rotateAroundCentre(o,centre);worldObjTurned(o);worldEditSolidShown(o);
     },{disabled:!can||undefined})), turn, worldUnit('°')),
     el('div',{class:'hrow'},UI.button({ class: 'btn sm', title: 'Place the object on the ground', onclick: () => { o.pos[2] -= editorBounds(o).lo[2]; worldEditMoved(o); worldEditChanged(); worldEditRender(); } }, 'Place on ground'))]);
 
@@ -379,7 +386,7 @@ function worldTransformRender(o){
     scale.node,
     el('p', { class: 'hint world-obj-dims', id:'worldCopyDims', text: worldDims(o) })]);
 }
-const worldDims=o=>o.size.map(v=>(v*o.scale).toFixed(2)).join(' × ')+' m (W × D × H)';
+const worldDims=o=>o.size.map(v=>(v*o.scale).toFixed(2)).join(' × ')+' m (W × D × H)'+(o.ramp?' · '+(Math.atan2(o.size[2],o.size[0])*R2D).toFixed(1)+'° slope':'');
 
 /* ───────── Animation (its fields: world-animation.js) ───────── */
 function worldAnimationRender(o){
@@ -429,14 +436,25 @@ function editCityBlock(b){
   const size=sub(b.hi,b.lo),pos=[b.lo[0]+size[0]/2,b.lo[1]+size[1]/2,b.lo[2]];
   return createWorldBox(pos,size,b).id;
 }
-function createWorldBox(pos,size,block){
-  const o={id:newObjId('o'),cityKey:block?.cityKey,name:block?.what||'Box',pos,size,yaw:0,scale:1,units:'m',up:'z',detail:'medium',collision:'boxes',boxes:[]};
+function createWorldBox(pos,size,block,ramp){
+  const o={id:newObjId('o'),cityKey:block?.cityKey,name:block?.what||(ramp?'Ramp':'Box'),pos,size,yaw:0,scale:1,units:'m',up:'z',detail:'medium',collision:ramp?'mesh':'boxes',ramp,boxes:[]};
   objGroup(o);worldObjects.list.push(o);setBoxModel(o,size);worldEditChanged();
   return o;
 }
+// A box, or a ramp: it rises along its X, from the ground at one end to its height at the other
+function boxGeometry(size,ramp){
+  if(!ramp)return new THREE.BoxGeometry(...size).translate(0,0,size[2]/2);
+  const a=size[0]/2,b=size[1]/2,h=size[2],P=[[-a,-b,0],[-a,b,0],[a,-b,0],[a,b,0],[a,-b,h],[a,b,h]],at=[0,1,3, 0,3,2, 2,3,5, 2,5,4, 0,4,5, 0,5,1, 0,2,4, 1,5,3];
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(at.flatMap(i=>P[i]),3));geo.setIndex(at.map((_,i)=>i));geo.computeVertexNormals();return geo;
+}
+// Turned off the map's axes, it follows its model: filled boxes would make stairs of its sides
+function worldObjTurned(o){
+  if(o.primitiveBox&&o.collision==='boxes'&&!o.boxRefs&&[o.roll,o.pitch,o.yaw].some(a=>Math.abs(Math.sin((a||0)*2*D2R))>1e-9))o.collision='mesh';
+  worldObjSolidify(o);
+}
 // Give resized copies independent model files so duplicates and saved maps retain their dimensions.
 function setBoxModel(o,size){
-  const geo=new THREE.BoxGeometry(...size).translate(0,0,size[2]/2);
+  const geo=boxGeometry(size,o.ramp);
   const lines=[],a=geo.attributes.position;
   for(let i=0;i<a.count;i++)lines.push('v '+[a.getX(i),a.getY(i),a.getZ(i)].join(' '));
   for(let i=0;i<geo.index.count;i+=3)lines.push('f '+[0,1,2].map(j=>geo.index.getX(i+j)+1).join(' '));
@@ -570,7 +588,7 @@ function worldEndDrag() {
   const d = edit.drag; edit.drag = null; vpEl.style.cursor = ''; highlightHandle(null);
   if (!d) return;
   if(d.scaleTool&&d.moved){d.o.units='custom';worldObjSolidify(d.o);worldEditSolidShown(d.o);worldEditChanged();}
-  if (d.h.kind === 'rot') { if (d.turned) worldObjSolidify(d.o); worldEditSolidShown(d.o); }
+  if (d.h.kind === 'rot') { if (d.turned) worldObjTurned(d.o); worldEditSolidShown(d.o); }
   if (d.turned || d.o.pos.some((x, i) => x !== d.pos0[i])) worldEditChanged();
   worldEditRender(); worldEditMsg();
 }

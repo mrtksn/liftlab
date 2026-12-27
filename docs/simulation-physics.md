@@ -46,9 +46,37 @@ A pack's volts come from its own code: LiPo cells with a resting voltage for the
 
 Motor and battery temperatures use I²R and lumped heat capacity/conductance. Explicit thermal parameters override estimates. Generic motor cooling uses a fixed reference rise independent of the failure threshold; raising a failure threshold no longer changes cooling. Battery thermal mass follows its actual battery-part weight. Existing temperature effects, wear, supervisor sensors and failures remain active. A joint's motor warms and cools too, and its code may weaken it or let go when too hot. ESC temperatures and detailed convection are not modeled.
 
-## Ground contact
+## Ground contact, grip and wheels
 
-Each contact point's spring and damping come from the editable `groundContact` formula. The damping (the part of its force that depends on the point's speed) is applied explicitly once a step. On a light, compact airframe it could exceed what one 0.5 ms step resolves, and the drone then chattered on the ground at the step rate, which the 1 kHz IMU aliased into a steady false tilt and acceleration. Each point's damping is therefore capped at what stops its own motion in one step, shared among the touching points: `m_eff·|v|/(n·dt)`, where `m_eff` is the airframe's mass as felt at that point, including its rotational inertia about the centre of mass. Springs, and any damping a step can resolve, are as the formula gives them. Heavier airframes' landings are essentially unchanged.
+Everything a robot touches with is a point (a small ball) or a wheel's tyre; everything it can touch is the ground, the map's
+objects, still or moving, loose things and other robots. The figures below are in `defaults/settings.json` (`contact`), in a
+part, a wheel's type or a map's object.
+
+**Pressing.** Each contact point's spring and damping come from the editable `groundContact` formula. The damping (the part of its force that depends on the point's speed) is applied explicitly once a step. On a light, compact airframe it could exceed what one 0.5 ms step resolves, and the drone then chattered on the ground at the step rate, which the 1 kHz IMU aliased into a steady false tilt and acceleration. Each point's damping is therefore capped at what stops its own motion in one step, shared among the touching points: `m_eff·|v|/(n·dt)`, where `m_eff` is the airframe's mass as felt at that point, including its rotational inertia about the centre of mass. Springs, and any damping a step can resolve, are as the formula gives them. Heavier airframes' landings are essentially unchanged.
+
+**Grip** (`gripForce`). Friction holds a thing where it is until it slips. Each touching point remembers the force it holds with:
+a stiff, damped spring to where it last held, as stiff as a step allows for the mass that gives way there. Past its grip times
+what presses on it, it slips and drags against the sliding. So a robot stands on a slope for good up to the angle whose tangent
+is its grip (0.6: 31°) and slides beyond, a wheel can push off, and what stands on a moving thing is carried along.
+
+| Grip of | Where it is set | At first |
+|---|---|---|
+| a part | its own `grip`, a wheel's type | `contact.grip`, 0.6 |
+| a floor | **Environment → Ground grip** | 1 (dry; 0.1 is ice) |
+| a map's object | **Map editor → Collision → Grip** | the floor's |
+| two robots on each other | `contact.between` | 0.3 |
+
+A touch has the part's times the surface's.
+
+**Wheels** ([types.md](types.md#wheels)). A wheel is a body of its own that turns: with a joint's motor, or freely on its axle, a
+caster's fork too. It touches where its rounded rim meets a face or an edge, worked out exactly, so it rolls smoothly over
+boards and triangles and climbs a low kerb. A wide one touches at both sides. What its tyre does there is its type's code: how
+hard it pushes back, what it holds along and across before it slips, its rolling resistance, and what it takes to turn it on the
+spot. Rollers (omni, mecanum) give way across their axles and hold along them.
+
+Not modelled: a grip of its own for sliding, slower than the one for holding; a tyre that creeps or steers by its slip angle; a tyre
+that gives sideways; wheels that turn in an assembly that came off. The frame's air drag is a small drone's on every robot. A
+robot doesn't push loose cargo along.
 
 ## Airflow, aerodynamic data and sensors
 
@@ -60,7 +88,7 @@ Rigid masses accept drag coefficients. Wing parts and wing-shaped frames accept 
 
 Optional GPS/RTK obstruction uses five sky rays, cached for at least 0.1 simulated seconds. Poor visibility increases noise or suppresses fixes; stale fixes expire through the existing sensor path. Barometer wash adds a bounded generic pressure/altitude bias at its existing sampling rate. These effects default off and do not represent satellite geometry, multipath, antenna shielding or measured pressure-port behavior.
 
-Contact sliding force is bounded by normal load. Contacts with zero normal force no longer apply tangential drag. Existing sphere/spring collision geometry and rigid multibody dynamics remain approximations; flexible structures, blade-element/CFD solvers and camera image processing were deferred.
+Sphere/spring collision geometry and rigid multibody dynamics remain approximations; flexible structures, blade-element/CFD solvers and camera image processing were deferred.
 
 ## Allocation, diagnostics and smooth playback
 
@@ -73,5 +101,10 @@ The animation loop estimates an **11 ms physics CPU budget per frame** and caps 
 ## Validation
 
 `node tools/test_flight_physics.js` checks reference equations, fixed-hardware prop changes, curves, density, mass scaling, thermal independence, electrical power/charge balance, stiff-step convergence, tip-loss accounting, friction and polar forces. `node tools/test_flight_browser.cjs` checks UI/profile persistence, undo/redo, saved-file validation, browser ceilings/supervisor preservation, GPS/barometer behavior, overlap sampling and generic/brushed/table/collective flight. Existing formula/WASM and hardware integration regressions also pass. These are consistency/integration checks, not independent hardware validation.
+
+`node tools/test_wheels.js` checks grip and wheels against what can be worked out: a robot that stands and one that slides on
+slopes, wheels that hold, spin and brake at their grip, rolling without slipping, a turn on the spot, casters that swing round,
+kerbs, boards and meshes without a step at their seams, omni and mecanum drives going where their wheels say, a robot carried by
+what moves under it, and wheels that come off. No real robot has been measured against it.
 
 `node tools/benchmark_flight.cjs --hardware-gpu` measures production physics batches and full frames. `--baseline` serves tracked files from HEAD. `PLAYWRIGHT_PATH`, `CHROME_PATH` and `BENCH_OUTPUT` customize the local harness. External Three.js must be reachable. Larger/contact-heavy designs, open code/learning panels, sustained learning/calibration, slower devices and hardware measurements need separate coverage.

@@ -1,5 +1,5 @@
 'use strict';
-// Board, sensor, motor, latch, power and radio types (docs/types.md): what a computer, a sensor, a motor or a battery is, as data and code. The built-ins
+// Board, sensor, motor, latch, wheel, power and radio types (docs/types.md): what a computer, a sensor, a motor or a battery is, as data and code. The built-ins
 // ship in defaults/types/ and are written exactly as a user's own are; nothing about a particular device lives in
 // LiftLab's code. Types come in layers, later ones over earlier ones: built-in, the user's library, the open design's own
 // (a shared design brings the types it uses). The tables the rest of LiftLab reads (BOARD_KINDS, ESP_PROFILES, BENCH_BODY,
@@ -8,7 +8,7 @@
 //
 // A sensor part keeps its type's id in stype, or none for a built-in (whose id is its kind, so designs saved before types
 // need nothing). Its kind is the quantity it measures, which says where its readings go: imu, mag, baro, fix, flow, tof.
-const TYPE_TABLES = [['board', 'boards'], ['sensor', 'sensors'], ['motor', 'motors'], ['latch', 'latches'], ['power', 'power'], ['radio', 'radios']];   // what a definition is of, and its table
+const TYPE_TABLES = [['board', 'boards'], ['sensor', 'sensors'], ['motor', 'motors'], ['latch', 'latches'], ['wheel', 'wheels'], ['power', 'power'], ['radio', 'radios']];   // what a definition is of, and its table
 const typeTables = f => Object.fromEntries(TYPE_TABLES.map(([, k]) => [k, f ? f(k) : {}]));
 const TYPES_SHIPPED = (typeof LL_DEFAULTS !== 'undefined' ? LL_DEFAULTS : require('./defaults-data.js')).types;
 const SENSOR_QUANTITIES = ['imu', 'mag', 'baro', 'fix', 'flow', 'tof', 'dev'];   // (dev: a device with outputs of its own, from its model)
@@ -65,9 +65,11 @@ const packType = x => powerTypeOr(x && x.type, 'lipo');
 const supplyType = kind => powerTypeOr(kind, 'bench');
 const converterType = id => { const T = powerType(id); return T && T.kind === 'converter' ? T : null; };   // (what makes a board's 5 V: null, not one)
 const converterTypes = () => Object.values(TYPES.power).filter(T => T.kind === 'converter');
-// A latch's type (ltype; LiftLab's hook unless it says). A radio's: a link's kind
+// A latch's type (ltype; LiftLab's hook unless it says), a wheel's (wtype; a tyre). A radio's: a link's kind
 const latchTypeId = c => c.ltype && TYPES.latches[c.ltype] ? c.ltype : 'hook';
 const latchTypeOf = c => TYPES.latches[latchTypeId(c)];
+const wheelTypeId = c => c.wtype && TYPES.wheels[c.wtype] ? c.wtype : 'tyre';
+const wheelTypeOf = c => TYPES.wheels[wheelTypeId(c)];
 const radioType = id => TYPES.radios[id] || null;
 // What a board can do, from its type: its Linux side (dfb_pi, the header's GPIOs, the serial port, the camera) or null;
 // its loop rate; the GPIOs it has.
@@ -194,12 +196,12 @@ function typeErrors(what, t) {
     if (!t.params || typeof t.params !== 'object') e.push('params: its settings and their starting values (null: LiftLab\'s estimate)');
     e.push(...fieldErrors(t, num));
     if (typeof motorTypeErrors === 'function') e.push(...motorTypeErrors(t));   // (what it drives and is driven by, its code: motor-models.js)
-  } else if (what === 'power' || what === 'latch' || what === 'radio') {
+  } else if (what === 'power' || what === 'latch' || what === 'wheel' || what === 'radio') {
     if (!t.params || typeof t.params !== 'object') return [...e, 'params: its settings and their starting values'];
-    if (what === 'latch' && !num(t.mass, 0.0001, 100)) e.push('mass: 0.1 g to 100 kg');
+    if ((what === 'latch' || what === 'wheel') && !num(t.mass, 0.0001, 100)) e.push('mass: 0.1 g to 100 kg');
     e.push(...fieldErrors(t, num));
-    const more = what === 'power' ? typeof powerTypeErrors === 'function' && powerTypeErrors : what === 'latch' ? typeof latchTypeErrors === 'function' && latchTypeErrors : typeof radioTypeErrors === 'function' && radioTypeErrors;
-    if (more) e.push(...more(t));   // (what it is and its code: power-models.js, cargo.js, link.js)
+    const more = what === 'power' ? typeof powerTypeErrors === 'function' && powerTypeErrors : what === 'latch' ? typeof latchTypeErrors === 'function' && latchTypeErrors : what === 'wheel' ? typeof wheelTypeErrors === 'function' && wheelTypeErrors : typeof radioTypeErrors === 'function' && radioTypeErrors;
+    if (more) e.push(...more(t));   // (what it is and its code: power-models.js, cargo.js, wheels.js, link.js)
   } else {
     if (!SENSOR_QUANTITIES.includes(t.kind)) e.push('kind: what it measures, one of ' + SENSOR_QUANTITIES.join(', '));
     if (!num(t.mass, 0.0001, 1)) e.push('mass: 0.1 g to 1 kg');
@@ -272,7 +274,7 @@ function deviceFails(st, key, what, name, why) {
 function typesUsedBy(C, comps, battery) {
   const out = typeTables(), take = (k, id) => { if (id && !TYPES_SHIPPED[k][id] && TYPES[k][id]) out[k][id] = TYPES[k][id]; };
   for (const b of [...((C && C.boards) || []), ...(C && C.ground ? [C.ground] : [])]) take('boards', b.kind);
-  for (const c of comps || []) if (c.type === 'sensor') take('sensors', c.stype); else if (c.type === 'motor' || c.type === 'joint') take('motors', c.mtype); else if (c.type === 'latch') take('latches', c.ltype); else if (c.pack) take('power', c.pack.type);
+  for (const c of comps || []) if (c.type === 'sensor') take('sensors', c.stype); else if (c.type === 'motor' || c.type === 'joint') take('motors', c.mtype); else if (c.type === 'latch') take('latches', c.ltype); else if (c.type === 'wheel') take('wheels', c.wtype); else if (c.pack) take('power', c.pack.type);
   for (const s of (C && C.wiring && C.wiring.sources) || []) take('power', s && s.kind);
   for (const b of Object.values((C && C.wiring && C.wiring.boards) || {})) for (const k of ['pmonChip', 'batteryGauge', 'batteryGauge2', 'supply']) take('power', b && b[k]);
   for (const k of ['type', 'gauge', 'bec']) take('power', battery && battery[k]);

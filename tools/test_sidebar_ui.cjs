@@ -23,7 +23,7 @@ try{
     assert.strictEqual(await page.evaluate(()=>document.activeElement.id),button,'Escape did not restore focus');
   }
   // Grouped palette retains placement and exactly one expanded editor.
-  const count=await page.evaluate(()=>cfg.comps.length);await page.locator('#addPart').click();assert.strictEqual(await page.locator('#addPartDlg h3').count(),4);   // propulsion, structure & motion, payloads, electronics (→ Computers)
+  const count=await page.evaluate(()=>cfg.comps.length);await page.locator('#addPart').click();assert.strictEqual(await page.locator('#addPartDlg h3').count(),5);   // propulsion, wheels, structure & motion, payloads, electronics (→ Computers)
   await page.locator('[data-add="joint"]').click();assert(!await page.locator('#addPartDlg').isVisible());await page.locator('.place-opt').first().click();assert.strictEqual(await page.evaluate(()=>cfg.comps.length),count+1);
   assert.strictEqual(await page.locator('#compList .comp.open').count(),1);
   for(const n of [0,1,0]){await page.locator('#compList .comp-head').nth(n).click();assert.strictEqual(await page.locator('#compList .comp.open').count(),1);}

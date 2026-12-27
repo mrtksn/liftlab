@@ -4,8 +4,8 @@
 let running = true, speed = 1;
 
 /* ───────── components ───────── */
-const TAG = { motor: 'Motor', joint: 'Joint', link: 'Rod', mass: 'Mass', hang: 'Cable', latch: 'Latch' };
-const tagOf = c => (c.type === 'sensor' ? (sensorTypeOf(c) || {}).tag || 'Sensor' : c.type === 'joint' ? motorTypeOf(c).tag : c.type === 'latch' && c.ltype ? latchTypeOf(c).tag : '') || TAG[c.type];   // (a sensor's, a joint's motor's, a latch's: its type's, types.js)
+const TAG = { motor: 'Motor', joint: 'Joint', link: 'Rod', mass: 'Mass', hang: 'Cable', latch: 'Latch', wheel: 'Wheel' };
+const tagOf = c => (c.type === 'sensor' ? (sensorTypeOf(c) || {}).tag || 'Sensor' : c.type === 'joint' ? motorTypeOf(c).tag : c.type === 'latch' && c.ltype ? latchTypeOf(c).tag : c.type === 'wheel' ? wheelTypeOf(c).tag : '') || TAG[c.type];   // (a sensor's, a joint's motor's, a latch's, a wheel's: its type's, types.js)
 const FD = {
   x: { label: 'X', path: ['pos', 0], hmin: -2, hmax: 2,  min: -0.6, max: 0.6, step: 0.005, u: 'm', dp: 3 },
   y: { label: 'Y', path: ['pos', 1], hmin: -2, hmax: 2,  min: -0.6, max: 0.6, step: 0.005, u: 'm', dp: 3 },
@@ -45,6 +45,7 @@ const FD = {
   wchord: { label: 'Chord (X)', path: ['size', 0], min: 0.03, max: 0.6, hmax: 1.5, step: 0.005, u: 'm', dp: 3 },
   wspan: { label: 'Span (Y)', path: ['size', 1], min: 0.1, max: 2, hmax: 4, step: 0.01, u: 'm', dp: 2 },
   wthick: { label: 'Thickness (Z)', path: ['size', 2], min: 0.003, max: 0.08, step: 0.001, u: 'm', dp: 3 },
+  wmass: { label: 'Mass', path: ['mass'], min: 0.001, max: 0.2, hmin: 0.0001, hmax: 100, step: 0.001, u: 'g', dp: 1, k: 1000 },
   lmass: { label: 'Latch mass', path: ['mass'], min: 0.005, max: 0.2, hmin: 0.0001, hmax: 100, step: 0.005, u: 'kg', dp: 3 },
   // sensors: where it sits and how it's turned (its own settings are its type's fields, types.js)
   mr: { label: 'Mount roll', path: ['mount', 0], min: -180, max: 180, step: 5, u: '°', dp: 0 },
@@ -55,10 +56,12 @@ const getP = (o, p) => p.reduce((a, k) => a[k], o);
 function setP(o, p, v) { const last = p[p.length - 1]; p.slice(0, -1).reduce((a, k) => a[k], o)[last] = v; }
 let openSet = new Set();
 // How a joint is mounted: which way it swings (or turns, on and on) what it carries (see swingOf), relative to what it's on.
-const swingTag = j => { const p = swingPreset(j), w = swingOf(j); return (motorTurns(j) === 'free' ? 'turns ' : 'swings ') + (p ? p.label.toLowerCase() : `${w.swing.toFixed(0)}°`) + (Math.abs(w.lean) > 0.5 ? `, lean ${w.lean.toFixed(0)}°` : ''); };
+const swingTag = j => { if (motorTurns(j) === 'free') return 'shaft ' + axlePointing(j); const p = swingPreset(j), w = swingOf(j); return 'swings ' + (p ? p.label.toLowerCase() : `${w.swing.toFixed(0)}°`) + (Math.abs(w.lean) > 0.5 ? `, lean ${w.lean.toFixed(0)}°` : ''); };
 const ROD_PRESETS = [['down', 'Straight down', 0, -90], ['fwd', 'Forward', 0, 0], ['back', 'Back', 180, 0], ['left', 'Left', 90, 0], ['right', 'Right', -90, 0], ['up', 'Straight up', 0, 90], ['custom', 'Custom direction', null, null]];
+const AXLE_PRESETS = [['left', 'Left', 90, 0], ['right', 'Right', -90, 0], ['fwd', 'Forward', 0, 0], ['back', 'Back', 180, 0], ['up', 'Up', 0, 90], ['down', 'Down', 0, -90], ['custom', 'Custom direction', null, null]];
 const near = (a, b) => Math.abs(((a - b + 540) % 360) - 180) < 0.5;
 function presetOf(list, az, el) { const p = list.find(([k, , a, e]) => k !== 'custom' && Math.abs(el - e) < 0.5 && (Math.abs(e) > 89.5 || near(az, a))); return p ? p[0] : 'custom'; }
+function axlePointing(c) { const k = presetOf(AXLE_PRESETS, c.hingeAz, c.hingeEl); return k === 'custom' ? `${c.hingeAz}° / ${c.hingeEl}°` : AXLE_PRESETS.find(p => p[0] === k)[1].toLowerCase(); }
 function linkPointing(l) { const k = presetOf(ROD_PRESETS, l.az, l.el); return k === 'custom' ? `${l.az}° / ${l.el}°` : ROD_PRESETS.find(p => p[0] === k)[1].toLowerCase(); }
 // A sensor's line, from its type's summary: {name} a setting as its field shows it, {name!} as it is, {?name|text} text
 // when the setting is on, {preset} the preset's name, {unknown} when the controller doesn't know its mount, {pos} where.
@@ -85,6 +88,7 @@ function summary(c) {
   if (c.type === 'mass' && isWing(c)) return `${c.mass.toFixed(2)} kg wing · span ${c.size[1].toFixed(2)} m · chord ${c.size[0].toFixed(2)} m · ${(c.inc || 0).toFixed(1)}° · ${p}`;
   if (c.type === 'mass') return `${c.mass.toFixed(2)} kg ${c.battery ? 'battery' : c.camera ? 'camera' : c.model ? (PART_CATEGORIES[c.category] || 'Payload').toLowerCase() : c.shape}${c.known ? '' : ' · unknown'} · ${p}`;
   if (c.type === 'latch') { const n = descendants(c).length; return `${c.closed ? 'closed' : 'open'} at take-off · holds ${n} part${n === 1 ? '' : 's'} · reach ${+(latchSetting(c, 'reach') * 100).toFixed(1)} cm · ${p}`; }
+  if (c.type === 'wheel') { const j = wheelDrive(c), { R, W } = wheelShape(c), mm = x => +(x * 1000).toFixed(1); return `${mm(2 * R)}${wheelBody(c).shape === 'ball' ? '' : ' × ' + mm(W)} mm · ${j ? 'turned by ' + j.name : wheelBody(c).shape === 'ball' ? 'rolls any way' : 'turns freely'} · ${p}`; }
   if (c.type === 'sensor') return Math.round(c.mass * 1000) + ' g · ' + sensorSummary(c, p);
   return `${c.mass.toFixed(2)} kg on ${c.length.toFixed(2)} m${c.known ? '' : ' · unknown'}`;
 }
@@ -97,11 +101,11 @@ function summary(c) {
 // (a mass, a size), fractions and percentages within their range (d.hard: a field whose range is real).
 // A joint's swing, relative to what it's mounted on: quick picks, then the exact angle and lean.
 function hingeFields(c, rerender) {
-  const pre = swingPresets(c), cur = swingPreset(c), word = motorTurns(c) === 'free' ? 'Turns' : 'Swings';
-  const seg = el('div', { class: 'seg seg-sm seg-fill', role: 'group', 'aria-label': word });
+  const free = motorTurns(c) === 'free', pre = free ? AXLE_PRESETS.filter(p => p[2] != null).map(([k, label, az, el]) => ({ k, label, to: { hingeAz: az, hingeEl: el } })) : swingPresets(c), word = free ? 'Shaft points' : 'Swings';   // (one that turns on and on: where its shaft points, what is on it going along)
+  const cur = free ? { k: presetOf(AXLE_PRESETS, c.hingeAz, c.hingeEl) } : swingPreset(c), seg = el('div', { class: 'seg seg-sm seg-fill', role: 'group', 'aria-label': word });
   for (const o of pre) {
     const b = UI.button( { type: 'button', 'aria-pressed': String(!!cur && cur.k === o.k), text: o.label, 'data-focus-key': `swing-${c.id}-${o.k}` });
-    b.addEventListener('click', () => { setSwing(c, o.deg, 0); edited(c, 'swing'); rerender(); });
+    b.addEventListener('click', () => { if (free) pointShaft(c, jointAxis(o.to)); else setSwing(c, o.deg, 0); edited(c, 'swing'); rerender(); });
     seg.append(b);
   }
   const f = (key, label, min, max, get, set) => {
@@ -109,8 +113,10 @@ function hingeFields(c, rerender) {
     if (!cardRefresh.has(c.id)) cardRefresh.set(c.id, []); cardRefresh.get(c.id).push(r.refresh);
     return r.node;
   };
-  return [el('div', { class: 'field stack core-f' }, el('span', { class: 'flab', text: word }), seg),
-    f('swingdeg', word.slice(0, -1) + ' direction', -180, 180, () => swingOf(c).swing, v => setSwing(c, v)),
+  const top = el('div', { class: 'field stack core-f' }, el('span', { class: 'flab', text: word }), seg);
+  if (free) return [top, f('swingdeg', 'Shaft heading', -180, 180, () => c.hingeAz, v => pointShaft(c, jointAxis({ hingeAz: v, hingeEl: c.hingeEl }))), f('swinglean', 'Shaft up', -90, 90, () => c.hingeEl, v => pointShaft(c, jointAxis({ hingeAz: c.hingeAz, hingeEl: v })))];
+  return [top,
+    f('swingdeg', 'Swing direction', -180, 180, () => swingOf(c).swing, v => setSwing(c, v)),
     f('swinglean', 'Hinge lean (cone sweep)', -80, 80, () => swingOf(c).lean, v => setSwing(c, swingOf(c).swing, v)),
     el('p', { class: 'hint', text: `Which way it swings what it carries. Relative to ${mountName(c)}: 0° swings toward ${swingRefName(c)}, and it stays that way when ${mountName(c)} moves.` })];
 }
@@ -172,21 +178,22 @@ function motorFields(c, rerender) {
   out.push(typeEditBtn('motors', motorTypeId(c), t => { c.mtype = t.id; undoKey = c.id + ':mtype'; }, pre + 'code'));   // (its own settings stay: the copy has the same)
   return out;
 }
-// A latch: its type, where it is, its type's settings (cargo.js)
-function latchFields(c, pos) {
-  const T = latchTypeOf(c), all = Object.values(TYPES.latches), pre = `f-${c.id}-`, out = [];
-  const swap = id => { latchSwap(c, id); undoKey = c.id + ':ltype'; doReset(); structural(); };
-  const s = UI.choice({ id: pre + 'ltype', options: all.map(t => [t.id, t.label]), value: T.id, commit: true, onChange: swap });
-  const P = T.presets, now = () => typePresetOf(T, k => latchSetting(c, k, T)), model = P && UI.choice({ id: pre + 'model', options: [...Object.entries(P.choices).map(([k, p]) => [k, p.label]), ['custom', 'Custom', true]], value: now(), commit: true, onChange: v => { motorPreset(c, v, T); undoKey = c.id + ':model'; doReset(); structural(); } });
-  out.push(el('div', { class: 'field' }, el('label', { for: s.id, text: 'Type' }), s), model ? el('div', { class: 'field' }, el('label', { for: model.id, text: P.label || 'Model' }), model) : null, el('p', { class: 'hint', text: T.note || '' }), pos);
+// A part whose type says what it does (a latch: cargo.js, a wheel: wheels.js): its type, the model of it, where it is, its type's settings, its code
+const TYPED = { latch: { table: 'latches', key: 'ltype', of: latchTypeOf, get: latchSetting, swap: latchSwap }, wheel: { table: 'wheels', key: 'wtype', of: wheelTypeOf, get: wheelSetting, swap: wheelSwap } };
+function typedFields(c, ...place) {
+  const K = TYPED[c.type], T = K.of(c), pre = `f-${c.id}-`, out = [], pick = (key, label, o) => { const n = UI.choice({ id: pre + key, commit: true, ...o }); out.push(el('div', { class: 'field' }, el('label', { for: n.id, text: label }), n)); return n; };
+  const anew = key => { undoKey = c.id + ':' + key; doReset(); structural(); };
+  pick(K.key, 'Type', { options: Object.values(TYPES[K.table]).map(t => [t.id, t.label]), value: T.id, onChange: id => { K.swap(c, id); anew(K.key); } });
+  const P = T.presets, now = () => typePresetOf(T, k => K.get(c, k, T)), model = P && pick('model', P.label || 'Model', { options: [...Object.entries(P.choices).map(([k, p]) => [k, p.label]), ['custom', 'Custom', true]], value: now(), onChange: v => { motorPreset(c, v, T); anew('model'); } });
+  out.push(el('p', { class: 'hint', text: T.note || '' }), ...place);
   for (const f of T.fields || []) {
-    const k = f.check ? f.id : f.path[0], get = () => latchSetting(c, k, T), set = v => { c[k] = v; edited(c, k); if (model) model.value = now(); };
+    const k = f.check ? f.id : f.path[0], get = () => K.get(c, k, T), set = v => { c[k] = v; edited(c, k); if (model) model.value = now(); };
     if (f.check) out.push(checkRow(pre + f.id, f.check, !!get(), set));
-    else if (f.choices) { const n = UI.choice({ id: pre + f.id, options: f.choices, value: get(), commit: true, onChange: v => set(+v) }); out.push(el('div', { class: 'field' }, el('label', { for: n.id, text: f.label }), n)); }
+    else if (f.choices) pick(f.id, f.label, { options: f.choices, value: get(), onChange: v => set(+v) });
     else { const n = numField(pre + f.id, f, get, set); cardRefresh.get(c.id).push(n.refresh); out.push(n.node); }
   }
-  out.push(typeEditBtn('latches', T.id, t => { c.ltype = t.id; undoKey = c.id + ':ltype'; }, pre + 'code'));   // (its own settings stay: the copy has the same)
-  return out.filter(Boolean);
+  out.push(typeEditBtn(K.table, T.id, t => { c[K.key] = t.id; undoKey = c.id + ':' + K.key; }, pre + 'code'));   // (its own settings stay: the copy has the same)
+  return out;
 }
 // What you set a joint to yourself: an angle, a speed, how hard it pushes
 function manualField(c) {
@@ -302,7 +309,10 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
   } else if (c.type === 'latch') {
     const held = descendants(c);
     b.append(el('p', { class: 'hint', text: held.length ? 'Holds: ' + held.map(x => x.name).join(', ') + '. Opened in flight, all of it falls away together.' : 'Nothing hangs from it yet: drag a part onto it (a mass, a cable payload, an arm, even a motor or the battery), or pick something up in flight.' }),
-      ...latchFields(c, pos), checkF(c, 'closed', 'Closed at take-off'), slider(c, 'lmass'));
+      ...typedFields(c, pos), checkF(c, 'closed', 'Closed at take-off'), slider(c, 'lmass'));
+  } else if (c.type === 'wheel') {
+    const by = wheelDrive(c), ball = wheelBody(c).shape === 'ball';
+    b.append(...typedFields(c, by ? el('p', { class: 'hint core-f', text: 'Turned by ' + by.name + '.' }) : ball ? '' : presetSel(AXLE_PRESETS, 'hingeAz', 'hingeEl', 'Axle points'), pos, ...(by || ball ? [] : [slider(c, 'hingeAz', { ...FD.hingeAz, label: 'Axle heading' }), slider(c, 'hingeEl', { ...FD.hingeEl, label: 'Axle tilt up' })])), slider(c, 'wmass'));
   } else if (c.type === 'sensor') {
     const T = sensorTypeOf(c);
     if (T) {
@@ -336,11 +346,12 @@ const PART_CORE = {
   link: 'parent x y z az llen mass',
   mass: 'parent aero shape mass x y z lx ly lz radius length wchord wspan wthick inc battery camera',
   latch: 'parent ltype model x y z closed',
+  wheel: 'parent wtype model x y z hingeAz',
   hang: 'parent x y z cable mass',
   sensor: 'parent x y z mr mp my smass',
 };
 function partTagCore(c, b) {
-  const T = c.type === 'sensor' ? sensorTypeOf(c) : ['motor', 'joint'].includes(c.type) ? motorTypeOf(c) : c.type === 'latch' ? latchTypeOf(c) : null;
+  const T = c.type === 'sensor' ? sensorTypeOf(c) : ['motor', 'joint'].includes(c.type) ? motorTypeOf(c) : TYPED[c.type] ? TYPED[c.type].of(c) : null;
   const keys = new Set(['name', ...(PART_CORE[c.type] || '').split(' '), ...(T ? [...(T.fields || []).filter(f => f.core).map(f => f.id), ...(T.presets?.param ? [T.presets.param] : [])] : [])]);
   const pre = `f-${c.id}-`, keyOf = id => id.startsWith(pre) ? id.slice(pre.length).split('-')[0] : null;
   for (const n of b.children) {
@@ -480,6 +491,7 @@ function addComp(type, place = null) {
   else if (type === 'battery') { const k = cfg.comps.filter(x => x.type === 'mass' && x.battery).length; c = mkMass(k ? 'Battery ' + (k + 1) : 'Battery', 0, 0, -0.035, { battery: true, mass: 0.18, size: [0.1, 0.04, 0.03] }); }
   else if (type === 'hang') c = mkHang('Cable ' + n, 0, 0, -0.03);
   else if (type === 'latch') c = mkLatch('Latch ' + n, 0, 0, -0.04);
+  else if (['drive', 'wheel', 'caster'].includes(type)) { const on = (place || {}).on, w = wheelNew(type === 'drive' && on?.type === 'joint' && motorTurns(on) === 'free' ? 'wheel' : type); ({ c, j: root } = w); if (root) cfg.comps.push(root); }   // (on a motor that turns on and on: only the wheel)
   else if (type === 'wing') c = mkMass('Wing ' + (cfg.comps.filter(x => isWing(x)).length + 1), 0, 0, 0.06, { shape: 'box', size: [0.1, 0.7, 0.01], mass: 0.06, aero: 'wing', inc: 6 });
   else {
     const T = sensorType(type); if (!T) return null;   // (a sensor type's id: where its type says it goes at first)
@@ -726,14 +738,14 @@ function setTargetOrWorld([which, key, v]) {
 function syncSp() { for (const r of spRefs) r(); }  // keep the target fields in step with flying
 function buildSp() {
   // (the Map editor's Environment tab, by section)
-  const world = { spWind: ['wind', 'windDir', 'turb'], spAir: ['ambient'], spLight: ['light', 'texture'], spDrones: ['spread'] };
+  const world = { spWind: ['wind', 'windDir', 'turb'], spAir: ['ambient'], spLight: ['light', 'texture', 'grip'], spDrones: ['spread'] };
   if (typeof renderWorldFields === 'function') renderWorldFields();
   const target = $('#targetFields'); target.replaceChildren();
   target.append(spSlider('x', 'Target X', -3, 3, 0.1, 'm', setpoint), spSlider('y', 'Target Y', -3, 3, 0.1, 'm', setpoint), spSlider('z', 'Target altitude', 0.3, 5, 0.1, 'm', setpoint),
     spSlider('yaw', 'Target heading', -180, 180, 5, '°', setpoint));
   const env = { wind: ['Wind speed', 0, 10, 0.5, 'm/s'], windDir: ['Wind toward', -180, 180, 5, '°'], turb: ['Turbulence', 0, 1, 0.05, '', ['0 still air', '1 gusty']],
     spread: ['Motor and prop differences', 0, 3, 0.1, '× typical', ['0 identical', '3× typical']], texture: ['Ground texture', 0, 1, 0.05, '', ['0 water', '1 gravel']],
-    light: ['Light', 0, 1, 0.05, '', ['0 dark', '1 daylight']], ambient: ['Air temperature', -10, 45, 1, '°C'] };
+    light: ['Light', 0, 1, 0.05, '', ['0 dark', '1 daylight']], grip: ['Ground grip', 0, 1.5, 0.05, '', ['0 ice', '1 dry floor']], ambient: ['Air temperature', -10, 45, 1, '°C'] };
   for (const [id, keys] of Object.entries(world)) $('#' + id).replaceChildren(...keys.map(k => { const [label, lo, hi, step, unit, ends] = env[k]; return spSlider(k, label, lo, hi, step, unit, envr, ends); }));
 }
 
@@ -971,6 +983,7 @@ function migrateComps(comps, old = false) {
     if (c.type === 'mass' && c.inc == null) c.inc = 0;
     if (c.type === 'mass' && c.battery == null) c.battery = /battery/i.test(c.name || '');   // saved before batteries powered anything
     if (c.type === 'latch') { for (const [k, v] of Object.entries({ mass: latchTypeOf(c).mass, closed: true, known: true })) if (c[k] == null) c[k] = v; if (c.latchW != null) { c.watts = c.latchW; delete c.latchW; } }
+    if (c.type === 'wheel') for (const [k, v] of Object.entries({ mass: wheelTypeOf(c).mass, hingeAz: 90, hingeEl: 0, known: true })) if (c[k] == null) c[k] = v;
   }
   return comps;
 }

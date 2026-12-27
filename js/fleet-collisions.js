@@ -29,6 +29,7 @@ function fleetShapesCurrent() {
       boxes.push(fleetBox(add(center,scl(dir,c.length/2)),axes,[.014,.014,c.length],c));
     } else if(c.type==='joint') {   // (its motor's case, where it is drawn)
       const K=jointCase(c),q=posePoint(c,K.pos);boxes.push(fleetBox(add(S.p,m3v(R,q.p)),m3m(m3m(R,q.R),K.R),K.size,c));
+    } else if(c.type==='wheel') { for(const size of wheelBoxes(c))boxes.push(fleetBox(center,m3m(rotation,wheelRot(c)),size,c));
     } else boxes.push(fleetBox(center,rotation,[.025,.025,.018],c));
   }
   return {boxes,props};
@@ -135,7 +136,7 @@ function fleetPayloadContact(ball,d,contact) {
   const speed=Math.max(0,(-1.1*Math.min(0,vn)+Math.min(.8,Math.max(0,depth-.001)*.15/PDT))/Math.max(1e-6,inverse(normal)));
   let J=scl(normal,speed);
   const tangent=sub(relative,scl(normal,vn)),length=nrm(tangent);
-  if(length>1e-6){const t=scl(tangent,1/length);J=sub(J,scl(t,Math.min(.3*speed,length/inverse(t))));}
+  if(length>1e-6){const t=scl(tangent,1/length);J=sub(J,scl(t,Math.min(CONTACT.between*speed,length/inverse(t))));}
   ball.st.v=add(ball.st.v,scl(J,1/ball.mass));fleetImpulse(d,point,scl(J,-1));
   const ia=1/ball.mass,ib=1/d.state.truth.m,shift=Math.max(0,depth-.002)*.2;
   ball.st.p=add(ball.st.p,scl(normal,shift*ia/(ia+ib)));d.state.S.p=sub(d.state.S.p,scl(normal,shift*ib/(ia+ib)));
@@ -181,7 +182,7 @@ function fleetCollisions() {
     const inv=fleetInverseMass(a,point,normal)+fleetInverseMass(b,point,normal),speed=Math.max(0,(-1.1*Math.min(0,vn)+Math.min(.8,Math.max(0,depth-.001)*.15/PDT))/Math.max(1e-6,inv));
     let J=scl(normal,speed);
     const tangent=sub(relative,scl(normal,vn)),length=nrm(tangent);
-    if(length>1e-6){const t=scl(tangent,1/length),ti=fleetInverseMass(a,point,t)+fleetInverseMass(b,point,t);J=sub(J,scl(t,Math.min(.3*speed,length/ti)));}
+    if(length>1e-6){const t=scl(tangent,1/length),ti=fleetInverseMass(a,point,t)+fleetInverseMass(b,point,t);J=sub(J,scl(t,Math.min(CONTACT.between*speed,length/ti)));}
     fleetImpulse(a,point,J);fleetImpulse(b,point,scl(J,-1));
     // Remove deep overlaps with mass-weighted shifts, avoiding an explosive spring.
     const ia=1/a.state.truth.m,ib=1/b.state.truth.m,shift=Math.max(0,depth-.002)*.2;

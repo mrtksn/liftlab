@@ -8,6 +8,7 @@ function partRot(c) {
   if (c.type === 'link') return rodFrameOf(c);
   if (c.type === 'sensor') return eulerR(...(c.mount || [0, 0, 0]));
   if (c.type === 'motor') return frameFrom(mountDir(c), [1, 0, 0]);
+  if (c.type === 'wheel') return wheelRot(c);
   return [1, 0, 0, 0, 1, 0, 0, 0, 1];
 }
 function partMassRest(c) {

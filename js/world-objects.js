@@ -228,8 +228,8 @@ function worldObjectsChanged(structural = true) {
     if(o.animation)worldMotionDraw(o);
     if(o.animation&&typeof worldMotionShapes==='function')out.push(...worldMotionShapes(o));
     else if (o.unread) continue;   // (its surface comes with its file, in a moment)
-    else if (o.collision === 'mesh' && o.triangles?.length) {const mesh=collisionMesh(o.triangles);out.push({lo:add(o.pos,mesh.lo),hi:add(o.pos,mesh.hi),mesh,origin:o.pos.slice(),what,obj:o.id,room:objectRoom(o)});}
-    else { const room = objectRoom(o); for (const b of o.boxes) out.push({ lo: add(o.pos, b.lo), hi: add(o.pos, b.hi), what, obj: o.id, room }); }
+    else if (o.collision === 'mesh' && o.triangles?.length) {const mesh=collisionMesh(o.triangles);out.push({lo:add(o.pos,mesh.lo),hi:add(o.pos,mesh.hi),mesh,origin:o.pos.slice(),what,obj:o.id,grip:o.grip,room:objectRoom(o)});}
+    else { const room = objectRoom(o); for (const b of o.boxes) out.push({ lo: add(o.pos, b.lo), hi: add(o.pos, b.hi), what, obj: o.id, grip: o.grip, room }); }
     o.wb = null;   // (the fade's cached world boxes)
   }
   terrainSetObjectBoxes(out,new Set(worldObjects.list.map(o=>o.cityKey).filter(Boolean))); worldObjects.ver++;
@@ -361,8 +361,9 @@ function worldObjShowSolid(o) {
 }
 
 /* ───────── saving ───────── */
+const gripKept = g => Number.isFinite(g) && g >= 0 ? g : undefined;   // (none of its own: it grips as the ground does)
 function worldObjectsSnapshot(objects = worldObjects.list) {
-  return objects.map(o => ({ id: o.id, cityKey:o.cityKey, primitiveBox:o.primitiveBox, name: o.name, fileId: o.fileId, pos: o.pos.map(x => +x.toFixed(4)), yaw: o.yaw, roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), scale: o.scale, units: o.units, up: o.up, detail: o.detail, size: o.size.map(x => +x.toFixed(5)), h: +(o.h || 0).toFixed(5), collision:o.collision || "boxes", ...(o.collision === "mesh" ? {triangles:o.triangles} : {}),
+  return objects.map(o => ({ id: o.id, cityKey:o.cityKey, primitiveBox:o.primitiveBox, ...(o.ramp ? { ramp: true } : {}), name: o.name, fileId: o.fileId, pos: o.pos.map(x => +x.toFixed(4)), yaw: o.yaw, roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), scale: o.scale, units: o.units, up: o.up, detail: o.detail, size: o.size.map(x => +x.toFixed(5)), h: +(o.h || 0).toFixed(5), collision:o.collision || "boxes", ...(o.grip == null ? {} : { grip: o.grip }), ...(o.collision === "mesh" ? {triangles:o.triangles} : {}),
     ...(o.animation?{animation:worldMotionValidate(o.animation)}:{}), boxes: o.boxes.flatMap(b => [...b.lo, ...b.hi]).map(x => +x.toFixed(4)) }));
 }
 // For the browser's own small storage (5 MB): meshes stay out when they are big together and the files they can be read from again are kept.
@@ -383,8 +384,8 @@ function worldObjectsRestore(list) {
     const unread = s.fromFile === true && s.collision === 'mesh' && !s.triangles;
     try { checkBoxRefs(s);if(!unread)validateCollisionGeometry(s.collision,s.triangles);worldMotionValidate(s.animation); } catch (_) { continue; }
     const boxes = []; for (let i = 0; i < s.boxes.length; i += 6) boxes.push({ lo: s.boxes.slice(i, i + 3).map(Number), hi: s.boxes.slice(i + 3, i + 6).map(Number) });
-    const o = { id: s.id, cityKey:s.cityKey, primitiveBox:s.primitiveBox===true||!!s.cityKey, name: String(s.name || 'Object').slice(0, 60), fileId: String(s.fileId || ''), pos: s.pos.map(Number), roll:+s.roll||0,pitch:+s.pitch||0,boxRefs:s.boxRefs?.map(r=>r.slice()),yaw: +s.yaw || 0, scale: +s.scale > 0 ? +s.scale : 1,
-      units: WORLD_OBJ_UNITS[s.units] ? s.units : 'custom', up: s.up === 'z' ? 'z' : 'y', detail: WORLD_OBJ_DETAIL[s.detail] ? s.detail : 'medium', size: Array.isArray(s.size) && s.size.length === 3 ? s.size.map(Number) : [1, 1, 1], h: +s.h || 0, boxes, collision:s.collision || "boxes", triangles:s.triangles?.slice(), unread, animation:worldMotionValidate(s.animation) };
+    const o = { id: s.id, cityKey:s.cityKey, primitiveBox:s.primitiveBox===true||!!s.cityKey, ramp:s.ramp===true||undefined, name: String(s.name || 'Object').slice(0, 60), fileId: String(s.fileId || ''), pos: s.pos.map(Number), roll:+s.roll||0,pitch:+s.pitch||0,boxRefs:s.boxRefs?.map(r=>r.slice()),yaw: +s.yaw || 0, scale: +s.scale > 0 ? +s.scale : 1,
+      units: WORLD_OBJ_UNITS[s.units] ? s.units : 'custom', up: s.up === 'z' ? 'z' : 'y', detail: WORLD_OBJ_DETAIL[s.detail] ? s.detail : 'medium', size: Array.isArray(s.size) && s.size.length === 3 ? s.size.map(Number) : [1, 1, 1], h: +s.h || 0, boxes, collision:s.collision || "boxes", grip: gripKept(s.grip), triangles:s.triangles?.slice(), unread, animation:worldMotionValidate(s.animation) };
     objGroup(o); showModel(o, null); o.missing = false; o.loading = true; worldObjects.list.push(o);
     // (without its file, a mesh that isn't here is its boxes, as it is drawn)
     const arrived = () => { const room = !!o.base && modelRoom(o.base); if (!o.unread && !room) return; const unread = o.unread; o.unread = false; if (room && !o.boxRefs) worldObjSolidify(o); else { if (!o.base) o.collision = 'boxes'; else { placeGroup(o); if (unread) o.triangles = Array.from(placedTriangles(o, false)); if (room) o.shell = Array.from(placedTriangles(o)); } worldObjectsChanged(); } if (typeof userWorldReset === 'function') { fleetIntoRoom(); userWorldReset(); } };

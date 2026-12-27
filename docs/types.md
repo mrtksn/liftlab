@@ -13,6 +13,7 @@ come with the program.
 | [sensor](#sensor-definition) | `model`; its chips' `code` (the driver) and `chip` | at its sample rate |
 | [motor](#motors) | `model`; on a bus also `driver` and `chip` | every step of the physics, 2000 a second |
 | [latch](#latches) | `model` | every step of the physics |
+| [wheel](#wheels) | `model` | every step of the physics, wherever it touches |
 | [battery, supply, converter](#power) | `model` | every step of the physics |
 | [power monitor](#power-monitors) | `model`; its chips' `code` and `chip` | as often as it reads |
 | [radio](#radios) | `model` | whenever LiftLab plans |
@@ -24,7 +25,7 @@ Types come in three layers. A later layer adds to the earlier ones, but never re
 
 | Layer | Where it is kept | Who makes it |
 |---|---|---|
-| built-in | `defaults/types/{boards,sensors,motors,latches,power,radios}/<id>.json`, packed into `js/defaults-data.js` | LiftLab |
+| built-in | `defaults/types/{boards,sensors,motors,latches,wheels,power,radios}/<id>.json`, packed into `js/defaults-data.js` | LiftLab |
 | library | this browser's storage (`liftlab-type-library`) | you, in **Computers → Library…** |
 | design | inside the design, at `computers.types` | a design you opened (a file or a shared link) |
 
@@ -34,11 +35,11 @@ type with the same id, yours is used. Removing a type from the library while the
 with the design.
 
 A sensor part saves its type's id in `stype` (built-in types have none: their id is their `kind`), a joint in `mtype`, a
-latch in `ltype`, a battery or a supply in its `type`, a link in `kind`.
+latch in `ltype`, a wheel in `wtype`, a battery or a supply in its `type`, a link in `kind`.
 
 ## Library
 
-**Computers → Library…** opens it: jobs ([jobs.md](jobs.md)), computers, sensors, motors, latches, power, radios and setups,
+**Computers → Library…** opens it: jobs ([jobs.md](jobs.md)), computers, sensors, motors, latches, wheels, power, radios and setups,
 one kind at a time, and **Find** looks through all of them. To put one in the design: **Architecture → + Add**. A part's own
 settings have **Edit its type…**: it opens the type (a built-in one as your copy) and the part then uses it. In the library:
 
@@ -59,7 +60,7 @@ The editor holds what you change often:
   default, the range, and whether it shows on the card (*In view*).
 - **Boards:** name, loop rate, draw, mass, size and colour. A microcontroller also has its output, motor, servo, ADC
   and I²C pins; a Linux computer has its GPIO, camera connector and Bluetooth. Its headers: the pins of each row, in order.
-- **Motors, latches, power, radios:** what they are, their settings, the models they come in, and their code.
+- **Motors, latches, wheels, power, radios:** what they are, their settings, the models they come in, and their code.
 
 The code is checked as you type, and the problem is said with its line. The whole definition is editable below that, as JSON.
 
@@ -428,6 +429,42 @@ function model(st, p, params, dt) { … return { pos, holds, grabs, watts }; }
 
 `body` is its shape: `shape` (`hook`: a jaw that swings; `disc`: a face that lights), `size`, and `hangs`, how far under its middle a
 load hangs. **Shipped:** servo hook, electromagnet (three real ones). On the real drone nothing drives a latch yet.
+
+## Wheels
+
+A wheel is a part. On a joint that turns without end (a gear motor's, a continuous servo's, a bus motor's told its speed) it
+turns with it and drives the robot; anywhere else it turns freely on its own axle. **+ Add → Wheels** has a driven one with its
+motor, a free one and a caster. LiftLab finds where it touches, holds it there until it slips and lets it roll
+([the physics](simulation-physics.md#ground-contact-grip-and-wheels)); how its tyre gives and grips is its type's code:
+
+```js
+function model(st, p, params, dt) {
+  const grip = params.grip * p.grip, side = params.side * p.grip;
+  return { load: params.stiffness * p.depth, damp: params.damping, along: grip, across: side, roll: params.rolling, twist: side * params.width / 4 };
+}
+```
+
+It runs for each place the wheel touches; `st` is that place's memory, new when it touches again. `p` has `t`, `depth` (how far
+it is pressed in [m]), `along` and `across` (how fast it slides there, the way it rolls and along its axle [m/s]), `turn` (how fast
+it turns [rad/s]) and `grip` (the surface's share of a dry floor's). It returns:
+
+| Name | What it is |
+|---|---|
+| `load` | what it pushes back with [N] |
+| `along`, `across` | the most it holds before it slips, those two ways, as shares of its load |
+| `damp` | what each m/s of bouncing takes [N·s/m] |
+| `roll` | what it takes to keep it rolling, as a share of its load |
+| `twist` | how hard it is to turn on the spot, as an arm [m]: times its load |
+| `rollers` | what its rollers take to turn, as a share of its load: it gives way across them at that and holds along them |
+| `angle` | the two ways turned to the left [rad], as a mecanum wheel's rollers are |
+| `fork` | the friction a caster's fork turns against [N·m] |
+
+The first two rows are a must. `params` has `radius` and `width` [m] (a ball only `radius`), a caster's `trail` (its axle behind its fork's),
+and what its code needs; `inertia` left out is estimated from its mass. `body` is `{ "shape": "tyre" | "caster" | "ball", "rollers":
+how many it has round it }`.
+
+LiftLab comes with a tyre (`tyre`, in four sizes), a swivel caster (`caster`), a ball caster (`ball`), an omni wheel (`omni`) and a
+mecanum wheel (`mecanum`). Their sizes and weights are from makers' pages; their stiffness and grip are estimates.
 
 ## Radios
 

@@ -26,7 +26,7 @@ const PRESETS = Object.fromEntries(Object.entries(LL_DEFAULTS.layouts).map(([key
   } } : {}) }]));
 let cfg = { frame: { mass: 0.45 }, comps: [] };
 let setpoint = { x: 0, y: 0, z: 1.5, yaw: 0 };
-const DEFAULT_ENVIRONMENT = Object.freeze({ wind: 0, windDir: 0, turb: 0.3, spread: 1, texture: 0.8, light: 1, ambient: 25, pressure: 101325, sensorEffects: false, rotorSamples: 5,
+const DEFAULT_ENVIRONMENT = Object.freeze({ wind: 0, windDir: 0, turb: 0.3, spread: 1, texture: 0.8, light: 1, ambient: 25, pressure: 101325, grip: 1, sensorEffects: false, rotorSamples: 5,
   fields: Object.freeze([Object.freeze({ name: 'humidity', unit: '%', expr: '50' })]) });   // (world-fields.js: what sensors can read over the world)
 const envr = { ...DEFAULT_ENVIRONMENT };   // texture and light matter to optical flow
 // No two motors and props are quite alike: each one's thrust, drag and spin-up differ a little from its card
@@ -120,6 +120,7 @@ function massProps(which, comps = which === 'truth' ? liveComps() : cfg.comps, a
     if (c.type === 'motor' || c.type === 'joint' || c.type === 'sensor' || c.type === 'latch') { const P = pose(), I = c.type === 'joint' ? jointI(c) : null; items.push({ m: c.mass, r: P.p, I: I && m3m(m3m(P.R, I), m3T(P.R)) }); }
     else if (c.type === 'mass') { if (which === 'truth' || c.known) { const P = pose(); items.push({ m: c.mass, r: P.p, I: m3m(m3m(P.R, shapeI(c)), m3T(P.R)) }); } }
     else if (c.type === 'link') { if (which === 'truth' || c.known) { const P = pose(); items.push({ m: c.mass, r: P.p, I: m3m(m3m(P.R, rodI(c)), m3T(P.R)) }); } }
+    else if (c.type === 'wheel') { const P = pose(); items.push({ m: c.mass, r: P.p, I: m3m(m3m(P.R, wheelI(c)), m3T(P.R)) }); }
   }
   let m = 0, cm = [0, 0, 0]; for (const it of items) { m += it.m; cm = add(cm, scl(it.r, it.m)); } cm = scl(cm, 1 / m);
   const J = [0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -140,7 +141,9 @@ function nominalAxis() {
 function syncRuntime() {
   const live = liveComps(), ids = new Set(cfg.comps.map(c => c.id).concat(live.map(c => c.id))), here = new Set(live.map(c => c.id));
   for (const k of [...act.keys()]) if (!ids.has(k)) act.delete(k);
-  for (const k of [...jst.keys()]) if (!ids.has(k)) jst.delete(k);
+  const hinges = live.filter(c => c.type === 'wheel').flatMap(wheelHinges), turns = new Set(hinges.map(h => h.id));   // (wheels nothing drives)
+  for (const k of [...jst.keys()]) if (!ids.has(k) && !turns.has(k)) jst.delete(k);
+  for (const h of hinges) if (!jst.has(h.id)) jst.set(h.id, { th: 0, rate: 0, acc: 0 });
   for (const k of [...pend.keys()]) if (!here.has(k)) pend.delete(k);   // (a cable payload that fell is a loose body now)
   const R = qmat(S.q);
   for (const c of cfg.comps.concat(cargo.extra)) {
@@ -208,31 +211,70 @@ function boxPoints(c0, size, R) {
   }
   return out;
 }
-function contactPoints() {
+function contactPoints() {   // (c: whose it is, for its grip)
   const on = c => (MB && MB.of.get(c.id)) || 0;
-  const pts = [{ rest: [0, 0, -0.03], b: 0, r: 0 }];
-  for (const p of boxPoints([0, 0, 0], frameDims(), frameRot())) pts.push({ ...p, b: 0 });   // the hub (or the body as a wing)
+  const pts = liveWheels().length ? [] : [{ rest: [0, 0, -0.03], b: 0, r: 0, c: cfg.frame }];   // (a foot under it, unless it has wheels to stand on)
+  for (const p of boxPoints([0, 0, 0], frameDims(), frameRot())) pts.push({ ...p, b: 0, c: cfg.frame });   // the hub (or the body as a wing)
   for (const c of liveComps()) {
-    const b = on(c);
+    const b = on(c), put = (rest, r = 0) => pts.push({ rest, b, r, c });
     if (c.type === 'motor' || c.type === 'joint') {
-      if (c.type === 'joint' && jointCase(c).solid) for (const p of jointContacts(c)) pts.push({ ...p, b });
-      else pts.push({ rest: add(c.pos, [0, 0, -0.03]), b, r: 0 }, { rest: c.pos.slice(), b, r: c.type === 'motor' ? 0.018 : 0.015 });
-      if (!parentOf(c)) for (const k of [1 / 3, 2 / 3]) pts.push({ rest: scl(c.pos, k), b: 0, r: 0.008 });   // the arm from the hub
+      if (c.type === 'joint' && jointCase(c).solid) for (const p of jointContacts(c)) put(p.rest, p.r);
+      else { put(add(c.pos, [0, 0, -0.03])); put(c.pos.slice(), c.type === 'motor' ? 0.018 : 0.015); }
+      if (!parentOf(c)) for (const k of [1 / 3, 2 / 3]) pts.push({ rest: scl(c.pos, k), b: 0, r: 0.008, c: cfg.frame });   // the arm from the hub
     } else if (c.type === 'mass') {
-      if (c.model) { for (const p of partSolidContacts(c)) pts.push({ ...p, b }); continue; }
+      if (c.model) { for (const p of partSolidContacts(c)) put(p.rest, p.r); continue; }
       const hz = c.shape === 'box' ? c.size[2] / 2 : c.shape === 'sphere' ? c.radius : c.length / 2;
-      pts.push({ rest: add(c.pos, [0, 0, -hz]), b, r: 0 });
-      if (c.shape === 'box') for (const p of boxPoints(c.pos, c.size, massRot(c))) pts.push({ ...p, b });
-      else if (c.shape === 'sphere') pts.push({ rest: c.pos.slice(), b, r: c.radius });
-      else pts.push({ rest: add(c.pos, [0, 0, c.length / 2 - c.radius]), b, r: c.radius }, { rest: add(c.pos, [0, 0, -c.length / 2 + c.radius]), b, r: c.radius });
-    } else if (c.type === 'link') pts.push({ rest: linkTip(c), b, r: 0 }, { rest: c.pos.slice(), b, r: 0 }, { rest: add(c.pos, scl(linkDir(c), c.length / 2)), b, r: 0.008 });
-    else if (c.type === 'sensor') pts.push({ rest: add(c.pos, [0, 0, -0.005]), b, r: 0.006 });
-    else if (c.type === 'latch') pts.push({ rest: add(c.pos, [0, 0, -0.01]), b, r: 0.008 });
+      put(add(c.pos, [0, 0, -hz]));
+      if (c.shape === 'box') for (const p of boxPoints(c.pos, c.size, massRot(c))) put(p.rest, p.r);
+      else if (c.shape === 'sphere') put(c.pos.slice(), c.radius);
+      else { put(add(c.pos, [0, 0, c.length / 2 - c.radius]), c.radius); put(add(c.pos, [0, 0, -c.length / 2 + c.radius]), c.radius); }
+    } else if (c.type === 'link') { put(linkTip(c)); put(c.pos.slice()); put(add(c.pos, scl(linkDir(c), c.length / 2)), 0.008); }
+    else if (c.type === 'sensor') put(add(c.pos, [0, 0, -0.005]), 0.006);
+    else if (c.type === 'latch') put(add(c.pos, [0, 0, -0.01]), 0.008);
+    else if (c.type === 'wheel') { const s = wheelShape(c); pts.push({ rest: c.pos.slice(), b, r: Math.min(s.core || 0.4 * s.R, s.W / 2), c, reach: s.R }); }   // its hub, for when its tyre gives way that far; the tyre: below
   }
-  cReach = Math.max(0.1, ...pts.map(p => nrm(p.rest) + p.r), ...liveMotors().map(c => nrm(c.pos) + propR(c)));
+  pts.wheels = wheelsNow(on, pts);
+  cReach = Math.max(0.1, ...pts.map(p => nrm(p.rest) + (p.reach || p.r)), ...liveMotors().map(c => nrm(c.pos) + propR(c)));
   return pts;
 }
-let cPts = [{ rest: [0, 0, -0.03], b: 0, r: 0 }], cReach = 0.3;   // how far from the hub any part (or prop tip) reaches
+let cPts = Object.assign([{ rest: [0, 0, -0.03], b: 0, r: 0 }], { wheels: [] }), cReach = 0.3;   // how far from the hub any part (or prop tip) reaches
+// Friction: what a part holds on a dry, hard floor, as a share of what presses it there (its own setting, or LiftLab's),
+// times the surface's share of that (1: such a floor): the ground's in the map's Environment, a thing's own on it.
+const CONTACT = LL_DEFAULTS.settings.contact;
+const gripOf = c => (c && (c.grip ?? (c.type === 'wheel' ? wheelTypeOf(c).params.grip : null))) ?? CONTACT.grip;
+const surfaceGrip = h => h.grip ?? envr.grip ?? 1;
+// What each of these contacts of a point holds with (gripForce): kept for as long as it touches the same thing, the same way up,
+// and as it goes on to the next thing of one surface (the seam between two boards).
+function heldAt(pt, hits) {
+  const was = pt.held; if (!was) return pt.held = hits.map(h => ({ key: h.key, n: h.n, f: [0, 0, 0] }));
+  const take = fits => { for (let i = 0; i < was.length; i++) if (was[i] && fits(was[i])) { const m = was[i]; was[i] = null; return m; } return null; };
+  const now = hits.map(h => take(m => m.key === h.key && dot(m.n, h.n) > 0.7));
+  return pt.held = hits.map((h, i) => Object.assign(now[i] || take(m => dot(m.n, h.n) > 0.999) || { f: [0, 0, 0] }, { key: h.key, n: h.n }));
+}
+// What one contact pushes with, on a robot (dynamics) or on a thing that came off (cargo.js): { f, a force [N]; c, a couple [N·m],
+// a wheel's; out, how fast it comes off [m/s] }, world axes. h: what is touched; held: the contact's memory; pt: whose it is; wheel, a:
+// a wheel and its axle. v, w: how fast it moves there and turns. gives(u): the mass that gives way along u, turns(u): the inertia
+// that does about it, each this contact's share. law: a plain thing's spring; a wheel's is what its type's model says.
+// A contact's damping is applied once a step, and on something light it can be more than one step can take: it then reverses the
+// motion every step and the thing chatters on the ground, which an IMU feels. So it is capped at what stops that motion in one step.
+function contactPush({ pt, h, held, wheel, a }, v, w, gives, turns, law, dt) {
+  const n = h.n, relative = h.velocity ? sub(v, h.velocity) : v, out = dot(relative, n), grip = surfaceGrip(h);
+  let [t1, t2] = wheel ? wheelWays(a, n) : alongSurface(n), slides = [dot(relative, t1), dot(relative, t2)];
+  const turning = wheel && sub(w, h.turn || [0, 0, 0]), tyre = wheel && wheelRun(wheel, held, h.depth, slides, dot(turning, a), grip, dt);
+  if (tyre && tyre.angle) { const c = Math.cos(tyre.angle), s = Math.sin(tyre.angle); [t1, t2] = [add(scl(t1, c), scl(t2, s)), sub(scl(t2, c), scl(t1, s))]; slides = [dot(relative, t1), dot(relative, t2)]; }
+  const still = tyre ? tyre.load : groundContact(h.depth, 0, law), most = gives(n) * Math.abs(out) / dt, damped = tyre ? -tyre.damp * out : groundContact(h.depth, out, law) - still;
+  const load = Math.max(0, still + clamp(damped, -most, most)), hold = tyre ? [tyre.along * load, tyre.across * load] : [gripOf(pt.c) * grip * load, gripOf(pt.c) * grip * load];
+  const m = wheel ? held.f : [dot(held.f, t1), dot(held.f, t2)], g = gripForce(m, slides, hold, [gives(t1), gives(t2)], dt, tyre && tyre.rollers > 0 ? tyre.rollers * load : Infinity);   // (what a tyre holds turns with it, a plain thing's stays as the ground lies)
+  if (!wheel) held.f = add(scl(t1, m[0]), scl(t2, m[1]));
+  const f = add(add(scl(t1, g[0]), scl(t2, g[1])), scl(n, load)); if (!tyre) return { f, c: null, out };
+  wheel.now.load += load; wheel.now.slides = Math.max(wheel.now.slides, Math.hypot(...slides)); wheel.now.fork = tyre.fork;
+  const resist = (k, u, most) => {   // against turning about u, up to `most` [N·m], holding as friction does
+    if (!(most > 0)) return [0, 0, 0]; const J = turns(u), x = [held[k] || 0, 0], c = gripForce(x, [dot(turning, u), 0], [most, most], [J, J], dt)[0]; held[k] = x[0]; return scl(u, c);
+  };
+  return { f, c: add(resist('roll', a, tyre.roll * load * wheel.shape.R), resist('twist', n, tyre.twist * load)), out };
+}
+// Two directions along a surface: on the ground, x and y
+function alongSurface(n) { const t = unit(Math.abs(n[0]) < 0.9 ? [1 - n[0] * n[0], -n[0] * n[1], -n[0] * n[2]] : [-n[1] * n[0], 1 - n[1] * n[1], -n[1] * n[2]]); return [t, crs(n, t)]; }
 const propR = c => c.prop || clamp(0.035 * Math.sqrt(c.tmax), 0.05, 0.2);   // prop radius [m]
 const propOmega = c => flightMotor(c).Om;
 const kappaOf = c => { const mp = flightMotor(c); return mp.ratedQ / Math.max(1e-6, mp.ratedThrust); };
@@ -415,40 +457,26 @@ function dynamics(dt) {
     }
     st.prev = st.p.slice();
   }
-  // Ground and buildings: a contact spring at every point that's inside something, along the way out
-  // (groundContact, turned to face that surface). Hitting anything at more than 3 m/s is a crash;
+  // Ground and buildings: a contact spring at every point that's inside something, along the way out (groundContact), and
+  // friction along it that holds until it slips (gripForce). Hitting anything at more than 3 m/s is a crash;
   // bumping into a wall slower isn't, but the props may not survive it (below).
   const near = (terrain.boxes.length ? terrainNear(S.p, cReach + 0.2 + nrm(S.v) * 0.02) : []).concat(cargoSolids(S.p, cReach + 0.2 + nrm(S.v) * 0.02, null, typeof fleet !== 'undefined' && fleet.ready));   // cable balls use the shared dynamic collision solver
-  // The contact's damping (its force's share that depends on the point's speed) is applied explicitly, once a step:
-  // on a light, compact airframe it can be more than one step can take (it then reverses the point's motion every
-  // step and the airframe chatters on the ground, which the IMU feels). So each point's damping is capped at what
-  // stops its own motion in one step, shared among the points touching: m_eff·|v|/(n·dt), with m_eff the airframe's
-  // mass as that point feels it (its inertia about the centre of mass included). The springs and anything a step
-  // can resolve are as the groundContact formula says.
   const touching = [];
   for (const pt of cPts) {
     if (pt.b >= N) continue;
     const P = posed(pt.b, pt.rest), pw = toWorld(P);
-    if (pw[2] >= pt.r && !near.length) { pt.prev = pw; continue; }
-    const hits = terrainContacts(pw, pt.r, near, pt.prev, pt); pt.prev = pw; if (!hits.length) continue;
-    const vel = velW(pt.b, P);
-    for (const h of hits) touching.push({ pt, P, vel, h });
+    if (pw[2] >= pt.r && !near.length) { pt.prev = pw; pt.held = null; continue; }
+    const hits = terrainContacts(pw, pt.r, near, pt.prev, pt); pt.prev = pw; if (!hits.length) { pt.held = null; continue; }
+    const held = heldAt(pt, hits);
+    hits.forEach((h, i) => touching.push({ pt, P: pt.r ? sub(P, m3v(RT, scl(h.n, pt.r - h.depth))) : P, h, held: held[i] }));   // (where it touches, not its middle)
   }
-  for (const { pt, P, vel, h } of touching) {
+  for (const w of cPts.wheels) if (w.b < N) wheelTouches(w, toWorld(posed(w.b, w.rest)), m3v(R, m3v(K.Rb[w.b], w.axle)), near, touching);
+  for (const t of touching) {
+    const { pt, h, wheel } = t, P = t.P || m3v(RT, sub(t.Q, S.p));
     if (S.struck && !S.crashed && h.n[2] > 0.3 && dot(m3v(R, nb), [0, 0, 1]) < 0.94 && !h.velocity && rotors.some(ro => hsOf(ro.c).prop)) crash(`Came down after a prop hit ${S.struck}.`);   // (leaning over 20°: not a landing on the props it has left)
-    const n = h.n, t1 = Math.abs(n[2]) > 0.9 ? [1, 0, 0] : unit(crs([0, 0, 1], n)), t2 = crs(n, t1);   // the surface's own axes: on the ground, x, y, z
-    const relative=sub(vel,h.velocity||[0,0,0]),vl = [dot(relative, t1), dot(relative, t2), dot(relative, n)];
-    if (vl[2] < -3 && !S.crashed) crash(`Hit ${h.ground ? 'the ground' : (n[2] > 0.7 ? 'the top of ' : '') + h.what} at ${(-vl[2]).toFixed(1)} m/s.`);
-    const f = groundContact(h.depth, vl), f0 = groundContact(h.depth, [0, 0, 0]);
-    const r = sub(P, cgF), axes = [t1, t2, n];
-    for (let i = 0; i < 3; i++) {
-      const d = f[i] - f0[i]; if (!d || !vl[i]) continue;
-      const u = m3v(RT, axes[i]), rxu = crs(r, u), meff = 1 / (1 / truth.m + dot(rxu, m3v(truth.Jinv, rxu)));
-      const cap = meff * Math.abs(vl[i]) / (touching.length * dt);
-      if (Math.abs(d) > cap) f[i] = f0[i] + Math.sign(d) * cap;
-    }
-    f[2] = Math.max(0, f[2]);
-    push(pt.b, m3v(RT, add(add(scl(t1, f[0]), scl(t2, f[1])), scl(n, f[2]))), P);
+    const share = touching.length, { f, c, out } = contactPush(t, velW(pt.b, P), wheel && m3v(R, mbOmega(K, pt.b)), u => massAt(K, pt.b, P, m3v(RT, u)) / share, u => inertiaAt(K, pt.b, m3v(RT, u)) / share, CONTACT, dt);
+    if (out < -3 && !S.crashed) crash(`Hit ${h.ground ? 'the ground' : (h.n[2] > 0.7 ? 'the top of ' : '') + h.what} at ${(-out).toFixed(1)} m/s.`);
+    push(pt.b, m3v(RT, f), P); if (c) pushT(pt.b, m3v(RT, c));
   }
   propStrikes(rotors, toWorld, near);
   // Joints: each one's motor sees its command after its delay and pushes as its type's model says; a failed one is stuck,
@@ -456,6 +484,7 @@ function dynamics(dt) {
   const tauJ = new Array(N).fill(0), dampJ = new Array(N).fill(0);
   for (let i = 1; i < N; i++) {
     const j = MB.bodies[i].j, st = jst.get(j.id); if (!st) continue;
+    if (MB.bodies[i].own) { tauJ[i] = j.fork ? jointFriction(st, forkHolds(j), st.th, st.rate, MB.bodies[i].turns, dt) : 0; continue; }   // (nothing drives it: a wheel on its own axle, a caster's fork)
     const T = motorTypeOf(j), rate = st.rate || 0, off = motorSetting(j, 'offset', T) * D2R, V = T.supply ? servoV(T.supply) : sourceV(pm ? pm.motor.get(j.id) : null);
     st.volts = V;
     const said = st.out ? st.out.state : 0, on = motorRun(j, st, T, motorCmd(j, st, jointCmd(j), motorSetting(j, 'lag', T)), st.th - off, rate, st.volts, hsOf(j).T, dt);
@@ -538,7 +567,7 @@ function resetSim() {
   // level, facing the target heading, resting on its lowest point
   S.q = matToQuat(m3m(frameFrom([0, 0, 1], [cosd(setpoint.yaw), sind(setpoint.yaw), 0]), m3T(frameFrom(nb, [1, 0, 0]))));
   const R0 = qmat(S.q); let low = 0;
-  for (const pt of cPts) low = Math.min(low, m3v(R0, pt.rest)[2] - (pt.r || 0));
+  for (const pt of cPts) low = Math.min(low, m3v(R0, pt.rest)[2] - (pt.reach || pt.r || 0));
   S.p = [setpoint.x, setpoint.y, surfaceBelow([setpoint.x, setpoint.y, 0.3]) - low + 0.001]; spawnAt = S.p.slice();   // (a room's floor lies just over the ground)
   S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.gust = [0, 0, 0]; S.crashed = S.struck = null; S.t = 0; S.steps = 0; S.tq = null; S.tqRaw = null; S.contactImpulse=null;
   pend.clear(); act.clear(); jst.clear(); syncRuntime();

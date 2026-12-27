@@ -1,0 +1,157 @@
+{
+ "id": "caster",
+ "label": "Swivel caster",
+ "tag": "Caster",
+ "note": "A small wheel under a fork that turns where it is pushed.",
+ "mass": 0.03,
+ "body": {
+  "shape": "caster"
+ },
+ "params": {
+  "radius": 0.0125,
+  "width": 0.008,
+  "trail": 0.01,
+  "grip": 0.6,
+  "side": 0.6,
+  "rolling": 0.04,
+  "fork": 0.0003,
+  "stiffness": 15000,
+  "damping": 40,
+  "inertia": null
+ },
+ "fields": [
+  {
+   "id": "radius",
+   "label": "Radius",
+   "path": [
+    "radius"
+   ],
+   "min": 0.005,
+   "max": 0.15,
+   "step": 0.0005,
+   "u": "mm",
+   "dp": 1,
+   "k": 1000,
+   "core": true
+  },
+  {
+   "id": "width",
+   "label": "Width",
+   "path": [
+    "width"
+   ],
+   "min": 0.002,
+   "max": 0.1,
+   "step": 0.0005,
+   "u": "mm",
+   "dp": 1,
+   "k": 1000
+  },
+  {
+   "id": "trail",
+   "label": "Its axle behind its fork's",
+   "path": [
+    "trail"
+   ],
+   "min": 0.001,
+   "max": 0.1,
+   "step": 0.0005,
+   "u": "mm",
+   "dp": 1,
+   "k": 1000
+  },
+  {
+   "id": "grip",
+   "label": "Grip, the way it rolls",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.5,
+   "step": 0.01,
+   "u": "× load",
+   "dp": 2
+  },
+  {
+   "id": "side",
+   "label": "Grip, sideways",
+   "path": [
+    "side"
+   ],
+   "min": 0,
+   "max": 1.5,
+   "step": 0.01,
+   "u": "× load",
+   "dp": 2
+  },
+  {
+   "id": "rolling",
+   "label": "Rolling resistance",
+   "path": [
+    "rolling"
+   ],
+   "min": 0,
+   "max": 0.2,
+   "step": 0.001,
+   "u": "% of load",
+   "dp": 1,
+   "k": 100,
+   "hmax": 1
+  },
+  {
+   "id": "fork",
+   "label": "Friction of its fork",
+   "path": [
+    "fork"
+   ],
+   "min": 0,
+   "max": 0.05,
+   "step": 0.0001,
+   "u": "mN·m",
+   "dp": 1,
+   "k": 1000
+  },
+  {
+   "id": "stiffness",
+   "label": "Stiffness",
+   "path": [
+    "stiffness"
+   ],
+   "min": 500,
+   "max": 100000,
+   "step": 100,
+   "u": "N/mm",
+   "dp": 1,
+   "k": 0.001
+  },
+  {
+   "id": "damping",
+   "label": "Damping",
+   "path": [
+    "damping"
+   ],
+   "min": 0,
+   "max": 500,
+   "step": 1,
+   "u": "N·s/m",
+   "dp": 0
+  },
+  {
+   "id": "inertia",
+   "label": "Turning inertia",
+   "path": [
+    "inertia"
+   ],
+   "min": 1e-08,
+   "max": 0.01,
+   "step": 1e-07,
+   "u": "g·cm²",
+   "dp": 0,
+   "k": 10000000.0,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 1000
+  }
+ ],
+ "model": "// A small wheel, held behind the axle of its fork: pushed sideways, the fork turns until it rolls. The fork's own friction\n// keeps it from fluttering.\nfunction model(st, p, params, dt) {\n  const side = params.side * p.grip;\n  return { load: params.stiffness * p.depth, damp: params.damping, along: params.grip * p.grip, across: side, roll: params.rolling, twist: side * params.width / 4, fork: params.fork };\n}\n"
+}

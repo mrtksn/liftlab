@@ -1,5 +1,5 @@
 'use strict';
-// The library's forms (type-library-ui.js) for motors, latches, power sources and radios, and what every form shares: a type's settings, the
+// The library's forms (type-library-ui.js) for motors, latches, wheels, power sources and radios, and what every form shares: a type's settings, the
 // models it comes in, its behaviour in code; and a board's firmware and header pins. docs/types.md says what a definition
 // has, and types.js and the devices' own files check it after each change.
 
@@ -111,6 +111,7 @@ const MOTOR_TOLD = { 'µs': 'a pulse', duty: 'a duty', rad: 'an angle', 'rad/s':
 function typeAbout(k, t) {
   const n = Object.keys((t.presets || {}).choices || {}).length;
   if (k === 'latches') return [t.mass ? gramsOf(t) : '', 'reaches ' + +(t.params.reach * 100).toPrecision(2) + ' cm', n > 1 ? n + ' models' : ''].filter(Boolean).join(' · ');
+  if (k === 'wheels') { const [d, w] = [2 * t.params.radius, t.params.width].map(x => +(x * 1000).toFixed(1)); return [w ? `${d} × ${w} mm` : d + ' mm', gramsOf(t), n > 1 ? n + ' models' : ''].filter(Boolean).join(' · '); }
   if (k === 'radios') { const { room, late } = linkAir({ kind: t.id }, 0, t); return room > 0 ? 'room for ' + (room < 1000 ? Math.round(room) + ' B/s' : +(room / 1000).toPrecision(2) + ' kB/s') + ' · ' + +(late * 1000).toPrecision(2) + ' ms late' : 'carries nothing'; }
   if (t.kind === 'converter') return `${t.params.volts} V, from ${t.params.least}–${t.params.most} V`;
   if (t.kind === 'monitor') return 'reads ' + t.measures.join(' and ') + ' · ' + { i2c: 'I²C' + (t.channels > 1 ? ', ' + t.channels + ' channels' : ''), adc: 'analog pin', none: 'no pin' }[t.bus];
@@ -179,6 +180,22 @@ function latchTypeForm(t, common) {
     el('h3', { text: 'Behaviour' }), ...tCode('tlib-model', 'Its behaviour, in rn', t.model, v => { t.model = v; },
       'p: ' + LATCH_TAKES.join(', ') + ' · params: ' + typeParamNames(t) + ' · returns: ' + Object.keys(LATCH_GIVES).filter(k => LATCH_GIVES[k]).join(', ') + ', and may: ' + Object.keys(LATCH_GIVES).filter(k => !LATCH_GIVES[k]).join(', ')),
     el('p', { class: 'hint', text: 'model(st, p, params, dt) runs every step of the physics, ' + Math.round(1 / PDT) + ' times a second. p.cmd: 1 closed, 0 open. When holds goes to 0 its load falls; while it holds nothing, grabs takes what is within reach.' })];
+}
+
+/* ───────── a wheel ───────── */
+const WHEEL_LOOKS = [['tyre', 'A tyre on its axle'], ['caster', 'A caster: a tyre in a fork that swings'], ['ball', 'A ball in its socket']];
+function wheelTypeForm(t, common) {
+  const B = t.body ||= {}, shape = v => typeSet(d => {   // (a caster needs its trail, a ball no width)
+    d.body.shape = v; if (v !== 'tyre') delete d.body.rollers; if (v !== 'caster' || d.params.trail > 0) return; const r = d.params.radius || 0.0125; d.params.trail = +(0.8 * r).toFixed(4);
+    if (!(d.fields ||= []).some(f => typeParam(f) === 'trail')) d.fields.push({ id: 'trail', label: 'Trail', path: ['trail'], min: 0, max: 0.1, step: 0.001, u: 'mm', dp: 1, k: 1000 });
+  });
+  return [...common, tText('tlib-tag', 'Tag', () => t.tag, v => { t.tag = v; }, 8), typeStarts('wheels'), tText('tlib-note', 'About it', () => t.note, v => { t.note = v; }, 160),
+    el('div', { class: 'subgrid' }, tNum('tlib-mass', 'Mass', () => t.mass, v => { t.mass = v; }, 1000, 'g'), UI.field({ label: 'Built as' }, UI.choice({ label: 'Built as', id: 'tlib-shape', value: B.shape || 'tyre', options: WHEEL_LOOKS, onChange: shape })),
+      B.shape === 'tyre' ? tNum('tlib-rollers', 'Rollers round it (0: a tyre)', () => B.rollers || 0, v => { if (v > 0) B.rollers = Math.round(v); else delete B.rollers; }) : null),
+    el('h3', { text: 'Settings' }), ...typeSettings(t), el('h3', { text: 'Models' }), ...typeModels(t, 'Model'),
+    el('h3', { text: 'Behaviour' }), ...tCode('tlib-model', 'Its behaviour, in rn', t.model, v => { t.model = v; },
+      'p: ' + WHEEL_TAKES.join(', ') + ' · params: ' + typeParamNames(t) + ' · returns: ' + Object.keys(WHEEL_GIVES).filter(k => WHEEL_GIVES[k]).join(', ') + ', and may: ' + Object.keys(WHEEL_GIVES).filter(k => !WHEEL_GIVES[k]).join(', ')),
+    el('p', { class: 'hint', text: 'model(st, p, params, dt) runs for each place it touches, ' + Math.round(1 / PDT) + ' times a second. load: what it pushes back with [N]; along and across: the most it holds before it slips, the way it rolls and along its axle, as shares of that load.' })];
 }
 
 /* ───────── a radio ───────── */

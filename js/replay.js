@@ -28,7 +28,7 @@ function applyWorld(w) {
   if(w.motions)for(const o of worldObjects.list){const saved=w.motions.find(x=>x.id===o.id);o.animation=worldMotionValidate(saved?.animation);}
   worldMotionReset();
   setWorldSeeds(w.seeds || {});
-  if (w.environment) Object.assign(envr, w.environment);
+  if (w.environment) Object.assign(envr, { grip: DEFAULT_ENVIRONMENT.grip }, w.environment);   // (one from before the ground had a grip)
   if (w.terrain && TERRAINS[w.terrain.kind] && (w.terrain.kind !== terrain.kind || w.terrain.seed !== terrain.seed)) { setTerrain(w.terrain.kind, w.terrain.seed); for (const d of fleet.drones) withDrone(d, () => { cPts = contactPoints(); }); }
   syncTerrainUi(); syncSp(); refreshEnvelope(); renderMass(); seedsUiSync(); save(); fleetSave();
 }

@@ -51,7 +51,7 @@ const mapsBusy = () => maps.busy || wedit.busy || worldSounds.uploads>0 || !maps
 function mapSig(w) {
   const env = w.environment || {}, seeds = w.seeds || {};
   return JSON.stringify([w.map.kind, w.map.seed, SEED_KEYS.map(k => seeds[k] ?? DEFAULT_SEEDS[k]), Object.keys(DEFAULT_ENVIRONMENT).map(k => env[k] ?? DEFAULT_ENVIRONMENT[k]),
-    w.objects.map(o => [o.id, o.cityKey || '', o.name, o.fileId, o.pos, o.yaw || 0, o.roll || 0, o.pitch || 0, o.scale, o.up, o.collision || 'boxes', o.detail, o.primitiveBox ? o.size : 0, o.boxRefs || 0, o.animation ? worldMotionValidate(o.animation) : 0])]);
+    w.objects.map(o => [o.id, o.cityKey || '', o.name, o.fileId, o.pos, o.yaw || 0, o.roll || 0, o.pitch || 0, o.scale, o.up, o.collision || 'boxes', o.detail, o.primitiveBox ? o.size : 0, o.ramp ? 1 : 0, o.grip ?? null, o.boxRefs || 0, o.animation ? worldMotionValidate(o.animation) : 0])]);
 }
 // Something of the open map would be lost if another took its place
 function mapChanged() { const m = mapCurrent(); return m ? !!m.world && mapSig(m.world) !== mapSig(mapSnapshot()) : worldObjects.list.length > 0; }
@@ -227,10 +227,10 @@ function mapDecode(doc, keep) {
   if (!w || !Object.hasOwn(TERRAINS, w.map?.kind) || !seed(w.map.seed)) bad('map layout or seed');
   if (!w.seeds || !SEED_KEYS.every(k => seed(w.seeds[k]))) bad('random seeds');
   // Slider endpoints are hints: typed wind, heading, spread and temperature can exceed them.
-  const ranges = { wind: [0, Infinity], windDir: [-Infinity, Infinity], turb: [0, 1], spread: [0, Infinity], texture: [0, 1], light: [0, 1], ambient: [-Infinity, Infinity], pressure: [20000, 120000], rotorSamples: [1, 5] }, environment = {};
+  const ranges = { wind: [0, Infinity], windDir: [-Infinity, Infinity], turb: [0, 1], spread: [0, Infinity], texture: [0, 1], light: [0, 1], ambient: [-Infinity, Infinity], pressure: [20000, 120000], grip: [0, Infinity], rotorSamples: [1, 5] }, environment = {};
   for (const k of Object.keys(DEFAULT_ENVIRONMENT)) {
     if (k === 'fields') { try { environment.fields = worldFieldsDecode(w.environment?.fields ?? DEFAULT_ENVIRONMENT.fields); } catch (e) { bad('environment: ' + e.message); } continue; }
-    const v = w.environment?.[k];
+    const v = w.environment?.[k] ?? (k === 'grip' ? DEFAULT_ENVIRONMENT.grip : undefined);   // (a map from before the ground had one)
     if (k === 'sensorEffects' ? typeof v !== 'boolean' : !Number.isFinite(v) || v < ranges[k][0] || v > ranges[k][1]) bad('environment: ' + k);
     if (k === 'rotorSamples' && ![1, 5].includes(v)) bad('rotor sampling');
     environment[k] = v;
@@ -245,7 +245,8 @@ function mapDecode(doc, keep) {
     for (let i = 0; i < o.boxes.length; i += 6) for (let k = 0; k < 3; k++) if (o.boxes[i + k] > o.boxes[i + k + 3]) bad('solid shape bounds');
     checkBoxRefs(o);
     if(![o.roll??0,o.pitch??0].every(v=>Number.isFinite(v)&&Math.abs(v)<=360))bad('object rotation');
-    return {primitiveBox:o.primitiveBox===true,cityKey:typeof o.cityKey==="string"?o.cityKey:undefined,roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), id: o.id, fileId: o.fileId, name: String(o.name || 'Object').slice(0, 60), pos: o.pos.slice(), size: o.size.slice(), yaw: o.yaw, scale: o.scale, h: o.h, up: o.up, units: Object.hasOwn(WORLD_OBJ_UNITS, o.units) ? o.units : 'custom', detail: o.detail, collision:o.collision || "boxes", ...(o.collision === "mesh" ? {triangles:o.triangles.slice()} : {}), boxes: o.boxes.slice(), ...(o.animation?{animation:worldMotionValidate(o.animation)}:{}) };
+    if (o.grip != null && gripKept(o.grip) === undefined) bad('object grip');
+    return {primitiveBox:o.primitiveBox===true,...(o.ramp===true?{ramp:true}:{}),cityKey:typeof o.cityKey==="string"?o.cityKey:undefined,roll:o.roll||0,pitch:o.pitch||0,boxRefs:o.boxRefs?.map(r=>r.slice()), id: o.id, fileId: o.fileId, name: String(o.name || 'Object').slice(0, 60), pos: o.pos.slice(), size: o.size.slice(), yaw: o.yaw, scale: o.scale, h: o.h, up: o.up, units: Object.hasOwn(WORLD_OBJ_UNITS, o.units) ? o.units : 'custom', detail: o.detail, collision:o.collision || "boxes", ...(o.grip == null ? {} : { grip: o.grip }), ...(o.collision === "mesh" ? {triangles:o.triangles.slice()} : {}), boxes: o.boxes.slice(), ...(o.animation?{animation:worldMotionValidate(o.animation)}:{}) };
   });
   if (!Array.isArray(doc.files) || doc.files.length > objects.length) bad('model files');
   const fileIds = new Set(); let bytes = 0;

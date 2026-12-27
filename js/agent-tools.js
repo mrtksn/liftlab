@@ -3,15 +3,15 @@
 // code, the same calls the buttons and fields make. Airframe and computer changes go into the undo history; a formula
 // change can be undone from its line in the chat. Nothing here reaches outside the simulator.
 
-const PART_TYPES = ['motor', 'tilt', 'joint', 'link', 'mass', 'hang', 'wing', 'latch', 'imu', 'mag', 'baro', 'fix', 'flow', 'tof'];
-const ENV_RANGE = { wind: [0, 15], windDir: [-180, 180], turb: [0, 1], spread: [0, 3], texture: [0, 1], light: [0, 1], ambient: [-10, 45] };
+const PART_TYPES = ['motor', 'tilt', 'joint', 'link', 'mass', 'hang', 'wing', 'latch', 'drive', 'wheel', 'caster', 'imu', 'mag', 'baro', 'fix', 'flow', 'tof'];
+const ENV_RANGE = { wind: [0, 15], windDir: [-180, 180], turb: [0, 1], spread: [0, 3], texture: [0, 1], grip: [0, 1.5], light: [0, 1], ambient: [-10, 45] };
 const num = (x, d) => (typeof x === 'number' && isFinite(x) ? x : d);
 const obj = (props, req = []) => ({ type: 'object', properties: props, required: req, additionalProperties: false });
 const kindOf = c => c.type === 'sensor' ? c.kind : c.type === 'mass' && isWing(c) ? 'wing' : c.type;
 const partBrief = c => ({ id: c.id, type: kindOf(c), name: c.name, on: parentOf(c) ? parentOf(c).id : 'frame', pos: c.pos.map(v => Math.round(v * 1000) / 1000), mass: c.mass,
   ...(c.type === 'motor' ? { max_thrust_N: c.tmax, spin: c.spin > 0 ? 'CCW' : 'CW', pusher: !!c.push, tilt: c.tilt || 0, az: c.az || 0, prop_m: propR(c) * 2 } : {}),
   ...(c.type === 'joint' ? { mode: c.mode, motor: c.mtype, ...(motorTurns(c) === 'range' ? { range: jointSpan(c) } : { turns: 'on and on' }), hinge_az: c.hingeAz, hinge_el: c.hingeEl } : {}),
-  ...(c.type === 'mass' ? { shape: c.shape, size: c.size, aero: c.aero, battery: c.battery || undefined, camera: cameraSpec(c) || undefined } : {}), ...(c.type === 'sensor' ? { kind: c.kind } : {}) });
+  ...(c.type === 'mass' ? { shape: c.shape, size: c.size, aero: c.aero, battery: c.battery || undefined, camera: cameraSpec(c) || undefined } : {}), ...(c.type === 'wheel' ? { wheel: wheelTypeId(c), radius: wheelSetting(c, 'radius'), turned_by: wheelDrive(c)?.id ?? 'nothing: it turns freely' } : {}), ...(c.type === 'sensor' ? { kind: c.kind } : {}) });
 // A part's motor, as set_motor gives it: what it is, and what it can be set to
 function agentMotor(c) {
   const T = motorTypeOf(c), joint = c.type === 'joint', x = motorCommand(c, T), L = Array.isArray(T.command) ? T.command : [T.command], chip = motorChip(c, T), F = (T.fields || []).filter(f => !(chip && chip.only && (f.check ? f.id : f.path[0]) in chip.only)), at = v => +(+v).toPrecision(5);
@@ -76,8 +76,8 @@ const AGENT_TOOLS = {
     params: obj({}),
     run: () => ({ frame_mass: cfg.frame.mass, frame_shape: frameShapeOf(), battery: battCfg(), parts: cfg.comps.map(partBrief),
       layouts: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, p.label])) }) },
-  get_part: { desc: 'Every field of one part (by id or name). A joint\'s motor, with all it can be set to: set_motor.', params: obj({ id: { type: ['integer', 'string'] } }, ['id']), run: a => { const c = partOf(a.id); return c.type === 'latch' ? { ...latchTypeOf(c).params, ltype: latchTypeId(c), ...(latchTypeOf(c).presets ? { model: typePresetOf(latchTypeOf(c), k => latchSetting(c, k)) } : {}), ...c } : c; } },
-  set_part: { desc: 'Change fields of a part (any field get_part shows except id, type, parent; same kind of value). `pos` is [x,y,z] in body axes. Moving or turning a joint or rod carries what is on it. A motor\'s settings: set_motor. A latch\'s kind: ltype (hook, magnet, or one of the user\'s own), its model if its kind has some, and its kind\'s settings. A rigid mass can carry a camera: camera {fov (horizontal °, 20–170), w, h (px), fps, tilt (° up, −90 straight down), pan (° left)}, looking along the part\'s +X; the view shows its picture (Settings → Onboard camera). Missing camera fields take their defaults; camera null removes it.',
+  get_part: { desc: 'Every field of one part (by id or name). A joint\'s motor, with all it can be set to: set_motor.', params: obj({ id: { type: ['integer', 'string'] } }, ['id']), run: a => { const c = partOf(a.id), K = TYPED[c.type], T = K && K.of(c); return K ? { ...T.params, [K.key]: T.id, ...(T.presets ? { model: typePresetOf(T, k => K.get(c, k, T)) } : {}), ...c } : c; } },
+  set_part: { desc: 'Change fields of a part (any field get_part shows except id, type, parent; same kind of value). `pos` is [x,y,z] in body axes. Moving or turning a joint or rod carries what is on it. A motor\'s settings: set_motor. A latch\'s kind: ltype (hook, magnet, or one of the user\'s own), a wheel\'s: wtype (tyre, caster, ball, omni, mecanum, or one of the user\'s own), its model if its kind has some, and its kind\'s settings; hingeAz and hingeEl [°] point a free wheel\'s axle (90, 0: it rolls ahead). A rigid mass can carry a camera: camera {fov (horizontal °, 20–170), w, h (px), fps, tilt (° up, −90 straight down), pan (° left)}, looking along the part\'s +X; the view shows its picture (Settings → Onboard camera). Missing camera fields take their defaults; camera null removes it.',
     params: obj({ id: { type: ['integer', 'string'] }, fields: { type: 'object' } }, ['id', 'fields']),
     run: a => {
       const c = partOf(a.id), F = a.fields || {}, bad = [];
@@ -89,10 +89,12 @@ const AGENT_TOOLS = {
           if (!v || typeof v !== 'object' || Array.isArray(v) || Object.entries(v).some(([f, x]) => !(f in CAMERA_DEFAULTS) || (f === 'lens' ? !CAMERA_LENSES[x] : typeof x !== 'number' || !isFinite(x)))) { bad.push('camera: an object of numbers: fov, w, h, fps, tilt, pan (or null to remove)'); continue; }
           c.camera = { ...CAMERA_DEFAULTS, ...(c.camera || {}), ...v }; c.camera = cameraSpec(c); continue;
         }
-        if (c.type === 'latch' && k === 'ltype') { if (TYPES.latches[v]) latchSwap(c, v); else bad.push('ltype: one of ' + Object.keys(TYPES.latches).join(', ')); continue; }
-        if (c.type === 'latch' && k === 'model') { const L = Object.keys((latchTypeOf(c).presets || {}).choices || {}); if (L.includes(v)) motorPreset(c, v, latchTypeOf(c)); else bad.push('model: ' + (L.length ? 'one of ' + L.join(', ') : 'none for this kind')); continue; }
-        const own = c.type === 'latch' ? latchTypeOf(c).params[k] : undefined; if (!(k in c) && own === undefined) { bad.push(`${k}: no such field`); continue; }
-        const o = c[k] ?? own;
+        const K = TYPED[c.type], T = K && K.of(c);   // (a latch or a wheel: its kind, its model, its kind's settings)
+        if (K && k === K.key) { if (TYPES[K.table][v]) K.swap(c, v); else bad.push(`${k}: one of ` + Object.keys(TYPES[K.table]).join(', ')); continue; }
+        if (K && k === 'model') { const L = Object.keys((T.presets || {}).choices || {}); if (L.includes(v)) motorPreset(c, v, T); else bad.push('model: ' + (L.length ? 'one of ' + L.join(', ') : 'none for this kind')); continue; }
+        const own = K ? T.params[k] : undefined; if (!(k in c) && own === undefined) { bad.push(`${k}: no such field`); continue; }
+        const o = c[k] ?? own ?? 0, f = K && (T.fields || []).find(f => typeParam(f) === k), lo = f && (f.hmin ?? f.min), hi = f && (f.hmax ?? f.max);
+        if (typeof v === 'number' && (v < lo || v > hi)) { bad.push(`${k}: ${lo} to ${hi}`); continue; }
         if (Array.isArray(o) ? !(Array.isArray(v) && v.length === o.length && v.every(x => typeof x === typeof o[0] && (typeof x !== 'number' || isFinite(x)))) : typeof v !== typeof o || (typeof v === 'number' && !isFinite(v))) { bad.push(`${k}: expected ${Array.isArray(o) ? 'an array of ' + o.length : typeof o}`); continue; }
         c[k] = Array.isArray(v) ? v.slice() : v;
       }
@@ -120,7 +122,7 @@ const AGENT_TOOLS = {
       undoKey = null; if (Object.keys(a).length > 1) { doReset(); structural(); renderComputers(true); }
       return { ...agentMotor(c), ...(bad.length ? { not_set: bad } : {}) };
     } },
-  add_part: { desc: 'Add a part: on the frame (default), on a joint/rod/latch (`on`: its id), or, for joint, link or latch, `between` a part (its id) and what it hangs on, which keeps that part in place. Then `fields` as set_part. Types: motor, tilt (a motor on a joint), joint (it turns what it carries: a servo, or any motor set_motor gives it), link (rod), mass, hang (mass on a cable), wing, latch, imu, mag, baro, fix (position fix), flow.',
+  add_part: { desc: 'Add a part: on the frame (default), on a joint/rod/latch (`on`: its id), or, for joint, link or latch, `between` a part (its id) and what it hangs on, which keeps that part in place. Then `fields` as set_part. Types: motor, tilt (a motor on a joint), joint (it turns what it carries: a servo, or any motor set_motor gives it), link (rod), mass, hang (mass on a cable), wing, latch, drive (a wheel on a gear motor; on a joint that turns on and on, the wheel alone), wheel (it turns freely), caster, imu, mag, baro, fix (position fix), flow.',
     params: obj({ type: { type: 'string', enum: PART_TYPES }, on: { type: ['integer', 'string'] }, between: { type: ['integer', 'string'] }, fields: { type: 'object' } }, ['type']),
     run: a => {
       let place = null;
@@ -207,8 +209,8 @@ const AGENT_TOOLS = {
       const why = latchSet(a.latch, a.action === 'open' ? 0 : 1); if (why) throw new Error(why);
       return { done: a.action, latch: l.name };
     } },
-  environment: { desc: 'The map and its environment: wind [m/s], windDir (where it blows toward, deg), turb (turbulence 0…1), spread (motor and prop differences, × typical), texture (ground, for optical flow 0…1), light 0…1, ambient [°C]; terrain: open, parkour or city (changing it restarts the flight).',
-    params: obj({ wind: { type: 'number' }, windDir: { type: 'number' }, turb: { type: 'number' }, spread: { type: 'number' }, texture: { type: 'number' }, light: { type: 'number' }, ambient: { type: 'number' }, terrain: { type: 'string', enum: ['open', 'parkour', 'city'] } }),
+  environment: { desc: 'The map and its environment: wind [m/s], windDir (where it blows toward, deg), turb (turbulence 0…1), spread (motor and prop differences, × typical), texture (ground, for optical flow 0…1), grip (of the ground, for wheels and whatever stands on it: 1 a dry floor, 0.1 ice), light 0…1, ambient [°C]; terrain: open, parkour or city (changing it restarts the flight).',
+    params: obj({ wind: { type: 'number' }, windDir: { type: 'number' }, turb: { type: 'number' }, spread: { type: 'number' }, texture: { type: 'number' }, grip: { type: 'number' }, light: { type: 'number' }, ambient: { type: 'number' }, terrain: { type: 'string', enum: ['open', 'parkour', 'city'] } }),
     run: a => {
       for (const [k, [lo, hi]] of Object.entries(ENV_RANGE)) if (a[k] != null) envr[k] = clamp(num(a[k], envr[k]), lo, hi);
       if (a.terrain && a.terrain !== terrain.kind) applyTerrain(a.terrain, terrain.seed);

@@ -62,12 +62,28 @@ function payloadDrag(v, wind, density) {
   return scl(sub(wind, v), 0.04 * (density || 1.225) / 1.225);  // [N per m/s of airspeed]
 }
 
-function groundContact(depth, v) {
-  // depth: how far the contact point is inside the surface [m]; v: its velocity in the surface's axes (z out of it)
-  const k = 3000, c = 60, mu = 8;                        // stiffness, damping, sliding friction
-  const normal = Math.max(0, k * depth - c * v[2]), slip = Math.hypot(v[0], v[1]);
-  const drag = Math.min(mu, 0.6 * normal / Math.max(1e-9, slip));
-  return [-drag * v[0], -drag * v[1], normal];
+function groundContact(depth, out, s) {
+  // How hard a surface pushes on a point `depth` inside it [m] that moves out of it at `out` [m/s]: a stiff, damped
+  // spring that only pushes. s: its stiffness [N/m] and damping [N·s/m]
+  return Math.max(0, s.stiffness * depth - s.damping * out);
+}
+
+function gripForce(held, v, most, m, dt, rollers = Infinity) {
+  // Friction where two things touch, along two directions of the surface: it holds them where they are, up to `most`
+  // [N]; past that they slip, and it drags against the sliding. held: the force it holds with now, its memory [N];
+  // v: how fast they slide on each other [m/s]; m: the least mass that gives way there [kg]. A stiff, damped spring to
+  // where it last held, as stiff as this step allows for that mass. A tyre holds more one way than the other: the
+  // two are then the halves of an ellipse. rollers: a wheel that has them holds no more than this across them [N], as
+  // they turn there instead of slipping, and as much as ever along them.
+  const f = [0, 0], inside = a => {
+    if (Math.abs(a[1]) > rollers) a[1] = Math.sign(a[1]) * rollers;
+    const x = Math.hypot(a[0] / most[0], a[1] / most[1]); if (x > 1) { a[0] /= x; a[1] /= x; }
+  };
+  if (!(most[0] > 0 && most[1] > 0)) { held[0] = held[1] = 0; return f; }
+  for (let i = 0; i < 2; i++) held[i] -= 0.1 * m[i] / dt * v[i];
+  inside(held);
+  for (let i = 0; i < 2; i++) f[i] = held[i] - 0.44 * m[i] / dt * v[i];
+  inside(f); return f;
 }
 
 // ─── Airflow. The simulator uses these to decide what really happens; the controller never sees them.

@@ -11,7 +11,7 @@ own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs eve
 | `maps/*.liftlab-map.json` | Built-in maps that come as files, as the Map editor's Export… makes them ([docs/maps.md](../docs/maps.md)). The list's `about` is what the Map tab shows |
 | `layouts/*.json` | Drones to start from. `comps` is the list of parts as a design file has it; `esc` names an ESC type in `hardware.json`; `wiring` gives a part's chip, by the part's `id` |
 | `hardware.json` | ESC types: signal rate [Hz], pulses [µs], cells |
-| `types/index.json`, `types/{boards,sensors,motors,latches,power,radios}/*.json` | The devices: what each is, its settings, pins and drivers, and its behaviour, in code ([docs/types.md](../docs/types.md)). Your own are made in Computers → Library… |
+| `types/index.json`, `types/{boards,sensors,motors,latches,wheels,power,radios}/*.json` | The devices: what each is, its settings, pins and drivers, and its behaviour, in code ([docs/types.md](../docs/types.md)). Your own are made in Computers → Library… |
 | `settings.json` | See below |
 | `view-buttons.json` | The buttons on the 3D view: the presets (each has a Full and a Phone arrangement), what LiftLab adds to a program's sticks and its Arm, Take off..., the keys, the colours to pick from. See [docs/view-buttons.md](../docs/view-buttons.md) |
 | `jobs.json` | The jobs a drone's computers do: what each is, how quickly it must react, what it needs, what it sends to which other job, what runs it for real (`start`: the program of `programs` that is started for it) and what only the simulator does; the setups LiftLab comes with (each person can change, remove and add their own); the ready jobs of the library, with their code, and the pictures a job may have ([docs/jobs.md](../docs/jobs.md)). See [docs/who-does-what.md](../docs/who-does-what.md) |
@@ -22,6 +22,7 @@ own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs eve
 
 - `speeds`: the fastest at each speed: `h` sideways and `v` up [m/s], `yaw` turning [deg/s], `stick` how far a key moves a program's stick (0 to 1). Each design can have its own (the ⚙ beside Gentle, Normal, Sport).
 - `overView`: a card over the 3D view [px]: `margin` from the view's edges, `gap` between two, `snap` how near it jumps to them, `share` of the view's width a picture takes at first, within `width`; `read` the least width of the others at first; `least` how small one gets, `step` an arrow key's, `off` how far off the view it goes back to its tab
+- `contact`: what touching does: `stiffness` [N/m] and `damping` [N·s/m] of a point of a robot, `grip` what a part holds before it slips, as a share of what presses on it (a part or a wheel may have its own); `loose` the same two for things that came off, for each kg they weigh; `between` the grip of two robots on each other
 - `throttleKeyRate`: how fast the keys move a program's throttle [of its range a second]
 - `cardButtons`: the drone card's buttons
 - `motorTest`: the throttle it starts at, its step, and the range in Calibration

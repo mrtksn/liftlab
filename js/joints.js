@@ -77,10 +77,12 @@ function carriedDir(j) {
   if (nrm(s) < 1e-3) { const M = mountFrame(j); s = [M[2], M[5], M[8]]; }
   return unit(s);
 }
-// Where it points at 0°, square to its hinge: towards what it carries
+// Where it points at 0°, square to its hinge: towards what it carries; for what sits on the hinge itself, a wheel, ahead (so the
+// cases on both sides of a robot lie alike, behind their shafts)
 function jointRest(j) {
   const a = jointAxis(j), d = carriedDir(j), r = sub(d, scl(a, dot(d, a)));
-  return unit(nrm(r) < 0.05 ? crs(a, Math.abs(a[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1]) : r);
+  if (nrm(r) > 0.05) return unit(r);
+  const x = unit(crs(a, Math.abs(a[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1])); return x[0] < -1e-6 && motorTurns(j) === 'free' ? scl(x, -1) : x;
 }
 // The case of its motor, in the body's axes with every joint at 0°: the shaft on the hinge, the case behind that and away from
 // what it carries. { size [m]: along, across, along its shaft; at: its middle from the pivot in those axes, R (their columns);
@@ -189,13 +191,13 @@ function rotateSubtree(a, R, pivot) {
     c.pos = c.parentPoint || c.selfPoint ? p : p.map(v => +v.toFixed(4));
     if (c.type === 'motor') { const d = m3v(R, mountDir(c)); c.tilt = +(Math.acos(clamp(d[2], -1, 1)) * R2D).toFixed(1); if (c.tilt > 0.05) c.az = +(Math.atan2(d[1], d[0]) * R2D).toFixed(1); }
     else if (c.type === 'sensor') c.mount = eulerFromR(m3m(R, eulerR(...c.mount))).map(x => +x.toFixed(1));
-    else if (c.type === 'joint') setDirAzEl(c, m3v(R, jointAxis(c)), 'hingeAz', 'hingeEl');
+    else if (c.type === 'joint' || c.type === 'wheel') setDirAzEl(c, m3v(R, jointAxis(c)), 'hingeAz', 'hingeEl');
     else if (c.type === 'link') setRodFrame(c, m3m(R, rodFrameOf(c)));
     else if (c.type === 'mass') setMassRot(c, m3m(R, massRot(c)));
   }
 }
 // Turn a part by R about its own pivot, carrying everything attached to it (what it's on stays put).
-// Motors and sensors turn in place; a servo's hinge turns and its load swings round the pivot; a rod
+// Motors, sensors and wheels turn in place; a servo's hinge turns and its load swings round the pivot; a rod
 // turns about its base (edited() then swings its load, from the rod's old and new frames).
 function turnPart(c, R) {
   if (c.type === 'joint') { setDirAzEl(c, m3v(R, jointAxis(c)), 'hingeAz', 'hingeEl'); rotateSubtree(c, R, c.pos); }
@@ -203,6 +205,13 @@ function turnPart(c, R) {
   else if (c.type === 'motor') { const d = m3v(R, mountDir(c)); c.tilt = +(Math.acos(clamp(d[2], -1, 1)) * R2D).toFixed(1); if (c.tilt > 0.05) c.az = +(Math.atan2(d[1], d[0]) * R2D).toFixed(1); }
   else if (c.type === 'sensor') c.mount = eulerFromR(m3m(R, eulerR(...c.mount))).map(x => +x.toFixed(1));
   else if (c.type === 'mass') partOrientMass(c, m3m(R, massRot(c)));
+  else if (c.type === 'wheel') setDirAzEl(c, m3v(R, jointAxis(c)), 'hingeAz', 'hingeEl');
+}
+// Point the shaft of a joint that turns on and on another way: what is on it, a wheel, goes along.
+function pointShaft(j, d) {
+  const a = jointAxis(j), b = unit(d), c = dot(a, b), x = crs(a, b), s = nrm(x); if (s < 1e-6 && c > 0) return;
+  const u = s > 1e-6 ? scl(x, 1 / s) : unit(crs(a, Math.abs(a[2]) < 0.9 ? [a[1], -a[0], 0] : [1, 0, 0])), t = Math.atan2(s, c) / 2;   // (right about: round the upright, or the side of one that stands up)
+  turnPart(j, qmat([Math.cos(t), ...scl(u, Math.sin(t))]));
 }
 // What a part and everything on it look like now, to put back (a drag applies its whole turn from the start).
 const POSE_KEYS = ['pos', 'tilt', 'az', 'el', 'roll', 'hingeAz', 'hingeEl', 'mount', 'rotation'];
@@ -215,13 +224,13 @@ function setDirAzEl(c, d, kAz, kEl) {
 // Where attaching part c puts it: a's mounting point (or the frame's), its own mounting point held there; null where it stays as it is.
 function mountPlace(c, a, point = null, self = c.selfPoint || null) {
   const to = point || self ? partPointRest(a || cfg.frame, point) : !a || a.type === 'latch' ? null : a.type === 'link' ? linkTip(a)
-    : c.type === 'motor' || c.type === 'link' ? a.pos : add(a.pos, [0, 0, -0.04]);
+    : c.type === 'motor' || c.type === 'link' ? a.pos : c.type === 'wheel' && motorTurns(a) === 'free' ? add(a.pos, scl(jointAxis(a), wheelShape(c).W / 2)) : add(a.pos, [0, 0, -0.04]);
   const own = to && self && partPoints(c).find(p => p.id === self);
   return own ? sub(to, m3v(partRot(c), own.pos)) : to;
 }
 // Attach a part to a holder (or to the frame with null). On a rod a part goes to the rod's far end; on a
-// servo it goes onto the servo's output: a motor or rod right on the pivot (a tilt-rotor, an arm), anything
-// else just below it; on a latch it stays where it is (a latch holds what is hung on it, wherever that is). A servo
+// servo it goes onto the servo's output: a motor or rod right on the pivot (a tilt-rotor, an arm), a wheel beside its
+// motor on a joint that turns without end, anything else just below it; on a latch it stays where it is (a latch holds what is hung on it, wherever that is). A servo
 // given its first motor is there to steer it, so it's handed to the program, and stands straight when that stops.
 function attachTo(c, a, point = null, self = c.selfPoint || null) {
   if (a && !canAttach(c, a)) return false;
@@ -230,6 +239,7 @@ function attachTo(c, a, point = null, self = c.selfPoint || null) {
   c.parentPoint = point; c.selfPoint = self;
   const to = mountPlace(c, a, point, self);
   if (to) { const d = sub(to, c.pos); c.pos = point || self ? to : to.map(v => +v.toFixed(4)); shiftSubtree(c, d); }
+  if (c.type === 'wheel' && wheelDrive(c)) setDirAzEl(c, wheelAxle(c), 'hingeAz', 'hingeEl');   // (its axle is that motor's shaft, and stays so when it comes off)
   if (firstMotor) { a.stop = 'zero'; if (a.mode === 'manual') a.mode = 'auto'; }
 }
 
