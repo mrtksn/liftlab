@@ -207,6 +207,23 @@ function rod(a, b, r, mat) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat); m.position.copy(va).add(vb).multiplyScalar(0.5);
   m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize()); return m;
 }
+// What it's made of colours it (materials.js), where the design says; or: LiftLab's own look
+const madeMats = new Map();
+function madeMat(x, or) {
+  const color = materialOf(x)?.color; if (!color) return or;
+  if (!madeMats.has(color)) madeMats.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1 })); return madeMats.get(color);
+}
+// How an arm or a rod is made, where the design says (structure.js): null, as LiftLab draws one
+const armMade = c => (cfg.frame.arms || cfg.frame.material) && !parentOf(c) && ['motor', 'joint', 'link'].includes(c.type) ? armsSpec() : null;
+const rodMade = c => c.section || c.material ? rodSection(c) : null;
+// An arm or a rod from a to b: as it is made, a bar's height stood towards `up`, else a round one, r thick
+function beamVisual(a, b, made, r, mat, up = [0, 0, 1]) {
+  if (!made || made.shape !== 'bar') return rod(a, b, made ? made.d / 2 : r, madeMat(made, mat));
+  const L = nrm(sub(b, a)); if (L < 1e-4) return null;
+  const x = scl(sub(b, a), 1 / L); let z = sub(up, scl(x, dot(up, x))); z = nrm(z) > 1e-3 ? unit(z) : unit(crs(x, Math.abs(x[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0])); const y = crs(z, x);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(L, made.w, made.h), madeMat(made, mat)); m.position.set(...scl(add(a, b), 0.5)); m.setRotationFromMatrix(m4of([x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]])); return m;
+}
+const rodUp = c => { const F = rodFrameOf(c); return [F[2], F[5], F[8]]; };
 function disposeGroup(g) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); while (g.children.length) g.remove(g.children[0]); }
 
 // What a servo can sweep, drawn while editing: a fan in its plane of motion out to the farthest part it
@@ -279,7 +296,8 @@ function rebuildDrone() {
   droneShown = cargo.rev + ':' + (typeof editMode !== 'undefined' && editMode);
   const comps = viewComps();
   disposeGroup(drone); parts = new Map(); pickGroups = new Map(); jointGroups = new Map(); rangeVis = new Map();
-  { const d = frameDims(), fm = new THREE.Mesh(frameWing() ? airfoilGeo(d[0], d[1], d[2]) : new THREE.BoxGeometry(...d), mats.frame); fm.setRotationFromMatrix(m4of(frameRot())); fm.userData.frame = true; drone.add(fm); }   // the hub, or the body as a wing
+  const frameMat = madeMat(cfg.frame, mats.frame);
+  { const d = frameDims(), fm = new THREE.Mesh(frameWing() ? airfoilGeo(d[0], d[1], d[2]) : new THREE.BoxGeometry(...d), frameMat); fm.setRotationFromMatrix(m4of(frameRot())); fm.userData.frame = true; drone.add(fm); }   // the hub, or the body as a wing
   {   // the front: a red arrow on the hub (red as the X axis), pointing forward
     const d = frameDims(), hx = d[0] / 2, top = (frameWing() ? d[2] * 0.6 : d[2] / 2) + 0.002, L = Math.max(0.05, hx * 0.9), w = Math.min(0.03, Math.max(0.016, d[1] * 0.18));
     const sh = new THREE.Shape(); sh.moveTo(hx + 0.03, 0); sh.lineTo(hx + 0.03 - L, w); sh.lineTo(hx + 0.03 - L * 0.62, 0); sh.lineTo(hx + 0.03 - L, -w); sh.closePath();
@@ -293,7 +311,7 @@ function rebuildDrone() {
   const rel = c => { const h = holder(c); return { g: h.g, p: sub(c.pos, h.o), from: sub(partMountOrigin(c), h.o) }; };
   for (const j of js) {
     const { g, p, from } = rel(j);
-    const r = rod(from, p, 0.007, mats.frame); if (r) { r.userData.compId = j.id; g.add(r); }   // clicking the arm a part hangs on picks the part
+    const r = beamVisual(from, p, armMade(j), 0.007, frameMat); if (r) { r.userData.compId = j.id; g.add(r); }   // clicking the arm a part hangs on picks the part
     // Its motor's case, fixed to what it's mounted on. The horn on its shaft points at the load and turns with it.
     const K = jointCaseNow(j), body = jointCaseVisual(K); body.position.set(...p);
     body.userData.compId = j.id; pickGroups.set(j.id, body); g.add(body);
@@ -305,11 +323,11 @@ function rebuildDrone() {
   for (const c of comps) {
     if (c.type === 'joint') continue;
     const { g, p, from } = rel(c);
-    const wheel = c.type === 'wheel', r = rod(from, wheel ? add(p, wheelHeld(c)) : p, wheel && wheelDrive(c) ? 0.003 : 0.007, mats.frame); if (r) { r.userData.compId = c.id; g.add(r); }   // clicking the arm a part hangs on picks the part (a driven wheel's is its axle)
+    const wheel = c.type === 'wheel', r = wheel ? rod(from, add(p, wheelHeld(c)), wheelDrive(c) ? 0.003 : 0.007, frameMat) : beamVisual(from, p, armMade(c), 0.007, frameMat); if (r) { r.userData.compId = c.id; g.add(r); }   // clicking the arm a part hangs on picks the part (a driven wheel's is its axle)
     if (c.type === 'link') {   // the rod itself, base to tip, with a knob at the tip where things attach
       const lg = new THREE.Group(); lg.userData.compId = c.id; pickGroups.set(c.id, lg); g.add(lg);
       const tip = add(p, scl(linkDir(c), c.length));
-      const bar = rod(p, tip, 0.006, mats.link || mats.servo); if (bar) lg.add(bar);
+      const bar = beamVisual(p, tip, rodMade(c), 0.006, mats.link || mats.servo, rodUp(c)); if (bar) lg.add(bar);
       const knob = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 8), mats.ink); knob.position.set(...tip); lg.add(knob);
       continue;
     }
@@ -335,7 +353,7 @@ function rebuildDrone() {
       if (c.shape === 'sphere') geo = new THREE.SphereGeometry(c.radius, 20, 14);
       else if (c.shape === 'cylinder') geo = new THREE.CylinderGeometry(c.radius, c.radius, c.length, 20).rotateX(Math.PI / 2);
       else geo = isWing(c) ? airfoilGeo(...c.size) : new THREE.BoxGeometry(...c.size);
-      const m = new THREE.Mesh(geo, c.cargo ? mats.cargo : isWing(c) ? mats.wing : c.known ? mats.mass : mats.massUnknown); m.position.set(...p); m.userData.compId = c.id; pickGroups.set(c.id, m); g.add(m);
+      const m = new THREE.Mesh(geo, c.cargo ? mats.cargo : !c.known ? isWing(c) ? mats.wing : mats.massUnknown : madeMat(c, isWing(c) ? mats.wing : mats.mass)); m.position.set(...p); m.userData.compId = c.id; pickGroups.set(c.id, m); g.add(m);
       m.setRotationFromMatrix(m4of(massRot(c)));
     } else if (c.type === 'latch') {
       const { group, ...moves } = latchVisual(c); group.position.set(...p); group.userData.compId = c.id; pickGroups.set(c.id, group); g.add(group); parts.set(c.id, moves);
@@ -453,13 +471,13 @@ function looseGroup(L) {   // its parts, drawn at rest in the body's own axes (o
     if (c.type === 'mass') {
       if (c.model) { at(partModelVisual(c), c.pos); continue; }
       const geo = c.shape === 'sphere' ? new THREE.SphereGeometry(c.radius, 20, 14) : c.shape === 'cylinder' ? new THREE.CylinderGeometry(c.radius, c.radius, c.length, 20).rotateX(Math.PI / 2) : isWing(c) ? airfoilGeo(...c.size) : new THREE.BoxGeometry(...c.size);
-      const mm = new THREE.Mesh(geo, c.origin == null ? mats.cargo : isWing(c) ? mats.wing : mats.mass); mm.setRotationFromMatrix(m4of(massRot(c))); at(mm, c.pos);
+      const mm = new THREE.Mesh(geo, c.origin == null ? mats.cargo : madeMat(c, isWing(c) ? mats.wing : mats.mass)); mm.setRotationFromMatrix(m4of(massRot(c))); at(mm, c.pos);
     } else if (c.type === 'motor') {
       const mg = new THREE.Group(); mg.quaternion.setFromUnitVectors(Z, new THREE.Vector3(...mountDir(c)));
       mg.add(new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.03, 14).rotateX(Math.PI / 2), mats.motor));
       const disc = new THREE.Mesh(new THREE.CircleGeometry(propR(c), 32), mats.prop); disc.position.z = 0.02; mg.add(disc);
       at(mg, c.pos);
-    } else if (c.type === 'link') { const r = rod(c.pos, linkTip(c), 0.006, mats.servo); if (r) g.add(r); }
+    } else if (c.type === 'link') { const r = beamVisual(c.pos, linkTip(c), rodMade(c), 0.006, mats.servo, rodUp(c)); if (r) g.add(r); }
     else if (c.type === 'joint') at(jointCaseVisual(jointCaseNow(c)), c.pos);
     else if (c.type === 'latch') at(latchVisual(c).group, c.pos);
     else if (c.type === 'wheel') at(wheelVisual(c).group, c.pos);

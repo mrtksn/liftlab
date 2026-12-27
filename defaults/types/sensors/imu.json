@@ -35,7 +35,8 @@
   "accRange": 16,
   "scaleErr": 0.005,
   "misalign": 0.2,
-  "vib": 1
+  "vib": 1,
+  "lowpass": 92
  },
  "fields": [
   {
@@ -205,6 +206,22 @@
    "step": 0.1,
    "u": "×",
    "dp": 1
+  },
+  {
+   "id": "lowpass",
+   "label": "Its chip's own low-pass (0: none)",
+   "path": [
+    "lowpass"
+   ],
+   "min": 0,
+   "max": 500,
+   "step": 1,
+   "u": "Hz",
+   "dp": 0,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 3900,
+   "extra": "structure"
   }
  ],
  "probes": [
@@ -212,6 +229,7 @@
   "vibration"
  ],
  "model": "// An inertial chip: how fast it turns and what pushes it. At each power-up it gets a bias of its own, and its axes a small\n// gain error and a small misalignment (σ in its settings). Every sample adds the motors' vibration as its mounting lets it\n// through, a gyro bias that wanders, and noise, up to its range.\nfunction model(st, p, params, dt) {\n  if (st.bg == null) {\n    const gb = params.gyroBias * D2R, ab = params.accBias, a = params.misalign * D2R, s = params.scaleErr;\n    const axes = () => { const x = randn() * a, y = randn() * a, z = randn() * a; return [1 + randn() * s, -z, y, z, 1 + randn() * s, -x, -y, x, 1 + randn() * s]; };\n    st.bg = [randn() * gb, randn() * gb, randn() * gb];\n    st.ba = [randn() * ab, randn() * ab, randn() * ab];\n    st.Mg = axes(); st.Ma = axes();\n  }\n  const vib = p.vibration, k = params.vib, walk = params.gyroDrift * D2R * Math.sqrt(dt);\n  const w = m3v(st.Mg, sub(p.motion.gyro, vib.gyro)), f = m3v(st.Ma, sub(p.motion.acc, vib.acc));\n  st.bg = [st.bg[0] + randn() * walk, st.bg[1] + randn() * walk, st.bg[2] + randn() * walk];\n  const gn = params.gyroNoise * D2R, gr = params.gyroRange * D2R, an = params.accNoise, ar = params.accRange * G;\n  const gyro = w.map((v, i) => clamp(v + vib.gyro[i] * k + st.bg[i] + randn() * gn, -gr, gr));\n  const accel = f.map((v, i) => clamp(v + vib.acc[i] * k + st.ba[i] + randn() * an, -ar, ar));\n  return { gyro: gyro, accel: accel };\n}\n",
+ "filter": "// What the chip lets through before it samples: the motors' shaking as its mounting lets it in, then a low-pass of its own,\n// two poles, as fast as the chip measures inside. What is left over half its sample rate folds down into its readings.\nfunction filter(st, p, params, dt) {\n  const w = sub(p.motion.gyro, scl(p.vibration.gyro, 1 - params.vib)), f = sub(p.motion.acc, scl(p.vibration.acc, 1 - params.vib));\n  if (!(params.lowpass > 0)) return { gyro: w, acc: f };\n  if (st.wx == null) { st.wv = [0, 0, 0]; st.fv = [0, 0, 0]; st.wx = w; st.fx = f; }\n  const g = Math.tan(Math.min(1.5, Math.PI * params.lowpass * dt)), a = 1 / (1 + g * (g + Math.SQRT2));\n  const wv = scl(add(st.wv, scl(sub(w, st.wx), g)), a), fv = scl(add(st.fv, scl(sub(f, st.fx), g)), a);\n  const wo = add(st.wx, scl(wv, g)), fo = add(st.fx, scl(fv, g));\n  st.wv = sub(scl(wv, 2), st.wv); st.fv = sub(scl(fv, 2), st.fv);\n  st.wx = sub(scl(wo, 2), st.wx); st.fx = sub(scl(fo, 2), st.fx);\n  return { gyro: wo, acc: fo };\n}\n",
  "drivers": {
   "auto": {
    "label": "Auto-detect MPU / LIS3DH",

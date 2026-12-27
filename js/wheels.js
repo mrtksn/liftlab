@@ -94,7 +94,7 @@ const WHEEL_CODE = { made: new Map(), of: new WeakMap() }, WHEEL_TAKES = ['t', '
 // What a wheel is besides its type: a setting can't have these names, as both are kept in the part
 const WHEEL_OWN = ['id', 'type', 'name', 'pos', 'wtype', 'hingeAz', 'hingeEl', 'known', 'parent', 'parentPoint', 'selfPoint', 'mass', 'body', 'cog', 'points', 'deviceW'];
 const wheelSetNames = T => Object.keys(T.params || {}).filter(k => !Array.isArray(T.params[k]));
-const wheelModel = T => modelOf(WHEEL_CODE, T, JSON.stringify([T.model, wheelSetNames(T)]), () => {
+const wheelModel = T => modelOf(WHEEL_CODE, T, () => JSON.stringify([T.model, wheelSetNames(T)]), () => {
   const { num, rec, opt, state } = RT, nums = names => rec(Object.fromEntries(names.map(k => [k, num])));
   return { names: ['st', 'p', 'params', 'dt'], args: [state(), nums(WHEEL_TAKES), nums(wheelSetNames(T)), num], ret: rec(Object.fromEntries(Object.entries(WHEEL_GIVES).map(([k, must]) => [k, must ? num : opt(num)]))) };
 }, wheelSetNames);

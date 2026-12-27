@@ -1,0 +1,99 @@
+{
+ "id": "foam",
+ "label": "Foam (EPP)",
+ "tag": "Foam",
+ "note": "60 grams a litre. A lighter one is softer: set both.",
+ "color": "#e6e8ec",
+ "params": {
+  "density": 60,
+  "stiffness": 19,
+  "shear": 8,
+  "loss": 0.08,
+  "grip": 0.6
+ },
+ "fields": [
+  {
+   "id": "density",
+   "label": "Density",
+   "path": [
+    "density"
+   ],
+   "min": 10,
+   "max": 300,
+   "step": 1,
+   "u": "kg/m³",
+   "dp": 0,
+   "hard": true,
+   "hmin": 1,
+   "hmax": 25000
+  },
+  {
+   "id": "stiffness",
+   "label": "Stiffness",
+   "path": [
+    "stiffness"
+   ],
+   "min": 1,
+   "max": 200,
+   "step": 0.5,
+   "u": "MPa",
+   "dp": 1,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "shear",
+   "label": "Shear stiffness",
+   "path": [
+    "shear"
+   ],
+   "min": 0.5,
+   "max": 100,
+   "step": 0.5,
+   "u": "MPa",
+   "dp": 1,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "loss",
+   "label": "Damping (loss factor)",
+   "path": [
+    "loss"
+   ],
+   "min": 0,
+   "max": 0.5,
+   "step": 0.005,
+   "u": "",
+   "dp": 3,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 2
+  },
+  {
+   "id": "grip",
+   "label": "Grip on a dry, hard floor",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.2,
+   "step": 0.05,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 3
+  }
+ ],
+ "sources": {
+  "density": "Xometry, Expanded polypropylene (2025): 60 g/l",
+  "stiffness": "Xometry, Expanded polypropylene (2025), 60 g/l: 19 MPa bent",
+  "shear": "Estimate: from its stiffness, with a Poisson's ratio of 0.2",
+  "loss": "Estimate: as polypropylene itself, near room temperature",
+  "grip": "Soft plastic on dry concrete: 0.6 (web.mae.ufl.edu/designlab, Friction coefficients)"
+ },
+ "model": "// The same whatever shakes it. A part with room inside it weighs as much less, and is as much softer\nfunction model(p, params) {\n  return { density: params.density * p.fill, stiffness: params.stiffness * 1e6 * p.fill, shear: params.shear * 1e6 * p.fill, loss: params.loss };\n}\n"
+}

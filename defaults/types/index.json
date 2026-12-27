@@ -61,5 +61,18 @@
   "ball",
   "omni",
   "mecanum"
+ ],
+ "materials": [
+  "carbon-plate",
+  "carbon-tube",
+  "pla",
+  "petg",
+  "abs",
+  "aluminium",
+  "wood",
+  "foam",
+  "tpu",
+  "silicone",
+  "gel"
  ]
 }

@@ -17,6 +17,7 @@ come with the program.
 | [battery, supply, converter](#power) | `model` | every step of the physics |
 | [power monitor](#power-monitors) | `model`; its chips' `code` and `chip` | as often as it reads |
 | [radio](#radios) | `model` | whenever LiftLab plans |
+| [material](#materials) | `model` | when LiftLab works out what is made of it |
 | [board](#board-definition) | its firmware, the same C as on the real one | at its loop rate |
 
 ## Where types come from
@@ -25,7 +26,7 @@ Types come in three layers. A later layer adds to the earlier ones, but never re
 
 | Layer | Where it is kept | Who makes it |
 |---|---|---|
-| built-in | `defaults/types/{boards,sensors,motors,latches,wheels,power,radios}/<id>.json`, packed into `js/defaults-data.js` | LiftLab |
+| built-in | `defaults/types/{boards,sensors,motors,latches,wheels,power,radios,materials}/<id>.json`, packed into `js/defaults-data.js` | LiftLab |
 | library | this browser's storage (`liftlab-type-library`) | you, in **Computers → Library…** |
 | design | inside the design, at `computers.types` | a design you opened (a file or a shared link) |
 
@@ -35,11 +36,11 @@ type with the same id, yours is used. Removing a type from the library while the
 with the design.
 
 A sensor part saves its type's id in `stype` (built-in types have none: their id is their `kind`), a joint in `mtype`, a
-latch in `ltype`, a wheel in `wtype`, a battery or a supply in its `type`, a link in `kind`.
+latch in `ltype`, a wheel in `wtype`, a battery or a supply in its `type`, a link in `kind`; what is made of something, in `material.type`.
 
 ## Library
 
-**Computers → Library…** opens it: jobs ([jobs.md](jobs.md)), computers, sensors, motors, latches, wheels, power, radios and setups,
+**Computers → Library…** opens it: jobs ([jobs.md](jobs.md)), computers, sensors, motors, latches, wheels, power, radios, materials and setups,
 one kind at a time, and **Find** looks through all of them. To put one in the design: **Architecture → + Add**. A part's own
 settings have **Edit its type…**: it opens the type (a built-in one as your copy) and the part then uses it. In the library:
 
@@ -60,7 +61,7 @@ The editor holds what you change often:
   default, the range, and whether it shows on the card (*In view*).
 - **Boards:** name, loop rate, draw, mass, size and colour. A microcontroller also has its output, motor, servo, ADC
   and I²C pins; a Linux computer has its GPIO, camera connector and Bluetooth. Its headers: the pins of each row, in order.
-- **Motors, latches, wheels, power, radios:** what they are, their settings, the models they come in, and their code.
+- **Motors, latches, wheels, power, radios, materials:** what they are, their settings, the models they come in, and their code.
 
 The code is checked as you type, and the problem is said with its line. The whole definition is editable below that, as JSON.
 
@@ -75,7 +76,8 @@ The code is checked as you type, and the problem is said with its line. The whol
   - a choice: `choices: [[value, label], …]`;
   - a switch: `check: "label"`.
 
-  A field with `"core": true` stays on the card. The others are under **Detailed settings…**.
+  A field with `"core": true` stays on the card. The others are under **Detailed settings…**. One with `"extra": "structure"` matters only
+  to that kind of [extra physics](simulation-physics.md#extra-physics), and shows while it is on.
 - `presets` are the models or sizes it comes in: `{ "label": "Model", "choices": { "rs01": { "label": "RS01, 36 V", "values": { … } } } }`.
   `values` are for its `params`, and may have its `mass`; a motor's or a latch's may have a `body`.
 - `states` put a number its model returns as `state` into words: `{ "1": { "word": "too hot", "text": "too hot ({tmaxC} °C): …",
@@ -167,7 +169,7 @@ function model(st, p, params, dt) {
 
 - `st` is its memory between samples. It starts again when the model changes or fails.
 - `p` is what it senses where it is, in its own axes:
-  - `p.t` (s), and `p.effects`: 1 while the world's **Sensor effects** are on;
+  - `p.t` (s), and `p.effects`: 1 while **GPS sky view, barometer downwash** is on ([extra physics](simulation-physics.md#extra-physics));
   - one record for each probe in the type's `probes`:
     - `motion`: `gyro` (rad/s), `acc` (m/s², specific force), with the motors' vibration;
     - `vibration`: `gyro` and `acc`, the motors' part of `motion` alone;
@@ -202,6 +204,18 @@ model** in the Device library starts from LiftLab's:
 
 LiftLab's are in `defaults/types/sensors/<kind>.json`; a type without a `model` uses its quantity's.
 tools/test_sensor_laws.js holds them to what the simulator read when they were part of it.
+
+### Its filter
+
+A sensor that feels `motion` may have a `filter`: what its chip does to it before it samples. It runs only with the
+[vibration through the structure](simulation-physics.md#vibration-through-the-structure) on, 8000 times a second, and what it returns is
+what the model then samples, so what is over half the sample rate folds down as on the real chip. The IMU's:
+
+```js
+function filter(st, p, params, dt) { … return { gyro, acc }; }   // its low-pass, two poles at params.lowpass
+```
+
+`p` has `motion` and `vibration`, as above. A type without one filters as LiftLab's of its quantity.
 
 ### Devices of their own
 
@@ -331,6 +345,25 @@ it, drains the pack, shakes the frame, delays the command (`lag`), sits it a lit
 
 A setting left open (`null`) is worked out: a propeller motor's from its thrust and its prop, `inertia`, `heatCapacity` and
 `cooling` of a joint's from its torque and its weight.
+
+### Its shaking
+
+How a propeller's motor shakes the frame, with the [vibration through the structure](simulation-physics.md#vibration-through-the-structure) on,
+is its type's `vibration`. (Without it: `shake`, `shakeTurn` and `shakeHz`, by a sensor's distance alone.)
+
+```js
+function vibration(p, params) {
+  const heavy = params.imbalance * 1e-6 * p.own * (p.broken > 0 ? params.broken : 1);
+  return { lines: [{ turns: 1, across: heavy * p.speed * p.speed, along: 0, twist: 0, at: params.propHeight * 1e-3 }, …], noise: { across, along, twist, at } };
+}
+```
+
+- `p`: `speed` [rad/s], `thrust` [N], `torque` [N·m], `radius` [m], `broken` (1: its prop is), and `own`, how far out of balance this
+  one is beside an average one.
+- `lines` (up to 8) beat `turns` times a turn: `across` the shaft and turning with it, `along` it [N], or as a `twist` about it [N·m], `at` so far out on
+  the shaft [m]. `noise` is as strong at every frequency, for each √Hz.
+
+A type without one shakes as LiftLab's brushless motor does. The settings its code reads have `"extra": "structure"`.
 
 ### Driver chips
 
@@ -465,6 +498,43 @@ how many it has round it }`.
 
 LiftLab comes with a tyre (`tyre`, in four sizes), a swivel caster (`caster`), a ball caster (`ball`), an omni wheel (`omni`) and a
 mecanum wheel (`mecanum`). Their sizes and weights are from makers' pages; their stiffness and grip are estimates.
+
+## Materials
+
+What the frame, its arms, a rod, a solid part or a sensor's pads are made of. Its figures are `params`, and `sources` says where each is from; its
+code says what they come to:
+
+```js
+function model(p, params) {
+  return { density: params.density * p.fill, stiffness: params.stiffness * 1e9 * p.fill, shear: params.shear * 1e9 * p.fill, loss: params.loss };
+}
+```
+
+- `p.hz` is how fast it is shaken, `p.temp` the air [°C], `p.fill` how much of the part's shape is material (0…1: a print's infill, a hollow box).
+- It returns its `density` [kg/m³], its `stiffness` bent or pulled (Young's modulus) and in `shear` [Pa], and its `loss` factor: twice the damping
+  ratio of a part that rings by itself.
+- `params.grip`: how it holds on a dry, hard floor. `sources`: `{ "density": "whose data sheet" }`. `color`: as it is drawn.
+
+On the part's card: **Material**, **Filled**, and **Mass from its material**. A mass you set stays; that switch lets it follow from the size, and starts as full as the
+mass makes it. A design keeps `"material": { "type": "petg", "fill": 0.4, "auto": true }`, with the figures of its own you changed. The arms have a
+material and a section of their own (`frame.arms`: `shape` `tube` or `bar`, `d` and `wall` or `w` and `h` [m], `from`), a rod its `section`.
+
+**Shipped**, each figure with its source in its file:
+
+| | Density [kg/m³] | Stiffness [GPa] | Loss factor |
+|---|---|---|---|
+| Carbon plate, tube | 1600, 1500 | 70, 64 | 0.009 |
+| PLA, PETG print | 1240, 1270 | 3.1, 1.65 | 0.014, 0.0075 |
+| ABS, moulded | 1040 | 2.3 | 0.032 |
+| Aluminium | 2700 | 69 | 0.0001 |
+| Wood (spruce) | 450 | 10.8 | 0.008 |
+| Foam (EPP) | 60 | 0.019 | 0.08 |
+| TPU print | 1220 | 0.067 | 0.15 |
+| Silicone rubber, 40 Shore A | 1100 | 0.0017 | 0.15 |
+| Damping gel, at 50 Hz | 1360 | 0.0012 | 0.65 |
+
+Shear stiffness and grip are mostly estimates, and their `sources` say so. A real part differs: a print by its settings and layers, wood by its
+piece. Where it matters, bend or tap yours and put in what you find.
 
 ## Radios
 

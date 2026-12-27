@@ -22,7 +22,7 @@ const linkCarrier = l => radioType(l.kind).carrier;
 const RADIO_CODE = { made: new Map(), of: new WeakMap() }, RADIO_ST = new WeakMap(), RADIO_NONE = Object.freeze({ room: 0, late: Infinity });
 const radioSetNames = T => Object.keys(T.params || {}).filter(k => typeof T.params[k] === 'number');
 const radioSetting = (l, k, T = radioType(l.kind)) => l[k] ?? T.params[k];
-const radioModel = T => modelOf(RADIO_CODE, T, JSON.stringify([T.model, radioSetNames(T)]), () => {
+const radioModel = T => modelOf(RADIO_CODE, T, () => JSON.stringify([T.model, radioSetNames(T)]), () => {
   const { num, rec } = RT, nums = names => rec(Object.fromEntries(names.map(k => [k, num]))); return { names: ['p', 'params'], args: [nums(['bytes']), nums(radioSetNames(T))], ret: nums(['room', 'late']) };
 }, radioSetNames);
 // What a link does for a message of so many bytes (T: another radio on its settings): { room, late }

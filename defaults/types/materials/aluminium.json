@@ -1,0 +1,99 @@
+{
+ "id": "aluminium",
+ "label": "Aluminium",
+ "tag": "Alu",
+ "note": "6061. Hardly damps anything by itself: its screws and joints do.",
+ "color": "#aab2bd",
+ "params": {
+  "density": 2700,
+  "stiffness": 69,
+  "shear": 26,
+  "loss": 0.0001,
+  "grip": 0.3
+ },
+ "fields": [
+  {
+   "id": "density",
+   "label": "Density",
+   "path": [
+    "density"
+   ],
+   "min": 100,
+   "max": 4000,
+   "step": 10,
+   "u": "kg/m³",
+   "dp": 0,
+   "hard": true,
+   "hmin": 1,
+   "hmax": 25000
+  },
+  {
+   "id": "stiffness",
+   "label": "Stiffness",
+   "path": [
+    "stiffness"
+   ],
+   "min": 5,
+   "max": 300,
+   "step": 1,
+   "u": "GPa",
+   "dp": 1,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "shear",
+   "label": "Shear stiffness",
+   "path": [
+    "shear"
+   ],
+   "min": 1,
+   "max": 100,
+   "step": 0.5,
+   "u": "GPa",
+   "dp": 1,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "loss",
+   "label": "Damping (loss factor)",
+   "path": [
+    "loss"
+   ],
+   "min": 0,
+   "max": 0.1,
+   "step": 0.0005,
+   "u": "",
+   "dp": 4,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 2
+  },
+  {
+   "id": "grip",
+   "label": "Grip on a dry, hard floor",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.2,
+   "step": 0.05,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 3
+  }
+ ],
+ "sources": {
+  "density": "MatWeb, aluminium 6061-T6: 2.70 g/cc",
+  "stiffness": "MatWeb, aluminium 6061-T6: 68.9 GPa",
+  "shear": "MatWeb, aluminium 6061-T6: 26 GPa",
+  "loss": "Irvine, Damping properties of materials, rev. D (2010, vibrationdata.com): about 0.0001 in bending",
+  "grip": "Estimate: no figure for aluminium on a floor was found; as a hard plastic"
+ },
+ "model": "// The same whatever shakes it. A part with room inside it weighs as much less, and is as much softer\nfunction model(p, params) {\n  return { density: params.density * p.fill, stiffness: params.stiffness * 1e9 * p.fill, shear: params.shear * 1e9 * p.fill, loss: params.loss };\n}\n"
+}

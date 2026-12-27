@@ -1,7 +1,8 @@
 {
   "label": "Toy-drone rebuild (1S, ESP32 + Pi Zero, video board)",
-  "about": "An AirVolt A13 toy drone rebuilt with an ESP32, a Pi Zero, a GY-87 module, its own motors and ESCs and its two-camera video board. Masses, positions, prop size and motor values are estimates; the ESC timing is from bench tests (tools/esc-control/README.md).",
+  "about": "An AirVolt A13 toy drone rebuilt with an ESP32, a Pi Zero, a GY-87 module, its own motors and ESCs and its two-camera video board. Masses, positions, the arms, prop size and motor values are estimates; the ESC timing is from bench tests (tools/esc-control/README.md).",
   "frame": 0.049,
+  "frameShape": {"arms": {"shape": "bar", "w": 0.008, "h": 0.005, "material": {"type": "abs"}}},
   "mode": "tilt",
   "battery": {"low": 3.3, "cells": 1, "capacity": 1.8, "rInt": 0.05, "tmaxC": 60, "failHeat": true, "failMode": "cell", "vsens": true, "isens": true, "tsens": true, "startSoc": 1, "escCut": 3, "maxA": 36, "avionicsW": 0.1, "drawModel": 2},
   "esc": "toyStop",

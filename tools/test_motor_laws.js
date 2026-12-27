@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), assert = r
 const JS = f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8');
 const said = [];
 Object.assign(global, { FlightPhysics: require('../js/flight-physics.js'), window: { addEventListener() {} }, S: { t: 0, battV: 16 }, cfg: { comps: [], battery: { cells: 4, escCut: 2.8 } },
-  computers: () => global.C, C: { wiring: { parts: {} } }, hb: { cellsLost: 0 }, battCfg: () => cfg.battery, wiredTo: () => ({}), boardOf: () => ({}), hardwareBus: () => global.bus,
+  propR: c => c.prop ?? 0.1, computers: () => global.C, C: { wiring: { parts: {} } }, hb: { cellsLost: 0 }, battCfg: () => cfg.battery, wiredTo: () => ({}), boardOf: () => ({}), hardwareBus: () => global.bus,
   flightMotor: c => c.mp, act: new Map(), jst: new Map(), healthEvent: m => said.push(m), GOV: 0.85, isCollective: c => c.pitch === 'collective',
   collectiveTorque: c => Math.max(1e-4, c.mp.ratedQ / Math.max(1e-6, c.mp.ratedThrust)) * c.tmax });
 for (const f of ['math.js', 'laws.js', 'defaults-data.js', 'types.js', 'motor-models.js']) vm.runInThisContext(JS(f), { filename: f });

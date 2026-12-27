@@ -210,6 +210,16 @@ function tuningSamples(R, line) {
   if (line.name !== 'gyro') return;
   TUNE_UI.rec = GyroSpectrum.add(TUNE_UI.rec, line, performance.now() / 1000);
   TUNE_UI.spec = GyroSpectrum.spectrum(TUNE_UI.rec); TUNE_UI.recFrom = R.drone ? 'the drone' : 'the simulator';
+  if (!R.drone) tuningMarks(TUNE_UI.rec);
+}
+// What shook the simulated frame as this was recorded, and what rings in it (structure.js): the motors as fast as they turned over all of it
+function tuningMarks(rec) {
+  const M = structureMarks(); if (!M) return;
+  const on = rec.speeds ||= new Map(), called = of => { const c = of === 'arms' ? null : compById(of); return !c ? 'arms' : c.type === 'sensor' ? c.name + '\'s pads' : c.name; };
+  rec.marks = [...M.motors.flatMap(({ id, hz, turns }) => {
+    const a = on.get(id) || [0, 0], c = compById(id); a[0] += hz; a[1]++; on.set(id, a); const mean = a[0] / a[1], blades = motorSetting(c, 'blades');
+    return mean < 10 ? [] : turns.map(t => ({ name: t === 1 ? 'motors' : t % blades ? 'motors × ' + rtFmt(t) : 'blades', hz: mean * t, who: c.name }));
+  }), ...M.rings.filter(r => r.felt > 0.05 && r.hz < rec.rate).map(r => ({ name: called(r.of), hz: r.hz }))];
 }
 // (a notch that follows the motors: where it is now; for a recording, where it was then, or where it would go)
 const tuningFollow = () => TUNE_UI.follow && performance.now() / 1000 - TUNE_UI.follow.t < 1.5 ? TUNE_UI.follow.hz : null;
@@ -262,10 +272,11 @@ function tuningFigure(R, now) {
   const recording = !!TUNE_UI.rec && TUNE_UI.rec.n < 2000 && performance.now() / 1000 - TUNE_UI.rec.t < 1.5;
   const follows = F.follow > 0.5, live = follows ? tuningFollow() : null, nk = R.C.panel.knobs.find(k => k.filter === 'notch'), wk = R.C.panel.knobs.find(k => k.filter === 'width'), fk = R.C.panel.knobs.find(k => k.filter === 'follow');
   if (nk) document.querySelector(`#paneTuning [data-knob="${nk.name}"]`)?.closest('.rt-knob').classList.toggle('is-idle', follows);
-  const key = JSON.stringify([F, live && Math.round(live), TUNE_UI.rec?.n, TUNE_UI.rec?.t, recording, W, H, dpr, css('--panel'), TUNE_UI.hover]); if (key === TUNE_UI.drawn) return; TUNE_UI.drawn = key;
+  const key = JSON.stringify([F, live && Math.round(live), TUNE_UI.rec?.n, TUNE_UI.rec?.t, recording, R.drone || extraOn('structure'), W, H, dpr, css('--panel'), TUNE_UI.hover]); if (key === TUNE_UI.drawn) return; TUNE_UI.drawn = key;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const P = { l: 30, r: 8, t: 8, b: 18 }, pw = W - P.l - P.r, ph = H - P.t - P.b, X = f => P.l + f / 500 * pw, D = F.dterm != null && F.dterm < 160;
+  const over = S && TUNE_UI.rec.marks ? GyroSpectrum.brackets(TUNE_UI.rec.marks, rate) : [];   // (what is known to shake it, over the picture)
+  const P = { l: 30, r: 8, t: over.length ? 24 : 8, b: 18 }, pw = W - P.l - P.r, ph = H - P.t - P.b, X = f => P.l + f / 500 * pw, D = F.dterm != null && F.dterm < 160;
   // (from 10 Hz up: under that it is the flying itself)
   const ids = S ? S.hz.map((f, i) => i).filter(i => S.hz[i] >= 10 && S.hz[i] <= 500) : [], top = Math.max(2, ...ids.map(i => S.size[i])) * 1.08, Y = v => P.t + (1 - v / top) * ph;
   g.font = `10px ${css('--f-mono', 'monospace')}`; g.textBaseline = 'middle'; g.textAlign = 'right'; g.lineWidth = 1;
@@ -277,11 +288,12 @@ function tuningFigure(R, now) {
   if (F.notch >= 50) { const w = F.width ?? 50; g.fillStyle = css('--line'); g.fillRect(X(Math.max(0, F.notch - w / 2)), P.t, w / 500 * pw, ph); }
   const line = (of, color, dash) => { g.strokeStyle = css(color); g.lineWidth = 1.75; g.setLineDash(dash || []); g.lineJoin = 'round'; g.beginPath(); ids.forEach((i, n) => { const y = Y(S.size[i] * of(S.hz[i])); if (n) g.lineTo(X(S.hz[i]), y); else g.moveTo(X(S.hz[i]), y); }); g.stroke(); g.setLineDash([]); };
   document.getElementById('tuneVibD').hidden = !D;
+  tuningBrackets(g, over, X, P, W); cv.closest('.tune-vib').classList.toggle('has-marks', over.length > 0);
   const say = document.getElementById('tuneVibSay'), at = document.getElementById('tuneVibAt'), todo = document.getElementById('tuneVibDo');
   const late = GyroSpectrum.delay(F, rate), lateD = GyroSpectrum.delay(F, rate, true), cost = (follows ? live ? `The notch follows the motors: it is at ${live.toFixed(0)} Hz now. ` : 'The notch follows the motors while the program runs. ' : '') + `The filters make the answer ${late.toFixed(1)} ms late${D ? `, D ${lateD.toFixed(1)} ms` : ''}.`;
-  if (!S) { setText(at, ''); setText(say, (recording ? 'Recording… ' : TUNE_UI.rec ? 'Too much of the recording was lost on the link: record again. ' : 'Press Record vibration in a steady hover, or with a motor test running: two seconds, and nothing changes in the flight. ') + cost); todo.textContent = ''; todo.dataset.key = ''; return; }
+  if (!S) { setText(at, ''); setText(say, (recording ? 'Recording… ' : TUNE_UI.rec ? 'Too much of the recording was lost on the link: record again. ' : 'Press Record vibration in a steady hover, or with a motor test running: two seconds, and nothing changes in the flight. ') + cost); tuningDo(todo, R, ''); return; }
   line(() => 1, '--muted'); line(f => GyroSpectrum.left(F, f, rate), '--mark'); if (D) line(f => GyroSpectrum.left(F, f, rate, true), '--ink', [4, 3]);
-  const p = GyroSpectrum.peak(S), near = f => ids.reduce((a, i) => Math.abs(S.hz[i] - f) < Math.abs(S.hz[a] - f) ? i : a, ids[0]), says = i => { const f = S.hz[i], v = S.size[i]; return `${f.toFixed(0)} Hz: ${v.toFixed(1)} °/s, ${(v * GyroSpectrum.left(F, f, rate)).toFixed(1)} after the filters${D ? `, ${(v * GyroSpectrum.left(F, f, rate, true)).toFixed(1)} for D` : ''}`; };
+  const p = GyroSpectrum.peak(S), near = f => ids.reduce((a, i) => Math.abs(S.hz[i] - f) < Math.abs(S.hz[a] - f) ? i : a, ids[0]), says = i => { const f = S.hz[i], v = S.size[i]; return `${f.toFixed(0)} Hz: ${v.toFixed(1)} °/s, ${(v * GyroSpectrum.left(F, f, rate)).toFixed(1)} after the filters${D ? `, ${(v * GyroSpectrum.left(F, f, rate, true)).toFixed(1)} for D` : ''}${tuningWho(over, f, rate)}`; };
   const i = TUNE_UI.hover != null ? near(TUNE_UI.hover) : null;
   if (i != null) {
     const x = Math.round(X(S.hz[i])) + 0.5; g.strokeStyle = css('--ink-2'); g.lineWidth = 1; g.globalAlpha = 0.6; g.beginPath(); g.moveTo(x, P.t); g.lineTo(x, P.t + ph); g.stroke(); g.globalAlpha = 1;
@@ -290,11 +302,33 @@ function tuningFigure(R, now) {
   setText(at, i != null ? says(i) : p ? says(near(p.hz)) : `°/s, recorded on ${TUNE_UI.recFrom}`);
   const left = p ? p.size * GyroSpectrum.left(F, p.hz, rate) : 0, gone = p && left < p.size * 0.15;
   setText(say, (recording ? 'Recording… ' : '') + (!p ? `Nothing shakes it enough to need a notch. ${cost}` : gone ? `The motors shake it at ${p.hz} Hz, and the filters take it out. ${cost}` : `The motors shake it at about ${p.hz} Hz. ${follows ? 'The notch was not on it. Is it wide enough? Motors at different speeds need a wider one.' : 'A notch there takes it out for very little delay' + (fk ? '; one that follows the motors stays on it as they speed up and slow down.' : '.')} ${cost}`));
-  // one press to put the notch there (the panel's own knobs, within their ends)
-  const key2 = p && nk && !follows && !recording && !gone && p.hz <= nk.max ? `${p.hz}|${p.wide}` : '';
-  if (todo.dataset.key !== key2) {
-    todo.dataset.key = key2; todo.textContent = '';
-    if (key2 && fk) todo.append(UI.button({ class: 'btn primary', type: 'button', id: 'tuneFollow', text: 'Follow the motors', title: 'Turns the notch that follows them on, at once', onclick: () => { runtimeKnob(fk.name, 1); if (wk) runtimeKnob(wk.name, Math.min(wk.max, Math.max(50, p.wide))); swKnobLog(`${fk.label}: on, from the recording`); } }));
-    if (key2) todo.append(UI.button({ class: fk ? 'btn' : 'btn primary', type: 'button', id: 'tuneNotch', text: `Set the notch to ${p.hz} Hz`, title: 'Moves the notch sliders there, at once', onclick: () => { runtimeKnob(nk.name, p.hz); if (wk) runtimeKnob(wk.name, Math.min(wk.max, p.wide)); swKnobLog(`${nk.label}: set to ${p.hz}, from the recording`); } }));
+  tuningDo(todo, R, p && nk && !follows && !recording && !gone && p.hz <= nk.max ? p : null, { nk, wk, fk });
+}
+// What to press under it: the notch where the shaking is (the panel's own knobs, within their ends); in the simulator, that the
+// frame shakes at all (sim-extras.js)
+function tuningDo(todo, R, p, { nk, wk, fk } = {}) {
+  const still = !R.drone && !extraOn('structure'), key = `${p ? p.hz + '|' + p.wide : ''}|${still}`; if (todo.dataset.key === key) return;
+  todo.dataset.key = key; todo.textContent = '';
+  if (p && fk) todo.append(UI.button({ class: 'btn primary', type: 'button', id: 'tuneFollow', text: 'Follow the motors', title: 'Turns the notch that follows them on, at once', onclick: () => { runtimeKnob(fk.name, 1); if (wk) runtimeKnob(wk.name, Math.min(wk.max, Math.max(50, p.wide))); swKnobLog(`${fk.label}: on, from the recording`); } }));
+  if (p) todo.append(UI.button({ class: fk ? 'btn' : 'btn primary', type: 'button', id: 'tuneNotch', text: `Set the notch to ${p.hz} Hz`, title: 'Moves the notch sliders there, at once', onclick: () => { runtimeKnob(nk.name, p.hz); if (wk) runtimeKnob(wk.name, Math.min(wk.max, p.wide)); swKnobLog(`${nk.label}: set to ${p.hz}, from the recording`); } }));
+  if (still) todo.append(UI.button({ class: 'btn', type: 'button', id: 'tuneShake', text: 'Let the frame vibrate', title: 'Extra physics (Environment): the simulated motors shake the arms, rods and soft mounts, and the gyro feels them ring. Record again after it.',
+    onclick: () => { userAction('set', ['env', 'structure', true]); TUNE_UI.rec = TUNE_UI.spec = null; tuningFigure(tuneRt(), true); } }));
+}
+// Over the picture, what is known to shake the frame or to ring in it: a bracket from its lowest to its highest frequency, by name;
+// dashed: folded down from over half the gyro's rate. Where two names don't fit, the less likely one is left to the pointer
+function tuningBrackets(g, over, X, P, W) {
+  const css = fvCss, taken = [], order = b => (b.name === 'motors' ? 0 : b.name === 'blades' ? 1 : 2) + (b.folded ? 3 : 0);
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineWidth = 1.5; g.strokeStyle = g.fillStyle = css('--ink-2');
+  for (const b of over.slice().sort((a, b) => order(a) - order(b))) {
+    const x0 = X(b.from) - 2, x1 = X(b.to) + 2, y = P.t - 7, w = g.measureText(b.name).width / 2 + 3, x = Math.max(P.l + w, Math.min(W - P.r - w, (x0 + x1) / 2));
+    g.setLineDash(b.folded ? [2, 2] : []); g.beginPath(); g.moveTo(x0, y + 4); g.lineTo(x0, y); g.lineTo(x1, y); g.lineTo(x1, y + 4); g.stroke();
+    if (!taken.some(([a, c]) => x - w < c && x + w > a)) { taken.push([x - w, x + w]); g.fillText(b.name, x, y - 4); }
   }
+  g.setLineDash([]);
+}
+// So at one frequency: who shakes it there, or what rings
+function tuningWho(over, hz, rate) {
+  const near = over.flatMap(b => b.all.filter(m => Math.abs(m.at - hz) < 1.6 * rate / 512).map(m => ({ ...m, folded: b.folded }))), names = new Map();
+  for (const m of near) { const n = (m.who && m.name === 'motors' ? m.who : m.who ? `${m.who} ${m.name}` : `${m.name} ring`) + (m.folded ? ` (${m.hz.toFixed(0)} Hz, folded)` : ''); names.set(n, true); }
+  return names.size ? ' · ' + [...names.keys()].slice(0, 4).join(', ') : '';
 }

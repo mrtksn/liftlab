@@ -58,6 +58,17 @@ const GyroSpectrum = (() => {
     }
     return null;
   }
+  // Where a frequency shows in samples taken `rate` times a second: one over half of that folds down
+  const fold = (hz, rate) => { const f = hz % rate; return f > rate / 2 ? rate - f : f; };
+  // Marks [{ name, hz }] over a spectrum, those of one name that stand close together as one: [{ name, from, to, folded, all }],
+  // from the lowest
+  function brackets(marks, rate, close = 25) {
+    const out = []; for (const m of marks.map(m => ({ ...m, at: fold(m.hz, rate), folded: m.hz > rate / 2 })).sort((a, b) => a.at - b.at)) {
+      const b = out.findLast(b => b.name === m.name && b.folded === m.folded && m.at - b.to <= close);
+      if (b) { b.to = m.at; b.all.push(m); } else out.push({ name: m.name, from: m.at, to: m.at, folded: m.folded, all: [m] });
+    }
+    return out;
+  }
   // The strongest shaking from 50 Hz up, when it stands out (over 4 times what is usual there) and is enough to matter (2 °/s):
   // { hz, size, wide: a notch's width that covers it }, or null
   function peak(S) {
@@ -88,6 +99,6 @@ const GyroSpectrum = (() => {
   const left = (F, hz, rate, forD) => Math.hypot(...response(F, hz, rate, forD));
   // How much later the answer is for it [ms], for a swing of the drone itself (5 Hz)
   const delay = (F, rate, forD) => { const H = response(F, 5, rate, forD); return -Math.atan2(H[1], H[0]) / (2 * Math.PI * 5) * 1000; };
-  return { add, runs, spectrum, peak, response, left, delay };
+  return { add, runs, spectrum, fold, brackets, peak, response, left, delay };
 })();
 if (typeof module !== 'undefined') module.exports = GyroSpectrum;

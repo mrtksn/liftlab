@@ -1,0 +1,99 @@
+{
+ "id": "pla",
+ "label": "PLA print",
+ "tag": "PLA",
+ "note": "Bent, printed flat. Pulled it gives more (2.4 GPa); it softens from about 55 °C.",
+ "color": "#c9ced6",
+ "params": {
+  "density": 1240,
+  "stiffness": 3.1,
+  "shear": 1.15,
+  "loss": 0.0137,
+  "grip": 0.3
+ },
+ "fields": [
+  {
+   "id": "density",
+   "label": "Density",
+   "path": [
+    "density"
+   ],
+   "min": 100,
+   "max": 4000,
+   "step": 10,
+   "u": "kg/m³",
+   "dp": 0,
+   "hard": true,
+   "hmin": 1,
+   "hmax": 25000
+  },
+  {
+   "id": "stiffness",
+   "label": "Stiffness",
+   "path": [
+    "stiffness"
+   ],
+   "min": 0.5,
+   "max": 10,
+   "step": 0.1,
+   "u": "GPa",
+   "dp": 2,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "shear",
+   "label": "Shear stiffness",
+   "path": [
+    "shear"
+   ],
+   "min": 0.1,
+   "max": 5,
+   "step": 0.05,
+   "u": "GPa",
+   "dp": 2,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "loss",
+   "label": "Damping (loss factor)",
+   "path": [
+    "loss"
+   ],
+   "min": 0,
+   "max": 0.1,
+   "step": 0.0005,
+   "u": "",
+   "dp": 4,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 2
+  },
+  {
+   "id": "grip",
+   "label": "Grip on a dry, hard floor",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.2,
+   "step": 0.05,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 3
+  }
+ ],
+ "sources": {
+  "density": "Prusa, Prusament PLA data sheet v1.1 (2022): 1.24 g/cm³",
+  "stiffness": "Prusa, Prusament PLA data sheet v1.1 (2022): bent (ISO 178) 3.1 to 3.2 GPa, pulled (ISO 527-1) 2.3 to 2.4 GPa, full of plastic",
+  "shear": "Estimate: from its stiffness, with a Poisson's ratio of 0.35",
+  "loss": "Drvárová et al., Acta Physica Polonica A 146 (2024) 810: damping ratio 0.0069 for printed PLA, so 0.0137",
+  "grip": "Estimate: as a hard plastic on dry concrete, 0.3 (web.mae.ufl.edu/designlab, Friction coefficients)"
+ },
+ "model": "// A print is as full as it is told: walls and a grid along the part carry their share of the load, so it weighs and bends in\n// proportion (an estimate: a grid across the load is softer)\nfunction model(p, params) {\n  return { density: params.density * p.fill, stiffness: params.stiffness * 1e9 * p.fill, shear: params.shear * 1e9 * p.fill, loss: params.loss };\n}\n"
+}

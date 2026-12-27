@@ -86,6 +86,10 @@ function flightEnvironment() { return { ambient: envr.ambient, pressure: envr.pr
 function flightRotorWake(ro, rotors, rho) {
   const others = rotors.filter(o => o !== ro), center = wakeVelocity(ro.p, others, rho);
   if (envr.rotorSamples !== 5 || !others.length) return center;
+  if (S.steps % 8) return flightWakeAcross(ro, others, center, rho);
+  const t = performance.now(), mean = flightWakeAcross(ro, others, center, rho); extraTook('wakes', t, 8); return mean;
+}
+function flightWakeAcross(ro, others, center, rho) {
   // Sample only where a nearby wake could intersect this disk. Crosswind drift
   // follows the same approximation as wakeVelocity; ordinary separated quads
   // retain their single query. Five fixed points bound work for coaxial designs.
@@ -121,13 +125,20 @@ function flightRestoreEnvironment(e) {
   envr.sensorEffects = !!e.sensorEffects;
   envr.rotorSamples = e.rotorSamples === 1 ? 1 : 5;
   flightAirTemp = NaN; if (typeof syncSp === 'function') syncSp();
-  const input = document.getElementById('flight-sensor-effects'); if (input) input.checked = envr.sensorEffects;
-  const sampling = document.getElementById('flight-rotor-samples'); if (sampling) sampling.value = String(envr.rotorSamples);
 }
 // Frame CPU cost and actual rAF pacing, with fixed-size storage. GPU execution is
 // asynchronous and is not represented by the CPU timer.
-const flightPerf = { at: 0, count: 0, dt: new Float64Array(240), cpu: new Float64Array(240), physics: new Float64Array(240), sim: new Float64Array(240),
-  record(dt, cpu, physics, sim) { const i = this.at++ % 240; this.count = Math.min(240, this.count + 1); this.dt[i] = dt; this.cpu[i] = cpu; this.physics[i] = physics; this.sim[i] = sim; },
+const flightPerf = { at: 0, count: 0, dt: new Float64Array(240), cpu: new Float64Array(240), physics: new Float64Array(240), sim: new Float64Array(240), extras: SIM_EXTRAS.map(() => new Float64Array(240)),
+  record(dt, cpu, physics, sim) {
+    const i = this.at++ % 240; this.count = Math.min(240, this.count + 1); this.dt[i] = dt; this.cpu[i] = cpu; this.physics[i] = physics; this.sim[i] = sim;
+    SIM_EXTRAS.forEach((x, k) => { this.extras[k][i] = extraSpent[x.id]; extraSpent[x.id] = 0; });
+  },
+  // How long a second of flight takes [s], over the pictures that flew, and how much of that each extra did (SIM_EXTRAS); null: none did
+  second() {
+    let sim = 0, all = 0; const each = SIM_EXTRAS.map(() => 0);
+    for (let i = 0; i < this.count; i++) if (this.sim[i] > 0) { sim += this.sim[i]; all += this.physics[i]; this.extras.forEach((a, k) => { each[k] += a[i]; }); }
+    return sim > 0 ? { all: all / 1000 / sim, each: each.map(v => v / 1000 / sim) } : null;
+  },
   read() {
     const n = this.count; if (!n) return null;
     const q = a => { const s = Array.from(a.subarray(0, n)).sort((a, b) => a - b); return s[Math.min(n - 1, Math.floor(n * .95))]; };

@@ -183,14 +183,14 @@ const OBJECT_OWN = { prop: 'ownProp', mass: 'ownMass', servo: 'ownMass', sensor:
 function objectDroneFigure(except = null, own = false) {
   const m = objectMats(), g = new THREE.Group(), comps = cfg.comps.filter(c => c.id !== except), frame = own ? m.ownFrame : m.drone;
   const paint = new Map(own ? Object.entries(OBJECT_OWN).map(([k, to]) => [mats[k], m[to]]) : [[mats.prop, m.prop]]);
-  const tone = o => { o.traverse(x => { if (x.isMesh) x.material = paint.get(x.material) || frame; }); return o; };
+  const tone = o => { o.traverse(x => { if (x.isMesh) x.material = paint.get(x.material) || (own && [...madeMats.values()].includes(x.material) ? x.material : frame); }); return o; };   // (what a part is made of keeps its colour)
   const low = c => add(c.pos, [0, 0, -c.length]);   // (where a load hangs on its cable)
   const plain = comps.filter(c => !c.model).map(c => !own ? c : c.type === 'hang' ? { ...c, pos: low(c) } : c.cargo ? c : { ...c, origin: 0 });   // (looseGroup takes what has no origin for cargo)
-  const hub = frameDims(), body = new THREE.Mesh(frameWing() ? airfoilGeo(...hub) : new THREE.BoxGeometry(...hub), own && frameWing() ? m.ownWing : frame);
+  const hub = frameDims(), hubMat = own ? madeMat(cfg.frame, frame) : frame, body = new THREE.Mesh(frameWing() ? airfoilGeo(...hub) : new THREE.BoxGeometry(...hub), own && frameWing() ? m.ownWing : hubMat);
   body.setRotationFromMatrix(m4of(frameRot())); g.add(body, tone(looseGroup({ parts: plain })));
   const put = (c, o) => { const part = new THREE.Group(); part.position.set(...c.pos); part.setRotationFromMatrix(m4of(massRot(c))); part.add(o); g.add(part); g.userData.draw?.(); };
   for (const c of comps) {
-    const arm = rod(partMountOrigin(c), c.pos, 0.007, frame); if (arm) g.add(arm);
+    const arm = beamVisual(partMountOrigin(c), c.pos, armMade(c), 0.007, hubMat); if (arm) g.add(own ? arm : tone(arm));
     const cable = own && c.type === 'hang' && rod(c.pos, low(c), 0.002, m.ownCable); if (cable) g.add(cable);
     if (c.model) partModelBase(c).then(base => {   // (an imported part: its shape in the same colour, or as it is)
       if (!g.parent) return;

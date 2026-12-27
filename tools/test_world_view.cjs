@@ -34,7 +34,7 @@ try{
  await page.locator('#mapReset').click();
  assert.deepStrictEqual(await page.evaluate(()=>({...envr})),await page.evaluate(()=>({...DEFAULT_ENVIRONMENT})),'Reset map missed an environment setting');
  assert(await page.evaluate(()=>terrain.kind==='parkour'&&terrain.seed===1&&$('#terrainSel').value==='parkour'&&fleet.drones.every(d=>d.state.S.t===0)),'Default terrain/respawn wrong');
- assert(await page.evaluate(()=>+$('#sp-wind-n').value===0&&+$('#sp-ambient-n').value===25&&+$('#air-pressure-n').value===101325&&!$('#flight-sensor-effects').checked&&$('#flight-rotor-samples').value==='5'),'Default fields stale');
+ assert(await page.evaluate(()=>+$('#sp-wind-n').value===0&&+$('#sp-ambient-n').value===25&&+$('#air-pressure-n').value===101325&&!$('#extra-sensors').checked&&$('#extra-wakes').checked&&!$('#extra-structure').checked),'Default fields stale');
  assert.deepStrictEqual(await page.evaluate(()=>({designs:fleet.drones.map(d=>withDrone(d,designSnap)),targets:fleet.drones.map(d=>({...d.state.setpoint})),selected:fleet.selected,running})),defaultsBefore,'Reset map replaced drone settings or selection');
  await page.evaluate(()=>{for(const d of fleet.drones)withDrone(d,()=>{S.t=7;});envr.wind=3;syncSp();});
  await page.locator('#mapReset').click();assert(await page.evaluate(()=>fleet.drones.every(d=>d.state.S.t===7)),'Environment defaults reset unchanged-terrain flights');
@@ -155,7 +155,7 @@ try{
  await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>fleet.ready&&fleet.drones.every(d=>d.state.brt.ready));
  await page.evaluate(()=>running=false);
  assert.deepStrictEqual(await page.evaluate(()=>({ids:fleet.drones.map(d=>d.id),selected:fleet.selected,wind:envr.wind})),expected,'Null selection did not persist');
- assert(await page.evaluate(()=>$('#flight-sensor-effects').checked&&$('#flight-rotor-samples').value==='1'&&+$('#air-pressure-n').value===90000),'Restored world options do not match environment');
+ assert(await page.evaluate(()=>$('#extra-sensors').checked&&!$('#extra-wakes').checked&&+$('#air-pressure-n').value===90000),'Restored world options do not match environment');
  await page.waitForFunction(()=>worldTabOn());assert(await page.locator('#worldSide').isVisible(),'The Map editor did not open again after a reload');
  for(const theme of ['light','dark']){
   await page.setViewportSize({width:390,height:844});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;fleetTheme();},theme);await page.waitForTimeout(200);

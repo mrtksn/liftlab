@@ -15,7 +15,7 @@ const PRESETS = Object.fromEntries(Object.entries(LL_DEFAULTS.layouts).map(([key
   build() {
     const comps = JSON.parse(JSON.stringify(L.comps)), off = uid - Math.min(...comps.map(c => c.id));
     for (const c of comps) { c.id += off; if (c.parent != null) c.parent += off; uid = Math.max(uid, c.id + 1); }
-    return { frame: L.frame, comps, mode: L.mode, ...(L.battery ? { battery: { ...defaultBattery(L.battery.type), ...L.battery } } : {}) };
+    return { frame: L.frame, frameShape: L.frameShape, comps, mode: L.mode, ...(L.battery ? { battery: { ...defaultBattery(L.battery.type), ...L.battery } } : {}) };
   },
   // (its ESC type and its sensors' chips, on the default boards; the parts are the design's by now, numbered in the same order)
   ...(L.esc || L.wiring ? { computers() {
@@ -26,7 +26,7 @@ const PRESETS = Object.fromEntries(Object.entries(LL_DEFAULTS.layouts).map(([key
   } } : {}) }]));
 let cfg = { frame: { mass: 0.45 }, comps: [] };
 let setpoint = { x: 0, y: 0, z: 1.5, yaw: 0 };
-const DEFAULT_ENVIRONMENT = Object.freeze({ wind: 0, windDir: 0, turb: 0.3, spread: 1, texture: 0.8, light: 1, ambient: 25, pressure: 101325, grip: 1, sensorEffects: false, rotorSamples: 5,
+const DEFAULT_ENVIRONMENT = Object.freeze({ wind: 0, windDir: 0, turb: 0.3, spread: 1, texture: 0.8, light: 1, ambient: 25, pressure: 101325, grip: 1, sensorEffects: false, structure: false, rotorSamples: 5,
   fields: Object.freeze([Object.freeze({ name: 'humidity', unit: '%', expr: '50' })]) });   // (world-fields.js: what sensors can read over the world)
 const envr = { ...DEFAULT_ENVIRONMENT };   // texture and light matter to optical flow
 // No two motors and props are quite alike: each one's thrust, drag and spin-up differ a little from its card
@@ -77,12 +77,14 @@ const frameWing = () => cfg.frame.aero === 'wing';
 const frameDims = () => frameWing() ? [cfg.frame.chord || 0.25, cfg.frame.span || 0.8, cfg.frame.thick || 0.03] : frameSizeOk(cfg.frame.size) ? cfg.frame.size : FRAME_BOX;
 function incR(deg) { const a = -(deg || 0) * D2R, c = Math.cos(a), s = Math.sin(a); return [c, 0, s, 0, 1, 0, -s, 0, c]; }   // leading edge (+X) up by deg
 // The frame's shape, as a design keeps it.
-const frameShapeOf = () => ({ aero: frameWing() ? 'wing' : 'prism', size: (frameSizeOk(cfg.frame.size) ? cfg.frame.size : FRAME_BOX).slice(), span: cfg.frame.span ?? 0.8, chord: cfg.frame.chord ?? 0.25, thick: cfg.frame.thick ?? 0.03, inc: cfg.frame.inc ?? 0, polar: cfg.frame.polar, source: cfg.frame.source, cog: cfg.frame.cog, points: cfg.frame.points });
+// (material: what it is made of; arms: how its arms are made: structure.js)
+const frameShapeOf = () => ({ aero: frameWing() ? 'wing' : 'prism', size: (frameSizeOk(cfg.frame.size) ? cfg.frame.size : FRAME_BOX).slice(), span: cfg.frame.span ?? 0.8, chord: cfg.frame.chord ?? 0.25, thick: cfg.frame.thick ?? 0.03, inc: cfg.frame.inc ?? 0, polar: cfg.frame.polar, source: cfg.frame.source, cog: cfg.frame.cog, points: cfg.frame.points, material: cfg.frame.material, arms: cfg.frame.arms });
 function setFrameShape(o) {
   o = o || {}; const n = (v, d, lo, hi) => isFinite(+v) ? clamp(+v, lo, hi) : d;
   Object.assign(cfg.frame, { aero: o.aero === 'wing' ? 'wing' : 'prism', size: frameSizeOk(o.size) ? o.size.map(Number) : FRAME_BOX.slice(), span: n(o.span, 0.8, 0.1, 4), chord: n(o.chord, 0.25, 0.05, 1.5), thick: n(o.thick, 0.03, 0.005, 0.2), inc: n(o.inc, 0, -20, 20) });
   cfg.frame.polar = o.polar ? FlightPhysics.polar(o.polar) : undefined; cfg.frame.source = o.source;
   validatePartGeometry(o); cfg.frame.cog = o.cog ? o.cog.slice() : undefined; cfg.frame.points = o.points ? JSON.parse(JSON.stringify(o.points)) : undefined;
+  cfg.frame.material = materialFix({ material: o.material }).material; cfg.frame.arms = armsFix(o.arms);
 }
 const isWing = c => c.type === 'mass' && c.aero === 'wing' && (c.shape === 'box' || !!c.model);
 const massRot = c => c.type === 'mass' ? m3m(eulerR(...(c.rotation || [0, 0, 0])), incR(c.inc)) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -164,7 +166,7 @@ function reseatPend(c) {
 let designRevision = 0;
 function recomputeProps() {
   designRevision++;
-  flightPrepare();
+  materialsWeigh(); flightPrepare();
   truth = massProps('truth'); model = massProps('model');
   buildBodies(); nb = nominalAxis(); syncRuntime();
 }
@@ -238,10 +240,10 @@ function contactPoints() {   // (c: whose it is, for its grip)
   return pts;
 }
 let cPts = Object.assign([{ rest: [0, 0, -0.03], b: 0, r: 0 }], { wheels: [] }), cReach = 0.3;   // how far from the hub any part (or prop tip) reaches
-// Friction: what a part holds on a dry, hard floor, as a share of what presses it there (its own setting, or LiftLab's),
+// Friction: what a part holds on a dry, hard floor, as a share of what presses it there (its own setting, what it is made of, or LiftLab's),
 // times the surface's share of that (1: such a floor): the ground's in the map's Environment, a thing's own on it.
 const CONTACT = LL_DEFAULTS.settings.contact;
-const gripOf = c => (c && (c.grip ?? (c.type === 'wheel' ? wheelTypeOf(c).params.grip : null))) ?? CONTACT.grip;
+const gripOf = c => (c && (c.grip ?? (c.type === 'wheel' ? wheelTypeOf(c).params.grip : materialSetting(c, 'grip')))) ?? CONTACT.grip;
 const surfaceGrip = h => h.grip ?? envr.grip ?? 1;
 // What each of these contacts of a point holds with (gripForce): kept for as long as it touches the same thing, the same way up,
 // and as it goes on to the next thing of one surface (the seam between two boards).

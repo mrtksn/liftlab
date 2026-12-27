@@ -1,0 +1,83 @@
+{
+ "id": "silicone",
+ "label": "Silicone rubber",
+ "tag": "Rubber",
+ "note": "Soft mounts, grommets, tyres. Its hardness says how stiff it is.",
+ "color": "#d46a3a",
+ "params": {
+  "density": 1100,
+  "hardness": 40,
+  "loss": 0.15,
+  "grip": 0.85
+ },
+ "fields": [
+  {
+   "id": "hardness",
+   "label": "Hardness",
+   "path": [
+    "hardness"
+   ],
+   "min": 20,
+   "max": 80,
+   "step": 5,
+   "u": "Shore A",
+   "dp": 0,
+   "core": true,
+   "hard": true,
+   "hmin": 5,
+   "hmax": 95
+  },
+  {
+   "id": "density",
+   "label": "Density",
+   "path": [
+    "density"
+   ],
+   "min": 100,
+   "max": 4000,
+   "step": 10,
+   "u": "kg/m³",
+   "dp": 0,
+   "hard": true,
+   "hmin": 1,
+   "hmax": 25000
+  },
+  {
+   "id": "loss",
+   "label": "Damping (loss factor)",
+   "path": [
+    "loss"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 2
+  },
+  {
+   "id": "grip",
+   "label": "Grip on a dry, hard floor",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.2,
+   "step": 0.05,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 3
+  }
+ ],
+ "sources": {
+  "density": "Wacker, Solid and liquid silicone rubber: 1.08 to 1.13 for the softer grades",
+  "hardness": "Gent's formula from hardness to stiffness (en.wikipedia.org/wiki/Shore_durometer): 1.7 MPa at 40 Shore A; less sure under 40",
+  "loss": "Wacker, Silicone rubber: tan δ about 0.15 for ordinary grades, 0.07 for highly elastic ones",
+  "grip": "Soft rubber on dry concrete: 0.85 (web.mae.ufl.edu/designlab, Friction coefficients)"
+ },
+ "model": "// How stiff a rubber is follows from its hardness (Gent); it hardly gives way in volume, so it shears with a third of that\nfunction model(p, params) {\n  const s = params.hardness, e = 1e6 * 0.0981 * (56 + 7.62336 * s) / (0.137505 * (254 - 2.54 * s)) * p.fill;\n  return { density: params.density * p.fill, stiffness: e, shear: e / 3, loss: params.loss };\n}\n"
+}

@@ -15,7 +15,7 @@ Object.assign(global, {
 });
 for (const f of ['math.js', 'laws.js', 'defaults-data.js', 'types.js', 'board-hardware.js', 'rt-program.js', 'motor-models.js', 'power-models.js', 'motor-drivers.js', 'motor-wiring.js', 'sensor-models.js', 'sensor-drivers.js', 'hardware.js', 'health.js'])
   vm.runInThisContext(JS(f), { filename: f });
-vm.runInThisContext("var BOARD_KINDS = typesTable('boardKinds'); var seedHash = (a, b) => a * 7919 + b.length; var actuators = () => cfg.comps.filter(c => c.type === 'motor');");
+vm.runInThisContext("var BOARD_KINDS = typesTable('boardKinds'); var seedHash = (a, b) => a * 7919 + b.length; var actuators = () => cfg.comps.filter(c => c.type === 'motor'), propR = c => c.prop ?? 0.1;");
 const near = (a, b, tol, what) => assert.ok(a != null && Math.abs(a - b) <= tol, `${what}: ${a}, not ${b}`), once = (T, set, volts, amps, st = {}) => ({ ...monitorRun(st, T, 'It', set, volts, amps, 0.05) });
 
 /* ── what each chip reads ── */

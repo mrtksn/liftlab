@@ -34,7 +34,7 @@ const LATCH_CODE = { made: new Map(), of: new WeakMap() }, LATCH_TAKES = ['t', '
 const LATCH_OWN = ['id', 'type', 'name', 'pos', 'ltype', 'closed', 'known', 'parent', 'parentPoint', 'selfPoint', 'mass', 'body', 'cog', 'points', 'deviceW'];
 const latchSetNames = T => Object.keys(T.params || {}).filter(k => !Array.isArray(T.params[k]));
 const latchSetting = (l, k, T = latchTypeOf(l)) => +(l[k] ?? T.params[k]) || 0;
-const latchModel = T => modelOf(LATCH_CODE, T, JSON.stringify([T.model, latchSetNames(T)]), () => {
+const latchModel = T => modelOf(LATCH_CODE, T, () => JSON.stringify([T.model, latchSetNames(T)]), () => {
   const { num, rec, opt, state } = RT, nums = names => rec(Object.fromEntries(names.map(k => [k, num])));
   return { names: ['st', 'p', 'params', 'dt'], args: [state(), nums(LATCH_TAKES), nums(latchSetNames(T)), num], ret: rec(Object.fromEntries(Object.entries(LATCH_GIVES).map(([k, must]) => [k, must ? num : opt(num)]))) };
 }, latchSetNames);

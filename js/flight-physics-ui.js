@@ -126,16 +126,34 @@ function buildFlightPhysicsUI() {
 }
 function buildFlightEnvironmentFields() {
   $('#spAir').append(flightNumber(envr, 'pressure', 'Air pressure', 20000, 120000, 100, 'Pa', 101325, () => { refreshEnvelope(); renderMass(); save(); }, 'air'));
-  const check = UI.input({type: 'checkbox', id: 'flight-sensor-effects'}); check.checked = envr.sensorEffects;
-  spRefs.push(() => { check.checked = !!envr.sensorEffects; });
-  check.addEventListener('change', () => { envr.sensorEffects = check.checked; save(); });
-  $('#spDrones').append(el('label', {class: 'check', for: check.id}, check, 'Estimated GPS sky blockage and barometer downwash bias'));
-  const sample = UI.choice({label: 'Overlapping rotor wake sampling', options: [[1, 'One disk point'], [5, 'Five points where wakes overlap']], value: envr.rotorSamples,
-    onChange: value => { envr.rotorSamples = Number(value); save(); }});
-  spRefs.push(() => { sample.value = String(envr.rotorSamples); });
-  sample.id = 'flight-rotor-samples'; $('#spDrones').append(el('div', {class: 'field'}, el('label', {for: sample.id, text: 'Overlapping rotor wakes'}), sample));
+  buildExtras();
 }
+// Extra physics (sim-extras.js): a switch each, how much longer a step takes with it (as measured here while it ran, else as on
+// the Quad X), and how long a second of flight takes with all that is on
+const EXTRAS_UI = { rows: [], now: null, t: 0 };
+const extraShare = (v, known) => v < 0.01 ? '< 1 %' : (known ? '+' : '≈ ') + Math.round(100 * v) + ' %';
+function buildExtras() {
+  const took = el('output', {id: 'extrasTook'}), base = el('i', {}), more = el('b', {});
+  EXTRAS_UI.rows = SIM_EXTRAS.map(x => {
+    const id = 'extra-' + x.id, on = UI.input({type: 'checkbox', id}), cost = el('output', {for: id});
+    on.addEventListener('change', () => { userAction('set', ['env', x.key, on.checked ? x.on : x.off]); EXTRAS_UI.now(); });
+    return { x, on, cost, node: el('div', {class: 'extra', title: x.note}, el('label', {class: 'check', for: id}, on, x.label), cost) };
+  });
+  $('#spExtras').replaceChildren(...EXTRAS_UI.rows.map(r => r.node), el('div', {class: 'extra-time', title: 'How long LiftLab works on a second of flight, all the drones on the map together. The grey part is the extra physics. Past one second it flies in slow motion.'},
+    el('span', {text: 'A second of flight takes'}), el('span', {class: 'ui-meter'}, base, more), took));
+  const sync = () => { for (const {x, on, cost} of EXTRAS_UI.rows) { on.checked = envr[x.key] === x.on; cost.classList.toggle('off', !on.checked); } };
+  EXTRAS_UI.now = () => {
+    sync(); EXTRAS_UI.t = performance.now(); const T = flightPerf.second(); let extra = 0;
+    EXTRAS_UI.rows.forEach(({x, on, cost}, k) => {
+      const v = on.checked && T ? T.each[k] : 0; extra += v; setText(cost, v > 0 ? extraShare(v / Math.max(1e-9, T.all - v), true) : extraShare(x.share, false));
+    });
+    setText(took, T ? T.all.toFixed(T.all < 0.095 ? 3 : 2) + ' s' : '–'); base.style.width = 100 * Math.min(1, T ? T.all - extra : 0) + '%'; more.style.width = 100 * Math.min(1, extra) + '%';
+  };
+  spRefs.push(sync); EXTRAS_UI.now();
+}
+function extrasRender() { if (EXTRAS_UI.now && performance.now() - EXTRAS_UI.t > 1000 && !paneAsleep('paneWorldEnvironment')) EXTRAS_UI.now(); }
 function renderFlightPhysics() {
+  extrasRender();
   const box = $('#flightPhysicsKv'); if (!box || !truth) return;
   const acts = actuators().filter(onBoard), air = flightAtmosphere();
   let area = 0, thrust = 0, mach = 0, rpm = 0, warnings = [];

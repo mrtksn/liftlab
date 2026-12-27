@@ -47,7 +47,7 @@ function powerModelSig(t) {
     ret: rec(Object.fromEntries(Object.entries(powerGives(t)).map(([k, must]) => [k, must ? num : opt(num)]))) };
 }
 const POWER_CODE = { made: new Map(), of: new WeakMap() };
-const powerModel = T => modelOf(POWER_CODE, T, JSON.stringify([T.model, T.kind, T.measures, powerSetNames(T)]), () => powerModelSig(T), powerSetNames);
+const powerModel = T => modelOf(POWER_CODE, T, () => JSON.stringify([T.model, T.kind, T.measures, powerSetNames(T)]), () => powerModelSig(T), powerSetNames);
 
 /* ── a definition's problems (types.js typeErrors) ── */
 function powerTypeErrors(t) {

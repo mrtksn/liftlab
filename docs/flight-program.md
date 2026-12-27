@@ -126,6 +126,10 @@ each frequency, and what the filters leave of it as you move them. When one freq
 notch to … Hz** puts the notch there, and **Follow the motors** turns on the one that stays on them. With the notch on the peak, try the gyro low-pass higher: the answer comes sooner, and
 P and D can often go up. Record again after changing the propellers, the motors or the weight.
 
+The simulator shows the same chart once its frame may vibrate (**Let the frame vibrate** under it, or **Environment → Extra physics**), with the
+names of what shakes and what rings over the humps. So a stiffer arm, soft pads or a filter can be tried there first
+([how close it is](simulation-physics.md#vibration-through-the-structure)).
+
 **The notch that follows** does what Betaflight's dynamic notch does. Betaflight looks for the peaks in a spectrum, for each axis, and puts
 several notches on them. This is one notch for all three axes: `followShake` tracks the strongest shaking between `notchLow` (80 Hz)
 and `notchHigh` (400 Hz), at 1 kHz, and is on it within about 0.1 s. With nothing shaking it stays where it was. The Tuning tab

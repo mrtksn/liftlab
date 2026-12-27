@@ -18,6 +18,25 @@ describe LiftLab's own definitions and that part.
 A joint's motor turns the joint itself: its torque, its damping and its friction go into the arm's motion with the load, gravity
 and the rotor thrust on it, and the arm pushes back on the drone. It is drawn at its real size, with its shaft where its type says.
 
+## Extra physics
+
+What costs time and few designs need is worked out only when it is switched on, each by itself: **Environment → Extra physics**.
+Beside each is what it adds to a physics step: at first as measured on the Quad X, and while it runs as this computer takes it. The
+switches are the map's, as the rest of the environment, so a recording brings its own.
+
+| Kind | At first | Quad X | Hexacopter | Tilt-rotor quad |
+|---|---|---|---|---|
+| [Vibration through the structure](#vibration-through-the-structure) | off | +9.8 µs, 18 % | +14.0 µs, 22 % | +11.9 µs, 13 % |
+| [Overlapping wakes at five points](#airflow-aerodynamic-data-and-sensors) | on | +1.3 µs, 2 % | +2.7 µs, 4 % | +1.7 µs, 2 % |
+| [GPS sky view, barometer downwash](#airflow-aerodynamic-data-and-sensors) | off | under 1 % | under 1 % | under 1 % |
+
+A step is 0.5 ms of flight and took some 54, 62 and 94 µs without it (`node tools/benchmark_extras.cjs`, ± 0.4 µs, one Mac, headless Chrome).
+Switched off, a kind takes nothing: the shipped layouts fly the same to the last bit as before it was there.
+
+Another kind is an entry in `SIM_EXTRAS` ([js/sim-extras.js](../js/sim-extras.js)): its switch in the environment, a name, a line about it and what it costs. The page, the
+assistant and the benchmark take it from there. A device's setting that matters only to it says so (`"extra": "<its id>"`,
+[types.md](types.md#what-every-definition-has)), and shows while it is on.
+
 ## Motor and propeller
 
 Open a motor’s **Physical model** section. Generic mode preserves the existing inferred motor: changing its thrust/prop settings also changes its inferred KV, resistance and inertia. Fixed brushless or brushed mode freezes those traits, so a prop swap changes the load on the same motor. Initial fixed values are estimates, not specifications of an identified product.
@@ -61,7 +80,7 @@ is its grip (0.6: 31°) and slides beyond, a wheel can push off, and what stands
 
 | Grip of | Where it is set | At first |
 |---|---|---|
-| a part | its own `grip`, a wheel's type | `contact.grip`, 0.6 |
+| a part | its own `grip`, a wheel's type, else what it is made of ([materials](types.md#materials)) | `contact.grip`, 0.6 |
 | a floor | **Environment → Ground grip** | 1 (dry; 0.1 is ice) |
 | a map's object | **Map editor → Collision → Grip** | the floor's |
 | two robots on each other | `contact.between` | 0.3 |
@@ -82,13 +101,56 @@ robot doesn't push loose cargo along.
 
 Air pressure and temperature set density and sound speed without resizing motor hardware. Rotor loads/wakes, wings, blunt-part drag, body/payload damping and downwash forces use that density.
 
-The existing inflow/ground-effect/descent model also produces a bounded torque correction. The following motor step uses it, coupling aerodynamic thrust changes to RPM, current and heat with one 0.5 ms delay. Its generic 20% profile / 80% induced-power split is an estimate, not a blade-element calculation. Where a wake can intersect another disk, five fixed samples estimate disk-average inflow; separated disks keep one query. Environment settings can select one-point sampling. The sampling approximates partial/coaxial overlap; it is not wake CFD or validated vortex-ring recovery.
+The existing inflow/ground-effect/descent model also produces a bounded torque correction. The following motor step uses it, coupling aerodynamic thrust changes to RPM, current and heat with one 0.5 ms delay. Its generic 20% profile / 80% induced-power split is an estimate, not a blade-element calculation. Where a wake can intersect another disk, five fixed samples estimate disk-average inflow; separated disks keep one query. **Extra physics** can switch it to one point. The sampling approximates partial/coaxial overlap; it is not wake CFD or validated vortex-ring recovery.
 
 Rigid masses accept drag coefficients. Wing parts and wing-shaped frames accept 2–64 angle-degrees/Cl/Cd rows, with source notes. Interpolation uses the supplied coefficients, blending to the generic stall model over 10° outside coverage. Center of pressure remains generic; Reynolds/Mach-dependent polars and compressibility are not inferred.
 
 Optional GPS/RTK obstruction uses five sky rays, cached for at least 0.1 simulated seconds. Poor visibility increases noise or suppresses fixes; stale fixes expire through the existing sensor path. Barometer wash adds a bounded generic pressure/altitude bias at its existing sampling rate. These effects default off and do not represent satellite geometry, multipath, antenna shielding or measured pressure-port behavior.
 
-Sphere/spring collision geometry and rigid multibody dynamics remain approximations; flexible structures, blade-element/CFD solvers and camera image processing were deferred.
+Sphere/spring collision geometry and rigid multibody dynamics remain approximations: what bends shakes the sensors, not the flight (next). Blade-element/CFD solvers and camera image processing were deferred.
+
+## Vibration through the structure
+
+Without it, each motor shakes a sensor by its distance alone: `shake`, `shakeTurn` and `shakeHz` of its type, a line at its shaft's
+speed. With it (**Extra physics**, or **Tuning → Let the frame vibrate**), the frame bends and rings, so what shakes where depends on how it is built.
+
+**What bends**: the arms, from the frame's edge out to each motor, joint and rod on it; rods; the pads under a sensor. Each arm and rod is 3 to 8
+Timoshenko beams (they give in shear too) of its section and [material](types.md#materials), with every part's mass and inertia
+where it sits. Nothing holds the drone, and its joints stand at their rest angles. All the ways that rings (its modes, by symmetric
+eigenvalues) are worked out when the design changes; up to 24 of them are stepped, those under 3 kHz that a motor can excite and a sensor feels, each
+exactly, four times a physics step (8 kHz).
+
+**What shakes it** is code in the motor's type ([types.md](types.md#its-shaking)), at the shaft's real speed, step by step: a prop a little out of
+balance (once a turn, with the speed squared), its blades passing the arm (twice a turn with two, and again at twice that, weaker), and rough air.
+At first a prop of radius R is out by 2000·R³ g·mm, an estimate: 20 mg at the tip of a 100 mm prop, 2 mg at a 32 mm one, which is where the
+estimator of [Ghalamchi, Jia and Mueller (2019)](https://hiperlab.berkeley.edu/wp-content/uploads/2019/10/2019-Real-time-vibration-based-propeller-fault-diagnosis-for-multicopters.pdf)
+starts from. Each motor's own is 0.4 to 2.7 times that, by the map's seed. A broken one is five times as far out (theirs, with some 40 mg cut off
+the tip, showed as 40 to 120 mg). The ripple as blades pass (3 %) and the rough air are estimates too.
+
+**What an IMU makes of it** is its type's `filter`: the MPU's own low-pass, at 92 Hz as the firmware sets it, run at 8 kHz on the drone's motion with the shaking on it. The chip then samples,
+1000 times a second, so what is left over 500 Hz folds down into its readings: 564 Hz shows at 436.
+
+**Settings**: the frame's and each part's material, the arms' and rods' section (Airframe); under a sensor, one or four soft **pads**, of silicone, gel
+or any material, their side and thickness. A pad's stiffness is Gent and Lindley's for a rubber block held at its faces. The card
+says how fast the arms swing and at how many Hz the sensor bobs on its pads; they help from about 1.4 times that up.
+
+**How close it is**, against the textbook's sums (`node tools/test_structure.js`):
+
+| | Within |
+|---|---|
+| A bare beam's first two swings each way, against Euler's | 0.16 % |
+| An arm with a motor at its end, held at its root | 0.7 % |
+| The Quad X in the air, its hub up as its motors go down | 1 % |
+| What the steps give at up to 505 Hz, against the exact steady answer | 0.04 % (1.5 % at 800 to 1200) |
+| **The humps in the spectrum of what the IMU samples**, five arms of three materials, 33 to 721 Hz | **1.3 %** |
+
+An aluminium arm's 720.7 Hz shows folded, at 288 for 279. A stiffer arm moves its hump up, a longer one down; pads that bob at
+130, 179 and 238 Hz begin to help at 176, 262 and 334.
+
+**Left out**: the hub is stiff, and so are wheels, sensors and solid parts; a joint doesn't give, and rings as it stands at rest; the spinning props' gyroscopic effect; the
+ground, which would hold the feet; joint motors' own shaking. The shaking doesn't push back on the flight. The arms' mass is taken
+out of the frame's for this only. The screws' and glue's damping is an estimate (`structure.joints`, 1.5 %), and on most frames it is most of it. **No real drone has been measured against it**: go by
+where the humps are and how they move, less by how high they stand.
 
 ## Allocation, diagnostics and smooth playback
 
@@ -106,5 +168,10 @@ The animation loop estimates an **11 ms physics CPU budget per frame** and caps 
 slopes, wheels that hold, spin and brake at their grip, rolling without slipping, a turn on the spot, casters that swing round,
 kerbs, boards and meshes without a step at their seams, omni and mecanum drives going where their wheels say, a robot carried by
 what moves under it, and wheels that come off. No real robot has been measured against it.
+
+`node tools/test_structure.js` checks the vibration (the table above), that nothing of it is left when it is off, and that the other
+layouts fly with it on; `node tools/test_materials.js` the materials, the masses that follow from them and what a design carries;
+`node tools/test_materials.cjs` both in the page, up to a notch that takes the hump out. `node tools/benchmark_extras.cjs [layouts]
+[rounds] [map]` measures what each kind of extra physics takes.
 
 `node tools/benchmark_flight.cjs --hardware-gpu` measures production physics batches and full frames. `--baseline` serves tracked files from HEAD. `PLAYWRIGHT_PATH`, `CHROME_PATH` and `BENCH_OUTPUT` customize the local harness. External Three.js must be reachable. Larger/contact-heavy designs, open code/learning panels, sustained learning/calibration, slower devices and hardware measurements need separate coverage.

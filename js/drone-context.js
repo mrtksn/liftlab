@@ -29,6 +29,7 @@ function captureDroneState(out = {}) {
   out.cargo = cargo;
   out.sens = sens;
   out.vib = vib;
+  out.struct = struct;
   out.est = est;
   out.hs = hs;
   out.hb = hb;
@@ -73,6 +74,7 @@ function installDroneState(s) {
   cargo = s.cargo;
   sens = s.sens;
   vib = s.vib;
+  struct = s.struct;
   est = s.est;
   hs = s.hs;
   hb = s.hb;

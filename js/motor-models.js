@@ -33,28 +33,32 @@ const BRIDGE_PLAIN = { label: 'H-bridge', inputs: 'in-in' };   // (a type on a b
 const MOTOR_GIVES = ['torque', 'watts', 'amps', 'heat', 'damp', 'friction', 'drive', 'pitch', 'state'];
 const MOTOR_NONE = Object.freeze(Object.fromEntries(MOTOR_GIVES.map(k => [k, 0])));
 const motorSetNames = t => Object.keys(t.params || {}).filter(k => t.params[k] === null || typeof t.params[k] === 'number' || typeof t.params[k] === 'boolean');
+// Those a piece of its code reads: only they are worked out for it, each time it runs
+const setNamesIn = (code, t) => { const used = new Set(String(code).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ').match(/[A-Za-z_]\w*/g)); return motorSetNames(t).filter(k => used.has(k)); };
+const motorModelNames = t => setNamesIn(t.model, t);
 const motorGoals = t => Array.isArray(t.goal) ? t.goal : [];
 
 /* ── its model, compiled ── */
 function motorModelSig(t) {
   const { num, rec, opt, state } = RT, nums = names => rec(Object.fromEntries(names.map(k => [k, num]))), goal = motorGoals(t);
   return { names: ['st', 'p', 'params', 'dt'],
-    args: [state(), rec({ t: num, cmd: num, on: num, angle: num, speed: num, volts: num, temp: num, ...(goal.length ? { goal: nums(goal) } : {}) }), nums(motorSetNames(t)), num],
+    args: [state(), rec({ t: num, cmd: num, on: num, angle: num, speed: num, volts: num, temp: num, ...(goal.length ? { goal: nums(goal) } : {}) }), nums(motorModelNames(t)), num],
     ret: rec(Object.fromEntries(MOTOR_GIVES.map(k => [k, k === 'torque' || k === 'watts' ? num : opt(num)]))) };
 }
 // A type's model, a motor's or a power source's: { P, key, names: its settings', set: where they go, at: where each input
-// goes, dt, out: where each result is }, or { error }. Kept in `code` by what it's made of (key).
-function modelOf(code, T, key, sig, names) {
+// goes, dt, out: where each result is }, or { error }. Kept in `code` by what it's made of (key(): asked only for a type that is new
+// here, as this runs at every step). fn: its function, when it isn't the type's model (a motor's vibration: structure.js).
+function modelOf(code, T, key, sig, names, fn = 'model') {
   let m = code.of.get(T); if (m) return m;   // (an installed type doesn't change)
-  m = code.made.get(key);
+  key = key(); m = code.made.get(key);
   if (!m) {
     try {
-      const G = sig(), P = rnCompileAll({ model: String(T.model) }, { model: G }, {}), e = Object.entries(P.errors)[0];
+      const G = sig(), P = rnCompileAll({ [fn]: String(T[fn]) }, { [fn]: G }, {}), e = Object.entries(P.errors)[0];
       if (e) { const w = P.where[e[0]] || {}; m = { error: (w.line ? 'line ' + w.line + ': ' : '') + (w.reason || e[1]) }; }
       else {
         rnVerify(P); P.rand = () => randn();
-        const f = P.fns.model, arg = n => f.args[G.names.indexOf(n)], p = arg('p'), put = Object.fromEntries(rnFields(p.t).map(([k, , o]) => [k, p.addr + o]));
-        m = { P, key, names: names(T), set: arg('params').addr, dt: (arg('dt') || {}).addr, at: put, out: rnFields(f.ret.t).map(([k, ft, o]) => [k, f.ret.addr + o, ft.k === 'opt']) };
+        const f = P.fns[fn], arg = n => f.args[G.names.indexOf(n)], p = arg('p'), put = Object.fromEntries(rnFields(p.t).map(([k, , o]) => [k, p.addr + o]));
+        m = { P, key, fn, names: names(T), set: arg('params').addr, dt: (arg('dt') || {}).addr, at: put, out: rnFields(f.ret.t).map(([k, ft, o]) => [k, f.ret.addr + o, ft.k === 'opt']) };
       }
     } catch (e) { m = { error: e.message }; }
     if (code.made.size > 64) code.made.clear();
@@ -66,7 +70,7 @@ function modelOf(code, T, key, sig, names) {
 // starts again then.
 function modelRun(m, st, out) {
   const A = st.arena;
-  try { rnRun(m.P, A, 'model'); } catch (e) { st.arena = rnArena(m.P); return e.message; }
+  try { rnRun(m.P, A, m.fn); } catch (e) { st.arena = rnArena(m.P); return e.message; }
   let sum = 0;
   for (const [k, a, opt] of m.out) { const v = opt ? A[a] ? A[a + 1] : 0 : A[a]; out[k] = v; sum += v; }
   if (Number.isFinite(sum)) return '';
@@ -84,8 +88,8 @@ function deviceSays(st, what, name, why) { if (why) { deviceFails(st, 'why', wha
 // written the same way (defaults/types/motors/, power/); health.js runs those a part has, as often as each reads.
 const SENSE_CODE = { made: new Map(), of: new WeakMap() }, senseTakes = T => ['t', 'temp', ...(T.drives ? ['speed', 'amps'] : [])];
 function senseModel(T, s) {
-  const { num, rec, state } = RT, nums = names => rec(Object.fromEntries(names.map(k => [k, num]))), names = motorSetNames(T);
-  return modelOf(SENSE_CODE, s, JSON.stringify([s.model, s.gives, senseTakes(T), names]), () => ({ names: ['st', 'p', 'params', 'dt'], args: [state(), nums(senseTakes(T)), nums(names), num], ret: nums(s.gives) }), () => names);
+  const { num, rec, state } = RT, nums = names => rec(Object.fromEntries(names.map(k => [k, num])));
+  return modelOf(SENSE_CODE, s, () => JSON.stringify([s.model, s.gives, senseTakes(T), motorSetNames(T)]), () => ({ names: ['st', 'p', 'params', 'dt'], args: [state(), nums(senseTakes(T)), nums(motorSetNames(T)), num], ret: nums(s.gives) }), () => motorSetNames(T));
 }
 function senseErrors(t) {
   if (t.sensors == null) return [];
@@ -108,7 +112,7 @@ function senseRun(st, T, s, name, now, of, set, dt) {
 }
 
 const MOTOR_CODE = { made: new Map(), of: new WeakMap() };
-const motorModel = T => modelOf(MOTOR_CODE, T, JSON.stringify([T.model, motorGoals(T), motorSetNames(T)]), () => motorModelSig(T), motorSetNames);
+const motorModel = T => modelOf(MOTOR_CODE, T, () => JSON.stringify([T.model, motorGoals(T), motorSetNames(T)]), () => motorModelSig(T), motorModelNames);
 
 /* ── a definition's problems (types.js typeErrors) ── */
 // What a joint is besides its motor (joints.js): a setting of its motor's can't have these names, as both are kept in the part
@@ -136,6 +140,7 @@ function motorTypeErrors(t) {
   if (t.drivers != null) e.push(...bridgeErrors(t));
   if (t.amps != null && !(t.drives === 'joint' && name(t.amps))) e.push('amps: the name of the setting with the most current it takes (a joint\'s)');
   if (t.presets != null) e.push(...typePresetErrors(t));
+  if (typeof shakeErrors === 'function') e.push(...shakeErrors(t));   // (what it shakes the frame with: structure.js)
   if (t.drives === 'joint' && t.body && Object.keys(t.body).length) e.push(...motorBodyErrors(t.body));
   if (t.supply != null && !(t.supply >= 3 && t.supply <= 60)) e.push('supply: the volts its own regulator gives it (left out: the pack\'s)');
   if (typeof t.model !== 'string' || t.model.length > 20000 || !/\bfunction\s+model\s*\(/.test(t.model)) e.push('model: rn code, function model(st, p, params, dt), up to 20000 characters');
@@ -181,6 +186,7 @@ const MOTOR_ESTIMATES = {
   min: c => motorBus(c).escMin, max: c => motorBus(c).escMax,
   maxDuty: c => (motorWire(c).maxDuty ?? 100) / 100,
   cutoff: c => { const b = battCfg(); return (b.escCut ?? 2.8) * Math.max(1, b.cells - hb.cellsLost); },   // (as many cells as it finds)
+  imbalance: c => 2000 * propR(c) ** 3, propHeight: c => 350 * propR(c),   // (g·mm and mm, by the prop's size: docs/simulation-physics.md, "Vibration")
   governed: c => isCollective(c) ? GOV * flightMotor(c).Om : 0, rotorTorque: c => isCollective(c) ? collectiveTorque(c) : 0,
   center: c => motorWire(c).center ?? 1500, usPerRad: c => motorWire(c).usPerRad ?? 636.6,
   inertia: c => 0.0005 * Math.max(0.1, motorSetting(c, 'torque')),   // (a gearbox's, bigger for a stronger one)

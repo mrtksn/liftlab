@@ -100,4 +100,12 @@ function shakeByMotor(F, size) {
   CHECK(on.hover.lean < 1.5 && on.phase === 5 && on.cuts === 0 && on.lean < off.lean + 2 && on.down === 2, `it flies as before (level to ${on.hover.lean.toFixed(1)}°, ${on.lean.toFixed(0)}° at most moving), and lands`);
   const F = hover(0, 0); F.set({ notchFollow: 1 }); const r = jitter(F); CHECK(r.lean < 1.5 && F.show().phase === 5 && r.cuts === 0, 'switched on in the hover with nothing shaking: it flies on level');
 }
+// Where what shakes faster than half the recording's rate shows, and the marks over it
+{
+  const at = [[145, 145], [500, 500], [507, 493], [563.9, 436.1], [1000, 0], [1290, 290], [1720, 280]].map(([hz, f]) => Math.abs(G.fold(hz, 1000) - f));
+  CHECK(Math.max(...at) < 1e-9, 'a frequency over half the rate folds down');
+  const b = G.brackets([{ name: 'motors', hz: 152 }, { name: 'motors', hz: 140 }, { name: 'motors', hz: 148 }, { name: 'motors', hz: 210 }, { name: 'arms', hz: 446 }, { name: 'arms', hz: 564 }, { name: 'arms', hz: 530 }, { name: 'blades', hz: 145 }], 1000);
+  CHECK(JSON.stringify(b.map(x => [x.name, x.from, x.to, x.folded, x.all.length])) === JSON.stringify([['motors', 140, 152, false, 3], ['blades', 145, 145, false, 1], ['motors', 210, 210, false, 1], ['arms', 436, 436, true, 1], ['arms', 446, 446, false, 1], ['arms', 470, 470, true, 1]]), 'marks close together are one bracket, folded ones by themselves');
+  CHECK(G.brackets([], 1000).length === 0, 'nothing marked: no brackets');
+}
 console.log(bad ? bad + ' FAILED' : 'gyro spectrum: ok'); process.exit(bad ? 1 : 0);

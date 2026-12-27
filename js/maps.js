@@ -230,8 +230,8 @@ function mapDecode(doc, keep) {
   const ranges = { wind: [0, Infinity], windDir: [-Infinity, Infinity], turb: [0, 1], spread: [0, Infinity], texture: [0, 1], light: [0, 1], ambient: [-Infinity, Infinity], pressure: [20000, 120000], grip: [0, Infinity], rotorSamples: [1, 5] }, environment = {};
   for (const k of Object.keys(DEFAULT_ENVIRONMENT)) {
     if (k === 'fields') { try { environment.fields = worldFieldsDecode(w.environment?.fields ?? DEFAULT_ENVIRONMENT.fields); } catch (e) { bad('environment: ' + e.message); } continue; }
-    const v = w.environment?.[k] ?? (k === 'grip' ? DEFAULT_ENVIRONMENT.grip : undefined);   // (a map from before the ground had one)
-    if (k === 'sensorEffects' ? typeof v !== 'boolean' : !Number.isFinite(v) || v < ranges[k][0] || v > ranges[k][1]) bad('environment: ' + k);
+    const v = w.environment?.[k] ?? (['grip', 'structure'].includes(k) ? DEFAULT_ENVIRONMENT[k] : undefined);   // (a map from before it: as it was then)
+    if (typeof DEFAULT_ENVIRONMENT[k] === 'boolean' ? typeof v !== 'boolean' : !Number.isFinite(v) || v < ranges[k][0] || v > ranges[k][1]) bad('environment: ' + k);
     if (k === 'rotorSamples' && ![1, 5].includes(v)) bad('rotor sampling');
     environment[k] = v;
   }

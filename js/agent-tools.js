@@ -96,7 +96,7 @@ const AGENT_TOOLS = {
         const o = c[k] ?? own ?? 0, f = K && (T.fields || []).find(f => typeParam(f) === k), lo = f && (f.hmin ?? f.min), hi = f && (f.hmax ?? f.max);
         if (typeof v === 'number' && (v < lo || v > hi)) { bad.push(`${k}: ${lo} to ${hi}`); continue; }
         if (Array.isArray(o) ? !(Array.isArray(v) && v.length === o.length && v.every(x => typeof x === typeof o[0] && (typeof x !== 'number' || isFinite(x)))) : typeof v !== typeof o || (typeof v === 'number' && !isFinite(v))) { bad.push(`${k}: expected ${Array.isArray(o) ? 'an array of ' + o.length : typeof o}`); continue; }
-        c[k] = Array.isArray(v) ? v.slice() : v;
+        c[k] = Array.isArray(v) ? v.slice() : v; if (k === 'mass' && c.material?.auto) materialAuto(c, false);   // (set: it no longer follows its material)
       }
       if (isHolder(c)) carryAlong(c); if (c.type === 'hang') reseatPend(c);
       undoKey = null; structural();
@@ -122,6 +122,28 @@ const AGENT_TOOLS = {
       undoKey = null; if (Object.keys(a).length > 1) { doReset(); structural(); renderComputers(true); }
       return { ...agentMotor(c), ...(bad.length ? { not_set: bad } : {}) };
     } },
+  set_material: { desc: 'What something is made of, how it is shaped across, how it is held. id: a part, "frame", or "arms" (the frame\'s). material: ' + Object.keys(TYPES_SHIPPED.materials).join(', ') + ', one of the user\'s own, or "" for none; fill: how much of its shape is material, 0.01…1; auto: its mass follows from it (the frame, a rod, a solid part); figures: its own in place of the material\'s, { density, stiffness, … }; section: a rod\'s or the arms\': { shape: "tube", d, wall } or { shape: "bar", w, h } [m]; pads: soft ones under a sensor that feels motion, { material, side, thick [m], count: 1 or 4 }, or null: screwed down. With only `id`: what it is now, and how fast it swings [Hz].',
+    params: obj({ id: { type: ['integer', 'string'] }, material: { type: 'string' }, fill: { type: 'number' }, auto: { type: 'boolean' }, figures: { type: 'object', additionalProperties: { type: 'number' } },
+      section: obj({ shape: { type: 'string', enum: ['tube', 'bar'] }, d: { type: 'number' }, wall: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } }), pads: { type: ['object', 'null'] } }, ['id']),
+    run: a => {
+      const arms = a.id === 'arms', c = arms || a.id === 'frame' ? cfg.frame : partOf(a.id), solid = c === cfg.frame || ['link', 'mass'].includes(c.type), beam = arms || c.type === 'link';
+      const kind = id => { if (!materialType(id)) throw new Error('no such material: one of ' + Object.keys(TYPES.materials).join(', ')); return id; };
+      if (!solid && ['material', 'fill', 'auto', 'figures'].some(k => a[k] != null)) throw new Error('only the frame, its arms, a rod or a solid part has a material; a sensor has pads');
+      if (a.section && !beam) throw new Error('only a rod or the arms have a section'); if (a.pads && !(c !== cfg.frame && chipType(sensorTypeOf(c)))) throw new Error('only a sensor that feels motion sits on pads');
+      if (solid) {
+        let m = arms ? cfg.frame.arms?.material : c.material; const was = m;
+        if (a.material != null) m = a.material ? { type: kind(a.material), ...(m?.fill ? { fill: m.fill } : {}), ...(m?.auto ? { auto: true } : {}) } : undefined;
+        if (!m && (a.fill != null || a.auto || a.figures)) { if (!arms) throw new Error('it has no material yet: give one'); m = { ...armsSpec().material }; }
+        if (m) { m = { ...m }; if (a.fill != null) m.fill = clamp(num(a.fill, 1), 0.01, 1); for (const [k, v] of Object.entries(a.figures || {})) { if (!materialSetNames(materialType(m.type)).includes(k)) throw new Error(k + ': it has ' + materialSetNames(materialType(m.type)).join(', ')); m[k] = num(v, m[k]); } }
+        if (JSON.stringify(m) !== JSON.stringify(was)) { if (arms) armsSet({ material: m || null }); else if (m) c.material = m; else delete c.material; }
+        if (a.auto != null && !arms && c.material) { const f = c.material.fill; materialAuto(c, a.auto); if (a.fill != null) c.material.fill = f; }
+      }
+      if (a.section) { const s = sectionFix(a.section); if (!s) throw new Error('section: sizes in metres'); if (arms) armsSet({ shape: armsSpec().shape, ...s }); else rodSet(c, s); }
+      if (a.pads !== undefined && c.type === 'sensor') { const p = a.pads; if (!p) delete c.pad; else { const x = { ...PAD_FIRST, ...c.pad, ...p, material: { ...(p.material ? {} : c.pad?.material), type: kind(p.material || c.pad?.material.type || 'gel') } }; if (!padOk(x)) throw new Error('pads: side and thick in metres'); c.pad = x; partMadeFix(c); } }
+      if (Object.keys(a).length > 1) { undoKey = null; structural(); frameMassField.refresh(); renderFrameShape(); }
+      const m = arms ? armsSpec().material : c.material, r2 = v => v.map(x => Math.round(x)), sw = arms ? armsSwing() : c.type === 'link' ? rodSwing(c) : null, P = c.type === 'sensor' ? padOf(c) : null;
+      return { id: a.id, ...(solid ? { material: m || null } : {}), ...(arms ? {} : { mass: c.mass }), ...(beam ? { section: sectionPlain(arms ? armsSpec() : rodSection(c)) } : {}), ...(sw ? { swings_hz: r2(sw) } : {}), ...(c.type === 'sensor' ? { pads: c.pad || null } : {}), ...(P ? { bobs_hz: Math.round(P.hz) } : {}) };
+    } },
   add_part: { desc: 'Add a part: on the frame (default), on a joint/rod/latch (`on`: its id), or, for joint, link or latch, `between` a part (its id) and what it hangs on, which keeps that part in place. Then `fields` as set_part. Types: motor, tilt (a motor on a joint), joint (it turns what it carries: a servo, or any motor set_motor gives it), link (rod), mass, hang (mass on a cable), wing, latch, drive (a wheel on a gear motor; on a joint that turns on and on, the wheel alone), wheel (it turns freely), caster, imu, mag, baro, fix (position fix), flow.',
     params: obj({ type: { type: 'string', enum: PART_TYPES }, on: { type: ['integer', 'string'] }, between: { type: ['integer', 'string'] }, fields: { type: 'object' } }, ['type']),
     run: a => {
@@ -143,7 +165,7 @@ const AGENT_TOOLS = {
   set_frame: { desc: 'The frame and the drone as a whole: frame_mass [kg], battery fields (type: a battery type\'s id, lipo unless you change it; cells, capacity [Ah], rInt [ohm], startSoc 0…1…).',
     params: obj({ frame_mass: { type: 'number' }, battery: { type: 'object' } }),
     run: a => {
-      if (a.frame_mass != null) { cfg.frame.mass = clamp(num(a.frame_mass, cfg.frame.mass), 0.002, 50); frameMassField.refresh(); }
+      if (a.frame_mass != null) { cfg.frame.mass = clamp(num(a.frame_mass, cfg.frame.mass), 0.002, 50); if (cfg.frame.material?.auto) materialAuto(cfg.frame, false); frameMassField.refresh(); renderFrameShape(); }
       if (a.battery) {
         const { type, ...set } = a.battery, kinds = Object.values(TYPES.power).filter(t => t.kind === 'battery').map(t => t.id), pack = asSource(mainPack(computers(), cfg.comps));
         if (type != null && !kinds.includes(type)) throw new Error('battery.type: one of ' + kinds.join(', '));
@@ -209,13 +231,14 @@ const AGENT_TOOLS = {
       const why = latchSet(a.latch, a.action === 'open' ? 0 : 1); if (why) throw new Error(why);
       return { done: a.action, latch: l.name };
     } },
-  environment: { desc: 'The map and its environment: wind [m/s], windDir (where it blows toward, deg), turb (turbulence 0…1), spread (motor and prop differences, × typical), texture (ground, for optical flow 0…1), grip (of the ground, for wheels and whatever stands on it: 1 a dry floor, 0.1 ice), light 0…1, ambient [°C]; terrain: open, parkour or city (changing it restarts the flight).',
-    params: obj({ wind: { type: 'number' }, windDir: { type: 'number' }, turb: { type: 'number' }, spread: { type: 'number' }, texture: { type: 'number' }, grip: { type: 'number' }, light: { type: 'number' }, ambient: { type: 'number' }, terrain: { type: 'string', enum: ['open', 'parkour', 'city'] } }),
+  environment: { desc: 'The map and its environment: wind [m/s], windDir (where it blows toward, deg), turb (turbulence 0…1), spread (motor and prop differences, × typical), texture (ground, for optical flow 0…1), grip (of the ground, for wheels and whatever stands on it: 1 a dry floor, 0.1 ice), light 0…1, ambient [°C]; terrain: open, parkour or city (changing it restarts the flight). extras: extra physics, each on or off: ' + SIM_EXTRAS.map(x => `${x.id} (${x.label.toLowerCase()})`).join(', ') + '.',
+    params: obj({ wind: { type: 'number' }, windDir: { type: 'number' }, turb: { type: 'number' }, spread: { type: 'number' }, texture: { type: 'number' }, grip: { type: 'number' }, light: { type: 'number' }, ambient: { type: 'number' }, terrain: { type: 'string', enum: ['open', 'parkour', 'city'] }, extras: obj(Object.fromEntries(SIM_EXTRAS.map(x => [x.id, { type: 'boolean' }]))) }),
     run: a => {
       for (const [k, [lo, hi]] of Object.entries(ENV_RANGE)) if (a[k] != null) envr[k] = clamp(num(a[k], envr[k]), lo, hi);
+      for (const x of SIM_EXTRAS) if (typeof a.extras?.[x.id] === 'boolean') userAction('set', ['env', x.key, a.extras[x.id] ? x.on : x.off]);
       if (a.terrain && a.terrain !== terrain.kind) applyTerrain(a.terrain, terrain.seed);
       syncSp();
-      return { ...Object.fromEntries(Object.keys(ENV_RANGE).map(k => [k, envr[k]])), terrain: terrain.kind };
+      return { ...Object.fromEntries(Object.keys(ENV_RANGE).map(k => [k, envr[k]])), terrain: terrain.kind, extras: Object.fromEntries(SIM_EXTRAS.map(x => [x.id, extraOn(x.id)])) };
     } },
   break_part: { desc: 'Make a part fail in flight, to test the drone: a motor (mode: stop, loss, prop), a joint (jam, limp), or the battery (id "battery"; mode: cell, cut). Until the next reset.',
     params: obj({ id: { type: ['integer', 'string'] }, mode: { type: 'string' } }, ['id']),

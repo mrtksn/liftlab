@@ -16,7 +16,7 @@ const FD = {
   tmax: { label: 'Max thrust', hmax: 200,  path: ['tmax'], min: 0.5, max: 30, step: 0.5, u: 'N', dp: 1 },
   fm: { label: 'Prop efficiency (figure of merit)', path: ['fm'], min: 0.3, max: 0.85, step: 0.01, u: '', dp: 2 },
   tau: { label: 'Spin-up time constant · hidden', hmin: 0.001, hmax: 1,  path: ['tau'], min: 0.01, max: 0.2, step: 0.005, u: 'ms', dp: 0, k: 1000 },
-  mass: { label: 'Mass', hmax: 50,  path: ['mass'], min: 0.01, max: 2, step: 0.01, u: 'kg', dp: 2 },
+  mass: { label: 'Mass', hmax: 50,  path: ['mass'], min: 0.01, max: 2, step: 0.01, u: 'kg', dp: 3 },
   health: { label: 'Health (thrust delivered)', path: ['health'], min: 0, max: 100, step: 1, u: '%', dp: 0 },
   tmaxC: { label: 'Temperature limit', path: ['tmaxC'], min: 60, max: 180, step: 5, u: '°C', dp: 0 },
   cool: { label: 'Cooling (1 = typical)', path: ['cool'], min: 0.2, max: 2, step: 0.05, u: '×', dp: 2 },
@@ -143,7 +143,7 @@ function refreshCard(c) {
 }
 // A sensor's own fields, as its type lists them: a preset choice first (the position fix's GPS, RTK …), its hints, where
 // it is and, if it has axes, how it's turned; then each field: a slider, a choice, or a switch.
-function sensorFields(c, T, pos) {
+function sensorFields(c, T, pos, rerender) {
   const out = [], P = T.presets;
   if (P) out.push(selectF(c, P.param, P.label || 'Type', [...Object.entries(P.choices).map(([k, p]) => [k, p.label]), ['custom', P.custom || 'Custom']], () => {
     if (c[P.param] !== 'custom') Object.assign(c, sensorPresetValues(sensorTypeId(c), c[P.param])); rerender(); save();
@@ -152,7 +152,8 @@ function sensorFields(c, T, pos) {
   if (T.posHint) out.push(el('p', { class: 'hint', text: T.posHint }));
   out.push(pos);
   if (T.axes) out.push(physF(el('div', { class: 'subgrid' }, slider(c, 'mr'), slider(c, 'mp'), slider(c, 'my'))));
-  for (const f of T.fields || []) out.push(f.check ? checkF(c, f.id, f.check) : f.choices ? selectF(c, f.id, f.label, f.choices) : slider(c, f.id, f));
+  out.push(...padFields(c, rerender));
+  for (const f of T.fields || []) if (!f.extra || extraOn(f.extra)) out.push(f.check ? checkF(c, f.id, f.check) : f.choices ? selectF(c, f.id, f.label, f.choices) : slider(c, f.id, f));
   return out;
 }
 // A part's motor, as its type lists it (motor-models.js): a joint's is chosen here, a propeller's with its wiring; the model
@@ -167,7 +168,7 @@ function motorFields(c, rerender) {
   const face = joint && c.mode === 'manual' ? motorFace(c, T) : null;
   const set = (k, v) => { motorSet(c, k, v); edited(c, k); if (model) model.value = motorPresetOf(c, T); };
   for (const f of T.fields || []) {
-    const k = f.check ? f.id : f.path[0], get = () => motorSetting(c, k, T); if (elsewhere.includes(k) || k in only || k === 'range' && motorTurns(c, T) === 'free') continue;
+    const k = f.check ? f.id : f.path[0], get = () => motorSetting(c, k, T); if (f.extra && !extraOn(f.extra) || elsewhere.includes(k) || k in only || k === 'range' && motorTurns(c, T) === 'free') continue;
     if (f.choices) { pick(f.id, f.label, f.choices, get(), v => set(k, +v)); continue; }
     if (f.check) { out.push(checkRow(pre + f.id, f.check, !!get(), v => set(k, v))); continue; }
     const n = numField(pre + f.id, f, get, v => set(k, v)); cardRefresh.get(c.id).push(n.refresh); out.push(n.node);
@@ -274,7 +275,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
   } else if (c.type === 'link') {
     const carried = descendants(c);
     b.append(el('p', { class: 'hint', text: carried.length ? 'At its far end: ' + carried.map(x => x.name).join(', ') + '.' : 'A stick or lever. Attach parts to it (drag them onto it in the list) and they ride at its far end.' }),
-      el('span', { class: 'lbl', text: 'Base' }), pos, presetSel(ROD_PRESETS, 'az', 'el', 'Points'), slider(c, 'laz'), slider(c, 'lel'), slider(c, 'lroll'), slider(c, 'llen'), slider(c, 'mass'),
+      el('span', { class: 'lbl', text: 'Base' }), pos, presetSel(ROD_PRESETS, 'az', 'el', 'Points'), slider(c, 'laz'), slider(c, 'lel'), slider(c, 'lroll'), slider(c, 'llen'), slider(c, 'mass'), ...partMadeFields(c, rerender),
       checkF(c, 'known', 'Controller knows this rod\'s mass'));
   } else if (c.type === 'mass') {
     if (c.model) { const m = physF(partModelFields(c)); m.classList.add('core-f'); b.append(physF(slider(c, 'mass')), pos, m); }
@@ -286,6 +287,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
       if (c.shape === 'box') b.append(physF(el('div', { class: 'subgrid' }, slider(c, 'lx'), slider(c, 'ly'), slider(c, 'lz'))));
       else if (c.shape === 'sphere') b.append(physF(slider(c, 'radius'))); else b.append(physF(slider(c, 'radius')), physF(slider(c, 'length')));
     }
+    b.append(...partMadeFields(c, rerender).map(physF));
     {   // electronics are listed (and drawn apart) in the Computers tab; anything else here
       const id = `f-${c.id}-elec`, i = UI.input({ type: 'checkbox', id }); i.checked = partIsElec(c);
       i.addEventListener('change', () => { c.elec = i.checked; undoKey = c.id + ':elec'; structural(); if (typeof renderComputers === 'function') renderComputers(true); });
@@ -316,7 +318,7 @@ function compBody(c, only) {   // only: 'part' (its own settings) or 'phys' (its
   } else if (c.type === 'sensor') {
     const T = sensorTypeOf(c);
     if (T) {
-      b.append(...sensorFields(c, T, pos));
+      b.append(...sensorFields(c, T, pos, rerender));
       if (T.model && (c.kind === 'dev' || typeSource('sensors', sensorTypeId(c)) !== 'builtin')) b.append(sensorReadout(c));   // (a model of your own, or a device: what it reads now, or why not)
     } else b.append(el('p', { class: 'hint bad core-f', text: 'Its type (' + (c.stype || c.kind) + ') isn\'t installed: add it to the library to edit it.' }), pos);
     b.append(physF(slider(c, 'smass')), physF(checkF(c, 'known', T && T.known || 'Controller knows the position')));
@@ -419,7 +421,7 @@ function renderComps1() {
   const fHead = UI.button({ class: 'comp-head', type: 'button', 'aria-expanded': String(fOpen), 'data-focus-key': 'head-frame', id: 'frameHead', title: 'The frame: its shape, size and mass. Drop a part here to take it off a joint or rod.' },
     el('span', { class: 'tag ui-tag tag-frame', text: 'Frame' }), el('span', { class: 'comp-name', text: frameWing() ? 'Frame (wing)' : 'Frame' }), el('span', { class: 'comp-sum', id: 'frameSum', text: frameSummary() }));
   fHead.addEventListener('click', () => { const open = openSet.has('frame'); openSet.clear(); if (!open) openSet.add('frame'); renderComps(); });
-  frameShapeBox.hidden = !fOpen;
+  frameShapeBox.hidden = !fOpen; if (fOpen) { renderFrameShape(); frameMassField.refresh(); }   // (as the design is now: its arms go out to the motors)
   const frameRow = UI.card({ class: 'comp frame-card' + (fOpen ? ' open' : ''), 'data-drop': 'frame' }, el('div', { class: 'comp-top' }, fHead), frameShapeBox);
   dropTarget(frameRow, null); L.append(frameRow);
   const put = (c, box) => {
@@ -445,6 +447,7 @@ function edited(c, key) {
   if (c.type === 'mass' && c.battery && key === 'mass') {
     c.batteryAutoMass = false; const checkbox = document.getElementById(`physics-${c.id}-auto`); if (checkbox) checkbox.checked = false;
   }
+  if (c.material?.auto && key === 'mass') { materialAuto(c, false); const box = document.getElementById(`f-${c.id}-matauto`); if (box) box.checked = false; }   // (a mass set by hand stays)
   undoKey = `${c.id}:${key}`;   // repeated edits to the same field (a slider or handle drag) are one undo step
   const P = c.type === 'sensor' && (sensorTypeOf(c) || {}).presets;   // (a setting a preset fills, changed: no longer that preset)
   if (P && c[P.param] !== 'custom' && (sensorTypeOf(c).fields || []).some(f => f.id === key && f.preset)) {
@@ -452,7 +455,7 @@ function edited(c, key) {
   }
   if (isHolder(c)) carryAlong(c);
   recomputeProps(); if (c.type === 'hang' && (key === 'cable' || key === 'x' || key === 'y' || key === 'z')) reseatPend(c);
-  if (c.type === 'motor' && (key === 'prop' || key === 'tmax' || key === 'fm')) refreshCard(c);
+  if (c.type === 'motor' && (key === 'prop' || key === 'tmax' || key === 'fm') || c.material?.auto) refreshCard(c);
   if (c.type === 'motor' && key === 'prop' && !c.propPhysics?.rows) {
     const area = document.querySelector(`[data-id="${c.id}"] textarea[aria-label="Measured fixed-pitch prop data"]`);
     if (area) { area.value = ''; const status = area.parentElement.querySelector('[role="status"]'); if (status) status.textContent = 'No imported data. Generic model in use.'; }
@@ -732,7 +735,7 @@ function spSlider(key, label, min, max, step, u, obj, ends) {
 }
 function setTargetOrWorld([which, key, v]) {
   if (which === 'sp') { setpoint[key] = v; fleet.active.goal = null; flyTo(setpoint.x, setpoint.y, setpoint.z, setpoint.yaw * D2R); fleetSave(); }   // (holding its place: it goes there; on the ground: Reset starts there)
-  else { envr[key] = v; refreshEnvelope(); renderMass(); save(); }
+  else { envr[key] = v; refreshEnvelope(); renderMass(); save(); if (droneUiActive() && SIM_EXTRAS.some(x => x.key === key)) { renderComps(); renderComputers(true); } }   // (what is there to set for it, on the cards)
   if (droneUiActive()) syncSp();
 }
 function syncSp() { for (const r of spRefs) r(); }  // keep the target fields in step with flying
@@ -775,7 +778,7 @@ function afterLoad() {
   truth = null; recomputeProps(); renderBattery(); cPts = contactPoints(); rebuildDrone(); renderComps(); buildActRows(); doReset(); refreshEnvelope(); renderMass(); save();
 }
 const frameMassField = numField('frameMass', { label: 'Mass', min: 0.01, max: 2, hmin: 0.002, hmax: 50, step: 0.001, u: 'kg', dp: 3 }, () => cfg.frame.mass,
-  v => { cfg.frame.mass = v; undoKey = 'frame'; recomputeProps(); refreshEnvelope(); renderMass(); save(); setText($('#frameSum'), frameSummary()); });
+  v => { cfg.frame.mass = v; if (cfg.frame.material?.auto) { materialAuto(cfg.frame, false); $('#frame-matauto').checked = false; } undoKey = 'frame'; recomputeProps(); refreshEnvelope(); renderMass(); save(); setText($('#frameSum'), frameSummary()); });
 // The frame's editor lives in Airframe's Frame card (renderComps), like a part's: one instance, moved into the card.
 const frameShapeBox = el('div', { id: 'frameShape', class: 'comp-body frame-body' });
 const frameSummary = () => { const d = frameDims(), g = cfg.frame.mass * 1000; return (g < 100 ? g.toFixed(g < 10 ? 1 : 0) + ' g' : (g / 1000).toFixed(2) + ' kg') + ' · ' + (frameWing() ? 'wing · span ' + d[1].toFixed(2) + ' m' : d.map(v => +(v * 1000).toFixed(1)).join(' × ') + ' mm'); };
@@ -783,7 +786,7 @@ const frameSummary = () => { const d = frameDims(), g = cfg.frame.mass * 1000; r
 // incidence).
 function renderFrameShape() {
   const box = frameShapeBox; box.textContent = '';
-  const changed = (key = 'frame-shape') => { undoKey = key; recomputeProps(); cPts = contactPoints(); rebuildDrone(); refreshEnvelope(); renderMass(); save(); setText($('#frameSum'), frameSummary()); };
+  const changed = (key = 'frame-shape') => { undoKey = key; recomputeProps(); frameMassField.refresh(); cPts = contactPoints(); rebuildDrone(); refreshEnvelope(); renderMass(); save(); setText($('#frameSum'), frameSummary()); };
   const sel = UI.select( { id: 'frameAero' }, el('option', { value: 'prism', text: 'Box (a hub or a plate)' }), el('option', { value: 'wing', text: 'Wing (lift and drag)' }));
   sel.value = frameWing() ? 'wing' : 'prism';
   sel.addEventListener('change', () => { cfg.frame.aero = sel.value; changed(); renderFrameShape(); });
@@ -793,13 +796,15 @@ function renderFrameShape() {
     box.append(el('div', { class: 'subgrid' }, sz(0, 'Size X', { min: 0.02, max: 0.5 }), sz(1, 'Size Y', { min: 0.02, max: 0.5 }), sz(2, 'Size Z', { min: 0.001, max: 0.08 })),
       frameMassField.node, el('p', { class: 'hint', text: 'X forward, Y left, Z up, centred on the hub. Its inertia, the corners it lands on, its collisions and the rotors\' wash on it follow the size; a thin plate is fine (2 mm).' }));
   } else box.append(frameMassField.node);
-  box.append(partMassFields(cfg.frame, true));
-  if (!frameWing()) return;
+  box.append(...frameMadeFields(k => changed('frame-' + k), () => keepFocus(renderFrameShape)));
+  box.append(partMassFields(cfg.frame, true)); const more = () => { if (box.querySelector(':scope>.more-f')) box.append(el('div', { class: 'dactions' }, moreButton({ tag: 'Frame', name: frameSummary() }, () => [box], 'frameMore'))); };
+  if (!frameWing()) return more();
   const f = (key, d) => numField('frame-' + key, d, () => frameShapeOf()[key], v => { cfg.frame[key] = v; changed(); }).node;
   box.append(el('div', { class: 'subgrid' }, f('span', { label: 'Span', min: 0.2, max: 2, hmin: 0.1, hmax: 4, step: 0.01, u: 'm', dp: 2 }), f('chord', { label: 'Chord', min: 0.05, max: 0.8, hmax: 1.5, step: 0.01, u: 'm', dp: 2 }), f('thick', { label: 'Thickness', min: 0.005, max: 0.1, hmax: 0.2, step: 0.005, u: 'm', dp: 3 })),
     f('inc', { label: 'Incidence (leading edge up)', min: -20, max: 20, step: 0.5, u: '°', dp: 1 }),
     el('p', { class: 'hint', text: 'The hub becomes a wing, chord along X, span along Y: it lifts in forward flight and catches the wind and the rotors\' wash.' }));
   if (typeof flightPolarEditor === 'function') box.append(flightPolarEditor(cfg.frame, () => { changed(); renderFrameShape(); }, 'frame-physics'));
+  more();
 }
 // With the real drone connected the simulator is paused, and the 3D view follows the drone (drone-follow.js)
 function simPausedWord() { return typeof droneOn === 'function' && droneOn() ? follow.on ? 'following the real drone' : 'paused: the real drone is connected' : 'paused'; }
@@ -944,7 +949,7 @@ const LS = 'drone-force-bench-v1';
 function save() {
   if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected && !fleet.restoring) { fleetSave(); return; }
   cfg.environment = flightEnvironment();
-  if (typeof typesUsedBy === 'function') { const C = computers(), T = typesUsedBy(C, cfg.comps, cfg.battery); if (T) C.types = T; else delete C.types; }   // (a design carries its own types)
+  if (typeof typesUsedBy === 'function') { const C = computers(), T = typesUsedBy(C, cfg.comps, cfg.battery, cfg.frame); if (T) C.types = T; else delete C.types; }   // (a design carries its own types)
   if (typeof swFollowDesign === 'function') swFollowDesign();   // (its program's constants that are the design's settings)
   if (typeof markDesign === 'function') markDesign();   // undo history and "unsaved changes" (designs.js)
   try {
@@ -959,7 +964,7 @@ function migrateComps(comps, old = false) {
   comps = migrateTiltParts(comps);   // saved before servo joints existed
   for (const c of comps) if (c.type === 'motor' && !c.prop) withProp(c);
   for (const c of comps) {   // saved before the hidden hardware traits existed
-    validatePartGeometry(c);
+    validatePartGeometry(c); partMadeFix(c);
     if (c.type === 'motor') { delete c.curve; delete c.kappa; }   // the throttle curve, and the prop's drag (κ), now come from the motor and prop physics
     if (c.type === 'motor' && !c.pitch) c.pitch = 'fixed';
     if (c.type === 'motor') { c.push = !!c.push; for (const [k, v] of Object.entries({ tsens: false, telem: true, tmaxC: 120, cool: 1, failHeat: true, failMode: 'stop', failLoss: 50 })) if (c[k] == null) c[k] = v; }

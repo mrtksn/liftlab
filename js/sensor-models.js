@@ -79,30 +79,36 @@ function simModel(T) { let m = SIM_MODELS.get(T); if (!m) { const t = simType(T)
 function sensorModelErrors(t) {
   if (typeof t.model !== 'string' || typeof rnCompileAll !== 'function') return [];
   if (!/\bfunction\s+model\s*\(/.test(t.model)) return ['model: its code needs function model(st, p, params, dt)'];
-  const m = sensorModel(t); return m.error ? ['model: ' + m.error] : [];
+  const m = sensorModel(t); return [...(m.error ? ['model: ' + m.error] : []), ...(typeof chipErrors === 'function' ? chipErrors(t) : [])];
 }
 
 /* ── probes: what the sensor truly experiences, from where it is (sensors.js sensorSpot) ── */
+// What its body's motion pushes a sensor's spot with, before any shaking, along that body's axes: +1 g up when still. im: jolts
+// it took since its last sample, over dt
+function stiffMotion(X, im, dt) {
+  const ab = S.mb.acc[X.b] || [0, 0, 0, 0, 0, 0];
+  const acl = add(add(bot3(ab), crs(top3(ab), X.Pr)), crs(X.wb, add(bot3(X.vb), crs(X.wb, X.Pr))));
+  const fb = add(acl, m3v(m3T(X.Rbw), [0, 0, G]));
+  return im ? add(fb, m3v(m3T(X.Rbw), add(scl(im.dv, 1 / dt), crs(scl(im.dw, 1 / dt), m3v(X.R, X.P))))) : fb;
+}
 // all: 0 for a model that asks p.effects while they are off: the costly effects aren't worked out for it
 function probeValue(name, c, X, rt, dt, all = 1) {
   const shake = () => X.vib || (X.vib = vibrationAt(X.P)), onMount = v => m3v(X.MtT, m3v(m3T(X.K.Rb[X.b]), v));   // (frame axes → the sensor's)
   switch (name) {
     case 'motion': {
-      const ab = S.mb.acc[X.b] || [0, 0, 0, 0, 0, 0];
-      const acl = add(add(bot3(ab), crs(top3(ab), X.Pr)), crs(X.wb, add(bot3(X.vb), crs(X.wb, X.Pr))));
-      let fb = add(acl, m3v(m3T(X.Rbw), [0, 0, G]));
-      if (rt.contactImpulse) { const im = rt.contactImpulse; fb = add(fb, m3v(m3T(X.Rbw), add(scl(im.dv, 1 / dt), crs(scl(im.dw, 1 / dt), m3v(X.R, X.P))))); rt.contactImpulse = null; }
+      if (envr.structure) return structureMotion(c, X, rt, dt);
+      const fb = stiffMotion(X, rt.contactImpulse, dt); rt.contactImpulse = null;
       const vi = shake(), RbT = m3T(X.K.Rb[X.b]);
       return { gyro: m3v(X.MtT, add(X.wb, m3v(RbT, vi.w))), acc: m3v(X.MtT, add(fb, m3v(RbT, vi.a))) };
     }
-    case 'vibration': return { gyro: onMount(shake().w), acc: onMount(shake().a) };
+    case 'vibration': return envr.structure ? structureVibration(c) : { gyro: onMount(shake().w), acc: onMount(shake().a) };
     case 'magnetic': return add(m3v(X.RsT, MAG_EARTH), onMount(motorFieldAt(X.P)));
     case 'motorField': return onMount(motorFieldAt(X.P));
     case 'pressure': {
       const a = flightAtmosphere();
-      return { alt: X.ps[2], pa: (envr.pressure ?? 101325) * Math.pow(Math.max(0, 1 - 2.25577e-5 * X.ps[2]), 5.25588), wash: all ? nrm(wakeVelocity(X.P, S.rotors || [], a.rho)) : 0 };
+      return { alt: X.ps[2], pa: (envr.pressure ?? 101325) * Math.pow(Math.max(0, 1 - 2.25577e-5 * X.ps[2]), 5.25588), wash: all ? extraTimed('sensors', () => nrm(wakeVelocity(X.P, S.rotors || [], a.rho))) : 0 };
     }
-    case 'position': return { p: X.ps, v: X.vs, sky: all ? flightSkyVisibility(X.ps, rt) : 1 };
+    case 'position': return { p: X.ps, v: X.vs, sky: all ? extraTimed('sensors', () => flightSkyVisibility(X.ps, rt)) : 1 };
     case 'ray': { const d = terrainRay(X.ps, m3v(X.Rs, [0, 0, -1]), 50); return isFinite(d) ? d : -1; }
     case 'flow': {
       const d = terrainRay(X.ps, m3v(X.Rs, [0, 0, -1]), 50, 0.2), v = m3v(X.RsT, X.vs), w = m3v(X.MtT, X.wb);

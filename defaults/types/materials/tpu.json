@@ -1,0 +1,99 @@
+{
+ "id": "tpu",
+ "label": "TPU print",
+ "tag": "TPU",
+ "note": "Shore 95A. For mounts and feet.",
+ "color": "#3b3f47",
+ "params": {
+  "density": 1220,
+  "stiffness": 67,
+  "shear": 22.5,
+  "loss": 0.15,
+  "grip": 0.6
+ },
+ "fields": [
+  {
+   "id": "density",
+   "label": "Density",
+   "path": [
+    "density"
+   ],
+   "min": 100,
+   "max": 4000,
+   "step": 10,
+   "u": "kg/m³",
+   "dp": 0,
+   "hard": true,
+   "hmin": 1,
+   "hmax": 25000
+  },
+  {
+   "id": "stiffness",
+   "label": "Stiffness",
+   "path": [
+    "stiffness"
+   ],
+   "min": 1,
+   "max": 500,
+   "step": 1,
+   "u": "MPa",
+   "dp": 0,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "shear",
+   "label": "Shear stiffness",
+   "path": [
+    "shear"
+   ],
+   "min": 0.5,
+   "max": 200,
+   "step": 0.5,
+   "u": "MPa",
+   "dp": 1,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "loss",
+   "label": "Damping (loss factor)",
+   "path": [
+    "loss"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 2
+  },
+  {
+   "id": "grip",
+   "label": "Grip on a dry, hard floor",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.2,
+   "step": 0.05,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 3
+  }
+ ],
+ "sources": {
+  "density": "UltiMaker, TPU 95A data sheet v2.01 (2025): 1.22 g/cm³",
+  "stiffness": "UltiMaker, TPU 95A data sheet v2.01 (2025): 67 MPa, printed flat (ASTM D3039)",
+  "shear": "A third of its stiffness, as for any rubber",
+  "loss": "Estimate: no figure for a TPU of this hardness near room temperature was found",
+  "grip": "Soft plastic on dry concrete: 0.6 (web.mae.ufl.edu/designlab, Friction coefficients)"
+ },
+ "model": "// A print is as full as it is told: walls and a grid along the part carry their share of the load, so it weighs and bends in\n// proportion (an estimate: a grid across the load is softer)\nfunction model(p, params) {\n  return { density: params.density * p.fill, stiffness: params.stiffness * 1e6 * p.fill, shear: params.shear * 1e6 * p.fill, loss: params.loss };\n}\n"
+}

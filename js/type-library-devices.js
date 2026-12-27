@@ -1,5 +1,5 @@
 'use strict';
-// The library's forms (type-library-ui.js) for motors, latches, wheels, power sources and radios, and what every form shares: a type's settings, the
+// The library's forms (type-library-ui.js) for motors, latches, wheels, power sources, radios and materials, and what every form shares: a type's settings, the
 // models it comes in, its behaviour in code; and a board's firmware and header pins. docs/types.md says what a definition
 // has, and types.js and the devices' own files check it after each change.
 
@@ -58,7 +58,7 @@ function typeSettings(t, auto = '', apart = []) {
     const lim = key => num ? tCellNum(id(key), name + ' ' + key, f[key], v => typeLimit(f, key, v), k) : '';
     return [tCellText(id('lab'), 'Label of ' + p, name, v => { f[f.check ? 'check' : 'label'] = v || p; }, { maxlength: '60' }), el('code', { text: p }), first, lim('min'), lim('max'),
       num ? tCellText(id('u'), name + ' unit', f.u, v => { f.u = v; }, { maxlength: '12', class: 'tlib-unit' }) : '',
-      tCellCheck(id('core'), name + ' in view on the card', f.core, v => { if (v) f.core = true; else delete f.core; }), tDrop(name, d => { d.fields.splice(i, 1); delete d.params[p]; })];
+      tCellCheck(id('core'), name + ' in view on the card', f.core, v => { if (v) f.core = true; else delete f.core; }), tDrop(name, d => { d.fields.splice(i, 1); delete d.params[p]; if (d.sources) delete d.sources[p]; })];
   });
   const name = UI.input({ type: 'text', id: 'tlib-set-name', 'aria-label': 'A new setting\'s name in the code', placeholder: 'name in the code', maxlength: '24', spellcheck: 'false', autocomplete: 'off', list: 'tlib-set-off' });
   name.addEventListener('input', () => name.setCustomValidity(''));
@@ -103,6 +103,16 @@ function tCode(id, label, code, set, ...names) {
   return [a, ...names.map(n => el('p', { class: 'hint mono', text: n }))];
 }
 const typeParamNames = t => Object.keys(t.params || {}).filter(k => !Array.isArray(t.params[k])).join(', ');
+// Its code for an extra kind of physics (sim-extras.js), in a fold: as `base`, LiftLab's own type, has it until it is changed. key: where it is
+function typeExtraCode(t, key, base, extra, title, takes, gives, about) {
+  const own = typeof t[key] === 'string', id = 'tlib-' + key;
+  const swap = () => typeSet(d => {   // (LiftLab's code comes with the settings it reads)
+    if (own) { delete d[key]; return; } d[key] = base[key]; d.params ||= {};
+    for (const f of (base.fields || []).filter(f => f.extra === extra)) { const p = typeParam(f); if (p in d.params) continue; d.params[p] = tCopy(base.params[p]); (d.fields ||= []).push(tCopy(f)); }
+  });
+  return tFold('own' + key, title, el('div', { class: 'hrow' }, UI.button({ class: 'btn sm', id: id + '-own', text: own ? 'Use LiftLab\'s' : 'Change it', onclick: swap }), own ? null : el('span', { class: 'hint', text: 'LiftLab\'s' })),
+    ...(own ? tCode(id, title, t[key], v => { t[key] = v; }, takes + ' · params: ' + typeParamNames(t) + ' · returns: ' + gives) : []), el('p', { class: 'hint', text: about }));
+}
 
 /* ───────── a motor ───────── */
 const MOTOR_ON = { pulse: 'a pulse', pwm: 'a MOSFET', bridge: 'an H-bridge', serial: 'a serial bus', can: 'a CAN bus' };
@@ -112,6 +122,7 @@ function typeAbout(k, t) {
   const n = Object.keys((t.presets || {}).choices || {}).length;
   if (k === 'latches') return [t.mass ? gramsOf(t) : '', 'reaches ' + +(t.params.reach * 100).toPrecision(2) + ' cm', n > 1 ? n + ' models' : ''].filter(Boolean).join(' · ');
   if (k === 'wheels') { const [d, w] = [2 * t.params.radius, t.params.width].map(x => +(x * 1000).toFixed(1)); return [w ? `${d} × ${w} mm` : d + ' mm', gramsOf(t), n > 1 ? n + ' models' : ''].filter(Boolean).join(' · '); }
+  if (k === 'materials') { const v = materialFigures(t); return v ? v.density + ' · ' + v.stiffness : 'its code fails'; }
   if (k === 'radios') { const { room, late } = linkAir({ kind: t.id }, 0, t); return room > 0 ? 'room for ' + (room < 1000 ? Math.round(room) + ' B/s' : +(room / 1000).toPrecision(2) + ' kB/s') + ' · ' + +(late * 1000).toPrecision(2) + ' ms late' : 'carries nothing'; }
   if (t.kind === 'converter') return `${t.params.volts} V, from ${t.params.least}–${t.params.most} V`;
   if (t.kind === 'monitor') return 'reads ' + t.measures.join(' and ') + ' · ' + { i2c: 'I²C' + (t.channels > 1 ? ', ' + t.channels + ' channels' : ''), adc: 'analog pin', none: 'no pin' }[t.bus];
@@ -137,6 +148,8 @@ function motorTypeForm(t, common) {
   out.push(el('h3', { text: 'Behaviour' }), ...tCode('tlib-model', 'Its behaviour, in rn', t.model, v => { t.model = v; },
     'p: ' + ['t', 'cmd', 'on', 'angle', 'speed', 'volts', 'temp', ...goal.map(g => 'goal.' + g)].join(', ') + ' · params: ' + P + ' · returns: torque, watts, and may: amps, heat, damp, friction, drive, ' + (joint ? '' : 'pitch, ') + 'state'),
     el('p', { class: 'hint', text: 'model(st, p, params, dt) runs every step of the physics, ' + Math.round(1 / PDT) + ' times a second. LiftLab turns the shaft, warms the motor and drains the pack with what it returns.' }));
+  if (!joint) out.push(typeExtraCode(t, 'vibration', TYPES_SHIPPED.motors.brushless, 'structure', 'Vibration: vibration(p, params)', 'p: ' + SHAKE_TAKES.join(', '),
+    `lines, up to ${SHAKE_LINES} of { ${SHAKE_LINE.join(', ')} }, noise: { ${SHAKE_LINE.slice(1).join(', ')} }`, 'Runs as it flies, with Vibration through the structure on (Environment). turns: how many times a turn it shakes; across, along [N] and twist [N·m]: how hard; at [m]: how far out on the shaft; noise: the same for each √Hz.'));
   if (bus) {
     const set = fn => { const L = Object.entries(t.feedback || {}); fn(L); t.feedback = Object.fromEntries(L); }, can = t.signal === 'can';
     out.push(el('h3', { text: 'On its bus' }), tTable(['It says', 'Unit', ''], says.map(([n, u], i) => [tCellText('tlib-say-' + i, 'What it says, ' + (i + 1), n, v => set(L => { L[i][0] = v; }), { maxlength: '24' }), tCellText('tlib-sayu-' + i, n + ' unit', u, v => set(L => { L[i][1] = v; }), { maxlength: '12', class: 'tlib-unit' }), tDrop(n, () => set(L => { L.splice(i, 1); }))])),
@@ -208,6 +221,24 @@ function radioTypeForm(t, common) {
     el('h3', { text: 'Behaviour' }), ...tCode('tlib-model', 'Its behaviour, in rn', t.model, v => { t.model = v; }, 'p: bytes · params: ' + typeParamNames(t) + ' · returns: room (bytes a second), late (s)'),
     el('p', { class: 'hint', text: 'model(p, params) is asked when LiftLab plans: how much it has room for, and how late a message of p.bytes comes. The link program on the drone keeps to that room.' })];
 }
+
+/* ───────── what a part is made of ───────── */
+const materialFigures = t => { const v = materialRun(t, k => t.params[k]), pa = x => +(x >= 1e9 ? x / 1e9 : x / 1e6).toPrecision(3) + (x >= 1e9 ? ' GPa' : ' MPa'); return v && { density: +v.density.toPrecision(4) + ' kg/m³', stiffness: pa(v.stiffness), shear: pa(v.shear), loss: String(+v.loss.toPrecision(3)) }; };
+function materialTypeForm(t, common) {
+  const color = UI.input({ type: 'color', id: 'tlib-color', value: t.color || '#8a929c' }), now = materialFigures(t), name = k => ((t.fields || []).find(f => typeParam(f) === k) || {}).label || k;
+  color.addEventListener('change', () => typeSet(() => { t.color = color.value; }));
+  const from = (k, v) => { t.sources ||= {}; if (v) t.sources[k] = v; else delete t.sources[k]; };
+  return [...common, tText('tlib-tag', 'Tag', () => t.tag, v => { t.tag = v; }, 8), typeStarts('materials'), tText('tlib-note', 'About it', () => t.note, v => { t.note = v; }, 160), UI.field({ label: 'Colour' }, color),
+    now && dfacts(['Density', now.density], ['Stiffness', now.stiffness], ['Shear stiffness', now.shear], ['Damping', now.loss]),
+    el('h3', { text: 'Settings' }), ...typeSettings(t), el('h3', { text: 'Where its figures are from' }),
+    tTable(['Setting', 'From'], materialSetNames(t).map(k => [name(k), tCellText('tlib-from-' + k, name(k) + ': where it is from', (t.sources || {})[k], v => from(k, v), { maxlength: '400', class: 'tlib-from' })])),
+    el('h3', { text: 'Behaviour' }), ...tCode('tlib-model', 'Its behaviour, in rn', t.model, v => { t.model = v; }, 'p: ' + MATERIAL_TAKES.join(', ') + ' · params: ' + typeParamNames(t) + ' · returns: ' + MATERIAL_GIVES.join(', ')),
+    el('p', { class: 'hint', text: 'model(p, params) is asked when LiftLab works a part out, not as it flies. hz: how fast it is shaken; fill: how much of the part\'s shape is material, 0 to 1. density [kg/m³]; stiffness and shear [Pa]; loss: what a swing loses of its energy, over 2π.' })];
+}
+
+/* ───────── what a sensor's chip lets through ───────── */
+const sensorFilterForm = t => { const T = chipType(t); return T && typeExtraCode(t, 'filter', TYPES_SHIPPED.sensors[t.kind] || T, 'structure', 'Its chip\'s filter: filter(st, p, params, dt)', 'p: motion.gyro, motion.acc, vibration.gyro, vibration.acc', 'gyro, acc',
+  `Runs ${Math.round(STRUCTURE_SUBS / PDT)} times a second, as the chip measures inside, with Vibration through the structure on (Environment); its samples are what this gives. motion: all it feels, the shaking in it; vibration: the shaking alone.`); };
 
 /* ───────── a power source, what converts and what reads one ───────── */
 function converterTypeForm(t, common) {

@@ -1,0 +1,99 @@
+{
+ "id": "carbon-plate",
+ "label": "Carbon plate",
+ "tag": "Carbon",
+ "note": "Woven cloth, along its fibres. An arm cut at 45° to them is a quarter as stiff (19 GPa) and shears far less (30 GPa).",
+ "color": "#2b2f36",
+ "params": {
+  "density": 1600,
+  "stiffness": 70,
+  "shear": 5,
+  "loss": 0.009,
+  "grip": 0.3
+ },
+ "fields": [
+  {
+   "id": "density",
+   "label": "Density",
+   "path": [
+    "density"
+   ],
+   "min": 100,
+   "max": 4000,
+   "step": 10,
+   "u": "kg/m³",
+   "dp": 0,
+   "hard": true,
+   "hmin": 1,
+   "hmax": 25000
+  },
+  {
+   "id": "stiffness",
+   "label": "Stiffness",
+   "path": [
+    "stiffness"
+   ],
+   "min": 5,
+   "max": 300,
+   "step": 1,
+   "u": "GPa",
+   "dp": 1,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "shear",
+   "label": "Shear stiffness",
+   "path": [
+    "shear"
+   ],
+   "min": 0.5,
+   "max": 60,
+   "step": 0.5,
+   "u": "GPa",
+   "dp": 1,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "loss",
+   "label": "Damping (loss factor)",
+   "path": [
+    "loss"
+   ],
+   "min": 0,
+   "max": 0.1,
+   "step": 0.0005,
+   "u": "",
+   "dp": 4,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 2
+  },
+  {
+   "id": "grip",
+   "label": "Grip on a dry, hard floor",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.2,
+   "step": 0.05,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 3
+  }
+ ],
+ "sources": {
+  "density": "ACP Composites, Mechanical properties of carbon fiber composite materials (2012), standard-modulus fabric: 1.60 g/cc",
+  "stiffness": "ACP Composites (2012), standard-modulus fabric, 0/90°: 70 GPa; at 45°: 19.1 GPa",
+  "shear": "ACP Composites (2012), standard-modulus fabric, in plane: 5 GPa; at 45°: 30 GPa",
+  "loss": "Vignjevic et al., Vibration 2025, 8, 72 (doi.org/10.3390/vibration8040072): 0.0086 to 0.0093, first bending at 397 to 454 Hz",
+  "grip": "Estimate: as a hard plastic on dry concrete, 0.3 (web.mae.ufl.edu/designlab, Friction coefficients)"
+ },
+ "model": "// The same whatever shakes it. A part with room inside it weighs as much less, and is as much softer\nfunction model(p, params) {\n  return { density: params.density * p.fill, stiffness: params.stiffness * 1e9 * p.fill, shear: params.shear * 1e9 * p.fill, loss: params.loss };\n}\n"
+}

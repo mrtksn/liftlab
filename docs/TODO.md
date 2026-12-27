@@ -2,6 +2,14 @@
 
 (A log: what each entry says was so on its day. The old flight stack it often names, the learning, the supervisor, the radios in the firmware, the formulas, went on 2026-12-11; see README.md.)
 
+## Materials, and a frame that rings — 2026-12-27
+- Done: parts have a material (eleven definitions, each figure with its source, docs/types.md), and a mass can follow from it. **Environment → Extra physics** has what costs time, each kind with its own switch and its cost (docs/simulation-physics.md). New there, and off at first: vibration through the structure. Arms, rods and soft mounts bend, the motors shake them at their real speed, and the IMU's chip filters and folds it.
+- The spectrum in Tuning shows it: what shakes and what rings is named over the hump, so a filter can be tried before the real drone. The humps lie within 1.3 % of the beam formulas. It adds 10 µs (18 %) to a step of the Quad X; off, the shipped layouts fly the same to the bit.
+- A physics step takes 9 % less time than before on the Quad X, 11 % on the hexacopter, with everything off: every device's definition was written out as text at each step to look its compiled code up (modelOf, js/motor-models.js).
+- Not checked against a real drone. To do that: enter the arms' section and material, record the vibration in a hover, and compare where the humps are. Their height hangs on how far the props are out of balance and on the screws' damping, both estimates.
+- Not modelled: a hub that bends, joints that give, a frame standing on its feet, gear motors' shaking, and the shaking's push back on the flight.
+- Next kinds that could join (an entry in js/sim-extras.js): play in gears and joints, props that flex, a battery's cells by themselves, blade-element rotors.
+
 ## Ground that grips, wheels that roll — 2026-12-27
 - Done: friction that holds until it slips, on the ground, the map's objects (moving ones too), loose things and between robots; wheels as parts (tyre, swivel and ball casters, omni, mecanum), driven by any joint motor that turns without end or free, their tyres in code (docs/types.md); a ramp and a grip of its own for a map's object; the floor's grip in Environment (docs/simulation-physics.md).
 - The shipped drones fly as before: within 5 cm for most, 9 cm for `heli` and `toy1s`, 20 cm for `cargo`. `helicopter` twists on its skids as its rotor starts and now stops 50° elsewhere; from there it flies the same, and no longer ends in a crash. `heli` and `cargo` end that test in the crash they had before.

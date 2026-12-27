@@ -25,7 +25,7 @@ Prioritize corrections that can change a hover verdict, component choice or endu
 | Conditional | Wake overlap and improved descent response | High for coaxial/closely spaced rotors or descent-recovery experiments; lower for ordinary separated rotors | Moderate | Large | Use a bounded sample model and scenario benchmarks before detailed wake solvers |
 | Conditional | Environment-aware sensor errors | High for GPS-denied flight, obstacle-adjacent navigation, estimator/learning robustness | Low–moderate for scalar models | Medium | Add obstruction/dropout and pressure disturbances at existing sensor rates; validate each failure scenario |
 | Later | Contact/friction improvements | Medium for landing, cargo and ground movement; low for flight away from surfaces | Low–moderate | Medium | Correct force/friction behavior before adding denser collision geometry |
-| Later / optional | Flexibility, structural resonance, detailed wakes and image-based sensing | Potentially high for narrow vibration/vision/aerodynamics studies; uncertain general benefit | Moderate–high | Large–very large | Keep optional; require a concrete experiment, validation reference and frame budget |
+| Later / optional | Flexibility, structural resonance (since 2026-12-27 an [extra](simulation-physics.md#vibration-through-the-structure), off at first), detailed wakes and image-based sensing | Potentially high for narrow vibration/vision/aerodynamics studies; uncertain general benefit | Moderate–high | Large–very large | Keep optional; require a concrete experiment, validation reference and frame budget |
 
 ## Concrete examples from the current model
 

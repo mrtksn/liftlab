@@ -48,7 +48,8 @@ function syncSensors() {
   }
 }
 
-// What the sensor truly experiences, before imperfections.
+// What the sensor truly experiences, before imperfections. The motors' shaking by distance alone: with Vibration through the
+// structure on, that's structure.js's.
 function vibrationAt(pos) {
   let a = [0, 0, 0], w = [0, 0, 0];
   for (const c of actuators()) {
@@ -97,7 +98,8 @@ function noisyMeasure(c, rt, dt) {
   return withRng(seedHash(worldSeeds.noise, c.kind, k, rt.n++), () => measure(c, rt, dt));
 }
 function sampleSensors(dt) {
-  advanceVibration(dt);
+  if (!envr.structure) { struct = null; advanceVibration(dt); }
+  else if (S.steps % 8) structureStep(dt); else { const t = performance.now(); structureStep(dt); extraTook('structure', t, 8); }   // (what bends and rings: structure.js)
   for (const c of allSensors()) {
     const rt = sens.get(c.id); if (!rt || !onBoard(c) || !cargo.power) continue;   // (it fell off, or nothing powers it: no readings)
     if(S.contactImpulse && sensorFeelsContact(c)){
@@ -159,7 +161,7 @@ function readSensors() {
 function sensorsDone() { for (const rt of sens.values()) rt.fresh = false; }
 function resetSensors() {
   seedRng(seedHash(worldSeeds.noise, 'reset'));
-  sens.clear(); vib.clear(); syncSensors();
+  sens.clear(); vib.clear(); struct = null; syncSensors();
   est.drv = {}; est.flowState = null;
   S.acc = [0, 0, 0]; S.wdot = [0, 0, 0];
   primeSensors();

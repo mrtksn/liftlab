@@ -1,0 +1,98 @@
+{
+ "id": "gel",
+ "label": "Damping gel",
+ "tag": "Gel",
+ "note": "Sorbothane, Shore 50 on the 00 scale. The faster it is shaken, the stiffer it is.",
+ "color": "#4c5fae",
+ "params": {
+  "density": 1360,
+  "stiffness": 1.2,
+  "faster": 0.356,
+  "loss": 0.65,
+  "grip": 0.85
+ },
+ "fields": [
+  {
+   "id": "stiffness",
+   "label": "Stiffness at 50 Hz",
+   "path": [
+    "stiffness"
+   ],
+   "min": 0.1,
+   "max": 10,
+   "step": 0.05,
+   "u": "MPa",
+   "dp": 2,
+   "core": true,
+   "hard": true,
+   "hmin": 0.001,
+   "hmax": 1000
+  },
+  {
+   "id": "faster",
+   "label": "Stiffens with frequency, to the power",
+   "path": [
+    "faster"
+   ],
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "u": "",
+   "dp": 2,
+   "hard": true
+  },
+  {
+   "id": "density",
+   "label": "Density",
+   "path": [
+    "density"
+   ],
+   "min": 100,
+   "max": 4000,
+   "step": 10,
+   "u": "kg/m³",
+   "dp": 0,
+   "hard": true,
+   "hmin": 1,
+   "hmax": 25000
+  },
+  {
+   "id": "loss",
+   "label": "Damping (loss factor)",
+   "path": [
+    "loss"
+   ],
+   "min": 0,
+   "max": 1.5,
+   "step": 0.01,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 2
+  },
+  {
+   "id": "grip",
+   "label": "Grip on a dry, hard floor",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.2,
+   "step": 0.05,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 3
+  }
+ ],
+ "sources": {
+  "density": "Sorbothane Inc., Material properties 101: specific gravity 1.36 at 50 Shore 00",
+  "stiffness": "Sorbothane Inc., Material properties 101, 50 Shore 00 at 10 % compression: 77, 113, 145 and 175 psi at 5, 15, 30 and 50 Hz",
+  "faster": "Fitted to those four: within 1 % of each",
+  "loss": "Sorbothane Inc., Material properties 101, 50 Shore 00: tan δ 0.57 to 0.65 from 5 to 50 Hz",
+  "grip": "Estimate: as soft rubber on dry concrete, 0.85"
+ },
+ "model": "// Its stiffness at the frequency it is shaken at; its loss is kept at its 50 Hz figure above that\nfunction model(p, params) {\n  const e = params.stiffness * 1e6 * Math.pow(Math.max(p.hz, 1) / 50, params.faster) * p.fill;\n  return { density: params.density * p.fill, stiffness: e, shear: e / 3, loss: params.loss };\n}\n"
+}

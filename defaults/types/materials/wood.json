@@ -1,0 +1,99 @@
+{
+ "id": "wood",
+ "label": "Wood (spruce)",
+ "tag": "Wood",
+ "note": "Along its grain, at 12 % moisture.",
+ "color": "#c8a26a",
+ "params": {
+  "density": 450,
+  "stiffness": 10.8,
+  "shear": 0.69,
+  "loss": 0.008,
+  "grip": 0.62
+ },
+ "fields": [
+  {
+   "id": "density",
+   "label": "Density",
+   "path": [
+    "density"
+   ],
+   "min": 50,
+   "max": 1200,
+   "step": 10,
+   "u": "kg/m³",
+   "dp": 0,
+   "hard": true,
+   "hmin": 1,
+   "hmax": 25000
+  },
+  {
+   "id": "stiffness",
+   "label": "Stiffness",
+   "path": [
+    "stiffness"
+   ],
+   "min": 0.5,
+   "max": 30,
+   "step": 0.1,
+   "u": "GPa",
+   "dp": 1,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "shear",
+   "label": "Shear stiffness",
+   "path": [
+    "shear"
+   ],
+   "min": 0.05,
+   "max": 3,
+   "step": 0.01,
+   "u": "GPa",
+   "dp": 2,
+   "hard": true,
+   "hmin": 1e-06,
+   "hmax": 5000
+  },
+  {
+   "id": "loss",
+   "label": "Damping (loss factor)",
+   "path": [
+    "loss"
+   ],
+   "min": 0,
+   "max": 0.1,
+   "step": 0.0005,
+   "u": "",
+   "dp": 4,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 2
+  },
+  {
+   "id": "grip",
+   "label": "Grip on a dry, hard floor",
+   "path": [
+    "grip"
+   ],
+   "min": 0,
+   "max": 1.2,
+   "step": 0.05,
+   "u": "",
+   "dp": 2,
+   "hard": true,
+   "hmin": 0,
+   "hmax": 3
+  }
+ ],
+ "sources": {
+  "density": "USDA, Wood Handbook, Sitka spruce: specific gravity 0.40 (oven-dry weight, volume at 12 % moisture), so about 450 kg/m³",
+  "stiffness": "USDA, Wood Handbook, Sitka spruce at 12 % moisture: 10.8 GPa, bent",
+  "shear": "USDA, Wood Handbook, Sitka spruce: shear to lengthways stiffness 0.064, so 0.69 GPa",
+  "loss": "Irvine, Damping properties of materials, rev. D (2010, vibrationdata.com): fir 0.008, oak 0.01",
+  "grip": "TeachEngineering, table of friction coefficients: wood on concrete 0.62"
+ },
+ "model": "// The same whatever shakes it. A part with room inside it weighs as much less, and is as much softer\nfunction model(p, params) {\n  return { density: params.density * p.fill, stiffness: params.stiffness * 1e9 * p.fill, shear: params.shear * 1e9 * p.fill, loss: params.loss };\n}\n"
+}
