@@ -270,7 +270,7 @@ PATH_TO_LIFTLAB/runner/pi/dfb_pi --link /dev/cu.usbserial-0001 --link-watch 3
 python3 PATH_TO_LIFTLAB/runner/ground/wifi_bridge.py --drone 127.0.0.1      # in a second terminal
 ```
 
-Then Connect to drone, Upload, Run. Motors have a supply of their own, its ground joined to the ESP32's.
+Then Connect to robot, Upload, Run. Motors have a supply of their own, its ground joined to the ESP32's.
 
 A robot with an ESP32 alone, like the shipped Rover, is driven this way too: on its USB cable, or with a pair of serial radios on pins
 of its own (`link_uart=TX,RX`), the other one on the computer. Neither has been tried with a rover yet.
