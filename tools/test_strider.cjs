@@ -23,8 +23,8 @@ try {
   assert.deepStrictEqual(await own(page), ['Show', 'Hop']); assert.deepStrictEqual(await clear(page), [], 'on nothing else');
   await page.waitForFunction(() => /Balances/.test(document.querySelector('#tileAir').innerText));
   await page.click('#armBtn'); await mode(page, 2); if (SHOT) await page.screenshot({ path: SHOT + '-stands.png' });
-  await page.click('#knob-hop'); await mode(page, 6); await mode(page, 2);
-  await page.evaluate(() => { window.X0 = S.p.slice(); }); await page.keyboard.down('w'); await page.waitForFunction(() => Math.hypot(S.p[0] - X0[0], S.p[1] - X0[1]) > 0.5, null, { timeout: 40000 }); await page.keyboard.up('w'); await mode(page, 2);
+  await page.click('#knob-hop'); await page.waitForFunction(() => ['ok', 'no'].includes(PRESS.state.hop?.s)); assert.equal(await page.evaluate(() => PRESS.state.hop.s), 'ok', 'its hop is answered'); await mode(page, 6); await mode(page, 2);
+  assert.equal(await page.evaluate(() => pilotSpeed('normal').stick), 0.85, 'the keys go as far as the robot says'); await page.evaluate(() => { window.X0 = S.p.slice(); }); await page.keyboard.down('w'); await page.waitForFunction(() => Math.hypot(S.p[0] - X0[0], S.p[1] - X0[1]) > 0.5, null, { timeout: 40000 }); await page.keyboard.up('w'); await mode(page, 2);
   await page.click('#knob-show'); await mode(page, 5); await page.waitForTimeout(2500); if (SHOT) await page.screenshot({ path: SHOT + '-show.png' });
   await page.click('#holdBtn'); await mode(page, 2); await page.click('#armBtn'); await mode(page, 0); assert(await page.evaluate(() => qmat(S.q)[8] > 0.98 && !S.crashed), 'it sat down, upright');
   console.log('From the gallery: stood up, hopped, driven, its show, sat down');

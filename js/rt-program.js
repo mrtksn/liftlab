@@ -721,8 +721,8 @@ function rtDevSig(devs) {
 // What a program is given to read the design's motors by their outputs (0: the first), whatever they are called: how far one
 // has turned, how fast it turns. null: it has no encoder, or doesn't answer. (at: the output a device is on)
 const RT_MOTOR_READS = { motorAngle: 'angle', motorSpeed: 'speed' };
-const rtMotorReads = devs => Object.fromEntries(Object.entries(RT_MOTOR_READS).map(([fn, says]) => [fn, `(s, i) => { ${devs.filter(d => d.at >= 0 && d.outputs.some(([k]) => k === says))
-  .map(d => `if (i === ${d.at}) return s.dev.${d.name} == null ? null : s.dev.${d.name}.${says};`).join(' ')} return i < -1 ? 0 : null; }`]));
+const rtMotorReads = devs => Object.fromEntries(Object.entries(RT_MOTOR_READS).map(([fn, says]) => [fn, `(s, i) => { let v = 0; let is = 0; ${devs.filter(d => d.at >= 0 && d.outputs.some(([k]) => k === says))
+  .map(d => `if (i === ${d.at} && s.dev.${d.name} != null) { v = s.dev.${d.name}.${says}; is = 1; }`).join(' ')} return is > 0 ? v : null; }`]));   // (one way out: each `return` is copied into a loop that calls this)
 const rtDevFloats = devs => devs.reduce((n, d) => n + 1 + d.outputs.reduce((m, [, k]) => m + k, 0), 0);
 // tick's signature for a panel.
 function rtSig(panel, withFlow = false, devs = null) {

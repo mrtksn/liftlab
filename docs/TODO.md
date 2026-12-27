@@ -8,6 +8,7 @@
 - Its legs' motors get 250 messages a second and its wheels' 500, which leaves about half of the CAN bus free. All six at 500 would take about 80 % of it.
 - Checked: `tools/test_strider.js`, `test_strider.cjs` (the page, a phone), and its program in the whole ESP32-S3 firmware on a computer, balancing over a simulated CAN bus (`tools/test_flight_fw.js`).
 - **Not tried on a real board, and no such robot exists**: its frame's masses are estimates; the hop ran in the simulator only.
+- Faster since the same day: 200 mm wheels on DM-S3519, 3.6 m/s, its legs and its lean made for it. A layout can have its own `speeds`: how far the keys go.
 - Next: getting up after a fall; a leg motor that stops answering; a slippery floor under a hop.
 
 ## The rover, a robot that drives — 2026-12-27

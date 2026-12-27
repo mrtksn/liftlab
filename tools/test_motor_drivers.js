@@ -159,7 +159,7 @@ delete bus.servoBaud;
   bench([{ mtype: 'robstride', motor: 'rs02', busId: 127, host: 253, kp: 40, kd: 1 }], 48); state(0).volts = 48; state(0).cmd = 1;
   assert.deepEqual(once(), ['300fd7f [00 00 00 00 00 00 00 00]']); assert.deepEqual(once().concat(once()).slice(0, 1), ['17fff7f [8a 2e 7f ff 14 7a 33 33]']); errs();
 }
-for (const [mtype, motor, V, rate, peak, rated] of [['damiao', 'dm4310', 24, 1200, 7, 3], ['damiao', 'dm4340', 24, 315, 27, 9], ['robstride', 'rs01', 36, 1890, 17, 6], ['robstride', 'rs02', 48, 2460, 17, 6], ['robstride', 'rs03', 48, 1200, 60, 20], ['robstride', 'rs04', 48, 1200, 120, 40]]) {
+for (const [mtype, motor, V, rate, peak, rated] of [['damiao', 'dm4310', 24, 1200, 7, 3], ['damiao', 'dm4340', 24, 315, 27, 9], ['damiao', 'dms3519', 24, 2610, 7.8, 3.5], ['robstride', 'rs01', 36, 1890, 17, 6], ['robstride', 'rs02', 48, 2460, 17, 6], ['robstride', 'rs03', 48, 1200, 60, 20], ['robstride', 'rs04', 48, 1200, 120, 40]]) {
   const at = motorType(mtype).label + ' ' + motor, soft = { J: 0.02 * peak / 7, kp: 20 * peak / 7, kd: 1.2 * Math.sqrt(peak / 7) }; if (mtype === 'damiao') { soft.kd = Math.min(5, soft.kd); soft.kp = Math.min(500, soft.kp); }
   bench([{ mtype, motor, ...soft }], V); assert.deepEqual(['unit', 'turns'].map(k => motorCommand(J(0))[k]), ['rad', 'range']); state(0).cmd = 0.8; run(1.5); errs();
   near(state(0).th, 0.8, 0.02, at + ' angle'); near(state(0).fb.angle, state(0).th, 0.002, at + ' angle it says'); near(state(0).fb.temp, 25, 1.2, at + ' temperature it says');

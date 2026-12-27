@@ -71,8 +71,8 @@ const kinds = out.filter(l => l.startsWith('up ')).length;
       'devs 0', ...P.panel.show.map(s => 'show ' + s), ...P.panel.knobs.map(k => `knob ${k.name} ${k.value}`), 'cover ' + rtFcCoverArg(P.panel),
       ...P.sites.flatMap((s, i) => s.parts?.[0]?.label ? [`log ${i} ${s.parts[0].label}`] : []),   // (what its log lines begin with)
       // what it stands on. The rover: its wheels' radius and how far apart they are [m], how fast their motors turn at which duty [rad/s], the counts of their encoders
-      // Strider: its body [kg, m ahead of and over its hips, kg·m²], a knee, an axle and what turns with it, its legs' bones [m, rad], its wheels [m], which way they turn
-      L ? `balances ${[...L.leg.body, ...L.leg.weights, L.leg.bones[0], L.leg.bones[1] * D2R, tyre.radius, Math.sign(W[0].ahead)].join(' ')}` : `wheels ${tyre.radius} ${Math.abs(W[0].turn * 2 * tyre.radius)} ${motorTop(W[0].j)} ${W[0].full} ${W[0].j.counts} ${wheelsAbout()}`, 'up ' + Array.from(up, v => v.toString(16).padStart(2, '0')).join('')] };
+      // Strider: its body [kg, m ahead of and over its hips, kg·m²], a knee, an axle and what turns with it, its legs' bones [m, rad], its wheels [m], which way they turn, the speed their motors' messages go up to [rad/s]
+      L ? `balances ${[...L.leg.body, ...L.leg.weights, L.leg.bones[0], L.leg.bones[1] * D2R, tyre.radius, Math.sign(W[0].ahead), W[0].j.spanSpeed].join(' ')}` : `wheels ${tyre.radius} ${Math.abs(W[0].turn * 2 * tyre.radius)} ${motorTop(W[0].j)} ${W[0].full} ${W[0].j.counts} ${wheelsAbout()}`, 'up ' + Array.from(up, v => v.toString(16).padStart(2, '0')).join('')] };
   }, name, size);
   assert.equal(why, ''); out.push(...lines);
   }

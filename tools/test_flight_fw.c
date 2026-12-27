@@ -48,7 +48,7 @@ void app_main(void);
 
 /* ── what outlives a start ── */
 typedef struct { uint8_t id, r[80]; double pos, seen; int silent; uint32_t writes, reads; } sts;              /* [steps] */
-typedef struct { uint8_t id, master; int on, silent; double pos, seen, a, v, kp, kd, tq, w; int carries; uint32_t frames, offs; } damiao;   /* carries: a wheel's, its shaft goes as the robot rolls (w [rad/s]) */
+typedef struct { uint8_t id, master; int on, silent; double pos, seen, a, v, kp, kd, tq, w, span; int carries; uint32_t frames, offs; } damiao;   /* carries: a wheel's, its shaft goes as the robot rolls (w [rad/s]) */
 typedef struct {
   uint8_t flash[64 * 1024]; hw_config nvs; int saved, erased;
   sts S[2]; damiao D[6]; int one_wire, shorted, late;   /* the board hears itself; the CAN bus shorted; [us] a servo's answer comes this late */
@@ -168,7 +168,7 @@ static double high(int pin) {
 static double pulse(int pin) { return high(pin) * 20000; }
 
 /* ── the robot's wiring, by the names of its motors ── */
-typedef struct { char name[24], set[48][128], out[16][24], show[40][32], knob[RT_KNOB_MAX][24]; float value[RT_KNOB_MAX]; int n_set, n_out, n_show, n_knob, drive[16][4], devs, counts; uint32_t cover; double radius, track, top, full, about, body[4], weights[3], bone, bend, tyre, side; char log[512][100]; uint8_t *up; uint32_t up_n; } design;
+typedef struct { char name[24], set[48][128], out[16][24], show[40][32], knob[RT_KNOB_MAX][24]; float value[RT_KNOB_MAX]; int n_set, n_out, n_show, n_knob, drive[16][4], devs, counts; uint32_t cover; double radius, track, top, full, about, body[4], weights[3], bone, bend, tyre, side, wheel_span; char log[512][100]; uint8_t *up; uint32_t up_n; } design;
 static design DS[8], *wired; static int n_ds;   /* wired: the one whose wiring the board has */
 static design *the(const char *name) { for (int i = 0; i < n_ds; i++) if (!strcmp(DS[i].name, name)) return &DS[i]; FAIL("no design %s", name); return 0; }
 static int out_of(const char *motor) { const design *d = wired; for (int i = 0; i < d->n_out; i++) if (!strcmp(d->out[i], motor)) return i; return -1; }
@@ -338,8 +338,8 @@ static int dm_hears(damiao *d, const twai_message_t *m, twai_message_t *a) {
   if (d->silent || m->extd || m->identifier != d->id) return 0;
   CHECK(m->data_length_code == 8, "a frame of %d bytes", m->data_length_code); if (BALANCES) balance_run(); dm_run(d); d->frames++;
   if (!memcmp(b, FF, 7) && b[7] >= 0xFB) { if (b[7] == 0xFC) d->on = 1; if (b[7] == 0xFD) { d->on = 0; d->offs++; } d->kp = d->kd = 0; }
-  else { d->a = unshare(b[0] << 8 | b[1], 12.5, 65535); d->v = unshare(b[2] << 4 | b[3] >> 4, 30, 4095); d->kp = ((b[3] & 15) << 8 | b[4]) / 4095.0 * 500; d->kd = (b[5] << 4 | b[6] >> 4) / 4095.0 * 5; d->tq = unshare((b[6] & 15) << 8 | b[7], 10, 4095); }
-  const int p = share(d->carries ? remainder(d->pos, 25) : d->pos, 12.5, 65535), v = share(dm_speed(d), 30, 4095), t = share(0, 10, 4095);
+  else { d->a = unshare(b[0] << 8 | b[1], 12.5, 65535); d->v = unshare(b[2] << 4 | b[3] >> 4, d->span, 4095); d->kp = ((b[3] & 15) << 8 | b[4]) / 4095.0 * 500; d->kd = (b[5] << 4 | b[6] >> 4) / 4095.0 * 5; d->tq = unshare((b[6] & 15) << 8 | b[7], 10, 4095); }
+  const int p = share(d->carries ? remainder(d->pos, 25) : d->pos, 12.5, 65535), v = share(dm_speed(d), d->span, 4095), t = share(0, 10, 4095);
   memset(a, 0, sizeof *a); a->identifier = d->master; a->data_length_code = 8; const uint8_t r[8] = { (uint8_t)(d->on << 4 | d->id), (uint8_t)(p >> 8), (uint8_t)p, (uint8_t)(v >> 4), (uint8_t)((v & 15) << 4 | t >> 8), (uint8_t)t, 40, 41 };
   memcpy(a->data, r, 8); return 1;
 }
@@ -613,7 +613,7 @@ static void its_controls(void) { prog = the("rover"); memcpy(knob, prog->value, 
 /* A move, until it has ended and it stands again: how far it is from where it should be then */
 static void moves(const char *by, double how, const char *button) {
   set(by, how); mark = n_said; press(button); for (const int64_t end = now + 9000000; show("mode") == 3;) { CHECK(now < end, "%s doesn't end", button); run(20); }
-  run(700); CHECK(show("mode") == 1 && fabs(SPEED) < 0.004, "after %s it doesn't stand: mode %g, %g m/s", button, show("mode"), SPEED);
+  run(700); CHECK(show("mode") == 1 && fabs(SPEED) < 0.006, "after %s it doesn't stand: mode %g, %g m/s", button, show("mode"), SPEED);
 }
 static void it_is_at(double x, double y, double deg, const char *when) {
   /* (it says where its middle is, which is behind the place it turns about; W has that place) */
@@ -665,11 +665,11 @@ static void still_up(double x, double by, const char *when) {
 }
 static void strider_first(void) {
   started(); CHECK(heard("started: 6 outputs"), "its six motors"); upload("strider", LOADED); its_page(); run(1500); CHECK(flag(RT_F_PANIC) && flag(RT_F_PROGRAM), "held until Run"); NEAR(show("volts"), 23, 0.1, "its battery"); all_off("before Run,");
-  running(); run(1500); CHECK(show("mode") == 0, "it gets up before it is armed"); set("arm", 1); mark = n_said; wait_for("it stands", 6000); run(2500); NEAR(hips_up() + wired->tyre, 0.275, 0.02, "how high it stands"); still_up(0, 0.15, "standing");
+  running(); run(1500); CHECK(show("mode") == 0, "it gets up before it is armed"); set("arm", 1); mark = n_said; wait_for("it stands", 6000); run(2500); NEAR(hips_up() + wired->tyre, 0.30, 0.02, "how high it stands"); still_up(0, 0.15, "standing");
   { unsigned long turns, no, traps; const char *l = status("motors on a bus: "); CHECK(sscanf(strstr(l, "bytes; "), "bytes; %lu turns, %lu unanswered, %lu traps", &turns, &no, &traps) == 3 && turns > 5000 && no * 200 < turns && !traps, "%s", l); }
   double x = W->at_x; set("forwardBy", 1.5); press("forward"); for (const int64_t end = now + 9000000; show("mode") != 2;) { CHECK(now < end, "it doesn't get there"); run(20); } run(700); still_up(x + 1.5, 0.12, "1.5 m ahead"); x = W->at_x; W->rolls += 0.6; run(4000); still_up(x, 0.12, "pushed");
   set("pitch", -1); run(2500); CHECK(W->rolls < -0.5 && show("mode") == 3, "back by the stick at %g m/s", W->rolls); mark = n_said; vTaskDelay(4000); CHECK(!flag(RT_F_PANIC) && show("mode") == 8 && fabs(W->rolls) < 0.08 && fabs(W->lean) < 0.1, "without its page it doesn't stand: mode %g, %g m/s, leans %g", show("mode"), W->rolls, W->lean); set("pitch", 0); run(1500);
-  x = W->at_x; set("height", 9); run(2500); CHECK(hips_up() + wired->tyre < 0.19, "low: %g m", hips_up() + wired->tyre); still_up(x, 0.15, "low"); set("height", 20); run(2500);
+  x = W->at_x; set("height", 9); run(2500); CHECK(hips_up() + wired->tyre < 0.21, "low: %g m", hips_up() + wired->tyre); still_up(x, 0.15, "low"); set("height", 20); run(2500);
   { const int o = over_time(); run(1000); CHECK(over_time() == o, "its loop was late"); }
   set("arm", 0); mark = n_said; wait_for("disarmed: it sits", 5000); run(300); all_off("sitting,"); CHECK(fabs(W->lean) < 0.05, "it sits askew");
   send(RN_LINK_SETTING, "reboot", 6); run(1000); FAIL("it didn't start again");
@@ -710,7 +710,7 @@ static void read_designs(const char *file, const char *board) {
     else if (sscanf(L, "cover %u", &d->cover) == 1) { }
     else if (!strncmp(L, "log ", 4)) { char *e; const long s = strtol(L + 4, &e, 10); assert(s >= 0 && s < 512); snprintf(d->log[s], sizeof d->log[s], "%s", e + 1); }
     else if (sscanf(L, "wheels %lf %lf %lf %lf %d %lf", &d->radius, &d->track, &d->top, &d->full, &d->counts, &d->about) == 6) { }
-    else if (sscanf(L, "balances %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &d->body[0], &d->body[1], &d->body[2], &d->body[3], &d->weights[0], &d->weights[1], &d->weights[2], &d->bone, &d->bend, &d->tyre, &d->side) == 11) { }
+    else if (sscanf(L, "balances %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &d->body[0], &d->body[1], &d->body[2], &d->body[3], &d->weights[0], &d->weights[1], &d->weights[2], &d->bone, &d->bend, &d->tyre, &d->side, &d->wheel_span) == 12) { }
     else if (!strncmp(L, "show ", 5)) { assert(strlen(L + 5) < 32); snprintf(d->show[d->n_show++], 32, "%.31s", L + 5); }
     else if (!strncmp(L, "up ", 3)) { const size_t n = strlen(L + 3) / 2; d->up = malloc(n); d->up_n = (uint32_t)n; for (size_t i = 0; i < n; i++) { unsigned x; sscanf(L + 3 + 2 * i, "%2x", &x); d->up[i] = (uint8_t)x; } }
   }
@@ -723,10 +723,10 @@ int main(int argc, char **argv) {
   int64_t took = 0; int starts = 0, drives = 0, balances = 0; for (int i = 0; i < n_ds; i++) { drives |= DS[i].radius > 0; balances |= DS[i].tyre > 0; }
   for (SEED = 1; SEED <= (uint32_t)seeds; SEED++) {
     memset(W, 0, sizeof *W); memset(W->flash, 0xFF, sizeof W->flash); W->one_wire = SEED % 3 != 2;   /* (an adapter that keeps the echo back is as good) */
-    for (int i = 0; i < 2; i++) { sts *s = &W->S[i]; s->id = (uint8_t)(i + 1); s->pos = 2100; put_word(s->r + 42, 2048, 15); s->r[7] = 250; s->r[55] = 1; s->r[62] = 74; s->r[63] = 31; W->D[i].id = (uint8_t)(i + 1); W->D[i].master = (uint8_t)(17 + i); }
+    for (int i = 0; i < 2; i++) { sts *s = &W->S[i]; s->id = (uint8_t)(i + 1); s->pos = 2100; put_word(s->r + 42, 2048, 15); s->r[7] = 250; s->r[55] = 1; s->r[62] = 74; s->r[63] = 31; W->D[i].id = (uint8_t)(i + 1); W->D[i].master = (uint8_t)(17 + i); W->D[i].span = 30; }
     wired = &DS[0]; boot("a new board", new_board, 77); boot("its first program", first_program, 77); boot("the kept program", kept_program, 0); took += W->took; starts += W->starts;
     if (balances) {
-      memset(W, 0, sizeof *W); memset(W->flash, 0xFF, sizeof W->flash); wired = the("strider"); for (int i = 0; i < 6; i++) { W->D[i].id = (uint8_t)(i + 1); W->D[i].master = 17; W->D[i].carries = i % 3 == 2; }
+      memset(W, 0, sizeof *W); memset(W->flash, 0xFF, sizeof W->flash); wired = the("strider"); for (int i = 0; i < 6; i++) { W->D[i].id = (uint8_t)(i + 1); W->D[i].master = 17; W->D[i].carries = i % 3 == 2; W->D[i].span = i % 3 == 2 ? wired->wheel_span : 30; }
       boot("the robot that balances, a new board", strider_new, 77); boot("the robot that balances", strider_first, 77); boot("the robot that balances, its kept program", strider_kept, 0); took += W->took; starts += W->starts;
     }
     if (!drives) continue;

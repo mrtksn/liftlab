@@ -12,6 +12,14 @@
   ]
  },
  "mode": "drive",
+ "speeds": {
+  "gentle": {
+   "stick": 0.5
+  },
+  "normal": {
+   "stick": 0.85
+  }
+ },
  "battery": {
   "cells": 6,
   "capacity": 1.3,
@@ -147,7 +155,7 @@
    "name": "Left wheel motor",
    "pos": [
     0,
-    0.15,
+    0.168,
     -0.05822
    ],
    "hingeAz": 90,
@@ -156,12 +164,24 @@
    "mode": "auto",
    "manual": 0,
    "stop": "zero",
-   "mass": 0.3,
+   "mass": 0.396,
    "failMode": "jam",
    "by": 2,
    "busId": 3,
    "parent": 4,
-   "busHz": 500
+   "busHz": 500,
+   "rate": 2610,
+   "torque": 7.8,
+   "rated": 3.5,
+   "spanSpeed": 50,
+   "body": {
+    "size": [
+     0.042,
+     0.042,
+     0.0915
+    ],
+    "round": true
+   }
   },
   {
    "id": 6,
@@ -174,10 +194,10 @@
    ],
    "hingeAz": 90,
    "hingeEl": 0,
-   "mass": 0.07,
+   "mass": 0.11,
    "known": true,
-   "radius": 0.075,
-   "width": 0.022,
+   "radius": 0.1,
+   "width": 0.024,
    "parent": 5
   },
   {
@@ -285,7 +305,7 @@
    "name": "Right wheel motor",
    "pos": [
     0,
-    -0.15,
+    -0.168,
     -0.05822
    ],
    "hingeAz": -90,
@@ -294,12 +314,24 @@
    "mode": "auto",
    "manual": 0,
    "stop": "zero",
-   "mass": 0.3,
+   "mass": 0.396,
    "failMode": "jam",
    "by": 2,
    "busId": 6,
    "parent": 10,
-   "busHz": 500
+   "busHz": 500,
+   "rate": 2610,
+   "torque": 7.8,
+   "rated": 3.5,
+   "spanSpeed": 50,
+   "body": {
+    "size": [
+     0.042,
+     0.042,
+     0.0915
+    ],
+    "round": true
+   }
   },
   {
    "id": 12,
@@ -312,10 +344,10 @@
    ],
    "hingeAz": -90,
    "hingeEl": 0,
-   "mass": 0.07,
+   "mass": 0.11,
    "known": true,
-   "radius": 0.075,
-   "width": 0.022,
+   "radius": 0.1,
+   "width": 0.024,
    "parent": 11
   },
   {
@@ -330,7 +362,7 @@
    "az": 0,
    "el": -90,
    "roll": 0,
-   "length": 0.10622,
+   "length": 0.13122,
    "mass": 0.004,
    "known": true,
    "material": {
@@ -354,7 +386,7 @@
    "az": 0,
    "el": -90,
    "roll": 0,
-   "length": 0.10622,
+   "length": 0.13122,
    "mass": 0.004,
    "known": true,
    "material": {
@@ -378,7 +410,7 @@
    "az": 0,
    "el": -90,
    "roll": 0,
-   "length": 0.10622,
+   "length": 0.13122,
    "mass": 0.004,
    "known": true,
    "material": {
@@ -402,7 +434,7 @@
    "az": 0,
    "el": -90,
    "roll": 0,
-   "length": 0.10622,
+   "length": 0.13122,
    "mass": 0.004,
    "known": true,
    "material": {

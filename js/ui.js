@@ -784,10 +784,11 @@ function buildSp() {
 function presetInto(key) {
   const p = PRESETS[key].build(); cfg.frame.mass = p.frame; setFrameShape(p.frameShape); cfg.comps = migrateComps(p.comps); cfg.battery = p.battery || defaultBattery();
   cfg.computers = fixComputers(PRESETS[key].computers ? PRESETS[key].computers() : defaultComputers());
+  cfg.speeds = pilotSpeedsFix(LL_DEFAULTS.layouts[key].speeds) || undefined;   // (how far the keys go, where it has its own)
 }
 function loadPreset(key) {
   presetInto(key); openSet.clear();
-  cfg.software = layoutProgram(key); delete cfg.speeds;
+  cfg.software = layoutProgram(key);
   syncFlightUi();
   designLoaded(null, ''); designs.preset = key; afterLoad();
   if (PRESETS[key].blank && typeof setEditMode === 'function') setEditMode(true);   // a bare frame: straight to building

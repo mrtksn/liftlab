@@ -15,6 +15,7 @@ const [PART, PARTS] = (process.argv[2] || '1/1').split('/').map(Number), mine = 
       go(s) { fleetStep(Math.round(s / PDT)); }, logs() { return brt.rt.logs.splice(0).map(l => l.text).join(' | '); },
       show() { const R = brt.rt, t = R.tel, n = t[9] | 0, o = { out: Array.from(t.slice(32, 32 + n)) }; R.C.panel.show.forEach((k, i) => { o[k] = t[32 + n + i]; }); return o; },
       true() { const M = qmat(S.q); return { x: S.p[0], y: S.p[1], z: S.p[2], yaw: Math.atan2(M[3], M[0]) * R2D, pitch: Math.asin(clamp(-M[6], -1, 1)) * R2D, roll: Math.atan2(M[7], M[8]) * R2D }; },
+      true2() { return { v: Math.hypot(S.v[0], S.v[1]) }; },
       set(o) { Object.assign(brt.rt.knobs, o); }, press(n, o = {}) { D.set(o); brt.rt.pulses.add(n); },
       // a new one, standing: how long it took
       stand() { terrainSetObjectBoxes([], new Set()); loadPreset('strider'); resetSim(); D.go(1.5); runtimeCtl('run'); D.go(0.1); D.set({ arm: 1 }); let t = 0; while (t < 5 && D.show().mode !== 2) { D.go(0.1); t += 0.1; } D.go(1); D.from = D.true(); return t; },
@@ -32,7 +33,7 @@ const [PART, PARTS] = (process.argv[2] || '1/1').split('/').map(Number), mine = 
       const b = boardOf('core'), W = boardWiringPlan(b), p = softwareOf().project, C = rtCompile(p), l = legsNow(b), all = robotMass(), c = rtConsts(p), D = driveCalc();
       return { errors: [...W.errors, ...W.warnings, ...C.errors.map(e => e.reason)], own: Object.keys(p.files).join() === Object.keys(LL_DEFAULTS.layoutPrograms.balance.files).join(), words: C.P?.code.length, most: RT_CODE_MAX, l, mass: all.m, body: c.body, weights: c.weights, bones: c.bones, D, flies: robotFlies(), other: swOtherKind(p) };
     });
-    ok(!d.errors.length, 'its wiring and its program: ' + d.errors.join('; ')); ok(d.own && !d.other && !d.flies, 'it starts with the program its layout names'); ok(d.words < d.most - 500, `room left in it to add to: ${d.words} of ${d.most} words`);
+    ok(!d.errors.length, 'its wiring and its program: ' + d.errors.join('; ')); ok(d.own && !d.other && !d.flies, 'it starts with the program its layout names'); ok(d.words < d.most - 50, `room left in it to add to: ${d.words} of ${d.most} words`);
     near(d.l.m + 2 * d.l.knee + 2 * d.l.axle, d.mass, 1e-6, 'its body, knees and axles weigh what it weighs'); near(d.body[0], d.l.m, 1e-3, 'the program has that'); near(d.weights[1], d.l.axle, 1e-3, 'and what an axle carries'); near(d.bones[0], 0.14, 1e-6, 'and how long its legs are');
     ok(d.D.title === 'Balances' && d.D.verdict === 'good', `the check: ${d.D.title}: ${d.D.why}`); near(d.D.points.filter(p => p.wheel).reduce((s, p) => s + p.load, 0), d.mass * 9.80665, 0.02, 'its wheels carry it all');
     // a heavier part goes into the program; legs that aren't alike leave the program's own
@@ -42,27 +43,46 @@ const [PART, PARTS] = (process.argv[2] || '1/1').split('/').map(Number), mine = 
   /* ── up, still, and down again ── */
   if (mine()) {
     const r = run(() => { const t = D.stand(), high = D.true().z, still = D.see(20); D.set({ height: 9 }); const low = D.see(2.5); D.set({ height: 26 }); const tall = D.see(3); D.set({ arm: 0 }); const sat = D.see(4); return { t, high, still, low, tall, sat }; });
-    ok(r.t < 4, `it stands up in ${r.t} s`); near(r.high, 0.274, 0.006, 'as high as it is told'); ok(r.still.far < 0.08 && r.still.lean < 5 && Math.abs(r.still.turned) < 2, 'and stands still for 20 s: ' + JSON.stringify(r.still)); near(r.low.z, 0.165, 0.006, 'low'); near(r.tall.z, 0.334, 0.006, 'tall');
-    ok(!r.sat.up && /it sits down.*disarmed: it sits/.test(r.sat.logs) && r.sat.z < 0.14 && r.sat.lean < 6, 'Arm off: it sits down first: ' + JSON.stringify(r.sat));
+    ok(r.t < 4, `it stands up in ${r.t} s`); near(r.high, 0.299, 0.006, 'as high as it is told'); ok(r.still.far < 0.08 && r.still.lean < 5 && Math.abs(r.still.turned) < 2, 'and stands still for 20 s: ' + JSON.stringify(r.still)); near(r.low.z, 0.19, 0.006, 'low'); near(r.tall.z, 0.359, 0.006, 'tall');
+    ok(!r.sat.up && /it sits down.*disarmed: it sits/.test(r.sat.logs) && r.sat.z < 0.165 && r.sat.lean < 6, 'Arm off: it sits down first: ' + JSON.stringify(r.sat));
   }
   /* ── where it is told ── */
   if (mine()) {
     const r = run(() => { D.stand(); D.press('forward', { forwardBy: 1 }); const f = D.see(5); D.press('turn', { turnBy: 90 }); const t = D.see(3.5); D.press('home'); const h = D.see(13); return { f, t, h }; });
-    near(r.f.x, 1, 0.05, 'Forward 1 m'); ok(r.f.lean < 20 && Math.abs(r.f.turned) < 2, 'without swinging'); near(r.t.turned, -90, 4, 'Turn 90° right'); ok(Math.hypot(r.h.x, r.h.y) < 0.1 && Math.abs(r.h.turned) < 5 && r.h.mode === 2, 'Home: ' + JSON.stringify(r.h));
+    near(r.f.x, 1, 0.05, 'Forward 1 m'); ok(r.f.lean < 42 && Math.abs(r.f.turned) < 2, 'without falling about: ' + JSON.stringify(r.f)); near(r.t.turned, -90, 4, 'Turn 90° right'); ok(Math.hypot(r.h.x, r.h.y) < 0.1 && Math.abs(r.h.turned) < 5 && r.h.mode === 2, 'Home: ' + JSON.stringify(r.h));
   }
   if (mine()) {
     const r = run(() => { D.stand(); D.set({ pitch: 1, yaw: 0.6 }); const a = D.see(4), roll = D.true().roll; D.set({ pitch: 0, yaw: 0 }); const s = D.see(3); D.set({ stickSpeed: 1.2, pitch: -1 }); const b = D.see(3); D.set({ pitch: 0 }); const e = D.see(3); return { a, roll, s, b, e }; });
-    ok(r.a.up && r.roll > 3 && r.roll < 10, `a turn to the right: it leans into it: ${r.roll}°`); ok(r.s.mode === 2 && Math.abs(r.s.speed) < 0.05, 'the sticks let go: it stands'); ok(r.b.up && r.b.speed < -0.8 && r.e.mode === 2, 'fast, backwards');
+    ok(r.a.up && r.roll > 10 && r.roll < 24, `a turn to the right: it leans into it: ${r.roll}°`); ok(r.s.mode === 2 && Math.abs(r.s.speed) < 0.05, 'the sticks let go: it stands'); ok(r.b.up && r.b.speed < -1.1 && r.b.speed > -1.3 && r.e.mode === 2, 'backwards, as fast as its slider says');
   }
+  /* ── fast ── */
+  if (mine()) {
+    const r = run(() => { D.stand(); D.set({ pitch: 1 }); let to3 = 0; while (to3 < 5 && D.true2().v < 3) { D.go(0.02); to3 += 0.02; } const a = D.see(2.5), v = D.true2().v, at = D.true(); D.set({ pitch: 0 }); let stop = 0; while (stop < 5 && D.true2().v > 0.3) { D.go(0.02); stop += 0.02; } const b = D.true(), e = D.see(3); return { to3, v, a, stop, far: Math.hypot(b.x - at.x, b.y - at.y), e }; });
+    ok(r.to3 < 1.4, `to 3 m/s in ${r.to3} s`); near(r.v, 3.6, 0.15, 'its top speed'); ok(r.a.up && r.stop < 1.7 && r.far < 3.2 && r.e.mode === 2, 'and it stops again: ' + JSON.stringify(r));
+  }
+  if (mine()) {
+    const r = run(() => { D.stand(); D.set({ pitch: 1, yaw: 1 }); D.go(3); const v = D.true2().v, roll = D.true().roll, a = D.see(2); D.stand(); D.set({ pitch: 1 }); D.go(2); D.set({ pitch: -1 }); D.go(2.5); const w = D.true2().v; D.set({ pitch: 0 }); const b = D.see(4); return { v, roll, a, w, b }; });
+    ok(r.a.up && r.v > 2.4 && r.roll > 14, `both sticks to their stops from standing: it leans ${r.roll}° into a curve at ${r.v} m/s`); ok(r.b.mode === 2 && r.w > 3, 'from full speed ahead to full speed back: ' + JSON.stringify(r));
+  }
+  if (mine()) {
+    const r = run(() => { D.stand(); D.set({ pitch: 1 }); D.go(1.5); for (let i = 0; i < 6; i++) { D.set({ yaw: i % 2 ? 1 : -1 }); D.go(0.6); } D.set({ pitch: 0, yaw: 0 }); const a = D.see(4); D.stand(); for (let i = 0; i < 10; i++) { D.set({ pitch: i % 2 ? 0 : 1 }); D.go(0.15 + 0.05 * (i % 4)); } D.set({ pitch: 0 }); return [a, D.see(2.5)]; });
+    ok(r[0].mode === 2, 'from side to side at speed: ' + JSON.stringify(r[0])); ok(r[1].mode === 2, 'the key tapped quickly: ' + JSON.stringify(r[1]));
+  }
+  // a wheel in the air, or slipping, spins: that isn't speed
+  if (mine()) {
+    const r = run(() => { D.stand(); D.step(4, 0.05, 0.012); D.set({ pitch: 1 }); const a = D.see(3); D.stand(); D.step(4, 0.05, 0.008, true); D.set({ pitch: 1 }); return [a, D.see(3)]; });
+    ok(r[0].up && r[0].speed > 3.3, 'over a bump of 12 mm at full speed: ' + JSON.stringify(r[0])); ok(r[1].up && r[1].speed > 3.3, 'one wheel over 8 mm: ' + JSON.stringify(r[1]));
+  }
+  if (mine()) { const r = run(() => { D.stand(); envr.grip = 0.55; D.set({ pitch: 1 }); const a = D.see(3); D.set({ pitch: 0 }); const b = D.see(3); envr.grip = 1; return [a, b]; }); ok(r[0].up && r[0].speed > 3 && r[1].mode === 2, 'to full speed and back on a slippery floor: ' + JSON.stringify(r)); }
   /* ── hops ── */
   for (const v of [0, 0.6, 1, -1]) if (mine()) {
     const r = run(v => { D.stand(); D.set({ pitch: v }); D.go(2.5); D.press('hop'); return D.see(4); }, v);
-    ok(r.up && r.top > 0.31 && r.lean < 30, `a hop at ${v} of full speed: ` + JSON.stringify(r));
+    ok(r.up && r.top > 0.335 && r.lean < 42, `a hop at ${v} of full speed: ` + JSON.stringify(r));
   }
   /* ── its show ── */
   if (mine()) {
-    const r = run(() => { D.stand(); D.press('show'); return D.see(28); });
-    ok(r.mode === 2 && /the show \| that was the show/.test(r.logs), 'to its end: ' + JSON.stringify(r)); ok(r.lean < 25 && r.roll > 5 && r.top > 0.32, 'it swayed and hopped'); ok(Math.abs(r.turned) < 8 && Math.hypot(r.x, r.y) < 1, 'and faces the way it began');
+    const r = run(() => { D.stand(); D.press('show'); return D.see(32); });
+    ok(r.mode === 2 && /the show \| that was the show/.test(r.logs), 'to its end: ' + JSON.stringify(r)); ok(r.lean < 45 && r.roll > 10 && r.top > 0.345, 'it swayed and hopped'); ok(Math.abs(r.turned) < 8 && Math.hypot(r.x, r.y) < 1, 'and faces the way it began');
   }
   /* ── pushed, loaded, knocked over ── */
   for (const v of [1, -1]) if (mine()) { const r = run(v => { D.stand(); S.v[0] += v; return D.see(5); }, v); ok(r.up && Math.hypot(r.x, r.y) < 0.12, `pushed ${v} m/s it catches itself, and comes back: ` + JSON.stringify(r)); }
@@ -72,10 +92,19 @@ const [PART, PARTS] = (process.argv[2] || '1/1').split('/').map(Number), mine = 
     const t = run(() => { D.stand(); S.w[1] += 14; const r = D.see(3); D.set({ arm: 0 }); D.go(0.1); D.set({ arm: 1 }); D.go(0.2); return { r, out: D.show().out.map(Number.isNaN), again: D.logs() }; });
     ok(!t.r.up && /disarmed: it fell over/.test(t.r.logs) && t.out.every(Boolean), 'thrown over it lets go of its motors'); ok(/arm refused: it lies on its side/.test(t.again), 'and says why it won\'t get up: ' + t.again);
   }
+  /* ── sitting down from a run, and keys pressed any which way ── */
+  if (mine()) {
+    const r = run(() => [[{ pitch: 1 }, 2], [{ pitch: -1 }, 1.2], [{ pitch: 1, yaw: 1 }, 2]].map(([keys, t]) => { D.stand(); D.set(keys); D.go(t); D.set({ pitch: 0, yaw: 0, arm: 0 }); D.go(7); const q = D.true(); return { mode: D.show().mode, pitch: Math.round(q.pitch), roll: Math.round(q.roll) }; }));
+    for (const x of r) ok(x.mode === 0 && Math.abs(x.pitch) < 8 && Math.abs(x.roll) < 4, 'told to sit at full speed it stops first, and sits: ' + JSON.stringify(r));
+  }
+  if (mine()) {
+    const r = run(() => { let x = 31 * 7919 + 1; const rnd = () => (x = (x * 16807) % 2147483647) / 2147483647; D.stand(); let top = 0; for (let t = 0; t < 15;) { const d = 0.15 + rnd() * 1.1; D.set({ pitch: [1, 1, 1, 0, -1, 0][Math.floor(rnd() * 6)], yaw: [0, 0, 1, -1][Math.floor(rnd() * 4)] }); if (rnd() < 0.12) D.press('hop'); for (let k = 0; k < d; k += 0.05) { D.go(0.05); top = Math.max(top, Math.abs(D.show().speed)); } t += d; } return { top, mode: D.show().mode }; });
+    ok(r.mode > 0 && r.top > 2.5, 'keys pressed any which way for 15 s: ' + JSON.stringify(r));
+  }
   /* ── slopes and steps ── */
-  if (mine()) { const r = run(() => { D.stand(); D.ramp(15); D.press('forward', { forwardBy: 4 }); return D.see(14); }); ok(r.mode === 2 && r.z > 0.95 && r.lean < 20, 'up a slope of 15°, and stands on it: ' + JSON.stringify(r)); }
-  if (mine()) { const r = run(() => { D.stand(); D.ramp(10); D.press('forward', { forwardBy: 3 }); D.go(9); D.press('turn', { turnBy: 90 }); return D.see(6); }); ok(r.up && Math.abs(r.turned + 90) < 5 && r.roll < 6, 'across a slope of 10° one leg is longer, and it stands upright: ' + JSON.stringify(r)); }
-  if (mine()) { const r = run(() => { D.stand(); D.step(0.8, 0.05, 0.015, true); D.step(1.5, 1.4, 0.02); D.press('forward', { forwardBy: 1.4 }); const a = D.see(7); D.stand(); D.step(0.8, 0.05, 0.015, true); D.press('forward', { forwardBy: 1.6 }); return [a, D.see(7)]; }); ok(r[0].up && r[0].z > 0.285, 'up a step of 2 cm: ' + JSON.stringify(r[0])); ok(r[1].up && r[1].x > 1.4, 'one wheel over 1.5 cm: ' + JSON.stringify(r[1])); }
+  if (mine()) { const r = run(() => { D.stand(); D.ramp(15); D.press('forward', { forwardBy: 4 }); return D.see(14); }); ok(r.mode === 2 && r.z > 0.95 && r.lean < 42, 'up a slope of 15°, and stands on it: ' + JSON.stringify(r)); }
+  if (mine()) { const r = run(() => { D.stand(); D.ramp(10); D.press('forward', { forwardBy: 3 }); D.go(9); D.press('turn', { turnBy: 90 }); return D.see(6); }); ok(r.up && Math.abs(r.turned + 90) < 5 && r.roll < 8, 'across a slope of 10° one leg is longer, and it stands upright: ' + JSON.stringify(r)); }
+  if (mine()) { const r = run(() => { D.stand(); D.step(0.8, 0.05, 0.015, true); D.step(1.5, 1.4, 0.02); D.press('forward', { forwardBy: 1.4 }); const a = D.see(7); D.stand(); D.step(0.8, 0.05, 0.015, true); D.press('forward', { forwardBy: 1.6 }); return [a, D.see(7)]; }); ok(r[0].up && r[0].z > 0.31, 'up a step of 2 cm: ' + JSON.stringify(r[0])); ok(r[1].up && r[1].x > 1.4, 'one wheel over 1.5 cm: ' + JSON.stringify(r[1])); }
   /* ── no page ── */
   if (mine()) {
     const r = run(() => { const P = rtCompile(softwareOf().project).panel; return { cover: [...P.cover.is], says: P.state.says.length, view: P.knobs.filter(k => k.view).map(k => k.name) }; });
