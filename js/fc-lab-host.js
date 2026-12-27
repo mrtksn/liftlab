@@ -53,7 +53,7 @@ function labSend(b) {
     const cmd = dv.getUint32(0, true), arg = dv.byteLength >= 8 ? dv.getUint32(4, true) : 0;
     if (cmd === 1) runtimeCtl('stop');
     else if (cmd === 2) runtimeCtl('run');
-    else if (cmd === 3) { if (arg === 2) { if (R.pi && R.pi.stopped) { R.pi.run.restart(); R.pi.stopped = 0; } } else R.w.rt_ctl(3, 0); }
+    else if (cmd === 3 && !linkLost()) { if (arg === 2) { if (R.pi && R.pi.stopped) { R.pi.run.restart(); R.pi.stopped = 0; } } else R.w.rt_ctl(3, 0); }
   }
   return true;
 }

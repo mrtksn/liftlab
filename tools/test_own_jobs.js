@@ -3,7 +3,7 @@
 // code, compiled apart from the flight program, run beside the simulated one, fitted to the link, covered by a stand-in, and removed.
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const store = new Map(), says = [];
-const ctx = vm.createContext({ console, Map, Set, performance, TextEncoder, TextDecoder, brt: {}, liftlabConsole: { write: (...a) => says.push(a) }, localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, cfg: { comps: [] }, TUNE_UI: {}, doReset() {}, save() {}, syncFlightUi() {}, tuningTab() {}, renderComputers() {}, boardBodyOf: () => null, cameraIsFlow: () => false, cameraFrom: () => 'none', randn: () => 0 });
+const ctx = vm.createContext({ console, Map, Set, performance, TextEncoder, TextDecoder, brt: {}, liftlabConsole: { write: (...a) => says.push(a) }, localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, cfg: { comps: [] }, lost: false, linkLost: () => ctx.lost, TUNE_UI: {}, doReset() {}, save() {}, syncFlightUi() {}, tuningTab() {}, renderComputers() {}, boardBodyOf: () => null, cameraIsFlow: () => false, cameraFrom: () => 'none', randn: () => 0 });
 for (const f of ['math', 'defaults-data', 'types', 'board-hardware', 'motor-models', 'power-models', 'motor-drivers', 'motor-wiring', 'hardware', 'link', 'boards', 'rn-ops', 'rn-parse', 'rn-compile', 'rn-vm', 'rt-program', 'rt-jobs', 'jobs', 'job-plan', 'job-run', 'job-ui']) vm.runInContext(fs.readFileSync('js/' + f + '.js', 'utf8'), ctx, { filename: f });
 vm.runInContext(`const LIVE = LL_DEFAULTS.settings.liveMap; let undoKey = null; const softwareOf = () => cfg.software, runtimeOn = () => true, swEditProgram = edit => { const n = edit(cfg.software.project); if (n) cfg.software = { project: n }; };
   this.T = { LL_DEFAULTS, rtPanel, rtCompile, rtRunsOn, rtResetProject, jobAdd, jobDelete, jobsEdit, jobLibrary, jobToLibrary, jobSwitch, jobStarter, jobsHere, jobsOwn, jobPlan, jobPlace, jobState, jobAt, jobWhyNot, jobStandIn, jobStandInSet, jobTraffic, jobsNow, jobsStep, jobsKnobs, jobLive, jobSetting, jobParam, computers, setComputers, fixComputers, spotName, setR(r) { brt.rt = r; } };`, ctx);
@@ -31,8 +31,8 @@ assert.equal(run(1, null), kn[k].value); assert.equal(T.jobSetting('stickSpeed')
 T.jobParam(T.jobsOwn()[0].own, 'slowest', 1.7); assert.ok(run(1, 0.1) > 1.7, 'its setting, at once');
 
 // the stand-in: on the Pi too, and used while the ground isn't heard
-assert.equal(T.jobStandInSet('my:slowNear', 2), ''); run(3, 4); assert.equal(T.jobLive('my:slowNear').stand, false); for (const w of R.jobs.ways.values()) w.late = 1e3; run(3, 1); assert.equal(T.jobLive('my:slowNear').stand, true); assert.equal(T.jobSetting('stickSpeed').id, 'my:slowNear');
-for (const w of R.jobs.ways.values()) { w.late = 0.005; w.q = []; } run(3, 4); assert.equal(T.jobLive('my:slowNear').stand, false, 'heard again: the first one');
+assert.equal(T.jobStandInSet('my:slowNear', 2), ''); run(3, 4); assert.equal(T.jobLive('my:slowNear').stand, false); ctx.lost = true; run(3, 1); assert.equal(T.jobLive('my:slowNear').stand, true); assert.equal(T.jobSetting('stickSpeed').id, 'my:slowNear');
+ctx.lost = false; run(3, 4); assert.equal(T.jobLive('my:slowNear').stand, false, 'heard again: the first one');
 assert.equal(T.jobPlace('my:slowNear', 2), ''); assert.equal(T.jobStandIn('my:slowNear'), 'ground', 'they change places');
 
 // edited: new code runs at once; a mistake in it stops only that job; switched off, nothing is set

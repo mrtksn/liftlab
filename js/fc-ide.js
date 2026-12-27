@@ -31,7 +31,7 @@ const PI_ONLY = 2;   // a command's argument: for the Pi's program alone (pi_rt.
 // library start with. Nothing of them is in this code.
 let DEF = null;
 const piStart = () => DEF?.functions?.pi ?? 'function pi(st, s, knobs, dt) {\n  return { out: [], show: {}, panic: 0 };\n}\n';
-const CTL = { PANIC: 1, CLEAR: 2, RESTART: 3, TRACE: 4, TRIG: 5 };
+const CTL = { PANIC: 1, CLEAR: 2, RESTART: 3, TRACE: 4, TRIG: 5, COVER: 7 };
 const T = { STEP: 0, TIME: 1, FLAGS: 2, WHY: 3, LOOP_US: 4, STEPS: 5, LOG_DROP: 6, KNOB_SEQ: 7, PROG: 8, NOUT: 9, NSHOW: 10, S: 11 };   // rt_core.h RT_T_
 const S_N = 21;
 const SPECIAL = { '#panel': 'panel', '#constants': 'constants', '#bench': 'bench' };
@@ -724,7 +724,7 @@ function connect() {
   ws.onopen = () => {
     REM.drone.D.bridge = true; REM.drone.D.tookOver = false; $('connBtn').textContent = 'Disconnect'; $('connBtn').classList.remove('primary');
     sys(`connected to the bridge at ${url}`);
-    const hello = () => { if (ws && ws.readyState === 1) ws.send(new Uint8Array([0x68, 0, 0, 0])); };
+    const hello = () => { if (!ws || ws.readyState !== 1) return; ws.send(new Uint8Array([0x68, 0, 0, 0])); const on = rtPageCover(REM.drone.build?.C, REM.drone.D.tel?.[T.PROG]); if (on) ctl(CTL.COVER, on, 'drone'); };
     hello(); helloT = bgTimer.every(hello, 1000);   // (bg-timer.js: on pace in a hidden tab)
     knobT = bgTimer.every(sendKnobs, 50);
   };

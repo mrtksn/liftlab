@@ -26,7 +26,7 @@ let swResetLater = false;
 function designValues() {
   const b = typeof computers === 'function' ? computers().boards.find(x => x.tasks.includes('core')) : null; if (!b) return {};
   const bus = hardwareBus(computers(), b), B = typeof battCfg === 'function' ? battCfg() : null;
-  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? packType(B).cell.low) * B.cells * 100) / 100 } : {}), ...designMixer(b), ...designUnits(b) };
+  return { 'esc.stop': bus.escStop > 0 ? bus.escStop : bus.escMin, 'esc.min': bus.escMin, 'esc.max': bus.escMax, ...(B ? { 'battery.low': Math.round((B.low ?? packType(B).cell.low) * B.cells * 100) / 100 } : {}), ...designMixer(b), ...designUnits(b), ...designWheels(b) };
 }
 // What each output sends for 0 and for one unit more, as people set it (motorFace; rt-program.js rtStarterMoves): a servo's
 // middle pulse and a degree's.
@@ -75,14 +75,15 @@ function designTakes(vals) {
 }
 // The design's setting changed: its program has it too, and the FC lab's copy of it. On every save (ui.js), before it.
 // Its parts changed: a design with no program yet, or with the starter LiftLab wrote it and nobody has touched, gets the
-// one its motors need now.
+// one its motors need now; so does one that has LiftLab's program for flying, untouched, and drives, or the other way round.
 let swFollowing = false;
 function swFollowDesign() {
   const pr = softwareOf()?.project; if (swFollowing || (typeof undo !== 'undefined' && undo.restoring)) return;
-  if (!pr || rtStarterUntouched(pr)) {
+  const own = p => rtStarterUntouched(p) || swOtherKind(p);
+  if (!pr || own(pr)) {
     const now = designProgram()?.project; if (pr ? now && dlKey(now) === dlKey(pr) : !now) return;
     swFollowing = true;
-    try { if (pr && now) swEditProgram(p => rtStarterUntouched(p) ? now : null, 'the design\'s motors', { stay: true }); else setSoftware(now || null, 'software', typeof droneOn === 'function' && droneOn()); } finally { swFollowing = false; }
+    try { if (pr && now) swEditProgram(p => own(p) ? now : null, 'the design\'s motors', { stay: true }); else setSoftware(now || null, 'software', typeof droneOn === 'function' && droneOn()); } finally { swFollowing = false; }
     return;
   }
   const vals = designValues(); if (rtFromDesign(pr, vals) === pr) return;
@@ -154,12 +155,22 @@ function designStarter() {
   return p ? fixSoftware({ kind: 'runtime', project: p }) : null;
 }
 
-// The program a new design flies by: LiftLab's default (defaults/index.json "design"), its mixer, pulses and battery
-// limit the design's. With no propeller, its starter; null with no motor on the flight controller.
+// The program a new design starts with, LiftLab's own (defaults/index.json): the one that flies ("design"), or for wheels
+// that motors turn, and no propeller, the one that drives ("drive"). Its mixer, wheels, pulses and battery limit are the
+// design's. With neither, its starter; null with no motor on the flight controller.
+const shippedFor = b => runtimeChannels(b).some(ch => ch.c) ? LL_DEFAULTS.program : robotDrives() && drivenWheels(b).some(Boolean) ? LL_DEFAULTS.driving : null;
 function designProgram() {
   const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return null;
-  if (!runtimeChannels(coreB).some(ch => ch.c)) return designStarter();
-  return fixSoftware({ kind: 'runtime', project: rtFromDesign(LL_DEFAULTS.program, designValues()) });
+  const P = shippedFor(coreB); return P ? fixSoftware({ kind: 'runtime', project: rtFromDesign(P, designValues()) }) : designStarter();
+}
+// Whether a design has LiftLab's program for the other kind of robot, as it came (but for what is the design's in it): one
+// that flies, and it drives now, or the other way round
+function swOtherKind(pr) {
+  const panel = p => { const P = JSON.parse(rtText(p.panel) || '{}'); return JSON.stringify({ ...P, knobs: (P.knobs || []).map(k => k.test === 'motor' ? { ...k, max: 0 } : k) }); };
+  const same = P => { const n = Object.keys(P.files), C = rtConsts(P), D = rtConsts(pr), L = rtDesignLinks(P);
+    return n.length === Object.keys(pr.files).length && n.every(f => pr.files[f] === P.files[f]) && Object.keys({ ...C, ...D }).every(k => k in L || rtSame(C[k], D[k])) && panel(P) === panel(pr); };
+  const has = [LL_DEFAULTS.program, LL_DEFAULTS.driving].find(same), b = has && computers().boards.find(b => b.tasks.includes('core')), want = b && shippedFor(b);
+  return !!want && want !== has;
 }
 // The simulated drone's IMU sits as the design says, so a program that isn't calibrated yet is calibrated here. The
 // drone's own copy isn't touched: it doesn't arm until someone has calibrated it.
@@ -168,15 +179,17 @@ function simCalibrated(project) {
   if (!imu || !C.levelZ || !C.levelX || Calibration.programMount(C)) return project;
   const text = Calibration.withConstants(rtText(project.constants), Calibration.levelValues(eulerR(...imu.mount))); return text ? { ...project, constants: text } : project;
 }
-// Reset into Hover: the simulator presses Run, Arm and Take off, each once the program is ready for it (its phase:
+// The simulator presses Run, Arm and, where the program has it, Take off, each once the program is ready for it (its phase:
 // 0 disarmed, 2 armed and idling). Any of them pressed by hand, or Stop, ends it.
-function simLaunch() { const R = brt.rt, ok = !!(R && R.C.pi?.layout && R.C.panel.pi?.show.includes('phase') && rtPilotKnob('arm') && rtPilotKnob('fly')); if (ok) R.launch = { t: 0, at: 0 }; return ok; }
+function simLaunch() {
+  const R = brt.rt, fly = !!rtPilotKnob('fly'), ok = !!(R && rtPilotKnob('arm') && (!fly || (R.pi && R.C.panel.pi.show.includes('phase')))); if (ok) R.launch = { t: 0, at: 0, fly }; return ok;
+}
 function simLaunchStep(R, dt) {
   const L = R.launch; if (!L) return; L.t += dt; if (L.t < L.at) return;
-  const phase = R.pi.show[R.C.panel.pi.show.indexOf('phase')] || 0, set = role => { const k = rtPilotKnob(role).k; R.knobs[k.name] = k.max; };
+  const phase = L.fly ? R.pi.show[R.C.panel.pi.show.indexOf('phase')] || 0 : 0, set = role => { const k = rtPilotKnob(role).k; R.knobs[k.name] = k.max; };
   if (L.t > 40) { R.launch = null; return; }
   if (L.did == null) { if (L.t < 0.3) return; runtimeCtl('run'); L.did = 'run'; L.at = L.t + 1; }
-  else if (L.did === 'run') { set('arm'); L.did = 'arm'; L.at = L.t + 0.5; }
+  else if (L.did === 'run') { set('arm'); L.did = 'arm'; L.at = L.t + 0.5; if (!L.fly) R.launch = null; }
   else if (L.did === 'arm' && phase === 2) { set('fly'); R.launch = null; }
 }
 
@@ -215,13 +228,13 @@ function rtStartBoard(w, coreB) {
   if (im.tooBig) { brt.err = `Your program: ${im.bytes} bytes, more than the ESP32 takes (${RT_IMG_MAX})`; globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.rt = null; return -1; }
   const chans = runtimeChannels(coreB), hb = (hardwareBus(computers(), coreB).rtHb ?? 0.5);
   frIn(w, chans.flatMap(ch => [ch.safe, ch.lo, ch.hi]));
-  w.rt_setup(chans.length, chans.reduce((m, ch, i) => ch.j ? m | 1 << i : m, 0), 0, 1 / boardTaskHz(coreB, 'core'));   // (no link watch here: the page is the link, and always there)
+  w.rt_setup(chans.length, chans.reduce((m, ch, i) => ch.j ? m | 1 << i : m, 0), hb, 1 / boardTaskHz(coreB, 'core'));
   new Uint8Array(w.memory.buffer, w.img_ptr(), im.img.length).set(im.img);
   const e = w.rt_load(im.img.length);
   if (e) { brt.err = 'Your program: ' + cstr(w, w.txt_ptr(), 200); globalThis.liftlabConsole?.write('error', 'Simulator', brt.err); brt.rt = null; return -1; }
   const knobs = Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value]));
-  brt.rt = { C, w, coreB, chans, files: sw.project.files, t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, hb };
-  if (C.pi) brt.rt.pi = { run: rtPiRunner(C), L: C.pi.layout, panic: true, stopped: 0, why: 'program started (Ready: Run uses its values)', out: C.pi.layout.sets.map(x => x.safe), show: [], next: 0, step: 0, flowT: null, press: new Set() };
+  brt.rt = { C, w, coreB, chans, files: sw.project.files, t: 0, elapsed: 0, knobs, pulses: new Set(), logs: [], whyN: -1, why: '', tel: null, imuTs: null, baroTs: null, heardT: -1e9, heard: null, cover: rtFcCoverArg(C.panel), coverT: 0 };
+  if (C.pi) brt.rt.pi = { run: rtPiRunner(C), L: C.pi.layout, panic: true, stopped: 0, why: 'program started (Ready: Run uses its values)', out: C.pi.layout.sets.map(x => x.safe), show: [], next: 0, step: 0, flowT: null, press: new Set(), airT: -1e9 };
   if (typeof jobsStart === 'function') jobsStart(brt.rt);   // (the person's own jobs beside it: job-run.js)
   if (typeof syncPilotButtons === 'function') syncPilotButtons();   // (its own Hold and Home: ui.js)
   return 0;
@@ -252,7 +265,10 @@ function runtimeStep(dt, coreB) {
   // the knobs, as the page sets them (a button is pressed for one loop)
   if (typeof pilotSticks === 'function' && !S.crashed) pilotSticks(R, ldt);   // (the pilot's keys and pads on its stick sliders)
   if (R.pulses.size && typeof pressSim === 'function') pressSim(R);
-  const kv = R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
+  // Without a link (linkLost, health.js) they don't come. A Pi has its last ones, and goes on with them as rtAlone says
+  const lost = linkLost(), ours = R.pi && !onGround('nav'); if (lost) R.pulses.clear(); else R.heardT = R.t;
+  let kv = lost && ours ? R.heard || R.C.panel.knobs.map(k => k.value) : R.C.panel.knobs.map(k => k.kind === 'button' ? (R.pulses.has(k.name) ? 1 : 0) : +(R.knobs[k.name] ?? k.value));
+  const comes = !lost || (ours && rtAlone(R, kv)); if (ours) { R.heard = kv; kv = kv.slice(); }
   if (typeof jobsNow === 'function' && jobsNow(R)) jobsKnobs(R, kv);
   if (R.pi) {
     // The Pi's program runs at its own rate, not every loop: a press stays down until its next step, for both
@@ -265,7 +281,10 @@ function runtimeStep(dt, coreB) {
   }
   if (R.jobs) jobsStep(R, kv);
   R.pulses.clear();
-  frIn(w, kv); w.rt_knobs(kv.length, R.t);
+  if (comes) {   // (else its runtime stops the motors after its heartbeat, unless its program copes without: its panel's cover, said again each second)
+    frIn(w, kv); w.rt_knobs(kv.length, R.t);
+    if (R.cover && R.t >= R.coverT && !(R.pi && R.pi.panic)) { R.coverT = R.t + 1; w.rt_ctl(7, R.cover); }
+  }
   w.rt_tick();
   // what it sends: onto each motor's wire (what the motor makes of it is its type's: motor-models.js)
   R.chans.forEach((ch, i) => { const st = ch.c ? act.get(ch.c.id) : jst.get(ch.j.id); if (st) st.cmd = ch.c && S.crashed ? ch.safe : io[40 + i]; });
@@ -281,6 +300,17 @@ function runtimeStep(dt, coreB) {
   const flags = R.tel[2] | 0;
   brt.fcState = flags & 1 ? 0 : 1;
 }
+// The Pi without the page, kv the last controls it heard (pi_rt.h): it flies on while its program says it flies (the panel's pi.cover),
+// with what was in the person's hand let go; else it panics after half a second. Returns whether its frames to the flight
+// controller go on: then too, and for a while after its program stopped in flight, for that one to come down by itself.
+const RT_PI_ALONE = { fresh: 0.15, letGo: 0.3, panic: 0.5, down: 120 };   // [s] (pi_rt.h PI_RT_*)
+function rtAlone(R, kv) {
+  const P = R.pi, c = P.L.cover, age = R.t - R.heardT, runs = !P.panic && !P.stopped, flies = runs && R.heardT >= 0 && !!c && c.is.includes(P.show[c.at]);
+  const cover = flies && (!c.seconds || age <= c.seconds); if (flies) P.airT = R.t; else if (runs) P.airT = -1e9;
+  if (cover && age > RT_PI_ALONE.letGo) for (const x of c.rest) kv[x.index] = x.value;
+  if (!cover && age > RT_PI_ALONE.panic && !P.panic) { P.panic = true; P.why = 'panic: the knobs stopped coming'; P.out = P.L.sets.map(x => x.safe); }
+  return R.heardT >= 0 && (age < RT_PI_ALONE.fresh || cover || R.t - P.airT < RT_PI_ALONE.down);
+}
 // The Pi's program, when it's due (rt_core.c fill_pi): the flow as the Pi relays it, the flight controller's last
 // telemetry; what it sets, clamped, or the panel's values while it's panicked or stopped.
 // One step of the Pi's program, when its turn has come: true when it came (its knobs' presses are taken)
@@ -289,7 +319,7 @@ function piStep(R, kv, flow, F) {
   if (R.t + 1e-9 < P.next) return false;
   const dt = 1 / L.hz; P.next = (P.next || R.t) + dt; P.step++;
   // (the design has this part on the ground, jobs.js: what it hears and what it says come over the link, as late as that is)
-  P.late = onGround('nav') ? groundLate() : 0; let tel = R.tel;
+  P.late = !onGround('nav') ? 0 : linkLost() ? Infinity : groundLate(); let tel = R.tel;
   if (P.late) ({ tel, flow, F } = piHears(P, R, flow, F));
   if (P.stopped) return true;
   const fresh = flow && flow[0] !== P.flowT; if (flow) P.flowT = flow[0];
@@ -299,7 +329,7 @@ function piStep(R, kv, flow, F) {
   const show = R.C.panel.show.map((_, i) => tel && i < nShow ? tel[11 + 21 + nOut + i] : 0);
   // (then how fast the picture grows, as dfb_flow has it from the same two frames, the floor this page remembers: space.js, and what is around it by the live map: near.js)
   const grew = flow && Number.isFinite(F?.zoom), zoom = grew ? F.zoom + 0.03 * randn() : 0, tile = (P.tiles ||= []).shift(), fix = P.fix, near = P.near ? P.near.step(P.show || [], R.t) : null; P.fix = null; P.seen = { t: R.t, flow, near };   // (seen: for the jobs beside it)
-  const s = [R.t, 0, P.panic ? 1 : 0, ...fl, flow ? 1 : 0, flow ? flow[9] : 0, ...fc, ...show, ...new Array(RT_SHOW_MAX - show.length).fill(0),
+  const s = [R.t, onGround('nav') ? 0 : Math.min(1e3, R.t - R.heardT), P.panic ? 1 : 0, ...fl, flow ? 1 : 0, flow ? flow[9] : 0, ...fc, ...show, ...new Array(RT_SHOW_MAX - show.length).fill(0),
     grew ? 1 : 0, zoom, ...(fix ? [1, ...fix] : [0, 0, 0, 0, 0]), ...(tile ? [1, ...tile] : [0, 0, 0, 0]), ...(near ? [1, ...near] : new Array(RT_PI_S_NEAR).fill(0))];
   const res = P.run.run(s, kv, dt);
   for (const g of res.logs || []) {
@@ -439,6 +469,7 @@ function runtimeCtl(what) {
   if (typeof droneOn === 'function' && droneOn()) { if (what === 'run') dlRun(); else if (what === 'stop') dlStop(); return; }   // (the real drone: drone-link.js)
   if (typeof logReplayOn === 'function' && logReplayOn()) return;   // (a flight log plays: nothing to run)
   const R = brt.rt; if (!R) return;
+  if (linkLost()) { healthEvent(`${what === 'run' ? 'Run' : 'Stop'}: didn't reach it, there is no link`, 'warn'); return; }   // (as with the real one)
   const stopped = R.tel && (R.tel[2] & 2);
   if (what === 'run') { if (stopped) R.w.rt_ctl(3, 0); R.w.rt_ctl(2, 0); }
   else if (what === 'stop') { R.w.rt_ctl(1, 0); R.launch = null; }

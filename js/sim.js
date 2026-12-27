@@ -17,11 +17,12 @@ const PRESETS = Object.fromEntries(Object.entries(LL_DEFAULTS.layouts).map(([key
     for (const c of comps) { c.id += off; if (c.parent != null) c.parent += off; uid = Math.max(uid, c.id + 1); }
     return { frame: L.frame, frameShape: L.frameShape, comps, mode: L.mode, ...(L.battery ? { battery: { ...defaultBattery(L.battery.type), ...L.battery } } : {}) };
   },
-  // (its ESC type and its sensors' chips, on the default boards; the parts are the design's by now, numbered in the same order)
-  ...(L.esc || L.wiring ? { computers() {
-    const C = defaultComputers(), core = C.boards.find(b => b.tasks.includes('core')), E = LL_DEFAULTS.hardware.esc[L.esc], first = Math.min(...L.comps.map(c => c.id)), now = Math.min(...cfg.comps.map(c => c.id));
-    C.wiring = { parts: {}, boards: E ? { [core.id]: Object.fromEntries(ESC_FIELDS.map(f => [f, E[f]])) } : {} };
-    for (const [id, p] of Object.entries(L.wiring || {})) C.wiring.parts[+id - first + now] = { board: core.id, ...p };
+  // (its boards, or the default ones, its ESC type and what its parts are wired to; the parts are the design's by now, numbered in the same order)
+  ...(L.boards || L.esc || L.wiring ? { computers() {
+    const C = { ...defaultComputers(), ...(L.boards ? { boards: JSON.parse(JSON.stringify(L.boards)) } : {}) }, core = C.boards.find(b => b.tasks.includes('core')), E = LL_DEFAULTS.hardware.esc[L.esc], first = Math.min(...L.comps.map(c => c.id)), now = Math.min(...cfg.comps.map(c => c.id));
+    const { board, ...parts } = L.wiring || {};
+    C.wiring = { parts: {}, boards: E || board ? { [core.id]: { ...(E ? Object.fromEntries(ESC_FIELDS.map(f => [f, E[f]])) : {}), ...board } } : {} };
+    for (const [id, p] of Object.entries(parts)) C.wiring.parts[+id - first + now] = { board: core.id, ...p };
     return C;
   } } : {}) }]));
 let cfg = { frame: { mass: 0.45 }, comps: [] };
@@ -266,14 +267,14 @@ function contactPush({ pt, h, held, wheel, a }, v, w, gives, turns, law, dt) {
   if (tyre && tyre.angle) { const c = Math.cos(tyre.angle), s = Math.sin(tyre.angle); [t1, t2] = [add(scl(t1, c), scl(t2, s)), sub(scl(t2, c), scl(t1, s))]; slides = [dot(relative, t1), dot(relative, t2)]; }
   const still = tyre ? tyre.load : groundContact(h.depth, 0, law), most = gives(n) * Math.abs(out) / dt, damped = tyre ? -tyre.damp * out : groundContact(h.depth, out, law) - still;
   const load = Math.max(0, still + clamp(damped, -most, most)), hold = tyre ? [tyre.along * load, tyre.across * load] : [gripOf(pt.c) * grip * load, gripOf(pt.c) * grip * load];
-  const m = wheel ? held.f : [dot(held.f, t1), dot(held.f, t2)], g = gripForce(m, slides, hold, [gives(t1), gives(t2)], dt, tyre && tyre.rollers > 0 ? tyre.rollers * load : Infinity);   // (what a tyre holds turns with it, a plain thing's stays as the ground lies)
+  const m = wheel ? held.f : [dot(held.f, t1), dot(held.f, t2)], rolls = tyre && load > 0 ? Math.abs(dot(turning, a)) * wheel.shape.R * tyre.creep / load : 0, g = gripForce(m, slides, hold, [gives(t1), gives(t2)], dt, tyre && tyre.rollers > 0 ? tyre.rollers * load : Infinity, rolls);   // (what a tyre holds turns with it, a plain thing's stays as the ground lies)
   if (!wheel) held.f = add(scl(t1, m[0]), scl(t2, m[1]));
   const f = add(add(scl(t1, g[0]), scl(t2, g[1])), scl(n, load)); if (!tyre) return { f, c: null, out };
-  wheel.now.load += load; wheel.now.slides = Math.max(wheel.now.slides, Math.hypot(...slides)); wheel.now.fork = tyre.fork;
-  const resist = (k, u, most) => {   // against turning about u, up to `most` [N·m], holding as friction does
-    if (!(most > 0)) return [0, 0, 0]; const J = turns(u), x = [held[k] || 0, 0], c = gripForce(x, [dot(turning, u), 0], [most, most], [J, J], dt)[0]; held[k] = x[0]; return scl(u, c);
+  wheel.now.load += load; wheel.now.slides = Math.max(wheel.now.slides, Math.hypot(slides[0] + rolls * g[0], slides[1] + rolls * g[1])); wheel.now.fork = tyre.fork;
+  const resist = (k, u, most, creep) => {   // against turning about u, up to `most` [N·m], holding as friction does
+    if (!(most > 0)) return [0, 0, 0]; const J = turns(u), x = [held[k] || 0, 0], c = gripForce(x, [dot(turning, u), 0], [most, most], [J, J], dt, Infinity, creep)[0]; held[k] = x[0]; return scl(u, c);
   };
-  return { f, c: add(resist('roll', a, tyre.roll * load * wheel.shape.R), resist('twist', n, tyre.twist * load)), out };
+  return { f, c: add(resist('roll', a, tyre.roll * load * wheel.shape.R, 0), resist('twist', n, tyre.twist * load, rolls * 12 / wheel.shape.patch ** 2)), out };   // (its sides creep against each other)
 }
 // Two directions along a surface: on the ground, x and y
 function alongSurface(n) { const t = unit(Math.abs(n[0]) < 0.9 ? [1 - n[0] * n[0], -n[0] * n[1], -n[0] * n[2]] : [-n[1] * n[0], 1 - n[1] * n[1], -n[1] * n[2]]); return [t, crs(n, t)]; }

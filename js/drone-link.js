@@ -203,6 +203,7 @@ function dlHello() {
   const { hz, logs } = dlLink();
   dlRaw(tkHello(hz, (logs ? 0 : 1) | (dlWantsSensors() ? 2 : 0), DL.info, DL.rt?.C.panel));   // (with the values chosen: telemetry-keep.js)
   spaceWatch();
+  { const on = rtPageCover(DL.prog?.C, DL.rt?.tel?.[DL_T.PROG]); if (on) dlCtl(7, on); }   // (its program copes without the link: rt_core.h RT_CTL_COVER)
   // The existing Pi command reports all monitored packs. Leave program upload and control on their own path.
   if (DL.rt?.tel && (!DL.U || DL.U.done) && (!DL.UP || DL.UP.done) && !(hz && hz <= 5 && dlNow() - (DL.powerT || 0) < 5)) DL.powerT = dlNow(), dlRaw(JSON.stringify({ command: 'power' }));
 }

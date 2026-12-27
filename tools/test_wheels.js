@@ -69,7 +69,7 @@ const [part, of] = (process.argv[2] || '1/1').split('/').map(Number); let checks
     c.drive(-30, 30); T.go(1); const q = S.p.slice(), turn = S.w[2], track = c.wl.pos[1] - c.wr.pos[1], rate = -(jst.get(c.l.id).rate + jst.get(c.r.id).rate) / 2; out.turn = turn; out.turns = 2 * rate * 0.0323 / track;
     out.axle = nrm(velWorld([-0.04, 0, 0])); out.uneven = Math.abs(jst.get(c.l.id).rate - jst.get(c.r.id).rate) / 2 * 0.0323; return out; function velWorld(P) { return add(S.v, m3v(qmat(S.q), crs(S.w, P))); }
   });
-  ok(!flat.fails, flat.fails); near(flat.crept, 0, 2e-6, 'it stands still [m]'); near(flat.load, flat.weight, 0.002 * flat.weight, 'its wheels carry it'); near(flat.v, flat.rolls, 0.002 * flat.v, 'it rolls as far as its wheels turn');
+  ok(!flat.fails, flat.fails); near(flat.crept, 0, 2e-6, 'it stands still [m]'); near(flat.load, flat.weight, 0.002 * flat.weight, 'its wheels carry it'); near(flat.v, flat.rolls, 0.004 * flat.v, 'it rolls as far as its wheels turn');
   ok(flat.v > 0.4, 'and it gets somewhere: ' + flat.v); near(flat.slides, 0, 1e-3, 'without slipping'); near(flat.y, 0, 1e-3, 'straight'); near(flat.stopped, 0, 1e-3, 'braked, it stops');
   ok(flat.turn > 1, 'it turns on the spot: ' + flat.turn); near(flat.turn, flat.turns, 0.02 * flat.turn, 'as far as its wheels say'); near(flat.axle, flat.uneven, 0.001, 'about the middle of its axle, but for one motor being a little quicker');
   }
@@ -84,6 +84,24 @@ const [part, of] = (process.argv[2] || '1/1').split('/').map(Number); let checks
   });
   near(roll.a, roll.should, 0.01 * roll.should, 'free wheels roll down as fast as they should [m/s²]'); near(roll.slides, 0, 1e-3, 'without slipping'); near(Math.abs(roll.spins), 1, 0.02, 'turning as they go');
   near(roll.held, 0, 1e-5, 'on a slope less steep than their rolling resistance they stay put');
+  }
+
+  /* ── a tyre that rolls creeps as it pushes, ahead and to the side; and it lets the robot turn, where one that stands holds on ── */
+  if (mine()) {
+  const creeps = run(() => {
+    const out = {}, { creep, side, width } = TYPES.wheels.tyre.params, c = T.two('ball'), th = j => Math.abs(jst.get(j.id).th); T.wedge(12); T.stand(0, 0.2); c.drive(30); T.go(1);
+    const p = S.p.slice(), a = th(c.l) + th(c.r), n = 1000; let N = 0; for (let i = 0; i < n; i++) { fleetStep(1); const l = T.load(); N += (l[0] + l[1]) / n; }
+    out.less = 1 - nrm(sub(S.p, p)) / ((th(c.l) + th(c.r) - a) / 2 * (0.0325 - N / 2 / 8000)); out.should = creep * (truth.m * G * Math.sin(12 * D2R) + 0.08 * T.load()[2]) / N; out.slides = Math.max(...T.slides().slice(0, 2));
+    const w = T.four({ rolling: 0.001 }); T.wedge(6); T.stand(90, 0.5); S.v = [0, 0.5, 0]; for (const x of w) jst.get(x.id).rate = 0.5 / 0.0325; T.go(0.2);
+    const q = S.p.slice(); T.go(0.4); const d = sub(S.p, q); out.aside = Math.hypot(d[0], d[2]) / Math.abs(d[1]); out.slope = creep * Math.tan(6 * D2R); T.clear();
+    const drag = v => {   // what its tyres hold against a slow turn (2° a second), going ahead at v
+      T.two('ball'); T.at(0, 0); T.go(0.2); const [L, R] = ['Left', 'Right'].map(k => jst.get(joints().find(j => j.name === k).id)); let sum = 0;
+      for (let i = 0; i < 1200; i++) { S.v = [v, 0, 0]; S.w = [0, 0, 0.035]; L.rate = v / 0.0325; R.rate = -L.rate; fleetStep(1); if (i >= 600) sum += cPts.wheels.slice(0, 2).reduce((a, w) => a + Math.abs(w.places[0].held[0].twist), 0) / 600; } return sum;
+    };
+    out.rolling = drag(0.4); out.standing = drag(0); out.most = side * width / 4 * (T.load()[0] + T.load()[1]); out.fails = T.fails(); return out;
+  });
+  ok(!creeps.fails, creeps.fails); near(creeps.less, creeps.should, 0.05 * creeps.should, 'climbing 12° it goes less far than it rolls, by what it pushes'); near(creeps.slides, 0, 1e-3, 'which is no slipping'); near(creeps.aside, creeps.slope, 0.05 * creeps.slope, 'rolling across 6° it drifts down');
+  near(creeps.standing, creeps.most, 0.02 * creeps.most, 'standing, its tyres hold against a turn as hard as they can [N·m]'); ok(creeps.rolling < 0.05 * creeps.most, 'rolling, hardly: ' + JSON.stringify(creeps));
   }
 
   /* ── across a slope: they hold up to their grip, and no further; less on a floor that grips less ── */

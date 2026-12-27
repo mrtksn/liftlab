@@ -148,6 +148,10 @@ function breakBattery(mode, cause = 'broken on demand') {
   if (mode === 'cut') hb.cut = true; else hb.cellsLost = Math.min(battCfg().cells, hb.cellsLost + 1);
   healthEvent(`Battery: ${hb.cut ? 'cut out' : 'lost a cell'} (${cause})`, 'bad');
 }
+// The link to the ground, lost on demand, or none switched on (link.js): then nothing the page says reaches the robot (software.js
+// runtimeStep), nor a part of its program that runs on the ground
+const linkLost = () => !!sup.lost || !groundLinks().some(l => l.on);
+function breakLink(cause = 'broken on demand') { sup.lost = true; healthEvent(`Link: lost (${cause})`, 'bad'); }
 // A failed joint's torque: a jammed one holds its angle hard, a limp one has only a little friction; null while it works.
 function jointFault(j, st) {
   const s = hs.get(j.id); if (!s) return null;
@@ -226,5 +230,5 @@ function healthStep() { sampleHealth(); }
 function resetHealth() {
   hs.clear(); Object.assign(hb, { T: ambient(), fade: 0, cellsLost: 0, cut: false, cause: '', failT: null, P: 0 });
   hread = hreadNew(); hSeed = seedHash(worldSeeds.noise, 'health') | 0;
-  sup.log = [];
+  sup.log = []; sup.lost = false;
 }

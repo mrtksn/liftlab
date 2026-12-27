@@ -1,0 +1,261 @@
+{
+ "label": "Rover (two wheels and a caster, ESP32)",
+ "about": "Two micro metal gear motors with encoders, a swivel caster behind, an ESP32, an MPU-6050 and a 2S pack on a 3 mm plate. No Pi: the ESP32 drives it by itself. Masses and sizes are from the parts' data sheets; it has not been built.",
+ "frame": 0.085,
+ "frameShape": {
+  "aero": "prism",
+  "size": [
+   0.17,
+   0.11,
+   0.003
+  ]
+ },
+ "mode": "drive",
+ "battery": {
+  "cells": 2,
+  "capacity": 1,
+  "rInt": 0.06,
+  "maxA": 30,
+  "low": 3.3,
+  "avionicsW": 0.1,
+  "drawModel": 2
+ },
+ "boards": [
+  {
+   "id": 1,
+   "kind": "esp32",
+   "name": "ESP32",
+   "tasks": [
+    "core"
+   ]
+  }
+ ],
+ "wiring": {
+  "board": {
+   "batteryPin": 32,
+   "batteryDivider": 4
+  },
+  "1": {
+   "driver": "drv8838"
+  },
+  "2": {
+   "driver": "drv8838"
+  },
+  "6": {
+   "driver": "mpu",
+   "address": 104
+  }
+ },
+ "comps": [
+  {
+   "id": 1,
+   "type": "joint",
+   "name": "Left motor",
+   "pos": [
+    0.03,
+    0.058,
+    -0.0065
+   ],
+   "hingeAz": 90,
+   "hingeEl": 0,
+   "mtype": "gearmotor",
+   "mode": "auto",
+   "manual": 0,
+   "stop": "zero",
+   "mass": 0.0125,
+   "failMode": "jam",
+   "volts": 6,
+   "rate": 1860,
+   "torque": 0.167,
+   "stallAmps": 1.6,
+   "idleAmps": 0.1,
+   "counts": 2800,
+   "maxDuty": 0.8,
+   "body": {
+    "size": [
+     0.012,
+     0.01,
+     0.026
+    ]
+   }
+  },
+  {
+   "id": 2,
+   "type": "joint",
+   "name": "Right motor",
+   "pos": [
+    0.03,
+    -0.058,
+    -0.0065
+   ],
+   "hingeAz": -90,
+   "hingeEl": 0,
+   "mtype": "gearmotor",
+   "mode": "auto",
+   "manual": 0,
+   "stop": "zero",
+   "mass": 0.0125,
+   "failMode": "jam",
+   "volts": 6,
+   "rate": 1860,
+   "torque": 0.167,
+   "stallAmps": 1.6,
+   "idleAmps": 0.1,
+   "counts": 2800,
+   "maxDuty": 0.8,
+   "body": {
+    "size": [
+     0.012,
+     0.01,
+     0.026
+    ]
+   }
+  },
+  {
+   "id": 3,
+   "type": "wheel",
+   "name": "Left wheel",
+   "pos": [
+    0.03,
+    0.062,
+    -0.0065
+   ],
+   "hingeAz": 90,
+   "hingeEl": 0,
+   "mass": 0.0113,
+   "known": true,
+   "radius": 0.03,
+   "width": 0.008,
+   "parent": 1
+  },
+  {
+   "id": 4,
+   "type": "wheel",
+   "name": "Right wheel",
+   "pos": [
+    0.03,
+    -0.062,
+    -0.0065
+   ],
+   "hingeAz": -90,
+   "hingeEl": 0,
+   "mass": 0.0113,
+   "known": true,
+   "radius": 0.03,
+   "width": 0.008,
+   "parent": 2
+  },
+  {
+   "id": 5,
+   "type": "wheel",
+   "wtype": "caster",
+   "name": "Caster",
+   "pos": [
+    -0.07,
+    0,
+    -0.024
+   ],
+   "hingeAz": 90,
+   "hingeEl": 0,
+   "mass": 0.018,
+   "known": true
+  },
+  {
+   "id": 6,
+   "type": "sensor",
+   "kind": "imu",
+   "name": "IMU",
+   "pos": [
+    -0.02,
+    0,
+    0.006
+   ],
+   "mount": [
+    0,
+    0,
+    0
+   ],
+   "known": true,
+   "mass": 0.003,
+   "rate": 1000,
+   "latency": 0,
+   "gyroNoise": 0.1,
+   "gyroBias": 0.5,
+   "gyroDrift": 0.02,
+   "gyroRange": 2000,
+   "accNoise": 0.05,
+   "accBias": 0.05,
+   "accRange": 16,
+   "scaleErr": 0.005,
+   "misalign": 0.2,
+   "vib": 1
+  },
+  {
+   "id": 7,
+   "type": "mass",
+   "name": "Battery (2S 1000 mAh)",
+   "pos": [
+    0.035,
+    0,
+    0.0085
+   ],
+   "shape": "box",
+   "mass": 0.055,
+   "size": [
+    0.07,
+    0.035,
+    0.014
+   ],
+   "radius": 0.04,
+   "length": 0.1,
+   "known": true,
+   "aero": "prism",
+   "inc": 0,
+   "battery": true
+  },
+  {
+   "id": 8,
+   "type": "mass",
+   "name": "ESP32 DevKit",
+   "pos": [
+    -0.045,
+    0,
+    0.011
+   ],
+   "shape": "box",
+   "mass": 0.01,
+   "size": [
+    0.028,
+    0.055,
+    0.013
+   ],
+   "radius": 0.04,
+   "length": 0.1,
+   "known": true,
+   "aero": "prism",
+   "inc": 0
+  },
+  {
+   "id": 9,
+   "type": "mass",
+   "name": "Motor drivers (2 × DRV8838)",
+   "pos": [
+    0.03,
+    0,
+    -0.004
+   ],
+   "shape": "box",
+   "mass": 0.002,
+   "size": [
+    0.013,
+    0.022,
+    0.004
+   ],
+   "radius": 0.04,
+   "length": 0.1,
+   "known": true,
+   "aero": "prism",
+   "inc": 0
+  }
+ ]
+}

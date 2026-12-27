@@ -59,6 +59,10 @@ close(vm.runInContext('groundContact(.001,1,spring)',ctx),0);close(vm.runInConte
   r=slide(100,[0,0],1);close(r.f[0],0);close(r.held[0],0);                                            // (nothing presses it: nothing holds)
   // …and what it holds lies in an ellipse when it holds more one way than the other
   const both=vm.runInContext('gripForce([0,0],[9,9],[20,5],[1,1],.0005)',ctx);assert(Math.abs(Math.hypot(both[0]/20,both[1]/5)-1)<1e-9);
+  // Rolling, it gives way by its creep, no matter how fast it rolls or how light it is, and holds no more than it can
+  for(const [m,creep] of [[1,.02],[.01,.02],[.01,5],[3,1e-4]]){const r=vm.runInContext(`((m,c)=>{const held=[0,0];let v=0,f;for(let i=0;i<40000;i++){f=gripForce(held,[v,0],[9,9],[m,m],.0005,Infinity,c);v+=(2+f[0])/m*.0005;}return {v,f:f[0]};})(${m},${creep})`,ctx);
+    assert(Math.abs(r.f+2)<1e-3&&Math.abs(r.v/(2*creep)-1)<1e-2,`pushed with 2 N it creeps: ${m} kg, ${creep}: `+JSON.stringify(r));}
+  assert(Math.abs(vm.runInContext('gripForce([0,0],[5,0],[9,9],[1,1],.0005,Infinity,.02)',ctx)[0]+9)<1e-9);
   // A block on a slope: it stays where the slope is less steep than its friction, and slides as it should where it is steeper
   const block=vm.runInContext(`(mu,deg)=>{const g=9.81,m=.5,a=deg*Math.PI/180,held=[0,0];let x=0,v=0;for(let i=0;i<4000;i++){const f=gripForce(held,[v,0],[mu*m*g*Math.cos(a),mu*m*g*Math.cos(a)],[m,m],.0005);v+=(g*Math.sin(a)+f[0]/m)*.0005;x+=v*.0005;}return {x,v};}`,ctx);
   const stays=block(.6,30),slides=block(.6,35),a=35*Math.PI/180;assert(Math.abs(stays.x)<1e-4&&Math.abs(stays.v)<1e-9,'it stays on 30°: '+JSON.stringify(stays));

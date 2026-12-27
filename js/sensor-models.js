@@ -177,7 +177,8 @@ function designDevices(comps = cfg.comps) {
   if (typeof motorTellers === 'function') for (const c of motorTellers(comps, core)) add(c, motorOutputs(c));
   return out;
 }
-const rtDesignDevices = () => designDevices().map(d => ({ name: d.name, outputs: d.outputs }));
+// (at: the output its motor is on, for motorAngle and motorSpeed; −1: a sensor)
+function rtDesignDevices() { const b = boardOf('core'), chs = b ? runtimeChannels(b) : []; return designDevices().map(d => ({ name: d.name, outputs: d.outputs, at: chs.findIndex(ch => ch.j === d.c) })); }
 
 // s.dev's floats for a compiled program (C.devs, its layout): each device a flag and its outputs, its latest reading
 // (none while it's off the drone, unpowered, hasn't read yet or doesn't answer: null).

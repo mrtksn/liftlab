@@ -68,21 +68,24 @@ function groundContact(depth, out, s) {
   return Math.max(0, s.stiffness * depth - s.damping * out);
 }
 
-function gripForce(held, v, most, m, dt, rollers = Infinity) {
+function gripForce(held, v, most, m, dt, rollers = Infinity, creep = 0) {
   // Friction where two things touch, along two directions of the surface: it holds them where they are, up to `most`
   // [N]; past that they slip, and it drags against the sliding. held: the force it holds with now, its memory [N];
   // v: how fast they slide on each other [m/s]; m: the least mass that gives way there [kg]. A stiff, damped spring to
   // where it last held, as stiff as this step allows for that mass. A tyre holds more one way than the other: the
   // two are then the halves of an ellipse. rollers: a wheel that has them holds no more than this across them [N], as
-  // they turn there instead of slipping, and as much as ever along them.
+  // they turn there instead of slipping, and as much as ever along them. creep: a tyre that rolls stands on new rubber all
+  // the time, so it gives way a little while it holds: this fast for each newton [m/s per N].
   const f = [0, 0], inside = a => {
     if (Math.abs(a[1]) > rollers) a[1] = Math.sign(a[1]) * rollers;
     const x = Math.hypot(a[0] / most[0], a[1] / most[1]); if (x > 1) { a[0] /= x; a[1] /= x; }
   };
   if (!(most[0] > 0 && most[1] > 0)) { held[0] = held[1] = 0; return f; }
-  for (let i = 0; i < 2; i++) held[i] -= 0.1 * m[i] / dt * v[i];
+  if (creep > 0) for (let i = 0; i < 2; i++) f[i] = (held[i] - 0.54 * m[i] / dt * v[i]) / (1 + 0.54 * m[i] / dt * creep);   // (what it will hold with, so it can't overshoot)
+  inside(f); const slides = i => v[i] + creep * f[i], s = [slides(0), slides(1)];
+  for (let i = 0; i < 2; i++) held[i] -= 0.1 * m[i] / dt * s[i];
   inside(held);
-  for (let i = 0; i < 2; i++) f[i] = held[i] - 0.44 * m[i] / dt * v[i];
+  for (let i = 0; i < 2; i++) f[i] = held[i] - 0.44 * m[i] / dt * s[i];
   inside(f); return f;
 }
 

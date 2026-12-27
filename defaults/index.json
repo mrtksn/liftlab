@@ -21,6 +21,11 @@
       "about": "The ESP32 holds the place on the camera's flow by itself."
     },
     {
+      "id": "drive",
+      "name": "Driving program",
+      "about": "Drives a robot on wheels from the sticks, keeps its heading, and knows its way from the wheels' encoders. ESP32 only."
+    },
+    {
       "id": "starter",
       "name": "Starter",
       "about": "An arm switch and a throttle, no control: yours to write."
@@ -34,6 +39,7 @@
   ],
   "starter": "starter",
   "design": "flight-pi",
+  "drive": "drive",
   "layouts": [
     "blank",
     "quadx",
@@ -45,7 +51,8 @@
     "cargo",
     "wingquad",
     "toy1s",
-    "tiltquad"
+    "tiltquad",
+    "rover"
   ],
   "maps": [
     {

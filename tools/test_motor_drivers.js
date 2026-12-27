@@ -175,6 +175,15 @@ for (const [mtype, motor, V, rate, peak, rated] of [['damiao', 'dm4310', 24, 120
   assert.match(told[0], /too hot \(100 °C\)/); assert.ok(hot < 101 && on > 20 && state(0).fb.temp > 85, at + ` too hot: ${hot} °C, ${told.length} ms off, ${on} ms on again`);
 }
 
+// A wheel on one turns on and on: its angle does too, past the end of what a frame holds, whether the motor starts again at the
+// other end there or stays at the end
+for (const [mtype, motor, V] of [['damiao', 'dm4310', 24], ['robstride', 'rs02', 48]]) for (const how of ['stays', 'starts again']) {
+  const T = TYPES.motors[mtype], id = mtype + ' ' + how, code = how === 'stays' ? T.chip : T.chip.replace('const share =', 'const round = y => y - 2 * params.spanAngle * Math.round(y / (2 * params.spanAngle)); const share =').replace('share(x.angle', 'share(round(x.angle)');
+  assert.ok(how === 'stays' || code !== T.chip); TYPES.motors[id] = { ...T, id, chip: code };
+  bench([{ mtype: id, motor, by: 1, J: 0.02 }], V); state(0).cmd = 9; run(6); errs(); const far = state(0).th; assert.ok(far > 45, 'it turned ' + far); near(state(0).fb.angle, far, how === 'stays' ? 0.2 : 0.03, id + ' says how far');
+  state(0).cmd = -9; run(9); errs(); assert.ok(state(0).th < -20); near(state(0).fb.angle, state(0).th, how === 'stays' ? 0.2 : 0.03, id + ', and back past its start'); delete TYPES.motors[id];
+}
+
 /* ── what goes wrong on a bus ── */
 const FAM = [['sts3215', '7v4', 7.4, 'serial'], ['dynamixel-x', 'xl330-m288', 5, 'serial'], ['damiao', 'dm4310', 24, 'can'], ['robstride', 'rs02', 48, 'can']];
 for (const [mtype, motor, V, kind] of FAM) {

@@ -35,12 +35,13 @@ function wheelHinges(c) {
   const M = wheelRot(c), spin = { id: c.id, axis: wheelAxle(c), pivot: c.pos }; if (shape !== 'caster') return [spin];
   return [{ id: wheelForkId(c), fork: true, axis: [M[2], M[5], M[8]], pivot: add(c.pos, scl([M[0], M[3], M[6]], wheelSetting(c, 'trail'))) }, spin];
 }
-// How round it is: R its radius, edge its edge's, core what is left inside that, ends where its core's discs are along its axle.
+// How round it is: R its radius, edge its edge's, core what is left inside that, ends where its core's discs are along its axle,
+// patch how wide what it stands on is at each.
 // A narrow tyre touches in one place, one much wider than its edge at both sides.
 function wheelShape(c, T = wheelTypeOf(c)) {
-  const R = wheelSetting(c, 'radius', T); if (wheelBody(c).shape === 'ball') return { R, W: 2 * R, edge: R, core: 0, ends: [0] };
+  const R = wheelSetting(c, 'radius', T); if (wheelBody(c).shape === 'ball') return { R, W: 2 * R, edge: R, core: 0, ends: [0], patch: 2 * R };
   const W = wheelSetting(c, 'width', T), edge = Math.min(W / 2, 0.4 * R), half = W / 2 - edge;
-  return { R, W, edge, core: R - edge, ends: half > 0.15 * W ? [-half, half] : [0] };
+  const ends = half > 0.15 * W ? [-half, half] : [0]; return { R, W, edge, core: R - edge, ends, patch: W / ends.length };
 }
 function wheelI(c) {   // its turning inertia about its middle, body axes at rest
   const { W } = wheelShape(c), J = wheelSetting(c, 'inertia'); if (wheelBody(c).shape === 'ball') return [J, 0, 0, 0, J, 0, 0, 0, J];
@@ -86,11 +87,12 @@ function wheelNew(kind) {
 //   damp           how much of the load each m/s of bouncing takes [N·s/m]
 //   roll           what it takes to keep it rolling, a share of its load
 //   twist          how hard it is to turn on the spot, as an arm [m]: times its load, that couple
+//   creep          how much less far than it rolls it goes, as a share, pushing with as much as its load: less push, less of that
 //   rollers        what its rollers take to turn, a share of its load: it gives way across them at that, and still holds along
 //   angle          those two ways, turned to the left [rad]: the slant of a mecanum wheel's rollers
 //   fork           the friction a caster's fork turns against [N·m]
 const WHEEL_SHAPES = ['tyre', 'caster', 'ball'];
-const WHEEL_CODE = { made: new Map(), of: new WeakMap() }, WHEEL_TAKES = ['t', 'depth', 'along', 'across', 'turn', 'grip'], WHEEL_GIVES = { load: 1, damp: 0, along: 1, across: 1, roll: 0, twist: 0, rollers: 0, angle: 0, fork: 0 };   // (1: it must)
+const WHEEL_CODE = { made: new Map(), of: new WeakMap() }, WHEEL_TAKES = ['t', 'depth', 'along', 'across', 'turn', 'grip'], WHEEL_GIVES = { load: 1, damp: 0, along: 1, across: 1, roll: 0, twist: 0, creep: 0, rollers: 0, angle: 0, fork: 0 };   // (1: it must)
 // What a wheel is besides its type: a setting can't have these names, as both are kept in the part
 const WHEEL_OWN = ['id', 'type', 'name', 'pos', 'wtype', 'hingeAz', 'hingeEl', 'known', 'parent', 'parentPoint', 'selfPoint', 'mass', 'body', 'cog', 'points', 'deviceW'];
 const wheelSetNames = T => Object.keys(T.params || {}).filter(k => !Array.isArray(T.params[k]));
@@ -217,6 +219,7 @@ function wheelRun(w, held, depth, slides, turn, grip, dt) {
   const A = deviceArena(held, m), at = m.at; A[at.t] = S.t; A[at.depth] = depth; A[at.along] = slides[0]; A[at.across] = slides[1]; A[at.turn] = turn; A[at.grip] = grip; A[m.dt] = dt;
   for (let i = 0; i < w.set.length; i++) A[m.set + i] = w.set[i];
   const why = modelRun(m, held, out); deviceSays(w.st, 'Wheel', w.c.name, why); if (why) return null;
-  const share = 1 / w.shape.ends.length; out.load *= share; out.damp *= share; out.fork *= share; return out;   // (a wide one: half at each edge)
+  const E = w.shape.ends, share = 1 / E.length; out.load *= share; out.damp *= share; out.fork *= share; if (E.length > 1) out.twist = Math.max(0, out.twist - out.along * E[1]);   // (a wide one: half at each edge, which already makes some of what turning it takes)
+  return out;
 }
 if (typeof module !== 'undefined') module.exports = { WHEEL_TAKES, WHEEL_GIVES, wheelModel, wheelTypeErrors, wheelShape, discTouch, discHits };

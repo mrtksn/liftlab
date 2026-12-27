@@ -11,7 +11,7 @@ const JOBS_BACK = 1;   // [s] the first one is heard again this long before it i
 function jobsStart(R) {
   R.jobs = null; const H = R.jobsOf = jobsHere(); if (!H.list.length || !H.P) return;
   const C = computers(), plan = jobPlan(C), J = R.jobs = { H, runs: [], ways: new Map(), sets: {}, use: [], t0: R.t };
-  for (const f of plan.flows) J.ways.set(`${f.block}>${spotId(f.from)}>${spotId(f.to)}`, { f, late: lateBetween(f.from, f.to, C), next: 0, q: [], got: null });
+  for (const f of plan.flows) J.ways.set(`${f.block}>${spotId(f.from)}>${spotId(f.to)}`, { f, late: lateBetween(f.from, f.to, C), air: f.from === 'ground' || f.to === 'ground', next: 0, q: [], got: null });
   const params = R.jobParams ||= {};
   H.list.forEach((j, slot) => {
     const o = j.own; if (!o.on || !(o.fn || o.program)) return; const X = o.fn ? jobBuilt(o) : null; params[o.name] ||= Object.fromEntries(o.params.map(p => [p.name, p.value]));
@@ -48,10 +48,10 @@ function jobPick(R, slot, at, fresh, kv) {
 }
 // After the flight program's step: what is due goes over, and every job whose turn has come runs. kv: the controls as they are now
 function jobsStep(R, kv) {
-  const J = R.jobs; if (!J) return;
+  const J = R.jobs; if (!J) return; const lost = linkLost();
   for (const w of J.ways.values()) {
     while (w.q.length && w.q[0].at <= R.t + 1e-9) w.got = w.q.shift().g;
-    if (R.t + 1e-9 < w.next || w.late > 60) continue; w.next = Math.max(w.next + 1 / w.f.rate, R.t);
+    if (R.t + 1e-9 < w.next || w.late > 60 || w.air && lost) continue; w.next = Math.max(w.next + 1 / w.f.rate, R.t);
     const g = jobRow(R, w.f.block, kv); if (g && (!w.last || g.t !== w.last)) { w.last = g.t; w.q.push({ at: R.t + w.late, g: { t: g.t, v: Array.from(g.v) } }); }
   }
   for (const r of J.runs) {

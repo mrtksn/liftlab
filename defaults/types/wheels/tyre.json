@@ -13,6 +13,7 @@
   "grip": 0.8,
   "side": 0.8,
   "rolling": 0.03,
+  "creep": 0.05,
   "stiffness": 8000,
   "damping": 40,
   "inertia": null
@@ -79,6 +80,20 @@
    "max": 0.2,
    "step": 0.001,
    "u": "% of load",
+   "dp": 1,
+   "k": 100,
+   "hmax": 1
+  },
+  {
+   "id": "creep",
+   "label": "Creep as it pushes",
+   "path": [
+    "creep"
+   ],
+   "min": 0,
+   "max": 0.3,
+   "step": 0.005,
+   "u": "% at its load",
    "dp": 1,
    "k": 100,
    "hmax": 1
@@ -162,5 +177,5 @@
    }
   }
  },
- "model": "// A wheel with a tyre. Under a load the tyre gives, like a stiff, damped spring. It holds on until it slips, and holds\n// less on a floor that grips less (p.grip). It takes a little to keep it rolling, and, as it stands on a patch as wide as\n// it is, to turn it on the spot.\nfunction model(st, p, params, dt) {\n  const grip = params.grip * p.grip, side = params.side * p.grip;\n  return { load: params.stiffness * p.depth, damp: params.damping, along: grip, across: side, roll: params.rolling, twist: side * params.width / 4 };\n}\n"
+ "model": "// A wheel with a tyre. Under a load the tyre gives, like a stiff, damped spring. It holds on until it slips, and holds\n// less on a floor that grips less (p.grip). It takes a little to keep it rolling, and, as it stands on a patch as wide as\n// it is, to turn it on the spot. Rolling, it creeps: a tyre that pushes goes a little less far than it turns.\nfunction model(st, p, params, dt) {\n  const grip = params.grip * p.grip, side = params.side * p.grip;\n  return { load: params.stiffness * p.depth, damp: params.damping, along: grip, across: side, roll: params.rolling, creep: params.creep, twist: side * params.width / 4 };\n}\n"
 }

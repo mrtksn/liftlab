@@ -280,7 +280,7 @@ function rtTagsFor(panel, C = {}) {
 function rtTagged(panel, constants) {
   let C = constants; try { if (typeof C === 'string') C = JSON.parse(C || '{}'); } catch (e) { C = {}; }
   C = C && typeof C === 'object' ? C : {};
-  panel = rtTagsFor(panel, C);
+  panel = rtTagsFor(panel, C); panel = { ...panel, knobs: panel.knobs.filter(k => !k.off) };   // (off: this design has no use for it)
   const groups = (panel.tags || []).map(t => ({ name: t.name, tab: t.tab, about: t.about, knobs: panel.knobs.filter(k => k.tag === t.name),
     constants: Object.keys(t.constants).filter(n => Object.hasOwn(C, n)).map(n => ({ name: n, value: C[n], about: t.constants[n] })) }));
   const inTag = new Set((panel.tags || []).flatMap(t => Object.keys(t.constants))), loose = panel.knobs.filter(k => !k.tag), rest = Object.keys(C).filter(n => !inTag.has(n));
@@ -297,7 +297,12 @@ function rtTagged(panel, constants) {
 // (software.js designValues); a list constant has it for each motor.
 const RT_DESIGN = { 'esc.stop': 'the ESCs\' stop pulse', 'esc.min': 'the ESCs\' start pulse', 'esc.max': 'the ESCs\' full-throttle pulse', 'battery.low': 'the battery\'s low limit',
   'mix.lift': 'each output\'s share of the lift', 'mix.roll': 'of rolling right', 'mix.pitch': 'of the nose going down', 'mix.yaw': 'of turning left', 'mix.mid': 'a servo\'s middle pulse (0: a motor)', 'mix.span': 'a servo\'s pulse at full deflection, from its middle',
-  'out.zero': 'what each output sends for 0', 'out.unit': 'what one unit more adds (a servo: a degree)' };
+  'out.zero': 'what each output sends for 0', 'out.unit': 'what one unit more adds (a servo: a degree)',
+  'wheel.kind': 'what each output turns (0: no wheel; a wheel, told 1: how much of its power, 2: a speed its motor holds, 3: a torque)', 'wheel.top': 'how fast it turns at most [rad/s]', 'wheel.full': 'what it is sent for that, from its zero',
+  'wheel.start': 'how much of that it needs to begin to turn (0 to 1)', 'wheel.quick': 'how fast it speeds up from standing with all of them at full [rad/s²]',
+  'wheel.step': 'how far it turns for one count of its encoder [rad] (0: nothing counts it)',
+  'wheel.ahead': 'how fast it turns for 1 m/s ahead [rad/s]', 'wheel.left': 'for 1 m/s to the left', 'wheel.turn': 'for turning left 1 rad a second',
+  'wheel.wayAhead': 'how far ahead the robot is for each radian it turned [m]', 'wheel.wayLeft': 'how far to the left [m]', 'wheel.wayTurn': 'how far turned left [rad]' };
 function rtDesignLinks(project) {
   let P; try { P = JSON.parse(rtText(project?.panel) || '{}'); } catch (e) { return {}; }
   const d = P.design; return d && typeof d === 'object' && !Array.isArray(d) ? Object.fromEntries(Object.entries(d).filter(([n, k]) => RT_NAME.test(n) && Object.hasOwn(RT_DESIGN, k))) : {};
@@ -314,13 +319,14 @@ function rtFromDesign(project, vals) {
     const v = vals?.[key], was = rtOne(C[n]); if (!Number.isFinite(v) || was == null || rtNear(was, v)) continue;
     put[n] = Array.isArray(C[n]) ? C[n].map(() => v) : v;
   }
-  const all = vals?.['mix.mid']?.filter(x => x === 0).length + 1, test = !!all && rtMotorTest(project);   // (the motor test's knob: one past the last motor is all of them)
+  const test = rtMotorTest(project), all = test && 1 + (test.of === 'mix.mid' ? vals?.[test.of]?.filter(x => x === 0).length : vals?.[test.of]?.filter(Boolean).length);   // (the motor test's knob: one past the last motor is all of them)
   if (Object.keys(put).length) project = rtEditValues(project, { constants: put }) || project;
-  return test && test.max !== all ? { ...project, panel: JSON.stringify({ ...test.P, knobs: test.P.knobs.map(k => k.test === 'motor' ? { ...k, max: all } : k) }, null, 2) + '\n' } : project;
+  return all > 1 && test.max !== all ? { ...project, panel: JSON.stringify({ ...test.P, knobs: test.P.knobs.map(k => k.test === 'motor' ? { ...k, max: all } : k) }, null, 2) + '\n' } : project;
 }
+// (of: what says which outputs those are: the propellers' or the wheels')
 function rtMotorTest(project) {
-  if (!Object.values(rtDesignLinks(project)).includes('mix.mid')) return null;
-  const P = JSON.parse(rtText(project.panel)), k = (P.knobs || []).find(k => k.test === 'motor'); return k ? { P, max: k.max } : null;
+  const links = Object.values(rtDesignLinks(project)), of = ['mix.mid', 'wheel.kind'].find(k => links.includes(k)); if (!of) return null;
+  const P = JSON.parse(rtText(project.panel)), k = (P.knobs || []).find(k => k.test === 'motor'); return k ? { P, max: k.max, of } : null;
 }
 // The mixer: how much of each output makes the lift, a roll to the right, the nose go down, a turn to the left, with as
 // little else as can be. outs, in the outputs' order: { f: [its lift, its torques about x, y, z] at full (a motor: all
@@ -386,8 +392,11 @@ function rtSamples(parts) {
 
 // A control's name on a button and in a message: its label, without what is in brackets
 const rtLabel = k => { const s = (k.label || k.name).replace(/\s*\(.*/, '') || k.name; return s.charAt(0).toUpperCase() + s.slice(1); };
-// The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value, stick, test, keep, pilot, ack }], show: [names] }.
-function rtPanel(panel) {
+// Whether a constant has something other than 0 in it (a list: any of it)
+const rtSome = v => Array.isArray(v) ? v.some(rtSome) : !!v;
+// The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value, stick, test, keep, pilot, ack, with, off }], show: [names] }.
+// C: the program's constants, if they are to say which controls this design has no use for (a control's "with": off).
+function rtPanel(panel, C = null) {
   const p = typeof panel === 'string' ? JSON.parse(panel || '{}') : (panel || {});
   const knobs = [], show = [], seen = new Set(), tags = rtTags(p.tags);
   for (const k of p.knobs || []) {
@@ -412,12 +421,13 @@ function rtPanel(panel) {
     if (k.stick != null && (kind !== 'slider' || !RT_STICKS.includes(k.stick))) throw new Error(`panel: knob ${k.name}: stick is one of ${RT_STICKS.join(', ')}, on a slider (the pilot's keys and pads move it)`);
     if (k.test != null && (kind !== 'slider' || !['motor', 'throttle'].includes(k.test))) throw new Error(`panel: knob ${k.name}: test is "motor" (which: 1 the first, one past the last all of them) or "throttle", on a slider (LiftLab's motor test holds it)`);
     if (k.keep != null && (!(kind === 'switch' || kind === 'slider') || typeof k.keep !== 'boolean')) throw new Error(`panel: knob ${k.name}: keep is true or false, on a switch (true: a setting that Stop leaves as it is) or a slider (false: it starts from its value every time, and isn't kept)`);
+    if (k.with != null && !RT_NAME.test(k.with)) throw new Error(`panel: knob ${k.name}: with is a constant's name: the control is there while that isn't 0`);
     if (k.ack != null && typeof k.ack !== 'boolean') throw new Error(`panel: knob ${k.name}: ack is true: the program must answer it (a log line about it, or "${k.name} refused: why")`);
     if (k.pilot != null && RT_PILOT[k.pilot] !== kind) throw new Error(`panel: knob ${k.name}: pilot is ${Object.entries(RT_PILOT).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: the simulator's control that works it`);
     if (k.pilot != null && knobs.some(x => x.pilot === k.pilot)) throw new Error(`panel: two knobs have pilot "${k.pilot}"`);
     if (k.filter != null && RT_FILTERS[k.filter] !== kind) throw new Error(`panel: knob ${k.name}: filter is ${Object.entries(RT_FILTERS).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: what it does to the gyro, for LiftLab's picture of it`);
     if (k.filter != null && knobs.some(x => x.filter === k.filter)) throw new Error(`panel: two knobs have filter "${k.filter}"`);
-    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(typeof k.keep === 'boolean' && (k.keep || kind === 'slider') ? { keep: k.keep } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.ack ? { ack: true } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
+    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(typeof k.keep === 'boolean' && (k.keep || kind === 'slider') ? { keep: k.keep } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.ack ? { ack: true } : {}), ...(k.with ? { with: k.with, ...(C && !rtSome(C[k.with]) ? { off: true } : {}) } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
   }
   const pi = { show: [], hz: RT_PI_HZ, cover: null };
   if (p.pi != null) {
@@ -478,7 +488,7 @@ function rtPanel(panel) {
     for (const [n, k] of Object.entries(p.design)) if (!Object.hasOwn(RT_DESIGN, k)) throw new Error(`panel: design: ${n}: ${JSON.stringify(k)} isn't one of ${Object.keys(RT_DESIGN).join(', ')}`);
   }
   const cover = p.cover != null ? rtFcCover(p.cover, show) : null;
-  if (cover && !pi.cover) throw new Error('panel: cover needs pi.cover: the Pi tells the ESP32 about it');
+  if (cover && !pi.cover && p.pi != null) throw new Error('panel: cover needs pi.cover: the Pi tells the ESP32 about it');
   const piSets = knobs.filter(k => k.from === 'pi').length;
   if (piSets > RT_PI_OUT_MAX) throw new Error(`panel: ${piSets} knobs "from": "pi"; the Pi's program sets at most ${RT_PI_OUT_MAX}`);
   // (jobs: work beside the program, on the Pi or the ground: rt-jobs.js)
@@ -494,13 +504,20 @@ function rtPanel(panel) {
 const RT_COVER_MAX = 120;   // [s]
 // cover, the same for the ESP32: while one of its own program's values (show) is one of these, a quiet link or slow ticks
 // don't stop the motors. Its program sees the link's age (s.linkAge) and comes down by itself. (rt_core.h RT_CTL_COVER;
-// the Pi sends it every second. An older ESP32 doesn't know it, and stops them after half a second, as ever.)
+// the Pi sends it every second, or, without a Pi's program, the page: rtPageCover. An older ESP32 doesn't know it, and
+// stops them after half a second, as ever. says: what it does then, for the page's words.)
 function rtFcCover(c, show) {
   if (typeof c !== 'object' || Array.isArray(c)) throw new Error('panel: cover is { "show": a name of show, "is": [its values while it flies] }');
   if (!show.includes(c.show)) throw new Error(`panel: cover: show is one of show (${JSON.stringify(c.show)} isn't)`);
   if (!Array.isArray(c.is) || !c.is.length || !c.is.every(v => Number.isInteger(v) && v >= 0 && v < 24)) throw new Error('panel: cover: is lists whole numbers from 0 to 23');
-  return { show: c.show, is: [...c.is] };
+  if (c.says != null && typeof c.says !== 'string') throw new Error('panel: cover: says is what it does then, in words');
+  return { show: c.show, is: [...c.is], ...(c.says ? { says: c.says } : {}) };
 }
+// What RT_CTL_COVER tells it: where in show, and which values (0: no cover)
+const rtCoverArg = (at, is) => ((at << 24) | is.reduce((m, v) => m | (1 << v), 0)) >>> 0;
+const rtFcCoverArg = panel => panel?.cover ? rtCoverArg(panel.show.indexOf(panel.cover.show), panel.cover.is) : 0;
+// What a page tells an ESP32 of it, every second: with a Pi's part the Pi does, and it must be the program that runs there (its id in the telemetry)
+function rtPageCover(C, id) { if (!C || C.pi || !C.panel.cover) return 0; C.imageId ??= rtImageId(rtImage(C).img); return C.imageId === (id | 0) ? rtFcCoverArg(C.panel) : 0; }
 function rtCover(c, show) {
   if (typeof c !== 'object' || Array.isArray(c)) throw new Error('panel: pi.cover is { "show": a name of pi.show, "is": [its values while it flies], "seconds": how long at most (left out: as long as it flies) }');
   if (!show.includes(c.show)) throw new Error(`panel: pi.cover: show is one of pi.show (${JSON.stringify(c.show)} isn't)`);
@@ -652,8 +669,9 @@ function rtGoals(panel, show, pi) {
     set('sure', at('sure'));
     if (pair(at('spotForward'), at('spotRight'))) G.spot = { forward: at('spotForward'), left: -at('spotRight') };
   }
-  if (pair(at('mapX'), at('mapY')) && pair(at('above'), at('floor'))) {
-    G.map = { x: at('mapX'), y: at('mapY'), above: at('above'), floor: at('floor'), near: at('near') ?? at('floor'), seen: at('seen') ?? 1 };
+  if (pair(at('mapX'), at('mapY'))) {   // (one that stays on the ground needn't say how high it is, nor where the floor is: it stands on it)
+    const above = at('above') ?? 0, floor = at('floor') ?? above;
+    G.map = { x: at('mapX'), y: at('mapY'), above, floor, near: at('near') ?? floor, seen: at('seen') ?? 1 };
     if (at('headingNow') !== undefined) G.map.yaw = -at('headingNow');
   }
   if (pair(at('roll'), at('pitch'))) G.lean = { roll: at('roll'), pitch: at('pitch') };
@@ -678,6 +696,11 @@ function rtDevSig(devs) {
   const { num, rec, opt, arr } = RT;
   return rec(Object.fromEntries(devs.map(d => [d.name, opt(rec(Object.fromEntries(d.outputs.map(([k, n]) => [k, n > 1 ? arr(num, n) : num]))))])));
 }
+// What a program is given to read the design's motors by their outputs (0: the first), whatever they are called: how far one
+// has turned, how fast it turns. null: it has no encoder, or doesn't answer. (at: the output a device is on)
+const RT_MOTOR_READS = { motorAngle: 'angle', motorSpeed: 'speed' };
+const rtMotorReads = devs => Object.fromEntries(Object.entries(RT_MOTOR_READS).map(([fn, says]) => [fn, `(s, i) => { ${devs.filter(d => d.at >= 0 && d.outputs.some(([k]) => k === says))
+  .map(d => `if (i === ${d.at}) return s.dev.${d.name} == null ? null : s.dev.${d.name}.${says};`).join(' ')} return i < -1 ? 0 : null; }`]));
 const rtDevFloats = devs => devs.reduce((n, d) => n + 1 + d.outputs.reduce((m, [, k]) => m + k, 0), 0);
 // tick's signature for a panel.
 function rtSig(panel, withFlow = false, devs = null) {
@@ -735,7 +758,7 @@ function rtPiLayoutBytes(L) {
   if (c) {
     dv.setFloat32(n, c.seconds, true); dv.setUint32(n + 4, c.at, true); dv.setUint32(n + 8, c.is.reduce((m, v) => (m | (1 << v)) >>> 0, 0), true); dv.setUint32(n + 12, c.rest.length, true);
     c.rest.forEach((x, i) => { dv.setUint32(n + 16 + 8 * i, x.index, true); dv.setFloat32(n + 20 + 8 * i, x.value, true); });
-    if (L.fc) dv.setUint32(n + 16 + 8 * c.rest.length, ((L.fc.at << 24) | L.fc.is.reduce((m, v) => m | (1 << v), 0)) >>> 0, true);
+    if (L.fc) dv.setUint32(n + 16 + 8 * c.rest.length, rtCoverArg(L.fc.at, L.fc.is), true);
   }
   return new Uint8Array(dv.buffer);
 }
@@ -758,6 +781,7 @@ function rtCompile(project, opts = {}) {
   try { panel = rtPanel(project.panel); } catch (e) { return { errors: [{ file: 'panel', line: null, reason: e.message }] }; }
   let constants = project.constants;
   try { if (typeof constants === 'string') constants = JSON.parse(constants || '{}'); } catch (e) { return { errors: [{ file: 'constants', line: null, reason: 'not JSON: ' + e.message }] }; }
+  if (panel.knobs.some(k => k.with)) panel = rtPanel(project.panel, constants || {});
   const files = { ...project.files };
   if (!files.tick) return { errors: [{ file: 'tick', line: null, reason: 'there is no tick: the runtime calls tick(st, s, knobs, dt)' }] };
   for (const name of Object.keys(files)) {
@@ -767,15 +791,16 @@ function rtCompile(project, opts = {}) {
   }
   if (errors.length) return { errors };
   const helpers = { ...files }; delete helpers.tick; delete helpers.pi;
-  const debug = opts.debug !== false;
+  const debug = opts.debug !== false, code = Object.values(files).join('\n'), given = () => opts.devices || rtDevicesNow();
+  const reads = Object.keys(RT_MOTOR_READS).some(n => new RegExp(`\\b${n}\\s*\\(`).test(code)) ? { ...RN_HELPERS, ...rtMotorReads(given()) } : undefined;   // (a function of the program's own by that name goes first)
   // Keep old images uploadable to old firmware. Retry with the extended ABI when a function reads flow.
-  const compile = (withFlow, devs) => rnCompileAll({ tick: files.tick }, { tick: rtSig(panel, withFlow, devs) }, { files: helpers, consts: { C: constants || {}, OFF: RT_OFF }, debug });
+  const compile = (withFlow, devs) => rnCompileAll({ tick: files.tick }, { tick: rtSig(panel, withFlow, devs) }, { files: helpers, helpers: reads, consts: { C: constants || {}, OFF: RT_OFF }, debug });
   // s as the oldest runtime that runs it takes it: the flow when it reads the flow, the devices when it reads s.dev
   const lacks = (P, f) => Object.values(P.errors).some(msg => msg.includes(`No field "${f}"`));
   let P = compile(false, null), withFlow = lacks(P, 'flow'), devs = null;
   if (withFlow) P = compile(true, null);
   if (lacks(P, 'dev')) {
-    devs = opts.devices || rtDevicesNow();
+    devs = given();
     const n = rtDevFloats(devs);
     if (!devs.length) return { errors: [{ file: 'tick', line: null, reason: 's.dev: the design has no devices of its own (a sensor type with its own outputs)' }], panel };
     if (n > RT_DEV_MAX) return { errors: [{ file: 'tick', line: null, reason: `s.dev: the design's devices give ${n} numbers, and the runtime takes ${RT_DEV_MAX}` }], panel };
@@ -963,6 +988,7 @@ const RT_BUILTINS = [
   ['nrm(v)', 'a 3-vector\'s length'], ['unit(v)', 'the same direction at length 1'], ['m3v(M, v)', '3×3 matrix (9 numbers, row by row) times a vector'], ['m3T(M)', 'Mᵀ'], ['m3m(A, B)', 'A·B'],
   ['qmul(a, b)', 'quaternions [w, x, y, z]: a·b'], ['qnorm(q)', 'q at length 1'], ['qmat(q)', 'the rotation matrix of q'], ['matToQuat(M)', 'the quaternion of a rotation matrix'],
   ['clamp(x, lo, hi)', 'x held between lo and hi'], ['log(\'label\', x, …)', 'a line in the console: labels and values. On the drone each log line sends at most 20 a second'],
+  ['motorAngle(s, i)', 'how far the motor on output i (0: the first) has turned [rad]; null: no encoder, or no answer'], ['motorSpeed(s, i)', 'how fast it turns [rad/s], or null'],
   ['trace()', 'this loop\'s calls are kept (Trace tab; the bench pauses there)'],
   ['G', '9.81 m/s²'], ['D2R', 'degrees to radians'], ['R2D', 'radians to degrees'],
   ...['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sqrt', 'abs', 'exp', 'log', 'pow', 'min', 'max', 'floor', 'ceil', 'round', 'sign', 'PI'].map(f => [`Math.${f}${f === 'PI' ? '' : '()'}`, 'as in JavaScript']),

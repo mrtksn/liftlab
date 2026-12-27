@@ -55,7 +55,7 @@ function breakMenu(options, onPick, label, key) {   // a menu: nothing breaks un
     onPick: v => { onPick(v); renderHealth(true); } }).node;
 }
 // Anything broken or damaged (what Repair all undoes)?
-const anyBroken = () => [...hs.values()].some(s => s.loss > 0.004 || s.dead || s.prop || s.jam != null || s.limp) || hb.fade > 0.005 || hb.cellsLost > 0 || hb.cut || [...(S.convs || new Map()).values()].some(s => s.cut);
+const anyBroken = () => !!sup.lost || [...hs.values()].some(s => s.loss > 0.004 || s.dead || s.prop || s.jam != null || s.limp) || hb.fade > 0.005 || hb.cellsLost > 0 || hb.cut || [...(S.convs || new Map()).values()].some(s => s.cut);
 function healthRow(key, name, menu) {
   const bar = el('i'), temp = el('span', { class: 'h-temp' }), state = el('span', { class: 'h-state' }), sub = el('span', { class: 'h-sub' });
   const dot = el('i', { class: 'h-dot' });
@@ -80,12 +80,13 @@ function buildHealth1() {
   const pm = cargo.pmap, others = pm ? [...pm.srcs].filter(([id]) => id !== pm.main) : [];
   list.append(healthRow('batt', others.length && pm.main != null ? pm.srcs.get(pm.main).src.name : 'Battery', breakMenu([['cell', 'Lose a cell'], ['cut', 'Cut out']], v => breakBattery(v), 'Break the battery', 'batt')));
   for (const [id, e] of others) list.append(healthRow('src' + id, e.src.name, breakMenu([['cut', e.src.kind === 'battery' ? 'Cut out' : 'Shut off']], () => breakSource(id), 'Break ' + e.src.name, 'src' + id)));   // every other source
+  if (runtimeOn()) { group('Link'); list.append(healthRow('link', 'To the ground', breakMenu([['lost', 'Lose it']], () => breakLink(), 'Lose the link to the ground', 'link'))); }
   box.append(list, el('span', { class: 'lbl', text: 'What happened' }), el('ol', { class: 'h-log', id: 'supLog' }));
   HEALTH.sig = healthSig();
 }
-const healthSig = () => actuators().map(c => c.id + c.name + (c.failLoss ?? 50)).join(',') + '|' + joints().map(j => j.id + j.name).join(',') + '|' + (cargo.pmap ? [...cargo.pmap.srcs].map(([id, e]) => id + e.src.name).join(',') + ':' + cargo.pmap.main : '');
+const healthSig = () => actuators().map(c => c.id + c.name + (c.failLoss ?? 50)).join(',') + '|' + joints().map(j => j.id + j.name).join(',') + '|' + (cargo.pmap ? [...cargo.pmap.srcs].map(([id, e]) => id + e.src.name).join(',') + ':' + cargo.pmap.main : '') + '|' + runtimeOn();
 function repairAll() {
-  hs.forEach(s => Object.assign(s, { loss: 0, dead: false, prop: false, jam: null, limp: false, cause: '', failT: null, mode: null }));
+  sup.lost = false; hs.forEach(s => Object.assign(s, { loss: 0, dead: false, prop: false, jam: null, limp: false, cause: '', failT: null, mode: null }));
   Object.assign(hb, { fade: 0, cellsLost: 0, cut: false, cause: '', failT: null });
   for (const st of [S.batt, ...(S.packs || new Map()).values(), ...(S.convs || new Map()).values()]) { st.cut = false; powerAgain(st); }   // (a source or a converter that was cut or shut off, connected again; a flat pack stays flat)
   cargo.power = designPowered();
@@ -128,6 +129,7 @@ function renderHealth(force) {
     put('src' + id, 0, '', st.cut ? (bat ? 'cut out' : 'shut off') : st.flat ? 'flat' : 'working', st.cut || st.flat ? 'bad' : bat && (st.soc ?? 1) < 0.25 ? 'warn' : '',
       [['sim', `${bat ? Math.round(Math.max(0, st.soc ?? 1) * 100) + '% · ' : ''}${(st.V || 0).toFixed(2)} V · ${((st.I || 0) * 1000).toFixed(0)} mA`]]);
   }
+  put('link', 0, '', sup.lost ? 'lost' : linkLost() ? 'none on' : 'working', linkLost() ? 'bad' : '', []);
   {   // Repair all: only when something is broken (aria-disabled, so it keeps the focus after a repair)
     const b = HEALTH.repair, off = !anyBroken();
     if (b && b.getAttribute('aria-disabled') !== String(off)) { b.setAttribute('aria-disabled', String(off)); b.title = off ? 'Nothing is broken or damaged' : 'Undo every failure and damage, without resetting the flight'; }
@@ -141,7 +143,7 @@ function renderHealth(force) {
     if (!all.length) log.append(el('li', { class: 'muted', text: 'Nothing yet.' }));
   }
   {
-    const n = [...hs.values()].filter(x => x.loss > 0.004 || x.dead || x.prop || x.jam != null || x.limp).length + (hb.cut || hb.cellsLost ? 1 : 0) + actuators().concat(joints()).filter(c => (says(c) || [])[1] === 'bad').length;
+    const n = [...hs.values()].filter(x => x.loss > 0.004 || x.dead || x.prop || x.jam != null || x.limp).length + (hb.cut || hb.cellsLost ? 1 : 0) + (runtimeOn() && linkLost() ? 1 : 0) + actuators().concat(joints()).filter(c => (says(c) || [])[1] === 'bad').length;
     const t = n ? `${n} part${n > 1 ? 's' : ''} in trouble` : 'all working'; setText($('#hCount'), t); $('#hCount').className = 'h-count' + (n ? ' bad' : '');
   }
 }
