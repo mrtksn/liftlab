@@ -7,6 +7,7 @@ const EDITOR_TABS = [
     panel: "paneAir",
     label: "Airframe",
     icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="5" r="2.4"/><circle cx="15" cy="5" r="2.4"/><circle cx="5" cy="15" r="2.4"/><circle cx="15" cy="15" r="2.4"/><path d="M6.8 6.8l2 2m4.4-2-2 2m-4.4 4.4 2-2m4.4 2-2-2"/></svg>`,
+    ground: { label: "Frame", icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h15v4.5h-15z"/><circle cx="6" cy="13.5" r="2.6"/><circle cx="14" cy="13.5" r="2.6"/></svg>` },   // (a robot that stays on the ground: robot-words.js)
   },
   {
     key: "form",
@@ -23,6 +24,7 @@ const EDITOR_TABS = [
     label: "Tuning & calibration",
     icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h8m4 0h2M3 10h2m4 0h8M3 15h6m4 0h4"/><circle cx="13" cy="5" r="1.9"/><circle cx="7" cy="10" r="1.9"/><circle cx="11" cy="15" r="1.9"/></svg>`,
     title: "Tune the flight program (its gains, filters and constants) and calibrate the drone's sensors",
+    ground: { title: "Tune its program (its gains and constants) and calibrate its sensors" },
   },
   {
     key: "navigation",
@@ -47,6 +49,7 @@ const EDITOR_TABS = [
     label: "AI",
     icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5 11.6 8.4 17.5 10l-5.9 1.6L10 17.5l-1.6-5.9L2.5 10l5.9-1.6z"/></svg>`,
     title: "An AI agent that can fly, build and tune the simulated drone",
+    ground: { title: "An AI agent that can drive, build and tune the simulated robot" },
     "aria-label": "AI agent",
   },
 ];
@@ -58,6 +61,7 @@ const READOUT_TABS = [
     label: "Flight",
     icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h3l2-5 3 9 2.5-6 1.5 2H18"/></svg>`,
     title: "What it does now: the actuators, the traces, the cargo",
+    ground: { label: "Status" },
   },
   {
     key: "health",
@@ -74,6 +78,7 @@ const READOUT_TABS = [
     label: "Control",
     icon: `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v12M10 4v12M16 4v12"/><circle cx="4" cy="12" r="1.8" fill="currentColor"/><circle cx="10" cy="7" r="1.8" fill="currentColor"/><circle cx="16" cy="11" r="1.8" fill="currentColor"/></svg>`,
     title: "Fly the program: arming, moves, sticks; headroom and mass",
+    ground: { title: "Its program's controls: arming, moves, sticks; what it can do, and its mass" },
   },
   {   // (the Map editor's own: one pane, in whichever view is on screen: dock.js)
     key: "environment",
@@ -82,6 +87,7 @@ const READOUT_TABS = [
     label: "Environment",
     icon: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8h9a2.3 2.3 0 1 0-2.2-3"/><path d="M2.5 11.5h12.2a2.2 2.2 0 1 1-2.1 2.9"/><path d="M2.5 15h5.5"/></svg>',
     title: "The map's wind, air, light and fields, while you fly",
+    ground: { title: "The map's wind, air, light, ground and fields, while it runs" },
   },
 ];
 

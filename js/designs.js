@@ -275,7 +275,7 @@ function renderDesignState(all = false) {
   const F = typeof fleet !== 'undefined' && fleet.ready ? fleet : null; if (!F) { designSettle(); return; }
   for (const d of all ? F.drones : F.active ? [F.active] : []) designEdited(d);
   const b = $('#droneGalleryBtn'), names = F.drones.filter(d => d.unsaved).map(fleetName).join(', '), title = names ? 'Unsaved changes: ' + names : b.dataset.title ||= b.title;
-  b.classList.toggle('unsaved', !!names); if (b.title !== title) { b.title = title; b.setAttribute('aria-label', 'Drone gallery' + (names ? ', unsaved changes: ' + names : '')); }
+  b.classList.toggle('unsaved', !!names); if (b.title !== title) { b.title = title; b.setAttribute('aria-label', robotSays('Drone gallery') + (names ? ', unsaved changes: ' + names : '')); }
   droneGalleryStates();
   if (!F.selected || F.active === F.selected) fleetRenderSelector();   // (else another drone's turn)
 }

@@ -105,9 +105,9 @@ int main(int argc, char **argv) {
   /* flying by its own word (RT_CTL_COVER: show value 1 is 0): neither a quiet link nor slow ticks stop it. (u: 0 at no throttle, level) */
   S.acc[1] = 0; rt_ctl(&R, RT_CTL_COVER, (1 << 24) | 1); knobs(1, 0); step(0.001f);
   for (int k = 0; k < 3000; k++) step(0.001f);
-  CHECK(!R.panic && strstr(R.why, "flies"), "3 s without the link, flying: the program goes on (%s)", R.why);
+  CHECK(!R.panic && strstr(R.why, "the program goes on"), "3 s without the link, flying: the program goes on (%s)", R.why);
   for (int k = 0; k < 30; k++) { step(0.001f); rt_took(&R, 0.004f); }
-  CHECK(!R.panic && strstr(R.why, "flies"), "slow ticks, flying: it goes on (%s)", R.why);
+  CHECK(!R.panic && strstr(R.why, "the program goes on"), "slow ticks, flying: it goes on (%s)", R.why);
   rt_took(&R, 0.0005f); rt_ctl(&R, RT_CTL_PANIC, 0); step(0.001f);
   CHECK(R.panic && R.out[0] == 1000, "Stop still stops it, flying or not (%s)", R.why);
   knobs(1, 0.5f); rt_ctl(&R, RT_CTL_CLEAR, 0);

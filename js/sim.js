@@ -493,8 +493,8 @@ function dynamics(dt) {
     const said = st.out ? st.out.state : 0, on = motorRun(j, st, T, motorCmd(j, st, jointCmd(j), motorSetting(j, 'lag', T)), st.th - off, rate, st.volts, hsOf(j).T, dt);
     if (on.state !== said) motorNews([j]);
     heatJoint(j, T, on.heat, dt);
-    let t = jointFault(j, st);
-    if (t == null) { t = on.torque + jointFriction(st, on.friction, st.th, rate, MB.bodies[i].armature, dt); dampJ[i] = on.damp * dt; } else st.stick = null;
+    const bad = jointFault(j, st, dt); let t = bad ? bad.torque : on.torque + jointFriction(st, on.friction, st.th, rate, MB.bodies[i].armature, dt);
+    dampJ[i] = (bad || on).damp * dt; if (bad) st.stick = null;
     if (motorTurns(j, T) === 'range') {
       const x = st.th - off, over = Math.abs(x) - (motorSetting(j, 'range', T) + 5) * D2R;
       if (over > 0) t += -Math.sign(x) * 50 * over - 0.5 * rate;
@@ -521,10 +521,14 @@ function dynamics(dt) {
   if (!S.crashed) {
     const up = dot(m3v(R, nb), [0, 0, 1]);
     if (!isFinite(S.p[0] + S.p[1] + S.p[2] + S.q[0] + S.w[0])) { crash('The state became invalid (NaN). '); S.p = [setpoint.x, setpoint.y, 0.2]; S.v = [0, 0, 0]; S.w = [0, 0, 0]; S.q = [1, 0, 0, 0]; S.mb = null; }
-    else if (up < -0.17 && actuators().length) crash(actuators().some(c => hsOf(c).prop) ? 'Flipped over after losing a prop.' : 'Flipped over. The actuators could not hold the attitude.');
-    else if (nrm(S.w) > 35) crash('Spun out of control. Check yaw authority and spin directions.');
-    else if (Math.abs(S.p[0]) > 40 || Math.abs(S.p[1]) > 40 || S.p[2] > 40) crash('Flew away from the target.');
+    else if (up < -0.17 || nrm(S.w) > 35 || Math.abs(S.p[0]) > 40 || Math.abs(S.p[1]) > 40 || S.p[2] > 40) flightEnds(up);
   }
+}
+// What ends a flight. A robot on the ground may turn over, spin and drive as far as it likes.
+function flightEnds(up) {
+  const M = actuators(); if (!M.length) return;
+  if (up < -0.17) crash(M.some(c => hsOf(c).prop) ? 'Flipped over after losing a prop.' : 'Flipped over. The actuators could not hold the attitude.');
+  else crash(nrm(S.w) > 35 ? 'Spun out of control. Check yaw authority and spin directions.' : 'Flew away from the target.');
 }
 function finishPhysStep() {
   // Dynamic payload contacts can support the drone: its IMU must feel those
@@ -636,7 +640,7 @@ function envelopeCalc() {
   const res = { k, labels, units, w, rank: rankOf(gens.map(x => x.g), k), n: gens.length };
   if (res.rank < k) {
     res.verdict = actuators().length ? 'bad' : ''; res.title = actuators().length ? 'Not controllable' : 'Stays on the ground';
-    res.why = !actuators().length ? 'It has no propellers, so nothing lifts it: servos move its joints. To make it fly, add motors from Attach: a quad needs four, spinning in alternate directions.'
+    res.why = !actuators().length ? 'No propeller lifts it and no wheel drives it: it stands, and moves its joints.'
       : `The actuators control only ${res.rank} of 4 axes (climb, roll, pitch, yaw). Add a motor, a servo or change spin directions.`;
     res.head = null; return res;
   }

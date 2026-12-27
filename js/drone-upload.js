@@ -91,7 +91,7 @@ function upRender() {
   UP.list = L;
   if (b) {
     b.disabled = !!why && !UP.busy; b.classList.toggle('is-busy', UP.busy);
-    b.title = UP.busy ? UP.said || 'Uploading…' : why || `Put ${upToSend(L).map(i => i.label.toLowerCase()).join(', ')} on the drone`;
+    b.title = robotSays(UP.busy ? UP.said || 'Uploading…' : why || `Put ${upToSend(L).map(i => i.label.toLowerCase()).join(', ')} on the drone`);
     const c = $('#upCount'); c.hidden = !n || !!why; setText(c, String(n));
   }
   if ($('#uploadDlg')?.open) upDialog();
@@ -128,6 +128,7 @@ function upDialog() {
       text: UP.busy ? 'Stop' : `Upload${picked.length > 1 ? ` ${picked.length}` : ''}`, onclick: () => { if (UP.busy) { UP.stop = true; cardUp.stop = true; } else upRun(picked); } }),
     UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'up-compare', disabled: UP.busy || !droneOn() || undefined, text: 'Compare…', title: 'Read the ESP32\'s settings and the Pi\'s files, beside the design', onclick: () => { $('#uploadDlg').close(); dcOpen(); } })));
   if (UP.busy || UP.msg) body.append(el('p', { class: 'ui-status' + (UP.busy ? '' : UP.tone ? ' ' + UP.tone : ''), role: 'status', text: UP.busy ? (cardUp.on && cardUp.said ? cardUp.said.replace(/^Send wiring: /, '') : UP.said) + '…' : UP.msg }));
+  robotWords(body);
   if (focusKey) body.querySelector(`[data-focus-key="${focusKey}"]`)?.focus({ preventScroll: true });
 }
 
@@ -164,7 +165,7 @@ async function upRun(picked) {
         done.push('the Pi restarted');
       }
     }
-    Object.assign(UP, { msg: `On the drone: ${done.join(', ')}.${armFlies() ? ' First flight after this: low, and ready to stop.' : ''}`, tone: 'ok' });
+    Object.assign(UP, { msg: `On the drone: ${done.join(', ')}.${robotFlies() ? ' First flight after this: low, and ready to stop.' : ''}`, tone: 'ok' });
   } catch (e) {
     Object.assign(UP, { msg: e.message === 'stopped' ? 'Stopped.' : `${done.length ? `Sent ${done.join(', ')}; then ` : ''}${e.message}`, tone: e.message === 'stopped' ? '' : 'bad' });
   } finally {

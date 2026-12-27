@@ -20,6 +20,11 @@ function wheelDrive(c) {
   if (parentOf(c) === j) return j;
   const a = jointAxis(j), r = sub(c.pos, j.pos); return nrm(sub(r, scl(a, dot(r, a)))) < 0.002 && Math.abs(dot(a, jointAxis(c))) > 0.99 ? j : null;
 }
+// The command that would have a joint's motor turn on and on while it is told an angle: its place among the type's (-1: none, or
+// it does already). One whose shaft stands upright steers what it carries: it keeps its angle.
+function wheelSpin(j) {
+  const L = motorTypeOf(j).command; return Array.isArray(L) && motorTurns(j) !== 'free' && Math.abs(jointAxis(j)[2]) < 0.7 ? L.findIndex(x => x.turns === 'free') : -1;
+}
 // Its axle at rest, body axes: that joint's, or its own (hingeAz, hingeEl, as a joint's). Turning forward about it, it rolls to
 // axle × up: an axle to the left rolls it ahead.
 const wheelAxle = c => jointAxis(wheelDrive(c) || c);
@@ -55,6 +60,17 @@ function wheelRim(c) {
 }
 // Boxes that together are about as round as it is, along its axes: what other robots meet (fleet-collisions.js, cargo.js)
 function wheelBoxes(c) { const { R, W } = wheelShape(c); return [[1.42 * R, W, 1.42 * R], [1.86 * R, W, 0.74 * R], [0.74 * R, W, 1.86 * R]]; }
+// The wheels of a robot that is only shown where it is (a real one followed, a log replayed), turned as far as it went since it
+// was at p, q: each rolls, a caster's fork comes round behind
+function wheelsRolled(p, q) {
+  const Q = qmat(S.q), was = qmat(q), d = m3v(m3T(Q), sub(S.p, p)), a = Math.atan2(Q[3], Q[0]) - Math.atan2(was[3], was[0]), turn = Math.atan2(Math.sin(a), Math.cos(a)), done = new Set(); if (!(Math.hypot(d[0], d[1]) + Math.abs(turn) > 1e-9)) return;
+  for (const c of liveWheels()) {
+    const kind = wheelBody(c).shape, own = jst.get((wheelDrive(c) || c).id); if (kind === 'ball' || !own || done.has(own)) continue; done.add(own);
+    const fork = kind === 'caster' && jst.get(wheelForkId(c)), at = fork ? wheelHinges(c)[0].pivot : c.pos, went = [d[0] - turn * at[1], d[1] + turn * at[0]], far = Math.hypot(...went); let { f, way } = wheelHolds(c);
+    if (fork) { const off = Math.atan2(went[1], went[0]) - Math.atan2(f[1], f[0]) - fork.th; fork.th += Math.atan2(Math.sin(off), Math.cos(off)) * (1 - Math.exp(-far / wheelSetting(c, 'trail'))); const k = Math.cos(fork.th), s = Math.sin(fork.th); f = way = [f[0] * k - f[1] * s, f[1] * k + f[0] * s]; }
+    const by = wheelSetting(c, 'radius') * (f[0] * way[0] + f[1] * way[1]); if (Math.abs(by) > 1e-5) own.th += (went[0] * way[0] + went[1] * way[1]) / by;
+  }
+}
 // Where what it is on holds it, from its middle: its axle, the top of its fork, the top of its socket
 function wheelHeld(c) {
   const shape = wheelBody(c).shape, R = wheelSetting(c, 'radius'); if (shape === 'tyre') return [0, 0, 0];

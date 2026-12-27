@@ -253,7 +253,7 @@ body.fclab-open .set-panel{display:none}   /* (there again as it was, back in th
 /* telemetry */
 .status{display:flex;flex-direction:column;gap:var(--space-8)}
 .acts{display:flex;flex-direction:column;gap:var(--space-7)}
-.arow{display:grid;grid-template-columns:62px 1fr auto;align-items:center;gap:var(--space-4) var(--space-8)}
+.arow{display:grid;grid-template-columns:76px 1fr auto;align-items:center;gap:var(--space-4) var(--space-8)}
 .arow .an{font-weight:var(--weight-strong);font-size:var(--text-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .arow .av{font-family:var(--f-mono);font-size:var(--text-xs);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .arow .as{grid-column:2/4;font-family:var(--f-mono);font-size:var(--text-xs);color:var(--muted);font-variant-numeric:tabular-nums}
@@ -365,7 +365,7 @@ body.fclab-open .set-panel{display:none}   /* (there again as it was, back in th
 .h-list{display:flex;flex-direction:column;gap:var(--space-7);margin-top:var(--space-4)}
 .h-row{display:grid;grid-template-columns:minmax(40px,auto) minmax(28px,1fr) 44px auto auto;align-items:center;column-gap:var(--space-8);row-gap:var(--space-1);font-size:var(--text-sm)}
 .h-name{font-weight:var(--weight-strong);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.h-bar{min-width:40px}
+.h-bar{min-width:var(--space-16)}
 .h-temp{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--ink-2);text-align:right}
 .h-state{font-size:var(--text-sm);color:var(--muted);white-space:nowrap}
 .h-state.warn{color:var(--warn)}
@@ -551,7 +551,7 @@ button.tile:focus-visible{outline-offset:calc(-1 * var(--focus-width))}
 .h-how[open] summary{margin-bottom:var(--space-4)}
 .h-list{gap:var(--space-2)}
 .h-group{margin:var(--space-8) 0 var(--space-2)}
-.h-row{padding:var(--space-5) 0;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);grid-template-columns:minmax(52px,auto) minmax(28px,1fr) 34px minmax(56px,auto) auto}
+.h-row{padding:var(--space-5) 0;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);grid-template-columns:minmax(52px,max-content) minmax(var(--space-16),1fr) 34px auto auto}
 .h-name{display:inline-flex;align-items:center;gap:var(--space-6)}
 .h-dot{width:8px;height:8px;border-radius:var(--radius-round);flex:none;background:var(--good)}
 .h-dot.warn{background:var(--warn)}
@@ -1268,7 +1268,7 @@ html.over-here .work>.view::after{background:none}
 .arch-draw{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr) 92px minmax(0,1fr);row-gap:var(--space-12);margin:var(--space-4) 0 var(--space-6)}
 .arch-draw.two{grid-template-columns:minmax(0,1fr) 140px minmax(0,1fr)}
 .arch-side{grid-row:1;grid-column:1 / 4;display:flex;align-items:center;justify-content:space-between;min-height:var(--control-h-sm);font-size:var(--text-xs);color:var(--muted)}
-.arch-draw.two .arch-side{grid-column:1}
+.arch-draw.two .arch-side:not(.ground){grid-column:1}
 .arch-side.ground{grid-column:-2 / -1}
 .arch-spot{position:relative;min-width:0;display:flex;flex-direction:column;border:1px solid var(--line-strong);background:var(--panel);transition:border-color .12s,opacity .12s}
 .arch-spot.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}

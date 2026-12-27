@@ -67,7 +67,7 @@ function seedSnapsRender() {
 }
 function seedSnapLoad(i) {
   const s = seedSnaps[i]; if (!s) return;
-  replayWorldChanged(); applyWorld(s); userWorldReset(); seedSay(`Loaded “${s.name}”: every flight started again.`);
+  replayWorldChanged(); applyWorld(s); userWorldReset(); seedSay(`Loaded “${s.name}”: ` + robotSays('every flight started again.'));
 }
 function seedSay(t) { const n = $('#seedSay'); if (!n) return; n.textContent = t; clearTimeout(seedSay.t); seedSay.t = setTimeout(() => { n.textContent = ''; }, 4000); }
 $('#seedSave').addEventListener('click', () => {
@@ -78,7 +78,7 @@ $('#seedSave').addEventListener('click', () => {
 $('#seedName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#seedSave').click(); } });
 $('#seedRandom').addEventListener('click', () => {   // a new world: every seed new, and the flights start again in it
   for (const k of SEED_KEYS) worldSeeds[k] = newSeed();
-  applyTerrain(terrain.kind, newSeed()); seedsUiSync(); fleetSave(); seedSay('New seeds for everything: every flight started again.');
+  applyTerrain(terrain.kind, newSeed()); seedsUiSync(); fleetSave(); seedSay(robotSays('New seeds for everything: every flight started again.'));
 });
 
 /* ───────── inputs: recorded and replayed ───────── */

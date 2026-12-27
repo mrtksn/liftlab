@@ -29,14 +29,15 @@ function droneGalleryFiles(design) {
 }
 // Its figure and its figures. One on the map is read as it is; another in a drone made for the moment: nothing on screen hears of it.
 function droneGalleryRead(it) {
-  const read = () => ({ figure: objectDroneFigure(null, true), stats: droneDesignStats(), turning: joints().length, pack: { ...battCfg() } });
+  const read = () => ({ figure: objectDroneFigure(null, true), stats: droneDesignStats(), flies: robotFlies(), drive: driveCalc(), driven: wheelMotors().length, wheels: wheels().length, turning: joints().length, pack: { ...battCfg() } });
   return it.drone ? withDrone(it.drone, read) : withDrone({ state: droneCopy(droneTemplate) }, () => { it.put(); flightPrepare(); return read(); });
 }
 const droneMass = kg => kg < 0.9995 ? Math.round(kg * 1000) + ' g' : kg.toFixed(2) + ' kg';
-function droneFacts({ stats: s, turning, pack }, box) {
+function droneFacts({ stats: s, flies, drive, driven, wheels, turning, pack }, box) {
   const size = box.getSize(new THREE.Vector3());
   return [['Size', `${Math.round(size.x * 100)} × ${Math.round(size.y * 100)} cm`], ['Mass', droneMass(s.mass)],
-    ['Motors', turning ? `${s.motors} + ${droneCount(turning, 'joint')}` : s.motors || 'none'], ['Thrust', s.motors ? s.tw.toFixed(1) + '× weight' : '–'],
+    ...(drive ? [['Wheels', `${wheels}, ${driven} driven`], ['Speed', drive.speed || drive.side ? `${(drive.speed || drive.side).toFixed(1)} m/s` : '–']]
+      : flies || !turning ? [['Motors', turning ? `${s.motors} + ${droneCount(turning, 'joint')}` : s.motors || 'none'], ['Thrust', s.motors ? s.tw.toFixed(1) + '× weight' : '–']] : [['Joints', turning]]),
     ['Battery', `${pack.cells}S · ${+pack.capacity.toFixed(2)} Ah`]];
 }
 
@@ -53,7 +54,7 @@ function droneGalleryOpen() {
       set('mine', 'My drones', el('span', { class: 'hint', id: 'droneWhere' }), UI.button({ class: 'btn sm', id: 'droneBackup', 'aria-haspopup': 'dialog', onclick: () => { $('#moveNote').hidden = true; $('#backupDlg').showModal(); } }, 'Back up…')),
       set('layouts', 'Layouts'), el('p', { class: 'hint', id: 'droneNone', hidden: '', text: 'No match.' })));
   dlg.querySelector('[data-set=mine]').append(el('p', { class: 'hint', id: 'droneMineNone', text: 'None saved yet.' }));
-  dlg.addEventListener('close', e => { if (e.target === dlg) droneGalleryClose(); });
+  robotWords(dlg); dlg.addEventListener('close', e => { if (e.target === dlg) droneGalleryClose(); });
   document.body.append(dlg); dlg.showModal(); objectGlOpen();
   droneGallery.seen = new IntersectionObserver(droneGallerySeen, { root: dlg.querySelector('.drone-gallery'), rootMargin: '120px' });
   droneGalleryRender();
@@ -96,7 +97,7 @@ function droneReplaceItem(rec) {
   if (designRecord(d) !== rec) return [[`Put in place of ${fleetName(d)}`, async () => { if (await askToSave(rec.name, () => openDesign(rec))) droneGalleryDone(); }]];
   return designKept(d) ? [] : [['Undo changes since saved', () => { if (confirm(`Put ${fleetName(d)} back to how it was saved?`)) { openDesign(rec); droneGalleryDone(); } }]];
 }
-function droneGalleryDelete(rec) { if (confirm(`Delete “${rec.name}”? Drones on the map stay.`)) removeDesign(rec.id); }
+function droneGalleryDelete(rec) { if (confirm(robotSays(`Delete “%”? Drones on the map stay.`).replace('%', () => rec.name))) removeDesign(rec.id); }
 // A card brought into sight and marked, after it was saved or imported
 function droneGalleryShow(key) {
   $('#droneFind').value = ''; droneGalleryFilter();
@@ -205,7 +206,7 @@ function droneHereCard(it) {   // one on the map: a row
 function droneSaveState(card) {   // Save, with a dot when it was edited; Saved when there is nothing to save
   const d = card.it.drone, kept = designKept(d), rec = designRecord(d), b = card.save, edited = !kept && !!d.unsaved;
   setText(b, kept ? 'Saved' : 'Save'); b.disabled = kept; b.classList.toggle('unsaved', edited); b.setAttribute('aria-label', `${kept ? 'Saved' : 'Save'} ${fleetName(d)}${edited ? ', unsaved changes' : ''}`);
-  b.title = kept ? 'Saved as it is now' : (edited ? 'Unsaved changes. ' : '') + (rec ? `Update “${rec.name}” in My drones` : 'Keep it in My drones');
+  b.title = kept ? 'Saved as it is now' : (edited ? 'Unsaved changes. ' : '') + (rec ? `Update “${rec.name}” in ${robotSays('My drones')}` : robotSays('Keep it in My drones'));
 }
 function droneGalleryStates() { if (droneGallery.node) for (const c of droneGallery.cards.values()) if (c.it.drone) droneSaveState(c); }
 function droneCardRemove(card) {
@@ -235,7 +236,7 @@ function droneCardShow(card, read) {
   const fit = () => {   // (again when an imported part's model has come)
     const facts = droneFacts(read, boxOf(fig, box, o => o !== fig.userData.nose)), s = boxOf(fig, box, () => true).getSize(new THREE.Vector3());   // (its size without the red mark at the front)
     card.stage.frame(box.getCenter(new THREE.Vector3()), Math.max(Math.hypot(s.x, s.y) * 0.42, Math.hypot(s.y, s.z) / 2, Math.hypot(s.x, s.z) / 2));   // (flat and wide, as most are: it fills the picture's width)
-    if (card.it.drone) setText(card.facts, `${droneCount(read.stats.motors, 'motor')} · ${droneMass(read.stats.mass)}`);
+    if (card.it.drone) setText(card.facts, `${read.drive ? droneCount(read.wheels, 'wheel') : read.flies || !read.turning ? droneCount(read.stats.motors, 'motor') : droneCount(read.turning, 'joint')} · ${droneMass(read.stats.mass)}`);
     else card.facts.replaceChildren(...facts.map(([k, v]) => el('div', {}, el('dt', { text: k }), el('dd', { text: v }))));
   };
   card.stage.hold = false; card.stage.root.add(fig); fig.userData.draw = fit; fit();

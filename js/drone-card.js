@@ -52,7 +52,7 @@ function cardShown(b) {
 //   page       done by this page: Send wiring and Compare (a series of commands, below).
 const CARD_KINDS = {
   switch: { name: 'Switches', one: 'switch', how: 'stay as you set them', hint: 'It stays as you set it. What happens when the link drops is the program\'s.' },
-  pulse: { name: 'Buttons', one: 'button', how: 'act once', hint: 'The drone acts on it once.' },
+  pulse: { name: 'Buttons', one: 'button', how: 'act once', hint: 'It acts on it once.' },
   text: { name: 'Commands', one: 'command', how: 'one-off text', hint: 'A line of text, sent once; the answer shows under the command line.' },
   page: { name: 'Actions', one: 'page action', how: 'run by this page', hint: 'This page runs a series of commands.' },
 };
@@ -82,19 +82,19 @@ function cardTextRoute(line) {
 }
 // A button's route: { kind, to (who takes it), via, what (in a few words) }
 function cardRoute(b) {
-  const kind = cardKind(b), pi = cardPi(), prog = cardProg(b.act), whose = cardDrone() ? 'the drone\'s program' : 'your program';
+  const kind = cardKind(b), pi = cardPi(), prog = cardProg(b.act), whose = cardDrone() ? `the ${robotWord()}'s program` : 'your program';
   if (prog) return { kind, to: whose, what: `its ${prog.k.label || prog.k.name} ${prog.k.kind}` };
   if (b.act === 'knob') { const p = cardKnob(b); return { kind, to: p ? whose : '', what: `presses its ${p ? p.k.label : b.knob} button` }; }
   if (b.act === 'send') { const r = cardTextRoute(b.cmd); return { kind, ...r, what: `sends "${b.cmd || ''}"${r.what ? ': ' + r.what : ''}` }; }
   if (b.act === 'upload') return { kind, to: pi ? `${pi.name}, then ${cardCoreName()}` : '', what: 'the pins, the ESC pulses, how the IMU sits, where the flow camera is and the links. Not the program: the FC lab sends that' };
-  if (b.act === 'compare') return { kind, to: pi ? `${pi.name}, and ${cardCoreName()}` : '', what: 'reads the drone\'s settings and files, and shows what differs from the design' };
+  if (b.act === 'compare') return { kind, to: pi ? `${pi.name}, and ${cardCoreName()}` : '', what: `reads the ${robotWord()}'s settings and files, and shows what differs from the design` };
   return { kind, to: '', what: '' };
 }
 const cardRouteTo = r => r.to ? `→ ${r.to}${r.via ? ` (through ${r.via})` : ''}` : '';
 // Why a button isn't on the card now ('' when it is).
 function cardHiddenWhy(b) {
   if (cardShown(b)) return '';
-  return ['arm', 'fly', 'hold', 'home', 'knob'].includes(b.act) ? 'not shown: the program has no such control' : 'shown while the drone is connected';
+  return ['arm', 'fly', 'hold', 'home', 'knob'].includes(b.act) ? 'not shown: the program has no such control' : `shown while the ${robotWord()} is connected`;
 }
 function cardExplain(b) {
   const r = cardRoute(b), k = CARD_KINDS[r.kind];
@@ -115,7 +115,7 @@ function cardProgPress(act) {
   return '';
 }
 // A line for the drone's Pi. '' when it went.
-const cardTextOut = line => line.length > 400 || /[^\x20-\x7e]/.test(line) ? 'a command is up to 400 plain characters' : dlCommand(line) ? '' : 'not connected to the drone';
+const cardTextOut = line => line.length > 400 || /[^\x20-\x7e]/.test(line) ? 'a command is up to 400 plain characters' : dlCommand(line) ? '' : `not connected to the ${robotWord()}`;
 function cardSend(line) {
   line = String(line || '').trim(); if (!line) return 'type a command first';
   const why = cardTextOut(line); if (why) return why;
@@ -173,9 +173,9 @@ function cardUploadFiles() {
   return files;
 }
 function cardUploadStart() {
-  if (!cardDrone()) return 'not connected to the drone';
+  if (!cardDrone()) return `not connected to the ${robotWord()}`;
   if (!cardPi()) return 'this design has no Pi to send it through (Computers → Install, by USB)';
-  if (cardDroneRunning()) return 'the drone\'s program is running: press Stop motors first';
+  if (cardDroneRunning()) return `the ${robotWord()}'s program is running: press Stop motors first`;
   let files; try { files = cardUploadFiles(); } catch (e) { return 'can\'t make the files: ' + e.message; }
   Object.assign(cardUp, { on: true, stop: false, said: 'Send wiring: starting' });
   cardUpload(files).then(r => { cardUp.on = false; cardNote(r.text, r.tone); cardRender(true); });
@@ -194,7 +194,7 @@ function cardUnsent() {
   const now = performance.now(), out = [];
   if (now - cardLeft.t > 1500 && !cardUp.on) {
     cardLeft.t = now; const was = cardSentAll()[dlHost()];
-    try { cardLeft.wiring = !cardPi() ? '' : !was ? 'wiring (never sent from this browser: Compare shows what the drone has)' : was === cardPrint(cardUploadFiles()) ? '' : 'wiring'; } catch (e) { cardLeft.wiring = ''; }
+    try { cardLeft.wiring = !cardPi() ? '' : !was ? 'wiring (never sent from this browser: Compare shows what it has)' : was === cardPrint(cardUploadFiles()) ? '' : 'wiring'; } catch (e) { cardLeft.wiring = ''; }
   }
   if (cardLeft.wiring) out.push(cardLeft.wiring);
   if (softwareOf() && DL.rt?.tel && dlProgLine()[0] === false) out.push('program (the FC lab sends it)');
@@ -207,7 +207,7 @@ async function cardUpSend(line) {
   const t0 = dlNow();
   for (;;) {
     if (cardUp.stop) throw new Error('stopped');
-    if (!cardDrone()) throw new Error('the link to the drone is gone');
+    if (!cardDrone()) throw new Error(`the link to the ${robotWord()} is gone`);
     const why = cardTextOut(line);
     if (why) throw new Error(why);
     await new Promise(r => setTimeout(r, 15)); return;   // (dfb_pi takes a datagram a loop: a little apart)
@@ -285,8 +285,8 @@ function cardRender(force) {
   const now = performance.now(); if (!force && now < card.next) return; card.next = now + 200;
   const D = cardDrone(), v = TELEMETRY.sample, state = runtimeState();
   bar.classList.toggle('is-folded', card.fold); bar.classList.toggle('is-live', D);   // (the real one: green)
-  setText($('#cardKind'), D ? 'Drone' : 'Sim');
-  setText($('#liveName'), D ? `the drone${DL.to ? ` (${DL.to.replace(/:\d+$/, '')})` : ''}` : 'the simulated drone');
+  setText($('#cardKind'), D ? sentence(robotWord()) : 'Sim');
+  setText($('#liveName'), D ? `the ${robotWord()}${DL.to ? ` (${DL.to.replace(/:\d+$/, '')})` : ''}` : `the simulated ${robotWord()}`);
   const st = $('#liveState');
   if (D) { const r = cardDroneRunning(); setText(st, r ? 'program running' : 'connected'); st.dataset.tone = r ? 'warn' : 'good'; }
   else { setText(st, S.crashed ? 'crashed' : state ? state[0].toLowerCase() : brt.err || 'starting'); st.dataset.tone = S.crashed ? 'bad' : ''; }
@@ -296,12 +296,13 @@ function cardRender(force) {
   if (D) bits.push(state ? state[0] : 'no word from it yet');
   if (arm) bits.push(`Arm ${rtPilotOn('arm') ? 'on' : 'off'}`);
   if (v?.battery) bits.push(`${v.battery.volts.toFixed(1)} V`);
-  if (Number.isFinite(h)) bits.push(`height ${h.toFixed(1)} m`);
+  if (!robotFlies() && v?.goals?.speed) bits.push(`${Math.hypot(v.goals.speed.forward, v.goals.speed.left).toFixed(2)} m/s`);
+  else if (Number.isFinite(h)) bits.push(`height ${h.toFixed(1)} m`);
   if (v?.attitude) bits.push(`R ${v.attitude.roll.toFixed(0)}° P ${v.attitude.pitch.toFixed(0)}°`);
   setText($('#liveRead'), bits.join(' · ') || 'no telemetry yet');
   const al = $('#liveAlert'), why = state && state[0] === 'Error' ? state[1] : '';
   al.hidden = !why; if (why) { setText(al, why.charAt(0).toUpperCase() + why.slice(1)); al.dataset.tone = 'bad'; }
-  const left = cardUnsent(), un = $('#liveUnsent'); un.hidden = !left.length; if (left.length) setText(un, 'Not on the drone yet: ' + left.join(', ') + '.');
+  const left = cardUnsent(), un = $('#liveUnsent'); un.hidden = !left.length; if (left.length) setText(un, `Not on the ${robotWord()} yet: ` + left.join(', ') + '.');
   cardRenderButtons();
   cardRenderCmdTo();
   cardRenderSaid();
@@ -310,7 +311,7 @@ function cardRender(force) {
   let note = card.msg && now - card.msgT < 6000 ? card.msg.charAt(0).toUpperCase() + card.msg.slice(1) + '.' : '';
   const hb = card.hover != null && !note && cardButtons()[card.hover];
   if (hb) note = cardExplain(hb);                                     // (the button under the pointer, or in focus: what it is)
-  if (!note && D) note = 'The simulator is paused while the drone is connected. The switches here are the drone\'s.';
+  if (!note && D) note = robotSays('The simulator is paused while the drone is connected. The switches here are the drone\'s.');
   const n = $('#liveNote'); setText(n, note); n.dataset.tone = card.msg && now - card.msgT < 6000 ? card.msgTone : '';
   if (card.pos) cardPlace();                                           // (its height changes with what it shows)
 }
@@ -365,7 +366,7 @@ function cardRenderButtons() {
 function cardRenderCmdTo() {
   const inp = $('#cardCmdIn'), t = $('#cardCmdTo'), v = inp.value, r = cardTextRoute(v), r0 = cardTextRoute('');
   $('#cardCmd').hidden = !cardDrone();
-  const ph = `A command for ${r0.to || 'the drone'}: status…`;
+  const ph = `A command for ${r0.to || 'the ' + robotWord()}: status…`;
   if (inp.placeholder !== ph) inp.placeholder = ph;
   setText(t, r.to && v.trim() ? `→ ${r.to}` : '');                   // (what's typed: who takes it, as it's typed) t.title = r.to ? `Typed text is a one-off command for ${r.to}${r.via ? `, passed on by ${r.via}` : ''}${r.what ? `: ${r.what}` : ''}. Its answer shows below.` : r.what;
   const dl = $('#cardCmdList'), have = dl.childElementCount;
@@ -380,7 +381,7 @@ function cardRenderSaid() {
     const got = cardMsgs(s.n, 4).map(text => ({ text, sev: /^esp32: (couldn't|unknown)|: not |couldn't|refus/.test(text) ? 3 : 6 }));
     items.push({ text: `› ${s.text}${s.to ? `   ${s.to}` : ''}`, cls: 'card-sent' });
     for (const m of got) items.push({ text: m.text, cls: m.sev <= 3 ? 'is-bad' : m.sev === 4 ? 'is-warn' : '' });
-    if (!got.length) items.push({ text: dlNow() - s.t > 5 ? 'no answer yet: is the link up, and the drone\'s software new enough to take text commands?' : 'sent; waiting for the answer…', cls: 'card-wait' });
+    if (!got.length) items.push({ text: dlNow() - s.t > 5 ? 'no answer yet: is the link up, and its software new enough to take text commands?' : 'sent; waiting for the answer…', cls: 'card-wait' });
   }
   const sig = JSON.stringify(items); if (box.dataset.sig === sig) return; box.dataset.sig = sig;
   box.textContent = ''; box.hidden = !items.length;
@@ -417,7 +418,7 @@ function cardDrag(e) {
 // In the same groups as the card, each row saying what it does and who takes it; a button moves within its group (a
 // change of what it does moves it to that one's group). Add a button from a menu: the switches, the Pi's commands, your
 // own command, the page's actions (the ones your buttons haven't, marked).
-const CARD_ACT_LABEL = { arm: 'Arm switch', fly: 'Take-off switch', hold: 'Hold', home: 'Fly home', knob: 'A button of the program', send: 'Command (text)', upload: 'Send wiring', compare: 'Compare with the drone' };
+const CARD_ACT_LABEL = { arm: 'Arm switch', fly: 'Take-off switch', hold: 'Hold', home: 'Home', knob: 'A button of the program', send: 'Command (text)', upload: 'Send wiring', get compare() { return `Compare with the ${robotWord()}`; } };
 const CARD_ACT_NEW = { arm: { label: 'Arm', on: 'Armed', act: 'arm' }, fly: { label: 'Take off', on: 'Land', act: 'fly' }, hold: { label: 'Hold here', act: 'hold' }, home: { label: 'Home', act: 'home' },
   knob: { label: 'Set level', act: 'knob', knob: 'setLevel', confirm: true }, upload: { label: 'Send wiring', act: 'upload', confirm: true }, compare: { label: 'Compare', act: 'compare' } };
 function cardSetButtons(list) {

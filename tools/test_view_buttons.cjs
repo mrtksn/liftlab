@@ -15,7 +15,7 @@ try{
  const flight=async()=>{ // Arm, Take off and Land, from the view; to the real drone they are pressed twice
   const page=await open(1440,900);
   await page.click('#flyBtn');assert(/Arm first/.test(await page.evaluate(()=>ARM.note.w[1])),'Take off before Arm says why');
-  await page.click('#armBtn');assert(await page.evaluate(()=>running&&rtPilotOn('arm')&&runtimeState()[0]==='Running'),'Arm runs the simulation and the program');
+  await page.click('#armBtn');assert(await page.waitForFunction(()=>running&&rtPilotOn('arm')&&runtimeState()[0]==='Running',null,{timeout:5000}).catch(()=>0),'Arm runs the simulation and the program');   // (from its next picture on)
   assert(await page.evaluate(()=>testFly(10,()=>pressPhase(brt.rt)===2)),'armed');assert.strictEqual(await text(page,'armBtn'),'Armed');
   await page.click('#flyBtn');assert(await page.evaluate(()=>testFly(15,()=>S.p[2]>.5||S.crashed))&&!await page.evaluate(()=>S.crashed),'takes off');assert.strictEqual(await text(page,'flyBtn'),'Land');
   await page.click('#flyBtn');assert(await page.evaluate(()=>testFly(15,()=>S.p[2]<.12))&&!await page.evaluate(()=>S.crashed),'lands');

@@ -17,7 +17,9 @@
 // its pins and what it looks like.
 const BOARD_KINDS = typesTable('boardKinds');
 // The jobs that have a place of their own: board.tasks and ground.tasks name them
-const TASKS = Object.fromEntries(LL_DEFAULTS.jobs.jobs.filter(j => j.needs && j.needs !== 'page').map(j => [j.id, { label: j.label, short: j.short, what: j.about, hz: j.hz, needs: j.needs, react: j.react, first: j.first, mcuOnly: j.needs === 'mcu', linuxOnly: j.needs !== 'mcu', ground: !!j.runs.ground }]));
+// (a job's own words for a robot that stays on the ground: its "driving")
+for (const j of LL_DEFAULTS.jobs.jobs) for (const [k, ground] of Object.entries(j.driving || {})) { const fly = j[k]; Object.defineProperty(j, k, { enumerable: true, get: () => typeof robotFlies !== 'function' || robotFlies() ? fly : ground }); }
+const TASKS = Object.fromEntries(LL_DEFAULTS.jobs.jobs.filter(j => j.needs && j.needs !== 'page').map(j => [j.id, { get label() { return j.label; }, get short() { return j.short; }, get what() { return j.about; }, hz: j.hz, needs: j.needs, react: j.react, first: j.first, mcuOnly: j.needs === 'mcu', linuxOnly: j.needs !== 'mcu', ground: !!j.runs.ground }]));
 // The person's own jobs have a place too, by the name the flight program's panel has them by (rt-jobs.js JOB_PRE, jobs.js jobsOwn):
 // 'my:slowNear'. One whose program isn't the design's any more keeps its place here and does nothing.
 const TASK_OWN = /^my:[A-Za-z_$][\w$]{0,23}$/;
@@ -128,8 +130,8 @@ const frIn = (w, data) => { new Float32Array(w.memory.buffer, w.fr_ptr(), data.l
 function boardsStart() {
   Object.assign(brt, { ready: false, t: 0, rt: null, err: '', fcState: 0 });
   if (!brt.module) { boardsLoad(); brt.err = brt.err || 'starting the flight computers…'; return; }
-  const b = boardOf('core'); if (!b) { brt.err = 'no board runs the flight program (Computers tab)'; return; }
-  if (!runtimeOn()) { brt.err = actuators().length || joints().length ? 'this design has no program (Flight program tab)' : 'no motors yet'; return; }
+  const b = boardOf('core'); if (!b) { brt.err = robotSays('no board runs the flight program (Computers tab)'); return; }
+  if (!runtimeOn()) { brt.err = actuators().length || joints().length ? robotSays('this design has no program (Flight program tab)') : 'no motors yet'; return; }
   brt.w ||= new WebAssembly.Instance(brt.module, { env: BOARD_ENV }).exports;
   brt.ready = !rtStartBoard(brt.w, b);
 }

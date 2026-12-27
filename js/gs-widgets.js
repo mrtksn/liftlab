@@ -260,6 +260,6 @@ const GSW = (() => {
     return { el, set(v, at) { t = at; for (const [k, d] of out) txt(d, v[k] ?? '—'); }, age(now) { if (staleness(el, t, now) > 5) for (const d of out.values()) txt(d, '—'); } };
   }
   // What the colours are: the drone, and where it is to be
-  function key() { const el = mk('span', 'w-key'); el.append(mk('i', 'is-now'), mk('span', '', 'Drone'), mk('i', 'is-goal'), mk('span', '', 'Target')); return el; }
+  function key() { const el = mk('span', 'w-key'); const now = mk('span', '', 'Drone'); now.dataset.robotText = 'Robot'; el.append(mk('i', 'is-now'), now, mk('i', 'is-goal'), mk('span', '', 'Target')); return el; }
   return { badge, horizon, tape, spot, side, facts, key };
 })();

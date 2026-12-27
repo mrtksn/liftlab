@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 let bad = 0; const CHECK = (ok, what) => { if (!ok) bad++; console.log((ok ? 'ok   ' : 'FAIL ') + what); };
 const F = flightBench(), B = F.B, d = {}, D2R = Math.PI / 180;
 const rt = { C: F.C, pi: B.pi, knobs: F.k }, qz = () => { const y = B.drone.attitude().yaw; return [Math.cos(y), 0, 0, Math.sin(y)]; };
-const pilotSrc = fs.readFileSync(path.join(__dirname, '../js/pilot.js'), 'utf8'), from = pilotSrc.indexOf('function pilotSticks('), sticks = pilotSrc.slice(from, pilotSrc.indexOf('\n}\n', from) + 3);
+const pilotSrc = fs.readFileSync(path.join(__dirname, '../js/pilot.js'), 'utf8'), cut = (s, from = pilotSrc.indexOf('function ' + s + '(')) => pilotSrc.slice(from, pilotSrc.indexOf('\n}\n', from) + 3), sticks = cut('stickAct') + cut('pilotSticks');
 // (the map: boxes, as terrain.js has them)
 const boxes = [], maths = vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/math.js'), 'utf8') + '\n;({ sub, add, scl, dot, nrm, unit })'), { roomPlanner, roomClearance } = require('../js/room-route.js');
 const terrainNear = (p, r) => boxes.filter(b => p.every((v, k) => v > b.lo[k] - r && v < b.hi[k] + r));

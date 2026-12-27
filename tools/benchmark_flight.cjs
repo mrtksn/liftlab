@@ -23,7 +23,7 @@ try{
   const summary=values=>{const a=values.slice().sort((a,b)=>a-b);return {median:a[Math.floor(a.length/2)],p95:a[Math.floor(a.length*.95)],p99:a[Math.floor(a.length*.99)]};};
   const batches=await page.evaluate(async({baseline})=>{
     running=false;const results=[],summ=a=>{a.sort((a,b)=>a-b);return {median:a[Math.floor(a.length/2)],p95:a[Math.floor(a.length*.95)],p99:a[Math.floor(a.length*.99)]};};
-    const keys=['quadx','hex','tiltquad','wingquad',...(!baseline?['quad-prop-table','overlap-octo']:[])];
+    const keys=['quadx','hex','tiltquad','wingquad',...['rover'].filter(k=>PRESETS[k]),...(!baseline?['quad-prop-table','overlap-octo']:[])];
     for(const key of keys){loadPreset(key==='quad-prop-table'||key==='overlap-octo'?'quadx':key);running=false;
       if(key==='quad-prop-table')for(const c of actuators()){
         const p=flightMotor(c);c.motorPhysics={kind:'brushless',kv:60/(2*Math.PI*p.Ke),resistance:p.R,inertia:p.J,currentLimit:p.iMax};

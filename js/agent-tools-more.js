@@ -25,6 +25,7 @@ Object.assign(AGENT_TOOLS, {
         motors, joints: turning,
         battery: { state: hb.cut ? 'cut out' : hb.cellsLost ? `${hb.cellsLost} cells lost` : hb.fade > 0.005 ? `worn ${Math.round(hb.fade * 100)}%` : 'working', charge_pct: Math.round(100 * Math.max(0, S.batt.soc ?? 1)), volts: rnd(S.battV, 2), temp_C: rnd(hb.T, 1), limit_C: b.tmaxC, cells: b.cells,
           sensors: { volts: rnd(hread.b.V, 2), amps: rnd(hread.b.I, 1), temp_C: rnd(hread.b.temp, 1) } },
+        link_to_ground: linkLost() ? 'lost' : 'working',
         events: (sup.log || []).slice(0, 10).map(l => `${rnd(l.t, 1)} s: ${l.msg}`) };
     } },
   get_actuators: { desc: 'What each motor and joint is doing now: a motor\'s commanded and real thrust [N], throttle, prop speed [rad/s], current [A], and whether it is at its limit; what a joint\'s motor is sent, its real angle [deg], speed [rpm] and torque.',
@@ -37,11 +38,12 @@ Object.assign(AGENT_TOOLS, {
     params: obj({}),
     run: () => allSensors().map(c => { const rt = sens.get(c.id), L = rt && rt.latest; const o = { id: c.id, kind: c.kind, name: c.name };
       if (L) for (const [k, v] of Object.entries(L)) if (typeof v === 'number' || Array.isArray(v)) o[k] = Array.isArray(v) ? rndA(v) : rnd(v); return o; }) },
-  get_envelope: { desc: 'The airframe check in full: the verdict and why, the control headroom beyond hover on each axis (both sides), and the mass properties (true mass, mass on cables, thrust to weight, centre of mass, what the controller believes, inertia).',
+  get_envelope: { desc: 'The design check in full: the verdict and why, the control headroom beyond hover on each axis (both sides), or for a robot that drives how fast and how steep it goes and what each wheel carries, and the mass properties (true mass, mass on cables, thrust to weight, centre of mass, what the controller believes, inertia).',
     params: obj({}),
     run: () => {
       const r = envRes || {}, mp = cfg.comps.filter(c => c.type === 'hang').reduce((s, c) => s + c.mass, 0);
-      return { verdict: r.verdict, title: r.title, why: r.why, axes: r.k, headroom: r.head && r.labels ? Object.fromEntries(r.labels.map((l, i) => [l, { minus: rnd(r.head[i][0]), plus: rnd(r.head[i][1]) }])) : null, weak: r.weak,
+      const D = r.drive, drive = D && { speed_ms: rnd(D.speed, 2), sideways_ms: rnd(D.side, 2), turn_dps: rnd(D.turn * R2D, 0), slope_deg: rnd(D.climb * R2D, 1), slope_ends_as: DRIVE_ENDS[D.ends] || null, on_the_ground: D.points.map(p => ({ part: p.c?.name || 'frame', load_n: rnd(p.load, 2) })) };
+      return { verdict: r.verdict, title: r.title, why: r.why, ...(drive ? { drives: drive } : {}), axes: r.k, headroom: r.head && r.labels ? Object.fromEntries(r.labels.map((l, i) => [l, { minus: rnd(r.head[i][0]), plus: rnd(r.head[i][1]) }])) : null, weak: r.weak,
         mass: { check_assumes_all_cables_carried: true, rigid_kg: rnd(truth.m), on_cables_kg: rnd(mp), thrust_to_weight: rnd(actuators().reduce((s, c) => s + c.tmax * motorEff(c), 0) / ((truth.m + mp) * G), 2),
           cog_from_hub_m: rndA(truth.c), controller_cog_error_mm: rnd(nrm(sub(truth.c, model.c)) * 1000, 0), controller_rigid_mass_error_g: rnd((model.m - truth.m) * 1000, 0), inertia_kgm2: [truth.J[0], truth.J[4], truth.J[8]].map(x => rnd(x, 5)) } };
     } },

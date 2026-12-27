@@ -64,7 +64,7 @@ function initSectionNavigation(root){
       if(r.type==='childList'&&(r.target.matches(headingSelector)||[...r.addedNodes,...r.removedNodes].some(hasHeading))){schedule(true);break;}
     }
   });observer.observe(root,{subtree:true,childList:true,attributes:true,attributeOldValue:true,attributeFilter:['hidden','open']});
-  document.addEventListener('cardpins',()=>schedule(true));document.addEventListener('docklayout',()=>schedule(true));
+  document.addEventListener('cardpins',()=>schedule(true));document.addEventListener('docklayout',()=>schedule(true));document.addEventListener('robotkind',()=>schedule(true));
   schedule(true);
 }
 UI_PANELS.elements(true).forEach(initSectionNavigation);

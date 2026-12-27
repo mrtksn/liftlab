@@ -75,9 +75,10 @@ function agentSample() {
   return { t: r2(S.t), x: r2(S.p[0]), y: r2(S.p[1]), alt: r2(S.p[2]),
     vx: r2(S.v[0]), vy: r2(S.v[1]), climb: r2(S.v[2]), speed: r2(Math.hypot(S.v[0], S.v[1])),
     roll: a.roll, pitch: a.pitch, yaw: a.yaw, tilt: a.tilt,
-    tx: r2(setpoint.x), ty: r2(setpoint.y), tz: r2(setpoint.z), heading: Math.round(setpoint.yaw), err: r2(err),
+    ...(robotFlies() ? { tx: r2(setpoint.x), ty: r2(setpoint.y), tz: r2(setpoint.z), heading: Math.round(setpoint.yaw), err: r2(err) } : {}),   // (one on the ground is sent nowhere)
     batt: Math.round(100 * Math.max(0, S.batt.soc ?? 1)), volts: r2(S.battV || 0),
-    crashed: !!S.crashed, phase: agentPhase(), flying: !S.crashed && S.p[2] - spawnAt[2] > 0.03,
+    crashed: !!S.crashed, phase: agentPhase(), flying: !S.crashed && robotFlies() && S.p[2] - spawnAt[2] > 0.03,
+    moving: !S.crashed && (Math.hypot(...S.v) > 0.02 || Math.abs(S.w[2]) > 0.05),
     aero: r2(Math.hypot(...F)), home: home.map(r2), power: cargo.power,
     programError: runtimeState()?.[0] === 'Error' };
 }
@@ -103,7 +104,7 @@ function agentState() {
     drone: typeof fleet !== 'undefined' && fleet.ready && fleet.selected ? {id:fleet.selected.id,name:fleetName(fleet.selected),world_count:fleet.drones.length} : undefined,
     time: s.t, simulation: running ? 'running' : 'paused', speed, crashed: S.crashed || null, phase: agentPhase(), program: (st => st ? { state: st[0], why: st[1] || undefined } : 'none')(runtimeState()),
     position: [s.x, s.y, s.alt], velocity: [s.vx, s.vy, s.climb], attitude_deg: { roll: s.roll, pitch: s.pitch, yaw: s.yaw, tilt: s.tilt },
-    target: { x: s.tx, y: s.ty, z: s.tz, heading: s.heading }, distance_to_target: s.err,
+    ...(robotFlies() ? { target: { x: s.tx, y: s.ty, z: s.tz, heading: s.heading }, distance_to_target: s.err } : {}), doing: rtStateNow(rtNow()?.C?.panel, fvShow())?.[0],
     battery: { percent: s.batt, volts: s.volts }, power: cargo.power,
     wind: { speed: envr.wind, toward_deg: envr.windDir, turbulence: envr.turb }, wing_force_N: s.aero || undefined,
     airframe_check: envRes ? { verdict: envRes.verdict, title: envRes.title, why: envRes.why } : null,
@@ -122,7 +123,7 @@ const TRIGGER_KINDS = {
   far: { label: 'Further from the target than (m)', value: 1, test: (s, v) => s.flying && s.err > v },
   tilt: { label: 'Tilts more than (°)', value: 35, test: (s, v) => !s.crashed && s.tilt > v },
   program: { label: 'The program stops with an error', test: s => s.programError },
-  every: { label: 'Every N seconds while flying', value: 20, periodic: true },
+  every: { get label() { return robotFlies() ? 'Every N seconds while flying' : 'Every N seconds while it moves'; }, value: 20, periodic: true },
   expr: { label: 'Expression', expr: 'alt < 0.5 && flying' },
 };
 const triggerFn = new Map();   // trigger id -> compiled expression (or an error message)
@@ -142,7 +143,7 @@ function agentTriggers(s) {
     if (!T.on) continue;
     if (T.last > s.t) T.last = -1e9;   // (the clock went back: a reset)
     let fire = false;
-    if (TRIGGER_KINDS[T.kind].periodic) fire = s.flying && s.t - T.last >= Math.max(2, +T.value || 20);
+    if (TRIGGER_KINDS[T.kind].periodic) fire = (robotFlies() ? s.flying : s.moving) && s.t - T.last >= Math.max(2, +T.value || 20);
     else {
       const f = triggerTest(T); let now = false;
       try { now = !!(f && f(s, +T.value)); } catch (e) { now = false; }
@@ -169,7 +170,8 @@ function agentSystem() {
     'The language is a small JavaScript: numbers, fixed arrays, lists up to 48, records, st for memory between loops (if (st.x == null) st.x = 0), the built-ins (add, sub, scl, dot, crs, nrm, unit, m3v, m3T, m3m, qmul, qnorm, qmat, matToQuat, clamp, Math.*, G, D2R, R2D), log(\'label\', values) and trace(). No strings beyond log labels, no closures, no recursion. Limits on the ESP32: a 16 KB image, 3072 words of code, 1024 floats of memory, and tick must finish within its loop.',
     'Program tools: get_program (functions, panel, constants, compile errors, size), get_program_context (what one function can use: read it before you write one), edit_program (whole files, all at once; it changes nothing unless the whole project compiles, and gives back the errors to fix), save_program (in the FC lab: make the editor\'s program the design\'s), program_run (status, run, stop, knobs, press: the simulator only). After a change, check it: program_run run, set the knobs it needs (throttle, an arm switch, buttons), wait a few seconds, program_run status and get_state. A new program starts Ready on the ground: its outputs reach the motors only after run, and its knobs start as the panel sets them. Stop turns the switches off (but those marked "keep": true, a setting) and brings the throttle stick and motor test down; the other sliders stay.',
     'Every preset ships a starter program: the sticks to the motors through a mixer, nothing holding the drone level. Writing the control is the person\'s project: help with what they ask, explain, find bugs, and write what they ask you to write; don\'t replace their approach or hand over a finished controller unasked.',
-    prog ? '' : 'This design has no program, so nothing flies it. edit_program starts one from the design\'s starter.',
+    prog ? '' : 'This design has no program, so nothing moves it. edit_program starts one from the design\'s starter.',
+    robotFlies() ? '' : 'The robot you have now has no propeller: it stays on the ground' + (robotDrives() ? ', and drives on its wheels. get_envelope says how fast and how steep. Its program takes the sticks (stick: fwd, back, yawL, yawR) and moves of a distance or an angle: program_run sets the knob beside one (forwardBy [m], turnBy [deg]), then presses it (forward, turn).' : ', and moves its joints.') + ' What is said here of flying (Take off, Land, goto, hovering) is not for it. Its tabs are called Frame and Status instead of Airframe and Flight.',
     lab ? `The person has the FC lab open (running on: ${st.target}), with ${st.file} in the editor${st.unsaved ? ' and changes not saved to the design' : ''}${st.problems.length ? `, ${st.problems.length} problem(s): ${st.problems.slice(0, 3).map(p => `${p.file}${p.line ? ':' + p.line : ''} ${p.reason}`).join('; ')}` : ''}. Your program edits go into that editor, on top of theirs; they see them and can Discard them. "This", "here" or "the function" likely means ${st.file}.` : '',
     'Work in small steps and check: after a change, run the simulation for a few seconds (wait) and read the state. Read a program file (get_program) before you replace it, and keep its signature.',
     'A behaviour beside the flight program (slow down near things, warn when it shakes) is a job: get_jobs, then set_job. ' +

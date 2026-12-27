@@ -24,14 +24,15 @@ function archLine(C) {
 /* ───────── on the panel ───────── */
 function archPanel(C = computers()) {
   const box = $('#archPanel'); if (!box) return;
-  const mini = s => el('span', { class: 'arch-mini-box' + (s === 'ground' ? ' ground' : '') + (archBad(s, C) ? ' bad' : '') }, el('b', { text: spotName(s, C) }),
-    el('span', { class: 'arch-mini-jobs' }, ...jobsAt(s, C).map(archIcon), ...(jobsAt(s, C).length ? [] : [el('small', { text: 'nothing to do' })])));
+  const does = s => jobsAt(s, C).filter(j => !jobIdle(j)), mini = s => el('span', { class: 'arch-mini-box' + (s === 'ground' ? ' ground' : '') + (archBad(s, C) ? ' bad' : '') }, el('b', { text: spotName(s, C) }),
+    el('span', { class: 'arch-mini-jobs' }, ...does(s).map(archIcon), ...(does(s).length ? [] : [el('small', { text: 'nothing to do' })])));
   const others = archOthers(C), S = setupNow(C, ARCH.setup), line = archLine(C), wire = air => el('i', { class: 'arch-mini-wire' + (air ? ' air' : '') });
   box.replaceChildren(
     UI.button({ class: 'arch-mini', 'data-focus-key': 'arch-mini', 'aria-label': 'Open the architecture', title: 'Which computer does which job', onclick: () => archOpen() },
       mini(hubOf(C)), ...(others.length ? [wire(false), el('span', { class: 'arch-mini-stack' }, ...others.map(mini))] : []), wire(true), mini('ground')),
     el('p', { class: 'hint arch-line' + (line.tone ? ' ' + line.tone : ''), text: line.text }),
     el('div', { class: 'arch-foot' }, el('span', { class: 'hint', text: S ? S.label : 'An arrangement of your own' }), UI.button({ class: 'btn sm', id: 'archEdit', text: 'Edit…', onclick: () => archOpen() })));
+  robotWords(box);
 }
 
 /* ───────── the window ───────── */
@@ -57,7 +58,7 @@ function archLive(s, C) {
 const archLiveNow = (C = computers()) => JSON.stringify([[...C.boards, 'ground'].map(s => archLive(s, C)), jobsOwn().map(j => { const l = jobLive(j.id); return [!!l, l?.error, l?.stand, l?.says]; })]);
 function archPick(v) { ARCH.view = archOpenOn(v) ? null : v; ARCH.said = ''; ARCH.sure = ''; archDraw(); }
 
-function archDraw(C = computers()) { keepFocus(() => archDraw1(C)); }
+function archDraw(C = computers()) { keepFocus(() => { archDraw1(C); robotWords($('#archDlgBody')); }); }
 function archDraw1(C) {
   ARCH.live = archLiveNow(C); if (ARCH.view && !archThere(ARCH.view, C)) ARCH.view = null;
   const S = setupNow(C, ARCH.setup), others = archOthers(C), gate = gateOf(C), T = jobTraffic(C), n = Math.max(1, others.length), line = archLine(C);
@@ -146,7 +147,7 @@ function archSpot(s, C) {
     el('p', { class: 'arch-why', 'aria-hidden': 'true' }));
 }
 function archJob(j, C) {
-  const v = { kind: 'job', id: j.id }, st = jobState(j.id, C), q = ARCH.quiet ? quietJob(j.id, C) : null, idle = !jobInProgram(jobHead(j)), stand = j.own && jobStandIn(j.id, C);
+  const v = { kind: 'job', id: j.id }, st = jobState(j.id, C), q = ARCH.quiet ? quietJob(j.id, C) : null, idle = !jobInProgram(j), stand = j.own && jobStandIn(j.id, C);
   return UI.button({ class: 'arch-job' + (j.with ? ' with' : '') + (archOpenOn(v) ? ' on' : '') + (st.tone ? ' ' + st.tone : '') + (q && !q.on ? ' gone' : '') + (idle ? ' idle' : '') + (jobMoves(j) ? ' moves' : ''), 'data-job': j.id, 'data-focus-key': 'arch-' + archKey(v), 'aria-pressed': String(archOpenOn(v)),
     title: j.label + (stand ? `; ${spotName(stand, C)} stands in` : ''), onclick: () => { if (ARCH.dragged) return; archPick(v); } }, archIcon(j), el('span', { text: j.short }), el('small', { text: q ? q.says : j.react ? jobTime(j.react) : '' }));
 }
@@ -168,7 +169,7 @@ function archDetail(C, T) {
   if (v.kind === 'job') {
     const j = jobOf(v.id), at = jobAt(j.id, C), st = jobState(j.id, C), q = at ? quietJob(j.id, C) : null, run = at && jobHead(j).runs[at === 'ground' ? 'ground' : 'board'], h = jobHead(j);
     put(box, head(j.label), dlead(j.about), st.says && el('p', { class: 'dissue ui-notice ' + st.tone, text: st.says }),
-      !jobInProgram(h) && el('p', { class: 'dissue ui-notice', text: 'This design\'s flight program has no such part yet: nothing runs.' }),
+      !jobInProgram(j) && el('p', { class: 'dissue ui-notice', text: 'This design\'s flight program has no such part yet: nothing runs.' }),
       dfacts(j.react && ['Must react within', jobTime(j.react)], run && ['Program', run.program + (typeof jobLinkProgram === 'function' && jobLinkProgram(j.id)?.state === 'runs' ? ': runs' : '')], q && ['Without the ground', q.says.charAt(0).toUpperCase() + q.says.slice(1)]));
     if (typeof jobLinkProgram === 'function' && jobLinkProgram(j.id)?.state === 'missing') put(box, archInstall(run.start, at === 'ground'));
     if (j.with) put(box, dactions(UI.button({ class: 'btn sm', text: 'Goes with: ' + h.short, onclick: () => archPick({ kind: 'job', id: h.id }) })));

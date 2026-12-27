@@ -12,6 +12,7 @@ function el(tag, attrs = {}, ...kids) {
   for (const c of kids) if (c != null) e.append(c);
   return e;
 }
+const sentence = s => s.charAt(0).toUpperCase() + s.slice(1);
 // Readouts that tick: write only what changed, so a reading can be selected and copied while it runs.
 function setText(n, t) {
   if (!n || n.textContent === t) return;

@@ -43,7 +43,7 @@ async function flogNote() {
   const P = DL.prog, key = P.id + P.key.length; if (FLOG.note && FLOG.note.key === key) return FLOG.note;
   const coreB = computers().boards.find(b => b.tasks.includes('core')), imu = fvImu();
   const note = { v: 1, id: P.id, program: P.snap, design: { name: typeof designs !== 'undefined' ? designs.name || '' : '', imuMount: imu ? Array.from(knownMount(imu)) : null,
-    channels: coreB ? runtimeChannels(coreB).map(ch => { const p = ch.c || ch.j; return { kind: ch.kind, min: ch.min, max: ch.max, name: p.name || 'M' + p.id, id: p.id }; }) : [] } };
+    channels: coreB ? runtimeChannels(coreB).map(ch => { const p = ch.c || ch.j; return { kind: ch.kind, min: ch.min, max: ch.max, ...(ch.face ? { zero: ch.face.zero } : {}), name: p.name || 'M' + p.id, id: p.id }; }) : [] } };
   const data = await flDeflate(new TextEncoder().encode(JSON.stringify(note)));
   return FLOG.note = { key, data, id: await flCrc(data) || 1 };
 }
@@ -69,7 +69,7 @@ function flogFetch(kind, id, a, end, said = () => {}) {
     const G = { kind, id, a, end, buf: new Uint8Array(end == null ? 65536 + FLOG_PIECE : end - a), blocks: new Map(), next: a, got: 0, heard: dlNow() };
     const stop = (f, v) => { if (FLOG.get !== G) return; clearInterval(G.timer); FLOG.get = null; f(v); };
     const request = () => {
-      if (!droneOn()) return stop(no, new Error('the link to the drone went'));
+      if (!droneOn()) return stop(no, new Error(robotSays('the link to the drone went')));
       if (G.off) return stop(no, new Error('cancelled'));
       const now = dlNow(); if (now - G.heard > 6 + dlTakes(FLOG_PIECE * FLOG_BLOCK)) return stop(no, new Error('the Pi stopped answering'));
       const limit = G.end == null ? G.a + 65536 + 1 : G.end;
@@ -98,11 +98,11 @@ function flogFetch(kind, id, a, end, said = () => {}) {
 function flogPiece(b, dv) { const G = FLOG.get; if (G && dv.getUint32(4, true) === G.id && (b[1] === 2 || b[1] === G.kind)) G.piece(b[1], dv.getUint32(8, true), b.subarray(12)); }
 // Why a log can't come down now, or ''. (The link carries the knobs: nothing else is asked of it in flight)
 function flogWait() {
-  if (!flogCan()) return 'Connect to the drone first.';
+  if (!flogCan()) return robotSays('Connect to the drone first.');
   if (FLOG.get || FLOG.busy) return 'One is on its way.';
   { const why = dlFilesWhy(); if (why) return why; }
-  if (fvArmed()) return 'Turn Arm off first: the link is the drone\'s in flight.';
-  return DL.rt && !DL.rt.C.panel.knobs.some(k => k.kind === 'switch' && /arm/i.test(k.name)) && runtimeState()?.[0] === 'Running' ? 'Stop the program first: the link is the drone\'s in flight.' : '';
+  if (fvArmed()) return robotFlies() ? 'Turn Arm off first: the link is the drone\'s in flight.' : 'Turn Arm off first: the link is the robot\'s while it is armed.';
+  return DL.rt && !DL.rt.C.panel.knobs.some(k => k.kind === 'switch' && /arm/i.test(k.name)) && runtimeState()?.[0] === 'Running' ? robotFlies() ? 'Stop the program first: the link is the drone\'s in flight.' : 'Stop the program first: the link is the robot\'s while it runs.' : '';
 }
 async function flogDownload(l) {
   const why = flogWait(); if (why) { flogSay(why, true); return null; }
@@ -164,7 +164,7 @@ async function flogOpen(file) {
 }
 // In the simulator: the drone's link closes first (its knobs and the replay's would be one panel)
 async function flogPlay(E) {
-  if (DL.ws) { if (droneOn() && (fvArmed() || (DL.rt?.tel && !((DL.rt.tel[DL_T.FLAGS] | 0) & 1)))) { flogSay('Stop the drone\'s program first: the replay disconnects from the drone.', true); return; } DL.ws.close(); }
+  if (DL.ws) { if (droneOn() && (fvArmed() || (DL.rt?.tel && !((DL.rt.tel[DL_T.FLAGS] | 0) & 1)))) { flogSay(robotSays('Stop the drone\'s program first: the replay disconnects from the drone.'), true); return; } DL.ws.close(); }
   for (let k = 0; droneOn() && k < 40; k++) await new Promise(r => setTimeout(r, 50));   // (closing)
   const why = await logReplayOpen(E); flogSay(why || '', !!why);
 }
@@ -182,7 +182,7 @@ function flogCard() {
   rec.addEventListener('click', () => { const on = !!FLOG.st?.on; flogAsk(() => flogSend(on ? 3 : 2), st => st.on !== on); });
   const file = el('input', { type: 'file', id: 'flogFile', accept: '.zip,.liftlog,application/zip', hidden: '' }); file.addEventListener('change', () => { const f = file.files[0]; file.value = ''; if (f) flogOpen(f); });
   const open = UI.button({ class: 'btn', type: 'button', id: 'flogOpen', text: 'Open a log…', title: 'A zip this card made: plays it in the simulator' }); open.addEventListener('click', () => file.click());
-  const clear = UI.button({ class: 'btn sm', type: 'button', id: 'flogClear', text: 'Clear', title: 'Empty the drone\'s memory of logs' }); clear.addEventListener('click', () => { if (confirm('Delete every flight log in the drone\'s memory?')) flogAsk(() => flogSend(4, 0, 0, 0), st => !st.logs.some(l => !l.live)); });
+  const clear = UI.button({ class: 'btn sm', type: 'button', id: 'flogClear', text: 'Clear', title: 'Empty the drone\'s memory of logs' }); clear.addEventListener('click', () => { if (confirm(robotSays('Delete every flight log in the drone\'s memory?'))) flogAsk(() => flogSend(4, 0, 0, 0), st => !st.logs.some(l => !l.live)); });
   sec.append(el('h2', {}, 'Flight log ', el('small', { id: 'flogState' })),
     el('p', { class: 'tune-note', id: 'flogNote', role: 'status' }),
     el('div', { id: 'flogDrone' }, el('div', { class: 'design-actions' }, rec),
@@ -193,7 +193,7 @@ function flogCard() {
       el('div', { class: 'flog-head' }, el('h3', { text: 'On the drone' }), clear), el('ul', { class: 'flog-list', id: 'flogDroneList' })),
     el('div', { class: 'flog-head' }, el('h3', { text: 'On this page' }), open, file), el('ul', { class: 'flog-list', id: 'flogPageList' }),
     el('p', { class: 'tune-note', id: 'flogSay', role: 'status' }), el('div', { id: 'flogView', hidden: '' }));
-  return sec;
+  robotWords(sec); return sec;
 }
 // A list kept in place by key, so a button can be clicked while the numbers tick. rows: [{ key, title, sub, acts: [[label, title, fn, why not]] }]
 function flogList(ul, rows, empty) {
@@ -210,11 +210,11 @@ function flogList(ul, rows, empty) {
 function flogRender() {
   const sec = flogCard(); if (!sec || paneAsleep('rpane-flight')) return;
   const $i = id => document.getElementById(id), st = flogCan() && FLOG.st && dlNow() - FLOG.at < 4 || (FLOG.get && FLOG.st) ? FLOG.st : null, p = flogPrefs(), live = st && st.logs.find(l => l.live), on = droneOn();
-  setText($i('flogState'), live ? `writing · ${flogLen(live.seconds)}` : st ? 'on the drone' : '');
+  setText($i('flogState'), live ? `writing · ${flogLen(live.seconds)}` : st ? robotSays('on the drone') : '');
   $i('flogState').classList.toggle('flog-live', !!live);
-  setText($i('flogNote'), !on ? 'Connect to the drone to log flights.'
-    : DL.info && !(DL.info.flags & FLOG_CAP) ? 'Update the Pi to log flights: sh tools/deploy_pi.sh pi@' + dlHost() : !st ? 'Waiting for the Pi…'
-    : st.scarce ? 'The Pi is short of memory: it keeps less than you set.' : st.logs.length ? 'Kept in memory: download before switching the drone off.' : '');
+  setText($i('flogNote'), !on ? robotFlies() ? 'Connect to the drone to log flights.' : 'Connect to the robot to log what it does.'
+    : DL.info && !(DL.info.flags & FLOG_CAP) ? 'Update the Pi to log: sh tools/deploy_pi.sh pi@' + dlHost() : !st ? 'Waiting for the Pi…'
+    : st.scarce ? 'The Pi is short of memory: it keeps less than you set.' : st.logs.length ? robotSays('Kept in memory: download before switching the drone off.') : '');
   $i('flogDrone').hidden = !st;
   if (st) {
     const rec = $i('flogRec'); rec.classList.toggle('on', st.on); rec.setAttribute('aria-pressed', String(st.on)); setText($i('flogRecLbl'), st.on ? 'Stop recording' : 'Record now');
@@ -229,13 +229,13 @@ function flogRender() {
       sub: B && B.id === l.id ? B.text : `${flogSize(l.end - l.first)}${l.live ? ' · writing' : ''}${l.first ? ' · start rolled off' : ''}`,
       acts: [[B && B.id === l.id && FLOG.get ? 'Cancel' : 'Download', 'Into this page, to replay it and save it', () => { if (FLOG.get && B && B.id === l.id) FLOG.get.off = true; else flogDownload(l); },
           B && B.id === l.id && FLOG.get ? '' : wait || (!l.live && FLOG.pages.some(E => E.meta.id === l.id && E.down) ? 'It is in this page already (below)' : '')],
-        ['×', 'Delete this log from the drone', () => { if (confirm(`Delete the log of ${flogWhen(l.began)} from the drone's memory?`)) flogAsk(() => flogSend(4, 0, 0, l.id), s => !s.logs.some(x => x.id === l.id)); }, l.live ? 'It is being written' : B ? 'One is on its way' : '']] })),
+        ['×', robotSays('Delete this log from the drone'), () => { if (confirm(`Delete the log of ${flogWhen(l.began)} from the ${robotWord()}'s memory?`)) flogAsk(() => flogSend(4, 0, 0, l.id), s => !s.logs.some(x => x.id === l.id)); }, l.live ? 'It is being written' : B ? 'One is on its way' : '']] })),
     'None yet');
     $i('flogClear').hidden = !st.logs.some(l => !l.live); $i('flogClear').disabled = !!B;
   }
   flogList($i('flogPageList'), FLOG.pages.map(E => ({ key: 'p' + E.n, title: E.name, sub: E.saving || `${E.meta.design?.name ? E.meta.design.name + ' · ' : ''}${flogSize(E.L.bytes.length)}${E.L.pics.length ? ` · ${E.L.pics.length} pictures` : ''}${E.saved ? ' · saved' : ''}`,
-    acts: [['Replay', on ? 'In the simulator: it disconnects from the drone first' : 'In the simulator', () => flogPlay(E), ''], ['Save', E.saved ? `Saved as ${E.saved}: save it again` : 'To your disk, as a zip: an MCAP for Foxglove and PlotJuggler, CSVs, the pictures, the program that flew', () => flogSave(E), E.saving ? 'It is being saved' : ''],
+    acts: [['Replay', on ? robotSays('In the simulator: it disconnects from the drone first') : 'In the simulator', () => flogPlay(E), ''], ['Save', E.saved ? `Saved as ${E.saved}: save it again` : 'To your disk, as a zip: an MCAP for Foxglove and PlotJuggler, CSVs, the pictures, the program that flew', () => flogSave(E), E.saving ? 'It is being saved' : ''],
       ['×', 'Take it off this page', () => { if (logReplay.E === E) logReplayClose(); FLOG.pages = FLOG.pages.filter(x => x !== E); flogRender(); }, '']] })), 'None');
   const say = $i('flogSay'); setText(say, FLOG.say); say.classList.toggle('flog-bad', FLOG.bad);
 }
-setInterval(() => { try { flogTick(); flogRender(); } catch (e) { console.error(e); } }, 500);
+setInterval(() => { try { flogTick(); flogRender(); } catch (e) { console.error(e); } }, 500); document.addEventListener('robotkind', flogRender);

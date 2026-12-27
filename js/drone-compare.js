@@ -260,20 +260,20 @@ function dcRender() {
   if (typeof cardRender === 'function') cardRender(true);
   const dlg = $('#compareDlg'); if (!dlg || !dlg.open) return;
   const R = DC.res;
-  setText($('#compareSub'), DC.on ? DC.said + '…' : R ? `What the drone had at ${new Date(R.at).toLocaleTimeString()}, beside the design.` : `Reads the drone's settings and files through its Pi, and lists what differs from the design. It only reads.`);
+  setText($('#compareSub'), DC.on ? DC.said + '…' : robotSays(R ? `What the drone had at ${new Date(R.at).toLocaleTimeString()}, beside the design.` : `Reads the drone's settings and files through its Pi, and lists what differs from the design. It only reads.`));
   body.textContent = '';
   body.append(el('div', { class: 'design-tools' },
-    UI.button({ class: 'btn sm primary', type: 'button', text: DC.on ? 'Stop' : R ? 'Read it again' : 'Read the drone', onclick: () => { if (DC.on) DC.stop = true; else { const w = dcStart(); if (w) DC.err = w; } dcRender(); } })));
-  if (DC.err) body.append(el('p', { class: 'ui-status bad', role: 'status', text: DC.err }));
+    UI.button({ class: 'btn sm primary', type: 'button', text: DC.on ? 'Stop' : R ? 'Read it again' : robotSays('Read the drone'), onclick: () => { if (DC.on) DC.stop = true; else { const w = dcStart(); if (w) DC.err = w; } dcRender(); } })));
+  if (DC.err) body.append(el('p', { class: 'ui-status bad', role: 'status', text: robotSays(DC.err) }));
   if (!R) return;
   const rows = R.settings, differ = rows.filter(r => r.state === 'differ'), takeable = differ.filter(r => r.take);
   const val = v => v == null ? '—' : String(v);
   const table = list => {
-    const t = el('table', { class: 'dc-table ui-table' }); t.append(el('tr', {}, el('th', { text: 'Setting' }), el('th', { text: 'Design' }), el('th', { text: 'Drone' }), el('th', { text: '' })));
+    const t = el('table', { class: 'dc-table ui-table' }); t.append(el('tr', {}, el('th', { text: 'Setting' }), el('th', { text: 'Design' }), el('th', { text: robotSays('Drone') }), el('th', { text: '' })));
     for (const r of list) {
       const tr = el('tr', { class: 'dc-' + r.state }, el('td', { text: r.label, title: r.key }), el('td', { text: val(r.design) }), el('td', { text: val(r.drone) }));
       const td = el('td');
-      if (r.take) td.append(UI.button({ class: 'btn sm', type: 'button', text: 'Take', title: 'Set the design to the drone\'s (one undo step)', onclick: () => { DC.err = dcTake([r]); dcRender(); } }));
+      if (r.take) td.append(UI.button({ class: 'btn sm', type: 'button', text: 'Take', title: robotSays('Set the design to the drone\'s (one undo step)'), onclick: () => { DC.err = dcTake([r]); dcRender(); } }));
       else if (r.state === 'differ') td.append(el('span', { class: 'hint', text: 'compare only' }));
       tr.append(td); t.append(tr);
     }
@@ -284,19 +284,19 @@ function dcRender() {
   if (differ.length) body.append(table(differ));
   if (takeable.length > 1) body.append(el('div', { class: 'design-tools' }, UI.button({ class: 'btn sm', type: 'button', text: `Take all ${takeable.length}`, onclick: () => { DC.err = dcTake(takeable); dcRender(); } })));
   if (R.next && R.next.length) body.append(el('p', { class: 'hint warn', text: `Saved on the ESP32 for its next start, not used yet: ${R.next.map(r => `${r.label} ${r.drone}`).join('; ')} (esp32 reboot uses them).` }));
-  const rest = (s, title) => { const l = rows.filter(r => r.state === s); if (l.length) body.append(UI.details({ class: 'dc-more', title: `${title} (${l.length})` }, table(l))); };
+  const rest = (s, title) => { const l = rows.filter(r => r.state === s); if (l.length) body.append(UI.details({ class: 'dc-more', title: `${robotSays(title)} (${l.length})` }, table(l))); };
   rest('design', 'Only in the design: the drone doesn\'t report them');
   rest('drone', 'Only on the drone: the design doesn\'t set them');
   rest('secret', 'Not shown by the drone (passwords and phrases)');
   rest('same', 'The same');
   body.append(el('h3', { text: 'The Pi\'s files' }));
-  const ft = el('table', { class: 'dc-table ui-table' }); ft.append(el('tr', {}, el('th', { text: 'File' }), el('th', { text: 'Design' }), el('th', { text: 'Drone' }), el('th', { text: '' })));
+  const ft = el('table', { class: 'dc-table ui-table' }); ft.append(el('tr', {}, el('th', { text: 'File' }), el('th', { text: 'Design' }), el('th', { text: robotSays('Drone') }), el('th', { text: '' })));
   const fs = { same: 'the same', differ: 'different', missing: 'not on the Pi', none: '—', drone: 'only on the Pi' };
   for (const f of R.files) {
     ft.append(el('tr', { class: 'dc-' + (f.state === 'same' || f.state === 'none' ? 'same' : 'differ') }, el('td', { text: f.name }), el('td', { text: f.design == null ? '—' : `${f.design} B` }), el('td', { text: f.drone == null ? '—' : `${f.drone} B` }), el('td', { text: fs[f.state] })));
   }
   body.append(ft);
-  if (R.files.some(f => f.state !== 'same' && f.state !== 'none')) body.append(el('p', { class: 'hint', text: 'Files that differ were put there by an older upload, or by hand. Send wiring gives the drone the design\'s.' }));
+  if (R.files.some(f => f.state !== 'same' && f.state !== 'none')) body.append(el('p', { class: 'hint', text: 'Files that differ were put there by an older upload, or by hand. Send wiring gives it the design\'s.' }));
   if (R.filesWhy) body.append(el('p', { class: 'hint warn', text: 'The design\'s own files couldn\'t be made: ' + R.filesWhy }));
   if (R.show && R.show.info.length) body.append(UI.details({ class: 'dc-more', title: 'What else the ESP32 said' }, ...R.show.info.map(l => el('p', { class: 'hint', text: l }))));
 }

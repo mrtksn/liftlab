@@ -64,7 +64,7 @@ function partMassFields(c, frame = false) {
     else edited(c, k);
   };
   if (c.type !== 'hang') {
-    box.append(el('p', { class: 'hint', text: frame ? 'Center of mass: metres from the hub in the drone’s body axes. Frame mounting points use those same axes.' : c.type === 'link' ? 'Center of mass: offset from the rod’s middle in its own axes (X along the rod).' : 'Center of mass: offset from the part’s drawing origin, in metres in its own axes. Moving this does not move its shape.' }),
+    box.append(el('p', { class: 'hint', text: frame ? 'Center of mass: metres from the hub in its body axes. Frame mounting points use those same axes.' : c.type === 'link' ? 'Center of mass: offset from the rod’s middle in its own axes (X along the rod).' : 'Center of mass: offset from the part’s drawing origin, in metres in its own axes. Moving this does not move its shape.' }),
       partVecInputs('part-cog-' + key + '-', 'Center of mass', partCog(c), (k, v) => { c.cog = partCog(c).slice(); c.cog[k] = v; changed('cog'); }));
     if (!frame) box.append(UI.button({ class: 'btn sm', onclick: () => partPickBegin(c, 'cog') }, 'Pick center on part'));
   } else return UI.details({ title: 'Center of mass', class: 'fold sub' }, el('p', { class: 'hint', text: 'A cable mass is a point mass: its center of mass is the hanging ball. Its position fields set the cable’s attachment. Mount other parts on rigid masses.' }));

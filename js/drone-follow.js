@@ -6,7 +6,7 @@
 // target marker is the spot it holds. Run flies the simulation again, from where that was; Pause follows again.
 const FOLLOW = { tau: 0.06, fast: 4, gap: 0.5 };   // how softly the view goes from one reading to the next [s]; a faster move of the place is the spot's jump, not the drone's [m/s]; the longest time between readings it goes on over [s]
 const follow = { on: false, drone: null, kept: null, p: null, trail: [], at: null };
-const followNew = () => ({ t: null, x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, off: null, spot: null, want: null, q: null, motors: null, range: undefined, floor: null, baro0: null, map: null, known: false, turn: 0, base: 0 });
+const followNew = () => ({ t: null, x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, off: null, spot: null, want: null, q: null, motors: null, range: undefined, floor: null, baro0: null, map: null, known: false, turn: 0, base: 0, down: typeof robotFlies === 'function' && !robotFlies() });   // down: it may be lower than it started (it drove down there; one that flies stands on its floor)
 // Whether the drone now installed is the one that follows
 const followOn = () => follow.on && fleet.active === follow.drone;
 
@@ -41,7 +41,7 @@ function followStep(F, s) {
     const h = s.range * up; if (h < 0.4 && !s.motors?.some(u => u > 0)) F.floor = h;   // (standing: how high the sensor sits)
     F.h = h - (F.floor ?? 0); F.baro0 = Number.isFinite(s.baro) ? s.baro - F.h : null;
   } else if (Number.isFinite(s.baro)) { F.baro0 ??= s.baro - F.h; F.h = s.baro - F.baro0; }
-  F.h = Math.max(0, F.h); F.vh = dt > 0 ? F.vh + (clamp((F.h - was) / dt, -5, 5) - F.vh) * Math.min(1, dt / 0.2) : 0;
+  if (!F.down) F.h = Math.max(0, F.h); F.vh = dt > 0 ? F.vh + (clamp((F.h - was) / dt, -5, 5) - F.vh) * Math.min(1, dt / 0.2) : 0;
   F.want = g.climb === undefined ? null : Math.max(0, F.h + g.climb);
   return F;
 }
@@ -52,7 +52,7 @@ TELEMETRY.listeners.add(s => {
 });
 
 /* ── the simulated drone, taken and given back ── */
-function followKeep() { return { q: S.q, p: S.p, v: S.v, w: S.w, crashed: S.crashed, trail: trail.slice(), act: new Map([...act].map(([k, a]) => [k, { ...a }])), pend: new Map([...pend].map(([k, a]) => [k, { ...a }])) }; }
+function followKeep() { return { q: S.q, p: S.p, v: S.v, w: S.w, crashed: S.crashed, trail: trail.slice(), act: new Map([...act].map(([k, a]) => [k, { ...a }])), pend: new Map([...pend].map(([k, a]) => [k, { ...a }])), jst: new Map([...jst].map(([k, a]) => [k, { ...a }])) }; }
 function followEnd() {
   const { kept: K, drone: d } = follow; if (follow.on) {
     follow.on = false; follow.kept = null; follow.drone = null;
@@ -61,6 +61,7 @@ function followEnd() {
       Object.assign(S, { q: K.q, p: K.p, v: K.v, w: K.w, crashed: K.crashed }); trail.length = 0; trail.push(...K.trail);
       for (const [k, a] of K.act) if (act.has(k)) Object.assign(act.get(k), a);
       for (const [k, a] of K.pend) if (pend.has(k)) Object.assign(pend.get(k), a);
+      for (const [k, a] of K.jst) if (jst.has(k)) Object.assign(jst.get(k), a);
     });
     $('#crash').hidden = !S.crashed;
   }
@@ -82,7 +83,7 @@ function followFrame(dt) {
     const k = 1 - Math.exp(-dt / FOLLOW.tau), home = spawnAt || [0, 0, 0], at = [home[0] + F.x, home[1] + F.y, home[2] + F.h], Q = qmat(F.q), yaw = Math.atan2(Q[3], Q[0]), L = livePose(at, yaw), to = L ? L.p : at;   // (Navigation: where the map has it, live-map.js)
     const half = L ? (L.yaw - yaw) / 2 : 0, q = L ? qmul([Math.cos(half), 0, 0, Math.sin(half)], F.q) : F.q, side = S.q.reduce((n, x, i) => n + x * q[i], 0) < 0 ? -1 : 1;
     follow.now = { p: to, q, ms: F.ms };   // (as of its last word, not eased: a simulated camera of it looks from there)
-    S.q = qnorm(S.q.map((x, i) => x + (side * q[i] - x) * k)); S.p = follow.p = S.p.map((x, i) => x + (to[i] - x) * k);
+    const p0 = S.p, q0 = S.q; S.q = qnorm(S.q.map((x, i) => x + (side * q[i] - x) * k)); S.p = follow.p = S.p.map((x, i) => x + (to[i] - x) * k); wheelsRolled(p0, q0);
     S.v = [F.vx, F.vy, F.vh]; S.w = [0, 0, 0];
     actuators().forEach((c, j) => { const a = act.get(c.id), u = F.motors?.[j] || 0; if (a) { a.u = a.v = u; a.T = u * u * c.tmax; a.Omega = u * 900; } });
     for (const c of liveComps()) if (c.type === 'hang' && pend.has(c.id)) { const at = add(S.p, m3v(qmat(S.q), posNow(c))); Object.assign(pend.get(c.id), { p: [at[0], at[1], at[2] - c.length], v: [0, 0, 0] }); }

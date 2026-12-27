@@ -119,10 +119,10 @@ function flightBatteryFields(b) {
 }
 function buildFlightPhysicsUI() {
   const readout = el('dl', {id: 'flightPhysicsKv', class: 'kv'}), performance = el('dl', {id: 'flightPerformanceKv', class: 'kv'});
-  $('#paneAir').append(el('section', {class: 'sec', id: 'flightPhysicsSec'}, el('h2', {text: 'Flight physics'}), readout,
-    el('p', {class: 'hint', text: 'Thrust per watt is a lifting metric, not propulsive efficiency. Disk loading uses weight and summed rotor area; overlapping/tilted disks are not corrected. Generic tip losses start above Mach 0.7; Mach 0.6 is not a universal optimum.'}),
+  $('#paneAir').append(el('section', {class: 'sec', id: 'flightPhysicsSec'}, el('h2', {}, el('span', {text: 'Flight physics', 'data-robot-text': 'Power'})), readout,
+    el('p', {class: 'hint', 'data-robot': 'fly', text: 'Thrust per watt is a lifting metric, not propulsive efficiency. Disk loading uses weight and summed rotor area; overlapping/tilted disks are not corrected. Generic tip losses start above Mach 0.7; Mach 0.6 is not a universal optimum.'}),
     UI.details({title: 'Frame timing', id: 'flightTimingFold', class: 'fold'}, performance, el('p', {class: 'hint', text: 'Rolling 240 frames. CPU includes scene submission and UI; GPU execution is asynchronous. Real-time rate is simulated seconds per wall second. Playback slows when estimated physics work exceeds an 11 ms frame budget; integration accuracy stays at the same fixed step.'}))));
-  buildFlightEnvironmentFields();
+  buildFlightEnvironmentFields(); robotWords($('#flightPhysicsSec'));
 }
 function buildFlightEnvironmentFields() {
   $('#spAir').append(flightNumber(envr, 'pressure', 'Air pressure', 20000, 120000, 100, 'Pa', 101325, () => { refreshEnvelope(); renderMass(); save(); }, 'air'));
@@ -137,10 +137,10 @@ function buildExtras() {
   EXTRAS_UI.rows = SIM_EXTRAS.map(x => {
     const id = 'extra-' + x.id, on = UI.input({type: 'checkbox', id}), cost = el('output', {for: id});
     on.addEventListener('change', () => { userAction('set', ['env', x.key, on.checked ? x.on : x.off]); EXTRAS_UI.now(); });
-    return { x, on, cost, node: el('div', {class: 'extra', title: x.note}, el('label', {class: 'check', for: id}, on, x.label), cost) };
+    return { x, on, cost, node: el('div', {class: 'extra', title: x.note, ...(x.flies ? {'data-robot': 'fly'} : x.ground ? {'data-robot-title': x.ground[1]} : {})}, el('label', {class: 'check', for: id}, on, el('span', {text: x.label, ...(x.ground ? {'data-robot-text': x.ground[0]} : {})})), cost) };
   });
-  $('#spExtras').replaceChildren(...EXTRAS_UI.rows.map(r => r.node), el('div', {class: 'extra-time', title: 'How long LiftLab works on a second of flight, all the drones on the map together. The grey part is the extra physics. Past one second it flies in slow motion.'},
-    el('span', {text: 'A second of flight takes'}), el('span', {class: 'ui-meter'}, base, more), took));
+  $('#spExtras').replaceChildren(...EXTRAS_UI.rows.map(r => r.node), el('div', {class: 'extra-time', title: 'How long LiftLab works on a simulated second, everything on the map together. The grey part is the extra physics. Past one second it runs in slow motion.'},
+    el('span', {text: 'A simulated second takes'}), el('span', {class: 'ui-meter'}, base, more), took)); robotWords($('#spExtras'));
   const sync = () => { for (const {x, on, cost} of EXTRAS_UI.rows) { on.checked = envr[x.key] === x.on; cost.classList.toggle('off', !on.checked); } };
   EXTRAS_UI.now = () => {
     sync(); EXTRAS_UI.t = performance.now(); const T = flightPerf.second(); let extra = 0;
@@ -165,7 +165,8 @@ function renderFlightPhysics() {
   }
   const watts = Math.max(0, (S.battI || 0) * (S.battV || 0));
   const mass = truth.m + liveComps().filter(c => c.type === 'hang').reduce((s, c) => s + c.mass, 0);
-  syncKv(box, [['Battery current', `${(S.battI || 0).toFixed(2)} A`], ['Battery power', `${watts.toFixed(1)} W`],
+  if (!robotFlies()) syncKv(box, [['Battery current', `${(S.battI || 0).toFixed(2)} A`], ['Battery power', `${watts.toFixed(1)} W`], ['Motors and devices', `${(S.deviceW || 0).toFixed(1)} W`]]);
+  else syncKv(box, [['Battery current', `${(S.battI || 0).toFixed(2)} A`], ['Battery power', `${watts.toFixed(1)} W`],
     ['Motor electrical / shaft power', `${(S.motorW || 0).toFixed(1)} / ${(S.shaftW || 0).toFixed(1)} W`], ['Devices + servo input', `${(S.deviceW || 0).toFixed(1)} W`],
     ['Rotor thrust per battery watt', watts > 1 ? `${(thrust / watts).toFixed(3)} N/W` : '—'],
     ['Weight / summed disk area', area > 0 ? `${(mass * G / area).toFixed(1)} N/m²` : '—'], ['Air density', `${air.rho.toFixed(3)} kg/m³`],

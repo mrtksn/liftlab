@@ -177,7 +177,7 @@ function fcFormMake(api) {
     } else if (kind === 'button') range.push(el('span', { class: 'fm-muted', text: '1 while it\'s pressed' }));
     if (kind === 'pi') range.push(el('span', { class: 'fm-muted', text: 'the Pi\'s program sets it' }));
     // what else it is: shown as words when folded
-    const more = [k.ack && 'must be answered', k.stick && `stick: ${STICK[k.stick] || k.stick}`, k.test && `motor test: ${k.test}`, k.pilot && `pilot: ${PILOT[k.pilot] || k.pilot}`, k.filter && `filter: ${FILTER[k.filter] || k.filter}`, kind === 'slider' && k.keep === false && 'starts at its value every time'].filter(Boolean);
+    const more = [k.ack && 'must be answered', k.stick && `stick: ${STICK[k.stick] || k.stick}`, k.test && `motor test: ${k.test}`, k.pilot && `pilot: ${PILOT[k.pilot] || k.pilot}`, k.filter && `filter: ${FILTER[k.filter] || k.filter}`, kind === 'slider' && k.keep === false && 'starts at its value every time', k.with && `only with ${k.with}`].filter(Boolean);
     const n = U.K.get(k.name) || 0;
     const row = el('div', { class: 'fm-row fm-knob' + (on ? ' open' : ''), 'data-knob': k.name },
       nameField(`${f}.name`, k.name, v => edit('', ['panel', 'files'], () => { const files = renameIn('knobs', k.name, v); k.name = v; return files; }, true), v => K.some(x => x.name === v)),
@@ -187,7 +187,7 @@ function fcFormMake(api) {
       select(`${f}.tag`, k.tag ?? '', tagOptions(), v => set('', () => { if (v) k.tag = v; else delete k.tag; }, true)),
       el('span', { class: 'fm-acts' },
         el('span', { class: 'fm-uses' + (n ? '' : ' none'), text: usesText(n), title: n ? `The functions read knobs.${k.name} in ${n} place${n === 1 ? '' : 's'}` : `No function reads knobs.${k.name}` }),
-        kind === 'slider' || kind === 'switch' || kind === 'button' ? mini(on ? '▴' : '⋯', on ? 'Fewer settings' : 'More settings: must be answered, stick, motor test, pilot control, filter', () => { if (on) opened.delete(i); else opened.add(i); render(); }, { 'aria-expanded': String(on) }) : null,
+        kind === 'slider' || kind === 'switch' || kind === 'button' ? mini(on ? '▴' : '⋯', on ? 'Fewer settings' : 'More settings: must be answered, stick, motor test, pilot control, filter, what it needs', () => { if (on) opened.delete(i); else opened.add(i); render(); }, { 'aria-expanded': String(on) }) : null,
         mini('↑', 'Move up (the knobs\' order is the program\'s)', () => move(i, -1)),
         mini('↓', 'Move down', () => move(i, 1)),
         mini('×', `Delete ${k.name}`, () => {
@@ -203,6 +203,8 @@ function fcFormMake(api) {
     const pil = Object.fromEntries(Object.entries(PILOT).filter(([p]) => RT_PILOT[p] === kind)), fil = Object.fromEntries(Object.entries(FILTER).filter(([p]) => RT_FILTERS[p] === kind));
     if (Object.keys(pil).length) adv.push(lab('pilot', select(`${f}.pilot`, k.pilot ?? '', { '': '(none)', ...pil }, v => set('', () => { if (v) k.pilot = v; else delete k.pilot; }), { title: 'The simulator\'s control that works it' })));
     if (Object.keys(fil).length) adv.push(lab('filter', select(`${f}.filter`, k.filter ?? '', { '': '(none)', ...fil }, v => set('', () => { if (v) k.filter = v; else delete k.filter; }), { title: 'What it does to the gyro, for LiftLab\'s picture of it' })));
+    const consts = Object.keys(M.constants || {}), needs = k.with ?? '';
+    if (consts.length) adv.push(lab('only with', select(`${f}.with`, needs, { '': '(always there)', ...(!needs || consts.includes(needs) ? {} : { [needs]: `${needs} (no such constant)` }), ...Object.fromEntries(consts.map(n => [n, n])) }, v => set('', () => { if (v) k.with = v; else delete k.with; }), { title: 'The control is there while that constant isn\'t 0: a design without it has no use for it' })));
     return el('div', { class: 'fm-knob-wrap' }, row, el('div', { class: 'fm-more' }, ...adv));
   }
   function kindTo(k, v) {
@@ -293,10 +295,32 @@ function fcFormMake(api) {
     const own = isObj(p.cover) ? p.cover : null, has = Array.isArray(p.show) ? p.show : [];
     if (cov) body.push(el('div', { class: 'fm-line' }, check('cover', !!own, v => set('', () => { if (v) p.cover = { show: has[0] || '', is: [] }; else delete p.cover; }, true), 'The ESP32 flies on without the Pi',
       'While one of tick\'s values is one of these, a quiet link doesn\'t stop the motors: its program sees s.linkAge, and should come down by itself')));
-    if (cov && own) body.push(el('div', { class: 'fm-line fm-indent' },
-      lab('while', select('cover.show', own.show ?? '', { ...(has.includes(own.show) ? {} : { [own.show ?? '']: own.show || '(pick one)' }), ...Object.fromEntries(has.map(n => [n, n])) }, v => set('', () => { p.cover.show = v; }))),
-      lab('is one of', text('cover.is', (own.is || []).join(', '), v => { const a = v.split(/[\s,]+/).filter(Boolean).map(Number); if (!a.length || !a.every(x => Number.isInteger(x) && x >= 0 && x < 24)) return false; set('cover.is', () => { p.cover.is = a; }); }, { class: 'fm-wide', placeholder: '3, 4, 6', title: 'Whole numbers from 0 to 23' }))));
+    if (cov && own) body.push(coverRow(own, has));
     return sec('p.pi', 'The Pi\'s program', 'What pi shows, and how often it runs', body);
+  }
+  // The ESP32's program goes on when nothing is heard: which of tick's values says so. at: what it is indented under
+  const coverRow = (own, has, ...more) => el('div', { class: 'fm-line fm-indent' },
+    lab('while', select('cover.show', own.show ?? '', { ...(has.includes(own.show) ? {} : { [own.show ?? '']: own.show || '(pick one)' }), ...Object.fromEntries(has.map(n => [n, n])) }, v => edit('', ['panel'], () => { P().cover.show = v; }, true))),
+    lab('is one of', text('cover.is', (own.is || []).join(', '), v => { const a = v.split(/[\s,]+/).filter(Boolean).map(Number); if (!a.length || !a.every(x => Number.isInteger(x) && x >= 0 && x < 24)) return false; edit('cover.is', ['panel'], () => { P().cover.is = a; }); }, { class: 'fm-wide', placeholder: '3, 4, 6', title: 'Whole numbers from 0 to 23' })), ...more);
+  // (a program without a Pi's part: the page itself is what it may lose)
+  function quietSec() {
+    const p = P(), has = Array.isArray(p.show) ? p.show : []; if (p.pi != null || api.hasPi()) return null;
+    const own = isObj(p.cover) ? p.cover : null, body = [el('div', { class: 'fm-line' }, check('cover', !!own, v => edit('', ['panel'], () => { if (v) p.cover = { show: has[0] || '', is: [] }; else delete p.cover; }, true), 'It goes on when the link is quiet',
+      `While one of tick's values is one of these, a quiet link doesn't stop the motors: the program sees s.linkAge and does what is safe, for ${RT_COVER_MAX / 60} minutes at most`))];
+    if (own) body.push(coverRow(own, has), el('div', { class: 'fm-line fm-indent' }, lab('what it does then', text('cover.says', own.says ?? '', v => edit('cover.says', ['panel'], () => { if (v.trim()) own.says = v.trim(); else delete own.says; }), { class: 'fm-wide', placeholder: 'it stops where it is' }))));
+    return sec('p.cover', 'Link lost', 'What it does when nothing is heard', body);
+  }
+  // Its state, in a word: LiftLab's tile says it
+  function stateSec() {
+    const p = P(), S = isObj(p.state) ? p.state : null, has = Array.isArray(p.show) ? p.show : [], says = Array.isArray(S?.says) ? S.says : [], word = w => Array.isArray(w) ? w : [w, ''];
+    const set = fn => edit('', ['panel'], fn, true), body = [el('div', { class: 'fm-line' }, check('state.on', !!S, v => set(() => { if (v) p.state = { show: has[0] || '', says: ['Ready'] }; else delete p.state; }), 'LiftLab says what it does, by one of the values shown'))];
+    if (S) {
+      body.push(el('div', { class: 'fm-line fm-indent' }, lab('by', select('state.show', S.show ?? '', { ...(has.includes(S.show) ? {} : { [S.show ?? '']: S.show || '(pick one)' }), ...Object.fromEntries(has.map(n => [n, n])) }, v => set(() => { S.show = v; })))));
+      says.forEach((w, i) => body.push(el('div', { class: 'fm-line fm-indent' }, el('span', { class: 'fm-muted', text: i }), text('state.' + i, word(w)[0], v => { if (!v.trim()) return false; edit('state.' + i, ['panel'], () => { S.says[i] = word(S.says[i])[1] ? [v.trim(), word(S.says[i])[1]] : v.trim(); }); }, { class: 'fm-wide', 'aria-label': `The word for ${i}` }),
+        select('state.t' + i, word(w)[1] || '', { '': 'as usual', good: 'good', warn: 'a warning', bad: 'bad' }, v => set(() => { S.says[i] = v ? [word(S.says[i])[0], v] : word(S.says[i])[0]; })), i === says.length - 1 && i ? mini('×', `Remove the word for ${i}`, () => set(() => { S.says.pop(); })) : null)));
+      body.push(el('button', { type: 'button', class: 'btn xs', onclick: () => set(() => { S.says.push('…'); }) }, '+ Word'));
+    }
+    return sec('p.state', 'State', 'A word for each of its values, from 0', body);
   }
   function attitudeSec() {
     const p = P(), a = isObj(p.attitude) ? p.attitude : null, list = Array.isArray(p.show) ? p.show : [];
@@ -351,6 +375,7 @@ function fcFormMake(api) {
           M.constants = rekey(C, n, v);
           if (t) t.constants = rekey(tagConsts(t), n, v);
           if (Object.hasOwn(d, n)) M.panel.design = rekey(d, n, v);
+          for (const k of knobs()) if (k.with === n) k.with = v;
           return renameIn('C', n, v);
         }, true), v => Object.hasOwn(C, v)),
         valueField(`${f}.v`, C[n], (key, make, again) => edit(key, ['constants'], () => { C[n] = make(C[n]); }, again)),
@@ -424,7 +449,7 @@ function fcFormMake(api) {
       el('button', { type: 'button', class: 'btn xs', onclick: api.toCode }, 'Mend it in Code')));
     else {
       const U = uses();
-      if (part === 'panel') body.append(groupsSec(), knobsSec(U), showSec(), piSec() || '', attitudeSec(), designSec());
+      if (part === 'panel') body.append(groupsSec(), knobsSec(U), showSec(), piSec() || quietSec() || '', stateSec(), attitudeSec(), designSec());
       else body.append(...constantsView(U));
     }
     host.append(body); body.scrollTop = top;

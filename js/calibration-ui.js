@@ -44,7 +44,7 @@ function calFromProgram(keep) {
 
 
 /* ── the motors: which output is where, and which way it turns ── */
-const mcalList = () => { const G = fvGeometry(); return G ? G.motors.map((m, i) => ({ c: actuators()[i], pin: partWiring(actuators()[i]).pin, x: m.r[0], y: m.r[1], cw: m.cw })) : []; };
+const mcalList = () => { const G = fvGeometry(); return G?.motors ? G.motors.map((m, i) => ({ c: actuators()[i], pin: partWiring(actuators()[i]).pin, x: m.r[0], y: m.r[1], cw: m.cw })) : []; };
 const mcalNote = (msg, tone = '') => { CAL.mot.msg = msg; CAL.mot.tone = tone; renderMotorCal(); };
 function mcalPick(patch) {
   const M = CAL.mot, list = mcalList(), p = M.picks[M.k] = { ...M.picks[M.k], ...patch }; M.applied = false;
@@ -140,7 +140,7 @@ function calSectionEl() {
     levelEl(), el('div', { id: 'calCards' }), el('div', { id: 'calProgram' }), el('div', { id: 'calUpload' }),
     UI.details({ class: 'fold', title: [el('span', { text: 'What still needs a ruler and a scale' })] },
       el('p', { class: 'hint', text: 'Turning the drone by hand shows directions exactly, but not distances: a part 2 cm further out changes the readings less than the hand\'s own sway. So the motors\' spacing, where the sensors sit and the weight stay in Airframe, measured with a ruler and a scale.' })));
-  return CAL.sec;
+  robotWords(CAL.sec); return CAL.sec;
 }
 // The cards the design calls for, in order: new ones made, gone ones taken away, the rest left as they are.
 function calCardsSync() {
@@ -174,9 +174,9 @@ function calRender() {
   if (!CAL.cards.size) $('#calCards').replaceChildren(el('p', { class: 'hint', id: 'calNone', text: 'Nothing in this design offers a calibration.' }));
   else $('#calNone')?.remove();
   const box = $('#calUpload'), on = droneOn(), focused = box.contains(document.activeElement); box.textContent = '';
-  if (on) box.append(el('div', { class: 'design-tools' }, UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'cal-upload', disabled: fcal.on || ccal.on || undefined, text: 'Upload…', title: 'Choose what of the design goes onto the drone (also at the top of Computers)', onclick: upOpen })),
-    el('p', { class: 'hint', text: 'The program stopped, props off.' }));
-  else box.append(el('p', { class: 'hint', text: 'Connect to the drone (top right) to measure it and to put this on it. The simulated drone already flies by it.' }));
+  if (on) box.append(el('div', { class: 'design-tools' }, UI.button({ class: 'btn', type: 'button', 'data-focus-key': 'cal-upload', disabled: fcal.on || ccal.on || undefined, text: 'Upload…', title: robotSays('Choose what of the design goes onto the drone (also at the top of Computers)'), onclick: upOpen })),
+    el('p', { class: 'hint', text: robotFlies() ? 'The program stopped, props off.' : 'The program stopped, wheels off the ground.' }));
+  else box.append(el('p', { class: 'hint', text: robotSays('Connect to the drone (top right) to measure it and to put this on it. The simulated drone already goes by it.') }));
   if (focused) box.querySelector('button')?.focus({ preventScroll: true });
 }
 // From the FC lab (fc-lab-host.js): the section, on its first step

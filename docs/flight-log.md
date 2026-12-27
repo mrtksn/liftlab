@@ -60,7 +60,8 @@ With **Navigation** on, the log's pictures (of all the Pi's cameras; a stream is
 
 - **As it flew:** the 3D drone, airframe, gauges, charts, the Control tab and the camera's picture show the log; Surroundings stitches the floor from the pictures, as it does live.
   The attitude is reckoned as on the live link. The height is the rangefinder's, or the barometer's where that reads
-  nothing. The position is integrated from the flow camera, so it drifts; without good flow it stays where it was.
+  nothing. The position is integrated from the flow camera, so it drifts; without good flow it stays where it was. A robot that
+  drives stands where its own program said it was, and its wheels turn as far as it went.
 - **Fly its inputs:** the simulated drone gets the same switches, sliders, buttons, Run and Stop at the same moments,
   with the design's program as it is now. Knobs the program no longer has are left out, and the card names them.
 

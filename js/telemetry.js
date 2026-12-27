@@ -1,6 +1,6 @@
 'use strict';
 
-// Adapters publish snapshots in UI units (degrees, degrees/s, m/s², metres, volts, and motor commands from 0 to 1).
+// Adapters publish snapshots in UI units (degrees, degrees/s, m/s², metres, volts, and motor commands from 0 to 1, a wheel's from -1).
 // Missing fields mean the source has no reading. Packet layout, rate negotiation and reconnects belong to adapters.
 const TELEMETRY_SIM = { label: 'Simulator', live: false };
 const TELEMETRY = { source: TELEMETRY_SIM, generation: 0, sample: null, listeners: new Set() };

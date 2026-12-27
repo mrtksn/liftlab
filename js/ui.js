@@ -440,8 +440,8 @@ function renderComps1() {
     go.addEventListener('click', () => { if (typeof compFocus === 'function') { bench.want = true; UI_PANELS.select('form'); } });
     L.append(UI.card({ class: 'comp elec-row' }, el('div', { class: 'comp-top' }, go)));
   }
-  const air = cfg.comps.filter(x => !partIsElec(x)), na = actuators().length, nj = joints().length, np = air.length - na - nj;
-  $('#compCount').textContent = `${na} motor${na === 1 ? '' : 's'} · ${nj} joint${nj === 1 ? '' : 's'} · ${np} other · ${elec.length} electronic`;
+  const air = cfg.comps.filter(x => !partIsElec(x)), na = actuators().length, nj = joints().length, nw = wheels().length, s = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  $('#compCount').textContent = [na || !nw ? s(na, 'motor') : '', nw ? s(nw, 'wheel') : '', s(nj, 'joint'), `${air.length - na - nj - nw} other`, `${elec.length} electronic`].filter(t => t && t !== '0 other').join(' · ');
 }
 function edited(c, key) {
   if (c.type === 'mass' && c.battery && key === 'mass') {
@@ -494,7 +494,7 @@ function addComp(type, place = null) {
   else if (type === 'battery') { const k = cfg.comps.filter(x => x.type === 'mass' && x.battery).length; c = mkMass(k ? 'Battery ' + (k + 1) : 'Battery', 0, 0, -0.035, { battery: true, mass: 0.18, size: [0.1, 0.04, 0.03] }); }
   else if (type === 'hang') c = mkHang('Cable ' + n, 0, 0, -0.03);
   else if (type === 'latch') c = mkLatch('Latch ' + n, 0, 0, -0.04);
-  else if (['drive', 'wheel', 'caster'].includes(type)) { const on = (place || {}).on, w = wheelNew(type === 'drive' && on?.type === 'joint' && motorTurns(on) === 'free' ? 'wheel' : type); ({ c, j: root } = w); if (root) cfg.comps.push(root); }   // (on a motor that turns on and on: only the wheel)
+  else if (['drive', 'wheel', 'caster'].includes(type)) { const on = (place || {}).on, w = wheelNew(type === 'drive' && on?.type === 'joint' && (motorTurns(on) === 'free' || wheelSpin(on) >= 0) ? 'wheel' : type); ({ c, j: root } = w); if (root) cfg.comps.push(root); }   // (on a motor that turns on and on: only the wheel)
   else if (type === 'wing') c = mkMass('Wing ' + (cfg.comps.filter(x => isWing(x)).length + 1), 0, 0, 0.06, { shape: 'box', size: [0.1, 0.7, 0.01], mass: 0.06, aero: 'wing', inc: 6 });
   else {
     const T = sensorType(type); if (!T) return null;   // (a sensor type's id: where its type says it goes at first)
@@ -525,7 +525,7 @@ function buildActRows() {
     actRows.set(j.id, { mk, cmd, val, joint: true });
   }
 }
-const fmtSign = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
+const fmtSign = v => (v > -0.05 ? '+' : '−') + Math.abs(v).toFixed(1);   // (never −0.0)
 function updateActs() {
   for (const c of actuators()) {
     const r = actRows.get(c.id), st = act.get(c.id); if (!r || !st) continue;
@@ -548,10 +548,21 @@ function updateActs() {
 let envTimer = null;
 function refreshEnvelope() {
   clearTimeout(envTimer);
-  envTimer = setTimeout(() => { envTimer = null; try { envRes = envelopeCalc(); } catch (e) { envRes = null; } renderEnvelope(); }, 60);
+  envTimer = setTimeout(() => { envTimer = null; try { envRes = robotCheck(); } catch (e) { envRes = null; } renderEnvelope(); renderMass(); }, 60);
+}
+// What the design can do: hover (sim.js envelopeCalc), or, without a propeller, drive (drive.js driveCalc: its drive)
+function robotCheck() { const D = driveCalc(); return D ? { verdict: D.verdict, title: D.title, why: D.why, weak: [], head: null, drive: D } : envelopeCalc(); }
+function renderDrive(D) {
+  const n = (v, d) => +v.toFixed(d), up = Math.round(D.climb * R2D), moves = D.speed > 0 || D.side > 0;
+  setTile('tileAir', D.title, moves ? `${n(D.speed || D.side, 2)} m/s · slopes ${up}°` : D.trouble.split(':')[0], D.verdict, D.why);
+  setText($('#verdictWhy'), D.trouble); $('#verdictWhy').hidden = !D.trouble;
+  syncKv($('#driveKv'), !moves ? [] : [['Speed', `${n(D.speed, 2)} m/s`], ...(D.side ? [['Sideways', `${n(D.side, 2)} m/s`]] : []), ['Turning', D.turn ? `${Math.round(D.turn * R2D)}°/s` : 'it can\'t'],
+    ['Slopes', `up to ${up}°${D.ends ? ', then ' + DRIVE_ENDS[D.ends] : ''}`]]);
 }
 function renderEnvelope() {
   const r = envRes; if (!r) return;
+  if (r.drive) return renderDrive(r.drive);
+  $('#verdictWhy').hidden = false; syncKv($('#driveKv'), []);
   const n = joints().length, flies = actuators().length > 0;
   setTile('tileAir', r.title, r.weak && r.weak.length ? 'weak: ' + r.weak.join(', ') : flies ? 'climb, roll, pitch, yaw' : n ? `moves ${n} joint${n === 1 ? '' : 's'}` : 'no motors yet', r.verdict, `${r.title}: ${r.why}${flies ? ' (the Control tab has the headroom on each axis)' : ''}`);
   setText($('#verdictWhy'), r.title + '. ' + r.why);
@@ -582,8 +593,10 @@ function renderEnvelope() {
 function renderMass() {
   const mp = cfg.comps.filter(c => c.type === 'hang').reduce((s, c) => s + c.mass, 0);
   const tw = actuators().reduce((s, c) => s + flightAvailable(c) * motorEff(c), 0) / ((truth.m + mp) * G);
-  const cm = truth.c.map(x => (x * 1000).toFixed(0)).join(', ');
-  const rows = [['Rigid mass', truth.m.toFixed(3) + ' kg'], ['On cables', mp.toFixed(3) + ' kg'], ['Thrust / weight', tw.toFixed(2)], ['True CoG from hub', `(${cm}) mm`],
+  const cm = truth.c.map(x => (x * 1000).toFixed(0)).join(', '), flying = robotFlies();
+  const D = envRes?.drive, load = D ? D.points.reduce((s, p) => s + p.load, 0) : 0;   // (one that drives: what each wheel carries, and whatever else rests on the ground)
+  const rows = [['Rigid mass', truth.m.toFixed(3) + ' kg'], ...(flying || mp ? [['On cables', mp.toFixed(3) + ' kg']] : []), ...(flying ? [['Thrust / weight', tw.toFixed(2)]] : []),
+    ...(load ? D.points.map(p => [`On ${p.c?.name || 'its frame'}`, `${p.load.toFixed(2)} N · ${Math.round(100 * p.load / load)}%`]) : []), ['True CoG from hub', `(${cm}) mm`],
     ['Inertia Ixx / Iyy / Izz', `${(truth.J[0] * 1000).toFixed(1)} / ${(truth.J[4] * 1000).toFixed(1)} / ${(truth.J[8] * 1000).toFixed(1)} g·m²`]];
   syncKv($('#massKv'), rows);
   if (typeof renderBattSmall === 'function') renderBattSmall();
@@ -596,11 +609,13 @@ function simWaits() {   // [title, why, tone], or null
   if (droneOn()) return typeof droneWaits === 'function' ? droneWaits() : null;
   if (S.crashed) return null;
   if (typeof ARM !== 'undefined' && ARM.note && performance.now() < ARM.note.until) return ARM.note.w;   // (a press refused: drone-press.js)
-  if (!cargo.power) { const why = powerWhy(); return ['No power', why[0].toUpperCase() + why.slice(1) + (why === 'no battery on the drone' ? ': add one (Airframe → Add a part → Battery).' : / off the drone$| is off$/.test(why) ? '. Reset (R) to start again.' : ': connect it in Computers.'), 'bad']; }
+  if (!cargo.power) { const why = powerWhy(); return ['No power', why[0].toUpperCase() + why.slice(1) + (/^no battery/.test(why) ? `: add one (${robotFlies() ? 'Airframe' : 'Frame'} → Add a part → Battery).` : / off the \w+$| is off$/.test(why) ? '. Reset (R) to start again.' : ': connect it in Computers.'), 'bad']; }
   if (!brt.ready) return !brt.err || /^starting/.test(brt.err) ? ['Starting up', 'Loading the flight program', ''] : ['Can\'t start', brt.err, 'bad'];
   const [state, why] = runtimeState() || ['Error', brt.err], at = act => vbHas(act) ? 'on the view or in Control' : 'in Control', its = role => rtLabel(rtPilotKnob(role).k);
   if (state === 'Ready') return ['Waiting for Run', vbHas('arm') && rtPilotKnob('arm') ? `Press ${its('arm')}, or Run in Control` : 'Press Run (Control, on the right) to enable simulated motor outputs', ''];
-  if (state !== 'Running') return [state === 'Error' ? 'Flight program error' : state, why, 'bad'];
+  if (state !== 'Running') return [state === 'Error' ? 'Program error' : state, why, 'bad'];
+  if (linkLost()) return ['No link', `${sentence(rtQuiet(brt.rt?.C.panel))}. ${sup.lost ? 'Health → Repair all brings it back' : 'Switch one on: Ground → Links'}.`, 'bad'];
+  if (robotDrives() && dot(m3v(qmat(S.q), nb), [0, 0, 1]) < 0.3) return ['Fell over', 'Reset (R) sets it on its wheels again', 'bad'];
   if (brt.rt?.escWhy) return ['Waiting for motors', brt.rt.escWhy, 'warn'];
   if (rtPilotKnob('arm')?.k.kind === 'switch' && !rtPilotOn('arm')) return [`Waiting for ${its('arm')}`, `Press ${its('arm')}, ${at('arm')}`, ''];
   if (rtPilotKnob('fly')?.k.kind === 'switch' && !rtPilotOn('fly')) return pressPhase(brt.rt) === 1 ? ['Arming', `The motors start. Then ${its('fly')}`, ''] : ['Ready to take off', `Press ${its('fly')}, ${at('fly')}`, ''];
@@ -627,12 +642,17 @@ function hudFold(on) {
 }
 { let on = false; try { on = localStorage.getItem(HUD_LS) === '1'; } catch (e) {} if (on) $('.hud-tl').classList.add('is-folded'); hudFold(); }
 $('#hudFold').addEventListener('click', e => { hudFold(!$('.hud-tl').classList.contains('is-folded')); if (e.detail) e.currentTarget.blur(); });   // (a click doesn't keep the keyboard: Space still flies)
+// What a robot on the ground does now, [word, how, tone]: its program's own word for it (its panel's state), else as it moves
+function robotMoves() {
+  const own = rtStateNow(rtNow()?.C.panel, fvShow()), v = Math.hypot(S.v[0], S.v[1]), turn = Math.abs(S.w[2]), on = v > 0.01 || turn > 0.05;
+  return [own ? own[0] : on ? 'Moving' : 'Standing', v > 0.01 || !on ? `${v.toFixed(2)} m/s` : `turning ${Math.round(turn * R2D)}°/s`, own?.[1] || 'good'];
+}
 function updateLive() {
   if (typeof fleet !== 'undefined' && fleet.ready && !fleet.selected) {
     setText($('#hudTime'), `t ${fleet.time.toFixed(1)} s · ${running ? 'running' : simPausedWord()} · ${fleet.drones.length} drones`);
     syncSp(); return;
   }
-  renderDesignHud();
+  robotKindSync(); renderDesignHud();
   { const tag = $('.hud-src'), k = follow.on ? 'real' : 'sim'; if (tag.dataset.src !== k) { tag.dataset.src = k; tag.replaceChildren(srcTags([k])); hudFold(); } }   // (whose pose the view shows)
   renderFlightPhysics();
   {   // flight
@@ -640,6 +660,7 @@ function updateLive() {
     if (logReplayOn()) setTile('tileFly', 'Flight log', logState(logReplay.rt.tel || [0, 0, 0])[0].toLowerCase(), '', 'A flight log plays: the bar over the view');
     else if (S.crashed) setTile('tileFly', 'Crashed', S.crashed, 'bad', S.crashed);
     else if (W) setTile('tileFly', W[0], W[1], W[2], W[1]);
+    else if (!robotFlies()) setTile('tileFly', ...robotMoves(), follow.on ? 'What the real robot does' : 'What the simulated robot does');
     else setTile('tileFly', up > 0.03 ? 'Flying' : 'On the ground', up > 0.03 ? `${up.toFixed(2)} m up` : 'the motors may run', 'good', follow.on ? 'What the real drone does' : 'What the simulated drone does');
   }
   if (TELEMETRY.source.live) {
@@ -666,7 +687,7 @@ function updateLive() {
     const w = [];
     if (!S.crashed) {
       if (typeof anyBroken === 'function' && anyBroken()) w.push(['bad', 'a part is broken (Health)']);
-      if (actuators().some(c => (act.get(c.id)?.u || 0) > 0.99)) w.push(['warn', 'a motor at its limit']);
+      if (actuators().some(c => (act.get(c.id)?.u || 0) > 0.99) || wheelMotors().some(j => Math.abs(jointPart(j) || 0) > 0.99)) w.push(['warn', 'a motor at its limit']);
       if (pend.size && [...pend.values()].some(p => p.Tn <= 0.01)) w.push(['warn', 'cable slack']);
       if (S.aero && S.aero.length) {   // the wings' pull
         const F = S.aero.reduce((s, e) => add(s, e.F), [0, 0, 0]), f = nrm(F), wt = truth.m * G;
@@ -679,9 +700,9 @@ function updateLive() {
   const R = qmat(S.q); const { hub } = hubState(R);
   if (!editMode) {
     setText($('#hudTime'), `t ${S.t.toFixed(1)} s · ${running ? 'running' : simPausedWord()}`);
-    setText($('#hudPos'), `hub (${hub.map(x => x.toFixed(2)).join(', ')}) m`);
+    setText($('#hudPos'), `${robotFlies() ? 'hub' : 'at'} (${hub.map(x => x.toFixed(2)).join(', ')}) m`);
     const vh = hubState(R).vh, gs = Math.hypot(vh[0], vh[1]);
-    setText($('#hudCmd'), `speed ${gs.toFixed(1)} m/s · climb ${fmtSign(vh[2])} m/s · heading ${Math.round(Math.atan2(R[3], R[0]) * R2D)}°`);
+    setText($('#hudCmd'), `speed ${robotFlies() ? `${gs.toFixed(1)} m/s · climb ${fmtSign(vh[2])}` : gs.toFixed(2)} m/s · heading ${Math.round(Math.atan2(R[3], R[0]) * R2D)}°`);
   }
   {   // the net torque on the drone about its centre of mass, in body axes (roll: X forward, pitch: Y left, yaw: Z up)
     const t = S.tq, f = x => (x < 0 ? '−' : '+') + Math.abs(x).toFixed(3);
@@ -703,7 +724,7 @@ function renderSense() {
   const chips = []; const chip = (t, c, src) => chips.push({ key: t, src: src || 'calc', text: t, tone: c });
   const has = k => sensorsOf(k).length > 0, fixOk = sensorsOf('fix').some(c => !c.dropout);
   if (!has('imu')) chip('No IMU: attitude is unknown', 'bad');
-  if (!has('mag')) chip('No compass: heading drifts', 'warn');
+  if (!has('mag')) chip('No compass: heading drifts', robotFlies() ? 'warn' : '');
   const fs = est.flowState;
   if (fs === 'tracking') chip('Optical flow tracking', 'good', 'sensor');
   else if (fs === 'tracking, above the rangefinder') chip('Optical flow tracking: above the rangefinder, on the barometer\'s height', 'good', 'sensor');
@@ -714,8 +735,14 @@ function renderSense() {
     const range = onBoard(c) && cargo.power && sample?.latest && S.t - sample.ts <= 2 / c.rate + c.latency / 1000 ? sample.latest.range : 0;
     chip(`${c.name} · ${range > 0 ? range.toFixed(2) + ' m' : range < 0 ? 'out of range' : 'unavailable'}`, range > 0 ? 'good' : 'warn', 'sensor');
   }
-  if (!fixOk && fs !== 'tracking') chip(has('fix') ? 'Position fix lost: position drifts' : 'No position reference: position drifts', 'warn', has('fix') ? 'sensor' : 'calc');
-  if (!has('baro') && !fixOk && !(fs === 'tracking' || fs === 'range only')) chip('No altitude reference', 'warn');
+  if (robotFlies()) {
+    if (!fixOk && fs !== 'tracking') chip(has('fix') ? 'Position fix lost: position drifts' : 'No position reference: position drifts', 'warn', has('fix') ? 'sensor' : 'calc');
+    if (!has('baro') && !fixOk && !(fs === 'tracking' || fs === 'range only')) chip('No altitude reference', 'warn');
+  } else {   // (one that drives finds its way by its wheels)
+    const W = wheelMotors(), n = W.filter(j => motorCounts(j) > 0).length;
+    if (W.length) chip(n === W.length ? 'Encoders on its driven wheels: they measure its way' : n ? `${W.length - n} of its ${W.length} driven wheels has no encoder` : 'No encoders: its way is guessed', n === W.length ? 'good' : 'warn');
+    if (has('fix') && !fixOk) chip('Position fix lost', 'warn', 'sensor');
+  }
   syncChips($('#senseChips'), chips);
 }
 
@@ -794,7 +821,7 @@ function renderFrameShape() {
   if (!frameWing()) {   // its size: a hub, or the plate everything is fixed to
     const sz = (i, label, d) => numField('frame-size-' + 'xyz'[i], { label, u: 'm', step: 0.001, dp: 3, hard: true, hmin: FRAME_SIZE_LIMITS[i][0], hmax: FRAME_SIZE_LIMITS[i][1], ...d }, () => frameDims()[i], v => { cfg.frame.size = frameDims().slice(); cfg.frame.size[i] = v; changed('frame-size'); }).node;
     box.append(el('div', { class: 'subgrid' }, sz(0, 'Size X', { min: 0.02, max: 0.5 }), sz(1, 'Size Y', { min: 0.02, max: 0.5 }), sz(2, 'Size Z', { min: 0.001, max: 0.08 })),
-      frameMassField.node, el('p', { class: 'hint', text: 'X forward, Y left, Z up, centred on the hub. Its inertia, the corners it lands on, its collisions and the rotors\' wash on it follow the size; a thin plate is fine (2 mm).' }));
+      frameMassField.node, el('p', { class: 'hint', text: 'X forward, Y left, Z up, centred on the hub. Its inertia, the corners it rests on, its collisions and the air\'s push on it follow the size; a thin plate is fine (2 mm).' }));
   } else box.append(frameMassField.node);
   box.append(...frameMadeFields(k => changed('frame-' + k), () => keepFocus(renderFrameShape)));
   box.append(partMassFields(cfg.frame, true)); const more = () => { if (box.querySelector(':scope>.more-f')) box.append(el('div', { class: 'dactions' }, moreButton({ tag: 'Frame', name: frameSummary() }, () => [box], 'frameMore'))); };
@@ -930,8 +957,9 @@ function infoize(root) {
     const hints = [...sec.querySelectorAll(':scope > p.hint:not([id])')].filter(p => p.textContent.trim().length > 70);
     if (!hints.length) continue;
     hints.forEach(p => p.classList.add('info-more'));
-    const name = (h.firstChild && h.firstChild.textContent || 'this').trim();
-    const b = UI.button( { class: 'info-btn', type: 'button', 'aria-expanded': 'false', title: 'What this is', 'aria-label': 'About ' + name, text: 'i' });
+    const first = h.firstChild, name = (first && robotOwnText(first) || 'this').trim();
+    const b = UI.button( { class: 'info-btn', type: 'button', 'aria-expanded': 'false', title: 'What this is', 'aria-label': 'About ' + name, 'data-robot-label': 'About ' + (first?.dataset?.robotText || robotReword(name)), text: 'i' });
+    robotWords(b);
     b.addEventListener('click', () => { const o = sec.classList.toggle('show-info'); b.setAttribute('aria-expanded', String(o)); });
     h.insertBefore(b, h.childNodes[1] || null);
   }
@@ -1024,7 +1052,7 @@ function boot() {
   buildMaterials(); applyTheme(); afterLoad();
   initDesigns(bootDesign); syncFlightUi(); buildFlightPhysicsUI();
   UI_PANELS.restore();   // (each panel's tab, as it was)
-  fleetInit();
+  fleetInit(); robotKindSync();   // (its words fit the robot from the first picture)
   mapsInit();worldSoundInit();
   let lastT = performance.now(), envT = 0, uiT = 0, physicsCostPerStep = .1;
   function frame(now) {

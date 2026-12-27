@@ -1,6 +1,8 @@
 /* Global document defaults */
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+/* What only a robot that flies has, or only one that stays on the ground (js/robot-words.js) */
+[data-robot-kind=ground] [data-robot=fly],[data-robot-kind=fly] [data-robot=ground]{display:none!important}
 body{margin:0}
 html,body{height:100%}
 html{-webkit-text-size-adjust:100%}

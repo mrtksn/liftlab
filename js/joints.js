@@ -167,6 +167,8 @@ const jointManual = j => { const f = motorFace(j); return f.zero + f.per * clamp
 function jointCmd(j) { const s = jst.get(j.id); return j.mode === 'manual' ? jointManual(j) : s ? s.cmd : NaN; }
 // The same, as people read it: { v, unit }, v NaN when it is let go
 function jointAsked(j) { const f = motorFace(j); return { v: (jointCmd(j) - f.zero) / f.per, unit: f.unit }; }
+// The same (or v, what its wire carries) as a part of the most it takes that way: -1 to 1, or null when it is let go
+function jointPart(j, wire = jointCmd(j)) { const f = motorFace(j), v = (wire - f.zero) / f.per; return Number.isFinite(v) ? clamp(v / Math.max(1e-9, v < 0 ? -f.lo : f.hi), -1, 1) : null; }
 
 /* ───────── poses ───────── */
 function poseOf(c, ang = angleTrue) { return posePoint(c, c.pos, ang); }
@@ -235,6 +237,7 @@ function mountPlace(c, a, point = null, self = c.selfPoint || null) {
 function attachTo(c, a, point = null, self = c.selfPoint || null) {
   if (a && !canAttach(c, a)) return false;
   const firstMotor = a && a.type === 'joint' && c.type === 'motor' && !motorsUnder(a).length;
+  if (a?.type === 'joint' && c.type === 'wheel' && wheelBody(c).shape === 'tyre' && !cfg.comps.some(x => x !== c && x.parent === a.id)) { const k = wheelSpin(a); if (k >= 0) motorSet(a, 'by', k); }   // (a wheel is all it carries: it is told how fast from now on, not an angle)
   c.parent = a ? a.id : null;
   c.parentPoint = point; c.selfPoint = self;
   const to = mountPlace(c, a, point, self);

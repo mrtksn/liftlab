@@ -42,24 +42,24 @@ const VB_GROUPS = { drone: 'Drone', level: 'How far the keys go', sim: 'Simulati
 // LiftLab's own. What the flight program does isn't here: vbFlightFn, vbKnobFn
 const VB_FN = {};
 Object.assign(VB_FN, {
-  run: { name: 'Run', what: 'Runs the flight program: its outputs go to the motors', group: 'drone', press: () => vbCtl('run') },
+  run: { name: 'Run', what: 'Runs its program: the outputs go to the motors', group: 'drone', press: () => vbCtl('run') },
   stop: { name: 'Stop motors', what: 'Every motor stops now, in flight too', group: 'drone', press: () => hdrStop() },
   speeds: { name: '⚙', word: 'Set how far the keys go', what: 'Sets how far Gentle, Normal and Sport go, for this design', group: 'level', gone: () => vbNoSticks(), press: () => pilotSpeedsOpen() },
   goto: { name: 'Go to', what: 'Click a spot in the 3D view: it flies there, round what is in the way. From the ground it takes off first', group: 'drone', gone: () => goGone(), on: () => go.on, press: () => goSet(!go.on) },
-  navigate: { name: 'Navigation', what: 'Maps the room from the camera as it flies, and keeps the drone off what is in the way. Room Survey on this computer makes the map', group: 'drone', on: () => live.on, press: () => liveSet(!live.on) },
+  navigate: { name: 'Navigation', what: 'Maps the room from the camera as it flies, and keeps the drone off what is in the way. Room Survey on this computer makes the map', group: 'drone', gone: () => live.on || robotFlies() || vbPanel()?.slow !== false ? '' : vbNone('slow part, on a Pi, to find its way by'), on: () => live.on, press: () => liveSet(!live.on) },
   latch: { name: 'Latch', what: 'The chosen latch: drop what it holds, or grab what\'s in reach', group: 'drone', gone: () => latches().length ? '' : 'the design has no latch', press: () => cargoKey() },
   pause: { name: 'Run or pause', icon: () => VB_ICON[running ? 'pause' : 'play'], bare: true, what: 'Runs and pauses the simulation', group: 'sim', any: true, always: true, press: () => simToggle(),
     tip: () => (running ? 'Pause' : 'Run') , more: () => droneOn() ? 'The simulation is paused while connected: the 3D view, the battery tile, the Flight charts and Ground use the drone’s readings.' : '' },
   reset: { name: 'Reset', icon: () => VB_ICON.reset, bare: true, what: 'Starts the selected drone\'s flight again. Held: every drone\'s', group: 'sim', any: true, always: true, down: () => resetDown(), up: (src, fire) => resetUp(fire, false),
-    word: 'Reset', label: () => fleet.selected ? 'Reset selected drone' : 'Reset all drones', tip: () => fleet.selected ? 'Reset the selected drone. Hold to reset all drones' : 'Reset all drones' },
+    word: 'Reset', label: () => fleet.selected ? robotSays('Reset selected drone') : 'Reset all drones', tip: () => fleet.selected ? robotSays('Reset the selected drone. Hold to reset all drones') : 'Reset all drones' },
   poke: { name: 'Poke', what: 'Hold to charge, release to poke. Longer hold, harder poke', group: 'sim', down: src => pokeStart(src), up: (src, fire) => pokeEnd(src, fire), text: () => poke.src ? `Poke ${Math.round(pokeCharge() * 100)}%` : null, tip: () => poke.last },
   record: { name: 'Record', icon: () => VB_ICON.rec, named: 'Stop', what: 'Starts every flight again and records your inputs, to replay them later over the same map', group: 'sim', on: () => rec.on, press: () => rec.on ? recordStop() : recordStart(),
     text: () => rec.on ? 'Stop ' + fmtT(fleet.steps * PDT) : null, tip: () => rec.on ? 'Stop recording and keep it' : '' },
-  replay: { name: 'Replay', icon: () => VB_ICON.play, what: 'Plays a recording over the same map', group: 'sim', press: () => { if (replay.rec) replayStart(); }, off: () => rec.on || !replay.rec, tip: () => replay.rec ? `Replay ${replay.rec.name} over the same map (its seeds and environment too)` : 'Record a flight first' },
+  replay: { name: 'Replay', icon: () => VB_ICON.play, what: 'Plays a recording over the same map', group: 'sim', press: () => { if (replay.rec) replayStart(); }, off: () => rec.on || !replay.rec, tip: () => replay.rec ? `Replay ${replay.rec.name} over the same map (its seeds and environment too)` : 'Nothing recorded yet' },
   edit: { name: 'Edit', what: 'Select parts and move or rotate them in the view', group: 'view', always: true, on: () => editMode, press: () => setEditMode(!editMode) },
-  follow: { name: 'Follow', what: 'Keep the camera on the drone as it flies. Off: it looks at the target', group: 'view', always: true, on: () => view.follow, press: () => { view.follow = !view.follow; } },
+  follow: { name: 'Follow', what: 'Keep the camera on the drone as it flies. Off: it looks at the target', tip: () => robotFlies() ? '' : 'Keep the camera on the robot as it moves. Off: it looks at where it started', group: 'view', always: true, on: () => view.follow, press: () => { view.follow = !view.follow; } },
   chase: { name: 'Chase', what: 'Keep the camera behind the drone', group: 'view', always: true, on: () => view.chase, press: () => { view.chase = !view.chase; } },
-  sound: { name: 'Sound', icon: on => VB_ICON[on ? 'sound' : 'mute'], bare: true, what: 'The sound of the drones and the map', group: 'view', any: true, always: true, on: () => snd.on, press: () => setSound(!snd.on), tip: () => snd.on ? 'Sound is on: click to mute' : 'Sound is off: turn it on to hear the drones and the map' },
+  sound: { name: 'Sound', icon: on => VB_ICON[on ? 'sound' : 'mute'], bare: true, what: 'The sound of the drones and the map', group: 'view', any: true, always: true, on: () => snd.on, press: () => setSound(!snd.on), tip: () => snd.on ? 'Sound is on: click to mute' : robotSays('Sound is off: turn it on to hear the drones and the map') },
   float: { name: 'Float the 3D view', icon: () => VB_ICON.float, bare: true, what: 'Float the 3D view: a small window over the panels, which take the whole width', group: 'view', any: true, always: true, on: () => UI_PANELS.floating, press: () => UI_PANELS.float(),
     label: () => UI_PANELS.floating ? 'Dock the 3D view' : 'Float the 3D view' },
   center: { name: 'Center view', what: 'The drone back in the middle of the view', group: 'view', any: true, always: true, press: () => centerCamera() },
@@ -91,20 +91,22 @@ function vbFn(act) {
 // which of them are the sticks and which is its Arm. Before it runs, as the design has it.
 function vbPanel() {
   const R = rtNow(); if (R?.C?.panel) return R.C.panel;
-  const src = softwareOf()?.project?.panel ?? null;
-  if (vb.src !== src) { vb.src = src; vb.parsed = null; if (src) try { vb.parsed = rtPanel(src); } catch (e) {} }
+  const pr = softwareOf()?.project, src = pr?.panel ?? null, C = pr?.constants;
+  if (vb.src !== src || vb.srcC !== C) { vb.src = src; vb.srcC = C; vb.parsed = null; if (src) try { vb.parsed = rtPanelOf(pr); } catch (e) {} }
   return vb.parsed;
 }
-const vbKnobs = () => (vbPanel()?.knobs || []).filter(k => k.kind !== 'pi');
+const vbKnobs = () => (vbPanel()?.knobs || []).filter(k => k.kind !== 'pi' && !k.off);
 const vbCap = s => s.charAt(0).toUpperCase() + s.slice(1);
-const vbNone = what => vbPanel() ? `the program has no ${what}` : 'the drone has no flight program';
+const vbNone = what => vbPanel() ? `the program has no ${what}` : robotSays('the drone has no flight program');
 const vbNoSticks = () => vbKnobs().some(k => k.stick) ? '' : vbNone('sticks');
 const vbNow = k => +(rtNow()?.knobs?.[k.name] ?? k.value);
 // Its sticks, and the controls it marks as its Arm, Take off...: the configuration's "flight" (docs/view-buttons.md) says
 // what LiftLab adds to them, by their part and not by their name, so a button fits every program
+// (its key works another stick with this program, stickAct: the button of that one shows it)
 function vbFlightFn(act, D) {
+  const P = vbPanel(), to = D.stick && P ? stickAct(act, P) : null, also = !!to && to !== act, moves = D.stick && P ? Object.keys(VB_DEF.flight).filter(a => stickAct(a, P) === act) : [act]; if (also) D = VB_DEF.flight[to];
   const knobs = vbKnobs().filter(k => D.stick ? D.stick.includes(k.stick) : k.pilot === D.pilot), k = knobs[0], name = !D.stick && k ? rtLabel(k) : D.name || vbCap(act);
-  if (D.stick) return { name: D.title || name, word: name, axis: D.axis, what: `${D.about || name} while held`, group: 'program', stick: true, knobs, gone: () => k ? '' : vbNone('such stick'), on: () => isHeld(act), down: src => press(act, src), up: src => release(act, src) };
+  if (D.stick) return { name: D.title || name, word: name, axis: D.axis, what: `${D.about || name} while held`, group: 'program', stick: true, knobs, also, gone: () => also ? `${name} has a button of its own` : k ? '' : vbNone('such stick'), on: () => moves.some(isHeld), down: src => press(act, src), up: src => release(act, src) };
   return { name, named: D.on, what: D.about || `The program's ${name}`, group: k ? 'program' : 'drone', confirm: D.confirm, knobs, gone: () => k || (D.else === 'flyTo' && !droneOn() && flyToFits(brt.rt)) ? '' : vbNone(name),
     ...(k?.kind === 'switch' || D.on ? { on: () => rtPilotOn(D.pilot) } : {}), press: () => Object.hasOwn(USER_ACTIONS, act) ? userAction(act) : vbProg(act) };
 }
@@ -123,7 +125,7 @@ function vbActions() {
   const of = k => { const own = Object.keys(VB_DEF.flight).filter(a => { const D = VB_DEF.flight[a]; return D.stick ? D.stick.includes(k.stick) : k.pilot && D.pilot === k.pilot; }); return own.length ? own : ['knob:' + k.name]; };
   if (P) for (const G of rtTagged(P, {}).sort((a, b) => (rank[a.tab] ?? 0) - (rank[b.tab] ?? 0))) add(G.name ? `Program · ${G.name}` : 'Program', G.knobs.filter(k => k.kind !== 'pi' && !k.test).flatMap(of));
   const mine = [...Object.keys(VB_FN), ...Object.keys(VB_DEF.flight).filter(a => !vbFn(a).gone?.()), ...Object.keys(PILOT_LEVELS).map(k => 'level:' + k), ...['0.25', '0.5', '1'].map(v => 'speed:' + v), ...Object.keys(VB_VIEWS).map(k => 'view:' + k), ...LAYERS.map(L => 'layer:' + L.key)];
-  for (const g in VB_GROUPS) add(VB_GROUPS[g], mine.filter(a => vbFn(a)?.group === g));
+  for (const g in VB_GROUPS) add(robotSays(VB_GROUPS[g]), mine.filter(a => vbFn(a)?.group === g));
   return out;
 }
 // Where a control is read: the program's functions that tick and pi get to, each with its first line. [{ file, line }]
@@ -329,7 +331,7 @@ function vbSync() {
     setText(tx, asking ? `${name || word}? Again` : live && x.name === undefined && F.text?.() || (on && x.on || (on && F.named && x.name === undefined ? F.named : name))); tx.hidden = !tx.textContent;
     setText(kb, key); kb.hidden = !key || !!asking;
     n.disabled = live && !vb.edit && !!F.off?.();
-    const tip = `${live && F.tip?.() || F.what}${keyOf(x.act) ? ` (${keyOf(x.act)})` : ''}`, more = live && F.more?.();
+    const tip = `${live && F.tip?.() || robotSays(F.what)}${keyOf(x.act) ? ` (${keyOf(x.act)})` : ''}`, more = live && F.more?.();
     const title = vb.edit ? (gone ? `${word}: ${gone}` : word) : tip + (more ? '\n' + more : ''); if (n.title !== title) n.title = title;
     if (F.stick || label !== tx.textContent) n.setAttribute('aria-label', F.stick && keyOf(x.act) ? `${label} (${keyOf(x.act)})` : label); else n.removeAttribute('aria-label');
     const k = !F.stick && F.knobs?.[0], ack = live && k && pressState(k.name); if (ack) n.dataset.ack = ack.s; else delete n.dataset.ack;

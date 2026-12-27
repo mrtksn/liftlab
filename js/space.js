@@ -192,6 +192,6 @@ if (typeof TELEMETRY !== 'undefined') TELEMETRY.listeners.add(s => {
   if (spaceLive()) liveWord(s);
   if (TELEMETRY.source === TELEMETRY_SIM || spaceLive()) spaceSimPicture(s);
   if (TELEMETRY.source.log || s.time - P.sendT < SPACE.every) return;   // (a log replayed: nobody to tell)
-  P.sendT = s.time; for (const l of spaceBack(P, s.time, pi)) spaceSay(l);
+  P.sendT = s.time; if (C?.panel.slow !== false) for (const l of spaceBack(P, s.time, pi)) spaceSay(l);   // (a program without a part on the Pi has nobody to keep it)
 });
 if (typeof module !== 'undefined') module.exports = { spacePose, spaceAt, SPACE, spaceNew, spaceStep, spaceBack, spaceCut, spacePi, heightNow };

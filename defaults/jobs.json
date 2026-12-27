@@ -5,6 +5,7 @@
    "label": "Stay level, drive the motors",
    "short": "Stay level",
    "about": "The flight program's fast part. It reads the sensors, keeps the drone level, and stops the motors when something is wrong.",
+   "driving": { "label": "Drive the motors", "short": "Drive", "about": "Its program's fast part. It reads the sensors, drives the motors, and stops them when something is wrong." },
    "icon": "<circle cx=\"10\" cy=\"10\" r=\"7.4\"/><path d=\"M2.6 10h4.2l1.4 2h3.6l1.4-2h4.2\"/>",
    "react": 0.001,
    "hz": 1000,
@@ -17,6 +18,7 @@
    "label": "Hold its place, take off, land",
    "short": "Hold place",
    "about": "The flight program's slow part: where to be and how to get there. The drone's end of the link goes with it.",
+   "driving": { "label": "Keep its place, go where it is sent", "about": "Its program's slow part: where to be and how to get there. The robot's end of the link goes with it." },
    "icon": "<circle cx=\"10\" cy=\"10\" r=\"3.2\"/><path d=\"M10 2.4v4.4M10 13.2v4.4M2.4 10h4.4M13.2 10h4.4\"/>",
    "react": 0.05,
    "hz": 100,
@@ -25,15 +27,16 @@
    "part": "pi",
    "runs": {
     "board": { "program": "The Pi's software" },
-    "ground": { "program": "LiftLab", "simulated": "The simulator flies it over the link, with the link's delay. A real drone can't yet: its flight controller has no radio of its own." }
+    "ground": { "program": "LiftLab", "simulated": "The simulator runs it over the link, with the link's delay. A real one can't yet: its flight controller has no radio of its own." }
    }
   },
   {
    "id": "avoid",
    "with": "nav",
+   "part": "pi",
    "label": "Keep off things, find the way",
    "short": "Find the way",
-   "about": "It stops before walls and flies round them to a goal, by the light map of the 7 m around it.",
+   "about": "It stops before walls and goes round them to a goal, by the light map of the 7 m around it.",
    "icon": "<path d=\"M4 17.2V7.4a4 4 0 0 1 4-4h8.4M13.6 .9l2.9 2.5-2.9 2.5\"/><path d=\"M9.4 9.4h6.8v6.8H9.4z\"/>",
    "react": 0.5
   },
@@ -42,7 +45,7 @@
    "with": "nav",
    "label": "Watch the floor",
    "short": "Watch the floor",
-   "about": "The camera that looks down tells how fast the floor goes by, and how high the drone is.",
+   "about": "The camera that looks down tells how fast the floor goes by, and how high it is.",
    "icon": "<path d=\"M6 2.8h8v4.4H6zM8 7.2 3.4 16.8M12 7.2l4.6 9.6M2.4 16.8h15.2\"/>",
    "react": 0.05,
    "sensor": "flow"
@@ -50,7 +53,7 @@
   {
    "id": "log",
    "with": "nav",
-   "label": "Record the flight",
+   "label": "Record what it does",
    "short": "Record",
    "about": "The flight log, to replay it or to find out what went wrong.",
    "icon": "<path d=\"M3 5h14M3 10h14M3 15h6.6\"/><circle cx=\"14.6\" cy=\"15\" r=\"1.9\" fill=\"currentColor\"/>"
@@ -59,21 +62,21 @@
    "id": "map",
    "label": "Make the map from the pictures",
    "short": "Make the map",
-   "about": "It finds the drone's place by its cameras' pictures, and builds the surfaces around it as it flies.",
+   "about": "It finds its place by its cameras' pictures, and builds the surfaces around it as it goes.",
    "icon": "<path d=\"M2.8 5.2 7.5 3l5 2.2L17.2 3v11.8L12.5 17l-5-2.2L2.8 17z\"/><path d=\"M7.5 3v11.8M12.5 5.2V17\"/>",
    "react": 1,
    "needs": "depth",
    "first": "ground",
    "runs": {
     "ground": { "program": "Room Survey", "start": "room-survey" },
-    "board": { "program": "Room Survey", "simulated": "Not tried on a drone yet. Until then Room Survey on this computer makes the map in its place." }
+    "board": { "program": "Room Survey", "simulated": "Not tried on a real one yet. Until then Room Survey on this computer makes the map in its place." }
    }
   },
   {
    "id": "place",
    "label": "Find its place on a floor map",
    "short": "Floor map",
-   "about": "It knows a mapped floor again by its marks. The place it finds is shown only: nothing flies by it.",
+   "about": "It knows a mapped floor again by its marks. The place it finds is shown only: the program does not use it.",
    "icon": "<path d=\"M3 3h14v14H3zM3 10h14M10 3v14\"/><circle cx=\"13.5\" cy=\"13.5\" r=\"1.7\" fill=\"currentColor\"/>",
    "react": 1,
    "needs": "linux",
@@ -85,9 +88,9 @@
   },
   {
    "id": "show",
-   "label": "Show it, fly it by hand",
+   "label": "Show it, steer it by hand",
    "short": "Show and steer",
-   "about": "LiftLab on your computer: what the drone does, your controls, your goals for it, its settings.",
+   "about": "LiftLab on your computer: what it does, your controls, your goals for it, its settings.",
    "icon": "<path d=\"M2.6 3.6h14.8v10H2.6zM7 17h6M10 13.6V17\"/>",
    "needs": "page",
    "first": "ground",
@@ -215,7 +218,7 @@
  "quiet": {
   "hovers": "It hovers where it is until the ground is back.",
   "lands": "The flight controller keeps it level and lands it by itself.",
-  "stops": "Its motors stop within half a second: this flight program doesn't fly on without the ground.",
-  "none": "Nothing flies it: no computer keeps it level."
+  "stops": "Its motors stop within half a second: its program doesn't go on without the ground.",
+  "none": "Nothing moves it: no computer runs its program."
  }
 }

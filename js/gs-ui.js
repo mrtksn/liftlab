@@ -40,9 +40,9 @@ function buildGs() {
   const pane = $('#paneGs');
   // The real-drone action keeps its bound handlers and focus across rebuilds.
   for (const child of [...pane.children]) if (child.id !== 'liveConnectSec') child.remove();
-  const W = GS_UI.w = { mode: GSW.badge(), horizon: GSW.horizon(), tape: GSW.tape(),
+  const W = GS_UI.w = { mode: GSW.badge(), horizon: GSW.horizon(), tape: GSW.tape(), goes: GSW.facts([['does', 'Now'], ['speed', 'Speed'], ['heading', 'Heading'], ['start', 'From start'], ['above', 'Above start']]),
     hold: GSW.badge(), spot: GSW.spot(), facts: GSW.facts([['floor', 'Above floor'], ['start', 'Above start'], ['baro', 'Barometer'], ['off', 'Off by'], ['speed', 'Speed'], ['quality', 'Camera'], ['match', 'Floor match']]), side: GSW.side() };
-  GS_UI.keys = [GSW.key(), GSW.key()];
+  GS_UI.keys = [GSW.key(), GSW.key()]; W.tape.el.dataset.robot = 'fly'; W.goes.el.dataset.robot = 'ground';   // (a height to fly at, or how it drives)
   const pins = gsPins.get(), pinned = el('div', { class: 'gs-pinned', id: 'gsPinned' }), instruments = el('div', { class: 'gs-instruments' });
   const place = (section, title) => {   // its heading with its pin, then where it goes: the top strip or the list
     section.dataset.pin = title;
@@ -50,15 +50,15 @@ function buildGs() {
     (pins.has(title) ? pinned : instruments).append(section);
   };
   place(fvAirframeNode(), 'Airframe');
-  place(el('section', { class: 'gs-instrument' }, el('h3', { text: 'Flight' }), el('div', { class: 'gs-moderow' }, W.mode.el, GS_UI.keys[0]), el('div', { class: 'w-flight' }, W.horizon.el, W.tape.el)), 'Flight');
+  place(el('section', { class: 'gs-instrument' }, el('h3', {}, el('span', { text: 'Flight', 'data-robot-text': 'Motion' })), el('div', { class: 'gs-moderow' }, W.mode.el, GS_UI.keys[0]), el('div', { class: 'w-flight' }, W.horizon.el, W.tape.el, W.goes.el)), 'Flight');
   place(GS_UI.place = el('section', { class: 'gs-instrument', id: 'gsSurroundings' }, el('h3', { text: 'Surroundings' }), el('div', { class: 'gs-moderow' }, W.hold.el, GS_UI.keys[1]), el('div', { class: 'w-flight' }, W.spot.el, W.facts.el), W.side.el), 'Surroundings');
   place(onboardCard(), 'Camera');
   pinned.hidden = !pinned.childElementCount; pane.prepend(pinned);
   pane.append(
     UI.section({ class: 'sec gs-sec', id: 'gsTelemetrySec' }, el('h2', { text: 'Telemetry' }), el('p', { class: 'hint', id: 'gsTelemetrySource' }), instruments),
-    UI.section({ class: 'sec gs-sec', id: 'gsLinksSec' }, el('h2', { text: 'Links' }), el('p', { class: 'hint', text: 'The drone uses the first one that works. The rest stand by.' }),
+    UI.section({ class: 'sec gs-sec', id: 'gsLinksSec' }, el('h2', { text: 'Links' }), el('p', { class: 'hint', text: 'The drone uses the first one that works. The rest stand by.', 'data-robot-text': 'It uses the first one that works. The rest stand by.' }),
       el('div', { class: 'gs-links', id: 'gsLinks', role: 'list' }), el('div', { id: 'gsLinkShared' })));
-  GS_UI.links = ''; GS_UI.built = true; cardPinsDecorate();   // (one over the 3D view is there at once)
+  GS_UI.links = ''; GS_UI.built = true; robotWords(pane); cardPinsDecorate();   // (one over the 3D view is there at once)
 }
 
 /* ── the links ── */
@@ -78,7 +78,7 @@ function linkRow(l, i, n) {
   };
   const nums = (T.fields || []).filter(f => !f.choices).map(f => hardwareTypeField(K.label, `${id}-${f.path[0]}`, f, radioSetting(l, f.path[0], T), v => set(f.path[0], v)));
   const more = UI.details({ class: 'gs-link-more', title: 'Settings', open: linkOpen.has(l.kind) },
-    el('div', { class: 'gs-row' }, pick('hz', 'Telemetry', LINK_HZ), tick('logs', 'Program logs'), tick('files', 'Programs and flight logs'), 'pictures' in l ? tick('pictures', 'Camera pictures') : null),
+    el('div', { class: 'gs-row' }, pick('hz', 'Telemetry', LINK_HZ), tick('logs', 'Program logs'), tick('files', 'Programs and logs'), 'pictures' in l ? tick('pictures', 'Camera pictures') : null),
     K.settings.length || nums.length ? el('div', { class: 'gs-row' }, ...K.settings.map(s => pick(s.key, s.label, s.options)), ...nums) : null,
     K.ends ? el('div', { class: 'gs-row' }, port('port', `${K.ends[0]}, on the drone's Pi`), 'ce' in l ? pick('ce', 'CE pin', boardGpio((boardOf('nav') || {}).kind).map(p => [p, 'GPIO ' + p])) : null, port('ground', `${K.ends[1]}, on this computer`)) : null,
     'broker' in l ? el('div', { class: 'gs-row' }, port('broker', 'Broker', linkBrokerOk, 95)) : null,
@@ -93,14 +93,14 @@ function linkSharedRow() {
   const inp = UI.input({ type: 'text', id: 'gsLinkPhrase', value: linkPhrase(), maxlength: '31', spellcheck: 'false', autocomplete: 'off' });
   const take = () => { const p = linkPhraseOk(inp.value); if (!p) { inp.setAttribute('aria-invalid', 'true'); return; } inp.removeAttribute('aria-invalid'); inp.value = p; if (p !== linkPhrase()) { instSave('linkPhrase', p); dlLinksChanged(); } };
   inp.addEventListener('change', take); inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); take(); } });
-  return [UI.field({ label: 'Link phrase', class: 'gs-sel gs-port', hint: 'Both ends sign with it, so another page can\'t fly the drone. Kept in this browser.' }, inp),
+  return [UI.field({ label: 'Link phrase', class: 'gs-sel gs-port', hint: 'Both ends sign with it, so another page can\'t take the drone. Kept in this browser.' }, inp),
     el('p', { class: 'hint', text: 'After a change here, Upload (Computers) puts the links on the drone\'s Pi too.' })];
 }
 function renderLinks() {
   const list = linksAll(), key = JSON.stringify([list, linkPhrase(), typesRev]);
   if (key !== GS_UI.links) {
     GS_UI.links = key;
-    keepFocus(() => { $('#gsLinks').replaceChildren(...list.map((l, i) => linkRow(l, i, list.length))); $('#gsLinkShared').replaceChildren(...(linksTunnel() ? linkSharedRow() : [])); });
+    keepFocus(() => { $('#gsLinks').replaceChildren(...list.map((l, i) => linkRow(l, i, list.length))); $('#gsLinkShared').replaceChildren(...(linksTunnel() ? linkSharedRow() : [])); robotWords($('#gsLinksSec')); });
   }
   for (const s of document.querySelectorAll('#gsLinks [data-state]')) {
     const [text, tone] = dlLinkState(s.dataset.state); setText(s, text); s.dataset.tone = tone;
@@ -128,6 +128,10 @@ function renderGs(force) {
     const g = sample.goals, at = g && seen('goals');
     W.horizon.goal(g?.lean ? { roll: g.lean.roll * D2R, pitch: g.lean.pitch * D2R } : null, at);
     W.tape.goal(g?.climb ?? null, at);
+    if (!robotFlies()) {
+      const now = rtStateNow(panel, sample.show), m = g?.map, v = g?.speed, a = sample.attitude?.yaw, far = x => Math.abs(x) < 1 ? `${Math.round(x * 100)} cm` : `${x.toFixed(2)} m`;
+      W.goes.set({ does: now?.[0], speed: v && `${Math.hypot(v.forward, v.left).toFixed(2)} m/s`, heading: Number.isFinite(a) ? `${Math.round(-a) || 0}°` : undefined, start: m && far(Math.hypot(m.x, m.y)), above: m && far(m.above) }, at ?? seen('attitude'));
+    }
     const m = g?.map, P = m && SPACE_NOW.P, met = x => Number.isFinite(x) ? `${x.toFixed(2)} m` : undefined;
     W.side.el.hidden = !m;
     if (m) W.side.set(P, g, gsLimits(), at);

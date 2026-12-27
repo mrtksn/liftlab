@@ -180,7 +180,7 @@ function dlConnect(url) {
 function dlDisconnect() {
   if (!DL.ws) return;
   const f = DL.rt && DL.rt.tel, live = f && !((f[DL_T.FLAGS] | 0) & 1);
-  if (live && !confirm('The drone\'s program is running (its outputs go to the motors).\nDisconnecting stops its controls: ' + rtQuiet(DL.rt.C.panel) + '.\n\nDisconnect?')) return;
+  if (live && !confirm(`The ${robotWord()}'s program is running (its outputs go to the motors).\nDisconnecting stops its controls: ` + rtQuiet(DL.rt.C.panel) + '.\n\nDisconnect?')) return;
   DL.ws.close();
 }
 const dlRaw = b => { if (!droneOn()) return false; DL.ws.send(b); return true; };
@@ -339,17 +339,16 @@ function dlPowerReport(text) {
 }
 
 /* ── the charts and the airframe from its telemetry (flight-views.js) ── */
-// Each motor's command 0–1 from its output as sent (µs through its ESC's range; a brushed motor's duty), in
-// actuators() order
+// Each motor's command 0–1 from its output as sent (µs through its ESC's range; a brushed motor's duty), a wheel's -1 to 1,
+// in robotMotors() order
 function dlMotorU(f) {
-  const acts = actuators();
   const coreB = computers().boards.find(b => b.tasks.includes('core')); if (!coreB) return [];
   const nOut = f[DL_T.NOUT] | 0, base = DL_T.S + DL_SN, by = new Map();
   runtimeChannels(coreB).forEach((ch, i) => {
-    if (i >= nOut || !ch.c) return; const v = f[base + i]; if (!Number.isFinite(v)) return;   // (left out: telemetry-keep.js)
-    by.set(ch.c.id, ch.kind === 'esc' ? clamp((v - ch.min) / (ch.max - ch.min), 0, 1) : clamp(v, 0, 1));
+    if (i >= nOut) return; const v = f[base + i]; if (!Number.isFinite(v)) return;   // (left out: telemetry-keep.js)
+    if (ch.c) by.set(ch.c.id, ch.kind === 'esc' ? clamp((v - ch.min) / (ch.max - ch.min), 0, 1) : clamp(v, 0, 1)); else by.set(ch.j.id, jointPart(ch.j, v));
   });
-  return acts.map(c => by.get(c.id));
+  return robotMotors().map(c => by.get(c.id));
 }
 // The drone's attitude as LiftLab reckons it from its IMU, for the gauges: the design's mounting turns the chip's axes
 // to the drone's (X forward, Y left, Z up), the gyro carries the up direction and the heading, the accelerometer pulls
@@ -410,7 +409,8 @@ function dlSample(f) {
   const pi = R.piSense && dlNow() - R.piSense.at < 0.5 ? R.piSense : {};   // (the Pi's rangefinder, else the ESP32's own)
   telemetryPublish(DL_TELEMETRY, {
     time: f[DL_T.TIME], ms: R.relayMs,   // (ms: the Pi's clock, as its pictures are stamped)
-    attitude: dlAttitude(R, f, s, show, motors.every(u => !(u > 0))),
+    attitude: dlAttitude(R, f, s, show, motors.every(u => !u)),   // (a wheel's is -1 to 1)
+
     gyro: Array.from(s.subarray(1, 4), x => x * R2), accel: Array.from(s.subarray(4, 7)),
     mag: s[8] ? Array.from(s.subarray(9, 12)) : undefined,
     motors,
@@ -539,11 +539,12 @@ function dlFromIde(b) {
 }
 
 /* ── Connect to drone (the top bar's button), and what the link is doing (the Ground tab) ── */
-// If the link is lost: what the program the drone flies (or the design's) says it does then (its panel's pi.cover)
+// If the link is lost: what the program the drone flies (or the design's) says it does then (its panel's pi.cover, or cover without a Pi's part)
 function dlQuietSays() {
-  const pr = DL.prog?.snap || softwareOf()?.project; let c = null, low = false; try { c = pr && rtPanel(pr.panel).pi.cover; low = JSON.parse(pr.constants || '{}').awayVolts > 0; } catch (e) {}
+  const pr = DL.prog?.snap || softwareOf()?.project; let P = null, low = false; try { P = pr && rtPanelOf(pr); low = JSON.parse(pr.constants || '{}').awayVolts > 0; } catch (e) {}
+  const c = P?.pi?.cover; if (P?.slow === false && P.cover) return `If the link drops: ${rtQuiet(P)}.`;
   return c ? `If the link drops in flight, the drone flies on by itself${c.seconds ? ` for up to ${c.seconds} s` : ` until you reconnect${low ? ' or its battery is low' : ''}`}. On the ground, the motors stop after half a second.`
-    : 'If the link drops, the motors stop after half a second, in flight too.';
+    : `If the link drops, the motors stop after half a second${robotFlies() ? ', in flight too' : ''}.`;
 }
 let dlDlg = null;
 function dlOpen() {
@@ -571,10 +572,10 @@ function dlOpen() {
         el('pre', { class: 'live-cmd' }, cmd)),
       el('ul', { class: 'live-list' },
         el('li', { text: 'The Pi and the ESP32 need LiftLab\'s software on them (Computers → Install).' }),
-        el('li', { text: 'Props off the first time. Esc stops the motors, from anywhere on the page.' }),
+        el('li', { text: 'Props off the first time. Esc stops the motors, from anywhere on the page.', 'data-robot-text': 'Wheels off the ground the first time. Esc stops the motors, from anywhere on the page.' }),
         quiet),
       msg, el('div', { class: 'ask-btns' }, cancel, go));
-    document.body.append(dlDlg); showCmd();
+    document.body.append(dlDlg); robotWords(dlDlg); showCmd();
   }
   setText(dlOpen.quiet, dlQuietSays()); dlDlg.showModal();
 }
@@ -587,8 +588,8 @@ function dlRenderBtn() {
   const b = $('#liveBtn'); if (!b) return;
   if(typeof labSourceChanged==='function')labSourceChanged();
   const on = !!DL.ws; b.classList.toggle('on', droneOn()); b.setAttribute('aria-pressed', String(on));
-  setText(b.querySelector('.live-lbl'), droneOn() ? 'Disconnect' : on ? 'Connecting…' : 'Connect to drone');
-  b.title = on ? 'Disconnect from the drone. ' + dlQuietSays() : 'Connect to the real drone, through the bridge on this computer';
+  setText(b.querySelector('.live-lbl'), droneOn() ? 'Disconnect' : on ? 'Connecting…' : robotSays('Connect to drone'));
+  b.title = on ? robotSays('Disconnect from the drone. ') + dlQuietSays() : robotSays('Connect to the real drone, through the bridge on this computer');
 }
 let dlLastMessage = '';
 function dlRender() {
@@ -617,5 +618,5 @@ function dlRender() {
   const say = $('#dlSay'); setText(say, DL.say); say.dataset.tone = DL.sayBad ? 'bad' : '';
 }
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && droneOn()) dlStop(); }, true);
-const dlStart = () => { $('#liveBtn')?.addEventListener('click', dlOpen); dlRender(); };
+const dlStart = () => { $('#liveBtn')?.addEventListener('click', dlOpen); document.addEventListener('robotkind', dlRenderBtn); dlRender(); };
 if (document.readyState !== 'loading') setTimeout(dlStart); else document.addEventListener('DOMContentLoaded', dlStart);

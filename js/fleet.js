@@ -140,7 +140,7 @@ function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
     cfg.software = designProgram(); designLoaded(null,''); designs.preset = key;
   }
   afterLoad(); undo.stack = [designSnap()]; undo.i = 0;
-  captureDroneState(d.state); captureDroneGraphics(d.graphics); fleetRefresh();
+  captureDroneState(d.state); captureDroneGraphics(d.graphics); fleetRefresh(); if (!fleet.restoring) camMeet();
   if (!saved && PRESETS[key].blank && !fleet.restoring) setEditMode(true);
   fleetSave(); return d;
 }
@@ -233,7 +233,7 @@ function fleetInit() {
     } catch(e) { fleetNotice('Could not restore everything: '+e.message); }
     finally { fleet.restoring=false; }
   }
-  fleetRenderSelector(); fleetSave();
+  fleetRenderSelector(); fleetSave(); if (fleet.selected) camMeet(false);
 }
 $('#droneSelect').addEventListener('change',e=>fleetSelect(e.target.value));
 window.addEventListener('pagehide',fleetSave);

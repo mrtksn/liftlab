@@ -85,7 +85,7 @@ const server = serve();
       W.sources = [{ id: 's1', kind: 'usb', name: 'The computer\'s USB', maxA: 0.5 }, { id: 's2', kind: 'bench', name: 'Motor supply', volts: 5, maxA: 2 }]; W.power = { ['board:' + b.id]: 's1', ['motor:' + j.id]: 's2' }; battCfg().avionicsW = 0; structural();
       applyDesign(JSON.parse(designSnap())); afterLoad(); running = false; for (let i = 0; i < 200 && !brt.ready; i++) await new Promise(r => setTimeout(r, 20));
       const fly = s => { for (const end = fleet.time + s; fleet.time < end;) fleetStep(100); }, id = joints()[0].id, sensors = cfg.comps.filter(c => c.type === 'sensor').length;
-      fly(0.4); runtimeCtl('run'); fly(0.2); brt.rt.knobs.motor = 60; fly(1.5); await new Promise(r => setTimeout(r, 500)); const rpm = (jst.get(id).rate || 0) * 30 / Math.PI, tile = $('#tileBatt').innerText;
+      fly(0.4); runtimeCtl('run'); fly(0.2); brt.rt.knobs.motor = 60; fly(1.5); for (let i = 0; i < 100 && !/supply/.test($('#tileBatt').innerText); i++) await new Promise(r => setTimeout(r, 100)); const rpm = (jst.get(id).rate || 0) * 30 / Math.PI, tile = $('#tileBatt').innerText;
       battCfg().avionicsW = 8; doReset(); running = false; fly(0.6); return { sensors, rpm, tile, off: simWaits(), knobs: Object.keys(brt.rt ? brt.rt.knobs : {}) };
     });
     assert.strictEqual(bench.sensors, 0, 'opening it gave it sensors'); assert(bench.rpm > 30, 'its motor does not turn: ' + JSON.stringify(bench));

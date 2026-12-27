@@ -335,11 +335,11 @@ function benchBarSync() {
   const wiring = !!(bench.view && bench.view.kind === 'wiring');
   bar.querySelectorAll('[data-bench-mode]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.benchMode === 'wiring') === wiring)));
   const msg = $('#benchMsg'); if (msg) msg.textContent = bench.on ? benchMessage() : '';
-  const inspect = $('#benchInspect'); if (inspect) { inspect.setAttribute('aria-pressed', String(bench.on)); inspect.title = bench.on ? 'Back to watching the flight' : 'Show the electronics pulled apart in the view'; }
+  const inspect = $('#benchInspect'); if (inspect) { inspect.setAttribute('aria-pressed', String(bench.on)); inspect.title = bench.on ? 'Back to watching it move' : 'Show the electronics pulled apart in the view'; }
 }
 function benchMessage() {
   const v = bench.view;
-  if (!v) return 'Exploded view · click a part or pick one in the list to close in on it.' + (running ? ' The drone flies on: Fly shows it.' : '');
+  if (!v) return 'Exploded view · click a part or pick one in the list to close in on it.' + (running ? robotFlies() ? ' The drone flies on: Fly shows it.' : ' The simulation goes on: Watch shows it.' : '');
   if (bench.phys != null) { const c = compById(bench.phys); return (c ? c.name : 'The part') + ': drag the arrows or squares to move it, the rings to turn it. Shift for fine steps; Esc or Done when it sits right.'; }
   if (v.kind === 'wiring') return 'Hover to trace a wire. Select a cable or sidebar row for Board view.';
   const it = benchFocusKeys(v).map(k => bench.items.get(k)).filter(Boolean)[0];

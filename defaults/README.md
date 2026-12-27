@@ -6,10 +6,10 @@ own values. After a change, run `python3 tools/stamp_ui_assets.py`: it packs eve
 
 | File | What is in it |
 |---|---|
-| `index.json` | The lists: programs, maps, layouts (in the order the menu shows them), the functions a new program starts with |
+| `index.json` | The lists: programs, maps, layouts (in the order the menu shows them), the functions a new program starts with. `drive` names the program a robot that drives starts with |
 | `programs/*.json` | Flight programs, as the FC lab's Save exports them. The list's `name` and `about` are what Load shows; `fresh` (Blank) keeps nothing of the person's unless they tick it |
 | `maps/*.liftlab-map.json` | Built-in maps that come as files, as the Map editor's Export… makes them ([docs/maps.md](../docs/maps.md)). The list's `about` is what the Map tab shows |
-| `layouts/*.json` | Drones to start from. `comps` is the list of parts as a design file has it; `frameShape` is the frame's size, material and arms (without it: LiftLab's usual box); `esc` names an ESC type in `hardware.json`; `wiring` gives a part's chip, by the part's `id` |
+| `layouts/*.json` | Robots to start from. `comps` is the list of parts as a design file has it; `frameShape` is the frame's size, material and arms (without it: LiftLab's usual box); `esc` names an ESC type in `hardware.json`; `boards` are its computers and `wiring` gives a part's chip or pins, by the part's `id` (`board`: the board's own, as its battery's ADC) |
 | `hardware.json` | ESC types: signal rate [Hz], pulses [µs], cells |
 | `types/index.json`, `types/{boards,sensors,motors,latches,wheels,power,radios,materials}/*.json` | The devices: what each is, its settings, pins and drivers, and its behaviour, in code ([docs/types.md](../docs/types.md)). Your own are made in Computers → Library… |
 | `settings.json` | See below |

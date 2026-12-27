@@ -280,7 +280,7 @@ static const char *run(rt_core *R, int k, float dt, int debug, float *out, int *
   return 0;
 }
 
-/* Whether the program flies, by what it showed last (RT_CTL_COVER), and runs. */
+/* Whether the program flies, or drives and stops by itself without a page, by what it showed last (RT_CTL_COVER), and runs. */
 static int flies(const rt_core *R) {
   const int at = (int)(R->cover >> 24);
   if (!(R->cover & 0xffffffu) || R->act < 0 || R->panic || R->stopped || at >= R->n_show) return 0;
@@ -303,7 +303,7 @@ static void step_begin(rt_core *R, double t) {
     }
   }
   const double quiet = R->t - R->knob_t; const int lost = !R->panic && R->hb_s > 0 && quiet > R->hb_s, alone = lost && quiet < RT_ALONE_S && flies(R);
-  if (alone && !R->alone) say(R, "no link for %s%.1f s: it flies, the program goes on", "", quiet);
+  if (alone && !R->alone) say(R, "no link for %s%.1f s: the program goes on by itself", "", quiet);
   R->alone = alone;
   if (lost && !alone) panic(R, "panic%s: the knobs stopped coming (no link for %.1f s)", 0, R->t - R->knob_t);
 }
@@ -363,7 +363,7 @@ static void step_body(rt_core *R, float dt) {
 void rt_took(rt_core *R, float took_s) {
   R->took_us = took_s * 1e6f;
   if (took_s > 2 * R->period_s) {
-    if (++R->late_n >= RT_LATE_N && flies(R)) { if (R->late_n == RT_LATE_N) say(R, "tick is too slow for the loop%s (%.0f us): it flies, the program goes on", "", took_s * 1e6); }
+    if (++R->late_n >= RT_LATE_N && flies(R)) { if (R->late_n == RT_LATE_N) say(R, "tick is too slow for the loop%s (%.0f us): the program goes on all the same", "", took_s * 1e6); }
     else if (R->late_n >= RT_LATE_N) panic(R, "panic%s: tick is too slow for the loop (%.0f us)", 0, took_s * 1e6);
   }
   else R->late_n = 0;

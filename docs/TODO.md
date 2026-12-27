@@ -2,6 +2,17 @@
 
 (A log: what each entry says was so on its day. The old flight stack it often names, the learning, the supervisor, the radios in the firmware, the formulas, went on 2026-12-11; see README.md.)
 
+## The rover, a robot that drives — 2026-12-27
+- Done: the second shipped robot, **Rover** (`defaults/layouts/rover.json`: two 60 mm wheels on N20 gear motors with encoders, a caster, an ESP32 with an MPU-6050, two DRV8838, 2S), and the [driving program](drive-program.md) (`defaults/programs/drive.json`) that any design with driven wheels starts with. It runs on the ESP32 alone: sticks, moves, home, its heading by the gyro and the wheels weighed by how sure each is, its place, standing still on a slope, stopping when the link is lost.
+- LiftLab works out what each output turns and how that carries the robot (`js/drive.js`, `wheel.…` in a panel's `design`), so the one program drives every joint motor that turns without end, four tyres, omni and mecanum wheels. The airframe's check says how fast and how steep it goes, or why it can't.
+- The page fits a robot that stays on the ground: words, buttons, tiles, tabs, the gallery, the assistant, the FC lab (`js/robot-words.js`, docs/ui-design-system.md). Health → Link loses the link in the simulator, for drones too.
+- A tyre that rolls creeps (docs/simulation-physics.md): without it a robot on wheels held its heading in small jerks.
+- A physics step in Chrome (M1): the rover 74 µs, the Quad X 38 (41 before grip, wheels and materials; grip and wheels add about 1). The ten shipped drones fly to the bit as they did with grip and wheels.
+- The firmware changed in words only ("the program goes on by itself").
+- Checked: `tools/test_rover.js`, `test_rover_page.js`, `test_rover.cjs`; the same program in the ESP32's whole firmware on a computer (`tools/test_flight_fw.js`, all three chips).
+- **Not tried on a real board**, and no real rover's wheels, grip or creep were measured. First on one: lift the wheels, the motor test (each wheel's way, its encoder's way), then Forward 1 m against a tape for `tyre`.
+- Next: the ESP32's own Wi-Fi as a link (today `dfb_pi` ends it: a cable or a serial radio); Go to and Home round obstacles for a robot that drives; wheels steered by a servo; the compass as a help for its heading; telling that its wheels slip straight on.
+
 ## Materials, and a frame that rings — 2026-12-27
 - Done: parts have a material (eleven definitions, each figure with its source, docs/types.md), and a mass can follow from it. **Environment → Extra physics** has what costs time, each kind with its own switch and its cost (docs/simulation-physics.md). New there, and off at first: vibration through the structure. Arms, rods and soft mounts bend, the motors shake them at their real speed, and the IMU's chip filters and folds it.
 - The spectrum in Tuning shows it: what shakes and what rings is named over the hump, so a filter can be tried before the real drone. The humps lie within 1.3 % of the beam formulas. It adds 10 µs (18 %) to a step of the Quad X; off, the shipped layouts fly the same to the bit.
@@ -14,7 +25,6 @@
 - Done: friction that holds until it slips, on the ground, the map's objects (moving ones too), loose things and between robots; wheels as parts (tyre, swivel and ball casters, omni, mecanum), driven by any joint motor that turns without end or free, their tyres in code (docs/types.md); a ramp and a grip of its own for a map's object; the floor's grip in Environment (docs/simulation-physics.md).
 - The shipped drones fly as before: within 5 cm for most, 9 cm for `heli` and `toy1s`, 20 cm for `cargo`. `helicopter` twists on its skids as its rotor starts and now stops 50° elsewhere; from there it flies the same, and no longer ends in a crash. `heli` and `cargo` end that test in the crash they had before.
 - Not modelled: less grip once it slides, tyre slip angles, robots that push loose cargo, wheels turning in an assembly that came off. A map's object that moves up is held back by what stands on it, so a lift doesn't lift (as before).
-- Next: the rover, with its program and a page that fits a robot that drives.
 
 ## Every device in code, motors for joints, MCAP — 2026-12-26
 - Done: every built-in device (sensors, motors and their driver chips, batteries and other sources, 5 V converters, power monitors, latches, radios, boards) is a definition whose behaviour is rn code, in the simulator and, for sensors' and motors' drivers, on the ESP32 (docs/types.md). Joints take servos, gear motors on a bridge with an encoder, Feetech and Dynamixel servos, Damiao and RobStride motors. A saved flight log has an MCAP (docs/flight-log.md).

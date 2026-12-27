@@ -1,13 +1,15 @@
 /* The whole flight firmware (runner/fc/esp32/main) on a computer, from power-on to a robot that moves: LiftLab's own wiring
  * lines and uploads (tools/test_flight_fw.js) come over the link, and at its pins are a servo, a gear motor with an
  * encoder, two Feetech servos and two Damiao motors, and on the sensors' bus an INA3221 whose driver is in code, written
- * here from their makers' manuals.
+ * here from their makers' manuals. Then the shipped robot that drives, with its own program: two gear motors with encoders
+ * that carry it over a floor, and its gyro.
  *
  * ESP-IDF is stood in for (tools/esp-stubs, below). The tasks are threads of which one runs at a time, on a clock that only
  * goes on when they all wait, so a run is the same every time. Each core runs its task of the highest priority; which core
  * goes next, and where one task is interrupted by another, is drawn from a seed. Every start is a process of its own: the
  * flash, the saved wiring and the motors outlive it.
- *   the build: tools/test.py flight_fw;  ./a.out FILE BOARD [seeds] */
+ *   the build: tools/test.py flight_fw;  ./a.out FILE BOARD [seeds]
+ * FW_LOG=FILE keeps what the firmware prints, FW_SAY=1 says where the robot is beside where its program says it is. */
 #include <assert.h>
 #include <math.h>
 #include <stdarg.h>
@@ -49,7 +51,8 @@ typedef struct { uint8_t id, master; int on, silent; double pos, seen, a, v, kp,
 typedef struct {
   uint8_t flash[64 * 1024]; hw_config nvs; int saved, erased;
   sts S[2]; damiao D[2]; int one_wire, shorted, late;   /* the board hears itself; the CAN bus shorted; [us] a servo's answer comes this late */
-  double wheel, turned;            /* the gear motor's shaft [rad] when it was last looked at */
+  double wheel[2], turned[2];      /* the gear motors' shafts [rad] when they were last looked at, and as far as their encoders have counted */
+  double speed[2], x, y, yaw, slope;   /* a robot on them: how fast they turn [rad/s], where it is [m, rad], the slope it is on [rad] */
   int ina_silent; uint16_t ina_set; uint32_t ina_reads;
   size_t before; int starts; int64_t took;
 } world;
@@ -163,22 +166,23 @@ static double high(int pin) {
 static double pulse(int pin) { return high(pin) * 20000; }
 
 /* ── the robot's wiring, by the names of its motors ── */
-typedef struct { char name[24], set[48][128], out[16][24], show[40][32]; int n_set, n_out, n_show, drive[16][4], devs; uint8_t *up; uint32_t up_n; } design;
-static design DS[8]; static int n_ds;
+typedef struct { char name[24], set[48][128], out[16][24], show[40][32], knob[RT_KNOB_MAX][24]; float value[RT_KNOB_MAX]; int n_set, n_out, n_show, n_knob, drive[16][4], devs, counts; uint32_t cover; double radius, track, top, full, about; char log[512][100]; uint8_t *up; uint32_t up_n; } design;
+static design DS[8], *wired; static int n_ds;   /* wired: the one whose wiring the board has */
 static design *the(const char *name) { for (int i = 0; i < n_ds; i++) if (!strcmp(DS[i].name, name)) return &DS[i]; FAIL("no design %s", name); return 0; }
-static int out_of(const char *motor) { const design *d = &DS[0]; for (int i = 0; i < d->n_out; i++) if (!strcmp(d->out[i], motor)) return i; return -1; }
-static int wire_pin(const char *motor, int k) { const int i = out_of(motor); return i < 0 ? -1 : DS[0].drive[i][1 + k]; }
+static int out_of(const char *motor) { const design *d = wired; for (int i = 0; i < d->n_out; i++) if (!strcmp(d->out[i], motor)) return i; return -1; }
+static int wire_pin(const char *motor, int k) { const int i = out_of(motor); return i < 0 ? -1 : wired->drive[i][1 + k]; }
 
-/* ── the gear motor's shaft, and its encoder at the counter's inputs ── */
-#define COUNTS 1632
+/* ── the gear motors' shafts, and their encoders at the counter's inputs ── */
+static const char *const SHAFTS[2][2] = { { "Wheel" }, { "Left_motor", "Right_motor" } };   /* by encoder: the robot with a motor of every kind; the one that drives */
 struct pcnt_chan_t { int edge, level, pos, neg, hi, lo, unit; };
 struct pcnt_unit_t { int lo, hi, count, chans, on; struct pcnt_chan_t ch[2]; };
-static struct pcnt_unit_t PU[8]; static int n_pu, enc_state4;
-static void enc_step(int dir) {      /* a step of the shaft: one of the two signals changes. Forward: A leads B */
-  static const int A[4] = { 0, 1, 1, 0 }, B[4] = { 0, 0, 1, 1 }; const int was = enc_state4, is = (was + dir + 4) & 3; enc_state4 = is;
-  const int pa = W->nvs.enc_pin[0][0], pb = W->nvs.enc_pin[1][0];
+static struct pcnt_unit_t PU[8]; static int n_pu, enc_state4[2];
+static void enc_step(int e, int dir) {      /* a step of the shaft: one of the two signals changes. Forward: A leads B */
+  static const int A[4] = { 0, 1, 1, 0 }, B[4] = { 0, 0, 1, 1 }; const int was = enc_state4[e], is = (was + dir + 4) & 3; enc_state4[e] = is;
+  const int pa = W->nvs.enc_pin[0][e], pb = W->nvs.enc_pin[1][e];
   for (int u = 0; u < n_pu; u++) for (int c = 0; c < PU[u].chans && PU[u].on; c++) {
-    const struct pcnt_chan_t *h = &PU[u].ch[c]; const int e0 = h->edge == pa ? A[was] : B[was], e1 = h->edge == pa ? A[is] : B[is], l = h->level == pb ? B[is] : A[is];
+    const struct pcnt_chan_t *h = &PU[u].ch[c]; if (h->edge != pa && h->edge != pb) continue;
+    const int e0 = h->edge == pa ? A[was] : B[was], e1 = h->edge == pa ? A[is] : B[is], l = h->level == pb ? B[is] : A[is];
     if (e0 == e1) continue;
     const int act = e1 ? h->pos : h->neg, way = act == PCNT_CHANNEL_EDGE_ACTION_INCREASE ? 1 : act == PCNT_CHANNEL_EDGE_ACTION_DECREASE ? -1 : 0, lv = l ? h->hi : h->lo;
     PU[u].count += lv == PCNT_CHANNEL_LEVEL_ACTION_KEEP ? way : lv == PCNT_CHANNEL_LEVEL_ACTION_INVERSE ? -way : 0;
@@ -186,12 +190,27 @@ static void enc_step(int dir) {      /* a step of the shaft: one of the two sign
   }
 }
 static int64_t wheel_at;
-static double wheel_drive(void) { return high(wire_pin("Wheel", 0)) - high(wire_pin("Wheel", 1)); }
+/* A motor's part of full, by how its bridge is wired: two PWMs, or a PWM and a line that is high the other way */
+static double drive_at(const char *motor) {
+  const int i = out_of(motor), a = wire_pin(motor, 0), b = wire_pin(motor, 1); if (i < 0) return 0;
+  return wired->drive[i][0] == HW_DRIVE_PWM_DIR ? high(a) * (high(b) > 0.5 ? -1 : 1) : high(a) - high(b);
+}
+static double wheel_drive(void) { return drive_at("Wheel"); }
+#define DRIVES (wired->radius > 0)   /* a robot that drives: its wheels carry it, the right one's motor the other way round */
+#define SPEED (wired->radius * (W->speed[0] - W->speed[1]) / 2)               /* ahead [m/s] */
+#define TURNING (-wired->radius * (W->speed[0] + W->speed[1]) / wired->track)   /* to its left [rad/s] */
 static void wheel_run(void) {
-  if (wire_pin("Wheel", 0) < 0) return;
-  const double per = 2 * M_PI / COUNTS; W->wheel += wheel_drive() * 32.5 * (double)(now - wheel_at) * 1e-6; wheel_at = now;
-  while (W->turned + per <= W->wheel) { W->turned += per; enc_step(1); }
-  while (W->turned - per >= W->wheel) { W->turned -= per; enc_step(-1); }
+  const double dt = (double)(now - wheel_at) * 1e-6, per = 2 * M_PI / wired->counts; wheel_at = now;
+  for (int e = 0; e < 2; e++) {
+    const char *motor = SHAFTS[DRIVES][e]; if (!motor || out_of(motor) < 0) continue;
+    /* On a slope each wheel is pulled back, at 90° by a third of its motor's stall, and nothing but its motor holds it. It takes 40 ms to follow */
+    double to = drive_at(motor) * wired->top / wired->full, w = to;
+    if (DRIVES) { to -= (e ? -1 : 1) * wired->top / 3 * sin(W->slope); w = W->speed[e]; W->speed[e] = to + (w - to) * exp(-dt / 0.04); w = (w + W->speed[e]) / 2; }
+    W->wheel[e] += w * dt;
+    while (W->turned[e] + per <= W->wheel[e]) { W->turned[e] += per; enc_step(e, 1); }
+    while (W->turned[e] - per >= W->wheel[e]) { W->turned[e] -= per; enc_step(e, -1); }
+  }
+  if (DRIVES) { W->yaw += TURNING * dt; W->x += SPEED * cos(W->yaw) * dt; W->y += SPEED * sin(W->yaw) * dt; }
 }
 esp_err_t pcnt_new_unit(const pcnt_unit_config_t *c, pcnt_unit_handle_t *u) { if (n_pu >= (int)LB_ENCODERS) return ESP_FAIL; PU[n_pu] = (struct pcnt_unit_t){ .lo = c->low_limit, .hi = c->high_limit }; *u = &PU[n_pu++]; return ESP_OK; }
 esp_err_t pcnt_new_channel(pcnt_unit_handle_t u, const pcnt_chan_config_t *c, pcnt_channel_handle_t *ch) { assert(u->chans < 2); *ch = &u->ch[u->chans++]; (*ch)->edge = c->edge_gpio_num; (*ch)->level = c->level_gpio_num; return ESP_OK; }
@@ -340,7 +359,14 @@ static int64_t imu_reads; static int slept;
 int hw_load(hw_config *c) { if (!W->saved) { hw_defaults(c); return 0; } *c = W->nvs; return 0; }
 int hw_save(const hw_config *c) { W->nvs = *c; W->saved = 1; spend(3000); return 0; }
 int hw_sensors_init(const hw_config *c, hw_sensors *s, char *log, int logn) { (void)c; memset(s, 0, sizeof *s); s->imu = 1; snprintf(s->imu_name, sizeof s->imu_name, "a still IMU"); snprintf(log, (size_t)logn, "%s", ""); return 0; }
-int hw_imu_read(hw_imu *m) { memset(m, 0, sizeof *m); imu_reads++; until(now + 350); m->acc[2] = 9.80665f + 0.001f * (float)draw(10); m->gyro[0] = 0.0001f * (float)draw(10); m->have_gyro = 1; return 0; }
+int hw_imu_read(hw_imu *m) {
+  memset(m, 0, sizeof *m); imu_reads++; until(now + 350); m->acc[2] = 9.80665f + 0.001f * (float)draw(10); m->gyro[0] = 0.0001f * (float)draw(10); m->have_gyro = 1;
+  if (DRIVES) {     /* (it moves; its gyro is 1 °/s off, both are noisy) */
+    static double was; static int64_t at; wheel_run(); const double v = SPEED, a = at && now > at ? (v - was) / ((double)(now - at) * 1e-6) : 0; was = v; at = now;
+    m->gyro[2] = (float)(TURNING + 0.0175 + 0.0002 * (draw(21) - 10.0)); m->acc[0] = (float)(a + 9.80665 * sin(W->slope) + 0.01 * (draw(21) - 10.0)); m->acc[1] = (float)(v * TURNING); m->acc[2] *= (float)cos(W->slope);
+  }
+  return 0;
+}
 int hw_baro_read(float *alt) { (void)alt; return 0; }
 int hw_tof_poll(int64_t t, float *r) { (void)t; (void)r; return 0; }
 int hw_pmon_poll(int64_t t, float v[3], float a[3]) { (void)t; (void)v; (void)a; return 0; }
@@ -362,7 +388,7 @@ int hw_dev_xfer(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t
   const int16_t w = (int16_t)(8 * lround(reg % 2 ? across[k] / 40e-6 : volts[k] / 8e-3)); rd[0] = (uint8_t)((uint16_t)w >> 8); rd[1] = (uint8_t)w; W->ina_reads++; return 0;
 }
 int hw_battery_init(const hw_config *c) { (void)c; return 0; }
-float hw_battery_read(void) { return 0; }
+float hw_battery_read(void) { return DRIVES ? 7.9f : 0; }
 float hw_battery2_read(void) { return 0; }
 void hw_sleep_pins(const hw_config *c) { (void)c; }
 /* Light sleep: only the world goes on, until a byte comes on the link or the time is up */
@@ -381,14 +407,18 @@ esp_err_t esp_light_sleep_start(void) {
 
 /* ── the Pi's side of the link ── */
 static char said[600][520]; static int n_said, mark, tels; static float tel[RT_TEL_MAX]; static int n_tel; static int64_t tel_at;
-static float knob[RT_KNOB_MAX]; static uint32_t knob_seq; static design *prog;
+static float knob[RT_KNOB_MAX]; static uint32_t knob_seq; static design *prog; static int covers;   /* covers: the page says when it may go on without it */
 static void pi_hears(const uint8_t *b, size_t n) {
   static rn_link L; static uint8_t buf[8192]; if (!L.buf) rn_link_init(&L, buf, sizeof buf);
   for (size_t i = 0; i < n; i++) {
     const int type = rn_link_feed(&L, b[i]); if (!type) continue;
     CHECK(type > 0, "a damaged frame from the board");
     if (type == RN_LINK_EVENT || type == RN_LINK_REPORT) { assert(n_said < 600 && L.len < 520); memcpy(said[n_said], L.buf, L.len); said[n_said++][L.len] = 0; }
-    else if (type == RN_LINK_RT_TEL) { n_tel = (int)L.len / 4; assert(n_tel <= RT_TEL_MAX); memcpy(tel, L.buf, L.len); tels++; tel_at = now; }
+    else if (type == RN_LINK_RT_LOG) for (uint32_t q = 0; prog && q + 8 <= L.len;) {     /* a program's log lines: which one, and its numbers */
+      uint16_t s, k; memcpy(&s, L.buf + q + 4, 2); memcpy(&k, L.buf + q + 6, 2); assert(n_said < 600); int at = snprintf(said[n_said], 200, "%s", s < 512 ? prog->log[s] : "");
+      for (int i_ = 0; i_ < k && i_ < 8; i_++) { float v; memcpy(&v, L.buf + q + 8 + 4 * i_, 4); at += snprintf(said[n_said] + at, 24, " %g", (double)v); }
+      n_said++; q += 8 + 4u * k;
+    } else if (type == RN_LINK_RT_TEL) { n_tel = (int)L.len / 4; assert(n_tel <= RT_TEL_MAX); memcpy(tel, L.buf, L.len); tels++; tel_at = now; }
   }
 }
 static void send(uint8_t type, const void *p, uint32_t n) {
@@ -399,8 +429,9 @@ static void send(uint8_t type, const void *p, uint32_t n) {
 static const char *heard(const char *text) { for (int i = mark; i < n_said; i++) if (strstr(said[i], text)) return said[i]; return 0; }
 static void ctl(uint32_t cmd, uint32_t arg) { const uint32_t c[2] = { cmd, arg }; send(RN_LINK_RT_CTL, c, 8); }
 static void run(int ms) {            /* the page's controls come 20 times a second */
-  static int64_t next; for (const int64_t end = now + (int64_t)ms * 1000; now < end;) {
-    if (now >= next) { next = now + 50000; uint8_t p[4 + 4 * RT_KNOB_MAX]; const int n = prog ? 2 * prog->n_out : 0; knob_seq++; memcpy(p, &knob_seq, 4); memcpy(p + 4, knob, (size_t)n * 4); if (n) send(RN_LINK_RT_IN, p, (uint32_t)(4 + 4 * n)); }
+  static int64_t next, next_cover; for (const int64_t end = now + (int64_t)ms * 1000; now < end;) {
+    if (covers && now >= next_cover) { next_cover = now + 1000000; ctl(RT_CTL_COVER, prog->cover); }
+    if (now >= next) { next = now + 50000; uint8_t p[4 + 4 * RT_KNOB_MAX]; const int n = prog ? prog->n_knob : 0; knob_seq++; memcpy(p, &knob_seq, 4); memcpy(p + 4, knob, (size_t)n * 4); if (n) send(RN_LINK_RT_IN, p, (uint32_t)(4 + 4 * n)); }
     vTaskDelay(5);
   }
 }
@@ -454,7 +485,7 @@ static void change_to(const char *name, int bring) {
   prog = the(name); CHECK(heard("swapped"), "it didn't take over"); if (bring) wait_for(bring > 0 ? "motors on a bus: 4, their drivers" : "motors on a bus: no drivers now", 100);
   run(400); mark = m; CHECK(bring || !heard("motors on a bus"), "the same drivers were changed"); CHECK(bring ? show("early") == 0 : show("early") > 0.85, "beside the old program it heard motors for %g s", show("early")); CHECK(!heard("s.dev reads null"), "s.dev");
   CHECK((heard("drivers in code: ") != 0) == (had != has_ina), "the power monitor's driver: %s", heard("drivers in code: ") ? heard("drivers in code: ") : "not taken");
-  CHECK(has_ina || heard("the power monitor's driver is in code: it comes with the flight program (send one)"), "it doesn't say what's missing"); mark = n_said;
+  CHECK(has_ina || heard("the power monitor's driver is in code: it comes with the program (send one)"), "it doesn't say what's missing"); mark = n_said;
 }
 /* The power monitor by its driver in code: what "power" says, and the program's s.vbatt */
 static double charge(void) { float v = 0, a = 0, m = 0; const char *l = strstr(ask("power", "power: driver in code at 0x41"), "(motors' pack)"); CHECK(l && sscanf(l, "(motors' pack) %f V %f A %f mAh", &v, &a, &m) == 3, "%s", l); return (double)m; }
@@ -471,10 +502,10 @@ static void all_stopped(void) {
   if (has("Wheel")) { NEAR(high(wire_pin("Wheel", 0)), 1, 0, "the wheel brakes"); NEAR(high(wire_pin("Wheel", 1)), 1, 0, "the wheel brakes"); }
   CHECK(W->S[0].r[40] == 1, "Hip holds"); CHECK(W->S[1].r[40] == 1 && sword(W->S[1].r + 46, 15) == 0, "Knee stands still"); CHECK(!W->D[0].on, "Yaw let go"); CHECK(W->D[1].on && fabs(W->D[1].v) < 0.01, "Arm stands still");
 }
+static void send_wiring(const design *d) { for (int i = 0; i < d->n_set; i++) { char want[160]; snprintf(want, sizeof want, "set %s", d->set[i]); ask(d->set[i], want); } }
 static void new_board(void) {
   started(); CHECK(heard("the runtime started: 0 outputs"), "a new board drives something");
-  upload("robot", "rejected: motors: Hip isn't wired like this here (send the wiring first)");
-  design *d = the("robot"); for (int i = 0; i < d->n_set; i++) { char want[160]; snprintf(want, sizeof want, "set %s", d->set[i]); ask(d->set[i], want); }
+  upload("robot", "rejected: motors: Hip isn't wired like this here (send the wiring first)"); send_wiring(the("robot"));
   ask("show", "after a reboot: drives="); CHECK(heard("servo_bus=-1 can=-1") == 0, "the board shows joints it hasn't"); CHECK(heard(",1000000 can="), "its buses");
   ask("save", "saved"); send(RN_LINK_SETTING, "reboot", 6); run(1000); FAIL("it didn't start again");
 }
@@ -545,6 +576,54 @@ static void kept_program(void) {
   const char *l = status("motors on a bus: "); unsigned long turns, no, traps; CHECK(sscanf(strstr(l, "bytes; "), "bytes; %lu turns, %lu unanswered, %lu traps", &turns, &no, &traps) == 3 && turns > 1000 && !no && !traps, "%s", l);
 }
 
+/* ── the shipped robot that drives ── */
+static void set(const char *name, double v) { for (int i = 0; i < prog->n_knob; i++) if (!strcmp(prog->knob[i], name)) { knob[i] = (float)v; return; } FAIL("no control %s", name); }
+static void press(const char *name) { set(name, 1); run(150); set(name, 0); run(100); }
+static void its_controls(void) { prog = the("rover"); memcpy(knob, prog->value, sizeof knob); }
+/* A move, until it has ended and it stands again: how far it is from where it should be then */
+static void moves(const char *by, double how, const char *button) {
+  set(by, how); mark = n_said; press(button); for (const int64_t end = now + 9000000; show("mode") == 3;) { CHECK(now < end, "%s doesn't end", button); run(20); }
+  run(700); CHECK(show("mode") == 1 && fabs(SPEED) < 0.004, "after %s it doesn't stand: mode %g, %g m/s", button, show("mode"), SPEED);
+}
+static void it_is_at(double x, double y, double deg, const char *when) {
+  /* (it says where its middle is, which is behind the place it turns about; W has that place) */
+  const double mx = W->x + wired->about * (1 - cos(W->yaw)), my = W->y - wired->about * sin(W->yaw);
+  if (getenv("FW_SAY")) fprintf(stderr, "%8.3f s %-20s true %.4f %.4f %.3f deg; says %.4f %.4f %.3f goal %.3f, slip %.3f, gyro %.3f off, turn %.3f, power %.3f\n", (double)now * 1e-6, when, W->x, W->y, W->yaw * 180 / M_PI, show("mapX"), show("mapY"), -show("heading"), -show("headingGoal"), show("slip"), show("gyroOff"), show("turnRate"), show("power"));
+  CHECK(hypot(W->x - x, W->y - y) < 0.01, "%s: it is at %.4f, %.4f m, not %g, %g", when, W->x, W->y, x, y); NEAR(W->yaw * 180 / M_PI, deg, 0.6, when);
+  CHECK(hypot(show("mapX") - mx, show("mapY") - my) < 0.01, "%s: it says it is at %.4f, %.4f m", when, show("mapX"), show("mapY")); NEAR(remainder(show("heading") + W->yaw * 180 / M_PI, 360), 0, 0.6, "its heading");
+}
+/* Stopped: its bridges brake, and its slope moves it no more than their motors let it */
+static void it_is_stopped(void) { NEAR(high(wire_pin("Left_motor", 0)), 0, 0, "its left motor"); NEAR(high(wire_pin("Right_motor", 0)), 0, 0, "its right motor"); }
+static void rover_new(void) { started(); send_wiring(the("rover")); ask("save", "saved"); send(RN_LINK_SETTING, "reboot", 6); run(1000); FAIL("it didn't start again"); }
+static void rover_first(void) {
+  started(); CHECK(heard("started: 2 outputs"), "its two motors"); status("runtime size: 5120 words of steps, 1536 numbers"); upload("rover", LOADED); its_controls(); run(400);
+  CHECK(flag(RT_F_PANIC) && flag(RT_F_PROGRAM), "held until Run"); it_is_stopped(); NEAR(show("volts"), 7.9, 0.01, "its battery");
+  /* no page: without a word from it that its program may go on, the runtime stops the motors */
+  running(); run(1500); CHECK(show("mode") == 0 && W->x == 0, "it drives before it is armed"); mark = n_said; press("forward"); wait_for("command refused: Arm first", 100); set("arm", 1); wait_for("armed", 300);
+  set("pitch", 1); run(1000); CHECK(SPEED > 0.5, "it doesn't drive by the stick: %g m/s", SPEED); vTaskDelay(900); CHECK(flag(RT_F_PANIC) && heard("the knobs stopped coming"), "it runs on without its page"); it_is_stopped(); set("pitch", 0); set("arm", 0); run(500);
+  /* its page says that it may (the panel's cover): a square, by its own buttons, each turn to the right */
+  covers = 1; ctl(RT_CTL_RESTART, 0); running(); W->x = W->y = W->yaw = 0; run(1500); set("arm", 1); mark = n_said; wait_for("armed", 300);   /* (started again: its place counts from where it is) */
+  static const double AT[4][2] = { { 1, 0 }, { 1, -1 }, { 0, -1 }, { 0, 0 } };
+  for (int k = 0; k < 4; k++) { moves("forwardBy", 1, "forward"); it_is_at(AT[k][0], AT[k][1], -90 * k, "a side"); moves("turnBy", 90, "turn"); it_is_at(AT[k][0], AT[k][1], -90 * (k + 1), "a corner"); }
+  /* the sticks: as fast as they say, both ways; and straight on */
+  set("pitch", 1); run(1500); NEAR(SPEED, 0.6, 0.01, "the speed of a full stick"); NEAR(W->yaw * 180 / M_PI, -360, 0.5, "straight on"); set("pitch", 0); set("yaw", -0.5); run(1000); CHECK(fabs(TURNING * 180 / M_PI - 83) < 8, "half a turn stick turns it at %g deg/s", TURNING * 180 / M_PI); set("yaw", 0); run(800);
+  /* the page goes quiet: it stops by itself, holds its place, and drives on when the page is back */
+  set("pitch", 1); run(1200); mark = n_said; vTaskDelay(1500); CHECK(!flag(RT_F_PANIC) && show("mode") == 5 && heard("no word from the page: it stops"), "without its page: mode %g", show("mode")); CHECK(fabs(SPEED) < 0.004, "it goes on at %g m/s", SPEED);
+  W->slope = 12 * M_PI / 180; vTaskDelay(1500); { const double w0 = W->wheel[0], w1 = W->wheel[1]; vTaskDelay(1500); CHECK(fabs(W->wheel[0] - w0) + fabs(W->wheel[1] - w1) < 0.02, "it doesn't hold its place on a slope: its wheels turned %g, %g", W->wheel[0] - w0, W->wheel[1] - w1); }
+  run(1500); CHECK(heard("the page is back"), "it doesn't say that the page is back"); NEAR(SPEED, 0.6, 0.01, "driving on, uphill"); NEAR(show("pitch"), -12, 0.6, "how steep it is"); set("pitch", 0); run(1000);
+  /* disarmed, its motors are let be; and for good without its page, two minutes later */
+  set("arm", 0); mark = n_said; wait_for("disarmed", 300); run(100); it_is_stopped(); W->slope = 0;
+  if (SEED == 1) { set("arm", 1); run(300); vTaskDelay(118000); CHECK(!flag(RT_F_PANIC), "it stopped before two minutes"); mark = n_said; vTaskDelay(4000); CHECK(flag(RT_F_PANIC) && heard("the knobs stopped coming"), "two minutes without its page: it still runs"); it_is_stopped(); set("arm", 0); }
+  { const int o = over_time(); run(1000); CHECK(over_time() == o, "its loop was late"); }
+  send(RN_LINK_SETTING, "reboot", 6); run(1000); FAIL("it didn't start again");
+}
+/* The kept program: it stands until Run and Arm, and its place starts anew */
+static void rover_kept(void) {
+  its_controls(); started(); W->x = W->y = W->yaw = 0; memset(W->speed, 0, sizeof W->speed); run(600); CHECK(flag(RT_F_PANIC) && flag(RT_F_PROGRAM) && flag(RT_F_KEPT), "it starts with its program"); it_is_stopped();
+  covers = 1; running(); run(1500); CHECK(W->x == 0, "it moves by itself"); set("arm", 1); mark = n_said; wait_for("armed", 300); moves("turnBy", -90, "turn"); it_is_at(0, 0, 90, "a turn to the left"); moves("forwardBy", -0.5, "forward"); it_is_at(0, -0.5, 90, "back");
+  press("home"); run(9000); it_is_at(0, 0, 0, "home");
+}
+
 static void (*SCRIPT)(void);
 static void pi_task(void *arg) { (void)arg; SCRIPT(); fflush(stdout); W->took += now; _exit(0); }
 static void main_task(void *arg) { (void)arg; app_main(); }
@@ -571,20 +650,29 @@ static void read_designs(const char *file, const char *board) {
     else if (sscanf(L, "out %23s", name) == 1) snprintf(d->out[d->n_out++], 24, "%s", name);
     else if (!strncmp(L, "drive ", 6)) { int v[4]; assert(sscanf(L, "drive %23s %d %d %d %d", name, &v[0], &v[1], &v[2], &v[3]) == 5); for (int i = 0; i < d->n_out; i++) if (!strcmp(d->out[i], name)) memcpy(d->drive[i], v, sizeof v); }
     else if (sscanf(L, "devs %d", &d->devs) == 1) { }
+    else if (!strncmp(L, "knob ", 5)) { assert(d->n_knob < RT_KNOB_MAX && sscanf(L, "knob %23s %f", d->knob[d->n_knob], &d->value[d->n_knob]) == 2); d->n_knob++; }
+    else if (sscanf(L, "cover %u", &d->cover) == 1) { }
+    else if (!strncmp(L, "log ", 4)) { char *e; const long s = strtol(L + 4, &e, 10); assert(s >= 0 && s < 512); snprintf(d->log[s], sizeof d->log[s], "%s", e + 1); }
+    else if (sscanf(L, "wheels %lf %lf %lf %lf %d %lf", &d->radius, &d->track, &d->top, &d->full, &d->counts, &d->about) == 6) { }
     else if (!strncmp(L, "show ", 5)) { assert(strlen(L + 5) < 32); snprintf(d->show[d->n_show++], 32, "%.31s", L + 5); }
     else if (!strncmp(L, "up ", 3)) { const size_t n = strlen(L + 3) / 2; d->up = malloc(n); d->up_n = (uint32_t)n; for (size_t i = 0; i < n; i++) { unsigned x; sscanf(L + 3 + 2 * i, "%2x", &x); d->up[i] = (uint8_t)x; } }
   }
   fclose(F); assert(n_ds >= 5);
+  for (int i = 0; i < n_ds; i++) if (!DS[i].counts) { DS[i].counts = 1632; DS[i].top = 32.5; DS[i].full = 1; DS[i].n_knob = 2 * DS[i].n_out; }
 }
 int main(int argc, char **argv) {
   assert(argc >= 3); read_designs(argv[1], CHIP = argv[2]); const int seeds = argc > 3 ? atoi(argv[3]) : 3; if (getenv("FW_LOG")) LOGF = getenv("FW_LOG");
   W = mmap(0, sizeof *W, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0); assert(W != MAP_FAILED);
-  int64_t took = 0; int starts = 0;
+  int64_t took = 0; int starts = 0, drives = 0; for (int i = 0; i < n_ds; i++) drives |= DS[i].radius > 0;
   for (SEED = 1; SEED <= (uint32_t)seeds; SEED++) {
     memset(W, 0, sizeof *W); memset(W->flash, 0xFF, sizeof W->flash); W->one_wire = SEED % 3 != 2;   /* (an adapter that keeps the echo back is as good) */
     for (int i = 0; i < 2; i++) { sts *s = &W->S[i]; s->id = (uint8_t)(i + 1); s->pos = 2100; put_word(s->r + 42, 2048, 15); s->r[7] = 250; s->r[55] = 1; s->r[62] = 74; s->r[63] = 31; W->D[i].id = (uint8_t)(i + 1); W->D[i].master = (uint8_t)(17 + i); }
-    boot("a new board", new_board, 77); boot("its first program", first_program, 77); boot("the kept program", kept_program, 0); took += W->took; starts += W->starts;
+    wired = &DS[0]; boot("a new board", new_board, 77); boot("its first program", first_program, 77); boot("the kept program", kept_program, 0); took += W->took; starts += W->starts;
+    if (!drives) continue;
+    /* another board, with less memory to spare: it takes the middle size of program */
+    memset(W, 0, sizeof *W); memset(W->flash, 0xFF, sizeof W->flash); wired = the("rover"); heap_cap = 235000;
+    boot("the robot that drives, a new board", rover_new, 77); boot("the robot that drives", rover_first, 77); boot("the robot that drives, its kept program", rover_kept, 0); took += W->took; starts += W->starts; heap_cap = 280000;
   }
-  printf("%s: the whole firmware, %d starts, %.0f s of its time: wiring, program, drivers, both buses, encoder, power monitor, stops, sleep.\n", CHIP, starts, (double)took * 1e-6);
+  printf("%s: the whole firmware, %d starts, %.0f s of its time: wiring, program, drivers, both buses, encoder, power monitor, stops, sleep%s.\n", CHIP, starts, (double)took * 1e-6, drives ? "; the shipped rover drives a square, holds on a slope, stops without its page" : "");
   return 0;
 }

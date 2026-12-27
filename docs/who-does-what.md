@@ -24,13 +24,16 @@ renames and removes any of them, and brings LiftLab's back. They are kept in thi
 
 | | where |
 |---|---|
-| The jobs, what they send each other, LiftLab's setups | `defaults/jobs.json` |
+| The jobs, what they send each other, LiftLab's setups | `defaults/jobs.json` (`driving`: a job's words for a robot that drives; `part: "pi"`: it is the program's part on the Pi) |
 | Where each job is | in the design: `computers.boards[].tasks`, `computers.ground.tasks` |
 | The rules: where a job may go, what a link carries, what happens without the ground | `js/jobs.js` |
 | The panel and the window | `js/architecture-ui.js` |
 
 What a move changes now: the flight controller's and the Pi's jobs decide which programs **Install…** puts where; the floor map runs on the computer that has it; and the simulator flies as arranged, with
 the link's delay if the ground holds the drone's place. The flight program arms up to about 45 ms each way, so Wi-Fi, ESP-NOW and Bluetooth do, and ELRS doesn't.
+
+A program without a part on the Pi, like the [driving program](drive-program.md), does it all on the flight controller. A job it doesn't have (keep off things)
+is idle, and says so.
 
 Jobs of your own, and what carries them: [jobs.md](jobs.md). **+ Add** and **Remove…** in the picture are where computers, sensors, batteries and jobs come and go.
 

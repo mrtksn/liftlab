@@ -2,12 +2,12 @@
 
 Repository: [mrtksn/liftlab](https://github.com/mrtksn/liftlab). Live at <https://liftlab.fly/app> (and <https://mrtksn.github.io/liftlab/>).
 
-Design a drone, fly it in a 3D simulator, and fly the real one with the same program. You attach motors, servo joints, rigid masses, masses on cables and sensors, anything on anything; the airframe check says whether the layout can hover and how much control is left on each axis. A **program** in C-like formulas flies it. The simulator runs that program through the same runtime as the drone's ESP32 and Raspberry Pi.
+Design a drone or a robot on wheels, try it in a 3D simulator, and run the real one with the same program. You attach motors, servo joints, rigid masses, masses on cables and sensors, anything on anything; the airframe check says whether the layout can hover and how much control is left on each axis, or how fast and how steep a robot on wheels can drive. A **program** in C-like formulas flies it. The simulator runs that program through the same runtime as the drone's ESP32 and Raspberry Pi.
 
 Guides:
-- **The drone's program:** [the FC lab](docs/fc-lab.md) (write it, try it, send it), [the runtime](docs/fc-runtime.md), [LiftLab's flight program](docs/flight-program.md), [its flying commands](docs/fly-commands.md), [auto-tune](docs/autotune.md), [flight logs](docs/flight-log.md).
+- **The drone's program:** [the FC lab](docs/fc-lab.md) (write it, try it, send it), [the runtime](docs/fc-runtime.md), [LiftLab's flight program](docs/flight-program.md), [its flying commands](docs/fly-commands.md), [the driving program](docs/drive-program.md), [auto-tune](docs/autotune.md), [flight logs](docs/flight-log.md).
 - **The real drone:** [who does what](docs/who-does-what.md): the ESP32, the Pi, the ground; [boards](docs/boards.md), [wiring and sensor drivers](docs/hardware-wiring.md), [the drone link: any radio](docs/drone-link.md), [LiftLab on the drone's Pi](docs/pi-suite.md), [ESC sniffer](docs/esc-sniffer.md), [signal workbench](docs/signal-workbench.md), [Room Survey](survey/README.md).
-- **The devices:** [boards, sensors, motors, batteries, latches and radios as code](docs/types.md), and making your own.
+- **The devices:** [boards, sensors, motors, wheels, batteries, latches and radios as code](docs/types.md), and making your own.
 - **The simulator:** [physics](docs/simulation-physics.md), [performance](docs/simulation-performance.md), [several drones](docs/multi-drone.md), [maps](docs/maps.md), [routes](docs/map-navigation.md).
 - **The site:** [publishing it](docs/deployment.md), [UI components](docs/ui-design-system.md).
 
@@ -23,7 +23,7 @@ The top row is the same in every view: the logo (hover it for the build number, 
 - **Environment**, a tab on the right beside Control, has the open map's wind, air, light, effects on drones and fields, to change while you fly. It is the Map editor's own tab, with the same values.
 - **Simulation:** at the top right of the 3D view, ▶ / ❚❚ runs and pauses (**K**), ↺ (or **R**) resets the selected drone; held for 650 ms it resets all drones and the shared clock, as a click does with no drone selected. The speed (0.25x / 0.5x / 1x) is in **Settings → View**. Play/pause and speed apply to all drones; they fly on the same map and can collide. Every flight starts on the ground with the motors stopped; its program's own Run, Arm and take-off fly it, as on the real one.
 
-A design is the whole drone: the airframe, its flight computers and the program they run. A layout comes with an ESP32, a Pi Zero and LiftLab's flight program. **Blank** is a bare frame with a battery and an IMU; it opens in edit mode, resting on the ground, for you to add motors to. Before a sidebar/file/shared-link operation replaces the selected airframe, if it has changes you haven't saved, you're asked first: save it (under a name you give, never over a different design), don't save, or cancel. Opening a saved design or a design file asks the same.
+A design is the whole drone: the airframe, its flight computers and the program they run. A layout comes with an ESP32, a Pi Zero and LiftLab's flight program; the **Rover** with an ESP32 and the [driving program](docs/drive-program.md). **Blank** is a bare frame with a battery and an IMU; it opens in edit mode, resting on the ground, for you to add motors to. Before a sidebar/file/shared-link operation replaces the selected airframe, if it has changes you haven't saved, you're asked first: save it (under a name you give, never over a different design), don't save, or cancel. Opening a saved design or a design file asks the same.
 
 **Camera.** Drag to rotate; hold **Ctrl** or **Command** while dragging to pan; scroll to zoom. On touch screens, use one finger to rotate, two fingers to pan, and pinch to zoom. **Settings → Center view** recentres the selected drone, or all of them with none selected.
 
@@ -236,6 +236,8 @@ A **servo joint** is a hinge mounted on the frame, on a rod or on another joint.
 
 **Wheels** (**+ Add → Wheels**): a driven one with its motor, a free one, a caster. A wheel on a joint that turns without end drives the robot; anywhere else it rolls freely. Its card has its type (a tyre, a swivel or a ball caster, an omni or a mecanum wheel, or [one of your own](docs/types.md#wheels)), its size, its grip along and across, its rolling resistance and its weight. The library (**Computers → Library… → Wheels**) has them all.
 
+**A robot without a propeller** drives, or stands and moves its joints. Its program starts as LiftLab's [driving program](docs/drive-program.md) if it has driven wheels: W and S, A and D (or the arrows) drive and turn it. The page then has what such a robot has: no Take off or height, but its speed, its heading and the steepest slope it climbs.
+
 **Material** ([more](docs/types.md#materials)): the frame, its arms, a rod or a solid part can have one: carbon plate or tube, a PLA or PETG print, moulded ABS, aluminium, wood, foam, or one of your own (**Computers → Library… → Materials**). A mass you set stays; **Mass from its material** lets it follow from the size. Material and shape (a tube, a bar) also say how arms and rods bend and ring while **Vibration through the structure** is on, and an IMU can then sit on soft pads.
 
 **Adding a part asks where it goes.** Each **+** button opens the airframe as a tree (the frame, then each servo, rod and latch, indented the way the parts list indents them). Pick **on Frame**, or **on** a servo, rod or latch, and the part is attached there. A servo, a rod or a latch can also go **between** a part and what it hangs on: with a rod on the frame and a motor on the rod, *between Rod 1 and M1* puts a latch in there, the motor hanging from it. Nothing moves: the latch's hook goes at the motor's top, a servo's pivot at the part, a rod from where the part hung to the part, and the part keeps its place. Esc closes the list.
@@ -352,7 +354,7 @@ A design is the airframe (frame and every part), its flight computers and wiring
 - **Flight:** trail, target; the onboard camera and the ground map over the view.
 - **Scene:** ground grid, readouts, legend.
 
-**Frame.** The first card in Airframe's parts is the frame: a box (a hub, or a plate the parts are fixed to) with its size X/Y/Z and mass, or a wing; its centre of mass and attachment points. Its size sets its inertia, the corners it lands on, its collisions and the rotors' wash on it. Click the frame in Edit to open it.
+**Frame.** The first card in Airframe's parts is the frame: a box (a hub, or a plate the parts are fixed to) with its size X/Y/Z and mass, or a wing; its centre of mass and attachment points. Its size sets its inertia, the corners it rests on, its collisions and the air's push on it. Click the frame in Edit to open it.
 
 **Onboard camera.** Any rigid mass can carry a camera: in its part card, **It carries a camera** sets its lens (normal, or a fisheye: equidistant, equisolid or stereographic, up to 240° across with black past the lens circle), field of view, picture size, frame rate and where it looks (along the part's forward axis, tilted up or down and panned). The selected drone's camera picture is the **Camera** card in the Ground tab, at the camera's own resolution and frame rate in simulated time, without the force arrows and markers. **⇄** steps through the drone's cameras. Settings → Onboard camera puts it over the view, or drag it there.
 
@@ -423,6 +425,7 @@ The Health panel (right column) lists every part with its true temperature and s
 - **Motor:** stop it, or lose its set percentage of thrust.
 - **Servo:** jam it where it is, or make it go limp (friction only, no torque).
 - **Battery:** lose a cell, or cut out.
+- **Link:** lose the ground: no control reaches the robot, and its program does what it does then.
 
 **Repair all** undoes every failure without resetting the flight.
 
@@ -465,7 +468,7 @@ The attainable set of accelerations is the sum of what each rotor can make: anyt
 - Airflow uses engineering models (momentum theory, Glauert inflow, a skewed wake), not CFD. The prop's drag torque doesn't change with inflow.
 - A wing is one panel with one angle of attack, taken at its middle (a long wing's tips don't see different air), with the rotors' wash where its middle is. Wings and blunt parts don't shade each other or the rotors, and a prop's disc can sit inside a wing without touching it. Nothing on board knows about wings: there is no airspeed sensor and no control through them.
 - Structure is rigid: frames, rods and servo horns don't flex, and gears have no backlash.
-- One grip holds and drags: nothing slips more easily once it slides. Tyres don't creep or give sideways, and the wheels of an assembly that came off don't turn.
+- One grip holds and drags: nothing slips more easily once it slides. Tyres don't give sideways, and the wheels of an assembly that came off don't turn.
 - Each part is one lump of heat: a motor's windings and its case aren't separate, and the battery's cells heat evenly.
 - Cargo: released cable masses exchange impulses with drones, including waking a resting mass. Other loose rigid cargo uses corner springs and static proxies: falling parcels still pass through drones, and drones do not move resting parcels. Loose things stack only on ones already at rest. Cable lines and pairs of payload balls do not collide. Picking up snaps the thing under the hook in the drone's axes. The ESP32 flight firmware has no latch outputs yet: in the simulator any board can run the Cargo task, but on hardware only `dfb_pi --latch` drives latches so far.
 

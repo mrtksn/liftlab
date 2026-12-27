@@ -217,6 +217,8 @@
    "id": 8,
    "type": "mass",
    "name": "ESP32 DevKit",
+   "elec": true,
+   "boardId": 1,
    "pos": [
     -0.045,
     0,
@@ -239,6 +241,7 @@
    "id": 9,
    "type": "mass",
    "name": "Motor drivers (2 × DRV8838)",
+   "elec": true,
    "pos": [
     0.03,
     0,

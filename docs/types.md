@@ -396,6 +396,9 @@ is (`angle`, `speed`, `torque`, `volts`, `temp`, `t`). It returns its `reply`, a
 program in the simulator goes through the same driver, the same packets and the same waits as on the robot. Two motors with one
 id spoil each other's answers there too.
 
+A motor whose answers hold an angle only within a span (Damiao ±12.5 rad, RobStride ±12.57 rad) has a driver that counts on past
+it, so a wheel's `angle` goes on and on. What a real one says beyond its span its makers don't write: to be seen on the first one.
+
 ### What the program knows of them
 
 A joint whose motor says something is in `s.dev` by its name, after the sensors: an encoder's `angle` [rad, since the start] and
@@ -466,7 +469,8 @@ load hangs. **Shipped:** servo hook, electromagnet (three real ones). On the rea
 ## Wheels
 
 A wheel is a part. On a joint that turns without end (a gear motor's, a continuous servo's, a bus motor's told its speed) it
-turns with it and drives the robot; anywhere else it turns freely on its own axle. **+ Add → Wheels** has a driven one with its
+turns with it and drives the robot; anywhere else it turns freely on its own axle. Put on a bus motor that is told an angle, a
+wheel has it told a speed instead (not on one that stands upright: that steers). **+ Add → Wheels** has a driven one with its
 motor, a free one and a caster. LiftLab finds where it touches, holds it there until it slips and lets it roll
 ([the physics](simulation-physics.md#ground-contact-grip-and-wheels)); how its tyre gives and grips is its type's code:
 
@@ -488,6 +492,7 @@ it turns [rad/s]) and `grip` (the surface's share of a dry floor's). It returns:
 | `damp` | what each m/s of bouncing takes [N·s/m] |
 | `roll` | what it takes to keep it rolling, as a share of its load |
 | `twist` | how hard it is to turn on the spot, as an arm [m]: times its load |
+| `creep` | how much less far than it rolls it goes, as a share, when it pushes with as much as its load (less push, less of it) |
 | `rollers` | what its rollers take to turn, as a share of its load: it gives way across them at that and holds along them |
 | `angle` | the two ways turned to the left [rad], as a mecanum wheel's rollers are |
 | `fork` | the friction a caster's fork turns against [N·m] |

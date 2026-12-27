@@ -23,10 +23,9 @@ function armOff() {
   if (rtPilotOn('arm')) { rtPilotDo('arm'); if (typeof LAB !== 'undefined') LAB.frame?.contentWindow?.fcIde?.knobIs?.(rtPilotKnob('arm').k.name, 0); }   // (its switch in the FC lab too)
   ARM.was = false;
 }
-// A design with a propeller: it flies, or may. One without (a robot on the ground) misses no IMU if it has none.
-const armFlies = () => cfg.comps.some(c => c.type === 'motor');
-// Whether the flight controller reads its IMU: false when it says it doesn't, null when unknown (left out of the telemetry) or it needs none
-function armImuOk() { if (!armFlies() && !sensorsOf('imu').length) return null; const f = DL.rt?.tel, v = f && dlNow() - DL.telT < dlFresh() ? f[DL_T.S + 7] : NaN; return Number.isFinite(v) ? v > 0.5 : null; }
+// Whether the flight controller reads its IMU: false when it says it doesn't, null when unknown (left out of the telemetry) or it needs none (a
+// robot on the ground misses no IMU if it has none)
+function armImuOk() { if (!robotFlies() && !sensorsOf('imu').length) return null; const f = DL.rt?.tel, v = f && dlNow() - DL.telT < dlFresh() ? f[DL_T.S + 7] : NaN; return Number.isFinite(v) ? v > 0.5 : null; }
 const ARM_NO_IMU = 'the flight controller reads no IMU: check its wiring (SDA, SCL, 3.3 V, ground)';
 // The design's motors the ESP32 doesn't drive: [how many it does, of how many], when its wiring wasn't sent or has
 // changed since (it says how many outputs it has; the design's are counted the same way). null when it drives them all, or unknown.
@@ -50,11 +49,11 @@ function armPressed() {
   Object.assign(ARM, { wait: false, start: 0, note: null });
   const st = runtimeState(), pi = dlPiState();
   const stop = why => { armOff(); armNote('Not armed', why); };
-  if (!st || st[0] === '–') return stop(st ? st[1] : 'no word from the drone');
+  if (!st || st[0] === '–') return stop(st ? st[1] : 'no word from the ' + robotWord());
   if (/^(Error|No program|Old software)$/.test(st[0])) return stop(`the program can't run: ${st[1]}`);
   if (pi && !/halted/.test(pi[0])) return stop(`${pi[0].toLowerCase()}${pi[1] ? `: ${pi[1]}` : ''}`);
   const un = armUnwired(); if (un && !un[0]) return stop(armWireSay(un));
-  if (armImuOk() === false) return stop(ARM_NO_IMU);
+  if (armImuOk() === false) return stop(robotSays(ARM_NO_IMU));
   if (armRuns()) return armGo();
   // held: Arm waits off while Run starts them
   armOff(); armMark('wait'); ARM.start = performance.now();
@@ -88,8 +87,8 @@ function armHeard() {
     else if (performance.now() - ARM.t > ARM_WAIT * 1000) {
       ARM.wait = false; armOff();
       const st = runtimeState(), pi = dlPiState(), prog = dlProgLine();
-      armNote('Not armed', 'no answer' + (st && st[0] !== 'Running' ? ` (${st[0]}: ${st[1]})` : pi ? ` (${pi[0]}: ${pi[1]})` : prog[0] === false ? ': the drone runs another program than the design\'s'
-        : dlLink()?.logs === false ? ': Program logs are off for this link (Ground → Links), so its reasons don\'t come' : ' from the drone\'s program'));
+      armNote('Not armed', 'no answer' + (st && st[0] !== 'Running' ? ` (${st[0]}: ${st[1]})` : pi ? ` (${pi[0]}: ${pi[1]})` : prog[0] === false ? `: the ${robotWord()} runs another program than the design's`
+        : dlLink()?.logs === false ? ': Program logs are off for this link (Ground → Links), so its reasons don\'t come' : ` from the ${robotWord()}'s program`));
     }
   }, 200); }
 
@@ -99,7 +98,7 @@ function droneWaits() {
   if (ARM.note && performance.now() < ARM.note.until) return ARM.note.w;
   if (ARM.start) return ['Arming', 'starting the program first', ''];
   const st = runtimeState(); if (!st) return null;
-  if (st[0] === '–') return ['No word from the drone', st[1], 'bad'];
+  if (st[0] === '–') return ['No word from the ' + robotWord(), st[1], 'bad'];
   const un = armUnwired(); if (un) return [un[0] ? 'Motors not wired' : 'No wiring', armWireSay(un), 'bad'];   // (first: a board without its wiring reads no IMU either)
   if (armImuOk() === false) return ['No IMU', ARM_NO_IMU.replace(/^the flight controller reads no IMU: /, ''), 'bad'];
   if (st[0] === 'Sleeping') return ['Sleeping', st[1], ''];

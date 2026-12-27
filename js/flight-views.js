@@ -83,7 +83,7 @@ function fvSample() {
     attitude: { roll: Math.atan2(R[7], R[8]) * R2D, pitch: Math.asin(clamp(-R[6], -1, 1)) * R2D, yaw: Math.atan2(R[3], R[0]) * R2D },
     gyro: L?.latest?.gyro.map(x => x * R2D), accel: L?.latest?.accel,
     mag: est.drv?.mag ? est.drv.mag.map(x => x * FV_MAG_UT) : undefined,
-    motors: actuators().map(c => act.get(c.id)?.u),
+    motors: robotMotorsNow(),
     throttle: thr ? (rt.knobs[thr.name] - thr.min) / (thr.max - thr.min) : undefined,
     battery: b?.V > 0 ? { volts: b.V, amps: b.I } : undefined,
     battery2: other?.volts > 0 ? other : undefined,
@@ -145,19 +145,19 @@ function fvPowerSeries(keys) {
 }
 function fvChartDefs() {
   const xyz = (keys, names) => keys.map((k, i) => ({ k, label: names[i], color: fvColor(i) }));
-  const motors = actuators().map((c, i) => ({ k: 'm' + i, label: c.name || 'M' + (i + 1), color: fvColor(i) }));
+  const motors = robotMotors().map((c, i) => ({ k: 'm' + i, label: c.name || 'M' + (i + 1), color: fvColor(i) })), both = !robotFlies();   // (a wheel turns both ways)
   const rt = rtNow(), thr = rt && rt.C.panel.knobs.some(k => k.stick === 'throttle'), show = rt ? rt.C.panel.show : [], real = TELEMETRY.source.live, F = rt?.C.panel.filtered;
   const defs = [
     { g: 'att', id: 'att', title: 'Attitude', unit: '°', series: [...xyz(['roll', 'pitch'], ['roll', 'pitch']), { k: 'yaw', label: 'yaw', color: fvColor(2), off: true }],
-      empty: real ? 'No attitude from this source' : 'The simulated drone\'s true attitude' },
+      empty: real ? 'No attitude from this source' : `The simulated ${robotWord()}'s true attitude` },
     F?.gyro ? { g: 'att', id: 'gyro', title: 'Gyro', unit: '°/s', empty: 'No IMU on the design', views: ['raw', 'filtered', 'both'], marks: true,
         series: [...(FV.gyroView !== 'filtered' ? ['x', 'y', 'z'].map((a, i) => ({ k: 'gd' + a, label: FV.gyroView === 'both' ? a + ' raw' : a, color: fvColor(i), faint: FV.gyroView === 'both' })) : []),
                  ...(FV.gyroView !== 'raw' ? ['x', 'y', 'z'].map((a, i) => ({ k: 'gf' + a, label: a, color: fvColor(i) })) : [])] }
       : { g: 'att', id: 'gyro', title: 'Gyro (the IMU\'s own axes)', unit: '°/s', series: xyz(['gx', 'gy', 'gz'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
     { g: 'att', id: 'acc', title: 'Accelerometer (specific force, the IMU\'s axes)', unit: 'm/s²', series: xyz(['ax', 'ay', 'az'], ['x', 'y', 'z']), empty: 'No IMU on the design' },
-    ...(FV.rings.has('mx') ? [{ g: 'att', id: 'mag', title: 'Compass (the drone\'s axes)', unit: 'µT',
+    ...(FV.rings.has('mx') ? [{ g: 'att', id: 'mag', title: `Compass (the ${robotWord()}'s axes)`, unit: 'µT',
       series: [...xyz(['mx', 'my', 'mz'], ['x', 'y', 'z']), { k: 'mb', label: 'size', color: fvColor(3) }] }] : []),
-    { g: 'mot', id: 'mot', title: 'Motor commands', unit: '0–1', fixed: [0, 1], series: [...motors, ...(thr ? [{ k: 'thr', label: 'throttle stick', ref: true }] : [])] },
+    { g: 'mot', id: 'mot', title: 'Motor commands', unit: both ? '−1–1' : '0–1', fixed: [both ? -1 : 0, 1], series: [...motors, ...(thr ? [{ k: 'thr', label: 'throttle stick', ref: true }] : [])] },
     { g: 'mot', id: 'batt', title: 'Battery voltage', unit: 'V', series: fvPowerSeries(['vbatt', 'vbatt2']) },
     ...(FV.rings.has('amps') || FV.rings.has('amps2') ? [
       { g: 'mot', id: 'amps', title: 'Battery current', unit: 'A', series: fvPowerSeries(['amps', 'amps2']) },
@@ -174,7 +174,7 @@ function fvChartDefs() {
 }
 const fvKey = () => {
   const rt = rtNow();
-  return [actuators().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', JSON.stringify(rt?.C.panel.filtered || null), TELEMETRY.source.label,
+  return [robotWord(), robotMotors().map(c => c.name).join(), rt ? rt.C.panel.show.join() : '', JSON.stringify(rt?.C.panel.filtered || null), TELEMETRY.source.label,
     FV.group, FV.gyroView, ...['vbatt2', 'amps', 'amps2', 'fx', 'mx'].map(k => FV.rings.has(k))].join('|');
 };
 function fvBuildCharts() {
@@ -359,7 +359,7 @@ function fvChartsSection() {
   sec.dataset.built = '1';
   const winSeg = el('div', { class: 'seg seg-xs', role: 'group', 'aria-label': 'How far back' });
   for (const w of FV_WINS) winSeg.append(el('button', { type: 'button', 'aria-pressed': String(w === FV.win), text: w >= 60 ? w / 60 + ' min' : w + ' s', onclick: e => { FV.win = w; fvStore.set('win', w); for (const b of winSeg.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } }));
-  const pause = FV.holdBtn = el('button', { class: 'btn sm', type: 'button', 'aria-pressed': 'false', text: 'Hold', title: 'Hold the charts where they are (the flight runs on); Go on replays quickly up to now. A click on a chart does the same.' });
+  const pause = FV.holdBtn = el('button', { class: 'btn sm', type: 'button', 'aria-pressed': 'false', text: 'Hold', title: 'Hold the charts where they are (it runs on); Go on replays quickly up to now. A click on a chart does the same.' });
   pause.addEventListener('click', () => fvHold(!FV.held));
   sec.append(el('div', { class: 'fv-bar' }, el('div', { class: 'lab-tabs fv-tabs', role: 'tablist', 'aria-label': 'Which charts' }), el('span', { class: 'fv-spacer' }), winSeg, pause),
     el('div', { class: 'fv-charts' }), el('p', { class: 'hint', text: 'Hover a chart to hold them all and read every trace at that moment; move off and they replay quickly to now. Click a chart to Hold or Go on; click a legend entry to hide it.' }));
@@ -373,7 +373,7 @@ function fvTestKnobs() {
   return m && t ? { R, m, t } : null;
 }
 const fvArmed = () => { const R = rtNow(); return R ? !!R.C.panel.knobs.find(k => k.kind === 'switch' && /arm/i.test(k.name) && R.knobs[k.name] > 0.5) : false; };
-const fvTestName = i => i === 'all' ? 'All motors' : actuators()[i]?.name || `Motor ${i + 1}`;
+const fvTestName = i => i === 'all' ? 'All motors' : robotMotors()[i]?.name || `Motor ${i + 1}`;
 // Why a motor kept running (no finger on its button) has to stop by itself, or '': the program changed or went to the
 // drone or the simulator, someone let go of its knob (Stop, Esc, a new program), Arm, the program stopped, or it takes
 // the test but turns nothing (it refused it, or stopped the motors: its own reason is in the console).
@@ -386,7 +386,7 @@ function fvTestOver() {
   if (FV.testSet && Math.round(K.R.knobs[K.m.name]) !== FV.testSet) return 'it was let go of (Stop, Esc or a new program)';
   if (st && st[0] !== 'Running' && !(FV.testRan && now - FV.testRan < 1500)) return st[0] === 'Ready' ? 'the program was stopped' : `the program is ${st[0]}${st[1] ? ': ' + st[1] : ''}`;
   const u = TELEMETRY.sample?.motors, live = !TELEMETRY.source.live || telemetryAge() < 1, asked = FV.testSet && +document.getElementById('fvTestThr').value >= 0.02;
-  const still = live && u && asked && (FV.test === 'all' ? u.every(x => x < 0.01) : u[FV.test] < 0.01);
+  const rests = x => Math.abs(x) < 0.01, still = live && u && asked && (FV.test === 'all' ? u.every(rests) : rests(u[FV.test]));
   if (!still || (typeof droneOn !== 'function' || !droneOn()) && typeof running !== 'undefined' && !running) FV.testIdle = 0;   // (a paused simulation turns nothing)
   else if (now - (FV.testIdle ||= now) > 1500) return 'the program doesn\'t spin it: the console says why';
   return '';
@@ -394,13 +394,13 @@ function fvTestOver() {
 function fvTestPush() {
   const i = FV.test; if (i == null) return;
   const over = fvTestOver(); if (over) { fvTestStop(`${fvTestName(i)} stopped: ${over}.`); return; }
-  const u = +document.getElementById('fvTestThr').value, n = actuators().length;
+  const u = +document.getElementById('fvTestThr').value, n = robotMotors().length;
   const say = (text, level = 'warning') => {
     const note = document.getElementById('fvTestWhy');
     if (text && text !== FV.testWhy && level === 'error') {   // (the console: only what stops the test; the rest stays here)
-      const target = typeof droneOn === 'function' && droneOn() ? 'Drone' : 'Simulator';
+      const target = typeof droneOn === 'function' && droneOn() ? sentence(robotWord()) : 'Simulator';
       const selection = i === 'all' ? 'All motors' : `Motor ${i + 1}`;
-      globalThis.liftlabConsole?.write(level, 'Motor test', text, { detail: `${target} · ${selection} · ${Math.round(u * 100)}% test throttle` });
+      globalThis.liftlabConsole?.write(level, 'Motor test', text, { detail: `${target} · ${selection} · ${Math.round(u * 100)}% test ${fvTestBy()}` });
     }
     FV.testWhy = text;
     setText(note, text);
@@ -423,6 +423,7 @@ function fvTestPush() {
     say('This program has no motor test: its panel needs a knob marked for it.');
   }
 }
+const fvTestBy = () => robotFlies() ? 'throttle' : 'power';
 const fvTestRuns = () => FV.testKept ? `${fvTestName(FV.test)} ${FV.test === 'all' ? 'keep' : 'keeps'} running until you press again, or Esc.` : '';
 // A program stopped by its panic (Stop, Esc, a link gap) sends nothing to the motors: holding a test button runs it
 // for as long as the button is held, then stops it again. A program you ran yourself keeps running; one in error
@@ -457,16 +458,17 @@ function fvTestShow() {
     if (keep) b.setAttribute('aria-pressed', String(on)); else b.removeAttribute('aria-pressed');
     b.title = !keep ? `Hold to spin ${name}` : on ? `Stop ${name}` : `Spin ${name} until you press again`;
   }
+  const only = robotDrives() ? 'Disarmed only, its wheels off the ground.' : 'Disarmed only.', by = fvTestBy();
   setText(document.getElementById('fvTestHow'), keep
-    ? 'Disarmed only. Press a motor\'s button to run it at this throttle, again to stop it; another button moves on to that one. Esc, Stop and Arm stop it too.'
-    : 'Disarmed only. Hold a motor\'s button and it spins at this throttle; let go and it stops.');
+    ? `${only} Press a motor's button to run it at this ${by}, again to stop it; another button moves on to that one. Esc, Stop and Arm stop it too.`
+    : `${only} Hold a motor's button and it spins at this ${by}; let go and it stops.`);
 }
 function fvTestSection() {
   const sec = document.getElementById('fvTestSec'); if (!sec) return;
-  const names = actuators().map(c => c.name || ''), key = names.join('|');
+  const names = robotMotors().map(c => c.name || ''), key = [robotWord(), ...names].join('|');
   if (sec.dataset.k === key) return;
   fvTestStop(); sec.dataset.k = key; sec.textContent = '';
-  const thr = el('input', { type: 'range', id: 'fvTestThr', min: 0, max: 1, step: LL_DEFAULTS.settings.motorTest.step, value: fvStore.get('testThr', LL_DEFAULTS.settings.motorTest.throttle), 'aria-label': 'Motor test throttle' }), val = el('span', { class: 'rt-v' });
+  const thr = el('input', { type: 'range', id: 'fvTestThr', min: 0, max: 1, step: LL_DEFAULTS.settings.motorTest.step, value: fvStore.get('testThr', LL_DEFAULTS.settings.motorTest.throttle), 'aria-label': `Motor test ${fvTestBy()}` }), val = el('span', { class: 'rt-v' });
   const showThr = () => { val.textContent = Math.round(+thr.value * 100) + '%'; fvStore.set('testThr', +thr.value); }; thr.addEventListener('input', showThr); showThr();
   const keepSw = UI.button({ class: 'rt-switch', type: 'button', id: 'fvTestKeep', 'aria-label': 'Keep running' },
     el('span', { class: 'rt-switch-track ui-switch', 'aria-hidden': 'true' }, el('i')), el('span', { class: 'rt-switch-lbl' }));
@@ -486,22 +488,31 @@ function fvTestSection() {
   if (names.length > 1) { const b = el('button', { type: 'button', 'data-test': 'all', 'data-name': 'all of them' }, 'All', el('small', { text: `${names.length} motors` })); hold(b, 'all'); btns.append(b); }
   sec.append(el('h2', { 'data-src': 'you' }, 'Motor test'),
     el('p', { class: 'hint', id: 'fvTestHow' }),
-    el('label', { class: 'rt-knob' }, el('span', { text: 'Throttle' }), thr, val),
+    el('label', { class: 'rt-knob' }, el('span', { text: sentence(fvTestBy()) }), thr, val),
     el('div', { class: 'rt-knob fv-keep' }, el('span', { text: 'Keep running' }), keepSw), btns, el('p', { class: 'hint steady', id: 'fvTestWhy', 'aria-live': 'polite' }));
-  if (!names.length) btns.append(el('p', { class: 'hint', text: 'No motors on the design.' }));
+  if (!names.length) btns.append(el('p', { class: 'hint', text: robotFlies() ? 'No motors on the design.' : 'No motor of the flight controller\'s turns a wheel.' }));
   fvTestShow();
 }
 
 /* ── the airframe from above (Ground → Telemetry) ── */
 // The design's geometry: each motor where it sits from the design's centre of mass, its full thrust, which way it spins.
+// One that stays on the ground: its wheels, how big each looks from above, the way it rolls (as it stands: a caster trails) and
+// which of robotMotors() turns it (-1: none), its frame's plate, and what each wheel carries.
 function fvGeometry() {
-  const ms = actuators(); if (!ms.length || !model) return null;
+  if (!model) return null; if (!robotFlies()) return fvWheelGeometry();
+  const ms = actuators();
   const c0 = model.c, motors = ms.map((c, i) => {
     const P = rotorNow(c, restAngle), r = sub(P.p, c0);
     return { i, name: c.name || 'M' + (i + 1), r, F: c.tmax * Math.max(0, P.d[2]), bend: curveHat(c), cw: spinOf(c) * P.d[2] < 0 };
   });
   const imu = fvImu(), reach = Math.max(0.02, ...motors.map(m => Math.hypot(m.r[0], m.r[1]))), up = motors.reduce((a, m) => a + m.F, 0);
   return { motors, reach, m: model.m, imu: imu ? sub(imu.pos, c0) : null, hover: up > 0 ? model.m * G / up : null };
+}
+function fvWheelGeometry() {
+  const W = wheels(), ms = robotMotors(), c0 = model.c, size = frameWing() ? null : frameDims(), D = envRes?.drive; if (!W.length) return null;
+  const list = W.map(c => { const B = wheelBody(c), R = wheelRot(c), j = wheelDrive(c), p = D?.points.find(p => p.c === c); return { c, name: j?.name || c.name || 'Wheel', r: sub(c.pos, c0), f: [R[0], R[3]], l: 2 * wheelSetting(c, 'radius'), w: B.shape === 'ball' ? 2 * wheelSetting(c, 'radius') : wheelSetting(c, 'width'), ball: B.shape === 'ball', i: ms.indexOf(j), load: p ? p.load : 0 }; });
+  const imu = fvImu(), corner = w => Math.hypot(Math.abs(w.r[0]) + w.l / 2, Math.abs(w.r[1]) + w.w / 2), own = list.filter(w => w.i >= 0), span = k => own.length > 1 ? Math.max(...own.map(w => w.r[k])) - Math.min(...own.map(w => w.r[k])) : 0;
+  return { wheels: list, plate: size && { r: sub([0, 0, 0], c0), l: size[0], w: size[1] }, reach: Math.max(0.02, ...list.map(corner), ...(size ? [Math.hypot(size[0], size[1]) / 2] : [])), m: model.m, imu: imu ? sub(imu.pos, c0) : null, track: span(1), base: span(0) };
 }
 function fvNiceLen(m) { return [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10].find(x => x >= m) || 20; }
 function fvCog(g, x, y, r, color, ring) {
@@ -516,7 +527,8 @@ function fvDrawAirframe(cv, geo, u, at) {
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const ink = fvCss('--ink'), muted = fvCss('--muted'), line = fvCss('--line-strong'), panel = fvCss('--panel'), panel2 = fvCss('--panel-2');
-  if (!geo) { g.fillStyle = muted; g.font = `12px ${fvCss('--f-body', 'sans-serif')}`; g.textAlign = 'center'; g.fillText('No motors on the design yet', W / 2, H / 2); return []; }
+  if (!geo) { g.fillStyle = muted; g.font = `12px ${fvCss('--f-body', 'sans-serif')}`; g.textAlign = 'center'; g.fillText(robotFlies() ? 'No motors on the design yet' : 'No propellers and no wheels', W / 2, H / 2); return []; }
+  if (geo.wheels) return fvDrawWheels(g, geo, u, W, H);
   const n = geo.motors.length, cx = W / 2, cy = H / 2 + 6;
   let dmin = Infinity;
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const a = geo.motors[i].r, b = geo.motors[j].r; dmin = Math.min(dmin, Math.hypot(a[0] - b[0], a[1] - b[1])); }
@@ -557,31 +569,56 @@ function fvDrawAirframe(cv, geo, u, at) {
     g.strokeStyle = muted; g.lineWidth = 1.25; g.beginPath(); g.moveTo(cx - 4, cy); g.lineTo(cx + 4, cy); g.moveTo(cx, cy - 4); g.lineTo(cx, cy + 4); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke();
     fvCog(g, x, y, 6, fvCss('--mark', ink), panel);
   } else fvCog(g, cx, cy, 6, fvCss('--ink-2', ink), panel);
-  const len = fvNiceLen(geo.reach * 0.5), px = len * s;
+  fvScaleBar(g, geo.reach, s, H);
+  return hits;
+}
+function fvScaleBar(g, reach, s, H) {
+  const len = fvNiceLen(reach * 0.5), px = len * s, muted = fvCss('--muted');
   g.strokeStyle = muted; g.fillStyle = muted; g.lineWidth = 1.25; g.lineCap = 'butt';
   g.beginPath(); g.moveTo(10, H - 10); g.lineTo(10 + px, H - 10); g.moveTo(10, H - 14); g.lineTo(10, H - 6); g.moveTo(10 + px, H - 14); g.lineTo(10 + px, H - 6); g.stroke();
   g.font = `10px ${fvCss('--f-mono', 'monospace')}`; g.textAlign = 'left'; g.fillText(len < 1 ? `${Math.round(len * 100)} cm` : `${len} m`, 14 + px, H - 7);
+}
+// A robot on its wheels, from above: its plate, each wheel as big as it is, and on a driven one its command, from its middle
+// towards the way it drives the robot
+function fvDrawWheels(g, geo, u, W, H) {
+  const ink = fvCss('--ink'), muted = fvCss('--muted'), line = fvCss('--line-strong'), panel = fvCss('--panel'), panel2 = fvCss('--panel-2'), cx = W / 2, cy = H / 2 + 6, s = (Math.min(W * 0.62, H - 40) / 2) / geo.reach, hits = [];
+  const P = r => [cx - r[1] * s, cy - r[0] * s], mono = px => `${px}px ${fvCss('--f-mono', 'monospace')}`;
+  g.fillStyle = muted; g.font = mono(10); g.textAlign = 'center'; g.fillText('front', cx, 12); g.beginPath(); g.moveTo(cx, 16); g.lineTo(cx - 4.5, 23); g.lineTo(cx + 4.5, 23); g.closePath(); g.fill();
+  if (geo.plate) { const [x, y] = P(geo.plate.r); g.fillStyle = panel2; g.strokeStyle = line; g.lineWidth = 1.5; g.beginPath(); g.roundRect(x - geo.plate.w * s / 2, y - geo.plate.l * s / 2, geo.plate.w * s, geo.plate.l * s, 5); g.fill(); g.stroke(); }
+  for (const w of geo.wheels) {
+    const [x, y] = P(w.r), l = Math.max(10, w.l * s), b = Math.max(6, w.w * s), own = w.i >= 0, col = own ? fvCss(fvColor(w.i)) : muted, sel = own && (w.i === FV.sel || FV.test === 'all'), known = own && u && Number.isFinite(u[w.i]), v = known ? clamp(u[w.i], -1, 1) : 0;
+    g.save(); g.translate(x, y); g.rotate(-Math.atan2(w.f[1], w.f[0]));   // (up: the way it rolls)
+    g.fillStyle = panel; g.strokeStyle = sel ? ink : own ? col : line; g.lineWidth = sel ? 2.5 : 1.5; g.beginPath(); if (w.ball) g.arc(0, 0, b / 2, 0, 2 * Math.PI); else g.roundRect(-b / 2, -l / 2, b, l, Math.min(4, b / 2)); g.fill(); g.stroke();
+    if (own) { g.save(); g.clip(); g.globalAlpha = 0.18; g.fillStyle = col; g.fillRect(-b / 2, -l / 2, b, l); g.globalAlpha = 0.85; g.fillRect(-b / 2, Math.min(0, -v * l / 2), b, Math.abs(v) * l / 2); g.restore(); }
+    g.restore();
+    const side = w.r[1] > geo.reach * 0.12 ? -1 : w.r[1] < -geo.reach * 0.12 ? 1 : 0, tx = side ? x + side * (b / 2 + 8) : x, ty = side ? y : y + l / 2 + 14;
+    g.textAlign = side < 0 ? 'right' : side > 0 ? 'left' : 'center'; g.fillStyle = ink; g.font = `600 11px ${fvCss('--f-body', 'sans-serif')}`; g.fillText(w.name.length > 14 ? w.name.slice(0, 13) + '…' : w.name, tx, ty);
+    if (own) { g.font = mono(11); g.fillStyle = muted; g.fillText(known ? `${Math.round(v * 100) || 0}%` : 'off', tx, ty + 14); hits.push({ i: w.i, x, y, r: Math.max(16, l / 2) }); }
+  }
+  if (geo.imu) { const [x, y] = P(geo.imu); g.strokeStyle = muted; g.lineWidth = 1.25; g.strokeRect(x - 4, y - 4, 8, 8); }
+  fvCog(g, cx, cy, 6, fvCss('--ink-2', ink), panel); fvScaleBar(g, geo.reach, s, H);
   return hits;
 }
 // Ground → Telemetry's Airframe instrument (gs-ui.js puts it first among the instruments)
 function fvAirframeNode() {
-  const cv = el('canvas', { class: 'fv-airframe', id: 'fvAirframe', role: 'img', 'aria-label': 'Airframe and motor spin directions viewed from above' });
+  const cv = el('canvas', { class: 'fv-airframe', id: 'fvAirframe', role: 'img', 'aria-label': 'Airframe and motor spin directions viewed from above', 'data-robot-label': 'The robot from above, with what its wheels are told' });
   cv.addEventListener('click', e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, h = FV.hits.find(q => Math.hypot(q.x - x, q.y - y) <= q.r); FV.sel = h ? (FV.sel === h.i ? -1 : h.i) : -1; });
-  return el('section', { class: 'gs-instrument fv-airframe-box' }, el('h3', { text: 'Airframe' }), cv,
+  return el('section', { class: 'gs-instrument fv-airframe-box' }, el('h3', {}, el('span', { text: 'Airframe', 'data-robot-text': 'Robot' })), cv,
     el('div', { class: 'lab-cog-legend' },
-      el('span', { class: 'fv-cog-flown', title: 'Where the motors say the weight sits, from the last flight. A weak motor or propeller shows here too.' }, el('i', { style: '--c:var(--mark)' }), `centre of mass in flight (offset ×${FV_COG_ZOOM})`),
+      el('span', { class: 'fv-cog-flown', 'data-robot': 'fly', title: 'Where the motors say the weight sits, from the last flight. A weak motor or propeller shows here too.' }, el('i', { style: '--c:var(--mark)' }), `centre of mass in flight (offset ×${FV_COG_ZOOM})`),
       el('span', { class: 'fv-cog-design' }, el('i', { style: '--c:var(--ink-2)' }), 'centre of mass (the design\'s)'), el('span', { class: 'fv-cog-cross' }, el('u', { text: '+' }), 'the design\'s'), el('span', {}, el('s'), 'IMU')),
     el('dl', { class: 'lab-facts', id: 'fvFacts' }));
 }
 let fvGeoKey = '', fvGeo = null;
 const fvBalance = new Balance();
 function fvGeoNow() {
-  const key = JSON.stringify([actuators().map(c => [c.pos, c.tmax, c.spin, c.tilt, c.az, c.push, c.name]), model && model.c, model && model.m]);
+  const key = robotFlies() ? JSON.stringify([actuators().map(c => [c.pos, c.tmax, c.spin, c.tilt, c.az, c.push, c.name]), model && model.c, model && model.m])
+    : JSON.stringify([designRevision, typesRev, wheels(), robotMotors().map(j => j.name), model && model.c, envRes?.drive?.points.map(p => p.load)]);
   if (key !== fvGeoKey) { fvGeoKey = key; fvGeo = fvGeometry(); fvBalance.reset(); }
   return fvGeo;
 }
 // (every reading counts, the gauge in sight or not; another source, another drone)
-TELEMETRY.listeners.add(s => { if (!s) fvBalance.reset(); else if (s.motors && fvGeoNow()) fvBalance.add(s.time, fvGeo.motors, s.motors, balanceFlying(s), s.gyro); });
+TELEMETRY.listeners.add(s => { if (!s) fvBalance.reset(); else if (s.motors && fvGeoNow()?.motors) fvBalance.add(s.time, fvGeo.motors, s.motors, balanceFlying(s), s.gyro); });
 function fvAirframeFrame() {
   const cv = document.getElementById('fvAirframe'); if (!cv || !cv.offsetParent) return;
   fvGeoNow();
@@ -590,7 +627,10 @@ function fvAirframeFrame() {
   const at = fvBalance.at; FV.hits = fvDrawAirframe(cv, fvGeo, u, at);
   cv.closest('section').classList.toggle('cog-flown', !!at);
   const dl = document.getElementById('fvFacts'), G0 = fvGeo;
-  if (dl) syncKv(dl, G0 ? [['Mass', `${(G0.m * 1000).toFixed(0)} g`], ['Span', `${(G0.reach * 200).toFixed(1)} cm`], ['Hover needs', G0.hover ? `${(G0.hover * 100).toFixed(0)}% of full thrust` : '–'],
+  if (dl && G0?.wheels) {
+    const all = G0.wheels.reduce((s, w) => s + w.load, 0), cm = x => `${(x * 100).toFixed(1)} cm`;
+    syncKv(dl, [['Mass', `${(G0.m * 1000).toFixed(0)} g`], ...(G0.track > 0.001 ? [['Track', cm(G0.track)]] : []), ...(G0.base > 0.001 ? [['Wheelbase', cm(G0.base)]] : []), ...(all > 0 ? [['Weight on', G0.wheels.map(w => `${w.name} ${Math.round(100 * w.load / all)}%`).join(' · ')]] : [])]);
+  } else if (dl) syncKv(dl, G0 ? [['Mass', `${(G0.m * 1000).toFixed(0)} g`], ['Span', `${(G0.reach * 200).toFixed(1)} cm`], ['Hover needs', G0.hover ? `${(G0.hover * 100).toFixed(0)}% of full thrust` : '–'],
     ...(at ? [['Weight sits', balanceSays(at)]] : []), ['Spin', G0.motors.map(m => `${m.name.length > 6 ? 'M' + (m.i + 1) : m.name} ${m.cw ? 'CW' : 'CCW'}`).join(' · ')]] : []);
 }
 

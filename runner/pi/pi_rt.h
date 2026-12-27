@@ -191,7 +191,7 @@ static void pi_rt_step(pi_rt *P, int link, lab_tap *T, rt_pi_in *I, double t) {
   const int alone = cover && t - P->ide_t > PI_RT_HB;
   if (alone != P->covered) {
     P->covered = alone;
-    if (alone) { printf("pi: no knobs from the page for %.1f s: the program flies on without it\n", t - P->ide_t); lab_say(T, t, "pi: the page went quiet in flight: the program flies on without it"); }
+    if (alone) { printf("pi: no knobs from the page for %.1f s: the program goes on without it\n", t - P->ide_t); lab_say(T, t, "pi: the page went quiet: the program goes on without it"); }
     else if (t - P->ide_t < PI_RT_HB) { printf("pi: the page is back\n"); lab_say(T, t, "pi: the page is back"); }
     fflush(stdout);
   }

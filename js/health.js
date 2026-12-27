@@ -152,11 +152,12 @@ function breakBattery(mode, cause = 'broken on demand') {
 // runtimeStep), nor a part of its program that runs on the ground
 const linkLost = () => !!sup.lost || !groundLinks().some(l => l.on);
 function breakLink(cause = 'broken on demand') { sup.lost = true; healthEvent(`Link: lost (${cause})`, 'bad'); }
-// A failed joint's torque: a jammed one holds its angle hard, a limp one has only a little friction; null while it works.
-function jointFault(j, st) {
-  const s = hs.get(j.id); if (!s) return null;
-  if (s.limp) return -0.004 * (st.rate || 0);
-  return s.jam != null ? -60 * (st.th - s.jam) - 1.5 * (st.rate || 0) : null;
+// A failed joint's torque: a jammed one holds its angle hard, a limp one has only a little friction; null while it works. As it
+// will be at the step's end (damp: how much of it goes with how fast it turns then), so the lightest thing on it, a small wheel, is held as steadily as an arm.
+function jointFault(j, st, dt) {
+  const s = hs.get(j.id), rate = st.rate || 0; if (!s) return null;
+  if (s.limp) return { torque: -0.004 * rate, damp: 0.004 };
+  return s.jam != null ? { torque: -60 * (st.th + rate * dt - s.jam) - 1.5 * rate, damp: 1.5 + 60 * dt } : null;
 }
 
 /* ───────────────────────── sensors ───────────────────────── */

@@ -40,7 +40,7 @@ function connView() {
   box.append(el('div', { class: 'ai-hero' },
     el('div', { class: 'ai-mark', 'aria-hidden': 'true', text: '✦' }),
     el('h2', { text: aiUi.editConn ? 'Change the connection' : 'Connect an AI model' }),
-    el('p', { text: 'An agent that can build and fly the simulated drone, read, write and try the flight controller\'s program (here and in the FC lab), configure boards and wiring, and edit sensor driver source. Triggers can call it when something happens. Any OpenAI-compatible chat API works; pick a model that can call tools.' })));
+    el('p', { text: 'An agent that can build the simulated drone and run it, read, write and try the flight controller\'s program (here and in the FC lab), configure boards and wiring, and edit sensor driver source. Triggers can call it when something happens. Any OpenAI-compatible chat API works; pick a model that can call tools.' })));
   const ep = el('div', { class: 'ai-eps', role: 'radiogroup', 'aria-label': 'Provider' });
   for (const [k, X] of Object.entries(AGENT_ENDPOINTS)) {
     const b = UI.button( { type: 'button', class: 'ai-ep ui-option', role: 'radio', 'aria-checked': String(k === D.endpoint), text: X.label.replace(' (this computer)', ''), title: X.label });
@@ -81,7 +81,7 @@ function connView() {
     msg, el('div', { class: 'ai-row' }, connect, aiUi.editConn ? UI.button( { class: 'btn', type: 'button', text: 'Cancel', onclick: () => { aiUi.editConn = false; aiUi.draft = null; aiUi.msg = ''; agentRender(); } }) : null),
     E().noKey ? el('p', { class: 'hint', text: 'A server on this computer must allow requests from a web page (CORS). For Ollama, start it with OLLAMA_ORIGINS=*.' }) : null);
   box.append(form, el('p', { class: 'hint ai-foot', text: 'The key and chats are stored in this browser; requests go to your chosen provider. The agent edits the design and simulation. Use Install to connect to physical boards; custom C source requires a firmware rebuild.' }));
-  return box;
+  robotWords(box); return box;
 }
 
 /* ───────── the thread list ───────── */
@@ -138,7 +138,7 @@ function chatView(th) {
     box.append(d);
   }
   box.append(el('div', { class: 'ai-feed', id: 'aiFeed', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation with the AI agent' }));
-  const input = UI.textarea( { id: 'aiInput', class: 'ai-input', rows: '2', placeholder: T ? 'Ask about what it found, or tell it what to do next…' : AI_HOST.el ? 'Ask about this program, or what to change…' : 'Ask it to fly, build, tune or test…', 'aria-label': 'Message to the AI agent' });
+  const input = UI.textarea( { id: 'aiInput', class: 'ai-input', rows: '2', placeholder: T ? 'Ask about what it found, or tell it what to do next…' : AI_HOST.el ? 'Ask about this program, or what to change…' : robotFlies() ? 'Ask it to fly, build, tune or test…' : 'Ask it to drive, build, tune or test…', 'aria-label': 'Message to the AI agent' });
   const send = UI.button( { class: 'btn primary', type: 'button', id: 'aiSend', text: 'Send' });
   const stop = UI.button( { class: 'btn', type: 'button', id: 'aiStop', text: 'Stop', onclick: agentStop });
   const go = () => { const t = input.value.trim(); if (!t || agent.busy) return; input.value = ''; agentAsk(t, { thread: th }); };
@@ -166,7 +166,7 @@ function triggerEditor(T, th) {
   const kf = UI.input( { type: 'checkbox' }); kf.checked = !!T.keepFlying; kf.addEventListener('change', () => { T.keepFlying = kf.checked; ch(); });
   box.append(...[el('div', { class: 'ai-row' }, kind, val), expr ? el('div', { class: 'ai-row' }, expr) : null, err,
     el('label', { class: 'ai-field' }, el('span', { class: 'lbl', text: 'Tell the AI' }), msg),
-    el('div', { class: 'ai-row small' }, el('label', { class: 'check' }, on, 'on'), el('label', {}, 'again after ', gap, ' s'), el('label', { class: 'check', title: 'Let the simulation run while the AI thinks, as a real drone would, instead of pausing it' }, kf, 'keep flying')),
+    el('div', { class: 'ai-row small' }, el('label', { class: 'check' }, on, 'on'), el('label', {}, 'again after ', gap, ' s'), el('label', { class: 'check', title: 'Let the simulation run while the AI thinks, as a real one would, instead of pausing it' }, kf, 'keep flying')),
     T.kind === 'expr' ? el('p', { class: 'hint', text: 'Reads: ' + Object.keys(agentSample()).join(', ') + '.' }) : null].filter(Boolean));
   return box;
 }
@@ -245,7 +245,7 @@ function settingsView() {
   const chk = (id, label, k) => { const i = UI.input( { type: 'checkbox', id }); i.checked = !!C[k]; i.addEventListener('change', () => { C[k] = i.checked; agentSave(); }); return el('label', { class: 'check', for: id }, i, label); };
   const budget = numField('aiBudget', { label: 'Requests this session, at most', min: 1, max: 1000, step: 1, u: '', dp: 0, int: true }, () => C.budget, v => { C.budget = Math.round(v); agentSave(); agentUi(); });
   const beh = UI.card( { class: 'ai-card' }, el('span', { class: 'lbl', text: 'While it works' }),
-    chk('aiPause', 'Pause the simulation while the AI thinks (a trigger can keep it flying)', 'pauseThinking'),
+    chk('aiPause', 'Pause the simulation while the AI thinks (a trigger can keep it running)', 'pauseThinking'),
     chk('aiAsk', 'Ask me before it changes the program', 'askFormulas'),
     numField('aiRounds', { label: 'Ask to continue after this many requests in one turn', min: 5, max: 200, step: 5, u: '', dp: 0, int: true }, () => C.roundLimit, v => { C.roundLimit = Math.round(v); agentSave(); }).node,
     chk('aiSee', 'The model can see images: let it look at the 3D view', 'canSee'),

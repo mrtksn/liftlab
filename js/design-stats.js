@@ -27,10 +27,15 @@ function droneDesignStats() {
 function renderDesignHud() {
   if (!editMode) return;
   const s = droneDesignStats();
-  const rows = [
+  const cog = `CoG (${s.rigid.c.map(x=>(x*1000).toFixed(0)).join(',')}) mm`, D = envRes?.drive, up = D && Math.round(D.climb*R2D);
+  const rows = !s.motors ? [   // (it stays on the ground)
+    `mass ${s.mass.toFixed(3)} kg · battery ${s.energy.toFixed(1)} Wh`,
+    D ? `${wheelMotors().length} driven of ${wheels().length} wheels · ${(D.speed || D.side).toFixed(2)} m/s · ${Math.round(D.turn*R2D)}°/s · slopes ${up}°` : `${joints().length} joints`,
+    cog,
+  ] : [
     `mass ${s.mass.toFixed(3)} kg · ${s.motors} rotors / ${s.area.toFixed(4)} m²`,
     `disk loading ${s.diskLoading==null?'—':s.diskLoading.toFixed(1)+' N/m²'} · T/W ${s.tw.toFixed(2)}× · battery ${s.energy.toFixed(1)} Wh`,
-    `CoG (${s.rigid.c.map(x=>(x*1000).toFixed(0)).join(',')}) mm · max ${s.motors?Math.round(s.rpm).toLocaleString():'—'} rpm · tip Mach ${s.motors?s.mach.toFixed(2):'—'}`,
+    `${cog} · max ${s.motors?Math.round(s.rpm).toLocaleString():'—'} rpm · tip Mach ${s.motors?s.mach.toFixed(2):'—'}`,
   ];
   ['hudTime','hudPos','hudCmd'].forEach((id,i) => setText(document.getElementById(id),rows[i]));
 }

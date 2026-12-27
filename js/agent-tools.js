@@ -27,7 +27,7 @@ async function agentRun(seconds, o = {}) {
   let test = null;
   if (o.until) { test = triggerTest({ id: 'until:' + o.until, kind: 'expr', expr: o.until }); if (!test) throw new Error('until: ' + triggerFn.get('until:' + o.until).err); }
   const win = { altMin: Infinity, altMax: -Infinity, errMax: 0, tiltMax: 0 }, note = s => {
-    win.altMin = Math.min(win.altMin, s.alt); win.altMax = Math.max(win.altMax, s.alt); win.errMax = Math.max(win.errMax, s.err); win.tiltMax = Math.max(win.tiltMax, s.tilt); };
+    win.altMin = Math.min(win.altMin, s.alt); win.altMax = Math.max(win.altMax, s.alt); win.errMax = Math.max(win.errMax, s.err || 0); win.tiltMax = Math.max(win.tiltMax, s.tilt); };
   let why = 'time', last = performance.now();
   const sig = agent.abort && agent.abort.signal;
   while (S.t < until - 1e-9) {
@@ -47,7 +47,7 @@ async function agentRun(seconds, o = {}) {
   if (S.t >= until - 1e-9 && running && agent.cfg.pauseThinking) { running = false; renderRun(); }
   const s = agentSample(); note(s);
   return { ran_s: r2(S.t - t0), ended: why, now: s,
-    over_that_time: { alt_min: r2(win.altMin), alt_max: r2(win.altMax), max_distance_to_target: r2(win.errMax), max_tilt_deg: r1(win.tiltMax) },
+    over_that_time: { alt_min: r2(win.altMin), alt_max: r2(win.altMax), max_distance_to_target: robotFlies() ? r2(win.errMax) : undefined, max_tilt_deg: r1(win.tiltMax) },
     events: agentEvents(6).filter(e => parseFloat(e) >= t0 - 1e-6) };
 }
 
@@ -63,7 +63,7 @@ function agentConfirm(item, text) {
 const AGENT_TOOLS = {
   get_state: { desc: 'The simulation now: time, flight phase, position, velocity, attitude, target, battery, wind, the airframe check, edited or stopped formulas, latches, recent events.',
     params: obj({}), run: () => agentState() },
-  get_history: { desc: 'Recorded telemetry of the last seconds (up to 120 s), sampled every `every` seconds. Fields: t x y alt vx vy climb speed roll pitch yaw tilt tx ty tz heading err (distance to target) batt volts crashed phase flying aero.',
+  get_history: { desc: 'Recorded telemetry of the last seconds (up to 120 s), sampled every `every` seconds. Fields: t x y alt vx vy climb speed roll pitch yaw tilt tx ty tz heading err (distance to target; these five for one that flies) batt volts crashed phase flying moving aero.',
     params: obj({ seconds: { type: 'number' }, every: { type: 'number' }, fields: { type: 'array', items: { type: 'string' } } }),
     run: a => {
       const from = S.t - clamp(num(a.seconds, 10), 0.1, 120), every = Math.max(0.1, num(a.every, 0.5)), f = a.fields && a.fields.length ? ['t', ...a.fields.filter(k => k !== 't')] : null;
@@ -205,13 +205,13 @@ const AGENT_TOOLS = {
   wait: { desc: 'Run the simulation for some seconds (up to 120) and report: the state at the end, the range of height, distance to target and tilt over that time, and events. `until`: stop early when this expression is true (fields as get_history, e.g. "err < 0.1"). `fast`: as fast as the computer goes instead of real time. Stops on a crash.',
     params: obj({ seconds: { type: 'number' }, until: { type: 'string' }, fast: { type: 'boolean' } }, ['seconds']),
     run: a => agentRun(a.seconds, a) },
-  fly: { desc: 'Fly the simulated drone with its program: takeoff (Run, Arm and Take off, then it holds its position), land, goto (a target x, y, z [m] from the origin, and heading [deg], each optional: unchanged when left out; it must hold its position already; it goes round what is in the way, and as near as it fits), hold (where it is), home (over where it started), or level (how far the keys move the sticks, and how fast goto flies: gentle, normal, sport). takeoff, land, goto and home take time: run, then read flying_to in the answer or get_state.',
+  fly: { desc: 'Fly the simulated drone with its program: takeoff (Run, Arm and Take off, then it holds its position), land, goto (a target x, y, z [m] from the origin, and heading [deg], each optional: unchanged when left out; it must hold its position already; it goes round what is in the way, and as near as it fits), hold (where it is), home (over where it started), or level (how far the keys move the sticks, and how fast goto flies: gentle, normal, sport). takeoff, land, goto and home take time: run, then read flying_to in the answer or get_state. For a robot that drives, takeoff is Run and Arm, land takes Arm off; stick and program_run move it.',
     params: obj({ action: { type: 'string', enum: ['takeoff', 'land', 'goto', 'hold', 'home', 'level'] }, x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' }, heading: { type: 'number' }, level: { type: 'string', enum: ['gentle', 'normal', 'sport'] } }, ['action']),
     run: a => {
       if (a.action === 'level') { setPilotLevel(a.level || 'normal'); return { level: pilot.level }; }
       let why = '';
       if (a.action === 'takeoff') why = simLaunch() ? '' : 'this design has no program with Arm and Take off';
-      else if (a.action === 'land') { const k = rtPilotKnob('fly'); if (!k) why = 'this program has no Take off switch'; else { endFlyTo('Landing.'); k.R.knobs[k.k.name] = k.k.min ?? 0; } }
+      else if (a.action === 'land') { const k = rtPilotKnob('fly') || (robotFlies() ? null : rtPilotKnob('arm')); if (!k) why = 'this program has no Take off switch'; else { endFlyTo('Landing.'); k.R.knobs[k.k.name] = k.k.min ?? 0; } }
       else if (a.action === 'hold') pilotHold();
       else if (a.action === 'home') why = rtPilotKnob('home') ? (pilotHome(), '') : flyHome();
       else {
@@ -240,10 +240,11 @@ const AGENT_TOOLS = {
       syncSp();
       return { ...Object.fromEntries(Object.keys(ENV_RANGE).map(k => [k, envr[k]])), terrain: terrain.kind, extras: Object.fromEntries(SIM_EXTRAS.map(x => [x.id, extraOn(x.id)])) };
     } },
-  break_part: { desc: 'Make a part fail in flight, to test the drone: a motor (mode: stop, loss, prop), a joint (jam, limp), or the battery (id "battery"; mode: cell, cut). Until the next reset.',
+  break_part: { desc: 'Make a part fail while it runs, to test the robot: a motor (mode: stop, loss, prop), a joint (jam, limp), the battery (id "battery"; mode: cell, cut), or the link to the ground (id "link"). Until the next reset or repair_all.',
     params: obj({ id: { type: ['integer', 'string'] }, mode: { type: 'string' } }, ['id']),
     run: a => {
       if (a.id === 'battery') { breakBattery(a.mode === 'cut' ? 'cut' : 'cell', 'broken by the AI agent'); return { broke: 'battery' }; }
+      if (a.id === 'link') { breakLink('cut by the AI agent'); return { broke: 'link' }; }
       const c = partOf(a.id); if (c.type !== 'motor' && c.type !== 'joint') throw new Error('only a motor, a joint or the battery');
       breakDevice(c, a.mode || c.failMode, 'broken by the AI agent'); return { broke: c.name, mode: a.mode || c.failMode };
     } },

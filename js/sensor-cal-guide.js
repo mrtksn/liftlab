@@ -212,4 +212,5 @@ function scalGRender() {
     tools.append(UI.button({ class: 'btn sm', type: 'button', text: 'Close', onclick: () => { scalG.done = false; scalGRender(); } }));
     box.append(tools);
   }
+  robotWords(box);
 }

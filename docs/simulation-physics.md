@@ -91,11 +91,22 @@ A touch has the part's times the surface's.
 caster's fork too. It touches where its rounded rim meets a face or an edge, worked out exactly, so it rolls smoothly over
 boards and triangles and climbs a low kerb. A wide one touches at both sides. What its tyre does there is its type's code: how
 hard it pushes back, what it holds along and across before it slips, its rolling resistance, and what it takes to turn it on the
-spot. Rollers (omni, mecanum) give way across their axles and hold along them.
+spot. Rollers (omni, mecanum) give way across their axles and hold along them. A tyre that rolls **creeps**: it stands on new rubber
+all the time, so one that pushes goes a little less far than it turns, and one held sideways drifts that way. It is a share of the way
+rolled, larger the harder it pushes (`creep`, 5 % at a push as large as its load); standing still there is none.
 
-Not modelled: a grip of its own for sliding, slower than the one for holding; a tyre that creeps or steers by its slip angle; a tyre
-that gives sideways; wheels that turn in an assembly that came off. The frame's air drag is a small drone's on every robot. A
-robot doesn't push loose cargo along.
+**What a robot on wheels can do** (the airframe's check, `driveCalc` in `js/drive.js`): what each wheel and the rest of it carries on
+the flat, how fast its motors bring it ahead, sideways and round against what rolling takes, and the steepest slope: until its wheels
+slip, its motors stall or it tips back. It says so when it drags its frame, falls over, can't turn or is too weak.
+
+**A robot that is out of reach.** Health → Link loses the link to the ground: controls no longer reach the robot, and its program does
+what it does then ([the driving program](drive-program.md), [cover](fc-runtime.md#panic)).
+
+**What it costs.** A step takes 38 µs on the Quad X in Chrome (Apple M1), 44 on the hexacopter, 79 on the tilt-rotor quad: grip and
+wheels are 1 to 2 % of it (about 1 µs). The rover's takes 74, its two wheels and its caster being four more bodies that turn.
+
+Not modelled: a grip of its own for sliding, slower than the one for holding; a tyre that gives sideways; wheels that turn in an
+assembly that came off. The frame's air drag is a small drone's on every robot. A robot doesn't push loose cargo along.
 
 ## Airflow, aerodynamic data and sensors
 
@@ -168,6 +179,10 @@ The animation loop estimates an **11 ms physics CPU budget per frame** and caps 
 slopes, wheels that hold, spin and brake at their grip, rolling without slipping, a turn on the spot, casters that swing round,
 kerbs, boards and meshes without a step at their seams, omni and mecanum drives going where their wheels say, a robot carried by
 what moves under it, and wheels that come off. No real robot has been measured against it.
+
+`node tools/test_rover.js` drives the shipped rover: a square, slopes, home, thirteen other robots like it (each kind of joint motor,
+no encoder, no IMU, four wheels, mecanum, a ball), and what goes wrong. `node tools/test_rover_page.js rover|quadx|ground` checks the
+page's side of the link, `node tools/test_rover.cjs` the page itself, `tools/test_flight_fw.js` the same program in the ESP32's firmware.
 
 `node tools/test_structure.js` checks the vibration (the table above), that nothing of it is left when it is off, and that the other
 layouts fly with it on; `node tools/test_materials.js` the materials, the masses that follow from them and what a design carries;

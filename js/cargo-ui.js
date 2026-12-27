@@ -70,7 +70,7 @@ function cargoSecBuild() {
   box.append(el('span', { class: 'lbl', text: 'To pick up' }), el('div', { id: 'cargoItems' }));
   const add = UI.button( { class: 'btn', type: 'button', text: '+ Thing to pick up' });
   add.addEventListener('click', () => { if (cargoWorld.items.length >= 8) return; cargoWorld.items.push({ name: 'Parcel ' + (cargoWorld.items.length + 1), mass: 0.2, size: [0.1, 0.1, 0.08], at: [1 + 0.4 * cargoWorld.items.length, -0.6] }); cargoWorldSave(); cargoItemsBuild(); });
-  box.append(add, el('p', { class: 'hint', text: 'Boxes resting on whatever is under them, from the start point (X forward, Y left at the start). They move to where you set them at the next reset. Fly an open latch over one, within its reach, and close it.' }));
+  box.append(add, el('p', { class: 'hint', text: 'Boxes resting on whatever is under them, from the start point (X forward, Y left at the start). They move to where you set them at the next reset. Bring an open latch over one, within its reach, and close it.' }));
   box.append(el('span', { class: 'lbl', text: 'What happened' }), el('ul', { class: 'cargo-log', id: 'cargoLog' }));
   cargoItemsBuild(); cargoUi.logN = -1;
 }

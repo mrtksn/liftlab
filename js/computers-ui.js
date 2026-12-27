@@ -18,7 +18,7 @@ function buildComputers() {
   const viewSeg=el('div',{class:'seg',role:'group','aria-label':'Show',id:'compViewSeg'},
     UI.button({type:'button','data-comp-view':'parts','aria-pressed':'true',text:'Parts',title:'The electronics as parts: pick one to close in on it',onclick:()=>{if(COMP.focus&&COMP.focus.kind==='wiring')compFocus(null);else compFocus(COMP.focus);}}),
     UI.button({type:'button','data-comp-view':'wiring','aria-pressed':'false',text:'Wiring',title:'Every wire, from the pin it leaves to the part it reaches',onclick:()=>compFocus({kind:'wiring'})}));
-  const inspect=UI.button({class:'btn tog',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching the flight',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
+  const inspect=UI.button({class:'btn tog',id:'benchInspect',type:'button','aria-pressed':'false',text:'Inspect in 3D',title:'Show the electronics pulled apart in the view, or go back to watching it move',onclick:()=>{bench.want=!bench.on;benchSync();renderComputers(true);}});
   pane.append(section('computerToolsSec','Tools','',el('div',{class:'computer-tools comp-viewbar'},libBtn,viewSeg,el('span',{class:'comp-viewbar-end'},inspect,...(typeof upButton==='function'?[upButton()]:[])))),
     section('computerArchSec','Architecture','',el('div',{class:'arch-panel',id:'archPanel'})),
     section('computerBoardsSec','Boards','',list('boardList')),
@@ -43,7 +43,7 @@ function renameComputer(apply) {
 function renderComputers(full) { keepFocus(() => renderComputers1(full)); }
 function renderComputers1(full) {
   if(!COMP.built)return;
-  const C=computers(),sig=JSON.stringify(C)+'|'+cfg.comps.map(c=>[c.id,c.type,c.kind,c.name,c.battery,c.pack?JSON.stringify(c.pack):'',c.deviceW||0,c.elec,c.boardId,!!c.camera,c.csiBoardId,c.type==='mass'?Math.round(c.mass*1000):c.type==='joint'?[motorTypeId(c),motorSetting(c,'busId'),motorCounts(c)]:c.mtype]).join(';')+'|'+JSON.stringify([COMP.focus,bench.on])+'|'+JSON.stringify([battCfg()]);
+  const C=computers(),sig=JSON.stringify(C)+'|'+cfg.comps.map(c=>[c.id,c.type,c.kind,c.name,c.battery,c.pack?JSON.stringify(c.pack):'',c.deviceW||0,c.elec,c.boardId,!!c.camera,c.csiBoardId,c.type==='mass'?Math.round(c.mass*1000):c.type==='joint'?[motorTypeId(c),motorSetting(c,'busId'),motorCounts(c)]:c.mtype]).join(';')+'|'+JSON.stringify([COMP.focus,bench.on])+'|'+JSON.stringify([battCfg(),typeof quietSays==='function'&&[quietSays(C),jobsPanel()?.slow]]);   // (what its program does without the ground, and whether it has a part on the Pi)
   const wsig=sig.slice(0,sig.lastIndexOf('|'));
   if(wsig!==COMP.wsig){COMP.wsig=wsig;if(typeof bench!=='undefined'&&bench.on)droneShown='';}   // (the bench redraws its wires when the wiring changes)
   if(full||COMP.sig!==sig){
@@ -51,7 +51,7 @@ function renderComputers1(full) {
     try{
       renderComputerList(C);
       renderHardware();
-      renderComputerDetail();
+      renderComputerDetail(); robotWords($('#hardwareRows'));
     }finally{COMP.rendering=false;}
   }
 }
@@ -76,7 +76,7 @@ function renderComputerList(C){
   const comps=cfg.comps,count=(id,n)=>setText($('#'+id+'Count'),n?String(n):'');
   // boards
   const boards=C.boards.map(b=>{const K=BOARD_KINDS[b.kind],body=boardBodyOf(b),does=jobsSay(b,C);
-    return crow({kind:'board',id:b.id},{'data-board':b.id},K.mcu?'MCU':'Linux','tag-board',b.name,[K.label,does||'nothing to do',body?gramsOf(body):'not on the airframe'].filter(Boolean).join(' · '),body?'':'virtual');});
+    return crow({kind:'board',id:b.id},{'data-board':b.id},K.mcu?'MCU':'Linux','tag-board',b.name,[K.label,does||'nothing to do',body?gramsOf(body):robotSays('not on the airframe')].filter(Boolean).join(' · '),body?'':'virtual');});
   boards.push(crow({kind:'board',id:'ground'},{'data-board':'ground'},'Ground','tag-ground',C.ground.name,[BOARD_KINDS[C.ground.kind].label,jobsSay('ground',C)||'this end of the links'].join(' · ')));
   $('#boardList').replaceChildren(...boards);count('computerBoardsSec',C.boards.length+1);
   // power
@@ -86,7 +86,7 @@ function renderComputerList(C){
     const some=(f,one)=>{const n=mine.filter(f).length;return n?[(n>1&&n===ks.filter(f).length?'all ':'')+n+' '+one+(n>1?'s':'')]:[];};
     const what=[...mine.filter(k=>k.kind!=='motor').map(k=>k.name),...some(onEsc,'ESC'),...some(onJoint,'joint motor')];
     return crow({kind:'power',id:s.id},{'data-power':s.id},sourceSpec(C,s,comps).T.tag,'tag-power',s.name,sourceLabel(C,s,comps)+' · '+(on?(what.length?'powers '+what.join(', '):'powers nothing yet'):'not connected'),on&&what.length?'':'empty');
-  }),...(srcs.length?[]:[crow({kind:'addpower'},{'data-power':'none'},'None','tag-power','No power','Nothing powers the drone: add a battery in the Architecture','empty')]));
+  }),...(srcs.length?[]:[crow({kind:'addpower'},{'data-power':'none'},'None','tag-power','No power',robotSays('Nothing powers the drone: add a battery in the Architecture'),'empty')]));
   count('computerPowerSec',srcs.length);
   // sensors
   const sens=comps.filter(c=>c.type==='sensor');
@@ -377,7 +377,8 @@ function boardRemove(id){
   if(COMP.focus?.kind==='board'&&COMP.focus.id===id){COMP.focus=null;benchFocus(null);}setComputers(D,'remove');renderComputers(true);
 }
 function mountHardware(box,selector){for(const n of [...$('#hardwareRows').querySelectorAll(selector)])box.append(n);}
-function renderComputerDetail(){
+function renderComputerDetail(){renderComputerDetail1();robotWords(COMP.detail);robotWords($('#computerDlgBody'));}
+function renderComputerDetail1(){
   const dlg=$('#computerDlg');
   if(dlg&&dlg.open&&COMP.view){renderDetailInto(COMP.view,$('#computerDlgBody'),t=>{$('#computerDlgTitle').textContent=t;},()=>dlg.close());moreHere($('#computerDlgBody'),$('#computerDlgTitle'));}
   const host=$('#compDetailBody');

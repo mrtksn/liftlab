@@ -21,7 +21,7 @@ function world(onDrone) {
   const R = { drone: onDrone, t: 0, C: { pi: {}, panel: { knobs: K, pi: { show: ['phase'] } } }, knobs: Object.fromEntries(K.map(k => [k.name, k.value])), pulses: new Set(), logs: [], tel: new Float32Array(40), piTel: new Float32Array(40), pi: { show: [2] } };
   const ctx = { console, setInterval: f => { tick = f; }, performance: { now: () => now * 1000 }, ARM: { note: null, start: 0 }, DL: { rt: R, telT: now, seq: 0 }, DL_T: { FLAGS: 2 }, DL_KNOB_SEQ: 7,
     dlNow: () => now, dlFresh: (s = 1.5) => s, dlPace: () => ({}), dlPressFrames: () => 3, droneOn: () => W.on, rtNow: () => R, runtimeState: () => W.st, dlAsleep: () => false, dlPiShow: () => W.phase,
-    dlCtl: c => { W.ctl.push(c); if (W.up && W.takes) W.flags = c === 1 ? 5 : c === 2 ? 4 : W.flags; }, armDrop: () => { W.dropped = true; }, liftlabConsole: { write: (l, s, t) => W.said.push(t) } };
+    dlCtl: c => { W.ctl.push(c); if (W.up && W.takes) W.flags = c === 1 ? 5 : c === 2 ? 4 : W.flags; }, armDrop: () => { W.dropped = true; }, linkLost: () => !!W.lost, robotWord: () => 'drone', liftlabConsole: { write: (l, s, t) => W.said.push(t) } };
   ctx.globalThis = ctx; vm.createContext(ctx);
   vm.runInContext(js('rt-program.js').match(/^const rtLabel = .*$/m)[0], ctx);
   vm.runInContext(js('drone-press.js') + '\nthis.P = { PRESS, pressState, pressFrame, pressSent, pressSim, pressWant, pressFresh, pressHeard };', ctx);
@@ -70,6 +70,9 @@ for (const real of [true, false]) {
   W.program = (n, v, log) => { if (v && (n === 'holdPosition' || n === 'manual')) log(n === 'manual' ? 'manual refused: throttle down first' : 'position hold on'); };
   w.press('holdPosition'); w.set('manual', 1); w.run(0.5);
   CHECK(w.st('holdPosition') === 'ok' && w.st('manual') === 'no: throttle down first' && w.R.knobs.manual === 0, at + 'two at once: each its own answer');
+}
+{ // the simulator, its link lost (Health): nothing gets there
+  const w = world(false); w.W.lost = true; w.press('forward'); w.run(4); CHECK(w.st('forward') === 'no: it didn\'t reach the drone', 'the simulator, its link lost: ' + w.st('forward'));
 }
 { // the simulator paused, or not running
   const w = world(false); w.W.paused = true; w.set('fly', 1); w.run(10); CHECK(w.st('fly') === 'wait' && w.R.knobs.fly === 1, 'the simulator paused: it waits, no error');

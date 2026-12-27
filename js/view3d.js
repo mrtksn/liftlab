@@ -4,21 +4,21 @@
 const view = { follow: true, chase: false };
 // What the view draws: each overlay on its own switch (Settings → View). The defaults are what a new viewer
 // sees; their choice is remembered in their browser.
-const LAYERS = [
-  { key: 'thrust', label: 'Thrust', group: 'Forces', on: true, tip: 'Each rotor\'s thrust, along its axis' },
+const LAYERS = [   // (fly: only a robot with propellers has it to show)
+  { key: 'thrust', label: 'Thrust', group: 'Forces', on: true, fly: true, tip: 'Each rotor\'s thrust, along its axis' },
   { key: 'weight', label: 'Weight', group: 'Forces', on: true, tip: 'Gravity at the true centre of mass' },
   { key: 'wind', label: 'Wind', group: 'Forces', on: true, tip: 'Wind direction and strength' },
   { key: 'lift', label: 'Wing lift', group: 'Forces', on: true, tip: 'Each wing\'s lift: across the air past it, from where it acts' },
   { key: 'drag', label: 'Wing drag', group: 'Forces', on: true, tip: 'Each wing\'s drag: along the air past it, from where it acts' },
-  { key: 'rtorque', label: 'Rotor torque', group: 'Torque', on: false, tip: 'Each rotor\'s reaction torque on the frame, opposite to its spin: what makes the drone yaw (Q toggles torque)' },
+  { key: 'rtorque', label: 'Rotor torque', group: 'Torque', on: false, fly: true, tip: 'Each rotor\'s reaction torque on the frame, opposite to its spin: what makes the drone yaw (Q toggles torque)' },
   { key: 'ntorque', label: 'Net torque', group: 'Torque', on: false, tip: 'Everything turning the drone about its centre of mass, smoothed (Q toggles torque)' },
-  { key: 'spin', label: 'Prop spin', group: 'Airframe', on: true, tip: 'Which way each prop turns' },
-  { key: 'servo', label: 'Servo range', group: 'Airframe', on: true, tip: 'The swing range of servos that steer a rotor' },
+  { key: 'spin', label: 'Prop spin', group: 'Airframe', on: true, fly: true, tip: 'Which way each prop turns' },
+  { key: 'servo', label: 'Servo range', group: 'Airframe', on: true, fly: true, tip: 'The swing range of servos that steer a rotor' },
   { key: 'cog', label: 'Centre of mass', group: 'Airframe', on: true, tip: 'The true centre of mass (dot) and where the controller thinks it is (ring)' },
   { key: 'beam', label: 'Sensor beams', group: 'Airframe', on: true, tip: 'Rangefinder beams' },
-  { key: 'air', label: 'Airflow', group: 'Airframe', on: false, tip: 'The rotor wakes' },
-  { key: 'trail', label: 'Trail', group: 'Flight', on: true, tip: 'The path flown' },
-  { key: 'target', label: 'Target', group: 'Flight', on: true, tip: 'The position the drone is flying to' },
+  { key: 'air', label: 'Airflow', group: 'Airframe', on: false, fly: true, tip: 'The rotor wakes' },
+  { key: 'trail', label: 'Trail', group: 'Flight', on: true, tip: 'The path it took' },
+  { key: 'target', label: 'Target', group: 'Flight', on: true, fly: true, tip: 'Where it is going' },
   { key: 'onboard', label: 'Onboard camera', group: 'Flight', on: false, card: 'paneGs|Camera', tip: 'What the selected drone\'s camera sees, over the view. Off: in the Ground tab' },
   { key: 'ground', label: 'Ground map', group: 'Flight', on: false, card: 'paneNavigation|Ground map', tip: 'With Navigation: the room from above as the drone\'s cameras have seen it, over the view. Off: in the Navigation tab. A click on it sends the drone there' },
   { key: 'heading', label: 'Forward', group: 'Flight', on: true, tip: 'A level arrow beside the drone: the way the forward key (and stick) moves it' },
@@ -27,7 +27,7 @@ const LAYERS = [
   { key: 'viewctl', label: 'View controls', group: 'Scene', on: true, tip: 'The axes and the camera buttons, top right (Persp/Ortho, Top, Front, Side, Iso)' },
   { key: 'readouts', label: 'Readouts', group: 'Scene', on: true, tip: 'Position, speed and torque numbers, top left' },
   { key: 'legend', label: 'Legend', group: 'Scene', on: true, tip: 'The colour key, top left' },
-  { key: 'day', label: 'Daylight and weather', group: 'Sky', on: true, tip: 'Sky, sun, shadows and weather. Off: the plain view. The flight is the same either way' },   // (daylight.js)
+  { key: 'day', label: 'Daylight and weather', group: 'Sky', on: true, tip: 'Sky, sun, shadows and weather. Off: the plain view. It changes only the picture' },   // (daylight.js)
 ];
 // (one with a card is that card over the view or in its tab: card-over.js knows which, and keeps it)
 for (const L of LAYERS) if (L.card) Object.defineProperty(view, L.key, { enumerable: true, get: () => overHas(L.card), set: on => overSet(L.card, !!on) }); else view[L.key] = L.on;
@@ -76,6 +76,12 @@ function stepCamAnim() {
   cam.az = a.az0 + a.daz * k; cam.el = a.el0 + (a.el1 - a.el0) * k;
   if (a.dist1 != null) cam.dist = a.dist0 + (a.dist1 - a.dist0) * k;   // (and the distance, when a glide says)
   if (u >= 1) cam.anim = null;
+}
+// A robot that has just come (added, or there as the page opens), when it is too small to make out from here: the view goes
+// as near as its size asks. A quadcopter's is how the view starts.
+function camMeet(glide = true) {
+  const near = clamp(cReach * 12.5, 0.6, maxDist()); if (cam.dist < 2 * near) return;
+  if (glide) cam.anim = { az0: cam.az, el0: cam.el, daz: 0, el1: cam.el, dist0: cam.dist, dist1: near, t0: performance.now(), dur: 700 }; else cam.dist = near;
 }
 const Z = new THREE.Vector3(0, 0, 1);
 // A colour of the design's, for the scene. Under a sky it is the palette that reads against it, light or dark, but for the
@@ -660,12 +666,12 @@ function updateScene(selected = true) {
     const yaw = droneYaw(), s = Math.max(0.12, cReach * 0.85);
     headArrow.position.set(...hub); headArrow.rotation.set(0, 0, yaw); headArrow.scale.set(s, s, 1);   // level, at the drone's height, whatever its tilt
   }
-  const aim = followOn() ? followTarget() : (typeof fleet !== 'undefined' && fleet.visual?.goal) || [setpoint.x, setpoint.y, setpoint.z];   // (the real drone's: the spot it holds)
+  const flies = robotFlies(), aim = followOn() ? followTarget() : (typeof fleet !== 'undefined' && fleet.visual?.goal) || (flies ? [setpoint.x, setpoint.y, setpoint.z] : null);   // (the real drone's: the spot it holds. A robot on the ground has none here)
   spMarker.visible = !!aim && live && view.target && !guide; if (aim) { spMarker.position.set(...aim); spMarker.children[1].scale.z = aim[2]; }
   trailLine.visible = live && view.trail && !guide;
   if (view.trail && trail.length > 1) { trailLine.geometry.dispose(); trailLine.geometry = new THREE.BufferGeometry().setFromPoints(trail.map(p => new THREE.Vector3(...p))); }
   if (!selected) return;
-  let tgt = guide ? new THREE.Vector3(...guide.at) : view.follow || editMode ? new THREE.Vector3(...hub) : new THREE.Vector3(setpoint.x, setpoint.y, setpoint.z);
+  let tgt = guide ? new THREE.Vector3(...guide.at) : view.follow || editMode ? new THREE.Vector3(...hub) : flies ? new THREE.Vector3(setpoint.x, setpoint.y, setpoint.z) : new THREE.Vector3(...spawnAt);
   const selC = editMode && compById(edit.sel);
   if (selC) {   // editing: orbit round the selected part; with the servo panel open, keep it clear of the panel
     // The centre is set when the part is picked (clicking it again re-centres), not followed: dragging a part
@@ -679,8 +685,8 @@ function updateScene(selected = true) {
   if (typeof bench !== 'undefined' && bench.on && editMode) { try { const bt = benchFrame(hub); if (bt) tgt = bt; } catch (e) { console.error(e); bench.on = false; } }
   cam.target.lerp(guide ? tgt : tgt.add(cam.pan), view.follow || guide ? 0.12 : 0.06);
   if (guide && guide.dist) cam.dist += (guide.dist - cam.dist) * 0.08;   // (the guide frames the drone close up)
-  if (view.chase && live && !guide) {  // swing the camera behind the target heading
-    let d = (followOn() ? droneYaw() : setpoint.yaw * D2R) + Math.PI - cam.az; d = Math.atan2(Math.sin(d), Math.cos(d));
+  if (view.chase && live && !guide) {  // swing the camera behind the target heading (on the ground: its own)
+    let d = (followOn() || !flies ? droneYaw() : setpoint.yaw * D2R) + Math.PI - cam.az; d = Math.atan2(Math.sin(d), Math.cos(d));
     cam.az += d * 0.06;
   }
   updateCamera();

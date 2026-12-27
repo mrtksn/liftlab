@@ -155,7 +155,7 @@ static int gyro_offset(void) {
     if (is == GYRO_ZERO_TURNING) {
       snprintf(t, sizeof t, "gyro %.1f %.1f %.1f °/s off its calibration: turning? %s", (b[0] - HW.gyro_bias[0]) * 57.3, (b[1] - HW.gyro_bias[1]) * 57.3, (b[2] - HW.gyro_bias[2]) * 57.3, tries < 4 ? "measuring again" : "not taken"); post(t);
       if (tries == 4) post("(if it stood still: calibrate the IMU again in LiftLab)");
-    } else post(tries < 4 ? "the drone is moving: measuring the gyro offset again" : "the drone kept moving: no measured gyro offset");
+    } else post(tries < 4 ? "it is moving: measuring the gyro offset again" : "it kept moving: no measured gyro offset");
   }
   return 0;
 }
@@ -235,7 +235,7 @@ static void drv_said(int role, const char *why) { char t[120]; snprintf(t, sizeo
 static int drv_read(int role, float *out, int n) {
   drv_set *D = sets_now(&DRV); const int i = D ? drv_find(D, role, 0) : -1;
   if (i < 0) {
-    if (!drv_none_said) { drv_none_said = 1; char t[120]; snprintf(t, sizeof t, "the %s's driver is in code: it comes with the flight program (send one)", DRV_ROLE[role]); post(t); }
+    if (!drv_none_said) { drv_none_said = 1; char t[120]; snprintf(t, sizeof t, "the %s's driver is in code: it comes with the program (send one)", DRV_ROLE[role]); post(t); }
     return -2;
   }
   const int64_t now = esp_timer_get_time();
@@ -585,7 +585,7 @@ static void setting(const char *line) {
     if (!HW.pmon_chip) { report("power: no power monitor (pmon=CHIP,ADDRESS,USE,SHUNT...)"); return; }
     float v[3], a[3], m[3]; int fresh = pmon_get(v, a, m); char chip[24]; if (HW.pmon_chip == HW_PMON_CODE) snprintf(chip, sizeof chip, "driver in code"); else snprintf(chip, sizeof chip, "INA%d", HW.pmon_chip);
     const drv_set *D = sets_now(&DRV); const int none = HW.pmon_chip == HW_PMON_CODE && (!D || drv_find(D, DRV_POWER, 0) < 0);
-    int k2 = snprintf(s, sizeof s, "power: %s at 0x%02x%s", chip, HW.pmon_addr, fresh ? "" : none ? " not read (its driver comes with the flight program: send one)" : " not answering (wired? pmon address?)");
+    int k2 = snprintf(s, sizeof s, "power: %s at 0x%02x%s", chip, HW.pmon_addr, fresh ? "" : none ? " not read (its driver comes with the program: send one)" : " not answering (wired? pmon address?)");
     static const char *const what[] = { "", "motors' pack", "second pack", "other" };
     for (int k = 0; k < 3 && k2 < (int)sizeof s; k++) if (HW.pmon_use[k]) k2 += snprintf(s + k2, sizeof s - k2, "; channel %d (%s) %.2f V %.3f A %.0f mAh", k + 1, what[HW.pmon_use[k]], (double)v[k], (double)a[k], (double)m[k]);
     report(s); return;
@@ -853,7 +853,7 @@ void app_main(void) {
   int se = hw_sensors_init(&HW, &SENS, log, sizeof log);
   printf("IMU: %s\nbarometer: %s\n%s%s", SENS.imu ? SENS.imu_name : "none", SENS.baro ? SENS.baro_name : "none", log, log[0] ? "\n" : "");
   printf("compass: %s\n", SENS.mag ? SENS.mag_name : "none");
-  if (SENS.imu == 2) printf("The LIS3DH has no gyro: a program gets no rotation from it. Add an MPU-6050 (GY-521) for flying.\n");
+  if (SENS.imu == 2) printf("The LIS3DH has no gyro: a program gets no rotation from it. Add an MPU-6050 (GY-521) for that.\n");
   if (se) printf("no IMU: the program gets no IMU readings\n");
   if ((HW.batt_pin >= 0 || HW.batt2_pin >= 0) && hw_battery_init(&HW)) printf("battery: GPIO %d / %d isn't an ADC1 pin\n", HW.batt_pin, HW.batt2_pin);
 

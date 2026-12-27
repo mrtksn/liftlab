@@ -59,7 +59,7 @@ function swKnobsSync(root, R) {
 function swPressShow(b, ack) {   // (one that must be answered says so itself: ack-ui.js)
   const L = b.querySelector('.rt-press-lbl'); clearTimeout(b._t); clearTimeout(b._t2);
   b.classList.add('is-down'); b._t = setTimeout(() => b.classList.remove('is-down'), 160); if (ack) return;
-  b.classList.add('is-sent'); L.textContent = typeof droneOn === 'function' && droneOn() ? 'Sent to the drone' : 'Sent';
+  b.classList.add('is-sent'); L.textContent = typeof droneOn === 'function' && droneOn() ? robotSays('Sent to the drone') : 'Sent';
   b._t2 = setTimeout(() => { b.classList.remove('is-sent'); L.textContent = 'Press'; }, 1100);
 }
 function swSwitchShow(b, on) {
@@ -68,7 +68,7 @@ function swSwitchShow(b, on) {
 }
 // Each press, in the console: what, and where it went
 function swKnobLog(what) {
-  const where = typeof droneOn === 'function' && droneOn() ? 'the drone' : 'the simulator';
+  const where = typeof droneOn === 'function' && droneOn() ? 'the ' + robotWord() : 'the simulator';
   globalThis.liftlabConsole?.write('info', 'Controls', `${what} (to ${where})`);
 }
 // Stop motors in the header, beside Console, on every screen: the drone while it's connected, else the simulator, and with
@@ -118,9 +118,9 @@ function softwarePanel() {
 }
 function swPanelBuild(host, R) {
   host.textContent = '';
-  const run = UI.button({ class: 'btn', type: 'button', id: 'rtRun', text: 'Run' }), stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'rtStop', text: 'Stop motors', title: 'Stops every motor now, in flight too' });
+  const run = UI.button({ class: 'btn', type: 'button', id: 'rtRun', text: 'Run' }), stop = UI.button({ class: 'btn lab-kill', type: 'button', id: 'rtStop', text: 'Stop motors', title: robotFlies() ? 'Stops every motor now, in flight too' : 'Stops every motor now' });
   run.addEventListener('click', () => { swKnobLog('Run'); runtimeCtl('run'); }); stop.addEventListener('click', () => { swKnobLog('Stop motors'); runtimeCtl('stop'); });
-  const sec = UI.section({ class: 'sec', id: 'rtPanelSec' }, el('h2', {}, document.createTextNode(R && R.drone ? 'On the drone ' : R && R.log ? 'In the flight log ' : 'In the simulator '), el('small', { id: 'rtState' })), el('p', { class: 'hint steady', id: 'rtWhy' }));
+  const sec = UI.section({ class: 'sec', id: 'rtPanelSec' }, el('h2', {}, document.createTextNode(R && R.drone ? robotSays('On the drone ') : R && R.log ? robotSays('In the flight log ') : 'In the simulator '), el('small', { id: 'rtState' })), el('p', { class: 'hint steady', id: 'rtWhy' }));
   if (R && R.drone) sec.append(el('p', { class: 'hint steady', id: 'rtDroneProg' }));   // (the program goes to the drone from the FC lab: Send changes to the drone)
   if (R && R.pi) sec.append(el('p', { class: 'hint steady', id: 'rtPiWhy' }));
   sec.append(el('div', { class: 'design-actions' }, run, stop));

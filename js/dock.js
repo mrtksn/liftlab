@@ -90,6 +90,16 @@ function makeDock({ work, view, spaces: defs, onShow, onChange }) {
     if (next < 0) return; e.preventDefault(); select(P.tabs[next]); byKey.get(P.tabs[next]).button.focus();
   }
 
+  // A tab's words for a kind of robot (its own, in t[kind], where it has them: { label, title, icon }), else its usual ones
+  function say(kind) {
+    for (const t of byKey.values()) {
+      const own = t.own ||= { label: t.label, title: t.title, icon: t.icon }, now = { ...own, ...t[kind] };
+      if (now.label === t.label && now.title === t.title && now.icon === t.icon) continue;
+      Object.assign(t, now); t.text.firstChild.textContent = t.label; t.button.title = t.title || ''; if (t.icon) t.button.querySelector('.ui-tab__icon').innerHTML = t.icon;
+    }
+    for (const s of spaces.values()) within(s, render); document.dispatchEvent(new Event('docklayout'));
+  }
+
   // ---- panels ----------------------------------------------------------------------------------------------
   const DOTS = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.5" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="8" cy="12.5" r="1.4"/></svg>';
   function panelDom(id) {
@@ -482,7 +492,7 @@ function makeDock({ work, view, spaces: defs, onShow, onChange }) {
   }
   // A tab of a space that isn't on screen can be asked for too: it's the one shown when that space comes back.
   return Object.freeze({
-    space,
+    space, say,
     select: (key, notify) => withTab(key, () => select(key, notify)),
     restore() { const shown = ids().map(id => ws.state.panels[id].active); for (const id of ids()) showActive(id); placeFollowers(); for (const k of shown) onShow?.(k); onChange?.(shown[0]); },
     active: key => withTab(key, () => { const id = panelOf(key); return !!id && ws.state.panels[id].active === key; }),   // its pane is the one its panel shows

@@ -46,6 +46,8 @@ for n in ('room_route mesh_contact hardware_wiring motor_wiring sensor_cal flow_
 add('radios', 'node tools/test_radios.js', ['runner/link/*.[ch]', 'runner/pi/serial_baud.*'], cost=2)   # (it builds the link program's own reading of its settings)
 for n, cost in (('fly_commands', 3), ('fly_to', 3), ('nav', 3), ('drone_follow', 3), ('space', 2), ('floor_match', 2), ('calibration', 2), ('board_install', 2)): node('test_' + n, cost=cost)
 for i in range(1, 4): add(f'wheels_{i}', f'node tools/test_wheels.js {i}/3', cost=8)
+for i in range(1, 10): add(f'rover_{i}', f'node tools/test_rover.js {i}/9', cost=12)   # (the shipped robot that drives, its program, and others like it)
+for k in ('rover', 'quadx', 'ground'): add(f'rover_page_{k}', f'node tools/test_rover_page.js {k}', cost=12)
 for i in range(1, 5): add(f'structure_{i}', f'node tools/test_structure.js {i}/4', cost=6)
 node('test_materials', cost=3)
 PARTS = 4

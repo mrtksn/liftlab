@@ -114,6 +114,22 @@ The complete pre-refactor state is commit `53cf25c`, tagged `ui-before-refactor-
 
 With no drone selected both drone sidebars hide and the canvas expands. The views (Simulator, FC lab, Map editor) are tabs in the top bar, each with an icon and a name. The top row (`.shared-header`) is the same in every view and nothing in it moves between them: the logo and the views, the drone with the Drone gallery, the map, Console and Stop motors. It is the only row: below 1440 px the Drone gallery is its icon alone, and below 1280 px the drone and the map go to a row under it (on a phone the map is beside the console). When it gets tight the two lists give way before the drone's state does. The Map editor hides the drone and the map there and keeps their place. The buttons on the 3D view, play and reset among them, are a configuration: [view buttons](view-buttons.md). The build number is in the logo's own spot (`.logo-spot`, `.logo-build`) for a second as the page opens, then in its tooltip. `js/ui-mode.js` picks the phone or full layout in the page's head, so the bar doesn't move as the page opens. The readout tabs are Flight, Health, Control and Environment, with flight targets in Control. Hover shows a craft outline/name, and an empty canvas click deselects. The existing transparent HUD is retained.
 
+## A robot that flies, or one that stays on the ground
+
+One without a propeller drives, or stands and moves its joints (`robotFlies()`, js/drive.js). LiftLab's words speak of a drone;
+`js/robot-words.js` says them of the robot there is, and says them again when that changes. A person's own words (names, programs, maps) stay.
+
+- What code builds: `robotWords(node)` once it is built, or `robotSays(text)`. The page's HTML needs nothing.
+- Where swapping words isn't enough: `data-robot-text`, `data-robot-title` and `data-robot-label` have the text, the title and the
+  label for a robot on the ground. `data-robot="fly"` or `"ground"`: only there for such a robot.
+- A tab: its `ground` (`label`, `title`, `icon`) in `js/ui-shell.js`. A thing the view draws (`LAYERS`) or a kind of extra physics
+  (`SIM_EXTRAS`) that only a propeller has: `flies: true`.
+- The document's `robotkind` event tells of a change, and `<html data-robot-kind>` has it for CSS.
+- The 3D view: no target marker over a robot on the ground, without Follow it looks at where the robot started, and it comes near a
+  small one that is added (`camMeet`).
+
+`tools/test_rover.cjs` reads every tab with the rover open and fails at a word of flying.
+
 ## The Drone gallery
 
 `js/drone-gallery.js`, from its button in the top bar: the one place where drones are named, saved, added, shared, imported and exported. The airframe's tab has none of that: a drone is its computers and program too. *On the map* has the drones there are, a row each (its picture selects it; Save, Save as…, share, ⋯, ×); *My drones* (the design library, `js/designs.js`) and *Layouts* have what can be added, a card each with its picture and figures.

@@ -35,10 +35,10 @@ function tuningBuild(pane, R, pr) {
   // made once and kept through rebuilds (calibration-ui.js)
   const calSec = typeof calSectionEl === 'function' ? calSectionEl() : null, calBox = calSec && calSec.querySelector('#calProgram');
   calBox?.replaceChildren();
-  const tail = () => { if (calSec) { pane.append(calSec); calRender(); } };
-  if (!pr) { tail(); head.append(el('p', { class: 'tune-note', text: 'This design has no flight program, so there is nothing to tune here. Write one in the FC lab (the tab at the top).' })); return; }
+  const tail = () => { robotWords(head); if (calSec) { pane.append(calSec); calRender(); } };
+  if (!pr) { head.append(el('p', { class: 'tune-note', text: 'This design has no flight program, so there is nothing to tune here. Write one in the FC lab (the tab at the top).' })); tail(); return; }
   const panel = (() => { try { return rtPanel(pr.panel); } catch (e) { return null; } })();
-  if (!R || !panel) { tail(); head.append(el('p', { class: 'tune-note', text: panel ? `The program isn't running: ${(runtimeState() || ['', 'not started'])[1]}` : 'The program\'s panel has a mistake in it.' }), UI.button({ class: 'btn', type: 'button', text: 'Open the FC lab', onclick: () => openFcLab({ file: '#panel' }) })); return; }
+  if (!R || !panel) { head.append(el('p', { class: 'tune-note', text: panel ? `The program isn't running: ${(runtimeState() || ['', 'not started'])[1]}` : 'The program\'s panel has a mistake in it.' }), UI.button({ class: 'btn', type: 'button', text: 'Open the FC lab', onclick: () => openFcLab({ file: '#panel' }) })); tail(); return; }
   TUNE_UI.consts = (() => { try { return JSON.parse(pr.constants || '{}'); } catch (e) { return {}; } })();
   for (const n in TUNE_UI.edits) if (!Object.hasOwn(TUNE_UI.consts, n) || TUNE_UI.edits[n] === TUNE_UI.consts[n]) delete TUNE_UI.edits[n];
   const find = UI.input({ type: 'search', id: 'tuneFind', placeholder: 'Find a setting', 'aria-label': 'Find a setting', value: SW_FIND.q });
@@ -46,7 +46,7 @@ function tuningBuild(pane, R, pr) {
   head.append(el('p', { class: 'hint', text: 'Sliders work at once, in flight too. Constants are part of the program: they take effect when you save them, on the ground.' }), find);
   // (an older flight program, or one written by hand: grouped by the tags LiftLab's own give the same names)
   const roles = kn => kn.filter(k => k.filter).map(k => k.filter), has = roles(panel.knobs);
-  if (!has.includes('follow')) {
+  if (robotFlies() && !has.includes('follow')) {
     const what = has.length ? 'a notch that follows the motors' : 'filter sliders, a notch that follows the motors, and the vibration recording';
     const newer = R.drone && (() => { try { return roles(rtPanel(softwareOf().project.panel).knobs).includes('follow'); } catch (e) { return false; } })();
     head.append(el('p', { class: 'tune-note', id: 'tuneOlder', text: newer ? `The drone flies an older program than the design, without ${what}. In the FC lab: Send changes to the drone.` : `This program is without ${what}. If it is LiftLab's flight program, the newest has ${has.length ? 'it' : 'them'}: in the FC lab press Load (your values stay)` + (R.drone ? ', then Send.' : ', then Save.') }),
@@ -90,7 +90,7 @@ function tuningConst(c) {
     if (!Number.isFinite(v) || v === c.value) delete TUNE_UI.edits[c.name]; else TUNE_UI.edits[c.name] = v;
     TUNE_UI.msg = ''; mark();
   });
-  const key = TUNE_UI.C?.panel.design?.[c.name]; if (key) row.querySelector('label').append(el('span', { class: 'tune-link', text: `Also in ${key === 'battery.low' ? 'Computers → Power, the main pack' : 'Computers → ESC configuration'}.` }));
+  const key = TUNE_UI.C?.panel.design?.[c.name]; if (key) row.querySelector('label').append(el('span', { class: 'tune-link', text: /^wheel\./.test(key) ? 'Worked out from its wheels and their motors.' : key === 'out.zero' || key === 'out.unit' ? 'Worked out from the motors.' : `Also in ${key === 'battery.low' ? 'Computers → Power, the main pack' : 'Computers → ESC configuration'}.` }));
   mark(); return row;
 }
 function tuningFind(pane) {

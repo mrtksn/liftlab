@@ -80,7 +80,7 @@ function tkExpand(buf) {
 // outputs at the design's motors)
 function tkCount(off, panel, nOut) {
   const m = tkMasks(off, panel), bits = (x, n) => { let k = 0; for (let i = 0; i < n; i++) k += m[x] >>> i & 1; return k; };
-  const show = panel?.show?.length || 0, pi = panel?.pi, pShow = pi?.show?.length || 0, pOut = panel?.piKnobs?.length || 0;
+  const show = panel?.show?.length || 0, pi = panel?.slow === false ? null : panel?.pi, pShow = pi?.show?.length || 0, pOut = panel?.piKnobs?.length || 0;
   return { all: TK_SN + nOut + show + (pi ? TK_SN + pOut + pShow : 0),
            kept: bits(0, TK_SN) + bits(1, nOut) + bits(2, show) + (pi ? bits(3, TK_SN) + bits(4, pOut) + bits(5, pShow) : 0) };
 }
@@ -109,28 +109,29 @@ function tkCard(R) {
   box.append(...[
     part('The ESP32\'s sensors', ...TK_SENSORS.map(s => row(s.id, s.label, s.about))),
     part('The ESP32\'s program', row('out', 'Outputs', 'what it sends the motors: the Motor commands chart'), ...show.map(n => row('show:' + n, n))),
-    panel?.pi ? part('The Pi\'s program', row('pi.s', 'Its sensors', 'the flow camera and rangefinder as it reads them'), row('pi.out', 'What it sets', 'the knobs it sets on the ESP32'), ...pShow.map(n => row('pi.show:' + n, n))) : null,
+    panel?.pi && panel.slow !== false ? part('The Pi\'s program', row('pi.s', 'Its sensors', 'the flow camera and rangefinder as it reads them'), row('pi.out', 'What it sets', 'the knobs it sets on the ESP32'), ...pShow.map(n => row('pi.show:' + n, n))) : null,
   ].filter(Boolean));
   const keep = UI.button({ class: 'rt-keep ui-keep', type: 'button', id: 'tkSave', 'data-state': 'saved' }, el('span', { class: 'rt-keep-lbl', text: 'Saved' }));
   keep.addEventListener('click', () => { if (!tkIsSaved()) { tkSave(); tkSync(); } });
   const all = UI.button({ class: 'btn', type: 'button', text: 'All' }), none = UI.button({ class: 'btn', type: 'button', text: 'None of the shown' });
   all.addEventListener('click', () => { TK.off = new Set(['']); tkSet('', true); box.querySelectorAll('[data-tk]').forEach(c => { c.checked = true; }); tkSync(); });
   none.addEventListener('click', () => { box.querySelectorAll('[data-tk^="show:"], [data-tk^="pi.show:"]').forEach(c => { if (c.checked) { c.checked = false; tkSet(c.dataset.tk, false); } }); tkSync(); });
-  return [el('p', { class: 'hint', text: 'Which values come from the drone. Fewer leave the link room for the rest: on a slow radio it matters. What you leave out is left out of the charts and readouts; the flight log on the Pi keeps everything.' }),
+  const about = el('p', { class: 'hint', text: 'Which values come from the drone. Fewer leave the link room for the rest: on a slow radio it matters. What you leave out is left out of the charts and readouts; the flight log on the Pi keeps everything.' }); robotWords(about);
+  return [about,
     el('p', { class: 'hint steady', id: 'tkSays' }), el('p', { class: 'hint warn', id: 'tkWarn', hidden: '' }),
     el('div', { class: 'design-actions' }, all, none, keep), box];
 }
 // Its words, as the choice and the link go: how much is chosen, what comes, whether the drone's Pi takes a choice
 function tkSync() {
   const says = document.getElementById('tkSays'); if (!says) return;
-  const R = rtNow(), panel = R?.C?.panel, off = tkOff(), nOut = R?.tel ? R.tel[TK_T.NOUT] | 0 : actuators().length;
+  const R = rtNow(), panel = R?.C?.panel, off = tkOff(), nOut = R?.tel ? R.tel[TK_T.NOUT] | 0 : (b => b ? runtimeChannels(b).length : 0)(boardOf('core'));
   const { all, kept } = tkCount(off, panel, nOut);
   const on = typeof DL !== 'undefined' && DL.ws && DL.up, takes = on && DL.info ? !!(DL.info.flags & 128) : null;
   let s = off.size ? `${kept} of ${all} values a moment.` : `All ${all} values a moment.`;
   if (!on) s += ' Connect to the drone to use it (the simulator has no link to save).';
   else if (takes === false) s += ' The drone\'s Pi software is older and sends everything: install the new one (Computers → Install).';
   else if (TK.rate != null) s += ` Coming now: ${(TK.rate / 1000).toFixed(1)} kB/s.`;
-  setText(says, s);
+  setText(says, robotSays(s));
   const w = document.getElementById('tkWarn'), att = panel?.attitude, warn = [];
   if (att && [att.roll, att.pitch].some(n => off.has('show:' + n))) warn.push('the program\'s attitude (roll, pitch) is left out: the horizon and Attitude chart go blank');
   else if (!att && off.has('s:imu')) warn.push('the IMU is left out: LiftLab\'s attitude goes blank');

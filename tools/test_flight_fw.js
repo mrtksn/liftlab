@@ -1,6 +1,7 @@
 // What LiftLab sends a robot's flight controller (its wiring, its program, its motors' and its power monitor's drivers), as the
 // pages make it, for tools/test_flight_fw.c to give to the whole firmware: one robot with a motor of every kind and an INA3221 on
-// its two packs, on each board (a C3 has the pins for all but the wheel).
+// its two packs, on each board (a C3 has the pins for all but the wheel). And the shipped robot that drives, from its own page: its
+// wiring, its program, its controls, and what its wheels are.
 //   node tools/test_flight_fw.js FILE
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
@@ -55,5 +56,23 @@ for (const [kind, enc, pi] of [['s3', true, false], ['esp32', true, true], ['c3'
   // its drives in another order: not how this board is wired
   give(kind, 'other-order', [R.find(c => c.name === 'Hip'), ...R.filter(c => c.name !== 'Hip')], { pi });
 }
-fs.writeFileSync(process.argv[2] || '/dev/stdout', out.join('\n') + '\n');
-if (process.argv[2]) console.log(`A robot with a motor of every kind, for three boards: ${out.filter(l => l.startsWith('up ')).length} uploads.`);
+const kinds = out.filter(l => l.startsWith('up ')).length;
+(async () => {
+  const run = await require('./headless')({ layout: 'rover' });
+  const { lines, why } = run(() => {
+    const b = boardOf('core'), plan = hardwarePlan(computers(), cfg.comps, b), project = rtFromDesign(designProgram().project, designValues()), level = { ...JSON.parse(project.constants), levelZ: [0, 0, 1], levelX: [1, 0, 0] }, P = rtCompile({ ...project, constants: JSON.stringify(level) }), one = s => s.replaceAll(' ', '_'), W = drivenWheels(b), tyre = wheels().find(w => w.parent === W[0].j.id);
+    // (its IMU calibrated: it lies level, facing ahead)
+    if (plan.errors.length || P.errors.length) return { why: JSON.stringify([...plan.errors, ...P.errors]) };
+    // (a classic ESP32 may take the middle size only)
+    const { up, why } = rtPacked(P, rtImage(P).img, rtDriversImage(), rtMotorsImage(), { ...RT_SIZES[1], drivers: 16384, drvArena: 4096, motors: 16384, motorArena: 4096 });
+    return { why, lines: ['design ' + b.kind + ' rover', ...hardwareSettings(plan).map(l => 'set ' + l), ...runtimeChannels(b).map(c => `out ${one((c.j || c.c).name)} ${c.kind}`), ...plan.joints.drives.map(d => `drive ${one(d.c.name)} ${d.kind} ${d.pins.join(' ')}`),
+      'devs 0', ...P.panel.show.map(s => 'show ' + s), ...P.panel.knobs.map(k => `knob ${k.name} ${k.value}`), 'cover ' + rtFcCoverArg(P.panel),
+      ...P.sites.flatMap((s, i) => s.parts?.[0]?.label ? [`log ${i} ${s.parts[0].label}`] : []),   // (what its log lines begin with)
+      // its wheels' radius and how far apart they are [m], how fast their motors turn at which duty [rad/s], the counts of their encoders
+      `wheels ${tyre.radius} ${Math.abs(W[0].turn * 2 * tyre.radius)} ${motorTop(W[0].j)} ${W[0].full} ${W[0].j.counts} ${wheelsAbout()}`, 'up ' + Array.from(up, v => v.toString(16).padStart(2, '0')).join('')] };
+  });
+  assert.equal(why, ''); out.push(...lines);
+  fs.writeFileSync(process.argv[2] || '/dev/stdout', out.join('\n') + '\n');
+  if (process.argv[2]) console.log(`A robot with a motor of every kind, for three boards: ${kinds} uploads. The shipped rover, for its own.`);
+  process.exit(0);
+})().catch(e => { console.error(e.message); process.exit(1); });

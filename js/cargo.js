@@ -135,15 +135,15 @@ function powerWhy() {
   if (cargo.power) return null;
   const C = computers(), bats = cfg.comps.filter(isBattery), core = C.boards.find(b => b.tasks.includes('core')), m = cargo.pmap, fc = core ? core.name : 'the flight controller';
   const others = powerSources(C, cfg.comps).filter(s => s.kind !== 'battery');
-  if (!bats.length && !others.length) return 'no battery on the drone';
+  if (!bats.length && !others.length) return 'no battery on the ' + robotWord();
   if (!others.length && !bats.some(c => batteryWired(C, c))) return bats.length > 1 ? 'no pack is connected' : 'the battery isn\'t connected';
-  if (!others.length && !bats.some(c => batteryWired(C, c) && onBoard(c))) return 'the battery is off the drone';
+  if (!others.length && !bats.some(c => batteryWired(C, c) && onBoard(c))) return `the battery is off the ${robotWord()}`;
   if (m && m.core == null) return 'nothing powers ' + fc;
   const src = m && m.srcs.get(m.core), st = S.packs && S.packs.get(m.core);
   if (src && st && st.cut) return src.src.name + ' ' + (st.why || (src.src.kind === 'battery' ? 'cut out' : 'shut off')) + ', so ' + fc + ' is off';
   if (src && st && st.flat) return src.src.name + ' is flat, so ' + fc + ' is off';
   if (m && converterDown(m.coreVia)) return converterName(m.convs.get(m.coreVia)) + ' shut off, so ' + fc + ' is off';
-  return 'the battery is off the drone';
+  return `the battery is off the ${robotWord()}`;
 }
 function cargoLog(msg, tone = 'info') { cargo.log.unshift({ t: S.t, msg, tone }); if (cargo.log.length > 10) cargo.log.pop(); }
 
@@ -297,7 +297,7 @@ function cargoStep(dt) {
 // Open or close a latch by hand: how: 0 open, 1 close, 2 the other way. Why it can't, or ''.
 function latchSet(i, how) {
   const l = latches()[i], st = l && latchState(l);
-  if (!l || !onBoard(l)) return 'it came off the drone';
+  if (!l || !onBoard(l)) return `it came off the ${robotWord()}`;
   if (!cargo.power) return 'no power';
   st.drive = how === 2 ? ((st.drive ?? st.pos) >= 0.5 ? 0 : 1) : how; st.moves = Math.abs(st.drive - st.pos) > 0.001; return '';
 }

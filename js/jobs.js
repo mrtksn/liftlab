@@ -13,10 +13,12 @@ let jobsRead = { panel: null, constants: null, files: null, P: null, list: [], b
 const jobProgram = () => typeof softwareOf === 'function' ? softwareOf()?.project || null : null;
 function jobsHere() {
   const pr = jobProgram(), src = pr ? pr.panel : null; if (jobsRead.panel === src && jobsRead.files === pr?.files && jobsRead.constants === pr?.constants) return jobsRead;
-  let P = null; try { P = pr ? rtPanel(src) : null; } catch (e) {}
+  let P = null; try { P = pr ? rtPanelOf(pr) : null; } catch (e) {}
   return jobsRead = { panel: src, constants: pr?.constants, files: pr?.files, P, list: (P?.jobs || []).map(jobWrap), built: null };
 }
 const jobsOwn = () => jobsHere().list;
+// The panel of the program that runs, or else the design's (null: it has none, or it doesn't read)
+const jobsPanel = () => (typeof rtNow === 'function' ? rtNow()?.C?.panel : null) || jobsHere().P;
 const jobWrap = o => {
   const run = { program: o.fn ? `Your function ${o.fn}` : o.program ? jobProgramName(o.program) : 'Nothing yet' };
   return { id: JOB_PRE + o.name, own: o, label: o.label, short: o.label, about: o.about, icon: JOB_ICONS[o.icon] || JOB_ICONS.gear, react: o.react, hz: o.hz, needs: o.needs, first: o.first, ground: true, runs: { board: run, ground: run } };
@@ -46,7 +48,7 @@ const spotOf = (id, C = computers()) => id === 'ground' ? 'ground' : C.boards.fi
 const spotKind = (s, C = computers()) => s === 'ground' ? C.ground.kind : s.kind;
 const spotName = (s, C = computers()) => s === 'ground' ? C.ground.name : s.name;
 const jobsAt = (s, C = computers()) => jobsAll().filter(j => spotId(jobAt(j.id, C)) === spotId(s));
-const jobsSay = (s, C = computers()) => jobsAt(s, C).filter(j => !j.with).map(j => j.short).join(', ');
+const jobsSay = (s, C = computers()) => jobsAt(s, C).filter(j => !j.with && !jobIdle(j)).map(j => j.short).join(', ');
 const jobTime = s => s < 1 ? +(s * 1000).toPrecision(2) + ' ms' : +s.toPrecision(2) + ' s';
 // Why it can't go there ('': it can)
 function jobWhyNot(id, s, C = computers()) {
@@ -84,11 +86,12 @@ function jobTraffic(C = computers()) {
 const wayBetween = (a, b, C) => { const A = wayIn(a, C), B = wayIn(b, C); return [...A.filter(x => !B.includes(x)), ...B.filter(x => !A.includes(x))]; };
 // (what LiftLab's own jobs tell each other)
 function jobTrafficBase(C) {
-  const on = {}, panel = typeof rtNow === 'function' ? rtNow()?.C?.panel : null, link = jobLink(C);
+  const on = {}, panel = jobsPanel(), link = jobLink(C);
   const cams = jobCameras(), motors = cfg.comps.filter(c => c.type === 'motor').length;
   const kept = panel && typeof tkCount === 'function' ? (n => n.kept / n.all)(tkCount(tkOff(), panel, motors)) : 1;
   const size = { readings: 8 + 4 * (32 + (panel?.show.length ?? 24) + motors), aims: 8 + 4 * (32 + (panel?.pi?.show.length ?? 24)), knobs: 8 + 4 * (panel?.knobs.length ?? 32) };
-  for (const f of JOB_FLOWS) {
+  for (const x of JOB_FLOWS) {
+    if (jobIdle(jobOf(x.from))) continue; const f = jobIdle(jobOf(x.to)) ? { ...x, to: 'core' } : x;   // (no slow part: what it would hear goes to the fast one)
     const a = jobAt(f.from, C), b = jobAt(f.to, C); if (!a || !b || spotId(a) === spotId(b)) continue;
     const A = wayIn(a, C), way = wayBetween(a, b, C);
     if (f.size === 'pictures' && !cams.pi) continue;
@@ -131,7 +134,7 @@ const groundLate = (C = computers()) => { const l = jobLink(C); return l ? linkL
 /* ───────── how each job does where it is ───────── */
 // { tone: '' | 'warn' | 'bad', says }: '' and nothing to say when all is well
 function jobState(id, C = computers()) {
-  const j = jobOf(id), at = jobAt(id, C); if (j.with || !jobMoves(j)) return { tone: '', says: '' };
+  const j = jobOf(id), at = jobAt(id, C); if (j.with || !jobMoves(j) || jobIdle(j)) return { tone: '', says: '' };
   if (!at) return { tone: 'bad', says: 'Nobody does it: the motors stay off.' };
   const no = jobWhyNot(id, at, C); if (no) return { tone: 'bad', says: no + '.' };
   if (j.own) return jobOwnState(j, at, C);
@@ -145,24 +148,26 @@ function jobState(id, C = computers()) {
   return p?.state === 'runs' ? { tone: '', says: '' } : run.simulated ? { tone: 'warn', says: run.simulated } : { tone: '', says: '' };
 }
 // Whether the design's flight program has this part at all (a starter has no slow one)
-const jobInProgram = j => { if (j.own) return !!(j.own.fn || j.own.program) && j.own.on; const p = typeof rtNow === 'function' ? rtNow()?.C?.panel : null; return !j.part || !p || !!p[j.part]; };
+const jobInProgram = j => { if (j.own) return !!(j.own.fn || j.own.program) && j.own.on; const p = jobsPanel(); return !j.part || !p || p.slow !== false; };
+const jobIdle = j => !j.own && !jobInProgram(j);   // (one of LiftLab's that nothing runs)
 
 /* ───────── the ground not heard ───────── */
-// What the drone does then: 'hovers' | 'lands' | 'stops' | 'none', by where its parts are and what its program covers
+// What the drone does then: 'hovers' | 'lands' | 'covers' (what its program says of itself, one without a slow part) | 'stops' |
+// 'none', by where its parts are and what its program covers
 function quietDrone(C = computers()) {
-  const p = typeof rtNow === 'function' ? rtNow()?.C?.panel : null; if (!jobAt('core', C)) return 'none';
+  const p = jobsPanel(); if (!jobAt('core', C)) return 'none'; if (p?.slow === false) return p.cover ? 'covers' : 'stops';
   if (jobAt('nav', C) === 'ground') return !p || p.cover ? 'lands' : 'stops';
   return !p || p.pi?.cover ? 'hovers' : 'stops';
 }
 // (a job of the person's own: on the ground it is gone, unless one on the drone stands in)
 const quietOwn = (id, at, C) => { const st = jobStandIn(id, C); return at === 'ground' ? st && st !== 'ground' ? { on: true, says: `${st.name} takes over` } : { on: false, says: 'gone' } : { on: true, says: 'goes on' }; };
-const quietSays = (C = computers()) => LL_DEFAULTS.jobs.quiet[quietDrone(C)];
+const quietSays = (C = computers()) => { const q = quietDrone(C); return q === 'covers' ? sentence(rtQuiet(jobsPanel())) + '.' : LL_DEFAULTS.jobs.quiet[q]; };
 // What becomes of one job then: { on: it goes on, says }
 function quietJob(id, C = computers()) {
   const at = jobAt(id, C), drone = quietDrone(C); if (jobOf(id).own) return quietOwn(id, at, C);
   if (at === 'ground' || !at) return { on: false, says: 'gone' };
   if (drone === 'stops' && id !== 'log') return { on: false, says: 'stops' };
-  if (id === 'core') return { on: true, says: drone === 'lands' ? 'lands it' : 'goes on' };
+  if (id === 'core' || drone === 'covers') return { on: true, says: drone === 'lands' ? 'lands it' : 'goes on' };
   if (id === 'nav') return { on: true, says: 'hovers' };
   if (id === 'avoid') return { on: true, says: jobAt('map', C) === 'ground' ? 'by the last map' : 'goes on' };
   return { on: true, says: 'goes on' };

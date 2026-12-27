@@ -9,6 +9,18 @@ const robotFlies = (comps = cfg.comps) => comps.some(c => c.type === 'motor');
 const robotDrives = (comps = cfg.comps) => !robotFlies(comps) && comps.some(c => c.type === 'wheel' && wheelDrive(c));
 
 /* ───────── what turns a wheel ───────── */
+// The motors that turn its wheels
+const wheelMotors = () => [...new Set(wheels().map(wheelDrive).filter(Boolean))];
+// The motors a robot goes by, as its motor test, its charts and the picture of it from above count them: a flyer's
+// propellers', else those that turn its wheels, in the outputs' order (0: the first), as its program does (kept until the design changes)
+const goesBy = new WeakMap();
+function robotMotors() {
+  if (robotFlies()) return actuators();
+  let K = goesBy.get(cfg); if (!K || K.rev !== designRevision || K.types !== typesRev || K.C !== cfg.computers) goesBy.set(cfg, K = { rev: designRevision, types: typesRev, C: cfg.computers, list: drivenWheels().filter(Boolean).map(w => w.j) });
+  return K.list;
+}
+// What each is told now, a part of its full command: 0 to 1, a wheel's -1 to 1 (null: let go)
+const robotMotorsNow = () => robotFlies() ? actuators().map(c => act.get(c.id)?.u) : robotMotors().map(j => jointPart(j));
 // The volts a joint's motor has from a pack at its rated charge
 function motorVolts(j, T = motorTypeOf(j)) {
   if (T.supply) return T.supply;
@@ -48,7 +60,7 @@ const WHEEL_KIND = { 'µs': 1, duty: 1, 'rad/s': 2, 'N·m': 3 };   // what its m
 // The wheels the flight controller's outputs turn, one entry an output (null: it turns none): { j, list, R, x, y: where they
 // stand, kind, top, full, step, ahead, left, turn }. ahead, left, turn: how fast the motor turns [rad/s] for the robot going
 // 1 m/s ahead, 1 m/s to the left, turning left at 1 rad/s, with no slip the way the wheel holds.
-function drivenWheels(b = boardOf('core')) {
+function drivenWheels(b = typeof boardOf === 'function' ? boardOf('core') : null) {
   const on = new Map(); for (const c of wheels()) { const j = wheelDrive(c); if (j) on.set(j, [...(on.get(j) || []), c]); }
   return (b && on.size ? runtimeChannels(b) : []).map(ch => {
     const list = on.get(ch.j), T = list && motorTypeOf(ch.j), kind = T ? WHEEL_KIND[ch.unit] || 0 : 0; if (!kind) return null;
@@ -75,16 +87,28 @@ function wheelWay(K) {
   }
   return [0, 1, 2].map(k => { const i = used.indexOf(k); return i < 0 ? null : K.map(r => used.reduce((s, u, c) => s + M[i][n + c] * r[u], 0)); });
 }
+// What it weighs and where its middle of mass is: as it is, or as it was built (one only looked at: the gallery's)
+const robotMass = () => truth || massProps('truth', cfg.comps, restAngle);
+// How far ahead of the robot's middle [m] the place is that it turns about when its wheels can't carry it sideways: where its tyres
+// hold it, each as hard as what it carries lets it (a caster comes round, rollers give way)
+function wheelsAbout() {
+  const pts = groundPoints(), M = robotMass(), loads = standLoads(pts, M.m * G, M.c[0], M.c[1]); let sum = 0, all = 0;
+  pts.forEach((p, i) => {
+    if (!p.wheel || wheelBody(p.c).shape !== 'tyre') return; const { f, across, rollers } = wheelHolds(p.c); if (rollers) return;
+    const k = (loads ? loads[i] : 1) * across * f[0]; sum += k * (p.x * f[0] + p.y * f[1]); all += k * f[0];
+  });
+  return all > 0 ? sum / all : 0;
+}
 // What a program can take of them (rt-program.js RT_DESIGN), a number for each output
 function designWheels(b) {
   const W = drivenWheels(b), D = W.filter(Boolean); if (!D.length) return {};
   const way = wheelWay(D.map(w => [w.ahead, w.turn, w.left])), can = [0, 2, 1].map(k => !!way[k]), r = v => +(+v).toPrecision(6) + 0, each = f => W.map(w => w ? r(f(w)) : 0), back = k => each(w => way[k] ? way[k][D.indexOf(w)] : 0);
   // how fast each speeds up with all of them at full command: they push all that moves, themselves and their motors' rotors too
-  const by = w => Math.abs(can[0] ? w.ahead : w.left), pushed = truth.m + wheels().reduce((s, c) => s + wheelSetting(c, 'inertia') / wheelSetting(c, 'radius') ** 2, 0) + D.reduce((s, w) => s + motorSetting(w.j, 'inertia') * by(w) ** 2, 0);
+  const by = w => Math.abs(can[0] ? w.ahead : w.left), pushed = robotMass().m + wheels().reduce((s, c) => s + wheelSetting(c, 'inertia') / wheelSetting(c, 'radius') ** 2, 0) + D.reduce((s, w) => s + motorSetting(w.j, 'inertia') * by(w) ** 2, 0);
   const speeds = D.reduce((s, w) => s + Math.max(0, motorGives(w.j, 0)) * by(w), 0) / pushed;
   return { 'wheel.kind': each(w => w.kind), 'wheel.top': each(w => w.top), 'wheel.full': each(w => w.full), 'wheel.start': each(w => w.kind === 1 ? motorStart(w.j) : 0), 'wheel.quick': each(w => speeds * by(w)), 'wheel.step': each(w => w.step),
     'wheel.ahead': each(w => can[0] ? w.ahead : 0), 'wheel.left': each(w => can[1] ? w.left : 0), 'wheel.turn': each(w => can[2] ? w.turn : 0),
-    'wheel.wayAhead': back(0), 'wheel.wayLeft': back(2), 'wheel.wayTurn': back(1) };
+    'wheel.wayAhead': back(0), 'wheel.wayLeft': back(2), 'wheel.wayTurn': back(1), 'wheel.about': can[1] ? 0 : r(1000 * wheelsAbout()) };
 }
 
 /* ───────── how it stands, and what it can do ───────── */
@@ -112,11 +136,14 @@ function standLoads(pts, W, x, y) {
   return null;
 }
 // What it can do on this ground: { points: [{ c, wheel, load }], speed [m/s], side [m/s], turn [rad/s], climb [rad], ends: what
-// ends the climb (grip, power, tips), verdict, title, why }. null: it doesn't drive.
+// ends the climb (grip, power, tips), verdict, title, trouble: what is wrong, can: what it can do, why: both }. null: it doesn't drive.
+const driveNot = trouble => ({ points: [], speed: 0, side: 0, turn: 0, climb: 0, ends: '', verdict: 'bad', title: 'Can\'t drive', trouble, can: '', why: trouble });
+const DRIVE_ENDS = { grip: 'its wheels slip', power: 'its motors stall', tips: 'it tips back' };
 function driveCalc() {
-  if (!robotDrives()) return null;
-  const W = drivenWheels().filter(Boolean), M = truth, w = M.m * G, floor = envr.grip ?? 1, pts = groundPoints(), low = Math.min(...pts.filter(p => p.wheel).map(p => p.z)), high = M.c[2] - low;
-  const res = { points: [], speed: 0, side: 0, turn: 0, climb: 0, ends: '', verdict: 'bad', title: '', why: '' }, say = (verdict, title, why) => Object.assign(res, { verdict, title, why });
+  if (!robotDrives()) { const j = robotFlies() ? null : wheels().map(c => parentOf(c)).find(p => p?.type === 'joint' && wheelSpin(p) >= 0); return j ? driveNot(`${j.name} is told an angle. For a wheel, give it its Speed command.`) : null; }
+  const W = drivenWheels().filter(Boolean), M = robotMass(), w = M.m * G, floor = envr.grip ?? 1, pts = groundPoints(), low = Math.min(...pts.filter(p => p.wheel).map(p => p.z)), high = M.c[2] - low;
+  const res = driveNot('');
+  const say = (verdict, title, trouble) => Object.assign(res, { verdict, title, trouble, why: [trouble, res.can].filter(Boolean).join(' ') });
   const other = wheels().map(wheelDrive).find(j => j && !W.some(x => x.j === j));
   if (!W.length) return say('bad', 'Can\'t drive', other ? `${other.name} isn't driven by the flight controller: wire it to that board${WHEEL_KIND[motorCommand(other).unit] ? '' : ', and give it its Speed command'}.` : 'No motor turns its wheels.');
   const flat = standLoads(pts, w, M.c[0], M.c[1]); if (!flat) return say('bad', 'Falls over', 'Its weight isn\'t over its wheels. Move them apart, or add a caster.');
@@ -137,10 +164,10 @@ function driveCalc() {
     res.climb = a * D2R;
   }
   const drags = res.points.filter(p => !p.wheel && p.load > 0.02 * w), up = Math.round(res.climb * R2D), n = (v, d) => +v.toFixed(d);
-  const line = `Up to ${n(res.speed || res.side, 2)} m/s${res.turn ? ' and ' + Math.round(res.turn * R2D) + '°/s' : ''}, up slopes of ${up}°` + (res.ends ? ` (then ${{ grip: 'its wheels slip', power: 'its motors stall', tips: 'it tips back' }[res.ends]}).` : '.');
-  if (drags.length) return say('warn', 'Drags', `${[...new Set(drags.map(p => p.c?.name || 'Its frame'))].join(', ')} rest${drags.length > 1 ? '' : 's'} on the ground: add a caster there, or lower its wheels. ${line}`);
-  if (!res.turn) return say('warn', 'Can\'t turn', 'Only straight on: it needs two driven wheels, one on each side. ' + line);
-  if (up < 3) return say('warn', 'Weak', line);
-  return say('good', 'Drives', line);
+  res.can = `Up to ${n(res.speed || res.side, 2)} m/s${res.turn ? ' and ' + Math.round(res.turn * R2D) + '°/s' : ''}, up slopes of ${up}°` + (res.ends ? ` (then ${DRIVE_ENDS[res.ends]}).` : '.');
+  if (drags.length) return say('warn', 'Drags', `${[...new Set(drags.map(p => p.c?.name || 'Its frame'))].join(', ')} rest${drags.length > 1 ? '' : 's'} on the ground: add a caster there, or lower its wheels.`);
+  if (!res.turn) return say('warn', 'Can\'t turn', 'Only straight on: it needs two driven wheels, one on each side.');
+  if (up < 3) return say('warn', 'Weak', 'It hardly climbs: give it stronger motors, or a slower gear.');
+  return say('good', 'Drives', '');
 }
 if (typeof module !== 'undefined') module.exports = { wheelWay };

@@ -158,6 +158,7 @@ function levelRender() {
     ...(LEVEL.msg ? [el('p', { class: 'ui-status' + (LEVEL.tone ? ' ' + LEVEL.tone : ''), role: 'status', text: LEVEL.msg })]
       : r && !b ? [el('p', { class: 'ui-status warn', role: 'status', text: `Leveled, ${r.from.toFixed(1)}° from before. Not saved.` })]
       : [el('p', { class: 'hint', text: b ? 'Let it stand still.' : 'Drone on something flat, motors off.' })]));
+  robotWords(box);
   if (focus) { const f = box.querySelector(`[data-focus-key="${focus}"]`) || box.querySelector('button:not(:disabled)'); if (f && !f.disabled) f.focus({ preventScroll: true }); }
 }
 { let seen = ''; setInterval(() => { levelTick(); if (!$('#calLevel')?.offsetParent) return; const w = [levelWhy(), levelTry()?.id, LEVEL.busy, liftlabLab.selectedId()].join('|'); if (w !== seen) { seen = w; levelRender(); } }, 500); }

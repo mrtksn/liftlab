@@ -125,11 +125,11 @@ function pressTick() {
   const now = pressNow(R);
   for (const w of [...PRESS.waits]) {
     if (!on && runtimeState()?.[0] !== 'Running') { PRESS.waits = PRESS.waits.filter(x => x !== w); pressMark(w.k.name, ''); continue; }   // (it waits for Run, as the banner says)
-    if (!w.heardT && (on ? pressHeard(w.seq) !== false : now - w.t > 0.02)) w.heardT = now;
+    if (!w.heardT && (on ? pressHeard(w.seq) !== false : now - w.t > 0.02 && !linkLost())) w.heardT = now;
     const c = pressCame(R, w), late = !c && now - w.t > (on ? dlFresh(3) : PRESS_SIM); if (!c && !late) continue;
     PRESS.waits = PRESS.waits.filter(x => x !== w);
     if (c?.ok) { if (pressNeeds(w.k)) pressMark(w.k.name, 'ok'); continue; }
-    const why = c ? c.no : w.heardT ? 'no answer from the program' : 'it didn\'t reach the drone', was = PRESS.last; PRESS.last = c ? R.logs.at(-1) : was;
+    const why = c ? c.no : w.heardT ? 'no answer from the program' : `it didn't reach the ${robotWord()}`, was = PRESS.last; PRESS.last = c ? R.logs.at(-1) : was;
     const label = pressFailed(R, w, why), still = !w.on && w.k.kind === 'switch';
     if (still && w.k.pilot === 'fly' && !c) pressNote('Not landing', `${why}. Stop motors ends it`, 'bad');
     else pressNote(c ? (still ? `${label} stays` : `${label} refused`) : label, why, c ? 'warn' : 'bad', !c);

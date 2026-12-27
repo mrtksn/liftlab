@@ -15,6 +15,7 @@ const ctx = {
   runtimeState: () => W.st, dlPiState: () => W.pi, dlPiShow: () => W.phase, dlProgLine: () => W.prog,
   runtimeCtl: c => { if (c === 'run') W.ran++; }, DL: { rt: { C: { panel: { knobs: K } }, logs: [], get tel() { const f = new Float32Array(40); f[11 + 7] = W.imu; f[9] = W.wired; return f; } }, telT: 0 },
   cfg: { comps: [{ type: 'motor' }] }, sensorsOf: () => Array(W.sensors).fill({}), dlNow: () => 0, dlFresh: () => 1, DL_T: { NOUT: 9, S: 11 }, rtDesignOutputs: () => Array(W.outs).fill({}), dlLink: () => ({ logs: W.logs }),
+  robotFlies: () => ctx.cfg.comps.some(c => c.type === 'motor'), robotWord: () => 'drone', robotSays: s => s,
   liftlabConsole: { write: (lvl, src, t) => W.said.push(`${lvl} ${src}: ${t}`) },
 };
 ctx.globalThis = ctx;

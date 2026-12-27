@@ -16,14 +16,15 @@ const LOG_FILL = 305;   // the charts' longest window, filled after a jump [s]
 /* ── where it was: worked out once, when the log opens ── */
 // mount: the IMU's, its chip's axes to the drone's (from the log, else the design's). → per telemetry row: roll, pitch
 // and yaw [°] (NaN: not known), height over where it stood, x and y [m], and whether the camera gave its place
-// chans: the log's outputs (its note's), so a joint's motor isn't taken for a propeller's
+// chans: the log's outputs (its note's), so a joint's motor isn't taken for a propeller's. A robot that knows its place itself
+// (its program shows it: rtGoals' map), with no flow camera: that
 async function logPath(L, panel, mount, chans = null, slice = flSlicer()) {
-  const n = L.fc.v.length, P = { roll: new Float32Array(n), pitch: new Float32Array(n), yaw: new Float32Array(n), h: new Float32Array(n), x: new Float32Array(n), y: new Float32Array(n), placed: 0, flown: 0, ranged: false };
+  const n = L.fc.v.length, P = { roll: new Float32Array(n), pitch: new Float32Array(n), yaw: new Float32Array(n), h: new Float32Array(n), x: new Float32Array(n), y: new Float32Array(n), placed: 0, flown: 0, ranged: false, own: false }, flies = !chans || !chans.length || chans.some(flProp);
   const R = { C: { panel }, mount }, D = Math.PI / 180, pos = L.mount && L.mount[0] ? L.mount.slice(1) : [0, 0, 0], gyro = [];
-  let ri = -1, fi = 0, h = 0, ground = null, rest = [], baro0 = null, vx = 0, vy = 0, vt = -9, x = 0, y = 0, range = -1, rangeT = -9, before = 0;
+  let ri = -1, fi = 0, h = 0, ground = null, rest = [], baro0 = null, vx = 0, vy = 0, vt = -9, x = 0, y = 0, range = -1, rangeT = -9, before = 0, map = null;
   for (let i = 0; i < n; i++) {
     const f = L.fc.v[i], t = L.fc.t[i], s = f.subarray(FL_T.S, FL_T.S + FL_T.SN), nOut = f[FL_T.NOUT] | 0, base = FL_T.S + FL_T.SN, dt = i ? Math.min(0.1, t - before) : 0; before = t;
-    let off = true; for (let k = 0; k < nOut; k++) if (flProp(chans && chans[k]) && flTurns(f[base + k])) off = false;
+    let off = true; for (let k = 0; k < nOut; k++) if (flies ? flProp(chans && chans[k]) && flTurns(f[base + k]) : Math.abs(f[base + k] - (chans[k]?.zero ?? 0)) > 1e-6) off = false;
     const show = panel.show.slice(0, f[FL_T.NSHOW] | 0).map((name, k) => [name, f[base + nOut + k]]), a = dlAttitude(R, f, s, show, off);
     P.roll[i] = a ? a.roll ?? NaN : NaN; P.pitch[i] = a ? a.pitch ?? NaN : NaN; P.yaw[i] = a ? a.yaw ?? 0 : NaN;
     // height: the rangefinder's beam, upright; nothing in reach: the barometer carries it on from the last reading
@@ -36,6 +37,11 @@ async function logPath(L, panel, mount, chans = null, slice = flSlicer()) {
     } else if (s[12]) { if (baro0 == null) baro0 = s[13] - h; h += (s[13] - baro0 - h) * Math.min(1, dt / 0.3); }
     if (h < 0) h = 0;
     P.h[i] = h;
+    const m = !L.flow.t.length && show.length === panel.show.length ? rtGoals(panel, show, null).map : null;
+    if (m) {   // (its program started again: from where that was)
+      if (!map || (m.x === 0 && m.y === 0 && (map.x || map.y))) map = { x: 0, y: 0, x0: x, y0: y, h0: map ? P.h[i - 1] : 0 };
+      map.x = m.x; map.y = m.y; P.own = true; P.x[i] = x = map.x0 + m.x; P.y[i] = y = map.y0 + m.y; P.h[i] = map.h0 + m.above; if (!(i & 127)) await slice(); continue;
+    }
     // place: each camera reading's speed over the floor, the turning taken out with the gyro over the same moments
     const M = mount, w0 = m3v(M, [s[1], s[2], s[3]]), b = R.tilt ? R.tilt.bias : [0, 0, 0];
     gyro.push([t, w0[0] - b[0], w0[1] - b[1], w0[2] - b[2]]); while (gyro.length > 2 && gyro[0][0] < t - 0.5) gyro.shift();
@@ -60,6 +66,7 @@ const flTurns = v => v > 1010 || (v > 0.005 && v <= 1);
 // Each motor's command 0 to 1 at a row, in actuators() order: by the outputs the log says it had, else the design's
 function logMotorU(E, f) {
   const ch = E.meta.design && E.meta.design.channels, base = FL_T.S + FL_T.SN, n = f[FL_T.NOUT] | 0; if (!ch || !ch.length) return dlMotorU(f);
+  if (!robotFlies()) { const J = robotMotors(), at = J.map(j => ch.findIndex(c => c.id === j.id)); return at.every(k => k >= 0) ? J.map((j, i) => at[i] < n ? jointPart(j, f[base + at[i]]) : undefined) : dlMotorU(f); }
   const u = ch.map((c, i) => i >= n || !flProp(c) ? undefined : c.kind === 'esc' ? clamp((f[base + i] - c.min) / (c.max - c.min), 0, 1) : clamp(f[base + i], 0, 1));
   const acts = actuators(), byId = acts.map(a => ch.findIndex(c => c.id === a.id)), known = byId.every(k => k >= 0), motors = u.filter((_, i) => flProp(ch[i]));
   return acts.map((a, i) => known ? u[byId[i]] : motors[i]);
@@ -69,7 +76,7 @@ function logMotorU(E, f) {
 // E: a log on the page (flight-log-ui.js). Returns why it can't play, or ''
 async function logReplayOpen(E) {
   if (!fleet.ready || !fleet.selected) return 'Select a drone first: the replay moves it.';
-  if (droneOn()) return 'Disconnect from the drone first.';
+  if (droneOn()) return robotSays('Disconnect from the drone first.');
   if (logReplay.opening) return ''; logReplay.opening = true;
   try {
     if (!E.path) {
@@ -81,11 +88,11 @@ async function logReplayOpen(E) {
       E.whyT = E.whys.map(w => w[0]); E.wordT = E.words.map(w => w[0]); E.picT = E.L.pics.map(p => p.t);
     }
   } catch (e) { console.error(e); return `It can't be played: ${e.message}.`; } finally { logReplay.opening = false; }
-  if (droneOn()) return 'Disconnect from the drone first.';   // (connected meanwhile)
+  if (droneOn()) return robotSays('Disconnect from the drone first.');   // (connected meanwhile)
   logReplayClose(); if (rec.on) recordStop(); replayClose(); if (editMode) setEditMode(false); worldTabSet(false);
   const C = E.C || DL_NOPANEL;
   Object.assign(logReplay, { E, t: 0, play: true, ended: false, i: -1, drone: fleet.selected, shown: {},
-    kept: { q: S.q.slice(), p: S.p.slice(), v: S.v.slice(), w: S.w.slice(), t: S.t, crashed: S.crashed, trail: trail.slice(), running, act: new Map([...act].map(([k, a]) => [k, { ...a }])) },
+    kept: { q: S.q.slice(), p: S.p.slice(), v: S.v.slice(), w: S.w.slice(), t: S.t, crashed: S.crashed, trail: trail.slice(), running, act: new Map([...act].map(([k, a]) => [k, { ...a }])), jst: new Map([...jst].map(([k, a]) => [k, { ...a }])) },
     rt: { log: true, C, files: E.meta.program && E.meta.program.files, knobs: Object.fromEntries(C.panel.knobs.map(k => [k.name, k.value])), pulses: new Set(), logs: [], why: '', tel: null, pi: C.panel.pi ? { show: [], stopped: 0, panic: true, why: '' } : null } });
   S.crashed = null; $('#crash').hidden = true; running = false; renderRun(); document.querySelector('.view').classList.add('live');
   telemetrySelect(LOG_TELEMETRY); logReplaySeek(0); replayUi(true); flogRender(); if (typeof syncPilotButtons === 'function') syncPilotButtons();
@@ -95,7 +102,7 @@ async function logReplayOpen(E) {
 function logReplayClose(resume = true) {
   if (!logReplay.E) return;
   const K = logReplay.kept, d = logReplay.drone; logReplay.E = null; logReplay.rt = null; logReplay.play = false;
-  if (fleet.drones.includes(d)) withDrone(d, () => { Object.assign(S, { q: K.q, p: K.p, v: K.v, w: K.w, t: K.t, crashed: K.crashed }); trail.length = 0; trail.push(...K.trail); for (const [k, a] of K.act) if (act.has(k)) Object.assign(act.get(k), a); });
+  if (fleet.drones.includes(d)) withDrone(d, () => { Object.assign(S, { q: K.q, p: K.p, v: K.v, w: K.w, t: K.t, crashed: K.crashed }); trail.length = 0; trail.push(...K.trail); for (const [k, a] of K.act) if (act.has(k)) Object.assign(act.get(k), a); for (const [k, a] of K.jst) if (jst.has(k)) Object.assign(jst.get(k), a); });
   document.querySelector('.view').classList.remove('live'); $('#crash').hidden = !S.crashed;
   if (resume) { running = K.running; renderRun(); }
   if (TELEMETRY.source === LOG_TELEMETRY) { telemetrySelect(TELEMETRY_SIM); fvSample(); }
@@ -116,14 +123,14 @@ function logReplayFrame(dt) {
   } else for (let k = X.i + 1; k <= i; k++) { telemetryPublish(LOG_TELEMETRY, logSample(k)); if ((L.fc.t[k] * 10 | 0) !== (L.fc.t[k - 1] * 10 | 0)) logTrail(P, k); }
   if (i !== X.i) { X.i = i; logRuntime(i); }
   // the drone, between two rows
-  const k = Math.max(0, i), n = Math.min(L.fc.t.length - 1, k + 1), span = L.fc.t[n] - L.fc.t[k], u = span > 0 ? clamp((X.t - L.fc.t[k]) / span, 0, 1) : 0, mix = a => a[k] + (a[n] - a[k]) * u;
+  const k = Math.max(0, i), n = Math.min(L.fc.t.length - 1, k + 1), span = L.fc.t[n] - L.fc.t[k], u = span > 0 ? clamp((X.t - L.fc.t[k]) / span, 0, 1) : 0, mix = a => a[k] + (a[n] - a[k]) * u, p0 = S.p, q0 = S.q;
   if (Number.isFinite(P.roll[k]) && Number.isFinite(P.pitch[k])) {
     const D = Math.PI / 180, turn = a => { let d = a[n] - a[k]; d -= 360 * Math.round(d / 360); return (a[k] + (Number.isFinite(d) ? d : 0) * u) * D; };
     S.q = qnorm(eulerQuat({ roll: turn(P.roll), pitch: turn(P.pitch), yaw: turn(P.yaw) }));
   }
   const home = X.kept.home ||= spawnAt ? spawnAt.slice() : [0, 0, 0];
   S.p = [home[0] + mix(P.x), home[1] + mix(P.y), home[2] + mix(P.h)]; const Q = qmat(S.q), yaw = Math.atan2(Q[3], Q[0]), at = livePose(S.p, yaw); if (at) { const d = (at.yaw - yaw) / 2; S.p = at.p; S.q = qmul([Math.cos(d), 0, 0, Math.sin(d)], S.q); }   // (Navigation: where the map has it, live-map.js)
-  S.v = span > 0 ? [(P.x[n] - P.x[k]) / span, (P.y[n] - P.y[k]) / span, (P.h[n] - P.h[k]) / span] : [0, 0, 0]; S.w = [0, 0, 0];
+  S.v = span > 0 ? [(P.x[n] - P.x[k]) / span, (P.y[n] - P.y[k]) / span, (P.h[n] - P.h[k]) / span] : [0, 0, 0]; S.w = [0, 0, 0]; wheelsRolled(p0, q0);
   const m = L.fc.v[k] ? logMotorU(E, L.fc.v[k]) : []; actuators().forEach((c, j) => { const a = act.get(c.id); if (a) { const x = m[j] || 0; a.u = a.v = x; a.T = x * x * c.tmax; a.Omega = x * 900; } });
   logPicture(); logFloor(L);
 }
@@ -155,7 +162,8 @@ function logReplayView() {
   const box = document.getElementById('flogView'); if (!box) return; const E = logReplay.E; if (box.hidden !== !E) box.hidden = !E; if (!E || box._E === E) return; box._E = E;
   const P = E.path, pics = E.L.pics, seen = P.flown ? Math.round(100 * P.placed / P.flown) : 0, missing = [];
   if (!E.C) missing.push(E.meta.program ? 'Its program doesn\'t compile: values unnamed.' : 'No program in it: values unnamed.');
-  missing.push(!P.ranged ? 'Height: barometer.' : 'Height: rangefinder.', !E.L.flow.v.length ? 'Position: unknown (no flow camera).' : P.flown < 0.5 ? '' : seen < 5 ? 'Position: unknown (flow too poor).' : `Position: flow camera, ${seen}% of the flight.`);
+  if (P.own) missing.push('Place and height: as its program had them.');
+  else missing.push(!P.ranged ? 'Height: barometer.' : 'Height: rangefinder.', !E.L.flow.v.length ? 'Position: unknown (no flow camera).' : P.flown < 0.5 ? '' : seen < 5 ? 'Position: unknown (flow too poor).' : `Position: flow camera, ${seen}% of the flight.`);
   box.replaceChildren(el('h3', { text: 'Playing: ' + E.name }), ...(pics.length ? [el('canvas', { class: 'flog-pic', id: 'flogPic', width: pics[0].w, height: pics[0].h, role: 'img', 'aria-label': 'The downward camera' }), el('p', { class: 'hint steady', id: 'flogPicSays' })] : []), el('p', { class: 'hint', text: missing.join(' ') })); logReplay.shown.pic = -1;
 }
 // The floor stitched from its pictures, as it would have been live (space.js; nobody is told)
@@ -211,10 +219,10 @@ function logInputs(L, panel) {
   return ev;
 }
 function logFlyInputs(E) {
-  if (!E.C) return 'The program that flew isn\'t in the log, so which knob is which isn\'t known: it can\'t be flown again.';
+  if (!E.C) return robotSays('The program that flew isn\'t in the log, so which knob is which isn\'t known: it can\'t be flown again.');
   if (!runtimeOn()) return 'The design has no program of its own (the FC lab) to take the inputs.';
   const ev = logInputs(E.L, E.C.panel), have = new Set((softwareOf() ? rtCompile(softwareOf().project).panel?.knobs || [] : []).map(k => k.name)), lost = [...new Set(ev.flatMap(e => e[2] === 'knobs' ? Object.keys(e[3]) : []))].filter(n => !have.has(n));
-  if (!ev.some(e => e[2] === 'run')) return 'The program never ran in this log: there is nothing to fly.';
+  if (!ev.some(e => e[2] === 'run')) return robotSays('The program never ran in this log: there is nothing to fly.');
   logReplayClose(false);
   const d = fleet.selected, id = d.id; for (const e of ev) e[1] = id;
   const r = { v: 1, id: 'log' + E.n, name: E.name, at: Date.now(), world: worldSnapshot(), drones: [{ id, name: fleetName(d), setpoint: { ...setpoint }, level: pilot.level }], sel: id, ev, end: Math.round((E.L.seconds + 0.05) / PDT) };

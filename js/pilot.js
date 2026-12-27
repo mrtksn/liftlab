@@ -24,9 +24,15 @@ function pilotStep(dt) { if (fleet.active) stepFlyTo(dt); }
 // to the middle, and go as far as the flying level lets them (Gentle, Normal, Sport). A slider moved on the panel
 // keeps its value until a key moves it again.
 const STICK_THROTTLE_RATE = LL_DEFAULTS.settings.throttleKeyRate;   // [of the range a second]
+// What a stick key moves with this program: its own stick, or, where the program has none such, the one its "or" says (a robot
+// that only goes ahead and turns: the keys that climb drive it too). null: nothing
+function stickAct(act, panel) {
+  const F = LL_DEFAULTS.viewButtons.flight, has = a => !!F[a]?.stick && panel.knobs.some(k => !k.off && F[a].stick.includes(k.stick));
+  return has(act) ? act : has(F[act]?.or) ? F[act].or : null;
+}
 function pilotSticks(R, dt) {
   // (acts: what moves it while held, and which way: the configuration's "flight", defaults/view-buttons.json)
-  if (!R.sticks) R.sticks = R.C.panel.knobs.filter(k => k.stick).map(k => ({ k, was: null, acts: Object.entries(LL_DEFAULTS.viewButtons.flight).filter(([, D]) => D.stick?.includes(k.stick)) }));
+  if (!R.sticks) { const F = LL_DEFAULTS.viewButtons.flight, P = R.C.panel; R.sticks = P.knobs.filter(k => k.stick && !k.off).map(k => ({ k, was: null, acts: Object.keys(F).map(a => [a, F[stickAct(a, P)]]).filter(([, D]) => D?.stick.includes(k.stick)) })); }
   if (!R.sticks.length) return;
   if (R.auto) { for (const x of R.sticks) if (R.auto[x.k.stick] != null) { const k = x.k; R.knobs[k.name] = x.was = (k.min + k.max) / 2 + R.auto[k.stick] * (k.max - k.min) / 2; } return; }   // (fly-to.js has them)
   const reach = pilotSpeed(pilot.level).stick;

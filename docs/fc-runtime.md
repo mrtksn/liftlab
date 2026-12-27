@@ -1,7 +1,7 @@
 # The runtime: the ESP32 runs your functions, and nothing else
 
 The ESP32's firmware is the runtime, and only that: there is one firmware (the flight firmware with its C flight
-code, `mode=flight`, is gone). The C on the ESP32 knows nothing about flying. It:
+code, `mode=flight`, is gone). The C on the ESP32 knows nothing about flying, or driving. It:
 
 1. reads the sensors,
 2. runs your program, one call of `tick` per loop (1 kHz by default),
@@ -58,7 +58,8 @@ A program is a project of files:
 | `constants` | JSON: numbers the functions read as `C.name` (masses, positions, gains). Compiled in; change one and send again. |
 
 The library (read only): `add sub scl dot crs nrm unit m3v m3T m3m qmul qmat qnorm matToQuat clamp`, `Math.*`, `G`,
-`D2R`, `R2D`, and `OFF` in `tick` (below).
+`D2R`, `R2D`, and in `tick` `OFF` (below), `motorAngle(s, i)` and `motorSpeed(s, i)`: how far the motor on output `i` has turned [rad]
+and how fast it turns, by its encoder or its own word, whatever its name; null when nothing says.
 
 ### What `tick` gets
 
@@ -135,6 +136,18 @@ what its constants are:
 - A program without `tags` is grouped by the ones LiftLab's own programs give the same names.
 - A knob without a tag is in the Control tab. A constant no tag names is listed under its own heading.
 
+**A control's part in driving or flying**, so that LiftLab's keys and buttons fit every program:
+
+- `stick`: `throttle`, `roll`, `pitch`, `yaw` or `climb`, on a slider the keys move. For a robot that drives, `pitch` is ahead, `yaw`
+  turning and `roll` sideways.
+- `pilot`: `arm`, `fly`, `hold`, `home`: the button on the 3D view that works it.
+- `with`: a constant's name. The control is there only while that isn't 0 (or a list with nothing else): Sideways with `wheelLeft`,
+  so only for wheels that go sideways.
+
+**What it is doing**: `"state": { "show": "mode", "says": ["Disarmed", "Standing", ["Stuck", "bad"]] }` names each value of one of `show`,
+from 0, and how it looks (`good`, `warn`, `bad`). The Motion tile and the 3D view say it. `goals` names what else the page reads of a program:
+`"goals": { "speedForward": "speed" }`.
+
 **Filters**: a knob's `filter` says which filter it sets, so the Tuning tab can draw what the filters leave: `lowpass` (once)
 or `lowpass2` (twice in a row), `dterm` (once more, for D), `notch` (its frequency) and `width` (the notch's), all in Hz; `follow` is a switch: the notch finds its
 frequency itself, and the program says where it is with `log('samples notch', 4, number, [hz])`, 4 times a second;
@@ -172,7 +185,8 @@ status line doesn't say its knob count takes 32, and the IDE and LiftLab check a
 from the Pi, 100 frames a second, each with as many knobs as the panel has: 64 is about 26 KB/s of the 921600-baud
 link's ~92 KB/s. `tick` may show 32 values (`RT_SHOW_MAX`): they go out in its telemetry, 200 frames a second, and that
 direction already carries about 55 KB/s. A function is copied into every place it is called, so calling a big one from many places costs
-steps. The starters use 76 numbers and 142 words; both position holds are under 3072 words.
+steps. The starters use 76 numbers and 142 words; both position holds are under 3072 words, and the
+[driving program](drive-program.md) (5108) fits the middle size.
 
 **Where the S3's 512 KB goes.** The 156 KB once quoted here was measured on the old flight firmware, with Wi-Fi,
 Bluetooth and the flight core built in. Without them, the CI build (ESP-IDF 5.3.2) has about 69 KB of code in IRAM and
@@ -229,10 +243,12 @@ and a joint's motor as its card says: its zero (a servo's middle, a wheel standi
 - the program: a trap (a list overrun, a step limit), a result that isn't a finite number, `panic: 1`, or a `tick`
   slower than two loop periods ten times in a row.
 
-**In the air** a quiet link shouldn't drop it. The panel says when the ESP32's program flies: `"cover": { "show": "mode", "is": [3, 4, 5, 6] }`
-(one of `show`, whole numbers under 24; it needs `pi.cover` too). While that value is one of `is`, a quiet link and slow ticks are
-only said ("it flies, the program goes on"), for 120 s at most. The program sees `s.linkAge` and should come down by itself. The
-Pi tells the ESP32 (`RT_CTL_COVER`, every second); firmware from before 2026-12-16 ignores it and stops the motors. When the Pi's own program
+**A program that copes by itself.** In the air a quiet link shouldn't drop a drone, and a rover on a slope shouldn't be let go. The
+panel says when the ESP32's program sees to that itself: `"cover": { "show": "mode", "is": [3, 4, 5, 6] }` (one of `show`, whole numbers
+under 24). While that value is one of `is`, a quiet link and slow ticks are only said ("the program goes on by itself"), for 120 s at
+most. The program sees `s.linkAge` and should come down, or stop, by itself; `"says"` puts in words what it does then. It is told
+to the ESP32 every second (`RT_CTL_COVER`): by the Pi, when the program has a part there (it needs `pi.cover` too), else by the page, once
+it hears that this very program runs. Firmware from before 2026-12-16 ignores it and stops the motors. When the Pi's own program
 fails in flight, the Pi goes on sending its frames, with the panel's values, for as long.
 
 While panicked the program goes on running (unless it trapped) with `s.panic = 1`, so the sensors, the console and

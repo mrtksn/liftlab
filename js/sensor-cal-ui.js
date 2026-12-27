@@ -125,7 +125,7 @@ function renderSensorCal() {
   const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
   box.textContent = '';
   box.append(el('p', { class: 'hint', text: 'Measures which way the IMU board really sits (its mount, the heading too) and its accelerometer\'s offset and gain on every axis, from a few poses. Props off. The level ones on a table; hold the others by hand, a little sway is fine.' }));
-  if (!c) { box.append(el('p', { class: 'hint warn', text: 'This design has no IMU (add one in Airframe).' })); return; }
+  if (!c) { box.append(el('p', { class: 'hint warn', text: 'This design has no IMU (add one in Airframe).' })); robotWords(box); return; }
   box.append(el('p', { class: 'hint' + (where === 'down' ? ' warn' : ''), text: where === 'live' ? 'Connected to the real drone: the poses are its IMU\'s.' : 'In the simulator the drone sits level on the ground, so only the level poses can be measured here. Connect to the real drone (Connect to drone, top right) to calibrate it.' }));
   const guiding = typeof scalG !== 'undefined' && scalG.on;
   box.append(el('div', { class: 'design-tools' }, guiding
@@ -163,7 +163,7 @@ function renderSensorCal() {
     UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-apply', disabled: !r || !!r.error || !r.ok || scal.applied || undefined, text: 'Apply', title: 'Keep the mount, offsets and gains in the design', onclick: scalApply }),
     UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-clear', disabled: !n || !!scal.busy || undefined, text: 'Start over', onclick: () => { scal.poses = {}; scal.applied = false; scalNote(''); if (typeof scalG !== 'undefined' && scalG.done) { scalG.done = false; scalGRender(); } } }));
   if (scal.applied && where === 'live' && cardPi()) tools.append(UI.button({ class: 'btn sm', type: 'button', 'data-focus-key': 'scal-upload', disabled: scalUploading() || undefined, text: 'Upload…', onclick: upOpen }));
-  box.append(tools);
+  box.append(tools); robotWords(box);
   if (focus) { const f = box.querySelector(`[data-focus-key="${focus}"]`); if (f && !f.disabled) f.focus(); }
 }
 // While it's open: the connection's note and buttons follow the link (connected, lost, the simulator).

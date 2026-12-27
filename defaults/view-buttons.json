@@ -131,6 +131,7 @@
         "climb",
         "throttle"
       ],
+      "or": "fwd",
       "way": 1,
       "title": "▲",
       "name": "Climb",
@@ -142,6 +143,7 @@
         "climb",
         "throttle"
       ],
+      "or": "back",
       "way": -1,
       "title": "▼",
       "name": "Descend",
@@ -176,7 +178,7 @@
       "title": "▲",
       "name": "Forward",
       "axis": "Move",
-      "about": "Flies forward"
+      "about": "Forward"
     },
     "back": {
       "stick": [
@@ -186,32 +188,34 @@
       "title": "▼",
       "name": "Back",
       "axis": "Move",
-      "about": "Flies back"
+      "about": "Back"
     },
     "left": {
       "stick": [
         "roll"
       ],
+      "or": "yawL",
       "way": -1,
       "title": "◀",
       "name": "Left",
       "axis": "Move",
-      "about": "Flies left"
+      "about": "Left"
     },
     "right": {
       "stick": [
         "roll"
       ],
+      "or": "yawR",
       "way": 1,
       "title": "▶",
       "name": "Right",
       "axis": "Move",
-      "about": "Flies right"
+      "about": "Right"
     },
     "arm": {"pilot": "arm", "on": "Armed", "confirm": "drone", "runs": true, "about": "The motors may turn. Again: they stop"},
     "fly": {"pilot": "fly", "on": "Land", "confirm": "drone", "after": "arm", "about": "Takes off. Again: it lands"},
-    "hold": {"pilot": "hold", "about": "Stop moving and hover here. The motors keep running"},
-    "home": {"pilot": "home", "name": "Home", "else": "flyTo", "about": "Fly back to the start point"}
+    "hold": {"pilot": "hold", "about": "Stop moving and stay here. The motors keep running"},
+    "home": {"pilot": "home", "name": "Home", "else": "flyTo", "about": "Go back to the start point"}
   },
   "keyPresets": {
     "handset": {

@@ -40,6 +40,7 @@ function rtSay(w) {
     .replace(/^panic: the knobs stopped coming/, 'halted: the page went quiet')
     .replace(/^panic: the program asked$/, 'halted: the program asked to stop (panic: 1)')
     .replace(/^panic: tick is too slow/, 'halted: tick is too slow')
+    .replace(/: it flies, the program goes on$/, ': the program goes on by itself')   // (a firmware from before robots that drive)
     .replace(/^stopped: /, 'error: the program failed: ')
     .replace(/pi's s isn't what this runtime gives \(another version\?\)/, `this program is newer than the Pi's software: ${RT_PI_UPDATE} and send again`)
     .replace(/still panicked: the knobs aren't coming/, 'not running: the page\'s controls aren\'t reaching the drone')
@@ -302,7 +303,8 @@ const RT_DESIGN = { 'esc.stop': 'the ESCs\' stop pulse', 'esc.min': 'the ESCs\' 
   'wheel.start': 'how much of that it needs to begin to turn (0 to 1)', 'wheel.quick': 'how fast it speeds up from standing with all of them at full [rad/s²]',
   'wheel.step': 'how far it turns for one count of its encoder [rad] (0: nothing counts it)',
   'wheel.ahead': 'how fast it turns for 1 m/s ahead [rad/s]', 'wheel.left': 'for 1 m/s to the left', 'wheel.turn': 'for turning left 1 rad a second',
-  'wheel.wayAhead': 'how far ahead the robot is for each radian it turned [m]', 'wheel.wayLeft': 'how far to the left [m]', 'wheel.wayTurn': 'how far turned left [rad]' };
+  'wheel.wayAhead': 'how far ahead the robot is for each radian it turned [m]', 'wheel.wayLeft': 'how far to the left [m]', 'wheel.wayTurn': 'how far turned left [rad]',
+  'wheel.about': 'how far ahead of its middle the robot turns about [mm] (0: one that goes sideways too)' };
 function rtDesignLinks(project) {
   let P; try { P = JSON.parse(rtText(project?.panel) || '{}'); } catch (e) { return {}; }
   const d = P.design; return d && typeof d === 'object' && !Array.isArray(d) ? Object.fromEntries(Object.entries(d).filter(([n, k]) => RT_NAME.test(n) && Object.hasOwn(RT_DESIGN, k))) : {};
@@ -392,6 +394,11 @@ function rtSamples(parts) {
 
 // A control's name on a button and in a message: its label, without what is in brackets
 const rtLabel = k => { const s = (k.label || k.name).replace(/\s*\(.*/, '') || k.name; return s.charAt(0).toUpperCase() + s.slice(1); };
+// A project's panel as its design has it: the controls that design has no use for are off
+function rtPanelOf(project) {
+  const slow = project.files?.pi != null, p = rtPanel(project.panel); p.slow = slow; if (!p.knobs.some(k => k.with)) return p;   // (slow: it has a part on the Pi)
+  let C = project.constants; try { if (typeof C === 'string') C = JSON.parse(C || '{}'); } catch (e) { return p; } return { ...rtPanel(project.panel, C || {}), slow };
+}
 // Whether a constant has something other than 0 in it (a list: any of it)
 const rtSome = v => Array.isArray(v) ? v.some(rtSome) : !!v;
 // The panel, checked: { knobs: [{ name, kind: 'slider' | 'switch' | 'button', min, max, step, value, stick, test, keep, pilot, ack, with, off }], show: [names] }.
@@ -487,13 +494,13 @@ function rtPanel(panel, C = null) {
     if (typeof p.design !== 'object' || Array.isArray(p.design)) throw new Error('panel: design is { "a constant": one of ' + Object.keys(RT_DESIGN).map(k => `"${k}"`).join(', ') + ' }');
     for (const [n, k] of Object.entries(p.design)) if (!Object.hasOwn(RT_DESIGN, k)) throw new Error(`panel: design: ${n}: ${JSON.stringify(k)} isn't one of ${Object.keys(RT_DESIGN).join(', ')}`);
   }
-  const cover = p.cover != null ? rtFcCover(p.cover, show) : null;
+  const cover = p.cover != null ? rtFcCover(p.cover, show) : null, state = p.state != null ? rtStateWords(p.state, show) : null;
   if (cover && !pi.cover && p.pi != null) throw new Error('panel: cover needs pi.cover: the Pi tells the ESP32 about it');
   const piSets = knobs.filter(k => k.from === 'pi').length;
   if (piSets > RT_PI_OUT_MAX) throw new Error(`panel: ${piSets} knobs "from": "pi"; the Pi's program sets at most ${RT_PI_OUT_MAX}`);
   // (jobs: work beside the program, on the Pi or the ground: rt-jobs.js)
   const jobs = typeof rtJobList === 'function' ? rtJobList(p.jobs, knobs, show, pi.show) : [];
-  return { tags, knobs, show, pi, cover, jobs, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}), ...(filtered ? { filtered } : {}), ...(goals ? { goals } : {}) };
+  return { tags, knobs, show, pi, cover, state, jobs, design: p.design || {}, piKnobs: knobs.filter(k => k.from === 'pi'), ...(attitude ? { attitude } : {}), ...(filtered ? { filtered } : {}), ...(goals ? { goals } : {}) };
 }
 
 // pi.cover: while one of the Pi program's own values (show) is one of these (is), the program is flying, and it flies on
@@ -513,6 +520,15 @@ function rtFcCover(c, show) {
   if (c.says != null && typeof c.says !== 'string') throw new Error('panel: cover: says is what it does then, in words');
   return { show: c.show, is: [...c.is], ...(c.says ? { says: c.says } : {}) };
 }
+// state: the words for what the program is doing, by one of its values (show): says[0] while that is 0, says[1] for 1 … each a
+// word, or [word, "warn" | "bad"]. The page's Motion tile and the Ground tab show it, in the simulator and on the real one.
+function rtStateWords(o, show) {
+  if (typeof o !== 'object' || Array.isArray(o) || !show.includes(o.show)) throw new Error('panel: state is { "show": a name of show, "says": [a word for each of its values, from 0] }');
+  if (!Array.isArray(o.says) || !o.says.length || !o.says.every(w => typeof w === 'string' || Array.isArray(w) && typeof w[0] === 'string' && ['warn', 'bad', 'good', ''].includes(w[1] ?? ''))) throw new Error('panel: state: says lists words, each "word" or ["word", "warn" or "bad"]');
+  return { show: o.show, says: o.says.map(w => typeof w === 'string' ? [w, ''] : [w[0], w[1] || '']) };
+}
+// What it does now, [word, tone], from what tick shows ([[name, value]…]); null: it doesn't say
+const rtStateNow = (panel, show) => { const S = panel?.state, v = S && (show || []).find(([n]) => n === S.show); return v ? S.says[Math.round(v[1])] || null : null; };
 // What RT_CTL_COVER tells it: where in show, and which values (0: no cover)
 const rtCoverArg = (at, is) => ((at << 24) | is.reduce((m, v) => m | (1 << v), 0)) >>> 0;
 const rtFcCoverArg = panel => panel?.cover ? rtCoverArg(panel.show.indexOf(panel.cover.show), panel.cover.is) : 0;
@@ -621,8 +637,9 @@ function rtResetProject(mine, ex, others = [], keep = { values: true, own: true 
 // over 200 bytes, so a program with more than 49 knobs never ran), or ''. info: what the Pi said of itself, null: nothing yet
 const rtKnobCapWhy = (panel, info) => panel && info && panel.knobs.length > 49 && !(info.flags & 16) ? `the panel has ${panel.knobs.length} controls, and the Pi's software passes 49 on: the program wouldn't run. First ${RT_PI_UPDATE}, then send again` : '';
 // What the drone does when this page goes quiet, for the page's words; and why a Pi too old for cover doesn't do it
-const rtQuiet = panel => panel?.pi?.cover ? 'flying, it hovers where it is until a page connects again; on the ground, or on the manual throttle, its motors stop within a second' : 'the runtime panics within half a second and the motors stop';
-const rtCoverWhy = (panel, flags) => panel?.pi?.cover && !(flags & (panel.pi.cover.seconds ? 4 : 8)) ? 'the Pi\'s software is too old for a program to fly on without the page: if the link goes quiet for half a second in flight, the motors stop. To change that, ' + RT_PI_UPDATE : '';
+const rtQuiet = panel => panel?.pi?.cover ? 'flying, it hovers where it is until a page connects again; on the ground, or on the manual throttle, its motors stop within a second'
+  : panel?.cover && panel.slow === false ? `${panel.cover.says || 'its program goes on by itself'}; after ${RT_COVER_MAX / 60} minutes its motors stop` : 'the runtime panics within half a second and the motors stop';
+const rtCoverWhy = (panel, flags) => panel?.pi?.cover && !(flags & (panel.pi.cover.seconds ? 4 : 8)) ? 'the Pi\'s software is too old for a program to go on without the page: if the link goes quiet for half a second, the motors stop, in flight too. To change that, ' + RT_PI_UPDATE : '';
 // The existing hover projects show roll and pitch in degrees. Custom panels can name other fields or use radians.
 function rtShownAttitude(show, mapping = null) {
   const fields = Object.fromEntries(show);
@@ -673,6 +690,7 @@ function rtGoals(panel, show, pi) {
     const above = at('above') ?? 0, floor = at('floor') ?? above;
     G.map = { x: at('mapX'), y: at('mapY'), above, floor, near: at('near') ?? floor, seen: at('seen') ?? 1 };
     if (at('headingNow') !== undefined) G.map.yaw = -at('headingNow');
+    if (G.hold === undefined && !G.speed && at('speedForward') !== undefined) G.speed = { forward: at('speedForward'), left: at('speedLeft') ?? 0 };
   }
   if (pair(at('roll'), at('pitch'))) G.lean = { roll: at('roll'), pitch: at('pitch') };
   else if (pi && G.hold === 2) {   // (a flight program from before it showed the lean: what its Pi asks for; holding, the sticks add nothing)
@@ -782,7 +800,7 @@ function rtCompile(project, opts = {}) {
   let constants = project.constants;
   try { if (typeof constants === 'string') constants = JSON.parse(constants || '{}'); } catch (e) { return { errors: [{ file: 'constants', line: null, reason: 'not JSON: ' + e.message }] }; }
   if (panel.knobs.some(k => k.with)) panel = rtPanel(project.panel, constants || {});
-  const files = { ...project.files };
+  const files = { ...project.files }; panel.slow = files.pi != null;
   if (!files.tick) return { errors: [{ file: 'tick', line: null, reason: 'there is no tick: the runtime calls tick(st, s, knobs, dt)' }] };
   for (const name of Object.keys(files)) {
     if (name === 'tick' || name === 'pi') continue;

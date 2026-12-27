@@ -10,7 +10,7 @@ const vsPanel = el('div', { class: 'set-panel ui-pop', id: 'viewSettings', role:
 document.querySelector('.app').append(vsPanel);
 const vsTabs = UI.tabs({ root: $('#setTabs'), label: 'Settings', initial: 'view',
   items: ['View', 'Buttons', 'Keys'].map(n => ({ key: n.toLowerCase(), id: 'setTab' + n, panel: 'setPane' + n, label: n })), onChange: () => { vsKeyStop(); vsDraw(); vsPlace(); } });
-const vsGroup = (name, ...kids) => el('div', { class: 'show-grp' }, name ? el('span', { class: 'lbl', text: name }) : null, ...kids);
+const vsGroup = (name, ...kids) => el('div', { class: 'show-grp' }, name ? el('span', { class: 'lbl' }, name) : null, ...kids);
 const vsSeg = (label, items, attrs = {}) => el('div', { class: 'seg seg-sm', role: 'group', 'aria-label': label, ...attrs }, ...items);
 
 /* ───────── open and closed ───────── */
@@ -82,15 +82,15 @@ function vsDay(sw) {
 
 /* ───────── View: the speed, the camera, the layout, what is drawn ───────── */
 (function vsView() {
-  const p = $('#setPaneView'), tog = L => UI.button({ class: 'btn tog', 'data-key': L.key, 'aria-pressed': 'false', title: L.tip, text: L.label, onclick: () => setLayers({ [L.key]: !view[L.key] }) });
+  const p = $('#setPaneView'), tog = L => UI.button({ class: 'btn tog', 'data-key': L.key, 'data-robot': L.fly ? 'fly' : null, 'aria-pressed': 'false', title: L.tip, text: L.label, onclick: () => setLayers({ [L.key]: !view[L.key] }) });
   p.append(
     vsGroup('Simulation speed', vsSeg('Simulation speed', [[0.25, 'Quarter speed'], [0.5, 'Half speed'], [1, 'Real time']].map(([v, t]) => UI.button({ 'data-speed': v, 'aria-pressed': String(speed === v), title: t, text: v + 'x', onclick: () => setSpeed(v) })), { id: 'speedSeg' })),
     vsDay(tog(LAYERS.find(L => L.key === 'day'))),
     vsGroup('Camera', el('p', { class: 'hint', text: 'Drag to rotate. Ctrl/Command-drag to pan. Wheel to zoom. Touch: one finger rotates, two fingers pan or pinch to zoom.' }), UI.button({ class: 'btn', id: 'centerView', text: 'Center view', onclick: () => centerCamera() })),
     vsGroup('Layout', el('div', { class: 'show-layout' }, vsSeg('Layout', [['auto', 'Auto', 'Phone when the view is taller than wide, or 640 px wide or less'], ['phone', 'Phone', ''], ['full', 'Full', '']].map(([k, n, t]) => UI.button({ 'data-uimode': k, 'aria-pressed': 'false', title: t || null, text: n, onclick: () => setUiMode(k) }))), el('span', { class: 'hint', id: 'uiNow' }))),
-    ...[...new Set(LAYERS.filter(L => L.key !== 'day').map(L => L.group))].map(g => vsGroup(g, el('div', { class: 'show-btns' }, ...LAYERS.filter(L => L.group === g).map(tog)))),
+    ...[...new Set(LAYERS.filter(L => L.key !== 'day').map(L => L.group))].map(g => vsGroup(g === 'Flight' ? el('span', { text: g, 'data-robot-text': 'Motion' }) : g, el('div', { class: 'show-btns' }, ...LAYERS.filter(L => L.group === g).map(tog)))),
     el('div', { class: 'show-grp set-end' }, el('span', { class: 'lbl' }, 'Presets ', el('span', { id: 'showChanged' })), el('div', { class: 'show-btns' }, ...Object.keys(SHOW_PRESETS).map(k => UI.button({ class: 'btn', 'data-preset': k, text: k, onclick: () => setLayers(SHOW_PRESETS[k]()) })))));
-  applyUiMode();
+  robotWords(p); applyUiMode();
 })();
 
 /* ───────── a change of the buttons, undone and done again ───────── */
@@ -322,11 +322,11 @@ function vsKeyTake(e) {
 }
 document.addEventListener('pointerdown', e => { if (vs.key && !e.target.closest('.set-key')) vsKeyStop(); });
 // (Flying: what the program has of the configuration's "flight", then LiftLab's)
-const vsKeyGroups = () => [['Flying', [...Object.keys(VB_DEF.flight).filter(a => !vbFn(a).gone?.()), 'latch', 'stop', ...Object.keys(PILOT_LEVELS).map(k => 'level:' + k), 'poke']], ['Simulation', ['pause', 'reset', 'record']], ['View', ['follow', 'chase', 'center', 'torque', 'sound', 'proj', 'nextview']], ['Building', ['edit']]];
+const vsKeyGroups = () => [[robotFlies() ? 'Flying' : 'Moving', [...Object.keys(VB_DEF.flight).filter(a => vbFn(a).also || !vbFn(a).gone?.()), 'latch', 'stop', ...Object.keys(PILOT_LEVELS).map(k => 'level:' + k), 'poke']], ['Simulation', ['pause', 'reset', 'record']], ['View', ['follow', 'chase', 'center', 'torque', 'sound', 'proj', 'nextview']], ['Building', ['edit']]];
 function vsKeys() {
   const p = $('#setPaneKeys'), top = p.parentElement.scrollTop; p.textContent = '';
   const groups = vsKeyGroups(), listed = new Set(groups.flatMap(g => g[1])), yours = keyActs().filter(a => !listed.has(a) && !VB_DEF.flight[a] && keyCode(a) && vbFn(a));
-  const row = a => [el('dt', {}, vsKeyBtn(a)), el('dd', { text: vbWord(a), title: vbFn(a).what })], fixed = (keys, text) => [el('dt', {}, ...keys.map(k => el('kbd', { text: k }))), el('dd', { text })];
+  const row = a => [el('dt', {}, vsKeyBtn(a)), el('dd', { text: vbWord(a), title: robotSays(vbFn(a).what) })], fixed = (keys, text) => [el('dt', {}, ...keys.map(k => el('kbd', { text: k }))), el('dd', { text })];
   p.append(el('p', { class: 'hint', text: 'Click a key to change it. They work while the cursor isn\'t in a field: click the 3D view first.' }),
     vsGroup('Sticks', vsSeg('Sticks', Object.entries(VB_DEF.keyPresets).map(([k, P]) => UI.button({ 'data-keys': k, 'aria-pressed': String(keyLayout === k), title: P.about, text: P.label, onclick: () => { if (!vs.hist.length) vsPush(); setKeyLayout(k); vsPush(); vsDraw(); } }))), keyLayout === 'custom' ? el('span', { class: 'hint', text: 'Your own keys' }) : null),
     el('p', { class: 'hint', id: 'keySaid', role: 'status', text: vs.said || '' }));

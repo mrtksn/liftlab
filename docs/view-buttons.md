@@ -20,12 +20,14 @@ Nothing about them is fixed. What LiftLab starts with is a preset in [defaults/v
 | `confirm` | Press twice: `always`, `drone` (only when it goes to the real drone) or `never` |
 | `hint`, `icon` | `true`/`false`: show its key; `false`: leave its icon out |
 | `cmd`, `to` | The text of a command; what a slider is set to |
+| `or` | What it does instead, when the program can't do its own: ← turns a robot that doesn't go sideways |
 
 ## What it can do
 
 **What the flight program does.** The program's panel (the FC lab's Panel) says which controls there are, their names and their groups; LiftLab has none of them written in. A button works one by its name (`knob:NAME`: a button is pressed, a switch turned, a slider set to `to`), or by its part in flying, so that it fits every program:
 
-- The sticks, while held: the panel's sliders with a `stick`.
+- The sticks, while held: the panel's sliders with a `stick`. The same buttons and keys fly a drone and drive a rover: ahead is
+  `pitch`, turning `yaw`, sideways `roll`. What the program has no slider for (a rover: up and down) isn't shown.
 - `arm`, `fly`, `hold`, `home`: the control the panel marks with that `pilot`, whatever its name.
 
 Both are in the configuration's `flight`, where more can be added:

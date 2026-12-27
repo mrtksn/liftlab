@@ -69,7 +69,7 @@ function buildHealth1() {
   const repair = HEALTH.repair = UI.button( { class: 'btn', type: 'button', id: 'repairAll', text: 'Repair all' });
   repair.addEventListener('click', () => { if (repair.getAttribute('aria-disabled') === 'true') return; repairAll(); renderHealth(true); });
   const how = UI.details({ class: 'h-how', title: 'How to read this' },
-    el('p', { class: 'hint', text: 'Each row is a part: the dot and the words are its true state (simulated), the bar its temperature up to its limit; the line under it, what the drone\'s own sensors read. Break a part to see what your program does.' }));
+    el('p', { class: 'hint', text: 'Each row is a part: the dot and the words are its true state (simulated), the bar its temperature up to its limit; the line under it, what its own sensors read. Break a part to see what your program does.' }));
   box.append(el('div', { class: 'h-top' }, el('span', { class: 'h-count', id: 'hCount' }), repair), how);
   const list = el('div', { class: 'h-list' }), group = t => list.append(el('span', { class: 'h-group ui-label', text: t }));
   if (actuators().length) group('Motors');
@@ -119,7 +119,7 @@ function renderHealth(force) {
   {
     const b = battCfg(), r = hread.b, soc = S.batt && S.batt.soc != null ? S.batt.soc : 1;
     const truth = hb.cut ? ['cut out', 'bad'] : hb.cellsLost ? [`${hb.cellsLost} cell${hb.cellsLost > 1 ? 's' : ''} lost`, 'bad'] : hb.fade > 0.005 ? [`worn ${Math.round(hb.fade * 100)}%`, 'warn'] : ['working', ''];
-    const seen = [r.V != null ? `${r.V.toFixed(1)} V` : 'no voltage sensor', r.I != null ? `${r.I.toFixed(0)} A` : '', r.temp != null ? `${Math.round(r.temp)}°` : ''].filter(Boolean).join(' · ');
+    const seen = [r.V != null ? `${r.V.toFixed(1)} V` : 'no voltage sensor', r.I != null ? `${+r.I.toFixed(Math.abs(r.I) < 10 ? 1 : 0) + 0} A` : '', r.temp != null ? `${Math.round(r.temp)}°` : ''].filter(Boolean).join(' · ');
     put('batt', (hb.T - ambient()) / Math.max(10, b.tmaxC - ambient()), `${Math.round(hb.T)}°`, truth[0], truth[1],
       [['sim', `${Math.round(Math.max(0, soc) * 100)}%`], ['sensor', seen]]);
   }
@@ -132,7 +132,7 @@ function renderHealth(force) {
   put('link', 0, '', sup.lost ? 'lost' : linkLost() ? 'none on' : 'working', linkLost() ? 'bad' : '', []);
   {   // Repair all: only when something is broken (aria-disabled, so it keeps the focus after a repair)
     const b = HEALTH.repair, off = !anyBroken();
-    if (b && b.getAttribute('aria-disabled') !== String(off)) { b.setAttribute('aria-disabled', String(off)); b.title = off ? 'Nothing is broken or damaged' : 'Undo every failure and damage, without resetting the flight'; }
+    if (b && b.getAttribute('aria-disabled') !== String(off)) { b.setAttribute('aria-disabled', String(off)); b.title = off ? 'Nothing is broken or damaged' : 'Undo every failure and damage; it goes on from where it is'; }
   }
   const log = $('#supLog');
   const all = sup.log.slice().sort((a, b) => b.t - a.t).slice(0, 8);
