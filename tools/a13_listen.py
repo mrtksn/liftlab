@@ -115,6 +115,7 @@ def report(run):
             caps = run['captures'].get(phase)
             if not caps: continue
             r = read_line(caps, ch)
+            if r['baud'] == 115200: r['packets'] = [p.hex() for c in caps for w, p in packets(c, ch) if w != 'edge']
             if not r['baud']:
                 text.append(f"  {phase:8} no serial data ({r['edges']} changes, high {r['high'] * 100:.0f} % of the time)"); continue
             text.append(f"  {phase:8} {r['baud']} baud{'' if r['idle'] else ', upside down'}, {r['bytes']} bytes, {r['bad']} bad")
@@ -260,8 +261,10 @@ def split(data):
     return out
 
 def packets(cap, ch):
-    """What split finds on one line of a capture, at 115200 baud."""
-    return split(bytes(v for _, v in decode(runs(cap, ch), 115200)[0]))
+    """What split finds on one line of a capture, at 115200 baud: the motion packets, then the rest. The board can put a whole
+    motion packet inside another packet, so those come out first and what they had cut is joined again."""
+    first = split(bytes(v for _, v in decode(runs(cap, ch), 115200)[0]))
+    return [x for x in first if x[0] == 'motion'] + split(b''.join(p for w, p in first if w != 'motion'))
 
 def record(bench, seconds, say=print, rows=None):
     """Both lines for a while, sending nothing. Says every packet but motion when it changes. Adds [s, capture] to rows and

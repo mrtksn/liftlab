@@ -133,7 +133,7 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
 - `77` … `99` frame it, `0e` (= 14) is its length; X and Y are signed 16 bit, low byte first; CHK = XOR of bytes 2–11.
 - X and Y change with every packet and come twice, always equal. Probably how the picture of the down camera moves;
   not yet checked by moving the board.
-- Byte 6 is `ff`, now and then `f7`. Unknown.
+- Byte 6 is `ff`, now and then `f7`, rarely `f0`, `e9`, `e2`: steps of about 7 down from 255. Perhaps how sure the measurement is.
 - **RX pad with the flight board on it:** still no data, not even at power-up. It only listens, as far as we have seen.
 - **The app's packets come out of TX as they are, without the leading `03`** (`66 14 … 99`, 20 bytes, same speed), between
   the motion packets. Seen 2026-12-28 with the flight board connected: neutral, take-off (`01` in FLAGS for 0.9 s), throttle, yaw.
@@ -141,4 +141,11 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
   recording had nothing on TX but motion packets (887, bytes 2–5 and 7–10 always the same, byte 11 always `00`) and
   nothing on RX. Another 88 s with take-off and sticks: the same.
   Why is not known: the flight board sends nothing the camera board could wait for. RX rests at 3.1 V without it and 2.8 V with it.
+- **A receiver must cope with this:** a whole motion packet sometimes sits in the middle of a stick packet. Take out the
+  valid `77 0e … 99` packets first, then join the rest.
+- **The app's other buttons send nothing to the flight board** (1607 stick packets in 5 minutes, spare bytes always zero, FLAGS only
+  `00`, `01`, `02`): camera switch, photo, video and MV (picture effects). The speed button scales the sticks in the app: right stick
+  fully up is `a8` at 30 %, `bc` one step higher.
+- **The flight board's light:** regular blink with no app, very fast once stick packets come while it isn't upright,
+  steady when it is. Take-off and Stop don't change it (no motors connected).
 - With video running, the board pauses inside packets. `--record 90` joins them again and shows only what isn't motion.

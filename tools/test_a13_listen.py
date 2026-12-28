@@ -44,6 +44,7 @@ class FakeBench:
     def levels(self): return [dict(name=n, min=0, max=3100) for n, _ in listen.LINES]
     def capture(self):
         p = self.board.last
+        if p: p = p[:9] + bytes.fromhex("770ecbffbeffffcbffbeff00ff99") + p[9:]      # as the real board does now and then
         return capture([wave([STATUS[1:]] * 2, self.baud, start=20000), wave([p[1:]] * 2 if p else [], self.baud)])
 
 
@@ -96,6 +97,8 @@ class DecodeTests(unittest.TestCase):
         rows = listen.record(bench, 0.05, lambda s, **k: seen.append(s))
         self.assertEqual(len(seen), 1); self.assertIn("sticks  " + st.hex(), seen[0])
         self.assertEqual(listen.packets(rows[0][1], 1), [("motion", m), ("sticks", st)])
+        inside = capture([[], wave([st[:7] + m + st[7:]], 115200)])      # a motion packet in the middle of the sticks'
+        self.assertEqual(listen.packets(inside, 1), [("motion", m), ("sticks", st)])
 
     def test_recording_outlives_a_bad_window_and_a_pulled_cable(self):
         good = capture([[], wave([STATUS], 115200)])
