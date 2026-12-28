@@ -12,18 +12,20 @@ Keys (sticks spring back to the middle when you let go; the drone's throttle mid
     w / s   throttle up / down        a / d   turn left / right
     arrows  lean forward, back, left, right
     1 2 3   stick strength 30 / 60 / 100 %
-    t       take off      l or space   land      c   switch camera      q or Esc   land and quit
-Gamepad: A takes off, B lands, X switches camera.
+    t       take off      l or space   land      c   switch camera      q or Esc   quit (in the air: land, then q again)
+    x       STOP: the app's red button. It probably cuts the motors at once, also in the air
+Gamepad: A takes off, B lands, X switches camera, Y is STOP.
 
-Nothing here is a kill switch: the stock app sends no motor-off command that we've seen. Fly with props off
-until the failsafe (what the drone does when packets stop) has been checked.
+Take-off and land are one button in the app and one signal on the wire, so this program goes by what you pressed last: if
+the drone did not take off after t, l would launch it. Quitting never sends either signal. Fly with props off until
+landing, STOP and the failsafe (what the drone does when packets stop) have been checked.
 """
 import argparse, socket, subprocess, sys, threading, time
 
 CONTROL_PORT, VIDEO_URL = 7099, 'rtsp://{host}:7070/webcam'
 WIDTH, HEIGHT = 640, 352
 HEARTBEAT, GOODBYE = b'\x01\x01', b'\x08\x01'
-TAKEOFF, LAND = 0x01, 0x02
+TAKEOFF_LAND, STOP = 0x01, 0x02        # the app has these two buttons, no separate land
 SEND_HZ, FLAG_HOLD = 18, 1.0           # the app's packet rate, and how long it holds take-off/land
 
 def camera_packet(n):
@@ -48,6 +50,7 @@ class Link:
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.s.setblocking(False)
         self.sticks = dict(roll=0.0, pitch=0.0, throttle=0.0, yaw=0.0)
         self.flag, self.flag_until = 0, 0.0
+        self.flying = False                    # by the last button pressed: the drone doesn't tell
         self.last_reply, self.replies = 0.0, 0
         self.lock = threading.Lock(); self.running = True
         self.t = threading.Thread(target=self.run, daemon=True)
@@ -60,6 +63,17 @@ class Link:
 
     def command(self, flag):
         with self.lock: self.flag, self.flag_until = flag, time.time() + FLAG_HOLD
+
+    def takeoff(self):
+        if self.flying: return 'already up: l lands'
+        self.command(TAKEOFF_LAND); self.flying = True; return 'TAKE OFF'
+
+    def land(self):
+        if not self.flying: return 'not up: t takes off'
+        self.command(TAKEOFF_LAND); self.flying = False; return 'LAND'
+
+    def cut(self):
+        self.command(STOP); self.flying = False; return 'STOP'
 
     def run(self):
         beat = 0.0
@@ -76,8 +90,9 @@ class Link:
             time.sleep(1 / SEND_HZ)
 
     def stop(self):
-        with self.lock: self.sticks = dict(roll=0.0, pitch=0.0, throttle=0.0, yaw=0.0)
-        self.command(LAND); time.sleep(0.3)
+        """Ends the link with the sticks centred, and no take-off, land or STOP."""
+        with self.lock: self.sticks = dict(roll=0.0, pitch=0.0, throttle=0.0, yaw=0.0); self.flag = 0
+        time.sleep(0.3)
         self.running = False; self.t.join(1)
         self.send(GOODBYE); self.s.close()
 
@@ -142,9 +157,12 @@ def main():
                 if e.type == pygame.QUIT: return
                 if e.type == pygame.KEYDOWN:
                     k = e.key
-                    if k in (pygame.K_q, pygame.K_ESCAPE): return
-                    elif k == pygame.K_t: link.command(TAKEOFF); note = 'TAKE OFF'
-                    elif k in (pygame.K_l, pygame.K_SPACE): link.command(LAND); note = 'LAND'
+                    if k in (pygame.K_q, pygame.K_ESCAPE):
+                        if not link.flying: return
+                        link.land(); note = 'LAND: q again once it is down'
+                    elif k == pygame.K_t: note = link.takeoff()
+                    elif k in (pygame.K_l, pygame.K_SPACE): note = link.land()
+                    elif k == pygame.K_x: note = link.cut()
                     elif k == pygame.K_c:
                         camera = 2 if camera == 1 else 1
                         link.send(camera_packet(camera)); video.reopen(); note = f'camera {camera}'
@@ -153,8 +171,9 @@ def main():
                     else: continue
                     note_until = now + 1.5
                 if e.type == pygame.JOYBUTTONDOWN:
-                    if e.button == 0: link.command(TAKEOFF); note = 'TAKE OFF'
-                    elif e.button == 1: link.command(LAND); note = 'LAND'
+                    if e.button == 0: note = link.takeoff()
+                    elif e.button == 1: note = link.land()
+                    elif e.button == 3: note = link.cut()
                     elif e.button == 2:
                         camera = 2 if camera == 1 else 1
                         link.send(camera_packet(camera)); video.reopen(); note = f'camera {camera}'
@@ -185,7 +204,7 @@ def main():
                       f"thr {sticks['throttle']:+.2f} yaw {sticks['yaw']:+.2f} "
                       f"pit {sticks['pitch']:+.2f} rol {sticks['roll']:+.2f}")
             screen.blit(font.render(status, True, (120, 230, 120) if linked else (230, 120, 120)), (8, HEIGHT + 4))
-            help_line = note if now < note_until else 'w/s thr  a/d turn  arrows lean  t take off  l land  c camera  q quit'
+            help_line = note if now < note_until else 'w/s thr  a/d turn  arrows lean  t take off  l land  x STOP  c camera  q quit'
             screen.blit(font.render(help_line, True, (220, 220, 220)), (8, HEIGHT + 21))
             pygame.display.flip()
             clock.tick(60)

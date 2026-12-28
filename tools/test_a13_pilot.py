@@ -17,7 +17,7 @@ CAPTURED = [
     ((0x7b, 0xa8, 0x80, 0x80, 0x00), "0366147ba88080000200000000000000000000d199"),   # pitch forward
     ((0xa7, 0x81, 0x80, 0x80, 0x00), "036614a78180800002000000000000000000002499"),   # roll right
     ((0x80, 0x80, 0x80, 0x80, 0x01), "036614808080800102000000000000000000000399"),   # take off
-    ((0x80, 0x80, 0x80, 0x80, 0x02), "036614808080800202000000000000000000000099"),   # land
+    ((0x80, 0x80, 0x80, 0x80, 0x02), "036614808080800202000000000000000000000099"),   # stop
 ]
 
 def from_byte(b):
@@ -50,7 +50,7 @@ class LinkTests(unittest.TestCase):
             drone.settimeout(0.5)
             pilot.CONTROL_PORT = drone.getsockname()[1]
             link = pilot.Link("127.0.0.1").start()
-            link.command(pilot.TAKEOFF)
+            self.assertEqual(link.takeoff(), "TAKE OFF")
             got, t0 = [], time.time()
             while time.time() - t0 < 1.5:
                 data, addr = drone.recvfrom(64)
@@ -65,13 +65,23 @@ class LinkTests(unittest.TestCase):
         rate = sum(1 for t, _ in controls if t < 1.5) / 1.5
         self.assertTrue(14 <= rate <= 19, rate)
         self.assertGreaterEqual(sum(1 for _, d in got if d == pilot.HEARTBEAT), 2)
-        self.assertEqual(controls[0][1][7], pilot.TAKEOFF)
-        self.assertEqual(controls[-1][1][7], pilot.LAND)                              # quitting lands
+        self.assertEqual(controls[0][1][7], pilot.TAKEOFF_LAND)
+        self.assertEqual({d[7] for t, d in controls if t == 9}, {0})                  # quitting sends no button at all
         self.assertTrue(all(d[3:7] == b"\x80" * 4 for _, d in controls[-3:]))         # with the sticks centred
-        flagged = [t for t, d in controls if t < 1.4 and d[7] == pilot.TAKEOFF]
+        flagged = [t for t, d in controls if t < 1.4 and d[7] == pilot.TAKEOFF_LAND]
         self.assertTrue(0.9 <= flagged[-1] <= 1.15, flagged[-1])                       # take-off held about 1 s
         self.assertEqual(got[-1][1], pilot.GOODBYE)
         self.assertGreater(link.replies, 10)
+
+    def test_land_is_never_stop_and_never_a_launch(self):
+        link, sent = pilot.Link("127.0.0.1"), []
+        link.command = sent.append
+        link.land(); self.assertEqual(sent, [])                          # on the ground the same signal would launch it
+        link.takeoff(); link.takeoff(); self.assertEqual(sent, [0x01])   # a second press would land it
+        link.land(); link.land(); self.assertEqual(sent, [0x01, 0x01])
+        link.takeoff(); link.cut(); self.assertEqual(sent[-1], 0x02)
+        link.land(); self.assertEqual(sent[-1], 0x02)
+        link.s.close()
 
 
 if __name__ == "__main__":

@@ -46,8 +46,8 @@ idx  0  1  2  3    4     5     6    7     8   9..18  19   20
   - THROT: down < `80` < up (seen `00` bottom, `f8` top); the app's throttle stick
     self-centres, so `80` means "hold altitude", not "motors off"
   - YAW: left < `80` < right (seen `0c` left, `f1` right)
-- FLAGS: `01` = take off, `02` = land (**in doubt, see below**). The app holds the flag for ~1 s, then
-  returns to `00`. Emergency stop was not captured (likely another bit, e.g. `04`).
+- FLAGS: `01` = take off, probably also land (the app has one button for both), `02` = the app's red **Stop** button.
+  The app holds a flag for ~1 s, then returns to `00`; both at once give `03`.
 - Byte 8 is a second set of flags, always `02` here: hold height.
 - CHK = XOR of bytes 3–18.
 
@@ -69,8 +69,8 @@ Its flags, none of them tried on our board:
 | 8    | `01` | headless |
 | 8    | `02` | hold height |
 
-We read `02` as land, on a rig without motors. If the notes hold for the A13, it cuts the motors instead, and
-`tools/a13_pilot.py` sends it for land (L, space) and on quitting. Settle this with the props off before any flight.
+We first read `02` as land. On 2026-12-28 the app's buttons were pressed one by one with the wire recorded: `02` is **Stop**, and
+there is no separate land. What the flight board does on each has not been watched with motors yet.
 
 ## Other phone → 7099 packets (2 bytes)
 
