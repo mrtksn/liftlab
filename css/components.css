@@ -137,6 +137,8 @@ input[type=range]:disabled::-webkit-slider-thumb{background:var(--muted)}
 .panel > .ftabs{position:sticky;top:0;z-index:7;flex-shrink:0}
 .sec{padding:var(--space-22) var(--space-20);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:var(--space-12)}
 .sec:last-child{border-bottom:0}
+.sec>.ui-tabs{position:relative;top:auto;z-index:auto;margin:0}   /* (tabs in a card: what they open is under it, so no line between) */
+.sec:has(>.ui-tabs){border-bottom:0;padding-bottom:0}
 .sec h2{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-5) var(--space-8)}
 .sec h2 small{font-size:var(--text-sm);letter-spacing:0;color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums;margin-left:auto}
 .sec h2 > .srcs{order:3;flex-basis:100%;align-self:flex-start;gap:var(--space-4) var(--space-10);margin-top:var(--space-2)}

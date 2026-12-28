@@ -48,7 +48,7 @@ An element has its component's class and, beside it, its feature's: `class="dock
 |---|---|
 | Button | `.btn` with `.primary`, `.danger`, `.sm`, `.xs`, `.icon`, `.tog` (on/off); `.icon-btn`, `.ui-link` |
 | One of a few | `.seg` with `-sm`, `-xs`, `-fill`, `-speed`, `-text`; `.ui-option` for a row |
-| Tabs | `.ui-tabs` / `.ui-tab`, `.lab-tabs` |
+| Tabs | `UI.tabs`: `.ui-tabs` / `.ui-tab`, `.lab-tabs`. Whatever swaps the content under it in a panel is tabs, as wide as the card; a `.seg` sets a value and is as wide as its options |
 | Text | `.ui-heading`, `.ui-label`, `.hint`, `.steady` (keeps its room while its words change) |
 | Fields | `.ui-field`, `.ui-control`, `.field` (a number with its slider), `.check`, `.code`, `.ui-output` |
 | Frames | `.panel`, `.sec`, `.ui-card`, `.fold` (opens with +) |
@@ -111,8 +111,8 @@ Serve the repository and open `/tools/test_ui_components.html` for nine browser 
 With the panels side by side, the canvas is as large as the window (`sceneRoomFit`, `js/view3d.js`). The camera is aimed at the part they leave free, `.view`, by a view offset: its field and its middle are that part's, so framing, picking and labels are as if the canvas were only that large. Take a size for the view from `sceneRoom.w` and `.h`, not from the canvas.
 
 - A panel's glass is an element of its own behind it (`.panel-glass`, `js/dock.js`). Blur or a layer (`z-index`) on the panel itself would hold back a card dragged out of it.
-- In one column, with the view floating, or with Settings → View → *Behind the panels* off, the canvas is `.view` and the panels are solid.
-- A large window has fewer pixels per point, so it costs no more than the free part did, or `PIXELS`. On a computer that draws under 30 pictures a second for 3 s, LiftLab goes back to the boxed view, without blur (`SLOW`).
+- In one column, with the view floating, or with Settings → View → *3D view* on *Windowed*, the canvas is `.view` and the panels are solid.
+- A large window has fewer pixels per point, so it costs no more than the free part did, or `PIXELS`. On a computer that draws under 30 pictures a second for 3 s, LiftLab goes back to the windowed view, without blur (`SLOW`), unless *Full window* was chosen by hand.
 - Without blur in the browser, or when the reader asked for less transparency or more contrast, all glass is solid (the end of `css/tokens.css`).
 
 ## AI chat and design HUD

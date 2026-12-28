@@ -135,7 +135,7 @@ html.scene-wide .view:not(.view-float) .hud-tr{top:0;right:0}
 .set-body{overflow:auto;padding:var(--space-10) var(--space-18) var(--space-18);min-height:0}
 .set-pane{display:flex;flex-direction:column;gap:var(--space-16)}
 .set-pane .hint{margin:0}
-.set-pane>.hint:empty{display:none}
+:is(.set-pane,.show-grp)>.hint:empty{display:none}
 .set-pane .btn{min-height:var(--control-h-sm);padding:var(--space-4) var(--space-11);font-size:var(--text-sm)}
 .show-grp{display:flex;flex-direction:column;gap:var(--space-6)}
 .show-grp .lbl{font-size:var(--text-xs);color:var(--muted)}

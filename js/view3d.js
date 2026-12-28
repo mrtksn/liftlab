@@ -27,11 +27,14 @@ const LAYERS = [   // (fly: only a robot with propellers has it to show)
   { key: 'viewctl', label: 'View controls', group: 'Scene', on: true, tip: 'The axes and the camera buttons, top right' },
   { key: 'readouts', label: 'Readouts', group: 'Scene', on: true, tip: 'Position, speed and torque numbers, top left' },
   { key: 'legend', label: 'Legend', group: 'Scene', on: false, tip: 'The colour key, top left' },
-  { key: 'wide', label: 'Behind the panels', group: 'Scene', on: true, tip: 'The scene fills the window, the panels float over it. Off: it has its own box between them' },
   { key: 'day', label: 'Daylight and weather', group: 'Sky', on: true, tip: 'Sky, sun, shadows and weather. Off: the plain view. It changes only the picture' },   // (daylight.js)
 ];
 // (one with a card is that card over the view or in its tab: card-over.js knows which, and keeps it)
 for (const L of LAYERS) if (L.card) Object.defineProperty(view, L.key, { enumerable: true, get: () => overHas(L.card), set: on => overSet(L.card, !!on) }); else view[L.key] = L.on;
+// Its room, full window or a window of its own between the panels: a choice of its own, no overlay, so no preset changes it.
+// null: not chosen, the full window as long as the computer draws it fast enough (sceneRoomPace)
+const ROOM_LS = 'drone-force-bench-scene-room';
+view.room = (() => { try { const r = localStorage.getItem(ROOM_LS); return r === 'full' || r === 'window' ? r : ['', '-phone'].some(k => JSON.parse(localStorage.getItem('drone-force-bench-show' + k) || '{}')?.wide === false) ? 'window' : null; } catch (e) { return null; } })();
 const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const vpEl = document.getElementById('viewport');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -769,13 +772,14 @@ vpEl.addEventListener('contextmenu',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault
 vpEl.addEventListener('wheel', e => { e.preventDefault(); cam.anim = null; cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.001), 0.6, maxDist()); }, { passive: false });
 // The scene's room. The canvas is as large as the window, the panels and the top bar float over it, and the camera is
 // aimed at the part they leave free (.view): its field and its middle are that part's, as if the canvas were only that
-// large, so framing, picking and labels needn't know. With one column, the view floating or the layer 'wide' off, the
+// large, so framing, picking and labels needn't know. With one column, the view floating or 'Windowed' chosen, the
 // canvas is .view itself. A large window costs no more to draw than the free part did, or PIXELS: fewer pixels per point.
-// On a computer that can't keep up (SLOW: under 30 pictures a second for 3 s) the canvas is .view too, and nothing is blurred.
+// On a computer that can't keep up (SLOW: under 30 pictures a second for 3 s) the canvas is .view too, and nothing is blurred,
+// unless the full window was chosen by hand.
 const sceneRoom = { w: 1, h: 1, wide: false, sig: '', slow: false, times: 0, pace: 0, late: 0 }, PIXELS = 4e6, SLOW = { dt: 1 / 30, for: 3 }, oneColumn = matchMedia('(max-width:1100px)');   // w, h: of the free part [px]
 function sceneRoomFit() {
   const box = vpEl.parentElement, r = box.getBoundingClientRect(); if (!r.width || !r.height) return;
-  const wide = view.wide && !sceneRoom.slow && !oneColumn.matches && !box.classList.contains('view-float'), x = wide ? r.left : 0, y = wide ? r.top : 0;
+  const wide = !sceneRoomWhy() && view.room !== 'window' && !sceneRoom.slow, x = wide ? r.left : 0, y = wide ? r.top : 0;
   const w = Math.round(r.width), h = Math.round(r.height), W = wide ? innerWidth : box.clientWidth, H = wide ? innerHeight : box.clientHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
   const sig = [x, y, w, h, W, H, wide, dpr, sceneRoom.slow].join(); if (sig === sceneRoom.sig || !W || !H) return;
   Object.assign(sceneRoom, { w: wide ? w : W, h: wide ? h : H, wide, sig });
@@ -784,11 +788,18 @@ function sceneRoomFit() {
   renderer.setPixelRatio(Math.min(dpr, Math.sqrt(Math.max(PIXELS, w * h * dpr * dpr) / (W * H)))); renderer.setSize(W, H, false);
   perspCam.aspect = sceneRoom.w / sceneRoom.h; orthoCam.top = NaN;
   for (const c of [perspCam, orthoCam]) if (wide) c.setViewOffset(w, h, -x, -y, W, H); else c.clearViewOffset();
+  document.dispatchEvent(new Event('sceneroom'));
+}
+// Why the full window can't be had now, whatever is chosen ('': it can)
+function sceneRoomWhy() { return oneColumn.matches ? 'Windowed here: this window is too narrow.' : vpEl.parentElement.classList.contains('view-float') ? 'Windowed here: the view floats.' : ''; }
+function sceneRoomSet(room) {
+  view.room = room; Object.assign(sceneRoom, { slow: false, times: 0, pace: 0, late: 0 }); try { localStorage.setItem(ROOM_LS, room); } catch (e) {}
+  sceneRoomFit(); document.dispatchEvent(new Event('sceneroom'));
 }
 // Each frame, how long it took [s]. (One pause isn't slow pictures. Back at the window, it is tried once more: what was slow
 // may have been a window in the background)
 function sceneRoomPace(dt) {
-  const R = sceneRoom; if (R.slow || !R.wide || document.hidden) return; dt = Math.min(dt, 0.4);
+  const R = sceneRoom; if (R.slow || !R.wide || view.room || document.hidden) return; dt = Math.min(dt, 0.4);
   R.pace += (dt - R.pace) * 0.05; R.late = R.pace > SLOW.dt ? R.late + dt : 0; if (R.late > SLOW.for) { R.slow = true; R.times++; sceneRoomFit(); }
 }
 addEventListener('focus', () => { const R = sceneRoom; if (R.slow && R.times < 2) { R.slow = false; R.pace = R.late = 0; sceneRoomFit(); } });

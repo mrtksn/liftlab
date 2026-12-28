@@ -82,15 +82,21 @@ function vsDay(sw) {
 
 /* ───────── View: the speed, the camera, the layout, what is drawn ───────── */
 (function vsView() {
-  const p = $('#setPaneView'), tog = L => UI.button({ class: 'btn tog', 'data-key': L.key, 'data-robot': L.fly ? 'fly' : null, 'aria-pressed': 'false', title: L.tip, text: L.label, onclick: () => setLayers({ [L.key]: !view[L.key] }) });
+  const p = $('#setPaneView'), why = el('span', { class: 'hint', id: 'roomWhy' }), rooms = vsSeg('3D view', [['full', 'Full window', 'The 3D view fills the window, the panels float over it'], ['window', 'Windowed', 'The 3D view has a window of its own between the panels']].map(([k, n, t]) => UI.button({ 'data-room': k, 'aria-pressed': 'false', title: t, text: n, onclick: () => sceneRoomSet(k) }))), tog = L => UI.button({ class: 'btn tog', 'data-key': L.key, 'data-robot': L.fly ? 'fly' : null, 'aria-pressed': 'false', title: L.tip, text: L.label, onclick: () => setLayers({ [L.key]: !view[L.key] }) });
+  const room = () => {
+    const now = sceneRoom.slow ? 'window' : view.room || 'full'; for (const b of rooms.children) b.setAttribute('aria-pressed', String(b.dataset.room === now));
+    setText(why, sceneRoomWhy() || (sceneRoom.slow ? 'Windowed here: the full window drew too slowly.' : ''));
+  };
+  document.addEventListener('sceneroom', room);
   p.append(
+    vsGroup('3D view', rooms, why),
     vsGroup('Simulation speed', vsSeg('Simulation speed', [[0.25, 'Quarter speed'], [0.5, 'Half speed'], [1, 'Real time']].map(([v, t]) => UI.button({ 'data-speed': v, 'aria-pressed': String(speed === v), title: t, text: v + 'x', onclick: () => setSpeed(v) })), { id: 'speedSeg' })),
     vsDay(tog(LAYERS.find(L => L.key === 'day'))),
     vsGroup('Camera', el('p', { class: 'hint', text: 'Drag to rotate. Ctrl/Command-drag to pan. Wheel to zoom. Touch: one finger rotates, two fingers pan or pinch to zoom.' }), UI.button({ class: 'btn', id: 'centerView', text: 'Center view', onclick: () => centerCamera() })),
     vsGroup('Layout', el('div', { class: 'show-layout' }, vsSeg('Layout', [['auto', 'Auto', 'Phone when the view is taller than wide, or 640 px wide or less'], ['phone', 'Phone', ''], ['full', 'Full', '']].map(([k, n, t]) => UI.button({ 'data-uimode': k, 'aria-pressed': 'false', title: t || null, text: n, onclick: () => setUiMode(k) }))), el('span', { class: 'hint', id: 'uiNow' }))),
     ...[...new Set(LAYERS.filter(L => L.key !== 'day').map(L => L.group))].map(g => vsGroup(g === 'Flight' ? el('span', { text: g, 'data-robot-text': 'Motion' }) : g, el('div', { class: 'show-btns' }, ...LAYERS.filter(L => L.group === g).map(tog)))),
     el('div', { class: 'show-grp set-end' }, el('span', { class: 'lbl' }, 'Presets ', el('span', { id: 'showChanged' })), el('div', { class: 'show-btns' }, ...Object.keys(SHOW_PRESETS).map(k => UI.button({ class: 'btn', 'data-preset': k, text: k, onclick: () => setLayers(SHOW_PRESETS[k]()) })))));
-  robotWords(p); applyUiMode();
+  room(); robotWords(p); applyUiMode();
 })();
 
 /* ───────── a change of the buttons, undone and done again ───────── */

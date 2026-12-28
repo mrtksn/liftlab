@@ -30,6 +30,7 @@ try{
   assert(await page.evaluate(()=>fleetSnapshot().drones[0].design.computers.boards.some(b=>b.tasks.includes('place'))));
   await page.evaluate(()=>jobPlace('place','ground'));
   assert(await page.locator('#floorConnect').isVisible());
+  assert.deepStrictEqual(await page.evaluate(()=>{const t=document.getElementById('navTabs'),r=n=>n.getBoundingClientRect();return [t.getAttribute('role'),r(t).right-r(navSim).right<=4,r(groundMapSec).top<r(t).top];}),['tablist',true,true]);   // (tabs, as wide as the card; Ground map, theirs both, above)
   await page.click("#navSim"); await page.locator("#routeCanvas").scrollIntoViewIfNeeded();
   const box=await page.locator('#routeCanvas').boundingBox();
   for(const x of [.22,.78])await page.locator('#routeCanvas').click({position:{x:x*box.width,y:.55*box.height},timeout:5000});

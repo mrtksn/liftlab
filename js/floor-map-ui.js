@@ -3,14 +3,8 @@ const floorMappingUI = (() => {
   const get = id => document.getElementById('floor'+id);
   const newSession=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16)).join('-');
   let state;
-  function view(sim) {
-    for (const [id,on] of [['navCamera',!sim],['navSim',sim]]) {
-      document.getElementById(id).setAttribute('aria-pressed',String(on));
-      document.getElementById(id+'Pane').hidden=!on;
-    }
-  }
-  document.getElementById('navCamera').onclick=()=>view(false);
-  document.getElementById('navSim').onclick=()=>view(true);
+  UI.tabs({root:document.getElementById('navTabs'),label:'Navigation',initial:'camera',items:[
+    {key:'camera',id:'navCamera',panel:'navCameraPane',label:'Camera localization'},{key:'sim',id:'navSim',panel:'navSimPane',label:'Simulator'}]}).select('camera',false);
   function render() {
     const s=state;
     if (!s) return;

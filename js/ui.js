@@ -910,8 +910,8 @@ const SHOW_LS = 'drone-force-bench-show';
 const SHOW_PRESETS = {
   Defaults: () => Object.fromEntries(LAYERS.map(L => [L.key, L.on])),
   All: () => Object.fromEntries(LAYERS.map(L => [L.key, true])),
-  'Drone only': () => Object.fromEntries(LAYERS.map(L => [L.key, ['grid', 'wide'].includes(L.key)])),
-  Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'day', 'wide'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
+  'Drone only': () => Object.fromEntries(LAYERS.map(L => [L.key, L.key === 'grid'])),
+  Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'day'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
 };
 // The layout, Phone or Full (ui-mode.js): each keeps its own choice of what the view draws.
 const showKey = () => SHOW_LS + (phoneMode() ? '-phone' : '');

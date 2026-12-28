@@ -24,6 +24,14 @@ const server = serve();
     assert.deepStrictEqual((await L()).cols, ['airframe', 'view', 'telemetry']);
     assert.deepStrictEqual(await page.$$eval('.panel:not([hidden]) > .dock-head .dock-tabs', l => l.map(n => n.style.getPropertyValue('--tab-cols'))), ['2', '2']);
 
+    // the 3D view's room (Settings, View): the full window or one between the panels, kept, and no preset changes it
+    const room = () => page.evaluate(() => [sceneRoom.wide, document.documentElement.classList.contains('scene-wide'), $('#viewport').offsetWidth === innerWidth, $('#setPaneView [data-room][aria-pressed=true]').dataset.room]);
+    assert.deepStrictEqual(await room(), [true, true, true, 'full']);
+    await page.click('#tSettings'); await page.click('[data-room=window]'); assert.deepStrictEqual(await room(), [false, false, false, 'window']);
+    await page.click('[data-preset=All]'); await page.click('[data-preset=Defaults]'); assert.strictEqual((await room())[0], false, 'a preset changed the view\'s room');
+    await page.reload({ waitUntil: 'networkidle' }); await ready(); assert.deepStrictEqual(await room(), [false, false, false, 'window'], 'not kept');
+    await page.click('#tSettings'); await page.click('[data-room=full]'); assert.deepStrictEqual(await room(), [true, true, true, 'full']); await page.click('#setClose');
+
     // along its strip: Control before Flight
     const fl = await box('#rtab-flight'); await drag('#rtab-control', fl.x + 4, fl.y + fl.height / 2);
     assert.strictEqual((await tabs()).telemetry, 'control,flight,health,environment');
