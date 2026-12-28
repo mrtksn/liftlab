@@ -24,9 +24,10 @@ const LAYERS = [   // (fly: only a robot with propellers has it to show)
   { key: 'heading', label: 'Forward', group: 'Flight', on: true, tip: 'A level arrow beside the drone: the way the forward key (and stick) moves it' },
   { key: 'grid', label: 'Ground grid', group: 'Scene', on: true, tip: 'The grid on the ground' },
   { key: 'shadow', label: 'Shadow', group: 'Scene', on: true, tip: 'A shadow on whatever is under the drone, to judge its height' },
-  { key: 'viewctl', label: 'View controls', group: 'Scene', on: true, tip: 'The axes and the camera buttons, top right (Persp/Ortho, Top, Front, Side, Iso)' },
+  { key: 'viewctl', label: 'View controls', group: 'Scene', on: true, tip: 'The axes and the camera buttons, top right' },
   { key: 'readouts', label: 'Readouts', group: 'Scene', on: true, tip: 'Position, speed and torque numbers, top left' },
-  { key: 'legend', label: 'Legend', group: 'Scene', on: true, tip: 'The colour key, top left' },
+  { key: 'legend', label: 'Legend', group: 'Scene', on: false, tip: 'The colour key, top left' },
+  { key: 'wide', label: 'Behind the panels', group: 'Scene', on: true, tip: 'The scene fills the window, the panels float over it. Off: it has its own box between them' },
   { key: 'day', label: 'Daylight and weather', group: 'Sky', on: true, tip: 'Sky, sun, shadows and weather. Off: the plain view. It changes only the picture' },   // (daylight.js)
 ];
 // (one with a card is that card over the view or in its tab: card-over.js knows which, and keeps it)
@@ -707,7 +708,7 @@ function updateCamera() {
 // Screen-space pan has the same scale in perspective and the matching orthographic view.
 const panDelta = new THREE.Vector3(), panRight = new THREE.Vector3(), panUp = new THREE.Vector3();
 function panCamera(dx,dy) {
-  const scale=2*camera.position.distanceTo(cam.target)*Math.tan(perspCam.fov*D2R/2)/(Math.max(1,vpEl.clientHeight)*camera.zoom);
+  const scale=2*camera.position.distanceTo(cam.target)*Math.tan(perspCam.fov*D2R/2)/(Math.max(1,sceneRoom.h)*camera.zoom);
   camera.updateMatrixWorld();
   panRight.setFromMatrixColumn(camera.matrixWorld,0);panUp.setFromMatrixColumn(camera.matrixWorld,1);
   panDelta.copy(panRight).multiplyScalar(-dx*scale).addScaledVector(panUp,dy*scale);
@@ -766,7 +767,32 @@ vpEl.addEventListener('pointerup', endPtr); vpEl.addEventListener('pointercancel
 vpEl.addEventListener('lostpointercapture',endPtr);
 vpEl.addEventListener('contextmenu',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault();});
 vpEl.addEventListener('wheel', e => { e.preventDefault(); cam.anim = null; cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.001), 0.6, maxDist()); }, { passive: false });
-new ResizeObserver(() => { const w = vpEl.clientWidth, h = vpEl.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); perspCam.aspect = w / h; perspCam.updateProjectionMatrix(); orthoCam.top = NaN; }).observe(vpEl);
+// The scene's room. The canvas is as large as the window, the panels and the top bar float over it, and the camera is
+// aimed at the part they leave free (.view): its field and its middle are that part's, as if the canvas were only that
+// large, so framing, picking and labels needn't know. With one column, the view floating or the layer 'wide' off, the
+// canvas is .view itself. A large window costs no more to draw than the free part did, or PIXELS: fewer pixels per point.
+// On a computer that can't keep up (SLOW: under 30 pictures a second for 3 s) the canvas is .view too, and nothing is blurred.
+const sceneRoom = { w: 1, h: 1, wide: false, sig: '', slow: false, times: 0, pace: 0, late: 0 }, PIXELS = 4e6, SLOW = { dt: 1 / 30, for: 3 }, oneColumn = matchMedia('(max-width:1100px)');   // w, h: of the free part [px]
+function sceneRoomFit() {
+  const box = vpEl.parentElement, r = box.getBoundingClientRect(); if (!r.width || !r.height) return;
+  const wide = view.wide && !sceneRoom.slow && !oneColumn.matches && !box.classList.contains('view-float'), x = wide ? r.left : 0, y = wide ? r.top : 0;
+  const w = Math.round(r.width), h = Math.round(r.height), W = wide ? innerWidth : box.clientWidth, H = wide ? innerHeight : box.clientHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const sig = [x, y, w, h, W, H, wide, dpr, sceneRoom.slow].join(); if (sig === sceneRoom.sig || !W || !H) return;
+  Object.assign(sceneRoom, { w: wide ? w : W, h: wide ? h : H, wide, sig });
+  document.documentElement.classList.toggle('scene-wide', wide); document.documentElement.classList.toggle('scene-slow', sceneRoom.slow);
+  Object.assign(vpEl.style, wide ? { left: -x + 'px', top: -y + 'px', width: W + 'px', height: H + 'px' } : { left: '', top: '', width: '', height: '' });
+  renderer.setPixelRatio(Math.min(dpr, Math.sqrt(Math.max(PIXELS, w * h * dpr * dpr) / (W * H)))); renderer.setSize(W, H, false);
+  perspCam.aspect = sceneRoom.w / sceneRoom.h; orthoCam.top = NaN;
+  for (const c of [perspCam, orthoCam]) if (wide) c.setViewOffset(w, h, -x, -y, W, H); else c.clearViewOffset();
+}
+// Each frame, how long it took [s]. (One pause isn't slow pictures. Back at the window, it is tried once more: what was slow
+// may have been a window in the background)
+function sceneRoomPace(dt) {
+  const R = sceneRoom; if (R.slow || !R.wide || document.hidden) return; dt = Math.min(dt, 0.4);
+  R.pace += (dt - R.pace) * 0.05; R.late = R.pace > SLOW.dt ? R.late + dt : 0; if (R.late > SLOW.for) { R.slow = true; R.times++; sceneRoomFit(); }
+}
+addEventListener('focus', () => { const R = sceneRoom; if (R.slow && R.times < 2) { R.slow = false; R.pace = R.late = 0; sceneRoomFit(); } });
+new ResizeObserver(sceneRoomFit).observe(vpEl.parentElement); addEventListener('resize', sceneRoomFit); document.addEventListener('docklayout', sceneRoomFit);
 
 /* ───────── the view box: orientation triad, projection and named views ───────── */
 // The triad shows the drone's axes as the camera sees them (X forward, Y left, Z up). Click an axis end to
@@ -809,7 +835,14 @@ function syncViewUi() {
 }
 document.getElementById('projPersp')?.addEventListener('click', () => setProjection('persp'));
 document.getElementById('projOrtho')?.addEventListener('click', () => setProjection('ortho'));
-document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => snapView(b.dataset.view)));
+document.querySelectorAll('.view-named [data-view]').forEach(b => b.addEventListener('click', () => snapView(b.dataset.view)));
+{ // the views by name, under their button
+  const btn = document.getElementById('viewsBtn'), menu = document.getElementById('viewsMenu');
+  menu?.addEventListener('toggle', e => {
+    const on = e.newState === 'open'; btn.setAttribute('aria-expanded', String(on)); if (!on) return;
+    const r = btn.getBoundingClientRect(); menu.style.top = r.bottom + 8 + 'px'; menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth)) + 'px';
+  });
+}
 const V_CYCLE = ['top', 'front', 'right', 'iso']; let vCycle = -1;
 function viewNext() { vCycle = (vCycle + 1) % V_CYCLE.length; snapView(V_CYCLE[vCycle]); }
 window.addEventListener('keydown', e => {

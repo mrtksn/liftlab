@@ -1,5 +1,5 @@
 /* Responsive adaptations and reduced-motion preferences */
-@media (max-width:600px){ #triad{width:60px;height:60px} .view-named{display:none} }
+@media (max-width:600px){ #triad{width:60px;height:60px} }
 @media (max-width:1100px){
   html,body{height:auto}
   .app{height:auto}
@@ -7,6 +7,7 @@
   .view{height:60vh;min-height:340px;order:1}
   .work > .panel{order:2}
   .panel{overflow:visible}
+  .panel > .ftabs{border-radius:var(--radius-panel) var(--radius-panel) 0 0}
 }
 @media (max-width:640px){
   .hud-tl{top:44px}

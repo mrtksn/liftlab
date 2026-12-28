@@ -78,7 +78,7 @@ function goScene(point) {
     const t = performance.now(), at = goSpot(point); go.at = point; go.spot = at; go.way = at ? goLook(at) : null; go.next = performance.now() + Math.max(60, 3 * (performance.now() - t));
   }
   goDraw('look', S.p, go.way?.points); tip.hidden = !go.way; if (!go.way) return;
-  setText(tip, go.way.text); const r = vpEl.getBoundingClientRect();
+  setText(tip, go.way.text); const r = vpEl.parentElement.getBoundingClientRect();
   tip.style.left = clamp(point.clientX - r.left + 14, 8, Math.max(8, r.width - tip.offsetWidth - 8)) + 'px'; tip.style.top = clamp(point.clientY - r.top + 14, 8, Math.max(8, r.height - tip.offsetHeight - 8)) + 'px';
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && go.on && !document.querySelector('dialog[open]')) { goSet(false); e.stopPropagation(); } }, true);

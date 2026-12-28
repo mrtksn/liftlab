@@ -932,7 +932,7 @@ function benchBoardView(selected) {
       Math.max(292,...layout.map(b=>b.height+62),100+wires.length*82);
     const minWidth=width*700/820;
     sheet.style.minWidth=minWidth+'px';
-    dialog.style.width='min('+Math.max(vertical?700:940,Math.ceil(minWidth)+44)+'px, 95vw)';
+    dialog.style.width='min('+Math.max(vertical?700:940,Math.ceil(minWidth)+52)+'px, 95vw)';
     head.style.gridTemplateColumns=vertical?'1fr 1fr':widths[0]+'fr 380fr '+widths[1]+'fr';
     plane.style.setProperty('--trace-card-left',100*cardLeft/width+'%');
     plane.style.setProperty('--trace-card-width',100*cardWidth/width+'%');

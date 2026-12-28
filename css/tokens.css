@@ -1,22 +1,34 @@
-/* LiftLab's design tokens: the one place for colour, type, space and shape. The language is liftlab.fly's (from
-   Appwared's): black and white, greys between, the system's font, square corners, hairlines, no shadows. The interface
+/* LiftLab's design tokens: the one place for colour, type, space and shape. The language is Same Line's glass, which grew
+   out of LiftLab's own: the scene fills the window and rounded glass floats on it. What can be pressed has a soft fill and
+   full-contrast text, what only informs is grey without one, and what is on is a solid fill, never an outline. The interface
    itself has no colour; a colour always means something (a force, a source, a state). Light and dark follow the system;
    data-theme="light|dark" on the root overrides it. docs/ui-design-system.md; tools/test_design_tokens.js keeps the
    other stylesheets to these. */
 :root {
   /* ── the palette: each colour, light and dark ── */
   /* Interface */
-  --palette-bg-light: #ffffff; --palette-bg-dark: #0a0a0a;
-  --palette-panel-light: #ffffff; --palette-panel-dark: #0a0a0a;
-  --palette-panel-2-light: #f5f5f5; --palette-panel-2-dark: #171717;
-  --palette-ink-light: #0a0a0a; --palette-ink-dark: #f2f2f2;
-  --palette-ink-2-light: #5c5c5c; --palette-ink-2-dark: #a3a3a3;
-  --palette-muted-light: #707070; --palette-muted-dark: #8f8f8f;
-  --palette-line-light: #e6e6e6; --palette-line-dark: #262626;
-  --palette-line-strong-light: #c2c2c2; --palette-line-strong-dark: #454545;
-  --palette-accent-light: #0a0a0a; --palette-accent-dark: #f2f2f2;
+  --palette-bg-light: #eff1f3; --palette-bg-dark: #0a0a0a;
+  --palette-panel-light: #ffffff; --palette-panel-dark: #12151b;
+  --palette-panel-2-light: #f3f4f5; --palette-panel-2-dark: #1d2128;
+  --palette-ink-light: #0a0a0a; --palette-ink-dark: #f7f7f7;
+  --palette-ink-2-light: #454b4e; --palette-ink-2-dark: #c3c7ce;
+  --palette-muted-light: #565c60; --palette-muted-dark: #a9aeb7;
+  --palette-line-light: rgb(0 0 0 / .1); --palette-line-dark: rgb(255 255 255 / .13);
+  --palette-line-strong-light: rgb(0 0 0 / .24); --palette-line-strong-dark: rgb(255 255 255 / .28);
+  --palette-accent-light: #0a0a0a; --palette-accent-dark: #f7f7f7;
   --palette-accent-ink-light: #ffffff; --palette-accent-ink-dark: #0a0a0a;
-  --palette-accent-soft-light: #f0f0f0; --palette-accent-soft-dark: #202020;
+  --palette-accent-soft-light: #eceef0; --palette-accent-soft-dark: #262b33;
+  /* Controls: a state is a change of fill */
+  --palette-fill-light: rgb(20 40 50 / .075); --palette-fill-dark: rgb(255 255 255 / .12);      /* at rest */
+  --palette-hover-light: rgb(20 40 50 / .14); --palette-hover-dark: rgb(255 255 255 / .22);     /* under the pointer */
+  --palette-field-light: #ffffff; --palette-field-dark: rgb(255 255 255 / .24);                 /* being typed in */
+  /* Glass: over the 3D view (its tint, the light on its edges, its shadow), and what opens over a panel */
+  --palette-glass-light: rgb(255 255 255 / .72); --palette-glass-dark: rgb(14 18 26 / .68);     /* small controls */
+  --palette-pane-light: rgb(255 255 255 / .86); --palette-pane-dark: rgb(14 18 26 / .86);       /* a panel of text */
+  --palette-rim-light: rgb(255 255 255 / .95); --palette-rim-dark: rgb(255 255 255 / .42);
+  --palette-rim-low-light: rgb(255 255 255 / .6); --palette-rim-low-dark: rgb(255 255 255 / .14);
+  --palette-cast-light: rgb(20 40 50 / .2); --palette-cast-dark: rgb(0 0 0 / .4);
+  --palette-sheet-light: #ffffff; --palette-sheet-dark: #20242c;
   /* Status */
   --palette-good-light: #157046; --palette-good-dark: #48b884;
   --palette-warn-light: #8a5a0e; --palette-warn-dark: #e3a948;
@@ -115,11 +127,11 @@
   --f-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --f-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --f-math: "STIX Two Text", "Cambria Math", Cambria, "Times New Roman", serif;
-  --text-2xs: 10px; --text-xs: 11px; --text-sm: 12px; --text-label: 13px; --text-base: 14px;
-  --text-lg: 16px; --text-xl: 18px; --text-heading: 20px; --text-title: 24px;
+  --text-2xs: 11px; --text-xs: 12px; --text-sm: 13px; --text-label: 13.6px; --text-base: 14.5px;
+  --text-lg: 17px; --text-xl: 19px; --text-heading: 21px; --text-title: 25px;
   --logo-h: 26px;
   --weight-strong: 500;          /* headings, names, the chosen one: never heavier */
-  --tracking-heading: -0.01em;
+  --tracking-heading: -0.015em;
   --leading: 1.45;
 
   /* ── space ── */
@@ -145,13 +157,20 @@
   --space-28: calc(28px * var(--density));
   --space-32: calc(32px * var(--density));
   --space-40: calc(40px * var(--density));
-  --control-h: calc(32px * var(--density)); --control-h-sm: calc(26px * var(--density));
+  --control-h: calc(34px * var(--density)); --control-h-sm: calc(28px * var(--density));
 
   /* ── shape ── */
-  --radius-control: 0px; --radius-card: 0px; --radius-dialog: 0px; --radius-pill: 0px;
+  --radius-pill: 999px;          /* a button, a field, a chip: half its height */
+  --radius-control: 10px;        /* a row, a small box */
+  --radius-card: 16px;           /* a card, a list, a box of text */
+  --radius-dialog: 26px; --radius-panel: 26px;
   --radius-round: 50%;           /* a dot, a ring, a dial: round by nature */
+  --radius-tick: 2px;            /* a mark a few pixels wide */
+  --radius-none: 0px;
   --radius-soft: 10px; --radius-full: 999px;   /* a button on the 3D view given another shape (view-buttons.js) */
-  --shadow-pop: none;            /* what floats (a menu, a dialog, a panel over the view) */
+  --shadow-pop: 0 12px 30px var(--cast), 0 0 0 .5px var(--line-strong);   /* what opens over a panel (a menu, a dialog) */
+  --shadow-glass: inset 1px 1px 1px -.5px var(--rim), inset -1px -1px 1px -.5px var(--rim-low), inset 0 0 0 .5px var(--rim-low), 0 6px 20px var(--cast), 0 0 0 .5px var(--cast);   /* light on its top left edge, a little leaving at the bottom right */
+  --blur: blur(14px) saturate(1.8); --blur-pane: blur(28px) saturate(1.8);
   --focus-width: 2px; --focus-offset: 2px;
 
   /* ── the tokens everything uses ── */
@@ -166,6 +185,15 @@
   --accent: var(--palette-accent-light);
   --accent-ink: var(--palette-accent-ink-light);
   --accent-soft: var(--palette-accent-soft-light);
+  --fill: var(--palette-fill-light);
+  --hover: var(--palette-hover-light);
+  --field: var(--palette-field-light);
+  --glass: var(--palette-glass-light);
+  --pane: var(--palette-pane-light);
+  --rim: var(--palette-rim-light);
+  --rim-low: var(--palette-rim-low-light);
+  --cast: var(--palette-cast-light);
+  --sheet: var(--palette-sheet-light);
   --good: var(--palette-good-light);
   --warn: var(--palette-warn-light);
   --bad: var(--palette-bad-light);
@@ -252,8 +280,7 @@
   --pcb-ring: var(--palette-pcb-ring-light);
   --mark: var(--thrust);         /* what is picked out in the 3D view and the charts: the selection, the setpoint, a guide */
   --trace-ref: var(--ink-2);
-  --backdrop: color-mix(in srgb, var(--bg) 70%, transparent);
-  --glass: color-mix(in srgb, var(--panel) 92%, transparent);   /* a panel over the 3D view */
+  --backdrop: color-mix(in srgb, var(--bg) 55%, transparent);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -269,6 +296,15 @@
     --accent: var(--palette-accent-dark);
     --accent-ink: var(--palette-accent-ink-dark);
     --accent-soft: var(--palette-accent-soft-dark);
+    --fill: var(--palette-fill-dark);
+    --hover: var(--palette-hover-dark);
+    --field: var(--palette-field-dark);
+    --glass: var(--palette-glass-dark);
+    --pane: var(--palette-pane-dark);
+    --rim: var(--palette-rim-dark);
+    --rim-low: var(--palette-rim-low-dark);
+    --cast: var(--palette-cast-dark);
+    --sheet: var(--palette-sheet-dark);
     --good: var(--palette-good-dark);
     --warn: var(--palette-warn-dark);
     --bad: var(--palette-bad-dark);
@@ -368,6 +404,15 @@
   --accent: var(--palette-accent-dark);
   --accent-ink: var(--palette-accent-ink-dark);
   --accent-soft: var(--palette-accent-soft-dark);
+  --fill: var(--palette-fill-dark);
+  --hover: var(--palette-hover-dark);
+  --field: var(--palette-field-dark);
+  --glass: var(--palette-glass-dark);
+  --pane: var(--palette-pane-dark);
+  --rim: var(--palette-rim-dark);
+  --rim-low: var(--palette-rim-low-dark);
+  --cast: var(--palette-cast-dark);
+  --sheet: var(--palette-sheet-dark);
   --good: var(--palette-good-dark);
   --warn: var(--palette-warn-dark);
   --bad: var(--palette-bad-dark);
@@ -454,3 +499,7 @@
   --pcb-ring: var(--palette-pcb-ring-dark);
   color-scheme: dark;
 }
+/* When glass can't be drawn, or the reader asked for less of it, it turns solid */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root:root { --glass: var(--panel); --pane: var(--panel); } }
+:root:root.scene-slow { --glass: var(--panel); --pane: var(--panel); --blur: none; --blur-pane: none; }   /* (view3d.js SLOW) */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { :root:root:root { --glass: var(--panel); --pane: var(--panel); --blur: none; --blur-pane: none; } }

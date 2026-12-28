@@ -287,7 +287,7 @@ function renderRooms(){
       else if(state.recording)problem('Finish the recording to open another room.');
       else go({screen:'room',id:room.id});
     }},make('span',{class:'room-photo'},photo),title);
-    const more=make('button',{class:'ui-link room-more',type:'button','aria-label':'More for '+roomName(room),'aria-haspopup':'menu','aria-expanded':'false'},'⋯');
+    const more=make('button',{class:'icon-btn room-more',type:'button','aria-label':'More for '+roomName(room),'aria-haspopup':'menu','aria-expanded':'false'},'⋯');
     more.onclick=()=>toggleMenu(more,[
       {label:'Rename',act:()=>rename(title,room)},
       {label:'Download',href:API+'/walk.zip?'+new URLSearchParams({run:room.id}),file:room.id+'.zip'},

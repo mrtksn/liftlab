@@ -15,10 +15,10 @@ Nothing about them is fixed. What LiftLab starts with is a preset in [defaults/v
 | `x`, `y` | From there [px]; from the middle, to the button's own middle. So a button keeps its place as the view changes size |
 | `w`, `h` | Its size [px]. In the row it is as big as its text |
 | `name`, `on` | Its title, and its title while on, when they aren't the function's own |
-| `shape` | `square`, `rounded`, `pill`, `circle` |
+| `shape` | `pill` (when it isn't said), `rounded`, `square`, `circle` |
 | `color` | A colour of the design (`good`, `bad`, `accent`...) or `#rrggbb`. The text on it is black or white, whichever reads better |
 | `confirm` | Press twice: `always`, `drone` (only when it goes to the real drone) or `never` |
-| `hint`, `icon` | `true`/`false`: show its key; `false`: leave its icon out |
+| `hint`, `icon` | `true`/`false`: show its key (when it isn't said: on the pads only); `false`: leave its icon out |
 | `cmd`, `to` | The text of a command; what a slider is set to |
 | `or` | What it does instead, when the program can't do its own: ← turns a robot that doesn't go sideways |
 

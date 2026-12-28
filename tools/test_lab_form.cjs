@@ -75,7 +75,7 @@ try{
   await ll.evaluate(()=>runtimeCtl('run'));await fly();await ll.waitForFunction(()=>runtimeState()[0]==='Running'&&document.getElementById('hdrStop').classList.contains('hot'));
   await ll.click('#hdrStop');await fly();await ll.waitForFunction(()=>runtimeState()[0]==='Ready'&&!document.getElementById('hdrStop').classList.contains('hot'));
   await ll.click('#viewLab');await ll.waitForFunction(()=>LAB.frame?.contentWindow?.fcIde);
-  const lab=ll.frames().find(f=>/fc-ide/.test(f.url()));await lab.waitForSelector('#knobs [data-keep=turnDeg]');
+  const lab=ll.frames().find(f=>/fc-ide/.test(f.url()));await lab.waitForSelector('#knobs [data-keep=turnDeg]',{state:'attached'});
   assert(await lab.isHidden('#panicBtn'),'the lab\'s own Stop is the header\'s');
   await lab.$eval('#knobs .ide-knob:has([data-keep=turnDeg]) input[type=range]',e=>{e.value='150';e.dispatchEvent(new Event('input',{bubbles:true}));});
   await lab.click('#knobs [data-keep=turnDeg]');

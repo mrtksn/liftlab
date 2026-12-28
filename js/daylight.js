@@ -320,7 +320,7 @@ function dayFrame(dt) {
     const v = [day.wind[0], day.wind[1], -down], box = [size, size, size * 0.8], mid = [0, 1, 2].map(i => cam.target.getComponent(i) * 0.55 + eye.getComponent(i) * 0.45);
     day.fall = day.fall.map((x, i) => (x + v[i] * run) % box[i]); F.fMid.value.fromArray(mid); F.fBox.value.fromArray(box); F.fOff.value.fromArray(day.fall); F.fT.value = day.t % 1000;
     F.fTail.value.fromArray(v).multiplyScalar(0.022 * dayClamp(size / 8, 1, 6)); const g = dayClamp(dayLum(lv) * 0.55 + 0.32 + flash * 0.4);
-    F.fCol.value.set(g * 0.95, g, g * 1.06).multiplyScalar(day.snow.visible ? 1.25 : 1.15); F.fA.value = day.snow.visible ? 0.9 * dayClamp(L.snow * 1.4) : 0.8; F.fPx.value = 0.02 * size / 8 * vpEl.clientHeight * renderer.getPixelRatio() * 0.5 + 2;
+    F.fCol.value.set(g * 0.95, g, g * 1.06).multiplyScalar(day.snow.visible ? 1.25 : 1.15); F.fA.value = day.snow.visible ? 0.9 * dayClamp(L.snow * 1.4) : 0.8; F.fPx.value = 0.02 * size / 8 * sceneRoom.h * renderer.getPixelRatio() * 0.5 + 2;
     day.rain.geometry.setDrawRange(0, 2 * Math.round(DAY_DROPS * dayClamp(L.rain))); day.snow.geometry.setDrawRange(0, Math.round(DAY_DROPS * dayClamp(L.snow)));
   }
 }

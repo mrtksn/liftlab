@@ -2,9 +2,19 @@
 
 LiftLab uses native DOM components in `js/ui-components.js`. Both tab bars are instances of one component, configured in `js/ui-shell.js`. Feature modules supply content and callbacks; components own labeling and common interaction. CSS components own appearance. Simulation, formulas, board runtime and agent tools remain separate.
 
-The look is liftlab.fly's, which comes from appwared.com: black and white with greys between, the system's font, square corners, hairlines, no shadows, sentence case, weight 500 at most. The interface has no colour of its own, so a colour always means something: a force, a part, a source, a state. Light and dark follow the system.
+The look is sameline.world's, which grew out of LiftLab's and appwared.com's: the scene fills the window and rounded glass floats on it. The interface has no colour of its own, so a colour always means something: a force, a part, a source, a state. Light and dark follow the system.
 
-**To change how something looks everywhere, change it once:** a colour, size or corner in `css/tokens.css`, a button, field, menu or notice in `css/components.css`. Open `tools/components.html` to see every component in every state, in light and dark.
+## The rules
+
+1. **A fill can be pressed.** A control has a soft fill (`--fill`, `--hover` under the pointer) and full-contrast text. What only informs is grey, without one.
+2. **On is a solid fill.** Black, or white in the dark: the open tab, the chosen one of a few, a switch that's on. Never an outline: the only outline is the keyboard's focus.
+3. **Space makes the groups.** Little inside a group, much between two. A hairline only between sections and the rows of a list.
+4. **Pills and nested corners.** A control's ends are round (`--radius-pill`); a box inside a box has the outer corner less the padding between them (`--radius-panel`, `-dialog`, `-card`, `-control`).
+5. **Glass only on the scene.** The bar, the panels and what floats on the view are glass. In a panel controls are plain fills, and what opens over one (`.ui-pop`, `.ui-dialog`) is a solid sheet. Never glass on glass. Small glass has full-contrast text only.
+6. **Quiet until needed.** A pin, a row's ×, Save, Undo and Redo show when there is a use for them, in room of their own: nothing moves. Labels are one to three words; a longer explanation goes behind the heading's *i* or in a title.
+7. **Numbers are in the page's type** with even widths (`tabular-nums`). The typewriter's is for code.
+
+**To change how something looks everywhere, change it once:** a colour, size, corner, the glass (`--pane`, `--glass`, `--blur`) in `css/tokens.css`, a button, field, menu or notice in `css/components.css`. Open `tools/components.html` to see every component in every state, in light and dark.
 
 No React, Tailwind or bundler is required. Native controls preserve browser keyboard behavior, while live readouts update existing nodes instead of rebuilding a component tree.
 
@@ -95,6 +105,15 @@ python3 tools/stamp_ui_assets.py --check
 The tool versions HTML asset references and nested CSS imports. It leaves the external GoatCounter and Three.js URLs intact. Pages still serves static files from the repository root, without a new build step. See [deployment.md](deployment.md).
 
 Serve the repository and open `/tools/test_ui_components.html` for nine browser DOM regression checks. Its theme picker previews shared styles. Also run existing agent, hardware, installation and driver-preset checks. Verify desktop/narrow layouts, flight controls/readouts, part editing/undo/save, formula apply/revert, driver drafts, installation guides and AI/ground panels. UI tests do not verify physical flashing or live-model reasoning.
+
+## The scene behind the panels
+
+With the panels side by side, the canvas is as large as the window (`sceneRoomFit`, `js/view3d.js`). The camera is aimed at the part they leave free, `.view`, by a view offset: its field and its middle are that part's, so framing, picking and labels are as if the canvas were only that large. Take a size for the view from `sceneRoom.w` and `.h`, not from the canvas.
+
+- A panel's glass is an element of its own behind it (`.panel-glass`, `js/dock.js`). Blur or a layer (`z-index`) on the panel itself would hold back a card dragged out of it.
+- In one column, with the view floating, or with Settings → View → *Behind the panels* off, the canvas is `.view` and the panels are solid.
+- A large window has fewer pixels per point, so it costs no more than the free part did, or `PIXELS`. On a computer that draws under 30 pictures a second for 3 s, LiftLab goes back to the boxed view, without blur (`SLOW`).
+- Without blur in the browser, or when the reader asked for less transparency or more contrast, all glass is solid (the end of `css/tokens.css`).
 
 ## AI chat and design HUD
 

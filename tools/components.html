@@ -18,9 +18,9 @@ main h2 code{display:block;margin-top:var(--space-4);font-size:var(--text-xs);fo
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-12)}
 .col{display:flex;flex-direction:column;gap:var(--space-12);max-width:420px}
 .still{position:static;display:flex;max-width:280px}
-.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:var(--space-12)}
-.sw div{font-size:var(--text-xs);color:var(--muted)}
-.sw i{display:block;height:32px;border:1px solid var(--line);margin-bottom:var(--space-4)}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:var(--space-12)}
+.swatches div{font-size:var(--text-xs);color:var(--muted)}
+.swatches i{display:block;height:32px;border:1px solid var(--line);border-radius:var(--radius-control);margin-bottom:var(--space-4)}
 @media(max-width:640px){main>section{grid-template-columns:1fr}}
 </style>
 <header>
@@ -29,7 +29,7 @@ main h2 code{display:block;margin-top:var(--space-4);font-size:var(--text-xs);fo
   <div class="seg seg-sm" role="group" aria-label="Theme" id="theme"><button aria-pressed="true" value="">System</button><button aria-pressed="false" value="light">Light</button><button aria-pressed="false" value="dark">Dark</button></div>
 </header>
 <main>
-<section><h2>Colour<code>css/tokens.css</code></h2><div class="sw" id="colours"></div></section>
+<section><h2>Colour<code>css/tokens.css</code></h2><div class="swatches" id="colours"></div></section>
 <section><h2>Type<code>--text-2xs … --text-title</code></h2><div class="col" id="type"></div></section>
 <section><h2>Heading, label, hint<code>.ui-heading .ui-label .lbl .hint .unit .steady .steady.one .sr-only</code></h2><div class="col">
   <h3 class="ui-heading">Motor test</h3><span class="ui-label">Design</span><span class="lbl">Simulation</span>

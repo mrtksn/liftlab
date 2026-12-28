@@ -172,7 +172,7 @@ const UI_PANELS = (() => {
           airframe: { tabs: keys(EDITOR_TABS), active: pick(EDITOR_TABS, air), w: sideW.left || null },
           telemetry: { tabs: keys(READOUT_TABS), active: pick(READOUT_TABS, rt), w: sideW.right || null },
         } },
-        width: id => id === 'airframe' ? Math.min(520, Math.max(320, innerWidth - 920)) : 320,
+        width: id => id === 'airframe' ? Math.min(440, Math.max(320, innerWidth - 920)) : 320,
       },
       world: {
         key: 'liftlab.dock.world', newId: 'world-panel-', tabs: [...WORLD_TABS, ...WORLD_OBJECT_TABS],

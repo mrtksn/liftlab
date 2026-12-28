@@ -284,7 +284,7 @@ function fleetHoverScene() {
   if(!fleetHovered){fleetClearHover();return;}
   boxOf(fleetHovered.graphics.drone,fleetHoverBox);fleetHoverBox.expandByScalar(.025);
   fleetHoverOutline.material.color.set(colorOf('--mark'));fleetHoverOutline.visible=true;
-  const tip=$('#droneHover'),r=vpEl.getBoundingClientRect();
+  const tip=$('#droneHover'),r=vpEl.parentElement.getBoundingClientRect();
   tip.textContent=fleetName(fleetHovered)+(fleetHovered===fleet.selected ? ' · selected' : ' · click to select');tip.hidden=false;
   tip.style.left=Math.max(8,Math.min(r.width-tip.offsetWidth-8,fleetHoverPoint.clientX-r.left+14))+'px';
   tip.style.top=Math.max(8,Math.min(r.height-tip.offsetHeight-8,fleetHoverPoint.clientY-r.top+14))+'px';

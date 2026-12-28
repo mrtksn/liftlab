@@ -16,12 +16,13 @@ const server = serve();
     await page.goto(url, { waitUntil: 'networkidle' }); await ready();
     const L = () => page.evaluate(() => UI_PANELS.layout());
     const tabs = async () => Object.fromEntries(Object.entries((await L()).panels).map(([k, v]) => [k, v.tabs.join(',')]));
+    const undoHere = () => page.evaluate(() => !('dockAway' in $('#sidebarHistory').dataset));   // (it shows once there is something to undo)
     const box = async sel => page.locator(sel).boundingBox();
     const drag = async (from, x, y) => { const b = await box(from); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + 20, b.y + b.height / 2 + 5, { steps: 3 }); await page.mouse.move(x, y, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(80); };
 
     // as it starts: the design's tabs on the left, the readouts on the right, the tabs in even rows
     assert.deepStrictEqual((await L()).cols, ['airframe', 'view', 'telemetry']);
-    assert.deepStrictEqual(await page.$$eval('.panel:not([hidden]) > .dock-head .dock-tabs', l => l.map(n => n.style.getPropertyValue('--tab-cols'))), ['3', '2']);
+    assert.deepStrictEqual(await page.$$eval('.panel:not([hidden]) > .dock-head .dock-tabs', l => l.map(n => n.style.getPropertyValue('--tab-cols'))), ['2', '2']);
 
     // along its strip: Control before Flight
     const fl = await box('#rtab-flight'); await drag('#rtab-control', fl.x + 4, fl.y + fl.height / 2);
@@ -71,8 +72,8 @@ const server = serve();
     await page.getByRole('menuitemcheckbox', { name: 'AI agent' }).or(page.getByRole('menuitemcheckbox', { name: 'AI', exact: true })).click(); await page.keyboard.press('Escape');
     assert.deepStrictEqual((await L()).hidden, ['ai']); await page.evaluate(() => UI_PANELS.select('ai'));
     assert(await page.evaluate(() => !$('#paneAi').hidden && UI_PANELS.layout().hidden.length === 0));
-    await page.evaluate(() => UI_PANELS.select('air')); assert(await page.locator('#sidebarHistory').isVisible());
-    await page.evaluate(() => UI_PANELS.select('flight')); assert(!await page.locator('#sidebarHistory').isVisible()); assert(await page.locator('.src-legend').isVisible());
+    await page.evaluate(() => UI_PANELS.select('air')); assert(await undoHere());
+    await page.evaluate(() => UI_PANELS.select('flight')); assert(!await undoHere()); assert(await page.locator('.src-legend').isVisible());
 
     // the floating view: the panel takes the whole width; moved by its bar, sized from its corner; it docks back
     await page.locator('#tFloat').click();
@@ -108,7 +109,7 @@ const server = serve();
 
     // a grip sets a width, kept
     const grip = await box('.side-grip[data-side="left"]'); await page.mouse.move(grip.x + 4, grip.y + 300); await page.mouse.down(); await page.mouse.move(grip.x + 84, grip.y + 300, { steps: 5 }); await page.mouse.up();
-    assert(Math.abs((await L()).panels.airframe.w - 600) < 3, 'the grip did not set the width: ' + (await L()).panels.airframe.w);
+    assert(Math.abs((await L()).panels.airframe.w - 520) < 3, 'the grip did not set the width: ' + (await L()).panels.airframe.w);
 
     // the Map editor: its own tabs and layout; the Simulator's stay as they were, over a reload too
     const sim = JSON.stringify(await L()); await page.locator('#viewWorld').click();

@@ -284,7 +284,7 @@ try{
  await page.evaluate(()=>{running=false;UI_PANELS.select('form');});await page.locator('#benchDone').click();assert(await page.evaluate(()=>!bench.on&&!editMode&&!running));
  await page.locator('#benchInspect').click();assert(await page.evaluate(()=>bench.on&&!running));
  // One toolbar row, every control one height; Upload the primary action, last
- const bar=await page.evaluate(()=>[...document.querySelectorAll('.comp-viewbar button')].filter(b=>b.offsetParent).map(b=>({id:b.id,h:Math.round(b.getBoundingClientRect().height),top:Math.round(b.getBoundingClientRect().top),primary:b.classList.contains('primary')})));
+ const bar=await page.evaluate(()=>[...document.querySelectorAll('.comp-viewbar button')].filter(b=>b.offsetParent).map(b=>({b,r:(b.closest('.seg')||b).getBoundingClientRect()})).map(({b,r})=>({id:b.id,h:Math.round(r.height),top:Math.round(r.top),primary:b.classList.contains('primary')})));
  assert(new Set(bar.map(b=>b.h)).size===1&&new Set(bar.map(b=>b.top)).size===1,'Toolbar controls differ: '+JSON.stringify(bar));
  assert.deepStrictEqual(bar.filter(b=>b.primary).map(b=>b.id),['upBtn']);assert.strictEqual(bar.at(-1).id,'upBtn');
  // Library → Sensors → + New sensor: a type of your own from a blank start, valid as it comes; the Architecture's + Add has it

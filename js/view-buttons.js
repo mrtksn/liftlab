@@ -11,15 +11,15 @@
 //           or b, then l, c or r. x and y are from there [px] (from the middle: of the button's own middle), so a
 //           button keeps its place as the view changes size
 //   name    its title, when it isn't the function's own; on: its title while it is on
-//   shape   square (none), rounded, pill, circle.   color: a colour of the design ("good"), or "#rrggbb"
+//   shape   pill (none), rounded, square, circle.   color: a colour of the design ("good"), or "#rrggbb"
 //   confirm "always", or "drone": press twice, always or when it goes to the real drone
-//   hint    whether its key shows on it (when it isn't said: not in the row).   icon: false: without its icon
+//   hint    whether its key shows on it (when it isn't said: on the pads only).   icon: false: without its icon
 //   cmd     the text of a command.   to: what a slider is set to
 // Full and Phone (ui-mode.js) each have their own buttons. The keys belong to the functions, not to the buttons: a
 // button that's gone leaves its key working.
 
 const VB_DEF = LL_DEFAULTS.viewButtons, VB_LS = 'liftlab.view-buttons', VB_GAP = 6, VB_LEAST = { w: 18, h: 16 };
-const VB_SHAPES = { square: 'Square', rounded: 'Rounded', pill: 'Pill', circle: 'Circle' };
+const VB_SHAPES = { pill: 'Pill', rounded: 'Rounded', square: 'Square', circle: 'Circle' };
 const vb = { own: { full: null, phone: null }, keys: {}, saved: [], sticks: null, down: new Map(), ask: null, edit: false, sel: null, drag: null, sig: '', nodes: new Map(), lift: { t: 0, b: 0 } };
 const vbScreen = () => phoneMode() ? 'phone' : 'full';
 
@@ -213,7 +213,7 @@ function vbItem(x, ids) {
   const o = { id, act: x.act, at: /^[tmb][lcr]$/.test(x.at) ? x.at : 'bar' }, str = (k, n) => { if (typeof x[k] === 'string') o[k] = x[k].slice(0, n); };
   o.x = vbNum(x.x, 0); o.y = vbNum(x.y, 0); o.w = vbNum(x.w, VB_DEF.size.w, VB_LEAST.w, 600); o.h = vbNum(x.h, VB_DEF.size.h, VB_LEAST.h, 400);
   str('name', 40); str('on', 40); str('cmd', 400);
-  if (VB_SHAPES[x.shape] && x.shape !== 'square') o.shape = x.shape;
+  if (VB_SHAPES[x.shape] && x.shape !== 'pill') o.shape = x.shape;
   if (typeof x.color === 'string' && (/^#[0-9a-f]{6}$/i.test(x.color) || VB_DEF.colors.some(c => c.value === x.color))) o.color = x.color;
   if (x.confirm === 'always' || x.confirm === 'drone' || x.confirm === 'never') o.confirm = x.confirm;
   if (typeof x.hint === 'boolean') o.hint = x.hint; if (x.icon === false) o.icon = false;
@@ -284,7 +284,7 @@ function vbNode(x) {
 }
 // Its shape and colour. The text on a colour is the design's black or white, whichever reads better
 function vbLook(n, x) {
-  n.dataset.shape = x.shape || 'square';
+  n.dataset.shape = x.shape || 'pill';
   if (!x.color) { delete n.dataset.color; n.style.removeProperty('--vb-c'); n.style.removeProperty('--vb-ink'); return; }
   n.dataset.color = ''; n.style.setProperty('--vb-c', x.color[0] === '#' ? x.color : `var(--${x.color})`);
   const probe = document.createElement('canvas').getContext('2d'); probe.fillStyle = x.color[0] === '#' ? x.color : getComputedStyle(document.documentElement).getPropertyValue('--' + x.color).trim() || 'gray';
@@ -321,7 +321,7 @@ function vbSync() {
     if (F.still) { const t = x.name ?? vbAround(x); setText(n.firstChild, t || (vb.edit ? 'Label' : '')); continue; }
     if (gone && !vb.edit) continue;
     const live = !gone, on = live && !!F.on?.(x), icon = x.icon !== false && live ? F.icon?.(on) : x.icon !== false && F.icon ? F.icon(false) : '', asking = vb.ask?.id === x.id && now < vb.ask.until;
-    const name = x.name ?? (icon && F.bare ? '' : F.name), key = x.hint ?? (x.at !== 'bar' && !F.choice) ? keyOf(x.act) : '';
+    const name = x.name ?? (icon && F.bare ? '' : F.name), key = x.hint ?? (!!F.stick && x.at !== 'bar') ? keyOf(x.act) : '';
     const word = x.name || (F.stick ? F.word : F.name), label = live && F.label ? F.label() : word;
     if (F.on) n.setAttribute('aria-pressed', String(on));
     n.classList.toggle('tog', !!F.on && !F.named && !x.on && !F.choice && !F.stick && !icon); n.classList.toggle('is-on', on); n.classList.toggle('is-asking', !!asking);

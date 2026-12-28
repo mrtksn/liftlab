@@ -109,8 +109,8 @@ Object.assign(AGENT_TOOLS, {
     run: () => {
       if (!agent.cfg.canSee) throw new Error('the person hasn\'t said this model can see images (AI tab, Settings)');
       renderer.render(scene, camera);
-      const src = renderer.domElement, w = Math.min(768, src.width), h = Math.round(src.height * w / src.width), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-      cv.getContext('2d').drawImage(src, 0, 0, w, h);
+      const src = renderer.domElement, all = src.getBoundingClientRect(), part = vpEl.parentElement.getBoundingClientRect(), k = src.width / all.width, W = part.width * k, H = part.height * k, w = Math.round(Math.min(768, W)), h = Math.round(H * w / W), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(src, (part.left - all.left) * k, (part.top - all.top) * k, W, H, 0, 0, w, h);   // (the part the panels leave free)
       return { text: 'The view is attached as an image after this.', __image: cv.toDataURL('image/jpeg', 0.75) };
     } },
   get_jobs: { desc: 'The person\'s own jobs in this design: functions (or installed programs) that run beside the flight program on the Pi or the ground computer, take values, give values, and may set the flight program\'s controls. Each with its code, where it runs, what it gives now and what is wrong. Also every value a job can take (id: what it is), the controls one may set, and the library\'s ready ones.',

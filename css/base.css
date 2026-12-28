@@ -13,3 +13,4 @@ b,strong,th,summary{font-weight:var(--weight-strong)}
 code,kbd,pre{font-family:var(--f-mono)}
 ::selection{background:var(--ink);color:var(--bg)}
 :focus-visible{outline:var(--focus-width) solid var(--ink);outline-offset:var(--focus-offset)}
+:is(h1,h2,h3)[tabindex="-1"]{outline:none}   /* (a window's title, told to a screen reader: nothing to press) */

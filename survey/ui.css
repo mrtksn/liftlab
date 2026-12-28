@@ -12,22 +12,24 @@ input[type=text]{width:auto}
 .side-head h2{margin:0}
 /* a line you press: what it is, and how it stands */
 .rows{display:flex;flex-direction:column}
-.row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);width:100%;border:0;border-radius:0;background:none;color:var(--ink);padding:var(--space-6) 0;text-align:left;cursor:pointer}
+.rows{border-radius:var(--radius-card);overflow:hidden;background:var(--fill)}
+.rows>*+*{border-top:1px solid var(--line)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);width:100%;border:0;border-radius:0;background:none;color:var(--ink);padding:var(--space-9) var(--space-14);text-align:left;cursor:pointer}
 .row small{color:var(--muted);font-size:var(--text-sm);text-align:right}
 .row .ui-dot{margin-right:var(--space-8)}
-.row:hover:not(:disabled) small,.row:hover:not(:disabled) span{color:var(--ink);text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}
+.row:hover:not(:disabled){background:var(--hover)}
 .row:disabled{opacity:.4;cursor:default}
 .field-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);font-size:var(--text-sm);color:var(--ink-2)}
 .field-row label{flex:1}
 .field-row select{max-width:62%}
 .field-row input[type=range]{flex:1}
-.folds{padding:0 var(--space-14)}
+.folds{padding:0 var(--space-20)}
 .folds>.fold:first-child{border-top:0}
 .fold>summary small{font-family:var(--f-body)}
 .fold[open]>:not(summary){margin-top:0}
 
 /* The bar: one, on every screen, also inside LiftLab */
-#bar{flex:none;display:flex;align-items:center;gap:var(--space-10);height:46px;padding:0 var(--space-14);border-bottom:1px solid var(--line);background:var(--panel)}
+#bar{flex:none;display:flex;align-items:center;gap:var(--space-10);height:54px;padding:0 var(--space-20);background:var(--panel)}
 #bar h1{margin:0;font-size:var(--text-lg);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #bar h1 .ui-link{color:inherit;font-weight:inherit;letter-spacing:inherit}
 #bar>*{flex:none}
@@ -36,8 +38,10 @@ input[type=text]{width:auto}
 .bar-gap{flex:1!important}
 #barCamera,#barRecording{border-color:transparent}
 #barRecording{color:var(--bad)}
-#error{flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--space-12);padding:var(--space-8) var(--space-14);border-bottom:1px solid var(--bad);background:var(--bad-soft);font-size:var(--text-sm)}
+#error{flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--space-12);padding:var(--space-10) var(--space-20);background:var(--bad-soft);font-size:var(--text-sm)}
 main{flex:1;min-height:0;display:flex}
+/* what stands beside a view is a panel of its own, with air around it, as in LiftLab */
+body:not([data-screen=rooms],[data-screen=offline]) main{padding:0 var(--space-12) var(--space-12)}
 main>section{display:none;flex:1;min-width:0;min-height:0}
 
 /* The survey server isn't running */
@@ -60,12 +64,11 @@ body[data-screen=rooms] #roomsScreen.empty{display:flex;flex-direction:column-re
 .room-card{min-width:0;display:flex;flex-direction:column;gap:var(--space-2);font-size:var(--text-sm);color:var(--ink-2)}
 .room-open{display:flex;flex-direction:column;gap:var(--space-8);border:0;border-radius:0;background:none;padding:0;color:var(--ink);text-align:left;cursor:pointer}
 .room-open strong{font-size:var(--text-base);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
-.room-photo{display:block;width:100%;aspect-ratio:4/3;background:var(--panel-2);overflow:hidden;outline:1px solid transparent}
+.room-photo{display:block;width:100%;aspect-ratio:4/3;background:var(--fill);border-radius:var(--radius-card);overflow:hidden}
 .room-photo img{display:block;width:100%;height:100%;object-fit:cover}
-.room-open:hover .room-photo{outline-color:var(--ink)}
+.room-open:hover .room-photo{box-shadow:0 0 0 3px var(--hover)}
 .room-open:disabled{cursor:default;opacity:.6}
 .room-line{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);min-height:24px}
-.room-more{padding:0 var(--space-6);font-size:var(--text-lg);line-height:1}
 .room-next{display:flex;align-items:center;gap:var(--space-8);color:var(--muted)}
 .room-next .ui-meter{flex:1}
 .room-next.bad{color:var(--bad)}
@@ -74,38 +77,38 @@ body[data-screen=rooms] #roomsScreen.empty{display:flex;flex-direction:column-re
 .mb-menu a{text-decoration:none}
 
 /* Record: the photo large, the map growing beside it, one button */
-body[data-screen=record] #recordScreen{display:grid;grid-template:"photo side" minmax(0,1fr) "bar bar" auto/minmax(0,1.55fr) minmax(300px,1fr)}
-.record-photo{grid-area:photo;position:relative;min-height:0;background:var(--viewport);overflow:hidden}
+body[data-screen=record] #recordScreen{display:grid;grid-template:"photo side" minmax(0,1fr) "bar bar" auto/minmax(0,1.55fr) minmax(300px,1fr);gap:var(--space-12)}
+.record-photo{grid-area:photo;position:relative;min-height:0;border-radius:var(--radius-panel);background:var(--viewport);overflow:hidden}
 .record-photo>:is(img,canvas){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #cameraWait{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-8);padding:var(--space-24);text-align:center;color:var(--ink-2)}
 #cameraWait strong{color:var(--ink);font-size:var(--text-lg)}
 #cameraWait span{max-width:52ch;font-size:var(--text-sm);overflow-wrap:anywhere}
 #cameraWait span:empty{display:none}
-#lost{position:absolute;left:var(--space-14);bottom:var(--space-14);display:flex;align-items:center;gap:var(--space-12);padding:var(--space-10);background:var(--panel);border:1px solid var(--bad)}
-#lost img{width:min(200px,26vw);display:block}
+#lost{position:absolute;left:var(--space-14);bottom:var(--space-14);display:flex;align-items:center;gap:var(--space-12);padding:var(--space-10);border-radius:var(--radius-dialog);background:var(--sheet);box-shadow:var(--shadow-pop)}
+#lost img{width:min(200px,26vw);display:block;border-radius:var(--radius-card)}
 #lost div{display:flex;flex-direction:column;gap:var(--space-4);max-width:20ch;padding-right:var(--space-6)}
 #lost strong{color:var(--bad);font-size:var(--text-xl)}
-.record-side{grid-area:side;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line)}
+.record-side{grid-area:side;display:flex;flex-direction:column;min-height:0;border-radius:var(--radius-panel);overflow:hidden;background:var(--panel)}
 .record-map{flex:1;min-height:0;display:flex;flex-direction:column}
-.record-map .side-head{padding:var(--space-9) var(--space-14)}
+.record-map .side-head{padding:var(--space-14) var(--space-20)}
 #followState{display:flex;align-items:center;gap:var(--space-6);font-size:var(--text-sm)}
 #liveMapSlot{flex:1;min-height:0;display:flex}
-#checks{flex:none;padding:var(--space-8) var(--space-14);border-top:1px solid var(--line)}
-.record-bar{grid-area:bar;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:var(--space-14);padding:var(--space-12) var(--space-14);border-top:1px solid var(--line);background:var(--panel)}
+#checks{flex:none;padding:var(--space-10) var(--space-20);border-top:1px solid var(--line)}
+.record-bar{grid-area:bar;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:var(--space-14);padding:var(--space-12) var(--space-20);border-radius:var(--radius-panel);background:var(--panel)}
 .record-now>span{display:flex;align-items:center;gap:var(--space-10);color:var(--ink-2)}
 .record-now>span:empty{display:none}
-.record-now strong{font-family:var(--f-mono);font-size:var(--text-xl);font-variant-numeric:tabular-nums;color:var(--ink)}
+.record-now strong{font-size:var(--text-xl);font-variant-numeric:tabular-nums;color:var(--ink)}
 #record{min-width:180px;padding-block:var(--space-11);font-size:var(--text-lg);justify-content:center}
 .record-mark,.record-mark form{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-8);font-size:var(--text-sm);color:var(--ink-2)}
 .record-mark input.ui-control{width:80px}
 
 /* Room: the 3D view, and one panel beside it */
-body:is([data-screen=room],[data-screen=pipeline]) #roomScreen{display:flex}
-#stage{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+body:is([data-screen=room],[data-screen=pipeline]) #roomScreen{display:flex;gap:var(--space-12)}
+#stage{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;border-radius:var(--radius-panel);overflow:hidden;background:var(--panel)}
 .stage-head{display:none}
 .stage-view{container-type:inline-size;position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 #roomMapSlot{flex:1;min-height:0;display:flex}
-#roomScreen>aside{flex:none;width:300px;overflow:auto;border-left:1px solid var(--line);background:var(--panel)}
+#roomScreen>aside{flex:none;width:320px;overflow:auto;border-radius:var(--radius-panel);background:var(--panel)}
 #roomScreen>#inspectPanel{width:340px}
 #inspectPanel>.side-head{position:sticky;top:0;z-index:1;background:var(--panel);flex-direction:row;align-items:center}
 .frames-only #roomMapSlot{display:none}
@@ -113,16 +116,13 @@ body:is([data-screen=room],[data-screen=pipeline]) #roomScreen{display:flex}
 #nextStep .btn{align-self:flex-start;margin-top:var(--space-2)}
 .ui-meter.busy b{animation:busy 1.6s ease-in-out infinite alternate}
 @keyframes busy{from{transform:translateX(-100%)}to{transform:translateX(333%)}}
-.result{margin:0 calc(-1*var(--space-14));padding:0 var(--space-14);border-left:3px solid transparent}
-.result+.result{border-top:1px solid var(--line)}
-.result[data-state=shown]{border-left-color:var(--ink);background:var(--accent-soft)}
-.result[data-state=shown] .row{padding-bottom:var(--space-2)}
-.result[data-state=shown] .row>*{color:var(--ink);text-decoration:none}
-.result .row{padding-block:var(--space-8)}
-.result-more{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-8);padding-bottom:var(--space-10);font-size:var(--text-sm);overflow-wrap:anywhere}
+.result[data-state=shown]{background:var(--hover)}
+.result[data-state=shown] .row{padding-bottom:var(--space-2);font-weight:var(--weight-strong)}
+.result[data-state=shown] .row:hover{background:none}
+.result-more{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-8);padding:0 var(--space-14) var(--space-12);font-size:var(--text-sm);overflow-wrap:anywhere}
 #worldSay{display:flex;flex-direction:column;gap:var(--space-8)}
 .size-mark{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);font-size:var(--text-sm)}
-.size-mark output{font-family:var(--f-mono);font-size:var(--text-xs)}
+.size-mark output{font-variant-numeric:tabular-nums;font-size:var(--text-xs)}
 .size-mark.off{opacity:.4}
 
 /* The 3D view and what floats on it */
@@ -136,7 +136,7 @@ body:is([data-screen=room],[data-screen=pipeline]) #roomScreen{display:flex}
 .view-tools{top:12px;left:12px}
 #inspectOpen{top:12px;right:12px}
 #viewNav{right:12px;bottom:12px;display:flex;flex-direction:column;align-items:center;gap:var(--space-6);font-size:var(--text-xs)}
-:is(#mapHelp,#resetView,#droneStatus){background:color-mix(in srgb,var(--viewport) 78%,transparent);padding:var(--space-2) var(--space-8)}
+:is(#mapHelp,#resetView,#droneStatus){border-radius:var(--radius-pill);background:var(--pane);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);padding:var(--space-4) var(--space-12)}
 .mapbox[data-live=true] :is(.view-tools,#inspectOpen,#viewNav,#mapHelp){display:none}
 #axisGizmo{width:72px;height:72px}
 #axisGizmo g{cursor:pointer}
@@ -145,16 +145,16 @@ body:is([data-screen=room],[data-screen=pipeline]) #roomScreen{display:flex}
 #mapHelp{top:18px;left:50%;transform:translateX(-50%);font-size:var(--text-xs);color:var(--muted);white-space:nowrap;pointer-events:none}
 @container (max-width:640px){#mapHelp{display:none}}
 #recenterDrone{top:52px;left:12px}
-#droneStatus{bottom:12px;left:50%;transform:translateX(-50%);font-size:var(--text-xs);padding:var(--space-4) var(--space-9);background:var(--panel);border:1px solid var(--line);color:var(--ink-2)}
+#droneStatus{bottom:12px;left:50%;transform:translateX(-50%);font-size:var(--text-xs);box-shadow:var(--shadow-glass);color:var(--ink)}
 #levelRings{position:absolute;z-index:1;top:50%;left:50%;transform:translate(-50%,-50%);width:min(48%,300px);aspect-ratio:1;pointer-events:none;overflow:visible}
 #levelRings path{fill:none;stroke-width:3;pointer-events:stroke;touch-action:none;cursor:grab}
 #levelRings path:is(:hover,:focus){stroke-width:5;outline:none}
-#levelTools{top:52px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:var(--space-8);padding:var(--space-6) var(--space-8) var(--space-6) var(--space-12);font-size:var(--text-sm);white-space:nowrap}
+#levelTools{top:52px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:var(--space-8);padding:var(--space-8) var(--space-8) var(--space-8) var(--space-18);border-radius:var(--radius-pill);font-size:var(--text-sm);white-space:nowrap}
 
 /* The photo at the timeline's moment, over the view's corner */
-#photoInset{position:absolute;left:12px;bottom:12px;z-index:3;width:clamp(150px,20%,240px);margin:0;background:var(--panel);border:1px solid var(--line-strong)}
+#photoInset{position:absolute;left:12px;bottom:12px;z-index:3;width:clamp(150px,20%,240px);margin:0;border-radius:var(--radius-card);overflow:hidden;background:var(--sheet);box-shadow:var(--shadow-pop)}
 #photoInset.large{width:min(66%,calc((100dvh - 260px)*4/3))}
-#photoInset figcaption{display:flex;justify-content:space-between;gap:var(--space-8);padding:var(--space-4) var(--space-8);font-size:var(--text-xs);color:var(--ink-2)}
+#photoInset figcaption{display:flex;justify-content:space-between;gap:var(--space-8);padding:var(--space-6) var(--space-12);font-size:var(--text-xs);color:var(--ink-2)}
 .imagebox{position:relative;aspect-ratio:4/3;background:var(--viewport);--split:50%}
 .imagebox img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #replayImage{cursor:zoom-in}
@@ -164,28 +164,28 @@ body:is([data-screen=room],[data-screen=pipeline]) #roomScreen{display:flex}
 #rightMissing{left:var(--split)}
 #wipe{position:absolute;inset:0;z-index:4;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:none}
 #wipeLine{position:absolute;top:0;bottom:0;left:var(--split);z-index:3;width:2px;background:var(--panel);pointer-events:none}
-#wipeLine::after{content:'‹ ›';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:var(--space-2) var(--space-6);background:var(--panel);color:var(--ink);border:1px solid var(--line-strong)}
+#wipeLine::after{content:'‹ ›';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:var(--space-4) var(--space-10);border-radius:var(--radius-pill);background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-pop)}
 #wipe:focus-visible+#wipeLine::after{outline:var(--focus-width) solid var(--accent)}
 
 /* The timeline: coloured by what the map knows at each moment, under the view */
-#replayPanel{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--space-4) var(--space-12);padding:var(--space-10) var(--space-14);border-top:1px solid var(--line);background:var(--panel)}
+#replayPanel{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--space-4) var(--space-12);padding:var(--space-12) var(--space-20);background:var(--panel)}
 #play .i-pause,#play.playing .i-play{display:none}
 #play.playing .i-pause{display:inline}
-.track{position:relative;height:26px}
+.track{position:relative;height:26px;border-radius:var(--radius-control);overflow:hidden}
 .track canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .track input{position:absolute;inset:0;height:100%;opacity:0}
 .track:focus-within{outline:var(--focus-width) solid var(--ink);outline-offset:var(--focus-offset)}
 .track:not(:has(:focus-visible)){outline:none}
-#frameNo{font-family:var(--f-mono);font-size:var(--text-sm);font-variant-numeric:tabular-nums;color:var(--ink-2)}
+#frameNo{font-size:var(--text-sm);font-variant-numeric:tabular-nums;color:var(--ink-2)}
 .timeline-foot{grid-column:2/-1;display:flex;justify-content:space-between;gap:var(--space-12);font-size:var(--text-xs);color:var(--muted)}
 #timelineKey{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-12)}
 .shown-key{display:inline-flex;align-items:center}
-.swatch{display:inline-block;flex:none;width:14px;height:6px;margin-right:var(--space-6);vertical-align:middle}
+.swatch{display:inline-block;flex:none;width:14px;height:6px;border-radius:var(--radius-pill);margin-right:var(--space-6);vertical-align:middle}
 
 /* Inspect */
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-8);margin-top:var(--space-8)}
 .pair figure{margin:0;font-size:var(--text-xs);color:var(--muted)}
-.pair img,#matches{display:block;width:100%;height:auto}
+.pair img,#matches{display:block;width:100%;height:auto;border-radius:var(--radius-control)}
 .shown{display:flex;flex-direction:column;gap:var(--space-12)}
 .shown-layer{display:flex;flex-direction:column;gap:var(--space-4);font-size:var(--text-sm);color:var(--ink-2)}
 .shown-head{color:var(--ink)}
@@ -202,20 +202,20 @@ body:is([data-screen=room],[data-screen=pipeline]) #roomScreen{display:flex}
 #clearanceCounts{margin:var(--space-4) 0;gap:var(--space-12)}
 /* Setup */
 #setup{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 48px);padding:0;overflow:auto}
-#setup>.side-head{position:sticky;top:0;z-index:1;padding:var(--space-14);background:var(--panel);border-bottom:1px solid var(--line)}
-#setupSay{padding:var(--space-8) var(--space-14) 0}
+#setup>.side-head{position:sticky;top:0;z-index:1;padding:var(--space-16) var(--space-20);background:var(--panel);border-bottom:1px solid var(--line)}
+#setupSay{padding:var(--space-8) var(--space-20) 0}
 #setup .settings-grid{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}
 #setup .setting>input:not([type=checkbox]),#setup .field-row input[type=text]{width:230px}
 #setup .setting>input[type=number],#setup .field-row input[type=number]{width:104px}
-#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:50;display:flex;gap:var(--space-14);padding:var(--space-9) var(--space-14);font-size:var(--text-sm)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:50;display:flex;gap:var(--space-14);padding:var(--space-10) var(--space-20);border-radius:var(--radius-pill);font-size:var(--text-sm)}
 body[data-screen=record] #toast{bottom:88px}
 #toast .ui-link{color:var(--ink);text-decoration:underline;text-underline-offset:.2em}
 
 /* Pipeline: the editor beside the view it feeds */
 #pipeline{display:none}
-body[data-screen=pipeline] #pipeline{display:block;flex:0 0 48%;min-width:0;overflow:auto;padding:var(--space-12) var(--space-14);border-right:1px solid var(--line)}
+body[data-screen=pipeline] #pipeline{display:block;flex:0 0 48%;min-width:0;overflow:auto;padding:var(--space-14) var(--space-20);border-radius:var(--radius-panel);background:var(--panel)}
 body[data-screen=pipeline] #roomScreen>:is(#roomPanel,#sizePanel){display:none}
-body[data-screen=pipeline] .stage-head{display:block;padding:var(--space-9) var(--space-14);border-bottom:1px solid var(--line)}
+body[data-screen=pipeline] .stage-head{display:block;padding:var(--space-10) var(--space-20);border-bottom:1px solid var(--line)}
 #pipelineSay{min-height:1lh;margin-top:var(--space-6)}
 #pipelineSay:not(:has(span:not(:empty))){min-height:0}
 #pipeline .fold{margin:0;padding:0}
@@ -246,15 +246,16 @@ body[data-screen=pipeline] .stage-head{display:block;padding:var(--space-9) var(
 #nodeWires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #nodeWires path{fill:none;stroke:var(--line-strong);stroke-width:1.8}
 #nodeWires path.selected{stroke:var(--accent);stroke-width:2.4}
-.node-card{position:absolute;width:170px;height:70px;display:grid;align-content:center;gap:var(--space-2);padding:var(--space-4) var(--space-14);text-align:left;border:1px solid var(--line-strong);border-radius:var(--radius-card);background:var(--panel);color:var(--ink);cursor:pointer;font:inherit}
-.node-card:hover{border-color:var(--accent)}
-.node-card[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent)}
+.node-card{position:absolute;width:170px;height:70px;display:grid;align-content:center;gap:var(--space-2);padding:var(--space-4) var(--space-14);text-align:left;border:0;border-radius:var(--radius-card);background:var(--sheet);box-shadow:var(--shadow-glass);color:var(--ink);cursor:pointer;font:inherit}
+.node-card:hover{background:var(--panel-2)}
+.node-card[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.node-card[aria-pressed=true] small{color:inherit;opacity:.75}
 .node-card small{color:var(--muted);font-size:var(--text-xs);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden}
 .node-card strong{font-size:var(--text-base);line-height:1.25;padding-right:var(--space-16)}
 .node-card::before,.node-card::after{content:'';position:absolute;top:calc(50% - 4px);border-radius:var(--radius-round);width:8px;height:8px;background:var(--line-strong);border:1px solid var(--panel)}
 .node-card::before{left:-5px}.node-card::after{right:-5px}
-.node-card[data-state=done]{border-left:3px solid var(--good)}
-.node-card[data-state=error]{border-left:3px solid var(--bad)}
+.node-card[data-state=done]{box-shadow:var(--shadow-glass),inset 4px 0 0 var(--good)}
+.node-card[data-state=error]{box-shadow:var(--shadow-glass),inset 4px 0 0 var(--bad)}
 #nodeTitle,#nodeOp{margin-right:auto}
 #nodeDescription,#presetDescription{margin:var(--space-6) 0 0;color:var(--muted)}
 #nodeDescription:empty,#presetDescription:empty{display:none}
@@ -268,9 +269,9 @@ body[data-screen=pipeline] .stage-head{display:block;padding:var(--space-9) var(
 .setting input[type=checkbox]{width:auto;justify-self:end}
 .setting select{max-width:230px}
 .setting input:disabled{opacity:.6}
-.setting select.binding{grid-column:1/-1;justify-self:start;font-size:var(--text-xs);padding:var(--space-2) var(--space-5);color:var(--muted);background:transparent;border-color:var(--line);display:none}
+.setting select.binding{grid-column:1/-1;justify-self:start;font-size:var(--text-xs);min-height:0;padding-block:var(--space-3);display:none}
 .setting:hover select.binding,.setting:focus-within select.binding,.setting select.binding.bound{display:block}
-.setting select.binding.bound{color:var(--accent);border-color:var(--accent)}
+.setting select.binding.bound{background:var(--accent);color:var(--accent-ink)}
 #nodeWiring .setting select{max-width:260px}
 .node-ports{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:var(--space-12) var(--space-24);padding:var(--space-12) 0;border-bottom:1px solid var(--line);align-items:start}
 .node-ports>div>strong{display:block;margin-bottom:var(--space-6);font-weight:var(--weight-strong);font-size:var(--text-sm);color:var(--muted)}
@@ -281,7 +282,7 @@ body[data-screen=pipeline] .stage-head{display:block;padding:var(--space-9) var(
 .port-data summary{color:var(--ink-2)}
 .port-data summary{font-weight:var(--weight-strong)}
 .port-data{border:0;padding:var(--space-2) 0}
-.port-data pre,#viewerFrames pre{overflow:auto;max-height:200px;margin:var(--space-4) 0;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius-control);padding:var(--space-8);font:var(--text-xs)/1.5 var(--f-mono)}
+.port-data pre,#viewerFrames pre{overflow:auto;max-height:200px;margin:var(--space-4) 0;background:var(--fill);border-radius:var(--radius-card);padding:var(--space-10) var(--space-14);font:var(--text-xs)/1.5 var(--f-mono)}
 .port-data img,#viewerFrames img{display:block;max-width:min(100%,360px);max-height:200px}
 .port-data input[type=number]{width:7em}
 #runTraceData{max-height:300px;overflow:auto}
@@ -296,13 +297,12 @@ body[data-screen=pipeline] .stage-head{display:block;padding:var(--space-9) var(
 
 @media(max-width:820px){
   body[data-screen=record] #recordScreen{grid-template:"photo" minmax(0,1.3fr) "side" minmax(0,1fr) "bar" auto/minmax(0,1fr)}
-  .record-side{border-left:0;border-top:1px solid var(--line)}
   #checks{display:grid;grid-template-columns:1fr 1fr;gap:0 var(--space-18)}
   .record-bar{grid-template-columns:1fr auto}
   .record-mark{grid-column:1/-1;justify-content:flex-start}
   body:is([data-screen=room],[data-screen=pipeline]) #roomScreen{flex-direction:column;overflow:auto}
   #stage{flex:none;height:62dvh}
-  #roomScreen>aside,#roomScreen>#inspectPanel{width:auto;border-left:0;border-top:1px solid var(--line);overflow:visible}
-  body[data-screen=pipeline] #pipeline{flex:none;order:1;border-right:0;border-top:1px solid var(--line);overflow:visible}
+  #roomScreen>aside,#roomScreen>#inspectPanel{width:auto;overflow:visible}
+  body[data-screen=pipeline] #pipeline{flex:none;order:1;overflow:visible}
   #mapHelp,#barMeta{display:none}
 }

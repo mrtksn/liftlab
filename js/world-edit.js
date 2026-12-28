@@ -468,7 +468,7 @@ function setBoxModel(o,size){
 function pickWorldObj(e,select=false) {
   rayFrom(e);
   const params=raycaster.params, pt=params.Points.threshold, line=params.Line.threshold;
-  params.Points.threshold=params.Line.threshold=Math.max(.002,cam.dist*8/vpEl.clientHeight);
+  params.Points.threshold=params.Line.threshold=Math.max(.002,cam.dist*8/sceneRoom.h);
   const hits=raycaster.intersectObject(worldObjG,true);
   raycaster.intersectObjects(bldg.map(b=>b.m),false,hits);
   params.Points.threshold=pt;params.Line.threshold=line;

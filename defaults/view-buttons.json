@@ -5,7 +5,7 @@
       "label": "Standard",
       "about": "Everything: both pads, Arm and Take off, how far the keys go, Hold, Go to, Home, Poke, Record and Replay",
       "full": [
-        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "runBtn", "act": "pause", "at": "bar"},
         {"id": "resetBtn", "act": "reset", "at": "bar"},
         {"id": "tEdit", "act": "edit", "at": "bar"},
         {"id": "tFollow", "act": "follow", "at": "bar"},
@@ -22,22 +22,22 @@
         {"id": "padRLabel", "act": "label", "at": "br", "x": 55, "y": 57, "w": 42, "h": 42},
         {"id": "padRRight", "act": "right", "at": "br", "x": 10, "y": 57, "w": 42, "h": 42},
         {"id": "padRDown", "act": "back", "at": "br", "x": 55, "y": 12, "w": 42, "h": 42},
-        {"id": "armBtn", "act": "arm", "at": "bc", "x": -55, "y": 110, "w": 104, "h": 34, "confirm": "drone"},
-        {"id": "flyBtn", "act": "fly", "at": "bc", "x": 55, "y": 110, "w": 104, "h": 34, "confirm": "drone"},
-        {"id": "gentleBtn", "act": "level:gentle", "at": "bc", "x": -73.5, "y": 78, "w": 64, "h": 26},
-        {"id": "normalBtn", "act": "level:normal", "at": "bc", "x": -10.5, "y": 78, "w": 64, "h": 26},
-        {"id": "sportBtn", "act": "level:sport", "at": "bc", "x": 48.5, "y": 78, "w": 56, "h": 26},
-        {"id": "speedsBtn", "act": "speeds", "at": "bc", "x": 90.5, "y": 78, "w": 30, "h": 26},
-        {"id": "holdBtn", "act": "hold", "at": "bc", "x": -115, "y": 44, "w": 104, "h": 28},
-        {"id": "gotoBtn", "act": "goto", "at": "bc", "x": -15, "y": 44, "w": 84, "h": 28},
-        {"id": "homeBtn", "act": "home", "at": "bc", "x": 65, "y": 44, "w": 64, "h": 28},
-        {"id": "pokeBtn", "act": "poke", "at": "bc", "x": 135, "y": 44, "w": 64, "h": 28},
-        {"id": "navBtn", "act": "navigate", "at": "bc", "x": -87, "y": 12, "w": 104, "h": 26},
-        {"id": "recBtn", "act": "record", "at": "bc", "x": 13, "y": 12, "w": 84, "h": 26},
-        {"id": "replayBtn", "act": "replay", "at": "bc", "x": 100, "y": 12, "w": 78, "h": 26}
+        {"id": "armBtn", "act": "arm", "at": "bc", "x": -59, "y": 122, "w": 112, "h": 38, "confirm": "drone"},
+        {"id": "flyBtn", "act": "fly", "at": "bc", "x": 59, "y": 122, "w": 112, "h": 38, "confirm": "drone"},
+        {"id": "gentleBtn", "act": "level:gentle", "at": "bc", "x": -83, "y": 84, "w": 64, "h": 28},
+        {"id": "normalBtn", "act": "level:normal", "at": "bc", "x": -15, "y": 84, "w": 68, "h": 28},
+        {"id": "sportBtn", "act": "level:sport", "at": "bc", "x": 50, "y": 84, "w": 58, "h": 28},
+        {"id": "speedsBtn", "act": "speeds", "at": "bc", "x": 98, "y": 84, "w": 34, "h": 28},
+        {"id": "holdBtn", "act": "hold", "at": "bc", "x": -100, "y": 46, "w": 88, "h": 28},
+        {"id": "gotoBtn", "act": "goto", "at": "bc", "x": -19, "y": 46, "w": 62, "h": 28},
+        {"id": "homeBtn", "act": "home", "at": "bc", "x": 49, "y": 46, "w": 62, "h": 28},
+        {"id": "pokeBtn", "act": "poke", "at": "bc", "x": 115, "y": 46, "w": 58, "h": 28},
+        {"id": "navBtn", "act": "navigate", "at": "bc", "x": -86, "y": 12, "w": 92, "h": 28},
+        {"id": "recBtn", "act": "record", "at": "bc", "x": 8, "y": 12, "w": 84, "h": 28},
+        {"id": "replayBtn", "act": "replay", "at": "bc", "x": 94, "y": 12, "w": 76, "h": 28}
       ],
       "phone": [
-        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "runBtn", "act": "pause", "at": "bar"},
         {"id": "resetBtn", "act": "reset", "at": "bar"},
         {"id": "tEdit", "act": "edit", "at": "bar"},
         {"id": "tFollow", "act": "follow", "at": "bar"},
@@ -67,7 +67,7 @@
       "label": "Flight only",
       "about": "The pads, Arm, Take off, Hold, Go to and Home",
       "full": [
-        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "runBtn", "act": "pause", "at": "bar"},
         {"id": "resetBtn", "act": "reset", "at": "bar"},
         {"id": "tFollow", "act": "follow", "at": "bar"},
         {"id": "tSound", "act": "sound", "at": "bar"},
@@ -89,7 +89,7 @@
         {"id": "navBtn", "act": "navigate", "at": "bc", "x": 0, "y": 92, "w": 104, "h": 28}
       ],
       "phone": [
-        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "runBtn", "act": "pause", "at": "bar"},
         {"id": "resetBtn", "act": "reset", "at": "bar"},
         {"id": "tSound", "act": "sound", "at": "bar"},
         {"id": "padLUp", "act": "up", "at": "bl", "x": 61, "y": 114, "w": 48, "h": 48},
@@ -111,14 +111,14 @@
       "label": "Keys only",
       "about": "No buttons over the flight: the keys, or a handset, fly it",
       "full": [
-        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "runBtn", "act": "pause", "at": "bar"},
         {"id": "resetBtn", "act": "reset", "at": "bar"},
         {"id": "tFollow", "act": "follow", "at": "bar"},
         {"id": "tChase", "act": "chase", "at": "bar"},
         {"id": "tSound", "act": "sound", "at": "bar"}
       ],
       "phone": [
-        {"id": "runBtn", "act": "pause", "at": "bar", "color": "accent"},
+        {"id": "runBtn", "act": "pause", "at": "bar"},
         {"id": "resetBtn", "act": "reset", "at": "bar"},
         {"id": "tFollow", "act": "follow", "at": "bar"},
         {"id": "tSound", "act": "sound", "at": "bar"}

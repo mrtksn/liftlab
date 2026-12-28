@@ -904,8 +904,8 @@ const SHOW_LS = 'drone-force-bench-show';
 const SHOW_PRESETS = {
   Defaults: () => Object.fromEntries(LAYERS.map(L => [L.key, L.on])),
   All: () => Object.fromEntries(LAYERS.map(L => [L.key, true])),
-  'Drone only': () => Object.fromEntries(LAYERS.map(L => [L.key, L.key === 'grid'])),
-  Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'day'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
+  'Drone only': () => Object.fromEntries(LAYERS.map(L => [L.key, ['grid', 'wide'].includes(L.key)])),
+  Phone: () => Object.fromEntries(LAYERS.map(L => [L.key, ['thrust', 'spin', 'target', 'heading', 'grid', 'shadow', 'trail', 'servo', 'day', 'wide'].includes(L.key)])),   // a small screen: the drone and where it's going, no panels over it
 };
 // The layout, Phone or Full (ui-mode.js): each keeps its own choice of what the view draws.
 const showKey = () => SHOW_LS + (phoneMode() ? '-phone' : '');
@@ -1057,7 +1057,7 @@ function boot() {
   let lastT = performance.now(), envT = 0, uiT = 0, physicsCostPerStep = .1;
   function frame(now) {
     const cpuStart = performance.now(), simStart = fleet.time, rawDt = Math.max(0, (now - lastT) / 1000);
-    const dt = Math.min(0.05, rawDt); lastT = now;
+    const dt = Math.min(0.05, rawDt); lastT = now; sceneRoomPace(rawDt);
     if (logReplayOn() && !running) logReplayFrame(Math.min(0.5, rawDt));   // a flight log: the view from what it says, in real time however slow the frames (log-replay.js)
     else if (running) {
       if (logReplayOn()) logReplayClose(false);                      // (Run ends it)
@@ -1076,7 +1076,7 @@ function boot() {
     uiT += dt; if (uiT > 0.1) { uiT = 0; updateLive(); vbSync(); if (typeof rtNoteState === 'function') rtNoteState(); if (fleet.selected) { if (typeof renderHealth === 'function') renderHealth(); cargoBarSync(); cargoSecSync(); syncRtabAlerts(); syncFolds(); } }
     if (fleet.selected) renderLaunch();
     replayUi();
-    worldMotionFrame(dt);daySwitch();fleetScene(); updateOpticsPreview(); dayFrame(dt); overLayout(); onboardCamRender(); renderer.render(scene, camera);
+    worldMotionFrame(dt);daySwitch();fleetScene(); updateOpticsPreview(); sceneRoomFit(); dayFrame(dt); overLayout(); onboardCamRender(); renderer.render(scene, camera);
     // Project the leader with the same camera and world matrices as the rendered cable.
     if (typeof bench !== 'undefined' && bench.on) benchLeader();
     groundFrame();

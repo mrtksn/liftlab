@@ -27,7 +27,7 @@ try {
   await open(); await page.evaluate(() => { running = false; });
 
   // One row, the same in every view; nothing of it off the page.
-  const bar = () => page.evaluate(() => ['.brand h1', '.view-tabs', '#droneSelect', '#droneGalleryBtn', '#droneSource', '#liveBtn', '#terrainSel', '[data-console-open]', '#hdrStop'].map(s => { const b = $('#topBar ' + s).getBoundingClientRect(); return { s, x: Math.round(b.x), y: Math.round(b.y + b.height / 2), right: Math.round(b.right) }; }));
+  const bar = () => page.evaluate(() => ['.brand h1', '.view-tabs', '#droneSelect', '#droneGalleryBtn', '#droneSource', '#liveBtn', '#terrainSel', '[data-console-open]', '#hdrStop'].map(s => { const b = $('#topBar ' + s).getBoundingClientRect(); return b.width && { s, x: Math.round(b.x), y: Math.round(b.y + b.height / 2), right: Math.round(b.right) }; }).filter(Boolean));   // (where the drone comes from shows for a real one)
   for (const width of [1280, 1440, 1700]) {
     await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(150);
     const sim = await bar(); assert(sim.every(b => Math.abs(b.y - sim[0].y) <= 2), `More than one row at ${width}: ` + JSON.stringify(sim));

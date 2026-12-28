@@ -114,7 +114,7 @@ function makeDock({ work, view, spaces: defs, onShow, onChange }) {
     more.addEventListener('click', () => { if (wasOpen) { wasOpen = false; return; } openMenu(id, more); });
     const grip = el('div', { class: 'side-grip', tabindex: '0', role: 'separator', 'aria-orientation': 'vertical', 'aria-valuemin': String(MIN), title: 'Drag to resize · double-click: the usual width' });
     gripWire(id, grip);
-    const d = { space: ws, el: node, head, list, more, grip };
+    const d = { space: ws, el: node, head, list, more, grip, glass: el('div', { class: 'panel-glass', hidden: '' }) };
     dom.set(id, d); new ResizeObserver(() => { tabCols(id); placeGrips(); }).observe(node);
     born.push(node);   // (told once it has its strip: render)
     return d;
@@ -142,11 +142,11 @@ function makeDock({ work, view, spaces: defs, onShow, onChange }) {
   for (const s of spaces.values()) { s.park = el('div', { class: 'dock-parked', hidden: '' }); work.append(s.park); }
   function render() {
     const want = ids();
-    for (const [id, d] of dom) if (d.space === ws && !want.includes(id)) { d.el.remove(); d.grip.remove(); }
+    for (const [id, d] of dom) if (d.space === ws && !want.includes(id)) { d.el.remove(); d.grip.remove(); d.glass.remove(); }
     for (const id of want) {
       const d = panelDom(id), labels = ws.state.panels[id].tabs.map(k => byKey.get(k).label);
       d.el.hidden = ws !== front || ws.away; d.el.setAttribute('aria-label', labels.join(', ')); d.list.setAttribute('aria-label', 'Tabs: ' + labels.join(', '));
-      if (!d.grip.isConnected) work.append(d.grip);
+      if (!d.grip.isConnected) work.append(d.glass, d.grip);
       showActive(id);
     }
     // the panels around the view (never the view itself: it holds the 3D view and the survey's frame)
@@ -174,18 +174,20 @@ function makeDock({ work, view, spaces: defs, onShow, onChange }) {
   const sideBySide = () => !ws.away && getComputedStyle(work).gridTemplateColumns.split(' ').length === viewCols().length && ids().every(id => dom.get(id).el.offsetWidth > 0);
   function layout() {
     if (ws !== front) return;   // (laid out when it comes on screen)
-    for (const d of dom.values()) if (d.space !== front) d.grip.hidden = true;
+    for (const d of dom.values()) if (d.space !== front) d.grip.hidden = d.glass.hidden = true;
     const fl = floating(), W = widths();
     const v = viewCols().map(c => c === 'view' ? 'minmax(0,1fr)' : fl ? `minmax(${MIN}px,${W.get(c)}fr)` : W.get(c) + 'px').join(' ');
     if (work.style.getPropertyValue('--dock-cols') !== v) work.style.setProperty('--dock-cols', v);
-    for (const id of ids()) tabCols(id);
+    for (const id of ids()) { tabCols(id); const G = dom.get(id).glass; G.hidden = ws.away; const n = viewCols().indexOf(id) + 1; G.style.gridColumn = `${n} / ${n + 1}`; }   // (what it is made of, over the scene: features.css)
     placeFloat(); placeGrips();
   }
-  // as many tabs in a row as fit their names, the rows even (6 tabs: 3 + 3, not 5 + 1)
+  // as many tabs in a row as fit their names, the rows even (6 tabs: 3 + 3, not 5 + 1); without their icons where that makes fewer rows
   function tabCols(id) {
     const d = dom.get(id), P = ws.state.panels[id]; if (!d || !P || !d.list.clientWidth) return;
-    const natural = Math.max(...P.tabs.map(k => byKey.get(k).text.scrollWidth)) + 16;
-    const n = P.tabs.length, fit = Math.max(1, Math.min(n, Math.floor((d.list.clientWidth + 3) / (natural + 3)))), c = Math.ceil(n / Math.ceil(n / fit));
+    const name = Math.max(...P.tabs.map(k => byKey.get(k).text.scrollWidth)), n = P.tabs.length;
+    const cols = ends => Math.ceil(n / Math.ceil(n / Math.max(1, Math.min(n, Math.floor((d.list.clientWidth + 4) / (name + ends + 4))))));
+    const bare = cols(12) > cols(34), c = cols(bare ? 12 : 34);   // (its ends; its icon too)
+    d.list.classList.toggle('bare', bare);
     if (d.list.style.getPropertyValue('--tab-cols') !== String(c)) d.list.style.setProperty('--tab-cols', String(c));
   }
   function placeGrips() {
