@@ -268,7 +268,11 @@ def record(bench, seconds, say=print):
     rows, last, t0 = [], {}, time.time()
     try:
         while time.time() - t0 < seconds:
-            t = round(time.time() - t0, 2); cap = bench.capture(); rows.append([t, cap])
+            t = round(time.time() - t0, 2)
+            try: cap = bench.capture()
+            except (RuntimeError, TimeoutError) as e: say(f'{t:6.2f} s  skipped: {e}', flush=True); continue      # one bad window
+            except OSError as e: say(f'{t:6.2f} s  the ESP32 is gone: {e}', flush=True); break                       # keep what we have
+            rows.append([t, cap])
             for ch, (name, _) in enumerate(LINES):
                 for what, p in packets(cap, ch):
                     if what in ('motion', 'edge') or last.get((name, p[:2])) == p: continue

@@ -97,6 +97,18 @@ class DecodeTests(unittest.TestCase):
         self.assertEqual(len(seen), 1); self.assertIn("sticks  " + st.hex(), seen[0])
         self.assertEqual(listen.packets(rows[0][1], 1), [("motion", m), ("sticks", st)])
 
+    def test_recording_outlives_a_bad_window_and_a_pulled_cable(self):
+        good = capture([[], wave([STATUS], 115200)])
+        turns = iter([good, RuntimeError("Part of a capture got lost on USB"), TimeoutError("No answer"), good, OSError("gone")])
+        def one(self):
+            x = next(turns)
+            if isinstance(x, Exception): raise x
+            return x
+        bench, said = type("Bench", (), dict(command=lambda *a, **k: None, capture=one))(), []
+        rows = listen.record(bench, 5, lambda s, **k: said.append(s))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([("skipped" in s, "gone" in s) for s in said if "skipped" in s or "gone" in s], [(True, False)] * 2 + [(False, True)])
+
     def test_quiet_lines(self):
         for level in (0, 1):
             r = listen.read_line([capture([[], []], (level, level))], 0)
