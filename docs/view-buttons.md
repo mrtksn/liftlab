@@ -22,7 +22,7 @@ Nothing about them is fixed. What LiftLab starts with is a preset in [defaults/v
 | `cmd`, `to` | The text of a command; what a slider is set to |
 | `or` | What it does instead, when the program can't do its own: ← turns a robot that doesn't go sideways |
 
-`sets` names what belongs together, by what the buttons do. Neighbours of one set, in the row at the top or side by side on the view, are drawn as one. A button with a shape or a colour of its own stands alone, and while they are arranged all do.
+`sets` names what belongs together, by what the buttons do. Neighbours of one set, in the row at the top or side by side on the view, are drawn as one, and close up when one of them has nothing to do for this robot. A button with a shape or a colour of its own stands alone, and while they are arranged all do.
 
 ## What it can do
 

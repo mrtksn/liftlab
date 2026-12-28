@@ -4,9 +4,11 @@
     "run": ["pause", "reset"],
     "camera": ["follow", "chase"],
     "window": ["sound", "float"],
+    "motors": ["arm", "fly"],
     "level": ["level", "speeds"],
     "go": ["hold", "goto", "home", "navigate"],
-    "sim": ["poke", "record", "replay"]
+    "sim": ["poke", "record", "replay"],
+    "own": ["knob"]
   },
   "presets": {
     "standard": {

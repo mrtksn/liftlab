@@ -248,7 +248,7 @@ function vbItems() {
 }
 // The program's own (a knob's "view"): a row above the others in the middle
 function vbOwnRow(knobs, items) {
-  const wide = vbScreen() === 'phone' ? 100 : 64, w = Math.max(wide, ...knobs.map(k => Math.min(120, 24 + 7.5 * k.label.length))), y = Math.max(0, ...items.filter(x => x.at === 'bc').map(x => x.y + x.h)) + VB_GAP;
+  const wide = vbScreen() === 'phone' ? 100 : 64, w = Math.max(wide, ...knobs.map(k => Math.min(120, 24 + 7.5 * k.label.length))), y = Math.max(0, ...items.filter(x => x.at === 'bc').map(x => x.y + x.h)) + VB_GAP + 2 * VB_PAD;
   return knobs.map((k, i) => ({ id: 'knob-' + k.name.slice(0, 34), act: 'knob:' + k.name, at: 'bc', x: (i - (knobs.length - 1) / 2) * (w + VB_GAP), y, w, h: vbScreen() === 'phone' ? 36 : 28 }));
 }
 const vbHas = act => vbItems().some(x => x.act === act);
@@ -389,6 +389,18 @@ function vbLift(items, W, H) {
   }
   return out;
 }
+// Neighbours in one row of the middle, some of them not there now (a robot that doesn't fly has no Take off): the others
+// close up round the row's middle. How far each moves [px]
+function vbClosed() {
+  const out = new Map(), row = vbItems().filter(x => x.at[1] === 'c' && vbSetOf(x)).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.y - b.y || a.x - b.x), runs = [];
+  for (const x of row) { const l = runs.at(-1), z = l?.at(-1); if (z && z.at === x.at && z.y === x.y && z.h === x.h && vbSetOf(z) === vbSetOf(x) && x.x - x.w / 2 - z.x - z.w / 2 <= VB_GAP) l.push(x); else runs.push([x]); }
+  for (const l of runs) {
+    const there = l.filter(x => !vb.nodes.get(x.id)?.hidden); if (!there.length || there.length === l.length) continue;
+    const a = l[0], z = l.at(-1); let at = (a.x - a.w / 2 + z.x + z.w / 2 - there.reduce((n, x) => n + x.w + 2, -2)) / 2;
+    for (const x of there) { out.set(x.id, Math.round(at + x.w / 2 - x.x)); at += x.w + 2; }
+  }
+  return out;
+}
 // The glass behind the neighbours of a set: in one row, one after the other
 function vbSets(layer, items, rects) {
   const runs = [], row = items.filter(vbSetOf).map(x => ({ x, k: vbSetOf(x), r: rects.get(x.id) })).sort((a, b) => a.r.y - b.r.y || a.r.x - b.r.x);
@@ -408,9 +420,9 @@ function vbPlace() {
   const W = layer.clientWidth, H = layer.clientHeight; if (!W || !H) return;
   const items = vbItems().filter(x => x.at !== 'bar' && !vb.nodes.get(x.id)?.hidden);
   if (!vb.drag) vb.lift = vbLift(items, W, H);
-  const rects = vb.rects = new Map();
+  const rects = vb.rects = new Map(), closed = vbClosed();
   for (const x of items) {
-    const r = vbRect(x, W, H), n = vb.nodes.get(x.id); if (x.at[1] === 'c' && vb.lift[x.at[0]]) r.y += x.at[0] === 'b' ? -vb.lift.b : vb.lift.t;
+    const r = vbRect(x, W, H), n = vb.nodes.get(x.id); if (x.at[1] === 'c' && vb.lift[x.at[0]]) r.y += x.at[0] === 'b' ? -vb.lift.b : vb.lift.t; r.x += closed.get(x.id) || 0;
     r.x = clamp(r.x, 0, Math.max(0, W - r.w)); r.y = clamp(r.y, 0, Math.max(0, H - r.h)); rects.set(x.id, r);
     n.style.left = r.x + 'px'; n.style.top = r.y + 'px'; n.style.width = r.w + 'px'; n.style.height = r.h + 'px'; n.classList.toggle('tall', r.h >= 38);
   }
