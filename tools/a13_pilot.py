@@ -34,8 +34,9 @@ def stick_byte(v):
     v = max(-1.0, min(1.0, v))
     return max(0, min(255, round(0x80 + v * (0x7F if v > 0 else 0x80))))
 
-def control_packet(roll=0.0, pitch=0.0, throttle=0.0, yaw=0.0, flags=0, mode=0x02):
-    body = bytes([stick_byte(roll), stick_byte(pitch), stick_byte(throttle), stick_byte(yaw), flags, mode]) + bytes(10)
+def control_packet(roll=0.0, pitch=0.0, throttle=0.0, yaw=0.0, flags=0, mode=0x02, spare=bytes(10)):
+    """spare: the ten bytes the app always leaves at zero."""
+    body = bytes([stick_byte(roll), stick_byte(pitch), stick_byte(throttle), stick_byte(yaw), flags, mode]) + spare
     chk = 0
     for b in body: chk ^= b
     return bytes([0x03, 0x66, 0x14]) + body + bytes([chk, 0x99])

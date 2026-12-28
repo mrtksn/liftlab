@@ -102,3 +102,18 @@ apps use to choose the long packet. In the apps, byte 2 `4d` or `58` announces a
 `tools/a13_pilot.py` shows the video and sends these packets from the keyboard or a gamepad
 (`.venv/bin/python tools/a13_pilot.py`, on the drone's Wi-Fi). `tools/test_a13_pilot.py` checks its
 packets byte for byte against the captured ones.
+
+## Listening on the board's RX and TX pads
+
+`tools/a13_listen.py` sends marked stick packets over Wi-Fi and reads both pads with the signal workbench's ESP32-WROOM,
+to find out whether the board passes the packets on, at what speed, and whether the ten spare bytes get through
+(room for our own data). Not yet run on the real board.
+
+| Camera board | ESP32-WROOM |
+|--------------|-------------|
+| GND          | GND         |
+| RX pad       | 10 kΩ → D34 |
+| TX pad       | 10 kΩ → D35 |
+
+Props off, the board on its own battery, both pads measured at 3.3 V or less first. No other wire between them.
+D34 and D35 are inputs only. `--wired` listens without Wi-Fi, `--replay` reads a saved run again.
