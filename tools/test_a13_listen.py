@@ -87,6 +87,16 @@ class DecodeTests(unittest.TestCase):
         rows = listen.watch(bench, 0.05, seen.append)
         self.assertEqual(rows[0][1:], [-53, -66]); self.assertIn("█│", seen[0])
 
+    def test_split_joins_broken_packets_and_names_them(self):
+        m, st = bytes.fromhex("770ecbffbeffffcbffbeff00ff99"), listen.pilot.control_packet(roll=0.5)[1:]
+        self.assertEqual(listen.split(m[5:] + m + st + b"\x01\x02" + m + st[:7]),
+                         [("edge", m[5:]), ("motion", m), ("sticks", st), ("other", b"\x01\x02"), ("motion", m), ("edge", st[:7])])
+        bench = type("Bench", (), dict(command=lambda *a, **k: None, capture=lambda self: capture([[], wave([m, st], 115200, every=40000)])))()
+        seen = []
+        rows = listen.record(bench, 0.05, lambda s, **k: seen.append(s))
+        self.assertEqual(len(seen), 1); self.assertIn("sticks  " + st.hex(), seen[0])
+        self.assertEqual(listen.packets(rows[0][1], 1), [("motion", m), ("sticks", st)])
+
     def test_quiet_lines(self):
         for level in (0, 1):
             r = listen.read_line([capture([[], []], (level, level))], 0)

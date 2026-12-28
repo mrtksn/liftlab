@@ -4,6 +4,7 @@
     .venv/bin/python tools/a13_listen.py              the whole run, about a minute; results go to captures/
     .venv/bin/python tools/a13_listen.py --wired      only the wires, no Wi-Fi: levels and what's on the lines
     .venv/bin/python tools/a13_listen.py --motion     live: the board's motion numbers while you move it (Ctrl-C ends)
+    .venv/bin/python tools/a13_listen.py --record 90  the wires while the phone's app flies it: every packet that isn't motion
     .venv/bin/python tools/a13_listen.py --replay captures/a13-serial-….json      read a saved run again
 
 Props off. The ESP32-WROOM with the signal workbench's firmware listens on GPIO34 and GPIO35, which are inputs only:
@@ -238,6 +239,43 @@ def watch(bench, seconds=None, say=print):
     except KeyboardInterrupt: pass
     return rows
 
+def split(data):
+    """A window's bytes as packets, pauses ignored (video makes the board pause inside a packet): (what, bytes) in order.
+    motion, sticks (66 14 … 99, the app's packet), other, or edge: a piece cut off by the window."""
+    out, i, loose = [], 0, 0
+    def rest(end):
+        if end > loose: out.append(('edge' if loose == 0 and end - loose < 20 or end == len(data) and data[loose] in b'\x77\x66' and end - loose < 20
+                                    else 'other', data[loose:end]))
+    while i < len(data):
+        n = data[i + 1] if i + 1 < len(data) else 0
+        p = data[i:i + n]
+        if data[i] in b'\x77\x66' and 4 <= n == len(p) and p[-1] == 0x99:
+            chk = 0
+            for v in p[2:-2]: chk ^= v
+            if chk == p[-2]:
+                rest(i); out.append(({0x770e: 'motion', 0x6614: 'sticks'}.get(p[0] << 8 | n, 'other'), p)); i += n; loose = i; continue
+        i += 1
+    rest(len(data))
+    return out
+
+def packets(cap, ch):
+    """What split finds on one line of a capture, at 115200 baud."""
+    return split(bytes(v for _, v in decode(runs(cap, ch), 115200)[0]))
+
+def record(bench, seconds, say=print):
+    """Both lines for a while, sending nothing. Says every packet but motion when it changes. Returns [s, capture] rows."""
+    bench.command('configure', channels=[dict(pin=p, direction='in') for _, p in LINES])
+    rows, last, t0 = [], {}, time.time()
+    try:
+        while time.time() - t0 < seconds:
+            t = round(time.time() - t0, 2); cap = bench.capture(); rows.append([t, cap])
+            for ch, (name, _) in enumerate(LINES):
+                for what, p in packets(cap, ch):
+                    if what in ('motion', 'edge') or last.get((name, p[:2])) == p: continue
+                    last[name, p[:2]] = p; say(f'{t:6.2f} s  {name}  {what}  {p.hex()}', flush=True)
+    except KeyboardInterrupt: pass
+    return rows
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--port', help="the ESP32's USB port (default: the first one found)")
@@ -245,6 +283,7 @@ def main():
     ap.add_argument('--wired', action='store_true', help='only listen, send nothing over Wi-Fi')
     ap.add_argument('--motion', action='store_true', help="show the board's motion numbers live")
     ap.add_argument('--seconds', type=float, help='how long --motion runs (default: until Ctrl-C)')
+    ap.add_argument('--record', type=float, metavar='SECONDS', help='record both lines while the phone sends')
     ap.add_argument('--replay', help='read a saved run again')
     a = ap.parse_args()
     if a.replay: print('\n'.join(report(json.loads(Path(a.replay).read_text()))[0])); return
@@ -254,6 +293,11 @@ def main():
         finally: bench.port.close()
         out = ROOT / 'captures' / time.strftime('a13-motion-%Y-%m-%d-%H%M%S.json')
         out.write_text(json.dumps(rows)); print(f'Saved: {out.relative_to(ROOT)}'); return
+    if a.record:
+        try: rows = record(bench, a.record)
+        finally: bench.port.close()
+        out = ROOT / 'captures' / time.strftime('a13-record-%Y-%m-%d-%H%M%S.json')
+        out.write_text(json.dumps(rows)); print(f'Saved: {out.relative_to(ROOT)}, {len(rows)} windows'); return
     sender = None if a.wired else Sender(a.host)
     try:
         if sender:

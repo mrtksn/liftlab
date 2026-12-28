@@ -133,4 +133,7 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
 - X and Y change with every packet and come twice, always equal. Probably how the picture of the down camera moves;
   not yet checked by moving the board.
 - Byte 6 is `ff`, now and then `f7`. Unknown.
-- Not yet known: what is added once the app sends stick packets.
+- **The app's sticks are not here.** With the iPhone app connected, its sticks on and the left stick held up, 68 s of
+  recording had nothing on TX but motion packets (887, bytes 2–5 and 7–10 always the same, byte 11 always `00`) and
+  nothing on RX. The commands must leave on another wire, perhaps the four-wire cable to the flight board, or wait for it to answer.
+- With video running, the board pauses inside packets. `--record 90` joins them again and shows only what isn't motion.
