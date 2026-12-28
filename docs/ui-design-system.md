@@ -121,7 +121,7 @@ Assistant replies render GitHub-flavored Markdown with pinned local Marked/DOMPu
 
 The Edit viewport shows saved-design characteristics through `js/design-stats.js`, cached until geometry, environment, battery or output-limit settings change. It reuses mass-property math with saved components/rest angles and does not read live battery/health/cargo state. Only the text in the three existing flight readout spans changes: the badge, legend, font, position, transparent background and pointer behavior use the existing HUD unchanged. [Physics definitions](simulation-physics.md#design-readouts) explain the estimates.
 
-Run `node tools/test_chat_design.cjs` for Markdown safety, design equations, mode/visibility transitions and responsive light/dark checks. Set `LIVE_URL` to verify a deployment or `TEST_SCREENSHOTS` to a path prefix for previews. Use `--hardware-gpu` for hardware-rendered screenshots. This is separate from the full flight/radio regression in `tools/test_flight_browser.cjs`.
+`python3 tools/test.py` after a change to the look: `browser_look` (`tools/test_look.cjs [FOLDER for pictures]`) opens every view and tab, wide, narrow and on a phone, and fails at an error, words cut off, a stretched row of buttons or a page that scrolls sideways.
 
 ## Selected-drone UI
 
@@ -147,7 +147,6 @@ One without a propeller drives, or stands and moves its joints (`robotFlies()`, 
 - The 3D view: no target marker over a robot on the ground, without Follow it looks at where the robot started, and it comes near a
   small one that is added (`camMeet`).
 
-`tools/test_rover.cjs` reads every tab with the rover open and fails at a word of flying.
 
 ## The Drone gallery
 
@@ -161,7 +160,6 @@ One without a propeller drives, or stands and moves its joints (`robotFlies()`, 
 - The cards and the renderer are the Object library's (`.object-card`, `ObjectStage`); a card is read when it first comes into sight.
 - The window may stay open while drones are added, selected and removed (`fleetCanSelect` lets it). What there is to say (`designNote`) shows in it, and without a window under the top bar for a moment, in every view.
 
-`node tools/test_drone_gallery.cjs` checks it, and the top bar at every width.
 
 ## Pins and cards over the 3D view
 
@@ -201,11 +199,11 @@ The bench only changes the view: a flight carries on under it (apps and programs
 
 The Wiring row's settings also hold the command module's inputs and, folded, the board diagrams and the full connection list. The dedicated Formula editor searches titles first, then current code drafts and documentation, without changing the active formula while typing; Enter opens the first result. It shows one selected formula, with code and Apply first, concise compilation/size readouts and folded reference/activity/update help and independent drafts per drone. Unrelated undo/redo retains unapplied drafts; undoing the formula itself restores its applied source. Dialogs lock drone ownership and use native Escape/Close/focus behavior, with history buttons in the sticky header shared by design and install/export dialogs. Installer history resolves its current board after undo/redo and is disabled while preparing a board operation, connected or writing.
 
-Run `node tools/test_computer_cards.cjs` for the electronics list and the bench (focus, wires, clicks in the view, board bodies), the Architecture (jobs moved, taken away, a setup saved), board/device/radio ownership, wiring and driver edits, deletion confirmation/history, actual export bytes, formula edits/drafts and desktop/phone themes. `LIVE_URL` checks the same workflows on deployment; `TEST_SCREENSHOTS` saves layout previews. Physical flashing remains covered separately by hardware testing.
+Physical flashing remains covered separately by hardware testing.
 
 
 ## Ground sidebar
 
 Received telemetry instruments (map, flight/horizon, battery trend and motors/tasks) form the first section. The command alert stays visible with its explanation folded. A keyboard-focusable Radio link card shows the link kinds and live uplink/telemetry quality bars; a native dialog holds configuration, measured values and channel readouts. Other drones retains its stable peer list/Ping and Talk/fleet-program buttons; Settings opens fleet phrase/channel and reference details. Link log and telemetry messages come last. Keep widget aging and stable log nodes intact.
 
-Ground dialog instances survive radio resets, retain focus across body refreshes and lock selected-drone ownership. Radio/peer settings are saved map configuration outside design undo, so their headers provide Close only. `node tools/test_ground_cards.cjs` checks native controls, real telemetry and peers, fleet engagement, log controls/staleness, reset/selection/reload and desktop/phone themes; `LIVE_URL` targets deployment and `TEST_SCREENSHOTS` saves previews.
+Ground dialog instances survive radio resets, retain focus across body refreshes and lock selected-drone ownership. Radio/peer settings are saved map configuration outside design undo, so their headers provide Close only.

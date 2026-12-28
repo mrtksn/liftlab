@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Isolated production-loop benchmark. --baseline serves tracked files from HEAD.
-// Requires Playwright and Chrome; override paths as in test_flight_browser.cjs.
+// Requires Playwright and Chrome; the paths as in browser.cjs.
 'use strict';
 const fs=require('fs'),path=require('path'),{spawnSync}=require('child_process');
 const {root,serve,launch}=require('./browser.cjs'),baseline=process.argv.includes('--baseline');

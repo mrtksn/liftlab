@@ -17,7 +17,9 @@ function serve(read) {
     fs.readFile(file, (err, data) => err ? res.writeHead(404).end() : send(data));
   });
 }
-const launch = (o = {}) => require(PLAYWRIGHT).chromium.launch({ executablePath: CHROME, headless: true, ...o });
+// On a Mac the 3D view is drawn by the graphics chip, whatever a test asks for: many times faster than in software.
+const GPU = process.platform === 'darwin' ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : null;
+const launch = ({ args = [], ...o } = {}) => require(PLAYWRIGHT).chromium.launch({ executablePath: CHROME, headless: true, args: GPU ? [...args.filter(a => !/swiftshader|angle|gpu/.test(a)), ...GPU] : args, ...o });
 // In the page (page.addInitScript(flying)): the simulated drones flown as fast as this computer goes.
 function flying() {
   window.testFly = async (seconds, until = () => false) => {   // steps every drone; true when until() came true

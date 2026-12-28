@@ -414,8 +414,8 @@ When the program stops, each motor does what its `stops` says. If the board itse
 motor with a controller of its own goes on with what it was told last**, unless it has a timeout of its own and that is set.
 
 **Shipped:** ESC and brushless motor, brushed motor on a MOSFET; servo, continuous servo, gear motor (eight driver chips by
-name, or another), Feetech STS3215, Dynamixel X, Damiao, RobStride. tools/test_motor_laws.js, test_motor_drivers.js and
-test_robot_motors.cjs run them in the simulator, tools/test_mot_core.c their drivers in the firmware's own code. None has been
+name, or another), Feetech STS3215, Dynamixel X, Damiao, RobStride. tools/test_motor_laws.js and
+test_motor_drivers.js run them in the simulator, tools/test_mot_core.c their drivers in the firmware's own code. None has been
 tried on a real joint motor yet.
 
 ## Power

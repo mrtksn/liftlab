@@ -128,7 +128,7 @@ a slope the flight program knows how far it leans and levels itself as it lifts 
 keeps it on the drone, through restarts. **Cancel** goes back to the level from before, and so does a restart of the drone
 before Save: the ESP32 has the new one in its flash by then, so it is LiftLab that puts the old one back once it is
 connected. It needs a program that knows its front already (step 1 done once), and a level less than 45° from the one it
-had. (`js/level-set.js`; `tools/test_level_set.cjs`)
+had. (`js/level-set.js`)
 
 **Tuning → Calibration** has four steps, in order. The front is the side lifted in step 1, for all of them.
 

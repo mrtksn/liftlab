@@ -9,6 +9,7 @@ if (out) {
   const p = fs.promises.readFile; fs.promises.readFile = function (f, ...a) { note(f); return p.call(this, f, ...a); };
   const dir = fs.readdirSync; fs.readdirSync = function (d, ...a) { const r = dir.call(this, d, ...a); for (const e of r) if (typeof e === 'string') note(path.join(String(d), e)); return r; };
   const load = Module._resolveFilename; Module._resolveFilename = function (...a) { const r = load.apply(this, a); if (path.isAbsolute(r)) seen.add(r); return r; };
+  global.TEST_READS_LESS = as => { const all = [...seen]; seen.clear(); for (const f of all) { const g = as(f); if (g) seen.add(g); } };   // (headless.js: what doesn't count)
   if (process.argv[1]) seen.add(path.resolve(process.argv[1]));
   process.on('exit', () => { try { append(out, [...seen].join('\n') + '\n'); } catch (e) { /* (its folder is gone: nothing to remember) */ } });
 }

@@ -42,4 +42,4 @@ Lightning is a soft flicker, at most one in six seconds, and none when the syste
 
 `js/daylight-model.js` has the arithmetic (the sun, the sky at a height, the weather, `dayLook`), without a page. `js/daylight.js` draws it: `dayMaterials` before the view's materials are made, `daySwitch` and `dayFrame` each frame. The controls are `vsDay` in `js/view-settings.js`. One shadow map (2048², 1024² on a phone) follows what you look at. On an M1 at 1600 × 1000 @2x it adds 2 to 5 ms to drawing a frame.
 
-`node tools/test_daylight.js` checks the arithmetic, `node tools/test_daylight.cjs` the page.
+`node tools/test_daylight.js` checks the arithmetic.

@@ -240,7 +240,7 @@ function daySwitch() {
   if (on !== day.live || (on && (dayToneOf(day.to) !== day.tone || day.theme !== dayTheme()))) onTheme();
 }
 // The view exactly as it is without daylight, for as long as fn draws: what a simulated sensor is given. The drone finds its
-// place by these pictures, so a colour left in one would change its flight (tools/test_daylight.cjs flies both).
+// place by these pictures, so a colour left in one would change its flight.
 const DAY_TOKENS = ['ink', 'ink-2', 'muted', 'thrust', 'lift', 'drag', 'grav', 'torque', 'wind', 'cable', 'goal', 'cargo', 'sensor', 'swing', 'mass', 'frame', 'wing', 'ax-x', 'ax-y', 'ax-z', 'good', 'warn', 'bad', 'bldg', 'bldg-edge'];
 function dayPlain(fn) {
   if (!day.live) return fn();

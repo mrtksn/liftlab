@@ -20,4 +20,3 @@ The importer reuses the map's readers and voxel algorithm: intersected surface c
 
 Model source files live in browser IndexedDB; the current design, undo snapshots and reusable templates keep the shape and settings. Saving a design, exporting a design JSON and sharing a design code embed its original model files, buffers and textures. Undo snapshots omit source bytes. A fresh browser can restore the embedded files. Large designs may exceed the browser/account library limit; use an exported file when saving reports failure. Missing originals still have their solid-box drawing and collision geometry. Imports accept at most 128 MB of source files and 1024 named points per part.
 
-Regression coverage: `tools/test_part_models.cjs`, plus the sidebar, world-view, multi-drone and payload-collision suites. These verify simulator behavior; they do not measure the real object's material properties or physical flight performance.

@@ -1,6 +1,6 @@
 // Latches are models in code in their definitions (defaults/types/latches/, run by js/cargo.js). Here: the hook goes as the law it had
 // written in; the electromagnet holds, lets go and takes as much as its figures say; one of your own, the models a type comes in,
-// what a design carries, and code that fails. (What falls and what is picked up: test_payload_collisions.cjs, test_part_models.cjs.)
+// what a design carries, and code that fails.
 //   node tools/test_latches.js
 'use strict';
 require('./lib.js');

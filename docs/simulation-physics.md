@@ -173,7 +173,7 @@ The animation loop estimates an **11 ms physics CPU budget per frame** and caps 
 
 ## Validation
 
-`node tools/test_flight_physics.js` checks reference equations, fixed-hardware prop changes, curves, density, mass scaling, thermal independence, electrical power/charge balance, stiff-step convergence, tip-loss accounting, friction and polar forces. `node tools/test_flight_browser.cjs` checks UI/profile persistence, undo/redo, saved-file validation, browser ceilings/supervisor preservation, GPS/barometer behavior, overlap sampling and generic/brushed/table/collective flight. Existing formula/WASM and hardware integration regressions also pass. These are consistency/integration checks, not independent hardware validation.
+`node tools/test_flight_physics.js` checks reference equations, fixed-hardware prop changes, curves, density, mass scaling, thermal independence, electrical power/charge balance, stiff-step convergence, tip-loss accounting, friction and polar forces. Existing formula/WASM and hardware integration regressions also pass. These are consistency/integration checks, not independent hardware validation.
 
 `node tools/test_wheels.js` checks grip and wheels against what can be worked out: a robot that stands and one that slides on
 slopes, wheels that hold, spin and brake at their grip, rolling without slipping, a turn on the spot, casters that swing round,
@@ -182,11 +182,11 @@ what moves under it, and wheels that come off. No real robot has been measured a
 
 `node tools/test_rover.js` drives the shipped rover: a square, slopes, home, thirteen other robots like it (each kind of joint motor,
 no encoder, no IMU, four wheels, mecanum, a ball), and what goes wrong. `node tools/test_rover_page.js rover|quadx|ground` checks the
-page's side of the link, `node tools/test_rover.cjs` the page itself, `tools/test_flight_fw.js` the same program in the ESP32's firmware.
+page's side of the link, `tools/test_flight_fw.js` the same program in the ESP32's firmware.
 
 `node tools/test_structure.js` checks the vibration (the table above), that nothing of it is left when it is off, and that the other
-layouts fly with it on; `node tools/test_materials.js` the materials, the masses that follow from them and what a design carries;
-`node tools/test_materials.cjs` both in the page, up to a notch that takes the hump out. `node tools/benchmark_extras.cjs [layouts]
+layouts fly with it on; `node tools/test_materials.js` the materials, the masses that follow from them and what a design carries.
+`node tools/benchmark_extras.cjs [layouts]
 [rounds] [map]` measures what each kind of extra physics takes.
 
 `node tools/benchmark_flight.cjs --hardware-gpu` measures production physics batches and full frames. `--baseline` serves tracked files from HEAD. `PLAYWRIGHT_PATH`, `CHROME_PATH` and `BENCH_OUTPUT` customize the local harness. External Three.js must be reachable. Larger/contact-heavy designs, open code/learning panels, sustained learning/calibration, slower devices and hardware measurements need separate coverage.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Production-loop fleet benchmark: --payloads compares contact handling off/on in 1/2/4 loaded quads.
-// Requires Playwright and Chrome; override paths as in test_flight_browser.cjs.
+// Requires Playwright and Chrome; the paths as in browser.cjs.
 'use strict';
 const fs=require('fs');
 const {serve,launch}=require('./browser.cjs'),worldAudio=process.argv.includes('--world-audio'),payloads=process.argv.includes('--payloads');

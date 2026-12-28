@@ -4,12 +4,16 @@
   python3 tools/test.py             the tests whose files changed since they last passed
   python3 tools/test.py --all       every one (what CI runs)
   python3 tools/test.py flight rt   those with these words in their name, changed or not
+  python3 tools/test.py browser_    the page in Chrome: a minute at most for all of it (PAGE_S)
   python3 tools/test.py --list      their names, and which would run
+
+A change to how the page looks takes seconds: browser_look and page_loads, and the words and tokens. The robots fly again when
+the physics or a program changes, not when a button moves (PAGE in tools/headless.js); CI flies them all.
 
 A test that passed is remembered with the files it read and what was in them (.test-cache.json, not in git): while
 those are the same it isn't run again. The files are found out, not listed by hand: the compiler says which a C test is
 made of, and a Node test's reads are watched (tools/test_reads.cjs). A Python or shell test names its own (reads=).
-The browser tests (tools/*.cjs) need Chrome and run by hand.
+The browser tests need Chrome and Playwright (tools/browser.cjs): without them, and on CI, they are left out.
 """
 import argparse, concurrent.futures as cf, glob, hashlib, json, os, re, shlex, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -19,10 +23,10 @@ CACHE = ROOT / '.test-cache.json'
 UB, ASAN = '-fsanitize=undefined', '-fsanitize=address,undefined'
 FC = '-Irunner -Irunner/fc'
 NOUNUSED = '-Wno-unused-parameter'
-TESTS = []   # { name, sh, reads, after, alone, cost }
+TESTS = []   # { name, sh, reads, after, cost, page }
 
-def add(name, sh, reads=(), after=(), cost=1):
-    TESTS.append(dict(name=name, sh=sh, reads=list(reads), after=list(after), cost=cost))
+def add(name, sh, reads=(), after=(), cost=1, page=False):
+    TESTS.append(dict(name=name, sh=sh, reads=list(reads), after=list(after), cost=cost, page=page))
 
 def c(name, src, flags='', args='', after=(), cost=1, opt=''):
     """A C test: built (-Wall -Wextra -Werror), then run. $T: the folder of this run."""
@@ -38,8 +42,10 @@ add('driver_presets_sync', 'python3 tools/sync_driver_presets.py --check', ['too
 add('build_pi', 'sh runner/pi/build.sh', cost=3)
 if (ROOT / '.venv/bin/python').exists():   # (Room Survey's own environment, survey/README.md: CI and a fresh checkout have none)
     for f in sorted((ROOT / 'survey').glob('test_*.py')):
-        add('survey_' + f.stem[5:], f'cd survey && ../.venv/bin/python -m unittest {f.stem}', ['survey/*.py', 'survey/presets/*.json', 'survey/*.js', 'survey/*.html', 'survey/ui.css'] + (['runner/nav/*.c', 'runner/nav/*.h'] if f.stem == 'test_live_map' else []), cost=22 if f.stem == 'test_survey' else 12 if f.stem == 'test_live_map' else 2)
+        add('survey_' + f.stem[5:], f'cd survey && ../.venv/bin/python -m unittest {f.stem}', ['survey/*.py', 'survey/presets/*.json'] + (['survey/*.js', 'survey/*.html', 'survey/ui.css'] if f.stem == 'test_companion' else []) + (['runner/nav/*.c', 'runner/nav/*.h'] if f.stem == 'test_live_map' else []), cost=22 if f.stem == 'test_survey' else 12 if f.stem == 'test_live_map' else 2)
 
+node('test_page_loads', cost=9)
+add('survey_replay_path', 'node tools/test_survey_replay_path.cjs')
 for n in ('room_route mesh_contact hardware_wiring motor_wiring sensor_cal flow_cal compass_cal drone_attitude board_pinouts power_packs agent_hardware '
           'jobs own_jobs driver_presets flight_physics mixer fc_bench position_hold position_hold_pi gyro_spectrum starter_program ui_words drone_upload drone_arm drone_press drone_compare types sensor_models sensor_laws motor_laws power_laws power_monitors converters latches design_tokens daylight').split():
     node('test_' + n)
@@ -102,8 +108,8 @@ add('link_watch', '${CC:-cc} -Wall -Wextra -Werror ' + FC + ' runner/pi/test_lin
     after=['build_pi'], cost=3)   # (a deaf port opened again)
 # the person's own jobs: the core over a made-up link, and all of it from the page to a stand-in ESP32
 add('build_jobs', 'sh runner/jobs/build.sh', cost=2)
-add('jobs_run', 'node tools/test_jobs_run.js', ['tools/test_jobs_run.js', 'runner/jobs/*.[ch]', 'runner/rn*.[ch]', 'js/*.js'], cost=4)
-add('jobs_drone', 'node tools/test_jobs_drone.js', ['tools/test_jobs_drone.js', 'tools/jobs_rig.py', 'runner/jobs/*', 'runner/pi/*.[ch]', 'runner/fc/*.[ch]', 'runner/rn*.[ch]', 'runner/ground/*.py', 'js/*.js'], after=['build_pi', 'build_jobs'], cost=14)
+add('jobs_run', 'node tools/test_jobs_run.js', ['tools/test_jobs_run.js', 'runner/jobs/*.[ch]', 'runner/rn*.[ch]'], cost=4)
+add('jobs_drone', 'node tools/test_jobs_drone.js', ['tools/test_jobs_drone.js', 'tools/jobs_rig.py', 'runner/jobs/*', 'runner/pi/*.[ch]', 'runner/fc/*.[ch]', 'runner/rn*.[ch]', 'runner/ground/*.py'], after=['build_pi', 'build_jobs'], cost=14)
 node('test_code_drivers', '$T')   # (drivers in code: leaves what they did on the bus for the C replay)
 c('drv_core', 'tools/test_drv_core.c runner/fc/drv_core.c runner/rn.c', f'{ASAN} {FC}', '$T/drv_replay.txt', after=['code_drivers'])
 node('test_motor_drivers', '$T/mot_replay.txt')   # (motors on a bus: leaves their traffic for the C replay)
@@ -122,6 +128,17 @@ c('flight_log_pi', 'runner/pi/test_flight_log.c', f'{NOUNUSED} {ASAN} {FC}')
 add('wifi_bridge', 'python3 tools/test_wifi_bridge.py', ['tools/test_wifi_bridge.py', 'runner/ground/*.py', 'defaults/site.json'], cost=2)
 add('pi_suite', 'python3 tools/test_pi_suite.py', ['tools/test_pi_suite.py', 'runner/pi/suite/**', 'runner/pi/*.py', 'runner/ground/*.py', 'tools/*.sh'], cost=2)
 
+# The page in Chrome: PAGE_S for all of them together, no more (the runner stops them there, and that is a failure). A new one has to
+# fit in, or another goes. They run first and alone: beside the others pages load too late.
+PAGES, PAGE_S = 3, 60
+if not os.environ.get('CI'):
+    for n, reads in (('look', ['index.html', 'fc-ide.html', 'css/**', 'js/*.js']),
+                     ('view_buttons', ['js/view-buttons.js', 'js/view-settings.js', 'js/pilot.js', 'defaults/view-buttons.json']),
+                     ('drone_takeover', ['js/drone-link.js', 'js/software.js', 'js/fc-lab-host.js']),
+                     ('lab_send_saves', ['js/drone-link.js', 'js/drone-upload.js', 'js/fc-ide.js', 'js/fc-lab-host.js']),
+                     ('control_keep', ['js/program-tuning.js', 'js/designs.js'])):
+        add('browser_' + n, f'exec node tools/test_{n}.cjs', reads + [f'tools/test_{n}.cjs', 'tools/browser.cjs'], cost=9, page=True)
+
 # ── which files a test read ──
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
 def c_reads(sh):
@@ -136,10 +153,11 @@ def c_reads(sh):
         seen.add(f)
         for inc in INCLUDE.findall(f.read_text(errors='replace')): todo += [d / inc for d in [f.parent, *dirs] if (d / inc).is_file()]
     return seen
+def scripts(f): return '\n'.join(re.findall(r'<script[^>]*src="([^"?]*)', (ROOT / f).read_text())).encode()   # (a page's list of them, without their stamps)
 def digest(files):
     h = {}
     for f in files:
-        try: h[f] = hashlib.sha1((ROOT / f).read_bytes()).hexdigest()[:16]
+        try: h[f] = hashlib.sha1(scripts(f[:-8]) if f.endswith('#scripts') else (ROOT / f).read_bytes()).hexdigest()[:16]
         except (FileNotFoundError, IsADirectoryError): h[f] = None
     return h
 def inside(paths):
@@ -183,7 +201,7 @@ def main():
         if not more: break
         run |= more
     if not run: print(f'all {len(TESTS)} passed already, on these files'); return
-    t0 = time.time(); fails = []; done = {n: threading.Event() for n in run}; bad = set(); lock = threading.Lock()
+    t0 = time.time(); page_end = t0 + PAGE_S; fails = []; done = {n: threading.Event() for n in run}; bad = set(); lock = threading.Lock()
     with tempfile.TemporaryDirectory(prefix='liftlab-tests-') as T:
         def one(t):
             n = t['name']; dep = [d for d in t['after'] if d in bad]
@@ -191,10 +209,10 @@ def main():
             reads = Path(T) / f'{n}.reads'; before = globbed(t) | inside(c_reads(t['sh'])); sums = digest(before)
             env = {**os.environ, 'T': T, 'TEST_READS': str(reads), 'NODE_OPTIONS': f'--require {shlex.quote(str(ROOT / "tools/test_reads.cjs"))}', 'PYTHONDONTWRITEBYTECODE': '1'}
             s = time.time()
-            try: p = subprocess.run(['bash', '-c', t['sh']], cwd=ROOT, env=env, capture_output=True, text=True, errors='replace', timeout=600); code, said = p.returncode, p.stdout + p.stderr
-            except subprocess.TimeoutExpired: code, said = 1, 'took more than 10 minutes'
+            try: p = subprocess.run(['bash', '-c', t['sh']], cwd=ROOT, env=env, capture_output=True, text=True, errors='replace', timeout=max(1, page_end - s) if t['page'] else 600); code, said = p.returncode, p.stdout + p.stderr
+            except subprocess.TimeoutExpired: code, said = 1, f'the browser tests took more than their {PAGE_S} s together: make them quicker, or drop one' if t['page'] else 'took more than 10 minutes'
             took = time.time() - s
-            seen = inside(reads.read_text().splitlines()) if reads.exists() else set()
+            seen = inside(reads.read_text().splitlines()) if reads.exists() and not t['page'] else set()   # (a page reads everything: what a browser test is about is in its list)
             files = {**digest(f for f in seen if not is_built(ROOT / f)), **sums}
             with lock:
                 if code == 0: cache[n] = {'sh': t['sh'], 'files': files}
@@ -205,6 +223,7 @@ def main():
             while left or going:
                 for t in list(left):
                     if len(going) >= a.j: break
+                    if not t['page'] and any(x['page'] for x in [*left, *going.values()]) or t['page'] and len(going) >= PAGES: continue
                     if all(done[d].is_set() for d in t['after']): left.remove(t); going[pool.submit(one, t)] = t
                 for f in cf.wait(going, return_when=cf.FIRST_COMPLETED).done:
                     going.pop(f); n, code, took, said = f.result()

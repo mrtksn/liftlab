@@ -31,7 +31,6 @@ This first editor has two keyframes, rigid hinge/straight-slide motion and the t
 
 Contact and obstruction remain sampled, not continuous collision detection or a motor/force-limited hinge simulation. Extreme speeds, very thin features and complex interlocking meshes can miss contact between samples. Motion vectors/hinge points are bounded to ±100 m, angle to ±360°, travel time to 0.1–120 s and waits/delay to 0–120 s. Portable validation rejects invalid/nonfinite definitions before applying a map.
 
-`tools/test_world_animation.cjs` covers actual hinge picking, timeline previews, shared mesh/box transforms and normals, rays/radio/height queries, moving-surface velocity and force response, loops and fleet timing, global button recording/replay, multi-drone proximity and close delay, obstruction/reversal/ground, independent duplicates, map validation, reload and phone framing. Existing map, object-library, camera and payload suites cover compatibility.
 
 ## Animation sounds
 
@@ -45,4 +44,3 @@ Map sounds share the speaker button/**M** mute setting and the existing camera-b
 
 Original audio bytes are retained in browser object storage and included in saved and exported maps, including disabled cues retaining a selected file. Duplicated map copies own independent cue settings. Files are decoded and validated before assignment or portable map import: maximum **16 MB and 120 seconds per file**, within the map's existing 128 MB limit. WAV, MP3 and Ogg are useful choices; support for other codecs depends on the browser. Missing files must be replaced before saving/exporting. Source sounds are kept when copies are removed so saved maps and other cues can still reuse them.
 
-`tools/test_world_animation_audio.cjs` exercises real Web Audio synthesis and measured PCM output, uploaded WAV decoding, start/stop/endpoint/block events, moving-loop rates, pause/mute/reset and delayed-decoder cancellation, independent copies, failed/quota-limited uploads, sustained file volume, byte-exact portable files, saved-map audio restoration, cold-browser import, reload, migration of the existing object library and desktop/phone UI.

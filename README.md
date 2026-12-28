@@ -492,4 +492,4 @@ After changing JavaScript, CSS or `defaults/`, run `python3 tools/stamp_ui_asset
 
 ## Checks
 
-`python3 tools/test.py` runs the tests a change can have touched (`--all`: every one, as CI does). The browser tests (`tools/*.cjs`) need Chrome and run by hand.
+`python3 tools/test.py` runs the tests a change can have touched (`--all`: every one, as CI does). The browser tests (`browser_`) need Chrome and get a minute together, no more: a new one has to fit in, or another goes.

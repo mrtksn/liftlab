@@ -43,4 +43,3 @@ Missing original files leave saved collision geometry usable; source editing or 
 
 ## Regression coverage
 
-`tools/test_object_library.cjs` covers the import into the library, the settings for the drone and the map, independent copies, battery/drag/mounts, actual mesh indicators, rotated mesh contacts, sloped normals, empty bounding-box corners, open-surface crossing, triangle rays, cancel, portable mesh validation and deletion/reload retention. Existing imported-part and map suites cover real formats/textures, numerical mass/inertia, attachment trees, flight, exports, cold browsers and responsive previews.

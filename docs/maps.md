@@ -39,4 +39,4 @@ When an original model is already missing, saving/exporting keeps its collision 
 
 ## Regression checks
 
-`node tools/test_world_objects.cjs` covers the editor plus map save/update/copy, renaming, leaving unsaved changes, reset, delete, switching, reload, asset retention, fresh-browser portable imports, glTF buffers/textures, collision shapes, malformed-file rejection, browser quota failures and phone layout. `node tools/test_world_view.cjs` checks the view with no drone selected, the Map editor tab, controls, defaults, reload and responsive themes. Refresh static asset fingerprints with `python3 tools/stamp_ui_assets.py` after source/CSS edits.
+Refresh static asset fingerprints with `python3 tools/stamp_ui_assets.py` after source/CSS edits.
