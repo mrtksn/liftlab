@@ -24,6 +24,7 @@
   --palette-field-light: #ffffff; --palette-field-dark: rgb(255 255 255 / .24);                 /* being typed in */
   /* Glass: over the 3D view (its tint, the light on its edges, its shadow), and what opens over a panel */
   --palette-glass-light: rgb(255 255 255 / .72); --palette-glass-dark: rgb(14 18 26 / .68);     /* small controls */
+  --palette-clear-light: rgb(255 255 255 / .38); --palette-clear-dark: rgb(14 18 26 / .4);      /* controls with a fill of their own: mostly the scene */
   --palette-pane-light: rgb(255 255 255 / .86); --palette-pane-dark: rgb(14 18 26 / .86);       /* a panel of text */
   --palette-rim-light: rgb(255 255 255 / .95); --palette-rim-dark: rgb(255 255 255 / .42);
   --palette-rim-low-light: rgb(255 255 255 / .6); --palette-rim-low-dark: rgb(255 255 255 / .14);
@@ -190,6 +191,7 @@
   --field: var(--palette-field-light);
   --glass: var(--palette-glass-light);
   --pane: var(--palette-pane-light);
+  --clear: var(--palette-clear-light);
   --rim: var(--palette-rim-light);
   --rim-low: var(--palette-rim-low-light);
   --cast: var(--palette-cast-light);
@@ -301,6 +303,7 @@
     --field: var(--palette-field-dark);
     --glass: var(--palette-glass-dark);
     --pane: var(--palette-pane-dark);
+    --clear: var(--palette-clear-dark);
     --rim: var(--palette-rim-dark);
     --rim-low: var(--palette-rim-low-dark);
     --cast: var(--palette-cast-dark);
@@ -409,6 +412,7 @@
   --field: var(--palette-field-dark);
   --glass: var(--palette-glass-dark);
   --pane: var(--palette-pane-dark);
+  --clear: var(--palette-clear-dark);
   --rim: var(--palette-rim-dark);
   --rim-low: var(--palette-rim-low-dark);
   --cast: var(--palette-cast-dark);
@@ -500,6 +504,6 @@
   color-scheme: dark;
 }
 /* When glass can't be drawn, or the reader asked for less of it, it turns solid */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root:root { --glass: var(--panel); --pane: var(--panel); } }
-:root:root.scene-slow { --glass: var(--panel); --pane: var(--panel); --blur: none; --blur-pane: none; }   /* (view3d.js SLOW) */
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { :root:root:root { --glass: var(--panel); --pane: var(--panel); --blur: none; --blur-pane: none; } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root:root { --glass: var(--panel); --pane: var(--panel); --clear: var(--panel); } }
+:root:root.scene-slow { --glass: var(--panel); --pane: var(--panel); --clear: var(--panel); --blur: none; --blur-pane: none; }   /* (view3d.js SLOW) */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { :root:root:root { --glass: var(--panel); --pane: var(--panel); --clear: var(--panel); --blur: none; --blur-pane: none; } }

@@ -192,14 +192,11 @@ body.fclab-open .set-panel{display:none}   /* (there again as it was, back in th
 .set-keys kbd,.set-key{font-family:var(--f-mono);font-size:var(--text-xs);color:var(--ink);background:var(--fill);border:0;border-radius:var(--radius-control);padding:var(--space-3) var(--space-8);min-width:26px;box-sizing:border-box;text-align:center}
 .set-key:hover{background:var(--hover)}
 .set-key.is-on{background:var(--accent);color:var(--accent-ink)}
-.view-box{position:relative;pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:var(--space-2);padding:var(--space-6);border-radius:var(--radius-dialog)}
+.view-box{pointer-events:auto;display:flex;align-items:center;gap:var(--space-4);padding:var(--space-6) var(--space-10) var(--space-6) var(--space-6);border-radius:var(--radius-dialog);background:var(--clear)}
 #triad{width:76px;height:76px;display:block;touch-action:none}
-.view-btns:popover-open{position:fixed;inset:auto;margin:0;display:flex}
-#viewsBtn svg{width:14px;height:14px}
-#viewsBtn{background:none}
-#viewsBtn:is(:hover,[aria-expanded=true]){background:var(--hover)}
-.view-btns{min-width:200px;padding:var(--space-12);border-radius:var(--radius-panel);flex-direction:column;gap:var(--space-6);align-items:stretch}
-.view-named{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-6)}
+.view-btns{display:flex;flex-direction:column;gap:var(--space-5)}
+.view-named{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-4)}
+.hud-tr .view-named .btn{min-height:24px;padding:0 var(--space-10);font-size:var(--text-xs)}
 .hud-tr .btn{min-height:34px;padding:var(--space-3) var(--space-12);font-size:var(--text-sm)}
 .legend{display:flex;flex-wrap:wrap;gap:var(--space-3) var(--space-12);margin-top:var(--space-4);max-width:340px}
 #hudCmd:empty{display:none}

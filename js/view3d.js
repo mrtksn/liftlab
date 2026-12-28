@@ -836,13 +836,6 @@ function syncViewUi() {
 document.getElementById('projPersp')?.addEventListener('click', () => setProjection('persp'));
 document.getElementById('projOrtho')?.addEventListener('click', () => setProjection('ortho'));
 document.querySelectorAll('.view-named [data-view]').forEach(b => b.addEventListener('click', () => snapView(b.dataset.view)));
-{ // the views by name, under their button
-  const btn = document.getElementById('viewsBtn'), menu = document.getElementById('viewsMenu');
-  menu?.addEventListener('toggle', e => {
-    const on = e.newState === 'open'; btn.setAttribute('aria-expanded', String(on)); if (!on) return;
-    const r = btn.getBoundingClientRect(); menu.style.top = r.bottom + 8 + 'px'; menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth)) + 'px';
-  });
-}
 const V_CYCLE = ['top', 'front', 'right', 'iso']; let vCycle = -1;
 function viewNext() { vCycle = (vCycle + 1) % V_CYCLE.length; snapView(V_CYCLE[vCycle]); }
 window.addEventListener('keydown', e => {

@@ -10,7 +10,7 @@ The look is sameline.world's, which grew out of LiftLab's and appwared.com's: th
 2. **On is a solid fill.** Black, or white in the dark: the open tab, the chosen one of a few, a switch that's on. Never an outline: the only outline is the keyboard's focus.
 3. **Space makes the groups.** Little inside a group, much between two. A hairline only between sections and the rows of a list.
 4. **Pills and nested corners.** A control's ends are round (`--radius-pill`); a box inside a box has the outer corner less the padding between them (`--radius-panel`, `-dialog`, `-card`, `-control`).
-5. **Glass only on the scene.** The bar, the panels and what floats on the view are glass. In a panel controls are plain fills, and what opens over one (`.ui-pop`, `.ui-dialog`) is a solid sheet. Never glass on glass. Small glass has full-contrast text only.
+5. **Glass only on the scene.** The bar, the panels and what floats on the view are glass. In a panel controls are plain fills, and what opens over one (`.ui-pop`, `.ui-dialog`) is a solid sheet. Never glass on glass. Small glass has full-contrast text only. A box whose controls have fills of their own (the view's axes) may be clearer (`--clear`).
 6. **Quiet until needed.** A pin, a row's ×, Save, Undo and Redo show when there is a use for them, in room of their own: nothing moves. Labels are one to three words; a longer explanation goes behind the heading's *i* or in a title.
 7. **Numbers are in the page's type** with even widths (`tabular-nums`). The typewriter's is for code.
 
