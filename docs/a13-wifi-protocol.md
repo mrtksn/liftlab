@@ -4,6 +4,20 @@ Decoded on 2026-10-21 from the stock iPhone app talking to the A13's
 `KL15-D-V6` camera board. Capture: `captures/a13_app_1.pcapng` (iPhone mirrored
 with `rvictl`, ~2 min, the bench rig had no motors connected).
 
+## The chip (found 2026-12-28)
+
+The KL-908 is a Taixin **TXW81x**: the chip SDK lists `PACK_KL908` (0x07), a QFN48 variant of the TXW816 with
+its own 1.8 V regulator. C-SKY CK803 core, Rhino RTOS. The firmware is built on Taixin's FPV SDK
+([a public copy, 2.5.x](https://github.com/divadiow/txw81xcam)): its RTSP server (`sdk/app/spook`) has the same port
+7070, path `/webcam` and session description, line for line, as our capture, and the same session IDs, which only
+count upwards (`E6E7E8…`).
+
+- **Way in:** a two-wire debug port (3.3 V): clock PA10, data PA9 on two other TXW81x boards. Reads the flash through
+  the chip, on a running board, so no clip and no desoldering. Not yet found on ours; only `RX`/`TX` are labelled.
+- **Reader:** an [ESP32-C3 programmer](https://github.com/DIGIALLL/txw81x-jtag2-esp32c3), or a Blue Pill as CK-Link.
+  Tried by others on 1 MB flash; ours is 512 KB. Some firmware needs its watchdog turned off first (`--wdt-off`).
+- **Log:** serial, 115200 baud on some boards and 921600 on others.
+
 ## Network
 
 | What            | Value                                           |
@@ -31,12 +45,31 @@ idx  0  1  2  3    4     5     6    7     8   9..18  19   20
   - THROT: down < `80` < up (seen `00` bottom, `f8` top); the app's throttle stick
     self-centres, so `80` means "hold altitude", not "motors off"
   - YAW: left < `80` < right (seen `0c` left, `f1` right)
-- FLAGS: `01` = take off, `02` = land. The app holds the flag for ~1 s, then
+- FLAGS: `01` = take off, `02` = land (**in doubt, see below**). The app holds the flag for ~1 s, then
   returns to `00`. Emergency stop was not captured (likely another bit, e.g. `04`).
-- Byte 8 is always `02` (speed or mode setting, unconfirmed).
+- Byte 8 is a second set of flags, always `02` here: hold height.
 - CHK = XOR of bytes 3–18.
 
 Neutral packet: `03 66 14 80 80 80 80 00 02 00 00 00 00 00 00 00 00 00 00 02 99`
+
+### The same packet in other apps
+
+This is the long ("GL") packet of the RC UFO / KY UFO apps, taken apart in
+[turbodrone's notes](https://github.com/marshallrichards/turbodrone/blob/main/docs/research/cooingdv.md).
+Its flags, none of them tried on our board:
+
+| Byte | Bit  | Meaning there |
+|------|------|---------------|
+| 7    | `01` | take off **and** land (one button) |
+| 7    | `02` | **emergency stop** |
+| 7    | `04` | gyro calibration |
+| 7    | `08` | flip |
+| 7    | `10` | light |
+| 8    | `01` | headless |
+| 8    | `02` | hold height |
+
+We read `02` as land, on a rig without motors. If the notes hold for the A13, it cuts the motors instead, and
+`tools/a13_pilot.py` sends it for land (L, space) and on quitting. Settle this with the props off before any flight.
 
 ## Other phone → 7099 packets (2 bytes)
 
@@ -52,12 +85,13 @@ After a camera switch, the app re-opens the RTSP stream (new RTP ports).
 ## Board → phone (7099)
 
 A constant 11-byte status packet, `65 02 31 46 31 46 00 00 00 00 00`, about
-once per control packet. Its meaning is unknown; it never changed during the capture.
+once per control packet; it never changed during the capture. The first byte, `65` (101), is the model number the
+apps use to choose the long packet. In the apps, byte 2 `4d` or `58` announces a photo or video taken. The rest is unknown.
 
 ## Not yet known
 
 - What the flight controller does when control packets stop (failsafe).
-- Emergency stop, flip, headless and calibration flags. A second capture
+- Whether the other apps' emergency stop, flip, headless and calibration flags work here. A second capture
   (`captures/a13_app_2.pcapng`) of the app's other buttons showed no new bytes:
   only sticks, take-off/land and `08 01`. These features may be missing from this
   app, or handled inside the app without telling the board.
