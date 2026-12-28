@@ -122,7 +122,10 @@ does send. The script first measures the pad and sends only if it rests at 3.1 V
 is still on it). With
 `--shared` the flight board may stay connected: it holds the pad at 2.8 V, but the ESP32 can pull it down (checked with pulses of 1 to
 9 µs), and lets go between packets. It says six short packets, each with its own marker, and lists what comes out over Wi-Fi. Sent 28 times each on 2026-12-28 without Wi-Fi: nothing new
-appeared on TX. With Wi-Fi: not run yet.
+appeared on TX. With Wi-Fi (same day, 28 times each, about 30 answers in each phase): **nothing came through**, the status packet stayed
+`65 02 31 46 31 46 00…`. Watched was only the control socket. The public SDK has no code that passes serial bytes to the phone, so
+whether the firmware listens to RX at all can only be read from the firmware. Untried way round it: the ESP32 joins the board's Wi-Fi
+itself, if the board lets two clients talk to each other.
 
 D34 and D35 are inputs only. `--wired` listens without Wi-Fi, `--motion` shows the numbers below live, `--replay` reads a
 saved run again.
@@ -140,6 +143,9 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
 - `77` … `99` frame it, `0e` (= 14) is its length; X and Y are signed 16 bit, low byte first; CHK = XOR of bytes 2–11.
 - X and Y change with every packet and come twice, always equal. Probably how the picture of the down camera moves;
   not yet checked by moving the board.
+- **They react to moving the board:** ±78 / ±73 (X / Y) with the board moved by hand, ±25 / ±20 at rest (standard deviation of 0.1 s means). While
+  moved, X and Y mostly went up and down together (correlation 0.7), so the axes may sit diagonally. Direction and scale are not proven:
+  the numbers changed sign several times a second, and no slide of known length has been made.
 - Byte 6 is `ff`, now and then `f7`, rarely `f0`, `e9`, `e2`: steps of about 7 down from 255. Perhaps how sure the measurement is.
 - **RX pad with the flight board on it:** still no data, not even at power-up. It only listens, as far as we have seen.
 - **The app's packets come out of TX as they are, without the leading `03`** (`66 14 … 99`, 20 bytes, same speed), between
