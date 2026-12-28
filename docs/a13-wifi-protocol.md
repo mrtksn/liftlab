@@ -119,7 +119,10 @@ to find out whether the board passes the packets on, at what speed, and whether 
 Props off, the board on its own battery, both pads measured at 3.3 V or less first. No other wire between them.
 For the way back (`--back`), the flight board's send wire comes off the RX pad and the RX pad goes through 10 kΩ to **D25**, which
 does send. The script first measures the pad and sends only if it rests at 3.1 V as it does alone (2.8 V means that another board
-is still on it). It says six short packets, each with its own marker, and lists what comes out over Wi-Fi. Not run on the board yet.
+is still on it). With
+`--shared` the flight board may stay connected: it holds the pad at 2.8 V, but the ESP32 can pull it down (checked with pulses of 1 to
+9 µs), and lets go between packets. It says six short packets, each with its own marker, and lists what comes out over Wi-Fi. Sent 28 times each on 2026-12-28 without Wi-Fi: nothing new
+appeared on TX. With Wi-Fi: not run yet.
 
 D34 and D35 are inputs only. `--wired` listens without Wi-Fi, `--motion` shows the numbers below live, `--replay` reads a
 saved run again.

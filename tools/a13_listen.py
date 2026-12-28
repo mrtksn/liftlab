@@ -6,11 +6,13 @@
     .venv/bin/python tools/a13_listen.py --motion     live: the board's motion numbers while you move it (Ctrl-C ends)
     .venv/bin/python tools/a13_listen.py --record 90  the wires while the phone's app flies it: every packet that isn't motion
     .venv/bin/python tools/a13_listen.py --back       the way back: the ESP32 sends into the RX pad, the Mac watches the Wi-Fi
+    .venv/bin/python tools/a13_listen.py --back --shared      the same with the flight board still on that pad
     .venv/bin/python tools/a13_listen.py --replay captures/a13-serial-….json      read a saved run again
 
 Props off. The ESP32-WROOM with the signal workbench's firmware listens on GPIO34 and GPIO35, which are inputs only:
 it can't drive the camera board. Wiring: GND to GND, RX pad to D34, TX pad to D35, each pad through 10 kΩ.
-For --back only, the RX pad goes to D25 instead (through 10 kΩ), which does send, and no other board may be on that pad.
+For --back only, the RX pad goes to D25 instead (through 10 kΩ), which does send. With --shared the flight board may stay on that
+pad: the ESP32 then holds the line only for the millisecond it speaks.
 Never sends take-off, land or a moved throttle. It leans the sticks a little and marks the packet's spare bytes, then looks for those
 bytes on the wires. The packets are in docs/a13-wifi-protocol.md.
 """
@@ -211,6 +213,11 @@ class Workbench:
         if data is None: self.command('signal', ch=0, mode='continuous', signal=dict(kind='digital', value=1))
         else: self.command('signal', ch=0, mode='continuous', repeatMs=40, signal=dict(kind='uart', baud=115200, data=data.hex()))
 
+    def say_once(self, data):
+        """data once on BACK_PIN, then lets go of the line, for a line that another board holds up too."""
+        self.command('signal', ch=0, mode='once', signal=dict(kind='uart', baud=115200, data=data.hex())); time.sleep(0.003)
+        self.command('idle', ch=0)
+
     def ping(self):
         """The workbench stops its outputs when this hasn't come for 0.9 s."""
         self.port.write(b'{"cmd":"ping"}\n')
@@ -261,20 +268,24 @@ def back_ready(bench):
     if lo >= 2.5: return lo, hi, 'another board still seems to be on the RX pad (alone it rests at 3.1 V)'
     return lo, hi, f'D{BACK_PIN} does not see the resting RX pad: is the wire on it, and the camera board on?'
 
-def back(bench, sender, seconds=2.5, say=print):
+def back(bench, sender, seconds=2.5, say=print, shared=False):
     """Says each of BACK into the RX pad for a while, with centred sticks going up. Returns, for each, the answers over Wi-Fi and the
-    captures (channel 0: what the ESP32 sent, 1: the TX pad)."""
-    bench.command('configure', channels=[dict(pin=BACK_PIN, direction='out', idle=dict(kind='digital', value=1)), dict(pin=35, direction='in')])
-    bench.command('enable'); sender.packet = pilot.control_packet(); out = []
+    captures (channel 0: what the ESP32 sent, 1: the TX pad). shared: another board is on the RX pad too, so speak and let go; those
+    captures can't show what was sent. Without a sender only the wires are watched."""
+    bench.command('configure', channels=[dict(pin=BACK_PIN, direction='out', idle=dict(kind='highz') if shared else dict(kind='digital', value=1)), dict(pin=35, direction='in')])
+    bench.command('enable'); out = []
+    if sender: sender.packet = pilot.control_packet()
     try:
         for name, data in BACK:
-            bench.ping(); bench.send_back(data); time.sleep(min(0.3, seconds / 4))      # late answers to the one before
-            bench.ping(); sender.seen = collections.Counter(); caps, t0 = [], time.time()
+            bench.ping(); shared or bench.send_back(data); time.sleep(min(0.3, seconds / 4))      # late answers to the one before
+            bench.ping(); caps, t0, times = [], time.time(), 0
+            if sender: sender.seen = collections.Counter()
             while time.time() - t0 < seconds:
                 bench.ping()
+                for _ in range(4 if shared and data else 0): bench.say_once(data); times += 1
                 try: caps.append(bench.capture(True))
                 except (RuntimeError, TimeoutError): pass                                  # one bad window
-            out.append(dict(name=name, sent=data and data.hex(), wifi=dict(sender.seen), captures=caps)); say(f'{name} …', flush=True)
+            out.append(dict(name=name, sent=data and data.hex(), said=times, wifi=dict(sender.seen) if sender else {}, captures=caps)); say(f'{name} …', flush=True)
     finally: bench.command('stop'); bench.command('configure', channels=[dict(pin=BACK_PIN, direction='in')])      # lets go of the pad
     return out
 
@@ -283,11 +294,14 @@ def back_report(rows):
     usual = set(rows[0]['wifi']) if rows else set(); text, through = [], []
     everything = ' '.join(k for r in rows for k in r['wifi'])
     for n, r in enumerate(rows):
-        said = sum(p.hex() == r['sent'] or bool(r['sent']) and r['sent'] in p.hex() for c in r['captures'] for _, p in packets(c, 0))
+        said = r.get('said') or sum(p.hex() == r['sent'] or bool(r['sent']) and r['sent'] in p.hex() for c in r['captures'] for _, p in packets(c, 0))
         sticks = sum(w == 'sticks' for c in r['captures'] for w, _ in packets(c, 1)); new = [k for k in r['wifi'] if k not in usual]
-        text.append(f"{r['name']:20} sent {r['sent'] or '-'} ({said} seen leaving)   Wi-Fi {sum(r['wifi'].values())} answers, {len(new)} new kinds   sticks on TX {sticks}")
+        text.append(f"{r['name']:20} sent {r['sent'] or '-'} ({said} times)   Wi-Fi {sum(r['wifi'].values())} answers, {len(new)} new kinds   sticks on TX {sticks}")
         text += [f'      new: {k[:120]}' for k in new[:6]]
+        odd = collections.Counter(p.hex() for c in r['captures'] for w, p in packets(c, 1) if w == 'other')
+        text += [f'      on TX: {n} × {k[:120]}' for k, n in odd.most_common(3)]
         if r['sent'] and mark(n)[:4].hex() in everything: through.append(r['name'])
+    if not any(r['wifi'] for r in rows): return text + ['No answers over Wi-Fi at all: this run says nothing about the way back.'], []
     text.append(f"The way back works: {', '.join(through)}" if through else 'Nothing the ESP32 said came out over Wi-Fi.')
     return text, through
 
@@ -360,9 +374,9 @@ def main():
     ap.add_argument('--record', type=float, metavar='SECONDS', help='record both lines while the phone sends')
     ap.add_argument('--back', action='store_true', help='the ESP32 sends into the RX pad (wire on D25), the Mac watches the Wi-Fi')
     ap.add_argument('--anyway', action='store_true', help="with --back: send even if the pad's level looks wrong")
+    ap.add_argument('--shared', action='store_true', help='with --back: the flight board is still on the RX pad')
     ap.add_argument('--replay', help='read a saved run again')
     a = ap.parse_args()
-    if a.back and a.wired: ap.error('--back needs the Wi-Fi')
     if a.replay:
         run = json.loads(Path(a.replay).read_text())
         print('\n'.join((back_report(run['rows']) if run.get('kind') == 'a13-back' else report(run))[0])); return
@@ -384,13 +398,13 @@ def main():
     try:
         if a.back:
             lo, hi, why = back_ready(bench); print(f'RX pad on D{BACK_PIN}: {lo:.1f} to {hi:.1f} V')
-            if why and not a.anyway: sys.exit(f'Not sending: {why}.')
+            if why and not a.anyway and not (a.shared and lo >= 2.5): sys.exit(f'Not sending: {why}.')
         if sender:
             time.sleep(1.5)
             sender.packet = pilot.control_packet(); time.sleep(1); sender.packet = None
             if not sender.replies: sys.exit(f"The camera board doesn't answer at {a.host}. Join the drone's Wi-Fi, or use --wired.")
         if a.back:
-            rows = back(bench, sender); out = ROOT / 'captures' / time.strftime('a13-back-%Y-%m-%d-%H%M%S.json')
+            rows = back(bench, sender, shared=a.shared); out = ROOT / 'captures' / time.strftime('a13-back-%Y-%m-%d-%H%M%S.json')
             out.write_text(json.dumps(dict(kind='a13-back', volts=[lo, hi], rows=rows)))
             print('\n' + '\n'.join(back_report(rows)[0]) + f'\n\nSaved: {out.relative_to(ROOT)}'); return
         run = listen(bench, sender)

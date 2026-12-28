@@ -171,11 +171,22 @@ class BackTests(unittest.TestCase):
         finally: sender.stop(); board.stop()
         text, through = listen.back_report(json.loads(json.dumps(rows)))
         self.assertEqual(through, ["66 with its length", "66, 11 long"], text)
-        self.assertNotIn("(0 seen leaving)", text[1])
+        self.assertNotIn("(0 times)", text[1])
         self.assertGreater(bench.pings, len(listen.BACK))
         self.assertEqual([c for c, _ in bench.asked[-2:]], ["stop", "configure"]); self.assertEqual(bench.asked[-1][1]["channels"][0]["direction"], "in")
         for d in board.got:
             if d[0] == 3: self.assertEqual((d[3:7], d[7]), (b"\x80" * 4, 0))
+
+    def test_on_a_shared_line_it_speaks_and_lets_go(self):
+        board = FakeBoard(); sender = listen.Sender("127.0.0.1", board.s.getsockname()[1]); bench = BackBench(board); bench.said = []
+        bench.say_once = lambda d: (bench.said.append(d), BackBench.send_back(bench, d)); bench.send_back = None      # nothing may hold the line
+        try:
+            while not sender.replies: sender.packet = listen.pilot.control_packet(); listen.time.sleep(0.01)
+            rows = listen.back(bench, sender, 0.15, say=lambda *_, **k: None, shared=True)
+        finally: sender.stop(); board.stop()
+        self.assertEqual(listen.back_report(rows)[1], ["66 with its length", "66, 11 long"])
+        self.assertEqual(bench.asked[0][1]["channels"][0]["idle"], dict(kind="highz"))
+        self.assertEqual(set(bench.said), {d for _, d in listen.BACK if d})
 
     def test_will_not_push_against_another_board(self):
         for volts, ok in ((3100, True), (2850, False), (200, False)):
