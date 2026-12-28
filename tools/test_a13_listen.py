@@ -109,6 +109,16 @@ class DecodeTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual([("skipped" in s, "gone" in s) for s in said if "skipped" in s or "gone" in s], [(True, False)] * 2 + [(False, True)])
 
+    def test_a_capture_with_lost_lines_is_an_error_the_recorder_skips(self):
+        def reply(*lines):
+            port = type("Port", (), dict(write=lambda self, d: None))(); left = [("@SB " + json.dumps(dict(l, id=1)) + "\n").encode() for l in lines]
+            port.readline = lambda: left.pop(0) if left else b""
+            return listen.Workbench(port)
+        head, edges, end = dict(type="capture", count=1, initial=3), dict(type="edges", edges=[[1, 2]]), dict(type="captureEnd")
+        self.assertEqual(reply(head, edges, end).command("capture")["edges"], [[1, 2]])
+        for lost in ((edges, end), (end,), (head, end)):
+            with self.assertRaises(RuntimeError): reply(*lost).command("capture")
+
     def test_quiet_lines(self):
         for level in (0, 1):
             r = listen.read_line([capture([[], []], (level, level))], 0)

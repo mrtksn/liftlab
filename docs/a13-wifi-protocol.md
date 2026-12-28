@@ -134,9 +134,11 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
 - X and Y change with every packet and come twice, always equal. Probably how the picture of the down camera moves;
   not yet checked by moving the board.
 - Byte 6 is `ff`, now and then `f7`. Unknown.
-- **The app's sticks are not here.** With the iPhone app connected, its sticks on and the left stick held up, 68 s of
+- **RX pad with the flight board on it:** still no data, not even at power-up. It only listens, as far as we have seen.
+- **The app's packets come out of TX as they are, without the leading `03`** (`66 14 … 99`, 20 bytes, same speed), between
+  the motion packets. Seen 2026-12-28 with the flight board connected: neutral, take-off (`01` in FLAGS for 0.9 s), throttle, yaw.
+- **Without the flight board they did not come.** With the iPhone app connected, its sticks on and the left stick held up, 68 s of
   recording had nothing on TX but motion packets (887, bytes 2–5 and 7–10 always the same, byte 11 always `00`) and
   nothing on RX. Another 88 s with take-off and sticks: the same.
-- **The flight board was not connected** in these runs. The four pads `+`, ground, `TX`, `RX` are its cable, the only one there is, so
-  the commands can't leave elsewhere: probably the board holds them back until the flight board answers on RX.
+  Why is not known: the flight board sends nothing the camera board could wait for. RX rests at 3.1 V without it and 2.8 V with it.
 - With video running, the board pauses inside packets. `--record 90` joins them again and shows only what isn't motion.

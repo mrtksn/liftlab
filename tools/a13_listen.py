@@ -166,6 +166,7 @@ class Workbench:
             except ValueError: continue
             if o.get('id') != self.id: continue
             k = o['type']
+            if got is None and k in ('edges', 'captureEnd', 'analogPoints', 'analogEnd'): raise RuntimeError('The start of a capture got lost on USB')
             if k == 'error': raise RuntimeError(o.get('message', o))
             if k == 'capture': got = dict(o, edges=[])
             elif k == 'edges': got['edges'] += o['edges']
@@ -262,10 +263,11 @@ def packets(cap, ch):
     """What split finds on one line of a capture, at 115200 baud."""
     return split(bytes(v for _, v in decode(runs(cap, ch), 115200)[0]))
 
-def record(bench, seconds, say=print):
-    """Both lines for a while, sending nothing. Says every packet but motion when it changes. Returns [s, capture] rows."""
+def record(bench, seconds, say=print, rows=None):
+    """Both lines for a while, sending nothing. Says every packet but motion when it changes. Adds [s, capture] to rows and
+    returns it."""
     bench.command('configure', channels=[dict(pin=p, direction='in') for _, p in LINES])
-    rows, last, t0 = [], {}, time.time()
+    rows, last, t0 = [] if rows is None else rows, {}, time.time()
     try:
         while time.time() - t0 < seconds:
             t = round(time.time() - t0, 2)
@@ -298,10 +300,13 @@ def main():
         out = ROOT / 'captures' / time.strftime('a13-motion-%Y-%m-%d-%H%M%S.json')
         out.write_text(json.dumps(rows)); print(f'Saved: {out.relative_to(ROOT)}'); return
     if a.record:
-        try: rows = record(bench, a.record)
-        finally: bench.port.close()
-        out = ROOT / 'captures' / time.strftime('a13-record-%Y-%m-%d-%H%M%S.json')
-        out.write_text(json.dumps(rows)); print(f'Saved: {out.relative_to(ROOT)}, {len(rows)} windows'); return
+        rows = []
+        try: record(bench, a.record, rows=rows)
+        finally:                                      # whatever went wrong, what was heard is kept
+            out = ROOT / 'captures' / time.strftime('a13-record-%Y-%m-%d-%H%M%S.json')
+            out.write_text(json.dumps(rows)); print(f'Saved: {out.relative_to(ROOT)}, {len(rows)} windows')
+            bench.port.close()
+        return
     sender = None if a.wired else Sender(a.host)
     try:
         if sender:
