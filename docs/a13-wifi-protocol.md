@@ -141,6 +141,10 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
   recording had nothing on TX but motion packets (887, bytes 2–5 and 7–10 always the same, byte 11 always `00`) and
   nothing on RX. Another 88 s with take-off and sticks: the same.
   Why is not known: the flight board sends nothing the camera board could wait for. RX rests at 3.1 V without it and 2.8 V with it.
+- **Our own data gets through** (2026-12-28, `a13_listen.py` from the Mac): the ten spare bytes of a stick packet, set to
+  `a1b2c3d4e5162738495a`, came out of TX unchanged in every packet, with the right checksum. The board copies the packet and
+  doesn't mind what is in it. At the app's 18 packets a second that is 180 bytes a second up to the drone. Not tried: a faster
+  rate, longer packets, and the way back (does what arrives on RX go out over Wi-Fi?).
 - **A receiver must cope with this:** a whole motion packet sometimes sits in the middle of a stick packet. Take out the
   valid `77 0e … 99` packets first, then join the rest.
 - **The app's other buttons send nothing to the flight board** (1607 stick packets in 5 minutes, spare bytes always zero, FLAGS only
