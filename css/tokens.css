@@ -165,6 +165,7 @@
   --radius-control: 10px;        /* a row, a small box */
   --radius-card: 16px;           /* a card, a list, a box of text */
   --radius-dialog: 26px; --radius-panel: 26px;
+  --radius-track: 20px;         /* round controls in rows: half a control and the 3px round it */
   --radius-round: 50%;           /* a dot, a ring, a dial: round by nature */
   --radius-tick: 2px;            /* a mark a few pixels wide */
   --radius-none: 0px;

@@ -1,8 +1,8 @@
 /* Simulator-specific layouts and states; use design tokens for visual values */
 .app{height:100%;display:flex;flex-direction:column;gap:var(--space-12);padding:var(--space-12)}
 /* header */
-/* the bar over every view: glass on the scene, solid where there is none behind it */
-.bar{position:relative;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8) 0;padding:var(--space-8) var(--space-10) var(--space-8) var(--space-20);border-radius:var(--radius-panel)}
+/* the bar over every view, from edge to edge: glass on the scene, solid where there is none behind it */
+.bar{position:relative;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8) 0;margin:calc(-1 * var(--space-12)) calc(-1 * var(--space-12)) 0;padding:var(--space-8) var(--space-12) var(--space-8) var(--space-20);background:var(--panel);border-bottom:1px solid var(--line)}
 .hrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-6)}
 .brand{display:flex;flex-direction:column;min-width:0;padding-right:var(--space-14);align-self:center}
 /* Stop motors, beside Console on every screen: lit while the motors may turn; Esc stops them in the FC lab */
@@ -33,7 +33,8 @@ body.fclab-open .hdr-stop kbd{display:inline}
    (dock.js): blur on the panel itself would keep a card dragged out of it (card-over.js) from leaving it. */
 .panel-glass{position:absolute;inset:0;grid-row:1 / 2;z-index:-1;border-radius:var(--radius-panel);display:none;pointer-events:none}
 html.scene-wide .panel-glass:not([hidden]){display:block}
-html.scene-wide :is(.panel-glass,#topBar){background:var(--pane);box-shadow:var(--shadow-glass);-webkit-backdrop-filter:var(--blur-pane);backdrop-filter:var(--blur-pane)}
+html.scene-wide .panel-glass{box-shadow:var(--shadow-glass)}
+html.scene-wide :is(.panel-glass,#topBar){background:var(--pane);-webkit-backdrop-filter:var(--blur-pane);backdrop-filter:var(--blur-pane)}
 /* (bottom to top: the canvas, the glass, what is in the panels and on the view. No panel is a layer of its own, or a card
    dragged out of one would be stuck in it) */
 html.scene-wide .work{isolation:isolate}
@@ -130,7 +131,7 @@ html.scene-wide .view:not(.view-float) .hud-tr{top:0;right:0}
 .set-head{display:flex;align-items:center;justify-content:space-between;padding:var(--space-14) var(--space-14) var(--space-8) var(--space-20);cursor:move;touch-action:none;user-select:none;-webkit-user-select:none}
 .is-sheet .set-head{cursor:default}
 .set-head b{font-weight:var(--weight-strong);font-size:var(--text-lg)}
-.set-tabs{padding-top:0}
+.set-tabs{margin-top:0}
 .set-body{overflow:auto;padding:var(--space-10) var(--space-18) var(--space-18);min-height:0}
 .set-pane{display:flex;flex-direction:column;gap:var(--space-16)}
 .set-pane .hint{margin:0}
@@ -1536,7 +1537,6 @@ body.fclab-open{overflow:hidden}
 .lab-chart-head .fv-note { font-size: var(--text-xs); color: var(--warn); }
 .fv-bar { display: flex; align-items: center; gap: var(--space-6); flex-wrap: wrap; margin-bottom: var(--space-8); }
 .fv-spacer { flex: 1; }
-.fv-tabs { border-bottom: 0; }
 .fv-charts { display: flex; flex-direction: column; gap: var(--space-8); }
 .fv-charts .lab-canvas { height: 150px; }
 #fvTestSec .lab-motor-btns { margin-bottom: var(--space-4); }
@@ -1629,7 +1629,7 @@ body.fclab-open #topBar{display:flex}
   body:not(.fclab-open) .world-editor #topBar::before{content:none}   /* (no second row) */
 }
 @media(max-width:760px){   /* (a phone: the map beside the console, the drone in a row of its own) */
-  #topBar.bar{gap:var(--space-10);padding-inline:0}
+  #topBar.bar{gap:var(--space-10);padding-inline:var(--space-12)}
   #topBar .brand{flex:1 0 100%}
   .shared-map{order:-8;flex:1 1 0}
   .shared-drone{width:100%}
@@ -1868,10 +1868,10 @@ body.fclab-open #topBar{display:flex}
 .tlib-about{display:block}
 
 /* The dock (dock.js): any number of panels beside the 3D view, tabs dragged between them, the view floating */
-.dock-head{align-items:flex-start;gap:var(--space-4)}
-.dock-tabs{flex:1;min-width:0;display:grid;grid-template-columns:repeat(var(--tab-cols,3),minmax(0,1fr));gap:var(--space-4)}
+.dock-head{align-items:flex-start;gap:var(--space-4);margin:0;padding:var(--space-10) var(--space-8) var(--space-8) var(--space-10);border-radius:var(--radius-none)}
+.dock-tabs{flex:1;min-width:0;display:grid;grid-template-columns:repeat(var(--tab-cols,3),minmax(0,1fr));gap:2px;padding:3px;border-radius:var(--radius-track);background:var(--fill)}
 .dock-tabs.bare .ui-tab__icon{display:none}   /* (a narrow panel) */
-.dock-tabs .ui-tab{gap:var(--space-6);padding-inline:var(--space-6);cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.dock-tabs .ui-tab{gap:var(--space-6);padding-inline:var(--space-5);cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 .dock-more{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:var(--control-h);padding:0;border:0;border-radius:var(--radius-pill);background:transparent;color:var(--ink);cursor:pointer}
 .dock-more svg{width:14px;height:14px;fill:currentColor}
 .dock-more:hover,.dock-more[aria-expanded="true"]{background:var(--hover)}

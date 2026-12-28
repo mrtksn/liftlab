@@ -108,7 +108,7 @@
 
 /* the dock */
 .ide-dock { background: var(--panel); border-radius: var(--radius-panel); padding: var(--space-6) var(--space-12) var(--space-12); }
-.ide-dock .lab-tabs { align-items: center; }
+.ide-dock-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4); }
 .ide-dock-tools { display: inline-flex; gap: var(--space-4); align-items: center; }
 .ide-dock-tools[hidden] { display: none; }
 .ide-dock-tools input[type="search"] { font-size: var(--text-sm); width: 140px; }

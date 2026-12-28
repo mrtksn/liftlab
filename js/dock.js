@@ -185,8 +185,8 @@ function makeDock({ work, view, spaces: defs, onShow, onChange }) {
   function tabCols(id) {
     const d = dom.get(id), P = ws.state.panels[id]; if (!d || !P || !d.list.clientWidth) return;
     const name = Math.max(...P.tabs.map(k => byKey.get(k).text.scrollWidth)), n = P.tabs.length;
-    const cols = ends => Math.ceil(n / Math.ceil(n / Math.max(1, Math.min(n, Math.floor((d.list.clientWidth + 4) / (name + ends + 4))))));
-    const bare = cols(12) > cols(34), c = cols(bare ? 12 : 34);   // (its ends; its icon too)
+    const cols = ends => Math.ceil(n / Math.ceil(n / Math.max(1, Math.min(n, Math.floor((d.list.clientWidth - 4) / (name + ends + 2))))));
+    const bare = cols(10) > cols(32), c = cols(bare ? 10 : 32);   // (its ends; its icon too)
     d.list.classList.toggle('bare', bare);
     if (d.list.style.getPropertyValue('--tab-cols') !== String(c)) d.list.style.setProperty('--tab-cols', String(c));
   }
