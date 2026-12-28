@@ -143,7 +143,7 @@ function fleetPayloadContact(ball,d,contact) {
   // A struck loose ball wakes up and discards its cached terrain/cargo contacts.
   if(ball.loose){ball.st.asleep=false;ball.st.still=0;ball.st.nearT=0;ball.st.box=null;}
   d.contacts=(d.contacts || 0)+1;
-  if(vn < -3)withDrone(d,()=>crash('Hit '+ball.part.name+' at '+(-vn).toFixed(1)+' m/s.'));
+  if(vn < -3)withDrone(d,()=>hardKnock(ball.part.name,-vn));
 }
 function fleetHasPayloads(d) { return d.state.pend.size || d.state.cargo.loose.some(st=>st.kind==='hang'); }
 function fleetPayloadCollisions(shape,invalidate) {
@@ -189,7 +189,7 @@ function fleetCollisions() {
     a.state.S.p=add(a.state.S.p,scl(normal,shift*ia/(ia+ib)));b.state.S.p=sub(b.state.S.p,scl(normal,shift*ib/(ia+ib)));
     for(const d of [a,b]){
       d.contacts=(d.contacts || 0)+1;
-      if(vn < -3)withDrone(d,()=>crash('Hit '+fleetName(d===a?b:a)+' at '+(-vn).toFixed(1)+' m/s.'));
+      if(vn < -3)withDrone(d,()=>hardKnock(fleetName(d===a?b:a),-vn));
     }
     geometry.delete(a);geometry.delete(b);
   }

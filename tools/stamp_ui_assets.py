@@ -14,6 +14,7 @@ read=lambda f:json.loads((defaults/f).read_text())
 packed={'layouts':{k:read(f'layouts/{k}.json') for k in read('index.json')['layouts']},'hardware':read('hardware.json'),'settings':read('settings.json'),'site':read('site.json'),'viewButtons':read('view-buttons.json'),'daylight':read('daylight.json'),'jobs':read('jobs.json'),
         'maps':[{**m,'v':hashlib.sha256((defaults/f"maps/{m['id']}.liftlab-map.json").read_bytes()).hexdigest()[:10]} for m in read('index.json').get('maps',[])],
         **{as_:{k:v for k,v in read('programs/'+read('index.json')[of]+'.json').items() if k!='bench'} for as_,of in (('program','design'),('driving','drive'))},
+        'layoutPrograms':{p:{k:v for k,v in read(f'programs/{p}.json').items() if k!='bench'} for p in sorted({read(f'layouts/{k}.json').get('program') for k in read('index.json')['layouts']}-{None})},
         'types':{k:{i:read(f'types/{k}/{i}.json') for i in ids} for k,ids in read('types/index.json').items()}}
 data=root/'js/defaults-data.js'
 data_new='// Made from defaults/ by tools/stamp_ui_assets.py: change it there.\nconst LL_DEFAULTS = '+json.dumps(packed,ensure_ascii=False,separators=(',',':'))+';\nif (typeof module !== \'undefined\') module.exports = LL_DEFAULTS;\n'

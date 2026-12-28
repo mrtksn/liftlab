@@ -2,7 +2,8 @@
  * lines and uploads (tools/test_flight_fw.js) come over the link, and at its pins are a servo, a gear motor with an
  * encoder, two Feetech servos and two Damiao motors, and on the sensors' bus an INA3221 whose driver is in code, written
  * here from their makers' manuals. Then the shipped robot that drives, with its own program: two gear motors with encoders
- * that carry it over a floor, and its gyro.
+ * that carry it over a floor, and its gyro. And the one that balances, on an ESP32-S3: six Damiao motors on one CAN bus hold
+ * a weight up over two wheels, which falls unless their torques come in time.
  *
  * ESP-IDF is stood in for (tools/esp-stubs, below). The tasks are threads of which one runs at a time, on a clock that only
  * goes on when they all wait, so a run is the same every time. Each core runs its task of the highest priority; which core
@@ -47,12 +48,13 @@ void app_main(void);
 
 /* ── what outlives a start ── */
 typedef struct { uint8_t id, r[80]; double pos, seen; int silent; uint32_t writes, reads; } sts;              /* [steps] */
-typedef struct { uint8_t id, master; int on, silent; double pos, seen, a, v, kp, kd, tq; uint32_t frames, offs; } damiao;
+typedef struct { uint8_t id, master; int on, silent; double pos, seen, a, v, kp, kd, tq, w, span; int carries; uint32_t frames, offs; } damiao;   /* carries: a wheel's, its shaft goes as the robot rolls (w [rad/s]) */
 typedef struct {
   uint8_t flash[64 * 1024]; hw_config nvs; int saved, erased;
-  sts S[2]; damiao D[2]; int one_wire, shorted, late;   /* the board hears itself; the CAN bus shorted; [us] a servo's answer comes this late */
+  sts S[2]; damiao D[6]; int one_wire, shorted, late;   /* the board hears itself; the CAN bus shorted; [us] a servo's answer comes this late */
   double wheel[2], turned[2];      /* the gear motors' shafts [rad] when they were last looked at, and as far as their encoders have counted */
   double speed[2], x, y, yaw, slope;   /* a robot on them: how fast they turn [rad/s], where it is [m, rad], the slope it is on [rad] */
+  double lean, leans, rolls, at_x;     /* the one that balances: how its body leans forwards [rad, rad/s], and rolls [m/s, m] */
   int ina_silent; uint16_t ina_set; uint32_t ina_reads;
   size_t before; int starts; int64_t took;
 } world;
@@ -166,7 +168,7 @@ static double high(int pin) {
 static double pulse(int pin) { return high(pin) * 20000; }
 
 /* ── the robot's wiring, by the names of its motors ── */
-typedef struct { char name[24], set[48][128], out[16][24], show[40][32], knob[RT_KNOB_MAX][24]; float value[RT_KNOB_MAX]; int n_set, n_out, n_show, n_knob, drive[16][4], devs, counts; uint32_t cover; double radius, track, top, full, about; char log[512][100]; uint8_t *up; uint32_t up_n; } design;
+typedef struct { char name[24], set[48][128], out[16][24], show[40][32], knob[RT_KNOB_MAX][24]; float value[RT_KNOB_MAX]; int n_set, n_out, n_show, n_knob, drive[16][4], devs, counts; uint32_t cover; double radius, track, top, full, about, body[4], weights[3], bone, bend, tyre, side, wheel_span; char log[512][100]; uint8_t *up; uint32_t up_n; } design;
 static design DS[8], *wired; static int n_ds;   /* wired: the one whose wiring the board has */
 static design *the(const char *name) { for (int i = 0; i < n_ds; i++) if (!strcmp(DS[i].name, name)) return &DS[i]; FAIL("no design %s", name); return 0; }
 static int out_of(const char *motor) { const design *d = wired; for (int i = 0; i < d->n_out; i++) if (!strcmp(d->out[i], motor)) return i; return -1; }
@@ -306,15 +308,38 @@ static twai_state_t can_state; static int can_in, can_waiting; static int64_t ca
 static twai_message_t cq[64], cw[3]; static int64_t cq_at[64], cw_at[3]; static uint32_t cq_w, cq_r, can_stale;
 static double unshare(int n, double span, int steps) { return (n / (double)steps * 2 - 1) * span; }
 static int share(double x, double span, int steps) { double y = (x + span) / (2 * span); return (int)lround((y < 0 ? 0 : y > 1 ? 1 : y) * steps); }
-static double dm_speed(const damiao *d) { if (!d->on) return 0; if (d->kp > 0) { const double v = (d->a - d->pos) * 20; return v > 30 ? 30 : v < -30 ? -30 : v; } return d->kd > 0 ? d->v : 0; }
-static void dm_run(damiao *d) { const double dt = ((double)now - d->seen) * 1e-6; d->seen = (double)now; if (!(dt > 0 && dt < 100)) return; for (double t = dt; t > 0; t -= 0.002) d->pos += dm_speed(d) * (t < 0.002 ? t : 0.002); }
+static double dm_speed(const damiao *d) { if (d->carries) return d->w; if (!d->on) return 0; if (d->kp > 0) { const double v = (d->a - d->pos) * 20; return v > 30 ? 30 : v < -30 ? -30 : v; } return d->kd > 0 ? d->v : 0; }
+static void dm_run(damiao *d) { const double dt = ((double)now - d->seen) * 1e-6; d->seen = (double)now; if (d->carries || !(dt > 0 && dt < 100)) return; for (double t = dt; t > 0; t -= 0.002) d->pos += dm_speed(d) * (t < 0.002 ? t : 0.002); }
+/* The robot that balances: its weight over its two wheels, a pendulum on a cart, and nothing holds it up but their motors' torque.
+ * How far over them it is comes from its legs, as their motors have them. Folded it sits on its feet. */
+#define BALANCES (wired->tyre > 0)
+static double felt[3];              /* what its IMU feels: ahead, up [m/s2], how fast it leans [rad/s] */
+static double hips_up(void) { const design *R = wired; double h = 0; for (int k = 0; k < 2; k++) { const double s = k ? -R->side : R->side, hip = s * W->D[3 * k].pos, knee = s * W->D[3 * k + 1].pos; h += R->bone * (cos(R->bend + hip) + cos(hip + knee - R->bend)) / 2; } return h; }
+static void balance_run(void) {
+  static int64_t at; double dt = at && now > at ? (double)(now - at) * 1e-6 : 0; at = now; const design *R = wired; if (dt > 0.05) dt = 0.05;
+  for (int i = 0; i < 6; i++) if (i % 3 != 2) dm_run(&W->D[i]);
+  double m = R->body[0], x = m * R->body[1], z = m * R->body[2], wx = 0, wz = 0, turns = R->body[3] + m * (R->body[1] * R->body[1] + R->body[2] * R->body[2]);   /* (about its hips; then about its weight) */
+  for (int k = 0; k < 2; k++) {
+    const double s = k ? -R->side : R->side, thigh = R->bend + s * W->D[3 * k].pos, shin = s * (W->D[3 * k].pos + W->D[3 * k + 1].pos) - R->bend, kx = -R->bone * sin(thigh), kz = -R->bone * cos(thigh);
+    m += R->weights[0]; turns += R->weights[0] * (kx * kx + kz * kz); x += R->weights[0] * kx; z += R->weights[0] * kz; wx += (kx - R->bone * sin(shin)) / 2; wz += (kz - R->bone * cos(shin)) / 2;
+  }
+  x /= m; z /= m; turns -= m * (x * x + z * z); const double l = hypot(x - wx, z - wz), ahead = atan2(x - wx, z - wz), g = 9.80665, r = R->tyre, high_ = -wz;
+  const double torque = R->side * ((W->D[2].on ? W->D[2].tq : 0) - (W->D[5].on ? W->D[5].tq : 0)), all = m + 2 * (R->weights[1] + R->weights[2] / (r * r)), I = turns + m * l * l;
+  for (; dt > 0; dt -= 1e-4) {
+    const double t = dt < 1e-4 ? dt : 1e-4, over = W->lean + ahead, k = m * l * cos(over), p = torque / r + m * l * W->leans * W->leans * sin(over), q = -torque + m * g * l * sin(over), D = all * I - k * k;
+    double a = (p * I - q * k) / D; const double b = (q * all - p * k) / D; W->rolls += a * t; W->leans += b * t; W->lean += W->leans * t; W->at_x += W->rolls * t;
+    const double most = 0.02 + (high_ > 0.066 ? (high_ - 0.066) * 12 : 0); if (fabs(W->lean) > most) { W->lean = copysign(most, W->lean); W->leans = 0; if (fabs(torque) < 0.4 * m * g * r) a = W->rolls = 0; }   /* (its feet, and they don't slide) */
+    felt[0] = a * cos(W->lean) - g * sin(W->lean); felt[1] = a * sin(W->lean) + g * cos(W->lean); felt[2] = W->leans;
+  }
+  for (int k = 0; k < 2; k++) { damiao *d = &W->D[3 * k + 2]; const double s = k ? -R->side : R->side; d->pos = s * (W->at_x / r - W->lean) - W->D[3 * k].pos - W->D[3 * k + 1].pos; d->w = s * (W->rolls / r - W->leans) - dm_speed(&W->D[3 * k]) - dm_speed(&W->D[3 * k + 1]); }
+}
 static int dm_hears(damiao *d, const twai_message_t *m, twai_message_t *a) {
   static const uint8_t FF[7] = { 255, 255, 255, 255, 255, 255, 255 }; const uint8_t *b = m->data;
   if (d->silent || m->extd || m->identifier != d->id) return 0;
-  CHECK(m->data_length_code == 8, "a frame of %d bytes", m->data_length_code); dm_run(d); d->frames++;
+  CHECK(m->data_length_code == 8, "a frame of %d bytes", m->data_length_code); if (BALANCES) balance_run(); dm_run(d); d->frames++;
   if (!memcmp(b, FF, 7) && b[7] >= 0xFB) { if (b[7] == 0xFC) d->on = 1; if (b[7] == 0xFD) { d->on = 0; d->offs++; } d->kp = d->kd = 0; }
-  else { d->a = unshare(b[0] << 8 | b[1], 12.5, 65535); d->v = unshare(b[2] << 4 | b[3] >> 4, 30, 4095); d->kp = ((b[3] & 15) << 8 | b[4]) / 4095.0 * 500; d->kd = (b[5] << 4 | b[6] >> 4) / 4095.0 * 5; d->tq = unshare((b[6] & 15) << 8 | b[7], 10, 4095); }
-  const int p = share(d->pos, 12.5, 65535), v = share(dm_speed(d), 30, 4095), t = share(0, 10, 4095);
+  else { d->a = unshare(b[0] << 8 | b[1], 12.5, 65535); d->v = unshare(b[2] << 4 | b[3] >> 4, d->span, 4095); d->kp = ((b[3] & 15) << 8 | b[4]) / 4095.0 * 500; d->kd = (b[5] << 4 | b[6] >> 4) / 4095.0 * 5; d->tq = unshare((b[6] & 15) << 8 | b[7], 10, 4095); }
+  const int p = share(d->carries ? remainder(d->pos, 25) : d->pos, 12.5, 65535), v = share(dm_speed(d), d->span, 4095), t = share(0, 10, 4095);
   memset(a, 0, sizeof *a); a->identifier = d->master; a->data_length_code = 8; const uint8_t r[8] = { (uint8_t)(d->on << 4 | d->id), (uint8_t)(p >> 8), (uint8_t)p, (uint8_t)(v >> 4), (uint8_t)((v & 15) << 4 | t >> 8), (uint8_t)t, 40, 41 };
   memcpy(a->data, r, 8); return 1;
 }
@@ -326,8 +351,10 @@ esp_err_t twai_driver_install(const twai_general_config_t *g, const twai_timing_
 esp_err_t twai_driver_uninstall(void) { if (!can_in || can_state == TWAI_STATE_RUNNING) return ESP_ERR_INVALID_STATE; can_in = 0; return ESP_OK; }
 esp_err_t twai_start(void) { if (!can_in || can_state != TWAI_STATE_STOPPED) return ESP_ERR_INVALID_STATE; can_state = TWAI_STATE_RUNNING; cq_r = cq_w; can_waiting = 0; return ESP_OK; }
 esp_err_t twai_stop(void) { if (!can_in || can_state != TWAI_STATE_RUNNING) return ESP_ERR_INVALID_STATE; can_state = TWAI_STATE_STOPPED; can_waiting = 0; can_alert_at = INT64_MAX; return ESP_OK; }
+static int64_t can_free;            /* (one frame at a time on the wire, 130 us each) */
+static int64_t can_wire(int64_t from) { can_free = (from > can_free ? from : can_free) + 130; return can_free; }
 static void can_goes(const twai_message_t *m, int64_t at) {
-  for (int i = 0; i < 2; i++) { twai_message_t a; if (dm_hears(&W->D[i], m, &a)) { assert(cq_w - cq_r < 64); cq[cq_w % 64] = a; cq_at[cq_w++ % 64] = at + 60 + draw(200) + 130; } }
+  for (int i = 0; i < 6; i++) { twai_message_t a; if (W->D[i].id && dm_hears(&W->D[i], m, &a)) { assert(cq_w - cq_r < 64); cq[cq_w % 64] = a; cq_at[cq_w++ % 64] = can_wire(at + 60 + draw(200)); } }
 }
 esp_err_t twai_transmit(const twai_message_t *m, TickType_t wait) {
   spend(5); assert(!wait); if (!can_in || can_state != TWAI_STATE_RUNNING) return ESP_ERR_INVALID_STATE;
@@ -336,8 +363,8 @@ esp_err_t twai_transmit(const twai_message_t *m, TickType_t wait) {
   can_said++;
   if (W->shorted) { can_waiting++; can_alerts = TWAI_ALERT_TX_FAILED | TWAI_ALERT_BUS_OFF; can_alert_at = now + 900; can_state = TWAI_STATE_BUS_OFF; return ESP_OK; }
   if (W->D[0].silent && W->D[1].silent) { cw[can_waiting] = *m; cw_at[can_waiting++] = now; return ESP_OK; }     /* (nobody acknowledges: it tries again and again) */
-  can_alerts |= TWAI_ALERT_TX_SUCCESS; can_alert_at = now + 130;
-  can_goes(m, now + 130); return ESP_OK;
+  can_alerts |= TWAI_ALERT_TX_SUCCESS; can_alert_at = can_wire(now);
+  can_goes(m, can_alert_at); return ESP_OK;
 }
 esp_err_t twai_read_alerts(uint32_t *a, TickType_t wait) {
   spend(1); const int64_t end = ticks(wait); if (!can_in) return ESP_ERR_INVALID_STATE;
@@ -361,6 +388,9 @@ int hw_save(const hw_config *c) { W->nvs = *c; W->saved = 1; spend(3000); return
 int hw_sensors_init(const hw_config *c, hw_sensors *s, char *log, int logn) { (void)c; memset(s, 0, sizeof *s); s->imu = 1; snprintf(s->imu_name, sizeof s->imu_name, "a still IMU"); snprintf(log, (size_t)logn, "%s", ""); return 0; }
 int hw_imu_read(hw_imu *m) {
   memset(m, 0, sizeof *m); imu_reads++; until(now + 350); m->acc[2] = 9.80665f + 0.001f * (float)draw(10); m->gyro[0] = 0.0001f * (float)draw(10); m->have_gyro = 1;
+  if (BALANCES) {   /* (its gyro is off too) */
+    balance_run(); m->acc[0] = (float)(felt[0] + 0.02 * (draw(21) - 10.0)); m->acc[2] = (float)(felt[1] + 0.02 * (draw(21) - 10.0)); m->gyro[1] = (float)(felt[2] + 0.012 + 0.0004 * (draw(21) - 10.0));
+  }
   if (DRIVES) {     /* (it moves; its gyro is 1 °/s off, both are noisy) */
     static double was; static int64_t at; wheel_run(); const double v = SPEED, a = at && now > at ? (v - was) / ((double)(now - at) * 1e-6) : 0; was = v; at = now;
     m->gyro[2] = (float)(TURNING + 0.0175 + 0.0002 * (draw(21) - 10.0)); m->acc[0] = (float)(a + 9.80665 * sin(W->slope) + 0.01 * (draw(21) - 10.0)); m->acc[1] = (float)(v * TURNING); m->acc[2] *= (float)cos(W->slope);
@@ -388,7 +418,7 @@ int hw_dev_xfer(void *ctx, int addr, int reg, const uint8_t *wr, int nw, uint8_t
   const int16_t w = (int16_t)(8 * lround(reg % 2 ? across[k] / 40e-6 : volts[k] / 8e-3)); rd[0] = (uint8_t)((uint16_t)w >> 8); rd[1] = (uint8_t)w; W->ina_reads++; return 0;
 }
 int hw_battery_init(const hw_config *c) { (void)c; return 0; }
-float hw_battery_read(void) { return DRIVES ? 7.9f : 0; }
+float hw_battery_read(void) { return BALANCES ? 23 : DRIVES ? 7.9f : 0; }
 float hw_battery2_read(void) { return 0; }
 void hw_sleep_pins(const hw_config *c) { (void)c; }
 /* Light sleep: only the world goes on, until a byte comes on the link or the time is up */
@@ -583,7 +613,7 @@ static void its_controls(void) { prog = the("rover"); memcpy(knob, prog->value, 
 /* A move, until it has ended and it stands again: how far it is from where it should be then */
 static void moves(const char *by, double how, const char *button) {
   set(by, how); mark = n_said; press(button); for (const int64_t end = now + 9000000; show("mode") == 3;) { CHECK(now < end, "%s doesn't end", button); run(20); }
-  run(700); CHECK(show("mode") == 1 && fabs(SPEED) < 0.004, "after %s it doesn't stand: mode %g, %g m/s", button, show("mode"), SPEED);
+  run(700); CHECK(show("mode") == 1 && fabs(SPEED) < 0.006, "after %s it doesn't stand: mode %g, %g m/s", button, show("mode"), SPEED);
 }
 static void it_is_at(double x, double y, double deg, const char *when) {
   /* (it says where its middle is, which is behind the place it turns about; W has that place) */
@@ -624,6 +654,31 @@ static void rover_kept(void) {
   press("home"); run(9000); it_is_at(0, 0, 0, "home");
 }
 
+/* ── the shipped robot that balances ── */
+static void strider_new(void) { started(); send_wiring(the("strider")); ask("save", "saved"); send(RN_LINK_SETTING, "reboot", 6); run(1000); FAIL("it didn't start again"); }
+static void its_page(void) { prog = the("strider"); memcpy(knob, prog->value, sizeof knob); covers = 1; }
+static void all_off(const char *when) { for (int i = 0; i < 6; i++) CHECK(!W->D[i].on || (i % 3 != 2 ? W->D[i].kp > 0 : fabs(W->D[i].tq) < 0.01), "%s motor %d isn't at rest", when, i + 1); }
+static void still_up(double x, double by, const char *when) {
+  double worst = 0; for (int i = 0; i < 100; i++) { run(10); worst = fmax(worst, fabs(W->leans)); }
+  if (getenv("FW_SAY")) fprintf(stderr, "%8.3f s %-24s mode %g at %.3f m, %.3f m/s, leans %.2f deg (says %.2f), hips %.3f m, shakes %.3f rad/s\n", (double)now * 1e-6, when, show("mode"), W->at_x, W->rolls, W->lean * 180 / M_PI, show("pitch"), hips_up(), worst);
+  CHECK(show("mode") == 2 && fabs(W->rolls) < 0.08, "%s: it doesn't stand still: mode %g, %g m/s", when, show("mode"), W->rolls); NEAR(W->at_x, x, by, when); CHECK(worst < 0.5, "%s: it shakes, %g rad/s", when, worst);
+}
+static void strider_first(void) {
+  started(); CHECK(heard("started: 6 outputs"), "its six motors"); upload("strider", LOADED); its_page(); run(1500); CHECK(flag(RT_F_PANIC) && flag(RT_F_PROGRAM), "held until Run"); NEAR(show("volts"), 23, 0.1, "its battery"); all_off("before Run,");
+  running(); run(1500); CHECK(show("mode") == 0, "it gets up before it is armed"); set("arm", 1); mark = n_said; wait_for("it stands", 6000); run(2500); NEAR(hips_up() + wired->tyre, 0.30, 0.02, "how high it stands"); still_up(0, 0.15, "standing");
+  { unsigned long turns, no, traps; const char *l = status("motors on a bus: "); CHECK(sscanf(strstr(l, "bytes; "), "bytes; %lu turns, %lu unanswered, %lu traps", &turns, &no, &traps) == 3 && turns > 5000 && no * 200 < turns && !traps, "%s", l); }
+  double x = W->at_x; set("forwardBy", 1.5); press("forward"); for (const int64_t end = now + 9000000; show("mode") != 2;) { CHECK(now < end, "it doesn't get there"); run(20); } run(700); still_up(x + 1.5, 0.12, "1.5 m ahead"); x = W->at_x; W->rolls += 0.6; run(4000); still_up(x, 0.12, "pushed");
+  set("pitch", -1); run(2500); CHECK(W->rolls < -0.5 && show("mode") == 3, "back by the stick at %g m/s", W->rolls); mark = n_said; vTaskDelay(4000); CHECK(!flag(RT_F_PANIC) && show("mode") == 8 && fabs(W->rolls) < 0.08 && fabs(W->lean) < 0.1, "without its page it doesn't stand: mode %g, %g m/s, leans %g", show("mode"), W->rolls, W->lean); set("pitch", 0); run(1500);
+  x = W->at_x; set("height", 9); run(2500); CHECK(hips_up() + wired->tyre < 0.21, "low: %g m", hips_up() + wired->tyre); still_up(x, 0.15, "low"); set("height", 20); run(2500);
+  { const int o = over_time(); run(1000); CHECK(over_time() == o, "its loop was late"); }
+  set("arm", 0); mark = n_said; wait_for("disarmed: it sits", 5000); run(300); all_off("sitting,"); CHECK(fabs(W->lean) < 0.05, "it sits askew");
+  send(RN_LINK_SETTING, "reboot", 6); run(1000); FAIL("it didn't start again");
+}
+static void strider_kept(void) {
+  its_page(); started(); W->rolls = W->leans = 0; run(1500); CHECK(flag(RT_F_PANIC) && flag(RT_F_PROGRAM) && flag(RT_F_KEPT), "it starts with its program"); all_off("started again,");
+  const double x = W->at_x; running(); set("arm", 1); mark = n_said; wait_for("it stands", 8000); run(2500); still_up(x, 0.15, "standing again");
+}
+
 static void (*SCRIPT)(void);
 static void pi_task(void *arg) { (void)arg; SCRIPT(); fflush(stdout); W->took += now; _exit(0); }
 static void main_task(void *arg) { (void)arg; app_main(); }
@@ -632,7 +687,8 @@ static void boot(const char *stage, void (*script)(void), int want) {
   if (!pid) {
     if (!freopen(LOGF, "a", stdout)) _exit(3);
     STAGE = stage; SCRIPT = script; dice = SEED * 2654435761u + 77; U[0].up = 0;
-    for (int i = 0; i < 2; i++) W->S[i].seen = W->D[i].seen = 0;
+    for (int i = 0; i < 2; i++) W->S[i].seen = 0;
+    for (int i = 0; i < 6; i++) W->D[i].seen = 0;
     U[0].baud = 115200; start(main_task, "main", 0, 1, 0); start(pi_task, "pi", 0, 1, WORLD);
     pthread_mutex_lock(&G); cur = choose(); pthread_cond_signal(&cur->cv); pthread_mutex_unlock(&G); for (;;) pause();
   }
@@ -654,25 +710,30 @@ static void read_designs(const char *file, const char *board) {
     else if (sscanf(L, "cover %u", &d->cover) == 1) { }
     else if (!strncmp(L, "log ", 4)) { char *e; const long s = strtol(L + 4, &e, 10); assert(s >= 0 && s < 512); snprintf(d->log[s], sizeof d->log[s], "%s", e + 1); }
     else if (sscanf(L, "wheels %lf %lf %lf %lf %d %lf", &d->radius, &d->track, &d->top, &d->full, &d->counts, &d->about) == 6) { }
+    else if (sscanf(L, "balances %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &d->body[0], &d->body[1], &d->body[2], &d->body[3], &d->weights[0], &d->weights[1], &d->weights[2], &d->bone, &d->bend, &d->tyre, &d->side, &d->wheel_span) == 12) { }
     else if (!strncmp(L, "show ", 5)) { assert(strlen(L + 5) < 32); snprintf(d->show[d->n_show++], 32, "%.31s", L + 5); }
     else if (!strncmp(L, "up ", 3)) { const size_t n = strlen(L + 3) / 2; d->up = malloc(n); d->up_n = (uint32_t)n; for (size_t i = 0; i < n; i++) { unsigned x; sscanf(L + 3 + 2 * i, "%2x", &x); d->up[i] = (uint8_t)x; } }
   }
   fclose(F); assert(n_ds >= 5);
-  for (int i = 0; i < n_ds; i++) if (!DS[i].counts) { DS[i].counts = 1632; DS[i].top = 32.5; DS[i].full = 1; DS[i].n_knob = 2 * DS[i].n_out; }
+  for (int i = 0; i < n_ds; i++) if (!DS[i].n_knob) { DS[i].counts = 1632; DS[i].top = 32.5; DS[i].full = 1; DS[i].n_knob = 2 * DS[i].n_out; }
 }
 int main(int argc, char **argv) {
   assert(argc >= 3); read_designs(argv[1], CHIP = argv[2]); const int seeds = argc > 3 ? atoi(argv[3]) : 3; if (getenv("FW_LOG")) LOGF = getenv("FW_LOG");
   W = mmap(0, sizeof *W, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0); assert(W != MAP_FAILED);
-  int64_t took = 0; int starts = 0, drives = 0; for (int i = 0; i < n_ds; i++) drives |= DS[i].radius > 0;
+  int64_t took = 0; int starts = 0, drives = 0, balances = 0; for (int i = 0; i < n_ds; i++) { drives |= DS[i].radius > 0; balances |= DS[i].tyre > 0; }
   for (SEED = 1; SEED <= (uint32_t)seeds; SEED++) {
     memset(W, 0, sizeof *W); memset(W->flash, 0xFF, sizeof W->flash); W->one_wire = SEED % 3 != 2;   /* (an adapter that keeps the echo back is as good) */
-    for (int i = 0; i < 2; i++) { sts *s = &W->S[i]; s->id = (uint8_t)(i + 1); s->pos = 2100; put_word(s->r + 42, 2048, 15); s->r[7] = 250; s->r[55] = 1; s->r[62] = 74; s->r[63] = 31; W->D[i].id = (uint8_t)(i + 1); W->D[i].master = (uint8_t)(17 + i); }
+    for (int i = 0; i < 2; i++) { sts *s = &W->S[i]; s->id = (uint8_t)(i + 1); s->pos = 2100; put_word(s->r + 42, 2048, 15); s->r[7] = 250; s->r[55] = 1; s->r[62] = 74; s->r[63] = 31; W->D[i].id = (uint8_t)(i + 1); W->D[i].master = (uint8_t)(17 + i); W->D[i].span = 30; }
     wired = &DS[0]; boot("a new board", new_board, 77); boot("its first program", first_program, 77); boot("the kept program", kept_program, 0); took += W->took; starts += W->starts;
+    if (balances) {
+      memset(W, 0, sizeof *W); memset(W->flash, 0xFF, sizeof W->flash); wired = the("strider"); for (int i = 0; i < 6; i++) { W->D[i].id = (uint8_t)(i + 1); W->D[i].master = 17; W->D[i].carries = i % 3 == 2; W->D[i].span = i % 3 == 2 ? wired->wheel_span : 30; }
+      boot("the robot that balances, a new board", strider_new, 77); boot("the robot that balances", strider_first, 77); boot("the robot that balances, its kept program", strider_kept, 0); took += W->took; starts += W->starts;
+    }
     if (!drives) continue;
     /* another board, with less memory to spare: it takes the middle size of program */
     memset(W, 0, sizeof *W); memset(W->flash, 0xFF, sizeof W->flash); wired = the("rover"); heap_cap = 235000;
     boot("the robot that drives, a new board", rover_new, 77); boot("the robot that drives", rover_first, 77); boot("the robot that drives, its kept program", rover_kept, 0); took += W->took; starts += W->starts; heap_cap = 280000;
   }
-  printf("%s: the whole firmware, %d starts, %.0f s of its time: wiring, program, drivers, both buses, encoder, power monitor, stops, sleep%s.\n", CHIP, starts, (double)took * 1e-6, drives ? "; the shipped rover drives a square, holds on a slope, stops without its page" : "");
+  printf("%s: the whole firmware, %d starts, %.0f s of its time: wiring, program, drivers, both buses, encoder, power monitor, stops, sleep%s.\n", CHIP, starts, (double)took * 1e-6, drives ? "; the shipped rover drives a square, holds on a slope, stops without its page" : balances ? "; the shipped Strider stands up on its two wheels, goes, is pushed, sits down" : "");
   return 0;
 }

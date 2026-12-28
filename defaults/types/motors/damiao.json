@@ -111,6 +111,30 @@
      ],
      "round": true
     }
+   },
+   "dms3519": {
+    "label": "DM-S3519, 24 V, 7.8 N·m, fast",
+    "values": {
+     "volts": 24,
+     "rate": 2610,
+     "torque": 7.8,
+     "rated": 3.5,
+     "spanAngle": 12.5,
+     "spanSpeed": 50,
+     "spanTorque": 10,
+     "kp": 40,
+     "kd": 1,
+     "kdSpeed": 2,
+     "mass": 0.396
+    },
+    "body": {
+     "size": [
+      0.042,
+      0.042,
+      0.0915
+     ],
+     "round": true
+    }
    }
   }
  },

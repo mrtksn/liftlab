@@ -137,7 +137,7 @@ function fleetCreate(key = 'quadx', saved = null, ownedEdit = false) {
     designLoaded(saved.designId || null,saved.designName || '',!!saved.edited); designs.preset = PRESETS[saved.preset] ? saved.preset : null;
   } else {
     cfg.software = null; presetInto(key);
-    cfg.software = designProgram(); designLoaded(null,''); designs.preset = key;
+    cfg.software = layoutProgram(key); designLoaded(null,''); designs.preset = key;
   }
   afterLoad(); undo.stack = [designSnap()]; undo.i = 0;
   captureDroneState(d.state); captureDroneGraphics(d.graphics); fleetRefresh(); if (!fleet.restoring) camMeet();

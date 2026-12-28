@@ -14,7 +14,7 @@ const RT_SHOW_MAX = 32;    // values tick may show (RT_SHOW_MAX)
 // memory allows and says which in its status ("runtime size: …", rtSizeFrom). An ESP32-S3 takes the first; a firmware
 // from before the sizes took the last, and says nothing (RT_SIZE_OLD). code [words of steps], arena [floats: a
 // program's memory, inputs and working space], img [bytes].
-const RT_SIZES = [{ code: 7168, arena: 2048, img: 40 * 1024, knobs: 64 }, { code: 5120, arena: 1536, img: 28 * 1024, knobs: 64 },
+const RT_SIZES = [{ code: 8192, arena: 2048, img: 40 * 1024, knobs: 64 }, { code: 7168, arena: 2048, img: 40 * 1024, knobs: 64 }, { code: 5120, arena: 1536, img: 28 * 1024, knobs: 64 },
                   { code: 3072, arena: 1024, img: 16 * 1024, knobs: 64 }];
 const RT_SIZE_OLD = { ...RT_SIZES[RT_SIZES.length - 1], knobs: 32 };
 // The most any ESP32 takes (and the bench runs: fc/board_wasm.c): a program is checked against these as it compiles,
@@ -304,7 +304,9 @@ const RT_DESIGN = { 'esc.stop': 'the ESCs\' stop pulse', 'esc.min': 'the ESCs\' 
   'wheel.step': 'how far it turns for one count of its encoder [rad] (0: nothing counts it)',
   'wheel.ahead': 'how fast it turns for 1 m/s ahead [rad/s]', 'wheel.left': 'for 1 m/s to the left', 'wheel.turn': 'for turning left 1 rad a second',
   'wheel.wayAhead': 'how far ahead the robot is for each radian it turned [m]', 'wheel.wayLeft': 'how far to the left [m]', 'wheel.wayTurn': 'how far turned left [rad]',
-  'wheel.about': 'how far ahead of its middle the robot turns about [mm] (0: one that goes sideways too)' };
+  'wheel.about': 'how far ahead of its middle the robot turns about [mm] (0: one that goes sideways too)',
+  'leg.outs': 'on two legs with a wheel each: the outputs (from 0) of the left hip, knee and wheel, then the right\'s', 'leg.bones': 'how long a thigh and a shin are [m], how far from straight down when folded [deg]',
+  'leg.body': 'what rides on the hips: mass [kg], how far ahead of them, how far over them [m], how hard it is to tip [kg·m²]', 'leg.weights': 'what a knee carries, what an axle does [kg], how hard a wheel and its motor are to spin [kg·m²]' };
 function rtDesignLinks(project) {
   let P; try { P = JSON.parse(rtText(project?.panel) || '{}'); } catch (e) { return {}; }
   const d = P.design; return d && typeof d === 'object' && !Array.isArray(d) ? Object.fromEntries(Object.entries(d).filter(([n, k]) => RT_NAME.test(n) && Object.hasOwn(RT_DESIGN, k))) : {};
@@ -430,11 +432,12 @@ function rtPanel(panel, C = null) {
     if (k.keep != null && (!(kind === 'switch' || kind === 'slider') || typeof k.keep !== 'boolean')) throw new Error(`panel: knob ${k.name}: keep is true or false, on a switch (true: a setting that Stop leaves as it is) or a slider (false: it starts from its value every time, and isn't kept)`);
     if (k.with != null && !RT_NAME.test(k.with)) throw new Error(`panel: knob ${k.name}: with is a constant's name: the control is there while that isn't 0`);
     if (k.ack != null && typeof k.ack !== 'boolean') throw new Error(`panel: knob ${k.name}: ack is true: the program must answer it (a log line about it, or "${k.name} refused: why")`);
+    if (k.view != null && (kind === 'slider' || typeof k.view !== 'boolean')) throw new Error(`panel: knob ${k.name}: view is true, on a button or a switch: it is on the 3D view too`);
     if (k.pilot != null && RT_PILOT[k.pilot] !== kind) throw new Error(`panel: knob ${k.name}: pilot is ${Object.entries(RT_PILOT).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: the simulator's control that works it`);
     if (k.pilot != null && knobs.some(x => x.pilot === k.pilot)) throw new Error(`panel: two knobs have pilot "${k.pilot}"`);
     if (k.filter != null && RT_FILTERS[k.filter] !== kind) throw new Error(`panel: knob ${k.name}: filter is ${Object.entries(RT_FILTERS).map(([a, b]) => `"${a}" (a ${b})`).join(', ')}: what it does to the gyro, for LiftLab's picture of it`);
     if (k.filter != null && knobs.some(x => x.filter === k.filter)) throw new Error(`panel: two knobs have filter "${k.filter}"`);
-    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(typeof k.keep === 'boolean' && (k.keep || kind === 'slider') ? { keep: k.keep } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.ack ? { ack: true } : {}), ...(k.with ? { with: k.with, ...(C && !rtSome(C[k.with]) ? { off: true } : {}) } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
+    knobs.push({ name: k.name, kind, min, max, step: kind === 'slider' ? +(k.step || (max - min) / 100) : 1, value, label: k.pilot === 'hold' && /^(stop|hold)$/i.test(k.label || '') ? 'Hold here' : k.label || k.name, ...(k.stick ? { stick: k.stick } : {}), ...(k.test ? { test: k.test } : {}), ...(typeof k.keep === 'boolean' && (k.keep || kind === 'slider') ? { keep: k.keep } : {}), ...(k.view ? { view: true } : {}), ...(k.pilot ? { pilot: k.pilot } : {}), ...(k.ack ? { ack: true } : {}), ...(k.with ? { with: k.with, ...(C && !rtSome(C[k.with]) ? { off: true } : {}) } : {}), ...(k.filter ? { filter: k.filter } : {}), ...tag });
   }
   const pi = { show: [], hz: RT_PI_HZ, cover: null };
   if (p.pi != null) {
@@ -494,6 +497,7 @@ function rtPanel(panel, C = null) {
     if (typeof p.design !== 'object' || Array.isArray(p.design)) throw new Error('panel: design is { "a constant": one of ' + Object.keys(RT_DESIGN).map(k => `"${k}"`).join(', ') + ' }');
     for (const [n, k] of Object.entries(p.design)) if (!Object.hasOwn(RT_DESIGN, k)) throw new Error(`panel: design: ${n}: ${JSON.stringify(k)} isn't one of ${Object.keys(RT_DESIGN).join(', ')}`);
   }
+  if (p.balances != null && typeof p.balances !== 'boolean') throw new Error('panel: balances is true when the program holds the robot up on its wheels');
   const cover = p.cover != null ? rtFcCover(p.cover, show) : null, state = p.state != null ? rtStateWords(p.state, show) : null;
   if (cover && !pi.cover && p.pi != null) throw new Error('panel: cover needs pi.cover: the Pi tells the ESP32 about it');
   const piSets = knobs.filter(k => k.from === 'pi').length;
@@ -521,14 +525,17 @@ function rtFcCover(c, show) {
   return { show: c.show, is: [...c.is], ...(c.says ? { says: c.says } : {}) };
 }
 // state: the words for what the program is doing, by one of its values (show): says[0] while that is 0, says[1] for 1 … each a
-// word, or [word, "warn" | "bad"]. The page's Motion tile and the Ground tab show it, in the simulator and on the real one.
+// word, or [word, "warn" | "bad"]. rights: its values while it gets up by itself after a fall (left out: it can't). The page's Motion tile and the Ground tab show it, in the simulator and on the real one.
 function rtStateWords(o, show) {
   if (typeof o !== 'object' || Array.isArray(o) || !show.includes(o.show)) throw new Error('panel: state is { "show": a name of show, "says": [a word for each of its values, from 0] }');
   if (!Array.isArray(o.says) || !o.says.length || !o.says.every(w => typeof w === 'string' || Array.isArray(w) && typeof w[0] === 'string' && ['warn', 'bad', 'good', ''].includes(w[1] ?? ''))) throw new Error('panel: state: says lists words, each "word" or ["word", "warn" or "bad"]');
-  return { show: o.show, says: o.says.map(w => typeof w === 'string' ? [w, ''] : [w[0], w[1] || '']) };
+  if (o.rights != null && !(Array.isArray(o.rights) && o.rights.every(v => Number.isInteger(v) && v >= 0 && v < o.says.length))) throw new Error('panel: state: rights lists the values of says while it gets up by itself');
+  return { show: o.show, rights: [...(o.rights || [])], says: o.says.map(w => typeof w === 'string' ? [w, ''] : [w[0], w[1] || '']) };
 }
 // What it does now, [word, tone], from what tick shows ([[name, value]…]); null: it doesn't say
 const rtStateNow = (panel, show) => { const S = panel?.state, v = S && (show || []).find(([n]) => n === S.show); return v ? S.says[Math.round(v[1])] || null : null; };
+// It lies there and gets up by itself (state's rights)
+const rtRights = (panel, show) => { const S = panel?.state, v = S && (show || []).find(([n]) => n === S.show); return !!v && S.rights.includes(Math.round(v[1])); };
 // What RT_CTL_COVER tells it: where in show, and which values (0: no cover)
 const rtCoverArg = (at, is) => ((at << 24) | is.reduce((m, v) => m | (1 << v), 0)) >>> 0;
 const rtFcCoverArg = panel => panel?.cover ? rtCoverArg(panel.show.indexOf(panel.cover.show), panel.cover.is) : 0;
@@ -717,8 +724,8 @@ function rtDevSig(devs) {
 // What a program is given to read the design's motors by their outputs (0: the first), whatever they are called: how far one
 // has turned, how fast it turns. null: it has no encoder, or doesn't answer. (at: the output a device is on)
 const RT_MOTOR_READS = { motorAngle: 'angle', motorSpeed: 'speed' };
-const rtMotorReads = devs => Object.fromEntries(Object.entries(RT_MOTOR_READS).map(([fn, says]) => [fn, `(s, i) => { ${devs.filter(d => d.at >= 0 && d.outputs.some(([k]) => k === says))
-  .map(d => `if (i === ${d.at}) return s.dev.${d.name} == null ? null : s.dev.${d.name}.${says};`).join(' ')} return i < -1 ? 0 : null; }`]));
+const rtMotorReads = devs => Object.fromEntries(Object.entries(RT_MOTOR_READS).map(([fn, says]) => [fn, `(s, i) => { let v = 0; let is = 0; ${devs.filter(d => d.at >= 0 && d.outputs.some(([k]) => k === says))
+  .map(d => `if (i === ${d.at} && s.dev.${d.name} != null) { v = s.dev.${d.name}.${says}; is = 1; }`).join(' ')} return is > 0 ? v : null; }`]));   // (one way out: each `return` is copied into a loop that calls this)
 const rtDevFloats = devs => devs.reduce((n, d) => n + 1 + d.outputs.reduce((m, [, k]) => m + k, 0), 0);
 // tick's signature for a panel.
 function rtSig(panel, withFlow = false, devs = null) {

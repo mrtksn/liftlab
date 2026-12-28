@@ -111,7 +111,36 @@ function designWheels(b) {
     'wheel.wayAhead': back(0), 'wheel.wayLeft': back(2), 'wheel.wayTurn': back(1), 'wheel.about': can[1] ? 0 : r(1000 * wheelsAbout()) };
 }
 
+/* ───────── legs ───────── */
+// Two wheels, each at the end of a leg: a thigh that a motor turns at the hip, a shin that one turns at the knee (rt-program.js
+// RT_DESIGN "leg…"). What rides on the hips, what a knee and an axle carry (a rod's weight goes to its two ends, by where its
+// middle is), and the outputs of each. Both legs alike, thigh and shin as long, folded as far; else null: a program keeps its own.
+function legsNow(b) {
+  const W = drivenWheels(b), at = W.map((w, i) => w && { ...w, i }).filter(Boolean).sort((p, q) => q.y - p.y); if (at.length !== 2) return null;
+  const up = c => { let p = parentOf(c); while (p && p.type !== 'joint') p = parentOf(p); return p || null; }, chans = runtimeChannels(b);
+  const L = at.map(w => { const knee = up(w.j), hip = knee && up(knee); return hip && !up(hip) && { w, hip, knee, outs: [hip, knee, w.j].map(j => chans.findIndex(c => c.j === j)) }; });
+  if (!L.every(l => l && l.outs.every(i => i >= 0) && [l.hip, l.knee].every(j => motorTurns(j) === 'range' && dot(jointAxis(j), jointAxis(l.w.j)) > 0.999))) return null;
+  const O = L[0].hip.pos, flat = (p, q) => [q[0] - p[0], q[2] - p[2]], bones = L.map(l => [flat(l.hip.pos, l.knee.pos), flat(l.knee.pos, l.w.j.pos)]), long = Math.hypot(...bones[0][0]), bent = Math.atan2(-bones[0][0][0], -bones[0][0][1]);
+  if (!(long > 0.02) || !bones.every(([t, s]) => Math.abs(Math.hypot(...t) - long) < 0.005 * long && Math.abs(Math.hypot(...s) - long) < 0.005 * long && Math.abs(Math.atan2(-t[0], -t[1]) - bent) < 0.01 && Math.abs(Math.atan2(-s[0], -s[1]) + bent) < 0.01) || Math.hypot(...flat(O, L[1].hip.pos)) > 0.002) return null;
+  const body = [], hips = [], sum = [0, 0]; let spin = 0;
+  for (const c of cfg.comps) {
+    if (c.type === 'hang') continue; const j = up(c), k = L.findIndex(l => l.hip === j || l.knee === j || l.w.j === j); if (k < 0) { body.push(c); continue; }
+    if (c.type === 'wheel') spin += wheelSetting(c, 'inertia') / 2;
+    if (j === L[k].w.j) { sum[1] += c.mass / 2; continue; }
+    const thigh = j === L[k].hip, [u, v] = bones[k][+!thigh], p = flat((thigh ? L[k].hip : L[k].knee).pos, posePoint(c, partMassRest(c), restAngle).p), far = clamp((p[0] * u + p[1] * v) / (long * long), 0, 1);
+    if (thigh) hips.push(c.mass * (1 - far)); sum[thigh ? 0 : 1] += c.mass * far / 2; if (!thigh) sum[0] += c.mass * (1 - far) / 2;
+  }
+  const M = massProps('truth', body, restAngle), hung = hips.reduce((s, m) => s + m, 0), m = M.m + hung, [mx, mz] = flat(O, M.c), x = mx * M.m / m, z = mz * M.m / m;
+  return { outs: L.map(l => l.outs), long, bent, m, x, z, turns: M.J[4] + M.m * ((mx - x) ** 2 + (mz - z) ** 2) + hung * (x * x + z * z), knee: sum[0], axle: sum[1], spin: spin + L.reduce((s, l) => s + motorSetting(l.w.j, 'inertia') / 2, 0) };
+}
+function designLegs(b) {
+  const l = legsNow(b), r = v => +v.toPrecision(4) + 0; if (!l) return {};
+  return { 'leg.outs': l.outs.flat(), 'leg.bones': [r(l.long), r(l.bent * R2D)], 'leg.body': [l.m, l.x, l.z, l.turns].map(r), 'leg.weights': [l.knee, l.axle, l.spin].map(r) };
+}
+
 /* ───────── how it stands, and what it can do ───────── */
+// Its program holds it up on its wheels (the panel's "balances")
+function robotBalances() { try { return JSON.parse(rtText(softwareOf()?.project?.panel) || '{}').balances === true; } catch (e) { return false; } }
 // Where it may touch the ground: each wheel's lowest place, and the rest of it. { c, x, y, z, k: its stiffness, wheel }
 function groundPoints() {
   const pts = contactPoints(), out = [];
@@ -146,7 +175,8 @@ function driveCalc() {
   const say = (verdict, title, trouble) => Object.assign(res, { verdict, title, trouble, why: [trouble, res.can].filter(Boolean).join(' ') });
   const other = wheels().map(wheelDrive).find(j => j && !W.some(x => x.j === j));
   if (!W.length) return say('bad', 'Can\'t drive', other ? `${other.name} isn't driven by the flight controller: wire it to that board${WHEEL_KIND[motorCommand(other).unit] ? '' : ', and give it its Speed command'}.` : 'No motor turns its wheels.');
-  const flat = standLoads(pts, w, M.c[0], M.c[1]); if (!flat) return say('bad', 'Falls over', 'Its weight isn\'t over its wheels. Move them apart, or add a caster.');
+  const held = robotBalances(), rides = pts.filter(p => p.wheel).length, stand = (P, N, x, y) => held ? P.map(p => p.wheel ? N / rides : 0) : standLoads(P, N, x, y);   // (up on its wheels: they carry it all)
+  const flat = stand(pts, w, M.c[0], M.c[1]); if (!flat) return say('bad', 'Falls over', 'Its weight isn\'t over its wheels. Move them apart, or add a caster.');
   res.points = pts.map((p, i) => ({ c: p.c, wheel: !!p.wheel, load: flat[i] })).filter(p => p.wheel || p.load > 0);
   const hold = new Map(wheels().map(c => [c, wheelHolds(c)])), way = wheelWay(W.map(x => [x.ahead, x.turn, x.left]));
   const drag = loads => pts.reduce((s, p, i) => s + loads[i] * (!p.wheel ? CONTACT.grip : wheelBody(p.c).shape === 'ball' ? hold.get(p.c).along : hold.get(p.c).roll), 0);
@@ -157,7 +187,7 @@ function driveCalc() {
   // a slope ahead: its weight bears down further back the steeper it is, and pulls it back
   const push = new Map(W.map(x => [x.j, Math.max(0, motorGives(x.j, 0.1 * x.top)) / x.R])), can = way[0] ? 1 : 0;
   for (let a = 0.5; a <= 60 && can; a += 0.5) {
-    const s = Math.sin(a * D2R), c = Math.cos(a * D2R), loads = standLoads(pts, w * c, M.c[0] - high * s / c, M.c[1]); if (!loads) { res.ends = 'tips'; break; }
+    const s = Math.sin(a * D2R), c = Math.cos(a * D2R), loads = stand(pts, w * c, M.c[0] - high * s / c, M.c[1]); if (!loads) { res.ends = 'tips'; break; }
     if (loads.some((l, i) => !pts[i].wheel && l > 0.02 * w) && !flat.some((l, i) => !pts[i].wheel && l > 0.02 * w)) { res.ends = 'tips'; break; }   // (it leans back onto its frame)
     let grips = 0, pulls = 0; for (const x of W) { const f = Math.abs(hold.get(x.list[0]).way[0]), N = x.list.reduce((n, q) => n + loads[pts.findIndex(p => p.c === q)] * hold.get(q).along * floor, 0) * f; grips += N; pulls += Math.min(N, push.get(x.j) * f); }
     const need = w * s + drag(loads); if (pulls < need) { res.ends = grips < need ? 'grip' : 'power'; break; }
@@ -168,6 +198,6 @@ function driveCalc() {
   if (drags.length) return say('warn', 'Drags', `${[...new Set(drags.map(p => p.c?.name || 'Its frame'))].join(', ')} rest${drags.length > 1 ? '' : 's'} on the ground: add a caster there, or lower its wheels.`);
   if (!res.turn) return say('warn', 'Can\'t turn', 'Only straight on: it needs two driven wheels, one on each side.');
   if (up < 3) return say('warn', 'Weak', 'It hardly climbs: give it stronger motors, or a slower gear.');
-  return say('good', 'Drives', '');
+  return say('good', held ? 'Balances' : 'Drives', '');
 }
 if (typeof module !== 'undefined') module.exports = { wheelWay };

@@ -69,11 +69,11 @@
  * the same few cycles; an image as it comes, its copy for the flash and a trace frame are read only by the link task,
  * and go to PSRAM if the build has it on and the module has some (cold_alloc). Without Wi-Fi or Bluetooth an S3 has
  * ~300–350 KB free at start (its boot log's "memory:" line), a classic ESP32 less and in pieces: the first size takes
- * ~165 KB, the last ~100 KB.
+ * ~173 KB, the last ~100 KB.
  * An image is ~5 bytes a word of steps (the constants and the self-test with it); 40 KB is what the Pi passes on
  * (runner/pi/lab_tap.h LAB_IMG_MAX). */
 typedef struct { uint32_t arena, code, img; } rt_size;   /* [floats] memory, [words] steps, [bytes] the largest image */
-static const rt_size RT_SIZES[] = { { 2048, 7168, 40 * 1024 }, { 1536, 5120, 28 * 1024 }, { 1024, 3072, 16 * 1024 } };
+static const rt_size RT_SIZES[] = { { 2048, 8192, 40 * 1024 }, { 2048, 7168, 40 * 1024 }, { 1536, 5120, 28 * 1024 }, { 1024, 3072, 16 * 1024 } };
 #define RT_NSIZES (int)(sizeof RT_SIZES / sizeof RT_SIZES[0])
 #define RT_SPARE (64 * 1024)    /* [bytes] internal heap left for what starts later: the UARTs' buffers, the tasks' stacks */
 static rt_size LIM;              /* the size this board took */

@@ -30,7 +30,9 @@ Nothing about them is fixed. What LiftLab starts with is a preset in [defaults/v
   `pitch`, turning `yaw`, sideways `roll`. What the program has no slider for (a rover: up and down) isn't shown.
 - `arm`, `fly`, `hold`, `home`: the control the panel marks with that `pilot`, whatever its name.
 
-Both are in the configuration's `flight`, where more can be added:
+A program can put its own on the view: a button or switch with `"view": true` in its panel (Strider's Show and Hop) gets a row above the others in the middle. Once you arrange the buttons yourself, yours are what there is.
+
+The sticks and these parts are in the configuration's `flight`, where more can be added:
 
 | Field | |
 |---|---|

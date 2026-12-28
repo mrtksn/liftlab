@@ -13,7 +13,8 @@ const K = [
   { name: 'manual', label: 'Manual throttle (rope tests)', kind: 'switch', ack: true, min: 0, max: 1, value: 0 }, { name: 'holdPosition', label: 'Hold position', kind: 'button', ack: true, min: 0, max: 1, value: 0 },
   { name: 'forward', label: 'Forward', kind: 'button', ack: true, min: 0, max: 1, value: 0 }, { name: 'plain', label: 'Plain', kind: 'button', min: 0, max: 1, value: 0 },
   { name: 'liftHeight', label: 'lift-off height', kind: 'slider', ack: true, min: 0, max: 3, value: 1 }, { name: 'kp', label: 'P', kind: 'slider', min: 0, max: 3, value: 1 },
-  { name: 'sequential', label: 'Sequential arming', kind: 'switch', keep: true, ack: true, min: 0, max: 1, value: 1 }];
+  { name: 'sequential', label: 'Sequential arming', kind: 'switch', keep: true, ack: true, min: 0, max: 1, value: 1 },
+  { name: 'hop', label: 'Hop', kind: 'button', ack: true, min: 0, max: 1, value: 0 }];
 // one page with a drone (or the simulator): link up/down, the program's answers after each knob frame it gets
 function world(onDrone) {
   let tick = null, now = 100;
@@ -73,6 +74,10 @@ for (const real of [true, false]) {
 }
 { // the simulator, its link lost (Health): nothing gets there
   const w = world(false); w.W.lost = true; w.press('forward'); w.run(4); CHECK(w.st('forward') === 'no: it didn\'t reach the drone', 'the simulator, its link lost: ' + w.st('forward'));
+}
+{ // a button with a short name: "Hop"
+  const w = world(true); w.W.program = (n, v, log) => { if (v && n === 'hop') log('it hops'); };
+  w.press('hop'); w.run(1); CHECK(w.st('hop') === 'ok', 'a short name is answered too: ' + w.st('hop'));
 }
 { // the simulator paused, or not running
   const w = world(false); w.W.paused = true; w.set('fly', 1); w.run(10); CHECK(w.st('fly') === 'wait' && w.R.knobs.fly === 1, 'the simulator paused: it waits, no error');

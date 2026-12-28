@@ -85,10 +85,10 @@ function pressOff(name) {
 }
 const pressSince = (logs, last) => { const i = logs.indexOf(last); return last && i < 0 ? logs.slice(-10) : logs.slice(i + 1); };   // (the last line gone: the log was trimmed meanwhile)
 const PRESS_NO = /\brefused\b|still arming|can't|cannot|\bfly first\b/i;
-const pressWords = s => String(s).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/-/g, '').match(/[a-z]{4,}/g) || [];
+const pressWords = (s, least = 4) => String(s).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/-/g, '').match(new RegExp(`[a-z]{${least},}`, 'g')) || [];
 // Whether a line is about this control: they share a word ("take off refused", "position hold on", "turn 90 deg")
 function pressAbout(text, k) {
-  const of = /^\s*([\w\- ]+?) refused/i.exec(text)?.[1], at = pressWords(of || text), names = pressWords(rtLabel(k) + ' ' + k.name);
+  const of = /^\s*([\w\- ]+?) refused/i.exec(text)?.[1], at = pressWords(of || text), says = rtLabel(k) + ' ' + k.name, long = pressWords(says), names = long.length ? long : pressWords(says, 3);   // ("Hop" has no longer one)
   return (of && /^(command|move)$/i.test(of) && k.kind === 'button') || at.some(a => names.some(b => a.startsWith(b) || b.startsWith(a)));
 }
 // Whether a refusal is this control's: it names it, or none of the others ("calibration refused")
