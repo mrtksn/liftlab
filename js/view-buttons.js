@@ -15,10 +15,12 @@
 //   confirm "always", or "drone": press twice, always or when it goes to the real drone
 //   hint    whether its key shows on it (when it isn't said: on the pads only).   icon: false: without its icon
 //   cmd     the text of a command.   to: what a slider is set to
+// Neighbours of one set (the configuration's "sets") are drawn as one, on one piece of glass, unless one has a shape or a colour
+// of its own or they are being arranged.
 // Full and Phone (ui-mode.js) each have their own buttons. The keys belong to the functions, not to the buttons: a
 // button that's gone leaves its key working.
 
-const VB_DEF = LL_DEFAULTS.viewButtons, VB_LS = 'liftlab.view-buttons', VB_GAP = 6, VB_LEAST = { w: 18, h: 16 };
+const VB_DEF = LL_DEFAULTS.viewButtons, VB_LS = 'liftlab.view-buttons', VB_GAP = 6, VB_PAD = 3 /* round a set */, VB_LEAST = { w: 18, h: 16 };
 const VB_SHAPES = { pill: 'Pill', rounded: 'Rounded', square: 'Square', circle: 'Circle' };
 const vb = { own: { full: null, phone: null }, keys: {}, saved: [], sticks: null, down: new Map(), ask: null, edit: false, sel: null, drag: null, sig: '', nodes: new Map(), lift: { t: 0, b: 0 } };
 const vbScreen = () => phoneMode() ? 'phone' : 'full';
@@ -38,6 +40,7 @@ const VB_GROUPS = { drone: 'Drone', level: 'How far the keys go', sim: 'Simulati
 //   down(src), up(src, fire)   held; or press(item), once.   on(): it is on (a switch); named: the title says it, `on` its title then
 //   knobs: the program's controls it works; stick: held, one of the sticks; choice: one of several, on while it is the one
 //   gone(): why it isn't there now ('' when it is).   any: without a drone selected too; always: while a design is edited too
+//   extra(): what it adds to is on (faint when not)
 //   icon(on), bare: the icon alone; text(): a title that changes; tip(): what it does, now
 // LiftLab's own. What the flight program does isn't here: vbFlightFn, vbKnobFn
 const VB_FN = {};
@@ -57,8 +60,8 @@ Object.assign(VB_FN, {
     text: () => rec.on ? 'Stop ' + fmtT(fleet.steps * PDT) : null, tip: () => rec.on ? 'Stop recording and keep it' : '' },
   replay: { name: 'Replay', icon: () => VB_ICON.play, what: 'Plays a recording over the same map', group: 'sim', press: () => { if (replay.rec) replayStart(); }, off: () => rec.on || !replay.rec, tip: () => replay.rec ? `Replay ${replay.rec.name} over the same map (its seeds and environment too)` : 'Nothing recorded yet' },
   edit: { name: 'Edit', what: 'Select parts and move or rotate them in the view', group: 'view', always: true, on: () => editMode, press: () => setEditMode(!editMode) },
-  follow: { name: 'Follow', what: 'Keep the camera on the drone as it flies. Off: it looks at the target', tip: () => robotFlies() ? '' : 'Keep the camera on the robot as it moves. Off: it looks at where it started', group: 'view', always: true, on: () => view.follow, press: () => { view.follow = !view.follow; } },
-  chase: { name: 'Chase', what: 'Keep the camera behind the drone', group: 'view', always: true, on: () => view.chase, press: () => { view.chase = !view.chase; } },
+  follow: { name: 'Follow', what: 'Keep the camera on the drone as it flies. Off: it looks at the target', tip: () => robotFlies() ? '' : 'Keep the camera on the robot as it moves. Off: it looks at where it started', group: 'view', always: true, on: () => view.follow, press: () => { view.follow = !view.follow; if (!view.follow) view.chase = false; } },
+  chase: { name: 'Chase', what: 'Follow it from behind', group: 'view', always: true, extra: () => view.follow, on: () => view.chase, press: () => { view.chase = !view.chase; if (view.chase) view.follow = true; } },   // (more of Follow: not without it)
   sound: { name: 'Sound', icon: on => VB_ICON[on ? 'sound' : 'mute'], bare: true, what: 'The sound of the drones and the map', group: 'view', any: true, always: true, on: () => snd.on, press: () => setSound(!snd.on), tip: () => snd.on ? 'Sound is on: click to mute' : robotSays('Sound is off: turn it on to hear the drones and the map') },
   float: { name: 'Float the 3D view', icon: () => VB_ICON.float, bare: true, what: 'Float the 3D view: a small window over the panels, which take the whole width', group: 'view', any: true, always: true, on: () => UI_PANELS.floating, press: () => UI_PANELS.float(),
     label: () => UI_PANELS.floating ? 'Dock the 3D view' : 'Float the 3D view' },
@@ -297,12 +300,20 @@ function vbLook(n, x) {
   const L = 0.2126 * r + 0.7152 * g + 0.0722 * b; n.style.setProperty('--vb-ink', `var(--palette-bg-${1.05 / (L + 0.05) >= (L + 0.05) / 0.053 ? 'light' : 'dark'})`);
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => vbRender(true));
+// The set a button is drawn with, '' on its own
+const vbSetOf = x => vb.edit || x.shape || x.color ? '' : Object.keys(VB_DEF.sets).find(k => VB_DEF.sets[k].includes(x.act.split(':')[0])) || '';
 function vbRender(force = false) {
   const layer = vbLayer(), bar = vbBar(); if (!layer || !bar) return;
-  const items = vbItems(), sig = vbScreen() + JSON.stringify(items); if (!force && sig === vb.sig) return;
+  const items = vbItems(), sig = vbScreen() + !!vb.edit + JSON.stringify(items); if (!force && sig === vb.sig) return;
   vb.sig = sig; vb.screen = vbScreen(); if (vb.nodes.size && !vb.drag) { releaseAll(); if (poke.src) pokeEnd(poke.src, false); }
-  for (const n of vb.nodes.values()) n.remove(); vb.nodes.clear();
-  for (const x of items) { const n = vbNode(x); vb.nodes.set(x.id, n); vbLook(n, x); if (x.at === 'bar') bar.append(n); else layer.append(n); }
+  for (const n of vb.nodes.values()) n.remove(); vb.nodes.clear(); bar.textContent = '';
+  let set = null;
+  for (const x of items) {
+    const n = vbNode(x), k = vbSetOf(x); vb.nodes.set(x.id, n); vbLook(n, x); if (x.at !== 'bar') { layer.append(n); continue; }
+    if (!k) { set = null; bar.append(n); continue; }
+    if (set?.dataset.set !== k) bar.append(set = el('span', { class: 'vb-set', 'data-set': k }));
+    set.append(n);
+  }
   vbSync(); vbPlace(); document.dispatchEvent(new Event('viewbuttons'));
 }
 // Another program came, with other buttons of its own: not the ones that are drawn
@@ -332,7 +343,7 @@ function vbSync() {
     const name = x.name ?? (icon && F.bare ? '' : F.name), key = x.hint ?? (!!F.stick && x.at !== 'bar') ? keyOf(x.act) : '';
     const word = x.name || (F.stick ? F.word : F.name), label = live && F.label ? F.label() : word;
     if (F.on) n.setAttribute('aria-pressed', String(on));
-    n.classList.toggle('tog', !!F.on && !F.named && !x.on && !F.choice && !F.stick && !icon); n.classList.toggle('is-on', on); n.classList.toggle('is-asking', !!asking);
+    n.classList.toggle('tog', !!F.on && !F.named && !x.on && !F.choice && !F.stick && !icon); n.classList.toggle('is-on', on); n.classList.toggle('is-faint', live && !!F.extra && !F.extra()); n.classList.toggle('is-asking', !!asking);
     n.classList.toggle('icon-only', !!icon && !name);
     const ic = n.children[0], tx = n.children[1], kb = n.children[2];
     if ((ic.dataset.is || '') !== (icon || '')) { ic.innerHTML = icon || ''; ic.dataset.is = icon || ''; } ic.hidden = !icon;
@@ -369,13 +380,26 @@ function vbLift(items, W, H) {
     for (let k = 0; k < 12; k++) {
       let more = s;
       for (const m of mid) for (const o of side) {
-        const a = at(m), b = at(o); if (vbHits(vbRect(m, made, H), vbRect(o, made, H), 1)) continue;
+        const a = at(m), b = at(o); if (vbSetOf(m)) { a.x -= VB_PAD; a.w += 2 * VB_PAD; } if (vbHits(vbRect(m, made, H), vbRect(o, made, H), 1)) continue;
         a.y += v === 'b' ? -s : s; if (vbHits(a, b, VB_GAP / 2)) more = Math.max(more, s + (v === 'b' ? a.y + a.h - b.y : b.y + b.h - a.y) + VB_GAP);
       }
       if (more === s) break; s = more;
     }
     out[v] = s;
   }
+  return out;
+}
+// The glass behind the neighbours of a set: in one row, one after the other
+function vbSets(layer, items, rects) {
+  const runs = [], row = items.filter(vbSetOf).map(x => ({ x, k: vbSetOf(x), r: rects.get(x.id) })).sort((a, b) => a.r.y - b.r.y || a.r.x - b.r.x);
+  for (const o of row) { const l = runs.at(-1), z = l?.at(-1); if (z && z.k === o.k && z.r.y === o.r.y && z.r.h === o.r.h && o.r.x - z.r.x - z.r.w <= VB_GAP) l.push(o); else runs.push([o]); }
+  const have = [...layer.querySelectorAll('.vb-set')], out = [], joined = new Set();
+  for (const l of runs) if (l.length > 1) {
+    const a = l[0].r, z = l.at(-1).r, r = { x: a.x - VB_PAD, y: a.y - VB_PAD, w: z.x + z.w - a.x + 2 * VB_PAD, h: a.h + 2 * VB_PAD }, n = have.shift() || el('span', { class: 'vb-set' }); if (!n.isConnected) layer.prepend(n);
+    n.dataset.set = l[0].k; for (const [k, v] of [['left', r.x], ['top', r.y], ['width', r.w], ['height', r.h]]) n.style[k] = v + 'px'; out.push(r); for (const o of l) joined.add(o.x.id);
+  }
+  for (const n of have) n.remove();
+  for (const x of items) vb.nodes.get(x.id).classList.toggle('in-set', joined.has(x.id));
   return out;
 }
 function vbPlace() {
@@ -390,9 +414,10 @@ function vbPlace() {
     r.x = clamp(r.x, 0, Math.max(0, W - r.w)); r.y = clamp(r.y, 0, Math.max(0, H - r.h)); rects.set(x.id, r);
     n.style.left = r.x + 'px'; n.style.top = r.y + 'px'; n.style.width = r.w + 'px'; n.style.height = r.h + 'px'; n.classList.toggle('tall', r.h >= 38);
   }
+  const sets = vbSets(layer, items, rects);
   for (const x of items) if (x.act === 'label' && x.name === undefined) setText(vb.nodes.get(x.id).firstChild, vbAround(x) || (vb.edit ? 'Label' : ''));
   // What the view says at the bottom (a latch, the replay's bar, the banners) takes the lowest place free of buttons
-  const all = [...rects.values()], low = all.filter(r => r.y + r.h > H - 100), left = Math.max(0, ...low.filter(b => b.x + b.w < W / 2).map(b => b.x + b.w)), right = Math.min(W, ...low.filter(b => b.x > W / 2).map(b => b.x));
+  const all = [...rects.values(), ...sets], low = all.filter(r => r.y + r.h > H - 100), left = Math.max(0, ...low.filter(b => b.x + b.w < W / 2).map(b => b.x + b.w)), right = Math.min(W, ...low.filter(b => b.x > W / 2).map(b => b.x));
   const free = (l, r, b, h) => { for (let k = 0; k < 40; k++) { const hit = all.filter(q => q.x < r && q.x + q.w > l && q.y < H - b + 2 && q.y + q.h > H - b - h - 2); if (!hit.length) return b; b = H - Math.min(...hit.map(q => q.y)) + VB_GAP; } return b; };
   const has = mid.offsetHeight, room = 2 * Math.min(W / 2 - left, right - W / 2) - 16, wide = vb.replaying && room >= 300 ? room : W - 20;
   mid.style.maxWidth = wide + 'px';

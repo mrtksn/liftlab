@@ -196,7 +196,11 @@ body.fclab-open .set-panel{display:none}   /* (there again as it was, back in th
 #triad{width:76px;height:76px;display:block;touch-action:none}
 .view-btns{display:flex;flex-direction:column;gap:var(--space-5)}
 .view-named{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-4)}
-.hud-tr .view-named .btn{min-height:24px;padding:0 var(--space-10);font-size:var(--text-xs)}
+.hud-tr .view-named .btn{width:30px;min-height:26px;height:26px;padding:0}
+.view-btns .seg button{flex:1;display:grid;place-items:center;padding:0;min-height:22px}
+.view-box .view-btns svg{width:16px;height:16px;fill:none}
+.hud-tr .tog-row>.btn.icon{width:34px;height:34px;padding:0}
+.hud-tr .tog-row>.btn.icon svg{width:16px;height:16px;fill:none}
 .hud-tr .btn{min-height:34px;padding:var(--space-3) var(--space-12);font-size:var(--text-sm)}
 .legend{display:flex;flex-wrap:wrap;gap:var(--space-3) var(--space-12);margin-top:var(--space-4);max-width:340px}
 #hudCmd:empty{display:none}
@@ -218,6 +222,11 @@ body.fclab-open .set-panel{display:none}   /* (there again as it was, back in th
 /* glass, one by one: full-contrast text only */
 .vb,.hud-tr .tog-row > .btn{border:0;min-height:0;border-radius:var(--radius-pill);background:var(--glass);box-shadow:var(--shadow-glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
 :is(.vb,.hud-tr .tog-row > .btn):hover{background:var(--sheet)}
+.vb-set{border-radius:var(--radius-pill);background:var(--glass);box-shadow:var(--shadow-glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
+.view-bar .vb-set{display:inline-flex;gap:2px;padding:3px}
+.view-bar .vb-set:not(:has(>.vb:not([hidden]))){display:none}
+.vb-layer>.vb-set{position:absolute;pointer-events:auto}
+.vb.is-faint{color:var(--ink-2)}
 .vb:disabled,.vb:disabled:hover{background:var(--glass);color:var(--ink);opacity:.45}
 .vb{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-5);overflow:hidden;box-sizing:border-box;color:var(--ink);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 .vb[hidden],.vb>[hidden]{display:none}
@@ -226,13 +235,19 @@ body.fclab-open .set-panel{display:none}   /* (there again as it was, back in th
 .vb kbd{font-family:var(--f-body);font-size:var(--text-xs);opacity:.6}
 .vb.flash{animation:flash .5s}
 .vb[aria-pressed="true"],.vb[aria-pressed="true"]:hover,.hud-tr .tog-row > .btn[aria-expanded="true"]{background:var(--accent);color:var(--accent-ink)}
-.vb.is-asking{background:var(--warn);color:var(--bad-ink)}
+/* one of a set: the glass is the set's (after what it is, before what it says) */
+.view-bar .vb-set>.vb,.vb-layer>.vb.in-set{background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+:is(.view-bar .vb-set>.vb,.vb-layer>.vb.in-set):not(:disabled):hover{background:var(--hover)}
+:is(.view-bar .vb-set>.vb,.vb-layer>.vb.in-set)[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.hud-tr .vb-set>.vb.btn{height:28px;min-height:0}
+.hud-tr .vb-set>.vb.icon-only{width:30px}
+.vb.is-asking,.vb-layer>.vb.in-set.is-asking{background:var(--warn);color:var(--bad-ink)}
 .hud-tr .vb.icon-only{padding:0;width:34px}
 .hud-tr .vb:not(.icon-only){height:34px}
 .vb-layer>.vb{position:absolute;pointer-events:auto;padding:0 var(--space-4);font-size:var(--text-sm);line-height:1.15;white-space:normal;text-align:center}
 .vb-layer>.vb.tall{flex-direction:column;gap:var(--space-2)}
 .vb-layer>.vb[data-ctrl]{font-size:var(--text-base);line-height:1}
-.vb[data-act=record][aria-pressed="true"]{color:var(--bad-ink);background:var(--bad);font-variant-numeric:tabular-nums}
+.vb-layer>.vb[data-act=record][aria-pressed="true"]{color:var(--bad-ink);background:var(--bad);font-variant-numeric:tabular-nums}
 .vb[data-act=record][aria-pressed="true"] .rec-dot{border-radius:var(--radius-tick);background:currentColor;animation:rec-blink 1s steps(2,start) infinite}
 .vb-layer>.vb-label{pointer-events:none;overflow:visible;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;font-size:var(--text-xs);color:var(--ink-2);white-space:pre-line}
 /* its colour: the whole button; on, a ring inside */

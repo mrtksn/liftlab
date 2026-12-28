@@ -22,6 +22,8 @@ Nothing about them is fixed. What LiftLab starts with is a preset in [defaults/v
 | `cmd`, `to` | The text of a command; what a slider is set to |
 | `or` | What it does instead, when the program can't do its own: ← turns a robot that doesn't go sideways |
 
+`sets` names what belongs together, by what the buttons do. Neighbours of one set, in the row at the top or side by side on the view, are drawn as one. A button with a shape or a colour of its own stands alone, and while they are arranged all do.
+
 ## What it can do
 
 **What the flight program does.** The program's panel (the FC lab's Panel) says which controls there are, their names and their groups; LiftLab has none of them written in. A button works one by its name (`knob:NAME`: a button is pressed, a switch turned, a slider set to `to`), or by its part in flying, so that it fits every program:
