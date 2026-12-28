@@ -51,14 +51,14 @@ class FakeBench:
 class FakeBoard:
     def __init__(self):
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.s.bind(("127.0.0.1", 0)); self.s.settimeout(0.2)
-        self.last, self.got, self.on = None, [], True
+        self.last, self.got, self.on, self.status = None, [], True, STATUS
         self.t = threading.Thread(target=self.run); self.t.start()
     def run(self):
         while self.on:
             try: d, a = self.s.recvfrom(64)
             except TimeoutError: continue
             self.got.append(d)
-            if d[0] == 3: self.last = d; self.s.sendto(STATUS, a)
+            if d[0] == 3: self.last = d; self.s.sendto(self.status, a)
     def stop(self): self.on = False; self.t.join(); self.s.close()
 
 
@@ -144,6 +144,46 @@ class RunTests(unittest.TestCase):
                 self.assertEqual((d[5], d[7]), (0x80, 0))      # throttle in the middle, no take-off, land or stop
         for cmd, args in bench.asked:
             for c in args.get("channels", []): self.assertNotEqual(c["direction"], "out")
+
+
+class BackBench(FakeBench):
+    """The ESP32's pin on RX. The board gives the phone what follows a 66 with the right length, and nothing else."""
+    def __init__(self, board, volts=3100): super().__init__(board, 115200); self.volts, self.data, self.pings = volts, None, 0
+    def command(self, cmd, **args):
+        self.asked.append((cmd, args))
+        if cmd == "analog": return dict(points=[[0, 4000, self.volts]] * 4)
+    def ping(self): self.pings += 1
+    def send_back(self, data):
+        self.data = data
+        self.board.status = data if data and data[0] == 0x66 and data[1] == len(data) else STATUS
+    def capture(self, outputs=False):
+        assert outputs
+        listen.time.sleep(0.01)
+        return capture([wave([self.data] * 2, 115200) if self.data else [], wave([self.board.last[1:]], 115200) if self.board.last else []])
+
+
+class BackTests(unittest.TestCase):
+    def test_finds_what_gets_through_and_lets_go_of_the_pad(self):
+        board = FakeBoard(); sender = listen.Sender("127.0.0.1", board.s.getsockname()[1]); bench = BackBench(board)
+        try:
+            while not sender.replies: sender.packet = listen.pilot.control_packet(); listen.time.sleep(0.01)
+            rows = listen.back(bench, sender, 0.15, say=lambda *_, **k: None)
+        finally: sender.stop(); board.stop()
+        text, through = listen.back_report(json.loads(json.dumps(rows)))
+        self.assertEqual(through, ["66 with its length", "66, 11 long"], text)
+        self.assertNotIn("(0 seen leaving)", text[1])
+        self.assertGreater(bench.pings, len(listen.BACK))
+        self.assertEqual([c for c, _ in bench.asked[-2:]], ["stop", "configure"]); self.assertEqual(bench.asked[-1][1]["channels"][0]["direction"], "in")
+        for d in board.got:
+            if d[0] == 3: self.assertEqual((d[3:7], d[7]), (b"\x80" * 4, 0))
+
+    def test_will_not_push_against_another_board(self):
+        for volts, ok in ((3100, True), (2850, False), (200, False)):
+            self.assertEqual(listen.back_ready(BackBench(None, volts))[2] is None, ok, volts)
+
+    def test_everything_said_fits_the_workbench(self):
+        for _, d in listen.BACK:
+            if d: self.assertLessEqual(10 * len(d) + 13, 126)      # signalbench.c: 10 segments a byte, 13 for the 40 ms between
 
 
 if __name__ == "__main__":
