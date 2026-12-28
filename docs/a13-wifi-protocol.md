@@ -4,6 +4,22 @@ Decoded on 2026-10-21 from the stock iPhone app talking to the A13's
 `KL15-D-V6` camera board. Capture: `captures/a13_app_1.pcapng` (iPhone mirrored
 with `rvictl`, ~2 min, the bench rig had no motors connected).
 
+## What the board can do for another drone (2026-12-28, original firmware)
+
+| | |
+|---|---|
+| Video to a phone or Mac | works |
+| Sticks, take-off and Stop out of the TX pad (115200 baud) | works, seen only with the flight board connected |
+| Our own data up: ten spare bytes in each stick packet, about 180 bytes/s | works |
+| Motion numbers out of the TX pad, 25 a second | react to movement; direction and scale not proven |
+| Our own data down, through the RX pad | six guessed packets: nothing came out over Wi-Fi |
+
+The Wi-Fi has no password: anyone near can send take-off or Stop. A flight controller of ours should obey only packets that carry
+a secret in the spare bytes.
+
+Next, none of it done: slide the board a known length and compare; join the board's Wi-Fi with the ESP32 and see whether it reaches the
+phone or Mac, as a way down; find out why TX carries no sticks without the flight board; read the firmware through the debug port.
+
 ## The chip (found 2026-12-28)
 
 The KL-908 is a Taixin **TXW81x**: the chip SDK lists `PACK_KL908` (0x07), a QFN48 variant of the TXW816 with
@@ -92,9 +108,9 @@ apps use to choose the long packet. In the apps, byte 2 `4d` or `58` announces a
 ## Not yet known
 
 - What the flight controller does when control packets stop (failsafe).
-- Whether the other apps' emergency stop, flip, headless and calibration flags work here. A second capture
+- Whether the other apps' flip, headless, light and calibration flags work here. A second capture
   (`captures/a13_app_2.pcapng`) of the app's other buttons showed no new bytes:
-  only sticks, take-off/land and `08 01`. These features may be missing from this
+  only sticks, take-off, Stop and `08 01`. These features may be missing from this
   app, or handled inside the app without telling the board.
 - Whether the status packet reports battery or anything else.
 
@@ -117,22 +133,23 @@ to find out whether the board passes the packets on, at what speed, and whether 
 | TX pad       | 10 kΩ → D35 |
 
 Props off, the board on its own battery, both pads measured at 3.3 V or less first. No other wire between them.
-For the way back (`--back`), the flight board's send wire comes off the RX pad and the RX pad goes through 10 kΩ to **D25**, which
-does send. The script first measures the pad and sends only if it rests at 3.1 V as it does alone (2.8 V means that another board
-is still on it). With
-`--shared` the flight board may stay connected: it holds the pad at 2.8 V, but the ESP32 can pull it down (checked with pulses of 1 to
-9 µs), and lets go between packets. It says six short packets, each with its own marker, and lists what comes out over Wi-Fi. Sent 28 times each on 2026-12-28 without Wi-Fi: nothing new
-appeared on TX. With Wi-Fi (same day, 28 times each, about 30 answers in each phase): **nothing came through**, the status packet stayed
-`65 02 31 46 31 46 00…`. Watched was only the control socket. The public SDK has no code that passes serial bytes to the phone, so
-whether the firmware listens to RX at all can only be read from the firmware. Untried way round it: the ESP32 joins the board's Wi-Fi
-itself, if the board lets two clients talk to each other.
+**The way back** (`--back`): the RX pad goes to **D25** instead, which does send. The ESP32 says six short packets, each with its own
+marker, and the Mac lists what comes out over Wi-Fi. Alone, the pad rests at 3.1 V. With the flight board on it, it rests at 2.8 V, and
+the script refuses unless `--shared` is given: then the ESP32 holds the line only while it speaks. It can pull the line down against
+the flight board (checked with pulses of 1 to 9 µs).
+
+Result on 2026-12-28 with `--shared`, 28 times each, about 30 answers in every phase: **nothing came through.** The status packet stayed
+`65 02 31 46 31 46 00…`, and nothing new appeared on TX. Only the control socket was watched. The part of the public SDK we looked
+through has no code that passes serial bytes to the phone; whether this firmware listens to RX at all, only the firmware can tell.
 
 D34 and D35 are inputs only. `--wired` listens without Wi-Fi, `--motion` shows the numbers below live, `--replay` reads a
 saved run again.
 
-### What the wires carry (measured 2026-12-28, no app connected)
+### What the wires carry (measured 2026-12-28)
 
-- **TX pad:** 115200 baud 8N1, 0.1 to 3.1 V, a 14-byte packet every 40 ms. 108 of 108 packets had the right checksum.
+With no app connected:
+
+- **TX pad:** 115200 baud 8N1, 0.1 to 3.1 V, a 14-byte packet every 40 ms (every 21 ms right after power-up). 108 of 108 packets had the right checksum.
 - **RX pad:** steadily high, no data.
 
 ```
@@ -141,8 +158,7 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
 ```
 
 - `77` … `99` frame it, `0e` (= 14) is its length; X and Y are signed 16 bit, low byte first; CHK = XOR of bytes 2–11.
-- X and Y change with every packet and come twice, always equal. Probably how the picture of the down camera moves;
-  not yet checked by moving the board.
+- X and Y change with every packet and come twice, always equal. Probably how the picture of the down camera moves.
 - **They react to moving the board:** ±78 / ±73 (X / Y) with the board moved by hand, ±25 / ±20 at rest (standard deviation of 0.1 s means). While
   moved, X and Y mostly went up and down together (correlation 0.7), so the axes may sit diagonally. Direction and scale are not proven:
   the numbers changed sign several times a second, and no slide of known length has been made.
@@ -157,7 +173,7 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
 - **Our own data gets through** (2026-12-28, `a13_listen.py` from the Mac): the ten spare bytes of a stick packet, set to
   `a1b2c3d4e5162738495a`, came out of TX unchanged in every packet, with the right checksum. The board copies the packet and
   doesn't mind what is in it. At the app's 18 packets a second that is 180 bytes a second up to the drone. Not tried: a faster
-  rate, longer packets, and the way back (does what arrives on RX go out over Wi-Fi?).
+  rate and longer packets.
 - **A receiver must cope with this:** a whole motion packet sometimes sits in the middle of a stick packet. Take out the
   valid `77 0e … 99` packets first, then join the rest.
 - **The app's other buttons send nothing to the flight board** (1607 stick packets in 5 minutes, spare bytes always zero, FLAGS only
