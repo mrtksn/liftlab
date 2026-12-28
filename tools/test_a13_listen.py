@@ -77,6 +77,16 @@ class DecodeTests(unittest.TestCase):
         self.assertEqual(r["baud"], 115200)
         self.assertEqual(r["packets"][-1], pkt.hex())
 
+    def test_motion_packets_from_the_real_board(self):
+        self.assertEqual(listen.motion("770ecbffbeffffcbffbeff00ff99"), (-53, -66))
+        self.assertEqual(listen.motion("770e3300b1ffff3300b1ff00ff99"), (51, -79))
+        self.assertIsNone(listen.motion("770e3300b1ffff3300b1ff00fe99"))      # wrong checksum
+        bench = type("Bench", (), dict(command=lambda *a, **k: None, capture=lambda self: capture(
+            [[], wave([bytes.fromhex("770ecbffbeffffcbffbeff00ff99")] * 2, 115200)])))()
+        seen = []
+        rows = listen.watch(bench, 0.05, seen.append)
+        self.assertEqual(rows[0][1:], [-53, -66]); self.assertIn("█│", seen[0])
+
     def test_quiet_lines(self):
         for level in (0, 1):
             r = listen.read_line([capture([[], []], (level, level))], 0)

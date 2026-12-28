@@ -107,7 +107,7 @@ packets byte for byte against the captured ones.
 
 `tools/a13_listen.py` sends marked stick packets over Wi-Fi and reads both pads with the signal workbench's ESP32-WROOM,
 to find out whether the board passes the packets on, at what speed, and whether the ten spare bytes get through
-(room for our own data). Not yet run on the real board.
+(room for our own data).
 
 | Camera board | ESP32-WROOM |
 |--------------|-------------|
@@ -116,4 +116,21 @@ to find out whether the board passes the packets on, at what speed, and whether 
 | TX pad       | 10 kΩ → D35 |
 
 Props off, the board on its own battery, both pads measured at 3.3 V or less first. No other wire between them.
-D34 and D35 are inputs only. `--wired` listens without Wi-Fi, `--replay` reads a saved run again.
+D34 and D35 are inputs only. `--wired` listens without Wi-Fi, `--motion` shows the numbers below live, `--replay` reads a
+saved run again.
+
+### What the wires carry (measured 2026-12-28, no app connected)
+
+- **TX pad:** 115200 baud 8N1, 0.1 to 3.1 V, a 14-byte packet every 40 ms. 108 of 108 packets had the right checksum.
+- **RX pad:** steadily high, no data.
+
+```
+idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
+     77 0e X     Y     FF  X     Y      00  CHK  99
+```
+
+- `77` … `99` frame it, `0e` (= 14) is its length; X and Y are signed 16 bit, low byte first; CHK = XOR of bytes 2–11.
+- X and Y change with every packet and come twice, always equal. Probably how the picture of the down camera moves;
+  not yet checked by moving the board.
+- Byte 6 is `ff`, now and then `f7`. Unknown.
+- Not yet known: what is added once the app sends stick packets.

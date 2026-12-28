@@ -3,6 +3,7 @@
 
     .venv/bin/python tools/a13_listen.py              the whole run, about a minute; results go to captures/
     .venv/bin/python tools/a13_listen.py --wired      only the wires, no Wi-Fi: levels and what's on the lines
+    .venv/bin/python tools/a13_listen.py --motion     live: the board's motion numbers while you move it (Ctrl-C ends)
     .venv/bin/python tools/a13_listen.py --replay captures/a13-serial-….json      read a saved run again
 
 Props off. The ESP32-WROOM with the signal workbench's firmware listens on GPIO34 and GPIO35, which are inputs only:
@@ -10,7 +11,7 @@ it can't drive the camera board. Wiring: GND to GND, RX pad to D34, TX pad to D3
 Never sends take-off, land or a moved throttle. It leans the sticks a little and marks the packet's spare bytes, then looks for those
 bytes on the wires. The packets are in docs/a13-wifi-protocol.md.
 """
-import argparse, collections, glob, importlib.util, json, socket, sys, threading, time
+import argparse, collections, glob, importlib.util, json, socket, statistics, struct, sys, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,8 +64,8 @@ def decode(rs, baud, idle=1):
         t, i = rs[k][1], k
     return got, bad
 
-def read_line(caps, ch):
-    """The line's idle level, its speed, and its bytes grouped into packets by the pauses between them."""
+def read_line(caps, ch, bauds=BAUDS):
+    """The line's idle level, its speed (the best of bauds), and its bytes grouped into packets by the pauses between them."""
     rss = [runs(c, ch) for c in caps]
     edges = sum(len(r) - 1 for r in rss)
     high = sum(e - s for r in rss for l, s, e in r if l); total = sum(c['duration'] for c in caps)
@@ -76,7 +77,7 @@ def read_line(caps, ch):
     if not inner: return out
     shortest = inner[len(inner) // 50]
     best = None
-    for baud in BAUDS:
+    for baud in bauds:
         if shortest < 0.6e6 / baud: continue          # pulses shorter than a bit: too slow a guess
         res = [decode(r, baud, idle) for r in rss]
         n, bad = sum(len(g) for g, _ in res), sum(b for _, b in res)
@@ -91,6 +92,14 @@ def read_line(caps, ch):
             out['packets'][-1].append(v); last = t
     out['packets'] = [bytes(p).hex() for p in out['packets']]
     return out
+
+def motion(packet):
+    """The board's own 14-byte packet: 77 0e, x and y (signed 16 bit), a byte, x and y again, a byte, XOR, 99. None if it's another."""
+    b = bytes.fromhex(packet)
+    if len(b) != 14 or b[:2] != b'\x77\x0e' or b[13] != 0x99: return None
+    chk = 0
+    for v in b[2:12]: chk ^= v
+    return struct.unpack('<hh', b[2:6]) if chk == b[12] else None
 
 def report(run):
     """What was on the wires, and the answers it gives. Returns the lines of text and the answers."""
@@ -108,7 +117,9 @@ def report(run):
             if not r['baud']:
                 text.append(f"  {phase:8} no serial data ({r['edges']} changes, high {r['high'] * 100:.0f} % of the time)"); continue
             text.append(f"  {phase:8} {r['baud']} baud{'' if r['idle'] else ', upside down'}, {r['bytes']} bytes, {r['bad']} bad")
-            for p, n in collections.Counter(r['packets']).most_common(6): text.append(f'           {n:3} × {p[:96]}')
+            moves = [m for m in map(motion, r['packets']) if m]
+            if moves: text.append(f"           {len(moves):3} × motion, x and y typically {' and '.join(str(round(statistics.median(abs(m[i]) for m in moves))) for i in (0, 1))}")
+            for p, n in collections.Counter(p for p in r['packets'] if not motion(p)).most_common(6): text.append(f'           {n:3} × {p[:96]}')
             if not sent: seen |= {v for p in r['packets'] for v in bytes.fromhex(p)}
             if sent and r['bad'] < r['bytes'] / 4:
                 pkt = pilot.control_packet(**sent); joined = ' '.join(r['packets'])
@@ -117,7 +128,7 @@ def report(run):
                     answers[name, phase] = 'carries the sticks in another form'
                 elif phase == 'spare' and SPARE[:3].hex() in joined: answers[name, phase] = 'carries the spare bytes'
     text.append('')
-    text += [f'{n} {a} ({p})' for (n, p), a in answers.items()] or ["None of the sent packets' marks were found on the wires."]
+    if any(run['captures'].get(p) for p, sent in PHASES if sent): text += [f'{n} {a} ({p})' for (n, p), a in answers.items()] or ["None of the sent packets' marks were found on the wires."]
     return text, answers
 
 # ---- the workbench and the board ----
@@ -212,15 +223,37 @@ def listen(bench, sender=None, count=10, say=print):
     if sender: run.update(replies=sender.replies, kinds=list(sender.kinds))
     return run
 
+def watch(bench, seconds=None, say=print):
+    """The motion numbers as they come, drawn as marks left and right of zero. Returns [s, x, y] rows."""
+    bench.command('configure', channels=[dict(pin=p, direction='in') for _, p in LINES])
+    rows, t0 = [], time.time()
+    def bar(v):
+        k = max(-20, min(20, round(v / 10))); return ('█' * -k).rjust(20) + '│' + ('█' * k).ljust(20)
+    try:
+        while seconds is None or time.time() - t0 < seconds:
+            got = [m for m in map(motion, read_line([bench.capture()], 1, [115200])['packets']) if m]
+            if not got: say('no motion packets'); continue
+            x, y = (round(statistics.mean(m[i] for m in got)) for i in (0, 1))
+            rows.append([round(time.time() - t0, 2), x, y]); say(f'x {x:5} {bar(x)}  y {y:5} {bar(y)}')
+    except KeyboardInterrupt: pass
+    return rows
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--port', help="the ESP32's USB port (default: the first one found)")
     ap.add_argument('--host', default='192.168.1.1')
     ap.add_argument('--wired', action='store_true', help='only listen, send nothing over Wi-Fi')
+    ap.add_argument('--motion', action='store_true', help="show the board's motion numbers live")
+    ap.add_argument('--seconds', type=float, help='how long --motion runs (default: until Ctrl-C)')
     ap.add_argument('--replay', help='read a saved run again')
     a = ap.parse_args()
     if a.replay: print('\n'.join(report(json.loads(Path(a.replay).read_text()))[0])); return
     bench = Workbench.open(a.port)
+    if a.motion:
+        try: rows = watch(bench, a.seconds)
+        finally: bench.port.close()
+        out = ROOT / 'captures' / time.strftime('a13-motion-%Y-%m-%d-%H%M%S.json')
+        out.write_text(json.dumps(rows)); print(f'Saved: {out.relative_to(ROOT)}'); return
     sender = None if a.wired else Sender(a.host)
     try:
         if sender:
