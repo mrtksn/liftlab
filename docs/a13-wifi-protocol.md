@@ -13,7 +13,8 @@ its own 1.8 V regulator. C-SKY CK803 core, Rhino RTOS. The firmware is built on 
 count upwards (`E6E7E8…`).
 
 - **Way in:** a two-wire debug port (3.3 V): clock PA10, data PA9 on two other TXW81x boards. Reads the flash through
-  the chip, on a running board, so no clip and no desoldering. Not yet found on ours; only `RX`/`TX` are labelled.
+  the chip, on a running board, so no clip and no desoldering. On ours it has labelled pads on the back: `TCLK` and `TMS`
+  (clock and data), beside `EN`, `GND` and `3V3`. Not tried yet.
 - **Reader:** an [ESP32-C3 programmer](https://github.com/DIGIALLL/txw81x-jtag2-esp32c3), or a Blue Pill as CK-Link.
   Tried by others on 1 MB flash; ours is 512 KB. Some firmware needs its watchdog turned off first (`--wdt-off`).
 - **Log:** serial, 115200 baud on some boards and 921600 on others.
@@ -135,5 +136,7 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
 - Byte 6 is `ff`, now and then `f7`. Unknown.
 - **The app's sticks are not here.** With the iPhone app connected, its sticks on and the left stick held up, 68 s of
   recording had nothing on TX but motion packets (887, bytes 2–5 and 7–10 always the same, byte 11 always `00`) and
-  nothing on RX. The commands must leave on another wire, perhaps the four-wire cable to the flight board, or wait for it to answer.
+  nothing on RX. Another 88 s with take-off and sticks: the same.
+- **The flight board was not connected** in these runs. The four pads `+`, ground, `TX`, `RX` are its cable, the only one there is, so
+  the commands can't leave elsewhere: probably the board holds them back until the flight board answers on RX.
 - With video running, the board pauses inside packets. `--record 90` joins them again and shows only what isn't motion.
