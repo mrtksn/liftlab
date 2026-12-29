@@ -162,6 +162,9 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
 - **They react to moving the board:** ±78 / ±73 (X / Y) with the board moved by hand, ±25 / ±20 at rest (standard deviation of 0.1 s means). While
   moved, X and Y mostly went up and down together (correlation 0.7), so the axes may sit diagonally. Direction and scale are not proven:
   the numbers changed sign several times a second, and no slide of known length has been made.
+- **They don't rest at zero.** Averages over whole recordings (packets, X, Y): 1172: −19.6, −11.7; 887: −17.5, −11.8; 2949: −1.0, −10.2;
+  4431: −9.3, −5.4 (each ± about 1). Single readings scatter by 25 to 40. So the offset changes, and as a speed it would let a position hold creep.
+  What moved in those recordings wasn't noted: to be measured with the board clamped still over a pattern.
 - Byte 6 is `ff`, now and then `f7`, rarely `f0`, `e9`, `e2`: steps of about 7 down from 255. Perhaps how sure the measurement is.
 - **RX pad with the flight board on it:** still no data, not even at power-up. It only listens, as far as we have seen.
 - **The app's packets come out of TX as they are, without the leading `03`** (`66 14 … 99`, 20 bytes, same speed), between
@@ -182,3 +185,14 @@ idx  0  1  2..3  4..5  6   7..8  9..10  11  12   13
 - **The flight board's light:** regular blink with no app, very fast once stick packets come while it isn't upright,
   steady when it is. Take-off and Stop don't change it (no motors connected).
 - With video running, the board pauses inside packets. `--record 90` joins them again and shows only what isn't motion.
+
+## Used on the rebuilt drone (idea of 2026-12-29, not built)
+
+Its motion numbers hold the position, the Pi's camera looks ahead for the live map, its video is a second camera for that map.
+
+- **Video:** the live map takes a camera with its own address already (Computers → the camera → Pictures from → A video stream,
+  `survey/live_cameras.py`). Room Survey on the Mac reads it, so the second Wi-Fi belongs on the Mac, not the drone. Not tried with
+  this board: whether FFmpeg reads its RTSP, how late it is, and whether the motion numbers stay the down camera's while the front one is shown.
+- **Pi camera ahead:** `[camera1]` with `dfb_flow --camera 1`. It then measures no flow, so the motion numbers must be good first.
+- **Motion numbers:** nothing reads them yet. The flight program takes flow only as `RN_LINK_RT_FLOW` from the Pi. It needs a reader for the
+  `77 0e` packets, then the flow calibration (Computers → Calibration, step 3), which works for any flow sensor. Height stays the rangefinder's.
